@@ -11,7 +11,7 @@ static const float TIGHT = .3f;             // how much of the room to the next 
 
 typedef struct { double a[6], b[3], c, w; } Quad;       // distances to planes, squared
 typedef struct { V3 n; V2 uv; double light; float slid; } Wedge;        // what a point wears on one side of a seam, and what it answers for of points that went to it
-typedef struct { float cost; uint32_t from, to, w[2][2]; uint8_t tris; bool tight; float off; } Gone;       // a point goes to another, its wedges with it
+typedef struct { float cost; uint32_t from, to, w[2][2]; uint8_t tris; bool tight; float off; V3 at; } Gone;       // a point goes to another, its wedges with it, and the other to where both lie best
 LIST(Quad, Quads);
 LIST(Wedge, Wedges);
 LIST(Gone, Gones);
@@ -20,6 +20,7 @@ typedef struct {
     const SparePart *in;
     const Mesh *m;                          // triangles
     V3 mid;
+    V3s pos;
     Ids at, wear, first, kind, rep, rim;    // of each corner its point and its wedge, and that before anything went; of each face what kind it is; of each wedge a corner; the points on open edges
     Ids head, tail, next;                   // the corners at each point, in a chain
     Flags dead, held;
@@ -106,7 +107,7 @@ static void round_of(Spare *s, uint32_t u, Round *r) {
 
 // ---- what it costs that a point goes to one it is joined to
 typedef struct { double all; float off; bool tight; uint32_t w[2][2]; double light[2]; float slid[2]; } Price;
-static V3 at_of(const Spare *s, uint32_t p) { return s->m->at.p[p]; }
+static V3 at_of(const Spare *s, uint32_t p) { return s->pos.p[p]; }
 static bool can(const Spare *s, const Round *r, uint32_t u, const Friend *v, double geo, double most_, Price *out) {
     const V3 pu = at_of(s, u), pv = at_of(s, v->p);
     // Joined to both: only the far corners of the faces between them.
@@ -223,9 +224,36 @@ static void leave(Spare *s, uint32_t p) {
     if (i != last) { sit(s, i, o); settle(s, o); }
 }
 
+/// Where the planes of all that went to it want it: a round edge of few points then runs half outside the round it was, half inside, and not all inside. It goes no farther
+/// than what it answers for is off, and turns none of its faces over.
+static void rest_well(Spare *s, uint32_t v, float far) {
+    if (AT(s->held, v) || !(far > 0.f)) return;
+    const Quad *f = &AT(s->face, v), *l = &AT(s->line, v);
+    const D3 p = wide(sub(at_of(s, v), s->mid));
+    double a[6], b[3], big = 0.;                  // as Quad's
+    for (int k = 0; k < 6; k++) a[k] = (f->w > 0. ? f->a[k] / f->w : 0.) + (l->w > 0. ? l->a[k] / l->w : 0.);
+    for (int k = 0; k < 3; k++) { b[k] = (f->w > 0. ? f->b[k] / f->w : 0.) + (l->w > 0. ? l->b[k] / l->w : 0.); big += a[k]; }
+    // How the sum falls from where it is, and a small pull to stay there: it does not slide along what is even.
+    const double keep = big * .02;
+    double g[3];
+    for (int k = 0; k < 3; k++) g[k] = -(a[k] * p.c[k] + a[3 + k] * p.c[(k + 1) % 3] + a[3 + (k + 2) % 3] * p.c[(k + 2) % 3] + b[k]);
+    const double x = a[0] + keep, y = a[1] + keep, z = a[2] + keep, xy = a[3], yz = a[4], zx = a[5];
+    const double c0 = y * z - yz * yz, c1 = zx * yz - xy * z, c2 = xy * yz - y * zx, det = x * c0 + xy * c1 + zx * c2;
+    if (!(det > 0.)) return;
+    D3 to = {{(c0 * g[0] + c1 * g[1] + c2 * g[2]) / det, (c1 * g[0] + (x * z - zx * zx) * g[1] + (xy * zx - x * yz) * g[2]) / det, (c2 * g[0] + (xy * zx - x * yz) * g[1] + (x * y - xy * xy) * g[2]) / det}};
+    const double l_ = dlen(to);
+    if (!(l_ > 0.)) return;
+    if (l_ > (double)far) to = dmul(to, (double)far / l_);
+    const V3 was = at_of(s, v), is = add(was, v3((float)to.c[0], (float)to.c[1], (float)to.c[2]));
+    for (uint32_t c = AT(s->head, v); c != NONE; c = AT(s->next, c)) {
+        if (AT(s->dead, c / 3)) continue;
+        const V3 q = at_of(s, AT(s->at, corner_after(c, 1))), w = at_of(s, AT(s->at, corner_after(c, 2))), o = cross(sub(q, was), sub(w, was)), n = cross(sub(q, is), sub(w, is));
+        if (dot(o, n) < .8f * len(o) * len(n) || len(n) < .5f * len(o)) return;
+    }
+    AT(s->pos, v) = is;
+}
 static void collapse(Spare *s, uint32_t u, const Friend *v, const Price *p, float upto) {
     Gone g = {.cost = upto, .from = u, .to = v->p, .w = {{p->w[0][0], p->w[0][1]}, {p->w[1][0], p->w[1][1]}}, .tris = (uint8_t)v->n, .tight = p->tight, .off = p->off};
-    PUSH(&s->own, s->gone, g);
     for (uint32_t k = 0; k < v->n; k++) AT(s->dead, v->in[k]) = 1;
     for (uint32_t c = AT(s->head, u); c != NONE; c = AT(s->next, c)) {
         AT(s->at, c) = v->p;
@@ -242,6 +270,9 @@ static void collapse(Spare *s, uint32_t u, const Friend *v, const Price *p, floa
     quad_join(&AT(s->face, v->p), &AT(s->face, u));
     quad_join(&AT(s->line, v->p), &AT(s->line, u));
     AT(s->room, v->p) = leastf(AT(s->room, v->p), AT(s->room, u));
+    rest_well(s, v->p, leastf(sqrtf(p->off), TIGHT * AT(s->room, v->p)));
+    g.at = at_of(s, v->p);
+    PUSH(&s->own, s->gone, g);
 }
 static void price(Spare *s, uint32_t u, Round *r) {
     Price p; size_t i;
@@ -315,6 +346,8 @@ static void ready(void *of, size_t from, size_t to) {
         Box3 b;
         if (!mesh_box(m, &b)) continue;
         s->mid = lerp(b.lo, b.hi, .5f);
+        SIZED(mem, s->pos, n);
+        copy(s->pos.p, m->at.p, n * sizeof *s->pos.p);
         SIZED(mem, s->at, m->corners.n);
         copy(s->at.p, m->corners.p, m->corners.n * sizeof *s->at.p);
         SIZED(mem, s->head, n); FILL(s->head, NONE);
@@ -438,10 +471,12 @@ static void left_some(void *of, size_t from, size_t to) {
         Tris tris = {0};
         SIZED(mem, point, m->at.n); SIZED(mem, wedge, s->w.n);
         for (uint32_t i = 0; i < point.n; i++) point.p[i] = i;
+        copy(s->pos.p, m->at.p, m->at.n * sizeof *s->pos.p);
         for (uint32_t i = 0; i < wedge.n; i++) wedge.p[i] = i;
         for (size_t i = 0; i < AT(*l->upto, j); i++) {
             const Gone *g = &AT(s->gone, i);
             AT(point, g->from) = g->to;
+            AT(s->pos, g->to) = g->at;
             for (int k = 0; k < 2; k++) if (g->w[k][0] != NONE) AT(wedge, g->w[k][0]) = g->w[k][1];
         }
         for (size_t f = 0; f < faces_of(m); f++) {
@@ -452,7 +487,7 @@ static void left_some(void *of, size_t from, size_t to) {
             PUSH(mem, faces, (uint32_t)f);
             for (size_t k = 0; k < 3; k++) PUSH(mem, corner, AT(s->rep, end_of(&wedge, AT(s->first, f * 3 + k))));
         }
-        Mesh all = mesh_of_tris(mem, m->at, tris);
+        Mesh all = mesh_of_tris(mem, s->pos, tris);
         for (size_t i = 0; i < m->layers.n; i++) {
             const Layer *y = &AT(m->layers, i);
             Data d = y->by == BY_POINT ? y->data : data_pick(mem, &y->data, y->by == BY_FACE ? faces : corner);
