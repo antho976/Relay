@@ -272,6 +272,7 @@ static void placed(Mem *own, const PunchOn *on, const RPunches *of, const Bvh *t
         V3 p, n;
         bool is;
         if (o->is == LINE_ON_SEEN) is = way_seen(tree, mirrored(o->seen.from, turned), mirrored(o->seen.to, turned), &p, &n);
+        else if (o->is == LINE_ON_OUT) is = way_leaves(tree, mirrored(o->out.a, turned), mirrored(o->out.b, turned), &p, &n);
         else {
             Near at;
             const V3 q = narrow(mirrored(o->near, turned));

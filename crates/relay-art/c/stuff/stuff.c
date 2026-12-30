@@ -78,6 +78,7 @@ static double usual(const RField *f) {
         }
         case FIELD_STEP: { double t = within((usual(f->step.of) - f->step.a) / (f->step.b - f->step.a), 0., 1.); return t * t * (3. - 2. * t); }
         case FIELD_POW: return pow(most(usual(f->pow.of), 0.), f->pow.by);
+        case FIELD_MARGIN: return usual(f->margin.of) > .5 ? f->margin.reach : -f->margin.reach;
         default: return 0.;
     }
 }

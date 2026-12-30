@@ -110,7 +110,8 @@ static Field some_field(Mem *m, FieldIs is, uint32_t *s, int deep) {
         f.noise.warp = (double)R[next(s) % 4];
         f.noise.wide = 0.4;
         f.noise.boards = next(s) % 3 ? 0. : 0.03;
-        f.noise.laid = (Lie)(next(s) % 3);
+        f.noise.laid = (Lie)(next(s) % (pattern_led(f.noise.kind) ? 6 : 3));
+        if (f.noise.laid == LIE_WAY) f.noise.way = (D3){{0.2, 0., (double)real(s)}};
         f.noise.seed = next(s);
     }
     if (is == F_NEAR) for (int i = 0; i < 3; i++) PUSH(m, f.points, (D3){{0.1 * i, 0., 0.}});
@@ -236,8 +237,47 @@ static int tones(const Set *t, size_t n, unsigned threads, uint64_t *h) {
     return bad;
 }
 
+/// A pattern told to run some way changes less along it than across, on every side of the thing; and round a pole it goes round.
+static int leads(void) {
+    enum { MANY = 200 };
+    static const Lie HOW[3] = {LIE_WAY, LIE_LONG, LIE_ROUND};
+    Scene s = {0};
+    Mem m;
+    mem_open(&m);
+    // A pole along y, off the middle.
+    PUSH(&m, s.frames, (Frame){.at = v3(1.f, 2.f, 3.f), .axes = {v3(0.f, 1.f, 0.f), v3(1.f, 0.f, 0.f), v3(0.f, 0.f, -1.f)}, .seed = 5, .axle = v3(0.f, 1.f, 0.f), .turned = true});
+    for (int k = 0; k < 3; k++) for (int side = 0; side < 8; side++) {
+        double turn[2] = {0.};
+        for (int across = 0; across < 2; across++) {
+            Batch b;
+            batch_open(&b);
+            b.px = .001f;
+            const float a0 = (float)side * .785f;
+            for (int i = 0; i < MANY; i++) {
+                const float d = (float)i * .002f, a = a0 + (across ? d / .2f : 0.f), y = across ? 0.f : d;
+                PUSH(&b.mem, b.p, v3(1.f + .2f * cosf(a), 2.f + y, 3.f + .2f * sinf(a)));
+                PUSH(&b.mem, b.n, v3(cosf(a), 0.f, sinf(a)));
+                PUSH(&b.mem, b.flat, (V2){{0.f, 0.f}}); PUSH(&b.mem, b.uv, (V2){{0.f, 0.f}});
+                PUSH(&b.mem, b.part, 0); PUSH(&b.mem, b.at, (uint32_t)i);
+            }
+            Field f = {.is = F_NOISE, .noise = pattern_new(P_FBM, .02)};
+            f.noise.laid = HOW[k]; f.noise.stretch[0] = 15.; f.noise.way = (D3){{0., 3., 0.}};
+            Floats out = {0};
+            SIZED(&m, out, MANY);
+            const char *why = field_wrong(&f, &b, &s);
+            if (why) { printf("led %d: %s\n", k, why); return 1; }
+            field_run(&f, &b, &s, out);
+            for (int i = 1; i < MANY; i++) turn[across] += fabs((double)(out.p[i] - out.p[i - 1]));
+            batch_close(&b);
+        }
+        const double along = turn[k == 2], over = turn[k != 2];
+        if (!(along * 2.5 < over)) { printf("told to run its way %d, side %d, it changes %g along and %g across\n", k, side, along, over); return 1; }
+    }
+    mem_close(&m);
+    return 0;
+}
 static int all(void) {
-    if (plain()) return 1;
+    if (plain() || leads()) return 1;
     uint64_t h = 14695981039346656037u;
     size_t fields = 0;
     for (int tiled = 0; tiled < 2; tiled++) {

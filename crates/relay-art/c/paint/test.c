@@ -15,6 +15,7 @@
 #include "paint/again.h"
 #include "paint/apply.h"
 #include "paint/rim.h"
+#include "paint/shore.h"
 #include "paint/shot.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -84,6 +85,8 @@ static const PaintWay *way(Lot *l) {
     }
     return w;
 }
+/// What is found before the heights knows nothing of them.
+static void still(void *of, Field *f) { (void)of; if (f->is == F_RAISED || f->is == F_SUNK) *f = field_num(0.4); }
 static Field field(Lot *l, int deep) {
     static const double WIDE[4] = {0.002, 0.004, 0.01, 0.03};
     uint32_t k = next(&l->r);
@@ -116,11 +119,38 @@ static Field field(Lot *l, int deep) {
         case 11: return field_mark("use");
         case 12: return field_num(num(l, (double)real(&l->r)));
         case 13: return (Field){.is = F_PROUD, .a = wide};
+        case 14: if (deep >= 0) {
+            // How far its edge is, and what ran down from it: found once for a picture, one in another too.
+            static const char *const HOW[2] = {"margin", "runs"};
+            const bool run = next(&l->r) % 2;
+            Words said = {0};
+            Field in = field(l, deep - 1);
+            Bytes word = {0};
+            field_each(&in, still, NULL);
+            paint_field_words(l->m, &word, &in);
+            uint64_t sum = hashed(14695981039346656037u, word.p, word.n);
+            const double reach = num(l, 0.02), length = num(l, 0.1), w = num(l, 0.004), share_ = num(l, 0.6);
+            paint_say(l->m, &said, "%s %llx %g %g %g %g", HOW[run], (unsigned long long)sum, reach, length, w, share_);
+            size_t cap = 0;
+            Field f;
+            if (run) {
+                RunsAsk *a = mem_grow(l->m, NULL, &cap, 1, sizeof *a);
+                *a = (RunsAsk){.what = {WHAT_RUNS, said.p[0]}, .length = length, .wide = w, .share = share_, .seed = 3};
+                f = paint_above(&a->what, 1);
+            } else {
+                MarginAsk *a = mem_grow(l->m, NULL, &cap, 1, sizeof *a);
+                *a = (MarginAsk){{WHAT_MARGIN, said.p[0]}, reach};
+                f = paint_above(&a->what, 1);
+            }
+            PUSH(l->m, f.of, in);
+            return f;
+        } else return field_num(0.);
         default: {
             uint32_t kind = next(&l->r) % P_KINDS;
             Pattern p = pattern_new(kind, num(l, 0.02));
             p.seed = next(&l->r) % 9;
-            p.laid = next(&l->r) % 3;
+            p.laid = next(&l->r) % (pattern_led(kind) ? 6 : 3);
+            if (p.laid == LIE_WAY) p.way = d3(num(l, 0.3), num(l, 0.), num(l, 1.));
             p.stretch[0] = num(l, p.stretch[0]);
             return (Field){.is = F_NOISE, .noise = p};
         }
@@ -340,7 +370,67 @@ static void detailed(void) {
     for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
     mem_close(&m); mem_close(&own);
 }
+/// The edge of a round spot on a sheet is as far as it is, by the tree as by looking at every place of it, on one thread and on four; and what runs down does.
+static void shores(void) {
+    enum { SIDE = 96 };
+    for (int tiled = 0; tiled < 2; tiled++) {
+        Mem m;
+        mem_open(&m);
+        const float px = .001f, tile = px * (float)SIDE, r = tiled ? .02f : .03f;
+        Ids faces = {0};
+        ShorePic s = {.side = SIDE, .tiled = tiled, .tile = tile, .px = px, .threads = 1};
+        for (size_t i = 0; i < SIDE * SIDE; i++) {
+            const V3 p = v3(((float)(i % SIDE) + .5f) * px, ((float)(SIDE - 1 - i / SIDE) + .5f) * px, 0.f);
+            float x = p.c[0] - (tiled ? .002f : tile / 2.f), y = p.c[1] - tile / 2.f;
+            if (tiled && x > tile / 2.f) x -= tile;
+            PUSH(&m, faces, i % 977 == 5 ? NONE : 0);
+            PUSH(&m, s.p, p); PUSH(&m, s.n, v3(0.f, 0.f, 1.f)); PUSH(&m, s.v, .5f + (r - sqrtf(x * x + y * y)) * 20.f);
+        }
+        s.faces = faces.p;
+        const Shores line = shore_line(&m, &s);
+        const float reach = .015f;
+        const Shorts one = shore_margin(&m, &s, &line, reach), plain = shore_margin_plain(&m, &s, &line, reach);
+        s.threads = 4;
+        const Shorts four = shore_margin(&m, &s, &line, reach);
+        const Shores again = shore_line(&m, &s);
+        if (!line.n || again.n != line.n || memcmp(again.p, line.p, line.n * sizeof *line.p) || memcmp(one.p, four.p, one.n * 2)) SAY("the edge of a spot is another on four threads\n");
+        if (memcmp(one.p, plain.p, one.n * 2)) SAY("the edge is another than the nearest there is\n");
+        for (size_t i = 0; i < one.n; i++) {
+            const float is = withinf((s.v.p[i] - .5f) / 20.f, -reach, reach), got = (float)one.p[i] / 32767.f * reach;
+            if (faces.p[i] != NONE && fabsf(is - got) > px * .8f) SAY("a place %g off the edge is said to be %g off it\n", (double)is, (double)got);
+        }
+        // On the sheet down is its foot; on a box it is the world's.
+        const RunsAsk ask = {.length = .04, .wide = .004, .share = 1., .seed = 4};
+        const RunSegs runs = shore_runs(&m, &s, &ask, &line, NULL);
+        s.threads = 1;
+        const RunSegs same = shore_runs(&m, &s, &ask, &line, NULL);
+        if (runs.n < 20 || same.n != runs.n || memcmp(same.p, runs.p, runs.n * sizeof *runs.p)) SAY("%zu steps run down from a spot, %zu on one thread\n", runs.n, same.n);
+        for (size_t i = 0; i < runs.n; i++) if (!(runs.p[i].b.c[1] < runs.p[i].a.c[1])) SAY("something runs up\n");
+        const Shorts wet = shore_wet(&m, &s, &runs);
+        s.threads = 4;
+        const Shorts wet4 = shore_wet(&m, &s, &runs);
+        if (memcmp(wet.p, wet4.p, wet.n * 2)) SAY("what is wet is another on four threads\n");
+        double under = 0., over = 0.;
+        for (size_t i = 0; i < wet.n; i++) if (s.v.p[i] < .5f) *(s.p.p[i].c[1] < tile / 2.f ? &under : &over) += wet.p[i];
+        if (!(under > 0.) || over > under * .1) SAY("wet above %g, below %g\n", over, under);
+        mem_close(&m);
+    }
+    Mem m;
+    mem_open(&m);
+    const Mesh of = model(&m, 2, 12, 0.f);
+    const Bvh tree = bvh_new(&m, mesh_tri3s(&m, of.at, of.corners), 1);
+    ShorePic s = {.px = .001f, .threads = 1};
+    RunsAsk ask = {.length = .5, .wide = .004, .share = 1., .seed = 4};
+    PUSH(&m, ask.at, ((On){.at = d3(.3, 0., 0.), .dir = d3(0., -1., .1), .out = true}));     // the box's side
+    PUSH(&m, ask.at, ((On){.at = d3(0., -.5, .09)}));                                         // the ball
+    const RunSegs runs = shore_runs(&m, &s, &ask, NULL, &tree);
+    float low[2] = {1.f, 1.f};
+    for (size_t i = 0; i < runs.n; i++) { const RunSeg *g = &runs.p[i]; low[g->run] = leastf(low[g->run], g->b.c[2]); if (g->b.c[2] > g->a.c[2]) SAY("something runs up a wall\n"); }
+    if (!(low[0] < -.11f) || !(low[1] < -.05f)) SAY("it runs to %g on the box, %g on the ball\n", (double)low[0], (double)low[1]);
+    mem_close(&m);
+}
 static void all(void) {
+    shores();
     far_out();
     edges();
     left_over();

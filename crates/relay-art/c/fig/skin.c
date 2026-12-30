@@ -52,6 +52,8 @@ static bool waits_in(const RField *f) {
         case FIELD_CURVE: return waits_in(f->curve.of);
         case FIELD_WAVE: return waits_in(f->wave.of);
         case FIELD_POW: return waits_in(f->pow.of);
+        case FIELD_MARGIN: return waits_in(f->margin.of);
+        case FIELD_RUNS: return f->runs.of && waits_in(f->runs.of);
         default: return false;
     }
 }
@@ -69,7 +71,7 @@ static RField put(Mem *m, const RField *f, RHideMarks *of) {
     switch (f->is) {
         case FIELD_HIDE: o.hide.of = of; break;
         case FIELD_OP: o.op.of = (RFields){0}; for (size_t i = 0; i < f->op.of.n; i++) { RField in = put(m, &f->op.of.p[i], of); PUSH(m, o.op.of, in); } break;
-        INSIDE(FIELD_STEP, step) INSIDE(FIELD_CURVE, curve) INSIDE(FIELD_WAVE, wave) INSIDE(FIELD_POW, pow)
+        INSIDE(FIELD_STEP, step) INSIDE(FIELD_CURVE, curve) INSIDE(FIELD_WAVE, wave) INSIDE(FIELD_POW, pow) INSIDE(FIELD_MARGIN, margin) INSIDE(FIELD_RUNS, runs)
         default: break;
     }
 #undef INSIDE

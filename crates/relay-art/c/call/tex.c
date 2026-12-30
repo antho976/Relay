@@ -25,12 +25,30 @@ static bool painted(const RField *f) {
         case FIELD_CURVE: return painted(f->curve.of);
         case FIELD_WAVE: return painted(f->wave.of);
         case FIELD_POW: return painted(f->pow.of);
+        case FIELD_MARGIN: case FIELD_RUNS: return true;
         default: return false;
     }
 }
 RField call_on_skin(Star *s, Val v, const char *what) {
     RField f = call_field(s, v, what);
-    if (!BAD && painted(&f)) star_fail(s, "%s asks for tex.raised or tex.sunk, which are of painted height; on a solid use tex.edge(w) or tex.cavity(w)", what);
+    if (!BAD && painted(&f)) star_fail(s, "%s asks for tex.raised, tex.sunk, tex.margin or tex.runs, which are found on a picture; on a solid use tex.edge(w) or tex.cavity(w)", what);
+    return f;
+}
+static bool of_height(const RField *f) {
+    switch (f->is) {
+        case FIELD_MARGIN: return of_height(f->margin.of);
+        case FIELD_RUNS: return f->runs.of && of_height(f->runs.of);
+        case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) if (of_height(&f->op.of.p[i])) return true; return false;
+        case FIELD_STEP: return of_height(f->step.of);
+        case FIELD_CURVE: return of_height(f->curve.of);
+        case FIELD_WAVE: return of_height(f->wave.of);
+        case FIELD_POW: return of_height(f->pow.of);
+        default: return f->is == FIELD_RAISED || f->is == FIELD_SUNK;
+    }
+}
+RField call_on_paint(Star *s, Val v, const char *what) {
+    const RField f = call_field(s, v, what);
+    if (!BAD && of_height(&f)) star_fail(s, "%s asks for tex.raised or tex.sunk, which are known only after it: use the mask or height they come from, tex.cavity(w) or tex.edge(w)", what);
     return f;
 }
 /// Between what it lies, and how wide the widest thing in it is; false where nobody can say.
@@ -47,7 +65,7 @@ static bool spans(const RField *f, double *lo, double *hi, double *wide) {
         case FIELD_CREASE: *wide = most(*wide, f->crease); return true;
         case FIELD_STAMP: *wide = most(*wide, most(f->stamp.size.c[0], f->stamp.size.c[1])); return f->stamp.deep == 0.;
         case FIELD_PUNCH: *wide = most(*wide, most(f->punch.of->size.p[0].c[0], f->punch.of->size.p[0].c[1])); return true;
-        case FIELD_SEEN: return true;
+        case FIELD_SEEN: case FIELD_RUNS: return true;
         case FIELD_STEP: return spans(f->step.of, &l, &h, wide);
         case FIELD_OP: break;
         default: return false;
@@ -128,6 +146,8 @@ static RField changed(Star *s, const RField *f, RField (*change)(Star *s, const 
         case FIELD_CURVE: o.curve.of = changed_at(s, f->curve.of, change, by); return o;
         case FIELD_WAVE: o.wave.of = changed_at(s, f->wave.of, change, by); return o;
         case FIELD_POW: o.pow.of = changed_at(s, f->pow.of, change, by); return o;
+        case FIELD_MARGIN: o.margin.of = changed_at(s, f->margin.of, change, by); return o;
+        case FIELD_RUNS: o.runs.of = changed_at(s, f->runs.of, change, by); return o;
         default: return change(s, f, by);
     }
 }
@@ -178,6 +198,9 @@ static RLayers ready(Star *s, Text name, const CallLook *look) {
     else star_fail(s, "no ready material %q; there are %t", name, call_listed(s, call_PAINTS.of, call_PAINTS.n));
     return o;
 }
+RLayers call_ready(Star *s, Text name, const CallLook *look) { return ready(s, name, look); }
+bool call_layers_named(Star *s, Text name) { (void)s; return in(&call_PAINTS, name); }
+D3 call_color_of(const char *hex) { D3 c = {0}; call_hex(recipe_words(hex), &c); return c; }
 static void layers_into(Star *s, Val v, const char *what, RLayers *to, int deep) {
     const RLayers *l = held(v, &LAYER);
     if (!l) l = held(v, &MATERIAL);
@@ -293,9 +316,35 @@ static const struct { const char *name; uint32_t is; } KINDS[] = {
     {"scratches", PATTERN_KIND_SCRATCHES}, {"weave", PATTERN_KIND_WEAVE}, {"warp", PATTERN_KIND_WARP}, {"knit", PATTERN_KIND_KNIT}, {"bricks", PATTERN_KIND_BRICKS}, {"brick", PATTERN_KIND_BRICK}, {"leaves", PATTERN_KIND_LEAVES}, {"leaf", PATTERN_KIND_LEAF},
     {"grain", PATTERN_KIND_FIBRES}, {"grit", PATTERN_KIND_GRIT}, {"crystals", PATTERN_KIND_CRYSTALS}, {"facets", PATTERN_KIND_FACETS}, {"rings", PATTERN_KIND_RINGS}, {"knots", PATTERN_KIND_KNOTS}, {"end", PATTERN_KIND_END}, {"veins", PATTERN_KIND_VEINS},
     {"strokes", PATTERN_KIND_STROKES}};
+/// Which way a pattern runs, by a word or a direction. False: told.
+static bool runs_along(Star *s, Val v, RPattern *o) {
+    static const char *const WAYS[] = {"down", "along", "round", "grain", "x", "y", "z"};
+    if (!is_text(v)) {
+        const D3 w = vec3(s, v, "noise() `along`");
+        if (!BAD && dlen(w) < 1e-9) star_fail(s, "noise() `along` as a direction is three numbers that are not all 0");
+        o->laid = LIE_WAY; o->way = (RD3Opt){true, w};
+        return !BAD;
+    }
+    const Text t = star_lower(s, said(v));
+    if (recipe_is(t, "along")) o->laid = LIE_LONG;
+    else if (recipe_is(t, "round") || recipe_is(t, "around")) o->laid = LIE_ROUND;
+    else if (recipe_is(t, "grain")) o->laid = LIE_PIECE;
+    else if (recipe_is(t, "down") || recipe_is(t, "up") || recipe_is(t, "z")) { o->laid = LIE_WAY; o->way = (RD3Opt){true, d3(0., 0., 1.)}; }
+    else if (recipe_is(t, "x") || recipe_is(t, "y")) { o->laid = LIE_WAY; o->way = (RD3Opt){true, recipe_is(t, "x") ? d3(1., 0., 0.) : d3(0., 1., 0.)}; }
+    else star_fail(s, "noise() `along` is one of %t (down the model, along each part, round it, by the grain of its piece) or a direction (x, y, z), not %q", call_listed(s, WAYS, COUNT(WAYS)), t);
+    return !BAD;
+}
+/// Those that fill the room, and so can run any way: tex/pattern.c `pattern_led`.
+static bool runs_any_way(uint32_t is) {
+    switch (is) {
+        case PATTERN_KIND_SMOOTH: case PATTERN_KIND_FBM: case PATTERN_KIND_RIDGE: case PATTERN_KIND_CELLS: case PATTERN_KIND_CRACKS: case PATTERN_KIND_SPOTS: case PATTERN_KIND_FIBRES: case PATTERN_KIND_GRIT:
+        case PATTERN_KIND_CRYSTALS: case PATTERN_KIND_FACETS: case PATTERN_KIND_VEINS: case PATTERN_KIND_STROKES: return true;
+        default: return false;
+    }
+}
 CALL(tex_noise) {
     UNUSED_;
-    OPTIONS(b, "noise", 2, "kind", "size", "stretch", "octaves", "seed", "share", "wide", "shift", "rough", "warp");
+    OPTIONS(b, "noise", 2, "kind", "size", "stretch", "octaves", "seed", "share", "wide", "shift", "rough", "warp", "along");
     Text name = text(&b, "kind", ""); size_t k = 0;
     while (k < COUNT(KINDS) && !recipe_is(name, KINDS[k].name)) k++;
     if (BAD) return WRONG_;
@@ -309,6 +358,14 @@ CALL(tex_noise) {
     o.size = above(s, real(&b, "size", 1.), "noise() `size`");
     double usual = is == PATTERN_KIND_FIBRES ? 20. : is == PATTERN_KIND_BRICKS || is == PATTERN_KIND_BRICK ? 3. : 1.; Val v = got(&b, "stretch");
     o.stretch = !given(v) ? d3(usual, 1., 1.) : numeric(v) ? d3(num(s, v, "stretch"), 1., 1.) : vec3(s, v, "noise() `stretch`");
+    if (has(&b, "along")) {
+        if (!runs_any_way(is)) STOP("noise() `along` is for what fills the room (smooth, fbm, ridge, cells, cracks, spots, grit, veins, strokes, fibres ..); %q lies flat on each piece or grows with its part", name);
+        if (!runs_along(s, got(&b, "along"), &o)) return WRONG_;
+        if (!given(v) && is != PATTERN_KIND_FIBRES) o.stretch.c[0] = 6.;
+        if (o.laid == LIE_PIECE && is == PATTERN_KIND_FIBRES) o.laid = LIE_MODEL;       // they run so by themselves
+    } else if (given(v) && numeric(v) && o.stretch.c[0] != 1. && runs_any_way(is) && is != PATTERN_KIND_FIBRES)
+        ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(call_say(s, "noise() stretch=%g with no `along` runs along the model's x (a tile's u), whatever it is on", o.stretch.c[0])),
+            recipe_words("along=\"down\", \"along\" (each part), \"round\" (it) or a direction; along=\"x\" if that is meant")});
     if (o.stretch.c[0] <= 0. || o.stretch.c[1] <= 0. || o.stretch.c[2] <= 0.) star_fail(s, "noise() `stretch` should be above zero");
     bool over = is == PATTERN_KIND_WEAVE || is == PATTERN_KIND_WARP;
     o.rough = real(&b, "rough", 0.5); o.warp = real(&b, "warp", 0.);
@@ -560,8 +617,20 @@ CALL(tex_stamp) {
     const double thin = least(o.size.c[0], o.size.c[1]); const RSpan at = here(s); const RWarnings *said_ = &store(s)->recipe.warnings;
     if (!BAD && o.ring >= thin / 2. && !(said_->n && said_->p[said_->n - 1].at.line == at.line && said_->p[said_->n - 1].at.col == at.col))
         ADD(store(s)->recipe.warnings, (RWarning){at, recipe_words(call_say(s, "stamp() `ring` is metres: a rim %g wide leaves nothing open in a stamp %g across, so all of it is filled", o.ring, thin)), recipe_words(call_say(s, "ring=%.2g is a tenth of it", thin / 10.))});
-    o.at = three(&b, "at", d3(0., 0., 0.)); o.up = three(&b, "up", d3(0., 0., 1.)); o.soft = most(real(&b, "soft", 0.), 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
-    return call_new_field(s, (RField){.is = FIELD_STAMP, .stamp = o});
+    double far = 0.;
+    for (size_t i = 0; i < o.loops.n && given(v) && !is_text(v); i++) for (size_t k = 0; k < o.loops.p[i].n; k++) for (int c = 0; c < 2; c++) far = most(far, fabs(o.loops.p[i].p[k].c[c]));
+    if (!BAD && far > 0. && !among(far, .4, 2.5)) ADD(store(s)->recipe.warnings, (RWarning){at, recipe_words(call_say(s, "stamp() `shape` is points from -1 to 1 of `size`, its middle at 0; these go to %.3g, so it is painted %.3g times its size", far, far)), T("divide each by half the size")});
+    const RLineOns on = call_places(s, got(&b, "at"), "stamp() `at`");
+    o.up = three(&b, "up", d3(0., 0., 1.)); o.soft = most(real(&b, "soft", 0.), 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
+    if (BAD) return WRONG_;
+    if (on.n > 200) STOP("stamp() `at` has up to 200 places, not %i: tex.marks(at=[..], shape=..) lays thousands", (int64_t)on.n);
+    RFields all = {0};
+    for (size_t i = 0; i < on.n; i++) {
+        const RLineOn *p = &on.p[i];
+        o.at = p->is == LINE_ON_OUT ? p->out.a : p->near; o.out = p->is == LINE_ON_OUT ? (RD3Opt){true, p->out.b} : (RD3Opt){0};
+        ADD(all, ((RField){.is = FIELD_STAMP, .stamp = o}));
+    }
+    return call_new_field(s, all.n == 1 ? all.p[0] : (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, all}});
 }
 /// A name in quotes, of those there are; `usual` where none is said.
 static RTextOpt name_of(Bound *b, const char *n, RTextOpt usual, const CallNames *all) { return has(b, n) ? (RTextOpt){true, known(b->s, text(b, n, ""), call_what(b, n), all)} : usual; }
@@ -894,6 +963,8 @@ static bool holds(const RField *f, bool (*is)(const RField *f)) {
         case FIELD_CURVE: return holds(f->curve.of, is);
         case FIELD_WAVE: return holds(f->wave.of, is);
         case FIELD_POW: return holds(f->pow.of, is);
+        case FIELD_MARGIN: return holds(f->margin.of, is);
+        case FIELD_RUNS: return holds(f->runs.of, is);
         default: return false;
     }
 }
@@ -1170,7 +1241,7 @@ CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of)
 CALL(tex_cover) { return help(s)->tex_cover ? help(s)->tex_cover(s, self, a, of) : call_later(s, "tex.cover"); }
 const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 0.1), REACH("edge", EDGE, "w", 0.004), REACH("rim", RIM, "w", 0.001), REACH("crease", CREASE, "w", 0.002), REACH("cavity", CAVITY, "w", 0.01), REACH("thin", THIN, "reach", 0.02), REACH("proud", PROUD, "size", 0.012),
     {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
-    {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
+    {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("coat", call_coated), TAKES("margin", call_margin), TAKES("runs", call_runs), TAKES("round", call_round), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
     TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram), TAKES("print", tex_print), {"printed", tex_print, call_OPTIONS, 2, "field", NULL}};
 const size_t call_N_TEXS = COUNT(call_TEXS);
