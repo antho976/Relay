@@ -489,7 +489,7 @@ static Val no_key(Star *s, const Dict *d, Val at) {
     if (!d->n) return star_fail(s, "Key `%v` was not found: the dict is empty", at);
     Buf b = {.s = s};
     for (size_t i = 0; i < d->n && i < SAID; i++) { if (i) put_s(&b, ", "); put_val(&b, d->p[i].key); }
-    return star_fail(s, d->n > SAID ? "Key `%v` was not found; there are %t .." : "Key `%v` was not found; there is %t", at, buf_text(&b));
+    return star_fail(s, d->n > SAID ? "Key `%v` was not found; there are %t .." : d->n > 1 ? "Key `%v` was not found; there are %t" : "Key `%v` was not found; there is %t", at, buf_text(&b));
 }
 Val get_at(Star *s, Val of, Val at) {
     size_t i;

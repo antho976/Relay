@@ -20,7 +20,8 @@ static const struct { const char *name, *of; double most; } METRES[] = {
     {"every", "sculpt", 50.}, {"fine", "sculpt offset round", 5.}, {"deep", "limb", 50.}, {"high", "greeble", 50.}, {"cell", "", 50.}, {"wide", "pile drop scatter", 200.}, {"deep", "pictures", 60.}, {"size", "rough", 50.},
 };
 static const char *const TURNED[] = {"turn", "tilt", "yaw", "bank", "angle", "lean", "a0", "a1", "bend", "twist", "roll", "way", "helix"};
-static const char *const NAMED[] = {"mat", "name", "trim", "strap", "thread", "metal", "flesh", "ball", "fang", "inside", "on", "kind", "mark", "clip", "bone", "edge", "path", "body", "to", "at", "part", "pose", "how", "what", "shape", "style", "look", "start", "stance", "stand", "like", "of", "mirror"};
+/// `clip`, `style`, `start` and the like may be empty: that says none, or the usual.
+static const char *const NAMED[] = {"mat", "name", "trim", "strap", "thread", "metal", "flesh", "ball", "fang", "inside", "on", "kind", "mark", "bone", "edge", "path", "body", "to", "at", "of"};
 
 static bool in_words(const char *all, const char *name) {
     const size_t n = strlen(name);

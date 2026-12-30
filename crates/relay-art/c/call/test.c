@@ -29,6 +29,7 @@
 // run: all ../tests/c_recipe/rigged.txt
 // run: asked
 // run: refused ../tests/c_recipe/refused.txt
+// run: refused ../tests/c_recipe/mistakes.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
 // run: refused ../tests/c_recipe/opened_refused.txt
@@ -360,6 +361,11 @@ static void nothing(void) {
         {BOX_ "put(a, (0, 0, 0))\nput(a, (0, 0, 0))\n", "where it stands already"}, {BOX_ "put(a, (0, 0, 0))\nput(a, (0, 0, 0), rot=(0, 0, 90))\n", NULL},
         {BOX_ "put(\"SM_Table\", at=(3, 0, 0))\nphysics.pile(a, 3)\n", "physics.pile() says no `on` or `at`"}, {BOX_ "put(\"SM_Table\", at=(3, 0, 0))\nphysics.pile(a, 3, at=(0, 0, 0))\n", NULL}, {BOX_ "put(\"SM_Table\", (0, 0, 0))\nphysics.pile(a, 3)\n", NULL},
         {MAN_ "f.clip(\"Run\")\nf.done()\n", "clip \"Run\" has nothing in it"}, {MAN_ "f.clip(\"Run\", loop=True).run()\nf.clip(\"Hit\").attack(\"slash\")\nf.done()\n", NULL},
+        {"s = solid.box((1, 1, 1))\ns.bevel(.01)\n", "bevel() gives a new solid and leaves the old one as it is"}, {"s = solid.box((1, 1, 1))\ns = s.bevel(.01)\n", NULL}, {"s = solid.box((1, 1, 1))\nfor i in range(3):\n    s.cut(solid.ball(.1, at=(i, 0, .5)))\n", "cut() gives a new solid"},
+        {"solid.box((1, 1, 1))\n", "what box() makes is kept by nothing"}, {"l = []\nl.append(solid.box((1, 1, 1)))\n", NULL}, {"tex.edge(.004) * .5\nmat = tex.like(\"clay\")\nmat.add(tex.layer(color=\"#ff0000\"))\n", "add() gives a new material"},
+        {"def f(s):\n    s.bevel(.01)\n    return s\nf(solid.box((1, 1, 1)))\n", "bevel() gives a new solid"}, {BOX_ "a.clear_hulls()\n", NULL}, {"rng = Rng(\"x\")\nrng.random()\n" BOX_, NULL},
+        {"a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.hull((1, 1, 1))\na.done()\n", "has hull() boxes, and done() makes one hull round all of it"}, {"a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.hull((1, 1, 1))\na.done(collide=\"boxes\")\n", NULL},
+        {BOX_ "render(\"r\", of=\"SM_B\")\n", "render(\"r\") is of \"SM_B\", which this recipe does not make"}, {BOX_ "render(\"r\", of=\"SM_A\")\nrender(\"q\")\n", NULL},
         {FLAP_("fine=.004", ".002"), "it comes out as a comb"}, {FLAP_("fine=.004", ".006"), NULL}, {FLAP_("", ".002"), NULL}};
     for (size_t i = 0; i < COUNT(ONES); i++) {
         Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; bool is = false; const char *t = ONES[i].text;

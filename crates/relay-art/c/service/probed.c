@@ -146,7 +146,7 @@ static bool sized(Duty *a, Probed *g, const Tree *v) {
     for (int k = 0; k < 3; k++) if (want.c[k] > 0.f) least_ = least(least_, (double)(want.c[k] / mostf(is.c[k], 1e-6f)));
     const double cm = !isfinite(least_) || least_ < 20. ? 0. : least_ < 300. ? 100. : 1000.;
     for (int k = 0; k < 3; k++) if (want.c[k] > 0.f && fabsf(is.c[k] / want.c[k] - 1.f) > 0.02f) t = jot_fmt(m, "%s%s%.3f m on %c, asked %.3f (%+.0f %%)", t, *t ? "; " : "", (double)is.c[k], "xyz"[k], (double)want.c[k], (double)(is.c[k] / want.c[k] - 1.f) * 100.);
-    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, cm ? jot_fmt(m, "size= is in metres, such as [%.3g, %.3g, %.3g]", (double)want.c[0] / cm, (double)want.c[1] / cm, (double)want.c[2] / cm) : "scale it", none, NULL, false, {{0}, {0}, 0.f}}));
+    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, cm > 0. ? jot_fmt(m, "size= is in metres, such as [%.3g, %.3g, %.3g]", (double)want.c[0] / cm, (double)want.c[1] / cm, (double)want.c[2] / cm) : "scale it", none, NULL, false, {{0}, {0}, 0.f}}));
     return true;
 }
 /// What is wrong comes first, then what has places, in the order it was found.

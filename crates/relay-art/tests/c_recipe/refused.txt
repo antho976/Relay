@@ -100,7 +100,7 @@ solid.surface(lambda u, v: (u, v)) # solid.surface() `fn(u, v)` should have 3 nu
 solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2, 3)]) # solid.mesh() `tris` should have 3 numbers, has 4: `(0, 1, 2, 3)` || such as solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)])
 solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], []) # solid.mesh() `tris` has no triangle: each is three numbers of `points`, from 0
 solid.file("x.glb", scale=2) # solid.file() has no option `scale` || solid.file(..).move(scale=2), or .fit(height=1.8)
-s.cut(solid.box((.1, .1, .1)), at=(0, 0, 1)) # Found `at` extra named parameter(s) for call to cut || the other is put there first: s.cut(other.move(at=(0, 0, 1)))
+s.cut(solid.box((.1, .1, .1)), at=(0, 0, 1)) # cut() has no option `at`: it takes none by a name || the other is put there first: s.cut(other.move(at=(0, 0, 1)))
 s.cut() # cut() needs another solid || such as s.cut(solid.ball(.1))
 s.cut([solid.box((.1, .1, .1))]) # what cut() takes should be a solid, such as solid.box((1, 1, 1)), not list `[solid(box)]` || one solid of them: first.join(second)
 s - solid.ball(.1) # Operation `-` not supported for types `solid` and `solid` || one.cut(other)
@@ -529,7 +529,7 @@ solid.form("horse", part="paw") # solid.form() `part` of a horse is
 # snakes, tentacles and rows of bones
 n.serpent("eel") # serpent() `kind` is snake, python, viper, rattler, cobra, worm, sandworm, tentacle, slime, not "eel"
 n.serpent("viper", thick=.6) # serpent() `thick` is how wide it is, in metres: 0.6 is half its length or more
-n.serpent("python", length=700) # serpent() `length` is in metres: 700
+n.serpent("python", length=700) # serpent() `length` is in metres, and 700 is far too much for it, over 100: 700 cm is 7, 700 mm is 0.7
 n.serpent("worm", hood=1) # serpent() `hood` is for a snake, not a worm
 n.serpent("viper", suckers=2) # serpent() `suckers` is for a tentacle, not a viper
 n.serpent("viper", bones=300) # serpent() `bones` is 120 at most, not 300

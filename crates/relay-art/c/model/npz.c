@@ -187,7 +187,9 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
         const char *l = "";
         for (size_t i = 0; i < all.n && i < 8; i++) l = solid_why(&own, "%s%s%s", l, i ? ", " : "", all.p[i].name);
         bad = solid_why(mem, "it has no array for its %s, only %s: %s", !v && !f ? "points and its triangles" : v ? "triangles, f" : "points, v", *l ? l : "nothing", ASKED);
-    } else if (v->each != 3 || !v->rows) bad = solid_why(mem, "its points are (%zu, %zu): %s", v->rows, v->each, ASKED);
+    } else if (v->rows == 3 && v->each > 3) bad = solid_why(mem, "it has v lying down, (3, %zu): turn it, v.T is (%zu, 3)", v->each, v->each);
+    else if (!v->rows) bad = solid_why(mem, "it has no points at all, v is (0, %zu)", v->each);
+    else if (v->each != 3) bad = solid_why(mem, "its points are (%zu, %zu): %s", v->rows, v->each, ASKED);
     else if ((f->each != 3 && f->each != 4) || !f->rows || f->kind == 'f') bad = solid_why(mem, "its faces are (%zu, %zu)%s: %s", f->rows, f->each, f->kind == 'f' ? " and no whole numbers" : "", ASKED);
     else if (c && (c->rows != v->rows || c->each < 3 || c->each > 4)) bad = solid_why(mem, "its colors are (%zu, %zu) for %zu points: %s", c->rows, c->each, v->rows, ASKED);
     else if (v->rows >= UINT32_MAX / 16 || f->rows >= UINT32_MAX / 32) bad = "it is too large";
