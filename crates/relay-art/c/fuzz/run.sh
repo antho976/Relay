@@ -13,7 +13,7 @@ own() { ls */*.c | grep -vE '/(test|fuzz)|^art/'; }
 link=-Wl,--allow-multiple-definition
 long=600; [ $# -gt 1 ] && [[ ${!#} =~ ^[0-9]+$ ]] && { long=${!#}; set -- "${@:1:$#-1}"; }
 of=${*:-all}; [ "$of" = all ] && of=$all
-case ${CHECK:-memory} in unset) how="-O1 -g -fsanitize=memory -fno-sanitize-recover=all"; as=.unset; room=6000;; threads) how="-O1 -g -fsanitize=thread"; as=.threads; room=6000;; *) how="-O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; as=; room=4000;; esac
+case ${CHECK:-memory} in unset) how="-O1 -g -fsanitize=memory -fno-sanitize-recover=all"; as=.unset; room=6000; link+=" fuzz/test_set.c -Wl,--wrap=LLVMFuzzerMutate";; threads) how="-O1 -g -fsanitize=thread"; as=.threads; room=6000;; *) how="-O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; as=; room=4000;; esac
 objs=$(own | ./kept.sh clang $base $how -fsanitize=fuzzer-no-link) && cxx=$(other/build.sh clang++ $how -fsanitize=fuzzer-no-link) || { echo "it does not build"; exit 2; }
 lib=$(mktemp -d); trap 'rm -rf "$lib"' EXIT; ar rcsT "$lib/lib.a" $objs $cxx
 # One of them, in a shell of its own.
