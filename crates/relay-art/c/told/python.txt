@@ -2,7 +2,7 @@ Your own Python: arrays over, one job a line, arrays back; no recipe. `relay-art
 ```
 import relay_art as ra
 high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, front to -Y; f (m, 3), anticlockwise from outside; uv, n by corner or point
-low = high.join(ra.Mesh(v2, f2, mat="Bronze")).fewer(tris=6000).unwrap(2048)
+low = high.fewer(tris=6000).unwrap(2048)
 maps = low.bake(high, 2048, want="normal ao edge=.006 cavity p n")      # p, n: where each pixel is and which way it looks: paint by them
 low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["normal"], "ao": maps["ao"]}}
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look("3/4", near=[0, 0, 1])   # seconds
@@ -22,7 +22,7 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 m + card: together as they are, open sheets too; join wants closed ones
-m.fewer(tris=) keeps uv, tiled too; keep=8 where, 1 elsewhere, a number a point or triangle: so many times the triangles there  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
+m.fewer(tris=) keeps uv, tiled too; of a skin with warts, pores or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: so many times the triangles there  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wide=, tris=)  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})

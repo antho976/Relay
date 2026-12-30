@@ -100,6 +100,14 @@ e, p = u.uv[:, 1:] - u.uv[:, :1], u.v[u.f[:, 1:]] - u.v[u.f[:, :1]]
 fine = np.sqrt(np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]) / np.maximum(np.linalg.norm(np.cross(p[:, 0], p[:, 1]), axis=1), 1e-12))
 told("a coarse underside does not blur what is seen", np.median(fine[side > 0]) > 3 * np.median(fine[side < -.8]), f"{np.percentile(fine[side > 0], 5):.3g} {np.median(fine[side < -.8]):.3g}")
 
+# Rounded off, what is fine is gone and what is large has its place.
+bumpy = ball(200, swell=lambda p: .0008 * np.sin(p[..., 0] * 1500) * np.sin(p[..., 1] * 1500) * np.sin(p[..., 2] * 1500))
+plain = ball(200)
+away = lambda m: np.linalg.norm(m.v - plain.v, axis=1)
+even = np.abs(plain.v[:, 2]) < .06          # (at its poles the net is far finer than elsewhere)
+told("smooth takes the fine and leaves the large", away(bumpy.smooth(.012))[even].max() < .35 * away(bumpy)[even].max() and away(plain.smooth(.012))[even].max() < 3e-4,
+     f"{away(bumpy)[even].max():.2g} {away(bumpy.smooth(.012))[even].max():.2g} {away(plain.smooth(.012))[even].max():.2g}")
+
 # The skin of a field: closed, facing out, where the field is 0, also where cells are crossed by two sheets; and it says where it is open.
 def closed(m):
     e = m.f[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)

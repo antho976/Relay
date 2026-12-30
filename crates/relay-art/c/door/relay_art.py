@@ -524,6 +524,28 @@ class Mesh:
         run.__name__ = name
         return run
 
+    def smooth(self, size):
+        """A copy whose form is rounded off where it is finer than so many metres, and as large as it was; the rest of it stays."""
+        v, f = self.v.astype(np.float64), self.f
+        _, one, to = np.unique(v, axis=0, return_index=True, return_inverse=True)      # one point where corners meet
+        to = to.reshape(-1)
+        e = to[np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])]
+        e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], 1) @ np.int64([len(one), 1]))
+        a, b = e // len(one), e % len(one)
+        x, many = v[one], len(one)
+        long = np.median(np.linalg.norm(x[a] - x[b], axis=1))
+        near = np.maximum(np.bincount(a, minlength=many) + np.bincount(b, minlength=many), 1)[:, None]
+        turns = int(np.clip(np.ceil(7 * (size / (2 * np.pi * long)) ** 2), 1, 600))
+
+        def calm(x):
+            for _ in range(turns):
+                x = x + .7 * (np.stack([np.bincount(a, x[b, k], many) + np.bincount(b, x[a, k], many) for k in range(3)], 1) / near - x)
+            return x
+        # What the large form lost is given back.
+        soft = calm(x)
+        x = soft + calm(x - soft)
+        return self.copy(v=x[to].astype(np.float32), n=None)
+
     def fewer(self, tris=None, error=None, keep=None, **k):
         """With no more than so many triangles, or no farther off than error= metres. keep=: more of them left in some places, a number a point or a triangle, 1 as usual and
         8 for eight times as many: low = m.fewer(tris=6000, keep=1 + 7 * np.exp(-(np.linalg.norm(m.v - eye, axis=1) / .03) ** 2))."""
