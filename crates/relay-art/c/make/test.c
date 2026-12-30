@@ -7,8 +7,10 @@
 //   test nowhere 1           what has a point at no place is refused with a reason, a sculpted one too: it was worked on for hours
 //   test refused 1           a model from outside whose clean mesh is refused, twelve times by one tool: nothing is left of what it was worked on in
 //   test room <n>            turns at memory: n threads, never more at once than there is room for
+//   test near 1              what stands about one's feet in a street keeps to the budget that the tool's own check holds it to
 //   test own 1               a dense model from a file: thinned and baked, or refused before anything is made
 // run: own 1
+// run: near 1
 // run: nowhere 1
 // run: refused 1
 // run: all ../tests/whole/small.star
@@ -189,6 +191,30 @@ static int sound(int many) {
 
 typedef struct { size_t tris, open, many; } Seen1;
 static void looked(void *of, const Mesh *finished, const RAssetRecipe *a) { const Report r = mesh_report(finished, 1); *(Seen1 *)of = (Seen1){r.tris, r.open, ((Seen1 *)of)->many + 1}; (void)a; }
+typedef struct { size_t most, many; char name[64]; } Kit;
+static void weighed(void *of, const Mesh *finished, const RAssetRecipe *a) {
+    Kit *k = of; const size_t n = mesh_report(finished, 1).tris;
+    if (a->name.n < 7 || memcmp(a->name.p, "SM_Near", 7)) return;
+    k->many++;
+    if (n <= k->most) return;
+    k->most = n; snprintf(k->name, sizeof k->name, "%.*s", (int)a->name.n, a->name.p);
+}
+/// A tub of ferns was of 122,866 once its earth was split finer: the recipe of whoever asked for a street was refused for it.
+static int near_kit(void) {
+    static const char *const ONLY[] = {"SM_NearKerb1_1", "SM_NearGoods1_1", "SM_NearGoods2_1", "SM_NearBins1_1", "SM_NearBins2_1", "SM_NearTub1_1", "SM_NearPost1_1", "SM_NearSeat1_1"};
+    static const char STREET[] = "g = Asset(\"SM_G\")\ng.box((160, 160, 1), at=(0, 0, -.5), mat=\"Land\")\ng.done(collide=\"none\")\ntex.cover(\"Land\", \"cobbles\")\n"
+        "h = Asset(\"SM_H\")\nh.add(world.house(\"plaster\", storeys=2, width=6, seed=4))\nh.done()\np = world.place(g, eye=(1, -12), look=(0, 30, 2), up=1.7)\np.row([h], [(0, -14), (0, 30)], wide=9)\n";
+    Mem m; MakeFiles out; MakeNotes notes; MakeWrong wrong; Kit kit = {0};
+    MakeTool *tool = make_open(&(MakeSet){.threads = 2, .shelf = NULL});
+    tool->seen = weighed; tool->seen_of = &kit;
+    mem_open(&m);
+    if (!make_recipe(tool, &m, &(MakeAsk){.file = "test.star", .text = STREET, .n = sizeof STREET - 1, .root = "../tests/whole", .only = ONLY, .many = sizeof ONLY / sizeof *ONLY}, &out, &notes, &wrong)) SAY("%s\n", wrong.message);
+    if (kit.many < sizeof ONLY / sizeof *ONLY || kit.most > 120000) SAY("%zu things lie near by, and %s is of %zu triangles\n", kit.many, kit.name, kit.most);
+    printf("%zu things near by, %s of %zu triangles the most\n", kit.many, kit.name, kit.most);
+    make_close(tool);
+    mem_close(&m);
+    return 0;
+}
 static uint64_t budget_is;
 static bool closed_is;
 static void limits(const char *root, const char *asset, uint64_t *budget, bool *closed) { (void)root; (void)asset; *budget = budget_is; *closed = closed_is; }
@@ -366,6 +392,7 @@ int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "refused")) return refused((uint32_t)atoi(argv[2]));
     if (!strcmp(argv[1], "own")) return own();
+    if (!strcmp(argv[1], "near")) return near_kit();
     if (!strcmp(argv[1], "nowhere")) return nowhere();
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));
     if (!strcmp(argv[1], "sound")) return sound(atoi(argv[2]));

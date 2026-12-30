@@ -108,6 +108,7 @@ Craft *vehicle_built(Mem *mem, const RVehicleSpec *s) {
     double over = (double)craft_tris(b) / (want * 1.15);
     if (flies && over > 1. && coarse < 2.2) { b = drawn(mem, s, least(coarse * sqrt(over), 2.2)); wreck_of(b, word(s->kind), s->seed); }
     b->fallen |= !s->whole && !s->wrecked && !rails;
+    if (s->wrecked) EACH(PartAt, p, b->parts) p->kept.n = 0;       // what was torn has other triangles there
     size_t n = craft_tris(b);
     b->share = least(want * 1.05 / (double)(n ? n : 1), 1.);
     // With much to go a like share of each part makes wedges of its wheels while its panels have plenty. Each gives up what moves its skin least then, and
@@ -124,6 +125,23 @@ VehiclePart vehicle_part(const Craft *b, size_t part, Text kind, RVehicleState s
     return (VehiclePart){p->bone, vehicle_called(word(kind), state, p->of), p->s.t.n, p->of == WOOD || p->of == DECK};
 }
 RClipRecipes vehicle_clips(Mem *mem, const Craft *b, Text kind, RSpan span) { return vehicle_moves(mem, b, word(kind), span); }
+
+/// A bevel or a round end that thinning took leaves its points, which look out sideways, to the flat face beside it: shaded round to them that shines like
+/// a sheet of metal. A face that turned from its own points is flat again.
+static void still_round(Mem *mem, Mesh *m) {
+    const Layer *soft = mesh_layer(m, "soft"), *n = mesh_layer(m, "normal");
+    if (!soft || !n || soft->by != BY_FACE || n->by != BY_POINT) return;
+    Data is = {.kind = OF_F32, .f32 = {0}};
+    EACH(float, x, soft->data.f32) PUSH(mem, is.f32, x);
+    for (size_t f = 0; f < faces_of(m); f++) {
+        V3 p[3], look[3];
+        if (AT(m->from, f + 1) - AT(m->from, f) != 3) continue;
+        for (uint32_t k = 0; k < 3; k++) { uint32_t v = AT(m->corners, AT(m->from, f) + k); p[k] = AT(m->at, v); look[k] = AT(n->data.v3, v); }
+        const V3 way = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+        for (int k = 0; k < 3; k++) if (dot(way, look[k]) < 0.57f) AT(is.f32, f) = 0.f;
+    }
+    mesh_set(mem, m, "soft", BY_FACE, &is);
+}
 
 const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, void *of, Mesh *out) {
     if (part >= b->parts.n) return "no such part";
@@ -146,10 +164,21 @@ const char *vehicle_mesh(Mem *mem, const Craft *b, size_t part, Fewer fewer, voi
             EACH(uint8_t, is, boxes) { PUSH(mem, rest, !is); whole += is; }
             if (whole && (double)(want > whole ? want - whole : 0) > 0.3 * (double)(n - whole)) { plain = mesh_keep(mem, out, boxes); *out = mesh_keep(mem, out, rest); want -= whole; }
             else whole = 0;
+        } else if (p->kept.n && p->kept.n < n) {
+            Flags kept = {0}, rest = {0};
+            SIZED(mem, kept, n);
+            FILL(kept, 0);
+            EACH(uint32_t, i, p->kept) AT(kept, i) = 1;
+            EACH(uint8_t, is, kept) PUSH(mem, rest, !is);
+            whole = p->kept.n;
+            plain = mesh_keep(mem, out, kept);
+            *out = mesh_keep(mem, out, rest);
+            want = want > whole ? want - whole : 0;
         }
         if (fewer(of, mem, out, want > 24 ? want : 24, &thin)) { *out = thin; thinned = true; }
         if (whole) mesh_add(mem, out, &plain);
     }
+    if (thinned) still_round(mem, out);
     if (b->torn || ((b->fallen || b->off > 0.f) && thinned)) *out = wreck_sound(mem, out, !b->torn);
     // Points at one place are joined when a model is finished, and what is joined cannot move apart: what hangs on each bone stands a
     // few thousandths of a millimetre from the rest.

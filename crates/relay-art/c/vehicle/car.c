@@ -943,14 +943,14 @@ static D2s plate_arc(Mem *mem, D2 mid, D2 r, double from, double to, size_t n) {
     for (size_t i = 0; i <= n; i++) { double a = radians(mix(from, to, (double)i / (double)n)); PUSH(mem, o, d2(mid.c[0] + r.c[0] * cos(a), mid.c[1] + r.c[1] * sin(a))); }
     return o;
 }
-/// The strokes of a letter, in a box as wide and as high as 1.
-static PlateStrokes plate_letter(Mem *mem, char c) {
+/// The strokes of a letter, in a box as wide and as high as 1; `few`: its rounds with half their points, for a car of few triangles.
+static PlateStrokes plate_letter(Mem *mem, char c, bool few) {
     PlateStrokes o = {0};
 #define STROKE(round_, ...) PUSH(mem, o, ((PlateStroke){__VA_ARGS__, round_}))
     switch (c) {
     case 'R': {
         D2s bowl = KEPT(mem, D2s, {{0.07, 0.96}});
-        APPEND(mem, bowl, plate_arc(mem, d2(0.55, 0.72), d2(0.40, 0.24), 90., -90., 6));
+        APPEND(mem, bowl, plate_arc(mem, d2(0.55, 0.72), d2(0.40, 0.24), 90., -90., few ? 4 : 6));
         PUSH(mem, bowl, d2(0.07, 0.48));
         STROKE(false, bowl);
         STROKE(false, KEPT(mem, D2s, {{0.07, 0.}}, {{0.07, 1.}}));
@@ -963,12 +963,12 @@ static PlateStrokes plate_letter(Mem *mem, char c) {
         STROKE(false, KEPT(mem, D2s, {{0.5, 0.48}}, {{0.5, 0.}}));
         break;
     case '2': {
-        D2s all = plate_arc(mem, d2(0.5, 0.70), d2(0.43, 0.26), 160., -28., 8);
+        D2s all = plate_arc(mem, d2(0.5, 0.70), d2(0.43, 0.26), 160., -28., few ? 5 : 8);
         APPEND(mem, all, THE(D2s, {{0.09, 0.045}}, {{0.97, 0.045}}));
         STROKE(false, all);
         break;
     }
-    case '0': { D2s all = plate_arc(mem, d2(0.5, 0.5), d2(0.43, 0.46), 0., 345., 23); STROKE(true, all); break; }
+    case '0': { D2s all = few ? plate_arc(mem, d2(0.5, 0.5), d2(0.43, 0.46), 0., 330., 11) : plate_arc(mem, d2(0.5, 0.5), d2(0.43, 0.46), 0., 345., 23); STROKE(true, all); break; }
     case '4': STROKE(false, KEPT(mem, D2s, {{0.98, 0.26}}, {{0.06, 0.26}}, {{0.70, 0.98}}, {{0.70, 0.}})); break;
     default: break;
     }
@@ -985,15 +985,17 @@ void car_plate(Craft *b, const char *bone, D3 at, D3 out, double k) {
     // Its letters stand up a little, as pressed ones do, each drawn as a sign's are: strokes of one breadth, round where they are round.
     const double wide = 0.036, high = 0.070, pitch = 0.0585;
     Shell *s = craft_on(b, bone, TRIM);
+    const size_t begins = s->t.n;
     for (size_t i = 0; i < 7; i++) {
         double x0 = ((double)i - 3.) * pitch;
-        PlateStrokes strokes = plate_letter(mem, "RLY 204"[i]);
+        PlateStrokes strokes = plate_letter(mem, "RLY 204"[i], b->coarse > 1.2);
         EACH(PlateStroke, q, strokes) {
             D3s line = {0};
             EACH(D2, p, q.line) PUSH(mem, line, stand_of(f, d3(x0 + (p.c[0] - 0.5) * wide, (p.c[1] - 0.5) * high, 0.0085)));
             shell_swept(s, line, drawn_boxed(mem, -0.0049 * k, -0.0012 * k, 0.0049 * k, 0.0012 * k, 0.), f.z, q.round);
         }
     }
+    EACH(PartAt, p, b->parts) if (&p->s == s) for (size_t i = begins; i < s->t.n; i++) PUSH(mem, p->kept, (uint32_t)i);
 }
 
 typedef struct { Mem *mem; const Seating *r; } CabinO;

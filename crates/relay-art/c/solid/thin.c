@@ -252,7 +252,7 @@ static void seams(Mem *mem, const Mesh *t, Ids from, Flags held) {
 
 static size_t corners_for(size_t tris) { return tris < SIZE_MAX / 3 ? tris * 3 : SIZE_MAX; }
 
-/// `loose`: 1 may move along its seams, 2 may give them up too where it was sculpted and they alone keep it from its number.
+/// `loose`: 1 may move along its seams, 2 may give them up too: where it was sculpted and they alone keep it from its number, and what moves at once.
 static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, size_t *more, Mesh *out) {
     Mem own;
     mem_open(&own);
@@ -266,7 +266,7 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loo
         Points p = own_points(&own, &t);
         V3s at = places(&own, &t, p.from);
         Flags held = flags(&own, at.n);
-        if (loose) seams(&own, &t, p.from, held);
+        if (loose == 1 || (loose && !n)) seams(&own, &t, p.from, held);
         Floats wears = {0}, weights = {0};
         if (n) {
             // All of them together count as much as how it stands. What is not a place counts in shares of how large the whole is.
@@ -317,6 +317,7 @@ Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out) { 
 Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, false, NULL, 0, out); }
 Why solid_fewer_far(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, 2, NULL, 0, out); }
 Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out) { return thinned(mem, m, tris, 0.f, loose, poses, n, out); }
+Why solid_fewer_within(Mem *mem, const Mesh *m, size_t tris, float error, const V3s *poses, size_t n, int loose, Mesh *out) { return thinned(mem, m, tris, error, loose, poses, n, out); }
 
 Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out) {
     static const float TILT = 0.006f;       // how it is turned counts as well as where it is: along a fold a shine shows a tilt first

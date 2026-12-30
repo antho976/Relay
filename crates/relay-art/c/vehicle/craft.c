@@ -33,7 +33,7 @@ Shell *craft_on(Craft *k, const char *bone, Stuff m) {
     for (size_t i = 0; i < k->parts.n; i++) { Part *p = AT(k->parts, i); if (p->of == m && !strcmp(p->bone, bone)) return &p->s; }
     size_t cap = 0;
     Part *made = mem_grow(k->mem, NULL, &cap, 1, sizeof *made);
-    *made = (Part){bone, m, {.mem = k->mem}};
+    *made = (Part){.bone = bone, .of = m, .s = {.mem = k->mem}};
     PUSH(k->mem, k->parts, made);
     return &made->s;
 }

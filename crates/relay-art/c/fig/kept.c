@@ -560,6 +560,8 @@ bool fig_thin_known(const Figure *f, const V3s *poses, size_t many, size_t tris,
     joints(&k, &one.joints);
     size(&k, &many); size(&k, &tris);
     for (size_t i = 0; i < many; i++) { V3s at = poses[i]; NUMBERS(&k, at); }
+    uint32_t way = 2;                    // how it is thinned (fig/solid.c): one more when that changes what comes out, or what is kept of the old way is taken
+    ONE(&k, way);
     ONE(&k, size_); ONE(&k, one.dress); ONE(&k, one.cut); ONE(&k, one.sewn);
     if (k.io.ok) { const ShelfKey is = shelf_key(b.p, b.n); memcpy(key, is.b, sizeof is.b); }
     mem_close(&own);

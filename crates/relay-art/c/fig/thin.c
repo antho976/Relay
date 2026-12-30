@@ -120,7 +120,7 @@ static bool thinner(Mem *m, const Figure *f, V3sList poses, size_t tris, unsigne
     mesh.at = aside(m, f);
     // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
     bool fair;
-    if (!fig_sparser(m, &mesh, tris, poses.p, poses.n, &fair, &low, why)) return false;
+    if (!fig_sparser(m, &mesh, tris, poses.p, poses.n, threads, &fair, &low, why)) return false;
     was = were(&low);
     if (was.n != low.corners.n) { *why = "lost its points"; return false; }
     *out = *f;

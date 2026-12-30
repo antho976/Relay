@@ -148,6 +148,8 @@ Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
 enum { MOST_POSES = 10 };
 /// `poses`: where its points are in some of its poses, each as long as the mesh has points.
 Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out);
+/// No further than `error` metres, whether that reaches its number or not; 0 for as far as it takes. `loose`: 1 along its seams, 2 over them.
+Why solid_fewer_within(Mem *mem, const Mesh *m, size_t tris, float error, const V3s *poses, size_t n, int loose, Mesh *out);
 Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
 Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
 // ---- sparse.c

@@ -16,6 +16,7 @@
 //   test crowd <recipes> <n>    the pictures that a crowd shares lie on the shelf by themselves: each of the crowds the same off it as before, one never with
 //                               what another has on; n times spoilt they are refused, or read whole
 //   test mouth <recipes>        what goes out of a close face while it is painted goes in whole pieces
+//   test far <recipes>          people of few triangles stay people from far off: their outline, where hands and teeth would keep all that is left
 //   test haunted <recipes>      a lid on its box, strips round a head, a head without a face, boards nailed over a hole: what the files say of them
 //   test speed <recipes> <n>    the least of n times, on one thread and on eight
 // run: all ../tests/c_fig/light.star
@@ -36,6 +37,7 @@
 // run: mouth ../tests/c_fig/light.star
 // run: all ../tests/c_fig/tight.star
 // run: haunted ../tests/c_fig/haunted.star
+// run: far ../tests/c_fig/light.star
 // run: all ../tests/c_fig/opened.star
 // run: fuzz ../tests/c_fig/opened.star 100
 // run: kept ../tests/c_fig/opened.star 40
@@ -49,6 +51,8 @@
 #include "fig/kept.h"
 #include "fig/ask.h"
 #include "file/json.h"
+#include "mesh/bvh.h"
+#include "model/model.h"
 #include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -623,6 +627,40 @@ static void mouth(void) {
     printf("tongue and teeth go, the inside of the lips and the eyes stay\n");
     mem_close(&m);
 }
+/// Of the skin of a figure, how much stands farther from its far version than a fiftieth of its height.
+static double off_by(Mem *m, const MakeFiles *out, const char *near_, const char *far_, size_t *tris) {
+    Imported of[2] = {0}; const char *const name[2] = {near_, far_}; double all = 0., gone = 0.;
+    for (int k = 0; k < 2; k++) {
+        const MakeFile *is = NULL;
+        for (size_t i = 0; i < out->n; i++) if (strstr(out->p[i].name, name[k])) is = &out->p[i];
+        const char *why = is ? import_glb(m, is->b.p, is->b.n, (Named){0}, &of[k]) : "it is not there";
+        if (why) SAY("%s: %s\n", name[k], why);
+    }
+    const Mesh *a = &of[0].mesh, *b = &of[1].mesh; Box3 box; Near n;
+    if (!mesh_box(a, &box)) SAY("%s is of nothing\n", near_);
+    const Bvh tree = bvh_new(m, mesh_tri3s(m, b->at, b->corners), 1);
+    for (size_t i = 0; i + 2 < a->corners.n; i += 3) {
+        const V3 p = AT(a->at, a->corners.p[i]), q = AT(a->at, a->corners.p[i + 1]), r = AT(a->at, a->corners.p[i + 2]); const double much = (double)len(cross(sub(q, p), sub(r, p)));
+        all += much;
+        if (!bvh_nearest(&tree, mul(add(add(p, q), r), 1.f / 3.f), (box.hi.c[2] - box.lo.c[2]) * .02f, &n)) gone += much;
+    }
+    *tris = b->corners.n / 3;
+    return gone / all;
+}
+/// With a fifth of 4,000 triangles a man was a board with hands and a box for a head; in a skirt, with twice as many, too, once a hair of his brow was lost.
+static void far_off(void) {
+    static const char *const WHO[] = {"f.human(height=1.9, masc=.9, tris=4000)\n", "f.human(tris=8000)\nf.add(cloth.wear(\"skirt\", on=f, step=.03), \"Wool\", swing=False)\n"};
+    for (int i = 0; i < 2; i++) {
+        Mem m; MakeFiles out; MakeNotes notes; MakeWrong wrong; char of[300]; size_t tris; MakeTool *t = make_open(&(MakeSet){.threads = 2});
+        mem_open(&m);
+        snprintf(of, sizeof of, "f = Figure(\"SK_Far\")\n%sf.done(lods=[.5, .2])\n", WHO[i]);
+        if (!make_recipe(t, &m, &(MakeAsk){.file = "test.star", .text = of, .n = strlen(of), .root = folder}, &out, &notes, &wrong)) SAY("%s\n", wrong.message);
+        const double off = off_by(&m, &out, "SK_Far.glb", "SK_Far_LOD2.glb", &tris);
+        printf("%zu triangles, %.1f %% of the skin is elsewhere\n", tris, off * 100.);
+        if (off > .04) SAY("that is another shape\n");
+        make_close(t); mem_close(&m);
+    }
+}
 int main(int n, char **a) {
     if (n < 3 || !mkdtemp(folder)) return 1;
     Mem m; mem_open(&m);
@@ -641,6 +679,7 @@ int main(int n, char **a) {
     put("body.glb", kinds[0]);
     made = bytes = 0;
     if (!strcmp(a[1], "mouth")) mouth();
+    else if (!strcmp(a[1], "far")) far_off();
     else if (!strcmp(a[1], "all")) {
         own();
         uint64_t h = every(1, &made, &bytes); size_t f = 0, b = 0;
