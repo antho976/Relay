@@ -346,13 +346,23 @@ static void ends(Mem *m, const Asked *a, const Solved *is, unsigned threads, Cut
             subject_bounds(&cut, b);
             solve_on(&is->cams.p[s], &a->how.p[s], is->places.p[hi].at, top);
             solve_on(&is->cams.p[s], &a->how.p[s], is->places.p[lo].at, end);
-            const double by = (double)a->shots.p[s].plate.by, high = most(end[1] - top[1], 1.), up = (top[1] - (double)b[1] * by) / high, down = ((double)b[3] * by - end[1]) / high;
+            const double by = (double)a->shots.p[s].plate.by, high = most(end[1] - top[1], 1.);
+            // What is as low but nearer the lens lies lower in the picture, a tail before the feet, and what is as high but farther off higher: that is no other end.
+            const double tall = is->places.p[hi].at.c[2] - is->places.p[lo].at.c[2], deep = (double)(b[2] - b[0]) * by * tall / high, turn = is->cams.p[s].turn * 3.141592653589793 / 180.;
+            for (int k = 0; k < 4; k++) {
+                D3 q = is->places.p[k < 2 ? hi : lo].at;
+                double on[2];
+                q.c[0] += (k % 2 ? 1. : -1.) * deep * sin(turn); q.c[1] -= (k % 2 ? 1. : -1.) * deep * cos(turn);
+                solve_on(&is->cams.p[s], &a->how.p[s], q, on);
+                if (k < 2) top[1] = least(top[1], on[1]); else end[1] = most(end[1], on[1]);
+            }
+            const double up = (top[1] - (double)b[1] * by) / high, down = ((double)b[3] * by - end[1]) / high;
             if (up > over[0]) { over[0] = up; in[0] = s; }
             if (down > over[1]) { over[1] = down; in[1] = s; }
         }
         mem_close(&own);
     }
-    for (int k = 0; k < 2; k++) if (over[k] > .03 && over[k] < 1.5) PUSH(m, *unsure, SAY("height is from %s to %s, the lowest and the highest you named, but in %s the thing goes on %.0f%% %s: name its %s", a->points.p[lo].name, a->points.p[hi].name, a->shots.p[in[k]].name, over[k] * 100., k ? "below" : "above", k ? "lowest place" : "top"));
+    for (int k = 0; k < 2; k++) if (over[k] > .03 && over[k] < 1.5) PUSH(m, *unsure, SAY("height is from %s to %s, the lowest and the highest you named, but in %s the thing goes on %.0f%% %s: name the %s", a->points.p[lo].name, a->points.p[hi].name, a->shots.p[in[k]].name, over[k] * 100., k ? "below" : "above", k ? "place lowest there" : "place highest there"));
 }
 /// The outline of the thing in a photograph, in the file's own pixels, row by row: "700: 315-500 640-900". A limb's middle and its thickness are read off it.
 static const char *rows(Mem *m, const Taken *s, unsigned threads, CutNotes *unsure) {

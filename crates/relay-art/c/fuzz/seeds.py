@@ -648,6 +648,8 @@ elif of == "door":
     said = lambda k, a, b=b"": put(bytes([k, len(a) % 256, len(a) // 256]) + a + b)
     for k in (0, 3, 4, 5, 6, 7): said(k, one)
     for k in (1, 2): said(k, one, two); said(k, npz(zipfile.ZIP_STORED, **box))
+    # A maker's own numbers by point, of the light one and of the heavy one beside it.
+    said(1, npz(zipfile.ZIP_STORED, **box, by=npy("<f4", (8, 3), [x / 9 for x in range(24)]))); said(2, one, npz(zipfile.ZIP_STORED, v=box["v"], f=box["f"], by=npy("<f4", (8,), [x / 9 for x in range(8)])))
     for k in (16, 17): said(k, one, two)
     said(8, npz(zipfile.ZIP_STORED, **{k: box[k] for k in ("v", "f", "uv", "mat")}), pics); said(9, one, bones)
     for f in sorted(files("tests/png/*.png"))[:4]:
@@ -657,7 +659,7 @@ elif of == "door":
     for k in (11, 12, 13): said(k, loose)
     said(11, loose, npz(zipfile.ZIP_STORED, v=npy("<f4", (4, 3), [-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0]), f=npy("<u4", (2, 3), [0, 1, 2, 0, 2, 3])))
     said(15, one, npz(zipfile.ZIP_STORED, r=npy("<f4", (1, 1), [.02]), fold=npy("<f4", (1, 1), [0]), r_by=npy("<i4", (1, 1), [0]), by=npy("<f4", (8,), [.01] * 8)))
-    dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
+    dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "by.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
 elif of in ("probe", "onto"):
     for b in glbs():
         put(b)
