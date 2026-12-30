@@ -31,5 +31,5 @@ typedef struct { What what; const StuffKit *kit; const RPrint *of; bool color; }
 /// `set`: the strokes alone, in words; `paint`: for a colour, NULL for a field.
 typedef struct { What what; const RStrokes *of; RStrokesIs is; const char *set; const PaintWay *along; const Field *on, *tone; const RPaintStrokes *paint; } StrokesAsk;
 /// `each`: one number a place, or a colour's three.
-typedef struct { What what; const D3s *at; const double *of; size_t each; double sharp; } BetweenAsk;
+typedef struct { What what; const D3s *at; const double *of; size_t many, each; double sharp; } BetweenAsk;
 typedef struct { What what; double r; } JointAsk;

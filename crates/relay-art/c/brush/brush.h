@@ -35,9 +35,9 @@ V3 brush_tone(const D3s *colours, float t);
 /// What colour they have there together: each its own of the palette; or, with `at`, what lies between those places at its middle.
 V3 brush_colour(const BrushLaid *l, const BrushHas *h, const D3s *colours, const D3s *at, double sharp);
 
-/// Between what is said at some places: each place has its own there, and elsewhere the nearer count for more, `sharp` (1 to 8) how much more. `of`: so many
-/// numbers a place, one after another.
-void brush_between(const D3s *at, const double *of, size_t each, double sharp, V3s p, float *out);
+/// Between what is said at some places: each place has its own there, and elsewhere the nearer count for more, `sharp` (1 to 8) how much more. `of`: for
+/// `many` places `each` numbers, one after another.
+void brush_between(const D3s *at, const double *of, size_t many, size_t each, double sharp, V3s p, float *out);
 
 /// How near another part's surface is: 1 at it, 0 from `r` off.
 typedef struct { Bvh tree; Box3 box; uint32_t part; } BrushPart;

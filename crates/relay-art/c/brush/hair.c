@@ -52,8 +52,11 @@ void brush_has(const BrushLaid *l, const Batch *b, BrushHas *out) {
     Mem own;
     mem_open(&own);
     Ids near = {0};
-    for (size_t from = 0; from < b->p.n; from += FEW) {
-        const size_t n = b->p.n - from < FEW ? b->p.n - from : FEW;
+    size_t n = FEW;
+    for (size_t from = 0; from < b->p.n; from += n) {
+        // Neighbours are looked up together; where they lie far apart, as the corners of a mesh do, each by itself.
+        n = b->p.n - from < FEW ? b->p.n - from : FEW;
+        for (size_t i = 1; i < n; i++) if (!(len(sub(b->p.p[from + i], b->p.p[from])) < l->cell * 2.f)) n = i;
         const V3 *p = SPAN(b->p, from, n), *way = SPAN(b->n, from, n);
         V3 lo = p[0], hi = p[0];
         for (size_t i = 1; i < n; i++) { lo = lower(lo, p[i]); hi = upper(hi, p[i]); }
@@ -132,7 +135,7 @@ V3 brush_colour(const BrushLaid *l, const BrushHas *h, const D3s *colours, const
         const BrushStroke *s = &AT(l->all, h->of[k]);
         V3 c;
         if (at->n) {
-            brush_between(at, colours->p->c, 3, sharp, (V3s){(V3 *)(uintptr_t)&AT(l->knots, s->from + s->n / 2).p, 1, 1}, c.c);
+            brush_between(at, colours->p->c, colours->n, 3, sharp, (V3s){(V3 *)(uintptr_t)&AT(l->knots, s->from + s->n / 2).p, 1, 1}, c.c);
             // No two dabs of one mixing are quite as light.
             c = mul(c, 1.f + l->uneven * (.5f * (s->each - .5f) + .3f * h->stray[k]));
         } else c = brush_tone(colours, s->tone + h->stray[k] * .22f * l->uneven);

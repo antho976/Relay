@@ -26,7 +26,7 @@ static RLineOns rounded(Star *s, const RLineOns *l) {
         bool same = true;
         for (int k = 0; k < 4; k++) same &= p[k]->is == p[1]->is && p[k]->is != LINE_ON_OUT;
         for (int k = 1; k < MORE && same; k++) {
-            const double t = (double)k / MORE, w[4] = {(-t + 2. * t * t - t * t * t) * .5, (2. - 5. * t * t + 3. * t * t * t) * .5, (t + 4. * t * t - 3. * t * t * t) * .5, (-t * t + t * t * t) * .5};
+            const double t = (double)k / (double)MORE, w[4] = {(-t + 2. * t * t - t * t * t) * .5, (2. - 5. * t * t + 3. * t * t * t) * .5, (t + 4. * t * t - 3. * t * t * t) * .5, (-t * t + t * t * t) * .5};
             RLineOn q = *p[1];
             D3 at = {{0.}}; D2 px = {{0.}};
             for (int j = 0; j < 4; j++) { at = dadd(at, dmul(q.is == LINE_ON_SEEN ? p[j]->seen.to : p[j]->near, w[j])); if (q.is == LINE_ON_SEEN) for (int c = 0; c < 2; c++) px.c[c] += p[j]->seen.px.c[c] * w[j]; }

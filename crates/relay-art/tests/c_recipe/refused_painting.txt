@@ -1,0 +1,40 @@
+tex.strokes() # strokes() are drawn along=[points]
+tex.strokes([(0, 0, 0), (1, 0, 0)], at=[(0, 0, 0)]) # strokes() are drawn along=[points]
+tex.strokes([(0, 0, 0), (1, 0, 0)], run=.1) # find their own way down
+tex.strokes([(0, 0, 0), (1, 0, 0)], wide=0) # `wide` should be above zero
+tex.strokes([(0, 0, 0), (1, 0, 0)], wide=[.01, -.1]) # none below 0
+tex.strokes([(0, 0, 0), (1, 0, 0)], wide=[]) # `wide` should be above zero
+tex.strokes([(0, 0, 0), (1, 0, 0)], long=.1) # `long` is of dabs
+tex.strokes([(0, 0, 0), (1, 0, 0)], every=.1) # `every` is how far apart
+tex.strokes([(0, 0, 0), (1, 0, 0)], dir=(0, 0, 1)) # a drawn one goes along its line
+tex.strokes([(0, 0, 0), (1, 0, 0)], turn=20) # `turn` is of dabs
+tex.strokes(at=[(0, 0, 0)], every=.1) # at= has its places
+tex.strokes(at=[]) # no place at all
+tex.strokes(at=[(0, 0, 0)], dir=(0, 0, 0)) # not nothing
+tex.strokes(at=[(0, 0, 0)], run=0) # `run` is metres, above zero
+tex.strokes(on=tex.edge(.01)) # before any ray is sent
+tex.strokes(on=tex.ball((0, 0, 0), 1)) # this is all but there
+tex.strokes(on=tex.strokes([(0, 0, 0), (1, 0, 0)])) # or other strokes
+tex.strokes([(0, 0, 0), (1, 0, 0)], what="colour") # `what` is "paint"
+tex.strokes(tex.noise("fbm", .1)) # dabs all over a field are on=<it>
+tex.strokes([(0, 0, 0), (1, 0, 0)], hair=2) # `hair`
+tex.paint(tex.noise("fbm", .1), "red") # is tex.strokes(..)
+tex.paint(tex.strokes([(0, 0, 0), (1, 0, 0)]), []) # no colour at all
+tex.paint(tex.strokes([(0, 0, 0), (1, 0, 0)]), tex.ramp(tex.ao(), ["red", "blue"])) # not edge, ao or cavity
+tex.paint(tex.strokes([(0, 0, 0), (1, 0, 0)]), "red", thick=2) # metres at its thickest ridge
+tex.paint(tex.strokes([(0, 0, 0), (1, 0, 0)])) # needs `colors`
+tex.between([((0, 0, 0), "red")]) # 2 to 1000 places
+tex.between([((0, 0, 0), "red"), ((0, 0, 1), 1)]) # not some of both
+tex.between([(0, 0, 0), (0, 0, 1)]) # what is there
+tex.between([((0, 0, 0), 1), ((0, 0, 1), 2)], sharp=50) # `sharp`
+tex.joint(0) # `r`
+tex.cause("edge") # did you mean "edges"
+tex.cause("magic") # is one of
+tex.cause("rain", much=3) # `much`
+tex.cause("rain", scale=0) # `scale`
+tex.like("steel").where() # needs `mask`
+tex.like("steel").where(.5, thick=3) # metres it stands over
+tex.picture("art/in/x.png", at=(0, 0, 1), size=.2, what="red") # `what`
+tex.layer(color="red", wet=2) # `wet`
+tex.gradient() # no attribute `gradient` || tex.between(
+tex.brush() # no attribute `brush` || tex.paint(

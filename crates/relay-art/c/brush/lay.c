@@ -170,9 +170,9 @@ static void drawn(const BrushOn *on, const RStrokes *o, const Bvh *tree, BrushLa
     const Laid *line = on->on.line;
     for (size_t a = 0, b; line && a < line->segs.n; a = b) {
         // One stretch of a line that is not broken; those of one strand are one stroke.
-        float all = 0.f, whole_ = 0.f, before = 0.f;
+        float whole_ = 0.f, before = 0.f;
         const uint32_t strand = line->segs.p[a].strand;
-        for (b = a; b < line->segs.n && line->segs.p[b].strand == strand && (b == a || len(sub(line->segs.p[b].a, line->segs.p[b - 1].b)) < 1e-6f); b++) all += line->segs.p[b].along;
+        for (b = a; b < line->segs.n && line->segs.p[b].strand == strand && (b == a || len(sub(line->segs.p[b].a, line->segs.p[b - 1].b)) < 1e-6f); b++) { }
         for (size_t i = 0; i < line->segs.n; i++) if (line->segs.p[i].strand == strand) { whole_ += line->segs.p[i].along; if (i < a) before += line->segs.p[i].along; }
         const bool begins = !a || line->segs.p[a - 1].strand != strand, ends = b == line->segs.n || line->segs.p[b].strand != strand;
         const uint32_t own_ = noise_mix((strand + 1) * 0x9e3779b9u ^ o->seed);

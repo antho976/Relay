@@ -527,7 +527,7 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
 static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
     if (((const What *)scan)->is == STUFF_OWN) { const OwnAsk *a = scan; own_run(a->file, OWN_IS_COLOR, b, out.p->c, out.n * 3); return true; }
-    if (((const What *)scan)->is == STUFF_BETWEEN) { const BetweenAsk *a = scan; brush_between(a->at, a->of, a->each, a->sharp, b->p, out.p->c); return true; }
+    if (((const What *)scan)->is == STUFF_BETWEEN) { const BetweenAsk *a = scan; brush_between(a->at, a->of, a->many, a->each, a->sharp, b->p, out.p->c); return true; }
     if (((const What *)scan)->is == STUFF_STROKES) {
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else run_strokes(NULL, scan, b, (Floats){out.p->c, out.n * 3, 0});
         return true;
@@ -577,7 +577,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
         case STUFF_PELT: run_pelt(o, what, b, out); return;
         case STUFF_PUNCH: run_punched(o, what, b, out); return;
         case STUFF_STROKES: run_strokes(o, what, b, out); return;
-        case STUFF_BETWEEN: { const BetweenAsk *a = what; brush_between(a->at, a->of, a->each, a->sharp, b->p, out.p); return; }
+        case STUFF_BETWEEN: { const BetweenAsk *a = what; brush_between(a->at, a->of, a->many, a->each, a->sharp, b->p, out.p); return; }
         case STUFF_JOINT: if (o) brush_joint(&o->parts, (float)((const JointAsk *)what)->r, b, out); else FILL(out, 0.f); return;
         case STUFF_OWN: own_run(((const OwnAsk *)what)->file, ((const OwnAsk *)what)->is, b, out.p, out.n); return;
         case STUFF_SEEN: punch_seen(((const SeenAsk *)what)->of, o ? o->tree : NULL, b, out); return;

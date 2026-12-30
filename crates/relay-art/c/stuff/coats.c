@@ -149,7 +149,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
             return all;
         }
         case FIELD_STROKES: return strokes(m, f->strokes.of, f->strokes.is_, NULL, SAID, kit);
-        case FIELD_BETWEEN: return above(&NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, SAID}, .at = &f->between.at, .of = f->between.is_.p, .each = 1, .sharp = f->between.sharp})->what, 1);
+        case FIELD_BETWEEN: return above(&NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, SAID}, .at = &f->between.at, .of = f->between.is_.p, .many = f->between.is_.n, .each = 1, .sharp = f->between.sharp})->what, 1);
         case FIELD_JOINT: return above(&NEW(m, JointAsk, {.what = {STUFF_JOINT, SAID}, .r = f->joint})->what, 12);
         case FIELD_OWN: return own_field(m, &f->own, SAID, kit);
         case FIELD_SEEN: return above(&NEW(m, SeenAsk, {.what = {STUFF_SEEN, SAID}, .of = &f->seen})->what, 12);
@@ -179,7 +179,7 @@ static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
         case PAINT_OWN: return (Paint){.is = PAINT_SCAN, .scan = own_field(m, &(RFieldOwn){p->own, OWN_IS_COLOR}, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
         case RPAINT_PRINT: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, PrintAsk, {.what = {STUFF_PRINT, word_of(m, call_json_text(m, recipe_way_RPrint(), &p->print))}, .kit = kit, .of = &p->print, .color = true})};
         case PAINT_STROKES: return (Paint){.is = PAINT_SCAN, .scan = strokes(m, p->strokes.of, STROKES_IS_PAINT, &p->strokes, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
-        case PAINT_BETWEEN: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, word_of(m, call_json_text(m, recipe_way_RPaint(), p))}, .at = &p->between.at, .of = p->between.is_.n ? p->between.is_.p->c : NULL, .each = 3, .sharp = p->between.sharp})};
+        case PAINT_BETWEEN: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, word_of(m, call_json_text(m, recipe_way_RPaint(), p))}, .at = &p->between.at, .of = p->between.is_.n ? p->between.is_.p->c : NULL, .many = p->between.is_.n, .each = 3, .sharp = p->between.sharp})};
         default: break;
     }
     const RPaintScan *s = &p->scan;

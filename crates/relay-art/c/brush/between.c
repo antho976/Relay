@@ -2,11 +2,11 @@
 #include "brush/brush.h"
 #include <float.h>
 
-void brush_between(const D3s *at, const double *of, size_t each, double sharp, V3s p, float *out) {
+void brush_between(const D3s *at, const double *of, size_t many, size_t each, double sharp, V3s p, float *out) {
     for (size_t i = 0; i < p.n; i++) {
         double sum[4] = {0.}, all = 0.;
         size_t on = SIZE_MAX;
-        for (size_t k = 0; k < at->n && on == SIZE_MAX; k++) {
+        for (size_t k = 0; k < at->n && k < many && on == SIZE_MAX; k++) {
             const D3 d = dsub(wide(p.p[i]), at->p[k]);
             const double far = ddot(d, d);
             if (far < 1e-16) { on = k; break; }
@@ -24,7 +24,7 @@ BrushParts brush_parts(Mem *m, const Mesh *body, unsigned threads) {
     if (!l || l->data.kind != OF_U32 || l->data.u32.n < faces_of(body)) return o;
     uint32_t many = 0;
     for (size_t f = 0; f < faces_of(body); f++) if (l->data.u32.p[f] != UINT32_MAX && l->data.u32.p[f] >= many) many = l->data.u32.p[f] + 1;
-    if (many < 2) return o;
+    if (many < 2 || many > faces_of(body) + 65536) return o;
     Mem own;
     mem_open(&own);
     // Faces by their part, in the order they are in.

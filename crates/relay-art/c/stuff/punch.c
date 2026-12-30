@@ -133,7 +133,7 @@ static void strewn(Mem *own, const PunchOn *on, const RPunches *of, const Bvh *t
     double area = 0.;
     for (size_t f = 0; f < tree->tris.n; f++) if (!on->uses.n || AT(on->uses, f)) { const Tri3 t = tree->tris.p[f]; area += (double)len(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))) * .5; }
     const double one = of->every.c[0] * of->every.c[1];
-    if (area / one * TRIES > MOST_TRIED) { paint_say(on->p->m, notes, "marks %.2f mm apart over %.2f m2 are %.0f million and none was laid: every= farther apart, or paint them on a material of that part alone", of->every.c[0] * 1e3, area, area / one / 1e6); return; }
+    if (!(area / one * TRIES <= MOST_TRIED)) { paint_say(on->p->m, notes, "marks %.2f mm apart over %.2f m2 are %.0f million and none was laid: every= farther apart, or paint them on a material of that part alone", of->every.c[0] * 1e3, area, area / one / 1e6); return; }
     const size_t many = (tree->tris.n + STRETCH - 1) / STRETCH;
     size_t cap = 0;
     Trying w = {on, of, tree, TRIES / one, NULL};
