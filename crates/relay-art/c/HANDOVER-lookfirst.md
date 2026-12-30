@@ -1,4 +1,22 @@
-IN WORK since 2026-12-30 11:28 (all is written; the six checkers run)
+DONE 2026-12-30 13:43 1057759dc
+
+1. The cat with its strips turned back to try: `look` now says first "47289 of the 47892 faces of Fur look the other way than their own normals: a game lights them from behind .. wound
+   backwards: swap two corners of each". With only half turned it says so too. The right cat has no such line. `view` of a .glb says the same.
+2. `look` and `view` tell at most three great faults: faces against normals, backs that show, no UVs, unreadable picture, all metal unsaid, green turned over, size, and NaN (which `look` was silent on).
+3. False words: 145 files (113 sound, 32 makers') give 5 lines, all "green points down"; a second measure says all 5 are true, one of them seen by eye. None about winding, UVs or size.
+4. `against` in `check`: 14 of the 113 sound models lose their quiet word; the other checks answer the same as before on all 145 (compared before the NaN lines were added).
+   Strips or cards with bent normals are no fault; a part turned by .15 of itself and .02 of the whole is.
+5. Seconds, the cat, three runs each, busy PC: `look` 4.9 to 6.1 before, 4.7 to 5.6 now; `view` 0.57 to 0.70 before, 0.64 to 0.91 now.
+6. fewer(tris=, keep=) from Python: asked for 4 and 16 times the triangles in one place, a ball has 4.0 and 16.3. It takes tris= only, not error=.
+7. `look(photo=)`: until the photo's camera is known it lies there once, and views keep their size. A last row can still have room left. `export <recipe>` goes to export/<recipe> and says so.
+8. told: hair.txt (strips laid by hand), materials.txt (glass over an eye). Clear by transmission and grey film by BLEND were seen in look and render; for Unreal only its importer's code was read.
+9. Run: tests of probe skin_of onlook sight solid door told service on the final code, all pass; check and eye before the last NaN change; the six checkers over probe skin_of onlook solid door, all clean;
+   gcc's analyzer over the changed files alone. Not run: the six checkers over service, sight, check, eye, told; the fuzz part; Unreal itself; the whole test suite.
+10. No fault met was a C memory bug.
+11. Weak: `look` still says a false "drawn on: Head: cracks or chips are only in its colour" on the cat's painted coat (older, c/caught). No sound set of fur strips was at hand, so wrong fur is
+    proven on turned copies of one cat. `view` still says only "expected value" for NaN in a file's JSON.
+12. Joining: git merges cleanly with heaps2 and photos; it conflicts in texts and service/test.c with frontpage, in door/ with onebody and join66, in recipe/key.c with eyes2 (not changed here).
+13. The judge's list is below; the best one to measure next: a colour border between two stuffs with no step in the form (plaster on brick).
 
 ## What is done
 - `look`, and `view` of a .glb, tell the great faults of the file themselves: at most three lines, the worst first, each with its mending; before what a stranger finds wrong.
@@ -16,7 +34,7 @@ against .02, .0207 (SchoolDesk: a part has to have .15 of itself turned as well,
 The cat's fur: .907 with all strips backwards, .488 with half of them.
 A line on 5 of the 145, all "green points down": AntiqueCamera, DamagedHelmet, DiffuseTransmissionTeacup, medical_box, russian_food_cans. True by a second measure (curl of the picture at
 five sizes) and, for the cans, by eye; the other three kinds of picture were not looked at one by one. `test_measure.c` prints all this: build by hand, as its head says.
-`check` over the same 145, before and now: only `against` is another. Gone from the quiet `maybe` of 12 sound models (croissant, garden_gnome, jerrycan, crates, chair ..) and vabovole;
+`check` over the same 145, before and now: only `against` is another. Gone from the quiet `maybe` of 14 sound models (croissant, garden_gnome, jerrycan, crates, chair ..) and vabovole;
 on makers' models munenugo 469 -> 399 faces, rabezazu 983 -> 980, femugena 133 -> quiet.
 
 ## What a strict judge sees at once and `look` is silent about (six models, `look` as it is now, 30 Dec)
