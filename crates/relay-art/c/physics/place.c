@@ -288,7 +288,7 @@ static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *sh
     if (once.n) {
         const char *of = once.p[0];
         for (size_t i = 1; i < once.n; i++) of = rig_words(m, "%s, %s", of, once.p[i]);
-        PUSH(m, notes, rig_words(m, "%s says no stuff: weighed as %s kg/m3. made_of= or mass= says better", of, solid_real(m, phys_UNKNOWN.density)));
+        PUSH(m, notes, rig_words(m, "%s says no stuff%s: weighed as %s kg/m3. made_of= or mass= says better", of, phys_painted(of), solid_real(m, phys_UNKNOWN.density)));
     }
     if (notes.n) { json_key(&o, "notes"); json_open(&o, '['); for (size_t i = 0; i < notes.n; i++) json_say(&o, notes.p[i]); json_close(&o, ']'); }
     json_close(&o, '}');

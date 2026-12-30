@@ -10,3 +10,4 @@ bool ask_one_of(Star *s, const char *what, Text said, const char *const *there, 
 Gobo ask_gobo(const Opts *o, Text said, Gobo or);          // said: none where its text is NULL
 const char *ask_bundle(Star *s, Text name);                // JSON; NULL: told
 void ask_mood(const Opts *o, Mood *m);
+Json ask_meant(Star *s, const Json *v);                     // the same ask in this tool's own words

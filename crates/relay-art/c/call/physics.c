@@ -84,6 +84,15 @@ static Val falls(Star *s, const Val *a, RFallHow how, const char *fname) {
     f.kind = text(&b, "kind", "Static");
     f.span = here(s);
     if (BAD) return WRONG_;
+    // Heaped with no word of where, while things stand elsewhere: it may well have been meant for one of them.
+    const RPlaceds *stood = &store(s)->recipe.placed; const RPlaced *by = NULL;
+    for (size_t i = 0; i < stood->n && !by; i++) {
+        bool own = hypot(stood->p[i].at.c[0], stood->p[i].at.c[1]) < 0.3;
+        for (size_t k = 0; k < f.things.n; k++) own |= recipe_alike(f.things.p[k], stood->p[i].mesh);
+        if (!own) by = &stood->p[i];
+    }
+    if ((how == FALL_HOW_PILE || how == FALL_HOW_SCATTER) && by && !has(&b, "at") && !f.on.is)
+        ADD(store(s)->recipe.warnings, (RWarning){f.span, recipe_words(call_say(s, "%s() says no `on` or `at`: it comes down round (0, 0)", fname)), recipe_words(call_say(s, "on=\"%.*s\" puts it on that; at=(0, 0, 0) where it is right", (int)by->mesh.n, by->mesh.p))});
     ADD(store(s)->recipe.falls, f);
     return star_none();
 }

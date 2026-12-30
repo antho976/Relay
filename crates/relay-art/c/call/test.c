@@ -311,6 +311,43 @@ static void seams(void) {
         mem_close(&m);
     }
 }
+// ---- what does nothing is told, and what does something is not
+static void nothing(void) {
+    #define BOX_ "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Steel\")\na.done()\n"
+    #define MAN_ "f = Figure(\"SK_F\").human()\n"
+    #define CUT_(what) "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1))" what ", \"Steel\")\na.done()\n"
+    #define FLAP_(fine, t) "a = Asset(\"SM_A\")\na.add(solid.clay(" fine ").ball((0, 0, 0), .05).flap([(-.1, 0, 0), (.1, 0, 0), (.1, 0, .1)], " t "), \"Skin\")\na.done()\n"
+    static const struct { const char *text, *says; } ONES[] = {
+        {CUT_(".cut(solid.ball(.1, at=(2, 0, 0)))"), "cut() cuts nothing: what it takes away lies 1.4 m off"}, {CUT_(".cut(solid.ball(.1, at=(.5, 0, 0)))"), NULL}, {CUT_(".cut(solid.box((.1, .1, .1)).move((0, 3, 0)))"), "cut() cuts nothing"},
+        {CUT_(".join(solid.box((1, 1, 1), at=(2, 0, 0))).cut(solid.ball(.1, at=(2, 0, .5)))"), NULL}, {CUT_(".bevel(.01).cut(solid.tube([(0, 0, 2), (0, 0, 3)], .1))"), "cut() cuts nothing"}, {CUT_(".bend(40).cut(solid.ball(.1, at=(2, 0, 0)))"), NULL},
+        {BOX_ "put(a, (0, 0, 0))\nput(a, (0, 0, 0))\n", "where it stands already"}, {BOX_ "put(a, (0, 0, 0))\nput(a, (0, 0, 0), rot=(0, 0, 90))\n", NULL},
+        {BOX_ "put(\"SM_Table\", at=(3, 0, 0))\nphysics.pile(a, 3)\n", "physics.pile() says no `on` or `at`"}, {BOX_ "put(\"SM_Table\", at=(3, 0, 0))\nphysics.pile(a, 3, at=(0, 0, 0))\n", NULL}, {BOX_ "put(\"SM_Table\", (0, 0, 0))\nphysics.pile(a, 3)\n", NULL},
+        {MAN_ "f.clip(\"Run\")\nf.done()\n", "clip \"Run\" has nothing in it"}, {MAN_ "f.clip(\"Run\", loop=True).run()\nf.clip(\"Hit\").attack(\"slash\")\nf.done()\n", NULL},
+        {FLAP_("fine=.004", ".002"), "it comes out as a comb"}, {FLAP_("fine=.004", ".006"), NULL}, {FLAP_("", ".002"), NULL}};
+    for (size_t i = 0; i < COUNT(ONES); i++) {
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; bool is = false; const char *t = ONES[i].text;
+        if (!call_run(&m, &rules, t, strlen(t), &HELP, &said, &wrong) || !call_settle(&said, &wrong)) { printf("%s  is refused: %.*s\n", t, (int)wrong.message.n, wrong.message.p); exit(1); }
+        for (size_t k = 0; k < said.recipe.warnings.n; k++) {
+            const Text w = said.recipe.warnings.p[k].message;
+            if (ONES[i].says) is |= memmem(w.p, w.n, ONES[i].says, strlen(ONES[i].says)) != NULL;
+            else { printf("%s  is warned of: %.*s\n", t, (int)w.n, w.p); exit(1); }
+        }
+        if (ONES[i].says && !is) { printf("%s  should be told: %s\n  is told %zu: %.*s\n", t, ONES[i].says, said.recipe.warnings.n, said.recipe.warnings.n ? (int)said.recipe.warnings.p[0].message.n : 0, said.recipe.warnings.n ? said.recipe.warnings.p[0].message.p : ""); exit(1); }
+        mem_close(&m);
+    }
+    // Clips by their names: those, and what they come from and lead to.
+    static const struct { const char *only, *are; } SETS[] = {{"[\"Attack_1\"]", "Guard Attack_1 "}, {"[\"Dodge_L\"]", "Idle Dodge_L "}, {"[\"Attack_1\", \"swim\"]", NULL}, {"[\"Attack_9\"]", "this set has no clip \"Attack_9\"; did you mean \"Attack_1\"?"}, {"[\"xyzzy\"]", "`only` is groups"}};
+    for (size_t i = 0; i < COUNT(SETS); i++) {
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0}; char text[256], names[1024] = ""; size_t n = 0;
+        snprintf(text, sizeof text, MAN_ "f.moves(only=%s)\nf.done()\n", SETS[i].only);
+        const bool ran = call_run(&m, &rules, text, strlen(text), &HELP, &said, &wrong);
+        if (ran) { const RClipRecipes *l = &said.recipe.figures.p[0].clips; for (size_t k = 0; k < l->n; k++) n += (size_t)snprintf(names + n, sizeof names - n, "%.*s ", (int)l->p[k].name.n, l->p[k].name.p); }
+        else snprintf(names, sizeof names, "%.*s", (int)wrong.message.n, wrong.message.p);
+        const bool well = !SETS[i].are ? ran && strstr(names, "Attack_1 ") && strstr(names, "Swim ") && !strstr(names, "Attack_2 ") && !strstr(names, "Walk ") : ran ? !strcmp(names, SETS[i].are) : strstr(names, SETS[i].are) != NULL;
+        if (!well) { printf("moves(only=%s) comes to: %s\n", SETS[i].only, names); exit(1); }
+        mem_close(&m);
+    }
+}
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
@@ -369,6 +406,7 @@ int main(int n, char **a) {
         level(); turned(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
         looks(); seams();
+        nothing();
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }

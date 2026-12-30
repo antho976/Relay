@@ -119,6 +119,7 @@ Tree *flaw_record(Duty *a, const char *recipe, const Words *made, bool whole, co
 Tree *duty_do_faults(Duty *a);                    // faults.c: `view` with overlay="faults"
 
 // ---- the calls: each NULL with `wrong`
+const Tree *duty_meant(Mem *m, const Tree *req, const char *op);       // the same call in this tool's own names
 Tree *duty_wrong(Duty *a, const char *op);  // NULL when it is asked as it is to be
 Tree *duty_do_build(Duty *a);
 Tree *duty_do_check(Duty *a);
