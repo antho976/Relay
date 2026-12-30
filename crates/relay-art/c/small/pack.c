@@ -220,7 +220,7 @@ void slim_even(const float *p, size_t n, int bits, uint32_t *out) {
     float most_ = 0.f;
     for (size_t i = 0; i < n; i++) most_ = mostf(most_, fabsf(p[i]));
     int by = -100;
-    if (most_ > 0.f) { frexpf(most_, &by); by += 1 - bits; }
+    if (most_ > 0.f) { frexp((double)most_, &by); by += 1 - bits; }
     if (by < -100) by = -100;
     for (size_t i = 0; i < n; i++) { const int32_t x = (int32_t)lrintf(ldexpf(p[i], -by)); out[i] = ((uint32_t)x & 0xffffff) | (uint32_t)by << 24; }
 }
