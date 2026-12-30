@@ -129,7 +129,7 @@ static void run_down(const Laying *w, Found *f, const PunchMark *k, uint32_t own
         way = on_plane(way, n);
         // It strays a little to one side and the other, over some widths at a time.
         const float s = along / (w->step * 16.f), u = s - floorf(s), a = luck(own, 20 + (int32_t)s, 3), b = luck(own, 21 + (int32_t)s, 3);
-        way = on_plane(add(way, mul(cross(n, way), (a + (b - a) * u - .5f) * uneven * .35f)), n);
+        way = on_plane(add(way, mul(cross(n, way), (a + (b - a) * u - .5f) * uneven * .2f)), n);
         if (!(len(way) > .5f)) break;
         const V3 q = add(p, mul(way, w->step));
         V3 m = v3(0.f, 0.f, 0.f);

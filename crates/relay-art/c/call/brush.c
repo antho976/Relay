@@ -215,7 +215,7 @@ Val call_cause(CALL_ARGS) {
     RField o;
     switch (is) {
         case 0: o = upper_of(s, mats_rubbed(m, &look, .0014 * scale, k), times(s, mats_worn(m, &look, .004 * scale, .03 * scale), .7)); break;
-        case 1: o = product(s, stepped(s, plus(s, upper_of(s, marked("use"), times(s, (RField){.is = FIELD_PROUD, .proud = hand * .4}, .55)), times(s, plus(s, broken, number(-.5)), .8)), .95 - .7 * much, 1.25 - .7 * much), number(1.)); break;
+        case 1: o = product(s, stepped(s, plus(s, upper_of(s, marked("use"), times(s, (RField){.is = FIELD_PROUD, .proud = hand * .4}, .55)), times(s, plus(s, broken, number(-.5)), .8)), .85 - .7 * much, 1.45 - .7 * much), number(1.)); break;
         case 2: o = mats_hidden(m, &look, .10 * scale); break;
         case 3: o = stepped(s, plus(s, (RField){.is = FIELD_JOINT, .joint = hand * (.05 + .25 * much)}, times(s, plus(s, broken, number(-.5)), 1.1)), .25, .75); break;
         case 4: {
@@ -225,9 +225,9 @@ Val call_cause(CALL_ARGS) {
         case 5: {
             // Many threads of water down whatever stands steep, each begun somewhere else.
             const RField steep = product(s, stepped(s, up, .75, .4), stepped(s, up, -.6, -.2));
-            // broad and faint ones under narrow ones, both gone before their end.
-            const RField begins = NEW(RField, product(s, steep, stepped(s, large, .62 - .35 * much, .68 - .35 * much)))[0];
-            RStrokes w = {.how = STROKES_RUNS, .on = NEW(RField, begins), .long_ = hand * 5., .every = hand * (.75 - .35 * much), .hair = .5, .soft = 1., .load = .35, .much = .5, .uneven = .8, .seed = k}, n = w;
+            // Broad and faint ones under narrow ones, both gone before their end, close together here and none there: water comes down where it came down before.
+            const RField begins = NEW(RField, product(s, steep, stepped(s, plus(s, times(s, large, .5), times(s, cloud(hand * 7., .5, .3, k + 5), .5)), .62 - .26 * much, .66 - .26 * much)))[0];
+            RStrokes w = {.how = STROKES_RUNS, .on = NEW(RField, begins), .long_ = hand * 9., .every = hand * (.75 - .35 * much), .hair = .5, .soft = 1., .load = .35, .much = .5, .uneven = .8, .seed = k}, n = w;
             ADD(w.wide, hand * .10); ADD(w.wide, hand * .34); ADD(w.wide, hand * .26);
             n.every = hand * (.55 - .25 * much); n.much = .75; n.seed = k + 1; n.hair = .2;
             ADD(n.wide, hand * .02); ADD(n.wide, hand * .08); ADD(n.wide, hand * .03);

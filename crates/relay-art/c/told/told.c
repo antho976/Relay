@@ -129,6 +129,9 @@ static const char materials_[] = {
 static const char covers_[] = {
 #embed "covers.txt"
 };
+static const char painting_[] = {
+#embed "painting.txt"
+};
 static const char decals_[] = {
 #embed "decals.txt"
 };
@@ -236,6 +239,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"materials", {materials_, sizeof materials_}}, {"material", {materials_, sizeof materials_}}, 
     {"looks", {looks_, sizeof looks_}}, {"look", {looks_, sizeof looks_}}, {"style", {looks_, sizeof looks_}}, {"lowpoly", {looks_, sizeof looks_}}, {"toon", {looks_, sizeof looks_}}, {"voxel", {looks_, sizeof looks_}},
     {"covers", {covers_, sizeof covers_}}, {"cover", {covers_, sizeof covers_}},
+    {"painting", {painting_, sizeof painting_}}, {"strokes", {painting_, sizeof painting_}}, {"stroke", {painting_, sizeof painting_}}, {"brush", {painting_, sizeof painting_}}, {"dabs", {painting_, sizeof painting_}}, {"gradient", {painting_, sizeof painting_}}, {"stencil", {painting_, sizeof painting_}}, {"drips", {painting_, sizeof painting_}}, {"wear", {painting_, sizeof painting_}}, {"layers", {painting_, sizeof painting_}},
     {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
     {"stages", {stages_, sizeof stages_}}, {"states", {stages_, sizeof stages_}}, {"damage", {stages_, sizeof stages_}}, {"season", {stages_, sizeof stages_}},

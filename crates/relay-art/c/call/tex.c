@@ -706,12 +706,12 @@ CALL(tex_ramp) {
 static RField *field_at(Bound *b, const char *n) { Star *s = b->s; return has(b, n) ? kept(s, call_field(s, got(b, n), call_what(b, n))) : NULL; }
 CALL(tex_layer) {
     UNUSED_;
-    OPTIONS(b, "layer", 0, "color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level");
+    OPTIONS(b, "layer", 0, "color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level", "wet");
     RLayer l = {.color = paint_of(&b, "color")};
     l.rough = field_at(&b, "rough"); l.metal = field_at(&b, "metal"); l.height = field_at(&b, "height"); l.mask = field_at(&b, "mask"); l.fill = within(real(&b, "fill", 0.), 0., 1.);
     l.glow = paint_of(&b, "glow"); l.multiply = flag(&b, "multiply", false); l.alpha = field_at(&b, "alpha");
     if (has(&b, "grain") && !BAD) l.grain = grain_of(s, got(&b, "grain"));
-    l.level = within(real(&b, "level", 0.), 0., 1.);
+    l.level = within(real(&b, "level", 0.), 0., 1.); l.wet = call_share(&b, "wet", 0.);
     if (!l.color && !l.rough && !l.metal && !l.height && !l.glow && !l.alpha && !l.grain.is && l.fill == 0. && l.level == 0.) star_fail(s, "layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
     if (l.height && l.height->is == FIELD_NUM && fabs(l.height->num) > 0.05) star_fail(s, "layer() `height` is in metres: %g is %g cm. A scratch is about .00003, a seam .001", l.height->num, l.height->num * 100.);
     if (l.height) call_in_metres(s, l.height, "layer() `height`");

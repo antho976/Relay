@@ -92,7 +92,7 @@ old_bell = [
     tex.layer(color="#cfae78", rough=.3, mask=tex.max(tex.edge(.006), tex.mark("edge")) * n("fbm", .02, rough=.7, seed=6).step(.35, .6)),
 ]
 Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape. Blobs from afar, smooth paint at zoom=8,
-camouflage: a scale is missing. Dirt is dark brown, never black; the brightest stone is about #c8c0b0; metal is 0 or 1, rust, dirt and paint on it 0.
+camouflage: a scale is missing. Wear or dirt by its cause, strokes, drips: art_spec("painting"). Dirt is dark brown, never black; the brightest stone is about #c8c0b0; metal is 0 or 1, rust, dirt and paint on it 0.
 
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
