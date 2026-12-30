@@ -600,6 +600,21 @@ static bool painted_mesh(const Making *w, Mem *m, bool gone, const MeshRefs *par
 
 /// Sculpted parts thinned for the game, and as they were made; a thread each.
 typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; Faults *wrong; } Thinning;
+/// How long the edges of a model from outside may be before it is thinned: `edge`, or as much longer as it takes for its skin to have no more faces than there is
+/// memory for. Thousands of faces as long as the whole model, a building's walls and floors, would each come to thousands.
+static float edge_that_fits(const Net *n, float edge) {
+    double area = 0., long_ = 0.;
+    for (size_t f = 0; f < n->tris.n; f++) {
+        const Tri t = n->tris.p[f];
+        const V3 a = AT(n->p, t.v[0]), b = AT(n->p, t.v[1]), c = AT(n->p, t.v[2]);
+        area += (double)len(cross(sub(b, a), sub(c, a))) * .5;
+        long_ += (double)mostf(len(sub(b, a)), mostf(len(sub(c, b)), len(sub(a, c))));
+    }
+    const double MOST = 6e6;
+    double e = (double)edge;
+    while (area / (.4331 * e * e) + long_ / e > MOST) e *= 1.1;
+    return (float)e;
+}
 static void thin_some(void *of, size_t from, size_t to) {
     static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
     Thinning *q = of;
@@ -622,7 +637,7 @@ static void thin_some(void *of, size_t from, size_t to) {
         const bool few = files.n && !one->rows && !p->inside.is && faces_of(&own) <= AT(q->counts, i);
         if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
             Net even = net_of(&led, &own, w->threads);
-            net_split(&led, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
+            net_split(&led, &even, edge_that_fits(&even, len(sub(box.hi, box.lo)) / 150.f), w->threads);
             if (!one->rows && had <= 5000 && even.tris.n > had * 3 && solid_fewer(&led, &own, AT(q->counts, i), 0.f, &flat)) flat = (Mesh){0};
             own = net_mesh(&led, &even);
             Floats inner = {0};

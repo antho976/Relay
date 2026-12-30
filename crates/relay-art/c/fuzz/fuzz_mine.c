@@ -110,8 +110,8 @@ static Bytes drawn(Mem *m, const uint8_t *p, size_t n) {
         switch (how % 16u) {
             case 1: AT(at, one).c[how / 16u % 3u] = ODD[how % 12u]; break;
             case 2: FILL(at, AT(at, one)); break;
-            case 3: AT(f, face * 3u) = (uint32_t)at.n + how / 16u; break;
-            case 4: AT(f, face * 3u) = AT(f, face * 3u + 1u); break;
+            case 3: if (f.n) AT(f, face * 3u) = (uint32_t)at.n + how / 16u; break;
+            case 4: if (f.n) AT(f, face * 3u) = AT(f, face * 3u + 1u); break;
             case 5: for (size_t i = 0; i < at.n; i++) for (int j = 0; j < 3; j++) at.p[i].c[j] *= how & 128u ? 1e8f : 1e-8f; break;
             case 6: for (size_t i = 0; i < f.n; i += 3) { const uint32_t was = f.p[i]; f.p[i] = f.p[i + 1]; f.p[i + 1] = was; } break;
             case 7: for (size_t i = 0; i < f.n; i++) f.p[i] = f.p[i % 3u]; break;                // one face as many times
