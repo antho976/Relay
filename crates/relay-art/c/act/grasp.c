@@ -576,7 +576,8 @@ static float way_of(const Grasp *g, size_t i, const Told *a, const Told *b) {
     from_to(a, b, d);
     for (int k = 0; k < MANY; k++) { const float v = d[k] * g->fps / ((float)APART * FAST[k]); s += v * v * (float)APART; d[k] *= 0.5f; }
     const Told mid = on_by(a, d);
-    return s > 4000.f ? s : s + (float)APART * 0.5f * cost_of(g, (i + APART / 2) % g->x.n, &mid);
+    // So far at once goes through anything: never cheaper than what is looked at.
+    return s > 4000.f ? s * 50.f : s + (float)APART * 0.5f * cost_of(g, (i + APART / 2) % g->x.n, &mid);
 }
 /// Goes another way from one frame to another where there is one that costs less.
 static void other_way(Mem *m, Grasp *g, size_t from, size_t to, unsigned threads) {
@@ -735,6 +736,12 @@ static float thing_in(const Grasp *g, size_t i) {
     const Trs hand = lies_of(g, t, &AT(g->x, i)).hand[0];
     float in = -1.f;
     for (size_t q = 0; q < g->many; q++) in = mostf(in, sunk(&t->body, add(hand.t, quat_turn(hand.r, g->pts[q]))));
+    return in;
+}
+/// How deep it is at the worst moment that may still be changed.
+static float deepest(const Grasp *g) {
+    float in = -1.f;
+    for (size_t i = 0; i < g->x.n; i++) if (!g->fixed.p[i]) in = mostf(in, thing_in(g, i));
     return in;
 }
 /// Nothing in anything, no wrist wrung: the clip may have it as it is.
@@ -1079,13 +1086,24 @@ bool grasp_clear(Mem *mem, const Figure *f, const Doll *d, Clip *c, unsigned thr
         if (g->looped) steadied(m, g, threads);
         // What is still in the body is so for going by too fast: there it has to give way sooner and for longer.
         for (int k = 0; k < 3; k++) {
-            float in = -1.f;
-            for (size_t i = 0; i < n; i++) if (!g->fixed.p[i]) in = mostf(in, thing_in(g, i));
-            if (in < -0.003f * g->size) break;
+            if (deepest(g) < -0.003f * g->size) break;
             g->firm *= 2.5f;
             solved(m, g, 30, threads);
+            // Through and out again in a frame or two was the cheaper way: asked again at the new price.
+            if (deepest(g) > 0.01f * g->size) { all_of(g, threads); rerouted(m, g, threads); }
         }
-        for (int k = 0; k < 2 && jerks(g); k++) { g->calm *= 2.f; solved(m, g, 30, threads); }
+        // More evenly, but not through the body for it.
+        for (int k = 0; k < 2 && jerks(g); k++) {
+            Tolds was = {0};
+            SIZED(m, was, n);
+            for (size_t i = 0; i < n; i++) was.p[i] = g->x.p[i];
+            const float in = deepest(g);
+            g->calm *= 2.f;
+            solved(m, g, 30, threads);
+            if (!(deepest(g) > mostf(in, 0.f) + 0.002f * g->size)) continue;
+            for (size_t i = 0; i < n; i++) g->x.p[i] = was.p[i];
+            break;
+        }
         const size_t few = 0.25f * g->fps > 5.f ? (size_t)(0.25f * g->fps) : 5;
         // Each hand rolls on from where it was, and as the clip had it where that stays: the forearm does not go over to its other half at once.
         Flags halves[2] = {{0}};
