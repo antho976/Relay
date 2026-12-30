@@ -296,8 +296,128 @@ Flags differ_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         }
         for (size_t i = 0; turn && i < thread.n; i++) c->mask.p[thread.p[i]] = 0;
     }
+    // A box that somebody drew holds all of it: the same bag beside it is another.
+    subject_boxed(c);
     SIZED(m, doubt, n);
     for (size_t i = 0; i < n; i++) doubt.p[i] = unsure.p[i] && !c->mask.p[i];
     mem_close(&own);
     return doubt;
+}
+BesideCuts differ_things(Mem *m, const CutOf *c) {
+    enum { THINGS = 8 };
+    BesideCuts out = {0};
+    CutLumps all = {0};
+    Ids of = {0}, by = {0};
+    if (c->mask.n != c->w * c->h || !c->mask.n) return out;
+    Mem own;
+    mem_open(&own);
+    subject_pieces(&own, c->mask.p, c->w, c->h, true, &of, &all);
+    for (size_t i = 0; i < all.n; i++) { size_t j = by.n; PUSH(&own, by, (uint32_t)i); for (; j && all.p[i].n > all.p[by.p[j - 1]].n; j--) by.p[j] = by.p[j - 1]; by.p[j] = (uint32_t)i; }
+    size_t n = 0;
+    while (n < by.n && 4 * all.p[by.p[n]].n > all.p[by.p[0]].n) n++;
+    if (n < 2 || n > THINGS) { mem_close(&own); return out; }
+    // Crumbs go with the one whose box they lie in or next to.
+    Ids to = {0};
+    SIZED(&own, to, all.n);
+    for (size_t i = 0; i < all.n; i++) {
+        float best = FLT_MAX;
+        to.p[i] = 0;
+        for (size_t k = 0; k < n; k++) {
+            const CutLump *l = &all.p[by.p[k]];
+            const float x = mostf(mostf((float)l->b[0] - all.p[i].mid[0], all.p[i].mid[0] - (float)l->b[2]), 0.f), y = mostf(mostf((float)l->b[1] - all.p[i].mid[1], all.p[i].mid[1] - (float)l->b[3]), 0.f), far = by.p[k] == i ? -1.f : hypotf(x, y);
+            if (far < best) { best = far; to.p[i] = (uint32_t)k; }
+        }
+    }
+    for (size_t k = 0; k < n; k++) {
+        CutOf o = *c;
+        o.mask = (Flags){0};
+        SIZED(m, o.mask, c->mask.n);
+        for (size_t i = 0; i < o.mask.n; i++) o.mask.p[i] = c->mask.p[i] && to.p[of.p[i]] == k;
+        for (int r = 0; r < 4; r++) o.runs[r] = false;
+        PUSH(m, out, o);
+    }
+    mem_close(&own);
+    return out;
+}
+
+// ---- grown round a model that stands about right
+typedef struct { const V3 *lab; const Floats *deep; size_t w, h; float side; float *says; } Told_;
+/// Whose colours a pixel has, those within the model near by or those outside: 1 to -1, by the few of each that are most like it.
+static void told_some(void *of, size_t from, size_t to) {
+    enum { ACROSS = 13 };
+    const Told_ *t = of;
+    const float band = 0.07f * t->side, r = 0.11f * t->side;
+    for (size_t i = from; i < to; i++) {
+        t->says[i] = 0.f;
+        const float d = AT(*t->deep, i);
+        if (fabsf(d) > band) continue;
+        const float x = (float)(i % t->w), y = (float)(i / t->w);
+        float near[2][3] = {{9.f, 9.f, 9.f}, {9.f, 9.f, 9.f}};
+        for (int v = 0; v < ACROSS; v++) for (int u = 0; u < ACROSS; u++) {
+            const float qx = x + r * (2.f * (float)u / (float)(ACROSS - 1) - 1.f), qy = y + r * (2.f * (float)v / (float)(ACROSS - 1) - 1.f);
+            if (!(qx >= 0.f && qy >= 0.f && qx < (float)t->w && qy < (float)t->h)) continue;
+            const size_t q = place((double)qy) * t->w + place((double)qx);
+            const float its = AT(*t->deep, q);
+            // What lies at the outline itself is of neither for sure.
+            if (fabsf(its) < 0.018f * t->side) continue;
+            float *l = near[its > 0.f];
+            const float far = unlike(t->lab[i], t->lab[q]);
+            for (int k = 0; k < 3; k++) if (far < l[k]) { for (int z = 2; z > k; z--) l[z] = l[z - 1]; l[k] = far; break; }
+        }
+        // The third most like: one alone may be anything.
+        const float in = near[0][2], out = near[1][2];
+        if (in > 8.f || out > 8.f) continue;
+        t->says[i] = withinf((out - in) / 0.035f, -1.f, 1.f) * withinf(fabsf(out - in) / (in + out + 0.01f) * 2.f, 0.f, 1.f);
+    }
+}
+void differ_grow(Mem *m, const PlateOf *p, const Flags *mine, CutOf *c, unsigned threads) {
+    enum { LONG = 420 };
+    if (mine->n != p->w * p->h || !mine->n) return;
+    Mem own;
+    mem_open(&own);
+    const float k = leastf((float)LONG / (float)(p->w > p->h ? p->w : p->h), 1.f);
+    size_t to[2] = {place((double)roundf((float)p->w * k)), place((double)roundf((float)p->h * k))};
+    for (int i = 0; i < 2; i++) if (to[i] < 8) to[i] = 8;
+    const size_t w = to[0], h = to[1], n = w * h;
+    Rgbas mask = {0};
+    SIZED(&own, mask, mine->n);
+    size_t many = 0, b[4] = {p->w, p->h, 0, 0};
+    for (size_t i = 0; i < mask.n; i++) { const uint8_t x = mine->p[i] ? 255 : 0; mask.p[i] = (Rgba){{x, x, x, 255}}; if (x) { const size_t u = i % p->w, v = i / p->w; many++; if (u < b[0]) b[0] = u; if (v < b[1]) b[1] = v; if (u + 1 > b[2]) b[2] = u + 1; if (v + 1 > b[3]) b[3] = v + 1; } }
+    if (many < 100) { mem_close(&own); return; }
+    mask = snap_shrink(&own, p->w, p->h, mask.p, to, threads);
+    const Rgbas px = snap_shrink(&own, p->w, p->h, p->px.p, to, threads);
+    V3s lab = {0};
+    Flags on = {0}, not = {0};
+    Floats in = {0}, out = {0}, deep = {0}, says = {0}, lean = {0}, is = {0};
+    Ids at = {0};
+    V2s part = {0};
+    SIZED(&own, lab, n); SIZED(&own, on, n); SIZED(&own, not, n); SIZED(&own, deep, n); SIZED(&own, says, n); SIZED(&own, lean, n); SIZED(&own, is, n); SIZED(&own, part, n);
+    subject_labs(px.p, n, threads, lab.p);
+    for (size_t i = 0; i < n; i++) { on.p[i] = AT(mask, i).c[0] >= 128; not.p[i] = !on.p[i]; }
+    subject_far(&own, on.p, w, h, threads, &out, &at);
+    subject_far(&own, not.p, w, h, threads, &in, &at);
+    for (size_t i = 0; i < n; i++) deep.p[i] = on.p[i] ? -leastf(in.p[i], 1e6f) + 0.5f : leastf(out.p[i], 1e6f) - 0.5f;
+    const float side = mostf((float)(b[2] - b[0]), (float)(b[3] - b[1])) * k;
+    share(n, 1024, threads, told_some, &(Told_){lab.p, &deep, w, h, side, says.p});
+    for (size_t i = 0; i < n; i++) {
+        lean.p[i] = deep.p[i] > 0.07f * side ? -20.f : deep.p[i] < -0.07f * side ? 20.f : 1.1f * says.p[i] - withinf(deep.p[i] / (0.05f * side), -1.f, 1.f) * 0.35f;
+        const bool x = i % w + 1 < w, y = i / w + 1 < h;
+        const float a = x ? unlike(lab.p[i], lab.p[i + 1]) : 0.f, d = y ? unlike(lab.p[i], lab.p[i + w]) : 0.f;
+        part.p[i] = (V2){{x ? 0.15f + 2.f * expf(-a / 0.02f) : 0.f, y ? 0.15f + 2.f * expf(-d / 0.02f) : 0.f}};
+    }
+    subject_cheapest(&own, &lean, &part, w, h, threads, &is);
+    // At the picture's own size: between the small pixels, and the edge itself is put right place by place later (differ_mend).
+    CutOf o = {.w = p->w, .h = p->h, .how = c->how, .sure = c->sure};
+    SIZED(m, o.mask, mine->n);
+    for (size_t i = 0; i < o.mask.n; i++) {
+        const float x = withinf(((float)(i % p->w) + 0.5f) * (float)w / (float)p->w - 0.5f, 0.f, (float)w - 1.001f), y = withinf(((float)(i / p->w) + 0.5f) * (float)h / (float)p->h - 0.5f, 0.f, (float)h - 1.001f);
+        const size_t x0 = place((double)x), y0 = place((double)y), x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+        const float fx = x - (float)x0, fy = y - (float)y0;
+        o.mask.p[i] = (AT(is, y0 * w + x0) * (1.f - fx) + AT(is, y0 * w + x1) * fx) * (1.f - fy) + (AT(is, y1 * w + x0) * (1.f - fx) + AT(is, y1 * w + x1) * fx) * fy > 0.5f;
+    }
+    memcpy(o.runs, c->runs, sizeof o.runs);
+    memcpy(o.box, c->box, sizeof o.box);
+    subject_boxed(&o);
+    *c = o;
+    mem_close(&own);
 }

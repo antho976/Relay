@@ -185,7 +185,7 @@ def right_way(text, kind, sign):
 def trial(tool, root, name, change, tag, colour=None, view=1):
     f = f"{name}_{tag}.glb"; write(f"{root}/{f}", made(name, change), colour)
     os.makedirs(f"{root}/k/{name}_{tag}", exist_ok=True)
-    return ask(tool, root, "match", f, json.dumps({"reference": {"path": photograph(tool, root, name, view), "camera": f"{name}_{tag}_{view}"}}))
+    return ask(tool, root, "match", f, json.dumps({"reference": {"path": photograph(tool, root, name, view), "camera": "new"}}))
 def lines(a): return a.get("differs", [])
 def run(tool, root, names, kinds, jobs, view=1):
     todo = []

@@ -303,6 +303,12 @@ static double shut(Mem *own, const BesideModel *o, size_t of, V3 mid) {
 #undef TOP
     return out;
 }
+/// Fire and what else shines by itself and is seen through: where it ends is nowhere, and never twice the same.
+bool differ_airy(const BodyOf *b, uint32_t part) {
+    const char *mat = AT(b->parts, part).mat;
+    for (size_t i = 0; mat && i < b->looks.n; i++) { const Material *k = &b->looks.p[i]; if (k->name && !strcmp(k->name, mat)) return k->holes == HOLES_BLEND && (k->emit.c[0] > 0.f || k->emit.c[1] > 0.f || k->emit.c[2] > 0.f || k->water); }
+    return false;
+}
 BesideModel differ_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned threads) {
     BesideModel o = {.reach = 1.f};
     Mem own;
@@ -371,6 +377,8 @@ BesideModel differ_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned thread
             o.pieces.p[x->to].area += x->area;
         }
     }
+    SIZED(m, o.soft, o.pieces.n);
+    for (size_t i = 0; i < o.soft.n; i++) o.soft.p[i] = differ_airy(b, o.pieces.p[i].part);
     SIZED(&own, piece, tris.n);
     for (size_t t = 0; t < tris.n; t++) { const uint32_t to = lumps.p[lump.p[t]].to; piece.p[t] = to == UINT32_MAX ? (uint32_t)o.pieces.n - 1 : to; }
     // ---- light enough to be drawn again and again

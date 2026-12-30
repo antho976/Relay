@@ -23,8 +23,10 @@ V3 subject_lab(Rgba c);
 void subject_labs(const Rgba *px, size_t n, unsigned threads, V3 *out);
 
 LIST(const char *, CutNotes);
-/// How the subject was found, and how well: `sure` 0 a guess, 1 clear; `runs`: it runs out of the picture, left, top, right, bottom.
-typedef struct { size_t w, h; Flags mask; const char *how; float sure; CutNotes notes; bool runs[4]; } CutOf;
+/// How the subject was found, and how well: `sure` 0 a guess, 1 clear; `runs`: it runs out of the picture, left, top, right, bottom. `box`: left, top, right, bottom of where it is to be looked for, in pixels; all of it 0: everywhere.
+typedef struct { size_t w, h; Flags mask; const char *how; float sure; CutNotes notes; bool runs[4]; float box[4]; } CutOf;
+/// Takes off a cut what lies outside its box.
+void subject_boxed(CutOf *c);
 /// Finds the subject. `says` may hold `box`, `polygon` and `landmarks`; `mask`: a picture that is light or there where the subject is, or NULL.
 bool subject_of(Mem *m, const PlateOf *p, const Json *says, const void *mask, size_t n, unsigned threads, CutOf *out, const char **why);
 /// The box round the subject: left, top, right, bottom.
@@ -39,5 +41,7 @@ LIST(CutLump, CutLumps);
 void subject_pieces(Mem *m, const uint8_t *on, size_t w, size_t h, bool corners, Ids *of, CutLumps *out);
 /// How far each pixel is from the nearest that is on, in pixels, and which that is.
 void subject_far(Mem *m, const uint8_t *on, size_t w, size_t h, unsigned threads, Floats *far, Ids *at);
+/// The outline that costs least: `lean` is how much each pixel wants to be subject (below 0: not), `part` what it costs to part it from the next across and the next down. `out`: 0 to 1.
+void subject_cheapest(Mem *m, const Floats *lean, const V2s *part, size_t w, size_t h, unsigned threads, Floats *out);
 /// In the order of the Rust's `total_cmp`.
 void subject_sort(Mem *m, Floats *f);

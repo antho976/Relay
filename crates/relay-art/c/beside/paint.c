@@ -29,6 +29,7 @@ static const Material *paint_of(const BodyOf *b, uint32_t part) {
     for (size_t i = 0; i < b->looks.n; i++) if (b->looks.p[i].name && !strcmp(b->looks.p[i].name, b->parts.p[part].mat)) return &b->looks.p[i];
     return NULL;
 }
+bool differ_clear(const BodyOf *b, uint32_t part) { const Material *k = paint_of(b, part); return k && (k->glass > 0.3f || k->water); }
 bool differ_patterned(const BodyOf *b, uint32_t tri) {
     const Material *look = tri < b->part.n ? paint_of(b, b->part.p[tri]) : NULL;
     return b->painted || !look || look->color_map.of || look->grain.of || look->cover;
@@ -58,7 +59,8 @@ BesidePaint differ_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const Beside
         for (size_t y = IN; y + IN < h; y += by) for (size_t x = IN; x + IN < w; x += by) {
             const size_t i = y * w + x;
             const uint32_t p = PART(i);
-            if (p >= parts || PART(i - IN) != p || PART(i + IN) != p || PART(i - IN * w) != p || PART(i + IN * w) != p) continue;
+            // Of glass a photograph shows what is behind it, and the light.
+            if (p >= parts || differ_clear(b, p) || PART(i - IN) != p || PART(i + IN) != p || PART(i - IN * w) != p || PART(i + IN * w) != p) continue;
             if (shots[q].then) { const uint32_t to = AT(shots[q].then->tri, i); if (to == SEE_NONE || AT(b->part, to) != p) continue; }
             const Rgba a = AT(g->want.px, i), c = AT(g->mine.px, i);
             // Where either is burnt out or black nothing is left of its colour.

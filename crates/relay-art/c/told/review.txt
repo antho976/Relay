@@ -3,12 +3,13 @@ Like a picture: art_match -> mend the first two or three -> art_match again (it 
 art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     PNG, JPEG or WebP; a .glb of any origin too
   Finds each picture's own camera and keeps it by the photo's name, so the next match stands where this one stood. It answers
   differs   first of all: which part is not as there and by how much, the largest first: "1. Handle is 15% too long: 85 mm, the photo 74 mm"; too thick, wide, high, turned, bent, of another
-            colour. Mend by it and match again. No `differs`: nothing was found. guess: what one photo cannot tell of number 1
+            colour. Mend by it and match again. No `differs`: nothing was found that is sure. guess: what one photo cannot tell, or what were wrong if it was taken from elsewhere
   outline   what is off by place then, the five worst of all photos: where on the photo (px), where on the model (metres), and the move that mends it:
             "2. right, a tip, photo [814, 780], model [0, -0.034, 0.152]: lies 4.1 mm too low; move by [0, 0, 4.1] mm"; or missing, too much, a gap to close
   inside    A, B, C: the head and where the lines within differ most, close up, the photo beside yours as clay. LOOK: a wrong skull, eye or edge is plain there
   score     of 100: outline; inside: how many of the photo's lines within the outline yours has where they lie. The best came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15
-  unsure    read it first: a wrong cut or camera makes every number wrong   undecided  say `turn`, about (0 front, 90 its left, 180 back)
+  unsure    read it first: a wrong cut or camera makes every number wrong   undecided  no camera fits, or two do: send back the text it gives, put right
+            Of flame, smoke, clear glass and what is as dark as its wall little is said: look yourself. Of several things in one picture it takes the likest (photos: thing); a box takes another
   points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off. camera="new" finds it again, when much has changed or moved
   near=1 | [x, y] | [..]: that place close up, across= px. The subject: box=[x0,y0,x1,y1], polygon=[[x,y],..], mask="m.png"; the view: turn=, tilt=, lens=
   The camera anywhere else: art_view(from="photo:side"), art_render(camera="photo:side"); its numbers in .relay-art/cameras.json

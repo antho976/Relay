@@ -15,7 +15,8 @@ typedef struct { size_t n; BesideChange what[CHANGES + 1]; const BesideRide *rid
 /// One thing that is off: by `r` pixels, with weight `w`; `jc`: how that goes with each number of its camera, `g`: with where the place is; `at`: that place before any change.
 typedef struct { float r, w, jc[N]; V3 g, at, way; uint32_t piece; uint8_t shot; bool inner, dead; float metre; } Row;
 LIST(Row, Rows);
-typedef struct { Rows rows; double cost; float off; bool is; } Off_;
+/// `near`: how much of both outlines lies within a hundredth and a half of the subject's size of the other.
+typedef struct { Rows rows; double cost; float off, near; bool is; } Off_;
 typedef struct { const BesideModel *o; const Ground *shots; size_t n; } Case;
 
 static AimCam moved(const AimCam *a, float reach, const float x[N]) {
@@ -108,6 +109,19 @@ static void told_by(const Ground *g, const PhotoEdge *e, const Ids *of, uint32_t
         sum[it * 2]++;
         sum[it * 2 + 1] += edge_at(g, at, n, &by) > PLAIN && fabsf(by) < 2.f;
     }
+}
+float differ_plain(const ApartGround *g, const PhotoEdge *e, V2 at, float r) {
+    const Ground x = {.w = g->w, .h = g->h, .lab = g->want.lab};
+    size_t all = 0, has = 0;
+    for (size_t i = 0; i < e->line.n; i++) {
+        const uint32_t p = e->line.p[i];
+        const V2 n = AT(e->way, i), q = {{(float)(p % g->w) + 0.5f + 0.5f * n.c[0], (float)(p / g->w) + 0.5f + 0.5f * n.c[1]}};
+        if (hypotf(q.c[0] - at.c[0], q.c[1] - at.c[1]) > r) continue;
+        float by = 0.f;
+        all++;
+        has += edge_at(&x, q, n, &by) > PLAIN && fabsf(by) < 2.6f;
+    }
+    return all ? (float)has / (float)all : 0.f;
 }
 void differ_mend(ApartGround *g, const Flags *then) {
     const size_t w = g->w, h = g->h, n = w * h;
@@ -239,13 +253,14 @@ static Floats ends_of(Mem *own, const BesideModel *b, const Mesh *k, const SeeCa
     for (size_t i = 0; i < far.n; i++) if (far.p[i] < -0.5f) far.p[i] = 0.5f;
     return far;
 }
+static bool soft_at(const BesideModel *o, const Mesh *k, uint32_t t) { return t != SEE_NONE && AT(o->soft, AT(o->piece, AT(k->corners, (size_t)t * 3))); }
 /// One look at all photographs: what is off, and what it costs. `loose`: from how many hundredths of the subject on something is taken for another thing.
 static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows) {
     enum { OUTLINE = 900, WITHIN = 420 };
     Off_ o = {.is = true};
     const BesideModel *b = c->o;
     const Mesh k = changed(own, b, s);
-    double sum = 0.;
+    double sum = 0., close = 0., all_ = 0.;
     for (size_t q = 0; q < c->n; q++) {
         const Ground *g = &c->shots[q];
         const size_t w = g->w, h = g->h;
@@ -273,6 +288,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                 Row r = {.shot = (uint8_t)q, .w = much * (side ? AT(g->sharp, i) : 1.f)};
                 uint32_t to = (uint32_t)i;
                 if (side) { to = photo_nearest_to(&near, g->goal.line.p[i]); if (to == UINT32_MAX) continue; }
+                if (soft_at(b, &k, AT(seen.tri, AT(rim.line, to)))) continue;
                 const V3 p = AT(rim.at, to);
                 const V2 out = AT(outs, to), on = px_of(&e.at, p, g), at = {{on.c[0] + out.c[0] * AT(ends, to), on.c[1] + out.c[1] * ends.p[to]}};
                 V2 way;
@@ -306,6 +322,8 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                     trust *= AT(sure, to);
                     its = -*e;
                 }
+                all_ += (double)r.w;
+                close += trust > 0.5f && fabsf(its) < 2.f ? (double)r.w : gap < 0.015f * g->side ? (double)r.w : 0.;
                 const uint32_t t = AT(seen.tri, AT(rim.line, to));
                 for (int half = 0; half < 2; half++) {
                     // What goes from the cut to an edge of the picture's own is counted from that edge already.
@@ -330,9 +348,10 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
             const size_t i = y * w + x;
             const uint32_t a = PIECE(i);
             if (a == UINT32_MAX) continue;
-            const uint32_t r_ = PIECE(i + 1), d_ = PIECE(i + w), l_ = PIECE(i - 1), u_ = PIECE(i - w);
-#define OTHER(to, j) ((to) != a && (to) != UINT32_MAX && seen.z.p[i] <= seen.z.p[j])
-            if (OTHER(r_, i + 1) || OTHER(d_, i + w) || OTHER(l_, i - 1) || OTHER(u_, i - w)) PUSH(own, line, (uint32_t)i);
+            const uint32_t r_ = PIECE(i + 1), d_ = PIECE(i + w), lf_ = PIECE(i - 1), u_ = PIECE(i - w);
+#define OTHER(to, j) ((to) != a && (to) != UINT32_MAX && !AT(b->soft, to) && seen.z.p[i] <= seen.z.p[j])
+            if (AT(b->soft, a)) continue;
+            if (OTHER(r_, i + 1) || OTHER(d_, i + w) || OTHER(lf_, i - 1) || OTHER(u_, i - w)) PUSH(own, line, (uint32_t)i);
 #undef OTHER
         }
         const size_t by = 1 + line.n / WITHIN, many = (line.n + by - 1) / by;
@@ -401,6 +420,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
         }
     }
     o.off = (float)sum;
+    o.near = (float)(close / most(all_, 1e-9));
     return o;
 }
 
@@ -433,6 +453,8 @@ static void summed(const Case *c, const State *s, const Rows *rows, float loose,
         for (int x = 0; x < many; x++) { SPOT(o->b, at[x]) -= w * j[x] * (double)r->r; for (int y = 0; y < many; y++) SPOT(o->a[at[x]], at[y]) += w * j[x] * j[y]; }
     }
     for (int i = 0; i < n; i++) o->a[i][i] += 1e-9;
+    // Things in a row turned away look as if they stood closer: of the two it is that.
+    for (size_t k = 0; k < s->n; k++) if (s->what[k].kind == SIDE_APART) for (size_t q = 0; q < c->n; q++) o->a[N * (int)q][N * (int)q] *= 1e4;
     // No change is larger than it has to be.
     for (size_t k = 0; k < s->n; k++) { const int i = N * (int)c->n + (int)k; o->a[i][i] *= 1.0005; }
 }
@@ -563,6 +585,51 @@ static float off_there(const Case *c, const State *s, const BesideChange *w, con
     return sqrtf(sum / mostf(n, 1.f));
 }
 
+/// Of two states of the model what each has drawn on a photograph that the other has not, its outline and the borders of its pieces: how much of that lies on an edge of the picture's own.
+/// `many`: how many pixels of the first tell it. What is only the end of a cut, a glow, a shadow, a dark place before the dark, has no such edge.
+static void borne(const Case *c, const State *a, const State *b, size_t shot, float has[2], float many[2]) {
+    Mem own;
+    mem_open(&own);
+    const Ground *g = &c->shots[shot];
+    const size_t w = g->w, h = g->h;
+    const SeeCam cam = cam_of(g, &SPOT(a->aim, shot));
+    Ids of[2] = {{0}, {0}};
+    Flags line[2] = {{0}, {0}};
+    Floats far[2];
+    Ids at[2];
+    for (int k = 0; k < 2; k++) {
+        const Mesh mesh = changed(&own, c->o, k ? b : a);
+        const SeeSeen seen = see_seen(&own, &mesh, &cam, (size_t[2]){w, h}, NULL, 1);
+        SIZED(&own, of[k], w * h);
+        SIZED(&own, line[k], w * h);
+        FILL(line[k], 0);
+        for (size_t i = 0; i < w * h; i++) of[k].p[i] = AT(seen.tri, i) == SEE_NONE ? UINT32_MAX : AT(c->o->piece, AT(mesh.corners, (size_t)seen.tri.p[i] * 3));
+        for (size_t y = 6; y + 6 < h; y++) for (size_t x = 6; x + 6 < w; x++) {
+            const size_t i = y * w + x;
+            const uint32_t l = of[k].p[i];
+            if (l == UINT32_MAX || AT(c->o->soft, l)) continue;
+            line[k].p[i] = of[k].p[i + 1] != l || of[k].p[i - 1] != l || of[k].p[i + w] != l || of[k].p[i - w] != l;
+        }
+        subject_far(&own, line[k].p, w, h, 1, &far[k], &at[k]);
+    }
+    for (int k = 0; k < 2; k++) {
+        size_t on = 0, all = 0;
+        for (size_t y = 6; y + 6 < h; y++) for (size_t x = 6; x + 6 < w; x++) {
+            const size_t i = y * w + x;
+            if (!line[k].p[i] || far[1 - k].p[i] < 2.f) continue;
+            float nx = 0.f, ny = 0.f, by = 0.f;
+            for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) if (of[k].p[(size_t)((int64_t)i + dy * (int64_t)w + dx)] != of[k].p[i]) { nx += (float)dx; ny += (float)dy; }
+            const float l = hypotf(nx, ny);
+            if (!(l > 1.f)) continue;
+            const V2 n = {{nx / l, ny / l}}, p = {{(float)x + 0.5f + 0.5f * n.c[0], (float)y + 0.5f + 0.5f * n.c[1]}};
+            all++;
+            on += edge_at(g, p, n, &by) > 1.5f * PLAIN && fabsf(by) < 2.3f;
+        }
+        has[k] = all ? (float)on / (float)all : 0.f;
+        many[k] = (float)all;
+    }
+    mem_close(&own);
+}
 static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsigned threads) {
     Ground g = {.is = s};
     const ApartGround *a = s->g;
@@ -672,7 +739,8 @@ static void tones(const Case *c, const State *s, Ground *shots, Flags *seen_) {
 
 
 // ---- where it was taken from
-typedef struct { AimCam aim; double cost; bool first; } Stand;
+/// `apart`: it is one only if the model's things stand otherwise far from each other than there, by about this share; 0: as they are.
+typedef struct { AimCam aim; double cost; bool first; float apart; } Stand;
 LIST(Stand, Stands);
 typedef struct { const BesideModel *o; const Ground *g; Stand *of; } Standing;
 static void stand_some(void *of, size_t from, size_t to) {
@@ -709,22 +777,22 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
     static const AimPins NONE = {0};
     const BesideShot *is = g->is;
     Stands all = {0}, out = {0};
-    PUSH(own, all, ((Stand){is->cam.aim, 0., true}));
+    PUSH(own, all, ((Stand){is->cam.aim, 0., true, 0.f}));
     if (!is->held) {
         const AimShape shape = aim_shape(own, b, s);
         const AimFounds few = aim_ways(own, &shape, is->cut, &NONE, is->hint, threads);
-        if (is->is) PUSH(own, all, ((Stand){is->other.aim, 0., false}));
-        for (size_t i = 0; i < few.n && i < 8; i++) PUSH(own, all, ((Stand){few.p[i].a, 0., false}));
+        if (is->is) PUSH(own, all, ((Stand){is->other.aim, 0., false, 0.f}));
+        for (size_t i = 0; i < few.n && i < 8; i++) PUSH(own, all, ((Stand){few.p[i].a, 0., false, 0.f}));
         // From behind the outline is the mirrored one; and an outline hardly tells how far from above it is.
         for (size_t i = 0, n = all.n < 6 ? all.n : 6; i < n; i++) {
             AimCam a = all.p[i].aim;
             a.turn = aim_wrap(180.f - a.turn);
             a.roll = -a.roll;
-            if (!is->hint.turn.is) PUSH(own, all, ((Stand){a, 0., false}));
+            if (!is->hint.turn.is) PUSH(own, all, ((Stand){a, 0., false, 0.f}));
         }
-        if (!is->hint.tilt.is) for (int k = 0; k < 3; k++) { AimCam a = is->cam.aim; a.tilt = 5.f + 12.f * (float)k; a.roll = 0.f; a.deep = withinf(a.deep, 0.08f, 0.3f); PUSH(own, all, ((Stand){a, 0., false})); }
+        if (!is->hint.tilt.is) for (int k = 0; k < 3; k++) { AimCam a = is->cam.aim; a.tilt = 5.f + 12.f * (float)k; a.roll = 0.f; a.deep = withinf(a.deep, 0.08f, 0.3f); PUSH(own, all, ((Stand){a, 0., false, 0.f})); }
         // Straight from the side it is about seen from: what somebody holds up to a camera.
-        if (!is->hint.turn.is && !is->hint.tilt.is) for (int k = 0; k < 2; k++) { AimCam a = is->cam.aim; a.turn = aim_wrap(roundf(a.turn / 90.f) * 90.f + (k ? 180.f : 0.f)); a.tilt = 6.f; a.roll = 0.f; a.deep = 0.18f; PUSH(own, all, ((Stand){a, 0., false})); }
+        if (!is->hint.turn.is && !is->hint.tilt.is) for (int k = 0; k < 2; k++) { AimCam a = is->cam.aim; a.turn = aim_wrap(roundf(a.turn / 90.f) * 90.f + (k ? 180.f : 0.f)); a.tilt = 6.f; a.roll = 0.f; a.deep = 0.18f; PUSH(own, all, ((Stand){a, 0., false, 0.f})); }
         // By a lens that somebody has.
         for (size_t i = 1; i < all.n; i++) all.p[i].aim.deep = withinf(all.p[i].aim.deep, 0.05f, 0.45f);
     }
@@ -736,6 +804,22 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
         bool new_ = isfinite(all.p[i].cost) && (!is->hint.turn.is || fabsf(aim_wrap(all.p[i].aim.turn - is->hint.turn.x)) < 40.f);
         for (size_t k = 0; k < out.n; k++) new_ &= apart_(&out.p[k].aim, &all.p[i].aim);
         if (new_) PUSH(own, out, all.p[i]);
+    }
+    // Barrels in a row that stand wider apart than there look as if they were seen aslant: straight from the front is asked too.
+    if (!is->held && !is->hint.turn.is && differ_lots(own, o) > 2) {
+        Stand x = {.aim = is->cam.aim};
+        bool new_ = true;
+        // Seen aslant they are as much closer together.
+        x.apart = leastf(fabsf(cosf(x.aim.turn * 0.0174533f)) - 1.f, -0.03f);
+        x.aim.turn = roundf(aim_wrap(x.aim.turn) / 180.f) * 180.f;
+        for (size_t k = 0; k < out.n; k++) new_ &= apart_(&out.p[k].aim, &x.aim);
+        for (int k = 0; k < 2 && new_; k++) {
+            Stand y = x;
+            y.aim.turn = k ? 180.f : 0.f;
+            y.cost = out.p[0].cost;
+            // The front has room always; the back only where there is some.
+            if (out.n < 5) PUSH(own, out, y);
+        }
     }
     if (!out.n) PUSH(own, out, all.p[0]);
     return out;
@@ -751,8 +835,13 @@ static bool enough(const BesideModel *o, const BesideChange *w, float by, double
     return (was > 1.4f && is < 0.75f * was) || (before - now > 0.07 && now < 0.72 * before && is < 0.9f * was);
 }
 /// `without`: of each change what it costs when the cameras have to make up for it, and where the first of them stands then.
-typedef struct { State s; double cost, worth, without[CHANGES + 1]; AimCam then[CHANGES + 1]; float off; Flags seen; V3 right[SHOTS], back; } Solved;
-static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s, unsigned threads) {
+typedef struct { State s; double cost, worth, without[CHANGES + 1]; AimCam then[CHANGES + 1]; float off, near; Flags seen; V3 right[SHOTS], back; } Solved;
+/// How much of what a change moves has to lie on the picture's own edges, and how much more than without it; and how much of the outlines has to lie close for a camera to be one:
+/// no model is all right, and one that is wrong in places still stands where it stands; a little less will do where its side was said.
+#define BORNE 0.6f
+#define BORNE_MORE 0.15f
+#define STANDS 0.8f
+static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s, float apart, unsigned threads) {
     Solved out = {0};
     Mem own;
     mem_open(&own);
@@ -767,8 +856,12 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
     BesideRide *rides = mem_grow(m, NULL, &(size_t){0}, all.n + 1, sizeof *rides);
     for (size_t i = 0; i < all.n; i++) rides[i] = differ_ride(m, o, &all.p[i]);
     float off = 0.f;
+    for (size_t i = 0; apart < 0.f && i < all.n && !s.n; i++) if (all.p[i].kind == SIDE_APART) { s.what[0] = all.p[i]; s.ride[0] = &rides[i]; s.by[0] = apart; s.n = 1; }
+    if (s.n) downhill(&own, &c, &s, 2.f * FAR_LOOSE, 12, &off);
     double cost = downhill(&own, &c, &s, CLOSE_LOOSE, 16, &off);
-    for (int round_ = 0; round_ < CHANGES; round_++) {
+    // With so little of it near no camera stands here, whatever were changed: to look for that would take longest where it tells nothing.
+    const bool lost = n == 1 && look(&own, &c, &s, CLOSE_LOOSE, false).near < STANDS - 0.18f;
+    for (int round_ = 0; round_ < CHANGES && !lost; round_++) {
         Mem step;
         mem_open(&step);
         tones(&c, &s, g, &out.seen);
@@ -802,6 +895,39 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
         s = less; cost = without; off = o_;
         for (size_t i = k; i < s.n; i++) { out.without[i] = out.without[i + 1]; out.then[i] = out.then[i + 1]; }
     }
+    // Only what lies on the picture's own edges when it is changed, and does not as it is.
+    size_t gone = 0;
+    for (size_t k = s.n; k-- > 0;) {
+        bool is = false;
+        float has[2] = {0.f};
+        for (size_t q = 0; q < n && !is; q++) {
+            State less = s;
+            float many[2];
+            SPOT(less.by, k) = 0.f;
+            borne(&c, &s, &less, q, has, many);
+            is = many[0] > 12.f && has[0] > BORNE && has[0] > has[1] + BORNE_MORE;
+        }
+        const float by = SPOT(s.by, k);
+        // So little is known of a real photograph's camera that a few hundredths are nothing. Twice as long as there, or half: then it is not that part but the cut, or another thing.
+        if (SPOT(s.what, k).kind != SIDE_MOVED && s.what[k].kind != SIDE_TURNED) is &= by > -0.47f && by < 0.8f && (fabsf(by) > 0.055f || cost < 1.);
+        // Or it takes most of what is off there away, and the picture's edges at least do not speak against it; on a model that is as good as this otherwise. How things in a row stand shows by all of them.
+        if (!is && s.what[k].kind != SIDE_MOVED && s.what[k].kind != SIDE_TURNED && s.what[k].kind != SIDE_BENT) {
+            State less = s;
+            float rows = 0.f, px = 0.f;
+            less.n--;
+            for (size_t i = k; i < less.n; i++) { less.what[i] = SPOT(less.what, i + 1); less.ride[i] = less.ride[i + 1]; less.by[i] = less.by[i + 1]; }
+            less.aim[0] = SPOT(out.then, k);
+            const float was = off_there(&c, &less, &s.what[k], s.ride[k], &rows, &px), now = off_there(&c, &s, &s.what[k], s.ride[k], &rows, &px);
+            const double less_ = cost / SPOT(out.without, k);
+            is = n == 1 && rows >= 100.f && now < 0.8f * was && fabsf(by) < 0.35f && (s.what[k].kind == SIDE_APART ? less_ < 0.5 && fabsf(by) > 0.055f : less_ < 0.87 && cost < 16. && fabsf(by) > 0.08f && has[0] >= 0.4f && has[0] > has[1] - 0.015f);
+        }
+        if (is) continue;
+        s.n--;
+        gone++;
+        for (size_t i = k; i < s.n; i++) { s.what[i] = SPOT(s.what, i + 1); s.ride[i] = s.ride[i + 1]; s.by[i] = s.by[i + 1]; SPOT(out.without, i) = SPOT(out.without, i + 1); SPOT(out.then, i) = SPOT(out.then, i + 1); }
+    }
+    if (gone) cost = downhill(&own, &c, &s, CLOSE_LOOSE, 16, &off);
+    out.near = look(&own, &c, &s, CLOSE_LOOSE, false).near;
     out.s = s; out.cost = cost; out.off = off;
     // The fewer changes, the likelier.
     out.worth = (cost + 0.1) * pow(1.15, (double)s.n);
@@ -828,6 +954,47 @@ static size_t both(const Solved *a, const Solved *b, Both *in) {
     return n;
 }
 
+/// Whether the model is the same again when it is turned that far about its own upright axis, each place of the same stuff: a table from behind. Then from which side it was taken makes no difference.
+static bool turned_same(Mem *m, const BodyOf *b, const BesideModel *o, float turn) {
+    enum { N = 34 };
+    const Mesh *s = &o->mesh;
+    const float step = 0.05f * o->reach, cell = 2.4f * o->reach / (float)(N - 4), c = cosf(turn * 0.0174533f), n = sinf(turn * 0.0174533f);
+    V3s at = {0};
+    Ids stuff = {0}, in = {0};
+    V3 mid = v3(0.f, 0.f, 0.f);
+    for (size_t f = 0; f < o->from.n; f++) {
+        const V3 p = AT(s->at, AT(s->corners, 3 * f)), x = sub(AT(s->at, AT(s->corners, 3 * f + 1)), p), y = sub(AT(s->at, AT(s->corners, 3 * f + 2)), p);
+        const size_t many = 1 + (size_t)leastf(0.5f * len(cross(x, y)) / (step * step), 4000.f);
+        const char *mat = AT(b->parts, AT(b->part, AT(o->from, f))).mat;
+        uint32_t of = 5381;
+        for (; mat && *mat; mat++) of = of * 33 ^ (uint8_t)*mat;
+        for (size_t k = 0; k < many; k++) {
+            float u = fmodf(0.5f + 0.754877666f * (float)k, 1.f), v = fmodf(0.5f + 0.569840291f * (float)k, 1.f);
+            if (u + v > 1.f) { u = 1.f - u; v = 1.f - v; }
+            const V3 q = add(p, add(mul(x, u), mul(y, v)));
+            PUSH(m, at, q);
+            PUSH(m, stuff, 1u << (of & 31u));
+        }
+    }
+    if (!at.n) return true;
+    // Its lowest and highest places say where the boxes lie, the middle of all its skin where the axis is.
+    float low = FLT_MAX;
+    for (size_t i = 0; i < at.n; i++) { mid = add(mid, mul(at.p[i], 1.f / (float)at.n)); low = leastf(low, at.p[i].c[2]); }
+    SIZED(m, in, (size_t)N * N * N);
+    FILL(in, 0);
+    size_t same = 0;
+    for (int turned = 0; turned < 2; turned++) for (size_t i = 0; i < at.n; i++) {
+        const V3 d = sub(at.p[i], mid);
+        const float x = turned ? c * d.c[0] - n * d.c[1] : d.c[0], y = turned ? n * d.c[0] + c * d.c[1] : d.c[1];
+        const int g[3] = {(int)floorf(x / cell) + N / 2, (int)floorf(y / cell) + N / 2, (int)floorf((at.p[i].c[2] - low) / cell) + 1};
+        bool out = false;
+        for (int k = 0; k < 3; k++) out |= g[k] < 1 || g[k] > N - 2;
+        if (out) continue;
+        if (turned) { same += (AT(in, ((size_t)g[2] * N + (size_t)g[1]) * N + (size_t)g[0]) & stuff.p[i]) != 0; continue; }
+        for (int z = -1; z < 2; z++) for (int v = -1; v < 2; v++) for (int u = -1; u < 2; u++) AT(in, ((size_t)(g[2] + z) * N + (size_t)(g[1] + v)) * N + (size_t)(g[0] + u)) |= stuff.p[i];
+    }
+    return (float)same > 0.98f * (float)at.n;
+}
 /// What else would look the same on one photograph, or NULL.
 static const char *guessed(Mem *m, const BesideModel *o, const BesideChange *w, float by, const Solved *of, size_t k) {
     const AimCam *a = &SPOT(of->then, k), *is = &of->s.aim[0];
@@ -842,6 +1009,16 @@ static const char *guessed(Mem *m, const BesideModel *o, const BesideChange *w, 
     if ((w->kind == SIDE_MOVED || w->kind == SIDE_BENT) && fabsf(dot(w->way, back)) > 0.6f) return "it goes mostly towards the camera: how far is a guess";
     if (w->kind == SIDE_SIZED) for (int i = 0; i < 3; i++) if (w->axes == 1 << i && fabsf(dot(p->ax[i], back)) > 0.7f) return "it is seen nearly end on: how far it goes is a guess";
     return NULL;
+}
+static Mesh kept(Mem *m, Mesh a) {
+    Mesh out = {0};
+    SIZED(m, out.at, a.at.n);
+    copy(out.at.p, a.at.p, a.at.n * sizeof *out.at.p);
+    SIZED(m, out.corners, a.corners.n);
+    copy(out.corners.p, a.corners.p, a.corners.n * sizeof *out.corners.p);
+    SIZED(m, out.from, a.from.n);
+    copy(out.from.p, a.from.p, a.from.n * sizeof *out.from.p);
+    return out;
 }
 BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *shots, size_t n, unsigned threads) {
     BesideForm out = {0};
@@ -865,21 +1042,40 @@ BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
     Solved best = {0};
     if (n == 1) {
         // From each place that is nearly as likely: what is wrong with the model may be all that speaks for another.
-        Solved all[4];
+        Solved all[6];
+        float laid[6] = {0.f}, most_ = 0.f;
+        bool front[6] = {false};
         size_t many = 0, top = 0;
-        for (size_t i = 0; i < from->n && i < 4; i++) {
-            if (i && from->p[i].cost > 3. * from->p[0].cost + 2.) break;
+        AimShape shape = aim_shape(&own, b, mesh);
+        shape.mid = shots->cam.mid;
+        shape.reach = shots->cam.reach;
+        AimPlate plate = {0};
+        if (shots->px && from->n > 1) plate = aim_plate(&own, shots->cut, shots->px, threads);
+        for (size_t i = 0; i < from->n && i < 6; i++) {
+            // Far worse to begin with is not looked at; where the first already lies well, neither is what is worse by half.
+            if (i && !(from->p[i].apart < 0.f) && from->p[i].cost > (all[0].off < 0.002f ? 1.6 * from->p[0].cost + 1. : 3. * from->p[0].cost + 2.)) continue;
             shots->cam.aim = s.aim[0] = from->p[i].aim;
-            all[many] = solved(&own, &o, g, 1, s, threads);
-            if (all[many].worth < 0.93 * all[top].worth) top = many;
+            front[many] = from->p[i].apart < 0.f;
+            all[many] = solved(&own, &o, g, 1, s, from->p[i].apart, threads);
+            // From two sides the outline may be the same: what colour lies where is not.
+            laid[many] = plate.size[0] ? aim_inner(b, mesh, &shape, &all[many].s.aim[0], &plate, threads) : 0.f;
             many++;
         }
+        for (size_t i = 0; i < many; i++) most_ = mostf(most_, SPOT(laid, i));
+        // Hardly anything is photographed from a hundred metres away: another reading that needs no such lens comes first.
+        bool row = false;
+        for (size_t i = 0; i < many; i++) row |= front[i] && all[i].s.n && all[i].near > 0.95f;
+        for (size_t i = 0; i < many; i++) if (!front[i]) all[i].worth *= row ? 1. + 1.5 * (double)withinf((0.08f - all[i].s.aim[0].deep) / 0.06f, 0.f, 1.f) : 1. + 0.8 * (double)withinf((0.05f - all[i].s.aim[0].deep) / 0.04f, 0.f, 1.f);
+        for (size_t i = 0; i < many; i++) all[i].worth *= exp(4. * (double)mostf(most_ - laid[i] - 0.05f, 0.f));
+        for (size_t i = 1; i < many; i++) if (all[i].worth < 0.93 * all[top].worth) top = i;
         best = all[top];
         shots->is = shots->twin = false;
-        bool open = false;
+        bool open = false, sides = false;
         size_t second = SIZE_MAX;
         for (size_t i = 0; i < many; i++) {
             if (i == top || all[i].worth > 1.3 * best.worth) continue;
+            // How far apart things stand and from where they are seen are one reading, not two that have to agree.
+            if (front[i] || front[top]) continue;
             // A few degrees are no other side.
             if (fabsf(aim_wrap(all[i].s.aim[0].turn - best.s.aim[0].turn)) <= 25.f) continue;
             shots->is = true;
@@ -895,21 +1091,26 @@ BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
             for (size_t c = 0; c < best.s.n; c++) if (SPOT(in.is, c)) { best.s.what[left] = best.s.what[c]; best.s.ride[left] = best.s.ride[c]; best.without[left] = best.without[c]; best.then[left] = best.then[c]; best.s.by[left++] = best.s.by[c]; }
             best.s.n = left;
         }
-        shots->open = best.off > 0.007f || (shots->open && open);
-        // Nor is anything made of what still lies badly with it.
-        shots->open |= best.s.n && best.cost > 2.2;
-        // Twice as long as there, or half: then it is not that part but the cut, or another thing.
-        for (size_t i = 0; i < best.s.n; i++) shots->open |= best.s.what[i].kind != SIDE_MOVED && best.s.what[i].kind != SIDE_TURNED && (best.s.by[i] < -0.47f || best.s.by[i] > 0.8f);
+        for (size_t i = 0; i < many; i++) if (i != top && !all[i].s.n && all[i].near > best.near - 0.05f && all[i].worth < 2. * best.worth && out.others < 4) SPOT(out.also, out.others++) = all[i].s.aim[0];
+        // An outline that is met only by and large is met from the other side of it as well: where the colours do not tell the sides apart either, nobody knows which.
+        for (size_t i = 0; i < many && best.off > 0.004f; i++) if (i != top && all[i].near >= STANDS - 0.05f && all[i].worth < 1.65 * best.worth && fabsf(aim_wrap(all[i].s.aim[0].turn - best.s.aim[0].turn)) > 60.f && !turned_same(&own, b, &o, all[i].s.aim[0].turn - best.s.aim[0].turn)) { open = sides = shots->is = true; shots->other = shots->cam; shots->other.aim = all[i].s.aim[0]; second = i; break; }
+        const bool no = shots->none = best.near < (shots->hint.turn.is ? STANDS - 0.1f : STANDS);
+        shots->open = no || sides || (shots->open && open);
+        // Barrels in a row that fit when seen aslant from far off fit from the front as well, with less room between them; nobody can tell, but a picture is mostly taken from the front.
+        size_t row_ = SIZE_MAX;
+        for (size_t i = 0; i < many && !shots->open && !front[top] && best.s.aim[0].deep < 0.05f; i++) if (front[i] && all[i].s.n && all[i].near > 0.95f && row_ == SIZE_MAX) row_ = i;
         // What would be wrong from the one, and from the other.
-        if (shots->open && best.off <= 0.007f && second < many) for (int k = 0; k < 2; k++) {
-            const Solved *x = k ? &all[second] : &best;
-            const char *line = ask_say(m, "if it is taken from turn %.0f, tilt %.0f:", (double)aim_wrap(x->s.aim[0].turn), (double)x->s.aim[0].tilt);
+        const bool two = shots->open && !no && second < many && best.s.n + all[second].s.n;
+        const Solved *from_[2] = {two ? &best : row_ < many ? &all[row_] : NULL, two ? &all[second] : NULL};
+        for (int k = 0; k < 2 && from_[k]; k++) {
+            const Solved *x = from_[k];
+            const char *line = ask_say(m, "if it is taken from turn %.0f, tilt %.0f:", (double)(roundf(aim_wrap(x->s.aim[0].turn)) + 0.f), (double)(roundf(x->s.aim[0].tilt) + 0.f));
             for (size_t i = 0; i < x->s.n; i++) { BesideFault f = {0}; differ_say(m, &o, &x->s.what[i], x->s.by[i], x->right, side, &f); line = ask_say(m, "%s%s %s", line, i ? ";" : "", f.text); }
             PUSH(m, out.either, x->s.n ? line : ask_say(m, "%s nothing of its form is wrong", line));
         }
     } else {
-        for (size_t i = 0; i < n; i++) shots[i].open = shots[i].is = shots[i].twin = false;
-        best = solved(&own, &o, g, n, s, threads);
+        for (size_t i = 0; i < n; i++) shots[i].open = shots[i].is = shots[i].twin = shots[i].none = false;
+        best = solved(&own, &o, g, n, s, 0.f, threads);
     }
     for (size_t i = 0; i < n; i++) { shots[i].cam.aim = best.s.aim[i]; shots[i].cam.aim.turn = aim_wrap(best.s.aim[i].turn); }
     s = best.s;
@@ -923,7 +1124,7 @@ BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
             const Row *r = &end.rows.p[i];
             if (r->dead) continue;
             const float px = fabsf(s.by[k] * dot(r->g, differ_goes(&o, &s.what[k], s.ride[k], r->piece, r->at, r->way)));
-            if (px > most_ && AT(s.ride[k]->rides, r->piece) == 0) { most_ = px; f.at = r->at; f.off = px * r->metre; f.shot = r->shot; }
+            if (px > most_ && (s.what[k].kind == SIDE_APART || AT(s.ride[k]->rides, r->piece) == 0)) { most_ = px; f.at = r->at; f.off = px * r->metre; f.shot = r->shot; }
         }
         differ_say(m, &o, &s.what[k], s.by[k], &SPOT(best.right, f.shot), side, &f);
         if (n == 1 && !shots->held) f.guess = guessed(m, &o, &s.what[k], s.by[k], &best, k);
@@ -939,15 +1140,11 @@ BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
         if (!is) PUSH(m, out.unseen, name);
     }
     out.is = best.off * side;
+    out.off = best.off;
     out.lies = best.off < 0.0035f;
+    if (n == 1 && best.off > 0.0008f && differ_lots(&own, &o) > 2) for (int k = 0; k < 2; k++) out.tipped[k] = kept(m, differ_tipped(&own, &o, changed(&own, &o, &s), best.right[0], best.back, k ? 0.16f : -0.16f));
     if (out.all.n) {
-        const Mesh then = changed(&own, &o, &s);
-        SIZED(m, out.then.at, then.at.n);
-        copy(out.then.at.p, then.at.p, then.at.n * sizeof *out.then.at.p);
-        SIZED(m, out.then.corners, then.corners.n);
-        copy(out.then.corners.p, then.corners.p, then.corners.n * sizeof *out.then.corners.p);
-        SIZED(m, out.then.from, then.from.n);
-        copy(out.then.from.p, then.from.p, then.from.n * sizeof *out.then.from.p);
+        out.then = kept(m, changed(&own, &o, &s));
         SIZED(m, out.from, o.from.n);
         copy(out.from.p, o.from.p, o.from.n * sizeof *out.from.p);
     }

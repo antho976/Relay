@@ -9,6 +9,7 @@
 // run: two 1
 // run: ground 6
 // run: odd 24
+// run: cuts 24
 // threads: wrong 1
 // threads: ground 2
 // threads: odd 6
@@ -295,12 +296,53 @@ static int odd(int n) {
     printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+/// Several things in one picture are told apart, and a thing on a ground that half of it looks like is found round a model that stands a little beside it.
+static int cuts(int n) {
+    uint32_t s = 5;
+    float worst = 1.f;
+    for (int i = 0; i < n; i++) {
+        Mem m;
+        mem_open(&m);
+        const size_t w = 200 + next(&s) % 80, h = 120 + next(&s) % 60, many = 1 + next(&s) % 4;
+        CutOf c = {.w = w, .h = h, .how = "colour", .sure = 0.4f};
+        SIZED(&m, c.mask, w * h);
+        for (size_t k = 0; k < w * h; k++) {
+            const size_t of = k % w * many / w, mid = (2 * of + 1) * w / (2 * many);
+            const float x = (float)(k % w) - (float)mid, y = (float)(k / w) - 0.5f * (float)h, r = 0.4f * (float)w / (float)many;
+            c.mask.p[k] = x * x / (r * r) + y * y / (0.16f * (float)(h * h)) < 1.f;
+        }
+        const BesideCuts all = differ_things(&m, &c);
+        if (all.n != (many > 1 ? many : 0)) SAY("%zu things told as %zu\n", many, all.n);
+        for (size_t k = 0; k < w * h && all.n; k++) { int in = 0; for (size_t q = 0; q < all.n; q++) in += AT(all.p[q].mask, k); if (in != (int)c.mask.p[k]) SAY("a pixel of %d things\n", in); }
+        // A ball, its left half as dark as the wall.
+        PlateOf p = {.w = w, .h = h, .by = 1.f};
+        Flags mine = {0};
+        SIZED(&m, p.px, w * h); SIZED(&m, mine, w * h);
+        const float r = 0.35f * (float)h, cx = 0.5f * (float)w, cy = 0.5f * (float)h, off = (float)(next(&s) % 5);
+        size_t both = 0, either = 0;
+        for (size_t k = 0; k < w * h; k++) {
+            const float x = (float)(k % w), y = (float)(k / w);
+            const bool on = hypotf(x - cx, y - cy) < r;
+            const uint8_t v = (uint8_t)(20 + next(&s) % 6);
+            p.px.p[k] = on && x > cx ? (Rgba){{(uint8_t)(150 + v), 90, 40, 255}} : (Rgba){{v, v, v, 255}};
+            mine.p[k] = hypotf(x - cx - off, y - cy) < r;
+        }
+        differ_grow(&m, &p, &mine, &c, 1 + (unsigned)i % 3);
+        for (size_t k = 0; k < w * h; k++) { const bool on = hypotf((float)(k % w) - cx, (float)(k / w) - cy) < r; both += on && c.mask.p[k]; either += on || c.mask.p[k]; }
+        worst = leastf(worst, (float)both / (float)either);
+        mem_close(&m);
+    }
+    if (worst < 0.9f) SAY("a thing found by %.2f only\n", (double)worst);
+    printf("%d pictures cut\n", n);
+    return 0;
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "right";
     const int n = argc > 2 ? atoi(argv[2]) : 1;
     if (!strcmp(what, "wrong")) return spoilt(n);
     if (!strcmp(what, "two")) return two();
     if (!strcmp(what, "ground")) return ground(n);
+    if (!strcmp(what, "cuts")) return cuts(n);
     if (!strcmp(what, "odd")) return odd(n);
     return right(n);
 }
