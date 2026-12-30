@@ -24,6 +24,8 @@
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
 //                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
 //   test starts <n>      n daemons started at once, again and again: one serves, and the end of one takes nobody else's socket away
+//   test follows <n>    a daemon whose program was replaced, or that is to stop once others are served, takes nobody new while it is asked on and on
+//   test again 1         what takes seconds and is asked again is taken from the shelf by another process, and asked anew when what it is of was changed
 //   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
@@ -67,6 +69,8 @@
 // run: lean 1
 // run: alone 4
 // run: starts 16
+// run: follows 2
+// run: again 1
 // run: rests 1
 // run: shared 300
 // run: listed 3000
@@ -78,10 +82,12 @@
 // threads: tiles 4
 // threads: marks 3
 // threads: alone 4
+// threads: follows 2
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
 #include "service/trial.h"
+#include "paint/shelf.h"
 #include "view/folder.h"
 #include "file/png.h"
 #include "model/npz.h"
@@ -586,7 +592,7 @@ static void marks(unsigned threads) {
 // ---- turns
 static size_t little(void) { return (size_t)3000 << 20; }
 static size_t lots(void) { return SIZE_MAX; }
-typedef struct { Service *v; atomic_int *in, *most, *left; } Turn1;
+typedef struct { Service *v; atomic_int *in, *most, *left; size_t need; } Turn1;
 static void *turn(void *of) {
     const Turn1 *o = of;
     Mem m;
@@ -594,6 +600,7 @@ static void *turn(void *of) {
     ServiceJob j;
     mem_open(&m);
     service_begin(o->v, &j, &m, jot_read(&m, jot_t("{\"op\":\"build\",\"recipe\":\"a.star\",\"root\":\"/r\"}"), &w), -1);
+    j.need = o->need;
     if (service_room(o->v, &j)) {
         const int n = atomic_fetch_add(o->in, 1) + 1;
         for (int k = atomic_load(o->most); k < n && !atomic_compare_exchange_weak(o->most, &k, n);) { }
@@ -605,18 +612,18 @@ static void *turn(void *of) {
     return NULL;
 }
 /// `n` calls at once: at most how many were at work, and how many went away before their turn.
-static int turns_of(int n, size_t (*left)(void), unsigned at_once, bool gone, int *went) {
+static int turns_of(int n, size_t (*left)(void), unsigned at_once, bool gone, size_t need, int *went) {
     enum { MANY = 16 };
     pthread_t t[MANY];
     atomic_int in = 0, most_ = 0, away = 0;
     Service *v = service_open(&(ServiceSet){.threads = 1, .left = left, .most = at_once});
     Mem m;
     bool waits = false;
-    Turn1 of = {v, &in, &most_, &away};
+    Turn1 of = {v, &in, &most_, &away, need};
     mem_open(&m);
     for (int i = 0; i < n; i++) if (pthread_create(&t[i], NULL, turn, &of)) SAY("no thread\n");
-    for (int i = 0; i < 200 && (left == little || at_once) && !waits; i++) { const char *now = service_now(v, &m, "a.star"); waits = now && strstr(now, "waits for its turn"); nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL); }
-    if (waits != (left == little || at_once)) SAY("who waits does not say so\n");
+    for (int i = 0; i < 200 && ((left == little && !need) || at_once) && !waits; i++) { const char *now = service_now(v, &m, "a.star"); waits = now && strstr(now, "waits for its turn"); nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL); }
+    if (waits != ((left == little && !need) || at_once)) SAY("who waits does not say so\n");
     if (gone) service_end_of(v, &m, "/r", "told to");
     for (int i = 0; i < n; i++) pthread_join(t[i], NULL);
     service_close(v);
@@ -626,10 +633,11 @@ static int turns_of(int n, size_t (*left)(void), unsigned at_once, bool gone, in
 }
 static void turns(int n) {
     int went;
-    if (turns_of(n, little, 0, false, &went) != 1 || went) SAY("with little memory they do not go one by one\n");
-    if (turns_of(n, lots, 0, false, &went) < 2 || went) SAY("with much memory they wait\n");
-    if (turns_of(n, lots, 2, false, &went) != 2 || went) SAY("no more than two at once are more than two\n");
-    if (turns_of(n, little, 0, true, &went) != 1 || !went) SAY("who was told to end waits on\n");
+    if (turns_of(n, little, 0, false, 0, &went) != 1 || went) SAY("with little memory they do not go one by one\n");
+    if (turns_of(n, little, 0, false, (size_t)10 << 20, &went) < 2 || went) SAY("ones that are known to take little wait for room as large ones do\n");
+    if (turns_of(n, lots, 0, false, 0, &went) < 2 || went) SAY("with much memory they wait\n");
+    if (turns_of(n, lots, 2, false, 0, &went) != 2 || went) SAY("no more than two at once are more than two\n");
+    if (turns_of(n, little, 0, true, 0, &went) != 1 || !went) SAY("who was told to end waits on\n");
     printf("%d calls, one by one with little memory and side by side with much\n", n);
 }
 
@@ -738,6 +746,35 @@ static void trim(int many) {
     if (access(jot_fmt(&m, "%s/a/f%d", dir, many - 1), F_OK)) SAY("the newest is gone\n");
     serve_trim(fmt3(&m, dir, "none"), 0, &gone, &freed);
     if (gone) SAY("something of nothing\n");
+    // How much may lie in a folder is asked before it is there.
+    const uint64_t caps[] = {serve_cap(dir), serve_cap(fmt3(&m, dir, "none/of/these"))};
+    if ((caps[0] > caps[1] ? caps[0] - caps[1] : caps[1] - caps[0]) > (uint64_t)256 << 20) SAY("%llu MB may lie in a folder, and %llu before it is there\n", (unsigned long long)caps[0] >> 20, (unsigned long long)caps[1] >> 20);
+    // The clock was turned back an hour: what is written now stays, on the shelf and among pictures.
+    const time_t ahead = time(NULL) + 3600;
+    const char *shelf = fmt3(&m, dir, "shelf"), *views = fmt3(&m, dir, "views");
+    Shelf s = {.dir = shelf, .cap = UINT64_MAX};
+    Bytes b = {0}, there;
+    SIZED(&m, b, 1000);
+    if (mkdir(views, 0777)) SAY("no folder\n");
+    for (int i = 0; i < 40; i++) {
+        const ShelfKey k = shelf_key(&i, sizeof i);
+        const char *p = jot_fmt(&m, "%s/SM_A.x-aa%c%c.png", views, 'a' + i / 8, 'a' + i % 8);
+        shelf_put(&s, "whole", &k, &b);
+        put(p, CRATE_, 100);
+        if (utimes(p, (struct timeval[]){{.tv_sec = ahead + i}, {.tv_sec = ahead + i}})) SAY("no time\n");
+    }
+    DIR *d = opendir(fmt3(&m, shelf, "whole"));
+    for (const struct dirent *e; d && (e = readdir(d));) if (e->d_name[0] != '.') utimes(jot_fmt(&m, "%s/whole/%s", shelf, e->d_name), (struct timeval[]){{.tv_sec = ahead}, {.tv_sec = ahead}});
+    if (d) closedir(d);
+    const ShelfKey k = shelf_key("new", 3);
+    shelf_put(&s, "whole", &k, &b);
+    shelf_trim(shelf, 20 * 1040, &freed);
+    if (!shelf_get(&m, &s, "whole", &k, &there)) SAY("the clock was turned back, and what was just put on the shelf is gone\n");
+    serve_trim(shelf, 5 * 1040, &gone, &freed);
+    if (!shelf_get(&m, &s, "whole", &k, &there)) SAY("the clock was turned back, and the daemon threw the newest away\n");
+    put(fmt3(&m, views, "SM_A.x-zzzz.png"), CRATE_, 100);
+    folder_few(&m, dir, "views", "SM_A.x");
+    if (access(fmt3(&m, views, "SM_A.x-zzzz.png"), F_OK)) SAY("the clock was turned back, and the picture just drawn is gone\n");
     walk(dir, true);
     mem_close(&m);
     printf("%d files, the ten newest left\n", many);
@@ -1234,6 +1271,111 @@ static void starts(int many) {
     walk(dir, true);
     mem_close(&m);
     printf("%d started at once, one of them serves\n", many);
+}
+/// This very program under another name, as the one a new build takes the place of.
+static void copied(Mem *m, const char *to) {
+    Bytes b = {0};
+    Wrong w;
+    const char *beside = jot_fmt(m, "%s.new", to);
+    if (!file_load(m, "/proc/self/exe", (size_t)1 << 30, &b, &w)) SAY("%s\n", w.why);
+    put(beside, b.p, b.n);
+    if (chmod(beside, 0755) || rename(beside, to)) SAY("no program at %s\n", to);
+}
+static pid_t serving(const char *program, const char *path, const char *shelf) {
+    fflush(stdout);
+    const pid_t p = fork();
+    if (!p) { prctl(PR_SET_PDEATHSIG, SIGKILL); execl(program, program, "serves", path, shelf, (char *)NULL); _exit(4); }
+    return p;
+}
+/// Who asks on and on keeps no daemon whose program was replaced: what it took it answers, who comes after finds the next one, and it ends.
+static void follows(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    int status;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *path = fmt3(&m, dir, "run/a.sock"), *shelf = fmt3(&m, dir, "shelf"), *program = fmt3(&m, dir, "program");
+    size_t answered = 0;
+    for (int round_ = 0; round_ < many; round_++) {
+        copied(&m, program);
+        const pid_t was = serving(program, path, shelf);
+        const int idle = line_to(path);
+        int fd = line_to(path);
+        double begun = service_clock();
+        bool new_ = false;
+        for (int k = 0;; k++) {
+            Mem own;
+            Text last;
+            mem_open(&own);
+            if (k == 2 && round_ % 2) copied(&own, program);
+            if (k == 2 && !(round_ % 2)) {
+                // Told to stop by one folder while another waits: the same.
+                const int busy = line_to(path), by = line_to(path);
+                tell(busy, jot_t(jot_fmt(&own, "{\"op\":\"build\",\"recipe\":\"egg.star\",\"root\":\"%s\",\"id\":\"b\"}\n", root)));
+                nanosleep(&(struct timespec){.tv_nsec = 5000000}, NULL);
+                tell(by, jot_t("{\"op\":\"shutdown\",\"root\":\"/another\",\"id\":\"s\"}\n"));
+                if (until(&own, by, "\"s\"", &last) != 1) SAY("stop is not answered\n");
+                if (until(&own, busy, "\"b\"", &last) != 1) SAY("one that waited was let down\n");
+                close(busy);
+                close(by);
+            }
+            const Text q = jot_t(jot_fmt(&own, "{\"op\":\"build\",\"recipe\":\"crate.star\",\"root\":\"%s\",\"id\":\"n%d\"}\n", root, k));
+            const bool taken = send(fd, q.p, q.n, MSG_NOSIGNAL) == (ssize_t)q.n;
+            if (taken && until(&own, fd, jot_fmt(&own, "\"n%d\"", k), &last) != 1) SAY("it took an ask and did not answer it\n");
+            mem_close(&own);
+            answered += taken;
+            if (!taken) { new_ = true; break; }
+            if (service_clock() - begun > 20.) break;
+        }
+        if (answered < 3) SAY("it answers nothing\n");
+        if (!new_) SAY("asked on and on, the one whose program was %s stays\n", round_ % 2 ? "replaced" : "to stop");
+        // Nor does one who only holds a line; and at the same place another serves.
+        if (send(idle, "\n", 1, MSG_NOSIGNAL) == 1) SAY("a line on which nobody hears says nothing of it\n");
+        const pid_t next_ = serving(program, path, shelf);
+        close(fd);
+        fd = line_to(path);
+        Text last;
+        tell(fd, jot_t("{\"op\":\"ping\",\"id\":\"p\"}\n"));
+        if (until(&m, fd, "\"p\"", &last) != 1 || jot_find(last, jot_fmt(&m, "\"pid\":%ld,", (long)next_)) == SIZE_MAX) SAY("the next one does not serve: %.*s\n", TREE_T(last));
+        begun = service_clock();
+        while (!waitpid(was, &status, WNOHANG)) { if (service_clock() - begun > 20.) SAY("the one before does not end\n"); nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL); }
+        if (access(path, F_OK)) SAY("it took the next one's socket away\n");
+        kill(next_, SIGTERM);
+        while (waitpid(next_, &status, 0) < 0 && errno == EINTR) { }
+        close(fd);
+        close(idle);
+    }
+    walk(dir, true);
+    mem_close(&m);
+    printf("the next one is found while the one before is asked on and on\n");
+}
+/// What takes seconds and is asked again by another process, under another name: the same to the byte, and from the shelf. What was changed is asked anew.
+static void again(void) {
+    static const char HEAP[] = "a = Asset(\"SM_Cube\")\na.box((.3, .3, .3), at=(0, 0, .15), mat=\"Oak\")\nb = a.done()\nfor i in range(60):\n    put(b, (i %% 6 * .5, i // 6 * .5, 0))\nput(b, (0, 0, %s))\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Bytes was[2] = {{0}};
+    Text held[4];
+    Wrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *shelf = fmt3(&m, dir, "shelf");
+    for (int i = 0; i < 4; i++) {
+        Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = shelf, .keep = 1 << 20});
+        if (i < 2) {
+            adopting(v, &m, root, jot_fmt(&m, "\"op\":\"effect\",\"kind\":\"smoke\",\"out\":\"fx/s%d.png\",\"frames\":8,\"size\":256", i), NULL);
+            if (!file_load(&m, jot_fmt(&m, "%s/fx/s%d.png", root, i), 1 << 24, &was[i], &w)) SAY("%s\n", w.why);
+        }
+        const char *text = jot_fmt(&m, HEAP, i % 2 ? "3" : "0.3");
+        put(fmt3(&m, root, "heap.star"), text, strlen(text));
+        held[i] = jot_text(&m, jot_get(adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"heap.star\",\"q\":{\"physics\":true,\"seconds\":30}", NULL), "physics"), false);
+        service_close(v);
+    }
+    if (walk(fmt3(&m, shelf, "sheet"), false) != 1) SAY("a sheet of smoke is not kept, or twice\n");
+    if (was[0].n != was[1].n || memcmp(was[0].p, was[1].p, was[0].n)) SAY("smoke asked for again is another\n");
+    if (!jot_alike(held[0], held[2]) || !jot_alike(held[1], held[3])) SAY("whether it holds is another the second time: %.*s\n%.*s\n", TREE_T(held[0]), TREE_T(held[2]));
+    if (jot_alike(held[0], held[1])) SAY("one was put two metres up, and it is said to hold as before\n");
+    walk(dir, true);
+    mem_close(&m);
+    printf("asked again, the same\n");
 }
 static void rests(void) {
     static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=1024)\na.done()\n";
@@ -1908,6 +2050,7 @@ int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
     if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
+    if (argc == 4 && !strcmp(argv[1], "serves")) { Mem m; mem_open(&m); printf("it does not serve: %s\n", serve_start(&m, &(ServeSet){.socket = argv[2], .idle = 60., .shelf = argv[3], .program = OURS, .left = lots})); return 3; }
     if (argc != 3 && !(argc == 4 && !strcmp(argv[1], "mixed"))) return 2;
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);
     else if (!strcmp(argv[1], "more")) calls(atoi(argv[2]), 97);
@@ -1942,6 +2085,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "lean")) lean();
     else if (!strcmp(argv[1], "alone")) alone(atoi(argv[2]));
     else if (!strcmp(argv[1], "starts")) starts(atoi(argv[2]));
+    else if (!strcmp(argv[1], "follows")) follows(atoi(argv[2]));
+    else if (!strcmp(argv[1], "again")) again();
     else if (!strcmp(argv[1], "rests")) rests();
     else if (!strcmp(argv[1], "listed")) listed(atoi(argv[2]));
     else if (!strcmp(argv[1], "shared")) shared(atoi(argv[2]));

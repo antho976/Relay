@@ -50,6 +50,7 @@ void service_end(Service *s, ServiceJob *j) {
 }
 bool service_goes_on(Service *s, const ServiceJob *j) { HOLD(s); bool on = !s->over && !s->nobody && (!j || j->gone == 0.); FREE(s); return on; }
 void service_gone(Service *s, ServiceJob *j) { HOLD(s); if (j->gone == 0.) j->gone = service_clock(); FREE(s); }
+void service_at_work(Service *s, ServiceJob *j, long pid) { const size_t had = (size_t)service_resident_of(pid); HOLD(s); j->had = had; j->pid = pid; FREE(s); }
 void service_nobody(Service *s, bool is) { HOLD(s); s->nobody = is; pthread_cond_broadcast(&s->ended); FREE(s); }
 const char *service_why(Service *s, Mem *m, const ServiceJob *j) {
     HOLD(s);
@@ -274,9 +275,21 @@ static uint64_t resident_of(const char *who, int all_) {
 }
 uint64_t service_resident(void) { return resident_of("self", 3); }
 uint64_t service_resident_of(long pid) { char who[24]; snprintf(who, sizeof who, "%ld", pid); return resident_of(who, 0); }
-/// How many bytes one more call is short of beside `n` at work, each taken for a large one: what it will come to is not known before.
-static size_t short_of(const Service *s, size_t n) {
-    const size_t held = (size_t)service_resident(), all = n * ONE, more = (all > held ? all - held : 0) + ONE, left = s->left();
+/// What a call may come to: a large one, unless it was asked before. Twice what it took then, for a line of its recipe was changed since.
+static size_t need_of(const ServiceJob *j) { const size_t most_ = j->need * 2 + ((size_t)128 << 20); return j->need && j->need < ONE / 2 && most_ < ONE ? most_ : ONE; }
+/// How many bytes `j` is short of beside those at work and what they may still come to.
+static size_t short_of(const Service *s, const ServiceJob *j) {
+    size_t more = 0;
+    bool apart = false;
+    for (const ServiceJob *k = s->jobs; k; k = k->after) {
+        if (!k->in) continue;
+        apart |= k->pid != 0;
+        const size_t now = k->pid ? (size_t)service_resident_of(k->pid) : 0, took = now > k->had ? now - k->had : 0, need = need_of(k);
+        more += need > took ? need - took : 0;
+    }
+    // All of them in this one process: what each took of it nobody can tell.
+    const size_t held = apart ? 0 : (size_t)service_resident(), left = s->left();
+    more = (more > held ? more - held : 0) + need_of(j);
     return more > left ? more - left : 0;
 }
 static void let_go(Service *s, size_t bytes, bool all) { kept_down(s, bytes, all); if (s->down) s->down(s->of, bytes, all); }
@@ -288,7 +301,7 @@ bool service_room(Service *s, ServiceJob *j) {
     while ((on = !s->over && !s->nobody && j->gone == 0.)) {
         size_t n = 0;
         for (const ServiceJob *k = s->jobs; k; k = k->after) n += k->in;
-        const size_t less = n ? short_of(s, n) : 0;
+        const size_t less = n ? short_of(s, j) : 0;
         const bool many = s->most && n >= s->most;
         if (!less && !many) { j->in = true; break; }
         if (!given) {
@@ -301,15 +314,15 @@ bool service_room(Service *s, ServiceJob *j) {
             continue;
         }
         struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
+        clock_gettime(CLOCK_MONOTONIC, &until);        // somebody may turn the wall's clock meanwhile
         until.tv_nsec += 500000000;
         if (until.tv_nsec >= 1000000000) { until.tv_nsec -= 1000000000; until.tv_sec++; }
-        pthread_cond_timedwait(&s->ended, &s->lock, &until);
+        pthread_cond_clockwait(&s->ended, &s->lock, CLOCK_MONOTONIC, &until);
     }
     FREE(s);
     if (said) service_done(s, said);
-    const size_t left = s->left();
-    if (on && left < ONE) let_go(s, ONE - left, false);
+    const size_t left = s->left(), need = need_of(j);
+    if (on && left < need) let_go(s, need - left, false);
     return on;
 }
 

@@ -168,10 +168,10 @@ static int next_of(Post *in, GuardHead *h) {
     for (size_t i = 0; !in->has; i++) {
         if (i >= 2) { pthread_cond_wait(&in->more, &in->lock); continue; }
         struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
+        clock_gettime(CLOCK_MONOTONIC, &until);
         until.tv_sec += PAUSES[i];
         int e = 0;
-        while (!in->has && e != ETIMEDOUT) e = pthread_cond_timedwait(&in->more, &in->lock, &until);
+        while (!in->has && e != ETIMEDOUT) e = pthread_cond_clockwait(&in->more, &in->lock, CLOCK_MONOTONIC, &until);
         if (!in->has) { if (i && in->s) service_light(in->s, true); else { mem_rest(); malloc_trim(0); } }
     }
     in->has = false;

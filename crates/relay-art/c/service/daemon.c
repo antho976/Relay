@@ -59,7 +59,7 @@ static void walk(Mem *m, const char *dir, bool top, int deep, Lyings *out) {
         struct stat s;
         if (lstat(p, &s)) continue;
         if (S_ISDIR(s.st_mode)) walk(m, p, false, deep + 1, out);
-        else if (S_ISREG(s.st_mode)) PUSH(m, *out, (Lying){s.st_mtim, (uint64_t)s.st_size, p, top});
+        else if (S_ISREG(s.st_mode)) PUSH(m, *out, (Lying){file_used(p, &s), (uint64_t)s.st_size, p, top});
     }
     if (d) closedir(d);
 }
@@ -100,7 +100,11 @@ void serve_trim(const char *dir, uint64_t cap, size_t *gone, uint64_t *freed) {
 static uint64_t cap_unsaid(const char *dir) {
     const uint64_t low = (uint64_t)4096 << 20, high = (uint64_t)32768 << 20;
     struct statvfs d;
-    if (!dir || statvfs(dir, &d)) return low;
+    char at[4096];
+    if (!dir || strlen(dir) >= sizeof at) return low;
+    memcpy(at, dir, strlen(dir) + 1);
+    // Before anything was kept there is no such folder: the disk is that of the one it will lie in. Whoever asked then held it to 4 GB for as long as he lived.
+    while (statvfs(at, &d)) { char *cut = strrchr(at, '/'); if (!cut || cut == at) return low; *cut = 0; }
     const uint64_t left = (uint64_t)d.f_bavail * (uint64_t)d.f_frsize / 4;
     return (left < low ? low : left > high ? high : left) >> 20 << 20;
 }
@@ -119,16 +123,16 @@ uint64_t serve_cap(const char *dir) {
 enum { AT_ONCE = 12 };
 typedef struct Server Server;
 typedef struct Line Line;
-struct Line { Server *of; int fd; Line *next; };
+struct Line { Server *of; int fd; Line *next, *each; };     // fd -1: nobody's; each: the next of all there ever were
 struct Server {
     Guard *g;
     Service *s;                             // the calls it is at
     Mem m;                                  // the lines; what else it needs is there from its beginning
     pthread_mutex_t lock;
-    Line *free;
+    Line *free, *lines;
     const char *socket, *keeps, *program;
-    struct stat was;                        // the program's file when this began
-    bool known;
+    struct stat was, next;                  // the program's file when this began, and at the last look
+    bool known, left;                       // left: nobody new comes in any more
     double idle, started;
     uint64_t last;                          // the second of the last call
     unsigned busy;
@@ -168,6 +172,15 @@ static void unfound(Server *v) {
     v->only = -1;
     pthread_mutex_unlock(&v->lock);
 }
+/// Whoever comes from now on finds the next daemon: what is asked here already is answered, and nobody who asks on and on keeps this one for ever. To a line on
+/// which nothing more can be asked its other end says so at once, and that is asked again on a new one (client_call's callers).
+static void leaves(Server *v) {
+    unfound(v);
+    pthread_mutex_lock(&v->lock);
+    v->left = true;
+    for (Line *l = v->lines; l; l = l->each) if (l->fd >= 0) shutdown(l->fd, SHUT_RD);
+    pthread_mutex_unlock(&v->lock);
+}
 /// What programs that have ended left half written there.
 static void halves(const char *dir) {
     if (!dir) return;
@@ -188,6 +201,7 @@ static Tree *stop(Server *v, Mem *m, const GuardSaid *asked, int fd) {
         // It is not that folder's alone: its own calls end, and the daemon once the others have what they wait for.
         Tree *own = service_end_of(v->s, m, root, jot_fmt(m, "`relay-art stop` was called in its folder, %s", root));
         service_leave_soon(v->s);
+        leaves(v);
         const char *whose = "";
         for (size_t i = 0; i < others->n; i++) {
             const Tree *o = jot_at(others, i);
@@ -245,19 +259,26 @@ static void *line_of(void *of) {
     }
     mem_close(&m);
     // Its last call is over: nobody looks at this line any more, and its number may be another's.
-    close(l->fd);
     pthread_mutex_lock(&v->lock);
+    close(l->fd);
+    l->fd = -1;
     l->next = v->free;
     v->free = l;
     pthread_mutex_unlock(&v->lock);
     return NULL;
 }
 static void wait_for(double s) { struct timespec t = {.tv_sec = (time_t)s, .tv_nsec = (long)((s - floor(s)) * 1e9)}; nanosleep(&t, NULL); }
-/// Whether the program's file is still the one this was started from.
-static bool replaced(const Server *v) {
+static bool same_file(const struct stat *a, const struct stat *b) { return a->st_ino == b->st_ino && a->st_size == b->st_size && a->st_mtim.tv_sec == b->st_mtim.tv_sec && a->st_mtim.tv_nsec == b->st_mtim.tv_nsec; }
+/// Whether the program's file is no more the one this was started from. `there`: another is in its place, whole: the same at two looks.
+static bool replaced(Server *v, bool *there) {
     struct stat s;
+    *there = false;
     if (!v->known) return false;
-    return stat(v->program, &s) || s.st_ino != v->was.st_ino || s.st_size != v->was.st_size || s.st_mtim.tv_sec != v->was.st_mtim.tv_sec || s.st_mtim.tv_nsec != v->was.st_mtim.tv_nsec;
+    if (stat(v->program, &s)) { v->next = v->was; return true; }
+    if (same_file(&s, &v->was)) return false;
+    *there = same_file(&s, &v->next) && s.st_mode & S_IXUSR;
+    v->next = s;
+    return true;
 }
 static void *watch(void *of) {
     Server *v = of;
@@ -269,7 +290,9 @@ static void *watch(void *of) {
         guard_tend(v->g);
         if (service_clock() - looked < whole_) continue;
         looked = service_clock();
-        if (replaced(v)) service_stale(v->s, true);
+        bool there;
+        if (replaced(v, &there)) service_stale(v->s, true);
+        if (there && !v->left) leaves(v);
         pthread_mutex_lock(&v->lock);
         uint64_t at = v->last, now = second(v), quiet = now > at ? now - at : 0;
         bool none = !v->busy;
@@ -342,6 +365,7 @@ const char *serve_start(Mem *m, const ServeSet *set) {
     while (jot_ends(p, " (deleted)")) p.n -= 10;
     v->program = jot_word_of(m, p);
     v->known = p.n && !stat(v->program, &v->was);
+    v->next = v->was;
     if (pthread_mutex_init(&v->lock, NULL) || pthread_attr_init(&v->apart) || pthread_attr_setdetachstate(&v->apart, PTHREAD_CREATE_DETACHED)) give_up("no thread to be had");
     // That word is for the one thread that waits for it: heeded before there are others.
     sigset_t term;
@@ -358,13 +382,14 @@ const char *serve_start(Mem *m, const ServeSet *set) {
         pthread_mutex_lock(&v->lock);
         v->last = second(v);
         Line *l = v->free;
-        if (l) v->free = l->next;
+        if (l) v->free = l->next; else { cap = 0; l = mem_grow(&v->m, NULL, &cap, 1, sizeof *l); *l = (Line){.each = v->lines}; v->lines = l; }
+        *l = (Line){.of = v, .fd = to, .each = l->each};
+        if (v->left) shutdown(to, SHUT_RD);
         pthread_mutex_unlock(&v->lock);
-        if (!l) { cap = 0; l = mem_grow(&v->m, NULL, &cap, 1, sizeof *l); }
-        *l = (Line){.of = v, .fd = to};
         if (pthread_create(&t, &v->apart, line_of, l)) {
-            close(to);
             pthread_mutex_lock(&v->lock);
+            close(to);
+            l->fd = -1;
             l->next = v->free;
             v->free = l;
             pthread_mutex_unlock(&v->lock);

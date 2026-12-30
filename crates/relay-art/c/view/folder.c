@@ -216,10 +216,11 @@ void folder_few(Mem *m, const char *root, const char *dir, const char *stem) {
         size_t i = 0;
         const char *file = ask_say(m, "%s/%s", path, e->d_name);
         if (!(mark = mark_in(e->d_name, stem)) || stat(file, &s) || !S_ISREG(s.st_mode)) continue;
+        const struct timespec at = file_used(file, &s);
         PUSH(m, files, file);
         while (i < all.n && memcmp(all.p[i].mark, mark, MARK)) i++;
-        if (i == all.n) { CallOf c = {.last = s.st_mtim}; copy(c.mark, mark, MARK); PUSH(m, all, c); }
-        else if (later(s.st_mtim, all.p[i].last)) all.p[i].last = s.st_mtim;
+        if (i == all.n) { CallOf c = {.last = at}; copy(c.mark, mark, MARK); PUSH(m, all, c); }
+        else if (later(at, all.p[i].last)) all.p[i].last = at;
     }
     closedir(d);
     for (; all.n > CALLS; all.n--) {

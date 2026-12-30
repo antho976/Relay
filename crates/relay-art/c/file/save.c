@@ -140,6 +140,13 @@ void file_orphans(const char *path) {
     closedir(d);
 }
 
+struct timespec file_used(const char *path, const struct stat *s) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now) || s->st_mtim.tv_sec <= now.tv_sec + 1) return s->st_mtim;
+    now.tv_sec -= 10;
+    (void)!utimensat(AT_FDCWD, path, (const struct timespec[]){now, now}, AT_SYMLINK_NOFOLLOW);
+    return now;
+}
 bool file_save(const char *path, const void *bytes, size_t n, Wrong *w) {
     Mem m;
     mem_open(&m);

@@ -202,7 +202,7 @@ class Mcp(Sock):
         q=dict(q); op=q.pop("op"); self.tell("tools/call",{"name":"art_"+op,"arguments":q}); time.sleep(t); self.down()
 
 # ---- what is alike
-LEAVES={"ms","eval_ms","cached","id","uptime_s","store","skill","seconds_made","age_s"}
+LEAVES={"viewport","time","ms","eval_ms","cached","id","uptime_s","store","skill","seconds_made","age_s"}
 def plain(a):
     if isinstance(a,dict): return {k:plain(v) for k,v in a.items() if k not in LEAVES and not k.endswith("_ms")}
     return [plain(x) for x in a] if isinstance(a,list) else a
@@ -272,7 +272,7 @@ class Agent(threading.Thread):
         if n=="own": ring(self.root+"/own.glb",v)
         big=n in ("mara","rooms","sculpt","textures")
         self.do(op="build",recipe=f)
-        for q in self.rnd.sample([{}, {"from":"below"}, {"overlay":"clay"}, {"overlay":"faults"}, {"near":[0,0,.1],"across":.3}, {"overlay":"parts"}],2): self.do(op="view",recipe=f,asset=asset,**q)
+        for q in self.rnd.sample([{}, {"from":"below"}, {"overlay":"clay"}, {"overlay":"faults"}, {"near":[0,0,.1],"across":.3}, {"overlay":"parts"}][:5 if n in FIGS else 6],2): self.do(op="view",recipe=f,asset=asset,**q)
         if n in FIGS:
             self.do(op="rig",path=f)
             if r()<.5: self.do(op="film",path=f,clip=FIGS[n],size=200)

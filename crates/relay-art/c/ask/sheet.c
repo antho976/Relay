@@ -5,6 +5,7 @@
 #include "render/shoot.h"
 #include "view/folder.h"
 #include "ask/thing.h"
+#include "paint/shelf.h"
 
 static Doc *text(Mem *m, const char *s) { return stuff_doc_text(m, s); }
 static Doc *parsed(Mem *m, const void *p, size_t n) {
@@ -86,6 +87,54 @@ Doc *ask_look(Mem *m, const AskTool *t, const char *rel, const FxAsk *a, const J
     }
     return out;
 }
+/// A sheet as bytes: seconds of moving air for each frame, and an agent asks for the same again under another name, or in another worktree.
+static void sheet_out(Mem *m, Bytes *b, const EffectMade *e) {
+    const uint64_t many[] = {e->pictures.n, e->film.n, e->film_size[0], e->film_size[1]};
+    bytes_put(m, b, many, sizeof many);
+    for (size_t i = 0; i < e->pictures.n; i++) { shelf_list(m, b, e->pictures.p[i].end, strlen(e->pictures.p[i].end) + 1, 1); SHELF_LIST(m, b, e->pictures.p[i].png); }
+    shelf_list(m, b, e->told.p, e->told.n, 1);
+    SHELF_LIST(m, b, e->preview);
+    for (size_t i = 0; i < e->film.n; i++) SHELF_LIST(m, b, e->film.p[i]);
+}
+static bool sheet_in(Mem *m, const Bytes *b, EffectMade *e) {
+    ShelfRead r = {b->p, b->n};
+    uint64_t many[4];
+    Bytes t = {0};
+    *e = (EffectMade){0};
+    bool ok = SHELF_THAT(&r, many);
+    for (uint64_t i = 0; ok && i < many[0]; i++) {
+        Bytes end = {0};
+        EffectPicture p = {0};
+        ok = SHELF_NEXT(m, &r, end) && SHELF_NEXT(m, &r, p.png) && end.n && !end.p[end.n - 1];
+        p.end = (const char *)end.p;
+        if (ok) PUSH(m, e->pictures, p);
+    }
+    ok = ok && SHELF_NEXT(m, &r, t) && SHELF_NEXT(m, &r, e->preview);
+    e->told = (Text){(const char *)t.p, t.n};
+    for (uint64_t i = 0; ok && i < many[1]; i++) { Bytes one = {0}; ok = SHELF_NEXT(m, &r, one); if (ok) PUSH(m, e->film, one); }
+    e->film_size[0] = (size_t)many[2];
+    e->film_size[1] = (size_t)many[3];
+    ok = ok && !r.n && e->told.n;
+    if (!ok) *e = (EffectMade){0};
+    return ok;
+}
+static bool sheet_drawn(Mem *m, const AskTool *t, Doc *own, bool fresh, const EffectAsk *ask, EffectMade *out, Wrong *w) {
+    Shelf *s = t->kept;
+    Bytes b = {0};
+    ShelfKey key = {{0}};
+    if (s && s->dir) {
+        Doc *said = stuff_doc_copy(m, own);
+        stuff_doc_take(said, "out");                         // where it goes is no part of it
+        b = folder_text(m, said);
+        key = shelf_key(b.p, b.n);
+        Bytes had = {0};
+        if (!fresh && shelf_get(m, s, "sheet", &key, &had) && sheet_in(m, &had, out)) return true;
+    }
+    const double begun = shoot_now();
+    if (!effect_draw(m, ask, t->threads, out, w)) return false;
+    if (s && s->dir && (shoot_now() - begun) * 1e3 >= s->worth) { b = (Bytes){0}; sheet_out(m, &b, out); shelf_put(s, "sheet", &key, &b); }
+    return true;
+}
 Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req) {
     static const char *const NOT[] = {"op", "root", "id", "write_roots", "fresh"};
     static const char *const ENDS[][2] = {{"", "color"}, {"_6P", "light_positive"}, {"_6N", "light_negative"}, {"_MV", "motion"}};
@@ -116,7 +165,7 @@ Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req) {
     while (from && stem[from - 1] != '/') from--;
     if (to > from && !(to - from == 2 && !memcmp(stem + from, "..", 2))) name = ask_say(m, "%.*s", (int)(to - from), stem + from);
     if (!folder_ours(m, t->root, ask_say(m, "%s.json", stem), "images", &why)) return folder_fail(m, why);
-    if (!effect_draw(m, &ask, t->threads, &made, &w)) return folder_fail(m, w.why);
+    if (!sheet_drawn(m, t, own, json_get(req, "fresh")->kind == JSON_TRUE, &ask, &made, &w)) return folder_fail(m, w.why);
     Doc *told = parsed(m, made.told.p, made.told.n), *all = stuff_doc_copy(m, told), *images = stuff_doc_object(m), *files = stuff_doc_list(m), *v = stuff_doc_object(m);
     typedef struct { const char *path; Bytes b; } File;
     LIST(File, Files);

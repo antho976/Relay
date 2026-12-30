@@ -244,7 +244,7 @@ static void older_gone(Mem *m, const char *file) {
         PUSH(m, path, (uint8_t)'/');
         bytes_put(m, &path, e->d_name, strlen(e->d_name) + 1);
         struct stat s;
-        if (!stat((const char *)path.p, &s) && S_ISREG(s.st_mode)) PUSH(m, all, (Old){s.st_mtim, (char *)path.p});
+        if (!stat((const char *)path.p, &s) && S_ISREG(s.st_mode)) PUSH(m, all, (Old){file_used((const char *)path.p, &s), (char *)path.p});
     }
     closedir(d);
     for (size_t i = 0; i < all.n; i++) {

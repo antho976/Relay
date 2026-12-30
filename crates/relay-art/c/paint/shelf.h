@@ -9,7 +9,7 @@
 
 typedef struct { uint8_t b[32]; } ShelfKey;
 /// `dir`: NULL for nowhere. `worth`: what took so many milliseconds is written down. `cap`: how many bytes the folder may hold.
-typedef struct { const char *dir; double worth; uint64_t cap; _Atomic uint64_t since; } Shelf;
+typedef struct Shelf { const char *dir; double worth; uint64_t cap; _Atomic uint64_t since; } Shelf;
 #define SHELF_WORTH 250.
 #define SHELF_CAP ((uint64_t)4096 << 20)
 /// The largest thing that is kept.

@@ -2,6 +2,7 @@
 // never lost to a new one that was not whole.
 #pragma once
 #include <string.h>
+#include <time.h>
 #include "base/safe.h"
 
 LIST(uint8_t, Bytes);
@@ -40,6 +41,10 @@ void file_pour(FilePour *to, const void *bytes, size_t n);
 /// Puts it in its place; or, where it is not `good` or could not be written, takes it away. Whether it is there now.
 bool file_pour_end(FilePour *to, bool good);
 bool file_dead(long pid);        // whether that program is no more
+/// When a file was last written, for whoever keeps the newest of many. The clock may have been turned back since: what is of a time to come would be the newest for as
+/// long, and whatever is written now the first to go. Such a one is of ten seconds ago, and says so from then on.
+struct stat;
+struct timespec file_used(const char *path, const struct stat *s);
 /// Takes away what was being written in the place of `path`, here or in service/paths.c, when its program ended: its names, of programs that are no more.
 void file_orphans(const char *path);
 /// A whole file, no longer than `most`.

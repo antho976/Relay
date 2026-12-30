@@ -28,6 +28,9 @@ enum { READERS = 4, REPORTS = 20, SAID_MOST = 60000, ASK_MOST = 60000 };
 #define IDLE 60.
 #define IDLE_HELD ((size_t)1 << 30)
 
+/// CALLS: of so many calls it is known what they took.
+enum { CALLS = 512 };
+typedef struct { ShelfKey key; size_t most; } Took;
 typedef struct Proc Proc;
 struct Proc { Proc *next; pid_t pid; int line, said, note; bool free, card; double used; ShelfKey last; uint64_t kept[4]; };
 struct Guard {
@@ -42,6 +45,8 @@ struct Guard {
     bool over;
     int locks;
     uint64_t hits, misses;                  // of those that are gone
+    Took took[CALLS];                       // what calls took at their most, the last asked in the place of the first
+    size_t next;
 };
 #define HOLD(g) pthread_mutex_lock(&(g)->lock)
 #define FREE(g) pthread_mutex_unlock(&(g)->lock)
@@ -398,6 +403,40 @@ static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char 
     return v;
 }
 
+// ---- how much a call takes: known once it was asked, so that a question of a hundredth of a second does not wait for room as if it were a scene
+static size_t took_before(Guard *g, const ShelfKey *key) {
+    size_t n = 0;
+    HOLD(g);
+    for (size_t i = 0; i < CALLS && !n; i++) if (g->took[i].most && !memcmp(&g->took[i].key, key, sizeof *key)) n = g->took[i].most;
+    FREE(g);
+    return n;
+}
+static void took_now(Guard *g, const ShelfKey *key, size_t n) {
+    HOLD(g);
+    size_t i = 0;
+    while (i < CALLS && !(g->took[i].most && !memcmp(&g->took[i].key, key, sizeof *key))) i++;
+    // The most it ever took: from what is kept in memory it takes next to nothing, and may have to be made whole the next time.
+    if (i == CALLS) { i = g->next++ % CALLS; g->took[i] = (Took){.key = *key}; }
+    if (n >= g->took[i].most) g->took[i].most = n ? n : 1;
+    FREE(g);
+}
+/// From here on the kernel counts anew how much that process holds at its most.
+static void peak_anew(pid_t pid) {
+    char path[40];
+    snprintf(path, sizeof path, "/proc/%ld/clear_refs", (long)pid);
+    const int f = open(path, O_WRONLY | O_CLOEXEC);
+    if (f >= 0) { (void)!write(f, "5", 1); close(f); }
+}
+static size_t peak_of(pid_t pid) {
+    char path[40], line[128];
+    unsigned long long n = 0;
+    snprintf(path, sizeof path, "/proc/%ld/status", (long)pid);
+    FILE *f = fopen(path, "re");
+    while (f && !n && fgets(line, sizeof line, f)) if (sscanf(line, "VmHWM: %llu", &n) != 1) n = 0;
+    if (f) fclose(f);
+    return (size_t)n << 10;
+}
+
 // ---- an ask
 enum { CAME, NOT_BEGUN, FELL, LEFT };
 static bool cards(Guard *g, Proc *p, int is) {
@@ -453,6 +492,7 @@ static int asked(Guard *g, Mem *m, uint32_t kind, int line, bool whole, ServiceJ
         Proc *p = kind ? take(g, m, key, card, why) : *by;
         if (!p) return NOT_BEGUN;
         if (kind) (void)!(ftruncate(p->said, 0) + ftruncate(p->note, 0));
+        if (j) { peak_anew(p->pid); service_at_work(g->s, j, p->pid); }
         const int came = talk(g, m, p, kind, line, whole, j, client, h, t, file);
         *by = p;
         if (came == CAME) return CAME;
@@ -548,14 +588,19 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     ShelfKey key = shelf_key(root, strlen(root) + 1);
     key = shelf_key_with(&key, t[GUARD_FILE].p, t[GUARD_FILE].n);
     ServiceJob j;
+    const ShelfKey asks = shelf_key_with(&key, call, strlen(call));
     service_begin_of(g->s, &j, m, call, t[GUARD_FILE].p, root, client);
+    j.need = took_before(g, &asks);
     came = service_room(g->s, &j) ? asked(g, m, GUARD_WORK, line, whole, &j, client, &key, h.n[1], &h, t, &file, &p, &f, &why) : LEFT;
     if (came == NOT_BEGUN && !service_goes_on(g->s, &j)) came = LEFT;
     if (came == CAME) {
+        const size_t most_ = peak_of(p->pid);
+        took_now(g, &asks, most_ > j.had ? most_ - j.had : 0);
         give(g, p, &key);
         // It was told to end and did: why, this knows.
         if (h.what & GUARD_ENDED && !service_goes_on(g->s, &j)) { close(file); came = LEFT; } else out->fd = file;
     } else if (came == LEFT && f.pid) swept(g, m, root, f.pid);
+    else if (came == FELL) took_now(g, &asks, f.bytes);
     if (came == LEFT) answer(m, service_ended(m, service_why(g->s, m, &j)), none, out);
     else if (came != CAME) {
         Tree *v = came == FELL ? told(g, m, &f, call, service_at(g->s, m, &j), root, line) : service_fail(m, "%s", why);

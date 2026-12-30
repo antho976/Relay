@@ -146,6 +146,6 @@ static bool ends(void *of) { return !duty_goes_on(of); }
 DutyAsk *duty_ask(Duty *a) {
     DutyAsk *k = NEW(a->m, DutyAsk, {.a = a, .plain = ask_maker(a->tool), .film = {.of = a, .through = film}});
     k->maker = (AskMaker){.of = k, .shelf = k->plain.shelf, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = k->plain.over, .figure = figure, .dressed = k->plain.dressed, .rest = all_made};
-    k->tool = (AskTool){.root = a->root, .maker = &k->maker, .film = &k->film, .threads = a->tool->threads, .stop = {.stop = ends, .of = a}, .set = deck_made};
+    k->tool = (AskTool){.root = a->root, .maker = &k->maker, .film = &k->film, .kept = &a->tool->shelf, .threads = a->tool->threads, .stop = {.stop = ends, .of = a}, .set = deck_made};
     return k;
 }
