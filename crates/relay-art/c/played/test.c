@@ -258,7 +258,7 @@ static int strips(void) {
             const ViewSheet s = played_strip(&m, &b, &c, &x);
             size_t seen = 0;
             for (size_t q = 0; q + 3 < s.rgba.n; q += 4) seen += s.rgba.p[q] > 100;
-            if (s.panes.n != (x.bone == NO_BONE ? 5u : 10u) || s.wide > 1000 || s.high > 500 || s.rgba.n != (size_t)s.wide * s.high * 4 || seen < 2000) { printf("%s, %s: %zu pictures of %u x %u, %zu points of it light\n", TOLD[i].is, x.is.check, s.panes.n, s.wide, s.high, seen); ok = false; }
+            if ((s.panes.n != 5 && (s.panes.n != 10 || x.bone == NO_BONE)) || s.wide > 1000 || s.high > 500 || s.rgba.n != (size_t)s.wide * s.high * 4 || seen < 2000) { printf("%s, %s: %zu pictures of %u x %u, %zu points of it light\n", TOLD[i].is, x.is.check, s.panes.n, s.wide, s.high, seen); ok = false; }
             many++;
         }
     }

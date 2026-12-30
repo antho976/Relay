@@ -113,7 +113,7 @@ static void jumps(Play *p) {
     size_t who = bone;
     float most_ = 0.f;
     for (size_t j = bone; j != NO_BONE; j = AT(b->f->joints, j).parent) { const float d = turn_between(AT(p->c->frames.p[at], j).r, AT(p->c->frames.p[at + 1], j).r); if (d > most_) { most_ = d; who = j; } }
-    const PlayedFault l = {.from = played_s(p, at), .to = played_s(p, at + 1), .at = played_s(p, at + 1), .far = worst / (0.045f * high), .bone = bone, .other = NO_BONE};
+    const PlayedFault l = {.from = played_s(p, at), .to = played_s(p, at + 1), .at = played_s(p, at + 1), .far = worst / (0.045f * high), .bone = bone, .other = most_ > 5.f ? who : NO_BONE};
     played_tell(p, &l, "jump", true, "blend over it, or look for a key in the wrong place, or a turn that was flipped", "%s jumps %s in one frame at %.2f s%s%s", played_name(p, bone), played_far(p, worst), (double)l.at,
         most_ > 5.f ? rig_words(p->m, " (%s turns %.0f degrees)", played_name(p, who), (double)most_) : "", many > 1 ? rig_words(p->m, "; %zu such jumps", many) : "");
 }

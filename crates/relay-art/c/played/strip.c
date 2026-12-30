@@ -128,7 +128,7 @@ static Clip floored(Mem *m, const PlayedBody *b, const Clip *c, const PlayedFaul
 ViewSheet played_strip(Mem *out, const PlayedBody *b, const Clip *c, const PlayedFault *l) {
     Mem own, *m = &own;
     mem_open(m);
-    const float end = clip_length(c), gap = withinf((l->to - l->from) * 0.5f, 1.f / c->fps, leastf(0.25f, mostf(end / 4.f, 1.f / c->fps)));
+    const float end = clip_length(c), gap = withinf((l->to - l->from) * 0.5f, strcmp(l->is.check, "jump") && strcmp(l->is.check, "loop") ? leastf(0.12f, mostf(end / 5.f, 1.f / c->fps)) : 1.f / c->fps, leastf(0.25f, mostf(end / 4.f, 1.f / c->fps)));
     Pose pose = {0};
     clip_at(m, c, l->at, &pose);
     const Pose g = rig_where(m, b->f, pose);
@@ -161,7 +161,10 @@ ViewSheet played_strip(Mem *out, const PlayedBody *b, const Clip *c, const Playe
         near.close = true;
         near.near = bone;
         near.reach = 0.16f * b->high;
-        ViewSheet close = reel_strip(m, &f, c, &near, b->threads);
+        // Of what jumps the camera would jump too: from what it hangs on, or what the joint that turned does.
+        const size_t from_ = !strcmp(l->is.check, "jump") ? AT(b->f->joints, l->other != NO_BONE ? l->other : bone).parent : NO_BONE;
+        if (from_ != NO_BONE) { near.near = from_; near.reach = withinf(1.2f * len(sub(AT(g, bone).t, AT(g, from_).t)) + 0.05f * b->high, near.reach, 0.6f * b->high); }
+        ViewSheet close = near.reach < 0.33f * b->high ? reel_strip(m, &f, c, &near, b->threads) : (ViewSheet){0};             // (near by is no nearer then)
         if (close.panes.n > (size_t)mark) framed(&close, close.panes.p[mark].area);
         const uint32_t w = close.wide > whole_.wide ? close.wide : whole_.wide;
         o = (ViewSheet){.wide = w, .high = close.high + whole_.high};
