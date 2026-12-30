@@ -23,7 +23,7 @@ typedef struct {
 /// What one model is drawn of: its points, those of each sheet behind those of the one before, and the corners of it and its sparser versions, sheet by sheet.
 typedef struct { size_t first, many; Ids corners[3]; } Drawn;
 LIST(Drawn, Drawns);
-typedef struct { SlimPoints points; SlimMorphs morphs; Drawns drawn; V3 lo, hi; size_t tris_before; } Made;
+typedef struct { SlimPoints points; SlimMorphs morphs; Drawns drawn; V3 lo, hi; size_t tris_before; Why lost; } Made;
 LIST(Made, Mades);
 
 // ---- fewer triangles
@@ -201,6 +201,39 @@ static void dressed(Work *w, size_t i, const SlimWheres *sheet, const SlimWheres
         w->sheets.p[s].tinted |= p->color[0] != 255 || p->color[1] != 255 || p->color[2] != 255 || p->color[3] != 255;
     }
 }
+/// How much of a model is not there any more, and where most of it was.
+static double lost_of(const SlimPoints *points, const Ids *was, const Ids *is, V3 *at) {
+    Mem own;
+    mem_open(&own);
+    V3s all = {0};
+    Tris t[2] = {{0}, {0}};
+    SIZED(&own, all, points->n);
+    for (size_t i = 0; i < all.n; i++) all.p[i] = points->p[i].at;
+    for (int k = 0; k < 2; k++) { const Ids *of = k ? is : was; for (size_t c = 0; c + 2 < of->n; c += 3) PUSH(&own, t[k], ((Tri){{of->p[c], of->p[c + 1], of->p[c + 2]}})); }
+    const Mesh x = mesh_of_tris(&own, all, t[0]), y = mesh_of_tris(&own, all, t[1]);
+    const double lost = solid_bare(&x, &y, at);
+    mem_close(&own);
+    return lost;
+}
+/// One that lost its shape says so, and with how many triangles it would not have.
+static Why lost_told(const Work *w, const SlimModel *t, const SlimPoints *points, const Ids *corners, const Ids *is) {
+    enum { TIMES = 5 };
+    V3 at = {{0.f, 0.f, 0.f}}, there = at;
+    const size_t many = is->n / 3;
+    const double lost = corners->n > is->n ? lost_of(points, corners, is, &at) : 0.;
+    if (lost < .06) return NULL;
+    size_t good = 0, tris = many;
+    for (int k = 0; k < TIMES && !good; k++) {
+        Mem own;
+        mem_open(&own);
+        tris *= 2;
+        if (tris * 3 >= corners->n) good = corners->n / 3;
+        else { const Ids more = thinned(&own, t, points, corners, tris, tris); if (lost_of(points, corners, &more, &there) < .04) good = tris; }
+        mem_close(&own);
+    }
+    return solid_why(w->m, "%s has lost its shape at %zu triangles: %.0f%% of it is hardly there, most at (%.3g, %.3g, %.3g). %s%zu%s", t->name, many, lost * 100., (double)at.c[0], (double)at.c[1], (double)at.c[2],
+        good ? "Fix: tris=" : "Fix: more than tris=", good ? good : tris, good ? " keeps it, with more kb" : ", or leave out by hand what is not seen");
+}
 static Made made_of(Work *w, size_t i) {
     Mem *m = w->m;
     const SlimModel *t = &AT(w->all, i);
@@ -234,6 +267,7 @@ static Made made_of(Work *w, size_t i) {
     const size_t most_ = w->want->tris ? w->may.tris : w->may.tris * 8 / 5;
     // A figure that is within that already was thinned by who knew what of it is a face.
     Ids lod[3] = {thinned(m, t, &points, &corners, t->joints.n && corners.n <= most_ * 3 ? most_ : w->may.tris, most_)};
+    o.lost = lost_told(w, t, &points, &corners, &lod[0]);
     const size_t left = lod[0].n / 3;
     lod[1] = left > 300 ? thinned(m, t, &points, &lod[0], left * 2 / 5, left * 2 / 5) : (Ids){0};
     lod[2] = lod[1].n / 3 > 300 ? thinned(m, t, &points, &lod[1], left * 3 / 25, left * 3 / 25) : (Ids){0};
@@ -918,6 +952,7 @@ const char *slim_glb(Mem *to, const SlimFile *of, size_t n, const SlimWant *want
         if (corners) t.worked /= (double)corners;
         report.draws += t.draws;
         PUSH(m, report.things, t);
+        if (o->lost) PUSH(m, report.notes, o->lost);
         if (t.tris > (want->tris ? w.may.tris : w.may.tris * 8 / 5) + w.may.tris / 20) PUSH(m, report.notes, jot_fmt(m, "%s keeps %zu triangles, not %zu: its seams and holes hold them", t.name, t.tris, w.may.tris));
     }
     for (size_t i = 0; i < w.sheets.n; i++) {

@@ -8,6 +8,7 @@
 // run: rules 25000
 // run: told ../tests/whole/told.star
 // run: pairs ../tests/whole/pairs.star
+// run: far ../tests/whole/far.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
 #include "check/toml.h"
@@ -160,6 +161,34 @@ static void told(const char *path) {
     mem_close(&m);
     printf("%zu findings, each where its fault is\n", c.findings.n);
 }
+/// A sparser version that lost most of a stuff is told by its number and the line of the stuff; one that kept both is not.
+static void far_gone(const char *path) {
+    Mem m;
+    Bytes b = {0};
+    Wrong w;
+    MakeWrong wrong = {0};
+    BuiltRecipe r;
+    BuiltOnes ones = {0};
+    mem_open(&m);
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    if (!file_load(&m, path, 1 << 20, &b, &w)) SAY("%s\n", w.why);
+    PUSH(&m, b, 0);
+    b.n--;
+    if (!built_read(t, &m, "far.star", (const char *)b.p, b.n, &r, &wrong) || !built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &wrong) || ones.n != 1) SAY("%u: %s\n", wrong.line, wrong.message);
+    const CheckRules rules_ = check_usual();
+    CheckSaid c = check_asset(&m, ones.p[0].built, ones.p[0].recipe, &rules_, 2);
+    size_t right = 0;
+    for (size_t i = 0; i < c.findings.n; i++) {
+        const CheckFinding *f = &c.findings.p[i];
+        if (strcmp(f->check, "lod_lost")) continue;
+        if (!strstr(f->message, "LOD2, ") || !strstr(f->message, "of Bone (line 14)")) SAY("one that kept its spines is told: %s\n", f->message);
+        right++;
+    }
+    if (right != 1) SAY("%zu tell that the last lost its spines\n", right);
+    make_close(t);
+    mem_close(&m);
+    printf("%zu findings, one of a version that is too sparse\n", c.findings.n);
+}
 static void pairs(const char *path) {
     Mem m;
     Bytes b = {0};
@@ -194,6 +223,7 @@ int main(int argc, char **argv) {
     else if (argc == 3 && !strcmp(argv[1], "places")) places();
     else if (argc > 3 && !strcmp(argv[1], "file")) for (int i = 3; i < argc; i++) file(atoi(argv[2]), argv[i]);
     else if (argc == 3 && !strcmp(argv[1], "told")) told(argv[2]);
+    else if (argc == 3 && !strcmp(argv[1], "far")) far_gone(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "pairs")) pairs(argv[2]);
     else return 2;
     return 0;

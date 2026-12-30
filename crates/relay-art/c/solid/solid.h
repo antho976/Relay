@@ -147,6 +147,8 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
 typedef struct { uint32_t kind; double share, of_all; V3 at; } SolidGone;
 LIST(SolidGone, SolidGones);
 SolidGones solid_gone(Mem *mem, const Mesh *was, const Mesh *is, Ids kind, unsigned threads);
+/// Of the places `was` had skin at, a twelfth of it across each, how many have little of it left, as a wall that is laths now, and where most went.
+double solid_bare(const Mesh *was, const Mesh *is, V3 *at);
 /// `which`: a byte a triangle once it is triangulated.
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
 

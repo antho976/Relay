@@ -77,30 +77,37 @@ static void without_pieces(Mesh *t) {
     for (size_t i = 0; i < t->layers.n; i++) if (strcmp(t->layers.p[i].name, PIECE)) t->layers.p[k++] = t->layers.p[i];
     t->layers.n = k;
 }
-/// Those of one kind and about one size and make are kin. The first are the ones that lie alone, or are too large to be left out: they are one shape together.
+/// Those of one kind and about one size and make are kin, when they are small and many. All else of a kind is one shape together.
 static Kins kins_of(Mem *m, Scraps *all, float large) {
     Mem own;
     mem_open(&own);
     Words seen;
     Kins found = {0}, o = {0};
-    Ids to = {0};
+    Ids to = {0}, of = {0}, alone = {0};
     words_open(&seen, &own, 3, all->n);
     for (size_t i = 0; i < all->n; i++) {
         Scrap *s = &all->p[i];
         const float l = long_of(s);
         const uint32_t key[3] = {s->kind, (uint32_t)(int32_t)roundf(log2f(mostf(l / large, 1e-9f)) * 1.5f), (uint32_t)(int32_t)roundf(log2f((float)s->tris))};
         s->kin = words_place(&seen, key);
-        if (s->kin == found.n) PUSH(&own, found, (Kin){0});
+        if (s->kin == found.n) { PUSH(&own, found, (Kin){0}); PUSH(&own, of, s->kind); }
         Kin *k = &AT(found, s->kin);
         k->pieces++; k->tris += s->tris; k->area += s->area; k->large = mostf(k->large, l);
     }
-    PUSH(m, o, (Kin){0});
     for (size_t i = 0; i < found.n; i++) {
         Kin k = found.p[i];
-        k.many = k.pieces >= (k.large < large * SMALL ? MANY : CROWD) && k.large < large * SMALL * 2.f;
+        // Counted over all sizes of its kind, so that one just over a step is not alone.
+        size_t small[2] = {0, 0};
+        for (size_t q = 0; q < found.n; q++) for (int s = 0; s < 2; s++) if (AT(of, q) == of.p[i] && found.p[q].large < large * SMALL * (float)(s + 1)) small[s] += found.p[q].pieces;
+        k.many = (k.large < large * SMALL && small[0] >= MANY) || (k.large < large * SMALL * 2.f && small[1] >= CROWD);
         if (k.many) { PUSH(&own, to, (uint32_t)o.n); PUSH(m, o, k); continue; }
-        PUSH(&own, to, 0);
-        o.p[0].pieces += k.pieces; o.p[0].tris += k.tris; o.p[0].area += k.area;
+        size_t at = 0;
+        while (at < alone.n && AT(of, alone.p[at]) != of.p[i]) at++;
+        if (at == alone.n) { PUSH(&own, alone, (uint32_t)i); PUSH(&own, to, (uint32_t)o.n); PUSH(m, o, k); continue; }
+        const uint32_t with = AT(to, alone.p[at]);
+        Kin *x = &AT(o, with);
+        PUSH(&own, to, with);
+        x->pieces += k.pieces; x->tris += k.tris; x->area += k.area;
     }
     for (size_t i = 0; i < all->n; i++) all->p[i].kin = AT(to, all->p[i].kin);
     mem_close(&own);
@@ -146,20 +153,18 @@ static bool amiss(const Kins *kins, const Scraps *was, const Scraps *is, float l
         const Scrap *a = &was->p[i], *b = &AT(*is, i);
         AT(left, a->kin) += b->area;
         AT(tris, a->kin) += (double)b->tris;
-        bad |= !a->kin && long_of(a) > large * SMALL * .5f && b->area < a->area * .25;
+        bad |= !AT(*kins, a->kin).many && long_of(a) > large * SMALL * .5f && b->area < a->area * .25;
     }
-    double starved = 1., fed = 0.;
+    double starved = 1., fed = 0., all = 0., skin = 0.;
+    for (size_t i = 0; i < kins->n; i++) { all += (double)kins->p[i].tris; skin += kins->p[i].area; }
     for (size_t i = 0; i < kins->n; i++) {
         const Kin *k = &kins->p[i];
-        if (!k->tris) continue;
         const double got = tris.p[i] / (double)k->tris;
         bad |= k->many && left.p[i] < k->area * .4;
-        // Of a tenth of what is seen and drawn, both ways.
-        if (k->tris * 10 < kins->p[0].tris && i) continue;
-        if (!i) starved = got;
-        else fed = most(fed, got);
+        if (!k->many && k->tris > 200 && ((double)k->tris > all * .1 || k->area > skin * .25)) starved = least(starved, got);
+        if ((double)k->tris > all * .1) fed = most(fed, got);
     }
-    bad |= kins->p[0].tris > 200 && starved < share_ * .34 && fed > share_ * 2.;
+    bad |= starved < share_ * .34 && fed > share_ * 2.;
     mem_close(&own);
     return bad;
 }
@@ -281,15 +286,21 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
     *fair = true;
     kins_share(&kins, tris);
     Mesh made = {0};
-    size_t spent = 0;
+    size_t spent = 0, wanted = 0;
     bool any = false;
-    for (size_t turn = 1; turn <= kins.n; turn++) {
+    for (size_t i = 0; i < kins.n; i++) if (!kins.p[i].many) wanted += kins.p[i].aim;
+    for (size_t turn = 0; turn < kins.n * 2; turn++) {
         // The large ones last: they get what the small ones left.
         const size_t g = turn % kins.n;
         const Kin *k = &AT(kins, g);
-        if (!k->tris) continue;
+        if (k->many != (turn < kins.n)) continue;
         Mesh one = only(&own, &all, &was, (uint32_t)g), less = one;
-        const size_t aim = g ? k->aim : tris > spent + k->aim / 2 ? tris - spent : k->aim / 2 + 1;
+        size_t aim = k->aim;
+        if (!k->many) {
+            const size_t left_ = tris > spent + wanted / 2 ? tris - spent : wanted / 2 + 1;
+            aim = place((double)left_ * (double)k->aim / (double)(wanted ? wanted : 1));
+            if (aim < 4) aim = 4;
+        }
         if (faces_of(&one) > aim && k->tris > k->pieces * BARE) {
             // Simpler, as long as they stay what they were.
             for (size_t more = aim > 4 ? aim : 4, step = 0; step < 6; step++, more *= 2) {
@@ -298,10 +309,10 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
                 if (thin(of, &own, &one, more, &x)) continue;
                 const Scraps s = scraps_of(&own, &x, many);
                 less = x;
-                if (!g || area_of(&s) > k->area * .7) break;
+                if (!k->many || area_of(&s) > k->area * .7) break;
             }
         }
-        if (g) {
+        if (k->many) {
             const Scraps s = scraps_of(&own, &less, many);
             size_t n = 0;
             for (size_t i = 0; i < many; i++) n += s.p[i].tris > 0;
@@ -318,7 +329,7 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
             const Scraps s = scraps_of(&own, &less, many);
             Flags gone = flags(&own, many);
             Spots lost = {0};
-            for (size_t i = 0; i < many; i++) if (!was.p[i].kin && long_of(&was.p[i]) > large * SMALL * .25f && s.p[i].area < was.p[i].area * .25) PUSH(&own, lost, (Spot){~(uint64_t)bits(long_of(&was.p[i])), (uint32_t)i});
+            for (size_t i = 0; i < many; i++) if (was.p[i].kin == g && long_of(&was.p[i]) > large * SMALL * .25f && s.p[i].area < was.p[i].area * .25) PUSH(&own, lost, (Spot){~(uint64_t)bits(long_of(&was.p[i])), (uint32_t)i});
             if (lost.n) qsort(lost.p, lost.n, sizeof *lost.p, spot_first);
             // The longest first, for a quarter of what there is.
             size_t n = aim / 48 > FEW ? aim / 48 : FEW;
@@ -338,7 +349,7 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
                 less = rest;
             }
         }
-        spent += faces_of(&less);
+        if (k->many) spent += faces_of(&less);
         if (!any) made = mesh_copy(&own, &less);
         else mesh_add(&own, &made, &less);
         any = true;
@@ -365,7 +376,7 @@ static void missed_some(void *of, size_t from, size_t to) {
     }
 }
 SolidGones solid_gone(Mem *m, const Mesh *was, const Mesh *is, Ids kind, unsigned threads) {
-    static const float OFF = .02f;              // of the longest side: a pixel or two of a thing that is a hundred pixels large
+    static const float OFF = .03f;              // of the longest side: some pixels of a thing that is a hundred large
     enum { EACH = 400 };
     SolidGones o = {0};
     Mem own;
@@ -384,7 +395,7 @@ SolidGones solid_gone(Mem *m, const Mesh *was, const Mesh *is, Ids kind, unsigne
     #define FACE_AREA(f) ((double)len(cross(sub(tri3_at(&t, f).p[1], tri3_at(&t, f).p[0]), sub(tri3_at(&t, f).p[2], tri3_at(&t, f).p[0]))) * .5)
     double whole_ = 0.;
     for (size_t f = 0; f < n; f++) { const double a = FACE_AREA(f); area.p[kind.p[f]] += a; whole_ += a; }
-    for (size_t k = 0; k < kinds; k++) { step.p[k] = area.p[k] / EACH; at.p[k] = step.p[k] * .5; }
+    for (size_t k = 0; k < kinds; k++) { step.p[k] = area.p[k] / (double)EACH; at.p[k] = step.p[k] * .5; }
     Ids face = {0};
     for (size_t f = 0; f < n; f++) {
         const uint32_t k = kind.p[f];
@@ -407,4 +418,56 @@ SolidGones solid_gone(Mem *m, const Mesh *was, const Mesh *is, Ids kind, unsigne
     }
     mem_close(&own);
     return o;
+}
+
+/// Places all over a skin, each for the same `much` of it.
+static void strewn(Mem *m, const Mesh *t, double much, V3s *out) {
+    double at = much * .5;
+    uint32_t i = 0;
+    for (size_t f = 0; f < faces_of(t); f++) {
+        const Tri3 v = tri3_at(t, f);
+        for (at -= (double)len(cross(sub(v.p[1], v.p[0]), sub(v.p[2], v.p[0]))) * .5; at < 0.; at += much, i++) {
+            const float a = sqrtf((float)(mixed(i * 2 + 1) & 0xffffff) / 16777216.f), b = (float)(mixed(i * 2 + 2) & 0xffffff) / 16777216.f;
+            PUSH(m, *out, add(add(mul(v.p[0], 1.f - a), mul(v.p[1], a * (1.f - b))), mul(v.p[2], a * b)));
+        }
+    }
+}
+double solid_bare(const Mesh *was, const Mesh *is, V3 *at) {
+    enum { SIDE = 12, PLACES = 20000 };
+    double gone = 0.;
+    Mem own;
+    mem_open(&own);
+    const Mesh t = mesh_triangulate(&own, was), u = mesh_triangulate(&own, is);
+    Box3 box;
+    double skin = 0.;
+    for (size_t f = 0; f < faces_of(&t); f++) { const Tri3 v = tri3_at(&t, f); skin += (double)len(cross(sub(v.p[1], v.p[0]), sub(v.p[2], v.p[0]))) * .5; }
+    if (mesh_box(&t, &box) && skin > 0. && skin < 1e30) {
+        const V3 e = sub(box.hi, box.lo);
+        const float cell = mostf(mostf(e.c[0], e.c[1]), mostf(e.c[2], 1e-9f)) * 1.0001f / (float)SIDE;
+        V3s p[2] = {{0}, {0}};
+        strewn(&own, &t, skin / (double)PLACES, &p[0]);
+        strewn(&own, &u, skin / (double)PLACES, &p[1]);
+        Ids many[2];
+        V3s mid = {0};
+        for (int k = 0; k < 2; k++) {
+            many[k] = zeroes_u32(&own, SIDE * SIDE * SIDE);
+            for (size_t i = 0; i < p[k].n; i++) {
+                size_t c = 0;
+                for (int a = 2; a >= 0; a--) c = c * SIDE + place((double)withinf((p[k].p[i].c[a] - box.lo.c[a]) / cell, 0.f, (float)SIDE - .5f));
+                AT(many[k], c)++;
+                if (!k) { while (mid.n < SIDE * SIDE * SIDE) PUSH(&own, mid, v3(0.f, 0.f, 0.f)); AT(mid, c) = p[k].p[i]; }
+            }
+        }
+        size_t worst = 0, there = 0, bare = 0;
+        for (size_t c = 0; c < many[0].n; c++) {
+            const uint32_t a = many[0].p[c], b = many[1].p[c];
+            there += a >= 12;
+            if (a < 12 || b * 5 >= a * 2) continue;
+            bare++;
+            if (a - b > worst) { worst = a - b; *at = AT(mid, c); }
+        }
+        if (there) gone = (double)bare / (double)there;
+    }
+    mem_close(&own);
+    return gone;
 }

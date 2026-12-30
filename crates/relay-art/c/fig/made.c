@@ -2,6 +2,7 @@
 // with `take` of src/rig/act.rs.
 #include "fig/ask.h"
 #include "fig/body.h"
+#include "fig/solid.h"
 #include "fig/fig.h"
 #include "fig/hair.h"
 #include "fig/say.h"
@@ -392,6 +393,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
         size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
         if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
         out->lods[i].clips = (Clips){0};
+        { const bool own_ = mesh_layer(&f.mesh, "named") != NULL; const Words *names = own_ ? &f.named : &f.mats; const char *lost = fig_lost(m, &f.mesh, &out->lods[i].mesh, names->p, names->n, i + 1, n->threads); if (lost) PUSH(m, f.notes, lost); }
         if (r->texture) { out->lods[i].mesh = fig_lent(m, &out->lods[i].mesh); fig_untinted(m, &out->lods[i].mesh); }
         STEP_DONE();
     }
