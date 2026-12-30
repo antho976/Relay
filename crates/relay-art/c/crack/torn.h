@@ -1,7 +1,8 @@
 // A maker's own wall, slab, pot, board or coat of plaster broken off along a line or through at some places, in the manner of its stuff: what stands, and what
 // fell, each as it lay before it did. Not in even teeth: large bites and lumps of all sizes along the line, what hangs on nothing falls too.
 //   brick     goes by groups of bricks: some along their joints, some sheared straight through; each course and each skin of the wall ends elsewhere
-//   plaster   comes off in plates with straight sides and sharp corners, thin at its edge, cracks running on into what holds, a plate here and there loose
+//   plaster   comes off in patches, no strips or shards left, a little slanted at its edge, a few cracks running on into what holds
+//   wood      splits along its grain into long splinters, each to an end of its own, and cracks run on from there into both ends
 //   the rest  breaks as crack.h does it, and what lies past the line falls
 #pragma once
 #include "crack/crack.h"
@@ -12,9 +13,10 @@ typedef struct {
     D3s along, at;          // a line over it, past which it is gone; or the middles of holes. Neither: plaster in patches, a board through its middle
     bool keeps; D3 keep;    // a place that stays: which side of the line; untold the larger one
     double bite;            // how large the largest bites are, metres; the radius of a hole
-    bool faces; D3 out;     // which way a coat of plaster looks: its edge thins to that side, its loose plates lean out there. Untold: neither
+    bool faces; D3 out;     // which way a coat of plaster looks: its edge thins to that side. Untold: straight through
     Tri3s on;               // what a coat of plaster holds on to, if told: where that is gone it goes too
     double much;            // of plaster, how much of it goes all over, 0 to 1
+    double band;            // of the outer one of two coats: gone about so much farther than the one under it, by the same seed and much
     D3 brick; double joint; // how long, how deep and how high a brick is with its joint, and the joint
     bool mortar; uint32_t mortar_slot;      // of a wall of single bricks: mortar between those by the break
     uint64_t seed; size_t most_;            // so many fallen pieces at most
@@ -26,11 +28,12 @@ typedef struct { Mesh mesh; uint32_t from, lump; bool fell; } TornPiece;
 LIST(TornPiece, TornPieces);
 /// What became of each part: stands as it is, or a hair moved; fell whole, with which lump; or is among the pieces.
 typedef enum { TORN_STANDS, TORN_FELL, TORN_CUT } TornIs;
-typedef struct { TornIs is; uint32_t lump; D3 by, turn; } TornPart;     // by, turn: how far it was knocked, metres and a turn as a vector, about its middle
+typedef struct { TornIs is; uint32_t lump; D3 by, turn; bool near_; } TornPart;     // by, turn: how far it was knocked, metres and a turn as a vector, about its middle; near_: by the break
 LIST(TornPart, TornParts);
 /// One closed mesh; or, of brick, many: a wall of single bricks. NULL, or why not.
 Why torn_off(Mem *mem, const Mesh *const *parts, size_t many, const Torn_ *how, TornPieces *out, TornParts *became);
 Why torn_flakes(Mem *mem, const Mesh *m, const Torn_ *how, TornPieces *out);     // flake.c
+Why torn_split(Mem *mem, const Mesh *m, const Torn_ *how, TornPieces *out);      // split.c: wood
 
 // ---- what both go by (torn.c)
 /// The flat a thing stands in: u along it, v up in it, w through it.
@@ -50,3 +53,7 @@ void torn_each(Shop *s, Mem *mem, Body of, const Body *in, size_t n, uint32_t sl
 bool torn_mesh(Shop *s, Mem *m, Body b, uint32_t slot, Mesh *out);
 /// All past a rough face through `at`, for what lies about there: apart.c
 Mesh crack_rough(Mem *m, uint64_t seed, const V3s *about, D3 at, D3 way, double high);
+/// All past a face through `at`, `ra` and `rb` to either side of it along `a` and across, as high as `h` says at each of `col` by `row` (-1 to 1 along those).
+Mesh crack_past(Mem *m, D3 at, D3 way, D3 a, double ra, double rb, double deep, Reals col, Reals row, Reals h);
+/// Broken faces of wood laid on their picture with the grain along u.
+void crack_grained(uint32_t slot, D3 grain, Mesh *m, Ids mats);

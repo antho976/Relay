@@ -3,10 +3,12 @@
 //   test dents <threads>    the same hit in two places as every stuff
 //   test torn <threads>     a wall, one of single bricks, a coat, a plank, a slab and a pot torn off along a line, through at a place (torn.h): closed, as much as
 //                           there was, all of one side there and none of the other, and nothing hanging in the air
+//   test weight <n>         n walls broken by dice: nothing stands that could not (weigh.h), reckoned in another way too
 //   test bad <n>            n of all that spoilt: numbers that are none, meshes open or of nothing
 // run: apart 1
 // run: dents 1
 // run: torn 1
+// run: weight 24
 // run: bad 60
 // threads: apart 8
 // threads: dents 8
@@ -15,6 +17,7 @@
 #include <stdlib.h>
 #include "crack/in.h"
 #include "crack/torn.h"
+#include "crack/weigh.h"
 
 static uint64_t sum = 14695981039346656037u;
 static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
@@ -145,12 +148,131 @@ static bool torn_all(unsigned threads) {
             put(p->at.p, p->at.n * sizeof *p->at.p); put(p->corners.p, p->corners.n * sizeof *p->corners.p);
         }
         // Joints opened and cracks sawn take a little; what fell deep in the gone part may be more than was asked for.
+        // A board of .14 by .025 ends in splinters: its broken faces reach far along it, and most look across the grain, not along it.
+        if (k == 5) {
+            double lo_ = INFINITY, hi_ = -INFINITY, side = 0., end = 0.;
+            for (size_t i = 0; i < out.n; i++) if (!out.p[i].fell) {
+                const Mesh *p = &out.p[i].mesh; const Ids *mat = u32s(p, "mat");
+                for (size_t f = 0; mat && f < mat->n; f++) if (mat->p[f] == 7) {
+                    const D3 n = wide(face_way(p, f)); side += hypot(n.c[1], n.c[2]); end += fabs(n.c[0]);
+                    for (size_t c = p->from.p[f]; c < p->from.p[f + 1]; c++) { const double x = (double)p->at.p[p->corners.p[c]].c[0]; lo_ = least(lo_, x); hi_ = most(hi_, x); }
+                }
+            }
+            if (!(hi_ - lo_ > 0.14) || !(side > end * 2.)) { printf("%.3f m of splinters, %.4f along, %.4f across\n", hi_ - lo_, side, end); return bad_("wood is snapped, not split", k, OF[k]); }
+        }
         printf("%d as %s: %.3f stand, %.3f fell of %.3f, %zu pieces\n", k, crack_stuffs[OF[k]], stands, left, all, fell);
         if (!(stands + left < all * 1.04) || (k != 7 && stands + left < all * (k == 3 ? .7 : k < 2 || k == 4 ? .8 : .95)) || !fell || !shown || !(stands > all * .2) || !(left > all * .005)) return bad_("too much or too little of it", k, OF[k]);
         if (k == 4 && fabs(stands / all - .7) > .12) return bad_("not as much off as was asked for", k, OF[k]);
         mem_close(m);
     }
     return true;
+}
+// ---- by weight: each wall broken by dice is reckoned again in another way than weigh.c does it
+enum { LONG_ = 12, HIGH_ = 30, DEEP_ = 2, LAID = (LONG_ + 1) * HIGH_ * DEEP_ };
+typedef struct { double lo[3], hi[3]; bool is, whole_; } Laid;       // along the wall, up, through it
+static bool next_to(const Laid *a, const Laid *b, int *way, double *area, double lo[3], double hi[3]) {
+    int over = 0; *way = -1; *area = 1.;
+    for (int k = 0; k < 3; k++) { lo[k] = most(a->lo[k], b->lo[k]); hi[k] = least(a->hi[k], b->hi[k]); if (hi[k] - lo[k] > 0.004) { over++; *area *= hi[k] - lo[k]; } else if (hi[k] - lo[k] > -0.03) *way = k; }
+    return over == 2 && *way >= 0;
+}
+/// Could all that stands past `x` (to the side `sign`) turn down about an edge of what holds it, against 1.4 times all that mortar bears anywhere, and a tenth more?
+static bool falls_over(const Laid *l, size_t n, double x, double sign) {
+    static uint8_t of[LAID]; bool more = true;
+    // 1: past it and hanging, as far as is known; 2: past it, and it goes down to the ground on that side.
+    for (size_t i = 0; i < n; i++) of[i] = l[i].is && ((l[i].lo[0] + l[i].hi[0]) / 2. - x) * sign > 0. ? l[i].lo[1] < 0.01 ? 2 : 1 : 0;
+    int way; double area, lo[3], hi[3];
+    while (more) { more = false; for (size_t i = 0; i < n; i++) for (size_t k = 0; of[i] == 2 && k < n; k++) if (of[k] == 1 && next_to(&l[i], &l[k], &way, &area, lo, hi)) { of[k] = 2; more = true; } }
+    // One after another of what hangs together.
+    for (size_t from = 0; from < n; from++) {
+        if (of[from] != 1) continue;
+        static size_t set[LAID]; size_t many = 0; double heavy = 0., at = 0.; set[many++] = from; of[from] = 3;
+        for (size_t i = 0; i < many; i++) for (size_t k = 0; k < n; k++) if (of[k] == 1 && next_to(&l[set[i]], &l[k], &way, &area, lo, hi)) { of[k] = 3; set[many++] = k; }
+        for (size_t i = 0; i < many; i++) { const Laid *b = &l[set[i]]; const double w = (b->hi[0] - b->lo[0]) * (b->hi[1] - b->lo[1]) * (b->hi[2] - b->lo[2]) * WEIGH_HEAVY * (b->whole_ ? 1. : 0.); heavy += w; at += w * (b->lo[0] + b->hi[0]) / 2.; }
+        if (!(heavy > 0.)) goto done;
+        at /= heavy;
+        typedef struct { double lo[3], hi[3], area; int way; bool under; } Held_; static Held_ by[LAID * 8]; size_t holds_ = 0;
+        for (size_t i = 0; i < many; i++) for (size_t k = 0; k < n; k++) if (l[k].is && of[k] != 3 && next_to(&l[set[i]], &l[k], &way, &area, lo, hi) && holds_ < LAID * 8) { Held_ *h = &by[holds_++]; memcpy(h->lo, lo, sizeof lo); memcpy(h->hi, hi, sizeof hi); h->area = area; h->way = way; h->under = way == 1 && l[k].hi[1] < l[set[i]].hi[1]; }
+        for (size_t p = 0; p < holds_; p++) for (int corner = 0; corner < 4; corner++) {
+            // It turns outward and down about this edge: past it goes down, over it goes out.
+            const double px = corner & 1 ? by[p].hi[0] : by[p].lo[0], py = corner & 2 ? by[p].hi[1] : by[p].lo[1], arm = (at - px) * sign; double bears = 0.; bool may = arm > 0.;
+            for (size_t i = 0; i < holds_ && may; i++) {
+                const Held_ *h = &by[i]; const double ends[2] = {(h->lo[0] - px) * sign, (h->hi[0] - px) * sign}, tops[2] = {h->lo[1] - py, h->hi[1] - py}; double off = 0., on_ = 0., slide;
+                for (int e = 0; e < 2; e++) {
+                    // How fast its two faces part there: a lying joint by how far out it is, an upright one by how high.
+                    const double part = h->way == 1 ? (h->under ? -ends[e] : ends[e]) : h->way == 0 ? tops[e] : 0.;
+                    off += most(part, 0.) / 2.; on_ = most(on_, -part);
+                }
+                slide = h->way == 1 ? fabs(tops[0] + tops[1]) / 2. : h->way == 0 ? (fabs(ends[0]) + fabs(ends[1])) / 2. : hypot((ends[0] + ends[1]) / 2., (tops[0] + tops[1]) / 2.) + 0.1;
+                if (on_ > 0.012) may = false;        // it would have to go into what holds it
+                bears += h->area * 1.4 * ((h->way == 1 ? WEIGH_PULL_LYING : WEIGH_PULL_UPRIGHT) * off + WEIGH_SHEAR * slide);
+            }
+            if (may && heavy * arm > bears * 1.1) { printf("%zu bricks of %.0f N past %g, %.3f m out, are held by %.0f Nm of %.0f\n", many, heavy, x, arm, bears, heavy * arm); return true; }
+        }
+done:
+        for (size_t i = 0; i < many; i++) of[set[i]] = 4;
+    }
+    return false;
+}
+static size_t laid_wall(Laid *l) {
+    size_t n = 0;
+    for (int c = 0; c < HIGH_; c++) for (int s = 0; s < DEEP_; s++) for (int i = 0; i <= LONG_; i++) {
+        const double from = i * .25 - (c % 2 ? .125 : 0.), x = most(from, 0.), to = least(from + .24, (int)LONG_ * .25);
+        if (to - x < .05) continue;
+        l[n++] = (Laid){{x, c * .075, s * .125}, {to, c * .075 + .065, s * .125 + .115}, true, true};
+    }
+    return n;
+}
+/// masonry_weighed() itself, on what one can say beforehand.
+static size_t weighed(const Laid *l, size_t n, double mortar) {
+    Mem own, *m = &own; mem_open(m); WeighBlocks b = {0}; WeighJoints j = {0}; int way; double area, lo[3], hi[3];
+    for (size_t i = 0; i < n; i++) { WeighBlock x = {.weak = mortar, .held = l[i].lo[1] < 0.01, .gone = !l[i].is}; memcpy(x.lo, l[i].lo, sizeof lo); memcpy(x.hi, l[i].hi, sizeof hi); PUSH(m, b, x); }
+    for (size_t i = 0; i < n; i++) for (size_t k = 0; k < n; k++) if (i != k && next_to(&l[i], &l[k], &way, &area, lo, hi) && l[i].lo[way] < l[k].lo[way]) PUSH(m, j, ((WeighJoint){(uint32_t)i, (uint32_t)k, way}));
+    const size_t fell = masonry_weighed(&b, &j, 5);
+    put(&fell, sizeof fell); mem_close(m);
+    return fell;
+}
+static bool weight_all(unsigned walls, unsigned threads) {
+    static Laid l[LAID]; size_t n = laid_wall(l);
+    if (weighed(l, n, 1.)) return bad_("a whole wall falls", 0, 0);
+    // Eleven courses, two bricks wide, held up by two courses that reach out to them: what this was made for.
+    for (size_t i = 0; i < n; i++) { const double x = (l[i].lo[0] + l[i].hi[0]) / 2., y = l[i].lo[1] / .075; l[i].is = x < 1. || (x < 2.35 && y > 13.5 && y < 15.5) || (x > 1.8 && x < 2.35 && y > 9.5 && y < 20.5); }
+    bool seen = false;
+    for (double x = .9; x < 1.7; x += .0625) seen = seen || falls_over(l, n, x, 1.);
+    if (!seen) return bad_("the test does not see what hangs", 0, 0);
+    {
+        size_t hung = 0; for (size_t i = 0; i < n; i++) hung += l[i].is && l[i].lo[0] > 1.7;
+        if (weighed(l, n, 1.) < hung) return bad_("a stack hangs in the air", 0, 0);
+    }
+    // Out by a third of a brick a course, six courses of it: that is how such walls stand.
+    n = laid_wall(l);
+    for (size_t i = 0; i < n; i++) { const double y = l[i].lo[1] / .075; l[i].is = l[i].hi[0] < 1.3 + .08 * within(y - 9.5, 0., 6.); }
+    if (weighed(l, n, 1.) > 6) return bad_("a corbel falls", 0, 0);
+    // A hole of two bricks across: the wall over it bears itself.
+    n = laid_wall(l);
+    for (size_t i = 0; i < n; i++) { const double x = (l[i].lo[0] + l[i].hi[0]) / 2., y = l[i].lo[1] / .075; l[i].is = !(x > 1.2 && x < 1.7 && y > 8.5 && y < 14.5); }
+    if (weighed(l, n, 1.) > 12) return bad_("a small hole brings the wall down", 0, 0);
+    size_t stood = 0, otherwise = 0;
+    for (unsigned w = 0; w < walls; w++) {
+        Mem own, *m = &own; mem_open(m); static Mesh single[LAID]; static const Mesh *parts[LAID]; uint64_t dice = 77 + w; TornPieces out = {0}; TornParts was = {0}; double r[8];
+        n = laid_wall(l);
+        for (int k = 0; k < 8; k++) r[k] = hash_unit(dice, (uint64_t)k);
+        for (size_t i = 0; i < n; i++) { V3s at = {0}; Tris t = {0}; box(m, &at, &t, d3(l[i].lo[0], l[i].lo[2], l[i].lo[1]), d3(l[i].hi[0], l[i].hi[2], l[i].hi[1])); single[i] = mesh_of_tris(m, at, t); parts[i] = &single[i]; }
+        Torn_ how = {.of = CRACK_BRICK, .bite = .25 + .5 * r[0], .joint = .01, .seed = 100 + w, .most_ = 300, .slot = 7, .threads = threads};
+        // A line, often leaning out so that much of what it keeps hangs over; or holes.
+        if (w % 3 < 2) { PUSH(m, how.along, d3(.5 + .9 * r[1], 0., -.1)); PUSH(m, how.along, d3(.5 + 1.8 * r[2], 0., 1.)); PUSH(m, how.along, d3(.7 + 2.2 * r[3], 0., 2.)); how.keeps = true; how.keep = d3(.1, 0., .3); }
+        else { PUSH(m, how.at, d3(.6 + 1.8 * r[1], 0., .5 + 1.2 * r[2])); if (r[4] > .5) PUSH(m, how.at, d3(.6 + 1.8 * r[3], 0., .5 + 1.2 * r[5])); }
+        const Why why = torn_off(m, parts, n, &how, &out, &was);
+        if (why) { printf("%s\n", why); return bad_("refused", (int)w, 0); }
+        for (size_t i = 0; i < n; i++) { l[i].is = AT(was, i).is != TORN_FELL; l[i].whole_ = was.p[i].is == TORN_STANDS; stood += l[i].is; put(&was.p[i].is, sizeof was.p[i].is); }
+        // Nor by weigh.c's own way from the start again, all joints whole and twice as good. In which order joints break has a part in it, so one in twenty may
+        // find no balance where there was one; without the weighing it is two in three.
+        otherwise += weighed(l, n, 2.) > 0;
+        for (double x = .1; x < 3.; x += .03125) for (int side = 0; side < 2; side++) if (falls_over(l, n, x, side ? 1. : -1.)) return bad_("it stands and cannot", (int)w, side);
+        mem_close(m);
+    }
+    printf("%u walls, %zu bricks stand\n", walls, stood);
+    if (otherwise * 20 > walls + 19) return bad_("they fall when they are weighed again", (int)otherwise, 0);
+    return stood > walls * n / 4 ? true : bad_("too much falls", (int)(stood / walls), (int)n);
 }
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 #define D3_NONE_ d3(0., 0., 0.)
@@ -179,6 +301,7 @@ int main(int n, char **a) {
     if (!strcmp(a[1], "apart")) { if (!apart_all(threads)) return 1; }
     else if (!strcmp(a[1], "dents")) { if (!dents_all(threads)) return 1; }
     else if (!strcmp(a[1], "torn")) { if (!torn_all(threads)) return 1; }
+    else if (!strcmp(a[1], "weight")) { if (!weight_all(threads, 1)) return 1; }
     else if (!strcmp(a[1], "bad")) for (unsigned i = 0; i < threads; i++) spoilt(1000 + i * 7);
     else return 1;
     printf("%s: %016llx\n", a[1], (unsigned long long)sum);

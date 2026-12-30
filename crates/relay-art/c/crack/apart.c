@@ -109,7 +109,7 @@ static Mesh brick_face(Work *w, Mem *m, const Plane *p, double course, bool leve
         for (int side = 0; side < 2; side++) {
             const D3 along = side ? p->b : p->a; const double r = side ? p->rb : p->ra, mid = ddot(p->at, along); Reals *to = side ? &row : &col;
             PUSH(m, *to, -1.);
-            for (double x = ceil((mid - r) / half) * half; x < mid + r && to->n < 80; x += half) { const double u = (x - mid) / r, e = 0.004 / r; if (u - e > AT(*to, to->n - 1) + 1e-6 && u + e < 1.) { PUSH(m, *to, u - e); PUSH(m, *to, u + e); } }
+            for (double x = ceil((mid - r) / half) * half; x < mid + r && x + half > x && to->n < 80; x += half) { const double u = (x - mid) / r, e = 0.004 / r; if (u - e > AT(*to, to->n - 1) + 1e-6 && u + e < 1.) { PUSH(m, *to, u - e); PUSH(m, *to, u + e); } }
             PUSH(m, *to, 1.);
         }
         const double z = p->at.c[2] * p->way.c[2] > -1e300 ? low + round((p->at.c[2] - low) / course) * course - p->at.c[2] : 0.;
@@ -124,7 +124,7 @@ static Mesh brick_face(Work *w, Mem *m, const Plane *p, double course, bool leve
     // Upright: `b` runs up. Two rows at every joint, one for each course.
     const double mid = p->at.c[2];
     PUSH(m, row, -1.);
-    for (double z = low + ceil((mid - p->rb - low) / course) * course; z < mid + p->rb && row.n < 160; z += course) { const double u = (z - mid) / p->rb, e = 0.0015 / p->rb; if (u - e > AT(row, row.n - 1) + 1e-6 && u + e < 1.) { PUSH(m, row, u - e); PUSH(m, row, u + e); } }
+    for (double z = low + ceil((mid - p->rb - low) / course) * course; z < mid + p->rb && z + course > z && row.n < 160; z += course) { const double u = (z - mid) / p->rb, e = 0.0015 / p->rb; if (u - e > AT(row, row.n - 1) + 1e-6 && u + e < 1.) { PUSH(m, row, u - e); PUSH(m, row, u + e); } }
     PUSH(m, row, 1.);
     const size_t na = place(within(p->ra * 2. / most(course * 0.35, 1e-6), 3., 12.));
     col = evenly(m, na);
@@ -450,7 +450,7 @@ D3 crack_curled(const void *of, D3 p) {
     return dadd(dmul(b->up, b->curl * b->size * x * x + n), dmul(b->along, -0.35 * b->curl * b->curl * b->size * x * fabs(x)));
 }
 /// Broken faces laid on their picture in metres: wood's with its grain along u, its ends across.
-static void grained_uv(uint32_t slot, D3 grain, Mesh *m, Ids mats) {
+void crack_grained(uint32_t slot, D3 grain, Mesh *m, Ids mats) {
     V2s *uv = v2s(m, "uv");
     if (!uv) return;
     const D3 side = side_of(grain), over = dcross(grain, side);
@@ -471,7 +471,7 @@ static void made_some(void *of, size_t from, size_t to) {
             solid_unslivered(&own, &m, 1);
             if (w->how->of == CRACK_SHEET && w->bits.n > 1) bent_piece(&m, stirred(w->how->seed * 977 + i));
             solid_piece_said(&own, &m, w->said.p[b->of.p[k].part].part, w->said.p[b->of.p[k].part].rand, w->slot);
-            if (w->how->of == CRACK_WOOD) { const Ids *mat = u32s(&m, "mat"); if (mat) grained_uv(w->slot, b->of.p[k].grain, &m, *mat); }
+            if (w->how->of == CRACK_WOOD) { const Ids *mat = u32s(&m, "mat"); if (mat) crack_grained(w->slot, b->of.p[k].grain, &m, *mat); }
             mesh_add(&own, &out, &m);
         }
         Box3 box;
@@ -572,3 +572,4 @@ Mesh crack_rough(Mem *m, uint64_t seed, const V3s *about, D3 at, D3 way, double 
     Work w = {.dice = {seed}}; const Plane p = plane_at(about, at, way, fabs(way.c[2]) < 0.8 ? d3(0., 0., 1.) : d3(1., 0., 0.)); const double wide_ = most(p.ra, p.rb);
     return rough_face(&w, m, &p, wide_ * 1.2, high, wide_ / 4.);
 }
+Mesh crack_past(Mem *m, D3 at, D3 way, D3 a, double ra, double rb, double deep, Reals col, Reals row, Reals h) { const Plane p = {.at = at, .way = way, .a = a, .b = dcross(way, a), .ra = ra, .rb = rb, .deep = deep}; return past(m, &p, col, row, h); }

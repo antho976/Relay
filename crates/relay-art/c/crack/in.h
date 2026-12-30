@@ -12,3 +12,4 @@ D3 crack_curled(const void *of, D3 p);
 /// 0 to 1 by two numbers, the same each time.
 static inline double hash_unit(uint64_t seed, uint64_t k) { return (double)(stirred(seed + k * 0xC2B2AE3D27D4EB4Fu) >> 11) / 9007199254740992.; }
 static inline size_t most_u(size_t a, size_t b) { return a > b ? a : b; }
+static inline size_t least_u(size_t a, size_t b) { return a < b ? a : b; }
