@@ -329,6 +329,14 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
     if (!stand(f, &all, &where)) return false;
     o->nodes = all.n;
     for (size_t k = 0; k < all.n; k++) {
+        const char *is = word(f, json_get(json_at(f->nodes, all.p[k].node), "name"));
+        PUSH(m, o->stands, ((ProbeNode){is ? is : jot_fmt(m, "node %u", all.p[k].node), PROBE_NONE, z_up(xf_point(&all.p[k].at, v3(0.f, 0.f, 0.f)))}));
+    }
+    for (size_t k = 0; k < all.n; k++) {
+        const Json *kids = json_get(json_at(f->nodes, all.p[k].node), "children");
+        for (size_t i = 0; i < many(kids); i++) AT(o->stands, AT(where, json_u64_or(json_at(kids, i), 0))).up = (uint32_t)k;
+    }
+    for (size_t k = 0; k < all.n; k++) {
         const Json *node = json_at(f->nodes, all.p[k].node);
         uint64_t which, skin;
         if (!json_u64(json_get(node, "mesh"), &which)) continue;
@@ -344,6 +352,7 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
         for (size_t i = 0; i < many(l); i++) {
             const uint64_t mat = json_u64_or(json_get(json_at(l, i), "material"), UINT64_MAX);
             if (!surface(f, o, json_at(l, i), &all.p[k].at, &bones, many(l) > 1 ? mat < o->mats.n ? jot_fmt(m, "%s/%s", name, o->mats.p[mat].name) : jot_fmt(m, "%s/%zu", name, i) : name, hull)) return false;
+            while (o->node.n < o->parts.n) PUSH(m, o->node, (uint32_t)k);
         }
     }
     // Of one node each part goes by its stuff alone.

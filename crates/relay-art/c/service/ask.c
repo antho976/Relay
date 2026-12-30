@@ -213,6 +213,7 @@ Tree *duty_do_query(Duty *a) {
     float max;
     if ((n = duty_said(a, q, "bbox"))) return box(a, rel, n);
     if ((n = duty_said(a, q, "open"))) return opened(a, rel, n);
+    if (there(q, "turn")) return duty_figure_file(rel) ? duty_turned(a, rel, q) : WRONG(a, "turn is asked of a .glb or .gltf: what a node and all that hangs on it meet when it goes round");
     v = jot_get(q, "clearance");
     if (v->kind == JSON_LIST && v->n == 2) {
         float near = 0.01f;
@@ -283,7 +284,7 @@ Tree *duty_do_query(Duty *a) {
     if (there(q, "kit")) return duty_figure_file(rel) ? WRONG(a, "kit is asked of a recipe") : duty_pieces(a, rel, q);
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, walk, kit, turn (of a .glb), and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {

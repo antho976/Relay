@@ -743,6 +743,12 @@ ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads) {
     o.tree = bvh_new(m, mesh_tri3s(m, o.mesh.at, o.mesh.corners), threads);
     return o;
 }
+void probe_pieces(Mem *m, const ProbeFile *f, ProbeForm *o) {
+    Work w = {.m = m, .f = f, .o = o, .e = o->edges, .threads = 1};
+    SIZED(m, w.way, faces_of(&o->mesh));
+    for (size_t t = 0; t < w.way.n; t++) w.way.p[t] = face_way(&o->mesh, t);
+    pieces(&w);
+}
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out) {
     ProbeForm o = probe_shape(m, f, threads);
     Work w = {.m = m, .f = f, .o = &o, .e = o.edges, .out = out, .threads = threads, .floor = o.lo.c[2]};
