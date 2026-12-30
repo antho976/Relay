@@ -241,7 +241,7 @@ LIST(Tree, Trees);
 typedef struct { Trees trees; Ids key; uint32_t leaves; } Kin;
 struct High {
     const Mesh *mesh, *low; uint32_t own; float cage; const V3 *normal; const uint32_t *part, *leaf, *mat;
-    Mem trees; bool grown, has_more; Kin parts, light; Tree more;      // the last three only while it is grown
+    Mem trees; bool grown, has_more; Kin parts, light; Tree more; Bvh all; const uint32_t *all_part;      // the last three only while it is grown
 };
 
 /// A tree over these, no larger than it is: made in the room of twice as many leaves, it would keep that. What it is made of goes before.
@@ -378,6 +378,8 @@ static void grow(High *h, unsigned threads) {
         many = 0;
         for (uint32_t f = 0; f < faces; f++) if (OVER(f)) more.p[many++] = f;
         h->more = tree_of(mem, h->mesh, more, threads);
+        h->all = bvh_new(mem, mesh_tri3s(mem, h->low->at, h->low->corners), threads);
+        h->all_part = layer_of(h->low, "part", OF_U32, BY_FACE);
     }
     h->parts = kin_of(mem, h->mesh, 0, h->own, threads);
     h->light = kin_of(mem, h->low, 0, h->own, threads);
@@ -388,6 +390,7 @@ void bake_high_bare(High *h) {
     h->grown = h->has_more = false;
     h->parts = h->light = (Kin){0};
     h->more = (Tree){0};
+    h->all = (Bvh){0};
 }
 /// Of all its parts: those of its own have their trees already.
 static Kin high_kin(Mem *mem, const High *h, unsigned threads) {
@@ -446,11 +449,17 @@ static bool own_met(const High *h, const Tree *t, const Spot *s, V3 out, V3 from
     *o = first;
     return true;
 }
+/// Whether what a ray found of the detail that is baked on and not kept is another part's: that one's own surface lies right by it, this one's far off.
+/// A bottle's finer glass is so no part of the cork beside it, however far out the rays begin.
+static bool of_another(const High *h, const Spot *s, V3 at, float off) {
+    Near n;
+    return h->all_part && off > 1e-5f && bvh_nearest(&h->all, at, off * 0.5f, &n) && h->all_part[n.tri] != s->part;
+}
 static bool high_met(const High *h, const Spot *s, V3 out, const Soon *soon, Found *o) {
     V3 from = add(s->p, mul(out, h->cage)), way = mul(out, -1.f);
     Hit a;
     const Tree *t = h->has_more ? &h->more : NULL;
-    if (!t || !tree_met(t, from, way, h->cage, &a)) {
+    if (!t || !tree_met(t, from, way, h->cage, &a) || of_another(h, s, add(from, mul(way, a.t)), fabsf(a.t - h->cage))) {
         t = kin_get(&h->parts, s);
         if (!t || !own_met(h, t, s, out, from, way, soon && soon->is ? soon : NULL, &a)) return false;
     }

@@ -3,7 +3,7 @@
 #include "file/bytes.h"
 
 /// The pictures one material is painted with, as PNG files; empty for one there is not. (paint/sheet.h's Maps, which goes with no header here.)
-typedef enum { FIG_COLOR, FIG_NORMAL, FIG_ORM, FIG_GLOW, FIG_GRAIN, FIG_KINDS } FigMapIs;
+typedef enum { FIG_COLOR, FIG_NORMAL, FIG_ORM, FIG_GLOW, FIG_GRAIN, FIG_CLEAR, FIG_KINDS } FigMapIs;
 typedef struct { const char *end; Bytes b; } FigBeside;
 LIST(FigBeside, FigBesides);
 typedef struct {

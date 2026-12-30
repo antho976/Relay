@@ -147,10 +147,14 @@ float surface_split(const Surface *s, float cos) {
 /// What glass takes the colour of light by, at one of its borders: both together make its colour.
 static V3 stain(const Surface *s) { return s->thin ? s->color : v3(sqrtf(s->color.c[0]), sqrtf(s->color.c[1]), sqrtf(s->color.c[2])); }
 
+/// Glass within the same glass, a ring laid in a bottle's wall: there is no border to see, light goes straight on, however rough. Facets have no answer
+/// there: any of them bends light by nothing.
+static bool level(const Surface *s) { return !s->thin && fabsf(s->ior - 1.f) < 2e-3f; }
 static V3 through(const Surface *s, const Shine *t, V3 v, V3 l, const GlassTable *glass, float *pdf) {
     float a = s->alpha, once = 1.f, p, g;
     if (s->thin) { V2 k = look(t->t, v.c[2], sqrtf(a)); once = k.c[0] + k.c[1]; }
     else if (glass) once = keeps(glass, v.c[2], sqrtf(a), s->ior);
+    if (level(s)) { *pdf = 0.f; return same(0.f); }
     // A pane blurs what is behind it as it does what it mirrors.
     bool above = l.c[2] > 0.f;
     V3 m = s->thin && !above ? v3(l.c[0], l.c[1], -l.c[2]) : l, c;
@@ -230,6 +234,7 @@ bool surface_bounce(const Surface *f, const Shine *t, V3 v, float pick, V2 u, fl
     if (part <= 0.f) return false;
     float alpha = layer == 0 ? f->coat_alpha : layer == 3 ? 1.f : f->alpha, w = layer == 0 ? s.coat : layer == 1 ? s.metal : layer == 2 ? s.shine : layer == 3 ? 1.f : s.glass;
     V3 up = v3(0.f, 0.f, 1.f), way;
+    if (layer == 4 && level(f)) return one_way(mul(v, -1.f), stain(f), w / part, true, out);
     if (layer == 4 && alpha < MIRROR) {
         if (side < surface_split(f, v.c[2])) return one_way(back(v, up), same(1.f), w / part, true, out);
         if (f->thin) way = mul(v, -1.f); else if (!bent(v, up, f->ior, &way)) return false;

@@ -15,7 +15,7 @@ typedef struct {
     const uint32_t *mat, *part;      // one for each face
 } GlbMesh;
 
-typedef enum { MAP_COLOR, MAP_NORMAL, MAP_ORM, MAP_GLOW, MAP_GRAIN, MAP_KINDS } MapKind;
+typedef enum { MAP_COLOR, MAP_NORMAL, MAP_ORM, MAP_GLOW, MAP_GRAIN, MAP_CLEAR, MAP_KINDS } MapKind;
 /// The pictures one material is painted with, as PNG files; `p` null for one there is not.
 typedef struct {
     const char *material;

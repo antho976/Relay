@@ -131,7 +131,12 @@ static SlimMat mat_of(Taken *r, const Tree *t, const char *name) {
     o.cut = withinf(num(jot_get(t, "alphaCutoff"), .5f), 0.f, 1.f);
     o.clear = jot_is(mode, "BLEND");
     // What light goes through costs a phone a picture of all that lies behind it: it is laid over that instead, as thin as it is clear.
-    if (glass > 0.f && !o.holes) { o.clear = true; o.color[3] *= 1.f - .78f * withinf(glass, 0.f, 1.f); }
+    if (glass > 0.f && !o.holes) {
+        // Where it is painted how clear it is, its picture of colour takes that in (sheet.c).
+        o.see = laid(r, jot_get(jot_get(x, "KHR_materials_transmission"), "transmissionTexture"));
+        o.glass = withinf(glass, 0.f, 1.f); o.there = o.color[3];
+        o.clear = true; o.color[3] *= 1.f - .78f * o.glass;
+    }
     return o;
 }
 

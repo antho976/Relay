@@ -186,6 +186,7 @@ RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::share
 typedef RShape (*RecipeRefile)(void *of, const RSolidFile *f, const RShape *as);
 RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRefile by, void *of);
 bool recipe_filed(const RShape *s);                             // whether there is a model of `solid.file()` in it
+const RShape *recipe_under(const RShape *s);                    // what its last step was done to, where that is one thing; NULL
 const char *recipe_shape_name(const RShape *s);                 // Shape::name
 
 // ---- the keys of what is kept (key.c)

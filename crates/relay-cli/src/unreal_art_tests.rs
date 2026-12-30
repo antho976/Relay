@@ -280,6 +280,10 @@ fn steps(dir: &Path) {
     step("toy", "art", "SM_Toy.glb", &Draw::toy(), json!({"into": "/Game/Toy"}));
     // A painted thing with relay-art's fine tiles, and the tiles as `relay-art grain` leaves them.
     {
+        let mut jar = Draw::chest();
+        jar.slots = vec!["M_Jar"];
+        jar.stuffs = vec![json!({"name": "M_Jar", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1., "transmissionTexture": {"index": 2}}}})];
+        step("jar", "jars", "SM_Jar.glb", &jar, json!({"into": "/Game/Jar"}));
         step("chest", "chests", "SM_Chest.glb", &Draw::chest(), json!({"into": "/Game/Chest"}));
         let at = dir.join("chest").join("plan.json");
         let mut plan: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();

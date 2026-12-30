@@ -135,7 +135,7 @@ RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, co
     RLayers o = {0};
     for (size_t i = 0; i < l->n; i++) {
         RLayer x = l->p[i]; RPaint **paint[] = {&x.color, &x.glow};
-        x.rough = changed_at(s, x.rough, change, by); x.metal = changed_at(s, x.metal, change, by); x.height = changed_at(s, x.height, change, by); x.mask = changed_at(s, x.mask, change, by); x.alpha = changed_at(s, x.alpha, change, by);
+        x.rough = changed_at(s, x.rough, change, by); x.metal = changed_at(s, x.metal, change, by); x.height = changed_at(s, x.height, change, by); x.mask = changed_at(s, x.mask, change, by); x.alpha = changed_at(s, x.alpha, change, by); x.clear = changed_at(s, x.clear, change, by);
         for (int k = 0; k < 2; k++) {
             RPaint *p = *paint[k];
             if (!p || p->is != PAINT_RAMP) continue;
@@ -704,16 +704,16 @@ CALL(tex_ramp) {
 static RField *field_at(Bound *b, const char *n) { Star *s = b->s; return has(b, n) ? kept(s, call_field(s, got(b, n), call_what(b, n))) : NULL; }
 CALL(tex_layer) {
     UNUSED_;
-    OPTIONS(b, "layer", 0, "color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level");
+    OPTIONS(b, "layer", 0, "color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level", "clear");
     RLayer l = {.color = paint_of(&b, "color")};
     l.rough = field_at(&b, "rough"); l.metal = field_at(&b, "metal"); l.height = field_at(&b, "height"); l.mask = field_at(&b, "mask"); l.fill = within(real(&b, "fill", 0.), 0., 1.);
-    l.glow = paint_of(&b, "glow"); l.multiply = flag(&b, "multiply", false); l.alpha = field_at(&b, "alpha");
+    l.glow = paint_of(&b, "glow"); l.multiply = flag(&b, "multiply", false); l.alpha = field_at(&b, "alpha"); l.clear = field_at(&b, "clear");
     if (has(&b, "grain") && !BAD) l.grain = grain_of(s, got(&b, "grain"));
     l.level = within(real(&b, "level", 0.), 0., 1.);
-    if (!l.color && !l.rough && !l.metal && !l.height && !l.glow && !l.alpha && !l.grain.is && l.fill == 0. && l.level == 0.) star_fail(s, "layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
+    if (!l.color && !l.rough && !l.metal && !l.height && !l.glow && !l.alpha && !l.clear && !l.grain.is && l.fill == 0. && l.level == 0.) star_fail(s, "layer() says nothing: give it color, rough, metal, height, glow, alpha, clear or grain");
     if (l.height && l.height->is == FIELD_NUM && fabs(l.height->num) > 0.05) star_fail(s, "layer() `height` is in metres: %g is %g cm. A scratch is about .00003, a seam .001", l.height->num, l.height->num * 100.);
     if (l.height) call_in_metres(s, l.height, "layer() `height`");
-    const struct { const char *n; const RField *f; } SHARES[] = {{"rough", l.rough}, {"metal", l.metal}, {"mask", l.mask}, {"alpha", l.alpha}};
+    const struct { const char *n; const RField *f; } SHARES[] = {{"rough", l.rough}, {"metal", l.metal}, {"mask", l.mask}, {"alpha", l.alpha}, {"clear", l.clear}};
     for (size_t i = 0; i < COUNT(SHARES) && !BAD; i++) if (SHARES[i].f && SHARES[i].f->is == FIELD_NUM && !among(SHARES[i].f->num, 0., 1.)) star_fail(s, "layer() `%s` is from 0 to 1, not %g", SHARES[i].n, SHARES[i].f->num);
     RLayers o = {0};
     ADD(o, l);
@@ -899,7 +899,7 @@ static bool holds(const RField *f, bool (*is)(const RField *f)) {
 }
 static bool any_holds(const RTextMats *l, bool (*is)(const RField *f)) {
     for (size_t i = 0; i < l->n; i++) for (size_t k = 0; k < l->p[i].b.layers.n; k++) {
-        const RLayer *x = &l->p[i].b.layers.p[k]; const RField *all[] = {x->rough, x->metal, x->height, x->mask, x->color && x->color->is == PAINT_RAMP ? &x->color->ramp.a : NULL, x->glow && x->glow->is == PAINT_RAMP ? &x->glow->ramp.a : NULL, x->alpha,
+        const RLayer *x = &l->p[i].b.layers.p[k]; const RField *all[] = {x->rough, x->metal, x->height, x->mask, x->color && x->color->is == PAINT_RAMP ? &x->color->ramp.a : NULL, x->glow && x->glow->is == PAINT_RAMP ? &x->glow->ramp.a : NULL, x->alpha, x->clear,
             x->lean ? &x->lean->c[0] : NULL, x->lean ? &x->lean->c[1] : NULL, x->lean ? &x->lean->c[2] : NULL};
         for (size_t j = 0; j < COUNT(all); j++) if (holds(all[j], is)) return true;
     }

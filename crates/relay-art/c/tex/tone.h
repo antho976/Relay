@@ -17,6 +17,7 @@ typedef struct {
                                    // a size of 0: it says nothing of it, and what lies under it stays
     double grain_scale;
     const char *like;
+    const Field *clear;            // how much of its glass is glass there; NULL: it says nothing of it
 } Coat;
 LIST(Coat, Coats);
 

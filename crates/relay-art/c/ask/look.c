@@ -252,6 +252,7 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
     o.coat = num(json_get(json_get(x, "KHR_materials_clearcoat"), "clearcoatFactor"), 0.f);
     o.coat_rough = num(json_get(json_get(x, "KHR_materials_clearcoat"), "clearcoatRoughnessFactor"), 0.f);
     o.glass = num(json_get(json_get(x, "KHR_materials_transmission"), "transmissionFactor"), 0.f);
+    o.clear_map = laid(r, name, json_get(json_get(x, "KHR_materials_transmission"), "transmissionTexture"));
     o.ior = mostf(num(json_get(json_get(x, "KHR_materials_ior"), "ior"), 1.5f), 1.f);
     o.shine = num(json_get(json_get(x, "KHR_materials_specular"), "specularFactor"), 1.f);
     const Json *v = json_get(x, "KHR_materials_volume");
@@ -286,7 +287,7 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
     o.layered = pelt;
     if (json_u64(json_get(said, "bands"), &on)) o.bands = (uint8_t)(on < 16 ? on : 16);
     o.ink = json_get(said, "ink")->kind == JSON_TRUE;
-    if (json_get(said, "crisp")->kind == JSON_TRUE) o.color_map.hard = o.orm_map.hard = o.normal_map.hard = o.emit_map.hard = true;
+    if (json_get(said, "crisp")->kind == JSON_TRUE) o.color_map.hard = o.orm_map.hard = o.normal_map.hard = o.emit_map.hard = o.clear_map.hard = true;
     if (json_get(said, "other")->kind == JSON_LIST) o.other = (MaybeV3){true, three(json_get(said, "other"), ONE)};
     return o;
 }
@@ -329,6 +330,7 @@ bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *fr
     if (ask->color.is) o->color = ask->color.at;
     // Said anew, a surface is what is said: a picture of roughness no longer has its say.
     if (ask->rough.is || ask->metal.is) o->orm_map = (MatLaid){0};
+    if (ask->glass.is) o->clear_map = (MatLaid){0};
     if (ask->glass.is && ask->glass.x > 0.f && !ask->like && was->mat.glass <= 0.f) {
         o->metal = o->rough = 0.f;
         if (!ask->color.is) o->color = ONE;

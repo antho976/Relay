@@ -628,9 +628,10 @@ static int own(void) {
     for (int y = 0; y < OWN; y++) for (int x = 0; x < OWN; x++) { red[y][x][0] = (uint8_t)(x * 4); high[y][x] = (float)y * 1e-4f; mask[y][x] = import_half(y < OWN / 2 ? 1.f : .25f); }
     const ImportArray of[] = {{.name = "tri", .p = (const uint8_t *)TRI, .rows = 2, .deep = 3, .each = 3, .kind = 'f', .size = 4}, {.name = "uv", .p = (const uint8_t *)UV, .rows = 2, .deep = 3, .each = 2, .kind = 'f', .size = 4},
         {.name = "color", .p = (const uint8_t *)red, .rows = OWN, .deep = OWN, .each = 3, .kind = 'u', .size = 1}, {.name = "height", .p = (const uint8_t *)high, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 4},
-        {.name = "mask", .p = (const uint8_t *)mask, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 2}};
-    const Bytes b = import_npz_of(m, of, 5), bare = import_npz_of(m, of, 2);
-    const OwnBytes none[5] = {{0}};
+        {.name = "mask", .p = (const uint8_t *)mask, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 2},
+        {.name = "clear", .p = (const uint8_t *)mask, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 2}};
+    const Bytes b = import_npz_of(m, of, 6), bare = import_npz_of(m, of, 2);
+    const OwnBytes none[OWN_KINDS] = {{0}};
     Why why;
     int bad = 0;
     bad |= amiss(!own_is(b.p, b.n) || own_is("PK", 2), "own paint is not known as what it is");
@@ -642,8 +643,10 @@ static int own(void) {
     const float wide_ = (float)OWN;
     at.px = 1.f / wide_;
     for (int i = 0; i < 9; i++) { PUSH(&at.mem, at.p, v3(((float)(i * 7) + .5f) / wide_, 1.f - ((float)(i * 6) + .5f) / wide_, .0002f)); PUSH(&at.mem, at.n, v3(0.f, 0.f, 1.f)); }
-    float c[27], h[9], k[9], r[9];
+    float c[27], h[9], k[9], r[9], see[9];
     own_run(f, OWN_IS_COLOR, &at, c, 27); own_run(f, OWN_IS_HEIGHT, &at, h, 9); own_run(f, OWN_IS_MASK, &at, k, 9); own_run(f, OWN_IS_ROUGH, &at, r, 9);
+    own_run(f, OWN_IS_CLEAR, &at, see, 9);
+    for (int i = 0; i < 9; i++) bad |= amiss(see[i] != k[i], "how clear it is lies elsewhere than it was painted");
     for (int i = 0; i < 9; i++) {
         const float s = (float)(i * 28) / 255.f, is = s <= .04045f ? s / 12.92f : powf((s + .055f) / 1.055f, 2.4f);
         bad |= amiss(fabsf(c[i * 3] - is) > 1e-3f || c[i * 3 + 1] != 0.f || fabsf(h[i] - (float)(i * 6) * 1e-4f) > 2e-6f || fabsf(k[i] - (i * 6 < OWN / 2 ? 1.f : .25f)) > 1e-3f || r[i] != .6f, "own paint lies elsewhere than it was painted");

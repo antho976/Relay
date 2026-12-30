@@ -153,9 +153,10 @@ static bool lets_by(void *of, const CrowdMet *m) {
         w->glass |= !material_pane(a);
         float c = slant(w->s, m, w->d, w->when), once = surface_fresnel(c, a->ior);
         if (a->thin) once = 2.f * once / (1.f + once);
+        const float clear = a->clear_map.of ? material_clear(a, uv_at(f, m)) : a->glass;
         V3 color = a->color;
         if (a->color_map.of) { Read r; material_read(a, &w->s->tables->linear, uv_at(f, m), dye(a, f, m), 1.5f, 0.f, FLT_MAX, &r); color = r.surface.color; }
-        for (int k = 0; k < 3; k++) lets.c[k] = (a->thin ? color.c[k] : sqrtf(color.c[k])) * (1.f - once) * a->glass;
+        for (int k = 0; k < 3; k++) lets.c[k] = (a->thin ? color.c[k] : sqrtf(color.c[k])) * (1.f - once) * clear;
         if (!a->thin) for (int k = 0; k < 3; k++) w->in.c[k] += a->absorb.c[k] * (c < 0.f ? -m->t : m->t);
     }
     float t = there_on(w->s, a, f, m, w->d, .02f, w->when);

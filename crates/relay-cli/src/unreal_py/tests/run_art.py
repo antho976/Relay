@@ -887,13 +887,17 @@ for version in (8, 9):
     wax = ours("Wax")
     check(wax.override_subsurface_profile and wax.subsurface_profile is world["/Game/Lamp/SSP_Wax"] and near([wax.subsurface_profile.settings.mean_free_path_distance, wax.subsurface_profile.settings.world_unit_scale], [1.119, 0.1]), "how far light wanders in it: %s" % wax.subsurface_profile.settings.__dict__)
     check(world["/Game/Lamp/SM_Lamp"].nanite_settings.enabled is False and "new" not in run("lamp") and saved == [], "and again changes nothing")
+    # A glass whose dust is painted: how clear it is comes from the red of its picture, which the plain one is told not to ask.
+    jar = run("jar")
+    dusty = world["/Game/Jar/MI_M_Jar" if "/Game/Jar/MI_M_Jar" in world else "/Game/Jar/MI_Jar"]
+    check(jar["ok"] and "wrong" not in jar and dusty.values["UseClearMap"] == 1.0 and "ClearMap" in dusty.values and "UseClearMap" not in ours("Glass").values, "painted clearness: %s %s" % (jar, dusty.values))
     # A parent of an older make is drawn anew where it stands; one that somebody changed, or that does not say, stays.
     drawn = lambda way: tags["/Game/Relay/M_Art_" + way]["RelayDrawn"].split(" ")
     tags[pane.path]["RelayDrawn"], tags[veil.path]["RelayDrawn"] = "1 " + drawn("Glass")[1], "1 of another drawing"
     del tags["/Game/Relay/M_Art_Leaf"]["RelayDrawn"]
     was, leaf_was = (dict(veil.pins), len(veil.nodes)), len(world["/Game/Relay/M_Art_Leaf"].nodes)
     older = run("lamp")
-    check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "3" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
+    check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "4" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
     check((dict(veil.pins), len(veil.nodes)) == was and len(world["/Game/Relay/M_Art_Leaf"].nodes) == leaf_was and sum("is of an older make" in note for note in older["notes"]) == 2, older)
     # What has a drawn look: a line that no light falls on, a surface without a shine, and light in steps as one material for the whole
     # picture, which whoever changes it keeps; and hard pixels where they are meant.

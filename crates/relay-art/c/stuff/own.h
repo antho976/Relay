@@ -1,4 +1,4 @@
-// A maker's own paint: pictures of colour, roughness, metal, height and a mask that some program of theirs made on a model's UVs (its places as
+// A maker's own paint: pictures of colour, roughness, metal, height, a mask and how clear a glass is, that some program of theirs made on a model's UVs (its places as
 // art_query's "texels" wrote them), laid back on the model. A place is found on the stored surface by where it is, so that the model may be thinned
 // and laid out anew; one that has become another shape is refused.
 //
@@ -8,10 +8,11 @@
 #include "paint/paint.h"
 #include "stuff/said.h"
 
+enum { OWN_KINDS = OWN_IS_CLEAR + 1 };
 typedef struct OwnFile OwnFile;
 typedef struct { const void *p; size_t n; } OwnBytes;
 /// `files`: by ROwnIs, those that were given by themselves; none has `n` 0. All of them last as long as what is made. NULL: why not.
-const OwnFile *own_read(Mem *m, OwnBytes on, const OwnBytes files[5], double deep, unsigned threads, Why *why);
+const OwnFile *own_read(Mem *m, OwnBytes on, const OwnBytes files[OWN_KINDS], double deep, unsigned threads, Why *why);
 /// Whether these bytes are such a file: numpy's arrays, with `tri` and `uv`.
 bool own_is(const void *p, size_t n);
 /// `out`: a number a place, or three for the colour, linear. Without a file grey and bare.

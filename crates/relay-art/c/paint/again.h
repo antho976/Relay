@@ -53,7 +53,7 @@ bool again_which(Mem *m, const Painted *last, const PaintAsk *ask, Flags *some, 
 bool again_stands(const PaintAsk *ask, Flags some);
 /// Each field of a coat, in the Rust's order: its number of them; NULL from there on.
 const Field *again_field(const Coat *c, int i);
-#define EACH_FIELD(c, f) for (int i_ = 0; i_ < 10; i_++) for (const Field *f = again_field(c, i_); f; f = NULL)
+#define EACH_FIELD(c, f) for (int i_ = 0; i_ < 11; i_++) for (const Field *f = again_field(c, i_); f; f = NULL)
 /// Whether `is` says yes of any field in one, or in any of a coat's.
 typedef bool (*Is)(const void *of, const Field *f);
 bool again_any(const Field *f, Is is, const void *of);

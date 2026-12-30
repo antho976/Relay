@@ -13,7 +13,7 @@ static const void *of(const Mesh *m, const char *name, uint32_t kind) {
     return l->data.f32.p;
 }
 static void put(Mem *m, const Maps *of, GlbMaps *to) {
-    static const PicIs IS[MAP_KINDS] = {[MAP_COLOR] = PIC_COLOR, [MAP_NORMAL] = PIC_NORMAL, [MAP_ORM] = PIC_ORM, [MAP_GLOW] = PIC_GLOW, [MAP_GRAIN] = PIC_GRAIN};
+    static const PicIs IS[MAP_KINDS] = {[MAP_COLOR] = PIC_COLOR, [MAP_NORMAL] = PIC_NORMAL, [MAP_ORM] = PIC_ORM, [MAP_GLOW] = PIC_GLOW, [MAP_GRAIN] = PIC_GRAIN, [MAP_CLEAR] = PIC_CLEAR};
     (void)m;
     *to = (GlbMaps){.material = of->material, .within = of->out == OUT_GLB || of->out == OUT_BOTH, .over = of->over, .grained = of->grained, .metres = of->metres, .strength = of->strength};
     for (int k = 0; k < MAP_KINDS; k++) { const Bytes *b = sheet_pic(of, IS[k]); if (b) { to->file[k].p = b->p; to->file[k].n = b->n; } }

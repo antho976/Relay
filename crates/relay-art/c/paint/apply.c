@@ -126,7 +126,7 @@ bool sheet_enough(Mem *m, const Sheet *t, const Mesh *mesh, Words names, Sheet *
 /// says which fine tile lies where has a quarter of the side, four bytes a pixel and no copies.
 static float memory(uint32_t size, const Pics *files) {
     float maps = 0.f, side = (float)size, grain = 0.f;
-    for (size_t i = 0; i < files->n; i++) { PicIs is = files->p[i].is; if (is <= PIC_GLOW) maps += 1.f; if (is == PIC_GRAIN) grain = 0.25f; }
+    for (size_t i = 0; i < files->n; i++) { PicIs is = files->p[i].is; if (is <= PIC_GLOW || is == PIC_CLEAR) maps += 1.f; if (is == PIC_GRAIN) grain = 0.25f; }
     return to(side * side * (maps * 4.f / 3.f + grain) / 1048576.f, 10.f);
 }
 static bool has_pic(const Pics *files, PicIs is) { for (size_t i = 0; i < files->n; i++) if (files->p[i].is == is) return true; return false; }
@@ -322,7 +322,7 @@ static const Field *some_copy(Mem *m, const Field *f, size_t n) {
 static Coat coat_copy(Mem *m, const Coat *c) {
     Coat o = *c;
     o.rough = some_copy(m, c->rough, 1); o.metal = some_copy(m, c->metal, 1); o.height = some_copy(m, c->height, 1); o.mask = some_copy(m, c->mask, 1);
-    o.alpha = some_copy(m, c->alpha, 1); o.lean = some_copy(m, c->lean, 3);
+    o.alpha = some_copy(m, c->alpha, 1); o.clear = some_copy(m, c->clear, 1); o.lean = some_copy(m, c->lean, 3);
     if (c->color.is == PAINT_RAMP) o.color.field = field_copy(m, &c->color.field);
     if (c->glow.is == PAINT_RAMP) o.glow.field = field_copy(m, &c->glow.field);
     return o;
@@ -1003,7 +1003,7 @@ bool sheet_tile(Mem *m, const TileAsk *t, const SheetWith *with, Maps *out) {
 }
 
 SheetFiles sheet_beside(Mem *m, const Maps *maps, bool godot, SheetGrain grain, unsigned threads) {
-    static const struct { const char *png, *dds; PictureOf of; } END[4] = {{"BC.png", "BC.dds", OF_COLOR}, {"N.png", "N.dds", OF_NORMAL}, {"ORM.png", "ORM.dds", OF_DATA}, {"E.png", "E.dds", OF_COLOR}};
+    static const struct { const char *png, *dds; PictureOf of; } END[5] = {{"BC.png", "BC.dds", OF_COLOR}, {"N.png", "N.dds", OF_NORMAL}, {"ORM.png", "ORM.dds", OF_DATA}, {"E.png", "E.dds", OF_COLOR}, {"T.png", "T.dds", OF_DATA}};
     bool down = maps->green == GREEN_UNREAL && !godot;
     SheetFiles out = {0};
     for (size_t i = 0; i < maps->files.n; i++) {
@@ -1016,20 +1016,21 @@ SheetFiles sheet_beside(Mem *m, const Maps *maps, bool godot, SheetGrain grain, 
             if (!godot && maps->grained && grain && grain(m, p->png.p, p->png.n, maps->metres, maps->strength, &f.b, &w)) PUSH(m, out, f);
             continue;
         }
-        if (p->is > PIC_GLOW) continue;
+        if (p->is > PIC_GLOW && p->is != PIC_CLEAR) continue;
+        const size_t as = p->is == PIC_CLEAR ? 4 : p->is;
         bool turn = p->is == PIC_NORMAL && down;
         if (maps->out == OUT_DDS) {
             Mem own;
             mem_open(&own);
             V3s px = paint_fine(&own, p->png);
             for (size_t k = 0; k < px.n && turn; k++) px.p[k].c[1] = 255.f - px.p[k].c[1];
-            f.end = END[p->is].dds;
-            bool ok = bc_dds(m, px, maps->size, END[p->is].of, threads, &f.b);
+            f.end = END[as].dds;
+            bool ok = bc_dds(m, px, maps->size, END[as].of, threads, &f.b);
             mem_close(&own);
             if (ok) PUSH(m, out, f);
             continue;
         }
-        f.end = END[p->is].png;
+        f.end = END[as].png;
         f.b = turn ? paint_green_down(m, p->png) : p->png;
         PUSH(m, out, f);
     }
