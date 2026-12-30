@@ -248,6 +248,16 @@ static void shreds(Mem *m, MimicHead *h, const MimicEye *e) {
     for (size_t t = 0; t < faces_of(g); t++) { const bool gone = loose.p[AT(shell, AT(g->corners, t * 3))]; PUSH(m, keep, !gone); any |= gone; }
     if (any) kept(m, h, keep);
 }
+/// Whether the skin only comes out of the ball at the opening's edge, and does not lie over it.
+static bool stuck(const MimicHead *h, const MimicEye *e) {
+    int on = 0, all = 0;
+    for (int i = 4; i < MIMIC_COLS - 4; i += 2) for (int s = 0; s < 2; s++) {
+        const float across = e->from + (e->to - e->from) * (float)i / (float)(MIMIC_COLS - 1); const V3 way = mimic_way(e, across, s ? e->high[i] + 0.03f : e->low[i] - 0.03f); Hit t; const float round = mimic_round(e, way);
+        if (!bvh_next(&h->skin, e->mid, way, round, 3.f * e->r, &t)) continue;
+        all++; on += t.t < 1.045f * round;
+    }
+    return on * 2 > all;
+}
 void mimic_opened(Mem *m, MimicHead *h) {
     for (int s = 0; s < 2; s++) {
         MimicEye *e = &h->eye[s]; const Ids is = mimic_is(h); const Mesh *g = &h->f->mesh; Floats over = {0}; Flags may = {0}, in, keep = {0}; bool any = false;
@@ -265,7 +275,8 @@ void mimic_opened(Mem *m, MimicHead *h) {
             PUSH(m, may, on);
             any |= on && under;
         }
-        if (any) {
+        // Lids with a thickness of their own have an edge already; what is under the ball there is the socket's.
+        if (any && stuck(h, e)) {
             cut(m, h, over, may, 0.02f * e->r, &in);
             const Ids was = *open_ids(&h->f->mesh, MAY, BY_FACE);
             for (size_t t = 0; t < in.n; t++) PUSH(m, keep, AT(in, t) || !AT(was, t));
@@ -293,7 +304,10 @@ void mimic_opened(Mem *m, MimicHead *h) {
             for (int times = 0; times < 4; times++) { const V3s was = COPY_OF(m, off); for (uint32_t j = 0; j < n; j++) off.p[j] = add(mul(was.p[j], 0.5f), mul(add(was.p[(j + n - 1) % n], was.p[(j + 1) % n]), 0.25f)); }
             for (int row = 0; row < 4; row++) for (uint32_t j = 0; j < n; j++) {
                 static const float FAR[4] = {1.045f, 1.010f, 1.008f, 1.008f}, IN[4] = {0.f, 0.f, 0.16f, 0.5f}; const MimicView w = mimic_view(e, g->at.p[r->p[j]]); const V3 o = unit(add(unit(mul(off.p[j], turn < 0.f ? -1.f : 1.f)), mul(unit(v3(w.across - x, w.up - y, 0.f)), 0.7f))); const float a = o.c[0], b = o.c[1];
-                const V3 way = mimic_way(e, w.across + a * IN[row], w.up + b * IN[row]);
+                V3 way = mimic_way(e, w.across + a * IN[row], w.up + b * IN[row]); float deep, by = 1.f;
+                // In a narrow corner that would come out on the other side of it.
+                for (; row > 1 && by > 0.1f && mimic_bare(e, &h->skin, way, &deep); by *= 0.5f) way = mimic_way(e, w.across + a * IN[row] * by, w.up + b * IN[row] * by);
+                if (by <= 0.1f) way = mimic_way(e, w.across, w.up);
                 PUSH(m, at, row ? add(e->mid, mul(way, FAR[row] * mimic_round(e, way))) : g->at.p[r->p[j]]); PUSH(m, what, IS_SKIN); PUSH(m, like, r->p[j]);
             }
             for (uint32_t row = 0; row < 3; row++) for (uint32_t j = 0; j < n; j++) { const uint32_t a = row * n + j, b = row * n + (j + 1) % n; PUSH(m, tris, ((Tri){{b, a, a + n}})); PUSH(m, tris, ((Tri){{b, a + n, b + n}})); }

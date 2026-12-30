@@ -52,7 +52,7 @@ static bool lips_of(const MimicHead *h, const Ids *r, Lips *out) {
     out->over = mean[1] / (float)many[1] > mean[0] / (float)many[0];
     return true;
 }
-static void walls(Mem *m, MimicHead *h, const Ids *r, const Lips *l) {
+static void walls(Mem *m, MimicHead *h, const Ids *r, const Lips *l, float arch) {
     enum { WALL = 7 }; static const float BACK[WALL] = {0.f, 0.055f, 0.075f, 0.34f, 0.70f, 0.90f, 1.f}, UP[WALL] = {0.f, 0.06f, 0.95f, 1.15f, 0.95f, 0.45f, 0.f}, IN[WALL] = {1.f, 1.03f, 1.12f, 1.28f, 1.12f, 0.6f, 0.04f};
     const MimicMouth *k = &h->mouth; const Mesh *g = &h->f->mesh; const float w = k->wide; const uint32_t n = (uint32_t)r->n; V3s at = {0}; Tris tris = {0}; Ids is = {0}, like = {0}; Floats deep = {0}; float reach, front = 0.f;
     const float z = mimic_line(k, 0.f, &reach); front = k->axis.c[1] - reach;
@@ -62,7 +62,7 @@ static void walls(Mem *m, MimicHead *h, const Ids *r, const Lips *l) {
     for (int row = 0; row < WALL; row++) for (uint32_t i = 0; i < n; i++) {
         const V3 p = AT(g->at, r->p[i]); const float a = mimic_angle(k, p, NULL), side = mimic_01((a - k->from) / (k->to - k->from)) * 2.f - 1.f, round = sqrtf(mostf(1.f - side * side * side * side, 0.f));
         const bool over = ((i + n - (uint32_t)l->right) % n <= (l->left + n - l->right) % n) == l->over; const float tall = (over ? 0.72f : -0.66f) * w * round;
-        V3 q = v3(pole.c[0] + (p.c[0] - pole.c[0]) * IN[row], p.c[1] + (pole.c[1] - p.c[1]) * BACK[row], p.c[2] + (pole.c[2] - p.c[2]) * BACK[row] * BACK[row] + tall * UP[row]);
+        V3 q = v3(pole.c[0] + (p.c[0] - pole.c[0]) * leastf(IN[row], mostf(arch + 0.12f, 1.f)), p.c[1] + (pole.c[1] - p.c[1]) * BACK[row], p.c[2] + (pole.c[2] - p.c[2]) * BACK[row] * BACK[row] + tall * UP[row]);
         // Behind the skin, whichever way the lips fall back over it.
         if (row) { float out; const float b = mimic_angle(k, q, &out), skin = mimic_outer(h, k, b, q.c[2]) - 0.13f * w; if (fabsf(b) < 1.5f && skin > 0.f && out > skin) { q.c[0] = k->axis.c[0] + skin * sinf(b); q.c[1] = k->axis.c[1] - skin * cosf(b); } }
         if (row) { const V3 d = sub(q, heart); const float l_ = len(d); Hit t; if (l_ > 1e-9f && row > 1 && bvh_ray(&h->skin, heart, mul(d, 1.f / l_), 1.12f * l_, &t)) q = add(heart, mul(d, 0.86f * t.t / l_)); }
@@ -116,7 +116,8 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
             if (i == 3) { const float on = speak_tongue(q); q.c[1] += 0.5f * on; q.c[2] += on * leastf(-8.35f - q.c[2], 0.f); }
             PUSH(m, p, v3(mostf(q.c[0], 0.f), q.c[1] + ALL[i].back, q.c[2]));
         }
-        for (size_t f = 0; f + 1 < x->from.n; f++) for (uint32_t a = x->from.p[f], j = a + 2; j < x->from.p[f + 1]; j++) PUSH(m, t, ((Tri){{AT(x->v, a), AT(x->v, j - 1), AT(x->v, j)}}));
+        // Of the palate what is seen: its pillars hang behind the walls here.
+        for (size_t f = 0; f + 1 < x->from.n; f++) { bool back = false; for (uint32_t a = x->from.p[f]; i == 2 && a < x->from.p[f + 1]; a++) back |= AT(p, AT(x->v, a)).c[1] > -6.4f; if (!back) for (uint32_t a = x->from.p[f], j = a + 2; j < x->from.p[f + 1]; j++) PUSH(m, t, ((Tri){{AT(x->v, a), AT(x->v, j - 1), AT(x->v, j)}})); }
         mirrored(m, &p, &t);
         PUSH(m, at, p); PUSH(m, tris, t);
         break;
@@ -163,17 +164,20 @@ void mimic_inside(Mem *m, MimicHead *h, const HeadLore *lore) {
     const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h), same = mimic_weld(m, h, NULL); const Scan *s = &lore->scan; bool walled = false, has = false, tongue = false; float reach;
     const OpenRings rings = open_borders(m, g, same);
     for (size_t v = 0; v < is.n; v++) { has |= is.p[v] == IS_UPPER || is.p[v] == IS_LOWER; tongue |= is.p[v] == IS_TONGUE; }
-    for (size_t i = 0; i < rings.n && !walled; i++) {
-        const Ids *r = &rings.p[i]; size_t near = 0; Lips l = {0};
-        for (size_t j = 0; j < r->n; j++) { float far, out; const V3 p = AT(g->at, r->p[j]); const float a = mimic_angle(k, p, &far), z = mimic_line(k, a, &out); near += is.p[r->p[j]] == IS_SKIN && fabsf(p.c[2] - z) < 0.5f * k->wide && fabsf(far - out) < 0.6f * k->wide && a > k->from - 0.5f && a < k->to + 0.5f; }
-        if (near * 10 < r->n * 9 || !lips_of(h, r, &l)) continue;
-        walls(m, h, r, &l);
-        walled = true;
-    }
     const float z = mimic_line(k, 0.f, &reach); const Ids up = s->base.line[0], low = s->base.line[1]; const V3 a = AT(s->base.on, AT(up, 0)), b = AT(s->base.on, AT(low, 0)), c = AT(s->base.on, AT(up, up.n - 1));
     h->at_usual = mul(add(a, b), 0.5f); h->at_here = v3(k->axis.c[0], k->axis.c[1] - reach, z); h->cm = k->wide / c.c[0];
     float corner; (void)mimic_line(k, k->to, &corner);
     h->squeeze = withinf((k->axis.c[1] - corner * cosf(k->to) - h->at_here.c[1]) / (h->cm * (c.c[1] - h->at_usual.c[1])), 0.5f, 1.5f);
     if (h->ask->teeth && !(has && tongue)) teeth(m, h, lore, has, tongue);
+    // How wide the teeth are: walls go round them, and no farther out than they have to.
+    const Ids what = mimic_is(h); float arch = 0.f;
+    for (size_t v = 0; v < what.n; v++) if (what.p[v] == IS_UPPER || what.p[v] == IS_LOWER) arch = mostf(arch, fabsf(h->f->mesh.at.p[v].c[0] - k->axis.c[0]));
+    for (size_t i = 0; i < rings.n && !walled; i++) {
+        const Ids *r = &rings.p[i]; size_t near = 0; Lips l = {0};
+        for (size_t j = 0; j < r->n; j++) { float far, out; const V3 p = AT(h->f->mesh.at, r->p[j]); const float a = mimic_angle(k, p, &far), z = mimic_line(k, a, &out); near += is.p[r->p[j]] == IS_SKIN && fabsf(p.c[2] - z) < 0.5f * k->wide && fabsf(far - out) < 0.6f * k->wide && a > k->from - 0.5f && a < k->to + 0.5f; }
+        if (near * 10 < r->n * 9 || !lips_of(h, r, &l)) continue;
+        walls(m, h, r, &l, arch / k->wide);
+        walled = true;
+    }
     while (h->root.n < h->f->mesh.at.n) { PUSH(m, h->root, UINT32_MAX); PUSH(m, h->deep, 0.f); }
 }
