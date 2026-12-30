@@ -86,6 +86,7 @@ typedef struct { const char *req; size_t files; const char *gives[4]; size_t lea
 static const Asked JOBS[] = {
     {"{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\", \"whence\": true}", 2, {"v", "from", "pfrom", "pshare"}, 200, 1500},
     {"{\"do\": \"make\", \"say\": \"a.add(m0.fewer(tris=100), 'Oak')\"}", 1, {"v", "f", "mat"}, 60, 100},
+    {"{\"do\": \"fewer\", \"tris\": 100}", 1, {"v", "f", "from", "pshare"}, 60, 100},
     {"{\"do\": \"make\", \"say\": \"a.add(solid.blend([m0, m1], r=.05), 'Oak')\"}", 2, {"v"}, 200, 100000},
     {"{\"do\": \"make\", \"say\": \"a.box((.1, .1, .1), mat='Oak'); a.add(m0, 'Iron')\"}", 1, {"v", "mat"}, 540, 700},
     {"{\"do\": \"unwrap\", \"size\": 256}", 1, {"uv", "piece"}, 0, 0},
@@ -119,6 +120,9 @@ static void jobs(unsigned most_) {
             if (strstr(JOBS[i].req, "heap") || strstr(JOBS[i].req, "broken")) { Ids each = {0}; PUSH(&m, each, (uint32_t)a.v.n); PUSH(&m, each, (uint32_t)a.f.n); lay(&a, "each", each.p, 1, 1, 2, 'u', 4); }
             // Where every triangle lies by itself in the picture no two can become one.
             if (strstr(JOBS[i].req, "fewer") || strstr(JOBS[i].req, "far")) of(&a, "uv")->name[0] = 'x';
+            Floats keep_ = {0};
+            for (size_t k = 0; k < a.v.n; k++) PUSH(&m, keep_, a.v.p[k].c[2] > .1f ? 6.f : 1.f);
+            if (strstr(JOBS[i].req, "\"fewer\"")) lay(&a, "keep", keep_.p, keep_.n, 1, 1, 'f', 4);
             const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
             const Done o = asked(&m, t, threads, JOBS[i].req, files, JOBS[i].files);
             if (o.why) SAY("%s: %s", JOBS[i].req, o.why);

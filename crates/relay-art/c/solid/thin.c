@@ -252,8 +252,50 @@ static void seams(Mem *mem, const Mesh *t, Ids from, Flags held) {
 
 static size_t corners_for(size_t tris) { return tris < SIZE_MAX / 3 ? tris * 3 : SIZE_MAX; }
 
+/// Thinned to a number with more left where `finer` is higher: twice as many triangles for its size are half as far off, so the finest go first, as far as
+/// they may go off, and stay from then on while those next to them go further. How far that is for the whole to come to its number is found by halving.
+typedef struct { const Points *p; V3s at; Flags held, level; uint32_t top; } Stepped;
+static Ids stepped(const Stepped *w, Mem *mem, float error) {
+    Ids now = w->p->index;
+    Flags held = {0};
+    SIZED(mem, held, w->held.n);
+    for (uint32_t l = w->top + 1; l-- > 0;) {
+        for (size_t i = 0; i < held.n; i++) held.p[i] = (uint8_t)(AT(w->held, i) | (AT(w->level, i) > l ? THIN_LOCK : 0));
+        now = thin_checked(mem, now, w->at, (Floats){0}, (Floats){0}, held, 0, error / (float)(1u << l), THIN_ABSOLUTE | THIN_PERMISSIVE);
+    }
+    return now;
+}
+static Ids thin_finer(Mem *mem, const Points *p, const Mesh *t, V3s at, Flags held, const Floats *finer, size_t tris) {
+    enum { TOP = 10, TURNS = 16 };          // 2 to the 10th is what `finer` may be
+    Stepped w = {.p = p, .at = at, .held = held};
+    for (size_t i = 0; i < p->from.n; i++) {
+        const float by = log2f(AT(*finer, AT(t->corners, p->from.p[i])));
+        const uint8_t l = (uint8_t)(withinf(by, 0.f, (float)TOP) + .5f);
+        PUSH(mem, w.level, l);
+        if (l > w.top) w.top = l;
+    }
+    float lo = log2f(large_of(at)) - 24.f, hi = lo + 24.f;
+    Ids best = {0};
+    for (int k = 0; k < TURNS; k++) {
+        const float mid = k ? (lo + hi) / 2.f : hi;
+        Mem own;
+        mem_open(&own);
+        const Ids is = stepped(&w, &own, exp2f(mid));
+        if (is.n / 3 > tris || !is.n) { if (is.n) lo = mid; else hi = mid; }
+        else {
+            hi = mid;
+            if (is.n >= best.n) { best.n = 0; for (size_t i = 0; i < is.n; i++) PUSH(mem, best, is.p[i]); }
+        }
+        mem_close(&own);
+        // Seams alone keep it from its number: then as it is thinned without this.
+        if (!k && !best.n && is.n) break;
+        if (best.n / 3 >= tris - tris / 50) break;
+    }
+    return best;
+}
+
 /// `loose`: 1 may move along its seams, 2 may give them up too: where it was sculpted and they alone keep it from its number, and what moves at once.
-static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, size_t *more, Mesh *out) {
+static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, const Floats *finer, size_t *more, Mesh *out) {
     Mem own;
     mem_open(&own);
     Why bad = NULL;
@@ -275,7 +317,9 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loo
             FILL(weights, much);
             for (size_t i = 0; i < p.from.n; i++) for (size_t k = 0; k < n; k++) { V3 q = AT(poses[k], AT(t.corners, p.from.p[i])); for (int c = 0; c < 3; c++) PUSH(&own, wears, q.c[c]); }
         }
-        Ids kept = thin_checked(&own, p.index, at, wears, weights, held, corners_for(tris), error > 0.f ? error : FLT_MAX, loose ? THIN_ABSOLUTE | THIN_PERMISSIVE : THIN_ABSOLUTE);
+        Ids kept = {0};
+        if (finer) kept = thin_finer(&own, &p, &t, at, held, finer, tris);
+        if (!kept.n) kept = thin_checked(&own, p.index, at, wears, weights, held, corners_for(tris), error > 0.f ? error : FLT_MAX, loose ? THIN_ABSOLUTE | THIN_PERMISSIVE : THIN_ABSOLUTE);
         // Of what was sculpted, cut where it is sharp: where seams are most of what is left they keep it from its number: then they may go too, and `on_one_piece` lays what is torn.
         if (loose == 2 && !n && kept.n / 3 > tris + tris / 4 && net_marked(m)) {
             FILL(held, 0);
@@ -299,25 +343,40 @@ static Why thinned_to(Mem *mem, const Mesh *m, size_t tris, float error, int loo
     return bad;
 }
 
-static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, Mesh *out) {
+static Why thinned(Mem *mem, const Mesh *m, size_t tris, float error, int loose, const V3s *poses, size_t n, const Floats *finer, Mesh *out) {
     size_t more = 0;
-    Why bad = thinned_to(mem, m, tris, error, loose, poses, n, &more, out);
+    Why bad = thinned_to(mem, m, tris, error, loose, poses, n, finer, &more, out);
     // What parting two sheets added is taken away elsewhere: as many as were asked for is the most.
     for (size_t aim = tris, turn = 0; !bad && more && faces_of(out) > tris && error <= 0.f && turn < 3; turn++) {
         const size_t over = faces_of(out) - tris;
         if (aim <= over * 4) break;
         aim -= over + over / 8;
         more = 0;
-        bad = thinned_to(mem, m, aim, error, loose, poses, n, &more, out);
+        bad = thinned_to(mem, m, aim, error, loose, poses, n, finer, &more, out);
     }
     return bad;
 }
 
-Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out) { return thinned(mem, m, tris, error, error <= 0.f, NULL, 0, out); }   // a count is what was asked: seams may go to reach it
-Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, false, NULL, 0, out); }
-Why solid_fewer_far(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, 2, NULL, 0, out); }
-Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out) { return thinned(mem, m, tris, 0.f, loose, poses, n, out); }
-Why solid_fewer_within(Mem *mem, const Mesh *m, size_t tris, float error, const V3s *poses, size_t n, int loose, Mesh *out) { return thinned(mem, m, tris, error, loose, poses, n, out); }
+Why solid_fewer(Mem *mem, const Mesh *m, size_t tris, float error, Mesh *out) { return thinned(mem, m, tris, error, error <= 0.f, NULL, 0, NULL, out); }   // a count is what was asked: seams may go to reach it
+Why solid_fewer_sewn(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, false, NULL, 0, NULL, out); }
+Why solid_fewer_far(Mem *mem, const Mesh *m, size_t tris, Mesh *out) { return thinned(mem, m, tris, 0.f, 2, NULL, 0, NULL, out); }
+Why solid_fewer_posed(Mem *mem, const Mesh *m, size_t tris, const V3s *poses, size_t n, bool loose, Mesh *out) { return thinned(mem, m, tris, 0.f, loose, poses, n, NULL, out); }
+Why solid_fewer_within(Mem *mem, const Mesh *m, size_t tris, float error, const V3s *poses, size_t n, int loose, Mesh *out) { return thinned(mem, m, tris, error, loose, poses, n, NULL, out); }
+
+Why solid_fewer_finer(Mem *mem, const Mesh *m, size_t tris, const Floats *finer, Mesh *out) {
+    float least_ = FLT_MAX;
+    for (size_t i = 0; i < finer->n; i++) { const float x = finer->p[i]; if (!(x > 0.f && x <= 1000.f)) return "how much finer a point is to stay is above 0 and at most 1000"; least_ = leastf(least_, x); }
+    if (finer->n != m->at.n) return "how much finer is not told of every point";
+    Mem own;
+    mem_open(&own);
+    // Told as so many times what is left coarsest: that alone counts.
+    Floats f = {0};
+    SIZED(&own, f, finer->n);
+    for (size_t i = 0; i < f.n; i++) f.p[i] = finer->p[i] / least_;
+    const Why bad = thinned(mem, m, tris, 0.f, true, NULL, 0, &f, out);
+    mem_close(&own);
+    return bad;
+}
 
 Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out) {
     static const float TILT = 0.006f;       // how it is turned counts as well as where it is: along a fold a shine shows a tilt first

@@ -46,6 +46,7 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
 
 // ---- the jobs, each NULL or why not
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
+const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
 const char *door_bake(Door *d);
 const char *door_ways(Door *d);             // model.c
