@@ -15,6 +15,7 @@
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 //   test brushes 1    every brush on a ball, a box and a thin pot, as a dab, a line, several lines, mirrored, strewn and over all: the skin stays
 //                     shut, what goes up is more and what goes in is less, a horn gets to its end, and on six threads it is the same
+//   test crowd <n>    a brush over the tip of a cone of n sides, all of whose faces meet in one point: shut, larger, the same on six threads
 //   test strokes <n>  n made up strokes, a third with numbers that are none, endless or huge
 // run: made 300
 // run: fuzz 450
@@ -29,6 +30,7 @@
 // run: spare 1
 // threads: spare 8
 // run: brushes 1
+// run: crowd 400
 // run: strokes 60
 // threads: race 4
 // threads: strokes 24
@@ -737,6 +739,26 @@ static int brushes(void) {
     printf("brushes: %d wrong, %016llx\n", bad, (unsigned long long)all);
     return bad != 0;
 }
+/// More faces round one point than are put in order one by one (solid/brushes.c, CROWD).
+static int crowd(unsigned n) {
+    Mem m;
+    mem_open(&m);
+    Shape cone = {.is = SHAPE_LATHE, .lathe = {.seg = n}};
+    static const double LINE[][2] = {{0., 0.}, {.3, 0.}, {0., .3}};
+    for (size_t i = 0; i < 3; i++) PUSH(&m, cone.lathe.prof, (D2){{LINE[i][0], LINE[i][1]}});
+    Brush b = {.is = SCULPT_BUILD, .r = {.06f, .06f}, .by = .01f, .times = 1};
+    const V3 two[] = {v3(0.f, 0.f, .3f), v3(.03f, 0.f, .27f)};
+    line_of(&m, &b, two, 2);
+    Mesh was = {0}, one = {0}, six = {0};
+    Why why = stroked(&m, &cone, NULL, 0, 2, &was);
+    if (!why) why = stroked(&m, &cone, &b, 1, 1, &one);
+    if (!why) why = stroked(&m, &cone, &b, 1, 6, &six);
+    const Report r = why ? (Report){0} : mesh_report(&one, 2), r0 = why ? r : mesh_report(&was, 2);
+    const char *wrong = why ? why : r.open ? "open" : r.crowded ? "crowded" : meshed(1, &one) != meshed(1, &six) ? "not the same on six threads" : !(r.volume > r0.volume) ? "no larger" : NULL;
+    printf("crowd: %u sides, %zu triangles, %s\n", n, (size_t)r.tris, wrong ? wrong : "ok");
+    mem_close(&m);
+    return wrong != NULL;
+}
 /// Made up strokes, three to a body, on one thread and on several.
 static uint64_t strokes_made(uint32_t seed, bool odd, unsigned threads, bool *well) {
     static const int A_FIELD = 0;
@@ -875,6 +897,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "worn")) return worn((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spare")) return spare((unsigned)atoi(arg[2]) > 1 ? 8 : 4);
     if (n > 2 && !strcmp(arg[1], "brushes")) return brushes();
+    if (n > 2 && !strcmp(arg[1], "crowd")) return crowd((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "strokes")) return strokes((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "folded")) return folded();
