@@ -923,6 +923,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     for (size_t i = 0; i < b->notes.n; i++) {
         const char *w = b->notes.p[i];
         const bool bad = *w == '!';
+        if (!strncmp(w + bad, "LOD", 3) && !bad && itself) continue;       // the tool's own choice, and nobody's line to mend
         if (!strncmp(w + bad, "LOD", 3)) tell(&t, "lod_lost", bad, w + bad, "a larger share: lods=[.5, .25]; or fewer, simpler of those parts", WHERE_NONE);
         else tell(&t, "collision", false, w, "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
     }

@@ -122,6 +122,8 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
             if (!solid_sound(m, &o.mesh, many > 4 ? many : 4, last * 4 / 5, thin_plain, NULL, make_kinds(m, a, &o.mesh), threads, &less)) continue;
             far.mesh = less;
         }
+        // One made anew has not been seen by `solid_sound`.
+        if (again && make_lost_much(m, a, &o.mesh, &far.mesh, threads)) continue;
         if (last * 4 < faces_of(&far.mesh) * 5) continue;
         last = faces_of(&far.mesh);
         far = by_itself(m, &far);

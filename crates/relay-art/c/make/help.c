@@ -400,3 +400,8 @@ Ids make_kinds(Mem *m, const RAssetRecipe *a, const Mesh *of) {
     for (size_t f = 0; f < o.n; f++) o.p[f] = l->data.u32.p[f] < first.n ? first.p[l->data.u32.p[f]] : 0;
     return o;
 }
+bool make_lost_much(Mem *m, const RAssetRecipe *a, const Mesh *whole, const Mesh *far, unsigned threads) {
+    const SolidGones g = solid_gone(m, whole, far, make_kinds(m, a, whole), threads);
+    for (size_t i = 0; i < g.n; i++) if (g.p[i].kind < a->parts.n && solid_broken(&g.p[i])) return true;
+    return false;
+}

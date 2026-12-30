@@ -448,6 +448,14 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             // Its number is the tool's own: one that cannot be had without breaking it is none.
             if (is_auto && !solid_sound(&step, &f->mesh, n > 4 ? n : 4, last * 4 / 5, solid_thin_far, NULL, kind, w->threads, &mesh)) { mem_close(&step); continue; }
         }
+        // The same of what was grown or combed anew, which `solid_sound` has not seen: a tuft whose farthest one is a single flower is thinned
+        // by its triangles instead, and what cannot be had so few has one version less.
+        if (is_auto && (any || combs) && make_lost_much(&step, w->a, &f->mesh, &mesh, w->threads)) {
+            bool fair;
+            const size_t n = place((double)faces * much);
+            const Why why = any ? solid_sparser(&step, &f->mesh, n > 4 ? n : 4, solid_thin_far, NULL, make_kinds(w->m, w->a, &f->mesh), &fair, &mesh) : NULL;
+            if (!any || why || make_lost_much(&step, w->a, &f->mesh, &mesh, w->threads)) { mem_close(&step); continue; }
+        }
         if (painted && !moved) make_untinted(&step, &mesh, mats, worn);
         // One that saves next to nothing is one more file to load.
         if (is_auto && last * 4 < faces_of(&mesh) * 5) { mem_close(&step); continue; }
