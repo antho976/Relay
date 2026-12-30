@@ -89,10 +89,11 @@ static Flags reached(Mem *own, const Flags *on, const Floats *step, const Flags 
     for (size_t i = 0; i < n; i++) none.p[i] = far.p[i] > gap + 2.2f;
     return none;
 }
-void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
+Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
+    Flags doubt = {0};
     const size_t w = p->w, h = p->h, n = w * h;
-    if (strcmp(c->how, "colour") && strcmp(c->how, "box and colour")) return;
-    if (w < 40 || h < 40 || c->mask.n != n) return;
+    if (strcmp(c->how, "colour") && strcmp(c->how, "box and colour")) return doubt;
+    if (w < 40 || h < 40 || c->mask.n != n) return doubt;
     Mem own;
     mem_open(&own);
     V3s lab = {0}, ground = {0};
@@ -126,10 +127,10 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
     // How restless it is by itself: of a rich one nothing can be said.
     Floats rest = {0};
     for (size_t i = 0; i < n; i++) { off.p[i] = many.p[i] > 0.f ? unlike(lab.p[i], ground.p[i]) : 0.f; if (far.p[i] > rim && i % 7 == 0 && (out.p[i] || !sure)) PUSH(&own, rest, off.p[i]); }
-    if (rest.n < 50) { mem_close(&own); return; }
+    if (rest.n < 50) { mem_close(&own); return doubt; }
     subject_sort(&own, &rest);
     const float noise = rest.p[rest.n / 2], wild = rest.p[rest.n * 9 / 10];
-    if (noise > 0.02f || wild > 0.08f) { mem_close(&own); return; }
+    if (noise > 0.02f || wild > 0.08f) { mem_close(&own); return doubt; }
     const float least_ = mostf(0.018f, 4.f * noise);
     // How sharp the picture is at each pixel, over two pixels to each side.
     Floats step = {0};
@@ -154,11 +155,16 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         const V3 a = lab.p[i], g = ground.p[i];
         const float k = a.c[0] / mostf(g.c[0], 0.05f), r_ = a.c[1] - g.c[1] * k, b = a.c[2] - g.c[2] * k, most_ = mostf(0.012f, 2.5f * noise);
         const bool darker = many.p[i] > 0.f && k < 1.f && k > 0.12f;
-        shade.p[i] = !darker ? 0 : hypotf(r_, b) < most_ ? 1 : k < 0.9f && b < 0.f && b > -0.06f && fabsf(r_) < mostf(most_, 0.018f) ? 2 : 0;
+        shade.p[i] = !darker ? 0 : hypotf(r_, b) < most_ ? 1 : k < 0.9f && b < 0.f && b > -0.075f && r_ > -0.032f && r_ < mostf(most_, 0.016f) ? 2 : 0;
         // Of a warm ground the shade is only less warm: so is dark steel, and which of the two it is the whole piece says.
         if (shade.p[i] == 2 && a.c[2] > -0.03f) shade.p[i] = 3;
         dim.p[i] = darker ? logf(k) : 0.f;
     }
+    Flags unsure = {0}, taken = {0};
+    SIZED(&own, unsure, n);
+    SIZED(&own, taken, n);
+    FILL(unsure, 0);
+    FILL(taken, 0);
     for (int step_ = 0; step_ < 3; step_++) {
         // First what is the ground in shadow goes, out of the sun and in the shade; then what is the subject's comes.
         const int turn = step_ == 2;
@@ -170,7 +176,7 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         copy(on.p, c->mask.p, n);
         if (turn) none = reached(&own, &on, &step, &shade, plain, w, h, 0.004f * side, threads);
         for (size_t i = 0; i < n; i++) {
-            if (turn) { odd.p[i] = !on.p[i] && (off.p[i] > least_ || none.p[i]) && shade.p[i] != 2; continue; }
+            if (turn) { odd.p[i] = !on.p[i] && !taken.p[i] && (off.p[i] > least_ || none.p[i]) && shade.p[i] != 2; continue; }
             odd.p[i] = 0;
             if (!on.p[i] || !(many.p[i] > 0.f)) continue;
             odd.p[i] = step_ ? off.p[i] < 2.f * least_ || shade.p[i] == 1 : shade.p[i] >= 2;
@@ -183,13 +189,26 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         SIZED(&own, dark, lumps.n * 4);
         FILL(dark, 0);
         // How even it is: a shadow takes as much of the light everywhere, a thing turns to it and away. And how near what is there already.
-        Reals even = {0};
-        Floats near = {0};
-        SIZED(&own, even, lumps.n * 2);
+        Floats even = {0}, near = {0};
+        Floats *by_lump = mem_grow(&own, NULL, &(size_t){0}, lumps.n + 1, sizeof *by_lump);
+        memset(by_lump, 0, (lumps.n + 1) * sizeof *by_lump);
+        SIZED(&own, even, lumps.n);
         SIZED(&own, near, lumps.n);
-        FILL(even, 0.);
         FILL(near, FLT_MAX);
-        for (size_t i = 0; i < n; i++) if (odd.p[i]) { const uint32_t l = of.p[i]; AT(dark, l * 4 + shade.p[i])++; even.p[l * 2] += (double)dim.p[i]; even.p[l * 2 + 1] += (double)(dim.p[i] * dim.p[i]); near.p[l] = leastf(near.p[l], far.p[i]); }
+        for (size_t i = 0; i < n; i++) if (odd.p[i]) { const uint32_t l = of.p[i]; AT(dark, l * 4 + shade.p[i])++; if (shade.p[i] == 3) PUSH(&own, by_lump[l], dim.p[i]); near.p[l] = leastf(near.p[l], far.p[i]); }
+        // How much of it lies about its middle darkness.
+        Floats known = {0};
+        SIZED(&own, known, lumps.n);
+        for (size_t l = 0; l < lumps.n; l++) {
+            Floats *v = &by_lump[l];
+            known.p[l] = even.p[l] = 0.f;
+            if (!v->n) continue;
+            subject_sort(&own, v);
+            even.p[l] = v->p[v->n / 2];
+            size_t in = 0;
+            for (size_t i = 0; i < v->n; i++) in += fabsf(v->p[i] - even.p[l]) < 0.12f;
+            known.p[l] = (float)in / (float)v->n;
+        }
         SIZED(&own, sum, lumps.n * 2);
         SIZED(&own, rim_, lumps.n);
         FILL(sum, 0.);
@@ -215,10 +234,11 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
             const float sharp = rim_.p[l] ? (float)(sum.p[l * 2] / (double)rim_.p[l]) : 0.f, some = rim_.p[l] ? (float)(sum.p[l * 2 + 1] / (double)rim_.p[l]) : 0.f;
             if (u->n < n / 20000 + 12 || rim_.p[l] < 9 || (turn && 2 * u->n < 3 * (size_t)rim_.p[l])) continue;
             const float all_ = (float)u->n, shaded = (float)dark.p[l * 4 + 1] / all_, maybe = (float)dark.p[l * 4 + 3] / all_;
-            const double mean = even.p[l * 2] / (double)u->n, spread = sqrt(most(even.p[l * 2 + 1] / (double)u->n - mean * mean, 0.));
-            const float blue = (float)dark.p[l * 4 + 2] / all_ + (spread < 0.13 ? maybe : 0.f);
+            const float blue = (float)dark.p[l * 4 + 2] / all_ + (known.p[l] > 0.6f ? maybe : 0.f);
+            // Of a shadow and something dark that lies in it only the shadow goes.
+            if (!step_ && shade.p[i] == 3 && fabsf(dim.p[i] - even.p[l]) > 0.16f) continue;
             if (turn && near.p[l] > 0.04f * side) continue;
-            if (turn ? (sharp > (shaded + blue > 0.6f ? 0.8f : 0.6f) || (some > 0.75f && shaded + blue < 0.4f)) && blue < 0.4f : sharp < (shaded > 0.9f ? 0.8f : 0.45f) || blue > 0.4f) c->mask.p[i] = turn ? 1 : 0;
+            if (turn ? (sharp > (shaded + blue > 0.6f ? 0.8f : 0.6f) || (some > 0.75f && shaded + blue < 0.4f)) && blue < 0.4f : sharp < (shaded > 0.9f ? 0.8f : 0.45f) || blue > 0.4f) { c->mask.p[i] = turn ? 1 : 0; unsure.p[i] |= !turn && maybe > 0.4f; taken.p[i] |= !step_; }
         }
         // With a shadow goes its edge, where it is neither quite the ground nor quite the shadow.
         if (!step_) {
@@ -228,7 +248,7 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
             SIZED(&own, gone, n);
             for (size_t i = 0; i < n; i++) gone.p[i] = on.p[i] && !c->mask.p[i];
             subject_far(&own, gone.p, w, h, threads, &by, &of_);
-            for (size_t i = 0; i < n; i++) if (c->mask.p[i] && by.p[i] < 5.5f && dim.p[i] < 0.f && (shade.p[i] || off.p[i] < 0.7f * off.p[of_.p[i]])) c->mask.p[i] = 0;
+            for (size_t i = 0; i < n; i++) if (c->mask.p[i] && by.p[i] < 5.5f && dim.p[i] < 0.f && (shade.p[i] || off.p[i] < 0.7f * off.p[of_.p[i]])) { c->mask.p[i] = 0; unsure.p[i] = unsure.p[of_.p[i]]; taken.p[i] = 1; }
         }
         // What came as a thread along a shadow's edge is none of it.
         if (turn) for (size_t y = 4; y + 4 < h; y++) for (size_t x = 4; x + 4 < w; x++) {
@@ -246,6 +266,8 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         }
         for (size_t i = 0; turn && i < thread.n; i++) c->mask.p[thread.p[i]] = 0;
     }
-    (void)m;
+    SIZED(m, doubt, n);
+    for (size_t i = 0; i < n; i++) doubt.p[i] = unsure.p[i] && !c->mask.p[i];
     mem_close(&own);
+    return doubt;
 }

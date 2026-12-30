@@ -25,6 +25,7 @@ typedef struct {
     Eye eye;
     PhotoStage stage, across;                    // `across`: by the other camera, where nobody can tell which of the two it is
     PhotoOffs offs;
+    Flags dim;                                   // of the plate: what may be a shadow or part of it
     SeeSeen then;                                // what is seen of it with that put right
     const char *doubt;                           // of the kept camera
     bool lies, right;                            // the model lies on it, with what is wrong of its parts put right; and nothing is
@@ -107,7 +108,7 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
         const char *masked = text_at(m, s.says, "mask");
         if (!folder_read(m, root, s.path, &s.file, why) || (masked && !folder_read(m, root, masked, &mask, why))) return false;
         if (!snap_whole(m, s.file.p, s.file.n, READ, threads, &s.plate, &s.all, why) || !subject_of(m, &s.plate, s.says, masked ? mask.p : NULL, mask.n, threads, &s.cut, why)) { *why = SAY("%s: %s", s.path, *why); return false; }
-        beside_cut(m, &s.plate, &s.cut, threads);
+        s.dim = beside_cut(m, &s.plate, &s.cut, threads);
         s.hash = match_hash(m, &s.file);
         s.high = place((double)roundf((float)s.plate.h * s.plate.by));
         if (!pairs_of(m, &s, json_get(s.says, "points"), why)) { *why = SAY("%s: %s", s.path, *why); return false; }
@@ -479,7 +480,7 @@ static BesideForm parted(Mem *m, const BodyOf *b, const Mesh *mesh, Photos *all,
         const float w = (float)s->plate.w, h = (float)s->plate.h;
         // Of several those that are sure tell of the model; the others only follow.
         if (s->found.open && all->n > 1) continue;
-        SPOT(shots, n) = (BesideShot){.g = &s->stage.g, .cut = &s->cut, .hint = s->hint, .box = {s->stage.box[0] / w, s->stage.box[1] / h, s->stage.box[2] / w, s->stage.box[3] / h}, .wide = w / h,
+        SPOT(shots, n) = (BesideShot){.g = &s->stage.g, .cut = &s->cut, .doubt = &s->dim, .hint = s->hint, .box = {s->stage.box[0] / w, s->stage.box[1] / h, s->stage.box[2] / w, s->stage.box[3] / h}, .wide = w / h,
             .cam = s->found.cam, .other = s->found.other, .is = s->found.is || s->found.open, .held = s->held || s->pairs.n >= 4, .open = s->found.open};
         SPOT(of, n++) = i;
     }

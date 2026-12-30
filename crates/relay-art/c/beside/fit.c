@@ -10,8 +10,9 @@ static float sq(float x) { return x * x; }
 
 /// A photograph made ready: its outline, its colours, and what colour each piece mostly has there.
 /// `sharp`: of each pixel of its outline whether the picture itself has an edge there, 0 to 1: a shadow's end that was taken for the subject's has none.
-/// `fine`: how far out from the middle of that pixel the edge is; `near`: of each pixel of the picture which one of the outline is nearest.
-typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp, fine; Ids near; } Ground;
+/// `fine`: how far out from the middle of that pixel the edge is; `near`: of each pixel of the picture which one of the outline is nearest;
+/// `doubt`: where the cut may be wrong.
+typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp, fine; Ids near; Flags doubt; } Ground;
 typedef struct { size_t n; BesideChange what[CHANGES + 1]; const BesideRide *ride[CHANGES + 1]; float by[CHANGES + 1]; AimCam aim[SHOTS]; } State;
 /// One thing that is off: by `r` pixels, with weight `w`; `jc`: how that goes with each number of its camera, `g`: with where the place is; `at`: that place before any change.
 typedef struct { float r, w, jc[N]; V3 g, at, way; uint32_t piece; uint8_t shot; bool inner, dead; float metre; } Row;
@@ -289,7 +290,8 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                 }
                 if (!isfinite(r.r)) continue;
                 // By how much it is the picture's own edge that is gone by: more and more, never at once, or nothing goes downhill there.
-                float trust = withinf(fabsf(r.r) - 1.f, 0.f, 1.f), its = 0.f;
+                const bool dim = !side && AT(g->doubt, place((double)withinf(at.c[1], 0.f, (float)h - 1.f)) * w + place((double)withinf(at.c[0], 0.f, (float)w - 1.f)));
+                float trust = dim ? 1.f : withinf(fabsf(r.r) - 1.f, 0.f, 1.f), its = 0.f;
                 if (trust > 0.f) r.w *= 1.f - trust * (1.f - AT(opens, to));
                 if (trust > 0.f) {
                     float *e = &AT(own_, to);
@@ -306,7 +308,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                 for (int half = 0; half < 2; half++) {
                     // What goes from the cut to an edge of the picture's own is counted from that edge already.
                     Row x = r;
-                    x.w = (half ? trust : 1.f - trust) * r.w;
+                    x.w = (half ? trust : dim ? 0.02f : 1.f - trust) * r.w;
                     if (!(x.w > 0.f) || (half && side)) continue;
                     if (half) { x.r = its; way = out; }
                     o.cost += (double)(x.w * x.r * x.r / (1.f + x.r * x.r / l2));
@@ -606,6 +608,17 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
         AT(line, p) = 1;
         AT(of, p) = (uint32_t)i;
     }
+    SIZED(m, g.doubt, on.n);
+    FILL(g.doubt, 0);
+    if (s->doubt && s->doubt->n && s->cut->w && s->doubt->n == s->cut->w * s->cut->h) {
+        const float *box = s->box, pw = (float)s->cut->w, ph = (float)s->cut->h;
+        for (size_t y = 0; y < g.h; y++) for (size_t x = 0; x < g.w; x++) for (size_t k = 0; k < 9 && !g.doubt.p[y * g.w + x]; k++) {
+            const float u = ((float)x + 0.5f + 2.5f * ((float)(k % 3) - 1.f)) / (float)g.w, v = ((float)y + 0.5f + 2.5f * ((float)(k / 3) - 1.f)) / (float)g.h;
+            const size_t px = place((double)withinf((box[0] + u * (box[2] - box[0])) * pw, 0.f, pw - 1.f)), py = place((double)withinf((box[1] + v * (box[3] - box[1])) * ph, 0.f, ph - 1.f));
+            g.doubt.p[y * g.w + x] = AT(*s->doubt, py * s->cut->w + px);
+        }
+        for (size_t i = 0; i < g.sharp.n; i++) if (AT(g.doubt, g.goal.line.p[i])) g.sharp.p[i] = 0.02f;
+    }
     subject_far(m, line.p, g.w, g.h, threads, &far, &g.near);
     for (size_t i = 0; i < g.near.n; i++) if (g.near.p[i] != UINT32_MAX) g.near.p[i] = AT(of, g.near.p[i]);
     size_t b[4] = {g.w, g.h, 0, 0};
@@ -891,6 +904,10 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
             best.s.n = left;
         }
         shots->open = best.off > 0.007f || (shots->open && open);
+        // Nor is anything made of what still lies badly with it.
+        shots->open |= best.s.n && best.cost > 2.2;
+        // Twice as long as there, or half: then it is not that part but the cut, or another thing.
+        for (size_t i = 0; i < best.s.n; i++) shots->open |= best.s.what[i].kind != SIDE_MOVED && best.s.what[i].kind != SIDE_TURNED && (best.s.by[i] < -0.47f || best.s.by[i] > 0.8f);
         // What would be wrong from the one, and from the other.
         if (shots->open && best.off <= 0.007f && second < many) for (int k = 0; k < 2; k++) {
             const Solved *x = k ? &all[second] : &best;
