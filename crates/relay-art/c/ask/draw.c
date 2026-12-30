@@ -660,6 +660,8 @@ static bool on_fires(Mem *m, const DrawSet *all, const DrawFires *burns, const D
 static Doc *report_of(Mem *m, const All *a, const DrawSaid *said, size_t n, const Times *t, double start, size_t tris, size_t strands, Notes *notes, float blur, const DrawClip *lead, const char *who) {
     const Ask *ask = a->ask;
     DrawSaid all = said_all(said, n);
+    const V3 there[2] = {a->around.lo, a->around.hi};
+    if (a->around.things) all.there = there;
     Doc *o = said_told(m, &all, ask);
     stuff_doc_set(m, o, "render_ms", stuff_doc_real(m, draw_round((float)(shoot_now() - start) * 1e3f, 10.f)));
     stuff_doc_set(m, o, "tris", stuff_doc_whole(m, tris));

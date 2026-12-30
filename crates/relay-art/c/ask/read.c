@@ -354,6 +354,13 @@ static void sheet(Star *s, const Json *v, Ask *a) {
     h.gap = (uint32_t)opts_part(&o, "gap", 0.f, 0.f, 256.f);
     a->has_sheet = true; a->sheet = h;
 }
+/// A colour alone is a name, #rrggbb or three numbers, as it is anywhere else.
+static MatAsk floor_mat(Star *s, const Json *mat, const Json *color) {
+    if (mat || color->kind != JSON_LIST) return ask_mat(s, mat ? mat : color, T(mat ? "floor `mat`" : "floor `color`"));
+    const JsonPair one = {.key = "color", .len = 5, .is = *color};
+    const Json as = {.kind = JSON_OBJECT, .n = 1, .pairs = (JsonPair *)&one};
+    return ask_mat(s, &as, T("floor"));
+}
 static void floor_of(Star *s, const Json *v, FloorAsk *f) {
     if (!v || star_failed(s)) return;
     static const char *const NAMES[] = {"shadow", "mat", "color", "curve", "z"};
@@ -363,7 +370,7 @@ static void floor_of(Star *s, const Json *v, FloorAsk *f) {
     Opts o = opts_of(s, v, T("floor"), NAMES, COUNT(NAMES));
     const Json *m = opts_get(&o, "mat"), *c = opts_get(&o, "color");
     if (m && c) star_fail(s, "floor has `mat` and `color`: a colour alone is color, one with more to it mat={\"color\": .., \"rough\": ..}");
-    if (m || c) { f->kind = FLOOR_SOLID; f->curve = opts_flag(&o, "curve", true); f->mat = ask_mat(s, m ? m : c, T("floor `mat`")); }
+    if (m || c) { f->kind = FLOOR_SOLID; f->curve = opts_flag(&o, "curve", true); f->mat = floor_mat(s, m, c); }
     else { f->kind = FLOOR_SHADOW; f->dark = opts_part(&o, "shadow", 1.f, 0.f, 1.f); }
 }
 /// All that a mood is made of, and over it what is said besides.

@@ -364,6 +364,7 @@ static void stepped(V3s light, V3s color, Floats clear, size_t wide, unsigned st
 }
 Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, bool glow, size_t rows, const Stop *stop, unsigned threads) {
     size_t w = shot->size[0], h = shot->size[1], from = 0, end = 0;
+    double whole_ = 0., own_ = 0.;
     rows = ((rows ? rows : 1) + TILE - 1) / TILE * TILE;
     // What is sampled and not yet done with, and the row it starts at.
     Film raw = film_empty(w), out = film_empty(w);
@@ -399,12 +400,15 @@ Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot,
         ADD(m, out.shade, shade, a, n); ADD(m, out.subject, raw.subject, a, n);
         if (glow) ADD(m, out.glow, raw.glow, a, n);
         if (s->bands) ADD(m, out.color, raw.color, a, n);
+        // On an edge a ray that met nothing brings white: only what is all of the subject says how bright that is.
+        for (size_t i = a; i < a + n; i++) if (AT(raw.subject, i) > .999f) { const V3 c = AT(raw.color, i); own_ += (double)(material_to_srgb(c.c[0]) * .2126f + material_to_srgb(c.c[1]) * .7152f + material_to_srgb(c.c[2]) * .0722f); whole_ += 1.; }
         mem_close(&one);
         out.size[1] = sure;
         size_t keep = sure > MARGIN + from ? sure - MARGIN : from;
         forget(&raw, keep - from);
         from = keep;
     }
+    if (whole_ > 0.) out.own = (float)(own_ / whole_);
     if (s->bands) { stepped(out.light, out.color, out.clear, w, s->bands); out.color = (V3s){0}; }
     for (size_t i = 0; i < raw.spent.n; i++) PUSH(m, out.spent, raw.spent.p[i]);
     out.mean = raw.mean; out.top = raw.top; out.noise = raw.noise; out.worst = raw.worst; out.done = raw.done; out.late = raw.late;

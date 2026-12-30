@@ -37,6 +37,7 @@ DrawSaid said_of(const Film *f, const Print *p, float exposure, size_t bytes, bo
         s.dark += q.c[3] > .5f && mostf(mostf(c[0], c[1]), c[2]) < .035f ? k : 0.f;
         s.bright += leastf(c[0] * .2126f + c[1] * .7152f + c[2] * .0722f, 1.f) * k;
     }
+    s.own = f->own * s.seen;
     return s;
 }
 /// Many pictures as one; the area is where any has something, in the picture's own pixels.
@@ -56,6 +57,7 @@ DrawSaid said_all(const DrawSaid *l, size_t many) {
         s.blown += x->blown;
         s.dark += x->dark;
         s.bright += x->bright;
+        s.own += x->own;
         for (int k = 0; k < 4 && x->placed; k++) s.area[k] = !s.placed ? x->area[k] : k < 2 ? less(s.area[k], x->area[k]) : more(s.area[k], x->area[k]);
         s.placed |= x->placed;
         for (int k = 0; k < 4; k++) { s.cut[k] |= x->cut[k]; s.shade[k] |= x->shade[k]; }
@@ -89,7 +91,9 @@ Doc *said_told(Mem *m, const DrawSaid *s, const Ask *ask) {
     for (size_t i = 0; i < sizeof DARK / sizeof *DARK; i++) dark |= !strcmp(ask->light.preset, DARK[i]);
 #define FIND(...) stuff_doc_add(m, find, stuff_doc_text(m, ask_say(m, __VA_ARGS__)))
     if (s->seen <= 0.f) {
-        if (!s->effect) FIND("the subject is not in the picture: leave out camera from and to, and it is fitted");
+        const V3 *t = s->there;
+        if (!s->effect && t) FIND("the subject is not in the picture: it lies from [%.3g, %.3g, %.3g] to [%.3g, %.3g, %.3g], z up and its front to -y; leave out camera from and to, and it is fitted", (double)t[0].c[0], (double)t[0].c[1], (double)t[0].c[2], (double)t[1].c[0], (double)t[1].c[1], (double)t[1].c[2]);
+        else if (!s->effect) FIND("the subject is not in the picture: leave out camera from and to, and it is fitted");
     } else {
         // What is looked at closely is not all of the subject; and under a sky the ground goes on past the picture on
         // every side: that is a view, not a thing cut off.
@@ -99,8 +103,10 @@ Doc *said_told(Mem *m, const DrawSaid *s, const Ask *ask) {
         if (s->alone) {
             if (blown > 25.) FIND("too bright to read: %s%% of the effect is brighter than a screen, so its colour goes pale and its shape is lost: a lower glow on it", plain(m, blown, false));
         } else if (blown > 4.) FIND("%s%% of the subject is burnt out to white: exposure -0.5, or a lower light power", plain(m, blown, false));
-        float bright = s->bright / s->seen;
-        if (!s->alone && bright < .16f && dark_ <= 50. && !dark) FIND("it is dark (brightness %.2f of 1): exposure +0.7, unless it is made of dark things", (double)bright);
+        const float bright = s->bright / s->seen, own = s->own / s->seen;
+        // A black thing in good light is no dark picture; by the graphics card nothing is known of how dark it is of itself.
+        if (!s->alone && bright < .16f && dark_ <= 50. && !dark && own > 0.f) { if (bright < own * .7f) FIND("it is dark (brightness %.2f of 1, its own colours %.2f): exposure +0.7", (double)bright, (double)own); }
+        else if (!s->alone && bright < .16f && dark_ <= 50. && !dark) FIND("it is dark (brightness %.2f of 1): exposure +0.7, unless it is made of dark things", (double)bright);
         if (!s->alone && dark_ > 50. && !dark) {
             // Black from edge to edge is the inside of it more often than the night.
             if (dark_ > 99. && coverage > 99.) FIND("all of the picture is black: the camera may stand inside the subject; leave out camera from and to, and it is fitted");

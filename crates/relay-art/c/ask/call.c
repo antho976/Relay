@@ -437,6 +437,13 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
     }
 }
 /// What an ask says of materials, laid over what they are: `"*"` first, then each by its name.
+/// A stuff that nothing is known of is drawn plain and grey, which looks as if it had been meant.
+static void unknown(Reader *r, const char *of, const char *like) {
+    if (!like || look_knows(r->m, like)) return;
+    const char *t = ask_say(r->m, "%s: nothing is known of \"%s\", so it is drawn plain and grey: say a colour, or a stuff such as oak, steel, leather or concrete", of, like);
+    for (size_t i = 0; i < r->told.n; i++) if (!strcmp(r->told.p[i], t)) return;
+    PUSH(r->m, r->told, t);
+}
 static bool dress(Reader *r, LookMats *mats, const NamedMats *says, Flags *used) {
     LookFrom from = {r, picture, tile};
     for (int pass = 0; pass < 2; pass++) for (size_t i = 0; i < says->n; i++) {
@@ -447,6 +454,7 @@ static bool dress(Reader *r, LookMats *mats, const NamedMats *says, Flags *used)
             LookMat was = mats->p[k];
             if (pass && strcmp(was.mat.name, s->name)) continue;
             if (!look_onto(r->m, &s->mat, &was, &from, &mats->p[k], &why)) return fail(r, why);
+            unknown(r, s->name, s->mat.like);
             AT(*used, i) = true;
         }
     }
@@ -600,12 +608,16 @@ bool ask_paired(Mem *m, const void *with, size_t n, const float part[4], const P
 bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *png, size_t size[2], const char **why) {
     size_t cols = 1, high = 0;
     while (cols < n && cols * cols < n) cols++;
-    size_t wide_ = (SHOWN * 4 / 3) / cols;
+    // Each as large as it is shown alone, as far as what looks at it takes: one of four was half as large, and a sheet of one's own was made instead.
+    size_t wide_ = cols > 2 ? SHOWN * 2 / cols : SHOWN;
     LIST(PlateOf, Plates);
     Plates p = {0};
     LIST(size_t, Sizes);
     Sizes rows = {0};
     for (size_t i = 0; i < n; i++) { PlateOf one; if (!snap_read(m, all[i].p, all[i].n, wide_, threads, &one, why)) return false; PUSH(m, p, one); }
+    size_t widest = 1;
+    for (size_t i = 0; i < n; i++) if (p.p[i].w > widest) widest = p.p[i].w;
+    if (widest < wide_) wide_ = widest;
     for (size_t i = 0; i < n; i++) { if (i % cols == 0) PUSH(m, rows, 4); if (p.p[i].h + 4 > rows.p[rows.n - 1]) rows.p[rows.n - 1] = p.p[i].h + 4; }
     for (size_t i = 0; i < rows.n; i++) high += rows.p[i];
     size[0] = cols * (wide_ + 4);
@@ -1203,10 +1215,13 @@ static Doc *several(Set *s, Ask *ask, const char *name, const Notes *notes) {
     if (!ask_together(m, views.p, views.n, r->t->threads, &sheet, size, &why)) { fail(r, why); return NULL; }
     const char *see = ask_say(m, ".relay-art/views/%s.render.png", name);
     if (!folder_write(m, r->t->root, see, sheet.p, sheet.n, &why)) { fail(r, why); return NULL; }
+    const char *in = "";
+    for (size_t i = 0; i < ask->cameras.n; i++) in = ask_say(m, "%s%s%s", in, i ? ", " : "", ask->cameras.p[i].name);
     set_text(m, v, "name", name);
-    set(m, v, "pictures", all);
     set_text(m, v, "preview", see);
+    set_text(m, v, "preview_shows", ask_say(m, "all %zu in one picture, by rows: %s", ask->cameras.n, in));
     set(m, v, "tokens", stuff_doc_whole(m, tokens(size)));
+    set(m, v, "pictures", all);
     noted(m, v, notes, NULL);
     return v;
 }
@@ -1297,6 +1312,7 @@ static Doc *render(Reader *r, const Json *req, double asked) {
         was.mat.name = "floor";
         if (a.like && !a.tile && (!strncmp(a.like, "T_", 2) || tile_named(r->recipe, a.like))) { a.tile = a.like; a.like = NULL; }
         if (!look_onto(m, &a, &was, &from, &floor, &why)) { fail(r, why); return NULL; }
+        unknown(r, "floor", a.like);
         material_ready(m, &floor.mat, r->t->threads);
         s.floor = &floor.mat;
     }

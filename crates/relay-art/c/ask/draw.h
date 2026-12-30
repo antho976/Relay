@@ -144,7 +144,7 @@ Mesh draw_paper(Mem *m, float z, V3 mid, float r, V3 back, bool curve);
 // said.c
 /// What is measured of one picture. `area`: where the subject is, the last pixels in it; `cut`, `shade`: the sides (left, top, right, bottom)
 /// it and its shadow are cut by; `alone`: it is effects and nothing else.
-typedef struct { float samples; uint32_t top; float noise, worst; uint32_t worst_at[2]; bool done, late; float seen, all, blown, dark, bright; bool placed; uint32_t area[4]; bool cut[4], shade[4]; size_t bytes; bool alone, effect; } DrawSaid;
+typedef struct { float samples; uint32_t top; float noise, worst; uint32_t worst_at[2]; bool done, late; float seen, all, blown, dark, bright, own; bool placed; uint32_t area[4]; bool cut[4], shade[4]; size_t bytes; bool alone, effect; const V3 *there; } DrawSaid;
 LIST(DrawSaid, DrawSaids);
 DrawSaid said_of(const Film *f, const Print *p, float exposure, size_t bytes, bool alone);
 DrawSaid said_all(const DrawSaid *l, size_t n);
