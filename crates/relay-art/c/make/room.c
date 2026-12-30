@@ -15,6 +15,27 @@ static bool number_in(const char *path, const char *word, uint64_t *out) {
     fclose(f);
     return is;
 }
+MakeKilled make_killed(void) {
+    MakeKilled o = {0};
+    char at[4096] = "", path[4200], line[4000];
+    FILE *f = fopen("/proc/self/cgroup", "rb");
+    while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "0::/", 4)) { line[strcspn(line, "\n")] = 0; snprintf(at, sizeof at, "/sys/fs/cgroup/%s", line + 4); break; }
+    if (f) fclose(f);
+    for (bool first = true; strlen(at) > 15; first = false) {
+        uint64_t n;
+        snprintf(path, sizeof path, "%s/memory.events", at);
+        if (number_in(path, "oom_kill ", &n)) { if (first) o.own = n; o.above = n; o.is = true; }
+        *strrchr(at, '/') = 0;
+    }
+    return o;
+}
+const char *make_ended_by(Mem *m, MakeKilled was, MakeKilled now) {
+    static const char WHO[] = "a kill, a time limit such as `timeout`, or the end of the job or session it ran in";
+    if (!was.is || !now.is) return make_say(m, "By whom is not known here: %s, or a job that ran out of memory", WHO);
+    if (now.own > was.own) return make_say(m, "The kernel had stopped %llu of its job for lack of memory while it ran, for which systemd can end the whole job: a smaller texture size=, fewer at a time, or more room for the job", (unsigned long long)(now.own - was.own));
+    if (now.above > was.above) return make_say(m, "While it ran the kernel stopped %llu for lack of memory, none of them in this job: whether that ended it is not known. Else %s", (unsigned long long)(now.above - was.above), WHO);
+    return make_say(m, "The kernel stopped nothing for lack of memory while it ran, as far as can be read here: %s", WHO);
+}
 size_t make_left(void) {
     uint64_t kb = 0, out;
     if (!number_in("/proc/meminfo", "MemAvailable:", &kb) || kb > SIZE_MAX >> 10) return SIZE_MAX;

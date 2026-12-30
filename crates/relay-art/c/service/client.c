@@ -198,8 +198,10 @@ const char *client_epitaph(Mem *m, const Tree *v) {
     Text g = jot_text(m, gb, false), secs = jot_text(m, jot_get(v, "secs"), false);
     const char *held = gb->kind == JSON_NUMBER ? jot_fmt(m, ", holding %.*s GB", TREE_T(g)) : "";
     bool told = jot_yes(jot_get(v, "told"));
+    Text why = {0};
+    jot_word(jot_get(v, "why"), &why);
     return jot_fmt(m, "%s %s was %s after about %.*s s%s, at: %s. %s", word[0], word[1], told ? "ended" : "killed", TREE_T(secs), held, word[2],
-        told ? "It was told to end (SIGTERM: a kill, a time limit such as `timeout`, or the end of the session it ran in), not stopped for its memory"
+        told ? jot_fmt(m, "It was told to end (SIGTERM). %s", why.n ? jot_word_of(m, why) : make_ended_by(m, (MakeKilled){0}, (MakeKilled){0}))
              : "It was killed: relay-art says so itself when it fails, when `stop` ends it and when it is told to end, so this was a memory limit or a kill -9. A smaller texture size=, or fewer assets in one call, takes less");
 }
 
@@ -255,7 +257,7 @@ Tree *client_call(Client *c, Mem *m, Tree *req, ClientTold *each, void *of, cons
 }
 
 // ---- with no daemon
-struct ClientLocal { Watch w; Service *s; const char *op, *of, *file; double begun; pthread_t told; };
+struct ClientLocal { Watch w; Service *s; const char *op, *of, *file; double begun; MakeKilled killed; pthread_t told; };
 static const char *local_now(void *of, Mem *m) { ClientLocal *l = of; const char *n = service_now(l->s, m, NULL); return n ? n : "at work"; }
 static Tree *local_word(Mem *m, const ClientLocal *l, uint64_t secs) {
     Tree *v = jot_object(m);
@@ -291,6 +293,7 @@ static void *local_told(void *of) {
     Tree *v = local_word(&m, l, (uint64_t)(service_clock() - l->begun));
     jot_set(&m, v, "now", jot_words(&m, jot_t(local_now(l, &m))));
     jot_set(&m, v, "told", jot_bool(&m, true));
+    jot_set(&m, v, "why", jot_words(&m, jot_t(make_ended_by(&m, l->killed, make_killed()))));
     fprintf(stderr, "relay-art: %s\n", client_epitaph(&m, v));
     unlink(l->file);
     service_over(l->s, NULL, NULL);
@@ -303,7 +306,7 @@ ClientLocal *client_local(Mem *m, Service *s, const char *root, const Tree *req)
     size_t cap = 0;
     ClientLocal *l = mem_grow(m, NULL, &cap, 1, sizeof *l);
     const char *dir = jot_fmt(m, "%s/.relay-art", root), *of = service_file_of(req);
-    *l = (ClientLocal){.s = s, .op = jot_word_of(m, t), .of = of ? jot_word_of(m, jot_t(of)) : "", .file = jot_fmt(m, "%s/now.%d.json", dir, (int)getpid()), .begun = service_clock()};
+    *l = (ClientLocal){.s = s, .op = jot_word_of(m, t), .of = of ? jot_word_of(m, jot_t(of)) : "", .file = jot_fmt(m, "%s/now.%d.json", dir, (int)getpid()), .begun = service_clock(), .killed = make_killed()};
     DIR *d = opendir(dir);
     for (struct dirent *e; d && (e = readdir(d));) {
         // now.<pid>.json of a program that is no more.

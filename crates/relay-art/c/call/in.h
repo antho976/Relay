@@ -47,6 +47,7 @@ static inline uint32_t count_both(Bound *b, const char *n, uint32_t or, uint32_t
 static inline bool flag(Bound *b, const char *n, bool or) { bound_bool(b->s, b, n, &or); return or; }
 static inline Text text(Bound *b, const char *n, const char *or) { Text t = recipe_words(or); bound_text(b->s, b, n, &t); return t; }
 static inline D3 three(Bound *b, const char *n, D3 or) { bound_nums(b->s, b, n, or.c, 3); return or; }
+RRealOpt call_own_sharp(Bound *b);                              // `sharp=` of one part
 static inline RRealOpt maybe(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, real(b, n, 0.)} : (RRealOpt){0}; }
 static inline RTextOpt maybe_text(Bound *b, const char *n) { return has(b, n) ? (RTextOpt){true, text(b, n, "")} : (RTextOpt){0}; }
 Ids call_ints(Bound *b, const char *n);

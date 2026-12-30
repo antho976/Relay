@@ -15,7 +15,7 @@ a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(
 solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, upright=False, fine)   seen="front" (its face to -Y) "back" "left" "right" "top": places
   are (x right, y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle); without seen: (x, y, z). seen="photo:1": a photo's own
   pixels, art_spec("photo"). tilt: degrees the camera looked down, with upright=True, or depth 0 leans with the view: then it is the thing's middle plane.
-  fine: metres between its points; left out it suits the narrowest stroke, down to a 1300th of the size.
+  fine: metres between its points; left out it suits the narrowest stroke, down to a 1300th of the size. A line's foot needs a sixth of its width, or has teeth.
 Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock, a whole animal or head (art_spec("forms")); to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
   .ball(at, r or (rx, ry, rz), rot)
   .limb([(x, y, z, r[, r2[, turn]]), ..], up, strands=0, deep)   a bent bar, r its half width as you see it, r2 in depth; strands=9: rope, root, muscle fibre

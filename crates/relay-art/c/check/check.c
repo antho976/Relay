@@ -3,6 +3,7 @@
 #include "check/check.h"
 #include "forge/forge.h"
 #include "probe/probe.h"
+#include "solid/rim.h"
 #include <float.h>
 
 #define WIND "mark:wind"
@@ -249,6 +250,16 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
     // Of all the numbers there are, some of no part of the recipe: those take a place among the three too.
     Ids many = {0};
     for (size_t i = 0; part && i < part->u32.n; i++) { while (many.n <= part->u32.p[i]) PUSH(m, many, 0); many.p[part->u32.p[i]]++; }
+    // Beads set in a loop are one line of the recipe: together they may be the costliest, each by itself never is.
+    Ids like = {0};
+    for (size_t i = 0; i < many.n; i++) PUSH(m, like, many.p[i] != 0);
+    for (size_t i = 0; i < n && i < many.n; i++) for (size_t k = 0; many.p[i] && k < i; k++) {
+        const RPart *a = &recipe->parts.p[i], *b = &recipe->parts.p[k];
+        if (!many.p[k] || a->span.line != b->span.line || a->shape.is != b->shape.is) continue;
+        many.p[k] += many.p[i];
+        many.p[i] = 0;
+        like.p[k]++;
+    }
     Bytes said = {0};
     for (int k = 0; k < 3; k++) {
         size_t p = SIZE_MAX;
@@ -261,12 +272,12 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         const RShape *s = &is->shape;
         const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
-        if (!how) { uint64_t t = c * budget / (faces ? faces : 1); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
-        const char *one = jot_fmt(m, "%s%s at line %u, %llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
+        if (!how) { uint64_t t = c * budget / (faces ? faces : 1) / AT(like, p); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > (AT(like, p) > 1 ? 20u : 100u) ? t : AT(like, p) > 1 ? 20u : 100u)); }
+        const char *one = jot_fmt(m, "%s%s%s at line %u, %llu (%s)", said.n ? "; " : "", AT(like, p) > 1 ? jot_fmt(m, "%u times ", AT(like, p)) : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));
     }
     bytes_put(m, &said, "", 1);
-    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : "nothing here is sculpted, so done(tris=) has no say; ");
+    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : jot_fmt(m, "done(tris=%llu) thins all of it alike; ", (unsigned long long)budget));
 }
 
 // ---- pictures
@@ -435,6 +446,202 @@ static bool was_cut(const RShape *s) {
     return false;
 }
 
+/// The lathe a part is, moved and rounded since or not, whose outline neither ends on the axis nor where it began: one looks in at the end, and nothing can be cut out of it.
+static const RShapeLathe *left_open(const RShape *s) {
+    for (; s && s->is == R_SHAPE_SOLID; s = recipe_under(s)) if (s->solid->is == SOLID_THICKEN || s->solid->is == SOLID_MIX || s->solid->is == SOLID_SCULPT || s->solid->is == SOLID_FEWER) return NULL;
+    if (!s || s->is != R_SHAPE_LATHE || s->lathe.prof.n < 2) return NULL;
+    const D2 a = s->lathe.prof.p[0], z = s->lathe.prof.p[s->lathe.prof.n - 1];
+    return (a.c[0] < 1e-6 && z.c[0] < 1e-6) || hypot(a.c[0] - z.c[0], a.c[1] - z.c[1]) < 1e-9 ? NULL : &s->lathe;
+}
+/// The sheet in it whose rim came out narrowest for what was asked: `fits`, how wide it is.
+static const RShapeSheet *narrowed(const RShape *s, double *fits) {
+    const RShapeSheet *worst = NULL;
+    double by = 0.;
+    for (; s; s = recipe_under(s)) {
+        for (size_t i = 0; s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MIX && i < s->solid->mix.with.n; i++) {
+            double one = 0.;
+            const RShapeSheet *o = narrowed(&s->solid->mix.with.p[i], &one);
+            if (o && (!worst || one / o->bev < by)) { worst = o; *fits = one; by = one / o->bev; }
+        }
+        if (s->is != R_SHAPE_SHEET || s->sheet.bev == 0.0015 || !(s->sheet.bev > 0.)) continue;
+        D2 at;
+        const double one = solid_sheet_rim(s->sheet.outer, s->sheet.holes.p, s->sheet.holes.n, s->sheet.t, s->sheet.bev, &at);
+        if (one < 0. || one >= least(s->sheet.bev, s->sheet.t * 0.49) * .999) continue;
+        if (!worst || one / s->sheet.bev < by) { worst = &s->sheet; *fits = one; by = one / s->sheet.bev; }
+    }
+    return worst;
+}
+/// Whether it was made dense to be bent, and never thinned again.
+static bool still_dense(const RShape *s) {
+    for (; s && s->is == R_SHAPE_SOLID;) {
+        const RSolid *o = s->solid;
+        if (o->is == SOLID_FEWER || o->is == SOLID_SCULPT) return false;
+        if (o->is == SOLID_DENSE) return true;
+        s = o->is == SOLID_MODEL && o->model->is == OP_LATTICE ? &o->model->lattice.of : recipe_under(s);
+    }
+    return false;
+}
+/// Of what was made dense: the part that has the most triangles its form does not need, measured by thinning it. `error`: how far off that may be.
+static void tell_dense(Told *t, const Data *part) {
+    enum { FEW = 2000, MANY = 200000 };
+    const RAssetRecipe *r = t->recipe;
+    size_t worst = SIZE_MAX, had = 0, left = 0;
+    double error = 0.;
+    for (size_t i = 0; i < r->parts.n; i++) {
+        if (!still_dense(&r->parts.p[i].shape)) continue;
+        Mem own;
+        mem_open(&own);
+        Flags is = {0};
+        size_t n = 0;
+        for (size_t f = 0; f < part->u32.n; f++) { PUSH(&own, is, part->u32.p[f] == i); n += part->u32.p[f] == i; }
+        if (n > FEW && n < MANY) {
+            Mesh one = mesh_keep(&own, t->of, is), few;
+            one.layers.n = 0;                               // its form alone
+            one = mesh_weld(&own, &one, 1e-6f, 1);
+            Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
+            mesh_box(&one, &box);
+            // As far off as nobody sees: a two-thousandth of it, half a millimetre at most.
+            const double by = least((double)len(sub(box.hi, box.lo)) / 2000., .0005);
+            if (!solid_fewer(&own, &one, 0, (float)by, &few) && faces_of(&few) * 2 < n && n - faces_of(&few) > had - left) { worst = i; had = n; left = faces_of(&few); error = by; }
+        }
+        mem_close(&own);
+    }
+    size_t face = SIZE_MAX;
+    for (size_t f = part->u32.n; f--;) if (part->u32.p[f] == worst) face = f;
+    if (face == SIZE_MAX) return;
+    // Two digits are enough to type.
+    const double digit = pow(10., floor(log10(error)) - 1.), said = floor(error / digit) * digit;
+    tell(t, "dense", false, jot_fmt(t->m, "%zu triangles where some %zu have the same form: dense() was for the bending, and most of what it made lies flat again", had, left), jot_fmt(t->m, ".fewer(error=%.2g) after the last bend", said), face);
+}
+/// What is wrong with how its parts were made, and the mesh alone does not say: each once, of the first part that has it.
+/// The clay of a shape, under whatever was done to it; NULL: none.
+static const RClay *clay_of(const RShape *s) {
+    for (; s && s->is == R_SHAPE_SOLID; s = recipe_under(s)) if (s->solid->is == SOLID_MODEL && s->solid->model->is == R_OP_CLAY) return &s->solid->model->clay;
+    return NULL;
+}
+/// Lines drawn on clay whose points lie too far apart for them: their feet come out toothed, a tooth a point. Three points and more go to half a line.
+static void tell_toothed(Told *t, const Data *part) {
+    const RAssetRecipe *r = t->recipe;
+    for (size_t i = 0; i < r->parts.n; i++) {
+        const RClay *c = clay_of(&r->parts.p[i].shape);
+        if (!c || !(c->fine > 0.)) continue;
+        double least_ = 1e9;
+        for (size_t k = 0; k < c->steps.n; k++) { const RClayStep *s = &c->steps.p[k]; if (s->is == CLAY_IS_DRAW && s->wide.is && s->wide.v.c[0] > 0.) least_ = least(least_, least(s->wide.v.c[0], s->wide.v.c[1])); }
+        if (!(least_ < c->fine * 3.)) continue;
+        size_t face = SIZE_MAX;
+        for (size_t f = part->u32.n; f--;) if (part->u32.p[f] == i) face = f;
+        if (face == SIZE_MAX) continue;
+        tell(t, "toothed", false, jot_fmt(t->m, "a line %s m wide is drawn on clay with points %s m apart: too few for its foot, which comes out toothed", jot_r64(t->m, least_), jot_r64(t->m, c->fine)),
+            jot_fmt(t->m, "fine=%.1g; or fine relief as height= of a layer of tex", least_ / 6.), face);
+        return;
+    }
+}
+/// Glass or a drink that hardly any light comes through: as wide as it is on the whole, it has its colour many times over. A body's middle way through is
+/// four times its room by its skin, of a bottle's wall twice the wall.
+static const RStuff *stuff_of(const RAssetRecipe *r, size_t part) { for (size_t k = r->stuffs.n; k--;) if (recipe_alike(r->stuffs.p[k].name, r->parts.p[part].mat)) return &r->stuffs.p[k]; return NULL; }
+static void tell_dark(Told *t, const Data *part) {
+    const RAssetRecipe *r = t->recipe;
+    for (size_t i = 0; i < r->parts.n; i++) {
+        const RStuff *s = stuff_of(r, i);
+        if (!s || !(s->glass > .5) || !s->color.is || !s->depth.is || !(s->depth.v > 0.)) continue;
+        double room = 0., skin = 0.;
+        size_t face = SIZE_MAX;
+        for (size_t f = 0; f < part->u32.n; f++) {
+            if (part->u32.p[f] != i) continue;
+            const V3 a = AT(t->of->at, AT(t->of->corners, f * 3)), b = AT(t->of->at, AT(t->of->corners, f * 3 + 1)), c = AT(t->of->at, AT(t->of->corners, f * 3 + 2)), n = cross(sub(b, a), sub(c, a));
+            room += (double)dot(a, n) / 6.;
+            skin += (double)len(n) / 2.;
+            if (face == SIZE_MAX) face = f;
+        }
+        if (face == SIZE_MAX || !(room > 0.) || !(skin > 0.)) continue;
+        const double wide_ = 4. * room / skin, c = most(s->color.v.c[0], most(s->color.v.c[1], s->color.v.c[2]));
+        const double left = pow(within(c, .001, 1.), wide_ / s->depth.v);
+        if (left > .12) continue;
+        tell(t, "dark", false, jot_fmt(t->m, "%.*s lets %.1f%% of the light through: it has its colour after depth=%s m and is some %.2g m thick", (int)s->name.n, s->name.p, left * 100., jot_r64(t->m, s->depth.v), wide_),
+            jot_fmt(t->m, "depth=%.2g shows the colour itself; or a brighter one", wide_), face);
+        return;
+    }
+}
+/// A drink that does not fill its glass: where air is left between them one sees a dark fleck, or a core smaller than the bottle. Within the wall by a hair it is well.
+static void tell_gap(Told *t, const Data *part) {
+    const RAssetRecipe *r = t->recipe;
+    const float NEAR = .0015f;
+    Tri3s wall = {0};
+    Flags drink = {0};
+    bool any = false;
+    for (size_t i = 0; i < r->parts.n; i++) {
+        const RStuff *s = stuff_of(r, i);
+        const bool clear = s && s->glass > .3, thin = clear && s->ior.is && s->ior.v > 1.2 && s->ior.v < 1.45;
+        PUSH(t->m, drink, thin ? 1 : clear ? 2 : 0);
+        any |= thin;
+    }
+    if (!any) return;
+#define POINT(f, k) AT(t->of->at, AT(t->of->corners, (f) * 3 + (k)))
+    for (size_t f = 0; f < part->u32.n; f++) if (part->u32.p[f] < drink.n && AT(drink, part->u32.p[f]) == 2) { const Tri3 one = {{POINT(f, 0), POINT(f, 1), POINT(f, 2)}}; PUSH(t->m, wall, one); }
+    if (!wall.n) return;
+    const Bvh tree = bvh_new(t->m, wall, 1);
+    for (size_t i = 0; i < r->parts.n; i++) {
+        if (AT(drink, i) != 1) continue;
+        double in = 0., out = 0.;
+        float worst = 0.f;
+        size_t face = SIZE_MAX;
+        for (size_t f = 0; f < part->u32.n; f++) {
+            if (part->u32.p[f] != i) continue;
+            const V3 a = POINT(f, 0), b = POINT(f, 1), c = POINT(f, 2), way = cross(sub(b, a), sub(c, a));
+            const double wide_ = (double)len(way) / 8.;
+            for (int k = 0; k < 4 && wide_ > 0.; k++) {
+                const V3 p = k == 3 ? mul(add(add(a, b), c), 1.f / 3.f) : mul(add(k ? b : a, k == 1 ? c : k ? a : b), .5f);
+                Near n;
+                if (!probe_near(&tree, p, NEAR, NULL, NULL, &n)) continue;
+                const Tri3 *w = &AT(tree.tris, n.tri);
+                const V3 off = sub(p, n.at);
+                if (dot(off, cross(sub(w->p[1], w->p[0]), sub(w->p[2], w->p[0]))) <= 0.f) { in += wide_; continue; }
+                // Its flat top meets the wall at its rim, and is no side of it.
+                if (-dot(off, way) < .5f * n.d * len(way)) continue;
+                out += wide_;
+                if (n.d > worst) { worst = n.d; face = f; }
+            }
+        }
+        if (face == SIZE_MAX || worst < 2e-5f || out < .03 * (in + out)) continue;
+        const Text name = r->parts.p[i].mat;
+        tell(t, "gap", false, jot_fmt(t->m, "%.*s stands off the glass round it by up to %s mm, over %.0f%% of its side: air between them shows as dark flecks, or as a core smaller than the bottle", (int)name.n, name.p, jot_fix(t->m, (double)worst * 1e3, 2), out / (in + out) * 100.),
+            jot_fmt(t->m, "%s mm wider, so that its side ends within the wall, with as many rows and seg= as the wall", jot_fix(t->m, (double)worst * 1e3 + .2, 1)), face);
+        return;
+    }
+#undef POINT
+}
+static void made_so(Told *t, const Data *part) {
+    const RAssetRecipe *r = t->recipe;
+    size_t open = 0, tight = 0, of_open = SIZE_MAX, of_tight = SIZE_MAX;
+    const RShapeLathe *lathe = NULL;
+    const RShapeSheet *sheet = NULL;
+    double fits = 0.;
+    for (size_t i = 0; i < r->parts.n; i++) {
+        const RPart *p = &r->parts.p[i];
+        bool both = false;
+        for (size_t k = 0; k < r->stuffs.n; k++) both |= recipe_alike(r->stuffs.p[k].name, p->mat) && r->stuffs.p[k].two_sided.is && r->stuffs.p[k].two_sided.v;
+        const RShapeLathe *l = both ? NULL : left_open(&p->shape);
+        if (l && !open++) { lathe = l; of_open = i; }
+        double one = 0.;
+        const RShapeSheet *s = narrowed(&p->shape, &one);
+        if (s && !tight++) { sheet = s; of_tight = i; fits = one; }
+    }
+    size_t face[2] = {SIZE_MAX, SIZE_MAX};
+    for (size_t f = part->u32.n; f--;) { if (part->u32.p[f] == of_open) face[0] = f; if (part->u32.p[f] == of_tight) face[1] = f; }
+    if (lathe && face[0] != SIZE_MAX) {
+        const D2 a = lathe->prof.p[0], z = lathe->prof.p[lathe->prof.n - 1];
+        tell(t, "unclosed", false, jot_fmt(t->m, "a lathe is not closed: its outline begins at [%s, %s] and ends at [%s, %s]%s", jot_r64(t->m, a.c[0]), jot_r64(t->m, a.c[1]), jot_r64(t->m, z.c[0]), jot_r64(t->m, z.c[1]), open > 1 ? jot_fmt(t->m, "; so are %zu more", open - 1) : ""),
+            "begin and end at r = 0, or a ring on the point it began; a thin wall: .thicken(t), or material(two_sided=True). Fine as it is where both ends lie inside another part", face[0]);
+    }
+    if (sheet && face[1] != SIZE_MAX)
+        tell(t, "bev", false, jot_fmt(t->m, "a sheet's bev=%s does not fit its narrowest place, so its rim is rounded by %s%s", jot_r64(t->m, sheet->bev), jot_r64(t->m, round(fits * 1e6) / 1e6), tight > 1 ? jot_fmt(t->m, "; %zu more are like it", tight - 1) : ""),
+            "a smaller bev=, or more room between its holes and its outline", face[1]);
+    tell_dense(t, part);
+    tell_toothed(t, part);
+    tell_dark(t, part);
+    tell_gap(t, part);
+}
+
 CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const CheckRules *rules, unsigned threads) {
     enum { OUTDOORS = 1500000, GROWN = 400000 };
     const Mesh *of = &b->mesh;
@@ -502,7 +709,14 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     // Faces: degenerate, flipped, inside out, open where it must be closed. Of the flat ones the part that has the most is named, not the first that has one.
     size_t flats = 0;
     Ids flat = {0};
-    for (size_t f = 0; f < faces; f++) if (len(face_way(of, f)) < 1e-10f) PUSH(m, flat, (uint32_t)f);
+    for (size_t f = 0; f < faces; f++) {
+        const float wide = len(face_way(of, f));
+        if (wide >= 1e-10f) continue;
+        // A corner's facet a hundredth of a millimetre across is small, and has a way it faces: a sliver has none.
+        float side = 0.f;
+        for (size_t k = 0; k < 3; k++) { const V3 e = sub(AT(of->at, AT(of->corners, f * 3 + (k + 1) % 3)), AT(of->at, AT(of->corners, f * 3 + k))); side = mostf(side, dot(e, e)); }
+        if (wide < 1e-12f || wide < .1f * side) PUSH(m, flat, (uint32_t)f);
+    }
     flats = flat.n;
     // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
     if (flats && (!scenic || flats * 1000 > faces)) {
@@ -591,6 +805,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             PUSH(m, t.out, one);
         }
     }
+    if (recipe && !recipe->itself && layer_of(of, "part", OF_U32)) made_so(&t, layer_of(of, "part", OF_U32));
     // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
     bool ready = recipe && recipe->itself, itself = ready || !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = !looked && (rules->has_close ? rules->close : !scenic && (sculpted || b->painted));
     for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);

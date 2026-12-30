@@ -281,10 +281,14 @@ static void *told_to_end(void *of) {
     Server *v = of;
     sigset_t set;
     int which = 0;
+    const MakeKilled was = make_killed();
     sigemptyset(&set);
     sigaddset(&set, SIGTERM);
     while (sigwait(&set, &which)) { }
-    service_because(v->s, "the machine told the daemon to end (SIGTERM: a kill, a time limit, or the end of the session it runs in)");
+    Mem m;
+    mem_open(&m);
+    service_because(v->s, jot_fmt(&m, "the machine told the daemon to end (SIGTERM). %s", make_ended_by(&m, was, make_killed())));
+    mem_close(&m);
     unfound(v);
     quit(v);
 }

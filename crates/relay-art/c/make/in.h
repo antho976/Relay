@@ -20,6 +20,12 @@ const char *make_say(Mem *m, const char *how, ...) __attribute__((format(printf,
 // ---- room.c: how much memory there is, and turns at what takes much of it
 enum { MAKE_AT_ONCE = 64 };
 typedef struct { pthread_mutex_t lock; pthread_cond_t free; struct { const void *who; size_t bytes; } at[MAKE_AT_ONCE]; } MakeTurns;
+/// How many processes the kernel has stopped for lack of memory (`oom_kill` in memory.events): in the group this runs in, and in the widest one round it
+/// that can be read. `is`: there is such a count.
+typedef struct { bool is; uint64_t own, above; } MakeKilled;
+MakeKilled make_killed(void);
+/// What is known of a SIGTERM, and no more: the kernel stops one process, and systemd then ends the whole job with that signal.
+const char *make_ended_by(Mem *m, MakeKilled was, MakeKilled now);
 size_t make_left(void);                  // bytes this program may still take; SIZE_MAX where nothing says so
 void make_turns(MakeTurns *t);
 void make_turns_done(MakeTurns *t);

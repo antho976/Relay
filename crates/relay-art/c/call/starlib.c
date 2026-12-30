@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "call/in.h"
 #include "call/fish.h"
+#include "solid/rim.h"
 
 const Param call_OPTIONS[2] = {{"args", P_REST}, {"kwargs", P_WORDS}};
 
@@ -99,6 +100,13 @@ static bool same_asset(Val a, Val b) { const Handle *x = held(a, &call_ASSET), *
 static bool hash_asset(Val v, uint64_t *h) { *h = call_seed(((const Handle *)v.host->of)->name); return true; }
 RAssetRecipe *call_asset(Star *s, Val self) { const Handle *h = held(self, &call_ASSET); if (!h) give_up("a call of an asset on what is none"); return &AT(store(s)->recipe.assets, h->index); }
 
+RRealOpt call_own_sharp(Bound *b) {
+    Star *s = b->s;
+    if (!star_has(b, "sharp")) return (RRealOpt){0};
+    const double x = real(b, "sharp", 50.);
+    if (!BAD && !among(x, 1., 180.)) star_fail(s, "add() `sharp` is degrees, 1 to 180: this part's edges that turn by more stay sharp; not %g", x);
+    return (RRealOpt){true, x};
+}
 bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, RUv usual) {
     RPart p = {.shape = shape, .mat = mat, .xf = xf, .uv = usual, .uvscale = 1., .offset = true};
     Text grain = star_has(b, "grain") ? text(b, "grain", "x") : T("x");
@@ -114,6 +122,7 @@ bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, R
     if (star_has(b, "uvscale")) p.uvscale = real(b, "uvscale", 1.);
     if (star_has(b, "wear_all")) p.wear_all = real(b, "wear_all", 0.);
     if (star_has(b, "offset")) p.offset = flag(b, "offset", true);
+    if (!strcmp(b->fname, "add") && star_has(b, "sharp")) p.sharp = call_own_sharp(b);
     p.span = here(s);
     if (BAD) return false;
     RAssetRecipe *a = call_asset(s, self);
@@ -177,6 +186,11 @@ RShape call_sheet(Bound *b) {
     if (o.t <= 0.) star_fail(s, "sheet() `t` should be above zero, is %g", o.t);
     o.bev = most(real(b, "bev", 0.0015), 0.);
     o.seg = count(b, "seg", 2, 1);
+    if (!BAD) {
+        // Its faces have to close: said here, where the line is, not by whatever cuts it later.
+        D2 at = {{0., 0.}};
+        if (solid_sheet_rim(o.outer, o.holes.p, o.holes.n, o.t, 0., &at) < 0.) star_fail(s, "sheet(): its outline crosses itself or a hole near [%g, %g], so its faces cannot close: draw the outline round once without crossing, holes wholly inside it and apart", at.c[0], at.c[1]);
+    }
     return (RShape){.is = SHAPE_SHEET, .sheet = o};
 }
 RShape call_lathe(Bound *b) {
@@ -304,7 +318,7 @@ CALL(do_add) {
     UNUSED_;
     int whole_ = call_added(s, self, a);          // a kit of the world or of a room puts its own parts there
     if (whole_) return whole_ > 0 ? self : WRONG_;
-    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale");
+    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale", "sharp");
     RShape shape = call_shape(s, got(&b, "shape"), "add() `shape`");
     Xf xf = call_place(&b);
     if (BAD) return WRONG_;
@@ -532,10 +546,9 @@ CALL(do_done) {
     // Whether a file is so fine that it is thinned is known once it is read (make/own.c), and said then.
     bool filed = false;
     for (size_t i = 0; i < to->parts.n; i++) filed |= recipe_filed(&to->parts.p[i].shape);
-    if (d.tris.is && !fine && !filed && !ground) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
+    if (d.tris.is && !fine && !filed && !ground && grown) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
         grown && tree ? "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away"
-        : grown ? "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part"
-        : "leave tris= out: a prop keeps what its solids are made with; .fewer(tris=) thins one solid, done(lods=\"auto\") makes sparser ones for far away (ground says it to world.terrain(tris=))");
+        : "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part");
     if (to->used.n && to->texture) {
         RField by = to->used.p[0];
         for (size_t i = 1; i < to->used.n; i++) { RFields f = {0}; ADD(f, by); ADD(f, to->used.p[i]); by = (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, f}}; }

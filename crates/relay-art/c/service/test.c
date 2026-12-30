@@ -9,6 +9,7 @@
 //   test trim <n>        a folder of n files kept within a size
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
+//   test glass 1         glass painted clear and not, a part's own hard edges, a drink too dark, parts summed
 //   test torn <n>        where one sees into a thing is the first place of its faults view
 //   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
@@ -40,6 +41,7 @@
 // run: adopts 1
 // run: clay 2
 // run: torn 2
+// run: glass 1
 // run: both 2
 // run: own 2
 // run: own 5
@@ -1124,6 +1126,64 @@ static void clay(unsigned threads) {
     mem_close(&m);
     puts("clay: told of its triangles where they are few");
 }
+/// Glass whose clearness is painted, a part with its own hard edges, detail baked on beside another part, and what an asset is made of, summed.
+static void glass(void) {
+    static const char IS[] =
+        "a = Asset(\"SM_Jar\")\na.add(solid.lathe([(0, 0), (.03, 0), (.03, .06), (.027, .06), (.027, .003), (0, .003)], seg=24), \"Glass\")\n"
+        "a.texture({\"Glass\": [tex.layer(color=\"#e8f4ee\", rough=.04), tex.layer(color=\"#8a7a5c\", rough=.9, clear=0, mask=tex.axis(\"z\").step(.03, .029))]}, size=64, grain=0)\na.done(collide=\"none\")\n"
+        "p = Asset(\"SM_Plain\")\np.add(solid.ball(.03), \"Glass\")\np.texture({\"Glass\": [tex.layer(color=\"#e8f4ee\", rough=.04)]}, size=64, grain=0)\np.done(collide=\"none\")\n"
+        "h = Asset(\"SM_High\")\nh.add(solid.box((.06, .06, .06)), \"White\")\nh.add(solid.box((.02, .02, .02), at=(.041, 0, 0)), \"Red\")\n"
+        "h.texture({\"White\": [tex.layer(color=\"#ffffff\")], \"Red\": [tex.layer(color=\"#c00000\")]}, size=64, grain=0, cage=.02, high=[(solid.box((.061, .061, .061)), \"White\")])\nh.done(collide=\"none\")\n"
+        "def gem(name, own):\n    g = Asset(name)\n    b = solid.lathe([(0, 0), (.02, .02), (0, .026)], seg=8)\n    if own: g.add(b, \"Gem\", sharp=10)\n    else: g.add(b, \"Gem\")\n    g.done(collide=\"none\", sharp=80)\n"
+        "gem(\"SM_Soft\", False)\ngem(\"SM_Hard\", True)\n"
+        "d = Asset(\"SM_Dark\")\nd.add(solid.cyl(r=.05, h=.1), \"Wine\")\nd.done(collide=\"none\")\nmaterial(\"Wine\", glass=1, color=\"#96101c\", depth=.02)\nmaterial(\"Glass\", glass=1)\nmaterial(\"Thin\", glass=.95, ior=1.34, color=\"#d060c0\", depth=.1)\n"
+        "def cup(name, r):\n    c = Asset(name)\n    c.add(solid.lathe([(0, 0), (.03, 0), (.03, .06), (.027, .06), (.027, .003), (0, .003)], seg=48), \"Glass\")\n    c.add(solid.cyl(r=r, h=.03, at=(0, 0, .0178), seg=48), \"Thin\")\n    c.done(collide=\"none\")\n"
+        "cup(\"SM_Apart\", .0264)\ncup(\"SM_Full\", .0272)\n"
+        "m = Asset(\"SM_Many\")\nfor i in range(6): m.add(solid.ball(.01, at=(i * .02, 0, 0), seg=32), \"Red\")\nm.done(collide=\"none\", tris=1200)\n"
+        "e = Asset(\"SM_Rim\")\ne.add(solid.sheet([(0, 0), (.05, 0), (.05, .02), (.042, .03), (0, .03)], [[(.035 + .004 * cos(k * pi / 12), .015 + .004 * sin(k * pi / 12)) for k in range(24)]], .002).bevel(.0004), \"Red\")\ne.done(collide=\"none\")\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 24});
+    put(fmt3(&m, root, "jar.star"), IS, sizeof IS - 1);
+    adopting(v, &m, root, "\"op\":\"export\",\"recipe\":\"jar.star\",\"dir\":\"out\"", NULL);
+    static const char *const OF[] = {"out/SM_Jar.glb", "out/SM_Plain.glb", "out/SM_High.glb", "out/SM_Soft.glb", "out/SM_Hard.glb"};
+    size_t points[5] = {0};
+    for (int i = 0; i < 5; i++) {
+        Bytes b = {0};
+        Wrong w;
+        Glb g;
+        if (!file_load(&m, fmt3(&m, root, OF[i]), 1 << 24, &b, &w) || !glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w)) SAY("%s: %s\n", OF[i], w.why);
+        const Json *see = json_get(json_get(json_get(json_at(json_get(&g.json, "materials"), 0), "extensions"), "KHR_materials_transmission"), "transmissionTexture");
+        if ((see->kind == JSON_OBJECT) != !i) SAY("%s: a picture of its clearness: %s\n", OF[i], i ? "one" : "none");
+        // How many ways its corners face: a gem with edges of its own has one for each side of it.
+        uint64_t many = 0;
+        (void)json_u64(json_get(json_at(json_get(&g.json, "accessors"), 0), "count"), &many);
+        points[i] = (size_t)many;
+    }
+    if (!(points[4] > points[3])) SAY("a part's own hard edges are not: %zu points, %zu without\n", points[4], points[3]);
+    // The red one beside it stays red, however far out the rays of the finer white one begin.
+    const Tree *a = adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"jar.star\"", NULL);
+    const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+    if (!strstr(said, "Wine lets ")) SAY("a wine nobody sees through is not told: %s\n", said);
+    const char *apart = strstr(said, "Thin stands off");
+    if (!apart || strstr(apart + 1, "Thin stands off")) SAY("a gap round one drink and none round the other: %s\n", said);
+    if (strstr(said, "no area") || strstr(said, "open edges")) SAY("a bevelled sheet with a hole has slivers or is open: %s\n", said);
+    const char *many_ = strstr(said, "\"SM_Many\"");
+    const char *so = many_ ? strstr(many_, "\"tris\":") : NULL;
+    if (!so || atoi(so + 7) > 1200 || atoi(so + 7) < 400) SAY("not thinned to 1200 as a whole: %s\n", said);
+    a = adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"jar.star\",\"q\":{\"parts\":\"SM_Many\",\"limit\":2}", NULL);
+    said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+    if (!strstr(said, "\"more\":4")) SAY("limit= is not kept: %s\n", said);
+    a = adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"jar.star\",\"q\":{\"parts\":\"SM_High\",\"by\":\"material\"}", NULL);
+    said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+    if (!strstr(said, "\"sums\"") || !strstr(said, "Red")) SAY("its parts are not summed: %s\n", said);
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("glass: painted clear, told and summed");
+}
 /// Where one sees into a thing is the first its faults view shows: every such place, the largest first.
 static void torn(unsigned threads) {
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -1456,6 +1516,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "glass")) glass();
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));

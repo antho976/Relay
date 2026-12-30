@@ -38,7 +38,7 @@ a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  through 3D
 a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))  skin between 3D loops of as many points
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
   every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is X then Y then Z
-a.done(collide="hull"|"boxes"|"mesh"|"none", ao=.10, sharp=50, tris=)  last. "mesh": convex pieces of its own shape, doorways open; "boxes": those of a.hull(size, at, rot)
+a.done(collide="hull"|"boxes"|"mesh"|"none", ao=.10, sharp=50, tris=)  last. tris= so many for all of it, thinned where it shows least. "mesh": convex pieces of its own shape, doorways open; "boxes": those of a.hull(size, at, rot)
 Your own sculpt, by any program, millions of triangles: np.savez("raw.npz", v=V, f=F, c=RGB) (metres, Z up; c by point, optional) or a .glb, then
   a.add(solid.file("raw.npz"), "Bronze"); a.done(tris=56000): mended, thinned, unwrapped, its fine form and colours baked; texture() paints it. Its pictures: tex.own
 Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(cx, cy, r, a0, a1, n=8); flat(outline, z); xf(at, rot) with .point(p);
