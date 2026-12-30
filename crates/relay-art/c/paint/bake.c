@@ -1,5 +1,6 @@
 // src/tex/bake.rs in C: which face each pixel is on, which way a detailed model faces there, and what rays find round it.
 #include "paint/bake.h"
+#include "paint/curve.h"
 #include <float.h>
 #include "base/sort.h"
 
@@ -565,15 +566,16 @@ typedef struct {
     Fields wanted;
     Bvhs metal;
     float lift, far_out, far_in;
-    bool has_whole, has_parts, edges, thins;
-    Wide whole;
+    bool has_whole, has_parts, has_round, edges, thins;
+    Wide whole, round;               // `round`: the smooth form it stands for, for hollows
+    Curved curved;
     Lames lames;                     // of each face, where it has lames: one slides over the next, and where it lay it leaves no shadow
     Kin parts;
     V3 outs[OUT], ins[IN], downs[DOWN];
 } Rays;
 static inline bool outer(const Field *f) { return f->is == F_AO || f->is == F_CAVITY || f->is == F_PROUD; }
-/// `high`: whose mesh it is, NULL for a plain one.
-static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, unsigned threads) {
+/// `high`: whose mesh it is, NULL for a plain one. `model`: whose it is where there is no finer one, NULL for a mesh that is not painted.
+static Rays rays_of(Mem *mem, const Mesh *m, const High *high, const Model *model, Fields wanted, unsigned threads) {
     Mem own;
     mem_open(&own);
     size_t faces = faces_of(m);
@@ -595,6 +597,10 @@ static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, un
         for (uint32_t x = 0; x < faces; x++) for (size_t k = 0; k < f->mats.n; k++) if (f->mats.p[k] == slot[x]) { PUSH(&own, t, tri_of(m, x)); break; }
         if (t.n) r.metal.p[i] = bvh_new(mem, t, threads);
     }
+    float hollow = 0.f;
+    for (size_t i = 0; i < wanted.n; i++) if (wanted.p[i].is == F_CAVITY) hollow = mostf(hollow, (float)wanted.p[i].a);
+    if (model && !high && !leaf && hollow > 0.f) r.curved = smoothed_new(mem, model, hollow, threads);
+    r.has_round = r.curved.patches.n;
     if (r.far_out > 0.f) {
         // What is printed on a thing is as thin as its ink: no dirt gathers under a letter.
         const Layer *ink = mesh_layer(m, "mark:print");
@@ -607,6 +613,18 @@ static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, un
             t.p[f] = tri_of(m, f);
             const uint32_t *v = &m->corners.p[f * 3];
             if (ink && ink->data.f32.p[v[0]] > 0.5f && ink->data.f32.p[v[1]] > 0.5f && ink->data.f32.p[v[2]] > 0.5f) t.p[f].p[1] = t.p[f].p[2] = t.p[f].p[0];
+        }
+        if (r.has_round) {
+            Mem bent_;
+            mem_open(&bent_);
+            Tri3s all = {0};
+            for (uint32_t f = 0; f < faces; f++) {
+                const uint32_t patch = r.curved.of.p[f];
+                const V3 *q = t.p[f].p;
+                if (patch == NONE || (memcmp(&q[0], &q[1], sizeof *q) == 0 && memcmp(&q[0], &q[2], sizeof *q) == 0)) PUSH(&bent_, all, t.p[f]);
+                else smoothed_put(&bent_, &AT(r.curved.patches, patch), &all);
+            }
+            r.round = tree_wide(mem, &bent_, all, threads);
         }
         r.whole = tree_wide(mem, &in, t, threads);
         r.has_whole = true;
@@ -635,8 +653,8 @@ static Rays rays_of(Mem *mem, const Mesh *m, const High *high, Fields wanted, un
     mem_close(&own);
     return r;
 }
-/// Adds what the rays from a place say to a number for each field. `a`: how far round they are turned.
-static void rays_look(const Rays *r, const Spot *s, float a, Mem *mem, Ids *near, float *got) {
+/// Adds what the rays from a place say to a number for each field. `a`: how far round they are turned. `lies`: where it is on the smooth form, and which way that faces.
+static void rays_look(const Rays *r, const Spot *s, const V3 lies[2], float a, Mem *mem, Ids *near, float *got) {
     const Field *w = r->wanted.p;
     size_t many = r->wanted.n;
     V3 side_way = unit(fabsf(s->n.c[2]) < 0.9f ? cross(v3(0.f, 0.f, 1.f), s->n) : cross(v3(1.f, 0.f, 0.f), s->n)), up = cross(s->n, side_way);
@@ -664,10 +682,24 @@ static void rays_look(const Rays *r, const Spot *s, float a, Mem *mem, Ids *near
             }
         }
         for (size_t i = 0; i < many; i++) {
-            if (w[i].is != F_AO && w[i].is != F_CAVITY) continue;
+            if (w[i].is != F_AO && (w[i].is != F_CAVITY || (r->has_round && lies))) continue;
             float far = (float)w[i].a, sum = got[i];
             for (int k = 0; k < OUT; k++) sum += mostf(1.f - ts[k] / far, 0.f) / (float)OUT;
             got[i] = sum;
+        }
+        if (r->has_round && lies) {
+            from = lies[0];
+            const V3 n = lies[1];
+            side_way = unit(fabsf(n.c[2]) < 0.9f ? cross(v3(0.f, 0.f, 1.f), n) : cross(v3(1.f, 0.f, 0.f), n));
+            up = cross(n, side_way);
+            const V3 tn = add(mul(side_way, co), mul(up, si)), bn = sub(mul(up, co), mul(side_way, si));
+            for (int i = 0; i < OUT; i++) ways[i] = add(add(mul(tn, r->outs[i].c[0]), mul(bn, r->outs[i].c[1])), mul(n, r->outs[i].c[2]));
+            if (!wide_fan(mem, &r->round, from, n, ways, OUT, r->far_out, 48, near, ts)) {
+                Hit h[FAN];
+                wide_bunch(&r->round, from, ways, OUT, r->far_out, BUNCH_FAR, h);
+                for (int i = 0; i < OUT; i++) ts[i] = h[i].t;
+            }
+            for (size_t i = 0; i < many; i++) if (w[i].is == F_CAVITY) for (int k = 0; k < OUT; k++) got[i] += mostf(1.f - ts[k] / (float)w[i].a, 0.f) / (float)OUT;
         }
         for (size_t i = 0; i < many; i++) {
             if (w[i].is != F_PROUD) continue;
@@ -747,7 +779,16 @@ static void probe_rows(void *of, size_t from, size_t to) {
             Spot s = bake_spot(w->model, faces[x], side, (float)x + 0.5f + dx, (float)y + 0.5f + dy, true, &way);
             Found h;
             if (w->high && high_hit(w->high, &s, way, &h)) s = bake_moved(w->high, s, way, &(Under){h.t, h.face, {{0.f, 0.f}}});
-            rays_look(w->rays, &s, scatter(x, y) * 6.28318530717958647692528676655900577f, &own, &near, &row[x * n]);
+            V3 lies[2] = {add(s.p, mul(s.n, w->rays->lift)), s.n};
+            const uint32_t patch = w->rays->has_round ? AT(w->rays->curved.of, faces[x]) : NONE;
+            if (patch != NONE) {
+                const Mesh *m = w->model->mesh;
+                const uint32_t *v = SPAN(m->corners, (size_t)faces[x] * 3, 3);
+                const Patch *q = &AT(w->rays->curved.patches, patch);
+                const V3 on = smoothed_at(q, (V3[3]){m->at.p[v[0]], m->at.p[v[1]], m->at.p[v[2]]}, s.p, &lies[1]);
+                lies[0] = add(on, mul(lies[1], w->rays->lift + q->bow));
+            }
+            rays_look(w->rays, &s, lies, scatter(x, y) * 6.28318530717958647692528676655900577f, &own, &near, &row[x * n]);
         }
     }
     mem_close(&own);
@@ -788,7 +829,7 @@ Probes bake_probes(Mem *mem, const Model *model, High *high, Fields wanted, size
     mem_open(&own);
     size_t twice;
     Ids faces = bake_raster(&own, model->layout, side, 1, threads, &twice);
-    Rays rays = rays_of(&own, high ? high->mesh : model->mesh, high, wanted, threads);
+    Rays rays = rays_of(&own, high ? high->mesh : model->mesh, high, model, wanted, threads);
     for (size_t k = 0; k < wanted.n; k++) {
         Probe p = {.f = wanted.p[k], .small = {.side = side}};
         SIZED(mem, p.small.v, side * side);
@@ -813,14 +854,14 @@ static void ask_some(void *of, size_t from, size_t to) {
     Ids near = {0};
     for (size_t v = from; v < to; v++) {
         Spot s = {.p = w->p.p[v], .n = AT(w->n, v)};
-        rays_look(w->rays, &s, noise_unit(noise_hash((int32_t)v, 5, 1, 9)) * 6.28318530717958647692528676655900577f, &own, &near, SPAN(*w->got, v * n, n));
+        rays_look(w->rays, &s, NULL, noise_unit(noise_hash((int32_t)v, 5, 1, 9)) * 6.28318530717958647692528676655900577f, &own, &near, SPAN(*w->got, v * n, n));
     }
     mem_close(&own);
 }
 Floats bake_asked(Mem *m, const Mesh *mesh, Fields wanted, V3s p, V3s n, unsigned threads) {
     Mem own;
     mem_open(&own);
-    Rays r = rays_of(&own, mesh, NULL, wanted, threads);
+    Rays r = rays_of(&own, mesh, NULL, NULL, wanted, threads);
     Floats got = {0};
     SIZED(m, got, p.n * wanted.n);
     FILL(got, 0.f);

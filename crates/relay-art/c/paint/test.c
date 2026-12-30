@@ -14,6 +14,7 @@
 #include "file/png.h"
 #include "paint/again.h"
 #include "paint/apply.h"
+#include "paint/curve.h"
 #include "paint/rim.h"
 #include "paint/shore.h"
 #include "paint/shot.h"
@@ -324,6 +325,83 @@ static void edges(void) {
         mem_close(&own); mem_close(&m);
     }
 }
+/// A long trough that bends by a quarter round of `r`, in strips of `turn` each, every other one `odd` times as wide.
+static Mesh trough(Mem *m, float r, float turn, float odd) {
+    V3s at = {0};
+    Tris tris = {0};
+    const float all = 1.5707963f;
+    V3 p = {{-.2f, 0.f, 0.f}};
+    float a = 0.f;
+    PUSH(m, at, p); PUSH(m, at, add(p, v3(0.f, .5f, 0.f)));
+    p.c[0] = 0.f;
+    PUSH(m, at, p); PUSH(m, at, add(p, v3(0.f, .5f, 0.f)));
+    for (int k = 0; a < all - turn * .5f; k++) {
+        const float t = leastf(turn * (k % 2 ? 2.f * odd / (1.f + odd) : 2.f / (1.f + odd)), all - a);
+        a += t;
+        p = v3(r * sinf(a), 0.f, r * (1.f - cosf(a)));
+        PUSH(m, at, p); PUSH(m, at, add(p, v3(0.f, .5f, 0.f)));
+    }
+    p.c[2] += .2f;
+    PUSH(m, at, p); PUSH(m, at, add(p, v3(0.f, .5f, 0.f)));
+    for (uint32_t i = 0; i + 3 < at.n; i += 2) quad(m, &tris, i, i + 2, i + 3, i + 1);
+    return mesh_of_tris(m, at, tris);
+}
+/// A round counts by how round it is, whatever steps it is made of: none of them is left out for turning by a little less than another, nor one
+/// drawn black for being narrow.
+static void steps_alike(void) {
+    static const float TURN[5] = {.09f, .118f, .124f, .2f, .3f}, ODD[3] = {1.f, 2.f, 3.f};
+    const float reach = .02f;
+    for (int wide = 0; wide < 2; wide++) for (int i = 0; i < 15; i++) {
+        Mem m;
+        mem_open(&m);
+        const float r = wide ? .08f : .012f;
+        const Mesh of = trough(&m, r, TURN[i % 5], ODD[i / 5]);
+        const Rims *rims = rim_new(&m, &of, (double)reach, 2);
+        for (int k = 2; k <= 8; k++) {
+            const float a = (float)k * .157f;
+            const V3 n = v3(-sinf(a), 0.f, cosf(a));
+            const RimNear near = rim_near(rims, v3(r * sinf(a), .25f, r * (1.f - cosf(a))), n);
+            const float much = rim_much((double)reach, true, &near);
+            if (wide ? much > .35f : much < .6f) SAY("a round of %g in steps of %g, %g: %g at %d\n", (double)r, (double)TURN[i % 5], (double)ODD[i / 5], (double)much, k);
+        }
+        mem_close(&m);
+    }
+}
+/// The smooth form of a ball of a few faces is nearer the ball than they are, and closed: two faces find the same place on the edge they share.
+static void balls_round(void) {
+    Mem m;
+    mem_open(&m);
+    Mesh of = model(&m, 1, 7, 0.f);
+    V3s n = {0};
+    for (size_t c = 0; c < of.corners.n; c++) PUSH(&m, n, unit(AT(of.at, AT(of.corners, c))));
+    const Model it = {.mesh = &of, .normal = n.p};
+    const Curved all = smoothed_new(&m, &it, .1f, 2);
+    const Ids mate = rim_mates(&m, &of, 1);
+    size_t looked = 0;
+    for (uint32_t f = 0; f < faces_of(&of); f++) {
+        const uint32_t patch = AT(all.of, f);
+        if (patch == NONE) continue;
+        V3 p[3];
+        for (uint32_t k = 0; k < 3; k++) p[k] = AT(of.at, AT(of.corners, f * 3 + k));
+        // At its poles there are faces of no width.
+        if (len(cross(sub(p[1], p[0]), sub(p[2], p[0]))) < 1e-6f) continue;
+        V3 way = unit(add(add(p[0], p[1]), p[2]));
+        const V3 mid = mul(add(add(p[0], p[1]), p[2]), 1.f / 3.f), on = smoothed_at(&AT(all.patches, patch), p, mid, &way);
+        if (fabsf(len(on) - .12f) > .25f * (.12f - len(mid)) + 1e-4f) SAY("a ball of .12 is %g wide where its face is %g\n", (double)len(on), (double)len(mid));
+        if (dot(way, unit(mid)) < .97f) SAY("the ball faces another way\n");
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t d = AT(mate, f * 3 + k), other = d == NONE ? NONE : AT(all.of, d / 3);
+            if (other == NONE) continue;
+            V3 q[3], w = way;
+            for (uint32_t j = 0; j < 3; j++) q[j] = AT(of.at, AT(of.corners, d / 3 * 3 + j));
+            const V3 e = mul(add(p[k], p[(k + 1) % 3]), .5f), a = smoothed_at(&AT(all.patches, patch), p, e, &w), b = smoothed_at(&AT(all.patches, other), q, e, &w);
+            if (len(sub(a, b)) > 1.5e-3f) SAY("two faces are %g apart on their edge\n", (double)len(sub(a, b)));
+            looked++;
+        }
+    }
+    if (looked < 50) SAY("the ball has %zu bent edges\n", looked);
+    mem_close(&m);
+}
 /// What is left of a painting is the painting: its files and what is said of it, not what it was worked out with.
 static void left_over(void) {
     Mem m, own;
@@ -553,6 +631,8 @@ static void all(void) {
     turned_body();
     far_out();
     edges();
+    steps_alike();
+    balls_round();
     left_over();
     detailed();
     uint64_t sum = 0;

@@ -231,12 +231,12 @@ Val call_coated(CALL_ARGS) {
         pit.noise.kind = PATTERN_KIND_PITS; pit.noise.share = .7;
         split.noise.kind = PATTERN_KIND_FRACTURES; split.noise.share = .85; split.noise.wide = size * .022;
         const RField tone = plus_(s, by_(s, plate, .75), plus_(s, by_(s, grain, .55), num_(-.15)));
-        const RField stands_ = plus_(s, both_(s, plus_(s, by_(s, plate, thick * 3.2), both_(s, plate, (RField){.is = FIELD_PIXEL, .pixel = 1.3})), plus_(s, by_(s, deep, .9), num_(.1))),
-            both_(s, plus_(s, grain, num_(-.5)), plus_(s, (RField){.is = FIELD_PIXEL, .pixel = .8}, num_(thick * .5))));
+        const RField stands_ = plus_(s, both_(s, plus_(s, by_(s, plate, thick * 3.2), both_(s, plate, (RField){.is = FIELD_PIXEL, .pixel = 2.6})), plus_(s, by_(s, deep, .9), num_(.1))),
+            both_(s, plus_(s, grain, num_(-.5)), plus_(s, (RField){.is = FIELD_PIXEL, .pixel = 1.3}, num_(thick * .5))));
         ADD(o, (RLayer){.color = shades(s, tone, call_color_of("#241510"), call_color_of("#553020"), call_color_of("#8a5634")), .rough = box_(s, plus_(s, num_(.70), by_(s, grain, .28))), .metal = box_(s, num_(0.)),
             .height = box_(s, stands_), .fill = 1., .mask = box_(s, step_(s, far, -fine, fine))});
-        ADD(o, (RLayer){.color = ink(s, call_color_of("#a5632f")), .mask = box_(s, by_(s, both_(s, step_(s, plus_(s, far, by_(s, plus_(s, cloud(size * .35, .7, .2, salt + 34), num_(-.5)), size * -.8)), size * .20, 0.), step_(s, grain, .22, .85)), .85))});
-        ADD(o, (RLayer){.color = ink(s, d3(.40, .34, .33)), .multiply = true, .mask = box_(s, both_(s, both_(s, old, deep), step_(s, plus_(s, by_(s, plate, .6), by_(s, grain, .4)), .72, .38)))});
+        ADD(o, (RLayer){.color = ink(s, call_color_of("#a5632f")), .mask = box_(s, by_(s, both_(s, step_(s, plus_(s, far, by_(s, plus_(s, cloud(size * .35, .7, .2, salt + 34), num_(-.5)), size * -.7)), size * .15, 0.), step_(s, grain, .22, .85)), .80))});
+        ADD(o, (RLayer){.color = ink(s, d3(.36, .32, .32)), .multiply = true, .mask = box_(s, both_(s, both_(s, old, deep), step_(s, plus_(s, by_(s, plate, .6), by_(s, grain, .4)), .72, .38)))});
         ADD(o, (RLayer){.color = ink(s, d3(.34, .27, .24)), .multiply = true, .height = box_(s, num_(-thick * 1.4)), .mask = box_(s, by_(s, both_(s, more_(s, split, pit), step_(s, far, 0., size * .06)), .8))});
     }
     // ---- the primer looks out in a band that is broad here and gone there, broken as the coat is; none round a pinhole
@@ -253,7 +253,7 @@ Val call_coated(CALL_ARGS) {
     const RField off = both_(s, step_(s, flakes(broke, salt + 28, 1), .50, .66), step_(s, cloud(size * 2.6, .5, .2, salt + 20), .40, .58));
     const RField lip = both_(s, step_(s, far, -size * .13, 0.), off);
     const RField step_up = plus_(s, num_(thick), (RField){.is = FIELD_PIXEL, .pixel = .48});
-    const RU8RealOpt skin = fine_tile(gloss > .62 ? "paint" : "sprayed");
+    const RU8RealOpt skin = fine_tile(gloss > .62 ? "paint" : gloss < .3 ? "glaze" : "sprayed");
     if (any) ADD(o, (RLayer){.height = box_(s, both_(s, step_up, plus_(s, plus_(s, num_(1.), by_(s, lip, 3.2 * lift)), by_(s, both_(s, plus_(s, flakes(broke, salt + 28, 2), num_(-.5)), soon), 1.2 * lift)))), .fill = .96, .grain = skin, .mask = box_(s, kept)});
     else ADD(o, (RLayer){.height = box_(s, num_(thick)), .fill = .96, .grain = skin});
     if (own_coat) {
@@ -296,7 +296,7 @@ Val call_coated(CALL_ARGS) {
         // From under the edge itself, in tongues: a thin crust that hides the paint, or it would be a veil of a third colour.
         const RField under_it = step_(s, plus_(s, far, by_(s, cloud(size * .22, .70, .2, salt + 40), size * .36)), size * .125, size * .150);
         ADD(o, (RLayer){.color = shades(s, cloud(size * .10, .7, 0., salt + 41), scaled(stain, .75), rusts ? call_color_of("#7d4524") : stain, rusts ? call_color_of("#a06436") : scaled(stain, 1.2)), .rough = box_(s, num_(.86)),
-            .height = box_(s, by_(s, cloud(size * .07, .7, 0., salt + 42), thick * .5)), .mask = box_(s, by_(s, both_(s, both_(s, under_it, step_(s, before, .30, .34)), kept), least(halo * 2., 1.)))});
+            .height = box_(s, both_(s, cloud(size * .08, .7, 0., salt + 42), plus_(s, num_(thick * .5), (RField){.is = FIELD_PIXEL, .pixel = 1.2}))), .mask = box_(s, by_(s, both_(s, both_(s, under_it, step_(s, before, .30, .34)), kept), least(halo * 2., 1.)))});
     }
     if (runs > 0. && any) {
         const RField down = {.is = FIELD_RUNS, .runs = {.of = box_(s, lost), .long_ = size * 5., .wide = size * .20, .share = .32, .seed = seed + 5}};

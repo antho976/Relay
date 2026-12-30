@@ -418,6 +418,38 @@ static int fuzz(unsigned n) {
 }
 
 typedef struct { const Set *t; uint64_t h; int bad; } Painter;
+/// Plates: numbers from 0 to 1 whatever is asked, the same on a sheet that is laid again, and cracks that take as much room as was said.
+static int plates(void) {
+    Mem m;
+    mem_open(&m);
+    enum { MANY = 40000 };
+    V3s p = {0}, q = {0};
+    Floats own = {0}, crack = {0}, again = {0}, none = {0};
+    uint32_t s = 5;
+    for (int i = 0; i < MANY; i++) {
+        const V3 at = v3(real(&s) * 8.f, real(&s) * 8.f, 0.f);
+        PUSH(&m, p, at);
+        PUSH(&m, q, add(at, v3(8.f, 0.f, 0.f)));
+    }
+    SIZED(&m, own, MANY); SIZED(&m, crack, MANY); SIZED(&m, again, MANY); SIZED(&m, none, MANY);
+    const Brittle r = {.levels = 1, .seed = 3, .by = {1.f, 1.f, 1.f}, .size = 1.f, .wide = .05f, .share = 1.f, .px = .001f};
+    const Wrap tile = {{8, 8, 0}};
+    noise_plates(p, r, tile, own, crack);
+    noise_plates(q, r, tile, again, none);
+    double all = 0.;
+    for (int i = 0; i < MANY; i++) {
+        if (!(AT(own, i) >= 0.f && AT(own, i) <= 1.f && AT(crack, i) >= 0.f && AT(crack, i) <= 1.f)) { printf("BAD plates: %g and %g\n", (double)AT(own, i), (double)AT(crack, i)); return 1; }
+        if (fabsf(AT(own, i) - AT(again, i)) > .02f && AT(crack, i) == 0.f && AT(none, i) == 0.f) { printf("BAD plates: a tile's other end is another\n"); return 1; }
+        all += (double)AT(crack, i) / (double)MANY;
+    }
+    if (!(all > .01 && all < .3)) { printf("BAD plates: %g of all is crack\n", all); return 1; }
+    Brittle whole = r;
+    whole.share = 0.f;
+    noise_plates(p, whole, tile, own, none);
+    for (int i = 0; i < MANY; i++) if (AT(none, i) > 0.f) { printf("BAD plates: cracks where none were asked\n"); return 1; }
+    mem_close(&m);
+    return 0;
+}
 static void *paint(void *of) {
     Painter *p = of;
     Mem m;
@@ -450,7 +482,7 @@ static int race(unsigned n) {
 }
 
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "all")) return all();
+    if (n > 1 && !strcmp(arg[1], "all")) return plates() || all();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     return 2;

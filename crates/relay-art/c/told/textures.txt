@@ -22,7 +22,7 @@ tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha
 Fields, numbers over the surface; + - * tex.min tex.max join them
   tex.noise(kind, size, rough=.5, warp=0, stretch=1, along="down"|"along"|"round"|(x,y,z), octaves, seed=1, share=.5, wide)  0 to 1; size: metres of its largest feature
     smooth fbm ridge cells (dark in their middle) cracks (0 on a crack) spots grit crystals veins facets | fibres wood rings knots (along each part's grain) end (sawn ends)
-    | strokes (rubbed by hand) scratches weave warp knit | leaves leaf (fallen) | bricks (metres in from the joint) brick (a number for each)
+    | strokes (rubbed by hand) scratches weave warp knit | leaves leaf (fallen) | bricks (metres in from the joint) brick (a number each) | plates fractures pits
     rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8) fbm and ridge go down to the pixels, half of it over .5, a sixth over .66, one in forty over .82
   tex.edge(w=.004) worn edges  tex.rim(w=.001) the edge itself  tex.proud(size=.012) outer corners a hand meets first  tex.cavity(w=.01) corners  tex.crease(w=.002) inner edges, dirt
   tex.ao(reach=.1)  tex.thin(reach=.02)  tex.facing((0,0,1)) 1 to -1  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r

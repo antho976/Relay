@@ -10,7 +10,9 @@ double pattern_finest(const Pattern *p) {
     switch (p->kind) {
         case P_SCRATCHES: return p->wide;
         case P_STROKES: return p->size / (double)NOISE_STREAKS;
-        case P_END: case P_JOINT: case P_BOARD: return 1.7976931348623157e308;
+        // Those a third as large are what one sees of them; the crumbs may fade. A crack too fine is drawn fainter, no narrower.
+        case P_PLATES: return p->size / 3.;
+        case P_FRACTURES: case P_END: case P_JOINT: case P_BOARD: return 1.7976931348623157e308;
         default: return p->size;
     }
 }

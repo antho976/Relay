@@ -12,4 +12,6 @@ RimNear rim_near(const Rims *r, V3 p, V3 n);
 RimNear rim_near_plain(const Rims *r, V3 p, V3 n);          // the same by looking at every edge there is: for a test
 /// 1 on an edge, 0 from `reach` off it. `low`: one that lies in.
 float rim_much(double reach, bool low, const RimNear *near);
+/// For each corner the corner of the other face that has the same side, by where its ends are; NONE where not just two faces have it.
+Ids rim_mates(Mem *m, const Mesh *mesh, unsigned threads);
 size_t rim_count(const Rims *r, bool low);

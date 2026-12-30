@@ -2,10 +2,11 @@ A coat that has failed: paint, enamel, lacquer, plaster, plate or glaze peeling,
 
 tex.coat(coat, on="rust", by, much=.3, at, leaks, lost, primer, thick=.00025, lift=.5, halo, runs, stain, crackle=0, size=.05, rough=.42, rag=0, seed=1)
   a material. coat: a colour, or a material of its own (tex.like("plaster")); on: what lies under it, any tex.like name (rust steel wood brick
-  plaster ..) or material. How coarse it all is: size=, metres of a usual patch: .05 on a drum or a door, .008 on a tin toy, .3 on a house.
+  plaster ..) or material. How coarse it all is: size=, metres of a usual patch: .05 on a drum or a door, .008 on a tin toy, .3 on a house. Near by it
+  wants 1000 pixels a metre.
   Where it is lost, any of these together:
     by=["knocks", "wet", "age", "sun"] or {"wet": .5, "knocks": .2}: struck edges; foot, inner corners and level tops where water stands; anywhere, in
-      quarters; what looks up. Each has patches of its own size. Nothing said: the first three, as much as much=
+      quarters; what looks up. Nothing said: the first three, as much as much=
     at=[(place, r), ..] bare spots by hand   leaks=[places] water comes out there and strips a tongue below it
     lost=field: over .5 there is none; tex.own("w/paint.npz", what="mask") for a picture of yours; rag=.5 tears its edge
   At its edge: thick metres of step; lift 0 to 1 the lip that stands off here and there, and its shade; primer="#9a9080" a band that looks out, broad here, gone
@@ -19,7 +20,7 @@ paint = [tex.layer(color="#2f5d43", rough=.42, metal=0), tex.layer(color="#d8d2b
 a.texture({"Shell": tex.coat(paint, on="rust", by={"wet": .45, "knocks": .3}, primer="#9a9080",
     at=[(tex.round(-30, .62), .06), (tex.round(8, .52), .03)], leaks=[tex.round(70, .8)])}, size=2048)
 
-Cheap: one patch size everywhere, a bright line on every edge, all of it equally old. Say where water came from, and leave most of it whole.
+Cheap: a bright line on every edge, all of it equally old. Say where water came from; leave most of it whole.
 Streaks alone, on anything: tex.noise("fbm", .02, stretch=12, along="down"); runs from any mask: tex.runs(field).
 More: art_spec("coats more"): your own coat from two fields, its edge in metres and what runs down; pictures of your own; things alike
 Your own, from the same two fields (both are found on the picture: no tex.raised or tex.sunk inside them):
@@ -27,6 +28,8 @@ tex.margin(field, reach=.03)  metres to the edge of any mask, where it is .5: ab
   along its edge is tex.margin(m).step(0, .0003) * tex.margin(m).step(.002, .0017), and a stain round it tex.margin(m).step(-.02, 0)
 tex.runs(field, at=[places], long=.2, wide=.006, share=.5, seed=1)  0 to 1: what ran down from that mask's lower edges, or from places, over the shape as it
   bends, more below large ones, and stops where it is level
+tex.noise("plates", .05)  what is brittle breaks in: large and small angular pieces, a number each (step it: which are gone, how high each lies).
+  "fractures", the cracks between those of the same size= and seed=: share= how many, wide= metres; tangled here, none there. "pits": of all sizes
 tex.noise(kind, size, stretch=12, along="down")  streaks that go down, whatever they are on; "along" each part, "round" it, or a direction (x, y, z)
 Pictures of your own: art_query(recipe, {"texels": "SM_X"}) gives position, normal and material under each pixel, a file a set (holds: its materials);
   tex.own() lays yours back. Its height is metres as they are; deep= is for a grey .png.
