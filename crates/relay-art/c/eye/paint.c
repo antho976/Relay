@@ -6,7 +6,7 @@ enum { W = GLANCE_SIDE };
 enum { STEPS = 26 };                                             // halves of a doubling, from 1/2048 of its size on
 typedef struct { double two[STEPS], n[STEPS], px, light, light2, lean[3][3]; uint32_t tri; } Rises;
 LIST(Rises, Risess);
-static int step_of(const Glance *e, float d) { const float x = (log2f(d / e->size) + 11.f) * 2.f; return x < 0.f ? -1 : x >= (float)STEPS ? -1 : (int)x; }
+static int step_of(const Glance *e, float d) { const float x = (log2f(d / e->size) + 11.f) * 2.f; return x >= 0.f && x < (float)STEPS ? (int)x : -1; }
 /// The distance at which a share of all its difference is there, between two steps.
 static float reached(const double d[STEPS], double all, double share_, const Glance *e) {
     for (int k = 0; k < STEPS; k++) if (d[k] >= share_ * all) {
@@ -181,7 +181,7 @@ static void wear(Glance *e) {
         if (!edge_twins(&e->edges, i, f) || !(AT(e->px, f[0]) || AT(e->px, f[1]))) continue;
         const V3 p = AT(e->whole.at, e->edges.ends.p[i].v[0]), q = AT(e->whole.at, e->edges.ends.p[i].v[1]), n0 = glance_out(e->s, f[0]), n1 = glance_out(e->s, f[1]);
         const float long_ = glance_far(p, q), turn = glance_turn(n0, n1);
-        if (long_ < e->size * 0.015f || turn < 14.f || turn > 140.f) continue;
+        if (!(long_ >= e->size * 0.015f) || !(turn >= 14.f && turn <= 140.f)) continue;
         const V3 mid = mul(add(p, q), .5f), along = mul(sub(q, p), 1.f / long_);
         if (!(dot(sub(glance_middle(e->s, f[1]), mid), n0) < 0.f)) continue;
         const float high[2] = {len(n0) / long_, len(n1) / long_};
@@ -244,7 +244,7 @@ static void wear(Glance *e) {
     glance_number(e, GLANCE_WEAR, worst, 0.45f, "of the length of its edges has the same line along it");
     if (best == SIZE_MAX) return;
     glance_found(e, GLANCE_WEAR, worst / 0.45f, 0.35f, glance_part(e, all.p[best].tri), TELL("the same %s line along every edge: %.0f %% of %s of edges, %.0f %% %s than the face beside it, give or take %.0f", mean > 0.f ? "light" : "dark", (double)(share_ * 100.f), glance_long(m, of), (double)(fabsf(mean) * 100.f), mean > 0.f ? "lighter" : "darker", (double)(sd * 100.f)),
-        all.p[best].at, e->size * 0.09f, glance_side(e, all.p[best].tri));
+        all.p[best].at, e->size * 0.16f, glance_side(e, all.p[best].tri));
 }
 
 // ---- form: grain that runs across a long piece, and a picture drawn out over a side it was not laid on
@@ -437,7 +437,7 @@ static void colours(Glance *e) {
     if (mid_ == SIZE_MAX) return;
     const uint32_t tri = v->seen.tri.p[mid_];
     glance_found(e, GLANCE_DARK, is / 0.6f, is, glance_part(e, tri), TELL("%.0f %% of what is seen is darker than coal (gives back under 2 %% of the light); the middle of it gives back %.1f %%", (double)(is * 100.f), half * half * half * 100.), AT(v->at, mid_), e->size * 0.3f, 1);
-    if (should) glance_found(e, GLANCE_EVEN, one / 0.95f, 0.4f, glance_part(e, tri), TELL("all of one colour: %.0f %% of what is seen is within a shade of it, over %zu bodies%s", (double)(one * 100.f), pieces, mats > 1 ? TELL(" and %zu stuffs", mats) : ""), AT(v->at, mid_), e->size * 0.3f, 1);
+    if (should) glance_found(e, GLANCE_EVEN, one / 0.95f, 0.4f, glance_part(e, tri), TELL("all of one colour: %.0f %% of what is seen is within a shade of it, over %zu bod%s%s", (double)(one * 100.f), pieces, pieces == 1 ? "y" : "ies", mats > 1 ? TELL(" and %zu stuffs", mats) : ""), AT(v->at, mid_), e->size * 0.3f, 1);
 }
 
 void glance_paint(Glance *e) { blotch(e); wear(e); across(e); smeared(e); colours(e); }

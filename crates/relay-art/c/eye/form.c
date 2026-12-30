@@ -181,7 +181,7 @@ static void corners(Glance *e) {
     const float turn = r->turn / r->sum, off = r->high / r->sum / 2.f * tanf(to_radians(turn / 4.f));
     const Edge x = AT(e->edges.ends, r->edge);
     const GlancePiece *q = &e->pieces.p[best];
-    glance_found(e, GLANCE_CORNERS, worst, (float)q->px / (float)or1(e->all), glance_part(e, r->tri), TELL("round, and its outline has corners: it turns by %.0f degrees at each edge, %.0f to a full round, and is %s off a true curve%s", (double)turn, (double)roundf(360.f / turn), glance_long(m, off), many > 1 ? TELL("; so are %zu more", many - 1) : ""),
+    glance_found(e, GLANCE_CORNERS, worst, (float)q->px / (float)or1(e->all), glance_part(e, r->tri), TELL("light goes round it smoothly, and its outline has corners: %.0f degrees at an edge, %s off a true curve%s", (double)turn, glance_long(m, off), many > 1 ? TELL("; so are %zu more", many - 1) : ""),
         mul(add(AT(e->whole.at, x.v[0]), AT(e->whole.at, x.v[1])), .5f), leastf(len(sub(q->hi, q->lo)) * 0.4f, e->size * 0.3f), glance_side(e, r->tri));
 }
 

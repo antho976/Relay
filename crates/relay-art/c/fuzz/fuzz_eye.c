@@ -1,15 +1,17 @@
 // A model from outside looked at as a stranger would (c/eye): whatever its numbers are, it is told nothing or what is wrong, in words, at a place and by a number.
 #include "fuzz/fuzz_glb.h"
 #include "eye/eye.h"
-#include "fig/fig.h"
 #include "review/bones.h"
+// c/fig/fig.h and c/render have two of one name each, so of the first only what is asked here.
+struct Figure *fig_room(Mem *m);
+bool fig_read(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, struct Figure *out, const char **why);
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Mem m;
     mem_open(&m);
     const char *why = NULL;
-    Figure f = {0};
-    if (fig_read(&m, p, n, "x", 1, &f, &why)) {
-        BodyOf b = review_figure(&m, &f, NULL, (Text){"", 0});
+    struct Figure *f = fig_room(&m);
+    if (fig_read(&m, p, n, "x", 1, f, &why)) {
+        BodyOf b = review_figure(&m, f, NULL, (Text){"", 0});
         GlanceNumber is[GLANCE_KINDS];
         review_figure_looks(&m, &b, NULL, NULL, 1);
         const Faults l = glance_look(&m, &b, 1, is);
