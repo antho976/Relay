@@ -28,6 +28,7 @@ typedef struct {
     bool rough;                    // it is on a model for a quick look
     double cage;                   // 0 for not said
     Denses dense;
+    Words alike;                   // materials whose pieces of one shape share their pixels
     bool keep;                     // the UVs the parts have
     double grain;                  // how strong the fine tiles are over it
     Green green;

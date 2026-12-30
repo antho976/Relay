@@ -1115,6 +1115,8 @@ STRUCT(RTexture, "Texture",
     F(RRealOpt, cage, 0)
     // How many times the usual pixels a metre a material gets.
     F(RTextReals, dense, 0)
+    // Materials whose pieces of one shape share their pixels: a few of them are painted for all.
+    F(RTexts, alike, ANY)
     // Use the UVs the parts have.
     F(bool, keep, 0)
     // How strong the fine tiles are over it, 1 as they are and 0 for none.

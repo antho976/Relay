@@ -954,7 +954,7 @@ static RTexSets sets_of(Star *s, Val v, const RTextMats *mats, uint32_t size, ui
     return o;
 }
 static RTexture *call_texture_of(Star *s, const Val *a, bool named) {
-    static const char *const N[] = {"mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets", "grain"};
+    static const char *const N[] = {"mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets", "grain", "alike"};
     static const Out WAYS[] = {{"glb", TEX_OUT_GLB, "in the file"}, {"png", TEX_OUT_PNG, "beside it"}, {"both", TEX_OUT_BOTH, "in it and beside it"}, {"png16", TEX_OUT_PNG16, "beside it, normals in 16 bits"}, {"dds", TEX_OUT_DDS, "beside it, packed for the graphics card"}};
     // tex.body()'s own: a face is looked at closest.
     static const struct { const char *name; double by; } PELT[] = {{"Whisker", 0.2}, {"Head", 2.0}, {"Eye", 5.}, {"Teeth", 0.8}, {"Mouth", 0.6}, {"Fur", 0.75}, {"Hair", 0.9}, {"Membrane", 0.45}, {"Horn", 1.2}, {"Claw", 2.0}, {"Shell", 1.3}}, SKIN[] = {{"Head", 3.6}, {"Eye", 5.}, {"Hair", 1.2}, {"Teeth", 0.8}, {"Mouth", 0.5}};
@@ -979,6 +979,16 @@ static RTexture *call_texture_of(Star *s, const Val *a, bool named) {
             double x = num(s, star_get(s, v, p[i]), "texture() `dense`");
             if (!among(x, 0.05, 8.)) star_fail(s, "texture() `dense` is from .05 to 8, not %g", x);
             ADD(t->dense, (RTextReal){k, x});
+        }
+    }
+    // True: every material; or a list of them.
+    v = got(&b, "alike");
+    if (v.kind == V_BOOL) { if (v.b) for (size_t i = 0; i < t->mats.n; i++) ADD(t->alike, t->mats.p[i].a); }
+    else if (given(v)) {
+        if (is_text(v)) { n = 1; p = &v; } else if (!star_a_list(s, v, "texture() `alike`, True or the materials whose like pieces share their pixels,", &p, &n)) return NULL;
+        for (size_t i = 0; i < n; i++) {
+            if (!is_text(p[i]) || !mat_named(&t->mats, said(p[i]))) { star_fail(s, "texture() `alike` names `%v`, which `mats` does not", p[i]); return NULL; }
+            ADD(t->alike, said(p[i]));
         }
     }
     t->margin = count(&b, "margin", t->size / 256 > 2 ? t->size / 256 : 2, 1);

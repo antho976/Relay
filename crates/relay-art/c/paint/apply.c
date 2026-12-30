@@ -3,6 +3,7 @@
 #include <time.h>
 #include "file/png.h"
 #include "paint/again.h"
+#include "paint/alike.h"
 #include "paint/apply.h"
 #include "tex/bc.h"
 
@@ -380,7 +381,7 @@ static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, 
 }
 
 /// The bake of this layout, from memory, the disk, or made; NULL, and `why`, when it cannot be.
-static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfKey *key, float *uv_ms, float *bake_ms, const char **why) {
+static Baked *bake(Call *c, const Sheet *t, Flags on, Words names, Floats dense, const ShelfKey *key, float *uv_ms, float *bake_ms, const char **why) {
     Detail *d = c->detail;
     unsigned threads = c->with->threads;
     Shelf *shelf = c->with->kept ? c->with->kept->shelf : NULL;
@@ -396,6 +397,16 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         b = baked_new();
         if (baked_unpack(b, &(ShelfRead){had.p, had.n}, c->mesh, side, d != NULL)) { mem_close(&own); return b; }
         drop(KEEP_BAKED, b);
+    }
+    // Of pieces of one shape that share their pixels the first alone is laid out.
+    Ids like = {0};
+    if (t->alike.n && !t->keep) {
+        Flags wanted = {0};
+        for (size_t i = 0; i < names.n; i++) { bool is = false; for (size_t k = 0; k < t->alike.n; k++) is |= !strcmp(t->alike.p[k], names.p[i]); PUSH(&own, wanted, is); }
+        Flags first = {0};
+        paint_alike(&own, c->mesh, on, c->slot, wanted, threads, &like);
+        for (size_t f = 0; f < on.n; f++) PUSH(&own, first, on.p[f] && like.p[f * 3] == NONE);
+        on = first;
     }
     // A lock's keyhole on a chest is looked at from as near as any of it, and has a hundredth of the picture: what there is little of is
     // laid finer, which costs the rest next to nothing. Where the recipe says how fine anything is, it said all of it.
@@ -433,10 +444,16 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){256, 1}, by_face, threads);
         b->layout.said.density *= (float)t->size / 256.f;
     } else b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){t->size, t->margin}, by_face, threads);
+    b->faces = bake_raster(&b->mem, &b->layout, side, 2, threads, &b->layout.said.overlaps);
+    // Those that show the pixels of another have its places; which face a pixel is of has been settled without them.
+    for (size_t c = 0; c < like.n; c++) if (like.p[c] != NONE) {
+        AT(b->layout.piece, c / 3) = AT(b->layout.piece, like.p[c] / 3);
+        AT(b->layout.uv, c) = AT(b->layout.uv, like.p[c]);
+        AT(b->layout.flat, c) = AT(b->layout.flat, like.p[c]);
+    }
     b->tangent = bake_tangents(&b->mem, c->mesh, b->layout.uv);
     *uv_ms = ms(start);
     double at = now();
-    b->faces = bake_raster(&b->mem, &b->layout, side, 2, threads, &b->layout.said.overlaps);
     // All fish of a shoal (fish/shoal.c) wear one picture, and mean to.
     if (t->keep && mesh_layer(c->mesh, "mark:sea.along")) b->layout.said.overlaps = 0;
     if (d) {
@@ -601,12 +618,13 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     uint32_t much[4] = {t->size, t->margin, t->keep, t->rough}, said_dense = t->dense.n != 0;
     TOLD(&h, much); TOLD(&h, said_dense); TOLD(&h, t->cage);
     told(&h, dense.p, dense.n * 4);
+    for (size_t i = 0; i < names.n && t->alike.n; i++) for (size_t k = 0; k < t->alike.n; k++) if (!strcmp(t->alike.p[k], names.p[i])) TOLD(&h, i);
     told(&h, s->on.p, s->on.n);
     told_mesh(&h, c->mesh, true);
     if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); }
     ShelfKey key = told_all(&h);
     float uv_ms = 0.f, bake_ms = 0.f;
-    Baked *b = bake(c, t, s->on, dense, &key, &uv_ms, &bake_ms, &why);
+    Baked *b = bake(c, t, s->on, names, dense, &key, &uv_ms, &bake_ms, &why);
     if (!b) { mem_close(&own); return why; }
     if (d && !d->ready) ready(c, b->cage);
     Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);
@@ -717,6 +735,7 @@ static ShelfKey set_key(Call *c, const ShelfKey *high, Flags on, const Sheet *t)
     TOLD(&h, much); TOLD(&h, t->cage); TOLD(&h, t->grain); TOLD(&h, c->shade);
     for (size_t i = 0; i < t->dense.n; i++) { told(&h, t->dense.p[i].name, strlen(t->dense.p[i].name)); TOLD(&h, t->dense.p[i].by); }
     TOLD(&h, t->dense.n);
+    for (size_t i = 0; i < t->alike.n; i++) told(&h, t->alike.p[i], strlen(t->alike.p[i]) + 1);
     told_coats(&h, &own, &t->over);
     Flags worn = {0};
     for (size_t i = 0; i < c->mats.n; i++) { PUSH(&own, worn, 0); told(&h, c->mats.p[i], strlen(c->mats.p[i])); }
