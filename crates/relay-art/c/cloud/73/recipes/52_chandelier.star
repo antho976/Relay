@@ -5,7 +5,7 @@ R = Rng("wine")
 OUT = [(.0145, 0), (.0150, .004), (.0150, .016), (.0138, .019), (.0142, .060), (.0165, .085), (.0260, .112), (.0355, .135), (.0372, .150), (.0375, .245)]
 def bottle():
     inn = [(r - .0024, z) for (r, z) in OUT]
-    return solid.lathe(OUT + [(.0363, .2462), (.0351, .245)] + [p for p in reversed(inn)] + [OUT[0]], seg=96)
+    return solid.lathe(OUT + [(.0363, .2462), (.0351, .245)] + [p for p in reversed(inn)] + [OUT[0]], seg=80)
 B = bottle()
 # bicycle chain: two plates a link, rollers between; links by turns inner and outer
 P = .0127
@@ -74,7 +74,7 @@ a.add(B.move(scale=1.30), "Glass", at=(0, 0, ZR - .080), rot=(180, 0, 0))
 a.add(solid.cyl(.0155, .046, seg=40), "Cork", at=(0, 0, ZR - .074))
 a.lathe([(0, 0), (.0075, .002), (.016, .026), (.020, .046), (.017, .062), (.009, .071), (0, .073)], "Bulb", at=(0, 0, ZR - .098), rot=(180, 0, 0), seg=40)
 a.lathe([(0, 0), (.022, 0), (.022, .012), (.010, .020), (0, .020)], "Brass", at=(0, 0, ZR - .062), seg=48)
-a.texture({"Rim": tex.like("chrome", wear=.4, dirt=.5, rust=.3), "Chain": tex.like("steel", wear=.6, dirt=.7, rust=.45), "Steel": tex.like("steel", wear=.5, dirt=.4, rust=.2), "Cork": tex.like("cork"), "Brass": tex.like("brass", wear=.4, dirt=.4)}, size=2048)
+a.texture(alike=True, mats={"Rim": tex.like("chrome", wear=.4, dirt=.5, rust=.3), "Chain": tex.like("steel", wear=.6, dirt=.7, rust=.45), "Steel": tex.like("steel", wear=.5, dirt=.4, rust=.2), "Cork": tex.like("cork"), "Brass": tex.like("brass", wear=.4, dirt=.4)}, size=2048)
 a.done()
 material("Glass", glass=1, ior=1.5, color="#3f7d3a", depth=.012)
 material("BrownGlass", glass=1, ior=1.5, color="#8a5a1e", depth=.012)

@@ -35,7 +35,7 @@ for (t0, wob, l, w) in [(-1.35, 2.1, .95, .0020), (-1.95, 5.0, .62, .0014), (-.5
         t = t0 + .20 * sin(k * .33 + wob) * min(1, k / 8)
         x, y = r * cos(t), r * sin(t)
         pts.append((x, y, hgt(x, y) + Z + .0002))
-    a.tube(pts, lambda u: w * (.75 + .65 * u) * (1 if u < .93 else .7), "Lava", seg=10)
+    a.tube(path.spline(pts, 90), lambda u: w * (.75 + .65 * u) * (1 if u < .93 else .7), "Lava", seg=12)
 a.lathe([(0, 0), (.0066, 0), (.0066, .0008), (0, .0014)], "Lava", at=(0, 0, Z + .0355), seg=48)
 # what it throws up: a column of smoke that billows, sparks
 sm = solid.clay(fine=.0004)
@@ -88,12 +88,11 @@ for k in range(170):
         continue
     a.add(solid.box((.0009, .0008, .00012)), "Ash", at=(x, y, z), rot=(R.uniform(0, 180), R.uniform(0, 180), 0))
 hot = tex.ramp(tex.noise("fbm", .004, rough=.6, warp=.5), ["#7a1504", "#ff5a10", "#ffc24a"])
-a.texture({"Walnut": tex.like("walnut", wear=.35, dirt=.3), "Brass": tex.like("brass", wear=.4, dirt=.4), "Iron": tex.layer(color="#1b130c", rough=.6),
+a.texture({"Lava": tex.layer(color="#2a1410", rough=.8, glow=tex.ramp(tex.noise("fbm", .0035, rough=.6), ["#120200", "#7a1402", "#e03c06", "#ff7a1c"])), "Walnut": tex.like("walnut", wear=.35, dirt=.3), "Brass": tex.like("brass", wear=.4, dirt=.4), "Iron": tex.layer(color="#1b130c", rough=.6),
     "Land": [tex.layer(color=tex.ramp(tex.axis("z") * 22 - 1.22 + tex.noise("fbm", .01, rough=.7) * .35, ["#c9b27a", "#5d7440", "#4a4a38", "#3a322c", "#2a2322"]), rough=.9, height=tex.noise("fbm", .003, rough=.7) * .0001), tex.layer(color="#1c1715", mask=tex.cavity(.002) * .6)],
     "Smoke": [tex.layer(color=tex.ramp(tex.axis("z") * 24 - 2.3, ["#5a4238", "#8d857e", "#cfcac2"]), rough=1)],
     "Wall": tex.layer(color="#eee6d2", rough=.8), "Roof": tex.layer(color="#a5402a", rough=.8), "Trunk": tex.layer(color="#6b4d30", rough=.9), "Palm": tex.layer(color="#3f7a35", rough=.7), "Ash": tex.layer(color="#f2f0ea", rough=.8)}, size=2048)
 a.done(tris=40000)
 material("Glass", like="glass")
 material("Water", glass=1, ior=1.05, color="#eef7f6", depth=.5)
-material("Lava", glow="#ff6a1c", power=5)
 render("volcano", of="SM_VolcanoGlobe", light="product", floor="#7d7a75", size=(900, 1000), camera=[{"name": "whole", "turn": 10, "tilt": 10}, {"name": "near", "turn": 6, "tilt": 14, "on": (0, 0, .085), "near": .034}])

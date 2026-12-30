@@ -10,12 +10,12 @@ def rin(z):
     return .0042 + .0338 * pow(bell, 1.7) * (1 if s < .80 else sqrt(max(.10, 1 - pow((s - .80) / .235, 2))))
 zs = [Z0 + (Z1 - Z0) * k / 60 for k in range(61)]
 glass = [(rin(z) + .0016, z) for z in zs] + [(rin(z), z) for z in reversed(zs)]
-a.add(solid.lathe(glass + [glass[0]], seg=128), "Glass")
+a.add(solid.lathe(glass + [glass[0]], seg=72), "Glass")
 # two plates and three turned posts
 def plate(z, up):
     s = 1 if up else -1
     p = [(0, 0), (.0560, 0), (.0585, .0025), (.0585, .0065), (.0550, .0100), (.0480, .0115), (.0465, .0150), (.0440, .0165), (0, .0165)]
-    a.add(solid.lathe(p, seg=128), "Walnut", at=(0, 0, z), rot=(0, 0, 0) if up else (180, 0, 0))
+    a.add(solid.lathe(p, seg=96), "Walnut", at=(0, 0, z), rot=(0, 0, 0) if up else (180, 0, 0))
 plate(.0, True)
 plate(.250, False)
 for z in (.0195, .2305):
@@ -34,55 +34,26 @@ def g(teeth, mod, th, spokes):
             w = w.cut(solid.cyl(teeth * mod * .11, 1, seg=10, at=(teeth * mod * .27 * cos(2 * pi * k / spokes), teeth * mod * .27 * sin(2 * pi * k / spokes), 0)))
     return w
 G = [g(12, .00030, .0009, 0), g(16, .00032, .0008, 4), g(20, .00032, .0007, 5), g(10, .00036, .0014, 0)]
-G = [x.fewer(tris=420) for x in G]
+G = [x.fewer(tris=n) for (x, n) in zip(G, [300, 420, 560, 260])]
 MAT = ["Brass", "Steel", "Copper", "Brass"]
-def lay(z, r, lean):
-    # one gear somewhere within r of the axis at z, lying more or less flat
-    t, q = R.uniform(0, 360), r * sqrt(R.random())
-    k = R.randint(0, 3)
-    a.add(G[k], MAT[k], at=(q * cos(radians(t)), q * sin(radians(t)), z), rot=(R.gauss(0, lean), R.gauss(0, lean), R.uniform(0, 360)))
-# below: a cone; only its skin and what lies against the glass is made, the inside is a dark core
-def cone(q):
-    return Z0 + .046 - .62 * q
-core = [(0, Z0 + .0005)] + [(max(.001, min(rin(z), (Z0 + .046 - z) / .62) - .0035), z) for z in [Z0 + .001, Z0 + .008, Z0 + .016, Z0 + .024, Z0 + .032, Z0 + .040]] + [(0, Z0 + .042)]
-a.add(solid.lathe(core, seg=48), "Core")
-for k in range(190):
-    t, q = R.uniform(0, 360), .034 * sqrt(R.random())
-    i = R.randint(0, 3)
-    n = (cos(radians(t)), sin(radians(t)))
-    if q > rin(cone(q)) - .003:
-        continue
-    a.add(G[i], MAT[i], at=(q * n[0], q * n[1], cone(q) - .0010), rot=(R.gauss(0, 16) + 28 * n[1] * -1, R.gauss(0, 16) + 28 * n[0], 0))
-for k in range(150):
-    t, z = R.uniform(0, 360), R.uniform(Z0 + .003, Z0 + .024)
-    q = rin(z) - .0024
-    if z > cone(q):
-        continue
-    i = R.randint(0, 3)
-    a.add(G[i], MAT[i], at=(q * cos(radians(t)), q * sin(radians(t)), z), rot=(R.gauss(0, 30), 60 + R.gauss(0, 25), t))
-# above: what is left, a funnel
-def fun(q):
-    return ZN + .040 + .30 * q
-core2 = [(0, ZN + .006)] + [(max(.0008, rin(z) - .0036), z) for z in [ZN + .006, ZN + .012, ZN + .018, ZN + .026, ZN + .034, ZN + .039]] + [(0, ZN + .036)]
-a.add(solid.lathe(core2, seg=48), "Core")
-for k in range(150):
-    t, q = R.uniform(0, 360), .031 * sqrt(R.random())
-    i = R.randint(0, 3)
-    n = (cos(radians(t)), sin(radians(t)))
-    if q > rin(fun(q)) - .003:
-        continue
-    a.add(G[i], MAT[i], at=(q * n[0], q * n[1], fun(q) + .0005), rot=(R.gauss(0, 18) + 16 * n[1], R.gauss(0, 18) - 16 * n[0], 0))
-for k in range(120):
-    t, z = R.uniform(0, 360), ZN + .005 + .040 * R.random()
-    q = max(0, rin(z) - .0024)
-    i = R.randint(0, 3)
-    a.add(G[i], MAT[i], at=(q * cos(radians(t)), q * sin(radians(t)), z), rot=(R.gauss(0, 30), 60 + R.gauss(0, 25), t))
+# they are poured, as plain discs of the same size, onto a dark core that fills what nobody sees
+D = [solid.cyl(t * m / 2 + m, h, at=(0, 0, h / 2), seg=10) for (t, m, h) in [(12, .00030, .0009), (16, .00032, .0008), (20, .00032, .0007), (10, .00036, .0014)]]
+def pour(n, cup, core, seed):
+    a.add(core, "Core")
+    for i, m in physics.pile(D, n=n, on=cup.add(core), wide=.040, seed=seed):
+        a.add(G[i], MAT[i], m=m)
+low = [Z0 + .0012 + .001 * k for k in range(46)]
+pour(255, solid.lathe([(0, low[0])] + [(rin(z) - .0002, z) for z in low], wall=-.002, seg=48),
+    solid.lathe([(0, Z0 + .001), (.024, Z0 + .001), (.022, Z0 + .005), (.012, Z0 + .011), (0, Z0 + .014)], seg=48), 5)
+high = [ZN + .004 + .001 * k for k in range(66)]
+pour(150, solid.lathe([(0, high[0])] + [(rin(z) - .0002, z) for z in high], wall=-.002, seg=48),
+    solid.lathe([(0, ZN + .008)] + [(max(.0008, rin(z) - .0040), z) for z in [ZN + .009, ZN + .014, ZN + .020, ZN + .026]] + [(0, ZN + .024)], seg=48), 6)
 # the thread of falling ones
 for k in range(16):
     z = ZN - .002 - .044 * pow(k / 16, 1.4)
     i = [0, 3][k % 2]
     a.add(G[i], MAT[i], at=(R.uniform(-.0012, .0012), R.uniform(-.0012, .0012), z), rot=(R.uniform(0, 180), R.uniform(0, 180), 0))
-a.texture({"Walnut": tex.like("mahogany", wear=.4, dirt=.4), "Brass": tex.like("brass", wear=.35, dirt=.35, age=.3), "Steel": tex.like("steel", wear=.3), "Copper": tex.like("copper", wear=.3, age=.2),
+a.texture(alike=True, mats={"Walnut": tex.like("mahogany", wear=.4, dirt=.4), "Brass": tex.like("brass", wear=.35, dirt=.35, age=.3), "Steel": tex.like("steel", wear=.3), "Copper": tex.like("copper", wear=.3, age=.2),
     "Core": tex.like("brass", color="#3a2c18", wear=0, dirt=.9)}, size=2048)
 a.done()
 material("Glass", like="glass")

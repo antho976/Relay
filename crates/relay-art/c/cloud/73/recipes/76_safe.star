@@ -54,7 +54,7 @@ for k in range(6):
     t = radians(60 * k + 30)
     a.add(solid.cyl(.0062, .020, seg=24, rot=(0, 90, 0)).move(at=(.182, 0, 0)).move(rot=(0, 0, degrees(t))).move(rot=(90, 0, 0), at=(.192, .002, 0)), "Steel", m=DM)
 # the hay: a dark heart fills the opening; over it stalks, thousands seen, some hundreds made
-core = solid.clay(fine=.0035).ball((0, FY + .055, CZ - .015), (.142, .080, .128)).ball((.01, FY - .015, CZ - .070), (.105, .060, .070), join=.03).ball((.02, FY - .060, CZ - .150), (.075, .045, .085), join=.04).ball((.03, FY - .095, .070), (.110, .070, .060), join=.05).ball((.04, FY - .12, .012), (.19, .115, .028), join=.05)
+core = solid.clay(fine=.0035).ball((0, FY + .055, CZ - .015), (.142, .080, .128)).ball((.01, FY - .015, CZ - .070), (.105, .060, .070), join=.03).ball((.02, FY - .060, CZ - .150), (.075, .045, .085), join=.04).ball((.03, FY - .095, .070), (.110, .070, .060), join=.05).ball((.04, FY - .12, .012), (.17, .100, .024), join=.05)
 core = core.keep(solid.box((2, 2, 1), at=(0, 0, .5 + .0004)))
 core = core.strokes((.0035, .007), (-.0030, .0030), (.05, .12), along=(.3, -.5, -1), spread=75, seed=5)
 a.add(core, "HayDark")
@@ -66,14 +66,14 @@ def stalk(p, d, l, r, bend, seed):
     pts = [(x, y, max(r, z)) for (x, y, z) in pts]
     a.tube(pts, lambda t: r * (1 - .45 * t), "Hay" if seed % 3 else "Straw", seg=5)
 n = 0
-for k in range(1250):
+for k in range(1500):
     # start on the core's skin: a ray from outside inwards
     if k < 700:
         t, q = R.uniform(0, 2 * pi), .105 * sqrt(R.random())
-        hit = core.on((q * cos(t), FY - .5, CZ - .020 + q * sin(t)), way=(0, 1, 0))
+        hit = core.on((q * cos(t), FY - .5, CZ - .020 + q * sin(t)), way=(0, 1, 0), miss=None)
     else:
-        hit = core.on((.04 + R.uniform(-.13, .13), FY - .10 + R.uniform(-.06, .02), .30), way=(0, 0, -1)) if k % 5 else core.on((.03 + R.uniform(-.09, .09), FY - .5, R.uniform(.02, .05)), way=(0, 1, 0))
-    if hit.at[1] > FY + .03 or hit.at[2] > CZ + .14:
+        hit = core.on((.04 + R.uniform(-.13, .13), FY - .10 + R.uniform(-.06, .02), .30), way=(0, 0, -1), miss=None) if k % 5 else core.on((.03 + R.uniform(-.09, .09), FY - .5, R.uniform(.008, .05)), way=(0, 1, 0), miss=None)
+    if not hit or hit.at[1] > FY + .03 or hit.at[2] > CZ + .14:
         continue
     down = (R.gauss(0, .8), -.35 + R.gauss(0, .45), -.8 + R.gauss(0, .55)) if k < 700 else (R.gauss(.2, .9), R.gauss(-.4, .8), R.gauss(-.05, .25))
     stalk(vec.sub(hit.at, vec.mul(vec.norm(down), .012)), down, R.uniform(.035, .105), R.uniform(.0009, .0017), R.uniform(-.16, .16), k)
@@ -90,7 +90,7 @@ for (x, y, rx, ry) in [(.17, FY - .20, 8, 4), (-.09, FY - .22, -6, 12), (.11, FY
     a.add(solid.lathe([(0, 0), (.0130, 0), (.0142, .0004), (.0142, .0021), (.0130, .0025), (.0122, .0020), (0, .0020)], seg=64), "Gold", at=(x, y, .004 if rx else .0003), rot=(rx, ry, 0))
 a.texture({"Green": tex.like("paint", under="steel", color="#2f4638", wear=.5, rust=.35, dirt=.45), "Iron": tex.like("iron", wear=.5, rust=.3), "Brass": tex.like("brass", wear=.45, dirt=.55, age=.6), "Steel": tex.like("steel", wear=.4, rust=.15), "Gold": tex.like("gold"),
     "Hay": tex.layer(color=tex.ramp(tex.part(), ["#8d7434", "#b8984a", "#c9ae62", "#9a8f4a"]), rough=.75), "Straw": tex.layer(color=tex.ramp(tex.part(), ["#c9ab58", "#e0c67c", "#b7954a"]), rough=.65),
-    "HayDark": [tex.layer(color=tex.ramp(tex.noise("fibres", .02, rough=.6), ["#4f3f1c", "#8d7436", "#a68b45"]), rough=.9), tex.layer(color="#2a210e", mask=tex.cavity(.006))]}, size=2048)
+    "HayDark": [tex.layer(color=tex.ramp(tex.noise("fibres", .02, rough=.6), ["#2a200d", "#54421c", "#7d6731"]), rough=.9), tex.layer(color="#2a210e", mask=tex.cavity(.006))]}, size=2048)
 a.done(tris=40000)
 material("Glass", like="glass")
 render("safe", of="SM_HaySafe", light="product", floor="#7d7a75", size=(1000, 1000), camera=[{"name": "whole", "turn": 22, "tilt": 10}, {"name": "near", "turn": 26, "tilt": 12, "on": (.02, FY - .03, CZ - .07), "near": .13}])

@@ -37,12 +37,10 @@ def key(kind, k):
     s = s.join(solid.lathe([(0, 0), (.0036, 0), (.0040, .0015), (.0036, .003), (0, .003)], seg=24, at=(.013, 0, 0), rot=(0, 90, 0)))
     bit = solid.box((.010, .012, .0024), at=(.046, -.007, 0)).cut(solid.box((.0018, .006, .01), at=(.0445, -.012, 0))).cut(solid.box((.0018, .005, .01), at=(.0488, -.0115, 0)))
     return s.join(bit).move(scale=k)
-KEYS = [key(0, 1.0), key(1, 1.15), key(2, .9), key(0, 1.35), key(1, .8)]
-# let them fall: three layers by hand, each a little higher in the middle
-for n in range(64):
-    lay = n // 22
-    x, y = R.uniform(-.105, .105) - .02, R.uniform(-.078, .070)
-    a.add(KEYS[n % 5], ["Iron", "Brass", "Iron", "Steel"][n % 4], at=(x, y - .020 + OUT, .2875 + .0062 * lay + R.uniform(0, .002)), rot=(R.uniform(-9, 9), R.uniform(-9, 9), R.uniform(0, 360)))
+KEYS = [k.fewer(tris=1100) for k in [key(0, 1.0), key(1, 1.15), key(2, .9), key(0, 1.35), key(1, .8)]]
+# let them fall into it
+for n, (i, m) in enumerate(physics.pile(KEYS, n=96, on=dw, wide=(.23, .13), seed=2)):
+    a.add(KEYS[i], ["Iron", "Brass", "Iron", "Steel"][n % 4], m=m)
 # one hangs over the edge on a ribbon
 a.add(KEYS[3], "Brass", at=(.095, -.141 + OUT, .372), rot=(0, 88, 90))
 a.tube(path.spline([(.095, -.143 + OUT, .378), (.097, -.137 + OUT, .404), (.093, -.110 + OUT, .398), (.085, -.075 + OUT, .315)], 16), .0014, "Ribbon", seg=8)

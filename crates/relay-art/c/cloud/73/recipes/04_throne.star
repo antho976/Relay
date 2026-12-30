@@ -135,13 +135,13 @@ for pts in [[(-.24, .33, .80), (-.17, .25, .86), (-.07, .205, .885), (.06, .21, 
 g = g.strokes((.002, .004), (-.0014, .001), (.02, .06), along=(0, 0, 1), spread=30, seed=5)
 a.add(c, "Root")
 a.add(g, "Root")
-a.texture({
+a.texture(alike=True, mats={
     "Root": tex.like("bark", kind="dead", color="#6b5038", moss=.25, dirt=.5, scale=.5),
     "Walnut": tex.like("walnut", wear=.5, dirt=.5), "Cloth": tex.like("cloth", weave="plain", color="#a88f5c", dirt=.4),
     "Ivory": tex.like("bakelite", color="#d9cfae", wear=.4, dirt=.5) if False else tex.like("plastic", color="#d6cba9", wear=.4, dirt=.5),
     "Bakelite": tex.like("plastic", color="#2b1710", wear=.3), "Green": tex.like("paint", under="steel", color="#4a5338", wear=.55, rust=.3, dirt=.4),
     "Steel": tex.like("steel", wear=.5, rust=.25, dirt=.4), "Brass": tex.like("brass", wear=.4, dirt=.5, age=.6),
     "Dial": [tex.layer(color="#f0dfa6", rough=.35, glow="#ffcc66" if False else None)] if False else tex.layer(color="#ecd9a0", rough=.35), "Needle": tex.layer(color="#a3271c", rough=.5)}, size=2048)
-a.done(tris=150000)
+a.done(tris=135000)
 material("Dial", glow="#ffca6a", power=2.5)
 render("throne", of="SM_RootThrone", light="product", floor="#6f6c66", size=(900, 1000), camera=[{"name": "whole", "turn": 28, "tilt": 8}, {"name": "near", "turn": 14, "tilt": 4, "on": (0, .3, 1.02), "near": .32}])

@@ -41,10 +41,11 @@ def file_(l, w, t, kind, seed):
     b = solid.cyl(w * .36, l, r2=w * .16, seg=20, at=(0, 0, l / 2))
     return b.cut(solid.tube([(w * .37 * (1 - .55 * k / 199) * cos(k * .62), w * .37 * (1 - .55 * k / 199) * sin(k * .62), .004 + (l - .008) * k / 199) for k in range(200)], .00035, seg=4))
 KIND = [file_(.150, .0125, .0030, 0, 1), file_(.118, .0110, .0028, 0, 2), file_(.086, .0100, .0026, 0, 3), file_(.135, .0105, .003, 1, 4)]
+KIND = [k.fewer(tris=2400) for k in KIND]
 def eye(m, z, k):
     # the peacock's eye: washers in washers, with a blue glass heart, at the file's end
     for (r, h, mat) in [(.0092 * k, .0012, "Copper"), (.0072 * k, .0020, "Brass"), (.0050 * k, .0028, "Verd")]:
-        a.add(solid.cyl(r, h, rot=(90, 0, 0), at=(0, -.0016 - h / 2, z), seg=40).bevel(.0002), mat, m=m)
+        a.add(solid.cyl(r, h, rot=(90, 0, 0), at=(0, -.0016 - h / 2, z), seg=28).bevel(.0002), mat, m=m)
     a.add(solid.ball((.0032 * k, .0022, .0032 * k), at=(0, -.0050, z), seg=28), "Blue", m=m)
 for (rank, n, spread, r0, dy) in [(0, 13, 78, .020, .012), (1, 12, 72, .017, .005), (2, 9, 60, .014, -.002)]:
     for k in range(n):
@@ -63,7 +64,7 @@ for k in range(7):
 a.add(solid.box((.012, .034, .0045), at=(0, .052, .050), bev=.0008), "Steel")
 # a drop of oil at the beak
 a.lathe([(0, 0), (.0011, .0005), (.0016, .0017), (.0012, .0031), (.0003, .0048), (0, .0052)], "Oil", at=(0, -.0890, .2135), seg=24)
-a.texture({"Tin": tex.like("paint", under="steel", color="#1f5a63", wear=.6, rust=.3, dirt=.5), "Copper": tex.like("copper", wear=.5, dirt=.45, age=.4, rust=.25), "Brass": tex.like("brass", wear=.45, dirt=.5, age=.4), "Steel": tex.like("steel", wear=.5, dirt=.5, rust=.2), "Black": tex.like("lacquer", color="#080808"),
+a.texture(alike=True, mats={"Tin": tex.like("paint", under="steel", color="#1f5a63", wear=.6, rust=.3, dirt=.5), "Copper": tex.like("copper", wear=.5, dirt=.45, age=.4, rust=.25), "Brass": tex.like("brass", wear=.45, dirt=.5, age=.4), "Steel": tex.like("steel", wear=.5, dirt=.5, rust=.2), "Black": tex.like("lacquer", color="#080808"),
     "File": tex.like("steel", kind="browned", wear=.6, rust=.25, dirt=.4), "Verd": tex.like("paint", under="brass", color="#2f8f6a", wear=.35), "Blue": tex.like("lacquer", color="#143f9c", wear=.05)}, size=2048)
 a.done(tris=30000)
 material("Oil", glass=1, ior=1.47, color="#c98a1a", depth=.004)

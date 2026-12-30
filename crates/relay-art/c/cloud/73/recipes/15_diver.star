@@ -25,7 +25,7 @@ for (n, (t, u, r)) in enumerate(PORTS):
     a.add(solid.cyl(r - .001, .004, seg=64, at=(0, 0, .152)), "Glass", m=m)
     for k in range(8):
         h = 22.5 + 45 * k
-        a.add(solid.bolt(.0028, .010, head="hex").move(rot=(180, 0, 0)).move(at=((r + .0118) * cos(radians(h)), (r + .0118) * sin(radians(h)), .1505)), "Brass", m=m)
+        a.add(solid.bolt(.0028, .010, head="hex").fewer(tris=1000).move(rot=(180, 0, 0)).move(at=((r + .0118) * cos(radians(h)), (r + .0118) * sin(radians(h)), .1505)), "Brass", m=m)
     if n in (1, 2, 3):
         q = r * .33
         for k in (-1, 0, 1):
@@ -100,7 +100,7 @@ a.tube(line, lambda u: .0026 * (1 - .6 * u), "Stem", seg=10)
 for j in range(14):
     p = line[12 + j * 2]
     a.add(LEAVES[j % 3].move(scale=.62 - .018 * j), "Leaf", at=p, rot=(R.uniform(-30, 5), R.uniform(-20, 20), 180 + (55 if j % 2 else -55) + R.uniform(-15, 15)))
-a.texture({"Copper": tex.like("copper", wear=.5, dirt=.5, age=.7, rust=.45), "Brass": tex.like("brass", wear=.55, dirt=.55, age=.5), "Soil": tex.like("soil"),
+a.texture(alike=True, mats={"Copper": tex.like("copper", wear=.5, dirt=.5, age=.7, rust=.45), "Brass": tex.like("brass", wear=.55, dirt=.55, age=.5), "Soil": tex.like("soil"),
     "Stem": tex.like("leaf", color="#5d7a34"), "Leaf": tex.like("leaf", kind="summer"),
     "Petal": [tex.layer(color="#e36a2c", rough=.55), tex.layer(color="#f7c65a", mask=tex.noise("fibres", .01) * .5)], "Heart": tex.layer(color="#4a2513", rough=.8)}, size=2048)
 a.done(tris=70000)
