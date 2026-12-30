@@ -3,7 +3,6 @@
 #include "retopo/in.h"
 
 static V3 flat_on(V3 v, V3 n) { return sub(v, mul(n, dot(v, n))); }
-static V3 any_across(V3 n) { return unit(fabsf(n.c[0]) < .6f ? cross(n, v3(1.f, 0.f, 0.f)) : cross(n, v3(0.f, 1.f, 0.f))); }
 
 // ---- how round it is: what turns the skin's way as one goes along it, a table of three by three
 typedef struct { float m[6]; } Turning;     // xx yy zz xy xz yz

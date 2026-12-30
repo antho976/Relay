@@ -66,6 +66,17 @@ static void looked(RetopoRows *r) {
     }
     r->n = n;
 }
+/// How a triangle lies on the skin it stands for: 0 as that looks, up to 1 and more where it is turned over; and a little for how far off it is.
+static float amiss(const RetopoForm *f, V3 a, V3 b, V3 c, float size) {
+    const V3 mid = mul(add(add(a, b), c), 1.f / 3.f), way = cross(sub(b, a), sub(c, a));
+    Near n;
+    if (!bvh_nearest(&f->tree, mid, f->size, &n)) return 0.f;
+    const Tri3 *t = &AT(f->tree.tris, n.tri);
+    const float l = len(way), round_ = mostf(mostf(len(sub(b, a)), len(sub(c, a))), len(sub(c, b)));
+    const float up = l > 1e-30f ? dot(way, unit(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])))) / l : -1.f;
+    // One as thin as a hair is as bad as one turned over: what way it looks says nothing.
+    return (up < .05f ? 1.f - up : 0.f) + (l < round_ * round_ * .03f ? .5f : 0.f) + leastf(len(sub(n.at, mid)) / size, 1.f) * .15f;
+}
 bool retopo_cut_first(const RetopoRows *r, const RetopoForm *f, RetopoFace q) {
     const V3 p[4] = {AT(r->p, q.v[0]), AT(r->p, q.v[1]), AT(r->p, q.v[2]), AT(r->p, q.v[3])};
     float cost[2];
@@ -75,12 +86,105 @@ bool retopo_cut_first(const RetopoRows *r, const RetopoForm *f, RetopoFace q) {
         Near n;
         const V3 mid = lerp(a, c, .5f);
         cost[k] = bvh_nearest(&f->tree, mid, f->size, &n) ? len(sub(n.at, mid)) : 0.f;
-        // One that turns a side over is none.
+        // One that turns a side over is none, be it against what is round it or against the skin there.
         if (dot(x, up) <= 0.f || dot(y, up) <= 0.f) cost[k] += f->size;
+        const float size = AT(r->size, q.v[0]), off = amiss(f, a, b, c, size) + amiss(f, a, c, d, size);
+        if (off >= .5f) cost[k] += f->size * off * 2.f;
         // Of two as near as each other the shorter.
         cost[k] += len(sub(c, a)) * 2e-3f;
     }
     return cost[0] <= cost[1];
+}
+
+static float face_amiss(const RetopoRows *r, const RetopoForm *f, RetopoFace q, uint32_t v, V3 p) {
+    V3 at[4];
+    const int n = retopo_sides(q);
+    for (int k = 0; k < n; k++) at[k] = q.v[k] == v ? p : AT(r->p, q.v[k]);
+    const float size = AT(r->size, q.v[0]);
+    if (n == 3) return amiss(f, at[0], at[1], at[2], size);
+    const float x = amiss(f, at[0], at[1], at[2], size) + amiss(f, at[0], at[2], at[3], size);
+    return x < .3f ? x : leastf(x, amiss(f, at[1], at[2], at[3], size) + amiss(f, at[1], at[3], at[0], size));
+}
+static float point_amiss(const RetopoRows *r, const RetopoForm *f, uint32_t v, V3 p, float most_) {
+    const Ids *l = &AT(r->of, v);
+    float sum = 0.f;
+    for (size_t i = 0; i < l->n && sum < most_; i++) sum += face_amiss(r, f, AT(r->faces, l->p[i]), v, p);
+    return sum;
+}
+typedef struct { const RetopoRows *r; const RetopoForm *f; Flags is; float from; } Looking;
+static void look_over(void *of, size_t from, size_t to) {
+    Looking *w = of;
+    for (size_t i = from; i < to; i++) { const RetopoFace q = AT(w->r->faces, i); AT(w->is, i) = q.v[0] != NONE && face_amiss(w->r, w->f, q, NONE, v3(0.f, 0.f, 0.f)) >= w->from; }
+}
+/// In the folds of a toe or an ear, where faces are as wide as the form: points round a face that is turned over against the very skin under it tried at
+/// places about them, for as long as fewer are.
+static void unturned(RetopoRows *r, const RetopoForm *f) {
+    static const float ABOUT[8][2] = {{1.f, 0.f}, {.7f, .7f}, {0.f, 1.f}, {-.7f, .7f}, {-1.f, 0.f}, {-.7f, -.7f}, {0.f, -1.f}, {.7f, -.7f}};
+    for (int turn = 0; turn < 10; turn++) {
+        Looking w = {.r = r, .f = f, .is = flags(r->mem, r->faces.n), .from = .5f};
+        share(r->faces.n, PIECE, r->threads, look_over, &w);
+        bool any = false;
+        for (uint32_t i = 0; i < r->faces.n; i++) {
+            if (!AT(w.is, i)) continue;
+            const RetopoFace face = AT(r->faces, i);
+            for (int c = 0; c < retopo_sides(face); c++) {
+                const uint32_t v = face.v[c];
+                const Ids *l = &AT(r->of, v), *line = &AT(r->line, v);
+                if (AT(r->held, v) || (line->n && line->n != 2)) continue;
+                const V3 p = AT(r->p, v), n = AT(r->up, v), x = any_across(n), y = cross(n, x);
+                float is = point_amiss(r, f, v, p, 1e9f);
+                V3 best = p, mid = v3(0.f, 0.f, 0.f);
+                float all = 0.f, wide_ = 0.f;
+                for (size_t j = 0; j < l->n; j++) {
+                    const RetopoFace q = AT(r->faces, l->p[j]);
+                    for (int k = 0; k < retopo_sides(q); k++) if (q.v[k] != v) { mid = add(mid, AT(r->p, q.v[k])); wide_ += len(sub(AT(r->p, q.v[k]), p)); all += 1.f; }
+                }
+                mid = mul(mid, 1.f / all);
+                wide_ /= all;
+                for (int k = 0; k < (line->n ? 7 : 18); k++) {
+                    V3 q;
+                    Near near;
+                    if (line->n) q = lerp(AT(r->p, line->p[0]), AT(r->p, line->p[1]), (float)(k + 1) / 8.f);
+                    else if (k < 2) q = k ? lerp(p, mid, .5f) : mid;
+                    else { const float *a = ABOUT[(k - 2) % 8], s = wide_ * (k < 10 ? .2f : .5f) / (float)(1 + turn / 3); q = add(p, add(mul(x, a[0] * s), mul(y, a[1] * s))); }
+                    if (bvh_nearest(line->n ? &r->rails : &f->tree, q, AT(r->size, v) * 4.f, &near)) q = near.at;
+                    const float now = point_amiss(r, f, v, q, is);
+                    if (now < is - .05f) { is = now; best = q; }
+                }
+                const V3 d = sub(best, p);
+                if (dot(d, d) > 0.f) { AT(r->p, v) = best; any = true; }
+            }
+        }
+        retopo_snap(r, f);
+        if (!any) break;
+    }
+}
+
+static void leave(Ids *l, uint32_t v) { size_t n = 0; for (size_t i = 0; i < l->n; i++) if (l->p[i] != v) l->p[n++] = l->p[i]; l->n = n; }
+/// Many sharp lines closer together than a face is wide (a cracked edge, the folds between toes) hold points where no face can lie. Round a face that is
+/// turned over whatever was tried they are let go of; the middle and rims stay.
+static bool let_go(RetopoRows *r, const RetopoForm *f) {
+    Looking w = {.r = r, .f = f, .is = flags(r->mem, r->faces.n), .from = .95f};
+    share(r->faces.n, PIECE, r->threads, look_over, &w);
+    bool any = false;
+    for (uint32_t i = 0; i < r->faces.n; i++) {
+        if (!AT(w.is, i)) continue;
+        const RetopoFace q = AT(r->faces, i);
+        for (int k = 0; k < retopo_sides(q); k++) {
+            const uint32_t v = q.v[k];
+            const Ids was = AT(r->line, v);
+            for (size_t j = was.n; j-- > 0;) {
+                const uint32_t o = was.p[j];
+                if ((AT(r->middle, v) & AT(r->middle, o)) || retopo_rim(r, v, o)) continue;
+                leave(&AT(r->line, v), o);
+                leave(&AT(r->line, o), v);
+                AT(r->held, o) = AT(r->line, o).n == 1 || AT(r->line, o).n > 2;
+                any = true;
+            }
+            AT(r->held, v) = AT(r->line, v).n == 1 || AT(r->line, v).n > 2;
+        }
+    }
+    return any;
 }
 
 // ---- off the skin, to where it lies best
@@ -235,6 +339,7 @@ void retopo_refit(RetopoRows *r, const RetopoForm *f) {
     looked(r);
     for (int t = 0; t < 6; t++) { nearer(r, f, &s); looked(r); }
     righted(r, f);
+    unturned(r, f);
 }
 void retopo_settle(RetopoRows *r, const RetopoForm *f) {
     eased(r, f, .5f, 14, true);
@@ -244,7 +349,33 @@ void retopo_settle(RetopoRows *r, const RetopoForm *f) {
     for (int t = 0; t < 12; t++) {
         nearer(r, f, &s);
         if (t < 8) { eased(r, f, .1f, 1, false); looked(r); }
-        if (t == 7) righted(r, f);
+        if (t == 5) { righted(r, f); unturned(r, f); for (int k = 0; k < 3 && let_go(r, f); k++) { eased(r, f, .3f, 2, true); righted(r, f); unturned(r, f); } }
     }
     righted(r, f);
+    unturned(r, f);
+}
+void retopo_untangle(RetopoRows *r, const RetopoForm *f, size_t most_) {
+    for (int turn = 0; turn < 4 && most_; turn++) {
+        Looking w = {.r = r, .f = f, .is = flags(r->mem, r->faces.n), .from = .5f};
+        share(r->faces.n, PIECE, r->threads, look_over, &w);
+        bool any = false;
+        for (uint32_t i = 0; i < r->faces.n && most_; i++) {
+            if (!AT(w.is, i) || AT(r->faces, i).v[0] == NONE) continue;
+            // A face of three has none to close: the one of four beside it that goes takes the fold along.
+            uint32_t at = i;
+            if (retopo_sides(AT(r->faces, i)) == 3) {
+                at = NONE;
+                for (int k = 0; k < 3 && at == NONE; k++) { const Ids *l = &AT(r->of, AT(r->faces, i).v[k]); for (size_t j = 0; j < l->n && at == NONE; j++) if (AT(w.is, l->p[j]) && retopo_sides(AT(r->faces, l->p[j])) == 4) at = l->p[j]; }
+                if (at == NONE) continue;
+            }
+            if (!retopo_close(r, at)) continue;
+            AT(w.is, at) = 0;
+            most_--;
+            any = true;
+        }
+        if (!any) break;
+        looked(r);
+        righted(r, f);
+        unturned(r, f);
+    }
 }

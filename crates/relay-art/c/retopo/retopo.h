@@ -6,6 +6,8 @@
 // place of that net which way rows go there, and where in its row it lies; rows.c draws together what lies in one place of the rows, and pairs triangles to
 // faces of four; settle.c lets the points glide to where the form is met best and brings the number to what was asked.
 #pragma once
+#include "file/bytes.h"
+#include "model/model.h"
 #include "solid/solid.h"
 
 /// Rows go round `at`, as far out as `r`: an eye, a mouth, a knee, an opening.
@@ -31,3 +33,10 @@ const char *retopo_mesh(Mem *mem, const Mesh *body, const RetopoAsk *ask, Mesh *
 /// A part's clean mesh for the game with what a thinned one carries: marks, "uv", "inner", "wear", "soft", "four". `lies`: how `made` was moved since its
 /// rows were asked for, or NULL.
 Why retopo_low(Mem *mem, const Mesh *made, const ShapeRows *rows, const Xf *lies, size_t tris, unsigned threads, Mesh *out);
+/// A mesh as an .obj with its faces of four, for another program: metres, Y up. A face's two triangles are found by how they lie in the list (quads.c);
+/// how many of them there were, and how many triangles stayed by themselves.
+Bytes retopo_obj(Mem *mem, const Mesh *m, const Names *mats, Named name, size_t *fours, size_t *threes);
+/// A .glb so.
+const char *retopo_glb_obj(Mem *mem, const void *glb, size_t n, const char *name, Bytes *out, size_t *fours, size_t *threes);
+/// Whether two triangles, one after the other in a list, are read as one face of four.
+bool retopo_pair(const uint32_t a[3], const uint32_t b[3]);

@@ -214,6 +214,7 @@ static void beside_point(const RetopoRows *r, uint32_t v, Ids *out) {
 }
 static bool lined(const RetopoRows *r, uint32_t a, uint32_t b) { const Ids *l = &AT(r->line, a); for (size_t i = 0; i < l->n; i++) if (l->p[i] == b) return true; return false; }
 static bool on_rim(const RetopoRows *r, uint32_t v) { const Ids *l = &AT(r->line, v); uint32_t st[2]; for (size_t i = 0; i < l->n; i++) if (faces_at(r, v, l->p[i], st) == 1) return true; return false; }
+bool retopo_rim(const RetopoRows *r, uint32_t a, uint32_t b) { uint32_t st[2]; return faces_at(r, a, b, st) == 1; }
 /// How far from four rows a point is, a face of three counting for two thirds; `less` faces fewer.
 static float rows_off(const RetopoRows *r, uint32_t v, float less) {
     if (AT(r->held, v)) return 0.f;
@@ -392,6 +393,29 @@ void retopo_unbridged(RetopoRows *r) {
         break;
     }
 }
+bool retopo_close(RetopoRows *r, uint32_t f) {
+    Ids ra = {0}, rb = {0};
+    int best = -1;
+    float is = 1e30f;
+    for (int k = 0; k < 4; k++) if (may_close(r, f, k, &ra, &rb)) { const float x = across(r, f, k); if (x < is) { is = x; best = k; } }
+    if (best < 0) return false;
+    close_face(r, f, best);
+    return true;
+}
+/// Whether a corner of it is seen from its back, looked at as the skin is.
+static bool folds(const RetopoRows *r, uint32_t f) {
+    const RetopoFace q = AT(r->faces, f);
+    if (q.v[0] == NONE) return false;
+    const int n = retopo_sides(q);
+    V3 up = v3(0.f, 0.f, 0.f);
+    for (int k = 0; k < n; k++) up = add(up, AT(r->up, q.v[k]));
+    for (int k = 0; k < n; k++) {
+        const V3 p = AT(r->p, q.v[k]), a = sub(AT(r->p, q.v[(k + 1) % n]), p), b = sub(AT(r->p, q.v[(k + n - 1) % n]), p);
+        if (dot(cross(a, b), up) < 0.f) return true;
+    }
+    return false;
+}
+size_t retopo_folds(const RetopoRows *r) { size_t n = 0; for (uint32_t f = 0; f < r->faces.n; f++) n += folds(r, f); return n; }
 void retopo_fewer(RetopoRows *r, size_t most_) {
     Ids ra = {0}, rb = {0};
     for (int pass = 0; pass < 40; pass++) {
@@ -400,7 +424,8 @@ void retopo_fewer(RetopoRows *r, size_t most_) {
         Keyeds e = {0}, spare = {0};
         for (uint32_t f = 0; f < r->faces.n; f++) {
             if (AT(r->faces, f).v[0] == NONE || AT(r->faces, f).v[3] == NONE) continue;
-            for (int k = 0; k < 4; k++) if (may_close(r, f, k, &ra, &rb)) PUSH(r->mem, e, ((Keyed){risingf(closing(r, f, k) + across(r, f, k)), f * 4 + (uint32_t)k}));
+            const bool folded = folds(r, f);
+            for (int k = 0; k < 4; k++) if (may_close(r, f, k, &ra, &rb)) PUSH(r->mem, e, ((Keyed){risingf(closing(r, f, k) + across(r, f, k) - (folded ? 20.f : 0.f)), f * 4 + (uint32_t)k}));
         }
         if (!e.n) return;
         sort_keyed(r->mem, &e, &spare, r->threads);

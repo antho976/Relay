@@ -145,6 +145,11 @@ static Mesh finished(Mem *mem, const RetopoRows *r, const RetopoForm *f, RetopoT
         told->quads += is;
         face++;
     }
+    // Two that are no face are not to lie as a face's two do, or they would be read as one (quads.c).
+    for (size_t i = 0; i + 1 < t.n; i++) {
+        if (AT(four, i) == AT(four, i + 1)) { i++; continue; }
+        for (int k = 0; k < 2 && retopo_pair(AT(t, i).v, AT(t, i + 1).v); k++) { const Tri x = AT(t, i); AT(t, i) = (Tri){{x.v[1], x.v[2], x.v[0]}}; }
+    }
     Mesh m = mesh_of_tris(mem, p, t);
     set_u32(mem, &m, "four", BY_FACE, four);
     told->tris = t.n;
@@ -215,10 +220,13 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
     }
     shut_out(&r, f);
     retopo_settle(&r, f);
-    retopo_strips(&r, f, (size_t)want);
+    const size_t folds = retopo_folds(&r), spare = folds * 2 < (size_t)(want * .06) ? folds * 2 : (size_t)(want * .06);
+    retopo_strips(&r, f, (size_t)want + spare);
     retopo_unbridged(&r);
     retopo_fewer(&r, (size_t)want);
     retopo_settle(&r, f);
+    // Two triangles each: with all of them gone it is still within a hundredth of its number.
+    retopo_untangle(&r, f, (size_t)(want * .004));
     if (f->halves) { retopo_unbridged(&r); r = whole_of(mem, &r, f); }
     if (f->leans) retopo_refit(&r, all);
     shut_out(&r, all);

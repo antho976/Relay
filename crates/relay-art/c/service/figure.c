@@ -22,6 +22,7 @@ const char *service_folder(Mem *m, const char *path);
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 NearAsk call_near(Star *s);                                  // call/figure.h
 Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
+const char *retopo_glb_obj(Mem *m, const void *glb, size_t n, const char *name, Bytes *out, size_t *fours, size_t *threes);   // retopo/quads.c
 bool is_alpha(uint32_t c);
 bool is_numeric(uint32_t c);                                 // star/text.c
 
@@ -612,12 +613,28 @@ static Tree *picture_packed(FigureCall *k, const char *rel, const char *out) {
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     return v;
 }
+/// A model as an .obj, its faces of four as such, to go on with in another program (c/retopo).
+static Tree *with_quads(FigureCall *k, const char *rel, const char *out) {
+    Mem *m = k->m;
+    const char *p = service_inside(m, k->root, jot_t(rel), &k->wrong), *why;
+    Bytes b, to = {0};
+    size_t fours, threes;
+    if (!p) return NULL;
+    if ((why = service_read(k->own, p, false, &b)) || (why = retopo_glb_obj(k->own, b.p, b.n, strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel, &to, &fours, &threes))) return WRONG(k, "%s: %s", rel, why);
+    if (!written(k, out, &to)) return NULL;
+    Tree *v = jot_object(m);
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    jot_set(m, v, "quads", jot_whole(m, (int64_t)fours));
+    jot_set(m, v, "tris", jot_whole(m, (int64_t)threes));
+    return v;
+}
 Tree *service_convert(FigureCall *k) {
     Mem *m = k->m, *own = k->own;
     const char *rel = said(k, "path"), *out = said(k, "out"), *why;
     if (!rel) return WRONG(k, "convert needs path");
     if (out && jot_ends(jot_t(out), ".ktx2")) return picture_packed(k, rel, out);
-    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, or a .ktx2 for a picture");
+    if (out && jot_ends(jot_t(out), ".obj") && jot_ends(jot_t(rel), ".glb")) return with_quads(k, rel, out);
+    if (!out || !jot_ends(jot_t(out), ".glb")) return WRONG(k, "convert needs out, a .glb inside the worktree, a .ktx2 for a picture, or an .obj for a .glb's faces");
     ServiceSmall light;
     if ((why = service_small_ask(m, k->req, false, k->threads, &light))) return WRONG(k, "%s", why);
     light.want.plain = false;

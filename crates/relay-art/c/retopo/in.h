@@ -10,6 +10,8 @@ LIST(Ids, IdLists);
 static inline uint64_t pair_of(uint32_t a, uint32_t b) { return a < b ? two(a, b) : two(b, a); }
 static inline uint32_t risingf(float x) { return (uint32_t)rank(x) ^ 0x80000000u; }
 
+static inline V3 any_across(V3 n) { return unit(fabsf(n.c[0]) < .6f ? cross(n, v3(1.f, 0.f, 0.f)) : cross(n, v3(0.f, 1.f, 0.f))); }
+
 /// The body as it came, or one half (quarter) of it, and what is asked of it.
 typedef struct {
     Mem *mem;
@@ -93,6 +95,12 @@ static inline int retopo_sides(RetopoFace f) { return f.v[3] == NONE ? 3 : 4; }
 static inline size_t retopo_count(const RetopoRows *r) { size_t n = 0; for (size_t i = 0; i < r->faces.n; i++) if (r->faces.p[i].v[0] != NONE) n += retopo_sides(r->faces.p[i]) == 4 ? 2 : 1; return n; }
 /// Faces taken out one at a time, those that are missed least first, until there are `most` triangles.
 void retopo_fewer(RetopoRows *r, size_t most);
+/// Closes one face of four across its shorter way, where that can be.
+bool retopo_close(RetopoRows *r, uint32_t f);
+/// Whether an edge has a face on one side alone.
+bool retopo_rim(const RetopoRows *r, uint32_t a, uint32_t b);
+/// How many faces lie with a corner turned over. Those go first.
+size_t retopo_folds(const RetopoRows *r);
 /// An edge within the skin whose two ends lie on one middle gets a point between, or the other half would have the same edge.
 void retopo_unbridged(RetopoRows *r);
 // ---- strips.c
@@ -103,6 +111,8 @@ void retopo_strips(RetopoRows *r, const RetopoForm *f, size_t most);
 void retopo_snap(RetopoRows *r, const RetopoForm *f);
 /// The points moved to where faces are even and the skin lies nearest.
 void retopo_settle(RetopoRows *r, const RetopoForm *f);
+/// Faces that still lie turned over closed, `most` of them at most.
+void retopo_untangle(RetopoRows *r, const RetopoForm *f, size_t most);
 /// Only the last of it: each point to where the skin lies nearest to the faces round it.
 void retopo_refit(RetopoRows *r, const RetopoForm *f);
 /// A face of four as two triangles: whether it is cut from its first point to its third, or from its second to its fourth.
