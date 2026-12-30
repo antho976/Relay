@@ -41,6 +41,9 @@ double door_real(const Door *d, const char *key, double usual);
 
 Text door_module(void);                      // files.c: relay_art.py
 
+/// Everything the call does but reading and writing files: `files` are those `names` names, which are what is told of. `glb`: what "write" makes.
+const char *door_do(Door *d, const char *job, const DoorNames *names, const Bytes *files, Bytes *glb);
+
 // ---- the jobs, each NULL or why not
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
 const char *door_unwrap(Door *d);           // lay.c

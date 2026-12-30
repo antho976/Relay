@@ -1,13 +1,8 @@
-// The call `door`: arrays read and checked, the job, arrays written. See door.h.
-#include "service/in.h"
+// Arrays read and checked, the job, arrays to be written. See door.h.
 #include "door/door.h"
-#include <errno.h>
-#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
-#include <unistd.h>
 
-#define FOLDER ".relay-art/door"
 
 // ---- arrays
 const ImportArray *door_array(Mem *m, const DoorIn *of, const char *name, size_t rows, size_t deep, size_t each, const char **why) {
@@ -152,79 +147,19 @@ DoorNames door_names(Door *d, const char *key) {
 }
 double door_real(const Door *d, const char *key, double usual) { double x; return jot_f64(jot_get(d->req, key), &x) && isfinite(x) ? x : usual; }
 
-// ---- the call
-static Tree *failed(Duty *a, const Door *d, const char *why) {
-    Tree *v = service_fail(a->m, "%s", why);
-    if (d->fix) { Tree *e = jot_there(v, "error"); if (e) jot_set(a->m, e, "fix", jot_words(a->m, jot_t(d->fix))); }
-    a->wrong = v;
-    return NULL;
-}
-/// The answer's arrays: read once, by who asked, and gone. So it is not waited for until they are on the drive, as for a file that is to stay.
-static const char *handed(Mem *m, const char *path, const Bytes *b) {
-    const int f = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
-    if (f < 0) return service_os(m, errno);
-    for (size_t at = 0; at < b->n;) {
-        const ssize_t k = write(f, b->p + at, b->n - at);
-        if (k < 0 && errno == EINTR) continue;
-        if (k <= 0) { const char *why = service_os(m, k < 0 ? errno : ENOSPC); close(f); unlink(path); return why; }
-        at += (size_t)k;
-    }
-    close(f);
-    return NULL;
-}
-static bool written(Duty *a, const char *rel, const void *p, size_t n) {
-    const char *to = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
-    if (!to) return false;
-    if ((why = service_write(a->m, to, p, n))) { a->wrong = service_fail(a->m, "%s: %s", rel, why); return false; }
-    return true;
-}
-Tree *duty_do_door(Duty *a) {
-    static const struct { const char *is; const char *(*by)(Door *d); int least_, meshes; } JOBS[] = {
-        {"make", door_make, 0, -1}, {"unwrap", door_unwrap, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}};
-    Mem *m = a->m;
-    Door d = {.m = m, .req = a->req, .root = a->root, .tool = a->tool, .threads = a->tool->threads, .say = jot_object(m), .go_on = duty_goes_on, .of = a};
-    const char *job = duty_said(a, a->req, "do"), *why, *path;
-    if (!job) {
-        // The maker's side of it, for his own folder.
-        const char *to = duty_said(a, a->req, "path");
-        if (!to) return WRONG(a, "door needs path, where relay_art.py is to lie: relay-art door relay_art.py");
-        if (!jot_ends(jot_t(to), ".py")) return WRONG(a, "door writes a Python module: %s is to end with .py", to);
-        if (!written(a, to, door_module().p, door_module().n)) return NULL;
-        jot_set(m, d.say, "path", jot_words(m, jot_t(to)));
-        return d.say;
-    }
+// ---- the job
+const char *door_do(Door *d, const char *job, const DoorNames *names, const Bytes *files, Bytes *glb) {
+    static const struct { const char *is; const char *(*by)(Door *d); size_t least_, most_; } JOBS[] = {
+        {"make", door_make, 0, SIZE_MAX}, {"unwrap", door_unwrap, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}};
+    const bool writes = !strcmp(job, "write");
+    const char *why;
     size_t at = 0;
+    if (!strcmp(job, "pixels")) return names->n == 1 && (why = door_pixels(d, files[0].p, files[0].n)) ? jot_fmt(d->m, "%s: %s", names->p[0], why) : names->n == 1 ? NULL : "pixels takes one picture in `of`";
     while (at < sizeof JOBS / sizeof *JOBS && strcmp(JOBS[at].is, job)) at++;
-    const bool writes = !strcmp(job, "write"), pixels = !strcmp(job, "pixels");
-    if (at == sizeof JOBS / sizeof *JOBS && !writes && !pixels) return WRONG(a, "door does make, unwrap, bake, normals, far, collide, bones, write and pixels, not %s", jot_quoted(m, jot_t(job)));
-    const DoorNames of = door_names(&d, "of");
-    for (size_t i = 0; i < of.n; i++) {
-        Bytes b = {0};
-        if (!(path = service_inside(m, a->root, jot_t(of.p[i]), &a->wrong))) return NULL;
-        if ((why = service_read(m, path, false, &b))) return WRONG(a, "%s: %s", of.p[i], why);
-        if (pixels) { if ((why = door_pixels(&d, b.p, b.n))) return failed(a, &d, jot_fmt(m, "%s: %s", of.p[i], why)); break; }
-        if ((why = door_read(&d, of.p[i], b.p, b.n, !writes || !i))) return failed(a, &d, why);
-    }
-    if (writes) {
-        const char *to = duty_said(a, a->req, "path");
-        Bytes glb = {0};
-        if (!to || !jot_ends(jot_t(to), ".glb")) return WRONG(a, "write needs path, a name that ends with .glb");
-        if (!d.in.n) return WRONG(a, "write needs of, the mesh and what goes with it");
-        const bool boned = !jot_none(jot_get(a->req, "bones"));
-        if ((why = boned ? door_write_boned(&d, &glb) : door_write(&d, &glb))) return failed(a, &d, why);
-        if (!written(a, to, glb.p, glb.n)) return NULL;
-        jot_set(m, d.say, "path", jot_words(m, jot_t(to)));
-        jot_set(m, d.say, "bytes", jot_whole(m, (int64_t)glb.n));
-        return d.say;
-    }
-    if (!pixels) {
-        if ((int)d.in.n < JOBS[at].least_ || (JOBS[at].meshes >= 0 && (int)d.in.n > JOBS[at].meshes)) return WRONG(a, "%s takes %s in `of`, not %zu", job, JOBS[at].meshes == 2 ? "one mesh, or two" : "one mesh", d.in.n);
-        if ((why = inward(&d)) || (why = JOBS[at].by(&d))) return failed(a, &d, why);
-    }
-    const Bytes b = d.glb.n ? d.glb : import_npz_of(m, d.out.p, d.out.n);
-    const char *out = jot_fmt(m, FOLDER "/out%s.%s", service_unlike(m), d.glb.n ? "glb" : "npz");
-    if (!(path = service_inside(m, a->root, jot_t(FOLDER), &a->wrong))) return NULL;
-    if ((why = service_folder(m, path)) || (why = handed(m, jot_fmt(m, "%s/%s", path, strrchr(out, '/') + 1), &b))) return WRONG(a, "%s: %s", out, why);
-    jot_set(m, d.say, "out", jot_words(m, jot_t(out)));
-    return d.say;
+    if (at == sizeof JOBS / sizeof *JOBS && !writes) return jot_fmt(d->m, "door does make, unwrap, bake, normals, far, collide, bones, write and pixels, not %s", jot_quoted(d->m, jot_t(job)));
+    for (size_t i = 0; i < names->n; i++) if ((why = door_read(d, names->p[i], files[i].p, files[i].n, !writes || !i))) return why;
+    if (writes) return !d->in.n ? "write needs of, the mesh and what goes with it" : jot_none(jot_get(d->req, "bones")) ? door_write(d, glb) : door_write_boned(d, glb);
+    if (d->in.n < JOBS[at].least_ || d->in.n > JOBS[at].most_) return jot_fmt(d->m, "%s takes %s in `of`, not %zu", job, JOBS[at].most_ == 2 ? "one mesh, or two" : "one mesh", d->in.n);
+    if ((why = inward(d))) return why;
+    return JOBS[at].by(d);
 }

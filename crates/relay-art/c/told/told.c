@@ -171,6 +171,9 @@ static const char stages_[] = {
 static const char open_[] = {
 #embed "open.txt"
 };
+static const char python_[] = {
+#embed "python.txt"
+};
 static const char kits_[] = {
 #embed "kits.txt"
 };
@@ -276,6 +279,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"decals", {decals_, sizeof decals_}}, {"decal", {decals_, sizeof decals_}}, {"marks", {decals_, sizeof decals_}}, {"blood", {decals_, sizeof decals_}}, {"posters", {decals_, sizeof decals_}}, {"graffiti", {decals_, sizeof decals_}}, {"footprints", {decals_, sizeof decals_}}, {"puddles", {decals_, sizeof decals_}},
     {"water", {water_, sizeof water_}}, {"falls", {water_, sizeof water_}}, {"streams", {water_, sizeof water_}},
     {"open", {open_, sizeof open_}}, {"apart", {open_, sizeof open_}}, {"take", {open_, sizeof open_}}, {"detach", {open_, sizeof open_}}, {"part", {open_, sizeof open_}},
+    {"python", {python_, sizeof python_}}, {"numpy", {python_, sizeof python_}}, {"arrays", {python_, sizeof python_}},
     {"stages", {stages_, sizeof stages_}}, {"states", {stages_, sizeof stages_}}, {"damage", {stages_, sizeof stages_}}, {"season", {stages_, sizeof stages_}},
     {"roads", {roads_, sizeof roads_}}, {"road", {roads_, sizeof roads_}}, {"bridge", {roads_, sizeof roads_}}, {"bridges", {roads_, sizeof roads_}}, {"town", {roads_, sizeof roads_}}, {"towns", {roads_, sizeof roads_}}, {"railway", {roads_, sizeof roads_}},
     {"kits", {kits_, sizeof kits_}}, {"kit", {kits_, sizeof kits_}}, {"pieces", {kits_, sizeof kits_}}, {"modular", {kits_, sizeof kits_}}, {"snap", {kits_, sizeof kits_}},

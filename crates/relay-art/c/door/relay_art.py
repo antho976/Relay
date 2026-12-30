@@ -12,7 +12,7 @@ What is wrong with an array is a relay_art.Wrong that says which row and number.
 import json, os, shutil, socket, subprocess, threading, time
 import numpy as np
 
-PROGRAM = ""
+PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
 __all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "read", "ask", "picture"]
 
@@ -97,8 +97,8 @@ def _path(end, before=""):
     """A name of a file that is there for one call."""
     global _many
     d = os.path.join(root or ".", _FOLDER)
+    os.makedirs(d, exist_ok=True)
     if not _many:
-        os.makedirs(d, exist_ok=True)
         for n in os.listdir(d):                         # what a program that was killed left
             try:
                 if time.time() - os.path.getmtime(os.path.join(d, n)) > 86400:
@@ -127,7 +127,6 @@ def _job(do, files, **options):
     try:
         for a in files:
             names.append(_path(".npz"))
-            os.makedirs(os.path.dirname(_real(names[-1])), exist_ok=True)
             np.savez(_real(names[-1]), **a)
         try:
             a = ask("door", do=do, of=names, **{k: v for k, v in options.items() if v is not None})
@@ -482,6 +481,13 @@ class Mesh:
             a, b = a + nv, b + nf
         return o
 
+    def strands(self, kind="fur", mat="Fur", **options):
+        """Hair, fur, grass .. on it, alone, with looks: add it. Arrays of a number (or a way, a colour) a point say it by place: length= (metres, 0 bare) lie= density=
+        clump= curl= stiff= wide= root= tip=; what else comb() takes goes along: tris= how=."""
+        by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == len(self.v) and v.ndim < 3}
+        rest = {k: v for k, v in options.items() if k not in by}
+        return self.comb(kind, mat=mat, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
+
     def painted(self, mats, size=1024, high=None, **options):
         """A copy with looks, painted by what the program knows of stuffs: {"Oak": ra.tex.like("oak", wear=.4)}, or your own layers of ra.tex; the form of `high` in
         its pictures. Laid out anew unless uv="keep" .. as texture() of a recipe takes. Its points stay, its uv are new."""
@@ -493,7 +499,9 @@ class Mesh:
         return o
 
     def far(self, tris=(.5, .2, .05), sharp=50):
-        """Sparser versions for far away, on the same uv: a list, by share or number of triangles."""
+        """Sparser versions for far away, on the same uv: a list, by share or number of triangles. With bones, those too."""
+        if self.bones is not None:
+            return [self.fewer(tris=max(4, int(x * len(self.f) if x < 1 else x))) for x in np.atleast_1d(tris)]
         return self._several(_job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp), self.mats)
 
     def collide(self, how="mesh", pieces=8):
@@ -571,8 +579,8 @@ class Mesh:
         done = [_job("write", [x for x in files if x], **o)["path"]]
         for i, m in enumerate(self.far(far) if far is not None and not isinstance(far[0], Mesh) else far or []):
             # The nearest one's pictures serve them all.
-            plain = "".join(_stuff(n, k, {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2}, {}) for k, n in enumerate(m.mats))
-            done.append(_job("write", [m._arrays("n", "mat")], path=f"{stem}_LOD{i + 1}.glb", name=o["name"], mats=m.mats, materials=plain or None, sharp=sharp)["path"])
+            plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
+            done += m.copy(looks={}).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, sharp=sharp)
         return done
 
     def _filed(self, use, mats):

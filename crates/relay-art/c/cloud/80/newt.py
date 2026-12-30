@@ -29,7 +29,7 @@ def limb(pts, radii, n=60, m=64, flat=1.):
 
 # Metres; it looks to -Y. Trunk and head in one, tail, four legs with toes.
 parts = [limb([(0, -.062, .0125), (0, -.050, .0135), (0, -.036, .013), (0, -.015, .0135), (0, .012, .013), (0, .032, .0115)], [.0062, .0092, .0085, .0098, .0100, .0065], flat=.78),
-         limb([(0, .028, .0115), (0, .055, .009), (0, .085, .0065), (0, .112, .005)], [.0062, .0050, .0036, .0010], flat=1.5)]
+         limb([(0, .008, .0125), (0, .032, .0112), (0, .058, .009), (0, .085, .0068), (0, .112, .005)], [.0060, .0058, .0048, .0036, .0011], flat=1.45)]
 joints = {}
 for s, x in (("l", 1), ("r", -1)):
     for name, y, way in (("arm", -.026, -1), ("leg", .026, 1)):
@@ -53,11 +53,12 @@ for p, r in zip(seeds, size):
     near = np.abs(v - p).max(1) < r
     high_[near] = np.maximum(high_[near], r * .55 * np.sqrt(np.clip(1 - (np.linalg.norm(v[near] - p, axis=1) / r) ** 2, 0, 1)))
 fold = -.00025 * np.clip(np.sin(v[:, 1] * 2 * np.pi / .0062), .6, 1) * (np.abs(v[:, 1]) < .03) * (np.abs(v[:, 0]) > .006) * (np.abs(v[:, 0]) < .0105)
-fine = fine.copy(v=v + n * (high_ + fold + fbm(v, .0012, 3) * .00012)[:, None])
+mouth = -.00045 * np.exp(-((v[:, 2] - .0112 - .0010 * np.cos(v[:, 0] / .0035)) / .00035) ** 2) * np.clip((-.0505 - v[:, 1]) / .003, 0, 1)
+fine = fine.copy(v=v + n * (high_ + fold + mouth + fbm(v, .0012, 3) * .00012)[:, None])
 
 eyes = [ra.Mesh(*(lambda e: (e.v, e.f))(ra.solid.ball(.0021, seg=48, at=(x * .0064, -.0512, .0182))), mat="Eye") for x in (1, -1)]
 print(fine)
-low = fine.retopo(9000).unwrap(2048)
+low = body.retopo(8000).unwrap(2048)          # the smooth body: its warts are in the pictures, not in its outline
 maps = low.bake(fine, 2048, want="normal ao cavity=.0006 edge=.0006 p n")
 print(low, low.told)
 
@@ -98,5 +99,5 @@ for i, name in enumerate(names):
         side, early = 1 if name.endswith("_l") else -1, 0 if name[:3] + name[-1] in ("arml", "legr") else np.pi
         if k == 1: turn[:, i, 2], turn[:, i, 1] = side * -24 * np.sin(t + early), side * -16 * np.clip(np.cos(t + early), 0, 1)
         if k == 2: turn[:, i, 2] = side * 14 * np.sin(t + early + .6)
-print(newt.write("SK_Newt.glb", clips={"Walk": {"turn": turn, "fps": 32, "loop": True}}, shapes={"breath": newt.point_ways() * (np.exp(-((newt.v - [0, -.012, .008]) / [.011, .016, .009]) ** 2 @ np.ones(3)) * .0016)[:, None]}))
+print(newt.write("SK_Newt.glb", far=[.4], clips={"Walk": {"turn": turn, "fps": 32, "loop": True}}, shapes={"breath": newt.point_ways() * (np.exp(-((newt.v - [0, -.012, .008]) / [.011, .016, .009]) ** 2 @ np.ones(3)) * .0016)[:, None]}))
 print("\n".join(newt.check()))
