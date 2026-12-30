@@ -78,8 +78,8 @@ Xf call_place(Bound *b) {
     return xf_at(at, rot);
 }
 double call_turned(Star *s, double v, const char *what) {
-    const double pi = 3.14159265358979323846264338327950288, k = v / (pi / 12.);
-    if (!BAD && fabs(v) > 0.1 && fabs(v) < 13. && fabs(k - round(k)) < 1e-9) star_fail(s, "%s is in degrees, and %g is %g degrees in radians; did you mean `%g`?", what, v, round(k) * 15., round(k) * 15.);
+    const double is = BAD ? 0. : call_radians(v);
+    if (is != 0.) star_fail(s, "%s is in degrees, and %g is %g degrees in radians; did you mean `%g`?", what, v, is, is);
     return v;
 }
 D3 call_turned3(Star *s, D3 v, const char *what) { for (int k = 0; k < 3; k++) call_turned(s, v.c[k], what); return v; }
@@ -212,7 +212,7 @@ RShape call_sheet(Bound *b) {
     if (has(b, "holes") && star_a_list(s, got(b, "holes"), "sheet() `holes`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.holes, call_points2(s, p[i], "sheet() hole"));
     o.t = real(b, "t", 0.);
     if (o.t <= 0.) star_fail(s, "sheet() `t` should be above zero, is %g", o.t);
-    o.bev = most(real(b, "bev", 0.0015), 0.);
+    o.bev = real_above(b, "bev", 0.0015, 0.);
     o.seg = count(b, "seg", 2, 1);
     if (!BAD) {
         // Its faces have to close: said here, where the line is, not by whatever cuts it later.
@@ -367,7 +367,7 @@ CALL(do_spill) {
     how.at = vec3(s, got(&b, "at"), "spill() `at`");
     how.runs = count(&b, "runs", 5, 0);
     if (how.runs > 60) how.runs = 60;
-    how.wide = real(&b, "wide", 0.025); how.long_ = real(&b, "long", 1.); how.pool = within(real(&b, "pool", 1.), 0., 20.); how.seed = count(&b, "seed", 1, 0);
+    how.wide = real(&b, "wide", 0.025); how.long_ = real(&b, "long", 1.); how.pool = real_from(&b, "pool", 1., 0., 20.); how.seed = count(&b, "seed", 1, 0);
     if (!among(how.wide, 0.002, 2.) || !among(how.long_, 0., 50.)) star_fail(s, "spill() `wide` is how wide a run is in metres, .002 to 2, and `long` how far it gets, 0 to 50, not %g and %g", how.wide, how.long_);
     if (BAD) return WRONG_;
     const RAssetRecipe *to = call_asset(s, self);
@@ -379,7 +379,7 @@ CALL(do_spill) {
 CALL(do_ply) {
     UNUSED_;
     OPTIONS(b, "ply", 5, "w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "edge", "grain", "uv", "wear_all", "offset", "uvscale");
-    double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = within(real(&b, "k", 0.3), 0., 0.95);
+    double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = real_from(&b, "k", 0.3, 0., 0.95);
     uint32_t n = count_both(&b, "n", 18, 2, 256);
     Val bend = got(&b, "bend");
     double slip = least(0.0012, t * 0.25);
@@ -524,7 +524,7 @@ CALL(do_done) {
         d.shatter = held(got(&b, "shatter"), &call_SHATTER);
         if (!d.shatter) star_fail(s, "done() `shatter` should be made by shatter(n, ...)");
     }
-    d.ao = most(real(&b, "ao", 0.10), 0.);
+    d.ao = real_above(&b, "ao", 0.10, 0.);
     d.sharp = real(&b, "sharp", 50.);
     for (size_t i = 0; i < n && !BAD; i++) ADD(d.lods, num(s, p[i], "done() `lods`"));
     if (has(&b, "tris")) {

@@ -449,7 +449,7 @@ CALL(world_terrain) {
     if (BAD) return WRONG_;
     l.marks = marks(&b, l.size / (l.res - 1.));
     l.tris = counted(&b, "tris", l.marks.streams.n || l.marks.pools.n || l.marks.paths.n || l.marks.roads.n || l.marks.lake.is ? 160000 : 60000, 200, 1000000);
-    l.seed = call_seeded(&b); l.erode = within(real(&b, "erode", 1.), 0., 4.);
+    l.seed = call_seeded(&b); l.erode = real_from(&b, "erode", 1., 0., 4.);
     if (has(&b, "name")) {
         Text name = text(&b, "name", ""); RTextLands *all = &store(s)->recipe.lands; bool there = false;
         if (BAD) return WRONG_;

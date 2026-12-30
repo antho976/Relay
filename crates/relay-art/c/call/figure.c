@@ -252,7 +252,7 @@ static void lump(RFigureRecipe *f, Bound *b, RSpot a, const RSpot *end, D3 r, RS
     Star *s = b->s; RLumpRecipe o = {.a = a, .r = r, .span = at};
     if (BAD) return;
     if (end) o.b = NEW(RSpot, *end);
-    o.bone = maybe_text(b, "bone"); o.rot = three(b, "rot", d3(0., 0., 0.)); o.melt = most(real(b, "melt", 0.02), 0.); o.mat = maybe_text(b, "mat"); o.hollow = flag(b, "hollow", false);
+    o.bone = maybe_text(b, "bone"); o.rot = three(b, "rot", d3(0., 0., 0.)); o.melt = real_above(b, "melt", 0.02, 0.); o.mat = maybe_text(b, "mat"); o.hollow = flag(b, "hollow", false);
     bool both = flag(b, "both", false);
     if (BAD) return;
     if (both) { RLumpRecipe x = o; x.bone = other_may(s, o.bone); x.a = across(s, &o.a); x.b = across_may(s, o.b); x.rot = d3(o.rot.c[0], -o.rot.c[1], -o.rot.c[2]); ADD(f->lumps, x); }
@@ -272,8 +272,8 @@ METHOD(do_egg, "egg", EGG, 2,
     lump(f, &b, call_spot(s, or_none(&b, "at"), "egg() `at`"), NULL, r, at);)
 NAMES(GROW, "cell", "soft", "tris")
 METHOD(do_grow, "grow", GROW, 0,
-    RGrowRecipe o = {.span = at}; o.cell = most(real(&b, "cell", 0.), 0.); o.soft = count(&b, "soft", 1, 0); if (o.soft > 20) o.soft = 20;
-    o.tris = (uint32_t)within(most(real(&b, "tris", 0.), 0.), 0., 4294967295.); if (!BAD) f->grow = NEW(RGrowRecipe, o);)
+    RGrowRecipe o = {.span = at}; o.cell = real_above(&b, "cell", 0., 0.); o.soft = count(&b, "soft", 1, 0); if (o.soft > 20) o.soft = 20;
+    o.tris = (uint32_t)within(real_above(&b, "tris", 0., 0.), 0., 4294967295.); if (!BAD) f->grow = NEW(RGrowRecipe, o);)
 
 // ---- worn and held
 static const D3 UNTURNED = {{0., 0., 0.}};
@@ -470,7 +470,7 @@ METHOD(do_done, "done", DONE, 0,
     else if (star_a_list(s, lods, "done() `lods`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.lods, num(s, p[i], "done() `lods`"));
     for (size_t i = 0; i < o.lods.n && !BAD; i++) if (AT(o.lods, i) <= 0. || AT(o.lods, i) >= 1.) star_fail(s, "done() `lods` are shares of the triangles, such as [.5, .2]");
     if (given(tris) && !BAD) { most_ = num(s, tris, "done() `tris`"); if (!BAD && !among(most_, 200., 5e6)) star_fail(s, "done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not %g", most_); if (!BAD) o.tris = (RU32Opt){true, (uint32_t)most_}; }
-    o.ao = most(real(&b, "ao", 0.1), 0.); o.sharp = real(&b, "sharp", 60.); o.full = flag(&b, "full", false);
+    o.ao = real_above(&b, "ao", 0.1, 0.); o.sharp = real(&b, "sharp", 60.); o.full = flag(&b, "full", false);
     if (BAD) return WRONG_;
     // A person in clothes is for a game, all of them in what one may cost there, unless a finer body or another number was asked for.
     if (!o.tris.is && !o.full && f->human && f->human->tris <= 60000) for (size_t i = 0; i < f->parts.n; i++) if (call_garb_worn(&f->parts.p[i].part.shape)) o.tris = (RU32Opt){true, 120000};

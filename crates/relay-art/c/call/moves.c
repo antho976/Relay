@@ -53,7 +53,7 @@ Val call_act_wield(CALL_ARGS) {
     if (BAD || !c || !WORD(what, wield_ACTS, "wield() `what`")) return WRONG_;
     RWield o = wielded(s, &AT(store(s)->recipe.figures, c->figure), call_say(s, "%.*s", (int)what.n, what.p), flag(&b, "first", alone(&AT(store(s)->recipe.figures, c->figure))));
     o.what = what; o.pose = text(&b, "pose", "ready"); WORD(o.pose, POSES, "wield() `pose`");
-    o.seconds = maybe(&b, "seconds"); o.power = within(real(&b, "power", 1.), 0., 3.);
+    o.seconds = maybe(&b, "seconds"); o.power = real_from(&b, "power", 1., 0., 3.);
     if (!BAD && o.seconds.is && !among(o.seconds.v, 0.05, 60.)) star_fail(s, "wield() `seconds` is .05 to 60, not %g", o.seconds.v);
     if (has(&b, "look") && star_a_list(s, got(&b, "look"), "wield() `look`", &p, &n)) {
         if (n != 2) STOP("wield() `look` is (degrees to its left, degrees up), such as (30, 0)");
@@ -71,7 +71,7 @@ Val call_act_wield(CALL_ARGS) {
 Val call_act_crouch(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "crouch", 0, "by", "turn", "start", "end", "fade");
-    RLow o = {.by = real(&b, "by", has(&b, "turn") ? 0. : 0.3), .turn = real(&b, "turn", 0.), .start = most(real(&b, "start", 0.), 0.), .end = maybe(&b, "end"), .fade = within(real(&b, "fade", 0.35), 0., 60.), .in = has(&b, "start")};
+    RLow o = {.by = real(&b, "by", has(&b, "turn") ? 0. : 0.3), .turn = real(&b, "turn", 0.), .start = real_above(&b, "start", 0., 0.), .end = maybe(&b, "end"), .fade = real_from(&b, "fade", 0.35, 0., 60.), .in = has(&b, "start")};
     if (!BAD && !among(o.turn, -60., 60.)) star_fail(s, "crouch() `turn` is how many degrees its hips turn to its left under a chest that stays: -60 to 60, not %g", o.turn);
     if (!BAD && !among(o.by, o.turn != 0. ? 0. : 0.01, 3.)) star_fail(s, "crouch() `by` is how many metres its hips come down: .3, not %g", o.by);
     if (!BAD && o.end.is && o.end.v <= o.start) star_fail(s, "crouch() `end` is after its `start`");

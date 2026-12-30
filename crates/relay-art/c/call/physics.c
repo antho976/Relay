@@ -192,7 +192,7 @@ CALL(do_blast) {
     UNUSED_;
     OPTIONS(b, "blast", 1, "at", "speed", "reach", "start");
     RForceBlast f;
-    f.at = spot3(&b, "at", NOWHERE); f.speed = within(real(&b, "speed", 9.), 0., 200.); f.reach = real(&b, "reach", 3.); f.start = real(&b, "start", 0.3);
+    f.at = spot3(&b, "at", NOWHERE); f.speed = real_from(&b, "speed", 9., 0., 200.); f.reach = real(&b, "reach", 3.); f.start = real(&b, "start", 0.3);
     if (f.reach <= 0.) star_fail(s, "blast() `reach` is in metres, more than nothing");
     return forced(s, self, (RForce){.is = FORCE_BLAST, .blast = f});
 }
@@ -269,7 +269,7 @@ void call_said_hung(Star *s, RFigureRecipe *f, bool worn, const Val *a) {
     if (has(&b, "holds") && !BAD) h.load = (RTextOpt){true, call_named(s, got(&b, "holds"), ITS("holds"))};
     h.load_at = maybe3(&b, "holds_at"); h.made = made(&b);
     if (has(&b, "bones")) { uint32_t n = count(&b, "bones", 1, 1); h.bones = (RU32Opt){true, n < 128 ? n : 128}; }
-    h.swing = within(real(&b, "swing", 1.), 0.05, 3.);
+    h.swing = real_from(&b, "swing", 1., 0.05, 3.);
     bool plain = h.name.n > 0;
     for (size_t i = 0; i < h.name.n; i++) { char c = h.name.p[i]; plain &= (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
     if (!plain && !BAD) star_fail(s, "chain() `name` is letters, digits and _: its bones are called after it");
@@ -289,8 +289,8 @@ RRagdoll call_said_ragdoll(Star *s, const Val *a) {
     if (!star_bind(s, &b, "ragdoll", NAMED, COUNT(NAMED), 0, a[0], a[1])) return r;
     r.back = maybe(&b, "back");
     if (!BAD && r.back.is && !among(r.back.v, 0.1, 10.)) star_fail(s, "ragdoll() `back` is how many seconds it takes to be in the clip again: .5 for a hit");
-    r.start = most(real(&b, "start", 0.), 0.); r.push = spot3(&b, "push", NOWHERE); r.at = maybe_text(&b, "at"); r.fade = within(real(&b, "fade", 0.45), 0., 60.); r.only = maybe_text(&b, "only");
-    r.seconds = maybe(&b, "seconds"); r.strong = within(real(&b, "strong", 1.), 0., 20.);
+    r.start = real_above(&b, "start", 0., 0.); r.push = spot3(&b, "push", NOWHERE); r.at = maybe_text(&b, "at"); r.fade = real_from(&b, "fade", 0.45, 0., 60.); r.only = maybe_text(&b, "only");
+    r.seconds = maybe(&b, "seconds"); r.strong = real_from(&b, "strong", 1., 0., 20.);
     if (!BAD && sqrt(ddot(r.push, r.push)) > 40.) star_fail(s, "ragdoll() `push` is how fast the body then goes, in metres a second: 2 a shove, 5 a horse's kick");
     return r;
 }

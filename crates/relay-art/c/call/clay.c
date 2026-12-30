@@ -505,7 +505,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
             }
         }
     }
-    o.spread = within(real(b, "spread", 20.), 0., 180.); o.curl = real(b, "curl", 0.); o.patchy = call_share(b, "patchy", 0.); o.seed = call_seeded(b);
+    o.spread = real_from(b, "spread", 20., 0., 180.); o.curl = real(b, "curl", 0.); o.patchy = call_share(b, "patchy", 0.); o.seed = call_seeded(b);
     if (has(b, "within")) {
         bool flat = false;
         D3s w = spots(s, &c, got(b, "within"), "within", &flat);
@@ -517,7 +517,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
         }
     }
     if (has(b, "where")) ADD(o.where, call_on_skin(s, got(b, "where"), call_what(b, "where")));
-    if (tufts) { o.lift = within(real(b, "lift", 0.25), 0., 2.); o.strands = has(b, "strands") ? count(b, "strands", 0, 2) : 0; if (o.strands > 400) star_fail(s, "tufts() `strands` are 400 at most"); if (has(b, "deep")) o.deep = call_above(b, "deep", 1.) * u; }
+    if (tufts) { o.lift = real_from(b, "lift", 0.25, 0., 2.); o.strands = has(b, "strands") ? count(b, "strands", 0, 2) : 0; if (o.strands > 400) star_fail(s, "tufts() `strands` are 400 at most"); if (has(b, "deep")) o.deep = call_above(b, "deep", 1.) * u; }
     common(b, &c, &o, tufts, false);
     return BAD ? WRONG_ : done(s, &c, &o, 1);
 }

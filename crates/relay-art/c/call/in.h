@@ -35,31 +35,49 @@ static inline Text said(Val v) { return v.kind == V_TEXT ? (Text){v.text->p, v.t
 static inline bool is_text(Val v) { return v.kind == V_TEXT; }
 static inline Text show(Star *s, const Way *w, const void *of) { return recipe_debug(store(s)->m, w, of); }     // {:?}, for a mistake
 
+/// Degrees, told where they are radians: a twelfth of pi is no angle anybody means in degrees.
+double call_turned(Star *s, double v, const char *what);
+
 // ---- one option: what was given, or what is said here
+/// "solid.box() `size`"
+const char *call_what(Bound *b, const char *n);
 static inline Val got(Bound *b, const char *n) { return star_in_bound(b, n); }
 static inline bool has(Bound *b, const char *n) { return given(star_in_bound(b, n)); }
-static inline double real(Bound *b, const char *n, double or) { bound_num(b->s, b, n, &or); return or; }
+// sane.c: what an option's own name says of what stands there. False in BAD afterwards.
+void call_sane(Bound *b, const char *n, double v), call_no_text(Bound *b, const char *n);
+double call_radians(double v);                                  // the degrees that these radians are; 0: they are no angle that people write
+static inline double real(Bound *b, const char *n, double or) { if (has(b, n)) { bound_num(b->s, b, n, &or); call_sane(b, n, or); } return or; }
+/// One with a least and a most, told where what was given is past them: held to them without a word, it was taken for what had been said.
+static inline double real_from(Bound *b, const char *n, double or, double lo, double hi) {
+    const bool is = has(b, n);
+    or = real(b, n, or);
+    if (is && !star_failed(b->s) && !(or >= lo - 1e-9 && or <= hi + 1e-9)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, n), lo, hi, or);
+    return within(or, lo, hi);
+}
+static inline double real_above(Bound *b, const char *n, double or, double lo) {
+    const bool is = has(b, n);
+    or = real(b, n, or);
+    if (is && !star_failed(b->s) && !(or >= lo - 1e-9)) star_fail(b->s, "%s is %g or more, not %g", call_what(b, n), lo, or);
+    return most(or, lo);
+}
 static inline uint32_t count(Bound *b, const char *n, uint32_t or, uint32_t least_) { bound_count(b->s, b, n, least_, &or); return or; }
 /// How many come of a sum. One that is no number (endless less endless, nothing by nothing) is the least: C says nothing of what whole number it would be.
 static inline uint32_t call_whole(double x, double least_, double most_) { return x > least_ ? (uint32_t)(x < most_ ? x : most_) : (uint32_t)least_; }
 /// One that goes both ways, so that there are as many triangles as its square: `most_` of them are finer than is seen. 1000 for the edge of a box took 9 GB.
 static inline uint32_t count_both(Bound *b, const char *n, uint32_t or, uint32_t least_, uint32_t most_) { or = count(b, n, or, least_); return or > most_ ? most_ : or; }
 static inline bool flag(Bound *b, const char *n, bool or) { bound_bool(b->s, b, n, &or); return or; }
-static inline Text text(Bound *b, const char *n, const char *or) { Text t = recipe_words(or); bound_text(b->s, b, n, &t); return t; }
-static inline D3 three(Bound *b, const char *n, D3 or) { bound_nums(b->s, b, n, or.c, 3); return or; }
+static inline Text text(Bound *b, const char *n, const char *or) { Text t = recipe_words(or); if (has(b, n)) { bound_text(b->s, b, n, &t); if (!t.n) call_no_text(b, n); } return t; }
+static inline D3 three(Bound *b, const char *n, D3 or) { bound_nums(b->s, b, n, or.c, 3); if (!strcmp(n, "rot") && !star_failed(b->s)) for (int k = 0; k < 3; k++) call_turned(b->s, or.c[k], call_what(b, n)); return or; }
 RRealOpt call_own_sharp(Bound *b);                              // `sharp=` of one part
 static inline RRealOpt maybe(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, real(b, n, 0.)} : (RRealOpt){0}; }
 static inline RTextOpt maybe_text(Bound *b, const char *n) { return has(b, n) ? (RTextOpt){true, text(b, n, "")} : (RTextOpt){0}; }
 Ids call_ints(Bound *b, const char *n);
 /// `at` and `rot`, or a given `m`, as one.
 Xf call_place(Bound *b);
-/// Degrees, told where they are radians: a twelfth of pi is no angle anybody means in degrees.
-double call_turned(Star *s, double v, const char *what);
 D3 call_turned3(Star *s, D3 v, const char *what);
 /// "x", "y" or "z".
 uint8_t call_axis(Bound *b, const char *n, const char *or);
 /// "solid.box() `size`"
-const char *call_what(Bound *b, const char *n);
 const char *call_say(Star *s, const char *how, ...) __attribute__((format(printf, 2, 3)));
 static inline bool among(double x, double lo, double hi) { return x >= lo && x <= hi; }        // no NaN is
 

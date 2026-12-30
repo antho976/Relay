@@ -173,7 +173,7 @@ DO(do_go, "go", 1, "to", "seconds", "hold", "knee", "knees", "hands", "on", "bac
     if (recipe_is(k, "r") || recipe_is(k, "right")) o.knee = 1; else if (!recipe_is(k, "l") && !recipe_is(k, "left")) star_fail(s, "go() `knee` is \"l\" or \"r\", not %q", k);
     if (has(&b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(&b, "seconds", 1.), "go() `seconds`")};
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "go() `seconds` is up to 600");
-    o.hold = within(real(&b, "hold", 0.), 0., 600.); o.hands = flag(&b, "hands", true); o.on = maybe(&b, "on"); o.speed = call_over_none(s, real(&b, "speed", o.to == GO_TO_BELLY ? 0.3 : 0.5), "go() `speed`");
+    o.hold = real_from(&b, "hold", 0., 0., 600.); o.hands = flag(&b, "hands", true); o.on = maybe(&b, "on"); o.speed = call_over_none(s, real(&b, "speed", o.to == GO_TO_BELLY ? 0.3 : 0.5), "go() `speed`");
     o.cycles = count(&b, "cycles", 2, 1); if (o.cycles > 200) o.cycles = 200;
     o.start = text(&b, "start", "");
     return ACT(ACT_GO, go, o);
@@ -266,11 +266,11 @@ DO(do_use, "use", 0, "path", "clip", "feet", "map", "hands")
     return ACT(ACT_USE, use, o);
 }
 DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add", "fit")
-    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = within(real(&b, "weight", 1.), 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
+    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = real_from(&b, "weight", 1., 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
     return ACT(ACT_LAYER, layer, o);
 }
 DO(do_spring, "spring", 0, "bone", "stiff", "damp", "heavy")
-    RActSpring o = {.bone = text(&b, "bone", "")}; o.stiff = within(real(&b, "stiff", 150.), 1., 5000.); o.damp = within(real(&b, "damp", 8.), 0., 200.); o.heavy = real(&b, "heavy", 0.);
+    RActSpring o = {.bone = text(&b, "bone", "")}; o.stiff = real_from(&b, "stiff", 150., 1., 5000.); o.damp = real_from(&b, "damp", 8., 0., 200.); o.heavy = real(&b, "heavy", 0.);
     return ACT(ACT_SPRING, spring, o);
 }
 DO(do_clean, "clean", 0, "jitter", "pops", "feet", "loop", "drift", "thin")
@@ -279,7 +279,7 @@ DO(do_clean, "clean", 0, "jitter", "pops", "feet", "loop", "drift", "thin")
     else if (given(v)) { o.cycle = (RD2Opt){true, vec2(s, v, "clean() `loop`, True or (least, most) seconds,")}; if (!BAD && !(o.cycle.v.c[0] > 0. && o.cycle.v.c[1] >= o.cycle.v.c[0])) star_fail(s, "clean() `loop` is (least, most) seconds, such as (.8, 1.4)"); }
     v = got(&b, "thin");
     if (given(v)) { o.thin = (RRealOpt){true, num(s, v, "clean() `thin`")}; if (!BAD && !among(o.thin.v, 1e-5, 0.1)) star_fail(s, "clean() `thin` is how far anything may move, in metres: .001 is a millimetre"); }
-    o.pops = flag(&b, "pops", true); o.jitter = within(real(&b, "jitter", 1.), 0., 10.); o.feet = flag(&b, "feet", true); o.drift = flag(&b, "drift", false);
+    o.pops = flag(&b, "pops", true); o.jitter = real_from(&b, "jitter", 1., 0., 10.); o.feet = flag(&b, "feet", true); o.drift = flag(&b, "drift", false);
     return ACT(ACT_CLEAN, clean, o);
 }
 CALL(do_loop) {

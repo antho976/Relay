@@ -51,7 +51,7 @@ Val call_seen(CALL_ARGS) {
     CallLens l = {0};
     if (!photo_of(s, got(&b, "photo"), "seen() `photo`", &l)) return WRONG_;
     const RD2sList loops = outlines(s, got(&b, "outline"), "seen() `outline`");
-    const double soft = most(real(&b, "soft", 3.), 0.);
+    const double soft = real_above(&b, "soft", 3., 0.);
     const uint8_t both = mirror_of(&b, &l);
     if (BAD) return WRONG_;
     const D3 *w = l.eye.ways.p;

@@ -165,7 +165,7 @@ CALL(do_bevel) {
     o.r = more(s, real(&b, "r", 0.), "bevel() `r`");
     o.seg = count(&b, "seg", 2, 1);
     if (o.seg > 16) o.seg = 16;
-    o.sharp = within(real(&b, "sharp", 35.), 5., 175.);
+    o.sharp = real_from(&b, "sharp", 35., 5., 175.);
     return call_solid(s, solid_of(s, (RSolid){.is = SOLID_BEVEL, .bevel = o}));
 }
 CALL(do_thicken) {
@@ -293,7 +293,7 @@ CALL(do_snap) {
 CALL(do_drips) {
     UNUSED_;
     OPTIONS(b, "drips", 0, "n", "r", "long", "pool", "seed", "fine");
-    RStepDrips o; o.n = many(&b, "n", 200); o.r = sized(&b, "r"); o.long_ = call_share(&b, "long", 0.7); o.pool = most(real(&b, "pool", 0.), 0.); o.seed = call_seeded(&b);
+    RStepDrips o; o.n = many(&b, "n", 200); o.r = sized(&b, "r"); o.long_ = call_share(&b, "long", 0.7); o.pool = real_above(&b, "pool", 0., 0.); o.seed = call_seeded(&b);
     return sculpted(&b, self, (RStep){.is = STEP_DRIPS, .drips = o});
 }
 CALL(do_tooled) {
@@ -401,7 +401,7 @@ CALL(do_box) {
 CALL(do_cyl) {
     UNUSED_;
     OPTIONS(b, "solid.cyl", 2, "r", "h", "at", "rot", "r2", "seg", "m", "bev");
-    double r = more(s, real(&b, "r", 1.), "solid.cyl() `r`"), h = more(s, real(&b, "h", 1.), "solid.cyl() `h`") / 2., top = most(real(&b, "r2", r), 0.);
+    double r = more(s, real(&b, "r", 1.), "solid.cyl() `r`"), h = more(s, real(&b, "h", 1.), "solid.cyl() `h`") / 2., top = real_above(&b, "r2", r, 0.);
     RShapeLathe o = {0};
     // Its rims rounded, by three edges: each goes back along both its lines by as much as an arc of that size does.
     const double lean = atan2(r - top, 2. * h), low = tan((M_PI_2 - lean) / 2.), high = tan((M_PI_2 + lean) / 2.), side = hypot(r - top, 2. * h);

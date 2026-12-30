@@ -408,7 +408,7 @@ CALL(do_crowd) {
     UNUSED_;
     OPTIONS(b, "folk.crowd", 1, "name", "many", "wear", "who", "never", "people", "seed", "tris", "size", "moves");
     FolkSaid *o = star_room(s, sizeof *o); const FolkSaid *set = NULL; const RSpan at = here(s); const uint32_t many = count(&b, "many", 50, 1); const Val wear = got(&b, "wear"), who = got(&b, "who"), never = got(&b, "never"); RTexts people = call_names(&b, "people");
-    o->name = text(&b, "name", ""); o->seed = (uint32_t)within(real(&b, "seed", 1.), 0., 4e6); o->tris = (uint32_t)within(real(&b, "tris", 10000.), 0., 1e6); o->size = (uint32_t)within(real(&b, "size", 4096.), 0., 1e6);
+    o->name = text(&b, "name", ""); o->seed = (uint32_t)real_from(&b, "seed", 1., 0., 4e6); o->tris = (uint32_t)real_from(&b, "tris", 10000., 0., 1e6); o->size = (uint32_t)real_from(&b, "size", 4096., 0., 1e6);
     const bool moves = flag(&b, "moves", true);
     if (BAD) return WRONG_;
     if (o->name.n > 3 && !memcmp(o->name.p, "SK_", 3)) o->name = (Text){o->name.p + 3, o->name.n - 3};

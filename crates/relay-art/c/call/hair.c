@@ -268,7 +268,7 @@ RGroomRecipes call_hair(Bound *b, RSpan span) {
         if (g.style.cut < 50.f) g.style.cut = 2.f + (g.style.cut - 2.f) * (float)long_;
         ADD(out, g);
     }
-    const float beard = (float)within(real(b, "beard", 0.), 0., 1.);
+    const float beard = (float)real_from(b, "beard", 0., 0., 1.);
     if (beard > 0.f) {
         RGroomRecipe g;
         groom_usual(store(s)->m, "beard", &g);

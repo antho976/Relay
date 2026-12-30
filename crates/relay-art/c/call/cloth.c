@@ -109,7 +109,7 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     f.slack = PASS(b, "slack", 0., -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
     f.friction = PASS(b, "friction", 0.5 + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
     f.gap = t / 2. + 0.0012 + step * 0.05; f.least = t / 2. + 0.0008; f.layers = flag(b, "layers", true);
-    *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
+    *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = real_above(b, "hem", 0.008, 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
     return !BAD;
 }
 static Val as_solid(Star *s, RCloth c) { return call_solid(s, solid_of(s, (RSolid){.is = SOLID_CLOTH, .cloth = NEW(RCloth, c)})); }

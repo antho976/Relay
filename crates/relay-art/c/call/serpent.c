@@ -135,7 +135,7 @@ void call_row(RFigureRecipe *f, Bound *b, RSpan at) {
     if (BAD || !boned(s, f, &r, parent, at, "row()") || !r.radii.n) return;
     if (!melt) { if (!mat.is) { star_fail(s, "row(): r= is for mat=, a skin of its own, or melt=, part of the body's: which of the two?"); return; } pieces(s, f, &r, mat, at); return; }
     // Bars along it, two to a bone. Only the first melts into the body: one end as thick as the next begins needs no more, and where bars melt they swell.
-    const double soft = most(real(b, "melt", 0.02), 0.); Mem work, *m = &work;
+    const double soft = real_above(b, "melt", 0.02, 0.); Mem work, *m = &work;
     mem_open(m);
     const SerpentMade x = serpent_made(m, &r); const size_t n = r.bones;
     for (size_t i = 0; i < n * 2 && !BAD; i++) {
