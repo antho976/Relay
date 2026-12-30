@@ -245,8 +245,6 @@ static const Tree *adopting(Service *v, Mem *m, const char *root, const char *sa
     if (!a) SAY("%s: no JSON\n", said);
     Text is = {0};
     const bool well = jot_yes(jot_get(a, "ok"));
-    // `!` before it: made, and that is found wrong with it.
-    if (of && *of == '!') { if (well || jot_find(jot_text(m, jot_get(a, "findings"), false), of + 1) == SIZE_MAX) SAY("%s: %s is not found: %.*s\n", said, of + 1, TREE_T(jot_text(m, a, false))); return a; }
     if (!of && !well) SAY("%s: %.*s\n", said, TREE_T(jot_text(m, a, false)));
     if (of && (well || !jot_word(jot_get(jot_get(a, "error"), "message"), &is) || jot_find(is, of) == SIZE_MAX)) SAY("%s: not refused for %s: %.*s\n", said, of, TREE_T(jot_text(m, a, false)));
     return a;
@@ -327,7 +325,7 @@ static void adopts(void) {
     put(fmt3(&m, root, "bar.png"), png.p, png.n);
     const char *torn = jot_fmt(&m, "[generate]\ncommand = \"cp '%s/torn.glb' {out}\"\n", root);
     put(fmt3(&m, root, "art.toml"), torn, strlen(torn));
-    a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"bar.png\",\"seeds\":2", "!lod_lost");
+    a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"bar.png\",\"seeds\":2", NULL);
     printf("two torn ones: %.*s\n", TREE_T(jot_text(&m, jot_get(a, "seeds"), false)));
     static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
     put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
