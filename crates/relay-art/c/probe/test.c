@@ -148,7 +148,7 @@ static void put(Mem *m, const char *name, const Parts *l, const Bytes *picture, 
         hold(f != NULL, F("%s: no %s", name, check));
         if (f && near > 0.f) { float d = 1e9f; for (size_t i = 0; i < f->at.n; i++) d = leastf(d, len(sub(f->at.p[i].at, at))); hold(d <= near, F("%s: %s is %g m from where it was put", name, check, (double)d)); }
     }
-    static const char *const LOUD[] = {"hole", "turned", "inside_out", "spike", "normal_green", "normal_mirrored", "uv_stretch"};
+    static const char *const LOUD[] = {"hole", "turned", "inside_out", "through", "spike", "normal_green", "normal_mirrored", "uv_stretch"};
     for (size_t i = 0; f && i < sizeof LOUD / sizeof *LOUD; i++) if (!strcmp(LOUD[i], check)) hold(!f->quiet, F("%s: %s is told only to who asks", name, check));
     // Which faces, only for who asks for them, near the place; and all else the same.
     if (f && !told(m, &b, threads, &with)) {
@@ -248,6 +248,19 @@ static void planted(unsigned threads) {
     l = sound(m);
     for (size_t i = 0; i < l.p[0].tris.n; i++) { uint32_t *v = l.p[0].tris.p[i].v, a = v[1]; v[1] = v[2]; v[2] = a; }
     put(m, "all inside out", &l, NULL, "inside_out", none, 0.f, threads);
+
+    // A hollow ball whose inner wall comes out on one side.
+    l = (Parts){0};
+    { Part p = {.name = "ball"};
+      ball(m, &p, v3(0.f, 0.f, .3f), .3f);
+      const size_t from = p.tris.n, first = p.at.n;
+      ball(m, &p, v3(0.f, 0.f, .3f), .28f);
+      for (size_t i = from; i < p.tris.n; i++) { uint32_t *v = p.tris.p[i].v, a = v[1]; v[1] = v[2]; v[2] = a; }
+      PUSH(m, l, p);
+      put(m, "a hollow ball", &l, NULL, NULL, none, 0.f, threads);
+      for (size_t i = first; i < p.at.n; i++) if (p.at.p[i].c[0] > .24f) p.at.p[i].c[0] += .06f;
+      l.p[0] = p;
+      put(m, "a hollow ball whose inner wall comes out", &l, NULL, "through", v3(.33f, 0.f, .3f), .1f, threads); }
 
     // A pane that stands on the box by its node, and a rod through its middle.
     l = sound(m);

@@ -6,8 +6,9 @@
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
 enum { BAND = 64, MOST_SIDE = 2048 };
-// From how much of what one sees of a model a fault of its UVs is one. Of 150 good models (c/cloud/78.md) the worst have 0.13, 0.08, 0.6 and 5 % of these.
-static const double LOST = .01, COARSE = .15, COARSER = .02, PULLED = .05;
+// From how much of what one sees of a model a fault of its UVs is one. The worst of 150 good models (c/cloud/78.md)
+// have 2.1, 7.8, 0.7 and 2.8 % of these: each limit is twice that and more.
+static const double LOST = .04, COARSE = .15, COARSER = .02, PULLED = .05;
 typedef struct { V2 p[3]; } Flat3;
 LIST(Flat3, Flat3s);
 LIST(Picture, Pictures);
@@ -706,7 +707,8 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
         tell(m, all_out, "left_out", false, f->left.n > 3 ? F("%s; %zu more", t, f->left.n - 3) : t, "lay all pictures of a material on one set of UVs", none, NULL);
         hush(all_out, false);
     }
-    if (bare && bare == used) tell(m, all_out, "bare", false, "nothing is painted on it: no pictures and no colour anywhere", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL);
+    // The line that says what lies on it says so too.
+    if (bare && bare == used) { tell(m, all_out, "bare", false, "nothing is painted on it: no pictures and no colour anywhere", "unwrap it and paint it, if it is to be more than a raw shape", none, NULL); hush(all_out, false); }
     for (size_t i = 0; i < f->images.n; i++) mem_close(&u.own.p[i]);
     return all;
 }

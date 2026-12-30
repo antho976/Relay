@@ -23,6 +23,8 @@ typedef struct {
     bool (*made)(void *of, const char *rel, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, Tree **wrong);
     FilmBy film;
     Tree *wrong;
+    bool bought;                         // the figure is a file another tool wrote (service_figure sets it): its findings are judge_bought's
+    const char *const *more; size_t asks; // the kinds of findings that are asked for by name, or `all`
 } FigureCall;
 const char *figure_mark(const FigureCall *k, const char *but);           // folder_mark of the call
 Tree *service_rig(FigureCall *k);           // each NULL with `wrong`

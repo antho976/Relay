@@ -89,7 +89,7 @@ static void counted(Work *w, const char *check, bool error, const ProbeSpots *l,
 /// Of all that is seen in one view, how much has to be a wrong side before it is told of. Of 150 sound models three have more, all of them open where one
 /// looks in; the next has half as much (c/cloud/78.md).
 static const float SEEN = .001f;
-typedef enum { WRONG_HOLE, WRONG_SHEET, WRONG_INSIDE, WRONG_TURNED, WRONGS } Wrong_;
+typedef enum { WRONG_HOLE, WRONG_SHEET, WRONG_INSIDE, WRONG_TURNED, WRONG_THROUGH, WRONGS } Wrong_;
 typedef struct { Flags is[WRONGS]; Ids kind; Floats at_most[WRONGS]; size_t worst[WRONGS]; } Wrongs;       // `is`: of each piece; `at_most`: of each piece, the largest share of a view it has wrong
 static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
     Mem *m = w->m;
@@ -103,10 +103,19 @@ static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
     for (int k = 0; k < WRONGS; k++) { SIZED(m, o->is[k], n); FILL(o->is[k], 0); SIZED(m, o->at_most[k], n); FILL(o->at_most[k], 0.f); }
     for (size_t t = 0; t < s->looks.n; t++) AT(right, AT(f->piece, t)) += s->looks.p[t];
     for (size_t i = 0; i < s->wrong.n; i++) AT(wrong, AT(f->piece, s->wrong.p[i].tri))++;
+    size_t looks = 50000000;                            // thousands of pieces are not looked for in thousands
     for (size_t i = 0; i < n; i++) {
         const ProbePiece *p = &f->pieces.p[i];
         if (!wrong.p[i]) continue;
-        o->kind.p[i] = AT(*flipped, i) ? WRONG_TURNED : p->sheet ? WRONG_SHEET : !p->open || wrong.p[i] > right.p[i] * 2 ? WRONG_INSIDE : WRONG_HOLE;
+        o->kind.p[i] = AT(*flipped, i) ? WRONG_TURNED : p->sheet ? WRONG_SHEET : wrong.p[i] > right.p[i] * 2 ? WRONG_INSIDE : p->open ? WRONG_HOLE : WRONG_THROUGH;
+        if (o->kind.p[i] != WRONG_INSIDE || !(p->volume < 0.)) continue;
+        // The inner wall of something hollow looks inward, and rightly: where it is seen it comes out through the outer one.
+        for (size_t k = 0; k < n && looks && o->kind.p[i] == WRONG_INSIDE; k++, looks--) {
+            const ProbePiece *q = &f->pieces.p[k];
+            bool within_ = q->volume > -p->volume;
+            for (int a = 0; a < 3; a++) { const float give = .15f * (p->hi.c[a] - p->lo.c[a]); within_ = within_ && q->lo.c[a] <= p->lo.c[a] + give && q->hi.c[a] >= p->hi.c[a] - give; }
+            if (within_) o->kind.p[i] = WRONG_THROUGH;
+        }
     }
     // View by view, for a model has most of what is wrong with it on one side.
     for (size_t i = 0; i < s->wrong.n;) {
@@ -332,6 +341,18 @@ static void edges(Work *w) {
     ProbeSpots in = {0};
     for (size_t i = 0; i < o->pieces.n; i++) if (wrong.is[WRONG_INSIDE].p[i]) { const ProbePiece *p = &o->pieces.p[i]; PUSH(m, in, ((ProbeSpot){p->mid, (float)p->area, 1, p->part, NULL})); PUSH(m, which, (uint32_t)i); }
     if (in.n) tell(w, "inside_out", true, F("%zu piece%s inside out: %s", in.n, in.n == 1 ? " is" : "s are", probe_where(m, w->f, &in, 3, NULL)), "turn all of its faces over", in, "m2")->marks = pieces_marked(w, &which);
+    // All closed, right round its outside, and yet one sees a back: something of it comes out through itself.
+    ProbeSpots through = {0};
+    Ids those = {0};
+    for (size_t i = 0; i < o->seen.wrong.n; i++) {
+        const uint32_t t = o->seen.wrong.p[i].tri, p = AT(o->piece, t);
+        if (wrong.is[WRONG_THROUGH].p[p]) PUSH(m, through, ((ProbeSpot){o->seen.wrong.p[i].at, 1.f, 1, AT(o->pieces, p).part, NULL}));
+    }
+    for (size_t i = 0; i < o->pieces.n; i++) if (wrong.is[WRONG_THROUGH].p[i]) PUSH(m, those, (uint32_t)i);
+    if (through.n) {
+        const ProbeSpots g = probe_grouped(m, &through, o->big * 0.08f);
+        tell(w, "through", false, F("one sees the back of faces where an inner wall or a fold comes out through the outside: %s", probe_where(m, w->f, &g, 3, NULL)), "a thicker wall, or less pushed in there", g, "looks")->marks = pieces_marked(w, &those);
+    }
 }
 
 // ---- faces by themselves
@@ -787,7 +808,8 @@ static void feet(Work *w) {
     const ProbeForm *o = w->o;
     const Mesh *s = &o->mesh;
     const float high = o->hi.c[2] - o->lo.c[2], tol = mostf(0.001f, 0.002f * high), upto = 0.03f * high;
-    if (!(upto > tol)) return;
+    // A post that goes into the ground stands in it.
+    if (!(upto > tol) || w->floor < -.03f * high) return;
     Ids up = {0}, of = {0};
     Soles soles = {0};
     V3s stands = {0};

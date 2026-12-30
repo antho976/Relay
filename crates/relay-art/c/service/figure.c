@@ -80,11 +80,13 @@ bool service_figure(FigureCall *k, const char *rel, const char *name, const FigW
     if (!unmade) unmade = &none;
     *maps = (FigMaps){0};
     *unmade = (FigNotes){0};
+    k->bought = false;
     if (!is_file(rel)) return k->made(k->of, rel, name, want, out, maps, unmade, &k->wrong);
     Bytes b;
     const char *p = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
     if (!p) return false;
     if ((why = service_read(k->own, p, false, &b)) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, why);
+    k->bought = !judge_ours(b.p, b.n);
     return true;
 }
 
@@ -100,6 +102,7 @@ static Tree *found(Mem *m, const RigFindings *l) {
         jot_set(m, o, "message", jot_words(m, jot_t(f->message)));
         jot_set(m, o, "fix", jot_words(m, jot_t(f->fix)));
         if (f->of.n) jot_set(m, o, "of", words(m, f->of.p, f->of.n));
+        if (f->quiet) jot_set(m, o, "quiet", jot_bool(m, true));
         jot_push(m, all, o);
     }
     return all;
@@ -140,12 +143,38 @@ static bool sound(const Tree *l) {
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (jot_is(jot_get(l->p[i].is, "severity"), "error")) return false;
     return true;
 }
+/// Of a list of findings those nobody asked for, told in one line by their kinds: `kinds`, `many` of each.
+typedef struct { Words kinds; Ids many; } Hushed;
+static void hush(FigureCall *k, Tree *l, Hushed *o) {
+    if (l->kind != JSON_LIST) return;
+    size_t n = 0;
+    for (size_t i = 0; i < l->n; i++) {
+        Tree *x = l->p[i].is;
+        const Tree *check = jot_get(x, "check");
+        if (jot_yes(jot_get(x, "quiet"))) {
+            const char *is = jot_word_of(k->m, check->text);
+            bool asked = false;
+            for (size_t j = 0; j < k->asks; j++) asked |= !strcmp(k->more[j], is) || !strcmp(k->more[j], "all");
+            jot_drop(x, "quiet");
+            if (!asked) {
+                size_t j = 0;
+                while (j < o->kinds.n && strcmp(o->kinds.p[j], is)) j++;
+                if (j == o->kinds.n) { PUSH(k->m, o->kinds, is); PUSH(k->m, o->many, 0); }
+                AT(o->many, j)++;
+                continue;
+            }
+        }
+        l->p[n++] = l->p[i];
+    }
+    l->n = n;
+}
 /// What is said of a clip but for its hair: that hangs on the hair, and is soon looked at.
 static Tree *clip_judged(FigureCall *k, const Figure *still, const Clip *c, RigFindings broken, NearAsk near) {
     Mem one, *m = k->m;
     mem_open(&one);
     JudgeMotion j = judge_clip(&one, still, c, near, k->threads);
     broken_with(&one, &j.findings, broken);
+    if (k->bought) judge_bought(still, c, &j.findings);
     Tree *o = jot_object(m);
     jot_set(m, o, "clip", jot_words(m, jot_t(j.clip)));
     jot_set(m, o, "seconds", jot_real32(m, j.seconds));
@@ -189,6 +218,7 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     for (size_t i = 0; i < bare.morphs.n; i++) PUSH(own, still.morphs, ((Morph){.name = starts_with(bare.morphs.p[i].name, MEND_NAME) ? MEND_NAME : bare.morphs.p[i].name, .moves = bare.morphs.p[i].moves}));
     uint8_t let_go = 0, body[2][32];
     for (size_t i = 0; i < f->clips.n; i++) let_go |= baked_whole(&f->clips.p[i]);
+    const uint8_t how = (uint8_t)(let_go | k->bought << 1);
     const bool known = keeps && fig_known(&still, body[0]);
     Judgeds each = {0};
     Ats anew = {0};
@@ -196,14 +226,14 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     for (size_t i = 0; i < f->clips.n; i++) {
         Bytes b = {0};
         const bool is = known && fig_clip_keep(own, &b, &(FigClipOf){&still, &f->clips.p[i]});
-        bytes_put(own, &b, &let_go, 1);
+        bytes_put(own, &b, &how, 1);
         PUSH(own, each, had_judged(k, body[0], is, b.p, b.n));
         if (each.p[i].is) continue;
         PUSH(own, anew, i);
         PUSH(own, some.clips, f->clips.p[i]);
     }
     // (What a cloth's fall said is of the figure too, and its hair is.)
-    const Text fell = jot_text(own, found(own, &cloth), false);
+    const Text fell = jot_text(own, found(own, &cloth), k->bought);
     // A body let go is judged with its clips, and is not kept.
     const bool all_known = known && !let_go && fig_known(&whole, body[1]);
     Judged all = had_judged(k, body[1], all_known, fell.p, fell.n);
@@ -212,6 +242,7 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
         if (!all.is) {
             RigFindings l = judge_figure(own, let_go ? f : &whole, cloth, k->threads);
             broken_with(own, &l, seen);
+            if (k->bought) judge_bought(&whole, NULL, &l);
             all.is = found(m, &l);
             keep_judged(k, &all);
         }
@@ -222,11 +253,14 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
         keep_judged(k, j);
     }
     Tree *clips = jot_list(m), *v = jot_object(m);
+    Hushed hushed = {0};
+    hush(k, all.is, &hushed);
     for (size_t i = 0; i < f->clips.n; i++) {
         Tree *o = each.p[i].is, *l = jot_there(o, "findings");
         const RigFindings wild = swing_wild(own, f, i);
         const Tree *more = found(m, &wild);
         for (size_t q = 0; q < more->n; q++) jot_push(m, l, more->p[q].is);
+        hush(k, l, &hushed);
         jot_set(m, o, "ok", jot_bool(m, sound(l)));
         if (!l->n) jot_drop(o, "findings");
         jot_push(m, clips, o);
@@ -238,6 +272,11 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     jot_set(m, v, "rig_ok", jot_bool(m, sound(all.is)));
     jot_set(m, v, "findings", all.is);
     jot_set(m, v, "clips", clips);
+    if (hushed.kinds.n) {
+        const char *t = "";
+        for (size_t i = 0; i < hushed.kinds.n; i++) t = AT(hushed.many, i) > 1 ? jot_fmt(m, "%s%s%s x%u", t, i ? ", " : "", hushed.kinds.p[i], hushed.many.p[i]) : jot_fmt(m, "%s%s%s", t, i ? ", " : "", hushed.kinds.p[i]);
+        jot_set(m, v, "maybe", jot_words(m, jot_t(jot_fmt(m, "%s: how animators work, or its maker's own way; more=[one of these] tells it", t))));
+    }
     Box3 box;
     if (mesh_box(&f->mesh, &box)) {
         V3 lo = box.lo, hi = box.hi;
