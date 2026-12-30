@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     // An odd subject, said as one says it, leads on in one step: to a way of its own, and to the page for it.
     static const struct { const char *of, *has; } ASKED[] = {
         {"a glass bottle with liquid", "art_spec(\"materials\")"}, {"a torn sail", "art_spec(\"cloth\")"}, {"a wet cat", "art_spec(\"beasts\")"}, {"a rusty barrel", "art_spec(\"rust\")"}, {"barrel", "art_spec(\"rust\")"}, {"rust", "SM_Drum"}, {"rust more", "texels.npz"}, {"peeling paint", "tex.coat("}, {"streaks", "tex.runs("}, {"paint", "tex.coat("}, {"shared uv layout", "tex.tile"},
-        {"a face", "art_spec(\"forms clay photo\")"}, {"a broken clock", "art_spec(\"forge more\")"}, {"wicker basket", "art_spec(\"modelling\")"}, {"burnt teddy bear", "art_spec(\"clay\")"},
+        {"a face", "art_spec(\"forms clay photo\")"}, {"a broken clock", "art_spec(\"forge more\")"}, {"wicker basket", "art_spec(\"modelling\")"}, {"burnt teddy bear", "art_spec(\"clay\")"}, {"a packed backpack", "art_spec(\"stuffed\")"}, {"half empty flour sack", "art_spec(\"stuffed\")"}, {"bag", "cloth.stuffed("},
         {"an old man's hands", "art_spec(\"forms\")"}, {"umbrella", "art_spec(\"cloth modelling\")"}, {"melting snowman", "art_spec(\"sculpt\")"}, {"a paper lantern", "forge"},
         {"fish skeleton", "art_spec(\"forms\")"}, {"microscope", "solids and modelling"}, {"tattooed arm", "art_spec(\"figures more\")"}, {"a pile of coins", "art_spec(\"physics\")"},
         {"Velvet curtains", "art_spec(\"cloth\")"}, {"chainsaw", "solids"}, {"barbed wire", "art_spec(\"modelling\")"}, {"a ghost ship", "art_spec(\"solids modelling\")"}, {"kettle?", "solids"},

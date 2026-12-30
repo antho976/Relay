@@ -3208,9 +3208,7 @@ STRUCT(RSoftLine, "SoftLine",
     // How much shorter it is drawn than the form is there, a share.
     F(double, tight, 0)
     // How wide a strap is.
-    F(double, wide, 0)
-    // How far it goes in, metres.
-    F(double, deep, 0))
+    F(double, wide, 0))
 MANY(RSoftLines, RSoftLine)
 // A place of stuffed cloth drawn to another, or so far in; `r`: how large a patch of it.
 STRUCT(RSoftPull, "SoftPull",

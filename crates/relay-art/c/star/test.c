@@ -329,7 +329,7 @@ static int fill(void) {
         {"\"%.1e %.3g %4x|%5s|%-5s|%.2s\" % (12345.678, 0.00012345, 255, \"ab\", \"ab\", \"abcdef\")", "1.2e+04 0.000123   ff|   ab|ab   |ab"}, {"\"\u00e9%4s|%d%% %s %f\" % (\"\u00e9\", 50, 1.5, 1.5)", "\u00e9   \u00e9|50% 1.5 1.500000"},
         {"\"{:02d} {:>5} {:<5}| {:^7} {:.1f} {:+.2f}\".format(7, \"ab\", \"cd\", \"mid\", 2.25, 1.0)", "07    ab cd   |   mid   2.2 +1.00"}, {"\"{0:03d}-{n:*^9} {:}\".replace(\" {:}\", \"\").format(5, n=\"hi\")", "005-***hi****"},
         {"\"{:.0%} {:.3} {:06.2f} {:x} {!r} {}\".format(0.256, \"abcdef\", -1.5, 255, \"q\", 2.5)", "26% abc -01.50 ff \"q\" 2.5"}, {"\"{:=+7d}|{:,<4}\".format(12, 3)", "+    12|3,,,"},
-        {"\"%500d\" % 3", "at most 400 letters"}, {"\"{:.99f}\".format(3)", "at most 400 letters"}, {"\"{:q}\".format(1)", "Unknown format `q`"}, {"\"{:.f}\".format(1)", "no number after it"}, {"\"{:d}\".format(\"x\")", "for a whole number"},
+        {"sum([1, 2.5], 3), sum([]), sum([2 for i in range(5)])", "6.5 0 10"}, {"sum(3)", "sum"}, {"sum([1, \"a\"])", "there is a string among them"}, {"sum([1], \"a\")", "there is a string among them"}, {"\"%500d\" % 3", "at most 400 letters"}, {"\"{:.99f}\".format(3)", "at most 400 letters"}, {"\"{:q}\".format(1)", "Unknown format `q`"}, {"\"{:.f}\".format(1)", "no number after it"}, {"\"{:d}\".format(\"x\")", "for a whole number"},
         {"\"{:.2f}\".format(\"x\")", "for a number"}, {"\"%0\" % 3", "Incomplete format"}, {"\"%2q\" % 3", "Unsupported format character: 'q'"}, {"\"%999999999999999999999999d\" % 3", "at most 400"}, {"\"{:300}{:.60f}\".format(\"a\", 1e308) and \"ran\"", "ran"}};
     size_t bad = 0;
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {

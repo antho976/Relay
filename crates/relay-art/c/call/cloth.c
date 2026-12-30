@@ -111,7 +111,7 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     if (!on.n && !floor_.is && !pin.n && !closed && cut.is != CUT_CURTAIN && cut.is != CUT_WEAR && !sinks) star_fail(s, "nothing holds this cloth: give it things to fall on (on=[..] or floor=0) or a pin");
     RClothFall f = {.cut = cut, .fabric = fabric, .step = step, .at = !at.is && !on.n ? (RXfOpt){true, xf_none()} : at, .on = on, .floor = floor_, .pin = pin, .wind = wind};
     f.slack = PASS(b, "slack", cut.is != CUT_STUFFED ? 0. : cut.stuffed->fill == SOFT_PACKED ? 0.1 : 0.03, -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
-    f.friction = PASS(b, "friction", 0.5 + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
+    f.friction = PASS(b, "friction", (cut.is == CUT_STUFFED && cut.stuffed->fill != SOFT_GRAIN ? 1.5 : 0.5) + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
     f.gap = t / 2. + 0.0012 + step * 0.05; f.least = t / 2. + 0.0008; f.layers = flag(b, "layers", true);
     *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
     return !BAD;

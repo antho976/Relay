@@ -15,7 +15,9 @@
 // run: wear 1
 // run: spoilt 24
 // run: sewn
+// run: stuffed 36
 // run: fork
+// threads: stuffed 14
 // threads: race 4
 // threads: wear 8
 #include <stdio.h>
@@ -649,6 +651,91 @@ static int fork_(void) {
     return bad;
 }
 
+/// A box in triangles, and what is asked of cloth sewn to it, first as it should be, then with odd numbers in it: it is cloth, or it is told why not.
+static Mesh crate(Mem *m, D3 half) {
+    V3s at = {0};
+    Tris tris = {0};
+    static const uint32_t SIDES_[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    for (int i = 0; i < 8; i++) PUSH(m, at, v3((float)(i & 1 ? half.c[0] : -half.c[0]), (float)(i & 2 ? half.c[1] : -half.c[1]), (float)(i & 4 ? half.c[2] * 2. : 0.)));
+    for (int i = 0; i < 6; i++) { const uint32_t *q = SPOT(SIDES_, i); PUSH(m, tris, ((Tri){{q[0], q[1], q[2]}})); PUSH(m, tris, ((Tri){{q[0], q[2], q[3]}})); }
+    return mesh_of_tris(m, at, tris);
+}
+static int stuffed(unsigned rounds) {
+    static const RSoftFill FILLS[] = {SOFT_PACKED, SOFT_WOOL, SOFT_GRAIN, SOFT_AIR, SOFT_NONE};
+    size_t fell = 0, told = 0;
+    int bad = 0;
+    uint64_t first = 0;
+    for (uint32_t i = 0; i < rounds; i++) {
+        uint32_t s = i * 2654435761u + 9;
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        const bool plain = i < 12;
+        Mesh form = crate(m, d3(0.15, 0.09, 0.2)), in = crate(m, d3(0.04, 0.03, 0.1));
+        // The last of the plain ones are the first again on other threads: the same to the bit.
+        const uint32_t as = i == 10 || i == 11 ? 0 : i;
+        RStuffed r = {.edges = as % 3 != 1, .fill = FILLS[as % 5], .full = 0.8, .weight = 300., .give = 0.004, .lumps = 1., .plump = 0.005, .gather = 0.1};
+        const bool open = as % 5 == 2 && as > 4;
+        if (as % 2 == 0) PUSH(m, r.cinch, ((RSoftLine){.name = said("waist"), .axis = 2, .at = 0.22, .tight = 0.2, .wide = as % 4 ? 0. : 0.03}));
+        if (as % 3 == 0) { RSoftLine l = {.name = said("front")}; PUSH(m, l.pts, d3(0., -0.09, 0.05)); PUSH(m, l.pts, d3(0., -0.09, 0.35)); PUSH(m, r.seams, l); }
+        if (as % 4 == 1) PUSH(m, r.pull, ((RSoftPull){.at = d3(0., -0.09, 0.3), .deep = 0.02, .r = 0.01}));
+        if (open) PUSH(m, r.open, ((RSoftLine){.name = said("mouth"), .axis = 2, .at = 0.35}));
+        RClothFall fall = fall_of((RCut){.is = CUT_STUFFED, .stuffed = &r}, 0.02);
+        fall.slack = 0.08;
+        fall.time = plain ? 1.2 : 0.3;
+        if (!plain) for (uint32_t k = 1 + next(&s) % 3; k; k--) switch (next(&s) % 16) {
+            case 0: r.full = odd(&s); break;
+            case 1: r.weight = odd(&s); break;
+            case 2: r.give = odd(&s); break;
+            case 3: r.lumps = odd(&s); break;
+            case 4: r.plump = odd(&s); break;
+            case 5: r.gather = odd(&s); break;
+            case 6: fall.slack = odd(&s); break;
+            case 7: { RSoftLine l = {.name = said("odd"), .axis = next(&s) % 5}; l.at = odd(&s); l.tight = odd(&s); l.wide = odd(&s); PUSH(m, r.cinch, l); break; }
+            case 8: { RSoftLine l = {.name = said("odd")}; for (uint32_t j = next(&s) % 4; j; j--) { D3 p = d3(0., 0., 0.); p.c[0] = odd(&s); p.c[1] = odd(&s); PUSH(m, l.pts, p); } PUSH(m, r.seams, l); break; }
+            case 9: { RSoftPull p = {.r = 0.01}; p.at.c[2] = odd(&s); p.deep = odd(&s); p.r = odd(&s); PUSH(m, r.pull, p); break; }
+            case 10: { RSoftLine l = {.name = said("mouth"), .axis = next(&s) % 3}; l.at = odd(&s); PUSH(m, r.open, l); break; }
+            case 11: fall.step = odd(&s); break;
+            case 12: { const uint32_t v = next(&s) % 8, k = next(&s) % 3; AT(form.at, v).c[k] = (float)odd(&s); break; }
+            case 13: form.corners.n -= 3; form.from.n = 0; break;
+            case 14: r.fill = FILLS[next(&s) % 5]; r.pull.n = 0; break;
+            default: { const uint32_t v = next(&s) % 8, k = next(&s) % 3; AT(in.at, v).c[k] = (float)odd(&s); break; }
+        }
+        const ClothFalls o = {.f = &fall, .form = &form, .inside = &in, .n_inside = as % 5 == 1 ? 1 : 0, .ask = {.threads = i == 10 ? 1 : i == 11 ? 5 : 2}};
+        ClothFallen out;
+        const Why why = cloth_fallen(m, &o, &out);
+        if (why) { told++; if (plain) { printf("%u: %s\n", i, why); bad = 1; } mem_close(&mem); continue; }
+        fell++;
+        const ClothPattern *p = &out.pattern;
+        D3 lo = d3(1e9, 1e9, 1e9), hi = d3(-1e9, -1e9, -1e9);
+        bool waist = false, mouth = false;
+        for (size_t v = 0; v < p->at.n; v++) for (int k = 0; k < 3; k++) { const double x = AT(p->at, v).c[k]; if (!isfinite(x)) bad = 1; lo.c[k] = least(lo.c[k], x); hi.c[k] = most(hi.c[k], x); }
+        if (p->flat.n != p->tris.n) bad = 1;
+        for (size_t l = 0; l < p->lines.n; l++) { waist |= !strcmp(AT(p->lines, l).name, "waist"); mouth |= !strcmp(AT(p->lines, l).name, "mouth"); }
+        if (plain) {
+            const uint64_t sum = SUM(7, p->at.p, p->at.n * sizeof(D3));
+            if (!i) first = sum;
+            if ((i == 10 || i == 11) && sum != first) { printf("other threads, other cloth\n"); bad = 1; }
+            if (p->aired == open || mouth != open || waist != (as % 2 == 0)) { printf("%u: its lines or its mouth are not there\n", i); bad = 1; }
+            // As large as its form about; grain stands on the floor its form stood on.
+            for (int k = 0; k < 2; k++) if (hi.c[k] - lo.c[k] < 0.1 || hi.c[k] - lo.c[k] > 0.6) { printf("%u: %.3f across\n", i, hi.c[k] - lo.c[k]); bad = 1; }
+            if (r.fill == SOFT_GRAIN && fabs(lo.c[2]) > 0.02) { printf("%u: grain at %.3f\n", i, lo.c[2]); bad = 1; }
+            // A cord is as short as it is told.
+            if (as % 4 == 0 && as != 4 && as != 8) for (size_t l = 0; l < p->lines.n; l++) if (!strcmp(AT(p->lines, l).name, "waist")) {
+                const Ids *v = &AT(p->lines, l).v;
+                double round_ = 0.;
+                for (size_t k = 0; k < v->n; k++) round_ += dlen(dsub(AT(p->at, AT(*v, k)), AT(p->at, AT(*v, (k + 1) % v->n))));
+                if (round_ < 0.6 || round_ > 0.96 * 0.9) { printf("%u: the cord is %.3f round\n", i, round_); bad = 1; }
+            }
+            ClothPaths at = {0};
+            if (waist && (cloth_lines_at(m, p, said("waist"), &at) || !at.n)) bad = 1;
+            if (!cloth_lines_at(m, p, said("no such"), &at)) bad = 1;
+        }
+        mem_close(&mem);
+    }
+    printf("%zu stuffed, %zu told why not\n", fell, told);
+    return bad;
+}
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
     if (n > 1 && !strcmp(arg[1], "pulls")) return pulls();
@@ -658,6 +745,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoilt((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "sewn")) return sewn();
+    if (n > 2 && !strcmp(arg[1], "stuffed")) return stuffed((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "fork")) return fork_();
     return 2;
 }

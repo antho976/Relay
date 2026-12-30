@@ -17,6 +17,7 @@
 // run: all ../tests/c_recipe/insects.txt
 // run: all ../tests/c_recipe/caves.txt
 // run: all ../tests/c_recipe/cloth.txt
+// run: all ../tests/c_recipe/stuffed.txt
 // run: all ../tests/c_recipe/clay.txt
 // run: all ../tests/c_recipe/form.txt
 // run: all ../tests/c_recipe/form_seen.txt
@@ -40,6 +41,7 @@
 // run: spoil ../tests/c_recipe/insects.txt 300
 // run: spoil ../tests/c_recipe/caves.txt 1500
 // run: spoil ../tests/c_recipe/cloth.txt 3000
+// run: spoil ../tests/c_recipe/stuffed.txt 2000
 // run: spoil ../tests/c_recipe/clay.txt 3000
 // run: spoil ../tests/c_recipe/form.txt 600
 // run: spoil ../tests/c_recipe/form_seen.txt 300
@@ -117,7 +119,16 @@ static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 
     "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
 static bool any_on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { (void)of; if (way.c[2] > 0.) star_fail(s, "nothing that way"); *out = (Xf){{{1., 0., 0., from.c[0]}, {0., 1., 0., from.c[1]}, {0., 0., 1., 0.}}}; return way.c[2] <= 0.; }
 static bool any_tops(Star *s, const RShapes *of, GoodsTops *out) { for (int i = 0; i < 3; i++) ADD(*out, ((GoodsTop){{{-.4, -.15}}, {{.4, .15}}, .1 + i * .4 + (double)of->n * 0., i < 2 ? .38 : 9.})); return true; }
-static const CallHelp HELP = {.tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+static bool any_bounds(Star *s, const RShape *of, D3 corners[2]) { (void)s; (void)of; corners[0] = d3(-.5, -.5, -.5); corners[1] = d3(.5, .5, .5); return true; }
+static bool any_lines(Star *s, const RCloth *of, Text name, D3s *at, Ids *from) {
+    (void)of; (void)name;
+    Mem *m = ((CallStore *)star_of(s))->m;
+    PUSH(m, *from, 0);
+    for (int i = 0; i < 4; i++) PUSH(m, *at, d3(i * .1, 0., 0.));
+    PUSH(m, *from, 4);
+    return true;
+}
+static const CallHelp HELP = {.bounds = any_bounds, .lines = any_lines, .tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v * .001), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
@@ -361,7 +372,9 @@ static int asked(void) {
         {"f = Figure(\"SK_Flag\")\nf.flag(\"Silk\", at=(0, 0, 3))\nf.flag(\"Red\", at=(2, 0, 3), shape=\"pennant\", name=\"other\", wind=2, way=30)\nf.flag(\"Gold\", hang=\"top\", shape=\"swallowtail\", name=\"hung\", clip=\"\")\nf.done()", "other_09"},
         {BODY "f.flag(\"Silk\", at=(0, .2, 1.6), on=\"spine_04\")\nf.done()", "flag_01"}, {BODY "f.done()\nput(f, at=(1, 0, 0), yaw=30)", "SK_F"},
         {"a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Wood\")\na.done()\nrender(\"r\", of=[a, {\"of\": a, \"at\": (1, 0, 0)}])", "Object {\"of\": String(\"SM_A\")"}, {BODY "f.done()\nrender(\"r\", of={\"of\": f})", "render"}},
-        *const NOT[][2] = {{"f = Figure(\"SK_F\")\nf.flag(\"Silk\", wind=0)", "0.1 (it stirs)"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\")\nf.flag(\"Silk\")", "say name="}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", bones=99)", "3 to 24"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", size=(0, 1))", "0.05 to 40"},
+        *const NOT[][2] = {{"cloth.stuffed()", "form"}, {"cloth.stuffed(solid.box((1, 1, 1)), \"feathers\")", "packed"}, {"cloth.stuffed(solid.box((1, 1, 1)), cinch=\"top\")", "is a height"}, {"cloth.stuffed(solid.box((1, 1, 1)), cinch={\"at\": .2, \"thight\": 1})", "there is no"},
+        {"cloth.stuffed(solid.box((1, 1, 1)), pull=[((0, 0, 1),)])", "how far in"}, {"cloth.stuffed(solid.box((1, 1, 1)), at=(0, 0, 1))", "lies where its form is"}, {"cloth.stuffed(solid.box((1, 1, 1)), open=[[(0, 0, 0), (0, 0, 1)]])", "cut off"},
+        {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", wind=0)", "0.1 (it stirs)"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\")\nf.flag(\"Silk\")", "say name="}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", bones=99)", "3 to 24"}, {"f = Figure(\"SK_F\")\nf.flag(\"Silk\", size=(0, 1))", "0.05 to 40"},
         {BODY "forge.hold(f, solid.cyl(.016, .9))", "mats="}, {BODY "forge.hold(f, {})", "nothing in it"}, {BODY "forge.hold(f, {\"A\": solid.ball(1)}, mats=\"B\")", "leave out mats="}, {BODY "forge.hold(f, {\"A\": 3})", "`weapon`"}, {BODY "forge.hold(f, solid.cyl(.016, .9), mats=\"Ash\", both=(0, 0, .01))", "no room"}, {BODY "forge.hold(f, forge.axe(\"bearded\"), at=(0, 0, 1))", "knows where"}, {BODY "forge.hold(f, forge.handle(\"drop\"))", "forge.sword"}};
     int bad = 0;
     for (size_t i = 0; i < COUNT(OF) + COUNT(NOT); i++) {

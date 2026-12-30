@@ -220,13 +220,18 @@ static Why opened(Mem *m, const RStuffed *r, Soft *s) {
     Tris keep = {0};
     Ids to = {0};
     D3s at = {0};
-    for (size_t t = 0; t < s->tris.n; t++) {
-        const Tri v = AT(s->tris, t);
-        const D3 c = dmul(dadd(dadd(AT(s->at, v.v[0]), AT(s->at, v.v[1])), AT(s->at, v.v[2])), 1. / 3.);
-        bool past = false;
-        for (size_t i = 0; i < r->open.n; i++) { const RSoftLine *l = &AT(r->open, i); past |= (c.c[l->axis % 3] - l->at) * (l->deep < 0. ? -1. : 1.) > 0.; }
-        if (!past) PUSH(m, keep, v);
+    #define BEYOND(t, l) ({ const Tri v_ = AT(s->tris, t); AT(s->at, v_.v[0]).c[(l)->axis % 3] + AT(s->at, v_.v[1]).c[(l)->axis % 3] + AT(s->at, v_.v[2]).c[(l)->axis % 3] > 3. * (l)->at; })
+    // The larger part of it stays.
+    Flags past = {0};
+    ZEROED(m, past, s->tris.n);
+    for (size_t i = 0; i < r->open.n; i++) {
+        const RSoftLine *l = &AT(r->open, i);
+        size_t many = 0;
+        for (size_t t = 0; t < s->tris.n; t++) many += BEYOND(t, l);
+        for (size_t t = 0; t < s->tris.n; t++) if (BEYOND(t, l) == (many * 2 < s->tris.n)) AT(past, t) = 1;
     }
+    #undef BEYOND
+    for (size_t t = 0; t < s->tris.n; t++) if (!AT(past, t)) PUSH(m, keep, AT(s->tris, t));
     if (keep.n < 8) return "open= leaves nothing of the form";
     SIZED(m, to, s->at.n);
     FILL(to, NOT_ONE);
@@ -628,11 +633,12 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
                 AT(b.mass, i) = now;
             }
         }
+        // What would sink, or slip off what is in it, stands where its form stood.
+        if ((r->fill == SOFT_GRAIN || (soft && r->open.n)) && !rule.on.floored && !o->n && !f->pin.n && !r->pull.n) { rule.on.floored = true; rule.on.floor = lo.c[2] - rule.on.gap; }
         if (r->fill == SOFT_AIR) { b.blown = true; b.air = fills; }
         if (r->fill == SOFT_GRAIN) {
             b.sink = r->weight * 9.81 * f->gravity;
             b.filled = fills;
-            if (!rule.on.floored && !walls.n && !f->pin.n && !r->pull.n) { rule.on.floored = true; rule.on.floor = lo.c[2] - rule.on.gap; }
         }
         b.press = r->fill == SOFT_PACKED ? PACKED : r->fill == SOFT_WOOL ? PACKED * 2. : 0.;
         if (level) { rule.from = most(rule.time - 1., rule.time * 0.5); rule.time = rule.from + 1.; }

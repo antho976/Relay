@@ -44,7 +44,6 @@ solid.box((0, 0, 1) + (1, 0, 0)) # should have 3 numbers, has 6 || vec.add(a, b)
 f"{a}" # there are no f-strings || "SM_" + str(n)
 "a" + 1 # not supported for types `string` and `int` || str(n)
 round(2.5) # Variable `round` not found || math.floor(x + .5)
-sum([1, 2]) # Variable `sum` not found || t += x
 random() # Variable `random` not found || Rng("seed").random()
 [s, s].bevel(.1) # Object of type `list` has no attribute `bevel` || one.join(two, three)
 a + s # not supported for types `Asset` and `solid` || a.add(s, "Steel")

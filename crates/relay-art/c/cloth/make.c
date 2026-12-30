@@ -582,6 +582,7 @@ Why cloth_lines_at(Mem *m, const ClothPattern *p, Text name, ClothPaths *out) {
         round.n--;
         PUSH(m, of, ((ClothLine){"hem", round, true}));
     }
+    if (!of.n && !p->lines.n) return cloth_why(m, "this cloth has no line named %s and no other: its form has no sharp edge to sew at; say where, seams=(\"z\", .4) or seams=[(x, y, z), ..]", rig_quoted(m, cloth_why(m, "%.*s", (int)name.n, name.p)));
     if (!of.n) return cloth_why(m, "this cloth has no line named %s; it has %s", rig_quoted(m, cloth_why(m, "%.*s", (int)name.n, name.p)), cloth_line_names(m, p));
     for (size_t k = 0; k < of.n; k++) {
         ClothLine l = AT(of, k);

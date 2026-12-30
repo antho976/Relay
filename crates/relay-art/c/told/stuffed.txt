@@ -19,5 +19,5 @@ cloth.stuffed(form, fill="packed")  keeps the form, lumpy and pressed out betwee
   and on= floor= pin= fabric= stiff= seed= as all cloth: art_spec("cloth"). Leather, stiff: broad folds; cotton, silk: fine ones
 s.lines(name, gap=.02)  the places of its "seam", "cinch", "mouth" or your names, a list of lines   s.cord(name, r)  piping or a rope there   high=[(s, mat)] with s.fewer(6000) for a game
 Sack: cloth.stuffed(solid.box((.42, .24, .7), at=(0, 0, .35), bev=.07, seg=4), "grain", full=.8, cinch=.6, tight=.5)   half empty and open: full=.5, open=.62
-Buttoned seat: cloth.stuffed(solid.box((.5, .5, .1), bev=.03, seg=3), "soft", pull=[((x, y, .05), .04) for x in (-.12, .12) for y in (-.12, .12)])
-A flap: cloth.rect(..) on=[s] over it. A strap's padding: a flat box bent, "soft". One body in 2 to 4 s; draft=True halves the grid.
+Buttoned seat: cloth.stuffed(solid.box((.5, .5, .1), bev=.03, seg=3), "soft", seams=[.035, -.035], pull=[((x, y, .05), .04) for x in (-.12, .12) for y in (-.12, .12)])
+A flap, falls over the pack: cloth.rect(.36, .5, fabric="canvas", at=(0, -.08, .6), on=[s])   A strap's padding: a flat box bent, "soft".   4 to 8 s to build, once; render draft=true sooner
