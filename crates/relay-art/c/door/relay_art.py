@@ -9,12 +9,12 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import json, os, shutil, socket, subprocess, sys, threading, time
+import fnmatch, json, os, shutil, socket, subprocess, sys, threading, time
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -404,7 +404,7 @@ class Mesh:
         return f"<Mesh {len(self.v)} points, {len(self.f)} triangles, {' x '.join(f'{x:.3g}' for x in hi - lo)} m, {', '.join(self.mats)}{', uv' if self.uv is not None else ''}{f', {len(self.bones)} bones' if self.bones is not None else ''}>"
 
     def copy(self, **new):
-        o = Mesh.__new__(Mesh)
+        o = type(self).__new__(type(self))
         o.__dict__ = {k: x.copy() if isinstance(x, np.ndarray) else list(x) if isinstance(x, list) else x for k, x in self.__dict__.items()}
         o.told = {}
         o.__dict__.update(new)
@@ -695,6 +695,199 @@ class Mesh:
     def render(self, mats=None, **options):
         """A finished picture, path traced: light= floor= camera= size= as `render` takes them; draft=True is soon there."""
         return self._seen("render", mats, options)
+
+
+def one_skin(parts, r=None, joints=None, fold=0, detail=.4):
+    """Parts of a body, pushed into each other, as one closed skin: {"trunk": mesh, "thigh_l": mesh ..}. Only where they meet is it made anew, rounded and with even
+    triangles; all else stays each part's own to the bit, with its uv, mats and looks.
+    r: how round a joint is, metres (left out: half as thick as the thinner part is there); 0: an edge. fold: how deep a crease is left along it, metres.
+    Each a number, or a function of places, (n, 3) to (n,). joints: what is otherwise for some, by names or patterns: {("thigh_*", "trunk"): .05,
+    ("finger*", "finger*"): 0, "ear_*": {"r": .004, "fold": f}}; the last that fits counts. detail: how long an edge is there, of r.
+    What it has besides a mesh: names, part (m,) which of them each triangle is; share("thigh_*") (n,), 0..1, how far each point is of those, for paint;
+    mixed({name: numbers by its points}) those at the skin's points; hold(bones) weights; met, a list of the joints; seam {(a, b): (k, 2) points}."""
+    names, ms = (list(parts), list(parts.values())) if isinstance(parts, dict) else ([f"part{i}" for i in range(len(parts))], list(parts))
+    if not ms:
+        raise Wrong("one skin needs parts")
+    n, held = len(ms), [m.right() for m in ms]
+    says = {"r": np.full((n, n), -1., np.float32), "fold": np.zeros((n, n), np.float32), "r_by": np.full((n, n), -1, np.int32), "fold_by": np.full((n, n), -1, np.int32)}
+    by, at = [], np.concatenate([m.v for m in held])
+
+    def put(what, x, where):
+        if x is None:
+            return
+        if callable(x):
+            y = np.asarray(x(at), np.float32)
+            if y.shape != (len(at),) or not np.isfinite(y).all():
+                raise Wrong(f"{what}: your function makes {y.shape} of places ({len(at)}, 3), and it is to make ({len(at)},), a number of metres for each")
+            says[what + "_by"][where] = len(by)
+            by.append(np.maximum(y, 0))
+        elif isinstance(x, (int, float, np.number)) and 0 <= x < 1e6:
+            says[what][where], says[what + "_by"][where] = x, -1
+        else:
+            raise Wrong(f"{what} is {x!r}, and it is metres, 0 or more, or a function of places")
+    put("r", r, np.ones((n, n), bool))
+    put("fold", fold, np.ones((n, n), bool))
+
+    def fits(p):
+        o = np.array([fnmatch.fnmatchcase(x, p) for x in names])
+        if not o.any():
+            raise Wrong(f"joints: no part is called {p!r}; there are {', '.join(names)}")
+        return o
+    for k, x in (joints or {}).items():
+        a, b = (fits(k), np.ones(n, bool)) if isinstance(k, str) else (fits(k[0]), fits(k[1]))
+        where = np.outer(a, b) | np.outer(b, a)
+        x = x if isinstance(x, dict) else {"r": x}
+        if set(x) - {"r", "fold"}:
+            raise Wrong(f"joints: {k!r} has {', '.join(map(repr, set(x) - {'r', 'fold'}))}; it takes r and fold")
+        for what, y in x.items():
+            put(what, y, where)
+    a = _job("onebody", [*(m._arrays("mat") for m in held), {**says, **({"by": np.concatenate(by)} if by else {})}], names=names, detail=float(detail), mats=[str(i) for i in range(max(len(m.mats) for m in held))])
+    g, wrong = a["arrays"], []
+    mats = list(dict.fromkeys(x for m in held for x in m.mats))
+    part = g["part"].reshape(-1).astype(np.int64)
+    to = np.array([[mats.index(m.mats[min(i, len(m.mats) - 1)]) for i in range(max(len(m.mats) for m in held))] for m in held])
+    o = Skin(g["v"], g["f"].astype(np.int64), uv=g.get("uv"), mat=to[part, g["mat"].reshape(-1)], mats=mats, _sure=True)
+    o.looks = {k: x for m in held for k, x in m.looks.items()}
+    o.names, o.part, o.own = names, part, a["own"]
+    none = lambda k, w, t: g[k].reshape(-1, w) if k in g else np.zeros((0, w), t)
+    j, of = none("joint", 7, np.float32), none("joint_of", 2, np.uint32)
+    o.met = [{"of": (names[of[i, 0]], names[of[i, 1]]), "r": float(x[0]), "thick": float(x[1]), "round": float(x[2]), "rings": int(x[3]), "at": x[4:7]} for i, x in enumerate(j)]
+    line = none("seam", 3, np.uint32).astype(np.int64)
+    o.seam = {x["of"]: line[line[:, 2] == i, :2] for i, x in enumerate(o.met)}
+    rows, first = g["rows"].astype(np.int64), np.cumsum([0] + [len(m.v) for m in held])
+    corners = np.concatenate([m.f + b for m, b in zip(held, first)])[rows[:, 2]]
+    o._told = {"row": rows[:, :2], "corners": corners, "bary": g["share"], "near": none("near", 2, np.uint32).astype(np.int64), "far": none("far", 1, np.float32)[:, 0], "of": of.astype(np.int64),
+               "r": j[:, 0], "thick": j[:, 1], "points": first, "own": o.own}
+    if any(m.c is not None for m in held):
+        o.c = np.rint(o.mixed({k: m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for k, m in zip(names, held)})).astype(np.uint8)
+    bare = [k for k, m in zip(names, held) if m.uv is None]
+    if bare and len(bare) < n:
+        wrong.append(f"uv: {', '.join(bare)} has none, so the one skin has none. Fix: uv for each part, or unwrap() the skin")
+    for i in none("lone", 1, np.uint32)[:, 0]:
+        wrong.append(f"{names[i]} touches no other part: it is in the skin's mesh, and apart from it. Fix: push it in, by about as much as its joint is round")
+    o.told = _shown({"wrong": wrong} if wrong else {})
+    if all(m.bones is not None and m.bones.names == held[0].bones.names for m in held) and held[0].bones is not None:
+        o._hung(held[0].bones, {k: _dense(m.joints, m.weights, len(m.bones)) for k, m in zip(names, held)}, 1)
+    return o
+
+
+def _dense(j, w, bones):
+    o = np.zeros((len(j), bones), np.float32)
+    np.add.at(o, (np.arange(len(j))[:, None], np.asarray(j, np.int64)), w)
+    return o
+
+
+def _soft(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+class Skin(Mesh):
+    """What one_skin() gives: a Mesh that knows of what part each of its points is."""
+    def _shares(self, wide):
+        """Of each row (a point, a part near it) the share. wide: by joint, how far along the skin the other part is still felt."""
+        t, n = self._told, len(self.names)
+        row, near = t["row"], t["near"]
+        key = row[:, 0] * n + row[:, 1]
+        order = np.argsort(key)
+        at = lambda p, q: order[np.searchsorted(key[order], p * n + q)]
+        o = np.zeros(len(row))
+        o[np.r_[True, row[1:, 0] != row[:-1, 0]]] = 1            # the first of each point is its own part
+        if len(near):
+            half = .5 * (1 - _soft(t["far"] / np.maximum(wide[near[:, 1]], 1e-9)))
+            by, a, b = half / (1 - half), *(at(near[:, 0], t["of"][near[:, 1], k]) for k in (0, 1))
+            for _ in range(3):                                    # over one joint to the next
+                was = o.copy()
+                np.maximum.at(o, b, was[a] * by)
+                np.maximum.at(o, a, was[b] * by)
+        return o / np.bincount(row[:, 0], o, len(self.v))[row[:, 0]]
+
+    def share(self, *parts):
+        """How far each point is of those parts, names or patterns: 0 to 1, half on the line of a joint."""
+        if not hasattr(self, "_paint"):
+            self._paint = self._shares(2.1 * self._told["r"])
+        yes = np.array([any(fnmatch.fnmatchcase(x, p) for p in parts) for x in self.names])
+        if not yes.any():
+            raise Wrong(f"no part is called {', '.join(map(repr, parts))}; there are {', '.join(self.names)}")
+        row = self._told["row"]
+        return np.bincount(row[:, 0], self._paint * yes[row[:, 1]], len(self.v))
+
+    def mixed(self, by, _shares=None):
+        """Numbers each part has at its own points, {name: (points,) or (points, k)}, at the points of the skin, one running into the next over a joint."""
+        t = self._told
+        if set(self.names) - set(by):
+            raise Wrong(f"mixed: nothing is given for {', '.join(x for x in self.names if x not in by)}")
+        for k, a, b in zip(self.names, t["points"], t["points"][1:]):
+            if len(by[k]) != b - a:
+                raise Wrong(f"mixed: {k} has {b - a} points, and {len(by[k])} numbers are given")
+        self.share("*")
+        x, w = np.concatenate([np.asarray(by[k], np.float64) for k in self.names]), self._paint if _shares is None else _shares
+        y = np.einsum("nk,nk...->n...", t["bary"], x[t["corners"]])
+        o = np.zeros((len(self.v), *y.shape[1:]))
+        np.add.at(o, t["row"][:, 0], y * w.reshape(-1, *[1] * (y.ndim - 1)))
+        return o
+
+    def hold(self, bones, by=None, wide=1):
+        """A copy with bones, each point held by its part's, and by both over a joint as wide as the limb is thick there (wide: times that). by: {part or pattern:
+        its bone, or several, one after another along it}; left out, a part's bone has its name."""
+        of = {}
+        for k in self.names:
+            is_ = next((x for p, x in reversed((by or {}).items()) if fnmatch.fnmatchcase(k, p)), k)
+            of[k] = [is_] if isinstance(is_, str) else list(is_)
+            for b in of[k]:
+                if b not in bones.names:
+                    raise Wrong(f"hold: {k} is to hang on {b!r}, and there is no such bone", f"by={{{k!r}: one of {', '.join(bones.names)}}}")
+        t, weights = self._told, {}
+        for k, a, b in zip(self.names, t["points"], t["points"][1:]):
+            w = np.zeros((b - a, len(bones)), np.float32)
+            w[:, bones.names.index(of[k][0])] = 1
+            weights[k] = w
+        o = self.copy()
+        o._hung(bones, weights, wide)
+        # Along a part of several bones: from one to the next where that begins, over as much as the part is thick there.
+        for k, chain in of.items():
+            if len(chain) < 2:
+                continue
+            i, at = [bones.names.index(x) for x in chain], np.float64([bones.at[bones.names.index(x)] for x in chain])
+            rows = t["row"][:, 1] == self.names.index(k)
+            p, rest = self.v[t["row"][rows, 0]].astype(np.float64), np.ones(rows.sum())
+            all_ = np.zeros((len(p), len(chain)))
+            end = p[np.argmax(((p - at[-1]) @ (at[-1] - at[-2])))]
+            for q in range(1, len(chain)):
+                there = at[q + 1] if q + 1 < len(chain) else end
+                way = _one(_one(at[q] - at[q - 1]) + _one(there - at[q]))
+                s = (p - at[q]) @ way
+                close = np.argsort(abs(s))[:max(8, len(s) // 20)]
+                thick = np.median(np.linalg.norm(np.cross(p[close] - at[q], way), axis=1))
+                on = _soft(.5 + s / (2 * max(.9 * wide * thick, 1e-9)))
+                all_[:, q - 1] += rest * (1 - on)
+                rest = rest * on
+            all_[:, -1] += rest
+            o._chains = {**getattr(o, "_chains", {}), k: (rows, i, all_)}
+        if hasattr(o, "_chains"):
+            o._hung(bones, weights, wide)
+        return o
+
+    def _hung(self, bones, weights, wide):
+        t = self._told
+        w = self._shares(np.maximum(.9 * wide * t["thick"], 1.05 * t["r"]))
+        o = np.zeros((len(self.v), len(bones)), np.float32)
+        x = np.concatenate([weights[k] for k in self.names])
+        y = np.einsum("nk,nkj->nj", t["bary"], x[t["corners"]])
+        for rows, i, all_ in getattr(self, "_chains", {}).values():
+            y[rows] = 0
+            y[np.ix_(rows, i)] = all_
+        np.add.at(o, t["row"][:, 0], y * w[:, None])
+        best = np.argsort(-o, 1, kind="stable")[:, :4]
+        best = np.concatenate([best, np.zeros((len(best), 4 - best.shape[1]), best.dtype)], 1) if best.shape[1] < 4 else best
+        w = np.take_along_axis(o, best, 1)
+        w[:, min(4, len(bones)):] = 0
+        self.bones, self.weights = bones, w / np.maximum(w.sum(1, keepdims=True), 1e-9)
+        self.joints = best
+
+
+def _one(x):
+    return x / max(np.linalg.norm(x), 1e-30)
 
 
 def _quat(degrees):

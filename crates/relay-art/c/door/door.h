@@ -54,6 +54,7 @@ V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads);
 const char *door_far(Door *d);              // model.c
 const char *door_collide(Door *d);
 const char *door_bones(Door *d);            // bones.c
+const char *door_onebody(Door *d);          // onebody.c
 const char *door_write(Door *d, Bytes *glb);           // write.c: a still thing
 const char *door_write_boned(Door *d, Bytes *glb);     // boned.c: one with bones, clips and shapes of its skin
 /// The pictures handed in beside a mesh, as PNG files, by the number of their material among `mats`. pics.c
