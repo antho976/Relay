@@ -21,7 +21,11 @@ bool sculpt_said(const Shape *s) {
 bool sculpt_fine(Mem *mem, const Shape *s, const Makers *by, Shape *out, uint32_t *tris) {
     if (sculpt_is_fine(s, by)) { *out = *s; *tris = usual(s, by); return true; }
     if (s->is == SHAPE_FEWER && s->fewer.tris) {
-        if (!sculpt_fine(mem, s->of, by, out, tris)) return false;
+        // Of cloth that is filled, only what is asked to be lighter: its folds are baked then.
+        const Shape *in = s->of;
+        while (in->is == SHAPE_MOVED) in = in->of;
+        if (in->is == SHAPE_CLOTH && s->fewer.error == 0. && by->fine && by->fine(by->of, in)) *out = *s->of;
+        else if (!sculpt_fine(mem, s->of, by, out, tris)) return false;
         *tris = s->fewer.tris;
         return true;
     }

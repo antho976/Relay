@@ -131,7 +131,13 @@ static Why make(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out)
     else { mem_over(mem, &own); mem_close(&own); }
     return why;
 }
-static bool fine(void *of, const Shape *s) { (void)of; return model_is_fine(s); }
+static bool fine(void *of, const Shape *s) {
+    (void)of;
+    if (s->is != SHAPE_CLOTH) return model_is_fine(s);
+    // Sewn and filled: closed all round, and all its folds in it.
+    const RCloth *c = s->other;
+    return c->fall.cut.is == CUT_STUFFED && !c->fall.cut.stuffed->open.n && !c->cord.is && !c->extra;
+}
 static uint32_t usual(void *of, const Shape *s) { (void)of; return model_usual(s); }
 static const Mesh *file(void *of, const char *path, const char *const **mats, size_t *n) {
     const MakeReads *l = &((const MakeNeeds *)of)->files;

@@ -99,7 +99,7 @@ struct Makers {
     bool (*go_on)(void *of);                // false: nobody waits any more, and the answer is SOLID_LEFT
     /// Makes a SHAPE_CLOTH, SHAPE_BODY, SHAPE_OPENWORK or SHAPE_MODEL.
     Why (*make)(void *of, Mem *mem, const Shape *s, const Makers *by, Mesh *out);
-    /// A SHAPE_MODEL whose skin is as fine as a sculpted one; and how many triangles it wants (0: it does not say).
+    /// A SHAPE_MODEL whose skin is as fine as a sculpted one, or a SHAPE_CLOTH whose folds are; and how many triangles it wants (0: it does not say).
     bool (*fine)(void *of, const Shape *s);
     uint32_t (*usual)(void *of, const Shape *s);
     /// A model that was read: its mesh, and the names of its materials ("mat" by face); NULL when it was not.

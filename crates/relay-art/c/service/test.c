@@ -41,6 +41,7 @@
 // run: adopts 1
 // run: clay 2
 // run: torn 2
+// run: filled 2
 // run: both 2
 // run: own 2
 // run: own 5
@@ -1126,6 +1127,35 @@ static void clay(unsigned threads) {
     puts("clay: told of its triangles where they are few");
 }
 /// Where one sees into a thing is the first its faults view shows: every such place, the largest first.
+/// Cloth sewn and filled, in the whole program: what is laid along its lines and on it, and a light body whose folds are baked; what is wrong is told.
+static void filled(unsigned threads) {
+    #define BAG "s = cloth.stuffed(solid.box((.3, .2, .4), at=(0, 0, .2)), step=.02, time=.6, cinch={\"waist\": .2}, wide=.03%s)\na = Asset(\"SM_Bag\")\n"
+    static const struct { const char *with, *then, *says; double least_, most_; } OF[] = {
+        {"", "a.add(s, \"Cloth\")\na.done()", "\"ok\":true", 2000., 20000.},
+        {"", "a.add(s.fewer(600), \"Cloth\")\na.texture({\"Cloth\": tex.like(\"linen\")}, size=256)\na.done()", "\"texture\"", 300., 660.},
+        {"", "for l in s.lines(\"waist\"): a.add(forge.strap(l, of=\"webbing\", wide=.03, ends=\"sewn\"), \"Webbing\")\na.add(solid.cyl(.02, .005), \"Brass\", m=s.on((.05, -1, .3), way=(0, 1, 0)))\na.add(s.cord(\"seam\", .003), \"Cord\")\na.done()", "\"ok\":true", 100., 1e6},
+        {"", "s.lines(\"neck\")", "no line named \\\"neck\\\"", 0., 0.}, {", seams=False", "s.lines(\"seam\")", "no line named", 0., 0.}, {", open=2", "a.add(s, \"C\")\na.done()", "open", 0., 0.},
+        {"", "solid.file(\"none.npz\").on((0, 0, 1))", "none.npz", 0., 0.}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        const char *is = jot_fmt(&m, BAG "%s\n", OF[i].with, OF[i].then);
+        JsonWrong w;
+        put(fmt3(&m, root, "bag.star"), is, strlen(is));
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"build\",\"recipe\":\"bag.star\",\"root\":\"%s\"}", root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false))), *tris = strstr(said, "\"tris\":");
+        const double n = tris ? atof(tris + 7) : 0.;
+        if (!strstr(said, OF[i].says) || jot_yes(jot_get(a, "ok")) != (OF[i].most_ > 0.) || n < OF[i].least_ || n > OF[i].most_) SAY("filled %zu: %s\n", i, said);
+    }
+    #undef BAG
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("filled: a bag, its straps and its light body");
+}
 static void torn(unsigned threads) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -1502,6 +1532,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "filled")) filled((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));
