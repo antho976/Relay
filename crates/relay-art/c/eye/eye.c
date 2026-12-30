@@ -1,11 +1,12 @@
 // See eye.h: what was found, put in order, and the answer with its pictures.
 #include "eye/in.h"
+#include "caught/caught.h"
 #include "fine/tell.h"
 #include "review/bones.h"
 #include "view/folder.h"
 #include "view/view.h"
 
-const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched"};
+const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched", "drawn on", "strewn"};
 
 void glance_number(Glance *e, GlanceKind kind, float is, float most_, const char *what) { if ((size_t)kind < GLANCE_KINDS) e->told[kind] = (GlanceNumber){is, most_, what}; }
 void glance_found(Glance *e, GlanceKind kind, float is, float share_, const char *part, const char *text, V3 at, float near, size_t v) {
@@ -31,6 +32,11 @@ Faults glance_shown(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numb
     // What other parts know of their own stuff: the weave of cloth.
     const Faults weave = weft_faults(&own, b, threads);
     for (size_t i = 0; i < weave.n; i++) if (weave.p[i].worth >= 1.f) PUSH(e->m, e->out, weave.p[i]);
+    // And what the light does not catch.
+    CaughtNumber caught[CAUGHT_KINDS];
+    const Faults flat = caught_faults(&own, b, threads, caught);
+    for (size_t i = 0; i < flat.n; i++) PUSH(e->m, e->out, flat.p[i]);
+    for (int i = 0; i < CAUGHT_KINDS; i++) numbers[GLANCE_KINDS - CAUGHT_KINDS + i] = (GlanceNumber){caught[i].is, caught[i].most, caught[i].what};
     // The most first; of two alike the one that was looked for first. Of one kind only the worst, but of what goes through what each.
     for (size_t i = 0; i < e->out.n; i++) {
         Fault f = e->out.p[i];

@@ -959,6 +959,10 @@ elif of == "shelf":
             for gone in (0, 0xFFFF):
                 put(bytes([story, file, gone & 255, gone >> 8, 1]) + struct.pack("<I4B", rng.randrange(64), 128 + rng.choice((0, 3, 4, 5, 7)), rng.randrange(13), 0, 0))
                 put(bytes([story, file, gone & 255, gone >> 8, 0]) + struct.pack("<I4B", rng.randrange(1 << 20), rng.randrange(8), rng.randrange(256), 1, 1))
+elif of == "caught":
+    # Numbers mostly as models have them (a byte below 230 and one more), now and then any.
+    for i in range(60):
+        put(bytes(rng.randrange(256) if rng.random() < .3 else rng.randrange(200) for _ in range(rng.choice((200, 900, 2400)))))
 else:
     sys.exit(f"no seeds for {of}")
 print(f"{of}: {n} seeds")
