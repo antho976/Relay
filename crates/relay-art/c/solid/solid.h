@@ -140,6 +140,15 @@ Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
 /// `which`: a byte a triangle once it is triangulated.
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
 
+// ---- a whole asset brought to one number (spare.c)
+#define SPARE_WAYS "ways"                   // a normal a corner had before its part was thinned (none: it is found anew); finish_asset takes it
+/// `mesh`: triangles, "normal" by corner. `much`: how much finer than the rest it stays. `loose_uv`: its picture is laid anew afterwards.
+typedef struct { const Mesh *mesh; float much; bool held, loose_uv; } SparePart;
+typedef struct { float off; size_t tight; } SpareTold;                      // the farthest a point went off, metres; how many went nearer to the next skin than they should
+/// Triangles are taken where they show least till `most` are left of all parts, which is what it answers, or more where no more can go. `out`: of each part the
+/// mesh, without faces where nothing went. The same whatever `threads` is.
+size_t solid_spare(Mem *to, const SparePart *parts, size_t n, size_t most, unsigned threads, Mesh *out, SpareTold *told);
+
 /// Three octaves of smooth noise, about -1 to 1.
 double solid_noise(D3 p, uint64_t seed);
 /// A corner's UV at `p` on a triangle, going on past its edges as it goes in it.

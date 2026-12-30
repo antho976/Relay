@@ -123,6 +123,12 @@ bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, R
     if (star_has(b, "wear_all")) p.wear_all = real(b, "wear_all", 0.);
     if (star_has(b, "offset")) p.offset = flag(b, "offset", true);
     if (!strcmp(b->fname, "add") && star_has(b, "sharp")) p.sharp = call_own_sharp(b);
+    if (!strcmp(b->fname, "add") && star_has(b, "keep") && given(got(b, "keep"))) {
+        const Val v = got(b, "keep");
+        const double x = v.kind == V_BOOL ? (v.i ? 0. : 1.) : num(s, v, "add() `keep`");
+        if (!BAD && !(v.kind == V_BOOL || among(x, .1, 100.))) star_fail(s, "add() `keep` is True, done(tris=) takes nothing of it, or how much finer than the rest it stays, .1 to 100; not %g", x);
+        p.keep = (RRealOpt){true, x};
+    }
     p.span = here(s);
     if (BAD) return false;
     if (p.uv == UV_KEPT && star_has(b, "grain") && has(b, "grain"))
@@ -320,7 +326,7 @@ CALL(do_add) {
     UNUSED_;
     int whole_ = call_added(s, self, a);          // a kit of the world or of a room puts its own parts there
     if (whole_) return whole_ > 0 ? self : WRONG_;
-    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale", "sharp");
+    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale", "sharp", "keep");
     RShape shape = call_shape(s, got(&b, "shape"), "add() `shape`");
     Xf xf = call_place(&b);
     if (BAD) return WRONG_;

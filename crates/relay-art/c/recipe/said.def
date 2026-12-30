@@ -1026,6 +1026,8 @@ STRUCT(RPart, "Part",
     F(bool, offset, 0)
     // Its own edges sharper than this many degrees stay sharp, whatever the asset's done() says.
     F(RRealOpt, sharp, ANY)
+    // What done(tris=) may take of it: 0 nothing, 3 as if it were seen from three times as near.
+    F(RRealOpt, keep, ANY)
     // Which call made it: the recipe line `art_where` answers with.
     F(RSpan, span, 0))
 

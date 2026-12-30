@@ -122,6 +122,9 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     }
 #undef SOFT
 #undef HARD
+    // What it had while it was finer (solid/spare.c): a few large faces would each turn the light anew.
+    const V3s *had = v3s(m, SPARE_WAYS);
+    for (size_t c = 0; had && c < corners; c++) if (dot(AT(*had, c), AT(*had, c)) > .5f) AT(out, c) = AT(*had, c);
     // A sliver a cut left has no way of its own, and shares one with nobody: any that its point has.
     bool bare = false;
     for (size_t c = 0; c < corners && !bare; c++) bare = dot(AT(out, c), AT(out, c)) < 0.5f;
@@ -322,7 +325,7 @@ Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *don
     Floats dirt = done->ao > 0. ? shut_in(&own, &tri, &vn, (float)done->ao, kept, threads) : zeroes(&own, tri.at.n);
     Data colour = {.kind = OF_RGBA8, .rgba = colours(&own, &tri, &dirt)};
     size_t many = 0;
-    for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft") && strcmp(AT(tri.layers, i).name, "keen")) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
+    for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft") && strcmp(AT(tri.layers, i).name, "keen") && strcmp(AT(tri.layers, i).name, SPARE_WAYS)) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
     tri.layers.n = many;
     if (!mesh_set(mem, &tri, "color", BY_CORNER, &colour)) give_up("a colour for each corner that is not");
     // Leaves and twigs, which sway, stop nobody: only what stands still does.
