@@ -96,13 +96,12 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
 static bool tile(void *of, Mem *m, const RTile *t, uint32_t most_, AskTile *out) {
     static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};
     DutyAsk *k = of;
-    if (most_ && most_ < t->size) return k->plain.tile(k->plain.of, m, t, most_, out);
     Maps maps;
     bool cached;
     *out = (AskTile){0};
     Duty in = *k->a;
     in.m = m;
-    if (!duty_tile(&in, t, &maps, &cached)) return false;
+    if (!duty_tile_small(&in, t, most_, &maps, &cached)) return false;
     for (int i = 0; i < 4; i++) { const Bytes *b = sheet_pic(&maps, IS[i]); if (b) out->maps[i] = *b; }
     const Bytes *g = maps.grained ? sheet_pic(&maps, PIC_GRAIN) : NULL;
     if (g) { out->grain = *g; out->strength = maps.strength; }

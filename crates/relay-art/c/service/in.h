@@ -79,6 +79,7 @@ const char *duty_key(Duty *a, const Built *b);                            // wha
 const BuiltOne *duty_one(const BuiltOnes *l, const char *name);           // NULL
 Tree *duty_told(Mem *m, const char *file, const MakeWrong *w);           // what is wrong with a recipe, as an answer
 bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached);
+bool duty_tile_small(Duty *a, const RTile *t, uint32_t most_, Maps *out, bool *cached);   // no wider than `most_` pixels, unless that is 0
 typedef struct { const RTile *t; const char *name; Maps *maps; bool cached; } TileOne;
 LIST(TileOne, TileOnes);
 bool duty_tiles(Duty *a, const RRecipe *r, const Words *only, TileOnes *out);   // those of these names, all if there are none; side by side
