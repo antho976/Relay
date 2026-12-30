@@ -40,6 +40,9 @@
 // run: all ../tests/c_recipe/edit.txt
 // run: refused ../tests/c_recipe/edit_refused.txt
 // run: spoil ../tests/c_recipe/edit.txt 1500
+// run: all ../tests/c_recipe/painting.txt
+// run: refused ../tests/c_recipe/refused_painting.txt
+// run: spoil ../tests/c_recipe/painting.txt 3000
 // run: spoil ../tests/c_recipe/rolling.txt 2000
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
@@ -225,7 +228,7 @@ static void every(const All *all, size_t *good, size_t *bytes) {
 static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &bytes); return NULL; }
 // ---- an example for every call
 /// What the letters of the examples stand for, before one is run.
-static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nkit = world.kit({\"Oak\": s})\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
+static const char LETTERS[] = "mat = tex.like(\"clay\")\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nkit = world.kit({\"Oak\": s})\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
 static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
         {"x.", "x = xf()\n"}, {"e.", "e = s.edit()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
@@ -360,6 +363,30 @@ static void nothing(void) {
         mem_close(&m);
     }
 }
+// ---- what reads as cheap is told, and what has a cause is not
+static void cheap(void) {
+    static const struct { const char *layers, *says; } ONES[] = {
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003))", "every edge alike"},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003).step(.4, .6) * .5)", "every edge alike"},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003) * tex.proud(.02))", NULL},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.edge(.003) * tex.noise(\"fbm\", .1).step(.4, .6))", NULL},
+        {"tex.like(\"steel\"), tex.layer(color=\"#888888\", mask=tex.cause(\"edges\"))", NULL},
+        {"tex.layer(color=\"#444444\"), tex.layer(color=\"#888888\", mask=tex.noise(\"fbm\", .1).step(.4, .6))", "one blotch pattern everywhere"},
+        {"tex.layer(color=\"#444444\"), tex.layer(color=\"#888888\", mask=tex.noise(\"fbm\", .1).step(.4, .6)), tex.layer(color=\"#222222\", mask=tex.noise(\"fbm\", .01).step(.4, .6))", NULL},
+        {"tex.layer(color=\"#444444\"), tex.layer(color=\"#888888\", mask=tex.noise(\"fbm\", .1).step(.4, .6) * tex.cause(\"dust\"))", NULL},
+        {"tex.layer(color=\"#444444\")", NULL},
+    };
+    for (size_t i = 0; i < COUNT(ONES); i++) {
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+        static char text[2000];
+        snprintf(text, sizeof text, "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"M\")\na.texture({\"M\": tex.mat(%s)})\na.done()\n", ONES[i].layers);
+        const bool ran = call_run(&m, &rules, text, strlen(text), &HELP, &said, &wrong) && call_settle(&said, &wrong);
+        bool told = false, other = false;
+        for (size_t k = 0; ran && k < said.recipe.warnings.n; k++) { const Text *w = &said.recipe.warnings.p[k].message; const bool is = ONES[i].says && memmem(w->p, w->n, ONES[i].says, strlen(ONES[i].says)); told |= is; other |= !is && (memmem(w->p, w->n, "every edge alike", 16) || memmem(w->p, w->n, "blotch", 6)); }
+        if (!ran || told != (ONES[i].says != NULL) || other) { printf("%s\n  should tell of: %s\n  %.*s\n", ONES[i].layers, ONES[i].says ? ONES[i].says : "nothing", ran ? 6 : (int)wrong.message.n, ran ? "it ran" : wrong.message.p); exit(1); }
+        mem_close(&m);
+    }
+}
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
@@ -424,7 +451,7 @@ int main(int n, char **a) {
         level(); turned(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
         looks(); seams();
-        nothing();
+        nothing(); cheap();
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }

@@ -66,3 +66,4 @@ retopo topology quads remesh clean scan lowpoly rows: a clean mesh of faces of f
 apart detach take off piece part change swap second extra head limb door crutch bought: any figure, model or outside file opened, a named part taken, changed, put back: art_spec("open")
 skeleton rig bones weights skin joints rigging autorig: bones found in any shape or outside file, your own too: f.rig(): art_spec("bones"); its numbers when bent: art_rig(bend=60)
 animate pose keyframe walk cycle hop crawl legs wave swing squash weight: any body with bones of its own, any number of legs, poses in words: c.pose, c.walk: art_spec("keys")
+brush strokes stencil gradient drip splash hand-painted dab glaze wear cause: paint by hand on any surface: tex.paint(tex.strokes(..)), tex.between, tex.cause: art_spec("painting")

@@ -117,6 +117,7 @@ bool call_eval(Mem *m, const StarRules *rules, const char *text, size_t n, const
 /// For who answers a call of CallHelp in the words of `{:?}`.
 bool call_read(Star *s, const Way *w, Text from, void *out);
 Text call_json_text(Mem *m, const Way *w, const void *of);          // as serde has it
+bool call_known_there(const RField *f);                              // whether it can be asked of places that are no pixels yet
 
 // ---- the names there are (words.c): what a recipe may call, and what to write instead of what is not there
 typedef struct { const char *name; const char *const *of; size_t n; } CallNames;

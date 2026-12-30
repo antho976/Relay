@@ -60,15 +60,16 @@ Val call_seen(CALL_ARGS) {
 
 // ---- marks
 /// What marks may be asked to lie on is asked at places that are no pixels yet: nothing of rays, of painted height, of a picture's own.
-static bool known_there(const RField *f) {
+bool call_known_there(const RField *f) {
     switch (f->is) {
         case FIELD_AO: case FIELD_EDGE: case FIELD_CAVITY: case FIELD_THIN: case FIELD_PROUD: case FIELD_BESIDE: case FIELD_RIM: case FIELD_CREASE: case FIELD_RAISED: case FIELD_SUNK: case FIELD_FLAT:
-        case FIELD_ORNAMENT: case FIELD_SEWN: case FIELD_PUNCH: case FIELD_HIDE: case FIELD_PELT: case FIELD_VISAGE: case FIELD_ADOPT: case FIELD_OWN: case FIELD_MARGIN: case FIELD_RUNS: return false;
-        case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) if (!known_there(&f->op.of.p[i])) return false; return true;
-        case FIELD_STEP: return known_there(f->step.of);
-        case FIELD_CURVE: return known_there(f->curve.of);
-        case FIELD_WAVE: return known_there(f->wave.of);
-        case FIELD_POW: return known_there(f->pow.of);
+        case FIELD_ORNAMENT: case FIELD_SEWN: case FIELD_PUNCH: case FIELD_HIDE: case FIELD_PELT: case FIELD_VISAGE: case FIELD_ADOPT: case FIELD_OWN: case FIELD_MARGIN: case FIELD_RUNS:
+        case FIELD_STROKES: case FIELD_JOINT: return false;
+        case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) if (!call_known_there(&f->op.of.p[i])) return false; return true;
+        case FIELD_STEP: return call_known_there(f->step.of);
+        case FIELD_CURVE: return call_known_there(f->curve.of);
+        case FIELD_WAVE: return call_known_there(f->wave.of);
+        case FIELD_POW: return call_known_there(f->pow.of);
         default: return true;
     }
 }
@@ -137,7 +138,7 @@ Val call_marks(CALL_ARGS) {
     if (along) o.along = call_lines_seen(s, got(&b, "along"), "marks() `along`", &l);
     if (on) {
         const RField f = call_field(s, got(&b, "on"), "marks() `on`");
-        if (!BAD && !known_there(&f)) STOP("marks() `on` is where they lie, found before any ray is sent or height painted: tex.seen(photo, outline), room, ball, mark, stamp, facing, axis, line, noise; not edge, ao, cavity, raised, ornament or other marks. Those go into the layer: mask=<marks> * tex.edge()");
+        if (!BAD && !call_known_there(&f)) STOP("marks() `on` is where they lie, found before any ray is sent or height painted: tex.seen(photo, outline), room, ball, mark, stamp, facing, axis, line, noise; not edge, ao, cavity, raised, ornament or other marks. Those go into the layer: mask=<marks> * tex.edge()");
         o.on = NEW(RField, f);
     }
     // ---- how large, which way

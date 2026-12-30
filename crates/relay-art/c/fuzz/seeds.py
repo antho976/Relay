@@ -611,7 +611,7 @@ elif of == "star":
 elif of in ("recipe", "make"):
     # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
     long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
-    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt") + (("goods.txt", "goods_refused.txt") if of == "recipe" else ()):
+    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt") + (("goods.txt", "goods_refused.txt", "painting.txt", "refused_painting.txt") if of == "recipe" else ()):
         for x in lines(name):
             if of == "recipe" or not long_.search(x):
                 put(x.split(" # ")[0] if "goods" in name else x)
@@ -625,7 +625,7 @@ elif of in ("recipe", "make"):
     for x in read(os.path.join(top, "tests/whole/small.star")).decode().splitlines():
         if len(x) < 590 and "Asset(" in x:
             put(x)
-    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt")), []) if of == "recipe" else []))
+    words = " ".join(lines("calls.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt", "painting.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
 elif of == "ask":
     src = "".join(read(p).decode() for q in ("c/ask/*.c", "c/sheet2d/read.c") for p in files(q, 200000))

@@ -9,6 +9,18 @@ bool coat_cover(const Coat *l, Batch *b, const Scene *s, Floats out) {
     return any;
 }
 
+/// Paint over paint that is still wet: what is under it comes up into it, and they mix by what each swallows of the light and throws back (Kubelka and
+/// Munk), so that yellow on blue is green, and not the grey that lies between the two lights.
+V3 coat_wet(V3 under, V3 over, float mask, float wet) {
+    const float much = mask * (1.f - .55f * wet);
+    V3 o;
+    for (int j = 0; j < 3; j++) {
+        const float a = withinf(under.c[j], .002f, .998f), b = withinf(over.c[j], .002f, .998f), k = (1.f - a) * (1.f - a) / (2.f * a), q = k + ((1.f - b) * (1.f - b) / (2.f * b) - k) * much;
+        const float mixed = 1.f + q - sqrtf(q * q + 2.f * q), plain = under.c[j] + (over.c[j] - under.c[j]) * mask;
+        o.c[j] = plain + (mixed - plain) * leastf(wet * 2.f, 1.f) * leastf(mask * 4.f, 1.f);
+    }
+    return o;
+}
 void coat_colour(const Paint *p, Batch *b, const Scene *s, const Scans *scans, V3s out) {
     size_t n = b->p.n;
     V3 *o = SPAN(out, 0, n);
@@ -73,7 +85,8 @@ static void toned(void *of, size_t from, size_t to) {
         V3s c = batch_places(&b, 1);
         if (coat_cover(l, &b, &t->scene, m)) {
             coat_colour(&l->color, &b, &t->scene, t->scans, c);
-            for (size_t i = 0; i < many; i++) for (int j = 0; j < 3; j++) { float x = o[i].c[j], y = AT(c, i).c[j]; o[i].c[j] = x + ((l->multiply ? x * y : y) - x) * AT(m, i); }
+            if (l->wet > 0.) for (size_t i = 0; i < many; i++) o[i] = coat_wet(o[i], AT(c, i), AT(m, i), (float)l->wet);
+            else for (size_t i = 0; i < many; i++) for (int j = 0; j < 3; j++) { float x = o[i].c[j], y = AT(c, i).c[j]; o[i].c[j] = x + ((l->multiply ? x * y : y) - x) * AT(m, i); }
         }
         batch_give(&b, had);
     }

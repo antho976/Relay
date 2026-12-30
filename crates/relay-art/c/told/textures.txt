@@ -47,7 +47,7 @@ old_bell = [
     tex.layer(color="#cfae78", rough=.3, mask=tex.max(tex.edge(.006), tex.mark("edge")) * n("fbm", .02, rough=.7, seed=6).step(.35, .6)),
 ]
 ```
-Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape; camouflage: a scale is missing. Dirt is dark brown, never black; the brightest
+Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape; camouflage: a scale is missing. Wear or dirt by its cause, strokes, drips: art_spec("painting"). Dirt is dark brown, never black; the brightest
 stone is about #c8c0b0; metal is 0 or 1, rust, dirt and paint on it 0. 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile.
 Skin: art_spec("figures"), coats: beasts. Glow, glass, wax, sheer: art_spec("materials"). Look: art_view(overlay=["color", "rough"], near=place).
 More: art_spec("textures more"): your own pictures and painter, posters, screens, seams, tiles, separate or beside-lying pictures, fine grain, every option above

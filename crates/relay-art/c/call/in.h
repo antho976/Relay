@@ -124,6 +124,11 @@ RLineOn call_through(const CallLens *l, D2 px);
 RLines call_lines_seen(Star *s, Val v, const char *what, const CallLens *l);      // the lines, and with `both` those in the mirror after them
 RLineOn call_mirrored(RLineOn o, uint8_t both);
 Val call_new_field(Star *s, RField f), call_new_layers(Star *s, RLayers l);
+// brush.c: tex.strokes, tex.paint, tex.between, tex.cause, a material's .where(); and what is told of masks that are alike everywhere
+Val call_strokes(CALL_ARGS), call_paint(CALL_ARGS), call_between(CALL_ARGS), call_cause(CALL_ARGS), call_where(CALL_ARGS);
+void call_same_everywhere(Star *s, const RTexture *t);
+Val call_new_paint(Star *s, RPaint p);                        // what tex.ramp gives
+const RPaint *call_paint_held(Val v);                         // NULL: it is none
 Val call_marks(CALL_ARGS), call_punch(CALL_ARGS), call_seen(CALL_ARGS), call_own(CALL_ARGS);          // marks.c: tex.marks, tex.punch, tex.seen; own.c: tex.own
 bool call_hex(Text t, D3 *out);                               // mats `hex`
 Text call_one_of(Bound *b, const char *n, const char *or, const char *const *all, size_t many);      // star_model `one_of`
