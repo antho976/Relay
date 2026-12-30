@@ -42,7 +42,7 @@ static float calm_of(const Glance *e, const GlanceView *v, const Ids *l, float *
         for (int k = 0; k < 2 && !is; k++) {
             const size_t q = k ? p + W : p + 1;
             if (k ? p / W + 1 >= W : p % W + 1 >= W) continue;
-            is = v->stuff.p[q] && AT(e->piece, v->seen.tri.p[q]) == AT(e->piece, v->seen.tri.p[p]) && fabsf(v->lab.p[q].c[0] - v->lab.p[p].c[0]) > 0.018f;
+            is = v->stuff.p[q] && glance_far(v->at.p[p], v->at.p[q]) < see_pixel(&v->cam, W, v->seen.z.p[p]) * 3.f && (AT(e->piece, v->seen.tri.p[q]) != AT(e->piece, v->seen.tri.p[p]) || fabsf(v->lab.p[q].c[0] - v->lab.p[p].c[0]) > 0.018f);
         }
         marks += is;
     }
@@ -67,6 +67,7 @@ static void blank(Glance *e) {
             float sd, busy;
             if (own < 0.1f || own < worst) continue;
             const float calm = calm_of(e, v, &l, &sd, &busy);
+            if (DBG) fprintf(DBG, "blank view %zu own %.2f calm %.3f busy %.3f sd %.3f\n", i, (double)own, (double)calm, (double)busy, (double)sd);
             if (calm < 0.9f || busy > 0.05f) continue;
             // How far into it one can go: a long thin one is a strip.
             Floats far = {0};
@@ -210,10 +211,11 @@ static void sharp(Glance *e) {
         const Side s = side_of(e, i, f);
         if (!s.two || !s.out || s.turn < 8.f || !shows(e, f)) continue;
         // A strip between two faces that takes the turn in two or more steps is what rounds an edge.
-        const bool narrow = s.turn < 60.f && ((s.high[0] < thin && s.long_ > s.high[0] * 2.f) || (s.high[1] < thin && s.long_ > s.high[1] * 2.f));
+        const float small = leastf(s.high[0], s.high[1]);
+        const bool narrow = s.turn < 60.f && small < thin && s.long_ > small * 2.f && mostf(s.high[0], s.high[1]) > small * 2.f;
         const double w = (double)(s.long_ * leastf(s.turn, 90.f) / 90.f);
         if (narrow) { some += w; continue; }
-        if (s.smooth || s.turn < 45.f || s.turn > 130.f || leastf(s.high[0], s.high[1]) < e->size * 0.012f) continue;
+        if (s.smooth || s.turn < 45.f || s.turn > 130.f || small < e->size * 0.012f) continue;
         const Edge x = AT(e->edges.ends, i);
         const V3 at = mul(add(AT(e->whole.at, x.v[0]), AT(e->whole.at, x.v[1])), .5f);
         if (rounded(e, f[0], at, e->size * 0.001f) || rounded(e, f[1], at, e->size * 0.001f)) { some += w; continue; }
@@ -238,12 +240,12 @@ static void sharp(Glance *e) {
         const float much = s.long_ * leastf((float)(AT(e->px, f[0]) + AT(e->px, f[1])) + 1.f, 400.f);
         if (much > most_) { most_ = much; best = i; tri = AT(e->px, f[0]) ? f[0] : f[1]; }
     }
-    const float share_ = none + some > 0. ? (float)(none / (none + some)) : 0.f, long_by = (float)long_ / e->size, is = share_ * withinf(long_by / 5.f, 0.f, 1.f) * withinf((float)n / 8.f, 0.f, 1.f);
-    glance_number(e, GLANCE_SHARP, is, 0.75f, "of the length of its outer edges has no width");
-    if (DBG) fprintf(DBG, "sharp none %.3f some %.3f long %.3f n %zu\n", none, some, long_, n);
+    const float share_ = none + some > 0. ? (float)(none / (none + some)) : 0.f, long_by = (float)long_ / e->size, is = share_ * withinf(long_by / 5.f, 0.f, 1.f) * withinf((float)n / 12.f, 0.f, 1.f);
+    glance_number(e, GLANCE_SHARP, is, 0.72f, "of the length of its outer edges has no width");
+    if (DBG) fprintf(DBG, "sharp none %.3f some %.3f long %.3f n %zu\n", none, some, long_, n), (void)DBG;
     if (best == SIZE_MAX) return;
     const Edge x = AT(e->edges.ends, best);
-    glance_found(e, GLANCE_SHARP, is / 0.75f, share_ * 0.3f, glance_part(e, tri), TELL("every edge alike is cut to nothing: %.0f %% of %s of outer edges have no width, so none of them catches light", (double)(share_ * 100.f), glance_long(m, (float)long_)),
+    glance_found(e, GLANCE_SHARP, is / 0.72f, share_ * 0.3f, glance_part(e, tri), TELL("every edge alike is cut to nothing: %.0f %% of %s of outer edges have no width, so none of them catches light", (double)(share_ * 100.f), glance_long(m, (float)long_)),
         mul(add(AT(e->whole.at, x.v[0]), AT(e->whole.at, x.v[1])), .5f), e->size * 0.1f, glance_side(e, tri));
 }
 

@@ -8,6 +8,20 @@ static int by_touch(const void *x, const void *y) {
     const Touch *a = x, *b = y;
     return a->pair != b->pair ? (a->pair > b->pair) - (a->pair < b->pair) : a->v != b->v ? (a->v > b->v) - (a->v < b->v) : a->i != b->i ? (a->i > b->i) - (a->i < b->i) : (a->j > b->j) - (a->j < b->j);
 }
+/// Whether the faces along a line look many ways, as those of a round thing do, and not two or three, as those of a board.
+static bool goes_round(Mem *m, const V3s *l) {
+    V3s of = {0};
+    Ids n = {0};
+    uint32_t most_ = 0, next = 0;
+    for (size_t i = 0; i < l->n; i++) {
+        size_t k = 0;
+        while (k < of.n && glance_turn(of.p[k], l->p[i]) > 13.f) k++;
+        if (k == of.n) { PUSH(m, of, l->p[i]); PUSH(m, n, 0); }
+        n.p[k]++;
+    }
+    for (size_t k = 0; k < n.n; k++) if (n.p[k] > most_) { next = most_; most_ = n.p[k]; } else if (n.p[k] > next) next = n.p[k];
+    return of.n >= 4 && (float)(most_ + next) < 0.72f * (float)l->n;
+}
 /// How deep one body goes into another, either way. What only lies on another, or is laid round it, goes in by little.
 static float deep_in(Glance *e, const Ids *a, const Ids *b) {
     Mem own;
@@ -34,7 +48,7 @@ static void enters(Glance *e) {
     enum { W = GLANCE_SIDE };
     Mem *m = e->m;
     Touches all = {0};
-    if (e->pieces.n < 2) { glance_number(e, GLANCE_ENTERS, 0.f, 0.3f, "of its length are bare lines where one body enters another"); return; }
+    if (e->pieces.n < 2) { glance_number(e, GLANCE_ENTERS, 0.f, 0.22f, "of its length are bare lines where one body enters another"); return; }
     // A nail, a rivet, a bead on something is no body that enters it.
     Flags large = {0};
     for (size_t p = 0; p < e->pieces.n; p++) { const GlancePiece *x = &e->pieces.p[p]; const V3 d = sub(x->hi, x->lo); PUSH(m, large, mostf(d.c[0], mostf(d.c[1], d.c[2])) > e->size * 0.08f && (float)x->px > 0.004f * (float)e->all); }
@@ -74,27 +88,29 @@ static void enters(Glance *e) {
             const GlanceView *v = &e->view[all.p[k].v];
             size_t end = k, other = 0, known[2] = {0, 0};
             float off[2] = {0.f, 0.f};
-            V3 way[2] = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
+            V3s ways[2] = {{0}, {0}};
             float line = 0.f;
             while (end < to && all.p[end].v == all.p[k].v) {
                 const Touch *t = &all.p[end];
                 float n0, n1;
                 const float a = light_off(v, e, t->i, t->j, 7, &n0), b = light_off(v, e, t->j, t->i, 7, &n1);
                 line += see_pixel(&v->cam, W, AT(v->seen.z, t->i)) * 0.8f;
-                way[0] = add(way[0], AT(v->flat, t->i));
-                way[1] = add(way[1], AT(v->flat, t->j));
+                PUSH(m, ways[0], AT(v->flat, t->i));
+                PUSH(m, ways[1], AT(v->flat, t->j));
                 if (a >= 0.f) { known[0]++; off[0] += a - n0; }
                 if (b >= 0.f) { known[1]++; off[1] += b - n1; }
                 other += glance_far(AT(v->lab, t->i), AT(v->lab, t->j)) > 0.07f;
                 end++;
             }
-            const float n = (float)(end - k), round_ = 1.f - leastf(len(way[0]), len(way[1])) / n;
+            const float n = (float)(end - k);
+            const bool round_ = goes_round(m, &ways[0]) || goes_round(m, &ways[1]);
             // Darker by the line than away from it, on either side: dirt or shade that somebody thought of.
             const bool dark = (known[0] && off[0] > 0.018f * (float)known[0]) || (known[1] && off[1] > 0.018f * (float)known[1]);
             // A flat side against a flat one is a joint of boards.
-            if (round_ > 0.12f && known[0] + known[1] && !dark && (float)other < 0.4f * n && line > most_) { most_ = line; at = all.p[k + (end - k) / 2]; }
+            if (round_ && known[0] + known[1] && !dark && (float)other < 0.4f * n && line > most_) { most_ = line; at = all.p[k + (end - k) / 2]; }
             k = end;
         }
+        if (DBG) fprintf(DBG, "enters line %.3f deep %.3f\n", (double)(most_ / e->size), most_ > 0.f ? (double)(deep_in(e, &AT(tris, (size_t)(at.pair >> 32)), &AT(tris, (size_t)(at.pair & UINT32_MAX))) / most_) : 0.);
         if (most_ > e->size * 0.03f && asked++ < 200 && deep_in(e, &AT(tris, (size_t)(at.pair >> 32)), &AT(tris, (size_t)(at.pair & UINT32_MAX))) > 0.08f * most_) {
             many++;
             sum += most_;
@@ -103,11 +119,11 @@ static void enters(Glance *e) {
         from = to;
     }
     const float is = sum / e->size;
-    glance_number(e, GLANCE_ENTERS, is, 0.3f, "of its length are bare lines where one body enters another");
+    glance_number(e, GLANCE_ENTERS, is, 0.22f, "of its length are bare lines where one body enters another");
     if (!many) return;
     const GlanceView *v = &e->view[where.v];
     const char *a = glance_part(e, AT(v->seen.tri, where.i)), *b = glance_part(e, AT(v->seen.tri, where.j));
-    glance_found(e, GLANCE_ENTERS, is / 0.3f, withinf(is * 0.3f, 0.f, 1.f), a, TELL("a round body only enters %s: a bare line of %s where they meet, no rim, fillet, seam or shade there%s", !strcmp(a, b) ? "the next" : b, glance_long(m, across), many > 1 ? TELL("; %zu more such places", many - 1) : ""), AT(v->at, where.i), across * 0.5f, where.v);
+    glance_found(e, GLANCE_ENTERS, is / 0.22f, withinf(is * 0.3f, 0.f, 1.f), a, TELL("a round body only enters %s: a bare line of %s where they meet, no rim, fillet, seam or shade there%s", !strcmp(a, b) ? "the next" : b, glance_long(m, across), many > 1 ? TELL("; %zu more such places", many - 1) : ""), AT(v->at, where.i), across * 0.5f, where.v);
 }
 
 // ---- twins
@@ -140,9 +156,15 @@ static Shapes shapes_of(Glance *e) {
     const size_t n = faces_of(e->s);
     for (size_t t = 0; t < n; t++) {
         const uint32_t p = e->piece.p[t];
-        const V3 d = sub(glance_middle(e->s, t), AT(e->pieces, p).mid);
+        const Tri3 x = review_tri(e->s, t);
         const double area = (double)len(glance_out(e->s, t)) / 2.;
-        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) sum.p[p].a[i][j] += area * (double)d.c[i] * (double)d.c[j];
+        // Of the whole triangle and not of its middle: a box cut into two triangles a side is a box.
+        V3 all = {{0.f, 0.f, 0.f}};
+        for (int k = 0; k < 4; k++) {
+            const V3 d = k < 3 ? sub(x.p[k], AT(e->pieces, p).mid) : all;
+            all = add(all, d);
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) sum.p[p].a[i][j] += area / 12. * (double)d.c[i] * (double)d.c[j];
+        }
     }
     for (size_t p = 0; p < out.n; p++) {
         const GlancePiece *q = &e->pieces.p[p];
@@ -223,13 +245,15 @@ static Floats painted(Glance *e, const Ids *of, const Shape *s, V3 mid, float *s
 static float odd_by(const Glance *e, const Ids *of, const Shape *s, V3 mid, float own) {
     float least_ = FLT_MAX;
     const size_t step = of->n > 240 ? of->n / 240 : 1;
+    // Held against itself alone: a brick lies against its like.
+    const Bvh tree = bvh_new(e->m, measure_tris(e->m, e->s, of), 1);
     for (int k = 0; k < 3; k++) {
         double sum = 0., n = 0.;
         for (size_t i = 0; i < of->n; i += step) {
             const V3 p = glance_middle(e->s, of->p[i]);
             const double w = (double)len(glance_out(e->s, of->p[i]));
             Near near;
-            const bool is = bvh_nearest(&e->tree, sub(p, mul(s->ways[k], 2.f * dot(sub(p, mid), s->ways[k]))), own * 0.1f, &near) && AT(e->piece, near.tri) == AT(e->piece, of->p[0]);
+            const bool is = bvh_nearest(&tree, sub(p, mul(s->ways[k], 2.f * dot(sub(p, mid), s->ways[k]))), own * 0.1f, &near);
             sum += w * (double)(is ? near.d : own * 0.05f);
             n += w;
         }

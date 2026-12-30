@@ -7,13 +7,13 @@
 #include "review/measure.h"
 #include <float.h>
 #include <stdio.h>
-#define DBG ({ static FILE *f_; if (!f_) f_ = fopen("/tmp/eye.txt", "a"); fflush(f_); f_; })
+#define DBG ({ static FILE *f_; if (!f_) f_ = fopen("/tmp/eye.txt", "a"); fflush(NULL); f_; })
 
 /// One side. Of each pixel: where it is, which way its face, its smooth surface and its relief look, and its colour (OKLab: light 0 to 1, and two ways).
 /// `relief`: degrees its picture of the relief leans off the smooth surface. `stuff`: whether it is a surface to be judged: not glass, hair, a flame or a line round a drawing.
 typedef struct { SeeCam cam; SeeSeen seen; V3s at, flat, way, lab; Floats relief; Flags stuff; size_t n; float turn, tilt; } GlanceView;
-/// What hangs together by its points. `mid`, `lo`, `hi`; `px`: pixels it is seen by, from all sides; `area`; `mat`: the material of most of it.
-typedef struct { size_t tris; V3 mid, lo, hi; uint32_t px, mat, first; double area; } GlancePiece;
+/// What hangs together by its points. `mid`, `lo`, `hi`; `px`: pixels it is seen by, from all sides; `area`; `mat`: its material; `dye`: its stuff for the eye, one material of much the same colour.
+typedef struct { size_t tris; V3 mid, lo, hi; uint32_t px, mat, first, dye; double area; } GlancePiece;
 LIST(GlancePiece, GlancePieces);
 typedef struct {
     Mem *m;
@@ -33,6 +33,7 @@ typedef struct {
     EdgeMap edges;               // of `whole`
     Ids piece;                   // of each triangle
     GlancePieces pieces;
+    size_t dyes;                 // how many stuffs there are for the eye
     Bvh tree;                    // over its triangles as they stand
     Faults out;
     GlanceNumber *told;

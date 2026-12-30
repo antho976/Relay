@@ -126,6 +126,25 @@ static void pieces_of(Glance *e) {
         for (int k = 0; k < 3; k++) { q->lo = lower(q->lo, x.p[k]); q->hi = upper(q->hi, x.p[k]); }
     }
     for (size_t i = 0; i < e->pieces.n; i++) { GlancePiece *q = &e->pieces.p[i]; q->mid = q->area > 1e-20 ? mul(q->mid, (float)(1. / q->area)) : mul(add(q->lo, q->hi), .5f); }
+    // Of one stuff for the eye: one material, and much the same colour. Many models have one material for all they are of.
+    V3s sum = {0};
+    Ids seen = {0};
+    SIZED(m, sum, e->pieces.n);
+    FILL(sum, v3(0.f, 0.f, 0.f));
+    SIZED(m, seen, e->pieces.n);
+    FILL(seen, 0);
+    for (size_t w = 0; w < GLANCE_VIEWS; w++) for (size_t i = 0; i < e->view[w].at.n; i++) if (e->view[w].stuff.p[i]) { const uint32_t p = AT(e->piece, e->view[w].seen.tri.p[i]); sum.p[p] = add(sum.p[p], e->view[w].lab.p[i]); seen.p[p]++; }
+    V3s dyes = {0};
+    Ids of_ = {0};
+    for (size_t i = 0; i < e->pieces.n; i++) {
+        GlancePiece *q = &e->pieces.p[i];
+        const V3 dye = mul(sum.p[i], 1.f / (float)or1(seen.p[i]));
+        size_t k = 0;
+        while (k < dyes.n && !(of_.p[k] == q->mat && glance_far(dyes.p[k], dye) < 0.09f)) k++;
+        if (k == dyes.n) { if (dyes.n < 64) { PUSH(m, dyes, dye); PUSH(m, of_, q->mat); } else k = 0; }
+        q->dye = (uint32_t)k;
+    }
+    e->dyes = dyes.n;
     e->whole = mesh_of_tris(m, at, tris);
     e->edges = edges_of(m, &e->whole, e->threads);
 }

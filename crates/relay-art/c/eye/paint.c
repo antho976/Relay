@@ -36,7 +36,7 @@ static void blotch(Glance *e) {
     static const int FAR[] = {1, 2, 3, 4, 6, 8, 11, 16, 23, 32, 45, 64, 90};
     Mem *m = e->m;
     Risess by = {0};
-    const size_t mats = e->b->looks.n ? e->b->looks.n : 1;
+    const size_t mats = or1(e->dyes);
     SIZED(m, by, mats);
     FILL(by, ((Rises){.tri = SEE_NONE}));
     for (size_t w = 0; w < GLANCE_VIEWS; w++) {
@@ -44,7 +44,7 @@ static void blotch(Glance *e) {
         for (size_t i = 0; i < v->at.n; i++) {
             if (!v->stuff.p[i]) continue;
             const uint32_t t = v->seen.tri.p[i], r = mixed((uint32_t)(i + w * v->at.n));
-            const size_t slot = e->slot ? AT(*e->slot, t) : 0, x = i % W, y = i / W;
+            const size_t slot = AT(e->pieces, AT(e->piece, t)).dye, x = i % W, y = i / W;
             if (slot >= mats) continue;
             Rises *o = &by.p[slot];
             const float l = v->lab.p[i].c[0];
@@ -58,7 +58,7 @@ static void blotch(Glance *e) {
                 const int64_t x2 = (int64_t)x + (way == 1 ? 0 : f), y2 = (int64_t)y + (way == 0 ? 0 : way == 3 ? -f : f);
                 if (x2 < 0 || y2 < 0 || x2 >= W || y2 >= W) continue;
                 const size_t j = (size_t)(y2 * W + x2);
-                if (!v->stuff.p[j] || AT(e->piece, v->seen.tri.p[j]) != AT(e->piece, t) || (e->slot && AT(*e->slot, v->seen.tri.p[j]) != slot) || dot(v->flat.p[i], v->flat.p[j]) < 0.8f) continue;
+                if (!v->stuff.p[j] || AT(e->piece, v->seen.tri.p[j]) != AT(e->piece, t) || dot(v->flat.p[i], v->flat.p[j]) < 0.8f) continue;
                 const int s = step_of(e, glance_far(v->at.p[i], v->at.p[j]));
                 if (s < 0) continue;
                 const double d = (double)(l - v->lab.p[j].c[0]);
@@ -151,7 +151,7 @@ static void blotch(Glance *e) {
         Flags off = {0};
         Floats far = {0};
         Ids to = {0};
-        for (size_t i = 0; i < v->at.n; i++) PUSH(m, off, !(v->stuff.p[i] && (e->slot ? AT(*e->slot, v->seen.tri.p[i]) : 0) == best));
+        for (size_t i = 0; i < v->at.n; i++) PUSH(m, off, !(v->stuff.p[i] && AT(e->pieces, AT(e->piece, v->seen.tri.p[i])).dye == best));
         subject_far(m, off.p, W, W, e->threads, &far, &to);
         for (size_t i = 0; i < far.n; i++) if (far.p[i] > most_) { most_ = far.p[i]; v_ = w; at = i; }
     }
@@ -162,7 +162,7 @@ static void blotch(Glance *e) {
 }
 
 // ---- wear: the same line along every edge
-typedef struct { float by, long_; uint32_t tri; V3 at; } Worn;
+typedef struct { float by, long_; uint32_t tri, dye; V3 at; } Worn;
 LIST(Worn, Worns);
 /// The light at a place some way in from an edge on the side of triangle `t`, on what goes on there in the same plane.
 static bool light_in(const Glance *e, uint32_t t, V3 at, V3 in, V3 n, float d, float *out) {
@@ -205,25 +205,38 @@ static void wear(Glance *e) {
                 for (int d = 0; d < 3; d++) if (light_in(e, t, at, way, n, e->size * (0.028f + 0.007f * (float)d), &x)) { sum += x; m_++; }
                 if (m_) { in += sum / (float)m_; ins++; }
             }
-            if (ons && ins) PUSH(m, all, ((Worn){on / (float)ons - in / (float)ins, long_ / (float)steps, AT(e->px, f[0]) ? f[0] : f[1], at}));
+            if (ons && ins) PUSH(m, all, ((Worn){on / (float)ons - in / (float)ins, long_ / (float)steps, AT(e->px, f[0]) ? f[0] : f[1], AT(e->pieces, AT(e->piece, f[0])).dye, at}));
         }
     }
-    double sum = 0., two = 0., long_ = 0.;
-    for (size_t i = 0; i < all.n; i++) { const double w = (double)all.p[i].long_, x = (double)all.p[i].by; sum += w * x; two += w * x * x; long_ += w; }
-    const float mean = long_ > 0. ? (float)(sum / long_) : 0.f, sd = long_ > 0. ? (float)sqrt(most(two / long_ - (double)(mean * mean), 0.)) : 0.f;
-    double lined = 0.;
-    size_t best = 0;
-    for (size_t i = 0; i < all.n; i++) {
-        const float x = mean < 0.f ? -all.p[i].by : all.p[i].by;
-        if (x > 0.025f) lined += (double)all.p[i].long_;
-        if (fabsf(all.p[i].by - mean) * 1.f - (float)leastf((float)AT(e->px, all.p[i].tri), 60.f) * 1e-3f < fabsf(all.p[best].by - mean) - (float)leastf((float)AT(e->px, all.p[best].tri), 60.f) * 1e-3f) best = i;
+    // Stuff by stuff: a line that iron has along every edge is one, whatever the wood beside it has.
+    double whole_ = 0.;
+    float worst = 0.f, share_ = 0.f, mean = 0.f, sd = 0.f, of = 0.f;
+    size_t best = SIZE_MAX;
+    for (size_t i = 0; i < all.n; i++) whole_ += (double)all.p[i].long_;
+    for (uint32_t dye = 0; dye < e->dyes; dye++) {
+        double sum = 0., two = 0., long_ = 0., lined = 0.;
+        size_t mid = SIZE_MAX;
+        for (size_t i = 0; i < all.n; i++) { if (all.p[i].dye != dye) continue; const double w = (double)all.p[i].long_, x = (double)all.p[i].by; sum += w * x; two += w * x * x; long_ += w; }
+        if (!(long_ > 0.)) continue;
+        const float by = (float)(sum / long_), off = (float)sqrt(most(two / long_ - (double)(by * by), 0.));
+        for (size_t i = 0; i < all.n; i++) {
+            const Worn *w = &all.p[i];
+            if (w->dye != dye) continue;
+            if ((by < 0.f ? -w->by : w->by) > 0.025f) lined += (double)w->long_;
+            // For the picture: one as the most of them are, on a face that is seen large.
+            #define OFF(w_) (fabsf((w_)->by - by) - leastf((float)AT(e->px, (w_)->tri), 60.f) * 1e-3f)
+            if (mid == SIZE_MAX || OFF(w) < OFF(&all.p[mid])) mid = i;
+            #undef OFF
+        }
+        // Alike: nearly all of them have it, and one as much as the other.
+        const float alike = fabsf(by) > 1e-6f ? 1.f - withinf(off / fabsf(by), 0.f, 1.f) : 0.f;
+        const float is = (float)(lined / long_) * withinf(alike / 0.45f, 0.f, 1.f) * withinf(fabsf(by) / 0.045f, 0.f, 1.f) * withinf((float)long_ / e->size / 3.f, 0.f, 1.f) * withinf((float)(long_ / whole_) / 0.3f, 0.f, 1.f);
+        if (DBG) fprintf(DBG, "wear dye %u long %.2f of %.2f mean %.3f sd %.3f lined %.2f is %.2f\n", dye, long_, whole_, (double)by, (double)off, lined / long_, (double)is);
+        if (is > worst) { worst = is; best = mid; share_ = (float)(lined / long_); mean = by; sd = off; of = (float)long_; }
     }
-    // Alike: nearly all of them have it, and one as much as the other.
-    const float share_ = long_ > 0. ? (float)(lined / long_) : 0.f, alike = fabsf(mean) > 1e-6f ? 1.f - withinf(sd / fabsf(mean), 0.f, 1.f) : 0.f;
-    const float is = share_ * withinf(alike / 0.5f, 0.f, 1.f) * withinf(fabsf(mean) / 0.045f, 0.f, 1.f) * withinf((float)long_ / e->size / 4.f, 0.f, 1.f);
-    glance_number(e, GLANCE_WEAR, is, 0.5f, "of the length of its edges has the same line along it");
-    if (!all.n) return;
-    glance_found(e, GLANCE_WEAR, is / 0.5f, 0.35f, glance_part(e, all.p[best].tri), TELL("the same %s line along every edge: %.0f %% of %s of edges, %.0f %% %s than the face beside it, give or take %.0f", mean > 0.f ? "light" : "dark", (double)(share_ * 100.f), glance_long(m, (float)long_), (double)(fabsf(mean) * 100.f), mean > 0.f ? "lighter" : "darker", (double)(sd * 100.f)),
+    glance_number(e, GLANCE_WEAR, worst, 0.45f, "of the length of its edges has the same line along it");
+    if (best == SIZE_MAX) return;
+    glance_found(e, GLANCE_WEAR, worst / 0.45f, 0.35f, glance_part(e, all.p[best].tri), TELL("the same %s line along every edge: %.0f %% of %s of edges, %.0f %% %s than the face beside it, give or take %.0f", mean > 0.f ? "light" : "dark", (double)(share_ * 100.f), glance_long(m, of), (double)(fabsf(mean) * 100.f), mean > 0.f ? "lighter" : "darker", (double)(sd * 100.f)),
         all.p[best].at, e->size * 0.09f, glance_side(e, all.p[best].tri));
 }
 
