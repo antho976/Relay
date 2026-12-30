@@ -374,7 +374,7 @@ RenderScene scene_over(Mem *m, const SceneTables *tables, Moments moments, float
             Material *a = &AT(s.mats, k);
             size_t n = s.faces.n - start;
             const Face *faces = SPAN(s.faces, start, n);
-            if (a->glass > 0.f && !a->thin && !a->water) {
+            if (a->glass > 0.f && !a->thin && !a->water && !a->lens) {
                 LIST(bool, Bools);
                 Bools mine = {0};
                 Tri3s tris = {0};

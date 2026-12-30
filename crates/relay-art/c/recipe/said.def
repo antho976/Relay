@@ -597,6 +597,7 @@ STRUCT(RGlobes, "Globes",
     F(double, threads, 0)
     F(double, veins, 0)
     F(double, soft, 0)
+    F(D3, back, 0)
     F(uint32_t, seed, 0))
 WORDS(RGlobeIs, "Seen", LOWER,
     U(GLOBE_IS_ROUGH, "Rough")
@@ -1251,6 +1252,8 @@ STRUCT(RStuff, "Stuff",
     F(uint32_t, bands, ANY)
     F(bool, ink, ANY)
     F(bool, crisp, ANY)
+    // Of the clear of an eye: what of the light that falls into the pupil goes back to where it came from.
+    F(RD3Opt, back, NEWER)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs

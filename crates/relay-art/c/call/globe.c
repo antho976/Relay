@@ -63,7 +63,7 @@ Val call_globe(CALL_ARGS) {
     const D3 at = three(&b, "at", (D3){0}), look = three(&b, "look", d3(0., -1., 0.));
     const double turn = call_turned(s, real(&b, "turn", 0.), "eye() `turn`");
     const bool both = flag(&b, "both", false);
-    const uint32_t round = count_both(&b, "round", 32, 8, 256) / 4 * 4, px = count_both(&b, "px", 1024, 64, 4096);
+    const uint32_t round = count_both(&b, "round", 40, 8, 256) / 4 * 4, px = count_both(&b, "px", 1024, 64, 4096);
     REyes o = {.mat = text(&b, "mat", "Eye"), .clear = text(&b, "clear", ORB_CLEAR), .size = px, .span = here(s)};
     if (BAD) return WRONG_;
     if (!(dlen(look) > 1e-9)) STOP("eye() `look` is the way it looks, such as (0, -1, 0), not nothing");

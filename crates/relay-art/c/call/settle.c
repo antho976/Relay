@@ -248,7 +248,7 @@ static void adopted(Star *s) {
 static void eyed(Star *s) {
     for (size_t i = 0; i < recipe(s)->assets.n; i++) for (size_t k = 0; k < recipe(s)->assets.p[i].eyes.n; k++) {
         RAssetRecipe *a = &recipe(s)->assets.p[i]; const REyes *e = &a->eyes.p[k];
-        if (!stuff_of(s, e->clear) && !painted(a->texture, e->clear)) say(s, stuff_cornea(e->clear, e->span));
+        if (!stuff_of(s, e->clear) && !painted(a->texture, e->clear)) say(s, stuff_cornea(e->clear, e->of.back, e->span));
         if (painted(a->texture, e->mat) || stuff_of(s, e->mat) || tiled(s, e->mat) || covered(s, e->mat)) continue;
         if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
         also_painted(s, &a->texture, (RTextMat){e->mat, {stuff_globe_paint(store(s)->m, &e->of)}});

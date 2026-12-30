@@ -26,21 +26,21 @@ static V3 linear(uint32_t hex) {
     return o;
 }
 bool globe_kind(const char *name, GlobeEye *out) {
-    // What is told of its pupil and colours; `whites`: 0 a man's, 1 a hunter's, pale and brown at the iris, 2 one that grazes, brown all over, 3 a bird's or a reptile's, dark.
-    static const struct { const char *name; GlobePupil pupil; float open, narrow; uint32_t color, inner; float ring, crypts, collar, threads; int whites; } PAINT[GLOBE_KINDS] = {
-        {"human", GLOBE_ROUND, .34f, 1.f, 0x5d6b3f, 0x8a6a35, .80f, .75f, .85f, 110.f, 0}, {"cat", GLOBE_SLIT, .62f, .26f, 0xb98a2c, 0x9aa24a, .55f, .10f, .25f, 84.f, 1},
-        {"dog", GLOBE_ROUND, .38f, 1.f, 0x6a3d18, 0x4a2a12, .75f, .25f, .45f, 96.f, 1}, {"horse", GLOBE_LEVEL, .58f, .42f, 0x3a1d0c, 0x2a1408, .60f, .10f, .20f, 90.f, 2},
-        {"owl", GLOBE_ROUND, .46f, 1.f, 0xd9820f, 0xe8a51c, .85f, .05f, .10f, 120.f, 3}, {"eagle", GLOBE_ROUND, .42f, 1.f, 0xc99a35, 0xb07a20, .80f, .10f, .15f, 110.f, 3},
-        {"lion", GLOBE_ROUND, .34f, 1.f, 0xb98a2c, 0x9c7a30, .60f, .15f, .30f, 90.f, 1}, {"wolf", GLOBE_ROUND, .34f, 1.f, 0xa8863c, 0x7d6640, .80f, .20f, .45f, 96.f, 1},
-        {"fox", GLOBE_SLIT, .55f, .34f, 0xa8651f, 0x8a5a1c, .70f, .10f, .25f, 84.f, 1}, {"cow", GLOBE_LEVEL, .56f, .45f, 0x2e180c, 0x24120a, .50f, .10f, .20f, 90.f, 2},
-        {"goat", GLOBE_LEVEL, .60f, .36f, 0xa88232, 0x8f6c30, .65f, .12f, .15f, 76.f, 2}, {"sheep", GLOBE_LEVEL, .60f, .38f, 0x8f6c30, 0x7a5a28, .65f, .12f, .15f, 76.f, 2},
-        {"deer", GLOBE_LEVEL, .56f, .46f, 0x3a1d0c, 0x2a1408, .55f, .10f, .20f, 90.f, 2}, {"pig", GLOBE_ROUND, .38f, 1.f, 0x4b3322, 0x3a2618, .60f, .25f, .40f, 90.f, 1},
-        {"rabbit", GLOBE_ROUND, .50f, 1.f, 0x2a150b, 0x1c0e07, .50f, .10f, .20f, 90.f, 2}, {"bear", GLOBE_ROUND, .40f, 1.f, 0x2c170b, 0x1f1008, .60f, .15f, .30f, 90.f, 1},
-        {"ape", GLOBE_ROUND, .38f, 1.f, 0x42210e, 0x331a0b, .70f, .35f, .55f, 100.f, 2}, {"rat", GLOBE_ROUND, .60f, 1.f, 0x2c170b, 0x1c0f08, .40f, .0f, .10f, 60.f, 2},
-        {"elephant", GLOBE_ROUND, .34f, 1.f, 0x5c3a1c, 0x452a14, .60f, .20f, .35f, 90.f, 2}, {"camel", GLOBE_LEVEL, .54f, .50f, 0x2c170b, 0x1f1008, .55f, .10f, .20f, 90.f, 2},
-        {"bird", GLOBE_ROUND, .50f, 1.f, 0x3a1d0c, 0x2a1408, .60f, .05f, .10f, 80.f, 3}, {"snake", GLOBE_SLIT, .80f, .20f, 0xb0792a, 0xc9a050, .55f, .20f, .10f, 60.f, 3},
-        {"gecko", GLOBE_SLIT, .86f, .12f, 0x9a8a5a, 0xb8a878, .55f, .45f, .10f, 60.f, 3}, {"crocodile", GLOBE_SLIT, .82f, .16f, 0xa3913a, 0xb8a850, .60f, .25f, .10f, 70.f, 3},
-        {"frog", GLOBE_LEVEL, .56f, .52f, 0xb98a2a, 0xd8a83a, .70f, .35f, .10f, 60.f, 3}, {"dragon", GLOBE_SLIT, .80f, .18f, 0xe0a018, 0xc04a10, .70f, .30f, .20f, 80.f, 3}};
+    // What is told of its pupil and colours; `back`: how its tapetum shines, 0 for none; `whites`: 0 a man's, 1 a hunter's, pale and brown at the iris, 2 one that grazes, brown all over, 3 a bird's or a reptile's, dark.
+    static const struct { const char *name; GlobePupil pupil; float open, narrow; uint32_t color, inner; float ring, crypts, collar, threads; int whites; uint32_t back; } PAINT[GLOBE_KINDS] = {
+        {"human", GLOBE_ROUND, .34f, 1.f, 0x5d6b3f, 0x8a6a35, .80f, .75f, .85f, 110.f, 0, 0x000000}, {"cat", GLOBE_SLIT, .62f, .26f, 0xb98a2c, 0x9aa24a, .55f, .10f, .25f, 84.f, 1, 0xb8e86a},
+        {"dog", GLOBE_ROUND, .38f, 1.f, 0x6a3d18, 0x4a2a12, .75f, .25f, .45f, 96.f, 1, 0x9fe07a}, {"horse", GLOBE_LEVEL, .58f, .42f, 0x3a1d0c, 0x2a1408, .60f, .10f, .20f, 90.f, 2, 0x6fd0c0},
+        {"owl", GLOBE_ROUND, .46f, 1.f, 0xd9820f, 0xe8a51c, .85f, .05f, .10f, 120.f, 3, 0xe0704a}, {"eagle", GLOBE_ROUND, .42f, 1.f, 0xc99a35, 0xb07a20, .80f, .10f, .15f, 110.f, 3, 0x000000},
+        {"lion", GLOBE_ROUND, .34f, 1.f, 0xb98a2c, 0x9c7a30, .60f, .15f, .30f, 90.f, 1, 0xd8e070}, {"wolf", GLOBE_ROUND, .34f, 1.f, 0xa8863c, 0x7d6640, .80f, .20f, .45f, 96.f, 1, 0xb8e07a},
+        {"fox", GLOBE_SLIT, .55f, .34f, 0xa8651f, 0x8a5a1c, .70f, .10f, .25f, 84.f, 1, 0xd8e070}, {"cow", GLOBE_LEVEL, .56f, .45f, 0x2e180c, 0x24120a, .50f, .10f, .20f, 90.f, 2, 0x6fc8d8},
+        {"goat", GLOBE_LEVEL, .60f, .36f, 0xa88232, 0x8f6c30, .65f, .12f, .15f, 76.f, 2, 0x7fd0c8}, {"sheep", GLOBE_LEVEL, .60f, .38f, 0x8f6c30, 0x7a5a28, .65f, .12f, .15f, 76.f, 2, 0x7fd0c8},
+        {"deer", GLOBE_LEVEL, .56f, .46f, 0x3a1d0c, 0x2a1408, .55f, .10f, .20f, 90.f, 2, 0xa8d8d0}, {"pig", GLOBE_ROUND, .38f, 1.f, 0x4b3322, 0x3a2618, .60f, .25f, .40f, 90.f, 1, 0x000000},
+        {"rabbit", GLOBE_ROUND, .50f, 1.f, 0x2a150b, 0x1c0e07, .50f, .10f, .20f, 90.f, 2, 0x702010}, {"bear", GLOBE_ROUND, .40f, 1.f, 0x2c170b, 0x1f1008, .60f, .15f, .30f, 90.f, 1, 0xd8c060},
+        {"ape", GLOBE_ROUND, .38f, 1.f, 0x42210e, 0x331a0b, .70f, .35f, .55f, 100.f, 2, 0x000000}, {"rat", GLOBE_ROUND, .60f, 1.f, 0x2c170b, 0x1c0f08, .40f, .0f, .10f, 60.f, 2, 0x702010},
+        {"elephant", GLOBE_ROUND, .34f, 1.f, 0x5c3a1c, 0x452a14, .60f, .20f, .35f, 90.f, 2, 0x000000}, {"camel", GLOBE_LEVEL, .54f, .50f, 0x2c170b, 0x1f1008, .55f, .10f, .20f, 90.f, 2, 0x000000},
+        {"bird", GLOBE_ROUND, .50f, 1.f, 0x3a1d0c, 0x2a1408, .60f, .05f, .10f, 80.f, 3, 0x000000}, {"snake", GLOBE_SLIT, .80f, .20f, 0xb0792a, 0xc9a050, .55f, .20f, .10f, 60.f, 3, 0x000000},
+        {"gecko", GLOBE_SLIT, .86f, .12f, 0x9a8a5a, 0xb8a878, .55f, .45f, .10f, 60.f, 3, 0xd08050}, {"crocodile", GLOBE_SLIT, .82f, .16f, 0xa3913a, 0xb8a850, .60f, .25f, .10f, 70.f, 3, 0xf06030},
+        {"frog", GLOBE_LEVEL, .56f, .52f, 0xb98a2a, 0xd8a83a, .70f, .35f, .10f, 60.f, 3, 0x90d870}, {"dragon", GLOBE_SLIT, .80f, .18f, 0xe0a018, 0xc04a10, .70f, .30f, .20f, 80.f, 3, 0xf0a030}};
     static const uint32_t WHITES[4][2] = {{0xd6cdc4, 0xb8978a}, {0xb7a390, 0x9a7f6c}, {0x4a352a, 0x6d574a}, {0x2a211c, 0x40342c}};
     for (size_t i = 0; i < GLOBE_KINDS; i++) if (!strcmp(name, globe_kinds[i].name)) {
         const GlobeKind *k = &globe_kinds[i];
@@ -48,7 +48,7 @@ bool globe_kind(const char *name, GlobeEye *out) {
         if (strcmp(PAINT[i].name, k->name)) give_up("the kinds of eyes are in two orders");
         *out = (GlobeEye){.r = k->ball * 1e-3f, .apex = k->apex * r, .curve = k->curve * r, .wide = k->wide * r, .high = k->high * r, .deep = k->deep * r, .pupil = PAINT[i].pupil, .open = PAINT[i].open, .narrow = PAINT[i].narrow,
             .color = linear(PAINT[i].color), .inner = linear(PAINT[i].inner), .white = linear(WHITES[PAINT[i].whites][0]), .far = linear(WHITES[PAINT[i].whites][1]), .ring = PAINT[i].ring, .crypts = PAINT[i].crypts, .collar = PAINT[i].collar,
-            .threads = PAINT[i].threads, .veins = PAINT[i].whites ? .5f : .8f, .soft = PAINT[i].whites ? .07f : .10f, .seed = 1};
+            .threads = PAINT[i].threads, .veins = PAINT[i].whites ? .5f : .8f, .soft = PAINT[i].whites ? .07f : .10f, .back = mul(linear(PAINT[i].back), .35f), .seed = 1};
         return true;
     }
     return false;
@@ -59,14 +59,16 @@ static inline float eased(float x) { x = withinf(x, 0.f, 1.f); return x * x * (3
 static inline float mixed(float a, float b, float t) { return a + (b - a) * t; }
 /// How far round the clear skin goes on past the iris before it is down on the white, in radians.
 #define OVER .11f
+/// And how far it stands off the white there: nearer than a renderer steps off a surface it would be on it and under it by turns, a black line.
+#define FILM .0045f
 static float wide_at(const GlobeEye *e, float turn) { const float c = cosf(turn) / e->wide, s = sinf(turn) / e->high; return 1.f / sqrtf(c * c + s * s); }
 float globe_edge(const GlobeEye *e, float turn) { return asinf(leastf(wide_at(e, turn), .985f)); }
 float globe_out(const GlobeEye *e, float a, float turn) {
     const float mid = e->apex - e->curve, s = mid * sinf(a), in = e->curve * e->curve - s * s;
-    if (in <= 0.f) return 1.f;
+    if (in <= 0.f) return 1.f + FILM;
     // The cornea's own ball where it stands out of the white's, and an even run from the one to the other.
     const float x = mid * cosf(a) + sqrtf(in) - 1.f, k = .012f, up = .5f * (x + sqrtf(x * x + k * k));
-    return 1.f + up * (1.f - eased((a - globe_edge(e, turn)) / OVER));
+    return 1.f + FILM + up * (1.f - eased((a - globe_edge(e, turn)) / OVER));
 }
 float globe_iris(const GlobeEye *e, float q, float turn) {
     const float mid = e->apex - e->deep, rim = cosf(globe_edge(e, turn)) - .05f;
@@ -143,15 +145,15 @@ GlobeMesh globe_ball(Mem *m, const GlobeEye *e, uint32_t round) {
     return l.o;
 }
 GlobeMesh globe_clear(Mem *m, const GlobeEye *e, uint32_t round) {
-    static const float ROWS[8] = {.16f, .34f, .52f, .69f, .85f, 1.f, 0.f, 0.f};
+    static const float ROWS[9] = {.16f, .34f, .52f, .69f, .85f, 1.f};
     Lathe l = {.m = m, .round = round};
     put(&l, v3(0.f, 0.f, globe_out(e, 0.f, 0.f) * e->r), 0.f, 0.f);
-    for (int i = 0; i < 8; i++) for (uint32_t k = 0; k < round; k++) {
+    for (int i = 0; i < 9; i++) for (uint32_t k = 0; k < round; k++) {
         const float turn = (float)k * TURN_F / (float)round, edge = globe_edge(e, turn), a = i < 6 ? edge * ROWS[i] : i == 6 ? edge + .5f * OVER : edge + OVER;
-        // Its last row is a hair under the white, so that nothing shows between them.
-        put(&l, mul(out_at(a, turn, i < 7 ? globe_out(e, a, turn) : .997f), e->r), i < 6 ? LAID * ROWS[i] : laid_white(a, edge), turn);
+        // From its last row it goes straight down into the white, so that nothing shows between them.
+        put(&l, mul(out_at(a, turn, i < 8 ? globe_out(e, a, turn) : .985f), e->r), i < 6 ? LAID * ROWS[i] : laid_white(a, edge), turn);
     }
-    sewn_rows(&l, 8, false);
+    sewn_rows(&l, 9, false);
     return l.o;
 }
 
@@ -221,9 +223,9 @@ GlobeLook globe_look(const GlobeEye *e, V3 p) {
         o.color = lerp(o.color, v3(o.color.c[0] * .80f, o.color.c[1] * .30f, o.color.c[2] * .27f), leastf(e->veins * mostf(coarse * .75f, fine * .55f), 1.f));
         o.rise = .0016f * coarse;
     }
-    o.rise += .0022f * (netted(turn / TURN_F * 60.f, a * 19.f, 60, seed + 13) - .5f);
+    o.rise += .0007f * (netted(turn / TURN_F * 60.f, a * 19.f, 60, seed + 13) - .5f);
     // Where the one goes over into the other: the white is thin there and dark shows through.
-    const float white = eased((q - 1.f + e->soft) / (1.7f * e->soft));
+    const float white = eased((q - 1.f + .7f * e->soft) / (2.3f * e->soft));
     if (white >= 1.f) return o;
     // ---- the iris
     const float hole = globe_pupil(e, round), s = withinf((q - hole) / mostf(1.f - hole, 1e-3f), 0.f, 1.f), n = e->threads, t = round / TURN_F;

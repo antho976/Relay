@@ -9,13 +9,15 @@ typedef enum { GLOBE_ROUND, GLOBE_SLIT, GLOBE_LEVEL } GlobePupil;
 /// `apex`: how far before the ball's middle the cornea's top is; `curve`: the radius it is bent by there; `wide`, `high`: the iris as it is seen from
 /// ahead, half of it across and up; `deep`: from the cornea's top back to the iris's middle. `open`: the pupil's half length as a share of the iris's;
 /// `narrow`: how wide it is for its length. `ring`: how dark the iris's edge is, `crypts`, `collar`: how strong its pits and the frill round its pupil are,
-/// `threads`: how many go round it; `white`, `far`: the white beside the iris and at the corners; `soft`: over how much of the iris's radius the one becomes the other.
+/// `threads`: how many go round it; `white`, `far`: the white beside the iris and at the corners; `soft`: over how much of the iris's radius the one becomes the other;
+/// `back`: what the tapetum behind the pupil sends back the way it came, none in a man.
 typedef struct {
     float r, apex, curve, wide, high, deep;
     GlobePupil pupil;
     float open, narrow;
     V3 color, inner, white, far;
     float ring, crypts, collar, threads, veins, soft;
+    V3 back;
     uint32_t seed;
 } GlobeEye;
 /// Where its middle is and its axes, each one long: across, up, and the way it looks. Those of the other of a pair are a mirror's.

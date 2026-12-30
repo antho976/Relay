@@ -9,4 +9,4 @@ GlobeEye stuff_globe(const RGlobes *of);
 RGlobes stuff_globes(Mem *m, const GlobeEye *e, const GlobeStand *at, size_t n);
 /// Its one coat.
 RLayers stuff_globe_paint(Mem *m, const RGlobes *of);
-RStuff stuff_cornea(Text name, RSpan span);
+RStuff stuff_cornea(Text name, D3 back, RSpan span);

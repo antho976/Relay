@@ -284,6 +284,7 @@ static void with_life(const Json *l, Live *o) {
     *o = (Live){.how = live_how(how->text, how->n), .every = num(json_get(l, "every"), 1.f), .late = num(json_get(l, "late"), 0.f)};
     while (o->n < LIVE_MOST && json_at(steps, o->n)->kind == JSON_LIST) { const Json *s = json_at(steps, o->n); o->at[o->n] = num(json_at(s, 0), 0.f); o->much[o->n] = num(json_at(s, 1), 1.f); o->n++; }
 }
+static V3 no_more_than(V3 c, float most_) { for (int k = 0; k < 3; k++) c.c[k] = withinf(c.c[k], 0.f, most_); return c; }
 static Material of_file(Reading *r, const char *name, const Json *m) {
     static const V3 ONE = {{1.f, 1.f, 1.f}}, DARK = {{0}};
     const Json *p = json_get(m, "pbrMetallicRoughness"), *x = json_get(m, "extensions"), *said = json_get(json_get(m, "extras"), "relay"), *base = json_get(p, "baseColorFactor"), *mode = json_get(m, "alphaMode");
@@ -317,7 +318,9 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
     o.ior = mostf(num(json_get(json_get(x, "KHR_materials_ior"), "ior"), 1.5f), 1.f);
     o.shine = num(json_get(json_get(x, "KHR_materials_specular"), "specularFactor"), 1.f);
     const Json *v = json_get(x, "KHR_materials_volume");
-    o.thin = num(json_get(v, "thicknessFactor"), 0.f) <= 0.f;
+    o.lens = o.glass > 0.f && strcasestr(name, "cornea");
+    o.thin = !o.lens && num(json_get(v, "thicknessFactor"), 0.f) <= 0.f;
+    if (o.lens) o.back = no_more_than(three(json_get(said, "back"), DARK), 1.f);
     if (json_f64(json_get(v, "attenuationDistance"), &d)) material_tint_over(&o, three(json_get(v, "attenuationColor"), ONE), (float)d);
     o.over = withinf(num(json_get(json_get(x, "KHR_materials_diffuse_transmission"), "diffuseTransmissionFactor"), 0.f), 0.f, 1.f);
     o.sheen = three(json_get(json_get(x, "KHR_materials_sheen"), "sheenColorFactor"), DARK);
@@ -411,7 +414,8 @@ bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *fr
     set(&o->ior, ask->ior);
     set(&o->soft, ask->soft);
     set(&o->shine, ask->shine);
-    if (ask->thin.is) o->thin = ask->thin.on;
+    if (ask->thin.is) { o->thin = ask->thin.on; o->lens = o->lens && !o->thin; }
+    o->lens = o->lens && o->glass > 0.f;
     if (ask->depth.is && ask->depth.x > 0.f) {
         // The colour is then what is left past that much of it, and the surface itself is clear.
         material_tint_over(o, ask->color.is ? ask->color.at : o->color, ask->depth.x);

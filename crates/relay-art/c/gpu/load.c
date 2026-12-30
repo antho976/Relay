@@ -20,7 +20,7 @@ LIST(Mat, Mats);
 typedef struct { V3 at; uint32_t kind; V3 glow; uint32_t flags; V3 a; float r; V3 b; float inner; V3 n; float outer, area; uint32_t gobo; float wide; uint32_t fire; } Lamp;
 LIST(Lamp, LampList);
 _Static_assert(sizeof(Inst) == 80 && sizeof(Geo) == 48 && sizeof(Mat) == 192 && sizeof(Lamp) == 96, "as base.wgsl has them");
-_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 568 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
+_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 584 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
     "there is more to a scene than the card's programs know: teach them, or have `gpu_load` refuse what has it, and only then change this");     // a material's Live is settled for the moment before it comes here (ask/draw.c)
 
 /// Something that glows: which material, its light, its faces with the thing they are of, and each place a corner of one that goes about
@@ -145,7 +145,7 @@ static bool looked_at(Loading *w, const Shape *a, Materials *own, size_t first, 
     Ids thin = {0};
     for (size_t k = 0; k < own->n; k++) {
         const Material *o = &AT(*own, k);
-        if (o->glass > 0.f && !o->thin && !o->water && !closed(w, a, k, pos, vert, mat)) {
+        if (o->glass > 0.f && !o->thin && !o->water && !o->lens && !closed(w, a, k, pos, vert, mat)) {
             note(w, o->name, " is glass on a surface that does not close, so it is drawn as a thin pane; close it, or say thin=True");
             PUSH(w->m, thin, (uint32_t)k);
             continue;

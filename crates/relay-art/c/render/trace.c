@@ -97,13 +97,15 @@ static void aimed_from(Way *t, V3 at, const Odds *odds, float pdf) { t->aimed = 
 /// from outside. `lift`: where shadows are looked for from: lifted off a coarse mesh's flats to where its smooth side would be. `nv`: the
 /// way that smooth side faces, before a picture bends it: light stops where it does, not flat by flat with teeth. The flat one's of what
 /// is flat, clear, thin, or met from within; `wide` is nothing for those, and the longest side of the flat of all others. `soft`: how far
-/// light wanders under it, in metres.
-typedef struct { V3 at, ng, ns, across[2]; Surface s; V3 emit; bool front; uint32_t mat; V3 lift, nv; float wide, soft; } Point;
+/// light wanders under it, in metres; `lens`: the clear of an eye it lies under, or NULL.
+typedef struct { V3 at, ng, ns, across[2]; Surface s; V3 emit; bool front; uint32_t mat; V3 lift, nv; float wide, soft; const Material *lens; } Point;
 static inline V3 nearby(const Point *p, V3 w) { return v3(dot(w, p->across[0]), dot(w, p->across[1]), dot(w, p->ns)); }
 static inline V3 world(const Point *p, V3 w) { return add(add(mul(p->across[0], w.c[0]), mul(p->across[1], w.c[1])), mul(p->ns, w.c[2])); }
 static inline V3 start(const Point *p, V3 way) { return off(p->at, dot(way, p->ng) >= 0.f ? p->ng : mul(p->ng, -1.f)); }
 /// A white matte place that faces one way.
 static Point plain(V3 at, V3 n, V3 lift) { Point p = {.at = at, .ng = n, .ns = n, .s = surface_matte(WHOLE), .front = true, .lift = lift, .nv = n}; frame(n, p.across); return p; }
+
+static inline const Material *lens_of(const RenderScene *s, const Inside *in) { const Material *a = in->n ? &AT(s->mats, in->mats[in->n - 1]) : NULL; return a && a->lens ? a : NULL; }
 
 /// The cosine between a way and the way a triangle faces.
 static float slant(const RenderScene *s, const CrowdMet *m, V3 d, float when) { Tri3 t = scene_corners_of(s, m, when); return dot(unit(raw_way(&t)), d); }
@@ -267,7 +269,7 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
         // No further than a round thing's side is from its flat: at a sharp corner it would be in what is beside it.
         lift = add(at, mul(up, leastf(.1f * flat / mostf(len(up), 1e-9f), 1.f)));
     }
-    *out = (Point){.at = at, .ng = ng, .ns = ns, .s = read.surface, .emit = read.emit, .front = front, .mat = f->mat, .lift = lift, .nv = round ? smooth : ng, .wide = round ? flat : 0.f, .soft = read.soft};
+    *out = (Point){.at = at, .ng = ng, .ns = ns, .s = read.surface, .emit = read.emit, .front = front, .mat = f->mat, .lift = lift, .nv = round ? smooth : ng, .wide = round ? flat : 0.f, .soft = read.soft, .lens = lens_of(s, inside)};
     frame(ns, out->across);
 }
 
@@ -313,11 +315,87 @@ static V3 glows(const RenderScene *s, const LampFound *f) {
 }
 static inline float short_of(float far) { return far == FLT_MAX ? FLT_MAX : far * .9998f; }
 
+// Light that falls through the clear of an eye on what lies under it. It comes in bent, so a straight line from there to a lamp meets the clear skin at a
+// wrong place and the iris from a wrong side: with it there was no brighter side across from a lamp, which is what a living eye is known by. The
+// way it does come is found by going back and forth: out along a guess, the skin met there, the lamp seen from that place bent in, which is the next guess.
+// (Hanika, Droske, Fascione 2015 do as much for any glass by Newton's steps; an eye bends so little that this comes to the same in three or four.)
+static bool of_lens(void *of, const CrowdMet *m) { const Hit_ *w = of; return AT(w->s->mats, AT(w->s->faces, m->tri).mat).lens; }
+typedef struct { V3 at, way, n, out; float far; } Bent;
+typedef enum { BENT_NOWHERE, BENT_BARE, BENT_THERE } BentTo;
+/// From `from` to a lamp that is `to` away (or, `endless`, that way), beginning with `b->way`: whether a way leads there, or (BARE) none of the clear lies that way.
+static BentTo bent_to(const RenderScene *s, V3 from, V3 to, bool endless, float ior, int steps, float when, Bent *b) {
+    Hit_ w = {.s = s, .d = b->way, .when = when};
+    bool low = true;
+    float rest = 1.f;
+    for (int i = 0; i < steps; i++) {
+        CrowdMet m;
+        if (!scene_first(s, from, b->way, FLT_MAX, when, of_lens, &w, &m)) return i ? BENT_NOWHERE : BENT_BARE;
+        const Tri3 ways = scene_ways_of(s, &m, when), t = scene_corners_of(s, &m, when);
+        V3 n = AT(s->faces, m.tri).flat ? unit(raw_way(&t)) : unit(blend(&ways, &m));
+        if (dot(n, b->way) <= 0.f) return i ? BENT_NOWHERE : BENT_BARE;
+        b->at = add(from, mul(b->way, m.t)); b->far = m.t; b->n = n;
+        b->out = endless ? to : unit(sub(add(from, to), b->at));
+        // In: the part along the skin gets shorter by the glass's number.
+        // From behind the skin there nothing comes in: the next guess is as if it came along it, and only the last has to be a way.
+        const float c = dot(b->out, n);
+        low = c <= .02f;
+        const V3 along = mul(sub(b->out, mul(n, c)), 1.f / ior), next = add(along, mul(n, sqrtf(mostf(1.f - dot(along, along), 0.f)))), off_ = sub(next, b->way);
+        // Where the skin turns over into the white the guesses jump to and fro: half a step at a time they come to rest.
+        b->way = i < 3 ? next : unit(add(next, b->way));
+        rest = dot(off_, off_);
+        if (rest < 1e-10f) return low ? BENT_NOWHERE : BENT_THERE;
+    }
+    return (steps < 4 || rest < 1e-6f) && !low ? BENT_THERE : BENT_NOWHERE;
+}
+/// Between it and the clear skin nothing else may lie.
+static bool bare_under(void *of, const CrowdMet *m) { const Hit_ *w = of; const Material *a = &AT(w->s->mats, AT(w->s->faces, m->tri).mat); return a->lens || a->ink; }
+/// False: none of it is over the place, and the light comes as to any other.
+static bool aimed_bent(const RenderScene *s, const Point *p, V3 v, const LampFound *f, float when, V3 *out) {
+    const Material *a = p->lens;
+    const bool endless = f->aim.far == FLT_MAX;
+    const float far = endless ? 1.f : f->aim.far;
+    const V3 from = off(p->at, p->ng), to = mul(f->aim.way, far);
+    Bent b = {.way = unit(add(f->aim.way, mul(p->ng, 1.f - leastf(dot(f->aim.way, p->ng), 0.f))))}, more;
+    *out = NOUGHT;
+    const BentTo is = bent_to(s, from, to, endless, a->ior, 16, when, &b);
+    if (is != BENT_THERE) return is == BENT_NOWHERE;
+    const V3 l = nearby(p, b.way);
+    const float side = dot(b.way, p->nv);
+    if (l.c[2] <= 0.f || side <= 0.f) return true;
+    float chance;
+    V3 answer = mul(surface_answer(&p->s, &s->tables->shine, v, l, NULL, &chance), leastf(2.f * side / l.c[2], 1.f));
+    // What an animal's eye sends back goes to where it came from, within a few degrees: seen only by who stands beside the lamp.
+    if (p->s.metal > .5f && top_of(a->back) > 0.f) {
+        const float wide = .040f, c = withinf(dot(l, v), -1.f, 1.f), away = 2.f * (1.f - c) / (wide * wide);
+        if (away < 24.f) answer = add(answer, mul(a->back, expf(-.5f * away) / (2.f * PI_F * wide * wide)));
+    }
+    if (top_of(answer) <= 0.f) return true;
+    Hit_ w = {.s = s, .d = b.way, .when = when};
+    if (!scene_passes(s, from, b.way, short_of(b.far), when, bare_under, &w)) return true;
+    // How much of the lamp's own spread is left of it inside: two ways beside this one, bent too.
+    V3 side_[2], turned[2];
+    const float step = .004f;
+    frame(f->aim.way, side_);
+    for (int k = 0; k < 2; k++) {
+        more = b;
+        if (bent_to(s, from, mul(unit(add(f->aim.way, mul(side_[k], step))), far), endless, a->ior, 3, when, &more) != BENT_THERE) return true;
+        turned[k] = mul(sub(more.way, b.way), 1.f / step);
+    }
+    const float spread = leastf(len(cross(turned[0], turned[1])), 8.f), lets = (1.f - surface_fresnel(dot(b.way, b.n), a->ior)) * a->glass;
+    bool glass;
+    const float left = endless ? FLT_MAX : len(sub(add(from, to), b.at));
+    const V3 open = trace_open(s, off(b.at, b.n), b.out, short_of(left), false, when, &glass);
+    *out = each_mul(each_mul(answer, glows(s, f)), mul(open, spread * lets / f->aim.pdf));
+    return true;
+}
+
 static V3 aimed_once(const RenderScene *s, const Point *p, V3 v, const Odds *odds, const Rules *rules, Sampler *r) {
     LampFound f;
     float pick = draw_one(r);
     V2 u = draw_two(r);
     if (!trace_aim(s, p->at, odds, pick, u, r->when, &f)) return NOUGHT;
+    V3 bent_in;
+    if (p->lens && !rules->caustics && aimed_bent(s, p, v, &f, r->when, &bent_in)) return bent_in;
     V3 way = f.aim.way, l = nearby(p, way);
     // Light must be on the side the thing itself is, whatever its picture says.
     float side = dot(way, p->nv), chance;
@@ -437,8 +515,9 @@ float trace_around(const RenderScene *s, V3 p, V3 d, const Odds *odds, const Rul
 /// The light that falls on a matte place, by one path from it: as bright as a white thing looks there.
 V3 trace_falls(const RenderScene *s, const Matte *p, const Rules *rules, Sampler *r) {
     Point pt = plain(p->at, p->n, p->lift);
+    pt.lens = lens_of(s, &p->inside);
     Odds odds;
-    light_odds(&s->lights, p->at, &p->n, &odds);
+    light_odds(&s->lights, p->at, pt.lens ? NULL : &p->n, &odds);
     V3 l = aimed(s, &pt, UP, &odds, rules, r), w = sample_cosine(draw_two(r));
     PathSeen out = {.light = dimmed(l, rules->clamp)};
     Way t;
@@ -953,7 +1032,7 @@ static void going(const RenderScene *s, Way *t, PathSeen *out, const Rules *rule
         bool aims = !surface_mirror(&p.s) && !((clear || !p.front) && p.s.glass >= 1.f);
         Odds odds;
         if (aims) {
-            light_odds(&s->lights, p.at, p.s.glass > 0.f || p.s.over > 0.f ? NULL : &p.nv, &odds);
+            light_odds(&s->lights, p.at, p.s.glass > 0.f || p.s.over > 0.f || p.lens ? NULL : &p.nv, &odds);
             // In a street of lamps some are behind walls: what the eye sees looks for more than one.
             if (!t->bounced && light_many(&s->lights)) odds.aims = 4;
             V3 l = each_mul(t->keep, aimed(s, &p, v, &odds, rules, r));
