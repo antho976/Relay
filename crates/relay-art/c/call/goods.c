@@ -69,7 +69,7 @@ static Val made(Star *s, Text kind, Text state, uint32_t seed, Val color, Val la
     const Val asked[] = {star_text(s, kind), star_text(s, state), star_int(seed), is_none(color), is_none(label)}, *p, *q; size_t n = 0, k = 0;
     const Val g = BAD || !book(s) ? WRONG_ : star_book_call(s, book(s), "good_", asked, COUNT(asked));
     if (BAD || !star_a_list(s, KEY(g, "parts"), "goods", &p, &n)) return WRONG_;
-    const Val paint = KEY(g, "paint"), stuff = KEY(g, "stuff"), wide = in_book(s, "SIZES", kind); Goods o = {.kind = kind, .state = state}; RTexts from = {0}, to = {0}; const Xf large = xf_scale(d3(scale, scale, scale));
+    const Val paint = KEY(g, "paint"), stuff = KEY(g, "stuff"), wide = in_book(s, "SIZES", kind); if (BAD) return WRONG_; Goods o = {.kind = kind, .state = state}; RTexts from = {0}, to = {0}; const Xf large = xf_scale(d3(scale, scale, scale));
     o.at = star_room(s, (n + 1) * sizeof *o.at);
     for (size_t i = 0; i < n && !BAD; i++) {
         if (!star_a_list(s, p[i], "a part of goods", &q, &k) || k != 4) return WRONG_;
@@ -110,6 +110,7 @@ Val call_ware(CALL_ARGS) {
     if (BAD) return WRONG_;
     if (!among(scale, .05, 20.)) STOP("%s is how many times as large as it usually is, .05 to 20, not %g", call_what(&b, "scale"), scale);
     if (has(&b, "color")) call_color(s, color, call_what(&b, "color"));
+    if (BAD) return WRONG_;
     if (has(&b, "color") && !is_text(color)) STOP("%s is as \"#b8322a\"", call_what(&b, "color"));
     if (has(&b, "label") && !is_text(label)) { if (!star_a_list(s, label, call_what(&b, "label"), &p, &n)) return WRONG_; for (size_t i = 0; i < n; i++) if (!is_text(p[i])) STOP("%s is what is printed on it: a word or a list of them, not %v", call_what(&b, "label"), p[i]); }
     const Val as = in_book(s, "SAID", state);

@@ -252,6 +252,8 @@ static int run(Mem *m, Args a) {
         // Match has no model yet where photographs and points are all there is.
         size_t at = !strcmp(cmd, "convert") || (!strcmp(cmd, "fine") && n > 1 && !strpbrk(rest[1], "={")) ? 2 : !strcmp(cmd, "ready") ? 1 + (n > 1 && !strpbrk(rest[1], "={")) : (!strcmp(cmd, "match") || !strcmp(cmd, "taut")) && (rest[0][0] == '{' || strchr(rest[0], '=')) ? 0 : 1;
         if (!strcmp(cmd, "render") && n > at && rest[at][0] && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "name=%s", rest[at]);
+        // And after a recipe the asset or figure in it, as view and build have it.
+        else if (at == 1 && n > at && (!strncmp(rest[at], "SM_", 3) || !strncmp(rest[at], "SK_", 3)) && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "asset=%s", rest[at]);
         req = more(m, n > at ? rest + at : rest, n > at ? n - at : 0);
         if (!req) { fputs("what follows is words such as clip=Walk size=400 times=[0,.5], or one JSON object, such as '{\"clip\": \"Walk\"}'\n", stderr); return 2; }
         say(m, req, "op", cmd);

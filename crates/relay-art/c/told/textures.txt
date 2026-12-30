@@ -25,7 +25,7 @@ Fields, numbers over the surface; + - * tex.min tex.max join them
     | strokes (rubbed by hand) scratches weave warp knit | leaves leaf (fallen) | bricks (metres in from the joint) brick (a number each) | plates fractures pits
     rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8) fbm and ridge go down to the pixels, half of it over .5, a sixth over .66, one in forty over .82
   tex.edge(w=.004) worn edges  tex.rim(w=.001) the edge itself  tex.proud(size=.012) outer corners a hand meets first  tex.cavity(w=.01) corners  tex.crease(w=.002) inner edges, dirt
-  tex.ao(reach=.1)  tex.thin(reach=.02)  tex.facing((0,0,1)) 1 to -1  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r
+  tex.ao(reach=.1)  tex.thin(reach=.02)  tex.facing((0,0,1)) 1 to -1  tex.axis("x"|"y"|"z"|"u"|"v") metres, "r" metres off z, "angle" degrees round z; at= rot= as the part has them: as it was before it was turned and put there  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r
   tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"|"taut" (where tight clothes pull), or a mark of yours)  1 where sculpting left it
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
 On a place

@@ -33,6 +33,7 @@
 //   test asks ..         what the daemon starts for each
 // run: meant 2
 // run: typed 1
+// run: honest 2
 // run: calls 350
 // run: more 350
 // run: side 12
@@ -253,6 +254,8 @@ static const Tree *adopting(Service *v, Mem *m, const char *root, const char *sa
     if (!a) SAY("%s: no JSON\n", said);
     Text is = {0};
     const bool well = jot_yes(jot_get(a, "ok"));
+    // `!` before it: made, and that is found wrong with it.
+    if (of && *of == '!') { if (well || jot_find(jot_text(m, jot_get(a, "findings"), false), of + 1) == SIZE_MAX) SAY("%s: %s is not found: %.*s\n", said, of + 1, TREE_T(jot_text(m, a, false))); return a; }
     if (!of && !well) SAY("%s: %.*s\n", said, TREE_T(jot_text(m, a, false)));
     if (of && (well || !jot_word(jot_get(jot_get(a, "error"), "message"), &is) || jot_find(is, of) == SIZE_MAX)) SAY("%s: not refused for %s: %.*s\n", said, of, TREE_T(jot_text(m, a, false)));
     return a;
@@ -333,7 +336,7 @@ static void adopts(void) {
     put(fmt3(&m, root, "bar.png"), png.p, png.n);
     const char *torn = jot_fmt(&m, "[generate]\ncommand = \"cp '%s/torn.glb' {out}\"\n", root);
     put(fmt3(&m, root, "art.toml"), torn, strlen(torn));
-    a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"bar.png\",\"seeds\":2", NULL);
+    a = adopting(v, &m, root, "\"op\":\"adopt\",\"path\":\"bar.png\",\"seeds\":2", "!lod_lost");
     printf("two torn ones: %.*s\n", TREE_T(jot_text(&m, jot_get(a, "seeds"), false)));
     static const char NONE_[] = "[generate]\ncommand = \"cp {picture}\"\n";
     put(fmt3(&m, root, "art.toml"), NONE_, sizeof NONE_ - 1);
@@ -1949,6 +1952,30 @@ static void kits(unsigned threads) {
     mem_close(&m);
     puts("kits: told whether they fit, and in the manifest");
 }
+typedef struct { const char *text, *ask, *has, *hasnt; } Meant;
+static void meant_all(const Meant *OF, size_t many, unsigned threads) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *last = "";
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 64 << 20});
+    for (size_t i = 0; i < many; i++) {
+        JsonWrong w;
+        if (OF[i].text) put(jot_fmt(&m, "%s/m.star", root), OF[i].text, strlen(OF[i].text));
+        const char *recipe = strstr(OF[i].ask, "m.star") || strstr(OF[i].ask, "\"recipe\"") || strstr(OF[i].ask, "diff") ? "" : ",\"recipe\":\"m.star\"";
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s%s,\"root\":\"%s\"}", OF[i].ask, recipe, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, OF[i].has) || (OF[i].hasnt && strstr(said, OF[i].hasnt))) SAY("%s of\n%s  %s\n", OF[i].ask, OF[i].text ? OF[i].text : "the last", said);
+        // Two pictures one after the other are two files.
+        const char *path = jot_fmt(&m, "%.*s", TREE_T(jot_get(a, "path")->text));
+        if (*path && !strcmp(path, last)) SAY("%s: drawn over the one before, %s\n", OF[i].ask, path);
+        last = path;
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%zu asks as an agent says them\n", many);
+}
 /// What is asked in other words is done, and what does nothing is told: `has` stands in the answer, `hasnt` does not.
 /// What is written amiss after the program's own name is told with the one line it is about, not with all there is.
 static void typed(void) {
@@ -1982,7 +2009,7 @@ static void meant(unsigned threads) {
     #define CUP_ "a = Asset(\"SM_Cup\")\na.box((.1, .1, .1), at=(0, 0, .05), mat=\"Steel\")\n"
     #define TEX_(mat) CUP_ "a.texture({\"Steel\": " mat "}, size=128).done()\n"
     #define STAR_(at, more) TEX_("tex.like(\"paint\").add(tex.layer(color=\"#ff0000\", mask=tex.stamp(" at ", \"star\"" more ")))")
-    static const struct { const char *text, *ask, *has, *hasnt; } OF[] = {
+    static const Meant OF[] = {
         // The right question in another shape, and the wrong file.
         {TEX_("tex.like(\"clay\")"), "\"op\":\"query\",\"q\":{\"bounds\":\"SM_Cup\"}", "there is no query `bounds`; did you mean `bbox`?", NULL}, {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"clearance\":[\"SM_Cup\"]}", "clearance is of two assets", NULL},
         {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"section\":\"SM_Cup\"}", "section is an asset and a height", NULL}, {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"at\":[1,2]}", "at is a place", NULL}, {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"colour\":1}", "q is one of bbox", NULL},
@@ -2009,27 +2036,56 @@ static void meant(unsigned threads) {
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"zoom\":\"3x\"", "`zoom` is a number, not", NULL}, {NULL, "\"op\":\"diff\",\"a\":\"SM_Cup\",\"b\":\"SM_Cup\",\"picture\":\"maybe\"", "`picture` is true or false", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"left\"", "SM_Cup.sight", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":[\"front\",\"back\"]", "SM_Cup.sight", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"sideways\"", "views is sheet", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"turn\":20,\"from\":[[90,0]]", "\"ok\":false", NULL}};
-    char dir[] = "/tmp/art-service-XXXXXX";
-    Mem m;
-    mem_open(&m);
-    const char *root = work_in(&m, dir), *last = "";
-    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 64 << 20});
-    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
-        JsonWrong w;
-        if (OF[i].text) put(jot_fmt(&m, "%s/m.star", root), OF[i].text, strlen(OF[i].text));
-        const char *recipe = strstr(OF[i].ask, "m.star") || strstr(OF[i].ask, "\"recipe\"") || strstr(OF[i].ask, "diff") ? "" : ",\"recipe\":\"m.star\"";
-        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s%s,\"root\":\"%s\"}", OF[i].ask, recipe, root)), &w), -1);
-        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
-        if (!strstr(said, OF[i].has) || (OF[i].hasnt && strstr(said, OF[i].hasnt))) SAY("%s of\n%s  %s\n", OF[i].ask, OF[i].text ? OF[i].text : "the last", said);
-        // Two pictures one after the other are two files.
-        const char *path = jot_fmt(&m, "%.*s", TREE_T(jot_get(a, "path")->text));
-        if (*path && !strcmp(path, last)) SAY("%s: drawn over the one before, %s\n", OF[i].ask, path);
-        last = path;
-    }
-    service_close(v);
-    walk(dir, true);
-    mem_close(&m);
-    printf("%zu asks as an agent says them\n", sizeof OF / sizeof *OF);
+    meant_all(OF, sizeof OF / sizeof *OF, threads);
+}
+/// What a build says of what is broken, and that it says nothing of the same thing made well.
+static void honest(unsigned threads) {
+    #define BUILD_ "\"op\":\"build\""
+    #define BEAST_ "f = Figure(\"SK_M\")\nf.bone(\"root\")\nf.bone(\"body\", \"root\", at=(0, 0, .2))\nf.add(solid.clay(unit=.01).ball((0, 0, 30), (12, 20, 12)).limb([(0, -18, 34, 4), (0, -40, 40, 1)], mark=\"horn\"), \"Skin\", bone=\"body\")\n"
+    #define HORN_ "P = {\"Skin\": [tex.layer(color=\"#306030\"), tex.layer(color=\"#e0d0a0\", mask=tex.mark(\"horn\"))]}\n"
+    #define FINE_(name, r) "a = Asset(\"" name "\")\na.add(solid.ball(.2, at=(0, 0, .2), seg=32), \"Skin\")\na.texture({\"Skin\": tex.like(\"oak\")}, size=256, high=[(solid.ball(" r ", at=(0, 0, .2), seg=96), \"Skin\")]).done()\n"
+    #define ROW_(slid) "a = Asset(\"SM_Row\")\nfor i, y in enumerate([" slid "]):\n    a.box((.02, .02, .008), at=(i * .025, 0, .004), mat=\"Key\")\n    a.box((.008, .01, .0006), at=(i * .025, y, .0083), mat=\"Mark\")\n" \
+        "a.texture({\"Key\": tex.like(\"plastic\"), \"Mark\": tex.like(\"steel\")}, size=256).done()\n"
+    #define HATCH_ "a = Asset(\"SM_Floor\")\na.add(solid.box((4, 4, .2), at=(0, 0, .1)).cut(solid.box((.9, .9, 1), at=(.8, .6, .1))), \"Oak\")\n"
+    #define POT_(turn) "f = Figure(\"SK_Pot\")\nf.bone(\"root\")\nf.bone(\"pot\", \"root\", at=(0, 0, .1))\nf.bone(\"leg\", \"root\", at=(.3, 0, .3))\n" \
+        "f.add(solid.lathe([(0, 0), (.2, 0), (.25, .15), (.2, .3), (.19, .3), (.24, .15), (.19, .01), (0, .01)], seg=48), \"Clay\", bone=\"pot\")\nf.add(solid.tube([(.3, 0, .3), (.45, 0, .35), (.6, 0, .05)], .02), \"Leg\", bone=\"leg\")\nf.done()\n" \
+        "c = f.clip(\"Tuck\", 1)\nc.key(0, \"leg\", rot=(0, 0, 0))\nc.key(.5, \"leg\", rot=(0, 0, " turn "))\nc.key(1, \"leg\", rot=(0, 0, 0))\n"
+    #define LID_(turn) "g = Figure(\"SK_Chest\")\ng.bone(\"root\")\ng.bone(\"lid\", \"root\", at=(0, .15, .2))\ng.add(solid.box((.4, .3, .2), at=(0, 0, .1)).cut(solid.box((.38, .28, .2), at=(0, 0, .12))), \"Oak\", bone=\"root\")\n" \
+        "g.add(solid.box((.4, .3, .02), at=(0, 0, .212), bev=.003), \"Lid\", bone=\"lid\")\ng.done()\nk = g.clip(\"Open\", 1)\nk.key(0, \"lid\", rot=(0, 0, 0))\nk.key(1, \"lid\", rot=(" turn ", 0, 0))\n"
+    #define TILT_(mask) "a = Asset(\"SM_Pot\")\na.add(solid.cyl(.1, .3, at=(0, 0, .2), rot=(30, 0, 0)), \"Clay\")\na.texture({\"Clay\": tex.layer(color=\"#a06030\", mask=" mask ")}, size=128).done()\n"
+    #define TEA_(turn) "a = Asset(\"SM_Cup\")\na.add(solid.lathe([(0, 0), (.04, 0), (.045, .1), (.042, .1), (.037, .004), (0, .004)], seg=48), \"Ceramic\")\n" \
+        "a.add(solid.surface(lambda u, v: (.039 * u * cos(6.28318 * v), " turn ".039 * u * sin(6.28318 * v), .08), 8, 48), \"Tea\")\na.done()\n"
+    #define ROUND_ "def gon(r, n): return [(r * cos(radians(i * 360 / n)), r * sin(radians(i * 360 / n))) for i in range(n)]\n"
+    static const Meant OF[] = {
+        // A mark its maker gave a clay is there for the paint of a figure too; and one that is on nothing is told.
+        {BEAST_ HORN_ "f.texture(P, size=128).done(lods=[])\n", BUILD_, "\"ok\":true", "nothing of this has that mark"},
+        {"solid.clay(unit=.01).ball((0, 0, 5), 5, mark=\"horn\")\n" HORN_ "a = Asset(\"SM_Cup\")\na.box((.1, .1, .1), at=(0, 0, .05), mat=\"Skin\")\na.texture(P, size=128).done()\n", BUILD_, "nothing of this has that mark", NULL},
+        {"a = Asset(\"SM_H\")\na.add(room.goods(\"hoard\", color=\"gold\"), \"Gold\")\na.done()\n", BUILD_, "should be a colour such as", NULL},
+        // An edge cut off flat is one step, and is meant; a round one that shows is mended on the box.
+        {"a = Asset(\"SM_Box\")\na.add(solid.box((.4, .3, .2), at=(0, 0, .1), bev=.05, seg=1), \"Steel\")\na.done()\n", BUILD_, "\"tris\":44", "coarse"},
+        {"a = Asset(\"SM_Box\")\na.box((.4, .3, .2), at=(0, 0, .1), bev=.05, mat=\"Steel\")\na.done()\n", BUILD_, "seg=4 on the box", "lathe"},
+        // A fine mesh that lies under the skin it is baked on, and one that lies on it.
+        {FINE_("SM_Under", ".185"), BUILD_, "is baked dark", NULL}, {FINE_("SM_Over", ".203"), BUILD_, "\"ok\":true", "is baked dark"},
+        // A row of letters that slid, all by as much; and things that lie here and there on others, a buckle on its strap.
+        {ROW_(".005, .005, .005, .005"), BUILD_, "sits 5.0 mm off the middle", NULL}, {ROW_(".0035, .005, .0072, 0"), BUILD_, "\"ok\":true", "off the middle"},
+        // What stands for a floor in the engine: a slab through its hatch, or its own shape; a stair that a slope stands for is meant.
+        {HATCH_ "a.hull((4, 4, .2), at=(0, 0, .1))\na.done(collide=\"boxes\")\n", BUILD_, "a body can't pass at", NULL}, {HATCH_ "a.done(collide=\"mesh\")\n", BUILD_, "\"ok\":true", "a body can't pass at"},
+        {ROUND_ "a = Asset(\"SM_Tower\")\na.add(solid.cyl(2, 3, at=(0, 0, 1.5), seg=96).cut(solid.cyl(1.7, 4, at=(0, 0, 1.5), seg=96)).cut(solid.box((1, 1, 2.1), at=(0, -1.85, 1.05))), \"Stone\")\na.done(collide=\"mesh\")\n", BUILD_, "\"ok\":true", "a body can't pass at"},
+        {ROUND_ "a = Asset(\"SM_Ring\")\na.add(solid.sheet(gon(3, 96), [gon(2, 96)], .12, at=(0, 0, .06), rot=(0, 0, 0), bev=.01), \"Stone\")\na.done(collide=\"mesh\")\n", BUILD_, "\"ok\":true", "a body can't pass at"},
+        {"a = Asset(\"SM_Step\")\nfor i in range(3): a.add(solid.box((1.2, .3, .15 * (i + 1)), at=(0, i * .3, .075 * (i + 1))), \"Stone\")\na.hull((1.2, .9, .45), at=(0, .3, .225))\na.done(collide=\"boxes\")\n", BUILD_, "\"ok\":true", "a body can't pass at"},
+        // A stiff leg that turns down through a pot, and one that stops short of it.
+        {POT_("150"), BUILD_, "mm through the", NULL}, {POT_("60"), BUILD_, "\"ok\":true", "mm through the"},
+        {LID_("-100"), BUILD_, "\"ok\":true", "mm through the"}, {LID_("60"), BUILD_, "mm through the", NULL},
+        // An open sheet that looks down into its cup, and one that looks up.
+        {TEA_("-"), BUILD_, "an open sheet of Tea", NULL}, {TEA_(""), BUILD_, "\"ok\":true", "an open sheet of"},
+        // What an insect is painted with stays, where something else is named.
+        {"f = Figure(\"SK_Bug\")\nf.insect(\"beetle\", long=.3)\nf.add(solid.ball(.01, at=(0, 0, .1)), \"Cap\", bone=\"abdomen_1\")\nf.texture({\"Cap\": tex.like(\"brass\")}, size=256).done(lods=[])\n", BUILD_, "\"ok\":true", "unpainted"},
+        // The slack of a leash lies on the floor.
+        {"f = Figure(\"SK_Cloud\")\nf.bone(\"root\")\nf.bone(\"puff\", \"root\", at=(0, 0, 1.2))\nf.bone(\"peg\", \"root\", at=(1.2, 0, .012))\nf.add(solid.ball(.3, at=(0, 0, 1.4)), \"Cloud\", bone=\"puff\")\nf.add(solid.ball(.03, at=(1.2, 0, .03)), \"Peg\", bone=\"peg\")\n"
+         "f.chain(\"puff@0\", to=\"peg\", long=2.4, rope=.012)\nf.done(lods=[])\n", BUILD_, "\"ok\":true", "through the floor"},
+        // Places of a part as it was before it was turned.
+        {TILT_("tex.axis(\"r\", at=(0, 0, .2), rot=(30, 0, 0)).step(.1, .2)"), BUILD_, "\"ok\":true", NULL}, {TILT_("tex.axis(\"u\", rot=(30, 0, 0))"), BUILD_, "has no at= or rot=", NULL}, {TILT_("tex.axis(\"w\")"), BUILD_, "degrees round z", NULL}};
+    meant_all(OF, sizeof OF / sizeof *OF, threads);
 }
 /// Whether a thing of JSON says null somewhere: glTF has none.
 static bool nothing_in(const Tree *t) { if (t->kind == JSON_NULL) return true; bool is = false; if (t->kind == JSON_OBJECT || t->kind == JSON_LIST) for (size_t i = 0; i < t->n; i++) is |= nothing_in(t->p[i].is); return is; }
@@ -2123,6 +2179,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "photo")) on_photo();
     else if (!strcmp(argv[1], "typed")) typed();
     else if (!strcmp(argv[1], "meant")) meant((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "honest")) honest((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "kits")) kits((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();

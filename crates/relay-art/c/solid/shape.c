@@ -36,6 +36,35 @@ static V3 middle(const Mesh *m) {
 
 static const double QUARTER = 1.57079632679489661923, ROUND = 6.28318530717958647692;
 
+/// A box with its edges cut off flat: a point on each side of every corner, six sides, twelve strips and eight small corners.
+static void a_cut_box(Builder *b, const double h[3], double r) {
+    uint32_t id[8][3];
+    for (int i = 0; i < 8; i++) for (int a = 0; a < 3; a++) {
+        double p[3];
+        for (int k = 0; k < 3; k++) p[k] = (i >> k & 1 ? 1. : -1.) * (k == a ? h[k] : most(h[k] - r, 0.));
+        id[i][a] = put(b, p[0], p[1], p[2]);
+    }
+    for (int a = 0; a < 3; a++) {
+        const int u = (a + 1) % 3, v = (a + 2) % 3;
+        for (int way = 0; way < 2; way++) {
+            const int o = way << a;
+            const uint32_t side[4] = {id[o][a], id[o | 1 << (way ? u : v)][a], id[o | 1 << u | 1 << v][a], id[o | 1 << (way ? v : u)][a]};
+            face(b, side, 4, NULL, false);
+        }
+        // Along `a`, between the sides of `u` and `v`.
+        for (int c = 0; c < 4; c++) {
+            const int from = (c & 1) << u | (c >> 1) << v, to = from | 1 << a;
+            const bool turn = (c & 1) == (c >> 1);
+            const uint32_t strip[4] = {id[from][u], id[from][v], id[to][v], id[to][u]}, back[4] = {id[from][u], id[to][u], id[to][v], id[from][v]};
+            face(b, turn ? strip : back, 4, NULL, true);
+        }
+    }
+    for (int i = 0; i < 8; i++) {
+        const bool turn = (i & 1) ^ (i >> 1 & 1) ^ (i >> 2 & 1);
+        const uint32_t three_[3] = {id[i][0], id[i][turn ? 1 : 2], id[i][turn ? 2 : 1]};
+        face(b, three_, 3, NULL, true);
+    }
+}
 /// Each face is a grid; points on the rounding lie at `inner corner + r * direction`, so it is exact and faces meet where they should.
 static void a_box(Builder *b, const ShapeBox *s) {
     double h[3], r = s->bev;
@@ -46,6 +75,7 @@ static void a_box(Builder *b, const ShapeBox *s) {
         for (int f = 0; f < 6; f++) face(b, sides[f], 4, NULL, false);
         return;
     }
+    if (s->seg == 1) { a_cut_box(b, h, r); return; }
     uint32_t n = s->seg + s->seg % 2, half = n / 2;
     // Along one axis of a face: the side, and the tangent of the angle onto the rounding.
     Reals side = {0}, tangent = {0};

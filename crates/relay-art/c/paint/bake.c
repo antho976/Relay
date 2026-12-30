@@ -411,6 +411,7 @@ static Kin high_kin(Mem *mem, const High *h, unsigned threads) {
 }
 const Mesh *bake_high_mesh(const High *h) { return h->mesh; }
 float bake_cage(const High *h) { return h->cage; }
+uint32_t bake_high_mat(const High *h, uint32_t face) { return h->mat ? h->mat[face] : NONE; }
 
 Round bake_high_points(const High *h, uint32_t face, V3 p) {
     Tri3 t = tri_of(h->mesh, face);

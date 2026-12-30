@@ -31,3 +31,8 @@ f.done()
 a = Asset("SM_Boards")
 a.add(forge.boards((1.2, 1.4), crooked=.6, seed=3), mats={"Wood": "Old"})
 a.done()
+# ---
+f = Figure("SK_Whale")
+f.fish("whale", size=256)
+f.add(solid.ball(.1, at=(1.25, .2, -.4)), "Barnacle")
+f.done(lods=[])

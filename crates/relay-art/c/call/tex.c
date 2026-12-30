@@ -424,10 +424,17 @@ CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised() `wide`"),
 CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk() `wide`"), "sunk() `wide`"), by = off_skin(s, a[1], "sunk()", "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
 CALL(tex_axis) {
     UNUSED_;
-    Text t = said(a[0]); char c = t.n == 1 ? t.p[0] : 0;
-    if (c >= 'x' && c <= 'z') return call_new_field(s, (RField){.is = FIELD_AXIS, .axis = (uint8_t)(c - 'x')});
-    if (c == 'u' || c == 'v') return call_new_field(s, (RField){.is = FIELD_FLAT, .flat = (uint8_t)(c - 'u')});
-    STOP("axis() is \"x\", \"y\", \"z\", \"u\" or \"v\", not %q", t);
+    OPTIONS(b, "axis", 1, "name", "at", "rot");
+    const Text t = text(&b, "name", "");
+    const char c = t.n == 1 ? t.p[0] : 0;
+    const bool there = has(&b, "at") || has(&b, "rot");
+    const D3 at = three(&b, "at", d3(0., 0., 0.)), rot = three(&b, "rot", d3(0., 0., 0.));
+    if (BAD) return WRONG_;
+    const int k = c >= 'x' && c <= 'z' ? c - 'x' : recipe_is(t, "r") ? 3 : recipe_is(t, "angle") ? 4 : -1;
+    if (there ? k >= 0 : k > 2) return call_new_field(s, (RField){.is = FIELD_THERE, .there = {at, rot, (uint8_t)k}});
+    if (k >= 0) return call_new_field(s, (RField){.is = FIELD_AXIS, .axis = (uint8_t)k});
+    if ((c == 'u' || c == 'v') && !there) return call_new_field(s, (RField){.is = FIELD_FLAT, .flat = (uint8_t)(c - 'u')});
+    STOP(there && (c == 'u' || c == 'v') ? "axis(%q) is of the picture, and has no at= or rot=" : "axis() is \"x\", \"y\", \"z\", \"r\" metres off z, \"angle\" degrees round z, \"u\" or \"v\", not %q", t);
 }
 CALL(tex_facing) { UNUSED_; D3 w = vec3(s, a[0], "facing()"); return call_new_field(s, (RField){.is = FIELD_FACING, .facing = w}); }
 CALL(tex_toward) { UNUSED_; D3 p = vec3(s, a[0], "toward() `a`"), q = vec3(s, a[1], "toward() `b`"); return call_new_field(s, (RField){.is = FIELD_TOWARD, .toward = {p, q}}); }
@@ -1330,7 +1337,7 @@ CALL(tex_over) { return help(s)->tex_over ? help(s)->tex_over(s, self, a, of) : 
 CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of) : call_later(s, "tex.water"); }
 CALL(tex_cover) { return help(s)->tex_cover ? help(s)->tex_cover(s, self, a, of) : call_later(s, "tex.cover"); }
 const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 0.1), REACH("edge", EDGE, "w", 0.004), REACH("rim", RIM, "w", 0.001), REACH("crease", CREASE, "w", 0.002), REACH("cavity", CAVITY, "w", 0.01), REACH("thin", THIN, "reach", 0.02), REACH("proud", PROUD, "size", 0.012),
-    {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
+    {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, TAKES("axis", tex_axis), {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("strokes", call_strokes), TAKES("paint", call_paint), TAKES("between", call_between), TAKES("cause", call_cause), REACH("joint", JOINT, "r", 0.01), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("coat", call_coated), TAKES("margin", call_margin), TAKES("runs", call_runs), TAKES("round", call_round), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
     TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram), TAKES("print", tex_print), {"printed", tex_print, call_OPTIONS, 2, "field", NULL}};

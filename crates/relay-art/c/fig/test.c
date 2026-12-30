@@ -196,8 +196,11 @@ static void haunted(void) {
     if (!n || named(w, n, "Eye") || named(w, n, "Teeth") || named(w, n, "Brow") || named(w, n, "Lash")) SAY("something of a face is left\n");
     n = worn_of(&m, text[3], w);
     if (!named(w, n, "Old") || named(w, n, "Wood")) SAY("a board has not the stuff it was given\n");
+    n = worn_of(&m, text[4], w);
+    const Worn *shell = named(w, n, "Barnacle");
+    if (!shell || shell->by[1] != shell->n || shell->parted) SAY("a barnacle on a whale's side hangs on more than the skin under it does\n");
     mem_close(&m);
-    puts("a lid of its own, strips, no face, painted boards");
+    puts("a lid of its own, strips, no face, painted boards, a barnacle that goes with its whale");
 }
 // ---- what is kept
 Bytes fig_write(Mem *m, const struct Figure *f, const FigMaps *maps, bool skinned);      // fig/fig.h, whose words do not go with c/make's

@@ -771,5 +771,7 @@ bool star_true(Val v) { return star_in_truth(v); }
 Val star_get(Star *s, Val dict, Val key) {
     uint32_t h; Pair *p;
     if (!hash_of(s, key, &h)) return WRONG;
+    // Asked of what a call that failed gave back: nothing is there, and its own word is the one told.
+    if (dict.kind != V_DICT) return UNSET;
     return (p = dict_get(s, dict.dict, key, h)) ? p->value : UNSET;
 }

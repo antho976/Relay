@@ -958,6 +958,14 @@ static void stamped_on(Mem *own, Mem *m, const Painting *p, Put *put, Words *not
     paint_say(m, notes, "a stamp at (%.3g, %.3g, %.3g) falls on nothing of its material: %s", t->at.c[0], t->at.c[1], t->at.c[2], t->has ? "leave out dir=, the way it goes in, or put at= on the skin" : "put at= on the skin that has it");
 }
 
+/// Whether a mark is on the shape, or is one the ready materials ask everything for, had or not.
+static bool marked_there(const Scene *s, const char *name) {
+    static const char *const ASKED[] = {"broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat", "struck", "taut", "pull", "rock", "soil", "flow", "high", "wind", "wet", "grown", "round", "crust", "plate"};
+    for (size_t i = 0; i < sizeof ASKED / sizeof *ASKED; i++) if (!strcmp(name, ASKED[i])) return true;
+    for (size_t i = 0; i < s->marks.n; i++) if (!strcmp(s->marks.p[i].name, name)) return true;
+    for (size_t i = 0; i < s->sharp.n; i++) if (!strcmp(s->sharp.p[i].name, name)) return true;
+    return strchr(name, '.') != NULL;
+}
 LIST(Bvh, Bvhs);
 /// Puts on the surface the lines and stamps that some fields name.
 static void lay(Mem *own, Mem *m, Found *found, const Stuffs *st, Words *notes, unsigned threads) {
@@ -1080,6 +1088,7 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
             if (by_face) PUSH(p->m, s->sharp, mark); else PUSH(p->m, s->marks, mark);
         }
     }
+    for (size_t i = 0; i < marks.n && !ask->tiled; i++) if (!marked_there(s, marks.p[i])) paint_say(m, notes, "tex.mark(\"%s\"): nothing of this has that mark, so what it paints is not there: mark= it on a shape of this one, or paint that by a material of its own", marks.p[i]);
     found->marked = s->marks.n || w.points;
     lay(own, m, found, st, notes, threads);
     for (size_t i = 0; i < p->lines.n; i++) if (p->lines.p[i].lost > 0.4f) { paint_say(m, notes, "a line has little of its material under it, and is mostly not there: put it on the material it runs over"); break; }

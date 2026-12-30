@@ -46,6 +46,7 @@ void bake_high_ways(High *h, HighWays ways);
 void bake_high_bare(High *h);
 const Mesh *bake_high_mesh(const High *h);
 float bake_cage(const High *h);
+uint32_t bake_high_mat(const High *h, uint32_t face);         // what one of its faces is of, UINT32_MAX where it does not say
 
 /// What a pixel took from the detailed model: how far down its ray, which face (NONE: it found nothing, so the light surface stands
 /// for itself), and the way that faces as the normal map holds it.
