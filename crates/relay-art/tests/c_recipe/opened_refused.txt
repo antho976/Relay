@@ -1,0 +1,17 @@
+world.kit({"Oak": solid.ball(.1)}).take("Oka") #
+world.kit({"Oak": solid.ball(.1)}).take() #
+world.kit({"Oak": solid.ball(.1)}).take("Oak_9") #
+world.kit({"Oak": solid.ball(.1)}).put(3) #
+world.kit({"Oak": solid.ball(.1)}).change("Oak") #
+world.kit({"Oak": solid.ball(.1)}).change("Oak", by=lambda s: 3) #
+world.kit({"Oak": solid.ball(.1)}).take("Oak", r=1) #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.take() #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.take(within=3) #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.put(3) #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.change("head") #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.change("head", by=lambda s: None) #
+f = Figure("SK_W") ;; f.take("head") #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.put(f.take("head"), join=3) #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.put(f.take("head"), scale=0) #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.take("head", at=(0, 0, 1)) #
+f = Figure("SK_W") ;; f.beast("wolf") ;; f.take(within=((0, 0, 0), (1, 1, 0))) #

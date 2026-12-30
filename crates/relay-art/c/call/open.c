@@ -320,7 +320,7 @@ Val call_put(CALL_ARGS) {
 static const char *const CHANGE[] = {"what", "by", "rot", "scale", "within", "at", "r", "inside"};
 Val call_change(CALL_ARGS) {
     UNUSED_; BOUND(b); ROpenStep o = {.own = true, .span = here(s)};
-    if (!star_bind(s, &b, "change", CHANGE, COUNT(CHANGE), 1, a[0], a[1])) return WRONG_;
+    if (!star_bind(s, &b, "change", CHANGE, COUNT(CHANGE), 0, a[0], a[1])) return WRONG_;
     posed(&b, &o);
     if (!BAD && !has(&b, "by") && !has(&b, "rot") && !has(&b, "scale")) STOP("change() is told how: by=lambda s: s.dent(..), which gets the part as a solid and gives back what became of it, or rot=, scale=");
     Val now = taken(s, self, &b, false);

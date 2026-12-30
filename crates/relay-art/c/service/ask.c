@@ -33,7 +33,7 @@ static const BuiltOne *one(Duty *a, const char *rel, const char *name, Made *mad
     if (!(duty_figure_file(rel) ? duty_probe_made(a, rel, &only, made) : duty_made(a, rel, &only, made))) return NULL;
     if (made->ones.n) return &made->ones.p[0];
     for (size_t i = 0; made->r.recipe && i < made->r.recipe->figures.n; i++) if (recipe_is(made->r.recipe->figures.p[i].name, name))
-        return WRONG(a, "%s has bones, and this is asked of a model: \"sizes\" measures a body, \"round\" gives points on its skin, \"parts\" the size and place of each part", name);
+        return WRONG(a, "%s has bones, and this is asked of a model: art_rig(path, tree=true) lists the bones and materials take() goes by, \"sizes\" measures a body, \"round\" gives points on its skin, \"parts\" the size and place of each part", name);
     return WRONG(a, "%s is not an asset of %s (or has no done())", name, rel);
 }
 static Tree *under(Mem *m, const char *key, Tree *is) { Tree *v = jot_object(m); jot_set(m, v, key, is); return v; }
@@ -56,6 +56,35 @@ static Tree *box(Duty *a, const char *rel, const char *n) {
     jot_set(a->m, b, "size", r4v(a->m, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], hi.c[2] - lo.c[2]));
     jot_set(a->m, b, "center", r4v(a->m, (hi.c[0] + lo.c[0]) / 2.f, (hi.c[1] + lo.c[1]) / 2.f, (hi.c[2] + lo.c[2]) / 2.f));
     return under(a->m, "bbox", b);
+}
+void open_bounds(Mem *m, const Mesh *of, V3s *lo, V3s *hi);                                      // open/open.h, whose words for a body are not needed here
+/// The pieces a kit of it has, by the names take() knows them by: the largest first in each of its materials.
+static Tree *opened(Duty *a, const char *rel, const char *n) {
+    enum { TOLD = 80 };
+    Made made; Mem *m = a->m; size_t left = 0, told = 0;
+    const BuiltOne *o = one(a, rel, n, &made);
+    if (!o) return NULL;
+    const Mesh *g = &o->built->mesh; const Layer *l = mesh_layer(g, "mat"); Tree *all = jot_object(m);
+    for (size_t k = 0; k < o->built->mats.n; k++) {
+        Flags of = {0}; V3s lo = {0}, hi = {0}; bool any = false;
+        SIZED(m, of, faces_of(g));
+        for (size_t t = 0; t < of.n; t++) { of.p[t] = l && l->data.kind == OF_U32 ? AT(l->data.u32, t) == k : k == 0; any |= of.p[t]; }
+        if (!any) continue;
+        const Mesh its = mesh_keep(m, g, of);
+        open_bounds(m, &its, &lo, &hi);
+        for (size_t i = 0; i < lo.n; i++) {
+            if (told == TOLD) { left++; continue; }
+            told++;
+            const V3 s = sub(AT(hi, i), lo.p[i]), c = mul(add(lo.p[i], hi.p[i]), 0.5f); Tree *is = jot_object(m); char name[256];
+            jot_set(m, is, "at", r4v(m, c.c[0], c.c[1], c.c[2]));
+            jot_set(m, is, "size", r4v(m, s.c[0], s.c[1], s.c[2]));
+            snprintf(name, sizeof name, "%s_%zu", o->built->mats.p[k], i + 1);
+            jot_set(m, all, jot_word_of(m, jot_t(name)), is);
+        }
+    }
+    Tree *v = under(m, "open", all);
+    if (left) jot_set(m, v, "smaller", jot_whole(m, (int64_t)left));
+    return v;
 }
 static const QueryItem *find(const QueryItems *l, const Tree *n) { for (size_t i = 0; i < l->n; i++) if (jot_is(n, l->p[i].asset) || jot_is(n, l->p[i].label)) return &l->p[i]; return NULL; }
 static Tree *none(Mem *m, const char *key, const char *why) { Tree *v = under(m, key, jot_null(m)); jot_set(m, v, "why", jot_words(m, jot_t(why))); return v; }
@@ -175,6 +204,7 @@ Tree *duty_do_query(Duty *a) {
     QueryItems items;
     float max;
     if ((n = duty_said(a, q, "bbox"))) return box(a, rel, n);
+    if ((n = duty_said(a, q, "open"))) return opened(a, rel, n);
     v = jot_get(q, "clearance");
     if (v->kind == JSON_LIST && v->n == 2) {
         float near = 0.01f;
