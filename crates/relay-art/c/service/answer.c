@@ -11,7 +11,7 @@
 
 static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
     {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_rig}, {"film", duty_do_film}, {"convert", duty_do_convert}, {"render", duty_do_render},
-    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show}, {"adopt", duty_do_adopt},
+    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show}, {"adopt", duty_do_adopt}, {"ready", duty_do_ready},
 };
 
 Service *service_open(const ServiceSet *set) {
@@ -149,7 +149,7 @@ static Tree *work(Duty *a, const char *op) {
     if ((a->wrong = duty_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;
-    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, adopt, grain, stats", jot_quoted(a->m, jot_t(op)));
+    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, adopt, ready, grain, stats", jot_quoted(a->m, jot_t(op)));
     if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
@@ -163,7 +163,7 @@ static Tree *work(Duty *a, const char *op) {
     const char *look = folder_read(a->m, a->root, "art.toml", &toml, &none) ? check_look(a->m, (Text){(const char *)toml.p, toml.n}) : NULL;
     if (look) a->tool->help.look = jot_t(look);
     Tree *v = CALLS[i].by(a);
-    if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt"))) duty_do_shown_again(a, v);
+    if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt") || !strcmp(op, "ready"))) duty_do_shown_again(a, v);
     if (v && v->kind == JSON_OBJECT && serve_cap(a->s->shelf) >> 20 && shelf_short(a->s->shelf)) jot_set(a->m, v, "store", jot_say(a->m, "full at %llu MB: things made in the last hours had to go and are made anew. RELAY_ART_DISK_MB=%llu (then relay-art stop) keeps more", (unsigned long long)(serve_cap(a->s->shelf) >> 20), (unsigned long long)(serve_cap(a->s->shelf) >> 19)));
     duty_over(a);
     a->tool->help.photos = a->tool->help.look = (Text){0};

@@ -142,6 +142,8 @@ Tree *duty_origin(Duty *a, const char *rel);                               // wh
 Tree *duty_do_grain(Duty *a);
 /// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.
 Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size);
+// ready.c
+Tree *duty_do_ready(Duty *a);
 // moves.c: what moves (figure.h)
 Tree *duty_do_rig(Duty *a);
 Tree *duty_do_trace(Duty *a);
