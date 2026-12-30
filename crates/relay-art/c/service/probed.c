@@ -209,6 +209,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
         const ProbeFind *x = &g.finds.p[i];
         failed += x->error;
         if (x->quiet && !asks(&more, x->check)) {
+            // One that there is nothing to do about is told to who asks, and not hinted at.
+            if (!strncmp(x->fix, "nothing", 7)) continue;
             // Each kind once, where it is first met.
             size_t many = 0;
             bool first = true;

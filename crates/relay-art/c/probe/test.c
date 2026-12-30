@@ -271,7 +271,13 @@ static void planted(unsigned threads) {
       Part r = {.name = "rod"};
       box(m, &r, v3(-.005f, -.1f, .395f), v3(.005f, .1f, .405f), 1, false, .5f);
       PUSH(m, l, r);
-      put(m, "a rod through a pane", &l, NULL, "glass", v3(0.f, 0.f, .4f), .01f, threads); }
+      put(m, "a rod through a pane", &l, NULL, "glass", v3(0.f, 0.f, .4f), .01f, threads); 
+      // A flame is seen through as well, and what it burns on stands in it: no pane.
+      l.p[l.n - 2].more = ",\"alphaMode\":\"BLEND\",\"emissiveFactor\":[1,0.4,0.1],\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,0.2]}";
+      Told o = {0};
+      const Bytes b = written(m, &l, NULL, false, NULL);
+      told(m, &b, threads, &o);
+      hold(!found(&o, "glass") && !found(&o, "glass_rim"), "a wick in a flame is told of as cutting glass"); }
 
     l = sound(m);
     for (int i = 0; i < 3; i++) box(m, &l.p[0], v3(i ? -.5f : .5f, i == 2 ? .4f : -.4f, i ? 0.f : .005f), v3(i ? -.45f : .55f, i == 2 ? .45f : -.35f, .1f), 1, false, .3f + .17f * (float)i);
