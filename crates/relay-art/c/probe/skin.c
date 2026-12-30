@@ -3,6 +3,7 @@
 #include "ask/look.h"
 #include "base/sort.h"
 #include "probe/probe.h"
+#include "skin_of/skin_of.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
 enum { BAND = 64, MOST_SIDE = 2048 };
@@ -23,7 +24,6 @@ typedef struct {
     uint32_t is;
     Ids tris, chart;             // the file's triangles of this stuff; the UV piece of each
     Flat3s uv;                   // of each, in shares of the picture
-    V3s way;                     // of each, one long
     size_t charts;
     Flags mirrored;              // of each chart
     Reals turned;                // of each chart: below 0 where the file's own tangents lie the other way round than its UVs
@@ -34,6 +34,7 @@ typedef struct {
     Ids looks;                   // of each, how many rays of those who go round it saw it (probe_seen); `shown`: of all of the model
     size_t shown;
     Flags painted;               // of each, whether its pictures show how they lie there (`painted`)
+    bool known, copied;          // what is wrong with its normal picture is told; its metal is told to be its roughness
 } Laid;
 static double cross2(V2 a, V2 b, V2 c) { return ((double)b.c[0] - (double)a.c[0]) * ((double)c.c[1] - (double)a.c[1]) - ((double)b.c[1] - (double)a.c[1]) * ((double)c.c[0] - (double)a.c[0]); }
 static Tri3 tri_at(const ProbeFile *f, uint32_t t) { Tri3 o; for (size_t k = 0; k < 3; k++) o.p[k] = AT(f->at, AT(f->tris, t).v[k]); return o; }
@@ -49,7 +50,7 @@ typedef struct {
     Mem mem;
     size_t used, twice, seen, tilted, odd;
     uint32_t counts[4][256];     // of the light of the colour, of roughness, metal and what lies in the dark
-    double flat, lit[5][5], dark[6];
+    double flat, dark[6];
     Bents bent;                  // of each chart
     Twices twos;
 } Band;
@@ -112,11 +113,6 @@ static void band(void *of, size_t from, size_t to) {
             const Rgba c = pixel(color, l, i, y);
             const float a = light(c);
             o->counts[0][(size_t)(a * 255.f)]++;
-            if (!l->tiles) {
-                const V3 n = l->way.p[t];
-                const double v[5] = {1., (double)n.c[0], (double)n.c[1], (double)n.c[2], (double)a};
-                for (int r = 0; r < 5; r++) for (int k = r; k < 5; k++) o->lit[r][k] += v[r] * v[k];
-            }
             if (dark) {
                 const double d = (double)pixel(dark, l, i, y).c[0] / 255., b = (double)a;
                 o->dark[0] += 1.; o->dark[1] += d; o->dark[2] += b; o->dark[3] += d * d; o->dark[4] += b * b; o->dark[5] += b * d;
@@ -419,25 +415,6 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
 
 // ---- what the sums say
 static double between(const uint32_t *l, int from, int to) { double all = 0., in = 0.; for (int i = 0; i < 256; i++) { all += (double)l[i]; if (i >= from && i <= to) in += (double)l[i]; } return all > 0. ? in / all : 0.; }
-/// The best of `light = a + b . way`: how much of the light and dark of the colour it explains, and `b`.
-static double leaning(double s[5][5], V3 *b) {
-    double a[4][5], n = s[0][0], mean = s[0][4] / most(n, 1.), all = s[4][4] - n * mean * mean, left;
-    for (int r = 0; r < 4; r++) for (int k = 0; k < 5; k++) a[r][k] = r <= k ? s[r][k] : s[k][r];
-    for (int r = 1; r < 4; r++) a[r][r] += 1e-3 * n;
-    for (int r = 0; r < 4; r++) {
-        int best = r;
-        for (int k = r + 1; k < 4; k++) if (fabs(a[k][r]) > fabs(a[best][r])) best = k;
-        if (fabs(a[best][r]) < 1e-12) return 0.;
-        for (int k = 0; k < 5; k++) { const double t = a[r][k]; a[r][k] = a[best][k]; a[best][k] = t; }
-        for (int q = 0; q < 4; q++) { if (q == r) continue; const double by = a[q][r] / a[r][r]; for (int k = r; k < 5; k++) a[q][k] -= by * a[r][k]; }
-    }
-    double x[4];
-    for (int r = 0; r < 4; r++) x[r] = a[r][4] / a[r][r];
-    left = s[4][4];
-    for (int r = 0; r < 4; r++) left -= x[r] * s[r][4];
-    *b = v3((float)x[1], (float)x[2], (float)x[3]);
-    return all > 1e-9 * most(n, 1.) ? 1. - left / all : 0.;
-}
 static const Picture *dark_of(const Laid *l) { return l->maps[PROBE_DARK]; }
 /// Whether a picture is the same all over, but for `by` of 255, in the channels `from` to `to`.
 static bool evenly(const Picture *p, int from, int to, int by) {
@@ -456,14 +433,13 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     const ProbeFile *f = l->f;
     const float reach = l->s->big * 0.08f;
     ProbeSpots twos = {0};
-    Tri3s twos_ = {0}, bent_ = {0};
+    Tri3s twos_ = {0};
     for (size_t i = 0; i < g->bands.n; i++) {
         Band *b = &g->bands.p[i];
         for (size_t k = 0; k < b->twos.n; k++) { const Tri3 p = tri_at(l->f, AT(l->tris, b->twos.p[k].tri)); PUSH(m, twos, ((ProbeSpot){middle(&p), (float)b->twos.p[k].many, 1, AT(l->f->part, l->tris.p[b->twos.p[k].tri]), NULL})); FACE(twos_, p); }
         if (!i) continue;
         all->used += b->used; all->twice += b->twice; all->seen += b->seen; all->tilted += b->tilted; all->odd += b->odd; all->flat += b->flat;
         for (int k = 0; k < 4; k++) for (int v = 0; v < 256; v++) all->counts[k][v] += b->counts[k][v];
-        for (int r = 0; r < 5; r++) for (int k = 0; k < 5; k++) all->lit[r][k] += b->lit[r][k];
         for (int k = 0; k < 6; k++) all->dark[k] += b->dark[k];
         for (size_t c = 0; c < all->bent.n; c++) { Bent *x = &all->bent.p[c]; const Bent *y = &AT(b->bent, c); x->aa += y->aa; x->bb += y->bb; x->ab += y->ab; }
     }
@@ -484,41 +460,16 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     if (l->maps[PROBE_NORMAL] && all->seen) {
         const double seen = (double)all->seen;
         if (evenly(l->maps[PROBE_NORMAL], 0, 2, 3)) tell(m, out, "normal_flat", false, F("%sits normal picture is flat: it does nothing", of), "bake the detail into it, or leave it out", none, NULL);
-        else if ((double)all->tilted > .1 * seen || (double)all->odd > .15 * seen) tell(m, out, "normal_broken", false, F("%s%s of its normal picture leans along the surface or behind it, %s is no direction (not one long)", of, per_cent(m, (double)all->tilted / seen), per_cent(m, (double)all->odd / seen)), "bake it as data and not as sRGB, with the rays' cage around the shape", none, NULL);
-        // Which way it bends, of the pieces that lie as they are and of those that lie mirrored: -1 as glTF has it, 1 the other way.
+        else if (!l->known && ((double)all->tilted > .1 * seen || (double)all->odd > .15 * seen)) tell(m, out, "normal_broken", false, F("%s%s of its normal picture leans along the surface or behind it, %s is no direction (not one long)", of, per_cent(m, (double)all->tilted / seen), per_cent(m, (double)all->odd / seen)), "bake it as data and not as sRGB, with the rays' cage around the shape", none, NULL);
+        // Which way it bends, of the pieces that lie as they are and of those that lie mirrored: -1 as glTF has it, 1 the other way. What is wrong with that skin_of/relief.c tells.
         Bent sum[2] = {{0., 0., 0.}, {0., 0., 0.}};
-        double px[2] = {0., 0.};
-        size_t many[2] = {0, 0};
-        ProbeSpots at = {0};
         for (size_t c = 0; c < all->bent.n; c++) {
             const Bent *x = &all->bent.p[c];
             const bool mirrored = c < l->mirrored.n && l->mirrored.p[c], back = c < l->turned.n && l->turned.p[c] < 0.;
             sum[mirrored].aa += x->aa; sum[mirrored].bb += x->bb; sum[mirrored].ab += back ? -x->ab : x->ab;
-            many[mirrored]++;
-            px[mirrored] += x->aa + x->bb;
         }
         double way[2];
         for (int k = 0; k < 2; k++) way[k] = sum[k].aa > 0. && sum[k].bb > 0. ? sum[k].ab / sqrt(sum[k].aa * sum[k].bb) : 0.;
-        const bool two = px[1] > .01 * px[0] && px[0] > .01 * px[1], turned = !two && px[1] > px[0];
-        enum { PLAIN, MIRRORED };
-        const double sure = .4;
-        if (way[PLAIN] > sure && !turned && (!two || way[MIRRORED] > sure)) tell(m, out, "normal_green", false, F("%sits normal picture has green pointing down (DirectX): bumps are lit from below", of), "turn green over (255 - green): glTF and this tool want it up; Unreal turns it over itself on import of a .glb", none, NULL);
-        else if ((turned && way[MIRRORED] > sure) || (two && way[PLAIN] < -sure && way[MIRRORED] > sure) || (two && way[PLAIN] > sure && way[MIRRORED] < -sure)) {
-            const int bad = way[MIRRORED] > 0. ? MIRRORED : PLAIN;
-            double area = 0.;
-            for (size_t i = 0; i < l->tris.n; i++) {
-                if (l->mirrored.p[l->chart.p[i]] != bad) continue;
-                const Tri3 p = tri_at(l->f, l->tris.p[i]);
-                const float a = len(cross(sub(p.p[1], p.p[0]), sub(p.p[2], p.p[0]))) / 2.f;
-                area += (double)a;
-                PUSH(m, at, ((ProbeSpot){middle(&p), a, 1, l->f->part.p[l->tris.p[i]], NULL}));
-                FACE(bent_, p);
-            }
-            const ProbeSpots at_ = probe_grouped(m, &at, l->s->big * 0.08f);
-            tell(m, out, "normal_mirrored", false, F("%sits normal picture is wrong on the %s UV pieces (%zu of %zu, %s of the surface): there dents read as bumps. %s", of, bad ? "mirrored" : "unmirrored", many[bad], many[0] + many[1], per_cent(m, o->area > 0. ? area / o->area : 0.), probe_where(m, l->f, &at_, 3, NULL)),
-                "bake with the third axis turned over where a UV piece is mirrored, or turn green over on those pieces", at_, "m2");
-            faced(f, reach, out, bent_);
-        }
         o->bends[0] = way[0];
         o->bends[1] = way[1];
     }
@@ -527,19 +478,14 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
         const double half = between(all->counts[2], 50, 205);
         const Picture *p = l->maps[PROBE_ROUGH];
         if (p != dark_of(l) && evenly(p, 1, 2, 3)) tell(m, out, "rough_flat", false, F("%sits roughness is %.2g all over, and its metal %.2g: the picture does nothing", of, (double)p->px[0].c[1] / 255. * (double)l->mat->rough, (double)p->px[0].c[2] / 255. * (double)l->mat->metal), "say both by roughnessFactor and metallicFactor and leave it out; or rubbed edges and touched places smoother, dust and hollows rougher", none, NULL);
-        if (half > .15 && l->mat->metal > .5f) { tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL); hush(out, false); }
+        if (half > .15 && l->mat->metal > .5f && !l->copied) { tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL); hush(out, false); }
     }
     if (l->maps[PROBE_COLOR] && all->used) {
         if (evenly(l->maps[PROBE_COLOR], 0, 3, 3)) tell(m, out, "color_flat", false, F("%sits colour picture is one colour", of), "paint it, or say it with baseColorFactor and leave the picture out", none, NULL);
-        V3 b = {0};
-        const double told = l->tiles ? 0. : leaning(all->lit, &b), mean = all->lit[0][4] / most(all->lit[0][0], 1.);
-        // Soft swatches laid from top to bottom, wear below and dust above go by the way it looks too: only of something painted, from above and plainly.
-        if (!l->tiles && !l->plain && told > .45 && (double)len(b) > .3 * mean && unit(b).c[2] > .6f) {
-            tell(m, out, "light_painted", false, F("%slight seems painted into its colour: %s of its light and dark goes by which way the surface looks, brighter towards %s", of, per_cent(m, told), probe_at(m, unit(b))), "take it out: the game lights it again (moss, dust or snow that lies on top reads so too)", none, NULL);
-        }
         const double *d = all->dark, n = most(d[0], 1.), va = d[3] / n - d[1] / n * d[1] / n, vb = d[4] / n - d[2] / n * d[2] / n, c = va > 1e-4 && vb > 1e-4 ? (d[5] / n - d[1] / n * d[2] / n) / sqrt(va * vb) : 0.;
-        o->shade[0] = told; o->shade[1] = c;
-        if (c > .85) tell(m, out, "dark_painted", false, F("%sits colour is dark where its occlusion picture is (they go together to %.2g of 1): the hollows are darkened twice", of, c), "leave the shade to the occlusion picture; only dirt belongs in the colour", none, NULL);
+        o->shade = c;
+        if (c > .97) tell(m, out, "dark_painted", false, F("%sits occlusion picture is its colour in grey: what is dark by itself is darkened twice", of), "bake which hollows the light does not reach, or leave it out", none, NULL);
+        else if (c > .85) tell(m, out, "dark_painted", false, F("%sits colour is dark where its occlusion picture is (they go together to %.2g of 1): the hollows are darkened twice", of, c), "leave the shade to the occlusion picture; only dirt belongs in the colour", none, NULL);
     }
 }
 
@@ -558,6 +504,26 @@ static void unpack(void *of, size_t from, size_t to) {
         AT(u->why, i) = why;
         next:;
     }
+}
+/// One fault of its pictures in many stuffs is one line: told of the largest, the others by name, and each by itself to who asks.
+static void once(Mem *m, ProbeFinds *l, size_t from, const Ids *by, const ProbeSkins *all) {
+    #define SAME(i, j) (!l->p[i].quiet && !l->p[i].error && strncmp(l->p[i].check, "uv", 2) && !strcmp(l->p[i].check, l->p[j].check))
+    for (size_t i = from; i < l->n; i++) {
+        if (!SAME(i, i)) continue;
+        size_t best = i, many = 0, named = 0;
+        for (size_t j = i; j < l->n; j++) if (SAME(j, i)) { many++; if (AT(*all, AT(*by, j - from)).area > AT(*all, AT(*by, best - from)).area) best = j; }
+        if (many < 2) continue;
+        const char *check = l->p[i].check, *names = "", *last = AT(*all, AT(*by, best - from)).name;
+        for (size_t j = i; j < l->n; j++) {
+            if (j == best || strcmp(l->p[j].check, check) || l->p[j].quiet || l->p[j].error) continue;
+            l->p[j].quiet = true;
+            // A file may have many of one name.
+            const char *name = AT(*all, AT(*by, j - from)).name;
+            if (named < 3 && strcmp(name, last)) { names = F("%s%s%s", names, *names ? ", " : "", name); named++; last = name; }
+        }
+        l->p[best].message = many - 1 > named ? F("%s. So too %s%s%zu more", l->p[best].message, names, *names ? " and " : "on ", many - 1 - named) : F("%s. So too %s", l->p[best].message, names);
+    }
+    #undef SAME
 }
 ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *all_out) {
     Mem *m = to;
@@ -589,6 +555,9 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
     SIZED(&lasting, mine, f->tris.n);
     FILL(mine, PROBE_NONE);
     size_t used = 0, bare = 0;
+    DyedWhole whole_ = {.m = &lasting};
+    Ids by = {0};
+    const size_t begun = all_out->n;
     for (size_t i = 0; i < worn.n; i++) used += worn.p[i];
     for (size_t is = 0; is < worn.n; is++) {
         if (!worn.p[is]) continue;
@@ -641,8 +610,6 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
                 AT(mine, t) = (uint32_t)l.tris.n;
                 PUSH(m, l.tris, (uint32_t)t);
                 PUSH(m, l.uv, x);
-                const Tri3 p_ = tri_at(f, (uint32_t)t);
-                PUSH(m, l.way, unit(cross(sub(p_.p[1], p_.p[0]), sub(p_.p[2], p_.p[0]))));
             }
         }
         if (without.n && first) tell(m, out, "uv", true, F("%s%zu part%s no UVs, so no picture lies on %s: %s", of, without.n, without.n == 1 ? " has" : "s have", without.n == 1 ? "it" : "them", probe_where(m, f, &without, 3, NULL)), "unwrap it", without, NULL);
@@ -673,6 +640,12 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             o.seams = pieces(&l, &mine);
             o.charts = l.charts;
             spread(&l, of, &o, out);
+            const DyedStuff stuff = {.f = f, .s = s, .mat = mat, .maps = l.maps, .tris = l.tris.p, .chart = l.chart.p, .uv = (const V2 (*)[3])(const void *)l.uv.p, .n = l.tris.n, .charts = l.charts, .mirrored = l.mirrored.p, .turned = l.turned.p, .tiles = l.tiles, .area = o.area, .of = of};
+            const size_t before = out->n;
+            DyedNumbers numbers = {0};
+            dyed_look(m, &stuff, threads, &whole_, &numbers, out);
+            if (f->hears) f->hears(o.name, &numbers);
+            for (size_t i = before; i < out->n; i++) { l.known = l.known || !strcmp(out->p[i].check, "normal_not"); l.copied = l.copied || !strcmp(out->p[i].check, "metal_copy"); }
             // What is laid again and again is judged as the picture it is: no piece of it is a mirrored one, unless the file's tangents turn all of it over.
             if (l.tiles) {
                 bool back = l.turned.n > 0;
@@ -692,7 +665,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
         for (size_t i = 0; i < l.tris.n; i++) mine.p[l.tris.p[i]] = PROBE_NONE;
         MEM_KEEP(to, &step, MEM_ROOT(found), MEM_ROOT(o));
         m = to;
-        for (size_t i = 0; i < found.n; i++) PUSH(m, *all_out, found.p[i]);
+        for (size_t i = 0; i < found.n; i++) { PUSH(m, *all_out, found.p[i]); PUSH(&lasting, by, (uint32_t)all.n); }
         PUSH(m, all, o);
         for (int k = 0; mat && k < PROBE_KINDS; k++) {
             const uint32_t at = mat->tex[k].image;
@@ -703,6 +676,10 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             u.is.p[at] = 0;
         }
     }
+    once(m, all_out, begun, &by, &all);
+    DyedNumbers lit = {0};
+    dyed_light(to, s, &whole_, &lit, all_out);
+    if (f->hears) f->hears(NULL, &lit);
     mem_close(&lasting);
     if (f->left.n) {
         const char *t = "";

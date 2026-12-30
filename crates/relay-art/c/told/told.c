@@ -3,6 +3,7 @@
 #pragma GCC diagnostic ignored "-Wpragmas"
 #pragma GCC diagnostic ignored "-Wunknown-warning-option"
 #pragma GCC diagnostic ignored "-Wc23-extensions"
+#include "skin_of/skin_of.h"
 #include "told/told.h"
 #include "tree/tree.h"
 
@@ -503,6 +504,7 @@ Text told_answer(Mem *m, Text said) {
     Text t, words[FOUND_WORDS * 2];
     said = jot_trim(said);
     if (told_topic(said, &t)) return t;
+    if (jot_starts(said, "real") && (said.n == 4 || said.p[4] == ' ')) { const char *real = dyed_real(m, (Text){said.p + 4, said.n - 4}); if (real) return jot_t(real); }
     if (jot_ends(said, " more") && told_topic((Text){said.p, said.n - 5}, &t)) return jot_t(jot_fmt(m, "%.*s has one page: all of it", (int)said.n - 5, said.p));
     // Several topics at once, each one time.
     const char *o = "";
