@@ -37,12 +37,14 @@
 #include <stdlib.h>
 #include "render/aloft.h"
 #include "render/beside.h"
+#include "render/blank.h"
 #include "render/cover.h"
 #include "render/exr.h"
 #include "render/far.h"
 #include "render/flame.h"
 #include "render/hair.h"
 #include "render/rest.h"
+#include "render/tidy.h"
 #include "render/took.h"
 #include "render/mood.h"
 #include "render/pool.h"
@@ -176,7 +178,7 @@ static void set(Mem *m, Set *o, uint32_t *s, bool odd, unsigned threads) {
     eye_pixels(&o->eye, px[0], o->scene.pixel);
     uint32_t by[6];
     for (int k = 0; k < 6; k++) by[k] = next(s);
-    o->shot = (Shot){.size = {px[0], px[1]}, .samples = 6 + by[0] % 20, .noise = .03f, .seed = by[1], .rules = {.depth = 1 + by[2] % 9, .caustics = by[3] % 3 == 0, .clamp = 6.f, .world = by[4] % 2, .behind = {{.4f, .4f, .4f}}}, .exposure = 1.f, .clean = by[5] % 4 != 0};
+    o->shot = (Shot){.size = {px[0], px[1]}, .samples = 6 + by[0] % 20, .noise = .03f, .seed = by[1], .rules = {.depth = 1 + by[2] % 9, .caustics = by[3] % 3 == 0, .clamp = 6.f, .world = by[4] % 2, .behind = {{.4f, .4f, .4f}}}, .quick = by[5] % 3 == 1, .exposure = 1.f, .clean = by[5] % 4 != 0};
 }
 /// All that is made of a scene, as one number.
 static uint64_t drawn(uint32_t seed, bool odd, unsigned threads) {

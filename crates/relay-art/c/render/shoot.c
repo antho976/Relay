@@ -59,6 +59,13 @@ static bool plain(const Sum *s) {
     float k = 1.f / (float)s->n;
     return s->squares[0] * k - dot(s->color, s->color) * k * k < 2e-3f && s->squares[1] * k - dot(s->normal, s->normal) * k * k < 2e-3f;
 }
+/// How a pixel's first few samples lie: all on one thing as good as smooth, on one that is rough or painted, or on an edge.
+typedef enum { LIES_PLAIN, LIES_ROUGH, LIES_EDGE } Lying;
+static Lying lying(const Sum *s) {
+    const float k = 1.f / (float)over_n(s, 1), clear = s->clear * k, color = s->squares[0] * k - dot(s->color, s->color) * k * k, way = s->squares[1] * k - dot(s->normal, s->normal) * k * k;
+    if (color < 5e-4f && way < 5e-4f) return LIES_PLAIN;
+    return color < .02f && way < .02f && (clear == 0.f || clear == 1.f) ? LIES_ROUGH : LIES_EDGE;
+}
 static float spread_of(const Sum *s) { float n = (float)over_n(s, 2), m = lum(s->light) / n; return mostf(s->square / n - m * m, 0.f) / (n - 1.f); }
 /// The variance of how much of the floor's light gets there.
 static float doubt_of(const Sum *s) {
@@ -162,6 +169,34 @@ static void guess(const Takes *w, Tile *t) {
     }
     t->error = left;
 }
+/// A draft's: what is plain has enough with its first few samples, unless its light says otherwise (`guess`), and what is rough with twice as many; a pixel on an edge or next to one has as
+/// many as any picture's. Asked of all tiles between two rounds, when nobody adds to them.
+static void borders(void *of, size_t from, size_t to) {
+    const Takes *w = of;
+    const size_t across = (w->shot->size[0] + TILE - 1) / TILE, rows = w->tiles->n / across;
+    for (size_t i = from; i < to; i++) {
+        Tile *t = &AT(*w->tiles, i);
+        const size_t tx = i % across, ty = i / across, high = t->n / t->wide;
+        for (size_t k = 0; k < t->n; k++) {
+            const Lying own = lying(&t->px[k]);
+            bool edge = own == LIES_EDGE;
+            for (int dy = -1; dy <= 1 && !edge; dy++) for (int dx = -1; dx <= 1 && !edge; dx++) {
+                // One further on, in this tile or the next.
+                size_t x = k % t->wide + (size_t)(TILE + dx), y = k / t->wide + (size_t)(TILE + dy);
+                const Tile *q = t;
+                if (x < TILE || x >= TILE + t->wide || y < TILE || y >= TILE + high) {
+                    const size_t qx = tx + x / TILE, qy = ty + y / TILE;
+                    if (qx < 1 || qx > across || qy < 1 || qy > rows) continue;
+                    q = &AT(*w->tiles, (qy - 1) * across + qx - 1);
+                }
+                x %= TILE; y %= TILE;
+                if (x < q->wide && y < q->n / q->wide) edge = lying(&SPOT(q->px, y * q->wide + x)) == LIES_EDGE;
+            }
+            const uint32_t want = edge ? FIRST : own == LIES_ROUGH ? EVER * 2 : EVER;
+            t->px[k].want = want < w->most ? want : w->most;
+        }
+    }
+}
 static void takes(void *of, size_t from, size_t to) {
     const Takes *w = of;
     for (size_t i = from; i < to; i++) {
@@ -190,6 +225,7 @@ static V2 two(const float a[2], float k) { return (V2){{a[0] * k, a[1] * k}}; }
 static void sample(Mem *m, Film *f, const RenderScene *s, const Eye *eye, const Shot *shot, size_t rows, double until, const Blank *blank, const Stop *stop, unsigned threads) {
     size_t w = f->size[0], top = place(f->sums[2]) / w, across = (w + TILE - 1) / TILE, n = rows * w, old = f->light.n;
     uint32_t most_ = shot->samples < 1 ? 1 : shot->samples > SAMPLE_MOST ? SAMPLE_MOST : shot->samples;
+    const uint32_t first = shot->quick && shot->clean ? EVER : FIRST;
     Mem own;
     mem_open(&own);
     Tiles tiles = {0};
@@ -198,11 +234,12 @@ static void sample(Mem *m, Film *f, const RenderScene *s, const Eye *eye, const 
         Tile *t = &tiles.p[i];
         size_t x = i % across * TILE, y = i / across * TILE, wide_ = w - x < TILE ? w - x : TILE, high = rows - y < TILE ? rows - y : TILE;
         *t = (Tile){.x = x, .y = top + y, .wide = wide_, .n = wide_ * high, .error = 1.f};
-        for (size_t k = 0; k < t->n; k++) t->px[k].want = most_ < FIRST ? most_ : FIRST;
+        for (size_t k = 0; k < t->n; k++) t->px[k].want = most_ < first ? most_ : first;
     }
     Takes job = {s, eye, shot, stop, most_, until, &tiles, &own, scene_moves(s) || eye->goes, true, blank};
     share(tiles.n, 1, threads, takes, &job);
     job.first = false;
+    if (first < FIRST) share(tiles.n, 1, threads, borders, &job);
     for (;;) {
         bool any = false;
         for (size_t i = 0; i < tiles.n && !any; i++) any = tiles.p[i].error > 0.f;

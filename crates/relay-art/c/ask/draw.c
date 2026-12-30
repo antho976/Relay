@@ -307,7 +307,7 @@ static size_t bytes_of(const RenderScene *s, const Air *air) { return s->tree.no
 static Rules rules_of(const Ask *a, float exposure) { return (Rules){.depth = a->depth, .caustics = a->caustics, .clamp = 6.f / exposure, .world = a->back == BACK_WORLD, .behind = a->back == BACK_COLOR ? a->back_color : v3(.4f, .4f, .4f)}; }
 Shot draw_shot(const Ask *a, MeterLook more, double until) {
     float e = exp2f(a->exposure + more.stops);
-    return (Shot){.size = {a->size[0], a->size[1]}, .samples = a->samples, .noise = a->noise, .until = until, .seed = a->seed, .rules = rules_of(a, e), .exposure = e, .clean = a->denoise};
+    return (Shot){.size = {a->size[0], a->size[1]}, .samples = a->samples, .noise = a->noise, .until = until, .seed = a->seed, .rules = rules_of(a, e), .exposure = e, .clean = a->denoise, .quick = a->draft};
 }
 static double lap(Took *t, Lap what, double *from) { double now = shoot_now(); took_add(t, what, now - *from); *from = now; return now; }
 /// A thing's materials as their light is at that second; its own list where none of it changes.
