@@ -205,7 +205,7 @@ size_t service_swept(Mem *m, const char *dir, int deep, long pid) {
         if (lstat(at, &s)) continue;
         if (S_ISDIR(s.st_mode) && deep && strcmp(e->d_name, ".git")) { gone += service_swept(m, at, deep - 1, pid); continue; }
         const long of = S_ISREG(s.st_mode) ? writer_of(e->d_name) : 0;
-        if (of && (pid ? of == pid : access(jot_fmt(m, "/proc/%ld", of), F_OK) != 0) && !unlink(at)) gone++;
+        if (of && (pid ? of == pid : file_dead(of)) && !unlink(at)) gone++;
     }
     if (d) closedir(d);
     return gone;

@@ -55,13 +55,25 @@ static const char *path_of(Mem *m, const Shelf *s, const char *kind, const Shelf
     return said(m, said(m, s->dir, "/", kind), "/", name);
 }
 
+ShelfKey shelf_tag(const void *all, size_t n, const char *path) {
+    blake3_hasher h;
+    ShelfKey k;
+    const char *of = path + strlen(path);
+    for (int up = 0; of > path && (of[-1] != '/' || ++up < 2); of--) {}
+    blake3_hasher_init(&h);
+    blake3_hasher_update(&h, all, n);
+    blake3_hasher_update(&h, of, strlen(of));
+    blake3_hasher_finalize(&h, k.b, sizeof k.b);
+    return k;
+}
+
 bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out) {
     if (!s || !s->dir) return false;
     const char *path = path_of(m, s, kind, key);
     Wrong w;
     Bytes b = {0};
     if (!file_load(m, path, SHELF_MOST + 40, &b, &w) || b.n < 40 || memcmp(b.p, HEAD, 8)) return false;
-    ShelfKey tag = shelf_key(b.p, b.n - 32);
+    ShelfKey tag = shelf_tag(b.p, b.n - 32, path);
     if (memcmp(tag.b, b.p + b.n - 32, 32)) return false;
     // What is used stays: the folder is held under its cap by when a file was last written.
     (void)!utimensat(AT_FDCWD, path, NULL, 0);
@@ -92,9 +104,10 @@ void shelf_end(Mem *b, Shelf *s, const char *kind, const ShelfKey *key, Bytes *a
     Mem m;
     mem_open(&m);
     Wrong w;
-    const ShelfKey tag = shelf_key(all->p, all->n);
+    const char *path = path_of(&m, s, kind, key);
+    const ShelfKey tag = shelf_tag(all->p, all->n, path);
     bytes_put(b, all, tag.b, 32);
-    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all->p, all->n, &w)) {
+    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path, all->p, all->n, &w)) {
         // The first of a run always: a call with no daemon has no other time to.
         if (atomic_fetch_add_explicit(&s->since, all->n, memory_order_relaxed) == 0 || atomic_load_explicit(&s->since, memory_order_relaxed) > s->cap / 16) {
             atomic_store_explicit(&s->since, 1, memory_order_relaxed);

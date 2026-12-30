@@ -310,7 +310,7 @@ ClientLocal *client_local(Mem *m, Service *s, const char *root, const Tree *req)
         size_t n = strlen(e->d_name), k = n > 9 ? n - 9 : 0;
         if (!k || k > 9 || strncmp(e->d_name, "now.", 4) || strcmp(e->d_name + 4 + k, ".json") || strspn(e->d_name + 4, "0123456789") != k) continue;
         long pid = strtol(e->d_name + 4, NULL, 10);
-        if (pid == (long)getpid() || !access(jot_fmt(m, "/proc/%ld", pid), F_OK)) continue;
+        if (pid == (long)getpid() || !file_dead(pid)) continue;
         const char *f = jot_fmt(m, "%s/%s", dir, e->d_name);
         Bytes b;
         JsonWrong w;

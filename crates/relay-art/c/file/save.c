@@ -107,10 +107,22 @@ static bool save_in(Mem *m, const char *asked, const uint8_t *bytes, size_t n, W
     return true;
 }
 
+bool file_dead(long pid) {
+    char at[32], b[512];
+    snprintf(at, sizeof at, "/proc/%ld/stat", pid);
+    const int f = open(at, O_RDONLY | O_CLOEXEC);
+    if (f < 0) return errno == ENOENT || errno == ESRCH;
+    const ssize_t n = read(f, b, sizeof b - 1);
+    close(f);
+    // Its state stands after its name, which may hold anything: one that has ended and whom nobody has asked about yet writes no more.
+    b[n > 0 ? n : 0] = 0;
+    const char *end = strrchr(b, ')');
+    return n <= 0 || (end && !strncmp(end, ") ", 2) && (end[2] == 'Z' || end[2] == 'X'));
+}
 void file_orphans(const char *path) {
     const char *cut = strrchr(path, '/'), *base = cut ? cut + 1 : path;
     const size_t n = strlen(base);
-    char dir[PATH_MAX], of[32];
+    char dir[PATH_MAX];
     if (!n || (cut && (size_t)(cut - path) + 2 > sizeof dir)) return;
     if (cut) { memcpy(dir, path, (size_t)(cut - path) + 1); dir[cut - path + 1] = 0; } else { dir[0] = '.'; dir[1] = 0; }
     DIR *d = opendir(dir);
@@ -122,8 +134,7 @@ void file_orphans(const char *path) {
         if (!strncmp(at, ".part-", 6)) at += 6; else if (!strncmp(at, ".tmp", 4)) at += 4; else continue;
         const size_t pid = strspn(at, "0123456789"), k = at[pid] == '-' ? strspn(at + pid + 1, "0123456789") : 0;
         if (!pid || pid > 9 || !k || at[pid + 1 + k]) continue;
-        snprintf(of, sizeof of, "/proc/%.*s", (int)pid, at);
-        if (access(of, F_OK)) unlinkat(dirfd(d), e->d_name, 0);
+        if (file_dead(strtol(at, NULL, 10))) unlinkat(dirfd(d), e->d_name, 0);
     }
     closedir(d);
 }

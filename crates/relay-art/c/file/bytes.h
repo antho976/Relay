@@ -32,6 +32,7 @@ bool file_wrong(Wrong *w, const char *how, ...) __attribute__((format(printf, 2,
 /// Saves a file: written beside its place, flushed to the disk, read back and compared, and only then put in the old one's
 /// place, all at once. Whatever goes wrong, the old file is as it was and nothing is left beside it.
 bool file_save(const char *path, const void *bytes, size_t n, Wrong *w);
+bool file_dead(long pid);        // whether that program is no more
 /// Takes away what was being written in the place of `path`, here or in service/paths.c, when its program ended: its names, of programs that are no more.
 void file_orphans(const char *path);
 /// A whole file, no longer than `most`.

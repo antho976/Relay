@@ -505,7 +505,7 @@ static size_t of_kind(const char *kind, Mem *keep, Bytes *was, uint32_t *s) {
         Bytes b = {0}; bytes_put(&m, &b, was->p, was->n); size_t n = b.n - 32;
         for (uint32_t i = 0, k = 1 + next(s) % 4; i < k; i++) b.p[8 + next(s) % (next(s) % 2 && n > 408 ? 400 : n - 8)] = (uint8_t)(next(s) % 3 ? next(s) % 4 : next(s));
         if (next(s) % 8 == 0) n = 8 + next(s) % (n - 8);
-        const ShelfKey sum = shelf_key(b.p, n);
+        const ShelfKey sum = shelf_tag(b.p, n, file);
         b.n = n;
         bytes_put(&m, &b, sum.b, 32);
         FILE *f = fopen(file, "wb");

@@ -173,7 +173,7 @@ def after(story, w, fault, r, whole=False):
         if not main_killed and not main_none and not (kind in ("mem", "memout", "fds", "full", "one") and code == 1 and err.strip()): tell(story, fault, f"no answer in JSON, ended {code}: {err[-200:]!r}", w)
     elif not a.get("ok") and not ((a.get("error") or {}).get("message") or "").strip(): tell(story, fault, f"refused without a reason: {json.dumps(a)[:200]}", w)
     # Memory that ran out ends the process at work by its own word; nothing else may.
-    if a and "stopped" in a and not (kind == "kill" and a["stopped"] == 9) and not (kind in ("mem", "memout") and a["stopped"] == 6 and re.search(r"out of memory|no (lock|thread|process|room)", texts)): tell(story, fault, f"it stopped: {(a.get('error') or {}).get('message', '')[:400]}", w)
+    if a and "stopped" in a and not (kind == "kill" and a["stopped"] == 9) and not (kind in ("mem", "memout") and a["stopped"] == 6 and re.search(r"out of memory|no (memory left|lock|thread|process|room)", texts)): tell(story, fault, f"it stopped: {(a.get('error') or {}).get('message', '')[:400]}", w)
     ok = bool(a and a.get("ok"))
     now = files(w)
     left = [f for f in now if LEFT.search(f)]
@@ -236,6 +236,7 @@ def memory(story):
 
 
 def spoilt(story):
+    if not os.path.isdir(story.shelf): return
     shelf = []
     for d, _, names in os.walk(story.shelf): shelf += [os.path.relpath(os.path.join(d, n), story.shelf) for n in names]
     ways = {

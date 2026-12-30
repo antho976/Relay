@@ -117,7 +117,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     bytes_put(&m, &b, l->p[is].b.p, l->p[is].b.n);
     if (sum) b.n -= 32;
     for (size_t i = HEAD_, many = 0; i + CHANGE <= n && many < 16; i += CHANGE, many++) changed(&m, &b, p + i);
-    if (sum) { const ShelfKey tag = shelf_key(b.p, b.n); bytes_put(&m, &b, tag.b, sizeof tag.b); }
+    if (sum) { const ShelfKey tag = shelf_tag(b.p, b.n, l->p[is].path); bytes_put(&m, &b, tag.b, sizeof tag.b); }
     raw(l->p[is].path, b.p, b.n);
     // Whoever finds the finished one looks for nothing it was made of.
     for (size_t i = 0; i < l->n; i++) if (i != is && gone >> i % 16 & 1) unlink(l->p[i].path);

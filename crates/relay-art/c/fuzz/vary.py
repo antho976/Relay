@@ -92,6 +92,19 @@ def changed(t):
     return t
 
 
+def small(t):
+    """Its pictures small, which is most of the time a model takes; one in eight is left as it is."""
+    if dice.random() < .125: return t
+    at = 0
+    while m := re.compile(r"\.texture\(").search(t, at):
+        e, at = close(t, m.end() - 1), m.end()
+        if not e: break
+        x = re.sub(r"\bsize=\d+", "size=128", t[m.start():e])
+        if "size=" not in x: x = x[:-1] + ", size=128)"
+        t = t[:m.start()] + x + t[e:]
+    return t
+
+
 def asks(which):
     one = [which] if which else []
     only = {"asset": which} if which else {}
@@ -117,10 +130,10 @@ while time.time() < end and (not whole or every):
     if whole:
         i = dice.randrange(len(every))
         p, k = every.pop(i)
-        t = OF[p]
+        t = small(OF[p])
     else:
         p = dice.choice(list(OF))
-        t = changed(OF[p])
+        t = changed(small(OF[p]))
     shutil.rmtree(root, ignore_errors=True)
     if n % 40 == 0: shutil.rmtree(top + "/cache", ignore_errors=True)
     os.makedirs(root)

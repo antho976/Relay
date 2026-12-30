@@ -908,6 +908,16 @@ static void left(void) {
     if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
     if (!access(half, F_OK)) SAY("a dead program's half is there\n");
     if (access(live, F_OK) || access(like, F_OK)) SAY("another's file was taken away\n");
+    // One that has ended and that nobody has waited for yet is as good as gone.
+    const pid_t late = fork();
+    if (!late) _exit(0);
+    siginfo_t info;
+    if (waitid(P_PID, (id_t)late, &info, WEXITED | WNOWAIT)) SAY("no process\n");
+    half = jot_fmt(&m, "%s/art.brief.json.part-%d-0", root, (int)late);
+    put(half, "x", 1);
+    a = left_ask(v, &m, root, BRIEF_);
+    if (!access(half, F_OK)) SAY("the half of one that nobody has waited for is there\n");
+    waitpid(late, NULL, 0);
     // The film of a program that is gone.
     const char *film = jot_fmt(&m, "%s/.film-%d-abcdef.mp4", root, (int)gone), *ours = jot_fmt(&m, "%s/.film-%d-abcdef.mp4", root, (int)getpid());
     put(film, "x", 1);
