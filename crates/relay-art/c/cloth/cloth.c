@@ -4,7 +4,9 @@
 #include "cloth/cloth.h"
 
 static const double NEAR = 0.0012;   // how far a point near a wall moves before it asks again
-static const float FAR = 0.25f;      // past this nothing is looked for
+static const double MOST_OF_ALL = 1.7976931348623157e308;
+static const float FAR = 0.25f;
+static const double LEANS = 0.5;      // past this nothing is looked for
 
 /// What a point knows of a wall.
 typedef struct { D3 at; double good; D3 q, n; float far; bool plane; } Near;
@@ -193,6 +195,49 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
     return o;
 }
 
+/// What fills it pushes out: evenly, or as what flows does, by how deep under its level a place is. The level goes to where there is as much below it
+/// as there is of the filling; over the top of a full one it stands higher still, and all of it is under pressure.
+static void filled(const ClothBody *b, Tris tris, D3s x, D3s v, Reals w, double dt, double grown, double *level) {
+    double lo = MOST_OF_ALL, hi = -MOST_OF_ALL, wide_[2][2] = {{MOST_OF_ALL, -MOST_OF_ALL}, {MOST_OF_ALL, -MOST_OF_ALL}}, below = 0., across = 0.;
+    const bool flows = b->sink > 0. && b->filled > 0.;
+    if (flows) for (size_t i = 0; i < x.n; i++) {
+        const double *c = AT(x, i).c;
+        lo = least(lo, c[2]); hi = most(hi, c[2]);
+        for (int k = 0; k < 2; k++) { SPOT(wide_, k)[0] = least(SPOT(wide_, k)[0], c[k]); SPOT(wide_, k)[1] = most(SPOT(wide_, k)[1], c[k]); }
+    }
+    if (flows && !(*level > -MOST_OF_ALL)) *level = hi;
+    for (size_t i = 0; i < tris.n; i++) {
+        const Tri q = AT(tris, i);
+        const D3 two = dcross(dsub(AT(x, q.v[1]), AT(x, q.v[0])), dsub(AT(x, q.v[2]), AT(x, q.v[0])));
+        double by = b->press;
+        if (flows) {
+            // Its depth, over the part of it that is under.
+            double d[3], sum = 0., out = 0.;
+            int over = 0, one = 0;
+            for (int k = 0; k < 3; k++) { SPOT(d, k) = *level - AT(x, SPOT(q.v, k)).c[2]; sum += SPOT(d, k); over += SPOT(d, k) <= 0.; }
+            if (over < 3) {
+                if (over == 1 || over == 2) {
+                    for (int k = 0; k < 3; k++) if ((SPOT(d, k) <= 0.) == (over == 1)) one = k;
+                    const double a = fabs(SPOT(d, one)), c = fabs(SPOT(d, (one + 1) % 3)), e = fabs(SPOT(d, (one + 2) % 3)), part = a * a / most((a + c) * (a + e), 1e-30);
+                    // How deep the corner that is alone on its side goes on the whole.
+                    out = a / 3. * part;
+                    if (over == 1) { out += sum / 3.; across -= two.c[2] * 0.5 * (1. - part); } else across -= two.c[2] * 0.5 * part;
+                } else { out = sum / 3.; across -= two.c[2] * 0.5; }
+                below -= two.c[2] * 0.5 * out;
+                by += b->sink * out;
+            }
+        }
+        if (by == 0.) continue;
+        // Grain leans on what is beside it with half of what it does on what is under it: it stands in a heap, and does not run as water would.
+        const D3 on = flows ? d3(two.c[0] * LEANS, two.c[1] * LEANS, two.c[2]) : two;
+        for (int k = 0; k < 3; k++) { const uint32_t p = SPOT(q.v, k); AT(v, p) = dadd(AT(v, p), dmul(on, by * grown * AT(w, p) * dt / 6.)); }
+    }
+    if (flows) {
+        const double all = (SPOT(wide_, 0)[1] - SPOT(wide_, 0)[0]) * (SPOT(wide_, 1)[1] - SPOT(wide_, 1)[0]), high = most(hi - lo, 1e-6);
+        *level = within(*level + within((b->filled - below) / most(across, all * 0.25 + 1e-12), -high, high) * least(dt / 0.04, 1.), lo, hi + 2. * high);
+    }
+}
+
 ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     ClothFell out = {0};
     if (!sound(given, r)) { out.what = NOT_CLOTH; return out; }
@@ -231,6 +276,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     double air_from = b->blown ? volume(x, tris) : 0.;
     const size_t rubbed = turns >= 3 ? 1 : 3 / turns;
     int calm = 0;
+    double level = -MOST_OF_ALL;
     for (size_t step = 0; step < steps; step++) {
         if (!r->go_on(r->of)) { out.what = STOPPED; break; }
         double t = r->from + (double)step * dt;
@@ -251,6 +297,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
                 for (int j = 0; j < 3; j++) AT(v, q.v[j]) = dadd(AT(v, q.v[j]), dmul(by, AT(w, q.v[j])));
             }
         }
+        if (b->press != 0. || b->sink > 0.) filled(b, tris, x, v, w, dt, r->from > 0. ? 1. : least(t / 0.3, 1.), &level);
         // ---- lengths and bends
         memcpy(was.p, x.p, n * sizeof(D3));
         cloth_pulled(held, x, v, slow, fastest);

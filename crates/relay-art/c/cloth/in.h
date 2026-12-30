@@ -79,6 +79,9 @@ static inline void add_line(Mem *m, ClothPattern *p, const char *name, Ids v, bo
 typedef struct { Edges ends; Ids from, faces; } SideList;
 SideList cloth_sides_of(Mem *m, Tris tris);
 
+// ---- pattern.c
+Why cloth_within(Mem *m, ClothLoops loops, double step, ClothPattern *out, size_t *n);
+
 // ---- shell.c: a mesh being cut to a garment's shape
 LIST(const char *, RimNames);
 typedef struct { const char *name; D3 at, way, past; } CutRing;                 // past: for a shoulder, the elbow
@@ -159,7 +162,9 @@ static inline V3 thin3(D3 a) { return v3((float)a.c[0], (float)a.c[1], (float)a.
 /// How low and how high a coat's lapels go between two heights: src/cloth/trim/lapel.rs's `ends`.
 static inline float lapel_ends(float lo, float hi) { return hi - leastf(hi - lo, 0.62f) * 0.48f; }
 
-// ---- lay.c's, for tuck.c
+// ---- lay.c's, for tuck.c and stuffed.c
+Why cloth_pinned(Mem *m, const RClothFall *f, const RPin *pin, ClothPattern *p);
+void cloth_touched(Mem *m, Mem *mem, const ClothFalls *o, ClothWalls walls, const ClothPattern *cut, const ClothSewn *body, const ClothRule *rule, const ClothFell *how, ClothFallen *out);
 enum { FAIR = 8 };                                           // how often creases are faired out
 ClothRule cloth_rules_of(const RClothFall *f, ClothWalls walls, unsigned threads);
 Why cloth_falls(Mem *m, const ClothFalls *o, ClothSewn *b, const ClothRule *r, size_t every, ClothRings *way, ClothFell *fell);

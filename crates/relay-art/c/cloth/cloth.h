@@ -20,6 +20,8 @@ typedef struct {
     size_t n_tethers; const Tether *tethers;
     size_t n_pull; const D3 *pull;
     double step, air; bool blown;
+    double press;                          // pushed out by so much all over, N a square metre
+    double sink, filled;                   // a filling that flows: how heavy, N a cubic metre, and how much of it, cubic metres; 0: none
 } ClothBody;
 
 typedef struct {

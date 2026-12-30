@@ -53,6 +53,7 @@ void recipe_files(Mem *m, const RShape *s, RTexts *out) {
             const RClothFall *f = &o->cloth->fall;
             every(m, &f->on, out);
             if (f->cut.is == CUT_WEAR) recipe_files(m, &f->cut.wear->on, out);
+            if (f->cut.is == CUT_STUFFED) { every(m, &f->cut.stuffed->form, out); every(m, &f->cut.stuffed->inside, out); }
             if (f->cut.is == CUT_SEWN && f->cut.sewn->edge) recipe_files(m, f->cut.sewn->edge, out);
             break;
         }

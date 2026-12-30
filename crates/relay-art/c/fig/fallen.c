@@ -232,6 +232,12 @@ static Why asked(FigCloths *c, Mem *m, const RClothFall *f, ClothFalls *o) {
         if ((why = shaped(c, m, &f->on.p[i], &on[i]))) return why;
         worn[i] = !r ? 0 : r->plates.n ? 2 : 1;
     }
+    if (f->cut.is == CUT_STUFFED) {
+        const RStuffed *r = f->cut.stuffed; size_t few = 0; Mesh *in = mem_grow(m, NULL, &few, r->inside.n + 1, sizeof *in);
+        if (r->form.n && (why = shaped(c, m, &r->form.p[0], &in[r->inside.n]))) return why;
+        for (size_t i = 0; i < r->inside.n; i++) if ((why = shaped(c, m, &r->inside.p[i], &in[i]))) return why;
+        o->form = r->form.n ? &in[r->inside.n] : NULL; o->inside = in; o->n_inside = r->inside.n;
+    }
     if (f->cut.is == CUT_WEAR) {
         const RWear *w = f->cut.wear; Mesh *whole = KEPT(m, Mesh); LegsBetween *legs = KEPT(m, LegsBetween); bool is;
         if ((why = legs_of(c, m, w, legs, &is))) return why;

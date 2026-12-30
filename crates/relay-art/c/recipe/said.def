@@ -3177,6 +3177,78 @@ FIELDS(RCutCurtain,
     F(double, h, 0)
     F(double, span, 0)
     F(uint32_t, folds, 0))
+// A line on cloth that is stuffed: along places (`pts`, closed when the last is the first), or, with none, all round where a plane across one of
+// the axes passes. What that is depends on the list it is in.
+STRUCT(RSoftLine, "SoftLine",
+    F(Text, name, 0)
+    F(D3s, pts, 0)
+    F(uint32_t, axis, 0)
+    F(double, at, 0)
+    // How much shorter it is drawn than the form is there, a share.
+    F(double, tight, 0)
+    // How wide a strap is.
+    F(double, wide, 0)
+    // How far it goes in, metres.
+    F(double, deep, 0))
+MANY(RSoftLines, RSoftLine)
+// A place of stuffed cloth drawn to another, or so far in; `r`: how large a patch of it.
+STRUCT(RSoftPull, "SoftPull",
+    F(D3, at, 0)
+    F(RD3Opt, to, 0)
+    F(double, deep, 0)
+    F(double, r, 0))
+MANY(RSoftPulls, RSoftPull)
+// A panel drawn flat, and where it starts.
+STRUCT(RSoftPanel, "SoftPanel",
+    F(Text, name, 0)
+    F(D2s, outer, 0)
+    F(Xf, at, 0))
+MANY(RSoftPanels, RSoftPanel)
+// Two edges sewn together, each from one corner of its panel's outline to another.
+STRUCT(RSoftSewn, "SoftSewn",
+    F(Text, name, 0)
+    F(uint32_t, a, 0)
+    F(uint32_t, a0, 0)
+    F(uint32_t, a1, 0)
+    F(uint32_t, b, 0)
+    F(uint32_t, b0, 0)
+    F(uint32_t, b1, 0))
+MANY(RSoftSewns, RSoftSewn)
+WORDS(RSoftFill, "SoftFill", LOWER,
+    // Keeps the form it was given, and gives a little.
+    U(SOFT_PACKED, "Packed")
+    // Feathers, foam, wool: as large as it is told, and heavy.
+    U(SOFT_WOOL, "Soft")
+    // Flour, sand, beans: sinks to where it is held.
+    U(SOFT_GRAIN, "Grain")
+    U(SOFT_NONE, "None"))
+// Cloth sewn to a form and filled.
+STRUCT(RStuffed, "Stuffed",
+    // The solid whose surface the cloth is; none when it is cut from panels.
+    F(RShapes, form, 0)
+    F(RSoftPanels, panels, 0)
+    F(RSoftSewns, sewn, 0)
+    // Its sharp edges are seams.
+    F(bool, edges, 0)
+    F(RSoftLines, seams, 0)
+    F(RSoftLines, cinch, 0)
+    F(RSoftPulls, pull, 0)
+    // Beyond this it is open.
+    F(RSoftLines, open, 0)
+    F(RSoftFill, fill, 0)
+    // How much of its form it is filled, and what that weighs, kg a cubic metre.
+    F(double, full, 0)
+    F(double, weight, 0)
+    // How far what is packed gives, metres, and how unevenly it lies.
+    F(double, give, 0)
+    F(double, lumps, 0)
+    // How far what is packed presses out between its cords and seams, metres.
+    F(double, plump, 0)
+    // How much more cloth there is at a seam or a cord than along it.
+    F(double, gather, 0)
+    // Hard things in it.
+    F(RShapes, inside, 0))
+BOX(RStuffedBox, RStuffed)
 BOX(RWearBox, RWear)
 BOX(RHangBox, RHang)
 BOX(RScarfBox, RScarf)
@@ -3194,7 +3266,8 @@ ENUM(RCut, "Cut", LOWER,
     V(CUT_WEAR, "Wear", RWearBox, wear)
     V(CUT_HANG, "Hang", RHangBox, hang)
     V(CUT_SCARF, "Scarf", RScarfBox, scarf)
-    V(CUT_SEWN, "Sewn", RSewingBox, sewn))
+    V(CUT_SEWN, "Sewn", RSewingBox, sewn)
+    V(CUT_STUFFED, "Stuffed", RStuffedBox, stuffed))
 
 // What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
 // and bending (N m).

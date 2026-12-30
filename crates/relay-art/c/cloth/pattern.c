@@ -279,6 +279,10 @@ Why cloth_outline(Mem *m, D2s outer, const D2s *holes, size_t many, double step,
     ClothLoops loops = {0};
     PUSH(m, loops, walked(m, outer, step));
     for (size_t h = 0; h < many; h++) PUSH(m, loops, walked(m, holes[h], step));
+    return cloth_within(m, loops, step, out, n);
+}
+/// The same with its edges walked already: their points are its first.
+Why cloth_within(Mem *m, ClothLoops loops, double step, ClothPattern *out, size_t *n) {
     D2s *first = &AT(loops, 0);
     double area = -0.;
     for (size_t i = 0; i < first->n; i++) { D2 a = AT(*first, i), b = AT(*first, (i + 1) % first->n); area += a.c[0] * b.c[1] - b.c[0] * a.c[1]; }

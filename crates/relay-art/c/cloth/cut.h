@@ -56,6 +56,7 @@ typedef struct {
 /// Cloth as the solver takes it.
 typedef struct {
     D3s at; Tris tris; ClothTies ties; ClothBends bends; Reals mass; Flags held; Edges seams; bool blown; double air; ClothTethers tethers; D3s pull; double step;
+    double press, sink, filled;                       // as ClothBody's
 } ClothSewn;
 Side3 cloth_sides(const ClothPattern *p, size_t t);
 ClothSewn cloth_body(Mem *m, const ClothPattern *p, const RFabric *f, double step, double extra);
@@ -181,6 +182,8 @@ typedef struct {
     const Mesh *on; const uint8_t *worn; size_t n;
     const Figure *body;       // what is hung or wound: the figure it is on; a garment: the figure it is cut on, what it wears pressed flat (src/rig/press.rs). NULL: none
     const Mesh *whole;        // a garment: the mesh of what it is worn on
+    const Mesh *form;         // of what is stuffed: the solid it is sewn to (NULL: it is cut from panels), and what is in it
+    const Mesh *inside; size_t n_inside;
     const LegsBetween *legs;  // a garment: what is kept free between two legs (wear.rs's `legs_of`: cloth_between of the bare body). NULL: nothing
     ClothAsk ask;
     bool (*go_on)(void *of);  // of `ask.of`; false: whoever asked no longer waits. NULL: always
@@ -192,6 +195,8 @@ typedef struct { ClothPattern pattern; ClothSaid said; } ClothFallen;
 /// What of a garment's fall lies under and in reach.
 Why cloth_cut(Mem *m, const ClothFalls *o, ClothWalls walls, ClothPattern *out);
 Why cloth_fallen(Mem *m, const ClothFalls *o, ClothFallen *out);
+/// The same of cloth sewn to a form and filled: stuffed.c.
+Why cloth_stuffed(Mem *m, const ClothFalls *o, ClothFallen *out);
 /// Where a cloth passes through itself.
 D3s cloth_crossings(Mem *m, D3s x, Tris tris, double step, unsigned threads);
 const char *cloth_line_names(Mem *m, const ClothPattern *p);

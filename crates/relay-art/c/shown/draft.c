@@ -37,6 +37,15 @@ static bool coarser(Mem *m, const RClothFall *f, RClothFall *out) {
             s->edge = e;
             out->cut.sewn = s;
         }
+    } else if (f->cut.is == CUT_STUFFED) {
+        const RStuffed *was = f->cut.stuffed;
+        RStuffed *r = NEW(m, RStuffed, {0});
+        *r = *was;
+        r->form = r->inside = (RShapes){0};
+        for (size_t i = 0; i < was->form.n; i++) { RShape s = was->form.p[i]; any |= drafted(m, &was->form.p[i], &s); PUSH(m, r->form, s); }
+        for (size_t i = 0; i < was->inside.n; i++) { RShape s = was->inside.p[i]; any |= drafted(m, &was->inside.p[i], &s); PUSH(m, r->inside, s); }
+        if (any) out->cut.stuffed = r;
+        loose = true;
     } else if (f->cut.is == CUT_HANG) loose = true;
     else if (f->cut.is == CUT_SCARF) loose = f->cut.scarf->h / (double)f->cut.scarf->folds > f->step * 12.;
     if (!loose) return any;
