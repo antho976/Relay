@@ -77,8 +77,10 @@ static Field own_field(Mem *m, const RFieldOwn *of, const char *said, const Stuf
     return above(&NEW(m, OwnAsk, a)->what, 12);
 }
 
+/// A recipe is refused what cannot be asked where no pixel is yet; one that came another way goes without it.
+static const Field *there(Mem *m, const RField *f, const StuffKit *kit) { return f && call_known_there(f) ? may(m, f, kit) : NULL; }
 static Field strokes(Mem *m, const RStrokes *of, RStrokesIs is, const RPaintStrokes *paint_, const char *said, const StuffKit *kit) {
-    StrokesAsk a = {.what = {STUFF_STROKES, said}, .of = of, .is = is, .set = word_of(m, call_json_text(m, recipe_way_RStrokes(), of)), .on = may(m, of->on, kit), .tone = may(m, of->tone, kit), .paint = paint_};
+    StrokesAsk a = {.what = {STUFF_STROKES, said}, .of = of, .is = is, .set = word_of(m, call_json_text(m, recipe_way_RStrokes(), of)), .on = there(m, of->on, kit), .tone = there(m, of->tone, kit), .paint = paint_};
     if (of->along.a.n) { PaintWay w = stuff_way(m, &of->along); a.along = NEW(m, PaintWay, w); }
     Field all = above(&NEW(m, StrokesAsk, a)->what, 12);
     // As marks have theirs: what they are asked by is looked through with all other fields.
