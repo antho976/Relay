@@ -247,8 +247,10 @@ static bool written(void *of, Mem *m, const char *words, const char *font, HideL
 typedef struct { Mem *m; const FigNeeds *n; const HideOver *over; const Ids *slot, *part; const Words *mats; RTexts skins; } Laying;
 static bool on_skin(const Laying *l, size_t t) { uint32_t s = at_or(l->slot, t, UINT32_MAX); if (at_or(l->part, t, 0) || s >= l->mats->n) return false; for (size_t i = 0; i < l->skins.n; i++) if (recipe_is(l->skins.p[i], l->mats->p[s])) return true; return false; }
 /// What marks are of: the figure, and what was said of them, which is not in the figure's key. `fine`: whether they are found on its finer make.
-static void key_of(Mem *m, const FigNeeds *n, const char *what, const Way *w, const void *of, RTexts skins, bool fine, uint8_t out[32]) {
-    blake3_hasher h; JsonOut o = json_out(m, false);
+static void key_of(const FigNeeds *n, const char *what, const Way *w, const void *of, RTexts skins, bool fine, uint8_t out[32]) {
+    Mem own;
+    mem_open(&own);
+    blake3_hasher h; JsonOut o = json_out(&own, false);
     json_open(&o, '[');
     json_say(&o, what);
     recipe_json(&o, w, of);
@@ -256,6 +258,7 @@ static void key_of(Mem *m, const FigNeeds *n, const char *what, const Way *w, co
     json_word(&o, fine ? "true" : "false");
     json_close(&o, ']');
     blake3_hasher_init(&h); blake3_hasher_update(&h, n->key, 32); blake3_hasher_update(&h, o.to.p, o.to.n); blake3_hasher_finalize(&h, out, 32);
+    mem_close(&own);
 }
 /// Marks made ready to be painted by.
 static RHideMarks *ready(Mem *m, const HideMarks *is, const uint8_t key[32]) {
@@ -347,15 +350,20 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     for (size_t i = 0; i < r->parts.n; i++) { RShape s; sculpted |= fine_of(m, &r->parts.p[i].part.shape, &s); }
     const Ids *part = u32s(&f->mesh, "part");
     for (size_t i = 0; part && i < part->n; i++) if (part->p[i] >= own) own = part->p[i] + 1;
+    // What the fine one is put together from goes as soon as it stands.
+    Mem step; bool stands = true;
+    mem_open(&step);
     if (t->light) {
         RFigureRecipe less = *r;
         less.parts = (typeof(less.parts)){0};
         for (size_t i = 0; i < r->parts.n; i++) { PUSH(m, less.parts, r->parts.p[i]); less.parts.p[i].part.shape = mats_plainer(m, &r->parts.p[i].part.shape); }
-        if (!fig_body_once(m, &less, n, f, at, why) || !wholly(m, r, n, &high, at, why)) return false;
-    } else if (is_person) { if (!muscled(m, r, n, f, &high, at, why)) return false; }
-    else if (sculpted && !wholly(m, r, n, &high, at, why)) return false;
+        stands = fig_body_once(m, &less, n, f, at, why) && wholly(&step, r, n, &high, at, why);
+    } else if (is_person) stands = muscled(&step, r, n, f, &high, at, why);
+    else if (sculpted) stands = wholly(&step, r, n, &high, at, why);
     if (n->kept) flesh_stand_drop(n->kept);        // no more bodies are made of it
-    if (f->fine.n) finer(m, f, &high);
+    if (stands && f->fine.n) finer(&step, f, &high);
+    MEM_KEEP(m, &step, MEM_ROOT(high), MEM_ROOT(*why));
+    if (!stands) return false;
     if (t->high.n) {
         // Laid over the figure itself, where nothing finer is there to be laid over.
         if (!high.is) high = (High){f->mesh, f->skin, f->mats, true};
@@ -397,14 +405,14 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     if (skin.n || r->inks.n || r->stains.n) { over.face = fig_seen(m, r, n, f); if (r->human) over.person = person(m, r->human, n->threads); }
 #define FACES(says) do { over.is = (Flags){0}; SIZED(m, over.is, faces_of(mesh)); for (size_t t_ = 0; t_ < over.is.n; t_++) { uint32_t s = at_or(lay.slot, t_, UINT32_MAX); (void)s; over.is.p[t_] = (says); } } while (0)
     if (skin.n) {
-        key_of(m, n, "hide", recipe_way_RHideRecipes(), &r->hides, lay.skins, high.is, key);
+        key_of(n, "hide", recipe_way_RHideRecipes(), &r->hides, lay.skins, high.is, key);
         FACES(on_skin(&lay, t_));
         if (!hides_once(m, r, n, &over, key, &marks, at, why)) return false;
         paint = filled(m, &paint, ready(m, &marks, key), lay.skins);
     }
     for (size_t i = 0; i < r->inks.n; i++) {
         const RInkRecipe *h = &r->inks.p[i];
-        key_of(m, n, "ink", recipe_way_RInkRecipe(), h, lay.skins, high.is, key);
+        key_of(n, "ink", recipe_way_RInkRecipe(), h, lay.skins, high.is, key);
         FACES(s < lay.mats->n && hide_ink_on(h, recipe_words(lay.mats->p[s]), lay.skins));
         if (!hide_inked(m, &over, h, key, &marks, at, why)) return false;
         paint = hide_ink_filled(m, &paint, h, ready(m, &marks, key), lay.skins);
@@ -417,7 +425,7 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     paint.mats = mats;
     for (size_t i = 0; i < r->stains.n; i++) {
         const RStainRecipe *h = &r->stains.p[i];
-        key_of(m, n, "stain", recipe_way_RStainRecipe(), h, lay.skins, high.is, key);
+        key_of(n, "stain", recipe_way_RStainRecipe(), h, lay.skins, high.is, key);
         FACES(s < lay.mats->n && hide_stain_on(h, recipe_words(lay.mats->p[s]), lay.skins));
         if (!hide_stained(m, &over, h, key, &marks, at, why)) return false;
         paint = hide_stain_filled(m, &paint, h, ready(m, &marks, key), lay.skins);

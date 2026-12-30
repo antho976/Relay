@@ -262,8 +262,10 @@ static bool names(const Bytes *in, const Told *x) { return x->name.n > 2 && memm
 /// Of all that a figure is made from: what is said of it and of every asset and figure of the recipe that it names, or that one of those names (what hangs
 /// on it, falls on it, lies round it), of every model file the recipe reads, and of how much of it is asked for. Too much rather than too little:
 /// what is not in here would be answered from the shelf when it is another. A name is looked for in all that is said, wherever it stands.
-static ShelfKey made_as_said(Mem *m, const Ask *a, const Bytes is, const Text *own) {
-    Tolds all = {0};
+/// All that is said is 100 MB of a figure with sculpted parts, so it is let go as soon as the key is made.
+static ShelfKey made_as_said(const Ask *a, const Bytes is, const Text *own) {
+    Tolds all = {0}; Mem said, *m = &said;
+    mem_open(m);
     ShelfKey key = shelf_key(is.p, is.n);
     for (size_t i = 0; i < a->assets->n; i++) tell(m, &all, &a->assets->p[i].name, recipe_way_RAssetRecipe(), &a->assets->p[i]);
     for (size_t i = 0; i < a->figures->n; i++) if (!own || !recipe_alike(a->figures->p[i].name, *own)) tell(m, &all, &a->figures->p[i].name, recipe_way_RFigureRecipe(), &a->figures->p[i]);
@@ -273,9 +275,17 @@ static ShelfKey made_as_said(Mem *m, const Ask *a, const Bytes is, const Text *o
         for (size_t i = 0; i < all.n; i++) if (!all.p[i].in && names(in, &all.p[i])) { all.p[i].in = true; PUSH(m, look, (uint32_t)i); }
     }
     for (size_t i = 0; i < all.n; i++) if (all.p[i].in) key = shelf_key_with(&key, all.p[i].says.p, all.p[i].says.n);
+    mem_close(m);
     return files_key(&a->needs->files, key);
 }
-static ShelfKey made_of(Mem *m, const Ask *a, const RFigureRecipe *r) { Bytes is = {0}; recipe_say_whole(m, &is, recipe_way_RFigureRecipe(), r); return made_as_said(m, a, is, &r->name); }
+static ShelfKey made_of(const Ask *a, const RFigureRecipe *r) {
+    Mem said; Bytes is = {0};
+    mem_open(&said);
+    recipe_say_whole(&said, &is, recipe_way_RFigureRecipe(), r);
+    const ShelfKey key = made_as_said(a, is, &r->name);
+    mem_close(&said);
+    return key;
+}
 /// Of so much of it as is asked for; `made`: `made_of` it.
 static ShelfKey wanted_key(const ShelfKey *made, const FigWant *want) {
     const uint8_t still = want->still;
@@ -292,7 +302,7 @@ static ShelfKey body_key(Mem *m, const Ask *a, const RFigureRecipe *r) {
     if (r->done) { RFinish *d = NEW(m, RFinish, {0}); *d = *r->done; d->lods = (Reals){0}; d->tris = (RU32Opt){0}; b.done = d; }
     if (b.draft == DRAFT_MAY) b.draft = DRAFT_NO;                   // that is asked only of what comes after
     const uint8_t painted = r->texture != NULL;
-    const ShelfKey key = made_of(m, a, &b);
+    const ShelfKey key = made_of(a, &b);
     return shelf_key_with(&key, &painted, 1);
 }
 /// What `fill` writes, on the shelf.
@@ -316,14 +326,14 @@ static void keep(void *of, const RFigureRecipe *r, const char *kind, const uint8
 }
 /// Of what is no figure's own, as a fall of cloth: by its recipe.
 static bool had_said(void *of, Mem *m, const char *kind, Bytes is, Bytes *out) {
-    const Ask *a = of; const ShelfKey key = made_as_said(m, a, is, NULL);
+    const Ask *a = of; const ShelfKey key = made_as_said(a, is, NULL);
     return shelf_get(m, &a->needs->tool->shelf, kind, &key, out);
 }
 static void keep_said(void *of, const char *kind, Bytes is, double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what) {
     const Ask *a = of; Shelf *shelf = &a->needs->tool->shelf; Mem own;
     if ((make_now() - begun) * 1e3 < shelf->worth) return;
     mem_open(&own);
-    const ShelfKey key = made_as_said(&own, a, is, NULL);
+    const ShelfKey key = made_as_said(a, is, NULL);
     shelved(&own, shelf, kind, &key, fill, what);
     mem_close(&own);
 }
@@ -356,7 +366,7 @@ static bool found(MakeNeeds *needs, Mem *own, Mem *m, const RFigureRecipe *r, co
     const FigWant every = {0}; const Shelf *shelf = &needs->tool->shelf; Bytes said;
     if (fig_wants_all(r, want)) want = &every;
     const bool part = want->still || want->many;
-    ShelfKey made = made_of(own, &needs->cloth->a, r);
+    ShelfKey made = made_of(&needs->cloth->a, r);
     if (mark && mark->n) made = shelf_key_with(&made, mark->p, mark->n);
     *whole = wanted_key(&made, &every);
     *key = wanted_key(&made, want);
@@ -389,7 +399,7 @@ static bool mark_of(Mem *m, const Ask *a, const RFigureRecipe *r, Bytes *out) { 
 static bool alike_still(MakeNeeds *needs, Mem *own, const RFigureRecipe *r) {
     const FigWant still = {.still = true}, every = {0}; Bytes said;
     if (fig_wants_all(r, &still)) return true;
-    const ShelfKey made = made_of(own, &needs->cloth->a, r), whole = wanted_key(&made, &every);
+    const ShelfKey made = made_of(&needs->cloth->a, r), whole = wanted_key(&made, &every);
     return shelf_get(own, &needs->tool->shelf, "alike", &whole, &said) && said.n == 1 && said.p[0] & FIG_STILL;
 }
 bool make_figure_lies(MakeNeeds *needs, Mem *m, const RFigureRecipe *r, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade) {
