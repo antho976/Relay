@@ -245,7 +245,9 @@ Tree *duty_do_sight(Duty *a) {
         if (o.k.rel && made.body && made.body->name) of = duty_asset(o.k.made.r.recipe, made.body->name);
         return duty_answer(a, sight_traced(a->m, star_open(a->m, NULL), a->root, req, made.body, of, NULL, a->tool->threads));
     }
-    return duty_answer(a, sight_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), made.body, a->tool->threads));
+    Tree *v = duty_answer(a, sight_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), made.body, a->tool->threads));
+    if (v && !moved) duty_great(a, rel, v);
+    return v;
 }
 Tree *duty_do_match(Duty *a) {
     One o = {.k = {.a = a}};

@@ -4,6 +4,7 @@
 #include "ask/look.h"
 #include "mesh/bvh.h"
 #include "onlook/onlook.h"
+#include "probe/great.h"
 #include "review/bones.h"
 #include "review/cut.h"
 #include "review/model.h"
@@ -33,6 +34,7 @@ typedef struct {
     Bvh tree;
     SightFacts facts;
     Faults wrong;
+    ProbeGreats great;           // of those the few it cannot be looked at with, or that an engine will show (probe/great.c)
 } OnlookModel;
 enum { ONLOOK_MODELS = 2 };
 struct OnlookKept { pthread_mutex_t lock; OnlookModel of[ONLOOK_MODELS]; bool ready; SceneTables tables; };
@@ -50,6 +52,8 @@ OnlookModel *onlook_model(Onlook *o, const char *root, const char *path);
 static inline V3 onlook_out(const OnlookModel *a, V3 p) { return a->upright ? p : v3(p.c[0], p.c[2], -p.c[1]); }
 static inline V3 onlook_in(const OnlookModel *a, V3 p) { return a->upright ? p : v3(p.c[0], -p.c[2], p.c[1]); }
 const char *onlook_place(Mem *m, const OnlookModel *a, V3 p);
+/// Its great faults, into `a->great`.
+void onlook_great(Onlook *o, OnlookModel *a);
 
 // ---- stand.c
 /// Where a picture is taken from: all a camera has to have to stand there again. `wide`, `high`: of the picture it was made for; `part`: which piece of that is shown.

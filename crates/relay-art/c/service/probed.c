@@ -1,7 +1,7 @@
 // `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
 #include "check/spoilt.h"
-#include "probe/probe.h"
+#include "probe/great.h"
 #include "service/faults.h"
 #include "service/onto.h"
 #include <string.h>
@@ -292,6 +292,23 @@ Tree *duty_probed(Duty *a, const char *rel) {
     if (failed) jot_set(m, of, "failed", jot_whole(m, (int64_t)failed));
     if (moves) jot_set(m, v, "shape", of);
     return v;
+}
+/// What spoils a file's picture or an engine will show, beside a picture of it: `wrong`, at most three. Not what only its unpacked pictures tell, for that takes longer than the view: `look` has it.
+void duty_great(Duty *a, const char *rel, Tree *v) {
+    enum { GREAT = 3 };
+    Mem *m = a->m;
+    const size_t n = strlen(rel);
+    Bytes b;
+    ProbeFile f;
+    const char *p;
+    Tree *no = NULL;
+    if (n < 4 || strcasecmp(rel + n - 4, ".glb") || !v || jot_none(jot_get(v, "path")) || !jot_none(jot_get(v, "wrong"))) return;
+    // The view itself has said what stops it from being read.
+    if (!(p = service_inside(m, a->root, jot_t(rel), &no)) || service_read(m, p, false, &b) || probe_read(m, b.p, b.n, &f)) return;
+    const ProbeGreats g = probe_great(m, &f, NULL, a->tool->threads);
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < g.n && i < GREAT; i++) jot_push(m, l, jot_words(m, jot_t(jot_fmt(m, "%s: %s%s%s", g.p[i].check, g.p[i].placed ? probe_at(m, g.p[i].at) : "", g.p[i].placed ? " (z up): " : "", g.p[i].text))));
+    if (l->n) jot_set(m, v, "wrong", l);
 }
 bool duty_probe_found(Duty *a, const char *rel, Tree **out) {
     Mem *m = a->m;

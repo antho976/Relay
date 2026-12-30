@@ -274,3 +274,21 @@ bad:
     gone(to);
     return NULL;
 }
+void onlook_great(Onlook *o, OnlookModel *a) {
+    Mem own, *m = &own;
+    ProbeFile f;
+    LIST(const Picture *, Each);
+    Each each = {0};
+    if (a->upright) return;                             // an .fbx is not what c/probe reads
+    mem_open(m);
+    if (!probe_read(m, a->file.p, a->file.n, &f)) {
+        for (size_t i = 0; i < f.images.n; i++) {
+            const Picture *is = NULL;
+            uint8_t key[32];
+            if (f.images.p[i].p) { key_of(f.images.p[i].p, f.images.p[i].n, key); for (size_t k = 0; k < a->seen.n && !is; k++) if (!memcmp(a->seen.p[k].key, key, 32)) is = a->seen.p[k].is; }
+            PUSH(m, each, is);
+        }
+        a->great = probe_great(&a->mem, &f, each.n ? each.p : NULL, o->with->threads);
+    }
+    mem_close(m);
+}

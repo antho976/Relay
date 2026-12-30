@@ -775,7 +775,8 @@ void probe_worn(Mem *to, const ProbeFile *f, const ProbeForm *s, const Picture *
         for (int k = 0; k < PROBE_KINDS; k++) {
             const uint32_t at = mat->tex[k].image;
             if (at == PROBE_NONE) continue;
-            const Picture *p = pictures[at];
+            const Picture *p = pictures ? pictures[at] : NULL;
+            if (!pictures && AT(f->images, at).p) continue;
             if (p && p->px) { l.maps[k] = p; continue; }
             Picture got;
             const char *why = AT(f->images, at).why;
