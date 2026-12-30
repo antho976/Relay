@@ -78,6 +78,15 @@ typedef struct { FaceSide side; double inset, deep, bev; In in; } SetIn;
 typedef struct { uint32_t axis; Reals at; Maybe every; double w, deep; } Grooves;
 typedef struct { FaceSide side; double size, high, inset, share; uint64_t seed; In in; } Greeble;   // on `on`
 typedef struct { double r, grow; Maybe cell; bool has_tris; uint32_t tris; } Fuse;                  // of `many`
+// ---- moulded parts (edges.c, press.c)
+/// `out`, `cut`, `in`: how wide an outward edge, one a cut made and an inward one is rounded, 0 for not; `but`: ways whose faces keep sharp rims.
+typedef struct { double out, cut, in, sharp; uint32_t seg; bool boxed; D3 lo, hi; V3 but[6]; uint32_t n_but; } FormEdges;
+/// An outline pressed into a face or raised on it, `deep` (below 0: raised; 0: right through), its walls leaning `draft` degrees. `way`: the side it is seen from.
+/// `outline` and a place of two numbers are in the solid's own metres on the two axes that side does not look along; one of three (`near`) is a place on the solid.
+/// `seats`: `of` is set at each place of `on` instead, its z out of the face; only that is given back.
+typedef struct { D2s outline; D3s at; bool near, seats; V3 way; double deep, draft, turn; const char *name; } Press;
+typedef struct { double wall; V3 open; bool has_open; } FormHollow;
+typedef struct { double deg; V3 way; } FormLean;
 D2s form_gear(Mem *mem, uint32_t n, double m, bool inside);
 Flats form_holes(Mem *mem, const char *how, double w, double h, double cell, double wall, double rim);
 /// Turned in more steps than it was: what melts should not show the sides it had.
@@ -117,7 +126,8 @@ Shape letter_tubes(Mem *mem, Letters l, double r, double z);      // glass bent 
 // ---- a step of a solid (work.c)
 typedef enum {
     OP_COPIES, OP_SCATTER, OP_STUDS, OP_SWEEP, OP_ROPE, OP_CHAIN, OP_THREAD, OP_LATTICE, OP_FOLLOW, OP_WRAP, OP_PANEL, OP_GROOVES,
-    OP_GREEBLE, OP_FUSE, OP_HALVES, OP_REMESH, OP_MEND, OP_FIT, OP_TRIM, OP_FLAT, OP_OTHER, OP_KINDS
+    OP_GREEBLE, OP_FUSE, OP_HALVES, OP_REMESH, OP_MEND, OP_FIT, OP_TRIM, OP_FLAT,
+    OP_EDGES, OP_PRESS, OP_HOLLOW, OP_LEAN, OP_OTHER, OP_KINDS
 } OpIs;
 /// What another part makes: whatever it knows it by, the shapes it works on, and what is to be told of it.
 typedef struct { const void *what; Shapes on; bool keeps_uv, levels, fine; uint8_t level; uint32_t usual; } OpOther;     // `fine`, `usual`: as `Makers` asks
@@ -127,7 +137,7 @@ typedef struct {
     Shapes many;                            // copies, scatter, fuse
     union {
         Puts copies; Scatter scatter; Studs studs; Sweep sweep; Rope rope; Chain chain; Thread thread; Lattice lattice; Follow follow; Wrap wrap;
-        SetIn panel; Grooves grooves; Greeble greeble; Fuse fuse; Mend mend; Fit fit; Trim trim; OpOther other;
+        SetIn panel; Grooves grooves; Greeble greeble; Fuse fuse; Mend mend; Fit fit; Trim trim; FormEdges edges; Press press; FormHollow hollow; FormLean lean; OpOther other;
         struct { uint32_t axis; bool above; } halves;
         struct { double edge, sharp; } remesh;
     };

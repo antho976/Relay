@@ -29,8 +29,8 @@ Why model_work(Mem *mem, const Op *op, const ModelNeeds *needs, const Makers *by
     Shapes shapes = op->many;
     if ((op->is == OP_STUDS || op->is == OP_PANEL || op->is == OP_GROOVES || op->is == OP_GREEBLE) && !flat->clean) return "nothing here cuts flat outlines";
     if (op->is >= OP_KINDS) return "a step of no kind there is";
-    bool wants_of = op->is == OP_STUDS || (op->is >= OP_LATTICE && op->is <= OP_GROOVES) || (op->is >= OP_HALVES && op->is <= OP_FLAT);
-    bool wants_on = op->is == OP_SCATTER || op->is == OP_STUDS || op->is == OP_WRAP || op->is == OP_GREEBLE;
+    bool wants_of = op->is == OP_STUDS || (op->is >= OP_LATTICE && op->is <= OP_GROOVES) || (op->is >= OP_HALVES && op->is <= OP_LEAN);
+    bool wants_on = op->is == OP_SCATTER || op->is == OP_STUDS || op->is == OP_WRAP || op->is == OP_GREEBLE || (op->is == OP_PRESS && op->press.seats);
     if ((wants_of && !op->of) || (wants_on && !op->on)) return "a step with nothing to work on";
     if (op->is == OP_FUSE) { shapes = (Shapes){0}; for (size_t i = 0; i < op->many.n; i++) { Shape s = form_rounder(mem, &AT(op->many, i)); PUSH(mem, shapes, s); } }
     if (op->is == OP_COPIES || op->is == OP_SCATTER || op->is == OP_FUSE) why = meshes(mem, shapes.p, shapes.n, by, op->is == OP_SCATTER ? 1200 : 0, &many);
@@ -58,6 +58,10 @@ Why model_work(Mem *mem, const Op *op, const ModelNeeds *needs, const Makers *by
         case OP_MEND: return order_mend(mem, &of, &op->mend, threads, out);
         case OP_FIT: why = order_fit(mem, &of, &op->fit); *out = of; return why;
         case OP_TRIM: return order_trim(mem, &of, &op->trim, threads, out);
+        case OP_EDGES: return form_edges(mem, &op->edges, &of, threads, out);
+        case OP_PRESS: return form_press(mem, &op->press, wants_on ? &on : &of, wants_on ? &of : NULL, threads, out);
+        case OP_HOLLOW: return form_hollow(mem, &op->hollow, &of, threads, out);
+        case OP_LEAN: return form_lean(mem, &op->lean, &of, threads, out);
         case OP_OTHER: return needs && needs->other ? needs->other(needs->of, mem, op, by, out) : "nothing here makes such a step";
         case OP_KINDS: break;
     }
@@ -77,6 +81,7 @@ static bool step_keeps(const Op *op) {
         case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: return true;
         case OP_COPIES: case OP_SCATTER: for (size_t i = 0; i < op->many.n; i++) if (!own_uv(&AT(op->many, i))) return false; return true;
         case OP_STUDS: case OP_LATTICE: case OP_FOLLOW: case OP_WRAP: case OP_FIT: return op->of && own_uv(op->of);
+        case OP_PRESS: return op->press.seats && op->of && own_uv(op->of);
         case OP_OTHER: return op->other.keeps_uv;
         default: return false;
     }

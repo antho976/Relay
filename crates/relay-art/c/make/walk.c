@@ -80,6 +80,16 @@ static Shape model(const Walk *w, const ROp *o) {
         case R_OP_MEND: k.is = OP_MEND; OF(mend); k.mend = (Mend){o->mend.weld, o->mend.loose, o->mend.close}; break;
         case R_OP_FIT: k.is = OP_FIT; OF(fit); k.fit = (Fit){maybe(o->fit.size), maybe(o->fit.height), make_word(w->m, o->fit.pivot), make_word(w->m, o->fit.up)}; break;
         case R_OP_TRIM: k.is = OP_TRIM; OF(trim); k.trim = (Trim){{o->trim.band.c[0], o->trim.band.c[1]}, o->trim.along}; break;
+        case R_OP_EDGES: {
+            const REdges *s = &o->edges; const In b = box(s->within);
+            k.is = OP_EDGES; OF(edges); k.edges = (FormEdges){.out = s->r, .cut = s->cut, .in = s->inner, .sharp = s->sharp, .seg = s->seg, .boxed = b.is, .lo = b.lo, .hi = b.hi};
+            for (size_t i = 0; i < s->but.n && i < 6; i++) k.edges.but[k.edges.n_but++] = small(s->but.p[i]);
+            break;
+        }
+        case R_OP_PRESS: k.is = OP_PRESS; OF(press); k.press = (Press){.outline = o->press.outline, .at = o->press.at, .near = o->press.near, .way = o->press.way, .deep = o->press.deep, .draft = o->press.draft, .turn = o->press.turn, .name = o->press.deep < 0. ? "pad" : "pocket"}; break;
+        case R_OP_SEATS: k.is = OP_PRESS; OF(seats); ON(seats); k.press = (Press){.at = o->seats.at, .near = o->seats.near, .seats = true, .way = o->seats.way, .turn = o->seats.turn, .name = "screws"}; break;
+        case R_OP_HOLLOW: k.is = OP_HOLLOW; OF(hollow); k.hollow = (FormHollow){.wall = o->hollow.wall, .has_open = o->hollow.open.is, .open = o->hollow.open.is ? small(o->hollow.open.v) : v3(0.f, 0.f, 0.f)}; break;
+        case R_OP_LEAN: k.is = OP_LEAN; OF(lean); k.lean = (FormLean){o->lean.deg, o->lean.way}; break;
         case R_OP_FLAT: k.is = OP_FLAT; k.of = kept(w, &o->flat); break;
         default: {
             RSolid one = {.is = SOLID_MODEL, .model = (ROp *)(uintptr_t)o}; RShape me = {.is = R_SHAPE_SOLID, .solid = &one};

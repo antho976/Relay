@@ -5,6 +5,7 @@
 
 #define TAU 6.28318530717958647692528676655900577
 #define PI_ 3.14159265358979323846264338327950288
+static D2 d2(double x, double y) { return (D2){{x, y}}; }
 static Mem *mem(Star *s) { return store(s)->m; }
 static double radians(double x) { return x * (PI_ / 180.); }
 static double degrees(double x) { return x * (180. / PI_); }
@@ -247,6 +248,132 @@ Val call_on_scatter(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "scatter", 1, "on", "n", "density", "gap", "by", "seed", "align", "turn", "lean", "scale", "sink", "slope", "overlap");
     return scattered(&b, only(s, me(self)));
+}
+/// One side alone, for what is done to one face.
+static V3 one_side(Bound *b, const char *usual) {
+    const RSide o = side_of(b, usual);
+    if (o.is != SIDE_WAY) star_fail(b->s, "%s is one side: \"top\" \"bottom\" \"front\" \"back\" \"x\" \"-x\", or a way", call_what(b, "side"));
+    return o.way;
+}
+/// Where on a side: (a, b) on its own two axes, (x, y, z) on the solid, or a list of either; nothing: its middle.
+static D3s spots_on(Bound *b, bool *near) {
+    Star *s = b->s; D3s o = {0}; const Val v = got(b, "at"), *p; size_t n = 0; double x[3];
+    if (!given(v)) return o;
+    if (call_tried(s, v, x, 2)) { ADD(o, d3(x[0], x[1], 0.)); return o; }
+    if (call_tried(s, v, x, 3)) { ADD(o, d3(x[0], x[1], x[2])); *near = true; return o; }
+    if (!star_a_list(s, v, call_what(b, "at"), &p, &n)) return o;
+    size_t flat = 0;
+    for (size_t i = 0; i < n && !BAD; i++) {
+        if (call_tried(s, p[i], x, 2)) { flat++; ADD(o, d3(x[0], x[1], 0.)); } else { const D3 q = vec3(s, p[i], call_what(b, "at")); ADD(o, q); }
+    }
+    if (!BAD && (!n || (flat && flat != n))) star_fail(s, "%s is places of two numbers each, on the side's own axes, or of three each, on the solid", call_what(b, "at"));
+    if (n > 400) star_fail(s, "%s has %i places; 400 at most", call_what(b, "at"), (int64_t)n);
+    *near = !flat;
+    for (size_t i = 0; i < o.n; i++) if (!(fabs(o.p[i].c[0]) + fabs(o.p[i].c[1]) + fabs(o.p[i].c[2]) < 1e6)) star_fail(s, "%s has a place that is no number", call_what(b, "at"));
+    return o;
+}
+/// A number: how wide a round one is; (wide, high); (wide, high, corner radius); or an outline.
+static D2s stamp(Bound *b) {
+    Star *s = b->s; const Val v = got(b, "shape"); const char *what = call_what(b, "shape"); D2s o = {0}; double x[3] = {0};
+    if (numeric(v)) {
+        const double d = num(s, v, what);
+        if (!(d > 0. && d < 1e4)) star_fail(s, "%s should be above zero, is %g", what, d);
+        for (int i = 0; i < 24; i++) ADD(o, d2(cos(TAU * i / 24.) * d / 2., sin(TAU * i / 24.) * d / 2.));
+        return o;
+    }
+    if (call_tried(s, v, x, 3) || call_tried(s, v, x, 2)) {
+        if (!call_tried(s, v, x, 3)) x[2] = 0.;
+        if (!(x[0] > 0. && x[1] > 0. && x[0] < 1e4 && x[1] < 1e4)) { star_fail(s, "%s is (wide, high), both above zero", what); return o; }
+        x[2] = within(x[2], 0., least(x[0], x[1]) / 2. * .999);
+        if (x[2] > 0.) return call_rr(s, x[0], x[1], x[2], 5, 0., 0.);
+        ADD(o, d2(-x[0] / 2., -x[1] / 2.)); ADD(o, d2(x[0] / 2., -x[1] / 2.)); ADD(o, d2(x[0] / 2., x[1] / 2.)); ADD(o, d2(-x[0] / 2., x[1] / 2.));
+        return o;
+    }
+    o = call_points2(s, v, what);
+    if (o.n < 3) star_fail(s, "%s is a number for a round one, (wide, high), (wide, high, corner radius), or an outline of three points or more", what);
+    for (size_t i = 0; i < o.n; i++) if (!(fabs(o.p[i].c[0]) + fabs(o.p[i].c[1]) < 1e4)) { star_fail(s, "%s has a point that is no number", what); break; }
+    return o;
+}
+static double leaning(Bound *b, const char *n, double usual) {
+    const double d = real(b, n, usual);
+    if (!(d >= -60. && d <= 60.)) star_fail(b->s, "%s is degrees from -60 to 60, is %g", call_what(b, n), d);
+    return d;
+}
+static Val pressed(Bound *b, Val self, double deep) {
+    RPress o = {.of = me(self), .outline = stamp(b), .deep = deep};
+    o.at = spots_on(b, &o.near); o.way = one_side(b, "front"); o.turn = real(b, "turn", 0.); o.draft = leaning(b, "draft", 0.);
+    return call_model(b->s, (ROp){.is = OP_PRESS, .press = o});
+}
+Val call_on_pocket(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "pocket", 1, "shape", "deep", "at", "side", "turn", "draft");
+    const RRealOpt deep = call_maybe(&b, "deep");
+    return pressed(&b, self, deep.is ? deep.v : 0.);
+}
+Val call_on_pad(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "pad", 2, "shape", "high", "at", "side", "turn", "draft");
+    return pressed(&b, self, -call_above(&b, "high", .002));
+}
+/// The body with a seat turned out for each, and the screws that lie in them.
+Val call_on_screws(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "screws", 2, "at", "r", "side", "how", "turn");
+    const double r = call_above(&b, "r", .003), turn = real(&b, "turn", 20.); bool near = false; const D3s at = spots_on(&b, &near); const V3 way = one_side(&b, "front");
+    const Text how = ONE_OF(&b, "how", "hex", "hex", "cross", "slot");
+    if (BAD) return WRONG_;
+    if (!at.n) STOP("screws() `at` is where each lies, such as [(-.02, .03), (.02, .03)]");
+    RPress seat = {.of = me(self), .at = at, .near = near, .way = way, .deep = r * .5, .draft = 45.};
+    for (int i = 0; i < 24; i++) ADD(seat.outline, d2(cos(TAU * i / 24.) * r * 1.05, sin(TAU * i / 24.) * r * 1.05));
+    // Its head lies a little under the face, a hair narrower than its seat, its foot in the solid.
+    RShape head = LATHE(24, {{0., r * -.56}}, {{r * .5, r * -.56}}, {{r * .97, r * -.1}}, {{r * .93, r * -.06}}, {{0., r * -.06}}), tool;
+    if (recipe_is(how, "hex")) tool = LATHE(6, {{0., r * -.38}}, {{r * .5, r * -.38}}, {{r * .5, r * .2}}, {{0., r * .2}});
+    else {
+        tool = moved(s, (RShape){.is = SHAPE_BOX, .box = {d3(recipe_is(how, "slot") ? r * 2.2 : r * 1.2, r * .24, r * .6), 0., 1}}, xf_move(d3(0., 0., 0.)));
+        if (recipe_is(how, "cross")) tool = mixed(s, tool, "join", (RShape){.is = SHAPE_BOX, .box = {d3(r * .24, r * 1.2, r * .6), 0., 1}});
+    }
+    head = mixed(s, head, "cut", tool);
+    const Val body = call_model(s, (ROp){.is = OP_PRESS, .press = seat}), heads = call_model(s, (ROp){.is = OP_SEATS, .seats = {.of = head, .on = me(self), .at = at, .near = near, .way = way, .turn = turn}});
+    if (BAD) return WRONG_;
+    return star_tuple(s, (const Val[]){body, heads}, 2);
+}
+Val call_on_edges(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "edges", 0, "r", "cut", "inner", "but", "seg", "sharp", "within");
+    REdges o = {.of = me(self), .r = real(&b, "r", .002)};
+    o.cut = real(&b, "cut", o.r); o.inner = real(&b, "inner", 0.); o.seg = count(&b, "seg", 2, 1); o.sharp = real(&b, "sharp", 35.); o.within = within_of(&b);
+    if (o.seg > 8) o.seg = 8;
+    if (!(o.r >= 0. && o.cut >= 0. && o.inner >= 0. && o.r + o.cut + o.inner > 0. && o.r + o.cut + o.inner < 1e4)) star_fail(s, "edges() `r`, `cut` and `inner` are widths in metres, 0 to leave such edges sharp, and one of them above it");
+    if (!(o.sharp >= 5. && o.sharp < 180.)) star_fail(s, "%s is the least turn that is an edge, 5 to 180 degrees, is %g", call_what(&b, "sharp"), o.sharp);
+    if (has(&b, "but")) {
+        const Val v = got(&b, "but"), *p = &v; size_t n = 1;
+        if (!is_text(v) && !star_a_list(s, v, call_what(&b, "but"), &p, &n)) return WRONG_;
+        if (n > 6) STOP("edges() `but` is six sides at most");
+        for (size_t i = 0; i < n; i++) {
+            static const char *const NAMES[] = {"top", "bottom", "front", "back", "x", "-x", "y", "-y", "z", "-z"};
+            static const double WAYS[10][3] = {{0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            size_t k = 0;
+            if (is_text(p[i])) while (k < COUNT(NAMES) && !recipe_is(said(p[i]), NAMES[k])) k++; else k = COUNT(NAMES);
+            if (k == COUNT(NAMES)) STOP("edges() `but` is sides whose rims stay sharp, of %t", call_listed(s, NAMES, COUNT(NAMES)));
+            ADD(o.but, d3(WAYS[k][0], WAYS[k][1], WAYS[k][2]));
+        }
+    }
+    return call_model(s, (ROp){.is = OP_EDGES, .edges = o});
+}
+Val call_on_hollow(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "hollow", 1, "wall", "open");
+    ROpHollow o = {.of = me(self), .wall = call_above(&b, "wall", .002)};
+    static const char *const NAMES[] = {"top", "bottom", "front", "back", "x", "-x", "shut"};
+    static const double WAYS[6][3] = {{0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, 1, 0}, {1, 0, 0}, {-1, 0, 0}};
+    const Text t = call_one_of(&b, "open", "top", NAMES, COUNT(NAMES));
+    for (size_t i = 0; i < 6; i++) if (recipe_is(t, NAMES[i])) o.open = (RD3Opt){true, d3(WAYS[i][0], WAYS[i][1], WAYS[i][2])};
+    return call_model(s, (ROp){.is = OP_HOLLOW, .hollow = o});
+}
+Val call_on_draft(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "draft", 1, "deg", "side");
+    return call_model(s, (ROp){.is = OP_LEAN, .lean = {me(self), leaning(&b, "deg", 2.), one_side(&b, "front")}});
 }
 Val call_on_rivets(CALL_ARGS) {
     UNUSED_;

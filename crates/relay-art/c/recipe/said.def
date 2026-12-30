@@ -3442,6 +3442,45 @@ STRUCT(RGrooves, "Grooves",
     F(double, w, 0)
     F(double, deep, 0))
 
+// The edges of a closed solid rounded: outward ones, those a cut made, inward ones; none round a face that looks one of the ways of `but`.
+STRUCT(REdges, "Edges",
+    F(RShape, of, 0)
+    F(double, r, 0)
+    F(double, cut, 0)
+    F(double, inner, 0)
+    F(D3s, but, 0)
+    F(uint32_t, seg, 0)
+    F(double, sharp, 0)
+    F(RD32Opt, within, 0))
+
+// An outline pressed into a face or raised on it (`deep` below 0; 0: right through), at places on the two axes `way` does not look along, or on the solid (`near`).
+STRUCT(RPress, "Press",
+    F(RShape, of, 0)
+    F(D2s, outline, 0)
+    F(D3s, at, 0)
+    F(bool, near, 0)
+    F(V3, way, 0)
+    F(double, deep, 0)
+    F(double, draft, 0)
+    F(double, turn, 0))
+
+// One solid set at places of another's faces, its z out of them.
+STRUCT(RSeats, "Seats",
+    F(RShape, of, 0)
+    F(RShape, on, 0)
+    F(D3s, at, 0)
+    F(bool, near, 0)
+    F(V3, way, 0)
+    F(double, turn, 0))
+FIELDS(ROpHollow,
+    F(RShape, of, 0)
+    F(double, wall, 0)
+    F(RD3Opt, open, 0))
+FIELDS(ROpLean,
+    F(RShape, of, 0)
+    F(double, deg, 0)
+    F(V3, way, 0))
+
 // Small parts set over flat faces: plates, vents, ports and pipes that look as if they did something.
 STRUCT(RGreeble, "Greeble",
     F(RShape, on, 0)
@@ -4277,7 +4316,12 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_CLAY, "Clay", RClay, clay)
     V(OP_FORM, "Form", RForm, form)
     V(OP_SERPENT, "Serpent", RSerpentPiece, serpent)
-    V(OP_FISH, "Fish", RFishPiece, fish))
+    V(OP_FISH, "Fish", RFishPiece, fish)
+    V(OP_EDGES, "Edges", REdges, edges)
+    V(OP_PRESS, "Press", RPress, press)
+    V(OP_SEATS, "Seats", RSeats, seats)
+    V(OP_HOLLOW, "Hollow", ROpHollow, hollow)
+    V(OP_LEAN, "Lean", ROpLean, lean))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

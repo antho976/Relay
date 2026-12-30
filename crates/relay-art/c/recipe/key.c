@@ -22,6 +22,11 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
         case OP_FUSE: every(m, &o->fuse.of, out); break;
         case OP_HALVES: recipe_files(m, &o->halves.of, out); break;
         case OP_REMESH: recipe_files(m, &o->remesh.of, out); break;
+        case OP_EDGES: recipe_files(m, &o->edges.of, out); break;
+        case OP_PRESS: recipe_files(m, &o->press.of, out); break;
+        case OP_SEATS: recipe_files(m, &o->seats.of, out); recipe_files(m, &o->seats.on, out); break;
+        case OP_HOLLOW: recipe_files(m, &o->hollow.of, out); break;
+        case OP_LEAN: recipe_files(m, &o->lean.of, out); break;
         case OP_FLAT: recipe_files(m, &o->flat, out); break;
         case OP_MEND: recipe_files(m, &o->mend.of, out); break;
         case OP_FIT: recipe_files(m, &o->fit.of, out); break;

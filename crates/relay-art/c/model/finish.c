@@ -7,6 +7,8 @@
 
 /// Weighted normals at weight 60: within a fan, faces by their area, each area that differs counting this much less than the one before.
 static const float STRENGTH = 60.f / 50.f;
+/// And a flat face between rounded edges ("even", model/edges.c) this much more than the strips beside it: it keeps its own way up to its rim.
+static const float EVEN = 64.f;
 /// Point layers a maker may have its own red, green or blue in: they go where wear, dirt and the part's number would.
 static const char *const OWN[3] = {"mark:own_r", "mark:own_g", "mark:own_b"};
 static const char GRIME[] = "mark:grime";
@@ -28,7 +30,7 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     float least_ = cosf((float)turned_deg64(sharp));
     // Soft: thinned from a sculpted body, smooth all over; of two kinds, as a sheet's sides (1) and its rim (2), there is an edge
     // between them still. Hard: a crystal's sides, each flat however little it turns from the next.
-    const Floats *soft = f32s(m, "soft");
+    const Floats *soft = f32s(m, "soft"), *even = f32s(m, "even");
 #define SOFT(f) (soft && (f) < soft->n && AT(*soft, f) > 0.5f)
 #define HARD(f) (soft && (f) < soft->n && AT(*soft, f) < -0.5f)
     // Corners joined across smooth edges share one normal; faces in one plane are one face to it, however a cut left them split.
@@ -77,6 +79,7 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
         for (size_t k = 0; k < order.n; k++) {
             uint32_t f = AT(order, k).v;
             float a = AT(large, f);
+            if (even && f < even->n && AT(*even, f) > .5f) a *= EVEN;
             if (!isnan(prev) && fabsf(a - prev) > prev * 1e-4f) weight /= STRENGTH;
             prev = a;
             sum = add(sum, mul(unit(AT(*face_n, f)), a * weight));
@@ -319,7 +322,7 @@ Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *don
     Floats dirt = done->ao > 0. ? shut_in(&own, &tri, &vn, (float)done->ao, kept, threads) : zeroes(&own, tri.at.n);
     Data colour = {.kind = OF_RGBA8, .rgba = colours(&own, &tri, &dirt)};
     size_t many = 0;
-    for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft")) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
+    for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft") && strcmp(AT(tri.layers, i).name, "even")) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
     tri.layers.n = many;
     if (!mesh_set(mem, &tri, "color", BY_CORNER, &colour)) give_up("a colour for each corner that is not");
     // Leaves and twigs, which sway, stop nobody: only what stands still does.

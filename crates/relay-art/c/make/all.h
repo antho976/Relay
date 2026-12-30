@@ -12,6 +12,7 @@
 #define OP_CHAIN R_OP_CHAIN
 #define OP_CLAY R_OP_CLAY
 #define OP_COPIES R_OP_COPIES
+#define OP_EDGES R_OP_EDGES
 #define OP_FASTEN R_OP_FASTEN
 #define OP_FIT R_OP_FIT
 #define OP_FLAT R_OP_FLAT
@@ -23,13 +24,17 @@
 #define OP_GROWN R_OP_GROWN
 #define OP_HALVES R_OP_HALVES
 #define OP_HAT R_OP_HAT
+#define OP_HOLLOW R_OP_HOLLOW
 #define OP_SADDLE R_OP_SADDLE
 #define OP_LATTICE R_OP_LATTICE
+#define OP_LEAN R_OP_LEAN
 #define OP_MEND R_OP_MEND
 #define OP_PANEL R_OP_PANEL
+#define OP_PRESS R_OP_PRESS
 #define OP_REMESH R_OP_REMESH
 #define OP_ROPE R_OP_ROPE
 #define OP_SCATTER R_OP_SCATTER
+#define OP_SEATS R_OP_SEATS
 #define OP_STUDS R_OP_STUDS
 #define OP_SWEEP R_OP_SWEEP
 #define OP_THREAD R_OP_THREAD
@@ -70,6 +75,7 @@
 #undef OP_CHAIN
 #undef OP_CLAY
 #undef OP_COPIES
+#undef OP_EDGES
 #undef OP_FASTEN
 #undef OP_FIT
 #undef OP_FLAT
@@ -81,13 +87,17 @@
 #undef OP_GROWN
 #undef OP_HALVES
 #undef OP_HAT
+#undef OP_HOLLOW
 #undef OP_SADDLE
 #undef OP_LATTICE
+#undef OP_LEAN
 #undef OP_MEND
 #undef OP_PANEL
+#undef OP_PRESS
 #undef OP_REMESH
 #undef OP_ROPE
 #undef OP_SCATTER
+#undef OP_SEATS
 #undef OP_STUDS
 #undef OP_SWEEP
 #undef OP_THREAD

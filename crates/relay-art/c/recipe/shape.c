@@ -119,6 +119,7 @@ static bool keeps(const ROp *o) {
         case OP_COPIES: return all_kept(&o->copies.of);
         case OP_SCATTER: return all_kept(&o->scatter.of);
         case OP_STUDS: return kept(&o->studs.of);
+        case OP_SEATS: return kept(&o->seats.of);
         case OP_LATTICE: return kept(&o->lattice.of);
         case OP_FOLLOW: return kept(&o->follow.of);
         case OP_WRAP: return kept(&o->wrap.of);
