@@ -174,6 +174,16 @@ static void said(void) {
           // By the lid or what grows on it.
           float on = 0.f; for (int k = 0; k < HANGS; k++) { size_t q = h.p[v].c[k].bone; while (h.p[v].c[k].by > 0.f && q != NO_BONE && strcmp(b.joints.p[q].name, "lid")) q = b.joints.p[q].parent; if (h.p[v].c[k].by > 0.f && q != NO_BONE) on += h.p[v].c[k].by; }
           if (pan.at.p[v].c[2] > 0.31f ? on < 0.95f : on > 0.05f) { SAY("a point at (%.2f, %.2f, %.3f): %.2f of it goes with the lid", (double)pan.at.p[v].c[0], (double)pan.at.p[v].c[1], (double)pan.at.p[v].c[2], (double)on); } } }
+    // Stiff pieces one on another, and the last said to be a limb of its own: it goes with that limb, and those before it, whose row that was, do not.
+    { Mesh post = {0}; const V3 lid[] = {{{0.f, 0.65f, 1.1f}}, {{0.f, 0.85f, 1.1f}}, {{0.f, 1.05f, 1.1f}}}; Mesh *o = &post;
+      TUBE(o, 0.1f, v3(0.f, 0.f, 0.f), v3(0.f, 0.f, 0.5f)); TUBE(o, 0.05f, v3(0.f, 0.f, 0.5f), v3(0.f, 0.f, 0.66f)); TUBE(o, 0.05f, v3(0.f, 0.05f, 0.62f), v3(0.f, 0.6f, 0.62f));
+      TUBE(o, 0.05f, v3(0.f, 0.6f, 0.62f), v3(0.f, 0.6f, 1.1f)); TUBE(o, 0.05f, v3(0.f, -0.05f, 0.62f), v3(0.f, -0.7f, 0.62f)); TUBE(o, 0.05f, v3(0.f, 0.6f, 1.1f), v3(0.f, 1.1f, 1.1f));
+      const size_t each = post.at.n / 6;
+      what = "stiff, and a limb of its own"; ask = (BonesAsk){.parts = true}; PUSH(m, ask.said, word(m, "lid", 3, lid));
+      if (find(what, m, &post, &ask, 2, &b, &h)) for (size_t i = 0; i < 6; i++) {
+          const char *with = AT(b.joints, h.p[i * each].c[0].bone).name;
+          if (strstr(with, "_tip") || !strncmp(with, "lid", 3) != (i == 5) || (!i && strcmp(with, "body"))) SAY("piece %zu goes with %s", i, with);
+      } }
     ask = (BonesAsk){0}; PUSH(m, ask.said, word(m, "knee", 1, off)); refused("a joint far off", m, &x, &ask, "outside");
     ask = (BonesAsk){0}; PUSH(m, ask.drop, "wing"); refused("a limb that is none", m, &x, &ask, "wing");
     ask = (BonesAsk){0}; PUSH(m, ask.many, ((BonesMany){"wing", 2})); refused("bones of a limb that is none", m, &x, &ask, "wing");

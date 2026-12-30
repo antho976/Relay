@@ -82,15 +82,26 @@ static void naming(Bound *b, REditStep *o) {
     if (!o->name.n || o->name.n > 60 || memchr(o->name.p, '.', o->name.n) || memchr(o->name.p, 0, o->name.n)) star_fail(s, "%s is a word of its own, without a dot: \"neck\", then \"neck.side\" and \"neck.rim\" are of it; not %q", call_what(b, "name"), o->name);
     for (size_t i = 0; i < COUNT(TAKEN) && !BAD; i++) if (recipe_is(o->name, TAKEN[i])) star_fail(s, "%s: %q chooses by itself already; another word", call_what(b, "name"), o->name);
 }
+/// The steps there were and one more. An edit is written as a chain of calls, each of which gives the whole of it: as long as nobody else went on from the
+/// same place they are one list, whose next place is free while its step has no name; or two thousand steps were two gigabytes.
+static void longer(Star *s, const REditSteps *was, REditStep o, REditSteps *out) {
+    *out = *was;
+    if (was->n == was->cap || was->p[was->n].is.n) {
+        *out = (REditSteps){0};
+        LONG(*out, was->n < 4 ? 8 : was->n * 2);
+        FILL(*out, (REditStep){0});
+        copy(out->p, was->p, was->n * sizeof *was->p);
+        out->n = was->n; out->cap = was->n < 4 ? 8 : was->n * 2;
+    }
+    out->p[out->n++] = o;
+}
 static Val step(Bound *b, Val self, const char *is, REditStep o) {
     Star *s = b->s;
     if (BAD) return WRONG_;
     const REdit *was = edit(self); REdit now = {.of = was->of};
     if (was->steps.n >= 2000) STOP("over %i steps in one edit: put bodies together with add()", (int64_t)2000);
-    LONG(now.steps, was->steps.n);
-    copy(now.steps.p, was->steps.p, was->steps.n * sizeof *was->steps.p);
     o.is = recipe_words(is); o.line = here(s).line;
-    ADD(now.steps, o);
+    longer(s, &was->steps, o, &now.steps);
     return edited(s, now);
 }
 static uint32_t few(Bound *b, const char *n, uint32_t usual, uint32_t most_) { const uint32_t k = count(b, n, usual, 1); if (k > most_) star_fail(b->s, "%s is up to %i, not %i", call_what(b, n), (int64_t)most_, (int64_t)k); return k; }
@@ -170,6 +181,7 @@ CALL(do_loop) {
         for (uint32_t i = 1; i <= n; i++) ADD(o.at, (double)i / (double)(n + 1));
     }
     for (size_t i = 0; i < o.at.n && !BAD; i++) if (!(o.at.p[i] > 0. && o.at.p[i] < 1.)) star_fail(s, "loop() `at` is how far along the edge it crosses, between 0 and 1, not %g; slice(at=) cuts at a height in metres", o.at.p[i]);
+    if (o.at.n > 400) star_fail(s, "loop() `at` is up to %i places, not %i", (int64_t)400, (int64_t)o.at.n);
     if (!has(&b, "what") && !has(&b, "near")) star_fail(s, "loop() needs an edge that it goes through: near=(x, y, z), or a name");
     naming(&b, &o);
     return step(&b, self, "loop", o);

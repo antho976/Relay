@@ -106,7 +106,7 @@ typedef struct { size_t joint, bone, rival; Flags side; } Half;
 LIST(Half, Halves);
 
 typedef struct { const Figure *f; Flags stiff, cloth; Shareds shared; Halves halves; Hangs out; } Sharing;
-enum { INNER = 1, OUTER = 2, ROOM = 96 };
+enum { INNER = 1, OUTER = 2 };
 static float sum_of(const Share *w, size_t n, Flags side, uint8_t which) {
     float s = -0.f;
     for (size_t i = 0; i < n; i++) if (AT(side, w[i].bone) & which) s += w[i].by;
@@ -115,11 +115,17 @@ static float sum_of(const Share *w, size_t n, Flags side, uint8_t which) {
 static size_t find_of(const Share *w, size_t n, size_t bone) { for (size_t i = 0; i < n; i++) if (w[i].bone == bone) return i; return NO_BONE; }
 static void share_some(void *of, size_t from, size_t to) {
     Sharing *s = of;
+    Mem own;
+    mem_open(&own);
+    // A joint of any body there is may have its half: each adds one, and so does each bone that is shared out.
+    Shares room = {0};
+    Floats fair = {0};
+    SIZED(&own, room, HANGS + s->shared.n + s->halves.n + 1);
+    SIZED(&own, fair, s->halves.n);
+    Share *const w = room.p;
     for (size_t v = from; v < to; v++) {
         const Hang *h = &s->f->skin.p[v];
         if (AT(s->stiff, v)) { s->out.p[v] = *h; continue; }
-        Share w[ROOM];
-        float fair[ROOM];
         size_t n = 0;
         for (int k = 0; k < HANGS; k++) if (h->c[k].by > 0.f) w[n++] = h->c[k];
         size_t many = AT(s->cloth, v) ? HANGS : n > 4 ? n : 4;
@@ -135,23 +141,23 @@ static void share_some(void *of, size_t from, size_t to) {
             if (k > l->nodes.n - 2) k = l->nodes.n - 2;
             Node a = AT(l->nodes, k), b = AT(l->nodes, k + 1);
             float x = (t - a.at) / (b.at - a.at);
-            SPOT(w, n) = (Share){(uint16_t)a.bone, all * (1.f - x)}; n++;
-            SPOT(w, n) = (Share){(uint16_t)b.bone, all * x}; n++;
+            AT(room, n) = (Share){(uint16_t)a.bone, all * (1.f - x)}; n++;
+            AT(room, n) = (Share){(uint16_t)b.bone, all * x}; n++;
         }
         // What both legs' cloth or skin shares of the hips at the fork is parted between the two: given to the one first, the other's would turn
         // whole beside a half, and the fork tears.
         for (size_t i = 0; i < s->halves.n; i++) {
             const Half *o = &s->halves.p[i];
-            if (o->rival == NO_BONE) { SPOT(fair, i) = 3.40282347e+38f; continue; }
+            if (o->rival == NO_BONE) { AT(fair, i) = 3.40282347e+38f; continue; }
             float a = sum_of(w, n, o->side, INNER), b = sum_of(w, n, AT(s->halves, o->rival).side, INNER);
-            SPOT(fair, i) = sum_of(w, n, o->side, OUTER) * a / mostf(a + b, 1e-9f);
+            AT(fair, i) = sum_of(w, n, o->side, OUTER) * a / mostf(a + b, 1e-9f);
         }
         for (size_t i = 0; i < s->halves.n; i++) {
             const Half *o = &s->halves.p[i];
-            float inner = sum_of(w, n, o->side, INNER), outer = sum_of(w, n, o->side, OUTER), by = leastf(leastf(inner, outer), fair[i]);
+            float inner = sum_of(w, n, o->side, INNER), outer = sum_of(w, n, o->side, OUTER), by = leastf(leastf(inner, outer), AT(fair, i));
             if (by < 0.004f) continue;
             for (size_t k = 0; k < n; k++) { uint8_t is = AT(o->side, w[k].bone); w[k].by *= is & INNER ? 1.f - by / inner : is & OUTER ? 1.f - by / outer : 1.f; }
-            SPOT(w, n) = (Share){(uint16_t)o->bone, 2.f * by};
+            AT(room, n) = (Share){(uint16_t)o->bone, 2.f * by};
             n++;
         }
         // At the fork skin is split into six: a thigh's two go to the one by the hip there, the more the more of the other leg there is. Cut to
@@ -174,8 +180,9 @@ static void share_some(void *of, size_t from, size_t to) {
                 if (k == 2) { float x = w[own[1]].by * part; w[own[0]].by += x; w[own[1]].by -= x; }
             }
         }
-        s->out.p[v] = rig_hang_on((Shares){w, n, ROOM}, many);
+        s->out.p[v] = rig_hang_on((Shares){w, n, room.cap}, many);
     }
+    mem_close(&own);
 }
 
 typedef struct { Mem *m; Figure *f; const char *side; } Boner;

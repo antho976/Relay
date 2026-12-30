@@ -52,8 +52,8 @@ static Why rim_of(Edit *w, const EditNet *n, const EditChoice *what, const char 
 static D3 share_of(const EditMesh *e, const Ids *rim, const Reals *run, double t) {
     const size_t n = rim->n;
     t -= floor(t);
-    size_t i = 0;
-    while (i + 1 < n && AT(*run, i + 1) <= t) i++;
+    size_t i = 0, end = n - 1;
+    while (i < end) { const size_t k = (i + end) / 2; if (AT(*run, k + 1) <= t) i = k + 1; else end = k; }
     const double a = AT(*run, i), b = i + 1 < n ? AT(*run, i + 1) : 1.;
     return dbetween(AT(e->at, rim->p[i]), AT(e->at, rim->p[(i + 1) % n]), b > a ? (t - a) / (b - a) : 0.);
 }
@@ -110,17 +110,23 @@ Why edit_bridge(Edit *w) {
     const D3 axis = dlen(k) > 1e-9 ? dway(k) : ({ const D3 over = dsub(b.mid, a.mid); const D3 x = dcross(a.way, over); dlen(x) > 1e-9 ? dway(x) : frame_upright(a.way); });
     size_t best = 0;
     double least_ = INFINITY;
-    for (size_t o = 0; o < other.n; o++) {
+    // Of a rim of very many points every so many of its turns, and then each of those round the best of them. What one turn needs goes after it.
+    const size_t by = other.n > 400 ? other.n / 200 : 1, tries = (other.n + by - 1) / by, more = by > 1 ? 2 * by - 1 : 0;
+    for (size_t i = 0, coarse = 0; i < tries + more; i++) {
+        if (i == tries) coarse = best;
+        const size_t o = i < tries ? i * by : (coarse + other.n - by + 1 + i - tries) % other.n;
+        Mem own;
         Ids l = {0};
-        for (size_t i = 0; i < other.n; i++) PUSH(w->own, l, other.p[(i + o) % other.n]);
-        const Reals rl = runs_of(w->own, e, &l);
+        mem_open(&own);
+        for (size_t k = 0; k < other.n; k++) PUSH(&own, l, other.p[(k + o) % other.n]);
+        const Reals rl = runs_of(&own, e, &l);
         double sum = 0.;
-        for (size_t i = 0; i < a.at.n; i++) {
-            const D3 p = dsub(AT(e->at, a.at.p[i]), a.mid), q = frame_turned(dsub(share_of(e, &l, &rl, a.at.n == other.n ? AT(rl, i) : ra.p[i]), b.mid), axis, turn);
+        for (size_t k = 0; k < a.at.n; k++) {
+            const D3 p = dsub(AT(e->at, a.at.p[k]), a.mid), q = frame_turned(dsub(share_of(e, &l, &rl, a.at.n == other.n ? AT(rl, k) : ra.p[k]), b.mid), axis, turn);
             sum += ddot(dsub(p, q), dsub(p, q));
         }
+        mem_close(&own);
         if (sum < least_ - 1e-9 * least_ || !isfinite(least_)) { least_ = sum; best = o; }
-        if (other.n > 400 && a.at.n > 400 && o > 400) break;
     }
     const size_t m = other.n;
     best = (best + (size_t)(((int64_t)s->twist % (int64_t)m) + (int64_t)m)) % m;

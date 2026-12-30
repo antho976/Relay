@@ -399,7 +399,8 @@ LookMats look_of(const LookKit *k, const Look *look, const char *const *names, s
 
 // ---- what an ask says, over it
 static void set(float *t, MaybeF v) { if (v.is) *t = v.x; }
-static float usual_of(const Picture *p, int k) { double sum = 0.; for (size_t i = 0; i < p->wide * p->high; i++) sum += p->px[i].c[k]; return (float)(sum / (double)(p->wide * p->high) / 255.); }
+/// `p` may be held tight, and has no pixels of its own then.
+static float usual_of(const Picture *p, int k) { double sum = 0.; for (size_t i = 0; i < p->wide * p->high; i++) sum += picture_dot(p, i % p->wide, i / p->wide).c[k]; return (float)(sum / (double)(p->wide * p->high) / 255.); }
 static float brightest(V3 c) { return mostf(mostf(c.c[0], c.c[1]), c.c[2]); }
 bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *from, LookMat *out, const char **why) {
     static const V3 ONE = {{1.f, 1.f, 1.f}};

@@ -15,6 +15,7 @@
 // run: scan 1
 // run: quads 1
 // run: low 1
+// run: crumbs 1
 // run: fuzz 40
 // threads: race 3
 #include <pthread.h>
@@ -258,6 +259,33 @@ static int low(uint64_t *h) {
     mem_close(&mem);
     return 0;
 }
+/// Many small balls and few triangles: each ball drew together into a point, and an asset of it was empty and called good.
+static int crumbs(void) {
+    static const struct { uint32_t seed; int halves; } ALL[] = {{21, 3}, {21, 7}, {22, 5}, {23, 6}, {24, 4}};
+    for (size_t k = 0; k < sizeof ALL / sizeof *ALL; k++) {
+        Mem mem;
+        mem_open(&mem);
+        V3s p = {0};
+        Tris t = {0};
+        uint32_t s = ALL[k].seed * 7919u + 7u;
+        for (int i = 0; i < 40; i++) {
+            const float x = luck(&s), y = luck(&s), z = luck(&s);
+            const size_t from = p.n;
+            sheet(&mem, BALL, 8, 6, &p, &t, v3(0.f, 0.f, 0.f));
+            for (size_t v = from; v < p.n; v++) p.p[v] = add(mul(p.p[v], .05f), v3(x * 4.f, y * 4.f, z * 4.f));
+        }
+        const Mesh m = mesh_of_tris(&mem, p, t);
+        const RetopoAsk ask = {.tris = 24, .halves = ALL[k].halves, .sharp = 40.f, .bend = 1.f, .threads = 2};
+        RetopoTold told;
+        Mesh a = {0};
+        const char *why = retopo_mesh(&mem, &m, &ask, &a, &told);
+        double area = 0.;
+        for (size_t f = 0; !why && f < faces_of(&a); f++) area += (double)len(face_way(&a, f));
+        if (why ? !strstr(why, "so few") : !(area > .01)) { printf("%u: %s: %zu triangles of %g square metres\n", ALL[k].seed, why ? why : "made", faces_of(&a), area); exit(1); }
+        mem_close(&mem);
+    }
+    return puts("small pieces are refused where nothing is left of them"), 0;
+}
 static float odd(uint32_t *s) {
     static const float ODD[] = {0.f, -0.f, (float)NAN, (float)INFINITY, 1e30f, -1e30f, 1e-30f, 1e-38f, 3e38f};
     return luck(s) < .01f ? ODD[(size_t)(luck(s) * 9.f) % 9] : luck(s) * 2.f - 1.f;
@@ -326,6 +354,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "scan")) scan(&h);
     else if (!strcmp(what, "quads")) quads(&h);
     else if (!strcmp(what, "low")) low(&h);
+    else if (!strcmp(what, "crumbs")) return crumbs();
     else if (!strcmp(what, "fuzz")) fuzz(n, &h);
     else {
         pthread_t t[8];

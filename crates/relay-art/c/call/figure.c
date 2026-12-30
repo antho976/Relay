@@ -16,7 +16,14 @@
 #include "human/head.h"
 #include "human/speak.h"
 
-RFigureRecipe *call_figure(Star *s, Val v) { const Handle *h = held(v, &call_FIGURE); if (!h) star_fail(s, "not a Figure"); return h ? &AT(store(s)->recipe.figures, h->index) : NULL; }
+RFigureRecipe *call_figure(Star *s, Val v) {
+    const Handle *h = held(v, &call_FIGURE); RFigureRecipes *all = &store(s)->recipe.figures;
+    if (!h) { star_fail(s, "not a Figure"); return NULL; }
+    // One that folk.piece() had dressed is no more in the recipe: where it stood another may stand.
+    if (h->index < all->n && recipe_alike(all->p[h->index].name, h->name)) return &all->p[h->index];
+    star_fail(s, "the figure that folk.piece() gives its function is dressed in there and is none after it: Figure(\"SK_Name\") starts one of your own");
+    return NULL;
+}
 Text call_other(Star *s, Text name) { RTextOpt o = call_twin(s, name); return o.is ? o.v : name; }
 /// What `b.get(n).unwrap_or(none)` is.
 static Val or_none(Bound *b, const char *n) { Val v = got(b, n); return given(v) ? v : star_none(); }

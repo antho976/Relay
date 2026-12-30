@@ -29,7 +29,7 @@ typedef struct {
     V3s tint;                        // of each point, light; as many as points, or none
     Ids start, corner, corner_uv, corner_way, face_mat, face_part;
     Stuffs mats;
-    Texts parts;
+    Texts parts, libs;               // libs: the .mtl that were read
     bool z_up;
     const char *why;
 } Body;
@@ -152,7 +152,7 @@ static void materials(Body *b, const Bytes *file) {
         else if (IS("Pr")) one(&r, &s->rough);
         else if (IS("Pm")) one(&r, &s->metal);
         else if (IS("d")) one(&r, &s->there);
-        else if (IS("Tr")) { one(&r, &x); s->there = 1. - x; }
+        else if (IS("Tr")) { x = 1. - s->there; one(&r, &x); s->there = 1. - x; }
         else if (IS("map_Kd")) s->file[MAP_COLOR] = pictured(&r, &x);
         else if (IS("map_Pr")) s->file[MAP_ROUGH] = pictured(&r, &x);
         else if (IS("map_Bump") || IS("bump") || IS("norm") || IS("map_Kn")) s->file[MAP_BUMP] = pictured(&r, &s->bump);
@@ -235,7 +235,16 @@ static bool obj(Body *b, const uint8_t *file, size_t n) {
         // A file with objects has its groups within them; one with groups alone means them as its parts.
         else if (jot_alike(t, jot_t("o"))) { called = rest(&r); part = NONE_; }
         else if (jot_alike(t, jot_t("g"))) { group = rest(&r); if (!called.n) part = NONE_; }
-        else if (jot_alike(t, jot_t("mtllib"))) { Bytes lib; if (besides(b, rest(&r), &lib)) materials(b, &lib); }
+        else if (jot_alike(t, jot_t("mtllib"))) {
+            // Some write it again before each of a thousand objects.
+            const Text name = rest(&r);
+            Bytes lib;
+            bool had = false;
+            for (size_t i = 0; i < b->libs.n && !had; i++) had = jot_alike(b->libs.p[i], name);
+            if (had) continue;
+            PUSH(m, b->libs, name);
+            if (besides(b, name, &lib)) materials(b, &lib);
+        }
     } while (next_line(&r));
     if (!tinted) b->tint.n = 0;
     if (!b->start.n) return b->at.n ? NO(b, "it has %zu points and no face", b->at.n) : NO(b, "it has no face: is it a .obj?");
@@ -325,6 +334,10 @@ static bool ply(Body *b, const uint8_t *file, size_t n) {
     while (r.p < r.end && *r.p != '\n') r.p++;
     if (r.p < r.end) { r.p++; r.line++; }
     bool tinted = false, laid = false, faced = false;
+    size_t lists = 0;
+    for (size_t e = 0; e < all.n; e++) lists += all.p[e].points;
+    // What each point has is told by its place in one list.
+    if (lists > 1) return NO(b, "it has %zu lists of points: export it as one", lists);
     for (size_t e = 0; e < all.n; e++) {
         const Element *l = &all.p[e];
         bool has[P_OTHER + 1] = {false}, whole[3] = {false};
@@ -432,7 +445,10 @@ static Text called(Mem *m, Text name) {
     for (size_t i = 0; i < name.n; i++) { const uint8_t c = (uint8_t)name.p[i]; if (c < 0x80) PUSH(m, b, c); else { PUSH(m, b, (uint8_t)(0xC0 | c >> 6)); PUSH(m, b, (uint8_t)(0x80 | (c & 0x3F))); } }
     return (Text){(const char *)b.p, b.n};
 }
-typedef struct { Mem *m; Bytes bin; Tree *views, *says, *images, *textures; } File;
+typedef struct { Text name; uint32_t at; } Seen;
+LIST(Seen, Seens);
+/// seen: each picture that was asked for, by its name, and which of the textures it is; NONE_ for one that is not there or is of no kind a .glb holds.
+typedef struct { Mem *m; Bytes bin; Tree *views, *says, *images, *textures; Seens seen; } File;
 #define SET(o, key, is) jot_set(f->m, o, key, is)
 #define WHOLE(x) jot_whole(f->m, (int64_t)(x))
 static size_t viewed(File *f, const void *p, size_t n, unsigned target) {
@@ -459,17 +475,25 @@ static Tree *texture(File *f, const Body *b, Text name) {
     Bytes p;
     if (!name.n) return NULL;
     // Each picture once, by its name.
-    for (size_t i = 0; i < f->images->n; i++) if (jot_same(jot_get(f->images->p[i].is, "name"), jot_words(f->m, called(f->m, name)))) { Tree *t = jot_object(f->m); SET(t, "index", WHOLE(i)); return t; }
+    const Text is = called(f->m, name);
+    for (size_t i = 0; i < f->seen.n; i++) if (jot_alike(f->seen.p[i].name, is)) {
+        if (f->seen.p[i].at == NONE_) return NULL;
+        Tree *t = jot_object(f->m);
+        SET(t, "index", WHOLE(f->seen.p[i].at));
+        return t;
+    }
+    PUSH(f->m, f->seen, ((Seen){is, NONE_}));
     if (!besides(b, name, &p) || p.n < 12) return NULL;
     const char *kind = !memcmp(p.p, "\x89PNG", 4) ? "image/png" : p.p[0] == 0xff && p.p[1] == 0xd8 ? "image/jpeg" : !memcmp(p.p + 8, "WEBP", 4) ? "image/webp" : NULL;
     if (!kind) return NULL;
     Tree *i = jot_object(f->m), *t = jot_object(f->m), *at = jot_object(f->m);
-    SET(i, "name", jot_words(f->m, called(f->m, name)));
+    SET(i, "name", jot_words(f->m, is));
     SET(i, "mimeType", jot_words(f->m, jot_t(kind)));
     SET(i, "bufferView", WHOLE(viewed(f, p.p, p.n, 0)));
     jot_push(f->m, f->images, i);
     SET(t, "source", WHOLE(f->images->n - 1));
     jot_push(f->m, f->textures, t);
+    f->seen.p[f->seen.n - 1].at = (uint32_t)f->textures->n - 1;
     SET(at, "index", WHOLE(f->textures->n - 1));
     return at;
 }

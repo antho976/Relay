@@ -206,6 +206,34 @@ static void far_out(void) {
         mem_close(&m);
     }
 }
+/// A body of a hundred and twenty short legs, a half bone in each: a point may hang on more than a person has joints.
+static void many_legs(void) {
+    enum { LEGS = 120 };
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_Legs"};
+    Twist twist = {.count = 1, .bend = true};
+    Tris tris = {0};
+    PUSH(&m, f.joints, ((Joint){"root", NO_BONE, {v3(0.f, 0.f, 1.f), STILL, v3(1.f, 1.f, 1.f)}}));
+    for (uint32_t i = 0; i < LEGS; i++) {
+        const float x = (float)i * .05f;
+        PUSH(&m, f.joints, ((Joint){rig_words(&m, "leg_%u_01", i + 1), 0, {v3(x, 0.f, -.2f), STILL, v3(1.f, 1.f, 1.f)}}));
+        PUSH(&m, twist.at, i + 1);
+        for (int k = 0; k < 3; k++) { PUSH(&m, f.mesh.at, v3(x + (k == 1 ? .02f : 0.f), k == 2 ? .02f : 0.f, .8f)); PUSH(&m, f.skin, ((Hang){{{0, .5f}, {(uint16_t)(i + 1), .5f}}})); }
+        PUSH(&m, tris, ((Tri){{i * 3, i * 3 + 1, i * 3 + 2}}));
+    }
+    f.mesh = mesh_of_tris(&m, f.mesh.at, tris);
+    const char *why = "";
+    if (!rig_add_helpers(&m, &f, twist, .13f, 2, &why)) { printf("many legs: %s\n", why); exit(1); }
+    if (f.joints.n != 1 + 2 * LEGS) { printf("%zu bones of %d legs\n", f.joints.n, LEGS); exit(1); }
+    // Each point goes with its own leg's half, the last leg's as the first's.
+    for (size_t i = 0; i < f.skin.n; i++) {
+        float half = 0.f;
+        for (int k = 0; k < HANGS; k++) if (f.skin.p[i].c[k].bone == LEGS + 1 + i / 3) half += f.skin.p[i].c[k].by;
+        if (!(half > .9f)) { printf("point %zu hangs %g on its half\n", i, (double)half); exit(1); }
+    }
+    mem_close(&m);
+}
 /// A pike of steel and wood beside a body floats as one thing, and only that far from the body.
 static void pike(void) {
     static const uint8_t SIDE[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
@@ -347,6 +375,7 @@ int main(int n, char **a) {
     level_back();
     flagged();
     pike();
+    many_legs();
     looking();
     alarm(0);
     uint32_t s = 11;

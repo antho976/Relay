@@ -689,7 +689,7 @@ static void thin_some(void *of, size_t from, size_t to) {
         else if (!one->named || !make_fine_had(&led, &w->t->shelf, &key, &low)) {
             if (one->rows) {
                 const Why why = w->by->rows(w->m, &own, one->rows, &one->since, want[0], w->threads, &low);
-                if (why) { AT(*q->wrong, i) = (Fault){why, p->span}; continue; }
+                if (why) { AT(*q->wrong, i) = (Fault){why, p->span}; mem_close(&led); continue; }
             } else low = net_thin(&led, &own, want[0], want[1], w->threads);
             if (one->named && (make_now() - began) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
         }

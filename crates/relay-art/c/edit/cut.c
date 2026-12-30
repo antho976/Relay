@@ -17,7 +17,19 @@ Why edit_loop(Edit *w) {
     }
     edit_forget(w);
     const EditTitle title = edit_title(w, "");
-    const size_t faces = e->f.n, cuts = s->at.n;
+    // From the low end up, each place once: said in another order the faces between them would run back over each other.
+    Reals at = {0};
+    for (size_t i = 0; i < s->at.n; i++) {
+        const double x = AT(s->at, i);
+        size_t k = at.n;
+        bool had = false;
+        for (size_t q = 0; q < at.n; q++) had |= fabs(at.p[q] - x) < 1e-9;
+        if (had) continue;
+        PUSH(w->own, at, x);
+        for (; k && at.p[k - 1] > x; k--) at.p[k] = at.p[k - 1];
+        at.p[k] = x;
+    }
+    const size_t faces = e->f.n, cuts = at.n;
     // Which way round an edge its places are counted: as the edge that was chosen runs, low to high, and all others of the ring as it does.
     Ids first = {0};                        // by edge: its first new point
     Flags turned = {0}, known = {0};
@@ -54,7 +66,7 @@ Why edit_loop(Edit *w) {
         float crease;
         const uint32_t label = edit_marked(e, &n, i, &crease);
         uint32_t was = a;
-        for (size_t k = 0; k < cuts; k++) { const uint32_t x = edit_between(w, a, b, AT(s->at, k)); edit_mark(w, was, x, label, crease); was = x; }
+        for (size_t k = 0; k < cuts; k++) { const uint32_t x = edit_between(w, a, b, AT(at, k)); edit_mark(w, was, x, label, crease); was = x; }
         edit_mark(w, was, b, label, crease);
     }
     for (uint32_t f = 0; f < faces; f++) {
