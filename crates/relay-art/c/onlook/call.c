@@ -11,7 +11,7 @@ LIST(Shown, Showns);
 typedef struct { const char *key; OnlookEye eye; } Stood;
 LIST(Stood, Stoods);
 /// What is known of the last looks at a file.
-typedef struct { Showns sheet; Stoods eyes, photos; } Past;
+typedef struct { Showns sheet; Stoods eyes, photos; const char *glow; } Past;
 typedef struct { const char *path; PlateOf is; bool has; OnlookEye eye; float piece[4]; bool cut; } Photo;
 
 // ---- what is kept of a look
@@ -33,13 +33,14 @@ static bool eye_read(const Json *j, OnlookEye *e) {
     return e->lens > .5f && e->lens < 5000.f && e->size[0] && e->size[1] && len(sub(e->from, e->to)) > 1e-7f && e->part[0] >= 0.f && e->part[1] >= 0.f && e->part[2] <= 1.f && e->part[3] <= 1.f && e->part[2] - e->part[0] > 1e-4f && e->part[3] - e->part[1] > 1e-4f;
 }
 static Past past_of(Mem *m, const char *root, const char *rel) {
-    Past p = {0};
+    Past p = {.glow = ""};
     Json j;
     bool is;
     const char *why;
     // What cannot be read is none: only where a camera stood is lost.
     if (!folder_json(m, root, home(m, rel, ".json"), false, &j, &is, &why) || !is) return p;
-    const Json *l = json_get(&j, "sheet");
+    const Json *l = json_get(&j, "sheet"), *g = json_get(&j, "glow");
+    if (g->kind == JSON_TEXT) p.glow = SAY("%.*s", (int)g->n, g->text);
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n && i < KEPT; i++) {
         const Json *o = json_at(l, i), *at = json_get(o, "at");
         uint64_t x[4];
@@ -82,6 +83,7 @@ static bool past_put(Mem *m, const char *root, const char *rel, const Past *p, c
         for (size_t i = 0; i < q->n; i++) stuff_doc_set(m, o, q->p[i].key, eye_told(m, &q->p[i].eye));
         stuff_doc_set(m, d, k ? "photos" : "eyes", o);
     }
+    stuff_doc_set(m, d, "glow", stuff_doc_text(m, p->glow));
     const Bytes b = folder_text(m, d);
     return folder_write(m, root, home(m, rel, ".json"), b.p, b.n, why);
 }
@@ -311,7 +313,7 @@ static Doc *look(Onlook *o, const Json *req) {
         }
     }
     if (json_get(req, "size")->kind != JSON_NULL && !(size = sized(o, a, json_get(req, "size")))) return folder_fail(m, o->why);
-    Past past = fresh ? (Past){0} : past_of(m, root, rel);
+    Past past = fresh ? (Past){.glow = ""} : past_of(m, root, rel);
     Photo photo = {0};
     if (!photo_of(o, req, a, rel, &past, &photo, &said)) return folder_fail(m, o->why);
     // ---- where from
@@ -417,6 +419,10 @@ static Doc *look(Onlook *o, const Json *req) {
     if (!folder_write(m, root, out, png.p, png.n, &o->why)) return folder_fail(m, o->why);
     folder_few(m, root, ".relay-art/look", home(m, rel, "") + strlen(".relay-art/look/"));
     past.sheet = l.eyes;
+    // Said once, and again when it is another.
+    const char *glows = shows[ONLOOK_LIT] ? onlook_glows(m, a) : past.glow;
+    const bool anew = strcmp(glows, past.glow) != 0 && *glows;
+    past.glow = glows;
     if (!past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);
     onlook_lap(o, "written");
     judged(o, a);
@@ -430,6 +436,7 @@ static Doc *look(Onlook *o, const Json *req) {
         stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), f->text)));
     }
     if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);
+    if (anew) stuff_doc_set(m, v, "glow", stuff_doc_text(m, glows));
     if (nears.n) {
         Doc *q = stuff_doc_list(m);
         for (size_t i = 0; i < all.n; i++) stuff_doc_add(m, q, stuff_doc_text(m, SAY("%s %s, %.3g m wide", all.p[i].name, onlook_place(m, a, all.p[i].at), (double)all.p[i].across)));

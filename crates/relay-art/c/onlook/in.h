@@ -86,3 +86,7 @@ typedef struct { bool traced, card; float samples; uint32_t square; } OnlookDraw
 bool onlook_draw(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t size[2], OnlookHow how, SeePhoto *out, OnlookDrawn *said);
 /// What a rough grey ball of 128 comes out as in each light, seen from 3/4: half of it is darker than the first, and the second is its lit side.
 extern const uint8_t onlook_greys[ONLOOK_LIGHTS][2];
+
+// ---- glow.c
+/// Of what glows so strongly that it is shown in another colour than it was given: which, what as, and how strong it may be. "" where all keeps its own.
+const char *onlook_glows(Mem *m, const OnlookModel *a);

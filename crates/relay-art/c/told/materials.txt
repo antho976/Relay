@@ -17,7 +17,9 @@ like  a ready one; what is said besides goes over it
   leaves (light comes through them): foliage ivy fern fallen needles petals straw cushion (moss)
   plain, for a part with no picture: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone; any word of tex.like()
 color rough metal  for what texture() does not paint (else its pictures count)
-glow  "#ff9a30", power: 1 is white paper in full light, 6 to 20 shines in a dark hall
+glow  "#ff9a30", power: 1 is white paper in full light, 6 to 20 shines in a dark hall; over 1.5 its colour goes. "#ff7a1a" on a screen, at power
+    1, 1.5, 2, 4, 10:  look, Khronos  #f17627 #f8864f #fb9266 #fdb097 (salmon) #fed3c7   Unreal's usual curve  #ec8511 #fca517 #ffb81a #ffdd40 (yellow) #fff694
+    A flame: 1 to 1.5, and a light beside it for the place. Stronger in Unreal: redder, "#ff2010" at 4 is #ff7726 there. A look says it where a colour is lost
 glass  1, with ior (glass 1.5, water 1.33, gem 1.8) and depth (metres till it has its colour; 0: a pane, thin).
   A drink: glass=1, unpainted, a clear colour, depth= its width (.03 a vial, .12 a jar): at half that it is near black. Its top below the shoulder
 sheer  0..1 seen through straight on, less from the side: cloth, never glass  cut .5: gone where alpha is less; holes: tex.layer(alpha=field), 1 there and 0 gone
