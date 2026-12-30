@@ -102,7 +102,7 @@ RAssetRecipe *call_asset(Star *s, Val self) { const Handle *h = held(self, &call
 
 RRealOpt call_own_sharp(Bound *b) {
     Star *s = b->s;
-    if (!star_has(b, "sharp")) return (RRealOpt){0};
+    if (!star_has(b, "sharp") || !has(b, "sharp")) return (RRealOpt){0};
     const double x = real(b, "sharp", 50.);
     if (!BAD && !among(x, 1., 180.)) star_fail(s, "add() `sharp` is degrees, 1 to 180: this part's edges that turn by more stay sharp; not %g", x);
     return (RRealOpt){true, x};
