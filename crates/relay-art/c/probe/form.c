@@ -281,7 +281,8 @@ static void faces(Work *w) {
 // ---- how thick it is, and how narrow what is between
 typedef struct { const Work *w; Wide tree; float far; size_t step; Floats in, out; } Rays;
 /// `left`: how many faces 512 rays may look at. 256 each are far more than a wall has; ten thousand triangles in one place are all met by each ray.
-typedef struct { const Work *w; uint32_t own; V3 way; size_t left; } Facing;
+/// `looks`: how many nodes of the tree. Those that lie in one plane with where a ray begins are never met, and were all tried for each.
+typedef struct { const Work *w; uint32_t own; V3 way; size_t left, looks; } Facing;
 static bool opposite(void *of, const Met *h) {
     Facing *x = of;
     const ProbeForm *o = x->w->o;
@@ -294,18 +295,18 @@ static bool opposite(void *of, const Met *h) {
 static void across(void *of, size_t from, size_t to) {
     Rays *r = of;
     const ProbeForm *o = r->w->o;
-    Facing x = {.w = r->w, .left = (size_t)1 << 17};
+    Facing x = {.w = r->w, .left = (size_t)1 << 17, .looks = (size_t)1 << 21};
     for (size_t i = from; i < to; i++) {
         const size_t t = i * r->step;
         AT(r->in, i) = AT(r->out, i) = FLT_MAX;
-        if (!x.left) continue;
+        if (!x.left || !x.looks) continue;
         x.own = (uint32_t)t;
         x.way = unit(AT(r->w->way, t));
         const Tri3 c = tri_of(&o->mesh, t);
         const V3 p = mid_of(&c);
         Met h;
-        AT(r->in, i) = wide_first(&r->tree, 0, p, mul(x.way, -1.f), r->far, opposite, &x, &h) ? h.t : FLT_MAX;
-        AT(r->out, i) = wide_first(&r->tree, 0, p, x.way, r->far, opposite, &x, &h) ? h.t : FLT_MAX;
+        AT(r->in, i) = wide_first_of(&r->tree, p, mul(x.way, -1.f), r->far, opposite, &x, &x.looks, &h) ? h.t : FLT_MAX;
+        AT(r->out, i) = wide_first_of(&r->tree, p, x.way, r->far, opposite, &x, &x.looks, &h) ? h.t : FLT_MAX;
     }
 }
 static void narrow(Work *w) {

@@ -55,6 +55,8 @@ Wide bvh_wide_over(Mem *mem, Tri3s tris, unsigned threads);    // and of the tre
 bool wide_ray(const Wide *w, V3 o, V3 d, float far, Hit *out);
 /// The nearest that `sees` says yes to, in what hangs under node `under` (0: all).
 bool wide_first(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees sees, void *of, Met *out);
+/// The same, of a tree whose nodes are looked at no more than `left` times, which goes down: none are left where a hundred thousand faces lie in one place.
+bool wide_first_of(const Wide *w, V3 o, V3 d, float far, Sees sees, void *of, size_t *left, Met *out);
 /// Whether a ray gets that far: `lets` is asked about each on the way, in no order, until it says no.
 bool wide_passes(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees lets, void *of);
 /// The nodes under one, with their boxes, up to four; -1 where a leaf hangs there too, or there is no such node.
