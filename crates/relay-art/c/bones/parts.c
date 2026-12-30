@@ -73,9 +73,9 @@ bool bones_parts(Mem *m, const Mesh *mesh, const BonesAsk *ask, BonesFound *b, c
             const Meet *x = &meets.p[i]; const uint32_t o = x->a == a ? x->b : x->b == a ? x->a : NOWHERE;
             if (o == NOWHERE || step.p[o] != NOWHERE) continue;
             // Of those as near to the root the one it touches most.
-            uint32_t on = a; float most_ = x->n;
-            for (size_t k = 0; k < many; k++) if (step.p[k] == step.p[a]) { const Meet *y = meet_of(&meets, (uint32_t)k, o); if (y && y->n > most_) { most_ = y->n; on = (uint32_t)k; } }
-            up.p[o] = on; hinge.p[o] = meet_of(&meets, on, o)->at; step.p[o] = step.p[a] + 1; PUSH(m, due, o);
+            uint32_t on = a; const Meet *best = x;
+            for (size_t k = 0; k < many; k++) if (step.p[k] == step.p[a]) { const Meet *y = meet_of(&meets, (uint32_t)k, o); if (y && y->n > best->n) { best = y; on = (uint32_t)k; } }
+            up.p[o] = on; hinge.p[o] = best->at; step.p[o] = step.p[a] + 1; PUSH(m, due, o);
         }
     }
     // ---- rows of them
