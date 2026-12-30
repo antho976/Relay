@@ -4,8 +4,8 @@
 // Each kind is one entry of a list and one function that lays it down in metres, at the size the thing usually has:
 //   live.c, live_*.c   what lives: clay (steps of balls, limbs, flaps, swellings), `start_limb` .. below
 //   made.c, made_*     what is made: solids, written in recipes of the tool's own (made.h)
-// A kind with a root is a part: its root is at (0, 0, 0) and it grows from there along +Z, its front, palm or underside to -Y; what stands by itself stands on
-// z = 0 and faces -Y, its left at +X. Whoever calls brings it to its size.
+// Whatever has a foot stands on z = 0, all else grows up z from its root at (0, 0, 0); its front, palm or underside to -Y, its left at +X. A kind with a root is
+// a part, set on another by that place, wherever it is on it. Whoever calls brings it to its size.
 //
 //   StartAsk ask = {.kind = start_kind("hand"), .form = 0}; start_usual(&ask);
 //   StartWork w; if (!start_lay(m, &ask, &w)) .. w.why; else w.shape, w.spots
@@ -43,16 +43,17 @@ struct StartWork {
     const char *form;                                           // "" where it has none
     StartSpots spots;
     RShape shape;                                               // what came out: the clay of its steps
-    RClaySteps steps; double narrow;                            // half as thick as its thinnest part is
-    Xf on; double by;                                           // where the steps go that are laid now, and how large: what is part of another kind
-    bool quiet;                                                 // of that no places
+    RClaySteps steps, late;                                     // late: what is drawn on the skin, once all forms are there
+    double narrow;                            // half as thick as its thinnest part is
+    double size;                                                // how long it came out, where its sliders say; 0 as `StartKind.size` has it
+    double by;                                                  // all of it so many times as large as it was laid down; 0: 1
     const char *why;
 };
 bool start_lay(Mem *m, const StartAsk *a, StartWork *w);
 double start_set(const StartWork *w, const char *slider);
 bool start_is(const StartWork *w, const char *form);
-/// The clay so many times as large; its places too.
-RClay start_scaled(Mem *m, const RClay *c, double by);
+RClay start_scaled(Mem *m, const RClay *c, double by);          // the clay so many times as large, its joins with it
+RShape start_larger(Mem *m, const RShape *s, double by);        // any shape; clay as clay
 double start_fine(double size, double narrow);                  // metres between the points of its skin: coarse, but no thin part is lost
 
 // ---- for who lays one down
@@ -62,6 +63,9 @@ const StartSpot *start_place(const StartSpots *s, const char *name);   // NULL f
 /// Rows of x, y, z, how far it goes out across and along `up` (0: as far). join: how wide it melts into what is there, below 0 as suits it.
 typedef double StartRow[5];
 void start_limb(StartWork *w, const StartRow *rows, size_t n, D3 up, double join, bool both);
+/// The same as one skin through rings, for what is thicker than its rows are apart (a limb that is so and does not bend much becomes one by itself); square: 0 round, 1 a box;
+/// flat: its rings all lie across the straight way from the first to the last, as slices do, however the middle goes.
+void start_tube(StartWork *w, const StartRow *rows, size_t n, D3 up, double square, bool flat, double join, bool both);
 void start_ball(StartWork *w, D3 at, D3 r, D3 turned, double join, bool both);
 void start_flap(StartWork *w, const D3 *rim, size_t n, const D3 *in, size_t more, double thick, double join, bool both);
 /// The last step, or both of a pair, takes away what it would have put there.
@@ -70,6 +74,8 @@ void start_named(StartWork *w, const char *mark, bool both);    // or has a mark
 void start_swell(StartWork *w, double wide, double high, const D3 *at, size_t n, bool both);
 void start_line(StartWork *w, double wide, double high, const D3 *at, size_t n, bool both);
 void start_soften(StartWork *w, D3 at, double r, double by, bool both);
-/// Another kind laid down in this one: its root at `at`, growing `out`, its front to `front`, `by` as large as it is usually. `both`: and in the mirror.
-void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, double by, const char *named, bool both);
+/// Another kind laid down in this one: its root at `at`, growing `out`, its front to `front`, `by` as large as it is usually, its first step melting in
+/// `join` wide. `both`: and in the mirror.
+void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, double by, double join, const char *named, bool both);
 Xf start_way(D3 at, D3 out, D3 front, double by);               // the turn that brings +Z to `out` and -Y towards `front`
+double start_by(const double (*rows)[2], size_t n, double x);   // read off a line through (x, y), x rising; level past its ends

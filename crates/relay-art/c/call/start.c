@@ -50,12 +50,14 @@ Val call_start(CALL_ARGS) {
         if (!BAD && !among(x, k->sliders[j].least, k->sliders[j].most)) star_fail(s, "start() `%s` of a %s is from %s to %s, not %g; left out it is %s", SLID[i], k->name, plain(s, k->sliders[j].least), plain(s, k->sliders[j].most), x, plain(s, start_slid(&k->sliders[j], ask.form)));
         ask.set[j] = x;
     }
-    const double usual = start_long(k, ask.form), size = has(&b, "size") ? call_above(&b, "size", 1.) : usual;
-    if (!BAD && !among(size, 1e-4, 1e3)) star_fail(s, "start() `size` is in metres, 0.0001 to 1000, not %g", size);
+    double usual = start_long(k, ask.form), size = has(&b, "size") ? call_above(&b, "size", 1.) : 0.;
+    if (!BAD && has(&b, "size") && !among(size, 1e-4, 1e3)) star_fail(s, "start() `size` is in metres, 0.0001 to 1000, not %g", size);
     if (BAD) return WRONG_;
     StartWork w;
     if (!start_lay(store(s)->m, &ask, &w)) STOP("start(): %s", w.why);
     // Brought to its size, clay as clay: its steps go on from there.
+    if (w.size > 0.) usual = w.size;
+    if (!(size > 0.)) size = usual;
     const double by = size / usual; const RClay c = start_scaled(store(s)->m, &w.shape.solid->model->clay, by);
     CallSeats seats = {.root = k->root, .named = k->name, .size = size};
     for (size_t i = 0; i < w.spots.n; i++) { const StartSpot *q = &w.spots.p[i]; ADD(seats, ((CallSeat){.name = q->name, .at = start_way(dmul(q->at, by), q->out, q->front, 1.), .wide = {{q->r * by, q->r * by}}})); }
@@ -64,25 +66,6 @@ Val call_start(CALL_ARGS) {
 }
 
 // ---- one set on another
-/// A shape so many times as large, as clay where it is clay: its joins grow with it.
-static RShape sized(Star *s, const RShape *o, double by, int deep) {
-    if (o->is == SHAPE_SOLID && deep < 24) {
-        const RSolid *q = o->solid;
-        if (q->is == SOLID_MOVED) {
-            const RShape in = sized(s, &q->moved.of, by, deep + 1); Xf xf = q->moved.xf;
-            for (int r = 0; r < 3; r++) xf.m[r][3] *= by;
-            return solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {in, xf}});
-        }
-        bool plain_ = q->is == SOLID_MODEL && q->model->is == OP_CLAY;
-        for (size_t i = 0; plain_ && i < q->model->clay.steps.n; i++) { const RClayStep *c = &q->model->clay.steps.p[i]; plain_ = !c->where.n && c->is != CLAY_IS_SET && !c->within.n; }
-        if (plain_) {
-            RClay c = start_scaled(store(s)->m, &q->model->clay, by);
-            for (size_t i = 0; i < c.steps.n; i++) { RShapes of = {0}; for (size_t k = 0; k < c.steps.p[i].of.n; k++) ADD(of, sized(s, &c.steps.p[i].of.p[k], by, deep + 1)); c.steps.p[i].of = of; }
-            return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_CLAY, .clay = c})});
-        }
-    }
-    return by == 1. ? *o : solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {*o, xf_scale(d3(by, by, by))}});
-}
 const RClay *call_start_clay(const RShape *o) {
     while (o->is == SHAPE_SOLID && o->solid->is == SOLID_MOVED) o = &o->solid->moved.of;
     return o->is == SHAPE_SOLID && o->solid->is == SOLID_MODEL && o->solid->model->is == OP_CLAY && o->solid->model->clay.fine < 0. ? &o->solid->model->clay : NULL;
@@ -153,7 +136,7 @@ Val call_set_on(Bound *b, Val self) {
     if (has(b, "join")) { const double j = real(b, "join", 0.); if (!(j >= 0.)) star_fail(s, "set() `join` is how wide it melts in, 0 or more, not %g", j); o.join = (RRealOpt){true, j * c.unit}; }
     call_clay_marked(b, &c, &o);
     if (BAD) return WRONG_;
-    const RShape one = sized(s, part, large, 0); const Xf over = xf_scale(d3(-1., 1., 1.)), other = xf_after(&over, &lies); const bool left = on.c[0] >= 0.;
+    const RShape one = start_larger(store(s)->m, part, large); const Xf over = xf_scale(d3(-1., 1., 1.)), other = xf_after(&over, &lies); const bool left = on.c[0] >= 0.;
     for (int i = 0; i < (both ? 2 : 1); i++) {
         CallSeats seats = {.whole = true};
         for (size_t k = 0; k < its.n; k++) {

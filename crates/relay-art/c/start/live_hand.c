@@ -46,7 +46,7 @@ static void finger(StartWork *w, Finger f, double splay, double curl, double thi
     }
     ROW_(at, r * .78, r * .70);
     #undef ROW_
-    start_limb(w, (const StartRow *)rows, n, dcross(way, side), .0035, false);
+    start_limb(w, (const StartRow *)rows, n, dcross(way, side), .0060, false);
     const D3 out = dmul(dsub(at, was), 1. / dlen(dsub(at, was)));
     start_spot(w, name, dadd(at, dmul(out, r * .74)), out, dadd(dmul(along, sin(a)), dmul(FRONT_, cos(a))), r * .6, false);
 }
@@ -56,9 +56,9 @@ static void hand(StartWork *w) {
     const Finger all[4] = {INDEX, MIDDLE, RING, PINKY};
     const size_t n = (size_t)many - 1;
     // The palm: narrow at the wrist, broad and flat at the knuckles, a pad under the thumb and one across from it.
-    start_limb(w, ROWS({0., .002, 0., .0275 * t, .0195 * t}, {-.001, .002, .022, .0310 * t, .0190 * t}, {-.001, .002, .052, .0385, .0165 * t}, {0., .003, .080, .0395, .0140 * t}), FRONT_, 0., false);
-    start_ball(w, d3(-.0225, -.0080, .0390), d3(.0155 * t, .0140 * t, .0300), d3(0., -28., 0.), .012, false);
-    start_ball(w, d3(.0215, -.0075, .0400), d3(.0135 * t, .0120 * t, .0320), d3(0., 5., 0.), .012, false);
+    start_tube(w, ROWS({0., .002, 0., .0270 * t, .0200 * t}, {-.001, .002, .022, .0310 * t, .0190 * t}, {-.001, .001, .052, .0375, .0155 * t}, {0., .000, .074, .0385, .0125 * t}, {0., -.001, .086, .0370, .0095 * t}), FRONT_, .15, true, 0., false);
+    start_ball(w, d3(-.0225, -.0080, .0390), d3(.0155 * t, .0140 * t, .0300), d3(0., -28., 0.), .018, false);
+    start_ball(w, d3(.0215, -.0050, .0400), d3(.0135 * t, .0110 * t, .0320), d3(0., 5., 0.), .018, false);
     for (size_t i = 0; i < n; i++) {
         // Fewer or more than four stand as far apart as there is room.
         const double on = n > 1 ? 3. * (double)i / (double)(n - 1) : 1.2, k = floor(on);

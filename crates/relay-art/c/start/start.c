@@ -30,13 +30,19 @@ bool start_is(const StartWork *w, const char *form) { return !strcmp(w->form, fo
 
 double start_fine(double size, double narrow) { return within(narrow * 0.42, size / 420., size / 130.); }
 static StartWork work_of(Mem *m, const StartAsk *a) {
-    return (StartWork){.m = m, .ask = a, .form = a->kind->forms[0] ? a->kind->forms[a->form] : "", .on = xf_none(), .by = 1., .narrow = 1e9};
+    return (StartWork){.m = m, .ask = a, .form = a->kind->forms[0] ? a->kind->forms[a->form] : "", .narrow = 1e9};
 }
+static RClayStep lain(Mem *m, const RClayStep *s, const Xf *x, double by, int deep);
 bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
     *w = work_of(m, a);
     a->kind->make(w);
     if (w->why) return false;
-    if (!w->steps.n) return true;
+    if (!w->steps.n) give_up("a start of clay with no steps");
+    for (size_t i = 0; i < w->late.n; i++) PUSH(m, w->steps, w->late.p[i]);
+    const double by = w->by > 0. ? w->by : 1.; const Xf large = xf_scale(d3(by, by, by));
+    for (size_t i = 0; i < w->steps.n; i++) w->steps.p[i] = lain(m, &w->steps.p[i], &large, by, 0);
+    for (size_t i = 0; i < w->spots.n; i++) { w->spots.p[i].at = dmul(w->spots.p[i].at, by); w->spots.p[i].r *= by; }
+    w->narrow *= by; w->size *= by;
     size_t cap = 0;
     ROp *op = mem_grow(m, NULL, &cap, 1, sizeof *op);
     RSolid *solid = mem_grow(m, NULL, (cap = 0, &cap), 1, sizeof *solid);
@@ -62,8 +68,7 @@ static const char *sided(Mem *m, const char *side, const char *name) {
     return o;
 }
 void start_spot(StartWork *w, const char *name, D3 at, D3 out, D3 front, double r, bool both) {
-    if (w->quiet) return;
-    StartSpot o = {.name = both ? sided(w->m, "left ", name) : name, .at = wide_at(&w->on, at), .out = way_at(&w->on, out), .front = way_at(&w->on, front), .r = r * w->by};
+    StartSpot o = {.name = both ? sided(w->m, "left ", name) : name, .at = at, .out = long1(out), .front = long1(front), .r = r};
     PUSH(w->m, w->spots, o);
     if (!both) return;
     o.name = sided(w->m, "right ", name); o.at = over(o.at); o.out = over(o.out); o.front = over(o.front);
@@ -72,65 +77,119 @@ void start_spot(StartWork *w, const char *name, D3 at, D3 out, D3 front, double 
 const StartSpot *start_place(const StartSpots *s, const char *name) { for (size_t i = 0; i < s->n; i++) if (!strcmp(s->p[i].name, name)) return &s->p[i]; return NULL; }
 
 // ---- steps
+static RShape shape_lain(Mem *m, const RShape *s, const Xf *x, int deep);
 static void put(StartWork *w, RClayStep o, bool both) {
-    PUSH(w->m, w->steps, o);
+    RClaySteps *to = o.is == CLAY_IS_SWELL || o.is == CLAY_IS_DRAW || o.is == CLAY_IS_SOFTEN ? &w->late : &w->steps;
+    PUSH(w->m, *to, o);
     if (!both) return;
     D3s *lists[] = {&o.at, &o.more, &o.ways};
     for (size_t k = 0; k < 3; k++) { D3s l = {0}; for (size_t i = 0; i < lists[k]->n; i++) PUSH(w->m, l, over(lists[k]->p[i])); *lists[k] = l; }
     // A turned section turns the other way.
     if (o.is == CLAY_IS_LIMB) { D3s l = {0}; for (size_t i = 0; i < o.by.n; i++) PUSH(w->m, l, d3(o.by.p[i].c[0], o.by.p[i].c[1], -o.by.p[i].c[2])); o.by = l; }
-    PUSH(w->m, w->steps, o);
+    RShapes of = {0}; const Xf mirror = xf_scale(d3(-1., 1., 1.));
+    for (size_t i = 0; i < o.of.n; i++) PUSH(w->m, of, shape_lain(w->m, &o.of.p[i], &mirror, 0));
+    o.of = of;
+    PUSH(w->m, *to, o);
 }
-static RRealOpt joined(const StartWork *w, double join) { return join < 0. ? (RRealOpt){0} : (RRealOpt){true, join * w->by}; }
-static void three_ways(StartWork *w, RClayStep *o, D3 x, D3 y, D3 z) { PUSH(w->m, o->ways, way_at(&w->on, x)); PUSH(w->m, o->ways, way_at(&w->on, y)); PUSH(w->m, o->ways, way_at(&w->on, z)); }
+static RRealOpt joined(double join) { return join < 0. ? (RRealOpt){0} : (RRealOpt){true, join}; }
+static void three_ways(StartWork *w, RClayStep *o, D3 x, D3 y, D3 z) { PUSH(w->m, o->ways, long1(x)); PUSH(w->m, o->ways, long1(y)); PUSH(w->m, o->ways, long1(z)); }
+/// A smooth way from the second of four numbers to the third.
+static double bent(double a, double b, double c, double d, double t) { return b + .5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a))); }
+enum { ROUND = 72, SPAN = 6, DOME = 7 };
+/// Rings through the rows, each across the way there, and a dome at both ends: a bar as thick as it is long has a fold at each of its rounds, this has none.
+void start_tube(StartWork *w, const StartRow *rows, size_t n, D3 up, double square, bool flat, double join, bool both) {
+    StartRow *q = NULL; size_t cap = 0, many = 0, had = 0;
+    q = mem_grow(w->m, q, &cap, n * SPAN + 1, sizeof *q);
+    for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < SPAN; e++, many++) for (int k = 0; k < 5; k++) {
+        #define OF(j) (rows[j][k] > 0. || k != 4 ? rows[j][k] : rows[j][3])
+        const double x = bent(OF(i ? i - 1 : 0), OF(i), OF(i + 1), OF(i + 2 < n ? i + 2 : n - 1), (double)e / (double)SPAN);
+        q[many][k] = k < 3 ? x : most(x, .6 * least(OF(i), OF(i + 1)));
+    }
+    for (int k = 0; k < 5; k++) q[many][k] = OF(n - 1);
+    #undef OF
+    many++;
+    RShapeLoft loft = {.cap = {{true, true}}};
+    const double p = 2. / most(1. - square * .8, .1); D3 was = {0};
+    const D3 straight = long1(dsub(d3(q[many - 1][0], q[many - 1][1], q[many - 1][2]), d3(q[0][0], q[0][1], q[0][2])));
+    for (size_t i = 0; i < many + 2 * DOME; i++) {
+        const size_t on = i < DOME ? 0 : i - DOME < many ? i - DOME : many - 1; const double *o = q[on];
+        const D3 a = d3(q[on ? on - 1 : 0][0], q[on ? on - 1 : 0][1], q[on ? on - 1 : 0][2]), b = d3(q[on + 1 < many ? on + 1 : on][0], q[on + 1 < many ? on + 1 : on][1], q[on + 1 < many ? on + 1 : on][2]), t = flat ? straight : long1(dsub(b, a));
+        D3 y = dsub(up, dmul(t, ddot(up, t)));
+        if (dlen(y) < .2) y = had ? dsub(was, dmul(t, ddot(was, t))) : dcross(t, fabs(t.c[2]) < .9 ? d3(0., 0., 1.) : d3(1., 0., 0.));
+        y = long1(y); was = y; had++;
+        const D3 x = dcross(y, t);
+        // How far out on the dome: it is as deep as two thirds of the thinner way, and goes on as wide or narrow as the bar got.
+        const double *before = q[on ? on - 1 : 1], *after = q[on ? on : 0], gone = most(dlen(dsub(d3(before[0], before[1], before[2]), d3(after[0], after[1], after[2]))), 1e-9);
+        const double s = i < DOME ? (double)(DOME - i) / ((double)DOME + .35) : i >= DOME + many ? (double)(i - DOME - many + 1) / ((double)DOME + .35) : 0., far = least(o[3], o[4]) * .66 * sin(s * 1.5707963267948966) * (i < DOME ? -1. : 1.), u = sin(s * 1.5707963267948966);
+        const double lean = within((after[3] - before[3]) / gone, -1.5, .5) * least(o[3], o[4]) * .66 * u * (1. - u), k = cos(s * 1.5707963267948966) + lean / o[3];
+        D3s ring = {0};
+        for (int j = 0; j < ROUND; j++) {
+            const double g = 6.283185307179586 * j / (double)ROUND, c = cos(g), d = sin(g), l = pow(pow(fabs(c), p) + pow(fabs(d), p), -1. / p);
+            PUSH(w->m, ring, dadd(dadd(dadd(d3(o[0], o[1], o[2]), dmul(t, far)), dmul(x, c * l * o[3] * k)), dmul(y, d * l * o[4] * k)));
+        }
+        PUSH(w->m, loft.loops, ring);
+        w->narrow = least(w->narrow, least(o[3], o[4]));
+    }
+    RClayStep o = {.is = CLAY_IS_MELD, .join = {true, most(join, 0.)}};
+    PUSH(w->m, o.of, ((RShape){.is = SHAPE_LOFT, .loft = loft}));
+    put(w, o, both);
+}
 void start_limb(StartWork *w, const StartRow *rows, size_t n, D3 up, double join, bool both) {
-    RClayStep o = {.is = CLAY_IS_LIMB, .join = joined(w, join)};
+    bool stubby = false, folds = false;
+    #define AT_(i) d3(rows[i][0], rows[i][1], rows[i][2])
+    for (size_t i = 0; i + 1 < n; i++) {
+        const D3 way = dsub(AT_(i + 1), AT_(i));
+        stubby |= n > 2 && .8 * dlen(way) < most(rows[i][3], rows[i][4]);
+        if (i + 2 < n) folds |= ddot(long1(way), long1(dsub(AT_(i + 2), AT_(i + 1)))) < .75;
+    }
+    #undef AT_
+    if (stubby && !folds) { start_tube(w, rows, n, up, 0., false, join < 0. ? most(rows[0][3], rows[0][4]) * .5 : join, both); return; }
+    RClayStep o = {.is = CLAY_IS_LIMB, .join = joined(join)};
     for (size_t i = 0; i < n; i++) {
         const double *q = rows[i], r = q[3], r2 = q[4] > 0. ? q[4] : r;
-        PUSH(w->m, o.at, wide_at(&w->on, d3(q[0], q[1], q[2])));
-        PUSH(w->m, o.by, d3(r * w->by, r2 * w->by, 0.));
-        w->narrow = least(w->narrow, least(r, r2) * w->by);
+        PUSH(w->m, o.at, d3(q[0], q[1], q[2]));
+        PUSH(w->m, o.by, d3(r, r2, 0.));
+        w->narrow = least(w->narrow, least(r, r2));
     }
     three_ways(w, &o, d3(1., 0., 0.), d3(0., 1., 0.), up);
     put(w, o, both);
 }
 void start_ball(StartWork *w, D3 at, D3 r, D3 turned, double join, bool both) {
-    RClayStep o = {.is = CLAY_IS_BALL, .join = joined(w, join)};
+    RClayStep o = {.is = CLAY_IS_BALL, .join = joined(join)};
     const Xf t = xf_at((D3){0}, turned);
-    PUSH(w->m, o.at, wide_at(&w->on, at));
-    PUSH(w->m, o.by, dmul(r, w->by));
+    PUSH(w->m, o.at, at);
+    PUSH(w->m, o.by, r);
     three_ways(w, &o, way_at(&t, d3(1., 0., 0.)), way_at(&t, d3(0., 1., 0.)), way_at(&t, d3(0., 0., 1.)));
-    w->narrow = least(w->narrow, least(r.c[0], least(r.c[1], r.c[2])) * w->by);
+    w->narrow = least(w->narrow, least(r.c[0], least(r.c[1], r.c[2])));
     put(w, o, both);
 }
 void start_flap(StartWork *w, const D3 *rim, size_t n, const D3 *in, size_t more, double thick, double join, bool both) {
-    RClayStep o = {.is = CLAY_IS_FLAP, .thick = thick * w->by, .join = joined(w, join)};
+    RClayStep o = {.is = CLAY_IS_FLAP, .thick = thick, .join = joined(join)};
     D3 out = {0}, x;
-    for (size_t i = 0; i < n; i++) PUSH(w->m, o.at, wide_at(&w->on, rim[i]));
-    for (size_t i = 0; i < more; i++) PUSH(w->m, o.more, wide_at(&w->on, in[i]));
+    for (size_t i = 0; i < n; i++) PUSH(w->m, o.at, rim[i]);
+    for (size_t i = 0; i < more; i++) PUSH(w->m, o.more, in[i]);
     for (size_t i = 0; i < n; i++) out = dadd(out, dcross(dsub(o.at.p[i], o.at.p[0]), dsub(o.at.p[(i + 1) % n], o.at.p[0])));
     out = long1(out);
     x = long1(dcross(fabs(out.c[2]) < 0.9 ? d3(0., 0., 1.) : d3(0., 1., 0.), out));
     PUSH(w->m, o.ways, x); PUSH(w->m, o.ways, dcross(out, x)); PUSH(w->m, o.ways, out);
-    w->narrow = least(w->narrow, thick * 0.5 * w->by);
+    w->narrow = least(w->narrow, thick * 0.5);
     put(w, o, both);
 }
 static RClayStep *last(StartWork *w, bool both, size_t i) { return &AT(w->steps, w->steps.n - (both ? 2 : 1) + i); }
 void start_cuts(StartWork *w, bool both) { for (size_t i = 0; i < (both ? 2 : 1); i++) last(w, both, i)->how = 1; }
 void start_named(StartWork *w, const char *mark, bool both) { for (size_t i = 0; i < (both ? 2 : 1); i++) last(w, both, i)->mark = recipe_words(mark); }
 static void on_skin(StartWork *w, RClayIs is, double wide_, double high, const D3 *at, size_t n, bool both) {
-    RClayStep o = {.is = is, .taper = is == CLAY_IS_SWELL ? 0.35 : 0.5, .n = 1, .wide = {true, {{wide_ * w->by, wide_ * w->by}}}, .high = {true, {{high * w->by, high * w->by}}}};
-    for (size_t i = 0; i < n; i++) PUSH(w->m, o.at, wide_at(&w->on, at[i]));
-    w->narrow = least(w->narrow, wide_ * w->by * (is == CLAY_IS_SWELL ? 0.3 : 1.));
+    RClayStep o = {.is = is, .taper = is == CLAY_IS_SWELL ? 0.35 : 0.5, .n = 1, .wide = {true, {{wide_, wide_}}}, .high = {true, {{high, high}}}};
+    for (size_t i = 0; i < n; i++) PUSH(w->m, o.at, at[i]);
+    w->narrow = least(w->narrow, wide_ * (is == CLAY_IS_SWELL ? 0.3 : 1.));
     put(w, o, both);
 }
 void start_swell(StartWork *w, double wide_, double high, const D3 *at, size_t n, bool both) { on_skin(w, CLAY_IS_SWELL, wide_, high, at, n, both); }
 void start_line(StartWork *w, double wide_, double high, const D3 *at, size_t n, bool both) { on_skin(w, CLAY_IS_DRAW, wide_, high, at, n, both); }
 void start_soften(StartWork *w, D3 at, double r, double by, bool both) {
     RClayStep o = {.is = CLAY_IS_SOFTEN};
-    const D3 p = wide_at(&w->on, at);
-    PUSH(w->m, o.at, p); PUSH(w->m, o.by, d3(r * w->by, by * w->by, 0.));
-    if (both) { PUSH(w->m, o.at, over(p)); PUSH(w->m, o.by, d3(r * w->by, by * w->by, 0.)); }
+    PUSH(w->m, o.at, at); PUSH(w->m, o.by, d3(r, by, 0.));
+    if (both) { PUSH(w->m, o.at, over(at)); PUSH(w->m, o.by, d3(r, by, 0.)); }
     put(w, o, false);
 }
 
@@ -139,48 +198,96 @@ Xf start_way(D3 at, D3 out, D3 front, double by) {
     const D3 z = long1(out);
     D3 f = dsub(front, dmul(z, ddot(front, z)));
     // Straight at who looks its front is below, straight up or down it is where it was.
-    if (!(dlen(f) > 1e-3)) { f = fabs(z.c[2]) < 0.9 ? d3(0., 0., -1.) : d3(0., -1., 0.); f = dsub(f, dmul(z, ddot(f, z))); }
+    if (!(dlen(f) > 1e-3 * dlen(front)) || !(dlen(f) > 0.)) { f = fabs(z.c[2]) < 0.9 ? d3(0., 0., -1.) : d3(0., -1., 0.); f = dsub(f, dmul(z, ddot(f, z))); }
     const D3 y = dmul(long1(f), -1.), x = dcross(y, z);
     Xf o = xf_none();
     for (int r = 0; r < 3; r++) { o.m[r][0] = x.c[r] * by; o.m[r][1] = y.c[r] * by; o.m[r][2] = z.c[r] * by; o.m[r][3] = at.c[r]; }
     return o;
 }
-void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, double by, const char *named, bool both) {
+/// A step once it lies so, `by` as large.
+static RClayStep lain(Mem *m, const RClayStep *s, const Xf *x, double by, int deep) {
+    RClayStep o = *s;
+    o.at = o.by = o.more = o.ways = (D3s){0}; o.of = (RShapes){0};
+    for (size_t i = 0; i < s->of.n; i++) PUSH(m, o.of, shape_lain(m, &s->of.p[i], x, deep + 1));
+    for (size_t i = 0; i < s->at.n; i++) PUSH(m, o.at, wide_at(x, s->at.p[i]));
+    for (size_t i = 0; i < s->more.n; i++) PUSH(m, o.more, wide_at(x, s->more.p[i]));
+    for (size_t i = 0; i < s->ways.n; i++) PUSH(m, o.ways, way_at(x, s->ways.p[i]));
+    for (size_t i = 0; i < s->by.n; i++) { const D3 r = s->by.p[i]; PUSH(m, o.by, d3(r.c[0] * by, r.c[1] * by, s->is == CLAY_IS_LIMB ? r.c[2] : r.c[2] * by)); }
+    o.join.v *= by; o.thick *= by; o.reach *= by; o.deep *= by;
+    for (int k = 0; k < 2; k++) { o.wide.v.c[k] *= by; o.high.v.c[k] *= by; o.long_.v.c[k] *= by; }
+    return o;
+}
+void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, double by, double join, const char *named, bool both) {
     StartWork in = work_of(w->m, a);
-    const Xf lies = start_way(at, out, front, by);
-    in.on = xf_after(&w->on, &lies); in.by = w->by * by; in.quiet = w->quiet;
     a->kind->make(&in);
     if (in.why) { w->why = in.why; return; }
-    if (!in.steps.n) { w->why = "a start of clay is given a part that is none"; return; }
-    w->narrow = least(w->narrow, in.narrow);
-    for (size_t i = 0; i < in.steps.n; i++) put(w, in.steps.p[i], both);
-    for (size_t i = 0; i < in.spots.n; i++) {
-        StartSpot o = in.spots.p[i];
-        if (!strcmp(o.name, a->kind->root ? a->kind->root : "")) continue;
-        const char *name = named ? sided(w->m, sided(w->m, named, " "), o.name) : o.name;
-        o.name = both ? sided(w->m, "left ", name) : name;
-        PUSH(w->m, w->spots, o);
-        if (!both) continue;
-        o.name = sided(w->m, "right ", name); o.at = over(o.at); o.out = over(o.out); o.front = over(o.front);
-        PUSH(w->m, w->spots, o);
+    if (in.by > 0.) by *= in.by;
+    const StartSpot *root = a->kind->root ? start_place(&in.spots, a->kind->root) : NULL;
+    Xf lies = start_way(at, out, front, by);
+    if (root) {
+        const Xf was = start_way(root->at, dmul(root->out, -1.), root->front, 1.); Xf back = xf_none();
+        for (int r = 0; r < 3; r++) { for (int c = 0; c < 3; c++) back.m[r][c] = was.m[c][r]; back.m[r][3] = -(was.m[0][r] * was.m[0][3] + was.m[1][r] * was.m[1][3] + was.m[2][r] * was.m[2][3]); }
+        lies = xf_after(&lies, &back);
     }
+    w->narrow = least(w->narrow, in.narrow * by);
+    for (size_t i = 0; i < in.steps.n; i++) {
+        RClayStep o = lain(w->m, &in.steps.p[i], &lies, by, 0);
+        if (!i && join >= 0.) o.join = (RRealOpt){true, join};
+        put(w, o, both);
+    }
+    for (size_t i = 0; i < in.late.n; i++) put(w, lain(w->m, &in.late.p[i], &lies, by, 0), both);
+    for (size_t i = 0; i < in.spots.n; i++) {
+        const StartSpot *p = &in.spots.p[i];
+        if (p == root) continue;
+        start_spot(w, named && named[0] ? sided(w->m, sided(w->m, named, " "), p->name) : p->name, wide_at(&lies, p->at), way_at(&lies, p->out), way_at(&lies, p->front), p->r * by, both);
+    }
+}
+double start_by(const double (*rows)[2], size_t n, double x) {
+    size_t i = 0;
+    while (i + 2 < n && x > rows[i + 1][0]) i++;
+    return rows[i][1] + (rows[i + 1][1] - rows[i][1]) * within((x - rows[i][0]) / (rows[i + 1][0] - rows[i][0]), 0., 1.);
 }
 
 // ---- larger
-static D3s larger(Mem *m, const D3s *l, double by) { D3s o = {0}; for (size_t i = 0; i < l->n; i++) PUSH(m, o, dmul(l->p[i], by)); return o; }
-RClay start_scaled(Mem *m, const RClay *c, double by) {
-    RClay o = *c;
+static RClay scaled(Mem *m, const RClay *c, double by, int deep) {
+    RClay o = *c; const Xf large = xf_scale(d3(by, by, by));
     o.steps = (RClaySteps){0};
     o.fine *= by;
-    for (size_t i = 0; i < c->steps.n; i++) {
-        RClayStep s = c->steps.p[i];
-        s.at = larger(m, &s.at, by); s.more = larger(m, &s.more, by);
-        D3s l = {0};
-        for (size_t k = 0; k < s.by.n; k++) { const D3 r = s.by.p[k]; PUSH(m, l, d3(r.c[0] * by, r.c[1] * by, s.is == CLAY_IS_LIMB ? r.c[2] : r.c[2] * by)); }
-        s.by = l;
-        s.join.v *= by; s.thick *= by; s.reach *= by; s.deep *= by;
-        for (int k = 0; k < 2; k++) { s.wide.v.c[k] *= by; s.high.v.c[k] *= by; s.long_.v.c[k] *= by; }
-        PUSH(m, o.steps, s);
-    }
+    for (size_t i = 0; i < c->steps.n; i++) PUSH(m, o.steps, lain(m, &c->steps.p[i], &large, by, deep));
     return o;
 }
+/// What goes by fields and boxes of its own cannot be made larger step by step.
+static const RClay *steps_alone(const RShape *s) {
+    if (s->is != SHAPE_SOLID || s->solid->is != SOLID_MODEL || s->solid->model->is != OP_CLAY) return NULL;
+    const RClay *c = &s->solid->model->clay;
+    for (size_t i = 0; i < c->steps.n; i++) { const RClayStep *q = &c->steps.p[i]; if (q->where.n || q->is == CLAY_IS_SET || q->within.n) return NULL; }
+    return c;
+}
+static RShape solid_new(Mem *m, RSolid one) { size_t cap = 0; RSolid *p = mem_grow(m, NULL, &cap, 1, sizeof *p); *p = one; return (RShape){.is = SHAPE_SOLID, .solid = p}; }
+static Xf alone(double by, const Xf *x) { Xf o = *x; for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) o.m[r][c] /= by; return o; }
+static RShape shape_lain(Mem *m, const RShape *s, const Xf *x, int deep) {
+    const double by = cbrt(fabs(xf_size(x))); const RClay *c = steps_alone(s); const Xf turn = alone(by, x), large = xf_scale(d3(by, by, by));
+    if (s->is == SHAPE_LOFT) {
+        RShape o = *s;
+        o.loft.loops = (RD3sList){0};
+        for (size_t i = 0; i < s->loft.loops.n; i++) { D3s l = {0}; for (size_t k = 0; k < s->loft.loops.p[i].n; k++) PUSH(m, l, wide_at(x, s->loft.loops.p[i].p[xf_size(x) < 0. ? s->loft.loops.p[i].n - 1 - k : k])); PUSH(m, o.loft.loops, l); }
+        return o;
+    }
+    if (deep < 24 && s->is == SHAPE_SOLID && s->solid->is == SOLID_MOVED && by != 1.) {
+        // Larger inside, and then as it lay.
+        const RShape in = shape_lain(m, &s->solid->moved.of, &large, deep + 1); Xf xf = s->solid->moved.xf;
+        for (int r = 0; r < 3; r++) xf.m[r][3] *= by;
+        return solid_new(m, (RSolid){.is = SOLID_MOVED, .moved = {in, xf_after(&turn, &xf)}});
+    }
+    RShape o = *s; Xf rest = *x;
+    if (deep < 24 && c && by != 1.) {
+        size_t cap = 0; ROp *op = mem_grow(m, NULL, &cap, 1, sizeof *op);
+        *op = (ROp){.is = OP_CLAY, .clay = scaled(m, c, by, deep + 1)};
+        o = solid_new(m, (RSolid){.is = SOLID_MODEL, .model = op});
+        rest = turn;
+    }
+    const Xf none = xf_none();
+    return recipe_same(recipe_way_Xf(), &rest, &none) ? o : solid_new(m, (RSolid){.is = SOLID_MOVED, .moved = {o, rest}});
+}
+RClay start_scaled(Mem *m, const RClay *c, double by) { return scaled(m, c, by, 0); }
+RShape start_larger(Mem *m, const RShape *s, double by) { const Xf large = xf_scale(d3(by, by, by)); return by == 1. ? *s : shape_lain(m, s, &large, 0); }
