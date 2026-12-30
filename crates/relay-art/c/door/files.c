@@ -5,6 +5,6 @@
 #include "door/door.h"
 
 static const char PY[] = {
-#embed "door/relay_art.py"
+#embed "relay_art.py"
 };
 Text door_module(void) { return (Text){PY, sizeof PY}; }

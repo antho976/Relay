@@ -22,7 +22,7 @@ static void told(Door *d, const UvSaid *s) {
 const char *door_unwrap(Door *d) {
     Mem *m = d->m;
     const Mesh *of = &d->in.p[0].mesh;
-    uint32_t size;
+    uint32_t size = 0;
     const char *why = sized(d, &size);
     if (why) return why;
     const double margin = door_real(d, "margin", most(2., (double)size / 256.));
@@ -104,7 +104,7 @@ const char *door_bake(Door *d) {
     enum { W_NORMAL, W_COLOR, W_HEIGHT, W_P, W_N, W_FACE, W_MAT, W_MASK, W_MANY };
     Mesh *low = &d->in.p[0].mesh;
     const Mesh *high = d->in.n > 1 ? &d->in.p[1].mesh : NULL, *read_ = high ? high : low;
-    uint32_t side;
+    uint32_t side = 0;
     const char *why = sized(d, &side);
     if (why) return why;
     if (!mesh_layer(low, "uv")) return "the mesh that gets the pictures has no uv: unwrap it first";
