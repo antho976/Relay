@@ -1,4 +1,5 @@
 // A place written for an engine. src/place/out.rs.
+#include "base/engine.h"
 #include "place/out.h"
 #include "place/lie.h"
 #include "base/sort.h"
@@ -7,7 +8,6 @@
 
 /// How wide the picture of a sky is: 12 points a degree, all round.
 enum { SKY_WIDE = 4096 };
-static const char VERSION[] = "relay-art 305";             // ENGINE_VERSION
 #define FOUR_PI (4. * PI_)
 
 static double near6(double x) { double y = round(x * 1e6) / 1e6; return y == 0. ? 0. : y; }
@@ -269,7 +269,7 @@ static void sky_key(Mem *m, const SkyAsk *a, char out[17]) {
     if (a->hold) { json_key(&o, "hold"); json_word(&o, "true"); }
     json_key(&o, "ahead"); json_real32(&o, a->ahead);
     json_close(&o, '}');
-    char head[64]; int n = snprintf(head, sizeof head, "%s %d ", VERSION, SKY_WIDE); uint8_t sum[BLAKE3_OUT_LEN];
+    char head[64]; int n = snprintf(head, sizeof head, "%s %d ", ENGINE, SKY_WIDE); uint8_t sum[BLAKE3_OUT_LEN];
     blake3_hasher h;
     blake3_hasher_init(&h);
     blake3_hasher_update(&h, head, (size_t)n);

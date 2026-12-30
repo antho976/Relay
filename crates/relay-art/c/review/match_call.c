@@ -1,4 +1,5 @@
 // See match.h.
+#include "base/engine.h"
 #include "review/match_in.h"
 #include "review/measure.h"
 #include "view/folder.h"
@@ -6,7 +7,6 @@
 #include "other/blake3/blake3.h"
 #include <stdio.h>
 
-static const char VERSION[] = "relay-art 305";              // ENGINE_VERSION
 static const char *text_at(Mem *m, const Json *req, const char *k) { const Json *j = json_get(req, k); return j && j->kind == JSON_TEXT ? ask_say(m, "%.*s", (int)j->n, j->text) : NULL; }
 static bool list_of(const Doc *d) { return stuff_doc_is(d, JSON_LIST); }
 static size_t many(const Doc *d) { return list_of(d) ? d->of.n : 0; }
@@ -160,7 +160,7 @@ Doc *match_call(Mem *m, Star *s, const char *root, const Json *req, const MatchM
     Doc *with = stuff_doc_text(m, hash12(m, &file)), *asked = stuff_doc_list(m);
     // What of the request the camera hangs on, and which way of looking this is.
     for (int i = 0; i < 9; i++) { const Json *j = json_get(req, HANGS[i]); stuff_doc_add(m, asked, j ? stuff_doc(m, j) : stuff_doc_none(m)); }
-    stuff_doc_add(m, asked, stuff_doc_text(m, VERSION));
+    stuff_doc_add(m, asked, stuff_doc_text(m, ENGINE));
     if (mine) {
         static const Json none = {.kind = JSON_NULL};
         const Json *says = json_get(req, "mine_says");

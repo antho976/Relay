@@ -270,7 +270,7 @@ fn places_are_written_the_same() {
         let mut had = None;
         if let (Some(a), true) = (&ask, whole == 0) {
             let a = SkyAsk { air: None, sun: level.sun.unwrap_or(a.sun), ..a.clone() };
-            let key = blake3::hash(format!("{} 4096 {}", relay_art::cache::ENGINE_VERSION, serde_json::to_string(&a).unwrap()).as_bytes()).to_hex()[..16].to_string();
+            let key = blake3::hash(format!("{} 4096 {}", include_str!("../c/base/engine.h").split('"').nth(1).unwrap(), serde_json::to_string(&a).unwrap()).as_bytes()).to_hex()[..16].to_string();
             had = Some(serde_json::json!({"sky": {"key": key, "file": "T_Vale_Sky.exr"}}));
         } else { whole = whole.saturating_sub(1) }
         let t0 = std::time::Instant::now();

@@ -1,8 +1,9 @@
 // The texts an agent reads: `spec` by topic, and the tools as MCP lists them (told.c).
 #pragma once
+#include "base/engine.h"
 #include "star/star.h"
 
-#define TOLD_ENGINE "relay-art 305"             // src/cache.rs, ENGINE_VERSION
+#define TOLD_ENGINE ENGINE                      // of what is made
 #define TOLD_VERSION "4.0.0-dev"                    // of the program
 bool told_topic(Text name, Text *out);          // its first page, or `name more`; false: there is none of that name
 Text told_topics(void);                         // the names, as one reads them
