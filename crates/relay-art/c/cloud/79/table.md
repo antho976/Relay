@@ -38,7 +38,7 @@ told: with its place or part. unclear: something new is said, but not that, or n
 | cut_lost | leaves are squares | 20 | 20 | 0 | 0 | 0 |
 | blend_needless | its back shows through its front | 18 | 18 | 0 | 0 | 0 |
 | glow_all | it is white in the dark | 19 | 19 | 0 | 0 | 0 |
-| picture_missing | no picture | 19 | 16 | 3 | 0 | 16 |
+| picture_missing | no picture | 19 | 19 | 0 | 0 | 16 |
 | names_left | nothing | 20 | 0 | 7 | 13 | 0 |
 | far_lost | the handle goes as one walks away | 14 | 10 | 0 | 4 | 0 |
 | hull_shuts | one bumps into an open door | 1 | 1 | 0 | 0 | 0 |
@@ -49,6 +49,6 @@ told: with its place or part. unclear: something new is said, but not that, or n
 | pops | a limb jerks | 4 | 3 | 0 | 1 | 0 |
 | loop_open | it jerks each time round | 4 | 2 | 1 | 1 | 2 |
 | limb_still | one leg does not move | 5 | 3 | 0 | 2 | 0 |
-| all | | 651 | 516 | 60 | 75 | 302 |
+| all | | 651 | 519 | 57 | 75 | 302 |
 
 Models: ten of c/spoil/sound.star; Khronos glTF-Sample-Assets: AntiqueCamera, BoomBox, WaterBottle, Lantern, SheenChair (CC0, parts CC-BY 4.0), CesiumMilkTruck, CesiumMan, CommercialRefrigerator, RiggedFigure (CC-BY 4.0); Kenney building-small-a (Starter-Kit-City-Builder, MIT). False alarms were counted on these and all else that could be read of Khronos and of two Kenney starter kits, 155 files. None of them lies in the repository.
