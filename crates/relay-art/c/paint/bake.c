@@ -716,7 +716,63 @@ static void laying(High *h, unsigned threads) {
     mem_close(&own);
 }
 
-typedef struct { const Model *model; const High *high; Ids faces; size_t side; Unders out; Sizes all, lost; } Undering;
+typedef struct { const Model *model; const High *high; Ids faces; size_t side; Unders out; Sizes all, lost; Flags fine; Ids asked; Floats left; } Undering;      // fine: of each part
+/// 1 << `fine` rays over a pixel, evenly from a place at random: the sum of the ways they find, and how many found anything. Past the edge of its face the surface goes on as it was, where
+/// they mostly find nothing: held to the edge all of those would find what is on it. A pixel whose middle is past the edge is taken as the last one before.
+static V3 many_ways(const Undering *w, size_t x, size_t y, unsigned fine, float *many) {
+    const uint32_t face = AT(w->faces, y * w->side + x), dice = noise_hash((int32_t)x, (int32_t)y, 84, fine);
+    const float from[2] = {(float)(dice >> 8 & 4095) / 4096.f, (float)(dice >> 20) / 4096.f};
+    const Round in = bake_points(w->model, face, w->side, (float)x + .5f, (float)y + .5f);
+    const V2 *uv = &w->model->layout->uv.p[(size_t)face * 3];
+    float mid[2] = {0.f, 0.f};
+    for (int k = 0; k < 3; k++) { mid[0] += uv[k].c[0] * in.w[k] * (float)w->side; mid[1] += (1.f - uv[k].c[1]) * in.w[k] * (float)w->side; }
+    V3 n = v3(0.f, 0.f, 0.f), out, frame[3];
+    Found h;
+    *many = 0.f;
+    for (uint32_t k = 0; k < 1u << fine; k++) {
+        uint32_t back = 0;
+        for (unsigned b = 0; b < fine; b++) back = back << 1 | (k >> b & 1);
+        const float ax = mid[0] - .5f + part_of(from[0] + (float)k / (float)(1u << fine)), ay = mid[1] - .5f + part_of(from[1] + (float)back / (float)(1u << fine));
+        const Spot spot = bake_spot(w->model, face, w->side, ax, ay, false, &out);
+        if (!high_met(w->high, &spot, out, NULL, &h)) continue;
+        bake_frame(w->model, face, w->side, ax, ay, frame);
+        n = add(n, into_frame(frame, h.n));
+        *many += 1.f;
+    }
+    return n;
+}
+static void fine_some(void *of, size_t from, size_t to) {
+    Undering *w = of;
+    for (size_t i = from; i < to; i++) {
+        float many;
+        const V3 n = many_ways(w, AT(w->asked, i) % w->side, AT(w->asked, i) / w->side, 4, &many);
+        w->left.p[i] = many > 7.f ? len(n) / many : 1.f;
+    }
+}
+/// Which parts have detail finer than their pixels. Four rays of one pixel fall on the same side of threads as fine as that now and then, whole rows of pixels at once, and say it is all
+/// one slope: in such a part no pixel is taken by its four.
+static void fine_parts(Undering *w, Mem *own, unsigned threads) {
+    enum { ASKED = 6000 };
+    SIZED(own, w->fine, w->high->own + 1);
+    FILL(w->fine, 0);
+    size_t on = 0, k = 0;
+    for (size_t i = 0; i < w->faces.n; i++) on += w->faces.p[i] != NONE;
+    const size_t every = on / ASKED + 1;
+    for (size_t i = 0; i < w->faces.n; i++) {
+        if (w->faces.p[i] == NONE) continue;
+        if (k % every == noise_hash((int32_t)(k / every), 84, 0, 0) % every) PUSH(own, w->asked, (uint32_t)i);
+        k++;
+    }
+    SIZED(own, w->left, w->asked.n);
+    share(w->asked.n, 32, threads, fine_some, w);
+    Sizes all = {0}, low = {0};
+    SIZED(own, all, w->fine.n); SIZED(own, low, w->fine.n);
+    FILL(all, 0); FILL(low, 0);
+#define PART(i) (w->model->part ? w->model->part[AT(w->faces, AT(w->asked, i))] : 0)
+    for (size_t i = 0; i < w->asked.n; i++) if (is_laid(w->high, PART(i))) { AT(all, PART(i))++; AT(low, PART(i)) += w->left.p[i] < .9f; }
+#undef PART
+    for (size_t p = 0; p < all.n; p++) w->fine.p[p] = low.p[p] * 12 > all.p[p];
+}
 static void under_rows(void *of, size_t from, size_t to) {
     Undering *w = of;
     size_t side = w->side;
@@ -760,17 +816,13 @@ static void under_rows(void *of, size_t from, size_t to) {
                     n = add(n, into_frame(frame, h.n));
                 }
                 // Threads finer than a pixel would be whichever of them four rays met by chance, in blotches: where they face all ways more rays are sent, and what comes is their mean.
-                if (w->high->has_more && len(n) < 3.7f) for (int fine = 4; fine <= 8 && len(n) < (fine == 4 ? 3.7f : 13.6f); fine *= 2) {
-                    n = v3(0.f, 0.f, 0.f);
-                    for (int k = 0; k < fine * fine; k++) {
-                        const uint64_t dice = noise_hash((int32_t)at, (int32_t)y, k, fine);
-                        const float ax = ((float)(k % fine) + (float)(dice & 1023) / 1024.f) / (float)fine - 0.5f, ay = ((float)(k / fine) + (float)(dice >> 10 & 1023) / 1024.f) / (float)fine - 0.5f;
-                        V3 out;
-                        const Spot spot = bake_spot(w->model, faces[at], side, (float)at + 0.5f + ax, (float)y + 0.5f + ay, true, &out);
-                        if (!high_met(w->high, &spot, out, NULL, &h)) continue;
-                        bake_frame(w->model, faces[at], side, (float)at + 0.5f + ax, (float)y + 0.5f + ay, frame);
-                        n = add(n, into_frame(frame, h.n));
-                    }
+                const bool fine = w->high->has_more && AT(w->fine, SPOT(s, first).part < w->high->own ? SPOT(s, first).part : w->high->own);
+                if (w->high->has_more && (fine || len(n) < 3.7f)) {
+                    float met;
+                    V3 mean = many_ways(w, at, y, 4, &met);
+                    if (len(mean) < met * .85f) mean = many_ways(w, at, y, 6, &met);
+                    if (len(mean) < met * .6f) mean = many_ways(w, at, y, 8, &met);
+                    if (met > 0.f) n = mean;
                 }
                 // Never quite flat along the surface: such a place has no light of its own.
                 n = unit(v3(n.c[0], n.c[1], mostf(n.c[2], len(n) * 0.05f)));
@@ -789,6 +841,7 @@ Unders bake_under(Mem *mem, const Model *model, High *high, Ids faces, size_t si
     SIZED(mem, w.out, side * side);
     SIZED(&own, w.all, side);
     SIZED(&own, w.lost, side);
+    if (high->has_more) fine_parts(&w, &own, threads);
     share(side, 4, threads, under_rows, &w);
     size_t all = 0, lost = 0;
     for (size_t y = 0; y < side; y++) { all += w.all.p[y]; lost += w.lost.p[y]; }

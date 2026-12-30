@@ -238,7 +238,7 @@ static size_t baked_bytes(Baked *b) { return mem_held(&b->mem) + mem_held(&b->pr
 
 // ---- keys
 /// How rays find a detailed model (bake.c): what lies on the disk of another way is not taken for it. One more each time that changes.
-static const uint32_t BAKED_AS = 3;
+static const uint32_t BAKED_AS = 4;
 static void told(blake3_hasher *h, const void *p, size_t n) { blake3_hasher_update(h, &n, sizeof n); if (n) blake3_hasher_update(h, p, n); }
 #define TOLD(h, x) blake3_hasher_update(h, &(x), sizeof(x))
 static ShelfKey told_all(const blake3_hasher *h) { ShelfKey k; blake3_hasher_finalize(h, k.b, sizeof k.b); return k; }
