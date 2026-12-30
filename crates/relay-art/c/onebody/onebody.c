@@ -226,7 +226,9 @@ Why onebody_made(Mem *to, const OneAsk *ask, unsigned threads, OneSkin *out) {
             if (times < 3) onebody_again(&e);
             mem_close(&step);
         }
+        onebody_unfolded(&e);
         onebody_turned(&e, .95f);
+        onebody_unfolded(&e);
         part.n = 0;
         for (size_t t = 0; t < e.t.n; t++) PUSH(mem, part, AT(f.label_part, e.label.p[t]));
     }

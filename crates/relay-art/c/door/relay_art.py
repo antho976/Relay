@@ -784,6 +784,8 @@ def _soft(x):
 
 class Skin(Mesh):
     """What one_skin() gives: a Mesh that knows of what part each of its points is."""
+    _chains, _first = {}, {}
+
     def _shares(self, wide):
         """Of each row (a point, a part near it) the share. wide: by joint, how far along the skin the other part is still felt."""
         t, n = self._told, len(self.names)
@@ -843,7 +845,9 @@ class Skin(Mesh):
             w[:, bones.names.index(of[k][0])] = 1
             weights[k] = w
         o = self.copy()
-        o._hung(bones, weights, wide)
+        o._chains, o._first = {}, {}
+        for i, k in enumerate(self.names):
+            o._first.setdefault(bones.names.index(of[k][0]), []).append(i)
         # Along a part of several bones: from one to the next where that begins, over as much as the part is thick there.
         for k, chain in of.items():
             if len(chain) < 2:
@@ -863,9 +867,8 @@ class Skin(Mesh):
                 all_[:, q - 1] += rest * (1 - on)
                 rest = rest * on
             all_[:, -1] += rest
-            o._chains = {**getattr(o, "_chains", {}), k: (rows, i, all_)}
-        if hasattr(o, "_chains"):
-            o._hung(bones, weights, wide)
+            o._chains[k] = rows, i, all_
+        o._hung(bones, weights, wide)
         return o
 
     def _hung(self, bones, weights, wide):
@@ -874,16 +877,49 @@ class Skin(Mesh):
         o = np.zeros((len(self.v), len(bones)), np.float32)
         x = np.concatenate([weights[k] for k in self.names])
         y = np.einsum("nk,nkj->nj", t["bary"], x[t["corners"]])
-        for rows, i, all_ in getattr(self, "_chains", {}).values():
+        for rows, i, all_ in self._chains.values():
             y[rows] = 0
             y[np.ix_(rows, i)] = all_
         np.add.at(o, t["row"][:, 0], y * w[:, None])
+        for b, up, way, close, half in self._turns(bones, wide):
+            # Skin beside a joint but behind the place its bone turns about goes with the bone before.
+            most = np.maximum(_soft(.5 + ((self.v - bones.at[b]) @ way) / (2 * half)), 1 - close)
+            over = np.maximum(o[:, b] - most, 0)
+            o[:, b] -= over
+            o[:, up] += over
         best = np.argsort(-o, 1, kind="stable")[:, :4]
         best = np.concatenate([best, np.zeros((len(best), 4 - best.shape[1]), best.dtype)], 1) if best.shape[1] < 4 else best
         w = np.take_along_axis(o, best, 1)
         w[:, min(4, len(bones)):] = 0
         self.bones, self.weights = bones, w / np.maximum(w.sum(1, keepdims=True), 1e-9)
         self.joints = best
+
+
+    def _turns(self, bones, wide):
+        """Of each bone that begins where a part does: itself, the bone before, which way it goes on, how near each point is to its joints (0..1), half its width."""
+        t = self._told
+        for b, parts in self._first.items():
+            up = int(bones.up[b])
+            mine = np.isin(np.arange(len(self.names)), parts)
+            js = np.flatnonzero(mine[t["of"]].sum(1) == 1)
+            if up < 0 or not len(js):
+                continue
+            rows = np.isin(t["near"][:, 1], js)
+            p, j, far = t["near"][rows, 0], t["near"][rows, 1], t["far"][rows]
+            size = np.array([x["round"] for x in self.met])[j] / 6
+            reach = np.zeros(len(t["of"]))
+            np.maximum.at(reach, j, far)
+            end = np.minimum(2 * size, .95 * reach[j])
+            close = np.zeros(len(self.v))
+            np.maximum.at(close, p, 1 - _soft(2 * far / np.maximum(end, 1e-9) - 1))
+            own = np.unique(t["row"][mine[t["row"][:, 1]], 0])
+            at = np.float64(bones.at[b])
+            way = _one(_one(at - bones.at[up]) + _one(self.v[own].mean(0) - at))
+            q = self.v[own]
+            s = (q - at) @ way
+            few = np.argsort(abs(s))[:max(8, len(s) // 20)]
+            thick = np.median(np.linalg.norm(np.cross(q[few] - at, way), axis=1))
+            yield b, up, way, close, max(.9 * wide * thick, 1e-9)
 
 
 def _one(x):

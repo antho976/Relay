@@ -285,6 +285,46 @@ static void eased(OneEven *e) {
     share(e->p.n, 512, e->threads, want_some, &(Wanting){.e = e});
     mem_close(&own);
 }
+/// Whether a triangle looks into the part it is of: what melted looks out between its parts, never back.
+static bool inward(const OneEven *e, uint32_t f) {
+    const OneFrom *o = e->from;
+    const Tri t = AT(e->t, f);
+    const uint32_t part = part_of(e, f);
+    const V3 p = mul(add(add(AT(e->p, t.v[0]), AT(e->p, t.v[1])), AT(e->p, t.v[2])), 1.f / 3.f);
+    Near n;
+    if (!bvh_nearest(&o->trees[part], p, FLT_MAX, &n)) return false;
+    const size_t c = (AT(o->first, part) + (size_t)n.tri) * 3;
+    return dot(way_of(e, f), add(add(AT(o->ways, c), AT(o->ways, c + 1)), AT(o->ways, c + 2))) < 0.f;
+}
+void onebody_unfolded(OneEven *e) {
+    Mem own;
+    mem_open(&own);
+    const OneRound r = onebody_round(&own, e->p.n, &e->t);
+    Flags bad = {0};
+    V3s to = {0};
+    SIZED(&own, bad, e->p.n); SIZED(&own, to, e->p.n);
+    for (int times = 0; times < 24; times++) {
+        bool any = false;
+        FILL(bad, 0);
+        for (uint32_t c = 0; c < r.twin.n; c++) {
+            const uint32_t w = r.twin.p[c], f = c / 3, g = w / 3;
+            if (w == NONE || w < c || dot(unit(way_of(e, f)), unit(way_of(e, g))) > -.1f || (!inward(e, f) && !inward(e, g))) continue;
+            for (int k = 0; k < 3; k++) AT(bad, AT(e->t, f).v[k]) = AT(bad, AT(e->t, g).v[k]) = 1;
+            any = true;
+        }
+        if (!any) break;
+        copy(to.p, e->p.p, e->p.n * sizeof *to.p);
+        for (size_t i = 0; i < e->p.n; i++) {
+            if (!bad.p[i] || e->held.p[i]) continue;
+            V3 sum = v3(0.f, 0.f, 0.f);
+            const uint32_t a = AT(r.start, i), b = AT(r.start, i + 1);
+            for (uint32_t j = a; j < b; j++) { const uint32_t c = AT(r.corner, j); sum = add(sum, add(AT(e->p, corner_on(e, after(c))), AT(e->p, corner_on(e, after(after(c)))))); }
+            if (b > a) to.p[i] = lerp(e->p.p[i], mul(sum, .5f / (float)(b - a)), .7f);
+        }
+        copy(e->p.p, to.p, e->p.n * sizeof *to.p);
+    }
+    mem_close(&own);
+}
 void onebody_again(OneEven *e) {
     e->melted = true;
     SIZED(e->mem, e->want, e->p.n);

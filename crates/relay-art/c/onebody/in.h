@@ -44,6 +44,7 @@ typedef struct {
 #define ONE_ROUND 1.75f          // over so many of its radius a corner is rounded: the arc then has that radius in its middle, where two meet square
 void onebody_evened(OneEven *e);
 void onebody_again(OneEven *e);                           // the same of a melted one, once: what was two slopes is an arc now, and has too many or too few
+void onebody_unfolded(OneEven *e);                        // where triangles lie folded over, as where three parts meet in one place, their points go to the middle of those round them
 void onebody_turned(OneEven *e, float least_);            // edges turned where that makes better triangles, as far as the skin's form lets it (the cosine)
 
 /// Beginnings of a way along the skin, and all points within `far` of them.
