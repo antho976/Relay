@@ -771,25 +771,27 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     const char *place = jot_fmt(m, "%s/manifest.json", x->target), *beside_it = jot_fmt(m, "%s/.manifest.json.%s.tmp", x->target, service_unlike(m));
     const Text t = jot_text(m, manifest, true);
     going_left(m, x->target, manifest, s, &removed, &beside);
-    if (!going_kept(m, x->target, &removed, &beside, &why)) return WRONG(a, "%s/%s: %s", x->target, GOING, why);
     if ((why = duty_write_new(m, beside_it, t.p, t.n))) return WRONG(a, "%s: %s", place, why);
+    const char *going = jot_fmt(m, "%s/%s", x->target, GOING), *here = access(going, F_OK) ? going : NULL;      // of this export alone: it goes if this is refused
+    if (!going_kept(m, x->target, &removed, &beside, &why)) { unlink(beside_it); return WRONG(a, "%s: %s", going, why); }
     for (const size_t all = s->l.n; s->l.n; s->l.p++, s->l.n--) {
         // Those that are left are cleared away by whoever began this.
         const Staging *v = &s->l.p[0];
         if (!rename(v->from, v->to)) continue;
         why = service_os(m, errno);
         unlink(beside_it);
+        if (here) unlink(here);
         return WRONG(a, "%s: %s%s", v->to, why, s->l.n < all ? jot_fmt(m, ". %zu of the %zu new files are in, beside the manifest of the last export: export again once this is mended", all - s->l.n, all) : "");
     }
     if (guard_trial) guard_trial("export", NULL);
     duty_names_kept(x->target);                                          // before a manifest speaks of them
     if (guard_trial) guard_trial("move", NULL);
-    if (rename(beside_it, place)) { why = service_os(m, errno); unlink(beside_it); return WRONG(a, "%s: %s. The new files are in, and it is still that of the last export: export again once this is mended", place, why); }
+    if (rename(beside_it, place)) { why = service_os(m, errno); unlink(beside_it); if (here) unlink(here); return WRONG(a, "%s: %s. The new files are in, and it is still that of the last export: export again once this is mended", place, why); }
     duty_names_kept(x->target);
     // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.
     bool gone = true;
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < (k ? &beside : &removed)->n; i++) gone &= !unlink(jot_fmt(m, "%s/%s", x->target, (k ? &beside : &removed)->p[i])) || errno == ENOENT;
-    if (gone && removed.n + beside.n) unlink(jot_fmt(m, "%s/%s", x->target, GOING));
+    if (gone && removed.n + beside.n) unlink(going);
 
     Tree *v = jot_object(m), *names = jot_list(m), *pics = jot_list(m);
     for (size_t i = 0; i < out->n; i++) jot_push(m, names, jot_words(m, jot_t(out->p[i].name)));

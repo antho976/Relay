@@ -48,7 +48,7 @@ STORIES = {
     "convert": ({"crate.star": CRATE, "crate.glb": None}, [], ["convert", "crate.glb", "small.glb", "small=prop"]),
     "view": ({"crate.star": CRATE}, [], ["view", "crate.star", "SM_Crate", "size=32"]),
 }
-LEFT = re.compile(r"\.tmp\d|\.tmp$|\.part-")
+LEFT = re.compile(r"\.tmp\d|\.tmp$|\.part-|/\.going\.json$|/\.film-")
 BAD = re.compile(r"AddressSanitizer|LeakSanitizer|MemorySanitizer|ThreadSanitizer|runtime error|place \d+ of a list|signal (4|7|8|11)\b|Segmentation|another memory than")
 
 
