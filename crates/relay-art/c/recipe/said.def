@@ -602,6 +602,29 @@ MAY(RFolkOneMay, RFolkOne)
 MAY(RBeastRecipeMay, RBeastRecipe)
 MAY(RBirdRecipeMay, RBirdRecipe)
 MAY(RTwistRecipeMay, RTwistRecipe)
+// Bones found from its shape (`rig()`, c/bones): what is said of them. A place alone is a joint, more are a limb from its first joint to its tip.
+MANY(RD3s, D3)
+STRUCT(RRigSaid, "RigSaid",
+    F(Text, name, 0)
+    F(RD3s, at, 0))
+MANY(RRigSaids, RRigSaid)
+STRUCT(RRigMany, "RigMany",
+    F(Text, limb, 0)
+    F(uint32_t, bones, 0))
+MANY(RRigManys, RRigMany)
+OPT(RRigRoot, D3)
+STRUCT(RRigRecipe, "RigRecipe",
+    F(RRigSaids, said, 0)
+    F(RRigManys, many, 0)
+    F(uint32_t, each, 0)
+    F(RTexts, drop, 0)
+    F(RTexts, hard, 0)
+    // All of it is stiff, each piece by itself.
+    F(bool, pieces, 0)
+    F(bool, only, 0)
+    F(RRigRoot, root, 0)
+    F(RSpan, span, OUT))
+MAY(RRigRecipeMay, RRigRecipe)
 MANY(RLumpRecipes, RLumpRecipe)
 MAY(RGrowRecipeMay, RGrowRecipe)
 MANY(RWorns, RWorn)
@@ -709,6 +732,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RMoveSets, sets, OUT)
     // It is one of a crowd: what it wears and is comes from there, not from the calls above.
     F(RFolkOneMay, folk, NEWER)
+    // Its bones are found in what is added to it or read (`rig()`).
+    F(RRigRecipeMay, rig, NEWER)
     F(RDraft, draft, OUT)
     F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))
