@@ -15,8 +15,10 @@ use std::collections::{BTreeMap, HashSet};
 
 #[path = "unreal_grown.rs"]
 mod grown;
+#[path = "unreal_eye.rs"]
+mod eye;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_eye.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -523,6 +525,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         }
         materials.push(one);
     }
+    eye::paired(&glb, &stand, &mut materials);
     let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| { let mut one = json!({"name": picture, "role": as_what, "part": parts.get(picture)}); if let Some(at) = holed.get(picture) { one["holes"] = json!(at) } one }).collect();
 
     let mut shape = md5::Md5::new_with_prefix(glb.shape());

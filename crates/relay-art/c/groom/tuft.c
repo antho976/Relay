@@ -492,7 +492,7 @@ static void paint_hair(Painting *a, uint32_t i, uint32_t lock, float from, float
             V3 glow, color = groom_look_at(&g->look, &tint, v, &glow);
             float light = mix(coiled ? 0.42f : 0.28f, 1.f, q.c[1]) * mix(0.6f, 1.f, ease(v * d->long_ / (3.5f * g->cm))) * mine * (d->of == OF_UNDER ? 0.6f : 1.f);
             if (d->of == OF_LOOSE || d->of == OF_SHORT) light = mix(light, 1.f, 0.5f);
-            float thin = 1.f - 0.55f * ease((u - 0.65f) / 0.35f);
+            float thin = s->comb.is == COMB_BROW ? 1.f - 0.8f * ease((u - 0.3f) / 0.7f) : 1.f - 0.55f * ease((u - 0.65f) / 0.35f);
             GroomInk ink = {mul(color, mix(1.f, light, coiled ? 0.7f : groom_scalp(s) ? 0.6f : 0.4f)), glow, light, id, rough, q.c[2]};
             PUSH(a->m, a->order, (Keyed){key_of(q.c[1]), (uint32_t)a->bits.n});
             PUSH(a->m, a->bits, (Bit){was, now, a->half * thin, a->there * fade * mix(1.f, 0.75f, ease((u - 0.8f) / 0.2f)), ink});
@@ -577,8 +577,9 @@ static void paint_tufts(Painting *a, uint32_t n, float per, float full) {
     const bool blunt = blunt_of(g), scalp = groom_scalp(s), brow = s->comb.is == COMB_BROW;
     const GroomOf of = d->of;
     const uint32_t tufts = of == OF_MASS ? (scalp ? 6 + to_u32(luck_of(seed, 0, 1) * 3.f) : 4) : of == OF_UNDER ? 7 : of == OF_LOOSE ? 2 : 1;
-    const float cover = of == OF_MASS ? (scalp ? 1.15f : 0.75f) : of == OF_UNDER ? 2.6f : of == OF_LOOSE ? 0.16f : brow ? 0.32f : 0.f;
-    const uint32_t hairs = of == OF_SHORT && cover == 0.f ? 5 + n % 5 : to_u32(2.f * full * cover * (scalp ? 1.f : 0.85f));
+    const float cover = of == OF_MASS ? (scalp ? 1.15f : 0.75f) : of == OF_UNDER ? 2.6f : of == OF_LOOSE ? 0.16f : 0.f;
+    // A hair of a brow goes over most of its strip, which lies as one of them does, and thins on its way.
+    const uint32_t hairs = brow ? to_u32(mostf(full * withinf(a->l->cover, 0.f, 1.f) / 0.72f + luck_of(seed, 0, 1), 1.f)) : of == OF_SHORT ? 5 + n % 5 : to_u32(2.f * full * cover * (scalp ? 1.f : 0.85f));
     Tuft all[9];
     float sums[9], sum = 0.f;
     Tufted q = {.of = of, .clump = 0.5f * (s->clump.c[0] + s->clump.c[1]), .blunt = blunt, .scalp = scalp, .winds = a->l->winds};
@@ -603,10 +604,10 @@ static void paint_tufts(Painting *a, uint32_t n, float per, float full) {
         const Tuft *tuft = q.t = &SPOT(all, t);
         q.astray = F(21) < (of == OF_LOOSE ? 0.3f : 0.05f + 0.4f * s->fly);
         const float off = q.off = withinf(of == OF_SHORT ? 2.2f * F(22) - 1.1f : chance(seed, i, 22) * 0.95f, -1.2f, 1.2f);
-        const float to = (blunt ? tuft->end - 0.025f * sq(F(23)) : tuft->end * (1.f - (brow ? 0.6f : of == OF_SHORT ? 0.7f : scalp ? 0.24f + 0.2f * s->layers : 0.45f) * powf(F(23), 1.8f))) * (q.astray ? 0.55f + 0.45f * F(24) : 1.f);
+        const float to = (blunt ? tuft->end - 0.025f * sq(F(23)) : tuft->end * (1.f - (brow ? 0.35f : of == OF_SHORT ? 0.7f : scalp ? 0.24f + 0.2f * s->layers : 0.45f) * powf(F(23), 1.8f))) * (q.astray ? 0.55f + 0.45f * F(24) : 1.f);
         float begin = (of == OF_SHORT ? 0.55f : of == OF_LOOSE ? 0.3f : of == OF_UNDER ? 0.4f : 0.9f) * powf(F(25), 1.4f) / per;
         // What grows on a chin has no parting to start from: its hairs begin all along.
-        begin = brow ? 0.45f * F(25) : of == OF_SHORT ? 0.6f * F(25) : scalp ? leastf(begin + 0.35f * sq(tuft->mid + 0.6f * tuft->half * off) / per, 0.45f) : 0.6f * F(25);
+        begin = brow ? 0.12f * F(25) : of == OF_SHORT ? 0.6f * F(25) : scalp ? leastf(begin + 0.35f * sq(tuft->mid + 0.6f * tuft->half * off) / per, 0.45f) : 0.6f * F(25);
         for (uint32_t k = 0; k < 4; k++) q.bend[k] = F(26 + k);
         const float round = sqrtf(1.f - sq(off / 1.2f));
         q.deep = withinf(0.55f * tuft->deep + 0.45f * round * sqrtf(F(30)), 0.f, 1.f);

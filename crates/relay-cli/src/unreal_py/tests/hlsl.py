@@ -7,7 +7,9 @@ import json, os, shutil, subprocess, sys
 ENGINE = """#define BRANCH [branch]
 #define Texture2DSampleGrad(T, S, U, X, Y) T.SampleGrad(S, U, X, Y)
 #define Texture2DSampleLevel(T, S, U, L) T.SampleLevel(S, U, L)
-struct FMaterialPixelParameters { float3x3 TangentToWorld; float3 CameraVector; };
+#define DDX ddx
+#define DDY ddy
+struct FMaterialPixelParameters { float3x3 TangentToWorld; float3 CameraVector; float3 WorldPosition_CamRelative; };
 struct FViewed { float4x4 ViewToClip; float3 ViewForward; float RenderingReflectionCaptureMask; float RealTimeReflectionCapture; float MaterialTextureDerivativeMultiply; };
 static const float PI = 3.14159265;
 static FViewed ResolvedView = (FViewed)0, View = (FViewed)0;
@@ -39,7 +41,7 @@ def shader(said):
     out += ["%s %s : register(t%d); SamplerState %sSampler : register(s%d);" % (of, name, at, name, at) for at, (of, name) in enumerate(pictures)]
     out += [body, "float4 main(float4 Where : SV_Position) : SV_Target\n{\n    FMaterialPixelParameters Parameters = (FMaterialPixelParameters)0;"]
     out += ["    %s %s = 0;" % (FLOATS[kind], name) for name, kind in said["more"]]
-    out += ["    float3 Got = (%s).xyz;" % call, "    return float4(Got, 0)%s;\n}" % "".join(" + %s.xxxx" % name if FLOATS[kind] == "float" else " + float4(%s, 0)" % name for name, kind in said["more"])]
+    out += ["    float3 Got = (%s).xyz;" % call, "    return float4(Got, 0)%s;\n}" % "".join(" + %s.xxxx" % name if FLOATS[kind] == "float" else " + float4(%s%s)" % (name, ", 0" * (4 - int(FLOATS[kind][-1]))) for name, kind in said["more"])]
     return "\n".join(out)
 
 

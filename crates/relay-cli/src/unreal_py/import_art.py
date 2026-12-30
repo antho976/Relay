@@ -508,7 +508,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glass": "4", "Leaf": "3", "Skin": "4", "Coat": "2", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "4", "Leaf": "3", "Skin": "4", "Coat": "2", "Eye": "1", "Cornea": "1", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -562,7 +562,7 @@ def our_parent(way="", dyed=False):
     or one of art_grown.py's. `dyed`: many share its picture, and the points of each mesh say what colour it has there."""
     path = PARENT + ("_" + way if way else "") + ("_Dyed" if dyed else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d.2" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and way not in FARS and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d.2" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Cornea", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and way not in FARS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -613,6 +613,8 @@ def our_parent(way="", dyed=False):
         for a, pin, b, onto in ((cell, "R", corner, "A"), (cell, "G", corner, "B"), (cell, "B", size, "A"), (cell, "A", size, "B"), (tiled, "", part, "A"), (size, "", part, "B"), (part, "", whole, "A"), (corner, "", whole, "B")):
             link(a, pin, b, onto)
         tiled = whole
+    if way == "Eye":
+        skin, tiled = eye_skin(new, link, number, tiled)
 
     def picture(name, path, sampler, y):
         e = new(unreal.MaterialExpressionTextureSampleParameter2D, -900, y, parameter_name=name, texture=load(path, "engine texture"), sampler_type=sampler)
@@ -661,7 +663,7 @@ def our_parent(way="", dyed=False):
         glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
         edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
     # What is seen through is lit at each pixel by the engine's own rules, and shows no pores.
-    if way not in ("Sheer", "Glass", "Hair") + DECALS:
+    if way not in ("Sheer", "Glass", "Cornea", "Hair") + DECALS:
         face, normal, rough = with_grain(new, link, number, tiled, face, normal, rough)
     edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
     edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
@@ -669,6 +671,10 @@ def our_parent(way="", dyed=False):
     matte = special_ways(m, way, new, number, link, picture, product, face, orm, tiled, normal)
     if matte is not face:
         edit.connect_material_property(matte, "", P.MP_BASE_COLOR)
+    if way == "Eye":
+        eye_ball(m, new, link, number, skin, face, normal, rough)
+    elif way == "Cornea":
+        eye_film(m, new, link, number, rough)
     return compiled(m, name, way, make)
 
 
@@ -1026,7 +1032,7 @@ def profile_for(mi, special):
 
 def see_through(material):
     """What Nanite does not draw: water in one layer is none of its own either."""
-    return material["alpha"] == "BLEND" or (material.get("special") or {}).get("kind") in ("Glass", "Water", "Falls")
+    return material["alpha"] == "BLEND" or (material.get("special") or {}).get("kind") in ("Glass", "Cornea", "Water", "Falls")
 
 
 def fitting(parent):
@@ -1113,7 +1119,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Shoal": "moved by its own material", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Far": "of M_Art_Far, which turns its pictures to the eye", "Turn": "of M_Art_Turn, which turns its pictures to the eye", "Coat": "of a clear coat", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows", "Ink": "unlit", "Toon": "without a shine"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Shoal": "moved by its own material", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Far": "of M_Art_Far, which turns its pictures to the eye", "Turn": "of M_Art_Turn, which turns its pictures to the eye", "Coat": "of a clear coat", "Eye": "an eye, which mirrors as the clear skin before it is turned", "Cornea": "a film that mirrors and hides nothing", "Cloth": "of cloth", "Decal": "a decal", "DecalGlow": "a decal that glows", "Ink": "unlit", "Toon": "without a shine"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.

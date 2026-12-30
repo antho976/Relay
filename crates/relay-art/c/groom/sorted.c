@@ -228,7 +228,9 @@ static void lay_one(const Laying *a, Mem *own, size_t k) {
     const GroomStrands *few = a->few;
     const GroomOf kind = a->kind;
     const size_t many = heap_n(&a->own, k), steps = a->steps;
-    if (many <= 2) return;
+    const bool lash = st->comb.is == COMB_LASH;
+    // Lashes stand two or one by themselves too.
+    if (many <= (lash ? 0 : 2)) return;
     const uint32_t *in = heap_at(&a->own, k);
     const float cm = g->cm;
     Floats e = {0}, wide_ = {0}, back = {0};
@@ -248,8 +250,8 @@ static void lay_one(const Laying *a, Mem *own, size_t k) {
         V3 sum = {{0.f, 0.f, 0.f}};
         float n = 0.f;
         for (size_t i = 0; i < many; i++) {
-            if (!(AT(a->ends, in[i]) >= U(j) * 0.999f)) continue;
-            V3 q = line_at(HAIR(in[i]), few->n, groom_whole(g, AT(few->which, in[i])), U(j));
+            if (!lash && !(AT(a->ends, in[i]) >= U(j) * 0.999f)) continue;
+            V3 q = line_past(HAIR(in[i]), few->n, groom_whole(g, AT(few->which, in[i])), U(j));
             PUSH(own, there, q);
             sum = add(sum, q);
             n += 1.f;

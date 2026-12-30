@@ -71,11 +71,18 @@ GroomSheet groom_tile(Mem *m, const Groom *g, const GroomLock *l, const GroomStr
     }
     sort_keyed(&own, &depth, &spare, 1);
     Floats on = {0};
+    // Lashes lie on their strip as they stand: one with its few hairs spread out over it anew in each row would be a row of hooks.
+    const bool lash = g->style.comb.is == COMB_LASH;
+    float widest = 1.f;
+    for (size_t k = 0; lash && k < many; k++) for (size_t r = 0; r <= LIES; r++) {
+        const float v = (float)r / (float)LIES;
+        if (is_there(&t, k, v)) widest = mostf(widest, leastf(fabsf(across(&t, k, u_of(&t, k, v))), 2.f));
+    }
     for (size_t r = 0; r <= LIES; r++) {
         t.lies[r][0] = 0.f;
-        t.lies[r][1] = 1.f;
+        t.lies[r][1] = widest;
         // The curls of one, and the way a coat lies, are its picture.
-        if (baked || g->varied || l->of == OF_LOOSE) continue;
+        if (baked || g->varied || l->of == OF_LOOSE || lash) continue;
         const float v = (float)r / (float)LIES;
         on.n = 0;
         for (size_t k = 0; k < many; k++) if (is_there(&t, k, v)) PUSH(&own, on, withinf(across(&t, k, u_of(&t, k, v)), -3.f, 3.f));
@@ -171,7 +178,8 @@ GroomSheet groom_tile(Mem *m, const Groom *g, const GroomLock *l, const GroomStr
             const V2 now = {{(0.5f + 0.47f * off) * w, v * h}};
             if (has) {
                 V3 glow, color = groom_look_at(&g->look, &tint, u, &glow);
-                const float thin = 1.f - 0.45f * ease((u / end - 0.75f) / 0.25f);
+                // A lash runs out into a point over most of its length.
+                const float thin = lash ? 1.f - 0.85f * powf(u / end, 1.6f) : 1.f - 0.45f * ease((u / end - 0.75f) / 0.25f);
                 // Deep in the lock, at the edge of its tuft and at its roots little light gets. Of a curl what comes to the front is lit, and what
                 // goes round behind it is not. A coat is lit as its skin is.
                 const float deep = baked ? ease(0.5f + 0.55f * out_at(&t, k, u)) : deep_;

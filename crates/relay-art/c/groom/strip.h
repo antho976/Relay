@@ -83,6 +83,11 @@ static inline V3 line_at(const V3 *s, size_t n, float end, float u) {
     size_t i = least_of(place((double)x), n - 2);
     return lerp(s[i], s[i + 1], x - (float)i);
 }
+/// The same, and past its end straight on: a strip of a few lashes goes by all of them all the way, or it jumps aside wherever one of them ends.
+static inline V3 line_past(const V3 *s, size_t n, float end, float u) {
+    const size_t back = most_of(n / 4, 1);
+    return u > end ? add(s[n - 1], mul(sub(s[n - 1], s[n - 1 - back]), (u - end) / end * (float)(n - 1) / (float)back)) : line_at(s, n, end, u);
+}
 
 // ---- strand.c: where the small locks lie, `p->n` points each
 V3s groom_lies(Mem *m, const Groom *g, const GroomPosed *p, unsigned threads);
@@ -118,7 +123,8 @@ V2 groom_flat_of(const GroomCap *c, V3 p);                       // where on the
 // ---- tuft.c: strips as a game's artists lay them
 typedef struct { GroomOf of; bool streak; float wide, long_; } GroomDrawn;       // for which width and length a picture was drawn, metres
 LIST(GroomDrawn, GroomDrawns);
-typedef struct { const Groom *g; Groom still; GroomHeaps own; Floats edge; bool coiled, winds; } GroomLaying;
+/// `cover`: of brows, how much hair there is over how much face its strips have: as much is drawn on them. A brow is read by the skin between its hairs.
+typedef struct { const Groom *g; Groom still; GroomHeaps own; Floats edge; bool coiled, winds; float cover; } GroomLaying;
 GroomLaying groom_laying(Mem *m, const Groom *g, bool coiled);
 GroomLaying groom_laying_under(Mem *m, const Groom *g);
 GroomLocks groom_few(Mem *m, const GroomLaying *on, const GroomPosed *p, size_t many, GroomOf kind, unsigned threads);
