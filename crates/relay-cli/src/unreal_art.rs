@@ -287,8 +287,8 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         if own["hair"]["coat"] == true {
             let mut coat = json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": 2048., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)});
             // One that a maker grew has its colour in its points, and its pictures say only what one hair has more of it than the next.
-            // No light goes from hair to hair there, so that shade, and which way each turns, is taken from the pictures.
-            if own["tint"] == true { (coat["Dyed"], coat["Deep"], coat["Uneven"]) = (json!(1.), json!(0.6), json!(0.9)); }
+            // No light goes from hair to hair there, so that shade, and which way each turns, is taken from the pictures; and its colours are as they are meant.
+            if own["tint"] == true { (coat["Dyed"], coat["Deep"], coat["Uneven"], coat["Richer"]) = (json!(1.), json!(0.6), json!(0.9), json!(0.)); }
             return Some(coat)
         }
         let open = own["hair"]["open"] == true;

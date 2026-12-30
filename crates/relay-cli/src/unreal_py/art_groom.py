@@ -61,6 +61,10 @@ def groom_look(said):
     values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.09 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 1.05, "Richer": 0.95, "Rooted": 0.0}
     if first["coat"]:
         values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=1.05, Richer=0.35, Rooted=0.7)  # a brown bear is a red one otherwise
+    if first.get("own"):
+        # By a maker's own numbers: its colours are as they are meant, and nothing lies under it. So rough, long white hair in the shade
+        # was dark grey with single hairs alight in it, and an orange one brown.
+        values.update(Rough=0.45, Richer=0.95, Rooted=0.0)
     return values
 
 

@@ -8,9 +8,15 @@
 
 # As sharp as a pixel, however large that is on the picture: hairs stay thin close to, and far away as many are there as cover it:
 # hairs finer than a pixel are so much of it, thrown pixel by pixel. Cut there, a lock would be one solid blade.
+# The engine throws by the pixel alone, the same for whatever lies one behind the other: five strips that each cover a third of a pixel then
+# cover a third of it together, and short fur was bare skin. A maker's own coat is nothing but strips, and each throws by itself.
 FUR_THERE = """float Own = lerp(Vertex, 1, Strips), A = There * Own, Wide = max(fwidth(There) * Own, 0.004);
 float Fine = saturate(log2(max(length(ddx(UV)), length(ddy(UV))) * Side) * 0.5);
-return lerp(saturate((A - Cut) / Wide + 0.5), saturate(Strips > 0.5 ? There : (A - Cut) / 0.2 + 0.5), Fine);"""
+float Seen = lerp(saturate((A - Cut) / Wide + 0.5), saturate(Strips > 0.5 ? There : (A - Cut) / 0.2 + 0.5), Fine);
+if (Dyed < 0.5) return Seen;
+float2 At = Parameters.SvPosition.xy + 5.588238 * View.StateFrameIndexMod8;
+float Own_ = frac(sin(dot(floor(UV * Side / 8), float2(12.9898, 78.233))) * 43758.5453);
+return Seen > frac(52.9829189 * frac(dot(At, float2(0.06711056, 0.00583715))) + Own_) ? 1 : 0;"""
 
 # Rough and plain, and lit as the body it lies on: a strip is turned this way and that, and would be one flat blade of light.
 # The engine's own way for hair is for strands seen against the light. On a pelt it is a grey film over strips and too strong a
@@ -47,7 +53,7 @@ def grow_fur(g):
     m.set_editor_property("shading_model", M.MSM_DEFAULT_LIT)
     m.set_editor_property("dither_opacity_mask", True)
     m.set_editor_property("opacity_mask_clip_value", 0.5)
-    seen = g.hlsl(FUR_THERE, 1, "What of the coat is there", There=(color, "A"), Vertex=(vertex, "A"), Cut=own["Cut"], Strips=own["Strips"], UV=(uv, ""), Side=own["Side"])
+    seen = g.hlsl(FUR_THERE, 1, "What of the coat is there", There=(color, "A"), Vertex=(vertex, "A"), Cut=own["Cut"], Strips=own["Strips"], UV=(uv, ""), Side=own["Side"], Dyed=own["Dyed"])
     both = new(unreal.MaterialExpressionShadowReplace, 0, g.down())
     link(seen, "", both, "Default")
     link(g.hlsl(FUR_CASTS, 1, "As much shadow as hair throws", UV=(uv, ""), Seen=(seen, ""), Casts=own["Casts"]), "", both, "Shadow")
