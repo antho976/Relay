@@ -16,9 +16,10 @@ static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe
     if (any(t, 4) == 0) act_on(t, r, (RAct){.is = ACT_GRAB, .grab = grab_of(t, long_)});
 }
 /// What a beast does on its feet it does on them: nothing of it in the floor, no paw drawn along that stands.
+/// A cat's and a lion's head lies down a little otherwise since their cheeks are drawn back round their eyes: 34 cm in its death and 2.5 cm lying down.
 static void beasts(Mem *m) {
     static const struct { const char *kind; RPlayWhat what; const char *how; float slid; } ALL[17] = {{"wolf", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"wolf", PLAY_WHAT_HIT, "left", 0.01f}, {"wolf", PLAY_WHAT_FALL, "", 0.20f},
-        {"horse", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"horse", PLAY_WHAT_FALL, "", 0.30f}, {"deer", PLAY_WHAT_FALL, "", 0.30f}, {"lion", PLAY_WHAT_FALL, "", 0.30f}, {"cat", PLAY_WHAT_GESTURE, "sit", 0.02f}, {"cat", PLAY_WHAT_GESTURE, "lie", 0.02f},
+        {"horse", PLAY_WHAT_STRIKE, "claw", 0.01f}, {"horse", PLAY_WHAT_FALL, "", 0.30f}, {"deer", PLAY_WHAT_FALL, "", 0.30f}, {"lion", PLAY_WHAT_FALL, "", 0.35f}, {"cat", PLAY_WHAT_GESTURE, "sit", 0.02f}, {"cat", PLAY_WHAT_GESTURE, "lie", 0.03f},
         {"cow", PLAY_WHAT_STRIKE, "butt", 0.02f}, {"cow", PLAY_WHAT_GESTURE, "graze", 0.02f}, {"cow", PLAY_WHAT_GESTURE, "lie", 0.05f}, {"camel", PLAY_WHAT_GESTURE, "lie", 0.05f}, {"elephant", PLAY_WHAT_FALL, "", 0.30f}, {"crocodile", PLAY_WHAT_FALL, "", 0.30f},
         {"ape", PLAY_WHAT_GESTURE, "drum", 0.02f}, {"rabbit", PLAY_WHAT_FALL, "", 0.30f}};
     Figure f = {0};
