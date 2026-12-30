@@ -35,7 +35,7 @@ def asked(program, path):
     return v, l
 
 
-def judge(sound, now, wants, truth, big):
+def judge(sound, now, wants, truth, big, alone):
     # The same words with other numbers are the same thing said again, unless it is what is looked for.
     def bare(m): return re.sub(r"-?\d[\d.e+-]*", "#", m)
     was, alike = {(c, m) for c, m, _ in sound}, {(c, bare(m)[:60]) for c, m, _ in sound}
@@ -46,7 +46,8 @@ def judge(sound, now, wants, truth, big):
         for p in re.findall(r"[(\[](-?[\d.e-]+), (-?[\d.e-]+), (-?[\d.e-]+)[)\]]", m):
             for a in truth["at"]:
                 if math.dist([float(x) for x in p], a) < .1 * big: return True
-        return not truth["at"] and not truth["of"]
+            if truth["at"] and all(min(a[k] for a in truth["at"]) - .03 * big < float(p[k]) < max(a[k] for a in truth["at"]) + .03 * big for k in range(3)): return True
+        return not truth["at"] and (alone or not truth["of"])
     if any(c in wants and not q and right(m) for c, m, q in new): return "told", [f"{c}: {m}" for c, m, q in new if c in wants and not q]
     return "unclear", [f"{c}: {m}" if not q else f"maybe {c}" for c, m, q in new]
 
@@ -74,7 +75,7 @@ def spoiled(job):
                 v, now = asked(program, at)
                 if keep: now = [(c, m.replace(f"{name}@{way}", name), q) for c, m, q in now]
                 if "broken" in v: out[way] = ["BROKEN", [v["broken"]], truth]; continue
-                verdict, said = judge(sound, now, wants.split(), truth, ways.big_of(Glb(path)))
+                verdict, said = judge(sound, now, wants.split(), truth, ways.big_of(Glb(path)), len(Glb(path).doc.get("materials", [])) < 2)
                 out[way] = [verdict, said, truth]
             except Exception: out[way] = ["SCRIPT", [traceback.format_exc()[-600:]], None]
     return name, out

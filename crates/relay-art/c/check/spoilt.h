@@ -10,6 +10,7 @@ void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threa
 void check_twins(CheckSpoilt *w);        // twins.c: pieces that are alike and lie as mirror images, but for one
 void check_planes(CheckSpoilt *w);       // planes.c: two sides in one plane, cracks, hard edges shaded round
 void check_stance(CheckSpoilt *w);       // stance.c: askew on the ground, far from its own origin; what a version for far off has lost
+void check_doors(CheckSpoilt *w);        // doors.c: a hull that shuts a way through
 void check_stuffs(CheckSpoilt *w);       // stuffs.c: materials that say what nobody means
 ProbeFind *check_told(CheckSpoilt *w, const char *check, const char *message, const char *fix, ProbeSpots at, const char *unit);
 /// Faces for its picture, where one is asked for.

@@ -196,7 +196,7 @@ def flush(g, x):
     u = Glb.unit(np.cross(w, [0, 1, 0] if abs(w[1]) < .9 else [1, 0, 0]))
     v = np.cross(w, u)
     h = min(np.ptp(c @ u), np.ptp(c @ v)) * .3
-    if h < .004 * r: return None
+    if h < .004 * r or areas(q.at, q.tris[same]).sum() < 6 * h * h: return None
     k = q.at[q.tris[f[0]]].mean(0)
     l = np.array([k - u * h - v * h, k + u * h - v * h, k + u * h + v * h, k - u * h + v * h])
     g.doc.setdefault("materials", []).append({"name": "Sticker", "pbrMetallicRoughness": {"baseColorFactor": [.8, .1, .1, 1], "metallicFactor": 0}, "doubleSided": True})
@@ -213,7 +213,7 @@ def crack(g, x):
     if side.all() or not side.any(): return None
     q.at[i[side], k] += max(.0015, big / 600)
     at = m[np.abs(m[:, k] - np.median(m[:, k])) < .1 * np.ptp(m[:, k])]
-    return told(at, q.name)
+    return told(at if len(at) else seen(p), q.name)
 def spike(g, x):
     p = loose(g)[0]
     q = p["q"]
@@ -250,7 +250,7 @@ def twin_missing(g, x):
 def part_turned(g, x):
     p = part_of(g, True)
     if not p: return None
-    q, i = p["q"], free(g, p)
+    q, i, was = p["q"], free(g, p), seen(p)
     s = p["hi"] - p["lo"]
     # About the way in which it is most the same, a turn is seen by nobody: about another.
     r = turned(np.eye(3)[int(np.argsort(s)[1])], 25)
@@ -506,7 +506,7 @@ def hull_shuts(g, x):
     c = np.array([[(lo, hi)[k & 1][0], (lo, hi)[k >> 1 & 1][1], (lo, hi)[k >> 2 & 1][2]] for k in range(8)])
     t = [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]]
     g.add("UCX_" + g.name + "_00", c, Glb.unit(c - (lo + hi) / 2), None, t, None)
-    return told((lo + hi) / 2 * [1, .8, 1], "UCX", "opening")
+    return told((lo + hi) / 2 * [1, .8, 1], "UCX", "bumps into")
 
 # ---- bones and clips
 def skinned(g): return next((q for q in g.prims if q.skin is not None), None)
@@ -682,7 +682,7 @@ WAYS = [  # name, what of the sound one, the harm, what a player sees, the check
     ("picture_missing", nothing, picture_missing, "no picture", "picture"),
     ("names_left", nothing, names_left, "nothing", "name names"),
     ("far_lost", far_ready, far_lost, "the handle goes as one walks away", "far_lost"),
-    ("hull_shuts", nothing, hull_shuts, "one bumps into an open door", "hull_shuts"),
+    ("hull_shuts", nothing, hull_shuts, "one bumps into an open door", "collision"),
     ("weights_none", nothing, weights_none, "skin stays behind", "weights torn"),
     ("weights_wrong", nothing, weights_wrong, "skin drawn over the body", "weights torn"),
     ("joint_off", nothing, joint_off, "a knee bends beside the leg", "joint torn"),

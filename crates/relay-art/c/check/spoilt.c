@@ -20,6 +20,7 @@ void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threa
     check_twins(&w);
     check_planes(&w);
     check_stance(&w);
+    check_doors(&w);
     const size_t before = out->n;
     check_stuffs(&w);
     // Many stuffs with the same fault are one line: the first, and how many more.

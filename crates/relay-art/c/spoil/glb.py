@@ -55,7 +55,7 @@ class Glb:
                 a = p["attributes"]
                 at = s.numbers(a["POSITION"]).astype(float)
                 skin = nd.get("skin")
-                w = np.eye(4) if skin is not None else m
+                w = s.posed(skin) if skin is not None else m
                 tris = s.numbers(p["indices"]).reshape(-1, 3).astype(np.int64) if "indices" in p else np.arange(len(at)).reshape(-1, 3)
                 q = Prim(node=i, src=p, mat=p.get("material"), m=w, at=at @ w[:3, :3].T + w[:3, 3], tris=tris, skin=skin, name=nd.get("name") or s.doc["meshes"][nd["mesh"]].get("name") or "")
                 turn = np.linalg.inv(w[:3, :3]).T
@@ -66,6 +66,12 @@ class Glb:
                 q.bones = s.numbers(a["JOINTS_0"]).astype(int) if skin is not None else None
                 q.by = s.numbers(a["WEIGHTS_0"]).astype(float) if skin is not None else None
                 s.prims.append(q)
+
+    def posed(s, skin):
+        """Where a skin stands at rest: what its first bone does to it, which at rest is what all of them do."""
+        k = s.doc["skins"][skin]
+        if "inverseBindMatrices" not in k: return s.world[k["joints"][0]]
+        return s.world[k["joints"][0]] @ s.numbers(k["inverseBindMatrices"])[0].astype(float).reshape(4, 4).T
 
     # ---- numbers
     @staticmethod
