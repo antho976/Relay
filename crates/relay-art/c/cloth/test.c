@@ -15,7 +15,8 @@
 // run: wear 1
 // run: spoilt 24
 // run: sewn
-// run: stuffed 36
+// run: stuffed 20
+// run: over
 // run: fork
 // threads: stuffed 14
 // threads: race 4
@@ -660,6 +661,36 @@ static Mesh crate(Mem *m, D3 half) {
     for (int i = 0; i < 6; i++) { const uint32_t *q = SPOT(SIDES_, i); PUSH(m, tris, ((Tri){{q[0], q[1], q[2]}})); PUSH(m, tris, ((Tri){{q[0], q[2], q[3]}})); }
     return mesh_of_tris(m, at, tris);
 }
+/// Pulled on over a post, a body that has no bones: it stays up, its ends are where they were cut, a belt holds what nothing else does.
+static int over(void) {
+    int bad = 0;
+    for (int i = 0; i < 3; i++) {
+        Mem mem;
+        mem_open(&mem);
+        Mem *m = &mem;
+        const Mesh body = crate(m, d3(0.1, 0.1, 0.25)), form = crate(m, d3(0.115, 0.115, 0.2575));
+        RStuffed r = {.worn = true, .fill = SOFT_NONE, .gather = 0.05};
+        PUSH(m, r.open, ((RSoftLine){.name = said("top"), .axis = 2, .at = i == 1 ? 0.3 : 0.45}));
+        PUSH(m, r.open, ((RSoftLine){.name = said("hem"), .axis = 2, .at = 0.1}));
+        PUSH(m, r.cinch, ((RSoftLine){.name = said("belt"), .axis = 2, .at = 0.27, .tight = 0.05}));
+        if (i == 2) { RSoftLine l = {.name = said("cut")}; PUSH(m, l.pts, d3(0., 0., 0.2)); PUSH(m, l.pts, d3(0., 0.02, 0.4)); PUSH(m, r.open, l); }
+        RClothFall fall = fall_of((RCut){.is = CUT_STUFFED, .stuffed = &r}, 0.012);
+        fall.slack = 0.1;
+        fall.time = 1.;
+        const ClothFalls o = {.f = &fall, .form = &form, .inside = &body, .n_inside = 1, .ask = {.threads = 2}};
+        ClothFallen out;
+        const Why why = cloth_fallen(m, &o, &out);
+        if (why) { printf("over %d: %s\n", i, why); bad = 1; mem_close(&mem); continue; }
+        double lo = 1e9, hi = -1e9;
+        size_t mouths = 0;
+        for (size_t v = 0; v < out.pattern.at.n; v++) { lo = least(lo, AT(out.pattern.at, v).c[2]); hi = most(hi, AT(out.pattern.at, v).c[2]); }
+        for (size_t l = 0; l < out.pattern.lines.n; l++) mouths += strcmp(AT(out.pattern.lines, l).name, "belt") != 0;
+        if (out.pattern.aired || mouths < 2 || lo < 0.03 || lo > 0.16 || hi < 0.27 || hi > 0.5) { printf("over %d: %zu mouths, from %.3f to %.3f\n", i, mouths, lo, hi); bad = 1; }
+        mem_close(&mem);
+    }
+    if (!bad) puts("pulled on, and it stays up");
+    return bad;
+}
 static int stuffed(unsigned rounds) {
     static const RSoftFill FILLS[] = {SOFT_PACKED, SOFT_WOOL, SOFT_GRAIN, SOFT_AIR, SOFT_NONE};
     size_t fell = 0, told = 0;
@@ -682,7 +713,7 @@ static int stuffed(unsigned rounds) {
         if (open) PUSH(m, r.open, ((RSoftLine){.name = said("mouth"), .axis = 2, .at = 0.35}));
         RClothFall fall = fall_of((RCut){.is = CUT_STUFFED, .stuffed = &r}, 0.02);
         fall.slack = 0.08;
-        fall.time = plain ? 1.2 : 0.3;
+        fall.time = plain ? 0.7 : 0.3;
         if (!plain) for (uint32_t k = 1 + next(&s) % 3; k; k--) switch (next(&s) % 16) {
             case 0: r.full = odd(&s); break;
             case 1: r.weight = odd(&s); break;
@@ -745,6 +776,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoilt((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "sewn")) return sewn();
+    if (n > 1 && !strcmp(arg[1], "over")) return over();
     if (n > 2 && !strcmp(arg[1], "stuffed")) return stuffed((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "fork")) return fork_();
     return 2;

@@ -25,7 +25,7 @@ rope chain cable wire cord hose string: solid.rope, .chain, .braid along path.ha
 bag sack backpack rucksack pouch purse satchel pack bedroll sandbag beanbag punchbag puffer padded quilted upholstery sofa armchair stuffed: cloth.stuffed(form, ..), a rough solid sewn in cloth and filled, its folds its own; a whole rucksack: art_spec("stuffed")
 leather saddle belt strap buckle: solids bent, tex.like("leather"), tex.seam for its stitches: textures more; forge.strap(..) with a buckle: art_spec("forge"); on a body f.strap(): sewing; forge.pouch: weapons more
 shoe boot sandal glove: on a person f.shoes(), f.gloves(): art_spec("figures"); one alone, after a photo: clay, photo
-clothes dress shirt coat robe cloak hat uniform skirt costume: cloth.wear(), cloth.cape(): art_spec("cloth"); pleats, frills: sewing; hats: f.hat(): figures
+clothes dress shirt coat robe cloak hat uniform skirt costume: cloth.wear(), cloth.cape(): art_spec("cloth"); on clay or any solid cloth.over(solid, open=..): stuffed; pleats, frills: sewing; hats: f.hat(): figures
 hair fur mane beard wool fluffy hairy: f.hair, f.groom: art_spec("hair"); as solid locks: clay's .tufts and .strokes: art_spec("clay")
 book paper letter newspaper map poster label sign writing text letters: solid.text() as form, tex.stamp(text=) as paint: modelling, textures; your own picture on it tex.picture(): textures more; printed ones ready: tex.print: goods; on walls: decals
 radio clock gauge dial machine device tool instrument phone computer lamp engine kettle microscope camera drill chainsaw toaster typewriter: solids and modelling for the body, art_spec("forge more") for dials, knobs, switches, clocks, lamp glass; screens tex.picture(glow=True): textures more

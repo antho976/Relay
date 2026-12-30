@@ -108,9 +108,9 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     const bool sinks = cut.is == CUT_STUFFED && (cut.stuffed->fill == SOFT_GRAIN || cut.stuffed->fill == SOFT_PACKED);
     bool floats = closed && !sinks && !on.n && !floor_.is && !pin.n;
     D3 wind = three(b, "wind", d3(0., 0., 0.));
-    if (!on.n && !floor_.is && !pin.n && !closed && cut.is != CUT_CURTAIN && cut.is != CUT_WEAR && !sinks) star_fail(s, "nothing holds this cloth: give it things to fall on (on=[..] or floor=0) or a pin");
+    if (!on.n && !floor_.is && !pin.n && !closed && cut.is != CUT_CURTAIN && cut.is != CUT_WEAR && !sinks && !(cut.is == CUT_STUFFED && cut.stuffed->inside.n)) star_fail(s, "nothing holds this cloth: give it things to fall on (on=[..] or floor=0) or a pin");
     RClothFall f = {.cut = cut, .fabric = fabric, .step = step, .at = !at.is && !on.n ? (RXfOpt){true, xf_none()} : at, .on = on, .floor = floor_, .pin = pin, .wind = wind};
-    f.slack = PASS(b, "slack", cut.is != CUT_STUFFED ? 0. : cut.stuffed->fill == SOFT_PACKED ? 0.1 : 0.03, -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
+    f.slack = PASS(b, "slack", cut.is != CUT_STUFFED ? 0. : cut.stuffed->fill == SOFT_PACKED ? 0.1 : cut.stuffed->worn ? 0.12 : 0.03, -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
     f.friction = PASS(b, "friction", (cut.is == CUT_STUFFED && cut.stuffed->fill != SOFT_GRAIN ? 1.5 : 0.5) + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
     f.gap = t / 2. + 0.0012 + step * 0.05; f.least = t / 2. + 0.0008; f.layers = flag(b, "layers", true);
     *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
@@ -366,51 +366,75 @@ static RShapes soft_solids(Bound *b, const char *n) {
     if (star_a_list(s, v, call_what(b, n), &p, &many)) for (size_t i = 0; i < many && !BAD; i++) { RShape one = call_shape(s, p[i], call_what(b, n)); if (!BAD) ADD(o, one); }
     return o;
 }
+static Val soft_of(Bound *b, bool worn);
 CALL(do_stuffed) {
     UNUSED_;
     OPTIONS(b, "cloth.stuffed", 1, "form", "fill", "seams", "cinch", "pull", "open", "inside", "full", "weight", "give", "lumps", "plump", "gather", "tight", "wide", COMMON);
+    return soft_of(&b, false);
+}
+/// Pulled on over a solid: its skin a little way off, cut open where it says.
+CALL(do_over) {
+    UNUSED_;
+    OPTIONS(b, "cloth.over", 1, "solid", "open", "ease", "seams", "cinch", "pull", "gather", "tight", "wide", COMMON);
+    if (!has(&b, "open")) STOP("cloth.over() needs open=, where the cloth ends: {\"neck\": 1.45, \"hem\": .9, \"arm\": [(.3, 0, 1.3), (.45, 0, 1.1)]}, each a height, a plane (\"x\", .5) or a line from in the arm to where it is cut across");
+    return soft_of(&b, true);
+}
+static Val soft_of(Bound *b, bool worn) {
+    Star *s = b->s; RShape body = {0};
     static const char *const FILLS[] = {"packed", "soft", "grain", "air", "none"};
     static const RSoftFill IS_[] = {SOFT_PACKED, SOFT_WOOL, SOFT_GRAIN, SOFT_AIR, SOFT_NONE};
-    RStuffed o = {.edges = true};
-    const Text fill = call_one_of(&b, "fill", "packed", FILLS, COUNT(FILLS));
+    #define OWN(n, usual, lo, hi) (worn ? 0. : PASS(b, n, usual, lo, hi))
+    RStuffed o = {.edges = true, .worn = worn};
+    const Text fill = worn ? T("none") : call_one_of(b, "fill", "packed", FILLS, COUNT(FILLS));
     if (BAD) return WRONG_;
     for (size_t i = 0; i < COUNT(FILLS); i++) if (recipe_is(fill, FILLS[i])) o.fill = IS_[i];
-    ADD(o.form, call_shape(s, got(&b, "form"), call_what(&b, "form")));
+    const char *const it = worn ? "solid" : "form";
+    body = call_shape(s, got(b, it), call_what(b, it));
     if (BAD) return WRONG_;
-    o.inside = soft_solids(&b, "inside");
-    const double tight = PASS(&b, "tight", 0.08, -0.5, 0.7), wide = PASS(&b, "wide", 0., 0., 1.);
-    o.seams = soft_lines(&b, "seams", "seam", 0., 0., &o.edges);
-    if (!has(&b, "seams")) o.edges = true;
-    o.cinch = soft_lines(&b, "cinch", "cinch", tight, wide, NULL);
-    o.open = soft_lines(&b, "open", "mouth", 0., 0., NULL);
-    for (size_t i = 0; i < o.open.n && !BAD; i++) if (o.open.p[i].pts.n) star_fail(s, "%s is where the form is cut off: a height, or a plane (\"y\", .1)", call_what(&b, "open"));
+    if (worn) ADD(o.inside, body); else { ADD(o.form, body); o.inside = soft_solids(b, "inside"); }
+    const double tight = PASS(b, "tight", 0.08, -0.5, 0.7), wide = PASS(b, "wide", 0., 0., 1.);
+    o.seams = soft_lines(b, "seams", "seam", 0., 0., &o.edges);
+    if (!has(b, "seams")) o.edges = !worn;
+    o.cinch = soft_lines(b, "cinch", "cinch", tight, wide, NULL);
+    o.open = soft_lines(b, "open", "mouth", 0., 0., NULL);
+    for (size_t i = 0; i < o.open.n && !BAD; i++) if (o.open.p[i].pts.n > 2 || (o.open.p[i].pts.n == 2 && !(dlen(dsub(o.open.p[i].pts.p[1], o.open.p[i].pts.p[0])) > 1e-6))) star_fail(s, "%s is where it is cut off: a height, a plane (\"y\", .1), or [(x, y, z), (x, y, z)], from a place in an arm to where it is cut across", call_what(b, "open"));
     if (BAD) return WRONG_;
-    if (has(&b, "pull")) {
+    if (has(b, "pull")) {
         const Val *p, *q; size_t n = 0, k = 0;
-        if (!star_a_list(s, got(&b, "pull"), call_what(&b, "pull"), &p, &n)) return WRONG_;
+        if (!star_a_list(s, got(b, "pull"), call_what(b, "pull"), &p, &n)) return WRONG_;
         for (size_t i = 0; i < n; i++) {
             RSoftPull one = {.r = 0.008}; double x;
-            if (!star_items(s, p[i], &q, &k) || k < 2 || k > 3) STOP("%s is [(a place on it, how far in or where to, how large = .008), ..]: [((0, -.1, .4), .03)]", call_what(&b, "pull"));
-            one.at = vec3(s, q[0], call_what(&b, "pull"));
-            if (can(s, q[1], &x)) one.deep = x; else one.to = (RD3Opt){true, vec3(s, q[1], call_what(&b, "pull"))};
-            if (k == 3) one.r = call_among(s, call_what(&b, "pull"), num(s, q[2], call_what(&b, "pull")), 0., 0.5);
+            if (!star_items(s, p[i], &q, &k) || k < 2 || k > 3) STOP("%s is [(a place on it, how far in or where to, how large = .008), ..]: [((0, -.1, .4), .03)]", call_what(b, "pull"));
+            one.at = vec3(s, q[0], call_what(b, "pull"));
+            if (can(s, q[1], &x)) one.deep = x; else one.to = (RD3Opt){true, vec3(s, q[1], call_what(b, "pull"))};
+            if (k == 3) one.r = call_among(s, call_what(b, "pull"), num(s, q[2], call_what(b, "pull")), 0., 0.5);
             if (BAD) return WRONG_;
             ADD(o.pull, one);
         }
     }
     D3 ends[2];
-    if (!store(s)->help->bounds) return call_later(s, "cloth.stuffed");
-    if (!store(s)->help->bounds(s, &o.form.p[0], ends)) return WRONG_;
+    if (!store(s)->help->bounds) return call_later(s, worn ? "cloth.over" : "cloth.stuffed");
+    if (!store(s)->help->bounds(s, &body, ends)) return WRONG_;
     const D3 size = dsub(ends[1], ends[0]);
     const double mean = (size.c[0] + size.c[1] + size.c[2]) / 3., area = 2. * (size.c[0] * size.c[1] + size.c[1] * size.c[2] + size.c[2] * size.c[0]);
-    if (!(mean > 1e-3)) STOP("cloth.stuffed() `form` has no size");
-    o.full = PASS(&b, "full", o.fill == SOFT_GRAIN ? 0.85 : 1.15, 0.02, 2.);
-    o.weight = PASS(&b, "weight", o.fill == SOFT_GRAIN ? 300. : 0., 0., 5000.);
-    o.give = PASS(&b, "give", mean * (o.fill == SOFT_WOOL ? 0.04 : 0.02), 0., mean);
-    o.lumps = PASS(&b, "lumps", o.fill == SOFT_WOOL ? 0.4 : 1.2, 0., 4.); o.plump = PASS(&b, "plump", mean * 0.03, 0., mean); o.gather = PASS(&b, "gather", o.fill == SOFT_PACKED ? 0.15 : 0.07, 0., 1.);
+    if (!(mean > 1e-3)) STOP("%s has no size", call_what(b, it));
+    // As fine as suits its size: as many points for a purse as for a mattress.
+    const double step = within(round(sqrt(area / (worn ? 40000. : 14000.)) * 10000.) / 10000., 0.002, 0.2);
+    if (worn) {
+        const double ease = PASS(b, "ease", within(mean * 0.02, 0.002, 0.025), 0.001, 0.3);
+        RFuse skin = {.grow = ease, .cell = {true, within(PASS(b, "step", step, 0.002, 0.2), ease * 0.5, most(ease * 1.5, 0.004))}};
+        ADD(skin.of, body);
+        const Val v = BAD ? WRONG_ : call_model(s, (ROp){.is = OP_FUSE, .fuse = skin});
+        if (BAD) return WRONG_;
+        ADD(o.form, call_shape(s, v, "cloth.over()"));
+    }
+    o.full = OWN("full", o.fill == SOFT_GRAIN ? 0.85 : 1.15, 0.02, 2.);
+    o.weight = OWN("weight", o.fill == SOFT_GRAIN ? 300. : 0., 0., 5000.);
+    o.give = OWN("give", mean * (o.fill == SOFT_WOOL ? 0.04 : 0.02), 0., mean);
+    o.lumps = OWN("lumps", o.fill == SOFT_WOOL ? 0.4 : 1.2, 0., 4.); o.plump = worn ? 0. : PASS(b, "plump", mean * 0.03, 0., mean); o.gather = PASS(b, "gather", o.fill == SOFT_PACKED ? 0.15 : 0.07, 0., 1.);
     if (BAD) return WRONG_;
-    // A step that is right for its size: as many points for a purse as for a mattress.
-    return made(&b, (RCut){.is = CUT_STUFFED, .stuffed = NEW(RStuffed, o)}, within(round(sqrt(area / 14000.) * 10000.) / 10000., 0.002, 0.2), "cotton", 2.);
+    return made(b, (RCut){.is = CUT_STUFFED, .stuffed = NEW(RStuffed, o)}, step, "cotton", 2.);
+    #undef OWN
 }
 
 // ---- cloth.wear
@@ -654,5 +678,5 @@ CALL(do_wear) {
 }
 
 const Native call_CLOTHS[] = {TAKES("rect", do_rect), TAKES("sheet", do_sheet), TAKES("curtain", do_curtain), TAKES("hang", do_hang), TAKES("cape", do_cape), TAKES("tabard", do_tabard), TAKES("veil", do_veil), TAKES("scarf", do_scarf),
-    TAKES("pillow", do_pillow), TAKES("cushion", do_cushion), TAKES("stuffed", do_stuffed), TAKES("wear", do_wear)};
+    TAKES("pillow", do_pillow), TAKES("cushion", do_cushion), TAKES("stuffed", do_stuffed), TAKES("over", do_over), TAKES("wear", do_wear)};
 const size_t call_N_CLOTHS = COUNT(call_CLOTHS);

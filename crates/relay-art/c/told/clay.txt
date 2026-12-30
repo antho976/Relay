@@ -1,4 +1,4 @@
-Clay: what grows or is modelled by hand (a statue, a beast, a face, a stump, a root), with muscles, folds and soft joins, no sculpting code of
+Clay: what grows or is modelled by hand (a statue, a beast, a face, a stump, a root), with muscles and soft joins, no sculpting code of
 your own. Every call gives a new solid: write c = c.ball(..), not c.ball(..) alone.
 ```
 c = solid.clay(unit=.001, seen="right", at=(300, 400))          # places are pixels of a side view; one is a millimetre

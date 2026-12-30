@@ -1134,6 +1134,7 @@ static void filled(unsigned threads) {
         {"", "a.add(s, \"Cloth\")\na.done()", "\"ok\":true", 2000., 20000.},
         {"", "a.add(s.fewer(600), \"Cloth\")\na.texture({\"Cloth\": tex.like(\"linen\")}, size=256)\na.done()", "\"texture\"", 300., 660.},
         {"", "for l in s.lines(\"waist\"): a.add(forge.strap(l, of=\"webbing\", wide=.03, ends=\"sewn\"), \"Webbing\")\na.add(solid.cyl(.02, .005), \"Brass\", m=s.on((.05, -1, .3), way=(0, 1, 0)))\na.add(s.cord(\"seam\", .003), \"Cord\")\na.done()", "\"ok\":true", 100., 1e6},
+        {"", "b = solid.cyl(.1, .5, at=(0, 0, .3)).blend(solid.ball(.12, at=(0, 0, .6)), r=.03)\na.add(cloth.over(b, open=[.55, .2], cinch=.4, step=.02, time=.6), \"Cloth\")\na.add(b, \"Clay\")\na.done()", "\"ok\":true", 1000., 1e6},
         {"", "s.lines(\"neck\")", "no line named \\\"neck\\\"", 0., 0.}, {", seams=False", "s.lines(\"seam\")", "no line named", 0., 0.}, {", open=2", "a.add(s, \"C\")\na.done()", "open", 0., 0.},
         {"", "solid.file(\"none.npz\").on((0, 0, 1))", "none.npz", 0., 0.}};
     char dir[] = "/tmp/art-service-XXXXXX";

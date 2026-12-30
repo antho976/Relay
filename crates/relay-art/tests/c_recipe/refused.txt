@@ -627,4 +627,4 @@ tex.coat("#ffffff", by={"wet": 3}) # how much each takes
 tex.coat("#ffffff", at=[(0, 0)]) # coat() `at` is places
 tex.coat("#ffffff", rag=.3) # tears the edge of your own mask
 tex.coat("plaster", rough=.3) # this one is a material
-tex.coat("#ffffff", on="nothing") # no ready material
+tex.coat("#ffffff", on="zz") # no ready material

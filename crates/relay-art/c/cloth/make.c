@@ -276,7 +276,7 @@ static Why sheet_of(Mem *mem, const RCloth *c, const ClothPattern *p, unsigned t
         Data was = {.kind = OF_U32, .u32 = own};
         (void)mesh_set(mem, &m, "was", BY_CORNER, &was);
         Mesh thin = {0};
-        PLACED(cloth_fewer(mem, &m, most_ / sides, worn || p->aired, &thin));
+        PLACED(cloth_fewer(mem, &m, most_ / sides, worn || p->aired || c->fall.cut.is == CUT_STUFFED, &thin));
         m = mesh_compact(mem, &thin);
         if (border->n) {
             const Layer *l = mesh_layer(&m, "was");

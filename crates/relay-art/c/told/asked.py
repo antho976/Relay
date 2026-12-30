@@ -290,7 +290,7 @@ EVERY = [
 # What is told of the second is so of the first, and the topic says so.
 AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid", "tufts"): ("a_solid", "strokes"), ("tex", "ornament"): ("tex", "engrave"), ("solid", "openwork"): ("tex", "engrave"),
     ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge"),
-    ("a_clip", "run"): ("a_clip", "walk")}
+    ("a_clip", "run"): ("a_clip", "walk"), ("cloth", "over"): ("cloth", "stuffed")}
 # Words before = that are no option of a call.
 WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.

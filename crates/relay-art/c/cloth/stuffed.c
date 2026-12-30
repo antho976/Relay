@@ -62,16 +62,40 @@ static void chained(Mem *m, Edges of, size_t points, Line like, Lines *out) {
     }
 }
 /// All round where a plane passes: the points nearest to it are moved onto it, along edges, those of other lines along those.
-static bool ringed(Mem *m, Soft *s, const RSoftLine *r, const SideList *e, Flags fixed, Line like, Lines *out) {
+/// How far past the plane of a line a place is: a height or the like, or square across at the second of its two places, seen from the first.
+static double past_(const RSoftLine *l, D3 p) {
+    if (l->pts.n < 2) return p.c[l->axis % 3] - l->at;
+    return ddot(dunit(dsub(l->pts.p[1], l->pts.p[0])), dsub(p, l->pts.p[1]));
+}
+/// The points near such a cut that hang together with where it is: across one arm, not the leg beside it.
+static Flags local_to(Mem *m, const Soft *s, const RSoftLine *l, double step) {
+    Flags in = {0};
+    ZEROED(m, in, s->at.n);
+    if (l->pts.n < 2) { FILL(in, 1); return in; }
+    uint32_t near = 0;
+    for (size_t i = 1; i < s->at.n; i++) if (dlen(dsub(AT(s->at, i), l->pts.p[1])) < dlen(dsub(AT(s->at, near), l->pts.p[1]))) near = (uint32_t)i;
+    AT(in, near) = 1;
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t t = 0; t < s->tris.n; t++) {
+            const Tri v = AT(s->tris, t);
+            if (!(AT(in, v.v[0]) | AT(in, v.v[1]) | AT(in, v.v[2]))) continue;
+            for (int k = 0; k < 3; k++) if (!AT(in, v.v[k]) && fabs(past_(l, AT(s->at, v.v[k]))) < step * 2.) { AT(in, v.v[k]) = 1; more = true; }
+        }
+    }
+    return in;
+}
+static bool ringed(Mem *m, Soft *s, const RSoftLine *r, double step, const SideList *e, Flags fixed, Line like, Lines *out) {
     const size_t n = s->at.n;
     Reals f = {0}, by = {0};
     D3s to = {0};
     Edges on = {0};
-    for (size_t i = 0; i < n; i++) { const double x = AT(s->at, i).c[r->axis % 3] - r->at; PUSH(m, f, fabs(x) < 1e-7 ? 0. : x); PUSH(m, by, MOST); PUSH(m, to, AT(s->at, i)); }
+    const Flags in = local_to(m, s, r, step);
+    for (size_t i = 0; i < n; i++) { const double x = past_(r, AT(s->at, i)); PUSH(m, f, fabs(x) < 1e-7 ? 0. : x); PUSH(m, by, MOST); PUSH(m, to, AT(s->at, i)); }
     for (size_t i = 0; i < e->ends.n; i++) {
         const Edge v = AT(e->ends, i);
         const double a = AT(f, v.v[0]), b = AT(f, v.v[1]);
-        if (!(a * b < 0.)) continue;
+        if (!(a * b < 0.) || !(AT(in, v.v[0]) | AT(in, v.v[1]))) continue;
         const double t = a / (a - b);
         const bool f0 = AT(fixed, v.v[0]), f1 = AT(fixed, v.v[1]);
         const int k = f0 != f1 ? f0 : t > 0.5;
@@ -83,7 +107,7 @@ static bool ringed(Mem *m, Soft *s, const RSoftLine *r, const SideList *e, Flags
     for (size_t i = 0; i < e->ends.n; i++) {
         const Edge v = AT(e->ends, i);
         const uint32_t from = AT(e->from, i);
-        if (AT(f, v.v[0]) != 0. || AT(f, v.v[1]) != 0. || AT(e->from, i + 1) - from != 2) continue;
+        if (AT(f, v.v[0]) != 0. || AT(f, v.v[1]) != 0. || !AT(in, v.v[0]) || AT(e->from, i + 1) - from != 2) continue;
         const bool up = AT(f, third(AT(s->tris, AT(e->faces, from)), v)) > 0., over = AT(f, third(AT(s->tris, AT(e->faces, from + 1)), v)) > 0.;
         if (up != over) PUSH(m, on, v);
     }
@@ -173,11 +197,11 @@ static Why lined(Mem *m, const RStuffed *r, Soft *s, const Bvh *skin, double ste
     const struct { const RSoftLines *of; LineIs is; const char *said; } all[3] = {{&r->open, RIM, "open"}, {&r->seams, SEAM, "seams"}, {&r->cinch, CORD, "cinch"}};
     for (int way = 0; way < 2; way++) for (int k = 0; k < 3; k++) for (size_t i = 0; i < SPOT(all, k).of->n; i++) {
         const RSoftLine *l = &AT(*SPOT(all, k).of, i);
-        if ((l->pts.n > 0) != (way == 1)) continue;
+        if ((l->pts.n > 0 && k) != (way == 1)) continue;
         const size_t had = s->lines.n;
         const Line like = {.name = rig_words(m, "%.*s", (int)l->name.n, l->name.p), .is = SPOT(all, k).is, .tight = l->tight, .wide = l->wide};
-        if (!(way ? drawn(m, s, l, &e, fixed, skin, step, like, &s->lines) : ringed(m, s, l, &e, fixed, like, &s->lines)))
-            return way ? cloth_why(m, "%s %s: its places are all at one point of the form", SPOT(all, k).said, rig_quoted(m, like.name)) : cloth_why(m, "%s %s: the form is not at %s = %.3f", SPOT(all, k).said, rig_quoted(m, like.name), l->axis == 0 ? "x" : l->axis == 1 ? "y" : "z", l->at);
+        if (!(way ? drawn(m, s, l, &e, fixed, skin, step, like, &s->lines) : ringed(m, s, l, step, &e, fixed, like, &s->lines)))
+            return !way && l->pts.n ? cloth_why(m, "open %s: the form has no part that is cut across there", rig_quoted(m, like.name)) : way ? cloth_why(m, "%s %s: its places are all at one point of the form", SPOT(all, k).said, rig_quoted(m, like.name)) : cloth_why(m, "%s %s: the form is not at %s = %.3f", SPOT(all, k).said, rig_quoted(m, like.name), l->axis == 0 ? "x" : l->axis == 1 ? "y" : "z", l->at);
         fix(fixed, &s->lines, had);
     }
     return NULL;
@@ -214,24 +238,54 @@ static void spread(Mem *m, Soft *s, const Bvh *skin) {
         }
     }
 }
+static uint32_t top_of(Ids up, uint32_t i) { while (AT(up, i) != i) { AT(up, i) = AT(up, AT(up, i)); i = AT(up, i); } return i; }
 /// What is past where it is open goes, and points that are of nothing then.
 static Why opened(Mem *m, const RStuffed *r, Soft *s) {
     if (!r->open.n) return NULL;
     Tris keep = {0};
     Ids to = {0};
     D3s at = {0};
-    #define BEYOND(t, l) ({ const Tri v_ = AT(s->tris, t); AT(s->at, v_.v[0]).c[(l)->axis % 3] + AT(s->at, v_.v[1]).c[(l)->axis % 3] + AT(s->at, v_.v[2]).c[(l)->axis % 3] > 3. * (l)->at; })
-    // The larger part of it stays.
+    // Where a line of it was drawn its points are on the plane, so a triangle is on one side.
+    #define BEYOND(t, l) ({ const Tri v_ = AT(s->tris, t); past_(l, AT(s->at, v_.v[0])) + past_(l, AT(s->at, v_.v[1])) + past_(l, AT(s->at, v_.v[2])) > 0.; })
+    // The larger part of it stays; between two across the same way, what lies between them.
     Flags past = {0};
     ZEROED(m, past, s->tris.n);
     for (size_t i = 0; i < r->open.n; i++) {
         const RSoftLine *l = &AT(r->open, i);
         size_t many = 0;
+        if (l->pts.n) {
+            // What hangs together past it, from its rim on.
+            Flags on = {0};
+            ZEROED(m, on, s->at.n);
+            for (size_t k = 0; k < s->lines.n; k++) if (AT(s->lines, k).is == RIM && recipe_is(l->name, AT(s->lines, k).name)) for (size_t v = 0; v < AT(s->lines, k).v.n; v++) if (fabs(past_(l, AT(s->at, AT(AT(s->lines, k).v, v)))) < 1e-6) AT(on, AT(AT(s->lines, k).v, v)) = 1;
+            for (bool more = true; more;) {
+                more = false;
+                for (size_t t = 0; t < s->tris.n; t++) {
+                    const Tri v = AT(s->tris, t);
+                    if (AT(past, t) || !BEYOND(t, l) || !(AT(on, v.v[0]) | AT(on, v.v[1]) | AT(on, v.v[2]))) continue;
+                    AT(past, t) = 1;
+                    for (int k = 0; k < 3; k++) AT(on, v.v[k]) = 1;
+                    more = true;
+                }
+            }
+            continue;
+        }
+        bool above = false, under = false;
+        for (size_t k = 0; k < r->open.n; k++) if (!AT(r->open, k).pts.n && AT(r->open, k).axis % 3 == l->axis % 3) { above |= AT(r->open, k).at > l->at; under |= AT(r->open, k).at < l->at; }
         for (size_t t = 0; t < s->tris.n; t++) many += BEYOND(t, l);
-        for (size_t t = 0; t < s->tris.n; t++) if (BEYOND(t, l) == (many * 2 < s->tris.n)) AT(past, t) = 1;
+        const bool upper = above != under ? above : many * 2 >= s->tris.n;
+        for (size_t t = 0; t < s->tris.n; t++) if (BEYOND(t, l) != upper) AT(past, t) = 1;
     }
     #undef BEYOND
-    for (size_t t = 0; t < s->tris.n; t++) if (!AT(past, t)) PUSH(m, keep, AT(s->tris, t));
+    // And of what is left the largest piece: a hand beside a hip is no part of a skirt.
+    Ids up = {0}, many = {0};
+    SIZED(m, up, s->at.n);
+    ZEROED(m, many, s->at.n);
+    for (size_t i = 0; i < s->at.n; i++) AT(up, i) = (uint32_t)i;
+    for (size_t t = 0; t < s->tris.n; t++) if (!AT(past, t)) for (int k = 1; k < 3; k++) { const uint32_t a = top_of(up, AT(s->tris, t).v[0]), b = top_of(up, AT(s->tris, t).v[k]); AT(up, a) = b; }
+    uint32_t main_ = 0;
+    for (size_t t = 0; t < s->tris.n; t++) if (!AT(past, t)) { const uint32_t a = top_of(up, AT(s->tris, t).v[0]); AT(many, a)++; if (AT(many, a) > AT(many, main_)) main_ = a; }
+    for (size_t t = 0; t < s->tris.n; t++) if (!AT(past, t) && top_of(up, AT(s->tris, t).v[0]) == main_) PUSH(m, keep, AT(s->tris, t));
     if (keep.n < 8) return "open= leaves nothing of the form";
     SIZED(m, to, s->at.n);
     FILL(to, NOT_ONE);
@@ -256,7 +310,6 @@ static Why opened(Mem *m, const RStuffed *r, Soft *s) {
 
 // ------------------------------------------------------------------ its panels, laid flat
 
-static uint32_t top_of(Ids up, uint32_t i) { while (AT(up, i) != i) { AT(up, i) = AT(up, AT(up, i)); i = AT(up, i); } return i; }
 /// Triangles that hang together other than over an edge of `cut`; `of`: only those.
 static IdRows apart_by(Mem *m, const Soft *s, const SideList *e, const Book *cut, Ids of) {
     Ids up = {0}, row = {0};
@@ -299,6 +352,14 @@ static void laid_flat(Mem *m, Soft *s, const SideList *e, const Book *cut, Ids o
         Shell sh = {.tris = s->tris, .threads = threads};
         for (size_t i = 0; i < s->at.n; i++) { const D3 p = AT(s->at, i); PUSH(m, sh.at, d3(ddot(p, right), -ddot(p, n), ddot(p, up))); }
         got = garb_lay(m, &sh, of, NULL, d2(1., 0.));
+        // A piece that hangs together by a point or two may fly apart as it is laid: it is as it is seen, then.
+        const double far = dlen(dsub(hi, lo)) * 20.;
+        bool flew = got.n != of.n;
+        for (size_t i = 0; i < got.n; i++) for (int k = 0; k < 3; k++) for (int c = 0; c < 2; c++) flew |= !(fabs(AT(got, i).p[k].c[c] - AT(got, 0).p[0].c[c]) < far);
+        if (flew) {
+            got = (Flat3s){0};
+            for (size_t i = 0; i < of.n; i++) { Flat3 f; for (int k = 0; k < 3; k++) { const D3 p = AT(sh.at, AT(s->tris, AT(of, i)).v[k]); f.p[k] = d2(p.c[0], p.c[2]); } PUSH(m, got, f); }
+        }
         for (size_t i = 0; i < got.n; i++) {
             const D2 *p = AT(got, i).p;
             const double a = ((p[1].c[0] - p[0].c[0]) * (p[2].c[1] - p[0].c[1]) - (p[1].c[1] - p[0].c[1]) * (p[2].c[0] - p[0].c[0])) / 2., was = dlen(area2(s->at, AT(s->tris, AT(of, i)))) / 2.;
@@ -317,6 +378,8 @@ static void laid_flat(Mem *m, Soft *s, const SideList *e, const Book *cut, Ids o
             for (int k = 0; k < 2; k++) { const IdRows parts = apart_by(m, s, e, cut, SPOT(half, k)); for (size_t i = 0; i < parts.n; i++) laid_flat(m, s, e, cut, AT(parts, i), deep + 1, x, piece, threads); }
             return;
         }
+        // All of it on one side: it is laid as it is.
+        if (!got.n) { laid_flat(m, s, e, cut, of, 4, x, piece, threads); return; }
     }
     double l = MOST, r = -MOST, foot = MOST;
     for (size_t i = 0; i < got.n; i++) for (int k = 0; k < 3; k++) { const D2 p = AT(got, i).p[k]; l = least(l, p.c[0]); r = most(r, p.c[0]); foot = least(foot, p.c[1]); }
@@ -540,6 +603,16 @@ static void strapped(Mem *m, const Soft *s, D3s at, double step, unsigned thread
     }
 }
 
+/// Its cords drawn in to the body they go round.
+static void belted(Mem *m, Soft *s, const Mesh *body, double off, unsigned threads) {
+    const Mesh of = mesh_triangulate(m, body);
+    const Bvh at = bvh_new(m, mesh_tri3s(m, of.at, of.corners), threads);
+    for (size_t i = 0; i < s->lines.n; i++) if (AT(s->lines, i).is == CORD) for (size_t k = 0; k < AT(s->lines, i).v.n; k++) {
+        D3 *p = &AT(s->at, AT(AT(s->lines, i).v, k));
+        Near n;
+        if (bvh_nearest(&at, narrow(*p), 1e6f, &n) && dlen(dsub(*p, wide(n.at))) > off) *p = dadd(wide(n.at), dmul(dunit(dsub(*p, wide(n.at))), off));
+    }
+}
 Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     const RClothFall *f = o->f;
     const RStuffed *r = f->cut.stuffed;
@@ -560,8 +633,9 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     const double size = (wide_.c[0] + wide_.c[1] + wide_.c[2]) / 3., reach = within(size * 0.12, coarse * 1.5, 0.08), volume = cloth_volume(s.at, s.tris);
     const Bvh skin = tree_of(m, s.at, s.tris, threads);
     if ((why = lined(m, r, &s, &skin, coarse))) goto done;
-    spread(m, &s, &skin);
     if ((why = opened(m, r, &s))) goto done;
+    spread(m, &s, &skin);
+    if (r->worn && o->n_inside) belted(m, &s, &o->inside[0], f->gap + 0.002, threads);
     panels_of(m, &s, threads);
     // ---- what it lies on: what is packed in it, what is hard in it, and what is under it
     Walls list = {0};
@@ -606,6 +680,8 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
         p = (ClothPattern){.at = COPY_OF(m, s.at), .tris = s.tris, .flat = s.flat, .sided = true, .sides = s.sides};
         for (size_t i = 0; i < s.lines.n; i++) add_line(m, &p, AT(s.lines, i).name, AT(s.lines, i).v, AT(s.lines, i).closed);
         for (size_t i = 0; i < f->pin.n; i++) if ((why = cloth_pinned(m, f, &AT(f->pin, i), &p))) goto done;
+        // A belt holds what is worn where it is.
+        if (r->worn) for (size_t i = 0; i < s.lines.n; i++) if (AT(s.lines, i).is == CORD) for (size_t k = 0; k < AT(s.lines, i).v.n; k++) PUSH(m, p.held, AT(AT(s.lines, i).v, k));
         id_set(&p.held);
         if (!level) cloth_uneven(m, &p, step * 0.06);
         pulled(m, r, form, ways_of(m, form, s.tris), step, &p, &seams);

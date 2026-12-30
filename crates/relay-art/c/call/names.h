@@ -2,7 +2,7 @@
 // A list is counted by the compiler: a count by hand that two branches each made one more stays one short when they are joined.
 #define N(of) (sizeof (of) / sizeof *(of))
 static const char *const IN_cave[] = {"natural", "mine", "dungeon", "room"};
-static const char *const IN_cloth[] = {"tabard", "curtain", "rect", "hang", "veil", "cape", "scarf", "sheet", "pillow", "cushion", "stuffed", "wear", "band", "skirt", "frill", "puff", "drape"};
+static const char *const IN_cloth[] = {"tabard", "curtain", "rect", "hang", "veil", "cape", "scarf", "sheet", "pillow", "cushion", "stuffed", "over", "wear", "band", "skirt", "frill", "puff", "drape"};
 static const char *const IN_far[] = {"impostor", "cards", "turning", "whole"};
 static const char *const IN_folk[] = {"crowd", "piece", "kind"};
 static const char *const IN_forge[] = {"fitting", "cage", "typebars", "keyhole", "flask", "handle", "wire", "hinge", "pouch", "scabbard", "chest", "quiver", "chimney", "knob", "sword", "burner", "boards", "strap", "hasp", "clock", "dial", "switch", "column", "nameplate", "fasten", "wing", "tassel", "blade", "ornament", "medallion", "carving", "gun", "moving", "mace", "dagger", "halberd", "spear", "hold", "arrow", "grips", "axe", "paint", "hammer", "shield", "rig", "crossbow", "bow", "staff", "insect", "robot", "vehicle", "rails", "on_rails"};

@@ -3250,7 +3250,9 @@ STRUCT(RStuffed, "Stuffed",
     // How much more cloth there is at a seam or a cord than along it.
     F(double, gather, 0)
     // Hard things in it.
-    F(RShapes, inside, 0))
+    F(RShapes, inside, 0)
+    // It is pulled on over the first of them, and its cords are belts.
+    F(bool, worn, 0))
 BOX(RStuffedBox, RStuffed)
 BOX(RWearBox, RWear)
 BOX(RHangBox, RHang)
