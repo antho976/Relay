@@ -29,6 +29,10 @@ V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads) {
     mem_close(&own);
     return out;
 }
+bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out) {
+    bool fair;
+    return !solid_sparser(m, of, tris, solid_thin_far, NULL, (Ids){0}, &fair, out) && faces_of(out);
+}
 const char *door_ways(Door *d) {
     const Mesh *of = &d->in.p[0].mesh;
     const double sharp = door_real(d, "sharp", 50.);

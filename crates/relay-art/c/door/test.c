@@ -3,12 +3,14 @@
 //   test wrong           arrays that cannot be: refused with the row and the number
 //   test boned           bones, a clip and a shape into a file, and colours by place through a cut
 //   test told            what a bake and an unwrap say is wrong: of each fault its line, of a sound one nothing
+//   test coated          a coat of two hues has both where they were said; one of too few triangles says so, a sound one nothing
 //   test spoilt <n>      n asks with bytes and numbers of their arrays spoilt: refused with a reason or done, and no memory touched but their own
 //   test race <n>        n threads, each with all of it
 // run: jobs
 // run: wrong
 // run: boned
 // run: told
+// run: coated
 // run: spoilt 120
 // threads: race 3
 #define _GNU_SOURCE
@@ -25,7 +27,7 @@ enum { ROUND = 24, HIGH = 12 };
 /// A ball of `r` at `at` with a flower's edge, its points shared; uv by corner and colours by point.
 static V3 plus(V3 a, V3 b) { return v3(a.c[0] + b.c[0], a.c[1] + b.c[1], a.c[2] + b.c[2]); }
 LIST(uint8_t, Shades);
-typedef struct { Mem *m; V3s v; Tris f; V2s uv; Shades c; ImportArrays all; } Ball;
+typedef struct { Mem *m; V3s v; Tris f; V2s uv; Shades c, tip; Floats length; ImportArrays all; } Ball;
 static void lay(Ball *b, const char *name, const void *p, size_t rows, size_t deep, size_t each, char kind, size_t size) {
     ImportArray a = {.p = p, .rows = rows, .deep = deep, .each = each, .kind = kind, .size = size};
     snprintf(a.name, sizeof a.name, "%s", name);
@@ -46,7 +48,11 @@ static Ball ball(Mem *m, float r, V3 at) {
     }
     for (size_t i = 0; i < b.f.n; i++) for (size_t k = 0; k < 3; k++) { const float x = (float)(i % 24), y = (float)(i / 24); PUSH(m, b.uv, ((V2){{(x + .1f + (k == 1 ? .8f : 0.f)) / 24.f, (y + .1f + (k == 2 ? .8f : 0.f)) / 24.f}})); }
     for (size_t i = 0; i < b.v.n * 3; i++) PUSH(m, b.c, (uint8_t)(i * 7));
+    // The numbers of a coat: blue above, orange below.
+    for (size_t i = 0; i < b.v.n; i++) { static const uint8_t HUE[2][3] = {{230, 120, 30}, {40, 70, 220}}; PUSH(m, b.length, .06f * r); for (int k = 0; k < 3; k++) PUSH(m, b.tip, HUE[AT(b.v, i).c[2] > at.c[2]][k]); }
     lay(&b, "v", b.v.p, b.v.n, 1, 3, 'f', 4);
+    lay(&b, "length", b.length.p, b.v.n, 1, 1, 'f', 4);
+    lay(&b, "tip", b.tip.p, b.v.n, 1, 3, 'u', 1);
     lay(&b, "f", b.f.p, b.f.n, 1, 3, 'u', 4);
     lay(&b, "uv", b.uv.p, b.f.n, 3, 2, 'f', 4);
     lay(&b, "c", b.c.p, b.v.n, 1, 3, 'u', 1);
@@ -112,6 +118,7 @@ static const Asked JOBS[] = {
     {"{\"do\": \"broken\", \"stuff\": \"stone\", \"at\": [[0, -0.3, 0]], \"bite\": 0.3, \"slot\": 1}", 1, {"v", "each", "fell", "mat"}, 300, 120000},
     {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]]}", 1, {"v", "each", "fell", "mat"}, 300, 60000},
     {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]], \"seed\": 3}", 2, {"v", "each", "fell", "mat"}, 0, 60000},
+    {"{\"do\": \"coat\", \"tris\": 3000, \"strands\": 6000}", 1, {"v", "uv", "color", "orm"}, 1000, 4500},
     {"{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", 3, {"uv", "rows", "seam", "joint"}, 300, 9000},
 };
 static void jobs(unsigned most_) {
@@ -280,6 +287,40 @@ static void told(void) {
     make_close(t);
 }
 
+/// A coat of two hues by point has both where they were said, in its picture; and of one with too few triangles its maker hears.
+static void coated(void) {
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    for (int few = 0; few < 2; few++) {
+        Mem m;
+        mem_open(&m);
+        const char *req = few ? "{\"do\": \"coat\", \"tris\": 1000, \"strands\": 40000}" : "{\"do\": \"coat\", \"tris\": 60000, \"strands\": 40000}";
+        Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
+        const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+        const Done o = asked(&m, t, 2, req, &file, 1);
+        if (o.why) SAY("%s: %s", req, o.why);
+        const size_t n = sound(&o, req);
+        const ImportArray *v = got(&o, "v"), *f = got(&o, "f"), *uv = got(&o, "uv"), *c = got(&o, "color");
+        if (!uv || !c || uv->rows != n || c->each != 4) SAY("%s: without its picture", req);
+        size_t all = 0, right = 0;
+        for (size_t i = 0; i < n; i++) {
+            double z = 0., x = 0., y = 0.;
+            for (size_t k = 0; k < 3; k++) { z += import_at(v, (size_t)import_at(f, i, 0, k), 0, 2) / 3.; x += import_at(uv, i, k, 0) / 3.; y += import_at(uv, i, k, 1) / 3.; }
+            // Hair hangs over the edge between them.
+            if (fabs(z) < .02) continue;
+            const size_t row = (size_t)((1. - y) * (double)c->rows), col = (size_t)(x * (double)c->deep);
+            if (row >= c->rows || col >= c->deep) SAY("%s: off its picture", req);
+            all++;
+            right += (import_at(c, row, col, 2) > import_at(c, row, col, 0)) == (z > 0.);
+        }
+        if (all < 200 || right * 100 < all * 98) SAY("%s: %zu of %zu triangles have the colour said there", req, right, all);
+        const Tree *l = jot_get(o.d.say, "wrong");
+        const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
+        if (few ? !strstr(said, "1000 triangles are few") : *said != 0) SAY("%s: said \"%s\"", req, said);
+        mem_close(&m);
+    }
+    make_close(t);
+}
+
 static void *one(void *_) { (void)_; jobs(1); boned(1); return NULL; }
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
@@ -288,6 +329,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "wrong")) refused();
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();
+    else if (!strcmp(argv[1], "coated")) coated();
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];

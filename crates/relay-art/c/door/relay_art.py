@@ -560,12 +560,26 @@ class Mesh:
             a, b = a + nv, b + nf
         return o
 
-    def strands(self, kind="fur", mat="Fur", **options):
-        """Hair, fur, grass .. on it, alone, with looks: add it. Arrays of a number (or a way, a colour) a point say it by place: length= (metres, 0 bare) lie= density=
-        clump= curl= stiff= wide= root= tip=; what else comb() takes goes along: tris= how=."""
-        by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == len(self.v) and v.ndim < 3}
+    def strands(self, kind="fur", mat="Fur", tris=40000, **options):
+        """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
+        under= clump= curl= stiff= wide= lock= root= tip=, its colours in its pictures; strands= hairs in all. told["wrong"]: what cannot look right, and what mends it.
+        Other kinds, or how=: what comb() takes, arrays by point too."""
+        n = len(self.v)
+        if kind == "fur" and set(options) <= {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "root", "tip", "strands", "seed"}:
+            by = {"length": .02, **options}
+            job = {k: by.pop(k) for k in ("strands", "seed") if k in by}
+            for k, x in by.items():
+                x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
+                by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
+            r = _job("coat", [{"v": self.v, "f": self.f.astype(np.uint32), **by}], mat=mat, tris=tris, **job)
+            g = r["arrays"]
+            o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
+            o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True}}
+            o.told = _shown({k: r[k] for k in ("strands", "wrong") if k in r})
+            return o
+        by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
-        return self.comb(kind, mat=mat, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
+        return self.comb(kind, mat=mat, tris=tris, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
 
     def painted(self, mats, size=1024, high=None, **options):
         """A copy with looks, painted by what the program knows of stuffs: {"Oak": ra.tex.like("oak", wear=.4)}, or your own layers of ra.tex; the form of `high` in
@@ -1037,11 +1051,15 @@ def read(path):
             many += len(x)
             mat.append(np.full(len(k), p.get("material", 0)))
             uv.append(numbers(a["TEXCOORD_0"])[k] if "TEXCOORD_0" in a else None)
+            c.append(numbers(a["COLOR_0"])[:, :3].astype(np.float32) if "COLOR_0" in a else np.ones((len(x), 3), np.float32))
             y = numbers(a["NORMAL"])[k]
             nn.append(np.stack([y[..., 0], -y[..., 2], y[..., 1]], -1))
-    v, f = np.concatenate(v), np.concatenate(f)
-    v, to = np.unique(v, axis=0, return_inverse=True)       # one point where corners meet
+    v, f, c = np.concatenate(v), np.concatenate(f), np.concatenate(c)
+    v, first, to = np.unique(v, axis=0, return_index=True, return_inverse=True)       # one point where corners meet
     o = Mesh(v, to.reshape(-1)[f], n=np.concatenate(nn), mat=np.concatenate(mat), mats=[m.get("name", "Body") for m in j.get("materials", [{}])], _sure=True)
+    if (c < .999).any():                                    # a file has them as light, c as a screen does
+        c = np.clip(c[first], 0, 1)
+        o.c = np.rint(255 * np.where(c < .0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - .055)).astype(np.uint8)
     if all(x is not None for x in uv):
         o.uv = np.concatenate(uv) * np.float32([1, -1]) + np.float32([0, 1])
     o.looks = {}
