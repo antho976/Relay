@@ -8,7 +8,7 @@ enum { TILES = 21, TONED = 32, PLAITED = 14 };                   // different pi
 
 size_t groom_budget(const Groom *g) {
     if (g->lone) return least_of(g->roots.n * 12, 24000);
-    if (g->own.n) return 48000;
+    if (g->own.n) return 110000;
     const struct { const char *kind; size_t n; } OF[] = {{"brows", 1400}, {"lashes", 600}, {"moustache", 1200}, {"goatee", 2000}, {"beard", 12000}, {"fur", 30000}, {"buzz", 3000}, {"stubble", 3200}};
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) if (!strcmp(g->kind, OF[i].kind)) return OF[i].n;
     const RStyle *s = &g->style;
@@ -182,13 +182,13 @@ static void made_stubble(const How *h, Made *o) {
 typedef struct { const How *h; const Made *o; Ids picked; GroomSheet *to; } Drawing;
 static void draw_coat(void *of, size_t from, size_t to) {
     const Drawing *a = of;
-    for (size_t i = from; i < to; i++) { uint32_t k = AT(a->picked, i); a->to[i] = (a->o->g->own.n ? groom_bunch_sheet : groom_strip_sheet)(a->h->pics, a->o->g, &AT(AT(a->o->coat, 0), k), a->o->g->seed + k, 128, a->o->g->own.n ? 256 : 512, groom_rough(a->o->g)); }
+    for (size_t i = from; i < to; i++) { uint32_t k = AT(a->picked, i); a->to[i] = groom_strip_sheet(a->h->pics, a->o->g, &AT(AT(a->o->coat, 0), k), a->o->g->seed + k, 128, 512, groom_rough(a->o->g)); }
 }
 static void made_coat(const How *h, Made *o) {
     const Groom *g = o->g;
-    const bool own_ = g->own.n || g->lone;
-    const double all = own_ ? tris_of(g) : g->tris.is ? (double)g->tris.v * (1. - LAYERED) : (double)groom_budget(g);
-    for (size_t x = 0; x < h->shares.n; x++) PUSH(h->m, o->coat, (own_ ? groom_bunches : groom_strips)(h->m, g, &o->p, place(all * AT(h->shares, x)), h->threads));
+    if (g->own.n) { groom_bunches(h->m, h->pics, g, &o->p, tris_of(g), h->shares, h->threads, &o->coat, &o->sheets); return; }
+    const double all = g->lone ? tris_of(g) : g->tris.is ? (double)g->tris.v * (1. - LAYERED) : (double)groom_budget(g);
+    for (size_t x = 0; x < h->shares.n; x++) PUSH(h->m, o->coat, g->lone ? groom_lone(h->m, g, &o->p, place(all * AT(h->shares, x))) : groom_strips(h->m, g, &o->p, place(all * AT(h->shares, x)), h->threads));
     // ---- pictures of them: for each number of rows some of every tone
     Mem own;
     mem_open(&own);
@@ -200,7 +200,7 @@ static void made_coat(const How *h, Made *o) {
         for (size_t i = 0; i < first->n; i++) if (AT(*first, i).rows == rows) { PUSH(&own, tone, AT(*first, i).tone); PUSH(&own, of, (uint32_t)i); }
         if (!of.n) continue;
         const size_t had = a.picked.n;
-        by_tone(&own, tone.p, of.p, of.n, least_of(own_ && rows ? TONED : PLAITED, of.n), &a.picked);
+        by_tone(&own, tone.p, of.p, of.n, least_of(PLAITED, of.n), &a.picked);
         SPOT(o->rows, o->n_rows) = (Row){rows, had, a.picked.n - had};
         o->n_rows++;
     }
@@ -532,6 +532,7 @@ static void mesh_of(Mem *m, GroomPiece *to, const Made *o, const GroomSpot *spot
     else if (lod < o->lods.n) mesh_plain(m, to, o, spots, lod, plain, 0.09f * g->cm * coarse * plain * (groom_scalp(&g->style) || g->varied ? 1.f : 0.35f));
     if (lod < o->coat.n) for (uint32_t i = 0; i < AT(o->coat, lod).n; i++) {
         const GroomStrip *s = &AT(AT(o->coat, lod), i);
+        if (s->dyed) { groom_piece_laid(m, to, g, s, &spots[s->picture], luck_of(g->seed, i, 92) < 0.5f); continue; }
         const Row *best = NULL;
         for (size_t r = 0; r < o->n_rows; r++) {
             const Row *one = &SPOT(o->rows, r);
@@ -562,7 +563,7 @@ static void word_at(JsonOut *o, const char *key, const char *word) { json_key(o,
 static void text_at(JsonOut *o, const char *key, const char *text) { json_key(o, key); json_say(o, text); }
 static void open_at(JsonOut *o, const char *key) { json_key(o, key); json_open(o, '{'); }
 static void strength(JsonOut *o, float power) { open_at(o, "KHR_materials_emissive_strength"); real_at(o, "emissiveStrength", thousandth(power)); json_close(o, '}'); }
-static Json material_of(Mem *m, const char *mat, const Groom *first, float dense, bool airs, bool coat, float power) {
+static Json material_of(Mem *m, const char *mat, const Groom *first, float dense, bool airs, bool coat, bool dyed, float power) {
     JsonOut o = json_out(m, false);
     const RLook *look = &first->look;
     json_open(&o, '{');
@@ -584,6 +585,8 @@ static Json material_of(Mem *m, const char *mat, const Groom *first, float dense
     // A coat lies among short hair that is the skin's own picture: a game is to light both alike.
     if (coat) word_at(&o, "coat", "true");
     json_close(&o, '}');
+    // The coat's colour is in its points, and the picture has what one hair has more or less than the next.
+    if (dyed) word_at(&o, "tint", "true");
     json_close(&o, '}');
     json_close(&o, '}');
     if (coat) {
@@ -706,7 +709,11 @@ GroomCards groom_cards(Mem *m, Grooms given, const char *mat, double of, Reals l
         coat = coat && g->varied && !strcmp(g->kind, "fur");
     }
     first = first ? first : AT(made, 0).g;
-    out.said = material_of(m, mat, first, hairs / mostf(shown_of(&AT(out.lods, 0), &whole_), 1e-9f), airs.n > 0, coat, groom_sheet_power(&whole_));
+    bool dyed = false;
+    for (size_t i = 0; i < made.n; i++) dyed |= AT(made, i).g->own.n > 0;
+    // Where some hair of a material has colours in its points, the rest is as its picture is.
+    for (size_t k = 0; dyed && k < out.lods.n; k++) { GroomPiece *p = &AT(out.lods, k); while (p->tone.n < p->at.n) PUSH(m, p->tone, ((V4){{1.f, 1.f, 1.f, 1.f}})); }
+    out.said = material_of(m, mat, first, hairs / mostf(shown_of(&AT(out.lods, 0), &whole_), 1e-9f), airs.n > 0, coat, dyed, groom_sheet_power(&whole_));
     mem_close(&one);
     mem_close(&own);
     return out;

@@ -154,6 +154,7 @@ void groom_piece_strip(Mem *m, GroomPiece *to, const Groom *g, const GroomLock *
 /// A strip of a coat, each of its points going with the strand it follows there.
 void groom_piece_laid(Mem *m, GroomPiece *to, const Groom *g, const GroomStrip *s, const GroomSpot *spot, bool flip) {
     const uint32_t n = (s->pieces ? s->pieces : PIECES) + 1, from = (uint32_t)to->at.n;
+    while (s->dyed && to->tone.n < from) PUSH(m, to->tone, ((V4){{1.f, 1.f, 1.f, 1.f}}));
     for (uint32_t j = 0; j < n; j++) {
         const GroomRoot *r = &AT(g->locks[1], s->of[j].lock);
         const Hang hang = hold(g, r->by, r->w, s->of[j].u);
@@ -161,7 +162,8 @@ void groom_piece_laid(Mem *m, GroomPiece *to, const Groom *g, const GroomStrip *
             const float side = c ? 1.f : -1.f;
             V3 p = add(s->line[j], mul(s->side[j], side * s->wide[j]));
             p.c[2] = mostf(p.c[2], 0.08f * g->cm);
-            point(m, to, p, unit(add(s->up[j], mul(s->side[j], 0.35f * side))), flip ? mul(s->side[j], -1.f) : s->side[j], spot_uv(spot, (side < 0.f) != flip ? 0.f : 1.f, (float)j / (float)(n - 1)), &hang);
+            point(m, to, p, unit(add(s->up[j], mul(s->side[j], (s->dyed ? 0.10f : 0.35f) * side))), flip ? mul(s->side[j], -1.f) : s->side[j], spot_uv(spot, (side < 0.f) != flip ? 0.f : 1.f, (float)j / (float)(n - 1)), &hang);
+            if (s->dyed) { const V3 q = s->tones[j][c]; PUSH(m, to->tone, ((V4){{q.c[0], q.c[1], q.c[2], 1.f}})); }
         }
         for (size_t k = 0; k < g->stir.n; k++) stirred(m, to, g, &AT(g->stir, k), r, from + j * 2, from + j * 2 + 2);
     }
