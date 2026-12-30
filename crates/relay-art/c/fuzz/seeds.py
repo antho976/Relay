@@ -511,10 +511,10 @@ elif of == "hewn":
     dict_of(["front", "right", "back", "left", "top", "below", "bottom", '"turn":', '"tilt":', '"lens":', '"box":', '"polygon":', "[", "]", "1e308", "-0"])
 elif of == "ktx":
     dict_of(["KTXwriter"], [struct.pack("<I", 0xFD2FB528), bytes([0xAB]) + b"KTX 20" + bytes([0xBB, 13, 10, 26, 10])] + [struct.pack("<I", x) for x in (37, 43, 157, 158, 165, 166, 171, 172)])
-elif of in ("glb", "model", "small", "retopo", "eye"):
+elif of in ("glb", "model", "small", "retopo", "eye", "onlook"):
     for b in list(glbs()) + (list(glbs_more()) if of not in ("model", "retopo") else []):
         put(b)
-    if of in ("model", "eye"):
+    if of in ("model", "eye", "onlook"):
         for b in looked_glbs():
             put(b)
     if of == "model":
@@ -708,9 +708,19 @@ elif of == "text":
         put(b"\2" + t.encode())
     put(b"\3" + struct.pack("<12d", 0., -0., 1., 1e23, 5e-324, 1.7976931348623157e308, 9007199254740993., .1, 1e16, 1e-5, float("nan"), float("inf")) + struct.pack("<8f", 1e-45, 3.4028235e38, .1, 16777216., 1e-6, 1e12, 8.5e9, 0.))
     dict_of(re.findall(r'"([A-Za-z_/]{2,30})"', read(os.path.join(top, "c/service/mcp.c")).decode()) + ["true", "false", "inf", "nan", "0x", "0o", "0b", "1979-05-27", "07:32:00", "[[", "]]", "\"\"\"", "'''", "\\u", "\\U0010ffff", "\\x", " = ", "\r\n", "1e300", "$serde_json::private::Number", "\"id\":", "\"params\":", "\ufeff"])
+elif of == "since":
+    # (The target itself writes the list that the calls leave, and changes that.)
+    files_ = [["a.star", "0" * 32, 5, True], ["more/b.txt", "0" * 32, 3, True]]
+    for l in ([{"id": 1, "label": "one", "said": True, "files": files_}], [{"id": 1, "label": "one", "files": [files_[0], ["../out.txt", "none", 0, False]]}], [{"id": 1, "label": "one", "files": [files_[0], [".git/config", "0" * 32, 1, True]]}],
+              [{"id": 18446744073709551615, "files": files_[:1]}, {"id": 1, "label": "one", "files": [["a.star", "0" * 32, 1 << 60, False]]}], {}, [None]):
+        for a in ({"path": "a.star"}, {"path": "a.star", "back": "one"}, {"path": "a.star", "against": "one", "keep": False, "photo": "more/b.txt"}, {"path": "a.star", "against": "HEAD"}, {"path": "../out.txt"}):
+            put(json.dumps(a) + "\n" + json.dumps(l))
+            put(json.dumps(a) + "\n")
+    dict_of(['"id":', '"label":', '"said":', '"files":', '"path":', '"against":', '"back":', '"label":', '"keep":', '"asset":', '"photo":', '"meant":', '"last"', '"before"', '"HEAD"', '"one"', '"none"', "true", "false", "null", "../", ".git/", "a.star", "more/b.txt", "SM_A", "[]", "{}", "1e300", "-1"])
 elif of == "left":
-    thing = {"name": "SM_Pole", "key": "00", "tris": 60, "lo": [0, 0, 0], "hi": [.04, .04, .3], "parts": [["Steel", "Steel", 60, [0, 0, .15], [.04, .04, .3]]], "clips": [["Walk", 1.5, []]]}
-    snaps = [{"id": 1, "label": "one", "things": [thing]}, {"id": 2, "label": None, "things": [{**thing, "name": "SM_Old"}]}]
+    # (As the calls leave it themselves is what the target changes most: these are odd ones.)
+    snaps = [{"id": 1, "label": "one", "said": True, "files": [["crate.star", "0" * 32, 236, True], ["../up.star", "none", 0, False]]}, {"id": 2, "files": [["crate.star", "0" * 32, 236, True], ["a/b.glb", "0" * 32, 1 << 40, False], ["none.star", "none", 0, False]]},
+             {"id": 3, "label": "one", "files": [["crate.star", "1" * 32, 236, True]]}, {"id": 18446744073709551615, "files": [["crate.star", "2" * 32, 0, True]]}]
     look = {"of": "0" * 12, "reference": "0" * 12, "id": 1, "with": "ref.png", "score": {"all": 70, "shape": 60, "colour": 50, "detail": 40, "light": 30}, "kept": {"faults": [["top height", "top is 3 cm too tall"]], "zones": {"top": [50, 60]}, "aim": [1, 2, 0, 3, 1, 0, 0], "other": [[1, 2, 0, 3, 1, 0, 0], .5], "asked": [None] * 9 + ["relay-art 305"]}}
     brief = lambda must: {"crate.star": {"SM_Pole": {"must": must, "size": [.04, .04, .3], "tris": 400, "reference": "ref.png", "score": {"all": 10}, "clips": ["Walk"]}, "SM_New": {"must": []}}}
     must = [{"what": "a round top", "proof": {"part": "Steel"}}, {"what": "a foot", "dropped": "not wanted"}, {"what": "a ring", "proof": {"region": "top"}}]
@@ -721,6 +731,9 @@ elif of == "left":
     for i, d in enumerate(first):
         i = {8: 26, 9: 27}.get(i, i)        # 8, 9, 22 and 25 look for a camera each time, which takes ten seconds
         put(bytes([i]) + json.dumps(d).encode())
+    for i in (40, 41, 42):
+        for l in (snaps, snaps[1:2], snaps[2:]):
+            put(bytes([i]) + json.dumps(l).encode())
     for i in range(5):
         put(bytes([i]) + json.dumps(brief(["a round top", 1])).encode())
     for i in (12, 13):
@@ -738,11 +751,11 @@ elif of == "left":
     for i in (37, 38, 39):
         put(bytes([i]) + json.dumps(seen).encode())
     for b in list(glbs()):
-        for i in (*range(17, 22), 24):
+        for i in (*range(17, 22), 24, 43):
             put(bytes([i]) + b)
     for k, b in enumerate(looked_glbs()):
-        put(bytes([(17, 18, 19, 20, 21, 24)[k % 6]]) + b)
-    words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
+        put(bytes([(17, 18, 19, 20, 21, 24, 43)[k % 7]]) + b)
+    words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "review", "since", "check", "godot") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + ["SM_Pole", "SM_Crate", "Steel", "crate.star", "[]", "{}", "null", "1", "-1", "1e300", "[[1]]", "[1]", '"bufferViews":[1]'])
 elif of == "figure":
     for b in list(glbs()) + list(glbs_more()):

@@ -118,7 +118,7 @@ def words():
     both("its own write root", lambda s: s.run(["--local", "build", "art/crate.star"], RELAY_ART_WRITE_ROOTS=s.root))
     # And by a daemon the first of them starts.
     both("stop, and there is none", lambda s: s.run(["stop"]))
-    for w in local + [["snap", "art/crate.star"], ["review", "art/crate.star"]]:
+    for w in local + [["review", "art/crate.star"]]:
         # What fell is kept on disk by the C and not by the Rust: the second time only one of them says "cached".
         if not w or w[0] == "stop" or "hangs.star" in w: continue
         both("daemon " + " ".join(w), lambda s: s.run(w))
@@ -154,7 +154,8 @@ render("Both", of=["SM_Jug", {"of": "SM_Lamp", "at": [.3, 0, 0]}], size=(96, 72)
 def files_of(s):
     out = {}
     for d, ds, fs in os.walk(s.root):
-        ds[:] = [x for x in ds if x != ".git"]
+        # The versions a recipe had (c/since) are the C's alone, and so are its answers to `snap`, and to `diff` against one: since/test.c has those.
+        ds[:] = [x for x in ds if x != ".git" and os.path.relpath(os.path.join(d, x), s.root) != ".relay-art/snap"]
         for f in fs:
             p = os.path.join(d, f)
             if "state.json" in f: continue
@@ -231,17 +232,15 @@ def judged():
         ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "other.png", "asset": "SM_Jug"}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug", "box": [0.1, 0.1, 0.9, 0.9], "inline": true}'], ["match", t, '{"reference": "ref.png"}'], ["match", t, "reference=none.png", "asset=SM_Jug"], ["match", t, "reference=text.png", "asset=SM_Jug"], ["match", t, "asset=SM_Jug"], ["match", t, "reference=ref.png", "asset=SM_Jag"], ["match", "none.star", "reference=ref.png"], ["match", "bad.star", "reference=ref.png"],
         ["brief", t], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a handle at the side", "a round belly"], "size": [0.2, 0.14, 0.2], "tris": 9000, "reference": "ref.png", "score": {"all": 20}}}'], ["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"odd": 1}}'], ["brief", t, '{"asset": "SM_Jug", "set": {"score": 200}}'], ["brief", t, '{"asset": "SM_Jug", "set": {"reference": "none.png"}}'], ["brief", t, '{"asset": "SM_Jug", "set": 3}'],
         ["brief", t, '{"asset": "SM_Jug", "met": {"a handle at the side": {"part": "Clay"}}}'], ["brief", t, '{"asset": "SM_Jug", "met": {"a handle at the side": {"part": "Gold"}}}'], ["brief", t, '{"asset": "SM_Jug", "met": {"wings": {"part": "Clay"}}}'], ["brief", t, '{"asset": "SM_Jug", "drop": {"a round belly": "ok"}}'], ["brief", t, '{"asset": "SM_Jug", "drop": {"a round belly": "the customer asked for a slim one on Tuesday"}}'], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["export", t, "out"], ["export", t, "out", "SM_Lamp"], ["export", t, "out", "SM_Jug"], ["review", t],
-        ["brief", "none.star"], ["brief", "../x.star"], ["brief", t, '{"set": {"must": ["a thing"]}}'], ["brief"],
-        ["snap", t], ["snap", t], ["snap", t, "label=first"], ["snap", t, "against=nothing"], ["snap", t, "against=HEAD"], ["snap", "none.star"], ["snap", "bad.star"], ["snap", "empty.star"], ["snap", "crate.glb"], ["snap"], ["diff", t, "snap"], ["diff", "HEAD", t], ["diff", "art/crate.star", "snap"]])
+        ["brief", "none.star"], ["brief", "../x.star"], ["brief", t, '{"set": {"must": ["a thing"]}}'], ["brief"]])
     same_files("judged")
     for s in sides:
         for g in (["init", "-q"], ["add", "things.star"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]): subprocess.run(["git", *g], cwd=s.root, env=s.env, check=True, capture_output=True)
         open(s.root + "/things.star", "w").write(THINGS.replace("(.03, .2), (0, .2)]", "(.04, .24), (0, .24)]").replace("(.1, .1, .2)", "(.1, .1, .25)"))
-    each([["snap", t, "keep=false"], ["snap", t, "against=HEAD", 'meant=["SM_Jug"]'], ["snap", t, "against=first", "keep=false"], ["snap", t, "against=1"], ["diff", t, "HEAD"], ["diff", "snap", t], ["snap", t, "against=HEAD", "label=second"], ["snap", "art/crate.star", "against=HEAD"], ["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["review", t]])
+    each([["match", t, '{"reference": "ref.png", "asset": "SM_Jug"}'], ["brief", t], ["review", t]])
     for s in sides:
-        for f in ("snap/things/snaps.json",): open(f"{s.root}/.relay-art/{f}", "w").write("{[")
         open(s.root + "/art.brief.json", "w").write("[1,")
-    each([["snap", t], ["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a thing"]}}']])
+    each([["brief", t], ["export", t, "out"], ["review", t, "asset=SM_Jug"], ["brief", t, '{"asset": "SM_Jug", "set": {"must": ["a thing"]}}']])
     same_files("judged again")
 
 def lines():
@@ -346,7 +345,7 @@ def recipes():
         a, _ = both(f"build {f}", lambda s: (lambda r: (r[0], re.sub(r'"(cached|unfinished)":(true|false),', "", r[1]), r[2]))(s.run(["--local", "build", r], timeout=int(os.environ.get("LONG", 900)))))
         all_ = re.findall(r'"asset":"([^"]+)"', a[1])
         asks = [["view", r, x, "--size", "160"] for x in all_[:12]] + [["view", r, x, "--size", "160", "--overlay", "parts"] for x in all_[:3]] + [["render", r, json.dumps({"of": [x], "size": 64, "samples": 2})] for x in all_[:3]]
-        asks += [["review", r, "asset=" + x] for x in all_[:3]] + [["snap", r, "label=a"], ["snap", r, "label=b"], ["query", r, '{"parts": "all"}'], ["film", r, "size=64", "frames=2"]]
+        asks += [["review", r, "asset=" + x] for x in all_[:3]] + [["query", r, '{"parts": "all"}'], ["film", r, "size=64", "frames=2"]]
         # Every picture the recipe itself asks for, small: what it says of all that is in it with them.
         asks += [["render", r, json.dumps({"name": x, "size": [48, 27], "samples": 2, "draft": True})] for x in re.findall(r'^render\("([^"]+)"', open(CRATE + "/" + r).read(), re.M)]
         for x in asks: both(" ".join(x), lambda s: s.run(["--local", *x], timeout=int(os.environ.get("LONG", 900))))
@@ -361,7 +360,7 @@ def seen():
         ("render", {"path": t, "of": ["SM_Lamp"], "size": 48, "samples": 1}), ("render", {"path": t, "name": "Both"}), ("render", {"path": t, "of": ["SM_Lamp"], "size": [2400, 64], "samples": 1}), ("render", {"path": "none.star"}),
         ("effect", {"kind": "smoke", "out": "fx/smoke.png", "frames": 4, "size": 256}), ("effect", {"kind": "smok"}), ("film", {"path": t, "figure": "Fire", "size": 48, "frames": 3}),
         ("diff", {"a": t, "b": "art/crate.star", "picture": True}), ("match", {"path": t, "asset": "SM_Lamp", "reference": ".relay-art/renders/SM_Lamp.png"}), ("match", {"path": t, "asset": "SM_Lamp", "reference": "none.png"}),
-        ("snap", {"path": t, "label": "one"}), ("review", {"path": t, "asset": "SM_Lamp"}), ("brief", {"path": t, "asset": "SM_Lamp"})]
+        ("review", {"path": t, "asset": "SM_Lamp"}), ("brief", {"path": t, "asset": "SM_Lamp"})]
     mcp_seen("seen", calls)
 def mcp_seen(name, calls):
     text = b"".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_" + n, "arguments": a}}).encode() + b"\n" for i, (n, a) in enumerate(calls))
@@ -511,19 +510,19 @@ def weighed():
     for n in few(MOVES): held(weighed_asks(n + ".glb", {}, *WEIGHED[n]))
     if few(["body.fbx"]):
         held(weighed_asks("body.fbx", {}, "Walk", "Hips"))
-        held([[*w] for f in odd for w in (["review", f], ["query", f, '{"parts": true}'])] + [["snap", "SK_Man.glb"], ["brief", "SK_Man.glb"], ["review", "crate.glb"], ["query", "crate.glb", '{"parts": true}'], ["query", "crate.glb", '{"sweep": ["Oak", "Iron"]}'], ["query", "SK_Man.glb", '{"at": [0, 0, 1]}'], ["query", "SK_Man.glb", '{"bbox": true}']])
+        held([[*w] for f in odd for w in (["review", f], ["query", f, '{"parts": true}'])] + [["brief", "SK_Man.glb"], ["review", "crate.glb"], ["query", "crate.glb", '{"parts": true}'], ["query", "crate.glb", '{"sweep": ["Oak", "Iron"]}'], ["query", "SK_Man.glb", '{"at": [0, 0, 1]}'], ["query", "SK_Man.glb", '{"bbox": true}']])
     same_files("weighed")
 def weighed_bodies():
     """The same of a recipe's own figures (FIGURES=a,b: only those), with `brief`, `export` and `snap`. Slow, so asked for by name."""
     moved_ready()
     for n in few(MOVES): held(weighed_asks("moves.star", {"figure": n}, *WEIGHED[n], odd=n in ("SK_Worm", "SK_Man")))
     for s in sides: open(s.root + "/two.star", "w").write(TWO)
-    held([["review", "two.star"], ["snap", "two.star"], ["snap", "two.star"], ["query", "two.star", '{"parts": true}'], ["query", "two.star", '{"sizes": "SK_A"}'], ["query", "two.star", '{"parts": "SK_B"}'], ["query", "two.star", '{"parts": "Hat"}'],
+    held([["review", "two.star"], ["query", "two.star", '{"parts": true}'], ["query", "two.star", '{"sizes": "SK_A"}'], ["query", "two.star", '{"parts": "SK_B"}'], ["query", "two.star", '{"parts": "Hat"}'],
         ["brief", "two.star", '{"asset": "SK_A", "set": {"must": ["a hat"], "clips": ["Nod"]}}'], ["brief", "two.star", '{"asset": "SK_B", "set": {"must": ["a hat"], "clips": ["Nod", "Still"]}}'], ["brief", "two.star", '{"asset": "SM_C", "set": {"must": ["a lid"]}}'], ["brief", "two.star"], ["export", "two.star", "out"], ["review", "two.star"]])
     for s in sides:
         for g in (["init", "-q"], ["add", "two.star"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]): subprocess.run(["git", *g], cwd=s.root, env=s.env, check=True, capture_output=True)
         open(s.root + "/two.star", "w").write(TWO.replace("rot=(30, 0, 0)", "rot=(50, 0, 0)").replace("(.2, .2, .1)", "(.24, .2, .1)"))
-    held([["snap", "two.star"], ["snap", "two.star", "against=HEAD"], ["diff", "two.star", "HEAD"], ["review", "two.star"]])
+    held([["review", "two.star"]])
     same_files("weighed bodies")
 TWO = "".join('''
 w = Figure("%s")
@@ -549,7 +548,7 @@ def weighed_real():
     for w in os.environ["RECIPES"].split(","):
         rel, who, clip = (w.split(":") + [None, None])[:3]
         for s in sides: shutil.copytree(os.path.join(CRATE, os.path.dirname(rel)), os.path.join(s.root, os.path.dirname(rel)), dirs_exist_ok=True)
-        held(weighed_asks(rel, {"figure": who}, clip or None, "head", False) + [["snap", rel]])
+        held(weighed_asks(rel, {"figure": who}, clip or None, "head", False))
         print(f"{w}: so far {len(told)} held, {len(bad)} unlike", flush=True)
     same_files("weighed real")
 def reached():

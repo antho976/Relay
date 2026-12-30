@@ -117,7 +117,7 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     return a;
 }
 static int run(Mem *m, Args a) {
-    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "eye", "brief", "snap", "show", "adopt", NULL};
+    static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "eye", "look", "brief", "snap", "show", "adopt", NULL};
     const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot"), web = flag(&a, "--web"), any = flag(&a, "--any");
     const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
     static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};

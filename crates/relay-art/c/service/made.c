@@ -1,6 +1,7 @@
 // Recipes run and built for a call: `build` and `config` of src/service.rs, and what stays in memory between calls (src/cache.rs, `Lru`).
 #include "service/in.h"
 #include "others/brought.h"
+#include "since/since.h"
 #include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
@@ -198,6 +199,19 @@ bool duty_texels(Duty *a, const char *rel, const char *name, SheetTexels *to) {
     for (size_t i = 0; i < all_->figures.n; i++) if (recipe_is(all_->figures.p[i].name, name)) return WRONG(a, "%s is a figure: texels are of an Asset", name);
     return unknown(a, made.r.recipe, &only) ? false : WRONG(a, "%s has no texture(): its places in a picture are of one, a.texture({\"Bronze\": tex.layer(color=\"#808080\")}, size=2048)", name);
 }
+void duty_noted(Duty *a, const char *rel, const BuiltRecipe *r) {
+    BodyNames files = {0};
+    if (a->past) return;
+    if (r) {
+        // Written anew while it was made: what lies there now was not made yet.
+        Bytes b;
+        const char *p = service_inside(a->m, a->root, jot_t(rel), &(Tree *){NULL});
+        if (!p || service_read(a->m, p, true, &b) || b.n != r->text.n || (b.n && memcmp(b.p, r->text.p, b.n))) return;
+    }
+    PUSH(a->m, files, rel);
+    for (size_t i = 0; r && i < r->recipe->files.n; i++) PUSH(a->m, files, jot_word_of(a->m, r->recipe->files.p[i].a));
+    since_note(a->root, rel, &files);
+}
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
     BuiltHow how = {.of = a, .go_on = duty_goes_on, .had = had, .keep = keep, .begins = begins, .ends = ends, .said_only = a->said_only};
     MakeWrong w;
@@ -206,7 +220,9 @@ bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
     if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
     // What the place is laid by and what is checked after wants the room, and asks for no scan.
     scan_rest(a->tool->kit.scans);
-    return !unknown(a, out->r.recipe, only);
+    if (unknown(a, out->r.recipe, only)) return false;
+    duty_noted(a, rel, &out->r);
+    return true;
 }
 
 // ---- pictures

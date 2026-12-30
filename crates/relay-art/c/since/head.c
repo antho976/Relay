@@ -1,6 +1,6 @@
-// The one part of snap.h that starts a program: git, asked for a file as HEAD has it.
+// The one part of since.h that starts a program: git, asked for a file as HEAD has it.
 #define _GNU_SOURCE
-#include "review/snap.h"
+#include "since/since.h"
 #include "ask/look.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -13,7 +13,7 @@
 extern char **environ;
 
 static int64_t clock_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
-bool snap_head(Mem *m, const char *root, const char *rel, Text *out, const char **why) {
+bool since_head(Mem *m, const char *root, const char *rel, Text *out, const char **why) {
     enum { LONG_MS = 10000 };
     const size_t most_ = 8u << 20;
     char *args[] = {(char[]){"git"}, (char[]){"-C"}, NULL, (char[]){"show"}, (char[]){"--no-textconv"}, NULL, NULL};
@@ -58,7 +58,7 @@ bool snap_head(Mem *m, const char *root, const char *rel, Text *out, const char 
         if ((is < 0 && errno != EINTR) || clock_ms() > last) { kill(child, SIGKILL); waitpid(child, &end, 0); *why = "git did not answer"; return false; }
         nanosleep(&(struct timespec){.tv_nsec = 3000000}, NULL);
     }
-    if (!WIFEXITED(end) || WEXITSTATUS(end)) { *why = ask_say(m, "git's HEAD has no %s: commit it once, or compare with a snapshot", rel); return false; }
+    if (!WIFEXITED(end) || WEXITSTATUS(end)) { *why = ask_say(m, "git's HEAD has no %s: commit it once, or compare with a version kept here", rel); return false; }
     if (utf8_good(b.p, b.n) != b.n) { *why = ask_say(m, "%s in HEAD is not text", rel); return false; }
     *out = (Text){(const char *)b.p, b.n};
     return true;

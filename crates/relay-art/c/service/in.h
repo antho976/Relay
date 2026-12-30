@@ -4,7 +4,7 @@
 #include "told/told.h"
 
 /// One call: what it is asked, and what it is answered with where something is wrong.
-typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; bool said_only; } Duty;      // `said_only`: its answer is words, and no asset's file is wanted (built/built.h)
+typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; bool said_only; bool past; } Duty;      // `said_only`: its answer is words, and no asset's file is wanted (built/built.h)       // past: a version of before is made again, none to keep
 void duty_over(Duty *a);                      // body.c: lets go of the figures and the level it made
 
 /// A finished asset, or a tile's pictures, kept as bytes (built/said.c) from one call to the next.
@@ -43,6 +43,7 @@ struct Service {
     pthread_mutex_t locks[SERVICE_LOCKS];   // one export writes what was accepted at a time, one call what is shown
     pthread_mutex_t rests;                  // of `card`: how the graphics card was left, once the end has begun
     const char *card;
+    struct OnlookKept *looks;                // the models last looked at, unpacked (c/onlook)
 };
 
 /// NULL to give back where something is wrong.
@@ -73,6 +74,7 @@ bool duty_run(Duty *a, const char *rel, Made *out);                        // th
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out);    // of a recipe that was run
 bool duty_texels(Duty *a, const char *rel, const char *name, SheetTexels *to);    // the surface under each pixel of its pictures; false with `wrong`
+void duty_noted(Duty *a, const char *rel, const BuiltRecipe *r);              // a version was made that holds: c/since keeps it. `r` NULL: of a model's file
 bool duty_goes_on(void *of);                                              // whether anybody waits for a Duty's answer
 bool duty_file(Duty *a, const Built *b, Bytes *out);                       // show.c: its .glb with its pictures in it
 const char *duty_key(Duty *a, const Built *b);                            // what it is, 64 letters of 0 to f
@@ -153,6 +155,7 @@ Tree *duty_do_review(Duty *a);
 Tree *duty_do_brief(Duty *a);
 Tree *duty_do_snap(Duty *a);
 Tree *duty_do_eye(Duty *a);
+Tree *duty_do_look(Duty *a);                      // pictures.c: any model's file as its maker has to see it
 Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
 Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
 Tree *duty_walk(Duty *a, const char *rel, const Tree *q);            // tread.c

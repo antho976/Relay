@@ -10,7 +10,7 @@ JOBS = {
     "a statue after a photo": "core photo clay sculpt forms adopt textures materials review",
     "a helmet after photos": "core photo review adopt textures materials armour clay",
     "a sculpted thing, no photo": "core start clay sculpt forms textures review",
-    "a mesh of one's own": "core adopt textures materials review",
+    "a mesh of one's own": "core look adopt textures materials review",
     "a prop of parts": "core start solids modelling forge sculpt textures materials render review checks",
     "a weapon": "core start weapons forge textures render",
     "a dressed person who moves": "core start figures cloth hair textures clips acting render",

@@ -81,6 +81,7 @@ const char *service_file_of(const Tree *req);                           // which
 unsigned service_threads(Service *s);       // how many a call may have now
 /// Between two calls: gives back what is held for the next one, where that is more than HELD_MOST, or a quarter of it when the machine is short of room; `all`: whatever it is, for nobody has asked for long.
 void service_light(Service *s, bool all);
+void service_looks_down(Service *s);             // and the models that were looked at (c/onlook), after a longer while
 #define HELD_MOST ((uint64_t)2 << 30)
 uint64_t service_resident(void);            // what this program has in the machine's memory and what those it started have, in bytes
 uint64_t service_resident_of(long pid);     // one process alone

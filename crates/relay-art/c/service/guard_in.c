@@ -163,16 +163,16 @@ static void *hears(void *of) {
 }
 /// The next one. What the last ones used goes back to the machine once nothing is asked for a while, and after a longer one what is held for the next too.
 static int next_of(Post *in, GuardHead *h) {
-    static const int PAUSES[] = {3, 100};
+    static const int PAUSES[] = {3, 100, 500};
     pthread_mutex_lock(&in->lock);
     for (size_t i = 0; !in->has; i++) {
-        if (i >= 2) { pthread_cond_wait(&in->more, &in->lock); continue; }
+        if (i >= 3) { pthread_cond_wait(&in->more, &in->lock); continue; }
         struct timespec until;
         clock_gettime(CLOCK_REALTIME, &until);
         until.tv_sec += PAUSES[i];
         int e = 0;
         while (!in->has && e != ETIMEDOUT) e = pthread_cond_timedwait(&in->more, &in->lock, &until);
-        if (!in->has) { if (i && in->s) service_light(in->s, true); else { mem_rest(); malloc_trim(0); } }
+        if (!in->has) { if (i > 1 && in->s) service_looks_down(in->s); else if (i && in->s) service_light(in->s, true); else { mem_rest(); malloc_trim(0); } }
     }
     in->has = false;
     *h = in->h;
@@ -235,7 +235,7 @@ static bool looked(Mem *m, Service *s, const char *shelf, const Tree *req) {
     t[GUARD_FILE] = work ? jot_t(file ? jot_word_of(m, jot_t(file)) : "") : said ? recipe : (Text){"", 0};
     t[GUARD_ROOT] = jot_t(root ? root : "");
     t[GUARD_ID] = id;
-    is(work ? GUARD_CALL : jot_is(op, "ping") ? GUARD_PING : jot_is(op, "stats") ? GUARD_STATS : GUARD_NOW, said | jot_is(op, "render") << 1, t);
+    is(work ? GUARD_CALL : jot_is(op, "ping") ? GUARD_PING : jot_is(op, "stats") ? GUARD_STATS : GUARD_NOW, said | (jot_is(op, "render") || jot_is(op, "look")) << 1, t);
     return true;
 }
 static void calls(Post *in, const char *shelf) {

@@ -1,4 +1,5 @@
 relay-art: from a recipe, or a mesh you have, to a game asset: form, UVs, painted pictures, LODs, collision, checks, .glb.
+You bring a mesh: art_look("x.glb") first, art_spec("look").
 You have the whole say: form by hand from points, strokes, sections, or a mesh of your own program; paint in layers you place by cause, your own pictures, or your
 own code for every pixel (worked through: art_spec("rust")). What is ready is only quicker.
 Read the topics of what you make before that work: art_spec("clay"), several at once: art_spec("clay photo textures"), 300 to 1500 tokens each. Rare things are on

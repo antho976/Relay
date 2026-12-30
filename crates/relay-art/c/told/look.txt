@@ -1,0 +1,12 @@
+A mesh you bring (.glb, .fbx: your own program's, AI-made, scanned), seen in a second: art_look("out.glb"). First of all, and after each change; no recipe.
+Whole: 3/4, side, back, lit over clay. In words only what is wrong, worst first, with its place; no "wrong" is not praise: judge the picture.
+Near is where work is judged. near="Strap" (part or material), [px, py] (a pixel of the last sheet), [x, y, z], [x, y, z, .1] (.1 m wide), [x, y, z, 30, 10, .1] (turn, tilt), or a list.
+  Lit beside clay: what is only painted is missing in clay. Look at ends, joins, rims and undersides, not at the best side.
+Places are the file's own metres: .glb Y up, front +Z.
+The photo: photo="ref.jpg", piece=[left, top, right, bottom] of it lies beside a near view. Its camera, once:
+  points=[[px, py, sx, sy], ..], six or more: the photo's pixel, and the same spot's in the last sheet. Then the outline lies over the photo, and every near view has its piece beside.
+  A point far off was misread, or the model is wrong there.
+After a change: the same call. The cameras stay (fresh=True: new ones); before=True lays the last version beside.
+light="day", "night": glow and glass as in a game; `lit` says what a grey comes out as. show="color" the bare paint, "normals" clay with the fine relief, "texels" a checker: its squares should be alike.
+size=[x, y, z], the brief's: said only where it is off. Quick pictures are smoothed; clean=True before you judge grain.
+Then: game asset art_adopt, the gate art_review.

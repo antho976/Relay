@@ -8,6 +8,8 @@
 //   test race          two looks at once
 // run: told 0 5
 // run: told 5 10
+// run: told 10 13
+// run: told 13 15
 // run: still
 // run: through
 // run: odd 12
@@ -37,7 +39,7 @@ static float cloud(float x, float y, uint32_t seed) {
 }
 static float clouds(float x, float y, uint32_t seed) { float o = 0.f, a = .5f; for (int k = 0; k < 6; k++) { o += a * cloud(x, y, seed + (uint32_t)k); a *= .68f; x *= 2.f; y *= 2.f; } return o / 1.4f; }
 /// How a stuff is painted: worked at, or with one of the faults of paint. `v` runs across a board, `u` along it.
-typedef enum { WORKED, GRAINED, CROSSED, PLAIN, BLOTCHED, LINED, BLACK, SAME } Paint;
+typedef enum { WORKED, GRAINED, CROSSED, PLAIN, BLOTCHED, LINED, BLACK, SAME, THREADS } Paint;
 static Picture painted(Mem *m, Paint how, V3 color, uint32_t seed) {
     Rgbas px = {0};
     for (int y = 0; y < SIDE; y++) for (int x = 0; x < SIDE; x++) {
@@ -52,6 +54,7 @@ static Picture painted(Mem *m, Paint how, V3 color, uint32_t seed) {
             case BLOTCHED: l = .7f + .6f * cloud(u * 18.f, v * 18.f, seed); break;
             case LINED: l = .8f + .4f * clouds(u * 12.f, v * 12.f, seed) + (edge < .05f ? .8f : 0.f); break;
             case BLACK: c = v3(.03f, .03f, .035f); l = .6f + .8f * clouds(u * 12.f, v * 12.f, seed); break;
+            case THREADS: l = (.55f + .9f * clouds(u * 12.f, v * 12.f, seed)) * (x * 2 % 5 < 2 ? .6f : 1.2f); break;
             case SAME: c = v3(.55f, .54f, .5f); l = .99f + .02f * clouds(u * 12.f, v * 12.f, seed); break;
         }
         Rgba o = {{0, 0, 0, 255}};
@@ -175,9 +178,10 @@ static void put(Heap *h, int which) {
 // ---- the things
 typedef struct { const char *is; Paint paint; int shape; } Spoilt;
 static const Spoilt SPOILT[] = {{"blank", PLAIN, 5}, {"blotches", BLOTCHED, 5}, {"edge lines", LINED, 0}, {"dark", BLACK, 0}, {"one colour", SAME, 0},
-    {"ignores form", CROSSED, 0}, {"sharp", WORKED, 1}, {"corners", WORKED, 2}, {"enters", WORKED, 3}, {"twins", WORKED, 4}};
+    {"ignores form", CROSSED, 0}, {"sharp", WORKED, 1}, {"corners", WORKED, 2}, {"enters", WORKED, 3}, {"twins", WORKED, 4},
+    {"open", WORKED, 6}, {"open", WORKED, 7}, {"in the air", WORKED, 8}, {"too fine", THREADS, 5}, {"stretched", WORKED, 9}};
 enum { SPOILTS = sizeof SPOILT / sizeof *SPOILT };
-/// The thing of a shape: 0 and 1 a bench, 2 a pot, 3 a pipe with a branch, 4 a row of stones, 5 a chest. `bad`: spoilt in its shape.
+/// The thing of a shape: 0 and 1 a bench, 2 a pot, 3 a pipe with a branch, 4 a row of stones, 5 a chest; and that chest with a side turned in (6) or gone (7), with a peg that touches nothing (8), its picture drawn out (9). `bad`: spoilt in its shape.
 static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     static const char *const NAMES[STUFFS] = {"Oak", "Pine", "Stone"};
     static const float DYE[STUFFS][3] = {{.62f, .45f, .3f}, {.45f, .3f, .2f}, {.5f, .52f, .55f}};
@@ -201,9 +205,19 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
         // The branch lies: up is its way out of the large one.
         for (size_t i = from; i < h.at.n; i++) { V3 *p = &h.at.p[i], *w = &h.way.p[i]; *p = v3(p->c[2], p->c[1], .4f - p->c[0]); *w = v3(w->c[2], w->c[1], -w->c[0]); }
     } else if (shape > 5) put(&h, shape - 6);
-    else if (shape == 5) {
+    else if (shape >= 5) {
         board(&h, v3(1.f, .6f, .6f), v3(0.f, 0.f, .4f), .01f, 0, 0.f, 1);
         board(&h, v3(1.06f, .66f, .06f), v3(0.f, 0.f, .08f), .008f, 1, 0.f, 1);
+        if (shape == 8) board(&h, v3(.2f, .06f, .06f), v3(.1f, -.31f - (bad ? .1f : 0.f), .5f), .01f, 2, 0.f, 1);
+        for (size_t t = 0; t < h.tris.n && bad; t++) {
+            const V3 *w = &h.way.p[t * 3];
+            V3 *p = &h.at.p[t * 3];
+            // The large side in front.
+            const bool is = w->c[1] < -.99f && len(cross(sub(p[1], p[0]), sub(p[2], p[0]))) > .3f;
+            if (is && shape == 6) { const V3 x = p[1]; const V2 u = h.uv.p[t * 3 + 1]; p[1] = p[2]; p[2] = x; h.uv.p[t * 3 + 1] = h.uv.p[t * 3 + 2]; h.uv.p[t * 3 + 2] = u; }
+            if (is && shape == 7) p[1] = p[2] = p[0];
+            if (shape == 9) for (size_t k = 0; k < 3; k++) h.uv.p[t * 3 + k].c[0] *= .15f;
+        }
     } else for (int k = 0; k < 4; k++) board(&h, v3(.3f, .28f, .25f), v3((float)k * .38f, 0.f, .12f), .03f, 2, .16f, bad ? 3u : 3u + (uint32_t)k * 77u);
     LIST(Mesh, Shapes);
     LIST(Picture, Pictures);
@@ -217,10 +231,12 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     mesh_set(m, room.p, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
     mesh_set(m, room.p, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
     PUSH(m, out, review_asset(m, "SM_Thing", room.p, NAMES, STUFFS, NULL, (Text){"", 0}));
+    // As a file has it, and no recipe: which stuffs are seen from both sides.
+    if (shape > 5) for (int k = 0; k < STUFFS; k++) PUSH(m, out.p->more, ((BodyMore){.both = false}));
     SIZED(m, pics, STUFFS);
     for (uint32_t k = 0; k < STUFFS; k++) {
         // Worked at, wood has a grain that runs along it.
-        pics.p[k] = painted(m, paint == WORKED && k < 2 && (shape < 2 || shape == 5) ? GRAINED : paint == CROSSED && k == 2 ? WORKED : paint, v3(SPOT(DYE, k)[0], SPOT(DYE, k)[1], SPOT(DYE, k)[2]), 5 + k * 31);
+        pics.p[k] = painted(m, paint == WORKED && k < 2 && (shape < 2 || shape >= 5) ? GRAINED : paint == CROSSED && k == 2 ? WORKED : paint, v3(SPOT(DYE, k)[0], SPOT(DYE, k)[1], SPOT(DYE, k)[2]), 5 + k * 31);
         Material x = material_plain();
         x.name = SPOT(NAMES, k);
         x.color = v3(1.f, 1.f, 1.f);
@@ -256,7 +272,7 @@ static int told(int from, int to) {
     return 0;
 }
 static int still(void) {
-    for (int shape = 1; shape < 6; shape++) {
+    for (int shape = 1; shape < 10; shape++) {
         Mem m;
         GlanceNumber is[GLANCE_KINDS];
         mem_open(&m);

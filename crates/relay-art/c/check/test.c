@@ -8,7 +8,7 @@
 // run: rules 25000
 // run: told ../tests/whole/told.star
 // run: pairs ../tests/whole/pairs.star
-// run: far ../tests/whole/far.star
+// run: far ../tests/whole/far_urchin.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
 #include "check/toml.h"

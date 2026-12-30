@@ -280,9 +280,14 @@ static int fuzz(size_t many, uint64_t *h) {
         } else {
             m = body(&mem, (Trial)(k / 3 % TRIALS), 4 + (size_t)(luck(&s) * 10.f));
             const size_t spoilt = (size_t)(luck(&s) * 6.f);
-            for (size_t i = 0; i < spoilt; i++) AT(m.at, (size_t)(luck(&s) * (float)m.at.n) % m.at.n).c[i % 3] = odd(&s);
+            for (size_t i = 0; i < spoilt; i++) { const size_t at = (size_t)(luck(&s) * (float)m.at.n) % m.at.n; AT(m.at, at).c[i % 3] = odd(&s); }
         }
-        RetopoAsk ask = {.tris = 1 + (size_t)(luck(&s) * 120.f), .halves = (int)(luck(&s) * 9.f) - 1, .sharp = luck(&s) * 180.f, .bend = luck(&s) * 2.f, .threads = 1};
+        // One after another: in one list each compiler draws them in its own order.
+        RetopoAsk ask = {.threads = 1};
+        ask.tris = 1 + (size_t)(luck(&s) * 120.f);
+        ask.halves = (int)(luck(&s) * 9.f) - 1;
+        ask.sharp = luck(&s) * 180.f;
+        ask.bend = luck(&s) * 2.f;
         const size_t rings = (size_t)(luck(&s) * 3.f);
         for (size_t i = 0; i < rings; i++) { RetopoRing r; for (int c = 0; c < 3; c++) r.at.c[c] = odd(&s); r.r = fabsf(odd(&s)); PUSH(&mem, ask.rings, r); }
         RetopoTold told;
