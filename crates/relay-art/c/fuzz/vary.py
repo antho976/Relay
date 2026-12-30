@@ -171,7 +171,7 @@ while time.time() < end and (not whole or every):
     if m := BAD.search(texts): what = m[0][:300]
     elif a is None: what = f"no answer in JSON, ended {r.returncode}: {texts[-300:]!r}" if r.returncode != -9 else None
     elif "stopped" in a: what = f"it stopped: {(a.get('error') or {}).get('message', '')[:400]}" if a["stopped"] != 9 else None
-    elif not a.get("ok") and not (a["error"] if isinstance(a.get("error"), str) else (a.get("error") or {}).get("message") or "").strip(): what = "refused without a reason"
+    elif not a.get("ok") and not a.get("findings") and not (a["error"] if isinstance(a.get("error"), str) else (a.get("error") or {}).get("message") or "").strip(): what = "refused without a reason"
     done[("" if a and a.get("ok") else "refused " if a else "ended ") + q[0]] += 1
     if "say" in over: print(f"{time.time() - began:5.1f} s {p[-22:]} {' '.join(q)[:60]} | {json.dumps(a)[:260] if a and not a.get('ok') else 'ok' if a else r.returncode}", flush=True)
     if what:
