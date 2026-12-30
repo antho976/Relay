@@ -150,6 +150,21 @@ static int run(Mem *m, Args a) {
     }
     else if (!strcmp(cmd, "spec")) { req = op(m, "spec"); const char *all = n ? rest[0] : ""; for (size_t i = 1; i < n; i++) all = jot_fmt(m, "%s %s", all, rest[i]); say(m, req, "topic", all); }
     else if (!strcmp(cmd, "stats")) req = op(m, "stats");
+    else if (!strcmp(cmd, "door") && n == 1) { req = op(m, cmd); say(m, req, "path", rest[0]); }
+    else if (!strcmp(cmd, "door") && !n) {
+        // Where relay_art.py finds the daemon, which is started here if it is not at work, and what each ask of it says besides.
+        Client c;
+        const char *why = client_open(&c, m), *shelf = serve_shelf(m);
+        if (why) { fprintf(stderr, "relay-art: %s\n", why); return 1; }
+        client_close(&c);
+        Tree *o = jot_object(m), *with = jot_object(m), *may = service_write_roots(m);
+        if (shelf) say(m, with, "cache", shelf);
+        if (may) jot_set(m, with, "write_roots", may);
+        say(m, o, "socket", serve_socket(m));
+        jot_set(m, o, "with", with);
+        printf("%.*s\n", TREE_T(jot_text(m, o, false)));
+        return 0;
+    }
     else if (!strcmp(cmd, "stop")) {
         req = more(m, rest, n);
         for (size_t i = 0; req && i < req->n; i++) if (!jot_alike(req->p[i].key, jot_t("force"))) req = NULL;

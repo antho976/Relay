@@ -1,0 +1,68 @@
+// One door for a maker's own code: arrays in, one job done to them, arrays back. relay_art.py (beside this) is the other side of it: it lays its arrays
+// in the worktree as numpy's .npz, asks `door` over the daemon's socket, and reads the .npz that is answered. What a job does is done by the part whose
+// work it is; here is only how arrays become what those take, and what became of each triangle and point.
+//
+//   {"op": "door", "root": .., "do": "bake", "of": ["low.npz", "high.npz"], "size": 2048} -> {"ok": true, "out": ".relay-art/door/x.npz", ..}
+//
+// The arrays of a mesh: v (n, 3) metres, Z up; f (m, 3); by corner uv (m, 3, 2), v up, and n (m, 3, 3), ways; by triangle mat (m), a number of the
+// names `mats` of the ask has.
+#pragma once
+#include "mesh/mesh.h"
+#include "model/npz.h"
+#include "tree/tree.h"
+
+typedef struct { const char *file; ImportArrays all; Mesh mesh; } DoorIn;       // mesh: of triangles, with its layers "uv", "normal", "mat"
+LIST(DoorIn, DoorIns);
+LIST(const char *, DoorNames);
+typedef struct {
+    Mem *m;
+    const Tree *req;
+    const char *root;
+    void *tool;                             // the MakeTool of the call
+    unsigned threads;
+    DoorIns in;
+    ImportArrays out;
+    Bytes glb;                              // what has pictures or a stuff of its own is answered as a file
+    Tree *say;                              // the answer
+    const char *fix;                        // what to do instead, where the part that refused says so
+    bool (*go_on)(void *of); void *of;      // false: nobody waits any more
+} Door;
+
+/// A file of arrays read into `d->in`, and its mesh where it has one. Why not, with the array, the row and the number; NULL: well.
+const char *door_read(Door *d, const char *file, const void *bytes, size_t n, bool mesh);
+/// One of a file's arrays with `each` numbers a place (`deep` places a row); NULL with `*why` NULL: it is not there, or not such a one.
+const ImportArray *door_array(Mem *m, const DoorIn *of, const char *name, size_t rows, size_t deep, size_t each, const char **why);
+void door_give(Door *d, const char *name, const void *p, size_t rows, size_t deep, size_t each, char kind, size_t size);
+/// A mesh as arrays: v, f, and those of its layers uv, n and mat that there are. It is cut into triangles.
+void door_give_mesh(Door *d, const Mesh *of);
+void door_note(Door *d, const char *key, const char *text);                     // one more line of a list of the answer
+DoorNames door_names(Door *d, const char *key);                                 // a list of words of the ask
+double door_real(const Door *d, const char *key, double usual);
+
+Text door_module(void);                      // files.c: relay_art.py
+
+/// Everything the call does but reading and writing files: `files` are those `names` names, which are what is told of. `glb`: what "write" makes.
+const char *door_do(Door *d, const char *job, const DoorNames *names, const Bytes *files, Bytes *glb);
+
+// ---- the jobs, each NULL or why not
+const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
+const char *door_unwrap(Door *d);           // lay.c
+const char *door_bake(Door *d);
+const char *door_ways(Door *d);             // model.c
+/// The way each corner faces, edges sharper than so many degrees left sharp; of a triangle without area its own way, or none. model.c
+V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads);
+const char *door_far(Door *d);              // model.c
+const char *door_collide(Door *d);
+const char *door_bones(Door *d);            // bones.c
+const char *door_write(Door *d, Bytes *glb);           // write.c: a still thing
+const char *door_write_boned(Door *d, Bytes *glb);     // boned.c: one with bones, clips and shapes of its skin
+/// The pictures handed in beside a mesh, as PNG files, by the number of their material among `mats`. pics.c
+typedef enum { DOOR_COLOR, DOOR_NORMAL, DOOR_ORM, DOOR_GLOW, DOOR_PICS } DoorPicIs;
+typedef struct { bool any; uint32_t size; Bytes file[DOOR_PICS]; } DoorPic;
+LIST(DoorPic, DoorPics);
+const char *door_pics(Door *d, size_t mats, DoorPics *out);
+/// One of the arrays of any file handed in; NULL: there is none of that name.
+const ImportArray *door_any(const Door *d, const char *name);
+const char *door_pixels(Door *d, const void *png, size_t n);
+/// What `material(..)` lines of the ask say of its materials beyond their pictures, said by a recipe's own call: put into the .glb. write.c
+const char *door_dressed(Door *d, const Bytes *bare, Bytes *out);

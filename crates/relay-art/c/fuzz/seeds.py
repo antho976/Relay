@@ -563,6 +563,25 @@ elif of == "dyed":
     for odd in (0, 1, 2, 5, 9, 33, 65, 67, 71): put(bytes([1, 10, 1, 20, 40, 7, odd, 31, 3, 200, 120, 0]) + bytes((i * 37 + i // 9) % 256 for i in range(600)))
     for maps in (1, 5, 7, 37, 71, 133): put(bytes([2, 0, 2, 0, 30, 3, 1, maps, 1, 255, 2, 16]) + bytes((i * i) % 256 for i in range(300)))
     put(b"oak, brass and nothing else that is a stuff")
+elif of == "door":
+    # A box of twelve triangles, its arrays of every kind; one more about it; what a file with bones and one with pictures has beside it.
+    import math
+    v = [x * s for s in (.5,) for q in range(8) for x in ((q & 1) * 2 - 1, (q >> 1 & 1) * 2 - 1, (q >> 2) * 2 - 1)]
+    f = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]
+    uv = [c for t in range(12) for x, y in ((0, 0), (1, 0), (0, 1)) for c in ((t % 4 + .1 + .8 * x) / 4, (t // 4 + .1 + .8 * y) / 4)]
+    box = dict(v=npy("<f4", (8, 3), v), f=npy("<u4", (12, 3), f), uv=npy("<f4", (12, 3, 2), uv), c=npy("|u1", (8, 3), list(range(0, 240, 10))), mat=npy("<u4", (12,), [0] * 6 + [1] * 6))
+    one, two = npz(zipfile.ZIP_STORED, **{k: box[k] for k in ("v", "f", "uv")}), npz(zipfile.ZIP_STORED, v=npy("<f8", (8, 3), [x * 1.02 for x in v], False), f=npy("<u2", (12, 3), f), c=box["c"], mat=npy("|u1", (12,), [0] * 12))
+    bones = npz(zipfile.ZIP_DEFLATED, up=npy("<i4", (2,), [-1, 0]), at=npy("<f4", (2, 3), [0, 0, -.5, 0, 0, 0]), turn=npy("<f4", (2, 4), [0, 0, 0, 1] * 2), j=npy("<i8", (8, 4), [0, 1, 0, 0] * 8), w=npy("<f4", (8, 4), [.5, .5, 0, 0] * 8),
+        turn0=npy("<f4", (2, 2, 4), [0, 0, 0, 1] * 4), move0=npy("<f4", (2, 2, 3), [0] * 12), shape0=npy("<f4", (8, 3), [.1] * 24))
+    pics = npz(zipfile.ZIP_DEFLATED, color0=npy("|u1", (4, 4, 3), [99] * 48), normal1=npy("|u1", (4, 4, 3), [128] * 48), v=box["v"], f=box["f"], each=npy("<u4", (1, 2), [8, 12]))
+    said = lambda k, a, b=b"": put(bytes([k, len(a) % 256, len(a) // 256]) + a + b)
+    for k in (0, 3, 4, 5, 6, 7): said(k, one)
+    for k in (1, 2): said(k, one, two); said(k, npz(zipfile.ZIP_STORED, **box))
+    said(8, npz(zipfile.ZIP_STORED, **{k: box[k] for k in ("v", "f", "uv", "mat")}), pics); said(9, one, bones)
+    for f in sorted(files("tests/png/*.png"))[:4]:
+        b = read(f)
+        if len(b) < 4000: said(10, b)
+    dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
 elif of == "probe":
     for b in glbs():
         put(b)
