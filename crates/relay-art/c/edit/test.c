@@ -167,6 +167,26 @@ static void known(void) {
     done(&m, &e, "joined", (EditStep){.is = EDIT_BRIDGE, .what = {.of = WORDS("top"), .boxed = true, .lo = {{-1., -1., 0.}}, .hi = {{1., 1., .6}}}, .to = {.of = WORDS("pipe"), .faces = true, .facing = {{0., 0., -1.}}, .lean = 5.}, .round = 1., .n = 3});
     is(&m, &e, "joined", 0, 0.);
     if (told(&m, &e).shells != 1) SAY("bridged, and still two");
+    // Two pipes of very many points, the one numbered from the other side: straight across, wherever each begins.
+    {
+        enum { N = 1200 };
+        Mesh two = {0};
+        PUSH(&m, two.from, 0);
+        for (uint32_t i = 0; i < 4 * N; i++) { const uint32_t at = i % N + (i / N > 1 ? N / 2 : 0); const double t = 2. * PI64 * (double)at / (double)N; PUSH(&m, two.at, v3((float)cos(t), (float)sin(t), (const float[]){0.f, .1f, 1.f, 1.1f}[i / N])); }
+        for (uint32_t i = 0; i < 2 * N; i++) {
+            const uint32_t from = i / N * 2 * N, a = from + i % N, b = from + (i + 1) % N;
+            PUSH(&m, two.corners, a); PUSH(&m, two.corners, b); PUSH(&m, two.corners, b + N); PUSH(&m, two.corners, a + N);
+            PUSH(&m, two.from, (uint32_t)two.corners.n);
+        }
+        Why why = edit_open(&m, &two, &e);
+        if (why) SAY("two pipes: %s", why);
+        const EditStep across = {.is = EDIT_BRIDGE, .what = {.of = WORDS("open"), .near = {(D3[]){{{1., 0., .1}}}, 1, 1}, .loop = true}, .to = {.of = WORDS("open"), .near = {(D3[]){{{1., 0., 1.}}}, 1, 1}, .loop = true}, .n = 1};
+        done(&m, &e, "two pipes", across);
+        const Mesh all = edit_closed(&m, &e);
+        double longest = 0.;
+        for (size_t f = 0; f + 1 < all.from.n; f++) for (uint32_t c = all.from.p[f]; c < all.from.p[f + 1]; c++) longest = most(longest, (double)len(sub(all.at.p[all.corners.p[c]], all.at.p[all.corners.p[c + 1 < all.from.p[f + 1] ? c + 1 : all.from.p[f]]])));
+        if (longest > .91) SAY("two pipes: a side %.2f long, across .9", longest);
+    }
     // Taken out and shut again; half and its mirror; copies.
     e = opened(&m, &box);
     done(&m, &e, "delete", (EditStep){.is = EDIT_DELETE, .what = OF("top"), .name = "mouth"});
