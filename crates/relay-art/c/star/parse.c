@@ -711,7 +711,7 @@ static Node *infix(Read *r, Node *lhs, int least) {
         if (!rhs) return NULL;
         Node *n = node_new(r->s, N_OP, lhs->from, rhs->to);
         n->op = op; n->a = lhs; n->b = rhs;
-        if (left == 5 && binds(r->now.k, &next, &any) && any == 5) return expected(r, "end of expression (comparisons are not associative in Starlark)");
+        if (left == 5 && binds(r->now.k, &next, &any) && any == 5) return expected(r, "end of expression (comparisons do not chain: `0 < k and k < 5`, not `0 < k < 5`)");
         lhs = n;
     }
     return lhs;

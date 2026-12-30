@@ -336,7 +336,7 @@ fn role(name: &str) -> Option<&'static str> {
         "n" | "normal" | "nrm" | "nor" => "normal",
         "orm" | "arm" => "orm",
         "grain" => "grain",
-        "r" | "m" | "ao" | "h" | "rough" | "roughness" | "metal" | "metallic" | "height" | "mask" | "masks" | "rma" | "mra" => "linear",
+        "r" | "m" | "t" | "ao" | "h" | "rough" | "roughness" | "metal" | "metallic" | "height" | "mask" | "masks" | "rma" | "mra" => "linear",
         _ => return None,
     })
 }
@@ -447,7 +447,9 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let (surface, more) = (&material["pbrMetallicRoughness"], &material["extensions"]);
         let color = glb.picture(&surface["baseColorTexture"]);
         let (normal, orm, ao, glow) = (glb.picture(&material["normalTexture"]), glb.picture(&surface["metallicRoughnessTexture"]), glb.picture(&material["occlusionTexture"]), glb.picture(&material["emissiveTexture"]));
-        for (picture, as_what) in [(&normal, "normal"), (&orm, "orm"), (&ao, "linear"), (&color, "color"), (&glow, "glow")] { if let Some(picture) = picture { used.entry(picture.clone()).or_insert(as_what); } }
+        // How clear a glass is, where that is painted.
+        let clear = glb.picture(&more["KHR_materials_transmission"]["transmissionTexture"]);
+        for (picture, as_what) in [(&normal, "normal"), (&orm, "orm"), (&ao, "linear"), (&clear, "linear"), (&color, "color"), (&glow, "glow")] { if let Some(picture) = picture { used.entry(picture.clone()).or_insert(as_what); } }
         let number = |value: &Value, or: f64| (value.as_f64().unwrap_or(or) * 1e4).round() / 1e4;
         let glows: Vec<f64> = (0..3).map(|n| number(&material["emissiveFactor"][n], 0.) * number(&more["KHR_materials_emissive_strength"]["emissiveStrength"], 1.)).collect();
         let mut one = json!({
@@ -466,6 +468,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
+        if let (Some(clear), "Glass") = (clear, one["special"]["kind"].as_str().unwrap_or_default()) { one["pictures"]["clear"] = json!(clear); }
         // Marks melt into what they lie on and have one side, whatever a file with only their name says.
         if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"], one["pictures"]) = (json!("BLEND"), json!(false), grown::drawn(&manifest, material["name"].as_str().unwrap_or_default())); }
         if far.is_object() {

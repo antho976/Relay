@@ -34,7 +34,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Star *s = star_open(&m, &r);
     star_give(s, "print", star_native(s, &PRINT));
     star_give(s, "opts", star_native(s, &OPTS));
-    star_math(s);
+    star_math(s, NULL, 0);
     if (!star_run(s, (const char *)p, n) && !star_wrong(s)->why.n) give_up("refused without a reason");
     mem_close(&m);
     return 0;

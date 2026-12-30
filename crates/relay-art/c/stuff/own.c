@@ -9,9 +9,9 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-enum { KINDS = 5 };
-static const char *const NAMES[KINDS] = {"color", "rough", "metal", "height", "mask"};
-static const char *const ALIKE[][2] = {{"colour", "color"}, {"albedo", "color"}, {"basecolor", "color"}, {"base_color", "color"}, {"rgb", "color"}, {"roughness", "rough"}, {"metallic", "metal"}, {"metalness", "metal"}, {"alpha", "mask"}};
+enum { KINDS = OWN_KINDS };
+static const char *const NAMES[KINDS] = {"color", "rough", "metal", "height", "mask", "clear"};
+static const char *const ALIKE[][2] = {{"colour", "color"}, {"albedo", "color"}, {"basecolor", "color"}, {"base_color", "color"}, {"rgb", "color"}, {"roughness", "rough"}, {"metallic", "metal"}, {"metalness", "metal"}, {"alpha", "mask"}, {"transmission", "clear"}, {"glass", "clear"}};
 /// `there`: which of its pixels lie on the model; those of one size share it.
 typedef struct { size_t wide, high, each; ImportArray a; Png png; bool is, file; Flags there; } OwnPic;
 struct OwnFile { Bvh tree; V2s uv; Floats across; OwnPic pics[KINDS]; double deep; float size; };
@@ -56,7 +56,7 @@ static Why arrays_in(Mem *m, OwnFile *f, const ImportArrays *all) {
     }
     return NULL;
 }
-static Why files_in(Mem *m, OwnFile *f, const OwnBytes files[5]) {
+static Why files_in(Mem *m, OwnFile *f, const OwnBytes files[OWN_KINDS]) {
     for (size_t k = 0; k < KINDS; k++) {
         if (!files[k].n) continue;
         Wrong w;
@@ -72,8 +72,8 @@ static Why files_in(Mem *m, OwnFile *f, const OwnBytes files[5]) {
     return NULL;
 }
 static bool same_size(const OwnPic *a, const OwnPic *b) { return a->is && b->is && a->wide == b->wide; }
-const OwnFile *own_read(Mem *m, OwnBytes on, const OwnBytes files[5], double deep, unsigned threads, Why *why) {
-    static const char *const NEED[] = {"tri", "uv", "color", "rough", "metal", "height", "mask"};
+const OwnFile *own_read(Mem *m, OwnBytes on, const OwnBytes files[OWN_KINDS], double deep, unsigned threads, Why *why) {
+    static const char *const NEED[] = {"tri", "uv", "color", "rough", "metal", "height", "mask", "clear"};
     size_t cap = 0;
     OwnFile *f = mem_grow(m, NULL, &cap, 1, sizeof *f);
     *f = (OwnFile){.deep = deep};
@@ -89,7 +89,7 @@ const OwnFile *own_read(Mem *m, OwnBytes on, const OwnBytes files[5], double dee
     if (!any) {
         const char *l = "";
         for (size_t i = 0; i < all.n && i < 12; i++) l = said(m, "%s%s%s", l, i ? ", " : "", all.p[i].name);
-        *why = said(m, "it has no picture, only %s: arrays named color (h, w, 3), rough, metal, height (metres) or mask (h, w), or files, color=\"w/color.png\"", l);
+        *why = said(m, "it has no picture, only %s: arrays named color (h, w, 3), rough, metal, height (metres), mask or clear (h, w), or files, color=\"w/color.png\"", l);
         return NULL;
     }
     Layout l = {0};
@@ -222,7 +222,7 @@ static OwnSpot *spots(const OwnFile *f, const Batch *b) {
 }
 void own_run(const OwnFile *f, ROwnIs is, const Batch *b, float *out, size_t n) {
     const size_t many = is == OWN_IS_COLOR ? 3 : 1;
-    const float none = is == OWN_IS_COLOR ? .5f : is == OWN_IS_ROUGH ? .6f : 0.f;
+    const float none = is == OWN_IS_COLOR ? .5f : is == OWN_IS_ROUGH ? .6f : is == OWN_IS_CLEAR ? 1.f : 0.f;
     for (size_t i = 0; i < n; i++) out[i] = none;
     if (!f || !f->pics[is].is || b->p.n * many != n) return;
     const OwnPic *p = &f->pics[is];

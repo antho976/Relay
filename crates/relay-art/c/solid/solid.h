@@ -10,6 +10,7 @@
 // "part" (face, U32) and "rand" (face, F32).
 #pragma once
 #include "solid/close.h"
+#include "solid/rim.h"
 #include "mesh/mesh.h"
 
 typedef const char *Why;                    // NULL: nothing is wrong
@@ -120,7 +121,7 @@ typedef struct { const char **p; size_t n, cap; } Paths;
 void shape_files(Mem *mem, const Shape *s, void (*more)(void *of, const Shape *s, Paths *out), void *of, Paths *out);
 
 /// How a part of an asset lies in it and is unwrapped.
-typedef struct { Xf xf; uint32_t grain; bool box_uv; double uvscale, wear_all; bool offset; } Placing;
+typedef struct { Xf xf; uint32_t grain; bool box_uv; double uvscale, wear_all; bool offset; double sharp; } Placing;       // `sharp`: its own, in degrees; 0 for the asset's
 /// A part's mesh with what a part has, in its place. `slot`: its material's; `inner`: that of what a cut made.
 void solid_placed(Mem *mem, Mesh *m, const Placing *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner);
 double solid_random(const char *asset, uint32_t index, uint32_t which);
@@ -139,6 +140,15 @@ Why solid_fewer_flat(Mem *mem, const Mesh *m, size_t tris, Mesh *out);
 Why solid_fewer_turned(Mem *mem, const Mesh *m, float error, Mesh *out);
 /// `which`: a byte a triangle once it is triangulated.
 Why solid_fewer_of(Mem *mem, const Mesh *m, Flags which, float error, Mesh *out);
+
+// ---- a whole asset brought to one number (spare.c)
+#define SPARE_WAYS "ways"                   // a normal a corner had before its part was thinned (none: it is found anew); finish_asset takes it
+/// `mesh`: triangles, "normal" by corner. `much`: how much finer than the rest it stays. `loose_uv`: its picture is laid anew afterwards.
+typedef struct { const Mesh *mesh; float much; bool held, loose_uv; } SparePart;
+typedef struct { float off; size_t tight; } SpareTold;                      // the farthest a point went off, metres; how many went nearer to the next skin than they should
+/// Triangles are taken where they show least till `most` are left of all parts, which is what it answers, or more where no more can go. `out`: of each part the
+/// mesh, without faces where nothing went. The same whatever `threads` is.
+size_t solid_spare(Mem *to, const SparePart *parts, size_t n, size_t most, unsigned threads, Mesh *out, SpareTold *told);
 
 /// Three octaves of smooth noise, about -1 to 1.
 double solid_noise(D3 p, uint64_t seed);

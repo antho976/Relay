@@ -134,19 +134,77 @@ static D2s unfolded(Mem *mem, D2s lp, double d) {
 }
 static void turn_back(D2s l) { for (size_t i = 0; i < l.n / 2; i++) { D2 t = AT(l, i); AT(l, i) = AT(l, l.n - 1 - i); AT(l, l.n - 1 - i) = t; } }
 
-static void a_sheet(Builder *b, const ShapeSheet *s) {
-    Mem *mem = b->mem;
-    Flats loops = {0};
-    double t = s->t, bev = most(least(s->bev, t * 0.49), 0.);
-    D2s first = cleaned(mem, s->outer);
+/// A sheet's outline and its holes, ready for a rim of `bev`; its face so far in, and the triangles that is cut into.
+typedef struct { Flats loops; D2s flat; Ids holes; Tris tris; } Cap;
+static Cap cap_of(Mem *mem, const ShapeSheet *s, double bev) {
+    Cap o = {0};
+    const D2s first = cleaned(mem, s->outer);
     if (loop_area2(first) < 0.) turn_back(first);
-    PUSH(mem, loops, unfolded(mem, first, bev));
+    PUSH(mem, o.loops, unfolded(mem, first, bev));
     for (size_t h = 0; h < s->holes.n; h++) {
         D2s l = cleaned(mem, AT(s->holes, h));
         if (l.n < 3) continue;
         if (loop_area2(l) > 0.) turn_back(l);
-        PUSH(mem, loops, unfolded(mem, l, bev));
+        PUSH(mem, o.loops, unfolded(mem, l, bev));
     }
+    for (size_t l = 0; l < o.loops.n; l++) {
+        if (l) PUSH(mem, o.holes, (uint32_t)o.flat.n);
+        const D2s in = moved_left(mem, AT(o.loops, l), bev);
+        for (size_t i = 0; i < in.n; i++) PUSH(mem, o.flat, AT(in, i));
+    }
+    o.tris = mesh_polygon(mem, o.flat, o.holes);
+    return o;
+}
+static double turns(const Cap *c, Tri v) { const D2 p = AT(c->flat, v.v[0]), q = AT(c->flat, v.v[1]), r = AT(c->flat, v.v[2]); return (q.c[0] - p.c[0]) * (r.c[1] - p.c[1]) - (r.c[0] - p.c[0]) * (q.c[1] - p.c[1]); }
+static uint64_t flat_side(uint32_t a, uint32_t b) { return a < b ? (uint64_t)a << 32 | b : (uint64_t)b << 32 | a; }
+/// Whether its triangles have every side of its loops once and every other side twice, there and back. `at`: a side that is not so.
+static bool cap_closes(Mem *mem, const Cap *c, D2 *at) {
+    Keyeds sides = {0}, spare = {0};
+    for (size_t f = 0; f < c->tris.n; f++) {
+        Tri v = c->tris.p[f];
+        if (!(turns(c, v) > 0.)) { const uint32_t x = v.v[1]; v.v[1] = v.v[2]; v.v[2] = x; }
+        for (int k = 0; k < 3; k++) PUSH(mem, sides, ((Keyed){flat_side(v.v[k], v.v[(k + 1) % 3]), v.v[k] < v.v[(k + 1) % 3]}));
+    }
+    // A loop's own sides, as whatever lies beyond them runs them.
+    for (size_t l = 0, from = 0; l < c->loops.n; from += c->loops.p[l++].n) for (size_t i = 0, n = c->loops.p[l].n; i < n; i++) {
+        const uint32_t a = (uint32_t)(from + i), b = (uint32_t)(from + (i + 1) % n);
+        PUSH(mem, sides, ((Keyed){flat_side(a, b), b < a}));
+    }
+    if (sides.n) sort_keyed(mem, &sides, &spare, 1);
+    for (size_t i = 0; i < sides.n; i += 2) {
+        if (i + 1 < sides.n && sides.p[i].key == sides.p[i + 1].key && sides.p[i].v != sides.p[i + 1].v && (i + 2 == sides.n || sides.p[i + 2].key != sides.p[i].key)) continue;
+        const D2 a = AT(c->flat, (uint32_t)(sides.p[i].key >> 32)), b = AT(c->flat, (uint32_t)sides.p[i].key);
+        *at = (D2){{(a.c[0] + b.c[0]) / 2., (a.c[1] + b.c[1]) / 2.}};
+        return false;
+    }
+    return c->tris.n > 0;
+}
+static bool closes_at(const ShapeSheet *s, double bev, D2 *at) {
+    Mem own;
+    mem_open(&own);
+    const Cap c = cap_of(&own, s, bev);
+    const bool is = cap_closes(&own, &c, at);
+    mem_close(&own);
+    return is;
+}
+double solid_sheet_rim(D2s outer, const D2s *holes, size_t n, double t, double bev, D2 *at) {
+    const ShapeSheet own = {.outer = outer, .holes = {(D2s *)(uintptr_t)holes, n, n}, .t = t, .bev = bev, .seg = 1}, *s = &own;
+    const double want = most(least(s->bev, s->t * 0.49), 0.);
+    if (closes_at(s, want, at)) return want;
+    D2 there = *at;
+    if (want == 0. || !closes_at(s, 0., &there)) { *at = there; return -1.; }
+    double lo = 0., hi = want;
+    for (int i = 0; i < 12; i++) { const double mid = (lo + hi) / 2.; if (closes_at(s, mid, &there)) lo = mid; else hi = mid; }
+    // A little less: at that width itself the two sides lie on each other.
+    return closes_at(s, lo * .9, &there) ? lo * .9 : lo;
+}
+
+static void a_sheet(Builder *b, const ShapeSheet *s) {
+    Mem *mem = b->mem;
+    D2 at = {{0., 0.}};
+    const double t = s->t, fits = solid_sheet_rim(s->outer, s->holes.p, s->holes.n, t, s->bev, &at), bev = fits < 0. ? most(least(s->bev, t * 0.49), 0.) : fits;
+    const Cap cap = cap_of(mem, s, bev);
+    const Flats loops = cap.loops;
     // The rim cut across: how far in, and how high, from the bottom face's edge round to the top's.
     D2s prof = {0};
     if (bev > 0.) {
@@ -154,9 +212,9 @@ static void a_sheet(Builder *b, const ShapeSheet *s) {
         for (uint32_t j = 0; j <= s->seg; j++) { double a = (double)j / (double)s->seg * QUARTER; PUSH(mem, prof, (D2){{bev * (1. - cos(a)), t - bev + bev * sin(a)}}); }
     } else { PUSH(mem, prof, (D2){{0., 0.}}); PUSH(mem, prof, (D2){{0., t}}); }
     // The points of all rings follow each other: ring k, then loop l.
-    Ids starts = {0}, holes = {0};
+    Ids starts = {0};
     uint32_t round = 0;
-    for (size_t l = 0; l < loops.n; l++) { PUSH(mem, starts, round); if (l) PUSH(mem, holes, round); round += (uint32_t)AT(loops, l).n; }
+    for (size_t l = 0; l < loops.n; l++) { PUSH(mem, starts, round); round += (uint32_t)AT(loops, l).n; }
     for (size_t k = 0; k < prof.n; k++) for (size_t l = 0; l < loops.n; l++) {
         D2s ring = moved_left(mem, AT(loops, l), AT(prof, k).c[0]);
         for (size_t i = 0; i < ring.n; i++) put(b, AT(ring, i).c[0], AT(ring, i).c[1], AT(prof, k).c[1]);
@@ -169,15 +227,11 @@ static void a_sheet(Builder *b, const ShapeSheet *s) {
         }
     }
     // Caps, cut into triangles with their holes.
-    D2s flat = {0};
-    for (size_t l = 0; l < loops.n; l++) { D2s in = moved_left(mem, AT(loops, l), AT(prof, 0).c[0]); for (size_t i = 0; i < in.n; i++) PUSH(mem, flat, AT(in, i)); }
-    Tris tris = mesh_polygon(mem, flat, holes);
     for (int up = 0; up < 2; up++) {
         uint32_t ring = up ? (uint32_t)(prof.n - 1) * round : 0;
-        for (size_t f = 0; f < tris.n; f++) {
-            Tri v = AT(tris, f);
-            D2 p = AT(flat, v.v[0]), q = AT(flat, v.v[1]), r = AT(flat, v.v[2]);
-            bool ccw = (q.c[0] - p.c[0]) * (r.c[1] - p.c[1]) - (r.c[0] - p.c[0]) * (q.c[1] - p.c[1]) > 0.;
+        for (size_t f = 0; f < cap.tris.n; f++) {
+            Tri v = AT(cap.tris, f);
+            bool ccw = turns(&cap, v) > 0.;
             uint32_t w[3] = {ring + v.v[0], ring + v.v[1], ring + v.v[2]};
             if (ccw != (bool)up) { uint32_t x = w[1]; w[1] = w[2]; w[2] = x; }
             face(b, w, 3, NULL, false);
@@ -311,6 +365,11 @@ static Mesh a_loft(Mem *mem, Builder *b, const ShapeLoft *s) {
     }
     Mesh m = built(mem, b);
     if (s->cap[0] && s->cap[1]) outward(mem, &m, middle(&m));
+    // One that comes back to where it began is closed too, and has an inside.
+    const D3s x = AT(s->loops, 0), y = AT(s->loops, s->loops.n - 1);
+    bool round = !s->cap[0] && !s->cap[1] && s->loops.n > 3;
+    for (size_t i = 0; i < n && round; i++) round = dlen(d3(x.p[i].c[0] - y.p[i].c[0], x.p[i].c[1] - y.p[i].c[1], x.p[i].c[2] - y.p[i].c[2])) < 1e-6;
+    if (round) outward(mem, &m, middle(&m));
     return m;
 }
 
@@ -415,5 +474,6 @@ void solid_placed(Mem *mem, Mesh *m, const Placing *p, const char *asset, uint32
     for (size_t f = 0; f < n; f++) mat.p[f] = in && AT(*in, f) > 0.5f ? inner : slot;
     set_u32(mem, m, "mat", BY_FACE, mat);
     solid_layers(m, not_inner);
+    if (p->sharp > 0.) { Floats keen = {0}; SIZED(mem, keen, n); FILL(keen, (float)p->sharp); set_f32(mem, m, "keen", BY_FACE, keen); }
     mesh_move(mem, m, &p->xf);
 }

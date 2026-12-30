@@ -99,6 +99,7 @@ static void built_io(Io *o, Built *b, bool deeper) {
     if (b->painted && o->ok) maps_io(o, &b->maps, true);
     words_io(o, &b->notes);
     words_io(o, &b->came);
+    words_io(o, &b->spent);
     LIST_IO(o, b->glb);
     n = many_io(o, b->far.n);
     if (!o->to) b->far = (BuiltFars){0};
@@ -127,7 +128,7 @@ void built_maps_write(Mem *m, Bytes *to, const Maps *x) { Maps one = *x; Io o = 
 bool built_maps_back(Mem *m, const uint8_t *p, size_t n, Maps *out) { Io o = {.m = m, .from = {p, n}, .ok = true}; *out = (Maps){0}; maps_io(&o, out, true); return o.ok && !o.from.n; }
 const struct Maps *built_maps_new(Mem *m, const uint8_t *p, size_t n) { Maps *x = NEW(m, Maps, {0}); return built_maps_back(m, p, n, x) ? x : NULL; }
 bool built_maps_pic(const struct Maps *x, int fig_kind, Bytes *out) {
-    static const PicIs IS[] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
+    static const PicIs IS[] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN, PIC_CLEAR};
     const Bytes *b = sheet_pic(x, SPOT(IS, fig_kind));
     if (b) *out = *b;
     return b != NULL;

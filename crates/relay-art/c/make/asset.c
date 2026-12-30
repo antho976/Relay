@@ -5,6 +5,7 @@
 #include "stuff/sewn.h"
 
 LIST(const Mesh *, MeshRefs);
+LIST(SparePart, SpareParts);
 typedef struct {
     MakeTool *t;
     Mem *m;                                 // of this asset alone
@@ -19,6 +20,7 @@ typedef struct {
     unsigned threads;
     MakeBuilt *built;                       // where it goes when it is no files that are wanted
     const MakeReads *reads;                 // the files it was read from
+    Words *spent;                           // where done(tris=) left its triangles, if anybody asks
 } Making;
 /// What went wrong with each of several things done side by side: the first by its place is told.
 typedef struct { Why why; RSpan at; } Fault;
@@ -29,7 +31,7 @@ static uint32_t slot_of(const Words *mats, Text name) { for (size_t i = 0; i < m
 static void slot_for(Mem *m, Words *mats, Text name) { for (size_t i = 0; i < mats->n; i++) if (recipe_is(name, mats->p[i])) return; PUSH(m, *mats, make_word(m, name)); }
 static Words words(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, of->p[i]); return o; }
 static void placed(const Making *w, Mem *m, Mesh *mesh, const RPart *p, size_t index, const Words *mats) {
-    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset};
+    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset, .sharp = p->sharp.is ? p->sharp.v : 0.};
     solid_placed(m, mesh, &at, w->dress, (uint32_t)index, slot_of(mats, p->mat), slot_of(mats, p->inside.is ? p->inside.v : p->mat));
 }
 static Why part_mesh(const Making *w, const Shape *s, const RPart *p, size_t index, const Words *mats, Mesh **out) {
@@ -192,6 +194,80 @@ static bool prints(const RTexture *t) {
     mem_close(&own);
     return is;
 }
+/// All of it has more triangles than done(tris=) says: they go where that shows least, whatever part it is of (solid/spare.c). What grew is counted and left alone,
+/// and so is a part that is to be kept, and files where done(full=True) says so.
+static bool may_thin(const Making *w, size_t i) { const RPart *p = &AT(w->a->parts, i); return !(p->keep.is && !(p->keep.v > 0.)) && !recipe_grown(&p->shape) && !(w->a->done->full && recipe_filed(&p->shape)); }
+typedef struct { const Making *w; const MeshRefs *parts; double sharp; SpareParts in; Mesh *out; } Evening;
+static void even_from(void *of, size_t from, size_t to) {
+    Evening *q = of;
+    for (size_t i = from; i < to; i++) if (!AT(q->in, i).held) { Mesh form = finish_form(q->w->m, AT(*q->parts, i), q->sharp, 1); AT(q->in, i).mesh = NEW(q->w->m, Mesh, form); }
+}
+/// Its picture from the sides as solid_placed lays it, in the part's own space, now that its faces are others.
+static void even_uv(void *of, size_t from, size_t to) {
+    Evening *q = of;
+    for (size_t i = from; i < to; i++) {
+        Mesh *o = &q->out[i];
+        const RPart *p = &AT(q->w->a->parts, i);
+        if (!faces_of(o) || !AT(q->in, i).loose_uv) continue;
+        const double (*a)[4] = p->xf.m, d = xf_size(&p->xf);
+        Xf back = {0};
+        for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) back.m[r][c] = (a[(c + 1) % 3][(r + 1) % 3] * a[(c + 2) % 3][(r + 2) % 3] - a[(c + 1) % 3][(r + 2) % 3] * a[(c + 2) % 3][(r + 1) % 3]) / d;
+        for (int r = 0; r < 3; r++) back.m[r][3] = -(back.m[r][0] * a[0][3] + back.m[r][1] * a[1][3] + back.m[r][2] * a[2][3]);
+        Mesh own = {.at = o->at, .from = o->from, .corners = o->corners};
+        own = mesh_copy(q->w->m, &own);
+        for (size_t v = 0; v < own.at.n; v++) own.at.p[v] = xf_point(&back, own.at.p[v]);
+        D2 off = {{0., 0.}};
+        if (p->offset) off = (D2){{solid_random(q->w->dress, (uint32_t)i, 1) * 3., solid_random(q->w->dress, (uint32_t)i, 2) * 3.}};
+        solid_box_uv(q->w->m, &own, p->grain, p->uvscale, off);
+        const Data uv = mesh_layer(&own, "uv")->data;
+        if (!mesh_set(q->w->m, o, "uv", BY_CORNER, &uv)) give_up("a picture for each corner that is not");
+    }
+}
+typedef struct { uint32_t line; const char *what; size_t had, has, parts; } Line1;
+LIST(Line1, Line1s);
+static void evened(const Making *w, Mem *m, uint32_t most_, double sharp, MeshRefs *parts) {
+    const size_t n = parts->n;
+    size_t had = 0;
+    for (size_t i = 0; i < n; i++) had += mesh_tris(parts->p[i]);
+    if (had <= most_) return;
+    Evening q = {.w = w, .parts = parts, .sharp = sharp};
+    for (size_t i = 0; i < n; i++) {
+        const RPart *p = &AT(w->a->parts, i);
+        PUSH(w->m, q.in, (SparePart){.mesh = parts->p[i], .much = p->keep.is && p->keep.v > 0. ? (float)p->keep.v : 1.f, .held = !may_thin(w, i), .loose_uv = p->uv == UV_BOX && fabs(xf_size(&p->xf)) > 1e-12});
+    }
+    size_t cap = 0;
+    q.out = mem_grow(w->m, NULL, &cap, n ? n : 1, sizeof *q.out);
+    share(n, 1, w->threads, even_from, &q);
+    SpareTold told;
+    const size_t left = solid_spare(w->m, q.in.p, n, most_, w->threads, q.out, &told);
+    share(n, 1, w->threads, even_uv, &q);
+    // What it costs now, by the lines that made it: beads set in a loop are one.
+    Line1s lines = {0};
+    MeshRefs is = {0};
+    for (size_t i = 0; i < n; i++) {
+        const RPart *p = &AT(w->a->parts, i);
+        PUSH(w->m, is, faces_of(&q.out[i]) ? &q.out[i] : parts->p[i]);
+        size_t k = 0;
+        while (k < lines.n && lines.p[k].line != p->span.line) k++;
+        if (k == lines.n) PUSH(w->m, lines, (Line1){p->span.line, make_word(w->m, p->mat), 0, 0, 0});
+        lines.p[k].had += mesh_tris(parts->p[i]); lines.p[k].has += mesh_tris(is.p[i]); lines.p[k].parts++;
+    }
+    *parts = is;
+    if (!w->spent) return;
+    const char *all = "";
+    for (int k = 0; k < 4; k++) {
+        size_t best = SIZE_MAX;
+        for (size_t i = 0; i < lines.n; i++) if (lines.p[i].has && (best == SIZE_MAX || lines.p[i].has > lines.p[best].has)) best = i;
+        if (best == SIZE_MAX) break;
+        Line1 *l = &lines.p[best];
+        all = make_say(w->m, "%s%sline %u %s%s %zu of %zu", all, *all ? ", " : "", l->line, l->what, l->parts > 1 ? make_say(w->m, " x%zu", l->parts) : "", l->has, l->had);
+        l->has = 0;
+    }
+    // A pixel of a picture a thousand high, taken with the usual lens, is a fourteen hundredth of how far it is.
+    PUSH(m, *w->spent, make_say(m, "%zu triangles to %zu, off by %.2g mm at most: not seen from %.2g m on. Most are in: %s%s%s", had, left, (double)told.off * 1e3, (double)told.off * 1400., all,
+        left > most_ ? "; no more can go: fewer parts, or no keep=" : "", told.tight ? "; skins that lie close may cross now: a larger tris=, or keep=3 for that part" : ""));
+}
+
 /// What the pictures are baked from: every part as fine as it is, and more that is laid over them. In `fine`. `ways`: where the ways its corners
 /// face go, which are then no layer of it: a point's own where it is one smooth skin, a sixth of what three for each triangle take. NULL: a layer.
 static const Fault *detailed(const Making *w, Mem *fine, const MeshRefs *parts, const RTexture *t, double sharp, Mesh *out, Words *mats, HighWays *ways) {
@@ -600,11 +676,14 @@ static Fault made_of(const Making *w, Mem *m, MakeFiles *out) {
     const Fault *bad = make_parts(w, &a->parts, &w->shapes, &fine, &w->mats, 0, &parts);
     if (bad) return *bad;
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
+    // A file that was thickened, bevelled or cut has faces of four sides and more; all that is thinned and counted from here on is triangles.
+    for (size_t i = 0; i < parts.n; i++) if (AT(fine, i).is && mesh_tris(parts.p[i]) != faces_of(parts.p[i])) parts.p[i] = NEW(w->m, Mesh, mesh_triangulate(w->m, parts.p[i]));
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {
         Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};
         share(parts.n, 1, w->threads, thin_some, &q);
     }
+    if (done.has_tris) evened(w, m, done.tris, done.as.sharp, &parts);
     LIST(HullBox, HullBoxes);
     HullBoxes hulls = {0};
     for (size_t i = 0; i < a->hulls.n; i++) PUSH(w->m, hulls, (HullBox){a->hulls.p[i].size, a->hulls.p[i].xf});

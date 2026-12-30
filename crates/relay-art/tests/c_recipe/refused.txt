@@ -43,8 +43,10 @@ solid.form("hound", seen={"photo:1": {"nose": (1, 2, 3)}}) # `seen`
 solid.box((0, 0, 1) + (1, 0, 0)) # should have 3 numbers, has 6 || vec.add(a, b) adds them
 f"{a}" # there are no f-strings || "SM_" + str(n)
 "a" + 1 # not supported for types `string` and `int` || str(n)
-round(2.5) # Variable `round` not found || math.floor(x + .5)
-sum([1, 2]) # Variable `sum` not found || t += x
+sum([1, "a"]) # not supported
+round(float("inf")) # is no whole number
+xf([(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)]) # squeezes all of it flat
+xf([(1, 0, 0, 0), (0, -1, 0, 0), (0, 0, 1, 0)]) # turns it inside out: it mirrors; use .mirror(
 random() # Variable `random` not found || Rng("seed").random()
 [s, s].bevel(.1) # Object of type `list` has no attribute `bevel` || one.join(two, three)
 a + s # not supported for types `Asset` and `solid` || a.add(s, "Steel")
@@ -166,7 +168,7 @@ put(a, at=(0, 0, 0), rot=90) # put() rot should be a list or tuple, not int `90`
 put(a) # Missing parameter `at` for call to `put` || such as put(a, (0, 0, 0), yaw=90)
 shatter() # Missing parameter `n` for call to `shatter` || such as shatter(8)
 math.pow(2) # Missing parameter `y` for call to `pow` || such as math.pow(x, 2)
-math.round(2.5) # Object of type `namespace` has no attribute `round` || math.floor(x + .5)
+math.round(2.5) # Object of type `namespace` has no attribute `round` || round(x)
 vec.add((0, 0), (1, 1)) # a should have 3 numbers, has 2: `(0, 0)` || such as vec.add((0, 0, 1), (1, 0, 0))
 f"{a}" # there are no f-strings || "SM_%s_%d" % (name, n), or "SM_" + str(n)
 render(of="SM_A") # Missing parameter `name` for call to `render` || such as render("crate", of="SM_Crate")
@@ -632,3 +634,5 @@ tex.coat("#ffffff", at=[(0, 0)]) # coat() `at` is places
 tex.coat("#ffffff", rag=.3) # tears the edge of your own mask
 tex.coat("plaster", rough=.3) # this one is a material
 fail(str([min([Rng("a").randint(0, 2147483647), Rng("b").randint(0, 2147483647), Rng("c").randint(-2000000000, 2000000000) + 2000000000]) >= 0])) # fail: [True]
+tex.coat("#ffffff", on="zz") # no ready material
+solid.clay(seen="front", unit=.001).ball((0, 0, 0), 90).keep(solid.box((1, 1, 1))).draw([(.01, .005, [(21, -634), (30, -600)])]) # should be places (x, y, z) || keep=True

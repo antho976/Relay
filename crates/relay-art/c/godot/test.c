@@ -2,10 +2,12 @@
 //   test kit <recipe> <n>     n exports of what a recipe makes into a folder whose files are spoilt at random between them
 //   test swims <recipe> 1     a shoal in it wears the shader that moves it, with its numbers, keeps the marks of its points, and nothing else brings that shader
 //   test told <recipe> 1      what is told of a model that moves, of one whose pictures have to be called otherwise, and of one that stands for others
+//   test clear <recipe> 1     glass with a picture of where it is clear wears the shader that reads it
 //   test live <recipe> 1      a light that changes has the shader that changes it and its numbers, one that does not has neither
 // run: kit ../tests/whole/small.star 60
 // run: told ../tests/whole/small.star 1
 // run: live godot/live.star 1
+// run: clear godot/clear.star 1
 // run: swims ../tests/whole/sea.star 1
 #include "built/built.h"
 #include "godot/godot.h"
@@ -137,6 +139,17 @@ static void live(Mem *m, const char *dir, const BuiltOnes *ones) {
     for (size_t i = 0; i < sizeof HAS / sizeof *HAS; i++) { const Bytes *b = file(&out, HAS[i][0]); if (!says(b, HAS[i][1])) SAY("%s has no %s: %.*s\n", HAS[i][0], HAS[i][1], (int)b->n, (const char *)b->p); }
     if (says(file(&out, "Still.tres"), "live")) SAY("a light that stands is told to change\n");
 }
+static void clear(Mem *m, const char *dir, const BuiltOnes *ones) {
+    GodotKit *k = godot_kit(m, dir, "clear.star");
+    GodotFiles out = {0}, write = {0};
+    Words gone = {0};
+    const Built *x = AT(*ones, 0).built;
+    godot_model(k, &(GodotModel){.name = x->name, .glb = &x->glb, .maps = &x->maps}, &out);
+    godot_done(k, true, &write, &gone);
+    for (size_t i = 0; i < write.n; i++) PUSH(m, out, write.p[i]);
+    static const char *const HAS[][2] = {{"M_Jar.tres", "relay_art_glass.gdshader"}, {"M_Jar.tres", "shader_parameter/clear_texture"}, {"M_Jar.tres", "shader_parameter/glass = 1\n"}, {"relay_art_glass.gdshader", "clear_texture"}};
+    for (size_t i = 0; i < sizeof HAS / sizeof *HAS; i++) { const Bytes *b = file(&out, HAS[i][0]); if (!says(b, HAS[i][1])) SAY("%s has no %s: %.*s\n", HAS[i][0], HAS[i][1], (int)b->n, (const char *)b->p); }
+}
 static void swims(Mem *m, const char *dir, const BuiltOnes *ones) {
     for (int with = 1; with >= 0; with--) {
         GodotKit *k = godot_kit(m, dir, "sea.star"); GodotFiles out = {0}, write = {0}; Words gone = {0}; bool shader = false; size_t moved = 0;
@@ -155,7 +168,7 @@ static void swims(Mem *m, const char *dir, const BuiltOnes *ones) {
     }
 }
 int main(int argc, char **argv) {
-    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "swims"))) return 2;
+    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "clear") && strcmp(argv[1], "swims"))) return 2;
     char dir[] = "/tmp/art-godot-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     Mem m;
@@ -181,12 +194,12 @@ int main(int argc, char **argv) {
         printf("told as it is meant\n");
         return 0;
     }
-    if (!strcmp(argv[1], "swims")) {
-        swims(&m, dir, &ones);
+    if (!strcmp(argv[1], "swims") || !strcmp(argv[1], "clear")) {
+        if (!strcmp(argv[1], "swims")) swims(&m, dir, &ones); else clear(&m, dir, &ones);
         make_close(t);
         mem_close(&m);
         if (rmdir(dir)) SAY("the folder is not empty\n");
-        printf("what swims does\n");
+        printf("%s\n", !strcmp(argv[1], "swims") ? "what swims does" : "as clear as it is painted");
         return 0;
     }
     const int many = atoi(argv[3]);

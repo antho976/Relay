@@ -41,7 +41,9 @@ StuffPlain stuff_guess(const RStuff *s, const StuffHelp *h) {
     StuffGuess g = h->guess(h->of, s->name);
     bool clear = s->sheer > 0. || s->glass > 0. || s->soft > 0.;
     D3 c = s->color.is ? s->color.v : s->glass > 0. && g.glass <= 0.f ? d3(1., 1., 1.) : d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
-    return (StuffPlain){c, s->rough.is ? s->rough.v : (double)g.rough, s->metal.is ? s->metal.v : clear ? 0. : (double)g.metal};
+    // Glass by its word alone, under a name nobody knows, is smooth: as rough as a stuff nobody knows it would be milk.
+    const double rough = s->glass > 0. && g.glass <= 0.f ? .02 : (double)g.rough;
+    return (StuffPlain){c, s->rough.is ? s->rough.v : rough, s->metal.is ? s->metal.v : clear ? 0. : (double)g.metal};
 }
 
 // ---- what most of it is
@@ -57,7 +59,7 @@ static double usual(const RField *f) {
         case FIELD_NOISE: return f->noise.kind == PATTERN_KIND_SPOTS || f->noise.kind == PATTERN_KIND_SCRATCHES ? 0. : 0.5;
         case FIELD_PART: case FIELD_TALL: case FIELD_WAVE: return 0.5;
         case FIELD_AO: return 1.;
-        case FIELD_OWN: return f->own.is_ == OWN_IS_ROUGH ? .6 : f->own.is_ == OWN_IS_MASK ? 1. : 0.;
+        case FIELD_OWN: return f->own.is_ == OWN_IS_ROUGH ? .6 : f->own.is_ == OWN_IS_MASK || f->own.is_ == OWN_IS_CLEAR ? 1. : 0.;
         case FIELD_SCALES: return f->scales.is_ == SCALE_IS_RISE ? .6 : f->scales.is_ == SCALE_IS_EACH ? .5 : .16;
         case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
         case FIELD_PRINT: return .9;

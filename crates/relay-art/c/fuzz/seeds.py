@@ -521,11 +521,11 @@ elif of in ("npz", "own"):
         n = 20
         tri = npy("<f4", (2, 3, 3), [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]); uv = npy("<f4", (2, 3, 2), [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
         put(npz(zipfile.ZIP_STORED, tri=tri, uv=uv, color=npy("|u1", (n, n, 3), [i % 256 for i in range(n * n * 3)]), rough=npy("<f4", (n, n), [.5] * n * n), height=npy("<f2", (n, n), [.001] * n * n)))
-        put(npz(zipfile.ZIP_DEFLATED, tri=tri, uv=uv, albedo=npy("<f8", (n, n, 4), [.25] * n * n * 4), mask=npy("|u1", (n, n, 1), [255] * n * n), metal=npy("<u2", (n, n), [65535] * n * n, True)))
+        put(npz(zipfile.ZIP_DEFLATED, tri=tri, uv=uv, albedo=npy("<f8", (n, n, 4), [.25] * n * n * 4), mask=npy("|u1", (n, n, 1), [255] * n * n), metal=npy("<u2", (n, n), [65535] * n * n, True), clear=npy("<f4", (n, n), [.5] * n * n)))
         for f in sorted(files("tests/png/*.png"))[:6]:
             b = read(f)
             if len(b) < 4000: put(bytes([1, len(b) % 256, len(b) // 256]) + npz(zipfile.ZIP_STORED, tri=tri, uv=uv) + b)
-        dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (20, 20, 3)", "'<f2'", "tri.npy", "uv.npy", "color.npy", "rough.npy", "height.npy", "IHDR", "IDAT"])
+        dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (20, 20, 3)", "'<f2'", "tri.npy", "uv.npy", "color.npy", "rough.npy", "height.npy", "clear.npy", "IHDR", "IDAT"])
         sys.exit()
     for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<i8", (4, 3), f)))

@@ -10,6 +10,8 @@
 //                     each other along an edge comes down to its number too
 //   test far 1        a sculpted ball whose picture is of many small pieces: a smaller version comes to its number
 //   test folded 1     an outline with a side shorter than its bevel takes off (two round corners that all but meet) is shut and cuts
+//   test spare 1      several parts brought to one number: a rim keeps its round and a flat face pays, thin walls stay apart, seams and stuffs stay lines,
+//                     a part that is held is untouched, on one thread as on many
 //   test race <n>     n threads that each make shapes, and work bodies of one shop, at once
 // run: made 300
 // run: fuzz 450
@@ -20,6 +22,8 @@
 // run: far 1
 // run: folded 1
 // run: worn 12
+// run: spare 1
+// threads: spare 8
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -554,8 +558,85 @@ static int worn(unsigned n) {
     }
     return puts("worn some layers at a time as all at once"), 0;
 }
+// ---- one number for all of an asset
+typedef struct { V3s at, way; Tris tris; Ids mat; } Raw;
+static V2 way_of(float a) { return (V2){{cosf(a), sinf(a)}}; }
+static uint32_t raw_at(Mem *m, Raw *r, V3 p) { PUSH(m, r->at, p); return (uint32_t)r->at.n - 1; }
+static void raw_tri(Mem *m, Raw *r, uint32_t a, uint32_t b, uint32_t c, V3 x, V3 y, V3 z, uint32_t mat) { PUSH(m, r->tris, ((Tri){{a, b, c}})); PUSH(m, r->way, x); PUSH(m, r->way, y); PUSH(m, r->way, z); PUSH(m, r->mat, mat); }
+static Mesh raw_mesh(Mem *m, const Raw *r) { Mesh o = mesh_of_tris(m, r->at, r->tris); set_v3(m, &o, "normal", BY_CORNER, r->way); set_u32(m, &o, "mat", BY_FACE, r->mat); return o; }
+/// A ball's skin, looking out or in.
+static void raw_ball(Mem *m, Raw *r, float wide_, uint32_t n, bool in) {
+    const uint32_t from = (uint32_t)r->at.n;
+    for (uint32_t i = 0; i <= n; i++) for (uint32_t k = 0; k < (i % n ? 2 * n : 1); k++) { const V2 a = way_of(PI32 * (float)i / (float)n), b = way_of(PI32 * (float)k / (float)n); raw_at(m, r, i % n ? mul(v3(a.c[1] * b.c[0], a.c[1] * b.c[1], a.c[0]), wide_) : v3(0.f, 0.f, i ? -wide_ : wide_)); }
+#define ON(i, k) (from + ((i) == 0 ? 0 : (i) == n ? 1 + (n - 1) * 2 * n : 1 + ((i) - 1) * 2 * n + (k) % (2 * n)))
+    for (uint32_t i = 0; i < n; i++) for (uint32_t k = 0; k < 2 * n; k++) {
+        const uint32_t q[4] = {ON(i, k), ON(i + 1, k), ON(i + 1, k + 1), ON(i, k + 1)};
+        for (int t = 0; t < 2; t++) {
+            uint32_t a = q[0], b = q[t + 1], c = q[t + 2];
+            if (a == b || b == c || c == a) continue;
+            if (in) { const uint32_t x = b; b = c; c = x; }
+            const float to = in ? -1.f : 1.f;
+            raw_tri(m, r, a, b, c, mul(unit(AT(r->at, a)), to), mul(unit(AT(r->at, b)), to), mul(unit(AT(r->at, c)), to), 0);
+        }
+    }
+#undef ON
+}
+static int spare(unsigned threads) {
+    Mem m;
+    mem_open(&m);
+    // A flat plate far too fine, of two stuffs that meet at x = 0; a badge with a round rim; a hollow ball with a wall of two millimetres; and a ball that is held.
+    enum { SIDE = 60, RIM = 128 };
+    Raw plate = {0}, badge = {0}, shell = {0}, held = {0};
+    for (uint32_t i = 0; i <= SIDE; i++) for (uint32_t k = 0; k <= SIDE; k++) raw_at(&m, &plate, v3((float)i / (float)SIDE - .5f, (float)k / (float)SIDE - .5f, -.3f));
+    const V3 up = v3(0.f, 0.f, 1.f);
+    for (uint32_t i = 0; i < SIDE; i++) for (uint32_t k = 0; k < SIDE; k++) { const uint32_t a = i * (SIDE + 1) + k, b = a + SIDE + 1; raw_tri(&m, &plate, a, b, b + 1, up, up, up, i < SIDE / 2); raw_tri(&m, &plate, a, b + 1, a + 1, up, up, up, i < SIDE / 2); }
+    const float R = .03f;
+    for (uint32_t i = 0; i < RIM; i++) { const V2 a = way_of(2.f * PI32 * (float)i / (float)RIM); raw_at(&m, &badge, v3(a.c[0] * R, a.c[1] * R, .3f)); raw_at(&m, &badge, v3(a.c[0] * R, a.c[1] * R, .302f)); }
+    const uint32_t low = raw_at(&m, &badge, v3(0.f, 0.f, .3f)), high = raw_at(&m, &badge, v3(0.f, 0.f, .302f));
+    for (uint32_t i = 0; i < RIM; i++) {
+        const uint32_t a = i * 2, b = (i + 1) % RIM * 2;
+        const V3 x = unit(v3(AT(badge.at, a).c[0], AT(badge.at, a).c[1], 0.f)), y = unit(v3(AT(badge.at, b).c[0], AT(badge.at, b).c[1], 0.f)), down = mul(up, -1.f);
+        raw_tri(&m, &badge, a, b, b + 1, x, y, y, 0); raw_tri(&m, &badge, a, b + 1, a + 1, x, y, x, 0);
+        raw_tri(&m, &badge, a + 1, b + 1, high, up, up, up, 0); raw_tri(&m, &badge, b, a, low, down, down, down, 0);
+    }
+    raw_ball(&m, &shell, .1f, 40, false); raw_ball(&m, &shell, .098f, 40, true);
+    raw_ball(&m, &held, .02f, 16, false);
+    const Mesh is[4] = {raw_mesh(&m, &plate), raw_mesh(&m, &badge), raw_mesh(&m, &shell), raw_mesh(&m, &held)};
+    uint64_t first = 0;
+    for (int turn = 0; turn < 3; turn++) {
+        const size_t want = turn == 2 ? 10 : 3600;
+        SparePart parts[4];
+        for (int i = 0; i < 4; i++) parts[i] = (SparePart){.mesh = &is[i], .much = 1.f, .held = i == 3};
+        Mesh out[4];
+        SpareTold told;
+        const size_t n = solid_spare(&m, parts, 4, want, turn == 1 ? 1 : threads, out, &told);
+        size_t sum = faces_of(&is[3]);
+        uint64_t h = 14695981039346656037u;
+        for (int i = 0; i < 3; i++) { h = meshed(h, &out[i]); sum += faces_of(&out[i]); const Report r = mesh_report(&out[i], 1); if (r.crowded || r.flipped || (i && r.open)) { printf("part %d is torn: %zu open, %zu crowded, %zu flipped\n", i, r.open, r.crowded, r.flipped); return 1; } }
+        if (faces_of(&out[3]) || sum != n) { puts("the one held was touched, or the sum is another"); return 1; }
+        if (turn == 2) { if (n <= want || n > faces_of(&is[3]) + 60) { printf("asked for 10, %zu are left\n", n); return 1; } continue; }
+        if (turn == 1 && h != first) { puts("one thread and many come to different ones"); return 1; }
+        first = h;
+        if (n > want || n + 2 < want) { printf("%zu are not %zu\n", n, want); return 1; }
+        // The flat one gives all it has, and its stuffs still meet on that line.
+        double half[2] = {0., 0.};
+        for (size_t f = 0; f < faces_of(&out[0]); f++) half[AT(*u32s(&out[0], "mat"), f)] += (double)len(face_way(&out[0], f));
+        if (faces_of(&out[0]) > 24 || fabs(half[0] - .5) > 1e-5 || fabs(half[1] - .5) > 1e-5) { printf("a flat plate of %zu, its halves %g and %g\n", faces_of(&out[0]), half[0], half[1]); return 1; }
+        float least_ = R;
+        for (size_t f = 0; f < faces_of(&out[1]); f++) for (int k = 0; k < 3; k++) { const Tri3 t = tri3_at(&out[1], f); const V3 a = t.p[k], b = t.p[(k + 1) % 3]; if (a.c[2] == b.c[2] && len(v3(a.c[0], a.c[1], 0.f)) > R * .9f && len(v3(b.c[0], b.c[1], 0.f)) > R * .9f && fabsf(dot(unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))), up)) < .5f) { const V3 c = lerp(a, b, .5f); least_ = leastf(least_, len(v3(c.c[0], c.c[1], 0.f))); } }
+        if (R - least_ > .0004f) { printf("the rim is %.2f mm off its round; off %.3f mm, tight %zu, badge %zu, shell %zu\n", (double)(R - least_) * 1e3, (double)told.off * 1e3, told.tight, faces_of(&out[1]), faces_of(&out[2])); return 1; }
+        // Its two skins stay apart: the outer's faces all lie outside every point of the inner.
+        float outer = 1.f, inner = 0.f;
+        for (size_t f = 0; f < faces_of(&out[2]); f++) { const Tri3 t = tri3_at(&out[2], f); const V3 z = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])); if (dot(z, t.p[0]) > 0.f) for (int k = 0; k < 3; k++) outer = leastf(outer, leastf(len(lerp(t.p[k], t.p[(k + 1) % 3], .5f)), len(mul(add(add(t.p[0], t.p[1]), t.p[2]), 1.f / 3.f)))); else for (int k = 0; k < 3; k++) inner = mostf(inner, len(t.p[k])); }
+        if (outer <= inner) { printf("a wall of 2 mm crosses itself: %g and %g\n", (double)outer, (double)inner); return 1; }
+        printf("%zu: plate %zu, badge %zu, shell %zu; off %.3f mm, tight %zu, rim %.3f mm, wall %.2f mm\n", n, faces_of(&out[0]), faces_of(&out[1]), faces_of(&out[2]), (double)told.off * 1e3, told.tight, (double)(R - least_) * 1e3, (double)(outer - inner) * 1e3);
+    }
+    mem_close(&m);
+    return 0;
+}
 int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "worn")) return worn((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "spare")) return spare((unsigned)atoi(arg[2]) > 1 ? 8 : 4);
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "folded")) return folded();
     if (n > 2 && !strcmp(arg[1], "finer")) return finer();

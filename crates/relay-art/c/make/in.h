@@ -22,6 +22,12 @@ enum { MAKE_AT_ONCE = 64 };
 typedef struct { pthread_mutex_t lock; pthread_cond_t free; struct { const void *who; size_t bytes; } at[MAKE_AT_ONCE]; } MakeTurns;
 /// How many things that take `each` bytes while they are made may be made at once, no more than there are threads. Those that are over help within them.
 unsigned make_at_once(unsigned threads, size_t each);
+/// How many processes the kernel has stopped for lack of memory (`oom_kill` in memory.events): in the group this runs in, and in the widest one round it
+/// that can be read. `is`: there is such a count.
+typedef struct { bool is; uint64_t own, above; } MakeKilled;
+MakeKilled make_killed(void);
+/// What is known of a SIGTERM, and no more: the kernel stops one process, and systemd then ends the whole job with that signal.
+const char *make_ended_by(Mem *m, MakeKilled was, MakeKilled now);
 size_t make_left(void);                  // bytes this program may still take; SIZE_MAX where nothing says so
 void make_turns(MakeTurns *t);
 void make_turns_done(MakeTurns *t);
@@ -29,6 +35,9 @@ void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void)
 void make_turn_over(MakeTurns *t, const void *who, size_t bytes);
 
 struct MakeNeeds;
+/// A shape a recipe asked about while it ran, kept till others were asked about since: on() is asked ten times a strap, of one body. `run`: whose (CallStore's id), 0: free.
+typedef struct { uint64_t run, used; RShape of; Mem mem; Bvh tree; Box3 box; bool any; } MakeAsked;
+enum { MAKE_ASKED = 4 };
 struct MakeTool {
     Mem mem;
     unsigned threads;
@@ -41,6 +50,9 @@ struct MakeTool {
     Flatwork flat;
     Fonts fonts;
     MakeTurns turns;
+    pthread_mutex_t asked_lock;
+    MakeAsked asked[MAKE_ASKED];
+    uint64_t asks;
     WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
     void *levels;                        // the last levels (level/made.h)
     // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
@@ -53,6 +65,8 @@ struct MakeTool {
     // Makes what stands for others far away (far/far.h): its mesh, laid out and painted, its materials, and how bright they glow. NULL: nobody here can.
     const char *(*stand)(struct MakeNeeds *n, Mem *m, const RAssetRecipe *a, Mesh *mesh, Words *mats, Maps *maps, RStuffs *worn);
 };
+
+void make_asked_done(MakeTool *t, uint64_t run);      // what that run asked about is let go; 0: of all
 
 // ---- walk.c: a recipe's shape as c/solid and c/model know it
 Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);

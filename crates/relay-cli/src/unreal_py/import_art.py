@@ -497,11 +497,11 @@ def texture_as(asset, role, new, says=None):
 
 
 lies = {}  # picture -> where it is, when that is another folder: the engine's own importer sorts by kind
-SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap"}
+SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow": "EmissiveMap", "clear": "ClearMap"}
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "3", "Glass": "3", "Leaf": "3", "Skin": "4", "Coat": "2", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "3", "Glass": "4", "Leaf": "3", "Skin": "4", "Coat": "2", "Shoal": "1", "Cloth": "3", "Hair": "8", "Fur": "7", "Cover": "7", "Plant": "6", "Water": "3", "Falls": "4", "Sky": "1", "Groom": "2", "Unseen": "1", "Decal": "1", "DecalGlow": "1", "Far": "1", "Turn": "1", "Ink": "1", "Toon": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -659,7 +659,7 @@ def our_parent(way="", dyed=False):
     edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
     edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
     edit.connect_material_property(face, "", P.MP_BASE_COLOR)
-    matte = special_ways(m, way, new, number, link, product, face, orm, tiled, normal)
+    matte = special_ways(m, way, new, number, link, picture, product, face, orm, tiled, normal)
     if matte is not face:
         edit.connect_material_property(matte, "", P.MP_BASE_COLOR)
     return compiled(m, name, way, make)
@@ -710,7 +710,7 @@ def custom_pins(m, new, link, *nodes):
     edit.connect_material_property(bundle, "", P.MP_MATERIAL_ATTRIBUTES)
 
 
-def special_ways(m, way, new, number, link, product, face, orm, uv, normal):
+def special_ways(m, way, new, number, link, picture, product, face, orm, uv, normal):
     """How the light is worked out for a material that is more than a surface, and the pins only it has. Gives the
     colour of its matte part: `face`, or that with what lies on it or goes through it."""
     M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
@@ -777,7 +777,11 @@ def special_ways(m, way, new, number, link, product, face, orm, uv, normal):
         link(along, "", edge, "Alpha")
         link(product(product(face, "", color("Tint", [1.0] * 3, 1700), "", 1700), "", edge, "", 1650), "", out, "TransmittanceColor")
         solid = new(unreal.MaterialExpressionOneMinus, -500, 1900)
-        link(number("Transmission", 1.0, 1900), "", solid, "")  # its only one: 5.8 has no name for it
+        # Dust and grime are painted as places that are no glass: how clear it is, by the red of a picture that only some have.
+        clear = new(unreal.MaterialExpressionLinearInterpolate, -650, 1850, const_a=1.0)
+        link(picture("ClearMap", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, 1850), "R", clear, "B")
+        link(number("UseClearMap", 0.0, 2150), "", clear, "Alpha")
+        link(product(clear, "", number("Transmission", 1.0, 1900), "", 1900), "", solid, "")  # its only one: 5.8 has no name for it
         # What lies on it: a film of dust and old wipes, thicker towards the outline, too thin to see but where light falls on it.
         film = new(unreal.MaterialExpressionNoise, -700, 2000, scale=0.3, levels=2, output_min=0.55, output_max=1.0, turbulence=False, quality=1)
         link(new(unreal.MaterialExpressionLocalPosition, -900, 2000), "", film, "")  # its first: what it is called depends on what space it is told to be in
@@ -1050,6 +1054,8 @@ def looks(material, folder):
     # The file's words for "not said" are white, wholly rough and wholly metal.
     values = {"Color": material["color"], "Roughness": 0.7 if bare and not painted else material["rough"], "Metallic": 0.0 if bare and not painted else material["metal"], "Emissive": material["glows"] + [1.0],
               "UseRoughnessMap": float(painted), "UseMetallicMap": float(painted), "UseOcclusionMap": float(painted and (material["dark"] or bare))}
+    if "clear" in pictures:
+        values["UseClearMap"] = 1.0
     if bare and "glow" in pictures:
         values["Emissive"] = [1.0, 1.0, 1.0, 1.0]
     for name, value in (material.get("special") or {}).items():

@@ -1052,7 +1052,16 @@ static RigFinding finding_of(Mem *m, const BrokenWhole *w, const BrokenSpot *s, 
 }
 RigFinding broken_finding(Mem *m, const BrokenWhole *w, const BrokenSpot *s, const Clip *c, size_t poses) { return finding_of(m, w, s, "", c, poses); }
 static V3 corner_of(const BrokenWhole *w, size_t t) { return w->f->mesh.at.p[w->tris.p[t].v[0]]; }
-static bool near_of(const BrokenWhole *w, const BrokenSpot *a, const BrokenSpot *b) { return a->kind == b->kind && a->layer == b->layer && w->part.p[a->face] == w->part.p[b->face] && len(sub(corner_of(w, a->face), corner_of(w, b->face))) < 0.12f * w->k; }
+/// Those that are of a whole piece, not of a place on one.
+static bool of_piece(const BrokenSpot *s) { return s->kind == BROKEN_LOOSE || s->kind == BROKEN_END; }
+/// The piece a face is of, to find it by where one material holds many: how large it is, and its middle.
+static const char *piece_said(Mem *m, const BrokenWhole *w, size_t face) {
+    V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+    for (size_t t = 0; t < w->tris.n; t++) if (AT(w->piece, t) == AT(w->piece, face)) for (int k = 0; k < 3; k++) { const V3 p = AT(w->f->mesh.at, w->tris.p[t].v[k]); lo = lower(lo, p); hi = upper(hi, p); }
+    const V3 size = mul(sub(hi, lo), 100.f), mid = mul(add(lo, hi), .5f);
+    return rig_words(m, "the piece of %.1f x %.1f x %.1f cm round (%.3f, %.3f, %.3f)", (double)size.c[0], (double)size.c[1], (double)size.c[2], (double)mid.c[0], (double)mid.c[1], (double)mid.c[2]);
+}
+static bool near_of(const BrokenWhole *w, const BrokenSpot *a, const BrokenSpot *b) { return a->kind == b->kind && (!of_piece(a) || AT(w->piece, a->face) == AT(w->piece, b->face)) && a->layer == b->layer && w->part.p[a->face] == w->part.p[b->face] && len(sub(corner_of(w, a->face), corner_of(w, b->face))) < 0.12f * w->k; }
 static void most_first(BrokenSpots *l) { for (size_t i = 1; i < l->n; i++) { BrokenSpot x = l->p[i]; size_t j = i; for (; j && rank(l->p[j - 1].cm2) < rank(x.cm2); j--) l->p[j] = l->p[j - 1]; l->p[j] = x; } }
 LIST(BrokenSpots, BrokenSpotsList);
 typedef struct { Mem *m; const BrokenWhole *w; const Clip *c; Ats at; BrokenSpotsList poses; } Checking;
@@ -1110,20 +1119,29 @@ static RigFindings told(Mem *m, const BrokenWhole *w, const Clip *c, unsigned th
     for (size_t i = 0; i < have.n && i < TOLD; i++) {
         // Where else one sees into a thing that stands: each place, for one mended hides the next.
         const char *also = "";
-        V3 far_[4];
-        size_t places_ = 0;
-        for (size_t k = 0; !c && w->f->joints.n < 2 && have.p[i].kind == BROKEN_BACK && k < all.n && places_ < 4; k++) {
+        V3s far_ = {0};
+        const bool lone = !c && w->f->joints.n < 2, whole = !c && of_piece(&have.p[i]);
+        if (whole || (lone && have.p[i].kind == BROKEN_BACK)) also = rig_words(m, ", of %s", piece_said(m, w, have.p[i].face));
+        // The others that hang so, each a piece of its own.
+        size_t others = 0;
+        for (size_t k = 0; whole && k < all.n; k++) {
+            const BrokenSpot *x = &all.p[k];
+            if (x->kind != have.p[i].kind || w->part.p[x->face] != w->part.p[have.p[i].face] || x->layer != have.p[i].layer || x->face == have.p[i].face || !(x->cm2 >= LEAST)) continue;
+            const V3 p = corner_of(w, x->face);
+            if (others++ < 4) also = rig_words(m, "%s; also%s at (%.3f, %.3f, %.3f), %s", also, x->kind == BROKEN_END ? x->cm2 > MUCH ? " both ends" : " an end" : "", (double)p.c[0], (double)p.c[1], (double)p.c[2], piece_said(m, w, x->face));
+        }
+        for (size_t k = 0; lone && have.p[i].kind == BROKEN_BACK && k < all.n; k++) {
             const BrokenSpot *x = &all.p[k];
             if (x->kind != BROKEN_BACK || w->part.p[x->face] != w->part.p[have.p[i].face] || x->view >= BROKEN_VIEWS || !(x->cm2 >= LEAST) || x->cm2 * w->k * w->k < 0.1f || (x->face == have.p[i].face && x->view == have.p[i].view)) continue;
             // The same place from another side is no other place.
             const V3 p = corner_of(w, x->face);
             bool same = len(sub(p, corner_of(w, have.p[i].face))) < 0.5f * w->k;
-            for (size_t q = 0; q < places_; q++) same |= len(sub(p, SPOT(far_, q))) < 0.5f * w->k;
+            for (size_t q = 0; q < far_.n; q++) same |= len(sub(p, far_.p[q])) < 0.5f * w->k;
             if (same) continue;
-            SPOT(far_, places_) = p;
-            also = rig_words(m, "%s; also %.2g cm2 at (%.3f, %.3f, %.3f), seen from %s", also, (double)(x->cm2 / FROM[x->view].counts * w->k * w->k), (double)p.c[0], (double)p.c[1], (double)p.c[2], FROM[x->view].name);
-            places_++;
+            PUSH(&own, far_, p);
+            if (others++ < 4) also = rig_words(m, "%s; also %.2g cm2 at (%.3f, %.3f, %.3f), seen from %s, %s", also, (double)(x->cm2 / FROM[x->view].counts * w->k * w->k), (double)p.c[0], (double)p.c[1], (double)p.c[2], FROM[x->view].name, piece_said(m, w, x->face));
         }
+        if (others > 4) also = rig_words(m, "%s; and %zu more", also, others - 4);
         PUSH(m, o, finding_of(m, w, &have.p[i], also, c, poses));
     }
     mem_close(&own);

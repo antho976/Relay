@@ -38,7 +38,7 @@ static void looked_at(const SlimModel *t, uint32_t mat, SlimCell *c, bool *any) 
     // A picture less than a hair wide or wider than a land is a mistake of its UVs, and would be all of the sheet.
     c->metres = uv > 1e-12 ? least(most(sqrt(area / uv), 1e-4), 1e4) : 1.;
 }
-static bool pictured(const SlimMat *a) { for (int k = 0; k < SLIM_MAPS; k++) if (a->map[k].p) return true; return false; }
+static bool pictured(const SlimMat *a) { for (int k = 0; k < SLIM_MAPS; k++) if (a->map[k].p) return true; return a->see.p != NULL; }
 static uint32_t up(double x) { return (uint32_t)ceil(x / (double)ALIGN) * ALIGN; }
 
 typedef struct { uint32_t cell, wide, high; } Spot;
@@ -155,6 +155,7 @@ void slim_sheets(Mem *m, const SlimModels *all, const SlimLay *how, SlimSheets *
             same[1] &= a->rough == one->rough && a->metal == one->metal;
             for (int q = 0; q < 3; q++) same[2] &= a->glow[q] == one->glow[q];
             for (int q = 0; q < SLIM_MAPS; q++) s->has[q] |= a->map[q].p != NULL;
+            s->has[SLIM_BASE] |= a->see.p != NULL;
         }
         s->has[SLIM_BASE] |= !same[0];
         s->has[SLIM_ORM] |= !same[1] || s->has[SLIM_SHADE];
@@ -221,7 +222,7 @@ static void crisp(const Looks *l, float u, float v, float du, float dv, float ou
     averaged(l, u, v, du * WIDER, dv * WIDER, round_);
     for (int k = 0; k < 3; k++) out[k] = l->map == SLIM_WAYS ? out[k] + MORE * (out[k] - round_[k]) : withinf(out[k] + MORE * (out[k] - round_[k]), out[k] * .6f, out[k] * 1.5f + .01f);
 }
-typedef struct { const SlimSheet *s; const SlimCell *c; const SlimMat *a; SlimMap map; Looks is, shade; GrainAt grain; SlimPic *to; } Baking;
+typedef struct { const SlimSheet *s; const SlimCell *c; const SlimMat *a; SlimMap map; Looks is, shade, see; GrainAt grain; SlimPic *to; } Baking;
 static void bake_rows(void *of, size_t from, size_t to) {
     const Baking *b = of;
     const SlimCell *c = b->c;
@@ -237,9 +238,11 @@ static void bake_rows(void *of, size_t from, size_t to) {
             // What is finer than the pictures, a game lays over them; here it goes into them.
             GrainAdds fine = {.tone = 1.f};
             if (b->grain.of && !b->grain.at(b->grain.of, (V2){{u, 1.f - v}}, (float)c->metres * fabsf(du), 0, &fine)) fine = (GrainAdds){.tone = 1.f};
+            float glass[4];
+            if (b->see.of) averaged(&b->see, u, v, du, dv, glass);
             q[3] = 255;
             switch (b->map) {
-                case SLIM_BASE: for (int k = 0; k < 3; k++) q[k] = byte(seen(p[k] * a->color[k] * fine.tone)); q[3] = b->s->clear || (b->s->holes && a->holes) ? byte(p[3] * a->color[3]) : 255; break;
+                case SLIM_BASE: for (int k = 0; k < 3; k++) q[k] = byte(seen(p[k] * a->color[k] * fine.tone)); q[3] = b->s->clear || (b->s->holes && a->holes) ? byte(p[3] * (b->see.of ? a->there * (1.f - .78f * a->glass * glass[0]) : a->color[3])) : 255; break;
                 case SLIM_WAYS: {
                     V3 n = b->is.of ? unit(v3(p[0] * a->bump, p[1] * a->bump, mostf(p[2], .05f))) : v3(0.f, 0.f, 1.f);
                     n = unit(v3(n.c[0] + fine.lean[0], n.c[1] + fine.lean[1], n.c[2] * sqrtf(mostf(1.f - fine.lean[0] * fine.lean[0] - fine.lean[1] * fine.lean[1], .05f))));
@@ -277,10 +280,11 @@ SlimPic slim_baked(Mem *m, const SlimModels *all, const SlimSheet *s, SlimMap ma
         SlimNotes said = {0};
         const SlimCell *c = &s->cells.p[i];
         const SlimMat *a = &AT(AT(*all, c->model).mats, c->mat);
-        Picture is, shade;
+        Picture is, shade, see;
         Baking b = {.s = s, .c = c, .a = a, .map = map, .to = &o};
         const bool weighed = map == SLIM_BASE && (a->holes || a->clear);
         if (opened(&own, &a->map[map], a, &is, &said)) b.is = (Looks){&is, &a->map[map], map, weighed};
+        if (map == SLIM_BASE && opened(&own, &a->see, a, &see, &said)) b.see = (Looks){&see, &a->see, SLIM_SHADE, false};
         if (map == SLIM_ORM) {
             // Mostly the same picture, its red.
             if (a->map[SLIM_SHADE].p && a->map[SLIM_SHADE].p == a->map[SLIM_ORM].p && b.is.of) b.shade = (Looks){&is, &a->map[SLIM_SHADE], SLIM_SHADE, false};

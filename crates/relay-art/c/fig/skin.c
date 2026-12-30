@@ -59,8 +59,8 @@ static bool waits_in(const RField *f) {
     }
 }
 static bool waits(const RLayer *l) {
-    const RField *all[] = {l->rough, l->metal, l->height, l->mask, l->alpha};
-    for (int i = 0; i < 5; i++) if (all[i] && waits_in(all[i])) return true;
+    const RField *all[] = {l->rough, l->metal, l->height, l->mask, l->alpha, l->clear};
+    for (int i = 0; i < 6; i++) if (all[i] && waits_in(all[i])) return true;
     if ((l->color && l->color->is == RPAINT_RAMP && waits_in(&l->color->ramp.a)) || (l->glow && l->glow->is == RPAINT_RAMP && waits_in(&l->glow->ramp.a))) return true;
     for (int i = 0; l->lean && i < 3; i++) if (waits_in(&l->lean->c[i])) return true;
     return false;

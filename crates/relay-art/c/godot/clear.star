@@ -1,0 +1,5 @@
+a = Asset("SM_Jar")
+a.add(solid.ball(.03, seg=16), "Glass")
+a.texture({"Glass": [tex.layer(color="#e8f4ee", rough=.04), tex.layer(color="#8a7a5c", rough=.9, clear=0, mask=tex.axis("z").step(-.01, .01))]}, size=64, grain=0)
+a.done(collide="none")
+material("Glass", glass=1)

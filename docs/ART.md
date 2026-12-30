@@ -153,7 +153,7 @@ and assets have a cap of their own above that, an eighth of the machine's memory
 of (`render/keep.rs`) and the last bodies clothes were made on (`rig/make.rs`) are counted, but go only by their own rules. A new
 kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never in a list that goes by how many it has.
 
-Disk (`~/.cache/relay-art`, 4 GB, `RELAY_ART_DISK_MB`): every stage of a figure that took over 250 ms, each by all it came from and
+Disk (`~/.cache/relay-art`, a quarter of what the disk has left, 4 to 32 GB, or `RELAY_ART_DISK_MB`; the oldest goes first): every stage of a figure that took over 250 ms, each by all it came from and
 nothing else, so that a call with `--local`, or a daemon started anew, makes again what an edit changed and no more: what fell
 (`cloth/`), the weights of each garment (`dress/`), the body (`bodies/`), its clips, how its cloth swings (`swings/`, `swung/`), the shapes and hidden faces
 of its clothes (`mended/`), its hair (`hair/`, found by the room it grew in, `rooms/`) and the strips of that (`cards/`), the smoke of a still (`smoke/`), the layout and
@@ -1219,6 +1219,7 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 | `soft` | `extras.relay` (`soft`, `under`; `soft_on` where only one fine tile of the set is skin) | `M_Art_Skin` and a profile `SSP_<name>` in true size; on a living skin less wide and with two sharper shines, so that pores show, and as red as here (`Flesh`) | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
 | `coat` | `clearcoat` | `M_Art_Coat`: clear coat | clear coat |
 | `sheen` | `sheen` | `M_Art_Cloth`: a plain surface with the sheen laid over its colour, not the engine's cloth, which has no shine | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
+| `tex.layer(clear=)`, `tex.own(clear=)` on glass: 1 glass, 0 none of it (dust, grime, paint) | `transmissionTexture`, a picture `_T` | `M_Art_Glass`: its opacity is painted too | `relay_art_glass.gdshader` |
 | `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | alpha scissor, two-sided |
 | `glow`, `power` | emissive and `emissive_strength` | the strength on the instance | emission and its energy |
 

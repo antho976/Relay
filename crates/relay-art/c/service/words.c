@@ -113,7 +113,7 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
     // A call with no daemon has no other time to.
     size_t gone;
     uint64_t freed;
-    if (shelf && service_is_work(req)) serve_trim(shelf, serve_cap(), &gone, &freed);
+    if (shelf && service_is_work(req)) serve_trim(shelf, serve_cap(shelf), &gone, &freed);
     return a;
 }
 static int run(Mem *m, Args a) {

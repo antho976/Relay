@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "call/in.h"
 #include "call/fish.h"
+#include "solid/rim.h"
 
 const Param call_OPTIONS[2] = {{"args", P_REST}, {"kwargs", P_WORDS}};
 
@@ -25,7 +26,7 @@ D3s call_points3(Star *s, Val v, const char *what) {
     D3s o = {0}; const Val *p; size_t n = 0;
     if (!star_a_list(s, v, what, &p, &n)) return o;
     LONG(o, n);
-    for (size_t i = 0; i < n && !BAD; i++) o.p[i] = vec3(s, p[i], what);
+    for (size_t i = 0; i < n && !BAD; i++) { o.p[i] = vec3(s, p[i], what); if (BAD) (void)star_fail_in(s, "point %i: ", (int64_t)i); }
     return o;
 }
 const char *call_say(Star *s, const char *how, ...) {
@@ -46,11 +47,30 @@ Ids call_ints(Bound *b, const char *name) {
     for (size_t i = 0; i < n && !BAD; i++) { double x = num(s, p[i], call_what(b, name)); o.p[i] = x >= 4294967295. ? UINT32_MAX : x > 0. ? (uint32_t)x : 0; }
     return o;
 }
+/// Three rows of four numbers, (x, y, z, moved by) of each; a fourth row says nothing. False: it is no such thing, or it is one that cannot be used (then that is told).
+static bool rows_of(Star *s, Val v, Xf *out) {
+    const Val *p, *q; size_t n = 0, k = 0;
+    if ((v.kind != V_LIST && v.kind != V_TUPLE) || !star_items(s, v, &p, &n) || (n != 3 && n != 4)) return false;
+    for (size_t i = 0; i < n; i++) {
+        if ((p[i].kind != V_LIST && p[i].kind != V_TUPLE) || !star_items(s, p[i], &q, &k) || k != 4) return false;
+        for (size_t j = 0; j < 4 && i < 3; j++) if (!isfinite(out->m[i][j] = num(s, q[j], "a matrix's number"))) return false;
+    }
+    if (BAD) return false;
+    const double (*m)[4] = (const double (*)[4])out->m;
+    const D3 x = d3(m[0][0], m[1][0], m[2][0]), y = d3(m[0][1], m[1][1], m[2][1]), z = d3(m[0][2], m[1][2], m[2][2]);
+    const double large = ddot(dcross(x, y), z), most_ = dlen(x) * dlen(y) * dlen(z);
+    if (!(fabs(large) > 1e-9 * most_)) star_fail(s, "this matrix squeezes all of it flat");
+    else if (large < 0.) star_fail(s, "this matrix turns it inside out: it mirrors; use .mirror(\"x\") of a solid, then a turn");
+    return !BAD;
+}
 Xf call_place(Bound *b) {
     if (star_has(b, "m") && has(b, "m")) {
         const Xf *x = held(got(b, "m"), &call_XF);
+        Xf own;
         if (x) return *x;
-        star_fail(b->s, "%s should be made by xf(at, rot)", call_what(b, "m"));
+        if (rows_of(b->s, got(b, "m"), &own)) return own;
+        Star *s = b->s;
+        if (!BAD) star_fail(s, "%s should be made by xf(at, rot), or be three rows of (x, y, z, moved by)", call_what(b, "m"));
         return xf_none();
     }
     D3 at = three(b, "at", (D3){0}), rot = call_turned3(b->s, three(b, "rot", (D3){0}), "`rot`");
@@ -99,6 +119,13 @@ static bool same_asset(Val a, Val b) { const Handle *x = held(a, &call_ASSET), *
 static bool hash_asset(Val v, uint64_t *h) { *h = call_seed(((const Handle *)v.host->of)->name); return true; }
 RAssetRecipe *call_asset(Star *s, Val self) { const Handle *h = held(self, &call_ASSET); if (!h) give_up("a call of an asset on what is none"); return &AT(store(s)->recipe.assets, h->index); }
 
+RRealOpt call_own_sharp(Bound *b) {
+    Star *s = b->s;
+    if (!star_has(b, "sharp") || !has(b, "sharp")) return (RRealOpt){0};
+    const double x = real(b, "sharp", 50.);
+    if (!BAD && !among(x, 1., 180.)) star_fail(s, "add() `sharp` is degrees, 1 to 180: this part's edges that turn by more stay sharp; not %g", x);
+    return (RRealOpt){true, x};
+}
 bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, RUv usual) {
     RPart p = {.shape = shape, .mat = mat, .xf = xf, .uv = usual, .uvscale = 1., .offset = true};
     Text grain = star_has(b, "grain") ? text(b, "grain", "x") : T("x");
@@ -114,6 +141,13 @@ bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, R
     if (star_has(b, "uvscale")) p.uvscale = real(b, "uvscale", 1.);
     if (star_has(b, "wear_all")) p.wear_all = real(b, "wear_all", 0.);
     if (star_has(b, "offset")) p.offset = flag(b, "offset", true);
+    if (!strcmp(b->fname, "add") && star_has(b, "sharp")) p.sharp = call_own_sharp(b);
+    if (!strcmp(b->fname, "add") && star_has(b, "keep") && given(got(b, "keep"))) {
+        const Val v = got(b, "keep");
+        const double x = v.kind == V_BOOL ? (v.i ? 0. : 1.) : num(s, v, "add() `keep`");
+        if (!BAD && !(v.kind == V_BOOL || among(x, .1, 100.))) star_fail(s, "add() `keep` is True, done(tris=) takes nothing of it, or how much finer than the rest it stays, .1 to 100; not %g", x);
+        p.keep = (RRealOpt){true, x};
+    }
     p.span = here(s);
     if (BAD) return false;
     if (p.uv == UV_KEPT && star_has(b, "grain") && has(b, "grain"))
@@ -179,6 +213,11 @@ RShape call_sheet(Bound *b) {
     if (o.t <= 0.) star_fail(s, "sheet() `t` should be above zero, is %g", o.t);
     o.bev = most(real(b, "bev", 0.0015), 0.);
     o.seg = count(b, "seg", 2, 1);
+    if (!BAD) {
+        // Its faces have to close: said here, where the line is, not by whatever cuts it later.
+        D2 at = {{0., 0.}};
+        if (solid_sheet_rim(o.outer, o.holes.p, o.holes.n, o.t, 0., &at) < 0.) star_fail(s, "sheet(): its outline crosses itself or a hole near [%g, %g], so its faces cannot close: draw the outline round once without crossing, holes wholly inside it and apart", at.c[0], at.c[1]);
+    }
     return (RShape){.is = SHAPE_SHEET, .sheet = o};
 }
 RShape call_lathe(Bound *b) {
@@ -228,7 +267,7 @@ RShape call_tube(Bound *b) {
 RShape call_loft(Bound *b) {
     Star *s = b->s; RShapeLoft o = {.cap = {{true, true}}}; const Val *p; size_t n = 0;
     star_a_list(s, got(b, "loops"), "loft() `loops`", &p, &n);
-    for (size_t i = 0; i < n && !BAD; i++) ADD(o.loops, call_points3(s, p[i], "loft() loop"));
+    for (size_t i = 0; i < n && !BAD; i++) { ADD(o.loops, call_points3(s, p[i], "loft() loop")); if (BAD) (void)star_fail_in(s, "loop %i, ", (int64_t)i); }
     if (o.loops.n < 2) star_fail(s, "loft() needs two loops or more");
     for (size_t i = 0; i < o.loops.n && !BAD; i++) if (o.loops.p[i].n != o.loops.p[0].n || o.loops.p[i].n < 3)
         star_fail(s, "loft() loops should all have the same number of points, three or more: loop %i has %i, loop 0 has %i", (int64_t)i, (int64_t)o.loops.p[i].n, (int64_t)o.loops.p[0].n);
@@ -306,7 +345,7 @@ CALL(do_add) {
     UNUSED_;
     int whole_ = call_added(s, self, a);          // a kit of the world or of a room puts its own parts there
     if (whole_) return whole_ > 0 ? self : WRONG_;
-    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale");
+    OPTIONS(b, "add", 2, "shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale", "sharp", "keep");
     RShape shape = call_shape(s, got(&b, "shape"), "add() `shape`");
     Xf xf = call_place(&b);
     if (BAD) return WRONG_;
@@ -534,10 +573,9 @@ CALL(do_done) {
     // Whether a file is so fine that it is thinned is known once it is read (make/own.c), and said then.
     bool filed = false;
     for (size_t i = 0; i < to->parts.n; i++) filed |= recipe_filed(&to->parts.p[i].shape);
-    if (d.tris.is && !fine && !filed && !ground) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
+    if (d.tris.is && !fine && !filed && !ground && grown) warn(s, span, joined(s, to->name, " has nothing sculpted for done(tris=) to thin"),
         grown && tree ? "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away"
-        : grown ? "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part"
-        : "leave tris= out: a prop keeps what its solids are made with; .fewer(tris=) thins one solid, done(lods=\"auto\") makes sparser ones for far away (ground says it to world.terrain(tris=))");
+        : "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part");
     if (to->used.n && to->texture) {
         RField by = to->used.p[0];
         for (size_t i = 1; i < to->used.n; i++) { RFields f = {0}; ADD(f, by); ADD(f, to->used.p[i]); by = (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, f}}; }
@@ -681,6 +719,9 @@ CALL(do_flat) {
 static bool none(Val v) { return !given(v) || v.kind == V_NONE; }
 CALL(do_xf) {
     UNUSED_;
+    Xf own;
+    if (given(a[0]) && none(a[1]) && rows_of(s, a[0], &own)) return new_xf(s, own);
+    if (BAD) return WRONG_;
     D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`");
     return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
 }

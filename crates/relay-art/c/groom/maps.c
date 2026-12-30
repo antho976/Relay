@@ -49,7 +49,7 @@ const Maps *groom_maps_drawn(Mem *m, const FigMaps *l) {
         if (x->made) { one = *x->made; one.material = x->material; one.others = (MapsList){0}; }
         else {
             GroomPics pics = {0};
-            static const PicIs IS[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
+            static const PicIs IS[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN, PIC_CLEAR};
             for (int k = 0; k < FIG_KINDS; k++) if (x->file[k].n) PUSH(m, pics, ((GroomPic){(uint32_t)IS[k], x->file[k]}));
             one = groom_maps(m, x->material, pics, x->size, x->drawings);
         }

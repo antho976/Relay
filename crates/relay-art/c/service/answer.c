@@ -58,7 +58,7 @@ static MakeTool *take(Service *s, unsigned threads) {
     pthread_mutex_lock(&s->lock);
     for (size_t i = 0; i < IDLE_TOOLS && !t; i++) if (s->idle[i].t && s->idle[i].threads == threads) { t = s->idle[i].t; s->idle[i].t = NULL; }
     pthread_mutex_unlock(&s->lock);
-    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf, .cap = serve_cap() ? serve_cap() : 1}); t->limits = limits; t->stand = afar_stand; }
+    if (!t) { t = make_open(&(MakeSet){.threads = threads, .shelf = s->shelf, .cap = serve_cap(s->shelf) ? serve_cap(s->shelf) : 1}); t->limits = limits; t->stand = afar_stand; }
     return t;
 }
 static void give(Service *s, MakeTool *t, unsigned threads) {
@@ -163,7 +163,7 @@ static Tree *work(Duty *a, const char *op) {
     if (look) a->tool->help.look = jot_t(look);
     Tree *v = CALLS[i].by(a);
     if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt"))) duty_do_shown_again(a, v);
-    if (v && v->kind == JSON_OBJECT && serve_cap() >> 20 && shelf_short(a->s->shelf)) jot_set(a->m, v, "store", jot_say(a->m, "full at %llu MB: things made in the last hours had to go and are made anew. RELAY_ART_DISK_MB=%llu (then relay-art stop) keeps more", (unsigned long long)(serve_cap() >> 20), (unsigned long long)(serve_cap() >> 19)));
+    if (v && v->kind == JSON_OBJECT && serve_cap(a->s->shelf) >> 20 && shelf_short(a->s->shelf)) jot_set(a->m, v, "store", jot_say(a->m, "full at %llu MB: things made in the last hours had to go and are made anew. RELAY_ART_DISK_MB=%llu (then relay-art stop) keeps more", (unsigned long long)(serve_cap(a->s->shelf) >> 20), (unsigned long long)(serve_cap(a->s->shelf) >> 19)));
     duty_over(a);
     a->tool->help.photos = a->tool->help.look = (Text){0};
     give(a->s, a->tool, threads);

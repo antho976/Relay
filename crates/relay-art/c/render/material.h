@@ -82,6 +82,7 @@ typedef struct {
     MatLaid emit_map;
     Live live;                 // how its light changes; whoever makes a picture asks for the moment (ask/draw.c)
     float coat, coat_rough, glass, ior, shine;
+    MatLaid clear_map;         // red: how much of its glass is glass there; the rest is as matte as any other thing of its colour
     bool thin;
     V3 absorb, dye;
     float soft;
@@ -123,6 +124,8 @@ V3 material_mean(const Linear *l, const Picture *p);
 V3 material_mean_emit(const Material *a, const Linear *l);
 /// Which way the hair goes that a strip shows at a place of its picture.
 V3 material_runs(const Material *a, V2 uv, V3 across, V3 down);
+/// How much of it is glass at a place of its picture.
+float material_clear(const Material *a, V2 uv);
 /// How much of the surface is there. `vertex`: what the vertices say of it.
 float material_there(const Material *a, const Linear *l, V2 uv, float vertex);
 /// The same, seen with `cos` between the way and the surface's own: thin cloth hides more from the side.

@@ -207,6 +207,7 @@ Coats stuff_coats(Mem *m, const RLayers *of, const StuffKit *kit) {
         c.height = may(m, l->height, kit);
         c.mask = may(m, l->mask, kit);
         c.alpha = may(m, l->alpha, kit);
+        c.clear = may(m, l->clear, kit);
         if (l->grain.is) { c.grain = l->grain.v.a; c.grain_scale = l->grain.v.b; }
         if (l->like.is) c.like = word_of(m, l->like.v);
         if (l->lean) {

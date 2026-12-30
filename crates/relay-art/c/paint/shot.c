@@ -13,7 +13,7 @@ typedef struct { size_t n; Pixes p; } Square;
 /// A picture and its smaller copies.
 typedef struct { Square of[9]; size_t n; } Mips;
 /// The pictures one of a model's materials wears; `holes`: how much of it is there, where its colour picture says so.
-typedef struct { bool is; Mips color, normal, orm, glow; size_t holes_n; Bytes holes; float size; } Worn;
+typedef struct { bool is; Mips color, normal, orm, glow, clear; size_t holes_n; Bytes holes; float size; } Worn;
 LIST(Worn, Worns);
 static const uint8_t GROUND[4] = {46, 48, 52, 255}, RULE[4] = {90, 94, 100, 255};
 const char *const shot_shows[SHOT_KINDS] = {"textured", "clay", "checker", "uv", "maps", "color", "normal", "orm", "ao", "rough", "metal", "height", "edge", "glow"};
@@ -158,6 +158,7 @@ static Stage stage_of(Mem *m, const ShotOf *f, ShotShow show, unsigned threads) 
         w->normal = mips_read(m, sheet_pic(maps, PIC_NORMAL), threads);
         w->orm = mips_read(m, sheet_pic(maps, PIC_ORM), threads);
         w->glow = mips_read(m, sheet_pic(maps, PIC_GLOW), threads);
+        w->clear = mips_read(m, sheet_pic(maps, PIC_CLEAR), threads);
         const Bytes *file = sheet_holes(maps) ? sheet_pic(maps, PIC_COLOR) : NULL;
         Png p;
         Wrong why;
@@ -214,7 +215,7 @@ static bool stage_seen(const Stage *s, V3 from, V3 way, float px, V3 soft, uint3
     const ShotStuff *stuff = s->show == SHOT_TEXTURED && slot < s->f->stuffs.n && s->f->stuffs.p[slot].is ? &s->f->stuffs.p[slot] : NULL;
     V3 base = palette(seed_of(slot < s->f->mats.n ? s->f->mats.p[slot] : "")), lit = {{0.f, 0.f, 0.f}}, on = add(p, mul(way, s->lift));
     for (int k = 0; k < 3; k++) base.c[k] = (float)paint_light((double)base.c[k] * 0.8);
-    float rough = 0.75f, metal = 0.f, ao = 1.f;
+    float rough = 0.75f, metal = 0.f, ao = 1.f, sees = 1.f;
     if (worn && worn->holes_n && past < PAST) {
         size_t w = worn->holes_n, y = place((double)(part_of(1.f - uv.c[1]) * (float)w)), x = place((double)(part_of(uv.c[0]) * (float)w));
         if (y > w - 1) y = w - 1;
@@ -246,6 +247,7 @@ static bool stage_seen(const Stage *s, V3 from, V3 way, float px, V3 soft, uint3
             V3 o = mips_at(&worn->glow, uv, level);
             for (int k = 0; k < 3; k++) lit.c[k] = (float)paint_light((double)o.c[k]) * 2.f;
         }
+        if (worn->clear.n) sees = mips_at(&worn->clear, uv, level).c[0];
         if (worn->normal.n && s->tangent && s->side) {
             V3 x = mips_at(&worn->normal, uv, level), tan = blend(s->tangent, t, q), bit = mul(cross(n, tan), s->side[t * 3]);
             for (int k = 0; k < 3; k++) x.c[k] = x.c[k] * 2.f - 1.f;
@@ -300,7 +302,7 @@ static bool stage_seen(const Stage *s, V3 from, V3 way, float px, V3 soft, uint3
     // Cloth hides more from the side; glass hides its rim, and tints what is behind it.
     float clear = 0.f, rim = 1.f - nv;
     bool glass = stuff && stuff->sheer <= 0.;
-    if (stuff) clear = stuff->sheer > 0. ? powf((float)stuff->sheer, 1.f / mostf(nv, 0.1f)) : (float)stuff->glass * (1.f - rim * (rim * rim));
+    if (stuff) clear = stuff->sheer > 0. ? powf((float)stuff->sheer, 1.f / mostf(nv, 0.1f)) : (float)stuff->glass * (1.f - rim * (rim * rim)) * sees;
     *out = own;
     if (clear <= 0.f || past >= PAST) return true;
     // The grey the picture is drawn on, where nothing is behind.

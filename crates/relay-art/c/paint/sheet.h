@@ -39,8 +39,8 @@ typedef struct {
 typedef struct { const char *name; uint32_t size; double metres; Coats coats; Green green; OutTo out; } TileAsk;
 
 /// PIC_NORMAL green up; PIC_ORM red occlusion, green roughness, blue metal; PIC_HEIGHT and PIC_EDGE for looking at only; PIC_GRAIN
-/// which fine tile lies where. They keep these numbers in files.
-typedef enum { PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_HEIGHT, PIC_EDGE, PIC_GRAIN, PIC_KINDS } PicIs;
+/// which fine tile lies where; PIC_CLEAR how much of its glass is glass (red, as glTF reads it; the other two the same). They keep these numbers in files.
+typedef enum { PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_HEIGHT, PIC_EDGE, PIC_GRAIN, PIC_CLEAR, PIC_KINDS } PicIs;
 typedef struct { PicIs is; Bytes png; } Pic;
 LIST(Pic, Pics);
 /// What an agent is told of a texture. `missed` and `cage` only where there was a detailed model (`has_high`).

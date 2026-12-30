@@ -97,7 +97,7 @@ bool flaw_accepts(Duty *a, Accepts *out) {
         Accept x = {text_of(m, one, "check"), text_of(m, one, "of"), text_of(m, one, "why")};
         if (!x.check) return WRONG(a, "each accept names its check; %s", HOW);
         if (!x.why) x.why = "";
-        if (says_nothing(m, x.why)) return WRONG(a, "accept %s: why %s is no reason. Say what a player will see of it and why it may stay so, in a sentence: the film and your report repeat it", x.check, jot_quoted(m, jot_t(x.why)));
+        if (says_nothing(m, x.why)) return WRONG(a, "accept %s: why %s is no reason: four words or more, two of them about this model. Say what a player will see of it and why it may stay so, \"the back lies against the wall, nobody sees its open edge\"; the film and your report repeat it. Unfinished work needs no export: view and build show it", x.check, jot_quoted(m, jot_t(x.why)));
         PUSH(m, *out, x);
     }
     return true;

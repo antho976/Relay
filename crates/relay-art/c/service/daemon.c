@@ -13,6 +13,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <time.h>
@@ -95,14 +96,22 @@ void serve_trim(const char *dir, uint64_t cap, size_t *gone, uint64_t *freed) {
     }
     mem_close(&m);
 }
-uint64_t serve_cap(void) {
+/// Unsaid, a quarter of what the disk has left, from 4 GB to 32: a maker's hours fill four, and what is thrown away is made again.
+static uint64_t cap_unsaid(const char *dir) {
+    const uint64_t low = (uint64_t)4096 << 20, high = (uint64_t)32768 << 20;
+    struct statvfs d;
+    if (!dir || statvfs(dir, &d)) return low;
+    const uint64_t left = (uint64_t)d.f_bavail * (uint64_t)d.f_frsize / 4;
+    return (left < low ? low : left > high ? high : left) >> 20 << 20;
+}
+uint64_t serve_cap(const char *dir) {
     const char *s = getenv("RELAY_ART_DISK_MB");
     uint64_t n = 0;
     Text t = jot_trim(jot_t(s ? s : ""));
     size_t i = t.n > 1 && t.p[0] == '+';
     bool good = i < t.n;
     for (; i < t.n && good; i++) good = t.p[i] >= '0' && t.p[i] <= '9' && !__builtin_mul_overflow(n, 10, &n) && !__builtin_add_overflow(n, (uint64_t)(t.p[i] - '0'), &n);
-    return (good ? n : 4096) << 20;
+    return good ? n << 20 : cap_unsaid(dir);
 }
 
 // ---- serving
@@ -281,10 +290,14 @@ static void *told_to_end(void *of) {
     Server *v = of;
     sigset_t set;
     int which = 0;
+    const MakeKilled was = make_killed();
     sigemptyset(&set);
     sigaddset(&set, SIGTERM);
     while (sigwait(&set, &which)) { }
-    service_because(v->s, "the machine told the daemon to end (SIGTERM: a kill, a time limit, or the end of the session it runs in)");
+    Mem m;
+    mem_open(&m);
+    service_because(v->s, jot_fmt(&m, "the machine told the daemon to end (SIGTERM). %s", make_ended_by(&m, was, make_killed())));
+    mem_close(&m);
     unfound(v);
     quit(v);
 }
@@ -292,7 +305,7 @@ static void *trims(void *of) {
     Server *v = of;
     // Of a daemon too that was killed before it could.
     halves(v->keeps);
-    for (;;) { size_t gone; uint64_t freed; serve_trim(v->keeps, serve_cap(), &gone, &freed); wait_for(600.); }
+    for (;;) { size_t gone; uint64_t freed; serve_trim(v->keeps, serve_cap(v->keeps), &gone, &freed); wait_for(600.); }
     return NULL;
 }
 const char *serve_start(Mem *m, const ServeSet *set) {

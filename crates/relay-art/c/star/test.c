@@ -104,7 +104,7 @@ static Star *open(Mem *m, const StarRules *r, Text names) {
     Star *s = star_open(m, r); Val space = UNSET; Text of = {0};
     star_give(s, "print", star_native(s, &PRINT));
     star_give(s, "opts", star_native(s, &OPTS));
-    star_math(s);
+    star_math(s, NULL, 0);
     for (size_t i = 0; i < names.n;) {
         size_t to = i, dot = 0;
         while (to < names.n && names.p[to] != '\n') { if (names.p[to] == '.') dot = to - i; to++; }

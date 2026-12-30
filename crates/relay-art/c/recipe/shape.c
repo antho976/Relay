@@ -158,6 +158,7 @@ static const RShape *under(const RSolid *o) {
         default: return NULL;
     }
 }
+const RShape *recipe_under(const RShape *s) { const RSolid *o = solid(s); return o ? under(o) : NULL; }
 const RAdopt *recipe_adopt(const RShape *s) {
     const RSolid *o = solid(s);
     if (o && op(o)) return op(o)->is == OP_ADOPT ? &op(o)->adopt : NULL;

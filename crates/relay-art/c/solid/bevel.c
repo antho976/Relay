@@ -185,7 +185,7 @@ Why solid_bevel(Mem *mem, const Mesh *m, const ShapeBevel *b, unsigned threads, 
             left = shop_mix(shop, body, tool, BODY_CUT);
             bad = shop_empty(shop, left) ? solid_why(mem, "a bevel of %s m takes the whole thing away; use a smaller one", solid_real(mem, b->r)) : shop_mesh(shop, mem, left, out);
         }
-        if (bad) bad = solid_why(mem, "%s", bad);
+        if (bad) bad = solid_why(mem, "%s", bad); else solid_unslivered(mem, out, threads);
         shop_close(shop);
     }
     mem_close(&own);

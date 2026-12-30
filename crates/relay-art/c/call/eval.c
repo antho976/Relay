@@ -4,6 +4,7 @@
 #include "call/robot.h"
 #include "call/fish.h"
 #include "call/insect.h"
+#include <stdatomic.h>
 
 static Val later(Star *s, Val self, const Val *a, const Native *of) {
     (void)self; (void)a;
@@ -20,6 +21,22 @@ const char *call_unnamed(void) {
     }
     return NULL;
 }
+/// These take radians. Whole numbers that go by fives are degrees: told once, and reckoned as it was asked.
+static Val round_it(Star *s, Val self, const Val *a, const Native *of) {
+    (void)self;
+    double x = 0.;
+    if (!star_a_num(s, a[0], "x", &x)) return (Val){.kind = V_WRONG};
+    const char how = *(const char *)of->more;
+    if (fabs(x) >= 15. && fabs(x) <= 3600. && fmod(x, 5.) == 0.) {
+        RWarnings *w = &store(s)->recipe.warnings;
+        bool had = false;
+        for (size_t i = 0; i < w->n && !had; i++) had = memmem(w->p[i].message.p, w->p[i].message.n, " takes radians", 14) != NULL;
+        if (!had) ADD(*w, (RWarning){here(s), recipe_words(call_say(s, "%s(%g) takes radians, and that looks like degrees", of->name, x)), recipe_words(call_say(s, "%s(radians(%g))", of->name, x))});
+    }
+    return star_num(how == 's' ? sin(x) : how == 'c' ? cos(x) : tan(x));
+}
+static const Param TURNED[] = {{"x", P_ANY}};
+static const Native TURNS[] = {{"sin", round_it, PARAMS(TURNED), "s", NULL}, {"cos", round_it, PARAMS(TURNED), "c", NULL}, {"tan", round_it, PARAMS(TURNED), "t", NULL}};
 static void give(Star *s) {
     for (size_t i = 0; i < call_ALONE.n; i++) {
         const Native *n = NULL;
@@ -28,7 +45,7 @@ static void give(Star *s) {
         star_give(s, call_ALONE.of[i], star_native(s, n ? n : NEW(Native, (Native){call_ALONE.of[i], later, call_OPTIONS, 2, NULL, NULL})));
     }
     star_give(s, "pi", star_num(3.14159265358979323846264338327950288));
-    star_math(s);
+    star_math(s, TURNS, COUNT(TURNS));
     for (size_t i = 0; i < call_N_SPACES; i++) {
         const CallNames *of = &call_SPACES[i];
         if (!strcmp(of->name, "math") || !strcmp(of->name, "vec") || !strcmp(of->name, "json")) continue;
@@ -88,9 +105,10 @@ static CallWrong unread(Star *s, Text source, const char *call, const char *opti
 
 bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong) {
     static const CallHelp NONE;
+    static _Atomic uint64_t runs;
     StarRules r = rules ? *rules : star_rules();
     size_t cap = 0; CallStore *in = mem_grow(m, NULL, &cap, 1, sizeof *in);          // the run may outlive this call's own frame in what it keeps
-    *in = (CallStore){.m = m, .file = recipe_words(r.file), .help = help ? help : &NONE};
+    *in = (CallStore){.m = m, .file = recipe_words(r.file), .help = help ? help : &NONE, .id = atomic_fetch_add_explicit(&runs, 1, memory_order_relaxed) + 1};
     Star *s = star_open(m, &r);
     in->run = s;
     // The game's own look first: a recipe that says another has that one.
