@@ -16,8 +16,9 @@ LIST(BesideThing, BesideThings);
 /// Two pieces that touch, and where.
 typedef struct { uint32_t a, b; V3 at; } BesideTouch;
 LIST(BesideTouch, BesideTouches);
-/// `mesh`: light enough to be drawn hundreds of times; `piece`: of each point; `way`: out, at each point; `from`: a triangle of the model for each of its own. `reach`: half the size of all of it.
-typedef struct { Mesh mesh; Ids piece, from; V3s way; BesidePieces pieces; BesideRuns runs; BesideThings things; BesideTouches touch; float reach; } BesideModel;
+/// `mesh`: light enough to be drawn hundreds of times; `piece`: of each point; `way`: out, at each point; `from`: a triangle of the model for each of its own. `reach`: half the size of all of it. `edges`: each edge once, four numbers: its
+/// ends and the triangles on both sides, `UINT32_MAX` where there is none.
+typedef struct { Mesh mesh; Ids piece, from; V3s way; BesidePieces pieces; BesideRuns runs; BesideThings things; BesideTouches touch; float reach; Ids edges; } BesideModel;
 BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned threads);
 
 typedef enum { SIDE_SIZED, SIDE_THICK, SIDE_KNOT, SIDE_SLID, SIDE_MOVED, SIDE_TURNED, SIDE_BENT } BesideKind;

@@ -10,7 +10,8 @@ static float sq(float x) { return x * x; }
 
 /// A photograph made ready: its outline, its colours, and what colour each piece mostly has there.
 /// `sharp`: of each pixel of its outline whether the picture itself has an edge there, 0 to 1: a shadow's end that was taken for the subject's has none.
-typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp; } Ground;
+/// `fine`: how far out from the middle of that pixel the edge is; `near`: of each pixel of the picture which one of the outline is nearest.
+typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp, fine; Ids near; } Ground;
 typedef struct { size_t n; BesideChange what[CHANGES + 1]; const BesideRide *ride[CHANGES + 1]; float by[CHANGES + 1]; AimCam aim[SHOTS]; } State;
 /// One thing that is off: by `r` pixels, with weight `w`; `jc`: how that goes with each number of its camera, `g`: with where the place is; `at`: that place before any change.
 typedef struct { float r, w, jc[N]; V3 g, at, way; uint32_t piece; uint8_t shot; bool inner, dead; float metre; } Row;
@@ -116,17 +117,74 @@ static bool border(const Ground *g, V2 at, V2 n, uint32_t in, uint32_t out, floa
     *by = (float)is + 0.5f + (bend < -1e-6f ? withinf(0.5f * (l - r) / bend, -0.5f, 0.5f) : 0.f);
     return true;
 }
-/// Which way is out of the model at a pixel of its outline.
-static V2 out_of(const PhotoRim *r, uint32_t at) {
+/// How far out from a pixel of the subject's outline a place lies, across it.
+static float past(const Ground *g, size_t i, V2 at) {
+    const uint32_t p = AT(g->goal.line, i);
+    const V2 n = AT(g->goal.way, i);
+    return n.c[0] * (at.c[0] - (float)(p % g->w) - 0.5f) + n.c[1] * (at.c[1] - (float)(p / g->w) - 0.5f) - AT(g->fine, i);
+}
+/// Which way is out of the model at a pixel of its outline, and how `wide` open it is there: a crack a pixel wide is there from one place and not from the next, and says nothing.
+static V2 out_of(const PhotoRim *r, uint32_t at, float *wide) {
     const size_t w = r->seen.w, h = r->seen.h, x = at % w, y = at / w;
-    float n[2] = {0.f, 0.f};
+    float n[2] = {0.f, 0.f}, many = 0.f;
     for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) {
         const int64_t i = (int64_t)x + dx, j = (int64_t)y + dy;
-        if (i < 0 || j < 0 || i >= (int64_t)w || j >= (int64_t)h || AT(r->on, (size_t)j * w + (size_t)i)) continue;
-        n[0] += (float)dx; n[1] += (float)dy;
+        if (i >= 0 && j >= 0 && i < (int64_t)w && j < (int64_t)h && AT(r->on, (size_t)j * w + (size_t)i)) continue;
+        n[0] += (float)dx; n[1] += (float)dy; many += 1.f;
     }
+    *wide = withinf((many - 6.f) / 8.f, 0.f, 1.f);
     const float l = hypotf(n[0], n[1]);
     return l > 1e-6f ? (V2){{n[0] / l, n[1] / l}} : (V2){{0.f, 0.f}};
+}
+/// How far out from the middle of each pixel of its outline the model really ends, by its own edges: by whole pixels nothing would go downhill, for a straight one steps over all at once.
+static Floats ends_of(Mem *own, const BesideModel *b, const Mesh *k, const SeeCam *cam, const Ground *g, const PhotoRim *rim, const V2s *out) {
+    Floats far = {0};
+    V2s at = {0};
+    Flags face = {0};
+    Ids of = {0};
+    SIZED(own, far, rim->line.n);
+    SIZED(own, at, k->at.n);
+    SIZED(own, face, k->corners.n / 3);
+    SIZED(own, of, g->w * g->h);
+    FILL(of, UINT32_MAX);
+    FILL(far, -1.f);
+    for (size_t i = 0; i < rim->line.n; i++) AT(of, rim->line.p[i]) = (uint32_t)i;
+    for (size_t i = 0; i < at.n; i++) at.p[i] = px_of(cam, k->at.p[i], g);
+    for (size_t t = 0; t < face.n; t++) {
+        const uint32_t *c = SPAN(k->corners, t * 3, 3);
+        const V2 p = AT(at, c[0]), q = AT(at, c[1]), r = AT(at, c[2]);
+        face.p[t] = (q.c[0] - p.c[0]) * (r.c[1] - p.c[1]) - (q.c[1] - p.c[1]) * (r.c[0] - p.c[0]) > 0.f;
+    }
+    for (size_t i = 0; i + 3 < b->edges.n; i += 4) {
+        const uint32_t *e = SPAN(b->edges, i, 4);
+        if (e[3] != UINT32_MAX && AT(face, e[2]) == AT(face, e[3])) continue;
+        const V2 p = AT(at, e[0]), q = AT(at, e[1]);
+        const float dx = q.c[0] - p.c[0], dy = q.c[1] - p.c[1], l = mostf(fabsf(dx), fabsf(dy));
+        if (!(l < 4000.f)) continue;
+        const size_t steps = place((double)l) + 1;
+        size_t was = SIZE_MAX;
+        for (size_t s = 0; s <= steps; s++) {
+            const float u = (float)s / (float)steps, x = p.c[0] + dx * u, y = p.c[1] + dy * u;
+            if (!(x >= 0.f && y >= 0.f && x < (float)g->w && y < (float)g->h)) continue;
+            const size_t cx = place((double)x), cy = place((double)y), here = cy * g->w + cx;
+            if (here == was) continue;
+            was = here;
+            for (size_t n = 0; n < 9; n++) {
+                const size_t px = cx + n % 3, py = cy + n / 3;
+                if (!px || !py || px > g->w || py > g->h) continue;
+                const uint32_t to = of.p[(py - 1) * g->w + px - 1];
+                if (to == UINT32_MAX) continue;
+                // Where the way out of that pixel crosses the edge.
+                const V2 way = AT(*out, to);
+                const float ox = (float)px - 0.5f - p.c[0], oy = (float)py - 0.5f - p.c[1], det = way.c[0] * dy - way.c[1] * dx;
+                if (fabsf(det) < 0.2f * l) continue;
+                const float on = (way.c[0] * oy - way.c[1] * ox) / det, by = (dx * oy - dy * ox) / det;
+                if (on > -0.02f && on < 1.02f && by > -0.3f && by < 1.6f && by > far.p[to]) far.p[to] = by;
+            }
+        }
+    }
+    for (size_t i = 0; i < far.n; i++) if (far.p[i] < -0.5f) far.p[i] = 0.5f;
+    return far;
 }
 /// One look at all photographs: what is off, and what it costs. `loose`: from how many hundredths of the subject on something is taken for another thing.
 static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows) {
@@ -145,39 +203,66 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
         if (!rim.line.n || !g->goal.line.n) { o.is = false; o.cost = 1e12; return o; }
         const PhotoNearest near = photo_nearest(own, &rim);
         // Where the picture has an edge just where the model's outline is, that is the subject's, whatever the cut made of it.
-        Floats own_ = {0};
+        Floats own_ = {0}, sure = {0};
         SIZED(own, own_, rim.line.n);
+        SIZED(own, sure, rim.line.n);
         FILL(own_, NAN);
+        V2s outs = {0};
+        Floats opens = {0};
+        SIZED(own, outs, rim.line.n);
+        SIZED(own, opens, rim.line.n);
+        for (size_t i = 0; i < outs.n; i++) outs.p[i] = out_of(&rim, rim.line.p[i], &opens.p[i]);
+        const Floats ends = ends_of(own, b, &k, &e.at, g, &rim, &outs);
         for (int side = 0; side < 2; side++) {
             const size_t n = side ? g->goal.line.n : rim.line.n, by = 1 + (n - 1) / OUTLINE, many = (n + by - 1) / by;
             const float much = 0.5f * share_ / (float)many;
             for (size_t i = 0; i < n; i += by) {
                 Row r = {.shot = (uint8_t)q, .w = much * (side ? AT(g->sharp, i) : 1.f)};
                 uint32_t to = (uint32_t)i;
-                V2 way, at;
-                if (side) { to = photo_nearest_to(&near, g->goal.line.p[i]); if (to == UINT32_MAX) continue; way = g->goal.way.p[i]; }
+                if (side) { to = photo_nearest_to(&near, g->goal.line.p[i]); if (to == UINT32_MAX) continue; }
                 const V3 p = AT(rim.at, to);
-                at = px_of(&e.at, p, g);
-                if (side) r.r = way.c[0] * (at.c[0] - ((float)(g->goal.line.p[i] % w) + 0.5f)) + way.c[1] * (at.c[1] - ((float)(g->goal.line.p[i] / w) + 0.5f));
-                else { r.r = photo_off(&g->goal, at) + 0.5f; way = photo_way(&g->goal, at); }
+                const V2 out = AT(outs, to), on = px_of(&e.at, p, g), at = {{on.c[0] + out.c[0] * AT(ends, to), on.c[1] + out.c[1] * ends.p[to]}};
+                V2 way;
+                if (side) { way = g->goal.way.p[i]; r.r = past(g, i, at); }
+                else {
+                    r.r = photo_off(&g->goal, at);
+                    way = photo_way(&g->goal, at);
+                    // Close by, from the line itself; from further off how far that is, whichever way.
+                    const size_t x = place((double)withinf(at.c[0], 0.f, (float)w - 1.f)), y = place((double)withinf(at.c[1], 0.f, (float)h - 1.f));
+                    const uint32_t goal = AT(g->near, y * w + x);
+                    const float fine = withinf(2.5f - fabsf(r.r), 0.f, 1.f);
+                    if (goal != UINT32_MAX && fine > 0.f) { r.r = r.r * (1.f - fine) + past(g, goal, at) * fine; if (fine > 0.5f) way = AT(g->goal.way, goal); }
+                }
                 if (!isfinite(r.r)) continue;
-                if (fabsf(r.r) > 2.f) {
+                // By how much it is the picture's own edge that is gone by: more and more, never at once, or nothing goes downhill there.
+                float trust = withinf(fabsf(r.r) - 1.f, 0.f, 1.f), its = 0.f;
+                if (trust > 0.f) r.w *= 1.f - trust * (1.f - AT(opens, to));
+                if (trust > 0.f) {
                     float *e = &AT(own_, to);
                     if (isnan(*e)) {
                         float by_ = 0.f;
-                        const V2 out = out_of(&rim, AT(rim.line, to));
-                        *e = edge_at(g, (V2){{at.c[0] + 0.5f * out.c[0], at.c[1] + 0.5f * out.c[1]}}, out, &by_) > PLAIN && fabsf(by_) < 1.8f ? by_ : FLT_MAX;
+                        const float plain = edge_at(g, at, out, &by_);
+                        *e = by_;
+                        AT(sure, to) = withinf(plain / PLAIN - 0.5f, 0.f, 1.f) * withinf(2.6f - fabsf(by_), 0.f, 1.f);
                     }
-                    if (*e < FLT_MAX) { if (side) continue; r.r = -*e; way = out_of(&rim, AT(rim.line, to)); }
+                    trust *= AT(sure, to);
+                    its = -*e;
                 }
-                o.cost += (double)(much * r.r * r.r / (1.f + r.r * r.r / l2));
-                sum += (double)(much * leastf(fabsf(r.r), 0.2f * g->side) / g->side);
-                if (!rows) continue;
                 const uint32_t t = AT(seen.tri, AT(rim.line, to));
-                rest_of(b, &k, t, p, &r);
-                r.metre = see_pixel(&e.at, w, see_far(&e.at, p));
-                slopes(&e, g, p, at, way, &r);
-                PUSH(own, o.rows, r);
+                for (int half = 0; half < 2; half++) {
+                    // What goes from the cut to an edge of the picture's own is counted from that edge already.
+                    Row x = r;
+                    x.w = (half ? trust : 1.f - trust) * r.w;
+                    if (!(x.w > 0.f) || (half && side)) continue;
+                    if (half) { x.r = its; way = out; }
+                    o.cost += (double)(x.w * x.r * x.r / (1.f + x.r * x.r / l2));
+                    sum += (double)(x.w * leastf(fabsf(x.r), 0.2f * g->side) / g->side);
+                    if (!rows) continue;
+                    rest_of(b, &k, t, p, &x);
+                    x.metre = see_pixel(&e.at, w, see_far(&e.at, p));
+                    slopes(&e, g, p, on, way, &x);
+                    PUSH(own, o.rows, x);
+                }
             }
         }
         // ---- the borders within: where one piece ends before another
@@ -247,6 +332,17 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
             if (rows) PUSH(own, o.rows, r);
         }
     }
+    // Nor is it where nobody stands with a camera: below what stands on the ground, on his side, or closer than a lens sees sharp.
+    for (size_t q = 0; q < c->n && !c->shots[q].is->held; q++) {
+        const AimCam *a = &SPOT(s->aim, q);
+        const float off[3] = {(a->tilt - withinf(a->tilt, 0.f, 35.f)) / 20.f, a->roll / 20.f, (a->deep - withinf(a->deep, 0.06f, 0.35f)) / 0.2f};
+        for (int i = 0; i < 3; i++) {
+            Row r = {.shot = (uint8_t)q, .w = (i == 1 ? 0.6f : 0.12f) / (float)c->n, .r = off[i], .dead = true};
+            o.cost += (double)(r.w * r.r * r.r);
+            r.jc[i + 1] = 1.f;
+            if (rows && r.r != 0.f) PUSH(own, o.rows, r);
+        }
+    }
     o.off = (float)sum;
     return o;
 }
@@ -300,8 +396,14 @@ static double downhill(Mem *own, const Case *c, State *s, float loose, int steps
         for (size_t k = 0; k < s->n; k++) { const float by = withinf((float)x[N * c->n + k], -0.25f, 0.25f), lone = s->what[k].kind == SIDE_MOVED ? c->o->reach : 1.f; sound &= isfinite(by); to.by[k] = withinf(s->by[k] + by * (lone < 1.f ? 1.f : lone), -0.6f * lone, 1.2f * lone); }
         if (!sound) break;
         Off_ now = look(own, c, &to, loose, true);
+        if (getenv("JUMP_DUMP") && now.cost > 1.6 * is.cost && steps > 20 && s->n == 1) {
+            FILE *f = fopen(getenv("JUMP_DUMP"), "a");
+            for (int q = 0; q < 2; q++) { const Off_ *l = q ? &now : &is; fprintf(f, "Q %d %d %.4f\n", (int)s->what[0].kind, q, l->cost); for (size_t i = 0; i < l->rows.n; i++) { const Row *r = &l->rows.p[i]; const double v = (double)(r->w * r->r * r->r); if (v > 0.001) fprintf(f, "%c %.4f r %.1f w %.5f at %.3f %.3f %.3f\n", r->dead ? 'd' : r->inner ? 'i' : 'o', v, (double)r->r, (double)r->w, (double)r->at.c[0], (double)r->at.c[1], (double)r->at.c[2]); } }
+            fclose(f);
+        }
+        if (getenv("LM_DUMP") && steps > 20 && s->n) { FILE *f = fopen(getenv("LM_DUMP"), "a"); fprintf(f, "%d/%d kind %d thing %u damp %.5f cost %.4f -> %.4f by %.4f -> %.4f cam %.1f %.1f %.2f\n", i, steps, s->what[0].kind, s->what[0].thing, damp, is.cost, now.cost, (double)s->by[0], (double)to.by[0], (double)to.aim[0].turn, (double)to.aim[0].tilt, (double)to.aim[0].deep); fclose(f); }
         if (now.cost < is.cost) {
-            const bool done = now.cost > is.cost * 0.997;
+            const bool done = now.cost > is.cost * (steps > 9 ? 0.9996 : 0.997);
             *s = to;
             is = now;
             summed(c, s, &is.rows, loose, l);
@@ -348,7 +450,7 @@ static Guesses likely(Mem *own, const Case *c, const State *s, const BesideChang
         double left = kk;
         for (int i = 0; i < n; i++) { left -= ab[i] * x[i]; b -= ab[i] * base[i]; }
         // One that only looks like another way to stand, or like what is changed already, is none.
-        if (!(left > 0.004 * kk)) continue;
+        if (!(left > 0.0004 * kk)) continue;
         const double most__ = w->kind == SIDE_MOVED ? 0.8 * (double)c->o->reach : 0.5, by = within(b / left, -0.8 * most__, most__);
         const double gain = 2. * by * b - by * by * left;
         PUSH(own, out, ((Guess_){q, (float)by, (float)gain / w->price}));
@@ -369,7 +471,7 @@ static void try_some(void *of, size_t from, size_t to) {
 typedef struct { State to; size_t of; double cost; float off; } Tried;
 /// The likely ones made and let run downhill, all a little way, the better ones further, the best to the end. How many are left at `out`, the best first.
 static size_t tried(Mem *own, const Case *c, const State *s, const BesideChanges *all, const BesideRide *rides, const Guesses *few, unsigned threads, Tried *out) {
-    static const struct { size_t left; float loose; int steps; } STEPS[4] = {{TRIED, FAR_LOOSE, 3}, {20, CLOSE_LOOSE, 3}, {8, CLOSE_LOOSE, 5}, {4, CLOSE_LOOSE, 10}};
+    static const struct { size_t left; float loose; int steps; } STEPS[4] = {{TRIED, FAR_LOOSE, 3}, {20, CLOSE_LOOSE, 3}, {8, CLOSE_LOOSE, 5}, {4, CLOSE_LOOSE, 24}};
     size_t n = few->n < TRIED ? few->n : TRIED;
     State *to = mem_grow(own, NULL, &(size_t){0}, TRIED, sizeof *to);
     double cost[TRIED];
@@ -391,6 +493,7 @@ static size_t tried(Mem *own, const Case *c, const State *s, const BesideChanges
 #define WORTH(t) ((t)->cost * (double)AT(*all, (t)->of).price * (1. + 1.5 * most(fabs((double)(t)->to.by[s->n]) / (AT(*all, (t)->of).kind == SIDE_MOVED ? 2. * (double)c->o->reach : 1.) - 0.33, 0.)))
         for (size_t i = 1; i < n; i++) { const Tried x = out[i]; size_t j = i; for (; j && WORTH(&x) < WORTH(&out[j - 1]); j--) out[j] = out[j - 1]; out[j] = x; }
 #undef WORTH
+        if (getenv("TRIED_DUMP")) { FILE *f = fopen(getenv("TRIED_DUMP"), "a"); for (size_t i = 0; i < n; i++) { const BesideChange *w = &AT(*all, out[i].of); BesideFault x = {0}; const V3 ri = v3(1.f, 0.f, 0.f); beside_say(own, c->o, w, out[i].to.by[s->n], &ri, 2.f * c->o->reach, &x); float g0 = 0.f; for (size_t q = 0; q < few->n; q++) if (few->p[q].of == out[i].of) g0 = few->p[q].by; fprintf(f, "round %zu stage %d cost %.3f by0 %.3f cam %.0f %.0f | %s\n", s->n, k, out[i].cost, (double)g0, (double)out[i].to.aim[0].turn, (double)out[i].to.aim[0].tilt, x.text); } fclose(f); }
     }
     return n;
 }
@@ -431,7 +534,25 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
     SIZED(m, g.lab, px.n);
     subject_labs(px.p, px.n, threads, g.lab.p);
     SIZED(m, g.sharp, g.goal.line.n);
-    for (size_t i = 0; i < g.sharp.n; i++) { float by; const uint32_t p = g.goal.line.p[i]; const V2 n = g.goal.way.p[i]; g.sharp.p[i] = withinf(edge_at(&g, (V2){{(float)(p % g.w) + 0.5f + 0.5f * n.c[0], (float)(p / g.w) + 0.5f + 0.5f * n.c[1]}}, n, &by) / PLAIN - 0.3f, 0.02f, 1.f); }
+    SIZED(m, g.fine, g.goal.line.n);
+    Flags line = {0};
+    Floats far = {0};
+    Ids of = {0};
+    SIZED(&own, line, on.n);
+    SIZED(&own, of, on.n);
+    FILL(line, 0);
+    for (size_t i = 0; i < g.sharp.n; i++) {
+        float by = 0.f;
+        const uint32_t p = g.goal.line.p[i];
+        const V2 n = g.goal.way.p[i];
+        const float plain = edge_at(&g, (V2){{(float)(p % g.w) + 0.5f + 0.5f * n.c[0], (float)(p / g.w) + 0.5f + 0.5f * n.c[1]}}, n, &by);
+        g.sharp.p[i] = withinf(plain / PLAIN - 0.3f, 0.02f, 1.f);
+        g.fine.p[i] = 0.5f + (plain > PLAIN && fabsf(by) < 1.6f ? by : 0.f);
+        AT(line, p) = 1;
+        AT(of, p) = (uint32_t)i;
+    }
+    subject_far(m, line.p, g.w, g.h, threads, &far, &g.near);
+    for (size_t i = 0; i < g.near.n; i++) if (g.near.p[i] != UINT32_MAX) g.near.p[i] = AT(of, g.near.p[i]);
     size_t b[4] = {g.w, g.h, 0, 0};
     for (size_t i = 0; i < on.n; i++) if (on.p[i]) { const size_t x = i % g.w, y = i / g.w; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x + 1 > b[2]) b[2] = x + 1; if (y + 1 > b[3]) b[3] = y + 1; }
     g.side = b[2] > b[0] ? (float)(b[2] - b[0] > b[3] - b[1] ? b[2] - b[0] : b[3] - b[1]) : 1.f;
@@ -550,6 +671,14 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
 }
 
 // ---- the whole of it from one stand
+/// Whether a change is one to speak of: it is large enough to be seen, what it moves was off by more than a cut is and is not any more, or, where the camera made up for most of it,
+/// all of it lies plainly better.
+static bool enough(const BesideModel *o, const BesideChange *w, float by, double cost, double before, float was, float is) {
+    const float size = fabsf(by), least_ = w->kind == SIDE_MOVED ? 0.008f * o->reach : w->kind == SIDE_TURNED ? 0.025f : w->kind == SIDE_BENT ? 0.01f : w->kind == SIDE_SLID ? 0.015f : 0.025f;
+    const double now = cost * (double)w->price * (size > 0.5f && w->kind != SIDE_MOVED ? 1.5 : 1.);
+    if (size < least_ || now > 0.88 * before) return false;
+    return (was > 1.7f && is < 0.75f * was) || (before - now > 0.12 && now < 0.72 * before && is < 0.9f * was);
+}
 typedef struct { State s; double cost, worth; float off; Flags seen; V3 right[SHOTS]; } Solved;
 static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s, unsigned threads) {
     Solved out = {0};
@@ -565,7 +694,7 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
     BesideRide *rides = mem_grow(m, NULL, &(size_t){0}, all.n + 1, sizeof *rides);
     for (size_t i = 0; i < all.n; i++) rides[i] = beside_ride(m, o, &all.p[i]);
     float off = 0.f;
-    double cost = downhill(&own, &c, &s, CLOSE_LOOSE, 8, &off);
+    double cost = downhill(&own, &c, &s, CLOSE_LOOSE, 16, &off);
     for (int round_ = 0; round_ < CHANGES; round_++) {
         Mem step;
         mem_open(&step);
@@ -587,7 +716,7 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
             const BesideChange *w = &all.p[best[i].of];
             float k;
             const float was = off_there(&c, &s, w, &rides[best[i].of], &k), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k);
-            if (!i) on = best->cost * (double)w->price * (fabsf(best->to.by[s.n]) > 0.5f && w->kind != SIDE_MOVED ? 1.5 : 1.) < 0.88 * cost && was > 1.7f && is < 0.7f * was && k > 8.f;
+            if (!i) on = enough(o, w, best->to.by[s.n], best->cost, cost, was, is) && k > 8.f;
             if (loud) { BesideFault f = {0}; beside_say(&step, o, w, best[i].to.by[s.n], out.right, 2.f * o->reach, &f); fprintf(loud, "%d%s [%.0f %.0f %.2f] cost %.3f -> %.3f there %.2f -> %.2f (%.0f) off %.4f | %s\n", round_, on && !i ? "*" : " ", (double)s.aim[0].turn, (double)s.aim[0].tilt, (double)s.aim[0].deep, cost, best[i].cost, (double)was, (double)is, (double)k, (double)best[i].off, f.text); }
         }
         if (loud) fclose(loud);
@@ -595,14 +724,22 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
         mem_close(&step);
         if (!on) break;
     }
+    if (getenv("NOISE_DUMP")) for (int q = 0; q < 10; q++) {
+        State t = s; t.aim[0].turn += 0.02f * (float)q;
+        Mem x; mem_open(&x);
+        const Off_ l = look(&x, &c, &t, CLOSE_LOOSE, true);
+        FILE *f = fopen(getenv("NOISE_DUMP"), "a"); fprintf(f, "Q %zu %d %.4f\n", s.n, q, l.cost);
+        for (size_t i = 0; i < l.rows.n; i++) { const Row *r = &l.rows.p[i]; const double v = (double)(r->w * r->r * r->r); if (v > 0.002) fprintf(f, "%c %.4f r %.1f w %.5f at %.3f %.3f %.3f\n", r->dead ? 'd' : r->inner ? 'i' : 'o', v, (double)r->r, (double)r->w, (double)r->at.c[0], (double)r->at.c[1], (double)r->at.c[2]); }
+        fclose(f); mem_close(&x);
+    }
     // Each asked once more whether it is needed, now that all are there.
-    if (s.n) cost = downhill(&own, &c, &s, CLOSE_LOOSE, 10, &off);
+    if (s.n) cost = downhill(&own, &c, &s, CLOSE_LOOSE, 24, &off);
     for (size_t k = s.n; s.n > 1 && k-- > 0;) {
         State less = s;
         less.n--;
         for (size_t i = k; i < less.n; i++) { less.what[i] = less.what[i + 1]; less.ride[i] = less.ride[i + 1]; less.by[i] = less.by[i + 1]; }
         float o_;
-        const double without = downhill(&own, &c, &less, CLOSE_LOOSE, 8, &o_);
+        const double without = downhill(&own, &c, &less, CLOSE_LOOSE, 16, &o_);
         if (cost > 0.88 * without) { s = less; cost = without; off = o_; }
     }
     out.s = s; out.cost = cost; out.off = off;

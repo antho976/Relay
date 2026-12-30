@@ -141,6 +141,26 @@ static void run_of(const V3 *p, size_t n, BesidePiece *o, BesideRun *r) {
         }
     }
     r->knot[r->knots++] = 1.f;
+    // And between two of those wherever it goes least straight from one to the other.
+    while (!o->rod && r->knots < BESIDE_KNOTS) {
+        size_t in = 0;
+        float most_ = 0.06f * wide_, at = 0.f;
+        for (size_t k = 0; k + 1 < r->knots; k++) {
+            const float a = r->knot[k], b = r->knot[k + 1];
+            const float from = r->out[place((double)(a * (float)(S - 1) + 0.5f))], to = r->out[place((double)(b * (float)(S - 1) + 0.5f))];
+            for (int s = 0; s < S; s++) {
+                const float t = (float)s / (float)(S - 1);
+                if (t < a + 0.11f || t > b - 0.11f) continue;
+                const float off = fabsf(r->out[s] - (from + (to - from) * (t - a) / (b - a)));
+                if (off > most_) { most_ = off; at = t; in = k + 1; }
+            }
+        }
+        if (!in) break;
+        for (size_t k = r->knots; k > in; k--) { r->knot[k] = r->knot[k - 1]; r->turn[k] = r->turn[k - 1]; }
+        r->knot[in] = at;
+        r->turn[in] = 0;
+        r->knots++;
+    }
 }
 
 // ---- names
@@ -234,6 +254,26 @@ static void touching(Mem *m, Mem *own, const Tri3s *tris, const V3s *spots, Besi
     for (size_t i = 0; i < o->touch.n; i++) for (int k = 0; k < 2; k++) { BesidePiece *p = &AT(o->pieces, k ? o->touch.p[i].b : o->touch.p[i].a); const float t = along(p, o->touch.p[i].at); p->low |= t < 0.2f; p->high |= t > 0.8f; }
 }
 
+/// Every edge once, with what is on both sides of it.
+static Ids seams_of(Mem *m, Mem *own, const Ids *corners, size_t points) {
+    Ids out = {0}, first = {0}, next = {0};
+    SIZED(own, first, points);
+    FILL(first, UINT32_MAX);
+    for (size_t i = 0; i < corners->n; i++) {
+        const size_t t = i / 3;
+        const uint32_t a = corners->p[i], b = AT(*corners, t * 3 + (i + 1) % 3), lo = a < b ? a : b, hi = a < b ? b : a;
+        uint32_t e = AT(first, lo);
+        while (e != UINT32_MAX && (AT(out, e * 4 + 1) != hi || AT(out, e * 4 + 3) != UINT32_MAX)) e = AT(next, e);
+        if (e != UINT32_MAX) { out.p[e * 4 + 3] = (uint32_t)t; continue; }
+        PUSH(own, next, first.p[lo]);
+        first.p[lo] = (uint32_t)(out.n / 4);
+        PUSH(m, out, lo);
+        PUSH(m, out, hi);
+        PUSH(m, out, (uint32_t)t);
+        PUSH(m, out, UINT32_MAX);
+    }
+    return out;
+}
 BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned threads) {
     BesideModel o = {.reach = 1.f};
     Mem own;
@@ -325,6 +365,7 @@ BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned thread
         PUSH(m, o.from, tris.p[t]);
     }
     for (size_t i = 0; i < n; i++) o.way.p[i] = unit(o.way.p[i]);
+    o.edges = seams_of(m, &own, &o.mesh.corners, n);
     // ---- how each lies
     Tri3s *list = mem_grow(&own, NULL, &(size_t){0}, o.pieces.n + 1, sizeof *list);
     V3s *spots = mem_grow(&own, NULL, &(size_t){0}, o.pieces.n + 1, sizeof *spots);

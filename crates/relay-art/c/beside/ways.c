@@ -3,11 +3,16 @@
 
 static float along(const BesidePiece *p, V3 at) { return withinf(dot(sub(at, p->mid), p->ax[0]) / (2.f * p->half[0]) + 0.5f, 0.f, 1.f); }
 static bool slim(const BesidePiece *p) { return p->half[0] > 3.f * mostf(p->half[1], p->half[2]); }
-/// One where it is, none at the ones beside it.
+/// One where it is, none at the ones beside it. An end, or where it is widest, takes with it all up to the next such; a place between goes by itself.
 static float hat(const BesideRun *r, size_t k, float t) {
     const float at = SPOT(r->knot, k);
-    if (t <= at) return k ? withinf((t - r->knot[k - 1]) / mostf(at - r->knot[k - 1], 1e-6f), 0.f, 1.f) : 1.f;
-    return k + 1 < r->knots ? withinf((SPOT(r->knot, k + 1) - t) / mostf(r->knot[k + 1] - at, 1e-6f), 0.f, 1.f) : 1.f;
+#define PLAIN_(i) ((i) == 0 || (i) + 1 == r->knots || SPOT(r->turn, i))
+    size_t a = k, b = k;
+    if (a) do a--; while (PLAIN_(k) && !PLAIN_(a));
+    if (b + 1 < r->knots) do b++; while (PLAIN_(k) && !PLAIN_(b));
+#undef PLAIN_
+    if (t <= at) return k ? withinf((t - SPOT(r->knot, a)) / mostf(at - r->knot[a], 1e-6f), 0.f, 1.f) : 1.f;
+    return b > k ? withinf((SPOT(r->knot, b) - t) / mostf(r->knot[b] - at, 1e-6f), 0.f, 1.f) : 1.f;
 }
 static V3 middle(const BesidePiece *p, const BesideRun *r, float t) {
     const float s = t * (float)(BESIDE_SLICES - 1);
@@ -119,7 +124,7 @@ BesideChanges beside_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n
         if (lone) continue;
         if (!p->rod && r->knots >= 2 && !t->many) for (size_t k = 0; k < r->knots; k++) ADD_(r->knots > 2 ? 1.05f : 1.12f, .kind = SIDE_KNOT, .knot = (uint8_t)k);
         if (z[0] && !t->many) {
-            for (size_t k = 1; k + 1 < r->knots; k++) ADD_(1.04f, .kind = SIDE_SLID, .at = SPOT(r->knot, k), .knot = (uint8_t)k);
+            for (size_t k = 1; k + 1 < r->knots; k++) if (SPOT(r->turn, k)) ADD_(1.04f, .kind = SIDE_SLID, .at = SPOT(r->knot, k), .knot = (uint8_t)k);
             if (r->bend > 0.f) ADD_(1.f, .kind = SIDE_SLID, .at = r->bend, .knot = BESIDE_KNOTS);
         }
         if (!it) for (int k = 0; k < 3; k++) if (SEEN(WORLD[k])) ADD_(k == 2 ? 1.02f : 1.04f, .kind = SIDE_MOVED, .way = WORLD[k]);
@@ -193,7 +198,8 @@ void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
         const int8_t turn = SPOT(r->turn, c->knot);
         const size_t s = place((double)(at * (float)(BESIDE_SLICES - 1) + 0.5f));
         long_ = 2.f * SPOT(r->out, s);
-        const char *where = turn > 0 ? "at its widest" : turn < 0 ? "at its narrowest" : up ? (at < 0.5f ? "at its foot" : "at its top") : ask_say(m, "at its end [%.3g, %.3g, %.3g]", (double)middle(p, r, at).c[0], (double)middle(p, r, at).c[1], (double)middle(p, r, at).c[2]);
+        const bool end = c->knot == 0 || c->knot + 1u == r->knots;
+        const char *where = !turn && !end ? ask_say(m, "%.0f%% %s", (double)(at * 100.f), up ? "up" : "along it") : turn > 0 ? "at its widest" : turn < 0 ? "at its narrowest" : up ? (at < 0.5f ? "at its foot" : "at its top") : ask_say(m, "at its end [%.3g, %.3g, %.3g]", (double)middle(p, r, at).c[0], (double)middle(p, r, at).c[1], (double)middle(p, r, at).c[2]);
         KEY(ask_say(m, "at %zu", s));
         TEXT("%s is %d%% too %s %s%s: %s, the photo %s", name, pct, WIDE[much], where, turn ? ask_say(m, " (%.0f%% %s)", (double)(at * 100.f), up ? "up" : "along") : "", THERE);
         return;
