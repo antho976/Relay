@@ -536,6 +536,16 @@ static Shape start_of(Mem *m, int which) {
     for (size_t i = 0; i < sizeof WALL / sizeof *WALL; i++) PUSH(m, s.lathe.prof, (D2){{WALL[i][0], WALL[i][1]}});
     return s;
 }
+/// How many edges the skin is folded back on itself at.
+static size_t folds_of(Mem *m, const Mesh *of) {
+    const Mesh t = mesh_triangulate(m, of);
+    const EdgeMap e = edges_of(m, &t, 2);
+    V3s n = {0};
+    for (size_t f = 0; f < faces_of(&t); f++) { const uint32_t *c = &t.corners.p[f * 3]; const V3 a = AT(t.at, c[0]); PUSH(m, n, unit(cross(sub(AT(t.at, c[1]), a), sub(AT(t.at, c[2]), a)))); }
+    size_t many = 0;
+    for (size_t i = 0; i < e.ends.n; i++) { uint32_t two[2]; if (edge_twins(&e, i, two) && dot(AT(n, two[0]), AT(n, two[1])) < -.7f) many++; }
+    return many;
+}
 static int brushes(void) {
     static const char *const NAME[] = {"build", "layer", "inflate", "crease", "pinch", "flat", "trim", "smooth", "polish", "move", "hook", "twist", "stamp"}, *const ON[] = {"ball", "box", "pot"};
     static const int A_FIELD = 0;
@@ -556,10 +566,11 @@ static int brushes(void) {
         if (is == SCULPT_STAMP) b.relief = (const struct Field *)&A_FIELD;
         if (how == 4) { b.where = (const struct Field *)&A_FIELD; b.mark = "it"; }
         // A dab, a line, lines side by side, one that is mirrored, all with a mask, strewn, over all.
-        const V3 a = v3(.02f, -.21f, y), c = v3(.09f, -.21f, y + .07f), out = v3(.03f, -.33f, y + .05f);
+        const float aside = how == 3 && (places || is == SCULPT_TWIST) ? .1f : .02f;
+        const V3 a = v3(aside, -.2f, y), c = v3(aside + .07f, -.2f, y + .07f), out = v3(aside + .01f, -.33f, y + .05f);
         if (places) { const V3 two[] = {a, out}; line_of(&m, &b, two, 2); if (is == SCULPT_HOOK) b.r[1] = .02f; }
         else if (how < 5) { const V3 two[] = {a, c}; line_of(&m, &b, two, how ? 2 : 1); }
-        if (how == 2) { const V3 two[] = {v3(-.04f, -.21f, y), places ? v3(-.06f, -.3f, y + .05f) : v3(.03f, -.21f, y + .09f)}; line_of(&m, &b, two, 2); }
+        if (how == 2) { const V3 two[] = {places || is == SCULPT_TWIST ? v3(-.13f, -.19f, y) : v3(-.04f, -.21f, y), places ? v3(-.17f, -.27f, y + .05f) : is == SCULPT_TWIST ? v3(-.13f, -.19f, y + .09f) : v3(.03f, -.21f, y + .09f)}; line_of(&m, &b, two, 2); }
         if (how == 3) { b.mirror = true; b.mirror_way = v3(1.f, 0.f, 0.f); }
         if (how == 5) { b.n = 6; b.r[0] = b.r[1] = .04f; if (raises && is != SCULPT_CREASE) b.by *= .6f; }
         // Finer than this it is only slower.
@@ -580,6 +591,9 @@ static int brushes(void) {
         if (!wrong && how < 6 && which < 2 && !(fabs(grew) < .5)) wrong = "far too large or small";
         // A wall pushed in goes along on its other side: it is as thick as it was.
         if (!wrong && how < 4 && which == 2 && in && is <= SCULPT_CREASE && !(fabs(grew) < .05)) wrong = "not as thick as it was";
+        const size_t folds = wrong ? 0 : folds_of(&m, &one);
+        // A sharp crease's sides may meet, and flat dabs that lie across one another leave a few.
+        if (!wrong && folds > (is == SCULPT_CREASE ? 4 : (size_t)r.tris / 4000)) { printf("%zu of %zu ", folds, (size_t)r.tris); wrong = "folded"; }
         if (!wrong && how == 6 && is >= SCULPT_SMOOTH && !(fabs(grew) < (which == 2 ? .35 : .15))) wrong = "far too large or small";
         if (!wrong && places && how != 4) {
             float near_ = 1e9f;

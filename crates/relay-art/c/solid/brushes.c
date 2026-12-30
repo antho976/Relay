@@ -31,6 +31,7 @@ typedef struct {
     Ids each;                               // where the edges of each near point begin, as `edges_near` last laid them
     Flags open;                             // and whether not all of its triangles are among `near`: such a point stays
     bool dead;                              // some triangles are none any more
+    Flags thin;                             // of the net's points as they were before it moved: an edge as thin as a knife's is there, and no fold
     size_t most;                            // near triangles it may come to while it is moved; 0: any number
     size_t other;                           // from which sample on it is the other side of the mirror
 } Hand;
@@ -796,15 +797,32 @@ static void going(void *of, size_t from, size_t to) {
     Hand *h = of;
     for (size_t i = from; i < to; i++) { const uint32_t v = h->points.p[i]; h->n->p.p[v] = add(h->n->p.p[v], h->go.p[v]); }
 }
+/// Where two faces lie back to back at an edge: a blade's, if it was so before; else the skin is folded.
+static bool back_to_back(const Hand *h, Keyeds e, size_t i) {
+    return pair(h, e, i) && dot(unit(raw(h, tri(h, h->near.p[e.p[i].v / 3]))), unit(raw(h, tri(h, h->near.p[e.p[i + 1].v / 3])))) < -0.5f;
+}
+static void thin_now(Hand *h) {
+    Mem m;
+    mem_open(&m);
+    const Keyeds e = edges_near(h, &m);
+    h->thin = flags(&h->own, h->n->p.n);
+    for (size_t i = 0; i < e.n; i++) if (back_to_back(h, e, i)) for (int k = 0; k < 3; k++) h->thin.p[corner(h, e.p[i].v / 3 * 3 + (uint32_t)k)] = h->thin.p[corner(h, e.p[i + 1].v / 3 * 3 + (uint32_t)k)] = 1;
+    mem_close(&m);
+}
 /// Faces that came to look the other way than all round them: their points go where their neighbours are.
 static void righted(Hand *h) {
-    for (int go = 0; go < 10; go++) {
+    for (int go = 0; go < 24; go++) {
         Mem m;
         mem_open(&m);
-        (void)edges_near(h, &m);
+        const Keyeds e = edges_near(h, &m);
         const V3s n = faced(h, &m, NULL);
         Flags bad = flags(&m, h->points.n);
         bool any = false;
+        // The sides of a crease may come to lie back to back.
+        for (size_t i = 0; h->b->is != SCULPT_CREASE && i < e.n; i++) if (back_to_back(h, e, i)) for (uint32_t k = 0; k < 6; k++) {
+            const uint32_t v = corner(h, e.p[i + k / 3].v / 3 * 3 + k % 3), s = AT(h->slot, v);
+            if (!h->open.p[s] && !(v < h->thin.n && h->thin.p[v])) { bad.p[s] = 1; any = true; }
+        }
         for (size_t i = 0; i < h->near.n; i++) {
             const Tri t = tri(h, h->near.p[i]);
             const V3 w = unit(raw(h, t));
@@ -1257,6 +1275,11 @@ static Why hooked(Hand *h, Mem *m, Felts f, const V3 *line, size_t n) {
         SIZED(&own, soft, h->points.n);
         for (size_t i = 0; i < soft.n; i++) soft.p[i] = (Felt){.w = withinf(h->much.p[h->points.p[i]] * 2.f, 0.f, 1.f)};
         evened(h, &own, soft, nn, 3, 0.5f, true);
+        // Its end is a ball's, as thick as it is to be there, about a place so far behind the tip.
+        const float blunt = mostf(r0 + (r1 - r0) * s / all, r0 * 0.04f), back = mostf(s - blunt, 0.f);
+        size_t b_at = 0;
+        while (b_at + 2 < way.n && far.p[b_at + 1] < back) b_at++;
+        const V3 heart = lerp(way.p[b_at], way.p[b_at + 1], withinf((back - far.p[b_at]) / mostf(far.p[b_at + 1] - far.p[b_at], 1e-12f), 0.f, 1.f));
         for (size_t i = 0; i < h->points.n; i++) {
             const uint32_t v = h->points.p[i];
             if (h->much.p[v] <= 0.02f) continue;
@@ -1270,8 +1293,10 @@ static Why hooked(Hand *h, Mem *m, Felts f, const V3 *line, size_t n) {
                 const float o = len(sub(p, q));
                 if (o < best) { best = o; c = q; on = far.p[k] + sqrtf(l) * t; }
             }
-            // Free of the skin it stands on it is all the way's; its end is round, or runs out where that is thin.
-            const float full = r0 + (r1 - r0) * on / all, left = s - on, blunt = mostf(r0 + (r1 - r0) * s / all, r0 * 0.04f), x = withinf(1.f - left / blunt, 0.f, 1.f), want = full * sqrtf(1.f - x * x), blend = grid_smoothstep(r0 * 0.1f, r0 * 0.7f, on);
+            // Free of the skin it stands on it is all the way's.
+            const bool cap_ = s - on < blunt && s > blunt;
+            if (cap_) c = heart;
+            const float want = cap_ ? blunt : r0 + (r1 - r0) * on / all, blend = grid_smoothstep(r0 * 0.1f, r0 * 0.7f, on);
             const float now = len(sub(p, c));
             if (blend <= 0.f || now < 1e-9f) continue;
             h->n->p.p[v] = add(c, mul(sub(p, c), (now + (want - now) * 0.7f * blend) / now));
@@ -1279,6 +1304,15 @@ static Why hooked(Hand *h, Mem *m, Felts f, const V3 *line, size_t n) {
         mem_close(&own);
     }
     all_again(h, &done);
+    Mem last;
+    mem_open(&last);
+    (void)edges_near(h, &last);
+    const V3s out = faced(h, &last, NULL);
+    Felts horn = {0};
+    SIZED(&last, horn, h->points.n);
+    for (size_t i = 0; i < horn.n; i++) horn.p[i] = (Felt){.w = withinf(h->much.p[h->points.p[i]] * 2.f, 0.f, 1.f)};
+    evened(h, &last, horn, out, 6, 0.5f, true);
+    mem_close(&last);
     righted(h);
     // Its root runs out into the skin.
     Mem own;
@@ -1291,6 +1325,7 @@ static Why hooked(Hand *h, Mem *m, Felts f, const V3 *line, size_t n) {
     mem_close(&own);
     turn_over(h, 2);
     drawn_in(h);
+    righted(h);
     return NULL;
 }
 
@@ -1417,15 +1452,20 @@ static void along_edges(Hand *h) {
     const Keyeds e = edges_near(h, &m);
     h->edge = h->reach * 0.5f;
     bool coarse = false;
+    Flags ends = flags(&m, h->points.n);
     for (size_t i = 0; i < e.n; i++) {
         if (!pair(h, e, i)) continue;
         const uint32_t a = (uint32_t)(e.p[i].key >> 32), b = (uint32_t)e.p[i].key;
         if (dot(unit(raw(h, tri(h, h->near.p[e.p[i].v / 3]))), unit(raw(h, tri(h, h->near.p[e.p[i + 1].v / 3])))) > 0.97f) continue;
-        coarse = coarse || len(sub(at_point(h, a), at_point(h, b))) > h->edge * 1.3f;
+        ends.p[AT(h->slot, a)] = ends.p[AT(h->slot, b)] = 1;
         const uint32_t k = (uint32_t)h->samples.n;
         sample(h, at_point(h, a), v3(0.f, 0.f, 0.f), h->reach, 1.f, 0.f);
         sample(h, at_point(h, b), v3(0.f, 0.f, 0.f), h->reach, 1.f, 0.f);
         PUSH(&h->own, h->segs, (Edge){{k, k + 1}});
+    }
+    for (size_t i = 0; i < e.n && !coarse; i++) {
+        const uint32_t a = (uint32_t)(e.p[i].key >> 32), b = (uint32_t)e.p[i].key;
+        coarse = (ends.p[AT(h->slot, a)] || ends.p[AT(h->slot, b)]) && len(sub(at_point(h, a), at_point(h, b))) > h->edge * 1.3f;
     }
     mem_close(&m);
     if (!coarse) { h->segs.n = h->samples.n = 0; return; }
@@ -1448,6 +1488,7 @@ static Why stroked(Hand *h, const Lines *l) {
         bad = felt(h, &m, false, true, &n, &f);
         if (!bad) ways_of(h, n, f);
     }
+    thin_now(h);
     const bool turns = b->is == SCULPT_TWIST, raises = b->is <= SCULPT_CREASE || b->is == SCULPT_STAMP, wall = b->is == SCULPT_STAMP || b->fall > 0.5f || b->fall < -1.5f;
     // What is thrown about on rough skin, each point its own way, would be cut finer without end.
     const size_t most_ = h->near.n * 5 + 4000;
