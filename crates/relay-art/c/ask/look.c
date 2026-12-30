@@ -180,12 +180,60 @@ static const Picture *unpacked(Reading *r, const char *name, const LookImage *fi
     PUSH(r->k->m, *seen, new_);
     return p;
 }
-static MatLaid laid(Reading *r, const char *name, const Json *t) {
-    uint64_t i, at;
-    if (!json_u64(json_get(t, "index"), &i)) return (MatLaid){0};
+/// Which picture of the file a texture is; false: none.
+static bool source_of(const Reading *r, const Json *t, uint64_t *at) {
+    uint64_t i;
+    if (!json_u64(json_get(t, "index"), &i)) return false;
     const Json *tex = json_at(r->look->textures, i);
-    if (!json_u64(json_get(tex, "source"), &at) && !json_u64(json_get(json_get(json_get(tex, "extensions"), "EXT_texture_webp"), "source"), &at)) return (MatLaid){0};
-    if (at >= r->had.n) return (MatLaid){0};
+    return (json_u64(json_get(tex, "source"), at) || json_u64(json_get(json_get(json_get(tex, "extensions"), "EXT_texture_webp"), "source"), at)) && *at < r->had.n;
+}
+LIST(uint64_t, Wheres);
+typedef struct { const Reading *r; Wheres at; struct Ahead { LookSeen as; Picture is; bool ok; } *of; } Ahead;
+static void ahead_some(void *of, size_t from, size_t to) {
+    const Ahead *w = of;
+    for (size_t i = from; i < to; i++) {
+        const LookImage *file = &AT(w->r->look->images, AT(w->at, i));
+        const char *why;
+        w->of[i].ok = look_picture(w->r->k->m, file->p, file->n, &w->of[i].is, &why);
+    }
+}
+/// The pictures a file's materials wear, side by side before they are asked for one after another: unpacking them was half of a close look. What will not be read is told of where it is worn.
+static void ahead(Reading *r, size_t n) {
+    static const char *const WORN[4] = {"baseColorTexture", "metallicRoughnessTexture", "normalTexture", "emissiveTexture"};
+    Ahead w = {.r = r};
+    Mem *m = r->k->m;
+    uint64_t at;
+    size_t cap = 0;
+    for (size_t i = 0; i < n; i++) for (int k = 0; k < 4; k++) {
+        const Json *of = json_at(r->look->materials, i);
+        if (!source_of(r, json_get(k < 2 ? json_get(of, "pbrMetallicRoughness") : of, WORN[k]), &at)) continue;
+        bool had = false;
+        for (size_t j = 0; j < w.at.n; j++) had |= w.at.p[j] == at;
+        if (!had) PUSH(m, w.at, at);
+    }
+    if (w.at.n < 2 || r->k->threads < 2) return;
+    w.of = mem_grow(m, NULL, &cap, w.at.n, sizeof *w.of);
+    size_t kept = 0;
+    for (size_t i = 0; i < w.at.n; i++) {
+        LookSeen as = {0};
+        blake3_hasher h;
+        const LookImage *file = &AT(r->look->images, w.at.p[i]);
+        blake3_hasher_init(&h);
+        blake3_hasher_update(&h, file->p, file->n);
+        blake3_hasher_finalize(&h, as.key, sizeof as.key);
+        bool had = false;
+        for (size_t j = 0; j < r->k->seen->n; j++) had |= !memcmp(r->k->seen->p[j].key, as.key, sizeof as.key);
+        for (size_t j = 0; j < kept; j++) had |= !memcmp(w.of[j].as.key, as.key, sizeof as.key);
+        if (had) continue;
+        w.of[kept] = (struct Ahead){.as = as};
+        w.at.p[kept++] = w.at.p[i];
+    }
+    share(kept, 1, r->k->threads, ahead_some, &w);
+    for (size_t i = 0; i < kept; i++) if (w.of[i].ok) { w.of[i].as.is = &w.of[i].is; PUSH(m, *r->k->seen, w.of[i].as); }
+}
+static MatLaid laid(Reading *r, const char *name, const Json *t) {
+    uint64_t at;
+    if (!source_of(r, t, &at)) return (MatLaid){0};
     if (!r->had.p[at].is && !(r->had.p[at].is = unpacked(r, name, &AT(r->look->images, at)))) return (MatLaid){0};
     const Json *x = json_get(json_get(t, "extensions"), "KHR_texture_transform"), *by = json_get(x, "scale"), *to = json_get(x, "offset");
     float turn = num(json_get(x, "rotation"), 0.f), s = sinf(turn), c = cosf(turn);
@@ -301,6 +349,7 @@ LookMats look_of(const LookKit *k, const Look *look, const char *const *names, s
     FILL(r.had, ((Unpacked){NULL}));
     bool skin = false;
     for (size_t i = 0; i < n; i++) skin |= !strcmp(names[i], "Skin");
+    ahead(&r, n);
     for (size_t i = 0; i < n; i++) {
         const Json *m = json_at(l.materials, i);
         LookMat o = {.guessed = only_a_name(m)};
