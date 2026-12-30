@@ -550,6 +550,18 @@ static bool skins(void *of, const CrowdMet *m) {
     Tri3 t = scene_corners_of(w->s, m, w->when);
     return dot(raw_way(&t), w->d) > 0.f;
 }
+/// The triangles round a place, as far as `need` from it and more. A pixel's next path goes in next to where its last one did: they are looked for once in hundreds of times.
+static const Cove *round_about(const RenderScene *s, V3 at, float need) {
+    static _Thread_local struct { uint64_t of; float full; Cove is; } last;
+    const float off_ = len(sub(at, last.is.mid));
+    if (last.of == s->id && (last.is.reach > 0.f ? off_ + need * .6f <= last.is.reach : off_ < last.full)) return &last.is;
+    last.of = s->id; last.full = 0.f;
+    scene_cove(s, at, need * 2.f, &last.is);
+    if (!(last.is.reach > 0.f)) scene_cove(s, at, need, &last.is);
+    // Too much lies there: it is not tried again right beside it.
+    if (!(last.is.reach > 0.f)) last.full = need * .25f;
+    return &last.is;
+}
 /// Light under a surface: it goes in, is thrown about by what is there, and comes out somewhere near. How far it goes and how much is
 /// left are made so that an even light gives back `color` (Kulla and Conty 2017).
 static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, Sampler *r, Out *out) {
@@ -567,6 +579,7 @@ static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, S
     V3 o = off(p->at, mul(p->ng, -1.f));
     // How many more sheets of its own it is under than the one it came by.
     uint32_t more = 0;
+    const Cove *nook = round_about(s, o, 5.f * mostf(mostf(far[0], far[1]), far[2]));
     for (int step = 0; step < 96; step++) {
         V2 u = draw_two(r);
         // One colour chooses how far; the others are weighed against it.
@@ -578,7 +591,7 @@ static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, S
         // Out through its own skin, or from inside through that of another stuff light goes about in: a head and the body it sits on are
         // one flesh, and no line is where they meet.
         CrowdMet h; Skin w = {s, d, r->when, p->mat};
-        bool met = scene_first(s, o, d, t, r->when, skins, &w, &h);
+        bool met = scene_first_in(s, nook, o, d, t, r->when, skins, &w, &h);
         float gone = met ? h.t : t;
         for (int i = 0; i < 3; i++) e[i] = expf(-gone / far[i]);
         if (met) {

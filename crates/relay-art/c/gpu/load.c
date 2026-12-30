@@ -134,7 +134,7 @@ static bool closed(Loading *w, const Shape *a, size_t k, const Laid *pos, const 
     float reach = 0.f;
     for (size_t i = 0; i < a->t->mesh->corners.n; i++) { V3 p = xf_point(&a->xf, AT(a->t->mesh->at, a->t->mesh->corners.p[i])); for (int c = 0; c < 3; c++) reach = mostf(reach, fabsf(p.c[c])); }
     for (size_t f = 0; f < a->faces; f++) { Tri3 t = corners(a, f); if (twice(&t) > 0.f) { PUSH(w->m, tris, t); PUSH(w->m, own, mat_of(a, f) == k); } }
-    yes = scene_closes(w->m, tris.p, own.p, tris.n, reach);
+    yes = scene_closes(w->m, tris.p, own.p, tris.n, reach, 1);
     gpu_know(w->c, &key, yes);
     return yes;
 }

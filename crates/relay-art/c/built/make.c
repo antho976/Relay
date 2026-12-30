@@ -202,7 +202,32 @@ bool built_draft(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, co
     *wrong = (MakeWrong){0};
     make_needs(&needs, t, t->threads);
     Why why = make_files(m, root, &r->recipe->files, &needs.files, &at);
+    // One that took long, land or a tree, is kept for the next look from another side; a close-up is of its own place each time.
+    const bool keeps = !why && !close && t->shelf.dir;
+    const double begun = make_now();
+    ShelfKey key = {{0}};
+    Built form = {.name = "form"};
+    Bytes there;
+    Mem own;
+    mem_open(&own);
+    if (keeps) {
+        built_key(&own, a, &needs.files, key.b);
+        key = shelf_key_with(&key, &look, sizeof look);
+        if (shelf_get(&own, &t->shelf, "form", &key, &there) && built_back(m, there.p, there.n, &(RStuffs){0}, t->threads, &form)) {
+            *out = form.mesh; *mats = form.mats;
+            mem_close(&own);
+            make_needs_done(&needs);
+            return true;
+        }
+    }
     if (!why) { make_cloths(&needs, &r->said); why = make_draft(m, a, &needs, look, close, out, mats, &at); }
+    if (!why && keeps && (make_now() - begun) * 1e3 >= t->shelf.worth) {
+        Bytes b = {0};
+        form = (Built){.name = "form", .mesh = *out, .mats = *mats};
+        built_write(&own, &b, &form);
+        if (b.n <= SHELF_MOST) shelf_put(&t->shelf, "form", &key, &b);
+    }
+    mem_close(&own);
     if (why) told(m, wrong, at, why);
     make_needs_done(&needs);
     return !why;

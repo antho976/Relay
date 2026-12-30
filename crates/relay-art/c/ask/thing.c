@@ -70,7 +70,7 @@ static Xf ours(const Xf *a) {
 /// `mem`: all of it lies there, and goes as soon as the model has it; NULL from then on.
 typedef struct { size_t node; Mem *mem; V3s at; Ids corners, mat; V3s normal; V2s uv; Rgbas color; } Piece;
 LIST(Piece, Pieces);
-typedef struct { Mem *m, *own; const Json *doc; const uint8_t *bin; size_t n; const char *why; Pieces pieces; } File;
+typedef struct { Mem *m, *own; const Json *doc; const uint8_t *bin; size_t n; const char *why; Pieces pieces; unsigned threads; } File;
 static bool no(File *f, const char *why) { if (!f->why) f->why = why; return false; }
 static const Json *list_of(const File *f, const char *key) { return json_get(f->doc, key); }
 static size_t many(const Json *l) { return l->kind == JSON_LIST ? l->n : 0; }
@@ -92,6 +92,8 @@ static bool numbers(File *f, const uint8_t *b, size_t n, uint64_t kind, bool nor
     uint64_t last, end;
     if (count && (__builtin_mul_overflow((uint64_t)count - 1, stride, &last) || __builtin_add_overflow(last, off, &last) || __builtin_add_overflow(last, (uint64_t)(each * w), &end) || end > n)) return no(f, "cut short");
     SIZED(f->own, *out, count * each);
+    // Nearly all there are: they lie there as they are wanted.
+    if (kind == 5126 && stride == each * w) { if (count) memcpy(out->p, b + off, count * each * 4); return true; }
     for (size_t e = 0; e < count; e++) for (size_t k = 0; k < each; k++) {
         const uint8_t *p = b + off + e * stride + k * w;
         float x;
@@ -185,6 +187,27 @@ static bool may(File *f, const Json *at, const char *key, Floats *out, size_t *e
 }
 /// How many corners' worth there is: one asked for past it is cut short, where the Rust stops.
 static bool holds(File *f, const Floats *l, size_t each, size_t n) { return !each || l->n / each >= n || no(f, "cut short"); }
+/// The corners of a surface's triangles, as many of them at once as there are threads.
+enum { FEW = 4096 };
+typedef struct { const Ids *idx; const Floats *nrm, *tex, *col; size_t en, et, ec; const double (*ways)[3]; bool mirrored; uint32_t mat; Piece *to; } Cornered;
+static void cornered(void *of, size_t from, size_t to) {
+    const Cornered *w = of;
+    Piece *o = w->to;
+    for (size_t t = from; t < to; t++) {
+        o->mat.p[t] = w->mat;
+        for (size_t c = 0; c < 3; c++) {
+            const size_t at = t * 3 + c, i = w->idx->p[t * 3 + (w->mirrored && c ? 3 - c : c)], ec = w->ec;
+            o->corners.p[at] = (uint32_t)i;
+            if (w->en) {
+                V3 n = z_up(w->nrm->p + i * 3), v;
+                for (int r = 0; r < 3; r++) { double s = -0.; for (int k = 0; k < 3; k++) s += w->ways[r][k] * (double)n.c[k]; v.c[r] = (float)s; }
+                o->normal.p[at] = unit(v);
+            }
+            if (w->et) o->uv.p[at] = (V2){{w->tex->p[i * 2], 1.f - w->tex->p[i * 2 + 1]}};
+            if (ec) { Rgba p; for (size_t k = 0; k < 4; k++) { float x = k < ec ? withinf(w->col->p[i * ec + k], 0.f, 1.f) * 255.f + .5f : 255.f; p.c[k] = x > 0.f ? (uint8_t)x : 0; } o->color.p[at] = p; }
+        }
+    }
+}
 static bool surface_in(File *f, const Json *prim, const Xf *put, Mem *m, Piece *out) {
     const Json *at = json_get(prim, "attributes"), *made = json_get(json_at(list_of(f, "materials"), json_u64_or(json_get(prim, "material"), UINT64_MAX)), "extras");
     Piece o = *out;
@@ -213,29 +236,13 @@ static bool surface_in(File *f, const Json *prim, const Xf *put, Mem *m, Piece *
     if ((en && en < 3) || et == 1) return no(f, "cut short");
     // The Rust finds these by three and by two, whatever the file says goes together.
     if (idx.n > 2 && (!holds(f, &nrm, en ? 3 : 0, o.at.n) || !holds(f, &tex, et ? 2 : 0, o.at.n) || !holds(f, &col, ec, o.at.n))) return false;
-    bool mirrored = xf_size(put) < 0.;
-    uint32_t mat = (uint32_t)json_u64_or(json_get(prim, "material"), 0);
-    // Room for all at once: one that grows lies there twice, and there are millions.
-    const size_t three = idx.n / 3 * 3;
-    SIZED(m, o.mat, three / 3); SIZED(m, o.corners, three);
-    if (en) SIZED(m, o.normal, three);
-    if (et) SIZED(m, o.uv, three);
-    if (ec) SIZED(m, o.color, three);
-    for (size_t t = 0; t + 3 <= idx.n; t += 3) {
-        uint32_t v[3] = {idx.p[t], idx.p[t + (mirrored ? 2 : 1)], idx.p[t + (mirrored ? 1 : 2)]};
-        AT(o.mat, t / 3) = mat;
-        for (size_t c = 0; c < 3; c++) {
-            size_t i = v[c];
-            AT(o.corners, t + c) = v[c];
-            if (en) {
-                V3 n = z_up(&AT(nrm, i * 3)), w;
-                for (int r = 0; r < 3; r++) { double s = -0.; for (int k = 0; k < 3; k++) s += ways[r][k] * (double)n.c[k]; w.c[r] = (float)s; }
-                AT(o.normal, t + c) = unit(w);
-            }
-            if (et) AT(o.uv, t + c) = (V2){{AT(tex, i * 2), 1.f - AT(tex, i * 2 + 1)}};
-            if (ec) { Rgba p; for (size_t k = 0; k < 4; k++) { float x = k < ec ? withinf(AT(col, i * ec + k), 0.f, 1.f) * 255.f + .5f : 255.f; p.c[k] = x > 0.f ? (uint8_t)x : 0; } AT(o.color, t + c) = p; }
-        }
-    }
+    // Every corner is one of its points, and each point has its numbers: that was asked above, once for all.
+    const size_t tris = idx.n / 3;
+    SIZED(m, o.mat, tris); SIZED(m, o.corners, tris * 3);
+    if (en) SIZED(m, o.normal, tris * 3);
+    if (et) SIZED(m, o.uv, tris * 3);
+    if (ec) SIZED(m, o.color, tris * 3);
+    share(tris, FEW, f->threads, cornered, &(Cornered){&idx, &nrm, &tex, &col, en, et, ec, (const double (*)[3])ways, xf_size(put) < 0., (uint32_t)json_u64_or(json_get(prim, "material"), 0), &o});
     *out = o;
     return true;
 }
@@ -364,6 +371,40 @@ void viewed_bare(DrawModel *a) { ((Still *)(uintptr_t)a->of)->mesh = (Mesh){0}; 
 /// Points are one where they lie in one place on one bone, down to the last bit.
 static uint64_t mixed(const uint32_t c[4]) { uint64_t h = 0; for (int k = 0; k < 4; k++) { h = (h ^ c[k]) * 0x9e3779b97f4a7c15ull; h ^= h >> 29; } return h; }
 static uint64_t worded(const char *s) { uint64_t h = 0xcbf29ce484222325u; for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3u; return h ^ h >> 29; }
+/// A piece's triangles after those of the pieces before it, but for those two of whose corners are one point: how many there are up to each lot of FEW, then all lots at once.
+enum { AHEAD = 16 };
+typedef struct { const Piece *p; const Ids *of; size_t was; bool any_color; Ids before; Flags flat; Ids *corners, *mat; V3s *normal; V2s *uv; Rgbas *color; } Facing;
+static bool faced(const Facing *w, size_t t, Tri *v) {
+    for (size_t k = 0; k < 3; k++) v->v[k] = AT(*w->of, w->p->corners.p[t * 3 + k]);
+    return v->v[0] != v->v[1] && v->v[1] != v->v[2] && v->v[0] != v->v[2];
+}
+static void are_faces(void *of, size_t from, size_t to) {
+    Facing *w = of;
+    for (size_t k = from; k < to; k++) { uint32_t n = 0; Tri v; for (size_t t = k * FEW; t < w->p->mat.n && t < (k + 1) * FEW; t++) n += faced(w, t, &v); AT(w->before, k + 1) = n; }
+}
+static void faces_put(void *of, size_t from, size_t to) {
+    Facing *w = of;
+    const Piece *p = w->p;
+    for (size_t k = from; k < to; k++) {
+        size_t at = w->was + AT(w->before, k);
+        bool flat = false;
+        for (size_t t = k * FEW; t < p->mat.n && t < (k + 1) * FEW; t++) {
+            Tri v;
+            if (!faced(w, t, &v)) continue;
+            for (size_t c = 0; c < 3; c++) AT(*w->corners, at * 3 + c) = v.v[c];
+            AT(*w->mat, at) = p->mat.p[t];
+            for (size_t c = t * 3, to_ = at * 3; c < t * 3 + 3; c++, to_++) {
+                const V3 n = c < p->normal.n ? p->normal.p[c] : v3(0.f, 0.f, 0.f);
+                flat |= !NOT_ALIKE(n);
+                AT(*w->normal, to_) = n;
+                AT(*w->uv, to_) = c < p->uv.n ? p->uv.p[c] : (V2){{0.f, 0.f}};
+                if (w->any_color) AT(*w->color, to_) = c < p->color.n ? p->color.p[c] : (Rgba){{255, 255, 255, 255}};
+            }
+            at++;
+        }
+        AT(w->flat, k) = flat;
+    }
+}
 static bool one(File *f, const char *name, Nodes *all, Pieces *pieces, Look *look, DrawModel *out) {
     Mem *own = f->own;
     Spots order = {0}, place_ = {0};
@@ -455,26 +496,26 @@ static bool one(File *f, const char *name, Nodes *all, Pieces *pieces, Look *loo
         SIZED(p->mem, seen, room); SIZED(p->mem, of, p->at.n);
         FILL(seen, UINT32_MAX);
         for (size_t v = 0; v < p->at.n; v++) {
+            // The table of a land is larger than what lies near a processor: a place is fetched while others are looked at.
+            if (v + AHEAD < p->at.n) { uint32_t c[4] = {0, 0, 0, held}; memcpy(c, p->at.p[v + AHEAD].c, 12); __builtin_prefetch(&seen.p[mixed(c) & (room - 1)], 1); }
             uint32_t c[4] = {0, 0, 0, held};
             memcpy(c, p->at.p[v].c, 12);
             size_t h = mixed(c) & (room - 1);
             while (seen.p[h] != UINT32_MAX && memcmp(AT(mesh.at, seen.p[h]).c, c, 12)) h = (h + 1) & (room - 1);
             if (seen.p[h] == UINT32_MAX) { seen.p[h] = (uint32_t)mesh.at.n; PUSH(f->m, mesh.at, p->at.p[v]); PUSH(f->m, s->holds, held); }
-            AT(of, v) = seen.p[h];
+            of.p[v] = seen.p[h];
         }
-        for (size_t t = 0; t < p->mat.n; t++) {
-            Tri v = {{of.p[p->corners.p[t * 3]], of.p[p->corners.p[t * 3 + 1]], of.p[p->corners.p[t * 3 + 2]]}};
-            if (v.v[0] == v.v[1] || v.v[1] == v.v[2] || v.v[0] == v.v[2]) continue;
-            for (size_t k = 0; k < 3; k++) PUSH(f->m, mesh.corners, v.v[k]);
-            PUSH(f->m, mat.u32, p->mat.p[t]);
-            for (size_t c = t * 3; c < t * 3 + 3; c++) {
-                V3 n = c < p->normal.n ? p->normal.p[c] : v3(0.f, 0.f, 0.f);
-                flat |= !NOT_ALIKE(n);
-                PUSH(f->m, normal.v3, n);
-                PUSH(f->m, uv.v2, c < p->uv.n ? p->uv.p[c] : ((V2){{0.f, 0.f}}));
-                if (any_color) PUSH(f->m, color.rgba, c < p->color.n ? p->color.p[c] : ((Rgba){{255, 255, 255, 255}}));
-            }
-        }
+        const size_t lots = (p->mat.n + FEW - 1) / FEW, was = mat.u32.n;
+        Facing w = {.p = p, .of = &of, .was = was, .any_color = any_color, .corners = &mesh.corners, .mat = &mat.u32, .normal = &normal.v3, .uv = &uv.v2, .color = &color.rgba};
+        SIZED(p->mem, w.before, lots + 1); SIZED(p->mem, w.flat, lots);
+        AT(w.before, 0) = 0;
+        share(lots, 1, f->threads, are_faces, &w);
+        for (size_t k = 0; k < lots; k++) AT(w.before, k + 1) += AT(w.before, k);
+        const size_t now = was + AT(w.before, lots);
+        SIZED(f->m, mesh.corners, now * 3); SIZED(f->m, mat.u32, now); SIZED(f->m, normal.v3, now * 3); SIZED(f->m, uv.v2, now * 3);
+        if (any_color) SIZED(f->m, color.rgba, now * 3);
+        share(lots, 1, f->threads, faces_put, &w);
+        for (size_t k = 0; k < lots; k++) flat |= AT(w.flat, k);
         piece_over(p);
     }
     SIZED(f->m, mesh.from, mesh.corners.n / 3 + 1);
@@ -526,11 +567,12 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
     }
     return one(f, name, &all, &f->pieces, look, out);
 }
-bool viewed_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) {
+bool viewed_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) { return viewed_read_by(m, file, n, name, 1, out, look, notes, why); }
+bool viewed_read_by(Mem *m, const void *file, size_t n, const char *name, unsigned threads, DrawModel *out, Look *look, Notes *notes, const char **why) {
     const uint8_t *b = file;
     Mem own;
     mem_open(&own);
-    File f = {.m = m, .own = &own};
+    File f = {.m = m, .own = &own, .threads = threads};
     Json *doc = NULL;
     size_t cap = 0;
     JsonWrong w;

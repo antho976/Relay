@@ -9,7 +9,7 @@
 /// stop at that `shoot_now`, done or not, 0 for never; a picture that stops by the clock is not the same twice. `exposure`: what light is
 /// made larger by before it is measured for noise. `clean`: it is to be cleaned: a part that is one plain surface needs less, as its
 /// neighbours help it.
-typedef struct { uint32_t size[2], samples; float noise; double until; uint32_t seed; Rules rules; float exposure; bool clean; } Shot;
+typedef struct { uint32_t size[2], samples; float noise; double until; uint32_t seed; Rules rules; float exposure; bool clean, quick; } Shot;
 /// Seconds of a clock that only goes on.
 double shoot_now(void);
 

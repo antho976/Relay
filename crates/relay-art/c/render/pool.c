@@ -1,6 +1,7 @@
 // Patches are filled in rounds, each reading only what the rounds before it left, and are summed in whole numbers, so any number of
 // threads in any order gives the same light to the last bit.
 #include "base/sort.h"
+#include "render/blank.h"
 #include "render/pool.h"
 
 /// How wide a patch is near the subject, of the subject's own reach.
@@ -85,7 +86,7 @@ static const uint8_t ORDER[16][2] = {{0, 0}, {2, 2}, {2, 0}, {0, 2}, {1, 1}, {3,
 typedef struct { uint64_t key; V3 light; } Gift;
 LIST(Gift, Gifts);
 LIST(Gifts, GiftLists);
-typedef struct { Mem *m; const RenderScene *s; const Eye *eye; const Shot *shot; size_t done, round; bool moves; GiftLists *found; } Round;
+typedef struct { Mem *m; const RenderScene *s; const Eye *eye; const Shot *shot; size_t done, round; bool moves; GiftLists *found; const Blank *blank; } Round;
 static void rows(void *of, size_t from, size_t to) {
     const Round *w = of;
     float wd = (float)w->shot->size[0], hd = (float)w->shot->size[1];
@@ -95,6 +96,7 @@ static void rows(void *of, size_t from, size_t to) {
         Gifts found = {0};
         for (uint32_t bx = 0; bx < (w->shot->size[0] + 3) / 4; bx++) for (size_t k = w->done; k < w->done + w->round && k < 16; k++) {
             uint32_t x = bx * 4 + ORDER[k][0], y = by * 4 + ORDER[k][1];
+            if (x < w->shot->size[0] && y < w->shot->size[1] && blank_at(w->blank, x, y)) continue;
             Sampler r = sampler(bx, by, sample_hash(w->shot->seed ^ 0x706f6f6cu), (uint32_t)k);
             if (w->moves) r = sampler_timed(r);
             V2 u = draw_two(&r);
@@ -115,13 +117,14 @@ void pool_fill(Mem *m, RenderScene *s, const Eye *eye, const Shot *shot, V3 mid,
     LightPool *pool = mem_grow(m, NULL, &cap, 1, sizeof *pool);
     *pool = (LightPool){.mid = mid, .reach = reach};
     s->pool = pool;
+    const Blank blank = blank_new(m, s, eye, shot->size, &shot->rules);
     Filling sums = {0};
     size_t done = 0;
     static const size_t rounds[5] = {1, 1, 2, 4, 8};
     for (int i = 0; i < 5; done += rounds[i], i++) {
         GiftLists found = {0};
         SIZED(m, found, (shot->size[1] + 3) / 4);
-        Round w = {m, s, eye, shot, done, rounds[i], scene_moves(s) || eye->goes, &found};
+        Round w = {m, s, eye, shot, done, rounds[i], scene_moves(s) || eye->goes, &found, &blank};
         share(found.n, 1, threads, rows, &w);
         for (size_t y = 0; y < found.n; y++) { Gifts g = found.p[y]; for (size_t k = 0; k < g.n; k++) sum_add(m, &sums, g.p[k].key, g.p[k].light); }
         set(m, pool, &sums);

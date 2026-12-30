@@ -114,6 +114,7 @@ typedef struct {
     const SceneHair *hair;
     const SceneGlows *glows;
     float pixel[2];
+    uint64_t id;               // of its own among all that this process ever had
 } RenderScene;
 static inline const Nook *scene_nook(const RenderScene *s, const Face *f, int c) { return &AT(s->nooks, SPOT(f->nook, c)); }
 
@@ -136,19 +137,23 @@ bool scene_tint(const RenderScene *s, const CrowdMet *m, V3 *out);
 /// How large a triangle was in the middle over how large it is then; false where it does not go about.
 bool scene_shrunk(const RenderScene *s, uint32_t tri, const Tri3 *now, float *out);
 bool scene_first(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out);
+/// What lies round a place, for many short rays there, and the same of one of them; nothing, and as `scene_first` has it, where more is about than one tree or too much lies there.
+void scene_cove(const RenderScene *s, V3 mid, float reach, Cove *out);
+bool scene_first_in(const RenderScene *s, const Cove *nook, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out);
 bool scene_passes(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of);
 /// Whether nothing at all is on the way.
 bool scene_clear(const RenderScene *s, V3 o, V3 d, float far, float when);
 uint32_t scene_packed(V3 n);
 V3 scene_unpacked(uint32_t p);
 /// All triangles of a thing, `own` of which are of a material: whether that closes round an inside.
-bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float reach);
+bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float reach, unsigned threads);
 #define NOT_ALIKE(a) ((a).c[0] != 0.f || (a).c[1] != 0.f || (a).c[2] != 0.f)
 
 // ---- trace.c: one path of light, from the eye back to what lit it
 /// `depth`: most surfaces a path meets. `clamp`: the most light a path brings by way of another surface. `world`: the world itself is
-/// behind the subject, not nothing. `behind`: what is behind clear glass, for its stain to show on.
-typedef struct { uint32_t depth; bool caustics; float clamp; bool world; V3 behind; } Rules;
+/// behind the subject, not nothing. `behind`: what is behind clear glass, for its stain to show on. `every`: also what is sure to be empty has all its rays (blank.h),
+/// to hold the picture against.
+typedef struct { uint32_t depth; bool caustics; float clamp; bool world, every; V3 behind; } Rules;
 /// What one path found: src/render/trace.rs, Seen.
 typedef struct { V3 light; float clear, subject, shade[2]; V3 color, normal; float dull; V3 hair, glow, air; float veil; uint32_t of; } PathSeen;
 /// The glass a path is in, innermost last.

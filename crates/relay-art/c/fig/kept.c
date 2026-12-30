@@ -402,6 +402,19 @@ bool fig_kept(Mem *m, const uint8_t *p, size_t n, FigAll *out, FigNotes *unmade)
     return true;
 }
 
+bool fig_maps_keep(Mem *m, Bytes *to, const FigMaps *of) {
+    Keep k = {.io = {.m = m, .to = to, .ok = true}}; FigMaps all = *of;
+    maps(&k, &all);
+    return k.io.ok;
+}
+bool fig_maps_kept(Mem *m, const uint8_t *p, size_t n, FigMaps *out) {
+    Keep k = {.io = {.m = m, .from = {p, n}, .ok = true}}; FigMaps all = {0};
+    maps(&k, &all);
+    if (!k.io.ok || k.io.from.n) return false;
+    *out = all;
+    return true;
+}
+
 static void body(Keep *k, Figure *f) {
     Sways all = f->sways;
     figure(k, f, NULL);

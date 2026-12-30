@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <time.h>
+#include "render/blank.h"
 #include "render/sample.h"
 #include "render/shoot.h"
 
@@ -7,6 +8,8 @@
 /// Samples every pixel gets before anything is made of them, and of those so many however late it is: with fewer it is no picture.
 #define FIRST 16u
 #define EVER 4u
+/// How much less noise is let pass in a draft on those few.
+#define QUIET .45f
 /// The same where anything goes by while the lens is open and a pixel is not all one surface; and how much it counts there that what is
 /// clear of the pixel is itself found by luck.
 #define BLUR 32u
@@ -58,6 +61,13 @@ static bool plain(const Sum *s) {
     float k = 1.f / (float)s->n;
     return s->squares[0] * k - dot(s->color, s->color) * k * k < 2e-3f && s->squares[1] * k - dot(s->normal, s->normal) * k * k < 2e-3f;
 }
+/// How a pixel's first few samples lie: all on one thing as good as smooth, on one that is rough or painted, or on an edge.
+typedef enum { LIES_PLAIN, LIES_ROUGH, LIES_EDGE } Lying;
+static Lying lying(const Sum *s) {
+    const float k = 1.f / (float)over_n(s, 1), clear = s->clear * k, color = s->squares[0] * k - dot(s->color, s->color) * k * k, way = s->squares[1] * k - dot(s->normal, s->normal) * k * k;
+    if (color < 5e-4f && way < 5e-4f) return LIES_PLAIN;
+    return color < .02f && way < .02f && (clear == 0.f || clear == 1.f) ? LIES_ROUGH : LIES_EDGE;
+}
 static float spread_of(const Sum *s) { float n = (float)over_n(s, 2), m = lum(s->light) / n; return mostf(s->square / n - m * m, 0.f) / (n - 1.f); }
 /// The variance of how much of the floor's light gets there.
 static float doubt_of(const Sum *s) {
@@ -74,16 +84,34 @@ static float error_of(const Sum *s, float exposure) {
 /// The variance of how much of the pixel anything is in.
 static float thin_of(const Sum *s) { float k = 1.f / (float)over_n(s, 1), c = s->clear * k; return mostf(s->squares[2] * k - c * c, 0.f) / (float)(over_n(s, 2) - 1); }
 
-typedef struct { const RenderScene *s; const Eye *eye; const Shot *shot; const Stop *stop; uint32_t most; double until; Tiles *tiles; Mem *m; bool moves, first; } Takes;
+typedef struct { const RenderScene *s; const Eye *eye; const Shot *shot; const Stop *stop; uint32_t most; double until; Tiles *tiles; Mem *m; bool moves, first; const Blank *blank; } Takes;
 
+/// What so many samples of a pixel come to that has nothing in it: each brings what the last one did, so one path is followed for all of a tile's.
+typedef struct { bool is; PathSeen one; Sum sum; } Nothing;
+static void take_nothing(const Takes *w, Nothing *a, Sum *s, uint32_t x, uint32_t y, uint32_t want) {
+    if (!a->is) {
+        Sampler r = sampler(x, y, w->shot->seed, 0);
+        V3 o, d;
+        eye_ray(w->eye, ((float)x + .5f) / (float)w->shot->size[0], ((float)y + .5f) / (float)w->shot->size[1], r.when, &r, &o, &d);
+        a->one = trace_path(w->s, o, d, NULL, &w->shot->rules, &r);
+        a->is = true;
+    }
+    if (a->sum.n > want) a->sum = (Sum){0};
+    for (; a->sum.n < want; a->sum.n++) put(&a->sum, &a->one, w->shot->exposure);
+    want = s->want;
+    *s = a->sum;
+    s->want = want;
+}
 /// Every pixel gets the samples it still wants, up to so many.
 static void take(const Takes *w, Tile *t, uint32_t upto) {
     float wd = (float)w->shot->size[0], hd = (float)w->shot->size[1];
     const Eye *eye = w->eye;
+    Nothing none = {0};
     for (size_t i = 0; i < t->n; i++) {
         Sum *s = &t->px[i];
         uint32_t x = (uint32_t)(t->x + i % t->wide), y = (uint32_t)(t->y + i / t->wide), want = s->want < upto ? s->want : upto, of = 0;
         if (s->n >= want) continue;
+        if (blank_at(w->blank, x, y)) { take_nothing(w, &none, s, x, y, want); continue; }
         double from = shoot_now();
         for (uint32_t k = s->n; k < want; k++) {
             Sampler r = sampler(x, y, w->shot->seed, k);
@@ -134,6 +162,13 @@ static void guess(const Takes *w, Tile *t) {
         Sum *s = &t->px[i];
         float much = sqrtf(mostf(mostf(sum / all, own[i] * .5f), even[i] ? shared : 0.f)) / mostf(w->shot->noise * AIM, 1e-5f);
         uint32_t need = s->n;
+        // So few samples, where they differ at all, leave stains the cleaning takes for shape: a draft stays with them only where all is quiet.
+        if (w->shot->quick && s->n < FIRST && s->n < w->most && much > QUIET * 4.f * powf((float)s->n / (float)FIRST, 1.f / POWER)) {
+            const uint32_t to = s->n < EVER * 2 && much <= QUIET * 4.f * powf((float)(EVER * 2) / (float)FIRST, 1.f / POWER) ? EVER * 2 : FIRST;
+            s->want = to < w->most ? to : w->most;
+            left = mostf(left, 1.f);
+            continue;
+        }
         if (s->n < w->most) { size_t k = place((double)leastf((float)FIRST * powf(much / 4.f, POWER), (float)w->most)); need = (uint32_t)((k + 3) / 4 * 4); }
         uint32_t blur = BLUR < w->most ? BLUR : w->most;
         if (w->moves && !even[i] && need < blur) need = blur;
@@ -142,6 +177,34 @@ static void guess(const Takes *w, Tile *t) {
         left = mostf(left, (float)(s->want - s->n));
     }
     t->error = left;
+}
+/// A draft's: what is plain has enough with its first few samples, unless its light says otherwise (`guess`), and what is rough with twice as many; a pixel on an edge or next to one has as
+/// many as any picture's. Asked of all tiles between two rounds, when nobody adds to them.
+static void borders(void *of, size_t from, size_t to) {
+    const Takes *w = of;
+    const size_t across = (w->shot->size[0] + TILE - 1) / TILE, rows = w->tiles->n / across;
+    for (size_t i = from; i < to; i++) {
+        Tile *t = &AT(*w->tiles, i);
+        const size_t tx = i % across, ty = i / across, high = t->n / t->wide;
+        for (size_t k = 0; k < t->n; k++) {
+            const Lying own = lying(&t->px[k]);
+            bool edge = own == LIES_EDGE;
+            for (int dy = -1; dy <= 1 && !edge; dy++) for (int dx = -1; dx <= 1 && !edge; dx++) {
+                // One further on, in this tile or the next.
+                size_t x = k % t->wide + (size_t)(TILE + dx), y = k / t->wide + (size_t)(TILE + dy);
+                const Tile *q = t;
+                if (x < TILE || x >= TILE + t->wide || y < TILE || y >= TILE + high) {
+                    const size_t qx = tx + x / TILE, qy = ty + y / TILE;
+                    if (qx < 1 || qx > across || qy < 1 || qy > rows) continue;
+                    q = &AT(*w->tiles, (qy - 1) * across + qx - 1);
+                }
+                x %= TILE; y %= TILE;
+                if (x < q->wide && y < q->n / q->wide) edge = lying(&SPOT(q->px, y * q->wide + x)) == LIES_EDGE;
+            }
+            const uint32_t want = edge ? FIRST : own == LIES_ROUGH ? EVER * 2 : EVER;
+            t->px[k].want = want < w->most ? want : w->most;
+        }
+    }
 }
 static void takes(void *of, size_t from, size_t to) {
     const Takes *w = of;
@@ -168,9 +231,10 @@ static void forget(Film *f, size_t rows) {
 static V2 two(const float a[2], float k) { return (V2){{a[0] * k, a[1] * k}}; }
 
 /// Adds the picture's next `rows` to it, sampled. How many went before is in its sums.
-static void sample(Mem *m, Film *f, const RenderScene *s, const Eye *eye, const Shot *shot, size_t rows, double until, const Stop *stop, unsigned threads) {
+static void sample(Mem *m, Film *f, const RenderScene *s, const Eye *eye, const Shot *shot, size_t rows, double until, const Blank *blank, const Stop *stop, unsigned threads) {
     size_t w = f->size[0], top = place(f->sums[2]) / w, across = (w + TILE - 1) / TILE, n = rows * w, old = f->light.n;
     uint32_t most_ = shot->samples < 1 ? 1 : shot->samples > SAMPLE_MOST ? SAMPLE_MOST : shot->samples;
+    const uint32_t first = shot->quick && shot->clean ? EVER : FIRST;
     Mem own;
     mem_open(&own);
     Tiles tiles = {0};
@@ -179,11 +243,12 @@ static void sample(Mem *m, Film *f, const RenderScene *s, const Eye *eye, const 
         Tile *t = &tiles.p[i];
         size_t x = i % across * TILE, y = i / across * TILE, wide_ = w - x < TILE ? w - x : TILE, high = rows - y < TILE ? rows - y : TILE;
         *t = (Tile){.x = x, .y = top + y, .wide = wide_, .n = wide_ * high, .error = 1.f};
-        for (size_t k = 0; k < t->n; k++) t->px[k].want = most_ < FIRST ? most_ : FIRST;
+        for (size_t k = 0; k < t->n; k++) t->px[k].want = most_ < first ? most_ : first;
     }
-    Takes job = {s, eye, shot, stop, most_, until, &tiles, &own, scene_moves(s) || eye->goes, true};
+    Takes job = {s, eye, shot, stop, most_, until, &tiles, &own, scene_moves(s) || eye->goes, true, blank};
     share(tiles.n, 1, threads, takes, &job);
     job.first = false;
+    if (first < FIRST) share(tiles.n, 1, threads, borders, &job);
     for (;;) {
         bool any = false;
         for (size_t i = 0; i < tiles.n && !any; i++) any = tiles.p[i].error > 0.f;
@@ -234,7 +299,8 @@ static void aired(V3 *light, float *clear, const V3 *air, const float *veil, siz
 
 Film shoot_film(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot, const Stop *stop, unsigned threads) {
     Film f = film_empty(shot->size[0]);
-    sample(m, &f, s, eye, shot, shot->size[1], shot->until, stop, threads);
+    const Blank blank = blank_new(m, s, eye, shot->size, &shot->rules);
+    sample(m, &f, s, eye, shot, shot->size[1], shot->until, &blank, stop, threads);
     aired(f.light.p, f.clear.p, f.air.p, f.veil.p, f.light.n);
     f.air = (V3s){0}; f.veil = (Floats){0};
     return f;
@@ -303,6 +369,7 @@ Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot,
     Film raw = film_empty(w), out = film_empty(w);
     Mem own;
     mem_open(&own);
+    const Blank blank = blank_new(&own, s, eye, shot->size, &shot->rules);
     // All at once: grown as they fill, each would be held twice over while it moves.
     #define ROOM(l) do { SIZED(m, l, w * h); l.n = 0; } while (0)
     ROOM(out.light); ROOM(out.clear); ROOM(out.shade); ROOM(out.subject);
@@ -313,7 +380,7 @@ Film shoot_bands(Mem *m, const RenderScene *s, const Eye *eye, const Shot *shot,
         // Each band has its share of the time left; what one does not need, the others get.
         double until = 0., begun = shoot_now();
         if (shot->until > 0.) until = begun + most(shot->until - begun, 0.) * ((double)(next - end) / (double)(h - end));
-        sample(&own, &raw, s, eye, shot, next - end, until, stop, threads);
+        sample(&own, &raw, s, eye, shot, next - end, until, &blank, stop, threads);
         double now = shoot_now();
         raw.took[0] += now - begun;
         end = next;

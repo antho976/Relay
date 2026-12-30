@@ -88,6 +88,14 @@ void wide_bunch(const Wide *w, V3 o, const V3 *dirs, size_t n, float reach, Bunc
 /// The same of rays that each have their own point, `o` as many as `dirs`: worth it when they lie near one another and go much the same way.
 void wide_near(const Wide *w, const V3 *o, const V3 *dirs, size_t n, float reach, BunchHow how, Hit out[FAN]);
 size_t wide_bytes(const Wide *w);
+/// All triangles that come within `reach` of a place, side by side, for many short rays there; false: they are more than COVE, and it holds nothing.
+enum { COVE = 128 };
+typedef struct { size_t n; V3 mid; float reach; uint32_t ids[COVE]; float corner[3][COVE], edges[2][3][COVE]; } Cove;
+bool wide_cove(const Wide *w, V3 mid, float reach, Cove *out);
+/// Whether a ray stays where all there is lies in it.
+bool cove_holds(const Cove *a, V3 o, V3 d, float far);
+/// `wide_first` of such a ray, 1 or 0, by the same sums; -1 where two are as near as each other, and `wide_first` is to say which it is.
+int cove_first(const Cove *a, V3 o, V3 d, float far, Sees sees, void *of, Met *out);
 
 // ---- boxes
 typedef struct { Node4s nodes; } Boxes;

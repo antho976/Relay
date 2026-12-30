@@ -213,7 +213,7 @@ bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
 }
 
 // ---- pictures
-static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
+static bool tile(Duty *a, const RTile *t, uint32_t most_, Maps *out, bool *cached) {
     Mem own;
     MakeTool *tool = a->tool;
     mem_open(&own);
@@ -221,6 +221,9 @@ static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
     recipe_json(&j, recipe_way_RTile(), t);
     ShelfKey key = shelf_key("a tile", 6);
     key = shelf_key_with(&key, j.to.p, j.to.n);
+    // A small one for a picture is another thing, and costs next to no room.
+    const bool small = most_ && most_ < t->size;
+    if (small) key = shelf_key_with(&key, &most_, sizeof most_);
     Bytes there;
     *cached = kept_get(a->s, &own, key.b, &there) && built_maps_back(a->m, there.p, there.n, out);
     // From the disk it is not "cached": the Rust says so of what this process has in memory only.
@@ -231,25 +234,26 @@ static bool tile(Duty *a, const RTile *t, Maps *out, bool *cached) {
         const double begun = service_clock();
         const char *name = jot_word_of(a->m, t->name);
         uint64_t id = service_doing(a->s, a->job, a->job ? a->job->file : "", name);
-        ok = make_tile(tool, a->m, &own, t, name, 0, out);
+        ok = make_tile(tool, a->m, &own, t, name, most_, out);
         if (ok) make_guise_tile(a->m, t, tool->threads, out);
         service_done(a->s, id);
         if (ok) {
             Bytes b = {0};
             built_maps_write(&own, &b, out);
             kept_put(a->s, key.b, &b);
-            if (shelf->dir && (service_clock() - begun) * 1e3 >= shelf->worth) shelf_put(shelf, "tile", &key, &b);
+            if (shelf->dir && (small || (service_clock() - begun) * 1e3 >= shelf->worth)) shelf_put(shelf, "tile", &key, &b);
         }
     }
     mem_close(&own);
     if (ok) out->over = t->decal != NULL;                                // what is kept of a tile does not say it
     return ok;
 }
-bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) { return tile(a, t, out, cached) || WRONG(a, "it was stopped"); }
+bool duty_tile(Duty *a, const RTile *t, Maps *out, bool *cached) { return duty_tile_small(a, t, 0, out, cached); }
+bool duty_tile_small(Duty *a, const RTile *t, uint32_t most_, Maps *out, bool *cached) { return tile(a, t, most_, out, cached) || WRONG(a, "it was stopped"); }
 typedef struct { Duty *a; TileOnes *l; Flags ok; } Tiling;
 static void tiles_some(void *of, size_t from, size_t to) {
     Tiling *q = of;
-    for (size_t i = from; i < to; i++) { TileOne *o = &AT(*q->l, i); AT(q->ok, i) = tile(q->a, o->t, o->maps, &o->cached); }
+    for (size_t i = from; i < to; i++) { TileOne *o = &AT(*q->l, i); AT(q->ok, i) = tile(q->a, o->t, 0, o->maps, &o->cached); }
 }
 bool duty_tiles(Duty *a, const RRecipe *r, const Words *only, TileOnes *out) {
     // Of 2048 px each takes some hundreds of MB while it is made.

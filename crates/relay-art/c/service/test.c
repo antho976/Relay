@@ -15,6 +15,7 @@
 //   test states 1        a thing in its states: what may stay on the whole one may stay on them; the manifest and a scene for Godot name them
 //   test twins 1         two things of a recipe whose files would have one name are refused by it, and nothing is written
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
+//   test covers <n>     a draft with a small tile painted, from the shelf and without one
 //   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
@@ -38,6 +39,7 @@
 // run: states 1
 // run: twins 1
 // run: tiles 4
+// run: covers 2
 // run: marks 3
 // run: small 2
 // run: adopts 1
@@ -472,6 +474,34 @@ static void tiles(unsigned threads) {
     walk(dir, true);
     mem_close(&m);
     printf("tiles: the same painted side by side, from the disk and one by one\n");
+}
+/// A draft of what a cover lies on, by a service that paints its small tile, by one that has it from the shelf, and by one with no shelf.
+static void covers(unsigned threads) {
+    static const char RECIPE[] = "tex.cover(\"Rock\", tex.like(\"limestone\", color=\"#d8cfbf\"))\na = Asset(\"SM_Rock\")\na.box((2, 2, 1), (0, 0, .5), \"Rock\")\na.done()\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    Wrong bad;
+    Bytes is[3] = {{0}};
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *shelf = fmt3(&m, dir, "shelf");
+    put(fmt3(&m, root, "rock.star"), RECIPE, sizeof RECIPE - 1);
+    for (int k = 0; k < 3; k++) {
+        Service *v = service_open(&(ServiceSet){.threads = k < 2 ? threads : 1, .shelf = k < 2 ? shelf : NULL, .keep = 64 << 20});
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"render\",\"path\":\"rock.star\",\"of\":\"SM_Rock\",\"draft\":true,\"size\":48,\"out\":\"rock%d.png\",\"root\":\"%s\"}", k, root)), &w), -1);
+        if (!jot_yes(jot_get(a, "ok"))) SAY("no draft of a cover: %s\n", jot_text(&m, a, false).p);
+        service_close(v);
+        if (!file_load(&m, jot_fmt(&m, "%s/rock%d.png", root, k), 1 << 28, &is[k], &bad)) SAY("%s\n", bad.why);
+        if (is[k].n != is[0].n || memcmp(is[k].p, is[0].p, is[0].n)) SAY("a draft of a cover is another %s\n", k == 1 ? "with its tile from the shelf" : "with no shelf");
+    }
+    size_t tiles_ = 0;
+    DIR *d = opendir(shelf);
+    for (struct dirent *e; d && (e = readdir(d));) tiles_ += strstr(e->d_name, "tile") != NULL;
+    if (d) closedir(d);
+    if (!tiles_) SAY("no small tile is on the shelf\n");
+    walk(dir, true);
+    mem_close(&m);
+    printf("covers: a draft is the same with its tiles painted and kept\n");
 }
 static bool in_file(Mem *m, const char *path, const char *what) {
     Bytes b = {0};
@@ -1520,6 +1550,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "covers")) covers((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
