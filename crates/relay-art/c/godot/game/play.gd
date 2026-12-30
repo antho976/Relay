@@ -53,7 +53,7 @@ func _initialize() -> void:
 	flat.shape = WorldBoundaryShape3D.new()
 	ground.add_child(flat)
 	root.add_child(ground)
-	for t in [everything, props, walks, strikes, falls, speaks, drives, swims, waves, stages, far, levels, drops, sets]:
+	for t in [everything, props, walks, strikes, falls, speaks, drives, swims, waves, stages, far, levels, drops, sets, burns, phone]:
 		await t.call()
 	quit()
 
@@ -381,3 +381,51 @@ func sets() -> void:
 				say(it.get_animation_names().size() > 0 and it.get_frame_count(it.get_animation_names()[-1]) > 0, "%s has its frames" % f, it.get_animation_names().size())
 			elif it is TileSet:
 				say(it.get_source_count() > 0, "%s has its tiles" % f, it.get_source_count())
+
+
+## A flipbook burns with the words its .json has for Godot.
+func burns() -> void:
+	if not art.has("T_Fire.json"):
+		return
+	var it := fire()
+	root.add_child(it)
+	await frames(30)
+	say(it.emitting and it.lifetime > 1.0, "a flipbook burns", "%.2f s, %d by %d" % [it.lifetime, it.draw_pass_1.surface_get_material(0).particles_anim_h_frames, it.draw_pass_1.surface_get_material(0).particles_anim_v_frames])
+	it.free()
+
+
+func fire() -> GPUParticles3D:
+	var said: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(art["T_Fire.json"])).godot
+	var wears := StandardMaterial3D.new()
+	var goes := ParticleProcessMaterial.new()
+	var it := GPUParticles3D.new()
+	goes.gravity = Vector3.ZERO
+	goes.anim_speed_min = said.anim_speed
+	goes.anim_speed_max = said.anim_speed
+	it.amount = 1
+	it.lifetime = said.lifetime
+	wears.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wears.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wears.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	wears.albedo_texture = load(art["T_Fire.png"])
+	for k: String in said:
+		if k.begins_with("particles_"):
+			say(k in wears, "Godot knows %s" % k)
+			wears.set(k, said[k])
+	var card := QuadMesh.new()
+	card.size = Vector2(0.5, 1.0)
+	card.material = wears
+	it.process_material = goes
+	it.draw_pass_1 = card
+	return it
+
+
+## What is made small for a phone wears what it wore, also in its sparser versions, and moves.
+func phone() -> void:
+	for f: String in ["SK_PhoneFox.glb", "SK_PhoneFox_LOD1.glb", "SM_PhoneChest_LOD1.glb"]:
+		var it := made(f)
+		if it == null:
+			return
+		var on := (first(it, "MeshInstance3D") as MeshInstance3D).get_active_material(0) as BaseMaterial3D
+		say(on != null and on.albedo_texture != null, "%s wears its picture" % f)
+		it.free()

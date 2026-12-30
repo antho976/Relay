@@ -150,10 +150,10 @@ static void swims(Mem *m, const char *dir, const BuiltOnes *ones) {
     }
 }
 /// A model of one leaf whose picture stands in it, as those have it that wear a shared one.
-static Bytes leaf(Mem *m, const char *picture) {
-    const char *j = jot_fmt(m, "%-900s", jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":8}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":8}],\"images\":[{\"name\":\"T_Leaves_BC\",\"mimeType\":\"image/png\",\"bufferView\":0}],"
+static Bytes leaf(Mem *m, const char *picture, const char *more) {
+    const char *j = jot_fmt(m, "%-1100s", jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":8}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":8}],\"images\":[{\"name\":\"T_Leaves_BC\",\"mimeType\":\"image/png\",\"bufferView\":0}],"
         "\"textures\":[{\"source\":0}],\"accessors\":[{\"componentType\":5126,\"type\":\"VEC3\",\"count\":3,\"min\":[0,0,0],\"max\":[1,6,1]}],\"meshes\":[{\"primitives\":[{\"material\":0,\"attributes\":{\"POSITION\":0}}]}],"
-        "\"materials\":[{\"name\":\"Leaves\",\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0},\"extras\":{\"relay\":{\"through\":0.55,\"leaf\":true,\"other\":[1.6,1.2,1.3]}}},{\"name\":\"Ground\"},{\"name\":\"River\"},{\"name\":\"Falls\"}]}"));
+        "\"materials\":[{\"name\":\"Leaves\",\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0},\"extras\":{\"relay\":{\"through\":0.55,\"leaf\":true,\"other\":[1.6,1.2,1.3]}}},%s]}", more));
     const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67u, 2, 36 + n, n, 0x4e4f534au}, bin[2] = {8, 0x004e4942u};
     Bytes b = {0};
     bytes_put(m, &b, head, sizeof head);
@@ -166,19 +166,20 @@ static void wants(const Bytes *b, const char *name, const char *const *has, size
     for (size_t i = 0; i < n; i++) if (!says(b, has[i])) SAY("%s has no %s: %.*s\n", name, has[i], (int)b->n, (const char *)b->p);
 }
 #define WANTS(b, name, ...) do { static const char *const HAS_[] = {__VA_ARGS__}; wants(b, name, HAS_, sizeof HAS_ / sizeof *HAS_); } while (0)
+#define GROUNDS "{\"name\":\"Ground\"},{\"name\":\"River\"},{\"name\":\"Falls\"}"
 static void outdoors(Mem *m, const char *dir) {
     static const char COVER[] = "{\"name\": \"Ground\", \"coats\": [{\"tile\": \"T_Turf\", \"metres\": 2.5, \"dry\": 0.4, \"mean\": [0.1, 0.2, 0.3]}, {\"tile\": \"T_Rock\", \"metres\": 4, \"up\": [0.8, 0.5], \"height\": [3, 9]}], \"uneven\": 0.5, \"seed\": 7, \"wet\": 1.5}",
         WATER[] = "{\"name\": \"River\", \"color\": [0.5, 0.7, 0.6], \"clear\": 2, \"murk\": 0.3, \"ripple\": 0.6, \"foam\": 1, \"speed\": 2.5, \"metres\": [5, 3], \"ripples\": \"T_Ripples\", \"white\": \"T_White\"}",
         FALLS[] = "{\"name\": \"Falls\", \"falls\": true, \"speed\": 7, \"metres\": [5, 3], \"ripples\": \"T_Ripples\", \"white\": \"T_White\"}",
         SCENE[] = "{\"copies\": [{\"asset\": \"SM_Bush\", \"file\": \"copies.bin\"}, {\"asset\": \"SM_Gone\", \"file\": \"copies.bin\"}], \"sky\": {\"file\": \"T_Sky.exr\", \"sun\": {\"lux\": [6, 5, 4], \"way\": [0, 0, -1], \"angle\": 0.6}, \"shade\": [0.2, 0.2, 0.3], "
             "\"fog\": {\"light\": [0.5, 0.6, 0.7], \"density\": 0.02}}, \"lights\": [{\"location\": [100, 200, 300], \"color\": [1, 0.5, 0.2], \"candela\": 20, \"reach\": 900}, {\"location\": [0, 0, 300], \"way\": [0, 0, -1], \"color\": [1, 1, 1], \"candela\": 5}], "
-            "\"eye\": {\"location\": [0, -500, 170], \"look\": [0, 0, 100], \"fov\": 60}}";
+            "\"mist\": [{\"location\": [100, 200, 300], \"radius\": 400, \"much\": 0.5}], \"eye\": {\"location\": [0, -500, 170], \"look\": [0, 0, 100], \"fov\": 60}}";
     JsonWrong wrong;
     GodotKit *k = godot_kit(m, dir, "place.star");
     GodotFiles out = {0}, write = {0};
     Words gone = {0}, made = {0};
-    const Bytes one = leaf(m, "first ..");
-    const Bytes two = leaf(m, "second .");
+    const Bytes one = leaf(m, "first ..", GROUNDS);
+    const Bytes two = leaf(m, "second .", GROUNDS);
     godot_laid(k, "Ground", outdoors_cover(m, jot_read(m, jot_t(COVER), &wrong)));
     godot_laid(k, "River", outdoors_water(m, jot_read(m, jot_t(WATER), &wrong)));
     godot_laid(k, "Falls", outdoors_water(m, jot_read(m, jot_t(FALLS), &wrong)));
@@ -217,7 +218,7 @@ static void outdoors(Mem *m, const char *dir) {
     WANTS(file(&write, "Falls.tres"), "Falls.tres", "relay_art_falls.gdshader", "path=\"T_White_N.png\"", "speed = 7\n");
     for (int i = 0; i < 5; i++) (void)file(&write, (const char *const[]){"relay_art_leaf.gdshader", "relay_art_cover.gdshader", "relay_art_water.gdshader", "relay_art_falls.gdshader", "relay_art_copies.gd"}[i]);
     const Bytes *v = file(&write, "Valley.tscn");
-    WANTS(v, "Valley.tscn", "[node name=\"SM_Oak_1\" parent=\"Things\"", "0, 0, 1, 4, 6, -5)", "path=\"relay_art_copies.gd\"", "of = ExtResource(", "path=\"T_Sky.exr\"", "type=\"DirectionalLight3D\"", "type=\"OmniLight3D\"", "type=\"SpotLight3D\"", "fog_enabled = true", "type=\"Camera3D\"", "0, 1.7, -5)");
+    WANTS(v, "Valley.tscn", "[node name=\"SM_Oak_1\" parent=\"Things\"", "0, 0, 1, 4, 6, -5)", "path=\"relay_art_copies.gd\"", "of = ExtResource(", "path=\"T_Sky.exr\"", "type=\"DirectionalLight3D\"", "type=\"OmniLight3D\"", "type=\"SpotLight3D\"", "fog_enabled = true", "volumetric_fog_enabled = true", "type=\"FogVolume\"", "density = 0.15\n", "0, 0, 1, 1, 3, 2)\nsize = Vector3(8, 7.2, 8)", "type=\"Camera3D\"", "0, 1.7, -5)");
     // Forty bytes in sixteenths of a base of 64: where it is, its turn about y, how large, how light and warm.
     const float ours[10] = {1.f, 2.f, 3.f, 0.f, .70710678f, 0.f, .70710678f, 1.5f, .9f, 1.1f};
     const uint8_t *at = memmem(v->p, v->n, "PackedByteArray(\"", 17);
@@ -233,13 +234,30 @@ static void outdoors(Mem *m, const char *dir) {
     for (int i = 0; i < 10; i++) if (!(fabsf(got[i] - ours[i]) < 1e-6f)) SAY("number %d of a copy is %g and not %g\n", i, (double)got[i], (double)ours[i]);
     if (says(v, "SM_Gone") || says(v, "Nowhere")) SAY("what was not made stands there\n");
     for (size_t i = 0; i < write.n; i++) if (!strcmp(write.p[i].name, "Nothing.tscn")) SAY("a scene of nothing\n");
+    // One made small, or not by a recipe, whose sparser version holds no picture: it is given a material of the first one's. By itself it keeps its own.
+    static const char SMALL[] = "{\"name\":\"Sheet\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,1,1,1],\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":0}}},"
+        "{\"name\":\"Moved\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,\"texCoord\":1}}}";
+    for (int i = 0; i < 2; i++) {
+        const Bytes b = leaf(m, "first ..", SMALL);
+        GodotFiles far = {0}, o = {0}, l = {0};
+        Words left = {0};
+        if (i) PUSH(m, far, ((GodotFile){"SM_Box_LOD1.glb", b}));
+        k = godot_kit(m, dir, "small.star");
+        godot_model(k, &(GodotModel){.name = "SM_Box", .glb = &b, .far = far}, &o);
+        godot_done(k, true, &l, &left);
+        bool has = false, moved = false;
+        for (size_t f = 0; f < l.n; f++) { has |= !strcmp(l.p[f].name, "Sheet.tres"); moved |= !strcmp(l.p[f].name, "Moved.tres"); }
+        if (has != (i == 1) || moved) SAY("%s sparser version it has %s\n", i ? "with a" : "without a", has ? "a material" : "none");
+        if (has) WANTS(file(&l, "Sheet.tres"), "Sheet.tres", "albedo_texture = ", "orm_texture = ", "albedo_color = Color(0.7354, 1, 1, 1)");
+        if (has && says(file(&l, "Sheet.tres"), "ao_enabled")) SAY("a shade nobody gave\n");
+    }
     // A model of somebody else's, with any byte of it another: its picture is taken out of it where it is whole, and nothing is read past its end.
     uint32_t dice = 5;
     size_t took = 0;
     for (int i = 0; i < 1500; i++) {
         Mem own;
         mem_open(&own);
-        Bytes b = leaf(&own, "first ..");
+        Bytes b = leaf(&own, "first ..", GROUNDS);
         // Mostly its numbers: a text that is none is thrown away whole.
         for (int n = 0; n < 4; n++) {
             uint8_t *at = &b.p[20 + next(&dice) % (b.n - 20)];

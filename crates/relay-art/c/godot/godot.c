@@ -68,7 +68,8 @@ static const char *num(Mem *m, double x) { return jot_r64(m, r(x)); }
 // ---- materials
 
 /// The pictures a material wears, by the names of their files, and how many metres one goes over (0: not said). `over`: of a sheet of marks, below 0, the later drawn over the earlier.
-typedef struct { struct { PicIs is; const char *name; } file[4]; size_t n; double metres; int over; } Worn;
+/// `came`: they came in the .glb, whose colour goes over them; `bare`: the shade in the third of them says nothing.
+typedef struct { struct { PicIs is; const char *name; } file[4]; size_t n; double metres; int over; bool came, bare; } Worn;
 static Worn worn_of(Mem *m, const char *stem, const Maps *of, double metres) {
     Worn w = {.metres = metres};
     for (size_t i = 0; i < of->files.n; i++) {
@@ -316,7 +317,7 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn, double hig
     }
     const Tree *own = jot_get(jot_get(of, "extras"), "relay"), *pbr = jot_get(of, "pbrMetallicRoughness");
     D3 base = d3(1., 1., 1.), sheen, glow = d3(1., 1., 1.), c;
-    if (three(jot_get(pbr, "baseColorFactor"), &c) && !picture(worn, PIC_COLOR)) base = c;
+    if (three(jot_get(pbr, "baseColorFactor"), &c) && (!picture(worn, PIC_COLOR) || worn->came)) base = c;
     double there = jot_is(jot_get(of, "alphaMode"), "BLEND") ? real(jot_at(jot_get(pbr, "baseColorFactor"), 3), 1.) : 1.;
     double glass = real(jot_get(ext(of, "KHR_materials_transmission"), "transmissionFactor"), 0.), soft = jot_none(jot_get(own, "soft_on")) ? real(jot_get(own, "soft"), 0.) : 0.;
     bool napping = three(jot_get(ext(of, "KHR_materials_sheen"), "sheenColorFactor"), &sheen), cut = jot_is(jot_get(of, "alphaMode"), "MASK"), glows = false;
@@ -363,14 +364,14 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn, double hig
         SET(&o, "render_priority", "%d", worn->over);
     } else {
         if (cut) { SET(&o, "transparency", "2"); SET(&o, "alpha_scissor_threshold", "%s", num(m, over)); }
-        if (!picture(worn, PIC_COLOR)) SET(&o, "albedo_color", "%s", color(m, base, 1.));
+        if (!picture(worn, PIC_COLOR) || base.c[0] < 1. || base.c[1] < 1. || base.c[2] < 1.) SET(&o, "albedo_color", "%s", color(m, base, 1.));
     }
     if (jot_yes(jot_get(of, "doubleSided")) && !(worn && worn->over)) SET(&o, "cull_mode", "2");
     const char *p;
     if ((p = picture(worn, PIC_COLOR))) file(&o, "albedo_texture", "Texture2D", p);
     if ((p = picture(worn, PIC_ORM))) {
         // Occlusion in red, roughness in green, metal in blue: what an ORMMaterial3D takes them for.
-        SET(&o, "ao_enabled", "true");
+        if (!worn->bare) SET(&o, "ao_enabled", "true");
         file(&o, "orm_texture", "Texture2D", p);
     } else {
         SET(&o, "metallic", "%s", num(m, real(jot_get(pbr, "metallicFactor"), 0.)));
@@ -753,12 +754,19 @@ static bool pulled(GodotKit *k, const Tree *doc, const Bytes *glb, const Tree *o
     static const struct { const char *a, *b; PicIs is; } OF[4] = {{"pbrMetallicRoughness", "baseColorTexture", PIC_COLOR}, {NULL, "normalTexture", PIC_NORMAL}, {NULL, "occlusionTexture", PIC_ORM}, {NULL, "emissiveTexture", PIC_GLOW}};
     Mem *m = k->m;
     const size_t json = word_at(glb->p + 12), from = 28 + (size_t)json;
-    *w = (Worn){0};
-    if (!said(of) || from > glb->n) return false;
+    *w = (Worn){.came = true};
+    if (from > glb->n) return false;
+    // Laid otherwise than on its first UVs as they are: Godot reads that better itself.
+    for (int i = 0; i < 4; i++) {
+        const Tree *t = jot_get(OF[i].a ? jot_get(of, OF[i].a) : of, OF[i].b);
+        if (!jot_none(jot_get(t, "extensions")) || real(jot_get(t, "texCoord"), 0.) != 0.) return false;
+    }
     for (int i = 0; i < 4; i++) {
         const Tree *t = jot_get(OF[i].a ? jot_get(of, OF[i].a) : of, OF[i].b);
         uint64_t n, source, view, at = 0, long_ = 0;
         Text name;
+        // Without a shade of its own the same picture's first colour says nothing.
+        if (OF[i].is == PIC_ORM && t->kind != JSON_OBJECT) { t = jot_get(jot_get(of, "pbrMetallicRoughness"), "metallicRoughnessTexture"); w->bare = true; }
         if (!jot_u64(jot_get(t, "index"), &n) || !jot_u64(jot_get(jot_at(jot_get(doc, "textures"), n), "source"), &source)) continue;
         const Tree *image = jot_at(jot_get(doc, "images"), source);
         if (!jot_word(jot_get(image, "name"), &name) || !jot_u64(jot_get(image, "bufferView"), &view) || !jot_is(jot_get(image, "mimeType"), "image/png")) continue;
@@ -798,7 +806,8 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
         for (size_t t = 0; t < k->tiles.n && !worn; t++) if (!strcmp(k->tiles.p[t].slot, s) || !strcmp(k->tiles.p[t].slot, sheet_bare(s))) worn = &k->tiles.p[t].worn;
         const char *text = of->stands && own ? stood(m, of->stands, slot, worn) : NULL;
         if (!text) for (size_t t = 0; t < k->laid.n && !worn; t++) if (!strcmp(k->laid.p[t].slot, s)) text = k->laid.p[t].text;
-        if (!text && !worn && doc && pulled(k, doc, of->glb, x, of->name, &w, &files)) worn = &w;
+        // One that nobody told anything of keeps what it came with, but its sparser versions hold no picture: they are to wear it too.
+        if (!text && !worn && doc && (said(x) || of->far.n) && pulled(k, doc, of->glb, x, of->name, &w, &files)) worn = &w;
         if (!text) text = material(m, x, worn, high_of(doc, i));
         if (text) jot_set_text(m, wears, slot, jot_words(m, jot_t(put(k, slot, of->name, text, !worn && !said(x)))));
     }

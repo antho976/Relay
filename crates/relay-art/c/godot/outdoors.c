@@ -142,7 +142,7 @@ static size_t file_no(LaidScene *s, const char *kind, const char *file) {
 static bool among(const Words *l, Text w) { for (size_t i = 0; i < l->n; i++) if (recipe_is(w, l->p[i])) return true; return false; }
 
 /// Its sun, its sky and its air. What is 1 bright in the telling is 1 in Godot too; the eye opens for it, as the tool's own does.
-static void weather(GodotKit *k, LaidScene *s, const Tree *sky, const LevelFiles *files) {
+static void weather(GodotKit *k, LaidScene *s, const Tree *sky, const Tree *sprays, const LevelFiles *files) {
     Mem *m = s->m;
     Text file;
     double much = 0., fogged = 0.;
@@ -166,6 +166,17 @@ static void weather(GodotKit *k, LaidScene *s, const Tree *sky, const LevelFiles
         // Unreal's halves by a thousandth of a centimetre. The sky's picture has its own air in it.
         ADD(&s->subs, "fog_enabled = true\nfog_light_color = %s\nfog_light_energy = %s\nfog_sun_scatter = %s\nfog_density = %s\nfog_sky_affect = 0.0\n", c, num(m, fogged),
             num(m, least(bright(three(jot_get(fog, "sunward"), 0.)) / most(bright(lux), 1e-6), 1.)), fine(m, real(jot_get(fog, "density"), 0.) * 0.0693147));
+    }
+    // Only what stands in it is mist: the air between has none of its own.
+    if (sprays->n) ADD(&s->subs, "volumetric_fog_enabled = true\nvolumetric_fog_density = 0.0\nvolumetric_fog_length = 200.0\n");
+    for (size_t i = 0; i < sprays->n; i++) {
+        const Tree *one = jot_at(sprays, i);
+        const D3 at = there(three(jot_get(one, "location"), 0.));
+        const double r = most(real(jot_get(one, "radius"), 100.) / 100., 0.1);
+        // Thickest in its middle and nothing at its edge; a way through the middle is stopped as much there as in the recipe's picture (render/far.c).
+        ADD(&s->subs, "\n[sub_resource type=\"FogMaterial\" id=\"mist_%zu\"]\ndensity = %s\nalbedo = Color(0.95, 0.97, 1, 1)\nedge_fade = 1.0\n", i + 1, fine(m, 1.2 * real(jot_get(one, "much"), 0.) / r));
+        ADD(&s->nodes, "%s\n[node name=\"Mist_%zu\" type=\"FogVolume\" parent=\"Mist\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, %s, %s, %s)\nsize = Vector3(%s, %s, %s)\nshape = 0\nmaterial = SubResource(\"mist_%zu\")\n",
+            i ? "" : "\n[node name=\"Mist\" type=\"Node3D\" parent=\".\"]\n", i + 1, fine(m, at.c[0]), fine(m, at.c[1]), fine(m, at.c[2]), num(m, 2. * r), num(m, 1.8 * r), num(m, 2. * r), i + 1);
     }
     ADD(&s->nodes, "\n[node name=\"Sky\" type=\"WorldEnvironment\" parent=\".\"]\nenvironment = SubResource(\"air\")\n");
     const char *c = colored(m, lux, &much);
@@ -218,7 +229,7 @@ void outdoors_scene(GodotKit *k, Mem *m, const char *name, const RPlaceds *place
     if (!stands && !strewn) return;
     if (scene) {
         const Tree *eye = jot_get(scene, "eye");
-        weather(k, &s, jot_get(scene, "sky"), files);
+        weather(k, &s, jot_get(scene, "sky"), jot_get(scene, "mist"), files);
         lamps(&s, jot_get(scene, "lights"));
         if (eye->kind == JSON_OBJECT) {
             const D3 at = there(three(jot_get(eye, "location"), 0.)), to = there(three(jot_get(eye, "look"), 0.));

@@ -2058,6 +2058,10 @@ does not read (`src/godot.rs` says why this way and not an addon or a wrapped sc
   a surface and through it is drawn by Forward+ alone and spreads over a share of the picture, not over metres: it is set for a head or a
   candle seen from under a metre. The cloth shader has its nap from lamps and the sun, not from the sky's light. None of the looks was
   seen: Godot was only run with no window, where every material, shader and property was read back and nothing was drawn.
+- A place (`world.place`), and what `put` sets down, comes as `<Recipe>.tscn`: the things, what is strewn (`relay_art_copies.gd` draws it in
+  squares of 32 m), its sky as a picture, sun, fog, lamps, spray by a waterfall and the eye its picture was taken from. Ground laid on by rule
+  (`tex.cover`), water and falls have shaders of their own (`relay_art_cover`, `_water`, `_falls`), and leaves one that moves in the wind
+  (`relay_art_leaf`: `wind = 0` stills it). Not carried over: low mist that lies in a valley, and effects (`effect(..)`), which are Unreal's alone.
 - Wear and dirt stay in the vertex colours for a shader. Godot makes its own LODs; the `_LOD1` files are for one who wants them.
 - An older export in a project is taken over; the pictures Godot took out of its models (`SM_X_T_X_BC.png`) are used no more and can go.
 

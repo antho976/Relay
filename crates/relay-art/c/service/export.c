@@ -820,8 +820,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         Words kept = godot_kept(kit), notes = godot_notes(kit);
         if (kept.n) { jot_set(m, v, "kept", words(m, &kept)); jot_set(m, v, "kept_why", jot_words(m, jot_t("changed since they were exported, so left as they are; delete one to have the recipe's again"))); }
         // Said rather than left out in silence.
-        if (r->place) PUSH(m, notes, "the place itself (its copies, sky, fog and where things stand) goes to Unreal only; Godot gets its models");
-        if (r->covers.n || r->waters.n) PUSH(m, notes, "covers and water are Unreal materials; in Godot they are their plain colour");
+        if (r->place) PUSH(m, notes, jot_fmt(m, "the place itself is %s.tscn: instance that. Mist that lies low goes to Unreal only", level_scene_name(m, rel)));
         if (notes.n) jot_set(m, v, "notes", words(m, &notes));
     }
     if (x->sifted.taken.n) {

@@ -1,0 +1,16 @@
+# small=prop
+# For a phone: one material and one sheet each, thinned: a chest of three stuffs, a lantern with glass, a fox that walks.
+a = Asset("SM_PhoneChest")
+a.box((.9, .5, .4), at=(0, 0, .2), mat="Oak", bev=.01)
+a.box((.92, .52, .2), at=(0, 0, .5), mat="Pine", bev=.03)
+for x in (-.32, .32): a.box((.06, .54, .62), at=(x, 0, .3), mat="Iron", bev=.004)
+a.texture({"Oak": tex.like("oak"), "Pine": tex.like("pine"), "Iron": tex.like("iron", rust=.3)}, size=1024)
+a.done()
+b = Asset("SM_PhoneLantern")
+b.lathe([(0, 0), (.1, 0), (.1, .03), (.03, .05), (0, .05)], "Brass"); b.lathe([(0, .28), (.1, .28), (.02, .36), (0, .36)], "Brass")
+b.lathe([(.07, .05), (.08, .16), (.07, .28)], "Glass", inside=True)
+b.lathe([(0, .05), (.02, .08), (.012, .14), (0, .18)], "Flame")
+material("Flame", glow="#ffb060", power=6)
+b.done()
+f = Figure("SK_PhoneFox"); f.beast("fox"); f.texture(tex.body(f), size=1024); f.done()
+f.clip("Walk", loop=True).walk(1.2)
