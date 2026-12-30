@@ -203,11 +203,12 @@ static bool folk_piece(void *of, Mem *m, const RFigureRecipe *r, bool still, Fig
 }
 static void folk_pictures(void *of, Mem *m, const char *material, const FolkSheet *sheet, size_t drawings, FigMaps *out) {
     const Ask *a = of; static const PicIs is[3] = {PIC_COLOR, PIC_NORMAL, PIC_ORM}; Maps x = {.size = sheet->side, .said = {.size = sheet->side, .coverage = 1.f, .stretch = 1.f, .worst_stretch = 1.f, .px_per_m = sheet->px, .mean = roundf(sheet->mean * 1e3f) / 1e3f}, .material = material, .green = GREEN_UNREAL, .out = OUT_PNG};
-    for (int i = 0; i < 3; i++) PUSH(m, x.files, ((Pic){is[i], sheet->png[i]}));
+    for (int i = 0; i < 3; i++) if (sheet->png[i].n) PUSH(m, x.files, ((Pic){is[i], sheet->png[i]}));
     taken(m, &x, out, a->needs->tool->threads);
     out->p[out->n - 1].drawings = drawings;
 }
 static bool crowd_maps(Ask *a, Mem *m, const RFigureRecipe *r, FigMaps *out, const char **why);
+static void folk_looked_at(void *of, Mem *m, const GuiseSheet *sheet, FigMaps *out) { GuiseSheets all = {0}; PUSH(m, all, *sheet); make_guise_maps(of, m, &all, &(FigMaps){0}, false, out); }
 static bool one_of_folk(void *of, Mem *m, const RFigureRecipe *r, struct Figure *out, struct Figure **lods, size_t *many, FigMaps *maps, const char **why) {
     Ask *a = of; struct Figure *less; size_t n;
     return folk_person(&a->folk, m, r, out, lods ? lods : &less, many ? many : &n, why) && (!maps || crowd_maps(a, m, r, maps, why));
@@ -217,7 +218,7 @@ struct MakeCloth { Ask a; FigPaint painting; FigShop shop; FigAsk with; };
 void make_cloths(MakeNeeds *needs, const CallStore *said) {
     struct MakeCloth *c = NEW(&needs->mem, struct MakeCloth, {.a = {.needs = needs, .assets = &said->recipe.assets, .figures = &said->recipe.figures, .lore = said->lore, .m = &needs->mem, .kit = needs->kit}});
     Ask *a = &c->a;
-    a->folk = (FolkAsk){.of = a, .threads = needs->tool->threads, .m = &needs->mem, .lore = lore, .piece = folk_piece, .maps = folk_pictures};
+    a->folk = (FolkAsk){.of = a, .threads = needs->tool->threads, .m = &needs->mem, .lore = lore, .piece = folk_piece, .maps = folk_pictures, .looked = folk_looked_at};
     a->kit.marked = marked;
     a->kit.pelt = beast_pelt;
     a->kit.strew = beast_strew;

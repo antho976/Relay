@@ -7,6 +7,7 @@
 #define to_radians rig_to_radians
 #define to_degrees rig_to_degrees
 #define each_mul rig_each_mul
+#include "fig/fig.h"
 #include "judge/judge.h"
 #include "over/over.h"
 #undef Hangs
@@ -21,7 +22,7 @@
 #include "shown/in.h"
 
 Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
-static Figure unhaired(Mem *m, const Figure *f) { return f->hairy.n ? groom_in_strands(m, f) : *f; }
+static Figure unhaired(Mem *m, const Figure *f) { const Figure o = fig_unlined(m, f); return o.hairy.n ? groom_in_strands(m, &o) : o; }
 Notes shown_broken(Mem *m, const DrawModel *a, int clip, float time, unsigned threads) {
     Notes o = {0};
     const ShownBody *of = shown_of(a);

@@ -20,6 +20,7 @@ typedef struct {
     const struct HeadLore *(*lore)(void *of);
     bool (*piece)(void *of, Mem *m, const RFigureRecipe *r, bool still, FigAll *out, const char **why);      // still: without its clips
     void (*maps)(void *of, Mem *m, const char *material, const FolkSheet *sheet, size_t drawings, FigMaps *out);
+    void (*looked)(void *of, Mem *m, const struct GuiseSheet *sheet, FigMaps *out);      // the one they share in a look (look/guise.h)
 } FolkAsk;
 /// The pictures of the crowd that a figure is one of; and the figure, with `many` sparser versions of it. False: `why`.
 bool folk_maps(FolkAsk *ask, Mem *m, const RFigureRecipe *r, FigMaps *out, const char **why);

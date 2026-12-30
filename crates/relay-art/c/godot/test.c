@@ -114,6 +114,15 @@ static void told(Mem *m, const char *dir, const BuiltOnes *ones) {
         for (size_t f = 0; f < kit.n; f++) dyed += says(&kit.p[f].b, "vertex_color_use_as_albedo = true");
         if (dyed != (size_t)i) SAY("%zu materials take the colours of the points\n", dyed);
     }
+    // And in a drawn one its shader is.
+    { const char *j = jot_fmt(m, "%-124s", "{\"asset\":{\"version\":\"2.0\"},\"materials\":[{\"name\":\"M_Folk_Toon\",\"extras\":{\"relay\":{\"tint\":true,\"bands\":3}}}]}");
+        const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67u, 2, 20 + n, n, 0x4e4f534au}; Bytes glb = {0}; GodotFiles far = {0}, kit = {0}; Words left = {0}; GodotKit *c = godot_kit(m, dir, "folk.star"); bool dyed = false;
+        bytes_put(m, &glb, head, sizeof head);
+        bytes_put(m, &glb, j, n);
+        godot_model(c, &(GodotModel){.name = "SK_Folk_01", .glb = &glb, .whole = "SK_Folk_01"}, &far);
+        godot_done(c, true, &kit, &left);
+        for (size_t f = 0; f < kit.n; f++) dyed |= says(&kit.p[f].b, "shader_parameter/dyed = true");
+        if (!dyed) SAY("a drawn crowd is not told that its points have the colours\n"); }
     unlink(in(m, dir, "SK_Had.glb.import"));
 }
 static void live(Mem *m, const char *dir, const BuiltOnes *ones) {

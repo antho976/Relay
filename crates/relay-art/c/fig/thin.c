@@ -39,6 +39,14 @@ Figure fig_with(Mem *m, const Figure *f, Flags keep) {
     o.loose = 0;
     return o;
 }
+/// The line round one that is drawn is a shell turned inside out: it stands on nothing and nobody sees into it.
+Figure fig_unlined(Mem *m, const Figure *f) {
+    const Layer *mat = mesh_layer(&f->mesh, "mat"); size_t ink = 0; Flags keep = {0}; bool any = false;
+    while (ink < f->mats.n && strcmp(f->mats.p[ink], "M_Ink")) ink++;
+    if (ink == f->mats.n || !mat || mat->data.kind != OF_U32) return *f;
+    for (size_t i = 0; i < mat->data.u32.n; i++) { const bool is = mat->data.u32.p[i] != ink; PUSH(m, keep, is); any |= is; }
+    return any ? fig_with(m, f, keep) : *f;
+}
 
 // ---- moments of clips that are the least alike
 typedef struct { const Clip *c; size_t i; } Moment;

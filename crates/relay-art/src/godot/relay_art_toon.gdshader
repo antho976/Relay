@@ -14,6 +14,8 @@ uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform sampler2D emission_texture : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float emission_energy = 1.0;
 uniform vec3 uv1_scale = vec3(1.0);
+/** Whether the points have the colour and the picture only light, as those of a crowd do. */
+uniform bool dyed = false;
 
 void vertex() {
 	UV *= uv1_scale.xy;
@@ -21,6 +23,9 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = albedo.rgb * texture(albedo_texture, UV).rgb;
+	if (dyed) {
+		ALBEDO *= COLOR.rgb;
+	}
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	NORMAL_MAP = texture(normal_texture, UV).rgb;

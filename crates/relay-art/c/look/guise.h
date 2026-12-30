@@ -24,7 +24,8 @@ bool guise_swatched(GuiseIs is);
 // ---- a thing
 typedef enum { GUISE_COLOR, GUISE_NORMAL, GUISE_ORM, GUISE_GLOW, GUISE_PICS } GuisePic;
 /// The pictures of one material, as PNG files; none where there is no `p`.
-typedef struct { const char *material; uint32_t size; Bytes pic[GUISE_PICS]; } GuiseSheet;
+/// tint: its colours are light alone, and the corners of the mesh have the colour (a crowd's).
+typedef struct GuiseSheet { const char *material; uint32_t size; Bytes pic[GUISE_PICS]; bool tint; } GuiseSheet;
 LIST(GuiseSheet, GuiseSheets);
 LIST(const char *, GuiseWords);
 /// What moves a point: up to eight bones and how much each, as c/rig has it.
@@ -70,5 +71,13 @@ void guise_dressed(Mem *m, const RGuise *look, Guised *io);
 void guise_inked(Mem *m, const RGuise *look, Guised *io, unsigned threads);
 /// A picture that repeats, in the look; the same files where the look paints none.
 const char *guise_tile(Mem *m, const RGuise *look, GuiseSheet *io, double metres, unsigned threads);
+// ---- a crowd (c/folk), where all wear one set of pictures and each has his colours in his points (look/body.c makes one of them over)
+/// The sheet all of them share in the look: `from`, light alone, painted over, `across` metres a side; or the swatches or the card that everything
+/// wears. NULL, or why it cannot be.
+const char *guise_crowd_sheet(Mem *m, const RGuise *look, const GuiseSheet *from, const char *material, double across, unsigned threads, GuiseSheet *out);
+/// A colour of somebody's as the look has it, for what is multiplied with that sheet.
+D3 guise_crowd_color(const RGuise *look, D3 c);
+/// Whether the look makes his form anew and reads his colours off `from`, or keeps his form and paints the sheet.
+bool guise_crowd_formed(GuiseIs is);
 /// How often a second what moves stands anew; 0: always.
 double guise_held(const RGuise *l);

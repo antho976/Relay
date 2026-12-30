@@ -153,6 +153,9 @@ static bool into(const char *name, float wide, float high, bool turned, bool wal
         f.dress = 1;
         PUSH(&m, f.mats, "Wool");
         PUSH(&m, f.look.materials, is);
+        // Who judges it without its colours still knows which cloth is of one thickness: once it did not, and half a crowd was refused.
+        f.look = broken_look(&m, &f.look);
+        if (f.look.materials.n != (cloth > 1) || (cloth > 1 && !broken_thin(&f.look.materials.p[0]))) { printf("%s: of its look %zu are left  WRONG\n", name, f.look.materials.n); return false; }
     }
     PUSH(&m, f.joints, ((Joint){.name = "root", .parent = NO_BONE, .rest = {.r = {{0.f, 0.f, 0.f, 1.f}}}}));
     SIZED(&m, f.skin, at.n);

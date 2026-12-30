@@ -30,7 +30,7 @@ typedef struct { size_t side; const uint8_t *px; } Mip;
 typedef struct { Mip c[14]; size_t n; } Mips;
 typedef struct { V3 color; float rough, metal, shade; V3 glow; float there; } Tone;
 typedef enum { SLOT_SOLID, SLOT_CLEAR, SLOT_LEAF, SLOT_THREAD } SlotIs;   // seen through or bent by light; a card with leaves on it; a strip with hair on it
-typedef struct { SlotIs is; Tone plain; bool pictured, inked; Mips pic[GUISE_PICS]; const RStuff *stuff; } Slot;
+typedef struct { SlotIs is; Tone plain; bool pictured, inked, tint; Mips pic[GUISE_PICS]; const RStuff *stuff; } Slot;
 LIST(Slot, Slots);
 typedef struct {
     const Guised *g;
@@ -86,6 +86,14 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
 void guise_onto_hangs(Mem *m, const Guised *g, const Skin *s, Guised *out, unsigned threads);
 void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads);
 void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads);
+/// Card in the colour of what it is of, folded: the colours lie in its points, and one picture has the folds of all there is.
+void guise_onto_cards(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads);
+GuiseSheet guise_onto_card(Mem *m, const char *material);
+/// Colours in its points and one coarse grain over all, as an old console has them.
+void guise_onto_pixels(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads);
+GuiseSheet guise_onto_pixel(Mem *m, const char *material);
+/// A sheet of light alone as if it were kneaded: `set` its pictures.
+void guise_onto_kneaded(Mem *m, const Slot *set, double across, uint32_t side, unsigned threads, GuiseSheet *out);
 void guise_onto_normals(Mem *m, Mesh *io, float sharp);        // 0: every face flat
 
 // ---- paint.c: the pictures a thing has, in another hand

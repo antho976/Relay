@@ -140,6 +140,7 @@ Skin guise_tone_skin(Mem *m, const Guised *g, const GuiseHelp *help, bool tree, 
             const GuiseSheet *p = &g->sheets.p[k];
             for (int c = 0; c < GUISE_PICS; c++) x.pic[c] = mips_of(m, &p->pic[c], c == GUISE_COLOR || c == GUISE_GLOW);
             x.pictured = x.pic[GUISE_COLOR].n && s.uv;
+            x.tint = p->tint;
         }
         PUSH(m, s.slots, x);
     }
@@ -174,6 +175,7 @@ Tone guise_tone_at(const Skin *s, uint32_t f, V3 w, float wide) {
     look_at(&x->pic[GUISE_COLOR], level, uv, q);
     o.color = v3(guise_hue_linear(q[0]), guise_hue_linear(q[1]), guise_hue_linear(q[2]));
     o.there = q[3];
+    if (x->tint && s->color) for (size_t j = 0; j < 3; j++) { float by = 0.f; for (size_t k = 0; k < 3; k++) by += SPOT(w.c, k) * (float)SPOT(AT(*s->color, c + k).c, j) / 255.f; SPOT(o.color.c, j) *= by; }
     if (x->pic[GUISE_ORM].n) { look_at(&x->pic[GUISE_ORM], level + log2f((float)x->pic[GUISE_ORM].c[0].side / side), uv, q); o.shade = q[0]; o.rough = q[1]; o.metal = q[2]; }
     if (x->pic[GUISE_GLOW].n) { look_at(&x->pic[GUISE_GLOW], level + log2f((float)x->pic[GUISE_GLOW].c[0].side / side), uv, q); o.glow = v3(guise_hue_linear(q[0]), guise_hue_linear(q[1]), guise_hue_linear(q[2])); }
     return o;
@@ -209,7 +211,8 @@ Lab guise_tone_calm(const Skin *s, const Parts *of, uint32_t f, Lab c) {
     const uint32_t p = s->part ? AT(*s->part, f) : UINT32_MAX;
     if (p >= of->c.n) return c;
     // Folds, seams and wear are no pattern: a shirt is of the shirt's colour, and only what is quite another stays one.
+    // (What is painted on one of a crowd, under his clothes, is of his skin's part and stays what it is.)
     const Lab all = AT(of->c, p);
-    const float much = guise_tone_fine(s->g, AT(s->g->mesh.corners, (size_t)f * 3)) > .5f ? .35f : p ? .92f : .5f, by = much * (1.f - withinf((guise_hue_far(c, all) - .015f) / .02f, 0.f, 1.f));
+    const float much = guise_tone_fine(s->g, AT(s->g->mesh.corners, (size_t)f * 3)) > .5f ? .35f : p ? .92f : AT(s->slots, guise_tone_slot(s, f)).tint ? 0.f : .5f, by = much * (1.f - withinf((guise_hue_far(c, all) - .015f) / .02f, 0.f, 1.f));
     return (Lab){c.l + (all.l - c.l) * by, c.a + (all.a - c.a) * by, c.b + (all.b - c.b) * by};
 }

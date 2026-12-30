@@ -326,6 +326,7 @@ static void somebody(Star *s, const FolkSaid *o, FolkPerson *x, const RTexts *pe
     if (!star_bind(s, &b, "human", call_HUMAN, 20, 0, star_tuple(s, NULL, 0), words)) return;
     call_human(&b, &h);
     if (BAD) return;
+    if (!call_guise_left(s, o->name)) call_guise_human(&b, &h);
     h.bare_brow = h.bare_lid = false;
     h.age = age;                                                       // a word for a face may have said another
     x->who = NEW(RHumanRecipe, h);
@@ -375,6 +376,21 @@ static void peopled(Star *s, FolkSaid *o, uint32_t many, const RTexts *people) {
         ADD(o->people, best);
     }
 }
+/// More to wear for each kind there is, of what somebody in the crowd wears: no piece is made for this alone.
+static void spared(Star *s, FolkSaid *o) {
+    enum { EACH = 4, TRIES = 200 };
+    Dice d = {o->seed * 6151u + 29u}; const Used none = {star_room(s, (o->pieces.n + o->slots.n + 1) * 4), star_room(s, (o->pieces.n * 16 + 16) * 4)}; bool *made_ = star_room(s, o->pieces.n + 1);
+    for (size_t i = 0; i < o->people.n; i++) for (size_t k = 0; k < o->people.p[i].on.n; k++) made_[o->people.p[i].on.p[k].piece] = true;
+    for (uint32_t kind = 0; kind < o->kinds.n; kind++) {
+        bool is = false;
+        for (size_t i = 0; i < o->people.n; i++) is |= o->people.p[i].kind == kind;
+        for (int t = 0, had = 0; is && t < TRIES && had < EACH && !BAD; t++) {
+            const FolkPerson x = thrown(s, o, kind, &none, &d); bool all = true;
+            for (size_t k = 0; k < x.on.n; k++) all &= made_[x.on.p[k].piece];
+            if (all) { ADD(o->spare, x); had++; }
+        }
+    }
+}
 /// The figure that the clips of all of them are taken from (walk.c): it walks and stands in each gait there is among them.
 static void moving(Star *s, FolkSaid *o) {
     RTexts gaits = {0}; const char *list = "";
@@ -413,6 +429,7 @@ CALL(do_crowd) {
     for (size_t i = 0; i < people.n && !BAD; i++) call_word(s, people.p[i], FROMS, COUNT(FROMS), "folk.crowd() `people`");
     if (!people.n) for (size_t i = 0; i < (recipe_is(is_text(wear) ? said(wear) : (Text){0}, "city") ? COUNT(FROMS) : 1); i++) ADD(people, recipe_words(FROMS[i]));
     if (!BAD) peopled(s, o, many, &people);
+    if (!BAD) spared(s, o);
     if (BAD) return WRONG_;
     RFolkAll all = {.made = o}; RFigureRecipes *figures = &store(s)->recipe.figures; Val *names = star_room(s, (many + 1) * sizeof *names);
     if (moves) moving(s, o);
@@ -463,6 +480,11 @@ void folk_taken(Star *s) {
             const FolkPerson *x = &o->people.p[k];
             recipe_say_whole(&own, &b, recipe_way_RHumanRecipe(), x->who);
             bytes_put(&own, &b, &x->skin, sizeof x->skin); bytes_put(&own, &b, &x->tone, sizeof x->tone); bytes_put(&own, &b, &x->eyes, sizeof x->eyes); bytes_put(&own, &b, &x->hair, sizeof x->hair); bytes_put(&own, &b, &x->grey, sizeof x->grey); bytes_put(&own, &b, &x->pace, sizeof x->pace); bytes_put(&own, &b, x->gait.p, x->gait.n);
+            for (size_t q = 0; q < x->on.n; q++) { bytes_put(&own, &b, &x->on.p[q].piece, 4); bytes_put(&own, &b, x->on.p[q].tints.p, x->on.p[q].tints.n * sizeof(D3)); }
+        }
+        for (size_t k = 0; k < o->spare.n; k++) {
+            const FolkPerson *x = &o->spare.p[k];
+            bytes_put(&own, &b, &x->kind, sizeof x->kind);
             for (size_t q = 0; q < x->on.n; q++) { bytes_put(&own, &b, &x->on.p[q].piece, 4); bytes_put(&own, &b, x->on.p[q].tints.p, x->on.p[q].tints.n * sizeof(D3)); }
         }
         const uint32_t more[2] = {o->tris, o->size};

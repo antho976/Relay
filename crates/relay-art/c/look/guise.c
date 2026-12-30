@@ -424,8 +424,11 @@ const char *guise_onto(Mem *m, const RGuise *look, const Guised *g, float share_
             guise_onto_hangs(m, g, &s, out, threads);
             Floats deep = {0};
             if (body) guise_form_covered(&own, &s, &out->mesh, threads, &deep);
-            if (is == GUISE_LOWPOLY) guise_onto_swatches(m, look, g, &s, &h, out, threads); else guise_onto_pictures(m, look, g, &s, &h, out, threads);
-            if (body) { lining(&out->mesh, deep); backed(m, out); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 75.f : 0.f); }
+            bool tint = false;
+            for (size_t i = 0; i < g->sheets.n; i++) tint |= g->sheets.p[i].tint;
+            if (is == GUISE_LOWPOLY) guise_onto_swatches(m, look, g, &s, &h, out, threads); else if (tint) (is == GUISE_RETRO ? guise_onto_pixels : guise_onto_cards)(m, look, g, &s, &h, out, threads); else guise_onto_pictures(m, look, g, &s, &h, out, threads);
+            // A crowd's material is drawn on both its sides, but for the palette, and from afar nobody looks up a sleeve.
+            if (body) { lining(&out->mesh, deep); if (!tint || (is == GUISE_LOWPOLY && share_ > .3f)) backed(m, out); guise_onto_normals(m, &out->mesh, is == GUISE_RETRO ? 75.f : 0.f); }
         }
     } else {
         *out = copied(m, g);

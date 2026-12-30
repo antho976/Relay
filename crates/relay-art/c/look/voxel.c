@@ -299,9 +299,10 @@ static uint32_t most_round(const Cubes *of, int64_t x, int64_t y, int64_t z, int
     return n ? is[best] : EMPTY;
 }
 /// How a limb was laid so that it runs along the net.
-typedef struct { V3 to[3]; V3 at; bool is; } Lying;         // to: where each of the three ways goes; about `at`
-static V3 laid(const Lying *l, V3 p) { const V3 d = sub(p, l->at); return add(l->at, v3(dot(l->to[0], d), dot(l->to[1], d), dot(l->to[2], d))); }
+typedef struct { V3 to[3]; V3 at; bool is; V3 by; } Lying;  // to: where each of the three ways goes; about `at`, and then moved by `by`
+static V3 laid(const Lying *l, V3 p) { const V3 d = sub(p, l->at); return add(add(l->at, l->by), v3(dot(l->to[0], d), dot(l->to[1], d), dot(l->to[2], d))); }
 static V3 unlaid_way(const Lying *l, V3 d) { return add(add(mul(l->to[0], d.c[0]), mul(l->to[1], d.c[1])), mul(l->to[2], d.c[2])); }
+static V3 unlaid(const Lying *l, V3 p) { return add(l->at, unlaid_way(l, sub(sub(p, l->by), l->at))); }
 /// The limb on the other side of the body, or itself.
 static uint32_t mirrored(const Guised *g, uint32_t limb) {
     const V3 p = AT(g->joints, limb);
@@ -309,7 +310,7 @@ static uint32_t mirrored(const Guised *g, uint32_t limb) {
     return limb;
 }
 /// A thing in cubes, their faces put to `o`. `only`: of a body the limbs that are asked for, by bone; `clear`: the stuffs that are seen through, by their number.
-static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float cell, unsigned threads, const Flags *only, const Lying *way, Mem *kept, Ids *clear_, Faces *o) {
+static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float cell, unsigned threads, const Flags *only, const Lying *way, bool rows, Mem *kept, Ids *clear_, Faces *o) {
     Mem own;
     mem_open(&own);
     Box3 box;
@@ -347,9 +348,11 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
             for (size_t at = 0; at < was.n; at++) {
                 const int64_t x = (int64_t)(at % in.n[0]), y = (int64_t)(at / in.n[0] % in.n[1]), z = (int64_t)(at / in.n[0] / in.n[1]);
                 int by = 0;
-                bool full[6];
+                bool full[6], ends = false;
                 for (int k = 0; k < 6; k++) by += full[k] = is_at(&before, x + SIDE[k][0], y + SIDE[k][1], z + SIDE[k][2]) != EMPTY;
-                if (was.p[at] && by <= 1) part.is.p[at] = EMPTY;
+                // (The end of a row of single cubes is an arm's.)
+                for (int k = 0; k < 6 && rows && by == 1; k++) if (full[k]) { int next = 0; for (int q = 0; q < 6; q++) next += is_at(&before, x + SIDE[k][0] + SIDE[q][0], y + SIDE[k][1] + SIDE[q][1], z + SIDE[k][2] + SIDE[q][2]) != EMPTY; ends = next <= 2; }
+                if (was.p[at] && by <= 1 && !ends) part.is.p[at] = EMPTY;
                 if (g->hangs.n && by >= 2) {
                     // Cloth has folds, and cubes of folds are crumbs: a body goes with what there is round each cube of it.
                     int round_ = 0;
@@ -503,7 +506,7 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
             if (!c.is.p[at]) continue;
             const float side = AT(g->joints, c.limb.p[at]).c[0];
             V3 p = add(c.lo, v3(((float)(at % c.n[0]) + .5f) * cell, ((float)(at / c.n[0] % c.n[1]) + .5f) * cell, ((float)(at / c.n[0] / c.n[1]) + .5f) * cell));
-            if (way && way->is) p = add(way->at, unlaid_way(way, sub(p, way->at)));
+            if (way && way->is) p = unlaid(way, p);
             if (fabsf(side) > .01f && side * p.c[0] < 0.f) c.limb.p[at] = mirrored(g, c.limb.p[at]);
         }
     }
@@ -590,12 +593,13 @@ static void cubed(Mem *m, const Guised *g, const Skin *s, const Hues *h, float c
 // ---- limbs that lie aslant: cut into cubes along themselves, not into stairs
 LIST(Lying, Lyings);
 /// How each limb of a stiff body is laid so that it runs along a way of the net: not at all where it nearly does, stands on the ground or is no limb.
-static Lyings lyings(Mem *m, const Guised *g, Box3 box) {
+static Lyings lyings(Mem *m, const Guised *g, Box3 box, bool rows) {
+    const float as_ = rows ? .995f : .94f;                  // a limb of single cubes goes its own way: a little aslant it leaves its row
     Lyings all = {0};
     V3s mid = {0}; Floats many = {0}, low = {0};
     const size_t n = g->joints.n;
     SIZED(m, all, n); SIZED(m, mid, n); SIZED(m, many, n); SIZED(m, low, n);
-    FILL(all, ((Lying){{{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, {{0.f, 0.f, 0.f}}, false}));
+    FILL(all, ((Lying){{{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, {{0.f, 0.f, 0.f}}, false, {{0.f, 0.f, 0.f}}}));
     FILL(mid, v3(0.f, 0.f, 0.f)); FILL(many, 0.f); FILL(low, HUGE_VALF);
     for (uint32_t f = 0; f < faces_of(&g->mesh); f++) {
         const uint32_t l = limb_at(g, f);
@@ -611,12 +615,12 @@ static Lyings lyings(Mem *m, const Guised *g, Box3 box) {
         const uint32_t up = limb_of(g, AT(g->parents, i));
         const Lying *was = &AT(all, up);
         const V3 d = unit(sub(mul(mid.p[i], 1.f / many.p[i]), AT(g->joints, i)));
-        if (was->is && (dot(unlaid_way(was, v3(0.f, 0.f, 1.f)), d) < -.94f || dot(unlaid_way(was, v3(0.f, 0.f, 1.f)), d) > .94f || (g->fine.n && AT(g->fine, i)))) { all.p[i] = *was; continue; }
+        if (was->is && (dot(unlaid_way(was, v3(0.f, 0.f, 1.f)), d) < -as_ || dot(unlaid_way(was, v3(0.f, 0.f, 1.f)), d) > as_ || (g->fine.n && AT(g->fine, i)))) { all.p[i] = *was; continue; }
         // A trunk and a head stay as they are, and what is thick is no limb.
         if ((g->fine.n && AT(g->fine, i)) || fabsf(d.c[0]) < .10f || fabsf(d.c[2]) > .97f || fabsf(d.c[0]) > .97f) continue;
         // Its own length goes down; which side is before stays.
         const V3 down = d.c[2] > 0.f ? d : mul(d, -1.f), fore = unit(sub(v3(0.f, 1.f, 0.f), mul(down, down.c[1])));
-        all.p[i] = (Lying){{cross(fore, down), fore, down}, AT(g->joints, i), true};
+        all.p[i] = (Lying){{cross(fore, down), fore, down}, AT(g->joints, i), true, {{0.f, 0.f, 0.f}}};
     }
     return all;
 }
@@ -652,6 +656,8 @@ static float levelled(Mem *m, const Mesh *of, float cell) {
 const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, float share_, unsigned threads, Guised *out) {
     // A body has cubes half as large: at a house's size a face would be two of them.
     float cell = guise_cells_wide(&g->mesh, (float)look->cell * (g->hangs.n ? .5f : 1.f), g->hangs.n ? 160 : 76);
+    bool rows = false;                                      // one of a crowd from afar
+    for (size_t i = 0; i < s->slots.n && share_ < .75f; i++) rows |= s->slots.p[i].tint;
     while (share_ < .75f) { cell *= 2.f; share_ *= 4.f; }
     Box3 box;
     if (!mesh_box(&g->mesh, &box)) return "there is nothing of it";
@@ -669,19 +675,21 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
         skin.tris = (Tri3s){0};
         for (size_t k = 0; k < s->face.n; k++) PUSH(&own, skin.tris, guise_tone_tri(&up.mesh, s->face.p[k]));
         if (skin.tris.n) skin.tree = bvh_new(&own, skin.tris, threads);
-        cubed(m, &up, &skin, h, cell, threads, NULL, NULL, &own, &clear, &o);
+        cubed(m, &up, &skin, h, cell, threads, NULL, NULL, false, &own, &clear, &o);
         for (size_t k = 0; k < o.at.n; k++) o.at.p[k].c[2] -= lift;
-    } else if (!g->hangs.n) cubed(m, g, s, h, cell, threads, NULL, NULL, &own, &clear, &o);
+    } else if (!g->hangs.n) cubed(m, g, s, h, cell, threads, NULL, NULL, false, &own, &clear, &o);
     else {
-        const Lyings ways = lyings(&own, g, box);
+        const Lyings ways = lyings(&own, g, box, rows);
         Flags done = {0}, now = {0};
         SIZED(&own, done, ways.n); SIZED(&own, now, ways.n);
         FILL(done, 0);
         for (size_t i = 0; i < ways.n; i++) {
             if (done.p[i]) continue;
-            const Lying *l = &ways.p[i];
+            const Lying *l = &ways.p[i]; Lying mid = *l;
             for (size_t k = 0; k < ways.n; k++) { now.p[k] = !done.p[k] && !memcmp(&ways.p[k], l, sizeof *l); done.p[k] |= now.p[k]; }
-            if (!l->is) { cubed(m, g, s, h, cell, threads, &now, NULL, &own, &clear, &o); continue; }
+            if (!l->is) { cubed(m, g, s, h, cell, threads, &now, NULL, rows, &own, &clear, &o); continue; }
+            // From afar an arm is thinner than a cube: it runs through the middle of a row of them, not where four rows meet.
+            if (rows) { for (int k = 0; k < 2; k++) mid.by.c[k] = (floorf(l->at.c[k] / cell) + .5f) * cell - l->at.c[k]; l = &mid; }
             Mem one;
             mem_open(&one);
             Guised turned_ = *g;
@@ -693,8 +701,8 @@ const char *guise_voxel(Mem *m, const RGuise *look, const Guised *g, const Skin 
             for (size_t k = 0; k < s->face.n; k++) PUSH(&one, skin.tris, guise_tone_tri(&turned_.mesh, s->face.p[k]));
             if (skin.tris.n) skin.tree = bvh_new(&one, skin.tris, threads);
             const size_t from = o.at.n, corners = o.normal.n;
-            cubed(m, &turned_, &skin, h, cell, threads, &now, l, &own, &clear, &o);
-            for (size_t k = from; k < o.at.n; k++) o.at.p[k] = add(l->at, unlaid_way(l, sub(o.at.p[k], l->at)));
+            cubed(m, &turned_, &skin, h, cell, threads, &now, l, rows, &own, &clear, &o);
+            for (size_t k = from; k < o.at.n; k++) o.at.p[k] = unlaid(l, o.at.p[k]);
             for (size_t k = corners; k < o.normal.n; k++) o.normal.p[k] = unlaid_way(l, o.normal.p[k]);
             mem_close(&one);
         }

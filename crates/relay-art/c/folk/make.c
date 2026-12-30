@@ -7,10 +7,14 @@
 #include "fig/body.h"
 #include "fig/people.h"
 #include "folk/in.h"
+#include "folk/deal.h"
+#include "look/body.h"
+#include "paint/shelf.h"
 
 typedef struct { Bytes key; FolkLike like; FolkBase base; } Base;
 LIST(Base, Bases);
-struct FolkMade { const FolkSaid *said; uint8_t key[32]; FolkMakePieces pieces; Bases bases; FolkSheet sheet, hair; Ids on_sheet, on_hair; uint32_t strands; size_t drawings; float strand; const char *mat, *mat_hair; Json look, look_hair; Words bones; Flags limbs; Joints mover; Clips clips; struct FolkMade *next; };
+/// guise: the look all of it is made over in, NULL for real; one: the sheet as they share it then, bare: as it was, to read colours off.
+struct FolkMade { const FolkSaid *said; const RGuise *guise; GuiseSheet one, bare; uint8_t key[32]; FolkMakePieces pieces; Bases bases; FolkSheet sheet, hair; Ids on_sheet, on_hair; uint32_t strands; size_t drawings; float strand; const char *mat, *mat_hair; Json look, look_hair; Words bones; Flags limbs; Joints mover; Clips clips; struct FolkMade *next; };
 
 static const Ids *u32s(const Mesh *mesh, const char *name) { const Layer *l = mesh_layer(mesh, name); return l && l->data.kind == OF_U32 ? &l->data.u32 : NULL; }
 static bool said_of(const RTexts *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (recipe_is(l->p[i], name)) return true; return false; }
@@ -188,8 +192,9 @@ static void strips_onto(const Bvh *on, V3s at) {
         if (deep > -0.003f) at.p[v] = add(n.at, mul(up, 0.003f + 0.006f * expf(-mostf(deep, 0.f) / 0.012f)));
     }
 }
-static void mop_under(Mem *m, const Round *of, int k, uint32_t T, FolkThin *o) {
-    static const float SHARE[FOLK_NEAR] = {0.075f, 0.042f, 0.026f}; const Mesh *shape = &of->mesh[k == 2]; const Hangs *hang = &of->skin[k == 2]; const size_t many = faces_of(shape);
+/// `solid`: there will be no strips over it at any level, and what is seen of it is hair.
+static void mop_under(Mem *m, const Round *of, int k, uint32_t T, bool solid, FolkThin *o) {
+    static const float SHARES[2][FOLK_NEAR] = {{0.075f, 0.042f, 0.026f}, {0.13f, 0.065f, 0.026f}}; const float *const SHARE = SHARES[solid]; const bool alone = solid || k == 2; const Mesh *shape = &of->mesh[alone]; const Hangs *hang = &of->skin[alone]; const size_t many = faces_of(shape);
     if (!many) return;
     float area = 0.f;
     for (size_t t = 0; t < many; t++) area += 0.5f * len(face_way(shape, t));
@@ -292,7 +297,8 @@ static bool piece_in(Mem *m, FolkAsk *ask, struct FolkMade *f, const FolkPiece *
             if (k == 2) { o->mesh = (Mesh){0}; o->skin = (Hangs){0}; o->tinted = (Ids){0}; }
             o->mop = faces_of(&o->mesh);
             // A beard is too thin for that: near by what is under its strips is the skin, as dark as it.
-            if (k == 2 || out->area > CROWN) mop_under(m, &round_, k, T, o);
+            if (k == 2 || out->area > CROWN) mop_under(m, &round_, k, T, false, o);
+            if (f->guise) { FolkThin *x = &out->solid[k]; mop_under(m, &round_, k, T, true, x); sewn(m, x, 2e-4f); }
         }
         if (!hair && !skin) unlined(m, &o->mesh);
         sewn(m, o, hair || skin ? 2e-4f : 2e-3f);
@@ -304,9 +310,11 @@ static bool piece_in(Mem *m, FolkAsk *ask, struct FolkMade *f, const FolkPiece *
     for (uint32_t i = 0; i < tints; i++) {
         Flags on = {0}; D3 mean = d3(.5, .5, .5);
         for (size_t t = 0; t < out->thin[0].tinted.n; t++) PUSH(m, on, out->thin[0].tinted.p[t] == i);
-        folk_mean(&out->pic.png[0], &out->thin[0].mesh, on, &mean);
+        folk_mean(m, &out->pic.png[0], &out->thin[0].mesh, on, &mean, NULL);
         PUSH(m, out->means, mean);
     }
+    // From afar nobody has a picture: a shirt that is painted on a skin is a colour of its triangles.
+    { Flags all = {0}; D3 mean; for (size_t t = 0; t < faces_of(&out->thin[2].mesh); t++) PUSH(m, all, 1); folk_mean(m, &out->pic.png[0], &out->thin[2].mesh, all, &mean, &out->far); }
     return true;
 }
 
@@ -334,11 +342,44 @@ static void fine_as(const struct FolkMade *f, const Ids *on, FolkSheet *sheet) {
     }
     sheet->px = real_ > 0. ? (float)round(sqrt(flat / real_)) : 0.f;
 }
+/// The sheet in the look they have. Colours are what it is multiplied by, so how light it is under each piece is asked again.
+static bool over_all(Mem *m, const FolkAsk *ask, struct FolkMade *f, const char **why) {
+    f->bare = (GuiseSheet){.material = f->mat, .size = f->sheet.side, .tint = true};
+    f->bare.pic[GUISE_COLOR] = f->sheet.png[0]; f->bare.pic[GUISE_NORMAL] = f->sheet.png[1]; f->bare.pic[GUISE_ORM] = f->sheet.png[2];
+    const char *own = rig_words(m, "%s_%c%.*s", f->mat, f->guise->kind.p[0] - 'a' + 'A', (int)f->guise->kind.n - 1, f->guise->kind.p + 1);
+    if ((*why = guise_crowd_sheet(m, f->guise, &f->bare, own, (double)f->sheet.side / (double)mostf(f->sheet.px, 1.f), ask->threads, &f->one))) return false;
+    if (guise_crowd_formed(guise_is(f->guise))) return true;
+    f->mat = own; f->bare = (GuiseSheet){0};
+    for (size_t i = 0; i < f->on_sheet.n; i++) {
+        FolkMakePiece *p = &f->pieces.p[f->on_sheet.p[i]]; const FolkSpot s = AT(f->sheet.spots, i); Mem now;
+        mem_open(&now);
+        for (int far = 0; far < 2; far++) {
+            const FolkThin *t = &p->thin[far ? 2 : 0]; Mesh mesh = t->mesh; Data d = {.kind = OF_V2}; const Layer *uv = mesh_layer(&mesh, "uv");
+            mesh.layers = COPY_OF(&now, mesh.layers);
+            for (size_t c = 0; uv && c < mesh.corners.n; c++) { const V2 x = AT(uv->data.v2, c); PUSH(&now, d.v2, ((V2){{s.at.c[0] + s.by * x.c[0], s.at.c[1] + s.by * x.c[1]}})); }
+            if (!uv || !mesh_set(&now, &mesh, "uv", BY_CORNER, &d)) continue;
+            for (uint32_t q = 0; !far && q < p->means.n; q++) { Flags on = {0}; for (size_t k = 0; k < t->tinted.n; k++) PUSH(&now, on, t->tinted.p[k] == q); folk_mean(&now, &f->one.pic[GUISE_COLOR], &mesh, on, &p->means.p[q], NULL); }
+            if (far) { Flags on = {0}; D3 mean; p->far = (D3s){0}; for (size_t k = 0; k < t->tinted.n; k++) PUSH(&now, on, 1); folk_mean(m, &f->one.pic[GUISE_COLOR], &mesh, on, &mean, &p->far); }
+        }
+        mem_close(&now);
+    }
+    // What hair is drawn with, all of its place.
+    const FolkSpot s = AT(f->sheet.spots, f->strands); Mesh quad = mesh_of_tris(m, (V3s){0}, (Tris){0}); Data d = {.kind = OF_V2}; Flags on = {0}; D3 mean; V3s at = {0}; Tris two = {0};
+    for (int i = 0; i < 4; i++) PUSH(m, at, v3((float)(i & 1), (float)(i >> 1), 0.f));
+    PUSH(m, two, ((Tri){{0, 1, 2}})); PUSH(m, two, ((Tri){{1, 3, 2}}));
+    quad = mesh_of_tris(m, at, two);
+    for (size_t c = 0; c < 6; c++) { const V3 x = at.p[quad.corners.p[c]]; PUSH(m, d.v2, ((V2){{s.at.c[0] + s.by * x.c[0], s.at.c[1] + s.by * x.c[1]}})); }
+    PUSH(m, on, 1); PUSH(m, on, 1);
+    if (mesh_set(m, &quad, "uv", BY_CORNER, &d) && folk_mean(m, &f->one.pic[GUISE_COLOR], &quad, on, &mean, NULL)) f->strand = (float)((mean.c[0] + mean.c[1] + mean.c[2]) / 3.);
+    return true;
+}
+/// What one of a crowd wears of it at a level: hair in a look has no strips.
+static const FolkThin *thin_of(const struct FolkMade *f, const FolkMakePiece *p, int level) { return f->guise && p->is->is == FOLK_HAIR ? &p->solid[level] : &p->thin[level]; }
 /// The skin itself, and what lies on it closer than a cloth does.
 static Flags close_to(Mem *m, const FolkMakePiece *p, const FolkThin *t) { Flags o = {0}; SIZED(m, o, t->mesh.at.n); FILL(o, p->is->is == FOLK_SKIN); return o; }
-static bool made_in(Mem *m, FolkAsk *ask, const FolkSaid *said, struct FolkMade *f, const char **why) {
+static bool made_in(Mem *m, FolkAsk *ask, const FolkSaid *said, const RGuise *look, struct FolkMade *f, const char **why) {
     FolkPics sheet = {0}, hair = {0};
-    f->said = said;
+    f->said = said; f->guise = look;
     f->mat = rig_words(m, "M_%s", fig_word(m, said->name)); f->mat_hair = rig_words(m, "M_%s_Hair", fig_word(m, said->name));
     for (size_t i = 0; i < said->pieces.n; i++) {
         const FolkPiece *p = &said->pieces.p[i]; FolkMakePiece o = {.is = p}; Mem own; uint32_t base = 0; bool worn = false;
@@ -362,12 +403,13 @@ static bool made_in(Mem *m, FolkAsk *ask, const FolkSaid *said, struct FolkMade 
     for (size_t i = 0; i < f->pieces.n; i++) {
         FolkMakePiece *p = &f->pieces.p[i];
         if (!p->pic.want) continue;
-        for (int k = 0; k < FOLK_NEAR; k++) if (p->thin[k].mesh.at.n) p->thin[k].ties = folk_ties(m, &f->bases.p[p->base].base, p->thin[k].mesh.at, close_to(m, p, &p->thin[k]), p->is->is == FOLK_HAIR, ask->threads);
+        for (int k = 0; k < FOLK_NEAR; k++) for (int s = 0; s < 2; s++) { FolkThin *t = s ? &p->solid[k] : &p->thin[k]; if (t->mesh.at.n && t == thin_of(f, p, k)) t->ties = folk_ties(m, &f->bases.p[p->base].base, t->mesh.at, close_to(m, p, t), p->is->is == FOLK_HAIR, ask->threads); }
         // As fine as it is painted, but no finer than its size on the sheet is worth: a hat needs less than a coat.
         FolkPic x = p->pic; const bool is = p->is->is == FOLK_HAIR;
         const float wide_ = is ? 0.f : 420.f * sqrtf(p->area * 1.7f); uint32_t want = 64;
         while ((float)want < wide_ * 0.72f && want < x.want) want *= 2;
         x.want = is ? (x.want > 1024 ? 1024 : x.want) : p->is->is == FOLK_SKIN ? x.want : want;
+        if (is && look) continue;
         if (is) { PUSH(m, f->on_hair, (uint32_t)i); PUSH(m, hair, x); f->drawings += p->drawings; if (f->look_hair.kind == JSON_NULL) f->look_hair = material(m, f->mat_hair, &p->look); }
         else { PUSH(m, f->on_sheet, (uint32_t)i); PUSH(m, sheet, x); }
     }
@@ -388,23 +430,26 @@ static bool made_in(Mem *m, FolkAsk *ask, const FolkSaid *said, struct FolkMade 
     const FolkPic strands = folk_strands(m, 256, &f->strand);
     f->strands = (uint32_t)sheet.n;
     PUSH(m, sheet, strands);
-    if (!folk_sheet(m, sheet, said->size, false, ask->threads, &f->sheet, why)) return false;
+    // Where its colours are only read off it none is as fine as a face near by wants it.
+    if (!folk_sheet(m, sheet, look && guise_crowd_formed(guise_is(look)) && said->size > 1024 ? 1024 : said->size, false, ask->threads, &f->sheet, why)) return false;
     if (hair.n && !folk_sheet(m, hair, said->size > 2048 ? said->size / 2 : said->size, true, ask->threads, &f->hair, why)) return false;
     fine_as(f, &f->on_sheet, &f->sheet);
     fine_as(f, &f->on_hair, &f->hair);
-    return true;
+    return !look || over_all(m, ask, f, why);
 }
 static const struct FolkMade *made(FolkAsk *ask, const RFigureRecipe *r, const char **why) {
-    const FolkSaid *said = folk_of(r, NULL); Mem own; size_t cap = 0;
+    const FolkSaid *said = folk_of(r, NULL); const RGuise *look = guise_is(r->look) == GUISE_REAL ? NULL : r->look; Mem own; size_t cap = 0; ShelfKey key;
     if (!said) { *why = "one of a crowd that is not there: only the recipe that has the crowd can make him"; return NULL; }
-    for (struct FolkMade *f = ask->kept; f; f = f->next) if (!memcmp(f->key, r->folk->of.key, 32)) return f;
+    memcpy(&key, r->folk->of.key, 32);
+    if (look) { Bytes is = {0}; mem_open(&own); recipe_say_whole(&own, &is, recipe_way_RGuise(), look); key = shelf_key_with(&key, is.p, is.n); mem_close(&own); }
+    for (struct FolkMade *f = ask->kept; f; f = f->next) if (!memcmp(f->key, &key, 32)) return f;
     struct FolkMade *f = mem_grow(ask->m, NULL, &cap, 1, sizeof *f);
     *f = (struct FolkMade){0};
     mem_open(&own);
-    const bool ok = made_in(&own, ask, said, f, why);
+    const bool ok = made_in(&own, ask, said, look, f, why);
     MEM_KEEP(ask->m, &own, MEM_ROOT(*f), MEM_ROOT(*why));
     if (!ok) return NULL;
-    memcpy(f->key, r->folk->of.key, 32);
+    memcpy(f->key, &key, 32);
     f->next = ask->kept;
     ask->kept = f;
     return f;
@@ -413,6 +458,12 @@ bool folk_maps(FolkAsk *ask, Mem *m, const RFigureRecipe *r, FigMaps *out, const
     const struct FolkMade *f = made(ask, r, why);
     if (!f) return false;
     *out = (FigMaps){0};
+    if (f->guise && guise_crowd_formed(guise_is(f->guise))) { ask->looked(ask->of, m, &f->one, out); return true; }
+    if (f->guise) {
+        const FolkSheet s = {.png = {f->one.pic[GUISE_COLOR], f->one.pic[GUISE_NORMAL], f->one.pic[GUISE_ORM]}, .side = f->one.size, .px = roundf(f->sheet.px * (float)f->one.size / (float)f->sheet.side), .mean = f->sheet.mean};
+        ask->maps(ask->of, m, f->mat, &s, 0, out);
+        return true;
+    }
     ask->maps(ask->of, m, f->mat, &f->sheet, 0, out);
     if (f->on_hair.n) ask->maps(ask->of, m, f->mat_hair, &f->hair, f->drawings, out);
     return true;
@@ -459,12 +510,12 @@ static FolkRound round_him(Mem *m, const struct FolkMade *f, const FolkThin *t, 
     return o;
 }
 /// One make of all he wears put together. `flat`: with the mean colour of everything in its points, and hair as a mop, for what is made of him from afar.
-static bool laid(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const FolkPerson *who, const FolkLike *like, const FolkSkirt *skirt, const Worns *worn, int level, bool flat, Figure *out, const char **why) {
-    FolkLayers layers = {0}; Ids of = {0}; Mesh all = {0}; Hangs skin = {0}; uint32_t dice = (uint32_t)(size_t)(who - f->said->people.p) * 977u + 5u;
+static bool laid(Mem *m, const FolkAsk *ask, const struct FolkMade *f, uint32_t index, const FolkLike *like, const FolkSkirt *skirt, const Worns *worn, int level, bool flat, Figure *out, const char **why) {
+    FolkLayers layers = {0}; Ids of = {0}; Mesh all = {0}; Hangs skin = {0}; uint32_t dice = index * 977u + 5u;
     (void)why;
     LIST(Mesh, Meshes_); Meshes_ meshes = {0};
     for (size_t i = 0; i < worn->n; i++) {
-        const Worn *w = &worn->p[i]; const FolkThin *t = &w->is->thin[level]; FolkLayer l = {.mop = t->mop, .hair = w->hair, .beard = w->hair && !hair_is_crown(w->is), .skin = w->is->is->is == FOLK_SKIN, .round = w->round, .waist = w->is->waist}; Mesh mesh = t->mesh;
+        const Worn *w = &worn->p[i]; const FolkThin *t = thin_of(f, w->is, level); FolkLayer l = {.mop = t->mop, .hair = w->hair, .beard = w->hair && !hair_is_crown(w->is), .skin = w->is->is->is == FOLK_SKIN, .round = w->round, .waist = w->is->waist}; Mesh mesh = t->mesh;
         if (!mesh.at.n) continue;
         l.at = folk_onto(m, &w->goes, &t->ties, mesh.at, &l.under, ask->threads);
         // A floor is as flat for everybody: a sole stands on it as it did, whatever the foot in it is like.
@@ -498,7 +549,7 @@ static bool laid(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const Fol
     for (size_t i = layers.n; i-- > 0;) if (layers.p[i].round) { FolkRound *r = &skirts[turn]; *r = round_him(m, f, &worn->p[of.p[i]].is->thin[level], layers.p[i].at); folk_skirted(m, skirt, &f->bones, r, over, &layers.p[i].hang); over = r; turn = !turn; }
     folk_worn(m, &layers, &f->limbs, skirt->top, ask->threads);
     for (size_t i = 0; i < layers.n; i++) {
-        const FolkLayer *l = &layers.p[i]; const Worn *w = &worn->p[of.p[i]]; const FolkThin *t = &w->is->thin[level]; Mesh mesh = meshes.p[i]; Hangs hangs = l->hang; Flags keep = l->keep; Ids tint = t->tinted;
+        const FolkLayer *l = &layers.p[i]; const Worn *w = &worn->p[of.p[i]]; const FolkThin *t = thin_of(f, w->is, level); Mesh mesh = meshes.p[i]; Hangs hangs = l->hang; Flags keep = l->keep; Ids tint = t->tinted;
         mesh.at = l->at;
         {
             Layer *uv = mesh_layer(&mesh, "uv"); Data d = {.kind = OF_V2};
@@ -512,13 +563,13 @@ static bool laid(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const Fol
             for (int a = 0; a < 3; a++) dark.c[a] = within(h->tints.p[0].c[a] * h->is->means.p[0].c[a] * 0.8 / most(had.c[a], 1e-3), 0., 1.);
             scalp(m, l, &layers.p[q], like->head, !hair_is_crown(h->is), ask->threads, &under);
         }
-        Data color = {.kind = OF_RGBA8}, mat = {.kind = OF_U32}, part = {.kind = OF_U32}, over = {.kind = OF_U32}; float lock = 1.f; const bool strips_too = t->mop > 0; const FolkLike *was = &f->bases.p[w->is->base].like; const bool skin_ = w->is->is->is == FOLK_SKIN;
+        Data color = {.kind = OF_RGBA8}, mat = {.kind = OF_U32}, part = {.kind = OF_U32}, over = {.kind = OF_U32}, eyes = {.kind = OF_U32}; float lock = 1.f; const bool strips_too = t->mop > 0; const FolkLike *was = &f->bases.p[w->is->base].like; const bool skin_ = w->is->is->is == FOLK_SKIN;
         for (size_t t_ = 0; t_ < faces_of(&mesh); t_++) {
             const bool strips = w->hair && t_ < t->mop; const uint32_t k = AT(tint, t_); D3 c = k == UINT32_MAX ? d3(1., 1., 1.) : AT(w->tints, k);
             if (strips && t_ % 2 == 0) lock = 0.88f + 0.24f * rolled(&dice);
             // As dark as the strips over it are, and a little more, for it lies under them.
             if (w->hair && !strips) for (int a = 0; a < 3; a++) c.c[a] = within(c.c[a] * w->is->means.p[0].c[a] / (double)f->strand * (strips_too ? 0.72 : 0.92), 0., 1.);
-            PUSH(m, mat.u32, strips); PUSH(m, part.u32, (uint32_t)i); PUSH(m, over.u32, skin_ || w->hair ? 0 : 2 * (uint32_t)i);
+            PUSH(m, mat.u32, strips); PUSH(m, part.u32, (uint32_t)i); PUSH(m, over.u32, skin_ || w->hair ? 0 : 2 * (uint32_t)i); PUSH(m, eyes.u32, skin_ && k == 1);
             for (int q = 0; q < 3; q++) {
                 D3 x = c; const uint32_t v = AT(mesh.corners, 3 * t_ + (size_t)q);
                 if (strips) x = dmul(x, (double)lock);
@@ -528,11 +579,13 @@ static bool laid(Mem *m, const FolkAsk *ask, const struct FolkMade *f, const Fol
                     const V3 p = AT(t->mesh.at, v); const float side = p.c[0] < 0.f ? -1.f : 1.f; const V3 e = unit(sub(p, v3(side * was->eye.c[0], was->eye.c[1], was->eye.c[2])));
                     if (!(e.c[1] < 0.f && acosf(withinf(-e.c[1], -1.f, 1.f)) < 0.50f)) x = d3(1., 1., 1.);
                 }
-                if (flat) { const D3 mean = w->hair && !strips ? d3(f->strand, f->strand, f->strand) : k == UINT32_MAX || k >= w->is->means.n ? d3(.4, .4, .4) : w->is->means.p[k]; for (int a = 0; a < 3; a++) x.c[a] *= mean.c[a]; if (skin_ && k == 1) for (int a = 0; a < 3; a++) x.c[a] = w->is->means.p[0].c[a] * w->tints.p[0].c[a]; }
+                if (flat) { const D3 mean = w->hair && !strips ? d3(f->strand, f->strand, f->strand) : (k == UINT32_MAX || (skin_ && k == 0)) && w->is->far.n ? AT(w->is->far, t_) : k == UINT32_MAX || k >= w->is->means.n ? d3(.4, .4, .4) : w->is->means.p[k]; for (int a = 0; a < 3; a++) x.c[a] *= mean.c[a]; if (skin_ && k == 1) for (int a = 0; a < 3; a++) x.c[a] = w->is->means.p[0].c[a] * w->tints.p[0].c[a]; }
                 PUSH(m, color.rgba, ((Rgba){{byte_(x.c[0]), byte_(x.c[1]), byte_(x.c[2]), 255}}));
             }
         }
         if (!mesh_set(m, &mesh, "color", BY_CORNER, &color) || !mesh_set(m, &mesh, "mat", BY_FACE, &mat) || !mesh_set(m, &mesh, "part", BY_FACE, &part) || !mesh_set(m, &mesh, "worn", BY_FACE, &over)) give_up("a layer of another length");
+        // A face of cubes is two dark ones: which are its eyes, look/body.c asks.
+        if (guise_is(f->guise) == GUISE_VOXEL && !mesh_set(m, &mesh, "eyes", BY_FACE, &eyes)) give_up("a layer of another length");
         Data had = {.kind = OF_U32};
         SIZED(m, had.u32, mesh.at.n);
         for (size_t v = 0; v < mesh.at.n; v++) had.u32.p[v] = (uint32_t)(skin.n + v);
@@ -611,8 +664,8 @@ static void bury(Mem *m, const Ids *rounds, Clips clips, unsigned threads, Figur
     }
 }
 static void raised(Figure *f, float by) { for (size_t v = 0; v < f->mesh.at.n; v++) f->mesh.at.p[v].c[2] += by; }
-static bool person_in(FolkAsk *ask, Mem *m, const struct FolkMade *f, uint32_t index, Figure *out, Figure **lods, size_t *many, const char **why) {
-    const FolkPerson *who = &AT(f->said->people, index); FolkLike like; Worns worn = {0}; float lift = 0.f; Figure o = {0}; const float tall = (float)who->who->height; size_t cap = 0;
+static bool person_in(FolkAsk *ask, Mem *m, const struct FolkMade *f, uint32_t index, const FolkPerson *who, Figure *out, Figure **lods, size_t *many, const char **why) {
+    FolkLike like; Worns worn = {0}; float lift = 0.f; Figure o = {0}; const float tall = (float)who->who->height; size_t cap = 0;
     if (!folk_like(m, ask->lore(ask->of), who->who, ask->threads, &like, why) || !skel_hang(m, like.bones, (NearAsk){0}, &o.joints, why)) return false;
     // Skin, and then all he has on, from the inside out.
     for (size_t i = 0; i <= who->on.n; i++) {
@@ -622,9 +675,9 @@ static bool person_in(FolkAsk *ask, Mem *m, const struct FolkMade *f, uint32_t i
         if (!w.goes.base) w.goes = folk_goes(m, &f->bases.p[p->base].base, &like, ask->threads);
         const Ids *on = w.hair ? &f->on_hair : &f->on_sheet;
         for (size_t k = 0; k < on->n; k++) if (on->p[k] == at) { const FolkSpots *spots = w.hair ? &f->hair.spots : &f->sheet.spots; w.spot = AT(*spots, k); }
-        if (!i) { PUSH(m, w.tints, tinted(who->tone, p->means.p[0])); PUSH(m, w.tints, tinted(who->eyes, d3(0.36, 0.38, 0.37))); }
-        else if (w.hair) { const D3 grey = d3(0.40, 0.385, 0.36); D3 c; for (int k = 0; k < 3; k++) c.c[k] = who->hair.c[k] + (grey.c[k] - who->hair.c[k]) * who->grey; PUSH(m, w.tints, tinted(c, p->means.p[0])); }
-        else for (size_t k = 0; k < p->means.n; k++) PUSH(m, w.tints, tinted(AT(w.on->tints, k), p->means.p[k]));
+        if (!i) { PUSH(m, w.tints, tinted(guise_crowd_color(f->guise, who->tone), p->means.p[0])); PUSH(m, w.tints, tinted(guise_crowd_color(f->guise, who->eyes), d3(0.36, 0.38, 0.37))); }
+        else if (w.hair) { const D3 grey = d3(0.40, 0.385, 0.36); D3 c; for (int k = 0; k < 3; k++) c.c[k] = who->hair.c[k] + (grey.c[k] - who->hair.c[k]) * who->grey; PUSH(m, w.tints, tinted(guise_crowd_color(f->guise, c), p->means.p[0])); }
+        else for (size_t k = 0; k < p->means.n; k++) PUSH(m, w.tints, tinted(guise_crowd_color(f->guise, AT(w.on->tints, k)), p->means.p[k]));
         lift = mostf(lift, p->lift);
         PUSH(m, worn, w);
     }
@@ -654,9 +707,9 @@ static bool person_in(FolkAsk *ask, Mem *m, const struct FolkMade *f, uint32_t i
     *lods = mem_grow(m, NULL, &cap, 3, sizeof **lods);
     *many = 3;
     Figure flat = o;
-    for (int k = 0; k < 3; k++) { Figure *x = k ? &(*lods)[k - 1] : out; *x = o; if (!laid(m, ask, f, who, &like, &skirt, &worn, k, false, x, why)) return false; }
+    for (int k = 0; k < 3; k++) { Figure *x = k ? &(*lods)[k - 1] : out; *x = o; if (!laid(m, ask, f, index, &like, &skirt, &worn, k, false, x, why)) return false; }
     (*lods)[2] = o;
-    if (!laid(m, ask, f, who, &like, &skirt, &worn, 2, true, &flat, why)) return false;
+    if (!laid(m, ask, f, index, &like, &skirt, &worn, 2, true, &flat, why)) return false;
     Flags hung_ = {0};
     for (size_t i = 0; i < worn.n; i++) PUSH(m, hung_, worn.p[i].round);
     if (!afar(m, ask, f, &flat, &hung_, 400, tall / 1.75f, &(*lods)[2])) { *why = "nothing left of somebody from afar"; return false; }
@@ -706,11 +759,40 @@ static bool person_in(FolkAsk *ask, Mem *m, const struct FolkMade *f, uint32_t i
     }
     return true;
 }
+enum { OTHERS = 4 };
+/// Somebody whom his clothes do not suit wears what another of his kind has on, in other colours of the same pieces, and then what is spare: who that
+/// is goes by where he stands in the crowd, so he is the same each time. False: there is nothing more to put on.
+static bool dealt_anew(Mem *m, const FolkSaid *said, uint32_t index, uint32_t turn, FolkPerson *out) {
+    const FolkPerson *who = &AT(said->people, index); uint32_t had = 0;
+    *out = *who; out->on = (FolkOns){0};
+    for (size_t k = 1; k < said->people.n && had < OTHERS; k++) {
+        const FolkPerson *other = &said->people.p[(index + k) % said->people.n];
+        if (other->kind != who->kind || had++ != turn) continue;
+        for (size_t i = 0; i < other->on.n; i++) {
+            FolkOn on = {.piece = other->on.p[i].piece}; const FolkTints *l = &AT(said->pieces, on.piece).tints;
+            for (size_t t = 0; t < l->n; t++) PUSH(m, on.tints, AT(l->p[t].of, (index + turn + t) % l->p[t].of.n));
+            PUSH(m, out->on, on);
+        }
+        return true;
+    }
+    for (size_t k = 0; k < said->spare.n; k++) if (said->spare.p[k].kind == who->kind && had++ == turn) { out->on = said->spare.p[k].on; return true; }
+    return false;
+}
 bool folk_person(FolkAsk *ask, Mem *m, const RFigureRecipe *r, Figure *out, Figure **lods, size_t *many, const char **why) {
     const struct FolkMade *f = made(ask, r, why); Mem own;
     if (!f) return false;
     mem_open(&own);
-    const bool ok = person_in(ask, &own, f, r->folk->index, out, lods, many, why);
+    bool ok = person_in(ask, &own, f, r->folk->index, &AT(f->said->people, r->folk->index), out, lods, many, why);
+    size_t wrong = ok ? folk_refused(&own, out, ask->threads) : 0;
+    for (uint32_t turn = 0; ok && wrong; turn++) {
+        FolkPerson who; Figure x, *far; size_t n;
+        if (!dealt_anew(&own, f->said, r->folk->index, turn, &who)) break;
+        ok = person_in(ask, &own, f, r->folk->index, &who, &x, &far, &n, why);
+        const size_t now = ok ? folk_refused(&own, &x, ask->threads) : wrong;
+        if (now < wrong) { wrong = now; *out = x; *lods = far; *many = n; }
+    }
+    // The look comes last: in each of them, and in none, the same people have the same on.
+    ok = ok && (!f->guise || guise_crowd(&own, f->guise, &f->bare, out, *lods, *many, ask->threads, why));
     MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*lods), MEM_ROOT(*why));
     if (ok) { out->name = fig_word(m, r->name); for (size_t i = 0; i < *many; i++) (*lods)[i].name = out->name; }
     return ok;

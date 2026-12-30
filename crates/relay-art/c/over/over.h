@@ -117,6 +117,9 @@ typedef struct {
     uint32_t garments; AdviceHows hows; BrokenLocks locks;
 } BrokenWhole;
 BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads);
+/// Whether a material is cloth of one thickness, drawn on both sides (a crowd's); and of how things are coloured only that, for who judges a body without its colours.
+bool broken_thin(const Json *material);
+FileLook broken_look(Mem *m, const FileLook *of);
 Floats broken_drawn(Mem *m, const BrokenWhole *w, V3s at);   // how many times as long as at rest each face is
 Flags broken_folded(Mem *m, const BrokenWhole *w, V3s at);   // 1 a blade with one beside it, 2 stands up from it
 Flags broken_marks(Mem *m, const BrokenWhole *w, V3s at, Floats drawn);

@@ -261,10 +261,11 @@ static void kept(Mem *m, const RGuise *look, const Guised *g, const Skin *s, con
         for (size_t k = 0; k < g->worn.n; k++) if (recipe_is(g->worn.p[k].name, g->mats.p[i])) PUSH(m, out->worn, g->worn.p[k]);
     }
 }
-void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
+/// The colour of each face, and what is to say where it lies in a picture.
+static void coloured(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, const char *material, Guised *out, Data *uv_, Data *mat_, Labs *had_, Ids *fin_, unsigned threads) {
     const size_t n = faces_of(&out->mesh);
     Ids slots = {0};
-    kept(m, look, g, s, "M_Palette", out, &slots);
+    kept(m, look, g, s, material, out, &slots);
     Data uv = {.kind = OF_V2}, mat = {.kind = OF_U32};
     uv.v2 = (V2s){0};
     mat.u32 = (Ids){0};
@@ -279,6 +280,12 @@ void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin
     FILL(fin, 0);
     Swatching q = {g, s, h, &out->mesh, &had, &fin, &uv.v2, &mat.u32, &slots, g->hangs.n > 0, &parts};
     share(n, 64, threads, swatch_some, &q);
+    *uv_ = uv; *mat_ = mat; *had_ = had; *fin_ = fin;
+}
+void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
+    const size_t n = faces_of(&out->mesh);
+    Data uv, mat; Labs had; Ids fin;
+    coloured(m, look, g, s, h, "M_Palette", out, &uv, &mat, &had, &fin, threads);
     // No two sides of a thing are quite alike; a body's are.
     const Ids side = g->hangs.n ? (Ids){0} : sided(m, &out->mesh, &fin, &had, threads);
     for (size_t f = 0; f < n; f++) {
@@ -293,6 +300,134 @@ void guise_onto_swatches(Mem *m, const RGuise *look, const Guised *g, const Skin
     unlayered(&out->mesh, "fine");
     if (!mesh_set(m, &out->mesh, "uv", BY_CORNER, &uv) || !mesh_set(m, &out->mesh, "mat", BY_FACE, &mat)) give_up("a swatch for each face that is not");
     PUSH(m, out->sheets, guise_hue_sheet(m, h, "M_Palette"));
+}
+
+/// Where two faces meet at an angle, or one ends: three a face.
+static Flags creases(Mem *m, const Mesh *to, float flat, unsigned threads) {
+    const size_t n = faces_of(to);
+    Flags crease = {0};
+    SIZED(m, crease, n * 3);
+    FILL(crease, 1);
+    Mesh bare = mesh_of_tris(m, to->at, (Tris){0});
+    bare.from = to->from; bare.corners = to->corners;
+    bare = mesh_weld(m, &bare, 1e-6f, 1);
+    if (faces_of(&bare) == n) {
+        const EdgeMap e = edges_of(m, &bare, threads);
+        for (size_t i = 0; i < e.ends.n; i++) {
+            uint32_t two[2];
+            if (!edge_twins(&e, i, two) || dot(unit(face_way(to, two[0])), unit(face_way(to, two[1]))) < flat) continue;
+            for (uint32_t k = AT(e.start, i); k < AT(e.start, i + 1); k++) AT(crease, AT(e.corners, k)) = 0;
+        }
+    }
+    return crease;
+}
+
+// ---- one card for a whole crowd: eight triangles in its picture, one for each way its three sides are folds or not
+enum { CARD = 512, CARD_CELL = CARD / 4 };
+#define CARD_IN .06f                                                // how far within its cell a triangle lies
+#define CARD_PLAIN .87f                                             // how light a card is, as a screen has it, beside its folds
+GuiseSheet guise_onto_card(Mem *m, const char *material) {
+    Mem own;
+    mem_open(&own);
+    Bytes c = {0}, o = {0};
+    SIZED(&own, c, CARD * CARD * 3);
+    SIZED(&own, o, CARD * CARD * 3);
+    for (size_t y = 0; y < CARD; y++) for (size_t x = 0; x < CARD; x++) {
+        const size_t cell = y / CARD_CELL % 2 * 4 + x / CARD_CELL, at = (y * CARD + x) * 3;
+        const float u = (((float)(x % CARD_CELL) + .5f) / (float)CARD_CELL - CARD_IN) / (1.f - 2.f * CARD_IN), v = (((float)(y % CARD_CELL) + .5f) / (float)CARD_CELL - CARD_IN) / (1.f - 2.f * CARD_IN);
+        // Sides: from the first corner to the second, from that to the third, and back.
+        const float far[3] = {v, (1.f - u - v) * .70710678f, u};
+        float on = 0.f;
+        for (size_t k = 0; k < 3; k++) if (cell >> k & 1) on = mostf(on, 1.f - smoothstep((far[k] / .035f - .4f) / .8f));
+        const float fibre = noise_smooth(v3((float)x / 2.f, (float)y / 9.f, 0.f), 79, FLAT) + noise_smooth(v3((float)x / 11.f, (float)y / 2.5f, 3.f), 80, FLAT) - 1.f, light = CARD_PLAIN + .025f * fibre;
+        for (size_t k = 0; k < 3; k++) { AT(c, at + k) = (uint8_t)(withinf(light + (1.f - light) * on, 0.f, 1.f) * 255.f + .5f); AT(o, at + k) = k == 0 ? 255 : k == 1 ? 235 : 0; }
+    }
+    GuiseSheet s = {.material = material, .size = CARD};
+    s.pic[GUISE_COLOR] = guise_tone_png(m, c.p, CARD, 3, true);
+    s.pic[GUISE_ORM] = guise_tone_png(m, o.p, CARD, 3, false);
+    mem_close(&own);
+    return s;
+}
+void guise_onto_cards(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
+    const size_t n = faces_of(&out->mesh);
+    Data uv, mat, color = {.kind = OF_RGBA8}; Labs had; Ids fin;
+    coloured(m, look, g, s, h, "M_Card", out, &uv, &mat, &had, &fin, threads);
+    color.rgba = (Rgbas){0};
+    const Flags crease = creases(m, &out->mesh, .92f, threads);
+    const float plain = 1.f / guise_hue_linear(CARD_PLAIN);
+    for (size_t f = 0; f < n; f++) {
+        Lab c = guise_hue_drawn(h, AT(had, f), 1.f);
+        c.l = withinf(c.l * .90f + .10f + .03f * (chance01((uint32_t)f * 7919u + 3u) - .5f), .12f, .97f);
+        const V3 lit = mul(guise_hue_light(c), plain);
+        const uint32_t cell = (uint32_t)AT(crease, f * 3) | (uint32_t)AT(crease, f * 3 + 1) << 1 | (uint32_t)AT(crease, f * 3 + 2) << 2;
+        for (size_t k = 0; k < 3; k++) {
+            const float x = (float)(cell % 4) + (k == 1 ? 1.f - CARD_IN : CARD_IN), y = (float)(cell / 4) + (k == 2 ? 1.f - CARD_IN : CARD_IN);
+            AT(uv.v2, f * 3 + k) = (V2){{x / 4.f, 1.f - y / 4.f}};
+            PUSH(m, color.rgba, ((Rgba){{(uint8_t)(withinf(lit.c[0], 0.f, 1.f) * 255.f + .5f), (uint8_t)(withinf(lit.c[1], 0.f, 1.f) * 255.f + .5f), (uint8_t)(withinf(lit.c[2], 0.f, 1.f) * 255.f + .5f), 255}}));
+        }
+    }
+    unlayered(&out->mesh, "tint");
+    unlayered(&out->mesh, "bit");
+    unlayered(&out->mesh, "kin");
+    unlayered(&out->mesh, "fine");
+    if (!mesh_set(m, &out->mesh, "uv", BY_CORNER, &uv) || !mesh_set(m, &out->mesh, "color", BY_CORNER, &color) || !mesh_set(m, &out->mesh, "mat", BY_FACE, &mat)) give_up("a card for each face that is not");
+}
+
+// ---- one grain for a whole crowd: pixels of a few tones, laid over all of them at one size
+enum { PIXELS = 64 };
+#define PIXEL .008f                                                 // metres
+#define PIXEL_PLAIN .85f                                            // how light it is, as a screen has it
+static float on_screen(float x) { return x <= .0031308f ? 12.92f * x : 1.055f * powf(x, 1.f / 2.4f) - .055f; }
+GuiseSheet guise_onto_pixel(Mem *m, const char *material) {
+    Mem own;
+    mem_open(&own);
+    Bytes c = {0}, o = {0};
+    for (uint32_t y = 0; y < PIXELS; y++) for (uint32_t x = 0; x < PIXELS; x++) {
+        // Threads and dirt in four tones; it comes round at its sides, for it repeats.
+        const uint32_t lump = (y / 4 * 73856093u) ^ (x / 4 * 19349663u), one = (y * 83492791u) ^ (x * 2654435761u);
+        const float by = .45f * chance01(lump + 11u) + .40f * chance01(one + 5u) + .15f * (float)((x ^ y) & 1), light = PIXEL_PLAIN + (floorf(by * 4.f) / 3.f - .5f) * .13f;
+        for (int k = 0; k < 3; k++) { PUSH(&own, c, (uint8_t)(withinf(light, 0.f, 1.f) * 255.f + .5f)); PUSH(&own, o, k == 0 ? 255 : k == 1 ? 235 : 0); }
+    }
+    GuiseSheet s = {.material = material, .size = PIXELS};
+    s.pic[GUISE_COLOR] = guise_tone_png(m, c.p, PIXELS, 3, true);
+    s.pic[GUISE_ORM] = guise_tone_png(m, o.p, PIXELS, 3, false);
+    mem_close(&own);
+    return s;
+}
+void guise_onto_pixels(Mem *m, const RGuise *look, const Guised *g, const Skin *s, const Hues *h, Guised *out, unsigned threads) {
+    const size_t n = faces_of(&out->mesh); const Layer *normal = mesh_layer(&out->mesh, "normal");
+    Data uv, mat, color = {.kind = OF_RGBA8}; Labs had; Ids fin;
+    coloured(m, look, g, s, h, "M_Pixels", out, &uv, &mat, &had, &fin, threads);
+    color.rgba = (Rgbas){0};
+    const float plain = 1.f / guise_hue_linear(PIXEL_PLAIN);
+    for (size_t f = 0; f < n; f++) {
+        const Tri3 t = guise_tone_tri(&out->mesh, (uint32_t)f);
+        const V3 w = face_way(&out->mesh, (uint32_t)f), way = unit(w), mid = mul(add(add(t.p[0], t.p[1]), t.p[2]), 1.f / 3.f);
+        int a = 0;
+        for (int k = 1; k < 3; k++) if (fabsf(w.c[k]) > fabsf(w.c[a])) a = k;
+        const int u = a == 0 ? 1 : 0, v = a == 2 ? 1 : 2;
+        const bool face_ = guise_tone_fine(out, AT(out->mesh.corners, f * 3)) > .5f;
+        for (size_t k = 0; k < 3; k++) {
+            // Each corner as what is there is, where that is the same stuff; on a head whatever it is: an eye is a dark corner.
+            const V3 p = add(mul(t.p[k], .8f), mul(mid, .2f)); uint32_t of; V3 at; Lab c = AT(had, f);
+            if (looked(s, p, normal ? AT(normal->data.v3, f * 3 + k) : way, kin_of(&out->mesh, f), &of, &at)) {
+                const Tri3 q = guise_tone_tri(&g->mesh, of); const Lab x = guise_hue_lab(guise_tone_at(s, of, guise_tone_share(at, &q), face_ ? .004f : .02f).color);
+                if (face_ || guise_hue_far(x, c) < .012f) c = x;
+            }
+            c = guise_hue_drawn(h, c, 1.f);
+            c.a *= 1.12f; c.b *= 1.12f;
+            // As few tones as its screen had.
+            const V3 lit = guise_hue_light(c); V3 o;
+            for (int q = 0; q < 3; q++) o.c[q] = withinf(guise_hue_linear(roundf(on_screen(withinf(lit.c[q], 0.f, 1.f)) * 31.f) / 31.f) * plain, 0.f, 1.f);
+            PUSH(m, color.rgba, ((Rgba){{(uint8_t)(o.c[0] * 255.f + .5f), (uint8_t)(o.c[1] * 255.f + .5f), (uint8_t)(o.c[2] * 255.f + .5f), 255}}));
+            AT(uv.v2, f * 3 + k) = (V2){{SPOT(t.p, k).c[u] / (PIXEL * (float)PIXELS), 1.f - SPOT(t.p, k).c[v] / (PIXEL * (float)PIXELS)}};
+        }
+    }
+    unlayered(&out->mesh, "tint");
+    unlayered(&out->mesh, "bit");
+    unlayered(&out->mesh, "kin");
+    unlayered(&out->mesh, "fine");
+    if (!mesh_set(m, &out->mesh, "uv", BY_CORNER, &uv) || !mesh_set(m, &out->mesh, "color", BY_CORNER, &color) || !mesh_set(m, &out->mesh, "mat", BY_FACE, &mat)) give_up("a grain for each face that is not");
 }
 
 // ---- pictures of its own
@@ -428,6 +563,41 @@ static void paint_rows(void *of, size_t from, size_t to) {
         }
     }
 }
+typedef struct { const Slot *set; size_t side, level; Painting q; uint8_t *c, *n, *o; } Kneading;
+static void knead_rows(void *of, size_t from, size_t to) {
+    const Kneading *w = of;
+    const Mip *mip = &SPOT(w->set->pic[GUISE_COLOR].c, w->level);
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < w->side; x++) {
+        const size_t at = (y * w->side + x) * 3;
+        const uint8_t *px = mip->px + (y * mip->side / w->side * mip->side + x * mip->side / w->side) * 4;
+        const V3 p = v3(((float)x + .5f) * w->q.metres, ((float)y + .5f) * w->q.metres, 0.f);
+        Lab lab = guise_hue_lab(v3(guise_hue_linear((float)px[0] / 255.f), guise_hue_linear((float)px[1] / 255.f), guise_hue_linear((float)px[2] / 255.f)));
+        // The same as a lump of clay by itself has (paint_rows), but for its colour: that is each one's own.
+        const float speck = noise_smooth(mul(p, 1.f / (w->q.large * .010f)), 77, FLAT) - .5f, streak = noise_smooth(mul(p, 1.f / (w->q.large * .10f)), 78, FLAT) - .5f;
+        lab.a *= 1.3f; lab.b *= 1.3f;
+        lab.l = withinf(lab.l * .86f + .10f + .035f * speck + .05f * streak, .10f, .97f);
+        const V3 lit = guise_hue_light(lab);
+        const float e = mostf(w->q.metres * .75f, w->q.large * 2e-4f), h0 = bumps(&w->q, p);
+        const V3 way = unit(v3(-(bumps(&w->q, add(p, v3(e, 0.f, 0.f))) - h0) / e, (bumps(&w->q, add(p, v3(0.f, e, 0.f))) - h0) / e, 1.f));
+        for (size_t k = 0; k < 3; k++) { w->c[at + k] = byte(guise_hue_srgb(SPOT(lit.c, k))); w->n[at + k] = byte(SPOT(way.c, k) * .5f + .5f); }
+        w->o[at] = 255; w->o[at + 1] = byte(.62f + .12f * speck); w->o[at + 2] = 0;
+    }
+}
+void guise_onto_kneaded(Mem *m, const Slot *set, double across, uint32_t side, unsigned threads, GuiseSheet *out) {
+    Mem own;
+    mem_open(&own);
+    Bytes px[3] = {{0}, {0}, {0}};
+    for (int k = 0; k < 3; k++) SIZED(&own, px[k], (size_t)side * side * 3);
+    Kneading w = {.set = set, .side = side, .q = {.is = GUISE_CLAY, .metres = (float)(across / (double)side), .large = 1.8f}, .c = px[0].p, .n = px[1].p, .o = px[2].p};
+    // Half as fine as it could be: clay has no weave.
+    while (w.level + 1 < set->pic[GUISE_COLOR].n && set->pic[GUISE_COLOR].c[w.level].side * 2 > side) w.level++;
+    share(side, 8, threads, knead_rows, &w);
+    out->size = side;
+    out->pic[GUISE_COLOR] = guise_tone_png(m, px[0].p, side, 3, true);
+    out->pic[GUISE_NORMAL] = guise_tone_png(m, px[1].p, side, 3, false);
+    out->pic[GUISE_ORM] = guise_tone_png(m, px[2].p, side, 3, false);
+    mem_close(&own);
+}
 /// A face so thin that it has the middle of no pixel has those it goes through, or it would have the colour of nothing.
 static void slivers(const Mesh *of, const Layout *l, size_t side, const Flags *on, Ids faces) {
     for (uint32_t f = 0; f < faces_of(of); f++) {
@@ -509,21 +679,7 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     PUSH(&own, want, ((Field){.is = F_AO, .a = (double)large * .16}));
     PUSH(&own, want, ((Field){.is = F_EDGE, .a = (double)large * .012}));
     const Probes seen = bake_probes(&own, &model, NULL, want, side > 1024 ? 1024 : side, threads);
-    // Where two faces meet at an angle, or one ends.
-    Flags crease = {0};
-    SIZED(&own, crease, n * 3);
-    FILL(crease, 1);
-    Mesh bare = mesh_of_tris(&own, to->at, (Tris){0});
-    bare.from = to->from; bare.corners = to->corners;
-    bare = mesh_weld(&own, &bare, 1e-6f, 1);
-    if (faces_of(&bare) == n) {
-        const EdgeMap e = edges_of(&own, &bare, threads);
-        for (size_t i = 0; i < e.ends.n; i++) {
-            uint32_t two[2];
-            if (!edge_twins(&e, i, two) || dot(unit(face_way(to, two[0])), unit(face_way(to, two[1]))) < (is == GUISE_PAPER ? .92f : .985f)) continue;
-            for (uint32_t k = AT(e.start, i); k < AT(e.start, i + 1); k++) AT(crease, AT(e.corners, k)) = 0;
-        }
-    }
+    const Flags crease = creases(&own, to, is == GUISE_PAPER ? .92f : .985f, threads);
     bool glows = false;
     for (size_t i = 0; i < s->slots.n; i++) glows |= s->slots.p[i].pic[GUISE_GLOW].n > 0 || len(s->slots.p[i].plain.glow) > .01f;
     Bytes px[4] = {{0}, {0}, {0}, {0}};

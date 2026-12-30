@@ -249,7 +249,6 @@ static const char *stood(Mem *m, const Tree *far, Text name, const Worn *worn) {
 static const char *stepped(Mem *m, const Tree *of, Text name, const Worn *worn, double steps, D3 base, bool glows, D3 glow, double power, const char *scale) {
     static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_GLOW, "emission_texture"}};
     Res o = {.m = m, .kind = "ShaderMaterial", .lines = ""};
-    (void)of;
     SET(&o, "resource_name", "%s", jot_quoted(m, name));
     file(&o, "shader", "Shader", TOON);
     SET(&o, "shader_parameter/steps", "%s", num(m, steps));
@@ -257,6 +256,7 @@ static const char *stepped(Mem *m, const Tree *of, Text name, const Worn *worn, 
     for (int i = 0; i < 3; i++) { const char *p = picture(worn, PICS[i].is); if (p) file(&o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "Texture2D", p); }
     if (glows) { SET(&o, "shader_parameter/emission", "%s", color(m, glow, 1.)); SET(&o, "shader_parameter/emission_energy", "%s", num(m, power)); }
     if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    if (jot_yes(jot_get(jot_get(jot_get(of, "extras"), "relay"), "tint"))) SET(&o, "shader_parameter/dyed", "true");
     return written(&o);
 }
 
