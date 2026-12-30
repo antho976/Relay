@@ -166,14 +166,15 @@ static bool spot(Mem *m, const Figure *f, Pose rest, const RSpot *s, const char 
     *at = s->at;
     return true;
 }
-/// Places a step apart from one end to the other, hanging down between them.
-static D3s slung(Mem *m, D3 a, D3 b, size_t n, double step) {
+/// Places a step apart from one end to the other, hanging down between them, or so far round to the side.
+static D3s slung(Mem *m, D3 a, D3 b, size_t n, double step, double aside) {
     D3 d = dsub(b, a); double far = dlen(d), long_ = step * (double)n; D3s out = {0};
     if (far >= long_ * 0.999) { for (size_t i = 0; i <= n; i++) PUSH(m, out, dlerp(a, b, (double)i / (double)n)); return out; }
     // On a round arc whose corners are a step apart: how far each turns from the last.
     double lo = 1e-6, hi = TAU_ / (double)n;
     for (int i = 0; i < 60; i++) { double t = (lo + hi) / 2.; if (step * sin((double)n * t / 2.) / sin(t / 2.) > far) lo = t; else hi = t; }
     double t = (lo + hi) / 2.; D3 along = far > 1e-6 ? dunit(d) : d3(1., 0., 0.), g = dmad(DUP(-1.), along, along.c[2]), down = dlen(g) > 1e-3 ? dunit(g) : daside(along);
+    if (aside > 0.) down = dadd(dmul(down, cos(aside)), dmul(dcross(along, down), sin(aside)));
     PUSH(m, out, a);
     for (size_t i = 0; i < n; i++) {
         double k = t * ((double)i + 0.5 - (double)n / 2.); D3 last = out.p[out.n - 1];
@@ -181,6 +182,8 @@ static D3s slung(Mem *m, D3 a, D3 b, size_t n, double step) {
     }
     return out;
 }
+
+static double lowest(const D3s *l) { double z = MOST_D; for (size_t i = 0; i < l->n; i++) z = least(z, l->p[i].c[2]); return z; }
 
 /// How far one link is from the next, or how finely a rope is cut.
 static double pitch(const RLinks *of, const PhAsset *link, double long_) {
@@ -292,7 +295,15 @@ static bool line_new(Mem *m, const Asked *q, const Figure *f, const DPoses *rest
         PUSH(m, o->bones, q->bone_to);
         DPose there = AT(*rest, q->bone_to), undo = dpose_undo(&there);
         PUSH(m, o->holds, (Held){phworld_add(w, phbody_fixed(m, "hold", &NOTHING, there)), o->bones.n - 1, dpose_point(&undo, q->to)});
-        PUSH(m, ends, slung(m, q->at, q->to, n, step));
+        // A leash longer than its way lies on the floor its figure stands on, as it does in every clip.
+        D3s way = slung(m, q->at, q->to, n, step, 0.);
+        if (least(q->at.c[2], q->to.c[2]) >= s.thick && lowest(&way) < s.thick) {
+            double hangs = 0., flat = PI_ / 2.;
+            for (int i = 0; i < 30; i++) { const double mid = (hangs + flat) / 2.; way = slung(m, q->at, q->to, n, step, mid); if (lowest(&way) < s.thick) hangs = mid; else flat = mid; }
+            way = slung(m, q->at, q->to, n, step, flat);
+            w->has_floor = true; w->floor = 0.; w->floor_friction = 0.5; w->floor_bounce = 0.05;
+        }
+        PUSH(m, ends, way);
     } else {
         D3 mid = D0;
         for (size_t i = 0; i < grip.n; i++) mid = dadd(mid, grip.p[i]);
@@ -493,7 +504,7 @@ bool phys_between(Mem *m, const RLinks *of, const PhAsset *link, D3 a, D3 b, dou
     size_t links = place(many), n = links < 14 ? links : 14; DPoses bones = {0};
     one = long_ / (double)links;
     out->step = long_ / (double)n;
-    Stretch s = stretch(m, of, link, links, n, out->step); D3s p = slung(m, a, b, n, out->step);
+    Stretch s = stretch(m, of, link, links, n, out->step); D3s p = slung(m, a, b, n, out->step, 0.);
     for (size_t i = 0; i < n; i++) { PhBody k = segment(m, &s, "link", AT(p, i), AT(p, i + 1)); PUSH(m, out->bodies, k); PUSH(m, bones, phys_top(&k.at, out->step)); }
     out->look = dressed(m, of, link, links, one, bones.p, n, out->step, 0);
     return true;

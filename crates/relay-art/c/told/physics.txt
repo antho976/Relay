@@ -39,7 +39,7 @@ More: art_spec("physics more"): hinges, slides, ropes, thrust; chains held at bo
   s.rope(n, at_on_it, to_place, on=other, long=, snaps=, until=, name=, link=.05 or rope=.012 (its radius), mat=)  unseen without these three
   The manifest's clip has "hits" [{t, at, bone, on, stuff, speed, push}] for sounds and dust, and "broke".
 Hanging: bones of its own, off the body, loops closed.
-  f.chain("belt", to="thigh_l", long=.4, link=.026)  held at both ends; rope=.004 (radius) instead of links; link=an asset: beads
+  f.chain("belt", to="thigh_l", long=.4, link=.026)  held at both ends (a leash: to= a bone that stays, its slack on the floor); rope=.004 (radius) instead of links; link=an asset: beads
   f.necklace(holds=pendant, long=.6, link=.009, at="neck_01")  lies on the skin
   Both also take holds_at=(x,y,z) where it is held (else its top), swing=1 (.05 calm to 3 wild), bones= to 128,
     rope=, mass=, made_of=, mat=, name=; a chain spread= metres strands (to 8) are apart

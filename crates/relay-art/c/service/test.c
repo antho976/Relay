@@ -1888,6 +1888,9 @@ static void honest(unsigned threads) {
         {TEA_("-"), BUILD_, "an open sheet of Tea", NULL}, {TEA_(""), BUILD_, "\"ok\":true", "an open sheet of"},
         // What an insect is painted with stays, where something else is named.
         {"f = Figure(\"SK_Bug\")\nf.insect(\"beetle\", long=.3)\nf.add(solid.ball(.01, at=(0, 0, .1)), \"Cap\", bone=\"abdomen_1\")\nf.texture({\"Cap\": tex.like(\"brass\")}, size=256).done(lods=[])\n", BUILD_, "\"ok\":true", "unpainted"},
+        // The slack of a leash lies on the floor.
+        {"f = Figure(\"SK_Cloud\")\nf.bone(\"root\")\nf.bone(\"puff\", \"root\", at=(0, 0, 1.2))\nf.bone(\"peg\", \"root\", at=(1.2, 0, .012))\nf.add(solid.ball(.3, at=(0, 0, 1.4)), \"Cloud\", bone=\"puff\")\nf.add(solid.ball(.03, at=(1.2, 0, .03)), \"Peg\", bone=\"peg\")\n"
+         "f.chain(\"puff@0\", to=\"peg\", long=2.4, rope=.012)\nf.done(lods=[])\n", BUILD_, "\"ok\":true", "through the floor"},
         // Places of a part as it was before it was turned.
         {TILT_("tex.axis(\"r\", at=(0, 0, .2), rot=(30, 0, 0)).step(.1, .2)"), BUILD_, "\"ok\":true", NULL}, {TILT_("tex.axis(\"u\", rot=(30, 0, 0))"), BUILD_, "has no at= or rot=", NULL}, {TILT_("tex.axis(\"w\")"), BUILD_, "degrees round z", NULL}};
     meant_all(OF, sizeof OF / sizeof *OF, threads);
