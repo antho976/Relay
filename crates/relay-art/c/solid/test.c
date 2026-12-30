@@ -144,6 +144,11 @@ static Shape shape(Luck *g, int deep) {
         case SHAPE_DENSE: { double e = from(g, 0.1, 0.4); s.dense = e < 0.05 && e > 0. ? 0.05 : e; break; }
         case SHAPE_WARP: s.warp.how = (WarpHow)(next(g) % 3); s.warp.amount = from(g, -90., 90.); s.warp.axis = next(g) % 3; s.warp.has_from = next(g) % 2; s.warp.has_to = next(g) % 2; s.warp.from = from(g, -0.5, 0.); s.warp.to = from(g, 0., 0.5); break;
         case SHAPE_ROUGH: s.rough.amount = from(g, 0., 0.03); s.rough.size = from(g, 0.05, 0.5); s.rough.seed = next(g); break;
+        case SHAPE_STRUCK:
+            s.struck.of = (int)(next(g) % 6); s.struck.seed = next(g); s.struck.way = from3(g, -1., 1.); s.struck.grain = from3(g, -1., 1.);
+            s.struck.r = next(g) % 3 ? from(g, 0.02, 0.3) : 0.; s.struck.deep = next(g) % 3 ? 0. : from(g, 0.005, 0.1);
+            for (uint32_t i = 0, n = 1 + next(g) % 2; i < n; i++) PUSH(g->mem, s.struck.at, from3(g, -0.4, 0.4));
+            break;
         case SHAPE_BURST: s.burst.open = from(g, 10., 100.); s.burst.petals = next(g) % 10; s.burst.start = from(g, 0.2, 0.8); s.burst.seed = next(g); s.burst.piece = next(g) % 4; break;
         case SHAPE_SPILL: { Shape in = shape(g, deep - 1); PUSH(g->mem, s.spill.on, in); s.spill.how.at = from3(g, -0.3, 0.8); s.spill.how.runs = count(g, 1, 6); s.spill.how.wide = from(g, 0.02, 0.08); s.spill.how.length = from(g, 0.1, 1.); s.spill.how.pool = from(g, 0., 0.3); s.spill.how.seed = next(g); break; }
         case SHAPE_FILE: s.file.path = "none.glb"; break;

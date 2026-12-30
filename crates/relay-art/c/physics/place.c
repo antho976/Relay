@@ -83,12 +83,37 @@ static void weigh_in(World *w, const Whos *who) {
     for (size_t k = 0; k < steps; k++) { w->gravity = DUP(-9.81 * least(0.05 + 1.5 * (double)k / (double)steps, 1.)); EACH(b) b->still = 0.; phworld_step(w); }
     w->gravity = DUP(-9.81);
 }
+/// One that stands on an edge or its head with nothing to lean on is as good as falling: it gets a push that way, once. How many did.
+static size_t pushed_over(Mem *m, World *w, const Whos *who, const Takens *things, Flags *had) {
+    enum { WAYS = 16 };
+    Floats held = {0}; size_t many = 0;
+    // How far it is held on each side of its weight.
+    SIZED(m, held, w->bodies.n * WAYS); FILL(held, -INFINITY);
+    for (size_t i = 0; i < w->touches.n; i++) for (int e = 0; e < 4; e += 2) {
+        const PhTouch *t = &w->touches.p[i];
+        if (t->key[e] >= w->bodies.n) continue;
+        for (size_t p = 0; p < t->count; p++) if (t->p[p].jn > 0.) for (int k = 0; k < WAYS; k++) {
+            const D3 *at = e ? &t->p[p].rb : &t->p[p].ra; const double a = (double)k / (double)WAYS * TAU_; float *to = &AT(held, (size_t)t->key[e] * WAYS + (size_t)k);
+            *to = mostf(*to, (float)(at->c[0] * cos(a) + at->c[1] * sin(a)));
+        }
+    }
+    EACH(b) {
+        const Taken *t = &AT(*things, who->p[i].thing); const D3 s = dsub(t->t->hi, t->t->lo); const float *is = &AT(held, who->p[i].body * WAYS); int way = 0;
+        if (AT(*had, i) || !(is[0] > -INFINITY)) continue;
+        for (int k = 1; k < WAYS; k++) if (is[k] < is[way]) way = k;
+        if ((double)is[way] > 0.1 * t->worn.far || b->at.x.c[2] - phbody_low(b) < 0.75 * least(least(s.c[0], s.c[1]), s.c[2])) continue;
+        const double a = (double)way / (double)WAYS * TAU_, fast = 0.5 / sqrt(t->worn.far);
+        b->w = d3(-sin(a) * fast, cos(a) * fast, 0.); b->asleep = false; b->still = 0.; b->damp = 0.1;
+        had->p[i] = 1; many++;
+    }
+    return many;
+}
 /// How often a heap is let go of that did not hold still yet: a great one less often.
 static int held_by(size_t n) { return (int)within(800. / (double)most((double)n, 1.), 1., 8.); }
 /// Until all is at rest; what rocks on and on is held back more and more. `heaped`: nobody asks how each came to where it lies.
 static bool rested(Mem *m, World *w, const Whos *who, const Takens *things, double last, bool heaped, int asks, double floor_) {
-    const double end = w->time + (heaped ? 15. : 25.); double from = w->time; int asked = 0; DPoses was = {0}; Flags in = {0};
-    SIZED(m, was, who->n); SIZED(m, in, w->bodies.n);
+    const double end = w->time + (heaped ? 15. : 25.); double from = w->time; int asked = 0; DPoses was = {0}; Flags in = {0}, had = {0};
+    SIZED(m, had, who->n); FILL(had, 0); SIZED(m, was, who->n); SIZED(m, in, w->bodies.n);
     double deep = MOST_D;
     for (size_t i = 0; i < things->n; i++) deep = least(deep, 0.02 * things->p[i].worn.far);
     phworld_alone(w, heaped);
@@ -110,8 +135,10 @@ static bool rested(Mem *m, World *w, const Whos *who, const Takens *things, doub
             // It holds, but for a few that find their place while the others are held again.
             const bool holds = went <= who->n / 50;
             EACH(b) { b->asleep = holds && !SHIFTED(b); was.p[i] = b->at; }
-            if (!went) break;
-            if (holds) asks = asked;
+            const bool pushed = pushed_over(m, w, who, things, &had) > 0;
+            if (!went && !pushed) break;
+            // Where the pushed ones came to lie is asked once more, but in a great heap, whose rest holds as it is.
+            if (holds && (!pushed || who->n > 200)) asks = asked; else if (pushed && asks == asked && asked < 12 && who->n <= 200) asks++;
         }
         phworld_step(w);
         const bool more = heaped ? quiet % 12 == 0 : w->time - last > 2. && quiet % 30 == 0;
