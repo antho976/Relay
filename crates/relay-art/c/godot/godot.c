@@ -15,6 +15,9 @@
 #define SHOAL "relay_art_shoal.gdshader"
 #define TOON "relay_art_toon.gdshader"
 #define LEAF "relay_art_leaf.gdshader"
+#define SHADES "relay_art_shades.gdshader"
+#define GLASS "relay_art_glass.gdshader"
+#define SHEER "relay_art_sheer.gdshader"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -48,12 +51,18 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_water.gdshader"
 }, FALLING[] = {
 #embed "../../src/godot/relay_art_falls.gdshader"
+}, SHADED[] = {
+#embed "../../src/godot/relay_art_shades.gdshader"
+}, PANES[] = {
+#embed "../../src/godot/relay_art_glass.gdshader"
+}, GAUZE[] = {
+#embed "../../src/godot/relay_art_sheer.gdshader"
 }, MANY_OF[] = {
 #embed "../../src/godot/relay_art_copies.gd"
 };
 /// What each of them is, for every export the same: the first two with every model, the rest where a material or a scene names them.
-static const struct { const char *name; const uint8_t *p; size_t n; } OURS[10] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}, {SHOAL, FISHES, sizeof FISHES}, {TOON, DRAWN, sizeof DRAWN},
-    {LEAF, LEAVES, sizeof LEAVES}, {"relay_art_cover.gdshader", GROUND, sizeof GROUND}, {"relay_art_water.gdshader", FLOWS, sizeof FLOWS}, {"relay_art_falls.gdshader", FALLING, sizeof FALLING}, {GODOT_COPIES, MANY_OF, sizeof MANY_OF}};
+static const struct { const char *name; const uint8_t *p; size_t n; } OURS[13] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}, {SHOAL, FISHES, sizeof FISHES}, {TOON, DRAWN, sizeof DRAWN},
+    {LEAF, LEAVES, sizeof LEAVES}, {"relay_art_cover.gdshader", GROUND, sizeof GROUND}, {"relay_art_water.gdshader", FLOWS, sizeof FLOWS}, {"relay_art_falls.gdshader", FALLING, sizeof FALLING}, {SHADES, SHADED, sizeof SHADED}, {GLASS, PANES, sizeof PANES}, {SHEER, GAUZE, sizeof GAUZE}, {GODOT_COPIES, MANY_OF, sizeof MANY_OF}};
 /// The same, for what stands far away alone (c/far).
 static const struct { const char *name; const uint8_t *p; size_t n; } THEIRS[4] = {{FAR, SHADER_FAR, sizeof SHADER_FAR}, {TURN, SHADER_TURN, sizeof SHADER_TURN}, {NEAR_FAR, BOTH, sizeof BOTH}, {IMPORT_FAR, SCRIPT_FAR, sizeof SCRIPT_FAR}};
 /// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
@@ -133,15 +142,13 @@ static const Tree *guessed(Mem *m, const Tree *of, Text name) {
 
 /// A material that is a shader of ours, `kind`, with the pictures it wears; `more` says the rest.
 typedef struct { Res o; const char *top; size_t n; } Shaded;
-static Shaded shaded(Mem *m, const char *kind, const Tree *of, Text name, const Worn *worn, D3 base) {
+static Shaded wearing(Mem *m, const char *kind, Text name, const Worn *worn) {
     static const struct { PicIs is; const char *at; } PICS[] = {{PIC_COLOR, "albedo_texture"}, {PIC_ORM, "orm_texture"}, {PIC_NORMAL, "normal_texture"}, {PIC_GLOW, "emission_texture"}};
-    const Tree *pbr = jot_get(of, "pbrMetallicRoughness");
     // The shader and four pictures are five files, one more than any other has.
     Shaded x = {.o = {.m = m, .kind = "ShaderMaterial", .lines = ""}, .n = 1}; Res *o = &x.o;
     SET(o, "resource_name", "%s", jot_quoted(m, name));
     x.top = jot_fmt(m, "[gd_resource type=\"%s\" format=3]\n\n[ext_resource type=\"Shader\" path=\"%s\" id=\"1\"]\n", o->kind, kind);
     SET(o, "shader", "ExtResource(\"1\")");
-    SET(o, "shader_parameter/albedo", "%s", color(m, base, 1.));
     for (int i = 0; i < 4; i++) {
         const char *p = picture(worn, PICS[i].is);
         if (!p) continue;
@@ -149,6 +156,12 @@ static Shaded shaded(Mem *m, const char *kind, const Tree *of, Text name, const 
         x.top = jot_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", x.top, p, x.n);
         SET(o, jot_fmt(m, "shader_parameter/%s", PICS[i].at), "ExtResource(\"%zu\")", x.n);
     }
+    return x;
+}
+static Shaded shaded(Mem *m, const char *kind, const Tree *of, Text name, const Worn *worn, D3 base) {
+    const Tree *pbr = jot_get(of, "pbrMetallicRoughness");
+    Shaded x = wearing(m, kind, name, worn); Res *o = &x.o;
+    SET(o, "shader_parameter/albedo", "%s", color(m, base, 1.));
     bool painted = picture(worn, PIC_ORM) != NULL;
     SET(o, "shader_parameter/roughness", "%s", num(m, painted ? 1. : real(jot_get(pbr, "roughnessFactor"), 1.)));
     SET(o, "shader_parameter/metallic", "%s", num(m, painted ? 1. : real(jot_get(pbr, "metallicFactor"), 0.)));
@@ -273,16 +286,48 @@ static const char *stepped(Mem *m, const Tree *of, Text name, const Worn *worn, 
     return written(&o);
 }
 
+/// The other of its two colours, as so much of the first.
+static void two_colors(Mem *m, Res *o, const Tree *of) {
+    const Tree *own = jot_get(jot_get(of, "extras"), "relay");
+    D3 other, base;
+    if (!three(jot_get(own, "other"), &other)) return;
+    // With a picture of its leaves it is told as that, else as a colour.
+    if (!jot_yes(jot_get(own, "leaf")) && three(jot_get(jot_get(of, "pbrMetallicRoughness"), "baseColorFactor"), &base)) for (int k = 0; k < 3; k++) other.c[k] /= most(base.c[k], 1e-3);
+    SET(o, "shader_parameter/other", "Vector3(%s, %s, %s)", num(m, other.c[0]), num(m, other.c[1]), num(m, other.c[2]));
+}
+/// Stones, slates, boards: each of a shade of its own.
+static const char *shades(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, const char *scale) {
+    Shaded x = shaded(m, SHADES, of, name, worn, base);
+    two_colors(m, &x.o, of);
+    if (scale) SET(&x.o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return jot_fmt(m, "%s\n[resource]\n%s\n", x.top, x.o.lines);
+}
+/// Glass, in the colour that white light has once it is through, and what is woven so thin that one sees through it: `there` is how much of it is.
+static const char *seen_through(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, double there, bool glass, bool glows, D3 glow, double power, const char *scale) {
+    Shaded x = wearing(m, glass ? GLASS : SHEER, name, worn); Res *o = &x.o;
+    const Tree *v = ext(of, "KHR_materials_volume");
+    D3 k;
+    double far, i;
+    if (glass && jot_f64(jot_get(v, "attenuationDistance"), &far) && three(jot_get(v, "attenuationColor"), &k)) {
+        const double deep = real(jot_get(v, "thicknessFactor"), 0.01) / most(far, 1e-6);
+        for (int c = 0; c < 3; c++) base.c[c] = pow(most(k.c[c], 1e-4), deep);
+    }
+    SET(o, glass ? "shader_parameter/tint" : "shader_parameter/albedo", "%s", color(m, base, glass ? 1. : there));
+    SET(o, "shader_parameter/roughness", "%s", num(m, picture(worn, PIC_ORM) ? 1. : real(jot_get(jot_get(of, "pbrMetallicRoughness"), "roughnessFactor"), 1.)));
+    if (glass) {
+        i = real(jot_get(ext(of, "KHR_materials_ior"), "ior"), 1.5);
+        SET(o, "shader_parameter/bends", "%s", num(m, (i - 1.) * 0.1));
+        SET(o, "shader_parameter/shine", "%s", num(m, least(fabs((i - 1.) / (i + 1.)) / 0.4, 1.)));
+    }
+    if (glows) { SET(o, "shader_parameter/emission", "%s", color(m, glow, 1.)); SET(o, "shader_parameter/emission_energy", "%s", num(m, power)); }
+    if (scale) SET(o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return jot_fmt(m, "%s\n[resource]\n%s\n", x.top, o->lines);
+}
 /// Leaves and needles: each between two colours, seen through against the light, and moved by the wind as far as so high a plant is, `high` metres.
 static const char *leafy(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, double cut, double high) {
     const Tree *own = jot_get(jot_get(of, "extras"), "relay");
     Shaded x = shaded(m, LEAF, of, name, worn, base); Res *o = &x.o;
-    D3 other;
-    if (three(jot_get(own, "other"), &other)) {
-        // With a picture it is told as so much of that, else as a colour.
-        if (!jot_yes(jot_get(own, "leaf"))) for (int k = 0; k < 3; k++) other.c[k] /= most(base.c[k], 1e-3);
-        SET(o, "shader_parameter/other", "Vector3(%s, %s, %s)", num(m, other.c[0]), num(m, other.c[1]), num(m, other.c[2]));
-    }
+    two_colors(m, o, of);
     SET(o, "shader_parameter/cut", "%s", num(m, cut));
     SET(o, "shader_parameter/through", "%s", num(m, real(jot_get(own, "through"), 0.)));
     // A blade goes a good part of itself, a tree's leaves a hand's width; in steps, so that plants of nearly one height share a material.
@@ -308,12 +353,13 @@ static double high_of(const Tree *doc, size_t material) {
 
 /// What a slot of a model is, as a Godot material: `of` as the .glb has it, `worn` its pictures or NULL. NULL is for one Godot had better read
 /// itself: it came with a file made elsewhere, and what is known of it is in the .glb.
-static const char *material(Mem *m, const Tree *of, const Worn *worn, double high) {
+static const char *material(Mem *m, const Tree *of, const Worn *worn, double high, bool skin) {
     Text name;
     if (!jot_word(jot_get(of, "name"), &name)) return NULL;
     if (!said(of) && !worn) {
         if (jot_get(of, "pbrMetallicRoughness")->kind == JSON_OBJECT || jot_get(of, "extensions")->kind == JSON_OBJECT) return NULL;
-        of = guessed(m, of, name);
+        // A head beside a skin is of that skin.
+        of = guessed(m, of, skin && recipe_is(name, "Head") ? jot_t("Skin") : name);
     }
     const Tree *own = jot_get(jot_get(of, "extras"), "relay"), *pbr = jot_get(of, "pbrMetallicRoughness");
     D3 base = d3(1., 1., 1.), sheen, glow = d3(1., 1., 1.), c;
@@ -331,34 +377,14 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn, double hig
     if (jot_get(own, "swims")->kind == JSON_OBJECT) return shoal(m, of, jot_get(own, "swims"), name, worn, base);
     if (real(jot_get(own, "through"), 0.) > 0. && cut && there == 1. && glass == 0. && !glows && jot_none(jot_get(own, "bands"))) return leafy(m, of, name, worn, base, over, high);
     const double steps = real(jot_get(own, "bands"), 0.);
+    if (jot_get(own, "other")->kind == JSON_LIST && there == 1. && glass == 0. && soft == 0. && coat == 0. && !cut && !glows && !napping && steps < 1. && !(worn && worn->over)) return shades(m, of, name, worn, base, scale);
     const bool ink = jot_yes(jot_get(own, "ink")), crisp = jot_yes(jot_get(own, "crisp"));
     if (steps >= 1. && there == 1. && glass == 0. && !cut) return stepped(m, of, name, worn, steps, base, glows, glow, power, scale);
     if (napping && there == 1. && glass == 0. && soft == 0. && coat == 0. && !cut) return napped(m, of, name, worn, base, sheen, glows, glow, power, scale);
+    if (glass > 0. || there < 1.) return seen_through(m, of, name, worn, base, there, glass > 0., glows, glow, power, scale);
     Res o = {.m = m, .kind = picture(worn, PIC_ORM) ? "ORMMaterial3D" : "StandardMaterial3D", .lines = ""};
     SET(&o, "resource_name", "%s", jot_quoted(m, name));
-    if (glass > 0.) {
-        // Drawn over what is behind it, which it bends. Its alpha is how much it hides, and Godot does not tint what is seen through: so much of
-        // its own colour is laid on that white paper behind it has the glass's colour.
-        const Tree *v = ext(of, "KHR_materials_volume");
-        D3 through = base, k;
-        double far;
-        if (jot_f64(jot_get(v, "attenuationDistance"), &far) && three(jot_get(v, "attenuationColor"), &k)) {
-            double deep = real(jot_get(v, "thicknessFactor"), 0.01) / most(far, 1e-6);
-            for (int i = 0; i < 3; i++) through.c[i] = pow(most(k.c[i], 1e-4), deep);
-        }
-        double least_ = 1.;
-        for (int i = 0; i < 3; i++) least_ = least(least_, through.c[i]);
-        double a = picture(worn, PIC_COLOR) ? 0.25 : held(1. - least_, 0.06, 0.75);
-        for (int i = 0; i < 3; i++) through.c[i] = held((through.c[i] - (1. - a)) / a, 0., 1.);
-        SET(&o, "transparency", "1");
-        SET(&o, "albedo_color", "%s", color(m, through, a));
-        SET(&o, "refraction_enabled", "true");
-        SET(&o, "refraction_scale", "%s", num(m, (real(jot_get(ext(of, "KHR_materials_ior"), "ior"), 1.5) - 1.) * 0.1));
-    } else if (there < 1.) {
-        // Denser cloth is in the depth picture too, and so in shadow; one mostly seen through casts none.
-        SET(&o, "transparency", "%d", there < 0.5 ? 1 : 4);
-        SET(&o, "albedo_color", "%s", color(m, base, there));
-    } else if (worn && worn->over) {
+    if (worn && worn->over) {
         // Marks melt into what is under them. Godot writes no depth and casts no shadow for these, and draws them before all else that is seen through.
         SET(&o, "transparency", "1");
         SET(&o, "render_priority", "%d", worn->over);
@@ -377,11 +403,12 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn, double hig
         SET(&o, "metallic", "%s", num(m, real(jot_get(pbr, "metallicFactor"), 0.)));
         SET(&o, "roughness", "%s", num(m, real(jot_get(pbr, "roughnessFactor"), 1.)));
     }
-    // A crowd's: the picture is light, and its points have the colours.
-    if (jot_get(own, "tint")->kind == JSON_TRUE) SET(&o, "vertex_color_use_as_albedo", "true");
+    // A crowd's and a coat's: the picture is light, and its points have the colours, a coat's also how high each layer of it is.
+    if (jot_get(own, "tint")->kind == JSON_TRUE || jot_get(own, "fur")->kind == JSON_OBJECT) SET(&o, "vertex_color_use_as_albedo", "true");
     double i;
     // Godot's 0.5 is what an index of 1.5 throws back.
-    if (jot_f64(jot_get(ext(of, "KHR_materials_ior"), "ior"), &i)) SET(&o, "metallic_specular", "%s", num(m, fabs((i - 1.) / (i + 1.)) / 0.4));
+    const double shine = real(jot_get(ext(of, "KHR_materials_specular"), "specularFactor"), 1.);
+    if (jot_f64(jot_get(ext(of, "KHR_materials_ior"), "ior"), &i) || shine < 1.) SET(&o, "metallic_specular", "%s", num(m, (jot_f64(jot_get(ext(of, "KHR_materials_ior"), "ior"), &i) ? fabs((i - 1.) / (i + 1.)) / 0.4 : 0.5) * sqrt(most(shine, 0.))));
     if ((p = picture(worn, PIC_NORMAL))) { SET(&o, "normal_enabled", "true"); file(&o, "normal_texture", "Texture2D", p); }
     if (glows) {
         SET(&o, "emission_enabled", "true");
@@ -394,14 +421,14 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn, double hig
         SET(&o, "clearcoat_roughness", "%s", num(m, real(jot_get(ext(of, "KHR_materials_clearcoat"), "clearcoatRoughnessFactor"), 0.)));
     }
     if (napping) {
-        // A nap on what is seen through or soft: its rim, which is bright in shadow too, so little of it. Godot's is three times what white cloth
+        // A nap on what is soft or cut out: its rim, which is bright in shadow too, so little of it. Godot's is three times what white cloth
         // in full light is.
         SET(&o, "rim_enabled", "true");
         SET(&o, "rim", "%s", num(m, most(most(most(0., sheen.c[0]), sheen.c[1]), sheen.c[2]) * 0.2));
         SET(&o, "rim_tint", "0.5");
     }
-    if (there < 1. || (soft > 0. && cut)) {
-        // Light that falls on the back of a sheet, a veil's or a leaf's. Its colour goes on after.
+    if (soft > 0. && cut) {
+        // Light that falls on the back of a sheet. Its colour goes on after.
         SET(&o, "backlight_enabled", "true");
         SET(&o, "backlight", "%s", color(m, d3(THROUGH, THROUGH, THROUGH), 1.));
     } else if (soft > 0.) {
@@ -539,7 +566,7 @@ static Bytes file_of(Mem *m, const Bytes *glb, const FigNotes *loops, const Word
 /// slot's name alone says, which anything that knows better goes over.
 typedef struct { const char *name, *mark; Words by; bool guess; } Mine;
 LIST(Mine, Mines);
-typedef struct { const char *name; Bytes b; bool guess; } New;
+typedef struct { const char *name; Bytes b; bool guess, loose; } New;
 LIST(New, News);
 typedef struct { const char *slot; Worn worn; } Tiled;
 LIST(Tiled, Tileds);
@@ -562,7 +589,7 @@ static const char *beneath(const GodotKit *k, const char *name) { return jot_fmt
 static bool a_file(const char *path) { struct stat s; return !stat(path, &s) && S_ISREG(s.st_mode); }
 static New *fresh_of(GodotKit *k, const char *name) { for (size_t i = 0; i < k->fresh.n; i++) if (!strcmp(k->fresh.p[i].name, name)) return &k->fresh.p[i]; return NULL; }
 static void freshen(GodotKit *k, const char *name, const void *p, size_t n, bool guess) {
-    New *had = fresh_of(k, name), is = {name, {0}, guess};
+    New *had = fresh_of(k, name), is = {.name = name, .guess = guess};
     bytes_put(k->m, &is.b, p, n);
     if (had) { *had = is; return; }
     size_t at = k->fresh.n;
@@ -619,8 +646,12 @@ static const char *put(GodotKit *k, Text slot, const char *model, const char *te
     names[many++] = first;
     names[many++] = second;
     for (size_t i = 0; i < many; i++) {
-        const New *is = fresh_of(k, names[i]);
+        New *is = fresh_of(k, names[i]);
+        // A tile's own is there for what a game lays it on; the first that wears it with more told of it has the name.
+        const bool loose = is && is->loose;
+        if (is) is->loose = false;
         if (is && is->b.n == n && !memcmp(is->b.p, text, n)) return names[i];
+        if (loose) { freshen(k, names[i], text, n, guess); return names[i]; }
         if (is) continue;
         // Another recipe's in the same folder: what has only a name wears it, and what has more goes beside it.
         const Mine *was = NULL;
@@ -644,9 +675,11 @@ void godot_tile(GodotKit *k, const char *name, const Maps *maps, double metres, 
     if (maps->over) w.over = nth < 120 ? (int)nth - 121 : -1;
     Tree *of = jot_object(k->m);
     jot_set(k->m, of, "name", jot_words(k->m, jot_t(slot)));
-    const char *t = material(k->m, of, &w, 1.);
-    if (t) put(k, jot_t(slot), slot, t, false);
     PUSH(k->m, k->tiles, (Tiled){slot, w});
+    const char *t = material(k->m, of, &w, 1., false);
+    if (!t) return;
+    New *is = fresh_of(k, put(k, jot_t(slot), slot, t, false));
+    if (is) is->loose = true;
 }
 /// How Godot is to import a file: said where it was never imported. What a person set there stays.
 static Text swapped(Mem *m, Text t, const char *was, const char *is) {
@@ -793,6 +826,8 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
     const Tree *all = doc ? jot_get(doc, "materials") : jot_null(m);
     const char *front = of->front ? of->front : "";
     Text slot, name;
+    bool skin = false;
+    for (size_t i = 0; all->kind == JSON_LIST && i < all->n; i++) skin |= jot_is(jot_get(all->p[i].is, "name"), "Skin");
     for (size_t i = 0; all->kind == JSON_LIST && i < all->n; i++) {
         const Tree *x = all->p[i].is;
         if (!jot_word(jot_get(x, "name"), &slot)) continue;
@@ -808,7 +843,7 @@ Tree *godot_model(GodotKit *k, const GodotModel *of, GodotFiles *out) {
         if (!text) for (size_t t = 0; t < k->laid.n && !worn; t++) if (!strcmp(k->laid.p[t].slot, s)) text = k->laid.p[t].text;
         // One that nobody told anything of keeps what it came with, but its sparser versions hold no picture: they are to wear it too.
         if (!text && !worn && doc && (said(x) || of->far.n) && pulled(k, doc, of->glb, x, of->name, &w, &files)) worn = &w;
-        if (!text) text = material(m, x, worn, high_of(doc, i));
+        if (!text) text = material(m, x, worn, high_of(doc, i), skin);
         if (text) jot_set_text(m, wears, slot, jot_words(m, jot_t(put(k, slot, of->name, text, !worn && !said(x)))));
     }
     jot_set(m, k->had, of->name, jot_copy(m, wears));

@@ -8,7 +8,7 @@ a.texture({"Oak": tex.like("oak"), "Pine": tex.like("pine"), "Iron": tex.like("i
 a.done()
 b = Asset("SM_PhoneLantern")
 b.lathe([(0, 0), (.1, 0), (.1, .03), (.03, .05), (0, .05)], "Brass"); b.lathe([(0, .28), (.1, .28), (.02, .36), (0, .36)], "Brass")
-b.lathe([(.07, .05), (.08, .16), (.07, .28)], "Glass", inside=True)
+b.lathe([(.07, .05), (.08, .16), (.07, .28)], "Glass")
 b.lathe([(0, .05), (.02, .08), (.012, .14), (0, .18)], "Flame")
 material("Flame", glow="#ffb060", power=6)
 b.done()

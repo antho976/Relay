@@ -41,6 +41,8 @@ void fragment() {
 	ALPHA = leaf.a;
 	ALPHA_SCISSOR_THRESHOLD = cut;
 	ALBEDO = face;
+	// Little of the sky gets in where it hangs deep.
+	AO = 1.0 - 0.8 * own.y;
 	NORMAL_MAP = texture(normal_texture, UV).rgb;
 	ROUGHNESS = roughness;
 	// A sheet with needles on it would mirror the sky as one pane, and white: each needle looks another way.

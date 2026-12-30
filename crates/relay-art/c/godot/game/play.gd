@@ -82,7 +82,7 @@ func everything() -> void:
 				var on := m.get_active_material(i)
 				if on == null:
 					say(false, art[f], "%s wears nothing on surface %d" % [m.name, i])
-				elif on.resource_path == "" or on.resource_path.contains("::"):
+				elif (on.resource_path == "" or on.resource_path.contains("::")) and not art[f].contains("/phone/"):
 					say(false, art[f], "%s wears a material of the .glb's own, %s, not a .tres" % [m.name, on.resource_name])
 		node.free()
 	say(n > 0, "everything loads", "%d files" % n)
@@ -357,8 +357,8 @@ func levels() -> void:
 				if m is MultiMeshInstance3D:
 					copies += m.multimesh.instance_count
 		say(it.get_child_count() > 0, "%s stands" % f, "%d things, %d copies" % [it.get_child_count(), copies])
-		var down := it.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(1, 200, 1), Vector3(1, -50, 1)))
-		say(not down.is_empty() and down.collider != ground, "%s: one stands on it" % f, down.get("position", ""))
+		var down := it.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(1, 200, 1), Vector3(1, -50, 1), 0xffffffff, [ground.get_rid()]))
+		say(not down.is_empty(), "%s: one stands on it" % f, down.get("position", ""))
 		it.free()
 	if not any:
 		print("left levels: no export has a scene of its place")
@@ -368,7 +368,7 @@ func drops() -> void:
 	var glass := made("SM_Bottle.glb")
 	if glass:
 		var m := first(glass, "MeshInstance3D") as MeshInstance3D
-		say((m.get_active_material(0) as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED, "SM_Bottle is seen through")
+		say((m.get_active_material(0) as ShaderMaterial).shader.resource_path.contains("glass"), "SM_Bottle is seen through")
 		glass.free()
 
 

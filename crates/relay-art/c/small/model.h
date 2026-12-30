@@ -13,7 +13,7 @@ typedef struct { const uint8_t *p; size_t n; float by[2][3]; } SlimLaid;
 typedef struct {
     const char *name;
     float color[4], metal, rough, bump, shade, glow[3], cut;             // colour and glow of light
-    bool clear, holes, both;                                             // clear: one sees through it; holes: cut out at `cut`
+    bool clear, holes, both, dyed;                                       // clear: one sees through it; holes: cut out at `cut`; dyed: its points have its colour, also in a file of ours
     SlimLaid map[SLIM_MAPS];
     SlimLaid grain; float grain_metres, grain_strong;                    // the picture that says which fine tile lies where (stuff/grain.h)
 } SlimMat;

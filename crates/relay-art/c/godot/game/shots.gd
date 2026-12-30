@@ -1,6 +1,7 @@
 extends SceneTree
 ## Each picture of shots.json as Godot draws it, under the same lamp, air and lens as shots.py asks of the tool: one sun of 3 W/m2 and
-## an even grey all round, no tone. What is behind is one colour nothing else has, so that shots.py knows what is the thing.
+## an even grey all round, no tone. Taken twice: before one colour nothing else has, so that shots.py knows what is the thing, and before
+## the grey, which is what glass and gauze let through.
 
 const BEHIND := Color(1, 0, 1)
 const SIDE := Vector2i(480, 360)
@@ -72,10 +73,12 @@ func _initialize() -> void:
 			eye.make_current()
 			eye.fov = rad_to_deg(2.0 * atan(18.0 / shot.lens))
 			eye.look_at_from_position(ours(shot.from), ours(shot.to))
-		for i in 12:
-			await process_frame
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("res://shots/%s.png" % shot.name)
+		for behind: String in ["", "-grey"] if not own else [""]:
+			air.background_color = Color("#808080") if behind else BEHIND
+			for i in 3 if behind else 12:
+				await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png("res://shots/%s%s.png" % [shot.name, behind])
 		thing.free()
 		if own:
 			root.add_child(world)

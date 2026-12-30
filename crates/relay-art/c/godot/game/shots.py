@@ -29,10 +29,11 @@ for s in shots:
     if not os.path.exists(p): continue
     a = np.asarray(Image.open(p).convert("RGBA").resize(SIDE), float) / 255
     own = s.get("eye") or s.get("own"); back = np.array([.25, .27, .3])
-    A = a[..., :3] * a[..., 3:] + back * (1 - a[..., 3:]); D = np.zeros_like(A)
+    A = a[..., :3] * a[..., 3:] + (back if own else 128 / 255) * (1 - a[..., 3:]); D = np.zeros_like(A)
     if os.path.exists(q):
         B = np.asarray(Image.open(q).convert("RGB").resize(SIDE), float) / 255
         ma = np.ones(A.shape[:2], bool) if own else a[..., 3] > .5; mb = np.ones_like(ma) if own else ~((B[..., 0] > .8) & (B[..., 1] < .25) & (B[..., 2] > .8))
+        if not own: B = np.asarray(Image.open(q[:-4] + "-grey.png").convert("RGB").resize(SIDE), float) / 255
         both = ma & mb; same = both.sum() / max((ma | mb).sum(), 1); D = np.abs(A - B) * both[..., None]
         la, lb = (light(x[both]).mean(0) if both.any() else np.zeros(3) for x in (A, B))
         print(f"{s['name']:14} outline {same:.3f}  light {np.round(la, 3)} {np.round(lb, 3)} x{lb.sum() / max(la.sum(), 1e-6):.2f}  apart {255 * D[both].mean() if both.any() else 0:.1f}")

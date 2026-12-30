@@ -29,4 +29,7 @@ timeout 900 "$g" --headless --path "$p" --import > "$to/again.log" 2>&1; echo "i
 timeout 600 "$g" --headless --path "$p" --fixed-fps 60 -s play.gd > "$to/play.txt" 2>&1; echo "game: end $?"; grep -c '^ok ' "$to/play.txt"; grep -E '^BAD|^left' "$to/play.txt"; bad "$to/play.txt"
 [ "${SHOTS:-1}" = 0 ] && exit
 draw=(); [ -n "${DISPLAY:-}" ] || draw=(xvfb-run -a -s "-screen 0 1280x960x24")
-timeout 1500 "${draw[@]}" "$g" ${GODOT_DRAW:-} --path "$p" -s shots.gd > "$to/shots.log" 2>&1; echo "pictures: end $?, $(ls "$p/shots" | wc -l)"; bad "$to/shots.log"
+# Each picture by an engine of its own, three at once: drawn by the processor, one in twenty hangs for good.
+export g p; one() { ONLY=$1 timeout -k 2 ${LONG:-180} "${@:2}" "$g" ${GODOT_DRAW:-} --audio-driver Dummy --path "$p" -s shots.gd > "$p/shots/$1.log" 2>&1 || echo "no picture of $1"; }; export -f one
+: > "$to/shots.log"; grep -o '"name": "[^"]*"' "$here/shots.json" | cut -d'"' -f4 | xargs -P3 -I{} bash -c 'one "$@"' _ {} "${draw[@]}"
+cat "$p"/shots/*.log > "$to/shots.log"; echo "pictures: $(ls "$p"/shots/*.png | wc -l)"; bad "$to/shots.log"

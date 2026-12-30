@@ -164,7 +164,10 @@ void fragment() {
 	vec3 there = eye + dir * ((dot(mid - eye, to) + orm.a) / min(dot(dir, to), -0.05));
 	vec3 seen = VERTEX + mat3(VIEW_MATRIX) * (model * godots(there - spot));
 	LIGHT_VERTEX = seen;
-	vec4 screen = PROJECTION_MATRIX * vec4(seen, 1.0);
+	// Two pictures of it, one from the eye and one from the sun, do not agree to a leaf's breadth where it is: with its shadow as near as it is
+	// itself half of a crown lies in shadow that should not. A sun looks as a flat eye does.
+	float sinks = PROJECTION_MATRIX[3][3] > 0.5 ? 0.2 * reach : 0.0;
+	vec4 screen = PROJECTION_MATRIX * vec4(seen - vec3(0.0, 0.0, sinks), 1.0);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	DEPTH = screen.z / screen.w * 0.5 + 0.5;
 #else

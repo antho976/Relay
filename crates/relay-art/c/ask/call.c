@@ -236,6 +236,8 @@ static bool covered(Reader *r, const RRecipe *of, LookMats *mats, const char **w
             // Marks: there where their picture is, and what glows of them does.
             if (t->decal) { a->holes = HOLES_BLEND; if (l.maps[3]) { a->emit_map = material_laid(l.maps[3], by); a->emit = mul(WHITE, 3.f); } }
             a->bump = 1.f;
+            // The other of its two colours is so much of the first, which is in the picture now.
+            for (int k = 0; a->other.is && k < 3; k++) a->other.at.c[k] /= mostf(a->color.c[k], 1e-3f);
             a->color = WHITE;
             a->rough = a->metal = 1.f;
             mats->p[i].guessed = false;

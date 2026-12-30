@@ -317,6 +317,11 @@ LookMats look_of(const LookKit *k, const Look *look, const char *const *names, s
 // ---- what an ask says, over it
 static void set(float *t, MaybeF v) { if (v.is) *t = v.x; }
 static float brightest(V3 c) { return mostf(mostf(c.c[0], c.c[1]), c.c[2]); }
+/// Its colour is in a picture from now on. The other of two is so much of the first, as it was.
+static void pictured(Material *o) {
+    for (int k = 0; o->other.is && k < 3; k++) o->other.at.c[k] /= mostf(o->color.c[k], 1e-3f);
+    o->color = v3(1.f, 1.f, 1.f);
+}
 bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *from, LookMat *out, const char **why) {
     static const V3 ONE = {{1.f, 1.f, 1.f}};
     LookMat of = *was;
@@ -370,7 +375,7 @@ bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *fr
         LookTile t = {0};
         if (!from->tile(from->of, ask->tile, &t, why)) return false;
         float by = scale / mostf(t.metres, 1e-6f);
-        if (!anew) { o->color_map = material_laid(t.maps[0], by); o->color = ONE; }
+        if (!anew) { o->color_map = material_laid(t.maps[0], by); pictured(o); }
         o->normal_map = material_laid(t.maps[1], by);
         o->bump = t.maps[1] ? 1.f : 0.f;
         o->grain = t.grain;
@@ -386,7 +391,7 @@ bool look_onto(Mem *m, const MatAsk *ask, const LookMat *was, const LookFrom *fr
         const Picture *p;
         if (!from->picture(from->of, ask->maps[k], &p, why)) return false;
         MatLaid l = material_laid(p, scale);
-        if (k == 0) { o->color_map = l; if (!ask->color.is) o->color = ONE; }
+        if (k == 0) { o->color_map = l; if (!ask->color.is) pictured(o); }
         if (k == 1) { o->normal_map = l; o->bump = 1.f; }
         if (k == 2) { o->orm_map = l; o->rough = ask->rough.is ? ask->rough.x : 1.f; o->metal = ask->metal.is ? ask->metal.x : 1.f; }
         if (k == 3) { o->emit_map = l; if (!ask->emit.is) o->emit = v3(lit, lit, lit); }

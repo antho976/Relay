@@ -129,6 +129,8 @@ static SlimMat mat_of(Taken *r, const Tree *t, const char *name) {
     o.shade = withinf(num(jot_get(jot_get(t, "occlusionTexture"), "strength"), 1.f), 0.f, 1.f);
     o.holes = jot_is(mode, "MASK");
     o.cut = withinf(num(jot_get(t, "alphaCutoff"), .5f), 0.f, 1.f);
+    // A crowd's clothes: one light picture, and the colour in the points.
+    o.dyed = jot_yes(jot_get(jot_get(jot_get(t, "extras"), "relay"), "tint"));
     o.clear = jot_is(mode, "BLEND");
     // What light goes through costs a phone a picture of all that lies behind it: it is laid over that instead, as thin as it is clear.
     if (glass > 0.f && !o.holes) { o.clear = true; o.color[3] *= 1.f - .78f * withinf(glass, 0.f, 1.f); }
@@ -364,6 +366,10 @@ static bool clips(Taken *r, const Ids *bone_of, const Ids *shapes_of, const Ids 
     return true;
 }
 
+static bool layered(const Taken *r, const Tree *p) {
+    const Tree *mat = nth(jot_get(r->doc, "materials"), whole_or(jot_get(p, "material"), UINT64_MAX));
+    return jot_get(jot_get(jot_get(mat, "extras"), "relay"), "fur")->kind == JSON_OBJECT;
+}
 static bool read_all(Taken *r, const char *name) {
     Mem *m = r->m;
     SlimModel *o = r->out;
@@ -450,7 +456,8 @@ static bool read_all(Taken *r, const char *name) {
             if (bone_of.p[v->node] == UINT32_MAX) return NO(r, "a mesh of it names a skin that is none");
             rigid = joint_on(r, bone_of.p[v->node], &none);
         }
-        for (size_t k = 0; k < many(prims); k++) if (whole_or(jot_get(prims->p[k].is, "mode"), 4) == 4 && !surface(r, prims->p[k].is, moves ? &none : &v->at, skinned ? &joints : NULL, rigid, shape_at.p + first)) return false;
+        // A coat's dozen layers, thinned as this is, cut through each other: the skin under them is painted with it, and the strips over it stay.
+        for (size_t k = 0; k < many(prims); k++) if (whole_or(jot_get(prims->p[k].is, "mode"), 4) == 4 && !(o->ours && layered(r, prims->p[k].is)) && !surface(r, prims->p[k].is, moves ? &none : &v->at, skinned ? &joints : NULL, rigid, shape_at.p + first)) return false;
     }
     if (!o->corners.n) return NO(r, "it has no triangles");
     if (moves && !clips(r, &bone_of, &shapes_of, &shape_at)) return false;

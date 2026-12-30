@@ -195,7 +195,7 @@ static void dressed(Work *w, size_t i, const SlimWheres *sheet, const SlimWheres
         if (s == SIZE_MAX) continue;
         p->uv = slim_put_on(&AT(w->sheets, s), &AT(AT(w->sheets, s).cells, sheet_at(w, cell, i, p->mat)), p->uv);
         // Our own files say in a point's colour how worn and how dirty it is there, for a game's material to use. A plain reader would take it for a colour.
-        if (t->ours) memset(p->color, 255, sizeof p->color);
+        if (t->ours && !t->mats.p[p->mat].dyed) memset(p->color, 255, sizeof p->color);
         if (!w->sheets.p[s].has[SLIM_WAYS]) { p->tan = v3(0.f, 0.f, 0.f); p->hand = 1.f; }
         p->mat = (uint32_t)s;
         w->sheets.p[s].tinted |= p->color[0] != 255 || p->color[1] != 255 || p->color[2] != 255 || p->color[3] != 255;
@@ -773,6 +773,8 @@ static void materials(File *f, const Wearss *wears, const Packeds *pics) {
         if (x->clear) SET(f, a, "alphaMode", jot_words(m, jot_t("BLEND")));
         else if (x->holes) { SET(f, a, "alphaMode", jot_words(m, jot_t("MASK"))); if (x->cut != .5f) SET(f, a, "alphaCutoff", real(m, (double)x->cut)); }
         if (x->both) SET(f, a, "doubleSided", jot_bool(m, true));
+        // For an engine that is to be told that the points have colours.
+        if (x->tinted && AT(f->w->all, x->cells.p[0].model).ours) { Tree *e = jot_object(m), *k = jot_object(m); SET(f, k, "tint", jot_bool(m, true)); SET(f, e, "relay", k); SET(f, a, "extras", e); }
         jot_push(m, list_in(f, "materials"), a);
     }
 }
