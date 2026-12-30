@@ -148,13 +148,14 @@ static bool regions(Star *s, RD2sList loops, CallRegions *out) {
     return true;
 }
 /// A shape made while its recipe still runs, for `with`; what is told of it begins with the call's name, and `instead` says what to ask later.
-static bool made_now(Star *s, const RShape *of, const char *call, const char *instead, bool (*with)(Star *s, const Mesh *m, void *to), void *to) {
+static bool made_as(Star *s, const RShape *of, const char *call, const char *instead, float look, bool (*with)(Star *s, const Mesh *m, void *to), void *to) {
     MakeTool *t = make_tool(s);
     MakeNeeds n;
     Mem own;
     mem_open(&own);
     make_needs(&n, t, t->threads);
     make_cloths(&n, STORE(s));
+    n.by.look = look;
     Shape shape = make_shape(&own, of, &n.kit);
     Mesh m;
     Why why = shape_mesh(&own, &shape, &n.by, &m);
@@ -167,6 +168,7 @@ static bool made_now(Star *s, const RShape *of, const char *call, const char *in
     mem_close(&own);
     return well_;
 }
+static bool made_now(Star *s, const RShape *of, const char *call, const char *instead, bool (*with)(Star *s, const Mesh *m, void *to), void *to) { return made_as(s, of, call, instead, 0.f, with, to); }
 static bool box_of(Star *s, const Mesh *m, void *to) {
     (void)s;
     D3 *corners = to;
@@ -226,6 +228,40 @@ static bool met_by(Star *s, const Mesh *of, void *to) {
 }
 static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
 
+typedef struct { D3 near; Xf *out; } Nearest;
+/// The nearest place on it, and the way out of all that lies about it: one triangle alone may lie askew.
+static bool nearest_to(Star *s, const Mesh *of, void *to) {
+    const Nearest *r = to;
+    Mem own;
+    mem_open(&own);
+    const Mesh cut = mesh_triangulate(&own, of), *m = &cut;
+    Tri3s t = {0};
+    Near at = {0};
+    const V3 p = v3((float)r->near.c[0], (float)r->near.c[1], (float)r->near.c[2]);
+    for (size_t i = 0; i + 2 < m->corners.n; i += 3) PUSH(&own, t, (Tri3){{AT(m->at, AT(m->corners, i)), AT(m->at, AT(m->corners, i + 1)), AT(m->at, AT(m->corners, i + 2))}});
+    const Bvh tree = bvh_new(&own, t, 1);
+    const bool any = t.n && bvh_nearest(&tree, p, 1e9f, &at);
+    V3 z = v3(0.f, 0.f, 0.f);
+    if (any) {
+        const Box3 box = bvh_box(&tree);
+        const float far = len(sub(box.hi, box.lo)) * 0.02f;
+        for (size_t i = 0; i < t.n; i++) {
+            const Tri3 *q = &AT(t, i);
+            const float d = len(sub(mul(add(add(q->p[0], q->p[1]), q->p[2]), 1.f / 3.f), at.at));
+            if (d < far) z = add(z, mul(cross(sub(q->p[1], q->p[0]), sub(q->p[2], q->p[0])), 1.f - d / far));
+        }
+    }
+    mem_close(&own);
+    if (!any) { star_fail(s, "set(): there is nothing of the solid to set it on"); return false; }
+    z = unit(z);
+    if (!(len(z) > 0.5f)) z = v3(0.f, 0.f, 1.f);
+    *r->out = xf_none();
+    const V3 x = unit(cross(fabsf(z.c[2]) > 0.999f ? v3(0.f, 1.f, 0.f) : v3(0.f, 0.f, 1.f), z)), y = cross(z, x);
+    for (int k = 0; k < 3; k++) { r->out->m[k][0] = (double)x.c[k]; r->out->m[k][1] = (double)y.c[k]; r->out->m[k][2] = (double)z.c[k]; r->out->m[k][3] = (double)at.at.c[k]; }
+    return true;
+}
+static bool skin(Star *s, const RShape *of, D3 near, Xf *out) { return made_as(s, of, "set", "art_query {\"at\": [x, y, z]}", -1.f / 160.f, nearest_to, &(Nearest){near, out}); }
+
 static MatsLook look_of(const CallLook *l) {
     return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,
         .boards = l->boards, .weave = l->weave, .under = l->under};
@@ -281,5 +317,5 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .skin = skin, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

@@ -2,6 +2,7 @@
 // of one is.
 #include <stdlib.h>
 #include "call/figure.h"
+#include "call/start.h"
 #include "rough/rough.h"
 
 #define SLIDERS "bulk", "muscle", "age", "legs", "neck", "head", "muzzle", "ears", "tail", "claws", "horns", "wings", "broad", "stop", "hang", "lips", "masc", "weight", "arms", "shoulders", "hips", "hands", "feet", "beak", "fins", "open", "drill", "deep", "tall", "nose", "spread", "hind", "stout", "low"
@@ -227,13 +228,23 @@ static const RForm *form_in(const RShape *o, Xf *lies, int deep) {
     }
     return NULL;
 }
+bool call_form_place(Star *s, const RShape *o, Text name, D3 *at) {
+    Xf lies = xf_none(); const RForm *f = form_in(o, &lies, 0); RoughSpots all = {0}; const char *why = NULL;
+    if (!f) return false;
+    RoughAsk ask = asked(s, f);
+    if (rough_spots(store(s)->m, &ask, &all, &why)) for (size_t i = 0; i < all.n; i++) if (recipe_is(name, AT(all, i).name)) { const V3 p = xf_point(&lies, AT(all, i).at); *at = d3((double)p.c[0], (double)p.c[1], (double)p.c[2]); return true; }
+    return false;
+}
 Val call_on_place(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "place", 1, "name", "by");
     const Text name = text(&b, "name", ""); const D3 by = three(&b, "by", (D3){0}); Xf lies = xf_none();
     const RForm *f = form_in(self.host->of, &lies, 0);
+    D3 on;
     if (BAD) return WRONG_;
-    if (!f) STOP("place() is where a named place of a solid.form() is; there is none in this solid");
+    if (call_start_place(s, self.host->of, name, f != NULL, &on)) return star_tuple(s, (const Val[]){star_num(on.c[0] + by.c[0]), star_num(on.c[1] + by.c[1]), star_num(on.c[2] + by.c[2])}, 3);
+    if (BAD) return WRONG_;
+    if (!f) STOP("place() is where a named place of a start() or a solid.form() is; there is none in this solid");
     RoughAsk ask = asked(s, f); RoughSpots all = {0}; const char *why = NULL; RoughNames names = {0};
     if (!rough_spots(store(s)->m, &ask, &all, &why)) STOP("place(): %s", why);
     for (size_t i = 0; i < all.n; i++) {

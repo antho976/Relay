@@ -50,6 +50,7 @@ typedef struct {
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
+    bool (*skin)(Star *s, const RShape *of, D3 near, Xf *out);              // the place on it nearest to one, z out of its skin there; made as for a look, no finer
     bool (*on)(Star *s, const RShape *of, D3 from, D3 way, Xf *out);        // where a ray meets it: z out of its skin there, y as far up as it goes
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
@@ -90,7 +91,7 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; struct CallStarts *starts; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
 /// The run a recipe is of: `r` is that run's own, no copy.
 static inline const CallStore *call_store_of(const RRecipe *r) { return (const CallStore *)((const char *)r - offsetof(CallStore, recipe)); }
 

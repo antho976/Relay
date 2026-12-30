@@ -1,10 +1,11 @@
 // `solid.clay()`, and what is done to any solid as to clay: balls, limbs, flaps and bodies melted in, lines and strokes drawn on, and what
 // only moves it. Each gives a new solid, as all that is done to solids does; c/clay makes them.
 #include "call/figure.h"
+#include "call/start.h"
 #include "rough/rough.h"
 
 /// The clay a solid is; one that is none becomes clay with that body in it.
-static RClay clay_of(Star *s, Val self) {
+RClay call_clay_of(Star *s, Val self) {
     const RShape *of = self.host->of;
     if (of->is == SHAPE_SOLID && of->solid->is == SOLID_MODEL && of->solid->model->is == OP_CLAY) return of->solid->model->clay;
     RClay c = {.unit = 1.};
@@ -13,7 +14,8 @@ static RClay clay_of(Star *s, Val self) {
     ADD(c.steps, in);
     return c;
 }
-static Val done(Star *s, const RClay *c, const RClayStep *more, size_t n) {
+static double begun_fine(Star *s, const RClay *c, const RClayStep *more, size_t n);
+Val call_clay_done(Star *s, const RClay *c, const RClayStep *more, size_t n) {
     if (BAD) return WRONG_;
     // The list of the clay it comes from stays as it is.
     RClay o = *c;
@@ -21,6 +23,7 @@ static Val done(Star *s, const RClay *c, const RClayStep *more, size_t n) {
     LONG(o.steps, c->steps.n + n);
     for (size_t i = 0; i < c->steps.n; i++) o.steps.p[i] = c->steps.p[i];
     for (size_t i = 0; i < n; i++) o.steps.p[c->steps.n + i] = more[i];
+    if (c->fine < 0.) o.fine = begun_fine(s, c, more, n);
     return call_model(s, (ROp){.is = OP_CLAY, .clay = o});
 }
 /// A clay seen by a photograph's camera has five ways: right, up, towards who looks, where the lens was, and (f, axis, 0): its focal length in pixels and across which axis the middle plane lies. Its `at` is the middle of
@@ -170,7 +173,7 @@ static D3s spots(Star *s, const RClay *c, Val v, const char *what, bool *flat) {
     }
     return o;
 }
-static D3 one_spot(Bound *b, const RClay *c, const char *n) {
+D3 call_clay_spot(Bound *b, const RClay *c, const char *n) {
     double x[3] = {0., 0., 0.};
     D3 at = {0};
     spot(b->s, c, got(b, n), call_what(b, n), c->seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c->seen ? 2 : 3, 3, false, x, &at);
@@ -227,7 +230,7 @@ static Mirror mirror_of(Bound *b, const RClay *c) {
 static Val put_in(Bound *b, const RClay *c, const RClayStep *o) {
     Star *s = b->s; const Mirror by = mirror_of(b, c);
     if (BAD) return WRONG_;
-    if (!by.is) return done(s, c, o, 1);
+    if (!by.is) return call_clay_done(s, c, o, 1);
     RClayStep two[2] = {*o, *o}; RClayStep *m = &two[1];
     D3s w = {0};
     for (size_t k = 0; k < 3; k++) ADD(w, over(&by, o->ways.n >= 3 ? o->ways.p[k] : way(c, k), true));
@@ -238,7 +241,7 @@ static Val put_in(Bound *b, const RClay *c, const RClayStep *o) {
     #undef OVER
     // A turned section turns the other way.
     if (o->is == CLAY_IS_LIMB) { D3s l = {0}; for (size_t i = 0; i < o->by.n; i++) ADD(l, d3(o->by.p[i].c[0], o->by.p[i].c[1], -o->by.p[i].c[2])); m->by = l; }
-    return done(s, c, two, 2);
+    return call_clay_done(s, c, two, 2);
 }
 
 Val call_clay(CALL_ARGS) {
@@ -275,13 +278,13 @@ Val call_clay(CALL_ARGS) {
         if (!c.seen) STOP("solid.clay() `upright` is of a picture: depths count from the thing's middle plane however the camera was tilted; say which side it shows, seen=\"right\"");
         if (photo(&c)) c.ways.p[4].c[2] = 1.; else { D3 n = {0}; size_t k = 0; for (size_t i = 1; i < 3; i++) if (fabs(c.ways.p[2].c[i]) > fabs(c.ways.p[2].c[k])) k = i; n.c[k] = c.ways.p[2].c[k] < 0. ? -1. : 1.; ADD(c.ways, n); }
     }
-    return done(s, &c, NULL, 0);
+    return call_clay_done(s, &c, NULL, 0);
 }
 Val call_on_ball(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "ball", 2, "at", "r", "rot", "join", "cut", "mark", "both");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_BALL}; Val v = got(&b, "r"); double r[3];
-    ADD(o.at, one_spot(&b, &c, "at"));
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_BALL}; Val v = got(&b, "r"); double r[3];
+    ADD(o.at, call_clay_spot(&b, &c, "at"));
     if (numeric(v)) r[0] = r[1] = r[2] = num(s, v, "ball() `r`"); else row(s, v, "ball() `r`", c.seen ? "a radius, or three: across, up, in depth" : "a radius, or three: x, y, z", 3, 3, r);
     if (!BAD && !(r[0] > 0. && r[1] > 0. && r[2] > 0.)) star_fail(s, "ball() `r` should be above zero");
     const double by = o.at.n ? c.unit * nearer(&c, o.at.p[0]) : c.unit;
@@ -302,7 +305,7 @@ Val call_on_ball(CALL_ARGS) {
 Val call_on_limb(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "limb", 1, "pts", "join", "cut", "mark", "both", "up", "strands", "deep", "seed");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_LIMB}; const Val *p; size_t n = 0;
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_LIMB}; const Val *p; size_t n = 0;
     if (!star_items(s, got(&b, "pts"), &p, &n)) return WRONG_;
     if (n < 2) STOP("limb() takes two places or more, each with how thick it is there: [(x, y, z, r), ..]");
     for (size_t i = 0; i < n && !BAD; i++) {
@@ -326,7 +329,7 @@ Val call_on_limb(CALL_ARGS) {
 Val call_on_flap(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "flap", 2, "outline", "t", "bulge", "join", "cut", "mark", "both");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_FLAP, .thick = call_above(&b, "t", 1.) * c.unit};
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_FLAP, .thick = call_above(&b, "t", 1.) * c.unit};
     o.at = spots(s, &c, got(&b, "outline"), "flap() `outline`", NULL);
     if (!BAD && (o.at.n < 3 || o.at.n > 200)) star_fail(s, "flap() `outline` takes 3 to 200 places round it");
     if (has(&b, "bulge")) o.more = spots(s, &c, got(&b, "bulge"), "flap() `bulge`", NULL);
@@ -342,6 +345,7 @@ Val call_on_flap(CALL_ARGS) {
     common(&b, &c, &o, true, true);
     return BAD ? WRONG_ : put_in(&b, &c, &o);
 }
+void call_clay_marked(Bound *b, const RClay *c, RClayStep *o) { common(b, c, o, false, false); }
 // ---- where a body went that is melded in: far off it is lost, and no picture says so
 typedef struct { D3 lo, hi; bool any; } Taking;
 static void room_in(Taking *r, D3 p, double by) { for (size_t k = 0; k < 3; k++) { r->lo.c[k] = r->any ? least(r->lo.c[k], p.c[k] - by) : p.c[k] - by; r->hi.c[k] = r->any ? most(r->hi.c[k], p.c[k] + by) : p.c[k] + by; } r->any = true; }
@@ -371,6 +375,20 @@ static bool room_of(Star *s, const RClay *c, const Xf *lies, int deep, Taking *o
     }
     return out->any;
 }
+/// A start is no finer than its thinnest part asks (`fine` below 0 says it is one, c/start): what is put on it is seen too; and once somebody draws on it, it is
+/// as fine as any clay.
+static double begun_fine(Star *s, const RClay *c, const RClayStep *more, size_t n) {
+    double thin = -c->fine / 0.42; Taking all = {0}; const Xf none = xf_none();
+    for (size_t i = 0; i < n; i++) {
+        const RClayStep *o = &more[i];
+        if (o->is == CLAY_IS_DRAW || o->is == CLAY_IS_STROKES || o->is == CLAY_IS_TUFTS || o->is == CLAY_IS_SET || (o->is == CLAY_IS_MELD && !(o->spread > 0.))) return 0.;
+        if (o->is == CLAY_IS_FLAP) thin = least(thin, o->thick * .5);
+        if (o->is == CLAY_IS_SWELL) thin = least(thin, o->wide.v.c[0] * .3);
+        if (o->is == CLAY_IS_BALL || o->is == CLAY_IS_LIMB) for (size_t k = 0; k < o->by.n; k++) thin = least(thin, least(o->by.p[k].c[0], o->is == CLAY_IS_BALL ? least(o->by.p[k].c[1], o->by.p[k].c[2]) : o->by.p[k].c[1]));
+    }
+    const double size = room_of(s, c, &none, 0, &all) ? dlen(dsub(all.hi, all.lo)) : 0.;
+    return -most(thin * 0.42, least(-c->fine, size / 1000.));
+}
 static void apart(Star *s, const RClay *c, const RClayStep *o, bool at) {
     Taking rest = {0}; const Xf none = xf_none();
     if (!c->steps.n || o->how == 2 || !room_of(s, c, &none, 0, &rest)) return;
@@ -391,16 +409,16 @@ static void apart(Star *s, const RClay *c, const RClayStep *o, bool at) {
 Val call_on_meld(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "meld", 1, "of", "at", "rot", "m", "join", "cut", "keep", "mark");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_MELD, .of = call_some(s, got(&b, "of"), "meld() `of`")};
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_MELD, .of = call_some(s, got(&b, "of"), "meld() `of`")};
     // `at` as places are written in this clay; `rot` about the solid's own (0, 0, 0).
     Xf xf, none = xf_none();
-    if (has(&b, "m")) xf = call_place(&b); else { D3 rot = three(&b, "rot", (D3){0}); xf = xf_at(has(&b, "at") ? one_spot(&b, &c, "at") : (D3){0}, rot); }
+    if (has(&b, "m")) xf = call_place(&b); else { D3 rot = three(&b, "rot", (D3){0}); xf = xf_at(has(&b, "at") ? call_clay_spot(&b, &c, "at") : (D3){0}, rot); }
     common(&b, &c, &o, true, true);
     if (flag(&b, "keep", false)) o.how = 2;
     if (BAD) return WRONG_;
     if (!recipe_same(recipe_way_Xf(), &xf, &none)) for (size_t i = 0; i < o.of.n; i++) o.of.p[i] = solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {o.of.p[i], xf}});
     apart(s, &c, &o, has(&b, "at"));
-    return done(s, &c, &o, 1);
+    return call_clay_done(s, &c, &o, 1);
 }
 // What is narrower than the points stand apart comes out as blocks, and nothing else would tell.
 static void shows(Star *s, const RClay *c, const char *what, double narrow) {
@@ -409,7 +427,7 @@ static void shows(Star *s, const RClay *c, const char *what, double narrow) {
 }
 /// draw() and swell(): lines on the skin, thin ones or broad soft forms.
 static Val drawn(Bound *b, Val self, bool soft) {
-    Star *s = b->s; RClay c = clay_of(s, self); const Val *p; size_t n = 0; const double taper = call_share(b, "taper", soft ? 0.35 : 0.5); const char *me = soft ? "swell()" : "draw()";
+    Star *s = b->s; RClay c = call_clay_of(s, self); const Val *p; size_t n = 0; const double taper = call_share(b, "taper", soft ? 0.35 : 0.5); const char *me = soft ? "swell()" : "draw()";
     if (!star_items(s, got(b, "lines"), &p, &n)) return WRONG_;
     if (!n) STOP("%s takes places a line goes through, or a list of (wide, high, places)", me);
     bool one = false;
@@ -460,7 +478,7 @@ Val call_on_swell(CALL_ARGS) {
     return drawn(&b, self, true);
 }
 static Val strewn(Bound *b, Val self, bool tufts) {
-    Star *s = b->s; RClay c = clay_of(s, self); RClayStep o = {.is = tufts ? CLAY_IS_TUFTS : CLAY_IS_STROKES}; const Val *p; size_t n = 0;
+    Star *s = b->s; RClay c = call_clay_of(s, self); RClayStep o = {.is = tufts ? CLAY_IS_TUFTS : CLAY_IS_STROKES}; const Val *p; size_t n = 0;
     double u = c.unit; Val l = got(b, "long");
     o.wide = ranged(b, &c, "wide", 0., 0., u, 0.); o.high = ranged(b, &c, "high", 0., 0., u, tufts ? 0. : -1e30);
     // Pits: 0, or 0 to 0.
@@ -506,7 +524,7 @@ static Val strewn(Bound *b, Val self, bool tufts) {
     if (has(b, "where")) ADD(o.where, call_on_skin(s, got(b, "where"), call_what(b, "where")));
     if (tufts) { o.lift = within(real(b, "lift", 0.25), 0., 2.); o.strands = has(b, "strands") ? count(b, "strands", 0, 2) : 0; if (o.strands > 400) star_fail(s, "tufts() `strands` are 400 at most"); if (has(b, "deep")) o.deep = call_above(b, "deep", 1.) * u; }
     common(b, &c, &o, tufts, false);
-    return BAD ? WRONG_ : done(s, &c, &o, 1);
+    return BAD ? WRONG_ : call_clay_done(s, &c, &o, 1);
 }
 Val call_on_strokes(CALL_ARGS) {
     UNUSED_;
@@ -530,12 +548,12 @@ static Val moving(Bound *b, const RClay *c, RClayStep *o) {
     }
     if (o->cast) o->ways = ways(s, c); else o->more = (D3s){0};
     if (by.is && o->cast) { D3 n_ = by.n; if (by.axis >= 0) n_.c[by.axis] = 1.; ADD(o->within, by.at); ADD(o->within, n_); }
-    return done(s, c, o, 1);
+    return call_clay_done(s, c, o, 1);
 }
 Val call_on_soften(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "soften", 1, "at", "by", "both");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_SOFTEN}; const Val *p; size_t n = 0; const double by = has(&b, "by") ? call_above(&b, "by", 1.) * c.unit : 0.;
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_SOFTEN}; const Val *p; size_t n = 0; const double by = has(&b, "by") ? call_above(&b, "by", 1.) * c.unit : 0.;
     if (!star_items(s, got(&b, "at"), &p, &n)) return WRONG_;
     if (!n) STOP("soften() takes places with how far round each: [(x, y, z, r), ..]");
     for (size_t i = 0; i < n && !BAD; i++) {
@@ -554,7 +572,7 @@ Val call_on_soften(CALL_ARGS) {
 Val call_on_pull(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "pull", 1, "pairs", "reach", "both");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_PULL, .reach = has(&b, "reach") ? call_above(&b, "reach", 1.) * c.unit : 0.}; const Val *p; size_t n = 0;
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_PULL, .reach = has(&b, "reach") ? call_above(&b, "reach", 1.) * c.unit : 0.}; const Val *p; size_t n = 0;
     if (!star_items(s, got(&b, "pairs"), &p, &n)) return WRONG_;
     if (!n || n > 1000) STOP("pull() takes 1 to 1000 pairs of places: [((x, y, z), (where it goes)), ..]; a pair of the same place holds it still");
     for (size_t i = 0; i < n && !BAD; i++) {
@@ -570,11 +588,11 @@ Val call_on_pull(CALL_ARGS) {
 /// set(): a part of a form, an eye, a paw, a leg, grown into what is there: on the skin at a place, looking to another, or by its joints.
 Val call_on_set(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "set", 2, "part", "at", "to", "up", "size", "both");
-    RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_SET}; const Val v = got(&b, "part"), at = got(&b, "at");
+    OPTIONS(b, "set", 2, "part", "at", "to", "up", "size", "both", "join", "turn", "name", "mark");
+    RClay c = call_clay_of(s, self); RClayStep o = {.is = CLAY_IS_SET}; const Val v = got(&b, "part"), at = got(&b, "at");
     const RShape *body = held(v, &call_SOLID);
     const RForm *f = body ? call_part_of(body) : NULL;
-    if (!f) STOP("set() `part` is a part of a form: solid.form(\"hound\", part=\"eye\"), or a nose, muzzle, ear, paw, hoof, foot, foreleg or hindleg; a whole body goes in by meld()");
+    if (!f) return call_set_on(&b, self);
     if (!given(at)) STOP("set() `at` is missing: where it goes");
     const char *part = call_ended(s, f->part);
     const double size = has(&b, "size") ? call_above(&b, "size", 1.) : 0.;
@@ -589,7 +607,7 @@ Val call_on_set(CALL_ARGS) {
         o.n = o.cast && has_no_depth(s, got(&b, "to"));
         spot(s, &c, got(&b, "to"), "set() `to`", c.seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c.seen ? 2 : 3, 3, o.n, x, &on);
         ADD(o.more, on);
-        if (has(&b, "up")) { const D3 up = one_spot(&b, &c, "up"); ADD(o.more, up); }
+        if (has(&b, "up")) { const D3 up = call_clay_spot(&b, &c, "up"); ADD(o.more, up); }
         o.thick = size * c.unit * (BAD ? 1. : nearer(&c, o.at.p[0]));
         ADD(o.of, *body);
         o.ways = ways(s, &c);
@@ -598,8 +616,8 @@ Val call_on_set(CALL_ARGS) {
     RForm on = *f; size_t most_; const size_t least_ = rough_joints(part, &most_);
     const Val *p = NULL; size_t n = 0;
     const bool many = (at.kind == V_LIST || at.kind == V_TUPLE) && star_items(s, at, &p, &n) && n && (p[0].kind == V_TUPLE || p[0].kind == V_LIST || (is_text(p[0]) && n > 1 && is_text(p[1])));
-    if (many) on.pts = spots(s, &c, at, "set() `at`", NULL); else { const D3 a = one_spot(&b, &c, "at"); ADD(on.pts, a); }
-    if (has(&b, "to")) { const D3 a = one_spot(&b, &c, "to"); ADD(on.pts, a); }
+    if (many) on.pts = spots(s, &c, at, "set() `at`", NULL); else { const D3 a = call_clay_spot(&b, &c, "at"); ADD(on.pts, a); }
+    if (has(&b, "to")) { const D3 a = call_clay_spot(&b, &c, "to"); ADD(on.pts, a); }
     if (BAD) return WRONG_;
     if (on.pts.n < least_ || on.pts.n > most_) {
         if (most_ > 2) STOP("set() a %q goes by its joints: at=[%s], 3 or 4 places, not %i", f->part, strcmp(part, "foreleg") ? "hip, knee, hock, toes" : "shoulder, elbow, wrist, toes", (int64_t)on.pts.n);
@@ -607,14 +625,14 @@ Val call_on_set(CALL_ARGS) {
         STOP("set() a %q takes `at`, %s, and `to`, %s", f->part, head ? "where it leaves the brow" : "the joint over it", head ? "the tip of the nose" : "the end of its toes on the ground");
     }
     for (size_t i = 1; i < on.pts.n; i++) if (dlen(dsub(on.pts.p[i], on.pts.p[i - 1])) < 1e-6) STOP("set() places %i and %i are the same", (int64_t)i, (int64_t)i + 1);
-    if (has(&b, "up")) { const D3 up = one_spot(&b, &c, "up"); on.up = dsub(up, on.pts.p[0]); if (!(dlen(on.up) > 1e-9)) STOP("set() `up` is a place over `at`"); }
+    if (has(&b, "up")) { const D3 up = call_clay_spot(&b, &c, "up"); on.up = dsub(up, on.pts.p[0]); if (!(dlen(on.up) > 1e-9)) STOP("set() `up` is a place over `at`"); }
     on.size = size * c.unit * nearer(&c, on.pts.p[0]);
     const Mirror by = mirror_of(&b, &c);
     if (BAD) return WRONG_;
     o.at = on.pts;
     const RShape one = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FORM, .form = on})});
     ADD(o.of, one);
-    if (!by.is) return done(s, &c, &o, 1);
+    if (!by.is) return call_clay_done(s, &c, &o, 1);
     // Its other one is the same, as a mirror has it.
     RClayStep two[2] = {o, o};
     Xf over_ = xf_none();
@@ -624,5 +642,5 @@ Val call_on_set(CALL_ARGS) {
     for (size_t i = 0; i < o.at.n; i++) ADD(two[1].at, over(&by, o.at.p[i], false));
     const RShape other = solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {one, over_}});
     ADD(two[1].of, other);
-    return done(s, &c, two, 2);
+    return call_clay_done(s, &c, two, 2);
 }
