@@ -29,6 +29,8 @@ typedef struct {
     Ids own;                     // of each point the bone that holds most of it
     Ids some;                    // points all over it, those looked at in each frame
     Ats feet; PlayedPoints soles;     // what it stands on and points of those; none: it has no legs
+    Floats thick;                // of each part how thick it is, as a rod of its own bulk and skin would be
+    Flags thing;                 // of each bone: what hangs on it is no body but a thing, all of one piece, in a hand or by itself
     Flags sunk;                  // of each of `some`: it lies inside the skin as it stands, a leg in a boot
     bool person;                 // on two legs, with bones whose names say what they are
 } PlayedBody;
@@ -49,8 +51,10 @@ typedef struct {
     V3s some;
     PlayedRows feet;
     V3 way; float round;         // how the ground goes by under one that walks on its spot, a second, and how it turns
-    bool walks, airy, propped;   // airy: its name says that it is off its feet; propped: or that something else bears it
+    bool walks, airy, propped, thrown;       // its name says that it is off its feet; or that something else bears it; or that it falls, rolls or is struck
     float floor_;
+    Floats up;                   // how high its weight is in each frame, 1 as it stands
+    V3s mid;                     // and where
     PlayedFaults *out;
 } Play;
 void played_tell(const Play *p, const PlayedFault *l, const char *check, bool error, const char *fix, const char *how, ...) __attribute__((format(printf, 6, 7)));

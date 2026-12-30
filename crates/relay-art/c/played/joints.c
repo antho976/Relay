@@ -70,6 +70,8 @@ static void jumps(Play *p) {
     const float high = b->high;
     float worst = 0.f;
     size_t at = 0, bone = NO_BONE, many = 0, held = 0;
+    const bool round = goes_round(p);
+    const int64_t last = (int64_t)p->n - 1;
     for (size_t i = 0; i + 1 < p->n; i++) {
         const V3 *x = row(p, i), *y = row(p, i + 1);
         float here = 0.f, all = 0.f;
@@ -79,11 +81,17 @@ static void jumps(Play *p) {
             all = mostf(all, d);
             if (!(d > 0.045f * high && d > here)) continue;
             float beside = 0.f;
-            for (int k = -2; k <= 2; k++) {
-                const int64_t j = (int64_t)i + k;
+            // One frame that is wrong goes there and back: two jumps, with nothing gone by in the end.
+            const bool back = i + 2 < p->n && len(sub(row(p, i + 2)[q], x[q])) < 0.35f * d;
+            for (int k = -2; k <= (back ? 3 : 2); k++) {
+                if (back && k == 1) continue;
+                int64_t j = (int64_t)i + k;
+                if (round) j = ((j % last) + last) % last;
                 if (k && j >= 0 && j + 1 < (int64_t)p->n) beside = mostf(beside, len(sub(row(p, (size_t)j + 1)[q], row(p, (size_t)j)[q])));
             }
-            if (d > 4.f * beside + 0.01f * high) { here = d; who = holder(p, q); }
+            // At an end of the clip half of what is beside it is not known: a kick may be cut there at its fastest.
+            const bool edge = !round && (i < 2 || i + 4 > p->n);
+            if (d > (edge ? 12.f : 4.f) * beside + (edge ? 0.06f : 0.01f) * high) { here = d; who = holder(p, q); }
         }
         held += all < 1e-4f * high;
         if (who == NO_BONE) continue;
@@ -142,7 +150,7 @@ static void hinges(Play *p) {
         for (size_t k = 0; k < p->n; k++) {
             const V3 a = AT(p->g.p[k], up).t, c = AT(p->g.p[k], end).t, x = AT(p->g.p[k], mid).t;
             const float d = bend(a, x, c);
-            const float limit = LIMBS[i].knee ? 160.f : 163.f;
+            const float limit = LIMBS[i].knee ? 166.f : 168.f;
             if (d > limit && d > shut.far) shut = (Most){d, k, mid}, knee = LIMBS[i].knee;
             const V3 now = quat_turn(quat_mul(AT(p->g.p[k], up).r, quat_inv(AT(b->rest, up).r)), ahead), out = unit(sub(x, lerp(a, c, 0.5f)));
             if (d > 18.f + leastf(straight, 15.f) && dot(now, out) < -0.6f && d > back.far) back = (Most){d, k, mid};
@@ -153,14 +161,14 @@ static void hinges(Play *p) {
         played_tell(p, &l, "hinge", back.far > 30.f, "turn it the other way about its hinge, or the pole of its limb", "%s bends the wrong way by %.0f degrees at %.2f s", played_name(p, back.bone), (double)back.far, (double)l.at);
     }
     if (shut.bone != NO_BONE) {
-        const PlayedFault l = {.from = played_s(p, shut.at), .to = played_s(p, shut.at), .at = played_s(p, shut.at), .far = 1.f + (shut.far - 158.f) / 10.f, .bone = shut.bone, .other = NO_BONE};
-        played_tell(p, &l, "hinge", shut.far > 170.f, "open it, or move the end of the limb further out", "%s is folded by %.0f degrees at %.2f s; %s goes to about %d", played_name(p, shut.bone), (double)shut.far, (double)l.at, knee ? "a knee" : "an elbow", knee ? 145 : 150);
+        const PlayedFault l = {.from = played_s(p, shut.at), .to = played_s(p, shut.at), .at = played_s(p, shut.at), .far = 1.f + (shut.far - 166.f) / 10.f, .bone = shut.bone, .other = NO_BONE};
+        played_tell(p, &l, "hinge", shut.far > 174.f, "open it, or move the end of the limb further out", "%s is folded by %.0f degrees at %.2f s; %s goes to about %d", played_name(p, shut.bone), (double)shut.far, (double)l.at, knee ? "a knee" : "an elbow", knee ? 145 : 150);
     }
 }
 /// Necks, wrists and ankles: how far each is turned from how it stands on what it hangs on.
 static void turns(Play *p) {
     static const struct { const char *is, *on; float most_; const char *what; } JOINTS[6] = {
-        {"head", "spine", 125.f, "a neck"}, {"hand_l", "lowerarm_l", 115.f, "a wrist"}, {"hand_r", "lowerarm_r", 115.f, "a wrist"}, {"foot_l", "calf_l", 95.f, "an ankle"}, {"foot_r", "calf_r", 95.f, "an ankle"}, {"spine", "pelvis", 150.f, "a back"}};
+        {"head", "spine", 125.f, "a neck"}, {"hand_l", "lowerarm_l", 115.f, "a wrist"}, {"hand_r", "lowerarm_r", 115.f, "a wrist"}, {"foot_l", "calf_l", 105.f, "an ankle"}, {"foot_r", "calf_r", 105.f, "an ankle"}, {"spine", "pelvis", 150.f, "a back"}};
     const PlayedBody *b = p->b;
     for (int i = 0; i < 6; i++) {
         size_t j = NO_BONE;
@@ -170,11 +178,14 @@ static void turns(Play *p) {
         while (on != NO_BONE && strncmp(AT(b->plain, on), JOINTS[i].on, strlen(JOINTS[i].on))) on = AT(b->f->joints, on).parent;
         if (on == NO_BONE) continue;
         const Quat stood = quat_mul(quat_inv(AT(b->rest, on).r), AT(b->rest, j).r);
+        // A hand rolls with its forearm half a turn and more: of a wrist and an ankle it is only how far they bend.
+        const bool rolls = i > 0 && i < 5;
+        const V3 rod = unit(sub(AT(b->rest, j).t, AT(b->rest, on).t)), in_on = quat_turn(quat_inv(AT(b->rest, on).r), rod), in_j = quat_turn(quat_inv(AT(b->rest, j).r), rod);
         Most o = {.bone = NO_BONE};
-        for (size_t k = 0; k < p->n; k++) { const float d = turn_between(stood, quat_mul(quat_inv(AT(p->g.p[k], on).r), AT(p->g.p[k], j).r)); if (d > JOINTS[i].most_ && d > o.far) o = (Most){d, k, j}; }
+        for (size_t k = 0; k < p->n; k++) { const float d = rolls ? to_degrees(acosf(withinf(dot(quat_turn(AT(p->g.p[k], on).r, in_on), quat_turn(AT(p->g.p[k], j).r, in_j)), -1.f, 1.f))) : turn_between(stood, quat_mul(quat_inv(AT(p->g.p[k], on).r), AT(p->g.p[k], j).r)); if (d > JOINTS[i].most_ && d > o.far) o = (Most){d, k, j}; }
         if (o.bone == NO_BONE) continue;
         const PlayedFault l = {.from = played_s(p, o.at), .to = played_s(p, o.at), .at = played_s(p, o.at), .far = 1.f + (o.far - JOINTS[i].most_) / 25.f, .bone = j, .other = NO_BONE};
-        played_tell(p, &l, "limit", o.far > JOINTS[i].most_ + 20.f, "let what it hangs on turn with it, or turn it less", "%s is turned %.0f degrees from how it stands at %.2f s, further than %s goes", played_name(p, j), (double)o.far, (double)l.at, JOINTS[i].what);
+        played_tell(p, &l, "limit", o.far > JOINTS[i].most_ + 20.f, "let what it hangs on turn with it, or turn it less", "%s is bent %.0f degrees from how it stands at %.2f s, further than %s goes", played_name(p, j), (double)o.far, (double)l.at, JOINTS[i].what);
     }
 }
 
@@ -195,6 +206,23 @@ static void stiff(Play *p) {
         if (sum > 12.f && most_ * p->fps > 15.f) { PUSH(m, all, v); PUSH(m, top, most_); }
     }
     if (all.n < 6) return;
+    // Or they all stand still from one frame to the next, as if switched off, and stay so.
+    size_t dead = 0, when = 0;
+    for (size_t i = 3; i + 5 < n; i++) {
+        size_t k = 0, go = 0;
+        for (size_t j = 0; j < all.n; j++) {
+            float after = 0.f, before = all.p[j].p[i];
+            for (size_t q = i + 1; q + 1 < n; q++) after = mostf(after, all.p[j].p[q]);
+            go += mostf(before, all.p[j].p[i - 1]) > 0.1f * top.p[j] || after > 0.1f * top.p[j];
+            k += before > 0.3f * top.p[j] && after < 0.03f * top.p[j];
+        }
+        if (k >= 6 && k * 10 >= go * 8 && k > dead) { dead = k; when = i + 1; }
+    }
+    if (dead) {
+        const PlayedFault l = {.from = played_s(p, when - 1), .to = played_s(p, when), .at = played_s(p, when), .far = 1.1f, .bone = NO_BONE, .other = NO_BONE};
+        played_tell(p, &l, "stiff", false, "let the hips stop first, chest, head and hands 0.05 to 0.1 s after each other", "%zu joints in the midst of their way all stop dead at %.2f s", dead, (double)l.at);
+        return;
+    }
     // How many of them change their speed at once in each frame, and how many change it at all between those.
     size_t knots = 0, even = 0, moved = 0, first = 0, best = 0;
     Flags knot = {0};

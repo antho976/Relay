@@ -44,7 +44,9 @@ static RestsRows resting(const Play *p, bool known) {
                     n++;
                 }
                 if (!n) r.on = false;
-                else if (!known) { r.v = mul(sum, 1.f / (float)n); r.at = mul(at, 1.f / (float)n); }
+                // What goes ahead over a ground that goes back is on its way to the next step, however low; and one that lies or kneels does not stand on its feet.
+                else if (known) { const V3 g = passing(p, r.at); r.on = AT(p->up, i) > 0.6f && !(p->walks && dot(r.v, g) < 0.15f * dot(g, g)); }
+                else { r.v = mul(sum, 1.f / (float)n); r.at = mul(at, 1.f / (float)n); }
             }
             PUSH(m, row, r);
         }
@@ -120,22 +122,17 @@ static void slides(Play *p) {
             if (from) from += soft;
             if (to < row->n) to = to > soft ? to - soft : 0;
             if (to < from + 3) continue;
-            // What goes ahead over a ground that goes back is on its way to the next step, however low.
             V3 sum = v3(0.f, 0.f, 0.f);
             V3s way = {0};
             PUSH(p->m, way, sum);
-            size_t swings = 0;
             float quick = 0.f;
             for (size_t j = from; j < to; j++) {
                 const Rests *r = &row->p[j];
                 const V3 d = sub(r->v, passing(p, r->at));
-                const V3 g = passing(p, r->at);
-                swings += p->walks && dot(r->v, g) < 0.15f * dot(g, g);
                 quick = mostf(quick, flat(d));
                 sum = add(sum, mul(d, 1.f / p->fps));
                 PUSH(p->m, way, sum);
             }
-            if (swings * 3 > to - from) continue;
             // The longest way between two moments of it.
             float far = 0.f;
             size_t a = 0, b = 0;
@@ -217,23 +214,15 @@ static void weight(Play *p) {
     const PlayedBody *b = p->b;
     Mem *m = p->m;
     const float high = b->high, g = 9.81f / b->unit;
-    if (!b->feet.n || p->airy || p->propped || p->n < 6) return;
+    if (!b->feet.n || p->airy || p->propped || p->thrown || p->n < 6) return;
     const bool steps = p->walks;
-    V3s mid = {0};
-    for (size_t i = 0; i < p->n; i++) {
-        V3 c = v3(0.f, 0.f, 0.f);
-        for (size_t j = 0; j < b->weight.n; j++) if (b->weight.p[j] > 0.) c = add(c, mul(trs_point(&AT(p->g.p[i], j), b->middle.p[j]), (float)b->weight.p[j]));
-        PUSH(m, mid, c);
-    }
-    // Its middle at rest, for how high it stands on its legs: one that sits has something under it that is in no file.
-    V3 rest = v3(0.f, 0.f, 0.f);
-    for (size_t j = 0; j < b->weight.n; j++) if (b->weight.p[j] > 0.) rest = add(rest, mul(trs_point(&AT(b->rest, j), b->middle.p[j]), (float)b->weight.p[j]));
-    const float stands = rest.c[2] - b->low;
+    const V3s mid = p->mid;
     const size_t w = (size_t)ceilf(p->fps * 0.1f);
     float worst = 0.f;
     size_t at = 0, from = 0, run = 0, best_from = 0, best_to = 0;
     V2 lean = {0};
-    size_t air = 0, air_from = 0, air_to = 0;
+    size_t air = 0, air_from = 0;
+    float hung = 0.f;
     bool ground = false;
     float now = 0.f;
     size_t now_at = 0;
@@ -246,8 +235,9 @@ static void weight(Play *p) {
             for (size_t k = 0; k < p->feet.n; k++) for (size_t q = 0; q < b->soles.p[k].n; q++) { const V3 x = AT(p->feet.p[k], i * b->soles.p[k].n + q); if (x.c[2] < p->floor_ + 0.02f * high) PUSH(m, on, (V2){{x.c[0], x.c[1]}}); }
             const V3 c = mid.p[i];
             const float over = c.c[2] - p->floor_;
-            up = !on.n && over > 0.6f * stands;
-            if (on.n && over > 0.72f * stands) {
+            // One that is low on its legs may have something under it that is in no file: a chair.
+            up = !on.n && AT(p->up, i) > 0.6f;
+            if (on.n && p->up.p[i] > 0.72f) {
                 // Where the weight presses: under its middle, less as much as that is being thrown.
                 V3 a = v3(0.f, 0.f, 0.f);
                 if (i >= w && i + w < p->n) a = mul(add(sub(mid.p[i + w], mid.p[i]), sub(mid.p[i - w], mid.p[i])), p->fps * p->fps / (float)(w * w));
@@ -272,10 +262,10 @@ static void weight(Play *p) {
             if (air && ground && i < p->n && (float)air / p->fps > 0.3f) {
                 const float t = (float)(air + 1) / p->fps, z0 = mid.p[air_from - 1].c[2], z1 = mid.p[i].c[2], zm = mid.p[(air_from + i) / 2].c[2];
                 const float falls = 8.f * (zm - 0.5f * (z0 + z1)) / (t * t);
-                if (falls < 0.2f * g && t > (float)(air_to - air_from) / p->fps) {
+                if (falls < 0.2f * g && t > hung) {
                     const PlayedFault l = {.from = played_s(p, air_from), .to = played_s(p, i), .at = played_s(p, (air_from + i) / 2), .far = t / 0.3f, .bone = NO_BONE, .other = NO_BONE};
                     played_tell(p, &l, "ground", t > 0.6f, "bring a foot down, or let it rise and fall as a thrown thing does", "nothing touches the floor %.2f to %.2f s, and it hangs there: no rise and fall", (double)l.from, (double)l.to);
-                    air_to = i;
+                    hung = t;
                 }
             }
             if (i < p->n) ground = true;
@@ -303,7 +293,7 @@ void played_ground(Play *p) {
     floor_of(p, low);
     if (!b->feet.n) return;
     if (!p->airy) goes_by(p);
-    if (!p->airy) slides(p);
+    if (!p->airy && !p->thrown) slides(p);
     if (!p->airy) sinks(p);
     weight(p);
 }

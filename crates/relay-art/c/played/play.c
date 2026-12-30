@@ -28,8 +28,9 @@ PlayedFaults played_clip(Mem *to, const PlayedBody *b, const Clip *c) {
     Mem own, *m = &own;
     mem_open(m);
     Play p = {.m = m, .to = to, .b = b, .c = c, .n = c->frames.n, .fps = c->fps, .out = &out};
-    p.airy = SAYS(c->name, "fly", "swim", "float", "hover", "fall", "jump", "leap", "climb", "hang", "glide", "dive", "flip", "ladder", "zip", "air", "vault");
-    p.propped = SAYS(c->name, "sit", "lean", "ride", "drive", "push", "pull", "wall", "ledge", "death", "die", "dead", "knock", "hit", "roll", "dodge", "stumble", "wounded", "sleep", "lie", "lay", "cover", "carry", "drag", "slide", "crawl", "kick");
+    p.airy = SAYS(c->name, "fly", "swim", "float", "hover", "fall", "jump", "leap", "climb", "hang", "glide", "dive", "flip", "ladder", "zip", "vault", "shimmy", "pull_up", "pullup", "mantle", "hoist", "mid_air", "in_air", "airborne");
+    p.thrown = SAYS(c->name, "death", "die", "dead", "knock", "hit", "hurt", "stagger", "roll", "dodge", "stumble", "ragdoll", "slide", "skid", "dance", "skate");
+    p.propped = SAYS(c->name, "sit", "lean", "ride", "drive", "push", "pull", "wall", "ledge", "wounded", "sleep", "lie", "lay", "cover", "carry", "drag", "slide", "crawl", "kick");
     for (size_t i = 0; i < p.n; i++) PUSH(m, p.g, rig_where(m, f, c->frames.p[i]));
     if (b->some.n) for (size_t i = 0; i < p.n; i++) { const V3s x = rig_points(m, f, c->frames.p[i], b->some); for (size_t q = 0; q < x.n; q++) PUSH(m, p.some, x.p[q]); }
     for (size_t k = 0; k < b->feet.n; k++) {
@@ -37,6 +38,15 @@ PlayedFaults played_clip(Mem *to, const PlayedBody *b, const Clip *c) {
         for (size_t i = 0; i < p.n; i++) { const V3s x = rig_points(m, f, c->frames.p[i], b->soles.p[k]); for (size_t q = 0; q < x.n; q++) PUSH(m, all, x.p[q]); }
         PUSH(m, p.feet, all);
     }
+    float stands = 0.f;
+    for (size_t i = 0; i <= p.n; i++) {
+        // The weight of each part by its middle; the last of them is how it stands.
+        V3 at = v3(0.f, 0.f, 0.f);
+        const Pose g = i < p.n ? p.g.p[i] : b->rest;
+        for (size_t j = 0; j < b->weight.n; j++) if (b->weight.p[j] > 0.) at = add(at, mul(trs_point(&AT(g, j), b->middle.p[j]), (float)b->weight.p[j]));
+        if (i < p.n) PUSH(m, p.mid, at); else stands = at.c[2] - b->low;
+    }
+    for (size_t i = 0; i < p.n; i++) PUSH(m, p.up, stands > 0.f ? (p.mid.p[i].c[2] - b->low) / stands : 1.f);
     // A number that is none says nothing of anything: whoever reads the file has said so.
     bool sound = true;
     for (size_t i = 0; i < p.some.n && sound; i++) sound = dot(p.some.p[i], p.some.p[i]) < 1e24f;

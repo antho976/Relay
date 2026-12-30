@@ -147,6 +147,21 @@ PlayedBody played_body(Mem *m, const Figure *f, unsigned threads) {
         const double by = (double)dot(x, cross(y, z)) / 6.;
         if (isfinite(by)) b.weight.p[j] += by;
     }
+    // A rod is as thick as four times what it holds by its skin.
+    SIZED(m, b.thick, n); FILL(b.thick, 0.f);
+    {
+        Reals bulk = {0}, skin = {0};
+        SIZED(m, bulk, n); FILL(bulk, 0.);
+        SIZED(m, skin, n); FILL(skin, 0.);
+        for (size_t j = 0; j < n; j++) AT(bulk, AT(b.main, j)) += fabs(b.weight.p[j]);
+        for (size_t t = 0; t + 2 < f->mesh.corners.n; t += 3) {
+            const uint32_t *v = &f->mesh.corners.p[t];
+            const size_t j = AT(b.own, v[0]);
+            const double a = (double)len(cross(sub(AT(f->mesh.at, v[1]), AT(f->mesh.at, v[0])), sub(AT(f->mesh.at, v[2]), AT(f->mesh.at, v[0])))) * 0.5;
+            if (j < n && isfinite(a)) AT(skin, b.main.p[j]) += a;
+        }
+        for (size_t j = 0; j < n; j++) if (skin.p[j] > 0.) b.thick.p[j] = (float)(4. * bulk.p[j] / skin.p[j]);
+    }
     double whole_ = 0.;
     for (size_t j = 0; j < n; j++) { b.weight.p[j] = fabs(b.weight.p[j]); whole_ += b.weight.p[j]; }
     for (size_t j = 0; j < n; j++) {
@@ -166,6 +181,15 @@ PlayedBody played_body(Mem *m, const Figure *f, unsigned threads) {
         Sunk s = {&w, &off, &b.sunk};
         share(b.some.n, 64, threads, sunk_of, &s);
         mem_close(&step);
+    }
+    // What one bone alone moves, and that hangs on a hand, on the root or on nothing, is a thing, not a part of a body.
+    static const char *const BODY[14] = {"pelvis", "spine", "neck", "head", "clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball", "tail", "jaw"};
+    SIZED(m, b.thing, n);
+    for (size_t j = 0; j < n; j++) {
+        const size_t up = f->joints.p[j].parent;
+        b.thing.p[j] = held.p[j].n > 0 && (up == NO_BONE || AT(f->joints, up).parent == NO_BONE || !strncmp(AT(b.plain, up), "hand", 4) || AT(b.thing, up));
+        for (int k = 0; k < 14; k++) if (!strncmp(b.plain.p[j], BODY[k], strlen(BODY[k])) && strlen(b.plain.p[j]) < strlen(BODY[k]) + 4) b.thing.p[j] = 0;
+        for (size_t i = 0; b.thing.p[j] && i < held.p[j].n; i++) b.thing.p[j] = AT(f->skin, held.p[j].p[i]).c[0].by > 0.98f;
     }
     if (points) feet_of(m, &b, &under, &held);
     static const char *const WANTS[6] = {"calf_l", "calf_r", "thigh_l", "thigh_r", "upperarm_l", "upperarm_r"};
