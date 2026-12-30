@@ -36,14 +36,28 @@ static bool count(const char *s, uint64_t *out) {
     for (*out = 0; *s; s++) if (*s < '0' || *s > '9' || __builtin_mul_overflow(*out, 10, out) || __builtin_add_overflow(*out, (uint64_t)(*s - '0'), out)) return false;
     return true;
 }
+/// What stands where the reading of a JSON stopped, and that a number there wants a 0 before its point.
+static const char *beginning(Mem *m, const char *t, size_t line, size_t column) {
+    while (line > 1 && *t) line -= *t++ == '\n';
+    size_t n = strlen(t), at = column > 1 ? column - 1 : 0, from;
+    if (at > n) at = n;
+    for (from = at > 24 ? at - 24 : 0; from < at && ((unsigned char)t[from] & 0xC0) == 0x80; from++) {}
+    const bool bare = (at < n && t[at] == '.') || (at && at <= n && t[at - 1] == '.' && !(at > 1 && t[at - 2] >= '0' && t[at - 2] <= '9'));
+    return jot_fmt(m, ", after `%.*s`%s", (int)(at - from), t + from, bare ? ": a number begins with 0, 0.05 and not .05" : "");
+}
 /// What more a call is told: `{"clip": "Walk"}`, or `clip=Walk size=400 times=[0,.5]`. NULL: neither.
 static Tree *more(Mem *m, const char *const *p, size_t n) {
     JsonWrong w;
-    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) { Tree *v = jot_read(m, jot_t(p[0]), &w); return v && v->kind == JSON_OBJECT ? v : NULL; }
+    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) {
+        Tree *v = jot_read(m, jot_t(p[0]), &w);
+        // Where it stops is what whoever wrote it cannot see: `.05` in the midst of forty numbers.
+        if (!v) fprintf(stderr, "that is no JSON: %s, line %zu column %zu%s\n", w.why, w.line, w.column, beginning(m, p[0], w.line, w.column));
+        return v && v->kind == JSON_OBJECT ? v : NULL;
+    }
     Tree *o = jot_object(m);
     for (size_t i = 0; i < n; i++) {
         const char *cut = strchr(p[i], '=');
-        if (!cut || cut == p[i]) return NULL;
+        if (!cut || cut == p[i]) { fprintf(stderr, "`%.60s` says no name=value\n", p[i]); return NULL; }
         Text k = {p[i], (size_t)(cut - p[i])}, v = jot_t(cut + 1);
         for (size_t at = 0, l; at < k.n; at += l) { uint32_t c = jot_letter(k, at, &l); if (c != '_' && !((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && (c < 0x80 || c == 0xFFFD || jot_white(c))) return NULL; }
         // A number may begin with its point, as in a recipe.

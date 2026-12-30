@@ -64,6 +64,21 @@ const Tree *duty_meant(Mem *m, const Tree *req, const char *op) {
         jot_drop(to, "views");
         jot_set(m, to, "views", l);
     }
+    // A moment of a clip belongs to what is drawn, and a file says by itself what that is.
+    if (!strcmp(op, "render") && (!jot_none(jot_get(o ? o : req, "clip")) || !jot_none(jot_get(o ? o : req, "time")))) {
+        const Tree *now = o ? o : req, *of = jot_get(now, "of"), *path = jot_get(now, "path");
+        const char *rel = path->kind == JSON_TEXT ? jot_word_of(m, path->text) : "";
+        if (of->kind == JSON_LIST && of->n == 1) of = of->p[0].is;
+        const bool one = of->kind == JSON_TEXT || (of->kind == JSON_OBJECT && jot_none(jot_get(of, "clip")) && jot_none(jot_get(of, "time")));
+        if (one || (jot_none(of) && duty_figure_file(rel))) {
+            Tree *to = OWN, *is = of->kind == JSON_OBJECT ? jot_copy(m, of) : jot_object(m);
+            static const char *const MOVES[] = {"clip", "time"};
+            if (of->kind != JSON_OBJECT) jot_set(m, is, "of", jot_words(m, of->kind == JSON_TEXT ? of->text : jot_t(rel)));
+            for (size_t k = 0; k < 2; k++) if (!jot_none(jot_get(to, MOVES[k]))) { jot_set(m, is, MOVES[k], jot_copy(m, jot_get(to, MOVES[k]))); jot_drop(to, MOVES[k]); }
+            jot_drop(to, "of");
+            jot_set(m, to, "of", is);
+        }
+    }
     // Pixels in words, or wide and high of a picture that is as high as it is wide.
     const Tree *size = jot_get(o ? o : req, "size");
     if ((!strcmp(op, "view") || !strcmp(op, "diff") || !strcmp(op, "film") || !strcmp(op, "effect")) && (size->kind == JSON_TEXT || (size->kind == JSON_LIST && size->n == 2))) {

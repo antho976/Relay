@@ -349,14 +349,58 @@ static Ids layer_or(Mem *m, const Mesh *mesh, const char *name, size_t n) {
     for (size_t t = 0; l.n && t < n; t++) o.p[t] = AT(l, t);
     return o;
 }
+/// A body read from a file, made by whoever by whatever: no part of it is one of a recipe, so no word of a recipe mends it.
+static bool strange(const Figure *f) { return !f->parts.n; }
+static bool two_sided(const Json *material) { return json_get(material, "doubleSided")->kind == JSON_TRUE; }
 bool broken_thin(const Json *material) { return json_get(json_get(json_get(material, "extras"), "relay"), "tint")->kind == JSON_TRUE; }
 FileLook broken_look(Mem *m, const FileLook *of) {
-    static const char THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}"; FileLook o = {0}; bool any = false; Json thin; JsonWrong w;
-    for (size_t i = 0; i < of->materials.n; i++) any |= broken_thin(&of->materials.p[i]);
+    static const char THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}", BOTH[] = "{\"doubleSided\":true}"; FileLook o = {0}; bool any = false; Json thin, both_; JsonWrong w;
+    for (size_t i = 0; i < of->materials.n; i++) any |= broken_thin(&of->materials.p[i]) || two_sided(&of->materials.p[i]);
     if (!any) return o;
-    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w)) give_up("a material that was written cannot be read");
-    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : (Json){0});
+    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w) || !json_read(m, BOTH, sizeof BOTH - 1, &both_, &w)) give_up("a material that was written cannot be read");
+    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : two_sided(&of->materials.p[i]) ? both_ : (Json){0});
     return o;
+}
+/// Marks the pieces that are sheets, by how long their rim is for what they cover (probe/form.c has the same measure), and are drawn from both sides.
+static void sheets(BrokenWhole *w, V3s at, Ids slots) {
+    const size_t n = w->tris.n;
+    bool any = false;
+    for (size_t i = 0; i < w->f->look.materials.n; i++) any |= two_sided(&w->f->look.materials.p[i]);
+    if (!any) return;
+    Mem own;
+    mem_open(&own);
+    // Points that lie in one place are one: a file has two of them at each cut of its UVs.
+    Ids same_ = {0};
+    Keyeds edges = {0}, spare = {0};
+    SIZED(&own, same_, at.n);
+    SIZED(&own, edges, at.n);
+    for (size_t v = 0; v < at.n; v++) {
+        uint64_t key = 0;
+        for (int k = 0; k < 3; k++) key = (key ^ (uint32_t)whole32((double)roundf(at.p[v].c[k] / (2e-4f * w->k)))) * 0x9E3779B97F4A7C15u;
+        edges.p[v] = (Keyed){key, (uint32_t)v};
+    }
+    sort_keyed(&own, &edges, &spare, 1);
+    for (size_t i = 0, first = 0; i < edges.n; i++) { if (edges.p[i].key != edges.p[first].key) first = i; AT(same_, edges.p[i].v) = edges.p[first].v; }
+    edges = spare = (Keyeds){0};
+    Floats rim = {0}, area = {0};
+    ZEROES(&own, rim, n);
+    ZEROES(&own, area, n);
+    for (size_t t = 0; t < n; t++) {
+        const Tri v = w->tris.p[t];
+        const Tri3 x = tri_at(at, v);
+        area.p[w->piece.p[t]] += len(side_out(&x)) * .5f;
+        for (int k = 0; k < 3; k++) { const uint32_t a = AT(same_, v.v[k]), b = AT(same_, v.v[(k + 1) % 3]); if (a != b) PUSH(&own, edges, ((Keyed){side_key(a, b), (uint32_t)t})); }
+    }
+    sort_keyed(&own, &edges, &spare, 1);
+    for (size_t i = 0; i < edges.n; i++) {
+        if ((i && edges.p[i - 1].key == edges.p[i].key) || (i + 1 < edges.n && edges.p[i + 1].key == edges.p[i].key)) continue;
+        rim.p[AT(w->piece, edges.p[i].v)] += len(sub(AT(at, edges.p[i].key >> 32), AT(at, (uint32_t)edges.p[i].key)));
+    }
+    for (size_t t = 0; t < n; t++) {
+        const uint32_t p = w->piece.p[t];
+        if (AT(slots, t) < w->f->look.materials.n && two_sided(&w->f->look.materials.p[slots.p[t]]) && rim.p[p] * rim.p[p] > 8.f * area.p[p]) w->thin.p[p] = 1;
+    }
+    mem_close(&own);
 }
 BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     V3s at = f->mesh.at;
@@ -432,6 +476,8 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     // A crowd's cloth is of one thickness, in a material that is drawn on both its sides: its back is meant to be seen. A file does not say what is cloth.
     const Ids slots = layer_or(m, &f->mesh, "mat", n);
     for (size_t s = 0; s < f->look.materials.n; s++) if (broken_thin(&f->look.materials.p[s])) for (size_t t = 0; t < n; t++) if (slots.p[t] == s && (worn.p[t] > 0 || !mesh_layer(&f->mesh, "worn"))) w.thin.p[w.piece.p[t]] = 1;
+    // A fin, a wing, a leaf of a file: an open sheet in a material drawn on both sides. A sleeve or a boot has as open an end, and is no sheet: into that one sees.
+    if (strange(f)) sheets(&w, at, slots);
     // Within a lock of hair is hair.
     Ids of = {0};
     ZEROES(m, of, n);
@@ -1081,6 +1127,19 @@ static RigFinding finding_of(Mem *m, const BrokenWhole *w, const BrokenSpot *s, 
         case BROKEN_END: what = rig_words(m, s->cm2 > MUCH ? "both ends of %s stop in the air" : "an end of %s stops in the air", name); fix = "carry its last point into what it is fixed to: a buckle, a seam, a belt, or join both ends to a ring"; break;
         case BROKEN_LIMB: what = rig_words(m, "%s hangs on a bone of the other limb, %s of it", name, cm2); fix = "bone= on that part, or more room between the limbs where it is made"; break;
         default: give_up("a kind of what is broken");
+    }
+    if (strange(w->f)) switch (s->kind) {
+        case BROKEN_DRAWN: fix = "its points go with bones that part there: share the bend out over more of them, a bone half way (a twist), more triangles across it, or bend it less"; break;
+        case BROKEN_FOLDED: fix = "smoother weights and more triangles across the bend, or bend it less"; break;
+        case BROKEN_BACK:
+            fix = into == INTO_TURNED ? "turn the order of the corners of those faces" : into == INTO_CROSSED ? "where two walls meet at a line keep them apart, or make them one"
+                : into == INTO_OPENING ? rig_words(m, "a slit or a mouth that is meant is no fault, but give such a wall an inside; else close the gap whose rim is at (%.3f, %.3f, %.3f)", (double)rim.c[0], (double)rim.c[1], (double)rim.c[2])
+                : "carry the end one looks into on under what lies next to it, close it, or give it an inside";
+            break;
+        case BROKEN_CROSSED: fix = "keep the two folds apart, or bend it less"; break;
+        case BROKEN_OPEN: fix = "its two edges hang on different bones: give both the same weights"; break;
+        case BROKEN_LIMB: fix = "give those points the weights of their own limb, or more room between the limbs"; break;
+        case BROKEN_THROUGH: case BROKEN_LOOSE: case BROKEN_END: default: break;
     }
     // To a millimetre of what is no larger than a helmet.
     const int fine = w->k < 0.35f ? 3 : 2;

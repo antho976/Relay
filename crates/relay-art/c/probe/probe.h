@@ -73,6 +73,7 @@ typedef struct {
 /// Only its points made one, its edges and its box: what `probe_beside` needs of the other.
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads);
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
+void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out);       // what lies under a piece and comes out through it (out.c)
 /// Of a stuff: what its UVs and pictures are, for who asks for all of it.
 /// `bends`, `shade`: what was measured of the normal picture's way round and of light in the colour, for the tests.
 typedef struct { const char *name; size_t tris, charts, wide, high; double area, seams, used, twice, texel[3], stretched; float worst; bool uv, tiles; const char *maps; double bends[2], shade[2]; } ProbeSkin;     // texel: pixels a metre, of 5, 50 and 95 in 100 of the surface

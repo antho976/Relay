@@ -14,7 +14,7 @@ typedef struct { const char *word; uint32_t looks; } LookWord;
 #define L(x) (1u << LOOK_##x)
 static const LookWord WORDS[] = {
     {"textured", L(LIT)}, {"materials", L(LIT)}, {"colour", L(COLOR)}, {"albedo", L(COLOR)}, {"roughness", L(ROUGH)}, {"metalness", L(METAL)}, {"metallic", L(METAL)}, {"occlusion", L(AO)}, {"orm", L(AO) | L(ROUGH) | L(METAL)},
-    {"glow", L(EMIT)}, {"emissive", L(EMIT)}, {"checker", L(UV)}, {"seams", L(UV)}, {"density", L(TEXELS)}, {"flipped", L(FACES)}, {"maps", L(COLOR) | L(NORMAL) | L(ROUGH) | L(METAL) | L(AO)},
+    {"glow", L(EMIT)}, {"emissive", L(EMIT)}, {"checker", L(UV)}, {"seams", L(UV)}, {"density", L(TEXELS)}, {"flipped", L(FACES)}, {"wire", L(FACES)}, {"wireframe", L(FACES)}, {"triangles", L(FACES)}, {"maps", L(COLOR) | L(NORMAL) | L(ROUGH) | L(METAL) | L(AO)},
     {"all", L(LIT) | L(CLAY) | L(COLOR) | L(NORMAL) | L(ROUGH) | L(METAL) | L(AO) | L(UV) | L(STRETCH) | L(TEXELS) | L(FACES)},
 };
 /// Where one looks from, by a word. The thing's front looks to -Y, its left is +X.
@@ -39,7 +39,7 @@ static const Json *list_of(const Json *j, Json *one, bool numbers) {
     return one;
 }
 bool sight_is(const Json *req) {
-    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults"};
+    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "wire", "wireframe", "triangles", "seams", "faults"};
     const Json *o = json_get(req, "overlay");
     for (size_t i = 0; i < COUNT(OWN); i++) if (json_get(req, OWN[i])->kind != JSON_NULL) return true;
     for (size_t i = 0; i < COUNT(LOOK); i++) if (json_is(o, LOOK[i])) return true;
