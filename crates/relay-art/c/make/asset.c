@@ -223,7 +223,7 @@ static Why pictures(const Making *w, Mem *m, const Maps *of, MakeFiles *out) {
     }
     return NULL;
 }
-static RStuffs leafless(Mem *m, const RStuffs *of) { RStuffs o = {0}; for (size_t i = 0; i < of->n; i++) { RStuff s = of->p[i]; s.leaf = (RLeafageOpt){0}; PUSH(m, o, s); } return o; }
+static RStuffs leafless(Mem *m, const RStuffs *of) { RStuffs o = {0}; for (size_t i = 0; i < of->n; i++) { RStuff s = of->p[i]; s.leaf = (RLeafageOpt){0}; s.combed = NULL; PUSH(m, o, s); } return o; }
 
 // ---- farther away
 typedef struct { const Making *w; const MeshRefs *parts; const Flags *grown; uint8_t level; double share; Mesh **out; Faults *wrong; } Fars;
@@ -244,6 +244,39 @@ static void far_some(void *of, size_t from, size_t to) {
         AT(*f->wrong, i) = (Fault){why, f->w->a->span};
     }
 }
+/// A painted asset with combed hair on it: the rest is thinned and keeps its pictures, the hair is combed anew with less of it, on its own.
+static Why far_combed(const Making *w, const Finished *f, const Done *as, const Words *mats, uint8_t level, double much, Mesh *out) {
+    const Layer *l = mesh_layer(&f->mesh, "part");
+    const Ids *of = l && l->data.kind == OF_U32 && l->by == BY_FACE ? &l->data.u32 : NULL;
+    Flags keep = {0};
+    MeshRefs hair = {0};
+    SIZED(w->m, keep, faces_of(&f->mesh));
+    for (size_t i = 0; i < keep.n; i++) keep.p[i] = !of || AT(*of, i) >= w->a->parts.n || !recipe_combed(&AT(w->a->parts, AT(*of, i)).shape);
+    Mesh rest = mesh_keep(w->m, &f->mesh, keep), low = {0};
+    const size_t n = place((double)faces_of(&rest) * much);
+    Why why = faces_of(&rest) ? solid_fewer_far(w->m, &rest, n > 4 ? n : 4, &low) : NULL;
+    for (size_t i = 0; i < w->a->parts.n && !why; i++) {
+        const RPart *p = &AT(w->a->parts, i);
+        Shape far;
+        Mesh *one;
+        if (!recipe_combed(&p->shape) || !model_at_level(w->m, &AT(w->shapes, i), level, &far)) continue;
+        why = part_mesh(w, &far, p, i, &w->mats, &one);
+        if (!why) PUSH(w->m, hair, one);
+    }
+    if (why || !hair.n) { *out = low; return why; }
+    Mesh one = join(w->m, &hair);
+    Done d = *as;
+    d.collide = COLLIDE_NO;
+    one = finish_asset(w->m, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
+    // Its material by name: painting may have put the asset's in another order.
+    Layer *slots = mesh_layer(&one, "mat");
+    for (size_t i = 0; slots && slots->data.kind == OF_U32 && i < slots->data.u32.n; i++) {
+        uint32_t *s = &AT(slots->data.u32, i);
+        for (size_t k = 0; k < mats->n; k++) if (!strcmp(AT(*mats, k), AT(w->mats, *s))) { *s = (uint32_t)k; break; }
+    }
+    if (faces_of(&low)) { mesh_add(w->m, &low, &one); *out = low; } else *out = one;
+    return NULL;
+}
 static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *done, const Finished *f, const Words *mats, bool painted, const RStuffs *worn, MakeFiles *out) {
     static const double LEVEL[3] = {0.4, 0.15, 0.045};
     size_t faces = faces_of(&f->mesh), last = faces, made_ = 0;
@@ -259,6 +292,8 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
     else if (any) { for (int k = 0; k < 3; k++) if (LEVEL[k] * (double)faces >= 40.) PUSH(w->m, levels, LEVEL[k]); }
     else { double s[4]; size_t n = order_chain(faces, s); for (size_t k = 0; k < n; k++) PUSH(w->m, levels, SPOT(s, k)); }
     RStuffs plain = leafless(w->m, worn);
+    bool combs = false;
+    for (size_t i = 0; i < w->a->parts.n && painted && !moved && !w->a->stage; i++) combs |= recipe_combed(&w->a->parts.p[i].shape) != NULL;
     for (size_t i = 0; i < levels.n; i++) {
         double much = levels.p[i];
         Mesh mesh;
@@ -280,6 +315,9 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             Done d = done->as;
             d.collide = COLLIDE_NO;
             mesh = finish_asset(w->m, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
+        } else if (combs) {
+            Why why = far_combed(w, f, &done->as, mats, (uint8_t)(i < 3 ? i + 1 : 3), much, &mesh);
+            if (why) return why;
         } else {
             size_t n = place((double)faces * much);
             Why why = solid_fewer_far(w->m, &f->mesh, n > 4 ? n : 4, &mesh);

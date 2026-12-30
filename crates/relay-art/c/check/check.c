@@ -89,7 +89,7 @@ static bool own_sides(const RShape *s) {
     if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL) return false;
     const ROp *o = s->solid->model;
     switch (o->is) {
-        case R_OP_GROWN: case R_OP_FORGED: case R_OP_FASTEN: case R_OP_HAT: case R_OP_SADDLE: case R_OP_TIED: case R_OP_VEHICLE: case OP_SERPENT: return true;
+        case R_OP_GROWN: case R_OP_FORGED: case R_OP_FASTEN: case R_OP_HAT: case R_OP_SADDLE: case R_OP_TIED: case R_OP_VEHICLE: case OP_SERPENT: case OP_COMB: return true;
         case R_OP_ROPE: return o->rope.seg == 0;
         case R_OP_CHAIN: return o->chain.seg == 0;
         default: return false;

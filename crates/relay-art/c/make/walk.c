@@ -85,7 +85,7 @@ static Shape model(const Walk *w, const ROp *o) {
             RSolid one = {.is = SOLID_MODEL, .model = (ROp *)(uintptr_t)o}; RShape me = {.is = R_SHAPE_SOLID, .solid = &one};
             k.is = OP_OTHER; k.other = (OpOther){.what = o, .keeps_uv = recipe_uv(&me) == UV_KEPT, .fine = recipe_is_fine(&me), .usual = recipe_usual(&me).is ? recipe_usual(&me).v : 0,
                 // What is far finer than a game wants is thinned; the rest grows anew with less on it.
-                .levels = (o->is == R_OP_GROWN && o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_GROUND && o->grown.what.ground->fine)) || (o->is == OP_FISH && o->fish.shoal)};
+                .levels = (o->is == R_OP_GROWN && o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_GROUND && o->grown.what.ground->fine)) || (o->is == OP_FISH && o->fish.shoal) || o->is == OP_COMB};
         }
     }
     #undef OF

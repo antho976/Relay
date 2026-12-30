@@ -142,6 +142,7 @@ double call_above(Bound *b, const char *n, double usual);     // a number above 
 RRealOpt call_maybe(Bound *b, const char *n);                 // the same, or none
 D3s call_line(Star *s, Val v, const char *what);              // star_model `line`
 RShapes call_some(Star *s, Val v, const char *what);          // a solid, or a list of them
+RSide call_side(Bound *b, const char *usual);                 // `side`: "top", "x" .. or a way
 D2 call_pair(Star *s, Val v, const char *what);               // one number for both, or two
 static inline RShape lathe_of(Star *s, const D2 *p, size_t n, uint32_t seg) { RShapeLathe o = {.seg = seg}; for (size_t i = 0; i < n; i++) ADD(o.prof, p[i]); return (RShape){.is = SHAPE_LATHE, .lathe = o}; }
 
@@ -189,6 +190,7 @@ Val call_form(CALL_ARGS), call_on_place(CALL_ARGS), call_on_set(CALL_ARGS);
 /// The part of a form a solid is, made to be set into something; NULL: it is none.
 const RForm *call_part_of(const RShape *o);
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;
+extern const Native comb_CALLS[]; extern const size_t comb_N_CALLS; Val comb_on_solid(CALL_ARGS);       // c/comb/said.c
 extern const Native call_CAVES[]; extern const size_t call_N_CAVES;             // cave.c
 extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_PLACES, call_N_ROOMS, call_N_FORGES, call_N_FORGED, forged_N_ARMS, call_N_CARRIED;
 RShape call_grown(Star *s, const RGrownKind *what, uint32_t part, uint32_t level);      // world.c: part of what a generator makes, 0 close to

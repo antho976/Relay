@@ -163,6 +163,7 @@ static inline bool recipe_alike(Text a, Text b) { return a.n == b.n && (!a.n || 
 const RGrown *recipe_grown(const RShape *s);                    // world::grown: what it was grown as, however it was moved since
 bool recipe_open(const RShape *s);                              // world::open: one may go into it
 const char *recipe_leafy(const RShape *s);                      // world::leafy: the ready stuff its leaves are of, or NULL
+const RCombed *recipe_combed(const RShape *s);                 // c/comb: what it is, where it is combed hair, moved or copied; or NULL
 RLeafageOpt recipe_leafage(const RShape *s);                    // world::leafage
 bool recipe_watery(const RShape *s, bool *falls);               // world::watery
 const char *recipe_stony(const RShape *s);                      // world::stony, or NULL
