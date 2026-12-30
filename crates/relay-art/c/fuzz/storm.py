@@ -129,7 +129,10 @@ def trouble():
             for t in os.listdir(f"/proc/{daemon.pid}/task"):
                 try: kids = open(f"/proc/{daemon.pid}/task/{t}/children").read().split()
                 except OSError: continue
-                if kids: os.kill(int(r.choice(kids)), signal.SIGKILL); done["killed"] += 1; break
+                if not kids: continue
+                try: os.kill(int(r.choice(kids)), signal.SIGKILL); done["killed"] += 1
+                except ProcessLookupError: pass         # it has ended by itself
+                break
         elif how == 1:
             i = r.randrange(4)
             with open(f"{root}/r{i}.star.new", "w") as f: f.write(RECIPE % (i, r.randrange(1, 9)))

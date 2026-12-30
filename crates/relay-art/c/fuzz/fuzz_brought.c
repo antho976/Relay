@@ -28,7 +28,7 @@ static const struct { const char *file, *recipe, *ask; } INS[] = {
     {"in.fbx", NULL, "\"op\":\"film\",\"path\":\"in.fbx\",\"size\":24,\"frames\":2"},
     {"in.fbx", NULL, "\"op\":\"convert\",\"path\":\"in.fbx\",\"out\":\"other.glb\""},
     {"in.png", NULL, "\"op\":\"convert\",\"path\":\"in.png\",\"out\":\"other.ktx2\""},
-    {"in.glb", NULL, "\"op\":\"convert\",\"path\":\"in.glb\",\"out\":\"other.glb\",\"small\":\"prop\""},
+    {"in.glb", NULL, "\"op\":\"convert\",\"path\":\"in.glb\",\"out\":\"other.glb\",\"small\":\"prop\",\"side\":256"},
     {"in.glb", NULL, "\"op\":\"query\",\"path\":\"in.glb\",\"recipe\":\"in.glb\",\"q\":{\"bbox\":\"in\"}"},
 };
 enum { INS_ = sizeof INS / sizeof *INS };
