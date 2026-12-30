@@ -33,6 +33,20 @@ static void marks(Mem *m, const HideMarks *h, const Figure *f, unsigned threads)
         num(say.cover(say.of, c, say.within(say.of, c, &at), .0005f));
     }
 }
+/// Written down and read again they say the same at every place, drawings aside, which nobody writes.
+static void again(Mem *m, const HideMarks *h, const Figure *f, unsigned threads) {
+    Bytes b = {0}; HideMarks is; V3s p = {0}, n = {0};
+    if (!hide_marks_pack(m, &b, h)) return;
+    if (!hide_marks_unpack(m, &b, f->mesh.at.n, threads, &is)) { if (hide_marks_few(h)) { puts("marks that cannot be read again"); exit(1); } return; }
+    for (size_t i = 0; i < f->mesh.at.n; i += 3) { PUSH(m, p, AT(f->mesh.at, i)); PUSH(m, n, unit(v3(1.f, (float)(i % 3), .2f))); }
+    struct { float (*p)[MARKED_SAYS]; size_t n, cap; } a = {0}, c = {0};
+    SIZED(m, a, p.n);
+    SIZED(m, c, p.n);
+    hide_run(h, p, n, .0004f, a.p);
+    hide_run(&is, p, n, .0004f, c.p);
+    if (memcmp(a.p, c.p, p.n * sizeof *a.p) || is.bits.n != h->bits.n || is.dots.n != h->dots.n) { puts("marks read again say something else"); exit(1); }
+    hide_marks_done(&is);
+}
 /// A drawing on a drum of 32 tall faces, whose bone lies along Y: how many of its points are said a place, and whether up on it is up. `hung`: its points hang on the bone already.
 static bool from_y(void *of, Mem *m, const char *s, D3 *from, D3 *way, const char **why) { (void)of; (void)m; (void)s; (void)why; *from = d3(0., 0., 1.); *way = d3(0., -1., 0.); return true; }
 static int drum(void) {
@@ -52,6 +66,7 @@ static int drum(void) {
         if (!hide_inked(m, &o, &ink, key, &h, &span, &why)) printf("refused: %s\n", why);
         else if (h.charts.n == 1) for (size_t v = 0; v < h.charts.p[0].uv.n; v++) { const V2 p = h.charts.p[0].uv.p[v]; if (p.c[0] == p.c[0]) { placed++; upright &= p.c[1] * (at.p[v].c[2] - 1.f) > 0.f; } }
         if (placed < 16 || placed > 40 || !upright) { printf("%s: %zu of 64 points have a place in the drawing%s\n", hung ? "hung" : "not hung yet", placed, upright ? "" : ", and it lies on its side"); bad = 1; }
+        if (placed) hide_marks_done(&h);
         mem_close(m);
     }
     if (!bad) puts("a number stands upright on a drum, whole");
@@ -109,7 +124,7 @@ int main(int n, char **a) {
             for (int q = 0; q < 3; q++) {
                 bool ok = q == 0 ? hide_made(m, &o, &all, key, &h, &span, &why) : q == 1 ? hide_stained(m, &o, &s, key, &h, &span, &why) : hide_inked(m, &o, &i, key, &h, &span, &why);
                 if (n > 4) { printf("%d.%d: %zu lines, %zu spots of", k, q, ok ? h.bits.n : 0, ok ? h.dots.n : 0); if (q == 0) for (size_t w = 0; w < all.n; w++) printf(" %s", AT(all, w).kind.v.p); puts(""); fflush(stdout); }
-                if (ok) { good++; marks(m, &h, &f, threads); } else { told++; put(why, strlen(why)); if (n > 4) puts(why); }
+                if (ok) { good++; marks(m, &h, &f, threads); again(m, &h, &f, threads); hide_marks_done(&h); } else { told++; put(why, strlen(why)); if (n > 4) puts(why); }
             }
         }
         mem_close(m);

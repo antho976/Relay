@@ -6,7 +6,9 @@
 #include "dress/moves.h"
 #include "dress/dress.h"
 #include "dress/swing.h"
+#include "fig/ask.h"
 #include "fig/copy.h"
+#include "fig/kept.h"
 #include "fig/solid.h"
 #include <stdlib.h>
 
@@ -105,8 +107,8 @@ static V3s aside(Mem *m, const Figure *f) {
     return at;
 }
 static int by_point(const void *a, const void *b) { uint32_t x = ((const Move *)a)->v, y = ((const Move *)b)->v; return (x > y) - (x < y); }
-bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why) {
-    V3sList poses = unlike(m, f, clips, threads); Mesh mesh = marked(m, &f->mesh), low, lower_; Ids to = {0}, from = {0}, was, corners = {0}; V3s at = {0};
+static bool thinner(Mem *m, const Figure *f, V3sList poses, size_t tris, unsigned threads, Figure *out, const char **why) {
+    Mesh mesh = marked(m, &f->mesh), low, lower_; Ids to = {0}, from = {0}, was, corners = {0}; V3s at = {0};
     mesh.at = aside(m, f);
     // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
     if (!fig_posed(m, &mesh, tris, poses.p, poses.n, &low, why)) return false;
@@ -135,6 +137,23 @@ bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threa
         if (x.moves.n) qsort(x.moves.p, x.moves.n, sizeof *x.moves.p, by_point);
         PUSH(m, out->morphs, x);
     }
+    return true;
+}
+bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why) { return thinner(m, f, unlike(m, f, clips, threads), tris, threads, out, why); }
+/// So much is worth a place on the shelf, seconds.
+#define WORTH 0.1
+bool fig_fewer_once(Mem *m, const FigNeeds *n, const Figure *f, Clips clips, size_t tris, Figure *out, const char **why) {
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; uint8_t key[32]; Mem own; Bytes there;
+    const V3sList poses = unlike(m, f, clips, n->threads);
+    if (!l || !fig_thin_known(f, poses.p, poses.n, tris, dress_size(m, f), key)) return thinner(m, f, poses, tris, n->threads, out, why);
+    const Text name = {(const char *)key, sizeof key};
+    mem_open(&own);
+    const bool had = l->had_named(n->ask->of, &own, "thinner", name, &there) && fig_thin_kept(m, &there, f, out);
+    mem_close(&own);
+    if (had) return true;
+    const double begun = l->now();
+    if (!thinner(m, f, poses, tris, n->threads, out, why)) return false;
+    if (l->now() - begun >= WORTH) l->keep_named(n->ask->of, "thinner", name, fig_thin_keep, out);
     return true;
 }
 

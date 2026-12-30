@@ -10,6 +10,8 @@
 // (`HidePerson`), places on bones (`PlaceAsk`, src/star_lines.rs), outlines made one, letters and SVG paths (`HidePen`, src/model/text.rs).
 // Everything made lies in the call's Mem and is only read once it is made.
 #pragma once
+#include <pthread.h>
+#include <stdatomic.h>
 #include "stuff/said.h"
 #include "stuff/marked.h"
 #include "rig/rig.h"
@@ -37,13 +39,15 @@ typedef struct { float from[2], step; size_t size[2]; Floats far; } HideSheet;
 /// limb, and one of a band (`every`); soft: metres over which its edge goes.
 typedef struct { V2s uv; float round, every, soft; HideSheet sheet; } HideChart;
 LIST(HideChart, HideCharts);
+/// Which marks each box holds: made by the first who asks for a place, for pictures that lie on the shelf ask for none. In order, where each one's
+/// list begins in `held`. It has memory of its own, for whoever asks first is one of many threads.
+typedef struct { _Atomic bool made; pthread_mutex_t lock; Mem mem; unsigned threads; HideBoxes boxes; Ids held; } HideGrid;
 typedef struct {
     uint8_t key[32];                // what it was made from: two with one key are one
     HideBits bits;
     HideDots dots;
     float side;                     // of a box
-    HideBoxes boxes;                // those with something in them, in order: where their list begins in `held`
-    Ids held;
+    HideGrid *grid;                 // NULL for no marks
     MarkedHeres skin;
     float s;                        // how large the body is beside a man of 1.8 m
     HideCharts charts;
@@ -52,10 +56,13 @@ HideStroke hide_stroke(Mem *m, HideLine line, V3s at, float wide, float deep, ui
 HideStroke hide_even(Mem *m, HideLine line, V3s at, float wide, float deep, uint32_t seed);
 V3s hide_smooth(Mem *m, V3s p, size_t times);           // points between the points, on a curve through them
 HideMarks hide_marks(Mem *m, const uint8_t key[32], HideStrokes strokes, HideDots dots, unsigned threads);
+void hide_marks_done(const HideMarks *h);               // what `hide_marks` or `hide_marks_unpack` made is asked nothing any more
 void hide_run(const HideMarks *h, V3s p, V3s n, float px, float (*out)[MARKED_SAYS]);
 /// disk.c: marks as bytes, but for drawings, and again, on a mesh of so many points; false when they are none.
 bool hide_marks_pack(Mem *m, Bytes *to, const void *marks);
-bool hide_marks_unpack(Mem *m, const Bytes *from, size_t points, HideMarks *out);
+bool hide_marks_unpack(Mem *m, const Bytes *from, size_t points, unsigned threads, HideMarks *out);
+void hide_boxed(Mem *m, HideMarks *h, unsigned threads);   // room for their boxes
+bool hide_marks_few(const HideMarks *h);                   // whether what was read lies in no more boxes than there may be
 Marked hide_marked(const HideMarks *h);                 // `h` is to stay where it is
 
 // ---- a face, and where its lids and lips run on a head made from the cage

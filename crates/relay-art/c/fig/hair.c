@@ -33,7 +33,7 @@ static float tuft(const void *of, V3 q) { return beast_tuft(of, q); }
 static float close_(const void *of, V3 q) { return beast_close(of, q); }
 static float bare(const void *of, V3 p) { return beast_bare(of, p); }
 static float long_of(const void *of, V3 p) { return beast_long(of, p); }
-static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out) { const char *why; return fig_fewer(m, f, f->clips, tris, ((const FigNeeds *)of)->threads, out, &why); }
+static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out) { const char *why; return fig_fewer_once(m, of, f, f->clips, tris, out, &why); }
 
 // ---- as it falls
 static bool fall(const void *of, Mem *m, const Figure *f, const Figure *under, GroomFrees all, GroomRows rows, GroomSwayed *out, const char **why) {

@@ -20,5 +20,10 @@ bool fig_clip_known(const uint8_t body[32], const struct Figure *f, const RClipR
 typedef struct { const struct Figure *on; const void *clip; } FigClipOf;
 bool fig_clip_keep(Mem *m, Bytes *to, const void *of);
 bool fig_clip_kept(Mem *m, const Bytes *b, const struct Figure *on, void *clip);
+/// What `fig_fewer` made of a figure: its skin, what that hangs on and its shapes (`of`: a Figure); again for one that is as `on` in all else; and what
+/// names it: `poses`: where its points are at each of `many` moments, `size`: dress_size of it.
+bool fig_thin_keep(Mem *m, Bytes *to, const void *of);
+bool fig_thin_kept(Mem *m, const Bytes *b, const struct Figure *on, struct Figure *out);
+bool fig_thin_known(const struct Figure *f, const V3s *poses, size_t many, size_t tris, float size, uint8_t key[32]);
 /// Whether nothing of one is missing in the other: for the test, which a part that is neither written nor read would get past otherwise.
 bool fig_kept_all(const FigAll *was, const FigAll *is);
