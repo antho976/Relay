@@ -52,8 +52,8 @@ static bool room(const LapUnder *u, V3 p, float *high, V3 *out) {
     if (l < 1e-4f) return false;
     d = mul(d, 1.f / l);
     Hit h;
-    if (!bvh_ray(&u->tree, u->about, d, l * 2.f + 0.1f, &h)) return false;
-    const V3 *t = AT(u->tree.tris, h.tri).p;
+    if (!sights_ray(&u->seen, d, l * 2.f + 0.1f, &h)) return false;
+    const V3 *t = AT(u->seen.of->tris, h.tri).p;
     V3 n = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
     if (dot(n, d) < 0.f) n = mul(n, -1.f);
     *high = (h.t - l) * dot(d, n);
@@ -63,7 +63,11 @@ static bool room(const LapUnder *u, V3 p, float *high, V3 *out) {
 
 bool slip_new(Mem *m, const Lap *lap, V3 about, LapUnder *out) {
     if (lap->over.n != OVER_W * OVER_H || !lap->pts.n) return false;
-    LapUnder u = {.lap = lap, .tree = bvh_new(m, sheet(m, lap->over, EDGE), 1), .about = lap->has_from ? lap->from : about, .gap = GAP};
+    LapUnder u = {.lap = lap, .about = lap->has_from ? lap->from : about, .gap = GAP};
+    Bvh *tree = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *tree);
+    *tree = bvh_new(m, sheet(m, lap->over, EDGE), 1);
+    // Every place under it is asked after some hundred times a frame.
+    u.seen = sights_new(m, tree, u.about);
     // What is close at rest may stay as close.
     float low = 3.40282347e+38f, r;
     V3 n;
@@ -86,7 +90,8 @@ bool slip_new(Mem *m, const Lap *lap, V3 about, LapUnder *out) {
 V3s slip_beneath(Mem *m, V3s over, V3 from, V3s places) {
     V3s all = {0}, o = {0};
     if (over.n != OVER_W * OVER_H) return o;
-    LapUnder u = {.tree = bvh_new(m, sheet(m, over, 0.f), 1), .about = from, .gap = GAP};
+    const Bvh tree = bvh_new(m, sheet(m, over, 0.f), 1);
+    const LapUnder u = {.seen = sights_new(m, &tree, from), .about = from, .gap = GAP};
     float r;
     V3 n;
     for (size_t i = 0; i < places.n; i++) if (room(&u, places.p[i], &r, &n) && r >= -0.003f && r < 0.03f) PUSH(m, all, places.p[i]);
