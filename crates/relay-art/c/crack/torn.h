@@ -1,7 +1,7 @@
 // A maker's own wall, slab, pot, board or coat of plaster broken off along a line or through at some places, in the manner of its stuff: what stands, and what
 // fell, each as it lay before it did. Not in even teeth: large bites and lumps of all sizes along the line, what hangs on nothing falls too.
 //   brick     goes by groups of bricks: some along their joints, some sheared straight through; each course and each skin of the wall ends elsewhere
-//   plaster   comes off in plates with straight sides and sharp corners, thin at its edge, cracks running on into what holds, a plate here and there loose
+//   plaster   comes off in patches, no strips or shards left, a little slanted at its edge, a few cracks running on into what holds
 //   the rest  breaks as crack.h does it, and what lies past the line falls
 #pragma once
 #include "crack/crack.h"
@@ -12,9 +12,10 @@ typedef struct {
     D3s along, at;          // a line over it, past which it is gone; or the middles of holes. Neither: plaster in patches, a board through its middle
     bool keeps; D3 keep;    // a place that stays: which side of the line; untold the larger one
     double bite;            // how large the largest bites are, metres; the radius of a hole
-    bool faces; D3 out;     // which way a coat of plaster looks: its edge thins to that side, its loose plates lean out there. Untold: neither
+    bool faces; D3 out;     // which way a coat of plaster looks: its edge thins to that side. Untold: straight through
     Tri3s on;               // what a coat of plaster holds on to, if told: where that is gone it goes too
     double much;            // of plaster, how much of it goes all over, 0 to 1
+    double band;            // of the outer one of two coats: gone about so much farther than the one under it, by the same seed and much
     D3 brick; double joint; // how long, how deep and how high a brick is with its joint, and the joint
     bool mortar; uint32_t mortar_slot;      // of a wall of single bricks: mortar between those by the break
     uint64_t seed; size_t most_;            // so many fallen pieces at most

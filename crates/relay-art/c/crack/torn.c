@@ -511,6 +511,8 @@ Why torn_off(Mem *mem, const Mesh *const *parts, size_t many, const Torn_ *how, 
         const Mesh all = many > 1 ? solid_joined(&own, parts, many) : *parts[0]; Wall_ w = {.m = &own, .how = how, .f = torn_flat(&all, true)};
         Torn_ told = *how; w.how = &told;
         if (!(told.brick.c[0] > 0.)) told.brick = many > 1 ? usual_brick(&w, parts, many) : d3(0.25, 0.125, 0.075);
+        // Never so small beside the wall that they could not be counted.
+        for (int k = 0; k < 3; k++) told.brick.c[k] = most(told.brick.c[k], most(w.f.lu, most(w.f.lv, w.f.lw)) / 4000.);
         w.e = torn_edge(&own, &w.f, how); w.cell = most(how->bite * 0.42, told.brick.c[0] * 1.25);
         if (w.e.none) bad = "broken(of=\"brick\") is told where: along=[(x, y, z), ..], a line past which it is gone, or at=(x, y, z), a hole";
         else {

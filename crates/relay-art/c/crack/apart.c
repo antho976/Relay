@@ -109,7 +109,7 @@ static Mesh brick_face(Work *w, Mem *m, const Plane *p, double course, bool leve
         for (int side = 0; side < 2; side++) {
             const D3 along = side ? p->b : p->a; const double r = side ? p->rb : p->ra, mid = ddot(p->at, along); Reals *to = side ? &row : &col;
             PUSH(m, *to, -1.);
-            for (double x = ceil((mid - r) / half) * half; x < mid + r && to->n < 80; x += half) { const double u = (x - mid) / r, e = 0.004 / r; if (u - e > AT(*to, to->n - 1) + 1e-6 && u + e < 1.) { PUSH(m, *to, u - e); PUSH(m, *to, u + e); } }
+            for (double x = ceil((mid - r) / half) * half; x < mid + r && x + half > x && to->n < 80; x += half) { const double u = (x - mid) / r, e = 0.004 / r; if (u - e > AT(*to, to->n - 1) + 1e-6 && u + e < 1.) { PUSH(m, *to, u - e); PUSH(m, *to, u + e); } }
             PUSH(m, *to, 1.);
         }
         const double z = p->at.c[2] * p->way.c[2] > -1e300 ? low + round((p->at.c[2] - low) / course) * course - p->at.c[2] : 0.;
@@ -124,7 +124,7 @@ static Mesh brick_face(Work *w, Mem *m, const Plane *p, double course, bool leve
     // Upright: `b` runs up. Two rows at every joint, one for each course.
     const double mid = p->at.c[2];
     PUSH(m, row, -1.);
-    for (double z = low + ceil((mid - p->rb - low) / course) * course; z < mid + p->rb && row.n < 160; z += course) { const double u = (z - mid) / p->rb, e = 0.0015 / p->rb; if (u - e > AT(row, row.n - 1) + 1e-6 && u + e < 1.) { PUSH(m, row, u - e); PUSH(m, row, u + e); } }
+    for (double z = low + ceil((mid - p->rb - low) / course) * course; z < mid + p->rb && z + course > z && row.n < 160; z += course) { const double u = (z - mid) / p->rb, e = 0.0015 / p->rb; if (u - e > AT(row, row.n - 1) + 1e-6 && u + e < 1.) { PUSH(m, row, u - e); PUSH(m, row, u + e); } }
     PUSH(m, row, 1.);
     const size_t na = place(within(p->ra * 2. / most(course * 0.35, 1e-6), 3., 12.));
     col = evenly(m, na);

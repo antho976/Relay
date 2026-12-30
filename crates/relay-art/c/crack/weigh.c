@@ -12,7 +12,8 @@ typedef struct { double x[36]; } Six2;
 LIST(Six2, Six2s);
 /// Whole patches of the wall moved as one: `band` numbers a line of its lower half, the last on the diagonal; `patch`: which one each block is of, and from where to its middle.
 typedef struct { size_t n, band; Reals low, y; Ids patch; D3s arm; } Coarse;
-typedef struct { Mem *m; WeighBlocks *of; Springs all; Sixes x[2], r, z, p, q; Six2s inv; Flags stands; Ids holds; Coarse c; } Scale_;
+/// `loose`: lies on what is under it and is joined to nothing; `load`: what of such ones lies on each.
+typedef struct { Mem *m; WeighBlocks *of; Springs all; Sixes x[2], r, z, p, q; Six2s inv; Flags stands; Ids holds; Flags loose; Reals load; Coarse c; } Scale_;
 
 static inline void crossed(const double a[3], const double b[3], double o[3]) { o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0]; }
 /// What a joint carries when its two blocks lie so: the force and the turn it has.
@@ -30,7 +31,7 @@ static void pulled(const Scale_ *w, const Sixes *x, Sixes *out) {
         double *a = out->p[s->a].x, *b = out->p[s->b].x;
         for (int k = 0; k < 3; k++) { a[k] -= f[k]; b[k] += f[k]; a[3 + k] -= u[k] + m[k]; b[3 + k] += v[k] + m[k]; }
     }
-    for (size_t i = 0; i < out->n; i++) if (w->of->p[i].held || w->of->p[i].gone) out->p[i] = (Six){{0.}};
+    for (size_t i = 0; i < out->n; i++) if (w->of->p[i].held || w->of->p[i].gone || w->loose.p[i]) out->p[i] = (Six){{0.}};
 }
 static void stiffness(Spring *s) {
     const double k = 1. / s->side[s->way], turn = s->turns; const int p = (s->way + 1) % 3, q = (s->way + 2) % 3;
@@ -128,7 +129,7 @@ static void moved(Scale_ *w, const Sixes *r, Sixes *z) {
     for (size_t i = c->n; i-- > 0;) { const size_t many = least_u(i, band - 1); const double *a = c->low.p + i * band + band - 1 - many; double *b = y + i - many; const double x = y[i] * a[many]; y[i] = x; for (size_t k = 0; k < many; k++) b[k] -= a[k] * x; }
     for (size_t i = 0; i < z->n; i++) {
         const double *o = y + (size_t)c->patch.p[i] * 6;
-        if (w->of->p[i].held || w->of->p[i].gone) continue;
+        if (w->of->p[i].held || w->of->p[i].gone || w->loose.p[i]) continue;
         crossed(o + 3, c->arm.p[i].c, u);
         for (int k = 0; k < 3; k++) { z->p[i].x[k] += o[k] + u[k]; z->p[i].x[3 + k] += o[3 + k]; }
     }
@@ -145,7 +146,7 @@ static bool settled(Scale_ *w, int push, double near) {
     pulled(w, x, &w->q);
     for (size_t i = 0; i < n; i++) {
         const WeighBlock *b = &w->of->p[i]; Six r = {{0.}};
-        if (!b->held && !b->gone) { const double g = weight(b) * (push ? WEIGH_SHOVE : 1.); all += g * g; for (int k = 0; k < 6; k++) r.x[k] = -w->q.p[i].x[k]; r.x[push ? 0 : 1] -= g; } else x->p[i] = r;
+        if (!b->held && !b->gone && !w->loose.p[i]) { const double g = (weight(b) + w->load.p[i]) * (push ? WEIGH_SHOVE : 1.); all += g * g; for (int k = 0; k < 6; k++) r.x[k] = -w->q.p[i].x[k]; r.x[push ? 0 : 1] -= g; } else x->p[i] = r;
         w->r.p[i] = r;
     }
     nearer(w, &w->r, &w->z); copy(w->p.p, w->z.p, n * sizeof *w->p.p);
@@ -193,10 +194,38 @@ static void gives(Spring *s, bool pushed) {
     if (by[1] > 1.) s->slides *= within(0.85 / by[1], 0.1, 0.6);
     if (by[0] <= 1. && by[1] <= 1.) s->is = OPEN; else if (s->turns < 1e-3 || s->slides < 1e-3) s->is = OPEN; else stiffness(s);
 }
+/// Which of the loose ones do not lie on others from end to end: they are gone. Then what each bears of those that do.
+static size_t lying(Scale_ *w) {
+    size_t fell = 0, now = 1; Sixes *span = &w->q;
+    while (now) {
+        now = 0;
+        for (size_t i = 0; i < w->of->n; i++) { const WeighBlock *b = &w->of->p[i]; span->p[i] = (Six){{b->hi[0], b->lo[0], b->hi[2], b->lo[2], 0., 0.}}; }
+        for (size_t k = 0; k < w->all.n; k++) {
+            const Spring *s = &w->all.p[k]; const WeighBlock *a = &w->of->p[s->a], *b = &w->of->p[s->b]; double *x = span->p[s->b].x;
+            if (s->way != 1 || !w->loose.p[s->b] || a->gone || b->gone) continue;
+            x[0] = least(x[0], most(a->lo[0], b->lo[0])); x[1] = most(x[1], least(a->hi[0], b->hi[0])); x[2] = least(x[2], most(a->lo[2], b->lo[2])); x[3] = most(x[3], least(a->hi[2], b->hi[2])); x[4] += s->area;
+        }
+        for (size_t i = 0; i < w->of->n; i++) {
+            WeighBlock *b = &w->of->p[i]; const double *x = span->p[i].x, u = b->hi[0] - b->lo[0], v = b->hi[2] - b->lo[2];
+            if (!w->loose.p[i] || b->gone || (x[0] < b->lo[0] + 0.25 * u && x[1] > b->hi[0] - 0.25 * u && x[2] < b->lo[2] + 0.25 * v && x[3] > b->hi[2] - 0.25 * v)) continue;
+            b->gone = true; now++;
+        }
+        fell += now;
+    }
+    // From the top down.
+    FILL(w->load, 0.);
+    for (size_t i = 0; i < w->of->n; i++) if (w->loose.p[i] && !w->of->p[i].gone) w->load.p[i] = weight(&w->of->p[i]);
+    for (size_t k = w->all.n; k-- > 0;) {
+        // The joints lie by the height of their upper block.
+        const Spring *s = &w->all.p[k];
+        if (s->way == 1 && w->loose.p[s->b] && !w->of->p[s->a].gone && !w->of->p[s->b].gone) w->load.p[s->a] += w->load.p[s->b] * s->area / span->p[s->b].x[4];
+    }
+    return fell;
+}
 /// What is joined to nothing that is held is gone.
-static size_t dropped(Scale_ *w) {
-    size_t fell = 0; bool more = true;
-    for (size_t i = 0; i < w->of->n; i++) w->stands.p[i] = w->of->p[i].held && !w->of->p[i].gone;
+static size_t dropped_once(Scale_ *w, bool *again) {
+    size_t fell; bool more = true;
+    for (size_t i = 0; i < w->of->n; i++) w->stands.p[i] = w->of->p[i].held && !w->of->p[i].gone && !w->loose.p[i];
     while (more) {
         // Forth and back: a few rounds for any wall.
         more = false;
@@ -209,10 +238,15 @@ static size_t dropped(Scale_ *w) {
     // One that hangs by one side only, with nothing under it, is knocked off by whatever broke the wall.
     FILL(w->holds, 0);
     for (size_t k = 0; k < w->all.n; k++) { const Spring *s = &w->all.p[k]; if (s->is != OPEN) { w->holds.p[s->a]++; w->holds.p[s->b] += s->way == 1 ? 9 : 1; } }
-    for (size_t i = 0; i < w->of->n; i++) { WeighBlock *b = &w->of->p[i]; if (!b->gone && (!w->stands.p[i] || (!b->held && w->holds.p[i] < 2))) { b->gone = true; fell++; } }
-    for (size_t k = 0; k < w->all.n; k++) if (w->of->p[w->all.p[k].a].gone || w->of->p[w->all.p[k].b].gone) w->all.p[k].is = OPEN;
-    return fell ? fell + dropped(w) : 0;
+    size_t loose = 0;
+    for (size_t i = 0; i < w->of->n; i++) { const WeighBlock *b = &w->of->p[i]; if (!b->gone && !w->loose.p[i] && (!w->stands.p[i] || (!b->held && w->holds.p[i] < 2))) { w->loose.p[i] = 1; loose++; } }
+    // But what lies on the ones under it from end to end goes on lying there, as long as they are there.
+    fell = lying(w);
+    for (size_t k = 0; k < w->all.n; k++) { Spring *s = &w->all.p[k]; const uint32_t e[2] = {s->a, s->b}; for (int c = 0; c < 2; c++) if (w->of->p[e[c]].gone || w->loose.p[e[c]]) { s->is = OPEN; s->again = 99; } }
+    *again = fell || loose;
+    return fell;
 }
+static size_t dropped(Scale_ *w) { size_t fell = 0; bool again = true; while (again) fell += dropped_once(w, &again); return fell; }
 size_t weigh(WeighBlocks *of, const WeighJoints *joints, uint64_t seed) {
     Mem own; mem_open(&own); Scale_ w = {.m = &own, .of = of}; size_t fell = 0; const size_t n = of->n;
     for (size_t i = 0; i < joints->n; i++) {
@@ -227,14 +261,16 @@ size_t weigh(WeighBlocks *of, const WeighJoints *joints, uint64_t seed) {
         s.good = (0.6 + 0.8 * hash_unit(seed, i)) * least(a->weak, b->weak);
         s.turns = s.slides = 1.; stiffness(&s); PUSH(&own, w.all, s);
     }
-    for (int k = 0; k < 2; k++) { SIZED(&own, w.x[k], n); FILL(w.x[k], ((Six){{0.}})); } SIZED(&own, w.r, n); SIZED(&own, w.z, n); SIZED(&own, w.p, n); SIZED(&own, w.q, n); SIZED(&own, w.inv, n); SIZED(&own, w.stands, n); SIZED(&own, w.holds, n);
+    for (int k = 0; k < 2; k++) { SIZED(&own, w.x[k], n); FILL(w.x[k], ((Six){{0.}})); } SIZED(&own, w.r, n); SIZED(&own, w.z, n); SIZED(&own, w.p, n); SIZED(&own, w.q, n); SIZED(&own, w.inv, n); SIZED(&own, w.stands, n); SIZED(&own, w.holds, n); SIZED(&own, w.loose, n); SIZED(&own, w.load, n); FILL(w.loose, 0); FILL(w.load, 0.);
+    // By the height of the upper one, for what lies on what.
+    { Keyeds k = {0}, spare = {0}; Springs in = {0}; SIZED(&own, in, w.all.n); for (size_t i = 0; i < w.all.n; i++) PUSH(&own, k, ((Keyed){place(within(of->p[w.all.p[i].b].lo[1] + 1e6, 0., 2e6) * 1e6), (uint32_t)i})); sort_keyed(&own, &k, &spare, 1); for (size_t i = 0; i < k.n; i++) in.p[i] = w.all.p[k.p[i].v]; w.all = in; }
     if (n) patches(&w);
     bool fine = false;
     for (int go = 0;; go++) {
         const size_t now = dropped(&w); double worst = 0.; size_t broke = 0;
         fell += now;
         // With that gone what is left may lie on a joint again that was pulled open.
-        if (now && go) for (size_t i = 0; i < w.all.n; i++) { Spring *s = &w.all.p[i]; if (s->is == OPEN && s->again < 4 && !of->p[s->a].gone && !of->p[s->b].gone) { s->again++; s->is = BROKEN; s->turns = s->slides = 0.5; stiffness(s); } }
+        if (now && go) for (size_t i = 0; i < w.all.n; i++) { Spring *s = &w.all.p[i]; if (s->is == OPEN && s->again < 3 && !of->p[s->a].gone && !of->p[s->b].gone) { s->again++; s->is = BROKEN; s->turns = s->slides = 0.5; stiffness(s); } }
         insides(&w); between(&w);
         // The push is asked about only where the weight alone is borne.
         bool pushed = false, came = settled(&w, 0, fine ? 1e-8 : 1e-6);

@@ -188,12 +188,12 @@ def _no_more_than(self, tris, on, go=0):
 Heap._only, Heap._no_more_than = _only, _no_more_than
 
 
-def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None, out=None, on=None, brick=None, joint=.01, mat="Broken", mortar=None, most=400, seed=1):
+def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None, band=None, out=None, on=None, brick=None, joint=.01, mat="Broken", mortar=None, most=400, seed=1):
     """A wall, coat, board or pot of yours broken in the manner of of= ("brick", "plaster", "wood", "stone", "glass"): what stands, and [the pieces that fell], each where it was, for
     heap(). along: a line past which it is gone (keep: a place that stays; else the larger side); at: a hole, or [holes] of radius bite; bite: how large the largest bites are.
     brick: (long, high, deep) with the joint, the first course at the wall's foot. A list of single bricks for a wall: a list stands; mortar="Mortar": that between them.
-    plaster: much=.3 of it off all over, out=(0, -1, 0) the way it looks, for thin edges and loose plates; the same seed with more much is gone at least where less is;
-    on=[wall]: what it holds on to, so that none hangs in the air."""
+    plaster: much=.3 of it off all over, out=(0, -1, 0) the way it looks; of two coats the outer with the same seed and much and band=.05: gone so much farther.
+    on=: what holds it. Plaster: the wall behind it, none hangs in the air. Bricks: whatever they lean on besides the ground under them: a wall that goes on, a floor."""
     one = isinstance(self, Mesh)
     parts = _several_of(self, "broken()")
     if not parts:
@@ -204,7 +204,7 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
     a, names = _one_behind_another(parts, "uv")
     names += [n for n in dict.fromkeys((mat, mortar)) if n and n not in names]
     on = [] if on is None else _several_of(on, "on")
-    r = _job("broken", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), stuff=of, along=places(along), at=places(at), keep=places(keep), out=places(out), bite=bite, much=much, brick=None if brick is None else [[float(brick[0]), float(brick[2]), float(brick[1])]], joint=joint,
+    r = _job("broken", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), stuff=of, along=places(along), at=places(at), keep=places(keep), out=places(out), bite=bite, much=much, band=band, brick=None if brick is None else [[float(brick[0]), float(brick[2]), float(brick[1])]], joint=joint,
              slot=names.index(mat), mortar=bool(mortar), mortar_slot=names.index(mortar) if mortar else 0, most=most, seed=seed)["arrays"]
     has, pieces, v0, f0 = any(m.uv is not None for m in parts), [], 0, 0
     for (nv, nf), of_, lump, fell in zip(r["each"].astype(np.int64), r["from"].reshape(-1), r["lump"].reshape(-1), r["fell"].reshape(-1)):
