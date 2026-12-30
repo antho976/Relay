@@ -304,7 +304,9 @@ void duty_great(Duty *a, const char *rel, Tree *v) {
     Tree *no = NULL;
     if (n < 4 || strcasecmp(rel + n - 4, ".glb") || !v || jot_none(jot_get(v, "path")) || !jot_none(jot_get(v, "wrong"))) return;
     // The view itself has said what stops it from being read.
-    if (!(p = service_inside(m, a->root, jot_t(rel), &no)) || service_read(m, p, false, &b) || probe_read(m, b.p, b.n, &f)) return;
+    if (!(p = service_inside(m, a->root, jot_t(rel), &no)) || service_read(m, p, false, &b)) return;
+    const char *why = probe_read(m, b.p, b.n, &f);
+    if (why) { Tree *l = jot_list(m); jot_push(m, l, jot_words(m, jot_t(why))); jot_set(m, v, "wrong", l); return; }
     const ProbeGreats g = probe_great(m, &f, NULL, a->tool->threads);
     Tree *l = jot_list(m);
     for (size_t i = 0; i < g.n && i < GREAT; i++) jot_push(m, l, jot_words(m, jot_t(jot_fmt(m, "%s: %s%s%s", g.p[i].check, g.p[i].placed ? probe_at(m, g.p[i].at) : "", g.p[i].placed ? " (z up): " : "", g.p[i].text))));

@@ -973,6 +973,8 @@ static void firsts(unsigned threads) {
     for (size_t i = 0; i < l.p[0].at.n; i++) PUSH(m, l.p[0].way, mul(unit(sub(l.p[0].at.p[i], v3(0.f, 0.f, .15f))), -1.f));
     first(m, "a box whose normals look inward", &l, NULL, "against", "turn the normals over", threads);
     for (size_t i = 0; i < l.p[0].way.n; i++) l.p[0].way.p[i] = v3(0.f, i % 3 ? 0.f : NAN, 0.f);
+    first(m, "a box whose normals are no number", &l, NULL, "nan", "are no number", threads);
+    for (size_t i = 0; i < l.p[0].way.n; i++) l.p[0].way.p[i] = v3(0.f, 0.f, 0.f);
     first(m, "a box whose normals are nothing", &l, NULL, "normals", "100 % of the surface", threads);
     l = sound(m);
     first(m, "a box that says nothing of metal", &l, NULL, "metal_unsaid", "metallicFactor", threads);

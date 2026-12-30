@@ -269,7 +269,12 @@ OnlookModel *onlook_model(Onlook *o, const char *root, const char *path) {
     to->facts = sight_facts(own, &to->body, to->body.mesh);
     onlook_lap(o, "tree");
     return to;
-bad:
+bad: {
+        // Which mesh it is and what mends it, where the one that measures knows.
+        ProbeFile f;
+        const char *more = !fbx && to->file.n ? probe_read(m, to->file.p, to->file.n, &f) : NULL;
+        if (more) why = more;
+    }
     o->why = SAY("%s: %s", path, why);
     gone(to);
     return NULL;

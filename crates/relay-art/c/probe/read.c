@@ -243,9 +243,16 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     SIZED(m, *points, first + n);
     if (!hull && !marks(f, o, is, stood, base, n)) return false;
     if (!hull) { SIZED(m, o->way, base + n); SIZED(m, o->uv, base + n); SIZED(m, o->tan, base + n); SIZED(m, o->color, base + n); }
+    size_t nan_way = 0, nan_uv = 0;
     for (size_t i = 0; i < n; i++) {
         V3 x = three(&at, i), w = way.n ? three(&way, i) : v3(0.f, 0.f, 0.f);
-        if (!isfinite(x.c[0]) || !isfinite(x.c[1]) || !isfinite(x.c[2])) return NO(f, "%s: a point is not a number (NaN or infinite)", name);
+        if (!isfinite(x.c[0]) || !isfinite(x.c[1]) || !isfinite(x.c[2])) {
+            size_t many = 0;
+            for (size_t k = i; k < n; k++) { const V3 q = three(&at, k); many += !isfinite(q.c[0] + q.c[1] + q.c[2]); }
+            return NO(f, "%s: %zu of its %zu points stand at no number (NaN or infinite), the first is point %zu: mostly a length of 0 that was divided by. Leave them out, or give them a place", name, many, n, i);
+        }
+        nan_way += !isfinite(w.c[0] + w.c[1] + w.c[2]);
+        nan_uv += uv.n && !isfinite(uv.p[i * 2] + uv.p[i * 2 + 1]);
         V3 t = {{0.f, 0.f, 0.f}};
         if (skin->n) {
             double sum = 0., p_[3] = {0., 0., 0.}, w_[3] = {0., 0., 0.}, t_[3] = {0., 0., 0.};
@@ -290,7 +297,7 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     const size_t from = o->tris.n;
     if (!count) return true;
     for (size_t t = 0; t < count; t++) { PUSH(m, o->tris, tris.p[t]); PUSH(m, o->part, (uint32_t)o->parts.n); }
-    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0}));
+    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0, n, nan_way, nan_uv}));
     return true;
 }
 
@@ -406,7 +413,12 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
     for (size_t at = 12; n - at >= 8;) {
         const uint32_t many_ = u32_at(b + at), kind = u32_at(b + at + 4);
         if (many_ > n - at - 8) return NO(f, "it is cut short");
-        if (kind == 0x4E4F534A && !text) { text = many_; if (!json_read(m, b + at + 8, many_, &f->doc, &w)) return NO(f, "its JSON is broken: %s", w.why); }
+        if (kind == 0x4E4F534A && !text) { text = many_; if (!json_read(m, b + at + 8, many_, &f->doc, &w)) {
+                // Python writes it so unasked.
+                static const char *const NONE[] = {"NaN", "Infinity"};
+                for (size_t k = 0; k < 2; k++) for (size_t i = 0, l = strlen(NONE[k]); i + l < many_ && l; i++) if (!memcmp(b + at + 8 + i, NONE[k], l) && b[at + 7 + i] != '"') return NO(f, "its JSON has %s in it, which no reader takes for a number: often the min and max of points one of which is none. Mend those points", NONE[k]);
+                return NO(f, "its JSON is broken: %s", w.why);
+            } }
         if (kind == 0x004E4942 && !f->n) { f->bin = b + at + 8; f->n = many_; }
         const size_t on = 8 + (((size_t)many_ + 3) & ~(size_t)3);
         if (on > n - at) break;

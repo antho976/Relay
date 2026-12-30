@@ -60,7 +60,19 @@ static bool against(Mem *m, const ProbeFile *f, const ProbeForm *s, ProbeGreats 
         outward &= x->out > 0.;
         for (size_t k = 0; k < x->at.n; k++) PUSH(m, at, x->at.p[k]);
     }
-    if (none > 0.) told(m, out, "normals", F("%s of the surface (%s) has normals that are 0 or no number: black, or gone, in an engine; make each point's normal anew and one long", share_(m, none), bare), NULL, none);
+    // One is enough: an engine's glow spreads it over the whole screen, and a smoothed normal takes it to the next.
+    size_t nan[2] = {0, 0}, all_ = 0;
+    const char *whose[2] = {NULL, NULL};
+    for (size_t i = 0; i < f->parts.n; i++) {
+        const ProbePart *p = &f->parts.p[i];
+        all_ += p->points;
+        nan[0] += p->nan_way; nan[1] += p->nan_uv;
+        if (p->nan_way && !whose[0]) whose[0] = called(f, i);
+        if (p->nan_uv && !whose[1]) whose[1] = called(f, i);
+    }
+    if (nan[0]) told(m, out, "nan", F("the normals of %zu of %zu points (%s) are no number (NaN): black or glaring spots in an engine. Mostly a face without area, whose length of 0 was divided by: leave such faces out of the sum", nan[0], all_, whose[0]), NULL, .9);
+    if (nan[1]) told(m, out, "nan_uv", F("the UVs of %zu of %zu points (%s) are no number (NaN): their faces show no picture. Give them a place in it", nan[1], all_, whose[1]), NULL, .8);
+    if (none > 0. && !nan[0]) told(m, out, "normals", F("%s of the surface (%s) has normals that are 0 or no number: black, or gone, in an engine; make each point's normal anew and one long", share_(m, none), bare), NULL, none);
     if (!(much > AGAINST)) return false;
     const ProbeSpots where = heaped(m, &at, s->big);
     told(m, out, "against", F("%zu of the %zu faces of %s%s look the other way than their own normals: %s. %s", faces, of, names, parts > 3 ? F(" and %zu more", parts - 3) : "",
@@ -83,13 +95,15 @@ static void backs(Mem *m, const ProbeFile *f, const ProbeForm *s, const ProbeFin
     const char *name = where.n ? called(f, where.p[0].part) : "it";
     told(m, out, SPOT(CHECK, best), F("from one side %s of what one sees is backs, which a game leaves out: one looks %s (%s). %s", share_(m, (double)s->back[best]), SPOT(SAYS, best), name, best == PROBE_HOLE ? F("Close it, or make %s doubleSided", name) : best == PROBE_SHEET ? F("Make %s doubleSided", name) : SPOT(MEND, best)), &where, (double)s->back[best]);
 }
-static void worn(Mem *m, const ProbeFile *f, const ProbeForm *s, const Picture *const *pictures, unsigned threads, ProbeGreats *out) {
+static void worn(Mem *m, const ProbeFile *f, const ProbeForm *s, const Picture *const *pictures, bool turned_, unsigned threads, ProbeGreats *out) {
     ProbeFinds l = {0};
     probe_worn(m, f, s, pictures, STUFF, threads, &l);
     for (size_t i = 0; i < l.n; i++) {
         const ProbeFind *x = &l.p[i];
         // Fine and coarse that disagree may be two weaves laid over each other, which is no fault: check's to tell.
         if (!strcmp(x->check, "normal_mixed")) continue;
+        // Where faces are turned or their normals are, a sound picture reads the other way too: that is mended first.
+        if (turned_ && !strncmp(x->check, "normal_", 7)) continue;
         const uint32_t part = x->at.n ? x->at.p[0].part : PROBE_NONE;
         const char *name = part < f->parts.n ? called(f, part) : "it", *text = F("%s. To mend it: %s", x->message, x->fix);
         // Those that say places say them as `check` has them, z up.
@@ -110,7 +124,9 @@ ProbeGreats probe_great(Mem *to, const ProbeFile *f, const Picture *const *pictu
     ProbeFinds l = {0};
     const ProbeForm s = probe_sides(m, f, threads, &l);
     if (!against(m, f, &s, &out)) backs(m, f, &s, &l, &out);
-    worn(m, f, &s, pictures, threads, &out);
+    bool turned_ = false;
+    for (size_t i = 0; i < out.n; i++) turned_ |= !strcmp(out.p[i].check, "against") || !strcmp(out.p[i].check, "inside_out") || !strcmp(out.p[i].check, "one_sided") || !strcmp(out.p[i].check, "turned") || !strcmp(out.p[i].check, "nan");
+    worn(m, f, &s, pictures, turned_, threads, &out);
     if (s.big > HUGE_ || s.big < TINY) told(m, &out, "size", F("it is %s long: a .glb is in metres. Was it made in %s? Scale its points", probe_mm(m, (double)s.big), s.big > HUGE_ ? "millimetres or centimetres" : "kilometres"), NULL, .4);
     while (best.n < out.n) {
         size_t k = 0;

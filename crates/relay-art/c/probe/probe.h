@@ -14,7 +14,7 @@
 
 #define PROBE_NONE UINT32_MAX
 /// What one node has of one stuff: its triangles run from `from` to `to`.
-typedef struct { const char *name; uint32_t mat; size_t from, to; bool has_way, has_uv, has_color, has_tan; } ProbePart;
+typedef struct { const char *name; uint32_t mat; size_t from, to; bool has_way, has_uv, has_color, has_tan; size_t points, nan_way, nan_uv; } ProbePart;      // nan_: how many of its points have a normal or a UV that is no number
 LIST(ProbePart, ProbeParts);
 /// Where a node stands and what it hangs on: PROBE_NONE where on nothing.
 typedef struct { const char *name; uint32_t up; V3 at; } ProbeNode;
