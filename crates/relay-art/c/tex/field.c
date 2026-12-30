@@ -301,9 +301,9 @@ static float outside(V2 p, Loops loops, float w, float h) {
     return within ? -d : d;
 }
 
-void scene_known(Mem *m, Scene *s, const Field *f) {
+void field_known(Mem *m, Scene *s, const Field *f) {
     if (f->is == F_STAMP) for (size_t i = 0; i < s->stamps.n; i++) if (field_same(&s->stamps.p[i].f, f)) { PUSH(m, s->known, (StampAt){f->stamp, (uint32_t)i}); break; }
-    for (size_t i = 0; i < f->of.n; i++) scene_known(m, s, &f->of.p[i]);
+    for (size_t i = 0; i < f->of.n; i++) field_known(m, s, &f->of.p[i]);
 }
 static int by_place(const void *a_, const void *b_) { const StampAt *a = a_, *b = b_; return a->of != b->of ? ((uintptr_t)a->of < (uintptr_t)b->of ? -1 : 1) : a->is < b->is ? -1 : a->is > b->is; }
 void scene_knows(Scene *s) { if (s->known.n) qsort(s->known.p, s->known.n, sizeof *s->known.p, by_place); }

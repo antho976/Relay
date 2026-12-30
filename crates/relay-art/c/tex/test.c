@@ -153,7 +153,7 @@ static int stamps(void) {
         PUSH(&m, f.of, one);
     }
     Scene known = sc;
-    scene_known(&m, &known, &f);
+    field_known(&m, &known, &f);
     scene_knows(&known);
     int bad = 0;
     for (int k = 0; k < 200 && !bad; k++) {

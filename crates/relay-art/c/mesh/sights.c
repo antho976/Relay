@@ -13,7 +13,7 @@ enum { SIDE = 32, SQUARES = 6 * SIDE * SIDE };
 #define MOST 0.05f
 #define BESIDE 1e-3f
 
-static inline int squared(float at) { const int i = (int)((at + 1.f) * (0.5f * SIDE)); return i < 0 ? 0 : i >= SIDE ? SIDE - 1 : i; }
+static inline int squared(float at) { const int i = (int)((at + 1.f) * (0.5f * (float)SIDE)); return i < 0 ? 0 : i >= SIDE ? SIDE - 1 : i; }
 /// Which square a direction goes through.
 static inline size_t square(V3 d) {
     int k = fabsf(d.c[1]) > fabsf(d.c[0]);
@@ -50,7 +50,7 @@ LIST(Seat, Seats);
 static inline bool sits(const Seat *w, int side, int x, int y) {
     if (!w->plane) return true;
     const int k = side / 2;
-    const float half = 1.f / SIDE, u = (float)(2 * x + 1) * half - 1.f, v = (float)(2 * y + 1) * half - 1.f, a = w->up.c[(k + 1) % 3], b = w->up.c[(k + 2) % 3];
+    const float half = 1.f / (float)SIDE, u = (float)(2 * x + 1) * half - 1.f, v = (float)(2 * y + 1) * half - 1.f, a = w->up.c[(k + 1) % 3], b = w->up.c[(k + 2) % 3];
     return fabsf(a * u + b * v + (side % 2 ? -1.f : 1.f) * w->up.c[k]) <= (fabsf(a) + fabsf(b)) * half + BESIDE;
 }
 static Seat seat_of(const Sight1 *s, const V3 p[3]) {
