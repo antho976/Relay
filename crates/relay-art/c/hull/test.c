@@ -17,6 +17,7 @@
 #include "hull/in.h"
 #include "ask/look.h"
 #include "file/png.h"
+#include "photo/photo.h"
 
 #define SAY(...) ask_say(m, __VA_ARGS__)
 #define LOST(...) do { printf(__VA_ARGS__); printf("\n"); exit(1); } while (0)
@@ -178,6 +179,27 @@ static void cameras(void) {
     printf("given: %.2f\n", floor(is * 50.) / 50.);
     if (is < .6) LOST("given cameras: only %.3f of it is right", is);
     (void)made(m, &h, 2);
+    // Nowhere farther out than its named places are, where the outlines ask for no more.
+    for (size_t i = 0; i < 2; i++) { a.pics.p[i].lo = d3(-.14, -.7, 0.); a.pics.p[i].hi = d3(.14, .45, .91); }
+    h = seen(m, &a, &said);
+    if (h.hi.c[1] - h.lo.c[1] > 1.4) LOST("it is %g long, though its named places are 1.15 apart", h.hi.c[1] - h.lo.c[1]);
+    // Wherever it lies since, its picture is laid over it.
+    RAssetRecipe asset = {.name = recipe_words("SM_A")};
+    ROp *op = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *op);
+    RSolid *solid = mem_grow(m, NULL, &(size_t){0}, 1, sizeof *solid);
+    *op = (ROp){.is = OP_HEWN, .hewn = was};
+    *solid = (RSolid){.is = SOLID_MODEL, .model = op};
+    RPart part = {.shape = {.is = SHAPE_SOLID, .solid = solid}, .xf = xf_none()};
+    part.xf.m[0][0] = part.xf.m[1][1] = 0.; part.xf.m[0][1] = -2.; part.xf.m[1][0] = 2.; part.xf.m[2][2] = 2.; part.xf.m[0][3] = 5.;
+    PUSH(m, asset.parts, part);
+    PhotoClay by;
+    if (!photo_by_clay(&asset, "right", 184., 184., NULL, &by) || !by.made || photo_by_clay(&asset, "left", 184., 184., NULL, &by)) LOST("a picture it was made from is not known by its name");
+    (void)photo_by_clay(&asset, "right", 184., 184., NULL, &by);
+    Mesh o = {0};
+    if (hewn_made(m, &was, 2, &o)) LOST("not made");
+    double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+    for (size_t i = 0; i < o.at.n; i++) { float q[2]; eye_saw(&by.eye, xf_point(&part.xf, o.at.p[i]), q); for (int k = 0; k < 2; k++) { lo[k] = least(lo[k], (double)q[k] * 184.); hi[k] = most(hi[k], (double)q[k] * 184.); } }
+    for (size_t l = 0; l < was.views.p[1].loops.n; l++) for (size_t i = 0; i < was.views.p[1].loops.p[l].n; i++) for (int k = 0; k < 2; k++) { const double x = was.views.p[1].loops.p[l].p[i].c[k]; if (x < lo[k] - 1.5 || x > hi[k] + 1.5) LOST("its picture does not lie over it: %g is not within %g to %g", x, lo[k], hi[k]); }
     mem_close(&own);
 }
 static void refused(Mem *m, const HewnAsk *a, const char *word) {

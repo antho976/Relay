@@ -37,7 +37,17 @@ static void picture(Star *s, Val v, const char *side, HewnPics *all) {
         if (!j) return;
         if (side) { star_fail(s, "solid.pictures(): %q has its own camera: give it in a list, without a side", path); return; }
         call_photo_eye(s, j, &c);
-        const Json *file = json_get(j, "photo");
+        const Json *file = json_get(j, "photo"), *named = json_get(j, "points");
+        bool any = false;
+        for (size_t i = 0; named->kind == JSON_OBJECT && i < named->n; i++) {
+            const Json *at = &named->pairs[i].is;
+            D3 p = {0};
+            bool is = at->kind == JSON_LIST && at->n == 3;
+            for (size_t k = 0; k < 3 && is; k++) is = json_f64(json_at(at, k), &p.c[k]) && fabs(p.c[k]) < 1e4;
+            if (!is) continue;
+            for (int k = 0; k < 3; k++) { o.lo.c[k] = any ? least(o.lo.c[k], p.c[k]) : p.c[k]; o.hi.c[k] = any ? most(o.hi.c[k], p.c[k]) : p.c[k]; }
+            any = true;
+        }
         if (BAD) return;
         if (file->kind != JSON_TEXT || !file->n) { star_fail(s, "art.photos.json does not say which file %q is: match it again", path); return; }
         o.has = true;

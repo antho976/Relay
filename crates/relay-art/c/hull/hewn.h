@@ -8,8 +8,8 @@
 #include "recipe/recipe.h"
 #include "solid/net.h"
 
-/// One picture as it is asked: a file's bytes; `says`: what the agent says of it (turn, tilt, lens, box, polygon), or NULL. `has`: the camera is known: `eye`, as RHewnView has it, but for its loops.
-typedef struct { const char *name, *path; const void *file; size_t n; const Json *says; bool has; RHewnView eye; } HewnPic;
+/// One picture as it is asked: a file's bytes; `says`: what the agent says of it (turn, tilt, lens, box, polygon), or NULL. `has`: the camera is known: `eye`, as RHewnView has it, but for its loops; `lo` to `hi` are the places of the thing that were named on it then, both the same where there are none.
+typedef struct { const char *name, *path; const void *file; size_t n; const Json *says; bool has; RHewnView eye; D3 lo, hi; } HewnPic;
 LIST(HewnPic, HewnPics);
 /// `size`: how wide (x), long (y) and high (z) it is, 0 where that is not said. `mirror`: 1 its left is its right, 0 it is not, -1 look. `round`: 0 cut square to 1 oval, below 0: as the pictures have
 /// it. `deep`: how deep it is where one picture does not tell, 0 for as deep as thick. `fine`: metres between points, 0 as suits it.

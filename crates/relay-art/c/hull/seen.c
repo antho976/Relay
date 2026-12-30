@@ -507,6 +507,26 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
     HewnLoose loose = {0};
     double many;
     Grid g = hewn_grid(&own, &h, coarse(&h), 160., threads, &loose);
+    // Between a few cameras aslant there is room before and behind the thing that all of them look through. It is where its named places are, and no further from them than its outlines ask for.
+    if (held && dlen(dsub(a->pics.p[0].hi, a->pics.p[0].lo)) > 0.) {
+        static const double PAST[] = {.02, .06, .12, .25};
+        RHewn less = h;
+        less.lo = a->pics.p[0].lo; less.hi = a->pics.p[0].hi;
+        for (size_t i = 1; i < n; i++) { const HewnPic *q = &a->pics.p[i]; if (dlen(dsub(q->hi, q->lo)) > 0.) for (int k = 0; k < 3; k++) { less.lo.c[k] = least(less.lo.c[k], q->lo.c[k]); less.hi.c[k] = most(less.hi.c[k], q->hi.c[k]); } }
+        const D3 lo = less.lo, hi = less.hi, all = dsub(hi, lo);
+        const double by = most(all.c[0], most(all.c[1], all.c[2]));
+        for (size_t t = 0; t < sizeof PAST / sizeof *PAST; t++) {
+            HewnLoose now = {0};
+            double asks = 0., had = 0.;
+            for (int k = 0; k < 3; k++) { less.lo.c[k] = most(h.lo.c[k], lo.c[k] - PAST[t] * by); less.hi.c[k] = least(h.hi.c[k], hi.c[k] + PAST[t] * by); }
+            if (hewn_wrong(&less)) continue;
+            const Grid tight = hewn_grid(&own, &less, coarse(&less), 160., threads, &now);
+            for (size_t i = 0; i < h.views.n; i++) { asks = most(asks, now.share[i]); had = most(had, loose.share[i]); }
+            if (asks > had + .02) continue;
+            h.lo = less.lo; h.hi = less.hi; g = tight; loose = now;
+            break;
+        }
+    }
     Box3 box = filled(&g, &many);
     // A way that no picture shows straight: how long it is there was only a bound, and where its middle is comes out now.
     bool open_[3] = {held, held, held};

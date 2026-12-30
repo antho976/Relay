@@ -259,6 +259,8 @@ static void places(void *of, size_t from, size_t to) {
             in_plate(&b->plate[v], px, q[v]);
             in = least(in, off_at(&b->plate[v], q[v]) * b->plate[v].by * metre[v]);
         }
+        // Nor past the box it is in, where no outline ends it.
+        for (int k = 0; k < 3; k++) in = least(in, (h->hi.c[k] - h->lo.c[k]) / 2. + 1.5 * b->cell - fabs(at.c[k] - (h->lo.c[k] + h->hi.c[k]) / 2.));
         AT(*b->d, i) = (float)in;
         AT(*b->g, i) = 1e9f; AT(*b->r, i) = (float)b->cell;
         if (in < -3. * b->cell) continue;
