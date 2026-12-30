@@ -116,6 +116,8 @@ static void places(Dyed *d) {
     const double each = a->area / (double)want;
     double left = .5;
     uint32_t seed = 7;
+    size_t asked = 0;
+    float most_ = 0.f;
     if (!(each > 0.)) return;
     for (size_t i = 0; i < a->n; i++) {
         const Tri3 p = dyed_tri(d->f, a->tris[i]);
@@ -130,6 +132,8 @@ static void places(Dyed *d) {
             float there = mat->color[3];
             if (a->maps[PROBE_COLOR]) { taps(a->maps[PROBE_COLOR], &d->line, u, true, c); for (int k = 0; k < 3; k++) x.light.c[k] *= c[k]; there *= c[3]; }
             for (int k = 0; k < 3; k++) x.light.c[k] *= (d->line.t[AT(d->f->color, v[0]).c[k]] + d->line.t[AT(d->f->color, v[1]).c[k]] + d->line.t[AT(d->f->color, v[2]).c[k]]) / 3.f;
+            asked++;
+            most_ = mostf(most_, there);
             if (mat->cut && there < .5f) continue;
             if (a->maps[PROBE_ROUGH]) { taps(a->maps[PROBE_ROUGH], &d->line, u, false, o); x.rough *= o[1]; x.metal *= o[2]; }
             if (a->maps[PROBE_DARK]) { taps(a->maps[PROBE_DARK], &d->line, u, false, o); x.shade = o[0]; }
@@ -139,6 +143,10 @@ static void places(Dyed *d) {
             PUSH(m, d->spots, x);
         }
     }
+    // Whatever the file cuts at, of what has no more than that nothing is drawn.
+    const ProbeSpots none = {0};
+    const Tri3s bare = {0};
+    if (mat->cut && asked >= 100 && most_ < .02f) dyed_tell(d, "cut_empty", SAY("%snothing of it is drawn: it is cut out by its alpha, and that is 0 all over it", a->of), a->maps[PROBE_COLOR] ? "alpha 255 in its colour picture where it is to be seen, or its UVs where the picture has something" : "an alpha of 1 in its colour, or no cut-out", none, NULL, bare);
 }
 
 void dyed_look(Mem *m, const DyedStuff *a, unsigned threads, DyedWhole *whole_, DyedNumbers *numbers, ProbeFinds *out) {

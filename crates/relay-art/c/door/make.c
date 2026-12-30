@@ -113,6 +113,26 @@ const char *door_fewer(Door *d) {
     return NULL;
 }
 
+static void sized(const Mesh *of, double *area, double *volume) {
+    *area = *volume = 0.;
+    for (size_t f = 0; f < faces_of(of); f++) { const uint32_t c = AT(of->from, f); const D3 a = wide(face_way(of, f)); *area += dlen(a); *volume += ddot(a, wide(AT(of->at, AT(of->corners, c)))); }
+}
+/// `m.cut(b)` that left m as it was: what was to be taken away does not reach it, and nothing else would tell.
+static void took_nothing(Door *d, const RShape *s, const Mesh *is) {
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    if (!d->in.n || s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MIX || !recipe_is(s->solid->mix.how, "cut")) return;
+    double area[2], volume[2];
+    const Mesh *was = &d->in.p[0].mesh;
+    sized(was, &area[0], &volume[0]);
+    sized(is, &area[1], &volume[1]);
+    if (fabs(area[1] - area[0]) > 1e-6 * area[0] || fabs(volume[1] - volume[0]) > 1e-6 * fabs(volume[0])) return;
+    Box3 a, b;
+    const char *where = "";
+    if (d->in.n == 2 && mesh_box(was, &a) && mesh_box(&d->in.p[1].mesh, &b)) where = make_say(d->m, ": it goes from (%.3g, %.3g, %.3g) to (%.3g, %.3g, %.3g) m, and what was to be taken from (%.3g, %.3g, %.3g) to (%.3g, %.3g, %.3g)",
+        (double)a.lo.c[0], (double)a.lo.c[1], (double)a.lo.c[2], (double)a.hi.c[0], (double)a.hi.c[1], (double)a.hi.c[2], (double)b.lo.c[0], (double)b.lo.c[1], (double)b.lo.c[2], (double)b.hi.c[0], (double)b.hi.c[1], (double)b.hi.c[2]);
+    door_note(d, "wrong", make_say(d->m, "cut: it took nothing, the mesh is as it was%s", where));
+}
+
 const char *door_make(Door *d) {
     Mem *m = d->m;
     Text line = {0};
@@ -175,6 +195,7 @@ const char *door_make(Door *d) {
             slot[k] = (uint32_t)s;
         }
         const Placing lies = {.xf = p->xf, .grain = p->grain, .uvscale = p->uvscale, .wear_all = p->wear_all, .box_uv = p->uv != UV_KEPT && !mesh_layer(one, "uv")};
+        took_nothing(d, &p->shape, one);
         solid_placed(m, one, &lies, "SM_Door", (uint32_t)i, slot[0], slot[1]);
         PUSH(m, made, one);
     }

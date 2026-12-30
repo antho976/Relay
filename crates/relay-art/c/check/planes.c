@@ -100,6 +100,8 @@ static bool facing(const void *of, uint32_t i) {
     const V3 a = r->at[e.v[0]], b = r->at[e.v[1]];
     return AT(*r->home, AT(*r->face, i)) == r->part && fabsf(dot(unit(sub(b, a)), r->along)) > .97f && dot(AT(*r->ways, AT(*r->face, i)), r->way) > .6f && dot(sub(lerp(a, b, .5f), r->at[r->own.v[0]]), r->out) > 0.f;
 }
+/// Of cards whose picture cuts their shape out (hair, fur, leaves): their own edges are no rim of anything, and they are shaded as what they stand on is.
+static bool of_card(const CheckSpoilt *w, uint32_t tri) { const uint32_t i = AT(w->f->parts, AT(w->home, tri)).mat; return i < w->f->mats.n && w->f->mats.p[i].cut; }
 static void cracks(CheckSpoilt *w) {
     Mem *m = w->m, own;
     const EdgeMap *e = &w->s->edges;
@@ -113,8 +115,10 @@ static void cracks(CheckSpoilt *w) {
     for (size_t i = 0; i < e->ends.n; i++) {
         if (edge_kind(e, s, i) != EDGE_OPEN) continue;
         const Edge x = e->ends.p[i];
+        const uint32_t side = AT(e->corner_face, AT(e->corners, AT(e->start, i)));
+        if (of_card(w, side)) continue;
         PUSH(&own, rim, x);
-        PUSH(&own, face, AT(e->corner_face, AT(e->corners, AT(e->start, i))));
+        PUSH(&own, face, side);
         PUSH(&own, thin, ((Tri3){{AT(s->at, x.v[0]), AT(s->at, x.v[1]), AT(s->at, x.v[1])}}));
     }
     const Bvh tree = bvh_new(&own, thin, w->threads);
@@ -249,7 +253,7 @@ static void smeared(CheckSpoilt *w) {
         const float turn = dot(n0, n1), long_ = len(sub(b, a));
         if (turn > .5f || turn < -.9f || long_ < least_) continue;
         const ProbePart *part = &AT(w->f->parts, AT(w->home, f[0]));
-        if (!part->has_way) continue;
+        if (!part->has_way || of_card(w, f[0])) continue;
         bool narrow = false;
         for (int k = 0; k < 2; k++) {
             const Tri3 c = tri_of(w, f[k]);

@@ -84,10 +84,10 @@ static float screen(float light) { return material_to_srgb(withinf(light, 0.f, 1
 /// One fault each, by its name; what it is told as; how near of where it is, 0 where it has no place.
 static const struct { const char *name, *check; float at[3], near; } FAULTS[] = {
     {"sound", NULL, {0.f, 0.f, 0.f}, 0.f}, {"black", "color_dark", {0.f, 0.f, .5f}, .5f}, {"white", "color_bright", {0.f, 0.f, .5f}, .5f}, {"white below", "color_bright", {0.f, 0.f, .1f}, .45f}, {"a dark slot", NULL, {0.f, 0.f, 0.f}, 0.f},
-    {"grey metal", "metal_dark", {0.f, 0.f, .5f}, .5f}, {"unsaid", "metal_unsaid", {0.f, 0.f, 0.f}, 0.f}, {"grey picture", "metal_copy", {0.f, 0.f, 0.f}, 0.f}, {"gold", "metal_named", {0.f, 0.f, 0.f}, 0.f}, {"gold paint", NULL, {0.f, 0.f, 0.f}, 0.f},
+    {"grey metal", "metal_dark", {0.f, 0.f, .5f}, .5f}, {"unsaid", "metal_unsaid", {0.f, 0.f, 0.f}, 0.f}, {"grey picture", "metal_copy", {0.f, 0.f, 0.f}, 0.f}, {"gold", "metal_named", {0.f, 0.f, 0.f}, 0.f}, {"gold paint", NULL, {0.f, 0.f, 0.f}, 0.f}, {"painted iron", NULL, {0.f, 0.f, 0.f}, 0.f}, {"bare iron", "metal_named", {0.f, 0.f, 0.f}, 0.f}, {"cut away", "cut_empty", {0.f, 0.f, 0.f}, 0.f}, {"cut in part", NULL, {0.f, 0.f, 0.f}, 0.f},
     {"colour there", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"height", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"grey", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"brightened", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"darkened", "normal_not", {0.f, 0.f, 0.f}, 0.f},
     {"of the model", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"green down", "normal_green", {0.f, 0.f, 0.f}, 0.f}, {"green down above", "normal_mixed", {0.f, 0.f, .8f}, .5f},
-    {"black beyond", "uv_bleed", {.3f, 0.f, .5f}, .5f}, {"blurred", "blurred", {-.2f, .2f, .5f}, .4f}, {"patches", "repeats", {0.f, 0.f, .5f}, .6f}, {"streaks", NULL, {0.f, 0.f, 0.f}, 0.f}, {"light", "light_painted", {0.f, 0.f, 0.f}, 0.f}, {"dust above", NULL, {0.f, 0.f, 0.f}, 0.f},
+    {"black beyond", "uv_bleed", {.3f, 0.f, .5f}, .5f}, {"blurred", "blurred", {-.2f, .2f, .5f}, .4f}, {"patches", "repeats", {0.f, 0.f, .5f}, .6f}, {"streaks", NULL, {0.f, 0.f, 0.f}, 0.f}, {"light", "light_painted", {0.f, 0.f, 0.f}, 0.f}, {"pale belly", NULL, {0.f, 0.f, 0.f}, 0.f}, {"dust above", NULL, {0.f, 0.f, 0.f}, 0.f},
     {"laid often", NULL, {0.f, 0.f, 0.f}, 0.f}, {"laid often, a blotch", "repeats", {0.f, 0.f, 0.f}, 0.f}, {"laid often, a chequer", NULL, {0.f, 0.f, 0.f}, 0.f}, {"laid often, torn", "tile_edge", {0.f, 0.f, 0.f}, 0.f},
 };
 static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
@@ -95,10 +95,15 @@ static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
     ProbeMat *mat = &f->mats.p[0];
     Rgba *c = l->px[PROBE_COLOR].p, *r = l->px[PROBE_ROUGH].p, *n = l->px[PROBE_NORMAL].p;
     uint32_t seed = 77;
+    static const float GOLD[3] = {1.55f, 1.9f, 1.8f}, IRON[3] = {1.22f, 1.65f, 2.2f};
     if (IS("grey metal")) { mat->metal = 1.f; for (size_t i = 0; i < W * W; i++) { r[i].c[2] = 255; for (int k = 0; k < 3; k++) c[i].c[k] = (uint8_t)(c[i].c[k] / 4); } }
     if (IS("unsaid")) { mat->plain_said = false; mat->metal = 1.f; l->maps[PROBE_ROUGH] = NULL; }
     if (IS("grey picture")) { mat->metal = 1.f; for (size_t i = 0; i < W * W; i++) r[i].c[0] = r[i].c[2] = r[i].c[1]; }
-    if (IS("gold")) mat->name = "Gold_01";
+    // As bright and as yellow as it is: what is brown is painted, whatever it is called.
+    if (IS("gold")) { mat->name = "Gold_01"; for (size_t i = 0; i < W * W; i++) for (int k = 0; k < 3; k++) c[i].c[k] = byte((float)c[i].c[k] * SPOT(GOLD, k)); }
+    if (IS("painted iron")) mat->name = "Iron";
+    if (IS("bare iron")) { mat->name = "Iron"; for (size_t i = 0; i < W * W; i++) for (int k = 0; k < 3; k++) c[i].c[k] = byte((float)c[i].c[k] * SPOT(IRON, k)); }
+    if (IS("cut away") || IS("cut in part")) { mat->cut = true; for (size_t i = 0; i < W * W; i++) if (IS("cut away") || i % W % 64 > 20) c[i].c[3] = 0; }
     if (IS("gold paint")) mat->name = "GoldPaint";
     if (IS("colour there")) l->maps[PROBE_NORMAL] = l->maps[PROBE_COLOR];
     // A patch of noise of 64 pixels, its own size put beside itself all over.
@@ -126,6 +131,7 @@ static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
         // Wood: long and thin, on a few lines darker.
         if (IS("streaks")) ALL(o * (1.f + .5f * patch[x % 64][x / 64] + .1f * patch[(x * 7 + y / 90) % 64][y / 90 % 64]))
         if (IS("light")) ALL(screen(lit(o / 255.f) * (.2f + .8f * mostf(dot(way, v3(.62f, .48f, .62f)), 0.f))))
+        if (IS("pale belly")) ALL(screen(lit(o / 255.f) * (.2f + .8f * mostf(dot(way, v3(0.f, -.45f, -.89f)), 0.f))))
         // Dust that lies on top is no light: another hue, and what is below is as it was.
         if (IS("dust above") && v < .2f) c[i] = (Rgba){{byte(200.f), byte(196.f), byte(188.f), 255}};
         if (IS("laid often, a blotch")) { const float X = (float)x - 200.f, Y = (float)y - 300.f; ALL(o * (1.f + .7f * expf(-(X * X + Y * Y) / 9000.f))) }

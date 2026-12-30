@@ -34,3 +34,5 @@ void dyed_again(Dyed *d);            // again.c
 typedef struct { const char *names; int metal; const char *says; } DyedReal;
 /// The one that a name means, if it means one alone and no other: "Wood_Oak", not "gold cloth". NULL.
 const DyedReal *dyed_named(const char *name);
+/// Whether so much light, by colour, is what that metal gives back where it is bare: iron that is green, brown or dark is painted, rusty or burnt, and no metal there by right.
+bool dyed_as_bare(const DyedReal *of, V3 light);

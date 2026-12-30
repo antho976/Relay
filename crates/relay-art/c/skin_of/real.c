@@ -87,6 +87,19 @@ const DyedReal *dyed_named(const char *name) {
     }
     return is;
 }
+bool dyed_as_bare(const DyedReal *of, V3 light) {
+    const char *p = strchr(of->says, '#');
+    unsigned hex = 0;
+    if (!of->metal || !p || sscanf(p, "#%6x", &hex) != 1) return false;
+    Linear line;
+    material_linear(&line);
+    const V3 own = v3(line.t[hex >> 16 & 255], line.t[hex >> 8 & 255], line.t[hex & 255]);
+    const float a = own.c[0] + own.c[1] + own.c[2], b = light.c[0] + light.c[1] + light.c[2];
+    float off = 0.f, grey = 0.f;
+    if (!(b > .5f * a) || b > 1.15f * a) return false;
+    for (int k = 0; k < 3; k++) { off += fabsf(own.c[k] / a - light.c[k] / b); grey += fabsf(own.c[k] / a - 1.f / 3.f); }
+    return off < (grey > .15f ? .3f : .08f);
+}
 const char *dyed_real(Mem *m, Text said) {
     const char *o = "", *missing = "", *names = "";
     bool shown[REALS] = {false};

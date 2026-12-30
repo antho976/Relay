@@ -41,9 +41,11 @@ void dyed_colours(Dyed *d) {
     const double each = a->area / (double)n, all = (double)n;
     Pile dark = {.last = PROBE_NONE}, bright = dark, dull = dark;
     Floats stone = {0}, iron = {0}, rough = {0};
+    V3 sum = v3(0.f, 0.f, 0.f);
     double metal = 0., g[3] = {0., 0., 0.}, off = 0.;
     for (size_t i = 0; i < n; i++) {
         const DyedSpot *s = &d->spots.p[i];
+        sum = add(sum, s->light);
         if (s->metal > .5f) { metal += 1.; PUSH(m, iron, s->seen); if (!mat->layered && s->metal > .8f && mostf(s->light.c[0], mostf(s->light.c[1], s->light.c[2])) < .06f) piled(d, &dull, s, each); }
         else { PUSH(m, stone, s->seen); if (s->seen < .0035f && !mat->layered) piled(d, &dark, s, each); else if (s->seen > .91f) piled(d, &bright, s, each); }
         PUSH(m, rough, s->rough);
@@ -76,7 +78,7 @@ void dyed_colours(Dyed *d) {
     else if (a->maps[PROBE_ROUGH] && mat->metal > .5f && spread > .02 && off / all < .004) dyed_tell(d, "metal_copy", SAY("%sits metal is its roughness over again, %.2f on average: blue and green of that picture are alike, as when a grey one is saved", a->of, metal > 0. ? g[0] / all : 0.), "roughness in green alone; blue 0, or 1 where bare metal is", none, NULL, bare);
     else if (a->mat->name && !mat->layered && (metal > .9 * all || metal < .02 * all) && whole_ < 33.) {
         const DyedReal *r = dyed_named(a->mat->name);
-        if (r && r->metal != (metal > .9 * all)) dyed_tell(d, "metal_named", SAY("%.*s by its name \"%.40s\", but %s", (int)strcspn(r->names, " "), r->names, a->mat->name, r->metal ? "no metal: its metal is 0" : "all metal: its metal is 1"), r->metal ? "metal 1 where it is bare" : "metal 0", none, NULL, bare);
+        if (r && r->metal != (metal > .9 * all) && (!r->metal || dyed_as_bare(r, mul(sum, (float)(1. / all))))) dyed_tell(d, "metal_named", SAY("%.*s by its name \"%.40s\", but %s", (int)strcspn(r->names, " "), r->names, a->mat->name, r->metal ? "no metal: its metal is 0" : "all metal: its metal is 1"), r->metal ? "metal 1 where it is bare" : "metal 0", none, NULL, bare);
     }
     if (!unsaid && SHOWN(dull, .3)) dyed_tell(d, "metal_dark", SAY("%s%s of it is metal that gives back %.2g %% of the light, %s: bare metals give 40 %% and more, iron 52 %%, titanium 40 %%. %s", a->of, dyed_share(m, (double)dull.n / all), dull.light / (double)dull.n * 100., dyed_hex(m, mean(&dull)), where(d, &dull)),
         "paint, rust, oxide and dirt are no metal: 0 there; or the metal's own colour", dull.at, "m2", dull.faces);

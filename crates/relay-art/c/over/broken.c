@@ -354,12 +354,14 @@ static bool strange(const Figure *f) { return !f->parts.n; }
 bool broken_thin(const Json *material) { return json_get(json_get(json_get(material, "extras"), "relay"), "tint")->kind == JSON_TRUE; }
 /// Drawn on both its sides. Of a thing without bones that is its maker's word that one may see into it: an engine shows a wall there and no hole.
 static bool two_sided(const Json *material) { return json_get(material, "doubleSided")->kind == JSON_TRUE; }
+/// Cards with a shape cut out of them, drawn on both sides: hair, fur, leaves, whatever they are called. Nobody looks into those, and each is by itself.
+static bool cards(const Json *material) { return two_sided(material) && json_is(json_get(material, "alphaMode"), "MASK"); }
 FileLook broken_look(Mem *m, const FileLook *of) {
-    static const char THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}", TWO[] = "{\"doubleSided\":true}"; FileLook o = {0}; bool any = false; Json thin, two; JsonWrong w;
+    static const char CARDS[] = "{\"doubleSided\":true,\"alphaMode\":\"MASK\"}", THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}", TWO[] = "{\"doubleSided\":true}"; FileLook o = {0}; bool any = false; Json thin, two, card; JsonWrong w;
     for (size_t i = 0; i < of->materials.n; i++) any |= broken_thin(&of->materials.p[i]) || two_sided(&of->materials.p[i]);
     if (!any) return o;
-    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w) || !json_read(m, TWO, sizeof TWO - 1, &two, &w)) give_up("a material that was written cannot be read");
-    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : two_sided(&of->materials.p[i]) ? two : (Json){0});
+    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w) || !json_read(m, TWO, sizeof TWO - 1, &two, &w) || !json_read(m, CARDS, sizeof CARDS - 1, &card, &w)) give_up("a material that was written cannot be read");
+    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : cards(&of->materials.p[i]) ? card : two_sided(&of->materials.p[i]) ? two : (Json){0});
     return o;
 }
 /// Marks the pieces that are sheets, by how long their rim is for what they cover (probe/form.c has the same measure), and are drawn from both sides.
@@ -480,10 +482,13 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     for (size_t s = 0; f->joints.n < 2 && s < f->look.materials.n; s++) if (two_sided(&f->look.materials.p[s])) for (size_t t = 0; t < n; t++) if (slots.p[t] == s) w.thin.p[w.piece.p[t]] = 1;
     // A fin, a wing, a leaf of a file: an open sheet in a material drawn on both sides. A sleeve or a boot has as open an end, and is no sheet: into that one sees.
     if (strange(f)) sheets(&w, at, slots);
-    // Within a lock of hair is hair.
+    // Within a lock of hair is hair, and what is cut out of cards is as hair is.
+    Flags card = {0};
+    ZEROES(m, card, n);
+    for (size_t s = 0; s < f->look.materials.n; s++) if (cards(&f->look.materials.p[s])) for (size_t t = 0; t < n; t++) card.p[w.piece.p[t]] |= slots.p[t] == s;
     Ids of = {0};
     ZEROES(m, of, n);
-    for (uint32_t t = 0; t < n; t++) if (w.piece.p[t] == t && hairy(broken_name(&w, t))) {
+    for (uint32_t t = 0; t < n; t++) if (w.piece.p[t] == t && (card.p[t] || hairy(broken_name(&w, t)))) {
         BrokenLock l = {.piece = t};
         for (int k = 0; k < 3; k++) PUSH(m, l.points, w.tris.p[t].v[k]);
         PUSH(m, w.locks, l);
@@ -491,6 +496,15 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
         w.thin.p[t] = 1;
     }
     for (size_t t = 0; w.locks.n && t < n; t++) { uint32_t i = of.p[w.piece.p[t]]; if (i) for (int k = 0; k < 3; k++) PUSH(m, w.locks.p[i - 1].points, w.tris.p[t].v[k]); }
+    // Two strips that lie edge on edge as they stand are no seam: they part when the skin under them bends, and no gap is there.
+    if (w.locks.n) {
+        Flags lock = {0};
+        ZEROES(m, lock, at.n);
+        for (size_t i = 0; i < w.locks.n; i++) for (size_t k = 0; k < w.locks.p[i].points.n; k++) AT(lock, w.locks.p[i].points.p[k]) = 1;
+        size_t kept = 0;
+        for (size_t i = 0; i < w.seams.n; i++) if (!AT(lock, w.seams.p[i].v[0][0]) || !AT(lock, w.seams.p[i].v[1][0])) w.seams.p[kept++] = w.seams.p[i];
+        w.seams.n = kept;
+    }
     for (size_t i = 0; i < w.locks.n; i++) w.locks.p[i].long_ = mostf(reach_of(w.locks.p[i].points, at), 1e-3f * w.k);
     return w;
 }

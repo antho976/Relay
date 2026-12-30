@@ -19,6 +19,7 @@ void check_doors(CheckSpoilt *w);        // doors.c: a hull that shuts a way thr
 void check_stuffs(CheckSpoilt *w);       // stuffs.c: materials that say what nobody means
 void check_points(CheckSpoilt *w);       // points.c: a point drawn out after its picture was laid
 void check_words(CheckSpoilt *w);        // words.c: letters that read back to front
+void check_buried(CheckSpoilt *w);       // buried.c: an eye that lies under the skin
 /// Where a point of the file lies on a picture, after what the file lays between them.
 V2 check_laid(const ProbeTex *t, V2 u);
 const Picture *check_picture(const CheckSpoilt *w, uint32_t image);      // NULL: there is none that can be read; good till the next is asked for

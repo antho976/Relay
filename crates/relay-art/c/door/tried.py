@@ -224,6 +224,21 @@ fur = egg_.strands("fur", length=.012, lie=np.tile([0, 1, .2], (len(egg_.v), 1))
 (egg_ + fur).write("furred.glb")
 said = [x for x in ra.ask("check", path="furred.glb")["shape"].get("findings", ()) if "Fur" in x]
 told("fur has the body's bones and check nothing against it", fur.bones is not None and not said and not fur.told.get("wrong"), f"{said} {fur.told}"[:600])
+# Nor when it moves, whatever its stuff is called: no wall and no seam of it is seen, and its strips have no rims that ought to meet.
+PARTS = np.array([(0, 0, .3, .08, .22, .09), (0, -.24, .4, .055, .08, .055), (0, -.2, .33, .05, .07, .07), (0, .3, .3, .035, .14, .035)] + [(x, y, .13, a, b, .14) for y, a, b in ((-.13, .022, .025), (.14, .025, .03)) for x in (.05, -.05)])
+def animal(p):
+    return np.minimum.reduce([(np.linalg.norm((p - q[:3]) / q[3:], axis=1) - 1) * q[3:].min() for q in PARTS])
+beast_ = ra.surface(animal, (-.12, -.36, -.03), (.12, .48, .5), .006, mat="Skin").fewer(tris=9000).unwrap(1024).rig()
+dice = np.random.default_rng(4)
+bend = np.zeros((31, len(beast_.bones), 3), np.float32)
+bend[:, 1:] = np.sin(np.linspace(0, 2 * np.pi, 31))[:, None, None] * dice.uniform(-14, 14, (1, len(beast_.bones) - 1, 3))
+said = []
+for name, long_, many_ in (("Fur", .02, 40000), ("Coat", .012, 16000)):
+    coat = beast_.strands("fur", name, length=np.where(beast_.v[:, 2] > .08, long_, long_ * .3), lie=np.tile([0, 1, -.2], (len(beast_.v), 1)), tris=many_)
+    (beast_ + coat).write("SK_coat.glb", clips={"Walk": {"turn": bend, "fps": 30, "loop": True}})
+    a = ra.ask("check", path="SK_coat.glb")
+    said += [x for p in (a, a["shape"], *a.get("clips", ())) for x in p.get("findings", ()) if name in str(x)]
+told("nor against a coat that moves", not said, str(said)[:400])
 
 # Drawn to the outline of a photograph whose camera match keeps.
 as_shown = ball(80, size=(.07, .05, .08))
@@ -326,6 +341,43 @@ long_ = {a["name"]: (round(max(near_["accessors"][x["input"]]["max"][0] for x in
 told("a round is closed and said to be one", long_ == {"Round": (20, True), "Closed": (20, True), "Once": (19, None), "Apart": (19, True)}, str(long_))
 moved = [abs(np.array(g["accessors"][g["meshes"][0]["primitives"][0].get("targets", [{"POSITION": 0}])[0]["POSITION"]]["max"])).max() for g in (near_, far_)]
 told("a far version has the face's shapes", far_["meshes"][0].get("extras", {}).get("targetNames") == ["grin"] and abs(moved[0] - .01) < 1e-4 and abs(moved[1] - .01) < 1e-4, f"{far_['meshes'][0].get('extras')} {moved}")
+
+# What check says reaches who asks, of a mesh with bones too; what is plain to see is told, and of sound work nothing.
+def said_of(m):
+    return str(m.check())
+def block(size, at, mat="Body", turn=0.):
+    m = ra.solid.box(size, bev=min(size) * .06)
+    c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    return ra.Mesh(m.v @ np.array([[1, 0, 0], [0, c, s], [0, -s, c]]) + at, m.f, mat=mat)
+def together(l):
+    return sum(l[1:], l[0])
+trunk = ball(20, (.06, .12, .06)).rig()
+lump = ball(12, (.03, .03, .03), (0, 0, .2)).hung(trunk)
+turned_ = trunk + lump
+turned_.f[len(trunk.f):] = turned_.f[len(trunk.f):, ::-1].copy()
+said = turned_.check()
+told("a piece inside out is told of with bones too, and first", said and said[0].startswith("ERROR inside_out"), str(said)[:300])
+for deep, name in ((.03, "an eye under its skin"), (.004, "an eye that is seen")):
+    said = said_of(together([ball(30, (.09, .1, .12), mat="Skin")] + [ball(16, (.012,) * 3, (x, -.092 + deep, .01), mat="Eye") for x in (-.035, .035)]))
+    told(name, ("buried: 2 eyes" in said) == (deep > .01), said[:300])
+cube = block((.2, .2, .2), (0, 0, .1))
+told("a cut beside it is told of", "took nothing" in str(cube.cut(block((.1, .1, .1), (.5, 0, .1))).told.get("wrong")))
+told("a cut through it is not", not cube.cut(block((.1, .1, .3), (.1, 0, .1))).told.get("wrong"))
+dice = np.random.default_rng(4)
+for up in (5, 0):
+    said = said_of(together([block((2, 2, .05), (0, 0, -.025), "Ground")] + [ball(6, (.02, .017, .012), (*dice.uniform(-.95, .95, 2), .008 + .06 * (i < up)), mat="Stone") for i in range(120)]))
+    told(f"{up} of 120 stones over the ground", ("in_air: 5 pieces" in said) if up else "in_air" not in said, said[:300])
+for seed in (3, 4, 6, 12):
+    dice = np.random.default_rng(seed)
+    wall = [block((.21, .1, .065), (i * .222 + .11 * (r % 2), dice.uniform(-.003, .003), .0325 + .077 * r + (0 if r else dice.uniform(0, .004))), "Brick", dice.normal(0, 1)) for r in range(5) for i in range(6)]
+    said = said_of(together(wall + [block((1.39, .085, .365), (.61, 0, .2025), "Mortar")]))
+    told("a brick wall stands", "foot" not in said and "tilted" not in said, said[:300])
+pot = ra.solid.lathe([(0, 0), (.08, 0), (.11, .16), (.1, .16), (.075, .02), (0, .02)], seg=48)
+said = said_of(together([ra.Mesh(pot.v, pot.f, mat="Clay"), ball(12, (.02, .02, .1), (0, 0, .12), mat="Stem"), block((.2, .16, .004), (.2, 0, .17), "Leaf"), block((.004, .16, .18), (.3, 0, .078), "Leaf")]))
+told("a leaf that hangs below its pot tilts nothing", "tilted" not in said, said[:300])
+stool = [block((1, .6, .04), (0, 0, .72))] + [block((.06, .06, .7 - low), (x * .42, y * .25, .35 + low / 2)) for x, y, low in ((-1, -1, 0), (1, -1, 0), (-1, 1, 0), (1, 1, .005))]
+said = said_of(together(stool))
+told("and a table with a short leg does not", "foot: " in said and "5 mm" in said, said[:300])
 
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
