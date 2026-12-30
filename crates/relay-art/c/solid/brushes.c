@@ -811,7 +811,8 @@ static void thin_now(Hand *h) {
 }
 /// Faces that came to look the other way than all round them: their points go where their neighbours are.
 static void righted(Hand *h) {
-    for (int go = 0; go < 24; go++) {
+    size_t least_ = SIZE_MAX;
+    for (int go = 0, vain = 0; go < 24; go++) {
         Mem m;
         mem_open(&m);
         const Keyeds e = edges_near(h, &m);
@@ -831,6 +832,10 @@ static void righted(Hand *h) {
             if (off < 2) continue;
             for (int k = 0; k < 3; k++) { const uint32_t s = h->slot.p[t.v[k]]; if (!h->open.p[s]) { bad.p[s] = 1; any = true; } }
         }
+        size_t many = 0;
+        for (size_t i = 0; i < bad.n; i++) many += bad.p[i];
+        // What will not come right is left, not gone over again and again.
+        if (many < least_) { least_ = many; vain = 0; } else if (++vain > 3) any = false;
         if (any) {
             const Rounds r = round_near(h, &m);
             V3s to = {0};
