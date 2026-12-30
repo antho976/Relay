@@ -448,6 +448,16 @@ static int read_(int n) {
         both[i] = pictured(dir, BOTH, "both", NULL);
     }
     if (both[0] == both[1]) SAY("the second recipe's tile is drawn as the first's\n");
+    // Stones of two colours in a tile: where the other is the first one again, they are as with one.
+    static const char STONES[] = "tex.tile(\"T_Slab\", tex.like(\"stone\"), metres = 1, size = 64)\nmaterial(\"Slab\", color = \"#5a4020\"%s)\na = Asset(\"SM_Slab\")\na.add(solid.box((.3, .3, .3), at=(0, 0, .15)), \"Slab\")\na.done()\n";
+    static const char ONE[] = "{\"path\":\"one.star\",\"of\":\"SM_Slab\",\"name\":\"stones\",\"size\":24,\"samples\":1}";
+    for (int i = 0; i < 2; i++) {
+        char r[320];
+        snprintf(r, sizeof r, STONES, i ? ", other = \"#5a4020\"" : "");
+        filed(dir, "one.star", r, strlen(r));
+        both[i] = pictured(dir, ONE, "stones", NULL);
+    }
+    if (both[0] != both[1]) SAY("the other of two colours is counted twice over a picture\n");
     folder(dir, true);
     printf("%d nodes, and models and tiles that were put for others\n", n);
     return 0;
