@@ -64,7 +64,7 @@ static void laid_often(Dyed *d) {
     const bool drawn = power[1] > .6 * power[0] || most(straight[0], straight[1]) > .7 * power[0] || strong[0] + strong[1] > .85 * power[0];
     // Whether its left goes on in its right and its top in its bottom, beside how it goes on elsewhere: from one pixel to the next, and from a few before to
     // a few behind, so that a line drawn along its rim, as of a floor's joints, is none.
-    #define PX(x, y) lab.p[(y) % p->high * p->wide + (x) % p->wide]
+    #define PX(x, y) lab.p[((y) < p->high ? (y) : (y) - p->high) * p->wide + ((x) < p->wide ? (x) : (x) - p->wide)]
     const size_t wide_[2] = {p->wide, p->high};
     double torn[2];
     for (int k = 0; k < 2; k++) {
@@ -74,13 +74,13 @@ static void laid_often(Dyed *d) {
         for (size_t at = 0; at < n; at += at ? 1 : 12) {
             if (at + 12 > n) break;
             double one = 0., four = 0.;
-            for (size_t t = 0; t < other; t += 1 + other / 512) {
+            for (size_t t = 0; t < other; t += 1 + other / 128) {
                 V3 before = v3(0.f, 0.f, 0.f), after = before;
                 for (size_t i = 0; i < 4; i++) { before = add(before, k ? PX(t, at + n - 8 + i) : PX(at + n - 8 + i, t)); after = add(after, k ? PX(t, at + 4 + i) : PX(at + 4 + i, t)); }
                 one += (double)len(sub(k ? PX(t, at) : PX(at, t), k ? PX(t, at + n - 1) : PX(at + n - 1, t)));
                 four += (double)len(sub(before, after)) / 4.;
             }
-            const double lines = (double)(1 + (other - 1) / (1 + other / 512));
+            const double lines = (double)(1 + (other - 1) / (1 + other / 128));
             if (!at) { is[0] = one / lines; is[1] = four / lines; } else { was[0] = most(was[0], one / lines); was[1] = most(was[1], four / lines); }
         }
         torn[k] = is[0] > .03 && is[1] > .025 ? least(is[0] / most(was[0], .004), 1.4 * is[1] / most(was[1], .004)) : 0.;

@@ -27,12 +27,19 @@ static Slopes smaller(Mem *m, const Slopes *s) {
     }
     return o;
 }
-static void count(Dyed *d, const Slopes *s, uint32_t size, Votes out[2], Bads *bad) {
-    const DyedStuff *a = d->a;
-    if (s->w < BLOCK + 2 || s->h < BLOCK + 2) return;
-    for (size_t by = 1; by + BLOCK < s->h; by += BLOCK) for (size_t bx = 1; bx + BLOCK < s->w; bx += BLOCK) {
+/// Of each square and side: how its two slopes go together, 2 where it does not know; and a place in it.
+typedef struct { float r[2]; uint32_t at[2][2]; } Square;
+LIST(Square, Squares);
+typedef struct { const DyedStuff *a; const Slopes *s; Squares all; size_t across; } Counting;
+static void squares(void *of, size_t from, size_t to) {
+    const Counting *w = of;
+    const DyedStuff *a = w->a;
+    const Slopes *s = w->s;
+    for (size_t b = from; b < to; b++) {
+        const size_t by = 1 + b / w->across * BLOCK, bx = 1 + b % w->across * BLOCK;
         double aa[2] = {0., 0.}, bb[2] = {0., 0.}, ab[2] = {0., 0.};
-        uint32_t n[2] = {0, 0}, at[2][2] = {{0, 0}, {0, 0}};
+        uint32_t n[2] = {0, 0};
+        Square o = {{2.f, 2.f}, {{0, 0}, {0, 0}}};
         for (size_t y = by; y < by + BLOCK; y++) for (size_t x = bx; x < bx + BLOCK; x++) {
             const size_t i = y * s->w + x;
             const uint32_t c = s->chart.p[i];
@@ -40,21 +47,33 @@ static void count(Dyed *d, const Slopes *s, uint32_t size, Votes out[2], Bads *b
             const double p = (double)(s->x.p[i + s->w] - s->x.p[i - s->w]), q = (double)(s->y.p[i + 1] - s->y.p[i - 1]);
             const bool side = !a->tiles && a->mirrored && c < a->charts && a->mirrored[c], back = a->turned && c < a->charts && a->turned[c] < 0.;
             aa[side] += p * p; bb[side] += q * q; ab[side] += back ? -p * q : p * q;
-            if (++n[side] == 40) { at[side][0] = (uint32_t)x; at[side][1] = (uint32_t)y; }
+            if (++n[side] == 40) { o.at[side][0] = (uint32_t)x; o.at[side][1] = (uint32_t)y; }
         }
         for (int k = 0; k < 2; k++) {
             if (n[k] < BLOCK * BLOCK / 4) continue;
             // One that leans only one way, a groove or an edge, knows nothing of the other.
             const double low = least(aa[k], bb[k]);
             if (low < 2e-4 * (double)n[k] || low < .1 * most(aa[k], bb[k])) continue;
-            const double r = ab[k] / sqrt(aa[k] * bb[k]);
-            out[k].n++;
-            out[k].wrong += r > .3;
-            out[k].right += r < -.3;
-            out[k].sure += r > .6;
-            out[k].sound += r < -.6;
-            if (r > .3) PUSH(d->m, *bad, ((Bad){at[k][0] * size, at[k][1] * size, BLOCK * size, (uint8_t)k}));
+            o.r[k] = (float)(ab[k] / sqrt(aa[k] * bb[k]));
         }
+        AT(w->all, b) = o;
+    }
+}
+static void count(Dyed *d, const Slopes *s, uint32_t size, Votes out[2], Bads *bad) {
+    if (s->w < BLOCK + 2 || s->h < BLOCK + 2) return;
+    Counting w = {.a = d->a, .s = s, .across = (s->w - 2) / BLOCK};
+    SIZED(d->m, w.all, w.across * ((s->h - 2) / BLOCK));
+    share(w.all.n, 64, d->threads, squares, &w);
+    for (size_t b = 0; b < w.all.n; b++) for (int k = 0; k < 2; k++) {
+        const Square *q = &w.all.p[b];
+        const float r = q->r[k];
+        if (r > 1.5f) continue;
+        out[k].n++;
+        out[k].wrong += r > .3f;
+        out[k].right += r < -.3f;
+        out[k].sure += r > .6f;
+        out[k].sound += r < -.6f;
+        if (r > .3f) PUSH(d->m, *bad, ((Bad){q->at[k][0] * size, q->at[k][1] * size, BLOCK * size, (uint8_t)k}));
     }
 }
 static bool leads(uint32_t a, uint32_t b, uint32_t n) { return a * 4 >= n && a >= 5 * b; }
@@ -116,6 +135,19 @@ static const char *no_relief(Dyed *d, const Picture *p, const DyedGrid *g, const
     return NULL;
 }
 
+typedef struct { const DyedStuff *a; const Picture *p; const DyedGrid *g; Slopes *s; } Leaning;
+static void leanings(void *of, size_t from, size_t to) {
+    const Leaning *l = of;
+    for (size_t y = from; y < to; y++) for (size_t x = 0; x < l->g->w; x++) {
+        const size_t i = y * l->g->w + x;
+        const Rgba c = dyed_px(l->p, l->g, x, y);
+        const float z = (float)c.c[2] / 127.5f - 1.f;
+        l->s->chart.p[i] = z < .15f ? PROBE_NONE : dyed_chart(l->a, l->g->own.p[i]);
+        l->s->x.p[i] = z < .15f ? 0.f : ((float)c.c[0] / 127.5f - 1.f) / z;
+        l->s->y.p[i] = z < .15f ? 0.f : ((float)c.c[1] / 127.5f - 1.f) / z;
+    }
+}
+
 void dyed_relief(Dyed *d) {
     Mem *m = d->m;
     const DyedStuff *a = d->a;
@@ -129,13 +161,8 @@ void dyed_relief(Dyed *d) {
     SIZED(m, s.x, g.w * g.h);
     SIZED(m, s.y, g.w * g.h);
     SIZED(m, s.chart, g.w * g.h);
-    for (size_t i = 0; i < g.own.n; i++) {
-        const Rgba c = dyed_px(p, &g, i % g.w, i / g.w);
-        const float z = (float)c.c[2] / 127.5f - 1.f;
-        s.chart.p[i] = z < .15f ? PROBE_NONE : dyed_chart(a, g.own.p[i]);
-        s.x.p[i] = z < .15f ? 0.f : ((float)c.c[0] / 127.5f - 1.f) / z;
-        s.y.p[i] = z < .15f ? 0.f : ((float)c.c[1] / 127.5f - 1.f) / z;
-    }
+    Leaning way = {a, p, &g, &s};
+    share(g.h, 32, d->threads, leanings, &way);
     Votes v[SIZES_][2] = {{{0}}};
     Bads bad[SIZES_] = {{0}};
     for (int k = 0; k < SIZES_; k++) {
