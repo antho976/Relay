@@ -61,10 +61,13 @@ void open_bounds(Mem *m, const Mesh *of, V3s *lo, V3s *hi);                     
 /// The pieces a kit of it has, by the names take() knows them by: the largest first in each of its materials.
 static Tree *opened(Duty *a, const char *rel, const char *n) {
     enum { TOLD = 80 };
-    Made made; Mem *m = a->m; size_t left = 0, told = 0; Words mats = {0}; MakeWrong wrong; Mesh mesh, *g = &mesh;
-    if (!one(a, rel, n, &made)) return NULL;
-    // As its parts are before their paint, for by their stuffs they are named.
-    if (!built_draft(a->tool, m, &made.r, a->root, duty_asset(made.r.recipe, n), 0, NULL, &mesh, &mats, &wrong)) { a->wrong = duty_told(m, rel, &wrong); return NULL; }
+    Made made; Mem *m = a->m; size_t left = 0, told = 0; Words mats = {0}; MakeWrong wrong; Mesh mesh; const Mesh *g = &mesh;
+    const BuiltOne *it = one(a, rel, n, &made);
+    if (!it) return NULL;
+    // As its parts are before their paint, for by their stuffs they are named. A file has no recipe behind it: it is what it is.
+    const RAssetRecipe *is = duty_asset(made.r.recipe, n);
+    if (!is) { g = &it->built->mesh; mats = it->built->mats; }
+    else if (!built_draft(a->tool, m, &made.r, a->root, is, 0, NULL, &mesh, &mats, &wrong)) { a->wrong = duty_told(m, rel, &wrong); return NULL; }
     const Layer *l = mesh_layer(g, "mat"); Tree *all = jot_object(m);
     for (size_t k = 0; k < mats.n; k++) {
         Flags of = {0}; V3s lo = {0}, hi = {0}; bool any = false;

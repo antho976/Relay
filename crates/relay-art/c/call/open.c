@@ -99,18 +99,20 @@ static bool counted(const struct CallApart *k, Text name, size_t *part, uint32_t
     return false;
 }
 static const char *const KIT_TAKE[] = {"what", "within", "at", "r"};
+/// A piece named twice goes once: it is counted, and one too many would be all there are.
+static void named(Star *s, Ids *of, uint32_t rank) { for (size_t i = 0; i < of->n; i++) if (of->p[i] == rank) return; ADD(*of, rank); }
 /// Out of the kit, as solids by their stuffs.
 static CallKit out_of(Star *s, CallKit *k, Bound *b) {
-    ROpenWhat w = meant(b, true); struct CallApart *a = k->apart; CallLots lots = {0}; const bool cut = w.within.n || (w.at.is && w.r > 0.); struct { Ids *p; size_t n, cap; } which = {0}; Flags some = {0};
+    ROpenWhat w = meant(b, true); struct CallApart *a = k->apart; CallLots lots = {0}; const bool cut = w.within.n || (w.at.is && w.r > 0.); struct { Ids *p; size_t n, cap; } which = {0}; Flags some = {0}, stuff = {0};
     if (BAD) return (CallKit){0};
-    SIZED(store(s)->m, which, a->parts.n); SIZED(store(s)->m, some, a->parts.n);
-    for (size_t i = 0; i < a->parts.n; i++) { which.p[i] = (Ids){0}; some.p[i] = !w.names.n && cut; }
+    SIZED(store(s)->m, which, a->parts.n); SIZED(store(s)->m, some, a->parts.n); SIZED(store(s)->m, stuff, a->parts.n);
+    for (size_t i = 0; i < a->parts.n; i++) { which.p[i] = (Ids){0}; some.p[i] = !w.names.n && cut; stuff.p[i] = 0; }
     for (size_t i = 0; i < w.names.n; i++) {
         const Text is = w.names.p[i]; bool found = false; size_t part; uint32_t rank;
-        for (size_t j = 0; j < a->pieces.n; j++) if (recipe_alike(a->pieces.p[j].name, is) && !a->pieces.p[j].gone) { ADD(AT(which, a->pieces.p[j].part), a->pieces.p[j].rank); some.p[a->pieces.p[j].part] = 1; found = true; }
+        for (size_t j = 0; j < a->pieces.n; j++) if (recipe_alike(a->pieces.p[j].name, is) && !a->pieces.p[j].gone) { named(s, &AT(which, a->pieces.p[j].part), a->pieces.p[j].rank); some.p[a->pieces.p[j].part] = 1; found = true; }
         // All of one stuff.
-        for (size_t j = 0; j < a->parts.n && !found; j++) for (size_t l = j; l < a->parts.n; l++) if (recipe_alike(a->parts.p[l].is.name, is)) { some.p[l] = 1; found = true; }
-        if (!found && counted(a, is, &part, &rank)) { ADD(AT(which, part), rank); some.p[part] = 1; found = true; }
+        for (size_t j = 0; j < a->parts.n && !found; j++) for (size_t l = j; l < a->parts.n; l++) if (recipe_alike(a->parts.p[l].is.name, is)) { some.p[l] = stuff.p[l] = 1; found = true; }
+        if (!found && counted(a, is, &part, &rank)) { named(s, &AT(which, part), rank); some.p[part] = 1; found = true; }
         if (found) continue;
         const Text all = some_names(s, a);
         if (all.n) star_fail(s, "take(): it has no piece %q; it has %t; pieces() says where each is", is, all); else star_fail(s, "take(): it has no piece %q; it is of %t", is, call_kit_names(s, k));
@@ -120,7 +122,7 @@ static CallKit out_of(Star *s, CallKit *k, Bound *b) {
         double far = HUGE_VAL, large = HUGE_VAL; const Loose *best = NULL; size_t blind = SIZE_MAX;
         for (size_t i = 0; i < a->pieces.n; i++) { const Loose *x = &a->pieces.p[i]; const double d = off(x, w.at.v), z = dlen(dsub(x->hi, x->lo)); if (!x->gone && (d < far - 1e-12 || (d <= far && z < large))) { far = d; large = z; best = x; } }
         for (size_t i = 0; i < a->parts.n; i++) if (a->parts.p[i].blind) blind = i;
-        if (best) { ADD(AT(which, best->part), best->rank); some.p[best->part] = 1; }
+        if (best) { named(s, &AT(which, best->part), best->rank); some.p[best->part] = 1; }
         else if (blind != SIZE_MAX) some.p[blind] = 1;
         else { star_fail(s, "take(): there is nothing left of it"); return (CallKit){0}; }
     }
@@ -128,6 +130,7 @@ static CallKit out_of(Star *s, CallKit *k, Bound *b) {
     for (size_t i = 0, n = a->parts.n; i < n; i++) {
         Whole *p = &AT(a->parts, i); Ids *of = &AT(which, i);
         if (!AT(some, i)) continue;
+        if (AT(stuff, i)) of->n = 0;                     // all of it: a piece of it named beside takes nothing off that
         const bool all = !of->n && !cut && !(w.at.is && p->blind);
         if (cut && !p->blind) {
             // Only of what comes into it.

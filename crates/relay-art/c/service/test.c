@@ -365,6 +365,8 @@ static void shared(int parts) {
     const Tree *a = adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"shared.glb\",\"q\":{\"at\":[0.2,0,0.2]}", NULL);
     const size_t most = mem_most() >> 20;
     if (jot_none(jot_get(a, "at"))) SAY("nothing is there: %.*s\n", TREE_T(jot_text(&m, a, false)));
+    // The pieces of a file, that has no recipe behind it.
+    adopting(v, &m, root, "\"op\":\"query\",\"recipe\":\"shared.glb\",\"q\":{\"open\":\"all\"}", NULL);
     if (most > 400) SAY("%zu kB of a file took %zu MB\n", out.n >> 10, most);
     service_close(v);
     walk(dir, true);
@@ -1770,19 +1772,23 @@ static void in_one(unsigned threads) {
 }
 static void kits(unsigned threads) {
     #define SET_ "k = world.pieces(\"Hab\", \"station\", texel=256, pieces=\"used\")\n"
-    static const char *const RECIPE[3] = {
+    #define TWO_ "k = world.kit({\"Wood\": solid.box((.2, .2, .2)).join(solid.box((.1, .1, .1), at=(1, 0, 0)))})\na = Asset(\"SM_Two\")\n"
+    static const char *const RECIPE[] = {
         SET_ "g = Asset(\"SM_Hab_Locker\")\ng.add(k.shape(\"Wall\"))\ng.box((.5, .3, .9), at=(2, -.2, 1.5), mat=\"HabSteel\")\ng.socket(\"Lamp\", (2, -.4, 2), rot=(0, 0, 90))\ng.done()\nk.own(\"Locker\", g)\nk.build([\"##\"], own={\"Locker\": [(0, 0, \"s\")]})\n",
         SET_ "g = Asset(\"SM_Hab_Slab\")\ng.box((3.9, .44, 4), at=(1.95, .22, 2), mat=\"HabHull\")\ng.done()\nk.own(\"Slab\", g, like=\"Wall\")\nk.build([\"##\"], own={\"Slab\": [(0, 0, \"s\")]})\n",
-        "a = Asset(\"SM_Box\")\na.box((1, 1, 1), mat=\"Steel\")\na.done()\n"};
+        "a = Asset(\"SM_Box\")\na.box((1, 1, 1), mat=\"Steel\")\na.done()\n",
+        // One piece named twice is one piece, and all of a stuff is all of it with one of its pieces named beside.
+        TWO_ "k.take([\"Wood_1\", \"Wood_1\"])\na.add(k)\na.done()\n", TWO_ "a.add(k.take([\"Wood\", \"Wood_1\"]), \"Wood\")\na.done()\n"};
     static const struct { int recipe; const char *ask, *has, *hasnt; } OF[] = {
         {0, "\"op\":\"query\",\"q\":{\"kit\":\"Hab\"}", "\"ok\":true", "\"wrong\""}, {1, "\"op\":\"query\",\"q\":{\"kit\":true}", "Slab", "\"placed\":{\"ok\":true"},
         {0, "\"op\":\"query\",\"q\":{\"kit\":\"Hub\"}", "is the name of one of its sets: Hab", NULL}, {2, "\"op\":\"query\",\"q\":{\"kit\":\"Hab\"}", "makes no set of pieces", NULL},
-        {0, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {2, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {0, "\"op\":\"export\",\"dir\":\"game\",\"assets\":[\"SM_Hab_Door\"]", "\"ok\":false", NULL}};
+        {0, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {2, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {0, "\"op\":\"export\",\"dir\":\"game\",\"assets\":[\"SM_Hab_Door\"]", "\"ok\":false", NULL},
+        {3, "\"op\":\"query\",\"q\":{\"bbox\":\"SM_Two\"}", "\"size\":[0.1,0.1,0.1]", NULL}, {4, "\"op\":\"query\",\"q\":{\"bbox\":\"SM_Two\"}", "\"size\":[1.15,0.2,0.2]", NULL}};
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
-    for (int i = 0; i < 3; i++) put(jot_fmt(&m, "%s/kit%d.star", root, i), RECIPE[i], strlen(RECIPE[i]));
+    for (int i = 0; i < (int)(sizeof RECIPE / sizeof *RECIPE); i++) put(jot_fmt(&m, "%s/kit%d.star", root, i), RECIPE[i], strlen(RECIPE[i]));
     Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 64 << 20});
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
         JsonWrong w;
