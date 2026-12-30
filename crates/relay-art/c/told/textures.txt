@@ -49,7 +49,8 @@ Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False
   plank gap -.002); mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was. level=.014: as even as what is
   14 mm round it, hollows filled: water, wax, thick varnish (with grain="none", rough=.05). multiply=True: color times what is there.
 Fields (numbers over the surface; + - * tex.min tex.max join them):
-  tex.noise(kind, size, rough=.5, warp=0, stretch=1, octaves, seed=1, share=.5, wide)  0 to 1; size: metres of its largest feature
+  tex.noise(kind, size, rough=.5, warp=0, stretch=1, along="down"|"along"|"round"|(x,y,z), octaves, seed=1, share=.5, wide)  0 to 1; size: metres of its largest
+    feature; stretch: times longer that way (along each part, round it); one number with no along= goes by the model's x
     smooth fbm ridge cells (dark in their middle) cracks (0 on a crack) spots grit crystals veins facets | fibres wood rings knots (along each part's
     grain) end (its sawn ends) | strokes (rubbed by hand) | scratches weave warp knit | leaves leaf (fallen)
     bricks (metres in from the joint; level rows; stretch = length, shift = row offset .5, -1 random) brick (a number for each)
@@ -66,7 +67,7 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   outside that box  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.line(points, "off"|"side"|"along", seen, both) metres from a line on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011, seen, both) its thread
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield
-    heart arrow chevron bolt, for shields and banners lion eagle stag wolf crown lily tower sword key hammer skull oak, or your own outline. It lies as the skin
+    heart arrow chevron bolt, for shields and banners lion eagle stag wolf crown lily tower sword key hammer skull oak, or your own outline, points from -1 to 1 of its size. at: a place, tex.round(angle, height), or a list. It lies as the skin
     there does; dir: the way it is pressed in, (0, 1, 0) onto a front, needed only where the skin at `at` looks, into the surface (the nearest where not said) elsewhere; metres: size (its width), ring (only a rim so wide), soft (its edge), deep (how far it reaches)
   tex.marks(at=[places] | along=line | on=field, shape="ring"|"scale"|"dot"|"cut" or as stamp, size=.003 or (long, wide), dir, turn, every, rows, wide (its groove),
     gap (degrees open), soft, uneven=.3, seed, what="cut"|"in"|"rim"|"each"): punched scales, chisel cuts, pits, by the thousand
@@ -78,6 +79,7 @@ tex.picture("art/in/poster.png", at=(0, -.05, 1.2), size=.6, up, dir, deep, roug
 tex.hologram("#4fd8ff", line=.012, edge=.002, faint=.2, seed)  a material: light with nothing behind it, lines across it so far apart, its edges
     brighter, faint between; cells=.15 in place of line=: a shield's net. On a Figure: tex.hologram(..).add(tex.layer(alpha=1)), sheer all over
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
+Paint that peels, rust, streaks and runs: tex.coat, tex.margin, tex.runs, tex.round: art_spec("coats").
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5, seen, both): a sewn seam. Points 2 to 5 cm apart.
 tex.own("w/paint.npz", color="w/c.png", rough, metal, height, mask, deep=.001, what): layers from pictures your own code painted (deep: black to
   white of height=). First art_query(recipe, {"texels": "SM_X"}): position, normal, part, material under every pixel in w/texels.npz.

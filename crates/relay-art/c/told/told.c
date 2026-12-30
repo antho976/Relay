@@ -66,6 +66,9 @@ static const char checks_[] = {
 static const char textures_[] = {
 #embed "textures.txt"
 };
+static const char coats_[] = {
+#embed "coats.txt"
+};
 static const char cloth_[] = {
 #embed "cloth.txt"
 };
@@ -213,6 +216,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"moving", {moving_, sizeof moving_}}, {"move", {moving_, sizeof moving_}}, {"climbing", {moving_, sizeof moving_}}, {"swimming", {moving_, sizeof moving_}}, {"flying", {moving_, sizeof moving_}}, {"stairs", {moving_, sizeof moving_}},
     {"checks", {checks_, sizeof checks_}},
     {"textures", {textures_, sizeof textures_}},
+    {"coats", {coats_, sizeof coats_}}, {"coat", {coats_, sizeof coats_}}, {"paint", {coats_, sizeof coats_}}, {"painted", {coats_, sizeof coats_}}, {"rust", {coats_, sizeof coats_}}, {"rusty", {coats_, sizeof coats_}}, {"rusted", {coats_, sizeof coats_}}, {"peeling", {coats_, sizeof coats_}}, {"peeled", {coats_, sizeof coats_}}, {"flaking", {coats_, sizeof coats_}}, {"chipped", {coats_, sizeof coats_}}, {"chips", {coats_, sizeof coats_}}, {"streaks", {coats_, sizeof coats_}}, {"streak", {coats_, sizeof coats_}}, {"runs", {coats_, sizeof coats_}}, {"stains", {coats_, sizeof coats_}}, {"enamel", {coats_, sizeof coats_}}, {"worn paint", {coats_, sizeof coats_}}, {"weathered", {coats_, sizeof coats_}},
     {"cloth", {cloth_, sizeof cloth_}},
     {"sewing", {sewing_, sizeof sewing_}}, {"dressmaking", {sewing_, sizeof sewing_}}, {"pleats", {sewing_, sizeof sewing_}}, {"ruffles", {sewing_, sizeof sewing_}},
     {"physics", {physics_, sizeof physics_}},
