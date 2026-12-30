@@ -55,6 +55,7 @@ V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads);
 const char *door_far(Door *d);              // model.c
 const char *door_collide(Door *d);
 const char *door_bones(Door *d);            // bones.c
+const char *door_hung(Door *d);             // hung.c: where on the first mesh the second hangs
 const char *door_heap(Door *d);             // heap.c
 const char *door_shown(Door *d);
 const char *door_broken(Door *d);           // breaks.c

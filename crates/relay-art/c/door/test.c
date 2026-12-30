@@ -91,6 +91,18 @@ static size_t sound(const Done *o, const char *req) {
     for (size_t i = 0; i < v->rows * 3; i++) if (!isfinite(p[i])) SAY("%s: a point is no number", req);
     return f->rows;
 }
+/// Each point of what hangs has a place on the body, all of one ball the same where it goes as one.
+static void held(const Done *o, const char *req, size_t points, bool whole) {
+    const ImportArray *t = got(o, "tri"), *s = got(o, "share");
+    size_t other = 0;
+    if (t->rows != points || s->rows != points) SAY("%s: %zu places for %zu points", req, t->rows, points);
+    for (size_t i = 0; i < points; i++) {
+        const double sum = import_at(s, i, 0, 0) + import_at(s, i, 0, 1) + import_at(s, i, 0, 2);
+        if (!(fabs(sum - 1.) < 1e-5)) SAY("%s: point %zu has %g of its place", req, i, sum);
+        other += import_at(t, i, 0, 0) != import_at(t, 0, 0, 0);
+    }
+    if (whole ? other != 0 : other < points / 4) SAY("%s: %zu of %zu points elsewhere than the first", req, other, points);
+}
 typedef struct { const char *req; size_t files; const char *gives[4]; size_t least_, most_; } Asked;
 static const Asked JOBS[] = {
     {"{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\", \"whence\": true}", 2, {"v", "from", "pfrom", "pshare"}, 200, 1500},
@@ -109,6 +121,8 @@ static const Asked JOBS[] = {
     {"{\"do\": \"heap\", \"n\": [30], \"sizes\": [[0.1, 0.4]], \"at\": [[0.1, 0.05, null, 0.2, 1.0]], \"core\": true, \"stuff\": \"brick\", \"mats\": [\"A\"]}", 1, {"of", "at", "turn", "seen"}, 0, 0},
     {"{\"do\": \"heap\", \"sizes\": [[1, 1]], \"core\": false}", 1, {"of", "at", "turn", "size"}, 0, 0},
     {"{\"do\": \"shown\"}", 2, {"shown"}, 0, 0},
+    {"{\"do\": \"hung\"}", 2, {"tri", "share", "far"}, 0, 0},
+    {"{\"do\": \"hung\", \"whole\": true, \"strips\": true}", 2, {"tri", "share", "far"}, 0, 0},
     {"{\"do\": \"broken\", \"stuff\": \"brick\", \"along\": [[0.05, 0, -1], [0, 0, 1]], \"bite\": 0.15, \"brick\": [[0.1, 0.05, 0.03]], \"joint\": 0.004, \"slot\": 1}", 1, {"v", "each", "fell", "lump"}, 300, 60000},
     {"{\"do\": \"broken\", \"stuff\": \"stone\", \"at\": [[0, -0.3, 0]], \"bite\": 0.3, \"slot\": 1}", 1, {"v", "each", "fell", "mat"}, 300, 120000},
     {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]]}", 1, {"v", "each", "fell", "mat"}, 300, 60000},
@@ -139,6 +153,7 @@ static void jobs(unsigned most_) {
             if (o.why) SAY("%s: %s", JOBS[i].req, o.why);
             for (size_t k = 0; k < 4 && JOBS[i].gives[k]; k++) if (!got(&o, JOBS[i].gives[k])) SAY("%s: no `%s` came back", JOBS[i].req, JOBS[i].gives[k]);
             if (JOBS[i].least_) { const size_t n = sound(&o, JOBS[i].req); if (n < JOBS[i].least_ || n > JOBS[i].most_) SAY("%s: %zu triangles", JOBS[i].req, n); }
+            if (strstr(JOBS[i].req, "hung")) held(&o, JOBS[i].req, b.v.n, strstr(JOBS[i].req, "whole"));
             if (was.n && (was.n != o.out.n || memcmp(was.p, o.out.p, was.n))) SAY("%s: another answer on %u threads", JOBS[i].req, threads);
             if (!was.n) bytes_put(&keep, &was, o.out.p, o.out.n);
             mem_close(&m);

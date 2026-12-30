@@ -8,10 +8,9 @@ low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["no
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look("3/4", near=[0, 0, 1])   # seconds
 ```
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height face mat mask
-What is wrong is printed, and in low.told["wrong"]
+What is wrong is printed, and in low.told
 A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)
-Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .retopo(6000) .weather("stone") ..; colours, mats and bones stay with
-  their places. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
+Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .weather("stone") ..; colours, mats and bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
   mat= names what comes of it. A function of a share of the way (how thick a tube is) goes over, others as words: ra.said("lambda u, v: (u, v, 0)")
   Arrays for a call that reads a .npz: skin=ra.npz(v=m.v, f=m.f, length=numbers_by_point)
 A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m, "thigh_l": m2, "ear_l": m3})  one closed skin, each joint round by how thick
@@ -21,11 +20,12 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
   o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share and mixed are the skin's: ask them before fewer(), cut(), unwrap()
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with its looks
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
-m + card: laid together as they are, open sheets too, where join wants closed ones
+m + card: together as they are, open sheets too; join wants closed ones
 m.fewer(tris=) keeps uv, tiled too; keep=8 where, 1 elsewhere, a number a point or triangle: so many times the triangles there  m.unwrap(size, dense=finer_by_triangle)
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
-m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wide=, tris=)  hair, feathers, grass on it, with looks: add it. m.settled(on=[body], pin=) as cloth
+m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wide=, tris=)  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
+  b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; strands do by themselves
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
-ra.ask("render", path="SM_Bell.glb", light="product")  any other call, "match" for the camera of a photo; ra.picture(path) a picture as an array
+ra.ask("render", path="SM_Bell.glb", light="product")  any call, "match" for the camera of a photo; ra.picture(path) a picture as an array

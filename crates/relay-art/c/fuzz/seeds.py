@@ -648,6 +648,7 @@ elif of == "door":
     said = lambda k, a, b=b"": put(bytes([k, len(a) % 256, len(a) // 256]) + a + b)
     for k in (0, 3, 4, 5, 6, 7): said(k, one)
     for k in (1, 2): said(k, one, two); said(k, npz(zipfile.ZIP_STORED, **box))
+    for k in (16, 17): said(k, one, two)
     said(8, npz(zipfile.ZIP_STORED, **{k: box[k] for k in ("v", "f", "uv", "mat")}), pics); said(9, one, bones)
     for f in sorted(files("tests/png/*.png"))[:4]:
         b = read(f)

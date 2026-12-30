@@ -419,8 +419,11 @@ class Mesh:
         if not isinstance(other, Mesh):
             return NotImplemented
         two = [self.right(), other.right()]
-        if any(m.bones is not None for m in two):
-            raise Wrong("one of them has bones: lay them together first, then rig()")
+        boned = [m for m in two if m.bones is not None]
+        if len(boned) == 1:
+            raise Wrong("one of them has bones and the other has none", "body + other.hung(body): its loose pieces each go with the skin under them; whole=False for clothes")
+        if boned and boned[0].bones.names != boned[1].bones.names:
+            raise Wrong("each of them has other bones", "one.hung(other) gives it those of the other")
         names = list(dict.fromkeys(self.mats + other.mats))
         o = Mesh(np.concatenate([m.v for m in two]), np.concatenate([two[0].f.astype(np.int64), two[1].f.astype(np.int64) + len(self.v)]),
                  mat=np.concatenate([np.array([names.index(x) for x in m.mats])[m.mat] for m in two]), mats=names)
@@ -430,7 +433,22 @@ class Mesh:
             o.n = np.concatenate([(m if m.n is not None else m.normals()).n for m in two])
         if any(m.c is not None for m in two):
             o.c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in two])
+        if boned:
+            wide = max(np.shape(m.weights)[1] for m in two)
+            o.bones = self.bones
+            o.joints, o.weights = (np.concatenate([np.pad(np.asarray(x), ((0, 0), (0, wide - np.shape(x)[1]))) for x in y]) for y in ([m.joints for m in two], [m.weights for m in two]))
         o.looks = {**other.looks, **self.looks}
+        return o
+
+    def hung(self, on, whole=True, _strips=False):
+        """A copy with the bones of `on`, a body that has some: each loose piece goes as one with the skin nearest to it (eyes, buckles, hair); whole=False: each
+        point with the skin nearest to it (clothes)."""
+        if on.bones is None:
+            raise Wrong("hung(on=) is a mesh with bones, and this one has none", "body = body.rig() or .hold(bones) first")
+        g = _job("hung", [on._arrays(), self._arrays()], whole=bool(whole), strips=_strips)["arrays"]
+        c = np.asarray(on.f)[g["tri"].reshape(-1)]
+        o = self.copy(bones=on.bones)
+        o.joints, o.weights = _most(np.asarray(on.joints)[c].reshape(len(c), -1), (np.asarray(on.weights)[c] * g["share"][..., None]).reshape(len(c), -1))
         return o
 
     def _arrays(self, *also):
@@ -479,14 +497,7 @@ class Mesh:
             j[:], w[:] = np.asarray(one.joints)[k].reshape(-1, 12), (np.asarray(one.weights)[k] * share[..., None]).reshape(-1, 12)
             if not own.all():
                 raise Wrong("a mesh with bones was joined with one that has none", "put them together first, then ask for bones")
-            for a in range(12):
-                for b in range(a):
-                    same = (j[:, a] == j[:, b]) & (w[:, b] > 0)
-                    w[same, b] += w[same, a]
-                    w[same, a] = 0
-            best = np.argsort(-w, 1)[:, :4]
-            self.joints, self.weights = np.take_along_axis(j, best, 1), np.take_along_axis(w, best, 1)
-            self.weights /= np.maximum(self.weights.sum(1, keepdims=True), 1e-9)
+            self.joints, self.weights = _most(j, w)
             self.bones = one.bones
 
     def carried(self, x):
@@ -588,7 +599,8 @@ class Mesh:
         clump= curl= stiff= wide= root= tip=; what else comb() takes goes along: tris= how=."""
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == len(self.v) and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
-        return self.comb(kind, mat=mat, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
+        o = self.comb(kind, mat=mat, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
+        return o if self.bones is None else o.hung(self, _strips=True)
 
     def painted(self, mats, size=1024, high=None, **options):
         """A copy with looks, painted by what the program knows of stuffs: {"Oak": ra.tex.like("oak", wear=.4)}, or your own layers of ra.tex; the form of `high` in
@@ -800,6 +812,19 @@ def one_skin(parts, r=None, joints=None, fold=0, detail=.4):
     if all(m.bones is not None and m.bones.names == held[0].bones.names for m in held) and held[0].bones is not None:
         o._hung(held[0].bones, {k: _dense(m.joints, m.weights, len(m.bones)) for k, m in zip(names, held)}, 1)
     return o
+
+
+def _most(j, w):
+    """Of many bones a point, some of them named twice, the four that hold it most."""
+    j, w = j.copy(), w.copy()
+    for a in range(j.shape[1]):
+        for b in range(a):
+            same = (j[:, a] == j[:, b]) & (w[:, b] > 0)
+            w[same, b] += w[same, a]
+            w[same, a] = 0
+    best = np.argsort(-w, 1)[:, :4]
+    j, w = np.take_along_axis(j, best, 1), np.take_along_axis(w, best, 1)
+    return j, w / np.maximum(w.sum(1, keepdims=True), 1e-9)
 
 
 def _dense(j, w, bones):
