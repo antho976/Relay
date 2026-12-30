@@ -2,8 +2,6 @@
 // borders between its parts. One change after another, always the one after which most of what was off is gone.
 #include "beside/in.h"
 #include "review/aim.h"
-#include <stdio.h>
-#include <stdlib.h>
 
 enum { N = 7, SHOTS = 6, CHANGES = 6, D = N * SHOTS + CHANGES + 1, LONG_SIDE = 620, TRIED = 40 };
 static float sq(float x) { return x * x; }
@@ -358,7 +356,6 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
             const V2 mid = {{(float)(at_ % w) + 0.5f + 0.5f * way.c[0], (float)(at_ / w) + 0.5f + 0.5f * way.c[1]}};
             float off;
             const bool found_ = border(g, mid, way, a, other, &off);
-            if (rows && getenv("INNER_DUMP")) { FILE *f = fopen(getenv("INNER_DUMP"), "a"); fprintf(f, "%.1f %.1f %.2f %.2f %d %d %.1f %d\n", (double)mid.c[0], (double)mid.c[1], (double)way.c[0], (double)way.c[1], (int)a, (int)other, found_ ? (double)off : 99., told_apart(g, a, other)); fclose(f); }
             if (!found_) continue;
             r.r = -off;
             r.dead = false;
@@ -452,12 +449,6 @@ static double downhill(Mem *own, const Case *c, State *s, float loose, int steps
         for (size_t k = 0; k < s->n; k++) { const float by = withinf((float)x[N * c->n + k], -0.25f, 0.25f), lone = s->what[k].kind == SIDE_MOVED ? c->o->reach : 1.f; sound &= isfinite(by); to.by[k] = withinf(s->by[k] + by * (lone < 1.f ? 1.f : lone), -0.6f * lone, 1.2f * lone); }
         if (!sound) break;
         Off_ now = look(own, c, &to, loose, true);
-        if (getenv("JUMP_DUMP") && now.cost > 1.6 * is.cost && steps > 20 && s->n == 1) {
-            FILE *f = fopen(getenv("JUMP_DUMP"), "a");
-            for (int q = 0; q < 2; q++) { const Off_ *l = q ? &now : &is; fprintf(f, "Q %d %d %.4f\n", (int)s->what[0].kind, q, l->cost); for (size_t i = 0; i < l->rows.n; i++) { const Row *r = &l->rows.p[i]; const double v = (double)(r->w * r->r * r->r); if (v > 0.001) fprintf(f, "%c %.4f r %.1f w %.5f at %.3f %.3f %.3f\n", r->dead ? 'd' : r->inner ? 'i' : 'o', v, (double)r->r, (double)r->w, (double)r->at.c[0], (double)r->at.c[1], (double)r->at.c[2]); } }
-            fclose(f);
-        }
-        if (getenv("LM_DUMP") && steps > 20 && s->n) { FILE *f = fopen(getenv("LM_DUMP"), "a"); fprintf(f, "%d/%d kind %d thing %u damp %.5f cost %.4f -> %.4f by %.4f -> %.4f cam %.1f %.1f %.2f\n", i, steps, s->what[0].kind, s->what[0].thing, damp, is.cost, now.cost, (double)s->by[0], (double)to.by[0], (double)to.aim[0].turn, (double)to.aim[0].tilt, (double)to.aim[0].deep); fclose(f); }
         if (now.cost < is.cost) {
             const bool done = now.cost > is.cost * (steps > 9 ? 0.9996 : 0.997);
             *s = to;
@@ -549,7 +540,6 @@ static size_t tried(Mem *own, const Case *c, const State *s, const BesideChanges
 #define WORTH(t) ((t)->cost * (double)AT(*all, (t)->of).price * (1. + 1.5 * most(fabs((double)(t)->to.by[s->n]) / (AT(*all, (t)->of).kind == SIDE_MOVED ? 2. * (double)c->o->reach : 1.) - 0.33, 0.)))
         for (size_t i = 1; i < n; i++) { const Tried x = out[i]; size_t j = i; for (; j && WORTH(&x) < WORTH(&out[j - 1]); j--) out[j] = out[j - 1]; out[j] = x; }
 #undef WORTH
-        if (getenv("TRIED_DUMP")) { FILE *f = fopen(getenv("TRIED_DUMP"), "a"); for (size_t i = 0; i < n; i++) { const BesideChange *w = &AT(*all, out[i].of); BesideFault x = {0}; const V3 ri = v3(1.f, 0.f, 0.f); beside_say(own, c->o, w, out[i].to.by[s->n], &ri, 2.f * c->o->reach, &x); float g0 = 0.f; for (size_t q = 0; q < few->n; q++) if (few->p[q].of == out[i].of) g0 = few->p[q].by; fprintf(f, "round %zu stage %d cost %.3f by0 %.3f cam %.0f %.0f | %s\n", s->n, k, out[i].cost, (double)g0, (double)out[i].to.aim[0].turn, (double)out[i].to.aim[0].tilt, x.text); } fclose(f); }
     }
     return n;
 }
@@ -587,7 +577,6 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
     SIZED(&own, on, mask.n);
     for (size_t i = 0; i < on.n; i++) on.p[i] = mask.p[i].c[0] >= 128;
     g.goal = photo_edge(m, &on, g.w, g.h, threads);
-    if (getenv("BESIDE_DUMP")) { FILE *f = fopen(getenv("BESIDE_DUMP"), "w"); fprintf(f, "P3\n%zu %zu\n255\n", g.w, g.h); for (size_t i = 0; i < on.n; i++) { const Rgba c = px.p[i]; const bool e = AT(on, i) && (i % g.w == 0 || !on.p[i - 1] || (i + 1 < on.n && !on.p[i + 1]) || i < g.w || !on.p[i - g.w] || (i + g.w < on.n && !on.p[i + g.w])); if (e) fprintf(f, "255 0 0\n"); else fprintf(f, "%d %d %d\n", c.c[0], c.c[1], c.c[2]); } fclose(f); }
     SIZED(m, g.lab, px.n);
     subject_labs(px.p, px.n, threads, g.lab.p);
     SIZED(m, g.sharp, g.goal.line.n);
@@ -726,7 +715,6 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
         // By a lens that somebody has.
         for (size_t i = 1; i < all.n; i++) all.p[i].aim.deep = withinf(all.p[i].aim.deep, 0.05f, 0.45f);
     }
-    if (getenv("BESIDE_CAM")) { AimCam a = is->cam.aim; float x[3] = {0.f}; char *e = getenv("BESIDE_CAM"); for (int i = 0; i < 3; i++) x[i] = strtof(e, &e); a.turn = x[0]; a.tilt = x[1]; a.deep = x[2]; a.roll = 0.f; all.n = 0; PUSH(own, all, ((Stand){a, 0., true})); }
     share(all.n, 1, threads, stand_some, &(Standing){o, g, all.p});
     // Another has to be plainly better than the one that was found.
     all.p[0].cost *= 0.85;
@@ -773,36 +761,19 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
         tones(&c, &s, g, &out.seen);
         const Off_ l = look(&step, &c, &s, CLOSE_LOOSE, true);
         cost = l.cost;
-        if (getenv("BESIDE_LOUD")) {
-            double in = 0., out_ = 0., dead = 0.; int ni = 0, nb = 0;
-            for (size_t i = 0; i < l.rows.n; i++) { const Row *r = &l.rows.p[i]; if (r->dead) continue; const double x = (double)(r->w * r->r * r->r); if (r->inner) { in += x; ni++; nb += fabsf(r->r) > 3.f; } else out_ += x; }
-            dead = l.cost - in - out_;
-            FILE *f = fopen(getenv("BESIDE_LOUD"), "a"); fprintf(f, "%d . cost %.3f outline %.3f inner %.3f (%d, far %d) none %.3f cam %.1f %.1f %.1f %.2f\n", round_, cost, out_, in, ni, nb, dead, (double)s.aim[0].turn, (double)s.aim[0].tilt, (double)s.aim[0].roll, (double)s.aim[0].deep); fclose(f);
-        }
         const Guesses few = likely(&step, &c, &s, &all, rides, &l.rows);
         Tried *best = mem_grow(&step, NULL, &(size_t){0}, TRIED, sizeof *best);
         const size_t n_ = tried(&step, &c, &s, &all, rides, &few, threads, best);
         bool on = n_ > 0;
-        FILE *loud = getenv("BESIDE_LOUD") ? fopen(getenv("BESIDE_LOUD"), "a") : NULL;
-        for (size_t i = 0; i < n_ && (!i || loud); i++) {
-            const BesideChange *w = &all.p[best[i].of];
+        if (on) {
+            const BesideChange *w = &all.p[best->of];
             float k, px;
-            const float was = off_there(&c, &s, w, &rides[best[i].of], &k, &px), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k, &px);
-            if (!i) on = enough(o, w, best->to.by[s.n], best->cost, cost, was, is) && k > 8.f && px * fabsf(best->to.by[s.n]) > 1.6f;
-            if (loud) { BesideFault f = {0}; beside_say(&step, o, w, best[i].to.by[s.n], out.right, 2.f * o->reach, &f); fprintf(loud, "%d%s [%.0f %.0f %.2f] cost %.3f -> %.3f there %.2f -> %.2f (%.0f) off %.4f | %s\n", round_, on && !i ? "*" : " ", (double)s.aim[0].turn, (double)s.aim[0].tilt, (double)s.aim[0].deep, cost, best[i].cost, (double)was, (double)is, (double)k, (double)best[i].off, f.text); }
+            const float was = off_there(&c, &s, w, &rides[best->of], &k, &px), is = off_there(&c, &best->to, w, &rides[best->of], &k, &px);
+            on = enough(o, w, best->to.by[s.n], best->cost, cost, was, is) && k > 8.f && px * fabsf(best->to.by[s.n]) > 1.6f;
         }
-        if (loud) fclose(loud);
         if (on) { s = best->to; cost = best->cost; off = best->off; }
         mem_close(&step);
         if (!on) break;
-    }
-    if (getenv("NOISE_DUMP")) for (int q = 0; q < 10; q++) {
-        State t = s; t.aim[0].turn += 0.02f * (float)q;
-        Mem x; mem_open(&x);
-        const Off_ l = look(&x, &c, &t, CLOSE_LOOSE, true);
-        FILE *f = fopen(getenv("NOISE_DUMP"), "a"); fprintf(f, "Q %zu %d %.4f\n", s.n, q, l.cost);
-        for (size_t i = 0; i < l.rows.n; i++) { const Row *r = &l.rows.p[i]; const double v = (double)(r->w * r->r * r->r); if (v > 0.002) fprintf(f, "%c %.4f r %.1f w %.5f at %.3f %.3f %.3f\n", r->dead ? 'd' : r->inner ? 'i' : 'o', v, (double)r->r, (double)r->w, (double)r->at.c[0], (double)r->at.c[1], (double)r->at.c[2]); }
-        fclose(f); mem_close(&x);
     }
     // Each asked once more whether it is needed, now that all are there.
     if (s.n) cost = downhill(&own, &c, &s, CLOSE_LOOSE, 24, &off);

@@ -668,6 +668,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     for (size_t i = 0; i < paint.off.n; i++) PUSH(m, parts, paint.off.p[i]);
     if (paint.guess) PUSH(m, guess, paint.guess);
     for (size_t i = 0; i < form.either.n; i++) PUSH(m, guess, form.either.p[i]);
+    if (form.all.n && form.unseen.n) PUSH(m, guess, SAY("not in the picture, so nothing is said of it: %s%s%s%s", form.unseen.p[0], form.unseen.n > 1 ? ", " : "", form.unseen.n > 1 ? form.unseen.p[1] : "", form.unseen.n > 2 ? " and more" : ""));
     set_all(m, said, "differs", &parts);
     set_all(m, said, "guess", &guess);
     if (lines.n) set_all(m, said, "outline", &lines);

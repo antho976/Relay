@@ -175,7 +175,6 @@ const char *beside_length(Mem *m, float side, float x) {
 }
 /// Which way on the picture, or up and down: `d` is where it has to go, so it is too far the other way.
 static const char *too(V3 d, V3 right) { return fabsf(d.c[2]) > 0.7f * len(d) ? (d.c[2] > 0.f ? "low" : "high") : dot(d, right) > 0.f ? "far left in the photo" : "far right in the photo"; }
-static const char *to_(V3 d, V3 right) { return fabsf(d.c[2]) > 0.7f * len(d) ? (d.c[2] > 0.f ? "up" : "down") : dot(d, right) > 0.f ? "right in the photo" : "left in the photo"; }
 void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, const V3 *right, float side, BesideFault *out) {
     const BesideThing *t = &AT(o->things, c->thing);
     const BesidePiece *p = &AT(o->pieces, AT(t->of, 0));
@@ -249,7 +248,6 @@ void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
         KEY("bow");
         out->by = by;
         TEXT("%s: %s is %s too %s; bend it", name, c->knot ? ask_say(m, "%s %s", its, c->knot == 1 ? (up ? "top" : "far end") : up ? "foot" : "near end") : ask_say(m, "%s middle", its), beside_length(m, side, by * 2.f * p->half[0]), too(mul(c->way, by), *right));
-        (void)to_;
         return;
     }
     }
