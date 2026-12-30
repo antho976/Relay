@@ -1,0 +1,18 @@
+// What a stranger would find wrong with a model at first sight, measured on what is seen of it: bare flats, one blotch over all, the same line on every
+// edge, bodies that only enter each other, one shape or picture twice, corners on round things, edges cut to nothing, a picture that takes no
+// notice of the form, colours too dark or all one. The three worst, each with its place, its number and a close picture; nothing where nothing is.
+// It informs and refuses nothing.
+#pragma once
+#include "review/model.h"
+
+enum { GLANCE_VIEWS = 10, GLANCE_SIDE = 320, GLANCE_KINDS = 10 };
+/// What it looks for. A kind's word is what an answer calls it (`glance_words`).
+typedef enum { GLANCE_BLANK, GLANCE_BLOTCH, GLANCE_WEAR, GLANCE_ENTERS, GLANCE_TWINS, GLANCE_CORNERS, GLANCE_SHARP, GLANCE_FORM, GLANCE_DARK, GLANCE_EVEN } GlanceKind;
+extern const char *const glance_words[GLANCE_KINDS];
+/// What was measured of a kind, whether it is a fault or not: `is` of `most`, above which it is told; `what`: of what the number is.
+typedef struct { float is, most; const char *what; } GlanceNumber;
+
+/// All that is found, the worst first (`worth` 1 and over: told), and what was measured of each kind.
+Faults glance_look(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbers[GLANCE_KINDS]);
+/// The answer, and its sheet of close pictures in the folder. `numbers`: tells what was measured too.
+Doc *glance_call(Mem *m, Star *s, const char *root, const char *rel, const BodyOf *b, bool numbers, bool inline_, unsigned threads);
