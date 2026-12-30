@@ -4,7 +4,7 @@
 /// What each call reads beside what its tool says of it.
 static const struct { const char *op, *more[5]; } MORE[] = {
     {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh"}}, {"export", {"force"}},
-    {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}}, {"look", {"inline", "stages"}},
+    {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"ready", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}}, {"look", {"inline", "stages"}},
 };
 /// What another call has, or another word for it: what to do instead.
 static const char *const INSTEAD[][3] = {
@@ -27,7 +27,7 @@ static const char *const INSTEAD[][3] = {
 static const char *const SAME[][3] = {
     {"view", "yaw", "turn"}, {"view", "azimuth", "turn"}, {"view", "pitch", "tilt"}, {"view", "elevation", "tilt"}, {"view", "name", "asset"},
     {"look", "name", "near"}, {"look", "part", "near"}, {"look", "views", "from"}, {"look", "at", "near"}, {"look", "reference", "photo"},
-    {"render", "recipe", "path"}, {"render", "asset", "of"}, {"render", "figure", "of"}, {"film", "recipe", "path"}, {"film", "asset", "figure"}, {"rig", "recipe", "path"}, {"rig", "asset", "figure"}, {"convert", "recipe", "path"},
+    {"render", "recipe", "path"}, {"render", "asset", "of"}, {"render", "figure", "of"}, {"film", "recipe", "path"}, {"film", "asset", "figure"}, {"rig", "recipe", "path"}, {"rig", "asset", "figure"}, {"convert", "recipe", "path"}, {"ready", "one_material", "one"}, {"ready", "collide", "collision"}, {"ready", "lightmap", "light"},
     {"review", "recipe", "path"}, {"build", "path", "recipe"}, {"query", "path", "recipe"}, {"where", "path", "recipe"}, {"export", "path", "recipe"},
 };
 const Tree *duty_meant(Mem *m, const Tree *req, const char *op) {

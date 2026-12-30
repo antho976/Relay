@@ -198,6 +198,9 @@ static const char far_[] = {
 static const char effects_[] = {
 #embed "effects.txt"
 };
+static const char ready_[] = {
+#embed "ready.txt"
+};
 static const char small_[] = {
 #embed "small.txt"
 };
@@ -295,6 +298,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"sets", {sets_, sizeof sets_}}, {"set", {sets_, sizeof sets_}}, {"icons", {sets_, sizeof sets_}}, {"icon", {sets_, sizeof sets_}}, {"sprites", {sets_, sizeof sets_}}, {"sprite", {sets_, sizeof sets_}}, {"tiles", {sets_, sizeof sets_}}, {"portraits", {sets_, sizeof sets_}}, {"cards", {sets_, sizeof sets_}}, {"doll", {sets_, sizeof sets_}}, {"map", {sets_, sizeof sets_}}, {"pixel", {sets_, sizeof sets_}},
     {"perf", {perf_, sizeof perf_}},
     {"small", {small_, sizeof small_}},
+    {"ready", {ready_, sizeof ready_}}, {"collision", {ready_, sizeof ready_}},
 };
 static char small(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 static bool letter(char c) { c = small(c); return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }

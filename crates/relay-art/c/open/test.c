@@ -13,6 +13,8 @@
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float some(uint32_t *s) { return (float)(next(s) % 65536) / 65535.f; }
+/// Three, one after another: as arguments of one call each compiler draws them in its own order.
+static V3 some3(uint32_t *s) { V3 o; for (int k = 0; k < 3; k++) o.c[k] = some(s); return o; }
 static double volume(const Mesh *g) { double v = 0.; for (size_t t = 0; t < faces_of(g); t++) { const Tri3 x = open_tri(g, t); v += (double)dot(x.p[0], cross(x.p[1], x.p[2])) / 6.; } return v; }
 static double area(const Mesh *g) { double a = 0.; for (size_t t = 0; t < faces_of(g); t++) a += (double)len(open_face(g, t)) / 2.; return a; }
 
@@ -176,18 +178,18 @@ static void broken(size_t times) {
             else if (kind == 1) v[1] = v[0];                                                                          // of no size
             else if (kind == 2) { const uint32_t *o = &f.mesh.corners.p[next(&s) % faces * 3]; for (int j = 0; j < 3; j++) v[j] = o[j]; }       // there twice
             else if (kind == 3) { const uint32_t o = v[1]; v[1] = v[2]; v[2] = o; }                                  // looks in
-            else if (kind == 4) f.mesh.at.p[next(&s) % f.mesh.at.n] = v3(some(&s) * 40.f - 20.f, some(&s) * 40.f - 20.f, some(&s));      // far out, further than a mark tells
+            else if (kind == 4) { const size_t at = next(&s) % f.mesh.at.n; const V3 o = some3(&s); f.mesh.at.p[at] = v3(o.c[0] * 40.f - 20.f, o.c[1] * 40.f - 20.f, o.c[2]); }      // far out, further than a mark tells
         }
         for (size_t t = 0; t < faces; t++) PUSH(&m, keep, kind != 5 || next(&s) % 5 != 0);                             // holes
         if (kind == 5) { const Mesh g = mesh_keep(&m, &f.mesh, keep); Hangs held = {0}; for (size_t v = 0; v < g.at.n; v++) PUSH(&m, held, ((Hang){{{(uint16_t)(next(&s) % 3), 1.f}}})); f.mesh = g; f.skin = held; f.morphs = (Morphs){0}; }
         const uint32_t way = next(&s) % 4;
         if (way < 2) PUSH(&m, w.names, way ? "top" : "Horn");
-        if (way == 2) { w.boxed = true; w.box = (Box3){v3(-.3f, -.3f, some(&s)), v3(.3f, some(&s) - .5f, 1.f + some(&s))}; }
-        if (way == 3) { w.round = true; w.at = v3(some(&s) * .2f, 0.f, some(&s) * 1.5f); w.r = some(&s) * .3f + .01f; }
+        if (way == 2) { w.boxed = true; const V3 o = some3(&s); w.box = (Box3){v3(-.3f, -.3f, o.c[0]), v3(.3f, o.c[1] - .5f, 1.f + o.c[2])}; }
+        if (way == 3) { w.round = true; const V3 o = some3(&s); w.at = v3(o.c[0] * .2f, 0.f, o.c[1] * 1.5f); w.r = o.c[2] * .3f + .01f; }
         const OpenMarks marks = open_marks("test", i);
         if ((why = open_split(&m, &f, &w, 1, &in))) { if (!*why) SAY("refused without a reason\n"); refused++; mem_close(&m); continue; }
         sound(&f, "broken, cut");
-        const Mesh part = open_part(&m, &f, in, &marks); const Xf by = {{{1.f, 0.f, 0.f, some(&s) * .3f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, some(&s) * -.5f}}};
+        const Mesh part = open_part(&m, &f, in, &marks); const V3 by_ = some3(&s); const Xf by = {{{1.f, 0.f, 0.f, by_.c[0] * .3f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, by_.c[1] * -.5f}}};
         if ((why = open_back(&m, &part, &f, &marks, next(&s) % 2 ? &by : NULL, NULL, 0, 0.f, 1, &back))) { if (!*why) SAY("refused without a reason\n"); refused++; }
         else {
             Ids from = {0};

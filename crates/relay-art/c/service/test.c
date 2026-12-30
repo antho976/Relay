@@ -1705,7 +1705,12 @@ static void smalls(unsigned threads) {
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"pictures\":\"bc7\"", "etc1s", "no.ktx2", 0},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.obj\"", "an .obj for a .glb's faces", "no.obj", 0},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"fine\":0", "1 to 100", "no.ktx2", 0},
+        {"\"op\":\"ready\",\"path\":\"box.obj\",\"out\":\"r/SM_Box.glb\",\"height\":2,\"sockets\":{\"Top\":[0,0,1]}", NULL, "r/SM_Box.glb", 20000},
+        {"\"op\":\"ready\",\"path\":\"box.obj\",\"out\":\"no.glb\",\"kind\":\"tiny\"", "\"hero\"", "no.glb", 0},
+        {"\"op\":\"ready\",\"path\":\"box.obj\",\"out\":\"box.obj.glb\",\"each\":true", "a folder", "box.obj.glb", 0},
+        {"\"op\":\"ready\",\"path\":\"pot.star\"", "is a recipe", "no.glb", 0},
     };
+    static const char BOX[] = "o Box\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
     JsonWrong w;
@@ -1719,6 +1724,7 @@ static void smalls(unsigned threads) {
     Wrong no;
     if (!png_write(&m, &(PngAsk){.wide = 32, .high = 32, .kind = PNG_RGB, .bits = 8}, px, sizeof px, &png, &no)) SAY("%s\n", no.why);
     put(fmt3(&m, root, "T_A_N.png"), png.p, png.n);
+    put(fmt3(&m, root, "box.obj"), BOX, sizeof BOX - 1);
     for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
         const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", ASK[i].req, root)), &w), -1);
         const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
