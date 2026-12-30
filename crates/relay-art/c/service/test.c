@@ -717,7 +717,8 @@ static int until(Mem *m, int fd, const char *id, Text *last) {
             const Text t = {(const char *)b.p + from, (size_t)(end - b.p) - from};
             from += t.n + 1;
             n++;
-            if (jot_find(t, id) != SIZE_MAX) { *last = t; return n; }
+            *last = t;
+            if (jot_find(t, id) != SIZE_MAX) return n;
             continue;
         }
         uint8_t *to = bytes_more(m, &b, 4096);
@@ -1374,7 +1375,9 @@ static void follows(int many) {
             }
             const Text q = jot_t(jot_fmt(&own, "{\"op\":\"build\",\"recipe\":\"crate.star\",\"root\":\"%s\",\"id\":\"n%d\"}\n", root, k));
             const bool taken = send(fd, q.p, q.n, MSG_NOSIGNAL) == (ssize_t)q.n;
-            if (taken && until(&own, fd, jot_fmt(&own, "\"n%d\"", k), &last) != 1) SAY("it took an ask and did not answer it\n");
+            last = jot_t("nothing");
+            const int which = taken ? until(&own, fd, jot_fmt(&own, "\"n%d\"", k), &last) : 1;
+            if (which != 1) SAY("it took ask %d of round %d after %.1f s and did not answer it: %s, last came %.*s\n", k, round_, service_clock() - begun, which < 0 ? "the line was closed" : jot_fmt(&own, "%d answers", which), TREE_T(last));
             mem_close(&own);
             answered += taken;
             if (!taken) { new_ = true; break; }
