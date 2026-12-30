@@ -81,6 +81,7 @@ static Guised by_itself(Mem *m, const Guised *was) {
     for (size_t i = 0; i < was->worn.n; i++) PUSH(m, o.worn, was->worn.p[i]);
     return o;
 }
+static Why thin_whole(void *of, Mem *m, const Mesh *mesh, size_t tris, Mesh *out) { (void)of; return solid_fewer(m, mesh, tris, 0.f, out); }
 Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *painted, const RStuffs *worn, unsigned threads, MakeLooked *out) {
     const GuiseHelp help = {&make_stuffs, guise_tint};
     const GuiseIs is = guise_is(a->look);
@@ -96,7 +97,7 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
     const Green green = t && t->green == RGREEN_GODOT ? GREEN_GODOT : GREEN_UNREAL;
     out->painted = o.sheets.n > 0;
     if (out->painted) out->maps = maps_of(m, &o.sheets, maps && maps->material ? maps : NULL, green, OUT_BOTH);
-    // Farther away: made anew where that is a form of its own, else thinned; and past the first without the line round it.
+    // Farther away: made anew where that is a form of its own, else thinned, with every kind of its parts still there; and past the first without the line round it.
     float share_[4]; bool again;
     const size_t n = guise_shares(is, faces_of(&o.mesh), share_, &again);
     size_t last = faces_of(&o.mesh);
@@ -106,7 +107,8 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
         else {
             const size_t many = (size_t)((float)faces_of(&o.mesh) * SPOT(share_, i));
             Mesh less;
-            if (solid_fewer(m, &o.mesh, many > 4 ? many : 4, 0.f, &less)) break;
+            bool fair;
+            if (solid_sparser(m, &o.mesh, many > 4 ? many : 4, thin_whole, NULL, make_kinds(m, a, &o.mesh), &fair, &less)) break;
             far.mesh = less;
         }
         if (last * 4 < faces_of(&far.mesh) * 5) continue;
