@@ -68,8 +68,34 @@ def _line(ask, again):
 
 
 def ask(op, **options):
-    """Any call of the program (view, check, query, rig, film, render, build ..), its options as they are there; the answer as a dict."""
-    o = {"op": op, "root": os.path.abspath(root or "."), **{k.rstrip("_"): _plain(v) for k, v in options.items()}}
+    """Any call of the program (view, check, query, rig, film, render, build ..), its options as they are there; the answer as a dict. Where it takes a file, a Mesh or
+    ra.npz(..) goes too; the arrays of an .npz it then answers with are under "arrays"."""
+    files = []
+
+    def file(x):
+        if isinstance(x, (Mesh, npz)):
+            files.append(_path(".npz"))
+            np.savez(_real(files[-1]), **(x._arrays() if isinstance(x, Mesh) else x.arrays))
+            return files[-1]
+        return [file(y) for y in x] if isinstance(x, (list, tuple)) else x
+    options = {k: file(v) for k, v in options.items()}
+    try:
+        a = _asked({"op": op, "root": os.path.abspath(root or "."), **{k.rstrip("_"): _plain(v) for k, v in options.items()}})
+        if files and str(a.get("out", "")).endswith(".npz"):
+            with np.load(_real(a["out"])) as z:
+                a["arrays"] = {k: z[k] for k in z.files}
+            files += [a["out"]] if a["out"] != options.get("out") else []
+        return a
+    except Wrong as e:
+        why = e.why
+        for i, f in enumerate(files):
+            why = why.replace(f, "the mesh" if len(files) == 1 else f"mesh {i} of the ask")
+        raise Wrong(why, e.fix) from None
+    finally:
+        _gone(files)
+
+
+def _asked(o):
     try:
         a = _line(o, False)
     except (ConnectionError, FileNotFoundError):        # it rested, or a new one took its place
@@ -444,6 +470,15 @@ class Mesh:
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
 
     # ---- jobs of its own
+    def settled(self, on=(), **options):
+        """This mesh as cloth, fallen on meshes: the same points in the same order. Arrays by point (pin= numbers of points; slack stiff weight press packed) and
+        fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong."""
+        by = {k: np.asarray(v) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords")}
+        a = ask("settle", path=npz(**self._arrays(), **by), on=list(on), **{k: v for k, v in options.items() if k not in by})
+        o = self.copy(v=a["arrays"]["v"], n=None)
+        o.told = {k: a[k] for k in ("wrong", "s") if k in a}
+        return o
+
     def unwrap(self, size=1024, margin=None, dense=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer."""
         a = self._arrays()
