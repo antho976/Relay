@@ -169,3 +169,35 @@ def photograph(tool, root, name, view=None, tag=""):
     (turn, tilt, lens), light, ground = VIEWS[name]; turn, tilt, lens = view or (turn, tilt, lens); write(f"{root}/{name}.glb", made(name, {}))
     r = ask(tool, root, "render", f"{name}.glb", json.dumps({"camera": {"turn": turn, "tilt": tilt, "lens": lens, "fill": .8}, "light": light, "floor": ground, "size": [720, 560], "samples": 24, "noise": .1, "out": out})); assert os.path.exists(f"{root}/{out}"), r
     return out
+
+# ---- is it found
+SMALL = r"low|short|narrow|thin|small|little|left|anticlockwise|less"
+def right_way(text, kind, sign):
+    """Whether it says the part is off that way: `sign` 1 the model has more than the photograph."""
+    word = r"tall|high|long|large|wide|thick|far|deep" if sign > 0 else r"short|low|narrow|thin|small|little|shallow"
+    return bool(re.search(word, text)) or bool(re.search(r"turned|bend|middle|end is|foot|top", text) and re.search(kind, text + " bent turn lean bow curve"))
+def trial(tool, root, name, change, tag, colour=None):
+    f = f"{name}_{tag}.glb"; write(f"{root}/{f}", made(name, change), colour)
+    os.makedirs(f"{root}/k/{name}_{tag}", exist_ok=True)
+    return ask(tool, root, "match", f, json.dumps({"reference": {"path": f"photo/{name}.png", "camera": f"{name}_{tag}"}}))
+def lines(a): return a.get("differs", [])
+def run(tool, root, names, kinds, jobs):
+    todo = []
+    for n in names:
+        photograph(tool, root, n)
+        if "right" in kinds: todo.append((n, {}, "right", None, None))
+        if "one" in kinds: todo += [(n, w[0], f"one{i}", w, None) for i, w in enumerate(WRONG[n])]
+        if "colour" in kinds and n in PAINT: todo.append((n, {}, "paint", PAINT[n], {PAINT[n][0]: PAINT[n][1]}))
+    with ThreadPoolExecutor(jobs) as pool: got = list(pool.map(lambda t: trial(tool, root, t[0], t[1], t[2], t[4]), todo))
+    sums = {}
+    for (n, change, tag, want, _), a in zip(todo, got):
+        said = lines(a); kind = re.sub(r"\d", "", tag); s = sums.setdefault(kind, dict(asked=0, found=0, first=0, besides=0, open=0, off=[])); s["asked"] += 1; how = ""
+        if a.get("undecided"): s["open"] += 1; how = "undecided "
+        if kind == "one":
+            hit = [i for i, t in enumerate(said) if re.search(want[1], t) and right_way(t, want[2], want[3])]; s["found"] += bool(hit); s["first"] += hit[:1] == [0]; s["besides"] += len(said) - len(hit[:1]); how += "FOUND" if hit else "missed"
+        else: s["besides"] += len(said); how += "quiet" if not said else "SAID"
+        print(f"{n:8} {str(change):22} {how:10}", " | ".join(said) or a.get("error", ""), flush=True)
+    print(json.dumps({k: {x: y for x, y in v.items() if x != "off"} for k, v in sums.items()}))
+if __name__ == "__main__":
+    opts = dict(a.split("=") for a in sys.argv[3:] if "=" in a); names = [a for a in sys.argv[3:] if "=" not in a] or list(VIEWS); root = os.path.abspath(sys.argv[2]); os.makedirs(root + "/photo", exist_ok=True)
+    run(os.path.abspath(sys.argv[1]), root, names, opts.get("KINDS", "right,one").split(","), int(opts.get("JOBS", 3)))
