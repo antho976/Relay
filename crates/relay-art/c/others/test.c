@@ -2,6 +2,7 @@
 // file refused with a reason that names it; a game's .glb made whole for any program; and all of it with bytes wrong.
 //   test forms          the box as .obj, .ply and .stl of every kind
 //   test refused        files that cannot be, and what is said of them
+//   test beside         what lies beside an .obj is read once, however often it is named; a `Tr` with no number says nothing
 //   test abroad         names, hulls, wear, pictures that lie beside, eight bones a point, ink, coats, cards: what is left of them and what is not
 //   test colors         colours at the points of a file from elsewhere are its colours, and of one of ours are not
 //   test fbx            a picture inside an .fbx is worn, one that lies elsewhere is asked for
@@ -10,6 +11,7 @@
 //   test race <n>       n threads at once
 // run: forms
 // run: refused
+// run: beside
 // run: abroad
 // run: colors
 // run: fbx
@@ -135,6 +137,31 @@ static void forms(void) {
     }
     hold(!brought_is("a.glb") && !brought_is("obj") && brought_is("x/y.OBJ"), "names", "one is taken for another");
 }
+static const char *counting(void *of, Mem *m, const char *name, Bytes *out) {
+    ++*(size_t *)of;
+    if (!strcmp(name, "many.mtl")) { static const char M[] = "newmtl A\nTr\nmap_Kd wall.tga\nnewmtl B\nmap_Kd wall.tga\nmap_Ke wall.tga\nnewmtl C\nTr 0.25\nmap_Kd a b.png\nmap_Ke a b.png\n"; bytes_put(m, out, M, sizeof M - 1); return NULL; }
+    if (!strcmp(name, "wall.tga")) { static const uint8_t T[64] = {0, 0, 2}; bytes_put(m, out, T, sizeof T); return NULL; }
+    return beside(NULL, m, name, out);
+}
+static void beside_it(void) {
+    Mem m;
+    mem_open(&m);
+    Bytes b = {0}, glb;
+    ProbeFile f;
+    static const char HEAD[] = "v 0 0 0\nv 1 0 0\nv 0 1 0\n";
+    bytes_put(&m, &b, HEAD, sizeof HEAD - 1);
+    for (int i = 0; i < 30; i++) { const char *t = jot_fmt(&m, "mtllib many.mtl\no Part%d\nusemtl %c\nf 1 2 3\n", i, "ABC"[i % 3]); bytes_put(&m, &b, t, strlen(t)); }
+    size_t read = 0;
+    const char *why = brought_glb(&m, "a.obj", b.p, b.n, (ProbeFrom){&read, counting}, &glb);
+    if (!why) why = probe_read(&m, glb.p, glb.n, &f);
+    if (why) hold(false, "a .obj of many parts", why);
+    else {
+        hold(read == 3, "a .obj of many parts", jot_fmt(&m, "three files beside it are read %zu times", read));
+        hold(f.mats.n == 3 && f.mats.p[0].color[3] == 1.f, "a Tr with no number", "what is whole is seen through");
+        hold(f.mats.n == 3 && fabsf(f.mats.p[2].color[3] - .75f) < 1e-6f, "a Tr of a quarter", "it is another");
+    }
+    mem_close(&m);
+}
 static void refused(void) {
     static const struct { const char *name, *text, *says; } L[] = {
         {"a.obj", "", "empty"},
@@ -146,6 +173,8 @@ static void refused(void) {
         {"a.ply", "solid", "ply"},
         {"a.ply", "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n1 0 0\n", NULL},
         {"a.ply", "ply\nformat binary_little_endian 1.0\nelement vertex 4000000000\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0000", NULL},
+        {"a.ply", "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty float s\nproperty float t\nproperty float nx\nproperty float ny\nproperty float nz\nelement face 1\n"
+                  "property list uchar int vertex_indices\nend_header\n0 0 0\n0 0 0 0 0 0 0 1\n1 0 0 1 0 0 0 1\n0 1 0 0 1 0 0 1\n3 1 2 3\n", "2 lists of points"},
         {"a.stl", "nothing of the kind", NULL},
         {"a.stl", "solid a\nendsolid a\n", NULL}};
     for (size_t i = 0; i < sizeof L / sizeof *L; i++) {
@@ -457,6 +486,7 @@ int main(int argc, char **argv) {
     const size_t n = argc > 2 ? strtoul(argv[2], NULL, 10) : 100;
     if (!strcmp(w, "forms")) forms();
     else if (!strcmp(w, "refused")) refused();
+    else if (!strcmp(w, "beside")) beside_it();
     else if (!strcmp(w, "fbx")) fbx();
     else if (!strcmp(w, "abroad")) { abroad(); bones(); parts(); }
     else if (!strcmp(w, "colors")) colors();
@@ -466,7 +496,7 @@ int main(int argc, char **argv) {
         pthread_t t[16];
         for (size_t i = 0; i < n && i < 16; i++) pthread_create(&t[i], NULL, racer, NULL);
         for (size_t i = 0; i < n && i < 16; i++) pthread_join(t[i], NULL);
-    } else { printf("test forms|refused|abroad|colors|fbx|odd|spoilt <n>|race <n>\n"); return 2; }
+    } else { printf("test forms|refused|beside|abroad|colors|fbx|odd|spoilt <n>|race <n>\n"); return 2; }
     if (!bad) printf("others %s: ok\n", w);
     return bad != 0;
 }
