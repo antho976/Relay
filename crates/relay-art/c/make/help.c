@@ -283,3 +283,17 @@ static bool sounds(Text name, D3 *out) {
 }
 const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};
+
+Ids make_kinds(Mem *m, const RAssetRecipe *a, const Mesh *of) {
+    const Layer *l = mesh_layer(of, "part");
+    Ids first = {0}, o = {0};
+    if (!l || l->by != BY_FACE || l->data.kind != OF_U32 || l->data.u32.n != faces_of(of)) return o;
+    for (size_t i = 0; i < a->parts.n; i++) {
+        size_t k = 0;
+        while (k < i && !(a->parts.p[k].mat.n == a->parts.p[i].mat.n && !memcmp(a->parts.p[k].mat.p, a->parts.p[i].mat.p, a->parts.p[i].mat.n))) k++;
+        PUSH(m, first, (uint32_t)k);
+    }
+    SIZED(m, o, l->data.u32.n);
+    for (size_t f = 0; f < o.n; f++) o.p[f] = l->data.u32.p[f] < first.n ? first.p[l->data.u32.p[f]] : 0;
+    return o;
+}

@@ -608,7 +608,12 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             tell(&t, "unbaked", false, sculpted ? "it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it" : "only repeating tiles are on it: seen close, nothing on it is its own",
                 sculpted ? "a.texture({\"Mat\": tex.like(..)}) bakes them" : "a.texture({\"Mat\": tex.like(..)}) paints it", WHERE_NONE);
     }
-    for (size_t i = 0; i < b->notes.n; i++) tell(&t, "collision", false, b->notes.p[i], "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
+    for (size_t i = 0; i < b->notes.n; i++) {
+        const char *w = b->notes.p[i];
+        const bool bad = *w == '!';
+        if (!strncmp(w + bad, "LOD", 3)) tell(&t, "lod_lost", bad, w + bad, "a larger share: lods=[.5, .25]; or fewer, simpler of those parts", WHERE_NONE);
+        else tell(&t, "collision", false, w, "use collide=\"boxes\" or \"mesh\"", WHERE_NONE);
+    }
     for (size_t i = 0; i < b->came.n; i++) tell(&t, "file", false, b->came.p[i], !strncmp(b->came.p[i], "done(", 5) ? ".fewer(tris=) thins one solid, or leave tris= out" : r->closed ? "mended: every edge has its two faces now" : "what could be mended is; the rest is to be closed where the file is made", WHERE_NONE);
     // A look has as few pixels as it wants.
     CheckRules few = *rules;
