@@ -318,7 +318,7 @@ ClientLocal *client_local(Mem *m, Service *s, const char *root, const Tree *req)
         if (v) fprintf(stderr, "relay-art: %s\n", client_epitaph(m, v));
         unlink(f);
     }
-    if (d) closedir(d);
+    if (d) { closedir(d); service_swept(m, dir, 0, 0); }                 // and the halves of such, of whoever was ended as it wrote
     sigset_t term;
     sigemptyset(&term);
     sigaddset(&term, SIGTERM);

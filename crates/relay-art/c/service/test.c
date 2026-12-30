@@ -913,6 +913,13 @@ static void left(void) {
     put(film, "x", 1);
     put(ours, "x", 1);
     if (service_swept(&m, root, 0, 0) != 1 || !access(film, F_OK) || access(ours, F_OK)) SAY("halves of films\n");
+    // What one that made a call by itself says of it meanwhile, half written.
+    const char *say = jot_fmt(&m, "%s/.relay-art/now.%d.json.tmp%d-3", root, (int)gone, (int)gone);
+    put(say, "x", 1);
+    ClientLocal *l = client_local(&m, v, root, jot_read(&m, jot_t("{\"op\":\"build\",\"path\":\"one.star\"}"), &jw));
+    if (!l) SAY("no call to speak of\n");
+    client_local_done(l);
+    if (!access(say, F_OK)) SAY("what a dead program said of its call is there\n");
     service_close(v);
     walk(dir, true);
     mem_close(&m);
