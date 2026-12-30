@@ -51,7 +51,8 @@ static Shape model(const Walk *w, const ROp *o) {
             const RScatter *s = &o->scatter;
             k.is = OP_SCATTER; ON(scatter); k.many = many(w, &s->of);
             k.scatter = (Scatter){.density = maybe(s->density), .gap = maybe(s->gap), .has_n = s->n.is, .n = s->n.is ? s->n.v : 0, .by = field(w, s->by), .seed = s->seed, .align = s->align, .turn = s->turn, .lean = s->lean,
-                .scale = {s->scale.c[0], s->scale.c[1]}, .sink = s->sink, .slope = {s->slope.c[0], s->slope.c[1]}, .overlap = s->overlap};
+                .scale = {s->scale.c[0], s->scale.c[1]}, .sink = s->sink, .slope = {s->slope.c[0], s->slope.c[1]}, .overlap = s->overlap,
+                .way_at = s->way_at, .way_by = s->way_by, .lift = s->lift};
             break;
         }
         case R_OP_STUDS: k.is = OP_STUDS; OF(studs); ON(studs); k.studs = (Studs){side(&o->studs.side), o->studs.every, o->studs.inset, o->studs.fill, o->studs.corners, box(o->studs.within)}; break;
@@ -133,7 +134,7 @@ static Shape shape(const Walk *w, const RShape *s) {
             for (size_t i = 0; i < s->loft.loops.n; i++) PUSH(w->m, l, s->loft.loops.p[i]);
             return (Shape){.is = SHAPE_LOFT, .loft = {l, {s->loft.cap.c[0], s->loft.cap.c[1]}, s->loft.wear}};
         }
-        case R_SHAPE_MESH: { ShapeMesh o = {.at = s->mesh.positions, .tris = s->mesh.tris, .has_uvs = s->mesh.uvs.is}; if (o.has_uvs) o.uvs = s->mesh.uvs.v; return (Shape){.is = SHAPE_MESH, .mesh = o}; }
+        case R_SHAPE_MESH: { ShapeMesh o = {.at = s->mesh.positions, .tris = s->mesh.tris, .has_uvs = s->mesh.uvs.is, .strip = s->mesh.strip}; if (o.has_uvs) o.uvs = s->mesh.uvs.v; return (Shape){.is = SHAPE_MESH, .mesh = o}; }
         case R_SHAPE_SOLID: return solid(w, s->solid);
         default: give_up("a shape of a kind there is not");
     }

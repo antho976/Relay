@@ -67,6 +67,8 @@ typedef struct {
     uint64_t seed;
     double align, turn, lean, scale[2], sink, slope[2];
     bool overlap;
+    D3s way_at, way_by;                     // lying along the skin: which way at which place; none: they stand on it
+    double lift;                            // degrees off the skin
 } Scatter;                                  // of `many`, on `on`
 typedef struct { FaceSide side; double every, inset; bool fill, corners; In in; } Studs;            // of `of`, on `on`
 

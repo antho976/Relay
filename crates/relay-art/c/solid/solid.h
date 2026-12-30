@@ -46,7 +46,7 @@ typedef struct { D3s pts; Reals radii; uint32_t seg; bool cap, closed; } ShapeTu
 /// Skinned between loops of the same length. `wear`: which bands are worn.
 typedef struct { Rings loops; bool cap[2]; Ids wear; } ShapeLoft;
 /// Triangles as they are; `uvs` by point, or none at all.
-typedef struct { V3s at; Tris tris; V2s uvs; bool has_uvs; } ShapeMesh;
+typedef struct { V3s at; Tris tris; V2s uvs; bool has_uvs, strip; } ShapeMesh;                // strip: marks "along", 0 to 1 from its foot, and "across", 0 in its middle and 1 at its rims
 typedef struct { MixHow how; Shapes with; } ShapeMix;
 /// Edges sharper than `sharp` degrees rounded `r` wide; only those in the box `lo` to `hi` where `boxed`.
 typedef struct { double r; uint32_t seg; double sharp; bool boxed; D3 lo, hi; } ShapeBevel;

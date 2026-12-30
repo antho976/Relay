@@ -17,6 +17,7 @@ static inline V2 turn_by(V2 p, V2 t) { return v2(p.c[0] * t.c[0] - p.c[1] * t.c[
 static const V2 QUARTER[4] = {{{1.f, 0.f}}, {{0.f, 1.f}}, {{-1.f, 0.f}}, {{0.f, -1.f}}};
 
 V2 uv_place(const UvPut *u, V2 p, float scale) {
+    scale *= 1.f - u->smaller;
     float x = (p.c[0] - u->middle.c[0]) * scale, y = (p.c[1] - u->middle.c[1]) * scale;
     return v2(x * u->turn.c[0] - y * u->turn.c[1] + u->to.c[0], x * u->turn.c[1] + y * u->turn.c[0] + u->to.c[1]);
 }
@@ -258,14 +259,15 @@ static void try_scales(void *of, size_t from, size_t to) {
 }
 static float to_the(float a, int n) { float r = 1.f; for (;;) { if (n & 1) r *= a; n /= 2; if (!n) return r; a *= a; } }
 
-PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads) {
+static PackedUp packed_apart(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads, bool *fits) {
     PackedUp out = {.scale = 1.f};
     size_t n = shapes.n;
+    *fits = true;
     SIZED(mem, out.puts, n);
     float area = -0.f;
     for (size_t i = 0; i < n; i++) area += shapes.p[i].area;
     if (!n || area <= 0.f) {
-        for (size_t i = 0; i < n; i++) out.puts.p[i] = (UvPut){shapes.p[i].middle, shapes.p[i].turn, v2(0.5f, 0.5f)};
+        for (size_t i = 0; i < n; i++) out.puts.p[i] = (UvPut){shapes.p[i].middle, shapes.p[i].turn, v2(0.5f, 0.5f), 0.f};
         return out;
     }
     Mem own;
@@ -305,13 +307,121 @@ PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsi
         } else if (any) break;
         else high = t.tries[TRIES - 1] * step;
     }
+    *fits = any;
     if (!any) FILL(found, ((Spots){0, v2((float)cells / 2.f, (float)cells / 2.f)}));
     for (size_t i = 0; i < n; i++) {
         Spots s = found.p[i];
-        out.puts.p[i] = (UvPut){shapes.p[i].middle, turn_by(shapes.p[i].turn, SPOT(QUARTER, s.quarter)), v2(s.to.c[0] / (float)cells, s.to.c[1] / (float)cells)};
+        out.puts.p[i] = (UvPut){shapes.p[i].middle, turn_by(shapes.p[i].turn, SPOT(QUARTER, s.quarter)), v2(s.to.c[0] / (float)cells, s.to.c[1] / (float)cells), 0.f};
     }
     out.scale = scale / (float)cells;
     out.fill = area * out.scale * out.scale;
     mem_close(&own);
     return out;
+}
+
+// ---- a thousand leaves of one form: each a place of its own is no pixel for any
+enum { POOR = 100,                              // pixels a metre: with fewer it is worth asking
+       EACH = 6,                                // so many places for one form, so that they do not all look alike
+       KNOWN = 24 };                            // so many forms that are nearly alike are told apart
+/// Whether `s`, a quarter turned `q` times and `k` times as large, lies on `on`: every corner within a twentieth of how long it is.
+static bool lies_on(const Shape *s, const Shape *on, uint32_t q, float k) {
+    const float near = uv_long(on) * 0.05f;
+    for (size_t i = 0; i < s->tris.n; i++) {
+        const V2 p = turn_by(AT(s->tris, i), SPOT(QUARTER, q)), to = AT(on->tris, i);
+        if (!(fabsf(p.c[0] * k - to.c[0]) <= near && fabsf(p.c[1] * k - to.c[1]) <= near)) return false;
+    }
+    return true;
+}
+typedef struct { uint32_t first[KNOWN], n; } Alike;           // forms of one key, by their number
+LIST(Alike, Alikes);
+typedef struct { uint32_t places[EACH], n, seen; } Form;
+LIST(Form, Forms);
+/// Which piece each goes on, itself for one that has a place; how often it is turned to lie there, and how many times as large.
+typedef struct { Ids on, turned; Floats larger; size_t places; } Sharing;
+static uint64_t key_of(const Shape *s, int off) {
+    const float a = uv_long(s), b = leastf(s->size.c[0], s->size.c[1]);
+    return (uint64_t)s->tris.n << 32 | (uint32_t)((int)floorf(b / mostf(a, 1e-12f) * 20.f) + 1 + off);
+}
+static Sharing alike(Mem *m, Shapes all) {
+    Sharing o = {0};
+    SIZED(m, o.on, all.n); SIZED(m, o.turned, all.n); SIZED(m, o.larger, all.n);
+    Longs keys = {0};
+    for (size_t i = 0; i < all.n; i++) for (int k = -1; k < 2; k++) PUSH(m, keys, key_of(&all.p[i], k));
+    sort_numbers(keys.p, keys.n);
+    size_t n = 0;
+    for (size_t i = 0; i < keys.n; i++) if (!n || keys.p[n - 1] != keys.p[i]) keys.p[n++] = keys.p[i];
+    keys.n = n;
+    Alikes by = {0}; Forms forms = {0};
+    SIZED(m, by, n);
+    memset(by.p, 0, n * sizeof *by.p);
+    for (size_t i = 0; i < all.n; i++) {
+        const Shape *s = &all.p[i]; uint32_t form = UINT32_MAX, turned = 0; Alike *own = NULL;
+        o.on.p[i] = (uint32_t)i; o.turned.p[i] = 0; o.larger.p[i] = 1.f;
+        for (int k = 0; k < 3 && form == UINT32_MAX; k++) {
+            const uint64_t key = key_of(s, k == 2 ? -1 : k); size_t lo = 0, hi = n;
+            while (lo < hi) { const size_t mid = (lo + hi) / 2; if (keys.p[mid] < key) lo = mid + 1; else hi = mid; }
+            Alike *here = &AT(by, lo);
+            if (!k) own = here;
+            for (uint32_t f = 0; f < here->n && form == UINT32_MAX; f++) {
+                const Shape *on = &all.p[AT(forms, here->first[f]).places[0]];
+                for (uint32_t q = 0; q < 4; q++) if (lies_on(s, on, q, uv_long(on) / mostf(uv_long(s), 1e-12f))) { form = here->first[f]; turned = q; break; }
+            }
+        }
+        if (form == UINT32_MAX) {
+            o.places++;
+            if (own->n < KNOWN) { own->first[own->n++] = (uint32_t)forms.n; PUSH(m, forms, ((Form){.places = {(uint32_t)i}, .n = 1})); }
+            continue;
+        }
+        Form *f = &AT(forms, form);
+        if (f->n < EACH) { f->places[f->n++] = (uint32_t)i; o.places++; continue; }
+        const uint32_t to = f->places[f->seen++ % EACH]; const Shape *on = &all.p[to]; const float k = uv_long(on) / mostf(uv_long(s), 1e-12f);
+        // Two that lie on the first need not lie on one another as well: turned as it says there.
+        for (uint32_t q = 0; q < 4; q++) if (lies_on(s, on, (turned + q) % 4, k)) { o.on.p[i] = to; o.turned.p[i] = (turned + q) % 4; o.larger.p[i] = k; break; }
+        if (o.on.p[i] == i) { const uint32_t first = f->places[0]; o.on.p[i] = first; o.turned.p[i] = turned; o.larger.p[i] = uv_long(&all.p[first]) / mostf(uv_long(s), 1e-12f); }
+    }
+    return o;
+}
+PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads) {
+    bool fits;
+    PackedUp out = packed_apart(mem, shapes, size, margin, threads, &fits);
+    if (shapes.n < 64 || (fits && out.scale * (float)size >= (float)POOR)) return out;
+    Mem own;
+    mem_open(&own);
+    const Sharing s = alike(&own, shapes); Shapes few = {0}; Ids at = {0};
+    if (s.places * 2 <= shapes.n) {
+        SIZED(&own, at, shapes.n);
+        for (size_t i = 0; i < shapes.n; i++) if (s.on.p[i] == i) { at.p[i] = (uint32_t)few.n; PUSH(&own, few, shapes.p[i]); }
+        bool good;
+        const PackedUp some = packed_apart(&own, few, size, margin, threads, &good);
+        if (good && (!fits || some.scale > out.scale * 1.5f)) {
+            for (size_t i = 0; i < shapes.n; i++) {
+                const uint32_t on = s.on.p[i]; const UvPut to = AT(some.puts, AT(at, on)); const Shape *is = &shapes.p[i], *there = &shapes.p[on];
+                if (on == i) { out.puts.p[i] = to; continue; }
+                // How that one is turned beyond what it was turned by to its box, and this one with it.
+                const V2 beyond = turn_by(to.turn, v2(there->turn.c[0], -there->turn.c[1]));
+                out.puts.p[i] = (UvPut){is->middle, turn_by(turn_by(is->turn, SPOT(QUARTER, s.turned.p[i])), beyond), to.to, 1.f - s.larger.p[i]};
+            }
+            out.scale = some.scale;
+            out.fill = some.fill;
+        }
+    }
+    mem_close(&own);
+    return out;
+}
+size_t uv_shares(Mem *m, const Layout *l, const Mesh *mesh) {
+    // The middle of each piece's box, and how large it is: two alike to a hundredth of a pixel lie on one another.
+    typedef struct { V2 lo, hi; } Box; LIST(Box, Boxes);
+    Boxes all = {0}; Longs keys = {0}; size_t shared = 0;
+    for (size_t f = 0; f < l->piece.n; f++) {
+        const uint32_t p = l->piece.p[f];
+        if (p == NONE) continue;
+        while (all.n <= p) PUSH(m, all, ((Box){v2(FLT_MAX, FLT_MAX), v2(-FLT_MAX, -FLT_MAX)}));
+        Box *b = &all.p[p];
+        for (uint32_t c = AT(mesh->from, f); c < AT(mesh->from, f + 1); c++) for (int k = 0; k < 2; k++) { b->lo.c[k] = leastf(b->lo.c[k], AT(l->uv, c).c[k]); b->hi.c[k] = mostf(b->hi.c[k], AT(l->uv, c).c[k]); }
+    }
+    for (size_t i = 0; i < all.n; i++) if (all.p[i].lo.c[0] <= all.p[i].hi.c[0])
+        PUSH(m, keys, (uint64_t)(uint32_t)roundf((all.p[i].lo.c[0] + all.p[i].hi.c[0]) * 4096.f) << 32 | (uint32_t)roundf((all.p[i].lo.c[1] + all.p[i].hi.c[1]) * 4096.f));
+    sort_numbers(keys.p, keys.n);
+    for (size_t i = 1; i < keys.n; i++) shared += keys.p[i] == keys.p[i - 1];
+    return shared;
 }

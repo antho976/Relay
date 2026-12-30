@@ -301,6 +301,12 @@ Val call_on_ball(CALL_ARGS) {
 }
 Val call_on_limb(CALL_ARGS) {
     UNUSED_;
+    size_t many = 0; const Val *each = call_lines_given(s, a, &many);
+    if (each) {
+        if (many > 4000) STOP("limb() of %i lines: at most 4000 at once", (int64_t)many);
+        for (size_t i = 0; i < many && !BAD; i++) self = call_on_limb(s, self, (const Val[]){star_tuple(s, &each[i], 1), a[1]}, of);
+        return BAD ? WRONG_ : self;
+    }
     OPTIONS(b, "limb", 1, "pts", "join", "cut", "mark", "both", "up", "strands", "deep", "seed");
     RClay c = clay_of(s, self); RClayStep o = {.is = CLAY_IS_LIMB}; const Val *p; size_t n = 0;
     if (!star_items(s, got(&b, "pts"), &p, &n)) return WRONG_;
@@ -504,18 +510,19 @@ static Val strewn(Bound *b, Val self, bool tufts) {
         }
     }
     if (has(b, "where")) ADD(o.where, call_on_skin(s, got(b, "where"), call_what(b, "where")));
+    if (has(b, "spare")) o.spare = call_names(b, "spare");
     if (tufts) { o.lift = within(real(b, "lift", 0.25), 0., 2.); o.strands = has(b, "strands") ? count(b, "strands", 0, 2) : 0; if (o.strands > 400) star_fail(s, "tufts() `strands` are 400 at most"); if (has(b, "deep")) o.deep = call_above(b, "deep", 1.) * u; }
     common(b, &c, &o, tufts, false);
     return BAD ? WRONG_ : done(s, &c, &o, 1);
 }
 Val call_on_strokes(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "strokes", 3, "wide", "high", "long", "n", "along", "spread", "curl", "patchy", "within", "where", "seed", "mark");
+    OPTIONS(b, "strokes", 3, "wide", "high", "long", "n", "along", "spread", "curl", "patchy", "within", "where", "seed", "mark", "spare");
     return strewn(&b, self, false);
 }
 Val call_on_tufts(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "tufts", 3, "wide", "high", "long", "n", "along", "spread", "curl", "patchy", "within", "where", "seed", "mark", "lift", "strands", "deep", "join");
+    OPTIONS(b, "tufts", 3, "wide", "high", "long", "n", "along", "spread", "curl", "patchy", "within", "where", "seed", "mark", "lift", "strands", "deep", "join", "spare");
     return strewn(&b, self, true);
 }
 /// soften() and pull() with both=: the mirror image of every place too, in one step, or the second would undo what the first held still. What is seen on

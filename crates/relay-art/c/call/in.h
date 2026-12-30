@@ -201,6 +201,16 @@ Val call_missing_on_solid(Star *s, Val v, Text name);
 extern const Param call_OPTIONS[2];                           // *args, **kwargs
 #define TAKES(name, fn) {name, fn, call_OPTIONS, 2, NULL, NULL}
 
+// shoot.c: what is put along lines by hand
+extern const Native call_SHOOTS[], call_STRIPS[]; extern const size_t call_N_SHOOTS, call_N_STRIPS;
+Val call_curve(CALL_ARGS);
+/// Whether what was given first is a list of lines, such as path.grow() makes, and not one line: each of them then, and how many. NULL: it is one, or none.
+const Val *call_lines_given(Star *s, const Val *a, size_t *n);
+/// `at` seen the way `to`: z goes there, y as near to `up` as can be (the most upright way where it is NULL), `turn` degrees round z.
+Xf call_aimed(D3 at, D3 to, const D3 *up, double turn);
+/// A number, a list of them spread evenly from 0 to 1, a curve() or a function of 0 to 1: what it is at each of some places. None where it was wrong.
+Reals call_measured(Star *s, Val v, const char *what, const Reals *at, double usual);
+
 extern const Native call_FARS[]; extern const size_t call_N_FARS; void call_far_settled(Star *s);        // far.c
 
 extern const char *const call_VEHICLE[8];                                   // the words of f.vehicle(); forge.vehicle() has all but the last

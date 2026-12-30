@@ -31,8 +31,8 @@ Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads);
 /// A flat piece ready to be put: its triangles about its middle, turned to its tightest box.
 typedef struct { V2s tris; V2 middle, turn, size; float area; } Shape;
 LIST(Shape, Shapes);
-/// Where a piece goes: about its middle turned, then moved.
-typedef struct { V2 middle, turn, to; } UvPut;
+/// Where a piece goes: about its middle turned, then moved. `smaller`: how much less than its size it is laid to lie on another of its form; 0 is not at all.
+typedef struct { V2 middle, turn, to; float smaller; } UvPut;
 LIST(UvPut, UvPuts);
 /// `scale`: of the square a metre; `fill`: the share of the square that is covered.
 typedef struct { UvPuts puts; float scale, fill; } PackedUp;
@@ -40,3 +40,5 @@ Shape uv_shape(Mem *m, V2s at, float dense);
 static inline float uv_long(const Shape *s) { return mostf(s->size.c[0], s->size.c[1]); }
 PackedUp uv_packed(Mem *m, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads);
 V2 uv_place(const UvPut *p, V2 at, float scale);
+/// How many pieces lie just where another lies: laid so by uv_packed, where all of them side by side would have got next to no pixels.
+size_t uv_shares(Mem *m, const Layout *l, const Mesh *mesh);

@@ -538,7 +538,7 @@ static void lettered(Bound *b, RFieldStamp *o) {
 }
 CALL(tex_stamp) {
     UNUSED_;
-    OPTIONS(b, "stamp", 2, "at", "size", "shape", "up", "dir", "ring", "soft", "deep", "text", "font", "spacing", "wide");
+    OPTIONS(b, "stamp", 2, "at", "size", "shape", "up", "dir", "ring", "soft", "deep", "text", "font", "spacing", "wide", "both");
     RFieldStamp o = {0}; Val v = got(&b, "size"); const bool words = has(&b, "text");
     if (numeric(v)) { double x = num(s, v, "size"); o.size = (D2){{x, x}}; } else o.size = vec2(s, v, "stamp() `size`");
     if (o.size.c[0] <= 0. || o.size.c[1] <= 0.) star_fail(s, "stamp() `size` should be above zero");
@@ -561,7 +561,16 @@ CALL(tex_stamp) {
     if (!BAD && o.ring >= thin / 2. && !(said_->n && said_->p[said_->n - 1].at.line == at.line && said_->p[said_->n - 1].at.col == at.col))
         ADD(store(s)->recipe.warnings, (RWarning){at, recipe_words(call_say(s, "stamp() `ring` is metres: a rim %g wide leaves nothing open in a stamp %g across, so all of it is filled", o.ring, thin)), recipe_words(call_say(s, "ring=%.2g is a tenth of it", thin / 10.))});
     o.at = three(&b, "at", d3(0., 0., 0.)); o.up = three(&b, "up", d3(0., 0., 1.)); o.soft = most(real(&b, "soft", 0.), 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
-    return call_new_field(s, (RField){.is = FIELD_STAMP, .stamp = o});
+    if (!flag(&b, "both", false) || BAD) return BAD ? WRONG_ : call_new_field(s, (RField){.is = FIELD_STAMP, .stamp = o});
+    // And its image in the mirror over the middle plane, x = 0: a second eye, the badge on the other door. Letters are read there as well, so they are not turned over.
+    RFieldStamp two = o; RFields pair = {0};
+    two.at.c[0] = -o.at.c[0]; two.up.c[0] = -o.up.c[0]; two.dir.v.c[0] = -o.dir.v.c[0];
+    if (!words) {
+        two.loops = (RD2sList){0};
+        for (size_t i = 0; i < o.loops.n; i++) { D2s l = {0}; for (size_t k = o.loops.p[i].n; k--;) ADD(l, (D2){{-o.loops.p[i].p[k].c[0], o.loops.p[i].p[k].c[1]}}); ADD(two.loops, l); }
+    }
+    ADD(pair, (RField){.is = FIELD_STAMP, .stamp = o}); ADD(pair, (RField){.is = FIELD_STAMP, .stamp = two});
+    return call_new_field(s, (RField){.is = FIELD_OP, .op = {FIELD_HOW_MAX, pair}});
 }
 /// A name in quotes, of those there are; `usual` where none is said.
 static RTextOpt name_of(Bound *b, const char *n, RTextOpt usual, const CallNames *all) { return has(b, n) ? (RTextOpt){true, known(b->s, text(b, n, ""), call_what(b, n), all)} : usual; }
@@ -680,7 +689,7 @@ CALL(tex_mark) {
     const RTexts *own = &store(s)->marks;
     bool clay = star_book_runs(s); const char *all = "";
     for (size_t i = 0; i < own->n; i++) { clay = clay || recipe_alike(own->p[i], name); all = call_say(s, "%s%s%.*s", all, i ? ", " : "", (int)own->p[i].n, own->p[i].p); }
-    if (!clay && own->n && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, or what clay above was marked with (%s), not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), all, name);
+    if (!clay && own->n && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, or what clay and strips above were marked with (%s), not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), all, name);
     if (!clay && !in(&call_MARKS, name) && !in(&LANDS, name)) STOP("mark() is one of %t, %t, not %q", call_listed(s, call_MARKS.of, call_MARKS.n), call_listed(s, LAND, 5), name);
     return call_new_field(s, (RField){.is = FIELD_MARK, .mark = name});
 }

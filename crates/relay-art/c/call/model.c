@@ -117,6 +117,20 @@ static RU32Xfs as_they_are(Star *s, size_t n) { RU32Xfs at = {0}; for (size_t i 
 static RShape lathe(Star *s, const D2 *p, size_t n, uint32_t seg) { return lathe_of(s, p, n, seg); }
 #define LATHE(seg, ...) lathe(s, (const D2[]){__VA_ARGS__}, COUNT(((const D2[]){__VA_ARGS__})), seg)
 
+/// `along`: one way (x, y, z), or [(place, way), ..], each place led by those near by.
+static void led(Bound *b, RScatter *o) {
+    Star *s = b->s; const Val v = got(b, "along"), *p, *q; size_t n = 0, k = 0; D3 one;
+    if (call_tried(s, v, one.c, 3)) { ADD(o->way_at, d3(0., 0., 0.)); ADD(o->way_by, one); }
+    else if (star_a_list(s, v, call_what(b, "along"), &p, &n)) for (size_t i = 0; i < n && !BAD; i++) {
+        if (!star_a_list(s, p[i], call_what(b, "along"), &q, &k)) return;
+        if (k != 2) { star_fail(s, "%s is one way (x, y, z), or [(place, way), ..]", call_what(b, "along")); return; }
+        const D3 at = vec3(s, q[0], "along: a place"), by = vec3(s, q[1], "along: a way");
+        ADD(o->way_at, at); ADD(o->way_by, by);
+    }
+    for (size_t i = 0; i < o->way_by.n && !BAD; i++) if (!(dlen(o->way_by.p[i]) > 1e-12)) star_fail(s, "%s: (0, 0, 0) is no way", call_what(b, "along"));
+    o->lift = real(b, "lift", 15.);
+    if (!among(o->lift, -90., 90.)) star_fail(s, "%s is degrees off the skin, -90 to 90, not %g", call_what(b, "lift"), o->lift);
+}
 static Val scattered(Bound *b, RShapes of) {
     Star *s = b->s; RScatter o = {.of = of}; Val v = got(b, "on");
     o.on = call_shape(s, given(v) ? v : star_none(), call_what(b, "on"));
@@ -129,14 +143,17 @@ static Val scattered(Bound *b, RShapes of) {
         if (!among(n, 1., 400000.)) star_fail(s, "%s is from 1 to 400,000, not %g", call_what(b, "n"), n); else o.n = (RU32Opt){true, (uint32_t)n};
     }
     o.density = call_maybe(b, "density");
-    o.gap = call_maybe(b, "gap");
+    // No room asked for is none.
+    if (has(b, "gap") && numeric(got(b, "gap")) && num(s, got(b, "gap"), "") == 0.) o.gap = (RRealOpt){0}; else o.gap = call_maybe(b, "gap");
     if (has(b, "by")) o.by = NEW(RField, call_on_skin(s, got(b, "by"), call_what(b, "by")));
     o.seed = call_seeded(b);
     o.align = call_share(b, "align", 1.);
-    o.turn = real(b, "turn", 360.);
+    const bool lies = has(b, "along");
+    if (lies) led(b, &o);
+    o.turn = real(b, "turn", lies ? 16. : 360.);
     o.lean = within(real(b, "lean", 0.), 0., 90.);
     o.sink = real(b, "sink", 0.);
-    o.overlap = flag(b, "overlap", false);
+    o.overlap = flag(b, "overlap", lies);
     return call_model(s, (ROp){.is = OP_SCATTER, .scatter = o});
 }
 
@@ -245,7 +262,7 @@ Val call_on_along(CALL_ARGS) {
 }
 Val call_on_scatter(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "scatter", 1, "on", "n", "density", "gap", "by", "seed", "align", "turn", "lean", "scale", "sink", "slope", "overlap");
+    OPTIONS(b, "scatter", 1, "on", "n", "density", "gap", "by", "seed", "align", "turn", "lean", "scale", "sink", "slope", "overlap", "along", "lift");
     return scattered(&b, only(s, me(self)));
 }
 Val call_on_rivets(CALL_ARGS) {
@@ -679,7 +696,7 @@ CALL(do_svg) {
 }
 CALL(do_strewn) {
     UNUSED_;
-    OPTIONS(b, "solid.scatter", 2, "of", "on", "n", "density", "gap", "by", "seed", "align", "turn", "lean", "scale", "sink", "slope", "overlap");
+    OPTIONS(b, "solid.scatter", 2, "of", "on", "n", "density", "gap", "by", "seed", "align", "turn", "lean", "scale", "sink", "slope", "overlap", "along", "lift");
     RShapes of_ = call_some(s, got(&b, "of"), call_what(&b, "of"));
     return scattered(&b, of_);
 }

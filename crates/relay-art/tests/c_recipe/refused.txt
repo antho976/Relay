@@ -618,3 +618,17 @@ world.pieces("Keep", "castle", pieces="used").build(["##"], doors=[(0, 0)]) # is
 world.pieces("Keep", "castle", pieces="used").own("Wall", a) # a name of its own
 world.pieces("Keep", "castle", pieces="used").shape("Wol") # has no piece "Wol"
 a.socket("My lamp", (0, 0, 1)) # 
+curve([]) # has no point
+curve([1, (0, 2)]) # is numbers, spread evenly from 0 to 1, or pairs (how far on, number), not both
+curve([(0, 1), (0, 2)]) # goes on from point to point: 0 comes after 0
+path.at([(0, 0, 0), (0, 0, 1)], 2) # path.at() `t` is a share of the line's length, 0 to 1, not 2
+path.at([(0, 0, 0)], .5) # needs two places or more that differ
+path.at([(0, 0, 0), (0, 0, 1)], .5, up=(0, 0, 0)) # path.at() `up` is no way
+path.grow([(0, 0, 0), (0, 0, 1)], start=.8, end=.2) # path.grow() `start` and `end` are shares of the line's length
+path.grow([(0, 0, 0), (0, 0, 1)], rise=9) # path.grow() `rise` is how much they turn up
+path.grow([(0, 0, 0), (0, 0, 1)], n=30000) # path.grow() makes at most 20000 lines
+path.grow([(0, 0, 0), (0, 0, 1)], long=lambda t: 1 - 2 * t, end=.9) # path.grow() `long` should stay above zero
+solid.strip([(0, 0, 0), (0, 0, 1)], 0) # solid.strip() `wide` is nowhere above zero
+solid.strip([(0, 0, 0), (0, 0, 1)], .1, wave=(9, .01), n=8) # and `n`=8 steps show at most
+solid.strip([(0, 0, 0), (0, 0, 1)], .1, n=900) # solid.strip() is at most 512 steps long and 64 across
+solid.leaf(.1) # has no attribute `leaf` || solid.strip(

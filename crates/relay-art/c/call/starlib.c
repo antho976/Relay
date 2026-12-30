@@ -53,6 +53,9 @@ Xf call_place(Bound *b) {
         star_fail(b->s, "%s should be made by xf(at, rot)", call_what(b, "m"));
         return xf_none();
     }
+    // A place with its ways, where a place is asked: `rot` turns the part before it goes there.
+    const Xf *there = star_has(b, "at") && has(b, "at") ? held(got(b, "at"), &call_XF) : NULL;
+    if (there) { const Xf by = xf_at((D3){0}, call_turned3(b->s, three(b, "rot", (D3){0}), "`rot`")); return xf_after(there, &by); }
     D3 at = three(b, "at", (D3){0}), rot = call_turned3(b->s, three(b, "rot", (D3){0}), "`rot`");
     return xf_at(at, rot);
 }
@@ -198,16 +201,30 @@ RShape call_lathe(Bound *b) {
 }
 RShape call_tube(Bound *b) {
     Star *s = b->s; RShapeTube o = {0};
-    D3s raw = call_points3(s, got(b, "pts"), "tube() `pts`");
+    // Places with how thick it is there, as a limb takes them and path.grow() gives them.
+    const Val *at_; const Val pts = got(b, "pts"); size_t n_ = 0, k_ = 0; const Val *in_;
+    #define A_ROW(v) ((v).kind == V_LIST || (v).kind == V_TUPLE)
+    const bool own = !BAD && A_ROW(pts) && star_items(s, pts, &at_, &n_) && n_ && A_ROW(at_[0]) && star_items(s, at_[0], &in_, &k_) && k_ == 4;
+    D3s raw = {0}; Reals thick_ = {0};
+    if (own) for (size_t i = 0; i < n_ && !BAD; i++) { double x[4] = {0.}; star_a_vec(s, at_[i], "tube() `pts`, (x, y, z, how thick) each,", x, 4); ADD(raw, d3(x[0], x[1], x[2])); ADD(thick_, x[3]); }
+    else raw = call_points3(s, pts, "tube() `pts`");
     if (raw.n < 2) star_fail(s, "tube() `pts` needs two points or more");
     double bend = real(b, "bend", 0.);
     Val r = got(b, "r");
+    if (own && has(b, "r")) star_fail(s, "tube() has how thick it is in `pts` (x, y, z, r) and in `r`: one of them");
+    if (own && bend > 0.) star_fail(s, "tube() `bend` goes with `r`, not with places that say how thick it is there: path.round(..) first");
+    if (!own && !BAD && !given(r)) star_fail(s, "tube() needs `r`, or places that say how thick it is there: (x, y, z, r)");
     if (BAD) return (RShape){0};
     o.pts = call_bend(s, &raw, bend);
     size_t n = o.pts.n;
     LONG(o.radii, n);
     double same = numeric(r) ? num(s, r, "tube() `r`") : 0.;
-    for (size_t i = 0; i < n; i++) {
+    if (own || A_ROW(r)) {
+        Reals at = {0};
+        for (size_t i = 0; i < n; i++) ADD(at, (double)i / (double)((n > 2 ? n : 2) - 1));
+        o.radii = own ? thick_ : call_measured(s, r, "tube() `r`", &at, 0.);
+        if (BAD) return (RShape){0};
+    } else for (size_t i = 0; i < n; i++) {
         if (numeric(r)) { o.radii.p[i] = same; continue; }
         Val t = star_num((double)i / (double)((n > 2 ? n : 2) - 1)), v = star_call(s, r, &t, 1);
         if (wrong(v)) { star_fail_in(s, "tube() `r`: "); return (RShape){0}; }
@@ -681,7 +698,15 @@ static bool none(Val v) { return !given(v) || v.kind == V_NONE; }
 CALL(do_xf) {
     UNUSED_;
     D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`");
-    return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
+    if (none(a[2])) {
+        for (int i = 3; i < 5; i++) if (!none(a[i])) star_fail(s, "xf() `%s` goes with `to`, the way its z looks", i == 3 ? "up" : "turn");
+        return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
+    }
+    const D3 to = vec3(s, a[2], "xf() to"), up = none(a[3]) ? (D3){0} : vec3(s, a[3], "xf() up"); const double turn = none(a[4]) ? 0. : call_turned(s, num(s, a[4], "xf() turn"), "xf() `turn`");
+    if (!BAD && (!(dlen(to) > 1e-12) || (!none(a[3]) && !(dlen(up) > 1e-12)))) star_fail(s, "xf() `to` and `up` are ways to look, such as (0, -1, 0), not (0, 0, 0)");
+    if (BAD) return WRONG_;
+    const Xf aimed = call_aimed(at, to, none(a[3]) ? NULL : &up, turn), own = xf_at((D3){0}, rot);
+    return new_xf(s, xf_after(&aimed, &own));
 }
 CALL(do_Rng) { UNUSED_; return star_host(s, &call_RNG, NEW(uint64_t, call_seed(said(a[0])))); }
 CALL(do_shatter) {
@@ -830,8 +855,8 @@ CALL(do_print) {
 }
 static const Param NAME[] = {{"name", P_TEXT}}, SEED[] = {{"seed", P_TEXT}}, RR[] = {{"w", P_ANY}, {"h", P_ANY}, {"r", P_ANY}, {"seg", P_INT | P_OPT}, {"cx", P_ANY | P_OPT}, {"cy", P_ANY | P_OPT}},
     RECT[] = {{"x1", P_ANY}, {"y1", P_ANY}, {"x2", P_ANY}, {"y2", P_ANY}}, ARC[] = {{"cx", P_ANY}, {"cy", P_ANY}, {"r", P_ANY}, {"a0", P_ANY}, {"a1", P_ANY}, {"n", P_INT | P_OPT}},
-    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
+    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}, {"to", P_ANY | P_OPT}, {"up", P_ANY | P_OPT}, {"turn", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
     PUT[] = {{"mesh", P_ANY}, {"at", P_ANY | P_OPT}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
 const Native call_ALONES[] = {{"render", do_render, PARAMS(RENDER), NULL, NULL}, {"effect", do_effect, PARAMS(EFFECT), NULL, NULL}, {"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
-    {"xf", do_xf, PARAMS(XF), NULL, NULL}, {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("look", call_do_look), TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};
+    {"xf", do_xf, PARAMS(XF), NULL, NULL}, TAKES("curve", call_curve), {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("look", call_do_look), TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};
 const size_t call_N_ALONES = COUNT(call_ALONES);

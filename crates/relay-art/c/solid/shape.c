@@ -356,6 +356,11 @@ Why solid_basic(Mem *mem, const Shape *s, Mesh *out) {
                 face(&b, v, 3, s->mesh.has_uvs ? uv : NULL, false);
             }
             *out = built(mem, &b);
+            if (s->mesh.strip && s->mesh.has_uvs) {
+                Floats along = {0}, across = {0};
+                for (size_t i = 0; i < s->mesh.at.n; i++) { const V2 at = AT(s->mesh.uvs, i); PUSH(mem, along, at.c[1]); PUSH(mem, across, fabsf(at.c[0] * 2.f - 1.f)); }
+                set_f32(mem, out, "mark:along", BY_POINT, along); set_f32(mem, out, "mark:across", BY_POINT, across);
+            }
             break;
         default: bad = "a shape of no known kind";
     }

@@ -68,6 +68,7 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield
     heart arrow chevron bolt, for shields and banners lion eagle stag wolf crown lily tower sword key hammer skull oak, or your own outline. It lies as the skin
     there does; dir: the way it is pressed in, (0, 1, 0) onto a front, needed only where the skin at `at` looks, into the surface (the nearest where not said) elsewhere; metres: size (its width), ring (only a rim so wide), soft (its edge), deep (how far it reaches)
+    both=True: its mirror image over x = 0 too: pupils, cheeks
   tex.marks(at=[places] | along=line | on=field, shape="ring"|"scale"|"dot"|"cut" or as stamp, size=.003 or (long, wide), dir, turn, every, rows, wide (its groove),
     gap (degrees open), soft, uneven=.3, seed, what="cut"|"in"|"rim"|"each"): punched scales, chisel cuts, pits, by the thousand
   tex.punch(marks, deep=.0002, lip=.15, dirt=.5, color, shine=.3): layers that cut them in, dirt in the cut, its lip rubbed bright

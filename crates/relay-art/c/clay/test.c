@@ -492,11 +492,40 @@ static void timed(void) {
     mem_close(&mem);
 }
 static void *racing(void *of) { for (uint32_t i = 0; i < 2; i++) one(*(uint32_t *)of * 2 + i, false, false); return NULL; }
+/// What strokes and tufts spare is not run over by any, wherever they begin.
+static float over_eye(Mem *mem, ClayIs is, bool spare) {
+    static const char *const EYE[] = {"eye"};
+    Clay c = {.fine = 0.002f};
+    PUSH(mem, c.steps, round_(mem, v3(0.f, 0.f, 0.f), v3(0.1f, 0.1f, 0.1f)));
+    ClayStep eye = round_(mem, v3(0.f, 0.f, 0.09f), v3(0.025f, 0.025f, 0.025f)), s = {.is = is, .n = 1500, .seed = 3, .wide = {0.003f, 0.004f}, .high = {0.002f, 0.002f}, .length = {0.04f, 0.05f}, .lift = 0.1f, .spread = 30.f, .mark = "hair"};
+    eye.mark = "eye";
+    PUSH(mem, c.steps, eye);
+    plain(&s);
+    if (spare) { s.spare = EYE; s.spares = 1; }
+    PUSH(mem, c.steps, s);
+    const Mesh m = sure(mem, &c);
+    const Floats *hair = NULL, *on = NULL;
+    for (size_t l = 0; l < m.layers.n; l++) { if (!strcmp(m.layers.p[l].name, "mark:hair")) hair = &m.layers.p[l].data.f32; if (!strcmp(m.layers.p[l].name, "mark:eye")) on = &m.layers.p[l].data.f32; }
+    if (!hair || !on) stop("no marks of hair and eye", 0);
+    float most_ = 0.f, all = 0.f;
+    for (size_t i = 0; i < m.at.n; i++) { if (m.at.p[i].c[2] > 0.105f) most_ = mostf(most_, hair->p[i]); all += hair->p[i]; }
+    if (all < 1000.f) stop("sparing the eye left the rest bare", 0);
+    return most_;
+}
+static void spares(void) {
+    Mem mem;
+    mem_open(&mem);
+    for (int is = CLAY_STROKES; is <= CLAY_LOCKS; is++) {
+        if (over_eye(&mem, (ClayIs)is, false) < 0.5f) stop("the eye was never in their way", (uint32_t)is);
+        near_("hair on a spared eye", over_eye(&mem, (ClayIs)is, true), 0.f, 0.02f);
+    }
+    mem_close(&mem);
+}
 int main(int n, char **a) {
     const char *what = n > 1 ? a[1] : "made";
     uint32_t many = n > 2 ? (uint32_t)atoi(a[2]) : 10;
     if (!strcmp(what, "known")) { known(); puts("as known"); return 0; }
-    if (!strcmp(what, "shaped")) { shaped(); laid_(); puts("as shaped"); return 0; }
+    if (!strcmp(what, "shaped")) { shaped(); laid_(); spares(); puts("as shaped"); return 0; }
     if (!strcmp(what, "looks")) { looks(); puts("as looked at"); return 0; }
     if (!strcmp(what, "time")) { timed(); return 0; }
     if (!strcmp(what, "race")) {

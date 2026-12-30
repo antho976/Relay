@@ -30,6 +30,7 @@ On the skin, places (x, y) as seen there, others on what is nearest; it follows 
   .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed)   (lo, hi) pairs; thousands take
     a second; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits
   .tufts(.. as strokes, lift=.25, strands, deep, join)   locks that stand out: fur, moss, straw, bark fibre
+    spare="eye" or ["eye", "beak"], strokes too: they end before forms with that mark=
   .soften([(x, y, r), ..], by=r/3, both)   evens out there   .pull([(from, to), ..], reach, both)   grab: what is within reach goes along. Without reach
     all bends to lie as the picture has it: an AI-made .glb by twenty pairs of outline and joints; a pair of one place holds still
 Order: big forms, limbs, flaps, pull, soften, swell, draw, strokes. Look at overlay="clay" from two sides before you paint: where a

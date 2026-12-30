@@ -155,7 +155,7 @@ static void astray(const Lies *l, ForgeLooks *out) {
 // ---- ends that miss what they were drawn to: a bail that stops beside its hole, a strap laid against a lug. One that ends far from all
 // is an aerial, a hook or a tassel, and right
 /// A line something was drawn along: its points, half its thickness at each end, and whether it is a flat band.
-typedef struct { size_t of; V3s pts; float half[2]; bool flat; } Drawn;
+typedef struct { size_t of; V3s pts; float half[2]; bool flat; float thick; } Drawn;      // thick: half of what it is where it is thickest
 LIST(Drawn, Drawns);
 /// A place in the order of all numbers, as the Rust's `total_cmp`.
 static int64_t drank(double x) { int64_t b; memcpy(&b, &x, 8); return b ^ (int64_t)((uint64_t)(b >> 63) >> 1); }
@@ -165,7 +165,8 @@ static void drawn(Mem *m, size_t of, const RShape *s, const Xf *xf, Drawns *out)
     if (s->is == SHAPE_TUBE) {
         const RShapeTube *t = &s->tube;
         if (t->closed || t->pts.n < 2 || !t->radii.n) return;
-        PUSH(m, *out, ((Drawn){of, EACH_OF(V3s, p, t->pts, put(xf, p)), {(float)t->radii.p[0] * k, (float)LAST(t->radii) * k}, false}));
+        double widest = 0.; EACH(double, r, t->radii) widest = most(widest, r);
+        PUSH(m, *out, ((Drawn){of, EACH_OF(V3s, p, t->pts, put(xf, p)), {(float)t->radii.p[0] * k, (float)LAST(t->radii) * k}, false, (float)widest * k}));
     } else if (s->is == SHAPE_BOX) {
         // A strip as thin as paper and long is a ribbon or a tape, though a box was asked for.
         const D3 size = s->box.size; int o[3] = {0, 1, 2};
@@ -173,7 +174,7 @@ static void drawn(Mem *m, size_t of, const RShape *s, const Xf *xf, Drawns *out)
         double l = size.c[o[0]], w = size.c[o[1]], t = size.c[o[2]];
         if (!(t < 0.0012 && l > w * 6. && w > t * 5.)) return;
         static const double ENDS[5] = {-1., -0.5, 0., 0.5, 1.}; float half = (float)(t / 2.) * k;
-        PUSH(m, *out, ((Drawn){of, LINE(5, i, ({ D3 p = {{0., 0., 0.}}; p.c[o[0]] = ENDS[i] * l / 2.; put(xf, p); })), {half, half}, true}));
+        PUSH(m, *out, ((Drawn){of, LINE(5, i, ({ D3 p = {{0., 0., 0.}}; p.c[o[0]] = ENDS[i] * l / 2.; put(xf, p); })), {half, half}, true, half}));
     } else if (s->is == SHAPE_SOLID) {
         const RSolid *b = s->solid;
         if (b->is == SOLID_MOVED) { Xf to = xf_after(xf, &b->moved.xf); drawn(m, of, &b->moved.of, &to, out); return; }
@@ -191,7 +192,7 @@ static void drawn(Mem *m, size_t of, const RShape *s, const Xf *xf, Drawns *out)
                 for (size_t i = 0; i < sec.n; i++) { lo = least(lo, sec.p[i].c[a]); hi = most(hi, sec.p[i].c[a]); }
                 size[e][a] = (float)((hi - lo) / 2. * (w->scale.n ? (e ? LAST(w->scale) : w->scale.p[0]).c[a] : 1.)) * k;
             }
-            PUSH(m, *out, ((Drawn){of, EACH_OF(V3s, p, w->path, put(xf, p)), {leastf(size[0][0], size[0][1]), leastf(size[1][0], size[1][1])}, mostf(size[0][0], size[0][1]) > 4.f * leastf(size[0][0], size[0][1])}));
+            PUSH(m, *out, ((Drawn){of, EACH_OF(V3s, p, w->path, put(xf, p)), {leastf(size[0][0], size[0][1]), leastf(size[1][0], size[1][1])}, mostf(size[0][0], size[0][1]) > 4.f * leastf(size[0][0], size[0][1]), mostf(leastf(size[0][0], size[0][1]), leastf(size[1][0], size[1][1]))}));
         }
     }
 }
@@ -215,6 +216,8 @@ static void ends(const Lies *l, ForgeLooks *out) {
         for (int e = 0; e < 2; e++) {
             float half = d.half[e];
             if (long_ < half * 16.f || half < 2e-4f) continue;
+            // What thins out to a point is a tip: a root, a leaf's rib, a whisker. It ends in the air, and is meant to.
+            if (half < d.thick * 0.6f) continue;
             V3s line = AGAIN(d.pts); if (e) ROUND_AGAIN(line);
             // Its last stretch, as long as it is thick four times over: what that goes into or lies against.
             float near = withinf(half * 8.f, 0.006f, 0.03f), gone = 0.f, best = 0.f; V3s some = {0}; size_t on = SIZE_MAX; bool is_held = false;

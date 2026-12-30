@@ -78,6 +78,10 @@ static Why laid(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, const Xf
         for (size_t k = 0; k < s->more.n; k++) PUSH(m, o.more, of3(s->more.p[k]));
         if (s->within.n == 2) { o.boxed = true; o.within = (Box3){of3(s->within.p[0]), of3(s->within.p[1])}; }
         if (s->mark.n) o.mark = make_word(m, s->mark);
+        const char **spare = NULL;
+        size_t room = 0;
+        for (size_t k = 0; k < s->spare.n; k++) { spare = mem_grow(m, spare, &room, k + 1, sizeof *spare); spare[k] = make_word(m, s->spare.p[k]); }
+        o.spare = spare; o.spares = (uint32_t)s->spare.n;
         if (s->where.n) { Field f = stuff_field(m, &s->where.p[0], &n->tool->kit); o.where = NEW(m, Field, f); }
         if (lies) lain(lies, &o);
         if (s->is == CLAY_IS_SET) {

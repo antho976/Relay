@@ -985,7 +985,9 @@ OPT(RV2sOpt, V2s)
 FIELDS(RShapeMesh,
     F(V3s, positions, 0)
     F(Tris, tris, 0)
-    F(RV2sOpt, uvs, 0))
+    F(RV2sOpt, uvs, 0)
+    // A sheet along a line: what its UVs say is there as marks too, `along` and `across`.
+    F(bool, strip, NEWER))
 BOX(RSolidBox, RSolid)
 
 // One shape call, with the options that decide its geometry.
@@ -3303,6 +3305,10 @@ STRUCT(RScatter, "Scatter",
     F(double, sink, 0)
     // The slopes they lie on, in degrees from level.
     F(D2, slope, 0)
+    // Lying along the skin, as feathers and scales do: which way at which place, and how many degrees off it.
+    F(D3s, way_at, NEWER)
+    F(D3s, way_by, NEWER)
+    F(double, lift, NEWER)
     F(bool, overlap, 0))
 
 // What faces a side: "top", "front" (-y), "x", "-x" ..., "sides" or "all".
@@ -4150,7 +4156,9 @@ STRUCT(RClayStep, "ClayStep",
     F(D3s, within, ANY)
     // One field, or none.
     F(RFields, where, ANY)
-    F(Text, mark, ANY))
+    F(Text, mark, ANY)
+    // Marks that strokes and tufts leave alone.
+    F(RTexts, spare, NEWER))
 MANY(RClaySteps, RClayStep)
 STRUCT(RClay, "Clay",
     // Metres between points, 0 for what suits it.

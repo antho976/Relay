@@ -5,10 +5,19 @@ Copies. s.array(n, step, rot, scale)  rot, scale add up; n=(nx, ny, nz), step=(d
   s.mirror("x", weld=True, keep="+")  that half and its image as one
   s.scatter(on, n | density, gap, by, seed, turn=360, lean=0, scale=(.8, 1.2), sink=0, slope=(0, 180), align=1, overlap=False)  density: a square metre;
     gap: metres between; by: a field, where; slope: how steep; align=0 upright  solid.scatter([a, b], on, ..)  several kinds
+    along=(0, 0, -1) or [(place, way), ..], lift=15: each lies along the skin that way, its tip so far off it: feathers, scales, leaves on a roof
   s.rivets(every=.05, r=.006, inset, side="all", how="dome", head=solid, within)  only the rivets, along the rims of flat faces; corners=True: just there,
     fill=True: all over  how: dome flat cone pyramid nail hex screw
 Paths (lists of points): path.spline(pts, closed) .even(pts, n | every) .round(pts, r) .length(pts) .hang(a, b, slack=.1) .svg(d, size)
   .arc(r, a0, a1) .circle(r, n=48) .helix(r, h, turns, r2)  n=: points
+  path.at(way, t, out=0, turn=0, off=0)  where a part of it goes, t 0 to 1: a.add(leaf, "Leaf", path.at(way, .6, out=50, turn=137)): the part's z leaves the
+    line by out degrees to the side turn round it; off: metres from it
+  path.grow(way, n=6, long, r, out=50, turn=137.5, start=.25, end=1, rise=0, wild=.3, tip=.15, seed)  twigs on a line, or on each of many, as lines of
+    (x, y, z, thick): solid.tube(twigs), clay.limb(twigs), path.grow(twigs, n=3) again
+  curve([.01, .03, .004]) or curve([(0, .01), (.7, .03), (1, .004)])  a smooth number along it, for r=, wide=, scale=, long=; f(.5) reads it
+  xf(at=, to=(x, y, z), up=(0, 0, 1), turn=0)  z looks at `to`: a.add(cone, "Bone", xf((0, 0, 1), to=(1, 0, 2))); at= takes any xf
+  solid.strip(line, wide, fold=0, cup=0, twist=0, wave=(9, .004), n=12, across=4)  a leaf, petal, feather, fin, rag along a line, wide to each side (curve);
+    fold: degrees along its middle; wave: its rims frilled. tex.mark("along") runs 0 to 1 up it, tex.mark("across") from its middle to its rims
   Glass wants path.spline(pts, 48, fair=True) and seg=128, or its shine has corners
 Along a path. solid.sweep(section, path, size, scale, twist, cap=True, up, bend)  section: points (x right, y up) or a name; scale=lambda t: 1 - t: a horn
   round square diamond hexagon half_round blade strap angle channel tee i_beam rail gutter  to its left, foot on it: ogee cove ovolo bead crown

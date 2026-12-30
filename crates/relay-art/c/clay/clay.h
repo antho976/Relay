@@ -42,6 +42,7 @@ typedef struct {
     bool boxed;                             // only in `within`. A pull or a softening with `cast`: places whose `more` begins with 2 are seen in a mirror, which stands at `within.lo` and faces along `within.hi`
     Box3 within;
     const struct Field *where;              // strokes only where this is, 0 to 1; NULL: everywhere
+    const char *const *spare; uint32_t spares;  // strokes, tufts: forms with one of these marks they run out before
     float fine;                             // the narrowest there is in it, for how near its points lie; 0: as the rest
     const char *mark;                       // the paint finds what this step made under this name; NULL: none
     const Mesh *body, *part;            // part: of a close look what its frames see of the body, finer; NULL: none

@@ -343,7 +343,16 @@ CALL(do_ball) {
 }
 CALL(do_sheet) { UNUSED_; OPTIONS(b, "solid.sheet", 3, "outer", "holes", "t", "at", "rot", "bev", "seg", "m"); RShape o = call_sheet(&b); return call_set(s, o, &b); }
 CALL(do_lathe) { UNUSED_; OPTIONS(b, "solid.lathe", 1, "prof", "at", "rot", "seg", "rim", "inside", "m", "sharp"); RShape o = call_lathe(&b); return call_set(s, o, &b); }
-CALL(do_tube) { UNUSED_; OPTIONS(b, "solid.tube", 2, "pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"); RShape o = call_tube(&b); return call_set(s, o, &b); }
+CALL(do_tube) {
+    UNUSED_;
+    size_t many = 0; const Val *each = call_lines_given(s, a, &many);
+    if (each) {
+        if (many > 20000) STOP("solid.tube() of %i lines: at most 20000 at once", (int64_t)many);
+        Val *o = star_room(s, many * sizeof *o);
+        for (size_t i = 0; i < many && !BAD; i++) o[i] = do_tube(s, self, (const Val[]){star_tuple(s, &each[i], 1), a[1]}, of);
+        return BAD ? WRONG_ : many == 1 ? o[0] : call_on_add(s, o[0], (const Val[]){star_tuple(s, o + 1, many - 1)}, of);
+    }
+    OPTIONS(b, "solid.tube", 1, "pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"); RShape o = call_tube(&b); return call_set(s, o, &b); }
 CALL(do_loft) { UNUSED_; OPTIONS(b, "solid.loft", 1, "loops", "cap", "wear", "at", "rot", "m"); RShape o = call_loft(&b); return call_set(s, o, &b); }
 CALL(do_surface) {
     UNUSED_;

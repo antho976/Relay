@@ -231,7 +231,7 @@ Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *ou
     Mesh t = solid_plain(&rooms[0], m, threads);
     Why bad = NULL;
     while (!(longest(&t) <= edge)) {
-        if (faces_of(&t) > 500000) { bad = solid_why(mem, "dense(%s) makes over two million triangles; use a longer edge", solid_real32(mem, edge)); break; }
+        if (faces_of(&t) > 500000) { bad = solid_why(mem, "dense(%s) makes over two million triangles: a longer edge, or .remesh(%s), which makes even ones: thin ones that meet in a point, as in the middle of a lathe or a cylinder, are split over and over", solid_real32(mem, edge), solid_real32(mem, edge)); break; }
         mem_open(&rooms[1 - now]);
         t = split(&rooms[1 - now], &t, edge, threads);
         mem_close(&rooms[now]);

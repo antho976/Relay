@@ -61,6 +61,25 @@ Xf place_standing(V3 at, V3 n, float turn, float scale) {
 }
 
 // ---- strewn
+/// Along the skin, as a feather or a scale lies: its z goes the way that is said of the nearest places, `lift` degrees off the skin, its y looks out.
+static Xf lying(const Scatter *s, V3 at, V3 face, float k, Rolls *dice) {
+    D3 to = {0};
+    for (size_t i = 0; i < s->way_at.n; i++) {
+        const D3 off = dsub(d3(at.c[0], at.c[1], at.c[2]), AT(s->way_at, i)), way = AT(s->way_by, i); const double r = s->way_at.n > 1 ? ddot(off, off) + 1e-9 : 1., one = dlen(way);
+        to = dadd(to, dmul(way, 1. / (r * (one > 1e-30 ? one : 1.))));
+    }
+    const double most_ = dlen(to);
+    V3 way = most_ > 0. ? v3((float)(to.c[0] / most_), (float)(to.c[1] / most_), (float)(to.c[2] / most_)) : v3(0.f, 0.f, 1.f), on = sub(way, mul(face, dot(way, face)));
+    // Where the skin looks straight that way there is none along it: any will do.
+    if (len(on) < 1e-3f) on = cross(face, fabsf(face.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f));
+    on = unit(on);
+    const double turn = rolls_from(dice, -0.5, 0.5) * turned_deg64(s->turn), lift = turned_deg64(s->lift + s->lean * rolls_next(dice));
+    const V3 side = cross(face, on); on = add(mul(on, (float)cos(turn)), mul(side, (float)sin(turn)));
+    const V3 z = unit(add(mul(on, (float)cos(lift)), mul(face, (float)sin(lift)))), y = unit(sub(mul(face, (float)cos(lift)), mul(on, (float)sin(lift)))), x = cross(y, z), foot = sub(at, mul(face, (float)s->sink * k));
+    Xf out;
+    for (int c = 0; c < 3; c++) { out.m[c][0] = (double)(x.c[c] * k); out.m[c][1] = (double)(y.c[c] * k); out.m[c][2] = (double)(z.c[c] * k); out.m[c][3] = (double)foot.c[c]; }
+    return out;
+}
 /// Where they lie: which shape, and how it stands. Nothing where there is no room.
 static Why strew(Mem *mem, const Scatter *s, const Mesh *of, size_t n_of, const Mesh *on, const Makers *by, Puts *out) {
     Floats wide_ = {0};                              // how wide each is, standing
@@ -147,6 +166,7 @@ static Why strew(Mem *mem, const Scatter *s, const Mesh *of, size_t n_of, const 
         // Round where the skin is round; flat right up to an edge.
         for (int c = 0; c < 3; c++) { V3 w = AT(normals, t.v[c]); face = add(face, mul(dot(raw, w) > 0.8f ? w : raw, part[c])); }
         face = unit(face);
+        if (s->way_at.n) { PUSH(mem, *out, (Put){(uint32_t)i, lying(s, p, face, k, &dice)}); continue; }
         V3 up = unit(lerp(v3(0.f, 0.f, 1.f), face, (float)s->align));
         if (len(up) < 0.5f) up = face;
         if (s->lean > 0.) {

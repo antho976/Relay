@@ -5,9 +5,9 @@
 
 enum { PER_SPAN = 3, STROKES_MOST = 400000, ROUGH_ = 150, ROUGH_LOOK = 90 };
 /// The forms so far in triangles, not fine: what strokes are strewn on and lines are cast at.
-typedef struct { uint32_t forms, first; float h, size; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
+typedef struct { uint32_t forms, first; int marks; float h, size; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
 typedef struct { Mem *mem, *say; const Makers *by; ClayField f; float fine, h, narrow;               // `narrow`: half as wide as the narrowest stroke
-    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; Net cut; float cut_h; } Works;      // cut: of what is frozen, what the frames of a close look see, finer
+    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; Net cut; float cut_h; bool names_it; } Works;      // cut: of what is frozen, what the frames of a close look see, finer. names_it: a step asks for marks before the skin is made
 
 static int marked(Works *w, const char *name) {
     if (!name) return -1;
@@ -188,10 +188,12 @@ static Why rough_of(Works *w, uint32_t first) {
     r->size = r->h;
     r->h /= (float)(w->by->look != 0.f ? ROUGH_LOOK : ROUGH_);
     ClaySkin k;
-    Why bad = clay_skin(w->mem, &w->f, first, box, r->h, 0, true, &k);
+    Why bad = clay_skin(w->mem, &w->f, first, box, r->h, w->names_it ? w->marks : 0, true, &k);
     if (bad) return bad;
     if (!k.tris.n) return "nothing is left of it";
     r->net = (Net){.p = k.p, .tris = k.tris};
+    r->marks = w->names_it ? w->marks : 0;
+    for (int i = 0; i < r->marks; i++) PUSH(w->mem, r->net.marks, (NetMark){w->names[i], k.marks[i]});
     Around a = net_round(w->mem, &r->net);
     r->ways = net_normals(w->mem, &r->net, &a, w->by->threads);
     Tri3s t = {0};
@@ -385,7 +387,7 @@ static Why swell(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
 enum { STEPS = 9 };
 typedef struct { V3 p[STEPS], n[STEPS]; float wide, high; int many; } Stroke;
 LIST(Stroke, Strokes);
-typedef struct { const Works *w; const ClayStep *s; Reals sums; const Floats *where; V3 long_way; Strokes out; } Strewn;
+typedef struct { const Works *w; const ClayStep *s; Reals sums; const Floats *where; V3 long_way; Strokes out; int spare[CLAY_MARKS], spares; } Strewn;
 static V3 way_at(const Strewn *t, V3 p, V3 n, float turn) {
     const ClayStep *s = t->s;
     V3 way = s->at.n ? v3(0.f, 0.f, 0.f) : t->long_way;
@@ -395,6 +397,23 @@ static V3 way_at(const Strewn *t, V3 p, V3 n, float turn) {
     if (len(way) < 1e-3f) way = cross(n, fabsf(n.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f));
     way = unit(way);
     return add(mul(way, cosf(turn)), mul(cross(n, way), sinf(turn)));
+}
+/// How much of a stroke stands at a place, by how much of what it keeps off is there or `wide` round it: 1 all, 0 none.
+static float spared(const Strewn *t, Mem *own, ClayTolds *room, V3 p, V3 n, float wide) {
+    const Works *w = t->w;
+    F8 d, marks[CLAY_MARKS];
+    Clay8 at;
+    const V3 x = unit(cross(n, fabsf(n.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), y = cross(n, x);
+    for (int e = 0; e < LANES; e++) {
+        const float turn = TAU32 * (float)e / (float)(LANES - 1);
+        const V3 q = e == LANES - 1 ? p : add(p, add(mul(x, cosf(turn) * wide), mul(y, sinf(turn) * wide)));
+        for (int k = 0; k < 3; k++) at.c[k][e] = q.c[k];
+    }
+    clay_felt(&w->f, own, p, w->rough.h * 3.5f + wide, w->rough.first, true, room);
+    clay_eight(&w->f, room->p, room->n, &at, &d, marks, w->marks);
+    float most_ = 0.f;
+    for (int i = 0; i < t->spares; i++) for (int e = 0; e < LANES; e++) most_ = mostf(most_, marks[t->spare[i]][e]);
+    return withinf(1.f - most_ * 2.f, 0.f, 1.f);
 }
 static void strewing(void *of, size_t from, size_t to) {
     Strewn *t = of;
@@ -428,6 +447,8 @@ static void strewing(void *of, size_t from, size_t to) {
             int many = long_ > 0.f ? (int)withinf(ceilf(long_ / mostf(o->wide * 1.2f, 1e-9f)) + 1.f, 3.f, (float)STEPS) : 1;
             V3 n = settled(w, &own, &room, &p, 3);
             for (int k = 0; k < many; k++) {
+                // It ends before what it keeps off, and does not come up again behind it.
+                if (t->spares && !(spared(t, &own, &room, p, n, o->wide * 1.42f) > 0.5f)) { many = k > 1 ? k : 0; break; }
                 o->p[k] = p;
                 o->n[k] = n;
                 if (k + 1 == many) break;
@@ -459,6 +480,14 @@ static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
         if (bad) return bad;
         for (size_t i = 0; i < where.n; i++) where.p[i] = withinf(where.p[i], 0.f, 1.f);
         t.where = &where;
+    }
+    for (uint32_t i = 0; i < s->spares && t.spares < CLAY_MARKS; i++) {
+        int at = -1;
+        for (int k = 0; k < w->rough.marks; k++) if (!strcmp(w->names[k], s->spare[i])) at = k;
+        bool there = false;
+        for (size_t k = first; at >= 0 && k < w->f.pieces.n; k++) { const ClayPiece *q = &w->f.pieces.p[k]; there |= q->is != PIECE_DAB && (q->mark == at || (q->is == PIECE_BODY && q->body->marks[at])); }
+        if (!there) return solid_why(w->say, "spare=\"%s\": no form made before it shows that mark; ball(), limb(), flap(), add() and set() take mark=", s->spare[i]);
+        t.spare[t.spares++] = at;
     }
     // Which way it is longest: strokes go so when nothing is said.
     V3 size = sub(bvh_box(&w->rough.tree).hi, bvh_box(&w->rough.tree).lo);
@@ -821,6 +850,7 @@ Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
     uint32_t first = 0;
     Lying lies = {0};
     size_t until = 0;
+    for (size_t i = 0; i < c->steps.n; i++) w.names_it |= c->steps.p[i].where || c->steps.p[i].spares;
     for (size_t i = 0; i < c->steps.n && !bad; i++) {
         const ClayStep there = i < until ? lying(&w, &lies, &c->steps.p[i]) : c->steps.p[i], *s = &there;
         Mem own;
