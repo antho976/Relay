@@ -1,4 +1,13 @@
 Air and mood: options of render()/art_render. Orbs, beams, lightning, auras, trails: art_spec("effects").
+```
+f = Figure("SK_Saint")
+f.human(masc=.3)
+f.wear("GoldPlate", ["head", "hand"], out=.01)
+c = Asset("SM_Censer")
+c.lathe([(0, 0), (.05, 0), (.1, .09), (.11, .15), (0, .12)], "Gold")
+c.done()
+render("Saint", of=["SK_Saint", {"of": "SM_Censer", "at": [.5, -.3, .8]}], mood="saint", smoke="SM_Censer", size=[720, 1024])
+```
 A number with no unit or value here: times the usual, 1.
 mood  a whole look; what is said besides goes over it: saint (warm backlight, gold halo, embers, cavern)
   hero (warm rim) forge moonlit crypt battle. Each sets light, haze, motes, background, bloom, vignette, tone, grade.
@@ -20,20 +29,11 @@ light  also hero forge moon crypt: strong from behind, little from before.
 vignette  0..1.  grade: warm cold gold noir teal | {warm=0, contrast=0 (-1..1), colour=1 (0..3), shadows, lights (colours), local=0}
   local 0..1: a dark foreground opened, a bright sky held, as an engine's local exposure (.42 under a sky)
 A place is kept: smoke from a figure's hand follows it through a clip or a sheet.
-
+Smoke, fire, a blast as a flipbook for the game, one call, no recipe: art_effect(kind="fire").
+More: art_spec("atmosphere more"): what art_effect makes and takes
 Effects for the game, one call, no recipe: art_effect(kind="fire")  # kinds as above; "smoke"
   A flipbook: T_Fire.png (colour, straight alpha) and beside it _6P _6N (light from right top back; left bottom front:
   Unreal's six way lighting), _MV (motion vectors), .json (cols, rows, fps, frame size, loop, what to set in Unreal and Godot).
   frames=64 (to 256, always fills its grid) cols size=2048 (longer side; both powers of two) fps=30 (to 120) loop speed (.1..4) color
   fire=[hot, cool] glow thick (.05..10) wind=0 (-1..1) seed sixway=False vectors=False normal=True video=True
   out="fx/T_Fire.png".
-
-```
-f = Figure("SK_Saint")
-f.human(masc=.3)
-f.wear("GoldPlate", ["head", "hand"], out=.01)
-c = Asset("SM_Censer")
-c.lathe([(0, 0), (.05, 0), (.1, .09), (.11, .15), (0, .12)], "Gold")
-c.done()
-render("Saint", of=["SK_Saint", {"of": "SM_Censer", "at": [.5, -.3, .8]}], mood="saint", smoke="SM_Censer", size=[720, 1024])
-```

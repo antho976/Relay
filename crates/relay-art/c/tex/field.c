@@ -56,7 +56,7 @@ static bool same_loop(D2s a, D2s b) {
 static bool same_stamp(const Stamp *a, const Stamp *b) {
     if (a == b) return true;
     if (!same3(a->at, b->at) || !same3(a->up, b->up) || a->has != b->has || (a->has && !same3(a->dir, b->dir)) || a->size.c[0] != b->size.c[0] || a->size.c[1] != b->size.c[1]
-        || a->ring != b->ring || a->soft != b->soft || a->deep != b->deep || a->loops.n != b->loops.n) return false;
+        || a->ring != b->ring || a->soft != b->soft || a->deep != b->deep || a->rayed != b->rayed || (a->rayed && !same3(a->out, b->out)) || a->loops.n != b->loops.n) return false;
     for (size_t i = 0; i < a->loops.n; i++) if (!same_loop(a->loops.p[i], b->loops.p[i])) return false;
     return true;
 }
@@ -197,10 +197,10 @@ Relief relief_new(Mem *m, Floats over, unsigned threads) {
 enum { DEEP = 256, LAYERS = 64 };
 static const char *pattern_wrong(const Pattern *p, const Batch *b, const Scene *s) {
     size_t n = b->p.n;
-    if ((unsigned)p->kind >= P_KINDS || (unsigned)p->laid > LIE_COMBED) return "a pattern of no kind there is";
+    if ((unsigned)p->kind >= P_KINDS || (unsigned)p->laid > LIE_ROUND || (p->laid >= LIE_WAY && !pattern_led(p->kind))) return "a pattern of no kind there is";
     if (p->fine) return NULL;
     if (p->octaves > LAYERS && p->kind != P_WEAVE && p->kind != P_WARP) return "a pattern of more layers than 64";
-    bool flat = p->laid == LIE_PIECE, part = false, face = p->laid == LIE_COMBED;
+    bool flat = p->laid == LIE_PIECE, part = false, face = p->laid >= LIE_COMBED;
     switch (p->kind) {
         case P_WOOD: case P_FIBRES: case P_RINGS: case P_KNOTS: case P_BOARD: part = true; break;
         case P_END: part = face = true; break;
@@ -208,7 +208,7 @@ static const char *pattern_wrong(const Pattern *p, const Batch *b, const Scene *
         case P_SCRATCHES: case P_LEAVES: case P_LEAF: case P_WEAVE: case P_WARP: case P_KNIT: case P_BRICKS: case P_BRICK: case P_HEADS: flat = true; break;
         default: break;
     }
-    part |= p->laid == LIE_COMBED;
+    part |= p->laid >= LIE_COMBED;
     if (flat && b->flat.n != n) return "a pattern on flat pieces, and no places on them";
     if (part && b->part.n != n) return "a pattern of each part, and no parts";
     if (face && b->n.n != n) return "a pattern by which way it faces, and nothing that says so";

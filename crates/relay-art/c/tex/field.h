@@ -10,8 +10,9 @@ typedef enum {
     P_SMOOTH, P_FBM, P_RIDGE, P_CELLS, P_CRACKS, P_SPOTS, P_FIBRES, P_WOOD, P_SCRATCHES, P_STROKES, P_WEAVE, P_WARP, P_KNIT, P_BRICKS, P_BRICK, P_HEADS,
     P_LEAVES, P_LEAF, P_GRIT, P_CRYSTALS, P_FACETS, P_RINGS, P_KNOTS, P_END, P_JOINT, P_BOARD, P_VEINS, P_KINDS
 } PatternKind;
-/// Which way a pattern runs: through the model's own ways, along the piece's grain, or along the part's grain through the solid.
-typedef enum { LIE_MODEL, LIE_PIECE, LIE_COMBED } Lie;
+/// Which way a pattern runs: through the model's own ways, along the piece's grain, or along the part's grain through the solid. The last three
+/// are for what `pattern_led` says yes of: one way for all of the model (`Pattern.way`), along each part, or round it.
+typedef enum { LIE_MODEL, LIE_PIECE, LIE_COMBED, LIE_WAY, LIE_LONG, LIE_ROUND } Lie;
 
 /// A pattern. `size` is always its largest feature's; what each other number does is the kind's own.
 typedef struct {
@@ -24,6 +25,7 @@ typedef struct {
     bool fine;                     // drawn by a fine tile, so here only its middle
     double boards;                 // how wide the boards are that wood is joined of; 0 for what is not wood
     Lie laid;
+    D3 way;                        // of LIE_WAY; how long it is says nothing
 } Pattern;
 
 typedef enum {
@@ -56,7 +58,8 @@ LIST(D2s, Loops);
 /// Thread sewn beside a line.
 typedef struct { double length, gap, wide, off; } Stitch;
 /// A flat shape laid on the surface at a point; a disc for no loops. `dir` only where it `has`.
-typedef struct { D3 at, up, dir; bool has; D2 size; Loops loops; double ring, soft, deep; } Stamp;
+/// `rayed`: `at` lies inside, and it is laid where the way `out` from there leaves the shape.
+typedef struct { D3 at, up, dir; bool has; D2 size; Loops loops; double ring, soft, deep; D3 out; bool rayed; } Stamp;
 
 typedef struct Field Field;
 typedef struct { Field *p; size_t n, cap; } Fields;
@@ -99,10 +102,13 @@ bool pattern_same(const Pattern *a, const Pattern *b);
 bool field_same(const Field *a, const Field *b);
 /// The finest thing in a pattern, in metres: finer than two pixels and it cannot be painted.
 double pattern_finest(const Pattern *p);
+/// Whether a kind can be told which way to run: those that fill the room, not what is laid flat or grown.
+bool pattern_led(PatternKind kind);
 
 // ---- where they are worked out
-/// How a part lies: where it is, its longest way first, and how high its foot and its top are.
-typedef struct { V3 at, axes[3]; uint32_t seed; float ends[2]; } Frame;
+/// How a part lies: where it is, its longest way first, and how high its foot and its top are. `axle`: what it is turned about where it is `turned`
+/// (as thick one way as the other); straight up where it is not.
+typedef struct { V3 at, axes[3]; uint32_t seed; float ends[2]; V3 axle; bool turned; } Frame;
 LIST(Frame, Frames);
 
 /// A picture smaller than the one painted, for what changes slowly.

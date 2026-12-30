@@ -22,6 +22,8 @@ LIST(Laid, Laids);
 Laid way_laid(Mem *m, const PaintWay *way, const Bvh *all, const Bvh *own);
 /// What a lens at `eye` shows first the way `dir`. False: nothing.
 bool way_seen(const Bvh *tree, D3 eye, D3 dir, V3 *on, V3 *out);
+/// Where the way out from a place inside, or on the axle of a hollow thing, leaves it, and how the surface faces there. False: it meets nothing.
+bool way_leaves(const Bvh *tree, D3 at, D3 dir, V3 *on, V3 *n);
 /// Metres from its start to its end.
 static inline float way_long(const Laid *l) { return l->segs.n ? l->segs.p[l->segs.n - 1].from + l->segs.p[l->segs.n - 1].along : 0.f; }
 /// Off it, along it, and its side, at each place of a batch.

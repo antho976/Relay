@@ -2,6 +2,7 @@
 #include "probe/pack.h"
 #include "view/folder.h"
 #include "ask/look.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -169,6 +170,64 @@ Doc *folder_wrong(Mem *m, const char *file, uint32_t line, uint32_t col, const c
     return d;
 }
 Bytes folder_text(Mem *m, const Doc *d) { JsonOut o = json_out(m, false); stuff_doc_put(&o, d); return o.to; }
+enum { MARK = 5, CALLS = 24 };
+const char *folder_mark(Mem *m, const Json *req, const char *but) {
+    static const char *const OF[] = {"op", "root", "id", "write_roots", "path", "recipe", "asset", "figure", "name", "out", "fresh", "inline", "full", "cache", "gpu"};
+    uint64_t sum = 0;
+    if (req->kind != JSON_OBJECT) return "";
+    // In whatever order it is said.
+    for (size_t i = 0; i < req->n; i++) {
+        const JsonPair *p = &req->pairs[i];
+        bool of = p->is.kind == JSON_NULL || (but && strlen(but) == p->len && !memcmp(but, p->key, p->len)) || (p->len == 2 && !memcmp(p->key, "of", 2) && p->is.kind == JSON_TEXT);
+        for (size_t k = 0; k < sizeof OF / sizeof *OF; k++) of |= strlen(OF[k]) == p->len && !memcmp(OF[k], p->key, p->len);
+        if (of) continue;
+        JsonOut o = json_out(m, false);
+        json_say_n(&o, p->key, p->len);
+        json_put(&o, &p->is);
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (size_t k = 0; k < o.to.n; k++) h = (h ^ o.to.p[k]) * 0x100000001b3ull;
+        sum += h | 1;
+    }
+    sum ^= sum >> 29;
+    if (!sum) return "";
+    char t[MARK + 1] = "-";
+    for (int i = 1; i < MARK; i++, sum /= 32) t[i] = "abcdefghijkmnpqrstuvwxyz23456789"[sum % 32];
+    return ask_say(m, "%s", t);
+}
+typedef struct { char mark[MARK]; struct timespec last; } CallOf;
+LIST(CallOf, CallsOf);
+static bool later(struct timespec a, struct timespec b) { return a.tv_sec != b.tv_sec ? a.tv_sec > b.tv_sec : a.tv_nsec > b.tv_nsec; }
+/// `<stem>-xxxx.` or `<stem>-xxxx_`: where the mark stands; NULL: another's file.
+static const char *mark_in(const char *name, const char *stem) {
+    const size_t n = strlen(stem);
+    if (strncmp(name, stem, n) || name[n] != '-') return NULL;
+    for (size_t i = 1; i < MARK; i++) if (!name[n + i] || !strchr("abcdefghijkmnpqrstuvwxyz23456789", name[n + i])) return NULL;
+    return name[n + MARK] == '.' || name[n + MARK] == '_' ? name + n : NULL;
+}
+void folder_few(Mem *m, const char *root, const char *dir, const char *stem) {
+    const char *path, *why, *mark;
+    CallsOf all = {0};
+    Parts files = {0};
+    DIR *d;
+    if (!folder_inside(m, root, dir, &path, &why) || !(d = opendir(path))) return;
+    for (struct dirent *e; (e = readdir(d));) {
+        struct stat s;
+        size_t i = 0;
+        const char *file = ask_say(m, "%s/%s", path, e->d_name);
+        if (!(mark = mark_in(e->d_name, stem)) || stat(file, &s) || !S_ISREG(s.st_mode)) continue;
+        PUSH(m, files, file);
+        while (i < all.n && memcmp(all.p[i].mark, mark, MARK)) i++;
+        if (i == all.n) { CallOf c = {.last = s.st_mtim}; copy(c.mark, mark, MARK); PUSH(m, all, c); }
+        else if (later(s.st_mtim, all.p[i].last)) all.p[i].last = s.st_mtim;
+    }
+    closedir(d);
+    for (; all.n > CALLS; all.n--) {
+        size_t old = 0;
+        for (size_t i = 1; i < all.n; i++) if (later(all.p[old].last, all.p[i].last)) old = i;
+        for (size_t i = 0; i < files.n; i++) if (!memcmp(mark_in(strrchr(files.p[i], '/') + 1, stem), all.p[old].mark, MARK)) unlink(files.p[i]);
+        all.p[old] = all.p[all.n - 1];
+    }
+}
 bool folder_figure(const char *path) { size_t n = strlen(path); return probe_gltf(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx"))); }
 const char *folder_beside(Mem *m, const char *out, const char *what) {
     size_t n = strlen(out);

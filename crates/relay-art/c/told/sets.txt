@@ -12,9 +12,10 @@ set  a kind, or {"kind": .., these}:
   doll       a dressed figure as a body and layers to lay over it, one for each thing it has on, or layers=["Coat"], {"Outfit": ["Shirt", "Belt"]}
   map        what put(..) placed, from above, north up: style="drawn" (heights, shadows) "real" "plan" (rooms, cut at 1.2 m); metre,
              area=[left, lower, right, upper] metres. Its .json says where each thing is
+gap=2  apart=True: each a file too  engine="godot"|"unreal"|"none"  relief=True: a normal map of the sheet
+More: art_spec("sets more"): frames, titles, outlines, pixel art and its palettes
 frame    icons, portraits: "square" "circle" "hex" "shield" "diamond", or {shape, back, rim, width}. For one alone, beside its of:
          {"of": "SM_Axe", "rim": "#ffb020", "name": "GreatAxe", "title": .., "text": .., "pose": "upright"|"diagonal"|"level"}
 outline  True, a colour, or {color, width, ink}: ink: the edges inside too
 pixel    how many colours, "gameboy" "pico8" "c64" "grey", ["#hex", ..], or {colors, dither=0, steady=.5}: pixel art of one palette, still
          where nothing moves; size: its real pixels (32, 64)
-gap=2  apart=True: each a file too  engine="godot"|"unreal"|"none"  relief=True: a normal map of the sheet

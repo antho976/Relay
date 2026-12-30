@@ -30,6 +30,7 @@ Tree *duty_do_view(Duty *a) {
     if (!ask_named(m, &k->tool, star_open(m, NULL), rel, name, &is, &fx, &no)) return duty_answer(a, no);
     if (is) return duty_answer(a, ask_look(m, &k->tool, rel, &fx, req, false));
     if ((why = view_ask(req, &ask))) return WRONG(a, "%s", why);
+    ask.mark = folder_mark(m, req, "overlay");
     PUSH(m, only, name);
     if (!duty_made(a, rel, &only, &made)) return NULL;
     const RRecipe *r = made.r.recipe;
@@ -53,11 +54,12 @@ Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size) {
     Mem *m = a->m;
     const Built *of[2] = {x, y};
     ViewSheet s[2], both;
-    const char *rel = jot_fmt(m, ".relay-art/views/%s.diff.png", x->name), *why;
+    const char *rel = jot_fmt(m, ".relay-art/views/%s.diff%s.png", x->name, folder_mark(m, duty_json(m, a->req), NULL)), *why;
     for (int i = 0; i < 2; i++) if (!view_picture(m, &of[i]->mesh, of[i]->mats.p, of[i]->mats.n, VIEW_MATERIALS, VIEW_SHEET, size, 35.f, 25.f, a->tool->threads, &s[i])) return WRONG(a, "%s has no triangles that can be drawn", x->name);
     float share = view_compare(m, &s[0], &s[1], &both);
     Bytes png = view_png(m, &both, a->tool->threads);
     if (!folder_write(m, a->root, rel, png.p, png.n, &why)) return WRONG(a, "%s", why);
+    folder_few(m, a->root, ".relay-art/views", jot_fmt(m, "%s.diff", x->name));
     Tree *v = jot_object(m);
     jot_set(m, v, "path", jot_words(m, jot_t(rel)));
     jot_set(m, v, "changed_pixels", jot_real(m, duty_round2((double)share * 100.) / 100.));

@@ -346,7 +346,7 @@ static void painted_plain(Mem *m, const RGuise *look, const Guised *g, const Ski
     // About a hundred pixels a metre: strokes are broad.
     size_t side = look->size;
     if (!side) { side = 256; while (side < 2048 && (double)(side * side) * .55 < area * (large > 3.f ? 110. * 110. : 260. * 260.)) side *= 2; }
-    const Layout l = uv_unwrap(&own, mesh, on, (UvAsk){(uint32_t)side, 3}, (Floats){0}, threads);
+    const Layout l = uv_unwrap(&own, mesh, on, (UvAsk){.size = (uint32_t)side, .margin = 3}, (Floats){0}, threads);
     Data uv = {.kind = OF_V2}, mat = {.kind = OF_U32};
     uv.v2 = (V2s){0}; mat.u32 = (Ids){0};
     const Layer *had = mesh_layer(mesh, "uv");

@@ -388,10 +388,28 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     // ---- from where
     Stances from = {0};
     Json one[4];
+    static const Json NOWHERE = {.kind = JSON_NULL};
     const Json *f = json_get(req, "from");
     const Json turned = {.kind = JSON_LIST, .n = 2, .list = (Json[2]){*json_get(req, "turn"), *json_get(req, "tilt")}};
     if (f->kind == JSON_NULL && json_get(req, "views")->kind != JSON_NULL && !json_is(json_get(req, "views"), "sheet")) f = json_get(req, "views");
-    if (f->kind == JSON_NULL && turned.list[0].kind == JSON_NUMBER) { if (turned.list[1].kind == JSON_NULL && json_f64(&turned.list[0], &x)) PUSH(m, from, ((Stance){.says = SAY("turn %.0f tilt 25", x), .turn = (float)x, .tilt = 25.f})); else f = &turned; }
+    const bool any_way = turned.list[0].kind == JSON_NUMBER || turned.list[1].kind == JSON_NUMBER;
+    if (f->kind != JSON_NULL && any_way) {
+        // A side and how far it is turned from there: one way; what is turned already is told.
+        Stance w;
+        double by[2] = {0., 0.};
+        if (f->kind != JSON_TEXT) return folder_fail(m, "from says where it is seen from already: [turn, tilt]; leave out turn and tilt");
+        if (!way_of(&c, f, &w)) return folder_fail(m, c.why);
+        json_f64(&turned.list[0], &by[0]);
+        if (json_f64(&turned.list[1], &by[1])) w.tilt = withinf((float)by[1], -90.f, 90.f);
+        w.turn += (float)by[0];
+        if (w.photo > 0.f) return folder_fail(m, "from=\"photo:..\" is that camera; leave out turn and tilt");
+        w.says = SAY("turn %.0f tilt %.0f", (double)w.turn, (double)w.tilt);
+        PUSH(m, from, w);
+        f = &NOWHERE;
+    } else if (any_way && turned.list[0].kind != JSON_NUMBER) {
+        json_f64(&turned.list[1], &x);
+        PUSH(m, from, ((Stance){.says = SAY("turn 35 tilt %.0f", x), .turn = 35.f, .tilt = withinf((float)x, -90.f, 90.f)}));
+    } else if (f->kind == JSON_NULL && any_way) { if (turned.list[1].kind == JSON_NULL && json_f64(&turned.list[0], &x)) PUSH(m, from, ((Stance){.says = SAY("turn %.0f tilt 25", x), .turn = (float)x, .tilt = 25.f})); else f = &turned; }
     const Json *l = list_of(f, &one[0], true);
     for (size_t i = 0; i < l->n; i++) { Stance w; if (!way_of(&c, json_at(l, i), &w)) return folder_fail(m, c.why); PUSH(m, from, w); }
     // ---- under what
@@ -505,8 +523,9 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     if (*none) stuff_doc_set(m, said, "no_picture_of", stuff_doc_text(m, none));
     SeePaper paper = sight_sheet(m, &all, false);
     const Bytes png = see_png(m, &paper);
-    const char *path = SAY(".relay-art/views/%s.sight.png", match_file(m, b->name)), *why;
+    const char *path = SAY(".relay-art/views/%s.sight%s.png", match_file(m, b->name), folder_mark(m, req, NULL)), *why;
     if (!folder_write(m, root, path, png.p, png.n, &why)) return folder_fail(m, why);
+    folder_few(m, root, ".relay-art/views", SAY("%s.sight", match_file(m, b->name)));
     // ---- in words
     Doc *v = stuff_doc_object(m);
     Box3 box;

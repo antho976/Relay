@@ -662,7 +662,7 @@ void guise_onto_pictures(Mem *m, const RGuise *look, const Guised *g, const Skin
     const float large = withinf(len(sub(box.hi, box.lo)), .02f, 1e4f);
     uint32_t side = look->size;
     if (!side) side = is == GUISE_RETRO ? (large > 4.f ? 512 : g->hangs.n ? 256 : 128) : large > 4.f ? 2048 : 1024;
-    const Layout l = uv_unwrap(&own, to, on, (UvAsk){side, is == GUISE_RETRO ? 1 : 4}, (Floats){0}, threads);
+    const Layout l = uv_unwrap(&own, to, on, (UvAsk){.size = side, .margin = is == GUISE_RETRO ? 1 : 4}, (Floats){0}, threads);
     Data uv = {.kind = OF_V2};
     uv.v2 = (V2s){0};
     SIZED(m, uv.v2, l.uv.n);

@@ -2,6 +2,7 @@
 // at once by c/paint (`FigNeeds.paint`).
 #include "stuff/said.h"
 #include "fig/skin.h"
+#include "fig/taut.h"
 #include "fig/people.h"
 #include "fig/say.h"
 #include "hide/coats.h"
@@ -52,6 +53,8 @@ static bool waits_in(const RField *f) {
         case FIELD_CURVE: return waits_in(f->curve.of);
         case FIELD_WAVE: return waits_in(f->wave.of);
         case FIELD_POW: return waits_in(f->pow.of);
+        case FIELD_MARGIN: return waits_in(f->margin.of);
+        case FIELD_RUNS: return f->runs.of && waits_in(f->runs.of);
         default: return false;
     }
 }
@@ -69,7 +72,7 @@ static RField put(Mem *m, const RField *f, RHideMarks *of) {
     switch (f->is) {
         case FIELD_HIDE: o.hide.of = of; break;
         case FIELD_OP: o.op.of = (RFields){0}; for (size_t i = 0; i < f->op.of.n; i++) { RField in = put(m, &f->op.of.p[i], of); PUSH(m, o.op.of, in); } break;
-        INSIDE(FIELD_STEP, step) INSIDE(FIELD_CURVE, curve) INSIDE(FIELD_WAVE, wave) INSIDE(FIELD_POW, pow)
+        INSIDE(FIELD_STEP, step) INSIDE(FIELD_CURVE, curve) INSIDE(FIELD_WAVE, wave) INSIDE(FIELD_POW, pow) INSIDE(FIELD_MARGIN, margin) INSIDE(FIELD_RUNS, runs)
         default: break;
     }
 #undef INSIDE
@@ -430,12 +433,31 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     for (size_t i = 0; i < f->mats.n; i++) PUSH(m, names, f->mats.p[i]);
     for (size_t i = 0; i < high.mats.n; i++) PUSH(m, fine, high.mats.p[i]);
     V3s lay_ = {0}, fine_ = {0}; V3 by = {{0}};
+    // Where it is pulled, for a paint that asks.
+    const Text all = recipe_texture_text(m, t);
+    const bool pulled = memmem(all.p, all.n, "\"taut\"", 6) || memmem(all.p, all.n, "\"pull\"", 6);
+    bool sunk = false; V3s stood = {0};
+    if (pulled) {
+        taut_marks(m, f, &f->mesh);
+        if (high.is) { high.mesh = fig_lent(m, &high.mesh); taut_marks(m, f, &high.mesh); }
+        Flags sheet = {0}, finer_ = {0};
+        SIZED(m, sheet, f->mats.n);
+        SIZED(m, finer_, high.mats.n);
+        FILL(sheet, 0);
+        FILL(finer_, 0);
+        for (size_t i = 0; i < r->clothes.n; i++) { const char *is = fig_word(m, r->clothes.p[i].mat); size_t a = slot_of(&f->mats, is), b = slot_of(&high.mats, is); if (a < sheet.n) sheet.p[a] = 1; if (b < finer_.n) finer_.p[b] = 1; }
+        const Bvh over_ = taut_sheet(m, &f->mesh, &sheet, n->threads); V3s high_ = {0};
+        sunk = r->clothes.n && taut_sunk(m, &f->mesh, &over_, &sheet, &stood);
+        if (sunk && high.is) (void)taut_sunk(m, &high.mesh, &over_, &finer_, &high_);
+    }
     const bool out = mouth_out(m, r, f, &f->mesh, &f->mats, &by, &lay_);
     if (out && high.is) (void)mouth_out(m, r, f, &high.mesh, &high.mats, &by, &fine_);
     if (!n->paint->paint(n->paint->of, m, f->name, &f->mesh, &names, &paint, high.is ? &from : NULL, shade, maps, why)) return false;
     if (out) { if (f->mesh.at.n != lay_.n) give_up("a painted mesh of other points"); f->mesh.at = lay_; }
+    if (sunk) { if (f->mesh.at.n != stood.n) give_up("a painted mesh of other points"); f->mesh.at = stood; }
     without(&f->mesh, "close");
     without(&f->mesh, "seen");
+    if (pulled) { without(&f->mesh, "mark:taut"); without(&f->mesh, "mark:pull"); }
     f->mats = (Words){0};
     f->look.materials = (Jsons){0};
     for (size_t i = 0; i < names.n; i++) {

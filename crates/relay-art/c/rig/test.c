@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include "rig/motion.h"
 #include "rig/mount.h"
+#include "fig/taut.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
@@ -241,7 +242,55 @@ static void looking(void) {
         mem_close(&m);
     }
 }
+/// Where what is worn close is pulled, and which way: a body of bones alone, its arms held out and down.
+static void taut(void) {
+    static const struct { const char *name; size_t on; float at[3]; } BONES[] = {{"root", NO_BONE, {0, 0, 0}}, {"pelvis", 0, {0, 0, 1}}, {"neck_01", 1, {0, 0, 1.5f}}, {"head", 2, {0, 0, 1.6f}},
+        {"upperarm_l", 2, {.17f, 0, 1.42f}}, {"lowerarm_l", 4, {.37f, 0, 1.22f}}, {"hand_l", 5, {.55f, 0, 1.04f}}, {"thigh_l", 1, {.1f, 0, .93f}}, {"calf_l", 7, {.1f, 0, .5f}}, {"foot_l", 8, {.1f, 0, .09f}},
+        {"upperarm_r", 2, {-.17f, 0, 1.42f}}, {"lowerarm_r", 10, {-.37f, 0, 1.22f}}, {"hand_r", 11, {-.55f, 0, 1.04f}}, {"thigh_r", 1, {-.1f, 0, .93f}}, {"calf_r", 13, {-.1f, 0, .5f}}, {"foot_r", 14, {-.1f, 0, .09f}}};
+    enum { N = sizeof BONES / sizeof *BONES };
+    Mem m; mem_open(&m);
+    Figure f = {0};
+    for (size_t i = 0; i < N; i++) {
+        V3 at = v3(BONES[i].at[0], BONES[i].at[1], BONES[i].at[2]);
+        if (BONES[i].on != NO_BONE) { const float *p = SPOT(BONES, BONES[i].on).at; at = sub(at, v3(p[0], p[1], p[2])); }
+        PUSH(&m, f.joints, ((Joint){BONES[i].name, BONES[i].on, {at, STILL, {{1.f, 1.f, 1.f}}}}));
+    }
+    // Inside an elbow, there 2 cm on along the arm, and its point; behind a knee, and before it; the head; half down a shin; before the groin, low and high.
+    static const float ASK[][3] = {{.37f, -.045f, 1.22f}, {.3841421f, -.045f, 1.2058579f}, {.37f, .06f, 1.22f}, {-.1f, .055f, .5f}, {-.1f, -.07f, .5f}, {0, 0, 1.7f}, {-.1f, 0, .25f}, {.1f, -.05f, .86f}, {.1f, -.05f, .92f}};
+    V3s at = {0}; Tris one = {0};
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) PUSH(&m, at, v3(ASK[i][0], ASK[i][1], ASK[i][2]));
+    PUSH(&m, one, ((Tri){{0, 1, 2}}));
+    Mesh mesh = mesh_of_tris(&m, at, one);
+    taut_marks(&m, &f, &mesh);
+    const Floats much = mesh_layer(&mesh, "mark:taut")->data.f32, pull = mesh_layer(&mesh, "mark:pull")->data.f32;
+#define NOT(is, what) do { if (is) { printf("taut: %s\n", what); for (size_t i_ = 0; i_ < much.n; i_++) printf("  %zu: %.3f, %.3f\n", i_, (double)much.p[i_], (double)pull.p[i_]); exit(1); } } while (0)
+    NOT(AT(much, 0) < 0.8f || AT(much, 3) < 0.8f, "not inside an elbow, or behind a knee");
+    NOT(AT(much, 2) > 0.1f || AT(much, 4) > 0.1f || AT(much, 5) > 0.f || AT(much, 6) > 0.f, "at the point of an elbow, before a knee, or where nothing bends");
+    NOT(fabsf(AT(pull, 1) - AT(pull, 0) - 0.02f / 0.44f) > 1e-3f, "the lines inside an elbow do not lie across the arm");
+    NOT(AT(much, 7) < 0.1f || AT(pull, 8) <= AT(pull, 7), "no fan of lines from the groin");
+#undef NOT
+    // One without such bones is pulled nowhere.
+    Figure worm = {0};
+    PUSH(&m, worm.joints, f.joints.p[0]);
+    Mesh bare = mesh_of_tris(&m, at, one);
+    taut_marks(&m, &worm, &bare);
+    for (size_t i = 0; i < at.n; i++) if (AT(mesh_layer(&bare, "mark:taut")->data.f32, i) != 0.f) { puts("taut: a worm has no knees"); exit(1); }
+    // Skin that comes through what lies on it goes back under it; what lies on it stays, and what is far from it.
+    V3s two = {0}; Tris both = {0}; Ids mat = {0}; Flags sheet = {0}; V3s was; Data d = {.kind = OF_U32};
+    for (int i = 0; i < 6; i++) PUSH(&m, two, v3((float)(i % 3 == 1), (float)(i % 3 == 2), i < 3 ? 0.f : 0.0005f));
+    PUSH(&m, two, v3(5.f, 0.f, 0.f)); PUSH(&m, two, v3(6.f, 0.f, 0.f)); PUSH(&m, two, v3(5.f, 1.f, 0.f));
+    for (uint32_t i = 0; i < 9; i += 3) { PUSH(&m, both, ((Tri){{i, i + 1, i + 2}})); PUSH(&m, mat, i == 0); }
+    PUSH(&m, sheet, 0); PUSH(&m, sheet, 1);
+    Mesh skin = mesh_of_tris(&m, two, both);
+    d.u32 = mat;
+    if (!mesh_set(&m, &skin, "mat", BY_FACE, &d)) exit(1);
+    const Bvh over = taut_sheet(&m, &skin, &sheet, 2);
+    if (!taut_sunk(&m, &skin, &over, &sheet, &was) || was.n != 9) { puts("taut: nothing sunk"); exit(1); }
+    for (size_t i = 0; i < 9; i++) if ((i >= 3 && i < 6) != (AT(skin.at, i).c[2] < -0.003f)) { printf("taut: point %zu lies at %.4f\n", i, (double)skin.at.p[i].c[2]); exit(1); }
+    mem_close(&m);
+}
 int main(int n, char **a) {
+    taut();
     alarm(60);
     far_out();
     pike();
