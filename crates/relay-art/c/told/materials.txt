@@ -26,7 +26,7 @@ Painted too: keep it in texture(mats=); it gets a set of its own by itself. Pain
 More: art_spec("materials more"): drinks, visors, dust on glass, lights that blink, leaves against the sun, what Unreal and Godot make of each
 Glass: color is what is left of white light after depth metres, its square after twice as many. A drink light at its edges and deep in its middle: glass=.95, never
   painted: paint tints it again, and glass=.6 is 40% paint and looks it. Milk is so meant. As many rows and seg= as the wall, or air shows between as dark flecks
-  Over what is close behind it (goggles, a visor) light goes through twice, a shut lens has two walls: depth=0 and a pale colour, "#e6e0c8", or the eyes are lost
+  Over what is close behind it (goggles, a visor) light goes through twice, a shut lens has two walls: depth=0, a pale colour, "#e6e0c8", rough=.02, or the eyes are lost
   Dust or grime on it: tex.layer(clear=0, mask=..): 1 glass, 0 none of it
 material("Tube", glow="#ffd9a0", power=12, live="flicker", every=3)  blink strobe pulse flicker; or steps (second, how bright 0 to 10): live=[(0, 1), (2, 0)], every=4.
   every: seconds a round; late=.5: how far into it at the start. A sheet with frames= or times= shows it.

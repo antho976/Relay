@@ -41,7 +41,9 @@ StuffPlain stuff_guess(const RStuff *s, const StuffHelp *h) {
     StuffGuess g = h->guess(h->of, s->name);
     bool clear = s->sheer > 0. || s->glass > 0. || s->soft > 0.;
     D3 c = s->color.is ? s->color.v : s->glass > 0. && g.glass <= 0.f ? d3(1., 1., 1.) : d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
-    return (StuffPlain){c, s->rough.is ? s->rough.v : (double)g.rough, s->metal.is ? s->metal.v : clear ? 0. : (double)g.metal};
+    // Glass by its word alone, under a name nobody knows, is smooth: as rough as a stuff nobody knows it would be milk.
+    const double rough = s->glass > 0. && g.glass <= 0.f ? .02 : (double)g.rough;
+    return (StuffPlain){c, s->rough.is ? s->rough.v : rough, s->metal.is ? s->metal.v : clear ? 0. : (double)g.metal};
 }
 
 // ---- what most of it is
