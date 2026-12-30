@@ -57,7 +57,10 @@ static RCombSwirls swirls_of(Bound *b) {
     const char *what = call_what(b, "swirl");
     const Val *p, *q;
     size_t n = 1, k = 0;
-    if (deep(s, v) < 3) p = &v; else if (!star_a_list(s, v, what, &p, &n)) return o;
+    // One of them has a number behind its place; a list has another of its like.
+    const int in = deep(s, v);
+    if (in > 1 && !star_a_list(s, v, what, &p, &n)) return o;
+    if (in < 2 || (in == 2 && n > 1 && numeric(p[1]))) { p = &v; n = 1; }
     for (size_t i = 0; i < n && !BAD; i++) {
         // A place alone goes round a quarter.
         RCombSwirl one = {.turn = 90.};
@@ -135,6 +138,7 @@ static Val combed(Bound *b, RShape on) {
     if (has(b, "how")) o.how = (RTextOpt){true, call_one_of(b, "how", "strips", comb_hows, COMB_HOWS)};
     if (o.into.n && o.how.is && recipe_is(o.how.v, "shells")) star_fail(s, "%s: what goes `into` a line is strands or strips", call_what(b, "how"));
     const RRealOpt tris = call_maybe(b, "tris");
+    if (tris.is && !among(tris.v, 24., 2000000.)) star_fail(s, "%s is from 24 to 2,000,000, not %g", call_what(b, "tris"), tris.v);
     if (tris.is) o.tris = (RU32Opt){true, call_whole(tris.v, 24., 2000000.)};
     by_place(b, "mix", 0., 1., &mix, &o.mix_by);
     o.mix = mix.is ? mix.v : 0.;

@@ -44,13 +44,6 @@ static void bare_of(Mesh *m, const char *const *names, size_t n) {
     for (size_t i = 0; i < m->layers.n; i++) { bool out = false; for (size_t k = 0; k < n; k++) out |= !strcmp(m->layers.p[i].name, names[k]); if (!out) m->layers.p[kept++] = m->layers.p[i]; }
     m->layers.n = kept;
 }
-static void untinted(Mem *m, Mesh *mesh) {
-    Data d = {.kind = OF_RGBA8};
-    d.rgba = (Rgbas){0};
-    SIZED(m, d.rgba, mesh->corners.n);
-    memset(d.rgba.p, 255, d.rgba.n * sizeof *d.rgba.p);
-    if (!mesh_set(m, mesh, "color", BY_CORNER, &d)) give_up("a colour for each corner that is not");
-}
 
 // ---- how it is done
 typedef struct { Done as; bool has_tris; uint32_t tris; Reals lods; const RShatter *shatter; } Finish;
@@ -323,7 +316,7 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             Why why = solid_fewer_far(w->m, &f->mesh, n > 4 ? n : 4, &mesh);
             if (why) return why;
         }
-        if (painted && !moved) untinted(w->m, &mesh);
+        if (painted && !moved) make_untinted(w->m, &mesh, mats, worn);
         // One that saves next to nothing is one more file to load.
         if (is_auto && last * 4 < faces_of(&mesh) * 5) continue;
         last = faces_of(&mesh);
@@ -357,7 +350,7 @@ static void piece_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) {
         const char *name = make_say(p->m, "%s_S%02zu", p->w->name, i);
         Finished f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &p->done, NULL, 0, p->w->t->hollows, p->w->threads);
-        if (p->painted) untinted(p->w->m, &f.mesh);
+        if (p->painted) make_untinted(p->w->m, &f.mesh, p->mats, p->worn);
         if (p->w->built) { AT(p->w->built->pieces, i) = (MakePiece){f.mesh, *p->mats, AT(*p->middles, i)}; continue; }
         Why why = NULL;
         p->out[i] = (MakeFile){make_say(p->m, "%s.glb", name), {0}};
@@ -582,7 +575,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
         const Why bad_ = make_staged(w->m, a, &f.mesh, &mats, w->threads, &done.as.sharp, &one);
         if (bad_) return (Fault){bad_, a->span};
         f = finish_asset(w->m, w->name, &one, &done.as, NULL, 0, w->t->hollows, w->threads);
-        if (a->texture) untinted(w->m, &f.mesh);
+        if (a->texture) make_untinted(w->m, &f.mesh, &mats, &worn);
     }
     if (a->texture) make_sized_put(&w->t->shelf, a, w->reads);
     if (w->t->seen) w->t->seen(w->t->seen_of, &f.mesh, a);

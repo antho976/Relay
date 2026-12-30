@@ -56,6 +56,11 @@ CombAsk comb_usual(CombSort sort);
 typedef struct { V3s at, up, flow; Tris tris; Flags bare; Floats grows, length, lift, curl, mix; float size, cell; Bvh tree; } CombGround;
 /// Points on a mesh with what is `up` there; the fields all 1, `mix` 0. `by_place`: something is said by place, so the points lie close.
 Why comb_ground(Mem *m, const Mesh *on, const CombAsk *a, bool by_place, unsigned threads, CombGround *out);
+/// Where one colour ends and the other begins between its points: the edges `mix` passes a half on, and those cut there, `t` of the way from `a` to `b`.
+typedef struct { uint32_t a, b; float t; } CombEdge;
+LIST(CombEdge, CombEdges);
+CombEdges comb_borders(Mem *m, const CombGround *g);
+void comb_bordered(Mem *m, CombGround *g, CombEdges at, unsigned threads);
 /// Which way hair lies on it: the lines, then the way, then what the kind does by itself. Partings and swirls are asked of `comb_lies`.
 void comb_combed(Mem *m, const CombAsk *a, CombGround *g, unsigned threads);
 

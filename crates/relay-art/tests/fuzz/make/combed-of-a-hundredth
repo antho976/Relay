@@ -1,0 +1,1 @@
+s.comb("moss", 1e-05, tris=600, how="shells")

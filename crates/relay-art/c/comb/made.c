@@ -123,6 +123,24 @@ static Why by_place(MakeNeeds *n, Mem *m, const RCombed *c, const Makers *by, Co
         if (k == 1 && !(most_ > 0.f)) return "comb() `length` is 0 all over the surface";
         for (size_t p = 0; p < g->at.n; p++) AT(*to[k], p) = most_ > 0.f ? AT(*to[k], p) / most_ : 0.f;
     }
+    if (c->mix_by && a->how == COMB_SHELLS) {
+        // A pattern on a pile is as sharp as it is told, however far apart the points are: where it ends is looked for on every edge it crosses.
+        CombEdges edges = comb_borders(m, g);
+        const Field field = stuff_field(m, c->mix_by, &n->kit);
+        const Field *const one = &field;
+        const size_t had = g->at.n;
+        for (float step = 0.25f; edges.n && step > 0.01f; step *= 0.5f) {
+            Net more = {.p = {0}, .tris = g->tris};
+            V3s up = {0};
+            for (size_t p = 0; p < had; p++) { PUSH(m, more.p, AT(g->at, p)); PUSH(m, up, AT(g->up, p)); }
+            for (size_t e = 0; e < edges.n; e++) { const CombEdge *x = &AT(edges, e); PUSH(m, more.p, lerp(AT(g->at, x->a), AT(g->at, x->b), x->t)); PUSH(m, up, unit(lerp(AT(g->up, x->a), AT(g->up, x->b), x->t))); }
+            Floats v = {0};
+            why = by->sculpt->numbers(by->sculpt->of, m, &more, up, &one, 1, g->cell, by->threads, &v);
+            if (why) return why;
+            for (size_t e = 0; e < edges.n; e++) { CombEdge *x = &AT(edges, e); x->t += (AT(v, had + e) >= 0.5f) == (AT(g->mix, x->a) >= 0.5f) ? step : -step; }
+        }
+        comb_bordered(m, g, edges, by->threads);
+    }
     if (c->length_by) {
         // All that goes by its length goes by the most there is of it.
         RCombed sized = *c;

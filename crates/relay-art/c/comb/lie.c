@@ -27,6 +27,12 @@ CombAsk comb_usual(CombSort sort) {
 
 // ---- points of the skin
 static float box_long(const Net *n) { Box3 b = net_box(n); return len(sub(b.hi, b.lo)); }
+static void treed(Mem *m, CombGround *g, unsigned threads) {
+    Tri3s tris = {0};
+    SIZED(m, tris, g->tris.n);
+    for (size_t i = 0; i < tris.n; i++) for (int k = 0; k < 3; k++) AT(tris, i).p[k] = AT(g->at, AT(g->tris, i).v[k]);
+    g->tree = bvh_new(m, tris, threads);
+}
 Why comb_ground(Mem *m, const Mesh *on, const CombAsk *a, bool by_place, unsigned threads, CombGround *out) {
     Mesh cut = mesh_triangulate(m, on), bare = mesh_weld(m, &cut, 1e-6f, threads);
     if (!faces_of(&bare)) return "comb() has no surface to grow on: `on` has no faces";
@@ -66,12 +72,54 @@ Why comb_ground(Mem *m, const Mesh *on, const CombAsk *a, bool by_place, unsigne
             PUSH(m, g.bare, a->on == COMB_FACING ? dot(n, side) < 0.6f : fabsf(n.c[2]) >= 0.5f);
         }
     }
-    Tri3s tris = {0};
-    SIZED(m, tris, g.tris.n);
-    for (size_t i = 0; i < tris.n; i++) for (int k = 0; k < 3; k++) AT(tris, i).p[k] = AT(g.at, AT(g.tris, i).v[k]);
-    g.tree = bvh_new(m, tris, threads);
+    treed(m, &g, threads);
     *out = g;
     return NULL;
+}
+static bool of_other(const CombGround *g, uint32_t v) { return AT(g->mix, v) >= 0.5f; }
+CombEdges comb_borders(Mem *m, const CombGround *g) {
+    CombEdges o = {0};
+    Map3 had = {0};
+    for (size_t i = 0; i < g->tris.n; i++) for (int k = 0; k < 3; k++) {
+        uint32_t a = AT(g->tris, i).v[k], b = AT(g->tris, i).v[(k + 1) % 3];
+        if (of_other(g, a) == of_other(g, b)) continue;
+        if (a > b) { uint32_t x = a; a = b; b = x; }
+        if (map_get(&had, a, b, 0) != UINT32_MAX) continue;
+        map_set(m, &had, a, b, 0, (uint32_t)o.n);
+        PUSH(m, o, (CombEdge){a, b, 0.5f});
+    }
+    return o;
+}
+void comb_bordered(Mem *m, CombGround *g, CombEdges at, unsigned threads) {
+    if (!at.n) return;
+    Map3 cut = {0};
+    for (size_t i = 0; i < at.n; i++) {
+        const CombEdge *e = &AT(at, i);
+        map_set(m, &cut, e->a, e->b, 0, (uint32_t)g->at.n);
+        PUSH(m, g->at, lerp(AT(g->at, e->a), AT(g->at, e->b), e->t));
+        PUSH(m, g->up, unit(lerp(AT(g->up, e->a), AT(g->up, e->b), e->t)));
+        PUSH(m, g->flow, v3(0.f, 0.f, 0.f));
+        Floats *const all[] = {&g->grows, &g->length, &g->lift, &g->curl};
+        for (int k = 0; k < 4; k++) { float v = comb_mix(AT(*all[k], e->a), AT(*all[k], e->b), e->t); PUSH(m, *all[k], v); }
+        PUSH(m, g->mix, 0.5f);
+    }
+    Tris tris = {0};
+    Flags bare = {0};
+    for (size_t i = 0; i < g->tris.n; i++) {
+        const Tri t = AT(g->tris, i);
+        const uint8_t none = g->bare.n ? AT(g->bare, i) : 0;
+        int one = -1;
+        // The corner that is by itself on its side of the border.
+        for (int k = 0; k < 3; k++) if (of_other(g, t.v[k]) != of_other(g, t.v[(k + 1) % 3]) && of_other(g, t.v[k]) != of_other(g, t.v[(k + 2) % 3])) one = k;
+        if (one < 0) { PUSH(m, tris, t); PUSH(m, bare, none); continue; }
+        const uint32_t a = t.v[one], b = t.v[(one + 1) % 3], c = t.v[(one + 2) % 3];
+        const uint32_t p = map_get(&cut, a < b ? a : b, a < b ? b : a, 0), q = map_get(&cut, a < c ? a : c, a < c ? c : a, 0);
+        const Tri now[3] = {{{a, p, q}}, {{p, b, c}}, {{p, c, q}}};
+        for (int k = 0; k < 3; k++) { PUSH(m, tris, now[k]); PUSH(m, bare, none); }
+    }
+    g->tris = tris;
+    if (g->bare.n) g->bare = bare;
+    treed(m, g, threads);
 }
 CombSpot comb_spot(const CombGround *g, uint32_t tri, const float share_[3]) {
     CombSpot s = {.tri = tri};

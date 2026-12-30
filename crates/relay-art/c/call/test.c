@@ -30,6 +30,9 @@
 // run: shown ../tests/c_recipe/refused.txt
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
+// run: all ../tests/c_recipe/comb.txt
+// run: refused ../tests/c_recipe/comb_refused.txt
+// run: spoil ../tests/c_recipe/comb.txt 3000
 // run: spoil ../tests/c_recipe/rolling.txt 2000
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000

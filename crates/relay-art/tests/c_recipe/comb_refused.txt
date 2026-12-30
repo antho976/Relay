@@ -1,0 +1,24 @@
+s.comb("hare") # `kind` is one of hair, fur, wool, bristle, grass, moss, feather, not "hare"
+s.comb("fur", 0) # `length` is from 0.00001 to 200, not 0
+s.comb("fur", -1) # `length` is from 0.00001 to 200, not -1
+s.comb("fur", 1e9) # `length` is from 0.00001 to 200, not 1000000000
+s.comb("fur", .1, how="cards") # `how` is one of strands, strips, shells, not "cards"
+s.comb("fur", .1, n=0) # `n` is from 1 to 400,000, not 0
+s.comb("fur", .1, n=1e12) # `n` is from 1 to 400,000, not 1000000000000
+s.comb("fur", .1, lift=200) # `lift` is from 0 to 90, not 200
+s.comb("fur", .1, clump=3) # `clump` is from -1 to 1, not 3
+s.comb("fur", .1, way=(0, 0, 0)) # `way` should be a way, such as (0, 1, 0)
+s.comb("fur", .1, lines=[(0, 0, 1)]) # `lines` needs two points or more that differ, such as [(0, 0, 0), (1, 0, 0)] or path.spline(..)
+s.comb("fur", .1, lines=3) # `lines` should be a list or tuple, not int `3`
+s.comb("fur", .1, plait=3) # `plait` asks for `into`, the line it is plaited along
+s.comb("fur", .1, into=[(0, 0, 0), (0, 0, 1)], plait=9) # `plait` is of how many ropes it is laid, 2 to 6
+s.comb("fur", .1, into=[(0, 0, 0), (0, 0, 1)], how="shells") # `how`: what goes `into` a line is strands or strips
+s.comb("fur", .1, tied=[2]) # `tied` is a share of its length from 0 to 1, not 2
+s.comb("fur", .1, mix=.5) # `mix` asks for `other`, the colour it goes to
+s.comb("fur", .1, swirl=((0, 0, 0), 90, 0)) # `swirl`: how far it reaches should be above zero
+s.comb("fur", .1, swirl=((0, 0, 0), 90, 1, 2)) # `swirl` is ((x, y, z), degrees, reach), or a list of such
+s.comb("fur", .1, tris=1) # `tris` is from 24 to 2,000,000, not 1
+s.comb("fur", .1, cut=3) # `cut` should be a solid, such as solid.box((1, 1, 1)), not int `3`
+s.comb("fur", .1, long=3) # has no option `long`
+solid.comb("fur", .1) # `on` should be a solid, such as solid.box((1, 1, 1)), not string `"fur"`
+solid.comb(f, "fur", .01) # SK_F has no body yet for cloth to lie on: make it first
