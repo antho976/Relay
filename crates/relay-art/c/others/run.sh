@@ -14,7 +14,7 @@
 # Pictures come to WORK/pictures/<program>/: to be looked at, for no number says that a thing looks right. Ends 1 where a part found something.
 here=$(cd "$(dirname "$0")" && pwd); crate=$(cd "$here/../.." && pwd)
 program=$(realpath "${PROGRAM:-$crate/target/relay-art}"); work=$(realpath -m "${WORK:-$crate/target/others}"); mkdir -p "$work"
-out=$work/exports theirs=$work/theirs pictures=$work/pictures; export NODE_PATH=${NODE_PATH:-$work/npm/node_modules}; blender=$work/blender/bin/python bad= gone=
+out=$work/exports theirs=$work/theirs pictures=$work/pictures; [ -d "$work/npm/node_modules" ] && NODE_PATH=$work/npm/node_modules; export NODE_PATH; blender=$work/blender/bin/python bad= gone=
 [ -n "$CHROME" ] || CHROME=$(ls -d "$work"/chromium/chromium*/chrome-linux*/{chrome,headless_shell} "$work"/chromium/chromium*/chrome-headless-shell-linux*/chrome-headless-shell 2>/dev/null | head -1); export CHROME
 part() { echo "== $1"; shift; "$@" || { bad=1; echo "   FOUND SOMETHING"; }; }
 no() { echo "== $1"; echo "   NOT RUN: $2 is not here (run.sh fetch)"; gone="$gone $1"; }

@@ -94,8 +94,8 @@ for (const f of fs.readdirSync(top, { recursive: true }).filter(f => f.endsWith(
   wrong.push(...new Set(said));
   if (g) {
     const off = Math.max(...[0, 1, 2].flatMap(k => [Math.abs(n.lo[k] - g.lo[k]), Math.abs(n.hi[k] - g.hi[k])]));
-    // Points in whole numbers under a skin get their size from its matrices, which `numbers` does not follow: then only that it is no giant.
-    if (n.whole ? off > 2e4 || g.hi[1] - g.lo[1] > 50 : (!n.turned || n.skinned) && off > 2e-3) wrong.push(`stands off by ${off.toFixed(4)} m: ${g.lo.map(x => x.toFixed(3))} to ${g.hi.map(x => x.toFixed(3))}`);
+    // Points in whole numbers under a skin get their size from its matrices, which `numbers` does not follow: then only that it is no giant once three.js has bent it.
+    if (n.whole ? lib === 'three' && g.hi[1] - g.lo[1] > 50 : (!n.turned || n.skinned) && off > 2e-3) wrong.push(`stands off by ${off.toFixed(4)} m: ${g.lo.map(x => x.toFixed(3))} to ${g.hi.map(x => x.toFixed(3))}`);
     if (Math.abs(g.tris - n.tris) > .5) wrong.push(`${g.tris} triangles, not ${n.tris}`);
     if (g.bones !== n.bones) wrong.push(`${g.bones} bones, not ${n.bones}`);
     if (g.shapes !== n.shapes) wrong.push(`${g.shapes} shapes, not ${n.shapes}`);

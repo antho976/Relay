@@ -275,6 +275,14 @@ static void bones(void) {
     ProbeFile f;
     why = probe_read(&m, out.p, out.n, &f);
     hold(!why && f.bones == 2, "bones", why ? why : "its bones are gone");
+    // Of one face alone: its holds are made anew twice over, and what was made on the way is not carried about.
+    static const uint16_t FACE[3] = {0, 1, 2};
+    odd_put(&o, FACE, sizeof FACE, 5123, "SCALAR", 3);
+    const Bytes two = odd_done(&o, "\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"mesh\":0,\"skin\":0},{\"name\":\"root\",\"children\":[2]},{\"name\":\"tip\"}],\"skins\":[{\"joints\":[1,2],\"inverseBindMatrices\":5}],"
+                                   "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":2,\"WEIGHTS_0\":3,\"JOINTS_1\":2,\"WEIGHTS_1\":4},\"indices\":6}]}]");
+    why = abroad_glb(&m, two.p, two.n, NULL, 0, guess, &out);
+    const Tree *less = why ? jot_null(&m) : said(&m, &out);
+    hold(!why && jot_get(less, "bufferViews")->n == jot_get(less, "accessors")->n, "bones", why ? why : "what was made on the way is still in it");
     mem_close(&m);
 }
 /// The numbers of a list of a .glb, as they lie in it.
