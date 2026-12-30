@@ -2701,10 +2701,22 @@ FIELDS(RSolidSmooth,
     F(RShape, of, 0)
     F(uint32_t, steps, 0)
     F(double, sharp, 0))
+// Rows of faces laid anew over it (c/retopo). `halves`: 0 looked for, 8 none, else x 1, y 2, z 4 added up; what the rows go round, and how far out.
+STRUCT(RRing, "Ring",
+    F(D3, at, 0)
+    F(double, r, 0))
+MANY(RRings, RRing)
+STRUCT(RRows, "Rows",
+    F(uint8_t, halves, ANY)
+    F(double, sharp, 0)
+    F(double, curve, 0)
+    F(RRings, loops, ANY))
+MAY(RRowsMay, RRows)
 FIELDS(RSolidFewer,
     F(RShape, of, 0)
     F(uint32_t, tris, 0)
-    F(double, error, 0))
+    F(double, error, 0)
+    F(RRowsMay, rows, NEWER))
 FIELDS(RSolidDense,
     F(RShape, of, 0)
     F(double, edge, 0))

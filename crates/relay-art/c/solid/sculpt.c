@@ -21,7 +21,8 @@ bool sculpt_said(const Shape *s) {
 bool sculpt_fine(Mem *mem, const Shape *s, const Makers *by, Shape *out, uint32_t *tris) {
     if (sculpt_is_fine(s, by)) { *out = *s; *tris = usual(s, by); return true; }
     if (s->is == SHAPE_FEWER && s->fewer.tris) {
-        if (!sculpt_fine(mem, s->of, by, out, tris)) return false;
+        // What is laid in rows has all its own form baked onto them, sculpted or not.
+        if (!sculpt_fine(mem, s->of, by, out, tris)) { if (!s->fewer.rows) return false; *out = *s->of; }
         *tris = s->fewer.tris;
         return true;
     }
@@ -33,6 +34,11 @@ bool sculpt_fine(Mem *mem, const Shape *s, const Makers *by, Shape *out, uint32_
     *out = *s;
     out->of = one.p;
     return true;
+}
+const ShapeRows *sculpt_rows(const Shape *s, Xf *lies) {
+    *lies = xf_none();
+    while (s->is == SHAPE_MOVED) { *lies = xf_after(lies, &s->moved); s = s->of; }
+    return s->is == SHAPE_FEWER && s->fewer.tris ? s->fewer.rows : NULL;
 }
 Shape sculpt_shared(Mem *mem, const Shape *s, uint32_t by) {
     Shape o = *s;

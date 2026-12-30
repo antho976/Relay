@@ -137,7 +137,10 @@ static Why bed(Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
     Why bad = shape_mesh(mem, &own, by, &m);
     if (bad) return bad;
     solid_layers(&m, not_inner);
-    *out = net_thin(mem, &m, tris, true, by->threads);
+    Xf since;
+    const ShapeRows *rows = sculpt_rows(s->of, &since);
+    if (rows && by->rows) { bad = by->rows(mem, &m, rows, &since, tris, by->threads, out); if (bad) return bad; }
+    else *out = net_thin(mem, &m, tris, true, by->threads);
     mesh_move(mem, out, &s->moved);
     return NULL;
 }
@@ -185,6 +188,7 @@ static Why worked(Mem *mem, Mem *own, const Shape *s, const Makers *by, Mesh *ou
             return NULL;
         }
         case SHAPE_FEWER:
+            if (s->fewer.rows && by->rows) return by->rows(mem, &m, s->fewer.rows, NULL, s->fewer.tris, threads, out);
             if (s->fewer.tris && s->fewer.error == 0. && sculpt_is_fine(s->of, by)) { *out = net_thin(mem, &m, s->fewer.tris, true, threads); return NULL; }
             plain = solid_plain(own, &m, threads);
             return solid_fewer(mem, &plain, s->fewer.tris, (float)s->fewer.error, out);

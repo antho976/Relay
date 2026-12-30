@@ -1473,6 +1473,7 @@ static void smalls(unsigned threads) {
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"ue\",\"small\":\"far\"", NULL, "ue/SM_Pot.glb", 1 << 20},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"gd\",\"engine\":\"godot\",\"small\":\"prop\",\"side\":128", NULL, "gd/SM_Pole.glb", 1 << 20},
         {"\"op\":\"convert\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"b.glb\",\"small\":\"far\"", NULL, "b.glb", 61440},
+        {"\"op\":\"convert\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"b.obj\"", NULL, "b.obj", 1 << 20},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A_N.ktx2\"", NULL, "T_A_N.ktx2", 2000},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A.ktx2\",\"pictures\":\"astc6\",\"fine\":20", NULL, "T_A.ktx2", 1500},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"phone\"", "\"unreal\", \"godot\", \"web\" or \"any\"", "no/SM_Pot.glb", 0},
@@ -1482,6 +1483,7 @@ static void smalls(unsigned threads) {
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"web\",\"together\":\"../Set\"", "together", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"web\",\"side\":100", "128, 256", "no/SM_Pot.glb", 0},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"pictures\":\"bc7\"", "etc1s", "no.ktx2", 0},
+        {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.obj\"", "an .obj for a .glb's faces", "no.obj", 0},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"no.ktx2\",\"fine\":0", "1 to 100", "no.ktx2", 0},
     };
     char dir[] = "/tmp/art-service-XXXXXX";

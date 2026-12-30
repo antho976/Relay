@@ -114,6 +114,13 @@ s.scale(2) # Object of type `solid` has no attribute `scale` || s.move(scale=2)
 s.fillet(.01) # Object of type `solid` has no attribute `fillet` || s.bevel(.004)
 s.chamfer(.01) # Object of type `solid` has no attribute `chamfer` || s.bevel(.004)
 s.shell(.01) # Object of type `solid` has no attribute `shell` || s.thicken(.01): walls so thick
+s.retopo() # retopo() needs `tris`
+s.retopo(10) # retopo() `tris` is 24 to 100000, not 10
+s.retopo(900, mirror="left") # retopo() `mirror` is "auto", "none", or the sides that are to be alike, "x" or "xy", not "left"
+s.retopo(900, loops=[(0, 0, 1)]) # retopo() `loops` are places with how far out rows go round them
+s.retopo(900, loops=[((0, 0, 1), 0)]) # how far out retopo() `loops` go is above zero, not 0
+s.retopo(900, sharp=1) # retopo() `sharp` is 5 to 180 degrees, not 1
+s.retopo(900, curve=3) # retopo() `curve` is 0 (faces alike everywhere) to 2
 s.fewer(ratio=.5) # fewer() has no option `ratio` || tris= is how many are left
 s.bend(math.radians(90)) # bend() `amount` is in degrees, and 1.5707963267948966 is 90 degrees in radians; did you me || use `90`
 s.bend(axis="x") # bend() needs `amount` || such as s.bend(90, axis="x")

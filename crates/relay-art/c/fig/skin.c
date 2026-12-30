@@ -175,7 +175,7 @@ static bool fine_of(Mem *m, const RShape *s, RShape *out) {
     if (recipe_is_fine(s)) { *out = *s; return true; }
     if (s->is != SHAPE_SOLID) return false;
     const RSolid *o = s->solid;
-    if (o->is == SOLID_FEWER) return o->fewer.tris > 0 && fine_of(m, &o->fewer.of, out);
+    if (o->is == SOLID_FEWER) { const bool is = o->fewer.tris > 0 && fine_of(m, &o->fewer.of, out); if (!is && o->fewer.rows) *out = o->fewer.of; return is || o->fewer.rows; }
     RShape of;
     if (o->is != SOLID_MOVED || !fine_of(m, &o->moved.of, &of)) return false;
     size_t cap = 0; RSolid *is = mem_grow(m, NULL, &cap, 1, sizeof *is);

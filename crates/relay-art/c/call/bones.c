@@ -39,7 +39,7 @@ static void hang(Hung *h, const char *kind, const char *part, const char *called
     const RShape one = solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_FORM, .form = f})});
     RWorn w = {.bone = {true, recipe_words(bone)}};
     w.part = (RPart){.mat = h->mat, .xf = lies, .uv = UV_BOX, .uvscale = 1., .span = h->at};
-    w.part.shape = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {one, (uint32_t)most(round(tris * h->many), 40.), 0.}});
+    w.part.shape = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {one, (uint32_t)most(round(tris * h->many), 40.), 0., NULL}});
     ADD(h->f->parts, w);
 }
 bool call_is_bone(const RWorn *w) {

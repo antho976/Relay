@@ -93,6 +93,12 @@ static Shape model(const Walk *w, const ROp *o) {
     return model_shape(NEW(w->m, Op, k));
 }
 
+static const ShapeRows *rows(const Walk *w, const RRows *r) {
+    if (!r) return NULL;
+    ShapeRows o = {.halves = r->halves, .sharp = r->sharp, .curve = r->curve};
+    for (size_t i = 0; i < r->loops.n; i++) { PUSH(w->m, o.at, r->loops.p[i].at); PUSH(w->m, o.r, r->loops.p[i].r); }
+    return NEW(w->m, ShapeRows, o);
+}
 static Shape solid(const Walk *w, const RSolid *s) {
     #define ON(kind, field_, ...) (Shape){.is = kind, .of = kept(w, &s->field_.of), __VA_ARGS__}
     switch (s->is) {
@@ -101,7 +107,7 @@ static Shape solid(const Walk *w, const RSolid *s) {
         case SOLID_BEVEL: { In b = box(s->bevel.within); return ON(SHAPE_BEVEL, bevel, .bevel = {s->bevel.r, s->bevel.seg, s->bevel.sharp, b.is, b.lo, b.hi}); }
         case SOLID_THICKEN: return ON(SHAPE_THICKEN, thicken, .thicken = s->thicken.t);
         case SOLID_SMOOTH: return ON(SHAPE_SMOOTH, smooth, .smooth = {s->smooth.steps, s->smooth.sharp});
-        case SOLID_FEWER: return ON(SHAPE_FEWER, fewer, .fewer = {s->fewer.tris, s->fewer.error});
+        case SOLID_FEWER: return ON(SHAPE_FEWER, fewer, .fewer = {s->fewer.tris, s->fewer.error, rows(w, s->fewer.rows)});
         case SOLID_DENSE: return ON(SHAPE_DENSE, dense, .dense = s->dense.edge);
         case SOLID_WARP: return ON(SHAPE_WARP, warp, .warp = {recipe_is(s->warp.how, "bend") ? WARP_BEND : recipe_is(s->warp.how, "twist") ? WARP_TWIST : WARP_TAPER, s->warp.amount, s->warp.axis, s->warp.from.is, s->warp.to.is, s->warp.from.is ? s->warp.from.v : 0., s->warp.to.is ? s->warp.to.v : 0.});
         case SOLID_ROUGH: return ON(SHAPE_ROUGH, rough, .rough = {s->rough.amount, s->rough.size, s->rough.seed});

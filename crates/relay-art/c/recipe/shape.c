@@ -200,7 +200,7 @@ bool recipe_fine(const RShape *s, RU32Opt *tris) {
     if (recipe_is_fine(s)) { *tris = recipe_usual(s); return true; }
     const RSolid *o = solid(s);
     if (!o) return false;
-    if (o->is == SOLID_FEWER && o->fewer.tris > 0) { bool is = recipe_fine(&o->fewer.of, tris); *tris = (RU32Opt){true, o->fewer.tris}; return is; }
+    if (o->is == SOLID_FEWER && o->fewer.tris > 0) { bool is = recipe_fine(&o->fewer.of, tris) || o->fewer.rows; *tris = (RU32Opt){true, o->fewer.tris}; return is; }
     return o->is == SOLID_MOVED && recipe_fine(&o->moved.of, tris);
 }
 RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRefile by, void *of) {

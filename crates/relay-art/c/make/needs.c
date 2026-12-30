@@ -3,6 +3,7 @@
 #include "make/in.h"
 #include "stuff/own.h"
 #include "make/forged.h"
+#include "retopo/retopo.h"
 #include "forge/write.h"
 #include "serpent/line.h"
 #include "fish/kept.h"
@@ -220,6 +221,6 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->stuffs = stuff_ways(&n->kit);
     n->model = (ModelNeeds){.flat = &t->flat, .of = n, .other = other};
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
-    n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt};
+    n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt, .rows = retopo_low};
 }
 void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); own_close(n->kit.owns); litho_close(n->kit.prints); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }
