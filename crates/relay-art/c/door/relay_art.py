@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import json, os, shutil, socket, subprocess, threading, time
+import json, os, shutil, socket, subprocess, sys, threading, time
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -114,6 +114,18 @@ def _plain(x):
     if isinstance(x, dict):
         return {k: _plain(v) for k, v in x.items()}
     return [_plain(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
+_heard = set()
+
+
+def _shown(told):
+    """What is wrong with what a job made, on the screen the first time it is so; it stands in told["wrong"] every time."""
+    for x in told.get("wrong", ()):
+        if x not in _heard:
+            _heard.add(x)
+            print("relay_art:", x, file=sys.stderr, flush=True)
+    return told
 
 
 _many = 0
@@ -323,11 +335,13 @@ def _first(bad):
 
 
 class Mesh:
-    """v (n, 3), f (m, 3); by corner uv (m, 3, 2), v up, and n (m, 3, 3), or one a point; c (n, 3) colours by point, 0..1 or uint8, as a screen has them;
+    """v (n, 3), f (m, 3); by corner uv (m, 3, 2), v up, and n (m, 3, 3), or one a point; c (n, 3) colours by point or one for all, 0..1 or uint8, as a screen has them;
     mat: a name, or a number a triangle into mats. joints, weights (n, 4) and bones: what holds each point. Change the arrays as you like."""
     def __init__(self, v, f, uv=None, n=None, c=None, mat="Body", mats=None, bones=None, joints=None, weights=None, _sure=False):
         self.v, self.f = np.asarray(v), np.asarray(f)
         self.uv, self.n, self.c = (None if x is None else np.asarray(x) for x in (uv, n, c))
+        if self.c is not None and self.c.shape in ((3,), (4,)):
+            self.c = np.tile(self.c, (len(self.v), 1))
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
         self.mat = np.zeros(len(self.f), np.int64) if isinstance(mat, str) else np.asarray(mat)
         self.bones, self.joints, self.weights = bones, joints, weights
@@ -422,6 +436,9 @@ class Mesh:
         corners = np.concatenate([m.f + b for m, b in zip(held, base)])[points]
         self.whence = (corners, share)
         if any(m.c is not None for m in held):
+            bare = [", ".join(m.mats) for i, m in enumerate(held) if m.c is None and ((faces >= at[i]) & (faces < at[i + 1])).any()]
+            if bare:
+                _shown({"wrong": [f"c: {'; '.join(dict.fromkeys(bare))} came without colours to what has them, and is white. Fix: c= for each, as (n, 3) or one colour"]})
             c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in held])
             self.c = np.rint((c[corners] * share[..., None]).sum(1)).astype(np.uint8)
         if held[0].bones is not None:
@@ -480,13 +497,14 @@ class Mesh:
         return o
 
     def unwrap(self, size=1024, margin=None, dense=None):
-        """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer."""
-        a = self._arrays()
+        """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.
+        Cut where it is shaded hard: at n, or by more than 50 degrees."""
+        a = self._arrays("n")
         if dense is not None:
             a["dense"] = np.broadcast_to(np.asarray(dense, np.float32), (len(self.f),))
         r = _job("unwrap", [a], size=size, margin=margin)
         o = self.copy(uv=r["arrays"]["uv"], piece=r["arrays"]["piece"].reshape(-1).view(np.int32))
-        o.told = {k: r[k] for k in ("pieces", "coverage", "stretch", "px_per_m", "overlaps") if k in r}
+        o.told = _shown({k: r[k] for k in ("pieces", "coverage", "stretch", "px_per_m", "wrong") if k in r})
         return o
 
     def normals(self, sharp=50):
@@ -498,13 +516,14 @@ class Mesh:
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
         face, mat (numbers of high's, -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
+        Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
-        files = [self._arrays("n", *(() if high is not None else ("mat", "c")))] + ([high._arrays("n", "mat", "c")] if high is not None else [])
-        r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=max(self.mats, of.mats, key=len))
+        files = [self._arrays("n", "mat", *(() if high is not None else ("c",)))] + ([high._arrays("n", "mat", "c")] if high is not None else [])
+        r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=of.mats, lows=self.mats)
         o = {k: x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x for k, x in r["arrays"].items()}
-        self.told = {k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "overlaps") if k in r}
+        self.told = _shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r})
         return o
 
     def _several(self, r, mats):
@@ -710,7 +729,7 @@ _WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read(path):
-    """A .glb of this program's as a Mesh at rest, with looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
+    """A .glb as a Mesh at rest, with looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
     b = open(_real(path), "rb").read()
     if b[:4] != b"glTF":
         raise Wrong(f"{path} is no .glb", "ra.solid.file(path) reads .gltf, .fbx, .obj, .ply, .stl and .npz")
@@ -786,7 +805,7 @@ def read(path):
 
 
 def picture(path):
-    """A .png as an array, (h, w, 3 or 4) uint8."""
+    """A .png, .jpg or .webp as an array, (h, w, 3 or 4) uint8."""
     x = ask("door", do="pixels", of=[path])
     try:
         with np.load(_real(x["out"])) as z:

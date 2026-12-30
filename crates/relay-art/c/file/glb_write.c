@@ -9,9 +9,12 @@ _Static_assert(sizeof(Made) == 56, "no holes: what makes two corners one vertex 
 LIST(Made, Mades);
 LIST(uint32_t, Whole);
 
+typedef struct { const uint8_t *p; size_t n, at; } Shown;
+LIST(Shown, Showns);
 typedef struct {
     Mem *m;
     Bytes bin;
+    Showns shown;                    // the pictures that are in it, each once however many materials it is handed in with
     JsonOut views, says, images;     // what is held where, what it is, and the pictures
     size_t n_views, n_says, n_images;
 } Buf;
@@ -148,7 +151,10 @@ static bool is_leaf(const char *name) {
     return false;
 }
 
-static void image(Buf *b, const GlbMaps *x, MapKind kind, const char *end) {
+/// Which picture it is in the file.
+static size_t image(Buf *b, const GlbMaps *x, MapKind kind, const char *end) {
+    for (size_t i = 0; i < b->shown.n; i++) if (b->shown.p[i].p == x->file[kind].p && b->shown.p[i].n == x->file[kind].n) return b->shown.p[i].at;
+    PUSH(b->m, b->shown, ((Shown){x->file[kind].p, x->file[kind].n, b->n_images}));
     size_t at = view(b, x->file[kind].p, x->file[kind].n, 0);
     JsonOut *o = &b->images;
     Bytes name = {0};
@@ -161,7 +167,7 @@ static void image(Buf *b, const GlbMaps *x, MapKind kind, const char *end) {
     json_key(o, "name"); json_say_n(o, (const char *)name.p, name.n);
     json_key(o, "bufferView"); json_whole(o, at);
     json_close(o, '}');
-    b->n_images++;
+    return b->n_images++;
 }
 /// Nothing is said of a picture there is not: "normalTexture": null is an error, and three.js stops at it.
 static void points_at(JsonOut *o, const char *key, bool is, size_t at) {
@@ -184,8 +190,7 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
         for (int k = 0; k < MAP_KINDS; k++) {
             is[k] = x->file[k].p != NULL;
             if (!is[k]) continue;
-            at[k] = b->n_images;
-            image(b, x, (MapKind)k, END[k]);
+            at[k] = image(b, x, (MapKind)k, END[k]);
         }
         json_key(o, "pbrMetallicRoughness");
         json_open(o, '{');

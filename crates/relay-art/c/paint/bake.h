@@ -63,6 +63,8 @@ Spot bake_moved(const High *h, Spot s, V3 out, const Under *u);
 bool bake_reached(const High *h, const Spot *s, V3 out, Spot *there, float *up, float *free_);
 void bake_high_grown(High *h, unsigned threads);             // asked before those three and `bake_reached`
 bool bake_slit(const High *h, V3 p, V3 n, float gap);        // whether another side of it stands over the place, nearer than that
+bool bake_hidden(const High *h, V3 p, V3 n);                 // whether other sides of it stand all round the place, as round the back of an eye in its head
+bool bake_beside(const High *h, V3 p, float reach);          // whether what was laid over it is as near as that, whichever way it lies
 bool bake_high_laid(const High *h, uint32_t part);           // all of this part's detail is in what was laid over it
 float bake_high_share(const High *h, uint32_t part);         // how much of this part rays found something of it over
 size_t bake_high_own(const High *h);
@@ -72,10 +74,12 @@ const Bvh *bake_high_keen(const High *h);                    // the hard edges o
 typedef struct { const char *check, *message, *fix; } BakeFlaw;
 LIST(BakeFlaw, BakeFlaws);
 /// `names`: of the light mesh's materials. `kept`: its places in the picture are the maker's own. `picture`: a normal map there is already, of `side` squared, x up the tangent, y up, z out,
-/// NULL for the one that is baked from `high`.
-typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const Rgba *picture; float bump; const char *const *parts; } BakeProof;
+/// NULL for the one that is baked from `high`. `door`: what mends it is said in the words of relay_art.py.
+typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const Rgba *picture; float bump; const char *const *parts; bool door; } BakeProof;
 /// The worst first, none where all is well. Only of parts whose detail is laid over them whole.
 BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads);
+/// Where the UVs lie on one another, so that a place of the thing has the picture of another; nothing where that is little or meant. `faces`: bake_raster's; `parts`: names, or NULL.
+BakeFlaws bake_overlaid(Mem *m, const Model *model, Ids faces, size_t side, const char *const *parts);
 
 /// Works out every field that asks for rays (F_AO .. F_BESIDE), on a square `side` wide.
 Probes bake_probes(Mem *m, const Model *model, High *h, Fields wanted, size_t side, unsigned threads);
