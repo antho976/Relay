@@ -156,6 +156,11 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
 typedef struct { uint32_t kind; double share, of_all; V3 at; } SolidGone;
 LIST(SolidGone, SolidGones);
 SolidGones solid_gone(Mem *mem, const Mesh *was, const Mesh *is, Ids kind, unsigned threads);
+#define SOLID_LOST .5                       // a kind with so much of it gone is lost
+static inline bool solid_broken(const SolidGone *g) { return g->share > .75 && g->of_all > .05; }   // and here nobody would take it for the same thing
+/// For a version whose number nobody asked for: `io`, `m` thinned to `tris`, stays as it is unless a kind is lost in it; then each kind gets a share of its
+/// own, and as that will not do more triangles, to `most`. False: it is broken still.
+bool solid_sound(Mem *mem, const Mesh *m, size_t tris, size_t most, SolidThin thin, void *of, Ids kind, unsigned threads, Mesh *io);
 /// Of the places `was` had skin at, a twelfth of it across each, how many have little of it left, as a wall that is laths now, and where most went.
 double solid_bare(const Mesh *was, const Mesh *is, V3 *at);
 /// `which`: a byte a triangle once it is triangulated.

@@ -849,6 +849,13 @@ static bool kept_kinds(unsigned threads) {
         const SolidGones gone = solid_gone(&m, &whole, &low[q], kind, threads);
         for (size_t k = 0; k < gone.n; k++) told[q] += gone.p[k].share > .5;
     }
+    // What nobody gave a number for is mended where a kind was lost, and is the very same where none was.
+    Mesh cured = low[0], left = low[1];
+    const bool whole_ = solid_sound(&m, &whole, AIM, faces_of(&whole), thin_far, NULL, kind, threads, &cured) && solid_sound(&m, &whole, AIM, faces_of(&whole), thin_far, NULL, kind, threads, &left);
+    const SolidGones still = solid_gone(&m, &whole, &cured, kind, threads);
+    bool sound = whole_ && left.corners.p == low[1].corners.p && cured.corners.p != low[0].corners.p;
+    for (size_t k = 0; k < still.n; k++) sound &= still.p[k].share < SOLID_LOST;
+    if (!sound) printf("kinds: a version that lost one is not mended, or a sound one is made anew  WRONG\n");
     // Of a wall of planks every third is gone, then nearly all of one half: only the second has places with next to nothing.
     Tris some[3] = {{0}, {0}, {0}};
     V3s wall = {0};
@@ -864,7 +871,7 @@ static bool kept_kinds(unsigned threads) {
     const Mesh full = mesh_of_tris(&m, wall, some[0]), half = mesh_of_tris(&m, wall, some[1]), few = mesh_of_tris(&m, wall, some[2]);
     V3 where = v3(0.f, 0.f, 0.f);
     const double bare[3] = {solid_bare(&full, &full, &where), solid_bare(&full, &half, &where), solid_bare(&full, &few, &where)};
-    const bool good = fair && share[1][0] > .8 && share[1][1] > .15 && share[0][1] < .02 && told[0] == 1 && !told[1] && faces_of(&low[1]) < AIM * 5 / 4
+    const bool good = sound && fair && share[1][0] > .8 && share[1][1] > .15 && share[0][1] < .02 && told[0] == 1 && !told[1] && faces_of(&low[1]) < AIM * 5 / 4
         && bare[0] == 0. && bare[1] < .1 && bare[2] > .4 && bare[2] < .6 && where.c[0] > 1.5f;
     printf("a ball with %d spines made %d triangles: thinned alone it keeps %.2f of the ball and %.2f of the spines (%zu told gone), by kinds %.2f and %.2f (%zu) in %zu; planks gone at %.2f, %.2f, %.2f of the wall%s\n", SPINES, AIM,
         share[0][0], share[0][1], told[0], share[1][0], share[1][1], told[1], faces_of(&low[1]), bare[0], bare[1], bare[2], good ? "" : "  WRONG");
