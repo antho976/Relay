@@ -6,6 +6,7 @@
 #include "room/room.h"
 #include "trod/trod.h"
 #include "solid/hull.h"
+#include "edit/edit.h"
 #include "paint/bake.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,6 +101,10 @@ Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 /// The frames of a close look as the clay `s` is lies in them; `of` NULL: it is no clay.
 SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by);
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out);
+/// Edited by faces, edges and points (edited.c, c/edit): the mesh, and before it is closed, with the names its steps gave.
+Why make_edit(MakeNeeds *n, Mem *m, const REdit *o, const Makers *by, Mesh *out);
+Why make_edited(MakeNeeds *n, Mem *m, const RShape *s, const Makers *by, EditMesh *out);
+EditChoice make_choice(Mem *m, const REditChoice *c);
 Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out);
 
 // ---- tile.c

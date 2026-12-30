@@ -1,0 +1,11 @@
+# mark() for paint, at() for what sits on it, creases held in a smooth
+e = solid.box((.3, .2, .16), at=(0, 0, .08)).edit()
+e = e.slice([.11], way="z").mark("sides", "band", within=((-1, -1, .1), (1, 1, 1))).bevel("sharp", .012, seg=3, along="z", name="posts")
+e = e.inset("top", .03, name="plate").extrude("plate", by=.012, name="lid").bevel("lid.rim", .004).mark("lid", "lid").bevel("bottom.rim", .006)
+a = Asset("SM_Box")
+a.add(e, "Lacquer")
+a.add(solid.ball(.014, at=(0, 0, .016)).add(solid.cyl(.006, .012, at=(0, 0, .005))), "Brass", m=e.at("lid"))
+gold = tex.layer(color="#d9a441", metal=1, rough=.25, mask=tex.mark("band"))
+red = tex.layer(color="#7a1420", rough=.2, mask=tex.mark("lid"))
+a.texture(size=1024, mats={"Lacquer": tex.mat(tex.layer(color="#101014", rough=.15), gold, red), "Brass": "brass"})
+a.done()

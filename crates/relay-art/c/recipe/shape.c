@@ -171,6 +171,7 @@ void recipe_adopted(Mem *m, const RShape *s, RTexts *out) {
     if (a) { for (size_t i = 0; i < out->n; i++) if (recipe_alike(out->p[i], a->path)) return; PUSH(m, *out, a->path); return; }
     if (under(o)) recipe_adopted(m, under(o), out);
     if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) recipe_adopted(m, &o->mix.with.p[i], out);
+    if (o->is == SOLID_MODEL && o->model->is == OP_EDIT) recipe_adopted(m, &o->model->edit.of, out);
 }
 bool recipe_is_fine(const RShape *s) {
     const RSolid *o = solid(s);

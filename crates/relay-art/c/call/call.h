@@ -43,6 +43,12 @@ typedef struct { Text name, ask; } CallAsk;                          // ask: JSO
 typedef struct { CallAsk *p; size_t n, cap; } CallAsks;
 typedef struct { CallItems items; CallAsks renders; } CallWhole;
 
+/// A face, an edge or a point of a solid that is edited, as `e.list()` hands it back (c/edit, EditSeen), and what a choice of them comes to: `kind` 0 faces,
+/// 1 edges, 2 points; `places`: the middle of all of it, or of every piece, z out of it.
+typedef struct { uint32_t id; D3 at, way; double size; uint32_t n; } CallSeen;
+typedef struct { CallSeen *p; size_t n, cap; } CallSeens;
+typedef struct { uint32_t kind; CallSeens seen; struct { Xf *p; size_t n, cap; } places; } CallChosen;
+
 /// Worked out elsewhere, for the call that asks: each tells its mistake with star_fail and is false then.
 typedef struct {
     bool (*render)(Star *s, Text ask);                              // render/ask.rs `Ask::read` of render/stand.rs `as_if` of this JSON
@@ -76,6 +82,7 @@ typedef struct {
     void (*vehicles)(Star *s);                                      // vehicle/coat.rs `settle` of the store's recipe and stuffs
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
+    bool (*chosen)(Star *s, const RShape *of, const REditChoice *what, bool each, CallChosen *out);       // of a solid that is edited (c/edit): `places` where `what` is each piece by itself or not
     bool (*tops)(Star *s, const RShapes *of, GoodsTops *out);       // goods/tops.h, of all of them together. False: told
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
     Text look;                                                      // `look(..)` written out, as [look] of the worktree's art.toml has it (look/guise.h); none: there is no such

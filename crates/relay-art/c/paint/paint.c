@@ -320,6 +320,7 @@ static void walk(const Ctx *w, Hand *hand, size_t y, Each each, void *of) {
             if (!a->high) r = bake_points(a->model, face, side, px, py);
             else if (hits && hits[x].face != NONE) r = bake_high_points(a->high, hits[x].face, s.p);
             PUSH(m, b->of, r);
+            if (found->scene.sharp.n) PUSH(m, b->face, a->high ? hits ? hits[x].face : NONE : face);
         }
         PUSH(m, b->at, (uint32_t)(y * side + x));
     }
@@ -1065,14 +1066,18 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
     for (size_t i = 0; i < marks.n; i++) {
         char name[256];
         if (snprintf(name, sizeof name, "mark:%s", marks.p[i]) >= (int)sizeof name) continue;
-        const Layer *l = mesh_layer(p->body, name);
-        if (!l || l->by != BY_POINT || l->data.kind != OF_F32) continue;
-        Bytes word = {0};
-        bytes_put(p->m, &word, marks.p[i], strlen(marks.p[i]) + 1);
-        Mark mark = {.name = (const char *)word.p};
-        SIZED(p->m, mark.v, l->data.f32.n);
-        copy(mark.v.p, l->data.f32.p, mark.v.n * sizeof *mark.v.p);
-        PUSH(p->m, s->marks, mark);
+        // By point, and by face too where the mark ends at an edge.
+        for (int by_face = 0; by_face < 2; by_face++) {
+            if (by_face) memcpy(name, "face", 4);
+            const Layer *l = mesh_layer(p->body, name);
+            if (!l || l->by != (by_face ? BY_FACE : BY_POINT) || l->data.kind != OF_F32) continue;
+            Bytes word = {0};
+            bytes_put(p->m, &word, marks.p[i], strlen(marks.p[i]) + 1);
+            Mark mark = {.name = (const char *)word.p};
+            SIZED(p->m, mark.v, l->data.f32.n);
+            copy(mark.v.p, l->data.f32.p, mark.v.n * sizeof *mark.v.p);
+            if (by_face) PUSH(p->m, s->sharp, mark); else PUSH(p->m, s->marks, mark);
+        }
     }
     found->marked = s->marks.n || w.points;
     lay(own, m, found, st, notes, threads);

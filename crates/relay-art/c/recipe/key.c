@@ -26,6 +26,7 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
         case OP_MEND: recipe_files(m, &o->mend.of, out); break;
         case OP_FIT: recipe_files(m, &o->fit.of, out); break;
         case OP_CLAY: for (size_t i = 0; i < o->clay.steps.n; i++) every(m, &o->clay.steps.p[i].of, out); break;
+        case OP_EDIT: recipe_files(m, &o->edit.of, out); for (size_t i = 0; i < o->edit.steps.n; i++) every(m, &o->edit.steps.p[i].with, out); break;
         case OP_TRIM: recipe_files(m, &o->trim.of, out); break;
         case OP_ADOPT: one_file(m, out, o->adopt.path); break;
         case OP_GROWN: if (o->grown.what.is == GROWN_KIND_GROUND) for (size_t i = 0; i < o->grown.what.ground->pressed.n; i++) every(m, &o->grown.what.ground->pressed.p[i].of, out); break;

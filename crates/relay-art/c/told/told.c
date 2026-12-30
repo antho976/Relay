@@ -192,6 +192,9 @@ static const char photo_[] = {
 static const char looks_[] = {
 #embed "looks.txt"
 };
+static const char edit_[] = {
+#embed "edit.txt"
+};
 static const char topics_[] = {
 #embed "topics.txt"
 };
@@ -209,6 +212,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"solids", {solids_, sizeof solids_}}, {"solid", {solids_, sizeof solids_}},
     {"modelling", {modelling_, sizeof modelling_}}, {"modeling", {modelling_, sizeof modelling_}}, {"model", {modelling_, sizeof modelling_}},
     {"generators", {generators_, sizeof generators_}}, {"generator", {generators_, sizeof generators_}}, {"world", {generators_, sizeof generators_}},
+    {"edit", {edit_, sizeof edit_}}, {"edges", {edit_, sizeof edit_}}, {"edge", {edit_, sizeof edit_}}, {"face", {edit_, sizeof edit_}}, {"extrude", {edit_, sizeof edit_}}, {"blender", {edit_, sizeof edit_}},
     {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}},
     {"photo", {photo_, sizeof photo_}}, {"photos", {photo_, sizeof photo_}}, {"photograph", {photo_, sizeof photo_}}, {"photographs", {photo_, sizeof photo_}},
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},

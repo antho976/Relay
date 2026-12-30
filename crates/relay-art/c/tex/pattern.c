@@ -462,7 +462,7 @@ void batch_open(Batch *b) {
 }
 void batch_close(Batch *b) { mem_close(&b->mem); memset(b, 0, sizeof *b); }
 void batch_clear(Batch *b) {
-    b->p.n = b->n.n = b->flat.n = b->uv.n = b->part.n = b->at.n = b->of.n = 0;
+    b->p.n = b->n.n = b->flat.n = b->uv.n = b->part.n = b->at.n = b->of.n = b->face.n = 0;
     struct Had *h = b->had;
     h->n_done = h->n_rows = h->n_spots = h->n_flats = h->n_planed = 0;
     for (size_t i = 0; i < h->lines.n; i++) AT(h->lines, i).is = false;

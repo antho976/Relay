@@ -164,6 +164,7 @@ void look_hex(V3 c, char out[8]) {
 // ---- a file's
 void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads) { size_t cap = 0; *k = (LookKit){.m = m, .shelf = shelf, .threads = threads}; k->seen = mem_grow(m, NULL, &cap, 1, sizeof *k->seen); *k->seen = (struct LookSeens){0}; fx_tiles(k->coats); }
 bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out) {
+    if (!k->shelf) return false;                              // who only reads what a model is (adopt/read.c) has nowhere to lay a tile out
     size_t cap = 0;
     struct { GrainLaid laid; FineGrain fine; } *own = mem_grow(k->m, NULL, &cap, 1, sizeof *own);
     if (!grain_laid(k->m, k->shelf, png, n, metres, strength, k->threads, &own->laid)) return false;

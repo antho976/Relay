@@ -595,6 +595,9 @@ elif of == "svg":
 elif of == "flat":
     for i in range(40):
         put(bytes([rng.randrange(8)]) + bytes(rng.randrange(256) if i % 2 else rng.choice((8, 16, 24, 248, 0, 32)) for _ in range(rng.choice((40, 200, 900)))))
+elif of == "edit":
+    for i in range(40):
+        put(bytes(rng.randrange(256) for _ in range(rng.choice((60, 200, 400)))))
 elif of == "star":
     for x in read(os.path.join(top, "tests/c_recipe/written.txt")).decode().split("\n=====\n"):
         put(x)

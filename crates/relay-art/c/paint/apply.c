@@ -254,7 +254,7 @@ static void told_mesh(blake3_hasher *h, const Mesh *m, bool few) {
     told(h, m->corners.p, m->corners.n * 4);
     for (size_t i = 0; i < m->layers.n; i++) {
         const Layer *l = &m->layers.p[i];
-        bool is = !few || !strncmp(l->name, "mark:", 5);
+        bool is = !few || !strncmp(l->name, "mark:", 5) || !strncmp(l->name, "face:", 5);
         for (size_t k = 0; k < sizeof FEW / sizeof *FEW && !is; k++) is = !strcmp(l->name, FEW[k]);
         if (is) told_layer(h, l);
     }

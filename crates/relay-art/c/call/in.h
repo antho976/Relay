@@ -66,7 +66,7 @@ static inline bool among(double x, double lo, double hi) { return x >= lo && x <
 // ---- the things a recipe holds
 typedef struct { size_t index; Text name; } Handle;           // of an Asset, a sim or a figure: its place in the recipe
 extern const HostType call_FIGURE, call_ASSET, call_XF, call_RNG, call_SOLID, call_SHATTER, call_SIM;
-static inline void *held(Val v, const HostType *t) { return v.kind == V_HOST && v.host->type == t ? v.host->of : NULL; }
+static inline void *held(Val v, const HostType *t) { return v.kind == V_HOST && (v.host->type == t || v.host->type->as == t) ? v.host->of : NULL; }
 RAssetRecipe *call_asset(Star *s, Val self);
 bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, RUv usual);
 Text call_named(Star *s, Val v, const char *what);            // an asset by its handle or its name
@@ -191,6 +191,7 @@ Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS),
 extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           // body.c
 /// Clay (clay.c): `solid.clay()`, and what is done to a solid as to clay.
 Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);
+Val call_on_edit(CALL_ARGS);                                  // edit.c: `s.edit()`, its faces, edges and points
 /// What clay goes on from (form.c), and where a named place of it is.
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS), call_on_set(CALL_ARGS);
 /// The part of a form a solid is, made to be set into something; NULL: it is none.

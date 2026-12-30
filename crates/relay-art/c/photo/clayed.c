@@ -49,6 +49,7 @@ static void sought(Seeking *w, const RShape *s, const Xf *lies, int deep) {
         case OP_HALVES: sought(w, &p->halves.of, lies, deep + 1); return;
         case OP_REMESH: sought(w, &p->remesh.of, lies, deep + 1); return;
         case OP_MEND: sought(w, &p->mend.of, lies, deep + 1); return;
+        case OP_EDIT: sought(w, &p->edit.of, lies, deep + 1); return;
         case OP_FUSE: sought_all(w, &p->fuse.of, lies, deep + 1); return;
         case OP_CLAY:
             clay_seen(w, &p->clay, lies);
