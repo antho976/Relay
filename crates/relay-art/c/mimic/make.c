@@ -105,15 +105,27 @@ static bool sorted(Mem *m, MimicHead *h, const char **why) {
     open_layer(m, &h->f->mesh, LAYER, BY_POINT, d);
     return true;
 }
-/// How much a wall of a mouth goes with the jaw: as the teeth it lies by, or by its height where there are none.
+/// By point the piece it is of, where faces hang together by whole edges: gums that only touch each other are two.
+static Ids pieces(Mem *m, const Mesh *g, size_t *many) {
+    const Ids same = open_same(m, g->at); const OpenEdges edges = open_edges(m, g, same, NULL); Ids up = {0}, of = {0};
+    for (size_t t = 0; t < faces_of(g); t++) PUSH(m, up, (uint32_t)t);
+    #define TOP(x) ({ uint32_t r_ = (x); while (up.p[r_] != r_) { up.p[r_] = up.p[up.p[r_]]; r_ = up.p[r_]; } r_; })
+    for (size_t i = 1; i < edges.n; i++) if (edges.p[i].lo == edges.p[i - 1].lo && edges.p[i].hi == edges.p[i - 1].hi) { const uint32_t a = TOP(edges.p[i].face), b = TOP(edges.p[i - 1].face); if (a != b) up.p[a > b ? a : b] = a > b ? b : a; }
+    SIZED(m, of, g->at.n); FILL(of, (uint32_t)up.n);
+    for (size_t c = 0; c < g->corners.n; c++) of.p[g->corners.p[c]] = TOP((uint32_t)(c / 3));
+    #undef TOP
+    *many = up.n + 1;
+    return of;
+}
+/// How much a wall of a mouth goes with the jaw: as the teeth it lies by, and by its height: behind the teeth there are only roof and floor.
 static float with_jaw(const V3s teeth[2], float line, float w, V3 p) {
     float d[2] = {FAR_OFF, FAR_OFF};
     for (int j = 0; j < 2; j++) for (size_t i = 0; i < teeth[j].n; i++) d[j] = leastf(d[j], len(sub(teeth[j].p[i], p)));
-    return mimic_soft(0.5f + (teeth[0].n && teeth[1].n ? d[0] - d[1] : line - p.c[2]) / (0.45f * w));
+    return mimic_soft(0.5f + ((teeth[0].n && teeth[1].n ? d[0] - d[1] : 0.f) + line - p.c[2]) / (0.45f * w));
 }
 /// Teeth of its own by where they stand; and of a mouth that has walls already which points those are.
 static void inner(Mem *m, MimicHead *h) {
-    const Mesh *g = &h->f->mesh; const Ids is = mimic_is(h); const MimicMouth *k = &h->mouth; size_t many; const Ids shell = bones_shells(m, g, &many); Floats z = {0}, n = {0}; float reach; const float line = mimic_line(k, 0.f, &reach), w = k->wide, front = k->axis.c[1] - reach;
+    const Mesh *g = &h->f->mesh; const Ids is = mimic_is(h); const MimicMouth *k = &h->mouth; size_t many; const Ids shell = pieces(m, g, &many); Floats z = {0}, n = {0}; float reach; const float line = mimic_line(k, 0.f, &reach), w = k->wide, front = k->axis.c[1] - reach;
     SIZED(m, z, many); SIZED(m, n, many); FILL(z, 0.f); FILL(n, 0.f);
     Floats over = {0}; SIZED(m, over, many); FILL(over, 0.f);
     for (size_t v = 0; v < g->at.n; v++) { z.p[AT(shell, v)] += g->at.p[v].c[2]; n.p[shell.p[v]] += 1.f; over.p[shell.p[v]] += g->at.p[v].c[2] > mimic_line(k, mimic_angle(k, g->at.p[v], NULL), NULL) ? 1.f : 0.f; }
@@ -128,9 +140,27 @@ static void inner(Mem *m, MimicHead *h) {
     }
     if (any) {
         while (h->root.n < g->at.n) { PUSH(m, h->root, UINT32_MAX); PUSH(m, h->deep, 0.f); }
-        for (size_t v = 0; v < g->at.n; v++) if (both.p[shell.p[v]]) {
-            is.p[v] = IS_WALL; h->deep.p[v] = with_jaw(teeth, line, w, g->at.p[v]);
+        // Which rows' roots it holds: gums with a tongue on them reach over the line and are the lower jaw's all the same.
+        Floats holds[2] = {{0}, {0}};
+        for (int j = 0; j < 2; j++) { SIZED(m, holds[j], many); FILL(holds[j], 0.f); }
+        for (size_t v = 0; v < g->at.n; v++) if (both.p[shell.p[v]]) for (int j = 0; j < 2; j++) {
+            bool on = false;
+            for (size_t i = 0; i < teeth[j].n && !on; i++) on = (j ? line - teeth[j].p[i].c[2] : teeth[j].p[i].c[2] - line) > 0.25f * w && len(sub(teeth[j].p[i], g->at.p[v])) < 0.2f * w;
+            holds[j].p[shell.p[v]] += on;
         }
+        for (size_t v = 0; v < g->at.n; v++) {
+            const uint32_t s = shell.p[v]; const float a = holds[0].p[s], b = holds[1].p[s];
+            if (both.p[s] && a + b > 0.f && leastf(a, b) < 0.25f * (a + b)) is.p[v] = a > b ? IS_UPPER : IS_LOWER;
+            else if (both.p[s]) is.p[v] = IS_WALL;
+        }
+        for (size_t v = 0; v < g->at.n; v++) if (is.p[v] == IS_WALL) {
+            h->deep.p[v] = with_jaw(teeth, line, w, g->at.p[v]);
+        }
+    }
+    // A tongue may be of one piece with the gums: skin that looks up between the rows, higher than a floor would be.
+    if (any && teeth[0].n && teeth[1].n) {
+        const V3s up = rig_smooth_normals(m, g);
+        for (size_t v = 0; v < g->at.n && !h->tongued; v++) { const V3 p = g->at.p[v]; h->tongued = both.p[shell.p[v]] && is.p[v] != IS_UPPER && fabsf(p.c[0] - k->axis.c[0]) < 0.25f * w && p.c[1] > front + 0.4f * w && p.c[1] < front + 1.8f * w && p.c[2] > line - 0.45f * w && p.c[2] < line + 0.15f * w && AT(up, v).c[2] > 0.4f; }
     }
     if (!k->open) return;
     static const V3 WAYS[7] = {{{0.f, -1.f, 0.f}}, {{0.5f, -0.85f, 0.f}}, {{-0.5f, -0.85f, 0.f}}, {{0.f, -0.8f, 0.6f}}, {{0.f, -0.8f, -0.6f}}, {{0.9f, -0.4f, 0.f}}, {{-0.9f, -0.4f, 0.f}}};
@@ -229,7 +259,10 @@ bool mimic_make(Mem *to, const HeadLore *lore, const MimicAsk *ask, Figure *f, u
     hung(m, &h);
     if (!mimic_parted(m, &h, why)) goto done;
     inner(m, &h);
-    if (!h.mouth.grooved && !h.mouth.open) mimic_note(m, &h, "there is no groove between the corners of its mouth: the lips were cut along the straight line between them");
+    if (!h.mouth.grooved && !h.mouth.open) {
+        const MimicMouth *k = &h.mouth; float o[2]; const float z[2] = {mimic_line(k, k->to, &o[0]), mimic_line(k, k->from, &o[1])};
+        mimic_note(m, &h, "no groove shows where its mouth is: the lips were cut from (%.4g, %.4g, %.4g) to (%.4g, %.4g, %.4g). at={\"mouth\": [(x, y, z), (x, y, z)]} says where its corners are", (double)(k->axis.c[0] + o[0] * sinf(k->to)), (double)(k->axis.c[1] - o[0] * cosf(k->to)), (double)z[0], (double)(k->axis.c[0] + o[1] * sinf(k->from)), (double)(k->axis.c[1] - o[1] * cosf(k->from)), (double)z[1]);
+    }
     mimic_inside(m, &h, lore);
     mimic_shapes(m, &h, lore, &fit);
     eyes(m, &h);

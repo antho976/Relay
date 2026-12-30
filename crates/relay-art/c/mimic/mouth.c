@@ -115,7 +115,6 @@ bool mimic_mouth(Mem *m, MimicHead *h, const char **why) {
         if (at[0].c[0] > at[1].c[0]) { const V3 t = at[0]; at[0] = at[1]; at[1] = t; }
     } else {
         if (!corners(h, at)) { *why = "no mouth is found under its eyes: name its corners, at={\"mouth\": [(x, y, z), (x, y, z)]}"; return false; }
-        mimic_note(m, h, "mimic() found the corners of its mouth at (%.4g, %.4g, %.4g) and (%.4g, %.4g, %.4g); at={\"mouth\": [.., ..]} says others", (double)at[1].c[0], (double)at[1].c[1], (double)at[1].c[2], (double)at[0].c[0], (double)at[0].c[1], (double)at[0].c[2]);
     }
     const float e = 0.5f * fabsf(h->eye[0].mid.c[0] - h->eye[1].mid.c[0]);
     about(k, at);

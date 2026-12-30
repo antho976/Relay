@@ -427,6 +427,6 @@ void mimic_shapes(Mem *to, MimicHead *h, const HeadLore *lore, const MimicFit *f
         if (out[i].n) { const MoveList l = COPY_OF(to, out[i]); PUSH(to, h->f->morphs, ((Morph){speak_NAMES[i], l})); }
         mem_close(&each[i]);
     }
-    if (!w.tongue) mimic_note(to, h, "it has no tongue: tongueOut moves nothing and is left out");
+    if (!w.tongue) mimic_note(to, h, h->tongued ? "its tongue is of one piece with its gums and cannot come out: tongueOut is left out" : "it has no tongue: tongueOut moves nothing and is left out");
     mem_close(m);
 }

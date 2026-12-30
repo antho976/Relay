@@ -47,6 +47,7 @@ typedef struct {
     V3 at_usual, at_here; float squeeze;                                 // the middle of the lips on both, and how much less deep the teeth's arch is
     size_t head;                                                         // the bone the face hangs on
     Floats deep; Ids root;                                               // by point: how far into the mouth, 0 at the lips to 1; and the point of the lips it hangs from, UINT32_MAX for none
+    bool tongued;                                                        // it has a tongue that is of one piece with its gums
     Floats jaw;                                                          // walls it had already: how much each goes with the jaw; empty where they were put in
     Words notes;
 } MimicHead;

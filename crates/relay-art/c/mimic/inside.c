@@ -164,6 +164,7 @@ void mimic_inside(Mem *m, MimicHead *h, const HeadLore *lore) {
     const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h), same = mimic_weld(m, h, NULL); const Scan *s = &lore->scan; bool walled = false, has = false, tongue = false; float reach;
     const OpenRings rings = open_borders(m, g, same);
     for (size_t v = 0; v < is.n; v++) { has |= is.p[v] == IS_UPPER || is.p[v] == IS_LOWER; tongue |= is.p[v] == IS_TONGUE; }
+    tongue |= h->tongued;
     const float z = mimic_line(k, 0.f, &reach); const Ids up = s->base.line[0], low = s->base.line[1]; const V3 a = AT(s->base.on, AT(up, 0)), b = AT(s->base.on, AT(low, 0)), c = AT(s->base.on, AT(up, up.n - 1));
     h->at_usual = mul(add(a, b), 0.5f); h->at_here = v3(k->axis.c[0], k->axis.c[1] - reach, z); h->cm = k->wide / c.c[0];
     float corner; (void)mimic_line(k, k->to, &corner);
