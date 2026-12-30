@@ -196,11 +196,10 @@ Why edit_rounded(Edit *w) {
     if (why) return why;
     if (p.kind == POINTS) return "it takes faces, or edges that go once round, and these are points";
     EditSets rims = {0};
-    Ids piece = {0};
     if (p.kind == FACES) {
-        const uint32_t many = edit_pieces(w->own, e, &n, &p.on, false, &piece);
-        for (uint32_t g = 0; g < many; g++) {
-            const EditLoops l = edit_outline(w->own, e, &n, &piece, g);
+        EditPieces all = edit_pieces(w->own, e, &n, &p.on, false);
+        for (uint32_t g = 0; g < all.faces.n; g++) {
+            const EditSets l = edit_outline(w->own, e, &n, &all, g);
             for (size_t i = 0; i < l.n; i++) { Ids r = {0}; for (size_t k = 0; k < l.p[i].n; k++) PUSH(w->own, r, AT(e->c, l.p[i].p[k])); PUSH(w->own, rims, r); }
         }
     } else {

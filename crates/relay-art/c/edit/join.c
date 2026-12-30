@@ -12,10 +12,10 @@ static Why rim_of(Edit *w, const EditNet *n, const EditChoice *what, const char 
     if (why) return edit_why(w->m, "%s: %s", who, why);
     if (p.kind == POINTS) return edit_why(w->m, "%s are points: a bridge goes from faces or from open edges", who);
     if (p.kind == FACES) {
-        Ids piece = {0};
-        const uint32_t many = edit_pieces(w->own, e, n, &p.on, false, &piece);
-        if (many != 1) return edit_why(w->m, "%s are %u pieces apart from each other: near= takes one", who, many);
-        const EditLoops l = edit_outline(w->own, e, n, &piece, 0);
+        EditPieces all = edit_pieces(w->own, e, n, &p.on, false);
+        const size_t many = all.faces.n;
+        if (many != 1) return edit_why(w->m, "%s are %zu pieces apart from each other: near= takes one", who, many);
+        const EditSets l = edit_outline(w->own, e, n, &all, 0);
         if (l.n != 1) return edit_why(w->m, "%s have %zu outlines: a bridge begins at one", who, l.n);
         for (size_t i = 0; i < l.p[0].n; i++) PUSH(w->own, out->at, AT(e->c, l.p[0].p[i]));
         for (uint32_t f = 0; f < e->f.n; f++) if (p.on.p[f]) { out->way = dadd(out->way, edit_area(e, f)); edit_reface(w, f, NULL, 0); }
@@ -236,28 +236,27 @@ Why edit_dissolve(Edit *w) {
         AT(inner, i) = p.kind == EDGES ? p.on.p[i] : p.kind == FACES ? p.on.p[f] && p.on.p[g] : AT(p.on, x->a) || AT(p.on, x->b);
     }
     // Faces that share one that goes are one.
-    Ids piece = {0};
-    SIZED(w->own, piece, e->f.n);
-    FILL(piece, NONE);
-    uint32_t many = 0;
-    Ids todo = {0};
+    EditPieces all = {0};
+    SIZED(w->own, all.of, e->f.n);
+    SIZED(w->own, all.seen, e->c.n);
+    FILL(all.of, NONE);
+    FILL(all.seen, 0);
     for (uint32_t s = 0; s < e->f.n; s++) {
         bool any = false;
         for (uint32_t k = 0; k < AT(e->f, s).n; k++) any |= AT(inner, AT(n.edge, AT(e->f, s).from + k)) != 0;
-        if (!any || AT(piece, s) != NONE) continue;
-        AT(piece, s) = many;
-        PUSH(w->own, todo, s);
-        while (todo.n) {
-            const uint32_t f = todo.p[--todo.n];
-            for (uint32_t k = 0; k < AT(e->f, f).n; k++) {
-                const uint32_t c = AT(e->f, f).from + k, t = edit_twin(&n, c), o = t == NONE ? NONE : AT(n.face, t);
-                if (o == NONE || !AT(inner, AT(n.edge, c)) || AT(piece, o) != NONE) continue;
-                AT(piece, o) = many;
-                PUSH(w->own, todo, o);
-            }
+        if (!any || AT(all.of, s) != NONE) continue;
+        Ids mine = {0};
+        AT(all.of, s) = (uint32_t)all.faces.n;
+        PUSH(w->own, mine, s);
+        for (size_t i = 0; i < mine.n; i++) for (uint32_t k = 0; k < AT(e->f, mine.p[i]).n; k++) {
+            const uint32_t c = AT(e->f, mine.p[i]).from + k, t = edit_twin(&n, c), o = t == NONE ? NONE : AT(n.face, t);
+            if (o == NONE || !AT(inner, AT(n.edge, c)) || AT(all.of, o) != NONE) continue;
+            AT(all.of, o) = (uint32_t)all.faces.n;
+            PUSH(w->own, mine, o);
         }
-        many++;
+        PUSH(w->own, all.faces, mine);
     }
+    const uint32_t many = (uint32_t)all.faces.n;
     if (!many) return p.kind == FACES ? "no two of these faces lie beside each other: there is nothing between them to take out" : "none of these has a face on both sides";
     edit_forget(w);
     const EditTitle title = edit_title(w, "");
@@ -265,16 +264,14 @@ Why edit_dissolve(Edit *w) {
     SIZED(w->own, touched, e->at.n);
     FILL(touched, 0);
     for (uint32_t i = 0; i < n.e.n; i++) if (AT(inner, i)) AT(touched, n.e.p[i].a) = AT(touched, n.e.p[i].b) = 1;
-    const size_t faces = e->f.n;
     for (uint32_t g = 0; g < many; g++) {
-        const EditLoops l = edit_outline(w->own, e, &n, &piece, g);
-        uint32_t one = 0;
-        while (AT(piece, one) != g) one++;
+        const EditSets l = edit_outline(w->own, e, &n, &all, g);
+        const uint32_t one = all.faces.p[g].p[0];
         if (l.n != 1) return edit_why(w->m, "what is round %s would be one face with %s: dissolve less of it", edit_spot(w->own, edit_middle(e, one)), l.n ? "a hole in it" : "no outline");
         Ids now = {0};
         for (size_t i = 0; i < l.p[0].n; i++) PUSH(w->own, now, AT(e->c, l.p[0].p[i]));
         edit_call_face(w, edit_face(w, now.p, now.n, one), title);
-        for (uint32_t f = 0; f < faces; f++) if (AT(piece, f) == g) edit_reface(w, f, NULL, 0);
+        for (size_t i = 0; i < all.faces.p[g].n; i++) edit_reface(w, all.faces.p[g].p[i], NULL, 0);
     }
     // A point that only two edges are left at goes with what went through it.
     Ids left = {0};

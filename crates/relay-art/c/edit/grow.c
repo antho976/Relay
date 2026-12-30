@@ -1,25 +1,38 @@
 // Drawn out, set in, copied, mirrored, and another mesh put beside.
 #include "edit/in.h"
 
+/// The points of one piece, and the place of each among them: good till the next piece is asked for.
+typedef struct { Ids stamp, place, all; } Points;
+static void points_in(Mem *own, const EditMesh *e, const Ids *faces, uint32_t which, Points *p) {
+    while (p->stamp.n < e->at.n) { PUSH(own, p->stamp, NONE); PUSH(own, p->place, 0); }
+    p->all = (Ids){0};
+    for (size_t i = 0; i < faces->n; i++) for (uint32_t k = 0; k < AT(e->f, faces->p[i]).n; k++) {
+        const uint32_t v = AT(e->c, AT(e->f, faces->p[i]).from + k);
+        if (AT(p->stamp, v) == which) continue;
+        AT(p->stamp, v) = which;
+        AT(p->place, v) = (uint32_t)p->all.n;
+        PUSH(own, p->all, v);
+    }
+}
 /// Where each point of a piece goes so that each of its faces there moves by one along its own normal: straight out of a flat one, farther at an edge. What meets all of
 /// them best where they cannot all have it.
-static D3s lifts(Mem *own, const EditMesh *e, const Ids *piece, uint32_t which, const Ids *points) {
+static D3s lifts(Mem *own, const EditMesh *e, const Ids *faces, const Points *points) {
     typedef struct { double a[3][3], b[3]; } Sum;
     LIST(Sum, Sums);
     Sums sum = {0};
     D3s out = {0};
-    SIZED(own, out, e->at.n); SIZED(own, sum, e->at.n);
-    for (size_t i = 0; i < points->n; i++) AT(sum, points->p[i]) = (Sum){0};
-    for (uint32_t f = 0; f < e->f.n; f++) {
-        if (AT(*piece, f) != which) continue;
-        const D3 n = edit_normal(e, f);
-        for (uint32_t k = 0; k < AT(e->f, f).n; k++) {
-            Sum *s = &AT(sum, AT(e->c, AT(e->f, f).from + k));
+    SIZED(own, sum, points->all.n);
+    FILL(sum, (Sum){0});
+    for (size_t x = 0; x < faces->n; x++) {
+        const EditFace *f = &AT(e->f, faces->p[x]);
+        const D3 n = edit_normal(e, faces->p[x]);
+        for (uint32_t k = 0; k < f->n; k++) {
+            Sum *s = &AT(sum, AT(points->place, AT(e->c, f->from + k)));
             for (int i = 0; i < 3; i++) { s->b[i] += n.c[i]; for (int j = 0; j < 3; j++) s->a[i][j] += n.c[i] * n.c[j]; }
         }
     }
-    for (size_t i = 0; i < points->n; i++) {
-        const Sum *s = &AT(sum, points->p[i]);
+    for (size_t i = 0; i < sum.n; i++) {
+        const Sum *s = &sum.p[i];
         D3 c[3], b = d3(s->b[0], s->b[1], s->b[2]);
         const double hold = 1e-7 * (s->a[0][0] + s->a[1][1] + s->a[2][2]);
         for (int j = 0; j < 3; j++) { c[j] = d3(s->a[0][j], s->a[1][j], s->a[2][j]); c[j].c[j] += hold; }
@@ -27,29 +40,17 @@ static D3s lifts(Mem *own, const EditMesh *e, const Ids *piece, uint32_t which, 
         D3 to = det > 0. ? d3(ddot(b, dcross(c[1], c[2])) / det, ddot(c[0], dcross(b, c[2])) / det, ddot(c[0], dcross(c[1], b)) / det) : d3(0., 0., 0.);
         // At a very sharp corner no farther than thrice.
         if (dlen(to) > 3.) to = dmul(to, 3. / dlen(to));
-        AT(out, points->p[i]) = to;
-    }
-    return out;
-}
-static Ids points_in(Mem *own, const EditMesh *e, const Ids *piece, uint32_t which) {
-    Ids out = {0};
-    Flags seen = {0};
-    SIZED(own, seen, e->at.n);
-    FILL(seen, 0);
-    for (uint32_t f = 0; f < e->f.n; f++) for (uint32_t k = 0; AT(*piece, f) == which && k < AT(e->f, f).n; k++) {
-        const uint32_t v = AT(e->c, AT(e->f, f).from + k);
-        if (!AT(seen, v)) { AT(seen, v) = 1; PUSH(own, out, v); }
+        PUSH(own, out, to);
     }
     return out;
 }
 /// The middle of a piece and which way it looks, by how large its faces are.
-static void middle_of(const EditMesh *e, const Ids *piece, uint32_t which, D3 *at, D3 *way) {
+static void middle_of(const EditMesh *e, const Ids *faces, D3 *at, D3 *way) {
     double much = 0.;
     *at = *way = d3(0., 0., 0.);
-    for (uint32_t f = 0; f < e->f.n; f++) {
-        if (AT(*piece, f) != which) continue;
-        const D3 a = edit_area(e, f);
-        *at = dadd(*at, dmul(edit_middle(e, f), dlen(a)));
+    for (size_t i = 0; i < faces->n; i++) {
+        const D3 a = edit_area(e, faces->p[i]);
+        *at = dadd(*at, dmul(edit_middle(e, faces->p[i]), dlen(a)));
         *way = dadd(*way, a);
         much += dlen(a);
     }
@@ -65,21 +66,22 @@ static D3 swung(D3 v, D3 from, D3 to) {
 }
 
 /// One stage of what is drawn out: where each point of the piece is there, by its place in `points`.
-static Why drawn(Edit *w, const Ids *piece, uint32_t which, const Ids *points, D3s *stages, size_t *many) {
+static Why drawn(Edit *w, const Ids *faces, const Points *of, D3s *stages, size_t *many) {
+    const Ids *points = &of->all;
     const EditStep *s = w->s;
     const EditMesh *e = w->e;
     D3 mid, face;
-    middle_of(e, piece, which, &mid, &face);
+    middle_of(e, faces, &mid, &face);
     const size_t steps = s->n > 1 ? s->n : 1;
     if (!s->path.n) {
         // Out along the normals, or one way, in even steps; sized and turned more with each.
-        const D3s lift = lifts(w->own, e, piece, which, points);
+        const D3s lift = lifts(w->own, e, faces, of);
         const D3 way = s->has_way ? dway(s->way) : face;
         *many = steps;
         for (size_t k = 1; k <= steps; k++) {
             const double t = (double)k / (double)steps, size = 1. + (s->size - 1.) * t, turn = s->turn * t * PI64 / 180.;
             for (size_t i = 0; i < points->n; i++) {
-                const D3 p = AT(e->at, points->p[i]), by = s->has_way ? way : AT(lift, points->p[i]);
+                const D3 p = AT(e->at, points->p[i]), by = s->has_way ? way : AT(lift, i);
                 D3 q = dsub(p, mid);
                 if (turn != 0.) q = frame_turned(q, way, turn);
                 PUSH(w->own, *stages, dadd(dadd(mid, dmul(q, size)), dmul(by, s->by * t)));
@@ -165,30 +167,29 @@ Why edit_extrude(Edit *w) {
     if (p.kind == POINTS) return "it takes faces, or open edges, and these are points";
     edit_forget(w);
     if (p.kind == EDGES) return hemmed(w, &n, &p);
-    Ids piece = {0};
-    const uint32_t pieces = edit_pieces(w->own, e, &n, &p.on, w->s->each, &piece);
+    EditPieces all = edit_pieces(w->own, e, &n, &p.on, w->s->each);
+    const uint32_t pieces = (uint32_t)all.faces.n;
     if (w->s->path.n && pieces > 1) {
         const char *at = "";
-        for (uint32_t g = 0; g < pieces && g < 4; g++) { D3 mid, way; middle_of(e, &piece, g, &mid, &way); at = edit_why(w->own, "%s%s%s", at, g ? ", " : "", edit_spot(w->own, mid)); }
+        for (uint32_t g = 0; g < pieces && g < 4; g++) { D3 mid, way; middle_of(e, &all.faces.p[g], &mid, &way); at = edit_why(w->own, "%s%s%s", at, g ? ", " : "", edit_spot(w->own, mid)); }
         return edit_why(w->m, "to= takes one place out to another, and these are %u apart from each other: at %s%s. near= takes one of them", pieces, at, pieces > 4 ? " .." : "");
     }
     const EditTitle cap = edit_title(w, ""), side = edit_title(w, ".side"), foot = edit_title(w, ".foot");
-    Ids to = {0};
-    SIZED(w->own, to, e->at.n);
     // The names a face had stay with it where it goes; what is new is the step's.
-    const size_t faces = e->f.n;
+    Points here = {0};
     for (uint32_t g = 0; g < pieces; g++) {
-        const Ids points = points_in(w->own, e, &piece, g);
-        const EditLoops rims = edit_outline(w->own, e, &n, &piece, g);
+        const Ids *mine = &all.faces.p[g];
+        points_in(w->own, e, mine, g, &here);
+        const Ids points = here.all;
+        const EditSets rims = edit_outline(w->own, e, &n, &all, g);
         if (!rims.n) return "these faces are all there is of the body: nothing is left for them to be drawn out of. Choose some of them, or move(.., by=) them all";
         D3s stages = {0};
         size_t many = 0;
-        why = drawn(w, &piece, g, &points, &stages, &many);
+        why = drawn(w, mine, &here, &stages, &many);
         if (why) return why;
-        for (size_t i = 0; i < points.n; i++) AT(to, points.p[i]) = (uint32_t)i;
         const uint32_t first = (uint32_t)e->at.n;
         for (size_t k = 0; k < many; k++) for (size_t i = 0; i < points.n; i++) (void)edit_point(w, AT(stages, k * points.n + i), points.p[i]);
-        #define STAGE(k, v) ((k) ? first + (uint32_t)(((k) - 1) * points.n) + AT(to, v) : (v))
+        #define STAGE(k, v) ((k) ? first + (uint32_t)(((k) - 1) * points.n) + AT(here.place, v) : (v))
         for (size_t l = 0; l < rims.n; l++) for (size_t i = 0; i < rims.p[l].n; i++) {
             const uint32_t c = rims.p[l].p[i], a = AT(e->c, c), b = AT(e->c, edit_next(e, &n, c));
             float crease;
@@ -201,9 +202,9 @@ Why edit_extrude(Edit *w) {
             edit_call_edge(w, a, b, foot);
             edit_mark(w, STAGE(many, a), STAGE(many, b), label, crease);
         }
-        for (uint32_t f = 0; f < faces; f++) {
-            if (AT(piece, f) != g) continue;
+        for (size_t i = 0; i < mine->n; i++) {
             Ids now = {0};
+            const uint32_t f = mine->p[i];
             const EditFace x = AT(e->f, f);
             for (uint32_t k = 0; k < x.n; k++) {
                 const uint32_t c = x.from + k, v = AT(e->c, c), o = AT(e->c, edit_next(e, &n, c));
@@ -235,21 +236,20 @@ Why edit_inset(Edit *w) {
     Why why = edit_pick(w->m, w->own, e, &n, &s->what, FACES, &p);
     if (why) return why;
     edit_forget(w);
-    Ids piece = {0}, to = {0};
-    const uint32_t pieces = edit_pieces(w->own, e, &n, &p.on, s->each, &piece);
+    Ids to = {0};
+    EditPieces all = edit_pieces(w->own, e, &n, &p.on, s->each);
+    const uint32_t pieces = (uint32_t)all.faces.n;
     const EditTitle in = edit_title(w, ""), ring = edit_title(w, ".ring");
     SIZED(w->own, to, e->at.n);
     double room = INFINITY;
     D3 tight = {{0., 0., 0.}};
-    Flags inner = {0};
-    SIZED(w->own, inner, e->f.n);
-    FILL(inner, 0);
-    const size_t faces = e->f.n;
+    Points here = {0};
     for (uint32_t g = 0; g < pieces; g++) {
-        const EditLoops rims = edit_outline(w->own, e, &n, &piece, g);
+        const Ids *mine = &all.faces.p[g];
+        const EditSets rims = edit_outline(w->own, e, &n, &all, g);
         if (!rims.n) return "these faces are all there is of the body, they have no outline to be set in from";
-        const Ids points = points_in(w->own, e, &piece, g);
-        for (size_t i = 0; i < points.n; i++) AT(to, points.p[i]) = points.p[i];
+        points_in(w->own, e, mine, g, &here);
+        for (size_t i = 0; i < here.all.n; i++) AT(to, here.all.p[i]) = here.all.p[i];
         for (size_t l = 0; l < rims.n; l++) {
             const Ids *r = &rims.p[l];
             D3s by = {0};
@@ -287,14 +287,14 @@ Why edit_inset(Edit *w) {
                 edit_call_face(w, f, ring);
             }
         }
-        for (uint32_t f = 0; f < faces; f++) {
-            if (AT(piece, f) != g) continue;
+        for (size_t i = 0; i < mine->n; i++) {
             Ids now = {0};
+            const uint32_t f = mine->p[i];
             const EditFace x = AT(e->f, f);
             for (uint32_t k = 0; k < x.n; k++) {
                 const uint32_t c = x.from + k, v = AT(e->c, c), o = AT(e->c, edit_next(e, &n, c)), t = edit_twin(&n, c);
                 PUSH(w->own, now, AT(to, v));
-                if (t == NONE || AT(piece, AT(n.face, t)) != g) continue;
+                if (t == NONE || AT(all.of, AT(n.face, t)) != g) continue;
                 float crease;
                 const uint32_t label = edit_marked(e, &n, AT(n.edge, c), &crease);
                 edit_mark(w, AT(to, v), AT(to, o), label, crease);
@@ -309,7 +309,6 @@ Why edit_inset(Edit *w) {
     edit_settle(w);
     static const char *const LAST[1] = {"last"};
     EditStep then = {.is = EDIT_EXTRUDE, .what = {.of = {(const char **)(uintptr_t)LAST, 1, 1}}, .by = -s->deep, .size = 1., .each = s->each};
-    const EditMesh *all = e;
     const uint32_t had = s->name ? edit_named(w->m, e, s->name) : NONE;
     Edit more = {w->m, w->own, e, &then};
     why = edit_extrude(&more);
@@ -317,7 +316,7 @@ Why edit_inset(Edit *w) {
     // Its own name is on the bottom still; the walls get theirs.
     if (had != NONE) {
         const uint32_t wall = edit_named(w->m, e, edit_why(w->own, "%s.side", s->name)), was = edit_named(w->m, e, "last.side");
-        for (size_t f = 0; f < all->f.n; f++) if (edit_has(e, e->f.p[f].label, was)) e->f.p[f].label = edit_label(w->m, e, e->f.p[f].label, wall);
+        for (size_t f = 0; f < e->f.n; f++) if (edit_has(e, e->f.p[f].label, was)) e->f.p[f].label = edit_label(w->m, e, e->f.p[f].label, wall);
     }
     return NULL;
 }

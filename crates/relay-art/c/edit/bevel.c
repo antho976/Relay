@@ -184,12 +184,13 @@ static D3 between(D3 a, D3 b, double r) {
     const double k = 1. + ddot(a, b);
     return k > .05 ? dmul(dadd(a, b), r / k) : dmul(a, r);
 }
-static void at_point(Bevel *b, uint32_t v, uint32_t some) {
+static void at_point(Bevel *b, uint32_t v, uint32_t some, Flags *seen) {
     Edit *w = b->w;
     EditMesh *e = w->e;
     const EditNet *n = b->n;
     const Fan f = fan_at(w->own, e, n, some);
     const size_t faces = f.corner.n;
+    for (size_t i = 0; i < faces; i++) AT(*seen, f.corner.p[i]) = 1;
     const D3 o = AT(e->at, v);
     Ids chosen = {0};                       // their places in f.edge; the last of a closed fan is the first again
     for (size_t i = 0; i < (f.open ? faces + 1 : faces); i++) if (AT(*b->on, AT(f.edge, i))) PUSH(w->own, chosen, (uint32_t)i);
@@ -296,16 +297,16 @@ Why edit_bevel(Edit *w) {
     Bevel b = {.w = w, .n = &n, .on = &p.on, .r = s->by, .seg = s->n ? s->n : 1, .room = INFINITY, .title = edit_title(w, "")};
     SIZED(w->own, b.put, e->c.n); SIZED(w->own, b.ends[0], n.e.n); SIZED(w->own, b.ends[1], n.e.n);
     FILL(b.put, (Ids){0}); FILL(b.ends[0], (Ids){0}); FILL(b.ends[1], (Ids){0});
-    const size_t faces = e->f.n, had = e->at.n;
+    const size_t faces = e->f.n;
+    // By corner: where two parts of it touch in a point each has its own turn.
     Flags seen = {0};
-    SIZED(w->own, seen, had);
+    SIZED(w->own, seen, e->c.n);
     FILL(seen, 0);
     for (size_t f = 0; f < faces; f++) for (uint32_t k = 0; k < AT(e->f, f).n; k++) {
         const uint32_t c = AT(e->f, f).from + k, v = AT(e->c, c);
         const uint32_t in = edit_prev(e, &n, c);
-        if (AT(seen, v) || !(AT(p.on, AT(n.edge, c)) || AT(p.on, AT(n.edge, in)))) continue;
-        AT(seen, v) = 1;
-        at_point(&b, v, c);
+        if (AT(seen, c) || !(AT(p.on, AT(n.edge, c)) || AT(p.on, AT(n.edge, in)))) continue;
+        at_point(&b, v, c, &seen);
     }
     // Each old face with its corners where they went; an edge of it that has turned round was too short.
     for (uint32_t f = 0; f < faces; f++) {

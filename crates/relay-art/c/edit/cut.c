@@ -64,7 +64,7 @@ Why edit_loop(Edit *w) {
         if (!on) continue;
         // The points on one edge of the face, in the order the face runs it.
         #define ALONG(k, i) ({ const uint32_t c_ = x.from + (k) % 4, j_ = AT(n.edge, c_); const bool back_ = (AT(e->c, c_) == AT(n.e, j_).a) == (AT(turned, j_) != 0); AT(first, j_) + (uint32_t)(back_ ? cuts - 1 - (i) : (i)); })
-        if (x.n == 4 && on == 2) {
+        if (x.n == 4 && on == 2 && (AT(p.on, AT(n.edge, x.from)) != 0) == (AT(p.on, AT(n.edge, x.from + 2)) != 0)) {
             const uint32_t k = AT(p.on, AT(n.edge, x.from)) ? 0 : 1, a = AT(e->c, x.from + k), b = AT(e->c, x.from + k + 1), c = AT(e->c, x.from + (k + 2) % 4), d = AT(e->c, x.from + (k + 3) % 4);
             uint32_t low = a, high = d;
             for (size_t i = 0; i < cuts; i++) {
@@ -174,7 +174,7 @@ Why edit_sliced(Edit *w, const Flags *on, D3 way, double at, EditTitle title, si
             if (AT(off, AT(l, (k + l.n - 1) % l.n)) * AT(off, AT(l, (j + 1) % l.n)) >= 0.) continue;
             PUSH(w->own, over, (Over){k, j % l.n, ddot(AT(e->at, AT(l, k)), line), ddot(AT(e->at, AT(l, j % l.n)), line)});
         }
-        qsort(over.p, over.n, over.n ? sizeof *over.p : 1, nearer);
+        if (over.n) qsort(over.p, over.n, sizeof *over.p, nearer);
         EditSets parts = {0};
         PUSH(w->own, parts, l);
         for (size_t i = 0; i + 1 < over.n; i += 2) {

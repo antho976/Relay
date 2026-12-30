@@ -471,7 +471,7 @@ Why edit_open(Mem *mem, const Mesh *was, EditMesh *out) {
         if (x->many != 2 || f == NONE || g == NONE || AT(flat.group, f) == NONE || AT(flat.group, f) != AT(flat.group, g)) continue;
         PUSH(&own, long_, (Longest){dlen(dsub(AT(e.at, x->a), AT(e.at, x->b))), i});
     }
-    qsort(long_.p, long_.n, long_.n ? sizeof *long_.p : 1, longer);
+    if (long_.n) qsort(long_.p, long_.n, sizeof *long_.p, longer);
     for (int round_ = 0; round_ < 3; round_++) {
         bool any = false;
         for (size_t i = 0; i < long_.n; i++) {
@@ -496,7 +496,7 @@ Why edit_open(Mem *mem, const Mesh *was, EditMesh *out) {
         // Alike to a thousandth: in the order they lie, so that a grid's own pairs come out.
         if (good > 0.) PUSH(&own, pairs, (Longest){round(good * 1e3), i});
     }
-    qsort(pairs.p, pairs.n, pairs.n ? sizeof *pairs.p : 1, longer);
+    if (pairs.n) qsort(pairs.p, pairs.n, sizeof *pairs.p, longer);
     for (size_t i = 0; i < pairs.n; i++) {
         const EditEdge *x = &AT(n.e, pairs.p[i].edge);
         const uint32_t f = edit_face_at(&n, x, 0), g = edit_face_at(&n, x, 1);

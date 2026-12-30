@@ -45,8 +45,8 @@ static Why unnamed(Mem *m, Mem *own, const EditMesh *e, const char *word) {
         if (d <= least_) { least_ = d; best = x; }
         if (many++ < 24) all = edit_why(own, "%s%s\"%s\"", all, *all ? ", " : "", x);
     }
-    return edit_why(m, "nothing is named \"%s\"%s%s%s; %s%s%s. Words: \"top\" \"bottom\" \"front\" \"back\" \"x\" \"-x\" \"sides\" \"sharp\" \"open\" \"edges\" \"points\" \"all\" \"last\"", word,
-        best ? ", did you mean \"" : "", best ? best : "", best ? "\"?" : "", many ? "named so far: " : "no step has given a name yet, name=\"..\" does", all, many > 24 ? " .." : "");
+    return edit_why(m, "nothing is named \"%s\"%s%s%s %s%s%s. Words: \"top\" \"bottom\" \"front\" \"back\" \"x\" \"-x\" \"sides\" \"sharp\" \"open\" \"edges\" \"points\" \"all\" \"last\"", word,
+        best ? ", did you mean \"" : "", best ? best : "", best ? "\"?" : ";", many ? "named so far: " : "no step has given a name yet, name=\"..\" does", all, many > 24 ? " .." : "");
 }
 
 // ---- words
@@ -299,7 +299,7 @@ Why edit_pick(Mem *m, Mem *own, const EditMesh *e, const EditNet *n, const EditC
         }
         return edit_why(m, "%s comes to no %s", asked(own, c), kind);
     }
-    const D3s normals = c->faces && p.kind == POINTS ? edit_normals(own, e) : (D3s){0};
+    const D3s normals = (c->faces || c->boxed) && p.kind == POINTS ? edit_normals(own, e) : (D3s){0};
     const char *of = edit_why(own, "of the %zu %s that %s is, none", left, kind, asked(own, c));
     if (c->boxed) {
         double best = INFINITY;
@@ -382,43 +382,43 @@ Why edit_pick(Mem *m, Mem *own, const EditMesh *e, const EditNet *n, const EditC
 }
 
 // ---- pieces and their outlines
-uint32_t edit_pieces(Mem *own, const EditMesh *e, const EditNet *n, const Flags *on, bool each, Ids *piece) {
-    SIZED(own, *piece, e->f.n);
-    FILL(*piece, NONE);
-    Ids todo = {0};
-    uint32_t many = 0;
+EditPieces edit_pieces(Mem *own, const EditMesh *e, const EditNet *n, const Flags *on, bool each) {
+    EditPieces p = {0};
+    SIZED(own, p.of, e->f.n);
+    FILL(p.of, NONE);
+    p.seen = none(own, e->c.n);
     for (uint32_t s = 0; s < e->f.n; s++) {
-        if (!AT(*on, s) || AT(*piece, s) != NONE) continue;
-        AT(*piece, s) = many;
-        todo.n = 0;
-        if (!each) PUSH(own, todo, s);
-        while (todo.n) {
-            const uint32_t f = todo.p[--todo.n];
-            for (uint32_t k = 0; k < AT(e->f, f).n; k++) {
-                const uint32_t t = edit_twin(n, AT(e->f, f).from + k), o = t == NONE ? NONE : AT(n->face, t);
-                if (o == NONE || !AT(*on, o) || AT(*piece, o) != NONE) continue;
-                AT(*piece, o) = many;
-                PUSH(own, todo, o);
-            }
+        if (!AT(*on, s) || AT(p.of, s) != NONE) continue;
+        const uint32_t g = (uint32_t)p.faces.n;
+        Ids mine = {0};
+        AT(p.of, s) = g;
+        PUSH(own, mine, s);
+        for (size_t i = 0; !each && i < mine.n; i++) for (uint32_t k = 0; k < AT(e->f, mine.p[i]).n; k++) {
+            const uint32_t t = edit_twin(n, AT(e->f, mine.p[i]).from + k), o = t == NONE ? NONE : AT(n->face, t);
+            if (o == NONE || !AT(*on, o) || AT(p.of, o) != NONE) continue;
+            AT(p.of, o) = g;
+            PUSH(own, mine, o);
         }
-        many++;
+        PUSH(own, p.faces, mine);
     }
-    return many;
+    return p;
 }
-EditLoops edit_outline(Mem *own, const EditMesh *e, const EditNet *n, const Ids *piece, uint32_t which) {
-    EditLoops out = {0};
-    Flags seen = none(own, e->c.n);
-    #define RIM(c) ({ const uint32_t t_ = edit_twin(n, c); t_ == NONE || AT(*piece, AT(n->face, t_)) != which; })
-    for (uint32_t f = 0; f < e->f.n; f++) for (uint32_t k = 0; AT(*piece, f) == which && k < AT(e->f, f).n; k++) {
-        const uint32_t first = AT(e->f, f).from + k;
-        if (AT(seen, first) || !RIM(first)) continue;
+EditSets edit_outline(Mem *own, const EditMesh *e, const EditNet *n, EditPieces *p, uint32_t which) {
+    EditSets out = {0};
+    const Ids *mine = &AT(p->faces, which);
+    size_t most_ = 0;
+    for (size_t i = 0; i < mine->n; i++) most_ += AT(e->f, mine->p[i]).n;
+    #define RIM(c) ({ const uint32_t t_ = edit_twin(n, c); t_ == NONE || AT(p->of, AT(n->face, t_)) != which; })
+    for (size_t i = 0; i < mine->n; i++) for (uint32_t k = 0; k < AT(e->f, mine->p[i]).n; k++) {
+        const uint32_t first = AT(e->f, mine->p[i]).from + k;
+        if (AT(p->seen, first) || !RIM(first)) continue;
         Ids l = {0};
-        for (uint32_t c = first; !AT(seen, c); ) {
-            AT(seen, c) = 1;
+        for (uint32_t c = first; !AT(p->seen, c); ) {
+            AT(p->seen, c) = 1;
             PUSH(own, l, c);
             // On round the point it ends at, through the faces of the piece, to the next that is on the outline.
             uint32_t d = edit_next(e, n, c);
-            for (size_t i = 0; i < e->c.n && !RIM(d); i++) d = edit_next(e, n, edit_twin(n, d));
+            for (size_t x = 0; x <= most_ && !RIM(d); x++) d = edit_next(e, n, edit_twin(n, d));
             c = d;
         }
         PUSH(own, out, l);
@@ -464,7 +464,7 @@ Why edit_places(Mem *mem, const EditMesh *e, const EditChoice *what, bool each, 
         const D3s normals = edit_normals(&own, e);
         Ids piece = {0};
         uint32_t many = 1;
-        if (p.kind == FACES && each) many = edit_pieces(&own, e, &n, &p.on, false, &piece);
+        if (p.kind == FACES && each) { const EditPieces all = edit_pieces(&own, e, &n, &p.on, false); piece = all.of; many = (uint32_t)all.faces.n; }
         else { SIZED(&own, piece, p.on.n); uint32_t next = 0; for (size_t i = 0; i < p.on.n; i++) piece.p[i] = !p.on.p[i] ? NONE : each ? next++ : 0; if (each) many = next; }
         D3s at = {0}, way = {0};
         Reals much = {0};

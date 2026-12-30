@@ -56,11 +56,11 @@ typedef struct { uint32_t kind; Flags on; size_t n; } EditPick;
 /// `want`: FACES, EDGES (of faces: their outline), POINTS (of faces and edges: theirs, once it is narrowed down) or ANY_KIND: what the words say.
 Why edit_pick(Mem *m, Mem *own, const EditMesh *e, const EditNet *n, const EditChoice *c, uint32_t want, EditPick *out);
 Flags edit_points_of(Mem *own, const EditMesh *e, const EditNet *n, const EditPick *p);
-/// Which piece each face of a choice is of, by the edges two of them share; NONE for the others. How many.
-uint32_t edit_pieces(Mem *own, const EditMesh *e, const EditNet *n, const Flags *on, bool each, Ids *piece);
-/// The corners whose edge is the outline of a piece, in the order they follow one another; each loop once.
-LIST(Ids, EditLoops);
-EditLoops edit_outline(Mem *own, const EditMesh *e, const EditNet *n, const Ids *piece, uint32_t which);
+/// The faces of a choice in pieces that hang together by the edges two of them share. `of`: which piece a face is of, NONE for the others; `faces`: those of each.
+typedef struct { Ids of; EditSets faces; Flags seen; } EditPieces;
+EditPieces edit_pieces(Mem *own, const EditMesh *e, const EditNet *n, const Flags *on, bool each);
+/// The corners whose edge is the outline of a piece, in the order they follow one another; each loop once. Asked once for each piece.
+EditSets edit_outline(Mem *own, const EditMesh *e, const EditNet *n, EditPieces *pieces, uint32_t which);
 
 // ---- the steps
 Why edit_extrude(Edit *w), edit_inset(Edit *w), edit_array(Edit *w), edit_mirror(Edit *w), edit_add(Edit *w);              // grow.c
