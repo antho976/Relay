@@ -34,6 +34,7 @@
 // run: sweep 60
 // run: left 1
 // run: tally 60
+// run: hunted 400
 // run: spoilt 1
 // run: states 1
 // run: tiles 4
@@ -845,6 +846,44 @@ static void sweep(int many) {
     mem_close(&m);
     printf("%d files, %zu halves taken away\n", many, halves_);
 }
+/// Whoever reads what is asked is killed at it: the answer comes all the same, under its own id.
+static void hunted(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    uint32_t s = 5;
+    size_t killed = 0;
+    mem_open(&m);
+    work_in(&m, dir);
+    const char *path = fmt3(&m, dir, "run/a.sock");
+    const pid_t pid = daemon_of(&m, path, fmt3(&m, dir, "shelf"));
+    const int fd = line_to(path);
+    for (int i = 0; i < many; i++) {
+        Mem own;
+        mem_open(&own);
+        const char *id = jot_fmt(&own, "\"k%d.\"", i);
+        if (i == 0) { tell(fd, jot_t("{\"op\":\"stats\",\"id\":\"first\"}\n")); until(&own, fd, "\"first\"", &last); }
+        const Pids at = children(&own, pid);
+        // A long line, so that it is read for a while.
+        tell(fd, jot_t(jot_fmt(&own, "{\"op\":\"stats\",\"x\":\"%0400000d\",\"id\":%s}\n", 0, id)));
+        nanosleep(&(struct timespec){.tv_nsec = (long)(next(&s) % 3000000)}, NULL);
+        for (size_t k = 0; k < at.n; k++) killed += !kill(at.p[k], SIGKILL);
+        // One answer for each: what comes first is it.
+        const int n = until(&own, fd, "", &last);
+        if (n != 1 || jot_find(last, id) == SIZE_MAX) SAY("answered without its id: %.*s\n", (int)(last.n < 300 ? last.n : 300), last.p);
+        mem_close(&own);
+    }
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (status) SAY("it ended with %d\n", status);
+    close(fd);
+    walk(dir, true);
+    mem_close(&m);
+    if (killed < (size_t)many / 4) SAY("%zu killed\n", killed);
+    printf("%d lines answered under their own id, whoever was killed\n", many);
+}
 /// Many at once who ask how it stands: its numbers are put together by whoever asks.
 typedef struct { const char *path; int many; } Tally;
 static void *tallied(void *of) {
@@ -1588,6 +1627,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "left")) left();
+    else if (!strcmp(argv[1], "hunted")) hunted(atoi(argv[2]));
     else if (!strcmp(argv[1], "tally")) tally(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));

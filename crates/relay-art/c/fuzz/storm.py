@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""storm.py <program> [secs=60] [clients=6] [seed=1]: a daemon of its own in a folder of its own, asked by many at once who behave badly: lines that are no
+"""storm.py <program> [secs=60] [clients=6] [wait=200] [trouble=1] [seed=1]: a daemon of its own in a folder of its own, asked by many at once who behave badly: lines that are no
 JSON, that end in the middle, that are huge; whoever asks goes away before the answer; the processes at work are killed under it; files of the worktree and the
 shelf change while they are read. <program>: built with the checkers (`fuzz/faults.sh storm` makes one for memory and one for threads, and asks both).
 Always wanted: the daemon stays; each whole line that is waited for gets one answer, in JSON, with its id, `ok` or a reason; what was not disturbed is
@@ -8,7 +8,7 @@ import collections, json, os, random, re, shutil, signal, socket, subprocess, sy
 
 program = os.path.abspath(sys.argv[1])
 said = dict(w.split("=", 1) for w in sys.argv[2:])
-secs, clients, seed = float(said.get("secs", 60)), int(said.get("clients", 6)), int(said.get("seed", 1))
+wait, secs, clients, seed = float(said.get("wait", 200)), float(said.get("secs", 60)), int(said.get("clients", 6)), int(said.get("seed", 1))
 top = tempfile.mkdtemp(prefix="art-storm-")
 root = top + "/w"
 os.makedirs(root)
@@ -59,18 +59,19 @@ def client(k):
     while time.time() < end and daemon.poll() is None:
         try:
             s = socket.socket(socket.AF_UNIX)
-            s.settimeout(200)
+            s.settimeout(wait)
             s.connect(sock)
         except OSError:
             time.sleep(.2)
             continue
-        waits, got, closes = {}, b"", False
+        waits, got, closes, sent = {}, b"", False, []
         try:
             for _ in range(r.randrange(1, 6)):
                 q = {**calls(r), "root": root}
                 i = r.randrange(1 << 30)
                 line = json.dumps({**q, "id": i}).encode()
                 way = r.randrange(10)
+                sent.append(b"%d " % way + line)
                 if way < 6:
                     waits[i] = q
                     # In pieces, now and then.
@@ -103,7 +104,15 @@ def client(k):
             for q in waits.values():
                 if closes: done["closed on"] += 1
                 else: tell(f"never answered: {q['op']}")
-        except socket.timeout: tell(f"no answer in 200 s: {[q['op'] for q in waits.values()]}")
+        except socket.timeout:
+            # Is it still at it, or did an answer get lost?
+            at = b"nothing: it does not answer that either"
+            try:
+                with socket.socket(socket.AF_UNIX) as o:
+                    o.settimeout(60); o.connect(sock); o.sendall(b'{"op":"stats","id":1}\n'); at = o.recv(1 << 16)
+            except OSError: pass
+            tell(f"no answer in {wait:.0f} s: {[q['op'] for q in waits.values()]}")
+            print("     sent:", [x[:160] for x in sent][-6:], "\n     it says:", at[:900], flush=True)
         except OSError as e: done[f"closed: {e.strerror}"] += 1
         finally: s.close()
 
@@ -113,7 +122,7 @@ def trouble():
     r = random.Random(seed)
     end = time.time() + secs
     while time.time() < end and daemon.poll() is None:
-        time.sleep(r.random() * 2)
+        time.sleep(r.random() * 2 / float(said.get("trouble", 1)))
         how = r.randrange(5)
         if how == 0:
             for t in os.listdir(f"/proc/{daemon.pid}/task"):

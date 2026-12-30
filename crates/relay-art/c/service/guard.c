@@ -497,6 +497,11 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     const Text none = {"", 0};
     *out = (GuardSaid){.fd = -1, .text = none, .id = none};
     int came = asked(g, m, GUARD_READ, line, whole, NULL, client, NULL, false, &h, t, &file, &p, &f, &why);
+    // Somebody else ended the one that read it, and under what id it is to be answered only who has read it knows. To read a line changes nothing: another does.
+    for (int again = 0; again < 3 && came == FELL && WIFSIGNALED(f.status) && WTERMSIG(f.status) == SIGKILL; again++) {
+        f = (Fall){0};
+        came = asked(g, m, GUARD_READ, line, whole, NULL, client, NULL, false, &h, t, &file, &p, &f, &why);
+    }
     // Of an MCP server the same process goes on with what it has read.
     if (g->set.mcp) {
         Text id = {"null", 4};
