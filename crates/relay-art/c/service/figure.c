@@ -1,4 +1,5 @@
 // See figure.h.
+#include "mimic/mimic.h"
 #include "human/spoken.h"
 #include "service/figure.h"
 #include "view/folder.h"
@@ -322,6 +323,7 @@ Tree *service_events(Mem *m, const Figure *f, size_t clip) {
 }
 static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds);
 static Tree *bent(FigureCall *k, const Figure *f, double degrees);
+static Tree *faced(FigureCall *k, const Figure *f);
 
 // ---- as much of it as an answer needs (src/want.rs)
 /// What was left out of what an answer was made from is told in it; what is wrong is said by all of it, for some of what is not there may only
@@ -356,6 +358,7 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
     *folds = folded(&f, unmade);
     double degrees = 60.;
     if (!clip && (yes(k, "bend") || jot_f64(get(k, "bend"), &degrees))) return bent(k, &f, degrees);
+    if (!clip && yes(k, "face")) return faced(k, &f);
     if (!clip) return service_figure_said(k, &f, yes(k, "tree"));
     const Clip *c;
     if (!judge_need(own, &f, clip, &c, &why)) return WRONG(k, "%s", why);
@@ -634,6 +637,46 @@ static Tree *bent(FigureCall *k, const Figure *f, double degrees) {
     jot_set(m, v, "joints", l);
     jot_set(m, v, "tears", jot_whole(m, (int64_t)b.broken));
     jot_set(m, v, "note", jot_say(m, "picture 0 is at rest, then a joint each, bent %g degrees. drawn out: times an edge's length, 1 in 100 is more. thick, turned: what is left of its thickness when bent, when turned about itself", degrees));
+    return v;
+}
+/// Its face in each of its shapes, a picture each, and what goes wrong there (c/mimic).
+static Tree *faced(FigureCall *k, const Figure *f) {
+    Mem *m = k->m, *own = k->own;
+    Words shapes = {0};
+    const Words views = names(k, "views"), only = names(k, "shapes");
+    const Clip c = mimic_clip(own, f, only, &shapes);
+    if (shapes.n < 2 && only.n) return WRONG(k, "%s has no shape that begins with %s", f->name, only.p[0]);
+    if (shapes.n < 2) return WRONG(k, "%s has none of the 52 shapes of a face (jawOpen, eyeBlinkLeft ..): f.mimic() makes them on a head of your own or a file's, f.eyes(close=True) on a human()", f->name);
+    ReelAsk ask = {.close = true};
+    ReelSight sight;
+    if (!reel_sight(views.n ? views.p[0] : "20", &sight)) return WRONG(k, "%s: a view is front, side, top, back, solid, or degrees to turn it", views.p[0]);
+    PUSH(own, ask.views, sight);
+    const Pose stands = rig_stands(own, f);
+    const size_t l = rig_joint(f, "eye_l"), r = rig_joint(f, "eye_r");
+    ask.near = l != NO_BONE ? l : rig_joint(f, "head");
+    if (ask.near == NO_BONE) ask.near = 0;
+    ask.reach = l != NO_BONE && r != NO_BONE ? 1.55f * len(sub(AT(stands, l).t, AT(stands, r).t)) : 0.f;
+    Tree *said_ = jot_list(m);
+    const MimicLooks looks = mimic_looks(own, f, k->threads);
+    for (size_t i = 0; i < shapes.n; i++) {
+        if (ask.times.n >= 32) break;
+        const char *line = jot_fmt(m, "%zu %s", ask.times.n, shapes.p[i]);
+        for (size_t q = 0; q < looks.n; q++) {
+            const MimicLook *x = &looks.p[q];
+            if (strcmp(x->shape, shapes.p[i])) continue;
+            if (x->bare > 0.f) line = jot_fmt(m, "%s: THE LIDS DO NOT MEET, %.1f mm2 of the eye are seen", line, (double)(x->bare * 1e6f));
+            if (x->sunk > 0.f) line = jot_fmt(m, "%s: SKIN GOES INTO THE EYE, %.1f mm", line, (double)(x->sunk * 1e3f));
+            if (x->through > 0.f) line = jot_fmt(m, "%s: TEETH COME THROUGH THE LIPS, %.1f mm", line, (double)(x->through * 1e3f));
+        }
+        jot_push(m, said_, jot_words(m, jot_t(line)));
+        PUSH(own, ask.times, (float)i);
+    }
+    ask.cell = (uint32_t)count(k, "size", 260, 64, 500);
+    const ViewSheet sheet = reel_strip(own, f, &c, &ask, k->threads);
+    Tree *v = shown(k, f->name, "face", &sheet);
+    if (!v) return NULL;
+    jot_set(m, v, "shapes", said_);
+    if (shapes.n > 32) jot_set(m, v, "note", jot_say(m, "the first 31 of %zu; shapes=[\"mouth\", \"brow\"] shows those that begin so", shapes.n - 1));
     return v;
 }
 Tree *service_film(FigureCall *k) {

@@ -3,7 +3,7 @@
 // Unreal and what else plays such a recording needs nothing more.
 //
 //   if (!mimic_make(m, lore, &ask, &figure, threads, &why)) ..              // `figure` gets its shapes, eye bones, and what a mouth has inside
-//   RigFindings l = mimic_judge(m, &figure, threads, &sheet);               // of any figure with such shapes: lids that leave the eye open, skin in it, teeth in lips
+//   RigFindings l = mimic_judge(m, &figure, threads);                       // of any figure with such shapes: lids that leave the eye open, skin in it, teeth in lips
 //
 // How. eyes.c: a lid is told by looking out from the middle of the ball: where skin lies over it and where none does. It closes by turning about that
 // middle, so it stays on the ball, and as far as it takes to meet the other. mouth.c: the line between the lips is the valley between the corners; the skin
@@ -25,4 +25,10 @@ typedef struct {
     bool teeth;                              // put teeth, gums and a tongue in where the head has none
 } MimicAsk;
 extern const char *const mimic_POINTS[3];
+/// What each shape does that it should not. bare: of the ball seen with the lids shut, in square metres; sunk: how far skin goes into it; through: how far teeth stand out of the lips.
+typedef struct { const char *shape; float bare, sunk, through; V3 bare_at, sunk_at, through_at; } MimicLook;
+LIST(MimicLook, MimicLooks);
+MimicLooks mimic_looks(Mem *m, const Figure *f, unsigned threads);
+RigFindings mimic_judge(Mem *m, const Figure *f, unsigned threads);
+Clip mimic_clip(Mem *m, const Figure *f, Words only, Words *names);   // a frame at rest and one of each shape, whole; only: of those that begin so
 bool mimic_make(Mem *m, const struct HeadLore *lore, const MimicAsk *ask, Figure *f, unsigned threads, const char **why);

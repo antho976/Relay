@@ -26,6 +26,7 @@ float mimic_round(const MimicEye *e, V3 way);                            // how 
 void mimic_rims(const MimicEye *e, float across, float *low, float *high);
 /// Whether that way nothing lies over the ball. deep: how far under its face skin lies there that should be over it; 0 where there is none.
 bool mimic_bare(const MimicEye *e, const Bvh *skin, V3 way, float *deep);
+bool mimic_seen(const MimicEye *e, const Bvh *skin, V3 way);             // whether somebody before the face sees the ball there
 bool mimic_lids(MimicEye *e, const Bvh *skin);                           // finds which way it looks and its rims; false: there are none
 
 // ---- the head
@@ -70,5 +71,7 @@ V3 mimic_warped(const MimicWarp *w, V3 q);
 typedef struct { MimicWarp here, there; } MimicFit;                      // here: from the usual head to this one; there: back
 bool mimic_fit(Mem *m, const MimicHead *h, const struct HeadLore *lore, MimicFit *out);
 
+// ---- check.c
+bool mimic_word(const char *name, const char *word);                     // whether a name has a word in it, large or small
 // ---- shapes.c
 void mimic_shapes(Mem *m, MimicHead *h, const struct HeadLore *lore, const MimicFit *fit);

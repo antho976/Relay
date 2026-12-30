@@ -1,7 +1,6 @@
 // A face from the first look at the mesh to its shapes.
 #include "mimic/in.h"
 #include "bones/in.h"
-#include <ctype.h>
 #include <stdarg.h>
 #undef NOWHERE
 
@@ -14,11 +13,6 @@ void mimic_note(Mem *m, MimicHead *h, const char *how, ...) {
     vsnprintf(p, (size_t)(n > 0 ? n : 0) + 1, how, b);
     va_end(a); va_end(b);
     PUSH(m, h->notes, p);
-}
-static bool holds(const char *name, const char *word) {
-    const size_t n = strlen(word);
-    for (; *name; name++) { size_t i = 0; while (i < n && name[i] && tolower((unsigned char)name[i]) == word[i]) i++; if (i == n) return true; }
-    return false;
 }
 /// By face, the number of its material.
 static Ids mats_of(Mem *m, const Mesh *g) { const Ids *l = open_ids(g, "mat", BY_FACE); Ids o = {0}; if (l) return *l; SIZED(m, o, faces_of(g)); FILL(o, 0); return o; }
@@ -34,14 +28,14 @@ static bool sorted(Mem *m, MimicHead *h, const char **why) {
     #define NAME(s) (mat.p[s] < names.n ? names.p[mat.p[s]] : "")
     // ---- eyes: of that material; where there is none, what is round and there twice
     for (size_t s = 0; s < many; s++) named |= !strcmp(NAME(s), h->ask->ball);
-    if (!named) for (size_t s = 0; s < many && !named; s++) named = holds(NAME(s), "eye") && !holds(NAME(s), "brow") && !holds(NAME(s), "lash") && !holds(NAME(s), "lid");
+    if (!named) for (size_t s = 0; s < many && !named; s++) named = mimic_word(NAME(s), "eye") && !mimic_word(NAME(s), "brow") && !mimic_word(NAME(s), "lash") && !mimic_word(NAME(s), "lid");
     const bool own = named && ({ bool is = false; for (size_t s = 0; s < many; s++) is |= !strcmp(NAME(s), h->ask->ball); is; });
     for (size_t s = 0; s < many; s++) {
         V3 c; float r, off = 0.f;
         if (!at.p[s].n) continue;
         for (size_t i = 0; i < at.p[s].n; i++) mid.p[s] = add(mid.p[s], mul(at.p[s].p[i], 1.f / (float)at.p[s].n));
         if (own) { ball.p[s] = !strcmp(NAME(s), h->ask->ball); continue; }
-        if (named) { ball.p[s] = holds(NAME(s), "eye") && !holds(NAME(s), "brow") && !holds(NAME(s), "lash") && !holds(NAME(s), "lid"); continue; }
+        if (named) { ball.p[s] = mimic_word(NAME(s), "eye") && !mimic_word(NAME(s), "brow") && !mimic_word(NAME(s), "lash") && !mimic_word(NAME(s), "lid"); continue; }
         if (at.p[s].n < 20 || !mimic_ball(at.p[s], &c, &r)) continue;
         for (size_t i = 0; i < at.p[s].n; i++) off = mostf(off, fabsf(len(sub(at.p[s].p[i], c)) - r));
         ball.p[s] = off < 0.12f * r;
@@ -91,8 +85,8 @@ static bool sorted(Mem *m, MimicHead *h, const char **why) {
         const char *n = NAME(s); MimicIs is = IS_STILL;
         if (ball.p[s] == 1) is = IS_BALL;
         else if (s == skin) is = IS_SKIN;
-        else if (holds(n, "tongue")) is = IS_TONGUE;
-        else if (holds(n, "teeth") || holds(n, "tooth") || holds(n, "gum") || holds(n, "fang") || holds(n, "tusk")) is = IS_UPPER;      // which jaw's: told when the mouth is known
+        else if (mimic_word(n, "tongue")) is = IS_TONGUE;
+        else if (mimic_word(n, "teeth") || mimic_word(n, "tooth") || mimic_word(n, "gum") || mimic_word(n, "fang") || mimic_word(n, "tusk")) is = IS_UPPER;      // which jaw's: told when the mouth is known
         else {
             // A brow, a beard: all of it close to the skin.
             const V3s *p = &at.p[s]; size_t near = 0, tried = 0; Near q;

@@ -71,6 +71,13 @@ bool mimic_bare(const MimicEye *e, const Bvh *skin, V3 way, float *deep) {
     *deep = under;
     return true;
 }
+bool mimic_seen(const MimicEye *e, const Bvh *skin, V3 way) {
+    const V3 p = add(e->mid, mul(way, mimic_round(e, way) + 2e-3f * e->r)), side = cross(e->ahead, e->up);
+    // From straight before it, and from where else one stands and looks at a face.
+    const V3 from[7] = {way, e->ahead, add(e->ahead, mul(side, 0.6f)), add(e->ahead, mul(side, -0.6f)), add(e->ahead, mul(e->up, 0.35f)), add(e->ahead, mul(e->up, -0.35f)), v3(0.f, -1.f, 0.f)};
+    for (int i = 0; i < 7; i++) { const V3 d = unit(from[i]); if (dot(d, way) > 0.2f && !bvh_meets(skin, p, d, 60.f * e->r)) return true; }
+    return false;
+}
 static bool bare(const MimicEye *e, const Bvh *skin, float across, float up) { float deep; return mimic_bare(e, skin, mimic_way(e, across, up), &deep); }
 #define DEG 0.017453292f
 #define EDGE (76.f * DEG)

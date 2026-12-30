@@ -117,7 +117,7 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
             PUSH(m, p, v3(mostf(q.c[0], 0.f), q.c[1] + ALL[i].back, q.c[2]));
         }
         // Of the palate what is seen: its pillars hang behind the walls here.
-        for (size_t f = 0; f + 1 < x->from.n; f++) { bool back = false; for (uint32_t a = x->from.p[f]; i == 2 && a < x->from.p[f + 1]; a++) back |= AT(p, AT(x->v, a)).c[1] > -6.4f; if (!back) for (uint32_t a = x->from.p[f], j = a + 2; j < x->from.p[f + 1]; j++) PUSH(m, t, ((Tri){{AT(x->v, a), AT(x->v, j - 1), AT(x->v, j)}})); }
+        for (size_t f = 0; f + 1 < x->from.n; f++) { bool back = false; for (uint32_t a = x->from.p[f]; i >= 2 && a < x->from.p[f + 1]; a++) back |= AT(p, AT(x->v, a)).c[1] > (i == 2 ? -6.4f : -5.f); if (!back) for (uint32_t a = x->from.p[f], j = a + 2; j < x->from.p[f + 1]; j++) PUSH(m, t, ((Tri){{AT(x->v, a), AT(x->v, j - 1), AT(x->v, j)}})); }
         mirrored(m, &p, &t);
         PUSH(m, at, p); PUSH(m, tris, t);
         break;
@@ -136,13 +136,13 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
     }
     // Not through the chin, up the nose or out of a cheek: smaller, and of so flat a mouth as low as it has room for.
     float tall[2] = {0.f, 0.f}, small = 1.f; const float cm = h->cm;
-    for (int time = 0; time < 5 && !has && !(tall[0] > 0.f && tall[1] > 0.f); time++) {
+    for (int time = 0; time < 6 && !has && !(tall[0] > 0.f && tall[1] > 0.f); time++) {
         small = 1.f - 0.12f * (float)time; h->cm = cm * small;
         for (int row = 0; row < 2; row++) {
             tall[row] = 0.f;
             for (float x = 1.f; x > 0.4f && tall[row] == 0.f; x *= 0.85f) {
                 bool in = true;
-                for (size_t v = 0; v < at.p[row].n && in; v += 2) { const V3 q = sub(at.p[row].p[v], h->at_usual), p = add(h->at_here, mul(v3(q.c[0], q.c[1] * h->squeeze, q.c[2] * x), h->cm)); in = within_skin(h, p, v3(0.f, 0.f, row ? -1.f : 1.f), 0.06f * k->wide) && within_skin(h, p, v3(q.c[0] < 0.f ? -1.f : 1.f, 0.f, 0.f), 0.06f * k->wide); }
+                for (int i = row; i < 4; i += 2) for (size_t v = 0; v < at.p[i].n && in; v += 2) { const V3 q = sub(at.p[i].p[v], h->at_usual), p = add(h->at_here, mul(v3(q.c[0], q.c[1] * h->squeeze, q.c[2] * x), h->cm)); in = (i >= 2 && at.p[i].p[v].c[1] > (i == 2 ? -6.4f : -5.f)) || (within_skin(h, p, v3(0.f, 0.f, row ? -1.f : 1.f), 0.06f * k->wide) && within_skin(h, p, v3(q.c[0] < 0.f ? -1.f : 1.f, 0.f, 0.f), 0.06f * k->wide)); }
                 if (in) tall[row] = x;
             }
         }

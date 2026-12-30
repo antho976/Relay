@@ -180,7 +180,7 @@ static float lids_open(Mem *m, const Work *w, V3s by, int side, float gap[ACROSS
     for (int i = 0; i < ACROSS; i++) {
         const float x = e->from + (e->to - e->from) * withinf((float)i / (float)(ACROSS - 1), 0.02f, 0.98f), step = 0.7f * DEG; float low, high, run = 0.f, deep; gap[i] = 0.f;
         mimic_rims(e, x, &low, &high);
-        for (float u = low - 0.05f; u < high + 0.05f; u += step) { if (mimic_bare(e, &skin, mimic_way(e, x, u), &deep)) { run += step; gap[i] = mostf(gap[i], run); } else run = 0.f; }
+        for (float u = low - 0.05f; u < high + 0.05f; u += step) { if (mimic_bare(e, &skin, mimic_way(e, x, u), &deep) || mimic_seen(e, &skin, mimic_way(e, x, u))) { run += step; gap[i] = mostf(gap[i], run); } else run = 0.f; }
         worst = mostf(worst, gap[i]);
     }
     return worst;
@@ -206,7 +206,7 @@ static void arch_of(const Work *w, MimicIs what, Arch *a) {
     // Between two teeth it goes on.
     for (int times = 0; times < 3; times++) for (int z = 0; z < ARCH_Z; z++) { float last = a->far[0][z]; for (int i = 1; i + 1 < ARCH_A; i++) { const float own = a->far[i][z]; if (own == 0.f) a->far[i][z] = mostf(last, a->far[i + 1][z]); last = own; } }
 }
-static float arch_at(const MimicMouth *k, const Arch *a, float angle, float z) {
+static float arch_at(const Arch *a, float angle, float z) {
     const float x = (angle + 3.1416f) / 6.2832f * (float)(ARCH_A - 1), y = (z - a->low) / (a->high - a->low) * (float)(ARCH_Z - 1);
     if (!a->is || x < 0.f || y < -2.f || x > (float)(ARCH_A - 1) || y > (float)(ARCH_Z + 1)) return 0.f;
     const size_t i = place((double)x), j = place((double)withinf(y, 0.f, (float)(ARCH_Z - 1))); float o = 0.f;
@@ -220,7 +220,7 @@ static void lips_clear(const Work *w, V3s by, float jaw, V3 aside) {
         if (!(w->arched.p[v] & (1 << i))) continue;
         V3 p = add(g->at.p[v], by.p[v]); float far;
         if (i) p = swung(h, sub(p, aside), -jaw);
-        const float a = mimic_angle(k, p, &far), out = arch_at(k, &w->arch[i], a, p.c[2]) + thick;
+        const float a = mimic_angle(k, p, &far), out = arch_at(&w->arch[i], a, p.c[2]) + thick;
         if (out == thick || far >= out || far < out - 0.9f * k->wide) continue;
         p.c[0] = k->axis.c[0] + out * sinf(a); p.c[1] = k->axis.c[1] - out * cosf(a);
         if (i) p = add(swung(h, p, jaw), aside);
@@ -238,7 +238,7 @@ static void lips_on(Mem *m, Work *w) {
     for (size_t v = 0; v < g->at.n; v++) if (w->is.p[v] == IS_SKIN) {
         const V3 p = g->at.p[v]; float far, out; const float a = mimic_angle(k, p, &far), z = mimic_line(k, a, &out), side = mostf(mostf(k->from - a, a - k->to), 0.f) * out;
         if (p.c[1] > k->axis.c[1] + 2.5f * k->wide || fabsf(p.c[2] - z) > 1.6f * k->wide || far < out - 0.5f * k->wide) continue;
-        for (int i = 0; i < 2; i++) if (w->arch[i].is && far > arch_at(k, &w->arch[i], a, p.c[2])) w->arched.p[v] |= (uint8_t)(1 << i);
+        for (int i = 0; i < 2; i++) if (w->arch[i].is && far > arch_at(&w->arch[i], a, p.c[2])) w->arched.p[v] |= (uint8_t)(1 << i);
         const float off = sqrtf((p.c[2] - z) * (p.c[2] - z) + side * side), by = 1.f - mimic_soft((off - 0.03f * k->wide) / (0.62f * k->wide));
         if (by > 0.f) PUSH(m, w->lips, ((Lip){(uint32_t)v, mimic_01((a - k->from) / (k->to - k->from)) * (float)(ACROSS - 1), by, AT(w->lies, v).above}));
     }
@@ -378,10 +378,10 @@ void mimic_shapes(Mem *to, MimicHead *h, const HeadLore *lore, const MimicFit *f
     lies_on(m, &w); lids_on(m, &w); lips_on(m, &w);
     // ---- what lies on the skin
     SIZED(m, w.on, g->at.n); SIZED(m, w.on_by, g->at.n); SIZED(m, w.cling, g->at.n); FILL(w.on, UINT32_MAX); FILL(w.cling, 0.f);
-    { Tri3s t[3] = {{0}}; Ids of[3] = {{0}}; Bvh tree[3] = {{{0}}}; bool any = false;
+    { Tri3s t[3] = {{0}}; Ids of[3] = {{0}}; Bvh tree[3]; bool any = false;
       for (size_t v = 0; v < g->at.n; v++) { any |= w.is.p[v] == IS_ON || w.is.p[v] == IS_BAG; w.tongue |= w.is.p[v] == IS_TONGUE; }
       for (size_t f = 0; any && f < faces_of(g); f++) if (w.is.p[AT(g->corners, f * 3)] == IS_SKIN) for (int k = w.lies.p[AT(g->corners, f * 3)].above;; k = 2) { PUSH(m, t[k], open_tri(g, f)); PUSH(m, of[k], (uint32_t)f); if (k == 2) break; }
-      for (int k = 0; any && k < 3; k++) tree[k] = bvh_new(m, t[k], h->threads);
+      for (int k = 0; k < 3; k++) tree[k] = bvh_new(m, t[k], h->threads);
       for (size_t v = 0; any && v < g->at.n; v++) if (w.is.p[v] == IS_ON || (w.is.p[v] == IS_BAG && h->deep.p[v] > 0.1f)) { Near n; const int k = w.is.p[v] == IS_ON ? 2 : w.lies.p[h->root.p[v]].above; if (bvh_nearest(&tree[k], g->at.p[v], w.is.p[v] == IS_ON ? FAR_OFF : 0.6f * h->mouth.wide, &n)) { w.cling.p[v] = 1.f - mimic_soft((n.d / h->mouth.wide - 0.2f) / 0.4f); w.on.p[v] = AT(of[k], n.tri); w.on_by.p[v] = skull_shares(n.at, (Tri){{AT(g->corners, (size_t)w.on.p[v] * 3), AT(g->corners, (size_t)w.on.p[v] * 3 + 1), AT(g->corners, (size_t)w.on.p[v] * 3 + 2)}}, g->at).by; } } }
     // What closes a mouth asks how far it was open.
     SIZED(m, w.open, g->at.n);
