@@ -4,7 +4,7 @@
 #include "check/spoilt.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
-static V2 laid(const ProbeTex *t, V2 u) {
+V2 check_laid(const ProbeTex *t, V2 u) {
     const double c = cos(t->turn), s = sin(t->turn), x = (double)u.c[0] * t->size[0], y = (double)u.c[1] * t->size[1];
     return (V2){{(float)(c * x + s * y + t->by[0]), (float)(c * y - s * x + t->by[1])}};
 }
@@ -29,7 +29,7 @@ static void looked(const CheckSpoilt *w, const Ids *tris, const Picture *p, cons
     for (size_t i = 0; i < tris->n; i++) {
         const Tri *c = &AT(w->f->tris, tris->p[i]);
         const V3 a = AT(w->f->at, c->v[0]), b = AT(w->f->at, c->v[1]), d = AT(w->f->at, c->v[2]);
-        const V2 ua = laid(t, AT(w->f->uv, c->v[0])), ub = laid(t, AT(w->f->uv, c->v[1])), ud = laid(t, AT(w->f->uv, c->v[2]));
+        const V2 ua = check_laid(t, AT(w->f->uv, c->v[0])), ub = check_laid(t, AT(w->f->uv, c->v[1])), ud = check_laid(t, AT(w->f->uv, c->v[2]));
         sum += (double)len(cross(sub(b, a), sub(d, a))) / 2. / area * (double)DOTS;
         for (size_t n = 0; sum >= 1. && n < DOTS; n++, k++) {
             sum -= 1.;
@@ -127,8 +127,8 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
             size_t which[2] = {0, 0};
             for (int q = 0; q < 2; q++) { float near = INFINITY; for (size_t j = 0; j < 3; j++) { const float d = len(sub(AT(w->f->at, c->v[j]), end[q])); if (d < near) { near = d; which[q] = j; } } }
             if (which[0] == which[1]) { u[k][0] = u[k][1] = third[k] = (V2){{0.f, 0.f}}; lit[k][0] = lit[k][1] = v3(0.f, 0.f, 0.f); continue; }
-            for (int q = 0; q < 2; q++) { u[k][q] = laid(t, AT(w->f->uv, c->v[which[q]])); lit[k][q] = AT(w->f->way, c->v[which[q]]); }
-            third[k] = laid(t, AT(w->f->uv, c->v[3 - which[0] - which[1]]));
+            for (int q = 0; q < 2; q++) { u[k][q] = check_laid(t, AT(w->f->uv, c->v[which[q]])); lit[k][q] = AT(w->f->way, c->v[which[q]]); }
+            third[k] = check_laid(t, AT(w->f->uv, c->v[3 - which[0] - which[1]]));
         }
         bool torn = false;
         for (int q = 0; q < 2; q++) for (int k = 0; k < 2; k++) torn = torn || fabsf(u[0][q].c[k] - u[1][q].c[k]) > 1e-4f;
