@@ -1,12 +1,10 @@
-f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body; f.groom(kind, color, ...) the same on any head, for a second
+f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body, before f.texture(tex.body(f)); f.groom(kind, color, ...) the same on any head, for a second
 colour or place, and what is no head of hair. A picture from near draws strands; from afar, a .glb and Unreal have strips.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
   dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble, fur and mane (on="Collar", way=(x, y, z) it lies).
-Colour, the second word: "#hex", or a name (a colour picked from a photo has the lamp's in it): black, dark brown,
-  brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry, ginger, red, auburn, dark grey, grey, silver,
-  white, pink, purple, blue, teal, green, salt and pepper. tex.body(hair=, brows=) knows them too. tip=, root=;
-  streaks=("#hex", .2) that share of locks; gray= 0 to 1; glow=("#hex", 1) to 50; vary=.25; wet=0 to 1; shine=1 to 3.
-  It wins over tex.body(f, hair=...), which it has when no colour is said; brows and beard follow. Before f.texture(tex.body(f)): the scalp goes with it. tex.body(f, stubble=.5) grows stubble too.
+Colour: "#hex" (one picked from a photo has the lamp's in it), or black, dark brown, brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry,
+  ginger, red, auburn, dark grey, grey, silver, white, pink, purple, blue, teal, green, salt and pepper; tex.body(hair=, brows=) knows them too, and is what it has when none is said.
+  tip=, root=; streaks=("#hex", .2) that share of locks; gray= 0 to 1; glow=("#hex", 1) to 50; vary=.25; wet=0 to 1; shine=1 to 3. Brows and beard follow
 Shape, over what the cut has: length metres, long (.2 to 3), thick (.02 to 4) times; part= -1 right to 1 left; back=, wave, curl, clump, frizz, layers, wisps
   (locks in the face), stand= (the front up), fringe, under= (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest", metres below
   the middle of the head, or False; high= how far it stands off, metres; knot (metres higher), tied (0 to 1, how much): of what is tied, braids and dreads.
@@ -14,10 +12,8 @@ where=["top", "sides", "back", "front", "nape", "left", "right"]: two grooms on 
 lines=[[(x, y, z), ...], ...], reach=.025 m: goes by lines you draw, each from its root.
 It lies on shoulders and clothes, and under a hat. wind=(4, 0, 0) m/s blows it, float=True as under water.
 swing=1 (0 to 2), bones= (to 64): what hangs swings in every clip, on bones of its own, and wind and water move it in one that stands still.
-  Lashes, brows and beards go with the face's shapes.
 In a game: tris= of its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000); render(of={"of": "SK_X", "cards": True}) shows them.
-  mat="Hair" (Brows Lashes Beard Fur Mane)  seed=
-f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles, for a toon: crop short swept curly bob long bun ponytail mohawk.
+  mat="Hair" (Brows Lashes Beard Fur Mane)  seed=  solid=True: thick locks as a plain mesh, for a toon: crop short swept curly bob long bun ponytail mohawk
 f.hair("ringlets", "dark blonde", root="brown")
 f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
 f.groom("cornrows", "#2c1a10", where="left"); f.groom("wavy", "#8a5a34", where=["right", "top"], tip="#d8b98a")

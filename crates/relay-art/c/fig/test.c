@@ -30,6 +30,7 @@
 // run: all ../tests/c_fig/rows.star
 // run: drafts ../tests/c_fig/drafts.star 6
 // run: mouth ../tests/c_fig/light.star
+// run: all ../tests/c_fig/tight.star
 // run: haunted ../tests/c_fig/haunted.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3

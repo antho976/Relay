@@ -1,4 +1,4 @@
-A thing made after photographs: their cameras first. Look at each, name 6 to 12 points you see in two or more
+A thing made after photographs: their cameras first, before there is a model. Look at each, name 6 to 12 points you see in two or more
 (tips, corners, holes, rivets; far from each other, some near and some far back), and one size:
 ```
 art_match(reference=[{"path": "refs/1.jpg", "turn": 0}, {"path": "refs/2.jpg", "turn": -90}, {"path": "refs/3.jpg", "turn": -40}], size={"height": .26},
@@ -6,21 +6,19 @@ art_match(reference=[{"path": "refs/1.jpg", "turn": 0}, {"path": "refs/2.jpg", "
           "beak": {"1": [630, 752], "2": [893, 688], "3": [748, 786], "x": 0}, "foot": {"1": [625, 1458], "2": [632, 1444], "z": 0}})
 ```
   turn: the side it shows, about: 0 its front (-Y), 90 its left (+X), 180 back, -90 its right. Also tilt, lens, where you know them.
-  _l and _r (left, right) are a mirrored pair, _l on ITS left, on your right from the front; x, y, z in metres where known: "x": 0 the middle plane,
+  _l and _r are a mirrored pair, _l on ITS left, on your right from the front; x, y, z in metres where known: "x": 0 the middle plane,
   "z": 0 the ground; "ring": "rim" for points of one level circle. size: height, length (y) or width, from the one end of the points to the other.
-It answers: photos (each camera, kept by the photo's name; pixel_mm: a pixel at the thing's middle), points (metres), look_again (read wrong: where the
-rest has it), unsure (what these points cannot tell: name it in one more photo, or say x, y, z). In the picture: yellow what you read, blue rings what was
-found, also of points you did not see in that photo. Ask again with mended points; 3 px of error do little.
+It answers: photos (each camera, kept by the photo's name; pixel_mm), points (metres), look_again (read wrong: where the rest has it), unsure (what these
+points cannot tell: name it in one more photo, or say x, y, z). In the picture: yellow what you read, blue rings what was found. 3 px of error do little.
 outline=True gives the thing's edges too, row by row in each photo's pixels: "700: 463-650" is a limb there with its middle at 556 and r 93.
 One photo: the same, and all there is of depth is pairs, x, z and rings: give 2 pairs or more, the ground, all sizes you know.
-Then clay in the photo's own pixels, right under them however near and tilted it was taken:
-  c = solid.clay(seen="photo:2")      kept in art.photos.json, for git
+Then clay in the photo's own pixels, right under them however near and tilted it was taken (cameras kept in art.photos.json, for git):
+  c = solid.clay(seen="photo:2")
   c = c.limb([(632, 1380, "mid", 95), (650, 1100, "mid", 110), (560, 800, "mid", 80)]).ball("ear_l", 12).ball((750, 575, "mid+90"), 40, cut=True, both=True)
   (x, y, depth, ..): depth is "mid", the plane x = 0 (from the side), "mid+90": 90 pixels nearer than it, "beak" or "beak-20": as deep as that point; a
-  number alone counts from a plane through the thing's middle straight across the view, not x = 0 where the photo has a tilt. "ear_l" alone is that point.
-  Radii are pixels too. both=True mirrors over x = 0. For a second photo: solid.clay(seen="photo:1").meld(c, join=0)..
+  number alone counts from a plane through the thing's middle straight across the view. "ear_l" alone is that point. Radii are pixels too. both=True mirrors over x = 0.
+  For a second photo: solid.clay(seen="photo:1").meld(c, join=0)..   A whole animal or person that takes the photo's pose: art_spec("forms")
 Paint by it: tex.punch(tex.marks(along=[(640, 660), (820, 638)], seen="photo:2", both=True, shape="cut", size=(.0035, .0004), turn=90)): a hatched lip;
   tex.marks(on=tex.seen("photo:2", [outline]), shape="scale"): scales within it.
-With a model: art_match(path, reference=..) lays its outline over the photos, by these cameras, shows the head and the worst places large beside them and
-says in mm what to move where: in each round. art_view(path, photo="photo:2"): the outline on it,
-the clay beside, in seconds; near=[[x, y], "ear"]: close up. from="photo:2" looks through one.
+After every change: art_view(recipe, photo="photo/1.jpg"): your outline on the photo, the clay beside it, in seconds; near=[[x, y], "ear"]: close up; from="photo:2" looks through one.
+In each round art_match(path, reference=[..]): the head and the worst places large beside the photo, and in mm what to move where: art_spec("review").

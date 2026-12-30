@@ -19,6 +19,108 @@ static const char *const INSTEAD[][3] = {
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
     {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
+/// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.
+static const char *const SAME[][3] = {
+    {"view", "yaw", "turn"}, {"view", "azimuth", "turn"}, {"view", "pitch", "tilt"}, {"view", "elevation", "tilt"}, {"view", "name", "asset"},
+    {"render", "recipe", "path"}, {"render", "asset", "of"}, {"render", "figure", "of"}, {"film", "recipe", "path"}, {"film", "asset", "figure"}, {"rig", "recipe", "path"}, {"rig", "asset", "figure"}, {"convert", "recipe", "path"},
+    {"review", "recipe", "path"}, {"build", "path", "recipe"}, {"query", "path", "recipe"}, {"where", "path", "recipe"}, {"export", "path", "recipe"},
+};
+const Tree *duty_meant(Mem *m, const Tree *req, const char *op) {
+    Tree *o = NULL;
+    double x;
+    if (req->kind != JSON_OBJECT) return req;
+#define OWN (o ? o : (o = jot_copy(m, req)))
+    for (size_t k = 0; k < sizeof SAME / sizeof *SAME; k++) {
+        const Tree *now = o ? o : req;
+        if (strcmp(SAME[k][0], op) || jot_none(jot_get(now, SAME[k][1])) || !jot_none(jot_get(now, SAME[k][2]))) continue;
+        Tree *to = OWN;
+        jot_drop(to, SAME[k][2]);
+        for (size_t i = 0; i < to->n; i++) if (jot_alike(to->p[i].key, jot_t(SAME[k][1]))) to->p[i].key = jot_t(SAME[k][2]);
+    }
+    // One moment is a list of one; so is one asset.
+    static const char *const WHEN[] = {"time", "t", "at"};
+    for (size_t k = 0; k < 3 && (!strcmp(op, "film") || !strcmp(op, "rig")); k++) {
+        if (!jot_f64(jot_get(o ? o : req, WHEN[k]), &x) || !jot_none(jot_get(o ? o : req, "times"))) continue;
+        Tree *l = jot_list(m), *to = OWN;
+        jot_push(m, l, jot_real(m, x));
+        jot_drop(to, WHEN[k]);
+        jot_drop(to, "times");
+        jot_set(m, to, "times", l);
+    }
+    if (!strcmp(op, "build") && jot_none(jot_get(o ? o : req, "assets")) && jot_get(o ? o : req, "asset")->kind == JSON_TEXT) {
+        Tree *l = jot_list(m), *to = OWN;
+        jot_push(m, l, jot_copy(m, jot_get(to, "asset")));
+        jot_drop(to, "asset");
+        jot_drop(to, "assets");
+        jot_set(m, to, "assets", l);
+    }
+    // A film is seen from a list of sides, and a turn is one of them.
+    static const char *const TURN[] = {"turn", "yaw", "azimuth"};
+    for (size_t k = 0; k < 3 && !strcmp(op, "film"); k++) {
+        if (!jot_f64(jot_get(o ? o : req, TURN[k]), &x) || !jot_none(jot_get(o ? o : req, "views"))) continue;
+        Tree *l = jot_list(m), *to = OWN;
+        jot_push(m, l, jot_say(m, "%g", x));
+        jot_drop(to, TURN[k]);
+        jot_drop(to, "views");
+        jot_set(m, to, "views", l);
+    }
+    // Pixels in words, or wide and high of a picture that is as high as it is wide.
+    const Tree *size = jot_get(o ? o : req, "size");
+    if ((!strcmp(op, "view") || !strcmp(op, "diff") || !strcmp(op, "film") || !strcmp(op, "effect")) && (size->kind == JSON_TEXT || (size->kind == JSON_LIST && size->n == 2))) {
+        const char *word = size->kind == JSON_TEXT ? jot_word_of(m, size->text) : "";
+        unsigned a = 0, b = 0;
+        int end = -1;
+        double y = 0.;
+        bool is = false;
+        x = 0.;
+        if (size->kind == JSON_LIST) is = jot_f64(size->p[0].is, &x) && jot_f64(size->p[1].is, &y);
+        else if (sscanf(word, "%5u%n", &a, &end) == 1 && end >= 0) {
+            is = !word[end] || (sscanf(word, "%5ux%5u%n", &a, &b, &end) == 2 && !word[end]);
+            x = a; y = b;
+        }
+        if (is) { Tree *to = OWN; jot_drop(to, "size"); jot_set(m, to, "size", jot_whole(m, (int64_t)most(least(x > y ? x : y, 1e6), 0.))); }
+    }
+    // A side by its name is one `from` has.
+    static const char *const SIDES[] = {"left", "right", "back", "bottom", "below"};
+    const Tree *views = jot_get(o ? o : req, "views");
+    bool sides = !strcmp(op, "view") && jot_none(jot_get(o ? o : req, "from"));
+    if (sides && views->kind == JSON_TEXT) { sides = false; for (size_t i = 0; i < sizeof SIDES / sizeof *SIDES; i++) sides |= jot_is(views, SIDES[i]); }
+    else sides &= views->kind == JSON_LIST;
+    if (sides) for (size_t i = 0; i < (o ? o : req)->n; i++) if (jot_alike((o ? o : req)->p[i].key, jot_t("views"))) { Tree *to = OWN; to->p[i].key = jot_t("from"); }
+#undef OWN
+    return o ? o : req;
+}
+/// A value of another kind than its option takes would be passed over in silence: "3" is the number, "true" is yes, 64.5 of whole ones is 65, and "3x" is refused.
+static Tree *kinds(Duty *a, const Tree *props) {
+    Mem *m = a->m;
+    for (size_t i = 0; i < a->req->n; i++) {
+        const Tree *is = a->req->p[i].is, *type = jot_get(jot_get(props, jot_word_of(m, a->req->p[i].key)), "type");
+        const bool whole = jot_is(type, "integer"), number = whole || jot_is(type, "number"), yes = jot_is(type, "boolean");
+        const char *key = jot_word_of(m, a->req->p[i].key);
+        Tree *to = NULL;
+        double x = 0.;
+        uint64_t n = 0;
+        if (is->kind == JSON_NULL || !(number || yes)) continue;
+        if (number) {
+            const char *word = is->kind == JSON_TEXT ? jot_word_of(m, is->text) : "";
+            char *end = NULL;
+            bool good = jot_f64(is, &x);
+            if (!good && *word) { x = strtod(word, &end); good = end != word && !*end; }
+            if (!good || !isfinite(x)) return service_fail(m, "`%s` is a number, not %s", key, jot_fmt(m, "%.*s", TREE_T(jot_text(m, is, false))));
+            if (is->kind == JSON_NUMBER && (!whole || jot_u64(is, &n))) continue;
+            to = whole ? jot_whole(m, (int64_t)most(least(round(x), 1e15), -1e15)) : jot_real(m, x);
+        } else {
+            if (is->kind == JSON_TRUE || is->kind == JSON_FALSE) continue;
+            const bool on = jot_is(is, "true") || jot_is(is, "yes") || (jot_f64(is, &x) && x == 1.), off = jot_is(is, "false") || jot_is(is, "no") || (jot_f64(is, &x) && x == 0.);
+            if (!on && !off) return service_fail(m, "`%s` is true or false, not %s", key, jot_fmt(m, "%.*s", TREE_T(jot_text(m, is, false))));
+            to = jot_bool(m, on);
+        }
+        Tree *all = jot_copy(m, a->req);
+        all->p[i].is = to;
+        a->req = all;
+    }
+    return NULL;
+}
 Tree *duty_wrong(Duty *a, const char *op) {
     static const char *const EVERY[] = {"op", "root", "id", "write_roots"};
     Mem *m = a->m;
@@ -47,5 +149,5 @@ Tree *duty_wrong(Duty *a, const char *op) {
         for (size_t k = 0; k < takes.n; k++) all = jot_fmt(m, "%s%s%s", all, k ? ", " : "", takes.p[k]);
         return service_fail(m, "%s has no option `%s`; it takes %s", op, odd, all);
     }
-    return NULL;
+    return kinds(a, props);
 }

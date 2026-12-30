@@ -451,7 +451,6 @@ c.reload() # has no attribute `reload` || c.wield("reload")
 f.moves(only=["dance"]) # moves() `only` is
 f.moves(run=2, jog=3) # goes faster from `walk` to `jog` to `run`
 f.moves(kind="rifle") # is for hands that have a gun
-c.run(4) # Object of type `clip` has no attribute `run` || c.walk(4): at such a speed it runs
 c.key(0, "arm_l", (0, 0, 0)) # no bone named arm_l || use "upperarm_l"
 c.key("upperarm_l", 0, (0, 0, 0)) # key() `t` should be a number, not string `"upperarm_l"` || such as c.key(.5, "upperarm_l", (0, 40, 0))
 c.key(0, "upperarm_l", 90) # key() `rot` should be a list or tuple, not int `90` || rot=(0, 0, 90): degrees about x, y and z
@@ -480,7 +479,6 @@ c.gesture() # gesture() needs `kind` || such as c.gesture("wave")
 c.stance("combat") # stance() `name` is relaxed, attention, sword, two_handed, shield, fists, aim, hips, crosse || use "fists", or "sword"
 c.express("happy") # express() `feeling` is joy, smile, smirk, sad, anger, fear, surprise, disgust, pain, effor || use "joy"
 c.beat("hit") # beat() `at` should be a number, not string `"hit"` || such as c.beat(.5)
-c.attack("slash") # Object of type `clip` has no attribute `attack` || c.strike("slash")
 c.ragdoll(push=5) # push should be a list or tuple, not int `5` || such as c.ragdoll(start=.5, push=(0, 1.5, 0))
 c.climb() # climb() needs `what` || such as c.climb("ladder")
 c.climb("wall") # climb() is ladder, mantle, hang, pull_up, shimmy, drop, vault, rope, cliff, not "wall" || use "mantle", or "cliff"
@@ -618,3 +616,16 @@ world.pieces("Keep", "castle", pieces="used").build(["##"], doors=[(0, 0)]) # is
 world.pieces("Keep", "castle", pieces="used").own("Wall", a) # a name of its own
 world.pieces("Keep", "castle", pieces="used").shape("Wol") # has no piece "Wol"
 a.socket("My lamp", (0, 0, 1)) # 
+tex.noise("fbm", .02, along="sideways") # noise() `along` is one of
+tex.noise("bricks", .02, along="down") # is for what fills the room
+tex.noise("fbm", .02, along=(0, 0, 0)) # are not all 0
+tex.margin(.5) # whose edge lies where it is .5
+tex.margin(tex.raised(.02, .001)) # asks for tex.raised or tex.sunk
+tex.runs() # begin at the lower edges of a mask
+tex.runs(at=[(0, 1)]) # is a place (x, y, z) near the surface
+tex.coat("#ffffff", by="rain") # coat() `by` has
+tex.coat("#ffffff", by={"wet": 3}) # how much each takes
+tex.coat("#ffffff", at=[(0, 0)]) # coat() `at` is places
+tex.coat("#ffffff", rag=.3) # tears the edge of your own mask
+tex.coat("plaster", rough=.3) # this one is a material
+tex.coat("#ffffff", on="nothing") # no ready material

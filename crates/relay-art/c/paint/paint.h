@@ -6,7 +6,7 @@
 /// What each thing behind an F_ABOVE begins with. `is`: whose it is, a number of the part's own (WHAT_RIM and WHAT_CREASE are this
 /// part's). `said`: all it is, in words: two that say the same are the same, and pictures are kept on disk by it.
 typedef struct { uint32_t is; const char *said; } What;
-enum { WHAT_RIM = 1, WHAT_CREASE = 2, WHAT_ABOVE = 16 };   // the parts above begin at WHAT_ABOVE
+enum { WHAT_RIM = 1, WHAT_CREASE = 2, WHAT_MARGIN = 3, WHAT_RUNS = 4, WHAT_ABOVE = 16 };   // the parts above begin at WHAT_ABOVE; 3 and 4: paint/shore.h
 /// The edges of the shape: how far off one it is 0.
 typedef struct { What what; double r; } RimAsk;
 Field paint_above(const What *what, uint32_t dear);        // `dear`: as `Field::dear` has it, 12 or 1

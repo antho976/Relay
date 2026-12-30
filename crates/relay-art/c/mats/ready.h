@@ -123,7 +123,7 @@ Text mats_kind_of(const MatsLook *l, const char *name, const char *usual);
 
 // ---- the stuffs: one function each, or a table of a file's own
 typedef struct { const char *name; RLayers (*of)(Mem *m, const MatsLook *l, Text name); } MatsStuff;
-extern const MatsStuff mats_of_stone[], mats_of_metal[], mats_of_cloth[], mats_of_wood[], mats_of_wild[], mats_of_more[], mats_of_fired[];   // a NULL after the last
+extern const MatsStuff mats_of_stone[], mats_of_metal[], mats_of_cloth[], mats_of_wood[], mats_of_wild[], mats_of_more[], mats_of_fired[], mats_of_film[];   // a NULL after the last
 /// What the years do to any stone, brick, plaster or fired clay whose own colour is `c`.
 RLayers mats_aged(Mem *m, const MatsLook *l, D3 c, double moss);
 RLayers mats_wet(Mem *m, const MatsLook *l, double soaks);             // water, soaked in and standing on it

@@ -1,32 +1,27 @@
 A solid is a shape to work on; a.add(solid, mat) puts it in an asset. Every call gives a new one.
-Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r or (x, y, z), seg=24): middle at `at`
-  .sheet(outer, holes, t) .lathe(prof) .tube(pts, r) .loft(loops)  as an Asset's, without mat; at=, rot= go with all of these
-  solid.mesh(points, tris)  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)  open: .thicken(t) before a cut
-  solid.file("art/in/rock.glb", only="Stone")  a .glb, .fbx or numpy's .npz in the worktree, or the faces of one material of it, as it lies
-    under 20000 triangles, or no more than done(tris=) or the budget: bare, as it is. Over that: a sculpt. Its holes and three-faced edges are mended and told with
-    their places, it is thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form goes into the normal picture and AO, and its own colours or pictures on it unless texture()
-    paints its mat; no texture(high=) needed. In np.savez c is 0..1 or uint8, as seen on a screen. done(full=True) keeps all
-    turned upright, sized, its look recoloured: solid.adopt, art_spec("adopt")
-Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  out of it, one body with it, only what both hold
-  .add(b, ..)  beside it, no cut where they meet: beads, links; quick for dozens
-  .bevel(r, seg=2, sharp=35, within=[corner, corner])  outward edges, in that box; after cuts, dense() and thicken()
-  .thicken(t)  a sheet t thick, behind its face; a closed body hollow, walls t inward: cut it open. -t: the other way
-  .dense(edge)  split till no side is longer: points for a bend to move, or rough: a tenth of its lumps' size
-  .smooth(steps=1, sharp=180)  each step 4 times the triangles  .fewer(tris=N | error=metres)
-  .bend(deg, axis="x")  x goes up, y up, z to y  .twist(deg, axis="z")  .taper(k, axis="z")  k: its size at the end
-    with start=, end=: only between these on the axis
-  .rough(amount, size, seed=1)  lumps, for what is seen from afar  .move(at, rot, scale)  .mirror("x")
-Copies, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling")
-.weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
-a.add(solid, mat, at, rot, inside="Pine")  inside: the faces a cut made
-a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")  plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
-a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)  something wet let go on what the asset has so far; long, pool: times the usual. tex.like("blood")
-a.done(lods="auto")  sparser versions, SM_X_LOD1.glb ..; or lods=[.5, .2]
-a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit, 3 times as long in x; at=(x, y, z) where it
-  was hit: small there, long away from it
 ```
 a = Asset("SM_Crate")
 body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
 a.add(body.cut(solid.cyl(.05, 1, at=(0, 0, .2), rot=(0, 90, 0))).bevel(.004), "Pine", inside="PineCut")
 a.done(lods=[.5], shatter=shatter(6))
 ```
+Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r or (x, y, z), seg=24): middle at `at`
+  .sheet(outer, holes, t) .lathe(prof) .tube(pts, r) .loft(loops)  as an Asset's (art_spec("core")), without mat; at=, rot= go with all of these
+  solid.mesh(points, tris)  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)  open: .thicken(t) before a cut
+Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  out of it, one body with it, only what both hold
+  .add(b, ..)  beside it, no cut where they meet: beads, links; quick for dozens
+  .bevel(r, seg=2, sharp=35, within=[corner, corner])  outward edges, in that box; after cuts, dense() and thicken()
+  .thicken(t)  a sheet t thick, behind its face; a closed body hollow, walls t inward: cut it open. -t: the other way
+  .dense(edge)  split till no side is longer: points for a bend to move, or rough: a tenth of its lumps' size
+  .smooth(steps=1, sharp=180)  each step 4 times the triangles  .fewer(tris=N | error=metres)
+  .bend(deg, axis="x")  x goes up, y up, z to y  .twist(deg, axis="z")  .taper(k, axis="z")  k: its size at the end; with start=, end=: only between these on the axis
+  .rough(amount, size, seed=1)  lumps, for what is seen from afar  .move(at, rot, scale)  .mirror("x")  .around(n)
+Rings, rows, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling"). .weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
+a.add(solid, mat, at, rot, inside="Pine")  inside: the faces a cut made
+solid.file("art/in/rock.glb", only="Stone")  a .glb, .fbx or numpy's .npz in the worktree, or the faces of one material of it, as it lies. Under 20000 triangles, or no more than
+  done(tris=): bare, as it is. Over that: a sculpt: mended, told with places, thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form in the normal picture and AO, and its
+  own colours or pictures on it unless texture() paints its mat. In np.savez c is 0..1 or uint8, as seen on a screen. Turned upright, sized, recoloured: art_spec("adopt")
+a.done(lods="auto")  sparser versions, or lods=[.5, .2]   full=True: every triangle stays, nothing thinned
+a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit, 3 times as long in x; at=(x, y, z) where it was hit: small there, long away from it
+a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")  plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
+a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)  something wet let go on what the asset has so far; long, pool: times the usual

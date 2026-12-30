@@ -1,4 +1,10 @@
-More for a solid (art_spec("solids")). On many: at=, rot=, seg= its sides, closed=True a ring, bev= edges rounded, metres.
+More for a solid s (art_spec("solids")). On many: at=, rot=, seg= its sides, closed=True a ring, bev= edges rounded, metres.
+```
+a = Asset("SM_WellHead")
+a.add(solid.cyl(.5, .7, at=(0, 0, .35), seg=48).grooves(every=.14, w=.01).cut(solid.cyl(.38, 2, seg=48)), "Stone")
+a.add(solid.box((.09, .09, 1.5), at=(.5, 0, .75), bev=.004).around(2).add(solid.cyl(.05, 1.1, at=(0, 0, 1.35), rot=(0, 90, 0))), "Wood")
+a.done(collide="convex", lods="auto")
+```
 Copies. s.array(n, step, rot, scale)  rot, scale add up; n=(nx, ny, nz), step=(dx, dy, dz): a grid
   s.around(n, axis="z", r=0, turn=360, rise=0, face=True)  r moves each out first; rise climbs
   s.along(path, n | every, twist, scale, up)  x along it, z up; twist, scale: numbers or lambda t: (t 0 to 1); face=False: not turned
@@ -34,9 +40,3 @@ Mesh. s.remesh(edge, sharp=35)  even triangles  s.remesh(voxel=.01, tris)  one c
 On its skin: p = s.on(at, way=(0, 0, -1))  where a ray meets it: a.add(badge, "Brass", m=p) sits there, z out, y up; tex.stamp(p.at, .1)
   p.point((0, 0, .01)) 1 cm off it; land.on((x, y, 9999)).at[2]: the ground
 a.done(collide="convex", hulls=8)  "box" "ball" "capsule" cost a game least
-```
-a = Asset("SM_WellHead")
-a.add(solid.cyl(.5, .7, at=(0, 0, .35), seg=48).grooves(every=.14, w=.01).cut(solid.cyl(.38, 2, seg=48)), "Stone")
-a.add(solid.box((.09, .09, 1.5), at=(.5, 0, .75), bev=.004).around(2).add(solid.cyl(.05, 1.1, at=(0, 0, 1.35), rot=(0, 90, 0))), "Wood")
-a.done(collide="convex", lods="auto")
-```

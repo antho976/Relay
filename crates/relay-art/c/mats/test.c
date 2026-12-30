@@ -29,6 +29,27 @@ static void wet(void) {
         mem_close(&m);
     }
 }
+/// Smooth sheets: nothing woven in them, no metal, their shine that of their kind, and lines only where the shape says that it is pulled.
+static void sheets(void) {
+    static const struct { const char *name, *kind; double rough; bool woven; } ALL[] = {{"latex", "polished", 0.13, false}, {"latex", "satin", 0.34, false}, {"latex", "powdered", 0.60, false}, {"vinyl", "gloss", 0.10, false}, {"vinyl", "matt", 0.46, false},
+        {"neoprene", "smooth", 0.38, false}, {"neoprene", "jersey", 0.80, true}, {"spandex", NULL, 0.44, true}, {"wetcloth", NULL, 0.42, true}};
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem m;
+        mem_open(&m);
+        RLayers v = {0}, wet_ = {0};
+        MatsLook l = mats_usual();
+        if (ALL[i].kind) l.kind = (RTextOpt){true, recipe_words(ALL[i].kind)};
+        const bool one = mats_made(&m, recipe_words(ALL[i].name), &l, &v);
+        l.damp = 1.;
+        const bool two = mats_made(&m, recipe_words(ALL[i].name), &l, &wet_);
+        if (!one || !two || wet_.n <= v.n) { printf("%s: %zu coats, wet %zu\n", ALL[i].name, v.n, wet_.n); exit(1); }
+        const RLayer *x = &AT(v, 0);
+        const Text said = recipe_debug(&m, recipe_way_RLayers(), &v);
+        const bool woven = x->grain.is && (x->grain.v.a == mats_tile(&m, T("knit")) || x->grain.v.a == mats_tile(&m, T("cotton")));
+        if (!x->metal || x->metal->is != FIELD_NUM || x->metal->num != 0. || woven != ALL[i].woven || !memmem(said.p, said.n, "\"taut\"", 6) || memmem(said.p, said.n, "Weave", 5)) { printf("%s %s: metal, woven, or not pulled\n", ALL[i].name, ALL[i].kind ? ALL[i].kind : ""); exit(1); }
+        mem_close(&m);
+    }
+}
 static uint64_t made(const char *name, const MatsLook *l, uint32_t *none) {
     Mem m;
     mem_open(&m);
@@ -177,6 +198,7 @@ int main(int n, char **a) {
     uint32_t none = 0, s = 7;
     uint64_t sum = 1;
     wet();
+    sheets();
     MatsLook usual = mats_usual();
     bool fuzz = n > 2 && !strcmp(a[1], "fuzz");
     uint32_t times = fuzz ? (uint32_t)atoi(a[2]) : 12;
