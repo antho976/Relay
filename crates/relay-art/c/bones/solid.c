@@ -272,6 +272,16 @@ static void tied(Mem *m, BonesSolid *s) {
     for (size_t i = 0; i < ties.n; i++) {
         const uint32_t a = top_of(&top, AT(near, ties.p[i].a)), b = top_of(&top, AT(near, ties.p[i].b));
         if (a == b) continue;
+        // Of all places where they are as near as that, the one in the middle of them.
+        V3 sum = v3(0.f, 0.f, 0.f); size_t same = 0, best = i; float off = FLT_MAX;
+        for (int go = 0; go < 2; go++) for (size_t k = i; k < ties.n && ties.p[k].long_ <= ties.p[i].long_ + 1; k++) {
+            const uint32_t x = top_of(&top, AT(near, ties.p[k].a)), y = top_of(&top, AT(near, ties.p[k].b)); const V3 p = middle(s, ties.p[k].a);
+            if (!((x == a && y == b) || (x == b && y == a))) continue;
+            if (!go) { sum = add(sum, p); same++; continue; }
+            const float d = len(sub(p, mul(sum, 1.f / (float)same)));
+            if (d < off - 1e-4f * s->cell) { off = d; best = k; }
+        }
+        { const Tie t = ties.p[i]; ties.p[i] = ties.p[best]; ties.p[best] = t; }
         top.p[a > b ? a : b] = a > b ? b : a;
         for (int e = 0; e < 2; e++) for (uint32_t w = e ? ties.p[i].b : ties.p[i].a; w != NOWHERE; w = from.p[w]) if (AT(s->of, w) == NOWHERE) { s->of.p[w] = (uint32_t)s->where.n; PUSH(m, s->where, w); PUSH(m, s->shell, SHELL_MIXED); PUSH(m, s->deep, 0.5f); PUSH(m, s->link, 0); }
         // Along the string itself all are joined, also where it goes over a gap.
