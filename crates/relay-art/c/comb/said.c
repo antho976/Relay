@@ -6,7 +6,7 @@
 #include "comb/made.h"
 
 #define COMB_WORDS "kind", "length", "n", "density", "wide", "lock", "by", "side", "way", "lines", "reach", "part", "swirl", "lift", "fall", "stiff", "uneven", "wave", "curl", "turns", "frizz", "clump", "wet", "cover", \
-    "cut", "within", "into", "plait", "thick", "tied", "how", "tris", "color", "root", "tip", "other", "mix", "seed"
+    "cut", "within", "into", "plait", "thick", "tied", "how", "tris", "color", "root", "tip", "other", "mix", "seed", "skin"
 static const char *const COLOR[COMB_SORTS] = {"#4a3222", "#6e4e30", "#d9cfb8", "#c8a96c", "#567f2c", "#5f7430", "#7d6a55"};
 
 /// A number, or a field that says it by place.
@@ -143,6 +143,12 @@ static Val combed(Bound *b, RShape on) {
     by_place(b, "mix", 0., 1., &mix, &o.mix_by);
     o.mix = mix.is ? mix.v : 0.;
     o.seed = call_seeded(b);
+    if (has(b, "skin")) {
+        static const char *const IN_IT[] = {"length", "by", "lift", "curl", "lines", "way", "part", "swirl"};
+        o.skin = (RTextOpt){true, text(b, "skin", "")};
+        for (size_t i = 0; i < COUNT(IN_IT); i++) if (!BAD && has(b, IN_IT[i])) star_fail(s, "%s does not go with skin=, whose file has it by point: length, density, lie, curl", call_what(b, IN_IT[i]));
+        if (!BAD) call_reads(s, o.skin.v);
+    }
     if (BAD) return WRONG_;
     D3 color = {0}, root, tip, other;
     if (has(b, "color")) color = call_tone(s, got(b, "color"), call_what(b, "color")); else call_hex(recipe_words(COLOR[sort]), &color);

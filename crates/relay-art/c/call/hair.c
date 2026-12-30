@@ -124,9 +124,10 @@ RGroomRecipe call_groom(Bound *b, RSpan span, const char *known, bool furred) {
         if (strcmp(kind, "fur")) star_fail(s, "groom(skin=) is of kind \"fur\", whatever hair it is: how it goes is in the file, not %s", kind);
         for (size_t i = 0; i < COUNT(IN_IT); i++) if (!BAD && has(b, IN_IT[i])) star_fail(s, "groom() `%s` does not go with skin=: length, density, lie, clump, curl, stiff, under, wide, root and tip are numbers at the file's points; beside it go strands, color, tip, root, vary, shine, seed, tris, mat", IN_IT[i]);
         if (BAD || !call_reads(s, r.skin.v)) return r;
-        if (has(b, "strands")) r.strands = (RU32Opt){true, count(b, "strands", 0, 100)};
-        if (!BAD && r.strands.is && r.strands.v > GROOM_OWN_MOST) star_fail(s, "groom() `strands` is how many hairs in all, up to %i, not %i", (int64_t)GROOM_OWN_MOST, (int64_t)r.strands.v);
-    } else if (has(b, "strands")) star_fail(s, "groom() `strands` goes with skin=, hair by your own numbers; elsewhere thick= says how much there is");
+        const RRealOpt many = call_maybe(b, "strands");
+        if (many.is && !among(many.v, 100., (double)GROOM_OWN_MOST)) star_fail(s, "groom() `strands` is how many hairs in all, 100 to 1,000,000, not %g", many.v);
+        else if (many.is) r.strands = (RU32Opt){true, call_whole(many.v, 100., (double)GROOM_OWN_MOST)};
+    } else if (!known && has(b, "strands")) star_fail(s, "groom() `strands` goes with skin=, hair by your own numbers; elsewhere thick= says how much there is");
     if (BAD) return r;
 #define SAID(x, n) const Maybe x = share_(b, n); if (x.is)
     const Val cut = got(b, "cut");

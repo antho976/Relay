@@ -675,7 +675,7 @@ static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, con
         }
         if (!a->coat && !a->scalp && !a->lash && !a->head.has_face && !r->lines.n) { *why = rig_words(m, "%s grows on the face human() makes; elsewhere draw it: lines=[[..]]", a->kind); return false; }
     }
-    GroomGrows how = {a, may_grow, much_grows};
+    GroomGrows how = {a, may_grow, much_grows, NULL};
     a->skin = groom_skin_new(own, from, &how, a->threads);
     double grows = skin_area(&a->skin);
     if (grows <= 0. && !a->lash) { *why = rig_words(m, "no %s grows there: %s", a->kind, r->places.n ? "where= leaves none of the head" : "nothing of its skin is where it would"); return false; }
@@ -853,6 +853,7 @@ static bool lined(Mem *m, Mem *own, const RGroomRecipe *r, const Figure *f, cons
     if (!(sum > 0.)) { *why = "its lines have no length"; return false; }
     RStyle *s = &g->style;
     // Two of its centimetres long: each is by itself, and nothing makes it stray.
+    g->lone = true;
     g->cm = (float)(sum / (double)many) / 2.f;
     s->comb = (RComb){.is = COMB_DOWN};
     s->long_ = 2.f; s->points = (uint32_t)n; s->wide = 1.f; s->cut = 99.f; s->strands = (uint32_t)many;

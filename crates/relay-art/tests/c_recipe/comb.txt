@@ -12,4 +12,5 @@ s.comb("hair", .4, into=[[(0, 0, 1), (0, .5, 1)], [(.5, 0, 1), (.5, .5, 1)]], ti
 s.comb("grass", .1, cut=solid.ball(.4), within=[solid.ball(.9)], cover=2, n=200)
 s.comb("bristle", .03, how="strands", n=400, side="sides", color="#101010", root="#000000", tip="#ffffff")
 s.comb("feather", .1, lock=.03)
+s.comb("fur", skin="w/coat.npz", color="#b06a30", tris=3000)
 s.comb("moss", .01).move((0, 0, 1)).fewer(500)

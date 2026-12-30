@@ -95,6 +95,7 @@ struct Groom {
     bool float_;
     bool varied;                // its guides are not all as long: what is shorter waves and strays the less
     V3s tones, tips;            // each strand's own colour, linear, and that of its tip; empty where all are of the look's
+    bool lone;                  // its strands are lines somebody drew, each by itself
     V3s own;                    // of each guide by a maker's own numbers: how much hair clumps there, how much it curls, how stiff it is; empty otherwise
     bool has_room; Box3 room;   // the room in which it asked what else is there; none where it lies on what is worn
 };

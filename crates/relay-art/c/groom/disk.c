@@ -102,6 +102,7 @@ void groom_near_pack(Mem *m, Bytes *to, const Groom *g) {
     SHELF_ONE(m, to, g->wind);
     put_flag(m, to, g->float_);
     put_flag(m, to, g->varied);
+    put_flag(m, to, g->lone);
     SHELF_LIST(m, to, g->tones);
     SHELF_LIST(m, to, g->tips);
     SHELF_LIST(m, to, g->own);
@@ -135,7 +136,7 @@ bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     }
     if (!get_flag(r, &g->tris.is) || (g->tris.is && !SHELF_THAT(r, g->tris.v)) || !SHELF_NEXT(m, r, g->free) || !get_flag(r, &g->swings)) return false;
     if (g->swings && (!SHELF_THAT(r, g->swing.amount) || !SHELF_THAT(r, g->swing.bones))) return false;
-    if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !SHELF_NEXT(m, r, g->tones) || !SHELF_NEXT(m, r, g->tips) || !SHELF_NEXT(m, r, g->own) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
+    if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !get_flag(r, &g->lone) || !SHELF_NEXT(m, r, g->tones) || !SHELF_NEXT(m, r, g->tips) || !SHELF_NEXT(m, r, g->own) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
     *out = g;
     return !r->n;
 }

@@ -3395,7 +3395,9 @@ STRUCT(RCombed, "Combed",
     F(RU32Opt, tris, ANY)
     F(uint32_t, seed, 0)
     F(RCombLook, look, 0)
-    F(RD3Opt, other, ANY))
+    F(RD3Opt, other, ANY)
+    // A maker's own numbers at the points of a skin (groom/own.h), instead of a number or a field.
+    F(RTextOpt, skin, NEWER))
 
 // Rivets and the like round the rims of flat faces, or in rows over them.
 STRUCT(RStuds, "Studs",

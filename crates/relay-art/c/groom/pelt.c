@@ -564,7 +564,7 @@ static void layered(Mem *m, const Groom *g, const Figure *f, const Bvh *bare, do
     mem_close(&own);
 }
 bool groom_pelt(Mem *m, const Groom *g, const Figure *f, const char *mat, Reals lods, const GroomCardsWith *with, GroomCards *out) {
-    if (!groom_is_coat(g)) return false;
+    if (!groom_is_coat(g) || g->own.n) return false;
     const Words *names = f->named.n ? &f->named : &f->mats;
     const Ids *slots = slots_of(f);
     if (!slots) return false;

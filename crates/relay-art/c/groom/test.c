@@ -13,6 +13,8 @@
 // run: odd 6 2
 // run: odd 6 3
 // run: many 6 0
+// run: own 1 0
+// run: own 6 0
 // threads: kinds 6 0
 #include "groom/person.h"
 #include "groom/abc.h"
@@ -20,6 +22,7 @@
 #include "groom/near.h"
 #include "groom/sway.h"
 #include "tex/vec.h"
+#include "model/npz.h"
 
 static size_t made, refused, strands;
 /// What lets rows fall here: they hang as they grew, each bone a little turned in every frame.
@@ -224,6 +227,107 @@ static void many(Mem *m, const GroomWith *with) {
         }
     }
 }
+/// Hair by a maker's own numbers, over the body itself: grown, drawn, as strips and for Unreal; and every way its file can be wrong, told.
+typedef struct { const char *name; const void *p; size_t rows, deep, each; char kind; size_t size; } Has;
+static Bytes arrays(Mem *m, const Has *h, size_t n) {
+    ImportArray of[12];
+    for (size_t i = 0; i < n; i++) { SPOT(of, i) = (ImportArray){.p = h[i].p, .rows = h[i].rows, .deep = h[i].deep, .each = h[i].each, .kind = h[i].kind, .size = h[i].size}; snprintf(of[i].name, sizeof of[i].name, "%s", h[i].name); }
+    return import_npz_of(m, of, n);
+}
+static void not_read(Mem *m, const Bytes *b, const char *says) {
+    GroomOwn o;
+    const char *why = NULL;
+    if (groom_own_read(m, b->p, b->n, "coat", &o, &why)) bad(says);
+    if (!strstr(why, says)) { printf("it says: %s\nand not: %s\n", why, says); exit(1); }
+}
+/// One triangle in a .glb with hair at its points.
+static Bytes glb_of(Mem *m, const char *length, bool turned) {
+    const float at[27] = {0.f, 0.f, 0.f, 0.1f, 0.f, 0.f, 0.f, 0.1f, 0.f, 0.01f, 0.02f, 0.03f, 0.f, 1.f, 0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 0.f};
+    const char *json = rig_words(m, "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0%s}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"%s\":1,\"_LIE\":2}}]}],\"buffers\":[{\"byteLength\":84}],"
+        "\"bufferViews\":[{\"buffer\":0,\"byteLength\":84}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[0.1,0.1,0]},"
+        "{\"bufferView\":0,\"byteOffset\":36,\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\"},{\"bufferView\":0,\"byteOffset\":48,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]}", turned ? ",\"rotation\":[0,0,0.70710678,0.70710678]" : "", length);
+    const uint32_t long_ = (uint32_t)strlen(json), whole = (long_ + 3) / 4 * 4, head[5] = {0x46546c67, 2, 12 + 8 + whole + 8 + 84, whole, 0x4e4f534a}, bin[2] = {84, 0x004e4942};
+    Bytes b = {0};
+    bytes_put(m, &b, head, sizeof head);
+    bytes_put(m, &b, json, long_);
+    bytes_put(m, &b, "   ", whole - long_);
+    bytes_put(m, &b, bin, sizeof bin);
+    bytes_put(m, &b, at, 84);
+    return b;
+}
+static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with) {
+    const size_t n = f->mesh.at.n, t = faces_of(&f->mesh);
+    Tris tris = {0};
+    Floats length = {0}, share_ = {0}, wide_ = {0};
+    V3s lie = {0}, color = {0}, twice = {0};
+    // Its corners are four a face, or three.
+    for (size_t i = 0; i < t; i++) { const uint32_t a = AT(f->mesh.from, i), z = AT(f->mesh.from, i + 1); for (uint32_t k = a + 2; k < z; k++) PUSH(m, tris, ((Tri){{AT(f->mesh.corners, a), AT(f->mesh.corners, k - 1), AT(f->mesh.corners, k)}})); }
+    for (size_t i = 0; i < n; i++) {
+        const float z = AT(f->mesh.at, i).c[2];
+        PUSH(m, length, z > 1.2f ? 0.03f : z > 0.8f ? 0.008f : 0.f);
+        PUSH(m, share_, chance());
+        PUSH(m, wide_, 9e-5f);
+        PUSH(m, lie, v3(0.f, 0.4f, -1.f));
+        PUSH(m, color, v3(chance(), 0.5f, 0.2f));
+    }
+    for (size_t i = 0; i < n; i++) PUSH(m, twice, mul(AT(f->mesh.at, i), 100.f));
+#define FLOATS(name, l) {name, (l).p, (l).n, 1, 1, 'f', 4}
+#define WAYS(name, l) {name, (l).p, (l).n, 1, 3, 'f', 4}
+    const Has V = WAYS("v", f->mesh.at), F = {"f", tris.p, tris.n, 1, 3, 'u', 4}, L = FLOATS("length", length);
+    const Has all[] = {V, F, L, FLOATS("density", share_), FLOATS("clump", share_), FLOATS("curl", share_), FLOATS("stiff", share_), FLOATS("under", share_), FLOATS("wide", wide_), WAYS("lie", lie), WAYS("root", color), WAYS("tip", color)};
+    float lines[6][5][3];
+    for (int i = 0; i < 6; i++) for (int k = 0; k < 5; k++) { const V3 p = AT(f->mesh.at, (size_t)i * 31); lines[i][k][0] = p.c[0] + 0.01f * (float)k; lines[i][k][1] = p.c[1]; lines[i][k][2] = p.c[2]; }
+    const float six[6] = {3e-4f, 3e-4f, 3e-4f, 3e-4f, 3e-4f, 3e-4f};
+    const Has drawn[] = {{"lines", lines, 6, 5, 3, 'f', 4}, {"wide", six, 6, 1, 1, 'f', 4}};
+    const Bytes files[] = {arrays(m, all, 12), arrays(m, all, 3), arrays(m, drawn, 2)};
+    for (int i = 0; i < 3; i++) {
+        GroomOwn o;
+        const char *why = NULL;
+        if (!groom_own_is(files[i].p, files[i].n)) bad("it is hair of a maker's own");
+        if (!groom_own_read(m, files[i].p, files[i].n, "coat", &o, &why)) bad(why);
+        RGroomRecipe r = usual(m, "fur", 1.f);
+        r.on = (RTextOpt){0};
+        r.metres.c[0] = (RRealOpt){0};
+        r.strands = (RU32Opt){true, 5000};
+        r.tris = (RU32Opt){true, 3000};
+        GroomWith mine = *with;
+        mine.own = &o;
+        one(f, h, &r, &mine, false, true);
+        Groom *g = NULL;
+        if (!groom_grow(m, &r, f, f, h, &mine, &g, &why)) bad(why);
+        if (i == 2 ? g->roots.n != 6 : g->roots.n < 4000 || g->roots.n > 5200) bad("as many as were asked for");
+        // Where it is bare nothing grows.
+        for (size_t k = 0; i < 2 && k < g->roots.n; k++) if (AT(g->roots, k).at.c[2] < 0.7f) bad("hair where there is none");
+        if (i == 2) for (size_t k = 0; k < g->guides.n; k++) if (len(sub(AT(g->guides, k), v3(lines[k / 5][k % 5][0], lines[k / 5][k % 5][1], lines[k / 5][k % 5][2]))) > 1e-6f) bad("a line that is not where it was drawn");
+    }
+    // ---- what is wrong
+    GroomOwn o;
+    const char *why = NULL;
+    const Has far[] = {WAYS("v", twice), F, L};
+    const Bytes off = arrays(m, far, 3);
+    if (!groom_own_read(m, off.p, off.n, "coat", &o, &why)) bad(why);
+    RGroomRecipe r = usual(m, "fur", 1.f);
+    GroomWith mine = *with;
+    mine.own = &o;
+    Groom *g = NULL;
+    if (groom_grow(m, &r, f, f, h, &mine, &g, &why) || !strstr(why, "does not lie on the figure")) bad("a skin elsewhere");
+    Floats worse = {0};
+    for (size_t i = 0; i < n; i++) PUSH(m, worse, i == 7 ? NAN : i == 9 ? 20.f : 0.01f);
+    const Floats none = {(float[4]){0.f, 0.f, 0.f, 0.f}, 4, 4};
+    Tris over = {0};
+    PUSH(m, over, ((Tri){{0, 1, (uint32_t)n}}));
+    const Has o_ver = {"f", over.p, 1, 1, 3, 'u', 4}, O[][4] = {{V, F, FLOATS("length", worse)}, {V, F, {"length", length.p, n - 1, 1, 1, 'f', 4}}, {V, F, L, FLOATS("lenght", share_)}, {V, o_ver, L}, {V, L}, {V, F, {"length", none.p, 4, 1, 1, 'f', 4}}, {V, F, L, drawn[0]}, {drawn[0], drawn[1], {"clump", six, 6, 1, 1, 'f', 4}}};
+    const struct { size_t n; const char *says; } SAYS[] = {{3, "`length` is nan at point 7 and wrong at 1 more"}, {3, "points: ("}, {4, "it has `lenght`"}, {3, "triangle 0 has the point"}, {2, "it has no `f`"}, {3, "points: ("}, {4, "`lines` and a skin"}, {3, "beside them go wide, root and tip alone"}};
+    for (size_t i = 0; i < sizeof SAYS / sizeof *SAYS; i++) { const Bytes b = arrays(m, O[i], SAYS[i].n); not_read(m, &b, SAYS[i].says); }
+    // ---- a .glb: Y is up there, and what turns its mesh turns the way it lies
+    for (int turned = 0; turned < 2; turned++) {
+        const Bytes b = glb_of(m, "_LENGTH", turned);
+        if (!groom_own_read(m, b.p, b.n, "coat", &o, &why)) bad(why);
+        if (o.at.n != 3 || o.tris.n != 1 || fabsf(AT(o.length, 2) - 0.03f) > 1e-6f || len(sub(AT(o.lie, 0), turned ? v3(-1.f, 0.f, 0.f) : v3(0.f, 0.f, 1.f))) > 1e-4f) bad("the numbers of a .glb");
+    }
+    const Bytes b = glb_of(m, "_LONG", false);
+    not_read(m, &b, "has `_LENGTH`");
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     const unsigned threads = (unsigned)atoi(a[2]);
@@ -239,7 +343,8 @@ int main(int n, char **a) {
     const Figure *f = person(m, l, &h, threads, &why);
     if (!f) bad(why);
     if (!strcmp(a[1], "many")) { many(m, &with); mem_close(m); return 0; }
-    if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
+    if (!strcmp(a[1], "own")) own(m, f, &h, &with);
+    else if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
     else for (int i = part; i < 30; i += 6) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 6 % 3 == part % 3); }
     printf("%zu made of %zu strands, %zu refused, %016llx\n", made, strands, refused, (unsigned long long)sum);
     mem_close(m);

@@ -9,6 +9,7 @@ s.comb("fur", .1, lift=200) # `lift` is from 0 to 90, not 200
 s.comb("fur", .1, clump=3) # `clump` is from -1 to 1, not 3
 s.comb("fur", .1, way=(0, 0, 0)) # `way` should be a way, such as (0, 1, 0)
 s.comb("fur", .1, lines=[(0, 0, 1)]) # `lines` needs two points or more that differ, such as [(0, 0, 0), (1, 0, 0)] or path.spline(..)
+s.comb("fur", .1, skin="w/coat.npz") # `length` does not go with skin=, whose file has it by point: length, density, lie, curl
 s.comb("fur", .1, lines=3) # `lines` should be a list or tuple, not int `3`
 s.comb("fur", .1, plait=3) # `plait` asks for `into`, the line it is plaited along
 s.comb("fur", .1, into=[(0, 0, 0), (0, 0, 1)], plait=9) # `plait` is of how many ropes it is laid, 2 to 6

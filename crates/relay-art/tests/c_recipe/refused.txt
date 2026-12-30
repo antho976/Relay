@@ -25,6 +25,11 @@ solid.box((1, 1, 1)).place("eye_l") # place() is where a named place of a solid.
 r.add(cloth.sheet([(0, 0), (1, 0), (1, 1), (0, 1)], floor=0), "M", bone="root", swing=True) # cloth swings from where it is pinned, and nothing pins this: pin="top"
 r.add(forge.halberd("halberd"), swing=3) # add() `swing` is True or how much it swings, from 0 to 2, not 3
 r.add(forge.halberd("halberd"), bones=2) # bones= is how many swing=True may put in
+b.groom("long", skin="w/coat.npz") # groom(skin=) is of kind "fur", whatever hair it is
+b.groom(skin="w/coat.npz", length=.02) # groom() `length` does not go with skin=
+b.groom(skin="w/coat.npz", strands=20) # groom() `strands` is how many hairs in all, 100 to 1,000,000, not 20
+b.groom(skin="w/coat.npz", strands=2000000) # groom() `strands` is how many hairs in all, 100 to 1,000,000, not 2000000
+b.groom("fur", strands=2000) # groom() `strands` goes with skin=, hair by your own numbers
 b.groom("fur", (.5, .4, .3), on="Hof") # groom() on="Hof": SK_B has no such material; did you mean "Hoof"?
 solid.form("hound", seen="photo:9") # no photograph "9"
 solid.form("hound", seen="photo:2") # does not say where in "photo:2" the points are

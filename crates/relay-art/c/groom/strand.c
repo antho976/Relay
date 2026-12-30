@@ -426,6 +426,8 @@ GroomTint groom_tint(const Groom *g, uint32_t i) {
 /// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a head's, so each has
 /// to be darker than even a brow's for the whole to be seen in the colour it was painted.
 float groom_thin(const Groom *g) {
+    // By a maker's own numbers it has wool under it, and is a mass as a head of hair is.
+    if (g->own.n) return 0.f;
     if (g->varied && !strcmp(g->kind, "fur")) return 2.4f;
     if (!strcmp(g->kind, "beard") || !strcmp(g->kind, "moustache") || !strcmp(g->kind, "goatee")) return 0.9f;
     // A crop of some centimetres is as thick as any head of hair; only what is shorn has the skin behind it.

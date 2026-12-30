@@ -1,7 +1,9 @@
 // See made.h.
+#include <float.h>
 #include "make/in.h"
 #include "comb/made.h"
 #include "human/map.h"
+#include "groom/own.h"
 
 static const char *const PICTURE[COMB_PICTURES] = {"hair", "blades", "feathers", "slices"};
 static CombSort sort_of(Text t) { for (int i = 0; i < COMB_SORTS; i++) if (recipe_is(t, comb_sorts[i])) return (CombSort)i; return COMB_HAIR; }
@@ -153,6 +155,67 @@ static Why by_place(MakeNeeds *n, Mem *m, const RCombed *c, const Makers *by, Co
     }
     return NULL;
 }
+/// The same out of a file of a maker's own: each point has what the nearest place of the file's skin has. flow: which way it lies, for after the
+/// combing's own; empty where the file does not say.
+static Why by_file(MakeNeeds *n, Mem *m, const RCombed *c, unsigned threads, CombAsk *a, CombGround *g, V3s *flow) {
+    const MakeRead *r = NULL;
+    GroomOwn o;
+    Why why = NULL;
+    float long_ = 0.f, curl = 0.f, far = 0.f;
+    for (size_t i = 0; i < n->files.n; i++) if (recipe_alike(n->files.p[i].path, c->skin.v)) r = &n->files.p[i];
+    if (!r) return make_say(m, "comb(): %.*s was not read", (int)c->skin.v.n, c->skin.v.p);
+    if (!groom_own_read(m, r->bytes.p, r->bytes.n, make_word(m, c->skin.v), &o, &why)) return make_say(m, "comb(): %s", why);
+    if (o.points) return "comb() takes a skin with numbers at its points; `lines`, hairs each by itself, are groom()'s";
+    Tri3s tris = {0};
+    SIZED(m, tris, o.tris.n);
+    for (size_t i = 0; i < tris.n; i++) for (int k = 0; k < 3; k++) AT(tris, i).p[k] = AT(o.at, AT(o.tris, i).v[k]);
+    const Bvh near = bvh_new(m, tris, threads);
+    if (o.lie.n) SIZED(m, *flow, g->at.n);
+    size_t off = 0;
+    for (size_t i = 0; i < g->at.n; i++) {
+        Near x;
+        const V3 p = AT(g->at, i);
+        if (!bvh_nearest(&near, p, FLT_MAX, &x)) { AT(g->grows, i) = 0.f; continue; }
+        far = len(sub(x.at, p));
+        off += far > 0.06f * g->size;
+        // How near it is to each corner, by the areas across from them.
+        const Tri t = AT(o.tris, x.tri);
+        float w[3], sum = 0.f, length = 0.f, dense = 0.f, lift = 0.f, winds = 0.f;
+        V3 lie = v3(0.f, 0.f, 0.f);
+        for (int k = 0; k < 3; k++) { w[k] = len(cross(sub(AT(o.at, t.v[(k + 1) % 3]), x.at), sub(AT(o.at, t.v[(k + 2) % 3]), x.at))); sum += w[k]; }
+        for (int k = 0; k < 3; k++) {
+            const float by = sum > 0.f ? w[k] / sum : 1.f / 3.f;
+            length += by * AT(o.length, t.v[k]);
+            dense += by * (o.density.n ? AT(o.density, t.v[k]) : 1.f);
+            if (o.curl.n) winds += by * AT(o.curl, t.v[k]);
+            if (o.lie.n) lie = add(lie, mul(AT(o.lie, t.v[k]), by));
+        }
+        AT(g->length, i) = length;
+        AT(g->grows, i) = leastf(dense, 1.f);
+        AT(g->curl, i) = winds;
+        long_ = mostf(long_, length);
+        curl = mostf(curl, winds);
+        if (!o.lie.n) continue;
+        const V3 up = AT(g->up, i), way = unit(lie), flat = sub(way, mul(up, dot(way, up)));
+        AT(*flow, i) = flat;
+        lift = asinf(withinf(dot(way, up), 0.f, 1.f)) * 57.29578f;
+        AT(g->lift, i) = lift / 90.f;
+    }
+    if (off * 5 > g->at.n) return make_say(m, "comb(): %.*s does not lie on what it is combed on: metres, Z up, where the solid stands", (int)c->skin.v.n, c->skin.v.p);
+    if (!(long_ > 0.f)) return "comb() `length` in its file is 0 all over the surface";
+    RCombed sized = *c;
+    sized.length = (RRealOpt){true, (double)long_};
+    const CombAsk now = comb_asked(m, &sized, a->level);
+    a->length = long_; a->lock = now.lock; a->wide = now.wide; a->density = now.density; a->turns = now.turns;
+    if (o.lie.n) a->lift = 90.f;
+    // From 0 to 1 there; here how wide a curl goes.
+    if (o.curl.n) a->curl = curl > 0.f ? 0.12f * long_ : 0.f; else FILL(g->curl, 1.f);
+    for (size_t i = 0; i < g->at.n; i++) {
+        AT(g->length, i) /= long_;
+        if (AT(g->length, i) < 0.02f) AT(g->grows, i) = 0.f;
+    }
+    return NULL;
+}
 Why comb_made(struct MakeNeeds *n, Mem *m, const RCombed *c, uint8_t level, const struct Makers *by, Mesh *out, CombCost *cost) {
     CombAsk a = comb_asked(m, c, level);
     a = comb_counted(m, &a);
@@ -170,13 +233,16 @@ Why comb_made(struct MakeNeeds *n, Mem *m, const RCombed *c, uint8_t level, cons
             if (k) PUSH(m, a.within, flat); else PUSH(m, a.cut, flat);
         }
     }
-    bool close = c->by || c->length_by || c->lift_by || c->curl_by || c->mix_by || a.how != COMB_SHELLS || a.lines.n || a.parts.n || a.swirls.n;
+    bool close = c->by || c->length_by || c->lift_by || c->curl_by || c->mix_by || c->skin.is || a.how != COMB_SHELLS || a.lines.n || a.parts.n || a.swirls.n;
     CombGround g;
     why = comb_ground(m, &on, &a, close, by->threads, &g);
     if (!why) why = by_place(n, m, c, by, &a, &g);
+    V3s flow = {0};
+    if (!why && c->skin.is) why = by_file(n, m, c, by->threads, &a, &g, &flow);
     if (why) return why;
     // What a field said is in it now too.
     a = comb_counted(m, &a);
     comb_combed(m, &a, &g, by->threads);
+    if (flow.n) g.flow = flow;
     return comb_grown(m, &a, &g, by->threads, out, cost ? cost : &own);
 }

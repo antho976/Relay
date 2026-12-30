@@ -153,7 +153,7 @@ void groom_piece_strip(Mem *m, GroomPiece *to, const Groom *g, const GroomLock *
 }
 /// A strip of a coat, each of its points going with the strand it follows there.
 void groom_piece_laid(Mem *m, GroomPiece *to, const Groom *g, const GroomStrip *s, const GroomSpot *spot, bool flip) {
-    const uint32_t n = PIECES + 1, from = (uint32_t)to->at.n;
+    const uint32_t n = (s->pieces ? s->pieces : PIECES) + 1, from = (uint32_t)to->at.n;
     for (uint32_t j = 0; j < n; j++) {
         const GroomRoot *r = &AT(g->locks[1], s->of[j].lock);
         const Hang hang = hold(g, r->by, r->w, s->of[j].u);

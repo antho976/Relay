@@ -86,7 +86,7 @@ RStyle groom_own_style(const GroomOwn *o, RStyle s, uint32_t strands, float *cm)
     s.clump = (V2){{0.42f, 0.80f}}; s.from = 0.16f; s.spike = 0.45f;
     s.wave = (V2){{0.f, 5.f}}; s.curl = (V2){{0.f, 3.f}}; s.cut = 99.f;
     s.loose = 0.05f * s.long_; s.frizz = 0.012f * s.long_; s.stray = 0.10f * s.long_; s.fly = 0.02f; s.layers = 0.f;
-    s.strands = strands ? strands : between(place(area * 5e6), 20000, 600000);
+    s.strands = strands ? strands : (uint32_t)between(place(area * 5e6), 20000, 600000);
     // As thick as a guard hair is; where there are too few to cover the skin, as thick as does.
     const float covers = (float)(4.5 * area / ((double)s.strands * (double)mean));
     s.wide = 0.5e6f * withinf(covers, 0.07e-3f, 0.05f * mean);
