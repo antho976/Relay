@@ -388,7 +388,33 @@ static int fuzz(unsigned n) {
     return 0;
 }
 
+/// Squares on their points in rows, as a grating has them: the triangles cover the plate without its holes, none lies over another.
+static bool rows(unsigned i) {
+    uint32_t s = i * 2654435761u + 5;
+    Mem mem;
+    mem_open(&mem);
+    const double w = 0.1 + 0.4 * (double)real(&s) * 0.5, h = 0.1 + 0.4 * fabs((double)real(&s)) * 0.5, cell = 0.03 + 0.02 * fabs((double)real(&s)), r = cell * 0.41 * sqrt(2.), step = cell * sqrt(2.) / 2.;
+    D2s at = {0};
+    Ids holes = {0};
+    for (int k = 0; k < 4; k++) PUSH(&mem, at, (D2){{k == 0 || k == 3 ? -fabs(w) : fabs(w), k < 2 ? -h : h}});
+    double want = 8. * fabs(w) * h, got = 0.;
+    for (int y = -30; y <= 30; y++) for (int x = -30; x <= 30; x++) {
+        const double cx = x * step, cy = y * step;
+        if ((x + y) % 2 || fabs(cx) + r > fabs(w) - cell * 0.2 || fabs(cy) + r > h - cell * 0.2) continue;
+        PUSH(&mem, holes, (uint32_t)at.n);
+        for (int k = 0; k < 4; k++) { const double a = 6.283185307179586 * k / 4.; PUSH(&mem, at, (D2){{cx + r * cos(a), cy + r * sin(a)}}); }
+        want -= 4. * r * r;
+    }
+    const Tris t = mesh_polygon(&mem, at, holes);
+    for (size_t k = 0; k < t.n; k++) {
+        const D2 a = AT(at, AT(t, k).v[0]), b = AT(at, AT(t, k).v[1]), c = AT(at, AT(t, k).v[2]);
+        got += fabs((b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (c.c[0] - a.c[0]) * (b.c[1] - a.c[1]));
+    }
+    mem_close(&mem);
+    return fabs(got - want) <= want * 1e-6;
+}
 static int cut(unsigned n) {
+    for (unsigned i = 0; i < 200; i++) if (!rows(i)) return printf("grating %u: its triangles don't cover it as it is\n", i), 1;
     size_t tris = 0, none = 0;
     for (unsigned i = 0; i < n; i++) {
         uint32_t s = i * 2654435761u + 9;

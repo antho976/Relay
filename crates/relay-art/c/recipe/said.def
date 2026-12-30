@@ -4240,7 +4240,9 @@ STRUCT(RVehicleSpec, "Spec",
     F(uint32_t, tris, 0)
     F(RVehiclePainted, look, OUT)
     // The places rails go through (kinds "rails.."); of a vehicle none. No Rust has it.
-    F(D3s, way, ANY))
+    F(D3s, way, ANY)
+    // It moves and is looked into from all sides: it stays whole, however few triangles were asked for (f.vehicle()).
+    F(bool, whole, NEWER))
 
 // All of it that is on one bone and of one stuff.
 STRUCT(RVehiclePiece, "Piece",

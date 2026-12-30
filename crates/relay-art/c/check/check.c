@@ -795,12 +795,15 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     }
     ProbeSpots back = {0};
     EdgeMap e = {0};
+    // Cubes that touch along an edge, or glass ones beside a wall: large faces laid over them end where no face of the other does, and of the four that
+    // meet there two are left that look turned over. Each is laid by which side of a cube it is, so none is.
+    const size_t over = looked && recipe_is(recipe->look->kind, "voxel") ? 0 : r->flipped;
     const bool shared = r->crowded && !(recipe && recipe->stand) && !(whole_all && r->crowded * 200 < faces);
-    if (r->flipped || shared) {
+    if (over || shared) {
         e = edges_of(m, of, threads);
-        if (r->flipped) back = edges_at(m, of, &e, EDGE_FLIPPED);
+        if (over) back = edges_at(m, of, &e, EDGE_FLIPPED);
     }
-    if (r->flipped) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", r->flipped, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
+    if (over) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", over, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
     // The line round what is drawn faces inward, as it is meant to: of the rest it is asked.
     size_t turned = r->inside_out;
     Mesh inked = *of;

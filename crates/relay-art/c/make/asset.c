@@ -442,11 +442,22 @@ static Why looked_far(const Making *w, Mem *m, const MakeLooked *l, const Finish
 
 // ---- broken
 typedef struct { const Making *w; Mem *m; const Meshes *pieces; const V3s *middles; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
+/// Whether the one hull round it is solid where it is open and as large as a body: what an export refuses (check/check.c, "collision").
+static bool filled(const Finished *f, unsigned threads) {
+    if (f->collision.n != 1) return false;
+    const Report h = mesh_report(&f->collision.p[0], threads);
+    const V3 e = sub(h.hi, h.lo);
+    if (!(e.c[0] >= .7f && e.c[1] >= .7f && e.c[2] >= 1.8f)) return false;
+    const Report r = mesh_report(&f->mesh, threads);
+    return r.closed && h.volume > 0. && r.volume < .3 * h.volume;
+}
 static void piece_some(void *of, size_t from, size_t to) {
     Pieces *p = of;
     for (size_t i = from; i < to; i++) {
         const char *name = make_say(p->m, "%s_S%02zu", p->w->name, i);
         Finished f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &p->done, NULL, 0, p->w->t->hollows, p->w->threads);
+        // Nobody can say another collision for a piece: half a room gets some hulls, not one that shuts it.
+        if (filled(&f, p->w->threads)) { Done d = p->done; d.collide = COLLIDE_CONVEX; d.pieces = 8; f = finish_asset(p->w->m, name, &AT(*p->pieces, i), &d, NULL, 0, p->w->t->hollows, p->w->threads); }
         if (p->painted) untinted(p->w->m, &f.mesh);
         if (p->w->built) { AT(p->w->built->pieces, i) = (MakePiece){f.mesh, *p->mats, AT(*p->middles, i)}; continue; }
         Why why = NULL;

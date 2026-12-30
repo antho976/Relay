@@ -529,7 +529,7 @@ METHOD(do_groom, "groom", call_GROOM, 0,
 
 // ---- a vehicle whole: its parts, a bone for each that moves, points to hold on to, its paint and its clips (src/star_vehicle.rs)
 METHOD(do_vehicle, "vehicle", call_VEHICLE, 1,
-    RVehicleSpec v = {0}; call_vehicle(&b, &v); bool clips = flag(&b, "clips", !v.wrecked); Mem *m = store(s)->m;
+    RVehicleSpec v = {0}; call_vehicle(&b, &v); v.whole = true; bool clips = flag(&b, "clips", !v.wrecked); Mem *m = store(s)->m;
     if (BAD) return WRONG_;
     if (f->base || f->bones.n) STOP("vehicle() comes first: it makes the bones, and %t already has some", f->name);
     const Craft *rig = vehicle_built(m, &v); VehicleBones bones = vehicle_bones(rig); VehiclePoints points = vehicle_points(rig);

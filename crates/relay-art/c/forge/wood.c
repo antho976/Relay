@@ -119,9 +119,12 @@ static void torn(const Board *b, Loft *k, float from, float far, float way) {
     Tris tris = {0};
     for (size_t j = 0; j < o.nz; j++) for (size_t i = 0; i < o.ny; i++) {
         uint32_t v = (uint32_t)(j * wide + i), w = v + (uint32_t)wide;
-        PUSH(m, tris, (Tri){{v, v + 1, w + 1}}); PUSH(m, tris, (Tri){{v, w + 1, w}});
+        // All one way round, as they lie beside each other: at a corner that is rubbed off one of them leans back over the next, and turned by itself
+        // toward `up` it would be the one with its back to the others.
+        if (way > 0.f) { PUSH(m, tris, (Tri){{v, v + 1, w + 1}}); PUSH(m, tris, (Tri){{v, w + 1, w}}); }
+        else { PUSH(m, tris, (Tri){{v, w + 1, v + 1}}); PUSH(m, tris, (Tri){{v, w, w + 1}}); }
     }
-    loft_flat(k, pts, flat, tris, up, false);
+    loft_laid(k, pts, flat, tris, PLAIN);
     loft_whole(k);
     loft_cap(k, rings.p[0], neg(up), PLAIN);
     #undef END

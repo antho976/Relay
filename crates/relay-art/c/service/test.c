@@ -15,6 +15,8 @@
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
 //   test states 1        a thing in its states: what may stay on the whole one may stay on them; the manifest and a scene for Godot name them
 //   test twins 1         two things of a recipe whose files would have one name are refused by it, and nothing is written
+//   test mixed <folder> <k>  every fourth from the k-th on of recipes of features that met each other nowhere before and broke something (pairs/things.py): each is exported for both engines
+//                        by its own checks, twice; one that begins with `# refused: ` is refused in those words
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test covers <n>     a draft with a small tile painted, from the shelf and without one
 //   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
@@ -40,6 +42,10 @@
 // run: spoilt 1
 // run: states 1
 // run: twins 1
+// run: mixed ../tests/mixed 0
+// run: mixed ../tests/mixed 1
+// run: mixed ../tests/mixed 2
+// run: mixed ../tests/mixed 3
 // run: tiles 4
 // run: covers 2
 // run: marks 3
@@ -1353,6 +1359,33 @@ static void twins(void) {
     mem_close(&m);
     puts("twins: two things of one file's name are refused");
 }
+static void mixed(const char *folder, int share) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m; mem_open(&m);
+    const char *root = work_in(&m, dir); Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    static const char RULE[] = "[defaults]\nbudget = 2000000\nclose = false\ntexels = [1, 1000000]\n"; put(fmt3(&m, root, "art.toml"), RULE, sizeof RULE - 1);
+    struct dirent **all; const int n = scandir(folder, &all, NULL, alphasort); int had = 0;
+    if (n < 0) SAY("%s: no such folder\n", folder);
+    for (int i = 0; i < n; i++) {
+        const char *name = jot_fmt(&m, "%s", all[i]->d_name);
+        Bytes b = {0}; Wrong no; JsonWrong w; Text word = {0};
+        free(all[i]);
+        if (!jot_ends(jot_t(name), ".star") || i % 4 != share) continue;
+        if (!file_load(&m, fmt3(&m, folder, name), 1 << 20, &b, &no)) SAY("%s: %s\n", name, no.why);
+        put(fmt3(&m, root, name), b.p, b.n);
+        static const char HEAD[] = "# refused: ";
+        if (b.n > sizeof HEAD && !memcmp(b.p, HEAD, sizeof HEAD - 1)) { word.p = (const char *)b.p + sizeof HEAD - 1; while (word.p[word.n] != '\n') word.n++; }
+        for (int k = 0; k < 3; k++) {
+            const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"%s\",\"dir\":\"out%d_%d\"%s,\"root\":\"%s\"}", name, i, k % 2, k % 2 ? ",\"engine\":\"godot\"" : "", root)), &w), -1);
+            const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+            if (word.n ? !strstr(said, jot_fmt(&m, "%.*s", TREE_T(word))) : !jot_yes(jot_get(a, "ok"))) SAY("%s, %d: %s\n", name, k, said);
+        }
+        had++;
+    }
+    free(all);
+    service_close(v); walk(dir, true); mem_close(&m);
+    printf("mixed: %d recipes\n", had);
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1663,7 +1696,7 @@ int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
     if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
-    if (argc != 3) return 2;
+    if (argc != 3 && !(argc == 4 && !strcmp(argv[1], "mixed"))) return 2;
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);
     else if (!strcmp(argv[1], "more")) calls(atoi(argv[2]), 97);
     else if (!strcmp(argv[1], "side")) side(atoi(argv[2]));
@@ -1672,6 +1705,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
     else if (!strcmp(argv[1], "states")) states();
     else if (!strcmp(argv[1], "twins")) twins();
+    else if (!strcmp(argv[1], "mixed")) mixed(argv[2], argc > 3 ? atoi(argv[3]) : 0);
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));

@@ -93,7 +93,8 @@ void starship_whole(Craft *b);
 // ---- wreck.c
 bool wreck_of(Craft *b, const char *kind, uint64_t seed);
 Flags wreck_boxes(Mem *mem, const Mesh *m);                                 // the faces of pieces that have twelve triangles or fewer
-Mesh wreck_sound(Mem *mem, const Mesh *m);                                   // a torn mesh that was thinned, without the faces that turned over
+/// A torn mesh that was thinned, without the faces that turned over: of two the later, or the smaller.
+Mesh wreck_sound(Mem *mem, const Mesh *m, bool smaller);
 typedef struct { D3 at; double far; } Fire;
 typedef struct { const Fire *p; size_t n; } Fires;
 Fires wreck_burnt(const char *kind);          // where fire was, for the paint

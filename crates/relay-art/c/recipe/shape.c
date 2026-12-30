@@ -115,7 +115,9 @@ static bool kept(const RShape *s) { return recipe_uv(s) == UV_KEPT || s->is == S
 static bool all_kept(const RShapes *l) { for (size_t i = 0; i < l->n; i++) if (!kept(&l->p[i])) return false; return true; }
 static bool keeps(const ROp *o) {
     switch (o->is) {
-        case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FORGED: case OP_FASTEN: case OP_HAT: case OP_SADDLE: case OP_TIED: case OP_TAKEN: return true;
+        case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FASTEN: case OP_HAT: case OP_SADDLE: case OP_TIED: case OP_TAKEN: return true;
+        // Robots and insects are painted by themselves on a figure; the same as a thing is bare.
+        case OP_FORGED: return o->forged.what.is != FORGED_THING_ROBOT && o->forged.what.is != FORGED_THING_INSECT;
         case OP_COPIES: return all_kept(&o->copies.of);
         case OP_SCATTER: return all_kept(&o->scatter.of);
         case OP_STUDS: return kept(&o->studs.of);
@@ -124,9 +126,9 @@ static bool keeps(const ROp *o) {
         case OP_WRAP: return kept(&o->wrap.of);
         case OP_FIT: return kept(&o->fit.of);
         case OP_PIECES: return kept(&o->pieces.of);
-        case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_GROUND && o->grown.what.ground->fine);
+        case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_GROUND && o->grown.what.ground->fine) && !(o->grown.what.is == GROWN_KIND_CAVE && o->grown.part == 0);
         // All of a shoal wear one picture.
-        case OP_FISH: return o->fish.shoal != NULL && !(o->grown.what.is == GROWN_KIND_CAVE && o->grown.part == 0);
+        case OP_FISH: return o->fish.shoal != NULL;
         default: return false;
     }
 }

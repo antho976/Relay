@@ -227,11 +227,16 @@ static void a_sheet(Builder *b, const ShapeSheet *s) {
         }
     }
     // Caps, cut into triangles with their holes.
+    // All are cut the same way round. One with its points as good as in a line can't say which way that is: it goes by the others.
+    double way = 0.;
+    for (size_t f = 0; f < cap.tris.n; f++) way += turns(&cap, AT(cap.tris, f));
     for (int up = 0; up < 2; up++) {
         uint32_t ring = up ? (uint32_t)(prof.n - 1) * round : 0;
         for (size_t f = 0; f < cap.tris.n; f++) {
             Tri v = AT(cap.tris, f);
-            bool ccw = turns(&cap, v) > 0.;
+            const D2 p = AT(cap.flat, v.v[0]), q = AT(cap.flat, v.v[1]), r = AT(cap.flat, v.v[2]);
+            const double on = turns(&cap, v), wide = hypot(q.c[0] - p.c[0], q.c[1] - p.c[1]) * hypot(r.c[0] - p.c[0], r.c[1] - p.c[1]);
+            bool ccw = fabs(on) > wide * 1e-9 ? on > 0. : way > 0.;
             uint32_t w[3] = {ring + v.v[0], ring + v.v[1], ring + v.v[2]};
             if (ccw != (bool)up) { uint32_t x = w[1]; w[1] = w[2]; w[2] = x; }
             face(b, w, 3, NULL, false);
