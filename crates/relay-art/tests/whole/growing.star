@@ -37,3 +37,7 @@ if len(grown) != 4: fail("4 twigs asked, %d made" % len(grown))
 near("the first twig's foot", grown[0][0][:3], (0, 0, .5)); near("the last one's", grown[3][0][:3], (0, 0, 1.5))
 for t in grown:
     if not (.4 < path.length([p[:3] for p in t]) and path.length([p[:3] for p in t]) < .55): fail("a twig of .5 is %s long" % path.length([p[:3] for p in t]))
+# Rays at one solid and then another, by turns: each has its own answer, however often it was asked.
+low, high = solid.box((1, 1, 1)), solid.box((1, 1, 3))
+for i in range(3):
+    near("the low one's top", low.on((.1 * i, 0, 9)).point((0, 0, 0)), (.1 * i, 0, .5)); near("the high one's top", high.on((.1 * i, 0, 9)).point((0, 0, 0)), (.1 * i, 0, 1.5))

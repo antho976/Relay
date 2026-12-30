@@ -191,40 +191,47 @@ static bool tops(Star *s, const RShapes *of, GoodsTops *out) {
     return true;
 }
 
-typedef struct { D3 from, way; Xf *out; } Ray;
-static bool met_by(Star *s, const Mesh *of, void *to) {
-    const Ray *r = to;
-    Box3 box = {0};
-    if (!mesh_box(of, &box)) { star_fail(s, "on(): there is nothing of the solid"); return false; }
-    // The first that is met, by going through them all once: no tree is worth making for one ray.
-    Mem own;
-    mem_open(&own);
-    const Mesh cut = mesh_triangulate(&own, of), *m = &cut;
-    const D3 way = dmul(r->way, 1. / dlen(r->way));
+static bool asked_of(Star *s, const Mesh *m, void *to) {
+    CallAsked *a = to;
+    a->box = (Box3){0};
+    a->any = mesh_box(m, &a->box);
+    a->tris.n = 0;                              // the same room for the next solid
+    return tris_of(s, m, &a->tris);
+}
+static bool on(Star *s, const RShape *of, D3 from, D3 way_, Xf *put) {
+    CallAsked *a = STORE(s)->asked;
+    if (!a) a = STORE(s)->asked = NEW(STORE(s)->m, CallAsked, {0});
+    if (a->of != of) {
+        a->of = NULL;
+        if (!made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", asked_of, a)) return false;
+        a->of = of;
+    }
+    if (!a->any) { star_fail(s, "on(): there is nothing of the solid"); return false; }
+    // The first that is met, by going through them all once: no tree is worth making for a few rays.
+    const D3 way = dmul(way_, 1. / dlen(way_));
     double best = INFINITY;
     D3 out = {0};
-    for (size_t i = 0; i + 2 < m->corners.n; i += 3) {
-        const D3 a = wide(AT(m->at, AT(m->corners, i))), e = dsub(wide(AT(m->at, AT(m->corners, i + 1))), a), f = dsub(wide(AT(m->at, AT(m->corners, i + 2))), a), p = dcross(way, f), q = dsub(r->from, a), k = dcross(q, e), n = dcross(e, f);
+    for (size_t i = 0; i < a->tris.n; i++) {
+        const Tri3 *c = &a->tris.p[i];
+        const D3 o = wide(c->p[0]), e = dsub(wide(c->p[1]), o), f = dsub(wide(c->p[2]), o), p = dcross(way, f), q = dsub(from, o), k = dcross(q, e), n = dcross(e, f);
         const double det = ddot(e, p), u = ddot(q, p) / det, v = ddot(way, k) / det, t = ddot(f, k) / det;
         // On an edge between two one of them has it, whatever is lost in the last digit.
         if (fabs(det) > 1e-12 * dlen(n) && u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t >= 0. && t < best) { best = t; out = n; }
     }
-    mem_close(&own);
     if (!(best < INFINITY)) {
-        const V3 lo = box.lo, hi = box.hi;
+        const V3 lo = a->box.lo, hi = a->box.hi;
         char said[400];
-        snprintf(said, sizeof said, "on(): nothing of it lies that way from (%g, %g, %g): it goes from (%.4g, %.4g, %.4g) to (%.4g, %.4g, %.4g)", r->from.c[0], r->from.c[1], r->from.c[2], (double)lo.c[0], (double)lo.c[1], (double)lo.c[2], (double)hi.c[0], (double)hi.c[1], (double)hi.c[2]);
+        snprintf(said, sizeof said, "on(): nothing of it lies that way from (%g, %g, %g): it goes from (%.4g, %.4g, %.4g) to (%.4g, %.4g, %.4g)", from.c[0], from.c[1], from.c[2], (double)lo.c[0], (double)lo.c[1], (double)lo.c[2], (double)hi.c[0], (double)hi.c[1], (double)hi.c[2]);
         star_fail(s, "%s", said);
         return false;
     }
-    const D3 at = dadd(r->from, dmul(way, best)), z = dmul(out, 1. / dlen(out)), up = fabs(z.c[2]) > .999 ? d3(0., 1., 0.) : d3(0., 0., 1.);
+    const D3 at = dadd(from, dmul(way, best)), z = dmul(out, 1. / dlen(out)), up = fabs(z.c[2]) > .999 ? d3(0., 1., 0.) : d3(0., 0., 1.);
     D3 x = dcross(up, z);
     x = dmul(x, 1. / dlen(x));
     const D3 y = dcross(z, x);
-    for (int k = 0; k < 3; k++) { r->out->m[k][0] = x.c[k]; r->out->m[k][1] = y.c[k]; r->out->m[k][2] = z.c[k]; r->out->m[k][3] = at.c[k]; }
+    for (int k = 0; k < 3; k++) { put->m[k][0] = x.c[k]; put->m[k][1] = y.c[k]; put->m[k][2] = z.c[k]; put->m[k][3] = at.c[k]; }
     return true;
 }
-static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
 
 static MatsLook look_of(const CallLook *l) {
     return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,

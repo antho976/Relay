@@ -406,11 +406,12 @@ Val call_on_bounds(CALL_ARGS) {
 Val call_on_on(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "on", 1, "at", "way");
-    D3 from = vec3(s, got(&b, "at"), "on() `at`"), way = three(&b, "way", d3(0., 0., -1.)); RShape o = me(self); Xf at;
+    D3 from = vec3(s, got(&b, "at"), "on() `at`"), way = three(&b, "way", d3(0., 0., -1.)); Xf at;
     if (!BAD && !(dlen(way) > 1e-12)) star_fail(s, "on() `way` is the direction to look in, such as (0, 1, 0), not (0, 0, 0)");
     if (BAD) return WRONG_;
     if (!store(s)->help->on) return call_later(s, "solid.on");
-    return store(s)->help->on(s, &o, from, way, &at) ? star_host(s, &call_XF, NEW(Xf, at)) : WRONG_;
+    // The one it is, not a copy: what was made of it is known again by its place.
+    return store(s)->help->on(s, self.host->of, from, way, &at) ? star_host(s, &call_XF, NEW(Xf, at)) : WRONG_;
 }
 
 // ---- solid.*
