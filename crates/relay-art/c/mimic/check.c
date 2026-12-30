@@ -19,7 +19,7 @@ static bool thin(const char *name) { return mimic_word(name, "lash") || mimic_wo
 static bool teeth_is(const char *name) { return mimic_word(name, "teeth") || mimic_word(name, "tooth") || mimic_word(name, "fang") || mimic_word(name, "tusk"); }
 
 /// What of the skin has a tooth right before it, seen from its outside: how far.
-static float before(const Bvh *teeth, V3 p, V3 n, float size) { Hit t; return bvh_ray(teeth, add(p, mul(n, 1e-5f * size)), n, 0.05f * size, &t) ? t.t : 0.f; }
+static float before(const Bvh *teeth, const Bvh *skin, V3 p, V3 n, float size) { Hit t; const V3 o = add(p, mul(n, 1e-4f * size)); return bvh_ray(teeth, o, n, 0.05f * size, &t) && !bvh_meets(skin, o, n, t.t) ? t.t : 0.f; }
 static V3s outward(Mem *m, V3s at, Tris t) {
     V3s o = {0}; SIZED(m, o, at.n); FILL(o, mimic_none());
     for (size_t i = 0; i < t.n; i++) { const V3 a = AT(at, t.p[i].v[0]), n = cross(sub(AT(at, t.p[i].v[1]), a), sub(AT(at, t.p[i].v[2]), a)); for (int k = 0; k < 3; k++) o.p[t.p[i].v[k]] = add(o.p[t.p[i].v[k]], n); }
@@ -34,22 +34,25 @@ static void eye_looks(Mem *m, const Judge *j, int side, V3s at, bool shuts, Mimi
         // The very corner, where the wet of an eye lies, is let be.
         if (many * 40 > l->open) { o->bare = (float)many * l->each; o->bare_at = add(e->mid, mul(unit(sum), e->r)); }
     }
-    size_t many = 0; float deep = 0.f; V3 where = mimic_none();
+    size_t many = 0; float deep = 0.f; V3 where = mimic_none(); Bvh skin = {0};
     for (size_t i = 0; i < l->near.n; i++) {
         const uint32_t v = l->near.p[i]; const V3 a = sub(j->f->mesh.at.p[v], e->mid), b = sub(at.p[v], e->mid); const float was = len(a), is = len(b);
         if (!(is > 1e-9f) || dot(b, e->ahead) < 0.3f * is || was < mimic_round(e, mul(a, 1.f / was)) - 0.01f * e->r) continue;
         const float in = mimic_round(e, mul(b, 1.f / is)) - is;
-        if (in > 0.03f * e->r) { many++; if (in > deep) { deep = in; where = at.p[v]; } }
+        if (in <= 0.03f * e->r) continue;
+        // In a fold nobody sees it: it is one where the ball comes out there.
+        if (!skin.nodes.n) skin = bvh_new(m, laid(m, at, l->cover), 1);
+        if (mimic_seen(e, &skin, mul(b, 1.f / is))) { many++; if (in > deep) { deep = in; where = at.p[v]; } }
     }
     if (many >= 3 && deep > o->sunk) { o->sunk = deep; o->sunk_at = where; }
 }
 static void mouth_looks(Mem *m, const Judge *j, V3s at, MimicLook *o) {
     if (!j->teeth.n || !j->lips.n) return;
-    const Bvh teeth = bvh_new(m, laid(m, at, j->teeth), 1); const V3s up = outward(m, at, j->skin); size_t many = 0;
+    const Bvh teeth = bvh_new(m, laid(m, at, j->teeth), 1), skin = bvh_new(m, laid(m, at, j->skin), 1); const V3s up = outward(m, at, j->skin); size_t many = 0;
     for (size_t i = 0; i < j->lips.n; i++) {
         const uint32_t v = j->lips.p[i]; const float l = len(up.p[v]);
         if (AT(j->behind, i) || !(l > 0.f) || up.p[v].c[1] > -0.35f * l) continue;
-        const float d = before(&teeth, at.p[v], mul(up.p[v], 1.f / l), j->size);
+        const float d = before(&teeth, &skin, at.p[v], mul(up.p[v], 1.f / l), j->size);
         if (d > 0.004f * j->size) { many++; if (d > o->through) { o->through = d; o->through_at = at.p[v]; } }
     }
     if (many < 3) o->through = 0.f;
@@ -111,9 +114,9 @@ MimicLooks mimic_looks(Mem *to, const Figure *f, unsigned threads) {
             PUSH(m, j.skin, ((Tri){{v[0], v[1], v[2]}}));
             for (int c = 0; c < 3; c++) if (!on.p[v[c]]) { on.p[v[c]] = 1; PUSH(m, j.lips, v[c]); }
         }
-        const Bvh teeth = bvh_new(m, laid(m, g->at, j.teeth), threads); const V3s up = outward(m, g->at, j.skin);
+        const Bvh teeth = bvh_new(m, laid(m, g->at, j.teeth), threads), skin = bvh_new(m, laid(m, g->at, j.skin), threads); const V3s up = outward(m, g->at, j.skin);
         // What has teeth before it as it stands is made so: a tusk, the back of a lip.
-        for (size_t i = 0; i < j.lips.n; i++) { const V3 u = up.p[j.lips.p[i]]; const float l = len(u); PUSH(m, j.behind, l > 0.f && before(&teeth, g->at.p[j.lips.p[i]], mul(u, 1.f / l), j.size) > 0.f); }
+        for (size_t i = 0; i < j.lips.n; i++) { const V3 u = up.p[j.lips.p[i]]; const float l = len(u); PUSH(m, j.behind, l > 0.f && before(&teeth, &skin, g->at.p[j.lips.p[i]], mul(u, 1.f / l), j.size) > 0.f); }
     }
     #undef NAME
     j.out = said; j.of = of;

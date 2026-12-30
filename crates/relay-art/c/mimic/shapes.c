@@ -5,7 +5,7 @@
 #define DEG 0.017453292f
 enum { ACROSS = 25, ARCH_A = 145, ARCH_Z = 40 };
 /// What one of its points is on the usual face. tri: UINT32_MAX for none.
-typedef struct { uint32_t tri, weld; V3 q, n; float by[3], own; bool right, above; } Lies;
+typedef struct { uint32_t tri, weld; V3 q, n, as[3]; float by[3], own; bool right, above; } Lies;       // as: how a step along x, y and z of the usual face goes here
 LIST(Lies, Lieses);
 typedef struct { uint32_t v; float across, up, far, clear, wide, off, side; bool over; } Lid;  // clear: how far off the ball it is; wide: how much of a lid's it is; off: how far from the lid's edge along the skin, in the ball's size
 LIST(Lid, Lids);
@@ -50,7 +50,10 @@ static void lies_on(Mem *m, Work *w) {
                 const Tri t = AT(all[which], at.tri); const Carried c = skull_shares(at.at, t, s->base.on); float own = 0.f;
                 l.tri = w->tris.n > UINT32_MAX - 1 ? UINT32_MAX : (uint32_t)w->tris.n; PUSH(m, w->tris, t);
                 for (int i = 0; i < 3; i++) { l.by[i] = c.by.c[i]; own += c.by.c[i] * AT(s->own, t.v[i]); }
-                l.q = v3(l.right ? -at.at.c[0] : at.at.c[0], at.at.c[1], at.at.c[2]); l.n = AT(up, v); l.own = mimic_01(own) * (1.f - mimic_soft((at.d - 1.2f) / 3.f));
+                l.q = v3(l.right ? -at.at.c[0] : at.at.c[0], at.at.c[1], at.at.c[2]); l.n = AT(up, v);
+                // Over a wide step: how far a jaw goes is not to hang on what lies right beside.
+                for (int i = 0; i < 3; i++) { V3 e = mimic_none(); e.c[i] = 1.5f; l.as[i] = mul(sub(mimic_warped(&w->fit->here, add(l.q, e)), mimic_warped(&w->fit->here, sub(l.q, e))), 1.f / 3.f); }
+                l.own = mimic_01(own) * (1.f - mimic_soft((at.d - 1.2f) / 3.f));
             }
         }
         w->lies.p[v] = l;
@@ -183,6 +186,13 @@ static float lids_open(Mem *m, const Work *w, V3s by, int side, float gap[ACROSS
         for (float u = low - 0.05f; u < high + 0.05f; u += step) { if (mimic_bare(e, &skin, mimic_way(e, x, u), &deep) || mimic_seen(e, &skin, mimic_way(e, x, u))) { run += step; gap[i] = mostf(gap[i], run); } else run = 0.f; }
         worst = mostf(worst, gap[i]);
     }
+    // Past the corners too: there one sees in from beside.
+    for (int s = 0; s < 2; s++) for (int i = 1; i <= 4; i++) {
+        const float x = s ? e->to + 0.06f * (float)i : e->from - 0.06f * (float)i, step = 1.2f * DEG; float low, high, run = 0.f, deep; const int at = s ? ACROSS - 1 : 0;
+        mimic_rims(e, x, &low, &high);
+        for (float u = low - 0.3f; u < high + 0.3f; u += step) { if (!mimic_bare(e, &skin, mimic_way(e, x, u), &deep) && mimic_seen(e, &skin, mimic_way(e, x, u))) { run += step; gap[at] = mostf(gap[at], run); } else run = 0.f; }
+        worst = mostf(worst, gap[at]);
+    }
     return worst;
 }
 
@@ -214,8 +224,9 @@ static float arch_at(const Arch *a, float angle, float z) {
     return o;
 }
 /// Lips stay in front of the teeth of either jaw, wherever that is now.
-static void lips_clear(const Work *w, V3s by, float jaw, V3 aside) {
-    const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const float thick = 0.035f * k->wide;
+static void lips_clear(Mem *m, const Work *w, V3s by, float jaw, V3 aside) {
+    const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const float thick = 0.035f * k->wide; V3s push = {0}, sum = {0}; bool any = false;
+    SIZED(m, push, by.n); SIZED(m, sum, by.n); FILL(push, mimic_none());
     for (size_t v = 0; v < g->at.n; v++) for (int i = 0; i < 2; i++) {
         if (!(w->arched.p[v] & (1 << i))) continue;
         V3 p = add(g->at.p[v], by.p[v]); float far;
@@ -224,8 +235,16 @@ static void lips_clear(const Work *w, V3s by, float jaw, V3 aside) {
         if (out == thick || far >= out || far < out - 0.9f * k->wide) continue;
         p.c[0] = k->axis.c[0] + out * sinf(a); p.c[1] = k->axis.c[1] - out * cosf(a);
         if (i) p = add(swung(h, p, jaw), aside);
-        by.p[v] = sub(p, g->at.p[v]);
+        const V3 d = sub(p, add(g->at.p[v], by.p[v]));
+        by.p[v] = add(by.p[v], d); push.p[v] = add(push.p[v], d); any = true;
     }
+    // What lies beside goes along, or each tooth shows through as a bump.
+    for (int times = 0; any && times < 6 * w->soft; times++) {
+        FILL(sum, mimic_none());
+        for (size_t i = 0; i < w->beside.n; i++) { const Beside e = w->beside.p[i]; sum.p[e.a] = add(sum.p[e.a], push.p[e.b]); sum.p[e.b] = add(sum.p[e.b], push.p[e.a]); }
+        for (size_t v = 0; v < by.n; v++) if (w->many.p[v] > 0.f) { const V3 a = mul(sum.p[v], 0.98f / w->many.p[v]); if (dot(a, a) > dot(push.p[v], push.p[v])) { by.p[v] = add(by.p[v], sub(a, push.p[v])); push.p[v] = a; } }
+    }
+    for (size_t v = 0; any && v < by.n; v++) if (w->lies.p[v].weld != v && w->is.p[v] == IS_SKIN) by.p[v] = AT(by, w->lies.p[v].weld);
 }
 static void lips_on(Mem *m, Work *w) {
     const MimicHead *h = w->h; const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; Flags at = {0};
@@ -309,17 +328,20 @@ static void one(Mem *m, const Work *w, int shape, V3s by) {
     FILL(by, mimic_none());
     if (how == 0.f) return;
     if (shape < SPEAK_RECORDED && strcmp(name, "tongueOut") && !blinks) {
-        const V3s left = speak_scanned(m, &w->lore->scan, shape), right = speak_scanned(m, &w->lore->scan, speak_twin(shape));
+        const V3s left = speak_scanned(m, &w->lore->scan, shape), right = speak_scanned(m, &w->lore->scan, speak_twin(shape)), open = closes ? speak_scanned(m, &w->lore->scan, speak_shape("jawOpen")) : (V3s){0};
+        // Lips that close are those of a jaw that is open: both are laid on together, and what the jaw did taken off.
+        const float turns = closes ? SPEAK_JAW * much(w, speak_shape("jawOpen")) : jaw;
         for (size_t v = 0; v < g->at.n; v++) {
             const Lies *l = &w->lies.p[v];
             if (l->tri == UINT32_MAX || l->weld != v || l->own <= 0.f) continue;
             V3 d = went(w, l, left.p, right.p); float turn = 0.f;
-            if (opens) { const V3 r = sub(quat_turn(turn_of(SPEAK_JAW), sub(l->q, v3(0.f, BUST_HINGE.c[1], BUST_HINGE.c[2]))), sub(l->q, v3(0.f, BUST_HINGE.c[1], BUST_HINGE.c[2]))); turn = mimic_01(dot(d, r) / mostf(dot(r, r), 1e-6f)); d = sub(d, mul(r, turn)); }
+            if (closes) d = add(d, went(w, l, open.p, open.p));
+            if (opens || closes) { const V3 r = sub(quat_turn(turn_of(SPEAK_JAW), sub(l->q, v3(0.f, BUST_HINGE.c[1], BUST_HINGE.c[2]))), sub(l->q, v3(0.f, BUST_HINGE.c[1], BUST_HINGE.c[2]))); turn = mimic_01(dot(d, r) / mostf(dot(r, r), 1e-6f)); d = sub(d, mul(r, turn)); }
             if (w->fine && !opens) d = add(d, mul(l->n, speak_fold(shape, l->q, l->n, w->fold)));
             V3 o = mimic_none();
-            if (!nothing(d)) o = sub(mimic_warped(&w->fit->here, add(l->q, d)), mimic_warped(&w->fit->here, l->q));
-            if (turn > 0.f) o = add(o, mul(sub(swung(h, g->at.p[v], jaw), g->at.p[v]), turn / how));
-            by.p[v] = mul(o, l->own * how);
+            if (!nothing(d)) o = add(add(mul(l->as[0], d.c[0]), mul(l->as[1], d.c[1])), mul(l->as[2], d.c[2]));
+            if (turn > 0.f) o = add(o, mul(sub(swung(h, g->at.p[v], turns), g->at.p[v]), turn / (opens ? how : 1.f)));
+            by.p[v] = mul(o, l->own * (closes ? 1.f : how));
         }
         soften(m, w, by);
         for (size_t v = 0; v < g->at.n; v++) if (w->lies.p[v].weld != v && w->is.p[v] == IS_SKIN) by.p[v] = AT(by, w->lies.p[v].weld);
@@ -340,13 +362,13 @@ static void one(Mem *m, const Work *w, int shape, V3s by) {
     }
     // ---- lips
     const V3 aside = mul(speak_aside(shape, how), h->cm);
-    if (closes && how > 0.f) {
+    if (closes) {
         V3s both = {0}; SIZED(m, both, by.n);
-        for (size_t v = 0; v < by.n; v++) both.p[v] = add(by.p[v], w->open.p[v]);
-        if (how >= 0.999f) lips_meet(w, both);
-        lips_clear(w, both, SPEAK_JAW * much(w, speak_shape("jawOpen")), mimic_none());
-        for (size_t v = 0; v < by.n; v++) by.p[v] = sub(both.p[v], w->open.p[v]);
-    } else lips_clear(w, by, jaw, aside);
+        for (size_t v = 0; v < by.n; v++) both.p[v] = w->is.p[v] == IS_SKIN ? by.p[v] : w->open.p[v];
+        lips_meet(w, both);
+        lips_clear(m, w, both, SPEAK_JAW * much(w, speak_shape("jawOpen")), mimic_none());
+        for (size_t v = 0; v < by.n; v++) by.p[v] = mul(sub(both.p[v], w->open.p[v]), how);
+    } else lips_clear(m, w, by, jaw, aside);
     // ---- what goes with them
     for (size_t v = 0; v < h->root.n; v++) if (h->root.p[v] != UINT32_MAX && w->is.p[v] == IS_BAG) {
         const uint32_t r = h->root.p[v]; const float deep = h->deep.p[v], t = mimic_soft(deep / 0.75f); V3 d = mimic_none();
@@ -355,7 +377,7 @@ static void one(Mem *m, const Work *w, int shape, V3s by) {
         if (jaw != 0.f && !AT(w->lies, r).above) d = mul(lerp(AT(by, r), sub(swung(h, g->at.p[v], jaw), g->at.p[v]), mid), 1.f - 0.75f * deep * deep);
         by.p[v] = add(mul(AT(by, r), 1.f - t), mul(d, t));
         // Close behind the cheek it goes with that, or it comes out of it.
-        if (w->on.p[v] != UINT32_MAX) by.p[v] = lerp(by.p[v], lain(w, by, v), w->cling.p[v] * mimic_soft((side - 0.5f) / 0.35f));
+        if (w->on.p[v] != UINT32_MAX) by.p[v] = lerp(by.p[v], lain(w, by, v), w->cling.p[v]);
     }
     inside_goes(w, by, shape, jaw, how);
     for (size_t v = 0; v < w->on.n; v++) if (w->on.p[v] != UINT32_MAX && w->is.p[v] == IS_ON) by.p[v] = lain(w, by, v);

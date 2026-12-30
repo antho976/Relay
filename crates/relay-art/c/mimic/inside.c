@@ -167,7 +167,9 @@ void mimic_inside(Mem *m, MimicHead *h, const HeadLore *lore) {
     const float z = mimic_line(k, 0.f, &reach); const Ids up = s->base.line[0], low = s->base.line[1]; const V3 a = AT(s->base.on, AT(up, 0)), b = AT(s->base.on, AT(low, 0)), c = AT(s->base.on, AT(up, up.n - 1));
     h->at_usual = mul(add(a, b), 0.5f); h->at_here = v3(k->axis.c[0], k->axis.c[1] - reach, z); h->cm = k->wide / c.c[0];
     float corner; (void)mimic_line(k, k->to, &corner);
-    h->squeeze = withinf((k->axis.c[1] - corner * cosf(k->to) - h->at_here.c[1]) / (h->cm * (c.c[1] - h->at_usual.c[1])), 0.5f, 1.5f);
+    h->squeeze = withinf((k->axis.c[1] - corner * cosf(k->to) - h->at_here.c[1]) / (h->cm * (c.c[1] - h->at_usual.c[1])), 0.5f, 1.15f);
+    // And its last tooth no nearer to where the jaw turns.
+    h->squeeze = leastf(h->squeeze, mostf((h->hinge.c[1] - h->at_here.c[1]) / (h->cm * (BUST_HINGE.c[1] - h->at_usual.c[1])), 0.4f));
     if (h->ask->teeth && !(has && tongue)) teeth(m, h, lore, has, tongue);
     // How wide the teeth are: walls go round them, and no farther out than they have to.
     const Ids what = mimic_is(h); float arch = 0.f;

@@ -36,7 +36,7 @@ typedef struct { const Bvh *skin; float mid, eye, wide, corner, high; V3 eyes, l
 enum { MARKS = 17 };
 typedef struct { V3 at[MARKS]; bool has[MARKS]; } Marks;
 static bool ahead_of(const Face *f, float x, float z, V3 *out) {
-    const float s = x < 0.f ? -1.f : 1.f; x = fabsf(x); if (f->half) x = mostf(x, 0.003f * f->high);
+    const float s = x < 0.f ? -1.f : 1.f; x = mostf(fabsf(x), 0.003f * f->high);         // beside the very middle, where one ray may go in between two faces
     const V3 o = v3(f->mid + (f->half ? x : s * x), f->eyes.c[1] - 8.f * f->high, z); Hit h;
     if (!bvh_ray(f->skin, o, v3(0.f, 1.f, 0.f), 16.f * f->high, &h)) return false;
     *out = v3(f->mid + s * x, o.c[1] + h.t, z);

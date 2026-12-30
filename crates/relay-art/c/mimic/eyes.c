@@ -140,7 +140,11 @@ bool mimic_lids(MimicEye *e, const Bvh *skin) {
         e->low[k] = low; e->high[k] = high;
         lost |= fabsf(low) >= EDGE - 2.f * DEG || fabsf(high) >= EDGE - 2.f * DEG;
     }
-    // A rim is jagged where the skin is: a lid is where most of it is.
+    // A corner that runs out into a slit says nothing of where the lids are there: they come together evenly over the last of the way.
+    for (int s = 0; s < 2; s++) {
+        enum { LAST = 5 }; const int in = s ? MIMIC_COLS - 1 - LAST : LAST, d = s ? 1 : -1; const float mid_ = 0.5f * (e->low[in] + e->high[in]);
+        for (int i = 1; i <= LAST; i++) { const float t = 1.f - (float)i / (float)LAST; const int k = in + d * i; e->low[k] = leastf(e->low[k], mid_ + (e->low[in] - mid_) * t); e->high[k] = mostf(e->high[k], mid_ + (e->high[in] - mid_) * t); }
+    }
     e->lids = !lost && e->from > -88.f * DEG && e->to < 88.f * DEG;
     return true;
 }
