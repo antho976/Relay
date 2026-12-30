@@ -80,7 +80,7 @@ def hat_(o):
 kind("hat", hat_, (.36, .40, .15), [("crown", .50, .1, 1), ("dome", .35, 0, 1), ("curl", 0., 0, 1), ("point", 0, 0, 1)], .004, takes=[], fit=lambda u, w: tuple([v * w[0] / (u[0] * .5) for v in u]), words=[])
 def helmet_(o):
     # A shell to the neck, open below; face: how much is cut away before it; ridge: how high it stands along the middle; flare: how far it goes out at the neck.
-    w, d, h, t = o.w, o.d, o.h, o.wall; ax, ay = w / 2, d / 2; fl = o.flare * .22; top = mix(1.9, 1.25, o.point)
+    w, d, h, t = o.w, o.d, o.h, o.wall; ax, ay = w / 2, d / 2; fl = o.flare * .22; top = mix(2.4, 1.25, o.point)
     if t * 3 > min(w, d): return "its shell is %g thick, more than fits in %g by %g" % (t, w, d)
     def f_(u):
         q = clamp((u - .36) / .64, 0, 1); a = pow(max(1 - pow(q, top), 0), 1 / 1.9); return a * (1 - fl) * mix(1, .93, clamp((.36 - u) / .36, 0, 1)) + fl * pow(clamp((.30 - u) / .30, 0, 1), 1.6)
