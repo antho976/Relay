@@ -265,10 +265,13 @@ Why edit_split(Edit *w) {
     SIZED(w->own, first, n.e.n);
     FILL(first, NONE);
     const size_t faces = e->f.n;
+    // By the faces: an edge that three have names two of them only.
+    Flags cut = {0};
+    SIZED(w->own, cut, n.e.n);
+    FILL(cut, 0);
+    for (uint32_t f = 0; f < faces; f++) if (p.on.p[f]) for (uint32_t k = 0; k < AT(e->f, f).n; k++) AT(cut, AT(n.edge, AT(e->f, f).from + k)) = 1;
     for (uint32_t i = 0; i < n.e.n; i++) {
-        bool on = false;
-        for (int k = 0; k < 2; k++) { const uint32_t f = edit_face_at(&n, &n.e.p[i], k); on |= f != NONE && p.on.p[f]; }
-        if (!on) continue;
+        if (!cut.p[i]) continue;
         float crease;
         const uint32_t label = edit_marked(e, &n, i, &crease), a = n.e.p[i].a, b = n.e.p[i].b;
         AT(first, i) = (uint32_t)e->at.n;

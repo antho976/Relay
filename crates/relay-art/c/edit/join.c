@@ -379,5 +379,34 @@ Why edit_weld(Edit *w) {
     #undef PART
     if (!many) return edit_why(w->m, "no two of its points are within %g of each other", near);
     moved_into(w, &to);
+    // Two faces that now lie back to back on the same points were a wall between two rooms of one body: both go.
+    Flags met = {0};
+    SIZED(w->own, met, e->at.n);
+    FILL(met, 0);
+    for (uint32_t v = 0; v < to.n; v++) if (AT(to, v) != v) AT(met, AT(to, v)) = 1;
+    Keyeds sums = {0};
+    for (uint32_t f = 0; f < e->f.n; f++) {
+        const EditFace x = e->f.p[f];
+        uint64_t sum = x.n;
+        bool any = false;
+        for (uint32_t k = 0; k < x.n; k++) { const uint32_t v = AT(e->c, x.from + k); any |= AT(met, v); sum += (v + 1ull) * 0x9e3779b97f4a7c15ull ^ (v + 1ull) << 29; }
+        if (any && x.n > 2) PUSH(w->own, sums, (Keyed){sum, f});
+    }
+    spare.n = 0;
+    sort_keyed(w->own, &sums, &spare, 1);
+    Flags gone = {0};
+    SIZED(w->own, gone, e->f.n);
+    FILL(gone, 0);
+    for (size_t i = 0; i < sums.n; i++) for (size_t j = i + 1; j < sums.n && sums.p[j].key == sums.p[i].key; j++) {
+        const uint32_t f = sums.p[i].v, g = sums.p[j].v;
+        const EditFace a = AT(e->f, f), b = AT(e->f, g);
+        if (AT(gone, f) || AT(gone, g) || a.n != b.n) continue;
+        uint32_t s = 0;
+        while (s < b.n && AT(e->c, b.from + s) != AT(e->c, a.from)) s++;
+        bool same = s < b.n;
+        for (uint32_t k = 1; k < a.n && same; k++) same = AT(e->c, a.from + k) == AT(e->c, b.from + (s + b.n - k) % b.n);
+        if (same) AT(gone, f) = AT(gone, g) = 1;
+    }
+    for (uint32_t f = 0; f < gone.n; f++) if (gone.p[f]) edit_reface(w, f, NULL, 0);
     return NULL;
 }

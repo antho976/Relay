@@ -30,6 +30,9 @@
 // run: shown ../tests/c_recipe/refused.txt
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
+// run: all ../tests/c_recipe/edit.txt
+// run: refused ../tests/c_recipe/edit_refused.txt
+// run: spoil ../tests/c_recipe/edit.txt 1500
 // run: spoil ../tests/c_recipe/rolling.txt 2000
 // run: spoil ../tests/c_recipe/calls.txt 6000
 // run: spoil ../tests/c_recipe/figure.txt 3000
@@ -216,7 +219,7 @@ static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &byte
 static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
 static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
-        {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
+        {"x.", "x = xf()\n"}, {"e.", "e = s.edit()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
         {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
         {"a.stages", "a.done()\n"},
         // What a body is made by comes first on a figure.
@@ -248,7 +251,7 @@ static int shown(void) {
         const bool kind = i >= call_N_SPACES; const CallNames *of = kind ? &call_KINDS[i - call_N_SPACES] : &call_SPACES[i]; bool skip = false;
         for (size_t k = 0; k < COUNT(NONE); k++) skip |= !strcmp(NONE[k], of->name);
         for (size_t k = 0; k < of->n && !skip; k++) {
-            const char *who = !kind ? of->name : !strcmp(of->name, "Asset") ? "a" : !strcmp(of->name, "Figure") ? "f" : !strcmp(of->name, "Sim") ? "m" : !strcmp(of->name, "clip") ? "c" : "s"; char call[96]; Mem m; CallWrong wrong = {0}; Text why;
+            const char *who = !kind ? of->name : !strcmp(of->name, "Asset") ? "a" : !strcmp(of->name, "Figure") ? "f" : !strcmp(of->name, "Sim") ? "m" : !strcmp(of->name, "clip") ? "c" : !strcmp(of->name, "edit") ? "e" : "s"; char call[96]; Mem m; CallWrong wrong = {0}; Text why;
             snprintf(call, sizeof call, "%s.%s", who, of->of[k]);
             if (!strcmp(call, "s.frill") || !strcmp(call, "s.row")) continue;                      // of cloth
             mem_open(&m);

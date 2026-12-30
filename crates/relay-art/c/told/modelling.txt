@@ -23,6 +23,7 @@ Parts, up from z = 0. solid.bolt(r, l, head="hex", thread, pitch)  or square rou
     round it, as one letter is; wide=.11: runes' strokes; tube=.012: neon along its outlines
 Faces. s.inset(by, deep, side="all") s.extrude(by, side="top", inset)  side: top bottom front back x -x sides all, or a direction
   s.greeble(size, high, side, inset, share=.85, seed)  only the parts  within=[corner, corner]
+  single faces, edges, points by place and name: s.edit(), art_spec("edit")
   s.grooves(every | at=[..], axis="z", w=.004, deep)
 Form. a.blend(b, r=.05, fine)  melted together, edges kept elsewhere  s.offset(by, fine)  fine: metres a cell; tris=
   s.follow(path, axis="x", fit, up)  bent along it, fit=True: as long as it  s.wrap(on, offset=0, way=(0, 0, -1))  laid on another's skin

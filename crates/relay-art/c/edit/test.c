@@ -209,6 +209,42 @@ static void known(void) {
     e = opened(&m, &notched);
     done(&m, &e, "notched, set in", (EditStep){.is = EDIT_INSET, .what = OF("top"), .by = .08, .deep = .05, .each = true});
     is(&m, &e, "notched, set in", 0, 0.);
+    // Two put side by side and welded are one, without the wall between them.
+    e = opened(&m, &box);
+    const Shape beside = {.is = SHAPE_MOVED, .of = &box, .moved = xf_move(d3(1., 0., 0.))};
+    const EditMesh next = opened(&m, &beside);
+    done(&m, &e, "add beside", (EditStep){.is = EDIT_ADD, .with = &next, .name = "more"});
+    done(&m, &e, "weld", (EditStep){.is = EDIT_WELD, .what = OF("points"), .by = .001});
+    is(&m, &e, "two welded", 10, 2.);
+    // A bore's rim is one loop however the face round it is parted, and is cut off whole; the corners beside it round without a point left over.
+    const Shape drill = {.is = SHAPE_LATHE, .lathe = {.prof = {(D2[]){{{0., -1.}}, {{.2, -1.}}, {{.2, 1.}}, {{0., 1.}}}, 4, 4}, .seg = 24}}, bored = {.is = SHAPE_MIX, .of = &box, .mix = {MIX_CUT, {(Shape *)(uintptr_t)&drill, 1, 1}}};
+    e = opened(&m, &bored);
+    done(&m, &e, "rim", (EditStep){.is = EDIT_PICK, .what = {.of = WORDS("sharp"), .near = {(D3[]){{{.2, 0., .5}}}, 1, 1}, .loop = true}, .name = "rim"});
+    MANY("rim", EDGES, 24);
+    const double hole = 12. * .04 * sin(PI64 / 12.);
+    is(&m, &e, "bored", 0, 1. - hole);
+    done(&m, &e, "bevel of a rim", (EditStep){.is = EDIT_BEVEL, .what = OF("rim"), .by = .05, .n = 1});
+    is(&m, &e, "bevel of a rim", 0, 0.);
+    done(&m, &e, "corners", (EditStep){.is = EDIT_BEVEL, .what = {.of = WORDS("sharp"), .runs = true, .along = {{0., 0., 1.}}, .boxed = true, .lo = {{-9., -9., -9.}}, .hi = {{9., 9., 9.}}}, .by = .1, .n = 4});
+    is(&m, &e, "corners", 0, 0.);
+    {
+        const Mesh seen = edit_closed(&m, &e);
+        Box3 b;
+        if (!mesh_box(&seen, &b) || (double)b.hi.c[0] > .5 + 1e-6 || (double)b.lo.c[1] < -.5 - 1e-6) SAY("corners: it sticks out");
+        for (size_t i = 0; i < seen.at.n; i++) if (fabsf(seen.at.p[i].c[0]) > .4999f && fabsf(seen.at.p[i].c[1]) > .4999f) SAY("corners: a point of a corner that is gone stands at %g %g %g", (double)seen.at.p[i].c[0], (double)seen.at.p[i].c[1], (double)seen.at.p[i].c[2]);
+    }
+    // A mark is 1 on its faces and 0 on all others, and stays with what a later step makes of them.
+    e = opened(&m, &box);
+    done(&m, &e, "mark", (EditStep){.is = EDIT_MARK, .what = OF("top"), .name = "lid"});
+    done(&m, &e, "split", (EditStep){.is = EDIT_SPLIT, .what = OF("all"), .n = 2});
+    is(&m, &e, "marked", 24, 1.);
+    {
+        const Mesh seen = edit_closed(&m, &e);
+        const Layer *l = mesh_layer(&seen, "mark:lid");
+        size_t on = 0;
+        if (!l || l->data.f32.n != seen.at.n) SAY("mark: there is none"); else for (size_t i = 0; i < seen.at.n; i++) { on += l->data.f32.p[i] > .5f; if (l->data.f32.p[i] > .5f && seen.at.p[i].c[2] < .4999f) SAY("mark: it runs over"); }
+        if (on != 9) SAY("mark: %zu points, not 9", on);
+    }
     const EditMesh same = edit_copy(&m, &e);
     if (same.f.n != e.f.n || same.names.n != e.names.n) SAY("a copy is not the same");
     mem_close(&m);

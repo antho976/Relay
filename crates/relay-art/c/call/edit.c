@@ -93,7 +93,7 @@ static Val step(Bound *b, Val self, const char *is, REditStep o) {
     ADD(now.steps, o);
     return edited(s, now);
 }
-static uint32_t few(Bound *b, const char *n, uint32_t usual, uint32_t most_) { const uint32_t k = count(b, n, usual, 1); if (k > most_) star_fail(b->s, "%s is up to %u, not %u", call_what(b, n), most_, k); return k; }
+static uint32_t few(Bound *b, const char *n, uint32_t usual, uint32_t most_) { const uint32_t k = count(b, n, usual, 1); if (k > most_) star_fail(b->s, "%s is up to %i, not %i", call_what(b, n), (int64_t)most_, (int64_t)k); return k; }
 static RD3Opt a_way(Bound *b, const char *n) { return has(b, n) ? (RD3Opt){true, way(b->s, got(b, n), call_what(b, n))} : (RD3Opt){0}; }
 static RD3Opt a_place(Bound *b, const char *n) { return has(b, n) ? (RD3Opt){true, vec3(b->s, got(b, n), call_what(b, n))} : (RD3Opt){0}; }
 static Reals numbers(Bound *b, const char *n, double usual) {
@@ -200,9 +200,9 @@ CALL(do_slide) {
 }
 CALL(do_move) {
     UNUSED_;
-    OPTIONS(b, "move", 1, "what", "at", "rot", "scale", "by", "about", "soft", "each", "m", "name", WHERE);
+    OPTIONS(b, "move", 1, "what", "at", "rot", "scale", "by", "about", "soft", "each", "name", WHERE);
     REditStep o = {.what = choice(&b, "what", "all"), .xf = put(&b), .by = real(&b, "by", 0.), .about = a_place(&b, "about"), .soft = has(&b, "soft") ? call_above(&b, "soft", 0.) : 0., .each = flag(&b, "each", false)};
-    if (!BAD && !has(&b, "at") && !has(&b, "rot") && !has(&b, "scale") && !has(&b, "by") && !has(&b, "m")) STOP("move() needs at=, how far it goes, by=, so far out of the skin, rot= or scale=");
+    if (!BAD && !has(&b, "at") && !has(&b, "rot") && !has(&b, "scale") && !has(&b, "by")) STOP("move() needs at=, how far it goes, by=, so far out of the skin, rot= or scale=");
     naming(&b, &o);
     return step(&b, self, "move", o);
 }
@@ -258,7 +258,8 @@ CALL(do_smooth) { UNUSED_; OPTIONS(b, "smooth", 0, "steps"); REditStep o = {.n =
 CALL(do_split) {
     UNUSED_;
     OPTIONS(b, "split", 0, "what", "n", "name", WHERE);
-    REditStep o = {.what = choice(&b, "what", "all"), .n = few(&b, "n", 1, 64)};
+    REditStep o = {.what = choice(&b, "what", "all"), .n = few(&b, "n", 2, 64)};
+    if (o.n < 2) star_fail(s, "split() `n` is how many each edge becomes, 2 or more, not %i", (int64_t)o.n);
     naming(&b, &o);
     return step(&b, self, "split", o);
 }
@@ -272,7 +273,7 @@ CALL(do_mirror) {
 }
 CALL(do_array) {
     UNUSED_;
-    OPTIONS(b, "array", 2, "what", "n", "at", "rot", "scale", "m", "name", WHERE);
+    OPTIONS(b, "array", 2, "what", "n", "at", "rot", "scale", "name", WHERE);
     REditStep o = {.what = choice(&b, "what", "all"), .n = few(&b, "n", 2, 100000), .xf = put(&b)};
     const Xf none = xf_none();
     if (!BAD && recipe_same(recipe_way_Xf(), &o.xf.v, &none)) STOP("array() needs what is between one and the next: at=(.2, 0, 0), or rot=(0, 0, 30) round the middle");

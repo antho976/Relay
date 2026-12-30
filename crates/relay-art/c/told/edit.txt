@@ -1,0 +1,19 @@
+As by hand in Blender. e = s.edit() opens any solid: yours, cut ones, a solid.adopt. Each call chooses, does one thing, and gives what
+it makes a name for the next. Still a solid: a.add(e, mat), e.cut(b).
+What: words, names, a list of them, numbers of e.list(). "top" "bottom" "front" "back" "x" "-x" "sides" "all": faces that look so; "sharp" "open" "edges"
+  "points"; "last". Of a name: "neck", "neck.side" its walls, "neck.ring" what inset left, "neck.rim" the edges round it, "neck.points"
+  All take name=, and are narrowed by near=(x, y, z) or a list of places, within=(corner, corner), facing="up" or (way, 30 degrees), along="z" for edges,
+    but="neck", loop=True on along the edge, ring=True across, grow=1 rounds of neighbours
+e.extrude(what, by | to=[points], way, size=1, turn, n=1, each=True)  e.inset(what, by, deep, each)  e.bevel(what, r, seg=2)
+e.loop(near=, at=.5 | n)  a loop across that edge  e.slice(at=[..], way="z")  e.split(what, n=2)  e.bridge(a, b, seg, round=1, twist)  two faces or rims joined
+e.move(what, at=, rot=, scale=, by=, about=, soft=.1, each)  soft: what is so near goes along  e.slide(what, way, by)  e.flatten(what, way, at)  e.round(what, r)
+e.bend(what, 40, axis, start, end)  e.twist(what, 40)  e.taper(what, .5)  e.array(what, n, at, rot, scale)  e.mirror("x", at, keep="+")  e.add(b, at, rot)
+e.weld(r)  what touches is one, no wall between  e.merge(what, at)  e.dissolve(what)  e.delete(what)  e.take(what)  e.fill("open")
+e.crease(what, by=1)  stays sharp in  e.smooth(steps)
+e.pick(what, name)  e.mark(what, "lid")  for tex.mark("lid")  e.inside(what, on=True)  of a.add(.., inside=mat)
+e.list(what)  [{id, at, way, size, sides}]  e.at(what, each=False)  its middle, z out: a.add(knob, "Brass", m=e.at("lid"))
+```
+e = solid.box((.4, .4, .04), at=(0, 0, .4)).edit().slice([-.15, .15], way="x").slice([-.15, .15], way="y")
+e = e.extrude("bottom", by=.38, size=.6, each=True, near=[(x, y, .38) for x in (-.18, .18) for y in (-.18, .18)], name="leg")
+e = e.bevel("sharp", .004)
+```
