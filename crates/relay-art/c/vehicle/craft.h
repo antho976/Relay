@@ -8,7 +8,8 @@
 typedef enum { PAINT, TRIM, SECOND, METAL, STEEL, RUBBER, CABIN, SEAT, GLASS, LAMP, RED, AMBER, WOOD, DECK, SAIL, ROPE, GLOW, PLATE, BRASS, COAL, CLOTH, STONE, NO_STUFF } Stuff;
 const char *craft_stuff(Stuff m);
 
-typedef struct { const char *bone; Stuff of; Shell s; } Part;
+/// `kept`: those of its triangles that a prop keeps however few it gets (a number plate's letters, shards at half their points).
+typedef struct { const char *bone; Stuff of; Shell s; Ids kept; } Part;
 typedef Part *PartAt;                                                      // it stays where it is as more are made
 LIST(PartAt, Parts);
 struct Craft {
