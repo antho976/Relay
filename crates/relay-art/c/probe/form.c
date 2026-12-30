@@ -1,5 +1,6 @@
 // The shape of a file by itself: what is open, turned, thin, loose or in the way, and where.
 #include <float.h>
+#include <stdlib.h>
 #include "base/sort.h"
 #include "probe/probe.h"
 
@@ -79,10 +80,51 @@ static void counted(Work *w, const char *check, bool error, const ProbeSpots *l,
     if (!many) return;
     const ProbeSpots g = probe_grouped(m, l, w->o->big * 0.08f);
     ProbeFind *f = tell(w, check, error, F("%zu %s: %s", many, what, probe_where(m, w->f, &g, 3, g.n > 1 ? many_of : NULL)), fix, g, "count");
-    // A few among thousands nobody sees.
-    f->quiet = !error && many * 1000 <= w->f->tris.n;
+    f->quiet = !error;                                  // nobody sees them: they matter to who cuts, bakes or prints it
     marks.reach = w->o->big * 0.08f;
     f->marks = marks;
+}
+
+// ---- what is seen of its wrong sides
+/// Of all that is seen in one view, how much has to be a wrong side before it is told of. Of 150 sound models three have more, all of them open where one
+/// looks in; the next has half as much (c/cloud/78.md).
+static const float SEEN = .001f;
+typedef enum { WRONG_HOLE, WRONG_SHEET, WRONG_INSIDE, WRONG_TURNED, WRONGS } Wrong_;
+typedef struct { Flags is[WRONGS]; Ids kind; Floats at_most[WRONGS]; size_t worst[WRONGS]; } Wrongs;       // `is`: of each piece; `at_most`: of each piece, the largest share of a view it has wrong
+static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
+    Mem *m = w->m;
+    const ProbeForm *f = w->o;
+    const ProbeSeen *s = &f->seen;
+    const size_t n = f->pieces.n;
+    Ids right = {0}, wrong = {0}, here = {0}, touched = {0};
+    *o = (Wrongs){0};
+    SIZED(m, right, n); SIZED(m, wrong, n); SIZED(m, here, n); SIZED(m, o->kind, n);
+    FILL(right, 0); FILL(wrong, 0); FILL(here, 0); FILL(o->kind, WRONGS);
+    for (int k = 0; k < WRONGS; k++) { SIZED(m, o->is[k], n); FILL(o->is[k], 0); SIZED(m, o->at_most[k], n); FILL(o->at_most[k], 0.f); }
+    for (size_t t = 0; t < s->looks.n; t++) AT(right, AT(f->piece, t)) += s->looks.p[t];
+    for (size_t i = 0; i < s->wrong.n; i++) AT(wrong, AT(f->piece, s->wrong.p[i].tri))++;
+    for (size_t i = 0; i < n; i++) {
+        const ProbePiece *p = &f->pieces.p[i];
+        if (!wrong.p[i]) continue;
+        o->kind.p[i] = AT(*flipped, i) ? WRONG_TURNED : p->sheet ? WRONG_SHEET : !p->open || wrong.p[i] > right.p[i] * 2 ? WRONG_INSIDE : WRONG_HOLE;
+    }
+    // View by view, for a model has most of what is wrong with it on one side.
+    for (size_t i = 0; i < s->wrong.n;) {
+        const uint32_t view = s->wrong.p[i].view;
+        size_t many[WRONGS] = {0};
+        const float all = mostf((float)AT(s->views, view).shown, 1.f);
+        touched.n = 0;
+        for (; i < s->wrong.n && s->wrong.p[i].view == view; i++) { const uint32_t p = AT(f->piece, s->wrong.p[i].tri); if (!here.p[p]++) PUSH(m, touched, p); SPOT(many, AT(o->kind, p))++; }
+        for (size_t k = 0; k < touched.n; k++) {
+            const uint32_t p = touched.p[k], is = AT(o->kind, p);
+            const float share_ = (float)here.p[p] / all;
+            here.p[p] = 0;
+            SPOT(o->at_most, is).p[p] = mostf(o->at_most[is].p[p], share_);
+            // Of many each is little and all together is not: a tree's leaves.
+            if ((float)many[is] < SEEN * all || many[is] < 4) continue;
+            if (share_ >= .1f * SEEN) o->is[is].p[p] = 1;
+        }
+    }
 }
 
 // ---- pieces and edges
@@ -123,6 +165,42 @@ static bool stands(const Work *w, uint32_t piece, V3 at) {
     Near n;
     return big < .25f * w->o->big && probe_near(&w->o->tree, at, .15f * big, larger, &(Larger){w->o, piece, big}, &n);
 }
+/// The edges between faces that look opposite ways, of those pieces whose wrong side is seen.
+static void turned_over(Work *w, const Wrongs *of, const ProbeSpots *all, ProbeMarks marks) {
+    Mem *m = w->m;
+    ProbeSpots l = {0}, hid = {0};
+    for (size_t i = 0; i < all->n; i++) { ProbeSpot x = all->p[i]; const bool is = AT(of->is[WRONG_TURNED], x.part); x.part = AT(w->o->pieces, x.part).part; PUSH(m, *(is ? &l : &hid), x); }
+    if (l.n) counted(w, "turned", true, &l, "edges whose two faces look opposite ways, and one sees the wrong side", "turn one side's faces over (their corners the other way round)", marks);
+    else counted(w, "turned", false, &hid, "edges whose two faces look opposite ways, and nobody sees it", "turn one side's faces over (their corners the other way round)", marks);
+}
+/// Which rims one looks in through: of each place where a wrong side is seen the rim that the look goes through most in the middle.
+static Flags looked_into(Work *w, const Wrongs *of, const ProbeSpots *rims) {
+    Mem *m = w->m;
+    const ProbeForm *o = w->o;
+    Flags is = {0};
+    Ids first = {0}, next = {0}, many = {0};
+    SIZED(m, is, rims->n); SIZED(m, next, rims->n); SIZED(m, many, rims->n); SIZED(m, first, o->pieces.n);
+    FILL(is, 0); FILL(first, PROBE_NONE); FILL(many, 0);
+    for (size_t i = rims->n; i--;) { next.p[i] = AT(first, rims->p[i].part); first.p[rims->p[i].part] = (uint32_t)i; }
+    size_t looks = 20000000;
+    for (size_t i = 0; i < o->seen.wrong.n; i++) {
+        const ProbeWrong *x = &o->seen.wrong.p[i];
+        const uint32_t p = AT(o->piece, x->tri);
+        if (!of->is[WRONG_HOLE].p[p]) continue;
+        const V3 back = AT(o->seen.views, x->view).from;
+        uint32_t best = PROBE_NONE;
+        float least_ = FLT_MAX;
+        for (uint32_t r = first.p[p]; r != PROBE_NONE && looks; r = next.p[r], looks--) {
+            const ProbeSpot *q = &rims->p[r];
+            const V3 off = sub(mul(q->at, 1.f / q->much), x->at);
+            const float along = dot(off, back), d = len(sub(off, mul(back, along))) / q->much;      // against its length round: a third of that is far outside
+            if (along > -.2f * q->much && d < least_) { least_ = d; best = r; }
+        }
+        if (best != PROBE_NONE) many.p[best]++;
+    }
+    for (size_t i = 0; i < rims->n; i++) is.p[i] = many.p[i] > 0;
+    return is;
+}
 static void edges(Work *w) {
     Mem *m = w->m;
     ProbeForm *o = w->o;
@@ -132,6 +210,9 @@ static void edges(Work *w) {
     Ids bare_ones = {0};
     struct { uint32_t *p; size_t n, cap; } open = {0};
     Ids up = {0};
+    Flags flipped = {0};
+    SIZED(m, flipped, o->pieces.n);
+    FILL(flipped, 0);
     for (size_t e = 0; e < w->e.ends.n; e++) {
         const EdgeKind k = edge_kind(&w->e, s, e);
         if (k == EDGE_WHOLE || k == EDGE_NONE) continue;
@@ -140,15 +221,14 @@ static void edges(Work *w) {
         const ProbeSpot at = {.at = lerp(AT(s->at, ends.v[0]), AT(s->at, ends.v[1]), 0.5f), .much = 1.f, .many = 1, .part = part_of(w, t)};
         if (k != EDGE_OPEN) lined(w, k == EDGE_CROWDED ? &three : &against, AT(s->at, ends.v[0]), AT(s->at, ends.v[1]));
         if (k == EDGE_CROWDED) { PUSH(m, crowded, at); continue; }
-        if (k == EDGE_FLIPPED) { PUSH(m, turned_, at); AT(o->pieces, AT(o->piece, t)).closed = false; continue; }
+        if (k == EDGE_FLIPPED) { PUSH(m, turned_, at); AT(turned_, turned_.n - 1).part = AT(o->piece, t); AT(o->pieces, AT(o->piece, t)).closed = false; AT(flipped, AT(o->piece, t)) = 1; continue; }
         if (!up.n) up = alone(m, s->at.n);
         tied(up, ends.v[0], ends.v[1]);
         PUSH(m, open, (uint32_t)e);
     }
     counted(w, "crowded", false, &crowded, "edges with three faces or more", "take the double or inner face out, or move one of the two shapes that meet there by 0.1 mm", three);
-    counted(w, "turned", true, &turned_, "edges whose two faces look opposite ways", "turn one side's faces over (their corners the other way round)", against);
     // What is open: edges that hang together are one rim.
-    ProbeSpots rims = {0}, holes = {0}, ends_ = {0}, stood = {0};
+    ProbeSpots rims = {0}, holes = {0}, shut = {0}, ends_ = {0}, stood = {0};
     Floats high = {0};
     Flags lifted = {0};
     Ids of = {0};
@@ -173,7 +253,7 @@ static void edges(Work *w) {
     SIZED(m, round_, o->pieces.n);
     FILL(round_, 0.f);
     for (size_t i = 0; i < rims.n; i++) round_.p[rims.p[i].part] += rims.p[i].much;
-    size_t sheets = 0, lone = 0;
+    size_t sheets = 0, lone = 0, unseen = 0;
     const char *bare = NULL;
     ProbeSpots thin = {0};
     for (size_t i = 0; i < o->pieces.n; i++) {
@@ -184,6 +264,10 @@ static void edges(Work *w) {
     const float ground = w->floor + mostf(0.002f * o->big, 0.001f);
     // What lies on the ground is open below, however flat it is: known of all rims before any is told of.
     for (size_t i = 0; i < rims.n; i++) if (high.p[i] <= ground) AT(o->pieces, rims.p[i].part).sheet = false;
+    Wrongs wrong;
+    wrong_sides(w, &flipped, &wrong);
+    turned_over(w, &wrong, &turned_, against);
+    const Flags open_ = looked_into(w, &wrong, &rims);
     for (size_t i = 0; i < rims.n; i++) {
         ProbeSpot x = rims.p[i];
         ProbePiece *p = &AT(o->pieces, x.part);
@@ -196,8 +280,9 @@ static void edges(Work *w) {
         if (!lifted.p[i]) { PUSH(m, stood, x); continue; }
         const bool below = x.much > 1.2f * o->big && x.at.c[2] < p->lo.c[2] + .35f * (p->hi.c[2] - p->lo.c[2]);
         p->holes++;
-        PUSH(m, *(below ? &ends_ : &holes), x);
-        high.p[i] = FLT_MAX;                            // told of
+        if (!open_.p[i]) unseen++;
+        PUSH(m, *(open_.p[i] ? &holes : below ? &ends_ : &shut), x);
+        if (open_.p[i]) high.p[i] = FLT_MAX;            // told of
     }
     for (size_t i = 0; w->f->marked && i < open.n; i++) {
         const Edge ends = AT(w->e.ends, open.p[i]);
@@ -211,7 +296,7 @@ static void edges(Work *w) {
         if (!p->sheet) continue;
         sheets++;
         const ProbeMat *mat = mat_of(w, p->part);
-        if (mat && (mat->both || mat->clear)) continue;
+        if (!wrong.is[WRONG_SHEET].p[i]) continue;
         lone++;
         if (!bare) bare = mat ? mat->name : "its material";
         PUSH(m, thin, ((ProbeSpot){p->mid, (float)p->area, 1, p->part, NULL}));
@@ -219,42 +304,28 @@ static void edges(Work *w) {
     }
     o->sheets = sheets;
     o->open = open.n;
-    if (holes.n + ends_.n + stood.n) {
-        ProbeSpots g = probe_grouped(m, &holes, 0.f);
-        const char *t = !holes.n ? "no hole" : holes.n == 1 ? F("a hole %s (%u edges)", probe_where(m, w->f, &g, 1, round_of), holes.p[0].many) : F("%zu holes: %s", holes.n, probe_where(m, w->f, &g, 4, round_of));
-        // What is mostly meant comes last, and alone it is told only to who asks.
+    if (holes.n) {
+        const ProbeSpots g = probe_grouped(m, &holes, 0.f);
+        tell(w, "hole", false, F("one looks into it, at faces a game does not draw from behind, through %s %s%s", holes.n == 1 ? "a hole" : F("%zu holes:", holes.n), probe_where(m, w->f, &g, 4, round_of), unseen ? F("; %zu more, where nobody looks in", unseen) : ""),
+            "close it, or make its material doubleSided where one is meant to see in", g, "m round")->marks = rim;
+    } else if (shut.n + ends_.n + stood.n) {
+        // Buried in another part, or below: told to who asks.
+        ProbeSpots g = probe_grouped(m, &shut, 0.f);
+        const char *t = !shut.n ? "no hole" : shut.n == 1 ? F("a hole %s (%u edges)", probe_where(m, w->f, &g, 1, round_of), shut.p[0].many) : F("%zu holes: %s", shut.n, probe_where(m, w->f, &g, 4, round_of));
         if (ends_.n) { const ProbeSpots l = probe_grouped(m, &ends_, 0.f); t = F("%s; besides, its own open end below, %s", t, probe_where(m, w->f, &l, 2, round_of)); for (size_t i = 0; i < l.n; i++) PUSH(m, g, l.p[i]); }
         if (stood.n) t = F("%s; %zu small part%s open only where %s", t, stood.n, stood.n == 1 ? " is" : "s are", stood.n == 1 ? "it stands on another" : "they stand on another");
-        ProbeFind *f = tell(w, "hole", false, t, "close it, or make its material doubleSided where one is meant to see in", g, "m round");
+        ProbeFind *f = tell(w, "hole", false, F("%s. Nobody who goes round it sees in there, or both sides are drawn", t), "nothing, for a game", g, "m round");
         f->marks = rim;
-        f->quiet = !holes.n;
+        f->quiet = true;
     }
     if (lone) {
         const ProbeSpots g = probe_grouped(m, &thin, o->big * 0.08f);
-        tell(w, "one_sided", false, F("%zu of %zu open sheets (leaves, cards, cloth) are seen from one side only: %s", lone, sheets, probe_where(m, w->f, &g, 2, NULL)), F("make %s doubleSided", bare), g, "m2")->marks = pieces_marked(w, &bare_ones);
+        tell(w, "one_sided", false, F("%zu of %zu open sheets (leaves, cards, cloth) %s drawn from one side only, and seen from the other: %s", lone, sheets, lone == 1 ? "is" : "are", probe_where(m, w->f, &g, 2, NULL)), F("make %s doubleSided", bare), g, "m2")->marks = pieces_marked(w, &bare_ones);
     }
-}
-static void inward(Work *w) {
-    Mem *m = w->m;
-    const ProbePieces *l = &w->o->pieces;
-    ProbeSpots at = {0};
     Ids which = {0};
-    size_t looks = 400000000;                           // a second's worth: one of thousands of pieces is looked for in all of them, thousands of them not
-    for (size_t i = 0; i < l->n; i++) {
-        const ProbePiece *p = &l->p[i];
-        if (!p->closed || !(p->volume < 0.)) continue;
-        // The inner wall of something hollow is right so: it lies within a closed piece that looks outward.
-        bool within_ = false;
-        for (size_t k = 0; k < l->n && !within_ && looks; k++, looks--) {
-            const ProbePiece *q = &l->p[k];
-            within_ = q->closed && q->volume > -p->volume;
-            for (int a = 0; a < 3; a++) within_ = within_ && q->lo.c[a] <= p->lo.c[a] && q->hi.c[a] >= p->hi.c[a];
-        }
-        if (within_) continue;
-        PUSH(m, at, ((ProbeSpot){p->mid, (float)p->area, 1, p->part, NULL}));
-        PUSH(m, which, (uint32_t)i);
-    }
-    if (at.n) tell(w, "inside_out", true, F("%zu closed piece%s inside out: %s", at.n, at.n == 1 ? " is" : "s are", probe_where(m, w->f, &at, 3, NULL)), "turn all of its faces over", at, "m2")->marks = pieces_marked(w, &which);
+    ProbeSpots in = {0};
+    for (size_t i = 0; i < o->pieces.n; i++) if (wrong.is[WRONG_INSIDE].p[i]) { const ProbePiece *p = &o->pieces.p[i]; PUSH(m, in, ((ProbeSpot){p->mid, (float)p->area, 1, p->part, NULL})); PUSH(m, which, (uint32_t)i); }
+    if (in.n) tell(w, "inside_out", true, F("%zu piece%s inside out: %s", in.n, in.n == 1 ? " is" : "s are", probe_where(m, w->f, &in, 3, NULL)), "turn all of its faces over", in, "m2")->marks = pieces_marked(w, &which);
 }
 
 // ---- faces by themselves
@@ -276,7 +347,17 @@ static void faces(Work *w) {
     }
     for (size_t i = 0; i < f->parts.n; i++) if (!f->parts.p[i].has_way) { none++; if (!whose) whose = f->parts.p[i].name; }
     counted(w, "flat", false, &flat, "triangles without area", "take them out: they make black dots and spoil tangents", needle);
+    const ProbeSeen *seen = &w->o->seen;
+    size_t looks = 0;
+    for (size_t t = 0; t < seen->looks.n && against.n; t++) {
+        if (!seen->looks.p[t]) continue;
+        V3 n = {{0.f, 0.f, 0.f}};
+        const uint32_t own = AT(w->o->tri, t);
+        for (size_t k = 0; k < 3; k++) n = add(n, AT(f->way, AT(f->tris, own).v[k]));
+        if (AT(f->parts, AT(f->part, own)).has_way && dot(AT(w->way, t), n) < 0.f) looks += seen->looks.p[t];
+    }
     counted(w, "against", false, &against, "faces look the other way than their own normals", "make the normals of those points anew from the faces (they shade black or shine from behind)", other_way);
+    if (against.n) AT(*w->out, w->out->n - 1).quiet = (float)looks < SEEN * (float)seen->shown;
     if (none) tell(w, "normals", false, F("%zu part%s no normals (%s)", none, none == 1 ? " has" : "s have", whose), "write smooth normals, split at hard edges: without them each viewer makes its own", (ProbeSpots){0}, NULL);
 }
 
@@ -342,8 +423,10 @@ static void narrow(Work *w) {
         if (area < 0.0005 * o->area) continue;
         const ProbeSpots g = probe_grouped(m, &at, o->big * 0.08f);
         const char *share_ = jot_fmt(m, "%.2g %% of its surface", area / o->area * 100.), *where = probe_where(m, w->f, &g, 3, NULL);
+        // Which of two sides is seen behind the other is no question to a game, which draws the one that looks at it: this is for who prints it or bakes it.
         if (side) tell(w, "slot", false, F("slots or tunnels narrower than %s (down to %s), %s: %s", probe_mm(m, (double)r.far), probe_mm(m, (double)least_), share_, where), "close it or open it wider: it shows as a black line and light leaks there", g, "m2")->marks = these;
         else tell(w, "thin", false, F("walls thinner than %s (down to %s), %s: %s", probe_mm(m, (double)r.far), probe_mm(m, (double)least_), share_, where), "make it thicker where it is seen edge on, or a sheet with a doubleSided material", g, "m2")->marks = these;
+        AT(*w->out, w->out->n - 1).quiet = true;
     }
 }
 
@@ -560,6 +643,11 @@ static void loose(Work *w) {
     if (air.n) {
         const ProbeSpots g = probe_grouped(m, &air, 0.f);
         tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing: %s", air.n, air.n == 1 ? " hangs" : "s hang", probe_where(m, w->f, &g, 3, also_of)), "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing")->marks = pieces_marked(w, &aloft);
+        // A lamp's shade, a firefly, the hands of a watch: of 24 sound models that have such a piece it is right in 20 (c/cloud/78.md). How many there are is
+        // in the line that says what the model is.
+        AT(*w->out, w->out->n - 1).quiet = true;
+        o->aloft = air.n;
+        o->gap = AT(g, 0);
     }
 
     // ---- into each other: how deep the points of the one lie in the other, which has to be closed for that
@@ -653,6 +741,8 @@ static void loose(Work *w) {
     if (glass.n) {
         const ProbeSpots g = probe_grouped(m, &glass, 0.f);
         tell(w, "glass", false, F("%zu piece%s through a pane one sees through: %s", glass.n, glass.n == 1 ? " cuts" : "s cut", probe_where(m, w->f, &g, 3, through_of)), "seat the pane in a groove or on a rim: a cut shows as a line in the glass", g, "m")->marks = pieces_marked(w, &cutting);
+        // A frame round a window, a wire through a shade: right in eleven models of eleven.
+        AT(*w->out, w->out->n - 1).quiet = true;
     }
     if (rims.n) {
         const ProbeSpots g = probe_grouped(m, &rims, 0.f);
@@ -680,49 +770,63 @@ static bool stands_round(const V3s *l, V3 p) {
     }
     return true;
 }
-/// What nearly stands: low points of the body with nothing under them, well away from where it does stand.
+/// What nearly stands: a sole like those it stands on, a little higher than they are and with nothing under it. A sole is what lies level and looks down:
+/// the tip of a root, a claw or a handle that is higher than the rest is none.
+typedef struct { V3 at; double area; float low; uint32_t part; } Sole;
+LIST(Sole, Soles);
+static int by_area(const void *a, const void *b) { const double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 static void feet(Work *w) {
+    enum { MOST = 400 };
     Mem *m = w->m;
     const ProbeForm *o = w->o;
     const Mesh *s = &o->mesh;
     const float high = o->hi.c[2] - o->lo.c[2], tol = mostf(0.001f, 0.002f * high), upto = 0.03f * high;
     if (!(upto > tol)) return;
-    Flags low = {0};
+    Ids up = {0}, of = {0};
+    Soles soles = {0};
     V3s stands = {0};
+    Reals area = {0};
     ProbeSpots at = {0};
-    SIZED(m, low, s->at.n);
-    FILL(low, 0);
-    for (size_t e = 0; e < w->e.ends.n; e++) for (int k = 0; k < 2; k++) {
-        const uint32_t v = w->e.ends.p[e].v[k], u = w->e.ends.p[e].v[1 - k];
-        low.p[v] |= AT(s->at, u).c[2] < AT(s->at, v).c[2] ? 2 : 1;
+    for (int pass = 0; pass < 2; pass++) for (size_t t = 0; t < faces_of(s); t++) {
+        const Tri3 x = tri_of(s, t);
+        const V3 n = w->way.p[t];
+        const float a = len(n), lo = leastf(x.p[0].c[2], leastf(x.p[1].c[2], x.p[2].c[2]));
+        if (lo > w->floor + upto || !(n.c[2] < -.99f * a) || !(a > 0.f)) continue;
+        const uint32_t *c = SPAN(s->corners, t * 3, 3);
+        if (!pass) { if (!up.n) up = alone(m, s->at.n); tied(up, c[0], c[1]); tied(up, c[1], c[2]); continue; }
+        if (!of.n) { SIZED(m, of, s->at.n); FILL(of, PROBE_NONE); }
+        const uint32_t r = top(up, c[0]);
+        if (AT(of, r) == PROBE_NONE) { of.p[r] = (uint32_t)soles.n; PUSH(m, soles, ((Sole){{{0.f, 0.f, 0.f}}, 0., FLT_MAX, part_of(w, (uint32_t)t)})); }
+        Sole *y = &AT(soles, of.p[r]);
+        y->at = add(y->at, mul(mid_of(&x), a));
+        y->area += (double)a;
+        y->low = leastf(y->low, lo);
     }
-    const float cell = 0.02f * o->big;
-    for (size_t v = 0; v < s->at.n; v++) {
-        const V3 p = s->at.p[v];
-        if (!low.p[v] || p.c[2] > w->floor + tol) continue;
-        bool near = false;
-        for (size_t i = stands.n; i > 0 && !near; i--) near = hypotf(stands.p[i - 1].c[0] - p.c[0], stands.p[i - 1].c[1] - p.c[1]) < cell;
-        if (!near) PUSH(m, stands, p);
+    for (size_t i = 0; i < soles.n; i++) {
+        Sole *y = &soles.p[i];
+        y->at = mul(y->at, (float)(1. / y->area));
+        if (y->low > w->floor + tol) continue;
+        PUSH(m, stands, y->at);
+        PUSH(m, area, y->area);
     }
-    for (size_t v = 0; v < s->at.n; v++) {
-        const V3 p = s->at.p[v];
-        if (low.p[v] != 1 || p.c[2] <= w->floor + tol || p.c[2] > w->floor + upto) continue;
-        bool near = false;
-        for (size_t i = 0; i < stands.n && !near; i++) near = hypotf(stands.p[i].c[0] - p.c[0], stands.p[i].c[1] - p.c[1]) < 0.15f * o->big;
-        // Something of the thing itself under it, and it is no foot.
+    // One that stands on a single foot, or on so many that they are none, has none that is short.
+    if (area.n < 2 || soles.n > MOST) return;
+    qsort(area.p, area.n, sizeof *area.p, by_area);
+    const double usual = area.p[(area.n - 1) / 2];
+    for (size_t i = 0; i < soles.n; i++) {
+        const Sole *y = &soles.p[i];
         Hit h;
-        if (near || bvh_ray(&o->tree, sub(p, v3(0.f, 0.f, 1e-4f * o->big)), v3(0.f, 0.f, -1.f), o->big, &h)) continue;
-        PUSH(m, at, ((ProbeSpot){p, p.c[2] - w->floor, 1, PROBE_NONE, NULL}));
+        if (y->low <= w->floor + tol || y->area < .5 * usual || y->area > 2. * usual) continue;
+        // Something of the thing itself under it, and it is no foot; what is higher between the feet is none either.
+        if (bvh_ray(&o->tree, sub(y->at, v3(0.f, 0.f, 1e-4f * o->big)), v3(0.f, 0.f, -1.f), o->big, &h) || stands_round(&stands, y->at)) continue;
+        PUSH(m, at, ((ProbeSpot){v3(y->at.c[0], y->at.c[1], y->low), y->low - w->floor, 1, y->part, NULL}));
     }
-    // What is higher between the feet is no foot: only what lies outside all that stands is one that is short.
-    size_t kept = 0;
-    for (size_t i = 0; i < at.n; i++) if (!stands_round(&stands, at.p[i].at)) at.p[kept++] = at.p[i];
-    at.n = kept;
-    if (!at.n) return;
-    for (size_t t = 0; t < s->corners.n; t++) for (size_t i = 0; i < at.n && at.n < 64; i++) if (at.p[i].part == PROBE_NONE && !memcmp(&AT(s->at, s->corners.p[t]), &at.p[i].at, sizeof(V3))) at.p[i].part = part_of(w, (uint32_t)(t / 3));
-    ProbeSpots g = probe_grouped(m, &at, o->big * 0.15f);
-    for (size_t i = 0; i < g.n; i++) g.p[i].much /= (float)g.p[i].many;
-    tell(w, "foot", false, F("it does not stand on all of its low places: %s over the ground", probe_where(m, w->f, &g, 3, long_of)), "bring them down to the lowest one, or tilt it until they rest", g, "m over the ground");
+    // Few of many: where more are short than stand it is made so, and so are the claws of a bee.
+    size_t like = 0;
+    for (size_t i = 0; i < area.n; i++) like += area.p[i] > .5 * usual && area.p[i] < 2. * usual;
+    if (!at.n || at.n >= like || usual < 2e-5 * (double)o->big * (double)o->big) return;
+    const ProbeSpots g = probe_grouped(m, &at, 0.f);
+    tell(w, "foot", false, F("it does not stand on all of its feet: %s over the ground", probe_where(m, w->f, &g, 3, long_of)), "bring them down to the lowest one, or tilt it until they rest", g, "m over the ground");
 }
 
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads) {
@@ -750,8 +854,8 @@ ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *o
     SIZED(m, w.way, n);
     for (size_t t = 0; t < n; t++) w.way.p[t] = face_way(&o.mesh, t);
     pieces(&w);
+    o.seen = probe_seen(m, f, &o, threads);
     edges(&w);
-    inward(&w);
     faces(&w);
     narrow(&w);
     spikes(&w);

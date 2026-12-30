@@ -71,6 +71,11 @@ static bool ruled(Duty *a, Probed *g) {
     // As it is called inside, whatever the file is.
     const char *name = g->file.name ? g->file.name : g->name;
     const CheckRules *rules = check_rules(&cfg, name);
+    // What no class of the project's is for may be a hero's car or a whole chess set: it is told of only where it is plainly too much for one thing in a game
+    // (of 150 good models four are over 120,000 triangles and one over four times that, two have more than 12 stuffs and none more than 23), and it is no fault.
+    CheckRules wide_ = *rules;
+    const bool any = rules == &cfg.defaults && !g->file.ours;
+    if (any) { wide_.budget *= 4; if (wide_.max_materials < 32) wide_.max_materials = 32; rules = &wide_; }
     Built *b = built(a, g, name, NULL, &(Once){0});
     Mesh welded = mesh_weld(m, &b->mesh, 1e-6f, a->tool->threads);
     b->report = mesh_report(&welded, a->tool->threads);
@@ -80,7 +85,9 @@ static bool ruled(Duty *a, Probed *g) {
         const CheckFinding *f = &l.p[i];
         bool told = !strcmp(f->check, "name") && (!g->file.ours || g->file.bones || g->file.clips);
         for (size_t k = 0; OTHERS[k]; k++) told |= !strcmp(f->check, OTHERS[k]);
-        if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error, f->message, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false, {{0}, {0}, 0.f}}));
+        const bool much = !strcmp(f->check, "budget");
+        const char *t = any && much ? jot_fmt(m, "%zu triangles, more than four times what a thing of no class of its own may have here (%llu)", b->report.tris, (unsigned long long)cfg.defaults.budget) : f->message;
+        if (!told) PUSH(m, g->finds, ((ProbeFind){f->check, f->error && !(any && (much || !strcmp(f->check, "materials"))), t, !strcmp(f->check, "budget") ? "fewer triangles, or a larger budget for its class in art.toml: Nanite takes 200,000 as easily" : !strcmp(f->check, "size") ? "scale it (a .glb is in metres)" : f->fix, none, NULL, false, {{0}, {0}, 0.f}}));
     }
     return true;
 }
@@ -178,6 +185,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
     size_t failed = 0, quiet = 0;
     const char *t = jot_fmt(m, "%zu tris, %s, %s, %s; %s, %.3g m2, low at z %.3f; %s", f->tris.n, many(m, f->parts.n, "part"), many(m, s->pieces.n, "loose piece"), many(m, g.skins.n, "material"), box_of(m, s->lo, s->hi), s->area, fabsf(s->lo.c[2]) < 5e-4f ? 0. : (double)s->lo.c[2],
         !s->open ? "closed" : s->under > 0. ? jot_fmt(m, "%zu open edges, %s of them on the ground", s->open, probe_mm(m, s->under)) : jot_fmt(m, "%zu open edges", s->open));
+    if (s->aloft) t = jot_fmt(m, "%s; %s in the air, the furthest %s from all else, at %s%s%s", t, many(m, s->aloft, "piece"), probe_mm(m, (double)s->gap.much), probe_at(m, s->gap.at), s->gap.part < f->parts.n && f->parts.n > 1 ? " on " : "", s->gap.part < f->parts.n && f->parts.n > 1 ? f->parts.p[s->gap.part].name : "");
     if (f->hulls.n) t = jot_fmt(m, "%s; %s to bump into", t, many(m, f->hulls.n, "hull"));
     if (f->lines) t = jot_fmt(m, "%s; %s of points or lines not looked at", t, many(m, f->lines, "surface"));
     jot_set(m, of, "is", line(m, t));
@@ -228,7 +236,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
         bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
         // What there is none of is said so, and is no wrong call.
         static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
-            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored"};
+            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_waste", "texels_uneven", "normal_mirrored"};
         const char *names = "all, parts, skins";
         bool found = is;
         for (size_t k = 0; k < g.finds.n; k++) found |= !strcmp(more.p[i], g.finds.p[k].check);
