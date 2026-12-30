@@ -293,7 +293,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                 const bool dim = !side && AT(g->doubt, place((double)withinf(at.c[1], 0.f, (float)h - 1.f)) * w + place((double)withinf(at.c[0], 0.f, (float)w - 1.f)));
                 float trust = dim ? 1.f : withinf(fabsf(r.r) - 1.f, 0.f, 1.f), its = 0.f;
                 // Of what sticks out of the model there only what may be a shadow is let go for it: else the model lacks something.
-                if (side) trust *= AT(g->dusk, i);
+                if (side && !AT(rim.on, g->goal.line.p[i])) trust *= AT(g->dusk, i);
                 if (trust > 0.f) r.w *= 1.f - trust * (1.f - AT(opens, to));
                 if (trust > 0.f) {
                     float *e = &AT(own_, to);
@@ -599,14 +599,14 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
         const float plain = edge_at(&g, (V2){{(float)(p % g.w) + 0.5f + 0.5f * n.c[0], (float)(p / g.w) + 0.5f + 0.5f * n.c[1]}}, n, &by);
         g.sharp.p[i] = withinf(plain / PLAIN - 0.3f, 0.02f, 1.f);
         g.fine.p[i] = 0.5f + (plain > PLAIN && fabsf(by) < 1.6f ? by : 0.f);
-        // Whether what lies inside there may be the ground out of the light: as it is outside, only darker, or bluer too.
+        // Whether what lies inside there may be the ground out of the light: as it is outside, only darker, or bluer too, or with some of the colour of what stands in it.
         V3 at[2];
         for (int q = 0; q < 2; q++) {
             const float d = q ? 4.5f : -4.f, x = withinf((float)(p % g.w) + 0.5f + d * n.c[0], 0.f, (float)g.w - 1.f), y = withinf((float)(p / g.w) + 0.5f + d * n.c[1], 0.f, (float)g.h - 1.f);
             at[q] = AT(g.lab, place((double)y) * g.w + place((double)x));
         }
         const float dim = at[0].c[0] / mostf(at[1].c[0], 0.05f), red = at[0].c[1] - at[1].c[1] * dim, blue = at[0].c[2] - at[1].c[2] * dim;
-        g.dusk.p[i] = dim < 1.02f && fabsf(red) < 0.03f && blue < 0.03f && blue > -0.08f ? 1.f : 0.f;
+        g.dusk.p[i] = dim < 1.02f && fabsf(red) < 0.05f && blue < 0.055f && blue > -0.08f ? 1.f : 0.f;
         AT(line, p) = 1;
         AT(of, p) = (uint32_t)i;
     }
