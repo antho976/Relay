@@ -128,6 +128,49 @@ static bool lit_round(const Glance *e, size_t i, const uint32_t f[2], const Side
     }
     return glance_turn(way[0], way[1]) < s->turn * 0.55f;
 }
+// ---- corners close by: a ring, a badge, a bung whose outline has so few sides that one counts them where one looks at it
+/// Of a loose piece: the length of its edges that light goes round, that of those where it turns by so much that one sees a corner, and the most any of these is off a curve.
+typedef struct { double all, hard, turn, off; float worst; uint32_t edge, tri; size_t n; } Few;
+static void few_sides(Glance *e) {
+    enum { LEAST = 6, FEW = 8 };
+    Mem *m = e->m;
+    struct { Few *p; size_t n, cap; } by = {0};
+    SIZED(m, by, e->pieces.n);
+    FILL(by, ((Few){0}));
+    for (size_t i = 0; i < e->edges.ends.n; i++) {
+        uint32_t f[2];
+        const Side s = side_of(e, i, f);
+        if (!s.two || s.turn < 4.f || s.turn > 75.f || !s.out || !shows(e, f)) continue;
+        const float high = leastf(s.high[0], s.high[1]), other = mostf(s.high[0], s.high[1]), off = high / 2.f * tanf(to_radians(s.turn / 4.f));
+        Few *q = &AT(by, AT(e->piece, f[0]));
+        if (!lit_round(e, i, f, &s)) continue;
+        q->all += (double)s.long_;
+        if (s.turn < 24.f || high < other * .55f || off < e->size * 5e-4f) continue;
+        q->n++;
+        q->hard += (double)s.long_;
+        q->turn += (double)(s.turn * s.long_);
+        q->off += (double)(off * s.long_);
+        if (off > q->worst) { q->worst = off; q->edge = (uint32_t)i; q->tri = AT(e->px, f[0]) ? f[0] : f[1]; }
+    }
+    size_t best = SIZE_MAX, many = 0;
+    double worst = 0.;
+    for (size_t i = 0; i < by.n; i++) {
+        const Few *q = &by.p[i];
+        if (q->n < LEAST || q->hard < .5 * q->all || q->turn > 50. * q->hard || e->pieces.p[i].px < 12) continue;
+        const double is = q->off / q->hard / (double)e->size * 1e3 * least((double)e->pieces.p[i].px / 60., 1.);
+        many++;
+        if (is > worst) { worst = is; best = i; }
+    }
+    // A few are things cut so on purpose; and so are the corners of a chamfer, which turn by more.
+    if (many < FEW) worst = 0.;
+    glance_number(e, GLANCE_CORNERS, (float)worst * .36f, .36f, "thousandths of its size, times .36, that small round outlines are off at their corners");
+    if (many < FEW) return;
+    const Few *q = &by.p[best];
+    const GlancePiece *g = &e->pieces.p[best];
+    const Edge x = AT(e->edges.ends, q->edge);
+    glance_found(e, GLANCE_CORNERS, 1.f + (float)worst * .3f, leastf((float)many / 40.f, .5f), glance_part(e, q->tri), TELL("%zu small round things have outlines with corners one can count close by, here %.0f degrees at an edge: give such a ring 16 sides or more", many, q->turn / q->hard),
+        mul(add(AT(e->whole.at, x.v[0]), AT(e->whole.at, x.v[1])), .5f), withinf(glance_far(g->lo, g->hi) * .6f, e->size * .03f, e->size * .12f), glance_side(e, q->tri));
+}
 // ---- corners: on what light goes round smoothly, its outline is seen to have corners
 typedef struct { float sum, turn, off, high; uint32_t edge, tri; size_t n; } Round;
 LIST(Round, Rounds);
@@ -176,7 +219,9 @@ static void corners(Glance *e) {
         if (is > worst) { worst = is; best = i; }
     }
     glance_number(e, GLANCE_CORNERS, worst * 0.36f, 0.36f, "% of its size that a round outline is off at its corners");
-    if (best == SIZE_MAX) return;
+    // Nothing from afar: then close by.
+    if (worst < 1.f) few_sides(e);
+    if (best == SIZE_MAX || worst < 1.f) return;
     const Round *r = &by.p[best];
     const float turn = r->turn / r->sum, off = r->high / r->sum / 2.f * tanf(to_radians(turn / 4.f));
     const Edge x = AT(e->edges.ends, r->edge);

@@ -4,7 +4,7 @@
 #include "view/folder.h"
 #include "view/view.h"
 
-const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour"};
+const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched"};
 
 void glance_number(Glance *e, GlanceKind kind, float is, float most_, const char *what) { if ((size_t)kind < GLANCE_KINDS) e->told[kind] = (GlanceNumber){is, most_, what}; }
 void glance_found(Glance *e, GlanceKind kind, float is, float share_, const char *part, const char *text, V3 at, float near, size_t v) {
@@ -22,7 +22,7 @@ Faults glance_look(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbe
     for (int i = 0; i < GLANCE_KINDS; i++) numbers[i] = (GlanceNumber){0.f, 1.f, ""};
     glance_open(&own, b, threads, e);
     e->told = numbers;
-    if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); }
+    if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); glance_made(e); }
     // The most first; of two alike the one that was looked for first. Of one kind only the worst.
     for (size_t i = 0; i < e->out.n; i++) {
         Fault f = e->out.p[i];

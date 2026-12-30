@@ -156,6 +156,13 @@ static bool then_of(Mem *m, Star *s, const char *root, const char *rel, const ch
     *called = SAY("version %s", since_titled(m, v));
     return true;
 }
+bool since_then(Mem *m, Star *s, const char *root, const char *rel, const char *with, SinceAt *at, const char **called, bool *is, const char **why) {
+    Doc *bad = NULL;
+    if (then_of(m, s, root, rel, with, at, called, is, &bad)) return true;
+    const Doc *e = stuff_doc_get(bad, "error"), *w = stuff_doc_is(e, JSON_TEXT) ? e : stuff_doc_get(e, "message");
+    *why = stuff_doc_is(w, JSON_TEXT) ? SAY("%.*s", (int)w->n, w->text) : "that version cannot be had";
+    return false;
+}
 Doc *since_look(Mem *m, Star *s, const char *root, const char *rel, const char *with, const SinceMaker *k, unsigned threads) {
     SinceThings now = {0}, was = {0};
     BodyNames files = {0}, none = {0};

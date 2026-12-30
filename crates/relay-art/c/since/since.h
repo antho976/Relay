@@ -32,3 +32,7 @@ void since_note(const char *root, const char *rel, const BodyNames *files);
 // ---- head.c
 /// The text of a recipe as git's HEAD has it. It starts a program, for ten seconds at most.
 bool since_head(Mem *m, const char *root, const char *rel, Text *out, const char **why);
+// ---- call.c, for who puts a version before beside the new one itself
+/// The version that `with` means (`before`, a name, a number, `HEAD`; NULL: the last that was looked at), and where it lies. `*is` false: there is none
+/// before. What is there now has to be kept already (since_note). False: `why`.
+bool since_then(Mem *m, Star *s, const char *root, const char *rel, const char *with, SinceAt *at, const char **called, bool *is, const char **why);
