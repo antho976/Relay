@@ -1,5 +1,6 @@
 // A recipe's shapes (RShape) as c/solid and c/model know them: the same numbers under the other names. Lists stay the recipe's.
 #include "make/in.h"
+#include "crack/stuff.h"
 
 typedef struct { Mem *m; const StuffKit *kit; } Walk;
 static Shape shape(const Walk *w, const RShape *s);
@@ -122,6 +123,14 @@ static Shape solid(const Walk *w, const RSolid *s) {
         case SOLID_DENSE: return ON(SHAPE_DENSE, dense, .dense = s->dense.edge);
         case SOLID_WARP: return ON(SHAPE_WARP, warp, .warp = {recipe_is(s->warp.how, "bend") ? WARP_BEND : recipe_is(s->warp.how, "twist") ? WARP_TWIST : WARP_TAPER, s->warp.amount, s->warp.axis, s->warp.from.is, s->warp.to.is, s->warp.from.is ? s->warp.from.v : 0., s->warp.to.is ? s->warp.to.v : 0.});
         case SOLID_ROUGH: return ON(SHAPE_ROUGH, rough, .rough = {s->rough.amount, s->rough.size, s->rough.seed});
+        case SOLID_STRUCK: {
+            Dented o = {.of = CRACK_SHEET, .r = s->struck.r.is ? s->struck.r.v : 0., .deep = s->struck.deep.is ? s->struck.deep.v : 0., .seed = s->struck.seed}; CrackStuff of;
+            if (crack_stuff(s->struck.stuff.p, s->struck.stuff.n, &of)) o.of = of;
+            for (size_t i = 0; i < s->struck.at.n; i++) PUSH(w->m, o.at, s->struck.at.p[i]);
+            if (s->struck.way.is) o.way = s->struck.way.v;
+            if (s->struck.grain.is && s->struck.grain.v < 3) o.grain.c[s->struck.grain.v] = 1.;
+            return ON(SHAPE_STRUCK, struck, .struck = o);
+        }
         case SOLID_BURST: return ON(SHAPE_BURST, burst, .burst = {s->burst.torn.open, s->burst.torn.petals, s->burst.torn.start, s->burst.torn.seed, s->burst.torn.piece});
         case SOLID_SPILL: { const RSpill *h = &s->spill.how; Shapes on = many(w, &s->spill.on); return (Shape){.is = SHAPE_SPILL, .spill = {on, {h->at, h->runs, h->wide, h->long_, h->pool, h->seed}}}; }
         case SOLID_SCULPT: {

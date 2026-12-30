@@ -30,9 +30,9 @@ static Taken taken(Mem *m, Takens *kept, const PhAsset *a, const PhMade *made, b
         if (k->a == a && k->ground == ground && k->made.has_mass == made->has_mass && (!made->has_mass || k->made.mass == made->mass) && !k->made.of == !made->of && (!made->of || !strcmp(k->made.of, made->of))) return *k;
     }
     Taken o = {.a = a, .made = *made, .ground = ground, .t = thing_new(m, a->name, a->mesh, a->mats, made, 1, threads), .skin = FRESH(m, PhSkin)};
-    if (o.t->shapes.n && skin_new(m, phys_soup(m, a->mesh, NULL), ground ? SKIN_GROUND : SKIN_THING, o.t->stuff.thick, threads, o.skin)) {
+    if (o.t->shapes.n && husk_new(m, phys_soup(m, a->mesh, NULL), ground ? SKIN_GROUND : SKIN_THING, o.t->stuff.thick, threads, o.skin)) {
         const Convex *hull = &o.t->shapes.p[0];
-        o.worn = (Worn){.skin = o.skin, .middle = o.t->heft.at, .full = !ground && (hull->p.n < 3 || skin_hollow(o.skin, hull) < 0.009 * o.skin->size), .far = dlen(dsub(hull->middle, o.t->heft.at)) + hull->reach};
+        o.worn = (Worn){.skin = o.skin, .middle = o.t->heft.at, .full = !ground && (hull->p.n < 3 || husk_hollow(o.skin, hull) < 0.009 * o.skin->size), .far = dlen(dsub(hull->middle, o.t->heft.at)) + hull->reach};
     }
     PUSH(m, *kept, o);
     return o;
@@ -166,6 +166,35 @@ static void again(Mem *m, World *w, const Whos *who, const Takens *things, const
 /// What has come to lie among others is held back, or a heap would tremble for as long as it is poured: `damp` more once it has slowed down.
 static void settled(World *w, const Whos *who, double damp) {
     for (size_t i = 0; i < who->n && damp > 0.; i++) { PhBody *b = &w->bodies.p[who->p[i].body]; if (b->damp < damp && ddot(b->v, b->v) < square(0.15)) b->damp = least(damp, b->damp + damp * w->dt * 4.); }
+}
+/// One that came down harder than it bears is its pieces from now on, each going on as its place in it did and thrown out from where it struck.
+static bool broken_up(Mem *mem, Mem *m, World *w, Whos *who, Takens *things, Takens *kept, size_t k, D3 went, const PhMade *made, PhDice *d, unsigned threads) {
+    const Taken whole_ = AT(*things, who->p[k].thing); const PhAsset *a = whole_.a; const size_t at = who->p[k].body; const PhBody b = w->bodies.p[at]; const D33 r = dq_mat(b.at.q); const double fast = dlen(went);
+    D3 struck = D0; double many = 0.; bool first = true; const PhMade own = {.of = made->of};
+    for (size_t i = 0; i < w->touches.n; i++) for (size_t p = 0; p < w->touches.p[i].count; p++) { const PhTouch *t = &w->touches.p[i]; if (t->key[0] == at || t->key[2] == at) { struck = dadd(struck, t->key[0] == at ? t->p[p].ra : t->p[p].rb); many += 1.; } }
+    struck = dadd(b.at.x, many > 0. ? dmul(struck, 1. / many) : D0);
+    for (size_t i = 0; i < a->pieces.n; i++) {
+        const PhPiece *x = &a->pieces.p[i]; PhAsset *is = FRESH(mem, PhAsset); Box3 box;           // it is asked for by those that fall after this
+        if (!mesh_box(x->mesh, &box)) continue;
+        *is = (PhAsset){.name = rig_words(mem, "%s_S%02zu", a->name, i), .mesh = x->mesh, .mats = x->mats, .lo = box.lo, .hi = box.hi};
+        const Taken one = taken(m, kept, is, &own, false, threads);
+        if (!one.t->shapes.n) continue;
+        PhBody p = thing_body(m, one.t, one.t->name, DPOSE_HERE);
+        p.at.q = b.at.q; p.at.x = dadd(b.at.x, d33_on(&r, dsub(dadd(wide(x->at), one.t->heft.at), whole_.t->heft.at)));
+        const D3 off = dsub(p.at.x, struck); D3 out = d3(off.c[0], off.c[1], 0.);
+        const double far = dlen(out), much = phdice_from(d, 0.12, 0.5), up = phdice_from(d, 0., 0.22);
+        out = far > 1e-9 ? dmul(out, 1. / far) : D0;
+        p.v = dadd(dmul(dadd(went, dcross(b.w, dsub(p.at.x, b.at.x))), 0.3), dadd(dmul(out, fast * much), d3(0., 0., fast * up)));
+        const double x_ = phdice_from(d, -1., 1.), y_ = phdice_from(d, -1., 1.), z_ = phdice_from(d, -1., 1.);
+        p.w = dadd(dmul(b.w, 0.5), dmul(d3(x_, y_, z_), fast * 1.5));
+        PUSH(m, *things, one);
+        const Who w_ = {phworld_add(w, p), things->n - 1};
+        phworld_wear(w, w_.body, one.worn);
+        if (first) who->p[k] = w_; else PUSH(m, *who, w_);
+        first = false;
+    }
+    if (!first) w->bodies.p[at].gone = true;
+    return !first;
 }
 typedef struct { size_t of; const PhGround *g; } Land_;
 LIST(Land_, Lands);
@@ -362,7 +391,27 @@ static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *sh
         for (size_t i = 0; i < who.n; i++) { phworld_wake(&w, who.p[i].body); w.bodies.p[who.p[i].body].damp = 4.; }
         last = w.time;
     }
-    const bool heaped = (pile || scatter) && count > 1;
+    size_t broke = 0;
+    if (f->breaks.is) {
+        // Until none that is whole is still on its way.
+        D3s went = {0}; const size_t all_ = who.n;
+        SIZED(m, went, all_);
+        for (bool any = true; any && w.time < 30.;) {
+            for (size_t i = 0; i < all_; i++) went.p[i] = w.bodies.p[who.p[i].body].v;
+            phworld_step(&w);
+            any = false;
+            for (size_t i = 0; i < all_; i++) {
+                const size_t b = who.p[i].body; bool met = false;
+                if (who.p[i].thing >= f->things.n || w.bodies.p[b].gone) continue;
+                for (size_t t = 0; t < w.touches.n && !met; t++) if (w.touches.p[t].key[0] == b || w.touches.p[t].key[2] == b) for (size_t p = 0; p < w.touches.p[t].count; p++) met = met || w.touches.p[t].p[p].jn > 0.;
+                if (met && dlen(went.p[i]) > f->breaks.v && broken_up(mem, m, &w, &who, &things, &kept, i, went.p[i], &made, &d, threads)) { broke++; continue; }
+                any = any || (!w.bodies.p[b].asleep && w.bodies.p[b].at.x.c[2] > floor_ - 30.);
+            }
+        }
+        last = w.time;
+        if (!broke) PUSH(m, notes, rig_words(m, "nothing broke: none came down at %.1f m/s", f->breaks.v));
+    }
+    const bool heaped = ((pile || scatter) && count > 1) || broke;
     bool rests = rested(m, &w, &who, &things, last, heaped, 1, floor_);
     const double settled_ = w.time; double high = -MOST_D; size_t lost = 0, off = 0;
     parted(&w, &who);
@@ -394,6 +443,7 @@ static bool fall(Mem *mem, Mem *m, const RFall *f, Stoods *all, const PhShop *sh
     put_text(&o, "physics", word);
 #define PUT_N put_whole(&o, "n", who.n - lost); put_real(&o, "seconds", phys_round(settled_, 100.))
 #define PUT_OF json_key(&o, "of"); json_open(&o, '['); for (size_t i = 0; i < f->things.n; i++) json_say(&o, plain_text(m, f->things.p[i])); json_close(&o, ']')
+    if (broke) put_whole(&o, "broke", broke);
     if (settle) {
         // Who went anywhere, the farthest first.
         Wents went = {0}, moved = {0};

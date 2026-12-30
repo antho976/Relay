@@ -1,6 +1,7 @@
 // src/star_solid.rs: shapes as values, worked on by cutting, joining, bevelling and bending; each call wraps one more step round.
 #include <strings.h>
 #include "call/clothes.h"
+#include "crack/stuff.h"
 
 static Text show_solid(Star *s, Val v) { return recipe_words(call_say(s, "solid(%s)", recipe_shape_name(v.host->of))); }
 Val call_solid(Star *s, RShape shape) { return !call_bearable(s, recipe_way_RShape(), &shape) ? WRONG_ : star_host(s, &call_SOLID, NEW(RShape, shape)); }
@@ -316,7 +317,23 @@ CALL(do_cracks) {
 }
 CALL(do_dents) {
     UNUSED_;
-    OPTIONS(b, "dents", 0, "size", "deep", "share", "seed", "fine");
+    OPTIONS(b, "dents", 0, "size", "deep", "share", "seed", "fine", "at", "way", "of", "grain");
+    if (has(&b, "at")) {
+        // Where it was hit, and as what it gives: of itself, not of a sculpted skin.
+        RSolidStruck o = {.of = me(self), .stuff = text(&b, "of", "sheet"), .deep = sized(&b, "deep"), .grain = grain(&b), .seed = call_seeded(&b)}; CrackStuff stuff; const Val at = got(&b, "at"); const Val *p; size_t n = 0;
+        if (has(&b, "share") || has(&b, "fine")) star_fail(s, "dents() with `at` hits it there, and takes no `share` or `fine`");
+        if (!crack_stuff(o.stuff.p, o.stuff.n, &stuff)) star_fail(s, "dents() `of` is glass, wood, stone, brick, plaster or sheet, not %q", o.stuff);
+        if (BAD || !star_a_list(s, at, "dents() `at`", &p, &n)) return WRONG_;
+        if (n == 3 && (p[0].kind == V_INT || p[0].kind == V_NUM)) ADD(o.at, vec3(s, at, "dents() `at`"));
+        else for (size_t i = 0; i < n && !BAD; i++) ADD(o.at, vec3(s, p[i], "dents() `at`"));
+        if (!o.at.n || o.at.n > 200) star_fail(s, "dents() `at` is a place, (x, y, z), or a list of up to 200");
+        const RRealOpt wide_ = sized(&b, "size");
+        if (wide_.is) o.r = (RRealOpt){true, wide_.v / 2.};
+        if (has(&b, "way")) o.way = (RD3Opt){true, three(&b, "way", d3(0., 0., -1.))};
+        if (BAD) return WRONG_;
+        return call_solid(s, solid_of(s, (RSolid){.is = SOLID_STRUCK, .struck = o}));
+    }
+    if (has(&b, "way") || has(&b, "of") || has(&b, "grain")) star_fail(s, "dents() `way`, `of` and `grain` go with `at`, where it was hit");
     RStepDents o; o.size = sized(&b, "size"); o.deep = sized(&b, "deep"); o.share = call_share(&b, "share", 0.35); o.seed = call_seeded(&b);
     return sculpted(&b, self, (RStep){.is = STEP_DENTS, .dents = o});
 }

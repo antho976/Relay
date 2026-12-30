@@ -159,6 +159,14 @@ bool level_sky(Mem *m, const RPlace *p, SkyAsk *out) {
     if (!ask_sky(s, &p->sky.v, out)) give_up("a place's sky that is none");
     return true;
 }
+/// Whether a name is that of a piece of an asset, SM_Vase_S03, and which.
+static bool piece_of(Text t, const RAssetRecipe *a, size_t *at) {
+    const size_t l = a->name.n;
+    if (!a->done || !a->done->shatter || t.n < l + 4 || t.n > l + 6 || memcmp(t.p, a->name.p, l) || t.p[l] != '_' || t.p[l + 1] != 'S') return false;
+    *at = 0;
+    for (size_t c = l + 2; c < t.n; c++) { if (t.p[c] < '0' || t.p[c] > '9') return false; *at = *at * 10 + (size_t)(t.p[c] - '0'); }
+    return true;
+}
 static bool among(const RTexts *l, Text t) { for (size_t i = 0; i < l->n; i++) if (recipe_alike(l->p[i], t)) return true; return false; }
 static void hash(blake3_hasher *h, Text t) { const uint64_t n = t.n; blake3_hasher_update(h, &n, sizeof n); if (t.n) blake3_hasher_update(h, t.p, t.n); }
 static void key_of(Mem *m, const RRecipe *r, const RTexts *names, const LevelNeeds *n, uint8_t out[32]) {
@@ -176,7 +184,9 @@ static void key_of(Mem *m, const RRecipe *r, const RTexts *names, const LevelNee
         uint8_t own[32];
         // Whether it is there at all is in what is said of a place, whoever asks for it.
         hash(&k, a->name);
-        if (!a->done || !among(names, a->name)) continue;
+        bool in = among(names, a->name); size_t at;
+        for (size_t k = 0; k < names->n && !in; k++) in = piece_of(names->p[k], a, &at);
+        if (!a->done || !in) continue;
         n->key(n->of, a, own);
         blake3_hasher_update(&k, own, 32);
         hash(&k, recipe_debug(m, recipe_way_RCollide(), &a->done->collide));
@@ -280,6 +290,17 @@ bool level_of(Mem *m, const RRecipe *r, const LevelNeeds *n, LevelAll *out, Leve
     for (size_t i = 0; i < r->assets.n; i++) {
         const RAssetRecipe *a = &r->assets.p[i];
         for (size_t k = 0; k < names.n && a->done; k++) if (!got.p[k] && recipe_alike(names.p[k], a->name) && !(got.p[k] = n->built(n->of, a, wrong))) return false;
+    }
+    // A piece of what shatter() broke, by its own name.
+    for (size_t k = 0; k < names.n; k++) for (size_t i = 0; i < r->assets.n && !got.p[k]; i++) {
+        const RAssetRecipe *a = &r->assets.p[i]; size_t at;
+        if (!piece_of(names.p[k], a, &at)) continue;
+        const LevelBuilt *of = n->built(n->of, a, wrong);
+        if (!of) return false;
+        if (at >= of->pieces.n) continue;
+        size_t cap = 0; LevelBuilt *one = mem_grow(m, NULL, &cap, 1, sizeof *one);
+        *one = (LevelBuilt){.mesh = of->pieces.p[at].mesh, .mats = of->pieces.p[at].mats};
+        got.p[k] = one;
     }
     const Have h = {&names, &got};
     if (!level_in(m, r, n, &h, out, wrong)) return false;

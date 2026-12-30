@@ -2,6 +2,7 @@
 // with src/build.rs and `placed` of src/shapes.rs.
 #include "make/in.h"
 #include "stuff/own.h"
+#include "crack/crack.h"
 #include "stuff/sewn.h"
 
 LIST(const Mesh *, MeshRefs);
@@ -470,7 +471,7 @@ static void piece_some(void *of, size_t from, size_t to) {
     }
 }
 /// A part with holes, its holes closed: what a hand does not see of a plank, its back or its foot, is often left open, and only a body that
-/// is closed can be broken. As it was where that does not close it, for solid_shatter to say why.
+/// is closed can be broken. As it was where that does not close it, for crack_pieces to say why.
 static const Mesh *shut(Mem *m, const Mesh *part, unsigned threads) {
     const Report was = mesh_report(part, threads);
     if (!was.leaks || !was.open) return part;
@@ -517,7 +518,9 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
     slot_for(w->m, &mats, s->mat);
     Meshes pieces = {0};
     V3s middles = {0};
-    Why why = solid_shatter(w->m, parts.p, parts.n, s->n, s->seed, s->along, s->at.is ? &s->at.v : NULL, slot_of(&mats, s->mat), w->threads, &pieces, &middles);
+    Crack how = {.of = CRACK_ANY, .n = s->n, .seed = s->seed, .along = s->along, .hit = s->at.is ? &s->at.v : NULL, .size = s->size};
+    if (s->of.is && !crack_stuff(s->of.v.p, s->of.v.n, &how.of)) return "shatter(of=) knows no such stuff";
+    Why why = crack_pieces(w->m, parts.p, parts.n, &how, slot_of(&mats, s->mat), w->threads, &pieces, &middles);
     if (why) return why;
     MakeFiles all = {0};
     Faults wrong = {0};
