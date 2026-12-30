@@ -200,7 +200,7 @@ static void combed(Star *s) {
         o.color = (RD3Opt){true, c->look.color}; o.other = c->other; o.two_sided = (RBoolOpt){true, true};
         if (!o.cut.is) o.cut = some(recipe_is(c->look.of, "hair") ? 0.36 : 0.42);
         if (!o.rough.is) o.rough = some(1. - 0.6 * c->look.wet);
-        if (!o.through && !recipe_is(c->look.of, "slices")) o.through = recipe_is(c->look.of, "blades") ? 0.4 : c->look.hair ? 0. : 0.15;
+        if (o.through == 0. && !recipe_is(c->look.of, "slices")) o.through = recipe_is(c->look.of, "blades") ? 0.4 : c->look.hair ? 0. : 0.15;
         const RStuff *was = stuff_of(s, o.name);
         if (was) *stuff_of(s, o.name) = o; else say(s, o);
     }

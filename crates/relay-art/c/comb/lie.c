@@ -45,7 +45,7 @@ Why comb_ground(Mem *m, const Mesh *on, const CombAsk *a, bool by_place, unsigne
     g.size = box_long(&net);
     if (!(g.size > 0.f) || !isfinite(g.size)) return "comb() has no surface to grow on: `on` has no size";
     float area = net_area(&net, threads);
-    g.cell = a->how == COMB_SHELLS ? mostf(sqrtf(area * 2.4f / mostf((float)a->tris / 40.f, 64.f)), g.size / 60.f) : g.size / 110.f;
+    g.cell = a->how == COMB_SHELLS ? mostf(sqrtf(area * 2.4f / mostf((float)a->tris / 70.f, 64.f)), g.size / 60.f) : g.size / 110.f;
     if (by_place) net_split(m, &net, g.cell, threads);
     Around round_ = net_round(m, &net);
     g.up = net_normals(m, &net, &round_, threads);
@@ -196,13 +196,14 @@ V3 comb_lies(const CombAsk *a, const CombGround *g, const CombSpot *s) {
 }
 
 // ---- where it grows
-double comb_area(Mem *m, const CombGround *g, Reals *sums) {
+double comb_area(Mem *m, const CombGround *g, const Floats *by, Reals *sums) {
+    if (!by) by = &g->grows;
     double sum = 0.;
     for (size_t i = 0; i < g->tris.n; i++) {
         Tri t = AT(g->tris, i);
         V3 a = AT(g->at, t.v[0]);
         float grows = 0.f;
-        for (int k = 0; k < 3; k++) grows += g->bare.n && AT(g->bare, i) ? 0.f : withinf(AT(g->grows, t.v[k]), 0.f, 1.f);
+        for (int k = 0; k < 3; k++) grows += g->bare.n && AT(g->bare, i) ? 0.f : mostf(AT(*by, t.v[k]), 0.f);
         sum += (double)(len(cross(sub(AT(g->at, t.v[1]), a), sub(AT(g->at, t.v[2]), a))) * grows / 6.f);
         if (sums) PUSH(m, *sums, sum);
     }
@@ -213,13 +214,16 @@ static uint32_t picked(const Reals *sums, double x) {
     while (lo < hi) { size_t mid = (lo + hi) / 2; if (AT(*sums, mid) > x) hi = mid; else lo = mid + 1; }
     return (uint32_t)lo;
 }
-CombSpots comb_sown(Mem *m, const CombGround *g, size_t n, uint32_t seed, bool loose) {
+CombSpots comb_sown(Mem *m, const CombGround *g, const Floats *by, size_t n, uint32_t seed, bool loose) {
+    if (!by) by = &g->grows;
     CombSpots out = {0};
     Reals sums = {0};
-    double all = comb_area(m, g, &sums);
+    double all = comb_area(m, g, by, &sums), plain = comb_area(m, g, NULL, NULL);
     if (!(all > 0.) || !n) return out;
     // Even in the large and uneven in the small: each keeps its distance, less of it as room runs out.
-    float room = loose ? 0.f : sqrtf((float)(all / (double)n) * 0.72f), cell = mostf(room, 1e-6f);
+    // Where more is asked for they stand closer, by up to a quarter of the usual, and farther where less is.
+    const float usual = plain > 0. ? (float)(all / plain) : 1.f;
+    float room = loose ? 0.f : sqrtf((float)(plain / (double)n) * 0.72f), cell = mostf(room * 2.f, 1e-6f);
     Map3 heads = {0};
     Ids next = {0};
     uint32_t missed = 0;
@@ -232,15 +236,17 @@ CombSpots comb_sown(Mem *m, const CombGround *g, size_t n, uint32_t seed, bool l
         // Within a triangle as much as its corners say, not its mean.
         Tri t = AT(g->tris, s.tri);
         float peak = 0.f;
-        for (int c = 0; c < 3; c++) peak = mostf(peak, AT(g->grows, t.v[c]));
-        if ((g->bare.n && AT(g->bare, s.tri)) || !(s.grows > 0.02f) || comb_luck(seed, k, 5) * leastf(peak, 1.f) > s.grows) { missed++; if (missed > 4096 && out.n == 0) break; continue; }
+        float asks = 0.f;
+        for (int c = 0; c < 3; c++) { float b = mostf(AT(*by, t.v[c]), 0.f); peak = mostf(peak, b); asks += b * w[c]; }
+        if ((g->bare.n && AT(g->bare, s.tri)) || !(s.grows > 0.02f) || comb_luck(seed, k, 5) * peak > asks) { missed++; if (missed > 4096 && out.n == 0) break; continue; }
         if (loose) { PUSH(m, out, s); continue; }
         int32_t c[3];
         for (int i = 0; i < 3; i++) c[i] = (int32_t)withinf(floorf(s.at.c[i] / cell), -1e9f, 1e9f);
+        const float apart = room * withinf(sqrtf(usual * mostf(s.grows, 0.05f) / mostf(asks, 1e-6f)), 0.25f, 2.f);
         bool near = false;
         for (int q = 0; q < 27 && !near; q++) {
             uint32_t j = map_get(&heads, (uint32_t)(c[0] + q % 3 - 1), (uint32_t)(c[1] + q / 3 % 3 - 1), (uint32_t)(c[2] + q / 9 - 1));
-            for (; j != UINT32_MAX && !near; j = AT(next, j)) near = len(sub(AT(out, j).at, s.at)) < room;
+            for (; j != UINT32_MAX && !near; j = AT(next, j)) near = len(sub(AT(out, j).at, s.at)) < apart;
         }
         if (near) {
             if (++missed > 40) { room *= 0.9f; missed = 0; }

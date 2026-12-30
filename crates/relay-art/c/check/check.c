@@ -261,6 +261,7 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         const RShape *s = &is->shape;
         const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
+        if (!how && recipe_combed(s)) how = jot_fmt(m, "tris=%llu in its comb()", (unsigned long long)(c * budget / (faces ? faces : 1)));
         if (!how) { uint64_t t = c * budget / (faces ? faces : 1); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
         const char *one = jot_fmt(m, "%s%s at line %u, %llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));

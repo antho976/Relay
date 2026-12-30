@@ -36,9 +36,9 @@ bool comb_nearest(const CombGround *g, V3 p, float far, CombSpot *out, float *d)
 V3 comb_lies(const CombAsk *a, const CombGround *g, const CombSpot *s);
 typedef struct { float d, along; V3 at, way; } CombBeside;      // along: 0 at the line's beginning to 1 at its end
 CombBeside comb_beside(V3s line, V3 p);
-/// About `n` places, evenly apart in the large, more where more grows. The first k of them lie evenly too.
-CombSpots comb_sown(Mem *m, const CombGround *g, size_t n, uint32_t seed, bool loose);
-double comb_area(Mem *m, const CombGround *g, Reals *sums);     // of what grows; `sums` for a pick by luck
+/// About `n` places, evenly apart in the large, more where more grows. by: how much of them each point of the ground asks for, NULL as much as grows there.
+CombSpots comb_sown(Mem *m, const CombGround *g, const Floats *by, size_t n, uint32_t seed, bool loose);
+double comb_area(Mem *m, const CombGround *g, const Floats *by, Reals *sums);     // of what grows, each piece as often as `by` has it; `sums` for a pick by luck
 
 // ---- grow.c
 /// A lock's middle, `n` points of the list: from `first` on. own: its number for all luck; wide: at its widest; tone: 0 to 1, of the second colour.

@@ -1,6 +1,7 @@
 // What a recipe calls: `s.comb("fur", ..)` on a solid, `solid.comb(on, "fur", ..)` on a solid or a figure. It gives the hair alone, to be added
 // with a material of its own, whose look it brings along unless somebody says another.
 #include "call/in.h"
+#include "call/clothes.h"
 #include "call/hair.h"
 #include "comb/made.h"
 
@@ -26,7 +27,12 @@ static RRealOpt between(Bound *b, const char *name, double lo, double hi) {
     return (RRealOpt){true, x};
 }
 /// How deep a value is a list in lists, looked at by its first of each.
-static int deep(Val v) { int n = 0; for (; (v.kind == V_LIST || v.kind == V_TUPLE) && v.list->n && n < 4; n++) v = v.list->p[0]; return n; }
+static int deep(Star *s, Val v) {
+    int n = 0;
+    const Val *in;
+    for (size_t many; n < 4 && !BAD && (v.kind == V_LIST || v.kind == V_TUPLE) && star_items(s, v, &in, &many) && many; n++) v = in[0];
+    return n;
+}
 /// One line, or a list of them.
 static RD3sList lines_of(Bound *b, const char *name) {
     Star *s = b->s;
@@ -34,7 +40,7 @@ static RD3sList lines_of(Bound *b, const char *name) {
     Val v = got(b, name);
     if (!given(v) || BAD) return o;
     const char *what = call_what(b, name);
-    if (deep(v) < 3) { D3s one = call_line(s, v, what); ADD(o, one); return o; }
+    if (deep(s, v) < 3) { D3s one = call_line(s, v, what); ADD(o, one); return o; }
     const Val *p;
     size_t n = 0;
     if (!star_a_list(s, v, what, &p, &n)) return o;
@@ -51,11 +57,11 @@ static RCombSwirls swirls_of(Bound *b) {
     const char *what = call_what(b, "swirl");
     const Val *p, *q;
     size_t n = 1, k = 0;
-    if (deep(v) < 3) p = &v; else if (!star_a_list(s, v, what, &p, &n)) return o;
+    if (deep(s, v) < 3) p = &v; else if (!star_a_list(s, v, what, &p, &n)) return o;
     for (size_t i = 0; i < n && !BAD; i++) {
         // A place alone goes round a quarter.
         RCombSwirl one = {.turn = 90.};
-        if (deep(p[i]) == 1) one.at = vec3(s, p[i], what);
+        if (deep(s, p[i]) == 1) one.at = vec3(s, p[i], what);
         else {
             if (!star_a_list(s, p[i], what, &q, &k)) return o;
             if (!k || k > 3) { star_fail(s, "%s is ((x, y, z), degrees, reach), or a list of such", what); return o; }
@@ -155,7 +161,9 @@ Val comb_on_solid(CALL_ARGS) {
 CALL(comb_alone) {
     UNUSED_;
     OPTIONS(b, "solid.comb", 1, "on", COMB_WORDS);
-    RShape on = call_shape(s, got(&b, "on"), call_what(&b, "on"));
+    RShape on;
+    // A figure is its body as it stands, without what it wears that nothing lies on.
+    if (!call_as_body(s, got(&b, "on"), &on) && !BAD) on = call_shape(s, got(&b, "on"), call_what(&b, "on"));
     return BAD ? WRONG_ : combed(&b, on);
 }
 const Native comb_CALLS[] = {TAKES("comb", comb_alone)};

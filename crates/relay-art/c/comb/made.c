@@ -59,7 +59,7 @@ CombAsk comb_asked(Mem *m, const RCombed *c, uint8_t level) {
     }
     a.plait = c->plait;
     for (size_t i = 0; i < c->tied.n; i++) PUSH(m, a.tied, (float)c->tied.p[i]);
-    a.tris = c->tris.is ? c->tris.v : a.how == COMB_STRANDS ? 40000 : a.how == COMB_SHELLS ? 24000 : 16000;
+    a.tris = c->tris.is ? c->tris.v : a.how == COMB_STRANDS ? 40000 : 24000;
     a.seed = c->seed;
     a.level = level;
     return a;

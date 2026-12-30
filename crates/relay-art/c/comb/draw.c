@@ -40,8 +40,10 @@ static void hairs(GroomSheet *s, const CombDraw *d, Column c, uint32_t own, uint
         float phase = comb_luck(d->seed, id, 6) * 1.2f + comb_luck(d->seed, own, 7) * COMB_TURN, turns = 1.5f + d->curl * 7.f, swing = (0.02f + 0.16f * d->curl) * (full > 0.5f ? 0.5f : 1.f);
         float clump = full > 0.5f ? d->clump * 0.4f : withinf(d->clump + 0.4f * d->wet, 0.f, 0.95f), rough = comb_mix(0.42f, 0.22f, d->wet) + 0.12f * comb_luck(d->seed, id, 8), bow = comb_side(d->seed, id, 9) * 0.06f;
         V2 last = {{0.f, 0.f}};
+        // Nor does it begin in one: a root line shows on every strip that lies over others.
+        const float begin = full > 0.5f ? 0.f : 0.13f * comb_luck(d->seed, id, 10) * comb_luck(d->seed, id, 10);
         for (int j = 0; j <= steps; j++) {
-            float u = (float)j / (float)steps * end, px = comb_mix(x, to, clump * comb_ease(0.05f, 1.f, u)) + swing * sinf(phase + u * turns * COMB_TURN) * leastf(u * 5.f, 1.f) + bow * u;
+            float u = comb_mix(begin, end, (float)j / (float)steps), px = comb_mix(x, to, clump * comb_ease(0.05f, 1.f, u)) + swing * sinf(phase + u * turns * COMB_TURN) * leastf(u * 5.f, 1.f) + bow * u;
             px = full > 0.5f ? px - floorf(px) : withinf(px, 0.01f, 0.99f);
             V2 now = {{c.x0 + px * c.wide, u * high}};
             if (j && fabsf(now.c[0] - last.c[0]) < c.wide * 0.5f) {
@@ -122,7 +124,7 @@ static void sheet_of_feathers(GroomSheet *s, const CombDraw *d) {
                 V2 now = {{x, leastf(y, high * 0.985f)}};
                 if (j) {
                     V3 c = lerp(hue(d, comb_mix(t, 1.f, 0.35f * u), 0.4f + 0.2f * luck), d->tip, 0.55f * comb_ease(0.78f, 1.f, u) * (1.f - soft));
-                    GroomInk ink = {.color = c, .light = 0.62f + 0.38f * comb_ease(0.f, 0.4f, t), .id = luck, .rough = comb_mix(0.42f, 0.25f, d->wet) + 0.2f * soft, .lean = sign * (0.15f + 0.35f * u)};
+                    GroomInk ink = {.color = c, .light = 0.62f + 0.38f * comb_ease(0.f, 0.4f, t), .id = luck, .rough = comb_mix(0.66f, 0.3f, d->wet) + 0.2f * soft, .lean = sign * (0.15f + 0.35f * u)};
                     groom_sheet_line(s, last, now, soft > 0.5f ? 0.6f : 1.25f, soft > 0.6f ? 0.7f : 1.f, &ink);
                 }
                 last = now;

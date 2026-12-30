@@ -98,25 +98,26 @@ void comb_strip(Mem *m, CombMesh *k, const V3 *at, const V3 *up, size_t n, float
 }
 
 // ---- slices
-typedef struct { float x, y, w[3]; } Corner;                    // on the tiles' grid, and its share of each corner of its triangle
-enum { CORNERS = 12 };
+/// Where it is on the tiles' grid, how much grows there and how much of the second colour it has; and its share of each corner of its triangle.
+typedef struct { float c[4], w[3]; } Corner;
+enum { CORNERS = 14, GROWS = 2, TONE = 3, LEAST = 35 };          // LEAST: in hundredths, less than which grows as nothing
 /// What of a flat piece lies past a line across `axis`, on the side of `sign`.
 static size_t clipped(const Corner *in, size_t n, int axis, float line, float sign, Corner *out) {
     size_t to = 0;
     for (size_t i = 0; i < n; i++) {
         const Corner *a = &in[i], *b = &in[(i + 1) % n];
-        float da = ((axis ? a->y : a->x) - line) * sign, db = ((axis ? b->y : b->x) - line) * sign;
+        float da = (a->c[axis] - line) * sign, db = (b->c[axis] - line) * sign;
         if (da >= 0.f && to < CORNERS) out[to++] = *a;
         if ((da < 0.f) == (db < 0.f) || to >= CORNERS) continue;
         float t = da / (da - db);
-        Corner c = {comb_mix(a->x, b->x, t), comb_mix(a->y, b->y, t), {0}};
-        if (axis) c.y = line; else c.x = line;
+        Corner c;
+        for (int q = 0; q < 4; q++) c.c[q] = q == axis ? line : comb_mix(a->c[q], b->c[q], t);
         for (int q = 0; q < 3; q++) c.w[q] = comb_mix(a->w[q], b->w[q], t);
         out[to++] = c;
     }
     return to;
 }
-typedef struct { V3 at, up, lean; float high, own; } Base;
+typedef struct { V3 at, up, lean; float high; } Base;
 typedef struct { uint32_t of[3]; V2 on[3]; float own; } Piece;
 LIST(Base, Bases);
 LIST(Piece, Pieces);
@@ -135,19 +136,23 @@ Why comb_shells(Mem *m, const CombAsk *a, const CombGround *g, uint32_t slices, 
         if (!(len(raw) > 0.f)) continue;
         int z = fabsf(raw.c[2]) >= fabsf(raw.c[0]) && fabsf(raw.c[2]) >= fabsf(raw.c[1]) ? 2 : fabsf(raw.c[1]) >= fabsf(raw.c[0]) ? 1 : 0, x = z == 0 ? 1 : 0, y = z == 2 ? 1 : 2;
         Corner c[3];
-        float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
+        float lo[4] = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX}, hi[4] = {-FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX};
         for (int i = 0; i < 3; i++) {
-            c[i] = (Corner){of->p[i].c[x] / tile, of->p[i].c[y] / tile, {i == 0, i == 1, i == 2}};
-            lo[0] = leastf(lo[0], c[i].x); hi[0] = mostf(hi[0], c[i].x);
-            lo[1] = leastf(lo[1], c[i].y); hi[1] = mostf(hi[1], c[i].y);
+            const uint32_t v = AT(g->tris, t).v[i];
+            c[i] = (Corner){{of->p[i].c[x] / tile, of->p[i].c[y] / tile, AT(g->grows, v), AT(g->mix, v)}, {i == 0, i == 1, i == 2}};
+            for (int q = 0; q < 4; q++) { lo[q] = leastf(lo[q], c[i].c[q]); hi[q] = mostf(hi[q], c[i].c[q]); }
         }
         if (hi[0] - lo[0] > 4000.f || hi[1] - lo[1] > 4000.f) return "comb() as shells has too many hairs for so large a surface; say `density` lower";
-        for (float i = floorf(lo[0]); i < hi[0]; i += 1.f) for (float j = floorf(lo[1]); j < hi[1]; j += 1.f) {
+        // Where one colour ends and the other begins it is cut, and where hair ends: a pile has its pattern to the hair, not to the triangle.
+        const int sides = hi[TONE] - lo[TONE] > 0.35f ? 2 : 1;
+        for (float i = floorf(lo[0]); i < hi[0]; i += 1.f) for (float j = floorf(lo[1]); j < hi[1]; j += 1.f) for (int side = 0; side < sides; side++) {
             Corner p[CORNERS], q[CORNERS];
             size_t n = clipped(c, 3, 0, i, 1.f, p);
             n = clipped(p, n, 0, i + 1.f, -1.f, q);
             n = clipped(q, n, 1, j, 1.f, p);
             n = clipped(p, n, 1, j + 1.f, -1.f, q);
+            if (lo[GROWS] < (float)LEAST / 100.f) { n = clipped(q, n, GROWS, (float)LEAST / 100.f, 1.f, p); memcpy(q, p, n * sizeof *q); }
+            if (sides > 1) { n = clipped(q, n, TONE, 0.5f, side ? 1.f : -1.f, p); memcpy(q, p, n * sizeof *q); }
             if (n < 3) continue;
             uint32_t id[CORNERS];
             float grows = 0.f, tone = 0.f;
@@ -155,7 +160,7 @@ Why comb_shells(Mem *m, const CombAsk *a, const CombGround *g, uint32_t slices, 
                 CombSpot s = comb_spot(g, t, q[v].w);
                 float high = a->length * s.length * withinf(s.grows * 1.5f, 0.f, 1.f), lift = withinf(a->lift * s.lift * (1.f - 0.5f * a->wet), 4.f, 90.f) * COMB_TURN / 360.f;
                 V3 lies = comb_lies(a, g, &s);
-                Base b = {s.at, s.up, add(mul(lies, cosf(lift)), v3(0.f, 0.f, -0.35f * a->fall)), high * mostf(sinf(lift), 0.2f), s.mix};
+                Base b = {s.at, s.up, add(mul(lies, cosf(lift)), v3(0.f, 0.f, -0.35f * a->fall)), high * mostf(sinf(lift), 0.2f)};
                 b.lean = mul(b.lean, high);
                 grows = mostf(grows, high);
                 tone += s.mix / (float)n;
@@ -169,8 +174,9 @@ Why comb_shells(Mem *m, const CombAsk *a, const CombGround *g, uint32_t slices, 
                 }
             }
             if (grows < a->length * 0.03f) continue;
+            if (sides > 1) tone = side ? hi[TONE] : lo[TONE];
             for (size_t v = 1; v + 1 < n; v++) {
-                Piece one = {{id[0], id[v], id[v + 1]}, {{{q[0].x - i, q[0].y - j}}, {{q[v].x - i, q[v].y - j}}, {{q[v + 1].x - i, q[v + 1].y - j}}}, tone};
+                Piece one = {{id[0], id[v], id[v + 1]}, {{{q[0].c[0] - i, q[0].c[1] - j}}, {{q[v].c[0] - i, q[v].c[1] - j}}, {{q[v + 1].c[0] - i, q[v + 1].c[1] - j}}}, withinf(tone, 0.f, 1.f)};
                 if (one.of[0] != one.of[1] && one.of[1] != one.of[2] && one.of[2] != one.of[0]) PUSH(m, pieces, one);
             }
         }

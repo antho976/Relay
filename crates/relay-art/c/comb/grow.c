@@ -13,7 +13,7 @@ CombPicture comb_picture(CombSort sort, CombHow how) {
     return how == COMB_SHELLS ? COMB_OF_SLICES : sort == COMB_GRASS ? COMB_OF_BLADES : sort == COMB_FEATHER ? COMB_OF_FEATHERS : COMB_OF_HAIR;
 }
 
-typedef struct { const CombAsk *a; const CombGround *g; const CombSpot *at; const Winding *cut, *within_; size_t points; bool winds; float back; CombGrown *to; } Growing;
+typedef struct { const CombAsk *a; const CombGround *g; const CombSpot *at; const Winding *cut, *within_; size_t points; bool winds, over; float back; CombGrown *to; } Growing;
 /// Whether hair may be there.
 static bool may(const Growing *c, V3 p) {
     for (size_t i = 0; i < c->a->cut.n; i++) if (winding_inside(&c->cut[i], p)) return false;
@@ -33,20 +33,21 @@ static float grown(const Growing *c, const CombSpot *s, uint32_t own, V3 *at, V3
     // Where nothing says a way each goes its own.
     float any = comb_luck(seed, own, 13) * COMB_TURN;
     V3 x = comb_across(s->up), own_way = comb_turned(x, s->up, any), flat = held > 0.05f ? unit(add(mul(lies, 1.f / held), mul(own_way, 0.6f * a->frizz))) : own_way;
-    if (held <= 0.05f) lift = mostf(lift, 1.2f);
     V3 pos = s->at, was = s->up;
-    if (c->back > 0.f && held > 0.05f) {
+    const float back = c->back * (c->over ? s->length : leastf(sqrtf(s->length) * 1.1f, 1.f));
+    if (back > 0.f) {
         // A strip begins a little behind its root: where hair goes away from a place to all sides its skin is covered too. Not over a parting.
         CombSpot q;
         float d;
-        if (comb_nearest(g, sub(s->at, mul(flat, c->back)), c->back, &q, &d) && q.grows > 0.3f && !(g->bare.n && AT(g->bare, q.tri)) && (!a->parts.n || dot(comb_lies(a, g, &q), lies) > 0.f)) {
+        if (comb_nearest(g, sub(s->at, mul(flat, back)), back, &q, &d) && q.grows > 0.3f && !(g->bare.n && AT(g->bare, q.tri)) && (!a->parts.n || dot(comb_lies(a, g, &q), lies) > 0.f)) {
             pos = q.at;
             was = q.up;
-            length += c->back;
+            length += back;
             step = length / (float)(n - 1);
         }
     }
-    V3 dir = unit(add(mul(flat, cosf(lift)), mul(was, sinf(lift))));
+    if (c->over) lift *= 0.35f;
+    V3 dir = unit(add(mul(comb_flat(flat, was), cosf(lift)), mul(was, sinf(lift))));
     float low = leastf(length * 0.03f, a->lock * 0.12f) * (0.25f + comb_luck(seed, own, 14));
     // As strong at every length of step.
     float follow = 1.f - powf(withinf(a->stiff, 0.f, 1.f), 6.f / (float)(n - 1)), falls = a->fall * (1.f + 0.3f * a->wet) * 3.f / (float)(n - 1);
@@ -56,7 +57,9 @@ static float grown(const Growing *c, const CombSpot *s, uint32_t own, V3 *at, V3
         float u = (float)j / (float)(n - 1), d;
         CombSpot q;
         if (follow > 0.f && comb_nearest(g, pos, length + a->lock, &q, &d)) {
-            V3 way = comb_lies(a, g, &q);
+            V3 way = comb_lies(a, g, &q), own_ = comb_flat(dir, q.up);
+            // One laid over a place all hair goes away from first comes against the way of the rest.
+            if (c->over && dot(way, own_) <= 0.f) way = unit(own_);
             float l = len(way), stands = lift * (1.f - u) * (1.f - u), near = 1.f - comb_ease(length * 0.15f, length * 0.55f, d);
             if (l > 0.05f) dir = unit(lerp(dir, add(mul(way, cosf(stands) / l), mul(q.up, sinf(stands))), follow * near * leastf(l * 1.5f, 1.f)));
         }
@@ -133,17 +136,17 @@ static void grow_some(void *of, size_t from, size_t to) {
         l->length = whole;
     }
 }
-static CombGrown locks_of(Mem *m, const CombAsk *a, const CombGround *g, CombSpots at, size_t points, bool winds_, float back, unsigned threads) {
+static CombGrown locks_of(Mem *m, const CombAsk *a, const CombGround *g, CombSpots at, uint32_t first, size_t points, bool winds_, float back, unsigned threads) {
     CombGrown o = {0};
     SIZED(m, o.at, at.n * points);
     SIZED(m, o.up, at.n * points);
     SIZED(m, o.locks, at.n);
-    for (size_t i = 0; i < at.n; i++) AT(o.locks, i) = (CombLock){.first = (uint32_t)(i * points), .own = (uint32_t)i};
+    for (size_t i = 0; i < at.n; i++) AT(o.locks, i) = (CombLock){.first = (uint32_t)(i * points), .own = first + (uint32_t)i};
     size_t cap = 0;
     Winding *w = mem_grow(m, NULL, &cap, a->cut.n + a->within.n + 1, sizeof *w);
     for (size_t i = 0; i < a->cut.n; i++) w[i] = winding_of(m, &AT(a->cut, i), threads);
     for (size_t i = 0; i < a->within.n; i++) w[a->cut.n + i] = winding_of(m, &AT(a->within, i), threads);
-    Growing c = {a, g, at.p, w, w + a->cut.n, points, winds_, back, &o};
+    Growing c = {a, g, at.p, w, w + a->cut.n, points, winds_, first > 0, back, &o};
     if (at.n) share(at.n, 32, threads, grow_some, &c);
     return o;
 }
@@ -156,6 +159,8 @@ static void hairs_of(void *of, size_t from, size_t to) {
     const CombAsk *a = c->a;
     const size_t n = c->points;
     for (size_t i = from; i < to; i++) {
+        // One that is far from every lock goes with none.
+        if (AT(*c->of, i) == UINT32_MAX) { AT(*c->length, i) = 0.f; continue; }
         const CombLock *l = &AT(c->g->locks, AT(*c->of, i));
         const V3 *line = SPAN(c->g->at, l->first, n), *out = SPAN(c->g->up, l->first, n);
         V3 *at = SPAN(*c->at, i * n, n), *up = SPAN(*c->up, i * n, n), off = sub(c->roots[i].at, line[0]);
@@ -223,6 +228,52 @@ static Ids nearest_locks(Mem *m, CombSpots roots, const CombGrown *g, float room
     return of;
 }
 
+// ---- what no strip lies over
+typedef struct { V3 at; float wide; uint32_t next; } Over;
+LIST(Over, Overs);
+typedef struct { Map3 heads; Overs of; float cell; } Covers;
+static void cell_of(const Covers *c, V3 p, int32_t k[3]) { for (int i = 0; i < 3; i++) k[i] = (int32_t)withinf(floorf(p.c[i] / c->cell), -1e9f, 1e9f); }
+static void covers(Mem *m, Covers *c, V3 at, float wide_) {
+    int32_t k[3];
+    cell_of(c, at, k);
+    uint32_t was = map_set(m, &c->heads, (uint32_t)k[0], (uint32_t)k[1], (uint32_t)k[2], (uint32_t)c->of.n);
+    PUSH(m, c->of, (Over){at, wide_, was});
+}
+static bool covered(const Covers *c, V3 p, V3 up) {
+    int32_t k[3];
+    cell_of(c, p, k);
+    for (int q = 0; q < 27; q++) for (uint32_t j = map_get(&c->heads, (uint32_t)(k[0] + q % 3 - 1), (uint32_t)(k[1] + q / 3 % 3 - 1), (uint32_t)(k[2] + q / 9 - 1)); j != UINT32_MAX; j = AT(c->of, j).next) {
+        V3 off = sub(AT(c->of, j).at, p);
+        float high = dot(off, up);
+        if (len(sub(off, mul(up, high))) < AT(c->of, j).wide && high > -c->cell) return true;
+    }
+    return false;
+}
+static float strip_wide(const CombAsk *a, const CombLock *l, float wide_) { return wide_ * (0.75f + 0.5f * comb_luck(a->seed, l->own, 42)) * leastf(sqrtf(l->length / a->length) * 1.1f, 1.f); }
+/// Places of the skin that show between the strips, no more than `most_`, none under another's strip.
+static CombSpots bald(Mem *m, const CombAsk *a, const CombGround *g, const CombGrown *l, size_t points, float wide_, size_t most_) {
+    CombSpots out = {0};
+    Covers c = {.cell = mostf(wide_ * 0.5f, a->length * 0.3f)};
+    for (size_t i = 0; i < l->locks.n; i++) {
+        const CombLock *k = &AT(l->locks, i);
+        const float half = strip_wide(a, k, wide_) * (a->sort == COMB_FEATHER ? 0.36f : 0.4f);
+        // Its last part is thin and lets the skin through.
+        for (size_t j = 0; j + 1 < points && k->n; j++) {
+            V3 p = AT(l->at, k->first + j), q = AT(l->at, k->first + j + 1);
+            int steps = 1 + (int)(len(sub(q, p)) / (half * 0.7f));
+            for (int s = 0; s < steps && s < 64; s++) if ((float)j + (float)s / (float)steps < 0.72f * (float)(points - 1)) covers(m, &c, lerp(p, q, (float)s / (float)steps), half);
+        }
+    }
+    CombSpots look = comb_sown(m, g, NULL, l->locks.n * 12, a->seed + 9, true);
+    for (size_t i = 0; i < look.n && out.n < most_; i++) {
+        const CombSpot *s = &AT(look, i);
+        if (covered(&c, s->at, s->up)) continue;
+        PUSH(m, out, *s);
+        covers(m, &c, s->at, wide_ * 0.5f);
+    }
+    return out;
+}
+
 // ---- all of it
 static bool tight(const CombAsk *a) { return a->curl > 0.f && (a->curl < a->lock * 0.35f || a->length * a->turns > 3.5f); }   // too close for a strip to follow: on its picture
 static size_t points_for(const CombAsk *a, CombHow how, uint8_t level) {
@@ -245,7 +296,7 @@ Why comb_grown(Mem *m, const CombAsk *asked, const CombGround *g, unsigned threa
     // From afar a hair by itself is less than a pixel: a strip with many of them stays seen.
     if (a.how == COMB_STRANDS && level >= 2 && a.sort != COMB_FEATHER && comb_picture(a.sort, COMB_STRIPS) == comb_picture(a.sort, COMB_STRANDS)) a.how = COMB_STRIPS;
     *cost = (CombCost){.how = a.how};
-    double area = comb_area(m, g, NULL);
+    double area = comb_area(m, g, NULL, NULL);
     cost->area = (float)area;
     if (!(area > 0.) && !a.into.n) return "comb() found nowhere to grow: `by` is 0 all over the surface";
     a.wide = mostf(a.wide, 1e-6f);
@@ -262,12 +313,22 @@ Why comb_grown(Mem *m, const CombAsk *asked, const CombGround *g, unsigned threa
         float least_ = sqrtf((float)area * 5.f / mostf(room - had * 1.6f, room * 0.3f));
         cost->fewer = tile < least_ * 0.98f && level == 0;
         tile = mostf(tile, least_);
+        Why why = NULL;
+        // What cutting makes of it is known once it is cut: with larger tiles again, then with fewer slices, till it is what it may be.
+        for (int k_ = 0; k_ < 5; k_++) {
+            k = (CombMesh){0};
+            why = comb_shells(m, &a, g, slices, tile, &k);
+            if (why) return why;
+            float over = (float)k.tris.n / tris;
+            if (over < 1.1f || k_ == 4) break;
+            if (k_ < 2) { tile *= withinf(sqrtf(over) * 1.1f, 1.1f, 2.5f); cost->fewer = cost->fewer || !level; }
+            else if (slices > 5) slices = slices * 2 / 3;
+            else break;
+        }
         cost->slices = slices;
         cost->hairs = (uint32_t)withinf((float)(area / (double)(tile * tile)) * 400.f, 0.f, 4e9f);
         cost->wide = tile / 20.f;
         cost->longest = a.length;
-        Why why = comb_shells(m, &a, g, slices, tile, &k);
-        if (why) return why;
     } else {
         const bool feather = a.sort == COMB_FEATHER, blade = a.sort == COMB_GRASS, strands = a.how == COMB_STRANDS;
         size_t points = points_for(&a, a.how, level);
@@ -275,27 +336,30 @@ Why comb_grown(Mem *m, const CombAsk *asked, const CombGround *g, unsigned threa
         // What one of them takes.
         float each = strands ? feather ? (float)(points - 1) * 4.f : blade ? (float)(points - 1) * 4.f - 2.f : (float)sides * (2.f * (float)(points - 1) - 1.f) : (float)(points - 1) * (level ? 2.f : 4.f);
         float lock = a.lock * wider, want;
+        // Shorter strips are narrower too: where hair is short it takes more of them to hide the skin.
+        Floats asks = {0};
+        SIZED(m, asks, g->at.n);
+        for (size_t i = 0; i < asks.n; i++) { float l = mostf(AT(g->length, i), 0.06f); AT(asks, i) = withinf(AT(g->grows, i), 0.f, 1.f) / (l * leastf(sqrtf(l) * 1.1f, 1.f)); }
+        const double strip_area = comb_area(m, g, &asks, NULL);
         if (strands && !feather) want = a.n ? (float)a.n * share_ : (float)area * a.density * share_;
         else {
             if (feather) lock = a.wide * wider;
             // A strip hides about six tenths of what it lies on, and stands up from the rest.
-            want = a.n && (feather || a.how == COMB_STRIPS) ? (float)a.n * share_ : (float)area * a.cover / mostf(lock * a.length * (feather ? 0.75f : 0.62f), 1e-12f) * (level ? share_ * wider * wider : 1.f);
+            want = a.n && (feather || a.how == COMB_STRIPS) ? (float)a.n * share_ : (float)strip_area * a.cover / mostf(lock * a.length * (feather ? 0.75f : 0.62f), 1e-12f) * (level ? share_ * wider * wider : 1.f);
         }
         float many = leastf(want, tris / each);
         many = mostf(floorf(many), 1.f);
         if (want > many * 1.02f && !level) cost->fewer = true;
         if (strands && !feather) {
             float wide = a.wide * wider * (cost->fewer ? withinf(sqrtf(want / many), 1.f, 2.5f) : 1.f);
-            CombSpots seeds = comb_sown(m, g, place(within(area / (double)(a.lock * a.lock * 1.1f), 1., (double)many)), a.seed, false);
+            CombSpots seeds = comb_sown(m, g, NULL, place(within(area / (double)(a.lock * a.lock * 1.1f), 1., (double)many)), a.seed, false);
             if (!seeds.n) return "comb() found nowhere to grow: `by` is 0 all over the surface";
             CombAsk still = a;
             still.curl = 0.f;              // each hair of a lock winds by itself
-            CombGrown locks = locks_of(m, &still, g, seeds, points, a.wave > 0.f && points > 4, 0.f, threads);
+            CombGrown locks = locks_of(m, &still, g, seeds, 0, points, a.wave > 0.f && points > 4, 0.f, threads);
             for (size_t i = 0; i < locks.locks.n; i++) AT(locks.locks, i).curl = a.curl * AT(locks.locks, i).root.curl;
-            CombSpots roots = comb_sown(m, g, place((double)many), a.seed + 77, many > 60000.f);
+            CombSpots roots = comb_sown(m, g, NULL, place((double)many), a.seed + 77, many > 60000.f);
             Ids of = nearest_locks(m, roots, &locks, a.lock * 1.3f);
-            // None too far from every lock: it goes with the first there is.
-            for (size_t i = 0; i < of.n; i++) if (AT(of, i) == UINT32_MAX) AT(of, i) = (uint32_t)(i % locks.locks.n);
             V3s at = {0}, up = {0};
             Floats length = {0};
             SIZED(m, at, roots.n * points);
@@ -318,17 +382,27 @@ Why comb_grown(Mem *m, const CombAsk *asked, const CombGround *g, unsigned threa
             cost->wide = wide;
         } else {
             // Fewer than it wants are wider, so that no skin shows.
+            // A quarter of them is for what the rest leave bare.
+            const size_t most_ = (size_t)leastf(want * 1.3f, tris / each) + 1;
+            many = mostf(floorf(leastf(many, tris / each * 0.76f)), 1.f);
             float grows = cost->fewer ? sqrtf(want / many) : 1.f, wide = lock * (feather ? leastf(grows, 1.6f) : grows);
-            CombSpots seeds = comb_sown(m, g, place((double)many), a.seed, false);
+            CombSpots seeds = comb_sown(m, g, &asks, place((double)many), a.seed, false);
             if (!seeds.n) return "comb() found nowhere to grow: `by` is 0 all over the surface";
-            CombGrown locks = locks_of(m, &a, g, seeds, points, !feather && (a.wave > 0.f || a.curl > 0.f) && !(tight(&a) && a.wave <= 0.f), wide * 0.45f, threads);
+            const bool winding = !feather && (a.wave > 0.f || a.curl > 0.f) && !(tight(&a) && a.wave <= 0.f);
+            CombGrown locks = locks_of(m, &a, g, seeds, 0, points, winding, wide * 0.45f, threads);
             CombPicture is = comb_picture(a.sort, a.how);
+            // Then what is still bare, where hair parts or goes round: a third as many more at most, each laid over such a place.
+            CombSpots bare = blade || a.cut.n || a.within.n ? (CombSpots){0} : bald(m, &a, g, &locks, points, wide, most_ > seeds.n ? most_ - seeds.n : 0);
+            CombGrown more = locks_of(m, &a, g, bare, (uint32_t)seeds.n, points, winding, a.length * 0.4f, threads);
+            for (size_t i = 0; i < more.locks.n; i++) { CombLock l = AT(more.locks, i); l.first += (uint32_t)locks.at.n; PUSH(m, locks.locks, l); }
+            for (size_t i = 0; i < more.at.n; i++) PUSH(m, locks.at, AT(more.at, i));
+            for (size_t i = 0; i < more.up.n; i++) PUSH(m, locks.up, AT(more.up, i));
             for (size_t i = 0; i < locks.locks.n; i++) {
                 const CombLock *l = &AT(locks.locks, i);
                 if (!l->n) continue;
                 const V3 *line = SPAN(locks.at, l->first, points), *up = SPAN(locks.up, l->first, points);
                 uint32_t own = l->own;
-                float w = wide * (0.75f + 0.5f * comb_luck(a.seed, own, 42)) * leastf(sqrtf(l->length / a.length) * 1.1f, 1.f), roll = comb_side(a.seed, own, 43) * (feather ? 0.12f : 0.35f);
+                float w = strip_wide(&a, l, wide), roll = comb_side(a.seed, own, 43) * (feather ? 0.12f : 0.35f);
                 CombTile tile = comb_tile(is, a.how, own * 7 + (uint32_t)(comb_luck(a.seed, own, 44) * 7.f));
                 if (feather) comb_blade(m, &k, line, up, points, w, level ? 0.f : 0.18f, false, tile, l->tone);
                 else comb_strip(m, &k, line, up, points, w, level ? 0.f : blade ? 0.1f : 0.28f, blade ? roll * 4.f : roll, comb_luck(a.seed, own, 45) < 0.5f, tile, l->tone);
