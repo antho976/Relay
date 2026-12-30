@@ -256,12 +256,11 @@ void check_words(CheckSpoilt *w) {
         for (size_t k = 0; k < i; k++) before = before || f->mats.p[k].tex[PROBE_COLOR].image == t->image;
         if (t->image >= f->images.n || before) continue;
         Mem mine;
-        Picture p;
-        const char *why;
         mem_open(&mine);
         if (!l.n) l = stamps(&own);
         Rows r = {0};
-        if (f->images.p[t->image].p && look_picture(&mine, f->images.p[t->image].p, f->images.p[t->image].n, &p, &why) && p.px) r = read_of(&mine, &p, &l);
+        const Picture *p = check_picture(w, t->image);
+        if (p) r = read_of(&mine, p, &l);
         // Where they lie on the model, and from which side they are seen there.
         for (size_t q = 0; q < f->parts.n && r.n; q++) {
             const ProbePart *o = &f->parts.p[q];

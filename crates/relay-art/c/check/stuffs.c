@@ -14,11 +14,6 @@ Rgba check_pixel(const Picture *p, V2 u) {
     if (k >= p->high) k = p->high - 1;
     return p->px[k * p->wide + i];
 }
-bool check_picture(const CheckSpoilt *w, Mem *m, const ProbeMat *x, ProbeKind kind, Picture *o) {
-    const uint32_t i = x->tex[kind].image;
-    const char *why;
-    return i < w->f->images.n && w->f->images.p[i].p && look_picture(m, w->f->images.p[i].p, w->f->images.p[i].n, o, &why) && o->px && o->wide && o->high;
-}
 /// What a stuff's triangles show of a picture, at about so many places, each by how much of the surface it is.
 typedef void (*Seen)(void *of, Rgba px, double much);
 static void looked(const CheckSpoilt *w, const Ids *tris, const Picture *p, const ProbeTex *t, double area, Seen seen, void *of) {
@@ -61,19 +56,20 @@ static void one(CheckSpoilt *w, const ProbeMat *x, const Ids *tris, double area,
     if (glow > .45f && x->tex[PROBE_GLOW].image == PROBE_NONE && drawn && share_ > .2 && !x->bare_light) check_told(w, "glow_all", F("%sall of it glows (emissiveFactor %.2g, no picture of what does), over its colour picture, on %s of the surface: it is flat and bright in the dark", of, (double)glow, share_of(m, share_)), "emissiveFactor 0, or an emissiveTexture that is black where nothing glows", none(), NULL);
     if (!uv) { if (x->blend && !drawn && x->color[3] > .985f && share_ > .02) check_told(w, "blend", F("%salphaMode is BLEND and nothing of it can be seen through (alpha %.2g)", of, (double)x->color[3]), "alphaMode OPAQUE: what is blended is drawn in no sure order, so its far side shows through its near one, and it casts no shadow", none(), NULL); return; }
     mem_open(&own);
-    Picture p;
-    if (drawn && share_ > .005 && (x->blend || (!x->cut && !x->clear)) && check_picture(w, &own, x, PROBE_COLOR, &p)) {
+    const Picture *p = NULL;
+    // The colour last: what is held of it serves the seams.
+    if (x->tex[PROBE_NORMAL].image != PROBE_NONE && share_ > .02 && (p = check_picture(w, x->tex[PROBE_NORMAL].image))) {
         Sums s = {0};
-        looked(w, tris, &p, &x->tex[PROBE_COLOR], area, sums, &s);
-        if (x->blend && s.all > 0. && s.full > .999 * s.all && x->color[3] > .985f) check_told(w, "blend", F("%salphaMode is BLEND and nothing of it can be seen through: %s of its picture is solid", of, share_of(m, s.full / s.all)), "alphaMode OPAQUE: what is blended is drawn in no sure order, so its far side shows through its near one, and it casts no shadow", none(), NULL);
-        if (!x->blend && s.none > .05 * s.all && s.none < .97 * s.all && s.none + s.full > .8 * s.all) check_told(w, "cut_lost", F("%s%s of its picture is cut out (alpha 0) where it lies on the model, and its alphaMode is OPAQUE: it is drawn solid there", of, share_of(m, s.none / s.all)), "alphaMode MASK for leaves, hair and lace, BLEND for glass; or no alpha in the picture, if nothing is meant by it", none(), NULL);
-    }
-    if (x->tex[PROBE_NORMAL].image != PROBE_NONE && share_ > .02 && check_picture(w, &own, x, PROBE_NORMAL, &p)) {
-        Sums s = {0};
-        looked(w, tris, &p, &x->tex[PROBE_NORMAL], area, sums, &s);
+        looked(w, tris, p, &x->tex[PROBE_NORMAL], area, sums, &s);
         const double a = s.sum[0] / most(s.all, 1.), b = s.sum[1] / most(s.all, 1.);
         // 128 made lighter as a colour is, is 188: (0.47, 0.47).
         if (a > .3 && b > .3 && fabs(a - b) < .15) check_told(w, "normal_broken", F("%sits normal picture leans %.0f degrees to one side all over, as one does that was saved as a colour (sRGB: 128 became %.0f)", of, atan(hypot(a, b)) * 57.29578, 127.5 + 63.75 * (a + b)), "write it as plain numbers, flat is (128, 128, 255)", none(), NULL);
+    }
+    if (drawn && share_ > .005 && (x->blend || (!x->cut && !x->clear)) && (p = check_picture(w, x->tex[PROBE_COLOR].image))) {
+        Sums s = {0};
+        looked(w, tris, p, &x->tex[PROBE_COLOR], area, sums, &s);
+        if (x->blend && s.all > 0. && s.full > .999 * s.all && x->color[3] > .985f) check_told(w, "blend", F("%salphaMode is BLEND and nothing of it can be seen through: %s of its picture is solid", of, share_of(m, s.full / s.all)), "alphaMode OPAQUE: what is blended is drawn in no sure order, so its far side shows through its near one, and it casts no shadow", none(), NULL);
+        if (!x->blend && s.none > .05 * s.all && s.none < .97 * s.all && s.none + s.full > .8 * s.all) check_told(w, "cut_lost", F("%s%s of its picture is cut out (alpha 0) where it lies on the model, and its alphaMode is OPAQUE: it is drawn solid there", of, share_of(m, s.none / s.all)), "alphaMode MASK for leaves, hair and lace, BLEND for glass; or no alpha in the picture, if nothing is meant by it", none(), NULL);
     }
     mem_close(&own);
 }
@@ -106,7 +102,7 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
     const ProbeTex *t = &x->tex[PROBE_COLOR];
     const EdgeMap *e = &w->s->edges;
     const Mesh *s = &w->s->mesh;
-    Picture p;
+    const Picture *p = NULL;
     if (t->image == PROBE_NONE) return;
     mem_open(&own);
     bool read = false;
@@ -134,14 +130,14 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
         if (!torn) { const uint32_t x_ = top(up, f[0]), y_ = top(up, f[1]); AT(up, x_ < y_ ? y_ : x_) = x_ < y_ ? x_ : y_; continue; }
         // Shaded as one: an edge that is hard anyway may be painted as two.
         if (dot(AT(w->way, f[0]), AT(w->way, f[1])) < .9f || (w->f->parts.p[w->home.p[f[0]]].has_way && (dot(lit[0][0], lit[1][0]) < .9f || dot(lit[0][1], lit[1][1]) < .9f))) continue;
-        if (!read) { if (!check_picture(w, &own, x, PROBE_COLOR, &p)) break; read = true; }
+        if (!read) { read = true; p = check_picture(w, t->image); if (!p) break; }
         double by[3] = {0., 0., 0.}, usual = 0., light = 0.;
         int n = 0;
         for (int k = 0; k < 6; k++) {
             const double at = (.5 + (double)k) / 6.;
             double a[2][3], b[2][3];
-            if (!beside(&p, u[0], third[0], at, 1.5, a[0]) || !beside(&p, u[1], third[1], at, 1.5, a[1])) continue;
-            const bool deep = beside(&p, u[0], third[0], at, 4.5, b[0]) && beside(&p, u[1], third[1], at, 4.5, b[1]);
+            if (!beside(p, u[0], third[0], at, 1.5, a[0]) || !beside(p, u[1], third[1], at, 1.5, a[1])) continue;
+            const bool deep = beside(p, u[0], third[0], at, 4.5, b[0]) && beside(p, u[1], third[1], at, 4.5, b[1]);
             n++;
             for (int j = 0; j < 3; j++) { by[j] += a[1][j] - a[0][j]; light += (a[0][j] + a[1][j]) / 6.; if (deep) usual += (fabs(b[0][j] - a[0][j]) + fabs(b[1][j] - a[1][j])) / 6.; }
         }

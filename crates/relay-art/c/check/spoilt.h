@@ -4,7 +4,11 @@
 #include "ask/look.h"
 #include "probe/probe.h"
 
-typedef struct { Mem *m; const ProbeFile *f; const ProbeForm *s; unsigned threads; ProbeFinds *out; V3s way; Ids home; } CheckSpoilt;      // way: of each triangle of s->mesh, one long; home: the part of each
+/// Pictures that were read, for what looks at them after: no more of them at once than a budget, for a file may have hundreds.
+typedef struct { uint32_t image; bool is; Mem mem; Picture p; } CheckHeld;
+enum { CHECK_HOLDS = 6 };
+typedef struct { CheckHeld of[CHECK_HOLDS]; size_t n, px; } CheckHolds;
+typedef struct { Mem *m; const ProbeFile *f; const ProbeForm *s; unsigned threads; ProbeFinds *out; V3s way; Ids home; CheckHolds *holds; } CheckSpoilt;      // way: of each triangle of s->mesh, one long; home: the part of each
 /// All of them, onto what was found before.
 void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *out);
 
@@ -17,7 +21,7 @@ void check_points(CheckSpoilt *w);       // points.c: a point drawn out after it
 void check_words(CheckSpoilt *w);        // words.c: letters that read back to front
 /// Where a point of the file lies on a picture, after what the file lays between them.
 V2 check_laid(const ProbeTex *t, V2 u);
-bool check_picture(const CheckSpoilt *w, Mem *m, const ProbeMat *x, ProbeKind kind, Picture *o);      // false: it has none that can be read
+const Picture *check_picture(const CheckSpoilt *w, uint32_t image);      // NULL: there is none that can be read; good till the next is asked for
 Rgba check_pixel(const Picture *p, V2 u);
 ProbeFind *check_told(CheckSpoilt *w, const char *check, const char *message, const char *fix, ProbeSpots at, const char *unit);
 /// Faces for its picture, where one is asked for.

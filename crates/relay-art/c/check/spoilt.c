@@ -10,8 +10,25 @@ void check_face(const CheckSpoilt *w, ProbeMarks *to, uint32_t tri) {
     for (size_t k = 0; k < 3; k++) o.p[k] = AT(w->s->mesh.at, AT(w->s->mesh.corners, (size_t)tri * 3 + k));
     PUSH(w->m, to->faces, o);
 }
+static void let_go(CheckHolds *h) { for (size_t i = 0; i < h->n; i++) mem_close(&SPOT(h->of, i).mem); h->n = h->px = 0; }
+const Picture *check_picture(const CheckSpoilt *w, uint32_t image) {
+    enum { MOST = 12000000 };
+    CheckHolds *h = w->holds;
+    const char *why;
+    if (image >= w->f->images.n || !w->f->images.p[image].p) return NULL;
+    for (size_t i = 0; i < h->n; i++) if (SPOT(h->of, i).image == image) return SPOT(h->of, i).is ? &SPOT(h->of, i).p : NULL;
+    if (h->n == CHECK_HOLDS || h->px > MOST) let_go(h);
+    CheckHeld *o = &SPOT(h->of, h->n);
+    h->n++;
+    *o = (CheckHeld){.image = image};
+    mem_open(&o->mem);
+    o->is = look_picture(&o->mem, w->f->images.p[image].p, w->f->images.p[image].n, &o->p, &why) && o->p.px && o->p.wide && o->p.high;
+    if (o->is) h->px += o->p.wide * o->p.high;
+    return o->is ? &o->p : NULL;
+}
 void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *out) {
-    CheckSpoilt w = {.m = m, .f = f, .s = s, .threads = threads, .out = out};
+    CheckHolds holds = {.n = 0};
+    CheckSpoilt w = {.m = m, .f = f, .s = s, .threads = threads, .out = out, .holds = &holds};
     const size_t n = faces_of(&s->mesh);
     if (!n) return;
     SIZED(m, w.way, n);
@@ -25,6 +42,7 @@ void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threa
     check_words(&w);
     const size_t before = out->n;
     check_stuffs(&w);
+    let_go(&holds);
     // Many stuffs with the same fault are one line: the first, and how many more.
     size_t kept = before;
     for (size_t i = before; i < out->n; i++) {

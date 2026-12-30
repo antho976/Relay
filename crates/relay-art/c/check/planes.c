@@ -1,6 +1,7 @@
 // Surfaces to each other: two in one plane, of which now the one and now the other is seen; rims that nearly meet; hard edges with light laid round them.
 #include <float.h>
 #include "ask/look.h"
+#include <stdlib.h>
 #include "check/spoilt.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
@@ -191,16 +192,15 @@ static V3 lit(const CheckSpoilt *w, uint32_t tri, V3 at) {
     for (size_t k = 0; k < 3; k++) { const float d = len(sub(AT(w->f->at, t->v[k]), at)); if (d < near) { near = d; best = k; } }
     return AT(w->f->way, t->v[best]);
 }
-typedef struct { bool read, is; Picture p; } Bumps;
-LIST(Bumps, Bumpses);
+typedef struct { uint32_t mat, f[2]; size_t edge; float long_; } Smear;
+LIST(Smear, Smears);
+static int by_mat(const void *a, const void *b) { const Smear *x = a, *y = b; return x->mat != y->mat ? (x->mat > y->mat) - (x->mat < y->mat) : (x->edge > y->edge) - (x->edge < y->edge); }
 /// Whether its normal picture leans beside an edge as one does that was baked for these normals: it sets the light right again.
-static bool leant(const CheckSpoilt *w, Mem *m, Bumpses *of, size_t edge, const uint32_t f[2]) {
-    const uint32_t mat = AT(w->f->parts, AT(w->home, f[0])).mat;
+static bool leant(const CheckSpoilt *w, uint32_t mat, size_t edge, const uint32_t f[2]) {
     if (mat >= w->f->mats.n || w->f->mats.p[mat].tex[PROBE_NORMAL].image == PROBE_NONE) return false;
     const ProbeMat *x = &w->f->mats.p[mat];
-    Bumps *b = &AT(*of, mat);
-    if (!b->read) { b->read = true; b->is = check_picture(w, m, x, PROBE_NORMAL, &b->p); }
-    if (!b->is) return true;
+    const Picture *b = check_picture(w, x->tex[PROBE_NORMAL].image);
+    if (!b) return true;
     const Edge *e = &AT(w->s->edges.ends, edge);
     const V3 mid = lerp(AT(w->s->mesh.at, e->v[0]), AT(w->s->mesh.at, e->v[1]), .5f);
     double lean = 0.;
@@ -215,7 +215,7 @@ static bool leant(const CheckSpoilt *w, Mem *m, Bumpses *of, size_t edge, const 
         for (size_t j = 0; j < 3; j++) by[j] = j == third ? .04 : .48;
         V2 u = {{0.f, 0.f}};
         for (size_t j = 0; j < 3; j++) { const V2 o = AT(w->f->uv, c->v[j]); for (int q = 0; q < 2; q++) u.c[q] += (float)by[j] * o.c[q]; }
-        const Rgba p = check_pixel(&b->p, check_laid(&x->tex[PROBE_NORMAL], u));
+        const Rgba p = check_pixel(b, check_laid(&x->tex[PROBE_NORMAL], u));
         lean += hypot((double)p.c[0] - 127.5, (double)p.c[1] - 127.5) / 127.5 * (double)x->bump / 2.;
     }
     return lean > .2;
@@ -226,10 +226,8 @@ static void smeared(CheckSpoilt *w) {
     const Mesh *s = &w->s->mesh;
     const float least_ = .02f * w->s->big;
     double hard = 0., round_ = 0.;
-    Bumpses pictures = {0};
+    Smears those = {0};
     mem_open(&own);
-    SIZED(&own, pictures, w->f->mats.n);
-    for (size_t i = 0; i < pictures.n; i++) pictures.p[i] = (Bumps){.read = false};
     ProbeSpots l = {0};
     ProbeMarks marks = {0};
     for (size_t i = 0; i < e->ends.n; i++) {
@@ -250,9 +248,16 @@ static void smeared(CheckSpoilt *w) {
         hard += (double)long_;
         bool one = true;
         for (int k = 0; k < 2; k++) { const V3 p = k ? b : a, x = lit(w, f[0], p), y = lit(w, f[1], p); one = one && dot(x, y) > .95f && dot(x, n0) < .94f; }
-        if (!one || leant(w, &own, &pictures, i, f)) continue;
-        round_ += (double)long_;
-        PUSH(m, l, ((ProbeSpot){lerp(a, b, .5f), long_, 1, AT(w->home, f[0]), NULL}));
+        if (one) PUSH(&own, those, ((Smear){part->mat, {f[0], f[1]}, i, long_}));
+    }
+    // One stuff after another, so that each picture is read once.
+    if (those.n) qsort(those.p, those.n, sizeof *those.p, by_mat);
+    for (size_t i = 0; i < those.n; i++) {
+        const Smear *q = &those.p[i];
+        if (leant(w, q->mat, q->edge, q->f)) continue;
+        const V3 a = AT(s->at, AT(e->ends, q->edge).v[0]), b = AT(s->at, AT(e->ends, q->edge).v[1]);
+        round_ += (double)q->long_;
+        PUSH(m, l, ((ProbeSpot){lerp(a, b, .5f), q->long_, 1, AT(w->home, q->f[0]), NULL}));
         if (w->f->marked) { PUSH(m, marks.lines, a); PUSH(m, marks.lines, b); }
     }
     if (round_ > (double)w->s->big && round_ > .3 * hard) {
