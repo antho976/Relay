@@ -100,6 +100,7 @@ Tree *duty_probed(Duty *a, const char *rel);                              // pro
 /// findings are these, of a recipe's model, and the file says only where they are and which faces. What has no place is named in `rest`.
 struct SightFaultsOf;
 bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckFindings *checks, struct SightFaultsOf *out);
+void duty_great(Duty *a, const char *rel, Tree *v);       // of a .glb: its few great faults, as `wrong` of an answer that shows it
 bool duty_probe_found(Duty *a, const char *rel, Tree **out);              // its findings as `check` has them of a recipe
 bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out);  // its parts as what a recipe makes; `all`: as one
 Tree *duty_turned(Duty *a, const char *rel, const Tree *q);                 // `query` with turn= of a model's file

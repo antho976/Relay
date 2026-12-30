@@ -285,14 +285,15 @@ static int run(Mem *m, Args a) {
         if (at == 2 && n > 1) say(m, req, "out", rest[1]);
     } else if (!strcmp(cmd, "grain") && n == 1) { req = op(m, cmd); say(m, req, "dir", rest[0]); jot_set(m, req, "pictures", jot_bool(m, pictures)); }
     else if (!strcmp(cmd, "diff") && n == 2) { req = op(m, cmd); say(m, req, "a", rest[0]); say(m, req, "b", rest[1]); jot_set(m, req, "picture", jot_bool(m, picture)); }
-    else if (!strcmp(cmd, "export") && n >= 2) {
+    else if (!strcmp(cmd, "export") && n) {
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
-        say(m, req, "dir", rest[1]);
+        if (n > 1 && !strchr(rest[1], '=')) say(m, req, "dir", rest[1]);       // left out: export/<the recipe's name>
         // small=prop and the like may stand among the assets.
         static const char *const LIGHT[] = {"small=", "kb=", "tris=", "side=", "together="};
-        size_t kept = 2;
-        for (size_t i = 2; i < n; i++) {
+        const size_t first = n > 1 && !strchr(rest[1], '=') ? 2 : 1;
+        size_t kept = first;
+        for (size_t i = first; i < n; i++) {
             size_t k = 0;
             while (k < sizeof LIGHT / sizeof *LIGHT && strncmp(rest[i], LIGHT[k], strlen(LIGHT[k]))) k++;
             if (k == sizeof LIGHT / sizeof *LIGHT) {
@@ -311,7 +312,7 @@ static int run(Mem *m, Args a) {
             const double x = strtod(is, &end);
             jot_set(m, req, jot_word_of(m, (Text){rest[i], strlen(LIGHT[k]) - 1}), *is && !*end && k ? jot_real(m, x) : jot_words(m, jot_t(is)));
         }
-        jot_set(m, req, "assets", said(m, rest + 2, kept - 2));
+        jot_set(m, req, "assets", said(m, rest + first, kept - first));
         jot_set(m, req, "accept", accept);
         jot_set(m, req, "force", jot_bool(m, force));
         say(m, req, "engine", any ? "any" : web ? "web" : godot ? "godot" : "unreal");

@@ -89,7 +89,7 @@ static void counted(Work *w, const char *check, bool error, const ProbeSpots *l,
 /// Of all that is seen in one view, how much has to be a wrong side before it is told of. Of 150 sound models three have more, all of them open where one
 /// looks in; the next has half as much (c/cloud/78.md).
 static const float SEEN = .001f;
-typedef enum { WRONG_HOLE, WRONG_SHEET, WRONG_INSIDE, WRONG_TURNED, WRONG_THROUGH, WRONGS } Wrong_;
+enum { WRONG_HOLE = PROBE_HOLE, WRONG_SHEET = PROBE_SHEET, WRONG_INSIDE = PROBE_INSIDE, WRONG_TURNED = PROBE_TURNED, WRONG_THROUGH = PROBE_THROUGH, WRONGS = PROBE_BACKS };
 typedef struct { Flags is[WRONGS]; Ids kind; Floats at_most[WRONGS]; size_t worst[WRONGS]; } Wrongs;       // `is`: of each piece; `at_most`: of each piece, the largest share of a view it has wrong
 static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
     Mem *m = w->m;
@@ -124,6 +124,7 @@ static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
         const float all = mostf((float)AT(s->views, view).shown, 1.f);
         touched.n = 0;
         for (; i < s->wrong.n && s->wrong.p[i].view == view; i++) { const uint32_t p = AT(f->piece, s->wrong.p[i].tri); if (!here.p[p]++) PUSH(m, touched, p); SPOT(many, AT(o->kind, p))++; }
+        for (int k = 0; k < WRONGS; k++) w->o->back[k] = mostf(w->o->back[k], (float)many[k] / all);
         for (size_t k = 0; k < touched.n; k++) {
             const uint32_t p = touched.p[k], is = AT(o->kind, p);
             const float share_ = (float)here.p[p] / all;
@@ -259,7 +260,6 @@ static void edges(Work *w) {
         x->much += l + 1e-12f;
         x->many++;
         AT(high, of.p[r]) = mostf(high.p[of.p[r]], mostf(a.c[2], b.c[2]));
-        if (!lifted.p[of.p[r]] && !stands(w, x->part, lerp(a, b, 0.5f))) lifted.p[of.p[r]] = 1;
         ProbePiece *p = &AT(o->pieces, x->part);
         p->closed = false;
         p->open++;
@@ -279,6 +279,13 @@ static void edges(Work *w) {
     const float ground = w->floor + mostf(0.002f * o->big, 0.001f);
     // What lies on the ground is open below, however flat it is: known of all rims before any is told of.
     for (size_t i = 0; i < rims.n; i++) if (high.p[i] <= ground) AT(o->pieces, rims.p[i].part).sheet = false;
+    // Asked only of those it is told of by: thousands of strips of hair have thousands of rims, and each is a sheet.
+    for (size_t i = 0; i < open.n; i++) {
+        const Edge ends = AT(w->e.ends, open.p[i]);
+        const uint32_t r = AT(of, top(up, ends.v[0]));
+        if (AT(lifted, r) || high.p[r] <= ground || AT(o->pieces, rims.p[r].part).sheet) continue;
+        if (!stands(w, rims.p[r].part, lerp(AT(s->at, ends.v[0]), AT(s->at, ends.v[1]), 0.5f))) lifted.p[r] = 1;
+    }
     Wrongs wrong;
     wrong_sides(w, &flipped, &wrong);
     turned_over(w, &wrong, &turned_, against);
@@ -356,6 +363,89 @@ static void edges(Work *w) {
 }
 
 // ---- faces by themselves
+static uint64_t bits_of(V3 p) {
+    uint64_t h = 0x9e3779b97f4a7c15u;
+    for (int k = 0; k < 3; k++) { uint32_t b; const float x = p.c[k] + 0.f; memcpy(&b, &x, 4); h ^= b; h *= 0xbf58476d1ce4e5b9u; h ^= h >> 29; }
+    return h;
+}
+/// The same for a face whichever way round its corners run.
+static uint64_t face_key(const ProbeFile *f, size_t t) { uint64_t h = 0; for (size_t k = 0; k < 3; k++) h += bits_of(AT(f->at, f->tris.p[t].v[k])); return h; }
+static const float TURNED = -.5f, NO_AREA = 2.f, NO_WAY = 3.f;
+/// How a face lies to the normals at its corners: the cosine; NO_AREA: it has none, NO_WAY: they are nothing.
+static float faced_by(const ProbeFile *f, size_t t, D3 *way, V3 *mid) {
+    Tri3 x;
+    V3 n = {{0.f, 0.f, 0.f}};
+    for (size_t k = 0; k < 3; k++) { const uint32_t v = f->tris.p[t].v[k]; x.p[k] = AT(f->at, v); n = add(n, AT(f->way, v)); }
+    *way = dcross(dsub(wide(x.p[1]), wide(x.p[0])), dsub(wide(x.p[2]), wide(x.p[0])));
+    *mid = mid_of(&x);
+    const double a = dlen(*way), b = dlen(wide(n));
+    return a / 2. < 1e-12 ? NO_AREA : b < 1e-6 ? NO_WAY : (float)(ddot(*way, wide(n)) / (a * b));
+}
+ProbeWays probe_ways(Mem *m, const ProbeFile *f) {
+    ProbeWays out = {0};
+    Keyeds keyed = {0}, spare = {0};
+    Floats is = {0};
+    Flags twin = {0};
+    SIZED(m, is, f->tris.n);
+    SIZED(m, out.wrong, f->tris.n);
+    FILL(out.wrong, 0);
+    for (size_t i = 0; i < f->parts.n; i++) {
+        const ProbePart *p = &f->parts.p[i];
+        const ProbeMat *mat = p->mat < f->mats.n ? &f->mats.p[p->mat] : NULL;
+        ProbeWay o = {.faces = p->to - p->from};
+        double minus = 0., with = 0., off = 0.;
+        D3 mid = d3(0., 0., 0.), way;
+        V3 at;
+        for (size_t t = p->from; p->has_way && t < p->to; t++) {
+            const float c = is.p[t] = faced_by(f, t, &way, &at);
+            const double a = dlen(way) / 2.;
+            if (c == NO_AREA) continue;
+            o.area += a;
+            mid = dadd(mid, dmul(wide(at), a));
+            if (c == NO_WAY) o.none += a; else if (c < 0.f) { minus += a; if (c >= TURNED) o.leaning += a; }
+        }
+        if (minus > 0.) {
+            // Those that stand up from what their normals are taken from are wrong when all of them lean the wrong way.
+            const bool all_lean = minus > .9 * o.area;
+            const float bound = all_lean ? 0.f : TURNED;
+            keyed.n = 0;
+            for (size_t t = p->from; t < p->to; t++) if (is.p[t] < bound) PUSH(m, keyed, ((Keyed){face_key(f, t), (uint32_t)t}));
+            if (keyed.n) sort_keyed(m, &keyed, &spare, 1);
+            // The same face the right way round as well: somebody made both sides, with one normal for the two.
+            SIZED(m, twin, keyed.n);
+            FILL(twin, 0);
+            for (size_t t = p->from; keyed.n && t < p->to; t++) {
+                if (is.p[t] < bound || is.p[t] >= NO_AREA) continue;
+                const uint64_t key = face_key(f, t);
+                size_t lo = 0, hi = keyed.n;
+                while (lo < hi) { const size_t k = (lo + hi) / 2; if (AT(keyed, k).key < key) lo = k + 1; else hi = k; }
+                for (; lo < keyed.n && keyed.p[lo].key == key; lo++) twin.p[lo] = 1;
+            }
+            mid = dmul(mid, 1. / o.area);
+            for (size_t k = 0; k < keyed.n; k++) {
+                const uint32_t t = keyed.p[k].v;
+                faced_by(f, t, &way, &at);
+                const double a = dlen(way) / 2., x = ddot(way, dsub(wide(at), mid));
+                if (twin.p[k]) { o.twins += a; continue; }
+                AT(out.wrong, t) = 1;
+                o.turned += a;
+                o.many++;
+                with += x;
+                off += fabs(x);
+                PUSH(m, o.at, ((ProbeSpot){at, (float)a, 1, (uint32_t)i, NULL}));
+            }
+            // Cards that stand every way with a ball's normals are a little off as often as far off; strips that lie on what theirs are taken from are right, or far off.
+            o.meant = mat && mat->both && !all_lean && o.turned <= 4. * o.leaning;
+            // Drawn from one side only, a face that leans away from its normals is black where one sees it.
+            for (size_t t = p->from; t < p->to; t++) { if (o.meant) out.wrong.p[t] = 0; else if (!(mat && mat->both) && is.p[t] < 0.f && is.p[t] >= bound) out.wrong.p[t] = 1; }
+        }
+        o.out = fabs(with) > .2 * off ? (with > 0. ? 1. : -1.) : 0.;
+        const double all = most(o.area, 1e-30);
+        o.turned /= all; o.leaning /= all; o.none /= all; o.twins /= all;
+        PUSH(m, out, o);
+    }
+    return out;
+}
 static void faces(Work *w) {
     Mem *m = w->m;
     const ProbeFile *f = w->f;
@@ -363,25 +453,21 @@ static void faces(Work *w) {
     ProbeMarks needle = {0}, other_way = {0};
     size_t none = 0;
     const char *whose = NULL;
+    const ProbeWays ways = probe_ways(m, f);
     for (size_t t = 0; t < f->tris.n; t++) {
         Tri3 x;
-        V3 n = {{0.f, 0.f, 0.f}};
-        for (size_t k = 0; k < 3; k++) { const uint32_t v = f->tris.p[t].v[k]; x.p[k] = AT(f->at, v); n = add(n, AT(f->way, v)); }
+        for (size_t k = 0; k < 3; k++) x.p[k] = AT(f->at, f->tris.p[t].v[k]);
         const D3 way = dcross(dsub(wide(x.p[1]), wide(x.p[0])), dsub(wide(x.p[2]), wide(x.p[0])));
         const ProbeSpot at = {.at = mid_of(&x), .much = 1.f, .many = 1, .part = f->part.p[t]};
         if (dlen(way) / 2. < 1e-12) { PUSH(m, flat, at); for (int k = 0; k < 3; k++) lined(w, &needle, x.p[k], x.p[(k + 1) % 3]); continue; }
-        if (AT(f->parts, at.part).has_way && ddot(way, wide(n)) < 0.) { PUSH(m, against, at); faced(w, &other_way, x); }
+        if (AT(ways.wrong, t)) { PUSH(m, against, at); faced(w, &other_way, x); }
     }
     for (size_t i = 0; i < f->parts.n; i++) if (!f->parts.p[i].has_way) { none++; if (!whose) whose = f->parts.p[i].name; }
     counted(w, "flat", false, &flat, "triangles without area", "take them out: they make black dots and spoil tangents", needle);
     const ProbeSeen *seen = &w->o->seen;
     size_t looks = 0;
     for (size_t t = 0; t < seen->looks.n && against.n; t++) {
-        if (!seen->looks.p[t]) continue;
-        V3 n = {{0.f, 0.f, 0.f}};
-        const uint32_t own = AT(w->o->tri, t);
-        for (size_t k = 0; k < 3; k++) n = add(n, AT(f->way, AT(f->tris, own).v[k]));
-        if (AT(f->parts, AT(f->part, own)).has_way && dot(AT(w->way, t), n) < 0.f) looks += seen->looks.p[t];
+        if (AT(ways.wrong, AT(w->o->tri, t))) looks += seen->looks.p[t];
     }
     counted(w, "against", false, &against, "faces look the other way than their own normals", "make the normals of those points anew from the faces (they shade black or shine from behind)", other_way);
     if (against.n) AT(*w->out, w->out->n - 1).quiet = (float)looks < SEEN * (float)seen->shown;
@@ -883,16 +969,25 @@ void probe_pieces(Mem *m, const ProbeFile *f, ProbeForm *o) {
     for (size_t t = 0; t < w.way.n; t++) w.way.p[t] = face_way(&o->mesh, t);
     pieces(&w);
 }
-ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out) {
-    ProbeForm o = probe_shape(m, f, threads);
-    Work w = {.m = m, .f = f, .o = &o, .e = o.edges, .out = out, .threads = threads, .floor = o.lo.c[2]};
-    const size_t n = faces_of(&o.mesh);
+static Work begun(Mem *m, const ProbeFile *f, ProbeForm *o, unsigned threads, ProbeFinds *out) {
+    Work w = {.m = m, .f = f, .o = o, .e = o->edges, .out = out, .threads = threads, .floor = o->lo.c[2]};
+    const size_t n = faces_of(&o->mesh);
     SIZED(m, w.way, n);
-    for (size_t t = 0; t < n; t++) w.way.p[t] = face_way(&o.mesh, t);
+    for (size_t t = 0; t < n; t++) w.way.p[t] = face_way(&o->mesh, t);
     pieces(&w);
-    o.seen = probe_seen(m, f, &o, threads);
+    o->seen = probe_seen(m, f, o, threads);
     edges(&w);
     faces(&w);
+    return w;
+}
+ProbeForm probe_sides(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out) {
+    ProbeForm o = probe_shape(m, f, threads);
+    begun(m, f, &o, threads, out);
+    return o;
+}
+ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out) {
+    ProbeForm o = probe_shape(m, f, threads);
+    Work w = begun(m, f, &o, threads, out);
     narrow(&w);
     spikes(&w);
     loose(&w);

@@ -88,6 +88,30 @@ static void whence(Door *d, const Mesh *is) {
     door_give(d, "pshare", w.pw.p, is->at.n, 1, 3, 'f', 4);
 }
 
+/// A mesh with fewer triangles, more of them left where its `keep`, a number a point, is higher.
+const char *door_fewer(Door *d) {
+    Mem *m = d->m;
+    const DoorIn *of = &d->in.p[0];
+    const char *why = NULL;
+    const double tris = door_real(d, "tris", 0.);
+    if (!(tris >= 4. && tris <= 1e9)) return "fewer(keep=) needs `tris`, how many are left, 4 at least";
+    const ImportArray *k = door_array(m, of, "keep", of->mesh.at.n, 1, 1, &why);
+    if (why) return why;
+    if (!k) return "keep is a number for each point";
+    Floats finer = {0};
+    SIZED(m, finer, of->mesh.at.n);
+    for (size_t i = 0; i < finer.n; i++) {
+        const double x = import_at(k, i, 0, 0);
+        if (!(x > 0. && x <= 1000.)) return jot_fmt(m, "`keep`[%zu] is %g: it is above 0 and at most 1000, 1 as elsewhere, 4 for four times the triangles", i, x);
+        finer.p[i] = (float)x;
+    }
+    Mesh all;
+    if ((why = solid_fewer_finer(m, &of->mesh, (size_t)tris, &finer, &all))) return why;
+    door_give_mesh(d, &all);
+    whence(d, &all);
+    return NULL;
+}
+
 const char *door_make(Door *d) {
     Mem *m = d->m;
     Text line = {0};

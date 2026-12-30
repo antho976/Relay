@@ -151,7 +151,7 @@ double door_real(const Door *d, const char *key, double usual) { double x; retur
 // ---- the job
 const char *door_do(Door *d, const char *job, const DoorNames *names, const Bytes *files, Bytes *glb) {
     static const struct { const char *is; const char *(*by)(Door *d); size_t least_, most_; } JOBS[] = {
-        {"make", door_make, 0, SIZE_MAX}, {"unwrap", door_unwrap, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}, {"heap", door_heap, 1, 2}, {"shown", door_shown, 1, 2}, {"broken", door_broken, 1, 2}, {"onebody", door_onebody, 2, SIZE_MAX}};
+        {"make", door_make, 0, SIZE_MAX}, {"unwrap", door_unwrap, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"fewer", door_fewer, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}, {"heap", door_heap, 1, 2}, {"shown", door_shown, 1, 2}, {"broken", door_broken, 1, 2}, {"onebody", door_onebody, 2, SIZE_MAX}};
     const bool writes = !strcmp(job, "write"), skin = !strcmp(job, "onebody");
     const char *why;
     size_t at = 0;

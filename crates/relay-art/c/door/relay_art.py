@@ -288,6 +288,10 @@ def _make(parts, mat, keep, whole):
         _gone(named)
     if "mesh" in a:
         return a["mesh"]
+    return _made(a, parts, held, mat, keep, whole)
+
+
+def _made(a, parts, held, mat, keep, whole):
     g = a["arrays"]
     o = Mesh(g["v"], g["f"], mat=g["mat"].reshape(-1).astype(np.int64), mats=a.get("mats", ["Body"]), _sure=True)
     flat = parts and isinstance(parts[0], str) and parts[0].startswith("cloth.")
@@ -501,6 +505,25 @@ class Mesh:
             return _make([self, "." + name, *_args(a, k)], mat, True, False)
         run.__name__ = name
         return run
+
+    def fewer(self, tris=None, error=None, keep=None, **k):
+        """With no more than so many triangles, or no farther off than error= metres. keep=: more of them left in some places, a number a point or a triangle, 1 as usual and
+        8 for eight times as many: low = m.fewer(tris=6000, keep=1 + 7 * np.exp(-(np.linalg.norm(m.v - eye, axis=1) / .03) ** 2))."""
+        said_ = {n: x for n, x in (("tris", tris), ("error", error)) if x is not None}
+        if keep is None:
+            return self.__getattr__("fewer")(**said_, **k)
+        mat = k.pop("mat", None)
+        if k or error is not None or tris is None:
+            raise Wrong("fewer(keep=) takes tris=, how many are left, and mat=, no more" + (f": not {next(iter(k))}=" if k else ""))
+        keep = np.asarray(keep, np.float32).reshape(-1)
+        if len(keep) not in (len(self.v), len(self.f)):
+            raise Wrong(f"keep= has {len(keep)} numbers", f"one for each of its {len(self.v)} points, or of its {len(self.f)} triangles")
+        if len(keep) != len(self.v):
+            of, keep = keep, np.full(len(self.v), -np.inf, np.float32)      # a point has the most that a triangle at it asks
+            np.maximum.at(keep, self.f.reshape(-1), np.repeat(of, 3))
+            keep[np.isinf(keep) & (keep < 0)] = 1
+        a = _job("fewer", [{**self._arrays("mat"), "keep": keep}], tris=int(tris), mats=self.mats)
+        return _made({**a, "mats": self.mats}, [self], [self], mat, True, False)
 
     def point_ways(self):
         """Which way the skin looks at each point, (n, 3), to move points along: m.v += m.point_ways() * heights[:, None]."""

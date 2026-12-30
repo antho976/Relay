@@ -3,7 +3,7 @@
 //                     bit; it prints a number of what came out, which has to be the same for every compiler
 //   test fuzz <n>     the same with numbers that are none, endless, nothing or huge: made or refused with a reason, and no memory
 //                     touched that is not its own
-//   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size
+//   test finer 1      a ball thinned with a mark on a part of it: that part has about four times the triangles for its size; and by numbers a point, four and sixteen times
 //   test pinch 1      a thin wavy sheet thinned: its two sides come to share no edge, and its picture goes with it
 //   test dense 1      a bevelled board split fine: no edge is too long, none is open, and its thin bevels are not split as often as its length
 //   test sharp 1      a moulding with square steps and a knife's edge thinned: every sharp line stays where it was; a body whose sides lie on
@@ -319,20 +319,29 @@ static int finer(void) {
     Mesh ball = mesh_of_tris(&m, at, tris);
     const Data mark = {.kind = OF_F32, .f32 = is};
     (void)mesh_set(&m, &ball, "mark:fine", BY_POINT, &mark);
-    const Mesh thin = net_thin(&m, &ball, 2000, true, 2);
-    double area[2] = {0., 0.}, many[2] = {0., 0.};
-    for (size_t t = 0; t < faces_of(&thin); t++) {
-        const Tri v = tri_at(&thin, t);
-        const int side = (AT(thin.at, v.v[0]).c[2] + AT(thin.at, v.v[1]).c[2] + AT(thin.at, v.v[2]).c[2]) / 3.f > .7071f;
-        area[side] += (double)len(face_way(&thin, t)) / 2.;
-        many[side] += 1.;
+    bool bad = false;
+    // By its mark, about four times; then by numbers of the caller's, four and sixteen times.
+    for (int way = 0; way < 3; way++) {
+        Mesh thin;
+        Floats much = {0};
+        for (size_t i = 0; i < is.n; i++) PUSH(&m, much, is.p[i] > 0.f ? way == 1 ? 2.f : 8.f : .5f);
+        if (!way) thin = net_thin(&m, &ball, 2000, true, 2);
+        else if (solid_fewer_finer(&m, &ball, 2000, &much, &thin)) { mem_close(&m); return 1; }
+        double area[2] = {0., 0.}, many[2] = {0., 0.};
+        for (size_t t = 0; t < faces_of(&thin); t++) {
+            const Tri v = tri_at(&thin, t);
+            const int side = (AT(thin.at, v.v[0]).c[2] + AT(thin.at, v.v[1]).c[2] + AT(thin.at, v.v[2]).c[2]) / 3.f > .7071f;
+            area[side] += (double)len(face_way(&thin, t)) / 2.;
+            many[side] += 1.;
+        }
+        const double by = many[1] / area[1] / (many[0] / area[0]), want = way == 2 ? 16. : 4.;
+        const Report r = mesh_report(&thin, 2);
+        const size_t all = faces_of(&thin);
+        printf("%zu triangles, %.1f times as many where it is fine\n", all, by);
+        bad |= all < 1800 || all > 2100 || by < want * .7 || by > want * 1.75 || r.open || r.crowded;
     }
-    const double by = many[1] / area[1] / (many[0] / area[0]);
-    const Report r = mesh_report(&thin, 2);
-    const size_t all = faces_of(&thin);
-    printf("%zu triangles, %.1f times as many where it is fine\n", all, by);
     mem_close(&m);
-    return all < 1800 || all > 2100 || by < 3. || by > 7. || r.open || r.crowded;
+    return bad;
 }
 /// A wavy sheet with two sides `thick` apart.
 static Mesh sheet_of(Mem *m, float thick) {

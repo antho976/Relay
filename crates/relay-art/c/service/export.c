@@ -302,7 +302,13 @@ Tree *duty_do_export(Duty *a) {
     Accepts accepted;
     CheckConfig cfg;
     if (!x.rel) return WRONG(a, "export needs recipe");
-    if (!x.dir) return WRONG(a, "export needs dir, inside the worktree");
+    // Nowhere said: a folder of the recipe's own name, which the answer has as "dir".
+    if (!x.dir) {
+        const char *slash = strrchr(x.rel, '/'), *name = slash ? slash + 1 : x.rel, *dot = strrchr(name, '.');
+        const size_t n = dot && dot > name ? (size_t)(dot - name) : strlen(name);
+        if (!n || (n <= 2 && !strncmp(name, "..", n))) return WRONG(a, "export needs dir, inside the worktree");
+        x.dir = jot_fmt(m, "export/%.*s", (int)n, name);
+    }
     // What it was: every failing check waived at once, in silence.
     x.force = jot_yes(jot_get(a->req, "force"));
     if (!flaw_accepts(a, &accepted)) return NULL;

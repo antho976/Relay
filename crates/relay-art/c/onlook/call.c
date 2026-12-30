@@ -5,13 +5,13 @@
 #include "view/folder.h"
 #include "view/view.h"
 
-enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5 };
+enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5, GREAT = 3 };
 typedef struct { size_t x, y, w, h; OnlookEye eye; } Shown;           // a panel of a sheet that can be clicked in
 LIST(Shown, Showns);
 typedef struct { const char *key; OnlookEye eye; } Stood;
 LIST(Stood, Stoods);
 /// What is known of the last looks at a file.
-typedef struct { Showns sheet; Stoods eyes, photos; const char *glow; } Past;
+typedef struct { Showns sheet; Stoods eyes, photos; const char *glow; double big; } Past;      // big: its longest side then, 0 where that is not known
 typedef struct { const char *path; PlateOf is; bool has; OnlookEye eye; float piece[4]; bool cut; } Photo;
 
 // ---- what is kept of a look
@@ -40,6 +40,7 @@ static Past past_of(Mem *m, const char *root, const char *rel) {
     // What cannot be read is none: only where a camera stood is lost.
     if (!folder_json(m, root, home(m, rel, ".json"), false, &j, &is, &why) || !is) return p;
     const Json *l = json_get(&j, "sheet"), *g = json_get(&j, "glow");
+    if (!json_f64(json_get(&j, "big"), &p.big) || !(p.big > 0.)) p.big = 0.;
     if (g->kind == JSON_TEXT) p.glow = SAY("%.*s", (int)g->n, g->text);
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n && i < KEPT; i++) {
         const Json *o = json_at(l, i), *at = json_get(o, "at");
@@ -84,6 +85,7 @@ static bool past_put(Mem *m, const char *root, const char *rel, const Past *p, c
         stuff_doc_set(m, d, k ? "photos" : "eyes", o);
     }
     stuff_doc_set(m, d, "glow", stuff_doc_text(m, p->glow));
+    stuff_doc_set(m, d, "big", stuff_doc_real(m, p->big));
     const Bytes b = folder_text(m, d);
     return folder_write(m, root, home(m, rel, ".json"), b.p, b.n, why);
 }
@@ -223,12 +225,21 @@ static void barred(Mem *m, SeePaper *p, const Shown *s, V3 at) {
 }
 
 // ---- what is wrong
+/// Whether one length is another by a power of ten, as where centimetres were taken for metres; 0: it is not.
+static double tens(double is, double was) {
+    static const double BY[] = {10., 100., 1000.};
+    for (size_t k = 0; k < 3; k++) { const double x = is / was; if (fabs(x / BY[k] - 1.) < .03) return BY[k]; if (fabs(x * BY[k] - 1.) < .03) return 1. / BY[k]; }
+    return 0.;
+}
+static const char *tens_said(Mem *m, double by) { return by > 1. ? SAY("%g times too large: a .glb is in metres, so multiply its points by %g", by, 1. / by) : SAY("%g times too small: a .glb is in metres, so multiply its points by %g", 1. / by, 1. / by); }
 /// The size of the brief against what there is, along the file's own ways.
 static const char *sized(Onlook *o, const OnlookModel *a, const Json *j) {
     static const char *const WAYS[2][3] = {{"x (wide)", "y (high)", "z (deep)"}, {"x (wide)", "y (deep)", "z (high)"}};
     Mem *m = o->m;
     const V3 p = onlook_out(a, a->lo), q = onlook_out(a, a->hi);
     const char *t = "";
+    double by = 0.;
+    size_t many = 0, same = 0;
     if (j->kind != JSON_LIST || j->n != 3) { o->why = "size is what the brief says: [x, y, z] in metres along the file's ways, null for one it does not say"; return NULL; }
     for (size_t k = 0; k < 3; k++) {
         double x;
@@ -236,14 +247,21 @@ static const char *sized(Onlook *o, const OnlookModel *a, const Json *j) {
         if (n->kind == JSON_NULL) continue;
         if (!json_f64(n, &x) || !(x > 0. && x < 1e6)) { o->why = "size is what the brief says: [x, y, z] in metres along the file's ways, null for one it does not say"; return NULL; }
         const double is = (double)fabsf(q.c[k] - p.c[k]);
+        const double ten = tens(is, x);
+        many++;
+        if (ten > 0. && (same == 0 || fabs(ten / by - 1.) < 1e-6)) { by = ten; same++; }
         if (fabs(is / x - 1.) > .05) t = SAY("%s%s%s is %.3g m, the brief has %.3g", t, *t ? "; " : "", WAYS[a->upright][k], is, x);
     }
+    if (many && same == many) t = SAY("%s: it is %s", t, tens_said(m, by));
     return t;
 }
 static void judged(Onlook *o, OnlookModel *a) {
     if (a->judged) return;
     GlanceNumber n[GLANCE_KINDS];
     a->wrong = glance_look(&a->mem, &a->body, o->with->threads, n);
+    onlook_lap(o, "judged");
+    onlook_great(o, a);
+    onlook_lap(o, "great");
     a->judged = true;
 }
 
@@ -326,7 +344,9 @@ static Doc *look(Onlook *o, const Json *req) {
         if (many && from->n > 8) return folder_fail(m, "from takes eight sides at most");
         for (size_t i = 0; i < (many ? from->n : 1); i++, n++) if (!onlook_way(o, many ? json_at(from, i) : from, SPOT(ways, n), &SPOT(names, n))) return folder_fail(m, o->why);
     }
-    const uint32_t side = nears.n > 2 || (nears.n && photo.path && shows[ONLOOK_LIT] && shows[ONLOOK_CLAY]) ? LESS : CLOSE;
+    // A photograph has a piece of its own beside each view only where its camera is known; else it is laid once, before all, and takes nothing from the others.
+    const bool each = photo.path && photo.has && !photo.cut && (nears.n || !n);
+    const uint32_t side = nears.n > 2 || (nears.n && each && shows[ONLOOK_LIT] && shows[ONLOOK_CLAY]) ? LESS : CLOSE;
     for (size_t i = 0; i < nears.n; i++) {
         OnlookNear *q = &nears.p[i];
         const OnlookEye *clicked = NULL;
@@ -347,7 +367,7 @@ static Doc *look(Onlook *o, const Json *req) {
     if (!nears.n) {
         if (over) PUSH(m, all, ((OnlookStand){.name = "as the photo", .key = "", .eye = photo.eye, .at = mul(add(a->lo, a->hi), .5f)}));
         else if (!n && photo.path) PUSH(m, all, onlook_whole(o, a, WAYS[0], NAMES[0], CLOSE));
-        else if (n) for (size_t i = 0; i < n; i++) PUSH(m, all, onlook_whole(o, a, SPOT(ways, i), SPOT(names, i), photo.path || n < 3 ? CLOSE : WHOLE));
+        else if (n) for (size_t i = 0; i < n; i++) PUSH(m, all, onlook_whole(o, a, SPOT(ways, i), SPOT(names, i), n < 3 ? CLOSE : WHOLE));
         else for (size_t i = 0; i < 3; i++) PUSH(m, all, onlook_whole(o, a, SPOT(WAYS, i), SPOT(NAMES, i), WHOLE));
     }
     const char *moved = "";
@@ -368,13 +388,17 @@ static Doc *look(Onlook *o, const Json *req) {
     const bool rows = !nears.n && !photo.path && !b;
     const size_t outer = rows ? ONLOOK_SHOWS : all.n, inner = rows ? all.n : ONLOOK_SHOWS;
     V3s ats = {0};
+    size_t kinds = 0;
+    bool beside = false;                    // the photograph lies there
+    for (int k = 0; k < ONLOOK_SHOWS; k++) kinds += shows[k];
     for (size_t p = 0; p < outer; p++) {
-        next(&l);
+        if (!photo.path || each || kinds > 1 || b) next(&l);
         if (!rows && photo.path) {
             const OnlookStand *t = &all.p[p];
             float part[4] = {0.f, 0.f, 1.f, 1.f};
             const float *is = photo.cut ? photo.piece : part;
             OnlookEye e = photo.eye;
+            bool own = over;
             // Near, and its camera is known: the same place on it, as wide, and the model from there.
             if (t->near && !photo.cut && photo.has) {
                 const SeeCam c = onlook_cam(&photo.eye);
@@ -384,13 +408,21 @@ static Doc *look(Onlook *o, const Json *req) {
                     part[0] = withinf(q.c[0] - half, 0.f, .995f); part[1] = withinf(q.c[1] - tall, 0.f, .995f); part[2] = withinf(q.c[0] + half, part[0] + .004f, 1.f); part[3] = withinf(q.c[1] + tall, part[1] + .004f, 1.f);
                     copy(e.part, part, sizeof e.part);
                     all.p[p].eye = e;
+                    own = true;
                 }
             }
-            SeePhoto q = piece_of(m, &photo, is, CLOSE, CLOSE, threads);
-            if (photo.has && (over || (t->near && !photo.cut))) { copy(e.part, part, sizeof e.part); all.p[p].eye = e; const SeeCam c = onlook_cam(&e); if (over) outlined(m, a, &c, &q, threads); }
-            lay(m, &l, q, over ? "photo, the model's outline on it" : "photo", over ? &e : NULL);
-            if (over) PUSH(m, ats, t->at);
-            if (photo.has && !photo.cut && (over || t->near)) { all.p[p].wide = q.w; all.p[p].high = q.h; }
+            if (own || !beside) {
+                // No higher than what lies beside it. Of the small ones three make a row: as many of them beside it as fill the last one.
+                const uint32_t tall_ = own ? CLOSE : nears.n ? side : n < 3 ? CLOSE : WHOLE;
+                const size_t small = own || tall_ == CLOSE || kinds > 1 ? 1 : all.n % 3;
+                SeePhoto q = piece_of(m, &photo, is, small == 2 ? WIDE - 2 * (tall_ + 3) : CLOSE, tall_, threads);
+                beside = true;
+                if (own) { copy(e.part, part, sizeof e.part); all.p[p].eye = e; const SeeCam c = onlook_cam(&e); if (over) outlined(m, a, &c, &q, threads); }
+                lay(m, &l, q, over ? "photo, the model's outline on it" : "photo", over ? &e : NULL);
+                if (over) PUSH(m, ats, t->at);
+                if (own) { all.p[p].wide = q.w; all.p[p].high = q.h; }
+                if (!small) next(&l);
+            }
         }
         for (size_t k = 0; k < inner; k++) {
             const OnlookStand *t = &all.p[rows ? k : p];
@@ -423,16 +455,26 @@ static Doc *look(Onlook *o, const Json *req) {
     const char *glows = shows[ONLOOK_LIT] ? onlook_glows(m, a) : past.glow;
     const bool anew = strcmp(glows, past.glow) != 0 && *glows;
     past.glow = glows;
+    const double was = past.big;
+    past.big = (double)a->big;
     if (!past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);
     onlook_lap(o, "written");
     judged(o, a);
-    onlook_lap(o, "judged");
     // ---- said
     Doc *v = stuff_doc_object(m), *bad = stuff_doc_list(m);
     stuff_doc_set(m, v, "path", stuff_doc_text(m, out));
     if (*size) stuff_doc_add(m, bad, stuff_doc_text(m, SAY("size: %s", size)));
+    else if (was > 0. && tens((double)a->big, was) > 0.) stuff_doc_add(m, bad, stuff_doc_text(m, SAY("size: it is %.3g m long and was %.3g at the last look. If that was right it is %s", (double)a->big, was, tens_said(m, tens((double)a->big, was)))));
+    // What spoils the picture itself, or will in an engine, before what a stranger would find wrong with the thing.
+    bool backs = false;
+    for (size_t i = 0; i < a->great.n && i < GREAT; i++) {
+        const ProbeGreat *f = &a->great.p[i];
+        backs |= f->placed;
+        stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s", f->check, f->placed ? onlook_place(m, a, f->at) : "", f->placed ? ": " : "", f->text)));
+    }
     for (size_t i = 0; i < a->wrong.n && bad->of.n < WORST; i++) {
         const Fault *f = &a->wrong.p[i];
+        if (backs && !strcmp(f->check, glance_words[GLANCE_OPEN])) continue;        // told, and with what mends it
         stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), f->text)));
     }
     if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);

@@ -23,6 +23,8 @@ glow  "#ff9a30", power: 1 is white paper in full light, 6 to 20 shines in a dark
 Pictures: 90 MB a thing, 360 a building (over 4 m); a set at 4096 is 256, 2048 64, 1024 16
 glass  1, with ior (glass 1.5, water 1.33, gem 1.8) and depth (metres till it has its colour; 0: a pane, thin).
   A drink: glass=1, unpainted, a clear colour, depth= its width (.03 a vial, .12 a jar): at half that it is near black. Its top below the shoulder
+  Over an eye, in a .glb of your own: a part by itself, its material named "Cornea", white, no picture, metallicFactor 0, roughnessFactor .02, KHR_materials_transmission 1,
+  KHR_materials_ior 1.376, KHR_materials_volume thicknessFactor as deep as the iris lies (.003); no alphaMode. render, view and Unreal all take that as clear, BLEND as a grey film
 sheer  0..1 seen through straight on, less from the side: cloth, never glass  cut .5: gone where alpha is less; holes: tex.layer(alpha=field), 1 there and 0 gone
 soft  metres light wanders under it: skin .004, wax .014  sheen 0..1 bright at its edge, sheen_color  coat 0..1, coat_rough 0..1  two_sided  by itself on sheer and cut
 Painted too: keep it in texture(mats=); it gets a set of its own by itself, and skin its light.

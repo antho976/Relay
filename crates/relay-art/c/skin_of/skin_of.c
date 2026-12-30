@@ -30,14 +30,16 @@ V3 dyed_at(const DyedStuff *a, const DyedGrid *g, size_t x, size_t y) {
     return add(p.p[0], add(mul(sub(p.p[1], p.p[0]), s), mul(sub(p.p[2], p.p[0]), t)));
 }
 
-typedef struct { const DyedStuff *a; DyedGrid *g; } Raster;
+/// `first`, `which`: the triangles that reach into each band, in their order: of thousands few lie in one.
+typedef struct { const DyedStuff *a; DyedGrid *g; Ids first, which; } Raster;
 static void raster(void *of, size_t from, size_t to) {
     const Raster *r = of;
     const DyedStuff *a = r->a;
     const size_t w = r->g->w;
     uint32_t *own = SPAN(r->g->own, from * w, (to - from) * w);
     for (size_t i = 0; i < (to - from) * w; i++) own[i] = PROBE_NONE;
-    for (size_t t = 0; t < a->n; t++) {
+    for (uint32_t q = AT(r->first, from / BAND_); q < AT(r->first, from / BAND_ + 1); q++) {
+        const uint32_t t = AT(r->which, q);
         double x[3], y[3];
         for (int k = 0; k < 3; k++) { x[k] = (double)a->uv[t][k].c[0] * (double)w; y[k] = (double)a->uv[t][k].c[1] * (double)r->g->h; }
         const double ylo = least(y[0], least(y[1], y[2])), yhi = most(y[0], most(y[1], y[2]));
@@ -51,7 +53,7 @@ static void raster(void *of, size_t from, size_t to) {
             const double Y = (double)j + .5000071;
             for (size_t i = x0; i < x1; i++) {
                 const double X = (double)i + .5000131;
-                if ((x[1] - x[0]) * (Y - y[0]) - (X - x[0]) * (y[1] - y[0]) >= 0. && (x[2] - x[1]) * (Y - y[1]) - (X - x[1]) * (y[2] - y[1]) >= 0. && (x[0] - x[2]) * (Y - y[2]) - (X - x[2]) * (y[0] - y[2]) >= 0.) own[(j - from) * w + i] = (uint32_t)t;
+                if ((x[1] - x[0]) * (Y - y[0]) - (X - x[0]) * (y[1] - y[0]) >= 0. && (x[2] - x[1]) * (Y - y[1]) - (X - x[1]) * (y[2] - y[1]) >= 0. && (x[0] - x[2]) * (Y - y[2]) - (X - x[2]) * (y[0] - y[2]) >= 0.) own[(j - from) * w + i] = t;
             }
         }
     }
@@ -72,7 +74,22 @@ DyedGrid dyed_grid(Dyed *d, const Picture *p) {
     while (boxes * (double)g.w * (double)g.h > 5e8 && g.w > 64 && g.h > 64) { g.w /= 2; g.h /= 2; }
     if (d->grid.own.n && d->grid.w == g.w && d->grid.h == g.h) return d->grid;
     SIZED(m, g.own, g.w * g.h);
-    Raster r = {a, &g};
+    Raster r = {.a = a, .g = &g};
+    const size_t bands = (g.h + BAND_ - 1) / BAND_;
+    SIZED(m, r.first, bands + 1);
+    FILL(r.first, 0);
+    // Counted, then laid down: twice the same walk.
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t t = 0; t < a->n; t++) {
+            const V2 *u = a->uv[t];
+            const double h = (double)g.h, lo = (double)leastf(u[0].c[1], leastf(u[1].c[1], u[2].c[1])) * h - 2., hi = (double)mostf(u[0].c[1], mostf(u[1].c[1], u[2].c[1])) * h + 2.;
+            if (!(hi > 0.) || !(lo < h)) continue;
+            const size_t b0 = place(most(lo, 0.)) / BAND_, b1 = place(least(hi, h - 1.)) / BAND_;
+            for (size_t b = b0; b <= b1 && b < bands; b++) { if (pass) AT(r.which, r.first.p[b]++) = (uint32_t)t; else AT(r.first, b + 1)++; }
+        }
+        if (!pass) { for (size_t b = 0; b < bands; b++) r.first.p[b + 1] += r.first.p[b]; SIZED(m, r.which, r.first.p[bands]); }
+        else { for (size_t b = bands; b > 0; b--) r.first.p[b] = r.first.p[b - 1]; r.first.p[0] = 0; }
+    }
     share(g.h, BAND_, d->threads, raster, &r);
     return d->grid = g;
 }
@@ -140,6 +157,17 @@ void dyed_look(Mem *m, const DyedStuff *a, unsigned threads, DyedWhole *whole_, 
     // Of a palette of plain colours nothing can be told: each face has one of its own.
     // Glass, and what is shown as it was painted whatever the light, say nothing of light painted in.
     if (whole_ && !a->mat->clear && !a->mat->unlit) for (size_t i = 0; i < d.spots.n; i++) if (!d.spots.p[i].plain) PUSH(whole_->m, whole_->spots, d.spots.p[i]);
+    MEM_KEEP(m, &own, MEM_ROOT(found));
+    for (size_t i = 0; i < found.n; i++) PUSH(m, *out, found.p[i]);
+}
+void dyed_normals(Mem *m, const DyedStuff *a, unsigned threads, ProbeFinds *out) {
+    DyedNumbers none = {0};
+    Mem own;
+    ProbeFinds found = {0};
+    if (!a->n || !a->maps[PROBE_NORMAL]) return;
+    mem_open(&own);
+    Dyed d = {.m = &own, .a = a, .f = a->f, .threads = threads, .n = &none, .out = &found};
+    dyed_relief(&d);
     MEM_KEEP(m, &own, MEM_ROOT(found));
     for (size_t i = 0; i < found.n; i++) PUSH(m, *out, found.p[i]);
 }

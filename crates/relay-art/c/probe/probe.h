@@ -14,7 +14,7 @@
 
 #define PROBE_NONE UINT32_MAX
 /// What one node has of one stuff: its triangles run from `from` to `to`.
-typedef struct { const char *name; uint32_t mat; size_t from, to; bool has_way, has_uv, has_color, has_tan; } ProbePart;
+typedef struct { const char *name; uint32_t mat; size_t from, to; bool has_way, has_uv, has_color, has_tan; size_t points, nan_way, nan_uv; } ProbePart;      // nan_: how many of its points have a normal or a UV that is no number
 LIST(ProbePart, ProbeParts);
 /// Where a node stands and what it hangs on: PROBE_NONE where on nothing.
 typedef struct { const char *name; uint32_t up; V3 at; } ProbeNode;
@@ -82,6 +82,8 @@ typedef struct { ProbeViews views; ProbeWrongs wrong; Ids looks; size_t shown; }
 /// The points that lie together made one, and what hangs together by them.
 typedef struct { uint32_t part; size_t tris, open; double area, volume; V3 lo, hi, mid; int64_t holes; bool closed, sheet; } ProbePiece;
 LIST(ProbePiece, ProbePieces);
+/// What a back that one sees is: of a surface with a hole, of an open sheet, of a piece all inside out, of one whose neighbours look opposite ways, or of an inner wall.
+typedef enum { PROBE_HOLE, PROBE_SHEET, PROBE_INSIDE, PROBE_TURNED, PROBE_THROUGH, PROBE_BACKS } ProbeBack;
 typedef struct {
     Mesh mesh;                   // of triangles, those of no area left out
     EdgeMap edges;               // of `mesh`
@@ -96,12 +98,22 @@ typedef struct {
     size_t aloft;                // how many pieces hang in the air; `gap`: of the furthest off where it is, and how far from the nearest thing
     ProbeSpot gap;
     ProbeSeen seen;
+    float back[PROBE_BACKS];     // of all one sees from one side the share that is backs a game does not draw, from where that is most
 } ProbeForm;
 ProbeSeen probe_seen(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads);
 /// Only its points made one, its edges and its box: what `probe_beside` needs of the other.
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads);
 void probe_pieces(Mem *m, const ProbeFile *f, ProbeForm *o);        // of a shape: which hang together, as probe_form has them
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
+/// How the faces of one part lie to the file's own normals, in shares of its area: `turned`: more than 120 degrees off, `leaning`: between 90 and that, `none`: a normal that is nothing or no number.
+/// `twins`: turned, but the same face lies there the right way round too, as where both sides of a leaf are made. `meant`: a stuff drawn from both sides whose normals are bent
+/// (taken from the skin under a hair, from a ball round a tree), so that some look away from them; `out`: which way the turned ones look by their corners, 1 outward, -1 inward, 0 no telling.
+typedef struct { double area, turned, leaning, none, twins, out; size_t faces, many; bool meant; ProbeSpots at; } ProbeWay;
+/// Of each part; and of each triangle whether it looks the other way than its normals and was not meant to.
+typedef struct { ProbeWay *p; size_t n, cap; Flags wrong; } ProbeWays;
+ProbeWays probe_ways(Mem *m, const ProbeFile *f);
+/// The part of probe_form that costs little: its pieces, what is seen of it, its edges, and its faces by themselves.
+ProbeForm probe_sides(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
 void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out);       // what lies under a piece and comes out through it (out.c)
 /// Of a stuff: what its UVs and pictures are, for who asks for all of it.
 /// `bends`, `shade`: what was measured of the normal picture's way round, and how much its colour goes with its occlusion, for the tests.
