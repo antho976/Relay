@@ -763,6 +763,52 @@ static void held(Sum *sum, const char *what, float is, float least, float most) 
     snprintf(why, sizeof why, "%s: %.4f, not %.4f to %.4f", what, (double)is, (double)least, (double)most);
     give_up(why);
 }
+/// How far, for how bright it is, a cleaned outline is from the picture of it: a dull thing in full light before an orange one in the shade. Light is what is
+/// seen over the colour, and of two things that are lit unlike it is another in red than in blue, by how much of each a pixel has. Blended with its
+/// neighbours for being as bright as they are, it was a line of red dots.
+static float by_outline(void) {
+    const size_t side = 64;
+    const float many = 24.f;
+    Mem mem, *m = &mem;
+    mem_open(m);
+    const size_t n = side * side;
+    const V3 of[2] = {v3(.05f, .06f, .09f), v3(.62f, .3f, .08f)};
+    Film f = {.size = {side, side}};
+    SIZED(m, f.light, n); SIZED(m, f.spread, n); SIZED(m, f.clear, n); SIZED(m, f.shade, n); SIZED(m, f.doubt, n); SIZED(m, f.color, n); SIZED(m, f.normal, n); SIZED(m, f.dull, n); SIZED(m, f.hair, n); SIZED(m, f.unsure, n);
+    uint32_t s = 4;
+    for (size_t i = 0; i < n; i++) {
+        V3 sum = {{0}}, color = {{0}}, twice = {{0}};
+        float all = 0.f, squares = 0.f;
+        for (int k = 0; k < 24; k++) {
+            const float x = (float)(i % side) + real(&s), y = (float)(i / side) + real(&s);
+            const bool behind = x + y * .3f > 38.4f;
+            const V3 c = of[behind];
+            const float lit = (behind ? .1f : 2.f) * (.7f + .6f * real(&s)), by = lit * lum(c);
+            sum = add(sum, mul(c, lit));
+            color = add(color, c);
+            for (int j = 0; j < 3; j++) twice.c[j] += c.c[j] * c.c[j];
+            all += by; squares += by * by;
+        }
+        for (int j = 0; j < 3; j++) {
+            f.color.p[i].c[j] = color.c[j] / many;
+            f.light.p[i].c[j] = sum.c[j] / many;
+            f.unsure.p[i].c[0] += mostf(twice.c[j] / many - f.color.p[i].c[j] * f.color.p[i].c[j], 0.f) / many;
+        }
+        f.spread.p[i] = mostf(squares / many - all * all / (many * many), 0.f) / many;
+        f.normal.p[i] = v3(0.f, 0.f, 1.f);
+        f.dull.p[i] = 1.f;
+    }
+    V3s light = {0}; Floats clear = {0}; V2s shade = {0};
+    shoot_cleaned(m, &f, 2, &light, &clear, &shade);
+    float off = 0.f, count = 0.f;
+    for (size_t i = 0; i < n; i++) if (f.unsure.p[i].c[0] > 1e-6f) {
+        const V3 seen = f.light.p[i], d = sub(AT(light, i), seen);
+        off += mostf(mostf(fabsf(d.c[0]), fabsf(d.c[1])), fabsf(d.c[2])) / lum(seen);
+        count += 1.f;
+    }
+    mem_close(m);
+    return off / count;
+}
 /// How bright a ball of so many sides is under a thing that glows: that thing is not in its own light, from wherever on a coarse ball it is looked for.
 static float by_glow(uint32_t fine) {
     Mem mem, *m = &mem;
@@ -832,6 +878,7 @@ static uint64_t looks(void) {
     const float coarse = by_glow(9), fine = by_glow(48);
     held(&sum, "a round ball by a thing that glows", fine, .05f, 20.f);
     held(&sum, "a coarse ball by a thing that glows, of a round one", coarse / fine, .85f, 1.15f);
+    held(&sum, "how far an outline is from its two colours", by_outline(), 0.f, .1f);
     // The sun is no dot of white in a sky that is shut, and is one in a clear one.
     SkyGrain grain;
     sky_grain(m, 3, &grain);

@@ -273,7 +273,11 @@ TIDY void evens(const Tidy *s, int y) {
             // An edge looks as noise does, but only where it is: what is sure of itself on both sides of it is left out of it.
             F8 q[5], d;
             for (int c = 0; c < 5; c++) q[c] = GET(TIDY_LIGHT + c, qx, qy);
-            const F8 twice = GET(TIDY_NEAR, qx, qy) * 2.f, noise = LEAST8(near[0], twice), l = ABS8(lp - BRIGHTS(q[0], q[1], q[2], b, by)) / (2.5f * ROOTS(noise) + 1e-4f + small);
+            const F8 twice = GET(TIDY_NEAR, qx, qy) * 2.f, noise = LEAST8(near[0], twice);
+            // On an outline the light is the picture over a colour that is itself of two things: too red and too blue by as much is as bright as it
+            // should be, and stays a red dot. There each colour is asked for itself.
+            const F8 worst = MOST8(MOST8(ABS8(p[0] - q[0]) * b[0], ABS8(p[1] - q[1]) * b[1]), ABS8(p[2] - q[2]) * b[2]) / by;
+            const F8 l = PICK(o.unsure[0] >= 1e-6f, worst, ABS8(lp - BRIGHTS(q[0], q[1], q[2], b, by))) / (2.5f * ROOTS(noise) + 1e-4f + small);
             aparts(s, &o, qx, qy, &d);
             const F8 k = LEFT(on, bell * EXPS(MINUS8(d + l)));
             for (int c = 0; c < 4; c++) sum[c] += q[c] * k;

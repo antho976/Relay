@@ -1,4 +1,4 @@
-What these programs were made from: shaderc 2026.4, spirv-tools 1:1.4.363.0, glslang 1:1.4.363.0 (build.sh). SHA-256 of the shader with all its parts, its place to begin, how many programs.
+What these programs were made from: shaderc 2026.4, spirv-tools 1:1.4.363.0, glslang 1:1.4.363.0; level alone by shaderc 2023.8, the others of its shader come out the same as before (build.sh). SHA-256 of the shader with all its parts, its place to begin, how many programs.
 0d7dc0ac8c26b3633fd13eaee11fbb1e71f678093dde0f77912b0b8cefa172db paths 32
 0d7dc0ac8c26b3633fd13eaee11fbb1e71f678093dde0f77912b0b8cefa172db scouting 32
 0d7dc0ac8c26b3633fd13eaee11fbb1e71f678093dde0f77912b0b8cefa172db parted 1
@@ -6,16 +6,16 @@ What these programs were made from: shaderc 2026.4, spirv-tools 1:1.4.363.0, gls
 0d7dc0ac8c26b3633fd13eaee11fbb1e71f678093dde0f77912b0b8cefa172db kept 1
 6ec6a57accdb9e4596e945e494eeff6c0c4a4a47d427f08acb476c580c3323dc wanting 1
 6ec6a57accdb9e4596e945e494eeff6c0c4a4a47d427f08acb476c580c3323dc telling 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 resolve 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 settle 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 ready 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 over 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 spread 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 graven 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 apart_from 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 near 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 level 1
-ed09d79852ae2c75189dcd299702a5fd7a40d6a3702e57b034be7886827b1623 given 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 resolve 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 settle 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 ready 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 over 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 spread 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 graven 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 apart_from 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 near 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 level 1
+be10ed27fef7b3b3250238bdaff4696411da4f52afaf81ec272c54ec8fe36fa7 given 1
 92279be2058bcc64421596db2881eda55f6114a202dadcffba6809718f8790fc mist_around 16
 92279be2058bcc64421596db2881eda55f6114a202dadcffba6809718f8790fc mist_on 16
 92279be2058bcc64421596db2881eda55f6114a202dadcffba6809718f8790fc mist_eye 16
