@@ -594,9 +594,9 @@ CALL(do_gear) {
         }
         ADD(holes, one);
     }
-    RShape g = sheet(line_gear(mem(s), n, m, false), holes, t, bev); double helix = real(&b, "helix", 0.);
+    const RShape flat = sheet(line_gear(mem(s), n, m, false), holes, t, bev); RShape g = flat; double helix = real(&b, "helix", 0.);
     // The teeth slant by so many degrees at the rim.
-    if (helix != 0.) g = solid_of(s, (RSolid){.is = SOLID_WARP, .warp = {.of = g, .how = T("twist"), .amount = degrees(t * tan(radians(within(helix, -60., 60.))) / r), .axis = 2}});
+    if (helix != 0.) g = solid_of(s, (RSolid){.is = SOLID_WARP, .warp = {.of = flat, .how = T("twist"), .amount = degrees(t * tan(radians(within(helix, -60., 60.))) / r), .axis = 2}});
     return call_set(s, g, &b);
 }
 CALL(do_grille) {

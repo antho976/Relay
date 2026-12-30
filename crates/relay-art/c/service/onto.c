@@ -52,6 +52,7 @@ static Mesh light_of(Mem *m, const ProbeFile *f, V4s *tangent, unsigned threads)
     o = mesh_weld(m, &o, 1e-6f, threads);
     const V2 *u = layer_of(&o, "uv", OF_V2, BY_CORNER);
     const V3 *t = layer_of(&o, "tan", OF_V3, BY_CORNER);
+    if (!u || !t) give_up("a mesh that was given UVs and tangents has none");
     V2s all = {0};
     SIZED(m, all, o.corners.n);
     for (size_t i = 0; i < all.n; i++) all.p[i] = isfinite(u[i].c[0] + u[i].c[1]) ? u[i] : (V2){{0.f, 0.f}};
