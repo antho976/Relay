@@ -13,7 +13,7 @@ f.put(solid, at=, rot=, scale=, bone=, name=, join=, inside=)  nothing said: bac
   join= metres of new skin round the seam, 0: only laid on. A part of another figure goes to the bone of its name: f.take the wolf's neck_02, f.put the lion's
 f.change(what, by=, rot=, scale=, within=, at=, r=, inside=)  taken, changed, put back. Bones, weights, paint, fur, LODs and clips stay right in all three
 What has none: k = world.kit(x), x what forge, room or world make, an Asset, a solid, {"Oak": solid}, solid.adopt("in/chair.glb"):
-  k.pieces()  {"Steel_1": {"at", "size"}, ..}, the largest first; art_query {"open": "SM_X"} lists them of a built one
+  k.pieces()  {"Steel_1": {"at", "size"}, ..}, the largest first (a stone wall has hundreds: take by place); art_query {"open": "SM_X"} lists them of a built one
   k.take(what, within=, at=, r=)  a material, a piece or a list; at= alone: the piece nearest; within=, or at= and r=, cuts through
   k.put(solid, mat=)  mat untold: the stuff last taken   k.change(what, by=lambda s: .., within=, at=, r=)   then a.add(k)
 What is taken is a solid as any other: s.cut, s.bend, s.push, clay. Bones and materials of a body: art_rig(path, tree=true).

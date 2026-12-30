@@ -130,10 +130,12 @@ static CallKit any(Star *s, Val v, const char *what, int deep) {
     const CallKit *k = held(v, &call_KIT); CallLots all = {0}; const Val *p; size_t n = 0;
     if (k) return (CallKit){.parts = k->parts, .plumb = k->plumb};
     if (deep > 200) { star_fail(s, "%s is a list in a list in a list", what); return (CallKit){0}; }
-    if (held(v, &call_ASSET)) {
+    // A ruin asks for the stone itself, so that its rubble is of that; a kit is of whatever there is.
+    const bool opens = !strcmp(what, "world.kit()");
+    if (opens && held(v, &call_ASSET)) {
         const RAssetRecipe *of = call_asset(s, v);
         for (size_t i = 0; of && i < of->parts.n; i++) call_lot(s, &all, of->parts.p[i].mat, solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {of->parts.p[i].shape, of->parts.p[i].xf}}));
-    } else if (v.kind == V_HOST && !held(v, &call_SOLID)) {
+    } else if (opens && v.kind == V_HOST && !held(v, &call_SOLID)) {
         // A piece of a room or goods: what an asset would get of it.
         RAssetRecipes *assets = &store(s)->recipe.assets; const size_t at = assets->n;
         ADD(*assets, (RAssetRecipe){.name = T("kit")});

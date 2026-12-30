@@ -7,7 +7,7 @@ k.change(what=["Wood_1", "Wood_3"], by=lambda s: s.move(scale=1.1), within=((-1,
 world.kit(solid.box((1, 1, 1)).join(solid.ball(.1, at=(0, 0, 2)))).take(at=(0, 0, 2))
 a = Asset("SM_Opened")
 a.add(k)
-a.texture({"Oak": tex.like("oak")}, size=512).done()
+a.texture({"Oak": tex.like("pine")}, size=512).done()
 =====
 f = Figure("SK_W")
 f.beast("wolf")
