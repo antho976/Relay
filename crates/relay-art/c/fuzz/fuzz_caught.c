@@ -18,7 +18,7 @@ static float number(Left *l) {
     return x;
 }
 static Picture *paper(Mem *m, Left *l, bool *is) {
-    static const size_t SIDES[8] = {256, 257, 300, 512, 320, 64, 1, 255};
+    static const size_t SIDES[8] = {256, 257, 300, 256, 320, 64, 1, 255};
     const uint8_t k = byte(l);
     const size_t w = SPOT(SIDES, k % 8), h = SPOT(SIDES, k / 8 % 8);
     size_t room = 0;

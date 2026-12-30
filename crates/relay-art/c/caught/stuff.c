@@ -130,20 +130,31 @@ bool caught_tile(const CaughtStuff *s, size_t tx, size_t ty, CaughtTile *o) {
     for (size_t y = ty; y < ty + CAUGHT_TILE && y < s->h; y += 4) for (size_t x = tx; x < tx + CAUGHT_TILE && x < s->w; x += 4) n += s->own.p[y * s->w + x] != CAUGHT_NONE;
     if (n < 24) return false;
     const Material *a = s->a;
+    const MatLaid *maps[3] = {&a->color_map, &a->orm_map, &a->normal_map};
+    // What is laid as the colour is lies straight on the grid: its columns and rows are worked out once.
+    size_t across[3][CAUGHT_WIDE], down[3][CAUGHT_WIDE], x[CAUGHT_WIDE], y[CAUGHT_WIDE];
+    bool same[3];
+    for (int i = 0; i < CAUGHT_WIDE; i++) {
+        const int64_t W = (int64_t)s->w, H = (int64_t)s->h, rx = (int64_t)tx + i - CAUGHT_RIM, ry = (int64_t)ty + i - CAUGHT_RIM;
+        x[i] = (size_t)(((rx % W) + W) % W);
+        y[i] = (size_t)(((ry % H) + H) % H);
+    }
+    for (int k = 0; k < 3; k++) {
+        same[k] = maps[k]->of && !memcmp(maps[k]->by, a->color_map.by, sizeof a->color_map.by);
+        if (same[k]) for (int i = 0; i < CAUGHT_WIDE; i++) { across[k][i] = (x[i] * 2 + 1) * maps[k]->of->wide / (s->w * 2); down[k][i] = (y[i] * 2 + 1) * maps[k]->of->high / (s->h * 2); }
+    }
     for (int j = 0; j < CAUGHT_WIDE; j++) for (int i = 0; i < CAUGHT_WIDE; i++) {
-        const int64_t W = (int64_t)s->w, H = (int64_t)s->h, rx = (int64_t)tx + i - CAUGHT_RIM, ry = (int64_t)ty + j - CAUGHT_RIM;
-        const size_t x = (size_t)(((rx % W) + W) % W), y = (size_t)(((ry % H) + H) % H);
         const int at = j * CAUGHT_WIDE + i;
-        const Rgba c = caught_dot(s, &a->color_map, x, y);
-        o->l[at] = s->cube[(int)((.2126f * s->light[c.c[0]] + .7152f * s->light[c.c[1]] + .0722f * s->light[c.c[2]]) * 1024.f)];
+        Rgba q[3] = {{{0}}};
+        for (int k = 0; k < 3; k++) if (maps[k]->of) q[k] = same[k] ? picture_dot(maps[k]->of, across[k][i], down[k][j]) : caught_dot(s, maps[k], x[i], y[j]);
+        o->l[at] = s->cube[(int)((.2126f * s->light[q[0].c[0]] + .7152f * s->light[q[0].c[1]] + .0722f * s->light[q[0].c[2]]) * 1024.f)];
         o->r[at] = a->rough;
         o->k[at] = a->metal;
-        if (a->orm_map.of) { const Rgba q = caught_dot(s, &a->orm_map, x, y); o->r[at] *= (float)q.c[1] / 255.f; o->k[at] *= (float)q.c[2] / 255.f; }
+        if (a->orm_map.of) { o->r[at] *= (float)q[1].c[1] / 255.f; o->k[at] *= (float)q[1].c[2] / 255.f; }
         o->n[0][at] = o->n[1][at] = 0.f;
         if (a->normal_map.of) {
-            const Rgba q = caught_dot(s, &a->normal_map, x, y);
-            const float z = mostf((float)q.c[2] / 127.5f - 1.f, .1f);
-            for (int k = 0; k < 2; k++) o->n[k][at] = ((float)q.c[k] / 127.5f - 1.f) / z * a->bump;
+            const float z = mostf((float)q[2].c[2] / 127.5f - 1.f, .1f);
+            for (int k = 0; k < 2; k++) o->n[k][at] = ((float)q[2].c[k] / 127.5f - 1.f) / z * a->bump;
         }
     }
     return true;
@@ -160,11 +171,8 @@ void caught_mean(const float *of, int r, float *out) {
     const float each = 1.f / (float)((2 * r + 1) * (2 * r + 1));
     for (int i = 0; i < W; i++) sum[i] = 0.f;
     for (int i = 0; i < W * W; i++) out[i] = 0.f;
-    for (int j = 0; j < W; j++) for (int i = 0; i < W; i++) {
-        float x = 0.f;
-        if (i >= r && i + r < W) for (int k = -r; k <= r; k++) x += of[j * W + i + k];
-        by[j * W + i] = x;
-    }
+    for (int i = 0; i < W * W; i++) by[i] = 0.f;
+    for (int j = 0; j < W; j++) for (int k = -r; k <= r; k++) for (int i = r; i < W - r; i++) by[j * W + i] += of[j * W + i + k];
     // Down by sums that run on: what goes in at the front goes out at the back.
     for (int j = 0; j < W; j++) {
         for (int i = 0; i < W; i++) sum[i] += by[j * W + i];
