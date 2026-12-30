@@ -283,7 +283,7 @@ def _make(parts, mat, keep, whole):
             np.savez(_real(name), **p.arrays)
         # done() is where strands, leaves and the like get their stuff.
         end = "" if ".done(" in text else "\na.done(full=True, collide=\"none\", ao=0)"
-        a = _job("make", [m._arrays() for m in held], say=(text if whole else f"a.add({text}, {json.dumps(mat)})" if mat else f"p = {text}\na.add(p, \"Body\") if type(p) == \"solid\" else a.add(p)") + end, whence=bool(keep and held))
+        a = _job("make", [m._arrays() for m in held], say=(text if whole else f"a.add({text}, {json.dumps(mat)})" if mat else f"p = {text}\na.add(p, \"Body\") if type(p) == \"solid\" else a.add(p)") + end, slim=".fewer(" in text, whence=bool(keep and held))
     finally:
         _gone(named)
     if "mesh" in a:

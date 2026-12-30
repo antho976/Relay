@@ -107,6 +107,7 @@ const char *door_fewer(Door *d) {
     }
     Mesh all;
     if ((why = solid_fewer_finer(m, &of->mesh, (size_t)tris, &finer, &all))) return why;
+    door_slim(&all, d->threads);
     door_give_mesh(d, &all);
     whence(d, &all);
     return NULL;
@@ -186,6 +187,7 @@ const char *door_make(Door *d) {
     }
     all = mesh_triangulate(m, &all);
     if (!faces_of(&all)) return "nothing is left of it";
+    if (jot_yes(jot_get(d->req, "slim"))) door_slim(&all, d->threads);
     door_give_mesh(d, &all);
     for (size_t i = 0; i < mats.n; i++) door_note(d, "mats", mats.p[i]);
     if (jot_yes(jot_get(d->req, "whence")) && d->in.n) whence(d, &all);

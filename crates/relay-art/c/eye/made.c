@@ -20,6 +20,11 @@ static V3 ray_of(const GlanceView *v, size_t i) {
     see_ray(&v->cam, ((float)(i % W) + 0.5f) / (float)W, ((float)(i / W) + 0.5f) / (float)W, &o, &d);
     return d;
 }
+/// Whether a piece has no edge that only one triangle has.
+static bool sealed(const Glance *e, uint32_t piece) {
+    for (size_t i = 0; i < e->edges.ends.n; i++) if (edge_kind(&e->edges, &e->whole, i) == EDGE_OPEN && AT(e->piece, AT(e->edges.corner_face, AT(e->edges.corners, AT(e->edges.start, i)))) == piece) return false;
+    return true;
+}
 static void open_(Glance *e) {
     enum { LEAST = 14 };
     Mem *m = e->m;
@@ -63,6 +68,7 @@ static void open_(Glance *e) {
     if (at == SIZE_MAX) return;
     const GlanceView *v = &e->view[of];
     glance_found(e, GLANCE_OPEN, worst / 0.0015f, worst * 4.f, glance_part(e, AT(v->seen.tri, at)), away ? TELL("some %s of it is turned inside out: its corners go round the wrong way, and a game shows nothing there; turn those faces over", glance_long(m, wide_))
+        : sealed(e, AT(e->piece, AT(v->seen.tri, at))) ? TELL("some %s of its inside is seen from outside, and a game shows nothing there: it has no gap, its skin goes through itself; pull those two skins apart, or make it one closed skin anew", glance_long(m, wide_))
         : TELL("through a gap of some %s one sees the inside of its surface, and a game shows nothing there: close it, or make the material doubleSided", glance_long(m, wide_)), AT(v->at, at), wide_, of);
 }
 

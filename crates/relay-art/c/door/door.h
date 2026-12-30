@@ -46,6 +46,8 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
 
 // ---- the jobs, each NULL or why not
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
+/// Lays edges of triangles eight times as long as high the other way, where they get wider by it and the skin stays as it is. slim.c
+void door_slim(Mesh *s, unsigned threads);
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
 const char *door_drawn(Door *d);            // drawn.c: reads photographs in `root`

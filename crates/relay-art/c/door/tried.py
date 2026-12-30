@@ -124,6 +124,29 @@ m = ra.surface(near, (-.22,) * 3, (.22,) * 3, .006)
 told("two that nearly touch stay two", closed(m), f"{len(m.f)} triangles")
 told("one that is cut off says so", "goes out of lo..hi" in str(ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006).told))
 
+# A skin of an even field, with a ridge round it: thinned there are no needles in it, it is as closed as it was, two stuffs stay apart and so do pieces of its picture.
+def ridged(p):
+    return np.linalg.norm(p / np.array([1, 1.5, 1.2]), axis=1) - .09 - .003 * np.exp(-((np.abs(p[:, 2] - .03) - .004) / .004) ** 2)
+def slim(m):
+    p = m.v[m.f]
+    long_ = np.max([np.linalg.norm(p[:, k] - p[:, k - 1], axis=1) for k in range(3)], 0)
+    return long_ ** 2 / np.maximum(np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1), 1e-30)
+def open_(m):
+    e = np.sort(np.concatenate([m.f[:, [k, (k + 1) % 3]] for k in range(3)]), 1)
+    return int((np.unique(e, axis=0, return_counts=True)[1] != 2).sum())
+whole_ = ra.surface(ridged, (-.12, -.16, -.13), (.12, .16, .13), .002)
+two = ra.Mesh(whole_.v, whole_.f, mat=(whole_.v[whole_.f].mean(1)[:, 0] > 0).astype(np.int64), mats=["Left", "Right"])
+for name, thin_ in (("fewer", two.fewer(tris=8000)), ("fewer(keep=)", two.fewer(tris=8000, keep=1 + 3 * (two.v[:, 2] > 0)))):
+    middle = thin_.v[thin_.f].mean(1)[:, 0]
+    told(f"{name} leaves no needles", (slim(thin_) > 30).sum() < 4 and open_(thin_) == 0 and (thin_.mat[np.abs(middle) > .006] == (middle > 0)[np.abs(middle) > .006]).all()
+         and np.abs(ridged(thin_.v)).max() < .0006, f"{(slim(thin_) > 30).sum()} needles, {open_(thin_)} edges open, {np.abs(ridged(thin_.v)).max() * 1000:.2f} mm off")
+sewn = whole_.fewer(tris=20000).unwrap(1024)
+sewn_ = sewn.fewer(tris=6000)
+def flat(m):
+    a, b = m.uv[:, 1] - m.uv[:, 0], m.uv[:, 2] - m.uv[:, 0]
+    return np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum()
+told("and none across a seam", abs(flat(sewn_) / flat(sewn) - 1) < .06, f"{flat(sewn_)} for {flat(sewn)}")
+
 # Fur of two hues on a body with bones: it goes with them, its colours are where they were said, and nothing is said against sound fur.
 egg_ = ball(40, size=(.06, .12, .06), mat="Skin")
 egg_.looks = {"Skin": {"color": "#5a4030", "rough": .7}}

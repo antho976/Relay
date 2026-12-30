@@ -920,7 +920,8 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     uint64_t most_ = scenic && rules->max_materials < 16 ? 16 : rules->max_materials;
     if (b->mats.n > most_) tell(&t, "materials", true, F("%zu material slots, most is %llu", b->mats.n, (unsigned long long)most_), "merge materials that look alike", WHERE_NONE);
     if (has(&b->mats, "")) tell(&t, "materials", false, "a part has no material name", "give every shape a mat", WHERE_NONE);
-    if (strncmp(b->name, rules->name_prefix, strlen(rules->name_prefix))) tell(&t, "name", true, F("%s does not start with %s", b->name, rules->name_prefix), F("rename it %s%s", rules->name_prefix, b->name), WHERE_NONE);
+    // How a file of the maker's own is called is not for us to say.
+    if (recipe && strncmp(b->name, rules->name_prefix, strlen(rules->name_prefix))) tell(&t, "name", true, F("%s does not start with %s", b->name, rules->name_prefix), F("rename it %s%s", rules->name_prefix, b->name), WHERE_NONE);
     // UVs: finite, in reach, and at the class's density.
     const Data *uvs = layer_of(of, "uv", OF_V2), *slots = layer_of(of, "mat", OF_U32);
     if (uvs) {
