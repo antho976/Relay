@@ -38,8 +38,8 @@ static void picture_in(Mem *m, ImportArrays *all, const Picture *p, const char *
     if (!p || !p->wide || !p->high) return;
     const Rgba *px = picture_whole(m, p);
     Bytes b = {0};
-    uint8_t *to = bytes_more(m, &b, p->wide * p->high * 3);
-    for (size_t k = 0; k < p->wide * p->high; k++) memcpy(to + k * 3, &px[k], 3);
+    SIZED(m, b, p->wide * p->high * 3);
+    for (size_t k = 0; k < p->wide * p->high; k++) memcpy(&b.p[k * 3], &px[k], 3);
     ImportArray a = {.p = b.p, .rows = p->high, .deep = p->wide, .each = 3, .kind = 'u', .size = 1};
     const char *name = jot_fmt(m, "%s%zu", what, i);
     if (strlen(name) >= sizeof a.name) return;

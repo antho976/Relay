@@ -353,16 +353,17 @@ static int sheet(void) {
     printf("a sheet where there is something, and words alone where there is nothing\n");
     return 0;
 }
-/// A head and two balls before it. `is`: 0 paint alone, 1 a clear ball over each, 2 smooth, 3 no pupil, 4 one alone, 5 called buttons, 6 without a name, 7 a cornea that is not clear, 8 three without a name: beads.
+/// A head and two balls before it. `is`: 0 paint alone, 1 a clear ball over each, 2 smooth, 3 no pupil, 4 one alone, 5 called buttons, 6 without a name, 7 a cornea that is not clear, 8 three without a name: beads, 9 the skin of the head between a clear ball and its eye.
 static const BodyOf *staring(Mem *m, int is) {
     enum { ROUND = 32, HIGH = 16 };
     static const char *const OF[3] = {"Skin", "Eye", "Cornea"}, *const SEWN[3] = {"Skin", "Button", "Cornea"}, *const NONE[3] = {"Skin", "Mat_4", "Mat_5"};
     const char *const *names = is == 5 ? SEWN : is == 6 || is == 8 ? NONE : OF;
     Heap h = {.m = m};
     for (int b = 0; b < 6; b++) {
-        const float r = !b ? .1f : b < 3 || b == 5 ? .012f : .0125f;
+        // 9: the eyes lie deeper, and the head goes through them behind their clear skin.
+        const float r = !b ? is == 9 ? .1145f : .1f : is == 9 && b > 2 ? .015f : b < 3 || b == 5 ? .012f : .0125f;
         const V3 mid = !b ? v3(0.f, 0.f, 0.f) : b == 5 ? v3(0.f, -.075f, .08f) : v3(b % 2 ? .03f : -.03f, -.095f, .02f);
-        if ((is == 4 && b % 2) || (b == 5 ? is != 8 : b > 2 && is != 1 && is != 7)) continue;
+        if ((is == 4 && b % 2) || (b == 5 ? is != 8 : b > 2 && is != 1 && is != 7 && is != 9)) continue;
         // Its pole looks ahead, where the middle of the picture is.
         for (int i = 0; i < HIGH; i++) for (int k = 0; k < ROUND; k++) {
             V3 p[4], w[4];
@@ -407,8 +408,8 @@ static const BodyOf *staring(Mem *m, int is) {
     return out.p;
 }
 static int eyes(void) {
-    static const char *const SAYS[9] = {"one painted ball: no clear layer over it, roughness 0.45", NULL, NULL, NULL, NULL, NULL, "one painted ball", "no light goes through Cornea", NULL};
-    for (int i = 0; i < 9; i++) {
+    static const char *const SAYS[10] = {"one painted ball: no clear layer over it, roughness 0.45", NULL, NULL, NULL, NULL, NULL, "one painted ball", "no light goes through Cornea", NULL, "Skin goes through the eye between Cornea and its iris"};
+    for (int i = 0; i < 10; i++) {
         Mem m;
         GlanceNumber is[GLANCE_KINDS];
         const Fault *f = NULL;
@@ -419,7 +420,7 @@ static int eyes(void) {
         const char *want = i == 4 ? SAYS[0] : SAYS[i];
         if (!want != !f) SAY("eyes %d: %s\n", i, f ? f->text : "nothing is told");
         if (f && !strstr(f->text, want)) SAY("eyes %d: it says %s\n", i, f->text);
-        if (f && (fabsf(f->way[0]) > 2.f || fabsf(f->way[1]) > 2.f || !(f->at.at.c[1] < -.1f))) SAY("eyes %d: it is seen from %.1f, %.1f at %.3f\n", i, (double)f->way[0], (double)f->way[1], (double)f->at.at.c[1]);
+        if (f && (fabsf(f->way[0]) > (i == 9 ? 30.f : 2.f) || fabsf(f->way[1]) > (i == 9 ? 30.f : 2.f) || !(f->at.at.c[1] < -.1f))) SAY("eyes %d: it is seen from %.1f, %.1f at %.3f\n", i, (double)f->way[0], (double)f->way[1], (double)f->at.at.c[1]);
         mem_close(&m);
     }
     printf("painted eyes are told, and none that is well\n");

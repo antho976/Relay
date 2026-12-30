@@ -28,11 +28,11 @@ static V3 linear(uint32_t hex) {
 bool globe_kind(const char *name, GlobeEye *out) {
     // What is told of its pupil and colours; `back`: how its tapetum shines, 0 for none; `whites`: 0 a man's, 1 a hunter's, pale and brown at the iris, 2 one that grazes, brown all over, 3 a bird's or a reptile's, dark.
     static const struct { const char *name; GlobePupil pupil; float open, narrow; uint32_t color, inner; float ring, crypts, collar, threads; int whites; uint32_t back; } PAINT[GLOBE_KINDS] = {
-        {"human", GLOBE_ROUND, .34f, 1.f, 0x5d6b3f, 0x8a6a35, .80f, .75f, .85f, 110.f, 0, 0x000000}, {"cat", GLOBE_SLIT, .62f, .26f, 0xb98a2c, 0x9aa24a, .55f, .10f, .25f, 84.f, 1, 0xb8e86a},
+        {"human", GLOBE_ROUND, .34f, 1.f, 0x5d6b3f, 0x8a6a35, .80f, .75f, .85f, 110.f, 0, 0x000000}, {"cat", GLOBE_SLIT, .62f, .26f, 0xb98a2c, 0x9aa24a, .60f, .40f, .15f, 150.f, 1, 0xb8e86a},
         {"dog", GLOBE_ROUND, .38f, 1.f, 0x6a3d18, 0x4a2a12, .75f, .25f, .45f, 96.f, 1, 0x9fe07a}, {"horse", GLOBE_LEVEL, .58f, .42f, 0x3a1d0c, 0x2a1408, .60f, .10f, .20f, 90.f, 2, 0x6fd0c0},
         {"owl", GLOBE_ROUND, .46f, 1.f, 0xd9820f, 0xe8a51c, .85f, .05f, .10f, 120.f, 3, 0xe0704a}, {"eagle", GLOBE_ROUND, .42f, 1.f, 0xc99a35, 0xb07a20, .80f, .10f, .15f, 110.f, 3, 0x000000},
         {"lion", GLOBE_ROUND, .34f, 1.f, 0xb98a2c, 0x9c7a30, .60f, .15f, .30f, 90.f, 1, 0xd8e070}, {"wolf", GLOBE_ROUND, .34f, 1.f, 0xa8863c, 0x7d6640, .80f, .20f, .45f, 96.f, 1, 0xb8e07a},
-        {"fox", GLOBE_SLIT, .55f, .34f, 0xa8651f, 0x8a5a1c, .70f, .10f, .25f, 84.f, 1, 0xd8e070}, {"cow", GLOBE_LEVEL, .56f, .45f, 0x2e180c, 0x24120a, .50f, .10f, .20f, 90.f, 2, 0x6fc8d8},
+        {"fox", GLOBE_SLIT, .55f, .34f, 0xa8651f, 0x8a5a1c, .70f, .25f, .15f, 130.f, 1, 0xd8e070}, {"cow", GLOBE_LEVEL, .56f, .45f, 0x2e180c, 0x24120a, .50f, .10f, .20f, 90.f, 2, 0x6fc8d8},
         {"goat", GLOBE_LEVEL, .60f, .36f, 0xa88232, 0x8f6c30, .65f, .12f, .15f, 76.f, 2, 0x7fd0c8}, {"sheep", GLOBE_LEVEL, .60f, .38f, 0x8f6c30, 0x7a5a28, .65f, .12f, .15f, 76.f, 2, 0x7fd0c8},
         {"deer", GLOBE_LEVEL, .56f, .46f, 0x3a1d0c, 0x2a1408, .55f, .10f, .20f, 90.f, 2, 0xa8d8d0}, {"pig", GLOBE_ROUND, .38f, 1.f, 0x4b3322, 0x3a2618, .60f, .25f, .40f, 90.f, 1, 0x000000},
         {"rabbit", GLOBE_ROUND, .50f, 1.f, 0x2a150b, 0x1c0e07, .50f, .10f, .20f, 90.f, 2, 0x702010}, {"bear", GLOBE_ROUND, .40f, 1.f, 0x2c170b, 0x1f1008, .60f, .15f, .30f, 90.f, 1, 0xd8c060},

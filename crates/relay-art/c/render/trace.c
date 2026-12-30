@@ -107,7 +107,8 @@ static Point plain(V3 at, V3 n, V3 lift) { Point p = {.at = at, .ng = n, .ns = n
 
 /// Under water a matte thing is darker: of what it sends up near half is thrown back at it (by 1.336, .478 of it, and .068 on the way in). What is painted under the
 /// clear of an eye is painted as it looks through that, so its own colour is what comes out so; else the white under the cornea's rim is a grey band beside the bare one.
-static inline void unwet(V3 *c) { for (int k = 0; k < 3; k++) c->c[k] = leastf(c->c[k] / (.487f + .478f * c->c[k]), .99f); }
+/// Of the bare one a tenth less comes back than its colour says: its own shine has that first.
+static inline void unwet(V3 *c) { for (int k = 0; k < 3; k++) { const float bare = c->c[k] * .90f; c->c[k] = leastf(bare / (.487f + .478f * bare), .99f); } }
 static inline const Material *lens_of(const RenderScene *s, const Inside *in) { const Material *a = in->n ? &AT(s->mats, in->mats[in->n - 1]) : NULL; return a && a->lens ? a : NULL; }
 
 /// The cosine between a way and the way a triangle faces.

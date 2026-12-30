@@ -1,5 +1,5 @@
-// Eyes that look like paint: an iris on one bare ball, with nothing clear over it that mirrors; and a cornea no light
-// goes through. An eye is known by its name, or by what it is: a small ball, one of a pair as high as each other, with a dark spot in the middle of what it shows.
+// Eyes that look like paint: an iris on one bare ball, with nothing clear over it that mirrors; a cornea no light
+// goes through; and a head whose skin goes on through the ball, before the iris. An eye is known by its name, or by what it is: a small ball, one of a pair as high as each other, with a dark spot in the middle of what it shows.
 #include "eye/in.h"
 #include <strings.h>
 
@@ -104,10 +104,47 @@ static void tell(Glance *e, const Orb *o, float is, const char *text) {
     PUSH(e->m, e->out, ((Fault){.check = glance_words[GLANCE_EYES], .worth = is, .part = glance_part(e, o->first), .text = text, .fix = "", .at = {true, add(o->mid, mul(o->way, o->r))}, .near = o->r * 1.6f, .sided = true,
         .way = {atan2f(o->way.c[0], -o->way.c[1]) * 57.29578f, asinf(withinf(o->way.c[2], -1.f, 1.f)) * 57.29578f}}));
 }
+static bool eyed(const Glance *e, uint32_t t) { const Material *a = glance_stuff(e, t); const char *of = a && a->name ? a->name : "", *part = glance_part(e, t); return called(of) >= 0 && called(part) >= 0 && called(of) + called(part) > 0; }
+/// Looks in through each clear front of an eye: what is met there first is the eye, and not the skin of a head that goes on through the ball. A painted
+/// ball hides that skin; an iris that lies deeper has it before it. The largest share of a front that is so.
+static float blocked(Glance *e) {
+    float worst = 0.f;
+    for (size_t i = 0; i < e->pieces.n; i++) {
+        const GlancePiece *p = &e->pieces.p[i];
+        const Material *a = glance_stuff(e, p->first);
+        if (p->tris < ORB_LEAST || p->tris > ORB_MOST || !lets(e, p->first) || !(strcasestr(glance_part(e, p->first), "cornea") || (a && a->name && strcasestr(a->name, "cornea")))) continue;
+        const float size = len(sub(p->hi, p->lo));
+        float all = 0.f, shut = 0.f;
+        V3 at = v3(0.f, 0.f, 0.f), way = at;
+        uint32_t by = 0;
+        for (uint32_t t = 0; t < e->piece.n; t++) {
+            if (AT(e->piece, t) != i) continue;
+            const V3 out = glance_out(e->s, t), mid = glance_middle(e->s, t), in = mul(unit(out), -1.f);
+            const float area = len(out);
+            if (!(area > 0.f)) continue;
+            float past = 0.f;
+            uint32_t first = UINT32_MAX;
+            Hit h;
+            for (int k = 0; k < 12 && bvh_next(&e->tree, mid, in, past, size, &h); k++) {
+                past = h.t + size * 1e-5f;
+                if (lets(e, h.tri)) continue;
+                if (eyed(e, h.tri)) { all += area; if (first != UINT32_MAX) { shut += area; by = first; at = add(at, mul(mid, area)); way = add(way, mul(in, -area)); } break; }
+                if (first == UINT32_MAX) first = h.tri;
+            }
+        }
+        if (!(shut > .03f * all)) continue;
+        Orb o = {.first = by, .mid = mul(at, 1.f / shut), .way = unit(way), .r = .4f * size};
+        o.mid = sub(o.mid, mul(o.way, o.r));
+        tell(e, &o, 1.7f, TELL("%s goes through the eye between %s and its iris, before %.0f%% of what is seen there: cut it away inside the ball", *glance_part(e, by) ? glance_part(e, by) : "a face", a && a->name ? a->name : "its cornea", (double)(shut / all * 100.f)));
+        worst = 1.7f;
+    }
+    return worst;
+}
 void glance_eyes(Glance *e) {
+    const float shut = blocked(e);
     Orbs all = {0};
     Ids which = {0};
-    glance_number(e, GLANCE_EYES, 0.f, 1.f, "there is no eye on it");
+    glance_number(e, GLANCE_EYES, shut, 1.f, shut > 0.f ? "of an eye with something before its iris" : "there is no eye on it");
     SIZED(e->m, which, e->pieces.n);
     FILL(which, UINT32_MAX);
     for (size_t i = 0; i < e->pieces.n; i++) {
@@ -129,8 +166,8 @@ void glance_eyes(Glance *e) {
     Sizes balls = {0};
     for (size_t i = 0; i < all.n; i++) { if (!ball_of(e, &all.p[i])) continue; PUSH(e->m, balls, all.p[i].r); if (spot_on(e, &all.p[i])) all.p[n++] = all.p[i]; }
     all.n = n;
-    float worst = 0.f;
-    const char *what = "no eye on it is only paint";
+    float worst = shut;
+    const char *what = shut > 0.f ? "of an eye with something before its iris" : "no eye on it is only paint";
     for (size_t i = 0; i < all.n; i++) {
         const Orb *o = &all.p[i];
         // Without a name it is one of two: as large, as high, and looking the same way or to its own side of it.
@@ -157,7 +194,7 @@ void glance_eyes(Glance *e) {
             // A lid that is shut, or a patch, hides it and means to; what is called a cornea does not.
             if (!skin || !skin->name || !strcasestr(skin->name, "cornea")) continue;
             tell(e, o, 1.6f, TELL("no light goes through %s, which lies over it: its iris is hidden. Its material wants KHR_materials_transmission 1 and ior 1.34", skin->name));
-            worst = 1.6f; what = "of an eye that is hidden by its cornea";
+            if (worst < 1.6f) { worst = 1.6f; what = "of an eye that is hidden by its cornea"; }
         } else if (!over && o->rough > .2f && o->coat < .3f) {
             if (worst < 1.5f) { worst = 1.5f; what = "of an eye that is one painted ball"; }
             tell(e, o, 1.5f, TELL("%s is one painted ball: no clear layer over it, roughness %.2g. A real one mirrors what is round it in a clear cornea that stands out by a tenth of its radius, over an iris that lies deeper. a.eye(at=(%.4g, %.4g, %.4g), r=%.3g, look=(%.2f, %.2f, %.2f)) makes one",
