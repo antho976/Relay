@@ -1109,7 +1109,7 @@ static RigFinding finding_of(Mem *m, const BrokenWhole *w, const BrokenSpot *s, 
     static const char *const HAND[6] = {"hand", "thumb", "index", "middle", "ring", "pinky"};
     for (int i = 0; i < 6; i++) hand |= begins(bone, HAND[i]);
     const char *what = "", *fix = "", *by;
-    Into into;
+    Into into = INTO_UNKNOWN;
     V3 rim = v3(0.f, 0.f, 0.f);
     switch (s->kind) {
         case BROKEN_THROUGH: what = rig_words(m, "%s shows through %s, %s of it", name, over ? over : "what is over it", cm2); fix = advice_room(m, wide, over ? over : ""); break;
