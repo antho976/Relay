@@ -53,7 +53,7 @@ Skin: art_spec("figures"), coats: beasts. Glow, glass, wax, sheer: art_spec("mat
 What a stuff is in numbers, light, metal, roughness, sizes: art_spec("real oak brass").
 More: art_spec("textures more"): your own pictures and painter, posters, screens, seams, tiles, separate or beside-lying pictures, fine grain, every option above
 What a.texture() also takes
-  light=True: bevels are baked, not in the mesh (a figure: its fine skin; human() so from size=2048). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage=: metres its rays start out
+  light=True: bevels are baked, not in the mesh (a figure: its fine skin; human() so from size=2048). high=[solid | (solid, "Mat")]: detail baked on and not kept. Your own two: a.add(solid.file("low.glb"), "Mat"), high=[(solid.file("high.npz"), "Mat")], uv="keep"; what the bake misses is told by place. cage=: metres its rays start out
   uv="keep": the file's own UVs. margin=: pixels between pieces. lightmap=True: a second UV set
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (normals in 16 bits) | "dds" (BC7, BC5 with smaller
   copies, for Godot); green="unreal" (down) | "godot" (up) for those beside it, a .glb's is always up

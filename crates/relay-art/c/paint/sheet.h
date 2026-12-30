@@ -53,6 +53,7 @@ typedef struct {
     Words unpainted;
     float mean, dark, light, memory_mb, uv_ms, bake_ms, paint_ms;
     Words notes;
+    const char *flaws;             // of what was baked onto it (paint/proof.c): a line each, its check, what is so and what mends it, a tab between; NULL and "" for none
 } Said;
 typedef struct Maps Maps;
 LIST(Maps, MapsList);

@@ -61,6 +61,7 @@
 // run: clay 2
 // run: torn 2
 // run: glass 1
+// run: onto 2
 // run: both 2
 // run: own 2
 // run: own 5
@@ -1374,6 +1375,45 @@ static void own(unsigned threads) {
     mem_close(&m);
     printf("own paint: on %zu pixels\n", on[0]);
 }
+/// A light file held to its heavy one: nothing where it is right, by name where it is not, and refused with a reason where it cannot be.
+static void onto(unsigned threads) {
+    static const char IS[] = "def box(name, at, bev=0, deep=.4, high=[], size=0):\n"
+        "    a = Asset(name)\n    a.add(solid.box((.4, deep, .2), at=at, bev=bev, seg=4), \"Body\")\n"
+        "    if size: a.texture({\"Body\": tex.layer(color=\"grey\", rough=.6)}, size=size, grain=0, high=high)\n    a.done()\n"
+        "box(\"SM_Low\", (0, 0, .1), high=[(solid.box((.4, .4, .2), at=(0, 0, .1), bev=.02, seg=4), \"Body\")], size=256)\n"
+        "box(\"SM_Plain\", (0, 0, .1), size=64)\nbox(\"SM_High\", (0, 0, .1), bev=.02)\nbox(\"SM_Far\", (3, 0, .1), bev=.02)\nbox(\"SM_Part\", (0, .1, .1), bev=.02, deep=.2)\nbox(\"SM_Rest\", (0, -.1, .1), bev=.02, deep=.2)\n";
+    static const struct { const char *path, *more, *says, *not_, *wrong; } ASK[] = {
+        {"out/SM_Low.glb", "\"high\":\"out/SM_High.glb\"", "its normal picture of 256 held to", "bake_", NULL},
+        {"out/SM_Low.glb", "\"high\":\"out/SM_High.glb\",\"px\":128", "as a picture of 128 would be", "bake_miss", NULL},
+        {"out/SM_Plain.glb", "\"high\":\"out/SM_High.glb\"", "normal_flat", "bake_", NULL},
+        {"out/SM_Low.glb", "\"high\":\"out/SM_Far.glb\"", "bake_apart", "held to", NULL},
+        {"out/SM_Low.glb", "\"high\":[\"out/SM_Part.glb\"]", "not judged", "bake_apart", NULL},
+        {"out/SM_Low.glb", "\"high\":[\"out/SM_Part.glb\",\"out/SM_Rest.glb\"]", "held to", "not judged", NULL},
+        {"out/SM_High.glb", "\"high\":\"out/SM_High.glb\"", "so it is a tile", "bake_", NULL},
+        {"out/SM_Low.glb", "\"high\":\"out/none.glb\"", NULL, NULL, "none.glb"},
+        {"out/SM_Low.glb", "\"high\":\"two.star\"", NULL, NULL, "two.star"},
+        {"out/SM_Low.glb", "\"high\":5", NULL, NULL, "a heavy model's file"},
+        {"out/SM_Low.glb", "\"high\":[]", NULL, NULL, "no heavy model"},
+        {"out/SM_Low.glb", "\"high\":\"out/SM_High.glb\",\"px\":9000", NULL, NULL, "16 to 8192"},
+        {"two.star", "\"high\":\"out/SM_High.glb\"", NULL, NULL, "a model's file"}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    put(fmt3(&m, root, "two.star"), IS, sizeof IS - 1);
+    adopting(v, &m, root, "\"op\":\"export\",\"recipe\":\"two.star\",\"dir\":\"out\"", NULL);
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        const Tree *a = adopting(v, &m, root, jot_fmt(&m, "\"op\":\"check\",\"path\":\"%s\",%s", ASK[i].path, ASK[i].more), ASK[i].wrong);
+        if (ASK[i].wrong) continue;
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, ASK[i].says) || (ASK[i].not_ && strstr(said, ASK[i].not_))) SAY("%s: %s\n", ASK[i].more, said);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("a light file is held to its heavy one");
+}
 static void clay(unsigned threads) {
     static const struct { const char *tris; bool few; } OF[] = {{"tris=300", true}, {"tris=20000", false}};
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -2024,6 +2064,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "elsewhere")) elsewhere((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "one")) in_one((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "onto")) onto((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "glass")) glass();
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));

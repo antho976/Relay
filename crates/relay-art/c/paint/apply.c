@@ -135,7 +135,7 @@ static bool has_pic(const Pics *files, PicIs is) { for (size_t i = 0; i < files-
 enum { KEEP_BAKED, KEEP_NOISE, KEEP_PAINTED, KEEP_KINDS };
 /// What was found out of a model before any paint: a change of colour alone starts from here. The probes have memory of their own, as another
 /// paint asks for others.
-typedef struct { Mem mem, probed; Layout layout; V4s tangent; Ids faces; bool has_high; float cage, missed; Unders hits; Probes probes; } Baked;
+typedef struct { Mem mem, probed; Layout layout; V4s tangent; Ids faces; bool has_high; float cage, missed; Bytes flaws; Unders hits; Probes probes; } Baked;
 typedef struct { Mem mem; Worked *w; } Noise;
 typedef struct { ShelfKey key; int kind; void *thing; size_t bytes; uint64_t used; } Held;
 LIST(Held, Helds);
@@ -237,6 +237,8 @@ static uint64_t clock_of(SheetKept *k) { if (!k) return 0; pthread_mutex_lock(&k
 static size_t baked_bytes(Baked *b) { return mem_held(&b->mem) + mem_held(&b->probed); }
 
 // ---- keys
+/// How rays find a detailed model (bake.c): what lies on the disk of another way is not taken for it. One more each time that changes.
+static const uint32_t BAKED_AS = 4;
 static void told(blake3_hasher *h, const void *p, size_t n) { blake3_hasher_update(h, &n, sizeof n); if (n) blake3_hasher_update(h, p, n); }
 #define TOLD(h, x) blake3_hasher_update(h, &(x), sizeof(x))
 static ShelfKey told_all(const blake3_hasher *h) { ShelfKey k; blake3_hasher_finalize(h, k.b, sizeof k.b); return k; }
@@ -372,6 +374,7 @@ static void baked_pack(ShelfPour *to, const Baked *b) {
     shelf_pour(to, &o);
     LISTED(b->tangent); LISTED(b->faces);
     SHELF_ONE(&own, &o, has); SHELF_ONE(&own, &o, b->cage); SHELF_ONE(&own, &o, b->missed);
+    SHELF_LIST(&own, &o, b->flaws);
     // No more of its pixels than are on the model.
     for (size_t i = 0; i < b->hits.n; i++) {
         if (AT(b->faces, i) != NONE) SHELF_ONE(&own, &o, b->hits.p[i]);
@@ -386,7 +389,7 @@ static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, 
     uint32_t has;
     Mem *m = &b->mem;
     if (!SHELF_NEXT(m, r, b->layout.uv) || !SHELF_NEXT(m, r, b->layout.flat) || !SHELF_NEXT(m, r, b->layout.piece) || !SHELF_THAT(r, b->layout.said)
-        || !SHELF_NEXT(m, r, b->tangent) || !SHELF_NEXT(m, r, b->faces) || !SHELF_THAT(r, has) || !SHELF_THAT(r, b->cage) || !SHELF_THAT(r, b->missed)) return false;
+        || !SHELF_NEXT(m, r, b->tangent) || !SHELF_NEXT(m, r, b->faces) || !SHELF_THAT(r, has) || !SHELF_THAT(r, b->cage) || !SHELF_THAT(r, b->missed) || !SHELF_NEXT(m, r, b->flaws)) return false;
     size_t n = mesh->corners.n;
     if (b->layout.uv.n != n || b->layout.flat.n != n || b->tangent.n != n || b->layout.piece.n != n / 3 || b->faces.n != side * side || (has != 0) != high) return false;
     b->has_high = high;
@@ -400,6 +403,19 @@ static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, 
     return !r->n;
 }
 
+/// What is not as it should be of a bake from what the maker laid over the model, a line each: its check, what is so, what mends it, a tab between.
+static void flawed(Call *c, const Sheet *t, Baked *b, const Model *model, size_t side) {
+    Mem own;
+    mem_open(&own);
+    const BakeProof p = {.model = model, .high = c->detail->ready, .faces = b->faces, .side = side, .names = c->mats.p, .n = c->mats.n, .kept = t->keep};
+    const BakeFlaws l = t->rough ? (BakeFlaws){0} : bake_proved(&own, &p, c->with->threads);
+    for (size_t i = 0; i < l.n; i++) for (int k = 0; k < 3; k++) {
+        const char *w = k == 0 ? l.p[i].check : k == 1 ? l.p[i].message : l.p[i].fix;
+        bytes_put(&b->mem, &b->flaws, w, strlen(w));
+        bytes_put(&b->mem, &b->flaws, k < 2 ? "\t" : "\n", 1);
+    }
+    mem_close(&own);
+}
 /// The bake of this layout, from memory, the disk, or made; NULL, and `why`, when it cannot be.
 static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfKey *key, float *uv_ms, float *bake_ms, const char **why) {
     Detail *d = c->detail;
@@ -466,6 +482,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         b->hits = bake_under(&b->mem, &model, d->ready, b->faces, side, threads, &b->missed);
         b->cage = bake_cage(d->ready);
         b->has_high = true;
+        flawed(c, t, b, &model, side);
     }
     *bake_ms = ms(at);
     if (shelf && shelf->dir && now() - start >= shelf->worth) { ShelfPour to; shelf_pour_begin(&to, shelf, "baked", key); baked_pack(&to, b); shelf_pour_end(&to); }
@@ -625,7 +642,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     told(&h, dense.p, dense.n * 4);
     told(&h, s->on.p, s->on.n);
     told_mesh(&h, c->mesh, true);
-    if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); told_ways(&h, &d->from->ways); }
+    if (d) { TOLD(&h, BAKED_AS); TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); told_ways(&h, &d->from->ways); }
     ShelfKey key = told_all(&h);
     float uv_ms = 0.f, bake_ms = 0.f;
     Baked *b = bake(c, t, s->on, dense, &key, &uv_ms, &bake_ms, &why);
@@ -722,8 +739,9 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
         .size = t->size, .pieces = u->pieces, .coverage = to(u->coverage, 1e3f), .stretch = to(u->stretch, 1e3f), .worst_stretch = to(u->worst, 1e3f), .px_per_m = roundf(u->density),
         .overlaps = u->overlaps, .has_high = d != NULL, .missed = d ? to(b->missed, 1e4f) : 0.f, .cage = d ? to(bake_cage(d->ready), 1e5f) : 0.f,
         .mean = to(done.mean, 1e3f), .dark = to(done.dark, 1e3f), .light = to(done.light, 1e3f), .memory_mb = memory(t->size, &done.files),
-        .uv_ms = uv_ms, .bake_ms = to(bake_ms, 10.f), .paint_ms = ms(at), .notes = done.notes,
+        .uv_ms = uv_ms, .bake_ms = to(bake_ms, 10.f), .paint_ms = ms(at), .notes = done.notes, .flaws = "",
     };
+    if (b->flaws.n) { Bytes w = {0}; bytes_put(c->m, &w, b->flaws.p, b->flaws.n); bytes_put(c->m, &w, "", 1); said.flaws = (const char *)w.p; }
     for (size_t i = 0; i < b->layout.uv.n; i++) {
         const V2 *x = &b->layout.uv.p[i];
         if (AT(b->layout.piece, i / 3) != NONE && !(x->c[0] >= -1e-4f && x->c[0] <= 1.0001f && x->c[1] >= -1e-4f && x->c[1] <= 1.0001f)) said.outside++;
@@ -760,7 +778,7 @@ static ShelfKey set_key(Call *c, const ShelfKey *high, Flags on, const Sheet *t)
         for (size_t k = 0; k < c->mats.n && !is; k++) is = worn.p[k] && !strcmp(c->mats.p[k], t->mats.p[i].name);
         if (is) { told(&h, t->mats.p[i].name, strlen(t->mats.p[i].name)); told_coats(&h, &own, &t->mats.p[i].coats); }
     }
-    if (high) { TOLD(&h, high->b); TOLD(&h, c->detail->from->own); }
+    if (high) { TOLD(&h, BAKED_AS); TOLD(&h, high->b); TOLD(&h, c->detail->from->own); }
     told(&h, on.p, on.n);
     told_mesh(&h, c->mesh, false);
     mem_close(&own);
@@ -779,6 +797,7 @@ static void set_write(Shelf *shelf, const Set *s) {
     float real[12] = {a->coverage, a->stretch, a->worst_stretch, a->px_per_m, a->missed, a->cage, a->mean, a->dark, a->light, a->memory_mb, s->maps.metres, s->maps.strength};
     SHELF_ONE(&own, &o, whole_); SHELF_ONE(&own, &o, flags); SHELF_ONE(&own, &o, real);
     for (size_t i = 0; i < a->notes.n; i++) put_text(&own, &o, a->notes.p[i]);
+    if (a->has_high) put_text(&own, &o, a->flaws ? a->flaws : "");
     uint64_t files = s->maps.files.n;
     SHELF_ONE(&own, &o, files);
     for (size_t i = 0; i < s->maps.files.n; i++) { uint32_t is = s->maps.files.p[i].is; SHELF_ONE(&own, &o, is); SHELF_LIST(&own, &o, s->maps.files.p[i].png); }
@@ -798,6 +817,8 @@ static bool set_read(Mem *m, Mem *own, const Shelf *shelf, const Sheet *t, size_
         .px_per_m = f[3], .missed = f[4], .cage = f[5], .mean = f[6], .dark = f[7], .light = f[8], .memory_mb = f[9]};
     maps.grained = flags[2] != 0; maps.metres = f[10]; maps.strength = f[11];
     for (uint64_t i = 0; i < w[3]; i++) { Bytes n; if (!SHELF_NEXT(m, &r, n) || !n.n || n.p[n.n - 1]) return false; PUSH(m, maps.said.notes, (const char *)n.p); }
+    maps.said.flaws = "";
+    if (maps.said.has_high) { Bytes n; if (!SHELF_NEXT(m, &r, n) || !n.n || n.p[n.n - 1]) return false; maps.said.flaws = (const char *)n.p; }
     if (!SHELF_THAT(&r, files)) return false;
     for (; files; files--) {
         uint32_t is;

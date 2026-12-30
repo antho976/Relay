@@ -15,6 +15,7 @@ static void said_io(Io *o, Said *s) {
     flag_io(o, &s->has_high);
     words_io(o, &s->unpainted);
     words_io(o, &s->notes);
+    if (s->has_high) word_io(o, &s->flaws);
 }
 static void maps_io(Io *o, Maps *x, bool deeper) {
     uint32_t green = x->green, out = x->out;

@@ -582,7 +582,7 @@ elif of == "door":
         b = read(f)
         if len(b) < 4000: said(10, b)
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
-elif of == "probe":
+elif of in ("probe", "onto"):
     for b in glbs():
         put(b)
         # And the same as a .gltf, its numbers in its text.

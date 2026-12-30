@@ -1,5 +1,5 @@
 relay-art spec [topic ..]                   how to write a recipe: first alone, then "clay photo", or any words: "a torn sail", tex.stamp
-relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb size=[w,d,h] more=[all]]
+relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb high=heavy.npz px=2048 size=[w,d,h] more=[all]]
 relay-art view <recipe|file> [asset] [more ..]      overlay=clay from=below near=[0,0,1]; --views sheet|front|side|top|solid --size N
 relay-art eye <recipe|file> [asset=SM_X] [numbers=true]   what looks wrong with it: the worst three, with place, number, picture; every part that goes through another
 relay-art look <file.glb|.fbx> [near=Strap photo=ref.jpg ..]   a mesh you bring: whole and near, lit and clay, and what is wrong. First

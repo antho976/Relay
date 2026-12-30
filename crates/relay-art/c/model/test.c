@@ -313,8 +313,40 @@ static void npz_no(void) {
     if (!why || !strstr(why, "cut short")) { printf("a .glb cut short: %s\n", why ? why : "read"); exit(1); }
     mem_close(&mem);
 }
+/// A ball so fine that each face turns by less than a flat one may be off: it is round all the same, and a box cut as fine is flat with hard edges.
+static void fine_(void) {
+    enum { ROUND = 720, ROWS = 360, CUT = 40 };
+    for (int box = 0; box < 2; box++) {
+        Mem mem;
+        mem_open(&mem);
+        V3s at = {0};
+        Tris tris = {0};
+        const uint32_t wide = box ? CUT * 4 : ROUND, rows = box ? CUT : ROWS;
+        for (uint32_t j = 0; j <= rows; j++) for (uint32_t i = 0; i < wide; i++) {
+            const float a = (float)i / (float)wide * 6.2831853f, b = ((float)j + .5f) / ((float)rows + 1.f) * 3.1415927f, s = (float)(i % CUT) / (float)CUT * 2.f - 1.f, z = (float)j / (float)rows;
+            const uint32_t side = i / CUT;
+            PUSH(&mem, at, !box ? v3(sinf(b) * cosf(a), sinf(b) * sinf(a), -cosf(b)) : side == 0 ? v3(s, -1.f, z) : side == 1 ? v3(1.f, s, z) : side == 2 ? v3(-s, 1.f, z) : v3(-1.f, -s, z));
+        }
+        for (uint32_t j = 0; j < rows; j++) for (uint32_t i = 0; i < wide; i++) {
+            const uint32_t a = j * wide + i, b = j * wide + (i + 1) % wide;
+            PUSH(&mem, tris, ((Tri){{a, b, b + wide}}));
+            PUSH(&mem, tris, ((Tri){{a, b + wide, a + wide}}));
+        }
+        const Mesh is = mesh_of_tris(&mem, at, tris), o = finish_form(&mem, &is, 40., 2);
+        const Layer *l = mesh_layer(&o, "normal");
+        if (!l || l->data.v3.n != o.corners.n) give_up("a form without its ways");
+        float worst = 1.f;
+        for (size_t c = 0; c < o.corners.n; c++) {
+            const V3 to = box ? unit(face_way(&o, c / 3)) : unit(AT(o.at, AT(o.corners, c)));
+            worst = leastf(worst, dot(to, unit(AT(l->data.v3, c))));
+        }
+        if (worst < .9995f) { printf("BAD  a fine %s faces %.1f degrees otherwise than it lies\n", box ? "box" : "ball", acos((double)worst) * 57.29578); exit(1); }
+        mem_close(&mem);
+    }
+}
 /// Each where its nodes put it, all of its meshes, or refused; and with bytes wrong.
 static void odd(void) {
+    fine_();
     unsigned bad = 0;
     for (size_t i = 0; i < ODD_MANY; i++) {
         Mem mem; mem_open(&mem);

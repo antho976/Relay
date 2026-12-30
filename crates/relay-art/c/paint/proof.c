@@ -1,0 +1,436 @@
+// What of a bake is not as it should be, found by asking the detailed model again: where rays found nothing of it, where it is drawn beside its place, where an edge or a
+// neighbour shows in the picture, and what is finer than its pixels. By part and place, with numbers; nothing where all is well. No Rust before it.
+#include <float.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "base/sort.h"
+#include "paint/bake.h"
+
+static const char *say(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
+static const char *say(Mem *m, const char *how, ...) {
+    va_list a, b;
+    va_start(a, how);
+    va_copy(b, a);
+    const int n = vsnprintf(NULL, 0, how, a);
+    va_end(a);
+    struct { char *p; size_t n, cap; } t = {0};
+    SIZED(m, t, (size_t)n + 1);
+    vsnprintf(t.p, t.n, how, b);
+    va_end(b);
+    return t.p;
+}
+/// Two figures and what they are of.
+static const char *metres(Mem *m, double x) {
+    const char *of = "m";
+    double y = fabs(x);
+    if (y < .01) { y *= 1000.; of = "mm"; } else if (y < 1.) { y *= 100.; of = "cm"; }
+    return y >= 10. ? say(m, "%.0f %s", y, of) : y >= 1. ? say(m, "%.1f %s", y, of) : say(m, "%.2g %s", y, of);
+}
+static const char *share_said(Mem *m, double x) { return x >= .1 ? say(m, "%.0f %%", x * 100.) : x >= .001 ? say(m, "%.1f %%", x * 100.) : "under .1 %"; }
+
+LIST(size_t, Counts);
+
+// ---- places
+/// So much of something at a place.
+typedef struct { V3 at; float much, far; } OneSpot;
+LIST(OneSpot, Spotted);
+typedef struct { V3 at; double much, far; } Place;
+LIST(Place, Places);
+static uint64_t cell_of(V3 p, float wide) { uint64_t h = 0; for (int k = 0; k < 3; k++) h = h << 21 | (uint64_t)((whole(floor((double)(p.c[k] / wide))) + 1048576) & 2097151); return h; }
+/// Spotted that lie together as one place each, that with the most first; its middle is the mark nearest to it, so that it is on the thing.
+static Places places_of(Mem *m, const Spotted *l, float wide) {
+    Places out = {0};
+    Mem own;
+    mem_open(&own);
+    Keyeds by = {0}, spare = {0}, order = {0};
+    Places cells = {0};
+    for (size_t i = 0; i < l->n; i++) PUSH(&own, by, ((Keyed){cell_of(l->p[i].at, wide), (uint32_t)i}));
+    sort_keyed(&own, &by, &spare, 1);
+    for (size_t i = 0, j; i < by.n; i = j) {
+        V3 sum = v3(0.f, 0.f, 0.f);
+        double all = 0., far = 0.;
+        for (j = i; j < by.n && by.p[j].key == by.p[i].key; j++) { const OneSpot *k = &l->p[by.p[j].v]; sum = add(sum, mul(k->at, k->much)); all += (double)k->much; far = most(far, (double)k->far); }
+        if (!(all > 0.)) continue;
+        const V3 mid = mul(sum, 1.f / (float)all);
+        Place one = {l->p[by.p[i].v].at, all, far};
+        for (size_t k = i; k < j; k++) if (len(sub(l->p[by.p[k].v].at, mid)) < len(sub(one.at, mid))) one.at = l->p[by.p[k].v].at;
+        PUSH(&own, cells, one);
+    }
+    for (size_t i = 0; i < cells.n; i++) PUSH(&own, order, ((Keyed){~(uint64_t)(uint32_t)rank((float)cells.p[i].much), (uint32_t)i}));
+    sort_keyed(&own, &order, &spare, 1);
+    for (size_t i = 0; i < order.n; i++) {
+        const Place *c = &cells.p[order.p[i].v];
+        size_t k = 0;
+        while (k < out.n && len(sub(out.p[k].at, c->at)) > wide * 1.5f) k++;
+        if (k < out.n) { out.p[k].much += c->much; out.p[k].far = most(out.p[k].far, c->far); } else PUSH(m, out, *c);
+    }
+    mem_close(&own);
+    return out;
+}
+static const char *where(Mem *m, const Places *l, size_t most_) {
+    const char *t = "";
+    for (size_t i = 0; i < l->n && i < most_; i++) {
+        float c[3];
+        for (int k = 0; k < 3; k++) { c[k] = roundf(l->p[i].at.c[k] * 1e4f) / 1e4f; if (c[k] == 0.f) c[k] = 0.f; }
+        t = say(m, "%s%s(%.4g, %.4g, %.4g)", t, i ? ", " : "", (double)c[0], (double)c[1], (double)c[2]);
+    }
+    return l->n > most_ ? say(m, "%s and %zu more place%s", t, l->n - most_, l->n - most_ > 1 ? "s" : "") : t;
+}
+
+// ---- each pixel asked
+/// A pixel that was asked: its place, how much surface it is of, metres across; `aside`: how far beside its place it draws the detailed model, along the surface; `bent`: how the light
+/// mesh is shaded there against how it lies, its cosine; `off`: how far the picture's way is from the detailed model's, degrees;
+/// `over`: how far that faces from how the light mesh is shaded, its cosine: near 0 no normal map can turn it so far.
+typedef struct { V3 at; float area, wide, up, aside, bent, over, off; uint32_t part, mat, pixel; bool there, asked, hard, slit; } Asked;
+LIST(Asked, Askeds);
+typedef struct { const BakeProof *p; float size; Askeds out; size_t step, wide; const Floats *wides; bool turned; } Asking;
+static float turn_between(V3 a, V3 b) { return acosf(withinf(dot(a, b), -1.f, 1.f)) * 57.29578f; }
+static void ask_rows(void *of, size_t from, size_t to) {
+    Asking *w = of;
+    const BakeProof *p = w->p;
+    for (size_t j = from; j < to; j++) for (size_t i = 0; i < w->wide; i++) {
+        const size_t x = i * w->step + (j * 7 + 3) % w->step, y = j * w->step + (i * 5 + 1) % w->step;
+        Asked *o = &AT(w->out, j * w->wide + i);
+        *o = (Asked){0};
+        if (x >= p->side || y >= p->side) continue;
+        const uint32_t f = AT(p->faces, y * p->side + x);
+        if (f == NONE) continue;
+        V3 out;
+        const Spot s = bake_spot(p->model, f, p->side, (float)x + .5f, (float)y + .5f, true, &out);
+        if (!bake_high_laid(p->high, s.part)) continue;
+        const float wide = AT(*w->wides, f);
+        const V3 flat = unit(face_way(p->model->mesh, f));
+        if (bake_buried(p->high, s.p, flat)) continue;
+        Spot there;
+        float free_;
+        o->asked = true; o->pixel = (uint32_t)(y * p->side + x); o->at = s.p; o->part = s.part; o->mat = s.mat; o->wide = wide; o->area = wide * wide * (float)(w->step * w->step); o->bent = dot(s.n, flat);
+        Near n;
+        const Bvh *keen = bake_high_keen(p->high);
+        o->hard = keen->tris.n && bvh_nearest(keen, s.p, wide * 6.f, &n);
+        o->there = bake_reached(p->high, &s, out, &there, &o->up, &free_);
+        o->slit = (!o->there || fabsf(o->up) > w->size * .02f) && bake_slit(p->high, s.p, flat, w->size * .03f);
+        if (!o->there) continue;
+        const V3 d = sub(there.p, s.p);
+        o->over = dot(there.n, flat) > .7f ? dot(there.n, s.n) : 1.f;
+        // Beside a hard edge a ray has to lean: only what leans because of how the mesh is shaded is told.
+        o->aside = free_ >= 1.f ? len(sub(d, mul(flat, dot(d, flat)))) : 0.f;
+        if (p->picture) {
+            V3 fr[3];
+            const Rgba c = p->picture[y * p->side + x];
+            const V3 t = v3(((float)c.c[0] / 127.5f - 1.f) * p->bump, ((float)c.c[1] / 127.5f - 1.f) * p->bump, (float)c.c[2] / 127.5f - 1.f);
+            bake_frame(p->model, f, p->side, (float)x + .5f, (float)y + .5f, fr);
+const V3 is = unit(add(add(mul(fr[0], t.c[0]), mul(fr[1], w->turned ? -t.c[1] : t.c[1])), mul(fr[2], t.c[2])));
+            o->off = turn_between(is, unit(there.n));
+            // A pixel holds the mean of what is under it: where one ray says otherwise more are asked. Where they face all ways it is finer than the pixel, which is told as that.
+            if (o->off > 20.f) {
+                V3 sum = v3(0.f, 0.f, 0.f);
+                float many = 0.f;
+                for (int k = 0; k < 16; k++) {
+                    Spot one;
+                    float up;
+                    const Spot by = bake_spot(p->model, f, p->side, (float)x + ((float)(k % 4) + .5f) / 4.f, (float)y + ((float)(k / 4) + .5f) / 4.f, true, &out);
+                    if (!bake_reached(p->high, &by, out, &one, &up, NULL)) continue;
+                    sum = add(sum, unit(one.n));
+                    many += 1.f;
+                }
+                o->off = len(sum) > many * .9f ? turn_between(is, unit(sum)) : 0.f;
+            }
+        }
+    }
+}
+
+// ---- how fine the detail is
+/// What a row of rays across a place says. `ridge`: metres from one ridge of the detail to the next, 0 where there are none; `left`: how much of the way it faces is left of it over
+/// a pixel: 1 all, 0 none.
+typedef struct { size_t which; float ridge, left; } Grain;
+LIST(Grain, Grains);
+typedef struct { const BakeProof *p; const Askeds *all; Grains of; } Graining;
+enum { ROW = 64, A_PIXEL = 8 };
+/// So many rays across a place, `step` pixels apart; how many there were before the piece of picture ended. `at`: where on the light mesh.
+static size_t row_of(const BakeProof *p, uint32_t pixel, bool down, float step, V3 at[ROW], V3 way[ROW]) {
+    const float cx = (float)(pixel % p->side) + .5f, cy = (float)(pixel / p->side) + .5f;
+    const uint32_t piece = AT(p->model->layout->piece, AT(p->faces, pixel));
+    size_t n = 0;
+    for (int k = 0; k < ROW; k++) {
+        const float off = ((float)k - (float)(ROW - 1) / 2.f) * step, x = cx + (down ? 0.f : off), y = cy + (down ? off : 0.f);
+        if (x < 0.f || y < 0.f || x >= (float)p->side || y >= (float)p->side) { if (n) break; continue; }
+        const uint32_t f = AT(p->faces, place((double)y) * p->side + place((double)x));
+        V3 out;
+        float up;
+        Spot s, there;
+        if (f != NONE && AT(p->model->layout->piece, f) == piece) s = bake_spot(p->model, f, p->side, x, y, true, &out);
+        if (f == NONE || AT(p->model->layout->piece, f) != piece || !bake_reached(p->high, &s, out, &there, &up, NULL)) { if (n) break; continue; }
+        at[n] = s.p;
+        way[n++] = unit(there.n);
+    }
+    return n;
+}
+/// The ridges of a row: how often it goes from leaning one way to leaning the other and back.
+static size_t ridges(const V3 *at, const V3 *way, size_t n) {
+    const V3 on = unit(sub(at[n - 1], at[0]));
+    float mean = 0.f;
+    for (size_t k = 0; k < n; k++) mean += dot(way[k], on) / (float)n;
+    size_t turns = 0;
+    int last = 0;
+    for (size_t k = 0; k < n; k++) {
+        const float a = dot(way[k], on) - mean;
+        const int is = a > .08f ? 1 : a < -.08f ? -1 : 0;
+        if (is && is != last) { turns += last != 0; last = is; }
+    }
+    return turns / 2;
+}
+static void grain_some(void *of, size_t from, size_t to) {
+    Graining *w = of;
+    for (size_t i = from; i < to; i++) {
+        Grain *g = &w->of.p[i];
+        const uint32_t pixel = AT(*w->all, g->which).pixel;
+        g->left = 1.f;
+        for (int down = 0; down < 2; down++) {
+            V3 at[ROW], way[ROW];
+            float step = 1.f / (float)A_PIXEL, ridge = 0.f;
+            size_t n = row_of(w->p, pixel, down, step, at, way);
+            float left = 0.f, many = 0.f;
+            for (size_t k = 0; k + A_PIXEL <= n; k += A_PIXEL) {
+                V3 sum = v3(0.f, 0.f, 0.f);
+                for (size_t j = k; j < k + A_PIXEL; j++) sum = add(sum, way[j]);
+                left += len(sum) / (float)A_PIXEL;
+                many += 1.f;
+            }
+            if (many > 0.f) g->left = leastf(g->left, left / many);
+            // From the finest on: a row whose rays lie farther apart than the ridges tells of ridges that are not there.
+            if (left < many * .985f) for (step /= 625.f; step < .13f; step *= 5.f) {
+                n = row_of(w->p, pixel, down, step, at, way);
+                const size_t r = n >= ROW / 2 ? ridges(at, way, n) : 0;
+                if (!r) continue;
+                ridge = len(sub(at[n - 1], at[0])) / (float)r;
+                break;
+            }
+            if (ridge > 0.f && (g->ridge == 0.f || ridge < g->ridge)) g->ridge = ridge;
+        }
+    }
+}
+
+// ---- all of it, part by part
+typedef struct { Mem *m; const BakeProof *p; BakeFlaws out; const char *name; } Telling;
+static void tell(Telling *t, const char *check, const char *message, const char *fix) { PUSH(t->m, t->out, ((BakeFlaw){check, message, fix})); }
+static float middle(Mem *own, const Floats *l) {
+    Keyeds k = {0}, spare = {0};
+    for (size_t i = 0; i < l->n; i++) PUSH(own, k, ((Keyed){(uint64_t)(uint32_t)rank(l->p[i]), (uint32_t)i}));
+    sort_keyed(own, &k, &spare, 1);
+    return k.n ? l->p[k.p[k.n / 2].v] : 0.f;
+}
+/// Metres a pixel is across on each face, its picture as it lies.
+static Floats widths(Mem *m, const Model *model, size_t side) {
+    Floats o = {0};
+    const size_t faces = faces_of(model->mesh);
+    SIZED(m, o, faces);
+    for (uint32_t f = 0; f < faces; f++) {
+        const V2 *u = SPAN(model->layout->uv, (size_t)f * 3, 3);
+        const double a = (double)(u[1].c[0] - u[0].c[0]) * (double)(u[2].c[1] - u[0].c[1]) - (double)(u[1].c[1] - u[0].c[1]) * (double)(u[2].c[0] - u[0].c[0]), px = fabs(a) * .5 * (double)side * (double)side;
+        o.p[f] = px > 1e-9 ? (float)sqrt((double)len(face_way(model->mesh, f)) * 1. / px) : 0.f;
+    }
+    return o;
+}
+/// Hard edges that the picture goes on over: either side is written in its own way, and what is read between the two is of neither.
+static void edges_told(Telling *t, Mem *own, const Floats *wides, float size) {
+    const Mesh *m = t->p->model->mesh;
+    const V3 *normal = t->p->model->normal;
+    if (!normal) return;
+    const EdgeMap e = edges_of(own, m, 1);
+    const V2 *uv = t->p->model->layout->uv.p;
+    Spotted marks = {0};
+    double all = 0., worst = 0.;
+    for (size_t i = 0; i < e.ends.n; i++) {
+        uint32_t f[2];
+        if (!edge_twins(&e, i, f) || AT(t->p->model->layout->piece, f[0]) == NONE || AT(t->p->model->layout->piece, f[1]) == NONE || !bake_high_laid(t->p->high, t->p->model->part ? t->p->model->part[f[0]] : 0)) continue;
+        const size_t a = (size_t)f[0] * 3, b = (size_t)f[1] * 3;
+        V3 at[2] = {{{0.f}}, {{0.f}}};
+        size_t both = 0;
+        float least_ = 1.f;
+        bool cut = false;
+        for (size_t k = 0; k < 3; k++) for (size_t j = 0; j < 3; j++) if (AT(m->corners, a + k) == AT(m->corners, b + j) && both < 2) {
+            at[both++] = AT(m->at, AT(m->corners, a + k));
+            least_ = leastf(least_, dot(normal[a + k], normal[b + j]));
+            const float side = (float)t->p->side;
+            cut |= fabsf(uv[a + k].c[0] - uv[b + j].c[0]) * side > .5f || fabsf(uv[a + k].c[1] - uv[b + j].c[1]) * side > .5f;
+        }
+        const float long_ = len(sub(at[1], at[0]));
+        if (both < 2 || cut || least_ > .9f || long_ < AT(*wides, f[0]) * 6.f) continue;
+        all += (double)long_;
+        worst = most(worst, (double)turn_between(v3(least_, sqrtf(mostf(1.f - least_ * least_, 0.f)), 0.f), v3(1.f, 0.f, 0.f)));
+        PUSH(own, marks, ((OneSpot){mul(add(at[0], at[1]), .5f), long_, 0.f}));
+    }
+    if (all < (double)size * .1) return;                     // the rim of a stump
+    const Places l = places_of(own, &marks, size * .15f);
+    tell(t, "bake_edge", say(t->m, "%s of hard edges (turned by up to %.0f degrees) lie inside a piece of the UVs, so a bright or dark line runs along them, wider from afar: %s", metres(t->m, all), worst, where(t->m, &l, 3)),
+        "cut the UVs at each hard edge and leave room there, or shade the edge round");
+}
+/// Pieces of the maker's own layout too near each other: a colour of one gets into the other as soon as the picture is made smaller, a hand's breadth from the eye.
+static void room_told(Telling *t, Mem *own, const Floats *wides, float size, unsigned threads) {
+    const BakeProof *p = t->p;
+    const int want = p->side / 512 > 2 ? (int)(p->side / 512) : 2;
+    size_t twice;
+    const Ids f = bake_raster(own, p->model->layout, p->side, 0, threads, &twice);
+    Spotted marks = {0};
+    int least_ = want;
+    double all = 0., rim = 0.;
+    for (size_t y = 0; y < p->side; y++) for (size_t x = 0; x < p->side; x++) {
+        const uint32_t a = f.p[y * p->side + x];
+        if (a == NONE || !bake_high_laid(p->high, p->model->part ? p->model->part[a] : 0)) continue;
+        const uint32_t pa = AT(p->model->layout->piece, a);
+        bool edge = false;
+        int near = want + 1;
+        uint32_t other = NONE;
+        for (int dy = 0; dy <= want; dy++) for (int dx = -want; dx <= want; dx++) {
+            if ((!dy && dx <= 0) || (dx < 0 && x < (size_t)-dx) || y + (size_t)dy >= p->side || (dx > 0 && x + (size_t)dx >= p->side)) continue;
+            const uint32_t b = f.p[(y + (size_t)dy) * p->side + (size_t)((int64_t)x + dx)];
+            if (b == NONE) { edge |= dy + abs(dx) == 1; continue; }
+            if (AT(p->model->layout->piece, b) == pa) continue;
+            edge = true;
+            const int far = (dy > abs(dx) ? dy : abs(dx)) - 1;
+            if (far < near) { near = far; other = (uint32_t)((y + (size_t)dy) * p->side + (size_t)((int64_t)x + dx)); }
+        }
+        if (edge) rim += 1.;
+        if (other == NONE || near >= want) continue;
+        const Spot s = bake_spot(p->model, a, p->side, (float)x + .5f, (float)y + .5f, true, NULL), o = bake_spot(p->model, f.p[other], p->side, (float)(other % p->side) + .5f, (float)(other / p->side) + .5f, true, NULL);
+        // Two that lie side by side on the thing too have the same to show, or a hard edge between them, which is told as that.
+        if (len(sub(s.p, o.p)) < AT(*wides, a) * (float)(near + 2) * 2.f) continue;
+        if (near < least_) least_ = near;
+        all += 1.;
+        PUSH(own, marks, ((OneSpot){s.p, AT(*wides, a), 0.f}));
+    }
+    if (all < 12. || all < rim * .01) return;
+    const Places l = places_of(own, &marks, size * .15f);
+    tell(t, "bake_room", say(t->m, "pieces of its UVs lie %s, along %.0f pixels: what is on one shows on the other as soon as the picture is seen smaller, at %s", least_ ? say(t->m, "%d pixel%s apart", least_, least_ > 1 ? "s" : "") : "side by side with nothing between", all, where(t->m, &l, 3)),
+        say(t->m, "%zu pixels between pieces at %zu", p->side / 256 > 2 ? p->side / 256 : 2, p->side));
+}
+static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, float usual, const Grains *grains) {
+    const BakeProof *p = t->p;
+    V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = mul(lo, -1.f);
+    double area = 0., held = 0., lost = 0., aside = 0., off = 0., over = 0.;
+    Floats wide = {0}, ups = {0};
+    uint32_t mat = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < all->n; i++) {
+        const Asked *a = &all->p[i];
+        if (!a->asked || a->part != part) continue;
+        n++; mat = a->mat; area += (double)a->area;
+        lo = lower(lo, a->at); hi = upper(hi, a->at);
+        PUSH(own, wide, a->wide);
+        if (a->there) PUSH(own, ups, fabsf(a->up));
+    }
+    if (!n || !(area > 0.)) return;
+    const float size = len(sub(hi, lo)), px = middle(own, &wide), high = middle(own, &ups);
+    const char *name = p->parts ? p->parts[part] : mat < p->n ? p->names[mat] : "it";
+    Spotted gone = {0}, beside = {0}, wrong = {0}, odd = {0};
+    float bent = 1.f;
+    for (size_t i = 0; i < all->n; i++) {
+        const Asked *a = &all->p[i];
+        if (!a->asked || a->part != part) continue;
+        if (a->slit) continue;                               // nobody sees in
+        if (!a->there) { lost += (double)a->area; PUSH(own, gone, ((OneSpot){a->at, a->area, 0.f})); continue; }
+        if (a->over < .25f) { held += (double)a->area; bent = leastf(bent, a->bent); PUSH(own, beside, ((OneSpot){a->at, a->area, a->aside})); }
+        else if (a->aside > mostf(px * 4.f, size * .004f)) { aside += (double)a->area; bent = leastf(bent, a->bent); PUSH(own, beside, ((OneSpot){a->at, a->area, a->aside})); }
+        if (fabsf(a->up) > mostf(high * 12.f, size * .03f)) { over += (double)a->area; PUSH(own, odd, ((OneSpot){a->at, a->area, fabsf(a->up)})); }
+        if (p->picture && a->off > 25.f && !a->hard && a->bent > .7f) { off += (double)a->area; PUSH(own, wrong, ((OneSpot){a->at, a->area, a->off})); }
+    }
+    if (lost > area * .005) {
+        const Places l = places_of(own, &gone, size * .15f);
+        tell(t, "bake_miss", say(t->m, "%s: on %s of it (%.2g cm2) there is nothing of high= within %s, so it stays flat there: %s", name, share_said(t->m, lost / area), lost * 1e4, metres(t->m, (double)bake_cage(p->high)), where(t->m, &l, 3)),
+            "draw the light mesh in to where the heavy one ends, or give it what is missing; cage= only where it lies farther out than that");
+    }
+    if (over > area * .003) {
+        const Places l = places_of(own, &odd, size * .15f);
+        tell(t, "bake_far", say(t->m, "%s: %s of it takes its detail from %s away, where %s is usual, so it is likely another place's: %s", name, share_said(t->m, over / area), metres(t->m, l.n ? l.p[0].far : 0.), metres(t->m, (double)high), where(t->m, &l, 3)),
+            "bring the light mesh nearer to the heavy one there, or a smaller cage=");
+    }
+    if (held > area * .01) {
+        const Places l = places_of(own, &beside, size * .15f);
+        tell(t, "bake_shade", say(t->m, "%s is shaded up to %.0f degrees off how it lies: no normal picture turns that far back, and %s of it stays lit from the wrong side: %s", name,
+            (double)turn_between(v3(bent, sqrtf(mostf(1.f - bent * bent, 0.f)), 0.f), v3(1.f, 0.f, 0.f)), share_said(t->m, held / area), where(t->m, &l, 3)),
+            "a hard edge where it turns so (done(sharp=) less than that turn, or the file's own normals cut there), or a narrow bevel");
+    } else if (aside > area * .02) {
+        const Places l = places_of(own, &beside, size * .15f);
+        double far = 0.;
+        for (size_t i = 0; i < beside.n; i++) far = most(far, (double)beside.p[i].far);
+        tell(t, "bake_skew", say(t->m, "%s is shaded up to %.0f degrees off how it lies, so on %s of it the detail is drawn beside where it stands, by up to %s (%.0f pixels), and its flat sides wave: %s", name,
+            (double)turn_between(v3(bent, sqrtf(mostf(1.f - bent * bent, 0.f)), 0.f), v3(1.f, 0.f, 0.f)), share_said(t->m, aside / area), metres(t->m, far), far / (double)px, where(t->m, &l, 3)),
+            "a hard edge where it turns so (done(sharp=) less than that turn), a narrow bevel there, or the light mesh nearer to the heavy one");
+    }
+    if (p->picture && off > area * .03) {
+        const Places l = places_of(own, &wrong, size * .15f);
+        tell(t, "bake_off", say(t->m, "%s: its normal picture faces over 25 degrees otherwise than the heavy mesh on %s of it: %s", name, share_said(t->m, off / area), where(t->m, &l, 3)), off > area * .5 ? "it was saved as a screen's colour (sRGB) and not as data, or it is another model's" : "bake it again: texture(high=[..], uv=\"keep\")");
+    }
+    // ---- finer than its pixels
+    Floats ridge = {0};
+    size_t many = 0;
+    for (size_t i = 0; i < grains->n; i++) {
+        const Grain *g = &grains->p[i];
+        const Asked *a = &AT(*all, g->which);
+        if (a->part != part) continue;
+        many++;
+        if (g->ridge > 0.f && g->ridge < a->wide * 2.2f && g->left < .97f) PUSH(own, ridge, g->ridge);
+    }
+    if (many && ridge.n * 12 > many) {
+        const float is = middle(own, &ridge), times = px / (is / 3.f);
+        const char *room = p->kept ? times <= 8.f ? say(t->m, "%.2g times the room for it in the UVs", (double)times) : NULL : (float)p->side * times <= 4096.f ? say(t->m, "size=%d, or dense={\"%s\": %.2g}", (float)p->side * times <= 2048.f ? 2048 : 4096, name, (double)times) : times <= 8.f ? say(t->m, "dense={\"%s\": %.2g}", name, (double)times) : NULL;
+        tell(t, "bake_fine", say(t->m, "%s has detail %s apart and pixels of %s: it will be blur, on %s of it", name, metres(t->m, (double)is), metres(t->m, (double)px), share_said(t->m, (double)ridge.n / (double)many)),
+            room ? say(t->m, "%s holds it; else a tile laid over it (grain=), or leave it out of high=", room) : "no picture of this kind holds it: a tile laid over it (grain=, tex.tile), or leave it out of high=");
+    } else if (p->kept && px > usual * 2.5f) tell(t, "bake_small", say(t->m, "%s has %.0f pixels a metre where the rest has %.0f: seen near it is a blur beside them", name, 1. / (double)px, 1. / (double)usual), say(t->m, "%.2g times the room for it in the UVs", (double)(px / usual)));
+}
+BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads) {
+    enum { ASKED = 160000, A_PART = 240 };
+    Mem own;
+    mem_open(&own);
+    Telling t = {.m = m, .p = p};
+    if (p->faces.n != p->side * p->side || (p->model->layout->piece.n != faces_of(p->model->mesh))) give_up("a bake to look at that is not this model's");
+    bake_high_grown(p->high, threads);
+    size_t on = 0, parts = bake_high_own(p->high), laid = 0;
+    for (uint32_t k = 0; k < parts; k++) laid += bake_high_laid(p->high, k);
+    for (size_t i = 0; i < p->faces.n; i++) on += p->faces.p[i] != NONE;
+    if (!laid || !on) { mem_close(&own); return t.out; }
+    const Floats wides = widths(&own, p->model, p->side);
+    Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
+    mesh_box(p->model->mesh, &box);
+    const float size = len(sub(box.hi, box.lo));
+    Asking w = {.p = p, .size = size, .step = 1, .wides = &wides};
+    while (on / (w.step * w.step) > ASKED) w.step++;
+    w.wide = (p->side + w.step - 1) / w.step;
+    SIZED(&own, w.out, w.wide * w.wide);
+    share(w.wide, 2, threads, ask_rows, &w);
+    if (p->picture) {
+        // Whether green goes the other way: the same again with it turned.
+        double is = 0., turned = 0.;
+        Asking o = w;
+        o.out = (Askeds){0};
+        o.turned = true;
+        SIZED(&own, o.out, w.out.n);
+        share(w.wide, 2, threads, ask_rows, &o);
+        for (size_t i = 0; i < w.out.n; i++) if (w.out.p[i].there) { is += (double)(w.out.p[i].area * w.out.p[i].off); turned += (double)(w.out.p[i].area * o.out.p[i].off); }
+        if (turned < is * .7) {
+            tell(&t, "bake_green", "its normal picture has green the other way round: hollows look raised where light comes from above or below", "turn green over (1 - g): a .glb has it up, Unreal's own files down");
+            w.out = o.out;
+        }
+    }
+    // Some of each part, evenly over it, for how fine it is.
+    Grains grains = {0};
+    Counts many = {0}, had = {0};
+    SIZED(&own, many, parts); SIZED(&own, had, parts);
+    FILL(many, 0); FILL(had, 0);
+    Floats all = {0};
+    for (size_t i = 0; i < w.out.n; i++) if (w.out.p[i].asked) { AT(many, w.out.p[i].part)++; PUSH(&own, all, w.out.p[i].wide); }
+    for (size_t i = 0; i < w.out.n; i++) {
+        const Asked *a = &w.out.p[i];
+        if (!a->asked || !a->there) continue;
+        const size_t every = AT(many, a->part) / A_PART + 1;
+        if (AT(had, a->part)++ % every == every / 2) PUSH(&own, grains, ((Grain){i, 0.f, 1.f}));
+    }
+    Graining g = {p, &w.out, grains};
+    share(grains.n, 4, threads, grain_some, &g);
+    const float usual = middle(&own, &all);
+    for (uint32_t k = 0; k < parts; k++) if (bake_high_laid(p->high, k)) part_told(&t, &own, &w.out, k, usual, &g.of);
+    if (p->kept) { edges_told(&t, &own, &wides, size); room_told(&t, &own, &wides, size, threads); }
+    mem_close(&own);
+    return t.out;
+}
