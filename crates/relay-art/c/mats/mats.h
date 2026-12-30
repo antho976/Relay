@@ -23,7 +23,9 @@ typedef struct {
 /// As it is when nothing is said.
 MatsLook mats_usual(void);
 
-enum { MATS_WEAVES = 9, MATS_MARKS = 11, MATS_KINDS = 6 };
+enum { MATS_WEAVES = 9, MATS_MARKS = 13, MATS_KINDS = 9 };
+/// The mark `pull` goes from 0 to 1 over so many metres across the lines of a pull (fig/taut.c).
+#define MATS_SPAN 0.44
 extern const char *const mats_weaves[MATS_WEAVES];
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
 extern const char *const mats_marks[MATS_MARKS];
@@ -71,7 +73,7 @@ RTextOpt mats_dyed(Mem *m, Text s);
 RTextMats mats_stock(Mem *m);
 /// A cloth as it falls (src/cloth/mod.rs, `FABRICS`) and how thick it is, metres.
 typedef struct { const char *name; RFabric is; double thick; } MatsFabric;
-enum { MATS_FABRICS = 20 };
+enum { MATS_FABRICS = 23 };
 extern const MatsFabric mats_fabrics[MATS_FABRICS];
 /// How it falls, when the word is one for a cloth; NULL for none.
 const MatsFabric *mats_fabric(Mem *m, Text name);

@@ -2,7 +2,7 @@
 #include <string.h>
 #include "tex/field.h"
 
-static const Frame NO_FRAME = {.axes = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .ends = {0.f, 1.f}};
+static const Frame NO_FRAME = {.axes = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .ends = {0.f, 1.f}, .axle = {{0.f, 0.f, 1.f}}};
 static const Frame *frame_of(const Scene *s, uint32_t part) { return part < s->frames.n ? &AT(s->frames, part) : &NO_FRAME; }
 
 Pattern pattern_new(PatternKind kind, double size) { return (Pattern){.kind = kind, .size = size, .stretch = {1., 1., 1.}, .octaves = 5, .rough = 0.5, .seed = 1, .share = 0.5}; }
@@ -16,7 +16,15 @@ double pattern_finest(const Pattern *p) {
 }
 bool pattern_same(const Pattern *a, const Pattern *b) {
     return a->kind == b->kind && a->size == b->size && a->stretch[0] == b->stretch[0] && a->stretch[1] == b->stretch[1] && a->stretch[2] == b->stretch[2] && a->octaves == b->octaves
-        && a->rough == b->rough && a->warp == b->warp && a->seed == b->seed && a->share == b->share && a->wide == b->wide && a->shift == b->shift && a->fine == b->fine && a->boards == b->boards && a->laid == b->laid;
+        && a->rough == b->rough && a->warp == b->warp && a->seed == b->seed && a->share == b->share && a->wide == b->wide && a->shift == b->shift && a->fine == b->fine && a->boards == b->boards && a->laid == b->laid
+        && a->way.c[0] == b->way.c[0] && a->way.c[1] == b->way.c[1] && a->way.c[2] == b->way.c[2];
+}
+
+bool pattern_led(PatternKind kind) {
+    switch (kind) {
+        case P_SMOOTH: case P_FBM: case P_RIDGE: case P_CELLS: case P_CRACKS: case P_SPOTS: case P_GRIT: case P_CRYSTALS: case P_FACETS: case P_STROKES: case P_VEINS: case P_FIBRES: return true;
+        default: return false;
+    }
 }
 
 /// The board of a sheet that repeats every `tile` metres (`planks::on_sheet`).
@@ -143,9 +151,95 @@ static void fibres(const Ask *a, uint32_t octaves, bool much, Rich rich, V3s at,
     if (much) even(out); else row_even(out, 0.5f, 0.5f, false);
 }
 
+/// Which way it runs told (LIE_WAY and on): each place is looked up where that way is x. On a face that way comes out of, along and round a part have
+/// another to run: across it, or round its middle. The two are mixed where one goes over into the other, as strong there as either.
+static void led(const Pattern *p, Batch *b, const Scene *s, Floats out) {
+    const size_t n = b->p.n, had = batch_rows(b);
+    const Lie laid = p->laid;
+    Pattern q = *p;
+    q.laid = LIE_MODEL;
+    q.way = (D3){{0., 0., 0.}};
+    Scene plain = *s;
+    plain.frames = (Frames){0};             // what goes by the part's frame finds the model's own ways, and those are led
+    if (s->tiled) {
+        // On a sheet up and down is y, and along is x; round is across that.
+        const bool up = laid == LIE_WAY ? fabs(p->way.c[2]) + fabs(p->way.c[1]) > fabs(p->way.c[0]) : laid == LIE_ROUND;
+        if (up) { q.stretch[0] = p->stretch[1]; q.stretch[1] = p->stretch[0]; }
+        if (up && p->kind == P_FIBRES) {
+            V3s was = b->p, turned = batch_places(b, 1);
+            q.stretch[0] = p->stretch[0]; q.stretch[1] = p->stretch[1];
+            for (size_t i = 0; i < n; i++) turned.p[i] = v3(AT(was, i).c[1], AT(was, i).c[0], AT(was, i).c[2]);
+            b->p = turned;
+            pattern_run(&q, b, &plain, out);
+            b->p = was;
+        } else pattern_run(&q, b, &plain, out);
+        batch_give(b, had);
+        return;
+    }
+    V3 way = {{0.f, 0.f, 1.f}}, side_ = {{1.f, 0.f, 0.f}}, third;
+    if (laid == LIE_WAY) {
+        const float x = (float)p->way.c[0], y = (float)p->way.c[1], z = (float)p->way.c[2], l = at_least(sqrtf(x * x + y * y + z * z), 1e-12f);
+        way = v3(x / l, y / l, z / l);
+        if (way.c[2] < 0.f) way = v3(-way.c[0], -way.c[1], -way.c[2]);      // up is as good as down, and one of them is one noise
+    }
+    if (fabsf(way.c[0]) > .9f) side_ = v3(0.f, 1.f, 0.f);
+    third = unit(cross(way, side_));
+    side_ = cross(third, way);
+    V3s first = batch_places(b, 1), last = batch_places(b, 1);
+    Floats end = batch_row(b, 1), two = batch_row(b, 1);
+    bool any = false, all = true;
+    // Round a thing one step is as long either way across its axle, so x and y are both the pattern's long ways.
+    if (laid == LIE_ROUND) { q.stretch[1] = p->stretch[0]; q.stretch[2] = p->stretch[1]; }
+    const V3 *at = SPAN(b->p, 0, n);
+    for (size_t i = 0; i < n; i++) {
+        end.p[i] = 0.f;
+        if (laid == LIE_WAY) { first.p[i] = v3(v_dot(at[i], way), v_dot(at[i], side_), v_dot(at[i], third)); all = false; continue; }
+        const Frame *f = frame_of(s, AT(b->part, i));
+        const V3 d = v_sub(at[i], f->at);
+        const float e = fabsf(v_dot(AT(b->n, i), f->turned || laid == LIE_ROUND ? f->axle : f->axes[0]));
+        // Each part from another place of the noise.
+        float from[3];
+        for (int k = 0; k < 3; k++) from[k] = noise_unit(noise_hash((int32_t)f->seed, k, 23, p->seed)) * 61.f * (float)p->size;
+        if (laid == LIE_LONG) {
+            V3 a = f->axes[0], c = f->axes[1], o = f->axes[2];
+            if (f->turned) { a = f->axle; c = unit(cross(a, fabsf(a.c[0]) > .9f ? v3(0.f, 1.f, 0.f) : v3(1.f, 0.f, 0.f))); o = cross(a, c); }
+            const float x = v_dot(d, a), y = v_dot(d, c), z = v_dot(d, o);
+            first.p[i] = v3(x + from[0], y + from[1], z + from[2]);
+            last.p[i] = v3(y + from[1], x + from[2], z + from[0]);
+        } else {
+            const float up = v_dot(d, f->axle);
+            const V3 off = v3(d.c[0] - f->axle.c[0] * up, d.c[1] - f->axle.c[1] * up, d.c[2] - f->axle.c[2] * up);
+            const V3 c = unit(cross(f->axle, fabsf(f->axle.c[0]) > .9f ? v3(0.f, 1.f, 0.f) : v3(1.f, 0.f, 0.f))), o = cross(f->axle, c);
+            const float x = v_dot(off, c), y = v_dot(off, o);
+            first.p[i] = v3(x + from[0], y + from[1], up + from[2]);
+            last.p[i] = v3(x + from[1], y + from[2], sqrtf(x * x + y * y) + from[0]);
+        }
+        end.p[i] = smoothstep((e - .72f) / .22f);
+        any |= end.p[i] > 0.f; all &= end.p[i] >= 1.f;
+    }
+    V3s was = b->p;
+    if (!all) { b->p = first; pattern_run(&q, b, &plain, out); }
+    if (any) {
+        b->p = last;
+        pattern_run(&q, b, &plain, two);
+        const bool cloud = p->kind == P_SMOOTH || p->kind == P_FBM || p->kind == P_FIBRES || p->kind == P_STROKES;
+        for (size_t i = 0; i < n; i++) {
+            const float e = end.p[i];
+            if (all || e >= 1.f) { out.p[i] = two.p[i]; continue; }
+            if (e <= 0.f) continue;
+            // What lies about a half keeps its spread; what has edges changes over at once.
+            if (cloud) out.p[i] = .5f + ((out.p[i] - .5f) * (1.f - e) + (two.p[i] - .5f) * e) / hypotf(e, 1.f - e);
+            else if (e >= .5f) out.p[i] = two.p[i];
+        }
+    }
+    b->p = was;
+    batch_give(b, had);
+}
+
 void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
     size_t n = b->p.n, had = batch_rows(b);
     if (out.n != n) out_of_list(__FILE__, __LINE__, n, out.n);
+    if (p->laid >= LIE_WAY && !p->fine) { led(p, b, s, out); return; }
     if (p->fine) {
         float over = (float)(p->octaves > 1 ? p->octaves : 1), mean = 0.5f;
         if (p->kind == P_WEAVE) mean = 0.6f;

@@ -140,6 +140,7 @@ static Tree *work(Duty *a, const char *op) {
     // A path ends at a zero for the machine: this one would be another there, so it is none.
     const bool cut = memchr(t.p, 0, t.n);
     if (!duty_may_use(a->m, cut ? "" : a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
+    a->req = duty_meant(a->m, a->req, op);
     if ((a->wrong = duty_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;

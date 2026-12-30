@@ -141,7 +141,7 @@ static bool bodies(Sim *k, Stage *stage, Words *notes) {
         }
         if (b->breaks.is && t->own.n < 2) return no(k, b->span, rig_words(m, "%s is one part, and breaks into nothing", asset), "give the asset pieces: .done(shatter=shatter(20))");
         for (size_t u = 0; u < t->unknown.n; u++) {
-            const char *n = rig_words(m, "%s says no stuff: weighed as %s kg/m3. made_of= or mass= says better", t->unknown.p[u], solid_real(m, phys_UNKNOWN.density));
+            const char *n = rig_words(m, "%s says no stuff%s: weighed as %s kg/m3. made_of= or mass= says better", t->unknown.p[u], phys_painted(t->unknown.p[u]), solid_real(m, phys_UNKNOWN.density));
             if (among(*notes, n) == NO_BONE) PUSH(m, *notes, n);
         }
         PhBody o = b->breaks.is ? thing_breakable(m, t, name, at, b->breaks.v) : thing_body(m, t, name, at);

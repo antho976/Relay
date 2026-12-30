@@ -46,7 +46,7 @@ static const Patch PATCHES[] = {
 typedef struct { const char *name, *of[8]; } Set;
 static const Set SETS[] = {{"usual", {"chest", "back", "forearms", "legs"}}, {"all", {"chest", "back", "shoulders", "forearms", "hips", "thighs", "legs"}}};
 typedef struct { const char *name; double rough, weave; } Like;
-static const Like LIKE[] = {{"rubber", 0.42, 0.}, {"knit", 0.72, 0.00012}, {"leather", 0.5, 0.00016}, {"scales", 0.4, 0.0003}, {"metal", 0.3, 0.}};
+static const Like LIKE[] = {{"rubber", 0.42, 0.}, {"knit", 0.72, 0.00012}, {"leather", 0.5, 0.00016}, {"scales", 0.4, 0.0003}, {"metal", 0.3, 0.}, {"latex", 0.12, 0.}, {"vinyl", 0.09, 0.}, {"neoprene", 0.78, 0.00006}, {"spandex", 0.42, 0.00004}};
 
 static const char *names(Star *s) { const char *all[COUNT(PATCHES)]; for (size_t i = 0; i < COUNT(all); i++) all[i] = PATCHES[i].name; Text t = call_listed(s, all, COUNT(all)); return call_say(s, "%.*s", TX(t)); }
 static void turn(CallLooked *l) { for (size_t i = 0, j = l->n; i + 1 < j; i++) { j--; RReal6 x = l->p[i]; l->p[i] = l->p[j]; l->p[j] = x; } }

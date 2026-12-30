@@ -9,7 +9,7 @@ Any subject, by general means:
   solids     a prop of parts: cut, join, bevel, bend, copies; modelling: sweeps, rope, chain, bolts, gears, text, melting, mending
   sculpt     worn, chipped, cracked, snapped, tooled: anything seen close
   adopt      a mesh there is already: your own program's (below), AI-made, scanned, bought
-  textures   paint of any stuff, wear, dirt, lettering, stitches; rust: paint lost, halos, runs, by layers or own code; materials: glass, liquid, wax, glow, sheer
+  textures   paint of any stuff, wear, dirt, lettering, stitches; rust: paint lost, halos, runs, by layers or own code; coats: the same on anything in one call, runs, streaks; materials: glass, liquid, wax, glow, sheer
   cloth      falls, hangs, is worn; sewing: pleats, straps, ribbons; figures: bones, skin and what is worn; clips: any movement
   render     finished pictures; sets: icons, sprites, tiles, maps; atmosphere: mood, smoke, fire; effects: orbs, beams, blasts
 Ready parts and generators, quick, alike each time:

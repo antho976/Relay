@@ -145,7 +145,9 @@ AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles,
 const char *ask_viewed(Mem *m, const Json *req, void **asked) {
     ViewAsk *a = NEW(m, ViewAsk, {0});
     *asked = a;
-    return view_ask(req, a);
+    const char *why = view_ask(req, a);
+    a->mark = folder_mark(m, req, "overlay");
+    return why;
 }
 Doc *ask_view_made(Mem *m, const char *root, MakeTool *t, const void *asked, const char *rel, Text text, const char *name) {
     BuiltRecipe run;

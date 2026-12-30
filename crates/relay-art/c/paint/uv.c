@@ -66,6 +66,8 @@ typedef struct {
     const V3 *normal, *strip;                      // by corner; all of these NULL where the mesh has none
     const uint32_t *mat, *part, *close;            // by face
     const float *seen, *lay[3];                    // by face; by point
+    Ids crease;                                    // by corner: the one across, where the surface goes on and only its shading breaks
+    double hair;                                   // no more than this over itself is not over itself: a third of a pixel, where 2048 of them go across it all
 } Sheeted;
 static const void *layer_of(const Mesh *m, const char *name, uint32_t kind, uint32_t by) {
     const Layer *l = mesh_layer(m, name);
@@ -78,10 +80,10 @@ static Sheeted sheeted(const Mesh *m, Flags on) {
     for (size_t f = 0; f < n; f++) if (m->from.p[f] != f * 3) give_up("a surface to lay out that is not of triangles");
     return (Sheeted){m, n, layer_of(m, "normal", OF_V3, BY_CORNER), layer_of(m, "strip", OF_V3, BY_CORNER),
         layer_of(m, "mat", OF_U32, BY_FACE), layer_of(m, "part", OF_U32, BY_FACE), layer_of(m, "close", OF_U32, BY_FACE), layer_of(m, "seen", OF_F32, BY_FACE),
-        {layer_of(m, "mark:lay.u", OF_F32, BY_POINT), layer_of(m, "mark:lay.v", OF_F32, BY_POINT), layer_of(m, "mark:lay.n", OF_F32, BY_POINT)}};
+        {layer_of(m, "mark:lay.u", OF_F32, BY_POINT), layer_of(m, "mark:lay.v", OF_F32, BY_POINT), layer_of(m, "mark:lay.n", OF_F32, BY_POINT)}, {0}, 0.};
 }
-/// Which corner lies across each corner's edge, wherever the surface goes on over it.
-static Ids twins_of(Mem *mem, const Sheeted *s, Flags on, unsigned threads) {
+/// Which corner lies across each corner's edge, wherever the surface goes on over it. `crease`: and where it goes on but for its shading.
+static Ids twins_of(Mem *mem, const Sheeted *s, Flags on, unsigned threads, Ids *crease) {
     Ids twin = ids_of(mem, s->m->corners.n, NONE);
     Mem own;
     mem_open(&own);
@@ -90,7 +92,10 @@ static Ids twins_of(Mem *mem, const Sheeted *s, Flags on, unsigned threads) {
         if (edge_kind(&e, s->m, i) != EDGE_WHOLE) continue;
         uint32_t a = AT(e.corners, e.start.p[i]), b = AT(e.corners, e.start.p[i] + 1), f = a / 3, g = b / 3;
         if (!on.p[f] || !on.p[g] || (s->mat && s->mat[f] != s->mat[g]) || (s->part && s->part[f] != s->part[g]) || (s->close && s->close[f] != s->close[g])) continue;
-        if (s->normal && (dot(s->normal[a], s->normal[next(b)]) < 0.999f || dot(s->normal[next(a)], s->normal[b]) < 0.999f)) continue;
+        if (s->normal && (dot(s->normal[a], s->normal[next(b)]) < 0.999f || dot(s->normal[next(a)], s->normal[b]) < 0.999f)) {
+            if (crease) { crease->p[a] = b; crease->p[b] = a; }
+            continue;
+        }
         twin.p[a] = b;
         twin.p[b] = a;
     }
@@ -98,7 +103,37 @@ static Ids twins_of(Mem *mem, const Sheeted *s, Flags on, unsigned threads) {
     return twin;
 }
 
-Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads) { Sheeted s = sheeted(mesh, on); return twins_of(m, &s, on, threads); }
+Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads) { Sheeted s = sheeted(mesh, on); return twins_of(m, &s, on, threads, NULL); }
+
+/// What creases cut out that is no larger than a few pixels (`pixel`: metres), or no wider than two, is not worth a piece: the ground of a crack, a chip.
+/// The room round it would be many times itself, and what it leaves is a slit. The surface is taken to go on over those creases.
+static void crumbs(const Sheeted *sh, Flags on, Ids twin, double pixel) {
+    Mem own;
+    mem_open(&own);
+    const size_t faces = sh->faces;
+    Ids owner = each_own(&own, faces);
+    for (uint32_t c = 0; c < twin.n; c++) if (twin.p[c] != NONE && c < twin.p[c]) one(owner, c / 3, twin.p[c] / 3);
+    Reals area = {0}, rim = {0};
+    SIZED(&own, area, faces);
+    SIZED(&own, rim, faces);
+    FILL(area, 0.);
+    FILL(rim, 0.);
+    for (uint32_t f = 0; f < faces; f++) {
+        if (!on.p[f]) continue;
+        const uint32_t r = root(owner, f);
+        area.p[r] += (double)area_of(sh->m, f);
+        for (uint32_t c = f * 3; c < f * 3 + 3; c++) if (twin.p[c] == NONE) rim.p[r] += (double)len(sub(point_of(sh->m, c), point_of(sh->m, next(c))));
+    }
+    for (uint32_t c = 0; c < twin.n; c++) {
+        const uint32_t t = sh->crease.p[c];
+        if (t == NONE || c > t) continue;
+        for (int k = 0; k < 2; k++) {
+            const uint32_t r = root(owner, (k ? t : c) / 3);
+            if (area.p[r] < 64. * pixel * pixel || area.p[r] < rim.p[r] * pixel) { twin.p[c] = t; twin.p[t] = c; }
+        }
+    }
+    mem_close(&own);
+}
 
 // ------------------------------------------------------------------ cutting
 
@@ -391,6 +426,33 @@ static bool opened(const Sheeted *sh, Piece *p) {
     }
 }
 
+/// A crease that ends within the piece is a slit, and its two sides lie on one another: closed from its end on. The piece stays one sheet with one rim.
+static void zipped(const Sheeted *sh, Piece *p) {
+    if (!sh->crease.n) return;
+    Mem own;
+    mem_open(&own);
+    size_t count;
+    Ids point = points_of(&own, p, &count), to = each_own(&own, count), slit = {0};
+    const Piece over = piece_new(&own, p->faces, sh->crease);
+    for (uint32_t c = 0; c < p->twin.n; c++) if (p->twin.p[c] == NONE && over.twin.p[c] != NONE && c < over.twin.p[c] && p->twin.p[over.twin.p[c]] == NONE) PUSH(&own, slit, c);
+    for (bool more = slit.n > 0; more;) {
+        more = false;
+        size_t n = 0;
+        for (size_t i = 0; i < slit.n; i++) {
+            const uint32_t c = slit.p[i], t = over.twin.p[c];
+            const bool here = root(to, point.p[c]) == root(to, point.p[next(t)]), there = root(to, point.p[next(c)]) == root(to, point.p[t]);
+            if (here == there) { slit.p[n++] = c; continue; }
+            p->twin.p[c] = t;
+            p->twin.p[t] = c;
+            one(to, point.p[c], point.p[next(t)]);
+            one(to, point.p[next(c)], point.p[t]);
+            more = true;
+        }
+        slit.n = n;
+    }
+    mem_close(&own);
+}
+
 /// Whether a few flat sides make up most of it.
 static bool sided(const Sheeted *sh, const Piece *p) {
     Mem own;
@@ -466,6 +528,180 @@ static void halves(Mem *mem, const Sheeted *sh, Ids faces, Ids twin, Ids out[2])
     else walk(&own, &h, end, 2, far, of);
     for (size_t i = 0; i < n; i++) PUSH(mem, out[of.p[i] == 1], faces.p[i]);
     mem_close(&own);
+}
+
+// ------------------------------------------------------------------ seams drawn straight
+
+/// What it costs to have a seam along the edge that leaves each corner, by its length: little where the surface turns sharply or lies in a hollow and along
+/// the back and underneath, much across what is open and even. In whole numbers, for a cut is found by adding and taking away.
+static Ids seams_cost(Mem *mem, const Sheeted *sh, Ids twin) {
+    const Mesh *m = sh->m;
+    Ids cost = ids_of(mem, twin.n, 0);
+    Mem own;
+    mem_open(&own);
+    V3s way = {0};
+    SIZED(&own, way, sh->faces);
+    double all = 0.;
+    size_t many = 0;
+    for (uint32_t f = 0; f < sh->faces; f++) way.p[f] = unit(face_way(m, f));
+    for (uint32_t c = 0; c < twin.n; c++) if (twin.p[c] != NONE && c < twin.p[c]) { all += (double)len(sub(point_of(m, c), point_of(m, next(c)))); many++; }
+    const float by = (float)(256. * (double)(many ? many : 1) / most(all, 1e-30));
+    for (uint32_t c = 0; c < twin.n; c++) {
+        const uint32_t t = twin.p[c];
+        if (t == NONE || c > t) continue;
+        const V3 a = way.p[c / 3], b = AT(way, t / 3), e = sub(point_of(m, next(c)), point_of(m, c));
+        const float l = len(e), turn = 1.f - dot(a, b);                     // 0 flat, .3 at 45 degrees, 1 at a right angle
+        const bool in = dot(cross(a, b), e) < 0.f;
+        const float sharp = 1.f / (1.f + (in ? 9.f : 5.f) * turn), shown = 1.f + .12f * ((a.c[2] + b.c[2]) * .7f - (a.c[1] + b.c[1]) * .7f);
+        const float is = l * by * sharp * shown;
+        // Points that are no numbers cost nothing.
+        cost.p[c] = cost.p[t] = is > 0.f ? (uint32_t)leastf(is, 1e6f) + 1 : 1;
+    }
+    mem_close(&own);
+    return cost;
+}
+
+/// The seam between two pieces moved, within a band along it, to where it costs least: the least cut between what lies deeper in the one and in the other
+/// (Dinic: a face has three ways out, and what still goes over an edge is told at its corner). `ring`, `level`: of every face, NONE between calls.
+typedef struct { Ids twin, cost, label, ring, level, left, faces, line, at; Mem *m; } Straight;
+enum { BAND = 14 };
+static bool straight_way(Straight *w, uint32_t sink) {
+    // Levels from the source, which are the faces of level 0 now.
+    for (size_t i = 0; i < w->line.n; i++) {
+        const uint32_t f = w->line.p[i];
+        for (uint32_t c = f * 3; c < f * 3 + 3; c++) {
+            if (!w->left.p[c]) continue;
+            const uint32_t g = w->twin.p[c] / 3;
+            if (w->ring.p[g] == NONE || w->level.p[g] != NONE) continue;
+            w->level.p[g] = w->level.p[f] + 1;
+            PUSH(w->m, w->line, g);
+        }
+    }
+    for (size_t i = 0; i < w->line.n; i++) if (w->ring.p[w->line.p[i]] == sink) return true;
+    return false;
+}
+enum { SOURCE = NONE - 1, SINK = NONE - 2 };
+static void straight_flow(Straight *w);
+static void straight_pair(Straight *w, uint32_t a, uint32_t b, const uint32_t *seeds, size_t many) {
+    w->faces.n = 0;
+    // The band: rings of faces off the seam, on both sides; how deep each side is.
+    for (size_t i = 0; i < many; i++) {
+        const uint32_t c = seeds[i], t = w->twin.p[c], f = c / 3, g = t / 3;
+        if (!((w->label.p[f] == a && w->label.p[g] == b) || (w->label.p[f] == b && w->label.p[g] == a))) continue;
+        if (w->ring.p[f] == NONE) { w->ring.p[f] = 0; PUSH(w->m, w->faces, f); }
+        if (w->ring.p[g] == NONE) { w->ring.p[g] = 0; PUSH(w->m, w->faces, g); }
+    }
+    uint32_t deep[2] = {0, 0};
+    for (size_t i = 0; i < w->faces.n; i++) {
+        const uint32_t f = w->faces.p[i], r = w->ring.p[f], l = w->label.p[f];
+        deep[l == b] = r;
+        if (r > BAND) continue;
+        for (uint32_t c = f * 3; c < f * 3 + 3; c++) {
+            const uint32_t t = w->twin.p[c];
+            if (t == NONE || w->ring.p[t / 3] != NONE || w->label.p[t / 3] != l) continue;
+            w->ring.p[t / 3] = r + 1;
+            PUSH(w->m, w->faces, t / 3);
+        }
+    }
+    if (!w->faces.n) return;
+    // What may go over: the outer half of each. The rest holds.
+    uint32_t keep[2];
+    for (int k = 0; k < 2; k++) keep[k] = deep[k] > BAND ? BAND : deep[k] / 2;
+    bool any = false;
+    for (size_t i = 0; i < w->faces.n; i++) {
+        const uint32_t f = w->faces.p[i];
+        const bool is = w->label.p[f] == b;
+        if (w->ring.p[f] > keep[is] || !keep[is]) w->ring.p[f] = is ? SINK : SOURCE; else any = true;
+    }
+    if (any) straight_flow(w);
+    if (any) for (size_t i = 0; i < w->faces.n; i++) { const uint32_t f = w->faces.p[i]; w->label.p[f] = w->level.p[f] != NONE ? a : b; }
+    for (size_t i = 0; i < w->faces.n; i++) w->ring.p[w->faces.p[i]] = w->level.p[w->faces.p[i]] = NONE;
+}
+/// The least cut between the faces `ring` calls SOURCE and those it calls SINK, of all in `faces`: `level` is NONE behind it.
+static void straight_flow(Straight *w) {
+    for (size_t i = 0; i < w->faces.n; i++) for (uint32_t c = w->faces.p[i] * 3; c < w->faces.p[i] * 3 + 3; c++) {
+        const uint32_t t = w->twin.p[c];
+        w->left.p[c] = t != NONE && w->ring.p[t / 3] != NONE ? w->cost.p[c] : 0;
+    }
+    for (;;) {
+        for (size_t i = 0; i < w->faces.n; i++) w->level.p[w->faces.p[i]] = NONE;
+        w->line.n = 0;
+        for (size_t i = 0; i < w->faces.n; i++) if (w->ring.p[w->faces.p[i]] == SOURCE) { w->level.p[w->faces.p[i]] = 0; PUSH(w->m, w->line, w->faces.p[i]); }
+        const size_t from = w->line.n;
+        if (!straight_way(w, SINK)) break;
+        for (size_t i = 0; i < w->faces.n; i++) w->at.p[w->faces.p[i]] = 0;
+        // Along the levels to the sink, as much as goes, until no way is left.
+        for (size_t i = 0; i < from; i++) {
+            const uint32_t s = w->line.p[i];
+            Ids *path = &w->line;
+            const size_t base = path->n;
+            for (uint32_t f = s;;) {
+                if (w->ring.p[f] == SINK) {
+                    uint32_t least_ = NONE;
+                    for (size_t k = base; k < path->n; k++) least_ = w->left.p[path->p[k]] < least_ ? w->left.p[path->p[k]] : least_;
+                    size_t to = path->n;
+                    for (size_t k = path->n; k-- > base;) { const uint32_t c = path->p[k]; w->left.p[c] -= least_; w->left.p[w->twin.p[c]] += least_; if (!w->left.p[c]) to = k; }
+                    f = path->p[to] / 3;
+                    path->n = to;
+                    continue;
+                }
+                uint32_t *k = &w->at.p[f];
+                for (; *k < 3; ++*k) { const uint32_t c = f * 3 + *k; if (w->left.p[c] && w->ring.p[w->twin.p[c] / 3] != NONE && w->level.p[w->twin.p[c] / 3] == w->level.p[f] + 1) break; }
+                if (*k < 3) { const uint32_t c = f * 3 + *k; PUSH(w->m, *path, c); f = w->twin.p[c] / 3; continue; }
+                if (path->n == base) break;
+                f = path->p[--path->n] / 3;
+                w->at.p[f]++;
+            }
+        }
+    }
+}
+/// Every seam between pieces (`label`, of each face; NONE: of none) drawn straight, pair after pair, so many times over.
+static void straighten(Ids twin, Ids cost, Ids label, Ids faces, int rounds) {
+    Mem own;
+    mem_open(&own);
+    Straight w = {.twin = twin, .cost = cost, .label = label, .ring = ids_of(&own, label.n, NONE), .level = ids_of(&own, label.n, NONE), .left = ids_of(&own, twin.n, 0), .at = ids_of(&own, label.n, 0), .m = &own};
+    Keyeds seams = {0}, spare = {0};
+    Ids seeds = {0};
+    for (int round = 0; round < rounds; round++) {
+        seams.n = 0;
+        for (size_t i = 0; i < faces.n; i++) for (uint32_t c = faces.p[i] * 3; c < faces.p[i] * 3 + 3; c++) {
+            const uint32_t t = twin.p[c];
+            if (t == NONE || c > t) continue;
+            const uint32_t a = label.p[c / 3], b = label.p[t / 3];
+            if (a == b || a == NONE || b == NONE) continue;
+            PUSH(&own, seams, (Keyed){(uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a), c});
+        }
+        sort_keyed(&own, &seams, &spare, 1);
+        SIZED(&own, seeds, seams.n);
+        for (size_t i = 0; i < seams.n; i++) seeds.p[i] = seams.p[i].v;
+        for (size_t i = 0, to; i < seams.n; i = to) {
+            for (to = i; to < seams.n && seams.p[to].key == seams.p[i].key;) to++;
+            straight_pair(&w, (uint32_t)(seams.p[i].key >> 32), (uint32_t)seams.p[i].key, seeds.p + i, to - i);
+        }
+    }
+    mem_close(&own);
+}
+/// The faces of each piece in order; one that hangs together no more is as many as it has parts.
+static Lists labelled(Mem *mem, Ids twin, Ids label, Ids faces) {
+    Mem own;
+    mem_open(&own);
+    Ids owner = {0}, name = {0}, many = {0};
+    SIZED(&own, owner, label.n);
+    for (size_t i = 0; i < faces.n; i++) owner.p[faces.p[i]] = faces.p[i];
+    for (size_t i = 0; i < faces.n; i++) for (uint32_t c = faces.p[i] * 3; c < faces.p[i] * 3 + 3; c++)
+        if (twin.p[c] != NONE && c < twin.p[c] && label.p[c / 3] == label.p[twin.p[c] / 3]) one(owner, c / 3, twin.p[c] / 3);
+    name = ids_of(&own, label.n, NONE);
+    many = ids_of(&own, label.n, 0);
+    Lists out = {0};
+    for (size_t i = 0; i < faces.n; i++) many.p[root(owner, faces.p[i])]++;
+    for (size_t i = 0; i < faces.n; i++) {
+        const uint32_t r = root(owner, faces.p[i]);
+        if (name.p[r] == NONE) { name.p[r] = (uint32_t)out.n; Ids l = {0}; SIZED(mem, l, many.p[r]); l.n = 0; PUSH(mem, out, l); }
+        Ids *l = &AT(out, name.p[r]);
+        l->p[l->n++] = faces.p[i];
+    }
+    mem_close(&own);
+    return out;
 }
 
 // ------------------------------------------------------------------ unrolling
@@ -598,59 +834,176 @@ static double cot_of(const Own *o, int k) {
     double e0 = b.c[0] - a.c[0], e1 = b.c[1] - a.c[1], g0 = c.c[0] - a.c[0], g1 = c.c[1] - a.c[1];
     return within((e0 * g0 + e1 * g1) / most(fabs(e0 * g1 - e1 * g0), 1e-18), 0.02, 40.) / 2.;
 }
-/// Made as rigid as it can be: every face turned to fit and the points put between them, over and over. `point`: which point each corner
-/// is, all below at.n; `side`: about how wide it all is.
-static void rigid(Owns own, Ids point, D2s at, int rounds, double side) {
-    if (rounds <= 0) return;
+/// Where a sheet begins that has one rim (`rim`, its points in their order round it): the rim as long as it is and turned as the curvature within it
+/// says (Sawhney and Crane's boundary first flattening, with nothing stretched along the rim), all else in the middle of its neighbours. Unfolded face by
+/// face a part of a curved sheet may come to lie the wrong way up, and no fitting turns it over again. False when no such rim closes.
+static void solved(const Rows *r, const uint8_t *held, const D2 *b, D2 *x, int most_, Mem *own);
+static bool begun(const Rows *r, Owns own, Ids point, Ids rim, D2s at) {
     Mem mem;
     mem_open(&mem);
-    size_t faces = own.n, count = at.n;
+    const size_t count = at.n, n = rim.n;
+    Flags held = {0};
+    D2s b = {0}, x = {0};
+    Reals angle = {0}, long_ = {0}, turn = {0};
+    SIZED(&mem, held, count); SIZED(&mem, b, count); SIZED(&mem, x, count); SIZED(&mem, angle, count); SIZED(&mem, long_, n); SIZED(&mem, turn, n);
+    FILL(held, 0); FILL(angle, 0.); FILL(x, d2(0., 0.));
+    for (size_t i = 0; i < n; i++) { if (AT(held, rim.p[i])) { mem_close(&mem); return false; } held.p[rim.p[i]] = 1; }
+    for (size_t f = 0; f < own.n; f++) for (int k = 0; k < 3; k++) {
+        const D2 p = own.p[f].p[k], q = own.p[f].p[(k + 1) % 3], s = own.p[f].p[(k + 2) % 3];
+        const double e0 = q.c[0] - p.c[0], e1 = q.c[1] - p.c[1], g0 = s.c[0] - p.c[0], g1 = s.c[1] - p.c[1];
+        AT(angle, point.p[f * 3 + (size_t)k]) += atan2(fabs(e0 * g1 - e1 * g0), e0 * g0 + e1 * g1);
+    }
+    const double pi = 3.14159265358979323846264338327950288;
+    for (size_t i = 0; i < count; i++) b.p[i] = d2(angle.p[i] - 2. * pi, 0.);
+    solved(r, held.p, b.p, x.p, 400, &mem);
+    // The rim's turns, and how long each step of it is: the edge from one of its points to the next is a face's own.
+    double all = 0.;
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t v = rim.p[i];
+        double pull_ = 0.;
+        for (uint32_t e = r->row.p[v]; e < r->row.p[v + 1]; e++) pull_ -= r->val.p[e] * x.p[r->col.p[e]].c[0];
+        turn.p[i] = pi - angle.p[v] + pull_;
+    }
+    Keyeds k = {0}, spare = {0};
+    for (size_t f = 0; f < own.n; f++) for (uint32_t c = 0; c < 3; c++) {
+        const uint64_t i = point.p[f * 3 + c], j = point.p[f * 3 + (c + 1) % 3];
+        if (held.p[i] && held.p[j]) PUSH(&mem, k, (Keyed){i << 32 | j, (uint32_t)(f * 3 + c)});
+    }
+    sort_keyed(&mem, &k, &spare, 1);
+    bool good = true;
+    for (size_t i = 0; i < n && good; i++) {
+        const uint64_t want = (uint64_t)rim.p[i] << 32 | rim.p[(i + 1) % n];
+        size_t lo = 0, hi = k.n;
+        while (lo < hi) { const size_t m = (lo + hi) / 2; if (k.p[m].key < want) lo = m + 1; else hi = m; }
+        good = lo < k.n && k.p[lo].key == want;
+        if (!good) break;
+        const Own *o = &own.p[k.p[lo].v / 3];
+        const D2 p = o->p[k.p[lo].v % 3], q = o->p[(k.p[lo].v + 1) % 3];
+        long_.p[i] = most(hypot(q.c[0] - p.c[0], q.c[1] - p.c[1]), 1e-9);
+        all += long_.p[i];
+    }
+    // Laid out one after another, and what it is short of closing shared out by length.
+    double way = 0., gap[2] = {0., 0.}, t00 = 0., t01 = 0., t11 = 0.;
+    for (size_t i = 0; i < n && good; i++) {
+        way += turn.p[i];
+        const double c = cos(way), s = sin(way), l = long_.p[i];
+        gap[0] += l * c; gap[1] += l * s;
+        t00 += l * c * c; t01 += l * c * s; t11 += l * s * s;
+        turn.p[i] = way;
+    }
+    const double under = t00 * t11 - t01 * t01;
+    if (good && under > 1e-12 * all * all) {
+        const double u0 = (t11 * gap[0] - t01 * gap[1]) / under, u1 = (t00 * gap[1] - t01 * gap[0]) / under;
+        D2 now = d2(0., 0.);
+        for (size_t i = 0; i < n; i++) {
+            const double c = cos(turn.p[i]), s = sin(turn.p[i]), l = long_.p[i] * most(1. - (c * u0 + s * u1), .05);
+            at.p[rim.p[i]] = now;
+            now = d2(now.c[0] + l * c, now.c[1] + l * s);
+        }
+        for (size_t i = 0; i < count; i++) { b.p[i] = d2(0., 0.); if (!held.p[i]) at.p[i] = d2(0., 0.); }
+        solved(r, held.p, b.p, at.p, 400, &mem);
+        for (size_t i = 0; i < count && good; i++) good = isfinite(at.p[i].c[0]) && isfinite(at.p[i].c[1]);
+    } else good = false;
+    mem_close(&mem);
+    return good;
+}
+/// Conjugate gradients for the places that are not held, from where they are.
+static void solved(const Rows *r, const uint8_t *held, const D2 *b, D2 *x, int most_, Mem *own) {
+    const size_t count = r->diag.n;
+    D2s l[4] = {{0}};
+    for (int i = 0; i < 4; i++) SIZED(own, l[i], count);
+    D2 *res = l[0].p, *z = l[1].p, *p = l[2].p, *ap = l[3].p;
+    rows_times(r, x, ap);
+    Reals inv = {0};
+    SIZED(own, inv, count);
+    for (size_t i = 0; i < count; i++) inv.p[i] = held[i] ? 0. : 1. / most(r->diag.p[i], 1e-30);
+    double rz[2] = {0., 0.};
+    for (size_t i = 0; i < count; i++) for (int k = 0; k < 2; k++) {
+        res[i].c[k] = held[i] ? 0. : b[i].c[k] - ap[i].c[k];
+        p[i].c[k] = z[i].c[k] = res[i].c[k] * inv.p[i];
+        rz[k] += res[i].c[k] * z[i].c[k];
+    }
+    const double first[2] = {rz[0], rz[1]};
+    for (int turn = 0; turn < most_; turn++) {
+        if (rz[0] <= first[0] * 1e-6 + 1e-24 && rz[1] <= first[1] * 1e-6 + 1e-24) break;
+        rows_times(r, p, ap);
+        double pap[2] = {0., 0.}, to[2] = {0., 0.}, a[2], g[2];
+        for (size_t i = 0; i < count; i++) for (int k = 0; k < 2; k++) if (!held[i]) pap[k] += p[i].c[k] * ap[i].c[k];
+        for (int k = 0; k < 2; k++) a[k] = pap[k] > 1e-30 ? rz[k] / pap[k] : 0.;
+        for (size_t i = 0; i < count; i++) if (!held[i]) for (int k = 0; k < 2; k++) {
+            x[i].c[k] += a[k] * p[i].c[k];
+            res[i].c[k] -= a[k] * ap[i].c[k];
+            z[i].c[k] = res[i].c[k] * inv.p[i];
+            to[k] += res[i].c[k] * z[i].c[k];
+        }
+        for (int k = 0; k < 2; k++) g[k] = rz[k] > 1e-30 ? to[k] / rz[k] : 0.;
+        for (size_t i = 0; i < count; i++) for (int k = 0; k < 2; k++) p[i].c[k] = held[i] ? 0. : z[i].c[k] + g[k] * p[i].c[k];
+        rz[0] = to[0]; rz[1] = to[1];
+    }
+}
+/// What a sheet is fitted with: its faces by themselves, its matrix by rows, and lists to work in.
+typedef struct { Owns own; Ids point; Threes weight; Rows r; D2 *b, *res, *z, *p, *ap, *from; double *inv; } Fit;
+/// Points drawn to a place, each as hard as `by` times its neighbours hold it.
+typedef struct { Reals by; D2s to; } Pins;
+static Fit fitted(Mem *mem, Owns own, Ids point, size_t count) {
+    Fit o = {.own = own, .point = point};
+    size_t faces = own.n;
     // Half the cotangent of each corner's angle, kept above zero so no point is pushed over its neighbours.
-    Threes weight = {0};
     Pairs pairs = {0};
-    SIZED(&mem, weight, faces);
-    SIZED(&mem, pairs, faces * 6);
+    SIZED(mem, o.weight, faces);
+    SIZED(mem, pairs, faces * 6);
     for (size_t f = 0; f < faces; f++) {
-        for (int k = 0; k < 3; k++) weight.p[f].k.c[k] = cot_of(&own.p[f], (k + 2) % 3);
+        for (int k = 0; k < 3; k++) o.weight.p[f].k.c[k] = cot_of(&own.p[f], (k + 2) % 3);
         for (size_t k = 0; k < 3; k++) {
             uint64_t i = AT(point, f * 3 + k), j = AT(point, f * 3 + (k + 1) % 3);
-            double w = weight.p[f].k.c[k];
+            double w = o.weight.p[f].k.c[k];
             pairs.p[f * 6 + k * 2] = (Pair){i << 32 | j, w};
             pairs.p[f * 6 + k * 2 + 1] = (Pair){j << 32 | i, w};
         }
     }
     uv_pairs_sort(pairs.p, pairs.n);
     // The matrix by rows: each point's neighbours, both sides of an edge as one.
-    Rows r = {0};
-    SIZED(&mem, r.row, count + 1);
-    SIZED(&mem, r.col, pairs.n);
-    SIZED(&mem, r.val, pairs.n);
-    SIZED(&mem, r.diag, count);
-    FILL(r.row, 0);
-    FILL(r.diag, 0.);
+    Rows *r = &o.r;
+    SIZED(mem, r->row, count + 1);
+    SIZED(mem, r->col, pairs.n);
+    SIZED(mem, r->val, pairs.n);
+    SIZED(mem, r->diag, count);
+    FILL(r->row, 0);
+    FILL(r->diag, 0.);
     size_t n = 0;
     for (size_t x = 0; x < pairs.n; x++) {
         Pair p = pairs.p[x];
         uint32_t i = (uint32_t)(p.key >> 32);
-        if (x && p.key == pairs.p[x - 1].key) r.val.p[n - 1] += p.w;
-        else { r.col.p[n] = (uint32_t)p.key; r.val.p[n++] = p.w; AT(r.row, (size_t)i + 1)++; }
-        AT(r.diag, i) += p.w;
+        if (x && p.key == pairs.p[x - 1].key) r->val.p[n - 1] += p.w;
+        else { r->col.p[n] = (uint32_t)p.key; r->val.p[n++] = p.w; AT(r->row, (size_t)i + 1)++; }
+        AT(r->diag, i) += p.w;
     }
-    for (size_t i = 0; i < count; i++) r.row.p[i + 1] += r.row.p[i];
-    D2s lists[6] = {{0}};
-    for (int i = 0; i < 6; i++) SIZED(&mem, lists[i], count);
-    D2 *b = lists[0].p, *res = lists[1].p, *z = lists[2].p, *p = lists[3].p, *ap = lists[4].p, *from = lists[5].p, *x = at.p;
-    const uint32_t *pt = point.p;
+    for (size_t i = 0; i < count; i++) r->row.p[i + 1] += r->row.p[i];
+    D2 **to[6] = {&o.b, &o.res, &o.z, &o.p, &o.ap, &o.from};
+    for (int i = 0; i < 6; i++) { D2s l = {0}; SIZED(mem, l, count); *to[i] = l.p; }
+    Reals inv = {0};
+    SIZED(mem, inv, count);
+    for (size_t i = 0; i < count; i++) inv.p[i] = 1. / most(r->diag.p[i], 1e-30);
+    o.inv = inv.p;
+    return o;
+}
+/// Made as rigid as it can be: every face turned to fit and the points put between them, over and over. `side`: about how wide it all is;
+/// `near_`: how much of what is wrong each round may leave to the next.
+static void rigid(const Fit *o, D2s at, int rounds, double near_, double side, const Pins *pins) {
+    const size_t faces = o->own.n, count = at.n;
+    D2 *b = o->b, *res = o->res, *z = o->z, *p = o->p, *ap = o->ap, *from = o->from, *x = at.p;
+    const uint32_t *pt = o->point.p;
+    const double *diag = o->r.diag.p, *inv = o->inv, *by = pins ? pins->by.p : NULL;
     for (int round = 0; round < rounds; round++) {
         memset(b, 0, count * sizeof *b);
         for (size_t f = 0; f < faces; f++) {
-            const Own *o = &own.p[f];
-            const double *w = weight.p[f].k.c;
+            const Own *own = &o->own.p[f];
+            const double *w = o->weight.p[f].k.c;
             D2 u[3] = {x[pt[f * 3]], x[pt[f * 3 + 1]], x[pt[f * 3 + 2]]};
             double c = 0., s = 0.;
             for (int k = 0; k < 3; k++) {
                 int j = (k + 1) % 3;
-                double x0 = o->p[k].c[0] - o->p[j].c[0], x1 = o->p[k].c[1] - o->p[j].c[1], y0 = u[k].c[0] - u[j].c[0], y1 = u[k].c[1] - u[j].c[1];
+                double x0 = own->p[k].c[0] - own->p[j].c[0], x1 = own->p[k].c[1] - own->p[j].c[1], y0 = u[k].c[0] - u[j].c[0], y1 = u[k].c[1] - u[j].c[1];
                 c += w[k] * (x0 * y0 + x1 * y1);
                 s += w[k] * (x0 * y1 - x1 * y0);
             }
@@ -658,7 +1011,7 @@ static void rigid(Owns own, Ids point, D2s at, int rounds, double side) {
             c /= l; s /= l;
             for (size_t k = 0; k < 3; k++) {
                 size_t j = (k + 1) % 3;
-                double x0 = o->p[k].c[0] - o->p[j].c[0], x1 = o->p[k].c[1] - o->p[j].c[1], t0 = w[k] * (c * x0 - s * x1), t1 = w[k] * (s * x0 + c * x1);
+                double x0 = own->p[k].c[0] - own->p[j].c[0], x1 = own->p[k].c[1] - own->p[j].c[1], t0 = w[k] * (c * x0 - s * x1), t1 = w[k] * (s * x0 + c * x1);
                 D2 *bi = &b[pt[f * 3 + k]], *bj = &b[pt[f * 3 + j]];
                 // All four are read before any is written: a face may have one point twice.
                 D2 i2 = d2(bi->c[0] + t0, bi->c[1] + t1), j2 = d2(bj->c[0] - t0, bj->c[1] - t1);
@@ -666,10 +1019,11 @@ static void rigid(Owns own, Ids point, D2s at, int rounds, double side) {
             }
         }
         // Conjugate gradients from where the points are.
-        rows_times(&r, x, ap);
+        rows_times(&o->r, x, ap);
+        if (by) for (size_t i = 0; i < count; i++) if (by[i] > 0.) for (int k = 0; k < 2; k++) { b[i].c[k] += by[i] * diag[i] * pins->to.p[i].c[k]; ap[i].c[k] += by[i] * diag[i] * x[i].c[k]; }
         double rz[2] = {0., 0.};
         for (size_t i = 0; i < count; i++) {
-            double under = most(r.diag.p[i], 1e-30);
+            double under = most(diag[i], 1e-30);
             for (int k = 0; k < 2; k++) {
                 res[i].c[k] = b[i].c[k] - ap[i].c[k];
                 p[i].c[k] = z[i].c[k] = res[i].c[k] / under;
@@ -679,13 +1033,20 @@ static void rigid(Owns own, Ids point, D2s at, int rounds, double side) {
         double first[2] = {rz[0], rz[1]};
         memcpy(from, x, count * sizeof *x);
         for (int turn = 0; turn < 80; turn++) {
-            if (rz[0] <= first[0] * 1e-4 + 1e-24 && rz[1] <= first[1] * 1e-4 + 1e-24) break;
-            rows_times(&r, p, ap);
+            if (rz[0] <= first[0] * near_ + 1e-24 && rz[1] <= first[1] * near_ + 1e-24) break;
+            rows_times(&o->r, p, ap);
+            if (by) for (size_t i = 0; i < count; i++) if (by[i] > 0.) for (int k = 0; k < 2; k++) ap[i].c[k] += by[i] * diag[i] * p[i].c[k];
             double pap[2] = {0., 0.}, to[2] = {0., 0.}, a[2], g[2];
             for (size_t i = 0; i < count; i++) { pap[0] += p[i].c[0] * ap[i].c[0]; pap[1] += p[i].c[1] * ap[i].c[1]; }
             for (int k = 0; k < 2; k++) a[k] = pap[k] > 1e-30 ? rz[k] / pap[k] : 0.;
-            for (size_t i = 0; i < count; i++) {
-                double under = most(r.diag.p[i], 1e-30);
+            // With what one may leave to the next round, by numbers found beforehand: to the last bit it is not the same.
+            if (near_ > 1e-3) { for (size_t i = 0; i < count; i++) for (int k = 0; k < 2; k++) {
+                x[i].c[k] += a[k] * p[i].c[k];
+                res[i].c[k] -= a[k] * ap[i].c[k];
+                z[i].c[k] = res[i].c[k] * inv[i];
+                to[k] += res[i].c[k] * z[i].c[k];
+            } } else for (size_t i = 0; i < count; i++) {
+                double under = most(diag[i], 1e-30);
                 for (int k = 0; k < 2; k++) {
                     x[i].c[k] += a[k] * p[i].c[k];
                     res[i].c[k] -= a[k] * ap[i].c[k];
@@ -701,7 +1062,6 @@ static void rigid(Owns own, Ids point, D2s at, int rounds, double side) {
         for (size_t i = 0; i < count; i++) moved = most(moved, most(fabs(x[i].c[0] - from[i].c[0]), fabs(x[i].c[1] - from[i].c[1])));
         if (moved < side * 1e-3) break;
     }
-    mem_close(&mem);
 }
 
 /// How much a face is pulled one way or squeezed the other: 1 is not at all.
@@ -720,8 +1080,9 @@ static inline double left_of(D2 a, D2 b, D2 c, double hair) {
     return fabs(far) > hair ? far : 0.;
 }
 static inline int32_t cell_on(double x, int32_t last) { int64_t i = whole(x); return i < 0 ? 0 : i > last ? last : (int32_t)i; }
-/// Whether any two of these lines between points cross.
-static bool crosses(Edges rim, D2s at) {
+/// Whether any two of these lines between points cross, by more than `hair_`, and by the least there is where that is below 0: a line that
+/// goes over another just at its end does not count else. `who`: every two that do, up to 64 of them; else the first is enough.
+static bool crosses(Mem *mem, Edges rim, D2s at, double hair_, Edges *who) {
     if (rim.n < 4) return false;
     double lo[2] = {DBL_MAX, DBL_MAX}, hi[2] = {-DBL_MAX, -DBL_MAX}, along = 0.;
     for (size_t i = 0; i < rim.n; i++) {
@@ -730,7 +1091,7 @@ static bool crosses(Edges rim, D2s at) {
         along += hypot(a.c[0] - b.c[0], a.c[1] - b.c[1]);
     }
     double wide_ = most(hi[0] - lo[0], hi[1] - lo[1]);
-    double cell = most(most(along / (double)rim.n * 1.5, wide_ / 256.), 1e-9), hair = wide_ * 2e-5;
+    double cell = most(most(along / (double)rim.n * 1.5, wide_ / 256.), 1e-9), hair = hair_ < 0. ? 0. : most(wide_ * 2e-5, hair_);
     // No cell is so small that there are more than these.
     int32_t last[2] = {cell_on((hi[0] - lo[0]) / cell, 257), cell_on((hi[1] - lo[1]) / cell, 257)};
     Mem own;
@@ -738,7 +1099,7 @@ static bool crosses(Edges rim, D2s at) {
     Ids head = ids_of(&own, (size_t)(last[0] + 1) * (size_t)(last[1] + 1), NONE);
     LIST(Edge, Links);
     Links links = {0};                 // a line, and the one put in the cell before it
-    bool found = false;
+    bool found = false, any = false;
     for (uint32_t i = 0; i < rim.n && !found; i++) {
         Edge e = rim.p[i];
         D2 a = at.p[e.v[0]], b = at.p[e.v[1]];
@@ -751,20 +1112,26 @@ static bool crosses(Edges rim, D2s at) {
                 if (o.v[0] == e.v[0] || o.v[0] == e.v[1] || o.v[1] == e.v[0] || o.v[1] == e.v[1]) continue;
                 D2 c = at.p[o.v[0]], d = at.p[o.v[1]];
                 found = left_of(a, b, c, hair) * left_of(a, b, d, hair) < 0. && left_of(c, d, a, hair) * left_of(c, d, b, hair) < 0.;
+                any |= found;
+                if (found && who) { PUSH(mem, *who, (Edge){{i, links.p[j].v[0]}}); found = who->n >= 64; }
             }
             PUSH(&own, links, (Edge){{i, *h}});
             *h = (uint32_t)links.n - 1;
         }
     }
     mem_close(&own);
-    return found;
+    return any;
 }
 /// Whether a flat piece lies over itself: its rim crosses its own rim somewhere. The two sides of a cut lie on one another, and which is
-/// over which there is a matter of rounding: a crossing goes past the line by more than that.
-static bool laps(Mem *mem, const Piece *p, Ids point, D2s at) {
+/// over which there is a matter of rounding: a crossing goes past the line by more than that. `where`: two faces at each place, in the memory before it.
+static bool laps(Mem *mem, const Piece *p, Ids point, D2s at, double hair, Mem *where_mem, Edges *where) {
     Edges rim = {0};
-    for (uint32_t c = 0; c < p->twin.n; c++) if (p->twin.p[c] == NONE) PUSH(mem, rim, (Edge){{AT(point, c), AT(point, next(c))}});
-    return crosses(rim, at);
+    Ids of = {0};
+    Edges who = {0};
+    for (uint32_t c = 0; c < p->twin.n; c++) if (p->twin.p[c] == NONE) { PUSH(mem, rim, (Edge){{AT(point, c), AT(point, next(c))}}); PUSH(mem, of, c / 3); }
+    if (!crosses(mem, rim, at, hair, where ? &who : NULL)) return false;
+    for (size_t i = 0; i < who.n; i++) PUSH(where_mem, *where, (Edge){{AT(of, who.p[i].v[0]), AT(of, who.p[i].v[1])}});
+    return true;
 }
 static V2s corners_flat(Mem *mem, Ids point, D2s at) {
     V2s o = {0};
@@ -774,13 +1141,75 @@ static V2s corners_flat(Mem *mem, Ids point, D2s at) {
 }
 static inline double laid_twice(const D2 u[3]) { return (u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[2].c[0] - u[0].c[0]) * (u[1].c[1] - u[0].c[1]); }
 
+/// How many times the rim goes round a place.
+static int round_it(const Ids rim, const D2s at, D2 q) {
+    int n = 0;
+    for (size_t i = 0; i < rim.n; i++) {
+        const D2 a = at.p[rim.p[i]], b = at.p[rim.p[i + 1 < rim.n ? i + 1 : 0]];
+        if ((a.c[1] <= q.c[1]) == (b.c[1] <= q.c[1])) continue;
+        const double s = (b.c[0] - a.c[0]) * (q.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (q.c[0] - a.c[0]);
+        if (b.c[1] > a.c[1] ? s > 0. : s < 0.) n += b.c[1] > a.c[1] ? 1 : -1;
+    }
+    return n;
+}
+/// Where a piece lies a little over itself, as the two sides of a slit do, both sides are drawn out of each other, each by half, and the rest fitted
+/// to that. ENTANGLED: too far over itself to be drawn out. `look`: only looked at. `deep`: how far
+/// over itself it lay; no more than `hair` is let be.
+typedef enum { APART, DRAWN, ENTANGLED } Push;
+static Push pushed(Mem *mem, const Fit *fit, Ids rim, D2s at, double side, double hair, bool look, double *deep) {
+    *deep = 0.;
+    Edges lines = {0};
+    for (size_t i = 0; i < rim.n; i++) PUSH(mem, lines, (Edge){{rim.p[i], rim.p[i + 1 < rim.n ? i + 1 : 0]}});
+    if (!crosses(NULL, lines, at, -1., NULL)) return APART;
+    const double gap = side * 2e-3;
+    Pins pins = {0};
+    SIZED(mem, pins.by, at.n); SIZED(mem, pins.to, at.n);
+    FILL(pins.by, 0.); FILL(pins.to, d2(0., 0.));
+#define DRAW(v, dx, dy) do { const uint32_t v_ = (v); pins.by.p[v_] += 1.; pins.to.p[v_].c[0] += dx; pins.to.p[v_].c[1] += dy; } while (0)
+    size_t many = 0;
+    for (size_t i = 0; i < rim.n; i++) {
+        const uint32_t v = rim.p[i], u = rim.p[i ? i - 1 : rim.n - 1], w = rim.p[i + 1 < rim.n ? i + 1 : 0];
+        const D2 p = at.p[v], a = at.p[u], b = at.p[w];
+        // Out of the piece here: right of the way round.
+        double x = b.c[1] - a.c[1], y = a.c[0] - b.c[0], l = hypot(x, y);
+        if (l < 1e-12 * side) continue;
+        x /= l; y /= l;
+        if (round_it(rim, at, d2(p.c[0] + x * gap * .1, p.c[1] + y * gap * .1)) < 1) continue;
+        // Inside another part of it: out over the nearest of its rim that looks this way.
+        double near = DBL_MAX, to[2] = {0., 0.}, n[2] = {0., 0.};
+        size_t at_ = 0;
+        for (size_t j = 0; j < lines.n; j++) {
+            const Edge e = lines.p[j];
+            if (e.v[0] == v || e.v[1] == v) continue;
+            const D2 c = at.p[e.v[0]], d = at.p[e.v[1]];
+            const double ex = d.c[0] - c.c[0], ey = d.c[1] - c.c[1], el = hypot(ex, ey);
+            if (el < 1e-12 * side || (ey * x - ex * y) > .5 * el) continue;
+            const double k = within(((p.c[0] - c.c[0]) * ex + (p.c[1] - c.c[1]) * ey) / (el * el), 0., 1.), qx = c.c[0] + ex * k, qy = c.c[1] + ey * k;
+            const double far = hypot(p.c[0] - qx, p.c[1] - qy);
+            if (far < near) { near = far; to[0] = qx; to[1] = qy; n[0] = ey / el; n[1] = -ex / el; at_ = j; }
+        }
+        if (near > side * .06) { if (near < DBL_MAX) { *deep = near; return ENTANGLED; } continue; }
+        *deep = most(*deep, near);
+        const double hx = (to[0] - p.c[0] + n[0] * gap) / 2., hy = (to[1] - p.c[1] + n[1] * gap) / 2.;
+        DRAW(v, p.c[0] + hx, p.c[1] + hy);
+        for (int k = 0; k < 2; k++) { const uint32_t o = lines.p[at_].v[k]; DRAW(o, at.p[o].c[0] - hx, at.p[o].c[1] - hy); }
+        many++;
+    }
+#undef DRAW
+    if (!many || *deep < hair) return APART;
+    if (look) return DRAWN;
+    for (size_t i = 0; i < at.n; i++) if (pins.by.p[i] > 0.) { for (int k = 0; k < 2; k++) pins.to.p[i].c[k] /= pins.by.p[i]; pins.by.p[i] = 2.; }
+    rigid(fit, at, 2, 1e-2, side, &pins);
+    return DRAWN;
+}
+
 /// The most a piece may be stretched over all of it, and the share of it that may be by more than half.
 typedef struct { float all; double share; } Stretch;
-static const Stretch STRETCH = {1.09f, 0.03};
+static const Stretch STRETCH = {1.06f, 0.015}, SMALL = {1.09f, 0.03};
 
 /// Lays an opened piece flat: unfolded face by face from its middle, then made as rigid as possible. False when it folds over, laps
 /// itself or stretches too far. The flat piece is `p`'s own, no copy.
-static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, Flat *out) {
+static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, bool anew, Flat *out, Edges *where) {
     Mem own_mem, *own = &own_mem;
     mem_open(own);
     const Mesh *m = sh->m;
@@ -830,7 +1259,27 @@ static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, Flat *out
     }
     for (size_t i = 0; i < count; i++) if (!isfinite(at.p[i].c[0]) || !isfinite(at.p[i].c[1])) goto done;
     double side = sqrt(all);
-    rigid(flat, point, at, faces <= 2 ? 0 : 24, side);
+    double deep = 0.;
+    if (faces > 2) {
+        const Fit fit = fitted(own, flat, point, count);
+        Ids rim = {0};
+        if (anew) { const Rims r = rims_of(own, &p); if (r.from.n == 2) for (size_t i = 0; i < r.at.n; i++) PUSH(own, rim, point.p[r.at.p[i]]); }
+        if (rim.n > 2) {
+            D2s to = {0};
+            SIZED(own, to, count);
+            if (begun(&fit.r, flat, point, rim, to)) copy(at.p, to.p, count * sizeof *at.p);
+        }
+        // What will never do is told after a few rounds: the start is near to where it ends.
+        const bool new_ = rim.n > 2;
+        rigid(&fit, at, new_ ? 4 : 24, new_ ? 1e-2 : 1e-4, side, NULL);
+        double over = 0.;
+        if (new_) for (size_t f = 0; f < faces; f++) { const D2 u[3] = {at.p[point.p[f * 3]], at.p[point.p[f * 3 + 1]], at.p[point.p[f * 3 + 2]]}; if (laid_twice(u) < 0.) over += own_area(&flat.p[f]); }
+        if (new_ && over < all * 3e-3 && pushed(own, &fit, rim, at, side, sh->hair * .1, true, &deep) != ENTANGLED) {
+            rigid(&fit, at, 8, 1e-2, side, NULL);
+            for (int tries = 0; tries < 8 && pushed(own, &fit, rim, at, side, sh->hair * .1, false, &deep) == DRAWN; tries++) {}
+            if (deep > 0.) pushed(own, &fit, rim, at, side, sh->hair * .1, true, &deep);
+        }
+    }
     // ---- is it any good
     // Where it lies is free while it is fitted, and a piece may drift far off: brought back, or its places would have no digits left for
     // its own shape.
@@ -848,7 +1297,9 @@ static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, Flat *out
         bad += s > 1.6 ? area : 0.;
     }
     float stretch = (float)(sum / most(all, 1e-30));
-    if (stretch > upto.all || bad > all * upto.share || laps(own, &p, point, at)) goto done;
+    // One no wider than some sixty pixels loses more to the room round its halves.
+    if (anew && all < 4096. * 9. * sh->hair * sh->hair) upto = SMALL;
+    if (stretch > upto.all || bad > all * upto.share || (laps(own, &p, point, at, deep > sh->hair ? -1. : sh->hair, mem, where) || deep > sh->hair)) goto done;
     *out = (Flat){p, corners_flat(mem, point, at), stretch, (float)all};
     good = true;
 done:
@@ -968,6 +1419,7 @@ static bool spread_flat(Mem *mem, const Sheeted *sh, Piece p, Flat *out) {
         }
     }
     D2s at = {0}, next_ = {0};
+    const Fit fit = fitted(own, flat, point, count);
     SIZED(own, at, count);
     SIZED(own, next_, count);
     for (size_t i = 0; i < count; i++) at.p[i] = d2(axis[0].p[i], axis[1].p[i]);
@@ -982,7 +1434,7 @@ static bool spread_flat(Mem *mem, const Sheeted *sh, Piece p, Flat *out) {
     }
     for (int round = 0; round < 160; round++) {
         copy(next_.p, at.p, count * sizeof *at.p);
-        rigid(flat, point, next_, 1, 0.);
+        rigid(&fit, next_, 1, 1e-4, 0., NULL);
         // How far along before the first of them has no area: it goes with the square of the step.
         double step = DBL_MAX;
         for (size_t i = 0; i < real.n; i++) {
@@ -1006,7 +1458,7 @@ static bool spread_flat(Mem *mem, const Sheeted *sh, Piece p, Flat *out) {
         if (far_ < r * 1e-3) break;
     }
 #undef THREE
-    if (laps(own, &p, point, at)) goto done;
+    if (laps(own, &p, point, at, sh->hair, NULL, NULL)) goto done;
     *out = (Flat){p, corners_flat(mem, point, at), 1.f, (float)all};
     good = true;
 done:
@@ -1046,7 +1498,7 @@ bool uv_folds(Mem *mem, Tris faces, V2s flat) {
         sort_numbers(once.p, once.n);
         Edges rim = {0};
         for (size_t i = 0; i < once.n; i++) PUSH(&own, rim, (Edge){{(uint32_t)(once.p[i] >> 32), (uint32_t)once.p[i]}});
-        over = crosses(rim, at);
+        over = crosses(NULL, rim, at, 0., NULL);
     }
     mem_close(&own);
     return over;
@@ -1060,10 +1512,10 @@ bool uv_flattened(Mem *mem, V3s at, Tris faces, V2s like, V2s *out) {
     SIZED(&own, on, faces.n);
     memset(on.p, 1, faces.n);
     Sheeted sh = sheeted(&m, on);
-    Piece p = piece_new(&own, each_own(&own, faces.n), twins_of(&own, &sh, on, 1));
+    Piece p = piece_new(&own, each_own(&own, faces.n), twins_of(&own, &sh, on, 1, NULL));
     Flat laid;
     // Beaten hollow it is stretched more than what is cut to lie flat, and an ornament forgives it.
-    bool good = faces.n && (unroll(&own, &sh, p, (Stretch){1.4f, 0.4}, &laid) || spread_flat(&own, &sh, p, &laid));
+    bool good = faces.n && (unroll(&own, &sh, p, (Stretch){1.4f, 0.4}, false, &laid, NULL) || spread_flat(&own, &sh, p, &laid));
     if (good) {
         *out = (V2s){0};
         SIZED(mem, *out, like.n);
@@ -1109,13 +1561,65 @@ bool uv_flattened(Mem *mem, V3s at, Tris faces, V2s like, V2s *out) {
 /// Faces to be unrolled, and what came of it: a flat piece, or parts to be tried each by itself. `round`: how round it was let grow.
 typedef struct { Ids faces; double round; bool done; Flat flat; Lists parts; } Settle;
 LIST(Settle, Settles);
-typedef struct { const Sheeted *sh; Ids twin; Settles of; Mem *mem; } Settling;
-static void settle_one(Mem *mem, const Sheeted *sh, Ids twin, Settle *s) {
+typedef struct { const Sheeted *sh; Ids twin, cost; Settles of; Mem *mem; } Settling;
+/// The seams between the parts of a piece drawn straight.
+static void parts_straight(Mem *mem, Ids cost, const Piece *p, Lists *parts) {
+    Mem own;
+    mem_open(&own);
+    const size_t n = p->faces.n;
+    Ids label = ids_of(&own, n, NONE), all = each_own(&own, n), here = {0}, table = ids_of(&own, p->faces.p[n - 1] - p->faces.p[0] + 1, NONE);
+    for (uint32_t i = 0; i < n; i++) AT(table, p->faces.p[i] - p->faces.p[0]) = i;
+    for (uint32_t k = 0; k < parts->n; k++) for (size_t i = 0; i < parts->p[k].n; i++) AT(label, AT(table, parts->p[k].p[i] - p->faces.p[0])) = k;
+    SIZED(&own, here, n * 3);
+    for (size_t c = 0; c < n * 3; c++) here.p[c] = AT(cost, (size_t)p->faces.p[c / 3] * 3 + c % 3);
+    straighten(p->twin, here, label, all, 2);
+    *parts = labelled(mem, p->twin, label, all);
+    for (size_t k = 0; k < parts->n; k++) for (size_t i = 0; i < parts->p[k].n; i++) parts->p[k].p[i] = p->faces.p[parts->p[k].p[i]];
+    mem_close(&own);
+}
+/// What of a piece lies over one another cut from each other where that costs least, one after another; each place keeps an eighth of the part round it.
+static void apart(Mem *mem, Ids cost, const Piece *p, Edges where, Lists *parts) {
+    const size_t n = p->faces.n;
+    Mem own;
+    mem_open(&own);
+    Ids here = {0}, label = ids_of(&own, n, 0), all = each_own(&own, n);
+    SIZED(&own, here, n * 3);
+    for (size_t c = 0; c < n * 3; c++) here.p[c] = AT(cost, (size_t)p->faces.p[c / 3] * 3 + c % 3);
+    Straight w = {.twin = p->twin, .cost = here, .ring = ids_of(&own, n, NONE), .level = ids_of(&own, n, NONE), .left = ids_of(&own, n * 3, 0), .at = ids_of(&own, n, 0), .m = &own};
+    const uint32_t name[2] = {SOURCE, SINK};
+    uint32_t many = 1;
+    for (size_t at = 0; at < where.n && many < 12; at++) {
+        const uint32_t *two = where.p[at].v, of = AT(label, two[0]);
+        if (two[0] == two[1] || AT(label, two[1]) != of) continue;
+        w.faces.n = 0;
+        for (uint32_t i = 0; i < n; i++) if (label.p[i] == of) { PUSH(&own, w.faces, i); w.ring.p[i] = 0; w.level.p[i] = NONE; }
+        const size_t each = w.faces.n / 8;
+        if (each) {
+            Ids line[2] = {{0}, {0}};
+            for (int k = 0; k < 2; k++) { w.ring.p[two[k]] = name[k]; PUSH(&own, line[k], two[k]); }
+            for (size_t i = 0; i < each; i++) for (int k = 0; k < 2; k++) if (i < line[k].n && line[k].n < each) for (uint32_t c = line[k].p[i] * 3; c < line[k].p[i] * 3 + 3; c++) {
+                const uint32_t t = p->twin.p[c];
+                if (t != NONE && !w.ring.p[t / 3]) { w.ring.p[t / 3] = name[k]; PUSH(&own, line[k], t / 3); }
+            }
+            straight_flow(&w);
+            for (size_t i = 0; i < w.faces.n; i++) if (w.level.p[w.faces.p[i]] == NONE) label.p[w.faces.p[i]] = many;
+            many++;
+        }
+        for (size_t i = 0; i < w.faces.n; i++) w.ring.p[w.faces.p[i]] = NONE;
+    }
+    if (many > 1) *parts = labelled(mem, p->twin, label, all);
+    for (size_t k = 0; k < parts->n; k++) for (size_t i = 0; i < parts->p[k].n; i++) parts->p[k].p[i] = p->faces.p[parts->p[k].p[i]];
+    mem_close(&own);
+}
+static void settle_one(Mem *mem, const Sheeted *sh, Ids twin, Ids cost, Settle *s) {
     Mem own;
     mem_open(&own);
     s->done = true;
     Piece piece = piece_new(&own, s->faces, twin), open = piece_copy(mem, &piece);
-    if (opened(sh, &open) && unroll(mem, sh, open, STRETCH, &s->flat)) { mem_close(&own); return; }
+    Edges where = {0};
+    const bool sheet = opened(sh, &open);
+    if (sheet) zipped(sh, &open);
+    if (sheet && unroll(mem, sh, open, STRETCH, true, &s->flat, &where)) { mem_close(&own); return; }
     if (s->faces.n == 1) {
         // A face with no area at all: nothing to see of it, so any place does.
         s->flat = (Flat){.piece = piece_copy(mem, &piece), .stretch = 1.f, .area = 0.f};
@@ -1127,26 +1631,28 @@ static void settle_one(Mem *mem, const Sheeted *sh, Ids twin, Settle *s) {
     s->done = false;
     s->round /= 4.;
     // A box is cut at its edges; a bent handle, with no side to speak of, across.
-    if (s->round > 1e-5 && sided(sh, &piece)) s->parts = grow(mem, sh, &piece, s->round);
+    if (where.n) apart(mem, cost, &piece, where, &s->parts);
+    if (s->parts.n < 2 && s->round > 1e-5 && sided(sh, &piece)) s->parts = grow(mem, sh, &piece, s->round);
     if (s->parts.n < 2) {
         s->parts.n = 0;
         Ids half[2];
         halves(mem, sh, s->faces, twin, half);
         for (int k = 0; k < 2; k++) if (half[k].n) PUSH(mem, s->parts, half[k]);
     }
+    parts_straight(mem, cost, &piece, &s->parts);
     mem_close(&own);
 }
 static void settle_some(void *of, size_t from, size_t to) {
     Settling *w = of;
-    for (size_t i = from; i < to; i++) if (!w->of.p[i].done) settle_one(w->mem, w->sh, w->twin, &w->of.p[i]);
+    for (size_t i = from; i < to; i++) if (!w->of.p[i].done) settle_one(w->mem, w->sh, w->twin, w->cost, &w->of.p[i]);
 }
 /// Unrolls pieces; one that will not is cut where it turns, or where it does not turn, in halves, until each part will. All that are
 /// left are tried at once, over and over, and parts take the place of what they were cut from.
-static void settle(Mem *mem, const Sheeted *sh, Ids twin, Settles of, unsigned threads, Flats *out) {
+static void settle(Mem *mem, const Sheeted *sh, Ids twin, Ids cost, Settles of, unsigned threads, Flats *out) {
     Mem own;
     mem_open(&own);
     for (bool more = of.n > 0; more;) {
-        Settling w = {sh, twin, of, mem};
+        Settling w = {sh, twin, cost, of, mem};
         share(of.n, 1, threads, settle_some, &w);
         Settles left = {0};
         more = false;
@@ -1173,7 +1679,9 @@ static void match_some(void *of, size_t from, size_t to) {
         SIZED(w->mem, faces, a.n + b.n);
         for (size_t x = 0, y = 0, n = 0; n < faces.n; n++) faces.p[n] = y >= b.n || (x < a.n && a.p[x] < b.p[y]) ? a.p[x++] : b.p[y++];
         Piece p = piece_new(w->mem, faces, w->twin);
-        t->good = opened(w->sh, &p) && unroll(w->mem, w->sh, p, STRETCH, &t->flat);
+        t->good = opened(w->sh, &p);
+        if (t->good) zipped(w->sh, &p);
+        t->good = t->good && unroll(w->mem, w->sh, p, STRETCH, true, &t->flat, NULL);
     }
 }
 /// Neighbours tried as one, the longest shared edge for its size first, as long as any will.
@@ -1455,6 +1963,57 @@ static float worst_of(const Mesh *m, Flags on, V2s flat) {
     return worst;
 }
 
+/// A flat piece cut across the middle third of its longer side, where that costs least: its parts lie as they lay.
+static void shorter(Mem *mem, const Sheeted *sh, Ids cost, const Flat *f, V2 turn, Flats *out) {
+    Mem own;
+    mem_open(&own);
+    const Piece *p = &f->piece;
+    const size_t n = p->faces.n;
+    Ids here = {0};
+    SIZED(&own, here, n * 3);
+    for (size_t c = 0; c < n * 3; c++) here.p[c] = AT(cost, (size_t)p->faces.p[c / 3] * 3 + c % 3);
+    float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
+#define ALONG(p_, k_) ((k_) ? (p_).c[0] * turn.c[1] + (p_).c[1] * turn.c[0] : (p_).c[0] * turn.c[0] - (p_).c[1] * turn.c[1])
+    for (size_t c = 0; c < n * 3; c++) for (int k = 0; k < 2; k++) { const float x = ALONG(f->at.p[c], k); lo[k] = leastf(lo[k], x); hi[k] = mostf(hi[k], x); }
+    const int k = hi[1] - lo[1] > hi[0] - lo[0];
+    const float wide_ = hi[k] - lo[k];
+    Straight w = {.twin = p->twin, .cost = here, .ring = ids_of(&own, n, 0), .level = ids_of(&own, n, NONE), .left = ids_of(&own, n * 3, 0), .at = ids_of(&own, n, 0), .faces = each_own(&own, n), .m = &own};
+    size_t ends[2] = {0, 0};
+    for (size_t i = 0; i < n; i++) {
+        const float x = (ALONG(f->at.p[i * 3], k) + ALONG(f->at.p[i * 3 + 1], k) + ALONG(f->at.p[i * 3 + 2], k)) / 3.f - lo[k];
+        if (x < wide_ * .35f) { w.ring.p[i] = SOURCE; ends[0]++; } else if (x > wide_ * .65f) { w.ring.p[i] = SINK; ends[1]++; }
+    }
+#undef ALONG
+    Lists parts = {0};
+    if (ends[0] && ends[1]) {
+        straight_flow(&w);
+        for (size_t i = 0; i < n; i++) w.level.p[i] = w.level.p[i] != NONE;
+        parts = labelled(&own, p->twin, w.level, w.faces);
+    }
+    if (parts.n < 2) PUSH(mem, *out, *f);
+    else for (size_t i = 0; i < parts.n; i++) {
+        const Ids in = parts.p[i];
+        Flat o = {.stretch = f->stretch, .area = -0.f};
+        Ids table = ids_of(&own, n, NONE);
+        SIZED(mem, o.piece.faces, in.n);
+        SIZED(mem, o.piece.twin, in.n * 3);
+        SIZED(mem, o.at, in.n * 3);
+        for (size_t j = 0; j < in.n; j++) table.p[in.p[j]] = (uint32_t)j;
+        for (size_t j = 0; j < in.n; j++) {
+            const uint32_t g = in.p[j];
+            o.piece.faces.p[j] = p->faces.p[g];
+            o.area += area_of(sh->m, p->faces.p[g]);
+            for (size_t c = 0; c < 3; c++) {
+                const uint32_t t = p->twin.p[g * 3 + c];
+                o.piece.twin.p[j * 3 + c] = t == NONE || table.p[t / 3] == NONE ? NONE : table.p[t / 3] * 3 + t % 3;
+                o.at.p[j * 3 + c] = f->at.p[g * 3 + c];
+            }
+        }
+        PUSH(mem, *out, o);
+    }
+    mem_close(&own);
+}
+
 typedef struct { const Sheeted *sh; Flats flats; Floats times; Shapes shapes; Mem *mem; } Standing;
 static void stand_some(void *of, size_t from, size_t to) {
     Standing *w = of;
@@ -1487,7 +2046,8 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
     Mem own;
     mem_open(&own);
     Sheeted sh = sheeted(m, on);
-    Ids twin = twins_of(&own, &sh, on, threads);
+    sh.crease = ids_of(&own, m->corners.n, NONE);
+    Ids twin = twins_of(&own, &sh, on, threads, &sh.crease);
     Flags taken = {0};
     SIZED(&own, taken, sh.faces);
     FILL(taken, 0);
@@ -1495,41 +2055,54 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
     known(&own, &sh, on, twin, taken, &laid);
     Ids left = {0};
     for (uint32_t f = 0; f < sh.faces; f++) if (on.p[f] && !taken.p[f]) PUSH(&own, left, f);
+    double whole_area = 0.;
+    for (uint32_t f = 0; f < sh.faces; f++) if (on.p[f]) whole_area += (double)area_of(m, f);
+    // How wide a pixel will be, about: two thirds of the picture are on the model.
+    const double across = sqrt(whole_area / .65);
+    sh.hair = across / 2048. / 3.;
+    crumbs(&sh, on, twin, across / (double)(ask.fine ? ask.fine : ask.size));
     Piece all = piece_new(&own, left, twin);
     Lists grown = grow(&own, &sh, &all, ROUND);
+    const Ids cost = seams_cost(&own, &sh, twin);
+    Ids label = ids_of(&own, sh.faces, NONE);
+    for (uint32_t i = 0; i < grown.n; i++) for (size_t f = 0; f < grown.p[i].n; f++) label.p[grown.p[i].p[f]] = i;
+    straighten(twin, cost, label, left, 2);
+    grown = labelled(&own, twin, label, left);
     Settles todo = {0};
     for (size_t i = 0; i < grown.n; i++) PUSH(&own, todo, (Settle){.faces = grown.p[i], .round = ROUND});
-    settle(&own, &sh, twin, todo, threads, &flats);
+    settle(&own, &sh, twin, cost, todo, threads, &flats);
     join(&own, &sh, twin, &flats, threads);
     for (size_t i = 0; i < laid.n; i++) PUSH(&own, flats, laid.p[i]);
     Standing w = {.sh = &sh, .mem = &own};
-    PackedUp packed;
-    for (int tries = 0;; tries++) {
-        w.flats = flats;
+    PackedUp packed = {0};
+    Flats best = {0};
+    // Long pieces leave much of a square empty: shorter ones fill it. As long as it gains, the longest are cut across where that costs least.
+    for (int tries = 0, in_vain = 0; tries < 8; tries++) {
+        w.flats = (Flats){0};
+        SIZED(&own, w.flats, flats.n);
+        for (size_t i = 0; i < flats.n; i++) { w.flats.p[i] = flats.p[i]; w.flats.p[i].at = (V2s){0}; SIZED(&own, w.flats.p[i].at, flats.p[i].at.n); copy(w.flats.p[i].at.p, flats.p[i].at.p, flats.p[i].at.n * sizeof *flats.p[i].at.p); }
+        w.times = (Floats){0}; w.shapes = (Shapes){0};
         SIZED(&own, w.times, flats.n);
         SIZED(&own, w.shapes, flats.n);
         for (size_t i = 0; i < flats.n; i++) w.times.p[i] = finer(&sh, &flats.p[i], dense);
         share(flats.n, 16, threads, stand_some, &w);
-        packed = uv_packed(&own, w.shapes, ask.size, ask.margin, threads);
-        // One long piece in a square leaves most of it empty: shorter ones fill it.
+        const PackedUp now = uv_packed(&own, w.shapes, ask.size, ask.margin, tries ? packed.scale * 1.02f : 0.f, threads);
+        if (!tries || now.scale >= packed.scale * 1.02f) { packed = now; best = w.flats; in_vain = 0; }
+        else if (++in_vain == 2) break;
         float longest = 0.f;
         for (size_t i = 0; i < flats.n; i++) longest = mostf(longest, uv_long(&w.shapes.p[i]));
-        if (tries == 4 || packed.fill > 0.5f || longest * packed.scale < 0.8f) break;
+        if (now.fill > .7f || longest * packed.scale < .4f) break;
         Flats more = {0};
         for (size_t i = 0; i < flats.n; i++) {
-            Flat *f = &flats.p[i];
-            if (uv_long(&w.shapes.p[i]) < longest * 0.7f || f->piece.faces.n < 2 || taken.p[f->piece.faces.p[0]]) { PUSH(&own, more, *f); continue; }
-            Ids half[2];
-            halves(&own, &sh, f->piece.faces, twin, half);
-            Settles two = {0};
-            for (int k = 0; k < 2; k++) if (half[k].n) PUSH(&own, two, (Settle){.faces = half[k], .round = ROUND});
-            settle(&own, &sh, twin, two, threads, &more);
+            const Flat *f = &flats.p[i];
+            if (uv_long(&w.shapes.p[i]) < longest * .85f || f->piece.faces.n < 2 || taken.p[f->piece.faces.p[0]]) PUSH(&own, more, *f);
+            else shorter(&own, &sh, cost, f, w.shapes.p[i].turn, &more);
         }
         // None to be made shorter: it would be put as it was.
-        bool same = more.n == flats.n;
+        if (more.n == flats.n) break;
         flats = more;
-        if (same) break;
     }
+    flats = best;
     Layout out = {.piece = ids_of(mem, sh.faces, NONE)};
     SIZED(mem, out.uv, m->corners.n);
     SIZED(mem, out.flat, m->corners.n);
@@ -1565,7 +2138,7 @@ bool uv_kept(Mem *mem, const Mesh *m, Flags on, uint32_t size, unsigned threads,
     const V2 *uv = layer_of(m, "uv", OF_V2, BY_CORNER);
     if (!uv) return file_wrong(w, "it has no UVs to keep");
     for (size_t c = 0; c < m->corners.n; c++) if (on.p[c / 3]) for (int k = 0; k < 2; k++) if (!(uv[c].c[k] >= -1e-4f && uv[c].c[k] <= 1.0001f))
-        return file_wrong(w, "its UVs go outside the picture (%.2f, %.2f), so they cannot be painted on: leave uv out for new ones", (double)uv[c].c[0], (double)uv[c].c[1]);
+        return file_wrong(w, "its UVs go outside the picture (%.2f, %.2f), so they cannot be painted on: leave texture(uv=) out for new ones, or a.add(.., uv=\"wrap\") for a part's own", (double)uv[c].c[0], (double)uv[c].c[1]);
     Mem own;
     mem_open(&own);
     // Pieces are where the UVs run on over an edge.

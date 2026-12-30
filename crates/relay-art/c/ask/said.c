@@ -101,7 +101,11 @@ Doc *said_told(Mem *m, const DrawSaid *s, const Ask *ask) {
         } else if (blown > 4.) FIND("%s%% of the subject is burnt out to white: exposure -0.5, or a lower light power", plain(m, blown, false));
         float bright = s->bright / s->seen;
         if (!s->alone && bright < .16f && dark_ <= 50. && !dark) FIND("it is dark (brightness %.2f of 1): exposure +0.7, unless it is made of dark things", (double)bright);
-        if (!s->alone && dark_ > 50. && !dark) FIND("%s%% of the subject is black: exposure +0.7, or a light nearer the camera", plain(m, dark_, false));
+        if (!s->alone && dark_ > 50. && !dark) {
+            // Black from edge to edge is the inside of it more often than the night.
+            if (dark_ > 99. && coverage > 99.) FIND("all of the picture is black: the camera may stand inside the subject; leave out camera from and to, and it is fitted");
+            else FIND("%s%% of the subject is black: exposure +0.7, or a light nearer the camera", plain(m, dark_, false));
+        }
     }
     if (ask->floor.kind == FLOOR_SHADOW && *shade && ask->back == BACK_CLEAR)
         FIND("the shadow runs out of the picture at the %s: seen only where this is laid over something else, and then: a light from higher up, a smaller camera fill, or a floor of its own (floor={\"shadow\": 0.8, \"mat\": \"#3b2a1c\"})", shade);

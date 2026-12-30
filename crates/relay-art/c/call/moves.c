@@ -82,7 +82,7 @@ Val call_act_crouch(CALL_ARGS) {
 static const char *const KINDS[] = {"hands", "sword", "shield", "two_handed", "rifle", "pistol", "bow"};
 typedef enum { M_HANDS, M_SWORD, M_SHIELD, M_BOTH, M_RIFLE, M_PISTOL, M_BOW } MoveKind;
 static const char *const GROUPS[] = {"go", "turn", "crouch", "jump", "climb", "swim", "hurt", "dead", "dodge", "fight"};
-typedef struct { CallMoves w; const RFigureRecipe *f; MoveKind kind; bool first; RTexts only; RMoves all; double low; const char *group; Text idle; } Moves;
+typedef struct { CallMoves w; const RFigureRecipe *f; MoveKind kind; bool first; RTexts only, named; RMoves all; double low; const char *group; Text idle; } Moves;
 
 /// What it holds is told by what hangs there and by which hands are closed on it.
 static MoveKind kind_held(const RFigureRecipe *f) {
@@ -102,7 +102,8 @@ static MoveKind kind_held(const RFigureRecipe *f) {
 static bool is_gun(const Moves *v) { return v->kind == M_RIFLE || v->kind == M_PISTOL; }
 static bool asked(Moves *v, const char *group) {
     v->group = group;
-    bool on = !v->only.n;
+    // Of clips asked for by their names all are made, and those that are not wanted left out: fewer().
+    bool on = !v->only.n || v->named.n;
     for (size_t i = 0; i < v->only.n; i++) on |= recipe_is(v->only.p[i], group);
     return on;
 }
@@ -225,7 +226,7 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
     }
     #define ROAMS(...) roams(v, (RRoam){__VA_ARGS__})
     // What it holds is on its back or put away while it climbs or swims, and a game plays the set for bare hands: with a weapon only when asked for.
-    const bool bare = v->kind == M_HANDS || v->only.n;
+    const bool bare = v->kind == M_HANDS || v->only.n || v->named.n;
     if (bare && asked(v, "climb")) {
         #define UP_DOWN(name, says) PUT(name, true, THUS(0), ROAMS(.how = ROAM_HOW_LADDER, .count = 10, .way = T(says), .travel = w->root))
         UP_DOWN("Ladder_Up", "up"); UP_DOWN("Ladder_Down", "down");
@@ -357,6 +358,57 @@ static void own_eyes(Moves *v) {
     PUT("Equip", false, THUS(.from = ""), hands(v, "equip", "ready", o));
     PUT("Holster", false, THUS(.to = ""), hands(v, "holster", "ready", o));
 }
+/// Leaves only the clips asked for, by a group or by name, and what they come from, lead to and stand as. `spaces`: how many spaces there were before.
+static void fewer(Moves *v, RFigureRecipe *f, size_t spaces) {
+    Star *s = v->w.s; const size_t n = v->all.n;
+    if (BAD) return;
+    Mem own; mem_open(&own);
+    Flags keep = {0};
+    if (v->w.clips.n != n) give_up("a set of moves with a clip that is none of them");
+    const char **there = star_room(s, (n + COUNT(GROUPS)) * sizeof *there);
+    for (size_t i = 0; i < n; i++) {
+        bool on = false;
+        there[i] = call_say(s, "%.*s", TX(v->all.p[i].clip));
+        for (size_t k = 0; k < v->only.n; k++) on |= recipe_alike(v->all.p[i].group, v->only.p[k]);
+        PUSH(&own, keep, on);
+    }
+    for (size_t i = 0; i < COUNT(GROUPS); i++) there[n + i] = GROUPS[i];
+    for (size_t k = 0; k < v->named.n; k++) {
+        const Text with = call_set_name(&v->w, call_say(s, "%.*s", TX(v->named.p[k]))); bool is = false;
+        for (size_t i = 0; i < n; i++) if (recipe_alike(v->all.p[i].clip, v->named.p[k]) || recipe_alike(v->all.p[i].clip, with)) keep.p[i] = is = true;
+        if (is) continue;
+        const char *near = star_nearest(s, v->named.p[k], there, n + COUNT(GROUPS));
+        if (near) star_fail(s, "moves() `only`: this set has no clip %q; did you mean %q?", v->named.p[k], recipe_words(near));
+        else star_fail(s, "moves() `only` is groups (%t) or clips of the set, not %q", call_listed(s, GROUPS, COUNT(GROUPS)), v->named.p[k]);
+        mem_close(&own);
+        return;
+    }
+    // Whom one that stays names stays too, whichever of its acts says it.
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t i = 0; i < n; i++) {
+            if (!keep.p[i]) continue;
+            const Text said_ = recipe_debug(&own, recipe_way_RClipRecipe(), &AT(v->w.clips, i));
+            for (size_t k = 0; k < n; k++) {
+                const Text c = v->all.p[k].clip; const char *q = call_say(s, "\"%.*s\"", TX(c));
+                if (keep.p[k] || !(recipe_alike(v->all.p[i].from, c) || recipe_alike(v->all.p[i].to, c) || memmem(said_.p, said_.n, q, strlen(q)))) continue;
+                keep.p[k] = more = true;
+            }
+        }
+    }
+    size_t to = 0;
+    for (size_t i = 0; i < n; i++) if (keep.p[i]) { v->w.clips.p[to] = v->w.clips.p[i]; v->all.p[to++] = v->all.p[i]; }
+    v->w.clips.n = v->all.n = to;
+    // A space some of whose clips are gone is none.
+    to = spaces;
+    for (size_t i = spaces; i < f->blend.n; i++) {
+        bool whole = true;
+        for (size_t k = 0; k < f->blend.p[i].b.n; k++) { bool is = false; for (size_t c = 0; c < v->all.n; c++) is |= recipe_alike(v->all.p[c].clip, f->blend.p[i].b.p[k].clip); whole &= is; }
+        if (whole) f->blend.p[to++] = f->blend.p[i];
+    }
+    f->blend.n = to;
+    mem_close(&own);
+}
 static double faster(Bound *b, const char *n, double d) { Star *s = b->s; Val v = got(b, n); return given(v) && v.kind == V_NONE ? 0. : call_over_none(s, real(b, n, d), call_say(s, "moves() `%s`", n)); }
 Val call_moves(CALL_ARGS) {
     UNUSED_;
@@ -366,7 +418,10 @@ Val call_moves(CALL_ARGS) {
     static const char *const STANCE[] = {NULL, "sword", "shield", "two_handed", "rifle", "pistol", "bow"};
     Moves m = {.w = {.s = s, .span = here(s)}, .f = f, .kind = kind_held(f), .first = flag(&b, "first", alone(f)), .low = real(&b, "crouch", 0.32)}, *v = &m;
     if (has(&b, "kind")) { const Text kind = text(&b, "kind", ""); if (BAD || !WORD(kind, KINDS, "moves() `kind`")) return WRONG_; for (size_t i = 0; i < COUNT(KINDS); i++) if (recipe_is(kind, KINDS[i])) m.kind = (MoveKind)i; }
-    if (has(&b, "only")) { m.only = call_names(&b, "only"); for (size_t i = 0; i < m.only.n && !BAD; i++) WORD(m.only.p[i], GROUPS, "moves() `only`"); }
+    if (has(&b, "only")) {
+        const RTexts all = call_names(&b, "only");
+        for (size_t i = 0; i < all.n && !BAD; i++) { bool group = false; for (size_t k = 0; k < COUNT(GROUPS); k++) group |= recipe_is(all.p[i], GROUPS[k]); if (group) ADD(m.only, all.p[i]); else ADD(m.named, all.p[i]); }
+    }
     m.w.how = call_manner(&b); m.w.name = text(&b, "name", ""); m.w.root = flag(&b, "root", false); m.w.seed = count(&b, "seed", 1, 0);
     m.w.walk = call_over_none(s, real(&b, "walk", 1.4), "moves() `walk`");
     const double jog = faster(&b, "jog", 3.), run = faster(&b, "run", 4.5);
@@ -376,7 +431,9 @@ Val call_moves(CALL_ARGS) {
     if (is_gun(v) && !gun_of(f)) STOP("moves(kind=%q) is for hands that have a gun: forge.hold(f, forge.gun(%q)) first", recipe_words(KINDS[m.kind]), recipe_words(KINDS[m.kind]));
     if (!m.w.how.stance.is && STANCE[m.kind] && !m.first) m.w.how.stance = (RTextOpt){true, recipe_words(STANCE[m.kind])};
     m.idle = call_set_name(&m.w, "Idle");
+    const size_t spaces = f->blend.n;
     if (m.first) own_eyes(v); else seen_whole(v, f, jog, run);
+    if (m.named.n) fewer(v, f, spaces);
     if (BAD || !call_set_given(&m.w, f)) return WRONG_;
     ADD(f->sets, ((RMoveSet){m.w.name, recipe_words(KINDS[m.kind]), m.first, m.all}));
     return self;

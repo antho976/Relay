@@ -161,6 +161,35 @@ static V3 middle_of(const Mesh *w, size_t face) {
     for (int k = 0; k < 3; k++) { float sum = -0.f; for (uint32_t c = from; c < to; c++) sum += AT(w->at, AT(w->corners, c)).c[k]; p.c[k] = sum / (float)(to - from); }
     return p;
 }
+/// A corner between two faces: its ends, which way it runs, how far it turns, and what of it is seen.
+typedef struct { uint32_t ends[2], face; V3 way; float turn, l, by; bool seen; } Corner;
+LIST(Corner, Corners);
+/// Whether each corner is one step of a line that goes round the body in small bends, as a rim's or a hoop's does: the body is round enough there, and
+/// its profile has the corner. The corners of a round of few sides go on straight, or bend as much as they turn, or end in the small ones of a bevel. `points`: how many the mesh has.
+static Flags rings_of(Mem *m, const Corners *all, size_t points) {
+    enum { LOOKS = 64 };
+    Flags is = {0};
+    Ids first = {0}, next = {0};
+    SIZED(m, is, all->n); SIZED(m, first, points); SIZED(m, next, all->n * 2);
+    FILL(first, NONE);
+    for (size_t i = 0; i < next.n; i++) { uint32_t *of = &AT(first, AT(*all, i / 2).ends[i % 2]); next.p[i] = *of; *of = (uint32_t)i; }
+    for (size_t i = 0; i < all->n; i++) {
+        const Corner *a = &all->p[i];
+        int goes_on = 0;
+        for (int k = 0; k < 2 && a->seen; k++) {
+            uint32_t j = AT(first, a->ends[k]);
+            bool on = false;
+            for (int looks = 0; j != NONE && looks < LOOKS && !on; looks++, j = AT(next, j)) {
+                const Corner *b = &AT(*all, j / 2);
+                const float bend = acosf(withinf(fabsf(dot(a->way, b->way)), 0.f, 1.f));
+                on = b != a && bend > .02f && bend < leastf(.45f, a->turn * .7f) && b->turn > a->turn * .5f && b->turn < a->turn * 2.f && b->l > a->l * .2f && b->l < a->l * 5.f;
+            }
+            goes_on += on;
+        }
+        is.p[i] = goes_on == 2;
+    }
+    return is;
+}
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched. `pixel`: how large one of its pictures is on it,
 /// metres; 0 where it has none.
 static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags *own_, const Flags *clay, float pixel, unsigned threads) {
@@ -187,8 +216,9 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
     const Data *part = layer_of(&w, "part", OF_U32);
     // An edge the light runs over as if it were round, whose corner stands out by more than half a millimetre: at arm's length that is most of a
     // pixel. What has finer pictures is made to be seen from nearer, where a pixel of them is one of the screen's.
-    float shows = pixel > 0.f ? withinf(pixel * 0.6f, 1.2e-4f, 5e-4f) : 5e-4f, long_ = 0.f, worst = 0.f, most_ = 0.f, rough = 0.f, off = 0.f;
-    size_t at = SIZE_MAX, there = SIZE_MAX;
+    float shows = pixel > 0.f ? withinf(pixel * 0.6f, 1.2e-4f, 5e-4f) : 5e-4f, rough = 0.f, off = 0.f;
+    size_t there = SIZE_MAX;
+    Corners corners = {0};
     for (size_t i = 0; i < e.ends.n; i++) {
         uint32_t two[2];
         if (!edge_twins(&e, i, two)) continue;
@@ -199,15 +229,29 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
         const uint32_t d = AT(e.corners, AT(e.start, i) + 1), d1 = AT(w.from, two[1] + 1), over = d + 1 == d1 ? AT(w.from, two[1]) : d + 1;
         bool smooth = dot(AT(normals->v3, c), AT(ways, two[0])) < 0.9995f && dot(AT(normals->v3, c), AT(normals->v3, AT(w.corners, over) == AT(w.corners, c) ? over : d)) > 0.98f;
         // What a generator made has as many sides as it gives it.
-        if (sculpted || !smooth || !(turn >= 0.26f && turn < 1.f)) continue;
+        if (sculpted || !(turn >= 0.1f)) continue;
+        Edge v = e.ends.p[i];
+        const V3 along = sub(AT(w.at, v.v[1]), AT(w.at, v.v[0]));
+        PUSH(&own, corners, ((Corner){{v.v[0], v.v[1]}, two[0], unit(along), turn, len(along), 0.f, false}));
+        if (!smooth || !(turn >= 0.26f && turn < 1.f)) continue;
         bool thinned = false;
         if (part) { uint32_t p = AT(part->u32, two[0]); if (p < own_->n && own_->p[p]) continue; thinned = p < clay->n && clay->p[p]; }
-        Edge v = e.ends.p[i];
-        float l = len(sub(AT(w.at, v.v[1]), AT(w.at, v.v[0])));
+        float l = len(along);
         // The faces' width across it.
         float wide_ = leastf(leastf(AT(area, two[0]), AT(area, two[1])) * 2.f / mostf(l, 1e-6f), l * 40.f), by = wide_ / 2.f * tanf(turn / 4.f);
         if (thinned) { if (by > shows) { rough += l; if (by > off) { off = by; there = two[0]; } } continue; }
-        if (by > shows) { long_ += l; most_ = mostf(most_, by); if (turn > worst) { worst = turn; at = two[0]; } }
+        if (by > shows) { corners.p[corners.n - 1].seen = true; corners.p[corners.n - 1].by = by; }
+    }
+    // Two things look alike here and want another cure: a round of too few sides, and a corner of the profile of one that has enough.
+    const Flags ring = rings_of(&own, &corners, w.at.n);
+    float long_[2] = {0.f}, worst_[2] = {0.f}, high[2] = {0.f};
+    size_t where_[2] = {SIZE_MAX, SIZE_MAX};
+    for (size_t i = 0; i < corners.n; i++) {
+        const Corner *c = &corners.p[i];
+        if (!c->seen) continue;
+        const int k = ring.p[i];
+        long_[k] += c->l; high[k] = mostf(high[k], c->by);
+        if (c->turn > worst_[k]) { worst_[k] = c->turn; where_[k] = c->face; }
     }
     // Clay has creases of its own, round an eye or under a lip, about its length of them; that it was left too few triangles shows all over it.
     if (rough > size * 5.f) {
@@ -215,7 +259,16 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
         PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "%zu triangles are few for this clay: its corners show, by up to %s mm at (%s, %s, %s)", faces, jot_fix(m, (double)(off * 1000.f), 1), jot_fix(m, (double)p.c[0], 3), jot_fix(m, (double)p.c[1], 3), jot_fix(m, (double)p.c[2], 3)),
             jot_fmt(m, "done(tris=%zu)", (faces * (rough > size * 12.f ? 4 : 2) + 999) / 1000 * 1000), there});
     }
-    if (long_ > size * (pixel > 0.f ? 0.25f : 1.f)) {
+    const float much = size * (pixel > 0.f ? 0.25f : 1.f);
+    if (long_[0] <= much && long_[0] + long_[1] > much) {
+        const V3 p = middle_of(&w, where_[1]);
+        PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a corner of %s degrees that runs round the body, at (%s, %s, %s), is shaded as if it were round, and stands out by %s mm: light smears over it",
+            jot_fix(m, (double)(worst_[1] * 57.2957795130823208767982548141051703f), 0), jot_fix(m, (double)p.c[0], 3), jot_fix(m, (double)p.c[1], 3), jot_fix(m, (double)p.c[2], 3), jot_fix(m, (double)(high[1] * 1000.f), 1)),
+            "a corner: done(sharp=30), or .bevel(.001) on it; a bend: two or three more points in the profile there, not more sides round it", where_[1]});
+    }
+    if (long_[0] > much) {
+        const float worst = worst_[0], most_ = high[0];
+        const size_t at = where_[0];
         float sides = roundf(6.28318530717958647692528676655900577f / worst);
         V3 p = middle_of(&w, at);
         PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",

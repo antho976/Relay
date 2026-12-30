@@ -1,6 +1,7 @@
 // See figure.h.
 #include "human/spoken.h"
 #include "service/figure.h"
+#include "view/folder.h"
 #include "act/act.h"
 #include "dress/mend.h"
 #include "dress/swing.h"
@@ -391,6 +392,12 @@ static const char *plain(Mem *m, const char *s) {
     }
     return jot_word_of(m, (Text){(const char *)o.p, o.n});
 }
+const char *figure_mark(const FigureCall *k, const char *but) {
+    const Text t = jot_text(k->own, k->req, false);
+    Json j;
+    JsonWrong w;
+    return json_read(k->own, t.p, t.n, &j, &w) ? folder_mark(k->m, &j, but) : "";
+}
 static bool written(FigureCall *k, const char *rel, const Bytes *b) {
     const char *to = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
     if (!to) return false;
@@ -402,9 +409,11 @@ static Tree *shown(FigureCall *k, const char *name, const char *what, const View
     const char *out = said(k, "out");
     const size_t n = out ? strlen(out) : 0;
     if (out && (n < 4 || strcasecmp(out + n - 4, ".png"))) return WRONG(k, "out is a .png inside the worktree, not %s; an .mp4 with video=true", out);
-    if (!out) out = jot_fmt(m, ".relay-art/views/%s.%s.png", plain(m, name), plain(m, what));
+    const char *stem = jot_fmt(m, "%s.%s", plain(m, name), plain(m, what)), *mark = out ? "" : figure_mark(k, "clip");
+    if (!out) out = jot_fmt(m, ".relay-art/views/%s%s.png", stem, mark);
     const Bytes png = view_png(k->own, sheet, k->threads);
     if (!written(k, out, &png)) return NULL;
+    if (*mark) folder_few(m, k->root, ".relay-art/views", stem);
     Tree *v = jot_object(m);
     jot_set(m, v, "figure", jot_words(m, jot_t(name)));
     jot_set(m, v, "clip", jot_words(m, jot_t(what)));
@@ -444,7 +453,7 @@ static Tree *moving(FigureCall *k, const Figure *f, const Clip *c, ReelAsk ask, 
         PUSH(own, frames, b.p);
     }
     const FilmOf film = {.frames = frames.p, .n = frames.n, .size = {w, h}, .fps = fps};
-    const char *room = service_inside(m, k->root, jot_t(".relay-art/views"), &k->wrong), *why, *name = jot_fmt(m, ".relay-art/views/%s.%s", plain(m, f->name), plain(m, c->name)), *out = said(k, "out");
+    const char *room = service_inside(m, k->root, jot_t(".relay-art/views"), &k->wrong), *why, *stem = jot_fmt(m, "%s.%s", plain(m, f->name), plain(m, c->name)), *name = jot_fmt(m, ".relay-art/views/%s%s", stem, figure_mark(k, "clip")), *out = said(k, "out");
     if (!room) return NULL;
     if ((why = service_folder(m, room))) return WRONG(k, "%s: %s", room, why);
     FilmBy by = k->film;
@@ -454,6 +463,7 @@ static Tree *moving(FigureCall *k, const Figure *f, const Clip *c, ReelAsk ask, 
     const Bytes strip = film_strip(own, &film, 8, 1024, size), png = film_png(own, strip.p, size);
     const char *path = jot_fmt(m, "%s%s", name, strcmp(made.end, ".png") ? made.end : ".film.png"), *see = jot_fmt(m, "%s.png", name), *tail = path + strlen(path) - 4;
     if (!written(k, path, &made.bytes) || !written(k, see, &png)) return NULL;
+    folder_few(m, k->root, ".relay-art/views", stem);
     if (out) {
         if (!jot_ends(jot_t(out), tail)) return WRONG(k, "out is a %s file here, not %s%s%s", tail, out, made.note ? ": " : "", made.note ? made.note : "");
         if (!written(k, out, &made.bytes)) return NULL;

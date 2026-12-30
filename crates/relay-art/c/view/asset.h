@@ -6,8 +6,8 @@
 #include "stuff/doc.h"
 #include "view/view.h"
 
-/// `show`: SHOT_KINDS when no picture of what texture() paints was asked for; `said`: whether an overlay was asked for at all.
-typedef struct { bool said, sheeted, turned; uint32_t show; ViewOverlay overlay; ViewOf views; uint32_t size; ShotEye eye; bool inline_; } ViewAsk;
+/// `mark`: folder_mark of the call, NULL for none, put behind the picture's name by whoever has a Mem. `show`: SHOT_KINDS when no picture of what texture() paints was asked for; `said`: whether an overlay was asked for at all.
+typedef struct { bool said, sheeted, turned; uint32_t show; ViewOverlay overlay; ViewOf views; uint32_t size; ShotEye eye; bool inline_; const char *mark; } ViewAsk;
 /// NULL, or why it is refused.
 const char *view_ask(const Json *req, ViewAsk *out);
 /// A tile laid twice each way, so its seams show if it has any.

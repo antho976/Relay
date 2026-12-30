@@ -1,3 +1,4 @@
+In one call, on anything: tex.coat("#2f5d43", on="rust", at=[(tex.round(-30, .62), .06)]): art_spec("coats"). By layers of your own:
 Rust, paint that comes off, chips, halos, runs: layers by cause, every place yours to say. One field says where the paint is lost, and all else is cut from it:
 the bare metal, the lifted edge, the halo it bleeds, the run below. A painted, rusted steel drum, whole:
 ```
@@ -26,7 +27,7 @@ a.texture({"Paint": [
 ]}, size=2048).done()
 render("drum", of="SM_Drum", size=900, camera={"turn": 0, "tilt": 12})
 ```
-Another sheet or stuff: change the ramps and `hits`, keep the order. More loss: lower .66 and .69 (and .5, .58, .655 with them). Plaster off brick, gilding off wood, a worn sign
+Another stuff: change the ramps and `hits`, keep the order. More loss: lower .66 and .69 (and .5, .58, .655 with them). Plaster off brick, gilding off wood, a worn sign
 are the same. Quick and even all over, no hand in it: tex.like("paint", under="steel", rust=.5, wear=.6).
 Dents, a bent rim, a burst lid are form: art_spec("sculpt"). Letters under the wear: tex.stamp(text=) put before the layers of loss.
 More: art_spec("rust more"): the same by your own code, a number for every pixel, with a run under every chip

@@ -141,7 +141,14 @@ static int run(Mem *m, Args a) {
         return 1;
     }
     if (!strcmp(cmd, "mcp")) return mcp_serve(root);
-    if (!strcmp(cmd, "spec")) { req = op(m, "spec"); const char *all = n ? rest[0] : ""; for (size_t i = 1; i < n; i++) all = jot_fmt(m, "%s %s", all, rest[i]); say(m, req, "topic", all); }
+    // All of it in one object, as the tool has it.
+    static const char *const WHOLE[] = {"build", "check", "query", "where", "view", "diff", "export", "grain", NULL};
+    if (n == 1 && jot_starts(jot_trim(jot_t(rest[0])), "{") && (among(cmd, BY_PATH) || among(cmd, WHOLE))) {
+        if (!(req = jot_read(m, jot_t(rest[0]), &w)) || req->kind != JSON_OBJECT) { fprintf(stderr, "what %s is asked is no JSON object: %s at line %zu column %zu\n", cmd, req ? "it is something else" : w.why, req ? 1 : w.line, req ? 1 : w.column); return 2; }
+        jot_drop(req, "op");
+        say(m, req, "op", cmd);
+    }
+    else if (!strcmp(cmd, "spec")) { req = op(m, "spec"); const char *all = n ? rest[0] : ""; for (size_t i = 1; i < n; i++) all = jot_fmt(m, "%s %s", all, rest[i]); say(m, req, "topic", all); }
     else if (!strcmp(cmd, "stats")) req = op(m, "stats");
     else if (!strcmp(cmd, "stop")) {
         req = more(m, rest, n);
@@ -149,6 +156,11 @@ static int run(Mem *m, Args a) {
         if (!req) { fputs("stop takes force=true, which ends what is being made for other folders too\n", stderr); return 2; }
         if (force) jot_set(m, req, "force", jot_bool(m, true));
         say(m, req, "op", "shutdown");
+    } else if ((!strcmp(cmd, "build") || !strcmp(cmd, "export") || !strcmp(cmd, "where")) && n == 2 && jot_starts(jot_trim(jot_t(rest[1])), "{")) {
+        if (!(req = jot_read(m, jot_t(rest[1]), &w)) || req->kind != JSON_OBJECT) { fprintf(stderr, "what is asked of %s is no JSON object\n", rest[0]); return 2; }
+        jot_drop(req, "op");
+        say(m, req, "op", cmd);
+        say(m, req, "recipe", rest[0]);
     } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
     else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "query") && n == 2) {
