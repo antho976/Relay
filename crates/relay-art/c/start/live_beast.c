@@ -53,9 +53,17 @@ static void skull(const Beast *b, double jaw, double nose, double thick, const c
     start_named(w, "eye", true);
     const D3 brow[3] = {dadd(e, dadd(dmul(wide(look.c[0]), -ball * 1.1), dadd(dmul(out, ball * -.35), dmul(wide(look.c[1]), ball * .60)))), dadd(e, dadd(dmul(out, ball * .12), dmul(wide(look.c[1]), ball * .92))), dadd(e, dadd(dmul(wide(look.c[0]), ball * 1.2), dadd(dmul(out, ball * -.45), dmul(wide(look.c[1]), ball * .42))))};
     start_limb(w, ROWS({brow[0].c[0], brow[0].c[1], brow[0].c[2], ball * .34, ball * .34}, {brow[1].c[0], brow[1].c[1], brow[1].c[2], ball * .40, ball * .40}, {brow[2].c[0], brow[2].c[1], brow[2].c[2], ball * .30, ball * .30}), FRONT_, ball * .7, true);
+    const HeadLine front = beast_outline(h, .97f);
     const float *q = h->of.nose, *hole = h->of.nostril;
-    if (q[2] > .01f) start_ball(w, P(0., q[0], q[1]), d3((double)q[2] * l * nose, (double)q[3] * .95 * l * nose, (double)q[3] * l * nose), NO_, .020 * l, false);
-    if (hole[3] > .004f) { start_ball(w, P(hole[2] * (float)nose, hole[0] + .03f * (float)nose, hole[1]), d3((double)hole[3] * l * share_of(nose, .4), (double)hole[3] * 1.6 * l * share_of(nose, .4), (double)hole[3] * l * share_of(nose, .4)), NO_, .008 * l, true); start_cuts(w, true); }
+    const bool disc = !strcmp(b->of->kind, "pig");
+    if (disc) {
+        // A pig's ends in a flat round disc, wider than the snout behind it, its holes to the front.
+        const D3 face = P(0., .985, front.bottom * .5f + front.top * .5f); const double r = most((double)front.half * l * thick * 1.45, .085 * l) * share_of(nose, .6);
+        start_ball(w, face, d3(r, .30 * r + .006 * l, r * .92), d3(12., 0., 0.), .012 * l, false);
+        start_ball(w, dadd(face, d3(.42 * r, -.36 * r, -.02 * r)), d3(.17 * r, .30 * r, .27 * r), NO_, .008 * l, true);
+        start_cuts(w, true);
+    } else if (q[2] > .01f) start_ball(w, P(0., q[0], q[1]), d3((double)q[2] * l * nose, (double)q[3] * .95 * l * nose, (double)q[3] * l * nose), NO_, .020 * l, false);
+    if (hole[3] > .004f && !disc) { start_ball(w, P(hole[2] * (float)nose, q[2] > .01f ? q[0] + (hole[0] + .045f - q[0]) * (float)nose : hole[0] + .045f * (float)share_of(nose, .7), q[2] > .01f ? q[1] + (hole[1] - q[1]) * (float)nose : hole[1]), d3((double)hole[3] * l * share_of(nose, .4), (double)hole[3] * 2.4 * l * share_of(nose, .7), (double)hole[3] * l * share_of(nose, .4)), NO_, .008 * l, true); start_cuts(w, true); }
     D3 lips[8]; size_t many = 0;
     for (size_t i = 0; i < h->of.lips.n && many < 8; i++) { const float t = h->of.lips.p[i].c[0], u = h->of.lips.p[i].c[1]; const D3 at = P(0.f, t, u); lips[many] = at; lips[many++].c[0] = (double)beast_side(h, t, u) * l * thick; }
     if (many > 2) start_line(w, .020 * l, -.012 * l, lips, many, true);
@@ -64,7 +72,7 @@ static void skull(const Beast *b, double jaw, double nose, double thick, const c
         StartAsk a = usual_of(&start_EAR, ears);
         start_other(w, &a, root, wide(ear.c[0]), wide(ear.c[2]), b->of->ears * e_long / start_long(&start_EAR, a.form), .030 * l, "", true);
     }
-    const HeadLine o = beast_outline(h, h->of.eye.c[0] - .02f), front = beast_outline(h, .97f), back = beast_outline(h, .16f), low = beast_outline(h, .80f);
+    const HeadLine o = beast_outline(h, h->of.eye.c[0] - .02f), back = beast_outline(h, .16f), low = beast_outline(h, .80f);
     start_spot(w, "nose", dadd(P(0., q[0], q[1]), dmul(ahead, (double)q[3] * l * nose)), ahead, DOWN_, .06 * l, false);
     start_spot(w, "mouth", dadd(P(0., .975, front.bottom * .5f), dmul(ahead, .03 * l)), ahead, DOWN_, .07 * l, false);
     start_spot(w, "chin", P(0., .82, low.bottom * (float)jaw), dmul(up, -1.), ahead, .06 * l, false);
@@ -182,6 +190,7 @@ static void beast(StartWork *w) {
     start_tube(w, (const StartRow *)rows, n, UP_, .04, true, 0., false);
     #define TRUNK(k, z) d3(0., rows[k][1], rows[k][2] + (z) * rows[k][4])
     // The neck, as far as into the skull.
+    const HeadLine nod = beast_outline(&b.h, .20f); const double wide_most = (double)nod.half * (double)b.h.long_ * s * 1.02, high_most = (double)(nod.top - nod.bottom) * .5 * (double)b.h.long_ * s * 1.05;
     const V3s line = trunk_neck(w->m, p); StartRow nape[16]; size_t m = 0; const double nt = share_of(thick, .7); D3 last = {0}, was = {0};
     for (size_t i = 0; i < p->neck.n && m < 14; i++, m++) {
         const float *q = AT(p->neck, i).c; const float x = q[0] * (float)(line.n - 1); size_t k = (size_t)x;
@@ -189,7 +198,9 @@ static void beast(StartWork *w) {
         const V3 way = unit(sub(AT(line, k + 1), AT(line, k))), over = unit(v3(0.f, -way.c[2], way.c[1])); const float side = over.c[2] < 0.f ? -1.f : 1.f;
         const D3 at = there(&b, add(lerp(AT(line, k), AT(line, k + 1), x - (float)k), mul(over, side * (q[1] - q[2]) / 2.f)));
         was = last; last = at;
-        row(&nape[m], at, (double)q[3] * s * nt, (double)(q[1] + q[2]) / 2. * s * nt);
+        // Towards the head no thicker than the back of the skull.
+        const double up = whole ? eased(((double)q[0] - .25) / .6) : 0.;
+        row(&nape[m], at, lerpd((double)q[3] * s * nt, least((double)q[3] * s * nt, wide_most), up), lerpd((double)(q[1] + q[2]) / 2. * s * nt, least((double)(q[1] + q[2]) / 2. * s * nt, high_most), up));
     }
     const D3 on_ = dmul(dsub(last, was), 1. / most(dlen(dsub(last, was)), 1e-9));
     if (whole) { row(&nape[m], there(&b, beast_head_p(&b.h, 0.f, .16f, -.02f)), nape[m - 1][3] * .80, nape[m - 1][4] * .80); m++; }

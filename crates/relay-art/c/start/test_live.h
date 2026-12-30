@@ -92,6 +92,18 @@ static bool made(Maker *k, const RShape *s, Mesh *out, size_t *pieces) {
     if (turns) amiss("it is not closed");
     return out->corners.n > 0;
 }
+/// Where the smallest piece is.
+static const char *crumb(Maker *k, const Mesh *s, size_t pieces) {
+    const size_t n = s->at.n; size_t cap = 0, small = 0; uint32_t *up = mem_grow(&k->m, NULL, &cap, n, sizeof *up), *many = mem_grow(&k->m, NULL, (cap = 0, &cap), n, sizeof *many);
+    for (size_t i = 0; i < n; i++) { up[i] = (uint32_t)i; many[i] = 0; }
+    for (size_t i = 0; i + 2 < s->corners.n; i += 3) for (size_t e = 0; e < 2; e++) up[top(up, s->corners.p[i + e])] = top(up, s->corners.p[i + e + 1]);
+    for (size_t i = 0; i < n; i++) many[top(up, (uint32_t)i)]++;
+    while (small + 1 < n && !many[small]) small++;
+    for (size_t i = 0; i < n; i++) if (many[i] && many[i] < many[small]) small = i;
+    const V3 p = s->at.p[small]; char *o = mem_grow(&k->m, NULL, (cap = 0, &cap), 120, 1);
+    snprintf(o, 120, "it is in %zu pieces, the smallest of %u points at %.4f %.4f %.4f", pieces, many[small], (double)p.c[0], (double)p.c[1], (double)p.c[2]);
+    return o;
+}
 /// How far a place is from the skin.
 static float off(Maker *k, const Mesh *s, V3 p) {
     Tri3s t = {0}; Near at = {0};
@@ -108,7 +120,7 @@ static void skinned(const StartAsk *a, unsigned threads, double by) {
     else if (w.shape.solid->model->clay.fine *= by, made(&k, &w.shape, &s, &pieces)) {
         points += s.at.n;
         if (by > 1.) { done(&k); return; }
-        if (pieces != 1) { char t[60]; snprintf(t, sizeof t, "it is in %zu pieces", pieces); amiss(t); }
+        if (pieces != 1) amiss(crumb(&k, &s, pieces));
         V3 lo = s.at.p[0], hi = lo;
         for (size_t i = 0; i < s.at.n; i++) for (int c = 0; c < 3; c++) { lo.c[c] = leastf(lo.c[c], s.at.p[i].c[c]); hi.c[c] = mostf(hi.c[c], s.at.p[i].c[c]); }
         const float all = len(sub(hi, lo));
@@ -136,7 +148,7 @@ static void set_on(unsigned threads) {
         const Xf lies = xf_after(&to, &back); size_t cap = 0; RSolid *moved = mem_grow(&k.m, NULL, &cap, 1, sizeof *moved); *moved = (RSolid){.is = SOLID_MOVED, .moved = {part_, lies}};
         RClay *c = &a.shape.solid->model->clay; RClayStep o = {.is = CLAY_IS_MELD, .join = {true, p->r * .5}};
         PUSH(&k.m, o.of, ((RShape){.is = R_SHAPE_SOLID, .solid = moved})); PUSH(&k.m, c->steps, o);
-        if (made(&k, &a.shape, &s, &pieces) && pieces != 1) { char t[60]; snprintf(t, sizeof t, "it is in %zu pieces", pieces); amiss(t); }
+        if (made(&k, &a.shape, &s, &pieces) && pieces != 1) amiss(crumb(&k, &s, pieces));
         points += s.at.n;
     }
     done(&k);

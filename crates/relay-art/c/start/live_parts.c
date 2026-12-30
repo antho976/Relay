@@ -180,8 +180,8 @@ static void muzzle(StartWork *w) {
     }
     start_tube(w, (const StartRow *)rows, n, BACK_, .22, true, 0., false);
     const float *e = s->nose, *hole = s->nostril;
-    if (e[2] > .01f) start_ball(w, d3(0., (double)e[1] * l, Z(e[0])), d3((double)e[2] * l * nose * t, (double)e[3] * l * nose, (double)e[3] * .95 * l * nose), NO_, .02 * l, false);
-    if (hole[3] > .004f) { start_ball(w, d3((double)hole[2] * l * nose * t, (double)hole[1] * l, Z(hole[0]) + .02 * l * nose), d3((double)hole[3] * l * share_of(nose, .4), (double)hole[3] * l * share_of(nose, .4), (double)hole[3] * 1.6 * l * share_of(nose, .4)), NO_, .008 * l, true); start_cuts(w, true); }
+    if (e[2] > .01f) start_ball(w, d3(0., (double)e[1] * l, Z(e[0])), d3((double)e[2] * l * share_of(nose, .7) * share_of(t, .5), (double)e[3] * l * share_of(nose, .7), (double)e[3] * .95 * l * share_of(nose, .7)), NO_, .02 * l, false);
+    if (hole[3] > .004f) { start_ball(w, d3((double)hole[2] * l * share_of(nose, .7) * share_of(t, .5), (double)hole[1] * l, Z(hole[0]) + .035 * l * share_of(nose, .7)), d3((double)hole[3] * l * share_of(nose, .4), (double)hole[3] * l * share_of(nose, .4), (double)hole[3] * 3.0 * l * share_of(nose, .7)), NO_, .008 * l, true); start_cuts(w, true); }
     D3 lips[8]; size_t many = 0;
     for (size_t i = 0; i < s->lips.n && many < 8; i++) {
         const float *p = s->lips.p[i].c; double half = 0.;
@@ -191,7 +191,7 @@ static void muzzle(StartWork *w) {
     if (many > 2) start_line(w, .020 * l, -.012 * l, lips, many, true);
     const double *a = rows[n - 1], *b = rows[0], *c = rows[n - 2];
     start_spot(w, "brow", d3(0., b[1], 0.), DOWN_, FRONT_, sqrt(b[3] * b[4]), false);
-    start_spot(w, "nose", d3(0., (double)e[1] * l, Z(e[0]) + (double)e[3] * l * nose), UP_, FRONT_, .06 * l, false);
+    start_spot(w, "nose", d3(0., (double)e[1] * l, Z(e[0]) + (double)e[3] * l * share_of(nose, .7)), UP_, FRONT_, .06 * l, false);
     start_spot(w, "mouth", d3(0., a[1] - a[4] * .35, a[2] + least(a[3], a[4]) * .5), UP_, FRONT_, .07 * l, false);
     start_spot(w, "chin", d3(0., c[1] - c[4], c[2]), FRONT_, UP_, .06 * l, false);
     w->size = Z(1.f);

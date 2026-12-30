@@ -56,7 +56,7 @@ double start_set(const StartWork *w, const char *slider);
 bool start_is(const StartWork *w, const char *form);
 RClay start_scaled(Mem *m, const RClay *c, double by);          // the clay so many times as large, its joins with it
 RShape start_larger(Mem *m, const RShape *s, double by);        // any shape; clay as clay
-double start_fine(double size, double narrow);                  // metres between the points of its skin: coarse, but no thin part is lost
+double start_fine(double size, double skin, double narrow);     // metres between the points of its skin, by how long it is and how much skin it has: coarse, but no thin part is lost
 
 // ---- for who lays one down
 /// A place. `both`: "left .." at +x and "right ..", its mirror image.

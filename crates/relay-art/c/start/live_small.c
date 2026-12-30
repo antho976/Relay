@@ -64,7 +64,7 @@ static void fish(StartWork *w) {
     start_named(w, "eye", true);
     const D3 cx = AT_(et, 0., 0.); w->steps.p[w->steps.n - 1].at.p[0].c[0] += 2. * cx.c[0];
     // The line of its mouth and the edge of its gills.
-    const double mt = f->flat ? .16 : .085, mz = -start_by(TABLE(under), .05) * .35, gt = f->breast[0] + .055;
+    const double fine_ = least(.010 * l, .26 * f->wide[1] * h), mt = f->flat ? .16 : .085, mz = -start_by(TABLE(under), .05) * .35, gt = f->breast[0] + .055;
     for (int m = 0; m < 2; m++) {
         const double s = m ? -1. : 1.; D3 mouth[4], gill[4];
         for (int i = 0; i < 4; i++) {
@@ -72,8 +72,8 @@ static void fish(StartWork *w) {
             mouth[i] = AT_(t, s * start_by(TABLE(wide_), t) * .97, mz * (1. + .3 * (double)i));
             gill[i] = AT_(gt + .018 * (1. - q * q * 2.4), s * start_by(TABLE(wide_), gt) * sqrt(most(1. - q * q, 0.)), z);
         }
-        start_line(w, .010 * l, -.0055 * l, mouth, 4, false);
-        if (!f->flat) start_line(w, .012 * l, -.0050 * l, gill, 4, false);
+        start_line(w, fine_, -.55 * fine_, mouth, 4, false);
+        if (!f->flat) start_line(w, 1.2 * fine_, -.50 * fine_, gill, 4, false);
     }
     start_spot(w, "mouth", AT_(0., 0., mz * .5), FRONT_, DOWN_, .4 * f->wide[1] * h, false);
     beside(w, AT_(et, 0., 0.), "eye", dadd(AT_(et, 0., ez), d3(ex * h * .98, 0., 0.)), LEFT_, DOWN_, er);

@@ -39,7 +39,23 @@ double start_set(const StartWork *w, const char *slider) {
 bool start_is(const StartWork *w, const char *form) { return !strcmp(w->form, form); }
 
 enum { DOME = 5 };                                          // rings of a round end
-double start_fine(double size, double narrow) { return within(narrow * 0.42, size / 420., size / 130.); }
+double start_fine(double size, double skin, double narrow) { return within(narrow * 0.42, within(sqrt(skin / 130000.), size / 1400., size / 420.), size / 130.); }
+/// About how much skin its steps have, those under one another too.
+static double skin_of(const RClaySteps *s) {
+    const double pi = 3.141592653589793; double sum = 0.;
+    for (size_t i = 0; i < s->n; i++) {
+        const RClayStep *o = &s->p[i];
+        if (o->how == 1) continue;
+        if (o->is == CLAY_IS_BALL) sum += 4. * pi * pow(o->by.p[0].c[0] * o->by.p[0].c[1] * o->by.p[0].c[2], 2. / 3.);
+        if (o->is == CLAY_IS_LIMB) for (size_t k = 0; k + 1 < o->at.n; k++) sum += pi * (o->by.p[k].c[0] + o->by.p[k].c[1]) * dlen(dsub(o->at.p[k + 1], o->at.p[k]));
+        if (o->is == CLAY_IS_FLAP) { D3 a = {0}; for (size_t k = 1; k + 1 < o->at.n; k++) a = dadd(a, dcross(dsub(o->at.p[k], o->at.p[0]), dsub(o->at.p[k + 1], o->at.p[0]))); sum += dlen(a); }
+        for (size_t k = 0; k < o->of.n; k++) if (o->of.p[k].is == SHAPE_LOFT) for (size_t j = 0; j + 1 < o->of.p[k].loft.loops.n; j++) {
+            const D3s *a = &o->of.p[k].loft.loops.p[j], *b = &o->of.p[k].loft.loops.p[j + 1]; const size_t half = a->n / 2;
+            sum += pi * .5 * (dlen(dsub(a->p[0], a->p[half])) + dlen(dsub(a->p[half / 2], a->p[half + half / 2]))) * .5 * (dlen(dsub(a->p[0], b->p[0])) + dlen(dsub(a->p[half], b->p[half])));
+        }
+    }
+    return sum;
+}
 static StartWork work_of(Mem *m, const StartAsk *a) {
     const char *form = a->kind->forms[0] ? a->kind->forms[a->form] : "";
     if (strchr(form, '|')) { const Text one = {form, strcspn(form, "|")}; size_t cap = 0; char *p = mem_grow(m, NULL, &cap, one.n + 1, 1); memcpy(p, one.p, one.n); p[one.n] = 0; form = p; }
@@ -82,7 +98,7 @@ bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
     for (size_t i = 0; i < w->steps.n; i++) w->steps.p[i] = lain(m, &w->steps.p[i], &large, by, 0);
     for (size_t i = 0; i < w->spots.n; i++) { w->spots.p[i].at = dmul(w->spots.p[i].at, by); w->spots.p[i].r *= by; }
     w->narrow *= by; w->size *= by;
-    const double fine = start_fine(extent(&w->steps), w->narrow);
+    const double fine = start_fine(extent(&w->steps), skin_of(&w->steps), w->narrow);
     for (size_t i = 0; i < w->steps.n; i++) sturdy(&w->steps.p[i], fine);
     size_t cap = 0;
     ROp *op = mem_grow(m, NULL, &cap, 1, sizeof *op);

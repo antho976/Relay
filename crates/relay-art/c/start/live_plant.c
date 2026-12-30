@@ -85,7 +85,11 @@ static void flower(StartWork *w) {
     const double open = start_set(w, "open"), l = start_set(w, "long") * (start_is(w, "tulip") ? .24 : .20); const size_t many = (size_t)floor(start_set(w, "petals") + .5); const bool daisy = start_is(w, "daisy"), tulip = start_is(w, "tulip"), bell = start_is(w, "bell"), rose = start_is(w, "rose"); const D3 c = d3(0., 0., l);
     start_limb(w, ROWS({0., 0., 0., .0034, .0034}, {.004, .002, l * .5, .0030, .0030}, {0., 0., l, .0036, .0036}), FRONT_, 0., false);
     if (daisy) start_ball(w, dadd(c, d3(0., 0., .004)), d3(.014, .014, .008), NO_, .002, false);
-    else start_ball(w, dadd(c, d3(0., 0., .003)), d3(.0075, .0075, .0085), NO_, .003, false);
+    else {
+        // Many petals of a rose close over their middle: filled, so that no air is shut in.
+        const double k = rose ? sqrt(most((double)many / 15., 1.)) : 1.;
+        start_ball(w, dadd(c, d3(0., 0., .003 * k)), d3(.0075 * k, .0075 * k, .0085 * k), NO_, .003, false);
+    }
     if (bell) {
         // One cup, wider to its edge, open above.
         const double e = lerpd(.022, .052, open), h = .062; StartRow out[7], in[7];
@@ -100,9 +104,9 @@ static void flower(StartWork *w) {
         start_limb(w, ROWS({0., 0., c.c[2] + .004, .0020, .0020}, {0., 0., c.c[2] + h * .86, .0016, .0016}, {0., 0., c.c[2] + h * .96, .0030, .0030}), FRONT_, .001, false);
     } else for (size_t ring = 0; ring < (rose ? 3u : tulip ? 2u : 1u); ring++) for (size_t i = 0; i < many; i++) {
         // A petal: up out of the middle, over by as much as it is open; those farther in stand steeper.
-        const size_t of = tulip ? many / 2 + (ring ? 0 : many % 2) : many;
+        const size_t of = tulip ? many / 2 + (ring ? 0 : many % 2) : rose ? (many + 2 - ring) / 3 : many;
         if (i >= of) break;
-        const double a = 6.283185307179586 * ((double)i + .5 * (double)ring) / (double)of, steep = daisy ? 0. : .30 * (double)ring, o = within(open - steep * .8, 0., 1.), lean0 = deg(lerpd(tulip ? 38. : 8., 92., o)), lean1 = deg(lerpd(tulip ? -14. : -28., daisy ? 100. : 112., o)), long_ = daisy ? .044 : tulip ? .060 : .040 * (1. - .16 * (double)ring), half = daisy ? least(.0095, .044 * 3.0 / (double)of) : tulip ? .024 : .021 * (1. - .16 * (double)ring), start = daisy ? .010 : .004;
+        const double a = 6.283185307179586 * ((double)i + .5 * (double)ring) / (double)of, steep = daisy ? 0. : .30 * (double)ring, o = within(open - steep * .8, 0., 1.), lean0 = deg(lerpd(tulip ? 38. : 8., 92., o)), lean1 = deg(lerpd(tulip ? -14. : -28., daisy ? 100. : 112., o)), long_ = daisy ? .044 : tulip ? .060 : .040 * (1. - .16 * (double)ring), half = daisy ? least(.0095, .044 * 3.0 / (double)of) : tulip ? .024 : .021 * (1. - .16 * (double)ring) * within(6. / (double)of, .5, 1.), start = daisy ? .010 : .004;
         static const double SHAPE[6][2] = {{0., .34}, {.22, .72}, {.48, 1.}, {.72, .96}, {.90, .62}, {1., .16}};
         const D3 r = out_of(a, 0.), side = d3(cos(a), sin(a), 0.); D3 rim[12], in[4], p = dadd(c, dadd(dmul(r, start), d3(0., 0., daisy ? .002 : 0.))); double was = 0.;
         for (int k = 0; k < 6; k++) {
@@ -120,7 +124,7 @@ static void flower(StartWork *w) {
     start_spot(w, "middle", dadd(c, d3(0., 0., daisy ? .012 : .011)), UP_, FRONT_, daisy ? .012 : .005, false);
     w->size = l + (daisy ? .012 : .055);
 }
-const StartKind start_FLOWER = {.said = true, .name = "flower", .also = {"blossom"}, .forms = {"daisy|sunflower", "tulip", "bell|trumpet|lily", "rose|poppy"}, .root = "stalk", .size = {.212, .295, .255, .255}, .make = flower, .sliders = {{"petals", 3., 24., {13., 6., 5., 5.}}, {"open", 0., 1., {.9, .25, .7, .55}}, {"long", .1, 3., {1.}}}};
+const StartKind start_FLOWER = {.said = true, .name = "flower", .also = {"blossom"}, .forms = {"daisy|sunflower", "tulip", "bell|trumpet|lily", "rose|poppy"}, .root = "stalk", .size = {.212, .295, .255, .255}, .make = flower, .sliders = {{"petals", 3., 24., {13., 6., 5., 15.}}, {"open", 0., 1., {.9, .25, .7, .55}}, {"long", .1, 3., {1.}}}};
 
 // ---- a mushroom: a stalk and a cap, hollow from below
 static void mushroom(StartWork *w) {
