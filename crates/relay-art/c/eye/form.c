@@ -171,11 +171,11 @@ static void corners(Glance *e) {
         const Round *r = &by.p[i];
         if (r->n < 4 || e->pieces.p[i].px * 400 < e->all) continue;
         const float turn = r->turn / r->sum, off = r->high / r->sum / 2.f * tanf(to_radians(turn / 4.f));
-        const float is = off / e->size / 0.004f * withinf(r->sum / e->size / 0.35f, 0.f, 1.f);
+        const float is = off / e->size / 0.0036f * withinf(r->sum / e->size / 0.35f, 0.f, 1.f);
         many += is > 1.f;
         if (is > worst) { worst = is; best = i; }
     }
-    glance_number(e, GLANCE_CORNERS, worst * 0.4f, 0.4f, "% of its size that a round outline is off at its corners");
+    glance_number(e, GLANCE_CORNERS, worst * 0.36f, 0.36f, "% of its size that a round outline is off at its corners");
     if (best == SIZE_MAX) return;
     const Round *r = &by.p[best];
     const float turn = r->turn / r->sum, off = r->high / r->sum / 2.f * tanf(to_radians(turn / 4.f));

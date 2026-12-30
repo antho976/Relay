@@ -187,6 +187,23 @@ static Shapes shapes_of(Glance *e) {
     for (size_t p = 0; p < out.n; p++) for (int k = 0; k < 3; k++) if (out.p[p].lean[k] < 0.f) { out.p[p].lean[k] *= -1.f; out.p[p].ways[k] = mul(out.p[p].ways[k], -1.f); }
     return out;
 }
+/// How many kinds of bodies it has, by their build: a board, a rod and a ball are three, and ten rods of any length are one.
+size_t glance_kinds(Glance *e) {
+    Mem *m = e->m;
+    const Shapes s = shapes_of(e);
+    V3s of = {0};
+    for (size_t p = 0; p < s.n; p++) {
+        const Shape *a = &s.p[p];
+        if (!a->is || (float)e->pieces.p[p].px < 0.02f * (float)e->all) continue;
+        // Long against wide, wide against thick; what is over eight to one is long or thin and no more is asked.
+        const V3 is = v3(log2f(withinf(a->spread[0] / mostf(a->spread[1], 1e-9f), 1.f, 8.f)), log2f(withinf(a->spread[1] / mostf(a->spread[2], 1e-9f), 1.f, 8.f)), 0.f);
+        size_t k = 0;
+        while (k < of.n && glance_far(of.p[k], is) > 1.f) k++;
+        if (k == of.n) PUSH(m, of, is);
+    }
+    if (DBG) fprintf(DBG, "kinds %zu\n", of.n);
+    return of.n;
+}
 static bool near_(float a, float b, float by) { return fabsf(a - b) <= by * mostf(fabsf(a), fabsf(b)) + 1e-7f; }
 static int by_area(const void *x, const void *y) { const Keyed *a = x, *b = y; return a->key != b->key ? (a->key > b->key) - (a->key < b->key) : (a->v > b->v) - (a->v < b->v); }
 static float alike(const Floats *a, const Floats *b) {

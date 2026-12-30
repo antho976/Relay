@@ -57,6 +57,7 @@ const char *glance_part(const Glance *e, uint32_t tri);               // the nam
 void glance_found(Glance *e, GlanceKind kind, float is, float share, const char *part, const char *text, V3 at, float near, size_t v);
 size_t glance_side(const Glance *e, uint32_t tri);               // the side a triangle is seen largest from
 void glance_number(Glance *e, GlanceKind kind, float is, float most_, const char *what);     // what was measured, if it is more than what was before
+size_t glance_kinds(Glance *e);          // bodies.c: of bodies, by their build
 
 void glance_open(Mem *m, const BodyOf *b, unsigned threads, Glance *out);
 void glance_form(Glance *e);          // form.c: blank, corners, sharp
