@@ -86,6 +86,8 @@ static bool turned_well(const RShape *s) {
 /// model::own_sides: how many sides it has is its generator's choice.
 static bool own_sides(const RShape *s) {
     while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    // The folds of cloth that is filled turn as the cloth did: no line of the recipe rounds them.
+    if (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_CLOTH && s->solid->cloth->fall.cut.is == CUT_STUFFED) return true;
     if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL) return false;
     const ROp *o = s->solid->model;
     switch (o->is) {

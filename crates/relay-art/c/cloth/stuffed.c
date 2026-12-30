@@ -355,10 +355,12 @@ static double gives(const Pack *g, D3 p) {
         if (off < 3.) deep = most(deep, e->deep * exp(-off * off));
         if (out < 3.) near = most(near, exp(-out * out));
     }
-    return g->by * (1. + g->lumps * grain(p, g->size, g->seed)) + deep - g->out * (1. - near);
+    return g->by * (1. + g->lumps * (grain(p, g->size, g->seed) + 0.6 * grain(p, g->size * 0.4, g->seed + 1))) + deep - g->out * (1. - near);
 }
+/// How far to each side of its middle a strap holds the cloth down: past its edge, for the cloth stands up beside it.
+static double under_(const Line *l, double step) { return l->wide > 0. ? l->wide * 0.6 + step * 0.5 : 0.; }
 /// The dents its cords, seams and what is drawn in make.
-static void dented(Mem *m, const Soft *s, const RStuffed *r, double size, Dents *out) {
+static void dented(Mem *m, const Soft *s, const RStuffed *r, double size, double step, Dents *out) {
     for (size_t i = 0; i < s->lines.n; i++) {
         const Line *l = &AT(s->lines, i);
         if (l->is == RIM) continue;
@@ -366,7 +368,7 @@ static void dented(Mem *m, const Soft *s, const RStuffed *r, double size, Dents 
         const size_t n = l->v.n, many = l->closed ? n : n - 1;
         for (size_t k = 0; k < many; k++) round_ += dlen(dsub(AT(s->at, AT(l->v, (k + 1) % n)), AT(s->at, AT(l->v, k))));
         const double deep = l->is == SEAM ? r->give * 0.8 : l->tight * round_ / TAU * 1.6 + r->give;
-        for (size_t k = 0; k < many; k++) PUSH(m, *out, ((Dent){AT(s->at, AT(l->v, k)), AT(s->at, AT(l->v, (k + 1) % n)), deep, l->wide / 2., l->is == SEAM ? size * 0.03 : size * 0.06}));
+        for (size_t k = 0; k < many; k++) PUSH(m, *out, ((Dent){AT(s->at, AT(l->v, k)), AT(s->at, AT(l->v, (k + 1) % n)), deep, under_(l, step), l->is == SEAM ? size * 0.03 : size * 0.06}));
     }
     for (size_t i = 0; i < r->pull.n; i++) {
         const RSoftPull *q = &AT(r->pull, i);
@@ -379,7 +381,7 @@ static void moved(D3s at, Tris tris, const Pack *g, Mem *m) { const D3s ways = w
 // ------------------------------------------------------------------ how much cloth there is
 
 /// Each side as long as the form there and what there is to spare: more here than there, more along a seam or a cord beside it, and none in those.
-static void cut_long(Mem *m, const RClothFall *f, Soft *s, double reach) {
+static void cut_long(Mem *m, const RClothFall *f, Soft *s, double reach, double step) {
     const RStuffed *r = f->cut.stuffed;
     const SideList e = cloth_sides_of(m, s->tris);
     Reals rest = {0};
@@ -411,8 +413,9 @@ static void cut_long(Mem *m, const RClothFall *f, Soft *s, double reach) {
                 const double o = off_line(p, c, g, &on);
                 if (o < far) { far = o; t = dunit(dsub(g, c)); }
             }
-            const bool under = x->is == CORD && far < x->wide / 2.;
-            const double by = exp(-squared(most(far - x->wide / 2., 0.) / reach)) * (x->is == RIM ? 0.3 : 1.);
+            const double flat = under_(x, step);
+            const bool under = x->is == CORD && far < flat;
+            const double by = exp(-squared(most(far - flat, 0.) / reach)) * (x->is == RIM ? 0.3 : 1.);
             if (!under && by * (1. + x->tight * 4.) <= much) continue;
             much = by * (1. + x->tight * 4.);
             way = t;
@@ -495,6 +498,43 @@ static void pulled(Mem *m, const RStuffed *r, D3s form, D3s normal, double step,
         }
     }
 }
+LIST(ClothWall *, Walls);
+/// The straps that go all round it, as what the cloth lies under: a band on its line as it is so far, its flat side square to the plane it goes in.
+static void strapped(Mem *m, const Soft *s, D3s at, double step, unsigned threads, Walls *out) {
+    const D3s ways = ways_of(m, at, s->tris);
+    for (size_t i = 0; i < s->lines.n; i++) {
+        const Line *l = &AT(s->lines, i);
+        const size_t n = l->v.n;
+        if (l->is != CORD || !(l->wide > 0.) || !l->closed || n < 6) continue;
+        D3 round_ = d3(0., 0., 0.);
+        for (size_t k = 1; k + 1 < n; k++) round_ = dadd(round_, dcross(dsub(AT(at, AT(l->v, k)), AT(at, AT(l->v, 0))), dsub(AT(at, AT(l->v, k + 1)), AT(at, AT(l->v, 0)))));
+        round_ = dunit(round_);
+        D3s band = {0};
+        V3s corners = {0};
+        Tris tris = {0};
+        for (size_t k = 0; k < n; k++) {
+            D3 way = d3(0., 0., 0.), c = way;
+            for (int j = -6; j <= 6; j++) {
+                const uint32_t v = AT(l->v, (k + n * 6 + (size_t)(j + 6) - 6) % n);
+                way = dadd(way, AT(ways, v));
+                if (j >= -2 && j <= 2) c = dadd(c, dmul(AT(at, v), 0.2));
+            }
+            way = dunit(dsub(way, dmul(round_, ddot(way, round_))));
+            const double half = l->wide * 0.5 + step * 0.25, thick = most(l->wide, step * 4.);
+            for (int j = 0; j < 4; j++) PUSH(m, band, dadd(dadd(c, dmul(round_, j == 0 || j == 3 ? -half : half)), dmul(way, j < 2 ? 0. : thick)));
+        }
+        for (uint32_t k = 0; k < n; k++) for (uint32_t j = 0; j < 4; j++) {
+            const uint32_t a = k * 4 + j, b = k * 4 + (j + 1) % 4, up = (uint32_t)((k + 1) % n) * 4, c = up + (j + 1) % 4, d = up + j;
+            PUSH(m, tris, ((Tri){{a, b, c}}));
+            PUSH(m, tris, ((Tri){{a, c, d}}));
+        }
+        if (cloth_volume(band, tris) < 0.) for (size_t t = 0; t < tris.n; t++) { Tri *v = &AT(tris, t); *v = (Tri){{v->v[0], v->v[2], v->v[1]}}; }
+        for (size_t k = 0; k < band.n; k++) PUSH(m, corners, narrow(AT(band, k)));
+        const Mesh of = mesh_of_tris(m, corners, tris);
+        PUSH(m, *out, cloth_wall(m, &of, threads));
+    }
+}
+
 Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     const RClothFall *f = o->f;
     const RStuffed *r = f->cut.stuffed;
@@ -519,13 +559,12 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     if ((why = opened(m, r, &s))) goto done;
     panels_of(m, &s, threads);
     // ---- what it lies on: what is packed in it, what is hard in it, and what is under it
-    LIST(ClothWall *, Walls);
     Walls list = {0};
     if (r->fill == SOFT_PACKED || r->fill == SOFT_WOOL) {
         Pack pack = {.by = r->give, .lumps = r->lumps, .size = size * 0.33, .out = r->plump, .seed = (uint32_t)f->seed + 11};
         Soft core = {0};
         V3s at = {0};
-        dented(m, &s, r, size, &pack.dents);
+        dented(m, &s, r, size, coarse, &pack.dents);
         if ((why = evened(m, o->form, most(f->step, size * 0.012), threads, &core))) goto done;
         moved(core.at, core.tris, &pack, m);
         for (size_t i = 0; i < core.at.n; i++) PUSH(m, at, narrow(AT(core.at, i)));
@@ -536,10 +575,11 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
         for (size_t i = 0; i < pack.dents.n; i++) AT(pack.dents, i).deep = 0.;
         moved(s.at, s.tris, &pack, m);
     }
-    cut_long(m, f, &s, reach);
+    cut_long(m, f, &s, reach, coarse);
+    const size_t soft = list.n;
     for (size_t i = 0; i < o->n_inside; i++) PUSH(m, list, cloth_wall(m, &o->inside[i], threads));
     for (size_t i = 0; i < o->n; i++) PUSH(m, list, cloth_wall(m, &o->on[i], threads));
-    const ClothWalls walls = {list.p, list.n};
+    const ClothWalls walls = {COPY_OF(m, list).p, list.n};
     ClothPattern p = {0};
     ClothSewn b = {0};
     ClothRule rule = {0};
@@ -572,7 +612,8 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
         Book sewn = book_of(m, n);
         for (size_t i = 0; i < s.lines.n; i++) if (AT(s.lines, i).is == SEAM) { const Line l = AT(s.lines, i); for (size_t k = 0; k + (l.closed ? 0 : 1) < l.v.n; k++) *book_at(&sewn, side_key(AT(l.v, k), AT(l.v, (k + 1) % l.v.n))) = 1; }
         for (size_t i = 0; i < b.bends.n; i++) if (book_has(&sewn, side_key(AT(b.bends, i).v[0], AT(b.bends, i).v[1])) != NOT_ONE) AT(b.bends, i).k = 0.;
-        rule = cloth_rules_of(&g, walls, threads);
+        if (level) strapped(m, &s, p.at, step, threads, &list);
+        rule = cloth_rules_of(&g, (ClothWalls){list.p, list.n}, threads);
         // What flows comes to rest by itself: it rubs.
         if (r->fill == SOFT_GRAIN) rule.air += 2.5;
         // ---- what fills it
@@ -606,7 +647,10 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     for (size_t i = 0; i < n; i++) if (AT(b.held, i)) PUSH(m, p.held, (uint32_t)i);
     id_set(&p.held);
     b.seams.n = 0;
-    cloth_touched(m, mem, o, walls, &p, &b, &rule, &fell, out);
+    // What is packed is not seen: only what is hard is kept out of.
+    const ClothWalls hard = {walls.p + soft, walls.n - soft};
+    rule.on.walls = hard;
+    cloth_touched(m, mem, o, hard, &p, &b, &rule, &fell, out);
     // Its names were made here.
     for (size_t i = 0; i < out->pattern.lines.n; i++) AT(out->pattern.lines, i).name = rig_words(mem, "%s", AT(out->pattern.lines, i).name);
     // It is one skin round what fills it, or a cloth with a rim.

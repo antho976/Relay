@@ -386,7 +386,7 @@ FN(f_sum) {
     Walk w; Val v, all = given(a[1]) ? a[1] : star_int(0);
     if (!star_in_walk(s, &w, a[0])) return WRONG;
     while (walk_next(s, &w, &v)) {
-        const Val more = num_op(s, OP_PLUS, all, v);
+        const Val more = num_op(s, OP_ADD, all, v);
         if (wrong(more)) break;
         if (more.kind == V_UNSET) { star_fail(s, "sum() adds numbers, and there is a %s among them", star_type(v)); break; }
         all = more;

@@ -306,12 +306,15 @@ static Why mesh_in(FigCloths *c, Mem *m, const RCloth *of, bool fine, Mesh *out)
     return why;
 }
 Why fig_cloth_mesh(FigCloths *c, Mem *m, const RCloth *of, Mesh *out) { return mesh_in(c, m, of, false, out); }
+/// How far off the cloth its lines are told, m: what is laid along them lies on it.
+static const double LIES = 0.002;
 Why fig_cloth_lines(FigCloths *c, Mem *m, const RCloth *of, Text name, D3s *at, Ids *from) {
     ClothPattern p; ClothPaths all = {0}; Why why = lies(c, m, of, &p);
     if (why || (why = cloth_lines_at(m, &p, name, &all))) return why;
     PUSH(m, *from, 0);
     for (size_t i = 0; i < all.n; i++) {
-        const ClothPath *l = &AT(all, i);
+        ClothPath *l = &AT(all, i);
+        cloth_lifted(&p, l->at, LIES);
         for (size_t k = 0; k < l->at.n + l->closed; k++) PUSH(m, *at, AT(l->at, k % l->at.n));
         PUSH(m, *from, (uint32_t)at->n);
     }

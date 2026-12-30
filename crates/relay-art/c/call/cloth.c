@@ -407,10 +407,10 @@ CALL(do_stuffed) {
     o.full = PASS(&b, "full", o.fill == SOFT_GRAIN ? 0.85 : 1.15, 0.02, 2.);
     o.weight = PASS(&b, "weight", o.fill == SOFT_GRAIN ? 300. : 0., 0., 5000.);
     o.give = PASS(&b, "give", mean * (o.fill == SOFT_WOOL ? 0.04 : 0.02), 0., mean);
-    o.lumps = PASS(&b, "lumps", o.fill == SOFT_WOOL ? 0.4 : 0.8, 0., 4.); o.plump = PASS(&b, "plump", mean * 0.05, 0., mean); o.gather = PASS(&b, "gather", o.fill == SOFT_PACKED ? 0.15 : 0.07, 0., 1.);
+    o.lumps = PASS(&b, "lumps", o.fill == SOFT_WOOL ? 0.4 : 1.2, 0., 4.); o.plump = PASS(&b, "plump", mean * 0.03, 0., mean); o.gather = PASS(&b, "gather", o.fill == SOFT_PACKED ? 0.15 : 0.07, 0., 1.);
     if (BAD) return WRONG_;
     // A step that is right for its size: as many points for a purse as for a mattress.
-    return made(&b, (RCut){.is = CUT_STUFFED, .stuffed = NEW(RStuffed, o)}, within(round(sqrt(area / 9000.) * 10000.) / 10000., 0.002, 0.2), "cotton", 2.);
+    return made(&b, (RCut){.is = CUT_STUFFED, .stuffed = NEW(RStuffed, o)}, within(round(sqrt(area / 14000.) * 10000.) / 10000., 0.002, 0.2), "cotton", 2.);
 }
 
 // ---- cloth.wear

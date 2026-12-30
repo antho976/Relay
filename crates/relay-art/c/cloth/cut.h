@@ -202,6 +202,7 @@ D3s cloth_crossings(Mem *m, D3s x, Tris tris, double step, unsigned threads);
 const char *cloth_line_names(Mem *m, const ClothPattern *p);
 typedef struct { D3s at; bool closed; } ClothPath;
 LIST(ClothPath, ClothPaths);
+void cloth_lifted(const ClothPattern *p, D3s at, double by);
 Why cloth_lines_at(Mem *m, const ClothPattern *p, Text name, ClothPaths *out);
 
 // ---- touch.c: the last touches of one that has fallen

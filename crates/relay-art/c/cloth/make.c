@@ -596,6 +596,20 @@ Why cloth_lines_at(Mem *m, const ClothPattern *p, Text name, ClothPaths *out) {
     }
     return NULL;
 }
+/// Places on a cloth moved so far off it, to its outer side.
+void cloth_lifted(const ClothPattern *p, D3s at, double by) {
+    for (size_t i = 0; i < at.n; i++) {
+        D3 way = d3(0., 0., 0.);
+        double near = 1e30;
+        for (size_t v = 0; v < p->at.n; v++) near = least(near, dlen(dsub(AT(p->at, v), AT(at, i))));
+        for (size_t t = 0; t < p->tris.n; t++) {
+            const Tri q = AT(p->tris, t);
+            const D3 a = AT(p->at, q.v[0]), b = AT(p->at, q.v[1]), c = AT(p->at, q.v[2]);
+            if (dlen(dsub(dmul(dadd(dadd(a, b), c), 1. / 3.), AT(at, i))) < near + 0.015) way = dadd(way, dcross(dsub(b, a), dsub(c, a)));
+        }
+        AT(at, i) = dadd(AT(at, i), dmul(dunit(way), by));
+    }
+}
 static Why cord_of(Mem *m, const ClothPattern *p, const RCordOn *on, double r, unsigned threads, Mesh *out) {
     if (on->is == CORD_ON_DRAWN) return drawn_cord(m, p, on->drawn, r, threads, out);
     ClothPaths of = {0};

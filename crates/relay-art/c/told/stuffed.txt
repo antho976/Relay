@@ -1,0 +1,23 @@
+Anything sewn and filled: bag, sack, pouch, cushion, mattress, padded strap, toy, puffy jacket, tent wall. Give a rough closed solid: its surface becomes the cloth, a little more
+of it than needed, held short at seams and cords, and it falls round what fills it. The folds are the cloth's own: no noise, no .swell. A packed rucksack, whole:
+```
+f = solid.box((.34, .2, .52), at=(0, 0, .27), bev=.05, seg=4)                       # the load: any closed solid, blends too
+s = cloth.stuffed(f, cinch={"low": .14, "top": .38}, wide=.025, seams=[[(-.09, -.1, .5), (-.09, -.1, .03)], [(.09, -.1, .5), (.09, -.1, .03)]],
+    inside=[solid.cyl(.045, .24, at=(.06, -.08, .26))])                              # a bottle that shows through
+a = Asset("SM_Pack"); a.add(s, "Canvas")
+for n in ("low", "top"):
+    for l in s.lines(n): a.add(forge.strap(l, of="webbing", wide=.025, ends="sewn"))  # lies on the cloth as it fell
+a.add(solid.cyl(.014, .005).bevel(.001), "Brass", m=s.on((.1, -1, .44), way=(0, 1, 0)))     # s.on(from, way=): any place on it, for buckles and badges
+a.texture({"Canvas": [tex.like("canvas", color="#5d6040")] + [tex.seam(l) for l in s.lines("seam")]}, size=2048).done()
+```
+cloth.stuffed(form, fill="packed")  keeps the form, lumpy and pressed out between its cords | "soft" foam, wool, down: evener, tighter | "grain" flour, sand, beans: sinks and
+    stands on the floor, full=.85 of it, weight=300 kg a m3 | "air" as much as full= says, no form | "none" only its cloth and inside=
+  seams="edges" (usual: the form's sharp ones; a bev=.05 has none) | a line of places | a height | ("x", .1) a plane | [several] | {"side": one}; False
+  cinch= the same, a cord or strap round it: tight=.08 shorter than the form there (.5: a sack tied shut), wide=0 m of a strap; own ones: {"neck": {"at": .6, "tight": .5}}
+  pull=[(a place, how far in or (x, y, z), r=.008), ..]  buttons, a buckle's corner   open=.6 | ("y", .1)  cut off past there: a mouth with a rim   inside=[solids] push out
+  slack=.1 (soft .03) more cloth, more folds   gather=.15 at seams and cords   plump= m between them   give= lumps=1.2 m and how uneven   step= finer; quarter the size: 8 times the time
+  and on= floor= pin= fabric= stiff= seed= as all cloth: art_spec("cloth"). Leather, stiff: broad folds; cotton, silk: fine ones
+s.lines(name, gap=.02)  the places of its "seam", "cinch", "mouth" or your names, a list of lines   s.cord(name, r)  piping or a rope there   high=[(s, mat)] with s.fewer(6000) for a game
+Sack: cloth.stuffed(solid.box((.42, .24, .7), at=(0, 0, .35), bev=.07, seg=4), "grain", full=.8, cinch=.6, tight=.5)   half empty and open: full=.5, open=.62
+Buttoned seat: cloth.stuffed(solid.box((.5, .5, .1), bev=.03, seg=3), "soft", pull=[((x, y, .05), .04) for x in (-.12, .12) for y in (-.12, .12)])
+A flap: cloth.rect(..) on=[s] over it. A strap's padding: a flat box bent, "soft". One body in 2 to 4 s; draft=True halves the grid.

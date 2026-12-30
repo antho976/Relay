@@ -716,7 +716,7 @@ CALL(do_spline) {
 Val call_on_lines(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "lines", 1, "name", "gap");
-    const Text name = text(&b, "name", ""); const double gap = call_among(s, "lines() `gap`", real(&b, "gap", 0.03), 0.001, 10.); RShape o = me(self); D3s at = {0}; Ids from = {0};
+    const Text name = text(&b, "name", ""); const double gap = call_among(s, "lines() `gap`", real(&b, "gap", 0.02), 0.001, 10.); RShape o = me(self); D3s at = {0}; Ids from = {0};
     if (!BAD && (o.is != SHAPE_SOLID || o.solid->is != SOLID_CLOTH)) star_fail(s, "lines() is for cloth as it fell, before anything else is done to it");
     if (BAD) return WRONG_;
     if (!store(s)->help->lines) return call_later(s, "cloth.lines");

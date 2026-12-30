@@ -39,6 +39,9 @@ static const char beasts_[] = {
 static const char rust_[] = {
 #embed "rust.txt"
 };
+static const char stuffed_[] = {
+#embed "stuffed.txt"
+};
 static const char ways_[] = {
 #embed "ways.txt"
 };
@@ -215,6 +218,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"forms", {forms_, sizeof forms_}}, {"form", {forms_, sizeof forms_}}, {"anatomy", {forms_, sizeof forms_}}, {"animals", {forms_, sizeof forms_}}, {"animal", {forms_, sizeof forms_}}, {"skull", {forms_, sizeof forms_}},
     {"figures", {figures_, sizeof figures_}}, {"figure", {figures_, sizeof figures_}},
     {"rust", {rust_, sizeof rust_}}, {"rusty", {rust_, sizeof rust_}}, {"rusted", {rust_, sizeof rust_}}, {"peeling", {rust_, sizeof rust_}}, {"chipped", {rust_, sizeof rust_}},
+    {"stuffed", {stuffed_, sizeof stuffed_}}, {"bag", {stuffed_, sizeof stuffed_}}, {"bags", {stuffed_, sizeof stuffed_}}, {"sack", {stuffed_, sizeof stuffed_}}, {"backpack", {stuffed_, sizeof stuffed_}}, {"rucksack", {stuffed_, sizeof stuffed_}}, {"pouch", {stuffed_, sizeof stuffed_}}, {"upholstery", {stuffed_, sizeof stuffed_}},
     {"beasts", {beasts_, sizeof beasts_}}, {"beast", {beasts_, sizeof beasts_}}, {"horse", {beasts_, sizeof beasts_}}, {"wolf", {beasts_, sizeof beasts_}}, {"dog", {beasts_, sizeof beasts_}}, {"cat", {beasts_, sizeof beasts_}}, {"dragon", {beasts_, sizeof beasts_}}, {"saddle", {beasts_, sizeof beasts_}}, {"mount", {beasts_, sizeof beasts_}}, {"quadruped", {beasts_, sizeof beasts_}},
     {"birds", {birds_, sizeof birds_}}, {"bird", {birds_, sizeof birds_}}, {"feathers", {birds_, sizeof birds_}}, {"wings", {birds_, sizeof birds_}},
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},
