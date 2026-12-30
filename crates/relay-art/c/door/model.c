@@ -1,4 +1,4 @@
-// What a finished model has beside its shape: the ways its corners face, sparser versions for far away, what an engine collides with.
+// What a finished model has beside its shape: the ways its corners face, what an engine collides with.
 #include "door/door.h"
 #include "model/model.h"
 
@@ -45,34 +45,6 @@ const char *door_ways(Door *d) {
     (void)mesh_give(d->m, &t, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = n});
     const Tangents way = finish_tangents(d->m, &t, uv->data.v2);
     door_give(d, "t", way.p, faces_of(of), 3, 4, 'f', 4);
-    return NULL;
-}
-
-const char *door_far(Door *d) {
-    Mem *m = d->m;
-    Mesh of = d->in.p[0].mesh;
-    const Tree *l = jot_get(d->req, "tris");
-    const size_t faces = faces_of(&of);
-    if (l->kind != JSON_LIST || !l->n || l->n > 8) return "far() takes how many triangles each sparser version has, or its share of them: [.5, .2, .05], eight at most";
-    if (!mesh_layer(&of, "normal")) (void)mesh_give(m, &of, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, &of, door_real(d, "sharp", 50.), d->threads)});
-    const Layer *mat = mesh_layer(&of, "mat");
-    Mesh all = {0};
-    Ids each = {0};
-    for (size_t i = 0; i < l->n; i++) {
-        double x = 0.;
-        if (!jot_f64(l->p[i].is, &x) || !(x > 0.)) return jot_fmt(m, "far(): the %zu. is a share of the triangles, or how many: .5 or 2000", i + 1);
-        const size_t n = x < 1. ? place((double)faces * x) : place(x);
-        bool fair;
-        Mesh one;
-        const Why why = n >= faces ? NULL : solid_sparser(m, &of, n > 4 ? n : 4, solid_thin_far, NULL, mat ? mat->data.u32 : (Ids){0}, &fair, &one);
-        if (why) return why;
-        if (n >= faces) one = of;
-        // Which came of which is told by how many each has: v and f of all are one list.
-        PUSH(m, each, (uint32_t)one.at.n); PUSH(m, each, (uint32_t)faces_of(&one));
-        mesh_add(m, &all, &one);
-    }
-    door_give_mesh(d, &all);
-    door_give(d, "each", each.p, l->n, 1, 2, 'u', 4);
     return NULL;
 }
 

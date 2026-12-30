@@ -1,4 +1,6 @@
 """relay_art.py against the program itself: python3 tried.py <relay-art>. What goes there and back is the same, what is lost is told, and what is wrong is refused with its reason."""
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -59,6 +61,40 @@ told("bones come back", b.bones is not None and b.bones.names == bones.names and
 told("so do shape and stuffs", off(middles(o), middles(b)) < 2e-4 and b.mats == o.mats, f"{len(o.f)} {len(b.f)}")
 told("and it moves as it did", off(middles(o.posed({"leg": (30, 10, 0), "head": (0, 0, 40)})), middles(b.posed({"leg": (30, 10, 0), "head": (0, 0, 40)}))) < 3e-4)
 told("its looks too", b.looks["Eye"]["rough"] == .1 and off(b.looks["Eye"]["color"], (64 / 255, 32 / 255, 16 / 255)) < .003, b.looks["Eye"])
+
+# Far versions of a body in fur, bones or none: the skin stays closed, the fur goes by whole strips, and shapes come along.
+def edges(m, name):
+    """How many edges of a stuff have a triangle on one side only, by where their points are."""
+    f = np.unique(m.v.round(6), axis=0, return_inverse=True)[1].reshape(-1)[m.f[m.mat == m.mats.index(name)]] if name in m.mats else np.zeros((0, 3), int)
+    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+    return int((np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0, return_counts=True)[1] == 1).sum()), len(f)
+
+
+body = ball(60, (.1, .1, .16), mat="Skin")
+body = body.copy(bones=ra.Bones(["root", "top"], [-1, 0], [(0, 0, -.1), (0, 0, .02)]), joints=np.tile([0, 1, 0, 0], (len(body.v), 1)))
+up_ = np.clip(body.v[:, 2] / .1 + .5, 0, 1)
+body.weights = np.stack([1 - up_, up_, 0 * up_, 0 * up_], 1).astype(np.float32)
+furred = body + body.strands("fur", length=.01, tris=20000)
+smile = np.where(furred.v[:, 2:] > .05, [[0., 0, .01]], 0)
+files = furred.write("SK_far.glb", far=[.5, .2], shapes={"smile": smile})
+for i, share in ((1, .5), (2, .2)):
+    x = ra.read(files[i])
+    open_, skin = edges(x, "Skin")
+    told(f"LOD{i} of a body in fur has a closed skin with its share", open_ == 0 and skin > share * .5 * len(body.f), f"{open_} open edges, {skin} of {len(body.f)}")
+    told(f"and as many triangles as were asked for", abs(len(x.f) / (share * len(furred.f)) - 1) < .1, f"{len(x.f)} of {len(furred.f)}")
+bare = furred.copy(bones=None, joints=None, weights=None)
+for a, b in zip(furred.far([.5, .2]), bare.far([.5, .2])):
+    told("bones or none, it is thinned the same", len(a.f) == len(b.f) and off(a.v, b.v) == 0)
+    on = np.isin(np.arange(len(a.v)), a.f[a.mat == 0])
+    told("its skin hangs as it did", off(a.weights[on].sum(1), np.ones(on.sum())) < 1e-5 and off((a.weights * (a.joints == 1)).sum(1)[on], np.clip(a.v[on, 2] / .1 + .5, 0, 1)) < 1e-4)
+raw = [open(f, "rb").read() for f in files]
+told("its far files have the shape", all(b'"smile"' in x for x in raw))
+s_ = a.carried(smile)
+told("which moves what it moved", off(s_[on & (a.v[:, 2] > .06)], np.tile([0, 0, .01], ((on & (a.v[:, 2] > .06)).sum(), 1))) < 1e-6 and not s_[on & (a.v[:, 2] < .04)].any())
+hung_ = io.StringIO()
+with contextlib.redirect_stderr(hung_):
+    furred.write("SK_other.glb", far=[body.copy(v=body.v + 1)], shapes={"smile": smile})
+told("shapes that cannot come along are told", "smile are not in its file" in hung_.getvalue(), hung_.getvalue()[:200])
 
 # A wide stone under it that hangs on its head: a loose piece on one bone is held as it was meant, though its far end is nearer to others. And silence is the answer.
 stone = ball(24, (.16, .16, .02), (.0, 0, -.16), mat="Stone")

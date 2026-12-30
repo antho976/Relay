@@ -5,6 +5,7 @@
 //   test told            what a bake and an unwrap say is wrong: of each fault its line, of a sound one nothing
 //   test drawn           a ball drawn to the outline of an egg on a photograph whose camera is kept, on one thread and on four; a photograph of something else is left out
 //   test coated          a coat of two hues has both where they were said; one of too few triangles says so, a sound one nothing
+//   test furred          a ball in fur, thinned for far away: its skin is closed, its fur whole strips
 //   test spoilt <n>      n asks with bytes and numbers of their arrays spoilt: refused with a reason or done, and no memory touched but their own
 //   test race <n>        n threads, each with all of it
 // run: jobs
@@ -13,6 +14,7 @@
 // run: told
 // run: drawn
 // run: coated
+// run: furred
 // run: spoilt 120
 // threads: race 3
 #define _GNU_SOURCE
@@ -129,7 +131,7 @@ static const Asked JOBS[] = {
     {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"ao\", \"edge=.01\", \"n\", \"p\"]}", 1, {"ao", "edge", "by", "p"}, 0, 0},
     {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"face\", \"mat\", \"thin\", \"cavity\"], \"cage\": 0.1}", 2, {"face", "mat", "thin", "cavity"}, 0, 0},
     {"{\"do\": \"normals\", \"sharp\": 30}", 1, {"n", "t"}, 0, 0},
-    {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "n"}, 300, 400},
+    {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "pfrom", "pshare"}, 300, 400},
     {"{\"do\": \"collide\", \"how\": \"convex\", \"pieces\": 4}", 1, {"v", "each"}, 20, 600},
     {"{\"do\": \"collide\", \"how\": \"box\"}", 1, {"v", "each"}, 12, 12},
     {"{\"do\": \"heap\", \"n\": [30], \"sizes\": [[0.1, 0.4]], \"at\": [[0.1, 0.05, null, 0.2, 1.0]], \"core\": true, \"stuff\": \"brick\", \"mats\": [\"A\"]}", 1, {"of", "at", "turn", "seen"}, 0, 0},
@@ -487,6 +489,71 @@ static void drawn(void) {
     if (rmdir(at) || rmdir(dir)) SAY("something is left in %s", dir);
     mem_close(&m);
 }
+/// A ball in fur, thinned: its skin stays closed and has its share, the fur is of whole strips that show about as much, each point says where on the near one
+/// it is, and one thread says what four say.
+static void furred(void) {
+    MakeTool *t = make_open(&(MakeSet){.threads = 4});
+    Mem m;
+    mem_open(&m);
+    Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
+    const Bytes skin = import_npz_of(&m, a.all.p, a.all.n);
+    const Done c = asked(&m, t, 4, "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 40000}", &skin, 1);
+    if (c.why) SAY("a coat: %s", c.why);
+    const ImportArray *v = got(&c, "v"), *f = got(&c, "f"), *uv = got(&c, "uv");
+    Ball b = {.m = &m};
+    Ids mat = {0};
+    for (size_t i = 0; i < a.v.n; i++) PUSH(&m, b.v, a.v.p[i]);
+    for (size_t i = 0; i < a.f.n; i++) { PUSH(&m, b.f, a.f.p[i]); PUSH(&m, mat, 0u); for (int k = 0; k < 3; k++) { const V3 p = AT(a.v, a.f.p[i].v[k]); PUSH(&m, b.uv, ((V2){{p.c[0], p.c[2]}})); } }
+    for (size_t i = 0; i < v->rows; i++) PUSH(&m, b.v, v3((float)import_at(v, i, 0, 0), (float)import_at(v, i, 0, 1), (float)import_at(v, i, 0, 2)));
+    for (size_t i = 0; i < f->rows; i++) {
+        Tri x;
+        for (size_t k = 0; k < 3; k++) { x.v[k] = (uint32_t)import_at(f, i, 0, k) + (uint32_t)a.v.n; PUSH(&m, b.uv, ((V2){{(float)import_at(uv, i, k, 0), (float)import_at(uv, i, k, 1)}})); }
+        PUSH(&m, b.f, x); PUSH(&m, mat, 1u);
+    }
+    lay(&b, "v", b.v.p, b.v.n, 1, 3, 'f', 4);
+    lay(&b, "f", b.f.p, b.f.n, 1, 3, 'u', 4);
+    lay(&b, "uv", b.uv.p, b.f.n, 3, 2, 'f', 4);
+    lay(&b, "mat", mat.p, mat.n, 1, 1, 'u', 4);
+    const Bytes file = import_npz_of(&m, b.all.p, b.all.n);
+    const char *req = "{\"do\": \"far\", \"tris\": [0.5, 0.2], \"mats\": [\"Skin\", \"Fur\"]}";
+    const Done o = asked(&m, t, 4, req, &file, 1), one = asked(&m, t, 1, req, &file, 1);
+    if (o.why) SAY("%s: %s", req, o.why);
+    if (o.out.n != one.out.n || memcmp(o.out.p, one.out.p, o.out.n)) SAY("%s: another answer on one thread", req);
+    (void)sound(&o, req);
+    if (!jot_none(jot_get(o.d.say, "wrong"))) SAY("%s: something is said of a sound one", req);
+    const ImportArray *w = got(&o, "v"), *g = got(&o, "f"), *is = got(&o, "mat"), *each = got(&o, "each"), *from = got(&o, "pfrom"), *share_ = got(&o, "pshare");
+    if (!is || !each || !from || !share_ || from->rows != w->rows || share_->rows != w->rows) SAY("%s: a point does not say where it is", req);
+    double near = 0.;
+    for (size_t i = a.f.n; i < b.f.n; i++) { const uint32_t *x = b.f.p[i].v; near += (double)len(cross(sub(AT(b.v, x[1]), AT(b.v, x[0])), sub(AT(b.v, x[2]), AT(b.v, x[0])))); }
+    for (size_t l = 0, first = 0; l < 2; l++) {
+        const size_t n = (size_t)import_at(each, l, 0, 1), want = b.f.n / (l ? 5 : 2);
+        V3s at = {0};
+        Tris tris = {0};
+        double area = 0.;
+        for (size_t i = 0; i < w->rows; i++) PUSH(&m, at, v3((float)import_at(w, i, 0, 0), (float)import_at(w, i, 0, 1), (float)import_at(w, i, 0, 2)));
+        for (size_t i = first; i < first + n; i++) {
+            Tri x;
+            for (size_t k = 0; k < 3; k++) {
+                x.v[k] = (uint32_t)import_at(g, i, 0, k);
+                const size_t q = (size_t)import_at(from, x.v[k], 0, 0);
+                if (q >= b.f.n || (q < a.f.n) != (import_at(is, i, 0, 0) < .5)) SAY("%s: a point of the %s says it is on the other", req, import_at(is, i, 0, 0) < .5 ? "skin" : "fur");
+                const double sum = import_at(share_, x.v[k], 0, 0) + import_at(share_, x.v[k], 0, 1) + import_at(share_, x.v[k], 0, 2);
+                if (!(fabs(sum - 1.) < 1e-5)) SAY("%s: a point has %g of its place", req, sum);
+            }
+            if (import_at(is, i, 0, 0) < .5) PUSH(&m, tris, x);
+            else area += (double)len(cross(sub(AT(at, x.v[1]), AT(at, x.v[0])), sub(AT(at, x.v[2]), AT(at, x.v[0]))));
+        }
+        const Mesh s = mesh_of_tris(&m, at, tris), whole_ = mesh_weld(&m, &s, 1e-7f, 1);
+        const Report r = mesh_report(&whole_, 1);
+        if (!r.closed) SAY("%s: LOD%zu: %zu edges of the skin lie open", req, l + 1, r.open);
+        if (tris.n * 10 < a.f.n * (l ? 1 : 3)) SAY("%s: LOD%zu: %zu triangles of the skin's %zu are left", req, l + 1, tris.n, a.f.n);
+        if (n * 10 > want * 11 || n * 10 < want * 8) SAY("%s: LOD%zu: %zu triangles, not %zu", req, l + 1, n, want);
+        if (area < near * .5 || area > near * 1.5) SAY("%s: LOD%zu: %.0f%% of the fur is seen", req, l + 1, area / near * 100.);
+        first += n;
+    }
+    mem_close(&m);
+    make_close(t);
+}
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
     if (argc < 2) return 2;
@@ -496,6 +563,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "told")) told();
     else if (!strcmp(argv[1], "drawn")) drawn();
     else if (!strcmp(argv[1], "coated")) { coated(); few(); }
+    else if (!strcmp(argv[1], "furred")) furred();
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];

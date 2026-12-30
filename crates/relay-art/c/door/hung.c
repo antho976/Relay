@@ -34,13 +34,11 @@ static int by_line(const void *a, const void *b) {
     if (x->of[1] != y->of[1]) return x->of[1] < y->of[1] ? -1 : 1;
     return x->id < y->id ? -1 : x->id > y->id;
 }
-/// For each point a number of its piece, each number below that of the points. Triangles with an edge at one place are of one piece, however often the file has
-/// its points; two strips of fur that only touch are two, and a point both have goes with the first.
-static Ids pieces(Mem *m, const Mesh *of) {
-    Ids up = {0}, same = {0}, out = {0};
+Ids door_loose(Mem *m, const Mesh *of) {
+    Ids up = {0}, same = {0};
     Placeds l = {0};
     Lines e = {0};
-    for (size_t i = 0; i < of->at.n; i++) { PUSH(m, out, NOWHERE); PUSH(m, same, (uint32_t)i); PUSH(m, l, ((Placed){of->at.p[i], (uint32_t)i})); }
+    for (size_t i = 0; i < of->at.n; i++) { PUSH(m, same, (uint32_t)i); PUSH(m, l, ((Placed){of->at.p[i], (uint32_t)i})); }
     if (l.n) qsort(l.p, l.n, sizeof *l.p, by_place);
     for (size_t i = 1; i < l.n; i++) if (!apart(&l.p[i].at, &l.p[i - 1].at)) AT(same, l.p[i].id) = AT(same, l.p[i - 1].id);
     for (size_t f = 0; f < faces_of(of); f++) {
@@ -53,12 +51,20 @@ static Ids pieces(Mem *m, const Mesh *of) {
     }
     if (e.n) qsort(e.p, e.n, sizeof *e.p, by_line);
     for (size_t i = 1; i < e.n; i++) if (e.p[i].of[0] == e.p[i - 1].of[0] && e.p[i].of[1] == e.p[i - 1].of[1]) one(&up, e.p[i].id, e.p[i - 1].id);
+    for (size_t f = 0; f < up.n; f++) { const uint32_t h = head(&up, (uint32_t)f); AT(up, f) = h; }
+    return up;
+}
+/// For each point a number of its piece, each number below that of the points; a point two pieces have goes with the first.
+static Ids pieces(Mem *m, const Mesh *of) {
+    const Ids up = door_loose(m, of);
+    Ids out = {0};
+    for (size_t i = 0; i < of->at.n; i++) PUSH(m, out, NOWHERE);
     // A piece is named by the first point it has.
     Ids name = {0};
     for (size_t f = 0; f < up.n; f++) PUSH(m, name, NOWHERE);
     for (size_t f = 0; f < up.n; f++) for (uint32_t c = AT(of->from, f); c < AT(of->from, f + 1); c++) {
         const uint32_t p = AT(of->corners, c);
-        uint32_t *is = &AT(name, head(&up, (uint32_t)f));
+        uint32_t *is = &AT(name, AT(up, f));
         if (AT(out, p) != NOWHERE) continue;
         if (*is == NOWHERE) *is = p;
         AT(out, p) = *is;
@@ -86,8 +92,7 @@ static void grounds(Mem *m, const Mesh *of, Ids *piece) {
     for (size_t i = 0; i < of->at.n; i++) if (AT(size, AT(*piece, i)) > 6.f * usual) piece->p[i] = NOWHERE;
     for (size_t i = 0; i < of->at.n; i++) if (piece->p[i] == NOWHERE) piece->p[i] = (uint32_t)i;
 }
-/// How much of each corner of `t` there is at `p`, a place on it.
-static V3 shares(const Tri3 *t, V3 p) {
+V3 door_shares(const Tri3 *t, V3 p) {
     double e[3][3], area[3], all = 0.;
     for (int k = 0; k < 3; k++) for (int c = 0; c < 3; c++) e[k][c] = (double)t->p[k].c[c] - (double)p.c[c];
     for (int k = 0; k < 3; k++) {
@@ -122,7 +127,7 @@ const char *door_hung(Door *d) {
     for (size_t i = 0; i < of->at.n; i++) {
         const Near *b = &AT(best, piece.n ? AT(piece, i) : i);
         if (b->tri == NOWHERE) return jot_fmt(m, "point %zu of it has no place on the body", i);
-        const V3 s = shares(&AT(tris, b->tri), b->at);
+        const V3 s = door_shares(&AT(tris, b->tri), b->at);
         PUSH(m, tri, b->tri);
         for (int k = 0; k < 3; k++) PUSH(m, share, s.c[k]);
         PUSH(m, far, b->d);
