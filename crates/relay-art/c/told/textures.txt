@@ -5,7 +5,8 @@ a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ..)  before .
   All become one, M_<Asset>, one set of pictures. Those not named stay as they were.
   size 256 to 4096; left out, a sculpted prop's is chosen by how much of it there is. What is sculpted is baked by itself. light=True:
   bevels are baked, not in the mesh (a figure: its fine skin; human() so from size=2048). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage=: metres its rays start out.
-  over: layers over all. dense={"Mat": 2}: more pixels there, .05 to 8 times. uv="keep": the file's own UVs. margin=: pixels between pieces.
+  over: layers over all. dense={"Mat": 2}: more pixels there, .05 to 8 times. alike=True or ["Key"]: pieces of one shape (keys, links, bricks)
+    show the pixels of one to four of them, dirt and rust too, and so all have more. uv="keep": the file's own UVs. margin=: pixels between pieces.
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (normals in 16 bits) | "dds" (BC7, BC5 with smaller
   copies, for Godot); green="unreal" (down) | "godot" (up) for those beside it, a .glb's is always up. lightmap=True: a second UV set.
   sets={"Head": ["Skin", "Eyes"], "Trim": {"mats": ["Trim"], "size": 512}}: those get a material and pictures of their own,

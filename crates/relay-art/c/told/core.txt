@@ -26,8 +26,9 @@ a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
 a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
 a.span(corner_a, corner_b, mat, bev=.0015)          # a box between two corners
 a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  # 2D outline (+holes) in XY, t thick up from z=0
-a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  # (r, z) points turned round Z
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40, wall=0)  # (r, z) points turned round Z
   # points where it turns by less than sharp degrees are drawn as a curve, sharper ones stay corners; sharp=0 keeps every point
+  # wall=.004: a hollow one, its outline the outer side alone (a cup, a bell, a pipe); below 0 the inner side
 a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  # bar through 3D points; r a number or lambda t: ...
 a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin between equal-length 3D loops
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
@@ -37,11 +38,11 @@ a.done(collide="hull"|"boxes"|"mesh"|"none", ao=.10, sharp=50)   # finish: norma
   # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
 Your own sculpt, by any program, millions of triangles: np.savez("raw.npz", v=V, f=F, c=RGB) (metres, Z up; c by point, optional) or a .glb, then
   a.add(solid.file("raw.npz"), "Bronze"); a.done(tris=56000): mended, thinned, unwrapped, its fine form and colours baked; texture() paints it
-Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
+Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z; m=xf(..) stands for both.
 Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
 
 Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(cx, cy, r, a0, a1, n=8);
-flat(outline, z); xf(at, rot) with .point(p); Rng("seed").random()/uniform/gauss/randint/choice;
+flat(outline, z); xf(at, rot), or xf(at, z=(0, 1, 1), x= or y=): the ways its axes look; .point(p) .at .x .y .z, a.then_after(b): b first; Rng("seed").random()/uniform/gauss/randint/choice;
 pow(a, b) (there is no **) sin cos tan atan2 sqrt hypot radians degrees floor ceil copysign pi; vec.add sub mul dot cross length norm lerp;
 put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
 

@@ -130,7 +130,7 @@ static bool says(const CheckFindings *all, const char *check, uint32_t line, con
     for (size_t i = 0; i < all->n; i++) {
         const CheckFinding *f = &all->p[i];
         if (strcmp(f->check, check)) continue;
-        bool every = f->has_at && f->at.line == line;
+        bool every = !line || (f->has_at && f->at.line == line);
         for (; *words; words++) every &= strstr(f->message, *words) || strstr(f->fix, *words);
         if (!every) printf("%s, line %u: %s. %s\n", check, f->at.line, f->message, f->fix);
         return every;
@@ -156,6 +156,11 @@ static void told(const char *path) {
     // The bar of line 5 has some too, and comes first; the tube of line 8 has nearly all.
     if (!says(&c.findings, "degenerate", 3, (const char *const[]){"in one part", "called from line 8", ".remesh(", NULL})) exit(1);
     if (!says(&c.findings, "non_manifold", 3, (const char *const[]){"the first at [0.04, 0.04, 0.03]", "called from line 9", NULL})) exit(1);
+    // Over its budget: all four that one line put there, counted together.
+    CheckRules few = rules_;
+    few.budget = 1000;
+    const CheckSaid over = check_asset(&m, ones.p[0].built, ones.p[0].recipe, &few, 2);
+    if (!says(&over.findings, "budget", 0, (const char *const[]){"at line 3, 4 of them, 14822 (.fewer(tris=250))", NULL})) exit(1);
     make_close(t);
     mem_close(&m);
     printf("%zu findings, each where its fault is\n", c.findings.n);

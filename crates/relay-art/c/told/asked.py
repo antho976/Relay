@@ -302,12 +302,12 @@ solid.*: m  # at and rot in one, xf(..): core.txt says it of a.loft
 a_solid.move: m  # the same
 a_kit.move: m
 solid.sheet: bev seg  # as an Asset's, core.txt
-solid.lathe: rim inside sharp  # as an Asset's
+solid.lathe: rim inside sharp wall  # as an Asset's
 solid.loft: cap wear  # as an Asset's
 solid.tube: bend cap closed  # as an Asset's
 solid.scatter: density by seed turn lean sink overlap  # as a solid's own scatter, one line above it
 solid.blend: of r fine tris  # a.blend(b, ..) with all of them in one list
-a.*: grain uv wear_all offset uvscale  # core.txt: every shape takes them
+a.*: grain uv wear_all offset uvscale m  # core.txt: every shape takes them
 an_rng.uniform: a b  # Python's own, core.txt
 an_rng.randint: a b
 an_rng.gauss: mu sigma
@@ -317,7 +317,6 @@ cloth.tabard: from  # another word for top
 f.add: uv uvscale wear_all  # as every shape, core.txt
 forge.paint: gun  # what is painted, the first
 f.cap: rot  # taken and not read: a bar has its two ends
-an_xf.then_after: inner  # shapes and kits have at, rot and .move()
 a.sheet: back  # refused by every sheet: the call looks at it for none
 """
 # Not told and not looked at yet: a gap to close. Take a line out when its topic has it.

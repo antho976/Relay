@@ -261,13 +261,16 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
     Ids many = {0}, times = {0};
     for (size_t i = 0; part && i < part->u32.n; i++) { while (many.n <= part->u32.p[i]) PUSH(m, many, 0); many.p[part->u32.p[i]]++; }
     // What one line put there again and again is counted together: six hundred leaves of 400 are more than any one part.
-    Ids first = {0};
+    // Two of one line may be a trunk and its leaves, and are said apart.
+    Ids first = {0}, on_line = {0};
     for (size_t i = 0; i < many.n; i++) PUSH(m, times, 1);
-    for (uint32_t i = 0; i < n && i < many.n; i++) {
+    for (int merge = 0; merge < 2; merge++) for (uint32_t i = 0; i < n && i < many.n; i++) {
         const uint32_t line = recipe->parts.p[i].span.line;
-        while (first.n <= line) PUSH(m, first, UINT32_MAX);
+        while (first.n <= line) { PUSH(m, first, UINT32_MAX); PUSH(m, on_line, 0); }
+        if (!merge) { on_line.p[line]++; continue; }
         const uint32_t to = first.p[line];
-        if (to == UINT32_MAX) first.p[line] = i; else { many.p[to] += many.p[i]; many.p[i] = 0; times.p[to]++; }
+        if (to == UINT32_MAX) first.p[line] = i;
+        else if (on_line.p[line] > 2) { many.p[to] += many.p[i]; many.p[i] = 0; times.p[to]++; }
     }
     Bytes said = {0};
     for (int k = 0; k < 3; k++) {

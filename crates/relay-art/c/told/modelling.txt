@@ -8,6 +8,7 @@ Copies. s.array(n, step, rot, scale)  rot, scale add up; n=(nx, ny, nz), step=(d
   s.rivets(every=.05, r=.006, inset, side="all", how="dome", head=solid, within)  only the rivets, along the rims of flat faces; corners=True: just there,
     fill=True: all over  how: dome flat cone pyramid nail hex screw
 Paths (lists of points): path.spline(pts, closed) .even(pts, n | every) .round(pts, r) .length(pts) .hang(a, b, slack=.1) .svg(d, size)
+  .frames(pts, n | every, up, closed)  [xf, ..] on the way, x along it, z up: for m in ..: a.add(pick(), "Oak", m=m), where copies differ
   .arc(r, a0, a1) .circle(r, n=48) .helix(r, h, turns, r2)  n=: points
   Glass wants path.spline(pts, 48, fair=True) and seg=128, or its shine has corners
 Along a path. solid.sweep(section, path, size, scale, twist, cap=True, up, bend)  section: points (x right, y up) or a name; scale=lambda t: 1 - t: a horn
@@ -32,7 +33,7 @@ Mesh. s.remesh(edge, sharp=35)  even triangles  s.remesh(voxel=.01, tris)  one c
   s.fit(size | height, pivot="base"|"centre"|"corner"|"keep", up="z")  up: what is up in it now
   s.trim(v0, v1, along="x")  UVs in a band of a trim sheet  s.bounds()  ((x, y, z), (x, y, z))
 On its skin: p = s.on(at, way=(0, 0, -1))  where a ray meets it: a.add(badge, "Brass", m=p) sits there, z out, y up; tex.stamp(p.at, .1)
-  p.point((0, 0, .01)) 1 cm off it; land.on((x, y, 9999)).at[2]: the ground
+  miss=None: None where it meets nothing, not a stop; p.point((0, 0, .01)) 1 cm off it; land.on((x, y, 9999)).at[2]: the ground
 a.done(collide="convex", hulls=8)  "box" "ball" "capsule" cost a game least
 ```
 a = Asset("SM_WellHead")

@@ -328,10 +328,16 @@ room.build("Chair", room.chair("medieval"), (0, 0)) # build() `at`, a place (x, 
 room.whole("tavern", 8) # whole() `name` should be text, not `8` || such as room.whole("tavern", size=(8, 6))
 room.whole("tavern", (80, 60)) # whole() `name` should be text, not `(80, 60)` || such as room.whole("tavern", size=(8, 6))
 room.whole("tavern", (1, 1)) # whole() `name` should be text, not `(1, 1)` || such as room.whole("tavern", size=(8, 6))
-physics.drop(s) # physics.drop() `things` should be a list or tuple, not solid `solid(box)` || such as physics.drop(a, at=(0, 0, 3))
+physics.drop(3) # physics.drop() `things` should be a list or tuple, not int `3` || such as physics.drop(a, at=(0, 0, 3))
+physics.drop(s, kind="Moves") # physics.drop() places no solids, it says where they lie: `kind` is for assets
+physics.pile([s, 3]) # what is let go of should be a solid, such as solid.box((1, 1, 1)), not int `3`
+physics.settle([s]) # physics.settle() lets go of what put() placed; solids go to physics.drop(), pile() or scatter()
+xf(rot=(0, 0, 9), z=(0, 1, 0)) # xf() takes `rot`, or the ways its axes look (`x`, `y`, `z`), not both
+xf(x=(1, 0, 0), y=(2, 0, 0)) # xf() `x` and `y` look along one line
+path.frames([(0, 0, 0)], n=3) # points
+solid.lathe([(0, 0), (1, 0), (1, 1)], wall=.1, rim=[1]) # lathe() `rim` counts the points of an outline drawn whole
 physics.drop(a, at=5) # at should be a list or tuple, not int `5` || such as physics.drop(a, at=(0, 0, 3))
 physics.drop(a, (0, 0, 3), n=5000) # physics.drop() got `n` twice || such as physics.drop(a, at=(0, 0, 3))
-physics.pile(s, 24, at=(0, 0, 0)) # physics.pile() `things` should be a list or tuple, not solid `solid(box)` || such as physics.pile(a, 24, at=(0, 0, 0))
 physics.scatter(a, 12, at=(0, 0, 0), wide=(1, 2, 3)) # physics.scatter() `wide`, metres or (x, y), should have 2 numbers, has 3: `(1, 2, 3)` || such as physics.scatter(a, 12, at=(0, 0, 0), wide=2)
 physics.drop(a, (0, 0, 3), made_of="cheese") # physics.drop() `n` should be a number, not tuple `(0, 0, 3)` || such as physics.drop(a, at=(0, 0, 3))
 physics.drop(a, (0, 0, 3), mass=0) # physics.drop() `n` should be a number, not tuple `(0, 0, 3)` || such as physics.drop(a, at=(0, 0, 3))

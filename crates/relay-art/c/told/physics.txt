@@ -4,6 +4,8 @@ one lists all) or mass=3.2. Metres, kilograms, seconds, newtons.
 PLACED BY WEIGHT, into the level beside put():
   physics.drop(asset, at=(x,y,z), rot=)  let go of there (no rot: turned as seed= has it), left where it rests
   physics.pile(asset or [assets], n=24, on=table)  a heap, any way up unless rot=
+  Of solids drop, pile and scatter answer where each came to rest, for what lies loose in one asset, in a jar, a drawer: on= a solid open above
+    for i, m in physics.pile([bolt, nut], n=40, on=jar): a.add([bolt, nut][i], "Steel", m=m)
   physics.scatter(assets, n=12, wide=2 or (x,y))  strewn, standing (tumble=True: not)
   physics.settle([assets], push={crate: (2,0,0)})  what put() placed let go of, some knocked over
   All take seed=, floor=0 (None: none), mass=, made_of=; all but settle n= (to 2000), at=, on= (at= is then from the middle of its top), wide= (not drop), rot=,
