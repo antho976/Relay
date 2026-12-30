@@ -1,0 +1,16 @@
+# an armchair: one block, its arms and back drawn up, a hollow for the cushion, soft but where it is creased; buttons where the back has faces
+e = solid.box((.8, .8, .32), at=(0, 0, .28)).edit()
+e = e.slice([-.24, .24], way="x").slice([.18], way="y")
+e = e.extrude("top", by=.22, within=((-.41, -.41, .4), (-.23, .41, .5)), name="arm_l")
+e = e.extrude("top", by=.22, within=((.23, -.41, .4), (.41, .41, .5)), name="arm_r")
+e = e.pick("top", "backs", within=((-.41, .17, .4), (.41, .41, .7)))
+e = e.extrude("top", by=.22, near=(0, .29, .44)).extrude("top", by=.3, within=((-.41, .17, .5), (.41, .41, .7)), way=(0, .15, 1), name="rest")
+e = e.weld().inset("top", .02, near=(0, -.1, .44), name="well").extrude("well", by=.09, size=.97, n=2, name="cushion")
+e = e.inset("bottom", .05, deep=.03, name="under")
+e = e.crease(["under.ring", "under.rim", "bottom.rim"]).mark(["cushion", "cushion.side"], "seat").smooth(2)
+a = Asset("SM_Armchair")
+a.add(e, "Velvet")
+for x in e.at("bottom", each=True, near=[(sx*.33, sy*.33, .12) for sx in (-1, 1) for sy in (-1, 1)]):
+    a.add(solid.lathe([(0, 0), (.022, 0), (.03, .13), (0, .13)], seg=16), "Brass", m=x)
+a.texture(size=1024, mats={"Velvet": "velvet", "Brass": "brass"})
+a.done()

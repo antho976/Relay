@@ -575,6 +575,9 @@ static int looks(void) {
     Bytes none = smoked(&m, dir, ""), plain = smoked(&m, dir, ",\"tone\":\"neutral\"");
     folder(dir, true);
     if (same_bytes(&none, &plain)) SAY("a fire's smoke is shown in the tone of a product, that makes it pink\n");
+    // Who only reads what a file is has no shelf to lay a grain out in: it has none, as solid.adopt of our own .glb.
+    GrainAt grain;
+    if (look_grain(&(LookKit){.shelf = NULL}, "x", 1, .1f, 1.f, &grain)) SAY("a grain is laid out nowhere\n");
     mem_close(&m);
     printf("gold is gold and fire is orange\n");
     return 0;

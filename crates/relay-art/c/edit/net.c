@@ -434,7 +434,7 @@ Why edit_open(Mem *mem, const Mesh *was, EditMesh *out) {
     Ids todo = {0}, group_n = {0};
     const double off = edit_span(&e) * 3e-6;
     for (uint32_t f = 0; f < e.f.n; f++) PUSH(&own, large, (Longest){dlen(edit_area(&e, f)), f});
-    qsort(large.p, large.n, sizeof *large.p, longer);
+    if (large.p) qsort(large.p, large.n, sizeof *large.p, longer);
     for (size_t i = 0; i < large.n; i++) {
         const uint32_t seed = large.p[i].edge;
         if (AT(flat.group, seed) != NONE || AT(e.f, seed).n != 3) continue;
