@@ -625,6 +625,15 @@ elif of == "dyed":
     for odd in (0, 1, 2, 5, 9, 33, 65, 67, 71): put(bytes([1, 10, 1, 20, 40, 7, odd, 31, 3, 200, 120, 0]) + bytes((i * 37 + i // 9) % 256 for i in range(600)))
     for maps in (1, 5, 7, 37, 71, 133): put(bytes([2, 0, 2, 0, 30, 3, 1, maps, 1, 255, 2, 16]) + bytes((i * i) % 256 for i in range(300)))
     put(b"oak, brass and nothing else that is a stuff")
+elif of == "onebody":
+    # Boxes in each other: two and three and four, moved a little, one open, with pictures, each joint said.
+    import random
+    dice = random.Random(5)
+    for i in range(48):
+        b = [(i % 3) | (16 if i % 2 else 0) | (32 if i % 5 == 0 else 0) | (128 if i % 7 == 0 else 0)]
+        for k in range(4):
+            b += [[0, 1, 17, 33, 49, 9, 3, 5][(i + k) % 8]] + [dice.randrange(256) for _ in range(6 + 24 + 72)]
+        put(bytes(b + [dice.randrange(256) for _ in range(120)]))
 elif of == "door":
     # A box of twelve triangles, its arrays of every kind; one more about it; what a file with bones and one with pictures has beside it.
     import math
@@ -646,6 +655,7 @@ elif of == "door":
     loose = npz(zipfile.ZIP_STORED, **{k: box[k] for k in ("v", "f", "uv", "mat")}, each=npy("<u4", (1, 2), [8, 12]))
     for k in (11, 12, 13): said(k, loose)
     said(11, loose, npz(zipfile.ZIP_STORED, v=npy("<f4", (4, 3), [-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0]), f=npy("<u4", (2, 3), [0, 1, 2, 0, 2, 3])))
+    said(15, one, npz(zipfile.ZIP_STORED, r=npy("<f4", (1, 1), [.02]), fold=npy("<f4", (1, 1), [0]), r_by=npy("<i4", (1, 1), [0]), by=npy("<f4", (8,), [.01] * 8)))
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
 elif of in ("probe", "onto"):
     for b in glbs():

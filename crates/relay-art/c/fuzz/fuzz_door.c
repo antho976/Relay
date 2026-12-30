@@ -9,7 +9,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         "{\"do\": \"collide\", \"how\": \"mesh\"}", "{\"do\": \"collide\", \"how\": \"convex\", \"pieces\": 3}", "{\"do\": \"bones\", \"mats\": [\"A\"], \"hard\": [\"A\"]}", "{\"do\": \"write\", \"mats\": [\"A\", \"B\"], \"sockets\": {\"x\": [0, 0, 1]}}",
         "{\"do\": \"write\", \"mats\": [\"A\"], \"bones\": [\"root\", \"top\"], \"clips\": [\"Nod\"], \"clip\": [{\"fps\": 10, \"loop\": true}], \"shapes\": [\"wide\"]}", "{\"do\": \"pixels\"}",
         "{\"do\": \"heap\", \"n\": [12], \"sizes\": [[0.2, 0.5]], \"at\": [[0, 0, null, 0.5, 1]], \"core\": true, \"mats\": [\"A\"]}", "{\"do\": \"broken\", \"stuff\": \"brick\", \"along\": [[0.1, 0, -1], [0, 0, 1]], \"bite\": 0.4, \"slot\": 1, \"most\": 8}",
-        "{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.4, \"bite\": 0.5, \"most\": 8}", "{\"do\": \"shown\"}"};
+        "{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.4, \"bite\": 0.5, \"most\": 8}", "{\"do\": \"shown\"}", "{\"do\": \"onebody\", \"names\": [\"a\"]}"};
     if (n < 3) return 0;
     Mem m;
     JsonWrong w;
