@@ -32,3 +32,6 @@ typedef struct {
 const char *heap_pour(Mem *m, const HeapAsk *ask, Heap *out);
 /// How much of each shows from above and all round, 0 to 1: pieces as triangles one after another, `from` where each begins, `still` what stands about them. seen.c
 Floats heap_seen(Mem *m, Tri3s of, Ids from, PhTris still, unsigned threads);
+/// Which triangles of these anybody sees who stands about them or over them, `still` in the way too: 1 or 0 for each. open: which are of an open sheet,
+/// seen from both sides (NULL: all may be). seen.c
+Flags heap_shown(Mem *m, Tri3s of, const Ids *open, PhTris still, unsigned threads);

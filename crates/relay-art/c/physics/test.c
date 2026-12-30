@@ -490,6 +490,26 @@ static void block_on(Mem *m, V3s *at, Tris *tris, D3 lo, D3 hi) {
     for (int k = 0; k < 8; k++) PUSH(m, *at, thin(d3((k & 1 ? hi : lo).c[0], (k & 2 ? hi : lo).c[1], (k & 4 ? hi : lo).c[2])));
     for (int k = 0; k < 12; k++) PUSH(m, *tris, ((Tri){{from_ + F[k][0], from_ + F[k][1], from_ + F[k][2]}}));
 }
+/// A box in a closed box is not seen; of one on the ground every side but the lowest is, and of an open sheet both.
+static bool shows(unsigned threads) {
+    Mem own, *m = &own; mem_open(m);
+    PhTris all = {0}, ground = {0}; Tri3s t = {0}; const D3 a = d3(-5., -5., 0.), b = d3(5., -5., 0.), c = d3(0., 9., 0.);
+    PUSH(m, ground, ((PhTri){{a, b, c}}));
+    for (int k = 0; k < 3; k++) {
+        const D3 lo = k == 0 ? d3(-1., -1., 0.) : k == 1 ? d3(-.5, -.5, .3) : d3(2., 0., .5), hi = k == 0 ? d3(1., 1., 2.) : k == 1 ? d3(.5, .5, 1.) : d3(3., 1., .5);
+        for (int f = 0; f < (k == 2 ? 1 : 6); f++) {
+            const int x = k == 2 ? 2 : f / 2, y = (x + 1) % 3, z = (x + 2) % 3; const bool up = f & 1; D3 p[4];
+            for (int i = 0; i < 4; i++) { p[i].c[x] = up ? hi.c[x] : lo.c[x]; const bool u = i == 1 || i == 2, v = i >= 2; p[i].c[y] = u ? hi.c[y] : lo.c[y]; p[i].c[z] = v ? hi.c[z] : lo.c[z]; }
+            for (int i = 0; i < 2; i++) { const PhTri q = {{p[0], p[up ? 1 + i : 2 + i], p[up ? 2 + i : 1 + i]}}; PUSH(m, all, i && !up ? ((PhTri){{p[0], p[3], p[2]}}) : i ? q : up ? q : ((PhTri){{p[0], p[2], p[1]}})); }
+        }
+    }
+    for (size_t i = 0; i < all.n; i++) PUSH(m, t, ((Tri3){{thin(all.p[i].p[0]), thin(all.p[i].p[1]), thin(all.p[i].p[2])}}));
+    Ids open = {0}; for (size_t i = 0; i < t.n; i++) PUSH(m, open, i >= 24);
+    const Flags is = heap_shown(m, t, threads & 1 ? NULL : &open, ground, threads); bool right = is.n == 26;
+    for (size_t i = 0; i < is.n; i++) { const bool want = i >= 24 || (i < 12 && i / 2 != 4); if (is.p[i] != want) { printf("triangle %zu: seen %d\n", i, is.p[i]); right = false; } }
+    mem_close(m);
+    return right;
+}
 static bool heaped(unsigned threads, size_t n) {
     Mem own_, *m = &own_; mem_open(m); V3s at[4] = {{0}}; Tris tris[4] = {{0}}; Mesh of[4]; bool well = true;
     block_on(m, &at[0], &tris[0], d3(-.12, -.0575, -.0355), d3(.12, .0575, .0355));
@@ -519,7 +539,7 @@ static bool heaped(unsigned threads, size_t n) {
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
-    if (!strcmp(a[1], "heap")) { if (!heaped(threads, n > 3 ? (size_t)atoi(a[3]) : 300)) return 1; printf("%016llx\n", (unsigned long long)sum); return 0; }
+    if (!strcmp(a[1], "heap")) { if (!shows(threads) || !heaped(threads, n > 3 ? (size_t)atoi(a[3]) : 300)) return 1; printf("%016llx\n", (unsigned long long)sum); return 0; }
     if (!strcmp(a[1], "rolls")) return !rolls();
     if (!strcmp(a[1], "piles")) { if (!piles(threads)) return 1; printf("%016llx\n", (unsigned long long)sum); return 0; }
     if (!strcmp(a[1], "motors")) {

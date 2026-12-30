@@ -30,6 +30,7 @@ class Heap:
     def __init__(self, pieces, light, use, r):
         g = r["arrays"]
         self.pieces, self._light, self._use = pieces, light, use
+        self._shown = None
         self.of, self.size, self.seen = (g[k].reshape(-1) for k in ("of", "size", "seen"))
         self.at, self.turn, self._all = g["at"], g["turn"], None
         self.core = None
@@ -55,6 +56,8 @@ class Heap:
             o.c = None if m.c is None else np.tile(m._shades(), (n, 1))
             o.n = None if m.n is None else np.einsum("nij,fkj->nfki", R, m.n).reshape(-1, 3, 3).astype(np.float32)
             o.looks = m.looks
+            if self._shown is not None:
+                o = _without(o, np.concatenate([self._shown[k & 1][i:i + len(m.f)] for i in self._from[k & 1][w]]))
             parts.append(o)
         return _put_together(parts)
 
@@ -99,8 +102,10 @@ def heap(pieces, on=(), n=None, at=None, over=1., size=1., tris=None, core=True,
     elif n is not None:
         raise Wrong("heap(n=) goes with at=, where they fall", "at=(x, y), over=2")
     a, names = _one_behind_another(pieces)
-    r = _job("heap", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), n=n, sizes=[[float(x) for x in s] for s in size], at=at, core=bool(core), cover=cover, steep=steep, stuff=of, tris=None if tris is None else tris * 1.1, cost=[min(len(p.f), max(12, len(p.f) * .3)) for p in pieces], seed=seed, mats=names)
-    o = Heap(pieces, pieces, np.zeros(len(r["arrays"]["of"]), np.int64), r)
+    light = pieces if tris is None else [m.fewer(tris=max(12, int(len(m.f) * .3))) if len(m.f) > 14 else m for m in pieces]
+    under = [{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []
+    r = _job("heap", [a] + under, n=n, sizes=[[float(x) for x in s] for s in size], at=at, core=bool(core), cover=cover, steep=steep, stuff=of, tris=None if tris is None else tris * .8, cost=[len(m.f) * .7 + 1 for m in light], seed=seed, mats=names)
+    o = Heap(pieces, light, np.zeros(len(r["arrays"]["of"]), np.int64), r)
     o.told = {x: r[x] for x in ("in_core", "lost", "rocking") if x in r}
     if o.core is not None and len(o.core.f) > 400:       # a smooth thing, and mostly covered
         o.core = o.core.fewer(tris=max(200, min(len(o.core.f) // 3, tris // 6 if tris else 10**9)))
@@ -109,7 +114,7 @@ def heap(pieces, on=(), n=None, at=None, over=1., size=1., tris=None, core=True,
         o.told["hidden"] = int((~shown).sum())
         o._only(shown)
     if tris is not None:
-        o._no_more_than(int(tris) - (0 if o.core is None else len(o.core.f)))
+        o._no_more_than(int(tris) - (0 if o.core is None else len(o.core.f)), under)
     return o
 
 
@@ -118,29 +123,62 @@ def _only(self, which):
         setattr(self, k, getattr(self, k)[which])
 
 
-def _no_more_than(self, tris):
-    full = np.array([len(m.f) for m in self.pieces])
-    if full[self.of].sum() <= tris:
+def _without(m, stay):
+    """The triangles that stay, and only the points that they need."""
+    used, f = np.unique(m.f[stay], return_inverse=True)
+    o = Mesh(m.v[used], f.reshape(-1, 3), mat=m.mat[stay], mats=m.mats, _sure=True)
+    o.uv, o.n, o.c, o.looks = None if m.uv is None else m.uv[stay], None if m.n is None else m.n[stay], None if m.c is None else m.c[used], m.looks
+    return o
+
+
+def _open(m):
+    """Has it an edge with a triangle on one side only?"""
+    n, e = len(m.v), np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]]).astype(np.int64)
+    return not np.array_equal(np.sort(e[:, 0] * n + e[:, 1]), np.sort(e[:, 1] * n + e[:, 0]))
+
+
+def _no_more_than(self, tris, on, go=0):
+    """The sides that nobody sees go, then lighter pieces, then fewer: those of which one sees least first."""
+    if np.array([len(m.f) for m in self.pieces])[self.of].sum() <= tris or not len(self.of):
         return
-    used = np.unique(self.of)
-    self._light = list(self.pieces)
-    for i in used:
-        if full[i] > 14:
-            self._light[i] = self.pieces[i].fewer(tris=max(12, int(full[i] * .3)))
-    light = np.array([len(m.f) for m in self._light])
-    order = np.argsort(self.seen * self.size * full[self.of] ** .5, kind="stable")
-    saved = np.cumsum((full - light)[self.of[order]])
-    need = full[self.of].sum() - tris
-    k = min(int(np.searchsorted(saved, need)) + 1, len(order))
-    self._use[order[:k]] = 1
-    self.told["lighter"] = k
-    now = np.where(self._use, light[self.of], full[self.of])
-    if now.sum() > tris:
-        gone = int(np.searchsorted(np.cumsum(now[order]), now.sum() - tris)) + 1
-        keep = np.ones(len(order), bool)
-        keep[order[:gone]] = False
-        self.told["left_out"] = gone
-        self._only(keep)
+    self._shown, from_, shown, many = None, [], [], []
+    for use in (1, 0):
+        self._use[:] = use
+        each = np.array([len(m.f) for m in (self._light if use else self.pieces)])[self.of]
+        order = np.argsort(self.of, kind="stable")       # as joined() lays them
+        f = np.zeros(len(order), np.int64)
+        f[order] = np.cumsum(each[order]) - each[order]
+        a, _ = _one_behind_another([self.joined()])
+        a["mat"] = np.repeat(np.array([_open(m) for m in (self._light if use else self.pieces)], np.uint32)[self.of[order]], each[order])
+        s = _job("shown", [{k: a[k] for k in ("v", "f", "mat")}] + on)["arrays"]["shown"].reshape(-1).astype(bool)
+        from_.insert(0, f)
+        shown.insert(0, s)
+        many.insert(0, np.add.reduceat(s.astype(np.int64), f[order])[np.argsort(order, kind="stable")])
+        if many[0].sum() > tris:        # all are to be the lighter ones
+            from_, shown, many = from_ * 2, shown * 2, many * 2
+            break
+    full, light = many
+    self._use[:] = 0
+    self._shown, self._from = shown, from_
+    some = full + light > 0
+    order = np.argsort(self.seen * self.size * full ** .5, kind="stable")
+    need = full.sum() - tris
+    if need > 0:
+        k = len(order) if light.sum() > tris else min(int(np.searchsorted(np.cumsum((full - light)[order]), need)) + 1, len(order))
+        self._use[order[:k]] = 1
+        self.told["lighter"] = k
+        now = np.where(self._use, light, full)
+        if now.sum() > tris:
+            order = np.argsort(self.seen, kind="stable")       # not by size: the small ones between the large are what makes it rubble
+            gone = int(np.searchsorted(np.cumsum(now[order]), now.sum() - tris)) + 1
+            some[order[:gone]] = False
+            self.told["left_out"] = self.told.get("left_out", 0) + gone
+            if not go:       # what lay behind them shows now
+                self._use[:], self._shown = 0, None
+                self._only(some)
+                return self._no_more_than(tris, on, go + 1)
+    self._from = [f[some] for f in from_]
+    self._only(some)
 
 
 Heap._only, Heap._no_more_than = _only, _no_more_than

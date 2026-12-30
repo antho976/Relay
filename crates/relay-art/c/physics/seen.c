@@ -59,3 +59,39 @@ Floats heap_seen(Mem *m, Tri3s of, Ids from, PhTris still, unsigned threads) {
     }
     return o;
 }
+typedef struct { const Bvh *tree, *ground; Tri3s of; V3s ways; Flags out; const Ids *open; } Shown;
+static void shown_some(void *of, size_t a, size_t b) {
+    const Shown *w = of;
+    for (size_t t = a; t < b; t++) {
+        const V3 *p = w->of.p[t].p; const V3 c = cross(sub(p[1], p[0]), sub(p[2], p[0])); const float l = len(c); bool is = false;
+        if (!(l > 1e-12f)) continue;
+        const V3 n = mul(c, 1.f / l); const float off = leastf(5e-4f, 0.02f * sqrtf(l));
+        // Its middle first, then near its corners. A closed thing hides its own inside; an open one is looked at from both sides.
+        const bool both = !w->open || AT(*w->open, t);
+        static const float AT_[4][3] = {{.334f, .333f, .333f}, {.88f, .06f, .06f}, {.06f, .88f, .06f}, {.06f, .06f, .88f}};
+        for (int k = 0; k < 4 && !is; k++) {
+            const V3 at = add(add(mul(p[0], AT_[k][0]), mul(p[1], AT_[k][1])), mul(p[2], AT_[k][2]));
+            // What lies on the ground or against a wall is not looked at from within that.
+            if (w->ground && bvh_meets(w->ground, sub(at, mul(n, off)), n, 2.f * off)) continue;
+            for (size_t d = 0; d < w->ways.n && !is; d++) { const V3 to = w->ways.p[d]; const float up = dot(n, to); is = (both ? fabsf(up) : up) > 0.03f && !bvh_meets(w->tree, add(at, mul(n, up > 0.f ? off : -off)), to, 1e6f); }
+        }
+        w->out.p[t] = is;
+    }
+}
+Flags heap_shown(Mem *mem, Tri3s of, const Ids *open, PhTris still, unsigned threads) {
+    Mem own_, *m = &own_; mem_open(m);
+    Flags o = {0}; Tri3s all = {0}; V3s ways = {0};
+    SIZED(mem, o, of.n); FILL(o, 0);
+    for (size_t i = 0; i < of.n; i++) PUSH(m, all, of.p[i]);
+    Tri3s about = {0};
+    for (size_t i = 0; i < still.n; i++) { const Tri3 t = {{thin(still.p[i].p[0]), thin(still.p[i].p[1]), thin(still.p[i].p[2])}}; PUSH(m, all, t); PUSH(m, about, t); }
+    // From straight above, all round at three heights, and a little from below, for what hangs over an edge.
+    static const double TILT[5] = {89., 58., 32., 10., -15.}; static const int MANY[5] = {1, 5, 8, 11, 5};
+    for (int r = 0; r < 5; r++) for (int i = 0; i < MANY[r]; i++) { const double a = (i + 0.5 * (r & 1)) / MANY[r] * TAU_, b = in_radians(TILT[r]); PUSH(m, ways, thin(d3(cos(b) * cos(a), cos(b) * sin(a), sin(b)))); }
+    if (of.n) {
+        const Bvh tree = bvh_new(m, all, threads), ground = about.n ? bvh_new(m, about, threads) : (Bvh){0};
+        share(of.n, 256, threads, shown_some, &(Shown){&tree, about.n ? &ground : NULL, of, ways, o, open});
+    }
+    mem_close(m);
+    return o;
+}

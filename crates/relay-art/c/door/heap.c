@@ -41,6 +41,11 @@ static void told_at(Door *d, const char *key, size_t n, D3 at) {
     for (int k = 0; k < 3; k++) jot_push(m, l, jot_real(m, round(at.c[k] * 1e3) / 1e3));
     jot_set(m, d->say, key, l);
 }
+static PhTris tris_under(Mem *m, const Mesh *on) {
+    PhTris o = {0};
+    for (size_t f = 0; f < faces_of(on); f++) { PhTri t; for (size_t k = 0; k < 3; k++) t.p[k] = wide(AT(on->at, AT(on->corners, f * 3 + k))); PUSH(m, o, t); }
+    return o;
+}
 const char *door_heap(Door *d) {
     Mem *m = d->m; DoorMeshes each = {0}; const char *why = door_each(d, &d->in.p[0], &each); const Tree *n = jot_get(d->req, "n"), *size = jot_get(d->req, "sizes"), *at = jot_get(d->req, "at"), *cost = jot_get(d->req, "cost");
     HeapAsk ask = {.steep = door_real(d, "steep", 35.), .core = jot_yes(jot_get(d->req, "core")), .cover = door_real(d, "cover", 0.), .seed = (uint64_t)within(door_real(d, "seed", 1.), 0., 4e9), .threads = d->threads, .go_on = d->go_on, .tris = within(door_real(d, "tris", 0.), 0., 1e12), .of_ = d->of};
@@ -66,7 +71,7 @@ const char *door_heap(Door *d) {
     }
     const DoorNames mats = door_names(d, "mats");
     for (size_t i = 0; i < mats.n; i++) PUSH(m, ask.mats, mats.p[i]);
-    if (d->in.n > 1) { const Mesh *on = &d->in.p[1].mesh; for (size_t f = 0; f < faces_of(on); f++) { PhTri t; for (size_t k = 0; k < 3; k++) t.p[k] = wide(AT(on->at, AT(on->corners, f * 3 + k))); PUSH(m, ask.on, t); } }
+    if (d->in.n > 1) ask.on = tris_under(m, &d->in.p[1].mesh);
     Heap h;
     if ((why = heap_pour(m, &ask, &h))) return why;
     if (!h.lie.n) return h.lost ? "all of it fell off what is in on=, or down beside it" : "none of it came to lie anywhere: what is under at= in on=?";
@@ -81,5 +86,17 @@ const char *door_heap(Door *d) {
     if (h.core_tris.n) { door_give(d, "cv", h.core.p, h.core.n, 1, 3, 'f', 4); door_give(d, "cf", h.core_tris.p, h.core_tris.n, 1, 3, 'u', 4); }
     jot_set(m, d->say, "in_core", jot_whole(m, (int64_t)h.under));
     told_at(d, "lost", h.lost, h.lost_at); told_at(d, "rocking", h.rock, h.rock_at);
+    return NULL;
+}
+/// Which triangles of the first anybody sees, the second standing about it.
+const char *door_shown(Door *d) {
+    Mem *m = d->m; const Mesh *of = &d->in.p[0].mesh; Tri3s tris = {0}; PhTris on = {0};
+    for (size_t f = 0; f < faces_of(of); f++) { Tri3 t; for (size_t k = 0; k < 3; k++) t.p[k] = AT(of->at, AT(of->corners, f * 3 + k)); PUSH(m, tris, t); }
+    if (d->in.n > 1) on = tris_under(m, &d->in.p[1].mesh);
+    // mat: 1 where it is of an open sheet.
+    const Layer *open = mesh_layer(of, "mat");
+    const Flags is = heap_shown(m, tris, open ? &open->data.u32 : NULL, on, d->threads); Ids o = {0};
+    for (size_t i = 0; i < is.n; i++) PUSH(m, o, is.p[i]);
+    door_give(d, "shown", o.p, o.n, 1, 1, 'u', 4);
     return NULL;
 }
