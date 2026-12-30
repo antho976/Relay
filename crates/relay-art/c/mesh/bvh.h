@@ -21,6 +21,7 @@ enum { WIDE_PASS = 65536 };          // more triangles than this and one pass ov
 
 Tri3s mesh_tri3s(Mem *mem, V3s at, Ids corners);               // each three corners as points
 Bvh bvh_new(Mem *mem, Tri3s tris, unsigned threads);           // copies them
+Bvh bvh_on(Mem *mem, Tri3s tris, unsigned threads);            // looks at them where they lie: they are to stay as long as it does
 void bvh_moved(Bvh *b, Tri3s to);                              // the same triangles elsewhere: branches stay, boxes are made again
 Box3 bvh_box(const Bvh *b);
 bool bvh_ray(const Bvh *b, V3 o, V3 d, float far, Hit *out);

@@ -301,11 +301,15 @@ Mesh finish_form(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
     return out;
 }
 Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads) {
+    return finish_last(mem, name, m, NULL, done, boxes, n, kept, threads);
+}
+Finished finish_last(Mem *mem, const char *name, const Mesh *m, Mem *its, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads) {
     Mem own, welded;
     mem_open(&own);
     mem_open(&welded);
     Finished out = {0};
     Mesh mesh = mesh_weld(&welded, m, 1e-6f, threads);
+    if (its) mem_close(its);
     Ways w = {.m = &mesh};
     SIZED(&welded, w.n, faces_of(&mesh));
     share(w.n.n, 4096, threads, ways, &w);

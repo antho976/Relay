@@ -106,7 +106,7 @@ void built_whole(Mem *m, Built *b, unsigned threads) {
 const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, RSpan *at, Why *why) {
     Built *b = NEW(m, Built, {0});
     V3s middles = {0};
-    // What is caught lives in `caught`, and goes once it is written out: beside what is read back of it a scene had each asset twice.
+    // What is caught lives in `caught`, with much that only led to it.
     Mem caught;
     mem_open(&caught);
     Caught c = {.b = b, .m = &caught, .threads = needs->by.threads};
@@ -127,22 +127,20 @@ const Built *built_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *
     Fault f = made(&w, &c.out, &files);
     if (f.why) { *why = make_say(m, "%s", f.why); *at = f.at; b = NULL; }
     if (b) {
-        // The pictures are of `c.out`: they are taken along as bytes.
-        Mem writing;
-        mem_open(&writing);
-        Bytes held = {0};
         b->stuffs = stuff_worn(m, make_dressed_as(a), a->texture, &a->stuffs);
         make_cloths_said(needs, &caught, a, &b->cloth);
         make_own_said(needs, &caught, a, &b->came);
         for (size_t i = 0; i < b->pieces.n; i++) if (i < middles.n) b->pieces.p[i].at = middles.p[i];
+        // The pictures are of `c.out`, and a name may be of `own`. Only what is reached from the asset stays, as it lies: written out and read back it was
+        // there three times for a moment, and a scene's largest asset is what makes its peak.
+        mem_over(&caught, &in.own);
+        mem_over(&caught, &c.out);
+        built_plain(b);
+        MEM_SIFT(&caught, MEM_ROOT(*b));
         const RStuffs stuffs = b->stuffs;
-        built_write(&writing, &held, b);
-        mem_close(&in.own); mem_close(&c.out); mem_close(&caught);
-        mem_open(&in.own); mem_open(&c.out); mem_open(&caught);
-        Built *whole_one = NEW(m, Built, {0});
-        if (!built_back(m, held.p, held.n, &stuffs, t->threads, whole_one)) give_up("a finished asset that cannot be kept");
-        b = whole_one;
-        mem_close(&writing);
+        built_ready(&caught, b, &stuffs, t->threads);
+        MEM_KEEP(m, &caught, MEM_ROOT(*b));
+        mem_open(&caught);
     }
     pthread_mutex_destroy(&c.lock);
     mem_close(&in.own);

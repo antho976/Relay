@@ -1,5 +1,6 @@
 #include "stuff/scan.h"
 #include "base/eight.h"
+#include "mesh/mesh.h"
 #include <string.h>
 #include "src/webp/decode.h"
 
@@ -9,8 +10,11 @@ enum { KEEP = 4, SCANS = 16, LEVELS = 16 };        // made ones that are kept; n
 typedef struct { const char *word; size_t len; float metres, rough; V3 mean; const unsigned char *files[3]; size_t bytes[3]; } Packed;
 /// One size of it: colour in linear light with the roughness, and metres it stands out.
 typedef struct { float c[4]; } Four;
-typedef struct { size_t side; Four *at; float *high; } Level;
-struct ScanMade { float metres; V3 mean; size_t n; Level levels[LEVELS]; };
+/// The largest has its colours as they are in the file, `raw`, red, green, blue and the roughness: as light they are four times as long, and
+/// are worked out where they are read. The others have them as light.
+typedef struct { size_t side; const Rgba *raw; Four *at; float *high; } Level;
+/// `light`: what each step of a colour is as light. `mud`: see `four`.
+struct ScanMade { float metres; V3 mean; float light[256], usual; bool mud; size_t n; Level levels[LEVELS]; };
 typedef enum { NOT_YET, MAKING, READY } State;
 typedef struct { State state; unsigned held; uint64_t used; Mem mem; ScanMade made; } Slot;
 struct ScanShelf { pthread_mutex_t lock; pthread_cond_t done; uint64_t clock; Slot slots[SCANS]; };
@@ -59,6 +63,15 @@ ScanPicture scan_picture(Mem *m, const unsigned char *file, size_t n) {
 }
 
 static float bright(V3 c) { return 0.2126f * c.c[0] + 0.7152f * c.c[1] + 0.0722f * c.c[2]; }
+
+static inline Four four(const ScanMade *s, const Level *l, size_t i) {
+    if (!l->raw) return l->at[i];
+    const uint8_t *q = l->raw[i].c;
+    const V3 c = v3(s->light[q[0]], s->light[q[1]], s->light[q[2]]);
+    // The scan of mud says one roughness for wet earth and dry: it shines where it is wet, which is where it is dark.
+    const float wet = s->mud ? 0.10f * (1.f - at_most(bright(c) / s->usual, 1.6f)) : 0.f;
+    return (Four){{c.c[0], c.c[1], c.c[2], (float)q[3] / 255.f - wet}};
+}
 
 // ---- the height whose slopes are nearest to those pressed (Frankot and Chellappa): both slopes go through one transform as the two
 //      halves of a complex number
@@ -168,45 +181,43 @@ static void risen(Mem *m, V2 *f, V2 *spare, size_t side, unsigned threads, float
 typedef struct { const Packed *p; Mem *m; ScanPicture pic[3]; } Reading;
 static void read_some(void *of, size_t from, size_t to) { Reading *r = of; for (size_t i = from; i < to; i++) r->pic[i] = scan_picture(r->m, r->p->files[i], r->p->bytes[i]); }
 
-typedef struct { const Reading *r; float light[256], steep[256], px; V2 *slopes; Four *at; bool mud; } First;
+typedef struct { const Reading *r; float steep[256], px; V2 *slopes; Rgba *at; } First;
 static void first(void *of, size_t from, size_t to) {
     First *w = of;
     const ScanPicture *color = &w->r->pic[0], *lean = &w->r->pic[1], *rough = &w->r->pic[2];
     size_t side = color->wide, small = rough->wide, by = side / small, n = side * side;
-    float mean = bright(w->r->p->mean);
     for (size_t i = from * side; i < to * side; i++) {
         // A normal leans down the slope; rows go down, green up, and it lies under the other half of the picture.
         w->slopes[i] = (V2){{-w->steep[lean->px.p[i * 3]] * w->px, w->steep[lean->px.p[(n + i) * 3]] * w->px}};
         const uint8_t *q = color->px.p + i * 3;
-        V3 c = v3(w->light[q[0]], w->light[q[1]], w->light[q[2]]);
-        // The scan of mud says one roughness for wet earth and dry: it shines where it is wet, which is where it is dark.
-        float wet = w->mud ? 0.10f * (1.f - at_most(bright(c) / mean, 1.6f)) : 0.f;
-        w->at[i] = (Four){{c.c[0], c.c[1], c.c[2], (float)rough->px.p[(i / side / by * small + i % side / by) * 3] / 255.f - wet}};
+        w->at[i] = (Rgba){{q[0], q[1], q[2], rough->px.p[(i / side / by * small + i % side / by) * 3]}};
     }
 }
 static void make(Slot *s, const Packed *p, unsigned threads) {
-    Mem own;
+    Mem own, files;
     mem_open(&own);
+    mem_open(&files);
     mem_open(&s->mem);
-    Reading r = {.p = p, .m = &own};
+    Reading r = {.p = p, .m = &files};
     share(3, 1, threads, read_some, &r);
     size_t side = r.pic[0].wide, n = side * side, cap = 0;
     if (r.pic[0].high != side || !side || side & (side - 1) || r.pic[1].wide != side || r.pic[1].high != side * 2 || r.pic[2].wide != r.pic[2].high || r.pic[2].wide > side || side % r.pic[2].wide || r.pic[0].channels != 3 || r.pic[1].channels != 3 || r.pic[2].channels != 3) give_up("a scan in the program of another shape than a scan's");
-    First f = {.r = &r, .px = p->metres / (float)side, .mud = p->len == 3 && !memcmp(p->word, "mud", 3)};
+    First f = {.r = &r, .px = p->metres / (float)side};
+    ScanMade *to = &s->made;
+    *to = (ScanMade){.metres = p->metres, .mean = p->mean, .usual = bright(p->mean), .mud = p->len == 3 && !memcmp(p->word, "mud", 3), .n = 1};
     // As make.py pressed it: how steep, finer near level.
     for (int b = 0; b < 256; b++) {
         float x = ((float)b - 127.5f) / 127.5f;
         f.steep[b] = copysignf(1.f, x) * 2.5f * powf(fabsf(x), 1.f / 0.7f);
-        f.light[b] = scan_linear((float)b / 255.f);
+        to->light[b] = scan_linear((float)b / 255.f);
     }
-    ScanMade *to = &s->made;
-    *to = (ScanMade){.metres = p->metres, .mean = p->mean, .n = 1};
     f.slopes = mem_grow(&own, NULL, &cap, n, sizeof(V2));
     cap = 0;
-    f.at = mem_grow(&s->mem, NULL, &cap, n, sizeof(Four));
+    f.at = mem_grow(&s->mem, NULL, &cap, n, sizeof(Rgba));
     cap = 0;
-    to->levels[0] = (Level){side, f.at, mem_grow(&s->mem, NULL, &cap, n, sizeof(float))};
+    to->levels[0] = (Level){side, f.at, NULL, mem_grow(&s->mem, NULL, &cap, n, sizeof(float))};
     share(side, 32, threads, first, &f);
+    mem_close(&files);
     cap = 0;
     V2 *spare = mem_grow(&own, NULL, &cap, n, sizeof(V2));
     risen(&own, f.slopes, spare, side, threads, to->levels[0].high);
@@ -219,7 +230,8 @@ static void make(Slot *s, const Packed *p, unsigned threads) {
         less.high = mem_grow(&s->mem, NULL, &cap, h * h, sizeof(float));
         for (size_t y = 0; y < h; y++) for (size_t x = 0; x < h; x++) {
             size_t j = y * 2 * l.side + x * 2;
-            for (int k = 0; k < 4; k++) less.at[y * h + x].c[k] = (l.at[j].c[k] + l.at[j + 1].c[k] + l.at[j + l.side].c[k] + l.at[j + l.side + 1].c[k]) / 4.f;
+            const Four a = four(to, &l, j), b = four(to, &l, j + 1), c = four(to, &l, j + l.side), d = four(to, &l, j + l.side + 1);
+            for (int k = 0; k < 4; k++) less.at[y * h + x].c[k] = (a.c[k] + b.c[k] + c.c[k] + d.c[k]) / 4.f;
             less.high[y * h + x] = (l.high[j] + l.high[j + 1] + l.high[j + l.side] + l.high[j + l.side + 1]) / 4.f;
         }
         to->levels[to->n++] = less;
@@ -239,19 +251,21 @@ void scan_close(ScanShelf *s) {
     pthread_mutex_destroy(&s->lock);
 }
 
-/// Lets go of those used longest ago that nobody holds, until few enough are kept.
-static void tidy(ScanShelf *s) {
+/// Lets go of those used longest ago that nobody holds, until no more than so many are kept.
+static void tidy(ScanShelf *s, int most_) {
     for (;;) {
         int many = 0, old = -1;
         for (int i = 0; i < SCANS; i++) if (s->slots[i].state == READY) {
             many++;
             if (!s->slots[i].held && (old < 0 || s->slots[i].used < s->slots[old].used)) old = i;
         }
-        if (many <= KEEP || old < 0) return;
+        if (many <= most_ || old < 0) return;
         mem_close(&s->slots[old].mem);
         s->slots[old].state = NOT_YET;
     }
 }
+
+void scan_rest(ScanShelf *s) { pthread_mutex_lock(&s->lock); tidy(s, 0); pthread_mutex_unlock(&s->lock); }
 
 bool scan_lay(ScanShelf *s, int number, double scale, float tile, float px, unsigned threads, ScanLaid *out) {
     Packed p;
@@ -268,7 +282,7 @@ bool scan_lay(ScanShelf *s, int number, double scale, float tile, float px, unsi
         pthread_mutex_lock(&s->lock);
         t->state = READY;
         pthread_cond_broadcast(&s->done);
-        tidy(s);
+        tidy(s, KEEP);
     }
     pthread_mutex_unlock(&s->lock);
     const ScanMade *scan = &t->made;
@@ -281,7 +295,7 @@ bool scan_lay(ScanShelf *s, int number, double scale, float tile, float px, unsi
 void scan_let_go(ScanLaid *l) {
     pthread_mutex_lock(&l->shelf->lock);
     l->shelf->slots[l->number].held--;
-    tidy(l->shelf);
+    tidy(l->shelf, KEEP);
     pthread_mutex_unlock(&l->shelf->lock);
     l->scan = NULL;
 }
@@ -320,7 +334,7 @@ void scan_read(const ScanLaid *l, ScanIs is, V3s p, V3s n, Floats out) {
         for (int k = 0; k < 3; k++) if (s[k].w > 0.f) {
             Around r = places(at, s[k].u, s[k].v);
             float one = -0.f;
-            for (int j = 0; j < 4; j++) one += r.w[j] * (is == SCAN_HEIGHT ? at->high[r.at[j]] * l->large : at->at[r.at[j]].c[3]);
+            for (int j = 0; j < 4; j++) one += r.w[j] * (is == SCAN_HEIGHT ? at->high[r.at[j]] * l->large : four(l->scan, at, r.at[j]).c[3]);
             sum += s[k].w * one;
         }
         out.p[i] = sum;
@@ -357,7 +371,7 @@ void scan_color(const ScanLaid *l, const ScanTint *t, V3s p, V3s n, V3s out) {
         sides(l, p.p[i], n.p[i], s);
         for (int k = 0; k < 3; k++) if (s[k].w > 0.f) {
             Around r = places(at, s[k].u, s[k].v);
-            for (int q = 0; q < 4; q++) for (int j = 0; j < 3; j++) c.c[j] += at->at[r.at[q]].c[j] * r.w[q] * s[k].w;
+            for (int q = 0; q < 4; q++) { const Four a = four(l->scan, at, r.at[q]); for (int j = 0; j < 3; j++) c.c[j] += a.c[j] * r.w[q] * s[k].w; }
         }
         out.p[i] = tinted(t, c, l->scan->mean);
     }

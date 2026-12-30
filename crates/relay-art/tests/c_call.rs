@@ -14,7 +14,7 @@ type P = *const c_void;
 #[repr(C, align(16))] pub struct Json([u64; 4]);
 #[repr(C)] pub struct Bytes { p: *const u8, n: usize, cap: usize }
 #[repr(C)] pub struct JsonOut { m: *mut Mem, to: Bytes, pretty: bool, first: bool, keyed: bool, deep: u32 }
-#[repr(C)] pub struct Maker { of: P, shelf: P, calls: [P; 8] }
+#[repr(C)] pub struct Maker { of: P, shelf: P, calls: [P; 9] }
 #[repr(C)] pub struct FilmBy { of: P, through: P }
 #[repr(C)] pub struct Tool { root: *const c_char, maker: *const Maker, film: *const FilmBy, threads: u32, stop: [P; 2] }
 #[repr(C)] pub struct Set { threads: u32, shelf: *const c_char }

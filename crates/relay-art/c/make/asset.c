@@ -394,6 +394,13 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
 }
 
 // ---- all of it
+/// The parts as one, finished; what they were joined to on the way does not outlast it.
+static Finished joined(const Making *w, const MeshRefs *parts, const Done *done, const HullBox *hulls, size_t n) {
+    Mem once;
+    mem_open(&once);
+    const Mesh one = join(&once, parts);
+    return finish_last(w->m, w->name, &one, &once, done, hulls, n, w->t->hollows, w->threads);
+}
 static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const MeshRefs *whole, bool baked, const Finish *done, const HullBox *hulls, size_t n, Finished *f, Words *mats, Maps *maps, Fault *bad) {
     const RTexture *t = w->a->texture;
     MeshRefs low = *parts;
@@ -410,8 +417,7 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
         for (size_t i = 0; i < made.n; i++) if (whole->p[i]) made.p[i] = parts->p[i];
         low = made;
     }
-    Mesh one = join(w->m, &low);
-    *f = finish_asset(w->m, w->name, &one, &done->as, hulls, n, w->t->hollows, w->threads);
+    *f = joined(w, &low, &done->as, hulls, n);
     SheetHigh high = {.own = (uint32_t)parts->n};
     Mesh fine_;
     bool is_high = t->light || t->high.n || baked;
@@ -538,7 +544,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     Maps maps = {0};
     Words mats = words(w->m, &w->mats);
     if (a->texture) { Fault wrong; if (!painted_mesh(w, m, &parts, &whole, sculpted, &done, hulls.p, hulls.n, &f, &mats, &maps, &wrong)) return wrong; }
-    else { Mesh one = join(w->m, &parts); f = finish_asset(w->m, w->name, &one, &done.as, hulls.p, hulls.n, w->t->hollows, w->threads); }
+    else f = joined(w, &parts, &done.as, hulls.p, hulls.n);
     if (a->stage) {
         Mesh one;
         const Why bad_ = make_staged(w->m, a, &f.mesh, &mats, w->threads, &done.as.sharp, &one);

@@ -137,8 +137,17 @@ bool built_back(Mem *m, const uint8_t *p, size_t n, const RStuffs *stuffs, unsig
     *out = (Built){0};
     built_io(&o, out, true);
     if (!o.ok || o.from.n) return false;
+    built_ready(m, out, stuffs, threads);
+    return true;
+}
+void built_ready(Mem *m, Built *out, const RStuffs *stuffs, unsigned threads) {
     out->stuffs = *stuffs;
     built_whole(m, out, threads);
-    for (size_t i = 0; i < out->pieces.n; i++) { Built *one = (Built *)(uintptr_t)out->pieces.p[i].is; one->stuffs = *stuffs; if (out->painted) { built_whole(m, one, threads); one->worn = out->worn; } else built_whole(m, one, threads); }
-    return true;
+    for (size_t i = 0; i < out->pieces.n; i++) { Built *one = (Built *)(uintptr_t)out->pieces.p[i].is; one->stuffs = *stuffs; built_whole(m, one, threads); if (out->painted) one->worn = out->worn; }
+}
+static void maps_plain(Maps *x) { x->over = false; for (size_t i = 0; i < x->others.n; i++) maps_plain(&x->others.p[i]); }
+/// An asset made just now is as it is read back later: what its bytes leave out is not in it either.
+void built_plain(Built *b) {
+    if (b->painted) maps_plain(&b->maps); else b->maps = (Maps){0};
+    for (size_t i = 0; i < b->pieces.n; i++) { Built *one = (Built *)(uintptr_t)b->pieces.p[i].is; one->pieces = (BuiltPieces){0}; if (one->painted) maps_plain(&one->maps); }
 }

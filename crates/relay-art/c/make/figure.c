@@ -298,7 +298,7 @@ static ShelfKey body_key(Mem *m, const Ask *a, const RFigureRecipe *r) {
 /// What `fill` writes, on the shelf.
 static void shelved(Mem *m, Shelf *shelf, const char *kind, const ShelfKey *key, bool (*fill)(Mem *m, Bytes *to, const void *of), const void *of) {
     Bytes b;
-    shelf_begin(m, &b, SHELF_MOST);                                 // room for the most there may be: what is not written to is not taken
+    shelf_begin(m, &b, (size_t)1 << 20);
     if (fill(m, &b, of)) shelf_end(m, shelf, kind, key, &b);
 }
 static ShelfKey thing_key(Mem *m, const Ask *a, const RFigureRecipe *r, const uint8_t *more) { const ShelfKey key = body_key(m, a, r); return more ? shelf_key_with(&key, more, 32) : key; }

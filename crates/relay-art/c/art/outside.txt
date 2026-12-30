@@ -122,6 +122,7 @@ memset
 mkdir
 mkostemps
 mmap
+mremap
 munmap
 nanosleep
 nextafterf

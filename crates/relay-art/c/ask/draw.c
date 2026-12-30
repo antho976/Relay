@@ -266,6 +266,7 @@ typedef struct {
     double until;
     unsigned threads;
     size_t first;
+    bool only;                   // there is no other picture
     Made *made;                  // of the pictures from `first` on
     Took *took;
 } All;
@@ -513,6 +514,8 @@ static bool drawn(Mem *m, const All *a, size_t which, unsigned threads, Made *ou
             of_glows.chars = glowing.chars.n;
             scene.glows = &of_glows;
         }
+        // An effect may lie on what is drawn, and is asked where it is until the end.
+        if (a->only && !a->fxs && a->kit->over) a->kit->over(a->kit->of);
         if (hairy) { hair_grown(m, &combed, parts, ask->exact, threads); hair_name(&combed, scene.mats.p, scene.mats.n); of_hair = hair_hooks(&combed); scene.hair = &of_hair; }
         if (!volume_empty(air)) {
             Rules rules = rules_of(ask, plain_);
@@ -762,6 +765,7 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     All a = {.m = m, .kit = kit, .all = {kit, given, clips.p, n}, .ask = ask, .took = &out->took};
     if (!cells_of(m, &a.all, fx, fxs, ask, lead, leads, &t, why)) return false;
     a.cells = t.cells.p;
+    a.only = t.cells.n == 1;
     const DrawCell *cells = t.cells.p, *last = &AT(t.cells, t.cells.n - 1);
     if (lead && lead->round && lead->length > 0.f && t.cells.n > 1 && !(ask->has_video && ask->video.seconds.is)) jumps(m, &a.all, fx, fxs, t.long_ > 0.f ? t.long_ : lead->length, &notes);
 

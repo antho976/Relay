@@ -335,6 +335,8 @@ static uint32_t still_holds(const void *of, uint32_t point) { return AT(((const 
 static void still_points(const void *of, Mem *m, DrawPose at, const uint32_t *some_, size_t n, V3 *out) { (void)m; (void)at; const Still *s = of; for (size_t i = 0; i < n; i++) out[i] = AT(s->mesh.at, some_[i]); }
 static const DrawBody STILL = {.joint = still_joint, .bone = still_bone, .mount = still_mount, .holds = still_holds, .points = still_points};
 
+void viewed_bare(DrawModel *a) { ((Still *)(uintptr_t)a->of)->mesh = (Mesh){0}; a->mesh = (Mesh){0}; }
+
 /// Points are one where they lie in one place on one bone, down to the last bit.
 typedef struct { uint32_t c[4], at; } Seen;
 LIST(Seen, Seens);

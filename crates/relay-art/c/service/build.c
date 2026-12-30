@@ -83,6 +83,7 @@ static Tree *build(Duty *a, const char *rel) {
     CheckConfig cfg;
     Made made;
     Words only = duty_names(a, "assets"), rough = {0};
+    a->said_only = true;
     if (!duty_config(a, &cfg) || !duty_made(a, rel, &only, &made)) return NULL;
     const RRecipe *r = made.r.recipe;
     Tree *lines = jot_list(m);

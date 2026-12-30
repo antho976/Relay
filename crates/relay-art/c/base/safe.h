@@ -25,6 +25,8 @@ typedef struct { const void *p; size_t bytes; } MemRoot;
 void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n);
 /// The same in the midst of long work: what the roots do not reach of `m` is freed, all else stays its own. While nobody else is at `m`.
 void mem_sift(Mem *m, const MemRoot *roots, size_t n);
+/// What the roots reach of `from` goes over to `to`, all else stays: for the part of a thing that is let go of sooner than the rest.
+void mem_part(Mem *to, Mem *from, const MemRoot *roots, size_t n);
 /// How many bytes are its own now.
 size_t mem_held(Mem *m);
 /// The most that all of them of the program ever held at once, to a megabyte or so a thread; from here on it is counted anew.

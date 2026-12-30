@@ -264,9 +264,13 @@ static void box_tris(void *of, size_t from, size_t to) {
 }
 
 Bvh bvh_new(Mem *mem, Tri3s tris, unsigned threads) {
-    Bvh b = {0};
-    SIZED(mem, b.tris, tris.n);
-    copy(b.tris.p, tris.p, tris.n * sizeof *tris.p);
+    Tri3s own = {0};
+    SIZED(mem, own, tris.n);
+    copy(own.p, tris.p, tris.n * sizeof *tris.p);
+    return bvh_on(mem, own, threads);
+}
+Bvh bvh_on(Mem *mem, Tri3s tris, unsigned threads) {
+    Bvh b = {.tris = tris};
     Mem own;
     mem_open(&own);
     Boxing w = {.tris = tris};

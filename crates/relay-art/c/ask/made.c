@@ -140,7 +140,8 @@ static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecip
     return false;
 }
 static void dressed(void *keep) { make_needs_done(keep); }
-AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = over, .figure = figure, .dressed = dressed}; }
+static void all_made(void *of) { MakeTool *t = of; scan_rest(t->kit.scans); }
+AskMaker ask_maker(MakeTool *t) { return (AskMaker){.of = t, .shelf = &t->tiles, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = over, .figure = figure, .dressed = dressed, .rest = all_made}; }
 
 const char *ask_viewed(Mem *m, const Json *req, void **asked) {
     ViewAsk *a = NEW(m, ViewAsk, {0});

@@ -27,6 +27,8 @@ typedef struct { const RTile *of; bool holes; const Tile *is; } Broad;
 LIST(Broad, Broads);
 typedef struct { const RTile *of; LookTile is; } Had;                                  // two recipes of one picture may have tiles of one name
 LIST(Had, Hads);
+typedef struct { DrawModel *model; Mem mem; } Heavy;
+LIST(Heavy *, Heavies);
 /// What was read for one picture, each once, and what it all was, for its key.
 typedef struct {
     Mem *m;
@@ -48,6 +50,7 @@ typedef struct {
     Notes left;                          // the clips of its figures that were not made for it, and whether those would put cloth right
     bool folds;
     bool plain;                          // only its look counts: nobody asks for a part of it by name (ask_thing)
+    Heavies heavy;                       // the triangles of the assets in it, which are most of what is held: each in memory of its own
     Doc *no;                             // why there is no picture
 } Reader;
 
@@ -415,6 +418,15 @@ static bool model_of(Reader *r, const ThingAsk *t, const FigWant *want, Dressed 
         ForgeLooks loose = {0};
         if (again && !a->scenic && !a->itself && !strchr(t->of, '.')) loose = unheld_looks(&made, &own, &a->parts, r->t->threads);
         for (size_t i = 0; i < loose.n; i++) PUSH(&made, said, ask_say(&made, "%s: %s. %s", name, loose.p[i].message, loose.p[i].fix));
+        if (!r->plain && !out->stand) {
+            cap = 0;
+            Heavy *h = mem_grow(r->m, NULL, &cap, 1, sizeof *h);
+            const MemRoot mesh_[] = {MEM_ROOT(out->mesh)};
+            h->model = out;
+            mem_open(&h->mem);
+            mem_part(&h->mem, &made, mesh_, 1);
+            PUSH(r->m, r->heavy, h);
+        }
         MEM_KEEP(r->m, &made, MEM_ROOT(*out), MEM_ROOT(*mats), MEM_ROOT(said));
         for (size_t i = 0; i < said.n; i++) PUSH(r->m, *notes, said.p[i]);
         return true;
@@ -611,7 +623,7 @@ bool ask_together(Mem *m, const Bytes *all, size_t n, unsigned threads, Bytes *p
 LIST(const struct Figure *, Bodies);                  // one a thing of the picture: the figure it was made as; NULL for what is none
 typedef struct { const char *path; Bytes b; } File;
 LIST(File, Files);
-typedef struct { Reader *r; Givens given; Bodies bodies; FxAsks fx; const Material *floor; bool fresh; double asked; Text said; } Set;
+typedef struct { Reader *r; Givens given; Bodies bodies; FxAsks fx; const Material *floor; bool fresh; double asked; Text said; bool more; } Set;      // more: another picture is taken of it after this one
 static bool written(Reader *r, const Files *files, const char *kept, const char *key, Doc *v) {
     Mem *m = r->m;
     const char *why;
@@ -772,6 +784,12 @@ static const char *key_by(const Set *s, const char *name, const char *out, const
     blake3_hasher_update(&h, s->said.p, s->said.n);
     return hex(s->r->m, &h);
 }
+/// Its scene has all the triangles: those of the models go.
+static void lighter(void *of) {
+    Reader *r = of;
+    for (size_t i = 0; i < r->heavy.n; i++) { viewed_bare(r->heavy.p[i]->model); mem_close(&r->heavy.p[i]->mem); }
+    r->heavy.n = 0;
+}
 static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
     Reader *r = s->r;
     Mem *m = r->m;
@@ -793,7 +811,8 @@ static Doc *taken(Set *s, const Ask *ask, const char *name, Notes notes) {
 
     double asked = s->asked, now = shoot_now(), made = now - asked;
     s->asked = now;
-    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf, .measure = r->t->measure};
+    if (r->t->maker->rest) r->t->maker->rest(r->t->maker->of);
+    DrawKit kit = {.star = r->star, .tables = &r->tables, .threads = r->t->threads, .stop = r->t->stop, .shelf = r->t->maker->shelf, .measure = r->t->measure, .over = s->more ? NULL : lighter, .of = r};
     DrawOut d;
     if (!draw_ask(m, &kit, s->given.p, s->given.n, s->fx.p, s->fx.n, ask, lit ? &world : NULL, s->floor, &d, &why)) { fail(r, why); return NULL; }
     Doc *found = stuff_doc_get(d.report, "findings");
@@ -1154,6 +1173,7 @@ static Doc *several(Set *s, Ask *ask, const char *name, const Notes *notes) {
         one.camera = *e;
         one.cameras = (EyeAsks){0};
         one.out = folder_beside(m, whole, ask_say(m, ".%s.png", e->name));
+        s->more = i + 1 < ask->cameras.n;
         Doc *o = taken(s, &one, ask_say(m, "%s.%s", name, e->name), (Notes){0});
         if (!o) return NULL;
         const Doc *p = stuff_doc_get(o, "preview");
@@ -1293,6 +1313,7 @@ static Doc *rendered(Mem *m, const AskTool *t, const Json *req, double asked, bo
         if (r->runs.p[i].bodies) t->maker->dressed(r->runs.p[i].bodies);
     }
     *again = !v && r->left.n && !t->measure;
+    lighter(r);
     if (v && r->left.n) {
         const char *clips = r->left.p[0];
         for (size_t i = 1; i < r->left.n; i++) clips = ask_say(m, "%s, %s", clips, r->left.p[i]);
