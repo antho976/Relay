@@ -148,7 +148,7 @@ CALL(do_retopo) {
     OPTIONS(b, "retopo", 1, "tris", "loops", "mirror", "sharp", "curve");
     RRows o = {.sharp = real(&b, "sharp", 40.), .curve = real(&b, "curve", 1.)};
     const double tris = real(&b, "tris", 0.);
-    if (!BAD && !among(tris, 24., 1000000.)) star_fail(s, "retopo() `tris` is 24 to 1000000, not %g", tris);
+    if (!BAD && !among(tris, 24., 100000.)) star_fail(s, "retopo() `tris` is 24 to 100000, not %g; more than that is no game mesh: fewer(tris=)", tris);
     if (!BAD && !among(o.sharp, 5., 180.)) star_fail(s, "retopo() `sharp` is 5 to 180 degrees, not %g: an edge that turns by more stays one", o.sharp);
     if (!BAD && !among(o.curve, 0., 2.)) star_fail(s, "retopo() `curve` is 0 (faces alike everywhere) to 2 (much finer where it is round), not %g", o.curve);
     if (has(&b, "mirror")) {
