@@ -1,6 +1,7 @@
 // src/tex/uv.rs in C. Pieces grow by joining neighbours whose faces still roll out flat together, then neighbours are tried together for
 // real, and stay so if they unroll without folding over. Edges the shading breaks at are always cut: a normal map cannot cross one.
 #include "paint/uv.h"
+#include <stdlib.h>
 #include <float.h>
 #include "base/sort.h"
 #include "tex/vec.h"
@@ -2134,9 +2135,10 @@ static void stand_some(void *of, size_t from, size_t to) {
     Standing *w = of;
     for (size_t i = from; i < to; i++) { stand(w->sh->m, &w->flats.p[i]); w->shapes.p[i] = uv_shape(w->mem, w->flats.p[i].at, w->times.p[i]); }
 }
-/// How many times finer a piece is laid: a piece is of one material, and its faces all as fine but where some are marked so, and then two
-/// fifths of it are enough for all; how much of it is ever seen is the mean
+/// How many times finer a piece is laid: a piece is of one material, and its faces all as fine but where some are marked so, and then all are laid
+/// as two fifths of it want at the least; how much of it is ever seen is the mean
 /// of its own.
+static int by_dense(const void *a, const void *b) { const V2 *x = a, *y = b; return (x->c[0] < y->c[0]) - (x->c[0] > y->c[0]); }
 static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
     static const float FINER[4] = {1.f, 2.f, 0.5f, 1.5f};
     uint32_t first = f->piece.faces.p[0];
@@ -2147,12 +2149,20 @@ static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
         if (b > 0.f) shown = a / b;
     }
     uint32_t c = sh->close ? sh->close[first] : 0;
-    float each = first < dense.n ? dense.p[first] : 1.f, low = each;
-    if (first < dense.n) for (size_t i = 0; i < f->piece.faces.n; i++) { const float d = AT(dense, f->piece.faces.p[i]); each = mostf(each, d); low = leastf(low, d); }
-    if (each > low) {
+    // What two fifths of it or more are to have at the least: a few hidden faces do not blur it, nor do a few fine ones take the room of all.
+    float each = first < dense.n ? dense.p[first] : 1.f;
+    bool alike = true;
+    for (size_t i = 0; first < dense.n && i < f->piece.faces.n; i++) alike = alike && !(AT(dense, f->piece.faces.p[i]) < each || AT(dense, f->piece.faces.p[i]) > each);
+    if (!alike) {
+        Mem own;
+        mem_open(&own);
+        V2s l = {0};
         float all = 0.f, much = 0.f;
-        for (size_t i = 0; i < f->piece.faces.n; i++) { const uint32_t t = f->piece.faces.p[i]; const float w = area_of(sh->m, t); all += w; if (AT(dense, t) == each) much += w; }
-        if (much < all * .4f) each = low;
+        SIZED(&own, l, f->piece.faces.n);
+        for (size_t i = 0; i < l.n; i++) { const uint32_t t = f->piece.faces.p[i]; l.p[i] = v2(AT(dense, t), area_of(sh->m, t)); all += l.p[i].c[1]; }
+        qsort(l.p, l.n, sizeof *l.p, by_dense);
+        for (size_t i = 0; i < l.n; i++) { much += l.p[i].c[1]; each = l.p[i].c[0]; if (much >= all * .4f) break; }
+        mem_close(&own);
     }
     return each * FINER[c < 3 ? c : 3] * shown;
 }
