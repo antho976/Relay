@@ -126,6 +126,8 @@ static void lies(void) {
         ROOM "put(tex.decal('T_M', 'moss', n=2, size=256, wide=.4), n=30, near={w: .8}, off={o: 0.1}, on=g)\n",
         ROOM "put(tex.decal('T_O', 'own', mat=tex.like('rust'), n=2, size=256), at=(0, 3, 2.2), wide=.5, turn=90, pick=1)\n",
         ROOM "s = tex.decal('T_G', 'poster', like='wanted', n=2, size=256)\nput(s, at=(-1, 3, .8))\nput(tex.decal('T_H2', 'blood', n=1, size=128), at=(-1, 3, .8), wide=.2)\nput(s, at=(1, 3, .8))\n",
+        // An iron strap with its edges taken off, and what is pointed at lies in the strap, or just below its edge.
+        ROOM "k = Asset('SM_Strap'); k.box((2, .03, .08), at=(0, 0, 0), bev=.012, mat='Iron'); k.done()\nput(k, (0, 2.985, .7))\ns = tex.decal('T_W', 'writing', text='OUT', size=256, wide=.8)\nput(s, at=(0, 2.99, .7))\nput(s, at=(0, 2.95, .64))\n",
     };
     Mem m;
     mem_open(&m);
@@ -176,6 +178,9 @@ static void lies(void) {
     l = &c[8].got.p[0];
     first(&c[8], 0);
     WANT(l->laid.p[0].pick == 1 && about(l->laid.p[0].wide, .5f, 1e-4f) && fabsf(l->laid.p[0].up.c[0]) > .99f, "pick, wide and turn are not kept\n");
+    l = &c[10].got.p[0];
+    first(&c[10], 0);
+    for (size_t i = 0; i < l->laid.n; i++) WANT(l->laid.p[i].out.c[1] < -.99f && l->laid.p[i].up.c[2] > .99f, "writing at a strap on a wall looks to (%g, %g, %g)\n", (double)l->laid.p[i].out.c[0], (double)l->laid.p[i].out.c[1], (double)l->laid.p[i].out.c[2]);
     // What is put later lies higher, a sheet at a time.
     WANT(c[9].lots == 2 && c[9].marks == 3, "%zu sheets, %zu marks\n", c[9].lots, c[9].marks);
     mem_close(&m);
