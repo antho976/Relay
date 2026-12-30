@@ -467,7 +467,20 @@ static Why others_off(Mem *mem, Mem *m, const Mesh *part, const Torn_ *how, Torn
     else if (stay.n) {
         Mesh one;
         bad = torn_body(shop, m, part, &all);
-        if (!bad) { Body b = all; if (gone.n) b = torn_whole(shop, m, shop_mix(shop, all, torn_joined(shop, gone.p, gone.n), BODY_CUT), shop_volume(shop, all) / (double)most_u(made.n, 1) * 0.15); if (torn_mesh(shop, m, b, how->slot, &one)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one)})); }
+        if (!bad) {
+            // What hangs on nothing falls with the rest; dust between the pieces goes.
+            const double whole_ = shop_volume(shop, all), dust = whole_ / (double)most_u(made.n, 1) * 0.15; Body b = all;
+            if (gone.n) {
+                const Bodies parts = shop_apart(shop, m, shop_mix(shop, all, torn_joined(shop, gone.p, gone.n), BODY_CUT)); Bodies keep = {0};
+                for (size_t i = 0; i < parts.n; i++) {
+                    const double v = shop_volume(shop, parts.p[i]);
+                    if (v >= whole_ * 0.04) PUSH(m, keep, parts.p[i]);
+                    else if (v >= dust && torn_mesh(shop, m, parts.p[i], how->slot, &one)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one), .lump = (uint32_t)(made.n + i), .fell = true}));
+                }
+                if (keep.n) b = torn_joined(shop, keep.p, keep.n); else stay.n = 0;
+            }
+            if (stay.n && torn_mesh(shop, m, b, how->slot, &one)) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &one)}));
+        }
         else bad = solid_why(mem, "%s", bad);
     }
     shop_close(shop);
