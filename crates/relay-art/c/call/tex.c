@@ -165,9 +165,21 @@ static void extend(Star *s, RLayers *to, const RLayers *l) { for (size_t i = 0; 
 static bool in(const CallNames *of, Text name) { for (size_t i = 0; i < of->n; i++) if (recipe_is(name, of->of[i])) return true; return false; }
 
 const CallLook call_LOOK = {.wear = 0.4, .dirt = 0.4, .age = 0.4, .scale = 1., .seed = 1, .weave = {"plain", 5}, .under = {"steel", 5}};
+/// "cobble", "Oak" and "wood " are cobbles, oak and wood: a ready material by its name but for capitals and an s; else as it was said.
+static Text meant(Star *s, Text name) {
+    if (in(&call_PAINTS, name)) return name;
+    Text t = star_lower(s, name);
+    while (t.n && t.p[t.n - 1] == ' ') t.n--;
+    for (size_t i = 0; i < call_PAINTS.n; i++) {
+        const Text is = recipe_words(call_PAINTS.of[i]); const size_t both = t.n < is.n ? t.n : is.n;
+        if (both > 2 && !memcmp(t.p, is.p, both) && (t.n == is.n || (t.n == is.n + 1 && t.p[is.n] == 's') || (is.n == t.n + 1 && is.p[t.n] == 's'))) return is;
+    }
+    return name;
+}
 static RLayers ready(Star *s, Text name, const CallLook *look) {
     RLayers o = {0};
     if (BAD) return o;
+    name = meant(s, name);
     if (!help(s)->paint) { call_later(s, "a ready material"); return o; }
     if (help(s)->paint(s, name, look, &o) || BAD) return o;
     const char *near = star_nearest(s, name, call_PAINTS.of, call_PAINTS.n); const CallNames *of = NULL;
@@ -726,6 +738,29 @@ CALL(tex_mat) {
     return call_mat(s, l);
 }
 static RRealOpt share_of(Bound *b, const char *n) { return has(b, n) ? (RRealOpt){true, call_share(b, n, 0.)} : (RRealOpt){0}; }
+/// What was said of a ready material that it does not know: rust on chrome, a weave on stone. Asked of the material itself, once with much of it and once
+/// with none, so that no list of who knows what has to be kept.
+static void unheard(Star *s, Bound *b, Text name, const CallLook *l) {
+    static const char *const OF[] = {"rust", "heat", "moss", "damp", "weave", "under", "boards"}, *const FIX[] = {
+        "leave it out; steel, iron, mail and paint rust, and brass, bronze and copper go green by it", "leave it out; steel and iron are blued by heat", "leave it out, or lay it over: .add(tex.layer(..))", "leave it out, or lay it over: .add(tex.layer(..))",
+        "leave it out; tex.like(\"cloth\", weave=..) is woven", "leave it out; tex.like(\"paint\", under=..) is laid on something", "leave it out; tex.like(\"wood\", boards=..) is of boards"};
+    for (size_t i = 0; i < COUNT(OF) && !BAD; i++) {
+        CallLook none = *l, much = *l;
+        if (!has(b, OF[i])) continue;
+        switch (i) {
+            case 0: if (!(l->rust.v > 0.)) continue; none.rust = (RRealOpt){0}; much.rust.v = 1.; break;
+            case 1: if (!(l->heat > 0.)) continue; none.heat = 0.; much.heat = 1.; break;
+            case 2: if (!(l->moss.v > 0.)) continue; none.moss = (RRealOpt){0}; much.moss = (RRealOpt){true, 1.}; break;
+            case 3: if (!(l->damp > 0.)) continue; none.damp = 0.; much.damp = 1.; break;
+            case 4: none.weave = T("plain"); much.weave = T("knit"); break;
+            case 5: none.under = T("steel"); much.under = T("brass"); break;
+            default: if (!(l->boards.v > 0.)) continue; none.boards = (RRealOpt){0}; much.boards = (RRealOpt){true, 0.3}; break;
+        }
+        const RLayers x = ready(s, name, &none), y = ready(s, name, &much);
+        if (BAD || !recipe_same(recipe_way_RLayers(), &x, &y)) continue;
+        ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(call_say(s, "tex.like(\"%.*s\") has nothing that `%s` changes, so it does nothing", (int)name.n, name.p, OF[i])), recipe_words(FIX[i])});
+    }
+}
 CALL(tex_like) {
     UNUSED_;
     OPTIONS(b, "like", 1, "name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under", "snow", "boards");
@@ -734,7 +769,7 @@ CALL(tex_like) {
     l.weave = star_lower(s, l.weave);
     if (recipe_is(l.weave, "linen") || recipe_is(l.weave, "cloth") || recipe_is(l.weave, "fabric")) l.weave = T("plain");
     if (!in(&call_WEAVES, l.weave)) star_fail(s, "like() `weave` is one of %t, not %q", call_listed(s, call_WEAVES.of, call_WEAVES.n), l.weave);
-    Text name = text(&b, "name", ""); l.kind = maybe_text(&b, "kind");
+    Text name = meant(s, text(&b, "name", "")); l.kind = maybe_text(&b, "kind");
     if (l.kind.is && !BAD) {
         const CallNames *own = NULL;
         for (size_t i = 0; i < call_N_SORTS; i++) if (recipe_is(name, call_SORTS[i].name)) own = &call_SORTS[i];
@@ -757,6 +792,7 @@ CALL(tex_like) {
     }
     ready(s, l.under, &call_LOOK);
     RLayers o = ready(s, name, &l);
+    if (!BAD) unheard(s, &b, name, &l);
     return call_mat(s, o);
 }
 CALL(tex_age) {

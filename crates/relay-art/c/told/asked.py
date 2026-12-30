@@ -289,11 +289,13 @@ EVERY = [
 ]
 # What is told of the second is so of the first, and the topic says so.
 AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid", "tufts"): ("a_solid", "strokes"), ("tex", "ornament"): ("tex", "engrave"), ("solid", "openwork"): ("tex", "engrave"),
-    ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge")}
+    ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge"),
+    ("a_clip", "run"): ("a_clip", "walk")}
 # Words before = that are no option of a call.
 WORDS = set("x y z slides turns stones v f c".split())        # v, f, c: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
+a_clip.attack: kind at hand far high seconds hold power stance style seed start  # another word for strike
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
 a.span: seg  # core.txt has it of a.box, whose span is one
 material: emit  # another word for glow

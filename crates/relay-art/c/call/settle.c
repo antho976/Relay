@@ -408,6 +408,18 @@ static void warned(Star *s) {
         const char *near = in_texts(&here_, p->mesh) ? NULL : nearest(s, p->mesh, &here_);
         if (near) ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s, which this recipe does not make", quoted(s, p->mesh))), recipe_words(call_say(s, "use %s, or leave it if another recipe makes it", quoted(s, recipe_words(near))))});
     }
+    // One in another, to the hair: it shines through itself.
+    const RPlaceds *l = &recipe(s)->placed;
+    for (size_t i = 1; i < l->n && l->n <= 1000; i++) for (size_t k = 0; k < i; k++) {
+        const RPlaced *p = &l->p[i], *q = &l->p[k];
+        if (p->at.c[0] != q->at.c[0] || p->at.c[1] != q->at.c[1] || p->at.c[2] != q->at.c[2] || p->rot.c[0] != q->rot.c[0] || p->rot.c[1] != q->rot.c[1] || p->rot.c[2] != q->rot.c[2] || !recipe_alike(p->mesh, q->mesh)) continue;
+        ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s where it stands already, at (%.3g, %.3g, %.3g)", quoted(s, p->mesh), p->at.c[0], p->at.c[1], p->at.c[2])), recipe_words("another at= or rot=, or leave one out")});
+        break;
+    }
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) for (size_t k = 0; k < recipe(s)->figures.p[i].clips.n; k++) {
+        const RClipRecipe *c = &recipe(s)->figures.p[i].clips.p[k];
+        if (!c->acts.n) ADD(recipe(s)->warnings, (RWarning){c->span, recipe_words(call_say(s, "clip %s has nothing in it, and stands still", quoted(s, c->name))), recipe_words(".walk(1.4), .idle(), .strike(\"slash\"), .key(bone, t, ..)")});
+    }
 }
 
 // ---- a place
