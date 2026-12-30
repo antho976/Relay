@@ -201,7 +201,7 @@ static void run(Run *k, MakeTool *t, const char *of) {
     mem_open(&k->m);
     make_needs(&k->needs, t, t->threads);
     if (!call_eval(&k->m, &rules, of, strlen(of), &t->help, &k->said, &w)) SAY("%u: %.*s\nof%s\n", w.at.line, (int)w.message.n, w.message.p, of);
-    const Why no = make_files(&k->m, folder, &k->said.recipe.files, &k->needs.files, &at);
+    const Why no = make_files(t, &k->m, folder, &k->said.recipe.files, &k->needs.files, &at);
     if (no) SAY("%s\n", no);
     make_cloths(&k->needs, &k->said);
 }

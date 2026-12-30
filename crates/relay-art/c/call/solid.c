@@ -536,6 +536,37 @@ CALL(do_file) {
     o.only = maybe_text(&b, "only");
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_FILE, .file = o}), &b);
 }
+/// A file's mesh as cloth. Its name from here on is that and how it falls: one file may fall in several ways.
+CALL(do_settled) {
+    UNUSED_;
+    OPTIONS(b, "solid.settled", 1, "path", "on", "fabric", "rough", "thick", "finer", "floor", "gap", "friction", "gravity", "points", "time", "scale", "up", "only", "at", "rot", "m");
+    static const char *const NUMBERS[] = {"thick", "finer", "floor", "gap", "friction", "gravity", "points", "time", "scale"}, *const UPS[] = {"z", "y"};
+    const Text path = text(&b, "path", "");
+    if (!call_reads(s, path)) return WRONG_;
+    JsonOut j = json_out(store(s)->m, false);
+    json_open(&j, '{');
+    json_key(&j, "path"); json_say_n(&j, path.p, path.n);
+    if (has(&b, "on")) {
+        const Val v = got(&b, "on"), *p = &v; size_t n = 1;
+        if (!is_text(v) && !star_a_list(s, v, "solid.settled() `on`", &p, &n)) return WRONG_;
+        json_key(&j, "on"); json_open(&j, '[');
+        for (size_t i = 0; i < n; i++) {
+            if (!is_text(p[i])) STOP("solid.settled() `on` is files, [\"w/arm.glb\"]: a solid of this recipe is one once it is exported");
+            if (!call_reads(s, said(p[i]))) return WRONG_;
+            json_say_n(&j, said(p[i]).p, said(p[i]).n);
+        }
+        json_close(&j, ']');
+    }
+    if (has(&b, "fabric")) { const Text t = text(&b, "fabric", ""); json_key(&j, "fabric"); json_say_n(&j, t.p, t.n); }
+    if (flag(&b, "rough", false)) { json_key(&j, "rough"); json_word(&j, "true"); }
+    for (size_t i = 0; i < COUNT(NUMBERS); i++) if (has(&b, NUMBERS[i])) { json_key(&j, NUMBERS[i]); json_real(&j, real(&b, NUMBERS[i], 0.)); }
+    if (has(&b, "up")) { const Text t = call_one_of(&b, "up", "z", UPS, COUNT(UPS)); json_key(&j, "up"); json_say_n(&j, t.p, t.n); }
+    json_close(&j, '}');
+    const RSolidFile o = {.path = recipe_words(call_say(s, "%.*s settled %.*s", (int)path.n, path.p, (int)j.to.n, (const char *)j.to.p)), .only = maybe_text(&b, "only")};
+    if (BAD) return WRONG_;
+    ADD(store(s)->recipe.files, (RTextSpan){o.path, here(s)});
+    return call_set(s, solid_of(s, (RSolid){.is = SOLID_FILE, .file = o}), &b);
+}
 CALL(do_adopt) {
     UNUSED_;
     OPTIONS(b, "solid.adopt", 1, "path", "height", "size", "up", "front", "only", "loose", "skin", "cell", "at", "rot", "m");
@@ -599,5 +630,5 @@ CALL(do_openwork) {
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_OPENWORK, .openwork = o}), &b);
 }
 const Native call_SOLIDS[] = {TAKES("openwork", do_openwork), TAKES("clay", call_clay), TAKES("box", do_box), TAKES("cyl", do_cyl), TAKES("ball", do_ball), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("surface", do_surface), TAKES("label", do_label),
-    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file), TAKES("adopt", do_adopt), TAKES("form", call_form)};
+    {"mesh", do_mesh, PARAMS(MESH), NULL, NULL}, TAKES("file", do_file), TAKES("settled", do_settled), TAKES("adopt", do_adopt), TAKES("form", call_form)};
 const size_t call_N_SOLIDS = COUNT(call_SOLIDS);

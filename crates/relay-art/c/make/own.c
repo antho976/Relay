@@ -190,7 +190,12 @@ static const char *fault_said(Mem *m, const Faults1 *f) {
     return make_say(m, "%s%s", l, f->n > f->told ? " .." : "");
 }
 void make_own_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, Words *out) {
-    RTexts files = {0};
+    RTexts files = {0}, cloth = {0};
+    for (size_t i = 0; i < a->parts.n; i++) recipe_files(m, &a->parts.p[i].shape, &cloth);
+    for (size_t i = 0; i < cloth.n; i++) {
+        const MakeRead *r = read_of(&n->files, cloth.p[i]);
+        for (size_t k = 0; r && k < r->told.n; k++) PUSH(m, *out, make_say(m, "%s, as it fell: %s", make_word(m, recipe_file_path(cloth.p[i])), r->told.p[k]));
+    }
     bool fine = false, filed = false;
     RU32Opt tris;
     for (size_t i = 0; i < a->parts.n; i++) { fine |= recipe_fine(&a->parts.p[i].shape, &tris); filed |= recipe_filed(&a->parts.p[i].shape); }
@@ -208,6 +213,7 @@ void make_own_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, Words *out) {
     }
     for (size_t i = 0; i < files.n; i++) {
         const MakeRead *r = read_of(&n->files, files.p[i]);
+        const Text path = recipe_file_path(files.p[i]);
         Mem own;
         Box3 b;
         if (!mesh_box(&r->mesh, &b)) continue;
@@ -223,7 +229,7 @@ void make_own_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, Words *out) {
         const char *l = "";
         static const char *const IS[3] = {"open edges", "edges with three faces or more", "edges whose two faces are turned over against each other"};
         for (int k = 0; k < 3; k++) if (f[k].n) l = make_say(&own, "%s%s%zu %s (longest %.2g mm)%s", l, *l ? "; " : "", f[k].n, IS[k], (double)f[k].longest * 1e3, fault_said(&own, &f[k]));
-        if (*l) PUSH(m, *out, make_say(m, "%s came with %s", make_word(&own, files.p[i]), l));
+        if (*l) PUSH(m, *out, make_say(m, "%s came with %s", make_word(&own, path), l));
         mem_close(&own);
     }
 }

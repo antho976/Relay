@@ -50,7 +50,7 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     MakeFiles files = {0};
     RSpan at = {0};
     make_needs(&needs, t, t->threads);
-    Why why = make_files(&needs.mem, root, &r->files, &needs.files, &at);
+    Why why = make_files(t, &needs.mem, root, &r->files, &needs.files, &at);
     if (!why) why = make_own(t, &needs.mem, root, r, &one, &needs.files, &at);
     if (why) { *wrong = (AskWrong){at.line, at.col, make_say(m, "%s", why), NULL}; make_needs_done(&needs); return false; }
     make_cloths(&needs, call_store_of(r));
@@ -127,7 +127,7 @@ static bool figure(void *of, Mem *m, const char *root, void **keep, const RRecip
         RSpan at = {0};
         *keep = needs = NEW(m, MakeNeeds, {0});
         make_needs(needs, t, t->threads);
-        Why why = make_files(m, root, &r->files, &needs->files, &at);
+        Why why = make_files(t, m, root, &r->files, &needs->files, &at);
         if (why) { *wrong = (AskWrong){at.line, at.col, why, NULL}; return false; }
         make_cloths(needs, call_store_of(r));
     }
@@ -172,7 +172,7 @@ Doc *ask_view_made(Mem *m, const char *root, MakeTool *t, const void *asked, con
         RSpan at = {0};
         if (!recipe_is(r->figures.p[i].name, name)) continue;
         make_needs(&needs, t, t->threads);
-        Why why = make_files(&needs.mem, root, &r->files, &needs.files, &at);
+        Why why = make_files(t, &needs.mem, root, &r->files, &needs.files, &at);
         if (why) w = (MakeWrong){at.line, at.col, why, NULL}; else make_cloths(&needs, &run.said);
         Doc *d = why || !make_figure_all(&needs, m, &r->figures.p[i], &still, &all, &unmade, &w) ? NO : ask_view_body(m, root, t->threads, asked, rel, name, &all, groom_maps_drawn(m, &all.maps), &unmade);
         make_needs_done(&needs);

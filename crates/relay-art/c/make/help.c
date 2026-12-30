@@ -1,6 +1,8 @@
 // What the calls of a recipe, and what settles it, ask of the parts whose C is made elsewhere (CallHelp), and what stuffs ask (StuffHelp).
 #include "make/in.h"
 #include "ask/good.h"
+#include "call/line.h"
+#include "drape/taut.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -226,6 +228,21 @@ static bool met_by(Star *s, const Mesh *of, void *to) {
 }
 static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
 
+static bool kept_mesh(Star *s, const Mesh *m, void *to) { *(Mesh *)to = mesh_copy(STORE(s)->m, m); return true; }
+static bool taut(Star *s, const CallTaut *of, D3s *out) {
+    Mem *m = STORE(s)->m;
+    Meshes on = {0};
+    V3s through = {0};
+    DrapeTaut t;
+    if (of->on.n > DRAPE_BODIES) { star_fail(s, "path.taut() `on` has %i solids: %i at the most", (int64_t)of->on.n, (int64_t)DRAPE_BODIES); return false; }
+    for (size_t i = 0; i < of->on.n; i++) { Mesh one; if (!made_now(s, &of->on.p[i], "path.taut", "relay-art taut, which reads files", kept_mesh, &one)) return false; PUSH(m, on, one); }
+    for (size_t i = 0; i < of->through.n; i++) PUSH(m, through, line_small(of->through.p[i]));
+    const V3 way = line_small(of->way);
+    const Why why = drape_taut(m, on.p, on.n, through, of->sided ? &way : NULL, of->closed, (float)of->wide, (float)of->gap, (float)of->step, make_tool(s)->threads, &t);
+    if (why) { star_fail(s, "path.taut(): %s", why); return false; }
+    for (size_t i = 0; i < t.at.n; i++) PUSH(m, *out, wide(t.at.p[i]));
+    return true;
+}
 static MatsLook look_of(const CallLook *l) {
     return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,
         .boards = l->boards, .weave = l->weave, .under = l->under};
@@ -281,5 +298,5 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .taut = taut, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

@@ -34,6 +34,7 @@ typedef struct { Text name; RShape shape; } CallPart;
 typedef struct { CallPart *p; size_t n, cap; } CallParts;
 typedef struct { CallRoomParts parts, mats; CallMovers movers; CallParts covers; D3 lo, hi; } CallRoom;
 /// A whole room (`plan::whole`): its pieces, how large the pictures of each and all the places it stands at: x, y, z and its yaw; and its renders.
+typedef struct { RShapes on; D3s through; D3 way; bool sided, closed; double wide, gap, step; } CallTaut;       // path.taut, as drape_taut has it
 typedef struct { Text name; RRoomPiece piece; CallLooks looks; RReal4s at; uint32_t size; } CallItem;
 typedef struct { CallItem *p; size_t n, cap; } CallItems;
 /// A cave (`cavern_plan`): how many pieces it is cut into and which parts each has (a bit each), where its lamps hang and which way they face, whether
@@ -50,6 +51,7 @@ typedef struct {
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
+    bool (*taut)(Star *s, const CallTaut *of, D3s *out);            // path.taut: a line drawn tight over solids
     bool (*on)(Star *s, const RShape *of, D3 from, D3 way, Xf *out);        // where a ray meets it: z out of its skin there, y as far up as it goes
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
