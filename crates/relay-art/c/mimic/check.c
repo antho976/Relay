@@ -24,7 +24,7 @@ static float before(const Bvh *teeth, const Bvh *skin, V3 p, V3 n, float size) {
     static const V3 OUT[4] = {{{0.f, -1.f, 0.f}}, {{0.6f, -0.8f, 0.f}}, {{-0.6f, -0.8f, 0.f}}, {{0.f, -0.8f, 0.6f}}};
     if (!bvh_ray(teeth, o, n, 0.05f * size, &t) || bvh_meets(skin, o, n, t.t)) return 0.f;
     // And one sees it: what stands before one lip may lie behind the other.
-    const V3 a = add(o, mul(n, t.t * 0.98f));
+    const V3 a = add(o, mul(n, t.t + 1e-3f * size));
     for (int i = 0; i < 4; i++) if (!bvh_meets(skin, a, OUT[i], 4.f * size) && !bvh_meets(teeth, a, OUT[i], 4.f * size)) return t.t;
     return 0.f;
 }
