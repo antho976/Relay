@@ -46,12 +46,10 @@ static ssize_t read_all(int f, uint8_t *to, size_t n) {
     return (ssize_t)had;
 }
 
-/// Whether the file holds just these bytes.
-static bool holds(Mem *m, const char *path, const uint8_t *bytes, size_t n) {
+/// Whether the file holds just these bytes; `back` is room for a PIECE of it.
+static bool holds(uint8_t *back, const char *path, const uint8_t *bytes, size_t n) {
     int f = open(path, O_RDONLY | O_CLOEXEC);
     if (f < 0) return false;
-    size_t cap = 0;
-    uint8_t *back = mem_grow(m, NULL, &cap, PIECE, 1);
     bool same = true;
     for (size_t at = 0; same; ) {
         ssize_t r = read_all(f, back, PIECE);
@@ -86,6 +84,9 @@ static bool save_in(Mem *m, const char *asked, const uint8_t *bytes, size_t n, W
     struct stat old;
     bool there = !stat(path, &old);
     if (there && !S_ISREG(old.st_mode)) return file_wrong(w, "%s: not a file", asked);
+    // All the room there is need of, before there is a file beside it: where there is none left the job ends here, and nothing stays behind.
+    size_t cap = 0;
+    uint8_t *back = mem_grow(m, NULL, &cap, PIECE, 1);
     int f = -1;
     for (unsigned i = 0; i < 1000 && f < 0; i++) {
         snprintf(part, len + 32, "%s.part-%ld-%u", path, (long)getpid(), i);
@@ -97,7 +98,7 @@ static bool save_in(Mem *m, const char *asked, const uint8_t *bytes, size_t n, W
     int e = errno;
     if (close(f) && ok) { ok = false; e = errno; }
     if (!ok) { unlink(part); return file_wrong(w, "%s: not written: %s", asked, strerror(e)); }
-    if (!holds(m, part, bytes, n)) { unlink(part); return file_wrong(w, "%s: what was written does not read back the same; the old file is as it was", asked); }
+    if (!holds(back, part, bytes, n)) { unlink(part); return file_wrong(w, "%s: what was written does not read back the same; the old file is as it was", asked); }
     if (rename(part, path)) { e = errno; unlink(part); return file_wrong(w, "%s: %s", asked, strerror(e)); }
     // That it has this name now is flushed too. Some file systems have no such thing for a folder: the file is there all the same.
     char *cut = strrchr(path, '/');
