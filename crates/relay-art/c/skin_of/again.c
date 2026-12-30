@@ -193,7 +193,7 @@ static void copied(Dyed *d) {
     // Its own product with itself moved by so much, for each pixel that has both.
     const double whole_ = (double)used, each = power / whole_, many = (double)(W * H);
     double top = 0., spread = 0., lags = 0.;
-    size_t mx = 0, my = 0;
+    size_t mx = 0, my = 0, at_[2] = {0, 0};
     for (int turn = 0; turn < 2; turn++) for (size_t y = 0; y < H; y++) for (size_t x = 0; x < W; x++) {
         const size_t ax = x < W / 2 ? x : W - x, ay = y < H / 2 ? y : H - y;
         if (ax * ax + ay * ay < 20 * 20) continue;
@@ -202,12 +202,20 @@ static void copied(Dyed *d) {
         const double is = (double)q.p[y * W + x].re / many / both / each;
         if (!turn) { top = most(top, is); spread += is * is; lags += 1.; }
         // Of all that are as good the nearest.
-        else if (is > .95 * top && (!(mx | my) || ax * ax + ay * ay < mx * mx + my * my)) { mx = ax; my = ay; }
+        else if (is > .95 * top && (!(mx | my) || ax * ax + ay * ay < mx * mx + my * my)) { mx = ax; my = ay; at_[0] = x; at_[1] = y; }
     }
     // A drawn pattern, a braid or a grille, is like itself nearly everywhere it is moved to; a patch of noise only just there.
     const double lone = lags > 0. ? top / most(sqrt(spread / lags), 1e-9) : 0.;
     d->n->again = top;
     d->n->lone = lone;
+    // And there alone: the streaks of wood are like themselves all along, near that place as at it.
+    double beside = 0.;
+    for (int k = 0; k < 8; k++) {
+        static const int BY[8][2] = {{5, 0}, {-5, 0}, {0, 5}, {0, -5}, {4, 4}, {-4, 4}, {4, -4}, {-4, -4}};
+        const Wave *s_ = &q.p[(at_[1] + H + (size_t)(ptrdiff_t)BY[k][1]) % H * W + (at_[0] + W + (size_t)(ptrdiff_t)BY[k][0]) % W];
+        const double both = (double)s_->im / many;
+        if (both > .3 * whole_) beside = most(beside, (double)s_->re / many / both / each);
+    }
     const double far_ = sqrt((double)(mx * mx + my * my)) * (double)by;
     // How large a pixel is there: of all its triangles.
     double wide_ = 0., n = 0.;
@@ -223,7 +231,7 @@ static void copied(Dyed *d) {
     }
     const double apart = n > 0. ? far_ * wide_ / n : 0.;
     d->n->again_px = far_;
-    if (!(top > .3) || !(lone > 12.) || !(n > .02 * a->s->area) || !(apart > .02 * (double)a->s->big)) return;
+    if (!(top > .3) || !(lone > 12.) || beside > .5 * top || !(n > .02 * a->s->area) || !(apart > .02 * (double)a->s->big)) return;
     const ProbeSpots seen = probe_grouped(m, &at, a->s->big * .08f);
     dyed_tell(d, "repeats", SAY("%sone patch of %.0f pixels was put into its picture again and again: its grain comes back every %s, %.0f %% the same. %s", a->of, far_, probe_mm(m, apart), top * 100., probe_where(m, d->f, &seen, 1, NULL)),
         "make the noise as large as the piece, not a tile of it", at, "m2", faces);

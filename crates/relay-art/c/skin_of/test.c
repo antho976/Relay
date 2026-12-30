@@ -87,7 +87,7 @@ static const struct { const char *name, *check; float at[3], near; } FAULTS[] = 
     {"grey metal", "metal_dark", {0.f, 0.f, .5f}, .5f}, {"unsaid", "metal_unsaid", {0.f, 0.f, 0.f}, 0.f}, {"grey picture", "metal_copy", {0.f, 0.f, 0.f}, 0.f}, {"gold", "metal_named", {0.f, 0.f, 0.f}, 0.f}, {"gold paint", NULL, {0.f, 0.f, 0.f}, 0.f},
     {"colour there", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"height", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"grey", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"brightened", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"darkened", "normal_not", {0.f, 0.f, 0.f}, 0.f},
     {"of the model", "normal_not", {0.f, 0.f, 0.f}, 0.f}, {"green down", "normal_green", {0.f, 0.f, 0.f}, 0.f}, {"green down above", "normal_mixed", {0.f, 0.f, .8f}, .5f},
-    {"black beyond", "uv_bleed", {.3f, 0.f, .5f}, .5f}, {"blurred", "blurred", {-.2f, .2f, .5f}, .4f}, {"patches", "repeats", {0.f, 0.f, .5f}, .6f}, {"light", "light_painted", {0.f, 0.f, 0.f}, 0.f}, {"dust above", NULL, {0.f, 0.f, 0.f}, 0.f},
+    {"black beyond", "uv_bleed", {.3f, 0.f, .5f}, .5f}, {"blurred", "blurred", {-.2f, .2f, .5f}, .4f}, {"patches", "repeats", {0.f, 0.f, .5f}, .6f}, {"streaks", NULL, {0.f, 0.f, 0.f}, 0.f}, {"light", "light_painted", {0.f, 0.f, 0.f}, 0.f}, {"dust above", NULL, {0.f, 0.f, 0.f}, 0.f},
     {"laid often", NULL, {0.f, 0.f, 0.f}, 0.f}, {"laid often, a blotch", "repeats", {0.f, 0.f, 0.f}, 0.f}, {"laid often, a chequer", NULL, {0.f, 0.f, 0.f}, 0.f}, {"laid often, torn", "tile_edge", {0.f, 0.f, 0.f}, 0.f},
 };
 static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
@@ -103,7 +103,7 @@ static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
     if (IS("colour there")) l->maps[PROBE_NORMAL] = l->maps[PROBE_COLOR];
     // A patch of noise of 64 pixels, its own size put beside itself all over.
     static float patch[64][64];
-    if (IS("patches")) for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) patch[y][x] = (float)(dice_(&seed) % 2001) / 1000.f - 1.f;
+    if (IS("patches") || IS("streaks")) for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) patch[y][x] = (float)(dice_(&seed) % 2001) / 1000.f - 1.f;
     for (size_t i = 0; i < W * W; i++) {
         const size_t x = i % W, y = i / W, q = x * PIECES / W;
         const float s = ((float)(x * PIECES % W) / (float)W - RIM * 4.f) / (1.f - RIM * 8.f), v = ((float)y / (float)W - RIM) / (1.f - 2.f * RIM), a = 6.2831853f * ((float)q + s) / (float)PIECES;
@@ -123,6 +123,8 @@ static void plant(Mem *m, const char *is, Looks *l, ProbeFile *f) {
         if (IS("patches")) ALL(o * (1.f + .4f * patch[y % 64][x % 64]))
         // The jar's own slope there, lit from one side as a renderer does it.
         const V3 way = unit(v3(cosf(a), sinf(a), -(.3f * cosf(3.f * (1.f - v)) + 1.2f * cosf(40.f * (1.f - v)))));
+        // Wood: long and thin, on a few lines darker.
+        if (IS("streaks")) ALL(o * (1.f + .5f * patch[x % 64][x / 64] + .1f * patch[(x * 7 + y / 90) % 64][y / 90 % 64]))
         if (IS("light")) ALL(screen(lit(o / 255.f) * (.2f + .8f * mostf(dot(way, v3(.62f, .48f, .62f)), 0.f))))
         // Dust that lies on top is no light: another hue, and what is below is as it was.
         if (IS("dust above") && v < .2f) c[i] = (Rgba){{byte(200.f), byte(196.f), byte(188.f), 255}};
