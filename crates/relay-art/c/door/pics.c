@@ -26,6 +26,7 @@ const char *door_pics(Door *d, size_t mats, DoorPics *out) {
     static const char *const OF[DOOR_PICS] = {"color", "normal", "orm", "glow"};
     Mem *m = d->m;
     Packings all = {0};
+    *out = (DoorPics){0};
     SIZED(m, *out, mats);
     memset(out->p, 0, mats * sizeof *out->p);
     for (size_t i = 0; i < mats; i++) for (size_t k = 0; k < DOOR_PICS; k++) {

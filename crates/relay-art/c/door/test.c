@@ -91,7 +91,7 @@ static const Asked JOBS[] = {
     {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"ao\", \"edge=.01\", \"n\", \"mask\"]}", 1, {"ao", "edge", "n", "mask"}, 0, 0},
     {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"face\", \"mat\", \"thin\", \"cavity\"], \"cage\": 0.1}", 2, {"face", "mat", "thin", "cavity"}, 0, 0},
     {"{\"do\": \"normals\", \"sharp\": 30}", 1, {"n", "t"}, 0, 0},
-    {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "uv"}, 300, 400},
+    {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "n"}, 300, 400},
     {"{\"do\": \"collide\", \"how\": \"convex\", \"pieces\": 4}", 1, {"v", "each"}, 20, 600},
     {"{\"do\": \"collide\", \"how\": \"box\"}", 1, {"v", "each"}, 12, 12},
 };
@@ -107,6 +107,8 @@ static void jobs(unsigned most_) {
             Ball a = ball(&m, .3f, v3(0.f, 0.f, 0.f)), b = ball(&m, .2f, v3(.25f, 0.f, .05f));
             // What is read into the pictures of the first lies close about it.
             if (strstr(JOBS[i].req, "bake")) b = ball(&m, .31f, v3(0.f, 0.f, 0.f));
+            // Where every triangle lies by itself in the picture no two can become one.
+            if (strstr(JOBS[i].req, "fewer") || strstr(JOBS[i].req, "far")) of(&a, "uv")->name[0] = 'x';
             const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
             const Done o = asked(&m, t, threads, JOBS[i].req, files, JOBS[i].files);
             if (o.why) SAY("%s: %s", JOBS[i].req, o.why);
@@ -124,7 +126,7 @@ static void jobs(unsigned most_) {
 static void refused(void) {
     enum { NAN_AT, FAR_CORNER, SHORT_UV, HOLED, INSIDE, NO_F, KINDS };
     static const struct { int how; const char *req, *says; } ALL[] = {
-        {NAN_AT, "{\"do\": \"normals\"}", "`v`[17, 2] is nan"}, {FAR_CORNER, "{\"do\": \"far\", \"tris\": [0.5]}", "`f`[40, 1] is 99999"}, {SHORT_UV, "{\"do\": \"bake\"}", "`uv` is (5, 3, 2)"},
+        {NAN_AT, "{\"do\": \"normals\"}", "`v`[17, 2] is NaN"}, {FAR_CORNER, "{\"do\": \"far\", \"tris\": [0.5]}", "`f`[40, 1] is 99999"}, {SHORT_UV, "{\"do\": \"bake\"}", "`uv` is (5, 3, 2)"},
         {HOLED, "{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\"}", "m0 has 3 edges open"}, {INSIDE, "{\"do\": \"unwrap\"}", "m0 is inside out"}, {NO_F, "{\"do\": \"unwrap\"}", "no array `f`"},
         {KINDS, "{\"do\": \"unwrap\", \"size\": 3}", "size is"}, {KINDS, "{\"do\": \"bake\", \"want\": [\"colour\"]}", "no picture \"colour\""}, {KINDS, "{\"do\": \"make\", \"say\": \"m0.fewr(3)\"}", "no attribute `fewr`"},
         {KINDS, "{\"do\": \"make\", \"say\": \"m0\"}", "gives no solid"}, {KINDS, "{\"do\": \"collide\", \"how\": \"soft\"}", "not \"soft\""}, {KINDS, "{\"do\": \"far\"}", "how many triangles"}, {KINDS, "{\"do\": \"fold\"}", "not \"fold\""},
