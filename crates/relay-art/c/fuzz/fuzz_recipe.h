@@ -2,7 +2,13 @@
 #pragma once
 #include "fuzz/fuzz_text.h"
 #include "make/in.h"
-static MakeTool *tool(void) { static MakeTool *t; if (!t) t = make_open(&(MakeSet){.threads = 1}); return t; }
+// One thread, so that a find is the same each time; under the checker for races as many as may meet.
+#if __has_feature(thread_sanitizer)
+enum { THREADS_ = 4 };
+#else
+enum { THREADS_ = 1 };
+#endif
+static MakeTool *tool(void) { static MakeTool *t; if (!t) t = make_open(&(MakeSet){.threads = THREADS_}); return t; }
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v, fine=.2), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
     "f = Figure(\"SK_F\")\ng = Figure(\"SK_G\").bone(\"pelvis\", at=(0, 0, 1)).bone(\"head\", \"pelvis\", at=(0, 0, 1.2)).bone(\"hand_l\", \"pelvis\").bone(\"foot_l\", \"pelvis\").plate(\"backplate\", \"Bronze\")\nw = Figure(\"SK_W\").gun(\"revolver\").armor([\"vambrace\", \"gauntlet\"], \"Steel\")\nkeep(";
 /// The bodies an expression speaks of, as call/test.c has them: made only for what names one, since a person takes time.
