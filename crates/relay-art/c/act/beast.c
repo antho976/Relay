@@ -743,10 +743,12 @@ static void kicks(Acts *s, float f) {
     KEY(A(0.57), o);
     r = u;
     PUTS(r.at, 0.f, 0.05f, up); PUTS(r.body, 7.f * lowly, 0.f, 0.f);
-    FOOT(r, 2, 0.f, -0.10f, 0.9f, 24.f, 1.f); FOOT(r, 3, 0.f, -0.12f, 0.8f, 24.f, 1.f);
-    KEY(A(0.80), r);
+    // Legs that stand out to the side have less way back to the floor.
+    if (s->b->f->gait) { FOOT(r, 2, 0.f, -0.02f, 0.9f, 14.f, 0.8f); FOOT(r, 3, 0.f, -0.04f, 0.8f, 14.f, 0.8f); }
+    else { FOOT(r, 2, 0.f, -0.10f, 0.9f, 18.f, 1.f); FOOT(r, 3, 0.f, -0.12f, 0.8f, 18.f, 1.f); }
+    KEY(A(s->b->f->gait ? 0.74 : 0.80), r);
     PUTS(w.at, 0.f, 0.f, -0.07f); PUTS(w.neck, 6.f, 0.f); w.ears = 16.f;
-    KEY(A(0.90), w);
+    KEY(A(s->b->f->gait ? 0.90 : 0.93), w);
     acts_event(s, "takeoff", A(0.30), -1., NULL);
     acts_event(s, "hit", A(0.52), 0.10 * pace, foot_name(s, 3));
     for (int k = 2; k < 4; k++) acts_event(s, "footstep", A(0.88), -1., foot_name(s, k));
