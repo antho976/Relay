@@ -101,7 +101,7 @@ static Mesh both_of(Mem *m, const Mesh *low, const OntoHeavies *heavy, const Pro
     return o;
 }
 static const char *percent(Mem *m, float x) { return jot_fmt(m, "%.0f %%", (double)floorf(x * 100.f)); }
-const char *onto_held(Mem *m, const ProbeFile *f, const OntoHeavies *heavy_, size_t px, unsigned threads, ProbeFinds *out, Words *said) {
+const char *onto_held(Mem *m, const ProbeFile *f, const OntoHeavies *heavy_, size_t px, unsigned threads, ProbeFinds *out, ProbeSaid *said) {
     OntoHeavies heavy = {0};
     const char *called = "";
     size_t many = 0;
@@ -124,7 +124,7 @@ const char *onto_held(Mem *m, const ProbeFile *f, const OntoHeavies *heavy_, siz
     const Mesh both = both_of(m, &low, &heavy, f);
     High *h = bake_high(m, &both, (uint32_t)f->parts.n, &low, 0.f, threads);
     bake_high_grown(h, threads);
-    Words parts = {0};
+    ProbeSaid parts = {0};
     size_t laid = 0;
     float most_ = 0.f;
     bool judged = false;                                    // a normal picture of its own
@@ -221,7 +221,7 @@ Tree *duty_onto(Duty *a, const ProbeFile *f, const Tree *high, ProbeFinds *out) 
     if (why) return WRONG(a, "%s", why);
     OntoHeavies l = {0};
     for (size_t i = 0; i < read.n; i++) PUSH(m, l, ((OntoHeavy){read.p[i].mesh, read.p[i].mats, read.p[i].n, read.p[i].name}));
-    Words said = {0};
+    ProbeSaid said = {0};
     if ((why = onto_held(m, f, &l, (size_t)px, a->tool->threads, out, &said))) return WRONG(a, "%s", why);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     Tree *o = jot_list(m);

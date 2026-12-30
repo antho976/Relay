@@ -1,7 +1,7 @@
 // A light model's file held to a heavy one (service/onto.c): the file is what comes from outside, and the heavy one is its own surface moved a little, so that something of it is found.
 #include "fuzz/fuzz_model.h"
 #include "probe/pack.h"
-#include "service/onto.h"
+#include "service/held.h"
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Mem own, *m = &own;
     mem_open(m);
@@ -13,7 +13,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (!why && f.tris.n && f.tris.n < 4000) {
         V3s at = {0};
         for (size_t i = 0; i < f.at.n; i++) PUSH(m, at, add(f.at.p[i], mul(f.way.p[i], (float)(n % 5) * .001f)));
-        Words names = {0};
+        ProbeSaid names = {0};
         for (size_t i = 0; i < f.mats.n; i++) PUSH(m, names, f.mats.p[i].name);
         OntoHeavies heavy = {0};
         for (size_t i = 0; i < 1 + n % 2; i++) {
@@ -24,7 +24,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
             PUSH(m, heavy, h);
         }
         ProbeFinds l = {0};
-        Words said = {0};
+        ProbeSaid said = {0};
         why = onto_held(m, &f, &heavy, n % 3 ? 64 : 0, 1, &l, &said);
         if (why && !*why) give_up("refused without a reason");
         for (size_t i = 0; i < l.n; i++) if (!*l.p[i].check || !*l.p[i].message || !*l.p[i].fix) give_up("a finding with no words"); else LOOK(l);
