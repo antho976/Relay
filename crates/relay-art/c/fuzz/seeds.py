@@ -368,6 +368,10 @@ def asks_more():
     put_(set="icons", cut=1.6)
     put_(set={"kind": "icons", "gap": 4, "apart": True, "engine": "godot", "frame": {"shape": "hex", "back": "#223", "rim": "#fc0", "width": .05}, "outline": {"color": "#111", "width": 2, "ink": True}, "scale": "same"}, cut={"at": 1, "color": "#fff"})
     put(json.dumps({"of": [{"of": "SM_Cup", "name": "Cup", "title": "A cup", "text": "of tin", "pose": "level", "back": "#112", "rim": "#fc0"}, {"of": "SK_Man", "without": ["Coat"]}], "set": {"kind": "cards"}}))
+    # Of a figure a name is known to be wrong only when it is drawn, in every place that takes one.
+    for a in ({"camera": ["front", {"on": "sword", "near": .3}]}, {"camera": {"eye": [2, 2, 1], "to": "sword"}}, {"camera": {"focus": "sword", "fstop": 2}}, {"smoke": [{"from": "sword", "kind": "incense", "solid": True}]},
+              {"lights": [{"spot": "sword"}]}, {"lights": [{"ball": "sword", "r": .1}]}, {"without": ["sword"]}, {"only": ["sword"]}, {"halo": {"at": "sword"}}, {"flame": {"at": "sword"}}, {"wires": "sword"}):
+        put(json.dumps({"of": "SK_Man", **a}))
     put_(set={"kind": "sprites", "clips": ["Walk", "Idle"], "fps": 12, "ways": [0, 90, 180.5], "mirror": True, "metre": 48, "pixel": {"colors": 16, "dither": .3, "steady": .5}})
     put_(set={"kind": "tiles", "grid": "hex", "cell": 2, "ways": 4, "blend": [["T_A", "T_B"]], "pixel": ["#000", "#fff", "#f00"]}, size=[64, 32])
     put_(set={"kind": "doll", "layers": {"Outfit": ["Shirt", "Belt"], "Hat": "Hat"}, "pixel": "gameboy"})

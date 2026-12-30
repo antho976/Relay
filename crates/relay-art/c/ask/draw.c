@@ -804,7 +804,7 @@ static bool draw_in(Mem *m, Mem *pts, const DrawKit *kit, const Given *given, si
     a.whole[1] = whole_(ask->whole[1]);
     if (ask->camera.on_said) {
         V3s some;
-        if (!draw_close(pts, &a.all, &ask->camera, a.tall, cells, t.cells.n, &points, &some, why)) return false;
+        if (!draw_close(pts, &a.all, &ask->camera, a.tall, cells, t.cells.n, &points, &some, why)) { *why = ask_say(m, "%s", *why); return false; }      // said in what is gone before it is read
         Ball b = ball_of(&some);
         a.eye = eye_fit(&view, a.whole, some.p, some.n, b.mid, b.r);
     } else {

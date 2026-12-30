@@ -99,7 +99,7 @@ static void looked(void *of, size_t from, size_t to) {
             for (size_t k = 0; k < w->meets.n; k++) some |= w->meets.p[k];
             blake3_hasher_update(&key, tris.p, tris.n * sizeof *tris.p);
             if (w->shown && some) plume_roofs(l->rise->plume, tris, l->threads, w->roofs);
-        }
+        } else if (w->why) w->why = ask_say(l->m, "%s", w->why);      // said in what is gone before it is read
         blake3_hasher_finalize(&key, w->key, sizeof w->key);
         mem_close(&own);
     }
