@@ -98,16 +98,17 @@ def eye_film(m, new, link, number, rough):
     mirrors the room for it may lie; past that, as at its outline from the side, it does so itself. Lamps it mirrors everywhere:
     the iris lies deep, in the shadow of the lid, where the skin before it is still lit, and there is an eye's bright point."""
     P = unreal.MaterialProperty
-    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ALPHA_COMPOSITE)
+    # Added, not laid over with no cover: of that, Substrate shows nothing.
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
     m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     m.set_editor_property("translucency_pass", unreal.MaterialTranslucencyPass.MTP_BEFORE_DOF)
     none = new(unreal.MaterialExpressionConstant, -300, 1700, r=0.0)
-    edit.connect_material_property(none, "", P.MP_OPACITY)
+    edit.connect_material_property(new(unreal.MaterialExpressionConstant, -300, 1600, r=1.0), "", P.MP_OPACITY)
     edit.connect_material_property(none, "", P.MP_METALLIC)
     edit.connect_material_property(new(unreal.MaterialExpressionConstant3Vector, -300, 1800, constant=unreal.LinearColor(0, 0, 0, 1)), "", P.MP_BASE_COLOR)
     edit.connect_material_property(number("Specular", 0.26, 1900), "", P.MP_SPECULAR)
-    # The engine weakens the room in a mirror by this pin, and no lamp.
-    alone = custom(new, "return Backed > 0 ? smoothstep(1.0, 1.5, (Behind - Here) / Backed) : 1;", "Mirrors where nothing does for it", 1900, link,
+    # The engine weakens the room in a mirror by this pin, and no lamp; Substrate at nought the lamps too, so a little is left.
+    alone = custom(new, "return Backed > 0 ? max(0.15, smoothstep(1.0, 1.5, (Behind - Here) / Backed)) : 1;", "Mirrors where nothing does for it", 1900, link,
                    (("Backed", number("Backed", 0.0, 2050), ""), ("Behind", new(unreal.MaterialExpressionSceneDepth, -900, 2200), ""), ("Here", new(unreal.MaterialExpressionPixelDepth, -900, 2350), "")))
     edit.connect_material_property(alone, "", P.MP_AMBIENT_OCCLUSION)
     least = new(unreal.MaterialExpressionMax, -300, 2100, const_b=0.05)
