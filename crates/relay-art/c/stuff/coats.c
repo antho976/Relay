@@ -117,6 +117,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_FLAT: return (Field){.is = F_FLAT, .k = f->flat};
         case FIELD_FACING: return (Field){.is = F_FACING, .p = f->facing};
         case FIELD_TOWARD: return (Field){.is = F_TOWARD, .p = f->toward.a, .q = f->toward.b};
+        case FIELD_THERE: return (Field){.is = F_THERE, .k = f->there.k, .p = f->there.at, .q = f->there.rot};
         case FIELD_BALL: return (Field){.is = F_BALL, .p = f->ball.at, .q = f->ball.r};
         case FIELD_ROOM: return (Field){.is = F_ROOM, .p = f->room.a, .q = f->room.b};
         case FIELD_LINE: { PaintWay w = stuff_way(m, &f->line.points); return (Field){.is = F_LINE, .k = f->line.is_, .line = NEW(m, PaintWay, w)}; }

@@ -101,6 +101,7 @@ static Field some_field(Mem *m, FieldIs is, uint32_t *s, int deep) {
     f.stitch = (Stitch){0.02, 0.007, 0.004, 0.};
     if (is == F_RAISED || is == F_SUNK) f.a = 0.05;
     if (is == F_AXIS || is == F_LINE) f.k = next(s) % 3;
+    if (is == F_THERE) { f.k = next(s) % 5; f.q = d3(20., 30. * (double)real(s), 50.); }
     if (is == F_FLAT) f.k = next(s) % 2;
     if (is == F_NOISE) {
         f.noise = pattern_new((PatternKind)(next(s) % P_KINDS), 0.);
@@ -524,6 +525,32 @@ static int race(unsigned n) {
 }
 
 /// Wet paint mixes as pigments do, and none of it as light does.
+/// Numbers of a place as it was before what it is on was turned and moved.
+static int there(void) {
+    Set t;
+    set_up(&t, false, 1);
+    Batch b;
+    batch_open(&b);
+    lay(&b, 5, 0, .001f);
+    const D3 at = d3(.4, -.3, 1.), rot = d3(20., 35., -50.);
+    const Xf put = xf_at(at, rot);
+    Floats out = {0};
+    int bad = 0;
+    for (size_t i = 0; i < b.p.n; i++) { const float a = -2.f + (float)i; b.p.p[i] = xf_point(&put, v3(.1f * cosf(a), .1f * sinf(a), .2f)); }
+    for (uint32_t k = 0; k < 5; k++) {
+        const Field f = {.is = F_THERE, .k = k, .p = at, .q = rot};
+        SIZED(&t.mem, out, b.p.n);
+        bad |= field_wrong(&f, &b, &t.s) != NULL;
+        field_run(&f, &b, &t.s, out);
+        for (size_t i = 0; i < out.n; i++) {
+            const float a = -2.f + (float)i, is[5] = {.1f * cosf(a), .1f * sinf(a), .2f, .1f, a * 57.29578f};
+            if (fabsf(out.p[i] - SPOT(is, k)) > (k == 4 ? 1e-2f : 1e-5f)) { printf("number %u of a turned place: %g, not %g\n", k, (double)out.p[i], (double)SPOT(is, k)); bad = 1; }
+        }
+    }
+    batch_close(&b);
+    set_down(&t);
+    return bad;
+}
 static int wet(void) {
     const V3 yellow = v3(.8f, .6f, .03f), blue = v3(.03f, .1f, .6f), dry = coat_wet(yellow, blue, .5f, 0.f), is = coat_wet(yellow, blue, .5f, .5f), none = coat_wet(yellow, blue, 0.f, 1.f), same = coat_wet(blue, blue, .7f, .6f);
     int bad = 0;
@@ -537,7 +564,7 @@ static int wet(void) {
     return bad;
 }
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "all")) return plates() || wet() || all();
+    if (n > 1 && !strcmp(arg[1], "all")) return plates() || wet() || there() || all();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     return 2;

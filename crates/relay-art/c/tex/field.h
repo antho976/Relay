@@ -51,6 +51,7 @@ typedef enum {
     F_WAVE, F_POW,                                      // of one; a
     F_PIXEL,                                            // a: so many times as wide as a pixel, in metres
     F_ABOVE,                                            // what; k: how much work it is (`dear` in the Rust)
+    F_THERE,                                            // k: x, y, z, off z, round z; p where, q turned
     F_KINDS
 } FieldIs;
 typedef enum { LINE_OFF, LINE_SIDE, LINE_ALONG } LineIs;

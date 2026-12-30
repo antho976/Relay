@@ -1275,6 +1275,10 @@ FIELDS(RFieldRaised,
 FIELDS(RFieldSunk,
     F(double, wide, 0)
     F(double, by, 0))
+FIELDS(RFieldThere,
+    F(D3, at, 0)
+    F(D3, rot, 0)
+    F(uint8_t, k, 0))
 SPREAD(RFieldToward, F(D3, a, 0) F(D3, b, 0))
 FIELDS(RFieldBall,
     F(D3, at, 0)
@@ -1731,7 +1735,9 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_STROKES, "Strokes", RFieldStrokes, strokes)
     V(FIELD_BETWEEN, "Between", RFieldBetween, between)
     // 1 where another part touches, 0 from so many metres off it.
-    V(FIELD_JOINT, "Joint", double, joint))
+    V(FIELD_JOINT, "Joint", double, joint)
+    // A number of a place as it was before what it is on was turned by `rot` and put at `at`: metres along x, y or z, off the z axis, or degrees round it from x.
+    V(FIELD_THERE, "There", RFieldThere, there))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)

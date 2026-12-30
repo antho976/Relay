@@ -220,6 +220,7 @@ static const char *wrong_at(const Field *f, const Batch *b, const Scene *s, int 
     size_t n = b->p.n;
     if (deep > DEEP) return "fields more than 256 deep in each other";
     switch (f->is) {
+        case F_THERE: if (f->k > 4) return "a number of a place that is none of five"; break;
         case F_NUM: case F_PIXEL: case F_NEAR: case F_TOWARD: case F_BALL: case F_ROOM: case F_LINE: case F_STITCH: break;
         case F_NOISE: { const char *why = pattern_wrong(&f->noise, b, s); if (why) return why; break; }
         case F_AO: case F_EDGE: case F_CAVITY: case F_THIN: case F_PROUD: case F_BESIDE:
@@ -522,6 +523,18 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
             break;
         }
         case F_ABOVE: if (!s->above.run) give_up("a field that is a part's above, and none was handed in"); s->above.run(s->above.of, f->what, b, s, out); break;
+        case F_THERE: {
+            const Xf x = xf_at(f->p, f->q);
+            V3 to[3];
+            for (int k = 0; k < 3; k++) to[k] = v3((float)x.m[0][k], (float)x.m[1][k], (float)x.m[2][k]);
+            const V3 at = narrow(f->p), *p = SPAN(b->p, 0, n);
+            for (size_t i = 0; i < n; i++) {
+                const V3 d = v_sub(p[i], at);
+                if (f->k < 3) o[i] = v_dot(d, SPOT(to, f->k));
+                else { const float e = v_dot(d, to[0]), h = v_dot(d, to[1]); o[i] = f->k == 3 ? sqrtf(e * e + h * h) : atan2f(h, e) * 57.29577951308232f; }
+            }
+            break;
+        }
         case F_KINDS: break;
     }
 }
