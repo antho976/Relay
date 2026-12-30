@@ -266,7 +266,7 @@ Why torn_flakes(Mem *mem, const Mesh *m_, const Torn_ *how, TornPieces *out) {
     if ((bad = torn_body(shop, m, m_, &coat))) { bad = solid_why(mem, "%s", bad); shop_close(shop); mem_close(m); return bad; }
     const Bvh on = how->on.n ? bvh_new(m, how->on, how->threads) : (Bvh){0};
     netted(&c, how->on.n ? &on : NULL);
-    const double thick = c.f.lw, near = most(c.net.h * 0.45, least(how->bite * 0.011, 0.006)), slant = how->faces ? thick * 0.8 : 0.;
+    const double thick = c.f.lw, near = most(c.net.h * 0.45, least(how->bite * 0.018, 0.009)), slant = how->faces ? thick * 0.8 : 0.;
     Flats edge = {0}; { const Flats raw = outlines(m, &c.net); for (size_t i = 0; i < raw.n; i++) { const D2s l = plainer(m, &raw.p[i], near); if (l.n > 2 && fabs(area_of(&l)) > near * near) PUSH(m, edge, l); } }
     StagesDice d = {stirred(c.e.seed + 97)}; double run = stages_span(&d, 0.2, 1.) * how->bite;
     for (size_t i = 0; i < edge.n; i++) {

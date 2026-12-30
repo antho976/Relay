@@ -288,7 +288,7 @@ def _plainer(stands, near, tris):
             made[key] = _squared(m) if n == 12 else m.fewer(tris=n), m.v[0]
         o, at = made[key]
         return o.copy(v=(o.v + (m.v[0] - at)).astype(np.float32))
-    for far, by in ((None, None), (.3, None), (12, None), (12, .6)):
+    for far, by in ((None, None), (.3, None), (12, None), (12, .6), (12, .4)):
         now = [m if (k := by if n else far) is None or len(m.f) <= 12 else fewer(m, max(12, int(k) if k > 1 else int(len(m.f) * k))) for m, n in zip(stands, near)]
         if len(outside(_put_together(now)).f) <= tris:
             break

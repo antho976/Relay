@@ -321,20 +321,40 @@ static bool mortar_between(const Brick *a, const Brick *b, int way, double lo[3]
     }
     return true;
 }
+typedef struct { double lo[3], hi[3]; } Bed;
+LIST(Bed, Beds);
+/// Those that run on in one line, course by course, are one: a strip of mortar has no ends where a brick over it ends.
+static Beds in_line(Mem *m, const Beds *of) {
+    Beds o = {0};
+    for (size_t i = 0; i < of->n; i++) {
+        const Bed *b = &of->p[i]; size_t k = 0;
+        for (; k < o.n; k++) {
+            Bed *q = &o.p[k];
+            if (fabs(q->lo[1] - b->lo[1]) + fabs(q->hi[1] - b->hi[1]) > 0.002 || fabs(q->lo[2] - b->lo[2]) + fabs(q->hi[2] - b->hi[2]) > 0.002 || b->lo[0] > q->hi[0] + 0.03 || q->lo[0] > b->hi[0] + 0.03) continue;
+            q->lo[0] = least(q->lo[0], b->lo[0]); q->hi[0] = most(q->hi[0], b->hi[0]); break;
+        }
+        if (k == o.n) PUSH(m, o, *b);
+    }
+    return o;
+}
 static void mortared(Wall_ *w, Mem *mem, TornPieces *out) {
-    Mem few; mem_open(&few); Ids head = {0}; const uint32_t slot = w->how->mortar_slot;
+    Mem few; mem_open(&few); Beds beds = {0}; const uint32_t slot = w->how->mortar_slot;
     LIST(Mesh, Forms); Forms form = {0}; uint32_t lumps = 0;
     for (size_t i = 0; i < w->all.n; i++) if (w->all.p[i].is != TORN_STANDS) lumps = (uint32_t)most_u(lumps, w->all.p[i].lump + 1);
-    SIZED(&few, form, (size_t)lumps + 1); FILL(form, ((Mesh){0})); (void)head;
+    SIZED(&few, form, (size_t)lumps + 1); FILL(form, ((Mesh){0}));
     for (size_t i = 0; i < w->joints.n; i++) {
         const Joint *j = &w->joints.p[i]; const Brick *a = &w->all.p[j->a], *b = &w->all.p[j->b]; double lo[3], hi[3]; size_t to;
-        if (a->is == TORN_STANDS && b->is == TORN_STANDS && (a->near_ || b->near_)) to = lumps;
+        if (a->is == TORN_STANDS && b->is == TORN_STANDS) to = lumps;
         else if (a->is == TORN_FELL && b->is == TORN_FELL && a->lump == b->lump) to = a->lump;
         else continue;
         if (!mortar_between(a, b, j->way, lo, hi)) continue;
+        if (to == lumps && j->way == 1) { PUSH(&few, beds, ((Bed){{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}})); continue; }
         const Mesh k = block_in(&few, &w->f, lo, hi);
         mesh_add(&few, &AT(form, to), &k);
     }
+    // What was no neighbour yet when it came may be one now.
+    for (size_t was = 0; beds.n != was;) { was = beds.n; beds = in_line(&few, &beds); }
+    for (size_t i = 0; i < beds.n; i++) { const Mesh k = block_in(&few, &w->f, beds.p[i].lo, beds.p[i].hi); mesh_add(&few, &AT(form, lumps), &k); }
     for (size_t i = 0; i < form.n; i++) {
         Mesh *f = &form.p[i]; Ids mat = {0}, zero = {0}; Floats inner = {0};
         if (!faces_of(f)) continue;
