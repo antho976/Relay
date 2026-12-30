@@ -11,7 +11,7 @@ What it does and how it is called: `told/heaps.txt` (topic heaps). Where it is:
 - `physics/world.c`: pairs are looked for from what moves only; static ones never meet one another. Recipes are to answer as before.
 
 The trial: `~/.local/share/relay-art-lessons/non-procedural/round7/tries/heap/`: `house3.py` (vabovole's house with rubble, a wall end and its plaster by these calls),
-`run.sh house3.py new.glb 60000`, `comp.py` lays `three.png` together, `t1.py` a slope of 17 m, `t2.py` walls, plaster, wood, stone each alone.
+`b.sh` builds the program, `run.sh house3.py new.glb 60000`, `comp.py` lays `three.png` together, `t1.py` a slope of 17 m, `t2.py` walls, plaster, wood, stone each alone.
 
 Weak or left:
 - Within a small `tris=` a heap shows its core between the bricks: 40 bricks to a square metre hide it, about 400 triangles. The house stands at 316,000 triangles,
