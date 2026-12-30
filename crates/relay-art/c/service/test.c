@@ -1452,6 +1452,11 @@ static void meant(unsigned threads) {
         {STAR_("(0, -.05, .05), .04", ", dir=(0, -1, 0)"), "\"op\":\"build\"", "\"ok\":true", "a stamp at"}, {STAR_("(0, -.05, .05), .04", ""), "\"op\":\"build\"", "\"ok\":true", "a stamp at"},
         {STAR_("(0, -.05, .05), .04", ", dir=(0, 0, 1), deep=.001"), "\"op\":\"build\"", "falls on nothing of its material", NULL}, {STAR_("(0, -.5, .05), .04", ""), "\"op\":\"build\"", "is 0.45 m off the skin", NULL},
         {STAR_("(0, -.05, .05), .001", ""), "\"op\":\"build\"", "a stamp 1.0 mm", NULL},
+        // A file's own UVs are kept through add() where they are asked for; a box's cannot be.
+        {CUP_ "a.texture({\"Steel\": tex.like(\"paint\")}, size=64, uv=\"keep\").done()\n", "\"op\":\"build\"", "uv=\\\"wrap\\\"", NULL},
+        {TEX_("tex.like(\"paint\")"), "\"op\":\"export\",\"dir\":\"art\"", "\"ok\":true", NULL},
+        {"b = Asset(\"SM_B\")\nb.add(solid.file(\"art/SM_Cup.glb\"), \"Steel\")\nb.texture({\"Steel\": tex.like(\"paint\")}, size=64, uv=\"keep\").done()\n", "\"op\":\"build\"", "\"ok\":true", NULL},
+        {TEX_("tex.like(\"paint\")"), "\"op\":\"build\"", "\"ok\":true", NULL},
         {NULL, "\"op\":\"build\",\"path\":\"m.star\",\"asset\":\"SM_Cup\"", "\"ok\":true", NULL}, {NULL, "\"op\":\"view\",\"name\":\"SM_Cup\",\"size\":\"96x64\",\"yaw\":20", "\"width\":96", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":[64,96],\"views\":\"front\"", "\"width\":96", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":\"large\"", "`size` is a number, not", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64.4,\"zoom\":\"2\"", "\"width\":64", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"zoom\":\"3x\"", "`zoom` is a number, not", NULL}, {NULL, "\"op\":\"diff\",\"a\":\"SM_Cup\",\"b\":\"SM_Cup\",\"picture\":\"maybe\"", "`picture` is true or false", NULL},

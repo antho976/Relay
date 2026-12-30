@@ -537,10 +537,28 @@ static bool furred(Star *s, CallWrong *wrong) {
     }
     return true;
 }
+/// Whether a shape is a file's model, whatever was done to it since that leaves its UVs.
+static bool of_file(const RShape *o) {
+    while (o->is == SHAPE_SOLID) switch (o->solid->is) {
+        case SOLID_FILE: return true;
+        case SOLID_MOVED: o = &o->solid->moved.of; break;
+        case SOLID_SMOOTH: o = &o->solid->smooth.of; break;
+        case SOLID_FEWER: o = &o->solid->fewer.of; break;
+        default: return false;
+    }
+    return false;
+}
+/// texture(uv="keep") is of the file's own UVs: they are not laid over with a box's on the way.
+static void own_uvs(Star *s) {
+    RRecipe *r = recipe(s);
+    for (size_t i = 0; i < r->assets.n; i++) { RAssetRecipe *a = &r->assets.p[i]; for (size_t k = 0; a->texture && a->texture->keep && k < a->parts.n; k++) if (of_file(&a->parts.p[k].shape)) a->parts.p[k].uv = UV_KEPT; }
+    for (size_t i = 0; i < r->figures.n; i++) { RFigureRecipe *f = &r->figures.p[i]; for (size_t k = 0; f->texture && f->texture->keep && k < f->parts.n; k++) if (of_file(&f->parts.p[k].part.shape)) f->parts.p[k].part.uv = UV_KEPT; }
+}
 bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
     if (!call_bones_there(s, wrong)) return false;
     asked(s);
+    own_uvs(s);
     as_its_land(s);
     if (!BAD && !furred(s, wrong)) return false;
     if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }

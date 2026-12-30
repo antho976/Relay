@@ -2136,7 +2136,7 @@ bool uv_kept(Mem *mem, const Mesh *m, Flags on, uint32_t size, unsigned threads,
     const V2 *uv = layer_of(m, "uv", OF_V2, BY_CORNER);
     if (!uv) return file_wrong(w, "it has no UVs to keep");
     for (size_t c = 0; c < m->corners.n; c++) if (on.p[c / 3]) for (int k = 0; k < 2; k++) if (!(uv[c].c[k] >= -1e-4f && uv[c].c[k] <= 1.0001f))
-        return file_wrong(w, "its UVs go outside the picture (%.2f, %.2f), so they cannot be painted on: leave uv out for new ones", (double)uv[c].c[0], (double)uv[c].c[1]);
+        return file_wrong(w, "its UVs go outside the picture (%.2f, %.2f), so they cannot be painted on: leave texture(uv=) out for new ones, or a.add(.., uv=\"wrap\") for a part's own", (double)uv[c].c[0], (double)uv[c].c[1]);
     Mem own;
     mem_open(&own);
     // Pieces are where the UVs run on over an edge.

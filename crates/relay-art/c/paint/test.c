@@ -365,6 +365,65 @@ static Mesh wavy(Mem *m, uint32_t rings, float long_, float waves, bool cracked)
     mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
     return o;
 }
+static const float DRUM[][2] = {{0.f, .013f}, {.2795f, .013f}, {.2845f, 0.f}, {.2885f, .003f}, {.2885f, .0155f}, {.2825f, .019f}, {.2825f, .1f}, {.2825f, .2f}, {.2825f, .2895f}, {.289f, .2965f}, {.2925f, .302f}, {.2925f, .308f}, {.289f, .3135f},
+    {.2825f, .3205f}, {.2825f, .44f}, {.2825f, .5595f}, {.289f, .5665f}, {.2925f, .572f}, {.2925f, .578f}, {.289f, .5835f}, {.2825f, .5905f}, {.2825f, .7f}, {.2825f, .861f}, {.2885f, .8645f}, {.2885f, .877f}, {.2855f, .88f}, {.282f, .879f}, {.28f, .8622f},
+    {.265f, .8612f}, {.256f, .8664f}, {0.f, .8664f}};
+enum { DRUM_N = sizeof DRUM / sizeof *DRUM, DRUM_WALL = 5, DRUM_LID = 22 };
+/// A steel drum turned from that line, two hoops in its wall: shaded round where the line turns little, broken where it turns much.
+static Mesh drum(Mem *m, uint32_t round_) {
+    V3s at = {0}, normal = {0};
+    Tris t = {0};
+    #define ROUND_(i, k) v3(DRUM[i][0] * cosf(6.28318531f * (float)(k) / (float)round_), DRUM[i][0] * sinf(6.28318531f * (float)(k) / (float)round_), DRUM[i][1])
+    for (uint32_t i = 0; i < DRUM_N; i++) for (uint32_t k = 0; k < round_; k++) PUSH(m, at, ROUND_(i, k));
+    for (uint32_t i = 0; i + 1 < DRUM_N; i++) for (uint32_t k = 0; k < round_; k++) {
+        const uint32_t a = i * round_ + k, b = i * round_ + (k + 1) % round_;
+        if (i) PUSH(m, t, (Tri){{a, b, a + round_}});
+        if (i + 2 < DRUM_N) PUSH(m, t, (Tri){{b, b + round_, a + round_}});
+    }
+    const Mesh raw = mesh_of_tris(m, at, t);
+    Mesh o = mesh_weld(m, &raw, 1e-6f, 1);
+    // Each corner's own shading: of all the faces round its point that turn away from its own by less than 50 degrees.
+    V3s ways = {0};
+    for (size_t f = 0; f < faces_of(&o); f++) PUSH(m, ways, unit(face_way(&o, f)));
+    for (size_t c = 0; c < o.corners.n; c++) {
+        V3 sum = v3(0.f, 0.f, 0.f);
+        for (size_t d = 0; d < o.corners.n; d++) if (o.corners.p[d] == o.corners.p[c] && dot(ways.p[d / 3], ways.p[c / 3]) > .64f) sum = add(sum, ways.p[d / 3]);
+        PUSH(m, normal, unit(sum));
+    }
+    mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
+    return o;
+}
+/// The wall of a drum is one straight strip, as wide as it is round, and its lid a disc in one.
+static void turned_body(void) {
+    enum { SIDE = 1024 };
+    Mem m;
+    mem_open(&m);
+    const Mesh mesh = drum(&m, 56);
+    Flags on = {0};
+    Floats dense = {0};
+    for (size_t f = 0; f < faces_of(&mesh); f++) { PUSH(&m, on, 1); PUSH(&m, dense, 1.f); }
+    const Layout l = uv_unwrap(&m, &mesh, on, (UvAsk){.size = SIDE, .margin = 4}, dense, 2);
+    uint32_t wall = NONE, lid = NONE;
+    V2 lo = {{1.f, 1.f}}, hi = {{0.f, 0.f}};
+    float area = 0.f;
+    for (size_t f = 0; f < faces_of(&mesh); f++) {
+        const V3 a = AT(mesh.at, mesh.corners.p[f * 3]), b = AT(mesh.at, mesh.corners.p[f * 3 + 1]), c = AT(mesh.at, mesh.corners.p[f * 3 + 2]);
+        const float low = leastf(a.c[2], leastf(b.c[2], c.c[2])), high = mostf(a.c[2], mostf(b.c[2], c.c[2]));
+        const bool of_wall = low >= DRUM[DRUM_WALL][1] - 1e-5f && high <= DRUM[DRUM_LID][1] + 1e-5f, of_lid = low > .8663f && high < .8665f;
+        uint32_t *one = of_wall ? &wall : &lid;
+        if (!of_wall && !of_lid) continue;
+        if (*one == NONE) *one = l.piece.p[f];
+        if (l.piece.p[f] != *one) SAY("the %s of a drum is in more pieces than one\n", of_wall ? "wall" : "lid");
+        if (!of_wall) continue;
+        const V2 *u = &l.uv.p[f * 3];
+        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { lo.c[x] = leastf(lo.c[x], u[k].c[x]); hi.c[x] = mostf(hi.c[x], u[k].c[x]); }
+        area += fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
+    }
+    const float straight = area / ((hi.c[0] - lo.c[0]) * (hi.c[1] - lo.c[1]));
+    printf("a drum: %zu pieces, %.0f pixels a metre, its wall %.3f of a rectangle\n", l.said.pieces, (double)l.said.density, (double)straight);
+    if (straight < .98f || l.said.density < 500.f) SAY("a drum's wall does not lie straight\n");
+    mem_close(&m);
+}
 /// Layouts by what they are for: nothing lies over anything, pieces are as far apart as was asked, the picture is well filled, the pieces are few, little
 /// is stretched, and the same comes out on any number of threads.
 static void laid_out(void) {
@@ -401,6 +460,7 @@ static void laid_out(void) {
 }
 static void all(void) {
     laid_out();
+    turned_body();
     far_out();
     edges();
     left_over();
