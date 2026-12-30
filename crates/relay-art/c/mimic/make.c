@@ -50,9 +50,9 @@ static bool sorted(Mem *m, MimicHead *h, const char **why) {
     float lo = FAR_OFF, hi = -FAR_OFF;
     for (size_t s = 0; s < many; s++) if (ball.p[s] == 1) { lo = leastf(lo, mid.p[s].c[0]); hi = mostf(hi, mid.p[s].c[0]); }
     if (!(hi > lo)) {
-        const char *all = ""; for (size_t i = 0; i < names.n && i < 20; i++) all = rig_words(m, "%s%s%s", all, i ? ", " : "", names.p[i]);
+        const char *all = ""; for (size_t i = 0; i < names.n && i < 20; i++) all = rig_words(m, "%s%s%s", all, i ? ", " : "", AT(names, i));
         *why = rig_words(m, "mimic() looks for two eyeballs, each a round piece of its own, of a material %s (mat= says another): there %s. It is of %s", h->ask->ball, lo > hi ? "is none" : "is one alone", all);
-        { size_t two = 0; for (size_t s = 0; s < many; s++) two += ball.p[s] == 1; if (two > 1) *why = "its eyes do not lie beside each other across x: it is to look to -Y (base(turn=))"; }
+        { size_t two = 0; for (size_t s = 0; s < many; s++) two += AT(ball, s) == 1; if (two > 1) *why = "its eyes do not lie beside each other across x: it is to look to -Y (base(turn=))"; }
         return false;
     }
     h->mid = 0.5f * (lo + hi);

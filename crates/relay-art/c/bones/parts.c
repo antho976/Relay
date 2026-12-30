@@ -158,7 +158,24 @@ bool bones_parts(Mem *m, const Mesh *mesh, const BonesAsk *ask, BonesFound *b, c
     // Which of its row's joints each is, before any is moved.
     Ids nth = {0};
     for (size_t i = 0; i < many; i++) { uint32_t k = 0; const uint32_t a = all.p[i].top; if (row.p[a] != NOWHERE) for (uint32_t j = 0; j < spot.p[a]; j++) k += b->rows.p[row.p[a]].joints.p[j] > 0.f; PUSH(m, nth, k); }
+    // Places the recipe gives a limb of its own can take the place of a row, or cut it short: a row is known again by its line, and what has lost its joint
+    // goes with that limb where it runs through it, and else with the piece it hangs on.
+    LIST(const V3 *, Lines); Lines lines = {0}; Ids bone = {0};
+    for (size_t i = 0; i < b->rows.n; i++) PUSH(m, lines, b->rows.p[i].at.p);
     if (!bones_finish(m, ask, b, why)) return false;
-    for (size_t i = 0; i < many; i++) { const uint32_t a = all.p[i].top; PUSH(m, b->pieces, row.p[a] == NOWHERE ? 1 : (uint32_t)b->rows.p[row.p[a]].first + nth.p[i]); }
+    SIZED(m, bone, many); FILL(bone, 1);
+    for (size_t i = 0; i < due.n; i++) {
+        const uint32_t a = due.p[i]; const BonesRow *is = NULL;
+        for (size_t k = 0; k < b->rows.n; k++) if (b->rows.p[k].at.p == lines.p[row.p[a]]) is = &b->rows.p[k];
+        if (is && nth.p[a] < is->joints.n) { bone.p[a] = (uint32_t)is->first + nth.p[a]; continue; }
+        if (i) bone.p[a] = bone.p[up.p[a]];
+        for (size_t k = b->rows.n; k-- > 1;) for (size_t j = b->rows.p[k].joints.n; b->rows.p[k].said && j-- > 0;) {
+            const BonesRow *r = &b->rows.p[k]; const V3 p = bones_along(r, 0.5f * (r->joints.p[j] + (j + 1 < r->joints.n ? r->joints.p[j + 1] : r->far.p[r->at.n - 1])));
+            float near = FAR_OFF; uint32_t in = NOWHERE;
+            for (size_t q = 0; q < of.n; q++) { const float d = len(sub(s->at.p[of.p[q].cube], p)); if (d < near) { near = d; in = all.p[of.p[q].shell].top; } }
+            if (in == a) bone.p[a] = (uint32_t)(r->first + j);
+        }
+    }
+    for (size_t i = 0; i < many; i++) PUSH(m, b->pieces, bone.p[all.p[i].top]);
     return true;
 }
