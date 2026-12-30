@@ -668,11 +668,36 @@ static double strip(const ClothPattern *p, double x0, double lo, double hi) {
     }
     return l;
 }
+/// A straight line drawn some way before cloth in slanting folds: seen from there it is as straight on it.
+static int straight(Mem *m) {
+    enum { ACROSS = 40, UP = 60 };
+    V3s at = {0};
+    Tris tris = {0};
+    Floats half = {0};
+    for (int z = 0; z <= UP; z++) for (int x = 0; x <= ACROSS; x++) {
+        const double a = (x - ACROSS / 2) * 0.01, b = z * 0.01;
+        PUSH(m, at, thin3(d3(a, 0.02 * sin((a + 0.5 * b) * TAU / 0.15), b)));
+        PUSH(m, half, 0.001f);
+        const uint32_t v = (uint32_t)(z * (ACROSS + 1) + x), over = v + ACROSS + 1;
+        if (z < UP && x < ACROSS) { PUSH(m, tris, ((Tri){{v, v + 1, over + 1}})); PUSH(m, tris, ((Tri){{v, over + 1, over}})); }
+    }
+    const Mesh sheet = mesh_of_tris(m, at, tris);
+    D3s line = {0};
+    for (int k = 0; k < 5; k++) PUSH(m, line, d3(0.013, -0.07, 0.1 + 0.1 * k));
+    Mesh cord;
+    const Why no = cloth_laid_along(m, &sheet, half, line, 0.002, 0., 2, &cord);
+    if (no) { printf("no straight cord: %s\n", no); return 1; }
+    double lo = MOST, hi = -MOST;
+    for (size_t v = 0; v < cord.at.n; v++) { lo = least(lo, (double)AT(cord.at, v).c[0]); hi = most(hi, (double)AT(cord.at, v).c[0]); }
+    printf("a straight cord 4 mm thick takes %.1f mm of width\n", (hi - lo) * 1000.);
+    return hi - lo > 0.015;
+}
 static int taut(void) {
     Mem mem;
     mem_open(&mem);
     Mem *m = &mem;
     int bad = 0;
+    bad |= straight(m);
     const Figure f = person(m, 24);
     const uint8_t worn = 1;
     double long_[2] = {0};

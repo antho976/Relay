@@ -4,6 +4,7 @@
 
 typedef struct { D3 at, out; } On;
 LIST(On, Ons);
+LIST(Near, Nears);
 typedef struct { Mem *m; const Mesh *sheet; V3s n; Bvh tree; Floats half; SideList sides; Book side; } Ground;
 
 static Tri tri(const Ground *g, size_t t) { const uint32_t *c = SPAN(g->sheet->corners, t * 3, 3); return (Tri){{c[0], c[1], c[2]}}; }
@@ -20,9 +21,49 @@ static D3 out_at(const Ground *g, size_t t, D3 p, double *half) {
 }
 static bool onto(const Ground *g, D3 p, double far, Near *o) { return bvh_nearest(&g->tree, thin3(p), (float)far, o); }
 
+/// Where each place of a line drawn by eye, some way off the cloth, comes down on it. All go the way the cloth looks round there as a whole: each
+/// straight to what is nearest to it, a line would lean from fold to fold. `ways` are those ways, nothing where it looks every way at once.
+static Why down_on(const Ground *g, D3s line, Nears *o, D3s *ways) {
+    D3s out = {0};
+    for (size_t i = 0; i < line.n; i++) {
+        Near q;
+        const D3 p = AT(line, i);
+        if (!onto(g, p, 0.12, &q)) {
+            if (!onto(g, p, 100., &q)) return "cord(): its line is nowhere near the cloth";
+            return cloth_why(g->m, "cord(): (%.2f, %.2f, %.2f) of its line is %.0f cm off the cloth, which is nearest at (%.2f, %.2f, %.2f)", p.c[0], p.c[1], p.c[2], (double)q.d * 100., (double)q.at.c[0], (double)q.at.c[1], (double)q.at.c[2]);
+        }
+        PUSH(g->m, *o, q);
+        PUSH(g->m, out, out_at(g, q.tri, wide(q.at), NULL));
+    }
+    for (size_t i = 0; i < line.n; i++) {
+        const D3 p = AT(line, i);
+        D3 way = d3(0., 0., 0.);
+        // As far round as it still looks one way: down a front half a metre, round a wrist a few centimetres.
+        for (double wide_ = 0.5; wide_ > 0.02; wide_ /= 2.) {
+            double all = 0.;
+            way = d3(0., 0., 0.);
+            for (size_t k = 0; k < line.n; k++) { const double w = 1. - eased(dlen(dsub(AT(line, k), p)) / wide_); way = dadd(way, dmul(AT(out, k), w)); all += w; }
+            if (dlen(way) > 0.85 * all) break;
+            way = d3(0., 0., 0.);
+        }
+        if (dlen(way) > 0.) way = dunit(way);
+        PUSH(g->m, *ways, way);
+        if (AT(*o, i).d < 0.003f || !(dlen(way) > 0.)) continue;
+        float far = 0.12f;
+        for (int k = 0; k < 2; k++) {
+            const D3 to = dmul(way, k ? 1. : -1.);
+            Hit h;
+            if (!bvh_ray(&g->tree, thin3(p), thin3(to), far, &h)) continue;
+            far = h.t;
+            AT(*o, i) = (Near){h.t, thin3(dadd(p, dmul(to, (double)h.t))), h.tri};
+        }
+    }
+    return NULL;
+}
+
 /// From one place on the cloth to another as a plane through both cuts it, over every fold on the way. False: that way does not lead there.
-static bool walk(const Ground *g, Near from, Near to, Ons *o) {
-    const D3 a = wide(from.at), b = wide(to.at), way = dsub(b, a), up = dunit(dadd(out_at(g, from.tri, a, NULL), out_at(g, to.tri, b, NULL))), across = dunit(dcross(way, up));
+static bool walk(const Ground *g, Near from, Near to, D3 up_, Ons *o) {
+    const D3 a = wide(from.at), b = wide(to.at), way = dsub(b, a), up = dlen(up_) > 0.5 ? up_ : dunit(dadd(out_at(g, from.tri, a, NULL), out_at(g, to.tri, b, NULL))), across = dunit(dcross(way, up));
     const double far = 3. * dlen(way) + 0.03;
     uint32_t t = from.tri, came = NOT_ONE;
     double gone = 0.;
@@ -198,15 +239,14 @@ Why cloth_laid_along(Mem *m, const Mesh *sheet, Floats half, D3s places, double 
     }
     PUSH(m, line, AT(places, n - 1));
     Ons on = {0};
+    Nears down = {0};
+    D3s ways = {0};
+    const Why off = down_on(&g, line, &down, &ways);
+    if (off) return off;
     Near was = {0};
     for (size_t i = 0; i < line.n; i++) {
-        Near q;
-        const D3 p = AT(line, i);
-        if (!onto(&g, p, 0.12, &q)) {
-            if (!onto(&g, p, 100., &q)) return "cord(): its line is nowhere near the cloth";
-            return cloth_why(m, "cord(): (%.2f, %.2f, %.2f) of its line is %.0f cm off the cloth, which is nearest at (%.2f, %.2f, %.2f)", p.c[0], p.c[1], p.c[2], (double)q.d * 100., (double)q.at.c[0], (double)q.at.c[1], (double)q.at.c[2]);
-        }
-        if (i && !walk(&g, was, q, &on)) for (int k = 0; k < 8; k++) {
+        const Near q = AT(down, i);
+        if (i && !walk(&g, was, q, AT(ways, i), &on)) for (int k = 0; k < 8; k++) {
             Near x;
             if (onto(&g, dadd(dmul(wide(was.at), 1. - k / 8.), dmul(wide(q.at), k / 8.)), 0.12, &x)) PUSH(m, on, ((On){wide(x.at), out_at(&g, x.tri, wide(x.at), NULL)}));
         }
