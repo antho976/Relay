@@ -4,13 +4,17 @@
 //   test places 1              where a finding says it is: read out of its words, and put into them
 //   test pairs <recipe>        of its things in pairs, the first has a fault and the second, much like it, has not: the check is the name's first word
 //   test told <recipe>         what is said of the faults of told.star: of the part that has most of them, with a place, and the line that called for it
+//   test spoilt <n>            what an agent spoils in a sound model by mistake (harm.h), each told and the sound one not, on n threads
 // run: places 1
+// run: spoilt 1
+// threads: spoilt 4
 // run: rules 25000
 // run: told ../tests/whole/told.star
 // run: pairs ../tests/whole/pairs.star
 // run: far ../tests/whole/far_urchin.star
 // run: file 250 ../tests/whole/crate.glb ../../relay-solid/tests/lid.glb
 #include "check/check.h"
+#include "check/harm.h"
 #include "check/toml.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -220,9 +224,156 @@ static void pairs(const char *path) {
     mem_close(&m);
     if (!good) exit(1);
 }
+/// A table: a plate on four legs, one of them `off` by so much, turned, or another size; `less`: which is not there; all of it leaning so far.
+typedef struct { V3 off; float turn, size; int less; float lean; bool round_, low; } Table;      // low: boards for legs
+static void table(Harm *h, Table is) {
+    const uint32_t mat = harm_mat(h, "Oak");
+    const float s = sinf(is.lean), c = cosf(is.lean);
+    #define LEANT(x, y, z) v3(x, c * (y) - s * (z), s * (y) + c * (z))
+    harm_part(h, "table", mat);
+    harm_box(h, LEANT(0.f, 0.f, .72f), v3(.5f, .4f, .02f), 0.f, is.lean, is.round_);
+    for (int i = 0; i < 4; i++) {
+        if (i == is.less) continue;
+        const V3 off = i ? v3(0.f, 0.f, 0.f) : is.off;
+        const float k = i ? 1.f : is.size;
+        harm_box(h, LEANT((i & 1 ? .42f : -.42f) + off.c[0], (i & 2 ? .3f : -.3f) + off.c[1], (is.low ? .6f : .35f) + off.c[2]), is.low ? v3(.12f, .02f, .1f) : v3(.03f * k, .02f * k, .35f * k), i ? 0.f : is.turn, is.lean, is.round_);
+    }
+}
+static unsigned wrong_;
+/// What has to be told of it (NULL: nothing at all), with these words in it.
+static void has(Harm *h, const char *name, const char *check, const char *words) {
+    size_t all = 0;
+    const ProbeFind *l = harm_told(h, check, &all);
+    const bool right = check ? l && strstr(l->message, words) && all == 1 && *l->fix : !all;
+    printf("%s: %s%s\n", name, l ? l->message : "nothing", right ? "" : "  WRONG");
+    if (!right && all > 1) for (const ProbeFind *q = harm_told(h, NULL, &all), *e = q + all; q < e; q++) printf("    %s: %s\n", q->check, q->message);
+    wrong_ += !right;
+}
+static void spoilt(unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
+    #define NEW_ Harm h = harm_new(m, threads)
+    const Table sound = {{{0.f, 0.f, 0.f}}, 0.f, 1.f, -1, 0.f, false, false};
+    { NEW_; table(&h, sound); has(&h, "a table", NULL, ""); }
+    { NEW_; Table t = sound; t.turn = .4f; t.low = true; table(&h, t); has(&h, "one leg turned", "odd_one", "is turned another way; the other: "); }
+    { NEW_; Table t = sound; t.off = v3(0.f, .06f, 0.f); table(&h, t); has(&h, "one leg 6 cm off", "odd_one", "sits 60 mm back (+Y)"); }
+    { NEW_; Table t = sound; t.size = 1.25f; t.off = v3(0.f, 0.f, .0875f); table(&h, t); has(&h, "one leg larger", "odd_one", "1.25 times as large"); }
+    { NEW_; Table t = sound; t.less = 3; table(&h, t); has(&h, "one leg gone", "odd_one", "none at the fourth, (0.42, 0.3, 0.35)"); }
+    { NEW_; Table t = sound; t.lean = .0524f; table(&h, t); has(&h, "it leans", "tilted", "leans 3.0 degrees"); }
+    { NEW_; Table t = sound; t.round_ = true; table(&h, t); has(&h, "all its edges shaded round", "smeared", "shaded as if they were round"); }
+    // Five posts in a ring and one of them gone; and of a stone nothing, though it rests on three points and leans by that.
+    for (int less = 0; less < 2; less++) {
+        NEW_;
+        harm_part(&h, "ring", harm_mat(&h, "Stone"));
+        harm_box(&h, v3(0.f, 0.f, .05f), v3(.6f, .6f, .05f), 0.f, 0.f, false);
+        for (int i = less; i < 5; i++) { const float a = 1.2566371f * (float)i + .3f; harm_box(&h, v3(.45f * cosf(a), .45f * sinf(a), .5f), v3(.04f, .04f, .4f), a, 0.f, false); }
+        has(&h, less ? "four of five in a ring" : "five in a ring", less ? "odd_one" : NULL, "4 alike stand in a ring");
+    }
+    { NEW_; uint32_t seed = 5; harm_part(&h, "stone", harm_mat(&h, "Stone"));
+      uint32_t v[9][13];
+      for (int i = 0; i <= 8; i++) for (int k = 0; k <= 12; k++) { const float a = .3926991f * (float)i, b = .5235988f * (float)(k % 12); if (k == 12) { SPOT(SPOT(v, i), k) = SPOT(SPOT(v, i), 0); continue; }
+          const float r = i % 8 ? .3f + .06f * (float)(next(&seed) % 1000) / 1000.f : .3f; const V3 p = v3(r * sinf(a) * cosf(b), r * sinf(a) * sinf(b), .3f - r * cosf(a)); SPOT(SPOT(v, i), k) = harm_point(&h, p, unit(sub(p, v3(0.f, 0.f, .3f))), .05f + .07f * (float)k, .1f * (float)i); }
+      for (int i = 0; i < 8; i++) for (int k = 0; k < 12; k++) { const uint32_t a = v[i][k], b = v[i][k + 1], c_ = v[i + 1][k], d = v[i + 1][k + 1]; if (i) harm_face(&h, a, d, b); if (i < 7) harm_face(&h, a, c_, d); }
+      has(&h, "a stone", NULL, ""); }
+    { NEW_; table(&h, sound); for (size_t i = 0; i < h.f.at.n; i++) h.f.at.p[i] = add(h.f.at.p[i], v3(3.f, 0.f, 0.f)); has(&h, "a table far from its origin", "origin", "3"); }
+    // A gate: hulls of its posts and its beam, and one round all of it.
+    for (int one = 0; one < 2; one++) {
+        NEW_;
+        harm_part(&h, "gate", harm_mat(&h, "Stone"));
+        for (int i = 0; i < 3; i++) { const V3 at = v3(i < 2 ? (i ? 1.1f : -1.1f) : 0.f, 0.f, i < 2 ? 1.1f : 2.35f), half = i < 2 ? v3(.2f, .2f, 1.1f) : v3(1.4f, .22f, .15f); harm_box(&h, at, half, 0.f, 0.f, false); if (!one) harm_hull(&h, sub(at, half), add(at, half)); }
+        if (one) harm_hull(&h, v3(-1.4f, -.22f, 0.f), v3(1.4f, .22f, 2.5f));
+        has(&h, one ? "a gate in one hull" : "a gate in three hulls", one ? "collision" : NULL, "100 % of that opening is solid");
+    }
+    // Seen from far off: a table with all its legs, and one with a leg less.
+    for (int less = 0; less < 2; less++) {
+        NEW_;
+        table(&h, sound);
+        Harm far = harm_new(m, threads);
+        Table t = sound;
+        t.less = less ? 1 : -1;
+        table(&far, t);
+        Mesh q = {0};
+        for (size_t i = 0; i < far.f.at.n; i++) PUSH(m, q.at, far.f.at.p[i]);
+        for (size_t i = 0; i < far.f.tris.n; i++) for (int k = 0; k < 3; k++) PUSH(m, q.corners, far.f.tris.p[i].v[k]);
+        PUSH(m, h.f.fars, ((ProbeFar){"table_LOD1", 0, q}));
+        has(&h, less ? "a far one with a leg less" : "a far one with all", less ? "lod_lost" : NULL, "has lost 1 piece that stands out: (0.42, -0.3, 0.35)");
+    }
+    // A sticker in the plane of what it is on, and one that stands off it.
+    for (int in = 0; in < 2; in++) {
+        NEW_;
+        table(&h, sound);
+        harm_part(&h, "sticker", harm_mat(&h, "Paper"));
+        const float z = in ? .74f : .743f;
+        const V3 c[4] = {v3(-.2f, -.1f, z), v3(.2f, -.1f, z), v3(.2f, .1f, z), v3(-.2f, .1f, z)};
+        harm_sheet(&h, c, NULL, (V2){{0.f, 0.f}}, 1.f);
+        has(&h, in ? "a sticker in the plane" : "a sticker over it", in ? "flicker" : NULL, "");
+    }
+    // Two halves of one lid: that meet, and with 3 mm between.
+    for (int open = 0; open < 2; open++) {
+        NEW_;
+        harm_part(&h, "lid", harm_mat(&h, "Oak"));
+        enum { LONG = 12 };
+        for (int s = 0; s < 2; s++) for (int i = 0; i < LONG; i++) for (int k = 0; k < 4; k++) {
+            const float a = (float)i / (float)LONG - .5f, b = (float)(i + 1) / (float)LONG - .5f, gap = open && !s && k == 3 ? .003f : 0.f, y0 = (s ? 0.f : -.4f) + .1f * (float)k, y1 = y0 + .1f - gap;
+            const V3 c[4] = {v3(a, y0, .2f + .1f * y0 * y0), v3(b, y0, .2f + .1f * y0 * y0), v3(b, y1, .2f + .1f * y1 * y1), v3(a, y1, .2f + .1f * y1 * y1)};
+            harm_sheet(&h, c, NULL, (V2){{0.f, 0.f}}, 1.f);
+        }
+        has(&h, open ? "a lid with a crack" : "a lid", open ? "crack" : NULL, "3 mm wide");
+    }
+    // Words, laid as they are written and in a mirror; written in a mirror and laid so, which is well again; with a serif and turned a quarter.
+    for (int k = 0; k < 8; k++) {
+        NEW_;
+        const bool back = k & 1, over = k & 2, serif = k & 4;
+        const uint32_t mat = harm_mat(&h, "Label");
+        harm_picture(&h, mat, PROBE_COLOR, harm_words(m, "FRAGILE 27", serif, back), 512);
+        harm_part(&h, "label", mat);
+        const V3 c[4] = {v3(-.4f, 0.f, 0.f), v3(.4f, 0.f, 0.f), v3(.4f, 0.f, .15f), v3(-.4f, 0.f, .15f)};
+        harm_sheet(&h, c, NULL, (V2){{0.f, 0.f}}, 1.f);
+        if (over) for (size_t i = 0; i < h.f.uv.n; i++) h.f.uv.p[i].c[0] = 1.f - h.f.uv.p[i].c[0];
+        has(&h, jot_fmt(m, "words%s%s%s", serif ? " with a serif" : "", back ? ", written back to front" : "", over ? ", laid back to front" : ""), back != over ? "letters" : NULL, "2");
+    }
+    // What a material says and nobody means.
+    { NEW_; table(&h, sound); h.f.mats.p[0].metal_said = false; h.f.mats.p[0].metal = 1.f; has(&h, "metal that nobody said", "metal_unsaid", "neither how metal"); }
+    for (int k = 0; k < 7; k++) {
+        NEW_;
+        table(&h, sound);
+        ProbeMat *x = &h.f.mats.p[0];
+        // Half of the picture cut out; all of it solid.
+        Bytes px = harm_plain(m, 64, 64, (Rgba){{120, 90, 60, 255}});
+        if (k == 1 || k == 2) for (size_t i = 0; i < px.n / 4; i++) if (i / 4 % 2) px.p[i * 4 + 3] = 0;
+        if (k < 5) harm_picture(&h, 0, PROBE_COLOR, px, 64);
+        if (k == 2) x->cut = true;
+        if (k == 3) x->blend = true;
+        if (k == 4) for (int c = 0; c < 3; c++) x->glow[c] = 1.f;
+        if (k > 4) harm_picture(&h, 0, PROBE_NORMAL, harm_plain(m, 64, 64, k == 5 ? (Rgba){{128, 128, 255, 255}} : (Rgba){{188, 188, 255, 255}}), 64);
+        static const char *const WHAT[7] = {"a picture", "leaves that are solid", "leaves cut by their alpha", "a solid thing that is blended", "all of it aglow", "a flat normal picture", "one saved as a colour"};
+        static const char *const TOLD[7] = {NULL, "cut_lost", NULL, "blend", "glow_all", NULL, "normal_broken"};
+        static const char *const SAID[7] = {"", "is cut out (alpha 0)", "", "nothing of it can be seen through", "all of it glows", "", "saved as a colour"};
+        has(&h, SPOT(WHAT, k), SPOT(TOLD, k), SPOT(SAID, k));
+    }
+    // A sheet of two pieces of picture side by side: painted alike, one darker; and on a sheet of one piece the same dark half, which is drawn there.
+    for (int k = 0; k < 3; k++) {
+        NEW_;
+        const uint32_t mat = harm_mat(&h, "Paint");
+        Bytes px = harm_plain(m, 128, 128, (Rgba){{150, 140, 120, 255}});
+        for (size_t i = 0; k && i < px.n; i++) if (i / 4 % 128 >= 64 && i % 4 < 3) px.p[i] = (uint8_t)(px.p[i] * 3 / 5);
+        harm_picture(&h, mat, PROBE_COLOR, px, 128);
+        harm_part(&h, "panel", mat);
+        for (int s = 0; s < 2; s++) {
+            const V3 c[4] = {v3(-.4f + .4f * (float)s, 0.f, 0.f), v3(.4f * (float)s, 0.f, 0.f), v3(.4f * (float)s, 0.f, .4f), v3(-.4f + .4f * (float)s, 0.f, .4f)};
+            harm_sheet(&h, c, NULL, (V2){{k == 2 ? .5f * (float)s : .02f + .5f * (float)s, .02f}}, k == 2 ? .5f : .44f);
+        }
+        has(&h, k == 2 ? "a dark half that is drawn" : k ? "a piece painted darker" : "two pieces alike", k == 1 ? "seam" : NULL, "of another colour than all it meets");
+    }
+    // A corner of a box drawn out, its picture with it.
+    { NEW_; table(&h, sound); const V3 at = v3(.5f, .4f, .74f); for (size_t i = 0; i < h.f.at.n; i++) if (len(sub(h.f.at.p[i], at)) < 1e-4f) h.f.at.p[i] = v3(.72f, .6f, 1.f); has(&h, "a corner drawn out", "spike", "(0.72, 0.6, 1)"); }
+    mem_close(m);
+    if (wrong_) SAY("%u wrong\n", wrong_);
+}
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "rules")) rules(atoi(argv[2]));
     else if (argc == 3 && !strcmp(argv[1], "places")) places();
+    else if (argc == 3 && !strcmp(argv[1], "spoilt")) spoilt((unsigned)atoi(argv[2]));
     else if (argc > 3 && !strcmp(argv[1], "file")) for (int i = 3; i < argc; i++) file(atoi(argv[2]), argv[i]);
     else if (argc == 3 && !strcmp(argv[1], "told")) told(argv[2]);
     else if (argc == 3 && !strcmp(argv[1], "far")) far_gone(argv[2]);

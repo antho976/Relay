@@ -130,6 +130,15 @@ static bool stand(File *f, Stoods *out, Ids *where) {
     }
     return true;
 }
+/// Whether a node's name says that it is a version for far off, `Lid_LOD2`, and how much of the name comes before that.
+static bool far_named(const char *name, size_t *stem) {
+    const size_t n = strlen(name);
+    size_t k = n;
+    while (k && name[k - 1] >= '0' && name[k - 1] <= '9') k--;
+    if (k == n || k < 5 || n - k > 2 || name[k] == '0' || (strncmp(name + k - 4, "_LOD", 4) && strncmp(name + k - 4, "_lod", 4))) return false;
+    *stem = k - 4;
+    return true;
+}
 /// What each bone of a skin does to the points that hang on it.
 LIST(Xf, Xfs);
 static bool skin_of(File *f, uint64_t which, const Stoods *all, const Ids *where, Xfs *out) {
@@ -320,6 +329,12 @@ static void materials(File *f, ProbeFile *o) {
         for (size_t k = 0; k < 4; k++) x.color[k] = (float)real(json_at(c, k), 1.);
         for (size_t k = 0; k < 3; k++) x.glows = x.glows || real(json_at(json_get(j, "emissiveFactor"), k), 0.) > .05;
         x.clear = json_is(mode, "BLEND") || real(json_get(deep(j, "extensions", "KHR_materials_transmission"), "transmissionFactor"), 0.) > .5;
+        const Json *g = json_get(j, "emissiveFactor"), *more = json_get(j, "extensions");
+        const float strong = (float)real(json_get(json_get(more, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.);
+        for (size_t k = 0; k < 3; k++) x.glow[k] = (float)real(json_at(g, k), 0.) * strong;
+        x.blend = json_is(mode, "BLEND");
+        x.bare_light = json_get(more, "KHR_materials_unlit")->kind == JSON_OBJECT;
+        x.metal_said = json_get(b, "metallicFactor")->kind == JSON_NUMBER || json_get(b, "roughnessFactor")->kind == JSON_NUMBER || json_get(b, "metallicRoughnessTexture")->kind == JSON_OBJECT || json_get(more, "KHR_materials_pbrSpecularGlossiness")->kind == JSON_OBJECT;
         texture(f, o, json_get(b, "baseColorTexture"), &x.tex[PROBE_COLOR]);
         texture(f, o, json_get(b, "metallicRoughnessTexture"), &x.tex[PROBE_ROUGH]);
         texture(f, o, json_get(j, "normalTexture"), &x.tex[PROBE_NORMAL]);
@@ -327,6 +342,56 @@ static void materials(File *f, ProbeFile *o) {
         texture(f, o, json_get(j, "emissiveTexture"), &x.tex[PROBE_GLOW]);
         PUSH(f->m, o->mats, x);
     }
+}
+
+// ---- what is seen from far off only
+static bool far_mesh(File *f, ProbeFile *o, const Stoods *all, const Ids *where, uint64_t node, const Xf *at, uint32_t of) {
+    const Json *is = json_at(f->nodes, node), *l;
+    uint64_t which, skin;
+    if (!json_u64(json_get(is, "mesh"), &which) || which >= many(f->meshes)) return true;
+    l = json_get(json_at(f->meshes, which), "primitives");
+    const char *name = word(f, json_get(is, "name"));
+    Xfs bones = {0};
+    if (json_u64(json_get(is, "skin"), &skin) && !skin_of(f, skin, all, where, &bones)) return false;
+    // Its triangles alone, as a hull's: nobody looks at its pictures.
+    ProbeFile its = {.mats = o->mats};
+    for (size_t i = 0; i < many(l); i++) if (!surface(f, &its, json_at(l, i), at, &bones, "", true)) return false;
+    for (size_t i = 0; i < its.hulls.n; i++) PUSH(f->m, o->fars, ((ProbeFar){name ? name : "a far version", of, its.hulls.p[i]}));
+    return true;
+}
+/// Those a node names (MSFT_lod): they stand where it does, outside the scene.
+static bool fars(File *f, ProbeFile *o, const Stoods *all, const Ids *where, size_t k) {
+    const uint32_t node = all->p[k].node;
+    const Json *ids = json_get(deep(json_at(f->nodes, node), "extensions", "MSFT_lod"), "ids");
+    if (!many(ids)) return true;
+    Xf above = xf_none();
+    for (size_t i = 0; i < all->n; i++) {
+        const Json *kids = json_get(json_at(f->nodes, all->p[i].node), "children");
+        for (size_t c = 0; c < many(kids); c++) if (json_u64_or(json_at(kids, c), UINT64_MAX) == node) above = all->p[i].at;
+    }
+    for (size_t i = 0; i < many(ids) && i < 8; i++) {
+        const uint64_t n = json_u64_or(json_at(ids, i), UINT64_MAX);
+        if (n >= many(f->nodes) || AT(*where, n) != PROBE_NONE) continue;
+        const Xf own = node_xf(json_at(f->nodes, n)), at = xf_after(&above, &own);
+        if (!far_mesh(f, o, all, where, n, &at, node)) return false;
+    }
+    return true;
+}
+/// Whether a node of the scene is one by its name, `Lid_LOD1` beside `Lid` or `Lid_LOD0`: then it is put with those, and is none of the parts.
+static bool far_beside(File *f, ProbeFile *o, const Stoods *all, const Ids *where, size_t k) {
+    const char *name = word(f, json_get(json_at(f->nodes, all->p[k].node), "name"));
+    size_t stem;
+    if (!name || !far_named(name, &stem) || all->n > 20000) return false;
+    for (size_t i = 0; i < all->n; i++) {
+        const Json *node = json_at(f->nodes, all->p[i].node), *is = json_get(node, "name");
+        if (is->kind != JSON_TEXT || is->n < stem || memcmp(is->text, name, stem) || json_get(node, "mesh")->kind != JSON_NUMBER) continue;
+        if (is->n != stem && !(is->n == stem + 5 && is->text[stem + 4] == '0')) continue;
+        const char *was = f->why;
+        if (far_mesh(f, o, all, where, all->p[k].node, &all->p[k].at, all->p[i].node)) return true;
+        f->why = was;
+        return false;
+    }
+    return false;
 }
 
 static uint32_t u32_at(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -363,10 +428,11 @@ static bool read(File *f, const uint8_t *b, size_t n, ProbeFile *o) {
     Ids where = {0};
     if (!stand(f, &all, &where)) return false;
     o->nodes = all.n;
+    for (size_t k = 0; k < all.n; k++) if (!fars(f, o, &all, &where, k)) return false;
     for (size_t k = 0; k < all.n; k++) {
         const Json *node = json_at(f->nodes, all.p[k].node);
         uint64_t which, skin;
-        if (!json_u64(json_get(node, "mesh"), &which)) continue;
+        if (!json_u64(json_get(node, "mesh"), &which) || far_beside(f, o, &all, &where, k)) continue;
         const Json *mesh = json_at(f->meshes, which), *l = json_get(mesh, "primitives");
         if (which >= many(f->meshes)) return NO(f, "a node names a mesh that is not there");
         const char *name = word(f, json_get(node, "name"));

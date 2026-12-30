@@ -1,6 +1,7 @@
 // A model's file looked at through and through (c/probe): a .glb, or, where it begins with a brace, a .gltf that is made one first; said plainly as every one
 // from outside is.
 #include "fuzz/fuzz_model.h"
+#include "check/spoilt.h"
 #include "probe/probe.h"
 #include "probe/pack.h"
 static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {
@@ -26,6 +27,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         f.marked = n % 2;
         const ProbeForm s = probe_form(m, &f, 1, &l);
         const ProbeSkins k = probe_skin(m, &f, &s, 1, &l);
+        check_spoilt(m, &f, &s, 1, &l);
         probe_beside(m, &s, &s, 1);
         LOOK(f.at); LOOK(f.way); LOOK(f.uv); LOOK(f.tan); LOOK(l); LOOK(k);
         for (size_t i = 0; i < l.n; i++) if (!*l.p[i].check || !*l.p[i].message) give_up("a finding with no words"); else { LOOK(l.p[i].marks.faces); LOOK(l.p[i].marks.lines); }

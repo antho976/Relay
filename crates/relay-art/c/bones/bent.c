@@ -110,7 +110,7 @@ BonesBent bones_bend(Mem *to, const Figure *f, float degrees, unsigned threads) 
     Floats thick = {0}, slim = {0}, goes = {0};
     SIZED(m, thick, all.n); SIZED(m, slim, all.n);
     share(all.n, 1, threads, measured, &(Thickness){f, n, &all, &g, &mid, &thick, &slim});
-    for (size_t i = 0; i < all.n; i++) PUSH(m, goes, reaches(f, &g, all.p[i], mid.p[all.p[i]], thick.p[i], stands.p[i], degrees));
+    for (size_t i = 0; i < all.n; i++) PUSH(m, goes, reaches(f, &g, AT(all, i), AT(mid, AT(all, i)), AT(thick, i), AT(stands, i), degrees));
     Clip bent = {.name = "Bent", .fps = 1.f}, rolled = {.name = "Rolled", .fps = 1.f};
     { Pose p = {0}; for (size_t k = 0; k < nj; k++) PUSH(m, p, f->joints.p[k].rest); PUSH(m, bent.frames, p); }
     for (size_t i = 0; i < all.n; i++) {

@@ -190,6 +190,12 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             if (loose > 1.f && steps.p[i] < 120.f) continue;
             if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f * loose + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
         }
+        // One pose that is out of line and back in the next: each of its two steps hides the other above.
+        for (size_t i = 1; i + 1 < n && loose <= 1.f && !AT(swings, j); i++) {
+            const float to = steps.p[i - 1], from = steps.p[i], less = leastf(to, from);
+            const float round = mostf(i > 1 ? steps.p[i - 2] : 0.f, i + 1 < many ? steps.p[i + 1] : 0.f);
+            if (less * c->fps / 30.f > 12.f && less > round * 3.5f + 2.f && turn_between(AT(c->frames.p[i - 1], j).r, AT(c->frames.p[i + 1], j).r) < less * .5f && !(arm && c->events.n)) PUSH(m, jumps, (Jump){less, j, i});
+        }
         if (AT(swings, j) || AT(lames, j) || b->parent == NO_BONE || AT(f->joints, b->parent).parent == NO_BONE) continue;
         float own = len(b->rest.t), off = 0.f;
         for (size_t i = 0; i < n; i++) off = mostf(off, fabsf(len(AT(c->frames.p[i], j).t) - own));
@@ -388,6 +394,14 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
     ZEROES(m, kids, f->joints.n);
     for (size_t j = f->joints.n; j-- > 0;) if (f->joints.p[j].parent != NO_BONE) AT(kids, f->joints.p[j].parent) += kids.p[j] + 1;
     for (size_t j = 1; j < f->joints.n && o.still.n < 12; j++) if (moves.p[j] < 1.5f && kids.p[j] >= 2 && !strstr(f->joints.p[j].name, "ik")) PUSH(m, o.still, f->joints.p[j].name);
+    // A leg with not a key to it while the other one walks: one that stands on it gives a little at least.
+    for (size_t j = 1; j < f->joints.n; j++) {
+        const char *t = judge_is_leg(f->joints.p[j].name) ? rig_twin(m, f->joints.p[j].name) : NULL;
+        const size_t k = t ? rig_joint(f, t) : NO_BONE;
+        if (k == NO_BONE || moves.p[j] > .05f || moves.p[k] < 25.f) continue;
+        SAY("still", false, "give it keys of its own, half a round after the other's", "%s never turns while %s turns %.0f degrees a second", f->joints.p[j].name, t, (double)moves.p[k]);
+        break;
+    }
     for (size_t i = 0, p = 0, t = 0; i < o.findings.n; i++) {
         RigFinding *l = &o.findings.p[i];
         Words of = {0};

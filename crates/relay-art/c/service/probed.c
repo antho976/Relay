@@ -1,5 +1,6 @@
 // `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
+#include "check/spoilt.h"
 #include "probe/probe.h"
 #include "service/faults.h"
 #include <string.h>
@@ -98,6 +99,7 @@ static bool looked(Duty *a, const char *rel, Probed *g) {
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);
     return ruled(a, g);
 }
 
@@ -251,7 +253,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
         static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
             "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_waste", "texels_uneven", "normal_mirrored",
             "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "uv_bleed", "blurred", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
-            "root", "name", "sides", "weights", "size", "file"};
+            "root", "name", "sides", "weights", "size", "file",
+            "odd_one", "flicker", "crack", "smeared", "tilted", "origin", "lod_lost", "seam"};
         const char *names = "all, parts, skins";
         bool found = is;
         for (size_t k = 0; k < g.finds.n; k++) found |= !strcmp(more.p[i], g.finds.p[k].check);
@@ -320,6 +323,7 @@ bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckF
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);
     if (!checks && !ruled(a, g)) return false;
     for (size_t c = 0; c < (checks ? checks->n : 1); c++) {
         const CheckFinding *is = checks ? &checks->p[c] : NULL;

@@ -5,6 +5,7 @@
 //   test belt         the links of a track, a few on with every loop: no loop that does not meet; one of them lost is
 //   test bought       of what somebody else made only what nobody means is told, and the rest is kept for who asks
 //   test round     a stride out of a walk that nobody said goes round, and poses that are each held for two frames, do not jump; the same cut off, or not held, do
+//   test stands       a body that stands, lies, is on its head or a giant; one pose out of line; a leg with no keys while the other walks
 //   test film <n>     n clips whose every pose stands still for two frames: what is said of them is what is said of the film
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
 //   test kept <n>     what was found of a body and its clips is written down and read again: the same as looked at anew, and so with anything of
@@ -20,6 +21,7 @@
 // run: belt
 // run: round
 // run: bought
+// run: stands
 // run: film 40
 // threads: shared
 #include "over/dressed.h"
@@ -440,6 +442,66 @@ static int strides(void) {
     printf("strides that meet and that do not\n");
     return 0;
 }
+/// A body of legs and arms, turned about X by so many degrees and as large; `legs` 0: its legs have names that say nothing.
+static Figure upright(Mem *m, float turned, float large, bool named) {
+    static const struct { const char *name; size_t on; V3 at; } OF[12] = {{"root", NO_BONE, {{0.f, 0.f, 0.f}}}, {"pelvis", 0, {{0.f, 0.f, .95f}}}, {"spine_01", 1, {{0.f, 0.f, .2f}}}, {"head", 2, {{0.f, 0.f, .5f}}},
+        {"thigh_l", 1, {{.1f, 0.f, 0.f}}}, {"calf_l", 4, {{0.f, 0.f, -.45f}}}, {"foot_l", 5, {{0.f, 0.f, -.42f}}}, {"thigh_r", 1, {{-.1f, 0.f, 0.f}}}, {"calf_r", 7, {{0.f, 0.f, -.45f}}}, {"foot_r", 8, {{0.f, 0.f, -.42f}}},
+        {"hand_l", 2, {{.6f, 0.f, .3f}}}, {"hand_r", 2, {{-.6f, 0.f, .3f}}}};
+    Figure f = {.name = "SK_Upright"};
+    const float half = turned * .0087266463f;
+    for (size_t j = 0; j < 12; j++) {
+        const bool leg = j > 3 && j < 10;
+        PUSH(m, f.joints, ((Joint){named || !leg ? SPOT(OF, j).name : rig_words(m, "bone_%zu", j), SPOT(OF, j).on, {mul(SPOT(OF, j).at, large), {{j ? 0.f : sinf(half), 0.f, 0.f, j ? 1.f : cosf(half)}}, v3(1.f, 1.f, 1.f)}}));
+    }
+    return f;
+}
+static int uprights(void) {
+    static const struct { float turned, large, tall; bool named; const char *check, *words; } ALL[] = {
+        {0.f, 1.f, 1.8f, true, NULL, ""}, {90.f, 1.f, .4f, true, "up", "lies down: its legs run along Y"}, {180.f, 1.f, 1.8f, true, "up", "stands on its head"}, {0.f, 10.f, 18.f, true, "size", "18 m tall"},
+        {90.f, 1.f, .4f, false, NULL, ""}, {20.f, 1.f, 1.8f, true, NULL, ""}};
+    int wrong = 0;
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem m;
+        mem_open(&m);
+        const Figure f = upright(&m, ALL[i].turned, ALL[i].large, ALL[i].named);
+        RigFindings l = {0};
+        judge_stands(&m, &f, rig_stands(&m, &f), ALL[i].tall, &l);
+        const bool right = ALL[i].check ? l.n == 1 && !strcmp(l.p[0].check, ALL[i].check) && strstr(l.p[0].message, ALL[i].words) : !l.n;
+        printf("turned %g, %g times as large: %s%s\n", (double)ALL[i].turned, (double)ALL[i].large, l.n ? l.p[0].message : "nothing", right ? "" : "  WRONG");
+        wrong += !right;
+        mem_close(&m);
+    }
+    // One pose of 31 out of line by 50 degrees; and a leg that turns as far in five.
+    float pop[30] = {0.f}, swing[30] = {0.f};
+    pop[13] = 50.f;
+    pop[14] = -50.f;
+    for (int i = 0; i < 5; i++) { swing[10 + i] = 10.f; swing[15 + i] = -10.f; }
+    if (!leaps(pop, 0.f) || leaps(swing, 0.f)) { printf("one pose out of line %s, a swing %s\n", leaps(pop, 0.f) ? "jumps" : "is well", leaps(swing, 0.f) ? "jumps" : "is well"); wrong++; }
+    // The right leg walks: the left with it, with no key at all, and as little as one that is stood on.
+    for (int k = 0; k < 3; k++) {
+        Mem m;
+        mem_open(&m);
+        Figure f = upright(&m, 0.f, 1.f, true);
+        PUSH(&m, f.mesh.from, 0);
+        Clip c = {.name = "Walk", .fps = 30.f, .looped = true};
+        for (size_t i = 0; i < 31; i++) {
+            Pose p = rig_rest(&m, &f);
+            const float a = .25f * sinf((float)i * .20943951f), b = k == 1 ? 0.f : k ? .04f * a : -a;
+            p.p[7].r = (Quat){{sinf(a), 0.f, 0.f, cosf(a)}};
+            p.p[4].r = (Quat){{sinf(b), 0.f, 0.f, cosf(b)}};
+            PUSH(&m, c.frames, p);
+        }
+        const NearAsk near = {NULL, near_any};
+        const JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+        const char *said = NULL;
+        for (size_t i = 0; i < o.findings.n; i++) if (!strcmp(o.findings.p[i].check, "still")) said = o.findings.p[i].message;
+        const bool right = k == 1 ? said && strstr(said, "thigh_l never turns while thigh_r") : !said;
+        printf("%s: %s%s\n", k == 1 ? "a leg with no keys" : k ? "a leg that is stood on" : "two legs", said ? said : "nothing", right ? "" : "  WRONG");
+        wrong += !right;
+        mem_close(&m);
+    }
+    return wrong != 0;
+}
 /// A clip and the same with each pose twice, at twice the frames a second: `Clip.held`. Of a foot alone less is asked.
 static int film(uint32_t n) {
     size_t said = 0;
@@ -530,6 +592,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "belt")) return belt();
     if (argc > 1 && !strcmp(argv[1], "bought")) return bought();
     if (argc > 1 && !strcmp(argv[1], "round")) return strides();
+    if (argc > 1 && !strcmp(argv[1], "stands")) return uprights();
     if (argc == 3 && !strcmp(argv[1], "film")) return film((uint32_t)atoi(argv[2]));
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();

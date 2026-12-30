@@ -331,7 +331,7 @@ static void weighed(Mem *m, const Cells *g, V3s of, V3s *at, double *air, size_t
     if (of.n > WAYS) {
         V3s some = {0};
         Flags in = {0};
-        float along[256];
+        float along[256] = {0};
         SIZED(&own, in, of.n);
         FILL(in, 0);
         for (int w = 0; w < WAYS; w++) {

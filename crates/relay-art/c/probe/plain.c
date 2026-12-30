@@ -228,10 +228,15 @@ static bool scene(Plain *f) {
         if (seen && jot_no(jot_get(seen, "visible"))) hidden.p[i] = 1;
         for (size_t c = 0; c < many(kids); c++) { const uint64_t x = whole_or(kids->p[c].is, UINT64_MAX); if (x < n) { PUSH(f->m, order, (uint32_t)x); hidden.p[x] |= hidden.p[i]; } }
     }
+    // A version for far off hangs in no scene, and is looked at all the same.
+    Flags far = {0};
+    SIZED(f->m, far, n); FILL(far, 0);
+    for (size_t i = 0; i < n; i++) { const Tree *ids = more_of(f->nodes->p[i].is, "MSFT_lod"); if (ids) ids = jot_get(ids, "ids"); for (size_t k = 0; f->seen.p[i] && k < many(ids); k++) { const uint64_t x = whole_or(ids->p[k].is, UINT64_MAX); if (x < n) far.p[x] = 1; } }
     for (size_t i = 0; i < n; i++) {
         Tree *is = f->nodes->p[i].is;
         const uint64_t mesh = whole_or(jot_get(is, "mesh"), UINT64_MAX);
         if (mesh == UINT64_MAX) continue;
+        if (far.p[i] && !f->seen.p[i]) { if (mesh < f->worn.n) f->worn.p[mesh]++; continue; }
         if (f->seen.p[i] && !hidden.p[i]) { if (mesh < f->worn.n) f->worn.p[mesh]++; continue; }
         jot_drop(is, "mesh");
         jot_drop(is, "skin");
