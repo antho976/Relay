@@ -124,13 +124,15 @@ static void jobs(unsigned most_) {
 }
 
 static void refused(void) {
-    enum { NAN_AT, FAR_CORNER, SHORT_UV, HOLED, INSIDE, NO_F, KINDS };
+    enum { NAN_AT, FAR_CORNER, SHORT_UV, HOLED, INSIDE, NO_F, NO_COLOUR, KINDS };
     static const struct { int how; const char *req, *says; } ALL[] = {
         {NAN_AT, "{\"do\": \"normals\"}", "`v`[17, 2] is NaN"}, {FAR_CORNER, "{\"do\": \"far\", \"tris\": [0.5]}", "`f`[40, 1] is 99999"}, {SHORT_UV, "{\"do\": \"bake\"}", "`uv` is (5, 3, 2)"},
         {HOLED, "{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\"}", "m0 has 3 edges open"}, {INSIDE, "{\"do\": \"unwrap\"}", "m0 is inside out"}, {NO_F, "{\"do\": \"unwrap\"}", "no array `f`"},
         {KINDS, "{\"do\": \"unwrap\", \"size\": 3}", "size is"}, {KINDS, "{\"do\": \"bake\", \"want\": [\"colour\"]}", "no picture \"colour\""}, {KINDS, "{\"do\": \"make\", \"say\": \"m0.fewr(3)\"}", "no attribute `fewr`"},
         {KINDS, "{\"do\": \"make\", \"say\": \"m0\"}", "gives no solid"}, {KINDS, "{\"do\": \"collide\", \"how\": \"soft\"}", "not \"soft\""}, {KINDS, "{\"do\": \"far\"}", "how many triangles"}, {KINDS, "{\"do\": \"fold\"}", "not \"fold\""},
         {KINDS, "{\"do\": \"bones\", \"at\": {\"arm\": [1, 2]}}", "arm is a place"},
+        // Said after the trees of the high one were made, these were never given back.
+        {NO_COLOUR, "{\"do\": \"bake\", \"size\": 16, \"want\": [\"normal\", \"color\"]}", "color is read from the colours"},
     };
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
@@ -143,8 +145,9 @@ static void refused(void) {
         if (ALL[i].how == HOLED) { of(&a, "f")->rows--; of(&a, "uv")->rows--; }
         if (ALL[i].how == INSIDE) for (size_t k = 0; k < a.f.n; k++) { const uint32_t x = a.f.p[k].v[1]; a.f.p[k].v[1] = a.f.p[k].v[2]; a.f.p[k].v[2] = x; }
         if (ALL[i].how == NO_F) of(&a, "f")->name[0] = 'g';
+        if (ALL[i].how == NO_COLOUR) of(&b, "c")->name[0] = 'x';
         const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
-        const Done o = asked(&m, t, 2, ALL[i].req, files, strstr(ALL[i].req, "m1") ? 2 : 1);
+        const Done o = asked(&m, t, 2, ALL[i].req, files, ALL[i].how == NO_COLOUR || strstr(ALL[i].req, "m1") ? 2 : 1);
         if (!o.why || !strstr(o.why, ALL[i].says)) SAY("%s: it is to say %s, not: %s", ALL[i].req, ALL[i].says, o.why ? o.why : "nothing");
         mem_close(&m);
     }

@@ -130,6 +130,9 @@ const char *door_bake(Door *d) {
         PUSH(m, rays, f);
         PUSH(m, shades, RAYS[k].is);
     }
+    // Looked at before there are trees of the high one, which end with `bake_high_bare` below and nowhere else.
+    const ImportArray *c = want[W_COLOR] ? door_array(m, &d->in.p[d->in.n - 1], "c", read_->at.n, 1, 3, &why) : NULL;
+    if (want[W_COLOR] && !c) return why ? why : "color is read from the colours of its points, c, and the mesh has none";
     Flags on = {0};
     Wrong w = {{0}};
     Layout l;
@@ -155,9 +158,6 @@ const char *door_bake(Door *d) {
     told(d, &l.said);
     Reading r = {.model = &model, .high = h, .faces = &faces, .from = &from, .hits = &hits, .side = side, .cage = h ? bake_cage(h) : 0.f};
     if (want[W_COLOR]) {
-        const DoorIn *of = &d->in.p[d->in.n - 1];
-        const ImportArray *c = door_array(m, of, "c", read_->at.n, 1, 3, &why);
-        if (!c) return why ? why : "color is read from the colours of its points, c, and the mesh has none";
         float *to = ROOM(float, read_->at.n * 3);
         const float by = c->kind == 'f' ? 1.f : 1.f / 255.f;
         for (size_t i = 0; i < c->rows; i++) for (size_t k = 0; k < 3; k++) to[i * 3 + k] = (float)import_at(c, i, 0, k) * by;
