@@ -295,7 +295,7 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
     }
     retopo_settle(&r, f);
     const size_t folds = retopo_folds(&r), spare = folds * 2 < (size_t)(want * .06) ? folds * 2 : (size_t)(want * .06);
-    retopo_strips(&r, f, (size_t)want + spare);
+    retopo_strips(&r, f, ask, (size_t)want + spare);
     retopo_unbridged(&r);
     shut_out(&r, f);
     retopo_fewer(&r, (size_t)want);

@@ -72,6 +72,8 @@ typedef struct { V3s n, q, o; Floats size; } RetopoField;
 /// How long an edge is to be at each point of the net, for `quads` faces of four in all, by how round the skin is there and what was asked; and which way it
 /// bends most, as long as that counts.
 void retopo_sizes(Mem *mem, const RetopoForm *f, const RetopoWeave *w, const RetopoAsk *ask, double quads, Floats *size, V3s *bends);
+/// How wide a face is to be at a place, as a share of what it would be without rings and marks.
+float retopo_finer(const RetopoForm *f, const RetopoAsk *ask, V3 p);
 RetopoField retopo_field(Mem *mem, const RetopoForm *f, const RetopoWeave *w, const RetopoAsk *ask, Floats size, V3s bends);
 /// `q` turned by quarters so that it goes most as `like` does; `n` is its skin's.
 static inline V3 retopo_turned(V3 q, V3 n, V3 like) {
@@ -108,7 +110,7 @@ size_t retopo_folds(const RetopoRows *r);
 void retopo_unbridged(RetopoRows *r);
 // ---- strips.c
 /// Whole rows of faces taken out, those that are missed least first, while there are more than `most` triangles.
-void retopo_strips(RetopoRows *r, const RetopoForm *f, size_t most);
+void retopo_strips(RetopoRows *r, const RetopoForm *f, const RetopoAsk *ask, size_t most);
 // ---- settle.c
 /// Points of a middle put back on it to the last bit.
 void retopo_snap(RetopoRows *r, const RetopoForm *f);

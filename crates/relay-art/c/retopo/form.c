@@ -30,7 +30,8 @@ static void mirrored(void *of, size_t from, size_t to) {
         AT(w->off, i) = bvh_nearest(&w->f->tree, q, w->f->size, &n) ? len(sub(n.at, q)) : w->f->size;
     }
 }
-/// Whether one side is the other's image: most of it within a five hundredth of its size, none of it farther off than an eightieth. `leans`: not quite.
+/// Whether one side is the other's image: most of it within a five hundredth of its size, none of it farther off than an eightieth, but where a hole in the
+/// one has nothing for the other. `leans`: not quite.
 static bool alike(Mem *mem, const RetopoForm *f, int axis, float mid, bool *leans) {
     Mirrored w = {.f = f, .axis = axis, .mid = mid};
     double all = 0., sum = 0.;
@@ -38,9 +39,10 @@ static bool alike(Mem *mem, const RetopoForm *f, int axis, float mid, bool *lean
     SIZED(mem, w.off, 6000);
     share(w.off.n, 64, f->threads, mirrored, &w);
     float worst = 0.f;
-    for (size_t i = 0; i < w.off.n; i++) { sum += (double)AT(w.off, i); worst = mostf(worst, AT(w.off, i)); }
+    size_t far = 0;
+    for (size_t i = 0; i < w.off.n; i++) { sum += (double)AT(w.off, i); worst = mostf(worst, AT(w.off, i)); far += AT(w.off, i) > f->size / 80.f; }
     const double mean = sum / (double)w.off.n;
-    if (mean > (double)f->size * 2e-3 || worst > f->size / 80.f) return false;
+    if (mean > (double)f->size * 2e-3 || (far && (!f->hollow || far * 500 > w.off.n || worst > f->size / 40.f))) return false;
     // Two halves cut into triangles another way differ by a little of what those are long, and are the same.
     *leans |= mean > most((double)f->size * 5e-5, sqrt(all / (double)f->tris.n) * .02);
     return true;

@@ -134,6 +134,18 @@ static double faces_for(const Floats *area, const Floats *rel, const Floats *rou
     }
     return sum;
 }
+float retopo_finer(const RetopoForm *f, const RetopoAsk *ask, V3 p) {
+    float t = 1.f, m = 0.f;
+    for (size_t k = 0; k < ask->rings.n; k++) {
+        const float far = len(sub(p, AT(ask->rings, k).at)) / AT(ask->rings, k).r;
+        if (far < 2.f) t = leastf(t, far < 1.2f ? .45f : .45f + .55f * (far - 1.2f) / .8f);
+    }
+    Near near;
+    if (!f->much.n || !bvh_nearest(&f->tree, p, f->size, &near)) return t;
+    const Tri v = AT(f->tris, near.tri);
+    for (int k = 0; k < 3; k++) m = mostf(m, AT(f->much, v.v[k]));
+    return m > 0.f ? t / sqrtf(m) : t;
+}
 void retopo_sizes(Mem *mem, const RetopoForm *f, const RetopoWeave *w, const RetopoAsk *ask, double quads, Floats *size, V3s *bends) {
     const size_t n = w->p.n;
     Rounds r = {.w = w, .known = flags(mem, n)};
@@ -161,23 +173,7 @@ void retopo_sizes(Mem *mem, const RetopoForm *f, const RetopoWeave *w, const Ret
         // As far off everywhere: an edge as the root of how round it is.
         AT(rel, i) = powf(mostf(most_ * whole_, .8f), -.5f * bend);
         AT(*bends, i) = mul(x, withinf((most_ - fabsf(b)) * whole_ * .02f, 0.f, 1.f));
-        float t = 1.f;
-        const V3 p = AT(w->p, i);
-        for (size_t k = 0; k < ask->rings.n; k++) {
-            const float far = len(sub(p, AT(ask->rings, k).at)) / AT(ask->rings, k).r;
-            if (far < 2.f) t = leastf(t, far < 1.2f ? .45f : .45f + .55f * (far - 1.2f) / .8f);
-        }
-        AT(times, i) = t;
-    }
-    if (f->much.n) {
-        for (size_t i = 0; i < n; i++) {
-            Near near;
-            if (!bvh_nearest(&f->tree, AT(w->p, i), f->size, &near)) continue;
-            const Tri v = AT(f->tris, near.tri);
-            float m = 0.f;
-            for (int k = 0; k < 3; k++) m = mostf(m, AT(f->much, v.v[k]));
-            if (m > 0.f) AT(times, i) /= sqrtf(m);
-        }
+        AT(times, i) = retopo_finer(f, ask, AT(w->p, i));
     }
     // Never far narrower than the whole skin would have it: of a net that has shrunk to a rest no fine one is made.
     const float narrow = sqrtf((float)(f->area / quads)) * .05f;

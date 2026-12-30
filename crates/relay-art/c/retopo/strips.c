@@ -50,7 +50,7 @@ static V3 on_way(const RetopoRows *r, uint32_t at, uint32_t from, const Flags *i
 }
 static float off_line(V3 p, V3 a, V3 b) { const V3 d = sub(b, a); const float l = dot(d, d), t = l > 0.f ? withinf(dot(sub(p, a), d) / l, 0.f, 1.f) : 0.f; return len(sub(p, add(a, mul(d, t)))); }
 /// Where each rung's two ends go, and what is lost by it; false where they may not be one.
-static bool weighed(Mem *mem, const RetopoRows *r, const RetopoForm *f, Strip *s, const Flags *in) {
+static bool weighed(Mem *mem, const RetopoRows *r, const RetopoForm *f, const Floats *finer, Strip *s, const Flags *in) {
     double sum = 0.;
     float worst = 0.f;
     for (size_t i = 0; i < s->rungs.n; i++) {
@@ -70,9 +70,9 @@ static bool weighed(Mem *mem, const RetopoRows *r, const RetopoForm *f, Strip *s
         const V3 x = on_way(r, u, v, in), y = on_way(r, v, u, in);
         const float e = mostf(off_line(a, x, to), off_line(b, to, y)), wide = mostf(len(sub(x, to)), len(sub(y, to)));
         // How much longer than wide its neighbours would be.
-        const float tall = mostf(len(sub(a, b)), 1e-12f), many = wide / mostf(leastf(AT(r->size, u), AT(r->size, v)), 1e-12f);
-        (void)tall;
-        const float c = e + AT(r->size, u) * (.004f * many + (many > 3.2f ? .01f * (many - 3.2f) * (many - 3.2f) : 0.f));
+        const float many = wide / mostf(leastf(AT(r->size, u), AT(r->size, v)), 1e-12f);
+        // Where finer faces were asked for the same loss counts as much more.
+        const float t = leastf(AT(*finer, u), AT(*finer, v)), c = e / (t * t) + AT(r->size, u) / t * (.004f * many + (many > 3.2f ? .01f * (many - 3.2f) * (many - 3.2f) : 0.f));
         sum += (double)c * (double)c;
         worst = mostf(worst, c);
     }
@@ -147,7 +147,10 @@ static size_t close_strip(RetopoRows *r, const Strip *s) {
     }
     return less;
 }
-void retopo_strips(RetopoRows *r, const RetopoForm *f, size_t most_) {
+void retopo_strips(RetopoRows *r, const RetopoForm *f, const RetopoAsk *ask, size_t most_) {
+    Floats finer = {0};
+    SIZED(r->mem, finer, r->p.n);
+    for (size_t i = 0; i < r->p.n; i++) AT(finer, i) = ask->rings.n || f->much.n ? retopo_finer(f, ask, AT(r->p, i)) : 1.f;
     for (int pass = 0; pass < 200; pass++) {
         size_t now = retopo_count(r);
         if (now <= most_) return;
@@ -185,7 +188,7 @@ void retopo_strips(RetopoRows *r, const RetopoForm *f, size_t most_) {
                 const RetopoFace o = AT(r->faces, h);
                 for (uint32_t c = 0; c < 4; c++) if ((o.v[c] == x.u && o.v[(c + 1) % 4] == x.v) || (o.v[c] == x.v && o.v[(c + 1) % 4] == x.u)) AT(seen, h * 2 + (c & 1)) = 1;
             }
-            if (good) good = weighed(&own, r, f, &s, &on) && closes(&own, r, &s, &name, &on);
+            if (good) good = weighed(&own, r, f, &finer, &s, &on) && closes(&own, r, &s, &name, &on);
             for (size_t i = 0; i < s.faces.n; i++) AT(on, s.faces.p[i]) = 0;
             if (!good) { FILL(on, 0); continue; }
             PUSH(&own, e, ((Keyed){risingf(s.cost), (uint32_t)all.n}));
