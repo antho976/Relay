@@ -22,6 +22,8 @@
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static float real(uint32_t *s) { return (float)next(s) / 16777216.f; }
+/// Three, one after another: in one call or list each compiler draws them in its own order.
+static V3 real3(uint32_t *s) { V3 o; for (int k = 0; k < 3; k++) o.c[k] = real(s); return o; }
 static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211u; return h; }
 #define SAY(...) do { printf(__VA_ARGS__); exit(1); } while (0)
 
@@ -417,7 +419,7 @@ static void lines(void) {
         PaintWay way = {0};
         for (uint32_t k = 0; k < 1 + i % 5; k++) {
             Strand one = {0};
-            for (uint32_t j = 0; j < 1 + i * 3 + k; j++) { On o = {.at = {{(double)(real(&s) * 0.9f), (double)(real(&s) * 0.3f), (double)(real(&s) * 0.3f)}}}; PUSH(&m, one, o); }
+            for (uint32_t j = 0; j < 1 + i * 3 + k; j++) { const V3 r = real3(&s); On o = {.at = {{(double)(r.c[0] * 0.9f), (double)(r.c[1] * 0.3f), (double)(r.c[2] * 0.3f)}}}; PUSH(&m, one, o); }
             PUSH(&m, way.of, one);
         }
         const Laid l = way_laid(&m, &way, &b, NULL);
@@ -428,8 +430,8 @@ static void lines(void) {
             const float wide = k % 3 ? 0.02f : 1.f;
             const V3 mid = AT(of.at, next(&s) % of.at.n);
             for (size_t j = 0; j < n; j++) {
-                PUSH(&lot.mem, lot.p, k % 7 && j % 5 ? add(mid, mul(v3(real(&s) - .5f, real(&s) - .5f, real(&s) - .5f), wide)) : AT(of.at, next(&s) % of.at.n));
-                PUSH(&lot.mem, lot.n, unit(v3(real(&s) - .5f, real(&s) - .5f, real(&s) - .5f)));
+                PUSH(&lot.mem, lot.p, k % 7 && j % 5 ? add(mid, mul(sub(real3(&s), v3(.5f, .5f, .5f)), wide)) : AT(of.at, next(&s) % of.at.n));
+                PUSH(&lot.mem, lot.n, unit(sub(real3(&s), v3(.5f, .5f, .5f))));
             }
             Offs found = {0}, is = {0};
             SIZED(&lot.mem, found, n); SIZED(&lot.mem, is, n);

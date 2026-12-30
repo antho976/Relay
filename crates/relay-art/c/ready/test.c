@@ -303,7 +303,8 @@ static void spoilt(uint32_t from, size_t n) {
         ask.threads = 1;
         for (uint32_t k = next(&seed) % 6; k < 7; k++) {
             // Of its words the numbers, so that it still is one; of the rest any byte.
-            size_t at = next(&seed) % (next(&seed) % 2 ? head : b.n);
+            const size_t in = next(&seed) % 2 ? head : b.n;
+            size_t at = next(&seed) % in;
             if (at < head) { while (at < head && !(b.p[at] >= '0' && b.p[at] <= '9')) at++; if (at < head) b.p[at] = (uint8_t)('0' + next(&seed) % 10); } else b.p[at] = (uint8_t)next(&seed);
         }
         if (i % 5 == 0) ask.kind = READY_BACKGROUND;

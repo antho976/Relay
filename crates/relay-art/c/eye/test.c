@@ -324,7 +324,7 @@ static int odd(int n) {
         for (size_t k = 0; k < points; k++) {
             V3 p;
             for (int j = 0; j < 3; j++) p.c[j] = real(&s) * (i % 5 == 4 ? 1e30f : i % 5 == 3 ? 1e-30f : 1.f);
-            if (next(&s) % 40 == 0) p.c[next(&s) % 3] = next(&s) % 2 ? NAN : -INFINITY;
+            if (next(&s) % 40 == 0) { const uint32_t of = next(&s) % 3; p.c[of] = next(&s) % 2 ? NAN : -INFINITY; }
             PUSH(&m, at, p);
         }
         for (size_t k = 0; k < faces; k++) { Tri t; for (int j = 0; j < 3; j++) t.v[j] = next(&s) % (uint32_t)points; PUSH(&m, tris, t); }

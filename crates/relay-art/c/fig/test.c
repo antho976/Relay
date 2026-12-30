@@ -592,7 +592,7 @@ static void crowd(size_t times) {
         Mem m; Bytes bad = {0};
         mem_open(&m);
         bytes_put(&m, &bad, was.p, was.n);
-        for (uint32_t i = 0, n = 1 + next(&s) % 4; i < n; i++) bad.p[next(&s) % (next(&s) % 2 && bad.n > 400 ? 400 : bad.n)] = (uint8_t)(next(&s) % 3 ? next(&s) % 4 : next(&s));
+        for (uint32_t i = 0, n = 1 + next(&s) % 4; i < n; i++) { const size_t in = next(&s) % 2 && bad.n > 400 ? 400 : bad.n, at = next(&s) % in; bad.p[at] = (uint8_t)(next(&s) % 3 ? next(&s) % 4 : next(&s)); }
         if (next(&s) % 8 == 0) bad.n = next(&s) % bad.n;
         if (fig_maps_kept(&m, bad.p, bad.n, &read)) { Bytes to = {0}; good++; fig_maps_keep(&m, &to, &read); }
         mem_close(&m);

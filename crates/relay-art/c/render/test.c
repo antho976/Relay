@@ -262,7 +262,7 @@ static uint64_t tight(uint32_t many) {
         for (size_t y = 0; y < high; y++) for (size_t x = 0; x < wide; x++) {
             uint32_t v = flat_;
             switch (i % 6) {
-                case 1: v = next(&s) ^ next(&s) << 13; break;
+                case 1: v = next(&s); v ^= next(&s) << 13; break;
                 case 2: v = (uint32_t)(x + y * 3) & 255; v |= (255 - v) << 8 | (uint32_t)(x / 9) << 16; break;
                 case 3: v = next(&s) & 255; v |= v << 8 | v << 16 | 255u << 24; break;
                 case 4: v = (uint32_t)(x / 5 + y / 7) % 3 * 0x55000fu; break;

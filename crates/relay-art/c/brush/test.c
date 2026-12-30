@@ -223,8 +223,9 @@ static uint64_t spoilt(unsigned n, uint32_t seed) {
         Mem mem, *m = &mem;
         mem_open(m);
         Hall r = hall_of(m);
-        if (!(next(s) % 8)) for (int k = 0; k < 5; k++) { const size_t at = next(s) % r.at.n; r.mesh.at.p[at].c[next(s) % 3] = next(s) % 3 ? (float)some(s) * .02f : (float)NAN; }
-        RStrokes o = {.how = (RStrokesHow)(next(s) % 3), .seed = next(s)};
+        if (!(next(s) % 8)) for (int k = 0; k < 5; k++) { const size_t at = next(s) % r.at.n; const uint32_t of = next(s) % 3; r.mesh.at.p[at].c[of] = next(s) % 3 ? (float)some(s) * .02f : (float)NAN; }
+        RStrokes o = {.how = (RStrokesHow)(next(s) % 3)};
+        o.seed = next(s);
         const uint32_t wides = next(s) % 4;
         for (uint32_t k = 0; k < wides; k++) { const double w = fabs(some(s)); PUSH(m, o.wide, next(s) % 8 ? .002 + .05 * real(s) : w); }
         double *const EACH[] = {&o.hair, &o.soft, &o.load, &o.much, &o.uneven, &o.turn};
