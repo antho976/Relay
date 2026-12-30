@@ -396,7 +396,7 @@ static GroomSheet drawn_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line
         Hair_ *a = &AT(hairs, i);
         const V3 *hair = lines + i * n;
         // Side by side as they grow, evenly: how each goes on from there is its own.
-        const float long_ = leastf(groom_long(hair, n) / whole_, 1.f), begin = 0.10f * luck_of(seed, AT(which, i), 97), from = many > 1 ? 2.f * ((float)i + luck_of(seed, AT(which, i), 98)) / (float)many - 1.f : 0.f;
+        const float long_ = leastf(groom_long(hair, n) / whole_, 1.f), begin = 0.24f * luck_of(seed, AT(which, i), 97), from = many > 1 ? 2.f * ((float)i + luck_of(seed, AT(which, i), 98)) / (float)many - 1.f : 0.f;
         const GroomTint tint = groom_tint(g, AT(which, i));
         a->i = AT(which, i);
         for (size_t j = 0; j <= STEPS; j++) {
