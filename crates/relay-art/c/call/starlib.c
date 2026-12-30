@@ -3,6 +3,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "call/in.h"
+#include "call/line.h"
+#include "mesh/mesh.h"
 #include "call/fish.h"
 
 const Param call_OPTIONS[2] = {{"args", P_REST}, {"kwargs", P_WORDS}};
@@ -168,10 +170,61 @@ static D2s eased(Star *s, const D2s *p, double sharp) {
     ADD(out, p->p[p->n - 1]);
     return out;
 }
+/// The outline of a turned thing `wall` thick from the line of its outer side: that line, and back beside it. Inside is where the axis and the top are, for a line drawn from the foot up;
+/// a wall below 0 goes the other way. Where the inner line would run back upon itself, in a corner narrower than the wall, those points go.
+static D2s walled(Star *s, const D2s *line, double wall) {
+    D2s p = {0}, in = {0}, out = {0};
+    for (size_t i = 0; i < line->n; i++) if (!p.n || hypot(line->p[i].c[0] - p.p[p.n - 1].c[0], line->p[i].c[1] - p.p[p.n - 1].c[1]) > 1e-9) ADD(p, line->p[i]);
+    if (p.n < 2) { star_fail(s, "lathe() `wall` needs an outline of two places or more"); return p; }
+    double widest = 0., size = 0.;
+    for (size_t i = 0; i < p.n; i++) { widest = most(widest, p.p[i].c[0]); size = most(size, fabs(p.p[i].c[1] - p.p[0].c[1])); }
+    if (hypot(p.p[0].c[0] - p.p[p.n - 1].c[0], p.p[0].c[1] - p.p[p.n - 1].c[1]) < 1e-9) { star_fail(s, "lathe() `wall` is for the line of the outer side alone, from the foot up to the rim; this outline is closed already"); return p; }
+    if (fabs(wall) >= most(widest, size)) { star_fail(s, "lathe() `wall` of %g is as thick as the whole is large, %g: metres", wall, most(widest, size)); return p; }
+    // Drawn from the foot up the inside lies at its left; drawn down, at its right.
+    const double up = p.p[p.n - 1].c[1] - p.p[0].c[1], side = fabs(up) > 1e-9 ? copysign(1., up) : copysign(1., p.p[p.n - 1].c[0] - p.p[0].c[0]), by = wall * side;
+    D2s kept = p;
+    for (int again = 0; again < 64; again++) {
+        in = (D2s){0};
+        for (size_t i = 0; i < kept.n; i++) {
+            const D2 at = kept.p[i]; double n[2] = {0., 0.}, a[2] = {0., 0.}, b[2] = {0., 0.};
+            const bool had = i > 0, has_ = i + 1 < kept.n;
+            if (had) { const double x = at.c[0] - kept.p[i - 1].c[0], z = at.c[1] - kept.p[i - 1].c[1], l = hypot(x, z); a[0] = -z / l; a[1] = x / l; }
+            if (has_) { const double x = kept.p[i + 1].c[0] - at.c[0], z = kept.p[i + 1].c[1] - at.c[1], l = hypot(x, z); b[0] = -z / l; b[1] = x / l; }
+            for (int k = 0; k < 2; k++) n[k] = had && has_ ? a[k] + b[k] : had ? a[k] : b[k];
+            const double l = hypot(n[0], n[1]), with = had && has_ ? most(l / 2., 0.35) : 1.;     // a corner's own place, not further than some three walls
+            for (int k = 0; k < 2; k++) n[k] = l > 1e-9 ? n[k] / l / with : 0.;
+            D2 q = {{most(at.c[0] + n[0] * by, 0.), at.c[1] + n[1] * by}};
+            // On the axis it stays there, as deep as the wall is.
+            if (at.c[0] < 1e-9 && (!had || !has_)) q = (D2){{0., at.c[1] + (had ? a[1] : b[1]) * by}};
+            ADD(in, q);
+        }
+        size_t back = SIZE_MAX;
+        for (size_t i = 0; i + 1 < kept.n && back == SIZE_MAX; i++) {
+            const double x = kept.p[i + 1].c[0] - kept.p[i].c[0], z = kept.p[i + 1].c[1] - kept.p[i].c[1], u = in.p[i + 1].c[0] - in.p[i].c[0], w = in.p[i + 1].c[1] - in.p[i].c[1];
+            if (x * u + z * w <= 0. && kept.n > 2) back = i;
+        }
+        if (back == SIZE_MAX) break;
+        // The end of that step that is no end of the line goes; both ends, and the line is as it is.
+        const size_t gone = back + 2 < kept.n ? back + 1 : back > 0 ? back : SIZE_MAX;
+        if (gone == SIZE_MAX) break;
+        D2s less = {0};
+        for (size_t i = 0; i < kept.n; i++) if (i != gone) ADD(less, kept.p[i]);
+        kept = less;
+    }
+    for (size_t i = 0; i < p.n; i++) ADD(out, p.p[i]);
+    for (size_t i = in.n; i--;) ADD(out, in.p[i]);
+    // A pipe, open at both ends, closes by coming back to where it began.
+    if (p.p[0].c[0] > 1e-9 || in.p[0].c[0] > 1e-9) ADD(out, p.p[0]);
+    if (by < 0.) for (size_t i = 0, k = out.n; i + 1 < k; i++) { const D2 x = out.p[i]; out.p[i] = out.p[--k]; out.p[k] = x; }
+    return out;
+}
+static void warn(Star *s, RSpan at, Text message, const char *fix) { ADD(store(s)->recipe.warnings, (RWarning){at, message, recipe_words(fix)}); }
 RShape call_sheet(Bound *b) {
     Star *s = b->s; RShapeSheet o = {0}; const Val *p; size_t n = 0;
     o.outer = call_points2(s, got(b, "outer"), "sheet() `outer`");
     if (o.outer.n < 3) star_fail(s, "sheet() `outer` needs three points or more, has %i", (int64_t)o.outer.n);
+    D2 at;
+    if (!BAD && o.outer.n <= 4096 && loops_cross(&o.outer, 1, &at)) warn(s, here(s), recipe_words(call_say(s, "sheet() `outer` goes through itself near (%.4g, %.4g): it will not close, and cannot be cut or joined", at.c[0], at.c[1])), "leave out the points past the crossing, or make it of two outlines");
     if (has(b, "holes") && star_a_list(s, got(b, "holes"), "sheet() `holes`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.holes, call_points2(s, p[i], "sheet() hole"));
     o.t = real(b, "t", 0.);
     if (o.t <= 0.) star_fail(s, "sheet() `t` should be above zero, is %g", o.t);
@@ -188,10 +241,13 @@ RShape call_lathe(Bound *b) {
     if (!BAD && least_ < -1e-9) star_fail(s, "lathe() `prof` is (radius, height) points, and has a radius of %g", least_);
     else if (!BAD && wide_ <= 0.) star_fail(s, "lathe() `prof` is (radius, height) points, and none has a radius above 0");
     o.rim = call_ints(b, "rim");
+    const double wall = star_has(b, "wall") ? real(b, "wall", 0.) : 0.;
+    if (wall != 0. && o.rim.n) star_fail(s, "lathe() `rim` counts the points of an outline drawn whole: with `wall` they are other ones");
     double sharp = real(b, "sharp", 40.);
     if (!among(sharp, 0., 90.)) star_fail(s, "lathe() `sharp` is degrees, 0 to 90, not %g: corners of its outline that turn by more stay corners", sharp);
     // `rim` counts the points as they were given.
     if (!BAD && !o.rim.n) o.prof = eased(s, &o.prof, sharp);
+    if (!BAD && wall != 0.) o.prof = walled(s, &o.prof, wall);
     o.seg = count(b, "seg", 40, 3);
     o.inside = flag(b, "inside", false);
     return (RShape){.is = SHAPE_LATHE, .lathe = o};
@@ -243,7 +299,7 @@ static double shortest(D3 z) { return least(least(least(1.7976931348623157e308, 
 static bool flat_box(D3 z) { return z.c[0] <= 0. || z.c[1] <= 0. || z.c[2] <= 0.; }
 CALL(do_box) {
     UNUSED_;
-    OPTIONS(b, "box", 1, "size", "at", "mat", "bev", "seg", "rot", "grain", "uv", "wear_all", "offset", "uvscale");
+    OPTIONS(b, "box", 1, "size", "at", "mat", "bev", "seg", "rot", "m", "grain", "uv", "wear_all", "offset", "uvscale");
     D3 size = three(&b, "size", d3(1., 1., 1.));
     if (BAD) return WRONG_;
     if (flat_box(size)) STOP("box() size should be above zero on every axis, is %t", show(s, recipe_way_D3(), &size));
@@ -268,19 +324,19 @@ CALL(do_span) {
 }
 CALL(do_sheet) {
     UNUSED_;
-    OPTIONS(b, "sheet", 4, "outer", "holes", "t", "mat", "at", "rot", "bev", "seg", "back", "grain", "uv", "wear_all", "offset", "uvscale");
+    OPTIONS(b, "sheet", 4, "outer", "holes", "t", "mat", "at", "rot", "m", "bev", "seg", "back", "grain", "uv", "wear_all", "offset", "uvscale");
     RShape shape = call_sheet(&b); Xf xf = call_place(&b);
     return call_add_part(s, self, &b, shape, text(&b, "mat", ""), xf, UV_BOX) ? self : WRONG_;
 }
 CALL(do_lathe) {
     UNUSED_;
-    OPTIONS(b, "lathe", 2, "prof", "mat", "at", "rot", "seg", "rim", "uv", "inside", "grain", "wear_all", "offset", "uvscale", "sharp");
+    OPTIONS(b, "lathe", 2, "prof", "mat", "at", "rot", "m", "seg", "wall", "rim", "uv", "inside", "grain", "wear_all", "offset", "uvscale", "sharp");
     RShape shape = call_lathe(&b); Xf xf = call_place(&b);
     return call_add_part(s, self, &b, shape, text(&b, "mat", ""), xf, UV_BOX) ? self : WRONG_;
 }
 CALL(do_tube) {
     UNUSED_;
-    OPTIONS(b, "tube", 3, "pts", "r", "mat", "seg", "bend", "at", "rot", "cap", "closed", "grain", "wear_all", "offset", "uvscale");
+    OPTIONS(b, "tube", 3, "pts", "r", "mat", "seg", "bend", "at", "rot", "m", "cap", "closed", "grain", "wear_all", "offset", "uvscale");
     RShape shape = call_tube(&b); Xf xf = call_place(&b);
     return call_add_part(s, self, &b, shape, text(&b, "mat", ""), xf, UV_KEPT) ? self : WRONG_;
 }
@@ -292,7 +348,7 @@ CALL(do_loft) {
 }
 CALL(do_bolt) {
     UNUSED_;
-    OPTIONS(b, "bolt", 1, "at", "rot", "r", "mat");
+    OPTIONS(b, "bolt", 1, "at", "rot", "r", "mat", "m");
     double r = real(&b, "r", 0.004); RShapeLathe o = {.seg = 14};
     const D2 prof[5] = {{{0., 0.0026}}, {{r * 0.55, 0.0025}}, {{r * 0.9, 0.0016}}, {{r, 0.0004}}, {{r, 0.}}};
     for (int i = 0; i < 5; i++) ADD(o.prof, prof[i]);
@@ -336,7 +392,7 @@ CALL(do_spill) {
 }
 CALL(do_ply) {
     UNUSED_;
-    OPTIONS(b, "ply", 5, "w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "edge", "grain", "uv", "wear_all", "offset", "uvscale");
+    OPTIONS(b, "ply", 5, "w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "m", "edge", "grain", "uv", "wear_all", "offset", "uvscale");
     double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = within(real(&b, "k", 0.3), 0., 0.95);
     uint32_t n = count_both(&b, "n", 18, 2, 256);
     Val bend = got(&b, "bend");
@@ -374,7 +430,7 @@ CALL(do_ply) {
 }
 CALL(do_hull) {
     UNUSED_;
-    OPTIONS(b, "hull", 1, "size", "at", "rot");
+    OPTIONS(b, "hull", 1, "size", "at", "rot", "m");
     RHullBox h;
     h.size = three(&b, "size", d3(1., 1., 1.));
     h.xf = call_place(&b);
@@ -461,7 +517,6 @@ static void settled(Star *s, RParts *parts, RU32Opt tris) {
         parts->p[i].shape = solid_of(s, o);
     }
 }
-static void warn(Star *s, RSpan at, Text message, const char *fix) { ADD(store(s)->recipe.warnings, (RWarning){at, message, recipe_words(fix)}); }
 static Text joined(Star *s, Text a, const char *more) { return recipe_words(call_say(s, "%.*s%s", (int)a.n, a.p, more)); }
 CALL(do_done) {
     UNUSED_;
@@ -572,10 +627,13 @@ CALL(do_then_after) {
 }
 static const Param P[] = {{"p", P_ANY}}, INNER[] = {{"inner", P_ANY}}, AB[] = {{"a", P_ANY}, {"b", P_ANY}}, MU[] = {{"mu", P_ANY}, {"sigma", P_ANY}}, IJ[] = {{"a", P_INT}, {"b", P_INT}}, ITEMS[] = {{"items", P_ANY}};
 static const Native ON_XF[] = {{"point", do_point, PARAMS(P), NULL, NULL}, {"then_after", do_then_after, PARAMS(INNER), NULL, NULL}};
-/// Where its middle is and which way its z looks: what tex.stamp(at, dir=) and the like ask for.
+/// Where its middle is and which way its x, y and z look: `out`, its z, is what tex.stamp(at, dir=) and the like ask for.
 static Val attr_xf(Star *s, Val v, Text name) {
-    const Xf *x = v.host->of; const int k = recipe_is(name, "at") ? 3 : 2;
-    if (k == 2 && !recipe_is(name, "out")) return (Val){0};
+    static const char *const NAMES[] = {"x", "y", "z", "at", "out"};
+    const Xf *x = v.host->of; size_t k = 0;
+    while (k < COUNT(NAMES) && !recipe_is(name, NAMES[k])) k++;
+    if (k == COUNT(NAMES)) return (Val){0};
+    if (k == 4) k = 2;
     return star_tuple(s, (const Val[]){star_num(x->m[0][k]), star_num(x->m[1][k]), star_num(x->m[2][k])}, 3);
 }
 const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .attr = attr_xf, .show = show_xf};
@@ -678,10 +736,37 @@ CALL(do_flat) {
     return listed(s, o, p.n);
 }
 static bool none(Val v) { return !given(v) || v.kind == V_NONE; }
+/// The axes of a thing whose x, y or z look the ways said (a way of (0, 0, 0) is one not said): the first said of x, z and y looks exactly
+/// there, another as near as it can, and with none beside it z is as upright as it can be (or y, where z is the one said).
+static Xf ways_xf(Star *s, D3 at, const D3 way[3]) {
+    static const int FIRST[] = {0, 2, 1};
+    static const char *const AXES[] = {"x", "y", "z"};
+    int main_ = -1, side = -1;
+    for (size_t i = 0; i < COUNT(FIRST); i++) if (dlen(way[FIRST[i]]) > 1e-12) { if (main_ < 0) main_ = FIRST[i]; else if (side < 0) side = FIRST[i]; }
+    if (main_ < 0) { star_fail(s, "xf() `x`, `y`, `z` are the ways its axes look, such as z=(0, 1, 0), not (0, 0, 0)"); return xf_none(); }
+    D3 ax[3] = {{{0.}}}, near;
+    ax[main_] = line_way(way[main_]);
+    if (side >= 0) near = way[side];
+    else { side = main_ == 2 ? 1 : 2; near = fabs(ax[main_].c[2]) < 0.92 ? d3(0., 0., 1.) : d3(0., 1., 0.); }
+    near = dsub(near, dmul(ax[main_], ddot(ax[main_], near)));
+    if (dlen(near) <= 1e-9 * dlen(way[side])) star_fail(s, "xf() `%s` and `%s` look along one line, which says nothing of the way it is turned", AXES[main_], AXES[side]);
+    ax[side] = line_way(near);
+    const int last = 3 - main_ - side;
+    ax[last] = dcross(ax[(last + 1) % 3], ax[(last + 2) % 3]);
+    Xf o = xf_move(at);
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) o.m[r][c] = ax[c].c[r];
+    return o;
+}
 CALL(do_xf) {
     UNUSED_;
-    D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`");
-    return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
+    D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`"), way[3] = {{{0.}}};
+    static const char *const SAYS[] = {"xf() x", "xf() y", "xf() z"};
+    bool ways = false;
+    for (int k = 0; k < 3; k++) if (!none(a[2 + k])) { ways = true; way[k] = vec3(s, a[2 + k], SAYS[k]); }
+    if (ways && !none(a[1])) star_fail(s, "xf() takes `rot`, or the ways its axes look (`x`, `y`, `z`), not both");
+    if (BAD) return WRONG_;
+    const Xf o = ways ? ways_xf(s, at, way) : xf_at(at, rot);
+    return BAD ? WRONG_ : new_xf(s, o);
 }
 CALL(do_Rng) { UNUSED_; return star_host(s, &call_RNG, NEW(uint64_t, call_seed(said(a[0])))); }
 CALL(do_shatter) {
@@ -830,7 +915,7 @@ CALL(do_print) {
 }
 static const Param NAME[] = {{"name", P_TEXT}}, SEED[] = {{"seed", P_TEXT}}, RR[] = {{"w", P_ANY}, {"h", P_ANY}, {"r", P_ANY}, {"seg", P_INT | P_OPT}, {"cx", P_ANY | P_OPT}, {"cy", P_ANY | P_OPT}},
     RECT[] = {{"x1", P_ANY}, {"y1", P_ANY}, {"x2", P_ANY}, {"y2", P_ANY}}, ARC[] = {{"cx", P_ANY}, {"cy", P_ANY}, {"r", P_ANY}, {"a0", P_ANY}, {"a1", P_ANY}, {"n", P_INT | P_OPT}},
-    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
+    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}, {"x", P_ANY | P_OPT}, {"y", P_ANY | P_OPT}, {"z", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
     PUT[] = {{"mesh", P_ANY}, {"at", P_ANY | P_OPT}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
 const Native call_ALONES[] = {{"render", do_render, PARAMS(RENDER), NULL, NULL}, {"effect", do_effect, PARAMS(EFFECT), NULL, NULL}, {"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
     {"xf", do_xf, PARAMS(XF), NULL, NULL}, {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("look", call_do_look), TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};

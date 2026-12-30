@@ -1,6 +1,11 @@
 // What the calls of a recipe, and what settles it, ask of the parts whose C is made elsewhere (CallHelp), and what stuffs ask (StuffHelp).
 #include "make/in.h"
 #include "ask/good.h"
+#include "level/fall.h"
+#include "paint/shelf.h"
+#include "mesh/bvh.h"
+#include "call/line.h"
+#include <float.h>
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -191,40 +196,148 @@ static bool tops(Star *s, const RShapes *of, GoodsTops *out) {
     return true;
 }
 
-typedef struct { D3 from, way; Xf *out; } Ray;
-static bool met_by(Star *s, const Mesh *of, void *to) {
-    const Ray *r = to;
-    Box3 box = {0};
-    if (!mesh_box(of, &box)) { star_fail(s, "on(): there is nothing of the solid"); return false; }
-    // The first that is met, by going through them all once: no tree is worth making for one ray.
-    Mem own;
-    mem_open(&own);
-    const Mesh cut = mesh_triangulate(&own, of), *m = &cut;
-    const D3 way = dmul(r->way, 1. / dlen(r->way));
-    double best = INFINITY;
-    D3 out = {0};
-    for (size_t i = 0; i + 2 < m->corners.n; i += 3) {
-        const D3 a = wide(AT(m->at, AT(m->corners, i))), e = dsub(wide(AT(m->at, AT(m->corners, i + 1))), a), f = dsub(wide(AT(m->at, AT(m->corners, i + 2))), a), p = dcross(way, f), q = dsub(r->from, a), k = dcross(q, e), n = dcross(e, f);
-        const double det = ddot(e, p), u = ddot(q, p) / det, v = ddot(way, k) / det, t = ddot(f, k) / det;
-        // On an edge between two one of them has it, whatever is lost in the last digit.
-        if (fabs(det) > 1e-12 * dlen(n) && u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t >= 0. && t < best) { best = t; out = n; }
-    }
-    mem_close(&own);
-    if (!(best < INFINITY)) {
-        const V3 lo = box.lo, hi = box.hi;
+/// A solid that on() was asked of. Asked again, its triangles are kept with a tree over them: a recipe that puts things on a big solid asks
+/// hundreds of times. `of`: where the recipe's solid lies, which nothing changes; `wide`: how far from the middle of the world it reaches.
+typedef struct MakeRays { const RShape *of; bool kept; Tri3s tris; Boxes boxes; Box3 box; double wide; struct MakeRays *next; } MakeRays;
+enum { RAYS_KEPT = 6000000 };          // triangles of one recipe, some 400 MB with their trees: past it each ray goes through all of them
+typedef struct { const RShape *of; D3 from, way; bool *missed; Xf *out; } Ray;
+typedef struct { const Tri3 *tris; D3 from, way, out; double best, slack; uint32_t which; } Meeting;
+static void meet(Meeting *r, uint32_t i) {
+    const D3 a = wide(r->tris[i].p[0]), e = dsub(wide(r->tris[i].p[1]), a), f = dsub(wide(r->tris[i].p[2]), a), p = dcross(r->way, f), q = dsub(r->from, a), k = dcross(q, e), n = dcross(e, f);
+    const double det = ddot(e, p), u = ddot(q, p) / det, v = ddot(r->way, k) / det, t = ddot(f, k) / det;
+    // On an edge between two one of them has it, whatever is lost in the last digit; of two as near, the one that comes first.
+    if (fabs(det) > 1e-12 * dlen(n) && u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t >= 0. && (t < r->best || (t == r->best && i < r->which))) { r->best = t; r->out = n; r->which = i; }
+}
+static float met_box(void *to, uint32_t i, float far) { Meeting *r = to; meet(r, i); return r->best < INFINITY ? leastf(far, (float)(r->best + r->slack)) : far; }
+static bool met_by(Star *s, const MakeRays *k, const Ray *r) {
+    Meeting m = {.tris = k->tris.p, .from = r->from, .way = dmul(r->way, 1. / dlen(r->way)), .best = INFINITY, .which = UINT32_MAX, .slack = k->wide * 1e-4};
+    // The tree is asked in small numbers: from far off they are too coarse for the room its boxes were given.
+    if (k->kept && dlen(r->from) < k->wide * 64.) boxes_walk(&k->boxes, line_small(m.from), line_small(m.way), FLT_MAX, met_box, &m);
+    else for (size_t i = 0; i < k->tris.n; i++) meet(&m, (uint32_t)i);
+    if (!(m.best < INFINITY)) {
+        if (r->missed) { *r->missed = true; return true; }
+        const V3 lo = k->box.lo, hi = k->box.hi;
         char said[400];
-        snprintf(said, sizeof said, "on(): nothing of it lies that way from (%g, %g, %g): it goes from (%.4g, %.4g, %.4g) to (%.4g, %.4g, %.4g)", r->from.c[0], r->from.c[1], r->from.c[2], (double)lo.c[0], (double)lo.c[1], (double)lo.c[2], (double)hi.c[0], (double)hi.c[1], (double)hi.c[2]);
+        snprintf(said, sizeof said, "on(): nothing of it lies that way from (%g, %g, %g): it goes from (%.4g, %.4g, %.4g) to (%.4g, %.4g, %.4g); with miss=None it answers None there", r->from.c[0], r->from.c[1], r->from.c[2], (double)lo.c[0], (double)lo.c[1], (double)lo.c[2], (double)hi.c[0], (double)hi.c[1], (double)hi.c[2]);
         star_fail(s, "%s", said);
         return false;
     }
-    const D3 at = dadd(r->from, dmul(way, best)), z = dmul(out, 1. / dlen(out)), up = fabs(z.c[2]) > .999 ? d3(0., 1., 0.) : d3(0., 0., 1.);
+    const D3 at = dadd(r->from, dmul(m.way, m.best)), z = dmul(m.out, 1. / dlen(m.out)), up = fabs(z.c[2]) > .999 ? d3(0., 1., 0.) : d3(0., 0., 1.);
     D3 x = dcross(up, z);
     x = dmul(x, 1. / dlen(x));
     const D3 y = dcross(z, x);
-    for (int k = 0; k < 3; k++) { r->out->m[k][0] = x.c[k]; r->out->m[k][1] = y.c[k]; r->out->m[k][2] = z.c[k]; r->out->m[k][3] = at.c[k]; }
+    for (int i = 0; i < 3; i++) { r->out->m[i][0] = x.c[i]; r->out->m[i][1] = y.c[i]; r->out->m[i][2] = z.c[i]; r->out->m[i][3] = at.c[i]; }
     return true;
 }
-static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
+static bool asked_of(Star *s, const Mesh *of, void *to) {
+    const Ray *r = to;
+    CallStore *in = STORE(s);
+    MakeRays *known = in->rays, one = {.of = r->of};
+    size_t kept = 0;
+    for (const MakeRays *k = known; k; k = k->next) kept += k->tris.n;
+    while (known && known->of != r->of) known = known->next;
+    if (!mesh_box(of, &one.box)) { star_fail(s, "on(): there is nothing of the solid"); return false; }
+    for (int k = 0; k < 3; k++) one.wide = most(one.wide, (double)mostf(fabsf(one.box.lo.c[k]), fabsf(one.box.hi.c[k])));
+    Mem own;
+    mem_open(&own);
+    const Mesh cut = mesh_triangulate(&own, of);
+    // The first time none is made: for one ray no tree is worth it.
+    const bool keep = known && kept + cut.corners.n / 3 <= RAYS_KEPT;
+    Mem *m = keep ? in->m : &own;
+    one.tris = mesh_tri3s(m, cut.at, cut.corners);
+    if (keep) {
+        Box3s boxes = {0};
+        const float room = (float)(one.wide * 4e-5);
+        for (size_t i = 0; i < one.tris.n; i++) {
+            const Tri3 t = AT(one.tris, i);
+            const V3 by = v3(room, room, room);
+            PUSH(&own, boxes, ((Box3){sub(lower(t.p[0], lower(t.p[1], t.p[2])), by), add(upper(t.p[0], upper(t.p[1], t.p[2])), by)}));
+        }
+        one.boxes = boxes_new(m, boxes, in->help->threads);
+        one.kept = true;
+        one.next = known->next;
+        *known = one;
+    } else if (!known) {
+        size_t cap = 0;
+        MakeRays *put = mem_grow(in->m, NULL, &cap, 1, sizeof *put);
+        *put = (MakeRays){.of = r->of, .next = in->rays};
+        in->rays = put;
+    }
+    const bool well_ = met_by(s, &one, r);
+    mem_close(&own);
+    return well_;
+}
+static bool on(Star *s, const RShape *of, D3 from, D3 way, bool *missed, Xf *out) {
+    Ray r = {of, from, way, missed, out};
+    for (const MakeRays *k = STORE(s)->rays; k; k = k->next) if (k->of == of && k->kept) return met_by(s, k, &r);
+    return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", asked_of, &r);
+}
+
+/// Solids let go of while the recipe runs. Kept on the shelf by all they are made of: a recipe runs again at each change of it.
+static bool copied(Star *s, const Mesh *m, void *to) { *(Mesh *)to = mesh_triangulate(STORE(s)->m, m); return true; }
+static bool fall(Star *s, const RShapes *things, const RShape *on_, const RFall *f, RPlaceds *out, Text *note) {
+    static const char CALL_[] = "physics", LATER[] = "art_query {\"bbox\": \"SM_X\"}";
+    MakeTool *t = make_tool(s);
+    Mem *m = STORE(s)->m, own;
+    typedef struct { uint32_t which, pad; D3 at, rot; } Lies;
+    LIST(Lies, LiesList);
+    LiesList lies = {0};
+    mem_open(&own);
+    RFall one = *f;
+    one.span = (RSpan){0};
+    ShelfKey key = shelf_key(CALL_, sizeof CALL_);
+    const Text says = recipe_debug(&own, recipe_way_RFall(), &one), of = recipe_debug(&own, recipe_way_RShapes(), things), onto = on_ ? recipe_debug(&own, recipe_way_RShape(), on_) : (Text){0};
+    key = shelf_key_with(&key, says.p, says.n); key = shelf_key_with(&key, of.p, of.n); key = shelf_key_with(&key, onto.p, onto.n);
+    Bytes there = {0};
+    ShelfRead r = {0};
+    bool well_ = shelf_get(&own, &t->shelf, "fall", &key, &there);
+    if (well_) { r = (ShelfRead){there.p, there.n}; well_ = SHELF_NEXT(&own, &r, lies); }
+    if (!well_) {
+        // Weights know things as large as a hand and up, held half a millimetre apart: what is smaller falls as if it were, and is then made small again.
+        double size = 0.;
+        Mesh *made_ = NULL;
+        size_t cap = 0;
+        const size_t n = things->n + (on_ != NULL);
+        made_ = mem_grow(&own, NULL, &cap, n, sizeof *made_);
+        FallThing *shop = NULL;
+        cap = 0;
+        shop = mem_grow(&own, NULL, &cap, n, sizeof *shop);
+        const RTexts none = {0};
+        well_ = true;
+        for (size_t i = 0; i < n && well_; i++) {
+            well_ = made_now(s, i < things->n ? &things->p[i] : on_, CALL_, LATER, copied, &made_[i]);
+            Box3 box;
+            if (well_ && i < things->n && mesh_box(&made_[i], &box)) size = most(size, (double)len(sub(box.hi, box.lo)));
+        }
+        const double by = within(0.25 / most(size, 1e-6), 1., 1e4);
+        for (size_t i = 0; i < n && well_; i++) {
+            const Xf large = xf_scale(d3(by, by, by));
+            mesh_move(&own, &made_[i], &large);
+            shop[i] = (FallThing){.name = i < things->n ? f->things.p[i] : f->on.v, .mesh = &made_[i], .mats = &none, .level = i == things->n};
+        }
+        for (int k = 0; k < 3; k++) { one.at.c[k] *= by; for (size_t i = 0; i < one.push.n && !k; i++) one.push.p[i].b = dmul(one.push.p[i].b, sqrt(by)); }
+        for (int k = 0; k < 2; k++) one.wide.v.c[k] *= by;
+        one.floor.v *= by;
+        RPlaceds stood = {0}, rest = {0};
+        RFalls falls = {0};
+        RTexts said = {0};
+        RSpan at = {0};
+        const char *why = "", *fix = "";
+        PUSH(&own, falls, one);
+        if (on_) PUSH(&own, stood, ((RPlaced){.mesh = f->on.v}));
+        if (well_ && !level_let_fall(&own, stood, falls, shop, n, t->threads, &rest, &said, &at, &why, &fix)) { star_fail(s, "%s", why); well_ = false; }
+        for (size_t i = stood.n; i < rest.n && well_; i++) {
+            Lies l = {.at = dmul(rest.p[i].at, 1. / by), .rot = rest.p[i].rot};
+            for (size_t k = 0; k < rest.p[i].mesh.n; k++) l.which = l.which * 10 + (uint32_t)(rest.p[i].mesh.p[k] - '0');
+            PUSH(&own, lies, l);
+        }
+        if (well_) { Bytes b = {0}; SHELF_LIST(&own, &b, lies); shelf_put(&t->shelf, "fall", &key, &b); }
+    }
+    for (size_t i = 0; i < lies.n && well_; i++) PUSH(m, *out, ((RPlaced){.mesh = AT(f->things, lies.p[i].which), .at = lies.p[i].at, .rot = lies.p[i].rot}));
+    if (well_ && lies.n < f->n) *note = recipe_words(make_say(m, "%zu of %u fell past it and are left out: say a smaller wide=, or floor=", (size_t)f->n - lies.n, f->n));
+    mem_close(&own);
+    return well_;
+}
 
 static MatsLook look_of(const CallLook *l) {
     return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,
@@ -281,5 +394,5 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .fall = fall, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

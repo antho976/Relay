@@ -42,16 +42,41 @@ static RRealOpt height(Bound *b, Val words, const char *name, RRealOpt or) {
 }
 
 // ---- let go of
+/// A solid, or a list that begins with one.
+static bool are_solids(Star *s, Val v, RShapes *out) {
+    const Val *p = &v; size_t n = 1;
+    if (!held(v, &call_SOLID)) { if ((v.kind != V_LIST && v.kind != V_TUPLE) || !star_items(s, v, &p, &n) || !n || !held(p[0], &call_SOLID)) return false; }
+    for (size_t i = 0; i < n && !BAD; i++) ADD(*out, call_shape(s, p[i], "what is let go of"));
+    return true;
+}
+/// Solids fall while the recipe runs, for what lies loose in one asset: [(which of them, xf), ..].
+static Val rested(Star *s, const RShapes *of, const RShape *on, const RFall *f, const char *fname) {
+    RPlaceds l = {0}; Text note = {0};
+    if (!store(s)->help->fall) return call_later(s, fname);
+    if (!store(s)->help->fall(s, of, on, f, &l, &note)) return WRONG_;
+    if (note.n) ADD(store(s)->recipe.warnings, (RWarning){f->span, note, T("")});
+    Val *o = star_room(s, l.n * sizeof *o);
+    for (size_t i = 0; i < l.n; i++) {
+        int64_t which = 0;
+        for (size_t k = 0; k < l.p[i].mesh.n; k++) which = which * 10 + (l.p[i].mesh.p[k] - '0');
+        o[i] = star_tuple(s, (const Val[]){star_int(which), star_host(s, &call_XF, NEW(Xf, xf_at(l.p[i].at, l.p[i].rot)))}, 2);
+    }
+    return star_list(s, o, l.n);
+}
 static Val falls(Star *s, const Val *a, RFallHow how, const char *fname) {
     static const char *const FALLS[] = {"things", "n", "at", "on", "wide", "rot", "tumble", "push", "spin", "floor", "mass", "made_of", "seed", "kind"};
     BOUND(b);
     if (!star_bind(s, &b, fname, FALLS, COUNT(FALLS), how != FALL_HOW_SETTLE, a[0], a[1])) return WRONG_;
-    RFall f = {.how = how}; const Val *p; size_t n;
+    RFall f = {.how = how}; const Val *p; size_t n; RShapes solids = {0}; const RShape *on = NULL;
     // What put() placed stands already where it stands: these would be taken and do nothing.
     static const char *const PLACED[] = {"n", "at", "on", "wide", "rot", "tumble", "spin", "kind"};
     if (how == FALL_HOW_SETTLE) for (size_t i = 0; i < COUNT(PLACED); i++)
         if (has(&b, PLACED[i])) STOP("%s() lets go of what put() placed, as it stands: `%s` is for drop(), pile() and scatter(); push={asset: (x, y, z)} knocks one over", fname, PLACED[i]);
-    if (has(&b, "things")) f.things = assets(s, got(&b, "things"), call_say(s, "%s() `things`", fname));
+    if (has(&b, "things") && are_solids(s, got(&b, "things"), &solids)) {
+        if (how == FALL_HOW_SETTLE) STOP("%s() lets go of what put() placed; solids go to physics.drop(), pile() or scatter(), which say where each came to rest", fname);
+        if (has(&b, "kind")) STOP("%s() places no solids, it says where they lie: `kind` is for assets", fname);
+        for (size_t i = 0; i < solids.n; i++) ADD(f.things, recipe_words(call_say(s, "%i", (int)i)));
+    } else if (has(&b, "things")) f.things = assets(s, got(&b, "things"), call_say(s, "%s() `things`", fname));
     Val push = got(&b, "push");
     if (push.kind == V_DICT && star_items(s, push, &p, &n)) {
         for (size_t i = 0; i < n && !BAD; i++) {
@@ -73,17 +98,20 @@ static Val falls(Star *s, const Val *a, RFallHow how, const char *fname) {
         if (w.c[0] < 0. || w.c[1] < 0.) star_fail(s, "%s() `wide` is how far they spread, in metres", fname);
         f.wide = (RD2Opt){true, w};
     }
-    if (has(&b, "on")) f.on = (RTextOpt){true, call_named(s, got(&b, "on"), call_say(s, "%s() `on`", fname))};
+    if (solids.n && has(&b, "on")) { on = NEW(RShape, call_shape(s, got(&b, "on"), call_say(s, "%s() `on`, what solids fall on or into,", fname))); f.on = (RTextOpt){true, T("on")}; }
+    else if (has(&b, "on")) f.on = (RTextOpt){true, call_named(s, got(&b, "on"), call_say(s, "%s() `on`", fname))};
     f.rot = maybe3(&b, "rot");
     f.made = made(&b);
     f.at = spot3(&b, "at", NOWHERE);
     f.tumble = flag(&b, "tumble", how == FALL_HOW_PILE && !f.rot.is);
     f.spin = spot3(&b, "spin", NOWHERE);
-    f.floor = height(&b, a[1], "floor", (RRealOpt){true, 0.});
+    // Solids that miss what they fall into are left out, and do not lie beside it.
+    f.floor = height(&b, a[1], "floor", (RRealOpt){!on, 0.});
     f.seed = count(&b, "seed", 1, 0);
     f.kind = text(&b, "kind", "Static");
     f.span = here(s);
     if (BAD) return WRONG_;
+    if (solids.n) return rested(s, &solids, on, &f, fname);
     ADD(store(s)->recipe.falls, f);
     return star_none();
 }

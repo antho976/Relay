@@ -117,6 +117,7 @@ typedef struct { const char *fname; const char *const *names; size_t n; Val v[12
 #define BOUND(b) Bound b __attribute__((cleanup(star_unbind))); b.n = 0
 void star_unbind(Bound *b);
 bool star_has(const Bound *b, const char *name);                             // whether the call has such an option at all; no look at it
+bool star_said(Bound *b, const char *name, Val *out);                      // for an option that None says something to: whether it was given, None too
 /// The first option that had no say, and where it stands in the text (or its call, where it is not written out). False: there is none.
 bool star_unread(const Star *s, const char **call, const char **option, uint32_t *at);
 #define STAR_STOPPED "an option with no say"                         // the mistake that such a recipe is stopped with

@@ -345,6 +345,24 @@ Tris mesh_polygon(Mem *mem, D2s at, Ids holes) {
     return c.out;
 }
 
+bool loops_cross(const D2s *of, size_t n, D2 *at) {
+    for (size_t l = 0; l < n; l++) for (size_t i = 0; i < of[l].n; i++) {
+        const D2 a = AT(of[l], i), b = AT(of[l], (i + 1) % of[l].n);
+        const double u = b.c[0] - a.c[0], v = b.c[1] - a.c[1], run = hypot(u, v);
+        for (size_t k = l; k < n; k++) for (size_t j = k == l ? i + 1 : 0; j < of[k].n; j++) {
+            const D2 c = AT(of[k], j), d = AT(of[k], (j + 1) % of[k].n);
+            if (least(c.c[0], d.c[0]) >= most(a.c[0], b.c[0]) || most(c.c[0], d.c[0]) <= least(a.c[0], b.c[0])) continue;
+            if (least(c.c[1], d.c[1]) >= most(a.c[1], b.c[1]) || most(c.c[1], d.c[1]) <= least(a.c[1], b.c[1])) continue;
+            const double x = d.c[0] - c.c[0], y = d.c[1] - c.c[1], far = hypot(x, y), turn = u * y - v * x, less = 1e-9 * (run + far);
+            if (fabs(turn) <= 1e-12 * run * far) continue;
+            const double t = ((c.c[0] - a.c[0]) * y - (c.c[1] - a.c[1]) * x) / turn, s = ((c.c[0] - a.c[0]) * v - (c.c[1] - a.c[1]) * u) / turn;
+            if (t * run <= less || (1. - t) * run <= less || s * far <= less || (1. - s) * far <= less) continue;
+            *at = (D2){{a.c[0] + u * t, a.c[1] + v * t}};
+            return true;
+        }
+    }
+    return false;
+}
 double loop_area2(D2s at) {
     double sum = -0.;
     for (size_t i = 0; i < at.n; i++) { D2 a = at.p[i], b = at.p[i + 1 < at.n ? i + 1 : 0]; sum += a.c[0] * b.c[1] - b.c[0] * a.c[1]; }

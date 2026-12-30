@@ -37,7 +37,7 @@ typedef enum { WARP_BEND, WARP_TWIST, WARP_TAPER } WarpHow;
 
 /// A box `size` long, centred on its origin, its edges rounded by `bev` in `seg` steps.
 typedef struct { D3 size; double bev; uint32_t seg; } ShapeBox;
-/// A flat outline in xy with holes, `t` thick from z = 0 up, its rims rounded by `bev`.
+/// A flat outline in xy with holes, `t` thick from z = 0 up, its rims rounded by `bev`, or by what fits its thinnest wall.
 typedef struct { D2s outer; Flats holes; double t, bev; uint32_t seg; } ShapeSheet;
 /// An (r, z) outline turned round z in `seg` steps. `rim`: which of its bands are worn.
 typedef struct { D2s prof; uint32_t seg; Ids rim; bool inside; } ShapeLathe;

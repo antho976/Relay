@@ -388,12 +388,15 @@ Val call_on_bounds(CALL_ARGS) {
 }
 Val call_on_on(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "on", 1, "at", "way");
-    D3 from = vec3(s, got(&b, "at"), "on() `at`"), way = three(&b, "way", d3(0., 0., -1.)); RShape o = me(self); Xf at;
+    OPTIONS(b, "on", 1, "at", "way", "miss");
+    D3 from = vec3(s, got(&b, "at"), "on() `at`"), way = three(&b, "way", d3(0., 0., -1.)); Xf at; Val miss; bool missed = false;
+    const bool may = star_said(&b, "miss", &miss);
     if (!BAD && !(dlen(way) > 1e-12)) star_fail(s, "on() `way` is the direction to look in, such as (0, 1, 0), not (0, 0, 0)");
     if (BAD) return WRONG_;
     if (!store(s)->help->on) return call_later(s, "solid.on");
-    return store(s)->help->on(s, &o, from, way, &at) ? star_host(s, &call_XF, NEW(Xf, at)) : WRONG_;
+    // The solid itself and no copy of it: asked again, it is known by where it lies.
+    if (!store(s)->help->on(s, self.host->of, from, way, may ? &missed : NULL, &at)) return WRONG_;
+    return missed ? miss : star_host(s, &call_XF, NEW(Xf, at));
 }
 
 // ---- solid.*
@@ -754,6 +757,25 @@ CALL(do_even) {
     D3s l = line_even(mem(s), &p, n, closed);
     return told(s, &l);
 }
+/// Where things stand that follow a line: for what `along` cannot do, as copies that differ, or one thing at the end of another.
+CALL(do_frames) {
+    UNUSED_;
+    OPTIONS(b, "path.frames", 1, "pts", "n", "every", "up", "closed");
+    D3s p = path_of(&b, "pts"); bool closed = flag(&b, "closed", false); RRealOpt every = call_maybe(&b, "every"); RD3Opt up = up_of(&b);
+    size_t n = every.is ? 0 : count(&b, "n", (uint32_t)within((double)p.n, 1., 100000.), 1);
+    if (BAD) return WRONG_;
+    if (every.is) n = place(within(round(line_length(&p, closed) / every.v), 1., 100000.)) + (closed ? 0 : 1);
+    if (n > 100000) STOP("path.frames() would make %i places; 100000 are the most", (int64_t)n);
+    const LineFrames f = stations(s, &p, n, closed, &up);
+    Val *o = star_room(s, f.n * sizeof *o);
+    for (size_t i = 0; i < f.n; i++) {
+        const D3 x = f.p[i].t, y = dmul(f.p[i].x, -1.), z = f.p[i].y;
+        Xf m;
+        for (int r = 0; r < 3; r++) { m.m[r][0] = x.c[r]; m.m[r][1] = y.c[r]; m.m[r][2] = z.c[r]; m.m[r][3] = f.p[i].at.c[r]; }
+        o[i] = star_host(s, &call_XF, NEW(Xf, m));
+    }
+    return star_list(s, o, f.n);
+}
 CALL(do_round) {
     UNUSED_;
     OPTIONS(b, "path.round", 2, "pts", "r");
@@ -787,5 +809,5 @@ CALL(do_outlines) {
 const Native call_MODELS[] = {TAKES("sweep", do_sweep), TAKES("rope", do_rope), TAKES("braid", do_braid), TAKES("chain", do_chain), TAKES("spring", do_spring), TAKES("thread", do_thread), TAKES("bolt", do_bolt), TAKES("nut", do_nut),
     TAKES("rivet", do_rivet), TAKES("gear", do_gear), TAKES("grille", do_grille), TAKES("text", do_text), TAKES("svg", do_svg), TAKES("scatter", do_strewn), TAKES("blend", do_melted)};
 const size_t call_N_MODELS = COUNT(call_MODELS);
-const Native call_PATHS[] = {TAKES("spline", do_spline), TAKES("arc", do_arc), TAKES("circle", do_circle), TAKES("helix", do_helix), TAKES("hang", do_hang), TAKES("even", do_even), TAKES("round", do_round), TAKES("length", do_length), TAKES("svg", do_outlines)};
+const Native call_PATHS[] = {TAKES("spline", do_spline), TAKES("arc", do_arc), TAKES("circle", do_circle), TAKES("helix", do_helix), TAKES("hang", do_hang), TAKES("even", do_even), TAKES("frames", do_frames), TAKES("round", do_round), TAKES("length", do_length), TAKES("svg", do_outlines)};
 const size_t call_N_PATHS = COUNT(call_PATHS);

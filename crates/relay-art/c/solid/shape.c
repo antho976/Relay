@@ -134,19 +134,52 @@ static D2s unfolded(Mem *mem, D2s lp, double d) {
 }
 static void turn_back(D2s l) { for (size_t i = 0; i < l.n / 2; i++) { D2 t = AT(l, i); AT(l, i) = AT(l, l.n - 1 - i); AT(l, l.n - 1 - i) = t; } }
 
+static bool holds(D2s l, D2 p) {
+    bool in = false;
+    for (size_t i = 0; i < l.n; i++) {
+        const D2 a = AT(l, i), b = AT(l, (i + 1) % l.n);
+        if ((a.c[1] > p.c[1]) != (b.c[1] > p.c[1]) && p.c[0] < a.c[0] + (b.c[0] - a.c[0]) * (p.c[1] - a.c[1]) / (b.c[1] - a.c[1])) in = !in;
+    }
+    return in;
+}
+/// The round of a sheet's rim, made smaller where its walls are too thin for it: the edges of the flat face would pass each other, and the
+/// face not close. As it is for a sheet with no holes, one that crosses already, and one with so many points that looking would cost more.
+static double rim_fits(const Flats *given, double bev) {
+    enum { MANY = 2048, TRIES = 12 };
+    Mem own;
+    D2 at;
+    size_t points = 0;
+    for (size_t l = 0; l < given->n; l++) points += given->p[l].n;
+    if (given->n < 2 || bev <= 0. || points > MANY || loops_cross(given->p, given->n, &at)) return bev;
+    mem_open(&own);
+    for (int k = 0; k < TRIES; k++, bev *= 0.7) {
+        Flats in = {0};
+        for (size_t l = 0; l < given->n; l++) PUSH(&own, in, moved_left(&own, unfolded(&own, AT(*given, l), bev), bev));
+        bool good = !loops_cross(in.p, in.n, &at);
+        for (size_t h = 1; h < in.n && good; h++) {
+            good = holds(AT(in, 0), AT(AT(in, h), 0));
+            for (size_t o = 1; o < in.n && good; o++) good = o == h || !holds(AT(in, o), AT(AT(in, h), 0));
+        }
+        if (good) break;
+    }
+    mem_close(&own);
+    return bev;
+}
+
 static void a_sheet(Builder *b, const ShapeSheet *s) {
     Mem *mem = b->mem;
     Flats loops = {0};
-    double t = s->t, bev = most(least(s->bev, t * 0.49), 0.);
     D2s first = cleaned(mem, s->outer);
     if (loop_area2(first) < 0.) turn_back(first);
-    PUSH(mem, loops, unfolded(mem, first, bev));
+    PUSH(mem, loops, first);
     for (size_t h = 0; h < s->holes.n; h++) {
         D2s l = cleaned(mem, AT(s->holes, h));
         if (l.n < 3) continue;
         if (loop_area2(l) > 0.) turn_back(l);
-        PUSH(mem, loops, unfolded(mem, l, bev));
+        PUSH(mem, loops, l);
     }
+    const double t = s->t, bev = rim_fits(&loops, most(least(s->bev, t * 0.49), 0.));
+    for (size_t l = 0; l < loops.n; l++) AT(loops, l) = unfolded(mem, AT(loops, l), bev);
     // The rim cut across: how far in, and how high, from the bottom face's edge round to the top's.
     D2s prof = {0};
     if (bev > 0.) {

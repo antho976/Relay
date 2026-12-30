@@ -50,7 +50,7 @@ typedef struct {
     bool (*svg)(Star *s, Text d, RRealOpt size, RD2sList *out);     // `svg`
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
-    bool (*on)(Star *s, const RShape *of, D3 from, D3 way, Xf *out);        // where a ray meets it: z out of its skin there, y as far up as it goes
+    bool (*on)(Star *s, const RShape *of, D3 from, D3 way, bool *missed, Xf *out);      // where a ray meets it: z out of its skin there, y as far up as it goes. `missed`: told where nothing lies that way; NULL: that is a mistake
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
     void (*years)(Star *s, const CallLook *look, RLayers *out);     // tex/mats.rs `years`
@@ -77,6 +77,9 @@ typedef struct {
     void (*water)(Star *s, const RWater *told, Text name, bool falls, RSpan span);      // tex/water.rs `settle` of `told`, or of its `plain` where that is NULL
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
     bool (*tops)(Star *s, const RShapes *of, GoodsTops *out);       // goods/tops.h, of all of them together. False: told
+    // Solids let go of now, for what lies loose in one asset, onto `on` (NULL: a floor alone): where each came to rest, `mesh` its place among them written
+    // out. False: told. `note`: what is to be said of it.
+    bool (*fall)(Star *s, const RShapes *things, const RShape *on, const RFall *f, RPlaceds *out, Text *note);
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
     Text look;                                                      // `look(..)` written out, as [look] of the worktree's art.toml has it (look/guise.h); none: there is no such
     unsigned threads;                                               // that a call may share its work over; 0: one
@@ -90,7 +93,7 @@ double call_eye_ahead(const RPlaceEye *e);
 D2 call_eye_across(const RPlaceEye *e, double x, double far);
 
 /// What a recipe has said by the time its last line ran.
-typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked
+typedef struct { Mem *m; Text file; RRecipe recipe; RStuffs stuffs; const CallHelp *help; Star *run; const struct HeadLore *lore; RTexts marks; struct CallWeighed *weighed; size_t n_weighed, room_weighed; struct StarBook *goods; struct MakeRays *rays; } CallStore;      // lore: what every head is made of, once tex.body(); marks: names clay was marked with has asked; rays: solids that on() was asked of (make/help.c)
 /// The run a recipe is of: `r` is that run's own, no copy.
 static inline const CallStore *call_store_of(const RRecipe *r) { return (const CallStore *)((const char *)r - offsetof(CallStore, recipe)); }
 

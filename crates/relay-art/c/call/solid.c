@@ -342,7 +342,7 @@ CALL(do_ball) {
     return STEP(SOLID_MOVED, moved, (RShape){.is = SHAPE_LATHE, .lathe = o}, xf_after(&at, &by));
 }
 CALL(do_sheet) { UNUSED_; OPTIONS(b, "solid.sheet", 3, "outer", "holes", "t", "at", "rot", "bev", "seg", "m"); RShape o = call_sheet(&b); return call_set(s, o, &b); }
-CALL(do_lathe) { UNUSED_; OPTIONS(b, "solid.lathe", 1, "prof", "at", "rot", "seg", "rim", "inside", "m", "sharp"); RShape o = call_lathe(&b); return call_set(s, o, &b); }
+CALL(do_lathe) { UNUSED_; OPTIONS(b, "solid.lathe", 1, "prof", "at", "rot", "seg", "rim", "inside", "m", "sharp", "wall"); RShape o = call_lathe(&b); return call_set(s, o, &b); }
 CALL(do_tube) { UNUSED_; OPTIONS(b, "solid.tube", 2, "pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"); RShape o = call_tube(&b); return call_set(s, o, &b); }
 CALL(do_loft) { UNUSED_; OPTIONS(b, "solid.loft", 1, "loops", "cap", "wear", "at", "rot", "m"); RShape o = call_loft(&b); return call_set(s, o, &b); }
 CALL(do_surface) {
