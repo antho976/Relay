@@ -260,7 +260,8 @@ static Mesh those(Mem *m, const Mesh *t, Flags which) {
 }
 static double area_of(const Scraps *of) { double sum = 0.; for (size_t i = 0; i < of->n; i++) sum += of->p[i].area; return sum; }
 
-Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of, Ids kind, bool *fair, Mesh *out) {
+/// `must`: by kinds whatever thinning it as one would leave.
+static Why shared_out(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of, Ids kind, bool must, bool *fair, Mesh *out) {
     Mem own;
     mem_open(&own);
     *fair = false;
@@ -269,7 +270,7 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
     size_t many = 0;
     const Ids piece = pieces_of(&own, &t, &many);
     // One piece, or no way to tell of what each is: there is nothing to share out.
-    if (many < MANY || tris >= had || had != faces_of(m)) { mem_close(&own); return thin(of, mem, m, tris, out); }
+    if ((many < MANY && !must) || tris >= had || had != faces_of(m)) { mem_close(&own); return thin(of, mem, m, tris, out); }
     const Mesh all = with_pieces(&own, &t, piece);
     Scraps was = scraps_of(&own, &all, many);
     for (size_t f = 0; f < kind.n && f < had; f++) AT(was, piece.p[f]).kind = kind.p[f];
@@ -278,11 +279,13 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
     const V3 e = sub(hi, lo);
     const float large = mostf(mostf(e.c[0], e.c[1]), mostf(e.c[2], 1e-6f));
     Kins kins = kins_of(&own, &was, large);
-    Mesh whole_;
-    const Why bad = thin(of, mem, &all, tris, &whole_);
-    if (bad) { mem_close(&own); return bad; }
-    const Scraps left = scraps_of(&own, &whole_, many);
-    if (!numbered(&whole_) || !amiss(&kins, &was, &left, large, (double)tris / (double)had)) { without_pieces(&whole_); *out = whole_; mem_close(&own); return NULL; }
+    Mesh whole_ = {0};
+    if (!must) {
+        const Why bad = thin(of, mem, &all, tris, &whole_);
+        if (bad) { mem_close(&own); return bad; }
+        const Scraps left = scraps_of(&own, &whole_, many);
+        if (!numbered(&whole_) || !amiss(&kins, &was, &left, large, (double)tris / (double)had)) { without_pieces(&whole_); *out = whole_; mem_close(&own); return NULL; }
+    }
     *fair = true;
     kins_share(&kins, tris);
     Mesh made = {0};
@@ -354,12 +357,14 @@ Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of
         else mesh_add(&own, &made, &less);
         any = true;
     }
+    if (must && (!any || !faces_of(&made))) { mem_close(&own); return "nothing is left of it"; }
     if (!any || !faces_of(&made)) { without_pieces(&whole_); *out = whole_; *fair = false; mem_close(&own); return NULL; }
     without_pieces(&made);
     *out = mesh_copy(mem, &made);
     mem_close(&own);
     return NULL;
 }
+Why solid_sparser(Mem *mem, const Mesh *m, size_t tris, SolidThin thin, void *of, Ids kind, bool *fair, Mesh *out) { return shared_out(mem, m, tris, thin, of, kind, false, fair, out); }
 Why solid_thin_far(void *of, Mem *mem, const Mesh *m, size_t tris, Mesh *out) { (void)of; return solid_fewer_far(mem, m, tris, out); }
 
 // ---- what is gone
@@ -418,6 +423,34 @@ SolidGones solid_gone(Mem *m, const Mesh *was, const Mesh *is, Ids kind, unsigne
     }
     mem_close(&own);
     return o;
+}
+
+/// The most that is gone of any kind, where half of one or more is; and whether that is so much that nobody would take it for the same thing.
+static double worst_gone(const Mesh *was, const Mesh *is, Ids kind, unsigned threads, bool *broken) {
+    Mem own;
+    mem_open(&own);
+    double worst = 0.;
+    *broken = false;
+    const SolidGones g = solid_gone(&own, was, is, kind, threads);
+    for (size_t i = 0; i < g.n; i++) {
+        if (g.p[i].share >= SOLID_LOST) worst = most(worst, g.p[i].share);
+        *broken |= solid_broken(&g.p[i]);
+    }
+    mem_close(&own);
+    return worst;
+}
+bool solid_sound(Mem *mem, const Mesh *m, size_t tris, size_t most_, SolidThin thin, void *of, Ids kind, unsigned threads, Mesh *io) {
+    bool broken;
+    double gone = worst_gone(m, io, kind, threads, &broken);
+    // First as many as were meant, by kinds; then half as many more each time.
+    for (size_t n = tris; gone > 0. && n <= most_; n += n / 2 + 1) {
+        Mesh one;
+        bool fair, bad;
+        if (shared_out(mem, m, n, thin, of, kind, true, &fair, &one)) continue;
+        const double now = worst_gone(m, &one, kind, threads, &bad);
+        if (now < gone) { gone = now; broken = bad; *io = one; }
+    }
+    return !broken;
 }
 
 /// Places all over a skin, each for the same `much` of it.

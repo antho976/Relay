@@ -81,6 +81,7 @@ static Guised by_itself(Mem *m, const Guised *was) {
     for (size_t i = 0; i < was->worn.n; i++) PUSH(m, o.worn, was->worn.p[i]);
     return o;
 }
+static Why thin_plain(void *of, Mem *m, const Mesh *mesh, size_t tris, Mesh *out) { (void)of; return solid_fewer(m, mesh, tris, 0.f, out); }
 Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mesh, const Words *mats, const Maps *painted, const RStuffs *worn, unsigned threads, MakeLooked *out) {
     const GuiseHelp help = {&make_stuffs, guise_tint};
     const GuiseIs is = guise_is(a->look);
@@ -107,6 +108,7 @@ Why make_guised(Mem *m, const RAssetRecipe *a, const char *name, const Mesh *mes
             const size_t many = (size_t)((float)faces_of(&o.mesh) * SPOT(share_, i));
             Mesh less;
             if (solid_fewer(m, &o.mesh, many > 4 ? many : 4, 0.f, &less)) break;
+            if (!solid_sound(m, &o.mesh, many > 4 ? many : 4, last * 4 / 5, thin_plain, NULL, make_kinds(m, a, &o.mesh), threads, &less)) continue;
             far.mesh = less;
         }
         if (last * 4 < faces_of(&far.mesh) * 5) continue;

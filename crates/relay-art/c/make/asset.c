@@ -414,6 +414,8 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             const Ids kind = make_kinds(w->m, w->a, &f->mesh);
             Why why = solid_sparser(&step, &f->mesh, n > 4 ? n : 4, solid_thin_far, NULL, kind, &fair, &mesh);
             if (why) { why = make_say(w->m, "%s", why); mem_close(&step); return why; }
+            // Its number is the tool's own: one that cannot be had without breaking it is none.
+            if (is_auto && !solid_sound(&step, &f->mesh, n > 4 ? n : 4, last * 4 / 5, solid_thin_far, NULL, kind, w->threads, &mesh)) { mem_close(&step); continue; }
         }
         if (painted && !moved) untinted(&step, &mesh);
         // One that saves next to nothing is one more file to load.
