@@ -10,7 +10,7 @@ static bool place_of(const Tree *v, V3 *out) {
 const char *door_bones(Door *d) {
     Mem *m = d->m;
     const Mesh *of = &d->in.p[0].mesh;
-    const Tree *at = jot_get(d->req, "at"), *many = jot_get(d->req, "bones"), *hard = jot_get(d->req, "hard"), *root = jot_get(d->req, "root");
+    const Tree *at = jot_get(d->req, "at"), *many = jot_get(d->req, "bones"), *hard = jot_get(d->req, "hard"), *root = jot_get(d->req, "base");
     BonesAsk ask = {.only = jot_yes(jot_get(d->req, "only")), .parts = jot_yes(hard), .floor = true};
     for (size_t i = 0; at->kind == JSON_OBJECT && i < at->n; i++) {
         BonesSaid s = {.name = jot_word_of(m, at->p[i].key)};
@@ -18,15 +18,15 @@ const char *door_bones(Door *d) {
         V3 p;
         if (place_of(is, &p)) PUSH(m, s.at, p);
         else for (size_t k = 0; is->kind == JSON_LIST && k < is->n; k++) { if (!place_of(jot_at(is, k), &p)) { s.at.n = 0; break; } PUSH(m, s.at, p); }
-        if (!s.at.n) return jot_fmt(m, "bones(at=): %s is a place (x, y, z), or a limb from joint to joint to its tip, [(x, y, z), ..]", s.name);
+        if (!s.at.n) return jot_fmt(m, "rig(at=): %s is a place (x, y, z), or a limb from joint to joint to its tip, [(x, y, z), ..]", s.name);
         PUSH(m, ask.said, s);
     }
     double x;
-    if (jot_f64(many, &x)) { if (!(x >= 1. && x <= 64.)) return "bones(bones=) is how many in each limb, 1 to 64"; ask.each = (uint32_t)x; }
-    for (size_t i = 0; many->kind == JSON_OBJECT && i < many->n; i++) { if (!jot_f64(many->p[i].is, &x) || !(x >= 1. && x <= 64.)) return "bones(bones=) is how many in each limb, 1 to 64"; PUSH(m, ask.many, ((BonesMany){jot_word_of(m, many->p[i].key), (uint32_t)x})); }
+    if (jot_f64(many, &x)) { if (!(x >= 1. && x <= 64.)) return "rig(bones=) is how many in each limb, 1 to 64"; ask.each = (uint32_t)x; }
+    for (size_t i = 0; many->kind == JSON_OBJECT && i < many->n; i++) { if (!jot_f64(many->p[i].is, &x) || !(x >= 1. && x <= 64.)) return "rig(bones=) is how many in each limb, 1 to 64"; PUSH(m, ask.many, ((BonesMany){jot_word_of(m, many->p[i].key), (uint32_t)x})); }
     const DoorNames drop = door_names(d, "drop"), stiff_of = door_names(d, "hard"), mats = door_names(d, "mats");
     for (size_t i = 0; i < drop.n; i++) PUSH(m, ask.drop, drop.p[i]);
-    if (!jot_none(root)) { if (!place_of(root, &ask.root)) return "bones(root=) is a place, (x, y, z)"; ask.has_root = true; }
+    if (!jot_none(root)) { if (!place_of(root, &ask.root)) return "rig(root=) is a place, (x, y, z)"; ask.has_root = true; }
     // What stays whole is told by its material.
     Flags stiff = {0};
     if (stiff_of.n) {
@@ -36,13 +36,13 @@ const char *door_bones(Door *d) {
         for (size_t i = 0; i < stiff_of.n; i++) {
             size_t k = 0;
             while (k < mats.n && strcmp(mats.p[k], stiff_of.p[i])) k++;
-            if (k == mats.n) { const char *has = ""; for (k = 0; k < mats.n; k++) has = jot_fmt(m, "%s%s%s", has, k ? ", " : "", mats.p[k]); return jot_fmt(m, "bones(hard=): nothing is of %s; there is %s", stiff_of.p[i], *has ? has : "no material said"); }
+            if (k == mats.n) { const char *has = ""; for (k = 0; k < mats.n; k++) has = jot_fmt(m, "%s%s%s", has, k ? ", " : "", mats.p[k]); return jot_fmt(m, "rig(hard=): nothing is of %s; there is %s", stiff_of.p[i], *has ? has : "no material said"); }
             for (size_t f = 0; f < stiff.n; f++) if ((l ? AT(l->data.u32, f) : 0) == k) stiff.p[f] = 1;
         }
     }
     BonesFound b;
     const char *why = NULL;
-    if (!bones_find(m, of, &ask, d->threads, &b, &why)) return jot_fmt(m, "bones(): %s", why ? why : "none are found");
+    if (!bones_find(m, of, &ask, d->threads, &b, &why)) return jot_fmt(m, "rig(): %s", why ? why : "none are found");
     const Hangs h = bones_hold(m, &b, of, stiff, d->threads);
     const size_t n = b.joints.n;
     Pose rest = {0}, all = {0};

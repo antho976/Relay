@@ -22,6 +22,7 @@ typedef struct {
     unsigned threads;
     DoorIns in;
     ImportArrays out;
+    Bytes glb;                              // what has pictures or a stuff of its own is answered as a file
     Tree *say;                              // the answer
     const char *fix;                        // what to do instead, where the part that refused says so
     bool (*go_on)(void *of); void *of;      // false: nobody waits any more

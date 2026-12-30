@@ -96,6 +96,21 @@ static const char *mesh_in(Door *d, DoorIn *o) {
     } else if (why) return why;
     return NULL;
 }
+/// A closed one that is seen from within: taken for a hole in the world, it takes away where it should add.
+static const char *inward(Door *d) {
+    for (size_t i = 0; i < d->in.n; i++) {
+        const Mesh *of = &d->in.p[i].mesh;
+        double volume = 0.;
+        for (size_t t = 0; t < faces_of(of); t++) { const V3 a = AT(of->at, AT(of->corners, t * 3)), b = AT(of->at, AT(of->corners, t * 3 + 1)), c = AT(of->at, AT(of->corners, t * 3 + 2)); volume += (double)dot(a, cross(b, c)); }
+        if (volume >= 0.) continue;
+        const Mesh w = mesh_weld(d->m, of, 1e-6f, d->threads);
+        const Report r = mesh_report(&w, d->threads);
+        if (!r.closed || r.volume >= 0.) continue;
+        d->fix = "f = f[:, ::-1] turns it, and uv and n by corner go with it: uv[:, ::-1], n[:, ::-1]";
+        return jot_fmt(d->m, "m%zu is inside out: seen from outside its triangles run clockwise, and they are to run anticlockwise", i);
+    }
+    return NULL;
+}
 const char *door_read(Door *d, const char *file, const void *bytes, size_t n, bool mesh) {
     static const char *const NEED[] = {"v", "f", "uv", "n", "mat", "c"};
     DoorIn o = {.file = file};
@@ -204,10 +219,10 @@ Tree *duty_do_door(Duty *a) {
     }
     if (!pixels) {
         if ((int)d.in.n < JOBS[at].least_ || (JOBS[at].meshes >= 0 && (int)d.in.n > JOBS[at].meshes)) return WRONG(a, "%s takes %s in `of`, not %zu", job, JOBS[at].meshes == 2 ? "one mesh, or two" : "one mesh", d.in.n);
-        if ((why = JOBS[at].by(&d))) return failed(a, &d, why);
+        if ((why = inward(&d)) || (why = JOBS[at].by(&d))) return failed(a, &d, why);
     }
-    const Bytes b = import_npz_of(m, d.out.p, d.out.n);
-    const char *out = jot_fmt(m, FOLDER "/out%s.npz", service_unlike(m));
+    const Bytes b = d.glb.n ? d.glb : import_npz_of(m, d.out.p, d.out.n);
+    const char *out = jot_fmt(m, FOLDER "/out%s.%s", service_unlike(m), d.glb.n ? "glb" : "npz");
     if (!(path = service_inside(m, a->root, jot_t(FOLDER), &a->wrong))) return NULL;
     if ((why = service_folder(m, path)) || (why = handed(m, jot_fmt(m, "%s/%s", path, strrchr(out, '/') + 1), &b))) return WRONG(a, "%s: %s", out, why);
     jot_set(m, d.say, "out", jot_words(m, jot_t(out)));

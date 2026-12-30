@@ -139,7 +139,7 @@ const char *door_bake(Door *d) {
     const size_t margin = (size_t)within(door_real(d, "margin", most(2., (double)side / 128.)), 0., (double)side), px = (size_t)side * side;
     Ids faces = bake_raster(m, &l, side, 2, d->threads, &l.said.overlaps);
     const Ids from = paint_spread(m, faces, side, margin, d->threads);
-    if (!mesh_layer(low, "normal")) (void)mesh_give(m, low, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, low, 180., d->threads)});
+    if (!mesh_layer(low, "normal")) (void)mesh_give(m, low, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, low, 50., d->threads)});
     const Model model = bake_model(m, low, &l, bake_tangents(m, low, l.uv));
     Unders hits = {0};
     High *h = NULL;

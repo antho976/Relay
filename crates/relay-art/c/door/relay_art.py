@@ -14,14 +14,14 @@ import numpy as np
 
 PROGRAM = ""
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "npz", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
-    """What cannot be done, and why; .fix is what to do instead, where that is known."""
+    """What cannot be done; .why, and .fix, what to do instead, where that is known."""
     def __init__(self, why, fix=None):
-        super().__init__(f"{why}. {fix[0].upper()}{fix[1:]}" if fix else why)
-        self.fix = fix
+        super().__init__(f"{why}. Fix: {fix}" if fix else why)
+        self.why, self.fix = why, fix
 
 
 # ---- the program
@@ -93,7 +93,7 @@ def _plain(x):
 _many = 0
 
 
-def _path(end):
+def _path(end, before=""):
     """A name of a file that is there for one call."""
     global _many
     d = os.path.join(root or ".", _FOLDER)
@@ -106,7 +106,7 @@ def _path(end):
             except OSError:
                 pass
     _many += 1
-    return f"{_FOLDER}/{'SM_' if end == '.glb' else ''}in{os.getpid()}-{threading.get_ident() % 10**6}-{_many}{end}"
+    return f"{_FOLDER}/{before}in{os.getpid()}-{threading.get_ident() % 10**6}-{_many}{end}"
 
 
 def _real(rel):
@@ -129,11 +129,20 @@ def _job(do, files, **options):
             names.append(_path(".npz"))
             os.makedirs(os.path.dirname(_real(names[-1])), exist_ok=True)
             np.savez(_real(names[-1]), **a)
-        a = ask("door", do=do, of=names, **{k: v for k, v in options.items() if v is not None})
+        try:
+            a = ask("door", do=do, of=names, **{k: v for k, v in options.items() if v is not None})
+        except Wrong as e:
+            why = e.why
+            for i in reversed(range(len(files))):
+                why = why.replace(f"m{i} ", "the mesh " if len(files) == 1 else "the mesh itself " if i == 0 else f"mesh {i + 1} of the call ")
+            raise Wrong(why, e.fix) from None
         if "out" in a:
             names.append(a["out"])
-            with np.load(_real(a["out"])) as z:
-                a["arrays"] = {k: z[k] for k in z.files}
+            if a["out"].endswith(".glb"):
+                a["mesh"] = read(a["out"])
+            else:
+                with np.load(_real(a["out"])) as z:
+                    a["arrays"] = {k: z[k] for k in z.files}
         return a
     finally:
         _gone(names)
@@ -199,7 +208,12 @@ def _words(x):
         o = [w for v in x for w in (*_words(v), ", ")]
         return ["[", *o, "]"] if isinstance(x, list) else ["(", *o, ")"]
     if callable(x):
-        raise Wrong("a function of yours cannot be handed over: give the points or numbers it makes")
+        # One of a share of the way, such as how thick a tube is, goes over as its numbers at 129 places.
+        try:
+            at = [float(x(i / 128)) for i in range(129)]
+        except Exception as e:
+            raise Wrong(f"a function of yours goes over only where it makes a number of one, 0 to 1 ({e})", "give the points or numbers it makes, or its words: ra.said(\"lambda u, v: (u, v, 0)\")") from None
+        return ["(lambda t: (lambda x, n: n[int(x)] + (n[min(int(x) + 1, 128)] - n[int(x)]) * (x - int(x)))(max(0, min(t, 1)) * 128, ", *_words(at), "))"]
     raise Wrong(f"a {type(x).__name__} cannot be handed over: numbers, words, lists, arrays, meshes, ra.tex")
 
 
@@ -224,19 +238,17 @@ def _make(parts, mat, keep, whole):
     try:
         for name, p in named.items():
             np.savez(_real(name), **p.arrays)
-        try:
-            a = _job("make", [m._arrays() for m in held], say=text if whole else f"a.add({text}, {json.dumps(mat or 'Body')})", whence=bool(keep and held))
-        except Wrong as e:
-            why, fix = str(e.args[0]), e.fix
-            for i, m in reversed(list(enumerate(held))):
-                why = why.replace(f"m{i} ", ("the mesh itself " if i == 0 else f"mesh {i + 1} of the call ") if len(held) > 1 else "the mesh ")
-            raise Wrong(why[:-len(fix) - 2] if fix and why.endswith(f". {fix[0].upper()}{fix[1:]}") else why, fix) from None
+        # done() is where strands, leaves and the like get their stuff.
+        end = "" if ".done(" in text else "\na.done(full=True, collide=\"none\", ao=0)"
+        a = _job("make", [m._arrays() for m in held], say=(text if whole else f"a.add({text}, {json.dumps(mat)})" if mat else f"p = {text}\na.add(p, \"Body\") if type(p) == \"solid\" else a.add(p)") + end, whence=bool(keep and held))
     finally:
         _gone(named)
+    if "mesh" in a:
+        return a["mesh"]
     g = a["arrays"]
     o = Mesh(g["v"], g["f"], mat=g["mat"].reshape(-1).astype(np.int64), mats=a.get("mats", ["Body"]), _sure=True)
     flat = parts and isinstance(parts[0], str) and parts[0].startswith("cloth.")
-    if "uv" in g and (flat or whole or (keep and held and all(m.uv is not None for m in held))):
+    if "uv" in g and (flat or whole or (keep and held and (all(m.uv is not None for m in held) or any(np.ndim(x) > 1 for m in held for l in m.looks.values() for x in l.values())))):
         o.uv = g["uv"]
     if keep and held:
         o._from(held, g["from"].reshape(-1), g["pfrom"].reshape(-1), g["pshare"], mat)
@@ -264,6 +276,11 @@ solid, cloth, forge, world = _Space("solid", "solid"), _Space("cloth", "new"), _
 tex, asset = _Space("tex", "words"), _Space("a", "asset")
 
 
+def said(words):
+    """Words of a recipe as they are, where a call wants what Python cannot hand over: scale=ra.said("lambda t: 1 - t")."""
+    return _Said(words)
+
+
 # ---- a mesh
 class Bones:
     """names; up: which bone each hangs on, -1 for none; at: where each stands, in the model; turn: how, as x y z w."""
@@ -289,6 +306,7 @@ class Mesh:
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
         self.mat = np.zeros(len(self.f), np.int64) if isinstance(mat, str) else np.asarray(mat)
         self.bones, self.joints, self.weights = bones, joints, weights
+        self.looks = {}     # what its materials are, as mats of write(): of what brings its own along, such as strands
         self.told = {}      # what was said of the last job that made this
         if not _sure:
             self.right()
@@ -374,6 +392,7 @@ class Mesh:
         if mat is None:
             to = np.concatenate([np.array([names.index(n) for n in m.mats])[m.mat] for m in held])
             self.mat, self.mats = to[faces], names
+        self.looks = {n: x for m in held for n, x in m.looks.items() if n in self.mats}
         base = np.cumsum([0] + [len(m.v) for m in held])
         corners = np.concatenate([m.f + b for m, b in zip(held, base)])[points]
         self.whence = (corners, share)
@@ -406,14 +425,24 @@ class Mesh:
         return np.einsum("nk,nk...->n...", share, x[corners])
 
     def __getattr__(self, name):
-        # Every call a solid has in a recipe is one of a mesh: spec("solids"), spec("modelling"), spec("sculpt").
+        # Every call a solid has in a recipe is one of a mesh, with mat= for the name of what comes of it: spec("solids"), spec("modelling"), spec("sculpt").
         if name.startswith("_") or name == "whence":
             raise AttributeError(name)
 
         def run(*a, **k):
-            return _make([self, "." + name, *_args(a, k)], None, True, False)
+            mat = k.pop("mat", None)
+            return _make([self, "." + name, *_args(a, k)], mat, True, False)
         run.__name__ = name
         return run
+
+    def point_ways(self):
+        """Which way the skin looks at each point, (n, 3), to move points along: m.v += m.point_ways() * heights[:, None]."""
+        a, b, c = (self.v[self.f[:, k]].astype(np.float64) for k in range(3))
+        n, w = np.zeros((len(self.v), 3)), np.cross(b - a, c - a)
+        for k in range(3):
+            for i in range(3):
+                n[:, i] += np.bincount(self.f[:, k], w[:, i], len(n))
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
 
     # ---- jobs of its own
     def unwrap(self, size=1024, margin=None, dense=None):
@@ -434,9 +463,8 @@ class Mesh:
     def bake(self, high=None, size=1024, want=None, cage=None, margin=None, sharp=60):
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
-        face, mat (numbers of high's, -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code."""
-        if self.n is None:
-            self.n = self.normals(180).n
+        face, mat (numbers of high's, -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
+        With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
         files = [self._arrays("n", *(() if high is not None else ("mat", "c")))] + ([high._arrays("n", "mat", "c")] if high is not None else [])
@@ -454,6 +482,16 @@ class Mesh:
             a, b = a + nv, b + nf
         return o
 
+    def painted(self, mats, size=1024, high=None, **options):
+        """A copy with looks, painted by what the program knows of stuffs: {"Oak": ra.tex.like("oak", wear=.4)}, or your own layers of ra.tex; the form of `high` in
+        its pictures. Laid out anew unless uv="keep" .. as texture() of a recipe takes. Its points stay, its uv are new."""
+        line = ["a.add(", self, f", {json.dumps(self.mats[0])}).texture(", *_words(mats), f", size={int(size)}"]
+        for k, v in {**({"high": [(high, self.mats[0])]} if high is not None else {}), **options}.items():
+            line += [f", {k}=", *_words(v)]
+        o = _make([*line, ").done(full=True, collide=\"none\", ao=0)"], None, False, True)
+        o.mats, o.looks = self.mats[:1], {self.mats[0]: x for x in o.looks.values()}
+        return o
+
     def far(self, tris=(.5, .2, .05), sharp=50):
         """Sparser versions for far away, on the same uv: a list, by share or number of triangles."""
         return self._several(_job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp), self.mats)
@@ -464,7 +502,7 @@ class Mesh:
 
     def rig(self, at=None, bones=None, hard=None, drop=None, root=None, only=None):
         """A copy with bones, joints and weights: found from its shape, or where at={"knee_l": (x, y, z), "arm": [(..), (..), (..)]} says. spec("bones")."""
-        r = _job("bones", [self._arrays("mat")], at=_plain(at), bones=_plain(bones), hard=hard, drop=drop, root=_plain(root), only=only, mats=self.mats)
+        r = _job("bones", [self._arrays("mat")], at=_plain(at), bones=_plain(bones), hard=hard, drop=drop, base=_plain(root), only=only, mats=self.mats)
         g = r["arrays"]
         o = self.copy(bones=Bones(r["names"], g["up"], g["at"], g["turn"]), joints=g["j"].astype(np.int64), weights=g["w"])
         o.told = {"notes": r.get("notes", [])}
@@ -501,9 +539,10 @@ class Mesh:
         for n in mats or {}:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
+        mats = {n: {**self.looks.get(n, {}), **(mats or {}).get(n, {})} for n in used}
         a, says, pics = self._arrays("n", "mat"), "", {}
         for i, n in enumerate(self.mats):
-            says += _stuff(n, i, dict((mats or {}).get(n, {})), pics)
+            says += _stuff(n, i, dict(mats.get(n, {})), pics)
         o = {"path": path, "name": os.path.basename(stem), "mats": self.mats, "materials": says or None, "sharp": sharp}
         files = [a, pics]
         if self.bones is not None:
@@ -532,12 +571,12 @@ class Mesh:
         done = [_job("write", [x for x in files if x], **o)["path"]]
         for i, m in enumerate(self.far(far) if far is not None and not isinstance(far[0], Mesh) else far or []):
             # The nearest one's pictures serve them all.
-            plain = "".join(_stuff(n, k, {x: y for x, y in (mats or {}).get(n, {}).items() if np.ndim(y) < 2}, {}) for k, n in enumerate(m.mats))
+            plain = "".join(_stuff(n, k, {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2}, {}) for k, n in enumerate(m.mats))
             done.append(_job("write", [m._arrays("n", "mat")], path=f"{stem}_LOD{i + 1}.glb", name=o["name"], mats=m.mats, materials=plain or None, sharp=sharp)["path"])
         return done
 
     def _filed(self, use, mats):
-        name = _path(".glb")
+        name = _path(".glb", "SM_" if self.bones is None else "SK_")
         try:
             self.write(name, mats)
             return use(name)
@@ -556,10 +595,11 @@ class Mesh:
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
         def one(p):
-            stem = os.path.basename(p)[:-4]
-            return {k: [x.replace(stem, "SM_Mesh") if isinstance(x, str) else x for x in v] if isinstance(v, list) else v for k, v in ask("check", path=p, **options).items()}
-        self.told = self._filed(one, mats)
-        return self.told.get("findings", [])
+            self.told = a = ask("check", path=p, **options)
+            all_ = [(c.get("clip"), x) for c in ({}, *a.get("clips", [])) for x in (a if not c else c).get("findings", [])]
+            lines = [x if isinstance(x, str) else f"{f'{c}: ' if c else ''}{x['check']}: {x['message']}" + (f". Fix: {x['fix']}" if x.get("fix") else "") for c, x in all_]
+            return [x.replace(os.path.basename(p)[:-4], "SM_Mesh") for x in lines]
+        return self._filed(one, mats)
 
     def look(self, view=None, mats=None, **options):
         """A quick look, (h, w, 3) uint8: view "front" "3/4" "below" [turn, tilt] or a list; overlay= near= size= as `view` takes them."""
@@ -620,6 +660,86 @@ def _stuff(name, i, said, pics):
         c = [int(c.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)] if isinstance(c, str) else [round(255 * x) for x in c]
         pics[f"color{i}"] = np.tile(np.uint8(c), (8, 8, 1))
     return "material(%s%s)\n" % (json.dumps(name), "".join(f", {k}={''.join(_words(v))}" for k, v in said.items())) if said else ""
+
+
+_NUMS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+_WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def read(path):
+    """A .glb of this program's as a Mesh at rest, with looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
+    b = open(_real(path), "rb").read()
+    if b[:4] != b"glTF":
+        raise Wrong(f"{path} is no .glb", "ra.solid.file(path) reads .gltf, .fbx, .obj, .ply, .stl and .npz")
+    n = int.from_bytes(b[12:16], "little")
+    j, at = json.loads(b[20:20 + n]), 28 + n
+
+    def part(i):
+        w = j["bufferViews"][i]
+        return b[at + w.get("byteOffset", 0):at + w.get("byteOffset", 0) + w["byteLength"]], w.get("byteStride")
+
+    def numbers(i):
+        a = j["accessors"][i]
+        t, wide, (p, step) = np.dtype(_NUMS[a["componentType"]]), _WIDE[a["type"]], part(a["bufferView"])
+        rows = np.lib.stride_tricks.as_strided(np.frombuffer(p, t, offset=a.get("byteOffset", 0)), (a["count"], wide), (step or t.itemsize * wide, t.itemsize))
+        return rows / np.float32(np.iinfo(t).max) if a.get("normalized") else rows.copy()
+
+    def image(of):
+        p = part(j["images"][j["textures"][of["index"]]["source"]]["bufferView"])[0]
+        name = _path(".png")
+        try:
+            with open(_real(name), "wb") as f:
+                f.write(p)
+            return picture(name)
+        finally:
+            _gone([name])
+    v, f, uv, nn, c, mat, many = [], [], [], [], [], [], 0
+    seen = [x for x in j.get("nodes", []) if "mesh" in x and not x.get("name", "").startswith(("UCX_", "UBX_", "USP_", "UCP_")) and not x.get("name", "").endswith(("-colonly", "-convcolonly"))]
+    for node in seen:
+        for p in j["meshes"][node["mesh"]]["primitives"]:
+            a = p["attributes"]
+            x, k = numbers(a["POSITION"]), numbers(p["indices"]).astype(np.int64).reshape(-1, 3)
+            v.append(np.c_[x[:, 0], -x[:, 2], x[:, 1]])
+            f.append(k + many)
+            many += len(x)
+            mat.append(np.full(len(k), p.get("material", 0)))
+            uv.append(numbers(a["TEXCOORD_0"])[k] if "TEXCOORD_0" in a else None)
+            y = numbers(a["NORMAL"])[k]
+            nn.append(np.stack([y[..., 0], -y[..., 2], y[..., 1]], -1))
+    v, f = np.concatenate(v), np.concatenate(f)
+    v, to = np.unique(v, axis=0, return_inverse=True)       # one point where corners meet
+    o = Mesh(v, to.reshape(-1)[f], n=np.concatenate(nn), mat=np.concatenate(mat), mats=[m.get("name", "Body") for m in j.get("materials", [{}])], _sure=True)
+    if all(x is not None for x in uv):
+        o.uv = np.concatenate(uv) * np.float32([1, -1]) + np.float32([0, 1])
+    o.looks = {}
+    for m in j.get("materials", []):
+        q, e, s = m.get("pbrMetallicRoughness", {}), m.get("extensions", {}), {}
+        said = {"rough": q.get("roughnessFactor", 1.), "metal": q.get("metallicFactor", 1.)} if q else {}
+        if "baseColorTexture" in q:
+            said["color"] = image(q["baseColorTexture"])
+        elif "baseColorFactor" in q:
+            said["color"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in q["baseColorFactor"][:3])
+        if "normalTexture" in m:
+            said["normal"] = image(m["normalTexture"])
+        if "metallicRoughnessTexture" in q:
+            x = image(q["metallicRoughnessTexture"])
+            said.update(rough=x[..., 1], metal=x[..., 2])
+            if "occlusionTexture" in m:
+                said["ao"] = x[..., 0]
+        if "emissiveTexture" in m:
+            said["glow"] = image(m["emissiveTexture"])
+        if m.get("alphaMode") == "MASK":
+            said["cut"] = m.get("alphaCutoff", .5)
+        if m.get("alphaMode") == "BLEND" and q.get("baseColorFactor", [1])[-1] < 1:
+            said["sheer"] = round(1 - q["baseColorFactor"][-1], 4)
+        if m.get("doubleSided"):
+            said["two_sided"] = True
+        o.looks[m.get("name", "Body")] = said
+        for have, of, what in (("KHR_materials_transmission", "transmissionFactor", "glass"), ("KHR_materials_clearcoat", "clearcoatFactor", "coat"), ("KHR_materials_clearcoat", "clearcoatRoughnessFactor", "coat_rough"), ("KHR_materials_ior", "ior", "ior"),
+                               ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
+            if of in e.get(have, {}):
+                said[what] = e[have][of]
+    return o
 
 
 def picture(path):

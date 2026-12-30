@@ -100,7 +100,7 @@ const char *door_make(Door *d) {
     rules.file = "door";
     CallStore said;
     CallWrong w = {0};
-    if (!call_run(m, &rules, text, strlen(text), &t->help, &said, &w)) { if (w.fix.is) d->fix = make_word(m, w.fix.v); return make_word(m, w.message); }
+    if (!call_run(m, &rules, text, strlen(text), &t->help, &said, &w) || !call_settle(&said, &w)) { if (w.fix.is) d->fix = make_word(m, w.fix.v); return make_word(m, w.message); }
     const RRecipe *r = &said.recipe;
     if (r->assets.n != 1 || !r->assets.p[0].parts.n) return "it gives no solid: a call that does, such as solid.box((1, 1, 1)) or cloth.rect(1, 1), or one of an asset's, such as a.bolt((0, 0, 0))";
     const RAssetRecipe *a = &r->assets.p[0];
@@ -122,6 +122,18 @@ const char *door_make(Door *d) {
     needs.by.go_on = d->go_on;
     DoorNames mats = {0};
     Mesh all = {0};
+    if (!why && (a->stuffs.n || a->texture)) {
+        // Strands, eyes, leaves, whatever is painted: it brings its look along, and is made as it is in a game's file, with that in it.
+        RAssetRecipe one = *a;
+        RTexture painted;
+        if (one.texture) { painted = *one.texture; painted.out = TEX_OUT_GLB; one.texture = &painted; }
+        MakeFiles out = {0};
+        why = make_asset(t, m, &one, &needs, &out, &at);
+        make_needs_done(&needs);
+        if (why) return why;
+        for (size_t i = 0; i < out.n; i++) if (!strcmp(out.p[i].name, "SM_Door.glb")) d->glb = out.p[i].b;
+        return d->glb.n ? NULL : "nothing is left of it";
+    }
     LIST(const Mesh *, Made);
     Made made = {0};
     for (size_t i = 0; i < a->parts.n && !why; i++) {
@@ -145,7 +157,7 @@ const char *door_make(Door *d) {
     make_needs_done(&needs);
     if (why) {
         // Which mesh it is, and where: what is told of a body put together says no more than that it is open.
-        if (strstr(why, "closed") || strstr(why, "open edge")) { const char *g = gapes(d); if (g) { d->fix = "close it first: m.mend() closes small holes and puts points on one another together, m.thicken(.002) gives a sheet two sides"; return g; } }
+        if (strstr(why, "closed") || strstr(why, "NotClosed") || strstr(why, "open edge")) { const char *g = gapes(d); if (g) { d->fix = "close it first: m.mend() closes small holes and puts points on one another together, m.thicken(.002) gives a sheet two sides"; return g; } }
         return why;
     }
     all = mesh_triangulate(m, &all);
