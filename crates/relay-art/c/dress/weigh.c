@@ -12,7 +12,7 @@ static const float HOLE[3] = {0.12f, 0.05f, 0.13f};
 // So far from its armhole a sleeve has nothing of the side in it, nor the side of the sleeve; so far down its own leg the cloth at a fork goes by the other too.
 #define APART 0.14f
 #define FORK 0.26f
-#define SNUG 0.09f                                           // the same of cloth drawn tight on both legs
+#define SNUG 0.12f                                           // the same of a suit in one piece, drawn tight on both legs
 enum { TURNS = 16, POSES = 256 };                            // how often at most a garment's weights are tried in the poses a body takes; and room for those
 #define TORN 0.015f                                          // a thread drawn out by more than this in a pose, metres on a grown body, is a tear
 #define THREAD 0.014f                                        // how long a thread is, metres on a grown body, that all of these numbers of turns and rings go by
@@ -213,7 +213,7 @@ static Ats cuffed(Mem *m, Words names) {
 static SharesList at_fork(Mem *m, const DressSewn *sewn, const Figure *f, Words names, const IdsList *near, SharesList own, Ids rim, Floats *forked, unsigned threads) {
     size_t n = sewn->at.n;
     V3s pts = sewn->at;
-    float reach = (sewn->close ? SNUG : FORK) * dress_size(m, f);
+    float reach = (sewn->close && sewn->legs ? SNUG : FORK) * dress_size(m, f);
     Pose hips = rig_stands(m, f);
     // The inside of a wide leg may lie nearer the other: it goes with its own all the same.
     Mirrors mirror = {0};
