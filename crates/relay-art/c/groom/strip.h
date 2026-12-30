@@ -157,17 +157,18 @@ GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32
 /// Light goes from hair to hair less between strips than between hairs, least where they are short: so much lighter they are as light as those from the same place.
 static inline float strip_bright(float long_) { return 1.04f + 0.14f * (1.f - ease((long_ - 0.004f) / 0.014f)); }
 // ---- nap.c: what lies under the strips of a coat of a maker's own numbers
-/// Three corners a triangle, one after another. uv: on its own picture, from 0 to 1; root: the strand each corner goes with; thin: of each triangle, whether it
-/// wears the picture with skin between its hairs; wears: which of its pictures.
-typedef struct { V3s at, up, side, tone; V2s uv; Ids root; Flags thin; Ids wears; } GroomNap;
+typedef enum { NAP_DENSE, NAP_THIN, NAP_EDGE, NAP_KINDS } NapKind;
+/// Three corners a triangle, one after another. uv: on its own picture, from 0 to 1; root: the strand each corner goes with; kind: of each triangle, which picture
+/// of hairs it wants: dense, with skin between them, or ending; wears: which of the sheet's that is.
+typedef struct { V3s at, up, side, tone; V2s uv; Ids root; Flags kind; Ids wears; } GroomNap;
 LIST(GroomNap, GroomNaps);
-/// on: whose skin it is, NULL to leave it as many triangles as that has.
 /// Of so many triangles of a coat of a maker's own the share that lies under its strips: a tenth, and of few more, or it is seen to be of triangles.
 static inline double nap_share(double tris) { return most(0.1, least(0.3, 8000. / most(tris, 1.))); }
 /// How high over the skin it lies under hair so long; the strips lie higher.
 static inline float nap_high(float long_) { return withinf(0.04f * long_, 1.5e-4f, 2e-3f); }
+/// on: whose skin it is, NULL to leave it as many triangles as that has.
 GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on, size_t tris, float light, const GroomCardsWith *with);
-GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, bool thin);
+GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, NapKind kind);
 /// Its pictures, no more than some of the triangles of `of` wear; pictured: its colours go into them.
 void groom_nap_sheets(Mem *m, Mem *pics, const Groom *g, float light, bool pictured, GroomNaps *of, GroomSheets *out);
 

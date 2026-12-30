@@ -131,12 +131,23 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
         a.up = groom_outward(&own, &skin);
         a.out = (Heres){0};
     }
+    // Which triangles have some, how thick it is there, and which corners are where it ends: at an eye, a nose.
+    Floats thick = {0}, open = {0};
+    SIZED(&own, thick, faces_of(&skin));
+    SIZED(&own, open, skin.at.n);
+    FILL(open, 0.f);
     for (size_t t = 0; t < faces_of(&skin); t++) {
         const uint32_t *v = SPAN(skin.corners, t * 3, 3);
         float hides = 0.f;
         bool all = true;
         for (int k = 0; k < 3; k++) { const Here *h = &AT(a.out, v[k]); all &= h->root != UINT32_MAX; hides += h->hides / 3.f; }
-        if (!all || hides < NAP_BARE) continue;
+        AT(thick, t) = !all || hides < NAP_BARE ? 0.f : hides;
+        if (!(AT(thick, t) > 0.f)) for (int k = 0; k < 3; k++) AT(open, v[k]) = 1.f;
+    }
+    for (size_t t = 0; t < faces_of(&skin); t++) {
+        const uint32_t *v = SPAN(skin.corners, t * 3, 3);
+        const float hides = AT(thick, t), ends = AT(open, v[0]) + AT(open, v[1]) + AT(open, v[2]);
+        if (!(hides > 0.f) || ends > 2.5f) continue;
         // Laid on its picture as the hair goes there, each triangle by itself: where two meet the hairs of one end, as they do in a coat.
         const V3 q[3] = {AT(skin.at, v[0]), AT(skin.at, v[1]), AT(skin.at, v[2])}, mid = mul(add(add(q[0], q[1]), q[2]), 1.f / 3.f), up = unit(face_way(&skin, t));
         const V3 lies = add(add(AT(a.out, v[0]).way, AT(a.out, v[1]).way), AT(a.out, v[2]).way);
@@ -146,6 +157,7 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
         float reach[2] = {0.f, 0.f}, x[3][2];
         for (int k = 0; k < 3; k++) { x[k][0] = dot(sub(q[k], mid), side) / NAP_WIDE; x[k][1] = dot(sub(q[k], mid), way) / NAP_LONG; for (int c = 0; c < 2; c++) reach[c] = mostf(reach[c], fabsf(x[k][c])); }
         const float less = leastf(1.f, 0.49f / mostf(mostf(reach[0], reach[1]), 1e-6f));
+        const bool edge = ends > 0.f && hides >= NAP_FULL;
         float put[2];
         for (uint32_t c = 0; c < 2; c++) { const float room = 0.5f - reach[c] * less; put[c] = 0.5f + room * (2.f * luck_of(g->seed, (uint32_t)t, 140 + c) - 1.f); }
         for (int k = 0; k < 3; k++) {
@@ -156,26 +168,28 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
             // Lit as the coat is there, not a triangle at a time.
             const V3 own_way = flat_on(h->way, out_), own_side = cross(unit(own_way), out_);
             PUSH(m, out.side, len(own_way) > 1e-6f && dot(own_side, side) > 0.3f ? unit(own_side) : side);
-            PUSH(m, out.uv, ((V2){{put[0] + less * x[k][0], put[1] + less * x[k][1]}}));
+            PUSH(m, out.uv, ((V2){{put[0] + less * x[k][0], edge ? mix(0.02f, 0.98f, AT(open, v[k])) : put[1] + less * x[k][1]}}));
             PUSH(m, out.root, h->root);
             PUSH(m, out.tone, h->tone);
         }
-        PUSH(m, out.thin, hides < NAP_FULL);
+        PUSH(m, out.kind, edge ? NAP_EDGE : hides < NAP_FULL ? NAP_THIN : NAP_DENSE);
     }
     mem_close(&own);
     return out;
 }
-/// Its picture: hairs a millimetre or two apart one over the other, all the way across. thin: with half of them, and the skin between.
-GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, bool thin) {
+/// Its picture: hairs a millimetre or two apart one over the other, all the way across. Thin: a quarter of them, and the skin between. At its edge: dense
+/// at one end, and single hairs of all lengths at the other, or it ends in a cut.
+GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, NapKind kind) {
     GroomSheet out = groom_sheet_new(m, NAP_SIDE, NAP_SIDE);
     out.long_ = NAP_LONG / NAP_WIDE;
     const float w = (float)NAP_SIDE, rough = groom_rough(g);
-    if (!thin) groom_sheet_ground(&out, v3(0.45f * light, 0.45f * light, 0.45f * light), 0.5f);
-    const uint32_t many = thin ? NAP_HAIRS / 4 : NAP_HAIRS, seed = g->seed + (thin ? 7919u : 0u);
+    if (kind == NAP_DENSE) groom_sheet_ground(&out, v3(0.45f * light, 0.45f * light, 0.45f * light), 0.5f);
+    const uint32_t many = kind == NAP_DENSE ? NAP_HAIRS : NAP_HAIRS / 4, seed = g->seed + 7919u * (uint32_t)kind;
     for (uint32_t i = 0; i < many; i++) {
 #define OWN(k) luck_of(seed, i, k)
         // Those that grow farthest along lie under those that grow before them.
-        const float long_ = w * mix(0.16f, 0.42f, OWN(150)), from = w * (1.f - 1.35f * ((float)i + OWN(151)) / (float)many), x = w * OWN(152), aside = 0.20f * long_ * (OWN(153) - 0.5f), bend = 0.16f * long_ * (OWN(154) - 0.5f);
+        const float long_ = w * (kind == NAP_EDGE ? mix(0.3f, 1.f, OWN(150)) : mix(0.16f, 0.42f, OWN(150)));
+        const float from = kind == NAP_EDGE ? -0.05f * w * OWN(151) : w * (1.f - 1.35f * ((float)i + OWN(151)) / (float)many), x = w * OWN(152), aside = 0.20f * long_ * (OWN(153) - 0.5f), bend = 0.16f * long_ * (OWN(154) - 0.5f);
         const float half = mix(0.45f, 0.95f, OWN(155)), own = mix(0.85f, 1.08f, OWN(156)), id = OWN(157);
         V2 was = {{x, from}};
         for (int j = 1; j <= 6; j++) {
@@ -200,33 +214,33 @@ void groom_nap_sheets(Mem *m, Mem *pics, const Groom *g, float light, bool pictu
     mem_open(&own);
     // The hues of what lies under a coat are its own: it is darker than the strips.
     GroomStrips as = {0};
-    for (size_t x = 0; x < of->n && pictured; x++) for (size_t t = 0; t < AT(*of, x).thin.n; t++) {
+    for (size_t x = 0; x < of->n && pictured; x++) for (size_t t = 0; t < AT(*of, x).kind.n; t++) {
         const V3 *c = SPAN(AT(*of, x).tone, t * 3, 3), tone = mul(add(add(c[0], c[1]), c[2]), 1.f / 3.f);
         PUSH(&own, as, ((GroomStrip){.pieces = 1, .tones = {{tone, tone}, {tone, tone}}}));
     }
     const GroomHues hues = groom_hues(&own, &as);
     Worns worn = {0};
-    SIZED(&own, worn, most_of(hues.n, 1) * 2);
+    SIZED(&own, worn, most_of(hues.n, 1) * NAP_KINDS);
     FILL(worn, ((Worn){0}));
     for (int turn = 0; turn < 2; turn++) {
         size_t all = 0;
         for (size_t x = 0; x < of->n; x++) {
             GroomNap *n = &AT(*of, x);
-            for (uint32_t t = 0; t < n->thin.n; t++) {
-                Worn *w = &AT(worn, (hues.n > 1 ? groom_hue_of(&hues, &AT(as, all), 1.f) : 0) * 2 + (AT(n->thin, t) ? 1 : 0));
+            for (uint32_t t = 0; t < n->kind.n; t++) {
+                Worn *w = &AT(worn, (hues.n > 1 ? groom_hue_of(&hues, &AT(as, all), 1.f) : 0) * NAP_KINDS + AT(n->kind, t));
                 if (turn) PUSH(m, n->wears, w->at); else { w->sum = add(w->sum, pictured ? AT(as, all).tones[0][0] : v3(1.f, 1.f, 1.f)); w->n += 1.f; }
                 all++;
             }
         }
         if (turn) break;
-        GroomSheet plain[2];
-        for (int thin = 0; thin < 2; thin++) plain[thin] = groom_nap_sheet(&own, g, light, thin);
+        GroomSheet plain[NAP_KINDS];
+        for (int k = 0; k < NAP_KINDS; k++) plain[k] = groom_nap_sheet(&own, g, light, (NapKind)k);
         for (size_t i = 0; i < worn.n; i++) {
             Worn *w = &AT(worn, i);
             if (!(w->n > 0.f)) continue;
             w->at = (uint32_t)(out->n - had);
             const V3 tone = mul(w->sum, 1.f / w->n);
-            PUSH(pics, *out, groom_sheet_hued(pics, &plain[i % 2], NULL, &tone));
+            PUSH(pics, *out, groom_sheet_hued(pics, &plain[i % NAP_KINDS], NULL, &tone));
         }
     }
     if (pictured) for (size_t x = 0; x < of->n; x++) FILL(AT(*of, x).tone, v3(1.f, 1.f, 1.f));
