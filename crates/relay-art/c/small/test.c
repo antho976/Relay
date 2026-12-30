@@ -243,6 +243,11 @@ static void rows(unsigned n) {
         mem_close(&m);
     }
     hold(off < .02f && turned < 3e-7f, "directions or turns come back as others");
+    // A number without end was halved for ever to find its size.
+    uint32_t even[3];
+    slim_even((const float[]){.75f, -3.f, 0.f}, 3, 16, even);
+    hold(even[0] == (0xF3000000u | 6144) && even[1] == (0xF3000000u | (-24576 & 0xffffff)) && even[2] == 0xF3000000u, "numbers of one size are packed otherwise");
+    slim_even((const float[]){1.f, INFINITY}, 2, 16, even);
     printf("rows: %u, a triangle in less than 12 bits\n", n);
 }
 
