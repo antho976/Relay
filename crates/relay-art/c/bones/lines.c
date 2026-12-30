@@ -240,8 +240,11 @@ static V3s inwards(Mem *m, const BonesSolid *s, const BonesRow *on, V3 first, V3
         const V3 to = bones_along(on, bones_nearest(on, q, 0.f, FLT_MAX, &off));
         if (off < wide || (!beside(s, q, to) && (float)++over * s->cell > 0.4f * wide)) break;
         d = unit(add(mul(d, 0.93f), mul(unit(sub(q, p)), 0.07f))); p = q;
+        // Round a corner it is another's flesh: a flank, not a thigh.
+        if (dot(d, way) < 0.75f) break;
         PUSH(m, o, p);
     }
+    if (o.n * s->cell > 5.f * wide) o.n = 0;
     // Where there never was a crease it only went on into the thick of it.
     if (o.n < over + 2) o.n = 0;
     return o;
@@ -384,8 +387,14 @@ bool bones_lines(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) {
         while (out_ > way.n / 2 && len(sub(c.of.p[way.p[out_]].at, q->at)) < 2.f * q->wide) out_--;
         size_t air = 0; const size_t looks = (size_t)(len(sub(fork, q->at)) / s->cell) + 1;
         for (size_t i = 0; i < looks; i++) air += deep_at(s, lerp(q->at, fork, (float)i / (float)looks)) <= 0.f;
-        if (air > 3) more = walled(m, s, &c, way.p[way.n - 1]);
+        if (air > 3 && 2 * air > looks) more = walled(m, s, &c, way.p[way.n - 1]);
         else if (out_ < way.n - 1) more = inwards(m, s, on, q->at, unit(sub(q->at, c.of.p[way.p[out_]].at)), q->wide);
+        // A leg turns in the hip, over where the two part: as far up as that is still well within.
+        if (!more.n && o.stands && out_ < way.n - 1) {
+            const V3 up = unit(sub(q->at, c.of.p[way.p[out_]].at)); float l = up.c[2] > 0.6f ? 1.5f * q->wide : 0.f; const float had = deep_at(s, q->at);
+            while (l > s->cell && deep_at(s, add(q->at, mul(up, l))) < 0.6f * had) l -= s->cell;
+            for (float x = s->cell; x < l; x += s->cell) PUSH(m, more, add(q->at, mul(up, x)));
+        }
         if (more.n) o.from = bones_nearest(on, more.p[more.n - 1], 0.f, FLT_MAX, NULL);
         for (size_t i = more.n; i-- > 0;) if ((more.n - 1 - i) % 2 == 0) { PUSH(m, o.at, more.p[i]); PUSH(m, o.wide, q->wide); }
         const V3 in = sub(bones_along(on, o.from), q->at); const float l = len(in);

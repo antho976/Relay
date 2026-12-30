@@ -182,6 +182,8 @@ static void jointed(Mem *m, BonesRow *r, uint32_t want) {
         // One with a knee and straight on both sides of it is of stiff lengths; a leg too.
         float off = 0.f; const V3 from_ = bones_along(r, a), way = unit(sub(bones_along(r, a + l), from_));
         for (size_t i = 0; i < n; i++) if (r->far.p[i] > a && r->far.p[i] < a + l) { const V3 q = sub(r->at.p[i], from_); off = mostf(off, len(sub(q, mul(way, dot(q, way))))); }
+        // But a leg that is one length from hip to ankle was stood up straight: its knee is half way, from the middle of the hip down.
+        if (!want && picked.n && !k && r->stands && l > 0.6f * all && l > 4.f * thick && off < 0.35f * thick + 0.012f * all) { size_t i = 1; const float x = a + 0.5f * l; while (i + 2 < n && r->far.p[i] < x) i++; r->joints.p[i] = 1.f; continue; }
         if (!want && (picked.n || r->stands) && off < 0.35f * thick + 0.012f * all) continue;
         size_t into = want > TRIED ? want : want ? 1 : l > 7.f * thick ? (size_t)withinf(roundf(l / (5.f * thick)), 1.f, 8.f) : 1;
         for (size_t q = 1; q < into; q++) { size_t i = 1; const float x = a + l * (float)q / (float)into; while (i + 2 < n && r->far.p[i] < x) i++; r->joints.p[i] = 1.f; }
