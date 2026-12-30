@@ -2,7 +2,7 @@
 // file refused with a reason that names it; a game's .glb made whole for any program; and all of it with bytes wrong.
 //   test forms          the box as .obj, .ply and .stl of every kind
 //   test refused        files that cannot be, and what is said of them
-//   test abroad         names, hulls, wear, pictures that lie beside: what is left of them and what is not
+//   test abroad         names, hulls, wear, pictures that lie beside, eight bones a point: what is left of them and what is not
 //   test colors         colours at the points of a file from elsewhere are its colours, and of one of ours are not
 //   test odd            whatever a .glb may say, its shape is the same after it
 //   test spoilt <n>     n of them with bytes wrong: read, or refused with a reason
@@ -214,6 +214,40 @@ static void abroad(void) {
     mem_close(&m);
 }
 
+/// A point on eight bones hangs on the first four, and as firmly.
+static void bones(void) {
+    Mem m;
+    mem_open(&m);
+    Odd o = {.m = &m, .views = "", .acc = "", .by = "relay-art"};
+    odd_box(&o);
+    uint16_t on[8][4] = {{0}};
+    float held[8][4], rest[8][4];
+    for (int i = 0; i < 8; i++) for (int k = 0; k < 4; k++) { on[i][k] = (uint16_t)(k % 2); held[i][k] = i ? .2f : .25f; rest[i][k] = i ? .05f : 0.f; }
+    const float still[2][16] = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
+    odd_put(&o, on, sizeof on, 5123, "VEC4", 8);
+    odd_put(&o, held, sizeof held, 5126, "VEC4", 8);
+    odd_put(&o, rest, sizeof rest, 5126, "VEC4", 8);
+    odd_put(&o, still, sizeof still, 5126, "MAT4", 2);
+    const Bytes b = odd_done(&o, "\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}],\"nodes\":[{\"mesh\":0,\"skin\":0},{\"name\":\"root\",\"children\":[2]},{\"name\":\"tip\"}],\"skins\":[{\"joints\":[1,2],\"inverseBindMatrices\":5}],"
+                                 "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":2,\"WEIGHTS_0\":3,\"JOINTS_1\":2,\"WEIGHTS_1\":4},\"indices\":1}]}]");
+    Bytes out;
+    const char *why = abroad_glb(&m, b.p, b.n, NULL, 0, guess, &out);
+    if (why) { hold(false, "bones", why); mem_close(&m); return; }
+    const Tree *t = said(&m, &out), *a = jot_get(jot_at(jot_get(jot_at(jot_get(t, "meshes"), 0), "primitives"), 0), "attributes");
+    uint64_t at = 0, view = 0, from = 0;
+    hold(jot_none(jot_get(a, "JOINTS_1")) && jot_none(jot_get(a, "WEIGHTS_1")) && jot_u64(jot_get(a, "WEIGHTS_0"), &at), "bones", "more than four");
+    hold(jot_get(t, "accessors")->n == 5 && jot_u64(jot_get(jot_at(jot_get(t, "accessors"), at), "bufferView"), &view), "bones", "what nothing names is still in it");
+    jot_u64(jot_get(jot_at(jot_get(t, "bufferViews"), view), "byteOffset"), &from);
+    const size_t text = (size_t)out.p[12] | (size_t)out.p[13] << 8;
+    float w[8][4];
+    hold(28 + text + from + sizeof w <= out.n, "bones", "it is cut short");
+    memcpy(w, SPAN(out, 28 + text + from, sizeof w), sizeof w);
+    for (int i = 0; i < 8; i++) hold(fabsf(w[i][0] + w[i][1] + w[i][2] + w[i][3] - 1.f) < 1e-5f, "bones", "a point is not held whole");
+    ProbeFile f;
+    why = probe_read(&m, out.p, out.n, &f);
+    hold(!why && f.bones == 2, "bones", why ? why : "its bones are gone");
+    mem_close(&m);
+}
 /// What others wrote, and all the ways a .glb may say one thing: its shape is what it was. Where that is refused it was so before.
 static void odd(void) {
     for (size_t i = 0; i < ODD_MANY; i++) {
@@ -277,13 +311,13 @@ static void spoilt(size_t n, uint32_t seed) {
     }
     printf("%zu of %zu read\n", read, n);
 }
-static void *racer(void *of) { (void)of; forms(); abroad(); refused(); return NULL; }
+static void *racer(void *of) { (void)of; forms(); abroad(); bones(); refused(); return NULL; }
 int main(int argc, char **argv) {
     const char *w = argc > 1 ? argv[1] : "";
     const size_t n = argc > 2 ? strtoul(argv[2], NULL, 10) : 100;
     if (!strcmp(w, "forms")) forms();
     else if (!strcmp(w, "refused")) refused();
-    else if (!strcmp(w, "abroad")) abroad();
+    else if (!strcmp(w, "abroad")) { abroad(); bones(); }
     else if (!strcmp(w, "colors")) colors();
     else if (!strcmp(w, "odd")) odd();
     else if (!strcmp(w, "spoilt")) spoilt(n, 7);

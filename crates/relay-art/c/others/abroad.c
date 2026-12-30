@@ -1,3 +1,4 @@
+#include <math.h>
 #include "others/abroad.h"
 
 #define BAD "not a .glb of ours: "
@@ -204,6 +205,53 @@ static void plain_points(Going *g) {
         }
     }
 }
+/// A point hangs on up to eight bones here. three.js, many viewers and Windows read four: the four that hold it most, which ours stand first, hold it alone then.
+static void four_bones(Going *g) {
+    Mem *m = g->m;
+    Tree *meshes = in(g->doc, "meshes"), *numbers = in(g->doc, "accessors"), *views = in(g->doc, "bufferViews");
+    Ids now = {0};
+    SIZED(m, now, many(numbers));
+    FILL(now, UINT32_MAX);
+    for (size_t i = 0; i < many(meshes); i++) {
+        Tree *prims = in(meshes->p[i].is, "primitives");
+        for (size_t k = 0; k < many(prims); k++) {
+            Tree *a = in(prims->p[k].is, "attributes");
+            uint64_t at, view, from = 0, more = 0, count, kind, wide = 16;
+            if (!object(a) || jot_none(jot_get(a, "JOINTS_1")) || !jot_u64(jot_get(a, "WEIGHTS_0"), &at) || at >= now.n) continue;
+            if (AT(now, at) == UINT32_MAX) {
+                const Tree *was = numbers->p[at].is, *v = jot_u64(jot_get(was, "bufferView"), &view) ? nth(views, view) : NULL;
+                if (!v || !jot_none(jot_get(was, "sparse")) || !jot_is(jot_get(was, "type"), "VEC4") || !jot_u64(jot_get(was, "componentType"), &kind) || kind != 5126 || !jot_u64(jot_get(was, "count"), &count)) continue;
+                jot_u64(jot_get(v, "byteOffset"), &from);
+                jot_u64(jot_get(was, "byteOffset"), &more);
+                jot_u64(jot_get(v, "byteStride"), &wide);
+                if (wide < 16 || wide > 255 || !count || count > g->n / 16 || from > g->n || more > g->n - from || (count - 1) * wide + 16 > g->n - from - more) continue;
+                Floats w = {0};
+                SIZED(m, w, count * 4);
+                for (size_t p = 0; p < count; p++) {
+                    float *x = SPAN(w, p * 4, 4), sum = 0.f;
+                    memcpy(x, g->bin + from + more + p * wide, 16);
+                    for (int q = 0; q < 4; q++) sum += x[q];
+                    if (sum > 0.f && isfinite(sum)) for (int q = 0; q < 4; q++) x[q] /= sum;
+                }
+                Tree *is = jot_object(m), *like = jot_object(m);
+                jot_set(m, like, "target", jot_whole(m, 34962));
+                jot_set(m, is, "new", jot_whole(m, view_of(g, w.p, w.n * sizeof *w.p, like)));
+                jot_set(m, is, "componentType", jot_whole(m, 5126));
+                jot_set(m, is, "count", jot_whole(m, (int64_t)count));
+                jot_set(m, is, "type", jot_words(m, jot_t("VEC4")));
+                jot_push(m, numbers, is);
+                now.p[at] = (uint32_t)numbers->n - 1;
+            }
+            jot_set(m, a, "WEIGHTS_0", jot_whole(m, AT(now, at)));
+            size_t to = 0;
+            for (size_t q = 0; q < a->n; q++) {
+                const Text key = a->p[q].key;
+                if ((!jot_starts(key, "JOINTS_") && !jot_starts(key, "WEIGHTS_")) || jot_ends(key, "_0")) a->p[to++] = a->p[q];
+            }
+            a->n = to;
+        }
+    }
+}
 static void looks(Going *g) {
     Mem *m = g->m;
     Tree *mats = in(g->doc, "materials");
@@ -285,7 +333,8 @@ static const char *gone(Going *g) {
     SIZED(m, g->had, many(in(g->doc, "bufferViews")));
     FILL(g->had, UINT32_MAX);
     for (size_t i = 0; i < many(accessors); i++) {
-        Tree *few = in(accessors->p[i].is, "sparse");
+        Tree *few = in(accessors->p[i].is, "sparse"), *new = in(accessors->p[i].is, "new");
+        if (new) { jot_set(m, accessors->p[i].is, "bufferView", new); jot_drop(accessors->p[i].is, "new"); continue; }
         if (!taken(g, accessors->p[i].is) || (few && (!taken(g, in(few, "indices")) || !taken(g, in(few, "values"))))) return BAD "it is cut short";
     }
     for (size_t i = 0; i < many(images); i++) {
@@ -317,9 +366,12 @@ const char *abroad_glb(Mem *m, const void *glb, size_t n, const AbroadSheet *she
         SIZED(&own, g.textures, n_sheets * ABROAD_PICTURES);
         FILL(g.textures, UINT32_MAX);
         no_nulls(g.doc, 0);
+        // The word by which a new one is known here (`gone`) is nobody else's.
+        for (int k = 0; k < 2; k++) { Tree *l = in(g.doc, k ? "images" : "accessors"); for (size_t i = 0; i < many(l); i++) if (object(l->p[i].is)) jot_drop(l->p[i].is, "new"); }
         no_hulls(&g);
         looks(&g);
         plain_points(&g);
+        four_bones(&g);
         why = gone(&g);
     }
     if (!why) {
