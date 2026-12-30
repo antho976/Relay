@@ -1350,11 +1350,11 @@ static void own(unsigned threads) {
     adopting(v, &m, root, "\"op\":\"build\",\"recipe\":\"rug.star\"", NULL);
     // Its file has two colours, so its material has a second one; one without colours has none.
     for (int k = 0; k < 2; k++) {
-        Bytes rug;
+        Bytes rug = {0};
         Wrong no;
         if (k) put(fmt3(&m, root, "w/coat.npz"), plain.p, plain.n);
         adopting(v, &m, root, "\"op\":\"export\",\"recipe\":\"rug.star\",\"dir\":\"rug\"", NULL);
-        if (!file_load(&m, fmt3(&m, root, "rug/SM_Rug.glb"), 1 << 24, &rug, &no)) SAY("no rug came out\n");
+        if (!file_load(&m, fmt3(&m, root, "rug/SM_Rug.glb"), 1 << 24, &rug, &no)) SAY("no rug came out: %s\n", no.why);
         if ((jot_find((Text){(const char *)rug.p, rug.n}, "\"other\":[") != SIZE_MAX) != !k) SAY("the colours of combed hair's file: %s\n", k ? "one that is not there" : "not worn");
     }
     put(fmt3(&m, root, "w/coat.npz"), bald.p, bald.n);
