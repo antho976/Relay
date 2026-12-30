@@ -20,8 +20,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (why) { if (!*why) give_up("refused without a reason"); }
     else {
         if (!(why = probe_plain(m, &b, false))) why = probe_read(m, b.p, b.n, &f);
-        // A file that is not one is never made.
-        if (why && !strstr(why, "more triangles")) give_up("what it made is not read");
+        // A file that is not one is never made. One of hulls alone (an object called UBX_) has nothing to be seen, rightly.
+        if (why && !strstr(why, "more triangles") && !strstr(why, "no mesh in its scene")) give_up("what it made is not read");
         if (!why) { for (size_t t = 0; t < f.tris.n; t++) for (int k = 0; k < 3; k++) if (f.tris.p[t].v[k] >= f.at.n) give_up("a corner at no point"); LOOK(f.at); LOOK(f.uv); LOOK(f.color); }
     }
     mem_close(m);
