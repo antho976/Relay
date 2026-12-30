@@ -127,11 +127,11 @@ jobs:
     name: Checks, ${{ matrix.part }}
     needs: objects
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, fuzz]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, fuzz]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -143,7 +143,7 @@ jobs:
           path: crates/relay-art/target/kept
       - name: Checks
         run: |
-          if [ ${{ matrix.part }} = fuzz ]; then parts=fuzz; else parts=$(cd c && ls */test.c | awk -F/ 'NR % 10 == ${{ matrix.part }} { print $1 }'); fi
+          if [ ${{ matrix.part }} = fuzz ]; then parts=fuzz; else parts=$(cd c && ls */test.c | awk -F/ 'NR % 16 == ${{ matrix.part }} { print $1 }'); fi
           echo $parts
           AT_ONCE=2 LONG=1500 c/check.sh $parts
 
