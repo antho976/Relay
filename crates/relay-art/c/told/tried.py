@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tried.py <program> [topic ..]: every example of the guide (told/*.txt, between ```) that is a recipe is built by that program, in a folder of its own that is left
-in TO (else a new one of the system's); what does not build is told, and it ends 1. AT=<n> at once (2). An example that begins in the middle of a recipe gets the lines
+in TO (else a new one of the system's) with some 8 GB of cache: take it away after. What does not build is told, and it ends 1. AT=<n> at once (2). An example that begins in the middle of a recipe gets the lines
 before it from BEFORE; what is no recipe, or needs a photo or a file nobody has, is in NONE with why. Minutes: names.sh does not run it."""
 import json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
