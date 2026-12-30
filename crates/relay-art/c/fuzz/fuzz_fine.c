@@ -24,6 +24,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
             FineTold more = {0};
             const char *no = probe_plain(&m, &again, false);
             Bytes twice = {0};
+            if (w.lays.n > 1) w.lays.n = 1; // two sizes on one material are refused, and the threads may lie in the box
             if (no || (no = weft_put(&m, again.p, again.n, &w, 1, &twice, &more))) give_up("it cannot read what it wrote");
         }
     }

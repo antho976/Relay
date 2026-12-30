@@ -220,8 +220,15 @@ static void stitches(void) {
         for (size_t i = 0; i < f.parts.p[1].at.n; i++) { const V3 p = f.parts.p[1].at.p[i]; far = mostf(far, fabsf(hypotf(p.c[0], p.c[1] - 1.f / 3.f) - 1.f / 3.f)); }
         hold(far < .0018f, F("they lie on the cloth: %.2f mm off", (double)far * 1e3));
     } else hold(false, "they are a surface of their own");
+    // A tile laid on all of it later is not laid on the threads.
+    FineWish then = {0};
+    PUSH(m, then.lays, lay_of("cordura"));
+    const Bytes laid = put(m, &out, &then, &told, "laid after");
+    if (laid.n && weft_open(m, laid.p, laid.n, &f) && f.parts.n == 2) {
+        for (size_t i = 0; i < 2; i++) hold(jot_none(jot_get(jot_get(AT(*weft_list(&f, "materials"), f.parts.p[i].mat).is, "extras"), "relay_grain")) == (i == 1), "the cloth has the tile and the threads have not");
+    } else hold(false, "laid after sewing it is read");
     mem_close(m);
-    printf("stitches: %zu\n", told.stitches);
+    printf("stitches: sewn\n");
 }
 static void refused(void) {
     Mem own, *m = &own;

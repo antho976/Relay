@@ -93,6 +93,7 @@ static bool chosen(Putting *w) {
             const FinePart *p = &AT(f->parts, q->part);
             if (!named(p, mat_name(f, p->mat), l->on)) continue;
             met++;
+            if (!l->on && !strncmp(mat_name(f, p->mat), "Stitches", 8)) continue; // threads sewn before are no cloth
             bool in = !only.n;
             for (size_t k = 0; k < only.n && !in; k++) in = only.p[k] == q->piece;
             const V3 mid = mul(add(add(w->tris.p[t].p[0], w->tris.p[t].p[1]), w->tris.p[t].p[2]), 1.f / 3.f);
