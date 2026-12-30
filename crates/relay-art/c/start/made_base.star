@@ -81,9 +81,9 @@ def sides_(line, z, w, d, tall):
         seat_("left", (x, 0, z), (1, 0, -lean * w / 2), UP, (y * .6, tall)), seat_("right", (-x, 0, z), (-1, 0, -lean * w / 2), UP, (y * .6, tall))]
 def box_(x0, x1, y0, y1, z0, z1): return solid.box((x1 - x0, y1 - y0, z1 - z0), at=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
 # A flat outline (x, z) as thick as it goes from y0 to y1, standing with its face to the front.
-def standing(outer, y0, y1, holes=[]): return solid.sheet(outer, holes, y1 - y0, at=(0, y1, 0), rot=(90, 0, 0))
+def standing(outer, y0, y1, holes=[]): return solid.sheet(outer, holes, y1 - y0, bev=0, at=(0, y1, 0), rot=(90, 0, 0))
 # One (y, z) outline from x0 to x1.
-def across_(outer, x0, x1, holes=[]): return solid.sheet(outer, holes, x1 - x0, m=xf((x0, 0, 0), (90, 0, 90)))
+def across_(outer, x0, x1, holes=[]): return solid.sheet(outer, holes, x1 - x0, bev=0, m=xf((x0, 0, 0), (90, 0, 90)))
 # A bar from a to b, square or round, w by d where it begins and k times that where it ends.
 def bar_(a, b, w, d=None, k=1, round=False, n=20):
     d = d or w; z = vec.norm(vec.sub(b, a)); x = vec.norm(vec.sub((1, 0, 0), vec.mul(z, z[0]))) if abs(z[0]) < .9 else vec.norm(vec.sub((0, 1, 0), vec.mul(z, z[1]))); y = vec.cross(z, x)
