@@ -40,11 +40,11 @@ def cup_(o):
     return [("body", body)], vessel_seats(o_, line, inside, o_.h * .52, o_.h * .33)
 ROUND, SQUARE = lambda v: ("round", v, 0, 1), ("square", 0., 0, 1)
 kind("bottle", bottle_(.9, .16, .035), (.075, .075, .30), [("neck", .36, .08, 1), ("shoulder", .62, .1, .95), ROUND(.35), SQUARE], .003, takes=["profile"], words=["flask", "vial", "phial"])
-kind("jar", bottle_(.86, .06, .06), (.11, .11, .14), [("neck", .78, .08, 1), ("shoulder", .8, .1, .95), ROUND(.35), SQUARE], .004, takes=["profile"], words=["pot", "urn", "jug", "pitcher", "canister"])
+kind("jar", bottle_(.86, .06, .06), (.11, .11, .14), [("neck", .78, .08, 1), ("shoulder", .8, .1, .95), ROUND(.35), SQUARE], .004, takes=["profile"], words=["pot", "urn", "canister"])
 kind("vase", bottle_(.5, .22, .02), (.16, .16, .30), [("neck", .42, .08, 1), ("shoulder", .66, .1, .95), ROUND(.9), SQUARE], .006, takes=["profile"], words=["amphora"])
-kind("cup", cup_, (.08, .08, .095), [("foot", .8, .05, 1), ROUND(.25), SQUARE], .004, takes=["profile"], words=["mug", "glass", "beaker", "tumbler", "goblet"])
-kind("bucket", cup_, (.29, .29, .28), [("foot", .72, .05, 1), ROUND(0.), SQUARE], .004, takes=["profile"], words=["pail", "tub"])
-kind("bowl", cup_, (.18, .18, .075), [("foot", .36, .05, 1), ROUND(1.), SQUARE], .005, takes=["profile"], words=["dish", "basin", "plate"])
+kind("cup", cup_, (.08, .08, .095), [("foot", .8, .05, 1), ROUND(.25), SQUARE], .004, takes=["profile"], words=["mug", "beaker", "tumbler", ("glass", {"size": (.07, .07, .12), "foot": .85, "round": .1})])
+kind("bucket", cup_, (.29, .29, .28), [("foot", .72, .05, 1), ROUND(0.), SQUARE], .004, takes=["profile"], words=["pail", ("tub", {"size": (.62, .62, .34), "foot": .86})])
+kind("bowl", cup_, (.18, .18, .075), [("foot", .36, .05, 1), ROUND(1.), SQUARE], .005, takes=["profile"], words=["dish", ("plate", {"size": (.25, .25, .025), "foot": .6, "round": .5}), ("basin", {"size": (.40, .40, .14)})])
 
 # ---- what goes on them. `sunk`: on a place its foot goes in a little, so that no gap shows where that is round.
 def lid_(o):
@@ -63,7 +63,7 @@ def lid_(o):
     parts = [("lid", body)]; k = .82
     if o.plug > 0: parts.append(("plug", solid.loft([ring(k, -o.plug * o.w), ring(k, max(e - t * .5, t * .4))])))
     return parts, [seat_("top", (0, 0, o.h), UP, None, (ax * .22, ay * .22)), seat_("base", (0, 0, 0), DOWN, None, (ax, ay)), seat_("front", (0, -ay, e / 2), FRONT, UP, (ax * .4, e / 2))]
-kind("lid", lid_, (.08, .08, .018), [("dome", .6, 0, 1), ("plug", 0., 0, 1), SQUARE], .003, ["lid", "plug"], words=["cap", "cover", "stopper", "cork"])
+kind("lid", lid_, (.08, .08, .018), [("dome", .6, 0, 1), ("plug", 0., 0, 1), SQUARE], .003, ["lid", "plug"], words=["cap", "cover"])
 def handle_(o):
     # A bow from (0, -d/2, 0) out to z = h and back in at (0, d/2, 0): x its width, `thick` through it.
     t = o.h * o.thick; e = o.d / 2 - t / 2; hi = o.h - t / 2; p = 2 / max(1 - (1 - o.round) * .8, .05); path_ = [(0, -e, -o.sunk)] if o.sunk else []
@@ -86,7 +86,7 @@ def knob_(o):
     m = line[-1][1]; line += [(cos(t * pi / 2), m + (1 - m) * sin(t * pi / 2)) for t in steps_(8)[1:-1]] + [(.02, 1)] if o.round > .5 else [(1, 1 - .25 * o.round), (1 - .35 * o.round, 1)] if o.round > .02 else [(1, 1)]
     sec = section_(32, o.square)
     return [("knob", solid.loft([[(x * r * o.w / 2, y * r * o.d / 2, z * o.h) for x, y in sec] for r, z in line]))], [seat_("end", (0, 0, o.h), UP, None, (o.w * .2, o.d * .2)), seat_("neck", (0, 0, o.h * .24), UP, None, (n * o.w / 2, n * o.d / 2)), seat_("base", (0, 0, 0), DOWN, None, (n * o.w / 2, n * o.d / 2))]
-kind("knob", knob_, (.034, .034, .034), [("neck", .45, .1, 1), ROUND(.8), SQUARE], fit=lambda u, w: u, words=["pommel", "button", "finial", "stud"])
+kind("knob", knob_, (.034, .034, .034), [("neck", .45, .1, 1), ROUND(.8), SQUARE], fit=lambda u, w: u, words=["pommel", "finial"])
 def spout_(o):
     # Out along z, then up y; the middle of its root is the origin.
     r = o.w / 2; way = (0, 1, 0); path_ = []
@@ -98,4 +98,4 @@ def spout_(o):
     more = vec.add(path_[-1], vec.mul(way, r)); long_ = [(0, 0, -r)] + path_[1:] + [more]
     body = solid.sweep("round", ([(0, 0, -o.sunk)] if o.sunk else []) + path_, size=o.w, scale=k, seg=24, up=LEFT).cut(solid.sweep("round", long_, size=o.w, scale=hole, seg=24, up=LEFT))
     return [("spout", body)], [seat_("mouth", path_[-1], way, (0, 0, 1) if abs(way[2]) < .8 else (0, 1, 0), (r * o.taper - o.wall, r * o.taper - o.wall)), seat_("base", (0, 0, 0), DOWN, None, (r, r))]
-kind("spout", spout_, (.034, .075, .085), [("bend", .6, 0, 1), ("taper", .6, .2, 1.5)], .003, fit=fit_x, words=["nozzle", "beak"])
+kind("spout", spout_, (.034, .075, .085), [("bend", .6, 0, 1), ("taper", .6, .2, 1.5)], .003, fit=lambda u, w: tuple([v * (w[0] or w[1]) * .4 / u[0] for v in u]), words=["nozzle"])

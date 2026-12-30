@@ -58,9 +58,9 @@ static const char *words_of(Star *s, Val list) {
 static double number(Val v) { return v.kind == V_INT ? (double)v.i : v.kind == V_BOOL ? (double)v.b : v.d; }
 
 /// One slider: {name, usual, least, most} or {name, usual, (words)}. What was said of it, or its usual; told where it cannot be.
-static Val slider(Bound *b, const char *kind, const Val *l, size_t n) {
+static Val slider(Bound *b, const char *kind, const Val as_, const Val *l, size_t n) {
     Star *s = b->s; const char *name = ended(s, said(l[0])); const Val v = got(b, name);
-    if (!given(v)) return l[1];
+    if (!given(v)) { const Val u = given(as_) ? star_get(s, as_, l[0]) : as_; return given(u) ? u : l[1]; }
     if (n == 3) {
         const Val *p; size_t many = 0;
         if (!star_a_list(s, l[2], "start", &p, &many)) return WRONG_;
@@ -99,7 +99,7 @@ Val start_made(CALL_ARGS) {
         if (near) STOP("start() has no %q; did you mean %q? There are %t", said(first), recipe_words(near), call_listed(s, all, all_n));
         STOP("start() has no %q; there are %t", said(first), call_listed(s, all, all_n));
     }
-    const char *kind = ended(s, is); const Val of_ = in_book(s, "KINDS", is), words = star_dict(s);
+    const char *kind = ended(s, is); const Val of_ = in_book(s, "KINDS", is), as_ = in_book(s, "AS", low(s, said(first))), words = star_dict(s);
     const Val *takes; size_t n_takes = 0;
     if (!star_a_list(s, KEY(of_, "s"), "start", &l, &many) || !star_a_list(s, KEY(of_, "takes"), "start", &takes, &n_takes)) return WRONG_;
     static const char *const ALL[] = {"kind", "size", "to", "wall", "part", "at", "rot", "m"};
@@ -110,7 +110,7 @@ Val start_made(CALL_ARGS) {
     for (size_t i = 0; i < many; i++) { const Val *q; size_t m = 0; if (!star_a_list(s, l[i], "start", &q, &m) || m < 3) return WRONG_; names[n_names++] = ended(s, said(q[0])); }
     BOUND(b);
     if (!star_bind(s, &b, "start", names, n_names, 1, a[0], a[1])) return WRONG_;
-    for (size_t i = 0; i < many && !BAD; i++) { const Val *q; size_t m = 0; if (star_a_list(s, l[i], "start", &q, &m)) star_put(s, words, q[0], slider(&b, kind, q, m)); }
+    for (size_t i = 0; i < many && !BAD; i++) { const Val *q; size_t m = 0; if (star_a_list(s, l[i], "start", &q, &m)) star_put(s, words, q[0], slider(&b, kind, as_, q, m)); }
     for (size_t i = 0; i < n_takes && !BAD; i++) {
         const Val v = got(&b, names[n_names - many - n_takes + i]); Val line = star_none();
         const bool flat = recipe_is(said(takes[i]), "profile");
@@ -145,6 +145,8 @@ Val start_made(CALL_ARGS) {
     }
     star_put(s, words, star_text(s, T("size")), given(size) ? size : star_none());
     star_put(s, words, star_text(s, T("wide")), wide);
+    const Val usual = given(as_) ? KEY(as_, "size") : as_;
+    star_put(s, words, star_text(s, T("usual")), given(usual) ? usual : star_none());
     if (wall) {
         const double t = has(&b, "wall") ? call_above(&b, "wall", 1.) : 0.;
         star_put(s, words, star_text(s, T("wall")), t > 0. ? star_num(t) : star_none());

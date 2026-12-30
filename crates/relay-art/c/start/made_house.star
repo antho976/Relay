@@ -7,7 +7,7 @@ def gate_(w, h, arch, n=20):
     c = (rise * rise - w * w / 4) / w; r = w / 2 + c; a = asin(min(rise / r, 1)); side = [(r * cos(a * i / (n / 2)) - c, z + r * sin(a * i / (n / 2))) for i in range(n // 2)]
     return out + side + [(0, h)] + [(-x, q) for x, q in side[::-1]]
 def door_(o):
-    w, d, h = o.w, o.d, o.h; f = o.frame * w; lw, lh = w - 2 * f, h - f; parts = []; t = d if f == 0 else d * .55; y = -d / 2; g = w * .004 if f > 0 else 0
+    w, d, h = o.w, o.d, o.h; f = o.frame * w; lw, lh = w - 2 * f, h - f; parts = []; t = d if f == 0 else d * .55; y = d / 2 - t; g = w * .004 if f > 0 else 0
     if lh <= lw * o.arch / 2: return "it is not high enough for its arch"
     leaf = standing(gate_(lw - 2 * g, lh - g, o.arch), y, y + t); m = lw * .13; top = lh - (o.arch * lw / 2 if o.arch else 0)
     for i in range(o.panels):
@@ -30,7 +30,7 @@ def window_(o):
     if o.sill: parts.append(("sill", box_(-w / 2, w / 2, -d / 2, d / 2, 0, s)))
     if o.part == "glass": parts.append(("glass", standing(lift([(x * (1 + t * .3 / iw), z) for x, z in q], s), m - b * .1, m + b * .1)))
     return parts, [seat_("front", (0, m, s + hh / 2), FRONT, UP, (iw / 2, ih / 2)), seat_("back", (0, m, s + hh / 2), BACK, UP, (iw / 2, ih / 2)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("top", (0, 0, h), UP, None, (fw / 2, d / 2)), seat_("sill", (0, y0 * .5 - d / 4, s), UP, None, (w / 2, d * .15)), seat_("left", (fw / 2, 0, s + hh / 2), LEFT, UP, (d / 2, hh / 2)), seat_("right", (-fw / 2, 0, s + hh / 2), RIGHT, UP, (d / 2, hh / 2))]
-kind("window", window_, (1.0, .14, 1.3), [("across", 2, 1, 12), ("up", 3, 1, 12), ("arch", 0., 0, 2), ("sill", 1, 0, 1)], .055, ["frame", "bars", "sill", "glass"], fit=fit_over, words=["porthole", "casement"])
+kind("window", window_, (1.0, .14, 1.3), [("across", 2, 1, 12), ("up", 3, 1, 12), ("arch", 0., 0, 2), ("sill", 1, 0, 1)], .055, ["frame", "bars", "sill", "glass"], fit=fit_over, words=["casement"])
 def arch_(o):
     w, d, h, t = o.w, o.d, o.h, o.wall; iw = w - 2 * t
     if iw <= w * .02 or h <= t * 1.1: return "with legs %g thick there is no opening left in %g by %g" % (t, w, h)
@@ -39,7 +39,7 @@ def arch_(o):
     parts = [("arch", standing([(-w / 2, 0), (-iw / 2, 0)] + b[2:][::-1] + [(iw / 2, 0), (w / 2, 0)] + a[2:], -d / 2, d / 2))]
     if o.key > 0: k = t * .55 * o.key; e = d * .5 * (1 + .2 * o.key); parts += [("key", solid.loft([[(-k * .7, -d / 2 * .999, h - t * 1.08), (k * .7, -d / 2 * .999, h - t * 1.08), (k * .7, d / 2 * .999, h - t * 1.08), (-k * .7, d / 2 * .999, h - t * 1.08)], [(-k, -d / 2, h), (k, -d / 2, h), (k, d / 2, h), (-k, d / 2, h)]]))]
     return parts, [seat_("top", (0, 0, h), UP, None, (w / 2 if o.block else t * .5, d / 2)), seat_("key", (0, -d / 2, h - t / 2), FRONT, UP, (t * .4, t / 2)), seat_("opening", (0, 0, 0), UP, None, (iw / 2, d / 2)), seat_("under", (0, 0, h - t), DOWN, None, (t * .4, d / 2)), seat_("left foot", (w / 2 - t / 2, 0, 0), DOWN, None, (t / 2, d / 2)), seat_("right foot", (-w / 2 + t / 2, 0, 0), DOWN, None, (t / 2, d / 2)), seat_("left spring", (iw / 2, 0, spring), RIGHT, UP, (d / 2, 0)), seat_("right spring", (-iw / 2, 0, spring), LEFT, UP, (d / 2, 0))]
-kind("arch", arch_, (2.4, .5, 2.8), [("arch", 1., 0, 2.4), ("block", 0, 0, 1), ("key", 0., 0, 1)], .42, ["arch", "key"], fit=fit_over, words=["archway", "portal", "vault", "bridge"])
+kind("arch", arch_, (2.4, .5, 2.8), [("arch", 1., 0, 2.4), ("block", 0, 0, 1), ("key", 0., 0, 1)], .42, ["arch", "key"], fit=fit_over, words=["archway", "portal", ("bridge", {"size": (7., 2.4, 2.2)})])
 def column_(o):
     w, d, h = o.w, o.d, o.h; b, c = h * o.base, h * o.head; q = 1 if b > 0 or c > 0 else 0; r = .76 if q else 1; parts = []; z0, z1 = b, h - c; k = o.taper; sec = section_(64, o.square)
     ring = lambda f, z: [(x * f * w / 2, y * f * d / 2, z) for x, y in sec]; half = lambda t: r * mix(1, k, pow(t, 1.6))
@@ -51,7 +51,7 @@ def column_(o):
     if c > 0: parts += [("head", solid.loft([ring(r * k, z1), ring(r * k * 1.08, z1 + c * .12), ring(r * k, z1 + c * .24), ring(mix(r * k, 1, .5), z1 + c * .42), ring(.97, z1 + c * .62)])), ("head", box_(-w / 2, w / 2, -d / 2, d / 2, z1 + c * .6, h))]
     e = w / 2 if c > 0 else w / 2 * k * r
     return parts, [seat_("top", (0, 0, h), UP, None, (e, e * d / w)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("shaft", (0, 0, h / 2), UP, None, (half(.5) * w / 2, half(.5) * d / 2)), seat_("front", (0, -half(.5) * d / 2, h / 2), FRONT, UP, (half(.5) * w * .3, h * .3)), seat_("head", (0, 0, z1), UP, None, (half(1) * w / 2, half(1) * d / 2))]
-kind("column", column_, (.55, .55, 3.0), [("taper", .84, .2, 1.5), ("flutes", 0, 0, 40), ("base", .09, 0, .4), ("head", .10, 0, .4), SQUARE], None, ["base", "shaft", "head"], words=["pillar", "post", "pedestal"])
+kind("column", column_, (.55, .55, 3.0), [("taper", .84, .2, 1.5), ("flutes", 0, 0, 40), ("base", .09, 0, .4), ("head", .10, 0, .4), SQUARE], None, ["base", "shaft", "head"], words=["pillar", ("pedestal", {"size": (.45, .45, .95), "taper": .95}), ("post", {"size": (.12, .12, 1.2), "base": 0., "head": 0., "taper": 1.})])
 def stair_(o):
     # Up from the front to the back: a column of it for each step, laid point to point, since all inner corners lie on one line, which no outline likes.
     w, d, h, t = o.w, o.d, o.h, o.wall; n = o.steps; rise, go = h / n, d / n; y0 = -d / 2; nose = o.nose * go * .2; lip = min(t * .6, rise * .5)
@@ -77,7 +77,7 @@ def stair_(o):
     side(left[-1], left[0])
     a = (0, d, h)
     return [("stair", solid.mesh(pts, tris))], [seat_("top", (0, d / 2, h), UP, None, (w / 2, go / 2)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("foot", (0, y0, 0), FRONT, UP, (w / 2, rise / 2)), seat_("left side", (w / 2, 0, h / 2 + rise * .5), UP, a, (0, d / 2)), seat_("right side", (-w / 2, 0, h / 2 + rise * .5), UP, a, (0, d / 2))] + [seat_("step", (0, y0 + (i + .5) * go, (i + 1) * rise), UP, None, (w / 2, go / 2)) for i in range(min(n, 40))]
-kind("stair", stair_, (1.0, 2.8, 1.9), [("steps", 11, 1, 200), ("open", 0, 0, 1), ("nose", 0., 0, 1)], .12, words=["stairs", "steps", "staircase", "ramp"])
+kind("stair", stair_, (1.0, 2.8, 1.9), [("steps", 11, 1, 200), ("open", 0, 0, 1), ("nose", 0., 0, 1)], .12, words=["stairs", "steps", "staircase"])
 def roof_(o):
     # Its ridge runs along x; ridge: how far from the front it is, 0 to 1 (1: a lean-to, high at the back); hip: how far its ends lean in.
     w, d, h, t = o.w, o.d, o.h, o.wall; y = -d / 2 + d * clamp(o.ridge, .02, .98); run = max(y + d / 2, d / 2 - y); s = h / run; vert = t * sqrt(1 + s * s)
@@ -91,4 +91,4 @@ def roof_(o):
     l = [seat_("ridge", (0, y, h), UP, None, (rx, 0)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("front slope", g(-d / 2), f(-d / 2, -1), UP, (w / 2 * (1 - o.hip / 2), hypot(y + d / 2, h) / 2)), seat_("back slope", g(d / 2), f(d / 2, 1), UP, (w / 2 * (1 - o.hip / 2), hypot(d / 2 - y, h) / 2)),
         seat_("left end", ((w / 2 + rx) / 2, y, h / 2), (h, 0, w / 2 - rx), UP, (d / 4, h / 2)), seat_("right end", (-(w / 2 + rx) / 2, y, h / 2), (-h, 0, w / 2 - rx), UP, (d / 4, h / 2)), seat_("eaves", (0, -d / 2, 0), FRONT, UP, (w / 2, t / 2)), seat_("inside", (0, y, h - vert), DOWN, None, (rx, 0))]
     return [("roof", hall(w, -d / 2, d / 2, h, 0, 0, o.hip).cut(inner))], l
-kind("roof", roof_, (5.0, 4.0, 1.8), [("ridge", .5, 0, 1), ("hip", 0., 0, 1)], .12, words=["gable", "awning", "canopy", "shed roof"])
+kind("roof", roof_, (5.0, 4.0, 1.8), [("ridge", .5, 0, 1), ("hip", 0., 0, 1)], .12, words=["gable", ("lean-to", {"ridge": 1.})])

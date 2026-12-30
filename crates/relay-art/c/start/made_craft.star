@@ -22,7 +22,7 @@ def hull_(o):
         u = .34 + .46 * (i + .5) / o.seats; b, k, r = shape(u); y = -d / 2 + u * d; z = mix(k, r, .66); parts.append(("seats", box_(-b * w / 2 * .985, b * w / 2 * .985, y - d * .03, y + d * .03, z - t * .8, z).keep(body(t * .4, -d / 2 + t, d / 2 - t, True))))
     return parts, [seat_("bow", (0, -d / 2, (k0 + r0) / 2), FRONT, UP, (b0 * w / 2, (r0 - k0) / 2)), seat_("stern", (0, d / 2, (k1 + r1) / 2), BACK, UP, (b1 * w / 2 * .8, (r1 - k1) / 2)), seat_("keel", (0, d * .05, km), DOWN, BACK, (0, d * .3)), seat_("base", (0, d * .05, km), DOWN, BACK, (0, d * .3)), seat_("inside", (0, d * .05, km + t), UP, None, (bm * w * .25, d * .3)), seat_("mouth", (0, d * .05, rm), UP, None, (bm * w / 2 - t, d * .4)),
         seat_("left side", (bm * w / 2, d * .05, rm - (rm - km) * .12), LEFT, UP, (d * .3, (rm - km) * .1)), seat_("right side", (-bm * w / 2, d * .05, rm - (rm - km) * .12), RIGHT, UP, (d * .3, (rm - km) * .1)), seat_("left rail", (bm * w / 2 - t / 2, d * .05, rm), UP, BACK, (t / 2, d * .3)), seat_("right rail", (-bm * w / 2 + t / 2, d * .05, rm), UP, BACK, (t / 2, d * .3))]
-kind("hull", hull_, (1.5, 4.2, .75), [("bow", .5, 0, 1), ("stern", .72, .03, 1), ("round", .45, 0, 1), ("sheer", .5, 0, 1), ("seats", 0, 0, 12)], .03, ["hull", "seats"], fit=fit_not, words=["boat", "ship", "canoe", "bathtub"])
+kind("hull", hull_, (1.5, 4.2, .75), [("bow", .5, 0, 1), ("stern", .72, .03, 1), ("round", .45, 0, 1), ("sheer", .5, 0, 1), ("seats", 0, 0, 12)], .03, ["hull", "seats"], fit=fit_not, words=["boat", ("canoe", {"size": (.85, 4.6, .42), "stern": .03})])
 def wing_(o):
     # It grows up z from its root; its front edge looks to -x, its upper side to +y. The other one is this one's .mirror().
     w, d, h = o.w, o.d, o.h; loops = []; n = 14
@@ -33,7 +33,7 @@ def wing_(o):
     m = lambda u: -w / 2 + o.sweep * (w - w * o.taper) * u; c = lambda u: w * mix(1, o.taper, u); lean = (m(1) + c(1) * .4 - m(0) - c(0) * .4)
     return [("wing", solid.loft(loops))], [seat_("end", (m(1) + c(1) * .4, 0, h), UP, None, (c(1) * .4, d * o.taper * .4)), seat_("base", (-w * .1, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("top", (m(.5) + c(.5) * .32, d / 2 * mix(1, o.taper, .5), h / 2), BACK, (lean, 0, h), (c(.5) * .2, h * .3)), seat_("under", (m(.5) + c(.5) * .32, -d / 2 * mix(1, o.taper, .5), h / 2), FRONT, (lean, 0, h), (c(.5) * .2, h * .3)),
         seat_("front edge", (m(.5), 0, h / 2), RIGHT, (m(1) - m(0), 0, h), (0, h * .4)), seat_("back edge", (m(.5) + c(.5), 0, h / 2), LEFT, (m(1) + c(1) - m(0) - c(0), 0, h), (0, h * .4))]
-kind("wing", wing_, (1.1, .13, 3.2), [("taper", .55, .05, 1.2), ("sweep", .4, 0, 4), ("tip", .6, 0, 1)], fit=lambda u, w: (w[0] * 1.6, w[0] * 1.6 * u[1] / u[0], w[0] * 1.6 * u[2] / u[0]), words=["fin", "rudder", "sail", "vane", "propeller blade"])
+kind("wing", wing_, (1.1, .13, 3.2), [("taper", .55, .05, 1.2), ("sweep", .4, 0, 4), ("tip", .6, 0, 1)], fit=lambda u, w: (w[0] * 1.6, w[0] * 1.6 * u[1] / u[0], w[0] * 1.6 * u[2] / u[0]), words=["fin", "rudder", "vane"])
 def cabin_(o):
     # Open below; windows: how much of its height they take, 0 for none.
     w, d, h, t = o.w, o.d, o.h, o.wall; r = max(o.round * min(w, d) * .3, min(w, d) * .01); k = tan(radians(o.lean)) * h
@@ -55,4 +55,4 @@ def cabin_(o):
         if o.part == "glass": parts.append(("glass", shell(t * .35, 0, h).cut(shell(t * .65, -h, h - t)).keep(cut)))
     x = w / 2 * (1 - .05 * o.round); z = zb * .5 if o.windows > 0 else h / 2; a, b = at(z)
     return parts + [("shell", body)], [seat_("front", (0, a, z), (0, -h, k), UP, (w * .4, z * .8)), seat_("back", (0, b, z), (0, h, k * .35), UP, (w * .4, z * .8)), seat_("left side", (x, 0, z), LEFT, UP, (d * .35, z * .8)), seat_("right side", (-x, 0, z), RIGHT, UP, (d * .35, z * .8)), seat_("roof", (0, k * .325, h), UP, None, (w * .35, (d - k * 1.35) * .35)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("inside", (0, k * .325, h - t), DOWN, None, (w * .35, (d - k * 1.35) * .35)), seat_("windscreen", (0, at((zb + zt) / 2)[0], (zb + zt) / 2), (0, -h, k), UP, (w / 2 - post - r * .5, (zt - zb) / 2))]
-kind("cabin", cabin_, (1.5, 2.3, 1.2), [("lean", 24., 0, 60), ("round", .4, 0, 1), ("windows", .55, 0, 1)], .04, ["shell", "glass"], fit=fit_not, words=["cockpit", "cab", "bridge house", "canopy glass"])
+kind("cabin", cabin_, (1.5, 2.3, 1.2), [("lean", 24., 0, 60), ("round", .4, 0, 1), ("windows", .55, 0, 1)], .04, ["shell", "glass"], fit=fit_not, words=["cockpit", "cab"])

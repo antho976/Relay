@@ -11,7 +11,7 @@ def box_seats(w, d, h, t, k=1):
 def boxed(o):
     if o.wall > min(o.w, o.d) * .4 or o.wall > o.h * .9: return "its walls are %g thick, more than fits in %g by %g by %g" % (o.wall, o.w, o.d, o.h)
     return [("box", walls_(o.w, o.d, o.h, o.wall, o.round * min(o.w, o.d) / 2, o.foot))], box_seats(o.w, o.d, o.h, o.wall, o.foot)
-kind("box", boxed, (.32, .22, .16), [("round", 0., 0, 1), ("foot", 1., .3, 1)], .008, words=["case", "tray", "bin", "trunk", "container", "coffer"])
+kind("box", boxed, (.32, .22, .16), [("round", 0., 0, 1), ("foot", 1., .3, 1)], .008, words=["case", "bin", "container", "coffer", ("tray", {"size": (.42, .30, .05)})])
 def crate_(o):
     w, d, h, t = o.w, o.d, o.h, o.wall; n = o.slats; k = h / n; g = min(k, w * .2) * o.gap; p = t * 2.2; parts = []; b = w / max(int(w / k + .5), 2)
     if t * 5 > min(w, d): return "its boards are %g thick, more than fits in %g by %g" % (t, w, d)

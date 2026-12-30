@@ -44,19 +44,34 @@ static bool sound(Bench *b, const char *what, const Mesh *mesh, Report *r) {
 static Tri3s tri3s(Mem *m, const Mesh *mesh) { const Mesh t = mesh_triangulate(m, mesh); return mesh_tri3s(m, t.at, t.corners); }
 
 // ---- the kinds, from the book itself
-static const StartKind *kinds(Mem *m, Bench *b, size_t *n) {
+static const StartMadeKind *kinds(Mem *m, Bench *b, size_t *n) {
     Text why; CallStore *c = asked(b, m, "start(\"box\")\n", &why);
     if (!c) give_up("start(\"box\") is refused");
-    const StartKind *k = start_seen_kinds(c, n);
+    const StartMadeKind *k = start_seen_kinds(c, n);
     if (*n < 40) give_up("another number of kinds than there may be");
     return k;
 }
 static bool is_one(const char *name, const char *const *of) { for (; *of; of++) if (!strcmp(name, *of)) return true; return false; }
+/// How much of its skin has less than `most_` behind it, 0 to 1: a wall that is thinner than told, or none.
+static double thin_part(Mem *m, const Bvh *tree, const Mesh *mesh, double most_) {
+    const Tri3s t = tri3s(m, mesh); double all = 0., thin = 0.; Hit hit;
+    for (size_t i = 0; i < t.n; i++) {
+        const V3 a = t.p[i].p[0], n = cross(sub(t.p[i].p[1], a), sub(t.p[i].p[2], a)); const float l = len(n);
+        if (!(l > 0.f)) continue;
+        const V3 mid = mul(add(a, add(t.p[i].p[1], t.p[i].p[2])), 1.f / 3.f), in = mul(n, -1.f / l); const float skip = (float)most_ * 1e-3f;
+        all += (double)l;
+        if (bvh_ray(tree, add(mid, mul(in, skip)), in, (float)most_, &hit)) thin += (double)l;
+    }
+    return all > 0. ? thin / all : 1.;
+}
 // Whose shank goes below; whose middle is the origin; what says of itself that it is not as large as its box to the last hundredth.
 static const char *const BELOW[] = {"screw", NULL}, *const MIDDLE[] = {"wheel", "tyre", "gear", NULL}, *const NEAR_[] = {"gear", "spring", "chain", "buckle", "spout", "bail", "handle", "pipe", "valve", "hull", "pouch", "shoe", "guard", NULL};
 
+// With parts thinner than what is told as their wall: panes, bars, a loop, a flap that lies in its bag's back; or a mouth narrower than the root.
+static const char *const LESS[] = {"window", "latch", "pouch", "spout", NULL};
+
 static void sizes(Bench *b, size_t every) {
-    Mem all; mem_open(&all); size_t n; const StartKind *k = kinds(&all, b, &n); size_t done = 0, places = 0; uint32_t dice = 3;
+    Mem all; mem_open(&all); size_t n; const StartMadeKind *k = kinds(&all, b, &n); size_t done = 0, places = 0; uint32_t dice = 3;
     for (size_t i = every / 2; i < n; i += every) for (int turn = 0; turn < 4; turn++) {
         Mem m; mem_open(&m); char text_[300], what[200]; double f[3] = {1., 1., 1.}; Text why = {0}; Mesh mesh; Report r;
         if (turn == 1) f[0] = f[1] = f[2] = 3.;
@@ -77,10 +92,12 @@ static void sizes(Bench *b, size_t every) {
             if (is_one(k[i].name, MIDDLE) ? fabs(foot + tall / 2.) > .03 * tall : !is_one(k[i].name, BELOW) && fabs(foot) > .03 * tall) TELL("%s: its foot is at %.4g", what, foot);
         }
         // Its places: on its skin or in its opening, and out of it.
-        size_t many; const StartPlace *names = start_seen_places(c, &p->shape, &many); const Bvh tree = bvh_new(&m, tri3s(&m, &mesh), 1); const double large = most(z.c[0], most(z.c[1], z.c[2])), small = least(z.c[0], least(z.c[1], z.c[2]));
+        size_t many; const StartMadePlace *names = start_seen_places(c, &p->shape, &many); const Bvh tree = bvh_new(&m, tri3s(&m, &mesh), 1); const double large = most(z.c[0], most(z.c[1], z.c[2])), small = least(z.c[0], least(z.c[1], z.c[2]));
         if (!many) TELL("%s has no place", what);
+        const double wall = k[i].wall * most(f[0], most(f[1], f[2])), thin = wall > 0. ? thin_part(&m, &tree, &mesh, least(k[i].wall * least(f[0], least(f[1], f[2])), small * .3) * .6) : 0.;
+        if (thin > (is_one(k[i].name, LESS) ? .16 : .02)) TELL("%s: %.1f in 100 of its skin has less than three fifths of its wall behind it", what, thin * 100.);
         for (size_t q = 0; q < many; q++) {
-            const StartPlace o = names[q]; Near near; Hit hit;
+            const StartMadePlace o = names[q]; Near near; Hit hit;
             const V3 at = xf_point(&p->xf, v3((float)o.at.m[0][3], (float)o.at.m[1][3], (float)o.at.m[2][3])), out = v3((float)o.at.m[0][2], (float)o.at.m[1][2], (float)o.at.m[2][2]); const bool open_ = o.wide.c[0] > 0. && o.wide.c[1] > 0.;
             places++;
             if (!bvh_nearest(&tree, at, 1e9f, &near)) continue;
@@ -100,14 +117,14 @@ static void sizes(Bench *b, size_t every) {
 }
 
 static void spun(Bench *b, size_t many) {
-    Mem all; mem_open(&all); size_t n; const StartKind *k = kinds(&all, b, &n); uint32_t dice = 77; size_t made_ = 0, refused = 0;
+    Mem all; mem_open(&all); size_t n; const StartMadeKind *k = kinds(&all, b, &n); uint32_t dice = 77; size_t made_ = 0, refused = 0;
     for (size_t i = 0; i < many; i++) {
-        Mem m; mem_open(&m); const StartKind *is = &k[i % n]; char t[900]; int at; Text why = {0}; Mesh mesh; Report r; double f[3];
+        Mem m; mem_open(&m); const StartMadeKind *is = &k[i % n]; char t[900]; int at; Text why = {0}; Mesh mesh; Report r; double f[3];
         for (int c = 0; c < 3; c++) f[c] = exp((made_real(&dice) - .5) * 2.2);
         at = snprintf(t, sizeof t, "a = Asset(\"SM_A\")\na.add(start(\"%s\", size=(%.5g, %.5g, %.5g)", is->name, is->size.c[0] * f[0], is->size.c[1] * f[1], is->size.c[2] * f[2]);
         if (is->wall > 0. && made_next(&dice) % 3 == 0) at += snprintf(t + at, sizeof t - (size_t)at, ", wall=%.5g", is->wall * exp((made_real(&dice) - .5) * 3.));
         for (size_t c = 0; c < is->n; c++) {
-            const StartSlider q = is->sliders[c]; const uint32_t end = made_next(&dice) % 5;
+            const StartMadeSlider q = is->sliders[c]; const uint32_t end = made_next(&dice) % 5;
             if (made_next(&dice) % 3 == 0) continue;
             if (q.n_words) { at += snprintf(t + at, sizeof t - (size_t)at, ", %s=\"%s\"", q.name, q.words[made_next(&dice) % q.n_words]); continue; }
             double v = end == 0 ? q.lo : end == 1 ? q.hi : q.lo + (q.hi - q.lo) * made_real(&dice);
@@ -131,10 +148,10 @@ static void followed(Bench *b) {
     static const struct { const char *how, *name; } ON[] = {
         {"start(\"box\")", "front"}, {"start(\"box\").move((1, 2, 3), (20, 30, 40), 2)", "front"}, {"start(\"box\").mirror(\"x\")", "left"}, {"start(\"box\").cut(solid.cyl(.01, 1))", "back"}, {"solid.box((.1, .1, .1), at=(0, 0, .05)).join(start(\"box\"))", "left"},
         {"start(\"box\").bevel(.002)", "front"}, {"start(\"handle\").bend(70, axis=\"y\")", "end"}, {"start(\"blade\").dense(.02).bend(60, axis=\"z\")", "front"}, {"start(\"blade\").dense(.02).twist(90)", "middle front"}, {"start(\"box\").taper(.5)", "front"}, {"start(\"box\").fit(size=2)", "right"}, {"start(\"box\").fit(height=1, pivot=\"centre\")", "front"},
-        {"start(\"knob\").around(5, r=.3)", "end 4"}, {"start(\"knob\").array(3, step=(.1, 0, 0), scale=1.4)", "end 3"}, {"solid.clay().meld(start(\"box\"), at=(0, 1, 0), join=0)", "front"}, {"start(\"box\", wall=.03).inset(.02, .003, side=\"back\").grooves(every=.043, depth=.002).weather(\"wood\")", "left"},
+        {"start(\"knob\").around(5, r=.3)", "end 4"}, {"start(\"knob\").array(3, step=(.1, 0, 0), scale=1.4)", "end 3"}, {"solid.clay().meld(start(\"box\"), at=(0, 1, 0), join=0)", "front"}, {"start(\"box\", wall=.03).inset(.02, .003, side=\"back\").grooves(every=.043, deep=.002).weather(\"wood\")", "left"},
         {"start(\"box\").add(start(\"knob\", at=(0, 0, 1)))", "end"}, {"start(\"lid\", to=(start(\"jar\", at=(1, 0, 0)), \"rim\"))", "top"}, {"start(\"box\").move(scale=(1, 3, 1)).move(rot=(0, 0, 45))", "front"}};
     for (size_t i = 0; i < HOW_MANY(ON); i++) {
-        Mem m; mem_open(&m); char t[500]; Text why = {0}; Mesh mesh; StartPlace o; Near near; Hit hit;
+        Mem m; mem_open(&m); char t[500]; Text why = {0}; Mesh mesh; StartMadePlace o; Near near; Hit hit;
         const char *name = !strcmp(ON[i].name, "middle front") ? "front" : ON[i].name;
         snprintf(t, sizeof t, "a = Asset(\"SM_A\")\na.add(%s, \"A\")\na.done()\n", ON[i].how);
         CallStore *c = asked(b, &m, t, &why);
@@ -164,7 +181,7 @@ static void followed(Bench *b) {
 
 static void worked(Bench *b, size_t every, size_t from) {
     static const char *const HOW[] = {"s.bevel(small * .02)", "s.cut(solid.box((9, 9, 9), at=(4.5 + (lo[0] + hi[0]) / 2, 0, 0)))", "s.join(solid.ball(small * .3, at=lo))", "solid.clay(fine=thin).meld(s, join=0)", "s.weather(\"wood\", fine=thin)"};
-    Mem all; mem_open(&all); size_t n; const StartKind *k = kinds(&all, b, &n); size_t done = 0;
+    Mem all; mem_open(&all); size_t n; const StartMadeKind *k = kinds(&all, b, &n); size_t done = 0;
     for (size_t i = from; i < n; i += every) for (size_t h = 0; h < HOW_MANY(HOW); h++) {
         // Links and leaves that lie beside each other are no one body to work on: join() them first, or take a part.
         const bool loose = k[i].loose; Mem m; mem_open(&m); char t[600], what[200]; Text why = {0}; Mesh mesh; Report r;

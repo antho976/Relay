@@ -7,7 +7,7 @@ def wheel_(o):
     b = min(h * .42, 2 * pi * hub / max(o.spokes, 1) * .7)
     for i in range(o.spokes): a = 2 * pi * i / o.spokes; parts.append(("spokes", bar_((hub * .8 * sin(a), hub * .8 * cos(a), 0), ((r - rim * .8) * sin(a), (r - rim * .8) * cos(a), 0), h * .5, b, .8)))
     return [(n, s.move(scale=k)) for n, s in parts] if k != (1, 1, 1) else parts, [seat_("axle", (0, 0, h / 2), UP, None, (hole, hole)), seat_("back", (0, 0, -h / 2), DOWN, None, (hole, hole)), seat_("hub", (0, 0, h / 2), UP, None, (hub, hub)), seat_("rim", (0, 0, 0), UP, None, (o.w / 2, o.d / 2)), seat_("tread", (0, -o.d / 2, 0), FRONT, UP, (o.w * .1, h / 2))]
-kind("wheel", wheel_, (.60, .60, .07), [("spokes", 8, 0, 60), ("hub", .22, .05, .8), ("rim", .12, .02, .6)], None, ["rim", "hub", "spokes"], words=["handwheel", "pulley", "roller", "disc"])
+kind("wheel", wheel_, (.60, .60, .07), [("spokes", 8, 0, 60), ("hub", .22, .05, .8), ("rim", .12, .02, .6)], None, ["rim", "hub", "spokes"], words=["handwheel", ("disc", {"spokes": 0})])
 def tyre_(o):
     r = o.w / 2; hole = r * o.hole; h = o.h / 2; t = o.wall; c = o.round * min(h, r - hole) * .8; g = h * .18
     if t * 2 > r - hole or t > h * .8: return "its wall is %g thick, more than fits between %g and %g" % (t, hole, r)
@@ -40,7 +40,7 @@ def pipe_(o):
     if o.flange > 0:
         for p, w in ((pts[0], a), (pts[-1], b)): parts.append(("flanges", solid.sweep("round", [p, vec.add(p, vec.mul(w, -t))], size=r * 3.4, seg=40)))
     return [(n, s.cut(hole)) for n, s in parts], [seat_("end", pts[-1], b, None, (f, f)), seat_("base", pts[0], a, None, (f, f)), seat_("mouth", pts[-1], b, None, (r - o.wall, r - o.wall)), seat_("middle", path.even(pts, n=3)[1], vec.norm(vec.sub(path.even(pts, n=9)[5], path.even(pts, n=9)[4])), None, (r, r))]
-kind("pipe", pipe_, (.06, .24, .36), [("bend", 90., 0, 150), ("flange", 0., 0, 1)], .005, ["pipe", "flanges"], ["path"], fit_not, words=["tube", "hose", "duct", "elbow", "barrel of a gun"])
+kind("pipe", pipe_, (.06, .24, .36), [("bend", 90., 0, 150), ("flange", 0., 0, 1)], .005, ["pipe", "flanges"], ["path"], fit_not, words=["tube", "duct", "elbow"])
 KINDS["pipe"]["fit"] = lambda u, w: tuple([v * w[0] / u[0] for v in u])
 def valve_(o):
     r = o.w / 2 / max(o.wheel, 1); h = o.h; z = h / 2; q = o.d - r; ww = r * 2 * o.wheel; parts = [("body", solid.lathe([(0, 0), (r, 0), (r, h * .1), (r * .62, h * .1), (r * .62, h * .24), (r * .95, h * .36), (r * .95, h * .64), (r * .62, h * .76), (r * .62, h * .9), (r, h * .9), (r, h), (0, h)], seg=40, sharp=0))]
@@ -120,4 +120,4 @@ def screw_(o):
         parts.append(("thread", solid.thread(s, a, p, deep=s * .24).move((0, 0, -(l - a * .02) + s * .6))))
     parts.insert(1, ("shank", shaft))
     return parts, [seat_("head", (0, 0, hh), UP, None, (r, r)), seat_("base", (0, 0, 0), DOWN, None, (s, s)), seat_("tip", (0, 0, -l), DOWN, None, (s * .2, s * .2))]
-kind("screw", screw_, (.012, .012, .045), [("how", "flat", ["flat", "round", "hex", "square", "socket"]), ("shank", .5, .2, .95), ("thread", .7, 0, 1)], None, ["head", "shank", "thread"], fit=lambda u, w: tuple([v * w[0] * 2 / u[0] for v in u]), words=["bolt", "nail"])
+kind("screw", screw_, (.012, .012, .045), [("how", "flat", ["flat", "round", "hex", "square", "socket"]), ("shank", .5, .2, .95), ("thread", .7, 0, 1)], None, ["head", "shank", "thread"], fit=lambda u, w: tuple([v * w[0] * 2 / u[0] for v in u]), words=[("bolt", {"how": "hex"}), ("nail", {"size": (.008, .008, .07), "thread": 0., "shank": .4})])

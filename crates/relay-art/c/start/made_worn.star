@@ -9,26 +9,26 @@ def strap_(o):
     if k + gap * o.holes > d: return "%d holes do not fit in %g: fewer `holes`, 0 for none" % (o.holes, d)
     holes = [[(w * .07 * cos(2 * pi * j / 12), d - k - gap * (i + .3) + w * .07 * sin(2 * pi * j / 12)) for j in range(12)] for i in range(o.holes)]
     return [("strap", solid.sheet(line, holes, t, bev=0))], [seat_("end", (0, d, t / 2), BACK, UP, (r, t / 2)), seat_("base", (0, 0, t / 2), FRONT, UP, (r, t / 2)), seat_("middle", (0, d / 2, t), UP, None, (r, d / 2)), seat_("under", (0, d / 2, 0), DOWN, BACK, (r, d / 2))] + [seat_("hole", (0, d - k - gap * (i + .3), t), UP, None, (w * .07, w * .07)) for i in range(o.holes)]
-kind("strap", strap_, (.035, .60, .0035), [("holes", 5, 0, 60), ("point", .6, 0, 1)], takes=["path"], fit=lambda u, w: tuple([v * w[0] * 2 / u[0] for v in u]) if w[0] else u, words=["belt", "band", "ribbon"])
+kind("strap", strap_, (.035, .60, .0035), [("holes", 5, 0, 60), ("point", .6, 0, 1)], takes=["path"], fit=lambda u, w: tuple([v * w[0] * 2 / u[0] for v in u]) if w[0] else u, words=["band", ("belt", {"size": (.035, 1., .0035)}), ("ribbon", {"size": (.025, .6, .001), "holes": 0, "point": 0.})])
 def pouch_(o):
     w, d, h, t = o.w, o.d, o.h, o.wall; y1 = d / 2; loops = []; full = o.full; hb = h * (.96 if o.flap > 0 else 1); sq = .55; most_ = max([(mix(.55, 1, sqrt(1 - pow(1 - f / .28, 2))) if f < .28 else 1) * mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full) * mix(.9, 1, sin(pi * f)) for f in steps_(14)]); deep = (d - (t * 1.15 if o.flap > 0 else 0)) / most_
     if t * 3 > d: return "its leather is %g thick, more than fits in %g" % (t, d)
     def bag(s, z0, z1, over):
         q = []
-        for i in range(15):
-            u = i / 14; z = mix(z0, z1, u); f = z / hb; b = mix(.55, 1, sqrt(max(1 - pow(1 - clamp(f / .28, 0, 1), 2), 0))) * mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full + 0); yy = mix(.9, 1, sin(pi * clamp(f, 0, 1))); hx = w / 2 * mix(.80, 1, sqrt(max(1 - pow(1 - clamp(f / .22, 0, 1), 2), 0))) * mix(1, .88, clamp(f, 0, 1)) - s; dy = deep * b * yy - s * 2
+        for i in range(17):
+            u = i / 16; z = mix(z0, z1, u * mix(u, 1, .45)); f = max(z - s, 0) / hb; b = mix(.55, 1, sqrt(max(1 - pow(1 - clamp(f / .28, 0, 1), 2), 0))) * mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full + 0); yy = mix(.9, 1, sin(pi * clamp(f, 0, 1))); hx = w / 2 * mix(.80, 1, sqrt(max(1 - pow(1 - clamp(f / .22, 0, 1), 2), 0))) * mix(1, .88, clamp(f, 0, 1)) - s; dy = deep * b * yy - s * 2
             q.append([(x * hx, y1 - s - dy / 2 + y * dy / 2, z) for x, y in section_(40, sq)])
         return solid.loft(q)
     top = bag(0, 0, hb, 0); parts = [("bag", top.cut(bag(t, t, hb * 1.05, 0)))]; front = lambda f: y1 - deep * (mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full)) * mix(.9, 1, sin(pi * clamp(f, 0, 1)))
     seats = [seat_("mouth", (0, (front(1) + y1) / 2, hb), UP, None, (w * .44 - t, (y1 - front(1)) / 2 - t)), seat_("back", (0, y1, h * .5), BACK, UP, (w * .4, h * .4)), seat_("front", (0, front(.4), h * .4), FRONT, UP, (w * .4, h * .3)), seat_("base", (0, y1 - d * .3, 0), DOWN, None, (w * .35, d * .2))]
     if o.flap > 0:
-        end = h * (1 - o.flap); line = [(y1 - t * .5, hb * .86), (y1 - t * .4, hb), (mix(y1, front(1), .15), h - t * .55), (mix(y1, front(1), .8), h - t * .55), (front(.98) - t * .7, hb * .955)] + [(front(z / hb) - t * .62, z) for z in [mix(hb * .92, end, i / 7) for i in range(1, 8)]]; line = path.spline([(0, y, z) for y, z in line], 26); mm_ = []; n = len(line); hw = w * .47
+        end = h * (1 - o.flap); line = [(y1 - t * .5, hb * .86), (y1 - t * .4, hb), (mix(y1, front(1), .15), h - t * .55), (mix(y1, front(1), .85), h - t * .55), (front(1) - t * .75, hb * 1.004)] + [(front(z / hb) - t * .62, z) for z in [mix(hb, end, i / 7) for i in range(1, 8)]]; line = path.spline([(0, y, z) for y, z in line], 26); mm_ = []; n = len(line); hw = w * .47
         for i, p in enumerate(line):
             u = i / (n - 1); a = line[max(i - 1, 0)]; b = line[min(i + 1, n - 1)]; v = vec.norm(vec.sub(b, a)); s = (0, -v[2], v[1]); e = clamp((u - .72) / .28, 0, 1); x = hw * (1 - .55 * e * e) * (1 if u > .1 else .98)
             mm_.append([vec.add(p, (sx * x, s[1] * k * t / 2, s[2] * k * t / 2)) for sx, k in ((-1, 1), (1, 1), (1, -1), (-1, -1))])
         parts.append(("flap", solid.loft(mm_))); seats.append(seat_("flap", (0, front(end / hb) - t * 1.12, end + h * .05), FRONT, UP, (w * .2, h * .05)))
     return parts, seats
-kind("pouch", pouch_, (.13, .06, .14), [("full", .6, 0, 1), ("flap", .55, 0, .95)], .003, ["bag", "flap"], fit=fit_not, loose=True, words=["bag", "purse", "satchel", "sack", "pocket"])
+kind("pouch", pouch_, (.13, .06, .14), [("full", .6, 0, 1), ("flap", .55, 0, .95)], .003, ["bag", "flap"], fit=fit_not, loose=True, words=["bag", "purse", ("satchel", {"size": (.34, .11, .27), "full": .3}), ("sack", {"size": (.42, .28, .60), "flap": 0., "full": 1.})])
 def shoe_(o):
     # The left one, its toe to -y. Rings lie flat, one above another: the sole, the upper drawn back from the toe, the shaft up the leg.
     w, d, h, t = o.w, o.d, o.h, o.wall; low = min(d * .36, h * .8); s = o.sole * h * .5; heel = o.heel * d * .30; n = 48; zv = max(low, s + heel * .55 + d * .20)
@@ -57,10 +57,10 @@ def shoe_(o):
             m = max(2, int((top - zv) / (d * .08)))
             for i in range(1, m + 1): u = i / m; l.append([(p[0], p[1], mix(zv, top, u)) for p in [oval(x, y, off, 1 + .16 * u * clamp((top - zv) / d, 0, 1)) for x, y, _ in l[14]]])
         return l
-    a = upper(0, s * .98, h); b = upper(t, s + t * .5, h * 1.001 + .0); parts.append(("upper", solid.loft(a).cut(solid.loft(b + [[(x, y, h * 1.2) for x, y, _ in b[-1]]]))))
+    a = upper(0, s * .98, h); b = upper(t, s + t * .5, h * 1.001 + .0); parts.append(("upper", solid.loft([[(x, y, z - s * .5) for x, y, z in a[0]]] + a).cut(solid.loft(b + [[(x, y, h * 1.2) for x, y, _ in b[-1]]]))))
     e = a[-1]; ex = max([p[0] for p in e]); y0, y1 = min([p[1] for p in e]), max([p[1] for p in e])
     return parts, [seat_("mouth", (0, (y0 + y1) / 2, max(h, zv)), UP, None, (ex - t, (y1 - y0) / 2 - t)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("toe", (0, -d / 2, s), FRONT, UP, (w * .2, s)), seat_("heel", (0, d / 2 - d * .01, s + lift + d * .06), BACK, UP, (w * .2, d * .05)), seat_("inside", (0, d * .05, s + t + lift * .4), UP, None, (w * .25, d * .35)), seat_("front", (0, (-d / 2 + y0) / 2, mix(s, zv, .62)), (0, -.6, .8), UP, (w * .25, d * .1))]
-kind("shoe", shoe_, (.105, .285, .13), [("toe", .5, 0, 1), ("heel", .15, 0, 1), ("sole", .22, .05, 1)], .004, ["sole", "upper"], fit=fit_not, words=["boot", "slipper", "sandal"])
+kind("shoe", shoe_, (.105, .285, .13), [("toe", .5, 0, 1), ("heel", .15, 0, 1), ("sole", .22, .05, 1)], .004, ["sole", "upper"], fit=fit_not, words=["slipper", ("boot", {"size": (.105, .285, .30), "heel": .3})])
 def hat_(o):
     # Hollow, its brim's lowest edge on z = 0; crown: how wide the head of it is.
     w, d, h, t = o.w, o.d, o.h, o.wall; c = min(o.crown, 1 - t / min(w, d) * 2); z0 = h * .5 * o.curl; k = o.dome; line = []; ax, ay = w / 2, d / 2; brim = 1 - c
@@ -77,7 +77,7 @@ def hat_(o):
         if z - t * f * q > z0 + t and r * min(ax, ay) - t * q > min(ax, ay) * .012: inside.append(ring(r, z - t * f * q, t * q))
     body = solid.loft(over[::-1] + under + inside) if under else solid.loft(over[::-1] + inside)
     return [("hat", body)], [seat_("top", (0, 0, h), UP, None, (c * ax * .3, c * ay * .3)), seat_("band", (0, 0, z0 + (h - z0) * .12), UP, None, (at_height(top, z0 + (h - z0) * .12)[0] * ax, at_height(top, z0 + (h - z0) * .12)[0] * ay)), seat_("inside", (0, 0, z0), DOWN, None, (c * ax - t, c * ay - t)), seat_("front", (0, -c * ay, z0 + (h - z0) * .3), FRONT, UP, (c * ax * .4, h * .15)), seat_("brim", (0, -mix(c, 1, .5) * ay, z0 + t), UP, None, (c * ax * .3, brim * ay * .4))]
-kind("hat", hat_, (.36, .40, .15), [("crown", .50, .1, 1), ("dome", .35, 0, 1), ("curl", 0., 0, 1), ("point", 0, 0, 1)], .004, takes=[], fit=lambda u, w: tuple([v * w[0] / (u[0] * .5) for v in u]), words=["cap hat", "crown", "bonnet", "tophat"])
+kind("hat", hat_, (.36, .40, .15), [("crown", .50, .1, 1), ("dome", .35, 0, 1), ("curl", 0., 0, 1), ("point", 0, 0, 1)], .004, takes=[], fit=lambda u, w: tuple([v * w[0] / (u[0] * .5) for v in u]), words=[])
 def helmet_(o):
     # A shell to the neck, open below; face: how much is cut away before it; ridge: how high it stands along the middle; flare: how far it goes out at the neck.
     w, d, h, t = o.w, o.d, o.h, o.wall; ax, ay = w / 2, d / 2; fl = o.flare * .22; top = mix(1.9, 1.25, o.point)
@@ -95,4 +95,4 @@ def helmet_(o):
         for i, p in enumerate(line): v = vec.norm(vec.sub(line[min(i + 1, n - 1)], line[max(i - 1, 0)])); s = (0, -v[2], v[1]); e = r * pow(sin(pi * clamp(i / (n - 1), .02, .98)), .6); loops.append([(sx * g * m, p[1] + s[1] * q, p[2] + s[2] * q) for sx, m, q in ((-1, 1, -t * .5), (1, 1, -t * .5), (1, .45, e), (-1, .45, e))])
         parts.append(("ridge", solid.loft(loops)))
     z = .42; return parts, [seat_("top", (0, 0, h), UP, None, (ax * .3, ay * .3)), seat_("inside", (0, 0, 0), DOWN, None, (ax * .8 - t, ay * .8 - t)), seat_("left side", (f(z) * ax, 0, z * h), LEFT, UP, (ay * .4, h * .2)), seat_("right side", (-f(z) * ax, 0, z * h), RIGHT, UP, (ay * .4, h * .2)), seat_("back", (0, f(.2) * ay, .2 * h), BACK, UP, (ax * .4, h * .1)), seat_("front", (0, -f(.66) * ay, .66 * h), (0, -1, .55), UP, (ax * .4, h * .08)), seat_("face", (0, -f(.4) * ay, h * mix(.3, .36, o.face)), FRONT, UP, (w * mix(.26, .40, o.face), h * .2))]
-kind("helmet", helmet_, (.24, .29, .28), [("face", .5, 0, 1), ("ridge", 0., 0, 1), ("flare", .2, 0, 1), ("point", 0., 0, 1)], .003, ["shell", "ridge"], fit=lambda u, w: tuple([v * w[0] / u[0] for v in u]), words=["helm", "hard hat", "mask"])
+kind("helmet", helmet_, (.24, .29, .28), [("face", .5, 0, 1), ("ridge", 0., 0, 1), ("flare", .2, 0, 1), ("point", 0., 0, 1)], .003, ["shell", "ridge"], fit=lambda u, w: tuple([v * w[0] / u[0] for v in u]), words=["helm"])

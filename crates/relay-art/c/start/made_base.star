@@ -4,6 +4,7 @@
 # turns has its axle's middle at the origin. Edges stay sharp and nothing is bevelled, so that whoever goes on chooses which to round. Walls are as thick as they say.
 KINDS = {}
 ALIAS = {}
+AS = {}          # what is usual of a kind called by another word: a stool is a chair with no back
 UP, DOWN, FRONT, BACK, LEFT, RIGHT = (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0), (1, 0, 0), (-1, 0, 0)
 # s: sliders, (name, usual, least, most) or (name, usual, [words]). fit(o's usual size, how wide the place is) is its size when it hangs on one.
 def fit_over(u, w):
@@ -14,11 +15,13 @@ def fit_y(u, w): k = (w[1] or w[0]) / u[1]; return tuple([v * k for v in u])
 def fit_not(u, w): return u
 def kind(name, fn, size, s=[], wall=None, parts=[], takes=[], fit=fit_over, loose=False, words=[]):
     KINDS[name] = {"fn": fn, "size": size, "s": s, "wall": wall, "parts": parts, "takes": takes, "fit": fit, "loose": loose}
-    for w in words: ALIAS[w] = name
+    for w in words:
+        if type(w) == "tuple": ALIAS[w[0]] = name; AS[w[0]] = w[1]
+        else: ALIAS[w] = name
 # at: where; out: away from the thing; up: which way is up it; wide: half as wide as it is there, across and up.
 def seat_(name, at, out=UP, up=None, wide=(0, 0)): return (name, at, out, up or (BACK if abs(out[2]) > .9 else UP), wide)
 def made_(name, w):
-    k = KINDS[name]; u = k["size"]; z = w.pop("size"); wide = w.pop("wide"); part = w.pop("part"); w["asked"] = z
+    k = KINDS[name]; u = w.pop("usual") or k["size"]; z = w.pop("size"); wide = w.pop("wide"); part = w.pop("part"); w["asked"] = z
     if z == None: z = u if wide == None else k["fit"](u, wide)
     elif type(z) == "float": z = tuple([v * z / max(u) for v in u])
     if k["wall"] != None:

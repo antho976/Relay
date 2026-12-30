@@ -12,7 +12,7 @@ def blade_(o):
     at = lambda u: o.curve * h * u * u
     return [("blade", solid.loft(loops))], [seat_("shoulder", (0, 0, 0), DOWN, None, (w / 2, t / 2)), seat_("tip", (at(1) + (0 if two else w * .49), 0, h), UP), seat_("front", (at(.4) + (0 if two else w * .2), -t * .41, h * .4), FRONT, UP, (w * .3, h * .3)), seat_("back", (at(.4) + (0 if two else w * .2), t * .41, h * .4), BACK, UP, (w * .3, h * .3)),
         seat_("right edge", (at(.4) + (0 if two else w / 2 * (1 - at_(.4))) - w / 2 * at_(.4), 0, h * .4), RIGHT, UP, (0, h * .4)), seat_("left edge", (at(.4) + w / 2 * (at_(.4) if two else 1), 0, h * .4), LEFT, UP, (0, h * .4))]
-kind("blade", blade_, (.05, .0055, .78), [("taper", .62, .02, 1.6), ("point", .16, .02, .95), ("curve", 0., -.4, .4), ("groove", 0., 0, .9), ("edges", 2, 1, 2)], fit=fit_not, words=["sword", "knife"])
+kind("blade", blade_, (.05, .0055, .78), [("taper", .62, .02, 1.6), ("point", .16, .02, .95), ("curve", 0., -.4, .4), ("groove", 0., 0, .9), ("edges", 2, 1, 2)], fit=fit_not, words=["sword", ("knife", {"size": (.032, .003, .17), "edges": 1, "point": .4, "taper": .95})])
 def oval_(o, wide, n=24, m=16, square=0):
     # A bar with an oval section, `wide(t)` times as wide as the box at t of its length.
     sec = section_(m, square); return [[(x * o.w / 2 * wide(t), y * o.d / 2 * wide(t), t * o.h) for x, y in sec] for t in steps_(n)]
@@ -27,7 +27,7 @@ def haft_(o):
     l = [[(x + c(i / 32), y, z) for x, y, z in r] for i, r in enumerate(l)]
     s = lambda name, t, out: seat_(name, (c(t), 0, t * o.h), out, None, (o.w / 2 * f(t), o.d / 2 * f(t)))
     return [("haft", solid.loft(l))], [s("end", 1, UP), s("base", 0, DOWN), s("head", .9, UP), s("middle", .5, UP)]
-kind("haft", haft_, (.036, .028, .75), [("taper", .85, .3, 1.5), ("swell", .5, 0, 1), ("curve", 0., -.2, .2), SQUARE], fit=lambda u, w: (w[0] or w[1], w[1] or w[0], u[2] * (w[0] or w[1]) / u[0]), words=["shaft", "pole", "stick", "staff"])
+kind("haft", haft_, (.036, .028, .75), [("taper", .85, .3, 1.5), ("swell", .5, 0, 1), ("curve", 0., -.2, .2), SQUARE], fit=lambda u, w: (w[0] or w[1], w[1] or w[0], u[2] * (w[0] or w[1]) / u[0]), words=["shaft", "stick", ("pole", {"size": (.04, .04, 2.4), "taper": 1., "swell": 0.}), ("staff", {"size": (.035, .035, 1.7), "swell": .2})])
 def guard_(o):
     w, d, h = o.w / 2, o.d / 2, o.h
     if o.how == "disc" and o.asked == None: w, d, h = w * .45, w * .42, h * .5
