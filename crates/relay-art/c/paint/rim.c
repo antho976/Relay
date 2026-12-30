@@ -360,8 +360,8 @@ Rims *rim_new(Mem *m, const Mesh *mesh, double reach_, unsigned threads) {
     edges_go_on(&own, &some, reach);
     for (size_t i = 0; i < some.n; i++) {
         Maybe *x = &some.p[i];
-        if (!(x->much > 0.f)) continue;
-        if (x->much < 1.f) x->seg.sharp = (keen(reach * (2.2f - 0.8f * x->much)));
+        if (!(x->much > 0.04f)) continue;              // what nobody sees
+        if (x->much < 1.f) x->seg.sharp = keen(reach * (2.2f - 0.8f * x->much));
         PUSH(m, all->of[x->low].segs, x->seg);
     }
     lay(m, &all->of[0], all->cell, all->reach);
