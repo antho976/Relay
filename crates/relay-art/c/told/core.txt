@@ -47,5 +47,5 @@ Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(
 Rng("seed").random()/uniform/gauss/randint/choice; sin(x) cos(x) tan(x): sin(radians(d)); atan2 sqrt hypot degrees floor ceil copysign pi round(x, 2) sum; vec.add sub mul dot cross length norm lerp;
 put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
 
-Loop: art_build (a line per asset, what fails first with its line and the fix) -> art_query (numbers: gaps, sizes) -> art_view, near= too -> mend the worst -> art_review -> art_export.
+Loop: art_build (a line per asset, what fails first with its line and the fix) -> art_query (numbers: gaps, sizes) -> art_view, near= too -> mend the worst -> art_review -> art_export (engine="any" for Blender and other programs).
 Sizes 1024 while you work, more at the end. By command line the same calls: relay-art build x.star; relay-art alone lists them.

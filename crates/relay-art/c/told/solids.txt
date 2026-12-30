@@ -19,7 +19,7 @@ Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  out of it, one body with it, only w
   .rough(amount, size, seed=1)  lumps, for what is seen from afar  .move(at, rot, scale)  .mirror("x")  its image alone; weld=True: with it  .around(n)
 Rings, rows, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling"). .weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine", sharp=20, keep=True | 3)  inside: the faces a cut made; sharp: its own; keep: its triangles stay, or weigh 3 times, when done(tris=) thins
-solid.file("art/in/rock.glb", only="Stone")  a .glb, .fbx or numpy's .npz in the worktree, or the faces of one material of it, as it lies. Under 20000 triangles, or no more than
+solid.file("art/in/rock.glb", only="Stone")  a .glb, .gltf, .fbx, .obj (y up), .ply, .stl (z up) or .npz in the worktree, or the faces of one material of it, as it lies. Under 20000 triangles, or no more than
   done(tris=): as it is, no pictures made. Over that: a sculpt: mended, told with places, thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form in the normal picture and AO, and its
   own colours or pictures on it unless texture() paints its mat. In np.savez c is 0..1 or uint8, as seen on a screen. Turned upright, sized, recoloured: art_spec("adopt")
 a.done(lods="auto")  sparser versions, or lods=[.5, .2]   full=True: every triangle stays, nothing thinned

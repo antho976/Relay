@@ -61,8 +61,7 @@ static uint64_t count(const FigureCall *k, const char *key, uint64_t or_, uint64
 
 // ---- where it comes from
 static bool is_file(const char *p) {
-    const size_t n = strlen(p);
-    return probe_gltf(p) || (n >= 4 && (!strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx")));
+    return probe_file(p);
 }
 /// `Path::file_stem`.
 static const char *stem(Mem *m, const char *path) {

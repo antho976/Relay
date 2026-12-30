@@ -38,6 +38,8 @@ bool stuff_is_said(const Doc *mat);
 void stuff_uncoloured(Mem *m, Doc *file, Doc *accessors, Doc *views);
 /// glTF wants the extensions a file uses named at its top.
 void stuff_listed(Mem *m, Doc *file);
+/// Takes out of its materials what is said to be nothing: glTF knows no null.
+void stuff_unsaid(Doc *file);
 /// A .glb whose materials are what was said of them; the same bytes where nothing was. `leaves` has two pictures drawn: `leaf_pictures`.
 void stuff_dressed(Mem *m, const uint8_t *glb, size_t n, const RStuffs *of, const StuffHelp *h, Bytes *out);
 

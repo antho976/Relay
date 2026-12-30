@@ -118,7 +118,7 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
 }
 static int run(Mem *m, Args a) {
     static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "brief", "snap", "show", "adopt", NULL};
-    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot"), web = flag(&a, "--web");
+    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot"), web = flag(&a, "--web"), any = flag(&a, "--any");
     const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
     static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};
     JsonWrong w;
@@ -233,7 +233,7 @@ static int run(Mem *m, Args a) {
         jot_set(m, req, "assets", said(m, rest + 2, kept - 2));
         jot_set(m, req, "accept", accept);
         jot_set(m, req, "force", jot_bool(m, force));
-        say(m, req, "engine", web ? "web" : godot ? "godot" : "unreal");
+        say(m, req, "engine", any ? "any" : web ? "web" : godot ? "godot" : "unreal");
     } else return usage();
     say(m, req, "root", root);
     Tree *roots = service_write_roots(m), *v;

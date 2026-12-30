@@ -342,7 +342,7 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
             PUSH(m, out->things, ((Shown1){.name = name_of(m, from), .kind = SHOWN_BODY, .is = f, .worn = worn}));
         } else PUSH(m, out->things, (Shown1){.name = name_of(m, from), .kind = SHOWN_FILE, .file = b, .path = p});
     } else {
-        if (!jot_ends(jot_t(rel), ".star")) return WRONG(a, "%s: show takes a recipe (.star), a .glb or an .fbx", rel);
+        if (!jot_ends(jot_t(rel), ".star")) return WRONG(a, "%s: show takes a recipe (.star) or a model (.glb, .gltf, .fbx, .obj, .ply, .stl)", rel);
         if (!duty_made(a, rel, &from->of, &out->made)) return false;
         const RRecipe *r = out->made.r.recipe;
         const BuiltOnes *ones = &out->made.ones;

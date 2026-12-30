@@ -529,8 +529,9 @@ CALL(do_mesh) {
 bool call_reads(Star *s, Text path) {
     bool glb = path.n >= 4 && (!strncasecmp(path.p + path.n - 4, ".glb", 4) || !strncasecmp(path.p + path.n - 4, ".fbx", 4) || (path.n >= 5 && !strncasecmp(path.p + path.n - 5, ".gltf", 5))); RTextSpans *f = &store(s)->recipe.files;
     if (BAD) return false;
-    glb |= path.n >= 4 && !strncasecmp(path.p + path.n - 4, ".npz", 4);
-    if (!glb) { star_fail(s, "%q is not a .glb, a .gltf, an .fbx or numpy's .npz", path); return false; }
+    static const char *const MORE[] = {".npz", ".obj", ".ply", ".stl"};
+    for (size_t i = 0; i < sizeof MORE / sizeof *MORE; i++) glb |= path.n >= 4 && !strncasecmp(path.p + path.n - 4, MORE[i], 4);
+    if (!glb) { star_fail(s, "%q is not a .glb, .gltf, .fbx, .obj, .ply, .stl or numpy's .npz", path); return false; }
     for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
     ADD(*f, (RTextSpan){path, here(s)});
     return true;

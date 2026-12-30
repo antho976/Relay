@@ -1,6 +1,6 @@
 // Recipes run and built for a call: `build` and `config` of src/service.rs, and what stays in memory between calls (src/cache.rs, `Lru`).
 #include "service/in.h"
-#include "probe/pack.h"
+#include "others/brought.h"
 #include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
@@ -29,10 +29,7 @@ const char *duty_key(Duty *a, const Built *b) {
     return jot_word_of(a->m, jot_t(t));
 }
 bool duty_figure_file(const char *p) {
-    size_t n = strlen(p);
-    if (probe_gltf(p)) return true;
-    if (n < 4 || p[n - 4] != '.') return false;
-    return !strcasecmp(p + n - 4, ".glb") || !strcasecmp(p + n - 4, ".fbx");
+    return probe_file(p);
 }
 const RAssetRecipe *duty_asset(const RRecipe *r, const char *name) { for (size_t i = 0; i < r->assets.n; i++) if (recipe_is(r->assets.p[i].name, name)) return &r->assets.p[i]; return NULL; }
 const BuiltOne *duty_one(const BuiltOnes *l, const char *name) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].name, name)) return &l->p[i]; return NULL; }
@@ -131,7 +128,7 @@ bool duty_recipe(Duty *a, const char *rel, Made *out) {
     *out = (Made){0};
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, why);
     return duty_run(a, rel, out);
 }
 bool duty_run(Duty *a, const char *rel, Made *out) {

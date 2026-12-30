@@ -20,3 +20,4 @@ const char *probe_whole(Mem *m, const char *path, Bytes *b);
 /// A .glb of its JSON and its numbers.
 const char *probe_bound(Mem *m, const Tree *doc, const Bytes *bin, Bytes *out);
 bool probe_gltf(const char *path);               // a name that ends so
+bool probe_file(const char *path);               // that of any model that is read: .glb .gltf .fbx .obj .ply .stl
