@@ -96,7 +96,8 @@ void dyed_light(Mem *to, const ProbeForm *s, DyedWhole *whole_, DyedNumbers *num
     const double times = exp((double)half * 1.5);
     if (numbers) { numbers->lit = n > 0. ? (double)yes / n : 0.; numbers->lit_no = n > 0. ? (double)no / n : 0.; numbers->lit_of = n; numbers->lit_by = times; }
     const ProbeSpots none = {0};
-    if (n >= 40. && (double)yes > .58 * n && (double)yes > .85 * (double)(yes + no) && times > 1.6) {
+    // Light comes from above. What is brighter below or to one side is an animal's pale belly and chest, or a front that was painted so.
+    if (way.c[2] > .25f && n >= 40. && (double)yes > .58 * n && (double)yes > .85 * (double)(yes + no) && times > 1.6) {
         const char *t = jot_fmt(to, "light is painted into its colour: in %.0f of %.0f places where one stuff bends, the side towards %s is the brighter one, about %.1f times", (double)yes, n, probe_at(to, way), times);
         PUSH(to, *out, ((ProbeFind){"light_painted", false, t, "the stuff's own colour alone: the game lights it, and from another side", none, NULL, false, {{0}, {0}, 0.f}}));
     }

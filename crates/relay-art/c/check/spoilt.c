@@ -40,6 +40,7 @@ void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threa
     check_stance(&w);
     check_doors(&w);
     check_words(&w);
+    check_buried(&w);
     const size_t before = out->n;
     check_stuffs(&w);
     let_go(&holds);

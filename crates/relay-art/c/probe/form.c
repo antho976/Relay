@@ -740,7 +740,6 @@ static void loose(Work *w) {
         if (probe_near(&o->tree, s.at, gap.p[k], other, &x, &h)) gap.p[k] = h.d;
     }
     ProbeSpots air = {0};
-    Ids aloft = {0};
     Flags flies = {0};
     SIZED(m, flies, groups.n);
     FILL(flies, 0);
@@ -752,16 +751,43 @@ static void loose(Work *w) {
         PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("a piece %s across, %s%s from the nearest thing", probe_mm(m, (double)len(sub(p->hi, p->lo))), probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));
         flies.p[i] = 1;
     }
-    for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(flies, AT(slot, group.p[k]))) PUSH(m, aloft, k);
-    if (air.n) {
-        const ProbeSpots g = probe_grouped(m, &air, 0.f);
-        tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing: %s", air.n, air.n == 1 ? " hangs" : "s hang", probe_where(m, w->f, &g, 3, also_of)), "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing")->marks = pieces_marked(w, &aloft);
-        // A lamp's shade, a firefly, the hands of a watch: of 24 sound models that have such a piece it is right in 20 (c/cloud/78.md). How many there are is
-        // in the line that says what the model is.
-        AT(*w->out, w->out->n - 1).quiet = true;
-        o->aloft = air.n;
-        o->gap = AT(g, 0);
+    // A lamp's shade, a firefly, the hands of a watch hang so by right, and a cone on ground that is not there: of one alone nobody can tell. But where ten and
+    // more pieces of the same stuff are there and nine in ten of them touch something, the few that do not were forgotten: no blades of grass, and
+    // with something of the model under them that they should lie on, for else the ground they stand on is not in the file.
+    struct { size_t *p, n, cap; } kin = {0}, hang = {0};
+    SIZED(m, kin, w->f->mats.n + 1);
+    SIZED(m, hang, w->f->mats.n + 1);
+    FILL(kin, 0);
+    FILL(hang, 0);
+    #define STUFF_OF(piece) (AT(w->f->parts, AT(o->pieces, piece).part).mat < w->f->mats.n ? AT(w->f->parts, AT(o->pieces, piece).part).mat : w->f->mats.n)
+    for (uint32_t k = 0; air.n && k < n; k++) { AT(kin, STUFF_OF(k))++; AT(hang, STUFF_OF(k)) += AT(flies, AT(slot, group.p[k])); }
+    for (int lost = 1; lost >= 0 && air.n; lost--) {
+        ProbeSpots some = {0};
+        Ids these = {0};
+        Flags is = {0};
+        SIZED(m, is, groups.n);
+        FILL(is, 0);
+        for (size_t i = 0, k = 0; i < groups.n; i++) {
+            if (!flies.p[i]) continue;
+            const uint32_t piece = groups.p[i].piece;
+            const size_t stuff = STUFF_OF(piece);
+            const ProbeMat *a = mat_of(w, AT(o->pieces, piece).part);
+            const ProbePiece *q = &AT(o->pieces, piece);
+            Hit under;
+            const bool own = kin.p[stuff] >= 10 && hang.p[stuff] * 10 <= kin.p[stuff] && !q->sheet && bvh_ray(&o->tree, v3(q->mid.c[0], q->mid.c[1], q->lo.c[2] - 1e-4f * o->big), v3(0.f, 0.f, -1.f), o->big, &under) && !(a && (a->cut || a->blend || a->clear || a->glows));
+            if (own == (lost == 1)) { PUSH(m, some, AT(air, k)); is.p[i] = 1; }
+            k++;
+        }
+        for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(is, AT(slot, group.p[k]))) PUSH(m, these, k);
+        if (!some.n) continue;
+        const ProbeSpots g = probe_grouped(m, &some, 0.f);
+        ProbeFind *l = tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing%s: %s", some.n, some.n == 1 ? " hangs" : "s hang", lost ? ", where nearly all others of the same stuff do" : "", probe_where(m, w->f, &g, 3, also_of)), "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing");
+        l->marks = pieces_marked(w, &these);
+        l->quiet = !lost;
     }
+    #undef STUFF_OF
+    // How many there are is in the line that says what the model is.
+    if (air.n) { const ProbeSpots g = probe_grouped(m, &air, 0.f); o->aloft = air.n; o->gap = AT(g, 0); }
 
     // ---- into each other: how deep the points of the one lie in the other, which has to be closed for that
     const size_t each = once.n ? place(within(60000. / (double)once.n, 4., 48.)) : 0;
@@ -885,57 +911,80 @@ static bool stands_round(const V3s *l, V3 p) {
     }
     return true;
 }
-/// What nearly stands: a sole like those it stands on, a little higher than they are and with nothing under it. A sole is what lies level and looks down:
-/// the tip of a root, a claw or a handle that is higher than the rest is none.
-typedef struct { V3 at; double area; float low; uint32_t part; } Sole;
-LIST(Sole, Soles);
+/// What nearly stands: a foot like those it stands on, a little higher than they are and with nothing under it. A foot has a sole, which lies level and looks
+/// down, and it stands apart: all that hangs together near the ground is one foot, so a rim, a wall's lowest course or a rolled blanket has none that is short.
+typedef struct { V3 at; double area; float low, sole; V3 lo, hi; uint32_t part; } Foot;
+LIST(Foot, Feet);
 static int by_area(const void *a, const void *b) { const double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
+/// How far apart two stand, seen from above.
+static float between(const Foot *a, const Foot *b) { float d2 = 0.f; for (int k = 0; k < 2; k++) { const float d = mostf(mostf(a->lo.c[k] - b->hi.c[k], b->lo.c[k] - a->hi.c[k]), 0.f); d2 += d * d; } return sqrtf(d2); }
 static void feet(Work *w) {
     enum { MOST = 400 };
     Mem *m = w->m;
     const ProbeForm *o = w->o;
     const Mesh *s = &o->mesh;
-    const float high = o->hi.c[2] - o->lo.c[2], tol = mostf(0.001f, 0.002f * high), upto = 0.03f * high;
+    const float high = o->hi.c[2] - o->lo.c[2], tol = mostf(0.001f, 0.002f * high), upto = 0.03f * high, band = w->floor + 2.f * upto;
     // What goes into the ground stands in it, however little: a post, roots, stones.
     if (!(upto > tol) || w->floor < -tol) return;
-    Ids up = {0}, of = {0};
-    Soles soles = {0};
+    Ids up = alone(m, s->at.n), of = {0};
+    Feet all = {0};
     V3s stands = {0};
     Reals area = {0};
     ProbeSpots at = {0};
-    for (int pass = 0; pass < 2; pass++) for (size_t t = 0; t < faces_of(s); t++) {
+    SIZED(m, of, s->at.n);
+    FILL(of, PROBE_NONE);
+    for (size_t c = 0; c < s->corners.n; c++) {
+        const uint32_t a = s->corners.p[c], b = AT(s->corners, c % 3 == 2 ? c - 2 : c + 1);
+        if (AT(s->at, a).c[2] <= band && AT(s->at, b).c[2] <= band) tied(up, a, b);
+    }
+    for (uint32_t v = 0; v < s->at.n; v++) {
+        const V3 p = s->at.p[v];
+        if (!(p.c[2] <= band)) continue;
+        const uint32_t r = top(up, v);
+        if (of.p[r] == PROBE_NONE) { of.p[r] = (uint32_t)all.n; PUSH(m, all, ((Foot){.low = FLT_MAX, .sole = FLT_MAX, .lo = p, .hi = p})); }
+        Foot *y = &AT(all, of.p[r]);
+        y->lo = lower(y->lo, p);
+        y->hi = upper(y->hi, p);
+        y->low = leastf(y->low, p.c[2]);
+    }
+    for (size_t t = 0; t < faces_of(s); t++) {
         const Tri3 x = tri_of(s, t);
         const V3 n = w->way.p[t];
         const float a = len(n), lo = leastf(x.p[0].c[2], leastf(x.p[1].c[2], x.p[2].c[2]));
         if (lo > w->floor + upto || !(n.c[2] < -.99f * a) || !(a > 0.f)) continue;
-        const uint32_t *c = SPAN(s->corners, t * 3, 3);
-        if (!pass) { if (!up.n) up = alone(m, s->at.n); tied(up, c[0], c[1]); tied(up, c[1], c[2]); continue; }
-        if (!of.n) { SIZED(m, of, s->at.n); FILL(of, PROBE_NONE); }
-        const uint32_t r = top(up, c[0]);
-        if (AT(of, r) == PROBE_NONE) { of.p[r] = (uint32_t)soles.n; PUSH(m, soles, ((Sole){{{0.f, 0.f, 0.f}}, 0., FLT_MAX, part_of(w, (uint32_t)t)})); }
-        Sole *y = &AT(soles, of.p[r]);
+        // By its lowest corner, for the others may be over what is looked at.
+        size_t first = t * 3;
+        for (size_t c = first; c < t * 3 + 3; c++) if (AT(s->at, AT(s->corners, c)).c[2] < AT(s->at, AT(s->corners, first)).c[2]) first = c;
+        Foot *y = &AT(all, AT(of, top(up, AT(s->corners, first))));
+        if (!(y->area > 0.)) y->part = part_of(w, (uint32_t)t);
         y->at = add(y->at, mul(mid_of(&x), a));
         y->area += (double)a;
-        y->low = leastf(y->low, lo);
+        y->sole = leastf(y->sole, lo);
     }
-    for (size_t i = 0; i < soles.n; i++) {
-        Sole *y = &soles.p[i];
+    if (all.n > MOST) return;
+    for (size_t i = 0; i < all.n; i++) {
+        Foot *y = &all.p[i];
+        if (!(y->area > 0.)) continue;
         y->at = mul(y->at, (float)(1. / y->area));
         if (y->low > w->floor + tol) continue;
         PUSH(m, stands, y->at);
         PUSH(m, area, y->area);
     }
-    // One that stands on a single foot, or on so many that they are none, has none that is short.
-    if (area.n < 2 || soles.n > MOST) return;
+    // One that stands on a single foot has none that is short.
+    if (area.n < 2) return;
     qsort(area.p, area.n, sizeof *area.p, by_area);
     const double usual = area.p[(area.n - 1) / 2];
-    for (size_t i = 0; i < soles.n; i++) {
-        const Sole *y = &soles.p[i];
+    for (size_t i = 0; i < all.n; i++) {
+        const Foot *y = &all.p[i];
         Hit h;
-        if (y->low <= w->floor + tol || y->area < .5 * usual || y->area > 2. * usual) continue;
+        if (y->low <= w->floor + tol || y->sole > w->floor + upto || y->area < .5 * usual || y->area > 2. * usual) continue;
+        // Bricks of one course, toes of one paw: what stands beside it nearer than it is wide is one foot with it.
+        const float wide_ = leastf(y->hi.c[0] - y->lo.c[0], y->hi.c[1] - y->lo.c[1]);
+        bool apart = true;
+        for (size_t k = 0; k < all.n && apart; k++) apart = k == i || between(y, &all.p[k]) > .5f * wide_;
         // Something of the thing itself under it, and it is no foot; what is higher between the feet is none either.
-        if (bvh_ray(&o->tree, sub(y->at, v3(0.f, 0.f, 1e-4f * o->big)), v3(0.f, 0.f, -1.f), o->big, &h) || stands_round(&stands, y->at)) continue;
-        PUSH(m, at, ((ProbeSpot){v3(y->at.c[0], y->at.c[1], y->low), y->low - w->floor, 1, y->part, NULL}));
+        if (!apart || bvh_ray(&o->tree, sub(y->at, v3(0.f, 0.f, 1e-4f * o->big)), v3(0.f, 0.f, -1.f), o->big, &h) || stands_round(&stands, y->at)) continue;
+        PUSH(m, at, ((ProbeSpot){v3(y->at.c[0], y->at.c[1], y->sole), y->sole - w->floor, 1, y->part, NULL}));
     }
     // Few of many: where more are short than stand it is made so, and so are the claws of a bee.
     size_t like = 0;

@@ -212,6 +212,8 @@ static double pieces(Laid *l, const Ids *mine) {
 
 static void tell(Mem *m, ProbeFinds *out, const char *check, bool error, const char *message, const char *fix, ProbeSpots at, const char *unit) { PUSH(m, *out, ((ProbeFind){check, error, message, fix, at, unit, false, {{0}, {0}, 0.f}})); }
 /// What was told last is told to who asks for it alone, unless it is `loud`.
+/// Strips of hair, fur, leaves and grass: cut out of cards, hundreds of them of a few triangles each.
+static bool strips(const Laid *l) { return l->mat && l->mat->cut && l->charts > 100 && l->tris.n <= 12 * l->charts; }
 static void hush(ProbeFinds *out, bool loud) { AT(*out, out->n - 1).quiet = !loud; }
 /// For pictures: the faces of what was told last.
 static void faced(const ProbeFile *f, float reach, ProbeFinds *out, Tri3s faces) { if (f->marked) AT(*out, out->n - 1).marks = (ProbeMarks){faces, {0}, reach}; }
@@ -398,7 +400,7 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         const ProbeSpots g = probe_grouped(m, &coarse, reach);
         tell(m, out, "texels_uneven", false, F("%s%s of the surface has less than half the usual %.0f pixels a metre: %s", of, per_cent(m, low / all), o->texel[1], probe_where(m, f, &g, 3, NULL)), "larger UV pieces there", g, "m2");
         faced(f, reach, out, coarse_);
-        hush(out, (double)few[0] > COARSE * all_ || (double)few[1] > COARSER * all_);
+        hush(out, !strips(l) && ((double)few[0] > COARSE * all_ || (double)few[1] > COARSER * all_));
     }
     if (o->stretched > .05 || (o->worst > 3.f && o->stretched > .005)) {
         // By how much less it is stretched than its UVs say, for what was painted on it in time for that.
@@ -409,9 +411,8 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         const int k = by[0] >= by[1] && by[0] >= by[2] ? 0 : by[1] >= by[2] ? 1 : 2;
         tell(m, out, "uv_stretch", false, F("%sstretched more than 1.35 to 1 on %s of the surface, up to %.2g to 1, mostly along %c: %s", of, per_cent(m, o->stretched), (double)o->worst, "xyz"[k], probe_where(m, f, &g, 3, NULL)), F("cut its UVs so that %c has as many pixels a metre as the rest", "xyz"[k]), g, "m2 x stretch");
         faced(f, reach, out, pulled_);
-        // Strips of hair, fur, leaves and grass, hundreds of them of a few triangles each: strands painted along them bear it, and it saves pixels.
-        const bool strips = l->mat && l->mat->cut && l->charts > 100 && l->tris.n <= 12 * l->charts;
-        hush(out, !strips && (double)seen > PULLED * all_);
+        // Strands painted along strips bear it, and it saves pixels.
+        hush(out, !strips(l) && (double)seen > PULLED * all_);
     }
 }
 
@@ -458,7 +459,7 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     }
     const ProbeSpots none = {0};
     // Of a picture of colours to pick from one model needs little, and others share it.
-    if (!l->tiles && !l->plain && o->wide * o->high >= 512 * 512 && o->used < .25) tell(m, out, "uv_waste", false, F("%sonly %.0f %% of its %zux%zu picture is used, for %.0f pixels a metre", of, o->used * 100., o->wide, o->high, o->texel[1]), F("lay its UVs larger and closer: well laid they fill 60 %% or more, here %.0f pixels a metre, or as many from a picture half as wide", o->texel[1] * sqrt(.65 / most(o->used, 1e-3))), none, NULL);
+    if (!l->tiles && !l->plain && !strips(l) && o->wide * o->high >= 512 * 512 && o->used < .25) tell(m, out, "uv_waste", false, F("%sonly %.0f %% of its %zux%zu picture is used, for %.0f pixels a metre", of, o->used * 100., o->wide, o->high, o->texel[1]), F("lay its UVs larger and closer: well laid they fill 60 %% or more, here %.0f pixels a metre, or as many from a picture half as wide", o->texel[1] * sqrt(.65 / most(o->used, 1e-3))), none, NULL);
     if (l->maps[PROBE_NORMAL] && all->seen) {
         const double seen = (double)all->seen;
         if (evenly(l->maps[PROBE_NORMAL], 0, 2, 3)) tell(m, out, "normal_flat", false, F("%sits normal picture is flat: it does nothing", of), "bake the detail into it, or leave it out", none, NULL);

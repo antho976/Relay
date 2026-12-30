@@ -40,6 +40,8 @@ static bool rests(const V3 *at, size_t n, D3 under, double big, double x[3]) {
     }
     return false;
 }
+/// Twice the area of a triangle seen from above, less than 0 where it runs with the clock.
+static float turned2(V3 a, V3 b, V3 c) { return (b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (c.c[0] - a.c[0]); }
 /// Whether what it would come to rest on is no level one. A stone rests on three points of its own, so there have to be more of them in the one plane.
 static void askew(CheckSpoilt *w) {
     Mem *m = w->m;
@@ -69,6 +71,32 @@ static void askew(CheckSpoilt *w) {
         for (size_t k = 0; k < on.n && k < 64 && new; k++) new = len(sub(on.p[k], p)) > .004f * s->big;
         if (new) PUSH(m, on, p);
     }
+    // Whatever comes to rest touches at three places, whichever way it lies: a pot and the tip of a leaf beside it, three paws, a rim that swings up and down.
+    // Only what was made level and then tipped has more of itself in that plane, beside the widest three.
+    const size_t n = on.n < 160 ? on.n : 160;
+    float widest = 0.f, beside = 0.f;
+    size_t best[3] = {0, 0, 0};
+    for (size_t a = 0; a < n; a++) for (size_t b = a + 1; b < n; b++) for (size_t c = b + 1; c < n; c++) {
+        const float two = fabsf(turned2(on.p[a], on.p[b], on.p[c]));
+        if (two > widest) { widest = two; best[0] = a; best[1] = b; best[2] = c; }
+    }
+    if (!(widest > 0.f)) return;
+    if (turned2(on.p[best[0]], on.p[best[1]], on.p[best[2]]) < 0.f) { const size_t k = best[1]; best[1] = best[2]; best[2] = k; }
+    for (size_t i = 0; i < on.n; i++) for (size_t k = 0; k < 3; k++) {
+        const V3 a = AT(on, SPOT(best, k)), b = AT(on, SPOT(best, (k + 1) % 3));
+        beside = mostf(beside, -turned2(a, b, AT(on, i)) / hypotf(b.c[0] - a.c[0], b.c[1] - a.c[1]));
+    }
+    if (beside < .1f * mostf(hi.c[0] - lo.c[0], hi.c[1] - lo.c[1])) return;
+    // And sides that lie in it, from about one end to the other: soles. The rim of a helmet or of a boot's leg is a rounded edge that slants because it was drawn so.
+    V3 flat[2] = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)};
+    const V3 down = unit(v3((float)x[0], (float)x[1], -1.f));
+    for (size_t t = 0; t < w->way.n; t++) {
+        const Tri3 c = tri_of(w, t);
+        bool lies = dot(AT(w->way, t), down) > .9999f;
+        for (int k = 0; k < 3; k++) lies = lies && (double)c.p[k].c[2] - (x[0] * (double)c.p[k].c[0] + x[1] * (double)c.p[k].c[1] + x[2]) <= .001 * (double)s->big;
+        for (int k = 0; k < 3 && lies; k++) { flat[0] = lower(flat[0], c.p[k]); flat[1] = upper(flat[1], c.p[k]); }
+    }
+    for (int k = 0; k < 2; k++) if (!(flat[1].c[k] - flat[0].c[k] > .5f * (hi.c[k] - lo.c[k]))) return;
     // Wide enough to stand on.
     if (on.n < 6 || hi.c[0] - lo.c[0] < .3f * (s->hi.c[0] - s->lo.c[0]) || hi.c[1] - lo.c[1] < .3f * (s->hi.c[1] - s->lo.c[1])) return;
     static const char *const WAY[4] = {"+X", "+Y", "-X", "-Y"};

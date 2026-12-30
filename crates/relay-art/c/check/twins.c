@@ -100,6 +100,13 @@ static ProbeSpots spot(const CheckSpoilt *w, const Bulk *b, double much, const c
 }
 static void marked(const CheckSpoilt *w, ProbeMarks *to, uint32_t piece) { for (size_t t = 0; w->f->marked && t < w->way.n; t++) if (AT(w->s->piece, t) == piece) check_face(w, to, (uint32_t)t); }
 
+/// Whether two pieces come as near each other as that, by their boxes.
+static bool meet(const CheckSpoilt *w, uint32_t a, uint32_t b, double near) {
+    const ProbePiece *x = &AT(w->s->pieces, a), *y = &AT(w->s->pieces, b);
+    for (int k = 0; k < 3; k++) if ((double)(x->lo.c[k] - y->hi.c[k]) > near || (double)(y->lo.c[k] - x->hi.c[k]) > near) return false;
+    return true;
+}
+
 void check_twins(CheckSpoilt *w) {
     Mem *m = w->m, own;
     const size_t n = w->s->pieces.n;
@@ -122,6 +129,7 @@ void check_twins(CheckSpoilt *w) {
         }
     }
     OddOnes odd = {0};
+    bool posed = false;
     for (int g = 0; g < 2; g++) {
         const Glass *x = &best[g];
         // Of what does not fit no more than a few pieces: a model whose order is another says nothing.
@@ -143,6 +151,9 @@ void check_twins(CheckSpoilt *w) {
             if (!larger && !askew && far < .006 * big) continue;
             // Seen at all: small screws of two makes are nobody's fault.
             if (most(a->big, b->big) < .03 * big) continue;
+            // What was put askew by a slip was turned where it stands. What is turned and has gone along swings from where it hangs: a leg that is lifted, a door
+            // that is open. That is a pose, and a model in a pose has no order to be out of.
+            if (askew && far > .04 * most(a->big, b->big)) { posed = true; continue; }
             // Others of the same make that have no image either: it is another order they stand in, such as a ring.
             size_t alike = 0;
             for (size_t q = 0; q < n && alike < 2; q++) alike += q != i && q != k && AT(to[g], q) == PROBE_NONE && fabs(like(a, &l.p[q]) - 1.) < .01;
@@ -153,6 +164,8 @@ void check_twins(CheckSpoilt *w) {
         for (size_t i = 0; i < n; i++) for (size_t k = 0; k < n && AT(to[g], i) == PROBE_NONE; k++) {
             const Bulk *a = &l.p[k], *b = &l.p[i];
             if (AT(to[g], k) != k || b->big < .05 * big || fabs(b->mid.c[x->axis] - x->at) > .02 * big) continue;
+            // One within the other: the layers of a flame, a cup and its lining.
+            if (dlen(dsub(a->mid, b->mid)) < .3 * most(a->big, b->big)) continue;
             const double size = like(a, b), off = size > .5 && size < 2. ? apart(b->by, a->by, size * size) / (spread(a->by) * size * size) : 0.;
             const bool larger = size > 0. && fabs(size - 1.) > .03, askew = off > .06 && !larger;
             if (!(size > .5 && size < 2.) || (!larger && !askew)) continue;
@@ -160,6 +173,28 @@ void check_twins(CheckSpoilt *w) {
             break;
         }
     }
+    // Nor is one out of order whose neighbour is too, another way than it: a paw is lifted, and the leg over it is bent for it.
+    size_t stay = 0;
+    Flags bent = {0};
+    SIZED(&own, bent, odd.n);
+    FILL(bent, 0);
+    for (size_t i = 0; i < odd.n; i++) for (size_t k = 0; k < odd.n; k++) {
+        const Odd *o = &odd.p[i], *q = &odd.p[k];
+        if (i == k || o->axis < 0 || q->axis != o->axis || dlen(dsub(q->by, o->by)) < .01 * big) continue;
+        bent.p[i] |= meet(w, o->a, q->a, .01 * big) || meet(w, o->a, q->b, .01 * big) || meet(w, o->b, q->a, .01 * big) || meet(w, o->b, q->b, .01 * big);
+    }
+    // Also where that leg was drawn anew for it, shorter or bent, and is no likeness of the other any more: of one make still, by its triangles, and about in its place.
+    for (size_t i = 0; i < odd.n; i++) for (uint32_t q = 0; q < n && !bent.p[i]; q++) {
+        const Odd *o = &odd.p[i];
+        if (o->axis < 0 || q == o->a || q == o->b || AT(to[o->axis], q) != PROBE_NONE || !meet(w, q, o->a, .01 * big)) continue;
+        for (uint32_t k = 0; k < n && !bent.p[i]; k++) {
+            if (k == q || k == o->a || k == o->b || AT(to[o->axis], k) != PROBE_NONE || l.p[k].tris != l.p[q].tris || !meet(w, k, o->b, .01 * big)) continue;
+            const D3 by = dsub(l.p[k].mid, across(l.p[q].mid, o->axis, best[o->axis].at));
+            bent.p[i] = dlen(by) < .3 * most(l.p[q].big, l.p[k].big) && dlen(dsub(by, o->by)) > .01 * big;
+        }
+    }
+    for (size_t i = 0; i < odd.n; i++) { if (!posed && !bent.p[i]) odd.p[stay++] = odd.p[i]; else posed = true; }
+    odd.n = stay;
     // One that is off in both mirrors is the one that is wrong.
     for (size_t i = 0; i < odd.n && i < 3; i++) {
         const Odd *o = &odd.p[i];
@@ -184,18 +219,22 @@ void check_twins(CheckSpoilt *w) {
         marked(w, &AT(*w->out, w->out->n - 1).marks, bad);
     }
     // Four at the corners, and one of them gone.
-    if (!odd.n && best[0].fits > .5 && best[1].fits > .5) for (size_t i = 0; i < n; i++) {
+    if (!odd.n && !posed && best[0].fits > .5 && best[1].fits > .5) for (size_t i = 0; i < n; i++) {
         const uint32_t a = AT(to[0], i), b = AT(to[1], i);
         if (a == PROBE_NONE || b == PROBE_NONE || a == i || b == i || l.p[i].big < .03 * big) continue;
         if (AT(to[1], a) != PROBE_NONE || AT(to[0], b) != PROBE_NONE) continue;
         Bulk none = l.p[i];
         none.mid = across(across(none.mid, 0, best[0].at), 1, best[1].at);
+        // It may be there, moved or bent: whatever has no image itself and is about there is it.
+        bool there = false;
+        for (size_t q = 0; q < n && !there; q++) there = AT(to[0], q) == PROBE_NONE && AT(to[1], q) == PROBE_NONE && dlen(dsub(l.p[q].mid, none.mid)) < .6 * most(l.p[q].big, none.big) && like(&l.p[i], &l.p[q]) > .5 && like(&l.p[i], &l.p[q]) < 2.;
+        if (there) break;
         check_told(w, "odd_one", F("three alike stand at three corners, such as %s, and there is none at the fourth, %s", place_of(w, &l.p[i]), probe_at(m, v3((float)none.mid.c[0], (float)none.mid.c[1], (float)none.mid.c[2]))), "put the fourth there, unless it is meant to be gone", spot(w, &none, 0., NULL), "m off");
         break;
     }
     // Alike in a ring about the middle, each as far from the next, and one of them gone.
     const double cx = best[0].fits > 0. ? best[0].at : l.p[largest].mid.c[0], cy = best[1].fits > 0. ? best[1].at : l.p[largest].mid.c[1];
-    for (size_t i = 0; i < n && !odd.n; i++) {
+    for (size_t i = 0; i < n && !odd.n && !posed; i++) {
         const Bulk *a = &l.p[i];
         const double r = hypot(a->mid.c[0] - cx, a->mid.c[1] - cy), from = atan2(a->mid.c[1] - cy, a->mid.c[0] - cx), wide_ = hypot((double)(AT(w->s->pieces, a->piece).hi.c[0] - AT(w->s->pieces, a->piece).lo.c[0]), (double)(AT(w->s->pieces, a->piece).hi.c[1] - AT(w->s->pieces, a->piece).lo.c[1]));
         // Walls of a box that is open at one side are no such ring: what stands in it is narrower than its way from the middle.

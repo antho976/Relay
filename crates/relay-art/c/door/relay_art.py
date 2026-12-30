@@ -297,6 +297,8 @@ def _made(a, parts, held, mat, keep, whole):
     flat = parts and isinstance(parts[0], str) and parts[0].startswith("cloth.")
     if "uv" in g and (flat or whole or (keep and held and (all(m.uv is not None for m in held) or any(np.ndim(x) > 1 for m in held for l in m.looks.values() for x in l.values())))):
         o.uv = g["uv"]
+    if a.get("wrong"):
+        o.told = _shown({"wrong": a["wrong"]})
     if keep and held:
         o._from(held, g["from"].reshape(-1), g["pfrom"].reshape(-1), g["pshare"], mat)
     return o
@@ -834,7 +836,9 @@ class Mesh:
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
         def one(p):
             self.told = a = ask("check", path=p, **options)
-            all_ = [(c.get("clip"), x) for c in ({}, *a.get("clips", [])) for x in (a if not c else c).get("findings", [])]
+            # Of what has bones the body, what it is as a shape, and each clip have lists of their own.
+            all_ = [(c.get("clip"), x) for c in (a, a.get("shape") or {}, *a.get("clips", [])) for x in c.get("findings", [])]
+            all_.sort(key=lambda x: not (x[1].startswith("ERROR ") if isinstance(x[1], str) else x[1].get("severity") == "error"))
             lines = [x if isinstance(x, str) else f"{f'{c}: ' if c else ''}{x['check']}: {x['message']}" + (f". Fix: {x['fix']}" if x.get("fix") else "") for c, x in all_]
             return [x.replace(os.path.basename(p)[:-4], "SM_Mesh") for x in lines]
         return self._filed(one, mats)

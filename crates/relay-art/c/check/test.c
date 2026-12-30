@@ -284,10 +284,24 @@ static void spoilt(unsigned threads) {
     const Table sound = {{{0.f, 0.f, 0.f}}, 0.f, 1.f, -1, 0.f, false, false};
     { NEW_; table(&h, sound); has(&h, "a table", NULL, ""); }
     { NEW_; Table t = sound; t.turn = .4f; t.low = true; table(&h, t); has(&h, "one leg turned", "odd_one", "is turned another way; the other: "); }
+    // Turned and gone along with it is lifted, as a paw is.
+    { NEW_; Table t = sound; t.turn = .4f; t.low = true; t.off = v3(0.f, -.03f, .03f); table(&h, t); has(&h, "one leg lifted", NULL, ""); }
     { NEW_; Table t = sound; t.off = v3(0.f, .06f, 0.f); table(&h, t); has(&h, "one leg 6 cm off", "odd_one", "sits 60 mm back (+Y)"); }
     { NEW_; Table t = sound; t.size = 1.25f; t.off = v3(0.f, 0.f, .0875f); table(&h, t); has(&h, "one leg larger", "odd_one", "1.25 times as large"); }
     { NEW_; Table t = sound; t.less = 3; table(&h, t); has(&h, "one leg gone", "odd_one", "none at the fourth, (0.42, 0.3, 0.35)"); }
     { NEW_; Table t = sound; t.lean = .0524f; table(&h, t); has(&h, "it leans", "tilted", "leans 3.0 degrees"); }
+    // A pot, and the tip of a leaf that hangs beside it lower than it stands.
+    { NEW_; harm_part(&h, "pot", harm_mat(&h, "Clay")); harm_box(&h, v3(0.f, 0.f, .2f), v3(.1f, .1f, .1f), 0.f, 0.f, false); harm_box(&h, v3(0.f, .13f, .18f), v3(.01f, .003f, .09f), 0.f, .3f, false); has(&h, "a leaf that hangs below its pot", NULL, ""); }
+    { NEW_; harm_part(&h, "flame", harm_mat(&h, "Flame")); harm_box(&h, v3(0.f, 0.f, .2f), v3(.1f, .08f, .2f), 0.f, 0.f, false); harm_box(&h, v3(0.f, 0.f, .2f), v3(.08f, .064f, .16f), .3f, 0.f, false); has(&h, "a flame in a flame", NULL, ""); }
+    // An eye in the skin of its head, and under it; and what else is under it is nobody's fault.
+    for (int k = 0; k < 4; k++) {
+        NEW_;
+        harm_part(&h, "head", harm_mat(&h, "Skin"));
+        harm_box(&h, v3(0.f, 0.f, .1f), v3(.1f, .1f, .1f), 0.f, 0.f, false);
+        harm_part(&h, "in it", harm_mat(&h, k == 2 ? "Bolt" : k == 3 ? "Eye_Socket" : "Eye"));
+        harm_box(&h, v3(0.f, k ? -.07f : -.095f, .13f), v3(.012f, .012f, .012f), 0.f, 0.f, false);
+        has(&h, k == 1 ? "an eye under the skin" : k ? "a bolt or a socket under it" : "an eye in the skin", k == 1 ? "buried" : NULL, "all of it lies inside the head");
+    }
     { NEW_; Table t = sound; t.round_ = true; table(&h, t); has(&h, "all its edges shaded round", "smeared", "shaded as if they were round"); }
     // Five posts in a ring and one of them gone; and of a stone nothing, though it rests on three points and leans by that.
     for (int less = 0; less < 2; less++) {
