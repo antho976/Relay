@@ -26,6 +26,36 @@ static float share_named(const char *plain, size_t spines) {
     for (int i = 0; i < 8; i++) if (strlen(ALL[i].name) == n && !memcmp(ALL[i].name, plain, n)) return ALL[i].by;
     return n >= 5 && !memcmp(plain, "spine", 5) ? 0.36f / (float)spines : 0.f;
 }
+/// Parts that weigh nothing: a thin sheet on a row of bones of its own, a flag that stands off the body. As if it were filled up to the bone it would
+/// weigh as much as a leg and pull whoever carries it over. What swings, a skirt, has its place among the weights as before. Empty: there are none.
+static Flags sheets(Mem *m, const Figure *f) {
+    const Layer *part = mesh_layer(&f->mesh, "part");
+    Flags o = {0}, swings = {0};
+    bool any = false;
+    for (size_t j = 0; j < f->joints.n; j++) any |= rig_row_named(f->joints.p[j].name) > 0;
+    if (!any || !part || part->data.kind != OF_U32 || part->data.u32.n != faces_of(&f->mesh)) return o;
+    swings = rig_added(m, f);
+    Reals full = {0}, wide = {0}, rows = {0};
+    uint32_t most_ = 0;
+    for (size_t t = 0; t < part->data.u32.n; t++) if (part->data.u32.p[t] != UINT32_MAX && part->data.u32.p[t] > most_) most_ = part->data.u32.p[t];
+    if ((size_t)most_ > faces_of(&f->mesh)) return o;
+    SIZED(m, full, (size_t)most_ + 1); FILL(full, 0.);
+    SIZED(m, wide, full.n); FILL(wide, 0.);
+    SIZED(m, rows, full.n); FILL(rows, 0.);
+    for (size_t t = 0; t < faces_of(&f->mesh); t++) {
+        const uint32_t k = part->data.u32.p[t];
+        const size_t first = f->mesh.from.p[t], on = AT(f->skin, AT(f->mesh.corners, first)).c[0].bone;
+        if (k == UINT32_MAX) continue;
+        const V3 a = AT(f->mesh.at, AT(f->mesh.corners, first)), b = AT(f->mesh.at, AT(f->mesh.corners, first + 1)), c = AT(f->mesh.at, AT(f->mesh.corners, first + 2));
+        const double area = (double)len(cross(sub(b, a), sub(c, a))) / 2.;
+        AT(full, k) += (double)dot(a, cross(b, c)) / 6.;
+        AT(wide, k) += area;
+        if (on < f->joints.n && !AT(swings, on) && rig_row_named(f->joints.p[on].name)) AT(rows, k) += area;
+    }
+    SIZED(m, o, full.n);
+    for (size_t k = 0; k < full.n; k++) o.p[k] = rows.p[k] > 0.6 * wide.p[k] && fabs(full.p[k]) < 0.01 * wide.p[k];
+    return o;
+}
 /// Read off the skin, as if it were filled; shares of a person's body by name where there is none.
 static Lumps weight_of(Mem *m, const Figure *f, Pose rest) {
     size_t n = f->joints.n;
@@ -38,7 +68,10 @@ static Lumps weight_of(Mem *m, const Figure *f, Pose rest) {
     Kids kids = {0};
     for (size_t j = 0; j < n; j++) PUSH(m, kids, (V3s){0});
     for (size_t k = 0; k < n; k++) if (f->joints.p[k].parent != NO_BONE) PUSH(m, AT(kids, f->joints.p[k].parent), AT(rest, k).t);
+    const Flags thin = sheets(m, f);
+    const Layer *part = thin.n ? mesh_layer(&f->mesh, "part") : NULL;
     for (size_t t = 0; t < faces_of(&f->mesh); t++) {
+        if (part && part->data.u32.p[t] != UINT32_MAX && AT(thin, part->data.u32.p[t])) continue;
         size_t first = f->mesh.from.p[t];
         V3 p[3];
         for (size_t k = 0; k < 3; k++) p[k] = AT(f->mesh.at, AT(f->mesh.corners, first + k));
@@ -696,7 +729,7 @@ bool entire_balance(Mem *mem, const Figure *f, const Clip *c, Flags when, float 
     mem_open(m);
     Pose rest = rig_stands(m, f);
     Lumps w = weight_of(m, f, rest);
-    float scale = motion_scale(rest);
+    float scale = motion_scale(f, rest);
     LIST(FootSkin, Skins);
     Skins soles = {0};
     Ats feet = motion_feet(m, f);

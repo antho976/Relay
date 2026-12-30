@@ -13,7 +13,7 @@ static const float WAIST = 0.15f, BY_WAIST = 0.6f;
 /// How far a wall is looked for from a point of cloth (c/cloth/sway.c).
 static const float REACH = 0.14f;
 
-float swing_big(Mem *m, const Figure *f) { float k = motion_scale(rig_stands(m, f)); return k > 1.35f ? k : 1.f; }
+float swing_big(Mem *m, const Figure *f) { float k = motion_scale(f, rig_stands(m, f)); return k > 1.35f ? k : 1.f; }
 
 // ---- a sheet's points about `step` apart, evenly: each stands for those nearest it, and three that meet are a triangle
 typedef struct { Ids kept; Tris tris; GoesByList with; } Even;

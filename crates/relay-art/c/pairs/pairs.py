@@ -4,6 +4,7 @@ and what comes sorted. Sessions that do not know of each other build features th
   pairs.py run <program> [from [to]]      recipe after recipe (each number gives the same recipe again), until to, or MINUTES= are over, or it is stopped
   pairs.py one <program> <number|x.star>  one of them, all it says shown
   pairs.py less <program> <number|x.star> [kind]  takes away line after line, word after word while the same thing comes: the shortest recipe that shows it
+  pairs.py lessen <program>               the same for one of each sort of thing found so far, EACH= minutes each (6): AT/less/
   pairs.py show <number>                  the recipe alone
   pairs.py sorted                         what was found so far, the like of it together, with the numbers that show it
   pairs.py pairs                          which pairs were tried, how often, and which never
@@ -25,7 +26,7 @@ def said(v):
     if isinstance(v, (list, tuple)): return ("[%s]" if isinstance(v, list) else "(%s)" if len(v) != 1 else "(%s,)") % ", ".join(map(said, v))
     if isinstance(v, dict): return "{%s}" % ", ".join(f"{said(k)}: {said(x)}" for k, x in v.items())
     return repr(v)
-def call(name, *a, **k): return Raw(f"{name}({', '.join([said(x) for x in a] + [f'{n}={said(x)}' for n, x in k.items()])})")
+def call(name, /, *a, **k): return Raw(f"{name}({', '.join([said(x) for x in a] + [f'{n}={said(x)}' for n, x in k.items()])})")
 class Dice:
     def __init__(self, seed): self.r = random.Random(seed)
     def may(self, p=.5): return self.r.random() < p
@@ -74,7 +75,7 @@ def files_of(d):
 RUNNING = set()
 class Work:
     def __init__(self, program, top, shelf=None, threads=int(os.environ.get("THREADS", 1))):
-        self.program = program; self.top = top; self.w = top + "/work"; shelf = shelf or AT + "/shelf"
+        self.program = program; self.top = top; self.w = top + "/work"; shelf = shelf or f"{AT}/shelf/{hash_of(repr(os.stat(program)[6:9])):08x}"      # one for each program: what another kept is not its answer
         for x in (self.w, top + "/home", top + "/run", top + "/tmp", shelf): os.makedirs(x, exist_ok=True)
         self.env = {"PATH": "/usr/bin:/bin", "HOME": top + "/home", "XDG_CACHE_HOME": shelf, "XDG_RUNTIME_DIR": top + "/run", "TMPDIR": top + "/tmp", "RELAY_ART_THREADS": str(threads), "RELAY_ART_GPU": "0", "RELAY_ART_FULL": "1",
             "ASAN_OPTIONS": "detect_leaks=0:allocator_may_return_null=1", "UBSAN_OPTIONS": "print_stacktrace=1", **{k: v for k, v in os.environ.items() if k in ("ASAN_SYMBOLIZER_PATH", "MSAN_OPTIONS", "TSAN_OPTIONS")}}
@@ -106,7 +107,7 @@ def words(r):
     seek({k: v for k, v in a.items() if k != "failed"}, "")
     if not out and r["end"]: out.append(("refused", (r["err"] or r["out"])[:900]))
     return list(dict.fromkeys(out))
-def through(program, text, files, top, full=False, fresh=False, engine=None):
+def through(program, text, files, top, fresh=False, engine=None, short=False):
     """All asks of one recipe; [(kind, words)] and what was said."""
     shutil.rmtree(top, ignore_errors=True); w = Work(program, top); open(w.w + "/x.star", "w").write(text)
     if files: shutil.copytree(AT + "/in", w.w + "/in")
@@ -115,7 +116,7 @@ def through(program, text, files, top, full=False, fresh=False, engine=None):
         r = of.ask(*a); all_.append(r); return r
     def bad(l): return [x for x in l if x[0] in ("stopped", "hang")]
     b = ask("build", "x.star"); found += words(b)
-    if bad(found): return found, all_
+    if short or bad(found): return found, all_
     if any(k == "refused" for k, _ in found):
         r = ask("build", "x.star"); return found + bad(words(r)) + ([] if plain(r["out"] + r["err"], w.top) == plain(b["out"] + b["err"], w.top) else [("differs", "build: the second refusal is another one")]), all_
     b2 = ask("build", "x.star"); found += bad(words(b2))
@@ -229,19 +230,36 @@ def lesser(text):
                     if field == "keys": del x.values[k]
                     s = out(t)
                     if s: yield s
-def less(program, what, kind=None):
-    ready(program); text, files = recipe_of(what); text = ast.unparse(ast.parse(text)) + "\n"; top = f"{AT}/at/less{os.getpid()}"
-    fresh = kind == "differs" or False
-    found, _ = through(program, text, files, top, fresh=fresh)
-    if not found: sys.exit("nothing comes of it")
-    k0, t0 = min((x for x in found if not kind or x[0] == kind or kind in x[1]), key=lambda x: BAD.index(x[0])); want = (k0, kind_of(t0)[:60]); print("looking for", want, flush=True)
-    def shows(t): return any((k, kind_of(w)[:60]) == want for k, w in through(program, t, "in/" in t, top, fresh=fresh)[0])
+def less(program, what, kind=None, top=None, end=1e18, say=print):
+    """The shortest recipe that shows the worst of what comes, or `kind`, a sort of it or some of its words."""
+    text, files = recipe_of(what); text = ast.unparse(ast.parse(text)) + "\n"; top = top or f"{AT}/at/less{os.getpid()}"; found = []
+    # What the first build says is asked for by the build alone.
+    for short in (True, False):
+        found = [x for x in through(program, text, files, top, fresh=not short, short=short)[0] if not kind or x[0] == kind or kind in x[1] or kind in kind_of(x[1])]
+        if found: break
+    if not found: return None, None
+    k0, t0 = min(found, key=lambda x: BAD.index(x[0])); want = (k0, kind_of(t0)[:60]); say("looking for", want, flush=True)
+    def shows(t): return any((k, kind_of(w)[:60]) == want for k, w in through(program, t, "in/" in t, top, fresh=not short, short=short)[0])
     again = True
-    while again:
+    while again and time.time() < end:
         again = False
         for t in lesser(text):
-            if shows(t): text = t; again = True; print(f"--- {len(text)} letters\n{text}", flush=True); break
-    print(f"=== {want[0]}: {t0}\n{text}"); shutil.rmtree(top, ignore_errors=True)
+            if time.time() > end: break
+            if shows(t): text = t; again = True; say(f"--- {len(text)} letters\n{text}", flush=True); break
+    shutil.rmtree(top, ignore_errors=True); return text, f"{k0}: {t0}"
+def lessen(program):
+    """Each sort of thing found so far made as short as it goes in EACH= minutes (6), kept in AT/less/."""
+    each = 60 * float(os.environ.get("EACH", 6)); os.makedirs(AT + "/less", exist_ok=True); by = {}; end = time.time() + 60 * float(os.environ.get("MINUTES", 1e9))
+    for x in log():
+        for k, t in x["found"]:
+            if k in ("stopped", "hang", "differs", "lost", "failed"): by.setdefault((k, kind_of(t)[:60]), (x["s"], x["n"]))
+    def one(w):
+        (k, t), (_, n) = w; to = f"{AT}/less/{hash_of(k + t):08x}.star"
+        if os.path.exists(to) or time.time() > end: return
+        text, what = less(program, str(n), t, f"{AT}/at/less{hash_of(k + t)}", time.time() + each, lambda *a, **k: None)
+        with open(to, "w") as f: f.write(f"# {n}, {what or 'does not come again: ' + k + ' ' + t}\n{text or ''}")
+        print(open(to).read(), flush=True)
+    with cf.ThreadPoolExecutor(int(os.environ.get("JOBS", 3))) as x: list(x.map(one, sorted(by.items(), key=lambda w: (BAD.index(w[0][0]), w[1]))))
 def main():
     sys.path.insert(0, HERE); sys.modules["pairs"] = sys.modules["__main__"]; a = sys.argv[1:]
     if not a: sys.exit(__doc__)
@@ -250,7 +268,9 @@ def main():
         ready(os.path.realpath(a[1])); text, files = recipe_of(a[2]); print(text); found, all_ = through(os.path.realpath(a[1]), text, files, f"{AT}/at/one{os.getpid()}", fresh="FRESH" in os.environ, engine=os.environ.get("ENGINE"))
         for r in all_: print(f"--- {' '.join(map(str, r['ask']))[:200]}: end {r['end']}, {r['s']} s\n{r['out'][:int(os.environ.get('LONG', 1500))]}{r['err'][:3000]}")
         print("\n".join(f"=== {k}: {t}" for k, t in found) or "=== fine")
-    elif a[0] == "less": less(os.path.realpath(a[1]), *a[2:4])
+    elif a[0] == "less":
+        ready(os.path.realpath(a[1])); text, what = less(os.path.realpath(a[1]), *a[2:4]); print(f"=== {what}\n{text}" if text else "nothing comes of it")
+    elif a[0] == "lessen": ready(os.path.realpath(a[1])); lessen(os.path.realpath(a[1]))
     elif a[0] == "show": print(recipe_of(a[1])[0])
     elif a[0] == "sorted":
         l = log(); by = collections.defaultdict(list); first = {}

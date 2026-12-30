@@ -112,7 +112,7 @@ static bool plays(Making *k, size_t nth, const char **why) {
     if (!show_play(m, f, &own, all.p, all.n, fresh, long_, first, &help, why)) return false;
     // One that lies in the end lies on the floor with all that rests on it.
     if (all.p[all.n - 1].what == PLAY_WHAT_FALL) {
-        const float end = clip_length(&own), size = sqrtf(motion_scale(rig_stands(m, f)));
+        const float end = clip_length(&own), size = sqrtf(motion_scale(f, rig_stands(m, f)));
         float land = 0.f;
         for (size_t i = own.events.n; i-- > 0;) if (!strcmp(own.events.p[i].name, "land")) { land = own.events.p[i].t; break; }
         land = mostf(land, (float)from / own.fps);

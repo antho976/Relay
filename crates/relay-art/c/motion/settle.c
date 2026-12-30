@@ -157,7 +157,7 @@ bool settle_new(Mem *m, const Figure *f, RestParts parts, Settling *out, const c
     o.pelvis = member_find(l.names, "pelvis");
     if (o.pelvis == NO_BONE) { *why = "a body with a pelvis is needed"; return false; }
     o.head = member_find(l.names, "head");
-    o.size = motion_scale(o.rest);
+    o.size = motion_scale(o.f, o.rest);
     for (int k = 0; k < 3; k++) { PUSH(m, o.ease, 0.07f * o.size); PUSH(m, o.finger, 0); }
     may_turn(&l, o.pelvis, OWN, 3, EASES(12.f, 7.f, 8.f), LOOSE);
     Ats spine = {0};

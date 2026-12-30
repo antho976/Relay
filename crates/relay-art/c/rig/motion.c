@@ -100,13 +100,32 @@ V3s motion_skin_at(Mem *m, const FootSkin *s, const Figure *f, Pose pose) {
     return o;
 }
 
-float motion_scale(Pose rest) {
+static bool swings(const Figure *f, const char *name) {
+    for (size_t c = 0; c < f->chains.n; c++) for (size_t b = 0; b < f->chains.p[c].bones.n; b++) if (!strcmp(f->chains.p[c].bones.p[b], name)) return true;
+    return false;
+}
+size_t rig_row_named(const char *name) {
+    size_t n = strlen(name), k = n;
+    while (k && name[k - 1] >= '0' && name[k - 1] <= '9') k--;
+    if (k == n || k < 2 || name[k - 1] != '_') return 0;
+    static const char *const OWN[4] = {"spine_", "neck_", "tail_", "lumbar_"};
+    for (int i = 0; i < 4; i++) if (!strncmp(name, OWN[i], strlen(OWN[i]))) return 0;
+    return k - 1;
+}
+float motion_scale(const Figure *f, Pose rest) {
     float hi = -FLT_MAX, lo = FLT_MAX;
-    for (size_t i = 0; i < rest.n; i++) { hi = mostf(hi, rest.p[i].t.c[2]); lo = leastf(lo, rest.p[i].t.c[2]); }
+    // A flag over its head or an arm grown out of its back does not make a body taller: where it has a head and a leg, what stands beside those is not asked.
+    const bool body = rig_joint(f, "head") != NO_BONE && rig_joint(f, "thigh_l") != NO_BONE;
+    for (size_t i = 0; i < rest.n; i++) {
+        const float z = rest.p[i].t.c[2];
+        // What swings, hair or a coat, is near it and stays in.
+        if (body && i < f->joints.n && (z > hi || z < lo) && rig_row_named(f->joints.p[i].name) && !swings(f, f->joints.p[i].name)) continue;
+        hi = mostf(hi, rest.p[i].t.c[2]); lo = leastf(lo, rest.p[i].t.c[2]);
+    }
     return withinf(mostf(hi - lo, 0.1f) / 1.6f, 0.05f, 4.f);
 }
 float motion_size(const Figure *f, Pose rest) {
-    float own = motion_scale(rest);
+    float own = motion_scale(f, rest);
     return f->pitch == 0.f ? own : mostf(own - f->high / 1.6f, 0.05f);
 }
 
@@ -186,7 +205,7 @@ static Step straight(float turns, V3 p, const float v[2]) { return (Step){{v[0] 
 
 Treading motion_ground(Mem *m, const Figure *f, const Clip *c, Pose rest, Poses frames, bool own, const LevelAsk *level) {
     size_t n = frames.n;
-    float scale = motion_scale(rest), gone = 0.f;
+    float scale = motion_scale(f, rest), gone = 0.f;
     if (own) level = NULL;
     Treading out = {0};
     Touches touch = {0};

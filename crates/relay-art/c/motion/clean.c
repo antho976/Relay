@@ -103,7 +103,7 @@ static void tracks(Mem *m, Cleaning *w) {
 static void put_back(const Cleaning *w, size_t j) { for (size_t i = 0; i < w->n; i++) w->c->frames.p[i].p[j] = w->out.p[j].p[i]; }
 /// Leaps mended with the way between their ends, and bones that turn over for a while turned back.
 static Json pops(Mem *mem, Mem *m, const Figure *f, Clip *c, unsigned threads) {
-    Cleaning w = {.f = f, .c = c, .n = c->frames.n, .frames = place((double)roundf(c->fps * 0.1f)), .scale = motion_scale(rig_stands(m, f))};
+    Cleaning w = {.f = f, .c = c, .n = c->frames.n, .frames = place((double)roundf(c->fps * 0.1f)), .scale = motion_scale(f, rig_stands(m, f))};
     if (!w.frames) w.frames = 1;
     tracks(m, &w);
     share(w.out.n, 1, threads, popped, &w);
@@ -287,7 +287,7 @@ static void steadied(void *of, size_t from, size_t to) {
     }
 }
 static JsonPairs jitter(Mem *mem, Mem *m, const Figure *f, Clip *c, float much, unsigned threads) {
-    Cleaning w = {.f = f, .c = c, .n = c->frames.n, .much = much, .scale = motion_scale(rig_stands(m, f)), .most = place((double)roundf(c->fps * 0.3f))};
+    Cleaning w = {.f = f, .c = c, .n = c->frames.n, .much = much, .scale = motion_scale(f, rig_stands(m, f)), .most = place((double)roundf(c->fps * 0.3f))};
     if (w.most > w.n / 2) w.most = w.n / 2;
     tracks(m, &w);
     SIZED(m, w.turns, f->joints.n * w.n);
@@ -339,7 +339,7 @@ static bool drift(Mem *mem, Mem *m, const Figure *f, Clip *c, Json *out, const c
     float by = 2.f * atan2f(turned_.c[2], turned_.c[3]);
     by = fmodf(by + PIf, TAUf);
     by = (by < 0.f ? by + TAUf : by) - PIf;
-    float scale = motion_scale(rig_stands(m, f)), far = hypotf(d.c[0], d.c[1]);
+    float scale = motion_scale(f, rig_stands(m, f)), far = hypotf(d.c[0], d.c[1]);
     if (far > 0.6f * scale || to_degrees(fabsf(by)) > 40.f) {
         *why = rig_words(mem, "clean() `drift` is for a clip that means to stay: this one goes %.2f m and turns %.0f degrees; loop= cuts a cycle out of a walk, in_place() keeps it over one spot", (double)far, (double)to_degrees(by));
         return false;
@@ -402,7 +402,7 @@ static bool cut(Mem *mem, Mem *m, const Figure *f, Clip *c, D2 long_, unsigned t
     k.from = from.p;
     k.cost = all.p;
     share(rows, 4, threads, costs, &k);
-    float best = FLT_MAX, scale = motion_scale(rig_stands(m, f)), of = 0.f;
+    float best = FLT_MAX, scale = motion_scale(f, rig_stands(m, f)), of = 0.f;
     for (size_t q = 0; q < many; q++) best = leastf(best, all.p[q]);
     // Of those that meet as well, the longest: it repeats itself least.
     bool found = false;
@@ -540,7 +540,7 @@ static V2s unsure_of(Mem *m, const Figure *f, const Clip *c, bool smoothed) {
 }
 static Walkeds walked_all(Mem *m, const Figure *f, const Clip *c, Ats all, V3 way) { Walkeds o = {0}; for (size_t i = 0; i < all.n; i++) PUSH(m, o, walked(m, f, c, all.p[i], way)); return o; }
 static Json feet(Mem *mem, Mem *m, const Figure *f, Clip *c, V2s unsure) {
-    float scale = motion_scale(rig_stands(m, f)), fps = c->fps, floor_ = 0.f;
+    float scale = motion_scale(f, rig_stands(m, f)), fps = c->fps, floor_ = 0.f;
     Ats all = steps_of(m, f);
     if (!all.n) return limb_said("none found");
     // The floor is where what stands is: the middle of how high the lowest foot is while it hardly moves.
@@ -674,7 +674,7 @@ static void off_by(void *of, size_t from, size_t to) {
 static Json thin(Mem *mem, Mem *m, const Figure *f, Clip *c, float most_, unsigned threads) {
     size_t n = c->frames.n, all = f->joints.n;
     Thinning w = {.f = f, .c = c, .rest = rig_stands(m, f), .most = most_, .m = m};
-    w.scale = motion_scale(w.rest);
+    w.scale = motion_scale(w.f, w.rest);
     // How far what it carries reaches from each bone; an end bone, a hand's length.
     for (size_t j = 0; j < all; j++) { float r = 0.1f * w.scale; for (size_t k = j + 1; k < all; k++) if (rig_under(f, k, j)) r = mostf(r, len(sub(w.rest.p[k].t, w.rest.p[j].t))); PUSH(m, w.reach, r); }
     V3Lists was = {0};

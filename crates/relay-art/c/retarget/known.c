@@ -332,6 +332,14 @@ static bool begun(Look *l, const Figure *f) {
     l->tall = hi - l->low;
     return l->tall > 1e-6f && l->tall < 1e9f;
 }
+/// Whether it goes on four legs: its back lies level and its hands stand on the floor. A beast has a leg and an arm on either side, hips and a head too,
+/// and was made half a man of, a wolf's shoulder blade its upper arm.
+static bool on_fours(const Look *l, const Limb arm[2], const Limb leg[2], size_t hips, size_t chest) {
+    const V3 back = sub(AT(l->g, chest).t, AT(l->g, hips).t);
+    if (len(back) < 0.05f * l->tall || fabsf(back.c[2]) > 0.6f * len(back)) return false;
+    for (int s = 0; s < 2; s++) if (Z_(l, arm[s].c[2]) - Z_(l, leg[s].c[2]) > 0.30f * l->tall) return false;
+    return true;
+}
 RetargetKnown retarget_known(Mem *m, const Figure *f, Pair2s map) {
     Mem own; RetargetKnown o = {0}; Look l = {.m = &own}; Limb arm[2], leg[2]; bool said[2];
     mem_open(&own);
@@ -350,6 +358,7 @@ RetargetKnown retarget_known(Mem *m, const Figure *f, Pair2s map) {
         look(&l, leg);
         // Nothing on its feet says it: then by the sides its bones are named for.
         if (!l.looks && (said[0] || said[1])) { if (!on_left(&l, (said[1] ? arm : leg)[0].c[2])) l.ahead = mul(l.ahead, -1.f); l.looks = true; }
+        if (chest != NO_BONE && !map.n && on_fours(&l, arm, leg, hips, chest)) chest = NO_BONE;
         if (chest != NO_BONE && (head = head_of(&l, chest)) != NO_BONE) {
             // By where they are: a file may have them named the wrong way round.
             for (int k = 0; k < 2; k++) { Limb *p = k ? arm : leg; if (!on_left(&l, p[0].c[2])) { const Limb x = p[0]; p[0] = p[1]; p[1] = x; } }

@@ -309,7 +309,7 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
     Pose rest = rig_stands(m, f);
     Poses frames = wheres(m, f, c);
     size_t n = frames.n, faces = f->mesh.corners.n / 3;
-    float scale = motion_scale(rest);
+    float scale = motion_scale(f, rest);
     if (n < 2) SAY("length", true, "give it a length", "the clip has one frame");
     for (size_t i = 0; i < c->notes.n; i++) {
         const char *q = c->notes.p[i];

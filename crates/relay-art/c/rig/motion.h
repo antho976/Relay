@@ -12,7 +12,8 @@ OnBones motion_soles(Mem *m, const Figure *f, size_t foot, Pose g, float high, s
 typedef struct { SkinAts points; OnBones bare; } FootSkin;
 FootSkin motion_skin(Mem *m, const Figure *f, size_t foot, Pose rest, size_t many);
 V3s motion_skin_at(Mem *m, const FootSkin *s, const Figure *f, Pose pose);
-float motion_scale(Pose rest);                                   // how big a figure is against a person
+size_t rig_row_named(const char *name);                    // how long the name of a row is that a bone is one of, "flag" of flag_03; 0: of none, or of the body's own
+float motion_scale(const Figure *f, Pose rest);                                   // how big a figure is against a person
 float motion_size(const Figure *f, Pose rest);                   // the same in its shoes
 float motion_turned(const Clip *c);                              // how far the root turns through a clip, degrees to its left
 
