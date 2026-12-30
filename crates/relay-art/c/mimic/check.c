@@ -19,7 +19,15 @@ static bool thin(const char *name) { return mimic_word(name, "lash") || mimic_wo
 static bool teeth_is(const char *name) { return mimic_word(name, "teeth") || mimic_word(name, "tooth") || mimic_word(name, "fang") || mimic_word(name, "tusk"); }
 
 /// What of the skin has a tooth right before it, seen from its outside: how far.
-static float before(const Bvh *teeth, const Bvh *skin, V3 p, V3 n, float size) { Hit t; const V3 o = add(p, mul(n, 1e-4f * size)); return bvh_ray(teeth, o, n, 0.05f * size, &t) && !bvh_meets(skin, o, n, t.t) ? t.t : 0.f; }
+static float before(const Bvh *teeth, const Bvh *skin, V3 p, V3 n, float size) {
+    Hit t; const V3 o = add(p, mul(n, 1e-4f * size));
+    static const V3 OUT[4] = {{{0.f, -1.f, 0.f}}, {{0.6f, -0.8f, 0.f}}, {{-0.6f, -0.8f, 0.f}}, {{0.f, -0.8f, 0.6f}}};
+    if (!bvh_ray(teeth, o, n, 0.05f * size, &t) || bvh_meets(skin, o, n, t.t)) return 0.f;
+    // And one sees it: what stands before one lip may lie behind the other.
+    const V3 a = add(o, mul(n, t.t * 0.98f));
+    for (int i = 0; i < 4; i++) if (!bvh_meets(skin, a, OUT[i], 4.f * size) && !bvh_meets(teeth, a, OUT[i], 4.f * size)) return t.t;
+    return 0.f;
+}
 static V3s outward(Mem *m, V3s at, Tris t) {
     V3s o = {0}; SIZED(m, o, at.n); FILL(o, mimic_none());
     for (size_t i = 0; i < t.n; i++) { const V3 a = AT(at, t.p[i].v[0]), n = cross(sub(AT(at, t.p[i].v[1]), a), sub(AT(at, t.p[i].v[2]), a)); for (int k = 0; k < 3; k++) o.p[t.p[i].v[k]] = add(o.p[t.p[i].v[k]], n); }

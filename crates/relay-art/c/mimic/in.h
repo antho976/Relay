@@ -9,6 +9,7 @@
 #define FAR_OFF 3.40282347e+38f
 static inline float mimic_01(float x) { return withinf(x, 0.f, 1.f); }
 static inline float mimic_soft(float x) { x = mimic_01(x); return x * x * (3.f - 2.f * x); }
+static inline float mimic_mix(float a, float b, float t) { return a + (b - a) * t; }
 static inline V3 mimic_none(void) { return v3(0.f, 0.f, 0.f); }
 bool mimic_solved(Mem *m, double *a, double *b, size_t n, size_t wide);  // a x = b for `wide` columns of b, by rows; b becomes x. False: there is none
 bool mimic_ball(V3s at, V3 *mid, float *r);                              // the ball points lie on, by least squares
@@ -31,7 +32,7 @@ bool mimic_lids(MimicEye *e, const Bvh *skin);                           // find
 
 // ---- the head
 /// What a point is, in a layer of the mesh while a face is made (LAYER), so that it goes along when skin is cut.
-typedef enum { IS_SKIN, IS_BALL, IS_UPPER, IS_LOWER, IS_TONGUE, IS_BAG, IS_ON, IS_STILL } MimicIs;     // IS_UPPER, IS_LOWER: teeth and gums of either jaw; IS_ON: a brow, a beard: goes with the skin under it
+typedef enum { IS_SKIN, IS_BALL, IS_UPPER, IS_LOWER, IS_TONGUE, IS_BAG, IS_ON, IS_LASH, IS_WALL, IS_STILL } MimicIs;     // IS_UPPER, IS_LOWER: teeth and gums of either jaw; IS_ON: a brow, a beard: goes with the skin under it; IS_LASH: hangs on a lid's edge; IS_WALL: goes with the lower jaw by `deep`
 #define LAYER "mimic"
 typedef struct {
     bool is; V3 axis; float wide, from, to;                              // about a line upright behind the lips: from its right corner to its left, as angles
@@ -46,6 +47,7 @@ typedef struct {
     V3 at_usual, at_here; float squeeze;                                 // the middle of the lips on both, and how much less deep the teeth's arch is
     size_t head;                                                         // the bone the face hangs on
     Floats deep; Ids root;                                               // by point: how far into the mouth, 0 at the lips to 1; and the point of the lips it hangs from, UINT32_MAX for none
+    Floats jaw;                                                          // walls it had already: how much each goes with the jaw; empty where they were put in
     Words notes;
 } MimicHead;
 float mimic_angle(const MimicMouth *k, V3 p, float *out);                // round the mouth's axis, and how far from it
@@ -53,6 +55,7 @@ float mimic_line(const MimicMouth *k, float angle, float *out);          // how 
 float mimic_outer(const MimicHead *h, const MimicMouth *k, float angle, float z);   // how far out from the axis the skin lies at a height, from outside; 0: one looks through
 Ids mimic_is(const MimicHead *h);
 Ids mimic_weld(Mem *m, const MimicHead *h, Flags *above);                 // by point the first of its place; of the lips each its own, though they lie on each other. above: it is of the skin over the line between them
+Floats mimic_sides(Mem *m, const MimicHead *h, Ids same);                // of a mouth that is open: by point 1 for the upper lip's to -1 for the lower's, 0 for neither
 void mimic_skin(Mem *m, MimicHead *h);                                   // the tree over its skin, made anew
 bool mimic_said(const MimicAsk *a, const char *name, size_t many, V3 *out);
 void mimic_note(Mem *m, MimicHead *h, const char *how, ...) __attribute__((format(printf, 3, 4)));

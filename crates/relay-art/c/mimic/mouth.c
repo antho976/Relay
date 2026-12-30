@@ -152,10 +152,47 @@ static void kept(Mem *m, MimicHead *h, Flags keep) {
 typedef struct { uint32_t point, face, corner; } Around;
 LIST(Around, Arounds);
 static int by_point(const void *a, const void *b) { const Around *x = a, *y = b; return x->point != y->point ? (x->point < y->point ? -1 : 1) : (x->corner > y->corner) - (x->corner < y->corner); }
+/// Lips that were apart already curl in past the line one sees: there each point is of the side the skin leads to, not of the one it lies on. From 1, all the
+/// upper lip's, to -1, all the lower's, spread evenly over what lies between what one sees of both; 0 where it is not asked.
+Floats mimic_sides(Mem *to_, const MimicHead *h, Ids same) {
+    Mem own, *m = &own; const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h); const float w = k->wide; Ids first = {0}, next = {0}, to = {0}, line = {0}; Floats far = {0}, side = {0}, out_ = {0}; Flags in = {0}, set = {0};
+    mem_open(m);
+    const V3s up = rig_smooth_normals(m, g);
+    SIZED(m, first, g->at.n); FILL(first, UINT32_MAX); SIZED(m, far, g->at.n); FILL(far, FAR_OFF); SIZED(m, side, g->at.n); FILL(side, 0.f); SIZED(m, in, g->at.n); FILL(in, 0); SIZED(m, set, g->at.n); FILL(set, 0);
+    for (size_t c = 0; c < g->corners.n; c++) {
+        const uint32_t x = AT(same, g->corners.p[c]), y = AT(same, AT(g->corners, c - c % 3 + (c % 3 + 1) % 3)); const V3 p = g->at.p[x];
+        if ((AT(is, x) != IS_SKIN && is.p[x] != IS_BAG) || x == y || fabsf(p.c[0] - k->axis.c[0]) > 1.3f * w || fabsf(p.c[2] - mimic_line(k, 0.f, NULL)) > 1.8f * w) continue;
+        PUSH(m, to, y); PUSH(m, next, first.p[x]); first.p[x] = (uint32_t)to.n - 1; PUSH(m, to, x); PUSH(m, next, first.p[y]); first.p[y] = (uint32_t)to.n - 1;
+    }
+    for (size_t v = 0; v < g->at.n; v++) {
+        float out, at; const V3 p = g->at.p[v]; const float d = p.c[2] - mimic_line(k, mimic_angle(k, p, &at), &out); const uint32_t s = same.p[v];
+        if (is.p[v] != IS_SKIN || first.p[s] == UINT32_MAX || fabsf(d) < 0.08f * w || at < out - 0.4f * w || far.p[s] == 0.f || !(AT(up, v).c[1] < -0.3f)) continue;
+        // Close to the line the upper lip looks down and the lower one up.
+        if (fabsf(d) < 0.15f * w && d * up.p[v].c[2] > 0.f) continue;
+        // Only what one sees from before: behind, one lip may stand higher than the line and the other hang lower.
+        if (bvh_meets(&h->skin, add(p, v3(0.f, -0.004f * w, 0.f)), v3(0.f, -1.f, 0.f), 60.f * w)) continue;
+        far.p[s] = 0.f; side.p[s] = d > 0.f ? 1.f : -1.f; set.p[s] = in.p[s] = 1; PUSH(m, line, s);
+    }
+    for (size_t i = 0; i < line.n && line.n < 60 * g->at.n; i++) {
+        const uint32_t x = line.p[i]; in.p[x] = 0;
+        for (uint32_t j = first.p[x]; j != UINT32_MAX; j = next.p[j]) { const uint32_t y = to.p[j]; const float d = far.p[x] + len(sub(g->at.p[y], g->at.p[x])); if (d < far.p[y] - 1e-7f) { far.p[y] = d; side.p[y] = side.p[x]; if (!in.p[y]) { in.p[y] = 1; PUSH(m, line, y); } } }
+    }
+    line.n = 0;
+    for (size_t v = 0; v < g->at.n; v++) if (same.p[v] == v && side.p[v] != 0.f && !set.p[v]) PUSH(m, line, (uint32_t)v);
+    for (int times = 0; times < 240; times++) for (size_t i = 0; i < line.n; i++) {
+        const uint32_t v = line.p[times % 2 ? line.n - 1 - i : i]; float sum = 0.f, all = 0.f;
+        for (uint32_t j = first.p[v]; j != UINT32_MAX; j = next.p[j]) { const uint32_t y = to.p[j]; const float by = 1.f / mostf(len(sub(g->at.p[y], g->at.p[v])), 1e-3f * w); sum += by * side.p[y]; all += by; }
+        if (all > 0.f) side.p[v] = withinf(side.p[v] + 1.6f * (sum / all - side.p[v]), -1.f, 1.f);
+    }
+    for (size_t v = 0; v < g->at.n; v++) PUSH(to_, out_, side.p[same.p[v]]);
+    mem_close(m);
+    return out_;
+}
 Ids mimic_weld(Mem *m, const MimicHead *h, Flags *above) {
     const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids same = open_same(m, g->at); Floats over = {0}; Ids other = {0}, o = {0}; Flags up = {0};
     SIZED(m, over, g->at.n); FILL(over, 0.f); SIZED(m, other, g->at.n); FILL(other, UINT32_MAX);
     for (size_t t = 0; t < faces_of(g); t++) { const Tri3 x = open_tri(g, t); const V3 c = mul(add(add(x.p[0], x.p[1]), x.p[2]), 1.f / 3.f); const float d = c.c[2] - mimic_line(k, mimic_angle(k, c, NULL), NULL); for (size_t i = 0; i < 3; i++) AT(over, AT(g->corners, t * 3 + i)) += d; }
+    if (k->open) { const Floats side = mimic_sides(m, h, same); for (size_t v = 0; v < g->at.n; v++) if (side.p[v] != 0.f) over.p[v] = side.p[v]; }
     for (size_t v = 0; v < g->at.n; v++) {
         const V3 p = g->at.p[v]; const float a = mimic_angle(k, p, NULL); const uint32_t r = AT(same, v); const bool is = over.p[v] > 0.f;
         PUSH(m, up, is);
@@ -223,7 +260,35 @@ static void cut(Mem *m, MimicHead *h, Floats g, Flags may, float snap, Flags *in
     open_layer(m, &f->mesh, MAY, BY_FACE, d);
     open_cut(m, f, g, may, snap, in);
 }
+/// Whether the lips are apart already, though they lie on each other: from the middle of one to the middle of the other the skin leads round by the corners, or through the mouth.
+static bool is_apart(const MimicHead *h) {
+    Mem own, *m = &own; const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h); Ids first = {0}, next = {0}, to = {0}, line = {0}; Floats far = {0}; Flags in = {0}, low = {0}; float best = FAR_OFF; bool any = false;
+    mem_open(m);
+    const Ids same = open_same(m, g->at); const V3s up = rig_smooth_normals(m, g);
+    SIZED(m, first, g->at.n); FILL(first, UINT32_MAX); SIZED(m, far, g->at.n); FILL(far, FAR_OFF); SIZED(m, in, g->at.n); FILL(in, 0); SIZED(m, low, g->at.n); FILL(low, 0);
+    for (size_t c = 0; c < g->corners.n; c++) {
+        const uint32_t x = AT(same, g->corners.p[c]), y = AT(same, AT(g->corners, c - c % 3 + (c % 3 + 1) % 3));
+        if (AT(is, x) != IS_SKIN || x == y) continue;
+        PUSH(m, to, y); PUSH(m, next, first.p[x]); first.p[x] = (uint32_t)to.n - 1; PUSH(m, to, x); PUSH(m, next, first.p[y]); first.p[y] = (uint32_t)to.n - 1;
+    }
+    for (size_t v = 0; v < g->at.n; v++) {
+        float out, at; const V3 p = g->at.p[v]; const float a = mimic_angle(k, p, &at), d = p.c[2] - mimic_line(k, a, &out);
+        if (is.p[v] != IS_SKIN || fabsf(a - 0.5f * (k->from + k->to)) > 0.15f * (k->to - k->from) || fabsf(d) < 0.04f * k->wide || fabsf(d) > 0.3f * k->wide || at < out - 0.15f * k->wide || AT(up, v).c[1] > -0.1f) continue;
+        const uint32_t w = same.p[v];
+        if (d < 0.f) { low.p[w] = 1; any = true; } else if (far.p[w] > 0.f) { far.p[w] = 0.f; in.p[w] = 1; PUSH(m, line, w); }
+    }
+    any = any && line.n;
+    for (size_t i = 0; any && i < line.n && line.n < 60 * g->at.n; i++) {
+        const uint32_t x = line.p[i]; in.p[x] = 0;
+        if (low.p[x]) best = leastf(best, far.p[x]);
+        for (uint32_t j = first.p[x]; j != UINT32_MAX; j = next.p[j]) { const uint32_t y = to.p[j]; const float d = far.p[x] + len(sub(g->at.p[y], g->at.p[x])); if (d < far.p[y] - 1e-7f && d < k->wide) { far.p[y] = d; if (!in.p[y]) { in.p[y] = 1; PUSH(m, line, y); } } }
+    }
+    mem_close(m);
+    return any && best > 0.7f * k->wide;
+}
 bool mimic_parted(Mem *m, MimicHead *h, const char **why) {
+    (void)why;
+    if (is_apart(h)) { h->mouth.open = true; return true; }
     const Mesh *g = &h->f->mesh; const MimicMouth *k = &h->mouth; const Ids is = mimic_is(h); Floats over = {0}; Flags may = {0}, in;
     for (size_t v = 0; v < g->at.n; v++) { const V3 p = g->at.p[v]; PUSH(m, over, p.c[2] - mimic_line(k, mimic_angle(k, p, NULL), NULL)); }
     for (size_t t = 0; t < faces_of(g); t++) {
@@ -235,7 +300,6 @@ bool mimic_parted(Mem *m, MimicHead *h, const char **why) {
     cut(m, h, over, may, 0.02f * k->wide, &in);
     h->mouth.open = !apart(m, h, in);
     layer_off(&h->f->mesh, MAY);
-    (void)why;
     return true;
 }
 
