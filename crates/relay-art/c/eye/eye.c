@@ -1,5 +1,6 @@
 // See eye.h: what was found, put in order, and the answer with its pictures.
 #include "eye/in.h"
+#include "fine/tell.h"
 #include "review/bones.h"
 #include "view/folder.h"
 #include "view/view.h"
@@ -27,6 +28,9 @@ Faults glance_shown(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numb
     e->keep = m;
     if (shown) shown->n = shown->more = 0;
     if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); glance_made(e); }
+    // What other parts know of their own stuff: the weave of cloth.
+    const Faults weave = weft_faults(&own, b, threads);
+    for (size_t i = 0; i < weave.n; i++) if (weave.p[i].worth >= 1.f) PUSH(e->m, e->out, weave.p[i]);
     // The most first; of two alike the one that was looked for first. Of one kind only the worst, but of what goes through what each.
     for (size_t i = 0; i < e->out.n; i++) {
         Fault f = e->out.p[i];
