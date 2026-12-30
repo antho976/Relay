@@ -13,8 +13,8 @@
 #include "view/view.h"
 LIST(Ids, PlayedPoints);
 
-/// `far`: how much of what is told, 1 being where it begins to be; what is worst comes first by it. `bone`: where to look, NO_BONE for the whole.
-typedef struct { RigFinding is; float from, to, at, far; size_t bone, other; } PlayedFault;
+/// `far`: how much of what is told, 1 being where it begins to be; what is worst comes first by it. `floor_`: how high the floor lies in that clip; `way`: how the ground goes by, a second. `bone`: where to look, NO_BONE for the whole.
+typedef struct { RigFinding is; float from, to, at, far; size_t bone, other; float floor_; V3 way; } PlayedFault;
 LIST(PlayedFault, PlayedFaults);
 
 typedef struct {
@@ -37,6 +37,14 @@ typedef struct {
 PlayedBody played_body(Mem *m, const Figure *f, unsigned threads);
 PlayedFaults played_clip(Mem *m, const PlayedBody *b, const Clip *c);
 ViewSheet played_strip(Mem *m, const PlayedBody *b, const Clip *c, const PlayedFault *l);
+
+/// All clips of a figure at once, and what an answer says of each. `filed`: it was read from a file; else it is one a recipe made, which is written and read
+/// again as an engine has it, and what its recipe has a reason for is left out. `on`: what `is` was found on, for played_strip; NULL: nothing to look at.
+typedef struct { const Clip *clip; PlayedFaults is; } PlayedTold;
+typedef struct { PlayedTold *p; size_t n, cap; const PlayedBody *on; } PlayedTolds;
+PlayedTolds played_told(Mem *m, const Figure *f, bool filed, unsigned threads);
+/// These among the others of that clip: once for a kind; and of a file only what does not hang on what the clip was meant to be.
+void played_with(Mem *m, RigFindings *all, const PlayedFaults *seen, bool filed);
 
 // ---- between its files
 LIST(V3s, PlayedRows);

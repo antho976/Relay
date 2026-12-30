@@ -11,6 +11,8 @@ const char *played_far(const Play *p, float d) {
 }
 void played_tell(const Play *p, const PlayedFault *l, const char *check, bool error, const char *fix, const char *how, ...) {
     PlayedFault o = *l;
+    o.floor_ = p->floor_;
+    if (p->walks && fabsf(p->round) < 0.05f) o.way = p->way;
     va_list a;
     va_start(a, how);
     char text[1200];
@@ -20,6 +22,32 @@ void played_tell(const Play *p, const PlayedFault *l, const char *check, bool er
     PUSH(p->to, *p->out, o);
 }
 
+/// A film shot by hand, each pose of which stands still for so many frames: those poses, so many fewer a second. False: it is none.
+static bool stepped(Mem *m, const Clip *c, Clip *out) {
+    const size_t n = c->frames.n;
+    Ats starts = {0};
+    PUSH(m, starts, 0);
+    for (size_t i = 1; i < n; i++) {
+        bool same = true;
+        for (size_t j = 0; j < c->frames.p[i].n && j < c->frames.p[i - 1].n && same; j++) {
+            const Trs *a = &c->frames.p[i].p[j], *b = &c->frames.p[i - 1].p[j];
+            const V3 d = sub(a->t, b->t);
+            same = dot(d, d) <= 1e-10f * (1.f + dot(a->t, a->t)) && quat_degrees(quat_mul(a->r, quat_inv(b->r))) < 0.05f;
+        }
+        if (!same) PUSH(m, starts, i);
+    }
+    if (starts.n < 5) return false;
+    // Most stand as long as each other, two frames or more.
+    size_t each = 0, most_ = 0, count[9] = {0};
+    for (size_t i = 1; i < starts.n; i++) { const size_t long_ = starts.p[i] - starts.p[i - 1]; if (long_ < 9 && ++SPOT(count, long_) > most_) { most_ = count[long_]; each = long_; } }
+    if (each < 2 || most_ * 10 < (starts.n - 1) * 8) return false;
+    *out = *c;
+    out->frames = (Poses){0};
+    out->morphs = (FloatsList){0};
+    for (size_t i = starts.p[1] % each; i < n; i += each) PUSH(m, out->frames, c->frames.p[i]);
+    out->fps = c->fps / (float)each;
+    return true;
+}
 PlayedFaults played_clip(Mem *to, const PlayedBody *b, const Clip *c) {
     PlayedFaults out = {0};
     const Figure *f = b->f;
@@ -27,6 +55,8 @@ PlayedFaults played_clip(Mem *to, const PlayedBody *b, const Clip *c) {
     for (size_t i = 0; i < c->frames.n; i++) if (c->frames.p[i].n < f->joints.n) return out;
     Mem own, *m = &own;
     mem_open(m);
+    Clip film;
+    if (stepped(m, c, &film)) c = &film;
     Play p = {.m = m, .to = to, .b = b, .c = c, .n = c->frames.n, .fps = c->fps, .out = &out};
     p.airy = SAYS(c->name, "fly", "swim", "float", "hover", "fall", "jump", "leap", "climb", "hang", "glide", "dive", "flip", "ladder", "zip", "vault", "shimmy", "pull_up", "pullup", "mantle", "hoist", "mid_air", "in_air", "airborne");
     p.thrown = SAYS(c->name, "death", "die", "dead", "knock", "hit", "hurt", "stagger", "roll", "dodge", "stumble", "ragdoll", "slide", "skid", "dance", "skate");

@@ -23,6 +23,7 @@ typedef struct {
     bool (*made)(void *of, const char *rel, const char *name, const FigWant *want, struct Figure *out, FigMaps *maps, FigNotes *unmade, Tree **wrong);
     FilmBy film;
     Tree *wrong;
+    bool filed;                          // the figure asked for last came from a file as it is, not from a recipe
 } FigureCall;
 const char *figure_mark(const FigureCall *k, const char *but);           // folder_mark of the call
 Tree *service_rig(FigureCall *k);           // each NULL with `wrong`

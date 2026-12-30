@@ -1,6 +1,7 @@
 // The worst moment of what was found, as a small strip: five pictures of it, the moment itself in the middle and framed, near by over the whole body.
 #include <float.h>
 #include "mesh/bvh.h"
+#include "motion/move.h"
 #include "played/played.h"
 #include "reel/reel.h"
 
@@ -61,6 +62,69 @@ static Figure coloured(Mem *m, const PlayedBody *b, size_t x, size_t y) {
     mesh_set(m, &f.mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
     return f;
 }
+static void put_box(Mem *m, Stage *to, const char *name, V3 lo, V3 hi) {
+    static const uint32_t SIDES[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    Mesh o = {0};
+    for (int i = 0; i < 8; i++) PUSH(m, o.at, v3(i & 1 ? hi.c[0] : lo.c[0], i & 2 ? hi.c[1] : lo.c[1], i & 4 ? hi.c[2] : lo.c[2]));
+    PUSH(m, o.from, 0);
+    for (int i = 0; i < 6; i++) { for (int k = 0; k < 4; k++) PUSH(m, o.corners, SIDES[i][k]); PUSH(m, o.from, (uint32_t)o.corners.n); }
+    stage_put(m, to, name, &o, false);
+}
+/// The clip with a piece of floor under it, where what is told goes by that: none is in the file. Of a foot that slides, a peg behind where it stood first, and over
+/// a ground that goes by the body goes instead: then the peg stays, and how far off the foot comes is what it slides. `turn`: from the side of its way.
+static Clip floored(Mem *m, const PlayedBody *b, const Clip *c, const PlayedFault *l, V3 under, Stage *to, float *turn) {
+    const bool slides = !strcmp(l->is.check, "slide");
+    Clip o = *c;
+    if (!slides && strcmp(l->is.check, "ground") && strcmp(l->is.check, "balance")) return o;
+    const float half = 0.42f * b->high, thick = 0.012f * b->high;
+    *to = (Stage){.floored = true, .floor = l->floor_};
+    size_t k = 0;
+    while (k < b->feet.n && b->feet.p[k] != l->bone) k++;
+    if (slides && k < b->feet.n) {
+        o.frames = (Poses){0};
+        for (size_t i = 0; i < c->frames.n; i++) {
+            Pose p = {0};
+            for (size_t j = 0; j < c->frames.p[i].n; j++) {
+                Trs x = c->frames.p[i].p[j];
+                if (j < b->f->joints.n && b->f->joints.p[j].parent == NO_BONE) x.t = sub(x.t, mul(l->way, (float)i / c->fps));
+                PUSH(m, p, x);
+            }
+            PUSH(m, o.frames, p);
+        }
+        V3s at[2] = {{0}, {0}};
+        V3 mid[2] = {{{0.f}}, {{0.f}}};
+        for (int e = 0; e < 2; e++) {
+            Pose p = {0};
+            clip_at(m, &o, e ? l->to : l->from, &p);
+            at[e] = rig_points(m, b->f, p, b->soles.p[k]);
+            for (size_t q = 0; q < at[e].n; q++) mid[e] = add(mid[e], mul(at[e].p[q], 1.f / (float)at[e].n));
+        }
+        V3 d = sub(mid[1], mid[0]);
+        d.c[2] = 0.f;
+        const float far = len(d);
+        if (far > 1e-6f * b->high && at[0].n) {
+            d = mul(d, 1.f / far);
+            float back = 0.f;
+            for (size_t q = 0; q < at[0].n; q++) back = leastf(back, dot(sub(at[0].p[q], mid[0]), d));
+            const V3 peg = add(mid[0], mul(d, back - 0.012f * b->high)), w = v3(0.005f * b->high, 0.005f * b->high, 0.f);
+            put_box(m, to, "where it stood", v3(peg.c[0] - w.c[0], peg.c[1] - w.c[1], l->floor_), v3(peg.c[0] + w.c[0], peg.c[1] + w.c[1], l->floor_ + 0.13f * b->high));
+            // From that side of its way on which the other leg does not stand before it.
+            V3 other = v3(0.f, 0.f, 0.f);
+            Pose p = {0};
+            clip_at(m, &o, l->at, &p);
+            const Pose g = rig_where(m, b->f, p);
+            for (size_t q = 0; q < b->feet.n; q++) other = add(other, mul(AT(g, b->feet.p[q]).t, 1.f / (float)b->feet.n));
+            const float r = atan2f(d.c[1], d.c[0]);
+            const V3 out = sub(AT(g, l->bone).t, other);
+            *turn = to_degrees(r) + (sinf(r) * out.c[0] - cosf(r) * out.c[1] < 0.f ? 180.f : 0.f);
+            under = mid[0];
+        }
+    }
+    put_box(m, to, "floor", v3(under.c[0] - half, under.c[1] - half, l->floor_ - thick), v3(under.c[0] + half, under.c[1] + half, l->floor_));
+    o.stage = to;
+    o.things = to->things.n;
+    return o;
+}
 ViewSheet played_strip(Mem *out, const PlayedBody *b, const Clip *c, const PlayedFault *l) {
     Mem own, *m = &own;
     mem_open(m);
@@ -71,18 +135,21 @@ ViewSheet played_strip(Mem *out, const PlayedBody *b, const Clip *c, const Playe
     const size_t bone = l->bone != NO_BONE ? l->bone : NO_BONE;
     // Where it is seen best: from where the part itself lies open.
     V3 spot = bone == NO_BONE ? v3(0.f, 0.f, b->low + 0.5f * b->high) : trs_point(&AT(g, bone), AT(b->middle, bone));
-    const float turn = !strcmp(l->is.check, "balance") || !strcmp(l->is.check, "ground") ? 90.f : seen_from(m, b, pose, spot, bone == NO_BONE ? NO_BONE : AT(b->main, bone));
+    float turn = !strcmp(l->is.check, "balance") || !strcmp(l->is.check, "ground") ? 90.f : seen_from(m, b, pose, spot, bone == NO_BONE ? NO_BONE : AT(b->main, bone));
     const Figure f = coloured(m, b, bone, l->other);
+    Stage stage;
+    const Clip on = floored(m, b, c, l, spot, &stage, &turn);
+    c = &on;
     ReelSight view = {REEL_SOLID, turn, 12.f};
-    if (!strcmp(l->is.check, "slide")) view = (ReelSight){REEL_SIDE, 0.f, 0.f};
     ReelAsk ask = {.paint = REEL_MATERIALS, .views = {&view, 1, 1}, .cell = 190, .follow = true};
     // The moment in the middle, or as near to it as the clip has pictures on both sides.
-    const bool loop = !strcmp(l->is.check, "loop");
+    const bool loop = !strcmp(l->is.check, "loop"), slides = !strcmp(l->is.check, "slide");
     int from = -2, mark = 2;
     while (!loop && from < 0 && l->at + gap * (float)from < -0.5f * gap) { from++; mark--; }
     while (!loop && from > -4 && l->at + gap * (float)(from + 4) > end + 0.5f * gap) { from--; mark++; }
     for (int k = from; k <= from + 4; k++) {
         float t = l->at + gap * (float)k;
+        if (slides) { mark = 4; t = l->from + (l->to - l->from) * (float)(k - from) / 4.f; }           // from where it stood to how far it came
         if (loop) t = k <= 0 ? end + gap * (float)k : gap * (float)(k - 1);           // over the end and on from the beginning
         PUSH(m, ask.times, withinf(t, 0.f, end));
     }

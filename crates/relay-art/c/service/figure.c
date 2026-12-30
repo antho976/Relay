@@ -12,6 +12,7 @@
 #include "judge/judge.h"
 #include "keys/keys.h"
 #include "over/over.h"
+#include "played/played.h"
 #include "reel/reel.h"
 #include "probe/pack.h"
 #include "service/small.h"
@@ -80,7 +81,7 @@ bool service_figure(FigureCall *k, const char *rel, const char *name, const FigW
     if (!unmade) unmade = &none;
     *maps = (FigMaps){0};
     *unmade = (FigNotes){0};
-    if (!is_file(rel)) return k->made(k->of, rel, name, want, out, maps, unmade, &k->wrong);
+    if (!(k->filed = is_file(rel))) return k->made(k->of, rel, name, want, out, maps, unmade, &k->wrong);
     Bytes b;
     const char *p = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
     if (!p) return false;
@@ -106,9 +107,10 @@ static Tree *found(Mem *m, const RigFindings *l) {
 }
 static bool clean(const RigFindings *l) { for (size_t i = 0; i < l->n; i++) if (l->p[i].error) return false; return true; }
 /// All that is wrong in one clip: as it moves, what a viewer sees broken, hair that stands out. `own`: the body without its hair.
-static JudgeMotion judged(Mem *m, const Figure *f, const Figure *own, size_t clip, RigFindings broken, NearAsk near, unsigned threads) {
+static JudgeMotion judged(Mem *m, const Figure *f, const Figure *own, size_t clip, RigFindings broken, const PlayedFaults *seen, bool filed, NearAsk near, unsigned threads) {
     JudgeMotion o = judge_clip(m, own, &AT(f->clips, clip), near, threads);
     broken_with(m, &o.findings, broken);
+    played_with(m, &o.findings, seen, filed);
     const RigFindings wild = swing_wild(m, f, clip);
     for (size_t i = 0; i < wild.n; i++) PUSH(m, o.findings, wild.p[i]);
     o.ok = clean(&o.findings);
@@ -141,11 +143,12 @@ static bool sound(const Tree *l) {
     return true;
 }
 /// What is said of a clip but for its hair: that hangs on the hair, and is soon looked at.
-static Tree *clip_judged(FigureCall *k, const Figure *still, const Clip *c, RigFindings broken, NearAsk near) {
+static Tree *clip_judged(FigureCall *k, const Figure *still, const Clip *c, RigFindings broken, const PlayedFaults *seen, NearAsk near) {
     Mem one, *m = k->m;
     mem_open(&one);
     JudgeMotion j = judge_clip(&one, still, c, near, k->threads);
     broken_with(&one, &j.findings, broken);
+    played_with(&one, &j.findings, seen, k->filed);
     Tree *o = jot_object(m);
     jot_set(m, o, "clip", jot_words(m, jot_t(j.clip)));
     jot_set(m, o, "seconds", jot_real32(m, j.seconds));
@@ -156,6 +159,7 @@ static Tree *clip_judged(FigureCall *k, const Figure *still, const Clip *c, RigF
     if (j.has_goes) jot_set(m, o, "goes", jot_reals32(m, j.goes.c, 3));
     if (j.has_rate) jot_set(m, o, "turn_rate", jot_real32(m, j.turn_rate));
     jot_set(m, o, "findings", found(m, &j.findings));
+    if (seen->n) jot_set(m, o, "strip", jot_bool(m, true));
     mem_close(&one);
     return o;
 }
@@ -187,16 +191,18 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     // A fold is named after the pose it was made of, counted through all clips: one that lasts longer gives those after it other names.
     still.morphs = (Morphs){0};
     for (size_t i = 0; i < bare.morphs.n; i++) PUSH(own, still.morphs, ((Morph){.name = starts_with(bare.morphs.p[i].name, MEND_NAME) ? MEND_NAME : bare.morphs.p[i].name, .moves = bare.morphs.p[i].moves}));
-    uint8_t let_go = 0, body[2][32];
+    uint8_t let_go = 0, asked[2], body[2][32];
     for (size_t i = 0; i < f->clips.n; i++) let_go |= baked_whole(&f->clips.p[i]);
     const bool known = keeps && fig_known(&still, body[0]);
+    asked[0] = let_go;
+    asked[1] = (uint8_t)(k->filed ? 3 : 1);                    // (the clips are looked at as played/ has them, and a file by nothing else)
     Judgeds each = {0};
     Ats anew = {0};
     some = still;
     for (size_t i = 0; i < f->clips.n; i++) {
         Bytes b = {0};
         const bool is = known && fig_clip_keep(own, &b, &(FigClipOf){&still, &f->clips.p[i]});
-        bytes_put(own, &b, &let_go, 1);
+        bytes_put(own, &b, asked, sizeof asked);
         PUSH(own, each, had_judged(k, body[0], is, b.p, b.n));
         if (each.p[i].is) continue;
         PUSH(own, anew, i);
@@ -216,9 +222,12 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
             keep_judged(k, &all);
         }
     }
+    const PlayedTolds told = anew.n && !let_go ? played_told(own, &some, k->filed, k->threads) : (PlayedTolds){0};
+    static const PlayedFaults NOTHING;
+    const char *strip = NULL;
     for (size_t i = 0; i < anew.n; i++) {
         Judged *j = &each.p[anew.p[i]];
-        j->is = clip_judged(k, &still, &some.clips.p[i], let_go ? (RigFindings){0} : AT(moving, i), near);
+        j->is = clip_judged(k, &still, &some.clips.p[i], let_go ? (RigFindings){0} : AT(moving, i), told.n ? &AT(told, i).is : &NOTHING, near);
         keep_judged(k, j);
     }
     Tree *clips = jot_list(m), *v = jot_object(m);
@@ -229,6 +238,8 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
         for (size_t q = 0; q < more->n; q++) jot_push(m, l, more->p[q].is);
         jot_set(m, o, "ok", jot_bool(m, sound(l)));
         if (!l->n) jot_drop(o, "findings");
+        if (!strip && !jot_none(jot_get(o, "strip"))) strip = f->clips.p[i].name;
+        jot_drop(o, "strip");
         jot_push(m, clips, o);
     }
     jot_set(m, v, "figure", jot_words(m, jot_t(f->name)));
@@ -238,6 +249,7 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     jot_set(m, v, "rig_ok", jot_bool(m, sound(all.is)));
     jot_set(m, v, "findings", all.is);
     jot_set(m, v, "clips", clips);
+    if (strip) jot_set(m, v, "see", jot_say(m, "art_rig(path, clip=\"%s\") shows the worst moment of a clip in ten small pictures", strip));
     Box3 box;
     if (mesh_box(&f->mesh, &box)) {
         V3 lo = box.lo, hi = box.hi;
@@ -321,6 +333,7 @@ Tree *service_events(Mem *m, const Figure *f, size_t clip) {
     return told.n ? l : NULL;
 }
 static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds);
+static Tree *shown(FigureCall *k, const char *name, const char *what, const ViewSheet *sheet);
 static Tree *bent(FigureCall *k, const Figure *f, double degrees);
 
 // ---- as much of it as an answer needs (src/want.rs)
@@ -361,8 +374,25 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
     if (!judge_need(own, &f, clip, &c, &why)) return WRONG(k, "%s", why);
     const NearAsk near = call_near(star_open(own, NULL));
     const Figure bare = unhaired(own, &f);
-    const JudgeMotion o = judged(own, &f, &bare, (size_t)(c - f.clips.p), broken_one(own, &bare, c, k->threads), near, k->threads);
+    // It alone, as it is written.
+    Figure only = bare;
+    only.clips = (Clips){0};
+    if (!baked_whole(c)) PUSH(own, only.clips, *c);
+    const PlayedTolds acts = played_told(own, &only, k->filed, k->threads);
+    const PlayedFaults seen = acts.n ? acts.p[0].is : (PlayedFaults){0};
+    const JudgeMotion o = judged(own, &f, &bare, (size_t)(c - f.clips.p), broken_one(own, &bare, c, k->threads), &seen, k->filed, near, k->threads);
     Tree *v = motion_said(m, &o);
+    if (acts.on && seen.n) {
+        // The worst of it: near by, the part in orange and what it is in in blue, over the whole body; the moment itself is the one framed.
+        const ViewSheet sheet = played_strip(own, acts.on, acts.p[0].clip, &seen.p[0]);
+        Tree *made = sheet.wide ? shown(k, f.name, jot_fmt(m, "%s.worst", c->name), &sheet) : NULL;
+        if (!made && sheet.wide) return NULL;
+        if (made) {
+            jot_set(m, v, "preview", jot_there(made, "path"));
+            jot_set(m, v, "tokens", jot_there(made, "tokens"));
+            jot_set(m, v, "shows", jot_say(m, "%s: %s", seen.p[0].is.check, seen.p[0].is.message));
+        }
+    }
     const Words bones = names(k, "bones");
     const Tree *gaps = get(k, "contacts");
     if (bones.n || (gaps->kind == JSON_LIST && gaps->n)) {

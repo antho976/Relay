@@ -53,7 +53,7 @@ static void let_go(Held *h) { if (h->is) { client_close(&h->c); mem_close(&h->m)
 
 /// What its picture shows, of a call that made one; whether there is any.
 static bool shown(Mem *m, Text name, const Tree *a, const char *root, Tree *content) {
-    static const char *const OF[] = {"art_view", "art_film", "art_render", "art_effect", "art_match", "art_trace", "art_review", "art_snap"};
+    static const char *const OF[] = {"art_view", "art_film", "art_render", "art_effect", "art_match", "art_trace", "art_review", "art_snap", "art_rig"};
     enum { SIDE = 2048 };                   // MCP_SIDE
     bool is = false;
     Bytes b, small;

@@ -222,7 +222,7 @@ static void weight(Play *p) {
     size_t at = 0, from = 0, run = 0, best_from = 0, best_to = 0;
     V2 lean = {0};
     size_t air = 0, air_from = 0;
-    float hung = 0.f;
+    float hung = 0.f, gap = 0.f;
     bool ground = false;
     float now = 0.f;
     size_t now_at = 0;
@@ -231,12 +231,14 @@ static void weight(Play *p) {
         bool bad = false, up = false;
         if (i < p->n) {
             V2s on = {0};
-            for (size_t q = 0; q < b->some.n; q++) { const V3 x = AT(p->some, i * b->some.n + q); if (x.c[2] < p->floor_ + 0.02f * high) PUSH(m, on, (V2){{x.c[0], x.c[1]}}); }
-            for (size_t k = 0; k < p->feet.n; k++) for (size_t q = 0; q < b->soles.p[k].n; q++) { const V3 x = AT(p->feet.p[k], i * b->soles.p[k].n + q); if (x.c[2] < p->floor_ + 0.02f * high) PUSH(m, on, (V2){{x.c[0], x.c[1]}}); }
+            float low = FLT_MAX;
+            for (size_t q = 0; q < b->some.n; q++) { const V3 x = AT(p->some, i * b->some.n + q); low = leastf(low, x.c[2]); if (x.c[2] < p->floor_ + 0.02f * high) PUSH(m, on, (V2){{x.c[0], x.c[1]}}); }
+            for (size_t k = 0; k < p->feet.n; k++) for (size_t q = 0; q < b->soles.p[k].n; q++) { const V3 x = AT(p->feet.p[k], i * b->soles.p[k].n + q); low = leastf(low, x.c[2]); if (x.c[2] < p->floor_ + 0.02f * high) PUSH(m, on, (V2){{x.c[0], x.c[1]}}); }
             const V3 c = mid.p[i];
             const float over = c.c[2] - p->floor_;
             // One that is low on its legs may have something under it that is in no file: a chair.
             up = !on.n && AT(p->up, i) > 0.6f;
+            if (up) gap = mostf(air ? gap : 0.f, low - p->floor_);
             if (on.n && p->up.p[i] > 0.72f) {
                 // Where the weight presses: under its middle, less as much as that is being thrown.
                 V3 a = v3(0.f, 0.f, 0.f);
@@ -262,9 +264,9 @@ static void weight(Play *p) {
             if (air && ground && i < p->n && (float)air / p->fps > 0.3f) {
                 const float t = (float)(air + 1) / p->fps, z0 = mid.p[air_from - 1].c[2], z1 = mid.p[i].c[2], zm = mid.p[(air_from + i) / 2].c[2];
                 const float falls = 8.f * (zm - 0.5f * (z0 + z1)) / (t * t);
-                if (falls < 0.2f * g && t > hung) {
+                if (falls < 0.2f * g && t > hung && gap > 0.028f * high) {
                     const PlayedFault l = {.from = played_s(p, air_from), .to = played_s(p, i), .at = played_s(p, (air_from + i) / 2), .far = t / 0.3f, .bone = NO_BONE, .other = NO_BONE};
-                    played_tell(p, &l, "ground", t > 0.6f, "bring a foot down, or let it rise and fall as a thrown thing does", "nothing touches the floor %.2f to %.2f s, and it hangs there: no rise and fall", (double)l.from, (double)l.to);
+                    played_tell(p, &l, "ground", t > 0.6f && gap > 0.05f * high, "bring a foot down, or let it rise and fall as a thrown thing does", "nothing touches the floor %.2f to %.2f s: it hangs %s over it, with no rise and fall", (double)l.from, (double)l.to, played_far(p, gap));
                     hung = t;
                 }
             }
