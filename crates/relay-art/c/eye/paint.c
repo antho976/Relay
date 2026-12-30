@@ -4,7 +4,7 @@
 enum { W = GLANCE_SIDE };
 // ---- blotch: how much the light of two places differs by how far apart they are. Of one soft size it rises within one step of size and then no more
 enum { STEPS = 26 };                                             // halves of a doubling, from 1/2048 of its size on
-typedef struct { double two[STEPS], n[STEPS], px, light, light2; uint32_t tri; } Rises;
+typedef struct { double two[STEPS], n[STEPS], px, light, light2, lean[3][3]; uint32_t tri; } Rises;
 LIST(Rises, Risess);
 static int step_of(const Glance *e, float d) { const float x = (log2f(d / e->size) + 11.f) * 2.f; return x < 0.f ? -1 : x >= (float)STEPS ? -1 : (int)x; }
 /// The distance at which a share of all its difference is there, between two steps.
@@ -16,6 +16,22 @@ static float reached(const double d[STEPS], double all, double share_, const Gla
     return e->size;
 }
 static uint32_t mixed(uint32_t x) { x = (x ^ (x >> 15)) * 0x2c1b3c6du; x = (x ^ (x >> 12)) * 0x297a2d39u; return x ^ (x >> 15); }
+static double times(double a[3][3], V3 d) { double o = 0.; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) o += a[i][j] * (double)d.c[i] * (double)d.c[j]; return o; }
+/// The longest way of what lies so: found by asking it again and again.
+static V3 longest(double a[3][3], double *is) {
+    V3 d = v3(.57f, .61f, .55f);
+    for (int k = 0; k < 40; k++) { V3 n; for (int i = 0; i < 3; i++) n.c[i] = (float)(a[i][0] * (double)d.c[0] + a[i][1] * (double)d.c[1] + a[i][2] * (double)d.c[2]); n = unit(n); if (!(len(n) > 0.5f)) break; d = n; }
+    *is = times(a, d);
+    return d;
+}
+/// How the light of a pixel changes along its face: the way in the plane that both its neighbours, to the right and under it, agree with. None where they lie aslant.
+static V3 slope_of(const GlanceView *v, size_t i) {
+    const size_t r = i + 1, d = i + W;
+    const V3 x = sub(v->at.p[r], v->at.p[i]), y = sub(v->at.p[d], v->at.p[i]);
+    const float dx = v->lab.p[r].c[0] - v->lab.p[i].c[0], dy = v->lab.p[d].c[0] - v->lab.p[i].c[0], xx = dot(x, x), yy = dot(y, y), xy = dot(x, y), det = xx * yy - xy * xy;
+    if (!(det > 1e-4f * xx * yy)) return v3(0.f, 0.f, 0.f);
+    return add(mul(x, (dx * yy - dy * xy) / det), mul(y, (dy * xx - dx * xy) / det));
+}
 static void blotch(Glance *e) {
     static const int FAR[] = {1, 2, 3, 4, 6, 8, 11, 16, 23, 32, 45, 64, 90};
     Mem *m = e->m;
@@ -49,6 +65,12 @@ static void blotch(Glance *e) {
                 o->two[s] += d * d;
                 o->n[s] += 1.;
             }
+            // Which way its light changes, all in all.
+            const size_t right = i + 1, under = i + W;
+            if (x + 1 < W && y + 1 < W && v->stuff.p[right] && v->stuff.p[under] && AT(e->piece, v->seen.tri.p[right]) == AT(e->piece, t) && AT(e->piece, v->seen.tri.p[under]) == AT(e->piece, t)) {
+                const V3 s = slope_of(v, i);
+                for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) o->lean[a][b] += (double)(s.c[a] * s.c[b]);
+            }
             // Nearer than a pixel: within the triangle.
             if (r % 23) continue;
             const V3 n = v->flat.p[i], side = unit(cross(n, fabsf(n.c[2]) < 0.9f ? v3(0.f, 0.f, 1.f) : v3(1.f, 0.f, 0.f))), up = cross(n, side);
@@ -80,18 +102,33 @@ static void blotch(Glance *e) {
         for (int k = 0; k < STEPS; k++) {
             d[k] = o->n[k] >= 24. ? o->two[k] / o->n[k] : last;
             last = d[k];
-            if (k < STEPS - 6) most_ = most(most_, d[k]);
         }
+        // Where it first rises no more: what lies beyond is how one side differs from the other.
+        double beyond = 0.;
+        for (int k = 4; k < STEPS - 7 && !(most_ > 0.); k++) {
+            double next = 0.;
+            for (int j = k + 1; j < k + 5; j++) next = most(next, d[j]);
+            if (d[k] > 2e-5 && d[k] >= 0.87 * next) most_ = d[k];
+        }
+        for (int k = 0; k < STEPS; k++) if (o->n[k] >= 400.) beyond = most(beyond, d[k]);
         const double mean = o->px > 0. ? o->light / o->px : 0.;
         s.px = (float)o->px;
         s.sd = (float)sqrt(most(o->px > 0. ? o->light2 / o->px - mean * mean : 0., 0.));
         if (o->px > 200. && most_ > 0.) {
             const float seen_ = (float)sqrt(most_ / 2.);
+            // What runs one way is grain, a fold or a stripe.
+            double lean[3][3], one, two;
+            memcpy(lean, o->lean, sizeof lean);
+            const V3 way = longest(lean, &one);
+            for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) lean[a][b] -= one * (double)way.c[a] * (double)way.c[b];
+            longest(lean, &two);
+            const bool streaks = two < 0.3 * one;
             s.lo = reached(d, most_, .1, e);
             s.hi = reached(d, most_, .85, e);
             s.sd = seen_;
-            s.is = seen_ > 0.018f && s.hi / s.lo < 5.6f && s.hi > e->size * 0.008f && s.hi < e->size * 0.2f;
+            s.is = !streaks && seen_ > 0.018f && beyond < 1.8 * most_ && s.hi / s.lo < 5.6f && s.hi > e->size * 0.008f && s.hi < e->size * 0.2f;
         }
+        if (DBG) { fprintf(DBG, "stuff %zu px %.0f lo %.4f hi %.4f ratio %.2f sd %.3f beyond %.2f\n", i, o->px, (double)(s.lo / e->size), (double)(s.hi / e->size), (double)(s.hi / s.lo), (double)s.sd, beyond / most_); for (int k = 0; k < STEPS; k++) fprintf(DBG, "%.4f:%.5f(%.0f) ", (double)exp2f((float)k / 2.f - 11.f), d[k], o->n[k]); fprintf(DBG, "\n"); }
         PUSH(m, all, s);
     }
     float is = 0.f, size = 0.f, sd = 0.f;
@@ -184,29 +221,24 @@ static void wear(Glance *e) {
     // Alike: nearly all of them have it, and one as much as the other.
     const float share_ = long_ > 0. ? (float)(lined / long_) : 0.f, alike = fabsf(mean) > 1e-6f ? 1.f - withinf(sd / fabsf(mean), 0.f, 1.f) : 0.f;
     const float is = share_ * withinf(alike / 0.5f, 0.f, 1.f) * withinf(fabsf(mean) / 0.045f, 0.f, 1.f) * withinf((float)long_ / e->size / 4.f, 0.f, 1.f);
-    glance_number(e, GLANCE_WEAR, is, 0.7f, "of the length of its edges has the same line along it");
+    glance_number(e, GLANCE_WEAR, is, 0.5f, "of the length of its edges has the same line along it");
     if (!all.n) return;
-    glance_found(e, GLANCE_WEAR, is / 0.7f, 0.35f, glance_part(e, all.p[best].tri), TELL("the same %s line along every edge: %.0f %% of %s of edges, %.0f %% %s than the face beside it, give or take %.0f", mean > 0.f ? "light" : "dark", (double)(share_ * 100.f), glance_long(m, (float)long_), (double)(fabsf(mean) * 100.f), mean > 0.f ? "lighter" : "darker", (double)(sd * 100.f)),
-        all.p[best].at, e->size * 0.09f, SIZE_MAX);
+    glance_found(e, GLANCE_WEAR, is / 0.5f, 0.35f, glance_part(e, all.p[best].tri), TELL("the same %s line along every edge: %.0f %% of %s of edges, %.0f %% %s than the face beside it, give or take %.0f", mean > 0.f ? "light" : "dark", (double)(share_ * 100.f), glance_long(m, (float)long_), (double)(fabsf(mean) * 100.f), mean > 0.f ? "lighter" : "darker", (double)(sd * 100.f)),
+        all.p[best].at, e->size * 0.09f, glance_side(e, all.p[best].tri));
 }
 
 // ---- form: grain that runs across a long piece, and a picture drawn out over a side it was not laid on
-typedef struct { double t[3][3], c[3][3], n; V3 mid; float light, light2; uint32_t many, tri; } Grain;
+typedef struct { double t[3][3], c[3][3], n, relief; V3 lab; float light, light2; uint32_t many, tri; } Grain;
 LIST(Grain, Grains);
-static bool wooden(const Glance *e, uint32_t tri) {
-    static const char *const WORDS[] = {"wood", "oak", "pine", "plank", "walnut", "timber", "mahogany", "birch", "beech", "teak", "ash", "board", "bamboo", "ebony", "cherry"};
+/// Wood, by its name or where it has none by its colour: what is wrapped or bound runs across by right, and stands out in relief.
+static bool wooden(const Glance *e, uint32_t tri, V3 lab, float relief) {
+    static const char *const WORDS[] = {"wood", "oak", "pine", "plank", "walnut", "timber", "mahogany", "birch", "beech", "teak", "board", "bamboo", "ebony", "cherry"};
     const Material *a = glance_stuff(e, tri);
     const uint32_t p = AT(e->b->part, tri);
     for (size_t i = 0; i < sizeof WORDS / sizeof *WORDS; i++) if ((a && a->name && strcasestr(a->name, WORDS[i])) || (p < e->b->parts.n && (strcasestr(e->b->parts.p[p].mat, WORDS[i]) || strcasestr(e->b->parts.p[p].name, WORDS[i])))) return true;
-    return false;
-}
-static double times(double a[3][3], V3 d) { double o = 0.; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) o += a[i][j] * (double)d.c[i] * (double)d.c[j]; return o; }
-/// The longest way of what lies so: found by asking it again and again.
-static V3 longest(double a[3][3], double *is) {
-    V3 d = v3(.57f, .61f, .55f);
-    for (int k = 0; k < 40; k++) { V3 n; for (int i = 0; i < 3; i++) n.c[i] = (float)(a[i][0] * (double)d.c[0] + a[i][1] * (double)d.c[1] + a[i][2] * (double)d.c[2]); n = unit(n); if (!(len(n) > 0.5f)) break; d = n; }
-    *is = times(a, d);
-    return d;
+    const float hue = atan2f(lab.c[2], lab.c[1]) * 57.29578f, dye = hypotf(lab.c[1], lab.c[2]);
+    if (DBG) fprintf(DBG, "hue %.0f dye %.3f relief %.1f\n", (double)hue, (double)dye, (double)relief);
+    return hue > 35.f && hue < 88.f && dye > 0.025f && dye < 0.14f && relief < 4.f;
 }
 static void across(Glance *e) {
     Mem *m = e->m;
@@ -224,14 +256,12 @@ static void across(Glance *e) {
             for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) g->c[a][b] += (double)c.c[a] * (double)c.c[b];
             g->n += 1.;
             if (!v->stuff.p[r] || !v->stuff.p[d] || AT(e->piece, v->seen.tri.p[r]) != p || AT(e->piece, v->seen.tri.p[d]) != p || dot(v->flat.p[i], v->flat.p[r]) < 0.99f || dot(v->flat.p[i], v->flat.p[d]) < 0.99f) continue;
-            // How its light changes along the face: the way in the plane that both neighbours agree with.
-            const V3 x = sub(v->at.p[r], v->at.p[i]), y = sub(v->at.p[d], v->at.p[i]);
-            const float dx = v->lab.p[r].c[0] - v->lab.p[i].c[0], dy = v->lab.p[d].c[0] - v->lab.p[i].c[0], xx = dot(x, x), yy = dot(y, y), xy = dot(x, y), det = xx * yy - xy * xy;
-            if (!(det > 1e-4f * xx * yy)) continue;
-            const V3 s = add(mul(x, (dx * yy - dy * xy) / det), mul(y, (dy * xx - dx * xy) / det));
+            const V3 s = slope_of(v, i);
             for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) g->t[a][b] += (double)(s.c[a] * s.c[b]);
             g->light += v->lab.p[i].c[0];
             g->light2 += v->lab.p[i].c[0] * v->lab.p[i].c[0];
+            g->lab = add(g->lab, v->lab.p[i]);
+            g->relief += (double)v->relief.p[i];
             g->many++;
             if (g->tri == SEE_NONE) g->tri = t;
         }
@@ -242,7 +272,7 @@ static void across(Glance *e) {
     V3 way = {{0.f, 0.f, 0.f}};
     for (size_t p = 0; p < by.n; p++) {
         Grain *g = &by.p[p];
-        if (g->many < 60 || (float)e->pieces.p[p].px / (float)or1(e->all) < 0.004f || !wooden(e, g->tri)) continue;
+        if (g->many < 60 || (float)e->pieces.p[p].px / (float)or1(e->all) < 0.004f || !wooden(e, g->tri, mul(g->lab, 1.f / (float)g->many), (float)(g->relief / (double)g->many))) continue;
         for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) g->c[a][b] /= g->n;
         double one, two;
         const V3 axis = longest(g->c, &one);
@@ -250,6 +280,7 @@ static void across(Glance *e) {
         longest(g->c, &two);
         const double all = g->t[0][0] + g->t[1][1] + g->t[2][2], mean = (double)g->light / (double)g->many;
         const float sd = (float)sqrt(most((double)g->light2 / (double)g->many - mean * mean, 0.)), goes = all > 0. ? (float)(times(g->t, axis) / all) : 0.f;
+        if (DBG) fprintf(DBG, "piece %zu px %u long %.2f sd %.3f goes %.2f many %u\n", p, e->pieces.p[p].px, one / two, (double)sd, (double)goes, g->many);
         if (!(one > 7. * two) || sd < 0.012f) continue;
         const uint32_t px = e->pieces.p[p].px;
         if (goes > 0.7f) { wrong += px; many++; if ((float)px > most_) { most_ = (float)px; best = (uint32_t)p; part = goes; way = axis; } }
@@ -260,14 +291,14 @@ static void across(Glance *e) {
     glance_number(e, GLANCE_FORM, is, 0.05f, "of what is seen is a long wooden piece whose grain runs across it");
     if (!many) return;
     const GlancePiece *q = &e->pieces.p[best];
-    glance_found(e, GLANCE_FORM, is / 0.05f * 1.f, is * 2.f, glance_part(e, by.p[best].tri), TELL("its grain runs across its length, not along it (%.0f %% of the change in light is lengthwise)%s", (double)(part * 100.f), many > 1 ? TELL("; so on %zu more pieces", many - 1) : ""), q->mid, len(sub(q->hi, q->lo)) * 0.3f, SIZE_MAX);
+    glance_found(e, GLANCE_FORM, is / 0.05f * 1.f, is * 2.f, glance_part(e, by.p[best].tri), TELL("its grain runs across its length, not along it (%.0f %% of the change in light is lengthwise)%s", (double)(part * 100.f), many > 1 ? TELL("; so on %zu more pieces", many - 1) : ""), q->mid, len(sub(q->hi, q->lo)) * 0.3f, glance_side(e, by.p[best].tri));
 }
 static void smeared(Glance *e) {
     Mem *m = e->m;
     if (!e->uv) return;
     // Of each pixel: how much longer its picture is drawn one way than the other, where the picture has something to show.
     size_t n = 0, best = 0, v_ = 0;
-    float most_ = 0.f, sum = 0.f;
+    float most_ = 0.f, sum = 0.f, shows = 0.f;
     Flags off = {0};
     Floats far = {0};
     Ids to = {0};
@@ -291,7 +322,7 @@ static void smeared(Glance *e) {
                         const V3 x = sub(mul(e1, d2[1]), mul(e2, d1[1])), y = sub(mul(e2, d1[0]), mul(e1, d2[0]));
                         const double E = (double)dot(x, x), M = (double)dot(x, y), G = (double)dot(y, y), h = sqrt((E - G) * (E - G) + 4. * M * M), ratio = sqrt((E + G + h) / most(E + G - h, 1e-30));
                         bad = ratio > 3.2 || !(fabsf(det) > 1e-9f);
-                        if (bad) sum += (float)least(ratio, 50.);
+                        if (bad) { sum += (float)least(ratio, 50.); if (i % W + 1 < W && v->stuff.p[i + 1]) shows += fabsf(v->lab.p[i + 1].c[0] - v->lab.p[i].c[0]); }
                     }
                 }
             }
@@ -303,7 +334,8 @@ static void smeared(Glance *e) {
         subject_far(m, off.p, W, W, e->threads, &far, &to);
         for (size_t i = 0; i < far.n; i++) if (far.p[i] > most_) { most_ = far.p[i]; best = i; v_ = w; }
     }
-    const float is = (float)n / (float)or1(e->all);
+    // Of one colour nothing is seen to be drawn out.
+    const float is = shows > 0.02f * (float)n ? (float)n / (float)or1(e->all) : 0.f;
     if (e->told[GLANCE_FORM].is < 0.05f && is / 0.08f > e->told[GLANCE_FORM].is / 0.05f) glance_number(e, GLANCE_FORM, is, 0.08f, "of what is seen has its picture drawn out more than 3 to 1");
     if (!n || !(most_ > 2.f)) return;
     const GlanceView *v = &e->view[v_];
@@ -334,9 +366,9 @@ static void colours(Glance *e) {
     if (!(all > 0.)) return;
     for (int k = 0; k < 3; k++) mean[k] /= all;
     for (size_t i = 0; i < has.n; i++) mats += has.p[i];
-    for (size_t i = 0; i < e->pieces.n; i++) pieces += (float)e->pieces.p[i].px > 0.01f * (float)e->all;
+    for (size_t i = 0; i < e->pieces.n; i++) pieces += (float)e->pieces.p[i].px > 0.02f * (float)e->all;
     const V3 mid = v3((float)mean[0], (float)mean[1], (float)mean[2]);
-    for (size_t w = 0; w < GLANCE_VIEWS; w++) for (size_t i = 0; i < e->view[w].at.n; i++) if (e->view[w].stuff.p[i]) near += glance_far(e->view[w].lab.p[i], mid) < 0.05f;
+    for (size_t w = 0; w < GLANCE_VIEWS; w++) for (size_t i = 0; i < e->view[w].at.n; i++) if (e->view[w].stuff.p[i]) near += glance_far(e->view[w].lab.p[i], mid) < 0.035f;
     double run = 0., half = 0.;
     for (int k = 0; k < TALLY; k++) { run += tally[k]; if (run * 2. >= all) { half = ((double)k + .5) / (double)TALLY; break; } }
     const float is = (float)(dark / all), one = (float)(near / all);
@@ -351,11 +383,11 @@ static void colours(Glance *e) {
     glance_number(e, GLANCE_DARK, is, 0.6f, "of what is seen is darker than coal");
     // One body of one stuff may well be of one colour: a pot, a statue.
     const bool should = mats >= 3 || pieces >= 4;
-    glance_number(e, GLANCE_EVEN, should ? one : 0.f, 0.93f, "of what is seen is within a shade of one colour");
+    glance_number(e, GLANCE_EVEN, should ? one : 0.f, 0.95f, "of what is seen is within a shade of one colour");
     if (mid_ == SIZE_MAX) return;
     const uint32_t tri = v->seen.tri.p[mid_];
     glance_found(e, GLANCE_DARK, is / 0.6f, is, glance_part(e, tri), TELL("%.0f %% of what is seen is darker than coal (gives back under 2 %% of the light); the middle of it gives back %.1f %%", (double)(is * 100.f), half * half * half * 100.), AT(v->at, mid_), e->size * 0.3f, 1);
-    if (should) glance_found(e, GLANCE_EVEN, one / 0.93f, 0.4f, glance_part(e, tri), TELL("all of one colour: %.0f %% of what is seen is within a shade of it, over %zu bodies%s", (double)(one * 100.f), pieces, mats > 1 ? TELL(" and %zu stuffs", mats) : ""), AT(v->at, mid_), e->size * 0.3f, 1);
+    if (should) glance_found(e, GLANCE_EVEN, one / 0.95f, 0.4f, glance_part(e, tri), TELL("all of one colour: %.0f %% of what is seen is within a shade of it, over %zu bodies%s", (double)(one * 100.f), pieces, mats > 1 ? TELL(" and %zu stuffs", mats) : ""), AT(v->at, mid_), e->size * 0.3f, 1);
 }
 
 void glance_paint(Glance *e) { blotch(e); wear(e); across(e); smeared(e); colours(e); }

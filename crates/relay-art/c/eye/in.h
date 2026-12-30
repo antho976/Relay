@@ -4,11 +4,14 @@
 #include "ask/look.h"
 #include "base/sort.h"
 #include "review/cut.h"
+#include "review/measure.h"
 #include <float.h>
+#include <stdio.h>
+#define DBG ({ static FILE *f_; if (!f_) f_ = fopen("/tmp/eye.txt", "a"); fflush(f_); f_; })
 
 /// One side. Of each pixel: where it is, which way its face, its smooth surface and its relief look, and its colour (OKLab: light 0 to 1, and two ways).
-/// `stuff`: whether it is a surface to be judged: not glass, hair, a flame or a line round a drawing.
-typedef struct { SeeCam cam; SeeSeen seen; V3s at, flat, way, lab; Flags stuff; size_t n; float turn, tilt; } GlanceView;
+/// `relief`: degrees its picture of the relief leans off the smooth surface. `stuff`: whether it is a surface to be judged: not glass, hair, a flame or a line round a drawing.
+typedef struct { SeeCam cam; SeeSeen seen; V3s at, flat, way, lab; Floats relief; Flags stuff; size_t n; float turn, tilt; } GlanceView;
 /// What hangs together by its points. `mid`, `lo`, `hi`; `px`: pixels it is seen by, from all sides; `area`; `mat`: the material of most of it.
 typedef struct { size_t tris; V3 mid, lo, hi; uint32_t px, mat, first; double area; } GlancePiece;
 LIST(GlancePiece, GlancePieces);
@@ -51,6 +54,7 @@ static inline size_t or1(size_t n) { return n ? n : 1; }
 const char *glance_part(const Glance *e, uint32_t tri);               // the name of the part a triangle is of
 /// A finding: `is` of `most`, and how much of what is seen it is on (0 to 1); only told where `is` is over. `seen` from view `v`, at `at`, `near` metres round it.
 void glance_found(Glance *e, GlanceKind kind, float is, float share, const char *part, const char *text, V3 at, float near, size_t v);
+size_t glance_side(const Glance *e, uint32_t tri);               // the side a triangle is seen largest from
 void glance_number(Glance *e, GlanceKind kind, float is, float most_, const char *what);     // what was measured, if it is more than what was before
 
 void glance_open(Mem *m, const BodyOf *b, unsigned threads, Glance *out);

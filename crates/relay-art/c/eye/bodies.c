@@ -8,6 +8,18 @@ static int by_touch(const void *x, const void *y) {
     const Touch *a = x, *b = y;
     return a->pair != b->pair ? (a->pair > b->pair) - (a->pair < b->pair) : a->v != b->v ? (a->v > b->v) - (a->v < b->v) : a->i != b->i ? (a->i > b->i) - (a->i < b->i) : (a->j > b->j) - (a->j < b->j);
 }
+/// How deep one body goes into another, either way. What only lies on another, or is laid round it, goes in by little.
+static float deep_in(Glance *e, const Ids *a, const Ids *b) {
+    Mem own;
+    float o = 0.f;
+    mem_open(&own);
+    const MeasureSide x = measure_side(&own, e->s, *a, 300, e->threads), y = measure_side(&own, e->s, *b, 300, e->threads);
+    MeasureGap g;
+    if (measure_gap(&own, &x, &y, e->threads, &g)) o = mostf(o, -g.least);
+    if (measure_gap(&own, &y, &x, e->threads, &g)) o = mostf(o, -g.least);
+    mem_close(&own);
+    return o;
+}
 /// The light of a piece some pixels away from where it meets another, or below 0 where it does not go on so far.
 static float light_off(const GlanceView *v, const Glance *e, size_t i, size_t j, int far, float *near) {
     enum { W = GLANCE_SIDE };
@@ -23,6 +35,9 @@ static void enters(Glance *e) {
     Mem *m = e->m;
     Touches all = {0};
     if (e->pieces.n < 2) { glance_number(e, GLANCE_ENTERS, 0.f, 0.3f, "of its length are bare lines where one body enters another"); return; }
+    // A nail, a rivet, a bead on something is no body that enters it.
+    Flags large = {0};
+    for (size_t p = 0; p < e->pieces.n; p++) { const GlancePiece *x = &e->pieces.p[p]; const V3 d = sub(x->hi, x->lo); PUSH(m, large, mostf(d.c[0], mostf(d.c[1], d.c[2])) > e->size * 0.08f && (float)x->px > 0.004f * (float)e->all); }
     for (size_t w = 0; w < GLANCE_VIEWS; w++) {
         const GlanceView *v = &e->view[w];
         for (size_t i = 0; i < v->at.n; i++) for (int down = 0; down < 2; down++) {
@@ -30,7 +45,7 @@ static void enters(Glance *e) {
             const size_t j = down ? i + W : i + 1;
             if (!v->stuff.p[i] || !v->stuff.p[j]) continue;
             const uint32_t s = v->seen.tri.p[i], t = v->seen.tri.p[j], p = AT(e->piece, s), q = AT(e->piece, t);
-            if (p == q) continue;
+            if (p == q || !AT(large, p) || !AT(large, q)) continue;
             // Of one stuff, or nobody takes them for one thing.
             if (e->slot && AT(*e->slot, s) != AT(*e->slot, t)) continue;
             const float wide_ = see_pixel(&v->cam, W, v->seen.z.p[i]);
@@ -42,7 +57,11 @@ static void enters(Glance *e) {
     }
     if (all.n) qsort(all.p, all.n, sizeof *all.p, by_touch);
     float sum = 0.f, best = 0.f;
-    size_t many = 0;
+    size_t many = 0, asked = 0;
+    struct { Ids *p; size_t n, cap; } tris = {0};
+    SIZED(m, tris, e->pieces.n);
+    FILL(tris, (Ids){0});
+    if (all.n) for (size_t t = 0; t < e->piece.n; t++) if (AT(large, e->piece.p[t])) PUSH(m, tris.p[e->piece.p[t]], (uint32_t)t);
     Touch where = {0};
     float across = 0.f;
     for (size_t from = 0; from < all.n;) {
@@ -53,7 +72,8 @@ static void enters(Glance *e) {
         Touch at = all.p[from];
         for (size_t k = from; k < to;) {
             const GlanceView *v = &e->view[all.p[k].v];
-            size_t end = k, dark = 0, other = 0, known = 0;
+            size_t end = k, other = 0, known[2] = {0, 0};
+            float off[2] = {0.f, 0.f};
             V3 way[2] = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
             float line = 0.f;
             while (end < to && all.p[end].v == all.p[k].v) {
@@ -63,17 +83,19 @@ static void enters(Glance *e) {
                 line += see_pixel(&v->cam, W, AT(v->seen.z, t->i)) * 0.8f;
                 way[0] = add(way[0], AT(v->flat, t->i));
                 way[1] = add(way[1], AT(v->flat, t->j));
-                if (a >= 0.f || b >= 0.f) known++;
-                dark += (a >= 0.f && n0 < a - 0.022f) || (b >= 0.f && n1 < b - 0.022f);
+                if (a >= 0.f) { known[0]++; off[0] += a - n0; }
+                if (b >= 0.f) { known[1]++; off[1] += b - n1; }
                 other += glance_far(AT(v->lab, t->i), AT(v->lab, t->j)) > 0.07f;
                 end++;
             }
             const float n = (float)(end - k), round_ = 1.f - leastf(len(way[0]), len(way[1])) / n;
+            // Darker by the line than away from it, on either side: dirt or shade that somebody thought of.
+            const bool dark = (known[0] && off[0] > 0.018f * (float)known[0]) || (known[1] && off[1] > 0.018f * (float)known[1]);
             // A flat side against a flat one is a joint of boards.
-            if (round_ > 0.035f && known && (float)dark < 0.4f * (float)known && (float)other < 0.4f * n && line > most_) { most_ = line; at = all.p[k + (end - k) / 2]; }
+            if (round_ > 0.12f && known[0] + known[1] && !dark && (float)other < 0.4f * n && line > most_) { most_ = line; at = all.p[k + (end - k) / 2]; }
             k = end;
         }
-        if (most_ > e->size * 0.03f) {
+        if (most_ > e->size * 0.03f && asked++ < 200 && deep_in(e, &AT(tris, (size_t)(at.pair >> 32)), &AT(tris, (size_t)(at.pair & UINT32_MAX))) > 0.08f * most_) {
             many++;
             sum += most_;
             if (most_ > best) { best = most_; where = at; across = most_; }
@@ -145,23 +167,6 @@ static Shapes shapes_of(Glance *e) {
 }
 static bool near_(float a, float b, float by) { return fabsf(a - b) <= by * mostf(fabsf(a), fabsf(b)) + 1e-7f; }
 static int by_area(const void *x, const void *y) { const Keyed *a = x, *b = y; return a->key != b->key ? (a->key > b->key) - (a->key < b->key) : (a->v > b->v) - (a->v < b->v); }
-/// How a piece is painted, triangle by triangle in its own order: its light. `sd`: how much it changes.
-static Floats painted(Glance *e, const Ids *of, uint32_t p, float *sd) {
-    Floats o = {0};
-    double a = 0., b = 0.;
-    const size_t n = of->n, step = n > 600 ? n / 600 : 1;
-    for (size_t i = 0; i < n; i += step) {
-        V3 lab, x, y;
-        glance_read(e, of->p[i], glance_middle(e->s, of->p[i]), &lab, &x, &y);
-        PUSH(e->m, o, lab.c[0]);
-        a += (double)lab.c[0];
-        b += (double)(lab.c[0] * lab.c[0]);
-    }
-    (void)p;
-    a /= (double)or1(o.n);
-    *sd = (float)sqrt(most(b / (double)or1(o.n) - a * a, 0.));
-    return o;
-}
 static float alike(const Floats *a, const Floats *b) {
     double x = 0., y = 0., xx = 0., yy = 0., xy = 0.;
     const double n = (double)a->n;
@@ -169,6 +174,68 @@ static float alike(const Floats *a, const Floats *b) {
     for (size_t i = 0; i < a->n; i++) { const double p = (double)a->p[i], q = (double)b->p[i]; x += p; y += q; xx += p * p; yy += q * q; xy += p * q; }
     const double va = xx / n - x / n * x / n, vb = yy / n - y / n * y / n;
     return va > 1e-9 && vb > 1e-9 ? (float)((xy / n - x / n * y / n) / sqrt(va * vb)) : 0.f;
+}
+/// How a piece is painted: its light at places that lie alike on every copy, by triangle and by where in it. `sd`: how much it changes.
+/// `made`: how much of that is the same on its own mirror image, as lines along its edges are and no grain, stain or blotch is.
+static Floats painted(Glance *e, const Ids *of, const Shape *s, V3 mid, float *sd, float *made) {
+    enum { MOST = 700 };
+    Floats o = {0}, turned = {0};
+    V3s at = {0};
+    double a = 0., b = 0., area = 0., run = 0.;
+    for (size_t i = 0; i < of->n; i++) area += (double)len(glance_out(e->s, of->p[i]));
+    const double step = area / (double)MOST;
+    double next = step / 2.;
+    for (size_t i = 0; i < of->n; i++) {
+        const Tri3 q = review_tri(e->s, of->p[i]);
+        run += (double)len(glance_out(e->s, of->p[i]));
+        for (; next < run && o.n < MOST + 8; next += step) {
+            float u = (float)o.n * 0.7548777f, w = (float)o.n * 0.5698403f;
+            V3 lab, x, y;
+            u -= floorf(u);
+            w -= floorf(w);
+            if (u + w > 1.f) { u = 1.f - u; w = 1.f - w; }
+            const V3 p = add(q.p[0], add(mul(sub(q.p[1], q.p[0]), u), mul(sub(q.p[2], q.p[0]), w)));
+            glance_read(e, of->p[i], p, &lab, &x, &y);
+            PUSH(e->m, o, lab.c[0]);
+            PUSH(e->m, at, p);
+            a += (double)lab.c[0];
+            b += (double)(lab.c[0] * lab.c[0]);
+        }
+    }
+    a /= (double)or1(o.n);
+    *sd = (float)sqrt(most(b / (double)or1(o.n) - a * a, 0.));
+    *made = 0.f;
+    if (!s) return o;
+    for (int k = 0; k < 3; k++) {
+        turned.n = 0;
+        for (size_t i = 0; i < at.n; i++) {
+            const V3 d = sub(at.p[i], mid), p = sub(at.p[i], mul(s->ways[k], 2.f * dot(d, s->ways[k])));
+            Near near;
+            V3 lab = {{(float)a, 0.f, 0.f}}, x, y;
+            if (bvh_nearest(&e->tree, p, e->size * 0.01f, &near) && AT(e->piece, near.tri) == AT(e->piece, of->p[0])) glance_read(e, near.tri, near.at, &lab, &x, &y);
+            PUSH(e->m, turned, lab.c[0]);
+        }
+        *made = mostf(*made, alike(&o, &turned));
+    }
+    return o;
+}
+/// Grown or broken, not made: on none of its three axes is it its own mirror image. How far off that it is, as a share of its length.
+static float odd_by(const Glance *e, const Ids *of, const Shape *s, V3 mid, float own) {
+    float least_ = FLT_MAX;
+    const size_t step = of->n > 240 ? of->n / 240 : 1;
+    for (int k = 0; k < 3; k++) {
+        double sum = 0., n = 0.;
+        for (size_t i = 0; i < of->n; i += step) {
+            const V3 p = glance_middle(e->s, of->p[i]);
+            const double w = (double)len(glance_out(e->s, of->p[i]));
+            Near near;
+            const bool is = bvh_nearest(&e->tree, sub(p, mul(s->ways[k], 2.f * dot(sub(p, mid), s->ways[k]))), own * 0.1f, &near) && AT(e->piece, near.tri) == AT(e->piece, of->p[0]);
+            sum += w * (double)(is ? near.d : own * 0.05f);
+            n += w;
+        }
+        if (n > 0.) least_ = leastf(least_, (float)(sum / n) / own);
+    }
+    return least_ < FLT_MAX ? least_ : 0.f;
 }
 static void twins(Glance *e) {
     Mem *m = e->m;
@@ -196,31 +263,34 @@ static void twins(Glance *e) {
         const GlancePiece *q = &e->pieces.p[p];
         if (told.p[p]) continue;
         Ids same = {0};
-        float sd = 0.f;
+        float sd = 0.f, made = 0.f;
         Floats mine = {0};
-        // Grown and not made: lopsided along all three of its ways.
-        const float lean = leastf(a->lean[0], leastf(a->lean[1], a->lean[2]));
-        const bool odd = lean > 0.035f && !near_(a->spread[0], a->spread[1], 0.03f) && !near_(a->spread[1], a->spread[2], 0.03f);
+        const float own = len(sub(q->hi, q->lo));
+        float odd = -1.f;
         bool by_form = false;
-        for (size_t j = i + 1; j < by.n && near_(a->area, s.p[by.p[j].v].area, 2e-3f); j++) {
+        for (size_t j = i + 1; j < by.n && near_(a->area, s.p[by.p[j].v].area, 0.01f); j++) {
             const uint32_t o = by.p[j].v;
             const Shape *b = &s.p[o];
-            bool is = e->pieces.p[o].tris == q->tris && !told.p[o];
-            for (int k = 0; k < 3 && is; k++) is = near_(a->spread[k], b->spread[k], 2e-3f) && fabsf(a->lean[k] - b->lean[k]) < 6e-3f;
+            bool is = near_((float)e->pieces.p[o].tris, (float)q->tris, 0.04f) && !told.p[o];
+            for (int k = 0; k < 3 && is; k++) is = near_(a->spread[k], b->spread[k], 6e-3f) && fabsf(a->lean[k] - b->lean[k]) < 0.02f;
+            if (DBG) fprintf(DBG, "twin %u %u %d\n", p, o, is);
             if (!is) continue;
             // Left and right of one thing are alike by right.
             const V3 x = q->mid, y = e->pieces.p[o].mid;
             if (fabsf(x.c[1] - y.c[1]) + fabsf(x.c[2] - y.c[2]) < e->size * 0.004f && fabsf(x.c[0] + y.c[0]) < e->size * 0.01f) continue;
-            const float apart = glance_far(x, y), own = len(sub(q->hi, q->lo));
+            const float apart = glance_far(x, y);
             if (apart > own * 4.f) continue;
             bool so = false;
-            if (odd) { float off = 0.f; for (int k = 0; k < 3; k++) off = mostf(off, glance_turn(a->ways[k], b->ways[k])); so = off < 30.f; }
+            if (odd < 0.f) odd = odd_by(e, &tris.p[p], a, q->mid, own);
+            if (odd > 0.008f) { float off = 0.f; for (int k = 0; k < 3; k++) { const float t = glance_turn(a->ways[k], b->ways[k]); off = mostf(off, leastf(t, 180.f - t)); } so = off < 30.f; }
             if (!so) {
-                if (!mine.n) mine = painted(e, &tris.p[p], p, &sd);
-                float sd2;
-                const Floats other = painted(e, &tris.p[o], o, &sd2);
-                so = sd > 0.03f && alike(&mine, &other) > 0.985f;
+                if (!mine.n) mine = painted(e, &tris.p[p], a, q->mid, &sd, &made);
+                if (sd < 0.025f || made > 0.6f) continue;
+                float sd2, no;
+                const Floats other = painted(e, &tris.p[o], NULL, q->mid, &sd2, &no);
+                so = alike(&mine, &other) > 0.98f;
             } else by_form = true;
+            if (DBG) fprintf(DBG, "odd %.4f sd %.3f made %.2f so %d\n", (double)odd, (double)sd, (double)made, so);
             if (so) PUSH(m, same, o);
         }
         if (!same.n) continue;

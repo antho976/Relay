@@ -62,6 +62,7 @@ static void read_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) {
         const uint32_t t = v->seen.tri.p[i];
         v->stuff.p[i] = 0;
+        v->relief.p[i] = 0.f;
         v->at.p[i] = v->flat.p[i] = v->way.p[i] = v->lab.p[i] = v3(0.f, 0.f, 0.f);
         if (t == SEE_NONE) continue;
         V3 o, d, smooth;
@@ -70,6 +71,7 @@ static void read_some(void *of, size_t from, size_t to) {
         v->at.p[i] = p;
         v->flat.p[i] = unit(glance_out(e->s, t));
         v->stuff.p[i] = glance_read(e, t, p, &v->lab.p[i], &smooth, &v->way.p[i]);
+        v->relief.p[i] = glance_turn(smooth, v->way.p[i]);
         // The far side of a thin thing is looked at as what is seen.
         if (dot(v->flat.p[i], d) > 0.f) { v->flat.p[i] = mul(v->flat.p[i], -1.f); v->way.p[i] = mul(v->way.p[i], -1.f); }
     }
@@ -151,6 +153,7 @@ void glance_open(Mem *m, const BodyOf *b, unsigned threads, Glance *e) {
         SIZED(m, v->way, n);
         SIZED(m, v->lab, n);
         SIZED(m, v->stuff, n);
+        SIZED(m, v->relief, n);
         share(n, 2048, threads, read_some, &(Reads){e, v});
         for (size_t k = 0; k < n; k++) if (v->seen.tri.p[k] != SEE_NONE) { AT(e->px, v->seen.tri.p[k])++; v->n++; }
         e->all += v->n;
@@ -160,3 +163,12 @@ void glance_open(Mem *m, const BodyOf *b, unsigned threads, Glance *e) {
 }
 const char *glance_part(const Glance *e, uint32_t tri) { const uint32_t p = AT(e->b->part, tri); return p < e->b->parts.n ? e->b->parts.p[p].name : ""; }
 const char *glance_long(Mem *m, float x) { return x >= 1.f ? ask_say(m, "%.2g m", (double)x) : x >= .1f ? ask_say(m, "%.0f cm", (double)(x * 100.f)) : x >= .01f ? ask_say(m, "%.1f cm", (double)(x * 100.f)) : ask_say(m, "%.2g mm", (double)(x * 1000.f)); }
+size_t glance_side(const Glance *e, uint32_t tri) {
+    size_t best = GLANCE_VIEWS, most_ = 0;
+    for (size_t i = 0; i < GLANCE_VIEWS; i++) {
+        size_t n = 0;
+        for (size_t k = 0; k < e->view[i].seen.tri.n; k++) n += e->view[i].seen.tri.p[k] == tri;
+        if (n > most_) { most_ = n; best = i; }
+    }
+    return best;
+}
