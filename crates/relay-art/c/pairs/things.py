@@ -5,6 +5,7 @@
   things.py again <program> <recipe>  one recipe once more, as `run` asked it (its first line says how)
   things.py small <program> <recipe>  the same trouble from fewer lines: <recipe> without what it does not need, as <recipe>.small.star
   things.py show <program> <seed>     the recipe a seed stands for
+  things.py alone <program> <folder>  each kit by itself in the plain look, twelve to a recipe: many more kinds and options an hour, and what is refused there is refused in every mix
   things.py pairs <folder>            which two features never met without trouble
 A recipe is two to four of FEATURES, the two that met least often first; things made by one are given to the next (stages of a stocked shelf, a decal on a
 ruin, a far version of a vehicle in the rain), then the pictures and the export. What a call takes comes from the program itself (its refusals list it).
@@ -410,12 +411,37 @@ def said(program):
     of = lists(program); none = [k for k, v in of.items() if len(v) < 2]; of["states"] = states(program)
     if none: print("no list read for:", " ".join(none), file=sys.stderr)
     of["guide"] = guide(); return of
+def alone(program, d, of):
+    """A kit after the other, twelve of it as assets of one recipe; what the recipe refuses goes out of it, and it is asked again."""
+    end = time.time() + 60 * float(os.environ.get("MINUTES", "60")); seed = int(os.environ.get("SEED", "1")); kinds = [k for k in KITS if re.search(os.environ.get("ONLY", ""), k)]; os.makedirs(d, exist_ok=True)
+    def turn(seed):
+        k = kinds[seed % len(kinds)]; m = Made(random.Random(f"alone {seed}"), of); many = 3 if k in ("vehicles", "robots", "rails", "buildings", "ruins") else 12
+        lines = [f'a = Asset("SM_A{i}"); a.add({KITS[k](m)}); a.done({"collide=" + chr(34) + "mesh" + chr(34) if k in ("worldkits", "buildings", "ruins", "furniture", "roomparts") else ""}{m.pick("", "", (", " if k in ("worldkits", "buildings", "ruins", "furniture", "roomparts") else "") + "lods=" + chr(34) + "auto" + chr(34))})' for i in range(many)]; say = []
+        how = {"seed": seed, "of": [k], "look": "real", "toml": "", "way": "unreal", "daemon": False, "anew": False, "shot": True}
+        while any(lines):
+            found, _ = ask(program, f"# {json.dumps(how)}\n" + "\n".join(lines) + "\n", how); bad = None
+            for kind, _, w in found:
+                at_ = re.search(r"x\.star:(\d+)", w)
+                if kind == "refused" and at_ and 0 <= (bad := int(at_[1]) - 2) < many and lines[bad]: say.append((kind, w[:300], lines[bad])); lines[bad] = ""; break
+                bad = None; n = re.search(r"\(SM_A(\d+)\)$", w); say.append((kind, w[:300], lines[int(n[1])] if n else "\n".join(lines)))
+            if bad is None: break
+        return k, say
+    with cf.ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as x:
+        todo = set()
+        while todo or time.time() < end:
+            while len(todo) < x._max_workers and time.time() < end: todo.add(x.submit(turn, seed)); seed += 1
+            done, todo = cf.wait(todo, return_when=cf.FIRST_COMPLETED)
+            with open(f"{d}/alone.txt", "a") as f:
+                for t in done:
+                    k, say = t.result(); print(k, "good" if not say else "", file=f)
+                    for kind, w, line in say: print(f"  {kind}: {w}\n    {line}", file=f)
 def how_of(text): return json.loads(text.split("\n", 1)[0][2:])
 def main():
     a = sys.argv[1:]
-    if not a or a[0] not in ("run", "sort", "again", "small", "show", "pairs"): sys.exit(__doc__)
+    if not a or a[0] not in ("run", "sort", "again", "small", "show", "pairs", "alone"): sys.exit(__doc__)
     if a[0] == "show": print(recipe(int(a[2]), said(a[1]))[0]); return
     if a[0] in ("run", "again", "small"): program = os.path.realpath(a[1])
+    if a[0] == "alone": program = os.path.realpath(a[1]); alone(program, a[2], said(program)); return
     if a[0] == "again":
         text = open(a[2]).read(); found, took = ask(program, text, how_of(text), os.environ.get("KEEP"))
         for k, _, w in found: print(f"{k}: {w}\n")
