@@ -39,15 +39,13 @@ Val call_globe(CALL_ARGS) {
     const float r = has(&b, "r") ? (float)real(&b, "r", 0.) : e.r;
     if (!BAD && !(r > 1e-5f && r < 100.f)) STOP("eye() `r` is metres from the ball's middle to its white, .012 for a man: not %g", (double)r);
     e.r = r;
-    e.color = dyed(&b, "color", e.color);
     // Another colour takes its ring along, as far as nobody says another for that.
-    if (has(&b, "color")) e.inner = lerp(e.inner, e.color, word[0] == 'h' && word[1] == 'u' ? .45f : .7f);
+    if (has(&b, "color")) globe_dye(&e, dyed(&b, "color", e.color));
     e.inner = dyed(&b, "inner", e.inner);
     if (has(&b, "white")) { const V3 was = e.white; e.white = dyed(&b, "white", e.white); for (int k = 0; k < 3; k++) e.far.c[k] = leastf(e.far.c[k] * e.white.c[k] / mostf(was.c[k], 1e-4f), 1.f); }
     // What shines back out of it at night; its clear skin has it, so another shine is another skin.
     if (has(&b, "shine")) e.back = mul(dyed(&b, "shine", e.back), .35f);
-    const char *skin = ORB_CLEAR;
-    if (e.back.c[0] + e.back.c[1] + e.back.c[2] > 0.f) skin = call_say(s, "%s%c%s", ORB_CLEAR, word[0] - 'a' + 'A', word + 1);
+    const char *skin = call_say(s, "%s", globe_clear_name(&e, word).c);
     const Text pupil = text(&b, "pupil", PUPILS[e.pupil]);
     size_t is = 0;
     while (is < COUNT(PUPILS) && !recipe_is(pupil, PUPILS[is])) is++;

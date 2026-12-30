@@ -2,12 +2,16 @@
 // lips, lids, brows, beard and hair are, so that a wider mouth has wider lips painted on it. The face itself (`RHumanFace`: places in the
 // model, see c/recipe/said.def) is handed in by the part that makes bodies.
 #pragma once
+#include "globe/globe.h"
 #include "recipe/recipe.h"
 
 #define FACE_IRIS 0.50f        // IRIS of head.rs: how far round the ball an iris reaches that is of no scanned head
 
 // ---- src/rig/human/head.rs
 V3 facial_cm(const RHumanFace *f, V3 p);                 // a place of the model in the head's centimetres
+/// Its eye (c/globe) and where the left one stands: as wide an iris as the face was made for, and a cornea its lids close over.
+GlobeEye facial_globe(const RHumanFace *f);
+GlobeStand facial_globe_at(const RHumanFace *f);
 V3 facial_at_eye(const RHumanFace *f, V3 p);             // across, up and ahead of the left eye's middle, in lid radii
 V2 facial_rims(const RHumanFace *f, float x);            // the rims of the upper and lower lid over a place across the eye
 float facial_in_eye(const RHumanFace *f, V3 p);          // how far inside the opening of the lids, metres, about; less than 0 outside

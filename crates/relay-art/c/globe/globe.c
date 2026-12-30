@@ -53,6 +53,28 @@ bool globe_kind(const char *name, GlobeEye *out) {
     }
     return false;
 }
+const char *globe_beast(const char *name, float height, GlobeEye *out) {
+    static const char *const AS[][2] = {{"boar", "pig"}, {"ram", "sheep"}, {"ox", "cow"}, {"bactrian", "camel"}, {"raptor", "crocodile"}, {"wyvern", "dragon"}, {"turtle", "ape"}};
+    if (!strcmp(name, "cat") && height > .5f) name = "lion";
+    for (size_t i = 0; i < sizeof AS / sizeof *AS; i++) if (!strcmp(name, AS[i][0])) name = AS[i][1];
+    if (globe_kind(name, out)) return name;
+    if (!globe_kind("dog", out)) give_up("a dog has no eye");
+    return "dog";
+}
+GlobeName globe_clear_name(const GlobeEye *e, const char *kind) {
+    GlobeName o = {GLOBE_CLEAR};
+    size_t n = strlen(o.c);
+    if (e->back.c[0] + e->back.c[1] + e->back.c[2] > 0.f) for (size_t i = 0; kind[i] && n + 1 < sizeof o.c; i++) o.c[n++] = i ? kind[i] : (char)(kind[i] - 'a' + 'A');
+    return o;
+}
+void globe_dye(GlobeEye *e, V3 color) { e->inner = lerp(e->inner, color, e->back.c[1] > 0.f ? .7f : .45f); e->color = color; }
+void globe_fit(GlobeEye *e, float r, float wide, float apex) {
+    const float by = wide > 0.f ? wide / e->wide : 1.f;
+    e->r = r; e->wide *= by; e->high *= by; e->deep *= by; e->apex = leastf(1.f + (e->apex - 1.f) * by, apex);
+    // The ball that goes through the iris's edge and the cornea's top.
+    const float up = e->apex - sqrtf(mostf(1.f - e->wide * e->wide, 0.f));
+    e->curve = (e->wide * e->wide + up * up) / (2.f * up);
+}
 
 // ------------------------------------------------------------------ its shape
 static inline float eased(float x) { x = withinf(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
@@ -121,23 +143,21 @@ static V3 out_at(float a, float turn, float far) { return v3(sinf(a) * cosf(turn
 /// The iris has .38 of the picture's half of .5, the wall round it hardly any, the white the rest.
 #define LAID .38f
 #define WALL .386f
-static const float BACK[6] = {.34f, .72f, 1.20f, 1.75f, 2.35f, 2.85f};
 /// How far out on the picture a place of the white lies that is `a` round, its iris ending at `edge`.
 static float laid_white(float a, float edge) { return WALL + (.497f - WALL) * powf(withinf((a - edge) / (PI_F_ - edge), 0.f, 1.f), .62f); }
 
 GlobeMesh globe_ball(Mem *m, const GlobeEye *e, uint32_t round) {
-    static const float ROWS[5] = {.30f, .50f, .70f, .86f, 1.f};
+    static const float ROWS[2][5] = {{.30f, .50f, .70f, .86f, 1.f}, {.40f, .75f, 1.f}}, BACK[2][6] = {{.34f, .72f, 1.20f, 1.75f, 2.35f, 2.85f}, {.62f, 1.50f, 2.50f}};
+    const bool few = round <= 24;
     Lathe l = {.m = m, .round = round};
     put(&l, v3(0.f, 0.f, globe_iris(e, 0.f, 0.f) * e->r), 0.f, 0.f);
     uint32_t rows = 0;
 #define ROUND(at_, far_) do { for (uint32_t k = 0; k < round; k++) { const float turn = (float)k * TURN_F / (float)round, edge = globe_edge(e, turn); (void)edge; put(&l, mul(at_, e->r), far_, turn); } rows++; } while (0)
-    for (int i = 0; i < 5; i++) { const float q = ROWS[i]; ROUND(v3(q * wide_at(e, turn) * cosf(turn), q * wide_at(e, turn) * sinf(turn), globe_iris(e, q, turn)), q * LAID); }
+    for (int i = 0; i < (few ? 3 : 5); i++) { const float q = ROWS[few][i]; ROUND(v3(q * wide_at(e, turn) * cosf(turn), q * wide_at(e, turn) * sinf(turn), globe_iris(e, q, turn)), q * LAID); }
     ROUND(out_at(edge, turn, 1.f), WALL);
     ROUND(out_at(edge + OVER, turn, 1.f), laid_white(edge + OVER, edge));
-    for (int i = 0; i < 6; i++) {
-        // As far round as its iris leaves room for: rows between where the clear skin ends and the back.
-        ROUND(out_at(mixed(edge + OVER, PI_F_, BACK[i] / PI_F_), turn, 1.f), laid_white(mixed(edge + OVER, PI_F_, BACK[i] / PI_F_), edge));
-    }
+    // As far round as its iris leaves room for: rows between where the clear skin ends and the back.
+    for (int i = 0; i < (few ? 3 : 6); i++) { const float on = BACK[few][i] / PI_F_; ROUND(out_at(mixed(edge + OVER, PI_F_, on), turn, 1.f), laid_white(mixed(edge + OVER, PI_F_, on), edge)); }
 #undef ROUND
     // The place behind is as many as there are sides: each has a spot of its own on the picture's rim.
     for (uint32_t k = 0; k < round; k++) put(&l, v3(0.f, 0.f, -e->r), .4985f, ((float)k + .5f) * TURN_F / (float)round);
@@ -145,15 +165,17 @@ GlobeMesh globe_ball(Mem *m, const GlobeEye *e, uint32_t round) {
     return l.o;
 }
 GlobeMesh globe_clear(Mem *m, const GlobeEye *e, uint32_t round) {
-    static const float ROWS[9] = {.16f, .34f, .52f, .69f, .85f, 1.f};
+    static const float ROWS[2][6] = {{.16f, .34f, .52f, .69f, .85f, 1.f}, {.30f, .60f, .84f, 1.f}};
+    const bool few = round <= 24;
+    const int in = few ? 4 : 6, rows = in + 3;
     Lathe l = {.m = m, .round = round};
     put(&l, v3(0.f, 0.f, globe_out(e, 0.f, 0.f) * e->r), 0.f, 0.f);
-    for (int i = 0; i < 9; i++) for (uint32_t k = 0; k < round; k++) {
-        const float turn = (float)k * TURN_F / (float)round, edge = globe_edge(e, turn), a = i < 6 ? edge * ROWS[i] : i == 6 ? edge + .5f * OVER : edge + OVER;
+    for (int i = 0; i < rows; i++) for (uint32_t k = 0; k < round; k++) {
+        const float turn = (float)k * TURN_F / (float)round, edge = globe_edge(e, turn), a = i < in ? edge * ROWS[few][i] : i == in ? edge + .5f * OVER : edge + OVER;
         // From its last row it goes straight down into the white, so that nothing shows between them.
-        put(&l, mul(out_at(a, turn, i < 8 ? globe_out(e, a, turn) : .985f), e->r), i < 6 ? LAID * ROWS[i] : laid_white(a, edge), turn);
+        put(&l, mul(out_at(a, turn, i < rows - 1 ? globe_out(e, a, turn) : .985f), e->r), i < in ? LAID * ROWS[few][i] : laid_white(a, edge), turn);
     }
-    sewn_rows(&l, 9, false);
+    sewn_rows(&l, (uint32_t)rows, false);
     return l.o;
 }
 
@@ -235,7 +257,7 @@ GlobeLook globe_look(const GlobeEye *e, V3 p) {
     const float u = t + bend;
     const float f1 = netted(u * (float)coarse, s * 1.6f, coarse, seed + 32), f2 = netted(u * (float)mid, s * 2.3f + 7.f, mid, seed + 33), f3 = netted(u * (float)fine, s * 3.1f, fine, seed + 34), f4 = netted(u * (float)hair, s * 4.f, hair, seed + 35);
     float thread = .22f * f1 + .30f * f2 + .30f * f3 + .18f * f4;
-    thread = withinf(.5f + (thread - .5f) * 2.1f, 0.f, 1.f);
+    thread = withinf(.5f + (thread - .5f) * 2.7f, 0.f, 1.f);
     const float frill_at = .30f + .10f * (netted(t * 18.f, 0.f, 18, seed + 36) - .5f) + .035f * (netted(t * 52.f, 0.f, 52, seed + 37) - .5f);
     const float frill = expf(-((s - frill_at) / .055f) * ((s - frill_at) / .055f)) * e->collar;
     // Pits: long with the threads, each in its own cell, more of them just past the frill.
@@ -253,13 +275,13 @@ GlobeLook globe_look(const GlobeEye *e, V3 p) {
     pit *= e->crypts;
     // Folds round it, that an open pupil lays.
     const float fold = eased((s - .55f) / .2f) * (.5f + .5f * sinf((s + .02f * f1) * 46.f)) * .5f;
-    float light = mixed(.42f, 1.62f, thread) * (1.f - .62f * pit) * (1.f + .40f * frill) * (1.f - .10f * fold);
+    float light = mixed(.34f, 1.66f, thread) * (1.f - .62f * pit) * (1.f + .40f * frill) * (1.f - .10f * fold);
     // Next to the pupil it is another colour, and a dark hem stands round that.
     const float within_ = 1.f - eased((s - frill_at + .10f) / .24f);
     V3 c = lerp(e->color, e->inner, within_ * (.55f + .4f * thread));
     const V3 grey = v3(1.f, .96f, .88f);
     c = toned(c, light);
-    c = lerp(c, mul(grey, dot(c, v3(.25f, .6f, .15f)) * 1.35f), .20f * thread * thread * leastf(dot(e->color, v3(.25f, .6f, .15f)) * 9.f, 1.f));
+    c = lerp(c, mul(grey, dot(c, v3(.25f, .6f, .15f)) * 1.5f), .42f * thread * thread * leastf(dot(e->color, v3(.25f, .6f, .15f)) * 9.f, 1.f));
     const float hem = 1.f - eased(s / .045f);
     c = lerp(c, v3(.012f, .008f, .006f), .85f * hem);
     c = toned(c, 1.f - e->ring * eased((q - .74f - .05f * (f1 - .5f)) / .24f));

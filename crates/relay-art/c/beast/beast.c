@@ -336,13 +336,28 @@ static void put_aside(Making *k, Rind s, const char *mat, bool both, Shares on, 
 }
 static Shares alone(Mem *m, uint16_t bone) { Shares w = {0}; PUSH(m, w, (Share){bone, 1.f}); return w; }
 
-/// The left eye's ball, turned to where it looks.
-static Rind eyeball(Mem *m, const BeastHead *h) {
-    Rind s = mien_ball(m, v3(0.f, 0.f, 0.f), beast_ball(h));
-    Axes3 a = beast_eye_axes(h);
-    V3 at = beast_eye(h);
-    for (size_t i = 0; i < s.at.n; i++) { V3 p = AT(s.at, i); AT(s.at, i) = add(at, add(mul(a.c[0], p.c[0]), add(mul(a.c[2], -p.c[1]), mul(a.c[1], p.c[2])))); }
-    return s;
+GlobeEye beast_globe(const BeastPlan *p, const BeastHead *h, float size) {
+    GlobeEye e;
+    (void)globe_beast(p->kind->name, size, &e);
+    // Its lids close over what stands out a tenth of the ball.
+    globe_fit(&e, beast_ball(h) * size, 0.f, 1.075f);
+    return e;
+}
+GlobeStand beast_globe_at(const BeastHead *h, float size) { const Axes3 a = beast_eye_axes(h); return (GlobeStand){mul(beast_eye(h), size), {a.c[0], a.c[1], a.c[2]}}; }
+/// Its eyes: the painted ball with a picture of its own, and the clear skin before it.
+static void put_eyes(Making *k, float high, float fine) {
+    const GlobeEye e = beast_globe(&k->p, &k->h, high);
+    const GlobeStand at = beast_globe_at(&k->h, high);
+    GlobeEye usual;
+    const GlobeName skin = globe_clear_name(&e, globe_beast(k->p.kind->name, high, &usual));
+    for (int clear = 0; clear < 2; clear++) {
+        GlobeMesh g = (clear ? globe_clear : globe_ball)(k->m, &e, fine < 0.5f ? 16 : fine < 2.f ? 24 : 32);
+        globe_put(&g, &at);
+        for (size_t i = 0; i < g.at.n; i++) AT(g.at, i) = mul(AT(g.at, i), 1.f / high);
+        put_aside(k, (Rind){g.at, g.tris}, clear ? rig_words(k->m, "%s", skin.c) : "Eye", true, alone(k->m, k->skull), 0.f);
+        HumanGroup *x = &AT(k->out.parts, k->out.parts.n - 1);
+        for (int both = 0; both < 2; both++) for (size_t i = 0; i < g.uv.n; i++) PUSH(k->m, x->uv, AT(g.uv, i));
+    }
 }
 static void put_claws(Making *k, Claws claws) {
     const BeastPlan *p = &k->p;
@@ -793,7 +808,7 @@ static bool made(Mem *m, const RBeastRecipe *r, BeastPlan plan, bool bare, Human
     }
     put_skin(&k, s, &cut, stuff, hoofed);
     // ---- what is not skin
-    put_aside(&k, eyeball(m, h), "Eye", true, alone(m, k.skull), 0.f);
+    put_eyes(&k, (float)r->height, k.fine);
     Rind upper, lower, tongue;
     mouth_teeth(m, h, &gums, &upper, &lower, &tongue);
     put_aside(&k, upper, "Teeth", true, alone(m, k.skull), 0.f);

@@ -30,6 +30,18 @@ typedef struct { const char *name; float ball, apex, curve, wide, high, deep; bo
 extern const GlobeKind globe_kinds[GLOBE_KINDS];
 /// As that kind has it, at its true size; false: there is none of that name.
 bool globe_kind(const char *name, GlobeEye *out);
+/// That of a beast by the name a recipe calls it: a boar has a pig's, a panther (a large "cat") a lion's; one of none here a dog's. `height`: metres to its back.
+/// Answers the kind's own name.
+const char *globe_beast(const char *name, float height, GlobeEye *out);
+/// What the clear skin over it is called: `Cornea`, and the kind behind that where it shines at night, each kind otherwise. Whoever draws takes a glass
+/// with this word in its name for the clear of an eye (render/material.h).
+#define GLOBE_CLEAR "Cornea"
+typedef struct { char c[32]; } GlobeName;
+GlobeName globe_clear_name(const GlobeEye *e, const char *kind);
+/// Its iris in another colour, which takes the ring round the pupil along.
+void globe_dye(GlobeEye *e, V3 color);
+/// Laid in a ball of `r` with an iris `wide` of it (0: its own) and a cornea that stands no further out than `apex`.
+void globe_fit(GlobeEye *e, float r, float wide, float apex);
 /// NULL, or what of it cannot be: said in the words of the call.
 const char *globe_wrong_with(const GlobeEye *e);
 /// How far the clear skin is from the ball's middle, `a` round from ahead and `turn` round that, in radii.
@@ -50,7 +62,7 @@ GlobeLook globe_look(const GlobeEye *e, V3 at);
 
 GlobeLook globe_seen(const GlobeEye *e, const GlobeStand *s, V3 p);      // the same of a place in the model
 
-/// The two, in the eye's own axes and in metres, `round` triangles about it (8 to 256, a multiple of four). `uv`: one a point, the iris in the picture's middle.
+/// The two, in the eye's own axes and in metres, `round` triangles about it (8 to 256, a multiple of four); of 24 and fewer with fewer rows. `uv`: one a point, the iris in the picture's middle.
 typedef struct { V3s at; Tris tris; V2s uv; } GlobeMesh;
 GlobeMesh globe_ball(Mem *m, const GlobeEye *e, uint32_t round);
 GlobeMesh globe_clear(Mem *m, const GlobeEye *e, uint32_t round);

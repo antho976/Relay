@@ -320,6 +320,11 @@ void meet(Met m, float broad) {
     Read got = made_of(m.mat, uv, marks.xyz, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
     p.soft = got.soft;
+    if (s.glass <= 0. && s.metal < 0.5) {
+        uint under = innermost(t.inside);
+        // As in render/trace.c, `unwet`.
+        if (under != 0u && (mats[under - 1u].flags & LENS) != 0u) { s.color = min(s.color / (0.487 + 0.478 * s.color), vec3(0.99)); }
+    }
     if (insts[m.inst].twin.x != NONE) { s.color *= unpackUnorm4x8(insts[m.inst].twin.x).xyz; }
     if (mats[m.mat].water != NONE) {
         Top top = water_top(mats[m.mat].water, uv, marks.xyz, broad * 0.6);

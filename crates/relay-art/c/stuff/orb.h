@@ -3,8 +3,6 @@
 #include "recipe/recipe.h"
 #include "globe/globe.h"
 
-/// Whoever draws takes a glass with this word in its name for the clear of an eye (render/material.h).
-#define ORB_CLEAR "Cornea"
 GlobeEye stuff_globe(const RGlobes *of);
 RGlobes stuff_globes(Mem *m, const GlobeEye *e, const GlobeStand *at, size_t n);
 /// Its one coat.

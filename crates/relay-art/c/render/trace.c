@@ -105,6 +105,9 @@ static inline V3 start(const Point *p, V3 way) { return off(p->at, dot(way, p->n
 /// A white matte place that faces one way.
 static Point plain(V3 at, V3 n, V3 lift) { Point p = {.at = at, .ng = n, .ns = n, .s = surface_matte(WHOLE), .front = true, .lift = lift, .nv = n}; frame(n, p.across); return p; }
 
+/// Under water a matte thing is darker: of what it sends up near half is thrown back at it (by 1.336, .478 of it, and .068 on the way in). What is painted under the
+/// clear of an eye is painted as it looks through that, so its own colour is what comes out so; else the white under the cornea's rim is a grey band beside the bare one.
+static inline void unwet(V3 *c) { for (int k = 0; k < 3; k++) c->c[k] = leastf(c->c[k] / (.487f + .478f * c->c[k]), .99f); }
 static inline const Material *lens_of(const RenderScene *s, const Inside *in) { const Material *a = in->n ? &AT(s->mats, in->mats[in->n - 1]) : NULL; return a && a->lens ? a : NULL; }
 
 /// The cosine between a way and the way a triangle faces.
@@ -270,6 +273,7 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
         lift = add(at, mul(up, leastf(.1f * flat / mostf(len(up), 1e-9f), 1.f)));
     }
     *out = (Point){.at = at, .ng = ng, .ns = ns, .s = read.surface, .emit = read.emit, .front = front, .mat = f->mat, .lift = lift, .nv = round ? smooth : ng, .wide = round ? flat : 0.f, .soft = read.soft, .lens = lens_of(s, inside)};
+    if (out->lens && out->s.glass <= 0.f && out->s.metal < .5f) unwet(&out->s.color);
     frame(ns, out->across);
 }
 
