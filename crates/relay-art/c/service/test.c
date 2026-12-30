@@ -1420,7 +1420,7 @@ static void again(void) {
     if (jot_alike(held[0], held[1])) SAY("one was put two metres up, and it is said to hold as before\n");
     // What the window draws and lies there cut short is written once more, and not refused each time from then on.
     Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = shelf, .keep = 1 << 20});
-    Bytes b;
+    Bytes b = {0};
     Text file;
     adopting(v, &m, root, "\"op\":\"show\",\"path\":\"crate.star\"", NULL);
     if (!file_load(&m, fmt3(&m, root, ".relay-art/viewport/state.json"), 1 << 20, &b, &w)) SAY("%s\n", w.why);
