@@ -635,6 +635,7 @@ static Rays rays_of(Mem *mem, const Mesh *m, const High *high, const Model *mode
                 else smoothed_put(&bent_, &AT(r.curved.patches, patch), &all);
             }
             r.round = bvh_wide_of(mem, tri_places(all), threads);
+            mem_close(&bent_);
         }
         r.whole = bvh_wide_of(mem, t, threads);
         mem_close(&in);

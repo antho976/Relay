@@ -31,7 +31,7 @@ void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b);
 void shelf_begin(Mem *m, Bytes *all, size_t most);
 void shelf_end(Mem *m, Shelf *s, const char *kind, const ShelfKey *key, Bytes *all);
 /// The same of what is too large to lie there twice, or once: what stands in a list is taken from it, and the list is empty again.
-typedef struct { Mem m; Shelf *s; FilePour to; blake3_hasher h; size_t n; } ShelfPour;
+typedef struct { Mem m; Shelf *s; FilePour to; blake3_hasher h; const char *path; size_t n; } ShelfPour;
 void shelf_pour_begin(ShelfPour *p, Shelf *s, const char *kind, const ShelfKey *key);
 void shelf_pour(ShelfPour *p, Bytes *b);
 void shelf_pour_list(ShelfPour *p, const void *of, size_t n, size_t size);      // as `shelf_list` lays one

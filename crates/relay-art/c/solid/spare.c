@@ -570,9 +570,14 @@ size_t solid_spare(Mem *to, const SparePart *parts, size_t n, size_t most_, unsi
     Ids upto = zeroes_u32(mem, n);
     for (uint32_t i = 0; i < n; i++) for (size_t k = 0; k < all.p[i]->gone.n; k++) PUSH(mem, order, (Keyed){(uint64_t)bits(all.p[i]->gone.p[k].cost), i});
     sort_keyed(mem, &order, &spare, threads);
+    // The last of a part stays: with no face left it would be taken for one that nothing went of, and nobody asked for a thing without it.
+    Ids left = zeroes_u32(mem, n);
+    for (uint32_t i = 0; i < n; i++) left.p[i] = (uint32_t)mesh_tris(parts[i].mesh);
     for (size_t k = 0; k < order.n && have > most_; k++) {
         const uint32_t i = order.p[k].v;
         const Gone *g = &AT(all.p[i]->gone, AT(upto, i));
+        if (AT(left, i) <= g->tris) { left.p[i] = 0; continue; }
+        AT(left, i) -= g->tris;
         AT(upto, i)++;
         have -= g->tris;
         told->tight += g->tight;
