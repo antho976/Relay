@@ -12,7 +12,7 @@ extern const float bones_STEP[27];
 /// The number of the solid cube beside `v` that way, NOWHERE for none or where a gap lies between them.
 uint32_t bones_next(const BonesSolid *s, uint32_t v, int k);
 /// The body as cubes, its hollows inside filled: false where there is nothing of it, or it is out of all measure.
-bool bones_solid(Mem *m, const Mesh *mesh, unsigned threads, BonesSolid *out, const char **why);
+bool bones_solid(Mem *m, const Mesh *mesh, uint32_t cubes, unsigned threads, BonesSolid *out, const char **why);
 /// Which shell each point is of, those at one place being one; how many there are.
 Ids bones_shells(Mem *m, const Mesh *mesh, size_t *many);
 uint32_t bones_cube(const BonesSolid *s, V3 p);                 // the solid cube at or nearest to a place, NOWHERE if none is within a few

@@ -244,7 +244,7 @@ static V3s inwards(Mem *m, const BonesSolid *s, const BonesRow *on, V3 first, V3
         if (dot(d, way) < 0.75f) break;
         PUSH(m, o, p);
     }
-    if (o.n * s->cell > 5.f * wide) o.n = 0;
+    if ((float)o.n * s->cell > 5.f * wide) o.n = 0;
     // Where there never was a crease it only went on into the thick of it.
     if (o.n < over + 2) o.n = 0;
     return o;

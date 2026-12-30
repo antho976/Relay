@@ -23,6 +23,7 @@ typedef struct {
     bool has_root; V3 root;
     bool only;                   // no limbs but those said
     bool parts;                  // of stiff pieces: each shell is whole and turns where it meets the one before it
+    uint32_t cubes;              // about how many the body is cut into; 0: as many as tell fingers apart
     bool floor;                  // it stands on its lowest point, wherever that is; else only when that is at z = 0
 } BonesAsk;
 

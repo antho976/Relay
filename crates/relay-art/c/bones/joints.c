@@ -395,7 +395,7 @@ bool bones_finish(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) 
     if (!listened(m, ask, b, why)) return false;
     // ---- one after another, each after what it hangs on
     V3s stand = {0}; const float size = b->solid.size; Flags done = {0};
-    const BonesRow *body = &b->rows.p[0]; const bool here = fabsf(b->mid) < 0.15f * size && fabsf(body->at.p[0].c[1]) < 0.3f * size && fabsf(b->solid.low) < 0.05f * size;
+    const BonesRow *body = &b->rows.p[0]; const bool here = fabsf(b->mid) < 0.15f * size && fabsf(body->at.p[0].c[1]) < 0.3f * size && fabsf(b->solid.low) < 0.08f * size;
     if (!put(m, b, &stand, "root", NO_BONE, here ? v3(0.f, 0.f, 0.f) : v3(b->mid, body->at.p[0].c[1], b->solid.low), why)) return false;
     SIZED(m, done, b->rows.n); FILL(done, 0);
     for (size_t left_ = b->rows.n; left_;) {
@@ -408,7 +408,7 @@ bool bones_finish(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) 
             for (size_t j = 0; j < r->joints.n; j++) many += r->joints.p[j] > 0.f;
             r->first = b->joints.n;
             for (size_t j = 0; j < r->joints.n; j++) if (r->joints.p[j] > 0.f) {
-                const char *end = r->side == 'l' ? "_l" : r->side == 'r' ? "_r" : "", *name = r->names.p[j] ? r->names.p[j] : !i && many == 1 ? "body" : rig_words(m, "%s_%02zu%s", r->name, k + 1, end);
+                const char *end = r->side == 'l' ? "_l" : r->side == 'r' ? "_r" : "", *name = r->names.p[j] ? r->names.p[j] : many == 1 && (!i || r->said) ? rig_words(m, "%s%s", r->name, end) : rig_words(m, "%s_%02zu%s", r->name, k + 1, end);
                 if (r->names.p[j] && taken(&b->joints, name)) { *why = rig_words(m, "at=: %s is the name of two joints", name); return false; }
                 name = own_name(m, &b->joints, name);
                 if (!put(m, b, &stand, name, k ? b->joints.n - 1 : on, r->at.p[j], why)) return false;
@@ -433,7 +433,7 @@ bool bones_finish(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why) 
 bool bones_find(Mem *m, const Mesh *mesh, const BonesAsk *ask, unsigned threads, BonesFound *out, const char **why) {
     Mem own; BonesFound b = {0};
     mem_open(&own);
-    const bool ok = bones_solid(&own, mesh, threads, &b.solid, why) && (ask->parts ? bones_parts(&own, mesh, ask, &b, why) : bones_lines(&own, ask, &b, why) && bones_name(&own, ask, &b, why));
+    const bool ok = bones_solid(&own, mesh, ask->cubes, threads, &b.solid, why) && (ask->parts ? bones_parts(&own, mesh, ask, &b, why) : bones_lines(&own, ask, &b, why) && bones_name(&own, ask, &b, why));
     *out = b;
     MEM_KEEP(m, &own, MEM_ROOT(*out), MEM_ROOT(*why));
     return ok;

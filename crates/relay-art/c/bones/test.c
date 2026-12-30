@@ -1,0 +1,199 @@
+// Bones for bodies nobody planned, by themselves with no recipe round them, for the checkers:
+//   test found <threads>  bodies of tubes whose joints are known: every limb is found, by its name, its joints near where they are, both sides alike; what
+//                         holds each point is whole and of the right limb; every joint bent, and nothing tears; all of it in one number
+//   test said             places, numbers, limbs left out and roots as a recipe says them, and what is wrong with them told
+//   test bad <n>          n bodies of any triangles at all, open, flat, crossed, tiny, far off or no numbers: bones that hang together, or a reason
+// run: found 3
+// run: said
+// run: bad 60
+// threads: found 8
+#include <float.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "bones/bones.h"
+
+static uint64_t sum = 14695981039346656037u;
+static size_t made, amiss;
+static void put(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 1099511628211u; }
+#define SAY(...) do { printf("%s: ", what); printf(__VA_ARGS__); printf("\n"); amiss++; } while (0)
+
+// ---- bodies
+/// A closed tube through some places, so thick at each.
+static void tube(Mem *m, Mesh *o, size_t n, const V3 *at, const float *wide) {
+    enum { ROUND = 12, STEPS = 6 };
+    const uint32_t first = (uint32_t)o->at.n; size_t rings = 0;
+    if (!o->from.n) PUSH(m, o->from, 0);
+    V3 side = unit(cross(sub(at[1], at[0]), v3(0.31f, 0.87f, 0.4f)));
+    for (size_t i = 0; i + 1 < n; i++) for (int s = 0; s < STEPS + (i + 2 == n); s++) {
+        const float t = (float)s / (float)STEPS; const V3 p = lerp(at[i], at[i + 1], t), way = unit(sub(at[i + 1], at[i])); const float w = wide[i] + (wide[i + 1] - wide[i]) * t;
+        side = unit(sub(side, mul(way, dot(side, way)))); const V3 up = cross(way, side);
+        for (int k = 0; k < ROUND; k++) { const float a = 6.2831853f * (float)k / (float)ROUND; PUSH(m, o->at, add(p, add(mul(side, w * cosf(a)), mul(up, w * sinf(a))))); }
+        rings++;
+    }
+    for (size_t r = 0; r + 1 < rings; r++) for (uint32_t k = 0; k < ROUND; k++) {
+        const uint32_t a = first + (uint32_t)r * ROUND + k, b = first + (uint32_t)r * ROUND + (k + 1) % ROUND;
+        PUSH(m, o->corners, a); PUSH(m, o->corners, b); PUSH(m, o->corners, b + ROUND); PUSH(m, o->corners, a + ROUND); PUSH(m, o->from, (uint32_t)o->corners.n);
+    }
+    for (uint32_t k = 0; k < ROUND; k++) PUSH(m, o->corners, first + ROUND - 1 - k);
+    PUSH(m, o->from, (uint32_t)o->corners.n);
+    for (uint32_t k = 0; k < ROUND; k++) PUSH(m, o->corners, first + (uint32_t)(rings - 1) * ROUND + k);
+    PUSH(m, o->from, (uint32_t)o->corners.n);
+}
+#define TUBE(o, wide, ...) do { const V3 at_[] = {__VA_ARGS__}; float w_[8]; for (size_t i_ = 0; i_ < 8; i_++) w_[i_] = wide; tube(m, o, sizeof at_ / sizeof *at_, at_, w_); } while (0)
+static void both(Mem *m, Mesh *o, float wide, V3 a, V3 b, V3 c) { TUBE(o, wide, a, b, c); TUBE(o, wide, v3(-a.c[0], a.c[1], a.c[2]), v3(-b.c[0], b.c[1], b.c[2]), v3(-c.c[0], c.c[1], c.c[2])); }
+/// On four legs with a neck and a tail: the knees are at (.16, -+.33, .33).
+static Mesh beast(Mem *m) {
+    Mesh o = {0};
+    TUBE(&o, 0.14f, v3(0.f, 0.42f, 0.7f), v3(0.f, -0.42f, 0.7f));
+    both(m, &o, 0.05f, v3(0.09f, -0.33f, 0.68f), v3(0.16f, -0.4f, 0.33f), v3(0.13f, -0.3f, 0.f));
+    both(m, &o, 0.05f, v3(0.09f, 0.33f, 0.68f), v3(0.16f, 0.26f, 0.33f), v3(0.13f, 0.38f, 0.f));
+    TUBE(&o, 0.06f, v3(0.f, -0.36f, 0.72f), v3(0.f, -0.55f, 1.05f), v3(0.f, -0.85f, 1.05f));
+    TUBE(&o, 0.03f, v3(0.f, 0.38f, 0.75f), v3(0.f, 0.7f, 0.8f), v3(0.f, 0.95f, 0.5f));
+    return o;
+}
+/// Upright, with arms that hang down and touch the hips: they begin at the shoulders all the same.
+static Mesh upright(Mem *m) {
+    Mesh o = {0};
+    TUBE(&o, 0.14f, v3(0.f, 0.f, 0.8f), v3(0.f, 0.f, 1.42f));
+    both(m, &o, 0.07f, v3(0.08f, 0.f, 0.85f), v3(0.1f, -0.03f, 0.45f), v3(0.1f, 0.f, 0.f));
+    both(m, &o, 0.045f, v3(0.1f, 0.f, 1.36f), v3(0.26f, 0.03f, 1.1f), v3(0.21f, 0.f, 0.82f));
+    TUBE(&o, 0.09f, v3(0.f, 0.f, 1.38f), v3(0.f, 0.f, 1.75f));
+    return o;
+}
+/// A pot with a handle that goes round from one side to the other.
+static Mesh pot(Mem *m) {
+    Mesh o = {0};
+    TUBE(&o, 0.2f, v3(0.f, 0.f, 0.f), v3(0.f, 0.f, 0.3f));
+    TUBE(&o, 0.02f, v3(-0.17f, 0.f, 0.25f), v3(-0.16f, 0.f, 0.5f), v3(0.f, 0.f, 0.62f), v3(0.16f, 0.f, 0.5f), v3(0.17f, 0.f, 0.25f));
+    return o;
+}
+
+// ---- what is asked of all of them
+static size_t limbs(const BonesFound *b, const char *kind) { size_t n = 0; for (size_t i = 1; i < b->rows.n; i++) n += !strncmp(b->rows.p[i].name, kind, strlen(kind)); return n; }
+static float nearest_joint(Mem *m, const BonesFound *b, V3 p) {
+    const Figure f = {.joints = b->joints}; const Pose g = rig_stands(m, &f); float o = FLT_MAX;
+    for (size_t j = 1; j < g.n; j++) o = leastf(o, len(sub(g.p[j].t, p)));
+    return o;
+}
+static void sound(const char *what, const BonesFound *b, const Mesh *mesh, Hangs h) {
+    for (size_t j = 0; j < b->joints.n; j++) {
+        const Joint *x = &b->joints.p[j];
+        if (j ? x->parent >= j : x->parent != NO_BONE) SAY("%s hangs on none before it", x->name);
+        for (size_t k = 0; k < j; k++) if (!strcmp(b->joints.p[k].name, x->name)) SAY("two bones %s", x->name);
+        for (int k = 0; k < 3; k++) if (!isfinite(x->rest.t.c[k])) SAY("%s is nowhere", x->name);
+        put(&x->rest.t, sizeof x->rest.t); put(x->name, strlen(x->name));
+    }
+    if (h.n != mesh->at.n) SAY("%zu points held of %zu", h.n, mesh->at.n);
+    for (size_t v = 0; v < h.n; v++) {
+        float all = 0.f; size_t n = 0;
+        for (int k = 0; k < HANGS; k++) { const Share *s = &h.p[v].c[k]; all += s->by; n += s->by > 0.f; if (s->by > 0.f && s->bone >= b->joints.n) SAY("a point is held by no bone"); if (!(s->by >= 0.f)) SAY("a point is held by less than nothing"); }
+        if (fabsf(all - 1.f) > 1e-4f || n > 4) { SAY("point %zu is held by %zu bones, %.4f in all", v, n, (double)all); break; }
+    }
+    put(h.p, h.n * sizeof *h.p);
+    made++;
+}
+static bool find(const char *what, Mem *m, const Mesh *mesh, const BonesAsk *ask, unsigned threads, BonesFound *b, Hangs *h) {
+    const char *why = NULL;
+    if (!bones_find(m, mesh, ask, threads, b, &why)) { SAY("%s", why ? why : "no reason"); return false; }
+    *h = bones_hold(m, b, mesh, (Flags){0}, threads);
+    sound(what, b, mesh, *h);
+    return true;
+}
+static void bent(const char *what, Mem *m, const BonesFound *b, const Mesh *mesh, Hangs h, unsigned threads) {
+    const Figure f = {.name = "SK_Test", .joints = b->joints, .mesh = mesh_triangulate(m, mesh), .skin = h}; const BonesBent t = bones_bend(m, &f, 60.f, 63, threads);
+    if (t.clip.frames.n != t.of.n + 1 || !t.of.n) SAY("%zu joints in %zu frames", t.of.n, t.clip.frames.n);
+    for (size_t i = 0; i < t.of.n; i++) { const BonesBend *x = &t.of.p[i]; if (x->torn) SAY("%s bent tears: %.2f drawn out, %.2f thick, %.2f turned", b->joints.p[x->joint].name, (double)x->typical, (double)x->thin, (double)x->twisted); put(&x->stretch, sizeof x->stretch); put(&x->thin, sizeof x->thin); }
+}
+static void found(unsigned threads) {
+    const BonesAsk plain = {0}; Mem own, *m = &own; BonesFound b; Hangs h; const char *what = "beast";
+    mem_open(m);
+    Mesh x = beast(m);
+    if (find(what, m, &x, &plain, threads, &b, &h)) {
+        if (limbs(&b, "leg") != 4 || limbs(&b, "head") != 1 || limbs(&b, "tail") != 1 || b.rows.n != 7) SAY("%zu legs, %zu heads, %zu tails of %zu limbs", limbs(&b, "leg"), limbs(&b, "head"), limbs(&b, "tail"), b.rows.n - 1);
+        const V3 knees[] = {{{0.16f, -0.4f, 0.33f}}, {{-0.16f, -0.4f, 0.33f}}, {{0.16f, 0.26f, 0.33f}}, {{-0.16f, 0.26f, 0.33f}}};
+        for (int k = 0; k < 4; k++) if (nearest_joint(m, &b, knees[k]) > 0.07f) SAY("knee %d is %.3f m off", k, (double)nearest_joint(m, &b, knees[k]));
+        // What is far down a leg is that leg's.
+        for (size_t v = 0; v < x.at.n; v++) if (x.at.p[v].c[2] < 0.4f && fabsf(x.at.p[v].c[0]) > 0.06f) for (int k = 0; k < HANGS; k++) if (h.p[v].c[k].by > 0.02f && strncmp(b.joints.p[h.p[v].c[k].bone].name, "leg", 3)) { SAY("a foot is held by %s", b.joints.p[h.p[v].c[k].bone].name); v = x.at.n - 1; break; }
+        bent(what, m, &b, &x, h, threads);
+    }
+    what = "upright"; x = upright(m);
+    if (find(what, m, &x, &plain, threads, &b, &h)) {
+        if (limbs(&b, "leg") != 2 || limbs(&b, "arm") != 2) SAY("%zu legs and %zu arms", limbs(&b, "leg"), limbs(&b, "arm"));
+        for (size_t i = 1; i < b.rows.n; i++) { const BonesRow *r = &b.rows.p[i]; if (!strncmp(r->name, "arm", 3) && r->at.p[0].c[2] < 1.15f) SAY("an arm begins at %.2f, not at the shoulder", (double)r->at.p[0].c[2]); }
+        bent(what, m, &b, &x, h, threads);
+    }
+    what = "pot"; x = pot(m);
+    if (find(what, m, &x, &plain, threads, &b, &h)) {
+        if (limbs(&b, "arm") != 2) SAY("a handle of %zu halves", limbs(&b, "arm"));
+        for (size_t i = 1; i < b.rows.n; i++) if (fabsf(b.rows.p[i].tip.c[0]) > 0.05f) SAY("half a handle ends at x %.2f", (double)b.rows.p[i].tip.c[0]);
+    }
+    what = "stiff"; x = beast(m); { const BonesAsk stiff = {.parts = true}; if (find(what, m, &x, &stiff, threads, &b, &h)) for (size_t v = 0; v < h.n; v++) if (h.p[v].c[0].by < 0.999f) { SAY("a stiff piece is held by two bones"); break; } }
+    // Bigger, smaller and elsewhere it is the same body.
+    what = "beast"; x = beast(m); if (find(what, m, &x, &plain, threads, &b, &h)) { const size_t n = b.joints.n; Mesh y = beast(m); for (size_t v = 0; v < y.at.n; v++) y.at.p[v] = mul(y.at.p[v], 16.f); if (find("large beast", m, &y, &plain, threads, &b, &h) && b.joints.n != n) SAY("%zu bones, and %zu when it is large", n, b.joints.n); }
+    mem_close(m);
+}
+
+// ---- as said
+static bool refused(const char *what, Mem *m, const Mesh *x, const BonesAsk *ask, const char *with) {
+    BonesFound b; const char *why = NULL;
+    if (bones_find(m, x, ask, 2, &b, &why)) { SAY("is taken"); return false; }
+    if (!why || !strstr(why, with)) SAY("says %s", why ? why : "nothing");
+    made++;
+    return true;
+}
+static BonesSaid word(Mem *m, const char *name, size_t n, const V3 *at) { BonesSaid o = {.name = name}; for (size_t i = 0; i < n; i++) PUSH(m, o.at, at[i]); return o; }
+static bool named(const BonesFound *b, const char *name) { for (size_t j = 0; j < b->joints.n; j++) if (!strcmp(b->joints.p[j].name, name)) return true; return false; }
+static void said(void) {
+    Mem own, *m = &own; BonesFound b; Hangs h; const char *what = "said";
+    mem_open(m);
+    const Mesh x = beast(m); const V3 knee[] = {{{0.16f, -0.4f, 0.36f}}}, horn[] = {{{0.f, -0.8f, 1.08f}}, {{0.f, -0.84f, 1.1f}}}, off[] = {{{3.f, 0.f, 0.f}}};
+    BonesAsk ask = {0};
+    PUSH(m, ask.said, word(m, "knee_l", 1, knee)); PUSH(m, ask.said, word(m, "horn", 2, horn)); PUSH(m, ask.drop, "tail"); PUSH(m, ask.many, ((BonesMany){"leg", 4})); PUSH(m, ask.many, ((BonesMany){"body", 2}));
+    if (find(what, m, &x, &ask, 2, &b, &h)) {
+        if (!named(&b, "knee_l") || !named(&b, "horn")) SAY("what was named is not there");
+        if (nearest_joint(m, &b, knee[0]) > 0.005f) SAY("the knee is %.3f m from where it was said", (double)nearest_joint(m, &b, knee[0]));
+        if (limbs(&b, "tail")) SAY("the tail is there still");
+        if (!named(&b, "body_02") || named(&b, "body_03")) SAY("the body is not of 2");
+    }
+    what = "only"; ask = (BonesAsk){.only = true, .has_root = true, .root = v3(0.f, 0.f, 0.7f)}; PUSH(m, ask.said, word(m, "horn", 2, horn));
+    if (find(what, m, &x, &ask, 2, &b, &h) && b.rows.n != 2) SAY("%zu limbs, one was said", b.rows.n - 1);
+    ask = (BonesAsk){0}; PUSH(m, ask.said, word(m, "knee", 1, off)); refused("a joint far off", m, &x, &ask, "outside");
+    ask = (BonesAsk){0}; PUSH(m, ask.drop, "wing"); refused("a limb that is none", m, &x, &ask, "wing");
+    ask = (BonesAsk){0}; PUSH(m, ask.many, ((BonesMany){"wing", 2})); refused("bones of a limb that is none", m, &x, &ask, "wing");
+    ask = (BonesAsk){.has_root = true, .root = off[0]}; refused("a root far off", m, &x, &ask, "root");
+    const Mesh none = {0}; ask = (BonesAsk){0}; refused("nothing", m, &none, &ask, "no shape");
+    mem_close(m);
+}
+
+// ---- anything at all
+static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
+static float any(uint32_t *s) { return (float)(next(s) % 20001) / 10000.f - 1.f; }
+static void bad(size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Mem own, *m = &own; uint32_t s = (uint32_t)i * 7919u + 3u; Mesh x = {0}; const char *why = NULL, *what = "any"; BonesFound b; BonesAsk ask = {.parts = i % 5 == 4, .each = i % 7 == 3 ? next(&s) % 70 : 0, .floor = i % 3 == 0, .cubes = i % 8 ? 6000 : 0};
+        mem_open(m);
+        if (i % 4 == 0) x = beast(m); else PUSH(m, x.from, 0);
+        const uint32_t faces = next(&s) % (i % 4 == 0 ? 4 : 60);
+        for (uint32_t f = 0; f < faces; f++) {
+            const float by = i % 6 == 5 ? 1e5f : i % 6 == 4 ? 1e-7f : 1.f; const uint32_t to = 3 + next(&s) % 3, had = (uint32_t)x.at.n;
+            for (uint32_t k = 0; k < to; k++) { V3 p; p.c[0] = any(&s) * by; p.c[1] = any(&s) * by; p.c[2] = i % 3 == 1 ? 0.f : any(&s) * by; if (had && next(&s) % 3 == 0) p = x.at.p[next(&s) % had]; PUSH(m, x.at, p); PUSH(m, x.corners, had + k); }
+            PUSH(m, x.from, (uint32_t)x.corners.n);
+        }
+        if (i % 11 == 7 && x.at.n) x.at.p[next(&s) % (uint32_t)x.at.n].c[i % 3] = i % 2 ? NAN : INFINITY;
+        if (i % 9 == 2) { V3 p; p.c[0] = any(&s); p.c[1] = any(&s); p.c[2] = any(&s); PUSH(m, ask.said, word(m, "it", 1, &p)); }
+        if (bones_find(m, &x, &ask, 2, &b, &why)) {
+            const Hangs h = bones_hold(m, &b, &x, (Flags){0}, 2);
+            sound(what, &b, &x, h);
+            const Figure f = {.name = "SK_Any", .joints = b.joints, .mesh = mesh_triangulate(m, &x), .skin = h};
+            bones_bend(m, &f, 90.f, 24, 2);
+        } else if (!why || !*why) SAY("refused without a reason");
+        else made++;
+        mem_close(m);
+    }
+}
+int main(int n, char **a) {
+    const char *how = n > 1 ? a[1] : "found"; const int many = n > 2 ? atoi(a[2]) : 3;
+    if (!strcmp(how, "found")) found((unsigned)many); else if (!strcmp(how, "said")) said(); else if (!strcmp(how, "bad")) bad((size_t)many); else return 2;
+    printf("%zu bodies, %zu amiss, %016llx\n", made, amiss, (unsigned long long)sum);
+    return amiss != 0;
+}

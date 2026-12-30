@@ -17,6 +17,7 @@ f.base(path, drop=["Hat"], clips=True, turn=0, scale=1, bones=)  a person's bone
   bones=False  all names left alone. A beast, a machine: that is so by itself.
   bones="fit"  for a body with no bones at all, a scan: 56 are put into it by its shape, fingers too where they stand apart, and its skin hung on them.
     Upright, arms well away from the sides, feet on the floor, in one pose; clothes and a skirt may be on it. Then look: art_rig(tree=true), art_film.
+  No bones and no person, or bones that are no good: f.rig() after base(), art_spec("bones").
 c.use(path, clip=, map=, feet=True, hands=True)  between any two of them. Feet stay where they stood; hands that were on one another, a hilt, a hip or a chin
   are so again on longer arms or a wider body (hands=False: as each bone turns). What the clip moves and the body has not is a finding that names the bones.
 A back of 3 bones takes what is said of our 5: "spine_04" is the place between them. Its face, if it has bones or shapes for one, stays its own.

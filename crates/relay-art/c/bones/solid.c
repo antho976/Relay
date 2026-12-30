@@ -15,12 +15,11 @@ static void where_of(const BonesSolid *s, size_t w, int32_t p[3]) { p[0] = (int3
 static V3 middle(const BonesSolid *s, size_t w) { int32_t p[3]; where_of(s, w, p); return add(s->lo, mul(v3((float)p[0] + 0.5f, (float)p[1] + 0.5f, (float)p[2] + 0.5f), s->cell)); }
 static void cell_of(const BonesSolid *s, V3 p, int32_t q[3]) { for (int k = 0; k < 3; k++) q[k] = (int32_t)withinf((p.c[k] - s->lo.c[k]) / s->cell, 0.f, (float)(s->n[k] - 1)); }
 uint32_t bones_next(const BonesSolid *s, uint32_t v, int k) {
-    int32_t p[3], w[3];
+    int32_t w[3];
+    // (Where there is a link there is a cube: no need to ask whether that is still within the box.)
     if (!(AT(s->link, v) >> k & 1)) return NOWHERE;
-    where_of(s, AT(s->where, v), p);
     bones_way(k, w);
-    for (int a = 0; a < 3; a++) p[a] += w[a];
-    return AT(s->of, cube(s, p));
+    return AT(s->of, (size_t)((int64_t)s->where.p[v] + ((int64_t)w[2] * s->n[1] + w[1]) * s->n[0] + w[0]));
 }
 uint32_t bones_cube(const BonesSolid *s, V3 p) {
     int32_t q[3]; uint32_t best = NOWHERE; float near = FAR_OFF;
@@ -297,9 +296,10 @@ static void tied(Mem *m, BonesSolid *s) {
         }
     }
 }
-bool bones_solid(Mem *m, const Mesh *mesh, unsigned threads, BonesSolid *out, const char **why) {
-    Box3 b; Mem own; BonesSolid s = {0};
+bool bones_solid(Mem *m, const Mesh *mesh, uint32_t cubes, unsigned threads, BonesSolid *out, const char **why) {
+    Box3 b; Mem own; BonesSolid s = {0}; const float most_ = cubes ? (float)cubes : (float)MANY, room_ = cubes ? 60.f * most_ : (float)GRID, rough = cubes ? 32.f : (float)ROUGH;
     if (mesh->at.n < 4 || !faces_of(mesh) || !mesh_box(mesh, &b)) { *why = "there is no shape to find bones in"; return false; }
+    for (size_t v = 0; v < mesh->at.n; v++) for (int k = 0; k < 3; k++) if (!(fabsf(mesh->at.p[v].c[k]) < 1e6f)) { *why = "a point of the shape is nowhere"; return false; }
     for (int k = 0; k < 3; k++) if (!(fabsf(b.lo.c[k]) < 1e6f) || !(fabsf(b.hi.c[k]) < 1e6f)) { *why = "the shape is out of all measure"; return false; }
     const float size = mostf(mostf(b.hi.c[0] - b.lo.c[0], b.hi.c[1] - b.lo.c[1]), b.hi.c[2] - b.lo.c[2]);
     if (!(size > 1e-5f)) { *why = "the shape has no size"; return false; }
@@ -308,7 +308,7 @@ bool bones_solid(Mem *m, const Mesh *mesh, unsigned threads, BonesSolid *out, co
     bool ok = true;
     // As fine as so many cubes allow: a thin thing in more of them along it than a stout one, so that what nearly touches is told apart.
     int round = 0;
-    for (float cell = size / (float)ROUGH;; round++) {
+    for (float cell = size / rough;; round++) {
         Skin skin = {0};
         s = (BonesSolid){.cell = cell, .size = size, .low = b.lo.c[2]};
         size_t all = 1;
@@ -321,8 +321,8 @@ bool bones_solid(Mem *m, const Mesh *mesh, unsigned threads, BonesSolid *out, co
             const float now = cell; float room = 1.f;
             for (int k = 0; k < 3; k++) room *= (b.hi.c[k] - b.lo.c[k]) / size;
             // What is all skin grows by its square, what is full by its cube: as full, then once more where that was too much.
-            cell = mostf(mostf(now * cbrtf((float)s.where.n / (float)MANY), size / (float)FINEST), size * cbrtf(mostf(room, 1e-4f) / (float)GRID));
-            if (!round || (float)s.where.n > 1.6f * (float)MANY) { if (fabsf(cell - now) > 0.02f * now) continue; }
+            cell = mostf(mostf(now * cbrtf((float)s.where.n / most_), size / (float)FINEST), size * cbrtf(mostf(room, 1e-4f) / room_));
+            if (!round || (float)s.where.n > 1.6f * most_) { if (fabsf(cell - now) > 0.02f * now) continue; }
             cell = now;
         }
         parted(&own, &s, &skin);

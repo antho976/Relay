@@ -1,0 +1,16 @@
+Bones for a body nobody planned (six arms, a walking tree, a lamp that hops, a purse with a mouth) and for any mesh from outside: f.rig() finds them
+from the shape, and what each point of the skin hangs on.
+f.add(tree, "Bark"); f.rig()      # solids added with no bone=; or after f.base("art/in/thing.glb"), whose own bones and clips then go
+f.clip("Wave", 1.5, loop=True).keys("arm_1_01", [(0, (0, 0, 0)), (.7, (30, 0, 40)), (1.5, (0, 0, 0))])
+f.rig(at={}, bones=0, hard=False, drop=[], root=, only=False)
+  at={"knee_l": (.1, 0, .5)}  a joint there, of that name; {"lid": [(0, .1, .3), (0, -.1, .35)]} a limb from joint to joint to its tip
+  bones=3 in each limb, or {"tail": 8, "leg": 2, "arm_1": 6, "body": 2}; left out: as it bends
+  hard=True  each solid whole, joints where they meet (a lamp, a robot); hard=["Horn"]: what is of that material whole
+  drop=["arm_2", "ear_l"]  limbs that are none; only=True: no limbs but those of at=; root=(0, 0, .7) where the body begins
+Names: root on the floor; body or body_01.. from the hind or lower end; limbs leg (stands), arm, head, tail: arm_01 arm_02.. outwards, arm_1_01 arm_2_01 when
+  more, front to back; _l _r at the end; arm_a_01 grows on an arm; arm_tip holds nothing. art_rig(tree=true) lists them, art_film(rest=true, paint="bones" |
+  "weights") shows them.
+art_rig(bend=60) bends each joint once: a picture of each, how far its skin is drawn out (over 2.6 TEARS), how thick it stays. Against that: more triangles
+  there, the joint's true place in at=, f.twist(): half bones at the joints (at 130 degrees .91 of the thickness stays, .79 without).
+Two that only touch are told apart, a hand on a hip; melted together they are one. Fingers under .05 of the whole are not found: at= names them.
+f.human() and f.beast() have better bones of their own; a person from outside: f.base(bones="fit").
