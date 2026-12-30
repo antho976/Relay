@@ -2,6 +2,8 @@
 //   test worlds <threads>   heaps, chains, joints of each kind, wind and water, stepped: every place at every step, in one number
 //   test asked <threads>    what a recipe asks: levels let go of, clips of what falls and breaks, what hangs on a body, a body let go
 //   test bad <n>            n of all that spoilt: numbers that are none, sizes of nothing, names nobody has, meshes of one point
+//   test piles <threads>    coins, rings and bowls let fall into a chest, a pot that breaks where it lands: nothing lies in another or hangs in the
+//                           air, measured here from the triangles themselves
 //   test rolls 1          a ball rolls on as a ball does, with a seam on it too; a cube and a pebble with a knob are none
 //   test motors 1           a motor lifts what it has the strength for, as fast as it is told, along a slide and about a hinge; too weak a one does not
 // run: worlds 1
@@ -9,10 +11,13 @@
 // run: rolls 1
 // run: asked 1
 // run: bad 48
+// run: piles 1
 // threads: worlds 8
 // threads: asked 8
+// threads: piles 8
 #include <stdio.h>
 #include <stdlib.h>
+#include "solid/layers.h"
 #include "physics/work.h"
 #include "rig/motion.h"
 
@@ -336,10 +341,148 @@ static bool rolls(void) {
     mem_close(m);
     return all;
 }
+// ---- what lies: measured from the triangles
+static Mesh skinned(Mem *m, V3s at, Tris t) {
+    Mesh o = mesh_of_tris(m, at, t); Ids mat = {0};
+    for (size_t i = 0; i < t.n; i++) PUSH(m, mat, 0);
+    set_u32(m, &o, "mat", BY_FACE, mat);
+    return mesh_weld(m, &o, 1e-7f, 1);
+}
+/// Turned about z, round and round (`loop`) or from the axis to the axis.
+static Mesh spun(Mem *m, const double (*rz)[2], uint32_t n, uint32_t sides, bool loop) {
+    V3s at = {0}; Tris t = {0};
+    for (uint32_t i = 0; i < n; i++) for (uint32_t k = 0; k < sides; k++) { const double a = (double)k / sides * 6.28318530717958648; PUSH(m, at, v3((float)(cos(a) * rz[i][0]), (float)(sin(a) * rz[i][0]), (float)rz[i][1])); }
+    for (uint32_t i = 0; i < n - !loop; i++) for (uint32_t k = 0; k < sides; k++) {
+        const uint32_t j = (k + 1) % sides, u = (i + 1) % n, p = i * sides + k, q = i * sides + j, r = u * sides + j, o = u * sides + k;
+        if (rz[i][0] > 0.) PUSH(m, t, ((Tri){{p, q, r}}));
+        if (rz[u][0] > 0.) PUSH(m, t, ((Tri){{p, r, o}}));
+    }
+    return skinned(m, at, t);
+}
+/// The `k`-th of `of` slices of what is turned round the axis, its points the one side up and the other side down.
+static Mesh sliced(Mem *m, const double (*rz)[2], uint32_t n, uint32_t k, uint32_t of) {
+    enum { STEPS = 3 };
+    V3s at = {0}; Tris t = {0};
+    for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j <= STEPS; j++) { const double a = (k + (double)j / (double)STEPS) / of * 6.28318530717958648; PUSH(m, at, v3((float)(cos(a) * rz[i][0]), (float)(sin(a) * rz[i][0]), (float)rz[i][1])); }
+    for (uint32_t i = 0; i + 1 < n; i++) for (uint32_t j = 0; j < STEPS; j++) {
+        const uint32_t p = i * (STEPS + 1) + j, o = p + STEPS + 1;
+        if (rz[i][0] > 0.) PUSH(m, t, ((Tri){{p, p + 1, o + 1}}));
+        if (rz[i + 1][0] > 0.) PUSH(m, t, ((Tri){{p, o + 1, o}}));
+    }
+    for (uint32_t i = 0; i + 1 < n / 2; i++) for (int end = 0; end < 2; end++) {
+        const uint32_t by = end ? STEPS : 0, a = i * (STEPS + 1) + by, b = (i + 1) * (STEPS + 1) + by, c = (n - 2 - i) * (STEPS + 1) + by, d = (n - 1 - i) * (STEPS + 1) + by;
+        PUSH(m, t, end ? ((Tri){{a, c, b}}) : ((Tri){{a, b, c}})); PUSH(m, t, end ? ((Tri){{a, d, c}}) : ((Tri){{a, c, d}}));
+    }
+    return skinned(m, at, t);
+}
+static Tri3 corners_of(const Mesh *m, size_t f) { const uint32_t *t = &AT(m->corners, f * 3 + 2) - 2; return (Tri3){{AT(m->at, t[0]), AT(m->at, t[1]), AT(m->at, t[2])}}; }
+/// How far a place is from a mesh, and whether it is within, by how often a way out of it goes through.
+static double off_from(const Mesh *of, D3 p, bool *in) {
+    double least_ = INFINITY; int through = 0; const D3 way = d3(.5773, .1234, .8071);
+    for (size_t f = 0; f < faces_of(of); f++) {
+        const Tri3 t = corners_of(of, f); const D3 a = wide(t.p[0]), ab = dsub(wide(t.p[1]), a), ac = dsub(wide(t.p[2]), a), ap = dsub(p, a);
+        const D3 h = dcross(way, ac); const double det = ddot(ab, h);
+        if (fabs(det) > 1e-18) { const double u = ddot(ap, h) / det; const D3 q = dcross(ap, ab); const double v = ddot(way, q) / det, far = ddot(ac, q) / det; through += u >= 0. && v >= 0. && u + v <= 1. && far > 0.; }
+        const D3 n = dcross(ab, ac); const double nn = ddot(n, n); double d2 = INFINITY;
+        if (nn > 0.) { const double w = ddot(dcross(ab, ap), n) / nn, v = ddot(dcross(ap, ac), n) / nn; if (v >= 0. && w >= 0. && v + w <= 1.) d2 = ddot(ap, n) * ddot(ap, n) / nn; }
+        if (!(d2 < INFINITY)) for (int k = 0; k < 3; k++) { const D3 e = wide(t.p[k]), g = dsub(wide(t.p[(k + 1) % 3]), e), x = dsub(p, e); const double gg = ddot(g, g), s = gg > 0. ? within(ddot(x, g) / gg, 0., 1.) : 0.; const D3 y = dsub(x, dmul(g, s)); d2 = least(d2, ddot(y, y)); }
+        least_ = least(least_, d2);
+    }
+    *in = through % 2 == 1;
+    return sqrt(least_);
+}
+typedef struct { Mesh mesh; Box3 box; double size; bool still; } AtRest;
+LIST(AtRest, AtRests);
+/// The deepest one is in another as a share of the smaller one's size, and the widest gap under one.
+static void truth(const AtRests *all, double *deep, double *gap) {
+    enum { FINE = 3 };
+    *deep = *gap = 0.;
+    for (size_t i = 0; i < all->n; i++) {
+        const AtRest *a = &all->p[i]; double near = fabs((double)a->box.lo.c[2]);
+if (getenv("SAY")) printf("%zu %g %g %g\n", i, (double)a->box.lo.c[0], (double)a->box.lo.c[1], (double)a->box.lo.c[2]);
+        if (a->still) continue;
+        *deep = most(*deep, -(double)a->box.lo.c[2] / a->size);
+        for (size_t k = 0; k < all->n; k++) {
+            const AtRest *b = &all->p[k]; bool far = k == i;
+            for (int c = 0; c < 3; c++) far |= a->box.lo.c[c] > b->box.hi.c[c] + .01f || b->box.lo.c[c] > a->box.hi.c[c] + .01f;
+            if (far) continue;
+            // Each of the two is looked at from the other: a corner of the one and an edge of the other are seen from one side alone.
+            for (int way = 0; way < 2; way++) {
+                const Mesh *of = way ? &b->mesh : &a->mesh, *in_ = way ? &a->mesh : &b->mesh; const Box3 lie = way ? a->box : b->box;
+                for (size_t f = 0; f < faces_of(of); f++) for (int u = 0; u <= FINE; u++) for (int v = 0; u + v <= FINE; v++) {
+                    const Tri3 t = corners_of(of, f); const D3 p = dadd(dadd(dmul(wide(t.p[0]), (double)(FINE - u - v) / (double)FINE), dmul(wide(t.p[1]), (double)u / (double)FINE)), dmul(wide(t.p[2]), (double)v / (double)FINE)); bool in, out = false;
+                    for (int c = 0; c < 3; c++) out |= p.c[c] < (double)lie.lo.c[c] - .01 || p.c[c] > (double)lie.hi.c[c] + .01;
+                    if (out) continue;
+                    const double d = off_from(in_, p, &in);
+                    near = least(near, d);
+                    if (in) *deep = most(*deep, d / least(a->size, b->size));
+                }
+            }
+        }
+        *gap = most(*gap, near / a->size);
+    }
+}
+enum { PILED = 5 };
+static const char *const PILE[PILED] = {"SM_Coin", "SM_Ring", "SM_Bowl", "SM_Chest", "SM_Pot"};
+static const PhAsset *piled(void *of, const char *name) { PhAsset *o = of; for (int k = 0; k < PILED; k++) if (!strcmp(PILE[k], name)) return &o[k]; return NULL; }
+static bool piles(unsigned threads) {
+    static const double COIN[][2] = {{0., 0.}, {.012, 0.}, {.012, .002}, {0., .002}}, BOWL[][2] = {{0., 0.}, {.03, 0.}, {.06, .03}, {.07, .06}, {.066, .061}, {.056, .033}, {.028, .004}, {0., .004}},
+        POT[][2] = {{0., 0.}, {.05, 0.}, {.09, .1}, {.085, .23}, {.045, .28}, {.06, .33}, {.055, .332}, {.039, .28}, {.079, .228}, {.084, .102}, {.045, .012}, {0., .012}};
+    Mem own, *m = &own; mem_open(m); uint32_t s = 7; bool well = true;
+    PhAsset all[PILED]; Mesh mesh[PILED]; double RING[8][2];
+    for (int i = 0; i < 8; i++) { RING[i][0] = .02 + cos(i * .785398163397448) * .004; RING[i][1] = sin(i * .785398163397448) * .004; }
+    mesh[0] = spun(m, COIN, 4, 24, false); mesh[1] = spun(m, (const double (*)[2])RING, 8, 24, true); mesh[2] = spun(m, BOWL, 8, 24, false); mesh[4] = spun(m, POT, 12, 24, false); mesh[3] = (Mesh){0};
+    for (uint32_t i = 0; i < 5; i++) {
+        static const double B[5][6] = {{-.2, -.14, 0., .2, .14, .015}, {-.2, -.14, .015, -.185, .14, .2}, {.185, -.14, .015, .2, .14, .2}, {-.185, -.14, .015, .185, -.125, .2}, {-.185, .125, .015, .185, .14, .2}};
+        const Mesh b = box(m, &s, d3(B[i][0], B[i][1], B[i][2]), d3(B[i][3], B[i][4], B[i][5]), i); mesh_add(m, &mesh[3], &b);
+    }
+    for (int k = 0; k < PILED; k++) { all[k] = (PhAsset){.name = PILE[k], .mesh = &mesh[k], .of = &all[k]}; PUSH(m, all[k].mats, "Bronze"); PUSH(m, all[k].mats, "Bronze"); Box3 b; if (mesh_box(&mesh[k], &b)) { all[k].lo = b.lo; all[k].hi = b.hi; } }
+    struct { Mesh *p; size_t n, cap; } bits = {0};
+    for (uint32_t i = 0; i < 9; i++) {
+        Mesh one = sliced(m, POT, 12, i, 9); Box3 b;
+        if (!mesh_box(&one, &b)) return false;
+        const V3 mid = lerp(b.lo, b.hi, .5f);
+        for (size_t v = 0; v < one.at.n; v++) one.at.p[v] = sub(one.at.p[v], mid);
+        PUSH(m, bits, one); PUSH(m, all[4].pieces, ((PhPiece){NULL, all[4].mats, mid}));
+    }
+    for (size_t i = 0; i < bits.n; i++) all[4].pieces.p[i].mesh = &bits.p[i];
+    const PhShop shop = {.of = all, .built = piled, .near = {NULL, nearest}};
+    for (int round = 0; round < 2; round++) {
+        RPlaceds placed = {0}; RFalls falls = {0}; PhWrong w = {0}; PhLevel out;
+        if (!round) {
+            PUSH(m, placed, ((RPlaced){.mesh = recipe_words("SM_Chest"), .kind = T("Static")}));
+            RFall f = {.how = FALL_HOW_PILE, .n = 36, .on = {true, recipe_words("SM_Chest")}, .tumble = true, .floor = opt(0.), .seed = 5, .kind = T("Static")};
+            for (int k = 0; k < 3; k++) PUSH(m, f.things, recipe_words(PILE[k]));
+            PUSH(m, falls, f);
+        } else {
+            RFall f = {.how = FALL_HOW_DROP, .n = 1, .at = d3(0., 0., 1.2), .rot = {true, d3(70., 10., 0.)}, .breaks = opt(2.), .floor = opt(0.), .seed = 4, .kind = T("Static")};
+            PUSH(m, f.things, recipe_words("SM_Pot")); PUSH(m, falls, f);
+        }
+        if (!phys_level(m, placed, falls, &shop, threads, &out, &w)) { printf("%s\n", w.why); return false; }
+        AtRests lie = {0};
+        for (size_t i = 0; i < out.placed.n; i++) {
+            const RPlaced *p = &out.placed.p[i]; const Mesh *of = NULL; const DPose at = {p->at, dq_euler(p->rot)}; Box3 b;
+            for (int k = 0; k < PILED; k++) if (recipe_is(p->mesh, PILE[k])) of = &mesh[k];
+            for (size_t k = 0; k < bits.n; k++) if (recipe_is(p->mesh, rig_words(m, "SM_Pot_S%02zu", k))) of = &bits.p[k];
+            if (!of || (round && of == &mesh[4])) { printf("%.*s lies there\n", (int)p->mesh.n, p->mesh.p); return false; }
+            AtRest one = {.mesh = mesh_copy(m, of), .still = !round && !i};
+            for (size_t v = 0; v < one.mesh.at.n; v++) one.mesh.at.p[v] = thin(dpose_point(&at, wide(one.mesh.at.p[v])));
+            if (mesh_box(of, &b)) one.size = (double)len(sub(b.hi, b.lo));
+            if (mesh_box(&one.mesh, &one.box)) PUSH(m, lie, one);
+            nums(p->at.c, 3); nums(p->rot.c, 3);
+        }
+        double deep, gap; truth(&lie, &deep, &gap);
+        if (lie.n < (round ? 9u : 37u)) well = false;
+        if (deep > .01 || gap > .02) { printf("%zu lie: %.2f %% in another, %.2f %% over what is under it\n", lie.n, deep * 100., gap * 100.); well = false; }
+    }
+    mem_close(m);
+    return well;
+}
 int main(int n, char **a) {
     if (n < 3) return 1;
     unsigned threads = (unsigned)atoi(a[2]); uint32_t s = 7;
     if (!strcmp(a[1], "rolls")) return !rolls();
+    if (!strcmp(a[1], "piles")) { if (!piles(threads)) return 1; printf("%016llx\n", (unsigned long long)sum); return 0; }
     if (!strcmp(a[1], "motors")) {
         const bool all[] = {motor_is(false, 1.5, true), motor_is(false, .5, false), motor_is(true, 1.5, true), motor_is(true, .5, false)};
         return !(all[0] && all[1] && all[2] && all[3] && tailed());
