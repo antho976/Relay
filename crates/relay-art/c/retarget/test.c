@@ -336,6 +336,10 @@ static void odd(size_t times) {
         if (retarget_fit(&m, &x, 2, die(2) ? &turn : NULL, &why)) fits++; else if (!why || !*why) SAY("no bones put in, without a reason\n");
         mem_close(&m);
     }
+    // A person whose hips are said to be something else has no pelvis: that is told, and nothing goes on without one.
+    Pair2s hips = {0}; Figure x = *whole; const char *why = NULL;
+    PUSH(&all, hips, ((Pair2){"pelvis", "tail_01"}));
+    if (retarget_in(&all, &x, hips, true, 2, &why) || !why || !strstr(why, "that is its pelvis")) SAY("hips called a tail: %s\n", why ? why : "brought in");
     mem_close(&all);
     printf("%zu odd ones: %zu brought in, %zu refused, bones put into %zu\n", times, in, no, fits);
 }

@@ -197,6 +197,8 @@ bool retarget_in(Mem *m, Figure *f, Pair2s map, bool arms, unsigned threads, con
         as_ours &= up.p[j] == f->joints.p[j].parent && (!k.ours.p[j] || !strcmp(k.ours.p[j], f->joints.p[j].name));
     }
     if (!as_ours) {
+        // What the recipe says of a bone goes before what was found: it can say of the hips that they are something else.
+        if (k.person && top == NO_BONE) { *why = "bones= calls the bone of its hips something else, and then none is left that is its pelvis: leave that one out, or say which bone is \"pelvis\""; return false; }
         if (!in_order(m, up, &order)) { *why = "its bones hang on one another in a ring"; return false; }
         SIZED(m, to, n);
         for (size_t i = 0; i < n; i++) AT(to, order.p[i]) = i;
