@@ -121,25 +121,26 @@ static bool picture(void *of, const char *path, const Picture **out, const char 
     size_t cap = 0;
     Picture *p = mem_grow(r->m, NULL, &cap, 1, sizeof *p);
     if (!bytes_of(r, path, &b, why)) return false;
-    if (!look_picture(r->m, b.p, b.n, p, why)) { *why = ask_say(r->m, "%s: %s", path, *why); return false; }
+    if (!look_held(r->m, b.p, b.n, r->t->threads, p, why)) { *why = ask_say(r->m, "%s: %s", path, *why); return false; }
     PUSH(r->m, r->pictures, (Seen){path, p});
     *out = p;
     return true;
 }
-static bool unpacked(Mem *m, const Bytes *b, const Picture **out, const char **why) {
+/// `threads`: held tight, for a material; 0: as it is, to be made something of.
+static bool unpacked(Mem *m, const Bytes *b, unsigned threads, const Picture **out, const char **why) {
     size_t cap = 0;
     *out = NULL;
     if (!b->n) return true;
     Picture *p = mem_grow(m, NULL, &cap, 1, sizeof *p);
-    if (!look_picture(m, b->p, b->n, p, why)) return false;
+    if (!(threads ? look_held(m, b->p, b->n, threads, p, why) : look_picture(m, b->p, b->n, p, why))) return false;
     *out = p;
     return true;
 }
 /// The pictures of a tile side by side; the first that will not is told of.
-typedef struct { Mem *m; const Bytes *maps; const Picture **out; const char *why[4]; bool bad[4]; } Unpacking;
-static void unpack_some(void *of, size_t from, size_t to) { Unpacking *w = of; for (size_t k = from; k < to; k++) SPOT(w->bad, k) = !unpacked(w->m, &w->maps[k], &w->out[k], &SPOT(w->why, k)); }
-static bool unpacked_all(Mem *m, unsigned threads, const Bytes *maps, const Picture **out, size_t n, const char **why) {
-    Unpacking w = {.m = m, .maps = maps, .out = out};
+typedef struct { Mem *m; const Bytes *maps; const Picture **out; const char *why[4]; bool bad[4]; unsigned held; } Unpacking;
+static void unpack_some(void *of, size_t from, size_t to) { Unpacking *w = of; for (size_t k = from; k < to; k++) SPOT(w->bad, k) = !unpacked(w->m, &w->maps[k], w->held, &w->out[k], &SPOT(w->why, k)); }
+static bool unpacked_all(Mem *m, unsigned threads, bool held, const Bytes *maps, const Picture **out, size_t n, const char **why) {
+    Unpacking w = {.m = m, .maps = maps, .out = out, .held = held ? threads : 0};
     share(n, 1, threads, unpack_some, &w);
     for (size_t k = 0; k < n; k++) if (SPOT(w.bad, k)) { *why = SPOT(w.why, k); return false; }
     return true;
@@ -153,7 +154,7 @@ static bool tile_in(Reader *r, const RTile *t, LookTile *out, const char **why) 
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, 0, &a);
     if (!ok) *why = "it was stopped";
     *out = (LookTile){.metres = (float)t->metres};
-    if (ok) ok = unpacked_all(r->m, r->t->threads, a.maps, out->maps, 4, why);
+    if (ok) ok = unpacked_all(r->m, r->t->threads, true, a.maps, out->maps, 4, why);
     if (ok && a.grain.n) look_grain(&r->look, a.grain.p, a.grain.n, out->metres, a.strength, &out->grain);
     mem_close(&own);
     if (!ok) return false;
@@ -184,7 +185,7 @@ static bool wide_tile(Reader *r, const RRecipe *of, Text name, bool holes, const
     mem_open(&own);
     bool ok = r->t->maker->tile(r->t->maker->of, &own, t, r->small ? 256 : 0, &a);
     if (!ok) *why = "it was stopped";
-    if (ok) ok = unpacked_all(&own, r->t->threads, a.maps, p, 3, why);
+    if (ok) ok = unpacked_all(&own, r->t->threads, false, a.maps, p, 3, why);
     if (ok && !p[0]) { *why = "a tile without colour"; ok = false; }
     if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
     else *why = ask_say(r->m, "%s", *why);

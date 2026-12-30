@@ -9,8 +9,29 @@
 #include "render/surface.h"
 #include "live/live.h"
 
-/// A picture on a surface, four bytes a pixel, wide * high of them: neither side is 0.
-typedef struct { size_t wide, high; const Rgba *px; } Picture;
+/// A picture on a surface, wide * high pixels: neither side is 0. `px`: all of them, four bytes each; or NULL, and it is held tight (tight.c): where each
+/// cell of eight by eight begins in `bits`. Whoever may be handed one of a material asks `picture_at`.
+typedef struct { size_t wide, high; const Rgba *px; const uint32_t *cells; const uint8_t *bits; } Picture;
+enum { PICTURE_CELL = 3, PICTURE_HEAD = 8 };
+/// The pixel `x` across and `y` down, both within it.
+static inline Rgba picture_dot(const Picture *p, size_t x, size_t y) {
+    if (p->px) return p->px[y * p->wide + x];
+    const uint8_t *q = p->bits + p->cells[(y >> PICTURE_CELL) * ((p->wide + 7) >> PICTURE_CELL) + (x >> PICTURE_CELL)];
+    const size_t bit = ((y & 7) << PICTURE_CELL | (x & 7)) * q[7];
+    uint64_t v;
+    memcpy(&v, q + PICTURE_HEAD + (bit >> 3), 8);
+    v >>= bit & 7;
+    const uint32_t n[4] = {q[4] & 15u, q[4] >> 4, q[5] & 15u, q[5] >> 4};
+    Rgba o;
+    for (int k = 0; k < 4; k++) { o.c[k] = (uint8_t)(q[k] + (v & ((1u << n[k]) - 1))); v >>= n[k]; }
+    if (q[6]) { o.c[1] = (uint8_t)(o.c[1] + o.c[0]); o.c[2] = (uint8_t)(o.c[2] + o.c[0]); }
+    return o;
+}
+/// `of` held tight, in `m`; false, and nothing done, where that saves too little or it is a small one.
+bool picture_tight(Mem *m, const Picture *of, unsigned threads, Picture *out);
+/// All its pixels one after another: its own, or unpacked into `m`.
+const Rgba *picture_whole(Mem *m, const Picture *of);
+size_t picture_bytes(const Picture *of);
 /// A picture as a material lays it: two rows of a transform on the file's UVs, v down. None where `of` is null.
 /// `hard`: its pixels as they are, squares where they are seen large.
 typedef struct { const Picture *of; float by[2][3]; bool hard; } MatLaid;

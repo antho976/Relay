@@ -67,7 +67,10 @@ static Xf ours(const Xf *a) {
 }
 
 // ---- the file's numbers
-typedef struct { Mem *m, *own; const Json *doc; const uint8_t *bin; size_t n; const char *why; } File;
+/// `mem`: all of it lies there, and goes as soon as the model has it; NULL from then on.
+typedef struct { size_t node; Mem *mem; V3s at; Ids corners, mat; V3s normal; V2s uv; Rgbas color; } Piece;
+LIST(Piece, Pieces);
+typedef struct { Mem *m, *own; const Json *doc; const uint8_t *bin; size_t n; const char *why; Pieces pieces; } File;
 static bool no(File *f, const char *why) { if (!f->why) f->why = why; return false; }
 static const Json *list_of(const File *f, const char *key) { return json_get(f->doc, key); }
 static size_t many(const Json *l) { return l->kind == JSON_LIST ? l->n : 0; }
@@ -173,8 +176,6 @@ static void some(const Json *v, size_t n, float *to) {
 static const char *word(File *f, const Json *t) { return ask_say(f->m, "%.*s", (int)t->n, t->text); }
 
 // ---- one surface
-typedef struct { size_t node; V3s at; Ids corners, mat; V3s normal; V2s uv; Rgbas color; } Piece;
-LIST(Piece, Pieces);
 /// Numbers of a surface, or none: an attribute it has not.
 static bool may(File *f, const Json *at, const char *key, Floats *out, size_t *each) {
     *out = (Floats){0};
@@ -184,15 +185,16 @@ static bool may(File *f, const Json *at, const char *key, Floats *out, size_t *e
 }
 /// How many corners' worth there is: one asked for past it is cut short, where the Rust stops.
 static bool holds(File *f, const Floats *l, size_t each, size_t n) { return !each || l->n / each >= n || no(f, "cut short"); }
-static bool surface(File *f, const Json *prim, size_t node, const Xf *put, Pieces *out) {
+static bool surface_in(File *f, const Json *prim, const Xf *put, Mem *m, Piece *out) {
     const Json *at = json_get(prim, "attributes"), *made = json_get(json_at(list_of(f, "materials"), json_u64_or(json_get(prim, "material"), UINT64_MAX)), "extras");
-    Piece o = {.node = node};
+    Piece o = *out;
     Floats pos, nrm, tex, col;
     size_t each, en, et, ec;
     double ways[3][3];
     xf_ways(put, ways);
     if (!floats(f, json_get(at, "POSITION"), &pos, &each)) return false;
-    for (size_t i = 0; i + 3 <= pos.n; i += 3) PUSH(f->own, o.at, xf_point(put, z_up(pos.p + i)));
+    SIZED(m, o.at, pos.n / 3);
+    for (size_t i = 0; i < o.at.n; i++) o.at.p[i] = xf_point(put, z_up(pos.p + i * 3));
     if (pos.n % 3) return no(f, "cut short");
     Ids idx = {0};
     if (json_get(prim, "indices")->kind == JSON_NULL) for (size_t i = 0; i < o.at.n; i++) PUSH(f->own, idx, (uint32_t)i);
@@ -213,24 +215,46 @@ static bool surface(File *f, const Json *prim, size_t node, const Xf *put, Piece
     if (idx.n > 2 && (!holds(f, &nrm, en ? 3 : 0, o.at.n) || !holds(f, &tex, et ? 2 : 0, o.at.n) || !holds(f, &col, ec, o.at.n))) return false;
     bool mirrored = xf_size(put) < 0.;
     uint32_t mat = (uint32_t)json_u64_or(json_get(prim, "material"), 0);
+    // Room for all at once: one that grows lies there twice, and there are millions.
+    const size_t three = idx.n / 3 * 3;
+    SIZED(m, o.mat, three / 3); SIZED(m, o.corners, three);
+    if (en) SIZED(m, o.normal, three);
+    if (et) SIZED(m, o.uv, three);
+    if (ec) SIZED(m, o.color, three);
     for (size_t t = 0; t + 3 <= idx.n; t += 3) {
         uint32_t v[3] = {idx.p[t], idx.p[t + (mirrored ? 2 : 1)], idx.p[t + (mirrored ? 1 : 2)]};
-        PUSH(f->own, o.mat, mat);
-        for (int c = 0; c < 3; c++) {
+        AT(o.mat, t / 3) = mat;
+        for (size_t c = 0; c < 3; c++) {
             size_t i = v[c];
-            PUSH(f->own, o.corners, v[c]);
+            AT(o.corners, t + c) = v[c];
             if (en) {
                 V3 n = z_up(&AT(nrm, i * 3)), w;
                 for (int r = 0; r < 3; r++) { double s = -0.; for (int k = 0; k < 3; k++) s += ways[r][k] * (double)n.c[k]; w.c[r] = (float)s; }
-                PUSH(f->own, o.normal, unit(w));
+                AT(o.normal, t + c) = unit(w);
             }
-            if (et) PUSH(f->own, o.uv, ((V2){{AT(tex, i * 2), 1.f - AT(tex, i * 2 + 1)}}));
-            if (ec) { Rgba p; for (size_t k = 0; k < 4; k++) { float x = k < ec ? withinf(AT(col, i * ec + k), 0.f, 1.f) * 255.f + .5f : 255.f; p.c[k] = x > 0.f ? (uint8_t)x : 0; } PUSH(f->own, o.color, p); }
+            if (et) AT(o.uv, t + c) = (V2){{AT(tex, i * 2), 1.f - AT(tex, i * 2 + 1)}};
+            if (ec) { Rgba p; for (size_t k = 0; k < 4; k++) { float x = k < ec ? withinf(AT(col, i * ec + k), 0.f, 1.f) * 255.f + .5f : 255.f; p.c[k] = x > 0.f ? (uint8_t)x : 0; } AT(o.color, t + c) = p; }
         }
     }
-    PUSH(f->own, *out, o);
+    *out = o;
     return true;
 }
+/// What is read on the way to it goes with it.
+static bool surface(File *f, const Json *prim, size_t node, const Xf *put, Pieces *out) {
+    Mem *was = f->own, led;
+    size_t cap = 0;
+    Piece o = {.node = node, .mem = mem_grow(was, NULL, &cap, 1, sizeof(Mem))};
+    mem_open(o.mem);
+    mem_open(&led);
+    PUSH(was, *out, o);
+    f->own = &led;
+    const bool ok = surface_in(f, prim, put, o.mem, &o);
+    f->own = was;
+    mem_close(&led);
+    AT(*out, out->n - 1) = o;
+    return ok;
+}
+static void piece_over(Piece *p) { if (p->mem) mem_close(p->mem); *p = (Piece){.node = p->node}; }
 
 // ---- its nodes
 typedef struct { const char *name; size_t up; Xf world; bool joint; } Node;       // up: SIZE_MAX for none
@@ -338,11 +362,9 @@ static const DrawBody STILL = {.joint = still_joint, .bone = still_bone, .mount 
 void viewed_bare(DrawModel *a) { ((Still *)(uintptr_t)a->of)->mesh = (Mesh){0}; a->mesh = (Mesh){0}; }
 
 /// Points are one where they lie in one place on one bone, down to the last bit.
-typedef struct { uint32_t c[4], at; } Seen;
-LIST(Seen, Seens);
 static uint64_t mixed(const uint32_t c[4]) { uint64_t h = 0; for (int k = 0; k < 4; k++) { h = (h ^ c[k]) * 0x9e3779b97f4a7c15ull; h ^= h >> 29; } return h; }
 static uint64_t worded(const char *s) { uint64_t h = 0xcbf29ce484222325u; for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3u; return h ^ h >> 29; }
-static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Look *look, DrawModel *out) {
+static bool one(File *f, const char *name, Nodes *all, Pieces *pieces, Look *look, DrawModel *out) {
     Mem *own = f->own;
     Spots order = {0}, place_ = {0};
     Still *s = NULL;
@@ -412,50 +434,51 @@ static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Loo
         PUSH(f->m, s->rest, up == SIZE_MAX ? l : then(&AT(s->rest, up), &l));
         PUSH(f->m, s->up, up);
     }
-    V3s at = {0};
-    Tris tris = {0};
+    Mesh mesh = {0};
     Data mat = {.kind = OF_U32}, uv = {.kind = OF_V2}, normal = {.kind = OF_V3}, color = {.kind = OF_RGBA8};
     mat.u32 = (Ids){0}; uv.v2 = (V2s){0}; normal.v3 = (V3s){0}; color.rgba = (Rgbas){0};
     bool any_color = false, flat = false;
     size_t faces = 0, points = 0;
     for (size_t i = 0; i < pieces->n; i++) { any_color |= pieces->p[i].color.n > 0; faces += pieces->p[i].mat.n; points += pieces->p[i].at.n; }
     // Room for all at once, that none of them is copied from a shorter one on its way.
-    SIZED(own, at, points); SIZED(own, tris, faces); SIZED(own, mat.u32, faces); SIZED(own, normal.v3, faces * 3); SIZED(own, uv.v2, faces * 3);
-    if (any_color) SIZED(own, color.rgba, faces * 3);
-    at.n = tris.n = mat.u32.n = normal.v3.n = uv.v2.n = color.rgba.n = 0;
+    if (faces >= UINT32_MAX / 6) give_up("more triangles than a mesh can hold");
+    SIZED(f->m, mesh.at, points); SIZED(f->m, mesh.corners, faces * 3); SIZED(f->m, mat.u32, faces); SIZED(f->m, normal.v3, faces * 3); SIZED(f->m, uv.v2, faces * 3); SIZED(f->m, s->holds, points);
+    if (any_color) SIZED(f->m, color.rgba, faces * 3);
+    mesh.at.n = mesh.corners.n = mat.u32.n = normal.v3.n = uv.v2.n = color.rgba.n = s->holds.n = 0;
     for (size_t i = 0; i < pieces->n; i++) {
-        const Piece *p = &pieces->p[i];
+        Piece *p = &pieces->p[i];
         uint32_t held = 0;
         for (size_t up = p->node; !as_one && up != SIZE_MAX; up = all->p[up].up) if (AT(place_, up) != SIZE_MAX) { held = (uint32_t)(uint16_t)place_.p[up]; break; }
-        Ids of = {0};
-        Seens seen = {0};
+        Ids of = {0}, seen = {0};                                // `seen`: a table of which point of the mesh is where, UINT32_MAX for none
         size_t room = 16;
         while (room < p->at.n * 2) room *= 2;
-        SIZED(own, seen, room);
-        FILL(seen, ((Seen){{0}, UINT32_MAX}));
+        SIZED(p->mem, seen, room); SIZED(p->mem, of, p->at.n);
+        FILL(seen, UINT32_MAX);
         for (size_t v = 0; v < p->at.n; v++) {
-            Seen k = {.c = {0, 0, 0, held}};
-            memcpy(k.c, p->at.p[v].c, 12);
-            size_t h = mixed(k.c) & (room - 1);
-            while (seen.p[h].at != UINT32_MAX && memcmp(seen.p[h].c, k.c, sizeof k.c)) h = (h + 1) & (room - 1);
-            if (seen.p[h].at == UINT32_MAX) { k.at = (uint32_t)at.n; seen.p[h] = k; PUSH(own, at, p->at.p[v]); PUSH(f->m, s->holds, held); }
-            PUSH(own, of, seen.p[h].at);
+            uint32_t c[4] = {0, 0, 0, held};
+            memcpy(c, p->at.p[v].c, 12);
+            size_t h = mixed(c) & (room - 1);
+            while (seen.p[h] != UINT32_MAX && memcmp(AT(mesh.at, seen.p[h]).c, c, 12)) h = (h + 1) & (room - 1);
+            if (seen.p[h] == UINT32_MAX) { seen.p[h] = (uint32_t)mesh.at.n; PUSH(f->m, mesh.at, p->at.p[v]); PUSH(f->m, s->holds, held); }
+            AT(of, v) = seen.p[h];
         }
         for (size_t t = 0; t < p->mat.n; t++) {
             Tri v = {{of.p[p->corners.p[t * 3]], of.p[p->corners.p[t * 3 + 1]], of.p[p->corners.p[t * 3 + 2]]}};
             if (v.v[0] == v.v[1] || v.v[1] == v.v[2] || v.v[0] == v.v[2]) continue;
-            PUSH(own, tris, v);
-            PUSH(own, mat.u32, p->mat.p[t]);
+            for (size_t k = 0; k < 3; k++) PUSH(f->m, mesh.corners, v.v[k]);
+            PUSH(f->m, mat.u32, p->mat.p[t]);
             for (size_t c = t * 3; c < t * 3 + 3; c++) {
                 V3 n = c < p->normal.n ? p->normal.p[c] : v3(0.f, 0.f, 0.f);
                 flat |= !NOT_ALIKE(n);
-                PUSH(own, normal.v3, n);
-                PUSH(own, uv.v2, c < p->uv.n ? p->uv.p[c] : ((V2){{0.f, 0.f}}));
-                if (any_color) PUSH(own, color.rgba, c < p->color.n ? p->color.p[c] : ((Rgba){{255, 255, 255, 255}}));
+                PUSH(f->m, normal.v3, n);
+                PUSH(f->m, uv.v2, c < p->uv.n ? p->uv.p[c] : ((V2){{0.f, 0.f}}));
+                if (any_color) PUSH(f->m, color.rgba, c < p->color.n ? p->color.p[c] : ((Rgba){{255, 255, 255, 255}}));
             }
         }
+        piece_over(p);
     }
-    Mesh mesh = mesh_of_tris(f->m, at, tris);
+    SIZED(f->m, mesh.from, mesh.corners.n / 3 + 1);
+    for (size_t t = 0; t < mesh.from.n; t++) mesh.from.p[t] = (uint32_t)t * 3;
     if (flat) {
         V3s round = {0};
         SIZED(own, round, mesh.at.n);
@@ -463,7 +486,11 @@ static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Loo
         for (size_t t = 0; t < faces_of(&mesh); t++) { V3 d = face_way(&mesh, t); for (size_t c = t * 3; c < t * 3 + 3; c++) { V3 *n = &AT(round, mesh.corners.p[c]); *n = add(*n, d); } }
         for (size_t c = 0; c < normal.v3.n; c++) if (!NOT_ALIKE(normal.v3.p[c])) normal.v3.p[c] = unit(AT(round, mesh.corners.p[c]));
     }
-    if (!mesh_set(f->m, &mesh, "mat", BY_FACE, &mat) || !mesh_set(f->m, &mesh, "uv", BY_CORNER, &uv) || (any_color && !mesh_set(f->m, &mesh, "color", BY_CORNER, &color)) || !mesh_set(f->m, &mesh, "normal", BY_CORNER, &normal)) give_up("a layer of another length than its mesh");
+    // Laid there as they are, and not copied in: they were made for it.
+    PUSH(f->m, mesh.layers, ((Layer){"mat", BY_FACE, mat}));
+    PUSH(f->m, mesh.layers, ((Layer){"uv", BY_CORNER, uv}));
+    if (any_color) PUSH(f->m, mesh.layers, ((Layer){"color", BY_CORNER, color}));
+    PUSH(f->m, mesh.layers, ((Layer){"normal", BY_CORNER, normal}));
     s->mesh = mesh;
     *out = (DrawModel){.name = name, .mesh = mesh, .joints = s->names, .thing = s->names.n < 3, .of = s, .body = &STILL};
     const Json *l = look->materials;
@@ -480,7 +507,6 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
     }
     Nodes all = {0};
     Spots order = {0};
-    Pieces pieces = {0};
     if (!nodes(f, &all, &order) || !looks(f, look, notes)) return false;
     if (many(list_of(f, "skins")) || many(moves)) return no(f, "it has bones or clips, so it is a body: shown_file reads it");
     for (size_t k = 0; k < order.n; k++) {
@@ -495,10 +521,10 @@ static bool read_in(File *f, const char *name, DrawModel *out, Look *look, Notes
             uint64_t is;
             if (json_u64(mode, &is) && is != 4) { PUSH(f->m, *notes, "lines or strips in the file were left out"); continue; }
             if (many(json_get(prim, "targets"))) return no(f, "it has shapes a clip changes, so it is a body: shown_file reads it");
-            if (!surface(f, prim, k, &all.p[k].world, &pieces)) return false;
+            if (!surface(f, prim, k, &all.p[k].world, &f->pieces)) return false;
         }
     }
-    return one(f, name, &all, &pieces, look, out);
+    return one(f, name, &all, &f->pieces, look, out);
 }
 bool viewed_read(Mem *m, const void *file, size_t n, const char *name, DrawModel *out, Look *look, Notes *notes, const char **why) {
     const uint8_t *b = file;
@@ -521,6 +547,7 @@ bool viewed_read(Mem *m, const void *file, size_t n, const char *name, DrawModel
             read_in(&f, name, out, look, notes);
         }
     }
+    for (size_t i = 0; i < f.pieces.n; i++) piece_over(&f.pieces.p[i]);
     mem_close(&own);
     *why = f.why;
     return !f.why;

@@ -9,6 +9,8 @@
 
 /// A picture on a surface, whatever file it is in. False: what is wrong with it, as `Picture::read` says it.
 bool look_picture(Mem *m, const void *file, size_t n, Picture *out, const char **why);
+/// The same as a material holds it: tight where that saves enough (render/material.h).
+bool look_held(Mem *m, const void *file, size_t n, unsigned threads, Picture *out, const char **why);
 
 typedef struct { const uint8_t *p; size_t n; } LookImage;
 LIST(LookImage, LookImages);

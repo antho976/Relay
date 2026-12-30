@@ -69,7 +69,10 @@ static uint32_t pic(Loading *w, const MatLaid *l) {
     if (!l->of) return GPU_NONE;
     if (!l->of->wide || !l->of->high) { gpu_no(w->c, "a picture of no size"); return GPU_NONE; }
     Ids o = {0};
-    put_u(w->m, &o, gpu_list(w->c, l->of->px, l->of->wide * l->of->high * sizeof(Rgba), NULL));
+    Mem own;
+    mem_open(&own);
+    put_u(w->m, &o, gpu_list(w->c, picture_whole(&own, l->of), l->of->wide * l->of->high * sizeof(Rgba), NULL));
+    mem_close(&own);
     put_u(w->m, &o, (uint32_t)l->of->wide);
     put_u(w->m, &o, (uint32_t)l->of->high);
     for (int k = 0; k < 6; k++) put_f(w->m, &o, l->by[k / 3][k % 3]);

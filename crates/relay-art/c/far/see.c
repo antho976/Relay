@@ -23,7 +23,7 @@ static void at(const Picture *p, bool light, float u, float v, float wide, float
         const float x = (u + wide * (((float)(i % n) + .5f) / (float)n - .5f)) * (float)p->wide - .5f, y = (v + wide * (((float)(i / n) + .5f) / (float)n - .5f)) * (float)p->high - .5f, x0 = floorf(x), y0 = floorf(y), fx = x - x0, fy = y - y0;
         for (int k = 0; k < 4; k++) {
             const float cx = withinf(x0 + (float)(k & 1), 0.f, (float)(p->wide - 1)), cy = withinf(y0 + (float)(k >> 1), 0.f, (float)(p->high - 1)), w = (k & 1 ? fx : 1.f - fx) * (k >> 1 ? fy : 1.f - fy);
-            const Rgba c = p->px[place((double)cy) * p->wide + place((double)cx)];
+            const Rgba c = picture_dot(p, place((double)cx), place((double)cy));
             for (int q = 0; q < 4; q++) { const float s = (float)c.c[q] / 255.f; sum[q] += w * (light && q < 3 ? material_to_linear(s) : s); }
         }
     }

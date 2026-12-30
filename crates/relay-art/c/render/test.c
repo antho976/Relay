@@ -451,7 +451,7 @@ static uint64_t covers(uint32_t many) {
             for (int j = 0; j < 3; j++) {
                 Rgbas px = {0};
                 for (size_t q = 0; q < side * side; q++) { uint32_t x = next(&s); PUSH(m, px, ((Rgba){{(uint8_t)x, (uint8_t)(x >> 8), (uint8_t)(x >> 16), 255}})); }
-                p[j] = (Picture){side, side, px.p};
+                p[j] = (Picture){.wide = side, .high = side, .px = px.p};
             }
             uint32_t x = next(&s);
             tiles[k] = laid_tile(m, &p[0], x % 4 ? &p[1] : NULL, x % 8 < 4 ? &p[2] : NULL, i % 5 == 4, 1 + i % 3);
