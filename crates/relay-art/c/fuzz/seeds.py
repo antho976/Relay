@@ -665,6 +665,15 @@ elif of == "text":
         put(b"\2" + t.encode())
     put(b"\3" + struct.pack("<12d", 0., -0., 1., 1e23, 5e-324, 1.7976931348623157e308, 9007199254740993., .1, 1e16, 1e-5, float("nan"), float("inf")) + struct.pack("<8f", 1e-45, 3.4028235e38, .1, 16777216., 1e-6, 1e12, 8.5e9, 0.))
     dict_of(re.findall(r'"([A-Za-z_/]{2,30})"', read(os.path.join(top, "c/service/mcp.c")).decode()) + ["true", "false", "inf", "nan", "0x", "0o", "0b", "1979-05-27", "07:32:00", "[[", "]]", "\"\"\"", "'''", "\\u", "\\U0010ffff", "\\x", " = ", "\r\n", "1e300", "$serde_json::private::Number", "\"id\":", "\"params\":", "\ufeff"])
+elif of == "since":
+    # (The target itself writes the list that the calls leave, and changes that.)
+    files_ = [["a.star", "0" * 32, 5, True], ["more/b.txt", "0" * 32, 3, True]]
+    for l in ([{"id": 1, "label": "one", "said": True, "files": files_}], [{"id": 1, "label": "one", "files": [files_[0], ["../out.txt", "none", 0, False]]}], [{"id": 1, "label": "one", "files": [files_[0], [".git/config", "0" * 32, 1, True]]}],
+              [{"id": 18446744073709551615, "files": files_[:1]}, {"id": 1, "label": "one", "files": [["a.star", "0" * 32, 1 << 60, False]]}], {}, [None]):
+        for a in ({"path": "a.star"}, {"path": "a.star", "back": "one"}, {"path": "a.star", "against": "one", "keep": False, "photo": "more/b.txt"}, {"path": "a.star", "against": "HEAD"}, {"path": "../out.txt"}):
+            put(json.dumps(a) + "\n" + json.dumps(l))
+            put(json.dumps(a) + "\n")
+    dict_of(['"id":', '"label":', '"said":', '"files":', '"path":', '"against":', '"back":', '"label":', '"keep":', '"asset":', '"photo":', '"meant":', '"last"', '"before"', '"HEAD"', '"one"', '"none"', "true", "false", "null", "../", ".git/", "a.star", "more/b.txt", "SM_A", "[]", "{}", "1e300", "-1"])
 elif of == "left":
     # (As the calls leave it themselves is what the target changes most: these are odd ones.)
     snaps = [{"id": 1, "label": "one", "said": True, "files": [["crate.star", "0" * 32, 236, True], ["../up.star", "none", 0, False]]}, {"id": 2, "files": [["crate.star", "0" * 32, 236, True], ["a/b.glb", "0" * 32, 1 << 40, False], ["none.star", "none", 0, False]]},
