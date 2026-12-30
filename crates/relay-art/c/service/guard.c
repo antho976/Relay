@@ -599,6 +599,7 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     ServiceJob j;
     const ShelfKey asks = shelf_key_with(&key, call, strlen(call));
     service_begin_of(g->s, &j, m, call, t[GUARD_FILE].p, root, client);
+    service_known_as(g->s, &j, out->id);
     const bool all = !strncmp(call, "build ", 6);
     j.need = took_before(g, &asks, &key);
     came = service_room(g->s, &j) ? asked(g, m, GUARD_WORK, line, whole, &j, client, &key, h.n[1], &h, t, &file, &p, &f, &why) : LEFT;
@@ -611,7 +612,8 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
         if (h.what & GUARD_ENDED && !service_goes_on(g->s, &j)) { close(file); came = LEFT; } else out->fd = file;
     } else if (came == LEFT && f.pid) swept(g, m, root, f.pid);
     else if (came == FELL) took_now(g, &asks, &key, all && f.bytes, f.bytes);
-    if (came == LEFT) answer(m, service_ended(m, service_why(g->s, m, &j)), none, out);
+    // Under its own id too: of two that were asked on one line nobody could tell which had been ended.
+    if (came == LEFT) answer(m, service_ended(m, service_why(g->s, m, &j)), out->id, out);
     else if (came != CAME) {
         Tree *v = came == FELL ? told(g, m, &f, call, service_at(g->s, m, &j), root, line) : service_fail(m, "%s", why);
         jot_set(m, v, "ms", jot_real(m, duty_round2((service_clock() - begun) * 1e3)));

@@ -160,10 +160,13 @@ static bool say(int fd, const Tree *t) {
     mem_close(&m);
     return all;
 }
-static void farewell(void *of, int fd, const Tree *t) {
+static void farewell(void *of, int fd, Text id, const Tree *t) {
     (void)of;
+    Mem m;
+    mem_open(&m);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &(struct timeval){.tv_usec = 100000}, sizeof(struct timeval));
-    say(fd, t);
+    guard_say(fd, &(GuardSaid){.fd = -1, .text = guard_text(&m, t, id)});
+    mem_close(&m);
 }
 /// Nobody finds it any more. The socket goes once and before the lock does: from then on another may serve at the same place, and that one's is left alone.
 static void unfound(Server *v) {

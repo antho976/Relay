@@ -1339,6 +1339,13 @@ static void follows(int many) {
         begun = service_clock();
         while (!waitpid(was, &status, WNOHANG)) { if (service_clock() - begun > 20.) SAY("the one before does not end\n"); nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL); }
         if (access(path, F_OK)) SAY("it took the next one's socket away\n");
+        // And who is ended with it is told so under the id he asked under: of several on one line he knows which.
+        const int by = line_to(path);
+        tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"effect\",\"kind\":\"smoke\",\"out\":\"fx/s.png\",\"frames\":64,\"size\":2048,\"root\":\"%s\",\"id\":\"x\"}\n", root)));
+        nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+        tell(by, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"e\"}\n"));
+        if (until(&m, fd, "\"ended\"", &last) != 1 || jot_find(last, "\"id\":\"x\"") == SIZE_MAX) SAY("who was ended is not told under which id: %.*s\n", TREE_T(last));
+        close(by);
         kill(next_, SIGTERM);
         while (waitpid(next_, &status, 0) < 0 && errno == EINTR) { }
         close(fd);

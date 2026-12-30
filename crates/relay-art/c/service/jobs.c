@@ -50,6 +50,7 @@ void service_end(Service *s, ServiceJob *j) {
 }
 bool service_goes_on(Service *s, const ServiceJob *j) { HOLD(s); bool on = !s->over && !s->nobody && (!j || j->gone == 0.); FREE(s); return on; }
 void service_gone(Service *s, ServiceJob *j) { HOLD(s); if (j->gone == 0.) j->gone = service_clock(); FREE(s); }
+void service_known_as(Service *s, ServiceJob *j, Text id) { HOLD(s); j->id = id; FREE(s); }
 void service_at_work(Service *s, ServiceJob *j, long pid) { const size_t had = (size_t)service_resident_of(pid); HOLD(s); j->had = had; j->pid = pid; FREE(s); }
 void service_nobody(Service *s, bool is) { HOLD(s); s->nobody = is; pthread_cond_broadcast(&s->ended); FREE(s); }
 const char *service_why(Service *s, Mem *m, const ServiceJob *j) {
@@ -106,7 +107,7 @@ const char *service_rest(Service *s) {
     pthread_mutex_unlock(&s->rests);
     return card;
 }
-void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of) {
+void service_over(Service *s, void (*tell)(void *of, int line, Text id, const Tree *answer), void *of) {
     // A program of the card whose code goes away while it runs is a fault of the whole card, the desktop's part of it too.
     service_rest(s);
     // Those that still wait are told, if their calls come to an end soon.
@@ -122,7 +123,7 @@ void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answe
     Mem m;
     mem_open(&m);
     HOLD(s);
-    if (s->why && tell) { Tree *v = service_ended(&m, s->why); for (const ServiceJob *j = s->jobs; j; j = j->after) if (j->gone == 0. && j->line >= 0) tell(of, j->line, v); }
+    if (s->why && tell) { Tree *v = service_ended(&m, s->why); for (const ServiceJob *j = s->jobs; j; j = j->after) if (j->gone == 0. && j->line >= 0) tell(of, j->line, j->id, v); }
     FREE(s);
     mem_close(&m);
 }
