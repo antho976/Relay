@@ -126,7 +126,8 @@ static void children_end(void) {
         FILE *f = e->d_name[0] == '.' ? NULL : fopen(path, "rb");
         while (f && fscanf(f, "%23s", child) == 1) {
             const pid_t p = (pid_t)strtol(child, NULL, 10);
-            if (p > 1 && kill(-p, SIGKILL)) kill(p, SIGKILL);
+            // But for a daemon that an MCP server had to start: that agent was ended, and with it went what all the others waited for.
+            if (p > 1 && !client_started(p) && kill(-p, SIGKILL)) kill(p, SIGKILL);
         }
         if (f) fclose(f);
     }
@@ -168,10 +169,10 @@ static int next_of(Post *in, GuardHead *h) {
     for (size_t i = 0; !in->has; i++) {
         if (i >= 3) { pthread_cond_wait(&in->more, &in->lock); continue; }
         struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
+        clock_gettime(CLOCK_MONOTONIC, &until);
         until.tv_sec += PAUSES[i];
         int e = 0;
-        while (!in->has && e != ETIMEDOUT) e = pthread_cond_timedwait(&in->more, &in->lock, &until);
+        while (!in->has && e != ETIMEDOUT) e = pthread_cond_clockwait(&in->more, &in->lock, CLOCK_MONOTONIC, &until);
         if (!in->has) { if (i > 1 && in->s) service_looks_down(in->s); else if (i && in->s) service_light(in->s, true); else { mem_rest(); malloc_trim(0); } }
     }
     in->has = false;

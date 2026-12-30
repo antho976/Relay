@@ -326,6 +326,9 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
     // What is told to a key goes into one text, and is hashed at the end.
     Bytes told = {0};
     bytes_put(m, &told, WRITTEN_BY TOLD_ENGINE, strlen(WRITTEN_BY TOLD_ENGINE));
+    // What another build of the program wrote is not taken for what this one would.
+    const uint64_t build = shelf_build();
+    bytes_put(m, &told, &build, sizeof build);
     if (duty_figure_file(rel)) {
         Bytes b;
         if (from->of.n) return WRONG(a, "%s is one file: leave out of=%s, or show the recipe it came from", rel, jot_quoted(m, jot_t(from->of.p[0])));
@@ -587,8 +590,15 @@ static bool facts_of(Duty *a, const Shown *s, ShownFacts *out) {
     if (!shown_write(a, s)) return false;
     const char *folder = service_inside(m, a->root, jot_t(FOLDER), &a->wrong), *why;
     if (!folder) return false;
-    if ((why = service_read(m, jot_fmt(m, "%s/%s", folder, file_of(m, s)), false, &b))) return WRONG(a, "%s", why);
+    const char *path = jot_fmt(m, "%s/%s", folder, file_of(m, s));
+    if ((why = service_read(m, path, false, &b))) return WRONG(a, "%s", why);
     why = service_facts(m, b.p, b.n, out);
+    // One that lay there spoilt or cut short was taken for good, and refused each time it was asked for: it is written once more.
+    if (why && !unlink(path)) {
+        if (!shown_write(a, s)) return false;
+        if ((why = service_read(m, path, false, &b))) return WRONG(a, "%s", why);
+        why = service_facts(m, b.p, b.n, out);
+    }
     return !why || WRONG(a, "the window cannot draw it: %s%s", why, strstr(why, "many") ? "; show fewer things of it with `of`" : "");
 }
 

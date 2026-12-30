@@ -29,6 +29,7 @@ typedef struct { Mem *m; int fd; uint64_t next; Bytes in; } Client;
 const char *client_open(Client *c, Mem *m);
 void client_close(Client *c);
 bool client_any(const char *socket);        // whether one answers there; none is started
+bool client_started(pid_t pid);              // whether that is a daemon this program started, and goes on
 /// `each` is told what is being made, first after four seconds. NULL: `*why`, and `*ended` when the daemon was ended in the middle of it.
 typedef void ClientTold(void *of, const char *now, uint64_t secs);
 Tree *client_call(Client *c, Mem *m, Tree *req, ClientTold *each, void *of, const char **why, bool *ended);

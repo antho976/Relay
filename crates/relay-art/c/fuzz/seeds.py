@@ -528,6 +528,11 @@ elif of == "png":
     for p in files("../../**/*.png", 12000):
         put(read(p))
     dict_of(["IHDR", "PLTE", "tRNS", "IDAT", "IEND", "gAMA", "sRGB", "iCCP", "acTL", "fcTL", "fdAT", "\0\0\0\0"])
+elif of == "sheet":
+    told, png = b'{"kind":"smoke","frames":2}', b"\x89PNG...."
+    for ends, film in (([""], []), (["", "_MV"], [bytes(range(24))] * 3), (["", "_6P", "_6N", "_MV"], [bytes(24)])):
+        put(struct.pack("<4Q", len(ends), len(film), 4 * bool(film), 2 * bool(film)) + b"".join(lst(e.encode() + b"\0") + lst(png) for e in ends) + lst(told) + lst(png) + b"".join(lst(f) for f in film))
+    dict_of(["_6P\0", "_6N\0", "_MV\0", "{}"], [struct.pack("<Q", x) for x in (0, 1, 2, 4, 24, 1 << 14, 1 << 32, (1 << 64) - 1)])
 elif of == "picture":
     for b in pngs():
         put(b)

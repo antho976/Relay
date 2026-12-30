@@ -170,7 +170,7 @@ static void walk(Mem *m, const char *dir, bool kind, Lyings *out) {
         struct stat s;
         if (lstat(path, &s)) continue;
         if (S_ISDIR(s.st_mode) && !kind) walk(m, path, true, out);
-        else if (S_ISREG(s.st_mode) && kind) PUSH(m, *out, (Lying){s.st_mtim.tv_sec, s.st_mtim.tv_nsec, (uint64_t)s.st_size, path});
+        else if (S_ISREG(s.st_mode) && kind) { const struct timespec at = file_used(path, &s); PUSH(m, *out, (Lying){at.tv_sec, at.tv_nsec, (uint64_t)s.st_size, path}); }
     }
     closedir(d);
 }

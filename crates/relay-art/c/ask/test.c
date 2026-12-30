@@ -8,6 +8,7 @@
 //                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
 //   test soft 1      a cushion by itself, asked for quickly (render draft=True) before anything of its recipe was made
 //   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
+//   test newer 1      a picture that is asked for again is the kept one, unless the program was built anew since
 //   test looks <n>    what was once wrong to look at: gold brown in an icon's light, a fire's smoke pink
 //   test cut <n>      n heaps of boxes, rings and sheets, turned and mirrored, taken off above a height: nothing is higher than that, and what is
 //                     closed there is as large as what was cut through
@@ -22,12 +23,14 @@
 // run: read 3000
 // run: laid 2
 // run: soft 1
+// run: newer 1
 // run: looks 1
 // run: cut 400
 // run: beside 6
 // threads: calls 8
 // threads: card 1
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -735,10 +738,32 @@ static int meant(void) {
     printf("%zu asks in other words\n", sizeof SAID / sizeof *SAID);
     return 0;
 }
+/// The picture of a program that was replaced was given for the new one's: whoever mended the renderer saw no change.
+static int newer(void) {
+    char at[] = "/tmp/art-newer-XXXXXX", star[64];
+    if (!mkdtemp(at)) SAY("no folder\n");
+    snprintf(star, sizeof star, "%s/a.star", at);
+    FILE *f = fopen(star, "wb");
+    if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
+    struct stat was;
+    if (stat("/proc/self/exe", &was)) SAY("no program\n");
+    static const char *const HOW[] = {"at first", "again", "by a newer program", "again by that one"};
+    for (int i = 0; i < 4; i++) {
+        // This program is its own newer one: only its date tells them apart.
+        if (i == 2 && utimensat(AT_FDCWD, "/proc/self/exe", (const struct timespec[]){{.tv_nsec = UTIME_OMIT}, {.tv_sec = was.st_mtim.tv_sec + 1}}, 0)) SAY("the program cannot be dated\n");
+        Shown a = {.root = at, .ask = ASKS[0]};
+        shown(&a);
+        if (!a.good || a.cached != (i & 1)) SAY("%s: %s\n", HOW[i], a.cached ? "the kept one" : "drawn anew");
+    }
+    if (utimensat(AT_FDCWD, "/proc/self/exe", (const struct timespec[]){{.tv_nsec = UTIME_OMIT}, was.st_mtim}, 0)) SAY("the program cannot be dated\n");
+    folder(at, true);
+    printf("the picture of an older program is drawn anew\n");
+    return 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "meant") ? meant() : !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
+    return !strcmp(argv[1], "meant") ? meant() : !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "newer") ? newer() : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
 }

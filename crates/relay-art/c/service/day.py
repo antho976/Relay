@@ -9,7 +9,15 @@ if len(sys.argv)>4: env["RELAY_ART_THREADS"]=sys.argv[4]
 for f in ["textures","modelling","sculpt","physics","brook","rooms"]: shutil.copy(R+f+".star",root)
 MARA=open(here+"/c/told/start.txt").read().split("```")[1]
 open(root+"/mara.star","w").write(MARA.replace("size=2048","size=1024"))
-STOOL=open(here+"/c/told/start.txt").read().split("```")[3]
+STOOL='''s = solid.cyl(.17, .04, seg=64).bevel(.008).move((0, 0, .44))
+for i in range(3):
+    s = s.join(solid.tube([(.13 * math.cos(math.radians(120 * i)), .13 * math.sin(math.radians(120 * i)), 0), (.09 * math.cos(math.radians(120 * i)), .09 * math.sin(math.radians(120 * i)), .44)], .016, seg=20))
+a = Asset("SM_Stool")
+a.add(s, "Wood")
+a.texture({"Wood": tex.like("wood", wear=.4, dirt=.3)}, size=2048)
+a.done()
+render("stool", of="SM_Stool", size=[800, 800])
+'''
 open(root+"/stool.star","w").write(STOOL.replace("size=2048","size=1024"))
 shutil.copy(R+"art.toml",root)
 srv=subprocess.Popen([prog,"serve"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

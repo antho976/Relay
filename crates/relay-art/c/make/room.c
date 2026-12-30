@@ -1,5 +1,6 @@
 // How much memory there is, and turns at what takes much of it: a picture painted at 4096 px holds over a gigabyte while it is painted.
 // src/mem.rs, for the calls one tool is at.
+#define _GNU_SOURCE
 #include "make/in.h"
 #include <errno.h>
 #include <time.h>
@@ -84,10 +85,10 @@ void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void)
         size_t l = left();
         if (l == SIZE_MAX || (theirs <= SIZE_MAX - bytes && theirs + bytes <= l / 4 * 3)) break;
         struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
+        clock_gettime(CLOCK_MONOTONIC, &until);        // not the wall's clock: turned back an hour, this would wait that hour
         until.tv_nsec += 500000000;
         if (until.tv_nsec >= 1000000000) { until.tv_nsec -= 1000000000; until.tv_sec++; }
-        pthread_cond_timedwait(&t->free, &t->lock, &until);
+        pthread_cond_clockwait(&t->free, &t->lock, CLOCK_MONOTONIC, &until);
     }
     // More at once than there are places for are not counted: they only wait for nobody.
     for (int i = 0; i < MAKE_AT_ONCE; i++) if (!t->at[i].who) { t->at[i].who = who; t->at[i].bytes = bytes; break; }

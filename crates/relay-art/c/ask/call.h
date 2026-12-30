@@ -16,6 +16,7 @@ struct AskTool {
     const char *root;             // the folder: nothing outside it is read or written
     const AskMaker *maker;
     const FilmBy *film;           // what starts ffmpeg; NULL: a film is a PNG that moves
+    struct Shelf *kept;           // where a sheet of smoke lies for who asks for it again (paint/shelf.h); NULL: nowhere
     unsigned threads;
     Stop stop;
     /// Who makes a set of pictures (`set=`): `said` is all of the ask, `name` what the recipe calls it, or NULL. NULL: nobody does (sheet2d/set.h).

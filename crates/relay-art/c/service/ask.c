@@ -2,6 +2,7 @@
 #include "service/body.h"
 #include "comb/cost.h"
 #include "level/fall.h"
+#include "paint/shelf.h"
 #include "model/npz.h"
 #include <float.h>
 
@@ -107,6 +108,38 @@ static FallThing falls(Mem *m, const RRecipe *r, const BuiltOne *o) {
     }
     return (FallThing){jot_t(o->name), &b->mesh, mats, pieces.p, pieces.n, is && is->done && (is->done->collide.is == COLLIDE_MESH || is->done->collide.is == COLLIDE_NO)};
 }
+/// Whether a level holds, as it was found once: some seconds of its falling are seconds of ours. What was found goes by each model that is in it and by where each of
+/// them lies, so nothing of an older one is taken for this.
+static Json holding(Duty *a, const RPlaceds *placed, const BuiltOnes *ones, const FallThing *things, size_t n, double seconds) {
+    Mem *m = a->m;
+    Shelf *shelf = &a->tool->shelf;
+    ShelfKey key = shelf_key("holds", 5);
+    Bytes had = {0};
+    Json j;
+    JsonWrong w;
+    for (size_t i = 0; i < n; i++) {
+        key = shelf_key_with(&key, ones->p[i].name, strlen(ones->p[i].name) + 1);
+        key = shelf_key_with(&key, ones->p[i].built->key, sizeof ones->p[i].built->key);
+        for (size_t k = 0; k < ones->p[i].built->mats.n; k++) key = shelf_key_with(&key, ones->p[i].built->mats.p[k], strlen(ones->p[i].built->mats.p[k]) + 1);
+        key = shelf_key_with(&key, things[i].level ? "1" : "0", 1);
+    }
+    for (size_t i = 0; i < placed->n; i++) {
+        const RPlaced *p = &placed->p[i];
+        JsonOut o = json_out(m, false);
+        json_put(&o, &p->props);
+        key = shelf_key_with(&key, p->mesh.p, p->mesh.n);
+        key = shelf_key_with(&key, p->kind.p, p->kind.n);
+        key = shelf_key_with(&key, &p->at, sizeof p->at);
+        key = shelf_key_with(&key, &p->rot, sizeof p->rot);
+        key = shelf_key_with(&key, o.to.p, o.to.n);
+    }
+    key = shelf_key_with(&key, &seconds, sizeof seconds);
+    if (shelf->dir && shelf_get(m, shelf, "holds", &key, &had) && json_read(m, had.p, had.n, &j, &w)) return j;
+    const double begun = service_clock();
+    j = level_holds(m, *placed, things, n, seconds, a->tool->threads);
+    if (shelf->dir && (service_clock() - begun) * 1e3 >= shelf->worth) { JsonOut o = json_out(m, false); json_put(&o, &j); shelf_put(shelf, "holds", &key, &o.to); }
+    return j;
+}
 static Tree *physics(Duty *a, const char *rel, const Tree *q) {
     Mem *m = a->m;
     const char *n = duty_said(a, q, "physics");
@@ -132,7 +165,7 @@ static Tree *physics(Duty *a, const char *rel, const Tree *q) {
     double seconds = 3.;
     duty_number(q, "seconds", &seconds);
     for (size_t i = 0; i < made.ones.n; i++) PUSH(m, all, falls(m, made.r.recipe, &made.ones.p[i]));
-    const Json j = level_holds(m, level->placed, all.p, all.n, least(most(seconds, 0.1), 30.), threads);
+    const Json j = holding(a, &level->placed, &made.ones, all.p, all.n, least(most(seconds, 0.1), 30.));
     Tree *v = under(m, "physics", jot_of(m, &j));
     if (jot_yes(jot_get(q, "places"))) {
         Tree *l = jot_list(m);

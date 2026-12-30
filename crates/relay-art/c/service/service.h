@@ -42,6 +42,9 @@ struct ServiceJob {
     const char *why;                        // why it is to end though somebody waits
     int line;
     bool in;                                // it has its turn (service_room)
+    size_t need, had;                       // what it took at its most when it was asked before, 0 where nobody knows; what its process held when it began
+    long pid;                               // that process; 0: none yet, or this one
+    Text id;                                // what it was asked under, as it stood there; none where its text is NULL or empty
     Mem *m;
     ServiceJob *before, *after;
 };
@@ -51,6 +54,8 @@ const char *service_call_of(Mem *m, const Tree *req);                   // `buil
 void service_end(Service *s, ServiceJob *j);
 /// Whether anybody waits for what `j` is at: to be asked wherever much is done bit by bit. NULL: it is no call of anyone's.
 bool service_goes_on(Service *s, const ServiceJob *j);
+void service_known_as(Service *s, ServiceJob *j, Text id);
+void service_at_work(Service *s, ServiceJob *j, long pid);              // which process has it, from now on
 /// Waits until there is memory for one more whole call beside those at work. False: nobody waits for it any more.
 bool service_room(Service *s, ServiceJob *j);
 bool service_is_work(const Tree *req);      // and not only a question to the daemon
@@ -70,7 +75,7 @@ void service_because(Service *s, const char *why);
 /// The first thing of that end: no call goes on, the graphics card gets no more work, what it is at is waited for and it is let go of. How it was
 /// left. Whoever comes second waits for the first.
 const char *service_rest(Service *s);
-void service_over(Service *s, void (*tell)(void *of, int line, const Tree *answer), void *of);
+void service_over(Service *s, void (*tell)(void *of, int line, Text id, const Tree *answer), void *of);
 void service_leave_soon(Service *s);
 bool service_leaving(Service *s);
 void service_stale(Service *s, bool is);    // the program was replaced on the disk
