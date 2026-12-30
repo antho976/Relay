@@ -252,6 +252,15 @@ static void refused(void) {
         const char *why = weft_put(m, b.p, b.n, &w, 1, &out, &told);
         hold(why && strstr(why, SAYS[i]), F("refusal %d says: %s", i, why ? why : "nothing"));
     }
+    Bytes bare = {0}, clad = {0};
+    bytes_put(m, &bare, b.p, b.n);
+    for (size_t i = 0; i + 12 < bare.n; i++) if (!memcmp(bare.p + i, "\"material\":0", 12)) memcpy(bare.p + i, "\"no_matter\":", 12), bare.p[i + 11] = '0', bare.p[i + 10] = ':', bare.p[i + 9] = '"';
+    FineWish one = {0};
+    FineTold of = {0};
+    FineFile f;
+    PUSH(m, one.lays, lay_of("cordura"));
+    const char *no = weft_put(m, bare.p, bare.n, &one, 1, &clad, &of);
+    hold(!no && weft_open(m, clad.p, clad.n, &f) && !jot_none(jot_get(jot_get(AT(*weft_list(&f, "materials"), f.parts.p[0].mat).is, "extras"), "relay_grain")), F("what has no material wears the tile: %s", no ? no : "it does not"));
     Bytes odd = {0}, out = {0};
     bytes_put(m, &odd, b.p, b.n);
     for (size_t i = 0; i + 12 < odd.n; i++) if (!memcmp(odd.p + i, "\"material\":0", 12)) odd.p[i + 11] = '5';

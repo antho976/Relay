@@ -613,10 +613,28 @@ static bool seams(Putting *w) {
     jot_u64(jot_get(f->doc, "scene"), &which);
     Tree *scenes = weft_list(f, "scenes");
     if (which >= scenes->n) return scenes->n == 0 || weft_no(f, "its scene is not in it");
+    if (scenes->p[which].is->kind != JSON_OBJECT) return weft_no(f, "its scene is no scene");
     Tree *in = scenes->p[which].is, *roots = jot_there(in, "nodes");
     if (!roots || roots->kind != JSON_LIST) { roots = jot_list(m); jot_set(m, in, "nodes", roots); }
     jot_push(m, roots, whole_t(w, nodes->n - 1));
     return true;
+}
+/// What has no material gets one, all of it the same, for a tile is said in a material.
+static void clothed(Putting *w) {
+    FineFile *f = &w->f;
+    uint32_t made = UINT32_MAX;
+    for (size_t p = 0; p < f->parts.n; p++) {
+        FinePart *o = &f->parts.p[p];
+        if (o->mat != UINT32_MAX) continue;
+        if (made == UINT32_MAX) {
+            Tree *mats = weft_list(f, "materials"), *mat = jot_object(f->m);
+            jot_set(f->m, mat, "name", jot_words(f->m, jot_t("Bare")));
+            jot_push(f->m, mats, mat);
+            made = (uint32_t)(mats->n - 1);
+        }
+        o->mat = made;
+        jot_set(f->m, o->is, "material", whole_t(w, made));
+    }
 }
 const char *probe_bound(Mem *m, const Tree *doc, const Bytes *bin, Bytes *out);       // probe/pack.h
 const char *weft_put(Mem *m, const uint8_t *glb, size_t n, const FineWish *a, unsigned threads, Bytes *out, FineTold *told) {
@@ -635,6 +653,7 @@ const char *weft_put(Mem *m, const uint8_t *glb, size_t n, const FineWish *a, un
         ok = chosen(&w);
     }
     if (ok && a->lays.n) {
+        clothed(&w);
         cut(&w);
         share(w.lie.n, 1, threads, flats, &w);
         joined(&w);

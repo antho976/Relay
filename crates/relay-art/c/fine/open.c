@@ -170,6 +170,7 @@ bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *f) {
             if (o.is->kind != JSON_OBJECT) continue;
             // A material that is not there would be the first one made here.
             if (o.mat != UINT32_MAX && o.mat >= weft_many(there(f->doc, "materials"))) return weft_no(f, "%s has material %u, and the file has %zu", o.mesh_name, o.mat, weft_many(there(f->doc, "materials")));
+            if (o.mat != UINT32_MAX && nth(there(f->doc, "materials"), o.mat)->kind != JSON_OBJECT) return weft_no(f, "material %u is no material", o.mat);
             if (!part(f, &o, &in)) return false;
             if (o.tris.n) PUSH(m, f->parts, o);
         }
