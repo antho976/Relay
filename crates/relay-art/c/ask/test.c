@@ -599,6 +599,19 @@ static int looks(void) {
         if (!look_onto(&m, &ask, &was, NULL, &is, &no) || is.mat.metal != (float)steel || is.mat.rough != .3f) SAY("a rougher %s is metal by %.2f\n", steel ? "steel" : "hide", (double)is.mat.metal);
         if (!look_onto(&m, &less, &was, NULL, &is, &no) || is.mat.metal != 0.f || fabsf(is.mat.rough - .5f) > .01f) SAY("no metal any more, it is rough by %.2f\n", (double)is.mat.rough);
     }
+    // The same of one that is held in less room, as any large picture of a file is: it has no pixels lying there.
+    {
+        enum { WIDE = 512 };
+        Rgbas px = {0};
+        Picture tight = {0};
+        for (size_t i = 0; i < WIDE * WIDE; i++) PUSH(&m, px, ((Rgba){{0, i % 2 ? 127 : 129, 255, 255}}));
+        if (!picture_tight(&m, &(Picture){.wide = WIDE, .high = WIDE, .px = px.p}, 2, &tight) || tight.px) SAY("a large even picture is not held in less room\n");
+        const LookMat was = {.mat = {.name = "Plate", .metal = 1.f, .rough = 1.f, .orm_map = {.of = &tight}}};
+        LookMat is = {0};
+        const char *no = NULL;
+        if (!look_onto(&m, &(MatAsk){.metal = {true, 0.f}}, &was, NULL, &is, &no) || fabsf(is.mat.rough - .5f) > .01f) SAY("of a picture held in less room it is rough by %.2f\n", (double)is.mat.rough);
+        if (!look_onto(&m, &(MatAsk){.rough = {true, .3f}}, &was, NULL, &is, &no) || is.mat.metal != 1.f) SAY("of a picture held in less room it is metal by %.2f\n", (double)is.mat.metal);
+    }
     // Fire is orange in smoke as it is in a flame, unless another tone is said.
     char dir[] = "/tmp/art-looks-XXXXXX";
     const char *why;
