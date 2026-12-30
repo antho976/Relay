@@ -83,6 +83,7 @@ typedef struct {
     const float *side;
     const uint32_t *mat;
     ShotShow show;
+    bool cut;                                    // some of it has holes
     float lift;
 } Stage;
 static const V3 KEY = {{-0.46f, -0.62f, 0.64f}};
@@ -167,6 +168,7 @@ static Stage stage_of(Mem *m, const ShotOf *f, ShotShow show, unsigned threads) 
             w->holes_n = p.wide;
             SIZED(m, w->holes, p.px.n / 4);
             for (size_t k = 0; k < w->holes.n; k++) w->holes.p[k] = p.px.p[k * 4 + 3];
+            s.cut = true;
         }
     }
     size_t faces = faces_of(mesh);
@@ -195,6 +197,27 @@ static inline float part_of(float x) { float r = fmodf(x, 1.f); return r < 0.f ?
 static inline float to_fifth(float x) { float s = x * x; return x * (s * s); }
 
 enum { PAST = 32 };
+/// Whether a place of its picture is cut away.
+static bool cut_away(const Worn *worn, const ShotStuff *stuff, V2 uv) {
+    size_t w = worn->holes_n, y = place((double)(part_of(1.f - uv.c[1]) * (float)w)), x = place((double)(part_of(uv.c[0]) * (float)w));
+    if (y > w - 1) y = w - 1;
+    if (x > w - 1) x = w - 1;
+    return (double)AT(worn->holes, y * w + x) < (stuff ? stuff->cut : 0.5) * 255.;
+}
+/// Where a face lets the light through: a leaf card throws the shadow of its leaf.
+static bool lets_light(void *of, const Met *h) {
+    const Stage *s = of;
+    const size_t t = h->tri;
+    const size_t slot = s->mat ? s->mat[t] : 0;
+    const Worn *worn = slot < s->worn.n && s->worn.p[slot].is ? &s->worn.p[slot] : NULL;
+    const ShotStuff *stuff = s->show == SHOT_TEXTURED && slot < s->f->stuffs.n && s->f->stuffs.p[slot].is ? &s->f->stuffs.p[slot] : NULL;
+    if (!worn || !worn->holes_n) return false;
+    V2 uv = {{0.f, 0.f}};
+    if (s->uv) for (int k = 0; k < 2; k++) uv.c[k] = s->uv[t * 3].c[k] * (1.f - h->u - h->v) + s->uv[t * 3 + 1].c[k] * h->u + s->uv[t * 3 + 2].c[k] * h->v;
+    return cut_away(worn, stuff, uv);
+}
+/// Whether something lies between a place and the light, of which a ray has met a face already.
+static bool in_shade(const Stage *s, V3 from, V3 way) { return !s->cut || !wide_passes(&s->tree, 0, from, way, FLT_MAX, lets_light, (void *)(uintptr_t)s); }
 /// The light a ray brings back; false where it meets nothing. `px`: how many metres a pixel is there; `soft`: which part of the key's face its
 /// shadow is asked of; `past`: how many clear or cut away faces it has come through.
 static bool stage_seen(const Stage *s, V3 from, V3 way, float px, V3 soft, uint32_t past, V3 *out) {
@@ -216,12 +239,7 @@ static bool stage_seen(const Stage *s, V3 from, V3 way, float px, V3 soft, uint3
     V3 base = palette(seed_of(slot < s->f->mats.n ? s->f->mats.p[slot] : "")), lit = {{0.f, 0.f, 0.f}}, on = add(p, mul(way, s->lift));
     for (int k = 0; k < 3; k++) base.c[k] = (float)paint_light((double)base.c[k] * 0.8);
     float rough = 0.75f, metal = 0.f, ao = 1.f, sees = 1.f;
-    if (worn && worn->holes_n && past < PAST) {
-        size_t w = worn->holes_n, y = place((double)(part_of(1.f - uv.c[1]) * (float)w)), x = place((double)(part_of(uv.c[0]) * (float)w));
-        if (y > w - 1) y = w - 1;
-        if (x > w - 1) x = w - 1;
-        if ((double)AT(worn->holes, y * w + x) < (stuff ? stuff->cut : 0.5) * 255.) return stage_seen(s, on, way, px, soft, past + 1, out);
-    }
+    if (worn && worn->holes_n && past < PAST && cut_away(worn, stuff, uv)) return stage_seen(s, on, way, px, soft, past + 1, out);
     if (stuff && !worn) {
         base = v3((float)stuff->color.c[0], (float)stuff->color.c[1], (float)stuff->color.c[2]);
         rough = (float)most(stuff->rough, 0.05);
@@ -286,7 +304,8 @@ static bool stage_seen(const Stage *s, V3 from, V3 way, float px, V3 soft, uint3
         start = add(start, mul(w, -leastf(dot(sub(p, pt[k]), w), 0.f) * q[k]));
     }
     Hit any;
-    float shade = nl > 0.f && !wide_ray(&s->tree, add(start, mul(g, side * s->lift)), soft, FLT_MAX, &any) ? nl : 0.f;
+    start = add(start, mul(g, side * s->lift));
+    float shade = nl > 0.f && !(wide_ray(&s->tree, start, soft, FLT_MAX, &any) && in_shade(s, start, soft)) ? nl : 0.f;
     // The key's own glint (GGX).
     V3 half = unit(add(sun, eye));
     float nh = mostf(dot(n, half), 0.f), rr = rough * rough, a2 = mostf(rr * rr, 2e-4f), under = (nh * nh) * (a2 - 1.f) + 1.f, d = a2 / (PI * (under * under)), lit_ = mostf(nl, 0.f);

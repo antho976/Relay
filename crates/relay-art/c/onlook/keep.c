@@ -1,5 +1,6 @@
 // The last files looked at, unpacked: a look at one that has not changed reads nothing, and of one that has only the pictures that are new.
 #include "onlook/in.h"
+#include "model/npz.h"
 #include "other/blake3/blake3.h"
 #include "probe/probe.h"
 #include "view/folder.h"
@@ -206,8 +207,9 @@ OnlookModel *onlook_model(Onlook *o, const char *root, const char *path) {
     uint8_t key[32];
     const bool fbx = ends(path, ".fbx");
     const unsigned threads = o->with->threads;
-    if (!fbx && !ends(path, ".glb")) { o->why = SAY("%s: look takes a .glb or an .fbx; a recipe's assets: art_view", path); return NULL; }
+    if (!fbx && !ends(path, ".glb") && !ends(path, ".npz")) { o->why = SAY("%s: look takes a .glb, an .fbx or numpy's .npz; a recipe's assets: art_view", path); return NULL; }
     if (!folder_read(m, root, path, &b, &o->why)) return NULL;
+    if ((o->why = import_over(m, &b))) { o->why = SAY("%s: %s", path, o->why); return NULL; }
     key_of(b.p, b.n, key);
     onlook_lap(o, "read");
     OnlookModel *to = &k->of[0], *last = NULL;

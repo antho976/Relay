@@ -17,3 +17,5 @@ uint16_t import_half(float x);
 Bytes import_npz_of(Mem *m, const ImportArray *of, size_t n);
 /// `colored`: whether it has colours. They are a screen's, not the light a .glb's are.
 Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb);
+/// A model's file as it was read, for looking at: numpy's becomes the .glb it would have been, with normals (an edge of 50 degrees stays one) and the light's colours, any other stays. Why not begins with "it" or "its".
+Why import_over(Mem *mem, Bytes *file);

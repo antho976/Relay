@@ -30,8 +30,7 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 NearAsk call_near(Star *s);                                  // call/figure.h
 Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
 const char *retopo_glb_obj(Mem *m, const void *glb, size_t n, const char *name, Bytes *out, size_t *fours, size_t *threes);   // retopo/quads.c
-bool import_is_npz(const void *file, size_t n);               // model/npz.h
-const char *import_npz(Mem *m, const void *file, size_t n, bool *colored, Bytes *glb);
+const char *import_over(Mem *m, Bytes *file);                 // model/npz.h
 bool is_alpha(uint32_t c);
 bool is_numeric(uint32_t c);                                 // star/text.c
 
@@ -71,7 +70,7 @@ static uint64_t count(const FigureCall *k, const char *key, uint64_t or_, uint64
 
 // ---- where it comes from
 static bool is_file(const char *p) {
-    return probe_file(p) || jot_ends(jot_t(p), ".npz");
+    return probe_file(p);
 }
 /// `Path::file_stem`.
 static const char *stem(Mem *m, const char *path) {
@@ -92,8 +91,7 @@ bool service_figure(FigureCall *k, const char *rel, const char *name, const FigW
     Bytes b;
     const char *p = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
     if (!p) return false;
-    bool colored;
-    if ((why = service_read(k->own, p, false, &b)) || (import_is_npz(b.p, b.n) && (why = import_npz(k->own, b.p, b.n, &colored, &b))) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, service_near(k->own, p, rel, why));
+    if ((why = service_read(k->own, p, false, &b)) || (why = import_over(k->own, &b)) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, service_near(k->own, p, rel, why));
     k->bought = !judge_ours(b.p, b.n);
     return true;
 }

@@ -125,6 +125,7 @@ typedef struct {
     const uint32_t *mat;
     ShotShow show;
     const Curves *curves;
+    bool cut;                                    // some of it has holes
     float lift, reach;                           // no ray from it to the light goes farther than `reach`
     V3 sun;
     Soft key[3], behind;                         // `behind`: behind the eye, whose way each ray gives
@@ -258,6 +259,7 @@ static void stage_of(Mem *m, const ShotOf *f, ShotShow show, float px, unsigned 
         const ShotStuff *stuff = show == SHOT_TEXTURED && i < f->stuffs.n && f->stuffs.p[i].is ? &f->stuffs.p[i] : NULL;
         const Worn *worn = which.p[i] != UINT32_MAX ? &AT(s->worn, which.p[i]) : NULL;
         s->mats.p[i] = (Wearer){worn, stuff, base_of(f->mats.p[i]), (worn && worn->holes_n) || (stuff && (stuff->sheer > 0. || (float)stuff->glass > 0.f))};
+        s->cut |= worn && worn->holes_n;
     }
     Box3 box = {0};
     if (!mesh_box(mesh, &box)) box = (Box3){0};
@@ -278,6 +280,27 @@ enum { PAST = 32, TOGETHER = 16 };
 /// Where a ray met it, up to what the light's shadow is asked of: `start`, from where; `nl`: how much it faces the light.
 typedef struct { const Wearer *is; V3 p, on, base, lit, eye, n, start; float rough, metal, ao, nv, nl, clear; } Struck;
 static inline const Wearer *wearer_of(const Stage *s, size_t t) { const size_t slot = s->mat ? s->mat[t] : 0; return slot < s->mats.n ? &s->mats.p[slot] : &s->none; }
+/// Whether a place of its picture is cut away.
+static bool cut_away(const Worn *worn, const ShotStuff *stuff, V2 uv) {
+    size_t w = worn->holes_n, y = place((double)(part_of(1.f - uv.c[1]) * (float)w)), x = place((double)(part_of(uv.c[0]) * (float)w));
+    if (y > w - 1) y = w - 1;
+    if (x > w - 1) x = w - 1;
+    return (double)AT(worn->holes, y * w + x) < (stuff ? stuff->cut : 0.5) * 255.;
+}
+/// Where a face lets the light through: a leaf card throws the shadow of its leaf.
+static bool lets_light(void *of, const Met *h) {
+    const Stage *s = of;
+    const size_t t = h->tri;
+    const Wearer *is = wearer_of(s, t);
+    const Worn *worn = is->worn;
+    const ShotStuff *stuff = is->stuff;
+    if (!worn || !worn->holes_n) return false;
+    V2 uv = {{0.f, 0.f}};
+    if (s->uv) for (int k = 0; k < 2; k++) uv.c[k] = s->uv[t * 3].c[k] * (1.f - h->u - h->v) + s->uv[t * 3 + 1].c[k] * h->u + s->uv[t * 3 + 2].c[k] * h->v;
+    return cut_away(worn, stuff, uv);
+}
+/// Whether something lies between a place and the light, of which a ray has met a face already.
+static bool in_shade(const Stage *s, V3 from, V3 way) { return !s->cut || !wide_passes(&s->tree, 0, from, way, FLT_MAX, lets_light, (void *)(uintptr_t)s); }
 /// `px`: how many metres a pixel is there; `through`: it may have holes. False: there is one.
 static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, bool through, Struck *o) {
     const Mesh *m = s->f->mesh;
@@ -296,12 +319,7 @@ static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, boo
     V3 base = is->base, lit = {{0.f, 0.f, 0.f}};
     o->on = add(p, mul(way, s->lift));
     float rough = 0.75f, metal = 0.f, ao = 1.f, clear = 1.f;
-    if (worn && worn->holes_n && through) {
-        size_t w = worn->holes_n, y = place((double)(part_of(1.f - uv.c[1]) * (float)w)), x = place((double)(part_of(uv.c[0]) * (float)w));
-        if (y > w - 1) y = w - 1;
-        if (x > w - 1) x = w - 1;
-        if ((double)AT(worn->holes, y * w + x) < (stuff ? stuff->cut : 0.5) * 255.) return false;
-    }
+    if (worn && worn->holes_n && through && cut_away(worn, stuff, uv)) return false;
     if (stuff && !worn) {
         base = v3((float)stuff->color.c[0], (float)stuff->color.c[1], (float)stuff->color.c[2]);
         rough = (float)most(stuff->rough, 0.05);
@@ -405,7 +423,7 @@ static bool light_past(const Stage *s, Hit h, V3 from, V3 way, float px, V3 soft
     }
     Hit any;
     V3 spec;
-    const float shade = o.nl > 0.f && !wide_ray(&s->tree, o.start, soft, FLT_MAX, &any) ? o.nl : 0.f;
+    const float shade = o.nl > 0.f && !(wide_ray(&s->tree, o.start, soft, FLT_MAX, &any) && in_shade(s, o.start, soft)) ? o.nl : 0.f;
     const V3 own = light_of(s, &o, shade, &spec);
     // Cloth hides more from the side; glass hides its rim, and tints what is behind it.
     const ShotStuff *stuff = o.is->stuff;
@@ -554,7 +572,7 @@ static void rows(void *of, size_t from, size_t to) {
         // Where something is in the way no light is left.
         float shade[TOGETHER];
         for (uint32_t i = 0; i < pixels * 4; i++) shade[i] = 0.f;
-        for (size_t k = 0; k < darks; k++) if (!(dark[k].t < FLT_MAX)) SPOT(shade, whose[k]) = SPOT(spot, whose[k]).nl;
+        for (size_t k = 0; k < darks; k++) if (!(dark[k].t < FLT_MAX && in_shade(s, dark_at[k], dark_way[k]))) SPOT(shade, whose[k]) = SPOT(spot, whose[k]).nl;
         V3 spec;
         for (uint32_t i = 0; i < pixels * 4; i++) if (is[i] && spot[i].is) light[i] = light_of(s, &spot[i], shade[i], &spec);
         for (uint32_t i = 0; i < pixels; i++) pixel(s->curves, light + i * 4, is + i * 4, w->rgba + ((w->cy * w->cell + y) * w->side + w->cx * w->cell + left + i) * 4);

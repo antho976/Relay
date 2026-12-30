@@ -3,7 +3,7 @@
 Beside a revision (its topics as they stood there) each job shows both and how much less it is now; -v names each topic's share, --deep counts every deeper page too.
 The jobs' topics are those makers opened: 17 of them after photographs (rounds 4 to 6, their calls counted), fifteen newcomers of c/cloud/23 to 25
 for the rest. `clay+` is a topic with its deeper page (`clay more`): counted where the job needs it. By the command line an agent reads `usage` too; by MCP the list of tools instead, in every
-session, whatever the job. LIMIT holds the sum: a change that makes it longer than that ends 1 (names.sh runs it): cut something, or raise it and say why."""
+session, whatever the job. LIMIT holds the sum, WHOLE all topics: a change that makes it longer than that ends 1 (names.sh runs it): cut something, or raise it and say why."""
 import os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 JOBS = {
@@ -15,12 +15,12 @@ JOBS = {
     "a weapon": "start core weapons forge textures render",
     "a dressed person who moves": "start core person figures cloth hair textures clips acting render",
     "an animal with fur": "start core beasts hair textures clips acting render",
-    "a building": "start core buildings generators solids covers textures render",
+    "a building": "start core rooms generators solids covers textures render",
     "a plant or tree": "start core generators textures materials covers render",
     "a place": "start core places generators covers sky water render",
     "a move for a body": "start core clips acting moves",
 }
-LIMIT = 84600                                                       # tokens, all jobs together: just over what they read on 30 Dec; all topics stood at 60000 then
+LIMIT, WHOLE = 83300, 50000                                         # tokens, all jobs together, and all topics: just over what they read at the end of 30 Dec
 def text(name, rev):
     if not rev: return open(os.path.join(HERE, name), encoding="utf-8").read()
     r = subprocess.run(["git", "show", f"{rev}:./{name}"], cwd=HERE, capture_output=True, text=True)
@@ -50,5 +50,7 @@ def main():
     line("+ command line: usage", "usage.txt"); line("+ or MCP: the tools", "tools.json")
     files = [f for f in sorted(os.listdir(HERE)) if f.endswith(".txt") and f not in ("topics.txt", "usage.txt", "ways.txt")]
     print(f"{'all topics':30}" + (f"{say(sum(len(text(f, rev)) for f in files)):>9}" if rev else "") + f"{say(sum(len(text(f, None)) for f in files)):>9}")
+    whole = sum(len(text(f, None)) for f in files) // 4
+    if whole > WHOLE: print(f"cost.py: all topics are {whole} tokens, the limit is {WHOLE}: pay for what is new by shortening what is told of ready-made things"); return 1
     if not deep and total[1] / 4 > LIMIT: print(f"cost.py: the jobs read {total[1] // 4} tokens, the limit is {LIMIT}: cut something, or move it to a deeper page"); return 1
 if __name__ == "__main__": sys.exit(main())

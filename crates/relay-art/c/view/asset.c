@@ -83,13 +83,14 @@ Doc *view_base64(Mem *m, const Bytes *b) {
 }
 /// Written, and what is said of it: up to the panes, which come after `tris` where there are any.
 static Doc *told(Mem *m, const char *root, const char *name, const char *kind, const char *mark, const Bytes *png, uint32_t wide, uint32_t high, const uint64_t *tris, Doc *panes, bool *is) {
-    const char *rel = say(m, ".relay-art/views/", name, ".", say(m, kind, mark ? mark : "", ".png", "")), *why;
+    const char *rel = say(m, ".relay-art/views/", name, ".", say(m, kind, mark ? mark : "", ".png", "")), *before, *why;
     Doc *v = stuff_doc_object(m);
-    *is = folder_write(m, root, rel, png->p, png->n, &why);
+    *is = folder_picture(m, root, rel, png->p, png->n, &before, &why);
     if (!*is) return folder_fail(m, why);
     if (mark && *mark) folder_few(m, root, ".relay-art/views", say(m, name, ".", kind, ""));
     stuff_doc_set(m, v, "asset", stuff_doc_text(m, name));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, rel));
+    if (before) stuff_doc_set(m, v, "before", stuff_doc_text(m, before));
     stuff_doc_set(m, v, "width", stuff_doc_whole(m, wide));
     stuff_doc_set(m, v, "height", stuff_doc_whole(m, high));
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, view_tokens(wide, high)));

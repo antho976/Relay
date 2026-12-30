@@ -2305,7 +2305,10 @@ static void meant(unsigned threads) {
         {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"from\":\"front\"", "0.48 high", "\"at\""}, {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"time\":0.5", "Nod, 0.5 s\",\"metres\":\"0.1 wide, 0.331 deep", NULL},
         {NULL, "\"op\":\"view\",\"path\":\"arm/SK_Arm.glb\",\"size\":64,\"clip\":\"Nod\",\"time\":0.5,\"near\":\"arm\"", "0.331 deep", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"clip\":\"Nodd\"", "did you mean \\\"Nod\\\"", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"clip\":\"Nod\",\"overlay\":\"faults\"", "leave out clip and time", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"overlay\":\"wire\"", "\"ok\":true", NULL},
-        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"near\":\"[0,.1,.2,.05]\"", "across=0.2 says", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"near\":\"[0,.1,.2,.05]\"", "0.05 m across", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"near\":[0,0.1,0.2,30,10,0.05]", "0.05 m across", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"near\":\"[0,.1,.2,.05,1]\"", "across=0.2 says", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"near\":[0,0.1,0.2,-1]", "across=0.2 says", NULL},
         {NULL, "\"op\":\"render\",\"path\":\"arm/SK_Arm.glb\",\"clip\":\"Nod\",\"time\":0.5,\"size\":32,\"samples\":1", "\"ok\":true", NULL}, {NULL, "\"op\":\"render\",\"path\":\"m.star\",\"clip\":\"Nod\",\"size\":32", "of={", NULL}};
     meant_all(OF, sizeof OF / sizeof *OF, threads);
 }

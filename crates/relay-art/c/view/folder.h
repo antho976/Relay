@@ -10,6 +10,8 @@ bool folder_inside(Mem *m, const char *root, const char *rel, const char **real,
 bool folder_read(Mem *m, const char *root, const char *rel, Bytes *out, const char **why);
 /// The folders it lies in are made too; an old file is whole until the new one is. `why` says which file.
 bool folder_write(Mem *m, const char *root, const char *rel, const void *bytes, size_t n, const char **why);
+/// folder_write of a picture `<..>.png` a call draws anew under the same name: one that lay there and was another goes to `<..>.before.png`, whose path is then `before` (else NULL).
+bool folder_picture(Mem *m, const char *root, const char *rel, const void *bytes, size_t n, const char **before, const char **why);
 /// A file of JSON the tool keeps for the next call. One that is not there is no fault (`is` false); one that is there and cannot be read, or is no list
 /// or object as `list` says, is: `why` says so, and whoever asks writes nothing over it, for somebody's work is in it.
 bool folder_json(Mem *m, const char *root, const char *rel, bool list, Json *out, bool *is, const char **why);

@@ -1,6 +1,7 @@
 // `show`: what an agent puts before the person, in the Viewport tab of Relay's window. The tab reads `.relay-art/viewport/state.json` in the
 // chat's folder and draws the .glb files beside it, each named by what it was made of. src/show.rs, whose head says the rest.
 #include "service/body.h"
+#include "model/npz.h"
 #include "paint/shot.h"
 #include "service/facts.h"
 #include "service/packed.h"
@@ -334,7 +335,7 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
         if (from->of.n) return WRONG(a, "%s is one file: leave out of=%s, or show the recipe it came from", rel, jot_quoted(m, jot_t(from->of.p[0])));
         const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong);
         if (!p) return false;
-        if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
+        if ((why = service_read(m, p, false, &b)) || (why = import_over(m, &b))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
         bytes_put(m, &told, b.p, b.n);
         if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) {
             FigureCall *k = duty_figures(a);

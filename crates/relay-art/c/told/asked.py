@@ -236,6 +236,7 @@ def main():
         how = named(w, n); where = "\n".join(entries(x, n, how) + "\n" + (every[t] if how.search(x) else "") + (x if n in ABOUT.get(t, "").split() else "") for t, x in text.items() if n in x)
         where += "\n" + "\n".join(shared(t, x, w, n) for t, x in text.items())
         if (w, n) in AS: where += "\n" + "\n".join(entries(x, AS[w, n][1], named(*AS[w, n])) for x in text.values())
+        if n in FROZEN.get(w, "").split(): continue
         for o in c["takes"][shown.get((w, n), 0):]:
             if not said(o, where): untold.setdefault((w, n), []).append(o)
     for who, names in keys.items():
@@ -275,7 +276,7 @@ def main():
     print(f"asked: {len(all_)} calls, {sum(len(c['takes']) for c in all_.values())} options, {len(left)} of them left out on purpose or not looked at yet") if not bad else None
     return bool(bad)
 # A topic that is all about a call or two: what stands anywhere in it is told of them.
-ABOUT = {"materials": "material", "sky": "sky", "covers": "cover", "hair": "hair groom", "guns": "gun"}
+ABOUT = {"materials": "material", "sky": "sky", "covers": "cover", "hair": "hair groom"}
 # (topic, words of a line in it, the calls that line and what is set in under it is for). A line that goes is named.
 EVERY = [
     ("acting", "ACTS  All take", "idle look strike block dodge jump hurt fall gesture stance"),
@@ -284,8 +285,6 @@ EVERY = [
     ("clay", "these take join=", "ball limb flap meld"), ("clay", "both=True (its", "ball limb flap"), ("sculpt", "On clay too", "limb draw strokes tufts"), ("adopt", "skin=True", "adopt"),
     ("forms", "bulk muscle age", "solid.form"), ("forms", "step from brow", "solid.form"), ("forms", "masc muscle", "solid.form"), ("forms", "Birds: ", "solid.form"), ("forms", "fish shark: ", "solid.form"),
     ("figures", "the other side too", "maw eye horn crust"),
-    ("armour", 'on="Helm"', "panel cord"),
-    ("weapons", "All take kind=", "axe mace hammer spear halberd dagger bow arrow crossbow staff shield"), ("weapons", "On a haft", "axe mace hammer spear halberd"),
     ("forge", "high= times", "ornament wing medallion tassel blade"), ("forge", "head= of", "hinge hasp handle keyhole"), ("forge", "font= sans", "dial clock knob switch nameplate"),
     ("physics", "Mass comes", "add drop pile physics.scatter settle chain necklace"), ("physics", "  All take seed=", "drop pile physics.scatter settle"),
     ("physics", "holds_at=", "chain necklace"),
@@ -296,6 +295,20 @@ AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid"
     ("a_clip", "run"): ("a_clip", "walk")}
 # Words before = that are no option of a call.
 WORDS = set("x y z slides turns stones v f c tri weights".split())        # v, f, c, tri: what np.savez writes
+# Ready-made things, frozen on 30 Dec 2026 (relay-art is a workbench): their pages show how each begins, and a wrong kind or option is answered by the program with
+# every one there is. Only that nothing false is told of them is held here.
+FROZEN = {"a_clip": "bird insect robot serpent swim",
+    "a_set": "at",
+    "cave": "dungeon mine natural",
+    "f": "armor bird cord fish gun helmet insect panel plate ring robot row serpent wear",
+    "folk": "crowd kind piece",
+    "forge": "arrow axe bow crossbow dagger fitting flask gun halberd hammer insect mace moving paint pouch quiver rails robot scabbard shield spear staff sword",
+    "k": "build put spread",
+    "p": "town",
+    "room": "bed build ceiling chair corner cupboard desk door floor goods kitchen lamp rug shelf sofa stock table things wall whole window",
+    "solid": "label openwork",
+    "tex": "body engrave inlay ornament print printed suit",
+    "world": "aqueduct castle fish house paving pieces pier portal roads ruin shoal rock sign tree goods temple tower window"}
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
 solid.settled: fabric rough thick finer floor gap friction gravity points time scale up only at rot  # the words of `relay-art settle`, told above it; the last three as every file
@@ -304,7 +317,6 @@ physics.pile: breaks  # physics.drop alone takes it: the others let down gently
 physics.scatter: breaks
 physics.settle: breaks
 a_clip.attack: kind at hand far high seconds hold power stance style seed start  # another word for strike
-room.*: style kind  # room.<thing>(style, kind, ..), said once for all
 material: emit  # another word for glow
 world.water: width at low pool seed  # over steps, which world.falls(on=steps) says; a land's has none of them
 solid.*: m  # at and rot in one, xf(..): core.txt says it of a.loft
@@ -324,7 +336,6 @@ an_rng.choice: items
 a_sim.ground: breaks start  # refused: it does not move
 cloth.tabard: from  # another word for top
 f.add: shape uvscale wear_all  # the first, always in its place; the rest as every shape, core.txt
-forge.paint: gun  # what is painted, the first
 f.cap: rot  # taken and not read: a bar has its two ends
 an_xf.then_after: inner  # shapes and kits have at, rot and .move()
 a.sheet: back  # refused by every sheet: the call looks at it for none

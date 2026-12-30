@@ -168,7 +168,47 @@ static const Array *called(const Arrays *l, const char *const *names, size_t n) 
     return NULL;
 }
 static uint8_t eighth(double x) { return x >= 1. ? 255 : x > 0. ? (uint8_t)(x * 255. + .5) : 0; }
-Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) {
+/// A light's share of a screen's.
+static double light_of(double x) { return x <= .04045 ? x / 12.92 : pow((x + .055) / 1.055, 2.4); }
+/// The normals an .npz cannot hold, as the door's own are: of the faces round a point those within 50 degrees of the corner's own. `is`: the point each new one is; `corners` count the new ones after.
+static void split(Mem *m, const uint8_t *at, size_t points, uint32_t *corners, size_t n, Ids *is, Floats *ways) {
+    Ids from = {0}, of = {0};
+    Floats flat = {0};
+    SIZED(m, from, points + 2);
+    SIZED(m, of, n);
+    SIZED(m, flat, n);
+    FILL(from, 0);
+    for (size_t c = 0; c < n; c++) AT(from, corners[c] + 2)++;
+    for (size_t i = 2; i < from.n; i++) from.p[i] += from.p[i - 1];
+    for (size_t c = 0; c < n; c++) of.p[AT(from, corners[c] + 1)++] = (uint32_t)c;
+    for (size_t t = 0; t < n; t += 3) {
+        float p[3][3], a[3], b[3];
+        for (size_t k = 0; k < 3; k++) memcpy(p[k], at + corners[t + k] * (size_t)12, 12);
+        for (int k = 0; k < 3; k++) { a[k] = p[1][k] - p[0][k]; b[k] = p[2][k] - p[0][k]; }
+        for (size_t k = 0; k < 3; k++) flat.p[t + k] = a[(k + 1) % 3] * b[(k + 2) % 3] - a[(k + 2) % 3] * b[(k + 1) % 3];
+    }
+    for (size_t i = 0; i < points; i++) {
+        const size_t first = is->n, a = from.p[i], b = from.p[i + 1];
+        for (size_t c = a; c < b; c++) {
+            if (c > a && b - a > 256) { corners[of.p[c]] = (uint32_t)first; continue; }
+            const float *own = SPAN(flat, of.p[c] / 3 * 3, 3), l = sqrtf(own[0] * own[0] + own[1] * own[1] + own[2] * own[2]);
+            float sum[3] = {0.f, 0.f, 0.f};
+            // Round a point where thousands meet, one way for all.
+            for (size_t e = a; e < b; e++) {
+                const float *x = SPAN(flat, of.p[e] / 3 * 3, 3), q = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+                if (b - a > 256 || own[0] * x[0] + own[1] * x[1] + own[2] * x[2] >= .6427876f * l * q) for (int k = 0; k < 3; k++) sum[k] += x[k];
+            }
+            const float s = sqrtf(sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]);
+            for (int k = 0; k < 3; k++) sum[k] = s > 0.f && isfinite(s) ? sum[k] / s : k == 1 ? 1.f : 0.f;
+            size_t to = first;
+            while (to < is->n && !(fabsf(ways->p[to * 3] - sum[0]) < 1e-4f && fabsf(ways->p[to * 3 + 1] - sum[1]) < 1e-4f && fabsf(ways->p[to * 3 + 2] - sum[2]) < 1e-4f)) to++;
+            if (to == is->n) { PUSH(m, *is, (uint32_t)i); for (int k = 0; k < 3; k++) PUSH(m, *ways, sum[k]); }
+            corners[of.p[c]] = (uint32_t)to;
+        }
+    }
+}
+/// `seen`: for looking at, with normals and the light's colours; else its points as they are, and a screen's.
+static Why npz_glb(Mem *mem, const void *file, size_t n, bool seen, bool *colored, Bytes *glb) {
     static const char *const POINTS[] = {"v", "verts", "vertices", "points", "positions", "p"}, *const FACES[] = {"f", "faces", "tris", "triangles", "t"}, *const COLORS[] = {"c", "colors", "colours", "color", "rgb", "vc"};
     static const char ASKED[] = "np.savez(path, v=points, f=triangles, c=colors): v (n, 3) floats in metres, Z up; f (m, 3) whole numbers from 0; c, if any, (n, 3) by point, 0..1 or uint8, as a screen has them";
     Mem own;
@@ -217,7 +257,7 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
         double by = c->kind == 'f' ? 1. : 1. / 255.;
         for (size_t i = 0; i < c->rows && c->kind == 'f'; i++) for (size_t k = 0; k < 3; k++) if (real_at(c, i, k) > 1.5) by = 1. / 255.;
         to = bytes_more(&own, &data, c->rows * 4);
-        for (size_t i = 0; i < c->rows; i++) { for (size_t k = 0; k < 3; k++) to[i * 4 + k] = eighth(real_at(c, i, k) * by); to[i * 4 + 3] = 255; }
+        for (size_t i = 0; i < c->rows; i++) { for (size_t k = 0; k < 3; k++) { const double x = real_at(c, i, k) * by; to[i * 4 + k] = eighth(seen ? light_of(x) : x); } to[i * 4 + 3] = 255; }
     }
     const size_t faces_at = data.n;
     to = bytes_more(&own, &data, corners * 4);
@@ -234,12 +274,30 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
         for (size_t t = 0; t < cut; t++) memcpy(to + (i * cut + t) * 12, (uint32_t[3]){q[0], q[t + 1], q[t + 2]}, 12);
     }
     if (bad) { mem_close(&own); return bad; }
+    size_t points = v->rows, faces_from = faces_at, colors_from = colors_at, ways_from = 0;
+    if (seen) {
+        Ids is = {0}, turn = {0};
+        Floats ways = {0};
+        Bytes more = {0};
+        SIZED(&own, turn, corners);
+        copy(turn.p, data.p + faces_at, corners * 4);
+        split(&own, data.p, v->rows, turn.p, corners, &is, &ways);
+        for (size_t i = 0; i < is.n; i++) bytes_put(&own, &more, data.p + is.p[i] * (size_t)12, 12);
+        colors_from = more.n;
+        for (size_t i = 0; i < is.n && c; i++) bytes_put(&own, &more, data.p + colors_at + is.p[i] * (size_t)4, 4);
+        faces_from = more.n;
+        bytes_put(&own, &more, turn.p, corners * 4);
+        ways_from = more.n;
+        bytes_put(&own, &more, ways.p, ways.n * 4);
+        points = is.n;
+        data = more;
+    }
     JsonOut j = json_out(&own, false);
 #define KEY(k) json_key(&j, k)
 #define WHOLE(k, x) do { KEY(k); json_whole(&j, x); } while (0)
 #define SAID(k, x) do { KEY(k); json_say(&j, x); } while (0)
 #define EACH(k, a) do { KEY(k); json_open(&j, '['); for (int i_ = 0; i_ < 3; i_++) json_real(&j, (a)[i_]); json_close(&j, ']'); } while (0)
-    const size_t starts[3] = {0, faces_at, colors_at}, ends[3] = {colors_at, data.n, faces_at}, sets = c ? 3 : 2;
+    const size_t starts[4] = {0, faces_from, seen ? ways_from : colors_from, colors_from}, ends[4] = {colors_from, seen ? ways_from : data.n, seen ? data.n : faces_from, faces_from}, sets = 2 + (c != NULL) + seen;
     json_open(&j, '{');
     KEY("asset"); json_open(&j, '{'); SAID("version", "2.0"); json_close(&j, '}');
     WHOLE("scene", 0);
@@ -247,12 +305,13 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
     KEY("nodes"); json_open(&j, '['); json_open(&j, '{'); WHOLE("mesh", 0); json_close(&j, '}'); json_close(&j, ']');
     KEY("materials"); json_open(&j, '['); json_open(&j, '{'); SAID("name", "Sculpt"); KEY("pbrMetallicRoughness"); json_open(&j, '{'); WHOLE("metallicFactor", 0); KEY("roughnessFactor"); json_real(&j, .7); json_close(&j, '}'); json_close(&j, '}'); json_close(&j, ']');
     KEY("meshes"); json_open(&j, '['); json_open(&j, '{'); SAID("name", "Sculpt"); KEY("primitives"); json_open(&j, '['); json_open(&j, '{');
-    KEY("attributes"); json_open(&j, '{'); WHOLE("POSITION", 0); if (c) WHOLE("COLOR_0", 2); json_close(&j, '}');
+    KEY("attributes"); json_open(&j, '{'); WHOLE("POSITION", 0); if (seen) WHOLE("NORMAL", 2); if (c) WHOLE("COLOR_0", seen ? 3 : 2); json_close(&j, '}');
     WHOLE("indices", 1); WHOLE("material", 0); json_close(&j, '}'); json_close(&j, ']'); json_close(&j, '}'); json_close(&j, ']');
     KEY("accessors"); json_open(&j, '[');
-    json_open(&j, '{'); WHOLE("bufferView", 0); WHOLE("componentType", 5126); WHOLE("count", v->rows); SAID("type", "VEC3"); EACH("min", lo); EACH("max", hi); json_close(&j, '}');
+    json_open(&j, '{'); WHOLE("bufferView", 0); WHOLE("componentType", 5126); WHOLE("count", points); SAID("type", "VEC3"); EACH("min", lo); EACH("max", hi); json_close(&j, '}');
     json_open(&j, '{'); WHOLE("bufferView", 1); WHOLE("componentType", 5125); WHOLE("count", corners); SAID("type", "SCALAR"); json_close(&j, '}');
-    if (c) { json_open(&j, '{'); WHOLE("bufferView", 2); WHOLE("componentType", 5121); KEY("normalized"); json_word(&j, "true"); WHOLE("count", v->rows); SAID("type", "VEC4"); json_close(&j, '}'); }
+    if (seen) { json_open(&j, '{'); WHOLE("bufferView", 2); WHOLE("componentType", 5126); WHOLE("count", points); SAID("type", "VEC3"); json_close(&j, '}'); }
+    if (c) { json_open(&j, '{'); WHOLE("bufferView", seen ? 3 : 2); WHOLE("componentType", 5121); KEY("normalized"); json_word(&j, "true"); WHOLE("count", points); SAID("type", "VEC4"); json_close(&j, '}'); }
     json_close(&j, ']');
     KEY("bufferViews"); json_open(&j, '[');
     for (size_t i = 0; i < sets; i++) { json_open(&j, '{'); WHOLE("buffer", 0); WHOLE("byteOffset", starts[i]); WHOLE("byteLength", ends[i] - starts[i]); json_close(&j, '}'); }
@@ -274,4 +333,11 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
     if (colored) *colored = c != NULL;
     mem_close(&own);
     return NULL;
+}
+Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) { return npz_glb(mem, file, n, false, colored, glb); }
+Why import_over(Mem *mem, Bytes *file) {
+    Bytes glb = {0};
+    const Why why = import_is_npz(file->p, file->n) ? npz_glb(mem, file->p, file->n, true, NULL, &glb) : NULL;
+    if (glb.n && !why) *file = glb;
+    return why;
 }

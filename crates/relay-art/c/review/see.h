@@ -16,8 +16,9 @@ void see_ray(const SeeCam *c, float x, float y, V3 *o, V3 *d);
 float see_far(const SeeCam *c, V3 p);                           // how far off a point is, along where the camera looks
 float see_pixel(const SeeCam *c, size_t w, float z);            // metres a pixel is wide at a distance
 
-/// `only` leaves the other triangles out; `lets` is asked for each place of a triangle whether it is there. Either may be NULL.
-typedef struct { const void *of; bool (*only)(const void *of, uint32_t t); bool (*lets)(const void *of, uint32_t t, V3 share, size_t x, size_t y); } SeeAsk;
+/// `only` leaves the other triangles out; `lets` is asked for each place of a triangle whether it is there, of those alone that `holed`
+/// names. Any may be NULL.
+typedef struct { const void *of; bool (*only)(const void *of, uint32_t t); bool (*lets)(const void *of, uint32_t t, V3 share, size_t x, size_t y); bool (*holed)(const void *of, uint32_t t); } SeeAsk;
 SeeSeen see_seen(Mem *m, const Mesh *s, const SeeCam *cam, const size_t size[2], const SeeAsk *ask, unsigned threads);
 /// A camera on a whole body from a side: `turn` 0 is its front, 90 its left, 180 its back.
 SeeCam see_eye(Mem *m, const Mesh *s, float turn, float tilt, const size_t size[2], float fill);

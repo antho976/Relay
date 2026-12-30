@@ -6,9 +6,9 @@ Read the topics of what you make first: art_spec("clay photo textures"), or your
   adopt a mesh there is already; open: take a part of anything out and change it   textures paint, wear, dirt, lettering; painting: strokes; coats: paint that is lost; materials: glass, liquid, wax, glow, sheer
   cloth falls, hangs, is worn; sewing: pleats, straps, ribbons   figures bones, skin, what is worn; bones: found in any shape; clips: any movement; keys: poses in words, any number of legs
   render finished pictures; sets: icons, sprites, tiles, maps; atmosphere: mood, smoke, fire; effects: orbs, beams, blasts
-Ready, quick, alike each time: forge (hinges, handles, rivets, dials) weapons guns robots vehicles rolling (tanks, trains, carts) rooms (furniture) goods (food, tools, books) hair comb armour (ornament on
-  anything) crowds beasts birds fish insects serpents (tails, tentacles, hoses) bought (Mixamo, MetaHuman, VRM) acting (grips, fights, faces) moves (a player's whole set) moving (stairs, climbing, water)
-  physics (falls, breaking, ragdolls, chains) generators (rocks, trees, walls) buildings kits caves places covers (moss, snow, rock) decals water roads sky far stages (broken, burnt, open) looks (toon, low poly, voxel)
+Ready, quick, alike each time: forge (hinges, handles, rivets, dials) weapons (guns too) vehicles (trains, robots) rooms (furniture, goods, crowds, caves, kits, houses, roads) hair comb armour (ornament on
+  anything) beasts birds (fish, insects, snakes, a tail or hose) bought (Mixamo, MetaHuman, VRM) acting (grips, fights, faces) moves (a player's whole set) moving (stairs, climbing, water)
+  physics (falls, breaking, ragdolls, chains) generators (rocks, trees, walls) places covers (moss, snow, rock) decals water sky far stages (broken, burnt, open) looks (toon, low poly, voxel)
 person: one whole, from an empty file. checks: the rules, art.toml. small: phones, web. show: the person's own window.
 
 Starlark: Python without imports, files, clock, f-strings ("Wall_%02d" % i) and ** (pow(a, b)). Metres, degrees, +Z up, the front looks to -Y.

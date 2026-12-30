@@ -1,6 +1,7 @@
 // `match`, `review`, `brief`, `snap`, what `query` measures of parts, and the brief's hold on an export: src/review (mod.rs, verdict.rs, brief.rs,
 // matching.rs), and c/since. They are answered there; here is where the bodies it looks at come from.
 #include "service/body.h"
+#include "model/npz.h"
 #include "service/join.h"
 #include "service/faults.h"
 #include "model/model.h"
@@ -42,7 +43,7 @@ static bool file_of(Duty *a, const char *rel, struct Figure **is, const char **k
     if (!service_figure(k, rel, NULL, &ALL, f, NULL, NULL)) { a->wrong = k->wrong; return false; }
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(a->m, p, false, &b))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
+    if ((why = service_read(a->m, p, false, &b)) || (why = import_over(a->m, &b))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
     blake3_hasher_init(&h);
     blake3_hasher_update(&h, b.p, b.n);
     blake3_hasher_finalize(&h, sum, 32);

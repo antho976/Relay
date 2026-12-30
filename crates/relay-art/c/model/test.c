@@ -279,6 +279,16 @@ static void npz(void) {
         const V3 far = AT(im.mesh.at, 3);
         if (faces_of(&im.mesh) != IS[i].tris || colored != (IS[i].color >= 0) || !mesh_box(&im.mesh, &box) || box.lo.c[2] != 0.f || box.hi.c[1] != 1.f || far.c[2] != 1.f) give_up("numpy's arrays became another body");
         if (colored && (!c || AT(c->data.rgba, 0).c[1] != IS[i].color)) give_up("its colours are others");
+        // For looking at: the same faces, a normal on each corner that stands off its face by no more than an edge may, and the light's share of a screen's colour.
+        Bytes seen = {0};
+        bytes_put(&mem, &seen, f.p, f.n);
+        if ((why = import_over(&mem, &seen)) || (why = import_glb(&mem, seen.p, seen.n, (Named){"given", 5}, &im))) give_up(why);
+        const Layer *n = mesh_layer(&im.mesh, "normal");
+        c = mesh_layer(&im.mesh, "color");
+        if (faces_of(&im.mesh) != IS[i].tris || !n || !mesh_box(&im.mesh, &box) || box.lo.c[2] != 0.f || box.hi.c[1] != 1.f) give_up("another body to look at");
+        if (colored && (!c || AT(c->data.rgba, 0).c[1] != (IS[i].color == 200 ? 147 : 55))) give_up("a screen's colours are taken for the light's");
+        const Bytes same = seen;
+        if (import_over(&mem, &seen) || seen.p != same.p || seen.n != same.n) give_up("a .glb does not stay");
         mem_close(&mem);
     }
     puts("six files of numpy's");

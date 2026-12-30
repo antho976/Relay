@@ -181,7 +181,7 @@ static int plain(int n) {
         if (even) { cam.eye.half[0] = cam.eye.half[1] = 1.f; cam.eye.at = v3(0.f, -3.f, 0.f); }
         if (inside) cam.eye.at = v3(0.f, 0.f, .1f);
         cam.off[0] = i % 5 == 2 ? .3f : 0.f;
-        const SeeAsk ask = {NULL, some_only, some_lets};
+        const SeeAsk ask = {NULL, some_only, some_lets, NULL};
         for (int a = 0; a < 2; a++) {
             const SeeSeen one = see_seen(&m, &x, &cam, size, a ? &ask : NULL, 1), four = see_seen(&m, &x, &cam, size, a ? &ask : NULL, 4);
             if (memcmp(one.tri.p, four.tri.p, one.tri.n * sizeof *one.tri.p) || memcmp(one.z.p, four.z.p, one.z.n * sizeof *one.z.p)) SAY("heap %d: four threads draw another\n", i);
