@@ -1,4 +1,12 @@
 Effects with a shape, for every picture, sheet and film. They move, loop after `loop` seconds and light what is near.
+```
+effect("Orb", "orb", size=.24, color="blood")
+effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
+effect("Lit", "flame", like="torch")
+effect("Blown", "leaves", wind=[2, 0, 0])
+effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="frost")
+render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
+```
 effect("Orb", "orb")  then render(..., effects="Orb") or a list (24 at most); alone: render(..., of="Orb")
 render(..., effects=[{"kind": "orb", "at": "hand_r"}])  or said on the spot, no line in the recipe
 Quick looks: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
@@ -12,15 +20,22 @@ stream  .3 wide: threads, drops and motes that flow; falls onto something: rings
   many= twist= bend= strike= source=
 ring  1.6 across: a glyph that turns: hoops, signs, a star. at= (else round the feet)  facing="up" "front" "side" "eye" [x,y,z]
   rings=3 (to 12)  runes= (to 4)  points=6 of the star (3 to 12; 0: none)
-trail  behind what moves in a clip: on="Steel" (what the blade is made of; its ends are found) or at="hand_r", to="middle_03_r"
-  seconds=.25 it lasts (.02 to 3)  many=
 aura  .12 thick: flame that lies on a body and licks upward. on= (else the first thing)  rise= (to 5) wisps=
-shield  2.4 across: a ball of cells, clear in the middle, seen at the rim and where it is struck; lights the floor. at=
-  rings=3: how much strikes it (to 12)  cells= (to 5; 0: smooth)
 flame  like="candle" .035 high, "lantern" .045, "torch" .56, "campfire" .75, "brazier" .5: flickers, trails when carried.
   at="Wick": on top of what is made of that (untold: on a wick, else on top; a campfire: down among its logs)
   wide= (.2 to 4)  wind=[x,y,z] m/s  smoke=0 (to 4; 1: much)  campfire, brazier: coals come with it, wood in it is charred and
   glows, stones beside it are sooty; torch: what it burns on is charred  coals=0: none of that
+All: at=, to=, in path: [x, y, z], a bone, "hand_r+0,0,.2", a material, a thing; off=[x, y, z] from there
+  mood= calm alive wild  speed= sparks= seed=1  loop=4 s (.5 to 30)  time=0: s into it (to 600)
+  color= fire blood holy frost water storm arcane poison nature spirit void moon or "#rrggbb"; core= edge= of their own
+  glow= how bright to look at (1 suits any light), light= how much it lights (0: nothing): to 50
+In a clip it follows the bones it is on. A film of an effect alone is one loop long.
+Smoke, fire, haze, embers, halos: art_spec("atmosphere"). A flipbook for a game: art_effect, there too.
+More: art_spec("effects more"): trail shield leaves petals feathers ash snow rain dust splash explosion muzzle water, each with its options
+trail  behind what moves in a clip: on="Steel" (what the blade is made of; its ends are found) or at="hand_r", to="middle_03_r"
+  seconds=.25 it lasts (.02 to 3)  many=
+shield  2.4 across: a ball of cells, clear in the middle, seen at the rim and where it is struck; lights the floor. at=
+  rings=3: how much strikes it (to 12)  cells= (to 5; 0: smooth)
 leaves .055, petals .019, feathers .1, ash .007, snow .006, rain .0016, dust .0014: in the air, lit by the picture's light
   many=  wind=[x,y,z] m/s (1 a breeze, 10 a storm, 60 the most)  loop=8  at= wide=2.5: only so far round a place, m
   color= autumn green blossom rose white crow grey or "#rrggbb"
@@ -31,18 +46,3 @@ explosion  3 wide: bursts that turn to smoke, a flash, sparks, pieces that trail
 muzzle  .4 long: a gun's flash, tongues ahead and aside, grains that fly on. at= (a gun has "muzzle")  facing= (else the front: -y)
   many= tongues aside  rate=2 shots a second (to 20), each gone in 50 ms, the first at time=0; loop=1
 water  .07 thick: a ribbon. path= or at= to= (else winds round what is there)  twist= bend= sparks= (drops)
-All: at=, to=, in path: [x, y, z], a bone, "hand_r+0,0,.2", a material, a thing; off=[x, y, z] from there
-  mood= calm alive wild  speed= sparks= seed=1  loop=4 s (.5 to 30)  time=0: s into it (to 600)
-  color= fire blood holy frost water storm arcane poison nature spirit void moon or "#rrggbb"; core= edge= of their own
-  glow= how bright to look at (1 suits any light), light= how much it lights (0: nothing): to 50
-In a clip it follows the bones it is on. A film of an effect alone is one loop long.
-Smoke, fire, haze, embers, halos: art_spec("atmosphere"). A flipbook for a game: art_effect, there too.
-
-```
-effect("Orb", "orb", size=.24, color="blood")
-effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
-effect("Lit", "flame", like="torch")
-effect("Blown", "leaves", wind=[2, 0, 0])
-effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="frost")
-render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
-```

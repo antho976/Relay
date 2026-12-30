@@ -33,6 +33,15 @@ static const char forms_[] = {
 static const char figures_[] = {
 #embed "figures.txt"
 };
+static const char beasts_[] = {
+#embed "beasts.txt"
+};
+static const char rust_[] = {
+#embed "rust.txt"
+};
+static const char ways_[] = {
+#embed "ways.txt"
+};
 static const char birds_[] = {
 #embed "birds.txt"
 };
@@ -205,6 +214,8 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
     {"forms", {forms_, sizeof forms_}}, {"form", {forms_, sizeof forms_}}, {"anatomy", {forms_, sizeof forms_}}, {"animals", {forms_, sizeof forms_}}, {"animal", {forms_, sizeof forms_}}, {"skull", {forms_, sizeof forms_}},
     {"figures", {figures_, sizeof figures_}}, {"figure", {figures_, sizeof figures_}},
+    {"rust", {rust_, sizeof rust_}}, {"rusty", {rust_, sizeof rust_}}, {"rusted", {rust_, sizeof rust_}}, {"peeling", {rust_, sizeof rust_}}, {"chipped", {rust_, sizeof rust_}},
+    {"beasts", {beasts_, sizeof beasts_}}, {"beast", {beasts_, sizeof beasts_}}, {"horse", {beasts_, sizeof beasts_}}, {"wolf", {beasts_, sizeof beasts_}}, {"dog", {beasts_, sizeof beasts_}}, {"cat", {beasts_, sizeof beasts_}}, {"dragon", {beasts_, sizeof beasts_}}, {"saddle", {beasts_, sizeof beasts_}}, {"mount", {beasts_, sizeof beasts_}}, {"quadruped", {beasts_, sizeof beasts_}},
     {"birds", {birds_, sizeof birds_}}, {"bird", {birds_, sizeof birds_}}, {"feathers", {birds_, sizeof birds_}}, {"wings", {birds_, sizeof birds_}},
     {"hair", {hair_, sizeof hair_}}, {"fur", {hair_, sizeof hair_}}, {"beard", {hair_, sizeof hair_}}, {"groom", {hair_, sizeof hair_}},
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
@@ -216,14 +227,14 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"moving", {moving_, sizeof moving_}}, {"move", {moving_, sizeof moving_}}, {"climbing", {moving_, sizeof moving_}}, {"swimming", {moving_, sizeof moving_}}, {"flying", {moving_, sizeof moving_}}, {"stairs", {moving_, sizeof moving_}},
     {"checks", {checks_, sizeof checks_}},
     {"textures", {textures_, sizeof textures_}},
-    {"coats", {coats_, sizeof coats_}}, {"coat", {coats_, sizeof coats_}}, {"paint", {coats_, sizeof coats_}}, {"painted", {coats_, sizeof coats_}}, {"rust", {coats_, sizeof coats_}}, {"rusty", {coats_, sizeof coats_}}, {"rusted", {coats_, sizeof coats_}}, {"peeling", {coats_, sizeof coats_}}, {"peeled", {coats_, sizeof coats_}}, {"flaking", {coats_, sizeof coats_}}, {"chipped", {coats_, sizeof coats_}}, {"chips", {coats_, sizeof coats_}}, {"streaks", {coats_, sizeof coats_}}, {"streak", {coats_, sizeof coats_}}, {"runs", {coats_, sizeof coats_}}, {"stains", {coats_, sizeof coats_}}, {"enamel", {coats_, sizeof coats_}}, {"worn paint", {coats_, sizeof coats_}}, {"weathered", {coats_, sizeof coats_}},
+    {"coats", {coats_, sizeof coats_}}, {"coat", {coats_, sizeof coats_}}, {"paint", {coats_, sizeof coats_}}, {"painted", {coats_, sizeof coats_}}, {"peeled", {coats_, sizeof coats_}}, {"flaking", {coats_, sizeof coats_}}, {"chips", {coats_, sizeof coats_}}, {"streaks", {coats_, sizeof coats_}}, {"streak", {coats_, sizeof coats_}}, {"runs", {coats_, sizeof coats_}}, {"stains", {coats_, sizeof coats_}}, {"enamel", {coats_, sizeof coats_}}, {"worn paint", {coats_, sizeof coats_}}, {"weathered", {coats_, sizeof coats_}},
     {"cloth", {cloth_, sizeof cloth_}},
     {"sewing", {sewing_, sizeof sewing_}}, {"dressmaking", {sewing_, sizeof sewing_}}, {"pleats", {sewing_, sizeof sewing_}}, {"ruffles", {sewing_, sizeof sewing_}},
     {"physics", {physics_, sizeof physics_}},
-    {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},
+    {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"swords", {weapons_, sizeof weapons_}}, {"sword", {weapons_, sizeof weapons_}}, {"scabbard", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},
     {"vehicles", {vehicles_, sizeof vehicles_}}, {"vehicle", {vehicles_, sizeof vehicles_}}, {"cars", {vehicles_, sizeof vehicles_}}, {"ships", {vehicles_, sizeof vehicles_}},
     {"rolling", {rolling_, sizeof rolling_}}, {"rails", {rolling_, sizeof rolling_}}, {"trains", {rolling_, sizeof rolling_}}, {"tanks", {rolling_, sizeof rolling_}},
-    {"forge", {forge_, sizeof forge_}}, {"swords", {forge_, sizeof forge_}}, {"sword", {forge_, sizeof forge_}}, {"scabbard", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
+    {"forge", {forge_, sizeof forge_}}, {"hinge", {forge_, sizeof forge_}}, {"fasten", {forge_, sizeof forge_}}, {"rivets", {forge_, sizeof forge_}}, {"fittings", {forge_, sizeof forge_}},
     {"guns", {guns_, sizeof guns_}}, {"gun", {guns_, sizeof guns_}}, {"firearms", {guns_, sizeof guns_}},
     {"fish", {fish_, sizeof fish_}}, {"shark", {fish_, sizeof fish_}}, {"whale", {fish_, sizeof fish_}}, {"octopus", {fish_, sizeof fish_}}, {"jellyfish", {fish_, sizeof fish_}}, {"shoal", {fish_, sizeof fish_}}, {"sea", {fish_, sizeof fish_}},
     {"insects", {insects_, sizeof insects_}}, {"insect", {insects_, sizeof insects_}}, {"spider", {insects_, sizeof insects_}}, {"crab", {insects_, sizeof insects_}}, {"scorpion", {insects_, sizeof insects_}}, {"beetle", {insects_, sizeof insects_}},
@@ -255,18 +266,32 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"perf", {perf_, sizeof perf_}},
     {"small", {small_, sizeof small_}},
 };
+static char small(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static bool letter(char c) { c = small(c); return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+/// A topic has a first page, down to its line `More: art_spec("clay more"): ..`, and what is behind that line; `more` alone is said where there is none.
+static Text page(Text all, bool more) {
+    size_t at = 0;
+    for (; at < all.n; at++) if ((!at || all.p[at - 1] == '\n') && jot_starts((Text){all.p + at, all.n - at}, "More: art_spec(\"")) break;
+    const char *nl = at < all.n ? memchr(all.p + at, '\n', all.n - at) : NULL;
+    const size_t end = nl ? (size_t)(nl - all.p) + 1 : all.n;
+    return more ? (Text){all.p + end, all.n - end} : (Text){all.p, end};
+}
+static bool alike(Text a, Text b) { if (a.n != b.n) return false; for (size_t i = 0; i < a.n; i++) if (small(a.p[i]) != small(b.p[i])) return false; return true; }
 bool told_topic(Text name, Text *out) {
-    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (strlen(ALL[i].name) == name.n && !strncmp(ALL[i].name, name.n ? name.p : "", name.n)) { *out = ALL[i].text; return true; }
+    const bool more = jot_ends(name, " more");
+    if (more) name.n -= 5;
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) if (alike(jot_t(ALL[i].name), name)) { *out = page(ALL[i].text, more); return out->n; }
     return false;
 }
+#define GENERAL "Not told of by name; any thing is made by a general way. Hard and made: art_spec(\"solids modelling\"). Grown, soft, carved: clay, sculpt. Begun from an animal, " \
+    "a person, a head: forms. From a sheet: cloth. After photographs: photo. Its paint: textures, materials."
+const char *told_none(Mem *m) { return jot_fmt(m, GENERAL " Topics: %.*s", (int)sizeof topics_, topics_); }
 Text told_topics(void) { return (Text){topics_, sizeof topics_}; }
 
 // ---- a word that is no topic
-enum { FOUND_MOST = 12, FOUND_WIDE = 230, FOUND_WORDS = 8 };
+enum { FOUND_MOST = 12, FOUND_WIDE = 230, FOUND_WORDS = 8, FOUND_BESIDE = 5, WAYS_MOST = 3, ENTRY_WIDE = 2600, TOPICS_MOST = 8 };
 typedef struct { const char *topic; const char *owner; Text line; int good; bool shown; } Found;
 LIST(Found, Founds);
-static char small(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
-static bool letter(char c) { c = small(c); return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 /// Where `w` is in the line, and how good a place that is: 4 a call of that name, 3 an option, 2 the word, 1 the beginning of one. 0: nowhere.
 static int fits(Text line, Text w, size_t *at) {
     int best = 0;
@@ -320,34 +345,149 @@ static void look(Mem *m, const char *topic, Text all, const Text *words, size_t 
         PUSH(m, *out, ((Found){.topic = topic, .owner = of ? of : "", .line = jot_t(jot_fmt(m, "%s%.*s%s", before, (int)t.n, t.p, after)), .good = 2 * good - code}));
     }
 }
+/// Words that say nothing of what is asked.
+static bool idle(Text w) {
+    static const char *const OF[] = {"a", "an", "the", "of", "with", "and", "or", "in", "on", "at", "to", "for", "from", "by", "is", "are", "it", "its", "that", "how", "do", "i", "make", "making", "made", "my", "some", "something", "thing", "into", "full", "like", "want", "need", "one", "very", "over", "all"};
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) if (alike(w, jot_t(OF[i]))) return true;
+    return false;
+}
+/// What is asked, word by word; without the idle ones, unless there are no others.
+static size_t words_of(Text said, Text *words) {
+    for (int keep = 0; keep < 2; keep++) {
+        size_t many = 0;
+        for (size_t i = 0; i < said.n && many < FOUND_WORDS;) {
+            size_t n = 0;
+            while (i + n < said.n && said.p[i + n] != ' ' && said.p[i + n] != ',') n++;
+            Text w = {said.p + i, n};
+            while (w.n > 1 && strchr("?!.:;'\"", w.p[w.n - 1])) w.n--;
+            while (w.n > 1 && strchr("'\"", *w.p)) w.p++, w.n--;
+            if (w.n && (keep || !idle(w))) words[many++] = w;
+            i += n + 1;
+        }
+        if (many) return many;
+    }
+    return 0;
+}
+/// A word of ways.txt is meant: itself, or grown out of it (`curtains`, `tattooed`, `rusty`).
+static bool meant(Text key, Text w) {
+    if (w.n < key.n || !alike(key, (Text){w.p, key.n})) return false;
+    const Text rest = {w.p + key.n, w.n - key.n};
+    static const char *const OF[] = {"s", "es", "ed", "d", "y", "ing", "en", "ish", "'s"};
+    bool is = !rest.n;
+    for (size_t i = 0; i < sizeof OF / sizeof *OF && !is; i++) is = key.n > 2 && alike(rest, jot_t(OF[i]));
+    return is;
+}
+static Text line_at(Text all, size_t from) { const char *nl = memchr(all.p + from, '\n', all.n - from); return (Text){all.p + from, nl ? (size_t)(nl - all.p) - from : all.n - from}; }
+/// How a subject is gone about (ways.txt: its words, a colon, the way): the three lines that know most of the words.
+static const char *ways_to(Mem *m, const Text *words, size_t many, size_t *lines) {
+    const Text all = {ways_, sizeof ways_};
+    const char *o = "";
+    for (size_t good = many; good && *lines < WAYS_MOST; good--) for (size_t from = 0; from < all.n && *lines < WAYS_MOST;) {
+        const Text line = line_at(all, from);
+        from += line.n + 1;
+        const size_t end = jot_find(line, ": ");
+        if (end == SIZE_MAX) continue;
+        size_t has = 0;
+        for (size_t k = 0; k < many; k++) for (size_t i = 0; i < end;) {
+            size_t n = 0;
+            while (i + n < end && line.p[i + n] != ' ') n++;
+            const Text key = {line.p + i, n};
+            i += n + 1;
+            if (meant(key, words[k])) { has++; break; }
+        }
+        if (has != good) continue;
+        size_t first = 0;
+        while (first < end && line.p[first] != ' ') first++;
+        o = jot_fmt(m, "%sWay (%.*s ..): %.*s\n", o, (int)first, line.p, (int)(line.n - end - 2), line.p + end + 2);
+        ++*lines;
+    }
+    return o;
+}
+/// All that is told of a call by its whole name, `tex.skin`: its line and what is set in under it.
+static const char *entry_of(Mem *m, const char *topic, Text all, Text name) {
+    bool code = false;
+    for (size_t from = 0; from < all.n;) {
+        const Text line = line_at(all, from);
+        if (jot_starts(line, "```")) code = !code;
+        const size_t in = indent(line);
+        size_t end = from + line.n + 1;
+        if (!code && line.n > in + name.n && line.p[in + name.n] == '(' && alike((Text){line.p + in, name.n}, name)) {
+            while (end < all.n) { const Text next = line_at(all, end); if (!next.n || indent(next) <= in || end + next.n - from > ENTRY_WIDE) break; end += next.n + 1; }
+            if (end > all.n) end = all.n;
+            const Text t = jot_trim((Text){all.p + from, end - from});
+            return jot_fmt(m, "%s: %.*s\n", topic, (int)t.n, t.p);
+        }
+        from = end;
+    }
+    return NULL;
+}
+static bool next_page(size_t *i, int *more, Text *t) {      // of every topic once
+    for (; *i < sizeof ALL / sizeof *ALL; ++*i, *more = 0) {
+        if (*i && ALL[*i].text.p != ALL[*i - 1].text.p) while (*more < 2) if ((*t = page(ALL[*i].text, (*more)++)).n) return true;
+    }
+    return false;
+}
+static void look_all(Mem *m, const Text *words, size_t many, Founds *all) {
+    Text t;
+    int more = 0;
+    for (size_t i = 1; next_page(&i, &more, &t);) look(m, more == 2 ? jot_fmt(m, "%s more", ALL[i].name) : ALL[i].name, t, words, many, all);
+}
 Text told_lines(Mem *m, Text said) {
-    Text words[FOUND_WORDS];
-    size_t many = 0, left = 0;
-    for (size_t i = 0; i < said.n && many < FOUND_WORDS;) {
-        size_t n = 0;
-        while (i + n < said.n && said.p[i + n] != ' ') n++;
-        if (n) words[many++] = (Text){said.p + i, n};
-        i += n + 1;
+    Text words[FOUND_WORDS], t;
+    const size_t many = words_of(said, words);
+    size_t left = 0, shown = 0, ways = 0;
+    if (!many) return (Text){0};
+    const char *o = ways_to(m, words, many, &ways);
+    if (many == 1 && memchr(words[0].p, '.', words[0].n)) {
+        int more = 0;
+        for (size_t i = 1; next_page(&i, &more, &t);) { const char *e = entry_of(m, more == 2 ? jot_fmt(m, "%s more", ALL[i].name) : ALL[i].name, t, words[0]); if (e) return jot_t(e); }
     }
     Founds all = {0};
+    look_all(m, words, many, &all);
     // `straps` where only `strap` is told: once more without its s.
-    for (int round = 0; many && round < 2 && !all.n; round++) {
-        if (round) { Text *w = &words[many - 1]; if (w->n < 4 || small(w->p[w->n - 1]) != 's') break; w->n--; }
-        for (size_t i = 1; i < sizeof ALL / sizeof *ALL; i++) if (ALL[i].text.p != ALL[i - 1].text.p) look(m, ALL[i].name, ALL[i].text, words, many, &all);
-    }
-    if (!all.n) return (Text){0};
-    size_t shown = 0;
-    for (int good = 8; good; good--) for (size_t i = 0; i < all.n && shown < FOUND_MOST; i++) if (all.p[i].good == good) { all.p[i].shown = true; shown++; }
-    const char *o = "";
+    if (!all.n && words[many - 1].n >= 4 && small(words[many - 1].p[words[many - 1].n - 1]) == 's') { words[many - 1].n--; look_all(m, words, many, &all); }
+    // No line has them all: those of each by itself, unless a way is told.
+    const bool apart = !all.n && !ways && many > 1;
+    for (size_t k = 0; apart && k < many; k++) if (words[k].n > 2) look_all(m, words + k, 1, &all);
+    if (apart && all.n) o = GENERAL "\n";
+    const size_t most = ways || apart ? FOUND_BESIDE : FOUND_MOST;
+    for (int good = 8; good > (apart ? 2 : 0); good--) for (size_t i = 0; i < all.n && shown < most; i++) if (all.p[i].good == good) { all.p[i].shown = true; shown++; }
     for (size_t i = 0; i < all.n; i++) if (all.p[i].shown) o = jot_fmt(m, "%s%s%s%s: %.*s\n", o, all.p[i].topic, *all.p[i].owner ? ", " : "", all.p[i].owner, (int)all.p[i].line.n, all.p[i].line.p);
-    for (size_t i = 0; i < all.n;) {
+    size_t topics = 0;
+    for (size_t i = 0; i < all.n && !apart;) {
         size_t n = 0, k = i;
-        for (; k < all.n && all.p[k].topic == all.p[i].topic; k++) n += !all.p[k].shown;
-        if (n) o = jot_fmt(m, "%s%s%s %zu", o, left ? ", " : "More lines: ", all.p[i].topic, n);
-        left += n;
+        for (; k < all.n && !strcmp(all.p[k].topic, all.p[i].topic); k++) n += !all.p[k].shown;
+        if (n && topics < TOPICS_MOST) o = jot_fmt(m, "%s%s%s %zu", o, topics ? ", " : "More lines: ", all.p[i].topic, n);
+        else left += n;
+        topics += n > 0;
         i = k;
     }
+    if (left) o = jot_fmt(m, "%s, elsewhere %zu", o, left);
     return jot_t(o);
+}
+Text told_answer(Mem *m, Text said) {
+    Text t, words[FOUND_WORDS * 2];
+    said = jot_trim(said);
+    if (told_topic(said, &t)) return t;
+    if (jot_ends(said, " more") && told_topic((Text){said.p, said.n - 5}, &t)) return jot_t(jot_fmt(m, "%.*s has one page: all of it", (int)said.n - 5, said.p));
+    // Several topics at once, each one time.
+    const char *o = "";
+    size_t many = 0;
+    for (size_t i = 0; i < said.n;) {
+        size_t n = 0;
+        while (i + n < said.n && said.p[i + n] != ' ' && said.p[i + n] != ',') n++;
+        Text w = {said.p + i, n};
+        i += n + 1;
+        if (!n) continue;
+        if (i + 4 <= said.n && jot_starts((Text){said.p + i, said.n - i}, "more") && (i + 4 == said.n || said.p[i + 4] == ' ' || said.p[i + 4] == ',')) { w.n += 5; i += 5; }
+        if (many == FOUND_WORDS * 2 || !told_topic(w, &t)) return told_lines(m, said);
+        bool had = false;
+        for (size_t k = 0; k < many; k++) had |= words[k].p == t.p;
+        if (had) continue;
+        words[many++] = t;
+        o = jot_fmt(m, "%s%s== %.*s\n%.*s", o, many > 1 ? "\n" : "", (int)w.n, w.p, (int)t.n, t.p);
+    }
+    return many ? jot_t(o) : (Text){0};
 }
 Text told_tools(void) { return (Text){tools_, sizeof tools_}; }
 Text told_usage(void) { return (Text){usage_, sizeof usage_}; }

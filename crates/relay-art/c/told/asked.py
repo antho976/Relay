@@ -118,7 +118,7 @@ def calls():
 def topics():
     out = {}
     for p in sorted(glob.glob("*.txt", root_dir=HERE)):
-        if p not in ("topics.txt", "usage.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
+        if p not in ("topics.txt", "usage.txt", "ways.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
     return out
 def named(whose, name):
     """How a topic writes that call."""
@@ -291,11 +291,10 @@ EVERY = [
 AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid", "tufts"): ("a_solid", "strokes"), ("tex", "ornament"): ("tex", "engrave"), ("solid", "openwork"): ("tex", "engrave"),
     ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge")}
 # Words before = that are no option of a call.
-WORDS = set("x y z slides turns stones v f c".split())        # v, f, c: what np.savez writes
+WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
-a.span: seg  # core.txt has it of a.box, whose span is one
 material: emit  # another word for glow
 world.water: width at low pool seed  # over steps, which world.falls(on=steps) says; a land's has none of them
 solid.*: m  # at and rot in one, xf(..): core.txt says it of a.loft
@@ -308,13 +307,12 @@ solid.tube: bend cap closed  # as an Asset's
 solid.scatter: density by seed turn lean sink overlap  # as a solid's own scatter, one line above it
 solid.blend: of r fine tris  # a.blend(b, ..) with all of them in one list
 a.*: grain uv wear_all offset uvscale  # core.txt: every shape takes them
-an_rng.uniform: a b  # Python's own, core.txt
 an_rng.randint: a b
 an_rng.gauss: mu sigma
 an_rng.choice: items
 a_sim.ground: breaks start  # refused: it does not move
 cloth.tabard: from  # another word for top
-f.add: uv uvscale wear_all  # as every shape, core.txt
+f.add: shape uvscale wear_all  # the first, always in its place; the rest as every shape, core.txt
 forge.paint: gun  # what is painted, the first
 f.cap: rot  # taken and not read: a bar has its two ends
 an_xf.then_after: inner  # shapes and kits have at, rot and .move()

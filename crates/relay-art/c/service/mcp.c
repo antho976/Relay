@@ -73,16 +73,11 @@ static bool shown(Mem *m, Text name, const Tree *a, const char *root, Tree *cont
     jot_push(m, content, is_);
     return true;
 }
-/// The first topic without its list of calls: whoever reads it here has them from tools/list, and there with all they take.
-static Text unlisted(Mem *m, Text t) {
-    const size_t from = jot_find(t, "\nTools (MCP and "), to = jot_find(t, "\nLoop: ");
-    return from == SIZE_MAX || to == SIZE_MAX || to < from ? t : jot_t(jot_fmt(m, "%.*s%.*s", (int)from, t.p, (int)(t.n - to), t.p + to));
-}
 /// The words of an answer: a topic as it is, all else as JSON an agent reads (lean.c).
 static Text worded(Mem *m, const Tree *req, const Tree *a, bool seen) {
     Text t;
     if (service_in_full()) return jot_text(m, a, false);
-    if (jot_is(jot_get(req, "op"), "spec") && jot_word(jot_get(a, "text"), &t)) return unlisted(m, t);
+    if (jot_is(jot_get(req, "op"), "spec") && jot_word(jot_get(a, "text"), &t)) return t;
     return jot_text(m, service_lean(m, req, a, seen, true), false);
 }
 static Tree *call(Held *h, Mem *m, const Tree *msg, const char *root) {
@@ -121,7 +116,7 @@ static Tree *hello(Mem *m, const Tree *msg) {
     jot_set(m, can, "tools", jot_object(m));
     jot_set(m, o, "capabilities", can);
     jot_set(m, o, "serverInfo", with(m, with(m, with(m, me, "name", "relay-art"), "title", "Relay art"), "version", TOLD_VERSION));
-    return with(m, o, "instructions", "Read art_spec once (topics solids, figures and clips before that work), then build, query and check before you look. Every path is inside the worktree.");
+    return with(m, o, "instructions", "Read art_spec once: it names the page for what you make. Build, query and check before you look. Every path is inside the worktree.");
 }
 const Tree *mcp_read(Mem *m, Text line, Text *of, Text *id) {
     JsonWrong w;

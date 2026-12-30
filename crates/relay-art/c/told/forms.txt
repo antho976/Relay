@@ -9,39 +9,38 @@ a = Asset("SM_Hound"); a.add(c, "Coat"); a.done(tris=120000)
 ```
 solid.form(kind, pose="stand", part="", height, jaw=0, turn={}, like="", seed=0, seen, at, rot, m, and its sliders)   metres, on z = 0, facing -Y, its
   left at +X. height: of a beast to its withers, of a bird, a person, a skull to the crown, of a fish its length; of a part, that of the whole.
-  jaw: open, 0 to 1 (beasts, human, skull). turn: {bone: degrees about (x, y, z)}, with all that hangs on it: x nods it down, z turns it to its
-  left. An unknown name or slider is answered with those there are.
+  jaw: open, 0 to 1. turn: {bone: degrees about (x, y, z)}, with all that hangs on it: x nods it down, z turns it to its left
+  hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor, bald: hair is strokes, tufts or art_spec("hair")
+    pose: stand; sit (paws, boar, pig, dragon), lie, walk (four legs)
+  human: pose stand open sit walk, like="old woman, heavy"   skull  skeleton  bird eagle gull parrot: stand open  fish shark: stand swim
+  part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn
 .place(name, by=(0, 0, 0))   where that is, (x, y, z), `by` farther on; asked of the form, or of the clay it went into, moved and turned as it
-  is. It stays what it was before a .pull.
-seen="photo:1": the pose and build a photo shows. First art_match (topic photo) with 8 to 25 points called as the places below: _l, _r its own; elbow,
-  wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), a list of photos, or {"photo:1": {"nose": (1105, 420), ..}},
-  pixels. Bones and sliders come near, a soft pull does the rest, its feet on one ground; it lies and is as large as match has it. pose=, sliders, turn= you
-  give stay: say pose= if you know it. `printed` tells what looks misread. One photo shows no depth: look from other sides.
+  is. It stays what it was before a .pull. A wrong name or slider is answered with all there are: _l _r each side, eye ear wrist paw hip knee; nose crown chin throat back tail_tip
+seen="photo:1": the pose and build a photo shows. First art_match (topic photo) with 8 to 25 points called as those places: _l, _r its own; elbow,
+  wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), or a list of photos. Bones and sliders come near, a soft pull does the rest;
+  it lies and is as large as match has it. Say pose= if you know it. `printed` tells what looks misread. One photo shows no depth: look from other sides.
 Set into clay: c.set(solid.form("cat", part="eye", open=.5, drill=1, deep), at, to, up, size, both=True): eye at, to the nose; ear root, tip;
   muzzle nose: brow, tip; paw(spread, hind) hoof foot: wrist, toes; foreleg hindleg at=[shoulder, elbow, wrist, toes]
-part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn.
-
-Beasts: hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor. Bald: hair is strokes, tufts or
-    topic hair. part="head". pose: stand; sit (paws, boar, pig, dragon), lie, walk (four legs)
-  bulk muscle age 0 to 1; legs neck head= muzzle ears tail claws horns wings, about 1 the usual; broad=.6 to 1.6 the muzzle's width; stop=0 to 1 the
+No such kind? The nearest, then .pull, .ball, .limb: a camel from a horse, an otter from a cat. Two of them join by .meld: a
+head from one on the body of another. The first time takes 5 to 15 s.
+More: art_spec("forms more"): the sliders and place names of each kind
+Beasts: bulk muscle age 0 to 1; legs neck head= muzzle ears tail claws horns wings, about 1 the usual; broad=.6 to 1.6 the muzzle's width; stop=0 to 1 the
     step from brow to muzzle; hang=0 to 1 ears from upright to hanging; lips=0 to 1 how far they hang;
     tall=.6 to 1.6 the muzzle's depth; stout, low=0 to 1: thick legs, low ears
   places, each side _l _r: eye nostril muzzle_side cheek lip ear ear_tip horn horn_tip neck ribs flank shoulder elbow wrist paw hip knee hock
     hindpaw (hoof, hindhoof) wing wing_wrist wing_tip; one: nose muzzle stop crown chin jaw nape throat withers back croup chest breast belly
     tail tail_tip
   toward a basset: hound(legs=.7, stout=1, tall=1.3, low=1, lips=.8); toward a mastiff: dog(muzzle=.6, broad=1.5, lips=.8, hang=.6, bulk=.8)
-human: pose stand, open (arms out), sit, walk. part head, hand, foot (the left ones). like="old woman, heavy"
+human: open is arms out; part the left ones
   masc muscle 0 to 1, weight 0 to 2, age in years; legs arms shoulders hips head neck hands feet, 1 the usual
   places, each side: eye brow nostril mouth cheek jaw ear temple shoulder breast waist hip seat elbow wrist palm thumb index middle ring pinky
     (each finger's _tip too) knee ankle heel toe little_toe; one: nose lips chin forehead crown nape throat chest back belly
 skull: jaw=.4 opens it. part "cranium", "jaw". masc. each side: eye brow cheek arch temple ear mastoid jaw hinge; one: nose bridge forehead
   crown back teeth teeth_low chin
 skeleton: all of a person's bones, standing. part= hips ribs back_1 to _5 neck_1 neck_2; with _l or _r shoulder upperarm lowerarm hand thigh calf cap foot toes.
-  places: shoulder elbow wrist hip knee ankle breast neck. One that moves: f.bones(), topic figures
-Birds: bird (a crow) eagle gull parrot; pose stand (wings folded), open; part head; bulk neck head beak wings tail legs claws
+  places: shoulder elbow wrist hip knee ankle breast neck. One that moves: f.bones(), art_spec("figures more")
+Birds: a bird is a crow; stand has its wings folded; part head; bulk neck head beak wings tail legs claws
   each side: eye cheek flank thigh ankle foot toe wing wrist wing_tip; one: crown beak beak_tip chin throat nape breast back belly rump tail tail_tip
-fish shark: pose stand (straight), swim; bulk head fins tail. each side: eye gill side fin_breast fin_belly; one: snout mouth back belly tail
+fish shark: stand is straight; bulk head fins tail. each side: eye gill side fin_breast fin_belly; one: snout mouth back belly tail
   tail_tip tail_low fin_back fin_under
-No such kind? The nearest, then .pull, .ball, .limb: a camel from a horse, an otter from a cat. Two of them join by .meld: a
-head from one on the body of another.
-The first time takes 5 to 15 s.
+seen= takes {"photo:1": {"nose": (1105, 420), ..}} too, pixels. pose=, sliders, turn= you give stay as you say

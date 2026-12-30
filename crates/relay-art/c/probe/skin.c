@@ -487,7 +487,10 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             const Picture *p = &AT(u.out, at);
             if (!p->px) { tell(m, out, "picture", true, F("%sits %s picture cannot be read: %s", of, CALLED[k], AT(u.why, at) ? u.why.p[at] : "it is not in the file"), "write it into the .glb as PNG, JPEG or WebP", none, NULL); continue; }
             l.maps[k] = p;
-            o.maps = F("%s%s%s %zux%zu", o.maps, *o.maps ? ", " : "", CALLED[k], p->wide, p->high);
+            // One size for all that follow each other: said once, behind the last of them.
+            const char *size = F(" %zux%zu", p->wide, p->high);
+            if (jot_ends(jot_t(o.maps), size)) o.maps = F("%.*s", (int)(strlen(o.maps) - strlen(size)), o.maps);
+            o.maps = F("%s%s%s%s", o.maps, *o.maps ? ", " : "", CALLED[k], size);
             if (!o.wide) { o.wide = p->wide; o.high = p->high; }
         }
         // Which of its triangles lie in the picture.

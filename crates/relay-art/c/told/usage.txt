@@ -1,22 +1,18 @@
+relay-art spec [topic ..]                   how to write a recipe: first alone, then "clay photo", or any words: "a torn sail", tex.stamp
 relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb size=[w,d,h] more=[all]]
-relay-art query <recipe> '<q as JSON>'      relay-art where <recipe> <x> <y> <z>
-relay-art view <recipe> <asset> [--overlay materials|wear|dirt|parts|textured|uv|maps|...] [--views sheet|front|side|top|solid] [--size N]
-[--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
-relay-art view <file|recipe> [more ..]      any model: overlay=clay from=below, or '{"overlay": ["lit", "uv"], "near": [0, 0, 1]}'
-relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--godot | --web] [small=prop kb=200]
-[--accept '[{"check", "of", "why"}]']
-relay-art rig <file|recipe> [more ..]       relay-art film <file|recipe> [more ..]      more: clip=Walk size=400, or one JSON object
-relay-art convert <file|recipe> <out.glb> [more ..]
-relay-art adopt <file.glb|picture> [more ..] a model no recipe made becomes an asset (relay-art spec adopt)
-relay-art render <recipe|file> [more ..]    finished pictures (relay-art spec render)
-relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> [more ..]
-relay-art match '{"reference": [..], "points": {..}}'    photographs and no model yet (relay-art spec photo)
-relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)
-relay-art grain <dir> [--pictures]          the fine tiles of the ready materials for an engine: one array of textures
-relay-art effect <kind> [more ..]           smoke, fire, a blast: a sheet of frames for a game (relay-art spec atmosphere)
-relay-art spec [topic]                      relay-art stats | stop [force=true]
-relay-art serve [--idle-secs N]             relay-art mcp
+relay-art view <recipe|file> [asset] [more ..]      overlay=clay from=below near=[0,0,1]; --views sheet|front|side|top|solid --size N
+relay-art review <recipe> [more ..]         the gate before work is done; brief and snap go the same way
+relay-art match '{"reference": [..], "points": {..}}'    photographs and no model yet; then match <recipe|file> '{"reference": "x.png"}'
+relay-art export <recipe> <dir> [asset ...] [--godot | --web] [small=prop kb=200] [--accept '[{"check", "of", "why"}]']
+relay-art render <recipe|file> [more ..]    finished pictures     relay-art film <file|recipe> [clip=Walk size=400 ..]
+relay-art query <recipe> '<q as JSON>'      {"bbox": asset} {"clearance": [a, b]} {"section": [asset, z]} {"ray": {"from", "dir"}} {"at": [x,y,z]}
+    {"height": [x,y]} {"layout": true} {"physics": asset} {"texels": asset} {"parts": asset} {"sizes": figure} {"fit": [a, b]} {"sweep": [a, b], "clip"} {"sym": asset}
+relay-art adopt <file.glb|picture> [more ..]        a model no recipe made becomes an asset
+relay-art where <recipe> <x> <y> <z>        relay-art rig <file|recipe> [more ..]       relay-art diff <a> <b> [--picture]
+relay-art convert <file|recipe> <out.glb> [more ..]      relay-art show <recipe|file> [more ..]   into the window's Viewport tab
+relay-art effect <kind> [more ..]           smoke, fire: a sheet of frames     relay-art grain <dir> [--pictures]   the ready materials' fine tiles
+relay-art stats | stop [force=true] | serve [--idle-secs N] | mcp
 
-`--root DIR` (default: the current folder) is the worktree every path is inside. `--local`
-runs the call in this process instead of the daemon. Answers are one line of JSON; `--pretty`
-spreads them out, `--full` tells programs all there is (RELAY_ART_FULL=1 too). It exits 1 when the call failed, or a model it built failed a check.
+more: name=value, or one JSON object; a wrong name is answered with the right ones. `--root DIR` (default: the current folder) is the worktree every
+path is inside. `--local`: in this process, not the daemon. Answers are one line of JSON; `--pretty` spreads them, `--full` tells programs
+all (RELAY_ART_FULL=1 too). It exits 1 when the call failed, or a model it built failed a check.

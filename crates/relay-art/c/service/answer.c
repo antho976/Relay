@@ -117,7 +117,7 @@ static Tree *of_the_daemon(Service *s, Mem *m, const Tree *req, const char *op) 
     if (!strcmp(op, "spec")) {
         Text name = {"", 0};
         jot_word(jot_get(req, "topic"), &name);
-        jot_set(m, v, "text", told_topic(name, &t) || (t = told_lines(m, name)).n ? jot_words(m, t) : jot_say(m, "no such topic, nor a line with that; ask for %.*s", TREE_T(told_topics())));
+        jot_set(m, v, "text", (t = told_answer(m, name)).n ? jot_words(m, t) : jot_words(m, jot_t(told_none(m))));
     } else if (!strcmp(op, "now")) {
         const char *file = jot_word(jot_get(req, "recipe"), &t) ? jot_word_of(m, t) : NULL, *now = service_now(s, m, file);
         jot_set(m, v, "gb", jot_real(m, round((double)service_resident() / 1e8) / 10.));

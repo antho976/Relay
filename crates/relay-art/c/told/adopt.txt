@@ -2,8 +2,8 @@ A model no recipe made (AI-made from a photo, sculpted, scanned, bought) becomes
 art_adopt("in/dog.glb", height=.4, front?, tris=20000, origin={"by": "..", "licence": ".."})
 It is mended (open edges, turned faces, crumbs, shells inside), stood on the ground, thinned, laid out anew, its own colour, normals, rough and
 metal painted over with painted-in light taken out; LODs, collision, checks, export. Look at the picture it answers: which way it stands and
-faces, no number says. "colours" are its main ones, for swap and masks. It writes in/dog.star; go on there, then art_build, art_export:
-d = solid.adopt("in/dog.glb", height=.4)  # size= its longest side; up="z" front="-y": which of its ways are; only="Wood" one material
+faces, no number says. It writes in/dog.star; go on there, then art_build, art_export:
+d = solid.adopt("in/dog.glb", height=.4)  # at= rot=; size= its longest side; up="z" front="-y": which of its ways are; only="Wood" one material
 a.add(d, "Dog")  # skin=True: one new closed skin, cell= how fine; loose=.01: pieces under this share go
 a.done(tris=20000, lods="auto", collide="convex")
 Unpainted, "Dog" gets the file's own look. d is a solid as any other: .cut .join .bend .push .weather, and the look goes along (thin walls: chips and weather bite through).
@@ -14,5 +14,5 @@ Its look in a.texture({"Dog": ..}):
   tex.like("bronze", age=.5)  new paint alone, the form kept
 A part off and a new one on: a.add(d.cut(solid.box(..)), "Dog"); a.add(new, "Steel", at=..). In one skin: d.join(new).
 Finer in one place, four times the triangles and twice the pixels each way: d.mark("fine", tex.ball(at, r).invert())
-From a photo: art.toml [generate] command = "program {picture} {out} {seed}", name, licence, seconds=900, seeds=1; then
-art_adopt("in/dog.jpg", seeds=3) makes three, takes the one nearest the photo with the fewest holes, and keeps where it came from.
+From a photo, by a program of yours that makes models: art.toml [generate], art_spec("checks"); art_adopt("in/dog.jpg", seeds=3) makes three and takes the one nearest the photo.
+Your own program's mesh, colours by point: solid.file("raw.npz"), art_spec("core"). A figure with or without bones: art_spec("bought").
