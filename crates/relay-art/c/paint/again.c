@@ -47,6 +47,7 @@ static void put_field(const Pen *w, const Field *f) {
         for (int i = 0; i < 3; i++) put_d(w, p->stretch[i]);
         put_u(w, p->octaves); put_d(w, p->rough); put_d(w, p->warp); put_u(w, p->seed); put_d(w, p->share); put_d(w, p->wide); put_d(w, p->shift);
         put_u(w, p->fine); put_d(w, p->boards); put_u(w, p->laid);
+        if (p->laid == LIE_WAY) put_3(w, p->way);
     }
     if (f->is == F_STITCH) { put_d(w, f->stitch.length); put_d(w, f->stitch.gap); put_d(w, f->stitch.wide); put_d(w, f->stitch.off); }
     if (f->is == F_LINE || f->is == F_STITCH) {
@@ -61,6 +62,7 @@ static void put_field(const Pen *w, const Field *f) {
         const Stamp *s = f->stamp;
         put_3(w, s->at); put_3(w, s->up); put_u(w, s->has);
         if (s->has) put_3(w, s->dir);
+        if (s->rayed) { put_u(w, 2); put_3(w, s->out); }
         put(w, &s->size, sizeof s->size);
         put_u(w, s->loops.n);
         for (size_t i = 0; i < s->loops.n; i++) { put_u(w, s->loops.p[i].n); put(w, s->loops.p[i].p, s->loops.p[i].n * sizeof(D2)); }

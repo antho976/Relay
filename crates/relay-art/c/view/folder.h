@@ -27,5 +27,10 @@ bool folder_make(Mem *m, const char *root, const char *rel, const char **dir, co
 Doc *folder_fail(Mem *m, const char *why);
 Doc *folder_wrong(Mem *m, const char *file, uint32_t line, uint32_t col, const char *message, const char *fix);
 Bytes folder_text(Mem *m, const Doc *d);
+/// What tells one call's pictures from another's: "" for a call that asks for nothing but what it is of, else "-" and four letters of all else it says.
+/// `but`: a key that is told by the file's name already, or NULL. The same call has the same file, so nobody looks at an old picture under a known name.
+const char *folder_mark(Mem *m, const Json *req, const char *but);
+/// Of the marked pictures `<dir>/<stem>-xxxx..` the last 24 calls' are kept.
+void folder_few(Mem *m, const char *root, const char *dir, const char *stem);
 bool folder_figure(const char *path);          // a name that ends as a model's file does
 const char *folder_beside(Mem *m, const char *out, const char *what);     // `a/b.png` with something before its ending

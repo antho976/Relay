@@ -15,6 +15,7 @@ static const struct { const char *name, *of, *kind, *color; double rough; } PAIN
     {"finewood", "wood", "walnut", "", -1.}, {"weathered", "wood", "weathered", "", -1.}, {"endgrain", "wood", "oak", "", -1.}, {"shingle", "wood", "weathered", "", -1.}, {"planks", "wood", "oak", "", -1.},
     {"terracotta", "clay", "", "#a85a38", -1.}, {"glaze", "ceramic", "", "", -1.}, {"tile", "ceramic", "", "", -1.},
     {"sprayed", "paint", "", "", -1.}, {"dirt", "earth", "", "", -1.}, {"soil", "earth", "", "", -1.}, {"rock", "crag", "", "", -1.}, {"gravel", "scree", "", "", -1.},
+    {"pvc", "vinyl", "", "", -1.}, {"patent", "vinyl", "", "", -1.}, {"lycra", "spandex", "", "", -1.}, {"wetsuit", "neoprene", "", "", -1.},
 };
 enum { N_PAINTS = sizeof PAINTS / sizeof *PAINTS };
 

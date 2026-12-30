@@ -158,11 +158,18 @@ static Tree *texels(Duty *a, const char *rel, const Tree *q) {
         jot_set(m, o, "mb", jot_real(m, round(mb)));
         for (size_t k = 0; k < t->names.n; k++) jot_push(m, mats, jot_words(m, jot_t(t->names.p[k])));
         jot_set(m, o, "materials", mats);
+        if (got.of.n > 1) {
+            // Which of them this file is of: the numbers go through all.
+            Tree *holds = jot_list(m);
+            for (size_t k = 0; k < t->names.n; k++) { bool is = false; for (size_t j = 0; j < t->mat.n && !is; j++) is = t->mat.p[j] == (int16_t)k; if (is) jot_push(m, holds, jot_words(m, jot_t(t->names.p[k]))); }
+            jot_set(m, o, "holds", holds);
+        }
         jot_push(m, all, o);
     }
     Tree *v = under(m, "texels", all->n == 1 ? jot_copy(m, jot_at(all, 0)) : all);
-    jot_set(m, v, "arrays", jot_words(m, jot_t("position, normal [row, column, xyz] of the dense surface; part, material [row, column], -1: nothing there")));
+    jot_set(m, v, "arrays", jot_words(m, jot_t("position, normal [row, column, xyz] of the dense surface; part, material [row, column], -1: nothing there; material counts through materials from 0")));
     jot_set(m, v, "then", jot_words(m, jot_t("t = np.load(path); np.savez(\"w/paint.npz\", tri=t[\"tri\"], uv=t[\"uv\"], color=.. as on a screen, rough=, metal=, height= metres, mask=), any of them; in the recipe tex.own(\"w/paint.npz\")")));
+    if (all->n > 1) jot_set(m, v, "sets", jot_words(m, jot_t("one file a set, its materials in holds: paint each by itself, and give those materials tex.own(<its npz>)")));
     return v;
 }
 Tree *duty_do_query(Duty *a) {

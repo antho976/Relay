@@ -1,6 +1,7 @@
 #include "stuff/asks.h"
 #include "stuff/own.h"
 #include "stuff/scans.h"
+#include "paint/shore.h"
 #include "call/call.h"
 
 static const char *word_of(Mem *m, Text t) { size_t cap = 0; char *p = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(p, t.p, t.n); return p; }
@@ -23,10 +24,11 @@ PaintWay stuff_way(Mem *m, const RLines *of) {
 
 static Pattern pattern(const RPattern *p) {
     return (Pattern){.kind = (PatternKind)p->kind, .size = p->size, .stretch = {p->stretch.c[0], p->stretch.c[1], p->stretch.c[2]}, .octaves = p->octaves, .rough = p->rough, .warp = p->warp, .seed = p->seed,
-        .share = p->share, .wide = p->wide, .shift = p->shift, .fine = p->fine, .boards = p->boards, .laid = (Lie)p->laid};
+        .share = p->share, .wide = p->wide, .shift = p->shift, .fine = p->fine, .boards = p->boards, .laid = (Lie)p->laid,
+        .way = p->way.is ? p->way.v : (D3){{0., 0., 0.}}};
 }
 _Static_assert((int)PATTERN_KIND_SMOOTH == (int)P_SMOOTH && (int)PATTERN_KIND_WOOD == (int)P_WOOD && (int)PATTERN_KIND_BRICKS == (int)P_BRICKS && (int)PATTERN_KIND_JOINT == (int)P_JOINT && (int)PATTERN_KIND_VEINS == (int)P_VEINS
-    && (int)RLIE_MODEL == (int)LIE_MODEL && (int)RLIE_COMBED == (int)LIE_COMBED && (int)FIELD_HOW_ADD == (int)ADD && (int)FIELD_HOW_MAX == (int)MAX && (int)LINE_IS_OFF == (int)LINE_OFF && (int)LINE_IS_ALONG == (int)LINE_ALONG
+    && (int)RLIE_MODEL == (int)LIE_MODEL && (int)RLIE_COMBED == (int)LIE_COMBED && (int)RLIE_ROUND == (int)LIE_ROUND && (int)FIELD_HOW_ADD == (int)ADD && (int)FIELD_HOW_MAX == (int)MAX && (int)LINE_IS_OFF == (int)LINE_OFF && (int)LINE_IS_ALONG == (int)LINE_ALONG
     && (int)ORN_IS_MASK == (int)GILD_MASK && (int)ORN_IS_CREST == (int)GILD_CREST && (int)ORN_IS_OFF == (int)GILD_OFF && (int)ORN_IS_GROUND == (int)GILD_GROUND && (int)SEWN_KIND_HEM == (int)SEWN_HEM && (int)SEWN_KIND_EDGE == (int)SEWN_EDGE
     && (int)SCAN_IS_HEIGHT == (int)SCAN_HEIGHT && (int)SCAN_IS_ROUGH == (int)SCAN_ROUGH, "the words of a recipe are in another order than what they are painted by");
 
@@ -34,6 +36,7 @@ static Field above(const What *what, uint32_t dear) { return paint_above(what, d
 static Field stamp(Mem *m, const RFieldStamp *s) {
     Stamp *t = NEW(m, Stamp, {.at = s->at, .up = s->up, .has = s->dir.is, .size = s->size, .ring = s->ring, .soft = s->soft, .deep = s->deep});
     if (s->dir.is) t->dir = s->dir.v;
+    if (s->out.is) { t->rayed = true; t->out = s->out.v; }
     for (size_t i = 0; i < s->loops.n; i++) PUSH(m, t->loops, s->loops.p[i]);
     return (Field){.is = F_STAMP, .stamp = t};
 }
@@ -130,6 +133,19 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
         case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
         case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);
+        case FIELD_MARGIN: {
+            Field o = above(&NEW(m, MarginAsk, {.what = {WHAT_MARGIN, SAID}, .reach = f->margin.reach})->what, 1);
+            const Field in = stuff_field(m, f->margin.of, kit);
+            PUSH(m, o.of, in);
+            return o;
+        }
+        case FIELD_RUNS: {
+            RunsAsk *a = NEW(m, RunsAsk, {.what = {WHAT_RUNS, SAID}, .length = f->runs.long_, .wide = f->runs.wide, .share = f->runs.share, .seed = f->runs.seed});
+            if (f->runs.at.n) { RLines l = {0}; PUSH(m, l.a, f->runs.at); a->at = stuff_way(m, &l).of.p[0]; }
+            Field o = above(&a->what, 1);
+            if (f->runs.of) { const Field in = stuff_field(m, f->runs.of, kit); PUSH(m, o.of, in); }
+            return o;
+        }
         case FIELD_PUNCH: {
             PunchAsk a = {.what = {STUFF_PUNCH, SAID}, .of = f->punch.of, .is = f->punch.is_, .set = word_of(m, call_json_text(m, recipe_way_RPunches(), f->punch.of)), .on = may(m, f->punch.of->on, kit)};
             if (f->punch.of->along.a.n) { PaintWay w = stuff_way(m, &f->punch.of->along); a.along = NEW(m, PaintWay, w); }

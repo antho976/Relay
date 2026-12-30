@@ -32,17 +32,22 @@ const char *view_ask(const Json *req, ViewAsk *out) {
         if (i == VIEW_VIEWS) return "views is sheet, front, side, top or solid";
         out->views = (ViewOf)i;
     }
-    if (json_u64(json_get(req, "size"), &n)) out->size = n < 64 ? 64 : n > 2048 ? 2048 : (uint32_t)n;
+    const Json *size = json_get(req, "size");
+    if (size->kind != JSON_NULL && !json_f64(size, &x)) return "size is pixels a side, a number";
+    if (json_u64(size, &n)) out->size = n < 64 ? 64 : n > 2048 ? 2048 : (uint32_t)n;
     if (json_f64(json_get(req, "zoom"), &x)) out->eye.zoom = (float)within(x, .1, 200.);
     if (at->kind == JSON_LIST && at->n == 3) {
         out->eye.is_at = true;
         for (uint64_t k = 0; k < 3; k++) out->eye.at.c[k] = json_f64(json_at(at, k), &x) ? (float)x : 0.f;
     }
-    if (json_f64(json_get(req, "turn"), &x)) {
-        out->turned = true;
-        out->eye.turn = (float)x;
-        out->eye.tilt = json_f64(json_get(req, "tilt"), &x) ? (float)x : 25.f;
-    }
+    // A side that is turned is that side seen from there: from the front turned by 30, not the front as ever.
+    const bool turned = json_f64(json_get(req, "turn"), &x), side = out->sheeted && (out->views == VIEW_FRONT || out->views == VIEW_SIDE || out->views == VIEW_TOP);
+    const float base[2] = {out->views == VIEW_SIDE && side ? 90.f : 0.f, out->views == VIEW_TOP && side ? 90.f : 0.f};
+    if (turned) out->eye.turn = (float)x + base[0]; else if (side) x = 0.;
+    const bool tilted = json_f64(json_get(req, "tilt"), &x);
+    out->turned = turned || tilted;
+    if (out->turned) out->eye.tilt = tilted ? (float)x : side ? base[1] : 25.f;
+    if (out->turned && side) { if (!turned) out->eye.turn = base[0]; out->views = VIEW_SOLID; }
     out->inline_ = json_get(req, "inline")->kind == JSON_TRUE;
     return NULL;
 }
@@ -76,11 +81,12 @@ Doc *view_base64(Mem *m, const Bytes *b) {
     return stuff_doc_word(m, (const char *)o.p, o.n);
 }
 /// Written, and what is said of it: up to the panes, which come after `tris` where there are any.
-static Doc *told(Mem *m, const char *root, const char *name, const char *kind, const Bytes *png, uint32_t wide, uint32_t high, const uint64_t *tris, Doc *panes, bool *is) {
-    const char *rel = say(m, ".relay-art/views/", name, ".", say(m, kind, ".png", "", "")), *why;
+static Doc *told(Mem *m, const char *root, const char *name, const char *kind, const char *mark, const Bytes *png, uint32_t wide, uint32_t high, const uint64_t *tris, Doc *panes, bool *is) {
+    const char *rel = say(m, ".relay-art/views/", name, ".", say(m, kind, mark ? mark : "", ".png", "")), *why;
     Doc *v = stuff_doc_object(m);
     *is = folder_write(m, root, rel, png->p, png->n, &why);
     if (!*is) return folder_fail(m, why);
+    if (mark && *mark) folder_few(m, root, ".relay-art/views", say(m, name, ".", kind, ""));
     stuff_doc_set(m, v, "asset", stuff_doc_text(m, name));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, rel));
     stuff_doc_set(m, v, "width", stuff_doc_whole(m, wide));
@@ -103,7 +109,7 @@ static Doc *textured(Mem *m, const char *root, unsigned threads, const ViewAsk *
     Bytes png = view_png(m, &(ViewSheet){.wide = p.wide, .high = p.high, .rgba = p.rgba}, threads);
     Doc *panes = stuff_doc_list(m);
     for (size_t i = 0; i < p.panes.n; i++) { const ShotPane *q = &p.panes.p[i]; stuff_doc_add(m, panes, paned(m, q->view, q->flat, q->across, q->up, q->area)); }
-    Doc *v = told(m, root, name, shot_shows[show], &png, p.wide, p.high, NULL, panes, &is);
+    Doc *v = told(m, root, name, shot_shows[show], a->mark, &png, p.wide, p.high, NULL, panes, &is);
     if (!is) return v;
     stuff_doc_set(m, v, "draw_ms", stuff_doc_real(m, drawn));
     if (a->inline_) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));
@@ -131,7 +137,7 @@ Doc *view_model(Mem *m, const char *root, unsigned threads, const ViewAsk *a, co
     double packed = ms(t);
     Doc *panes = stuff_doc_list(m);
     for (size_t i = 0; i < s.panes.n; i++) { const ViewPane *q = &s.panes.p[i]; stuff_doc_add(m, panes, paned(m, q->view, q->flat, q->across, q->up, q->area)); }
-    Doc *v = told(m, root, name, view_overlays[a->overlay], &png, s.wide, s.high, &tris, panes, &is);
+    Doc *v = told(m, root, name, view_overlays[a->overlay], a->mark, &png, s.wide, s.high, &tris, panes, &is);
     if (!is) return v;
     stuff_doc_set(m, v, "draw_ms", stuff_doc_real(m, drawn));
     stuff_doc_set(m, v, "encode_ms", stuff_doc_real(m, packed));

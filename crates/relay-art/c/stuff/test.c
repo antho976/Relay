@@ -85,7 +85,7 @@ static Shape_ *shape(Mem *m) {
     Flags on = {0};
     Floats dense = {0};
     for (size_t f = 0; f < faces_of(&o->mesh); f++) { PUSH(m, on, 1); PUSH(m, dense, 1.f); }
-    o->layout = uv_unwrap(m, &o->mesh, on, (UvAsk){SIDE, 2}, dense, 1);
+    o->layout = uv_unwrap(m, &o->mesh, on, (UvAsk){.size = SIDE, .margin = 2}, dense, 1);
     d = (Data){.kind = OF_V2, .v2 = o->layout.uv};
     mesh_set(m, &o->mesh, "uv", BY_CORNER, &d);
     o->model = bake_model(m, &o->mesh, &o->layout, bake_tangents(m, &o->mesh, o->layout.uv));

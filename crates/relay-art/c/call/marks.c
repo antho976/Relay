@@ -63,7 +63,7 @@ Val call_seen(CALL_ARGS) {
 static bool known_there(const RField *f) {
     switch (f->is) {
         case FIELD_AO: case FIELD_EDGE: case FIELD_CAVITY: case FIELD_THIN: case FIELD_PROUD: case FIELD_BESIDE: case FIELD_RIM: case FIELD_CREASE: case FIELD_RAISED: case FIELD_SUNK: case FIELD_FLAT:
-        case FIELD_ORNAMENT: case FIELD_SEWN: case FIELD_PUNCH: case FIELD_HIDE: case FIELD_PELT: case FIELD_VISAGE: case FIELD_ADOPT: case FIELD_OWN: return false;
+        case FIELD_ORNAMENT: case FIELD_SEWN: case FIELD_PUNCH: case FIELD_HIDE: case FIELD_PELT: case FIELD_VISAGE: case FIELD_ADOPT: case FIELD_OWN: case FIELD_MARGIN: case FIELD_RUNS: return false;
         case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) if (!known_there(&f->op.of.p[i])) return false; return true;
         case FIELD_STEP: return known_there(f->step.of);
         case FIELD_CURVE: return known_there(f->curve.of);
@@ -129,7 +129,8 @@ Val call_marks(CALL_ARGS) {
         if (one) { p = &v; n = 1; } else if (!star_a_list(s, v, "marks() `at`", &p, &n)) return WRONG_;
         for (size_t i = 0; i < n && !BAD; i++) {
             if (l.is && (!numbers(s, p[i], &q, &k) || k != 2)) { star_fail(s, "marks() `at`: with seen= a place is (x, y), a pixel of the photograph, not `%v`", p[i]); return WRONG_; }
-            ADD(o.at, l.is ? call_through(&l, vec2(s, p[i], "marks() `at`")) : (RLineOn){.is = LINE_ON_NEAR, .near = vec3(s, p[i], "marks() `at`")});
+            if (l.is) ADD(o.at, call_through(&l, vec2(s, p[i], "marks() `at`")));
+            else { const RLineOns one_ = call_places(s, p[i], "marks() `at`"); if (!BAD) ADD(o.at, one_.p[0]); }
         }
         if (!n) STOP("marks() `at` is no place at all");
     }

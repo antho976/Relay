@@ -24,6 +24,7 @@
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
 //   test asks ..         what the daemon starts for each
+// run: meant 2
 // run: calls 350
 // run: more 350
 // run: side 12
@@ -1498,6 +1499,51 @@ static void kits(unsigned threads) {
     mem_close(&m);
     puts("kits: told whether they fit, and in the manifest");
 }
+/// What is asked in other words is done, and what does nothing is told: `has` stands in the answer, `hasnt` does not.
+static void meant(unsigned threads) {
+    #define CUP_ "a = Asset(\"SM_Cup\")\na.box((.1, .1, .1), at=(0, 0, .05), mat=\"Steel\")\n"
+    #define TEX_(mat) CUP_ "a.texture({\"Steel\": " mat "}, size=128).done()\n"
+    #define STAR_(at, more) TEX_("tex.like(\"paint\").add(tex.layer(color=\"#ff0000\", mask=tex.stamp(" at ", \"star\"" more ")))")
+    static const struct { const char *text, *ask, *has, *hasnt; } OF[] = {
+        {TEX_("tex.like(\"cobble\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"Oak\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"cobbler\")"), "\"op\":\"build\"", "\"ok\":false", NULL},
+        {TEX_("tex.like(\"chrome\", rust=.5)"), "\"op\":\"build\"", "has nothing that `rust` changes", NULL}, {TEX_("tex.like(\"steel\", rust=.5, heat=.4)"), "\"op\":\"build\"", "\"ok\":true", "changes, so it does nothing"},
+        {TEX_("tex.like(\"wood\", weave=\"twill\")"), "\"op\":\"build\"", "has nothing that `weave` changes", NULL}, {TEX_("tex.like(\"chrome\", rust=0)"), "\"op\":\"build\"", "\"ok\":true", "changes, so it does nothing"},
+        {"tex.cover(\"Grass\", \"valley\")\n" CUP_ "a.done()\n", "\"op\":\"build\"", "tex.cover(\\\"Grass\\\") is of nothing", NULL},
+        {STAR_("(0, -.05, .05), .04", ", dir=(0, -1, 0)"), "\"op\":\"build\"", "\"ok\":true", "a stamp at"}, {STAR_("(0, -.05, .05), .04", ""), "\"op\":\"build\"", "\"ok\":true", "a stamp at"},
+        {STAR_("(0, -.05, .05), .04", ", dir=(0, 0, 1), deep=.001"), "\"op\":\"build\"", "falls on nothing of its material", NULL}, {STAR_("(0, -.5, .05), .04", ""), "\"op\":\"build\"", "is 0.45 m off the skin", NULL},
+        {STAR_("(0, -.05, .05), .001", ""), "\"op\":\"build\"", "a stamp 1.0 mm", NULL},
+        // A file's own UVs are kept through add() where they are asked for; a box's cannot be.
+        {CUP_ "a.texture({\"Steel\": tex.like(\"paint\")}, size=64, uv=\"keep\").done()\n", "\"op\":\"build\"", "uv=\\\"wrap\\\"", NULL},
+        {TEX_("tex.like(\"paint\")"), "\"op\":\"export\",\"dir\":\"art\"", "\"ok\":true", NULL},
+        {"b = Asset(\"SM_B\")\nb.add(solid.file(\"art/SM_Cup.glb\"), \"Steel\")\nb.texture({\"Steel\": tex.like(\"paint\")}, size=64, uv=\"keep\").done()\n", "\"op\":\"build\"", "\"ok\":true", NULL},
+        {TEX_("tex.like(\"paint\")"), "\"op\":\"build\"", "\"ok\":true", NULL},
+        {NULL, "\"op\":\"build\",\"path\":\"m.star\",\"asset\":\"SM_Cup\"", "\"ok\":true", NULL}, {NULL, "\"op\":\"view\",\"name\":\"SM_Cup\",\"size\":\"96x64\",\"yaw\":20", "\"width\":96", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":[64,96],\"views\":\"front\"", "\"width\":96", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":\"large\"", "`size` is a number, not", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64.4,\"zoom\":\"2\"", "\"width\":64", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"zoom\":\"3x\"", "`zoom` is a number, not", NULL}, {NULL, "\"op\":\"diff\",\"a\":\"SM_Cup\",\"b\":\"SM_Cup\",\"picture\":\"maybe\"", "`picture` is true or false", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"left\"", "SM_Cup.sight", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":[\"front\",\"back\"]", "SM_Cup.sight", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"sideways\"", "views is sheet", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"turn\":20,\"from\":[[90,0]]", "\"ok\":false", NULL}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *last = "";
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 64 << 20});
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        JsonWrong w;
+        if (OF[i].text) put(jot_fmt(&m, "%s/m.star", root), OF[i].text, strlen(OF[i].text));
+        const char *recipe = strstr(OF[i].ask, "m.star") || strstr(OF[i].ask, "diff") ? "" : ",\"recipe\":\"m.star\"";
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s%s,\"root\":\"%s\"}", OF[i].ask, recipe, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, OF[i].has) || (OF[i].hasnt && strstr(said, OF[i].hasnt))) SAY("%s of\n%s  %s\n", OF[i].ask, OF[i].text ? OF[i].text : "the last", said);
+        // Two pictures one after the other are two files.
+        const char *path = jot_fmt(&m, "%.*s", TREE_T(jot_get(a, "path")->text));
+        if (*path && !strcmp(path, last)) SAY("%s: drawn over the one before, %s\n", OF[i].ask, path);
+        last = path;
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%zu asks as an agent says them\n", sizeof OF / sizeof *OF);
+}
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
@@ -1521,6 +1567,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "photo")) on_photo();
+    else if (!strcmp(argv[1], "meant")) meant((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "kits")) kits((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();

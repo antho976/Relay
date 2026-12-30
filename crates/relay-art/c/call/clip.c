@@ -197,7 +197,8 @@ DO(do_scene, "scene", 0, "things", "floor")
 }
 /// True, or the clip it stands as.
 static RTextOpt stands(Bound *b, const char *n) { Val v = got(b, n); if (!given(v)) return (RTextOpt){0}; if (is_text(v)) return (RTextOpt){true, said(v)}; return (RTextOpt){flag(b, n, false), T("")}; }
-DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance", "slope", "over", "kg", "gait")
+static Val goes(Star *s, Val self, const Val *a, bool run) {
+    OPTIONS(b, run ? "run" : "walk", run ? 0 : 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance", "slope", "over", "kg", "gait");
     RWalk o = {0}; bool path = has(&b, "path"); Val v, d; const Val *p; size_t n;
     if (path) o.path = call_points2(s, got(&b, "path"), "walk() `path`");
     if (path && !BAD && !o.path.n) star_fail(s, "walk() `path` needs a point to go to, such as [(0, -2), (2, -4)]");
@@ -220,7 +221,7 @@ DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway"
     o.travel = flag(&b, "travel", false) || o.over.is;
     o.load = maybe(&b, "kg");
     if (!BAD && o.load.is && !among(o.load.v, 0., 300.)) star_fail(s, "walk() `kg` is how heavy what it carries is, 10 a crate, 40 a sack, 75 a person: up to 300");
-    o.turn = real(&b, "turn", 0.); o.speed = call_over_none(s, real(&b, "speed", 1.), "walk() `speed`"); o.cycles = count(&b, "cycles", least_, least_);
+    o.turn = real(&b, "turn", 0.); o.speed = call_over_none(s, real(&b, "speed", run ? 4. : 1.), run ? "run() `speed`" : "walk() `speed`"); o.cycles = count(&b, "cycles", least_, least_);
     if (pairs(&b, "legs", &d, &p, &n)) for (size_t i = 0; i < n && named(&b, "legs", p[i]); i++) ADD(o.legs, (RTextReal){said(p[i]), num(s, star_get(s, d, p[i]), "walk() `legs`")});
     o.gait = maybe_text(&b, "gait");
     if (!BAD && o.gait.is) WORD(o.gait.v, four_WORDS, "walk() `gait`");
@@ -230,6 +231,9 @@ DO(do_walk, "walk", 1, "speed", "cycles", "legs", "stand", "lift", "bob", "sway"
     if (!BAD && o.stand.is && !among(o.stand.v, 0.1, 0.95)) star_fail(s, "walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95");
     return BAD ? WRONG_ : ACT(ACT_WALK, walk, NEW(RWalk, o));
 }
+CALL(do_walk) { UNUSED_; return goes(s, self, a, false); }
+// At such a speed it runs: the same gait, by the name it is looked for.
+CALL(do_run) { UNUSED_; return goes(s, self, a, true); }
 DO(do_turn, "turn", 1, "by", "stand")
     RActTurn o = {.by = real(&b, "by", 0.)};
     if (!BAD && !among(fabs(o.by), 1., 720.)) star_fail(s, "turn() is by 1 to 720 degrees, below zero to its right");
@@ -315,7 +319,7 @@ CALL(do_insect) {
     return c && call_insect_act(&AT(store(s)->recipe.figures, c->figure), c->index, &b, self, call_act) ? self : WRONG_;
 }
 static const Native ON_CLIP[] = {TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("bird", do_bird), TAKES("insect", do_insect), CALL_ON_CLIP(X) TAKES("key", do_key), TAKES("keys", do_keys), TAKES("pose", do_pose), {"face", do_face, PARAMS(AMOUNT), NULL, NULL}, TAKES("reach", do_reach), TAKES("aim", do_aim),
-    TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
+    TAKES("plant", do_plant), TAKES("touch", do_touch), TAKES("go", do_go), TAKES("scene", do_scene), TAKES("walk", do_walk), TAKES("run", do_run), TAKES("attack", call_act_strike), TAKES("turn", do_turn), TAKES("use", do_use), TAKES("layer", do_layer), TAKES("spring", do_spring),
     TAKES("clean", do_clean), {"loop", do_loop, PARAMS(BLEND), NULL, NULL}, TAKES("expect", do_expect), TAKES("ragdoll", do_ragdoll), {"speed", do_speed, PARAMS(BY), NULL, NULL}, {"trim", do_trim, PARAMS(ENDS), NULL, NULL},
     {"reverse", do_reverse, NULL, 0, NULL, NULL}, {"mirror", do_mirror, NULL, 0, NULL, NULL}, {"root_motion", do_root_motion, PARAMS(TURN), NULL, NULL}, {"in_place", do_in_place, PARAMS(TURN), NULL, NULL}};
 static Text show_clip(Star *s, Val v) { const CallClip *c = v.host->of; Text t = show(s, recipe_way_Text(), &c->name); return SAY("clip(%.*s)", TX(t)); }

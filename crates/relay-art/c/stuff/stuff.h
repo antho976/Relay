@@ -5,7 +5,7 @@
 #include "stuff/doc.h"
 
 /// Ready ones: what `like=` may be. `out` as the Rust has it, without a name; false for no such word.
-enum { STUFF_KINDS = 46 };
+enum { STUFF_KINDS = 47 };
 extern const char *const stuff_names[STUFF_KINDS];
 bool stuff_like(Text kind, RStuff *out);
 

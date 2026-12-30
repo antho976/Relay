@@ -63,6 +63,15 @@ static Laying ground_out(const Ground *g, V3 o, V3 d) {
     Laying l = ground_through(g, o, d);
     return l.is ? l : ground_through(g, add(o, v3(3e-4f, 2e-4f, 3e-4f)), d);
 }
+bool way_leaves(const Bvh *tree, D3 at, D3 dir, V3 *on, V3 *n) {
+    const Box3 box = bvh_box(tree);
+    const V3 o = narrow(at);
+    const Ground g = {tree, NULL, len(sub(box.hi, box.lo)) + len(sub(o, box.lo)), box.lo};
+    const Laying l = ground_out(&g, o, unit(narrow(dir)));
+    if (!l.is) return false;
+    *on = l.p; *n = l.n;
+    return true;
+}
 bool way_seen(const Bvh *tree, D3 eye, D3 dir, V3 *on, V3 *out) {
     const V3 o = narrow(eye), d = unit(narrow(dir));
     const Box3 box = bvh_box(tree);

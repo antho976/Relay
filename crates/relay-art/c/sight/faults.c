@@ -539,8 +539,9 @@ Doc *sight_faults(Mem *m, Star *s, const char *root, const Json *req, const Body
     }
     SeePaper paper = sight_sheet(m, &all, true);
     const Bytes png = see_png(m, &paper);
-    const char *path = SAY(".relay-art/views/%s.faults.png", match_file(m, b->name)), *why;
+    const char *path = SAY(".relay-art/views/%s.faults%s.png", match_file(m, b->name), folder_mark(m, req, NULL)), *why;
     if (!folder_write(m, root, path, png.p, png.n, &why)) return folder_fail(m, why);
+    folder_few(m, root, ".relay-art/views", SAY("%s.faults", match_file(m, b->name)));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, path));
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     stuff_doc_set(m, v, "faults", lines);

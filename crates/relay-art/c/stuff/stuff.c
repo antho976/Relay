@@ -78,6 +78,7 @@ static double usual(const RField *f) {
         }
         case FIELD_STEP: { double t = within((usual(f->step.of) - f->step.a) / (f->step.b - f->step.a), 0., 1.); return t * t * (3. - 2. * t); }
         case FIELD_POW: return pow(most(usual(f->pow.of), 0.), f->pow.by);
+        case FIELD_MARGIN: return usual(f->margin.of) > .5 ? f->margin.reach : -f->margin.reach;
         default: return 0.;
     }
 }
@@ -312,8 +313,12 @@ bool stuff_settle(Mem *m, RRecipe *r, const RStuffs *all, const StuffHelp *h, RS
         size_t n = 0;
         const char *near = h->near(h->of, s->name, known.p, known.n, &n);
         Text name = recipe_debug(m, recipe_way_Text(), &s->name), other = {near, n};
-        RWarning w = {.at = s->span, .message = JOIN(T("material("), name, T(") is of nothing this recipe makes"))};
-        w.fix = near ? JOIN(T("material("), recipe_debug(m, recipe_way_Text(), &other), T(", ..)")) : T("give a part mat= that name, or leave it out");
+        // As it was written: a cover's and water's are laid here by calls of their own.
+        Text call = T("material(");
+        for (size_t k = 0; k < r->covers.n; k++) if (recipe_alike(AT(r->covers, k).name, s->name)) call = T("tex.cover(");
+        for (size_t k = 0; k < r->waters.n; k++) if (recipe_alike(AT(r->waters, k).name, s->name)) call = T("tex.water(");
+        RWarning w = {.at = s->span, .message = JOIN(call, name, T(") is of nothing this recipe makes"))};
+        w.fix = near ? JOIN(call, recipe_debug(m, recipe_way_Text(), &other), T(", ..)")) : T("give a part mat= that name, or leave it out");
         PUSH(m, r->warnings, w);
     }
     return true;

@@ -18,7 +18,7 @@ static const Word WORDS[] = {
     {"rosegold", 0xe8b09a, 1.f, 0.22f}, {"gold", 0xffc65a, 1.f, 0.22f}, {"brass", 0xe6c26e, 1.f, 0.28f}, {"copper", 0xf2a582, 1.f, 0.28f}, {"bronze", 0xb98a5a, 1.f, 0.35f},
     {"chrome", 0xe2e4e6, 1.f, 0.05f}, {"mirror", 0xf4f4f4, 1.f, 0.02f}, {"silver", 0xf7f4ec, 1.f, 0.2f}, {"titan", 0xa8a29a, 1.f, 0.35f}, {"alumin", 0xe6e8e9, 1.f, 0.3f},
     {"blacksteel", 0x2a2c30, 1.f, 0.38f}, {"gunmetal", 0x3a3d42, 1.f, 0.35f}, {"darksteel", 0x3a3d42, 1.f, 0.38f}, {"steel", 0xc4c6c8, 1.f, 0.3f}, {"iron", 0x8f8e8c, 1.f, 0.45f},
-    {"metal", 0xb4b6b8, 1.f, 0.35f}, {"rust", 0x7a4026, 0.2f, 0.85f}, {"rubber", 0x1b1b1d, 0.f, 0.75f}, {"tire", 0x1b1b1d, 0.f, 0.8f}, {"leather", 0x5b3a26, 0.f, 0.5f},
+    {"metal", 0xb4b6b8, 1.f, 0.35f}, {"rust", 0x7a4026, 0.2f, 0.85f}, {"latex", 0x0f0f11, 0.f, 0.13f}, {"vinyl", 0x141417, 0.f, 0.1f}, {"neoprene", 0x17181b, 0.f, 0.8f}, {"spandex", 0x22305a, 0.f, 0.44f}, {"rubber", 0x1b1b1d, 0.f, 0.75f}, {"tire", 0x1b1b1d, 0.f, 0.8f}, {"leather", 0x5b3a26, 0.f, 0.5f},
     {"fabric", 0x8a8478, 0.f, 0.9f}, {"cloth", 0x8a8478, 0.f, 0.9f}, {"shingle", 0x6b5644, 0.f, 0.85f}, {"room", 0x4a3a2c, 0.f, 0.9f}, {"soil", 0x5a4431, 0.f, 0.95f},
     {"carved", 0x969084, 0.f, 0.8f}, {"inlay", 0x3a3c40, 0.f, 0.5f}, {"thatch", 0xa08a55, 0.f, 0.95f}, {"straw", 0xb99a55, 0.f, 0.9f}, {"plank", 0x7d5836, 0.f, 0.6f},
     {"curtain", 0x8a6644, 0.f, 0.9f}, {"linen", 0xb9ab8c, 0.f, 0.9f}, {"cotton", 0xcdc5b4, 0.f, 0.9f}, {"wool", 0x6b6255, 0.f, 0.95f}, {"felt", 0x5d594f, 0.f, 0.95f},

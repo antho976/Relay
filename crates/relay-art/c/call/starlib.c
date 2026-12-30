@@ -125,6 +125,8 @@ bool call_add_part(Star *s, Val self, Bound *b, RShape shape, Text mat, Xf xf, R
     if (!strcmp(b->fname, "add") && star_has(b, "sharp")) p.sharp = call_own_sharp(b);
     p.span = here(s);
     if (BAD) return false;
+    if (p.uv == UV_KEPT && star_has(b, "grain") && has(b, "grain"))
+        ADD(store(s)->recipe.warnings, (RWarning){p.span, T("grain= turns the grain of box UVs, and this part keeps its own: it changes nothing here"), T("uv=\"box\", or say it of the pattern: tex.noise(.., along=\"down\")")});
     RAssetRecipe *a = call_asset(s, self);
     if (a->done) { star_fail(s, "%t is already done(); start another Asset", a->name); return false; }
     ADD(a->parts, p);

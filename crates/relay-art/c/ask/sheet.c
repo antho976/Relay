@@ -43,7 +43,7 @@ Doc *ask_look(Mem *m, const AskTool *t, const char *rel, const FxAsk *a, const J
     // What is light is seen in the dark; what is a thing, in light.
     bool lit = fx_flies((FxKind)a->kind) || solid(a->kind);
     stuff_doc_set(m, v, "path", text(m, rel));
-    stuff_doc_set(m, v, "name", text(m, ask_say(m, "%s.look", name)));
+    stuff_doc_set(m, v, "name", text(m, ask_say(m, "%s.look%s", name, folder_mark(m, req, NULL))));
     stuff_doc_add(m, of, text(m, name));
     stuff_doc_set(m, v, "of", of);
     stuff_doc_set(m, v, "light", text(m, lit ? "studio" : "none"));

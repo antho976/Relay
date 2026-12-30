@@ -324,6 +324,8 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         double least_ = 1.;
         for (int i = 0; i < 3; i++) least_ = least(least_, through.c[i]);
         double a = picture(worn, PIC_COLOR) ? 0.25 : held(1. - least_, 0.06, 0.75);
+        // Rubber or milky plastic lets a part of the light through and throws the rest back in its own colour.
+        if (glass < 1. && picture(worn, PIC_COLOR)) a = 1. - (1. - a) * held(glass, 0., 1.);
         for (int i = 0; i < 3; i++) through.c[i] = held((through.c[i] - (1. - a)) / a, 0., 1.);
         if (picture(worn, PIC_CLEAR)) return dusty(m, of, name, worn, base, held(glass, 0., 1.), through, a, glows, glow, power, scale);
         SET(&o, "transparency", "1");

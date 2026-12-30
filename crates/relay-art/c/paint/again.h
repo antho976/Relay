@@ -18,7 +18,9 @@ LIST(Sum, Sums);
 static inline void sum_with(Sum *a, const Sum *b) { a->all += b->all; a->bright += b->bright; a->dark += b->dark; a->light += b->light; }
 
 /// All that was found on the model, in memory of its own: what is in `mem` too.
-typedef struct { Mem mem; Painting p; Scene scene; const Rims *rims; V4s turns; bool marked; void *above; } Found;
+typedef struct { const What *what; const char *said; Shorts v; float by; } Shored;                 // of paint/shore.h: `v` times `by` at each pixel
+LIST(Shored, Shoreds);
+typedef struct { Mem mem; Painting p; Scene scene; const Rims *rims; V4s turns; bool marked; void *above; Shoreds shores; } Found;
 /// A new one, with nothing in it; and the end of one.
 Found *again_found(void);
 void again_drop(Found *f);

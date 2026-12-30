@@ -213,6 +213,37 @@ static void gone(const char *path) {
     closedir(d);
     rmdir(path);
 }
+/// Two asks that differ in what is drawn go by names of their own, and of those only so many are kept.
+static void marks_(void) {
+    static const char *const SAID[] = {"{\"op\":\"view\",\"path\":\"a.star\",\"size\":64}", "{\"size\":64,\"fresh\":true,\"root\":\"/\"}", "{\"size\":65}", "{\"fresh\":true}"};
+    char top[] = "/tmp/art-view-XXXXXX", at[4][32];
+    const char *why;
+    Mem m;
+    mem_open(&m);
+    for (int i = 0; i < 4; i++) {
+        Json j;
+        JsonWrong w;
+        if (!json_read(&m, (const uint8_t *)SAID[i], strlen(SAID[i]), &j, &w)) SAY("no JSON\n");
+        snprintf(at[i], sizeof at[i], "%s", folder_mark(&m, &j, NULL));
+    }
+    if (strcmp(at[0], at[1]) || !strcmp(at[0], at[2]) || strlen(at[0]) != 5 || *at[3]) SAY("marks: '%s' '%s' '%s' '%s'\n", at[0], at[1], at[2], at[3]);
+    if (!mkdtemp(top)) SAY("no folder to be had\n");
+    for (int i = 0; i < 40; i++) {
+        char rel[64];
+        snprintf(rel, sizeof rel, "v/SM_A.lit-%c%c%c%c.png", 'a' + i / 8, 'a' + i % 8, 'x', 'y');
+        if (!folder_write(&m, top, rel, "x", 1, &why)) SAY("not written: %s\n", why);
+        if (!i && !folder_write(&m, top, "v/SM_A.lit.png", "x", 1, &why)) SAY("not written: %s\n", why);
+        folder_few(&m, top, "v", "SM_A.lit");
+        usleep(6000);                       // a file's time goes by steps of a few thousandths
+        Bytes b;
+        if (!folder_read(&m, top, rel, &b, &why) || !folder_read(&m, top, "v/SM_A.lit.png", &b, &why)) SAY("what was just drawn is gone: %s\n", rel);
+    }
+    size_t left = 0;
+    for (int i = 0; i < 40; i++) { char rel[64]; Bytes b; snprintf(rel, sizeof rel, "v/SM_A.lit-%c%c%c%c.png", 'a' + i / 8, 'a' + i % 8, 'x', 'y'); left += folder_read(&m, top, rel, &b, &why); }
+    if (left != 24) SAY("%zu marked pictures are kept, not 24\n", left);
+    gone(top);
+    mem_close(&m);
+}
 static int paths(int n) {
     static const char *const BITS[] = {"a", "b.png", "..", ".", "", "c d", "\xc3\xa9", "out", "x.glb", "~", "a.b.c"};
     char top[] = "/tmp/art-view-XXXXXX", root[64], at[64];
@@ -295,7 +326,7 @@ static void kept(void) {
 }
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
-    if (!strcmp(argv[1], "paths")) kept();
+    if (!strcmp(argv[1], "paths")) { kept(); marks_(); }
     int n = atoi(argv[2]);
     return !strcmp(argv[1], "shapes") ? shapes(n) : !strcmp(argv[1], "lit") ? lit(n) : !strcmp(argv[1], "films") ? films(n) : !strcmp(argv[1], "paths") ? paths(n) : 2;
 }

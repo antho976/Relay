@@ -49,8 +49,9 @@ static const struct { const char *name; RStuff is; } KINDS[] = {
     {"neon", {.color = C(0.05, 0.05, 0.05), .rough = IS(0.3), .glow = C(0.1, 0.7, 1.), .power = IS(14.)}},
     // Light in the air with nothing behind it, that will not hold quite still; its lines and cells are painted (tex.hologram).
     {"hologram", {.color = C(0.004, 0.012, 0.016), .rough = IS(0.9), .glow = C(0.04, 0.57, 1.), .power = IS(2.), .sheer = 0.4, .two_sided = IS(true), .live = {true, {{"flicker", 7}, 4., 0., {0}}}}},
+    {"spandex", {.color = C(0.016, 0.030, 0.102), .rough = IS(0.44), .sheen = 0.25}},
     {"lamp", {.color = C(0.8, 0.8, 0.8), .rough = IS(0.6), .glow = C(1., 0.72, 0.42), .power = IS(10.)}},
 };
 #undef C
 #undef IS
-const char *const stuff_names[STUFF_KINDS] = {"veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet", "hologram"};
+const char *const stuff_names[STUFF_KINDS] = {"veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet", "hologram", "spandex"};

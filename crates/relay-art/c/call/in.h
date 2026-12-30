@@ -167,6 +167,12 @@ bool call_goods_built(Bound *b, Text name, Val v, CallSet *made);     // false: 
 Val call_ware(CALL_ARGS), call_stock(CALL_ARGS);
 RLayers call_adopted(Star *s, const RTexts *files);             // the look of models taken in from outside
 RTexture *call_texture_usual(Star *s, RSpan span);              // a.texture() with nothing said
+Val call_coated(CALL_ARGS), call_margin(CALL_ARGS), call_runs(CALL_ARGS), call_round(CALL_ARGS);                   // coat.c: tex.coat, tex.margin, tex.runs, tex.round
+RLineOns call_places(Star *s, Val v, const char *what);         // (x, y, z), six numbers as tex.round has them, or a list of either
+RField call_on_paint(Star *s, Val v, const char *what);         // a field that is asked before the heights are painted: not tex.raised, not tex.sunk
+RLayers call_ready(Star *s, Text name, const CallLook *look);   // a ready material by its name. BAD: there is none
+bool call_layers_named(Star *s, Text name);                     // whether a word is a ready material's
+D3 call_color_of(const char *hex);
 Val call_mat(Star *s, RLayers l);                              // a material of these coats
 /// One more solid of a material: beside what is of that one already. `call_joined` makes one solid of each lot.
 typedef struct { Text name; RShapes of; } CallLot;

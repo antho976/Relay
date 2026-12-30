@@ -24,13 +24,17 @@ const MatsFabric mats_fabrics[MATS_FABRICS] = {
     {"burlap", {0.35, 6000., 60., 2.2e-4, 1.2}, 0.003},
     // Rings, not threads: it has no stiffness of its own and all its weight.
     {"mail", {9., 40000., 60., 1e-6, 0.1}, 0.004},
+    // No thread runs in them, so they give alike every way; rubber gives far, foam is light for how thick it is.
+    {"latex", {0.4, 260., 90., 8e-6, 0.9}, 0.0008},
+    {"vinyl", {0.36, 3500., 700., 9e-5, 0.8}, 0.0014},
+    {"neoprene", {0.55, 700., 260., 5e-4, 0.7}, 0.0045},
 };
 static const MatsFabric *known(Text low) {
     for (int i = 0; i < MATS_FABRICS; i++) if (recipe_is(low, mats_fabrics[i].name)) return &mats_fabrics[i];
     return NULL;
 }
 const MatsFabric *mats_fabric(Mem *m, Text name) {
-    static const char *const OTHER[][2] = {{"cloth", "cotton"}, {"plain", "cotton"}, {"fabric", "cotton"}, {"hide", "leather"}, {"fur", "leather"}, {"lace", "gauze"}, {"veil", "gauze"}, {"hemp", "canvas"}, {"chainmail", "mail"}, {"chain mail", "mail"}, {"chain", "mail"}, {"sackcloth", "burlap"}, {"hessian", "burlap"}, {"sack", "burlap"}, {"corduroy", "twill"}, {"flannel", "wool"}, {"tulle", "gauze"}, {"organza", "taffeta"}, {"brocade", "taffeta"}, {"muslin", "cotton"}, {"spandex", "jersey"}, {"lycra", "jersey"}, {"nylon", "taffeta"}, {"polyester", "satin"}};
+    static const char *const OTHER[][2] = {{"cloth", "cotton"}, {"plain", "cotton"}, {"fabric", "cotton"}, {"hide", "leather"}, {"fur", "leather"}, {"lace", "gauze"}, {"veil", "gauze"}, {"hemp", "canvas"}, {"chainmail", "mail"}, {"chain mail", "mail"}, {"chain", "mail"}, {"sackcloth", "burlap"}, {"hessian", "burlap"}, {"sack", "burlap"}, {"corduroy", "twill"}, {"flannel", "wool"}, {"tulle", "gauze"}, {"organza", "taffeta"}, {"brocade", "taffeta"}, {"muslin", "cotton"}, {"spandex", "jersey"}, {"lycra", "jersey"}, {"nylon", "taffeta"}, {"polyester", "satin"}, {"rubber", "latex"}, {"pvc", "vinyl"}, {"patent", "vinyl"}, {"wetsuit", "neoprene"}};
     Text low = mats_low(m, name);
     const MatsFabric *f = known(low);
     for (size_t i = 0; !f && i < sizeof OTHER / sizeof *OTHER; i++) if (recipe_is(low, OTHER[i][0])) f = known(recipe_words(OTHER[i][1]));
