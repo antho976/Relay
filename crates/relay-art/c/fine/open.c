@@ -159,7 +159,21 @@ static bool all_there(FineFile *f) {
     for (size_t i = 0; i < weft_many(scenes); i++) if (!in_list(f, there(scenes->p[i].is, "nodes"), "nodes", "scenes")) return false;
     for (size_t i = 0; i < weft_many(meshes); i++) {
         Tree *prims = there(meshes->p[i].is, "primitives");
-        for (size_t k = 0; k < weft_many(prims); k++) if (!in_list(f, there(prims->p[k].is, "attributes"), "accessors", "meshes") || !in_list(f, there(prims->p[k].is, "indices"), "accessors", "meshes")) return false;
+        for (size_t k = 0; k < weft_many(prims); k++) {
+            if (!in_list(f, there(prims->p[k].is, "attributes"), "accessors", "meshes") || !in_list(f, there(prims->p[k].is, "indices"), "accessors", "meshes")) return false;
+            Tree *targets = there(prims->p[k].is, "targets");
+            for (size_t t = 0; t < weft_many(targets); t++) if (!in_list(f, targets->p[t].is, "accessors", "meshes")) return false;
+        }
+    }
+    static const char *const NAMES[][3] = {{"skins", "inverseBindMatrices", "accessors"}, {"accessors", "bufferView", "bufferViews"}, {"images", "bufferView", "bufferViews"}, {"textures", "source", "images"}, {"textures", "sampler", "samplers"}};
+    for (size_t k = 0; k < sizeof NAMES / sizeof *NAMES; k++) {
+        Tree *l = there(f->doc, NAMES[k][0]);
+        for (size_t i = 0; i < weft_many(l); i++) if (!in_list(f, there(l->p[i].is, NAMES[k][1]), NAMES[k][2], NAMES[k][0])) return false;
+    }
+    Tree *moves = there(f->doc, "animations");
+    for (size_t i = 0; i < weft_many(moves); i++) {
+        Tree *l = there(moves->p[i].is, "samplers");
+        for (size_t k = 0; k < weft_many(l); k++) if (!in_list(f, there(l->p[k].is, "input"), "accessors", "animations") || !in_list(f, there(l->p[k].is, "output"), "accessors", "animations")) return false;
     }
     for (size_t i = 0; i < weft_many(mats); i++) if (!textures_in(f, mats->p[i].is, 0)) return false;
     return true;
