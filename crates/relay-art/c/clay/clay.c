@@ -7,7 +7,7 @@ enum { PER_SPAN = 3, STROKES_MOST = 400000, ROUGH_ = 150, ROUGH_LOOK = 90 };
 /// The forms so far in triangles, not fine: what strokes are strewn on and lines are cast at.
 typedef struct { uint32_t forms, first; float h, size; Net net; V3s ways; Bvh tree; Wide wide; } Rough;
 typedef struct { Mem *mem, *say; const Makers *by; ClayField f; float fine, h, narrow;               // `narrow`: half as wide as the narrowest stroke
-    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; Net cut; float cut_h; } Works;      // cut: of what is frozen, what the frames of a close look see, finer
+    const char *names[CLAY_MARKS]; int marks; uint32_t forms; Rough rough; Net frozen; uint32_t frozen_at; bool coarse; Net cut; float cut_h; } Works;      // cut: of what is frozen, what the frames of a close look see, finer
 
 static int marked(Works *w, const char *name) {
     if (!name) return -1;
@@ -519,7 +519,7 @@ static Why strokes(Works *w, Mem *own, const ClayStep *s, uint32_t first) {
 
 // ---- its skin
 static float suits(Works *w) {
-    if (looked(w) > 0.f) return mostf(w->fine, looked(w));
+    if (looked(w) > 0.f) return w->coarse && w->fine > 0.f ? w->fine : mostf(w->fine, looked(w));
     if (w->fine > 0.f) return w->fine;
     // About a million triangles; more where strokes are finer than that shows, up to what pictures of it show.
     float size = sqrtf(net_area(&w->rough.net, w->by->threads));
@@ -815,7 +815,7 @@ static Why sane(const ClayStep *s) {
 Why clay_made(Mem *mem, const Clay *c, const Makers *by, Mesh *out) {
     Mem work;
     mem_open(&work);
-    Works w = {.mem = &work, .say = mem, .by = by, .fine = c->fine, .h = by->look != 0.f ? 0.f : c->fine, .narrow = 1e30f, .f = {.mem = &work, .threads = by->threads, .look = by->look != 0.f}};
+    Works w = {.mem = &work, .say = mem, .by = by, .fine = c->fine, .coarse = c->coarse, .h = by->look != 0.f ? 0.f : c->fine, .narrow = 1e30f, .f = {.mem = &work, .threads = by->threads, .look = by->look != 0.f}};
     Ids firsts = {0};
     Why bad = c->fine == 0.f || sized(c->fine) ? NULL : "fine= is metres between points, above zero";
     uint32_t first = 0;

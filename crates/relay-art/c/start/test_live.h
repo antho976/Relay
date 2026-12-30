@@ -1,5 +1,6 @@
 // What lives, to begin from, with no recipe round it (start/test.c).
 //   test laid <n>                      every kind in every form as it is, at both ends of each slider, and n times with sliders anywhere: laid down, each number sound, its places told apart
+//   test looked <threads> <from> <to>       those kinds made for a look alone, each form: one piece still
 //   test skin <threads> <from> <to> <by>    those kinds made, each form as it is and with sliders anywhere: closed, one piece, each place at the skin; by: 1, or so many
 //                                      times as coarse, for the checkers: then only that it is made and closed
 //   test set <threads> <n>             n times one of them on another of them at a place of its: one piece
@@ -132,6 +133,15 @@ static void skinned(const StartAsk *a, unsigned threads, double by) {
     }
     done(&k);
 }
+/// For a look alone, however small: no twig and no beak falls to crumbs.
+static void looked_at(const StartAsk *a, unsigned threads) {
+    Maker k; StartWork w; Mesh s; size_t pieces = 0;
+    ready(&k, threads); told(a);
+    k.needs.by.look = -1.f / 60.f;
+    if (start_lay(&k.m, a, &w) && made(&k, &w.shape, &s, &pieces) && pieces != 1) amiss(crumb(&k, &s, pieces));
+    points += s.at.n;
+    done(&k);
+}
 /// A part put where another has a place, as large as fits there.
 static void set_on(unsigned threads) {
     const StartKind *body, *thing; StartWork a, b; Mesh s; size_t pieces = 0, n = 0; Maker k;
@@ -180,6 +190,10 @@ static bool test_live(int n, char **a) {
         const StartKind *k; size_t many = 0;
         for (size_t i = (size_t)atoi(a[3]); i < (size_t)atoi(a[4]) && (k = start_nth(i)); i++) for (size_t f = 0; f < forms_of(k); f++) for (int e = 0; e < 2; e++, many++) { StartAsk one = ask_of(k, f); dice = (uint32_t)(i * 97 + f * 31 + 5); if (e) anywhere(&one); skinned(&one, (unsigned)atoi(a[2]), atof(a[5])); }
         printf("%zu made, %zu points, places at most %.1f%% of a thing off its skin, %d wrong\n", many, points, (double)worst * 100., bad);
+    } else if (n > 4 && !strcmp(a[1], "looked")) {
+        const StartKind *k; size_t many = 0;
+        for (size_t i = (size_t)atoi(a[3]); i < (size_t)atoi(a[4]) && (k = start_nth(i)); i++) for (size_t f = 0; f < forms_of(k); f++, many++) { const StartAsk one = ask_of(k, f); looked_at(&one, (unsigned)atoi(a[2])); }
+        printf("%zu looked at, %zu points, %d wrong\n", many, points, bad);
     } else if (n > 3 && !strcmp(a[1], "set")) { for (int i = 0; i < atoi(a[3]); i++) set_on((unsigned)atoi(a[2])); printf("%s set, %zu points, %d wrong\n", a[3], points, bad); }
     else return false;
     return true;

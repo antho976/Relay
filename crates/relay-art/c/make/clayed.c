@@ -182,7 +182,7 @@ SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose 
     return out;
 }
 Why make_clay(MakeNeeds *n, Mem *m, const RClay *c, const Makers *by, Mesh *out) {
-    Clay clay = {.fine = fabsf((float)c->fine)};       // below 0: begun by c/start
+    Clay clay = {.fine = fabsf((float)c->fine), .coarse = c->fine < 0.};       // below 0: begun by c/start
     Makers mine = *by;
     if (by->close && by->close->of != c) mine.close = NULL;
     Why bad = laid(n, m, c, &mine, NULL, 0, &clay.steps);

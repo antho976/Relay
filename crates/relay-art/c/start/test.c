@@ -9,6 +9,7 @@
 // run: skin 2 9 10 3
 // run: skin 2 3 4 4
 // run: skin 2 25 26 3
+// run: looked 2 24 26
 // run: set 2 2
 // threads: skin 4 25 26 4
 #include "start/test_live.h"

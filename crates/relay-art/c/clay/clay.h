@@ -47,7 +47,7 @@ typedef struct {
     const Mesh *body, *part;            // part: of a close look what its frames see of the body, finer; NULL: none
 } ClayStep;
 LIST(ClayStep, ClaySteps);
-typedef struct { float fine; ClaySteps steps; } Clay;      // `fine`: metres between points, 0 for what suits it
+typedef struct { float fine; ClaySteps steps; bool coarse; } Clay;      // `fine`: metres between points, 0 for what suits it; `coarse`: that is as wide as its thin parts bear, so a look has no fewer
 enum { CLAY_MARKS = 12 };                   // the most names a body's marks have
 
 /// The body, closed, in triangles, with its marks. `by` is asked for `where`'s fields.
