@@ -214,7 +214,9 @@ static void plain_points(Going *g) {
             jot_u64(jot_get(prims->p[k].is, "material"), &at);
             mat = nth(mats, at);
             if (!object(a)) continue;
-            Named n = {.m = g->m, .k = &(Kept){0}};
+            Kept none;
+            memset(&none, 0, sizeof none);
+            Named n = {.m = g->m, .k = &none};
             if (mat) each_picture(mat, picture_wanted, &n, 0);
             // A crowd's dye and the layers of a pelt are colours; else they are wear and dirt.
             const bool dyed = mat && (jot_yes(relay(mat, "tint")) || object(relay(mat, "fur")));
