@@ -880,7 +880,7 @@ def _patches():
 def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
     """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
     Where it goes out of lo..hi it is cut flat, and said. loose: more where f grows faster or slower than metres do and something is missing; it is raised by itself while the
-    skin has holes; fit: how often each point is moved onto the skin, 0 for not at all."""
+    skin has holes; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell."""
     lo, hi = np.float64(lo), np.float64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
@@ -992,13 +992,124 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
         g = (y @ t) / (4 * h * h)
         d = -y.mean(1, keepdims=True) * g / np.maximum((g * g).sum(1, keepdims=True), 1e-12)
         v += d * np.minimum(1, .5 * cell / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30))
-    # Cut along the shorter way across.
+    # Cut along the shorter way across; along an edge, where one runs through.
+    went = (_sharpened(at, v, q, cell) if fit else np.zeros(len(v), bool))[q]
     short = np.linalg.norm(v[q[:, 0]] - v[q[:, 2]], axis=1) <= np.linalg.norm(v[q[:, 1]] - v[q[:, 3]], axis=1)
+    one, two = went[:, 0] & went[:, 2], went[:, 1] & went[:, 3]
+    short = np.where(one != two, one, short)
     f_ = np.where(short[:, None], q[:, [0, 1, 2, 0, 2, 3]], q[:, [1, 2, 3, 1, 3, 0]]).reshape(-1, 3)
     o = Mesh(v, f_, mat=mat)
     edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
     return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None
+
+
+
+def _sharpened(at, v, q, cell):
+    """Edges and points where they are, to the hair: a grid sees nothing of a blade where it is thinner than a cell, so its edge ends early and in steps. Each point of v
+    beside which the skin turns back upon itself goes on along the middle of the wedge to where that ends, some cells far at most. Which points went, (n,) bool."""
+    went = np.zeros(len(v), bool)
+    # Which way each point's own side looks, by the field: the mesh itself is rough there.
+    t = np.float64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * cell * .02
+    g = np.stack([at(v + z) for z in t], -1) @ t / (4 * (cell * .02) ** 2)
+    grows = np.maximum(np.linalg.norm(g, axis=1), 1e-30)
+    g /= grows[:, None]
+    a = g[q]
+    turns = np.minimum(np.einsum("ijk,ijk->ij", a, a[:, [1, 2, 3, 0]]).min(1), np.einsum("ijk,ijk->ij", a[:, :2], a[:, 2:]).min(1)) < .5
+    # An edge and not a crease: there the two sides look away from each other. A point that has both is left alone.
+    h, z = (np.concatenate([x[:, i] - x[:, j] for i, j in ((0, 1), (1, 2), (2, 3), (3, 0), (0, 2), (1, 3))]) for x in (a, v[q]))
+    who = np.concatenate([q[:, i] for i in (0, 1, 2, 3, 0, 1)] + [q[:, i] for i in (1, 2, 3, 0, 2, 3)])
+    d = (h * z).sum(1)
+    apart, near = (np.bincount(who, np.tile(np.maximum(x, 0), 2), len(v)) for x in (d, -d))
+    r = np.unique(q[turns])
+    r = r[near[r] < .1 * apart[r]]
+    if not len(r):
+        return went
+    slot = np.full(len(v), -1)
+    slot[r] = np.arange(len(r))
+    b = q[(slot[q] >= 0).any(1)]
+    m, w = np.repeat(slot[b].reshape(-1), 4), np.repeat(b[:, None], 4, 1).reshape(-1)
+    m, n = m[m >= 0], g[w[m >= 0]]
+    # Across the wedge: the way in which its two sides differ most; out of it: between the two, however many points each has.
+    c = np.stack([np.bincount(m, n[:, i] * n[:, j], len(r)) for i in range(3) for j in range(3)], -1).reshape(-1, 3, 3)
+    mean = np.stack([np.bincount(m, n[:, k], len(r)) for k in range(3)], -1) / np.bincount(m, minlength=len(r))[:, None]
+    c -= mean[:, :, None] * mean[:, None, :] * np.bincount(m, minlength=len(r))[:, None, None]
+    across = np.linalg.eigh(c)[1][:, :, 2]
+    d = ((n - mean[m]) * across[m]).sum(1)
+    o = np.zeros((len(r), 3))
+    for u in (d > 0, d <= 0):
+        x = np.stack([np.bincount(m[u], n[u, k] * d[u] ** 2, len(r)) for k in range(3)], -1)
+        o += x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-30)
+    o -= across * (o * across).sum(1, keepdims=True)
+    long = np.linalg.norm(o, axis=1)
+    o /= np.maximum(long, 1e-30)[:, None]
+    keep = long > .02
+    r, o, across, long = r[keep], o[keep], across[keep], long[keep]
+    if not len(r):
+        return went
+
+    def middle(p, wide):
+        """The place across from p where f is least, and f there."""
+        t = np.linspace(-1, 1, 5) * wide
+        y = at((p[:, None] + across[:, None] * t[None, :, None]).reshape(-1, 3)).reshape(len(p), 5)
+        k = y.argmin(1)
+        i = np.clip(k, 1, 3)
+        a, b, d = (np.take_along_axis(y, (i + j)[:, None], 1)[:, 0] for j in (-1, 0, 1))
+        w = np.where(a + d - 2 * b > 1e-12, .5 * (a - d) / np.maximum(a + d - 2 * b, 1e-12), 0)
+        w = np.where(k == i, np.clip(w, -1, 1), k - i) * (t[1] - t[0]) + t[i]
+        z = p + across * w[:, None]
+        return z, at(z)
+
+    # Out until it is past the end: how far is told by f and by how open the wedge is. Then closer from both sides.
+    slope = grows[r] * long / 2
+    p, y = middle(v[r] - o * .5 * cell, cell)
+    keep = y < 0
+    r, o, across, slope, p, y = r[keep], o[keep], across[keep], slope[keep], p[keep], y[keep]
+    if not len(r):
+        return went
+    past, z, found = p.copy(), y.copy(), np.zeros(len(r), bool)
+    for i in range(8):
+        k = np.where(found, y / np.minimum(y - z, -1e-30), 0)
+        k = np.clip(k, .1, .9) if i % 3 else k * 0 + .5
+        w = np.where(found, ((past - p) * o).sum(1) * k, np.clip(-1.2 * y / slope, .3 * cell, 1.5 * cell))
+        a, b = middle(p + o * w[:, None], cell * (.7 if i < 3 else .3))
+        u = b < 0
+        found |= ~u
+        past[~u], z[~u] = a[~u], b[~u]
+        p[u], y[u] = a[u], b[u]
+    x = p + (past - p) * (y / np.minimum(y - z, -1e-30))[:, None]
+    p = np.where((np.abs(at(x)) < .02 * cell * slope)[:, None], x, p)
+    fine = found & (np.linalg.norm(p - v[r], axis=1) < 4 * cell)
+    # None goes out alone: a spike that is, and no edge.
+    r, o, p = r[fine], o[fine], p[fine]
+    to = v.copy()
+    to[r] = p
+    slot[:] = -1
+    slot[r] = np.arange(len(r))
+    for _ in range(3):
+        far = np.full(len(r), -np.inf)
+        for i in range(4):
+            m = slot[q[:, i]]
+            for j in (1, 2, 3):
+                k = m >= 0
+                np.maximum.at(far, m[k], ((to[q[k, (i + j) % 4]] - p[m[k]]) * o[m[k]]).sum(1))
+        back = (far < -1.2 * cell) & (to[r] == p).all(1)
+        if not back.any():
+            break
+        to[r[back]] = v[r[back]]
+    went[r[(to[r] == p).all(1)]] = True
+    # One left behind among such that all went is between them, where the skin is; one that hangs off the skin is between those that do not.
+    e = np.concatenate([q[:, [i, (i + 1) % 4]] for i in range(4)] + [q[:, [(i + 1) % 4, i]] for i in range(4)])
+    off = np.abs(at(to)) > .1 * cell * grows
+    many, all_ = np.bincount(e[:, 0], minlength=len(v)), np.bincount(e[:, 0], went[e[:, 1]], len(v))
+    e = e[(off | (~went & (all_ == many)))[e[:, 0]] & ~off[e[:, 1]]]
+    r, m, many = np.unique(e[:, 0], return_inverse=True, return_counts=True)
+    if len(r):
+        p = np.stack([np.bincount(m, to[e[:, 1], k], len(r)) for k in range(3)], -1) / many[:, None]
+        k = np.abs(at(p)) < .05 * cell * grows[r]
+        to[r[k]], went[r[k]] = p[k], went[r[k]] | (all_[r[k]] > 0)
+    v[:] = to
+    return went
 
 
 def one_skin(parts, r=None, joints=None, fold=0, detail=.4):

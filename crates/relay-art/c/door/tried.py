@@ -136,6 +136,25 @@ told("one that is cut off is closed flat and says so", "goes out of lo..hi" in s
 steep = ra.surface(lambda p: 7 * egg(p), (-.12,) * 3, (.12,) * 3, .004)
 told("a steep field is whole by itself", gaps(steep) == 0 and steep.told.get("loose", 0) > 2 and np.abs(egg(steep.v)).max() < .001, f"{steep.told} {gaps(steep)} open")
 
+# A blade's edge, slantwise over the grid: where it is and straight, though there it is far thinner than a cell; and nothing of it turned over.
+turn_ = np.linalg.qr(np.float64([[.8, .1, .3], [.5, .9, -.2], [.33, -.3, 1]]))[0]
+
+
+def blade(p, w=.03, t=.004):
+    r = (w * w + t * t) / (2 * t)
+    a, b, c = (p @ turn_).T
+    return np.maximum(np.maximum(np.hypot(b, c + r - t) - r, np.hypot(b, c - r + t) - r), abs(a) - .15)
+
+
+m = ra.surface(blade, (-.2,) * 3, (.2,) * 3, .004)
+x = m.v @ turn_
+rim = np.array([np.abs(x[np.abs(x[:, 0] - u) < .003, 1]).max() for u in np.linspace(-.13, .13, 40)])
+y = x[m.f]
+n_ = np.cross(y[:, 1] - y[:, 0], y[:, 2] - y[:, 0])
+up = (y[:, :, 2] > -2e-5).all(1) & (y[:, :, 2] > 1e-4).any(1)
+told("a blade thinner than the cells keeps its edge", not (np.unique(np.sort(m.f[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1), axis=0, return_counts=True)[1] % 2).any() and np.abs(rim - .03).max() < 1e-4, f"{len(m.f)} triangles, off by {np.abs(rim - .03).max() * 1000:.2f} mm")
+told("and nothing of it lies turned over", -n_[up & (n_[:, 2] < 0), 2].sum() < .01 * n_[up, 2].sum() and abs(n_[up, 2].sum() / 2 / .018 - 1) < .02 and not m.check(), f"{-n_[up & (n_[:, 2] < 0), 2].sum() / n_[up, 2].sum():.4f} {m.check()}")
+
 # A skin of an even field, with a ridge round it: thinned there are no needles in it, it is as closed as it was, two stuffs stay apart and so do pieces of its picture.
 def ridged(p):
     return np.linalg.norm(p / np.array([1, 1.5, 1.2]), axis=1) - .09 - .003 * np.exp(-((np.abs(p[:, 2] - .03) - .004) / .004) ** 2)
