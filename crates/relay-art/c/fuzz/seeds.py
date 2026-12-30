@@ -679,6 +679,14 @@ elif of == "theirs":
     put("ssolid a\n" + "".join("facet normal 0 0 1\nouter loop\n" + "".join("vertex %d %d %d\n" % at[i] for i in t) + "endloop\nendfacet\n" for t in tri) + "endsolid a\n")
     dict_of(["mtllib ", "newmtl ", "usemtl ", "map_Kd ", "map_Bump -bm 2 ", "vertex", "facet normal", "endloop", "endfacet", "end_header\n", "element vertex ", "element face ", "property list uchar int vertex_indices\n", "property double x\n",
              "property float s\n", "property float t\n", "property uchar alpha\n", "comment TextureFile ", "binary_big_endian", "4294967295", "-1", "1e300", "nan", "inf", "\\\n", "Kd ", "Ke ", "Ns ", "Pr ", "Pm ", "Tr ", "texcoord", "texnumber"])
+elif of == "beside":
+    # A box, a leaning one and a fan, by points and faces, before a ground: right, from elsewhere, and with a picture of something else.
+    box = [(x, y, z) for x in (70, 180) for y in (90, 160) for z in (60, 200)]
+    faces = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7), (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
+    far = [(x + 60, y, 100 + (z - 60) // 3) for x, y, z in box]
+    for how in (0, 1, 2, 4, 8, 16, 32, 47):
+        for points, tris in ((box, faces), (box + far, faces + [tuple(i + 8 for i in t) for t in faces])):
+            put(bytes([how, 0, len(points) - 3, len(tris) - 1]) + bytes(c for q in points for c in q) + bytes(i for t in tris for i in t) + bytes([140, 150, 128, 90, 95, 100, 190, 80, 60, 6]) + bytes(64))
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
         put(read(p))
