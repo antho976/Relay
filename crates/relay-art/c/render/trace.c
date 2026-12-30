@@ -33,8 +33,8 @@ static inline V2 uv_at(const RenderScene *s, const Face *f, const CrowdMet *m) {
 static inline float mark(const RenderScene *s, const Face *f, const CrowdMet *m, int k) {
     return ((float)scene_nook(s, f, 0)->color.c[k] * (1.f - m->u - m->v) + (float)scene_nook(s, f, 1)->color.c[k] * m->u + (float)scene_nook(s, f, 2)->color.c[k] * m->v) / 255.f;
 }
-/// What a picture is multiplied by there: one of a crowd has its own colours in its points.
-static inline V3 dye(const RenderScene *s, const Material *a, const Face *f, const CrowdMet *m) { return a->dyed ? v3(mark(s, f, m, 0), mark(s, f, m, 1), mark(s, f, m, 2)) : WHOLE; }
+/// What a picture is multiplied by there, one of a crowd having its own colours in its points; or how much of the other colour there is.
+static inline V3 dye(const RenderScene *s, const Material *a, const Face *f, const CrowdMet *m) { return a->dyed || a->other.is ? v3(mark(s, f, m, 0), mark(s, f, m, 1), mark(s, f, m, 2)) : WHOLE; }
 
 /// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
 static V3 off(V3 p, V3 n) {

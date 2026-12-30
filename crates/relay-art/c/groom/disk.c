@@ -230,12 +230,15 @@ bool groom_cards_pack(Mem *m, Bytes *to, const void *of) {
         SHELF_ONE(m, to, c->size); SHELF_ONE(m, to, drawings);
         json_put(&said_, &c->said);
         shelf_list(m, to, said_.to.p, said_.to.n, 1);
+        const uint32_t notes = (uint32_t)c->notes.n;
+        SHELF_ONE(m, to, notes);
+        for (size_t k = 0; k < c->notes.n; k++) put_words(m, to, c->notes.p[k]);
     }
     return true;
 }
 bool groom_cards_unpack(Mem *m, const Bytes *from, GroomCardsList *out) {
     ShelfRead at = {from->p, from->n}, *r = &at;
-    uint32_t n, lods, files;
+    uint32_t n, lods, files, notes;
     *out = (GroomCardsList){0};
     if (!SHELF_THAT(r, n)) return false;
     for (uint32_t i = 0; i < n; i++) {
@@ -249,6 +252,8 @@ bool groom_cards_unpack(Mem *m, const Bytes *from, GroomCardsList *out) {
         for (uint32_t k = 0; k < files; k++) { GroomPic p = {0}; if (!SHELF_THAT(r, p.is) || p.is > GROOM_GLOW || !SHELF_NEXT(m, r, p.png)) return false; PUSH(m, c.files, p); }
         if (!SHELF_THAT(r, c.size) || !SHELF_THAT(r, drawings) || !SHELF_NEXT(m, r, said_) || !json_read(m, said_.p, said_.n, &c.said, &w)) return false;
         c.drawings = (size_t)drawings;
+        if (!SHELF_THAT(r, notes)) return false;
+        for (uint32_t k = 0; k < notes; k++) { const char *one; if (!get_words(m, r, &one)) return false; PUSH(m, c.notes, one); }
         PUSH(m, *out, c);
     }
     return !r->n;

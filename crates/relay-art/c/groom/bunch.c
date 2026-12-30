@@ -201,6 +201,89 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
     return out;
 }
 
+// ---- what of it cannot look as it should
+/// Where skin is seen between hairs that stand as close as anywhere: how much of what is longer than a few millimetres, how little is over it there, and the
+/// middle of the largest such place. thin: over how much of the skin, m2, out of `all`; edge: how much of that lies where the skin turns away.
+typedef struct { float thin, all, edge, hides; V3 at; } Bared;
+static Bared bared(const Coat_ *c) {
+    enum { BARE = 35 };                                         // hundredths of the skin its hairs cover side by side: fewer, and it is hairs on skin
+    Bared o = {0};
+    Mem own;
+    mem_open(&own);
+    float mean = 0.f;
+    const size_t all = c->at.n;
+    for (size_t i = 0; i < all; i++) mean += AT(c->long_, i) / (float)all;
+    const float cell = withinf(0.5f * mean, 2e-3f, 0.05f), skin = cell * cell / 1.5f;
+    const GroomCells in = groom_cells(&own, c->at.p, all, cell);
+    typedef struct { float many, hides, long_, turns; V3 at; } Place;
+    LIST(Place, Places);
+    Places places = {0};
+    Keyeds many = {0}, spare = {0};
+    for (uint32_t k = 0; k + 1 < in.in.start.n; k++) {
+        const uint32_t *of = heap_at(&in.in, k);
+        const size_t some = heap_n(&in.in, k);
+        if (!some) continue;
+        Place p = {.many = (float)some};
+        V3 up = {{0.f, 0.f, 0.f}};
+        const float by = 1.f / (float)some;
+        for (size_t i = 0; i < some; i++) {
+            const float l = AT(c->long_, of[i]);
+            p.hides += l * 2e-6f * c->g->style.wide * AT(c->g->roots, of[i]).wide / skin;
+            p.long_ += l * by;
+            p.at = add(p.at, mul(AT(c->at, of[i]), by));
+            up = add(up, mul(AT(c->up, of[i]), by));
+        }
+        p.turns = ease(6.f * (1.f - len(up)));
+        PUSH(&own, many, (Keyed){key_of(p.many), (uint32_t)places.n});
+        PUSH(&own, places, p);
+    }
+    if (places.n > 8) {
+        sort_keyed(&own, &many, &spare, 1);
+        // As close as hair usually stands on it: where a maker asked for less there is less.
+        const float usual = AT(places, AT(many, many.n / 2).v).many;
+        V3s at = {0};
+        for (size_t i = 0; i < places.n; i++) {
+            const Place *p = &AT(places, i);
+            o.all += skin;
+            if (!(p->hides * 100.f < (float)BARE) || p->long_ < 5e-3f || p->many < 0.6f * usual) continue;
+            o.thin += skin;
+            o.edge += skin * p->turns;
+            o.hides += p->hides;
+            PUSH(&own, at, p->at);
+        }
+        if (at.n) {
+            // The place with the most of them about it.
+            size_t best = 0;
+            o.hides /= (float)at.n;
+            for (size_t i = 0; i < at.n; i += most_of(at.n / 200, 1)) { size_t near = 0; for (size_t j = 0; j < at.n; j++) near += len(sub(AT(at, j), AT(at, i))) < 6.f * cell; if (near > best) { best = near; o.at = AT(at, i); } }
+        }
+    }
+    mem_close(&own);
+    return o;
+}
+/// How far off a picture whose dots are so large is as sharp as what sees it: 1080 dots high through a lens of 50 mm.
+static float sharp_from(float dot_) { return dot_ * 1080.f * 50.f / 36.f; }
+static void noted(Mem *m, const Coat_ *c, const Leads *l, double tris, float wider, Words *notes) {
+    enum { NEAR_ = 40 };                                        // centimetres from which it is to hold
+    const char *what = c->g->mat;
+    const double own = tris_for(&c->few[GUARD], OF[GUARD].slim, OF[GUARD].over, 1.f) / (double)OF[GUARD].part;
+    if (wider > 1.6f)
+        PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f in its groom() mends it", what, tris, (double)wider, (double)NEAR_ / 100. * (double)wider, ceil(own / 1.6 / 10000.) * 10000.));
+    // The longest there is much of, and what one dot of its picture is of it.
+    Keyeds order = {0}, spare = {0};
+    for (uint32_t i = 0; i < l->n; i++) if (AT(*l, i).sort != STRAY) PUSH(m, order, (Keyed){key_of(AT(*l, i).long_), i});
+    if (order.n) {
+        sort_keyed(m, &order, &spare, 1);
+        const Lead *a = &AT(*l, AT(order, order.n - 1 - order.n / 20).v);
+        const float from = mostf(sharp_from(a->long_ / (a->long_ > 0.032f ? 512.f : 256.f)) / 2.f, sharp_from(2.f * a->half / 120.f));
+        if (from > 2.f * (float)NEAR_ / 100.f) PUSH(m, *notes, rig_words(m, "%s: hair %.0f cm long is wider or longer than a strip's picture is fine: it is blurred from nearer than %.1f m; a higher tris= makes them slimmer, and by the strand (cards=False, or the groom beside it in Unreal) it holds", what, (double)a->long_ * 100., (double)from));
+    }
+    const Bared b = bared(c);
+    if (b.thin > 0.04f * b.all)
+        PUSH(m, *notes, rig_words(m, "%s: skin shows through %.0f%% of it%s, most about (%.2f, %.2f, %.2f), where its hairs cover %.0f%% of what is under them: %.1f times the `density` or as much longer hair there mends it, or strands=%.0f for all of it", what,
+            (double)(100.f * b.thin / b.all), b.edge > 0.6f * b.thin ? ", at its edges" : "", (double)b.at.c[0], (double)b.at.c[1], (double)b.at.c[2], (double)(100.f * b.hides), (double)(0.7f / mostf(b.hides, 0.05f)), ceil((double)c->g->roots.n * (double)(0.7f / mostf(b.hides, 0.05f)) / 10000.) * 10000.));
+}
+
 // ---- pictures
 enum { LIKE = 5 };
 /// What a picture is of: how long its strip, how wide, how its hair hangs together, how much it curls and how close it stands.
@@ -444,7 +527,7 @@ static void draw_some(void *of, size_t from, size_t to) {
         a->to[i] = drawn_of(a->pics, a->c, &AT(*a->of, lead), SPAN(a->lines->at, lead * n, n), which, SPAN(a->hairs->at, first * n, many * n), a->light, 128, a->high[i]);
     }
 }
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets) {
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, Words *notes) {
     Mem own;
     mem_open(&own);
     const Coat_ c = coat_of(&own, g, p);
@@ -460,6 +543,7 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
         const float share_ = (float)(AT(shares, x) / AT(shares, 0));
         float wider[SORTS];
         const Leads leads = leads_of(&own, &c, tris * AT(shares, x), share_, wider);
+        if (!x) { Words some = {0}; noted(&own, &c, &leads, tris, wider[GUARD], &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
         const Groom led = led_by(&own, g, &leads);
         const GroomStrands lines = groom_strands(&own, &led, p, 1, threads);
         if (!x) {

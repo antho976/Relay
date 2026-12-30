@@ -155,6 +155,88 @@ static Why by_place(MakeNeeds *n, Mem *m, const RCombed *c, const Makers *by, Co
     }
     return NULL;
 }
+/// Two colours a coat lies between, for each point the middle of its hair: from the one there is less light in to the other, along the way they differ most.
+typedef struct { V3 low, high, root, tip; bool one; } TwoTone;
+static V3 hue_at(const GroomOwn *o, size_t i) { const V3 a = o->root.n ? AT(o->root, i) : AT(o->tip, i), b = o->tip.n ? AT(o->tip, i) : a; return lerp(a, b, 0.5f); }
+static float toned(const TwoTone *t, V3 c) { const V3 way = sub(t->high, t->low); const float far = dot(way, way); return t->one ? 0.f : withinf(dot(sub(c, t->low), way) / mostf(far, 1e-12f), 0.f, 1.f); }
+static bool two_tones(const GroomOwn *o, TwoTone *t) {
+    *t = (TwoTone){.one = true};
+    if (!o->root.n && !o->tip.n) return false;
+    double sum[3] = {0}, all = 0.;
+    const size_t n = o->at.n;
+    // Only of skin that has hair, more of the longer.
+    for (size_t i = 0; i < n; i++) { const V3 c = hue_at(o, i); const double by = (double)AT(o->length, i); all += by; for (int k = 0; k < 3; k++) sum[k] += by * (double)c.c[k]; }
+    if (!(all > 0.)) return false;
+    double mid[3], v[3][3] = {{0}}, way[3] = {1., 1.1, 0.9};
+    for (int k = 0; k < 3; k++) mid[k] = sum[k] / all;
+    for (size_t i = 0; i < n; i++) { const V3 c = hue_at(o, i); const double by = (double)AT(o->length, i) / all; for (int k = 0; k < 3; k++) for (int q = 0; q < 3; q++) v[k][q] += by * ((double)c.c[k] - mid[k]) * ((double)c.c[q] - mid[q]); }
+    double far = 0.;
+    for (int turn = 0; turn < 40; turn++) {
+        double to[3] = {0};
+        for (int k = 0; k < 3; k++) for (int q = 0; q < 3; q++) to[k] += v[k][q] * way[q];
+        far = sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        if (!(far > 1e-12)) break;
+        for (int k = 0; k < 3; k++) way[k] = to[k] / far;
+    }
+    if (way[0] + way[1] + way[2] < 0.) for (int k = 0; k < 3; k++) way[k] = -way[k];
+    // The middle of what lies to either side: of an orange coat with a white chest the orange and the white, and no mean of both.
+    double side[2][3] = {{0}}, much[2] = {0};
+    for (size_t i = 0; i < n; i++) {
+        const V3 c = hue_at(o, i);
+        const double by = (double)AT(o->length, i);
+        double on = 0.;
+        for (int k = 0; k < 3; k++) on += ((double)c.c[k] - mid[k]) * way[k];
+        much[on > 0.] += by;
+        for (int k = 0; k < 3; k++) side[on > 0.][k] += by * (double)c.c[k];
+    }
+    for (int k = 0; k < 3; k++) {
+        t->low.c[k] = (float)(much[0] > 0. ? side[0][k] / much[0] : mid[k]);
+        t->high.c[k] = (float)(much[1] > 0. ? side[1][k] / much[1] : mid[k]);
+    }
+    t->one = !(far > 1e-12) || len(sub(t->high, t->low)) < 0.02f;
+    if (t->one) t->low = t->high = v3((float)mid[0], (float)mid[1], (float)mid[2]);
+    // What a hair's root and tip are to its middle.
+    double ends[2][3] = {{0}};
+    for (size_t i = 0; i < n; i++) for (int k = 0; k < 3; k++) {
+        const double by = (double)AT(o->length, i) / all;
+        const V3 c = hue_at(o, i);
+        ends[0][k] += by * (double)(o->root.n ? AT(o->root, i) : c).c[k];
+        ends[1][k] += by * (double)(o->tip.n ? AT(o->tip, i) : c).c[k];
+    }
+    for (int k = 0; k < 3; k++) { t->root.c[k] = (float)(ends[0][k] / most(mid[k], 1e-3)); t->tip.c[k] = (float)(ends[1][k] / most(mid[k], 1e-3)); }
+    return true;
+}
+static void colored(const MakeReads *read, RStuffs *of) {
+    for (size_t i = 0; i < of->n; i++) {
+        RStuff *s = &of->p[i];
+        const MakeRead *r = NULL;
+        if (!s->combed || !s->combed->skin.n) continue;
+        for (size_t k = 0; k < read->n; k++) if (recipe_alike(read->p[k].path, s->combed->skin)) r = &read->p[k];
+        if (!r) continue;
+        Mem own;
+        mem_open(&own);
+        GroomOwn o;
+        Why why = NULL;
+        TwoTone t;
+        // What is wrong with the file is said where hair is made of it.
+        if (groom_own_read(&own, r->bytes.p, r->bytes.n, "", &o, &why) && !o.points && two_tones(&o, &t)) {
+            RCombLook *l = s->combed;
+            for (int k = 0; k < 3; k++) {
+                l->color.c[k] = (double)t.low.c[k];
+                l->root.c[k] = least((double)(t.low.c[k] * t.root.c[k]), 1.);
+                l->tip.c[k] = least((double)(t.low.c[k] * t.tip.c[k]), 1.);
+            }
+            s->color = (RD3Opt){true, l->color};
+            s->other = (RD3Opt){!t.one, d3((double)t.high.c[0], (double)t.high.c[1], (double)t.high.c[2])};
+        }
+        mem_close(&own);
+    }
+}
+void comb_colored(const RRecipe *r, const struct MakeNeeds *n) {
+    // A recipe is its caller's until it is made, as make_own has it.
+    for (size_t i = 0; i < r->assets.n; i++) colored(&n->files, (RStuffs *)(uintptr_t)&r->assets.p[i].stuffs);
+    for (size_t i = 0; i < r->figures.n; i++) colored(&n->files, (RStuffs *)(uintptr_t)&r->figures.p[i].stuffs);
+}
 /// The same out of a file of a maker's own: each point has what the nearest place of the file's skin has. flow: which way it lies, for after the
 /// combing's own; empty where the file does not say.
 static Why by_file(MakeNeeds *n, Mem *m, const RCombed *c, unsigned threads, CombAsk *a, CombGround *g, V3s *flow) {
@@ -171,6 +253,8 @@ static Why by_file(MakeNeeds *n, Mem *m, const RCombed *c, unsigned threads, Com
     for (size_t i = 0; i < tris.n; i++) for (int k = 0; k < 3; k++) AT(tris, i).p[k] = AT(o.at, AT(o.tris, i).v[k]);
     const Bvh near = bvh_new(m, tris, threads);
     if (o.lie.n) SIZED(m, *flow, g->at.n);
+    TwoTone two = {.one = true};
+    if (c->look.skin.n) two_tones(&o, &two);
     size_t off = 0;
     for (size_t i = 0; i < g->at.n; i++) {
         Near x;
@@ -181,18 +265,20 @@ static Why by_file(MakeNeeds *n, Mem *m, const RCombed *c, unsigned threads, Com
         // How near it is to each corner, by the areas across from them.
         const Tri t = AT(o.tris, x.tri);
         float w[3], sum = 0.f, length = 0.f, dense = 0.f, lift = 0.f, winds = 0.f;
-        V3 lie = v3(0.f, 0.f, 0.f);
+        V3 lie = v3(0.f, 0.f, 0.f), hue = lie;
         for (int k = 0; k < 3; k++) { w[k] = len(cross(sub(AT(o.at, t.v[(k + 1) % 3]), x.at), sub(AT(o.at, t.v[(k + 2) % 3]), x.at))); sum += w[k]; }
         for (int k = 0; k < 3; k++) {
             const float by = sum > 0.f ? w[k] / sum : 1.f / 3.f;
             length += by * AT(o.length, t.v[k]);
             dense += by * (o.density.n ? AT(o.density, t.v[k]) : 1.f);
             if (o.curl.n) winds += by * AT(o.curl, t.v[k]);
+            if (!two.one) hue = add(hue, mul(hue_at(&o, t.v[k]), by));
             if (o.lie.n) lie = add(lie, mul(AT(o.lie, t.v[k]), by));
         }
         AT(g->length, i) = length;
         AT(g->grows, i) = leastf(dense, 1.f);
         AT(g->curl, i) = winds;
+        if (!two.one) AT(g->mix, i) = toned(&two, hue);
         long_ = mostf(long_, length);
         curl = mostf(curl, winds);
         if (!o.lie.n) continue;

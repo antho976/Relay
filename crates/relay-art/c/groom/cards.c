@@ -152,7 +152,7 @@ typedef struct {
     GroomRopes ropes; bool roped; size_t rope_first;
     GroomSheets sheets; Sets sets; V3s tones;
     size_t cap;                                                  // which picture is its cap's, SIZE_MAX for none
-} Made;
+Words notes; } Made;
 LIST(Made, Mades);
 /// m: where the strips are; pics: where the pictures are drawn, let go once they are on the one for all.
 typedef struct { Mem *m, *pics; unsigned threads; Reals shares; } How;
@@ -186,7 +186,7 @@ static void draw_coat(void *of, size_t from, size_t to) {
 }
 static void made_coat(const How *h, Made *o) {
     const Groom *g = o->g;
-    if (g->own.n) { groom_bunches(h->m, h->pics, g, &o->p, tris_of(g), h->shares, h->threads, &o->coat, &o->sheets); return; }
+    if (g->own.n) { groom_bunches(h->m, h->pics, g, &o->p, tris_of(g), h->shares, h->threads, &o->coat, &o->sheets, &o->notes); return; }
     const double all = g->lone ? tris_of(g) : g->tris.is ? (double)g->tris.v * (1. - LAYERED) : (double)groom_budget(g);
     for (size_t x = 0; x < h->shares.n; x++) PUSH(h->m, o->coat, g->lone ? groom_lone(h->m, g, &o->p, place(all * AT(h->shares, x))) : groom_strips(h->m, g, &o->p, place(all * AT(h->shares, x)), h->threads));
     // ---- pictures of them: for each number of rows some of every tone
@@ -666,6 +666,7 @@ GroomCards groom_cards(Mem *m, Grooms given, const char *mat, double of, Reals l
         if (g->varied && !g->own.n) { size_t cap = 0; tall = mem_grow(&own, NULL, &cap, 1, sizeof *tall); *tall = tall_of(&own, g, TALL_); }
         PUSH(&own, made, made_of(&h, tall ? tall : g));
         const GroomSheets *s = &AT(made, i).sheets;
+        for (size_t k = 0; k < AT(made, i).notes.n; k++) PUSH(m, out.notes, rig_words(m, "%s", AT(AT(made, i).notes, k)));
         for (size_t k = 0; k < s->n; k++) PUSH(&own, spots, (GroomSpot){.wide = AT(*s, k).wide, .high = AT(*s, k).high});
     }
     // ---- one picture for all

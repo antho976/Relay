@@ -138,8 +138,9 @@ typedef struct { V3 line[PIECES + 1], side[PIECES + 1], up[PIECES + 1]; float wi
 LIST(GroomStrip, GroomStrips);
 LIST(GroomStrips, GroomStripsList);
 GroomStrips groom_strips(Mem *m, const Groom *g, const GroomPosed *p, size_t tris, unsigned threads);
-/// bunch.c: the strips of a coat of a maker's own numbers for each share of so many triangles, and their pictures; and of lines that are hairs themselves.
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets);
+/// bunch.c: the strips of a coat of a maker's own numbers for each share of so many triangles, and their pictures, and in `notes` what of it cannot look as it
+/// should; and of lines that are hairs themselves.
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, Words *notes);
 GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris);
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 

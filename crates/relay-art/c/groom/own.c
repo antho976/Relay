@@ -5,7 +5,7 @@
 #include "probe/probe.h"
 #include "rig/rig.h"
 
-static const char ASKED[] = "np.savez(path, v=points (n, 3) metres, Z up, f=triangles (m, 3), length=(n,) metres), and if wanted by point: density, clump, curl, stiff, under (0 to 1), lie (n, 3), root and tip (n, 3) colours, wide metres; or lines=(k, p, 3), wide=(k,), root, tip";
+static const char ASKED[] = "np.savez(path, v=points (n, 3) metres, Z up, f=triangles (m, 3), length=(n,) metres), and if wanted by point: density, clump, curl, stiff, under (0 to 1), lie (n, 3), root and tip (n, 3) colours, wide and lock metres; or lines=(k, p, 3), wide=(k,), root, tip";
 /// What there may be, how many numbers each has at a point, and between which they lie.
 typedef enum { OWN_LENGTH, OWN_DENSITY, OWN_CLUMP, OWN_CURL, OWN_STIFF, OWN_UNDER, OWN_WIDE, OWN_LOCK, OWN_LIE, OWN_ROOT, OWN_TIP, OWNS } Which;
 static const struct { const char *name, *mark; size_t each; double lo, hi; const char *is; } OF[OWNS] = {
