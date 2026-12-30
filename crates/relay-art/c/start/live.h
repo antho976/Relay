@@ -4,6 +4,7 @@
 
 extern const StartKind start_PERSON, start_HEAD, start_TORSO, start_ARM, start_HAND, start_LEG, start_FOOT;                  // people
 extern const StartKind start_BEAST, start_PAW, start_HOOF, start_EAR, start_EYE, start_HORN, start_CLAW, start_TAIL, start_MUZZLE, start_BEAK, start_FIN;
+extern const StartKind start_BIRD, start_WING, start_FISH, start_INSECT, start_SNAKE, start_BODY, start_TREE, start_LEAF, start_FLOWER, start_MUSHROOM;
 #define ROWS(...) (const StartRow[]){__VA_ARGS__}, sizeof (StartRow[]){__VA_ARGS__} / sizeof (StartRow)
 #define PTS(...) (const D3[]){__VA_ARGS__}, sizeof (D3[]){__VA_ARGS__} / sizeof (D3)
 #define HAVE(rows) (const StartRow *)(rows), sizeof (rows) / sizeof *(rows)
@@ -22,3 +23,7 @@ void start_beast_head(StartWork *w), start_bird_head(StartWork *w);     // live_
 /// live_beast.c: toes before a knuckle down to where they end, and the wall of a hoof from its top; `spot` names the place at its front.
 void start_paw_at(StartWork *w, D3 knuckle, D3 tip, double wide_, double toe, double spread, double claw, const char *spot, bool both);
 void start_hoof_at(StartWork *w, D3 top, D3 tip, double wide_, bool cloven, const char *spot, bool both);
+/// live_people.c: a bird's toes round where its shank ends, on the ground; `spot` NULL: each toe has its own place.
+void start_talons_at(StartWork *w, D3 at, double t, double spread, double n_, bool web, const char *spot, bool both);
+/// live_parts.c: a beak that lies so, its tip given as it would lie by itself.
+D3 start_beak_at(StartWork *w, const Xf *lies, double l, double wd, double hi, double hook, double flat, double open);

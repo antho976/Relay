@@ -81,10 +81,10 @@ bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
 }
 
 // ---- places
-static D3 wide_at(const Xf *x, D3 p) { D3 o; for (int r = 0; r < 3; r++) o.c[r] = x->m[r][0] * p.c[0] + x->m[r][1] * p.c[1] + x->m[r][2] * p.c[2] + x->m[r][3]; return o; }
+D3 start_at(const Xf *x, D3 p) { D3 o; for (int r = 0; r < 3; r++) o.c[r] = x->m[r][0] * p.c[0] + x->m[r][1] * p.c[1] + x->m[r][2] * p.c[2] + x->m[r][3]; return o; }
 static D3 long1(D3 a) { const double l = dlen(a); return l > 1e-12 ? dmul(a, 1. / l) : d3(0., 0., 1.); }
 /// A way as it is once it lies so: one long.
-static D3 way_at(const Xf *x, D3 v) { D3 o; for (int r = 0; r < 3; r++) o.c[r] = x->m[r][0] * v.c[0] + x->m[r][1] * v.c[1] + x->m[r][2] * v.c[2]; return long1(o); }
+D3 start_turned(const Xf *x, D3 v) { D3 o; for (int r = 0; r < 3; r++) o.c[r] = x->m[r][0] * v.c[0] + x->m[r][1] * v.c[1] + x->m[r][2] * v.c[2]; return long1(o); }
 static D3 over(D3 p) { p.c[0] = -p.c[0]; return p; }
 /// Two words, one after the other.
 static const char *sided(Mem *m, const char *side, const char *name) {
@@ -123,46 +123,69 @@ static RRealOpt joined(double join) { return join < 0. ? (RRealOpt){0} : (RRealO
 static void three_ways(StartWork *w, RClayStep *o, D3 x, D3 y, D3 z) { PUSH(w->m, o->ways, long1(x)); PUSH(w->m, o->ways, long1(y)); PUSH(w->m, o->ways, long1(z)); }
 /// A smooth way from the second of four numbers to the third.
 static double bent(double a, double b, double c, double d, double t) { return b + .5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a))); }
-enum { DOME = 5 };
-/// Rings through the rows, each across the way there, and a dome at both ends: a bar as thick as it is long has a fold at each of its rounds, this has none.
-void start_tube(StartWork *w, const StartRow *rows, size_t n, D3 up, double square, bool flat, double join, bool both) {
-    StartRow *q = NULL; size_t cap = 0, many = 0, had = 0; const int ROUND = flat ? 72 : 44, SPAN = flat ? 7 : 4;       // a trunk is seen whole, a limb among others
-    q = mem_grow(w->m, q, &cap, n * (size_t)SPAN + 1, sizeof *q);
-    for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < SPAN; e++, many++) for (int k = 0; k < 5; k++) {
-        #define OF(j) (rows[j][k] > 0. || k != 4 ? rows[j][k] : rows[j][3])
-        const double x = bent(OF(i ? i - 1 : 0), OF(i), OF(i + 1), OF(i + 2 < n ? i + 2 : n - 1), (double)e / (double)SPAN);
-        q[many][k] = k < 3 ? x : most(x, .6 * least(OF(i), OF(i + 1)));
+/// Each `step`th row, and the last, as a bar with rounds.
+static RClayStep barred(StartWork *w, const StartRow *rows, size_t n, size_t step, D3 up, double join) {
+    RClayStep o = {.is = CLAY_IS_LIMB, .join = joined(join)};
+    for (size_t i = 0; i < n; i += i + step < n || i + 1 == n ? step : n - 1 - i) {
+        const double *q = rows[i], r = q[3], r2 = q[4] > 0. ? q[4] : r;
+        PUSH(w->m, o.at, d3(q[0], q[1], q[2]));
+        PUSH(w->m, o.by, d3(r, r2, 0.));
+        w->narrow = least(w->narrow, least(r, r2));
     }
-    for (int k = 0; k < 5; k++) q[many][k] = OF(n - 1);
-    #undef OF
-    many++;
-    RShapeLoft loft = {.cap = {{true, true}}};
-    const double p = 2. / most(1. - square * .8, .1); D3 was = {0};
-    const D3 straight = long1(dsub(d3(q[many - 1][0], q[many - 1][1], q[many - 1][2]), d3(q[0][0], q[0][1], q[0][2])));
+    three_ways(w, &o, d3(1., 0., 0.), d3(0., 1., 0.), up);
+    return o;
+}
+enum { DOME = 5 };
+/// The rings of a tube through its rows, a dome at both ends. `level`: 0 each lies across the way there, 1 all of them across the straight way from the first
+/// row to the last. False: two of them cross, and its skin would run through itself.
+static bool rings(Mem *m, const StartRow *q, size_t many, D3 up, double square, double level, int round, RShapeLoft *out) {
+    const double p = 2. / most(1. - square * .8, .1), quarter = 1.5707963267948966; D3 was = {0}, before_ = {0}; bool had = false, good = true;
+    #define AT_(i) d3(q[i][0], q[i][1], q[i][2])
+    const D3 straight = long1(dsub(AT_(many - 1), AT_(0)));
+    *out = (RShapeLoft){.cap = {{true, true}}};
     for (size_t i = 0; i < many + 2 * DOME; i++) {
         const size_t on = i < DOME ? 0 : i - DOME < many ? i - DOME : many - 1; const double *o = q[on];
-        const D3 a = d3(q[on ? on - 1 : 0][0], q[on ? on - 1 : 0][1], q[on ? on - 1 : 0][2]), b = d3(q[on + 1 < many ? on + 1 : on][0], q[on + 1 < many ? on + 1 : on][1], q[on + 1 < many ? on + 1 : on][2]), t = flat ? straight : long1(dsub(b, a));
+        const D3 own = long1(dsub(AT_(on + 1 < many ? on + 1 : on), AT_(on ? on - 1 : 0))), t = long1(dadd(dmul(own, 1. - level), dmul(straight, level)));
         D3 y = dsub(up, dmul(t, ddot(up, t)));
         // Where it goes along `up` or past it, each ring lies as the one before did.
         if (dlen(y) < .5) y = had ? dsub(was, dmul(t, ddot(was, t))) : dlen(y) > .1 ? y : dcross(t, fabs(t.c[2]) < .9 ? d3(0., 0., 1.) : d3(1., 0., 0.));
         y = long1(y);
         if (had && ddot(y, was) < 0.) y = dmul(y, -1.);
-        was = y; had++;
         const D3 x = dcross(y, t);
         // How far out on the dome: it is as deep as two thirds of the thinner way, and goes on as wide or narrow as the bar got.
         const double *before = q[on ? on - 1 : 1], *after = q[on ? on : 0], gone = most(dlen(dsub(d3(before[0], before[1], before[2]), d3(after[0], after[1], after[2]))), 1e-9);
-        const double s = i < DOME ? (double)(DOME - i) / ((double)DOME + .35) : i >= DOME + many ? (double)(i - DOME - many + 1) / ((double)DOME + .35) : 0., far = least(o[3], o[4]) * .66 * sin(s * 1.5707963267948966) * (i < DOME ? -1. : 1.), u = sin(s * 1.5707963267948966);
-        const double lean = within((after[3] - before[3]) / gone, -1.5, .5) * least(o[3], o[4]) * .66 * u * (1. - u), k = cos(s * 1.5707963267948966) + lean / o[3];
+        const double s = i < DOME ? (double)(DOME - i) / ((double)DOME + .35) : i >= DOME + many ? (double)(i - DOME - many + 1) / ((double)DOME + .35) : 0., deep = least(o[3], o[4]) * .66, u = sin(s * quarter), far = deep * u * (i < DOME ? -1. : 1.);
+        const double lean = within((after[3] - before[3]) / gone, -1.5, .5) * deep * u * (1. - u), k = cos(s * quarter) + lean / o[3];
         D3s ring = {0};
-        for (int j = 0; j < ROUND; j++) {
-            const double g = 6.283185307179586 * j / (double)ROUND, c = cos(g), d = sin(g), l = pow(pow(fabs(c), p) + pow(fabs(d), p), -1. / p);
-            PUSH(w->m, ring, dadd(dadd(dadd(d3(o[0], o[1], o[2]), dmul(t, far)), dmul(x, c * l * o[3] * k)), dmul(y, d * l * o[4] * k)));
+        for (int j = 0; j < round; j++) {
+            const double g = 6.283185307179586 * j / (double)round, c = cos(g), d = sin(g), l = pow(pow(fabs(c), p) + pow(fabs(d), p), -1. / p);
+            PUSH(m, ring, dadd(dadd(dadd(AT_(on), dmul(t, far)), dmul(x, c * l * o[3] * k)), dmul(y, d * l * o[4] * k)));
+            if (had) good &= ddot(dsub(AT(ring, ring.n - 1), AT(AT(out->loops, out->loops.n - 1), (size_t)j)), dadd(t, before_)) > 0.;
         }
-        PUSH(w->m, loft.loops, ring);
-        w->narrow = least(w->narrow, least(o[3], o[4]));
+        PUSH(m, out->loops, ring);
+        was = y; before_ = t; had = true;
     }
-    RClayStep o = {.is = CLAY_IS_MELD, .join = {true, most(join, 0.)}};
-    PUSH(w->m, o.of, ((RShape){.is = SHAPE_LOFT, .loft = loft}));
+    #undef AT_
+    return good;
+}
+/// One skin through rings: a bar as thick as it is long has a fold at each of its rounds, this has none.
+void start_tube(StartWork *w, const StartRow *rows, size_t n, D3 up, double square, bool flat, double join, bool both) {
+    StartRow *q = NULL; size_t cap = 0, many = 0; const int round = flat ? 72 : 44, span = flat ? 7 : 4;       // a trunk is seen whole, a limb among others
+    q = mem_grow(w->m, q, &cap, n * (size_t)span + 1, sizeof *q);
+    #define OF(j) (rows[j][k] > 0. || k != 4 ? rows[j][k] : rows[j][3])
+    for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < span; e++, many++) for (int k = 0; k < 5; k++) {
+        const double x = bent(OF(i ? i - 1 : 0), OF(i), OF(i + 1), OF(i + 2 < n ? i + 2 : n - 1), (double)e / (double)span);
+        q[many][k] = k < 3 ? x : most(x, .6 * least(OF(i), OF(i + 1)));
+    }
+    for (int k = 0; k < 5; k++) q[many][k] = OF(n - 1);
+    #undef OF
+    many++;
+    for (size_t i = 0; i < many; i++) w->narrow = least(w->narrow, least(q[i][3], q[i][4]));
+    // What is too thick for the bend it makes has its rings laid flatter, until none crosses the next.
+    RClayStep o = {.is = CLAY_IS_MELD, .join = {true, most(join, 0.)}}; RShapeLoft loft = {0}; bool good = false;
+    for (int i = flat ? 4 : 0; i < 5 && !good; i++) good = rings(w->m, (const StartRow *)q, many, up, square, (double)i / 4., round, &loft);
+    if (good) PUSH(w->m, o.of, ((RShape){.is = SHAPE_LOFT, .loft = loft}));
+    else o = barred(w, (const StartRow *)q, many, (size_t)span, up, most(join, 0.));
     put(w, o, both);
 }
 void start_limb(StartWork *w, const StartRow *rows, size_t n, D3 up, double join, bool both) {
@@ -175,22 +198,14 @@ void start_limb(StartWork *w, const StartRow *rows, size_t n, D3 up, double join
     }
     #undef AT_
     if (stubby && !folds) { start_tube(w, rows, n, up, 0., false, join < 0. ? most(rows[0][3], rows[0][4]) * .5 : join, both); return; }
-    RClayStep o = {.is = CLAY_IS_LIMB, .join = joined(join)};
-    for (size_t i = 0; i < n; i++) {
-        const double *q = rows[i], r = q[3], r2 = q[4] > 0. ? q[4] : r;
-        PUSH(w->m, o.at, d3(q[0], q[1], q[2]));
-        PUSH(w->m, o.by, d3(r, r2, 0.));
-        w->narrow = least(w->narrow, least(r, r2));
-    }
-    three_ways(w, &o, d3(1., 0., 0.), d3(0., 1., 0.), up);
-    put(w, o, both);
+    put(w, barred(w, rows, n, 1, up, join), both);
 }
 void start_ball(StartWork *w, D3 at, D3 r, D3 turned, double join, bool both) {
     RClayStep o = {.is = CLAY_IS_BALL, .join = joined(join)};
     const Xf t = xf_at((D3){0}, turned);
     PUSH(w->m, o.at, at);
     PUSH(w->m, o.by, r);
-    three_ways(w, &o, way_at(&t, d3(1., 0., 0.)), way_at(&t, d3(0., 1., 0.)), way_at(&t, d3(0., 0., 1.)));
+    three_ways(w, &o, start_turned(&t, d3(1., 0., 0.)), start_turned(&t, d3(0., 1., 0.)), start_turned(&t, d3(0., 0., 1.)));
     w->narrow = least(w->narrow, least(r.c[0], least(r.c[1], r.c[2])));
     put(w, o, both);
 }
@@ -240,9 +255,9 @@ static RClayStep lain(Mem *m, const RClayStep *s, const Xf *x, double by, int de
     RClayStep o = *s;
     o.at = o.by = o.more = o.ways = (D3s){0}; o.of = (RShapes){0};
     for (size_t i = 0; i < s->of.n; i++) PUSH(m, o.of, shape_lain(m, &s->of.p[i], x, deep + 1));
-    for (size_t i = 0; i < s->at.n; i++) PUSH(m, o.at, wide_at(x, s->at.p[i]));
-    for (size_t i = 0; i < s->more.n; i++) PUSH(m, o.more, wide_at(x, s->more.p[i]));
-    for (size_t i = 0; i < s->ways.n; i++) PUSH(m, o.ways, way_at(x, s->ways.p[i]));
+    for (size_t i = 0; i < s->at.n; i++) PUSH(m, o.at, start_at(x, s->at.p[i]));
+    for (size_t i = 0; i < s->more.n; i++) PUSH(m, o.more, start_at(x, s->more.p[i]));
+    for (size_t i = 0; i < s->ways.n; i++) PUSH(m, o.ways, start_turned(x, s->ways.p[i]));
     for (size_t i = 0; i < s->by.n; i++) { const D3 r = s->by.p[i]; PUSH(m, o.by, d3(r.c[0] * by, r.c[1] * by, s->is == CLAY_IS_LIMB ? r.c[2] : r.c[2] * by)); }
     o.join.v *= by; o.thick *= by; o.reach *= by; o.deep *= by;
     for (int k = 0; k < 2; k++) { o.wide.v.c[k] *= by; o.high.v.c[k] *= by; o.long_.v.c[k] *= by; }
@@ -270,7 +285,7 @@ void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, doubl
     for (size_t i = 0; i < in.spots.n; i++) {
         const StartSpot *p = &in.spots.p[i];
         if (p == root) continue;
-        start_spot(w, named && named[0] ? sided(w->m, sided(w->m, named, " "), p->name) : p->name, wide_at(&lies, p->at), way_at(&lies, p->out), way_at(&lies, p->front), p->r * by, both);
+        start_spot(w, named && named[0] ? sided(w->m, sided(w->m, named, " "), p->name) : p->name, start_at(&lies, p->at), start_turned(&lies, p->out), start_turned(&lies, p->front), p->r * by, both);
     }
 }
 double start_by(const double (*rows)[2], size_t n, double x) {
@@ -301,7 +316,7 @@ static RShape shape_lain(Mem *m, const RShape *s, const Xf *x, int deep) {
     if (s->is == SHAPE_LOFT) {
         RShape o = *s;
         o.loft.loops = (RD3sList){0};
-        for (size_t i = 0; i < s->loft.loops.n; i++) { D3s l = {0}; for (size_t k = 0; k < s->loft.loops.p[i].n; k++) PUSH(m, l, wide_at(x, s->loft.loops.p[i].p[xf_size(x) < 0. ? s->loft.loops.p[i].n - 1 - k : k])); PUSH(m, o.loft.loops, l); }
+        for (size_t i = 0; i < s->loft.loops.n; i++) { D3s l = {0}; for (size_t k = 0; k < s->loft.loops.p[i].n; k++) PUSH(m, l, start_at(x, s->loft.loops.p[i].p[xf_size(x) < 0. ? s->loft.loops.p[i].n - 1 - k : k])); PUSH(m, o.loft.loops, l); }
         return o;
     }
     if (deep < 24 && s->is == SHAPE_SOLID && s->solid->is == SOLID_MOVED && by != 1.) {

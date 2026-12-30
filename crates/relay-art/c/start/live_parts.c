@@ -201,21 +201,27 @@ const StartKind start_MUZZLE = {.name = "muzzle", .also = {"snout"}, .forms = {"
     .sliders = {{"long", .4, 2.5, {1.}}, {"thick", .5, 2., {1.}}, {"jaw", .5, 1.8, {1.}}, {"nose", .4, 2.5, {1.}}}};
 
 // ---- a beak: two halves, the lower turned open
-static void beak(StartWork *w) {
-    static const struct { double long_, wide, high, hook, flat; } ALL[5] = {{.062, .0125, .0140, 10., 0.}, {.050, .0150, .0200, 78., 0.}, {.075, .0170, .0130, -10., 1.}, {.150, .0095, .0110, 4., 0.}, {.013, .0050, .0055, 14., 0.}};
-    const size_t f = w->ask->form; const double l = start_set(w, "long") * ALL[f].long_, t = start_set(w, "thick"), wd = ALL[f].wide * t, hi = ALL[f].high * t, hook = ALL[f].hook * start_set(w, "bend"), open = deg(start_set(w, "open") * 42.), flat = ALL[f].flat;
+D3 start_beak_at(StartWork *w, const Xf *lies, double l, double wd, double hi, double hook, double flat, double open) {
     static const double EDGE[5][2] = {{0., 1.}, {.3, .84}, {.6, .58}, {.85, .30}, {1., .10}}, BILL[5][2] = {{0., 1.}, {.3, .86}, {.6, .98}, {.85, 1.08}, {1., .62}}, LOW[5][2] = {{0., 1.}, {.3, .74}, {.6, .46}, {.85, .34}, {1., .20}};
     StartRow up[9], low[9]; D3 end = {0};
     for (int i = 0; i < 9; i++) {
         const double s = (double)i / 8., across = lerpd(start_by(BY(EDGE), s), start_by(BY(BILL), s), flat) * wd, tall = lerpd(start_by(BY(EDGE), s), start_by(BY(LOW), s), flat) * hi; const Along a = along_at(s, l, -hook, 2.6, 0.);
-        const double u[5] = {0., a.at.c[1] + tall * .5, a.at.c[2], across, tall * .62}, v[5] = {0., -tall * .28 - sin(open) * l * .88 * s, cos(open) * l * .88 * s, across * .88, tall * .36};
-        for (int c = 0; c < 5; c++) { up[i][c] = u[c]; low[i][c] = v[c]; }
-        end = d3(0., u[1], u[2]);
+        const D3 u = start_at(lies, d3(0., a.at.c[1] + tall * .5, a.at.c[2])), v = start_at(lies, d3(0., -tall * .28 - sin(open) * l * .88 * s, cos(open) * l * .88 * s));
+        for (int c = 0; c < 3; c++) { up[i][c] = u.c[c]; low[i][c] = v.c[c]; }
+        up[i][3] = across; up[i][4] = tall * .62; low[i][3] = across * .88; low[i][4] = tall * .36;
+        end = d3(0., a.at.c[1] + tall * .5, a.at.c[2]);
     }
-    start_tube(w, (const StartRow *)up, 9, BACK_, 0., false, 0., false);
+    const D3 over = start_turned(lies, BACK_);
+    start_tube(w, (const StartRow *)up, 9, over, 0., false, .25 * hi, false);
     start_named(w, "beak", false);
-    start_tube(w, (const StartRow *)low, 9, BACK_, 0., false, .0012 * t, false);
+    start_tube(w, (const StartRow *)low, 9, over, 0., false, .08 * hi, false);
     start_named(w, "beak", false);
+    return end;
+}
+static void beak(StartWork *w) {
+    static const struct { double long_, wide, high, hook, flat; } ALL[5] = {{.062, .0125, .0140, 10., 0.}, {.050, .0150, .0200, 78., 0.}, {.075, .0170, .0130, -10., 1.}, {.150, .0095, .0110, 4., 0.}, {.013, .0050, .0055, 14., 0.}};
+    const size_t f = w->ask->form; const double l = start_set(w, "long") * ALL[f].long_, t = start_set(w, "thick"), wd = ALL[f].wide * t, hi = ALL[f].high * t, hook = ALL[f].hook * start_set(w, "bend");
+    const Xf lies = xf_none(); const D3 end = start_beak_at(w, &lies, l, wd, hi, hook, ALL[f].flat, deg(start_set(w, "open") * 42.));
     start_spot(w, "root", NO_, DOWN_, FRONT_, sqrt(wd * hi), false);
     start_spot(w, "tip", end, along_at(1., l, -hook, 2.6, 0.).way, FRONT_, wd * .15, false);
     start_spot(w, "nostril", d3(wd * .72, hi * .72, l * .16), d3(1., .6, 0.), UP_, wd * .2, true);

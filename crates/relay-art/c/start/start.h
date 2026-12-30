@@ -12,7 +12,7 @@
 #pragma once
 #include "recipe/recipe.h"
 
-enum { START_FORMS = 12, START_SLIDERS = 4 };
+enum { START_FORMS = 16, START_SLIDERS = 4 };
 /// A place on it. out: the way off it, one long; front: which way what is set there faces; r: how thick what grows there usually is, half across.
 typedef struct { const char *name; D3 at, out, front; double r; } StartSpot;
 LIST(StartSpot, StartSpots);
@@ -80,4 +80,6 @@ void start_soften(StartWork *w, D3 at, double r, double by, bool both);
 /// `join` wide. `both`: and in the mirror.
 void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, double by, double join, const char *named, bool both);
 Xf start_way(D3 at, D3 out, D3 front, double by);               // the turn that brings +Z to `out` and -Y towards `front`
+D3 start_at(const Xf *x, D3 p);                                  // a place once it lies so
+D3 start_turned(const Xf *x, D3 way);                            // and a way, one long
 double start_by(const double (*rows)[2], size_t n, double x);   // read off a line through (x, y), x rising; level past its ends

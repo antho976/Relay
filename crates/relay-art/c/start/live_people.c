@@ -43,9 +43,9 @@ static void face(StartWork *w) {
     start_spot(w, "nape", d3(0., .0600, .1100 + h), BACK_, DOWN_, .025, false);
     #undef DOWN
 }
-static void head(StartWork *w) { if (start_is(w, "bird")) start_bird_head(w); else if (w->ask->form > 2) start_beast_head(w); else face(w); }
-const StartKind start_HEAD = {.name = "head", .also = {"face", "bust"}, .forms = {"man", "woman", "child", "dog|wolf", "cat|lion", "bear", "horse", "cow|ox", "deer|goat", "pig|boar", "lizard|crocodile|dragon", "bird"},
-    .root = "neck", .size = {.296, .272, .256, .217, .105, .36, .72, .56, .33, .26, .27, .12}, .make = head,
+static void head(StartWork *w) { if (w->ask->form > 10) start_bird_head(w); else if (w->ask->form > 2) start_beast_head(w); else face(w); }
+const StartKind start_HEAD = {.name = "head", .also = {"face", "bust"}, .forms = {"man", "woman", "child", "dog|wolf", "cat|lion", "bear", "horse", "cow|ox", "deer|goat", "pig|boar", "lizard|crocodile|dragon", "bird|crow", "eagle|hawk", "duck|goose", "owl"},
+    .root = "neck", .size = {.296, .272, .256, .217, .105, .36, .72, .56, .33, .26, .27, .12, .20, .15, .15}, .make = head,
     .sliders = {{"long", .5, 2., {1.}}, {"jaw", .5, 1.8, {1.}}, {"nose", .2, 3., {1.}}, {"thick", .5, 1.8, {1.}}}};
 
 // ---- the trunk, from where the legs part up to the neck: heights, y, half as wide, half as deep, and how much of `thick` goes there
@@ -130,23 +130,35 @@ static void sole(StartWork *w, double t, double spread, double l) {
     start_spot(w, "toe", d3(-.0275 * t, -.191 * l, .013), FRONT_, DOWN_, .008, false);
     start_spot(w, "sole", d3(0., -.050, .002), DOWN_, FRONT_, .030, false);
 }
-static void claws(StartWork *w, double t, double spread, double l) {
-    // Three toes ahead, one behind, each with pads and a claw.
+/// Three toes ahead and one behind, each with pads and a claw, from where the shank ends down to the ground. web: skin between those ahead.
+void start_talons_at(StartWork *w, D3 at, double t, double spread, double n_, bool web, const char *spot, bool both) {
     static const double TOES[4][3] = {{180., 1., 1.}, {180. - 36., .86, .92}, {180. + 36., .86, .92}, {0., .62, .95}};
-    start_limb(w, ROWS({0., 0., .150, .0130 * t, .0140 * t}, {0., 0., .070, .0120 * t, .0130 * t}, {0., .002, .026, .0190 * t, .0180 * t}), FRONT_, 0., false);
+    static const char *const NAMES[4] = {"toe", "left toe", "right toe", "back toe"};
+    const double g = at.c[2]; D3 ends[4];
+    start_limb(w, ROWS({at.c[0], at.c[1], g, t * .96, t * 1.04}, {at.c[0], at.c[1] + t * .15, g * .5 + t * .55, t * 1.05, t * 1.10}, {at.c[0], at.c[1] + t * .2, t * 1.15, t * 1.35, t * 1.30}), FRONT_, t * .3, both);
     for (size_t i = 0; i < 4; i++) {
-        const double a = deg(180. + (TOES[i][0] - 180.) * (i == 3 ? 1. : lerpd(.45, 1.5, spread))), n = .115 * TOES[i][1] * l, r = .0125 * TOES[i][2] * t; const D3 to = d3(sin(a), cos(a), 0.);
-        #define ON(s, z) to.c[0] * n * (s), to.c[1] * n * (s), z
-        start_limb(w, ROWS({ON(.02, .022), r * 1.05, r * 1.05}, {ON(.36, r * 1.12), r, r}, {ON(.56, r * 1.35), r * .86, r * .90}, {ON(.78, r * .98), r * .88, r * .88}, {ON(1., r * 1.05), r * .70, r * .72}), UP_, .008, false);
-        start_limb(w, ROWS({ON(1.02, r * 1.10), r * .56, r * .60}, {ON(1.20, r * 1.15), r * .42, r * .46}, {ON(1.36, r * .42), r * .16, r * .18}), UP_, .002, false);
-        start_named(w, "claw", false);
-        start_spot(w, i == 3 ? "back toe" : i == 0 ? "toe" : i == 1 ? "left toe" : "right toe", d3(ON(1.0, r)), to, DOWN_, r * .7, false);
+        const double a = deg(180. + (TOES[i][0] - 180.) * (i == 3 ? 1. : lerpd(.45, 1.5, spread))), n = n_ * TOES[i][1], r = t * .98 * TOES[i][2]; const D3 to = d3(sin(a), cos(a), 0.);
+        #define ON(s, z) at.c[0] + to.c[0] * n * (s), at.c[1] + to.c[1] * n * (s), z
+        start_limb(w, ROWS({ON(.02, r * 1.7), r * 1.05, r * 1.05}, {ON(.36, r * 1.12), r, r}, {ON(.56, r * 1.35), r * .86, r * .90}, {ON(.78, r * .98), r * .88, r * .88}, {ON(1., r * 1.05), r * .70, r * .72}), UP_, r * .6, both);
+        start_limb(w, ROWS({ON(1.02, r * 1.10), r * .56, r * .60}, {ON(1.02 + r * 1.7 / n, r * 1.15), r * .42, r * .46}, {ON(1.02 + r * 3. / n, r * .42), r * .16, r * .18}), UP_, r * .15, both);
+        start_named(w, "claw", both);
+        ends[i] = d3(ON(1., r * .8));
+        if (!spot) start_spot(w, NAMES[i], d3(ON(1., r)), to, DOWN_, r * .7, false);
         #undef ON
     }
+    for (int i = 1; web && i < 3; i++) {
+        const D3 a = d3(at.c[0], at.c[1], t * 1.3), mid = dadd(between(ends[0], ends[i], .5), dmul(dsub(a, between(ends[0], ends[i], .5)), .14));
+        start_flap(w, PTS(a, ends[0], mid, ends[i]), NULL, 0, t * .55, t * .2, both);
+    }
+    if (spot) start_spot(w, spot, dadd(at, d3(0., -n_, t - g)), FRONT_, DOWN_, t * .7, both);
+}
+static void claws(StartWork *w, double t, double spread, double l) {
+    start_limb(w, ROWS({0., 0., .150, .0130 * t, .0140 * t}, {0., 0., .070, .0120 * t, .0130 * t}), FRONT_, 0., false);
+    start_talons_at(w, d3(0., 0., .072), .0125 * t, spread, .115 * l, start_is(w, "web"), NULL, false);
     start_spot(w, "ankle", d3(0., 0., .145), UP_, FRONT_, .0135 * t, false);
 }
-static void foot(StartWork *w) { (start_is(w, "bird") ? claws : sole)(w, start_set(w, "thick"), start_set(w, "spread"), start_set(w, "long")); }
-const StartKind start_FOOT = {.name = "foot", .also = {"talon"}, .forms = {"person", "bird"}, .root = "ankle", .size = {.24, .25}, .make = foot, .sliders = {{"thick", .5, 2., {1.}}, {"spread", 0., 1., {.15, .5}}, {"long", .6, 1.8, {1.}}}};
+static void foot(StartWork *w) { (start_is(w, "person") ? sole : claws)(w, start_set(w, "thick"), start_set(w, "spread"), start_set(w, "long")); }
+const StartKind start_FOOT = {.name = "foot", .forms = {"person", "bird|talon", "web|duck"}, .root = "ankle", .size = {.24, .25, .25}, .make = foot, .sliders = {{"thick", .5, 2., {1.}}, {"spread", 0., 1., {.15, .5, .5}}, {"long", .6, 1.8, {1.}}}};
 
 // ---- a whole one
 static void person(StartWork *w) {
