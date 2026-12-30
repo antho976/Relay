@@ -482,9 +482,9 @@ static Mesh drum(Mem *m, uint32_t round_) {
     mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
     return o;
 }
-/// The wall of a drum is one straight strip, as wide as it is round, and its lid a disc in one.
+/// The wall of a drum and its narrow rims lie as straight strips, in few lengths, and its lid is a disc in one.
 static void turned_body(void) {
-    enum { SIDE = 1024 };
+    enum { SIDE = 1024, MOST = 64 };
     Mem m;
     mem_open(&m);
     const Mesh mesh = drum(&m, 56);
@@ -492,25 +492,53 @@ static void turned_body(void) {
     Floats dense = {0};
     for (size_t f = 0; f < faces_of(&mesh); f++) { PUSH(&m, on, 1); PUSH(&m, dense, 1.f); }
     const Layout l = uv_unwrap(&m, &mesh, on, (UvAsk){.size = SIDE, .margin = 4}, dense, 2);
-    uint32_t wall = NONE, lid = NONE;
-    V2 lo = {{1.f, 1.f}}, hi = {{0.f, 0.f}};
-    float area = 0.f;
+    uint32_t lid = NONE;
+    struct { V2 lo, hi; float area; bool wall, flat; } of[MOST];
+    if (l.said.pieces > 32) { SAY("a drum in %zu pieces\n", l.said.pieces); mem_close(&m); return; }
+    for (size_t i = 0; i < l.said.pieces; i++) { of[i].lo = (V2){{1.f, 1.f}}; of[i].hi = (V2){{0.f, 0.f}}; of[i].area = 0.f; of[i].wall = of[i].flat = false; }
     for (size_t f = 0; f < faces_of(&mesh); f++) {
         const V3 a = AT(mesh.at, mesh.corners.p[f * 3]), b = AT(mesh.at, mesh.corners.p[f * 3 + 1]), c = AT(mesh.at, mesh.corners.p[f * 3 + 2]);
         const float low = leastf(a.c[2], leastf(b.c[2], c.c[2])), high = mostf(a.c[2], mostf(b.c[2], c.c[2]));
-        const bool of_wall = low >= DRUM[DRUM_WALL][1] - 1e-5f && high <= DRUM[DRUM_LID][1] + 1e-5f, of_lid = low > .8663f && high < .8665f;
-        uint32_t *one = of_wall ? &wall : &lid;
-        if (!of_wall && !of_lid) continue;
-        if (*one == NONE) *one = l.piece.p[f];
-        if (l.piece.p[f] != *one) SAY("the %s of a drum is in more pieces than one\n", of_wall ? "wall" : "lid");
-        if (!of_wall) continue;
+        const uint32_t p = l.piece.p[f];
         const V2 *u = &l.uv.p[f * 3];
-        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { lo.c[x] = leastf(lo.c[x], u[k].c[x]); hi.c[x] = mostf(hi.c[x], u[k].c[x]); }
-        area += fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
+        SPOT(of, p).wall |= low >= DRUM[DRUM_WALL][1] - 1e-5f && high <= DRUM[DRUM_LID][1] + 1e-5f;
+        // The discs, and the hollow round the lid, which is no narrow band.
+        of[p].flat |= hypotf(a.c[0], a.c[1]) < .27f || hypotf(b.c[0], b.c[1]) < .27f || hypotf(c.c[0], c.c[1]) < .27f;
+        if (low > .8663f && high < .8665f) { if (lid == NONE) lid = p; if (p != lid) SAY("the lid of a drum is in more pieces than one\n"); }
+        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { of[p].lo.c[x] = leastf(of[p].lo.c[x], u[k].c[x]); of[p].hi.c[x] = mostf(of[p].hi.c[x], u[k].c[x]); }
+        of[p].area += fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
     }
-    const float straight = area / ((hi.c[0] - lo.c[0]) * (hi.c[1] - lo.c[1]));
-    printf("a drum: %zu pieces, %.0f pixels a metre, its wall %.3f of a rectangle\n", l.said.pieces, (double)l.said.density, (double)straight);
-    if (straight < .98f || l.said.density < 500.f) SAY("a drum's wall does not lie straight\n");
+    size_t walls = 0;
+    float wall = 1.f, rim = 1.f;
+    for (size_t i = 0; i < l.said.pieces; i++) {
+        const float x = of[i].area / ((of[i].hi.c[0] - of[i].lo.c[0]) * (of[i].hi.c[1] - of[i].lo.c[1]));
+        walls += of[i].wall;
+        if (of[i].wall) wall = leastf(wall, x); else if (!of[i].flat) rim = leastf(rim, x);
+    }
+    printf("a drum: %zu pieces, %zu of its wall, %.0f pixels a metre, its wall %.3f of a rectangle, its rims %.3f\n", l.said.pieces, walls, (double)l.said.density, (double)wall, (double)rim);
+    if (wall < .97f || rim < .8f || walls > 6 || l.said.density < 570.f) SAY("a drum does not lie in straight strips\n");
+    mem_close(&m);
+}
+/// Pieces are put by their true outline: a disc inside a ring, and another in that. `beat`: as large as that, or not at all.
+static void put_inside(void) {
+    enum { SIDE = 1024, AROUND = 64 };
+    static const float RINGS[4][2] = {{.9f, 1.f}, {.7f, .8f}, {.5f, .6f}, {0.f, .4f}};
+    Mem m;
+    mem_open(&m);
+    Shapes s = {0};
+    for (int i = 0; i < 4; i++) {
+        V2s at = {0};
+        #define ON_(r, k) ((V2){{(r) * cosf(6.28318531f * (float)(k) / 64.f), (r) * sinf(6.28318531f * (float)(k) / 64.f)}})
+        for (int k = 0; k < AROUND; k++) {
+            PUSH(&m, at, ON_(RINGS[i][0], k)); PUSH(&m, at, ON_(RINGS[i][1], k)); PUSH(&m, at, ON_(RINGS[i][1], k + 1));
+            PUSH(&m, at, ON_(RINGS[i][0], k)); PUSH(&m, at, ON_(RINGS[i][1], k + 1)); PUSH(&m, at, ON_(RINGS[i][0], k + 1));
+        }
+        #undef ON_
+        PUSH(&m, s, uv_shape(&m, at, 1.f));
+    }
+    const PackedUp one = uv_packed(&m, s, SIDE, 4, 0.f, 1), more = uv_packed(&m, s, SIDE, 4, one.scale * .9f, 8), none = uv_packed(&m, s, SIDE, 4, one.scale * 1.1f, 8);
+    printf("rings in one another: a metre is %.3f of the picture, %.3f where .9 of that is asked, %.3f where 1.1 is\n", (double)one.scale, (double)more.scale, (double)none.scale);
+    if (one.scale < .47f || more.scale < one.scale * .985f || none.scale > 0.f) SAY("rings do not lie in one another\n");
     mem_close(&m);
 }
 /// Layouts by what they are for: nothing lies over anything, pieces are as far apart as was asked, the picture is well filled, the pieces are few, little
@@ -551,6 +579,7 @@ static void all(void) {
     shores();
     laid_out();
     turned_body();
+    put_inside();
     far_out();
     edges();
     left_over();
