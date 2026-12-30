@@ -579,7 +579,7 @@ static void paint_tufts(Painting *a, uint32_t n, float per, float full) {
     const uint32_t tufts = of == OF_MASS ? (scalp ? 6 + to_u32(luck_of(seed, 0, 1) * 3.f) : 4) : of == OF_UNDER ? 7 : of == OF_LOOSE ? 2 : 1;
     const float cover = of == OF_MASS ? (scalp ? 1.15f : 0.75f) : of == OF_UNDER ? 2.6f : of == OF_LOOSE ? 0.16f : 0.f;
     // A hair of a brow goes over most of its strip, which lies as one of them does, and thins on its way.
-    const uint32_t hairs = brow ? most_of(to_u32(full * withinf(a->l->cover, 0.f, 1.f) / 0.72f + luck_of(seed, 0, 1)), 1) : of == OF_SHORT ? 5 + n % 5 : to_u32(2.f * full * cover * (scalp ? 1.f : 0.85f));
+    const uint32_t hairs = brow ? to_u32(mostf(full * withinf(a->l->cover, 0.f, 1.f) / 0.72f + luck_of(seed, 0, 1), 1.f)) : of == OF_SHORT ? 5 + n % 5 : to_u32(2.f * full * cover * (scalp ? 1.f : 0.85f));
     Tuft all[9];
     float sums[9], sum = 0.f;
     Tufted q = {.of = of, .clump = 0.5f * (s->clump.c[0] + s->clump.c[1]), .blunt = blunt, .scalp = scalp, .winds = a->l->winds};

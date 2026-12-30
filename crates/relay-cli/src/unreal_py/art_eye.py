@@ -1,6 +1,6 @@
 # Eyes. The engine lays what is seen through over the picture by other rules than what is solid: a lamp with a face
 # (RectLight) leaves no light on it, and of a room it mirrors a smear, unless the project asks for more. So the clear
-# skin of an eye mirrors nothing itself where the eye lies behind it: the painted ball under it does, turned as that
+# skin of an eye mirrors no room itself where the eye lies behind it: the painted ball under it does, turned as that
 # skin is there. unreal_eye.rs measures the skin in the file: a ball, and the bulge before the iris as another.
 # Where the skin is no such shape, or stands before nothing, it is a film that mirrors by itself, as well as those can.
 
@@ -95,7 +95,8 @@ def eye_ball(m, new, link, number, skin, face, normal, rough):
 
 def eye_film(m, new, link, number, rough):
     """The clear skin itself: nothing but what it mirrors, laid over the picture. `Backed`: how far behind it, in cm, what
-    mirrors for it may lie; past that, as at its outline from the side, it does so itself."""
+    mirrors the room for it may lie; past that, as at its outline from the side, it does so itself. Lamps it mirrors everywhere:
+    the iris lies deep, in the shadow of the lid, where the skin before it is still lit, and there is an eye's bright point."""
     P = unreal.MaterialProperty
     m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ALPHA_COMPOSITE)
     m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
@@ -104,9 +105,11 @@ def eye_film(m, new, link, number, rough):
     edit.connect_material_property(none, "", P.MP_OPACITY)
     edit.connect_material_property(none, "", P.MP_METALLIC)
     edit.connect_material_property(new(unreal.MaterialExpressionConstant3Vector, -300, 1800, constant=unreal.LinearColor(0, 0, 0, 1)), "", P.MP_BASE_COLOR)
-    alone = custom(new, "return Specular * (Backed > 0 ? smoothstep(1.0, 1.5, (Behind - Here) / Backed) : 1);", "Mirrors where nothing does for it", 1900, link,
-                   (("Specular", number("Specular", 0.26, 1900), ""), ("Backed", number("Backed", 0.0, 2050), ""), ("Behind", new(unreal.MaterialExpressionSceneDepth, -900, 2200), ""), ("Here", new(unreal.MaterialExpressionPixelDepth, -900, 2350), "")))
-    edit.connect_material_property(alone, "", P.MP_SPECULAR)
+    edit.connect_material_property(number("Specular", 0.26, 1900), "", P.MP_SPECULAR)
+    # The engine weakens the room in a mirror by this pin, and no lamp.
+    alone = custom(new, "return Backed > 0 ? smoothstep(1.0, 1.5, (Behind - Here) / Backed) : 1;", "Mirrors where nothing does for it", 1900, link,
+                   (("Backed", number("Backed", 0.0, 2050), ""), ("Behind", new(unreal.MaterialExpressionSceneDepth, -900, 2200), ""), ("Here", new(unreal.MaterialExpressionPixelDepth, -900, 2350), "")))
+    edit.connect_material_property(alone, "", P.MP_AMBIENT_OCCLUSION)
     least = new(unreal.MaterialExpressionMax, -300, 2100, const_b=0.05)
     link(rough, "", least, "A")
     edit.connect_material_property(least, "", P.MP_ROUGHNESS)

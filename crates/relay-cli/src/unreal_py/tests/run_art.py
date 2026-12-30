@@ -901,6 +901,7 @@ for version in (8, 9):
     check((ball.shading_model, ball.blend_mode, ball.tangent_space_normal, film.blend_mode, film.translucency_lighting_mode) == ("MSM_EYE", "BLEND_OPAQUE", False, "BLEND_ALPHA_COMPOSITE", "TLM_SURFACE_PER_PIXEL_LIGHTING"), "how they are shaded: %s" % [ball.shading_model, film.blend_mode])
     over = next(n for n in ball.nodes if getattr(n, "description", "") == "The clear skin over it")
     check(ball.pins["MP_NORMAL"][0].fed["B"] is over and sorted(over.fed) == sorted(pin.input_name for pin in over.inputs), sorted(over.fed))
+    check(getattr(film.pins["MP_SPECULAR"][0], "parameter_name", "") == "Specular" and sorted(film.pins["MP_AMBIENT_OCCLUSION"][0].fed) == ["Backed", "Behind", "Here"], "the film mirrors lamps everywhere, and the room where nothing does for it")
     measured = world["/Game/Eyes/MI_Ball"].values
     check(near([measured["Ball1"].a, measured["Dome1"].a, measured["Dome1"].g], [1.21, 0.78, 0.56]) and world["/Game/Eyes/MI_Skin"].values["Backed"] > 0.4, measured)
     os.makedirs(os.path.join(STEPS, "hlsl"), exist_ok=True)
