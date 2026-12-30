@@ -49,7 +49,7 @@ f.grow(cell= the fineness, soft=1, tris=14000)  then the skin is made. Weights a
 f.add() of a flat thing with a straight row of bones along it (a page, a spring board) bends along the row; f.chain(at="spine_04@0") hangs from a place on what is worn too
 f.weights("art/in/body.glb")  weights of another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)  a face shape: skin round a place pulled along
-f.eyes(mat="Eye", close=True)  close: for a face seen close
+f.eyes(mat="Eye", close=True)  close: for a face seen close. A head of your own: f.mimic(), topic acting
 ```
 f = Figure("SK_Imp")
 f.skeleton("biped", height=1.2, fingers=False)

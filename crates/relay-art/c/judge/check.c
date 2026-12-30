@@ -1,5 +1,6 @@
 // src/rig/check.rs in C (judge.h): bones, names, sides, weights and size. What is of one bone's name (twin, is_left, to_segment) is c/rig's.
 #include <float.h>
+#include "mimic/mimic.h"
 #include "act/act.h"
 #include "dress/harness.h"
 #include "judge/judge.h"
@@ -162,6 +163,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
         for (size_t i = 0; i < f->notes.n; i++) SAY("physics", false, f->notes.p[i], "say it in add(), if it matters");
         return out;
     }
+    { const RigFindings l = mimic_judge(m, f, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, out, l.p[i]); }
     const char *fix = "", *bad = seam_wrong(m, f, &fix);
     if (bad) SAY("neck", true, bad, fix);
     // Sides: a twin for each, mirrored across X.

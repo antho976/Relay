@@ -35,3 +35,5 @@ void open_layer(Mem *m, Mesh *to, const char *name, uint32_t by, Data d);
 float open_ring_far(const V3s *r, V3 p, V3 *at);
 float open_ring_wide(const V3s *r);
 bool open_filled(Mem *m, const V3s *ring, Tris *out);                     // part.c
+/// Triangles in `may` that go over the line where `g`, one a point, is 0 cut in two there; `in`: by face then, whether it is above. A point within `snap` of 0 is put on it: its `g` is 0 after.
+void open_cut(Mem *m, Figure *f, Floats g, Flags may, float snap, Flags *in);

@@ -67,6 +67,9 @@ Acts: a blow steps, turns and bends as it must. c.block untold is the stance's o
 Face: c.hears("what the other says", at=(0, -1.2, 1.6))  the one who listens: nods at its ends, blinks, eyes on who speaks. Same text and start= as the other's say()
   Seen close (a cutscene): f.eyes(close=True)  a human() with the 52 shapes of face capture (jawOpen, mouthSmileLeft .. and tongueUp) in place of the nine, for
     c.face() too; lips shut on m b p, a tongue, every tooth, wet lids. tris=60000 and up, texture 2048. Recorded faces play in a game by those names
+  A head of your own, from a file or from f.add(), of anything with two eyes and a mouth: f.mimic()  the same 52 by those names out of its own skin: lids close over its balls (pieces of
+    mat="Eye"), its lips are cut and get an inside (teeth=False: none), its jaw opens. at={"mouth": [corner, corner], "chin": (x, y, z), "hinge": what the jaw turns about} where it is
+    not found, much={"jawOpen": .7, "eyeBlink": 1}. After its rig() or by itself. Then c.face(), c.say(), c.capture() as for a human(). art_rig(face=true) shows them all
   c.capture("art/in/take.csv", head=1, fps=)  a take of Live Link Face (iPhone) or any table with those names; head= how much its head turns, -1 the other way
 c.jerk(1, every=.3, bones=, seed=, start=, end=)  what is not right: it stands, snaps on, its head is thrown aside; a walk's legs go on evenly (to 3)
 c.copy("Guard", at=0, bones=["spine_01"], start, end, fade=.15, much=1)  a pose of an earlier clip

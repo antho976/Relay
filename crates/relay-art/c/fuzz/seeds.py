@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seeds.py <target> <folder>: what a target of c/fuzz begins with, from the repository's own files and a few made here; and beside the folder,
 <target>.dict, the words its texts are written in. The same every time."""
-import base64, glob, io, json, os, random, re, struct, sys, zipfile, zlib
+import base64, glob, io, json, math, os, random, re, struct, sys, zipfile, zlib
 
 of, to = sys.argv[1:3]
 top = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -197,6 +197,39 @@ def models():
             node = [{"mesh": 0, "name": "Thing"}, {"mesh": 0, "scale": [-1, 1, 1], "translation": [0, 0, 4], "rotation": [0, .7071, 0, .7071]}, {"mesh": 1}, {"children": [0, 1, 2], "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, .5, 0, 0, 1]}]
             yield glb({"asset": {"version": "2.0", **({"generator": "relay-art"} if at == 1 else {})}, "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}], "materials": mats, "textures": [{"source": i} for i in range(5)], "images": images,
                 "meshes": [{"name": "SM_Thing", "primitives": prims}, {"name": "UCX_Thing", "primitives": prims[:1]}], "nodes": node, "scenes": [{"nodes": [3] if way % 2 else [0]}], "scene": 0}, data)
+def heads():
+    """Small heads of three kinds: closed, with holes for the eyes and the mouth, and with teeth: of a ball pushed out by bumps."""
+    def ball(mid, r, wide, high):
+        p = [(mid[0], mid[1], mid[2] + r(0, 0, 1))]
+        for i in range(1, high):
+            for j in range(wide):
+                u, a = math.pi * i / high, 2 * math.pi * j / wide; a -= .55 * math.sin(a); d = (math.sin(u) * math.sin(a), -math.sin(u) * math.cos(a), math.cos(u)); k = r(*d); p.append(tuple(m + k * x for m, x in zip(mid, d)))
+        p.append((mid[0], mid[1], mid[2] - r(0, 0, -1))); at = lambda i, j: 1 + (i - 1) * wide + j % wide; t = []
+        for j in range(wide):
+            t += [(0, at(1, j), at(1, j + 1)), (len(p) - 1, at(high - 1, j + 1), at(high - 1, j))]
+            for i in range(1, high - 1): t += [(at(i, j), at(i + 1, j), at(i + 1, j + 1)), (at(i, j), at(i + 1, j + 1), at(i, j + 1))]
+        return p, t
+    bump = lambda x, z, a, b, w, h: math.exp(-((x - a) / w) ** 2 - ((z - b) / h) ** 2)
+    def far(x, y, z):
+        r = .095 + .015 * max(z, 0) + .012 * max(y, 0); f = max(-y, 0.) ** .5; x = abs(x)
+        return r + f * (.018 * bump(x, z, 0, -.10, .10, .22) - .010 * bump(x, z, .33, .12, .16, .10) + .008 * bump(x, z, 0, -.42, .22, .07) + .008 * bump(x, z, 0, -.58, .2, .06) - .006 * bump(x, z, 0, -.5, .24, .025) + .010 * bump(x, z, 0, -.8, .2, .1))
+    for kind in range(4):
+        parts = [("Skin", *ball((0, 0, .12), far, 40, 28))]
+        if kind == 1:
+            p, t = parts[0][1:]; hole = lambda q: q[1] < -.05 and (abs(abs(q[0]) - .031) < .012 and abs(q[2] - .131) < .006 or abs(q[0]) < .02 and abs(q[2] - .073) < .004)
+            parts[0] = ("Skin", p, [f for f in t if not hole([sum(p[i][c] for i in f) / 3 for c in range(3)])])
+        for s in (1, -1): parts.append(("Eye", *ball((s * .031, -.075 if kind < 3 else -.07, .131), lambda *d: .012, 10, 8)))
+        if kind == 2: parts += [("Teeth", *ball((0, -.07, .08), lambda *d: .008, 8, 4)), ("Teeth", *ball((0, -.07, .064), lambda *d: .008, 8, 4)), ("Mouth", *ball((0, -.05, .07), lambda *d: .02, 8, 6))]
+        data, views, acc, prims, mats = b"", [], [], [], []
+        for name, p, t in parts:
+            a = b"".join(struct.pack("<3f", q[0], q[2], -q[1]) for q in p); b = b"".join(struct.pack("<3H", *f) for f in t); b += b"\0" * (-len(b) % 4)
+            for x in (a, b): views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(x)}); data += x
+            acc += [{"bufferView": len(views) - 2, "componentType": 5126, "count": len(p), "type": "VEC3"}, {"bufferView": len(views) - 1, "componentType": 5123, "count": 3 * len(t), "type": "SCALAR"}]
+            if name not in mats: mats.append(name)
+            prims.append({"attributes": {"POSITION": len(acc) - 2}, "indices": len(acc) - 1, "material": mats.index(name)})
+        yield glb({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": prims}], "materials": [{"name": x} for x in mats], "accessors": acc, "bufferViews": views, "buffers": [{"byteLength": len(data)}]}, data)
+
+
 def glbs_more():
     """What the first two do not have: numbers said as changes to others, morphs and their clip, matrices, curves, short numbers, marks, events, older words for a look, pictures beside the file."""
     data, views, acc = b"", [], []
@@ -855,6 +888,11 @@ elif of == "putin":
     put(b'{"joints":"person"}')
     put(b'{"only":true,"at":{"arm_l":[[0,0,1.1],[0.6,0,1.2]]},"bones":3,"hard":true}')
     dict_of(['"at"', '"bones"', '"hard"', '"drop"', '"root_at"', '"only"', '"joints"', '"person"', '"root"', '"knee_l"', '"leg"', '"tail"', '"body"', "null", "true", "[0,0,1]", "1e300", "-0.0", "64", "[]", "{}"])
+elif of == "mimic":
+    # Four bytes that say what is asked, then the file.
+    for k, b in enumerate(list(heads()) * 3 + list(glbs())[:6]):
+        put(bytes([k // 4 * 44 % 256 if k < 12 else k, k * 5 % 256, k * 3 % 256, k * 20 % 256]) + b)
+    dict_of(["1e300", "-1", "65535"])
 elif of == "litho":
     for i in range(64):
         put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")

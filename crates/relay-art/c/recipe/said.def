@@ -639,6 +639,18 @@ STRUCT(RRigRecipe, "RigRecipe",
     F(RRigRoot, root, 0)
     F(RSpan, span, OUT))
 MAY(RRigRecipeMay, RRigRecipe)
+// A face for a head of its own or a file's (`mimic()`, c/mimic).
+STRUCT(RMimicMuch, "MimicMuch",
+    F(Text, shape, 0)
+    F(double, by, 0))
+MANY(RMimicMuchs, RMimicMuch)
+STRUCT(RMimicRecipe, "MimicRecipe",
+    F(RRigSaids, said, 0)
+    F(RMimicMuchs, much, 0)
+    F(Text, mat, 0)
+    F(bool, bare, 0)
+    F(RSpan, span, OUT))
+MAY(RMimicRecipeMay, RMimicRecipe)
 MANY(RLumpRecipes, RLumpRecipe)
 MAY(RGrowRecipeMay, RGrowRecipe)
 MANY(RWorns, RWorn)
@@ -751,6 +763,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(ROpenSteps, opens, NEWER)
     // Its bones are found in what is added to it or read (`rig()`).
     F(RRigRecipeMay, rig, NEWER)
+    // Its own skin is made to move as a face (`mimic()`).
+    F(RMimicRecipeMay, mimic, NEWER)
     F(RDraft, draft, OUT)
     F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))

@@ -21,6 +21,7 @@
 #include "serpent/serpent.h"
 #include "fish/fish.h"
 #include "open/steps.h"
+#include "mimic/mimic.h"
 
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is;
@@ -804,6 +805,15 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     }
     fig_spare_fine(m, &whole, &mats.names, &f, r->done ? r->done->sharp : 60., n->hollows, n->threads);
     if (!fig_grafts(m, &f, r, n, at, why)) return false;
+    if (r->mimic) {
+        const RMimicRecipe *x = r->mimic; MimicAsk ask = {.ball = fig_word(m, x->mat), .teeth = !x->bare}; Flags keep = {0};
+        *at = x->span;
+        for (size_t i = 0; i < x->said.n; i++) { V3s l = {0}; for (size_t k = 0; k < x->said.p[i].at.n; k++) { const D3 *p = &x->said.p[i].at.p[k]; PUSH(m, l, v3((float)p->c[0], (float)p->c[1], (float)p->c[2])); } PUSH(m, ask.said, ((MimicSaid){fig_word(m, x->said.p[i].name), l})); }
+        for (size_t i = 0; i < x->much.n; i++) PUSH(m, ask.much, ((MimicMuch){fig_word(m, x->much.p[i].shape), (float)x->much.p[i].by}));
+        if (!mimic_make(m, n->lore(n->of), &ask, &f, n->threads, why)) return false;
+        for (size_t t = 0; t < faces_of(&f.mesh); t++) PUSH(m, keep, 1);
+        f = fig_with(m, &f, keep);
+    }
     // ---- face shapes
     for (size_t i = 0; i < r->faces.n; i++) {
         const RFaceShape *s = &r->faces.p[i]; MoveList moves = {0}; V3s mid = {0};
@@ -819,7 +829,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     }
     if (r->human) { f.stoop = (float)within((r->human->age - 50.) / 30., 0., 1.2); fig_girth(m, &f, r->human->weight >= 0.9 || r->human->fat.n); }
     *at = r->span;
-    if (r->eyes.is && !fig_eyes(m, &f, fig_word(m, r->eyes.v), why)) return false;
+    if (r->eyes.is && !r->mimic && !fig_eyes(m, &f, fig_word(m, r->eyes.v), why)) return false;
     if (!fig_holds_on(m, &f, r, n, at, why)) return false;
     // Last, so nothing above need know of them.
     caught_up(m, &f);
