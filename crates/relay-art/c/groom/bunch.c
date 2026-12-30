@@ -505,7 +505,7 @@ static void lay_some(void *of, size_t from, size_t to) {
         *s = (GroomStrip){.rows = 1, .pieces = pieces, .dyed = true, .picture = suits(c, l, a->drawn, a->first[l->sort], a->first[l->sort + 1] - a->first[l->sort])};
         GroomTint tint[2];
         const V3 up = AT(c->up, l->of);
-        for (int k = 0; k < 2; k++) tones_at(&own, c, add(AT(c->at, l->of), mul(AT(f.side, 0), (k ? 0.5f : -0.5f) * l->half)), up, mostf(0.9f * l->half, 1.2e-3f), l->of, &near, &tint[k]);
+        for (int k = 0; k < 2; k++) tones_at(&own, c, add(AT(c->at, l->of), mul(AT(f.side, 0), (k ? 0.5f : -0.5f) * l->half)), up, mostf(0.6f * l->half, 0.8e-3f), l->of, &near, &tint[k]);
         const float lit = strip_bright(l->long_), dips = l->half * mostf(1.f - dot(cross(AT(f.side, n / 2), way_of(line, n / 2, n)), up), 0.f);
         for (size_t j = 0; j <= pieces; j++) {
             const float v = (float)j / (float)pieces;

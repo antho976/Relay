@@ -25,7 +25,7 @@ static void ask_some(void *of, size_t from, size_t to) {
         Near on;
         if (a->whole_ && bvh_nearest(a->whole_, p, 0.02f, &on) ) { const uint32_t *t = AT(g->cap->tris, on.tri).v; const V3 q = AT(g->cap->at, t[0]); if (dot(cross(sub(AT(g->cap->at, t[1]), q), sub(AT(g->cap->at, t[2]), q)), up) > 0.f) p = on.at; }
         Here o = {.root = UINT32_MAX};
-        float best = FLT_MAX, some = 0.f;
+        float best = FLT_MAX, some = 0.f, hued = 0.f;
         GroomTint tint = {.bright = 1.f};
         V3 root = {{0.f, 0.f, 0.f}}, tip = root, mid = root;
         int32_t b[3];
@@ -46,8 +46,11 @@ static void ask_some(void *of, size_t from, size_t to) {
                 mid = add(mid, sub(AT(a->roots, q), p));
                 o.long_ += l;
                 o.hides += l * r->long_ * 2e-6f * g->style.wide * r->wide;
-                if (g->tones.n) root = add(root, AT(g->tones, q));
-                if (g->tips.n) tip = add(tip, AT(g->tips, q));
+                // Its colour by the nearer ones: a stripe is to have an edge.
+                const float by = sq(sq(1.f - sq(d / far)));
+                hued += by;
+                if (g->tones.n) root = add(root, mul(AT(g->tones, q), by));
+                if (g->tips.n) tip = add(tip, mul(AT(g->tips, q), by));
                 if (d < best) { best = d; o.root = q; }
             }
         }
@@ -59,8 +62,8 @@ static void ask_some(void *of, size_t from, size_t to) {
             o.long_ /= some;
             // By the edge of it a part of what is looked at has none: so many as there are where it begins.
             o.hides /= 3.14159265f * sq(far);
-            if (g->tones.n) tint.own = (RV3Opt){true, mul(root, 1.f / some)};
-            if (g->tips.n) tint.tip = (RV3Opt){true, mul(tip, 1.f / some)};
+            if (g->tones.n) tint.own = (RV3Opt){true, mul(root, 1.f / mostf(hued, 1e-6f))};
+            if (g->tips.n) tint.tip = (RV3Opt){true, mul(tip, 1.f / mostf(hued, 1e-6f))};
             V3 glow;
             // It is seen between the hairs, some way up them, and less light gets there the longer they are: light goes from hair to hair there, and
             // each takes its own of it, so dark hair is much darker deep in it and white hair hardly.
