@@ -180,7 +180,7 @@ bool call_bones_there(Star *s, CallWrong *wrong);             // advice.c: no bo
 /// Methods of a solid that model.c has; solid.c's table holds them all.
 Val call_on_array(CALL_ARGS), call_on_add(CALL_ARGS), call_on_around(CALL_ARGS), call_on_along(CALL_ARGS), call_on_scatter(CALL_ARGS), call_on_rivets(CALL_ARGS), call_on_lattice(CALL_ARGS),
     call_on_follow(CALL_ARGS), call_on_wrap(CALL_ARGS), call_on_inset(CALL_ARGS), call_on_extrude(CALL_ARGS), call_on_grooves(CALL_ARGS), call_on_greeble(CALL_ARGS), call_on_blend(CALL_ARGS),
-    call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS), call_on_on(CALL_ARGS);
+    call_on_offset(CALL_ARGS), call_on_remesh(CALL_ARGS), call_on_mend(CALL_ARGS), call_on_fit(CALL_ARGS), call_on_trim(CALL_ARGS), call_on_bounds(CALL_ARGS), call_on_on(CALL_ARGS), call_on_lines(CALL_ARGS);
 extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           // body.c
 /// Clay (clay.c): `solid.clay()`, and what is done to a solid as to clay.
 Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);

@@ -3198,22 +3198,6 @@ STRUCT(RSoftPull, "SoftPull",
     F(double, deep, 0)
     F(double, r, 0))
 MANY(RSoftPulls, RSoftPull)
-// A panel drawn flat, and where it starts.
-STRUCT(RSoftPanel, "SoftPanel",
-    F(Text, name, 0)
-    F(D2s, outer, 0)
-    F(Xf, at, 0))
-MANY(RSoftPanels, RSoftPanel)
-// Two edges sewn together, each from one corner of its panel's outline to another.
-STRUCT(RSoftSewn, "SoftSewn",
-    F(Text, name, 0)
-    F(uint32_t, a, 0)
-    F(uint32_t, a0, 0)
-    F(uint32_t, a1, 0)
-    F(uint32_t, b, 0)
-    F(uint32_t, b0, 0)
-    F(uint32_t, b1, 0))
-MANY(RSoftSewns, RSoftSewn)
 WORDS(RSoftFill, "SoftFill", LOWER,
     // Keeps the form it was given, and gives a little.
     U(SOFT_PACKED, "Packed")
@@ -3226,10 +3210,8 @@ WORDS(RSoftFill, "SoftFill", LOWER,
     U(SOFT_NONE, "None"))
 // Cloth sewn to a form and filled.
 STRUCT(RStuffed, "Stuffed",
-    // The solid whose surface the cloth is; none when it is cut from panels.
+    // The solid whose surface the cloth is.
     F(RShapes, form, 0)
-    F(RSoftPanels, panels, 0)
-    F(RSoftSewns, sewn, 0)
     // Its sharp edges are seams.
     F(bool, edges, 0)
     F(RSoftLines, seams, 0)

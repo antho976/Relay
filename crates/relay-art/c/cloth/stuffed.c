@@ -607,6 +607,8 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     id_set(&p.held);
     b.seams.n = 0;
     cloth_touched(m, mem, o, walls, &p, &b, &rule, &fell, out);
+    // Its names were made here.
+    for (size_t i = 0; i < out->pattern.lines.n; i++) AT(out->pattern.lines, i).name = rig_words(mem, "%s", AT(out->pattern.lines, i).name);
     // It is one skin round what fills it, or a cloth with a rim.
     out->pattern.aired = r->open.n == 0;
 done:

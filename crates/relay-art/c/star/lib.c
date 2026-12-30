@@ -381,6 +381,19 @@ FN(f_max) {
     if (s->failed) return WRONG;
     return given(best) ? best : star_fail(s, "Argument is an empty iterable, max() expect a non empty iterable");
 }
+FN(f_sum) {
+    UNUSED;
+    Walk w; Val v, all = given(a[1]) ? a[1] : star_int(0);
+    if (!star_in_walk(s, &w, a[0])) return WRONG;
+    while (walk_next(s, &w, &v)) {
+        const Val more = num_op(s, OP_PLUS, all, v);
+        if (wrong(more)) break;
+        if (more.kind == V_UNSET) { star_fail(s, "sum() adds numbers, and there is a %s among them", star_type(v)); break; }
+        all = more;
+    }
+    walk_end(&w);
+    return s->failed ? WRONG : all;
+}
 FN(f_zip) {
     UNUSED;
     const Tuple *t = tuple_of(a[0]); size_t least = SIZE_MAX;
@@ -693,7 +706,7 @@ ONE(FLOATS, "a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS);
 static const Param FIND[] = {{"needle", P_ANY | P_POS}, {"start", P_INT | P_NONE | P_OPT | P_POS}, {"end", P_INT | P_NONE | P_OPT | P_POS}}, INSERT[] = {{"index", P_INT | P_POS}, {"el", P_ANY | P_POS}},
     KEY[] = {{"key", P_ANY | P_POS}, {"default", P_ANY | P_OPT | P_POS}}, DPOP[] = {{"key", P_ANY | P_POS}, {"default", P_ANY | P_OPT}}, UPDATE[] = {{"pairs", P_ANY | P_OPT | P_POS}, {"kwargs", P_WORDS}},
     ENUM[] = {{"it", P_ANY | P_POS}, {"start", P_INT | P_OPT}}, GETATTR[] = {{"a", P_ANY | P_POS}, {"attr", P_TEXT | P_POS}, {"default", P_ANY | P_OPT | P_POS}}, HASATTR[] = {{"a", P_ANY | P_POS}, {"attr", P_TEXT | P_POS}},
-    SORTED[] = {{"x", P_ANY | P_POS}, {"key", P_ANY | P_OPT | P_NAMED}, {"reverse", P_BOOL | P_OPT | P_NAMED}}, MAX[] = {{"args", P_REST}, {"key", P_ANY | P_OPT | P_NAMED}}, MAP[] = {{"func", P_CALL | P_POS}, {"seq", P_ANY | P_POS}},
+    SORTED[] = {{"x", P_ANY | P_POS}, {"key", P_ANY | P_OPT | P_NAMED}, {"reverse", P_BOOL | P_OPT | P_NAMED}}, MAX[] = {{"args", P_REST}, {"key", P_ANY | P_OPT | P_NAMED}}, SUM[] = {{"seq", P_ANY | P_POS}, {"start", P_NUM | P_OPT}}, MAP[] = {{"func", P_CALL | P_POS}, {"seq", P_ANY | P_POS}},
     FILTER[] = {{"func", P_CALL | P_NONE | P_POS}, {"seq", P_ANY | P_POS}}, RANGE[] = {{"a1", P_INT | P_POS}, {"a2", P_INT | P_OPT | P_POS}, {"step", P_INT | P_OPT | P_POS}},
     INTS[] = {{"a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS}, {"base", P_INT | P_OPT}}, PARTIAL[] = {{"func", P_ANY | P_POS}, {"args", P_REST}, {"kwargs", P_WORDS}};
 const Native LIST_METHODS[] = {{"append", l_append, PARAMS(EL), NULL, NULL}, {"clear", l_clear, NULL, 0, NULL, NULL}, {"extend", l_extend, PARAMS(OTHER), NULL, NULL}, {"index", l_index, PARAMS(FIND), NULL, NULL}, {"insert", l_insert, PARAMS(INSERT), NULL, NULL},
@@ -707,7 +720,7 @@ const size_t N_LIST_METHODS = COUNT(LIST_METHODS), N_DICT_METHODS = COUNT(DICT_M
 static const Native FUNCTIONS[] = {
     {"fail", f_fail, PARAMS(ARGS), NULL, NULL}, {"any", f_any, PARAMS(X), NULL, NULL}, {"all", f_any, PARAMS(X), NULL, NULL}, {"dir", f_dir, PARAMS(X), NULL, NULL}, {"enumerate", f_enumerate, PARAMS(ENUM), NULL, NULL},
     {"getattr", f_getattr, PARAMS(GETATTR), NULL, NULL}, {"hasattr", f_hasattr, PARAMS(HASATTR), NULL, NULL}, {"hash", f_hash, PARAMS(TEXT_A), NULL, NULL}, {"len", f_len, PARAMS(A), &star_in_LEN, NULL}, {"reversed", f_reversed, PARAMS(A), NULL, NULL},
-    {"sorted", f_sorted, PARAMS(SORTED), NULL, NULL}, {"type", f_type, PARAMS(A), NULL, "type"}, {"max", f_max, PARAMS(MAX), NULL, NULL}, {"min", f_max, PARAMS(MAX), NULL, NULL}, {"zip", f_zip, PARAMS(ITER), NULL, NULL},
+    {"sorted", f_sorted, PARAMS(SORTED), NULL, NULL}, {"type", f_type, PARAMS(A), NULL, "type"}, {"max", f_max, PARAMS(MAX), NULL, NULL}, {"min", f_max, PARAMS(MAX), NULL, NULL}, {"sum", f_sum, PARAMS(SUM), NULL, NULL}, {"zip", f_zip, PARAMS(ITER), NULL, NULL},
     {"range", f_range, PARAMS(RANGE), NULL, "range"}, {"abs", f_abs, PARAMS(NUM_X), NULL, NULL}, {"bool", f_bool, PARAMS(MAYBE_X), NULL, "bool"}, {"int", f_int, PARAMS(INTS), NULL, "int"}, {"float", f_float, PARAMS(FLOATS), NULL, "float"},
     {"str", f_str, PARAMS(A), NULL, "string"}, {"repr", f_str, PARAMS(A), NULL, NULL}, {"chr", f_chr, PARAMS(CHR), NULL, NULL}, {"ord", f_ord, PARAMS(A), NULL, NULL}, {"tuple", f_list, PARAMS(MAYBE_A), NULL, "tuple"},
     {"list", f_list, PARAMS(MAYBE_A), NULL, "list"}, {"dict", f_dict, NULL, 0, &star_in_RAW, "dict"}, {"bytes", f_bytes, PARAMS(X), NULL, "bytes"}, {"struct", f_struct, NULL, 0, &star_in_RAW, "struct"}, {"map", f_map, PARAMS(MAP), NULL, NULL},

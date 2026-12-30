@@ -151,6 +151,7 @@ static Tree *work(Duty *a, const char *op) {
     Bytes photos = {0};
     const char *none;
     a->tool->help.photos = folder_read(a->m, a->root, PHOTO_POINTS, &photos, &none) ? (Text){(const char *)photos.p, photos.n} : (Text){0};
+    a->tool->help.root = jot_t(a->root);
     // And the look all of its recipes have. What is wrong in art.toml is told by the call that goes by the rest of it.
     Bytes toml = {0};
     const char *look = folder_read(a->m, a->root, "art.toml", &toml, &none) ? check_look(a->m, (Text){(const char *)toml.p, toml.n}) : NULL;
@@ -159,7 +160,7 @@ static Tree *work(Duty *a, const char *op) {
     if (v && (!strcmp(op, "build") || !strcmp(op, "export") || !strcmp(op, "convert") || !strcmp(op, "adopt"))) duty_do_shown_again(a, v);
     if (v && v->kind == JSON_OBJECT && serve_cap() >> 20 && shelf_short(a->s->shelf)) jot_set(a->m, v, "store", jot_say(a->m, "full at %llu MB: things made in the last hours had to go and are made anew. RELAY_ART_DISK_MB=%llu (then relay-art stop) keeps more", (unsigned long long)(serve_cap() >> 20), (unsigned long long)(serve_cap() >> 19)));
     duty_over(a);
-    a->tool->help.photos = a->tool->help.look = (Text){0};
+    a->tool->help.photos = a->tool->help.look = a->tool->help.root = (Text){0};
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;

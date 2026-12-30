@@ -209,8 +209,11 @@ static int run(Mem *m, Args a) {
         // small=prop and the like may stand among the assets.
         static const char *const LIGHT[] = {"small=", "kb=", "tris=", "side=", "together="};
         size_t kept = 2;
+        const char *engine = web ? "web" : godot ? "godot" : "unreal";
         for (size_t i = 2; i < n; i++) {
             size_t k = 0;
+            // As the tool's own call has it.
+            if (!strncmp(rest[i], "engine=", 7)) { engine = rest[i] + 7; continue; }
             while (k < sizeof LIGHT / sizeof *LIGHT && strncmp(rest[i], LIGHT[k], strlen(LIGHT[k]))) k++;
             if (k == sizeof LIGHT / sizeof *LIGHT) { rest[kept++] = rest[i]; continue; }
             const char *is = strchr(rest[i], '=') + 1;
@@ -221,7 +224,7 @@ static int run(Mem *m, Args a) {
         jot_set(m, req, "assets", said(m, rest + 2, kept - 2));
         jot_set(m, req, "accept", accept);
         jot_set(m, req, "force", jot_bool(m, force));
-        say(m, req, "engine", web ? "web" : godot ? "godot" : "unreal");
+        say(m, req, "engine", engine);
     } else return usage();
     say(m, req, "root", root);
     Tree *roots = service_write_roots(m), *v;

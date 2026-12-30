@@ -17,7 +17,7 @@ forge.fasten(a, b, kind)  the fasteners that hold solid a on solid b, both alrea
 forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a guard, a rail (Iron), its ends joined to the surface of `on`: an eye with the wire hooked through,
   "collars", "solder" or "plain". Drawn roughly to there, within .1 m
 forge.strap(pts, wide=.03, thick=, ends="loops")  leather along a line of points (path.spline(..)): its ends folded round the rings whose middles the line ends in
-  (ring=.0025 their thickness) and sewn (sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
+  (ring=.0025 their thickness) and sewn (sewn=False), or ends="rivets" "plain", "sewn" (down on cloth: turned under, a box stitch); buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
   of="webbing" woven cotton with a round selvedge (Webbing Steel Thread)  on=: what it is fastened to, a solid or the asset so far, by a staple at each end. sag=0 m it hangs
 forge.hinge(kind)  strap (a spade end) .22 by .042, butt .035 by .07, leaf .07 by .055: long= wide= thick= open=0 knuckles=5. The pin along X at z=0
 forge.hasp(long=.075, wide=)  its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)

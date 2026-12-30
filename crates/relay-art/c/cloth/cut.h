@@ -200,6 +200,9 @@ Why cloth_stuffed(Mem *m, const ClothFalls *o, ClothFallen *out);
 /// Where a cloth passes through itself.
 D3s cloth_crossings(Mem *m, D3s x, Tris tris, double step, unsigned threads);
 const char *cloth_line_names(Mem *m, const ClothPattern *p);
+typedef struct { D3s at; bool closed; } ClothPath;
+LIST(ClothPath, ClothPaths);
+Why cloth_lines_at(Mem *m, const ClothPattern *p, Text name, ClothPaths *out);
 
 // ---- touch.c: the last touches of one that has fallen
 typedef struct { ClothOn on; double friction, gravity; D3 wind; double air, time, from, rate, easy; } ClothRule;

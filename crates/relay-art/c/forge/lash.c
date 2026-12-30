@@ -71,8 +71,8 @@ void girth_parts(const RLash *s, Loft o[3]) {
     }
     Strap one = {.line = line, .up = up, .wide = wide, .thick = t, .has_buckle = s->buckle.is, .buckle = (float)s->buckle.v, .rivets = rivets, .sewn = s->sewn, .on = {on[0], on[1]}};
     join_strap(&one, hide, metal, thread);
-    if (s->web && !loops) {
-        // Cut webbing frays: its ends are turned under and sewn down, two rows across and a cross between.
+    if ((s->web && !loops) || IS(s->ends, "sewn")) {
+        // Cut webbing frays, and what goes into a seam is held there: its ends are turned under and sewn down, two rows across and a cross between.
         float deep = leastf(wide * 0.8f, all * 0.2f);
         for (int end = 0; end < 2; end++) {
             V3s l = AGAIN(line), u = AGAIN(up);

@@ -567,9 +567,8 @@ static Why drawn_cord(Mem *m, const ClothPattern *p, D2s line, double r, unsigne
     return cloth_tube(m, pts, r, 7, false, threads, out);
 }
 /// A round cord along each of a cloth's lines of that name; "hem" of a rectangle is its four sides.
-static Why cord_of(Mem *m, const ClothPattern *p, const RCordOn *on, double r, unsigned threads, Mesh *out) {
-    if (on->is == CORD_ON_DRAWN) return drawn_cord(m, p, on->drawn, r, threads, out);
-    Text name = on->named;
+/// Its lines of that name, each evened out: a cord lies on them, and a seam is stitched along them.
+Why cloth_lines_at(Mem *m, const ClothPattern *p, Text name, ClothPaths *out) {
     ClothLines of = {0};
     bool open = p->lines.n == 4;
     for (size_t i = 0; i < p->lines.n; i++) { ClothLine l = AT(p->lines, i); open &= !l.closed; if (recipe_is(name, l.name) && l.v.n > 2) PUSH(m, of, l); }
@@ -584,7 +583,6 @@ static Why cord_of(Mem *m, const ClothPattern *p, const RCordOn *on, double r, u
         PUSH(m, of, ((ClothLine){"hem", round, true}));
     }
     if (!of.n) return cloth_why(m, "this cloth has no line named %s; it has %s", rig_quoted(m, cloth_why(m, "%.*s", (int)name.n, name.p)), cloth_line_names(m, p));
-    *out = (Mesh){0};
     for (size_t k = 0; k < of.n; k++) {
         ClothLine l = AT(of, k);
         D3s pts = {0};
@@ -594,8 +592,18 @@ static Why cord_of(Mem *m, const ClothPattern *p, const RCordOn *on, double r, u
             D3s was = COPY_OF(m, pts);
             for (size_t i = 0; i < n; i++) if (l.closed || (i && i != n - 1)) AT(pts, i) = dmul(dadd(dadd(AT(was, (i + n - 1) % n), AT(was, i)), AT(was, (i + 1) % n)), 1. / 3.);
         }
+        PUSH(m, *out, ((ClothPath){pts, l.closed}));
+    }
+    return NULL;
+}
+static Why cord_of(Mem *m, const ClothPattern *p, const RCordOn *on, double r, unsigned threads, Mesh *out) {
+    if (on->is == CORD_ON_DRAWN) return drawn_cord(m, p, on->drawn, r, threads, out);
+    ClothPaths of = {0};
+    PLACED(cloth_lines_at(m, p, on->named, &of));
+    *out = (Mesh){0};
+    for (size_t k = 0; k < of.n; k++) {
         Mesh one;
-        PLACED(cloth_tube(m, pts, r, 7, l.closed, threads, &one));
+        PLACED(cloth_tube(m, AT(of, k).at, r, 7, AT(of, k).closed, threads, &one));
         cloth_joined(m, out, &one);
     }
     return NULL;

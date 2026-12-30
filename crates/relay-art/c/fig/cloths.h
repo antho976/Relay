@@ -17,6 +17,8 @@ bool fig_cloths_hold(FigCloths *c, Mem *own, const uint8_t key[32], const void *
 const char *fig_cloth_mesh(FigCloths *c, Mem *m, const RCloth *of, Mesh *out);
 /// The skin of a head and what hangs from it, and where that bone is, for what is made to it.
 const char *fig_cloth_head(FigCloths *c, Mem *m, const RShape *on, V3s *pts, V3 *neck);
+/// The lines of that name on a cloth, a closed one ending where it began: `from` is where each begins in `at`, and the end of the last.
+const char *fig_cloth_lines(FigCloths *c, Mem *m, const RCloth *of, Text name, D3s *at, Ids *from);
 const char *fig_body_mesh(FigCloths *c, Mem *m, const RFigureRecipe *of, Mesh *out);
 /// How each cloth in a shape fell, which is part `part` of what is asked about. The words last as long as `c`.
 void fig_cloth_told(FigCloths *c, Mem *m, const RShape *of, size_t part, ClothTolds *out);

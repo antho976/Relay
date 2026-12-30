@@ -51,6 +51,7 @@ typedef struct {
     bool (*regions)(Star *s, RD2sList loops, CallRegions *out);     // `regions`
     bool (*bounds)(Star *s, const RShape *of, D3 corners[2]);       // shapes.rs `shape_mesh`, and `bounds` of that
     bool (*on)(Star *s, const RShape *of, D3 from, D3 way, Xf *out);        // where a ray meets it: z out of its skin there, y as far up as it goes
+    bool (*lines)(Star *s, const RCloth *of, Text name, D3s *at, Ids *from);        // the lines of that name on a cloth: `from[i]` up to `from[i + 1]` of `at`
     bool (*paint)(Star *s, Text name, const CallLook *look, RLayers *out);      // tex/words.rs `paint`. False: there is none
     bool (*stuff)(Star *s, Text name, RStuff *out);                 // `stuff`. False: there is none
     void (*years)(Star *s, const CallLook *look, RLayers *out);     // tex/mats.rs `years`
@@ -78,6 +79,7 @@ typedef struct {
     bool (*made)(Star *s, RSpan *at, Text *why);                    // tex/stuff.rs `settle`: every asset gets what it is made of. False: `at` and `why`
     bool (*tops)(Star *s, const RShapes *of, GoodsTops *out);       // goods/tops.h, of all of them together. False: told
     Text photos;                                                    // art.photos.json of the worktree, which solid.clay(seen="photo:..") reads (c/photo writes it); none: there is no such file
+    Text root;                                                      // the worktree, for a solid.file() that is measured while the recipe runs; none: no file is read then
     Text look;                                                      // `look(..)` written out, as [look] of the worktree's art.toml has it (look/guise.h); none: there is no such
     unsigned threads;                                               // that a call may share its work over; 0: one
 } CallHelp;

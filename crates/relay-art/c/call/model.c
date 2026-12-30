@@ -1,6 +1,7 @@
 // src/star_model.rs: the rest of `solid.*`, and `path.*`: copies, sweeps, rope, chain, threads, letters, cages, panels and mending. Lines
 // and lambdas are worked out here (call/line.h); meshes are not.
 #include "call/in.h"
+#include "call/clothes.h"
 #include "call/line.h"
 
 #define TAU 6.28318530717958647692528676655900577
@@ -710,6 +711,24 @@ CALL(do_spline) {
     each = n * 4 / p.n; each = each < 8 ? 8 : each > 64 ? 64 : each;
     D3s l = (fair ? line_fair : line_spline)(mem(s), &p, closed, each), e = line_even(mem(s), &l, n, closed);
     return told(s, &e);
+}
+/// Its lines of a name as places a step apart: what tex.seam, forge.strap and solid.tube go along.
+Val call_on_lines(CALL_ARGS) {
+    UNUSED_;
+    OPTIONS(b, "lines", 1, "name", "gap");
+    const Text name = text(&b, "name", ""); const double gap = call_among(s, "lines() `gap`", real(&b, "gap", 0.03), 0.001, 10.); RShape o = me(self); D3s at = {0}; Ids from = {0};
+    if (!BAD && (o.is != SHAPE_SOLID || o.solid->is != SOLID_CLOTH)) star_fail(s, "lines() is for cloth as it fell, before anything else is done to it");
+    if (BAD) return WRONG_;
+    if (!store(s)->help->lines) return call_later(s, "cloth.lines");
+    if (!store(s)->help->lines(s, o.solid->cloth, name, &at, &from)) return WRONG_;
+    Val *all = star_room(s, (from.n + 1) * sizeof *all);
+    for (size_t i = 0; i + 1 < from.n; i++) {
+        D3s l = {0}; double far = 0.;
+        for (size_t k = AT(from, i); k < AT(from, i + 1); k++) { if (l.n) far += dlen(dsub(AT(at, k), AT(l, l.n - 1))); PUSH(mem(s), l, AT(at, k)); }
+        const D3s even = line_even(mem(s), &l, (size_t)within(ceil(far / gap), 1., 4096.), false);
+        all[i] = told(s, &even);
+    }
+    return star_list(s, all, from.n - 1);
 }
 CALL(do_arc) {
     UNUSED_;

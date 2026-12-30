@@ -463,7 +463,7 @@ CALL(forge_strap) {
     RLash l = {.pts = line_given(&b)};
     l.wide = WITHIN("wide", 0.03, 0.004, 0.5);
     l.thick = WITHIN("thick", within(l.wide * 0.085, 0.0012, 0.004), 0.0004, 0.02);
-    l.ends = ONE("ends", "loops", "loops", "rivets", "plain");
+    l.ends = ONE("ends", "loops", "loops", "rivets", "plain", "sewn");
     l.ring = WITHIN("ring", 0.0025, 0.0005, 0.05);
     if (has(&b, "buckle")) { double at = WITHIN("buckle", 0.5, 0.12, 0.88); l.buckle = (RRealOpt){true, at}; }
     if (has(&b, "out")) { D3 out = vec3(s, got(&b, "out"), WHAT("out")); l.out = (RD3Opt){true, out}; }

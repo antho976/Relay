@@ -147,6 +147,37 @@ static bool regions(Star *s, RD2sList loops, CallRegions *out) {
     *out = regions_of(s, &all);
     return true;
 }
+/// The files a shape is of, read before the others are.
+static Why read_now(Star *s, Mem *m, const RShape *of, MakeNeeds *n) {
+    const CallStore *is = STORE(s);
+    RTexts named = {0};
+    RTextSpans files = {0};
+    RSpan at;
+    if (!is->help->root.n) return NULL;
+    recipe_files(m, of, &named);
+    for (size_t i = 0; i < is->recipe.files.n; i++) for (size_t k = 0; k < named.n; k++) if (recipe_alike(AT(is->recipe.files, i).a, AT(named, k))) { PUSH(m, files, AT(is->recipe.files, i)); break; }
+    return files.n ? make_files(m, make_word(m, is->help->root), &files, &n->files, &at) : NULL;
+}
+/// The lines of a cloth, while its recipe still runs.
+static bool lines(Star *s, const RCloth *of, Text name, D3s *at, Ids *from) {
+    MakeTool *t = make_tool(s);
+    MakeNeeds n;
+    Mem own;
+    mem_open(&own);
+    make_needs(&n, t, t->threads);
+    make_cloths(&n, STORE(s));
+    const RShape is = {.is = R_SHAPE_SOLID, .solid = NEW(&own, RSolid, {.is = SOLID_CLOTH, .cloth = (RCloth *)(uintptr_t)of})};
+    D3s all = {0};
+    Ids first = {0};
+    Why why = read_now(s, &own, &is, &n);
+    if (!why) why = make_cloth_lines(&n, &own, of, name, &all, &first);
+    if (why) star_fail(s, "%s", why);
+    for (size_t i = 0; !why && i < all.n; i++) PUSH(STORE(s)->m, *at, AT(all, i));
+    for (size_t i = 0; !why && i < first.n; i++) PUSH(STORE(s)->m, *from, AT(first, i));
+    make_needs_done(&n);
+    mem_close(&own);
+    return !why;
+}
 /// A shape made while its recipe still runs, for `with`; what is told of it begins with the call's name, and `instead` says what to ask later.
 static bool made_now(Star *s, const RShape *of, const char *call, const char *instead, bool (*with)(Star *s, const Mesh *m, void *to), void *to) {
     MakeTool *t = make_tool(s);
@@ -157,7 +188,8 @@ static bool made_now(Star *s, const RShape *of, const char *call, const char *in
     make_cloths(&n, STORE(s));
     Shape shape = make_shape(&own, of, &n.kit);
     Mesh m;
-    Why why = shape_mesh(&own, &shape, &n.by, &m);
+    Why why = read_now(s, &own, of, &n);
+    if (!why) why = shape_mesh(&own, &shape, &n.by, &m);
     RTexts files = {0};
     recipe_adopted(&own, of, &files);
     if (why && files.n) star_fail(s, "%s(): %t is read after the recipe has run; build it once and ask %s", call, files.p[0], instead);
@@ -281,5 +313,5 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .lines = lines, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

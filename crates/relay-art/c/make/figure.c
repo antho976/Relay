@@ -228,6 +228,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     needs->said = said;
 }
 void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out) { for (size_t i = 0; n->cloth && i < a->parts.n; i++) fig_cloth_told(n->cloth->with.cloths, m, &a->parts.p[i].shape, i, out); }
+Why make_cloth_lines(MakeNeeds *n, Mem *m, const RCloth *of, Text name, D3s *at, Ids *from) { return fig_cloth_lines(n->cloth->with.cloths, m, of, name, at, from); }
 void make_cloths_done(MakeNeeds *n) { if (n->cloth) fig_cloths_done(n->cloth->with.cloths); n->cloth = NULL; }
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
     if (!n->cloth) return CALL_LATER "cloth here";             // who asks for an asset by itself, without its recipe (ask/made.c), has no figures to lay it on
