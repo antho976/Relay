@@ -146,10 +146,11 @@ LIST(GroomHue, GroomHues);
 GroomHues groom_hues(Mem *m, const GroomStrips *of);
 /// Which hue a strip has: of the two its own lies between, by luck, 0 to 1, the one or the other as it is near them; the nearest for 1.
 size_t groom_hue_of(const GroomHues *h, const GroomStrip *s, float luck);
+float groom_hues_apart(const GroomHues *h, size_t a, size_t b);
 GroomSheet groom_sheet_hued(Mem *m, const GroomSheet *s, const GroomHue *h, const V3 *flat);
 /// bunch.c: the strips of a coat of a maker's own numbers for each share of so many triangles, and their pictures, and in `notes` what of it cannot look as it
 /// should; light: how light those are; hues: NULL, or its colours go into the pictures, and these they are; and of lines that are hairs themselves.
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light, Words *notes);
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light, Words *notes);
 GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris);
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 
@@ -161,7 +162,8 @@ static inline float strip_bright(float long_) { return 1.04f + 0.14f * (1.f - ea
 typedef struct { V3s at, up, side, tone; V2s uv; Ids root; Flags thin; Ids wears; } GroomNap;
 LIST(GroomNap, GroomNaps);
 /// on: whose skin it is, NULL to leave it as many triangles as that has.
-#define UNDER 0.10                                              /* of the triangles of a coat of a maker's own what lies under its strips has */
+/// Of so many triangles of a coat of a maker's own the share that lies under its strips: a tenth, and of few more, or it is seen to be of triangles.
+static inline double nap_share(double tris) { return most(0.1, least(0.3, 8000. / most(tris, 1.))); }
 GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on, size_t tris, float light, const GroomCardsWith *with);
 GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, bool thin);
 /// Its pictures, no more than some of the triangles of `of` wear; pictured: its colours go into them.

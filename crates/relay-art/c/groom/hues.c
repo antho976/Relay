@@ -1,15 +1,21 @@
 // The colours of a coat of a maker's own numbers, put into the pictures of its strips and not into their points: not every viewer draws colours of points,
-// and a mesh that goes on through a maker's own code is rid of them. As many hues as tell its colours apart, eight at most; where one goes over into the
+// and a mesh that goes on through a maker's own code is rid of them. As many hues as tell its colours apart, ten at most; where one goes over into the
 // next, strips of both lie among each other.
 #include "groom/strip.h"
 
-enum { HUES = 8, TURNS = 10 };
+enum { HUES = 10, TURNS = 10 };
 #define SHADED 1.25f                                            /* so much lighter a coat's colour is in its picture than its maker's, where there is room */
 #define ALIKE 0.02f                                              /* so near each other, as a screen has them, two colours are one */
 typedef struct { float c[6]; } Tone;
 LIST(Tone, Tones);
 static Tone tone_of(V3 root, V3 tip) { Tone o; for (int k = 0; k < 3; k++) { o.c[k] = sqrtf(mostf(root.c[k], 0.f)); o.c[k + 3] = sqrtf(mostf(tip.c[k], 0.f)); } return o; }
-static float apart(const Tone *a, const Tone *b) { float s = 0.f; for (int k = 0; k < 6; k++) s += sq(a->c[k] - b->c[k]); return s; }
+static float len_of(const Tone *a, const Tone *b) { float s = 0.f; for (int k = 0; k < 6; k++) s += sq(a->c[k] - b->c[k]); return sqrtf(s); }
+/// How far off, squared: one that is as light but of another colour is farther than it is lighter or darker.
+static float apart(const Tone *a, const Tone *b) {
+    float s = sq(len_of(a, b));
+    for (int k = 0; k < 6; k += 3) { for (int j = k; j < k + 2; j++) s += 1.5f * sq(a->c[j] - a->c[j + 1] - b->c[j] + b->c[j + 1]); }
+    return s;
+}
 static size_t nearest(const Tones *of, const Tone *t) {
     size_t at = 0;
     float best = FLT_MAX;
@@ -72,18 +78,35 @@ GroomHues groom_hues(Mem *m, const GroomStrips *of) {
 }
 size_t groom_hue_of(const GroomHues *h, const GroomStrip *s, float luck) {
     const Tone t = of_strip(s);
-    size_t at[2] = {0, 0};
-    float far[2] = {FLT_MAX, FLT_MAX};
-    Tone of[2] = {0};
+    size_t at = 0, to = 0;
+    float best = FLT_MAX, share_ = 0.f;
+    Tone is = {{0.f}};
     for (size_t i = 0; i < h->n; i++) {
         const Tone o = tone_of(AT(*h, i).at[0], AT(*h, i).at[HUE_STEPS]);
         const float d = apart(&o, &t);
-        if (d < far[0]) { far[1] = far[0]; at[1] = at[0]; of[1] = of[0]; far[0] = d; at[0] = i; of[0] = o; } else if (d < far[1]) { far[1] = d; at[1] = i; of[1] = o; }
+        if (d < best) { best = d; at = i; is = o; }
     }
-    if (h->n < 2) return at[0];
-    float on = 0.f;
-    for (int k = 0; k < 6; k++) on += (t.c[k] - of[0].c[k]) * (of[1].c[k] - of[0].c[k]);
-    return at[luck < withinf(on / mostf(apart(&of[0], &of[1]), 1e-9f), 0.f, 0.5f)];
+    // The other is the one towards which it lies, and none where it lies towards none: a mean of two that is nobody's.
+    best *= 0.5f;
+    for (size_t i = 0; i < h->n; i++) {
+        if (i == at) continue;
+        const Tone o = tone_of(AT(*h, i).at[0], AT(*h, i).at[HUE_STEPS]);
+        // Strips of two hues far apart lying among each other are spots, and no colour between them.
+        if (apart(&is, &o) > 0.1f) continue;
+        float on = 0.f;
+        Tone mid;
+        for (int k = 0; k < 6; k++) on += (t.c[k] - is.c[k]) * (o.c[k] - is.c[k]);
+        on = withinf(on / mostf(sq(len_of(&o, &is)), 1e-9f), 0.f, 0.5f);
+        for (int k = 0; k < 6; k++) mid.c[k] = mix(is.c[k], o.c[k], on);
+        const float d = apart(&mid, &t);
+        if (d < best) { best = d; to = i; share_ = on; }
+    }
+    return luck < share_ ? to : at;
+}
+float groom_hues_apart(const GroomHues *h, size_t a, size_t b) {
+    const GroomHue *p = &AT(*h, a), *q = &AT(*h, b);
+    const Tone x = tone_of(p->at[0], p->at[HUE_STEPS]), y = tone_of(q->at[0], q->at[HUE_STEPS]);
+    return apart(&x, &y);
 }
 /// The same picture in such colours; `flat`: all of it in one.
 GroomSheet groom_sheet_hued(Mem *m, const GroomSheet *s, const GroomHue *h, const V3 *flat) {

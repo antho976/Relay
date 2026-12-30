@@ -23,7 +23,7 @@ static void ask_some(void *of, size_t from, size_t to) {
         const V3 up = AT(a->up, v);
         // A corner of large triangles stands well out of the skin: what grows there is asked where the skin is.
         Near on;
-        if (a->whole_ && bvh_nearest(a->whole_, p, 0.02f, &on)) p = on.at;
+        if (a->whole_ && bvh_nearest(a->whole_, p, 0.02f, &on) ) { const uint32_t *t = AT(g->cap->tris, on.tri).v; const V3 q = AT(g->cap->at, t[0]); if (dot(cross(sub(AT(g->cap->at, t[1]), q), sub(AT(g->cap->at, t[2]), q)), up) > 0.f) p = on.at; }
         Here o = {.root = UINT32_MAX};
         float best = FLT_MAX, some = 0.f;
         GroomTint tint = {.bright = 1.f};
@@ -76,15 +76,16 @@ static bool two_hued(const Here *a, const Here *b) {
     for (int k = 0; k < 3; k++) d += sq(sqrtf(mostf(a->tone.c[k], 0.f)) - sqrtf(mostf(b->tone.c[k], 0.f)));
     return d > 0.02f;
 }
-/// Each triangle over which it does, as four. false: there was none.
-static bool split_at_hues(Mem *m, Mesh *skin, Heres is) {
+/// Each triangle over which it does, as four, while there are no more than so many. false: there was none.
+static bool split_at_hues(Mem *m, Mesh *skin, Heres is, size_t most_) {
     Mesh to = {.at = {0}};
     for (size_t i = 0; i < skin->at.n; i++) PUSH(m, to.at, AT(skin->at, i));
     Tris all = {0};
     for (size_t t = 0; t < faces_of(skin); t++) {
         const uint32_t *v = SPAN(skin->corners, t * 3, 3);
         bool two = false;
-        for (int k = 0; k < 3; k++) { const uint32_t a = v[k], b = v[(k + 1) % 3]; two |= len(sub(AT(skin->at, a), AT(skin->at, b))) > 0.004f && two_hued(&AT(is, a), &AT(is, b)); }
+        const bool room = all.n + 4 + faces_of(skin) - t <= most_;
+        for (int k = 0; k < 3 && room; k++) { const uint32_t a = v[k], b = v[(k + 1) % 3]; two |= len(sub(AT(skin->at, a), AT(skin->at, b))) > 0.004f && two_hued(&AT(is, a), &AT(is, b)); }
         if (!two) { PUSH(m, all, ((Tri){{v[0], v[1], v[2]}})); continue; }
         uint32_t mid[3];
         for (int k = 0; k < 3; k++) { mid[k] = (uint32_t)to.at.n; PUSH(m, to.at, lerp(AT(skin->at, v[k]), AT(skin->at, v[(k + 1) % 3]), 0.5f)); }
@@ -101,14 +102,16 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
     Mem own;
     mem_open(&own);
     Mesh skin = mesh_of_tris(&own, g->cap->at, g->cap->tris);
+    // Where its colours change it is to have more of them.
+    const size_t first = with->pictured ? tris / 2 : tris;
     Bvh whole_;
-    const bool less_ = on && with->fewer && faces_of(&skin) > tris;
+    const bool less_ = on && with->fewer && faces_of(&skin) > first;
     if (less_) {
         whole_ = bvh_new(&own, mesh_tri3s(&own, skin.at, skin.corners), with->threads);
         const Figure all = {.name = on->name, .joints = on->joints, .mats = on->mats, .mesh = skin, .skin = g->cap->hang};
         Figure few;
         // Where it cannot be of fewer it is left as it is.
-        if (with->fewer(with->of, &own, &all, tris, &few) && faces_of(&few.mesh)) { skin = few.mesh; for (int k = 0; k < 2; k++) groom_above(&skin, &whole_, with->threads); }
+        if (with->fewer(with->of, &own, &all, first, &few) && faces_of(&few.mesh)) { skin = few.mesh; groom_above(&skin, &whole_, with->threads); }
     }
     Asking a = {.g = g, .p = p, .whole_ = less_ ? &whole_ : NULL, .at = skin.at, .light = light};
     a.up = groom_outward(&own, &skin);
@@ -121,7 +124,7 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
     for (int turn = 0; ; turn++) {
         SIZED(&own, a.out, skin.at.n);
         share(skin.at.n, 32, with->threads, ask_some, &a);
-        if (!with->pictured || turn == 3 || faces_of(&skin) > tris * 2 || !split_at_hues(&own, &skin, a.out)) break;
+        if (!with->pictured || turn == 3 || !split_at_hues(&own, &skin, a.out, tris)) break;
         a.at = skin.at;
         a.up = groom_outward(&own, &skin);
         a.out = (Heres){0};

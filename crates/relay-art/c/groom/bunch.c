@@ -271,17 +271,19 @@ static Bared bared(const Coat_ *c) {
 }
 /// How far off a picture whose dots are so large is as sharp as what sees it: 1080 dots high through a lens of 50 mm.
 static float sharp_from(float dot_) { return dot_ * 1080.f * 50.f / 36.f; }
-static void noted(Mem *m, const Coat_ *c, const Leads *l, double tris, float wider, Words *notes) {
+static void noted(Mem *m, const Coat_ *c, const Leads *l, double tris, double said, float wider, Words *notes) {
     enum { NEAR_ = 40 };                                        // centimetres from which it is to hold
     const char *what = c->g->mat;
     const double own = tris_for(&c->few[GUARD], OF[GUARD].slim, OF[GUARD].over, 1.f, 1.f) / (double)OF[GUARD].part;
-    if (wider > 1.6f)
-        PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, tris / (1. - UNDER), (double)wider, (double)NEAR_ / 100. * (double)wider, ceil(own / 1.25 / 10000.) * 10000.));
     // The longest there is much of, and what one dot of its picture is of it.
     Keyeds order = {0}, spare = {0};
     for (uint32_t i = 0; i < l->n; i++) if (AT(*l, i).sort != STRAY) PUSH(m, order, (Keyed){key_of(AT(*l, i).long_), i});
     if (order.n) {
         sort_keyed(m, &order, &spare, 1);
+        // Strips of hair some millimetres long lie flat on what is under them: however wide, they are not seen one by one.
+        const float seen = wider * ease((AT(*l, AT(order, order.n / 2).v).long_ - 0.004f) / 0.01f);
+        if (seen > 1.6f)
+            PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, said, (double)wider, (double)NEAR_ / 100. * (double)seen, ceil(own / 1.25 / 10000.) * 10000.));
         const Lead *a = &AT(*l, AT(order, order.n - 1 - order.n / 20).v);
         const float from = mostf(sharp_from(a->long_ / (a->long_ > 0.032f ? 512.f : 256.f)) / 2.f, sharp_from(2.f * a->half / 120.f));
         if (from > 2.f * (float)NEAR_ / 100.f) PUSH(m, *notes, rig_words(m, "%s: hair %.0f cm long is wider or longer than a strip's picture is fine: it is blurred from nearer than %.1f m; a higher tris= makes them slimmer, and by the strand (cards=False, or the groom beside it in Unreal) it holds", what, (double)a->long_ * 100., (double)from));
@@ -570,16 +572,14 @@ static void in_hues(Mem *m, Mem *pics, uint32_t seed, const Drawns *drawn, const
     }
     for (size_t x = 0; x < lods->n; x++) for (size_t i = 0; i < AT(*lods, x).n; i++) {
         GroomStrip *s = &AT(AT(*lods, x), i);
-        size_t h = groom_hue_of(hues, s, luck_of(seed, (uint32_t)i, 127));
-        // Of those its hue has the one most like its own; from afar a hue may have none of a sort.
+        const size_t h = groom_hue_of(hues, s, luck_of(seed, (uint32_t)i, 127));
+        // Of those its hue has the one most like its own; where that has none of its sort, of the hue most like it that has.
         size_t best = SIZE_MAX;
-        for (size_t t = 0; t < many && best == SIZE_MAX; t++, h = best == SIZE_MAX ? (h + 1) % many : h) {
-            float far = FLT_MAX;
-            for (int sort = 0; sort < SORTS; sort++) if (s->picture >= first[sort] && s->picture < first[sort + 1]) for (size_t k = first[sort]; k < first[sort + 1]; k++) {
-                if (AT(to, h * drawn->n + k) == UINT32_MAX) continue;
-                const float d = far_of(AT(*drawn, k).like, AT(*drawn, s->picture).like);
-                if (d < far) { far = d; best = AT(to, h * drawn->n + k); }
-            }
+        float far = FLT_MAX;
+        for (int sort = 0; sort < SORTS; sort++) if (s->picture >= first[sort] && s->picture < first[sort + 1]) for (size_t t = 0; t < many; t++) for (size_t k = first[sort]; k < first[sort + 1]; k++) {
+            if (AT(to, t * drawn->n + k) == UINT32_MAX) continue;
+            const float d = far_of(AT(*drawn, k).like, AT(*drawn, s->picture).like) + (t == h ? 0.f : 1e3f + 1e6f * groom_hues_apart(hues, t, h));
+            if (d < far) { far = d; best = AT(to, t * drawn->n + k); }
         }
         if (best == SIZE_MAX) give_up("a strip of no hue");
         s->picture = (uint32_t)best;
@@ -589,7 +589,7 @@ static void in_hues(Mem *m, Mem *pics, uint32_t seed, const Drawns *drawn, const
     for (size_t i = 0; i < is.n; i++) PUSH(pics, *sheets, AT(is, i));
     mem_close(&own);
 }
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light_, Words *notes) {
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light_, Words *notes) {
     Mem own;
     mem_open(&own);
     const Coat_ c = coat_of(&own, g, p);
@@ -605,7 +605,7 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
         const float share_ = (float)(AT(shares, x) / AT(shares, 0));
         float wider[SORTS];
         const Leads leads = leads_of(&own, &c, tris * AT(shares, x), share_, wider);
-        if (!x) { Words some = {0}; noted(&own, &c, &leads, tris, wider[GUARD], &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
+        if (!x) { Words some = {0}; noted(&own, &c, &leads, tris, said, wider[GUARD], &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
         const Groom led = led_by(&own, g, &leads);
         const GroomStrands lines = groom_strands(&own, &led, p, 1, threads);
         if (!x) {

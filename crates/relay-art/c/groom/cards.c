@@ -191,9 +191,9 @@ static void made_coat(const How *h, Made *o) {
         const double tris = tris_of(g);
         float light;
         GroomHues hues = {0};
-        groom_bunches(h->m, h->pics, g, &o->p, tris * (1. - UNDER), h->shares, h->threads, &o->coat, &o->sheets, h->with->pictured ? &hues : NULL, &light, &o->notes);
+        groom_bunches(h->m, h->pics, g, &o->p, tris * (1. - nap_share(tris)), tris, h->shares, h->threads, &o->coat, &o->sheets, h->with->pictured ? &hues : NULL, &light, &o->notes);
         bool any = false;
-        for (size_t x = 0; x < h->shares.n; x++) { PUSH(h->m, o->naps, groom_nap(h->m, g, &o->p, h->on, place(tris * UNDER * (h->with->pictured ? 0.6 : 1.) * AT(h->shares, x)), light, h->with)); any |= AT(o->naps, x).at.n > 0; }
+        for (size_t x = 0; x < h->shares.n; x++) { PUSH(h->m, o->naps, groom_nap(h->m, g, &o->p, h->on, place(tris * nap_share(tris) * AT(h->shares, x)), light, h->with)); any |= AT(o->naps, x).at.n > 0; }
         if (any) { o->nap = o->sheets.n; groom_nap_sheets(h->m, h->pics, g, light, h->with->pictured, &o->naps, &o->sheets); }
         return;
     }
