@@ -701,10 +701,16 @@ static bool fills(const Stop *s, const Bvh *skin, V3 foot) {
         if (fabs(w.c[2]) < 1e-9) { if (d < 0.) return false; continue; }
         if (w.c[2] > 0.) to = least(to, d / w.c[2]); else from = most(from, d / w.c[2]);
     }
-    if (to - from >= .5) return true;
-    // Little of it: a stair or a kerb that a slope stands for has the thing itself below. A hatch has nothing.
+    if (to - from >= .8) return true;
+    // Little of it: a stair or a kerb that a slope stands for has the thing itself below. A hatch has nothing, and a rim round it; a stone on the ground has none.
     Hit h;
-    return to - from >= .1 && !bvh_ray(skin, add(foot, v3(0.f, 0.f, (float)from)), v3(0.f, 0.f, -1.f), .5f, &h);
+    if (to - from < .1 || bvh_ray(skin, add(foot, v3(0.f, 0.f, (float)from)), v3(0.f, 0.f, -1.f), .5f, &h)) return false;
+    // As high all round as what fills it: rubble lies here and there, and one steps over it.
+    for (int k = 0; k < 16; k++) {
+        const float turn = (float)(k / 2) * .785398f;
+        if (!bvh_ray(skin, add(foot, v3(0.f, 0.f, (float)(from + (to - from) * (k % 2 ? .9 : .1)))), v3(cosf(turn), sinf(turn), 0.f), 3.f, &h)) return false;
+    }
+    return true;
 }
 static bool walled_up(const Mesh *of, const Meshes *stops, unsigned threads, V3 *at) {
     enum { SIDE = 40 };
