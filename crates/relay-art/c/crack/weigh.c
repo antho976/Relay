@@ -247,7 +247,7 @@ static size_t dropped_once(Scale_ *w, bool *again) {
     return fell;
 }
 static size_t dropped(Scale_ *w) { size_t fell = 0; bool again = true; while (again) fell += dropped_once(w, &again); return fell; }
-size_t weigh_down(WeighBlocks *of, const WeighJoints *joints, uint64_t seed) {
+size_t masonry_weighed(WeighBlocks *of, const WeighJoints *joints, uint64_t seed) {
     Mem own; mem_open(&own); Scale_ w = {.m = &own, .of = of}; size_t fell = 0; const size_t n = of->n;
     for (size_t i = 0; i < joints->n; i++) {
         const WeighJoint *j = &joints->p[i]; const WeighBlock *a = &AT(*of, j->a), *b = &AT(*of, j->b); Spring s = {.a = j->a, .b = j->b, .way = j->way, .area = 1.}; bool is = !a->gone && !b->gone;

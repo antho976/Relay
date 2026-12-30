@@ -222,12 +222,12 @@ static size_t laid_wall(Laid *l) {
     }
     return n;
 }
-/// weigh_down() itself, on what one can say beforehand.
+/// masonry_weighed() itself, on what one can say beforehand.
 static size_t weighed(const Laid *l, size_t n, double mortar) {
     Mem own, *m = &own; mem_open(m); WeighBlocks b = {0}; WeighJoints j = {0}; int way; double area, lo[3], hi[3];
     for (size_t i = 0; i < n; i++) { WeighBlock x = {.weak = mortar, .held = l[i].lo[1] < 0.01, .gone = !l[i].is}; memcpy(x.lo, l[i].lo, sizeof lo); memcpy(x.hi, l[i].hi, sizeof hi); PUSH(m, b, x); }
     for (size_t i = 0; i < n; i++) for (size_t k = 0; k < n; k++) if (i != k && next_to(&l[i], &l[k], &way, &area, lo, hi) && l[i].lo[way] < l[k].lo[way]) PUSH(m, j, ((WeighJoint){(uint32_t)i, (uint32_t)k, way}));
-    const size_t fell = weigh_down(&b, &j, 5);
+    const size_t fell = masonry_weighed(&b, &j, 5);
     put(&fell, sizeof fell); mem_close(m);
     return fell;
 }
