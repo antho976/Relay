@@ -216,7 +216,8 @@ static void beast(StartWork *w) {
     start_ball(w, dadd(elbow, d3(0., .040 * s, .018 * s)), d3(.024 * s, .024 * s, .030 * s), NO_, .035 * s, true);
     feet(&b, thick, false);
     if (whole) skull(&b, 1., 1., 1., b.of->ear);
-    else start_spot(w, "neck", dadd(last, dmul(on_, nape[m - 1][4] * .6)), on_, DOWN_, sqrt(nape[m - 1][3] * nape[m - 1][4]), false);
+    // A head on it looks ahead, not along the neck to the ground.
+    else start_spot(w, "neck", dadd(last, dmul(on_, nape[m - 1][4] * .6)), dadd(on_, d3(0., 0., .9)), DOWN_, sqrt(nape[m - 1][3] * nape[m - 1][4]), false);
     const D3 end = there(&b, aside(AT(p->tail, 0).c[0], AT(p->tail, 0).c[1], 0.f)), next = there(&b, aside(AT(p->tail, 1).c[0], AT(p->tail, 1).c[1], 0.f)); const double tr = (double)AT(p->tail, 0).c[2] * s;
     if (whole) {
         StartRow t[16]; size_t k = 0;
