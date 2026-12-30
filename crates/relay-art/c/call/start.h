@@ -12,5 +12,6 @@ bool call_form_place(Star *s, const RShape *o, Text name, D3 *at);      // form.
 // ---- clay.c
 RClay call_clay_of(Star *s, Val self);
 Val call_clay_done(Star *s, const RClay *c, const RClayStep *more, size_t n);
+double call_clay_long(Star *s, const RClay *c);             // metres from corner to corner of what holds it, 0 where that is not known before it is made
 D3 call_clay_spot(Bound *b, const RClay *c, const char *n);
 void call_clay_marked(Bound *b, const RClay *c, RClayStep *o);          // mark=

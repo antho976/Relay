@@ -161,6 +161,11 @@ Val call_set_on(Bound *b, Val self) {
     }
     // As fine as the finer of the two, but not without end; about as fine as any clay with what is not a start, whose walls may be thin: a quick picture has them too.
     const RClay *in = call_start_clay(&one);
-    if (c.fine < 0.) c.fine = !in ? (mine.size > 0. ? -least(-c.fine, mine.size / 650.) : 0.) : -most(least(-c.fine, -in->fine), least(-c.fine, mine.size / 700.));
+    // Both together may be far larger than what was there: a flower's stalk as wide as a head is.
+    const bool plain_ = !(fabs(c.fine) > 0.) && c.steps.n == 1 && c.steps.p[0].is == CLAY_IS_MELD && !call_start_clay(me);
+    if (c.fine < 0. || (plain_ && in)) {
+        const double was = call_clay_long(s, &c), comes = in ? call_clay_long(s, in) : its.size * large, known = most(was, comes), has_ = c.fine < 0. ? -c.fine : known > 0. ? known / 650. : -in->fine, long_ = known > 0. ? known : 420. * has_;
+        c.fine = -(in ? most(least(has_, -in->fine), long_ / 1000.) : least(has_, long_ / 650.));
+    }
     return call_clay_done(s, &c, two, both ? 2 : 1);
 }

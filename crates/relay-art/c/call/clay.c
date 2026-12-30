@@ -377,10 +377,11 @@ static bool room_of(Star *s, const RClay *c, const Xf *lies, int deep, Taking *o
     }
     return out->any;
 }
+double call_clay_long(Star *s, const RClay *c) { Taking all = {0}; const Xf none = xf_none(); return room_of(s, c, &none, 0, &all) ? dlen(dsub(all.hi, all.lo)) : 0.; }
 /// A start is no finer than its thinnest part asks (`fine` below 0 says it is one, c/start): what is put on it is seen too; and once somebody draws on it, it is
 /// as fine as any clay.
 static double begun_fine(Star *s, const RClay *c, const RClayStep *more, size_t n) {
-    double thin = -c->fine / 0.42; Taking all = {0}; const Xf none = xf_none();
+    double thin = -c->fine / 0.42;
     for (size_t i = 0; i < n; i++) {
         const RClayStep *o = &more[i];
         if (o->is == CLAY_IS_DRAW || o->is == CLAY_IS_STROKES || o->is == CLAY_IS_TUFTS || o->is == CLAY_IS_SET || (o->is == CLAY_IS_MELD && !(o->spread > 0.))) return 0.;
@@ -388,8 +389,7 @@ static double begun_fine(Star *s, const RClay *c, const RClayStep *more, size_t 
         if (o->is == CLAY_IS_SWELL) thin = least(thin, o->wide.v.c[0] * .3);
         if (o->is == CLAY_IS_BALL || o->is == CLAY_IS_LIMB) for (size_t k = 0; k < o->by.n; k++) thin = least(thin, least(o->by.p[k].c[0], o->is == CLAY_IS_BALL ? least(o->by.p[k].c[1], o->by.p[k].c[2]) : o->by.p[k].c[1]));
     }
-    const double size = room_of(s, c, &none, 0, &all) ? dlen(dsub(all.hi, all.lo)) : 0.;
-    return -most(thin * 0.42, least(-c->fine, size / 1000.));
+    return -most(thin * 0.42, least(-c->fine, call_clay_long(s, c) / 1000.));
 }
 static void apart(Star *s, const RClay *c, const RClayStep *o, bool at) {
     Taking rest = {0}; const Xf none = xf_none();
