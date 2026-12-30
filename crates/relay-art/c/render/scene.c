@@ -200,6 +200,21 @@ static void make(void *of, size_t from, size_t to) {
     }
 }
 
+/// Those that are any, one after another: how many there are up to each lot of LOT, and then all lots at once.
+enum { LOT = 8192 };
+typedef struct { const Mades *from; Ids before; Tri3 *tris; Face *faces; } Packing;
+static void counted(void *of, size_t from, size_t to) {
+    Packing *w = of;
+    for (size_t k = from; k < to; k++) { uint32_t n = 0; for (size_t i = k * LOT; i < w->from->n && i < (k + 1) * LOT; i++) n += w->from->p[i].is; AT(w->before, k + 1) = n; }
+}
+static void packed(void *of, size_t from, size_t to) {
+    const Packing *w = of;
+    for (size_t k = from; k < to; k++) {
+        size_t at = AT(w->before, k);
+        for (size_t i = k * LOT; i < w->from->n && i < (k + 1) * LOT; i++) if (w->from->p[i].is) { w->tris[at] = w->from->p[i].tri; w->faces[at++] = w->from->p[i].face; }
+    }
+}
+
 /// Triangles that go about: which of the scene's each is, and its corners and their ways at each moment, one triangle after another.
 typedef struct { Ids tri; Tri3s at; Tris ways; } Going;
 typedef struct { size_t k; const V3s *points; V3s mid; float least; Flags *out; } Stirs;
@@ -291,7 +306,16 @@ RenderScene scene_new(Mem *m, const SceneTables *tables, Moments moments, float 
         share(w.out.n, 1024, threads, make, &w);
         size_t start = s.tris.n;
         Ids taken = {0};
-        for (size_t i = 0; i < w.out.n; i++) if (w.out.p[i].is) { PUSH(m, s.tris, w.out.p[i].tri); PUSH(m, s.faces, w.out.p[i].face); PUSH(&made, taken, (uint32_t)i); }
+        const size_t lots = (w.out.n + LOT - 1) / LOT;
+        Packing pack = {.from = &w.out};
+        SIZED(&made, pack.before, lots + 1);
+        AT(pack.before, 0) = 0;
+        share(lots, 1, threads, counted, &pack);
+        for (size_t k = 0; k < lots; k++) AT(pack.before, k + 1) += AT(pack.before, k);
+        SIZED(m, s.tris, start + AT(pack.before, lots)); SIZED(m, s.faces, start + AT(pack.before, lots));
+        pack.tris = s.tris.p + start; pack.faces = s.faces.p + start;
+        share(lots, 1, threads, packed, &pack);
+        if (moments.n > 1 && once) for (size_t i = 0; i < w.out.n; i++) if (w.out.p[i].is) PUSH(&made, taken, (uint32_t)i);
         if (moments.n > 1 && once) going_of(m, &made, &moments, ti, points, least_, taken, (uint32_t)start, &going, threads);
         mem_close(&made);
         // Nothing painted: no stain, no wear.

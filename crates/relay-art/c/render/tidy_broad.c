@@ -3,7 +3,14 @@
 #if defined(__x86_64__)
 #include <immintrin.h>
 #include "render/tidy_exp.h"
-#define TIDY_FOR __attribute__((target("avx512f,avx512vl,avx512dq,avx512bw,avx2,fma")))
+#ifdef __clang__
+#define UNWATCHED
+#else
+// gcc's memory checker keeps what a function has on a stack of its own, at 32 bytes off where 64 at a time must lie, and falls over its own feet (14.2 does): clang's looks at this file, and gcc's
+// at the same steps in the other two.
+#define UNWATCHED no_sanitize_address,
+#endif
+#define TIDY_FOR __attribute__((UNWATCHED target("avx512f,avx512vl,avx512dq,avx512bw,avx2,fma")))
 
 /// glibc's `expf`, eight at a time, of numbers that are 0 or less.
 static inline __attribute__((always_inline)) TIDY_FOR __m256 half(__m256 x) {
