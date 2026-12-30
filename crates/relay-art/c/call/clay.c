@@ -626,3 +626,23 @@ Val call_on_set(CALL_ARGS) {
     ADD(two[1].of, other);
     return done(s, &c, two, 2);
 }
+
+// ---- places as a clay has them, for brushes.c
+RClay call_clay_eye(const RShape *of) {
+    while (of->is == SHAPE_SOLID && of->solid->is == SOLID_SCULPT) of = &of->solid->sculpt->of;
+    RClay c = {.unit = 1.};
+    if (of->is == SHAPE_SOLID && of->solid->is == SOLID_MODEL && of->solid->model->is == OP_CLAY) { c = of->solid->model->clay; c.steps = (RClaySteps){0}; }
+    return c;
+}
+bool call_clay_spot(Star *s, const RClay *c, Val v, const char *what, D3 *at, bool *flat) {
+    double x[3] = {0., 0., 0.};
+    *flat = c->seen && has_no_depth(s, v);
+    return spot(s, c, v, what, c->seen ? "a place (x, y) or (x, y, depth)" : "a place (x, y, z)", c->seen ? 2 : 3, 3, *flat, x, at) > 0;
+}
+bool call_clay_mirror(Bound *b, const RClay *c, D3 *at, D3 *n) {
+    const Mirror m = mirror_of(b, c);
+    *at = m.at; *n = m.n;
+    if (m.axis >= 0) n->c[m.axis] = 1.;
+    return m.is && !star_failed(b->s);
+}
+double call_clay_wide(const RClay *c, D3 at) { return c->unit * nearer(c, at); }

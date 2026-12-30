@@ -4311,6 +4311,45 @@ FIELDS(RStepWeather,
     F(double, scale, 0)
     F(RU8Opt, grain, 0)
     F(uint32_t, seed, 0))
+// A sculptor's brush: c/solid/sculpt.h (Brush) says what each number is.
+WORDS(RSculptIs, "SculptIs", LOWER,
+    U(SCULPT_IS_BUILD, "Build")
+    U(SCULPT_IS_LAYER, "Layer")
+    U(SCULPT_IS_INFLATE, "Inflate")
+    U(SCULPT_IS_CREASE, "Crease")
+    U(SCULPT_IS_PINCH, "Pinch")
+    U(SCULPT_IS_FLAT, "Flat")
+    U(SCULPT_IS_TRIM, "Trim")
+    U(SCULPT_IS_SMOOTH, "Smooth")
+    U(SCULPT_IS_POLISH, "Polish")
+    U(SCULPT_IS_MOVE, "Move")
+    U(SCULPT_IS_HOOK, "Hook")
+    U(SCULPT_IS_TWIST, "Twist")
+    U(SCULPT_IS_STAMP, "Stamp"))
+FIELDS(RStepBrush,
+    F(RSculptIs, how, 0)
+    // Its places, line after line; where each line ends; which of them are only seen, along `to` or from `eye`.
+    F(D3s, at, 0)
+    F(Ids, ends, 0)
+    F(Ids, flat, 0)
+    F(D3, to, 0)
+    F(RD3Opt, eye, 0)
+    F(RD3Opt, way, 0)
+    // A place of the plane it is mirrored in, and which way that faces; or none.
+    F(D3s, mirror, 0)
+    F(D2, r, 0)
+    F(double, by, 0)
+    F(double, fall, 0)
+    F(double, taper, 0)
+    F(double, every, 0)
+    F(double, turn, 0)
+    F(double, fine, 0)
+    F(uint32_t, n, 0)
+    F(uint32_t, times, 0)
+    F(uint32_t, seed, 0)
+    F(RFields, where, 0)
+    F(RFields, relief, 0)
+    F(Text, mark, 0))
 
 // src/recipe.rs
 // One thing sculpted. Sizes in metres; what is left out follows the size of the body.
@@ -4333,7 +4372,8 @@ ENUM(RStep, "Step", LOWER,
     V(STEP_CRACKS, "Cracks", RStepCracks, cracks)
     V(STEP_DENTS, "Dents", RStepDents, dents)
     // All that years do to a stuff: `stone`, `wood`, `metal` or `clay`.
-    V(STEP_WEATHER, "Weather", RStepWeather, weather))
+    V(STEP_WEATHER, "Weather", RStepWeather, weather)
+    V(STEP_BRUSH, "Brush", RStepBrush, brush))
 MANY(RCutOffs, RCutOff)
 TUPLE(RTextD2s, F(Text, a, 0) F(D2s, b, 0))
 MANY(RTextD2sList, RTextD2s)

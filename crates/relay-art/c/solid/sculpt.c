@@ -104,7 +104,7 @@ static size_t dice_pick(Dice *d, Floats sums) {
     return a < sums.n ? a : sums.n - 1;
 }
 
-typedef enum { OP_WORN, OP_BREAK, OP_DRIPS, OP_SKIN, OP_PUSH, OP_MARK } OpIs;
+typedef enum { OP_WORN, OP_BREAK, OP_DRIPS, OP_SKIN, OP_PUSH, OP_MARK, OP_BRUSH } OpIs;
 /// What is really done, its sizes known.
 typedef struct { OpIs is; float r, uneven, length, pool; uint32_t seed; size_t n; Bites bites; Touches stuff; const Step *step; } Op;
 LIST(Op, Ops);
@@ -255,6 +255,7 @@ static void planned(Planning *w, const Step *x) {
     switch (x->is) {
         case STEP_PUSH: PUSH(w->mem, w->ops, (Op){.is = OP_PUSH, .step = x}); return;
         case STEP_MARK: PUSH(w->mem, w->ops, (Op){.is = OP_MARK, .step = x}); return;
+        case STEP_BRUSH: PUSH(w->mem, w->ops, (Op){.is = OP_BRUSH, .step = x}); return;
         case STEP_WORN: op_worn(w, mostf(given(x->r, 0.012f * s), cell), (float)x->uneven, x->seed); return;
         case STEP_CHIPS: {
             float size = given(x->size, 0.034f * s);
@@ -526,6 +527,11 @@ static Why pushed(Work *w, const Makers *by, Mem *own, const Step *x) {
     now(w, n);
     return NULL;
 }
+/// On the skin as it is: a net is not split for it, it sees to that itself where it goes.
+static Why brushed(Work *w, const Makers *by, const Step *x) {
+    if (w->gridded) (void)as_net(w);
+    return sculpt_brushed(held(w), &w->net, x->brush, by->sculpt, by->look != 0.f ? w->cell : 0.f, w->threads, w->say);
+}
 static void skinned(Work *w, Mem *own, const Op *o, const Start *start) {
     Net *net = as_net(w);
     Around round_ = net_round(own, net);
@@ -597,6 +603,7 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
         const Step *x = &s->steps.p[i];
         if (x->has_grain && x->grain > 2) return "a grain runs along x, y or z";
         if ((x->is == STEP_PUSH || x->is == STEP_MARK) && !x->by) return "a step without its field";
+        if (x->is == STEP_BRUSH && !x->brush) return "a brush that says nothing";
     }
     Start start = start_of(plan, net, w->threads);
     w->whole = net_pieces(net) == 1;
@@ -611,9 +618,11 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
     float band = 0.f;
     bool any = false;
     w->pad = v3(0.f, 0.f, 0.f);
+    bool split = false;                     // brushes alone leave the skin as wide as it is
     for (size_t i = 0; i < p.ops.n; i++) {
         const Op *o = &p.ops.p[i];
         any |= o->is <= OP_DRIPS;
+        split |= o->is != OP_BRUSH;
         if (o->is == OP_WORN) band = mostf(band, o->r * 1.6f);
         if (o->is != OP_DRIPS) continue;
         float wide_ = mostf(o->r * 2.5f, o->pool * 1.7f + o->r);
@@ -623,7 +632,7 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
     if (any) {
         cell = grid_cell_for(start.lo, start.hi, w->pad, cell);
         if (s->fine.has && cell > (float)asked * 1.02f) return solid_why(mem, "fine=%s makes too many points for a body this large; %.4f fits", solid_real(plan, s->fine.x), (double)cell);
-    } else {
+    } else if (split) {
         // Its sides are halved until none is longer than asked, and a side of steel a kilometre long would be so until no memory is left. No
         // skin whose sides are so long at most has fewer faces than this: what may still fit is not refused.
         const double MOST = 5e7, side = (double)cell * 1.9, fits = sqrt((double)area / (0.4331 * MOST)) / 1.9;
@@ -650,11 +659,12 @@ static Why worked(Work *w, Mem *plan, Mem *mem, const Sculpt *s, const Mesh *of,
             case OP_DRIPS: bad = drips(w, &start, o); break;
             case OP_SKIN: skinned(w, &own, o, &start); break;
             case OP_PUSH: case OP_MARK: bad = pushed(w, by, &own, o->step); break;
+            case OP_BRUSH: bad = brushed(w, by, o->step); break;
         }
         mem_close(&own);
         if (bad) return bad;
     }
-    net = as_net(w);
+    net = split || w->gridded ? as_net(w) : &w->net;
     if (!net->tris.n) return "nothing is left of it";
     // What broke off took the rest with it.
     const Floats *broken = net_mark(net, "broken");
