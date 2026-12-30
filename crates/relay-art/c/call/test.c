@@ -13,6 +13,7 @@
 // run: all ../tests/c_recipe/clip.txt
 // run: all ../tests/c_recipe/robots.txt
 // run: all ../tests/c_recipe/serpents.txt
+// run: all ../tests/c_recipe/posed.txt
 // run: all ../tests/c_recipe/fish.txt
 // run: all ../tests/c_recipe/insects.txt
 // run: all ../tests/c_recipe/caves.txt
@@ -27,6 +28,7 @@
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
+// run: refused ../tests/c_recipe/posed_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
@@ -36,6 +38,7 @@
 // run: spoil ../tests/c_recipe/clip.txt 3000
 // run: spoil ../tests/c_recipe/robots.txt 300
 // run: spoil ../tests/c_recipe/serpents.txt 1000
+// run: spoil ../tests/c_recipe/posed.txt 1500
 // run: spoil ../tests/c_recipe/fish.txt 300
 // run: spoil ../tests/c_recipe/insects.txt 300
 // run: spoil ../tests/c_recipe/caves.txt 1500

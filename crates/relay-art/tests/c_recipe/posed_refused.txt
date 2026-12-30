@@ -1,0 +1,11 @@
+c.pose(.5, {"tail": "curl 60"}) # a part is told such things as turn up 30, lean ahead 15
+c.pose(.5, {"tail": "wiggle up 60"}) # a part is told such things as
+c.pose(.5, {"tail": "fold up .5"}) # a part is told such things as
+c.pose(.5, {"tail": "rest 3"}) # a part is told such things as
+c.pose(.5, {"tail": "fold 4"}) # fold is how much of its length is left, .05 to 1.5
+c.pose(.5, {"tail": "turn up 9000"}) # move is in metres, all else in degrees, up to four times round
+c.pose(.5, ["tail"]) # says of parts what they do: {"tail": "curl up 60"}
+c.pose(.5, {"tail": "rest"}, at=[1]) # says of parts where their ends are: {"arm_r": (.3, -.4, 1)}
+c.pose(.5, {"tail": "rest"}, arc=3) # `arc` is how far an end goes round its joint on its way: 0 straight, 1 round it, not 3
+c.pose(.5, {"tail": "rest"}, both=True) # both=True needs parts that say their side, such as leg_1_l, not "tail"
+c.plant(weight=2) # `weight` is how far the body comes over what stands, 0 not at all, 1 until it is balanced, not 2

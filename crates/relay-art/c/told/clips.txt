@@ -44,6 +44,7 @@ c.clean(jitter=1 (0 to 10), pops=True, feet=True, loop, drift=False, thin)  moti
   blows kept, the floor found, standing feet held on it. On its own body, or right after c.use(..., feet=False).
   loop=(.8, 1.4): the best loop so many seconds long cut out, on the spot; drift=True: a wander taken out of a clip that means to
   stay; thin=.001: keys left out where nothing moves by more than that, m
+A body with bones of its own, any number of legs, poses in words, weight: art_spec("keys")
 c.layer("Wave", ["clavicle_r"], weight=1, start=0, fade=.2, add=False)  an earlier clip on those bones and below
 c.spring("tail_01", stiff=150 (1 to 5000), damp=8 (0 to 200), heavy=0)  it and what hangs on it follow late: tails, ears, straps
 c.loop(blend=.25)  c.speed(1.5) (.02 to 50)  c.trim(a, b)  c.reverse()  c.mirror()

@@ -1,0 +1,13 @@
+# Poses in words and by where ends are, and what goes with them (c/call/posed.c): c is a clip of a person.
+c.pose(0, {"body": "rest"})
+c.pose(.5, {"body": "move down .1, turn left 20", "tail": "curl up 60"}, at={"leg_1_l": (.3, -.6, .4), "arm_r": "head+(0, -.2, 0)", "leg_1_r": None}, ease="past")
+c.pose(t=.4, bones={"arm_l": "swing out 30, twist -20, fold .7", "head": (0, 9, 0), "spine_02": ""}, ease="back", add=True, both=True, hold=False, arc=.5)
+c.pose(1, at={"hand_l": "hand_r"}, ease="bounce")
+c.pose(1, {"legs_l": "stretch 1.1, shift forward .05, bend 5 up, raise in 3, tilt behind 4, roll 8"})
+c.pose(.4, {"arm_l": "rest"}).pose(.8, {"arm_l": "lean back 1e2"}).pose(.9, {"arm_l": "curl down 1440"}, add=True)
+c.plant(weight=1)
+c.plant(["foot_l"], start=.1, end=.4, weight=.5)
+c.spring()
+c.speed(.5, start=.4, end=.8)
+c.speed(2, end=.3)
+c.layer("Idle", ["spine_01"], fit=True)
