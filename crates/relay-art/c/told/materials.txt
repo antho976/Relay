@@ -17,24 +17,25 @@ like  a ready one; what is said besides goes over it
   leaves (light comes through them): foliage ivy fern fallen needles petals straw cushion (moss)
   plain, for a part with no picture: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone; any word of tex.like()
 color rough metal  for what texture() does not paint (else its pictures count)
-glow  "#ff9a30", power: 1 is white paper in full light, 6 to 20 shines in a dark hall; over 1.5 its colour goes. "#ff7a1a" on a screen, at power
-    1, 1.5, 2, 4, 10:  look, Khronos  #f17627 #f8864f #fb9266 #fdb097 (salmon) #fed3c7   Unreal's usual curve  #ec8511 #fca517 #ffb81a #ffdd40 (yellow) #fff694
-    A flame: 1 to 1.5, and a light beside it for the place. Stronger in Unreal: redder, "#ff2010" at 4 is #ff7726 there. A look says it where a colour is lost
+glow  "#ff9a30", power: 1 is white paper in full light, 6 to 20 shines in a dark hall, and its colour goes: "#ff7a1a" at 1, 2, 4 is
+    #f17627 #fb9266 #fdb097 (salmon) in a look and by Khronos, #ec8511 #ffb81a #ffdd40 (yellow) in Unreal. A flame: 1 to 1.5, and a light beside it for the
+    place; stronger in Unreal: redder, "#ff2010" at 4 is #ff7726 there
+Pictures: 90 MB a thing, 360 a building (over 4 m); a set at 4096 is 256, 2048 64, 1024 16
 glass  1, with ior (glass 1.5, water 1.33, gem 1.8) and depth (metres till it has its colour; 0: a pane, thin).
   A drink: glass=1, unpainted, a clear colour, depth= its width (.03 a vial, .12 a jar): at half that it is near black. Its top below the shoulder
 sheer  0..1 seen through straight on, less from the side: cloth, never glass  cut .5: gone where alpha is less; holes: tex.layer(alpha=field), 1 there and 0 gone
 soft  metres light wanders under it: skin .004, wax .014  sheen 0..1 bright at its edge, sheen_color  coat 0..1, coat_rough 0..1  two_sided  by itself on sheer and cut
-Painted too: keep it in texture(mats=); it gets a set of its own by itself. Painted skin has light in it by itself.
+Painted too: keep it in texture(mats=); it gets a set of its own by itself, and skin its light.
 More: art_spec("materials more"): drinks, visors, dust on glass, lights that blink, leaves against the sun, what Unreal and Godot make of each
-Glass: color is what is left of white light after depth metres, its square after twice as many. A drink light at its edges and deep in its middle: glass=1, never
-  painted: paint tints it again, and glass=.95 has a grey film, .6 is paint. Milk is so meant. As many rows and seg= as the wall, or air shows between as dark flecks
-  Over what is close behind it (goggles, a visor) light goes through twice, a shut lens has two walls: depth=0, a pale colour, "#e6e0c8", rough=.02, or the eyes are lost
+Glass: color is what is left of white light after depth metres, its square after twice as many. A drink: never
+  painted: paint tints it again, and glass=.95 has a grey film, .6 is paint. As many rows and seg= as the wall, or air shows between as dark flecks
+  Over what is close behind it (goggles, a visor): depth=0, a pale colour, "#e6e0c8", rough=.02, or the eyes are lost
   Dust or grime on it: tex.layer(clear=0, mask=..): 1 glass, 0 none of it
 material("Tube", glow="#ffd9a0", power=12, live="flicker", every=3)  blink strobe pulse flicker; or steps (second, how bright 0 to 10): live=[(0, 1), (2, 0)], every=4.
   every: seconds a round; late=.5: how far into it at the start. A sheet with frames= or times= shows it.
   Godot has it too; Unreal imports it steady: drive the parameter "Emissive" there
 through  0..1 light through a leaf  other= the shade some of them have. A crown is deeper and redder than its one leaf, most of
-  all against a low sun: gold is "#ffe27a", not "#ffcf3f". Leaves have each its own shade by themselves
+  all against a low sun: gold is "#ffe27a", not "#ffcf3f"
 like="skin" gives painted skin a set of its own; else it is in one set with the clothes
-In the game: manifest.json lists what each needs under "materials", ue_model {art} makes it so by itself. A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
+In the game ue_model {art} makes it so (manifest.json, "materials"). A mesh with a sheer or glass part goes without Nanite: make that part an asset of its own.
 art_export(engine="godot") writes each as a .tres, which its model has on.

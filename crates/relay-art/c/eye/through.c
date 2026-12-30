@@ -137,6 +137,9 @@ static float shows(const Work *w, V3 p, V3 n, float eps) {
 /// Whether a point lies inside a piece: what most ways out of it meet first is that piece's own inner side.
 static bool within_(const Work *w, V3 p, uint32_t piece) {
     static const V3 WAYS[3] = {{{.36f, .48f, .8f}}, {{-.8f, .36f, -.48f}}, {{.48f, -.8f, .36f}}};
+    // Behind an open sheet, a wall's lining, is its back as well, and nothing is inside it: what is, is within its box too.
+    const V3 lo = AT(w->lo, piece), hi = AT(w->hi, piece);
+    for (int k = 0; k < 3; k++) if (p.c[k] < lo.c[k] || p.c[k] > hi.c[k]) return false;
     Only it = {w->o->piece, piece};
     int in = 0;
     for (int i = 0; i < 3; i++) { Met h; in += wide_first(&w->tree, 0, p, WAYS[i], 4.f * w->o->size, only, &it, &h) && dot(way_of(w->o->s, h.tri), WAYS[i]) > 0.f; }
@@ -251,6 +254,8 @@ static float amiss(const Work *w, Through *t) {
     const float size = o->size;
     const float deep = t->deep / size, out = t->out / size, seen = (float)(t->seen / ((double)size * (double)size));
     float need = 0.f, cap = 3.f;
+    // Of a building: a joist, a beam, a pipe is let into a wall or goes through it, and that is how they are held.
+    if (size > 4.f && len(sub(AT(w->hi, t->a), AT(w->lo, t->a))) > 4.f * t->loop) return 0.f;
     // A cord or a seam that lies half sunk along a cloth is no more than that.
     const bool seam = t->loop > .05f * size && t->seen < .01 * (double)size * (double)t->loop;
     if (seam) return 0.f;
