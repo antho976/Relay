@@ -364,7 +364,9 @@ const char *ready_tidy(Mem *to, ReadyModel *t, const ReadyAsk *ask, const char *
         // The fourth channel of what is not seen through says nothing.
         const bool clear = x->clear && x->loose && x->role == BASE;
         x->clear = clear || (x->clear && x->role == OTHER);
-        uint32_t w = two(x->wide), h = two(x->high);
+        // A few pixels need no smaller copies.
+        const bool few = x->wide < 64 && x->high < 64;
+        uint32_t w = few ? x->wide : two(x->wide), h = few ? x->high : two(x->high);
         const uint32_t most_side = kind->side && ask->kind != READY_ANY ? (x->role == BASE || x->role == WAYS || kind->side <= 256 ? kind->side : kind->side / 2) : MOST_SIDE;
         const bool halves = w == x->wide && h == x->high;
         if (!halves) { odd++; if (!of_odd) of_odd = jot_fmt(m, "%s%u x %u", x->name && !ready_plain_name(x->name) ? jot_fmt(m, "%s ", x->name) : "", x->wide, x->high); }

@@ -508,12 +508,21 @@ static bool names_it(const Tree *t, Text key) {
     if (t->kind == JSON_LIST) for (size_t i = 0; i < t->n; i++) if (names_it(t->p[i].is, key)) return true;
     return false;
 }
+/// Each extension something in it has, where the list has it not.
+static void extensions_of(Mem *m, const Tree *t, Tree *to) {
+    for (size_t i = 0; (t->kind == JSON_OBJECT || t->kind == JSON_LIST) && i < t->n; i++) {
+        const Tree *is = t->p[i].is;
+        for (size_t k = 0; t->kind == JSON_OBJECT && is->kind == JSON_OBJECT && jot_alike(t->p[i].key, jot_t("extensions")) && k < is->n; k++) { bool had = false; for (size_t q = 0; q < to->n && !had; q++) had = jot_is(to->p[q].is, jot_word_of(m, is->p[k].key)); if (!had) jot_push(m, to, jot_words(m, is->p[k].key)); }
+        if (t->kind == JSON_LIST || !jot_alike(t->p[i].key, jot_t("extras"))) extensions_of(m, is, to);
+    }
+}
 static void extended(File *f) {
     static const char *const LISTS[2] = {"extensionsUsed", "extensionsRequired"}, *const IN[6] = {"materials", "textures", "nodes", "meshes", "extensions", "accessors"};
     for (int k = 0; k < 2; k++) {
         const Tree *was = jot_get(f->doc, LISTS[k]);
         Tree *l = jot_list(f->m);
         for (size_t i = 0; i < many(was); i++) { Text t; bool is = false; if (!jot_word(was->p[i].is, &t)) continue; for (int q = 0; q < 6; q++) is |= names_it(jot_get(f->doc, IN[q]), t); if (is) jot_push(f->m, l, was->p[i].is); }
+        if (!k) for (int q = 0; q < 2; q++) extensions_of(f->m, jot_get(f->doc, IN[q]), l);
         if (l->n) SET(f->m, f->doc, LISTS[k], l); else jot_drop(f->doc, LISTS[k]);
     }
 }

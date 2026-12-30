@@ -70,9 +70,9 @@ static bool shown(Duty *a, const ReadyTold *t, const char **out) {
     Ids mat = {0};
     Box3 b;
     if (!t->hulls.n || !mesh_box(&t->body, &b)) return false;
-    const char *grey = "{\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,0.5,0.5,1],\"metallicFactor\":0}}";
+    const char *grey = "{\"materials\":[{\"name\":\"Model\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,0.5,0.5,1],\"metallicFactor\":0}}";
     bytes_put(m, &json, grey, strlen(grey));
-    for (int i = 0; i < 8; i++) { const char *s = jot_fmt(m, ",{\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorFactor\":%s,\"metallicFactor\":0,\"roughnessFactor\":0.8}}", COLOR[i]); bytes_put(m, &json, s, strlen(s)); }
+    for (int i = 0; i < 8; i++) { const char *s = jot_fmt(m, ",{\"name\":\"Piece%d\",\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorFactor\":%s,\"metallicFactor\":0,\"roughnessFactor\":0.8}}", i, COLOR[i]); bytes_put(m, &json, s, strlen(s)); }
     bytes_put(m, &json, "]}", 2);
     is.doc = jot_read(m, (Text){(const char *)json.p, json.n}, &w);
     if (!is.doc) return false;
@@ -155,7 +155,7 @@ Tree *duty_do_ready(Duty *a) {
         why = ready_made(&own, b.p, b.n, &q, &file, &one);
         if (!why && out && !one.ours) {
             // What was written is looked at like any other: what it still lacks is told.
-            ReadyAsk after = {.stem = q.stem, .kind = q.kind, .collision = q.collision == 0 ? 0 : -1, .light = q.light == 0 ? 0 : -1, .names = q.names, .pictures = q.pictures, .one = q.one, .keep = true, .only = SIZE_MAX, .threads = q.threads};
+            ReadyAsk after = {.stem = q.stem, .kind = q.kind, .collision = q.collision == 0 ? 0 : -1, .light = q.light == 0 ? 0 : -1, .names = q.names, .pictures = q.pictures, .one = 0, .keep = true, .only = SIZE_MAX, .threads = q.threads};
             Bytes none = {0}, copy_ = {0};
             bytes_put(&own, &copy_, file.p, file.n);
             why = probe_plain(&own, &copy_, false);

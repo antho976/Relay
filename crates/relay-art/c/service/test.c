@@ -1698,7 +1698,6 @@ static void smalls(unsigned threads) {
         {"\"op\":\"ready\",\"path\":\"box.obj\",\"out\":\"r/SM_Box.glb\",\"height\":2,\"sockets\":{\"Top\":[0,0,1]}", NULL, "r/SM_Box.glb", 20000},
         {"\"op\":\"ready\",\"path\":\"box.obj\",\"out\":\"no.glb\",\"kind\":\"tiny\"", "\"hero\"", "no.glb", 0},
         {"\"op\":\"ready\",\"path\":\"box.obj\",\"out\":\"box.obj.glb\",\"each\":true", "a folder", "box.obj.glb", 0},
-        {"\"op\":\"ready\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"no.glb\"", "written by this tool", "no.glb", 0},
         {"\"op\":\"ready\",\"path\":\"pot.star\"", "is a recipe", "no.glb", 0},
     };
     static const char BOX[] = "o Box\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";

@@ -156,6 +156,7 @@ static const char *thinned(Made *k) {
     if (now > want + want / 5) FIND(k, "triangles", .4, NULL, "it could not be thinned below %zu triangles: its seams and pieces hold it", now);
     return NULL;
 }
+static bool sees_through(const Tree *mat) { return jot_is(jot_get(mat, "alphaMode"), "BLEND") || !jot_none(jot_get(jot_get(mat, "extensions"), "KHR_materials_transmission")); }
 /// A file of the body alone, and what is made of it on as few sheets as it goes.
 static bool joined(Made *k, const ReadyPics *pics, size_t mats, uint32_t side) {
     Mem own;
@@ -173,6 +174,12 @@ static bool joined(Made *k, const ReadyPics *pics, size_t mats, uint32_t side) {
         bytes_put(k->m, &kept, out.p, out.n);
         why = ready_read(k->m, kept.p, kept.n, SIZE_MAX, k->ask->threads, &one);
         if (!why && faces_of(&one.body) + tris / 50 >= tris) {
+            // The one glass there is stays what it was: on a sheet it would be a thin colour, and bend no light.
+            const Tree *was = jot_get(k->t.doc, "materials"), *glass = NULL;
+            size_t clear = 0;
+            for (size_t i = 0; i < many(was); i++) if (sees_through(was->p[i].is)) { clear++; glass = was->p[i].is; }
+            Tree *now = jot_there(one.doc, "materials");
+            if (clear == 1 && now && jot_find(jot_text(&own, glass, false), "Texture\":") == SIZE_MAX) for (size_t i = 0; i < many(now); i++) if (sees_through(now->p[i].is)) now->p[i].is = jot_copy(k->m, glass);
             k->t.doc = one.doc; k->t.bin = one.bin; k->t.bin_n = one.bin_n; k->t.body = one.body;
             good = true;
         }
@@ -192,7 +199,7 @@ static size_t may_join(const Made *k, Mem *m) {
     for (size_t i = 0; i < b.n; i++) {
         const Tree *x = mats->p[i].is, *base = jot_get(jot_get(x, "pbrMetallicRoughness"), "baseColorTexture");
         const bool pictured = !jot_none(base) || !jot_none(jot_get(x, "normalTexture")), tiles = pictured && (b.p[i].hi.c[0] - b.p[i].lo.c[0] > 4.f || b.p[i].hi.c[1] - b.p[i].lo.c[1] > 4.f);
-        n += !jot_is(jot_get(x, "alphaMode"), "BLEND") && jot_none(jot_get(jot_get(x, "extensions"), "KHR_materials_transmission")) && !tiles;
+        n += !sees_through(x) && !tiles;
     }
     return n;
 }
@@ -321,7 +328,7 @@ static void lit(Made *k) {
     // Those nothing wears go, or the new one would be the seventh.
     Text said = jot_text(k->m, jot_get(k->t.doc, "materials"), false);
     const bool more = jot_find(said, "\"texCoord\":1") != SIZE_MAX || jot_find(said, "\"texCoord\":2") != SIZE_MAX || jot_find(said, "\"texCoord\":3") != SIZE_MAX;
-    const char *how = had ? bad.out ? "its second set of UVs leaves the square" : bad.twice > .002 ? jot_fmt(k->m, "%.0f%% of its second set of UVs lies on itself", most(bad.twice * 100., 1.)) : "the pieces of its second set of UVs touch" : bad.there ? "it has no second set of UVs, and the first lies on itself or beyond the square" : "it has no UVs";
+    const char *how = had ? bad.out ? "its second set of UVs leaves the square" : bad.twice > .002 ? jot_fmt(k->m, "%.0f%% of its second set of UVs lies on itself", within(bad.twice * 100., 1., 100.)) : "the pieces of its second set of UVs touch" : bad.there ? "it has no second set of UVs, and the first lies on itself or beyond the square" : "it has no UVs";
     if (bad.there && !had && !bad.out && bad.twice <= .002) how = "it has no second set of UVs, and in the first the pieces touch";
     const size_t n = faces_of(b);
     if (k->t.ours) { FIND(k, "light", .3, NULL, "%s: light baked onto it is spotted (a.texture(.., lightmap=True) in its recipe; Lumen wants none)", how); return; }
@@ -404,6 +411,7 @@ const char *ready_made(Mem *m, const uint8_t *file, size_t n, const ReadyAsk *as
     const size_t of_file = t->spots.n;
     for (size_t i = 0; i < ask->sockets.n; i++) PUSH(m, t->spots, ask->sockets.p[i]);
     if ((why = stood_up(&k)) || (why = sized(&k)) || (!t->moves && (why = rooted(&k)))) return why;
+    if (!(k.large > 1e-5 && k.large < 1e6)) return jot_fmt(m, "it is %.3g m large, which is no size for anything: height=, size= or scale= says another", k.large);
     mine.sockets = (ReadySpots){0};
     for (size_t i = of_file; i < t->spots.n; i++) { ReadySpot s = t->spots.p[i]; for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) s.at.m[r][c] = ask->sockets.p[i - of_file].at.m[r][c]; s.named = true; PUSH(m, mine.sockets, s); }
     t->spots.n = of_file;
@@ -433,6 +441,7 @@ const char *ready_made(Mem *m, const uint8_t *file, size_t n, const ReadyAsk *as
             bool good = false;
             for (uint32_t side = 256; side <= most_ && !good; side *= 2) {
                 if ((double)side * side < wore.px * .9 && side < most_) continue;
+                if (side > 256 && (double)side * side > wore.px * 20.) break;     // more pixels do not help
                 *t = was;
                 if (!joined(&k, &had_pics, had, side)) break;
                 if ((why = ready_tidy(m, t, &mine, o->name, &pics, &worn, &none))) return why;

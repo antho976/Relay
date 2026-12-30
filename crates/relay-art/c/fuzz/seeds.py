@@ -562,7 +562,7 @@ elif of == "abroad":
              "extensions", "extras", "bufferView", "inverseBindMatrices", "source", "sampler", "input", "output", "18446744073709551615", "4294967295", "1e300", "-1"])
 elif of == "ready":
     for i, b in enumerate(list(glbs()) + list(models())):
-        put(bytes([i % 64]) + b)
+        put(bytes([i * 67 % 256]) + b)
     dict_of(["UCX_", "UBX_", "-col", "-colonly", "SOCKET_", "_LOD0", "_LOD1", "_LOD2", "MSFT_lod", "ids", "null", "COLOR_0", "TANGENT", "TEXCOORD_0", "TEXCOORD_1", "baseColorTexture", "metallicRoughnessTexture", "normalTexture", "occlusionTexture", "emissiveTexture",
              "KHR_texture_transform", "EXT_texture_webp", "alphaMode", "MASK", "BLEND", "extensions", "matrix", "children", "scale", "bufferView", "source", "sampler", "18446744073709551615", "4294967295", "1e300", "1e-30", "-1", "Leaves", "Material.001"])
 elif of == "theirs":
