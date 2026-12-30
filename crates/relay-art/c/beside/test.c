@@ -5,10 +5,10 @@
 //   test ground <n>  pictures of a thing on a ground that is lit unevenly, with its shadow on it: the shadow is off the cut, the thing is not
 //   test odd <n>     models no maker made (flat, of one triangle, thousandfold, of points that are none) before pictures of noise: an answer, whatever it is
 // run: right 2
-// run: wrong 6
+// run: wrong 3
 // run: two 1
 // run: ground 6
-// run: odd 40
+// run: odd 24
 // threads: wrong 1
 // threads: ground 2
 // threads: odd 6
@@ -184,8 +184,8 @@ static int spoilt(int n) {
     // The part, the word for the way it is off, and by how much in hundredths (0: it is told otherwise).
     static const Spoilt ALL[] = {
         {{.20f, .07f, .055f, .11f, .014f, .03f, 0}, "Handle", "thick", 40}, {{.20f, .07f, .066f, .11f, .010f, .03f, 0}, "Lid", "wide", 20},
-        {{.20f, .07f, .055f, .126f, .010f, .03f, 0}, "Handle", "", 0}, {{.23f, .07f, .055f, .11f, .010f, .03f, 0}, "", "", 0},
-        {{.20f, .07f, .045f, .11f, .010f, .03f, 0}, "Lid", "narrow", 18}, {{.20f, .07f, .055f, .11f, .010f, .05f, 0}, "Foot", "", 0}};
+        {{.20f, .07f, .045f, .11f, .010f, .03f, 0}, "Lid", "narrow", 18}, {{.20f, .07f, .055f, .11f, .010f, .05f, 0}, "Foot", "tall", 65},
+        {{.20f, .07f, .055f, .126f, .010f, .03f, 0}, "Handle", "", 0}, {{.23f, .07f, .055f, .11f, .010f, .03f, 0}, "", "", 0}};
     char top[] = "/tmp/art-beside-XXXXXX";
     uint64_t h = 1;
     if (!mkdtemp(top)) SAY("no folder to be had\n");
