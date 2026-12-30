@@ -1284,6 +1284,10 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
+- **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`
+  files as the mesh's far versions, face shapes with them; a clip's `loop`; eyes and fur as they are lit; and sockets as the file has them, which the engine
+  leaves turned by -90 degrees and mirrored. Sizes, bones, weights, clips, hulls and cut-out leaves come right either way, within 0.3 mm.
+  The far versions change at 0.75 and 0.56 of the screen, the engine's own guess.
 - **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 57 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;

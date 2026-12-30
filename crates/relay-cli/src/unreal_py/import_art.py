@@ -1474,6 +1474,8 @@ def model(facts, had):
     if facts["lods"] and (name in fresh_names or changed):
         sparser(mesh, facts["lods"])
     dress(mesh, facts, folder, mesh_had)
+    if want_kind == "StaticMesh" and (name in fresh_names or changed):
+        sockets_stand(mesh, facts.get("sockets_stand") or {})
     check_mesh(mesh, facts)
     ragdoll(mesh, facts, name in fresh_names)
     strands(mesh, facts, folder)
@@ -1482,6 +1484,8 @@ def model(facts, had):
         at = clips.get(clip["name"])
         if at and asset_exists(at) and short(at) not in [f.split(":")[0] for f in answer["failed"]]:
             check_clip(load(at), clip, facts, mesh)
+            if clip.get("loop"):
+                load(at).set_editor_property("loop", True)
             if clip.get("events") and (short(at) in fresh_names or short(at) in answer["renewed"]):
                 tell(load(at), clip["events"])
     return None
@@ -1532,6 +1536,16 @@ def sparser(mesh, files):
 
 
 # ---- held against the file
+
+def sockets_stand(mesh, stand):
+    """Turns each socket as the file has it. The engine's own import lays its change of axes over them: a socket that is not
+    turned at all came out by -90 degrees and mirrored, and so would whatever is hung there."""
+    for name, said in stand.items():
+        socket = mesh.find_socket(name)
+        if socket:
+            socket.set_editor_property("relative_rotation", unreal.Quat(*said["turn"]).rotator())
+            socket.set_editor_property("relative_scale", unreal.Vector(*said["scale"]))
+
 
 def check_mesh(mesh, facts):
     bounds = mesh.get_bounds()

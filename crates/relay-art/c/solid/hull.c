@@ -319,10 +319,10 @@ static void lines_of(Floats *l) {
     l->n = o.n;
     mem_close(&own);
 }
-/// The planes faces lie flat in across an axis, those with most area first.
-static Floats planes_of(Mem *own, const Hollows *of, int k) {
+/// The planes faces lie flat in across an axis, those with most area first; `wide_`: those of a hundredth of the largest and up.
+static Floats planes_of(Mem *own, const Hollows *of, int k, Floats *wide_) {
     Keyeds e = {0}, spare = {0};
-    Floats at = {0}, area = {0}, one = {0}, sum = {0}, out = {0};
+    Floats at = {0}, area = {0}, one = {0}, sum = {0}, end = {0}, most_ = {0}, out = {0};
     for (size_t p = 0; p < of->n; p++) for (size_t t = 0; t < of->p[p].tris.n; t++) {
         const V3 *q = of->p[p].tris.p[t].p;
         if (!(fabsf(q[1].c[k] - q[0].c[k]) < SNAP && fabsf(q[2].c[k] - q[0].c[k]) < SNAP)) continue;
@@ -334,14 +334,45 @@ static Floats planes_of(Mem *own, const Hollows *of, int k) {
     sort_keyed(own, &e, &spare, 1);
     for (size_t i = 0; i < e.n; i++) {
         float x = at.p[e.p[i].v], a = area.p[e.p[i].v];
-        if (one.n && x - one.p[one.n - 1] < SNAP) sum.p[sum.n - 1] += a;
-        else { PUSH(own, one, x); PUSH(own, sum, a); }
+        const size_t last = one.n - 1;
+        // Of those that lie close together it is where the largest face is: a bevel's first step lies beside the wall it belongs to.
+        if (one.n && x - end.p[last] < SNAP) { sum.p[last] += a; if (a > most_.p[last]) { most_.p[last] = a; one.p[last] = x; } }
+        else { PUSH(own, one, x); PUSH(own, sum, a); PUSH(own, end, x); PUSH(own, most_, a); }
     }
     e.n = 0;
     for (size_t i = 0; i < one.n; i++) PUSH(own, e, (Keyed){(uint32_t)~up_to(sum.p[i]), (uint32_t)i});
     sort_keyed(own, &e, &spare, 1);
-    for (size_t i = 0; i < e.n; i++) PUSH(own, out, one.p[e.p[i].v]);
+    for (size_t i = 0; i < e.n; i++) {
+        PUSH(own, out, one.p[e.p[i].v]);
+        if (sum.p[e.p[i].v] >= sum.p[e.p[0].v] * .01f) PUSH(own, *wide_, one.p[e.p[i].v]);
+    }
     return out;
+}
+/// The parts with every corner of a bevel put onto the wide face it runs along: a line through each by itself would be one more box a few
+/// millimetres thick. A part keeps to faces of its own, and the two faces of a thin wall are both wide and stay apart.
+static Hollows unbevelled(Mem *own, const Hollows *of) {
+    Hollows o = {0};
+    for (size_t p = 0; p < of->n; p++) {
+        Hollow h = of->p[p];
+        const Hollows alone = {.p = &h, .n = 1};
+        const V3 e = sub(h.box.hi, h.box.lo);
+        const float edge = leastf(.025f * mostf(mostf(e.c[0], e.c[1]), e.c[2]), .03f);        // so wide a bevel nobody feels who walks into it
+        Floats broad[3] = {{0}, {0}, {0}};
+        for (int k = 0; k < 3; k++) planes_of(own, &alone, k, &broad[k]);
+        Tri3s tris = {0};
+        for (size_t t = 0; t < h.tris.n; t++) {
+            Tri3 x = h.tris.p[t];
+            for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) {
+                const float was = x.p[j].c[k];
+                float d = edge;
+                for (size_t i = 0; i < broad[k].n && i < 64; i++) if (fabsf(was - broad[k].p[i]) <= d) { d = fabsf(was - broad[k].p[i]); x.p[j].c[k] = broad[k].p[i]; }
+            }
+            PUSH(own, tris, x);
+        }
+        h.tris = tris;
+        PUSH(own, o, h);
+    }
+    return o;
 }
 /// Boxes that fill what the closed parts hold: on lines through their corners where there are few enough, else on the planes their
 /// flat faces lie in, as many as the boxes allow.
@@ -350,12 +381,13 @@ static void grid_boxes(Mem *own, Hollows *of, unsigned threads, Box3s *out) {
     Box3 all = of->p[0].box;
     float far = -0.f;
     for (size_t p = 1; p < of->n; p++) { all.lo = lower(all.lo, of->p[p].box.lo); all.hi = upper(all.hi, of->p[p].box.hi); }
+    const Hollows plain = unbevelled(own, of);
     for (int k = 0; k < 3; k++) {
         far += all.hi.c[k] - all.lo.c[k];
         corners[k] = lines[k] = (Floats){0};
-        for (size_t p = 0; p < of->n; p++) for (size_t t = 0; t < of->p[p].tris.n; t++) for (int j = 0; j < 3; j++) PUSH(own, corners[k], of->p[p].tris.p[t].p[j].c[k]);
+        for (size_t p = 0; p < plain.n; p++) for (size_t t = 0; t < plain.p[p].tris.n; t++) for (int j = 0; j < 3; j++) PUSH(own, corners[k], plain.p[p].tris.p[t].p[j].c[k]);
         lines_of(&corners[k]);
-        planes[k] = planes_of(own, of, k);
+        planes[k] = planes_of(own, &plain, k, &(Floats){0});
     }
     Filling x = {.of = of, .far = far * 2.f + 1.f, .lines = lines};
     static const size_t TRY[5] = {65, 33, 17, 9, 5};

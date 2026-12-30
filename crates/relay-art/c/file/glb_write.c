@@ -389,6 +389,12 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
     json_open(&nodes, '{');
     json_key(&nodes, "name"); json_say(&nodes, a->name);
     json_key(&nodes, "mesh"); json_whole(&nodes, 0);
+    // Named places hang on the mesh: Unreal leaves out those that lie beside it as soon as a file has a second mesh, and a collision hull is one.
+    if (game && a->n_sockets) {
+        json_key(&nodes, "children"); json_open(&nodes, '[');
+        for (size_t i = 0; i < a->n_sockets; i++) json_whole(&nodes, 1 + a->n_collision + i);
+        json_close(&nodes, ']');
+    }
     json_close(&nodes, '}');
     size_t n_nodes = 1;
     for (size_t i = 0; game && i < a->n_collision; i++) {
@@ -419,8 +425,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
         json_key(&nodes, "mesh"); json_whole(&nodes, n_nodes++);
         json_close(&nodes, '}');
     }
-    size_t n_all = n_nodes;
-    for (size_t i = 0; game && i < a->n_sockets; i++, n_all++) {
+    for (size_t i = 0; game && i < a->n_sockets; i++) {
         const GlbSocket *o = &a->sockets[i]; float at[3], turn[3]; Bytes name = {0}; size_t len = strlen(o->name) + 8;
         SIZED(own, name, len);
         snprintf((char *)name.p, len, "SOCKET_%s", o->name);
@@ -447,7 +452,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
     json_close(&o, '}');
     json_key(&o, "scene"); json_whole(&o, 0);
     json_key(&o, "scenes"); json_open(&o, '['); json_open(&o, '{'); json_key(&o, "nodes"); json_open(&o, '[');
-    for (size_t i = 0; i < n_all; i++) json_whole(&o, i);
+    for (size_t i = 0; i < n_nodes; i++) json_whole(&o, i);
     json_close(&o, ']'); json_close(&o, '}'); json_close(&o, ']');
     ALL_OF("nodes", nodes);
     ALL_OF("meshes", meshes);

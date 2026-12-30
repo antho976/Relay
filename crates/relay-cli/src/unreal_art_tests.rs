@@ -878,3 +878,14 @@ fn an_eye_is_known_by_its_shape_and_other_glass_stays_glass() {
     green[1]["extensions"]["KHR_materials_volume"] = json!({"thicknessFactor": 0.02, "attenuationDistance": 0.005, "attenuationColor": [0.1, 0.9, 0.2]});
     assert_eq!(said(&two_eyes(0.032), green)[1]["kind"], "Glass");
 }
+
+#[test]
+fn a_socket_stands_as_its_file_has_it() {
+    let turned = [0.5, 0.1, 0.7, 0.5];
+    let nodes = vec![json!({"name": "SM_X", "mesh": 0, "children": [1, 2]}), json!({"name": "SOCKET_A"}), json!({"name": "SOCKET_B", "rotation": turned, "scale": [1.0, 2.0, 3.0]}),
+        json!({"name": "Leaning", "rotation": turned, "children": [4]}), json!({"name": "SOCKET_C"}), json!({"name": "SOCKET_D"})];
+    assert_eq!(socket_stands(&nodes, 1), Some(json!({"turn": [-0.0, -0.0, -0.0, 1.0], "scale": [1.0, 1.0, 1.0]})));
+    assert_eq!(socket_stands(&nodes, 2), Some(json!({"turn": [-0.5, -0.7, -0.1, 0.5], "scale": [1.0, 3.0, 2.0]})));
+    assert_eq!(socket_stands(&nodes, 4), None, "below what is itself turned the engine's own word stays");
+    assert!(socket_stands(&nodes, 5).is_some(), "one that hangs on nothing");
+}
