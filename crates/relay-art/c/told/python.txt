@@ -18,7 +18,7 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
   the limb is there, more triangles there; the rest stays each part's own, uv and c too. Fingers side by side do not grow together
   r=.02 | f(p (n, 3)) metres; 0 an edge  fold= how deep a crease is left, as r: behind a knee only  joints={("thigh_*", "trunk"): .05, "ear_*": {"r": .004, "fold": .001}}
   o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft over each joint; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
-  o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. Do this before unwrap() and bake()
+  o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share and mixed are the skin's: ask them before fewer(), cut(), unwrap()
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint   m.point_ways() to push points along   ra.read("x.glb") with its looks
 m + card: laid together as they are, open sheets too, where join wants closed ones
 m.fewer(tris=) keeps uv, tiled too  m.unwrap(size, dense=finer_by_triangle)  m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
