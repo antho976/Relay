@@ -169,7 +169,7 @@ Doc *folder_wrong(Mem *m, const char *file, uint32_t line, uint32_t col, const c
     return d;
 }
 Bytes folder_text(Mem *m, const Doc *d) { JsonOut o = json_out(m, false); stuff_doc_put(&o, d); return o.to; }
-bool folder_figure(const char *path) { size_t n = strlen(path); return probe_gltf(path) || (n >= 4 && (!strcasecmp(path + n - 4, ".glb") || !strcasecmp(path + n - 4, ".fbx"))); }
+bool folder_figure(const char *path) { return probe_file(path); }
 const char *folder_beside(Mem *m, const char *out, const char *what) {
     size_t n = strlen(out);
     if (n >= 4 && !strcmp(out + n - 4, ".png")) n -= 4;

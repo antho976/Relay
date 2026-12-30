@@ -575,6 +575,39 @@ static bool readable(Plain *f) {
     }
     return true;
 }
+static bool word_is(Text t, const char *w) { return t.n == strlen(w) && jot_starts(t, w); }
+/// Colours at the points, on a surface whose material says nothing but its name or that has none, are its colours. In this tool's own files such a material is
+/// one that is guessed by its name, and the points hold wear and dirt: so what others wrote says it is a stuff, neither metal nor shiny.
+static void colored(Plain *f) {
+    Tree *mats = in(f->doc, "materials");
+    uint64_t none = UINT64_MAX;
+    for (size_t i = 0; i < many(f->meshes); i++) {
+        const Tree *prims = jot_get(f->meshes->p[i].is, "primitives");
+        for (size_t k = 0; k < many(prims); k++) {
+            Tree *p = prims->p[k].is;
+            uint64_t which;
+            if (!p || p->kind != JSON_OBJECT || !jot_u64(jot_get(jot_get(p, "attributes"), "COLOR_0"), &which)) continue;
+            if (!jot_u64(jot_get(p, "material"), &which)) {
+                if (none == UINT64_MAX) {
+                    if (!mats || mats->kind != JSON_LIST) { mats = jot_list(f->m); jot_set(f->m, f->doc, "materials", mats); }
+                    none = mats->n;
+                    jot_push(f->m, mats, jot_object(f->m));
+                }
+                which = none;
+                jot_set(f->m, p, "material", jot_whole(f->m, (int64_t)which));
+            }
+            Tree *mat = nth(mats, which);
+            bool said = !mat || mat->kind != JSON_OBJECT;
+            for (size_t j = 0; !said && j < mat->n; j++) said = !word_is(mat->p[j].key, "name") && !word_is(mat->p[j].key, "extras") && !word_is(mat->p[j].key, "doubleSided");
+            if (said) continue;
+            Tree *stuff = jot_object(f->m);
+            jot_set(f->m, stuff, "metallicFactor", jot_whole(f->m, 0));
+            jot_set(f->m, stuff, "roughnessFactor", jot_real(f->m, .8));
+            jot_set(f->m, mat, "pbrMetallicRoughness", stuff);
+            f->changed = true;
+        }
+    }
+}
 static void unnamed(Tree *doc, const char *list) {
     static const char *const GONE[] = {"KHR_mesh_quantization", "EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "KHR_texture_basisu"};
     Tree *l = in(doc, list);
@@ -623,6 +656,7 @@ const char *probe_plain(Mem *m, Bytes *b, bool bare) {
     else if (!readable(&f) || !unpacked(&f) || !scene(&f) || !copies(&f) || !surfaces(&f)) why = jot_fmt(m, "%s", f.why);
     else {
         leaning(&f);
+        if (!bare) colored(&f);
         if (f.changed) {
             if (f.left.n) {
                 Tree *asset = in(f.doc, "asset"), *l = jot_list(&own), *more;
