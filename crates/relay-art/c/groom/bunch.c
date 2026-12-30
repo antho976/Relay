@@ -4,20 +4,24 @@
 // the coat has just there, and the picture only what one hair has more or less of it than the next.
 #include "groom/strip.h"
 #include "base/sort.h"
+#include <stdlib.h>
+#include <stdio.h>
 
 typedef enum { WOOL, GUARD, STRAY, SORTS } Sort_;
 /// over: how many times over they lie on the skin; slim: how wide one of 2 cm is beside its length; part: of the triangles; fill: how much of its picture's
 /// width its hairs would cover side by side; tiles: pictures at most; each: across how much of a metre a hair is drawn.
 static const struct { float over, slim, part, fill; size_t tiles; size_t least_; float each, long_, turn; } OF[SORTS] = {
-    [WOOL] = {1.7f, 0.30f, 0.16f, 1.7f, 12, 30, 1.5e-4f, 0.66f, 0.25f}, [GUARD] = {4.6f, 0.19f, 0.72f, 0.95f, 64, 22, 1.3e-4f, 1.f, 0.5f}, [STRAY] = {0.7f, 0.16f, 0.12f, 0.26f, 20, 6, 1.3e-4f, 1.f, 1.2f}};
-static uint32_t pieces_for(float long_, float share_) { const uint32_t n = long_ < 0.006f ? 1 : long_ < 0.012f ? 2 : long_ < 0.024f ? 3 : long_ < 0.045f ? 4 : long_ < 0.08f ? 5 : PIECES; return share_ < 0.4f ? (n + 1) / 2 : n; }
+    [WOOL] = {1.1f, 0.40f, 0.11f, 1.7f, 12, 30, 1.5e-4f, 0.66f, 0.25f}, [GUARD] = {4.0f, 0.20f, 0.79f, 0.95f, 64, 22, 1.3e-4f, 1.f, 0.5f}, [STRAY] = {0.6f, 0.16f, 0.10f, 0.26f, 20, 6, 1.3e-4f, 1.f, 0.9f}};
+static uint32_t pieces_for(float long_, float share_) { const uint32_t n = long_ < 0.008f ? 1 : long_ < 0.021f ? 2 : long_ < 0.034f ? 3 : long_ < 0.055f ? 4 : long_ < 0.09f ? 5 : PIECES; return share_ < 0.4f ? (n + 1) / 2 : n; }
 
 /// The strands of one sort: whose they are, how long, how much skin each has for itself, and how much that turns away there.
 typedef struct { Ids of; Floats long_, room, turns; } Few;
 typedef struct { const Groom *g; const GroomPosed *p; V3s at, up; Floats long_; GroomCells near; Few few[SORTS]; } Coat_;
-static float wide_for(const Few *f, size_t i, float slim) { return mostf(slim * 0.02f * powf(AT(f->long_, i) / 0.02f, 0.7f), 4e-4f) / (1.f + 0.35f * AT(f->turns, i)); }
+static float wide_for(const Few *f, size_t i, float slim) { return mostf(slim * 0.02f * powf(AT(f->long_, i) / 0.02f, AT(f->long_, i) < 0.02f ? 0.9f : 0.5f), 4e-4f) / (1.f + 0.35f * AT(f->turns, i)); }
+/// Short hair has less to hide the skin with, and long hair falls apart into strips where few lie over each other.
+static float layers_for(float long_) { const float by = long_ / 0.017f; return withinf(mostf(powf(by, -0.25f), powf(by, 0.4f)), 1.f, 1.5f); }
 /// How many strips each strand is to have at such a width: a share of one.
-static float share_for(const Few *f, size_t i, float slim, float over_) { return AT(f->room, i) * over_ * (1.f + 1.3f * AT(f->turns, i)) / (wide_for(f, i, slim) * mostf(AT(f->long_, i), 1e-4f)); }
+static float share_for(const Few *f, size_t i, float slim, float over_) { return AT(f->room, i) * over_ * layers_for(AT(f->long_, i)) * (1.f + 1.3f * AT(f->turns, i)) / (wide_for(f, i, slim) * mostf(AT(f->long_, i), 1e-4f)); }
 static double tris_for(const Few *f, float slim, float over_, float share_) {
     double all = 0.;
     for (size_t i = 0; i < f->of.n; i++) all += (double)(leastf(share_for(f, i, slim, over_), 1.f) * 2.f * (float)pieces_for(AT(f->long_, i), share_));
@@ -132,7 +136,7 @@ typedef struct { const V3 *line; V3s side, up; } Frame;
 static Frame frame_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line) {
     const size_t n = c->p->n;
     const GroomRoot *r = &AT(c->g->roots, l->of);
-    const float turn = OF[l->sort].turn * (1.f + l->turns) * (luck_of(c->g->seed, l->of, 121) - 0.5f);
+    const float turn = OF[l->sort].turn * (luck_of(c->g->seed, l->of, 121) - 0.5f);
     Frame f = {.line = line};
     SIZED(m, f.side, n);
     SIZED(m, f.up, n);
@@ -179,7 +183,7 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
         const double mine = tris * (double)OF[s].part;
         float lo = 0.6f * OF[s].slim, hi = 60.f;
         if (tris_for(f, lo, over_, share_) > mine) for (int t = 0; t < 26; t++) { const float mid = sqrtf(lo * hi); if (tris_for(f, mid, over_, share_) > mine) lo = mid; else hi = mid; } else hi = lo;
-        wider[s] = hi / OF[s].slim;
+        wider[s] = hi / OF[s].slim; if (getenv("DBG")) { FILE *q = fopen("/home/anthony/.cache/ra-tmp/nearfur/dbg", "a"); fprintf(q, "share %g sort %d strands %zu tris %g slim %g wider %g\n", (double)share_, s, f->of.n, tris_for(f, hi, over_, share_), (double)hi, (double)wider[s]); fclose(q); }
         // From cell to cell, one wherever their shares come to one: as even as can be, where luck would leave the skin bare here and heap them there.
         float owed = 0.5f;
         for (size_t i = 0; i < f->of.n; i++) {
@@ -418,7 +422,7 @@ static void lay_some(void *of, size_t from, size_t to) {
             s->wide[j] = l->half;
             s->of[j] = (GroomFollows){lock, v};
             for (int k = 0; k < 2; k++) {
-                V3 glow, color = groom_among(groom_look_at(&c->g->look, &tint[k], v, &glow));
+                V3 glow, color = groom_look_at(&c->g->look, &tint[k], v, &glow);
                 s->tones[j][k] = mul(color, 1.f / a->light);
             }
         }

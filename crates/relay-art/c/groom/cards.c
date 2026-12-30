@@ -8,7 +8,7 @@ enum { TILES = 21, TONED = 32, PLAITED = 14 };                   // different pi
 
 size_t groom_budget(const Groom *g) {
     if (g->lone) return least_of(g->roots.n * 12, 24000);
-    if (g->own.n) return 110000;
+    if (g->own.n) return 120000;
     const struct { const char *kind; size_t n; } OF[] = {{"brows", 1400}, {"lashes", 600}, {"moustache", 1200}, {"goatee", 2000}, {"beard", 12000}, {"fur", 30000}, {"buzz", 3000}, {"stubble", 3200}};
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) if (!strcmp(g->kind, OF[i].kind)) return OF[i].n;
     const RStyle *s = &g->style;
@@ -709,11 +709,12 @@ GroomCards groom_cards(Mem *m, Grooms given, const char *mat, double of, Reals l
         coat = coat && g->varied && !strcmp(g->kind, "fur");
     }
     first = first ? first : AT(made, 0).g;
+    // Of a coat's own strips more is said, for they lie flatter on each other than its hairs do.
     bool dyed = false;
     for (size_t i = 0; i < made.n; i++) dyed |= AT(made, i).g->own.n > 0;
     // Where some hair of a material has colours in its points, the rest is as its picture is.
     for (size_t k = 0; dyed && k < out.lods.n; k++) { GroomPiece *p = &AT(out.lods, k); while (p->tone.n < p->at.n) PUSH(m, p->tone, ((V4){{1.f, 1.f, 1.f, 1.f}})); }
-    out.said = material_of(m, mat, first, hairs / mostf(shown_of(&AT(out.lods, 0), &whole_), 1e-9f), airs.n > 0, coat, dyed, groom_sheet_power(&whole_));
+    out.said = material_of(m, mat, first, (dyed ? 1.3f : 1.f) * hairs / mostf(shown_of(&AT(out.lods, 0), &whole_), 1e-9f), airs.n > 0, coat, dyed, groom_sheet_power(&whole_));
     mem_close(&one);
     mem_close(&own);
     return out;
