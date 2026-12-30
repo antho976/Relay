@@ -25,8 +25,8 @@
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is;
 /// BY_LINE: a snake's, or whatever lies along a row of bones (c/serpent), `which` of the parts.
-/// BY_SAID: whoever made it said so at each point (fish/fish.h, fish_HANGS). BY_FOUND: by the bones that were found in it (fig/boned.h).
-typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE, BY_SAID, BY_HEAD, BY_FOUND } HeldBy;
+/// BY_SAID: whoever made it said so at each point (fish/fish.h, fish_HANGS). BY_BESIDE: as the nearest skin that is held so. BY_FOUND: by the bones that were found in it (fig/boned.h).
+typedef enum { BY_GROWN, BY_WHOLE, BY_BONE, BY_SKIN, BY_NEAREST, BY_SEAT, BY_FIT, BY_PLATE, BY_LINE, BY_SAID, BY_HEAD, BY_FOUND, BY_BESIDE } HeldBy;
 typedef struct { HeldBy by; size_t bone; V3 seat; size_t which; float low; char side; } Holder;
 LIST(Holder, Holders);
 typedef struct { Mem *m; Words names; } Slots;
@@ -376,7 +376,11 @@ static bool parted(Mem *m, Mem *below, const RFigureRecipe *r, const FigNeeds *n
         else if (by.by == BY_SEAT) {}
         else if (along_row(m, f, w)) by = (Holder){.by = BY_LINE, .which = i};
         else if ((!w->bone.is || recipe_is(w->bone.v, "body")) && skinned) by.by = BY_SKIN;
-        else if (!w->bone.is || recipe_is(w->bone.v, "auto")) by.by = mesh_layer(&made, fish_HANGS[0]) ? BY_SAID : BY_NEAREST;
+        else if (!w->bone.is || recipe_is(w->bone.v, "auto")) {
+            by.by = mesh_layer(&made, fish_HANGS[0]) ? BY_SAID : BY_NEAREST;
+            // A barnacle on a whale goes as the skin under it does.
+            for (size_t k = 0; k < holders->n && by.by == BY_NEAREST && !w->bone.is; k++) if (holders->p[k].by == BY_SAID) by.by = BY_BESIDE;
+        }
         else if (recipe_is(w->bone.v, "body") && rig_joint(f, "body") != NO_BONE) by = (Holder){.by = BY_BONE, .bone = rig_joint(f, "body")};     // what f.rig() calls the one bone of a trunk
         else if (recipe_is(w->bone.v, "body")) return told(at, p.span, why, "bone=\"body\" needs a body: grown muscles or a base()");
         else { by.by = BY_BONE; if ((by.bone = fig_bone(m, f, n->near, fig_word(m, w->bone.v), why)) == NO_BONE) return false; }
@@ -613,6 +617,14 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         own_ = same(m, &f);
         for (size_t k = 0; k < holders.n; k++) PUSH(m, seats, holders.p[k].by == BY_SEAT);
         const Rows rows = rows_of(m, r, &f);
+        Figure said = {0};
+        bool beside = false;
+        for (size_t k = 0; k < holders.n; k++) beside |= holders.p[k].by == BY_BESIDE;
+        if (beside) {
+            Ats own = {0}; V3s here = {0};
+            for (size_t v = 0; v < of.n; v++) if (AT(holders, of.p[v]).by == BY_SAID) { PUSH(m, own, v); PUSH(m, here, was_at.p[v]); PUSH(m, said.skin, rig_hang_on(said_at(m, &mesh, v, f.joints.n), 4)); }
+            said.mesh = alone(m, &mesh, own, here);
+        }
         const Ats order = fig_garb_order(&garb, m, seats);
         Flags of_found = {0}; Hangs by_found = {0};
         for (size_t k = 0; k < holders.n; k++) PUSH(m, of_found, holders.p[k].by == BY_FOUND);
@@ -637,7 +649,8 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
             if (garment) {}
             else if (h->by == BY_SEAT && (!seat.n || memcmp(&seat_at, &h->seat, sizeof seat_at))) { Flags keep = {0}; for (size_t t = 0; t < part.n; t++) PUSH(&one_, keep, AT(hung, part.p[t])); const Figure b = fig_garb_bare(&garb, &one_, &f, &mesh, skin, part, keep); V3s one = {0}; PUSH(&one_, one, h->seat); seat = grow_copied(m, one, &b, own_, (Flags){0}, n->threads); seat_at = h->seat; }
             if (garment) {}
-            else if ((h->by == BY_SKIN || h->by == BY_NEAREST) && from) w = grow_copied(&one_, here, from, to, (Flags){0}, n->threads);
+            else if ((h->by == BY_SKIN || h->by == BY_NEAREST || h->by == BY_BESIDE) && from) w = grow_copied(&one_, here, from, to, (Flags){0}, n->threads);
+            else if (h->by == BY_BESIDE) w = grow_copied(&one_, here, &said, own_, (Flags){0}, n->threads);
             else if (h->by == BY_SKIN) w = grow_copied(&one_, here, &under, own_, (Flags){0}, n->threads);
             else if (h->by == BY_GROWN) { Mesh one = alone(&one_, &mesh, own, here); w = grow_soften(&one_, &one, grow_held(&one_, lumps, here, n->threads), 3, (Ids){0}, n->threads); }
             else if (h->by == BY_NEAREST) { Mesh one = alone(&one_, &mesh, own, here); w = grow_auto(&one_, &one, lines_, n->threads); }
