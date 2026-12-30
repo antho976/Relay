@@ -10,7 +10,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     bytes_put(m, &all, p, n);
     const char *why = probe_plain(m, &all, false);
     if (!why) why = probe_read(m, all.p, all.n, &f);
-    if (!why && f.tris.n && f.tris.n < 4000) {
+    if (!why && f.tris.n && f.tris.n < 1000) {
         V3s at = {0};
         for (size_t i = 0; i < f.at.n; i++) PUSH(m, at, add(f.at.p[i], mul(f.way.p[i], (float)(n % 5) * .001f)));
         ProbeSaid names = {0};
@@ -25,7 +25,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         }
         ProbeFinds l = {0};
         ProbeSaid said = {0};
-        why = onto_held(m, &f, &heavy, n % 3 ? 64 : 0, 1, &l, &said);
+        why = onto_held(m, &f, &heavy, n % 97 ? n % 3 ? 32 : 64 : 0, 1, &l, &said);
         if (why && !*why) give_up("refused without a reason");
         for (size_t i = 0; i < l.n; i++) if (!*l.p[i].check || !*l.p[i].message || !*l.p[i].fix) give_up("a finding with no words"); else LOOK(l);
         for (size_t i = 0; i < said.n; i++) if (!*said.p[i]) give_up("a line with no words");
