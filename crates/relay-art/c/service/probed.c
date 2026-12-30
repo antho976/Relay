@@ -1,5 +1,6 @@
 // `check` of a model's file, whoever made it, what `review` hears of it, and its parts as `query` asks of them: c/probe, as answers.
 #include "service/body.h"
+#include "check/spoilt.h"
 #include "probe/probe.h"
 #include "service/faults.h"
 #include <string.h>
@@ -91,6 +92,7 @@ static bool looked(Duty *a, const char *rel, Probed *g) {
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);
     return ruled(a, g);
 }
 
@@ -228,7 +230,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
         bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
         // What there is none of is said so, and is no wrong call.
         static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
-            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored"};
+            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored",
+            "odd_one", "flicker", "crack", "smeared", "tilted", "origin", "lod_lost", "seam"};
         const char *names = "all, parts, skins";
         bool found = is;
         for (size_t k = 0; k < g.finds.n; k++) found |= !strcmp(more.p[i], g.finds.p[k].check);
@@ -292,6 +295,7 @@ bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckF
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
+    check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);
     if (!checks && !ruled(a, g)) return false;
     for (size_t c = 0; c < (checks ? checks->n : 1); c++) {
         const CheckFinding *is = checks ? &checks->p[c] : NULL;

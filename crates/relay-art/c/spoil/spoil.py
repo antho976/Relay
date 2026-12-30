@@ -36,14 +36,16 @@ def asked(program, path):
 
 
 def judge(sound, now, wants, truth, big):
-    was = {(c, m) for c, m, _ in sound}
-    new = [(c, m, q) for c, m, q in now if (c, m) not in was]
+    # The same words with other numbers are the same thing said again, unless it is what is looked for.
+    def bare(m): return re.sub(r"-?\d[\d.e+-]*", "#", m)
+    was, alike = {(c, m) for c, m, _ in sound}, {(c, bare(m)[:60]) for c, m, _ in sound}
+    new = [(c, m, q) for c, m, q in now if (c, m) not in was and (c in wants or (c, bare(m)[:60]) not in alike)]
     if not new: return "silent", []
     def right(m):
         if any(w.lower() in m.lower() for w in truth["of"]): return True
         for p in re.findall(r"[(\[](-?[\d.e-]+), (-?[\d.e-]+), (-?[\d.e-]+)[)\]]", m):
             for a in truth["at"]:
-                if math.dist([float(x) for x in p], a) < .15 * big: return True
+                if math.dist([float(x) for x in p], a) < .1 * big: return True
         return not truth["at"] and not truth["of"]
     if any(c in wants and not q and right(m) for c, m, q in new): return "told", [f"{c}: {m}" for c, m, q in new if c in wants and not q]
     return "unclear", [f"{c}: {m}" if not q else f"maybe {c}" for c, m, q in new]

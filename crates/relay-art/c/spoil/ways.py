@@ -6,7 +6,10 @@ from PIL import Image, ImageDraw, ImageFont
 from glb import areas, pieces_of, ways, node_matrix, Glb
 
 def zup(p): return [round(float(p[0]), 4), round(float(-p[2]), 4), round(float(p[1]), 4)]
-def told(p, *words): return {"at": [zup(p)], "of": [w for w in words if w]}
+def told(p, *words):
+    """`p`: a place, or all the places of what was harmed."""
+    p = np.atleast_2d(p)
+    return {"at": [zup(x) for x in p[:: max(1, len(p) // 40)]], "of": [w for w in words if w]}
 def big_of(g): lo, hi = g.box(); return float((hi - lo).max())
 def mat_name(g, i): return g.doc["materials"][i].get("name", "") if i is not None else ""
 
@@ -44,6 +47,16 @@ def free(g, x):
     q = x["q"]
     if not q.dirty: g.split(q)
     return (x["f"][:, None] * 3 + np.arange(3)).ravel()
+def seen(x): return x["q"].at[x["q"].tris[x["f"]]].mean(1)
+def strewn(at, tris, step):
+    """Points all over these triangles, no further apart than about so much."""
+    a = areas(at, tris)
+    n = np.minimum(np.ceil(a / step ** 2).astype(int) + 1, 4000)
+    i = np.repeat(np.arange(len(tris)), n)
+    r = np.random.default_rng(1).random((len(i), 2))
+    r = np.where(r.sum(1, keepdims=True) > 1, 1 - r, r)
+    c = at[tris[i]]
+    return np.concatenate([c[:, 0] + (c[:, 1] - c[:, 0]) * r[:, :1] + (c[:, 2] - c[:, 0]) * r[:, 1:], at[tris].reshape(-1, 3)])
 def mid(x): return (x["lo"] + x["hi"]) / 2
 def near(a, b):
     """How far each of a is from the nearest of b."""
@@ -69,7 +82,7 @@ def patch(g, share=.004, flat=False):
         for k in next_:
             is_.append(k); pts |= set(t[k])
             if a[is_].sum() >= share * all_: break
-    return q, np.array(is_), q.at[q.tris[is_]].reshape(-1, 3).mean(0)
+    return q, np.array(is_), q.at[q.tris[is_]].mean(1)
 def turned(axis, deg):
     k, t = np.array(axis, float), np.radians(deg)
     k /= np.linalg.norm(k)
@@ -94,24 +107,26 @@ def hole(g, x):
     g.keep(q, np.setdiff1d(np.arange(len(q.tris)), f))
     return told(at, q.name)
 def in_air(g, x):
-    p = part_of(g)
-    if not p: return None
-    q, i, big = p["q"], free(g, p), big_of(g)
-    rest = np.concatenate([r.at[r.tris].mean(1) if r is not q else r.at[np.delete(r.tris, p["f"], 0)].mean(1) for r in g.prims] + [np.concatenate([r.at if r is not q else np.delete(r.at, i, 0) for r in g.prims])])[:60000]
+    """A small part drawn off from all it touches, by 2 cm (or a twenty fifth of what is much larger or smaller)."""
+    if part_of(g) is None: return None
+    big, all_ = big_of(g), whole(g)
     much = .02 if .3 < big < 3 else .04 * big
-    mine = q.at[i][:: max(1, len(i) // 300)]
-    best = None
-    for k in range(3):
-        for s in (1, -1):
-            for n in (1, 2, 3, 5, 8, 12):
-                d = np.zeros(3); d[k] = s * much * n
-                far = near(mine + d, rest).min()
-                if far > .6 * much:
-                    if best is None or n < best[0]: best = (n, d)
-                    break
-    if not best: return None
-    q.at[i] += best[1]
-    return told(mid(p) + best[1], q.name)
+    for p in loose(g)[1:20]:
+        if not .002 * all_ < p["area"] < .2 * all_: continue
+        q = p["q"]
+        rest = np.concatenate([strewn(r.at, np.delete(r.tris, p["f"], 0) if r is q else r.tris, big / 80) for r in g.prims])
+        rest = rest[((rest > p["lo"] - 4 * much) & (rest < p["hi"] + 4 * much)).all(1)]
+        mine = strewn(q.at, q.tris[p["f"]], big / 60)
+        mine, rest = mine[:: len(mine) // 700 + 1], rest[:: len(rest) // 30000 + 1]
+        if not len(rest) or near(mine, rest).min() > .3 * much: continue
+        for n in (1, 2, 3):
+            for k in range(6):
+                d = np.zeros(3); d[k // 2] = (1 - k % 2 * 2) * much * n
+                if near(mine + d, rest).min() > .8 * much:
+                    i = free(g, p)
+                    q.at[i] += d
+                    return told(seen(p), q.name)
+    return None
 def through(g, x):
     """Pushed in the way it sticks out, till as much of it is on the other side or within."""
     p = part_of(g, True)
@@ -120,8 +135,9 @@ def through(g, x):
     d = (lo + hi) / 2 - mid(p)
     k = int(np.argmax(np.abs(d) / (hi - lo)))
     v = np.zeros(3); v[k] = np.sign(d[k]) * .6 * max((p["hi"] - p["lo"])[k], .05 * (hi - lo)[k])
-    p["q"].at[free(g, p)] += v
-    return told(mid(p) + v, p["q"].name)
+    i = free(g, p)
+    p["q"].at[i] += v
+    return told(seen(p), p["q"].name)
 def no_thickness(g, x):
     p = part_of(g)
     if not p: return None
@@ -131,23 +147,25 @@ def no_thickness(g, x):
     s = 1 if mid(p)[k] >= mid({"lo": g.box()[0], "hi": g.box()[1]})[k] else -1
     f = p["f"][w[:, k] * s < .5]
     if len(f) == len(p["f"]) or not len(f): return None
+    at = seen(p)
     g.keep(q, np.setdiff1d(np.arange(len(q.tris)), f))
-    return told(mid(p), q.name, mat_name(g, q.mat))
+    return told(at, q.name, mat_name(g, q.mat))
 def scale_ten(g, x): every(g, np.eye(3) * 10); return {"at": [], "of": ["scale", "size", "tall"]}
 def wrong_up(g, x): every(g, turned((1, 0, 0), 90)); return {"at": [], "of": ["up", "lies", "side", "back"]}
 def normals_against(g, x):
     p = part_of(g) or loose(g)[0]
     q = p["q"]
     if q.way is None: return None
-    q.way[free(g, p)] *= -1
-    return told(mid(p), q.name, mat_name(g, q.mat))
+    i = free(g, p)
+    q.way[i] *= -1
+    return told(seen(p), q.name, mat_name(g, q.mat))
 def inside_out(g, x):
     p = part_of(g) or loose(g)[0]
     q = p["q"]
     i = free(g, p)
     q.tris[p["f"]] = q.tris[p["f"]][:, ::-1]
     if q.way is not None: q.way[i] *= -1
-    return told(mid(p), q.name, mat_name(g, q.mat))
+    return told(seen(p), q.name, mat_name(g, q.mat))
 def edges_smeared(g, x):
     """One normal for each place, over hard edges too."""
     done, sharp = False, 0
@@ -167,7 +185,7 @@ def doubled(g, x):
     q = p["q"]
     q.tris = np.concatenate([q.tris, q.tris[p["f"]]])
     q.dirty = True
-    return told(mid(p), q.name, mat_name(g, q.mat))
+    return told(seen(p), q.name, mat_name(g, q.mat))
 def flush(g, x):
     """A plate laid on a side, in the same plane: the two flicker."""
     q, f, at = patch(g, .02)
@@ -176,7 +194,8 @@ def flush(g, x):
     c, r = q.at[q.tris[same]].reshape(-1, 3), big_of(g)
     m = c.mean(0)
     u = Glb.unit(np.cross(w, [0, 1, 0] if abs(w[1]) < .9 else [1, 0, 0]))
-    v, h = np.cross(w, u), min(np.ptp(c @ u), np.ptp(c @ v)) * .3
+    v = np.cross(w, u)
+    h = min(np.ptp(c @ u), np.ptp(c @ v)) * .3
     if h < .004 * r: return None
     k = q.at[q.tris[f[0]]].mean(0)
     l = np.array([k - u * h - v * h, k + u * h - v * h, k + u * h + v * h, k - u * h + v * h])
@@ -193,7 +212,7 @@ def crack(g, x):
     side = np.repeat(m[:, k] > np.median(m[:, k]), 3)
     if side.all() or not side.any(): return None
     q.at[i[side], k] += max(.0015, big / 600)
-    at = mid(p); at[k] = np.median(m[:, k])
+    at = m[np.abs(m[:, k] - np.median(m[:, k])) < .1 * np.ptp(m[:, k])]
     return told(at, q.name)
 def spike(g, x):
     p = loose(g)[0]
@@ -225,8 +244,9 @@ def origin_far(g, x):
 def twin_missing(g, x):
     p = part_of(g, True)
     if not p: return None
+    at = seen(p)
     g.keep(p["q"], np.setdiff1d(np.arange(len(p["q"].tris)), p["f"]))
-    return told(mid(p), p["q"].name)
+    return told(at, p["q"].name)
 def part_turned(g, x):
     p = part_of(g, True)
     if not p: return None
@@ -236,13 +256,13 @@ def part_turned(g, x):
     r = turned(np.eye(3)[int(np.argsort(s)[1])], 25)
     q.at[i] = (q.at[i] - mid(p)) @ r.T + mid(p)
     if q.way is not None: q.way[i] = q.way[i] @ r.T
-    return told(mid(p), q.name)
+    return told(seen(p), q.name)
 def part_larger(g, x):
     p = part_of(g, True)
     if not p: return None
     i = free(g, p)
     p["q"].at[i] = (p["q"].at[i] - mid(p)) * 1.35 + mid(p)
-    return told(mid(p), p["q"].name)
+    return told(seen(p), p["q"].name)
 
 # ---- pictures
 def painted(g, what="color", tiled=False):
@@ -306,7 +326,7 @@ def stretched(g, x):
     c = some_chart(g, m) if m is not None else None
     if not c: return None
     q, f = c
-    at = q.at[q.tris[f]].reshape(-1, 3).mean(0)
+    at = q.at[q.tris[f]].mean(1)
     g.split(q)
     i = (f[:, None] * 3 + np.arange(3)).ravel()
     u = q.uv[i]
@@ -317,7 +337,7 @@ def texels_small(g, x):
     c = some_chart(g, m) if m is not None else None
     if not c: return None
     q, f = c
-    at = q.at[q.tris[f]].reshape(-1, 3).mean(0)
+    at = q.at[q.tris[f]].mean(1)
     g.split(q)
     i = (f[:, None] * 3 + np.arange(3)).ravel()
     q.uv[i] = (q.uv[i] - q.uv[i].mean(0)) * .125 + q.uv[i].mean(0)
@@ -347,7 +367,7 @@ def seam_shows(g, x):
     v = np.full(len(q.tris), np.nan); v[f] = 1.
     s = drawn(g, m, p, 0., lambda r: v if r is q else np.full(len(r.tris), np.nan), 3)[..., None]
     g.set_picture(m, "color", np.concatenate([p[..., :3] * (1 - s * [.3, .42, .5]), p[..., 3:]], 2))
-    return told(q.at[q.tris[f]].reshape(-1, 3).mean(0), q.name, mat_name(g, m), "seam")
+    return told(q.at[q.tris[f]].mean(1), q.name, mat_name(g, m), "seam")
 def label(g):
     """A plate with words, on its front."""
     if any(q.skin is not None for q in g.prims): return None
@@ -373,14 +393,14 @@ def uv_missing(g, x):
     if m is None: return None
     q = max((q for q in g.prims if q.mat == m), key=lambda q: float(areas(q.at, q.tris).sum()))
     q.uv, q.dirty = None, True
-    return told(q.at[q.tris].reshape(-1, 3).mean(0), q.name, mat_name(g, m))
+    return told(q.at[q.tris].mean(1), q.name, mat_name(g, m))
 def uv_over(g, x):
     m = painted(g)
     if m is None: return None
     l = charts(g, m)
     if len(l) < 2: return None
     (r, h, _), (q, f, _) = l[0], l[1]
-    at, to = q.at[q.tris[f]].reshape(-1, 3).mean(0), r.uv[r.tris[h]].reshape(-1, 2).mean(0)
+    at, to = q.at[q.tris[f]].mean(1), r.uv[r.tris[h]].reshape(-1, 2).mean(0)
     g.split(q)
     i = (f[:, None] * 3 + np.arange(3)).ravel()
     q.uv[i] += to - q.uv[i].mean(0)
@@ -475,7 +495,7 @@ def far_lost(g, x):
     if not p or x is None: return None
     g.doc["nodes"].pop(); g.doc["meshes"].pop()
     far_ready(g, p)
-    return told(mid(p), p["q"].name, "LOD1", "far")
+    return told(seen(p), p["q"].name, "LOD1", "far")
 def hull_shuts(g, x):
     """One convex box in place of those that leave the way through open."""
     u = [i for i, n in enumerate(g.doc["nodes"]) if str(n.get("name", "")).startswith("UCX_")]
@@ -523,7 +543,7 @@ def weights_none(g, x):
     n = max(8, len(q.at) // 80)
     i = np.argsort(((q.at - c) ** 2).sum(1))[:n]
     q.by[i], q.dirty = 0, True
-    return told(q.at[i].mean(0), q.name, "weight", "no bone")
+    return told(q.at[i], q.name, "weight", "no bone")
 def weights_wrong(g, x):
     """A palm's worth of one limb's skin hangs on the other end of the body."""
     q, b = skinned(g), busiest(g)

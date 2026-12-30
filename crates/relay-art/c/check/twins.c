@@ -1,0 +1,179 @@
+// Pieces that are alike: of a pair that lie as each other's mirror image all over the model, one that is off, turned or larger; of four at the corners, one that
+// is not there. A model with no such order in it (leaves, stones, a thing with one handle) hears nothing.
+#include "check/spoilt.h"
+
+#define F(...) jot_fmt(m, __VA_ARGS__)
+/// A piece as a thing with a weight: its area, its middle, and how it is spread about that (xx yy zz xy xz yz, m2 a unit of area).
+typedef struct { uint32_t piece; double area; D3 mid; double by[6]; double big; size_t tris; } Bulk;
+LIST(Bulk, Bulks);
+static const int ROW[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+
+static Bulks bulks(const CheckSpoilt *w, Mem *m) {
+    const Mesh *s = &w->s->mesh;
+    Bulks l = {0};
+    SIZED(m, l, w->s->pieces.n);
+    for (size_t i = 0; i < l.n; i++) l.p[i] = (Bulk){.piece = (uint32_t)i, .tris = AT(w->s->pieces, i).tris, .big = (double)len(sub(w->s->pieces.p[i].hi, w->s->pieces.p[i].lo))};
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t t = 0; t < w->way.n; t++) {
+            Bulk *b = &AT(l, AT(w->s->piece, t));
+            D3 p[3];
+            for (size_t k = 0; k < 3; k++) p[k] = wide(AT(s->at, AT(s->corners, t * 3 + k)));
+            const double a = dlen(dcross(dsub(p[1], p[0]), dsub(p[2], p[0]))) / 2.;
+            if (!pass) { b->area += a; b->mid = dadd(b->mid, dmul(dadd(dadd(p[0], p[1]), p[2]), a / 3.)); continue; }
+            D3 sum = d3(0., 0., 0.);
+            for (int k = 0; k < 3; k++) { p[k] = dsub(p[k], b->mid); sum = dadd(sum, p[k]); }
+            for (int q = 0; q < 6; q++) {
+                const int i = ROW[q][0], j = ROW[q][1];
+                double x = sum.c[i] * sum.c[j];
+                for (int k = 0; k < 3; k++) x += p[k].c[i] * p[k].c[j];
+                b->by[q] += a / 12. * x;
+            }
+        }
+        for (size_t i = 0; i < l.n; i++) {
+            Bulk *b = &l.p[i];
+            if (!(b->area > 0.)) continue;
+            if (!pass) b->mid = dmul(b->mid, 1. / b->area); else for (int q = 0; q < 6; q++) b->by[q] /= b->area;
+        }
+    }
+    return l;
+}
+/// How the same bulk is spread, seen in a mirror across an axis.
+static void mirrored(const Bulk *b, int axis, double out[6]) { for (int q = 0; q < 6; q++) out[q] = b->by[q] * ((ROW[q][0] == axis) != (ROW[q][1] == axis) ? -1. : 1.); }
+static double spread(const double a[6]) { return a[0] + a[1] + a[2]; }
+static double apart(const double a[6], const double b[6], double size) { double x = 0.; for (int q = 0; q < 6; q++) { const double d = a[q] - b[q] * size; x += d * d * (q > 2 ? 2. : 1.); } return sqrt(x); }
+/// Of two of one make: how large the other is to the one, 0 where they are not of one make. What stays under any turn: its area and the three sums of its spread.
+static double like(const Bulk *a, const Bulk *b) {
+    if (a->tris != b->tris || !(a->area > 0.) || !(b->area > 0.)) return 0.;
+    const double k = b->area / a->area;
+    double x[2][3];
+    for (int i = 0; i < 2; i++) {
+        const double *c = (i ? b : a)->by, z = i ? 1. / k : 1.;
+        const double xx = c[0] * z, yy = c[1] * z, zz = c[2] * z, xy = c[3] * z, xz = c[4] * z, yz = c[5] * z;
+        x[i][0] = xx + yy + zz;
+        x[i][1] = xx * yy + yy * zz + zz * xx - xy * xy - xz * xz - yz * yz;
+        x[i][2] = xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz);
+    }
+    const double s = x[0][0];
+    if (!(s > 0.) || fabs(x[1][0] - s) > .01 * s || fabs(x[1][1] - x[0][1]) > .01 * s * s || fabs(x[1][2] - x[0][2]) > .01 * s * s * s) return 0.;
+    return sqrt(k);
+}
+static D3 across(D3 p, int axis, double at) { p.c[axis] = 2. * at - p.c[axis]; return p; }
+
+typedef struct { int axis; double at; double fits, off; } Glass;      // a mirror: across which way, where; the share of the surface that is the same in it
+typedef struct { uint32_t a, b; int axis; double far, turned, size; D3 by; } Odd;
+LIST(Odd, Odds);
+enum { MOST = 1500 };
+/// Of each piece: the one that lies where it would be in the mirror (itself, where it goes through its middle), or none.
+static double fit(const Bulks *l, int axis, double at, double near, Ids *to) {
+    double fits = 0., all = 0.;
+    for (size_t i = 0; i < l->n; i++) {
+        const Bulk *a = &l->p[i];
+        const D3 want = across(a->mid, axis, at);
+        double by[6];
+        mirrored(a, axis, by);
+        AT(*to, i) = PROBE_NONE;
+        all += a->area;
+        for (size_t k = 0; k < l->n && to->p[i] == PROBE_NONE; k++) {
+            const Bulk *b = &l->p[k];
+            if (b->tris != a->tris || fabs(b->area / a->area - 1.) > .01 || dlen(dsub(b->mid, want)) > near || apart(b->by, by, 1.) > .02 * spread(by)) continue;
+            to->p[i] = (uint32_t)k;
+        }
+        if (to->p[i] != PROBE_NONE) fits += a->area;
+    }
+    return all > 0. ? fits / all : 0.;
+}
+static const char *part_name(const CheckSpoilt *w, uint32_t piece) { const char *n = AT(w->f->parts, AT(w->s->pieces, piece).part).name; return w->f->parts.n > 1 && *n ? n : NULL; }
+static const char *place_of(const CheckSpoilt *w, const Bulk *b) {
+    Mem *m = w->m;
+    const char *n = part_name(w, b->piece), *at = probe_at(m, v3((float)b->mid.c[0], (float)b->mid.c[1], (float)b->mid.c[2]));
+    return n ? F("%s at %s", n, at) : at;
+}
+static ProbeSpots spot(const CheckSpoilt *w, const Bulk *b, double much, const char *also) {
+    ProbeSpots l = {0};
+    PUSH(w->m, l, ((ProbeSpot){v3((float)b->mid.c[0], (float)b->mid.c[1], (float)b->mid.c[2]), (float)much, 1, AT(w->s->pieces, b->piece).part, also}));
+    return l;
+}
+static void marked(const CheckSpoilt *w, ProbeMarks *to, uint32_t piece) { for (size_t t = 0; w->f->marked && t < w->way.n; t++) if (AT(w->s->piece, t) == piece) check_face(w, to, (uint32_t)t); }
+
+void check_twins(CheckSpoilt *w) {
+    Mem *m = w->m, own;
+    const size_t n = w->s->pieces.n;
+    if (n < 3 || n > MOST || w->f->bones) return;
+    mem_open(&own);
+    const Bulks l = bulks(w, &own);
+    const double big = (double)w->s->big, near = .002 * big;
+    // Where a mirror may stand: in the model's own middle, on the axis, in the middle of its largest piece.
+    size_t largest = 0;
+    for (size_t i = 1; i < n; i++) if (l.p[i].area > l.p[largest].area) largest = i;
+    Glass best[2] = {{.fits = 0.}, {.fits = 0.}};
+    Ids to[2] = {{0}, {0}}, tried = {0};
+    SIZED(&own, tried, n);
+    for (int axis = 0; axis < 2; axis++) {
+        SIZED(&own, to[axis], n);
+        const double at[3] = {l.p[largest].mid.c[axis], 0., ((double)w->s->lo.c[axis] + (double)w->s->hi.c[axis]) / 2.};
+        for (int k = 0; k < 3; k++) {
+            const double fits = fit(&l, axis, at[k], near, &tried);
+            if (fits > best[axis].fits) { best[axis] = (Glass){axis, at[k], fits, 0.}; copy(to[axis].p, tried.p, n * sizeof *tried.p); }
+        }
+    }
+    Odds odd = {0};
+    for (int g = 0; g < 2; g++) {
+        const Glass *x = &best[g];
+        // Of what does not fit no more than a few pieces: a model whose order is another says nothing.
+        size_t out = 0, pairs = 0;
+        for (size_t i = 0; i < n; i++) { out += AT(to[g], i) == PROBE_NONE; pairs += to[g].p[i] != PROBE_NONE && to[g].p[i] != i; }
+        if (x->fits < .5 || out > 4 + n / 10 || !out) continue;
+        for (size_t i = 0; i < n; i++) for (size_t k = i + 1; k < n && AT(to[g], i) == PROBE_NONE; k++) {
+            const Bulk *a = &l.p[i], *b = &l.p[k];
+            if (AT(to[g], k) != PROBE_NONE) continue;
+            const double size = like(a, b);
+            if (!(size > .5 && size < 2.)) continue;
+            const D3 want = across(a->mid, x->axis, x->at), by = dsub(b->mid, want);
+            double turned[6];
+            mirrored(a, x->axis, turned);
+            const double far = dlen(by), off = apart(b->by, turned, size * size) / (spread(turned) * size * size);
+            // They stand on either side, and about where the other's image is: so near that nobody put them so, or so far off that they are no pair.
+            if ((a->mid.c[x->axis] - x->at) * (b->mid.c[x->axis] - x->at) >= 0. || far > .6 * most(a->big, b->big) || far > .12 * big) continue;
+            const bool larger = fabs(size - 1.) > .03, askew = off > .06 && !larger;
+            if (!larger && !askew && far < .006 * big) continue;
+            // Seen at all: small screws of two makes are nobody's fault.
+            if (most(a->big, b->big) < .03 * big) continue;
+            PUSH(&own, odd, ((Odd){(uint32_t)i, (uint32_t)k, x->axis, far, askew ? off : 0., larger ? size : 1., by}));
+        }
+        (void)pairs;
+    }
+    // One that is off in both mirrors is the one that is wrong.
+    for (size_t i = 0; i < odd.n && i < 3; i++) {
+        const Odd *o = &odd.p[i];
+        bool before = false;
+        for (size_t k = 0; k < i; k++) before = before || odd.p[k].a == o->a || odd.p[k].b == o->b || odd.p[k].a == o->b || odd.p[k].b == o->a;
+        if (before) continue;
+        uint32_t bad = o->b, good = o->a;
+        for (size_t k = 0; k < odd.n; k++) if (k != i && (odd.p[k].a == o->a || odd.p[k].b == o->a)) { bad = o->a; good = o->b; }
+        const Bulk *x = &AT(l, bad), *y = &AT(l, good);
+        const double size = bad == o->a ? 1. / o->size : o->size;
+        const D3 by = bad == o->a ? across(dmul(o->by, -1.), o->axis, 0.) : o->by;
+        const char *how = o->size != 1. ? F("is %.3g times as large", size) : o->turned > 0. ? "is turned another way" : NULL;
+        if (o->far > .006 * big) {
+            const char *way = "";
+            static const char *const WAY[3][2] = {{"to its left (-X)", "to its right (+X)"}, {"forward (-Y)", "back (+Y)"}, {"lower", "higher"}};
+            int k = 0;
+            for (int q = 1; q < 3; q++) if (fabs(by.c[q]) > fabs(by.c[k])) k = q;
+            way = WAY[k][by.c[k] > 0.];
+            how = how ? F("%s and sits %s %s", how, probe_mm(m, fabs(by.c[k])), way) : F("sits %s %s", probe_mm(m, fabs(by.c[k])), way);
+        }
+        check_told(w, "odd_one", F("of a pair that mirror each other across %s, the one, %s, %s; the other: %s", o->axis ? "Y" : "X", place_of(w, x), how, place_of(w, y)), "place it as the other's mirror image, unless it is meant", spot(w, x, o->far, NULL), "m off");
+        marked(w, &AT(*w->out, w->out->n - 1).marks, bad);
+    }
+    // Four at the corners, and one of them gone.
+    if (!odd.n && best[0].fits > .5 && best[1].fits > .5) for (size_t i = 0; i < n; i++) {
+        const uint32_t a = AT(to[0], i), b = AT(to[1], i);
+        if (a == PROBE_NONE || b == PROBE_NONE || a == i || b == i || l.p[i].big < .03 * big) continue;
+        if (AT(to[1], a) != PROBE_NONE || AT(to[0], b) != PROBE_NONE) continue;
+        Bulk none = l.p[i];
+        none.mid = across(across(none.mid, 0, best[0].at), 1, best[1].at);
+        check_told(w, "odd_one", F("three alike stand at three corners, such as %s, and there is none at the fourth, %s", place_of(w, &l.p[i]), probe_at(m, v3((float)none.mid.c[0], (float)none.mid.c[1], (float)none.mid.c[2]))), "put the fourth there, unless it is meant to be gone", spot(w, &none, 0., NULL), "m off");
+        break;
+    }
+    mem_close(&own);
+}
