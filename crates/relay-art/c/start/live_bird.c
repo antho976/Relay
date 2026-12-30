@@ -53,10 +53,29 @@ void start_bird_head(StartWork *w) {
     start_spot(w, "neck", d3(0., .10 * hl, 0.), DOWN_, FRONT_, r * 1.35, false);
     w->size = high + .5 * hh;
 }
+/// Thigh, shank and toes, `by` added to their places.
+static void leg(StartWork *w, const BirdPlan *p, D3 by, double join, double wide_, bool both) {
+    #define L(v) dadd(by, dmul(wide(v), s))
+    const BirdKind *k = &p->k; const double s = (double)p->size, wd = (double)k->wide * s * wide_, deep = (double)k->deep * s * wide_; const D3 hip = L(p->leg[0]), knee = L(p->leg[1]), ankle = L(p->leg[2]), foot = L(p->leg[3]); const double thick = (double)k->leg.thick * s * wide_, q = k->leg.boot < 0.f ? .80 : 1., boot = most((double)k->leg.boot, 0.), low = thick * (1.30 + .7 * boot), calf = thick * 1.6 + .10 * wd * q;
+    const D3 a = between(hip, knee, .55), b = between(knee, ankle, .42), c = between(knee, ankle, .80);
+    start_tube(w, ROWS({lerpd(by.c[0], hip.c[0], .92), hip.c[1], hip.c[2], .32 * wd, .46 * deep * q}, {a.c[0], a.c[1], a.c[2], .33 * wd, .42 * deep * q}, {knee.c[0], knee.c[1], knee.c[2], .26 * wd * q, .33 * deep * q}, {b.c[0], b.c[1], b.c[2], calf, calf * 1.12}, {c.c[0], c.c[1], c.c[2], low, low * 1.1}, {ankle.c[0], ankle.c[1], ankle.c[2], thick * 1.08, thick * 1.16}), FRONT_, 0., false, join, both);
+    const D3 sole = d3(foot.c[0], foot.c[1], least(ankle.c[2] * .5, foot.c[2] + thick * 4.));
+    start_limb(w, ROWS({ankle.c[0], ankle.c[1], ankle.c[2], thick * 1.10, thick * 1.18}, {lerpd(ankle.c[0], sole.c[0], .5), lerpd(ankle.c[1], sole.c[1], .5), lerpd(ankle.c[2], sole.c[2], .5), thick * .90, thick * .96}, {sole.c[0], sole.c[1], sole.c[2], thick * .98, thick * 1.02}), FRONT_, thick * .3, both);
+    start_talons_at(w, sole, most(thick * .92, (double)k->toe.thick * s * 1.05), .5, (double)k->toe.long_ * s, k->toe.is == TOES_WEB, both ? "foot" : "toe", both);
+    #undef L
+}
+void start_bird_leg(StartWork *w) {
+    const double thick = start_set(w, "thick"); const BirdPlan p = plan_of(w, "eagle", 1., within(start_set(w, "long"), .5, 1.7), 1., 1.); const double s = (double)p.size; const D3 by = dmul(d3((double)p.leg[0].c[0], (double)p.leg[0].c[1], 0.), -s), hip = dadd(by, dmul(wide(p.leg[0]), s)), knee = dadd(by, dmul(wide(p.leg[1]), s)), ankle = dadd(by, dmul(wide(p.leg[2]), s));
+    leg(w, &p, by, 0., thick, false);
+    start_spot(w, "hip", hip, UP_, FRONT_, .36 * (double)p.k.deep * s * thick, false);
+    start_spot(w, "knee", dadd(knee, d3(0., -.30 * (double)p.k.deep * s * thick, 0.)), FRONT_, DOWN_, .10 * s * thick, false);
+    start_spot(w, "ankle", dadd(ankle, d3(0., (double)p.k.leg.thick * s * thick, 0.)), BACK_, DOWN_, (double)p.k.leg.thick * s * thick, false);
+    w->size = hip.c[2];
+}
 static void bird(StartWork *w) {
     static const double TRUNK[9][4] = {{-.05, .15, .17, .20}, {.05, .40, .44, .46}, {.20, .72, .80, .80}, {.38, .93, 1.00, .97}, {.56, 1.00, 1.10, 1.00}, {.72, .98, 1.09, .96}, {.86, .82, .88, .80}, {.95, .54, .56, .52}, {1.01, .24, .26, .24}};
     const double size = start_set(w, "head"), wings = start_set(w, "wings"); const bool whole = size >= .15;
-    const BirdPlan p = plan_of(w, BIRDS[w->ask->form], start_set(w, "neck"), start_set(w, "legs"), whole ? size : 1., 1.); const BirdKind *k = &p.k; const double s = (double)p.size, deep = (double)k->deep * s, wd = (double)k->wide * s;
+    const BirdPlan p = plan_of(w, BIRDS[w->ask->form], start_set(w, "neck"), start_set(w, "legs"), whole ? most(size, .6) : 1., 1.); const BirdKind *k = &p.k; const double s = (double)p.size, deep = (double)k->deep * s, wd = (double)k->wide * s;
     #define P(v) dmul(wide(v), s)
     const D3 over = wide(p.over), axis = wide(p.axis);
     StartRow rows[16]; size_t n = 0;
@@ -69,13 +88,7 @@ static void bird(StartWork *w) {
     const D3 end = P(p.neck[p.necks]), before = P(bird_neck(&p, .9f)), on = dmul(dsub(end, before), 1. / most(dlen(dsub(end, before)), 1e-9));
     if (whole) row(&nk[m++], between(end, P(p.skull), .7), top * .72, top * .72);
     start_tube(w, (const StartRow *)nk, m, d3(0., .2, 1.), 0., false, .20 * deep, false);
-    // Thighs, shanks, toes.
-    const D3 hip = P(p.leg[0]), knee = P(p.leg[1]), ankle = P(p.leg[2]), foot = P(p.leg[3]); const double thick = (double)k->leg.thick * s, q = k->leg.boot < 0.f ? .80 : 1., boot = most((double)k->leg.boot, 0.), low = thick * (1.30 + .7 * boot), calf = thick * 1.6 + .10 * wd * q;
-    const D3 a = between(hip, knee, .55), b = between(knee, ankle, .42), c = between(knee, ankle, .80);
-    start_tube(w, ROWS({hip.c[0] * .92, hip.c[1], hip.c[2], .32 * wd, .46 * deep * q}, {a.c[0], a.c[1], a.c[2], .33 * wd, .42 * deep * q}, {knee.c[0], knee.c[1], knee.c[2], .26 * wd * q, .33 * deep * q}, {b.c[0], b.c[1], b.c[2], calf, calf * 1.12}, {c.c[0], c.c[1], c.c[2], low, low * 1.1}, {ankle.c[0], ankle.c[1], ankle.c[2], thick * 1.08, thick * 1.16}), FRONT_, 0., false, .22 * deep, true);
-    const D3 sole = d3(foot.c[0], foot.c[1], least(ankle.c[2] * .5, foot.c[2] + thick * 4.));
-    start_limb(w, ROWS({ankle.c[0], ankle.c[1], ankle.c[2], thick * 1.10, thick * 1.18}, {lerpd(ankle.c[0], sole.c[0], .5), lerpd(ankle.c[1], sole.c[1], .5), lerpd(ankle.c[2], sole.c[2], .5), thick * .90, thick * .96}, {sole.c[0], sole.c[1], sole.c[2], thick * .98, thick * 1.02}), FRONT_, thick * .3, true);
-    start_talons_at(w, sole, most(thick * .92, (double)k->toe.thick * s * 1.05), .5, (double)k->toe.long_ * s, k->toe.is == TOES_WEB, "foot", true);
+    leg(w, &p, NO_, .22 * deep, 1., true);
     // The tail: a wedge out of the rump, as its feathers lie together.
     const D3 root = P(p.tail), way = wide(p.tail_way), ts = dadd(root, dmul(way, (double)k->tail.long_ * s)); const double tl = (double)k->tail.long_ * s, tw = (double)k->tail.wide * s;
     if (whole) {
@@ -85,11 +98,11 @@ static void bird(StartWork *w) {
         start_spot(w, "tail tip", dadd(ts, dmul(way, tl * .07)), way, DOWN_, .02 * s, false);
     }
     const D3 shoulder = P(p.shoulder);
-    if (wings > 0. && k->wing.upper > 0.f) {
+    if (wings > .1 && k->wing.upper > 0.f) {
         // A wing shut: from the shoulder along the flank to over the tail's root, thin behind.
-        const double l = (.62 + .45 * least((double)k->wing.prim, 1.3)) * s * lerpd(.4, 1., least(wings, 1.)) * most(wings, 1.); const D3 back = dmul(axis, -1.), start = dadd(P(bird_trunk(&p, .86f, .10f * k->deep)), d3(wd * .74, 0., 0.));
+        const double l = (.62 + .45 * least((double)k->wing.prim, 1.3)) * s * lerpd(.72, 1., least(wings, 1.)) * most(wings, 1.); const D3 back = dmul(axis, -1.), start = dadd(P(bird_trunk(&p, .86f, .10f * k->deep)), d3(wd * .74, 0., 0.));
         #define W(t, x, z) dadd(dadd(start, dmul(back, l * (t))), dadd(d3(wd * (x), 0., 0.), dmul(over, deep * (z))))
-        const D3 r[5] = {W(0., .02, 0.), W(.18, .16, .02), W(.45, .14, .10), W(.75, -.18, .22), W(1., -.52, .30)};
+        const D3 r[5] = {W(.03, -.12, .02), W(.18, .16, .02), W(.45, .14, .10), W(.75, -.18, .22), W(1., -.52, .30)};
         start_tube(w, ROWS({r[0].c[0], r[0].c[1], r[0].c[2], .10 * wd, .30 * deep}, {r[1].c[0], r[1].c[1], r[1].c[2], .15 * wd, .52 * deep}, {r[2].c[0], r[2].c[1], r[2].c[2], .13 * wd, .48 * deep}, {r[3].c[0], r[3].c[1], r[3].c[2], .09 * wd, .26 * deep}, {r[4].c[0], r[4].c[1], r[4].c[2], .05 * wd, .08 * deep}), over, 0., false, .035 * s, true);
         start_spot(w, "wing tip", r[4], back, FRONT_, .05 * wd, true);
         #undef W

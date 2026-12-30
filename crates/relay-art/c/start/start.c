@@ -38,6 +38,7 @@ double start_set(const StartWork *w, const char *slider) {
 }
 bool start_is(const StartWork *w, const char *form) { return !strcmp(w->form, form); }
 
+enum { DOME = 5 };                                          // rings of a round end
 double start_fine(double size, double narrow) { return within(narrow * 0.42, size / 420., size / 130.); }
 static StartWork work_of(Mem *m, const StartAsk *a) {
     const char *form = a->kind->forms[0] ? a->kind->forms[a->form] : "";
@@ -57,6 +58,19 @@ static double extent(const RClaySteps *s) {
     const D3 d = dsub(hi, lo);
     return most(d.c[0], most(d.c[1], d.c[2]));
 }
+/// What is thinner than the points of the skin stand apart would come out in holes and crumbs: made as thick as it has to be.
+static void sturdy(RClayStep *o, double fine) {
+    if (o->how == 1) return;
+    if (o->is == CLAY_IS_FLAP) o->thick = most(o->thick, 4.2 * fine);
+    if (o->is == CLAY_IS_LIMB) for (size_t i = 0; i < o->by.n; i++) for (int k = 0; k < 2; k++) o->by.p[i].c[k] = most(o->by.p[i].c[k], 1.7 * fine);
+    if (o->is == CLAY_IS_BALL) for (int k = 0; k < 3; k++) o->by.p[0].c[k] = most(o->by.p[0].c[k], 1.5 * fine);
+    for (size_t i = 0; i < o->of.n; i++) if (o->of.p[i].is == SHAPE_LOFT) for (size_t j = DOME; j + DOME < o->of.p[i].loft.loops.n; j++) {
+        D3s *l = &o->of.p[i].loft.loops.p[j]; D3 mid = {0}; double r = 1e9;
+        for (size_t k = 0; k < l->n; k++) mid = dadd(mid, dmul(l->p[k], 1. / (double)l->n));
+        for (size_t k = 0; k < l->n; k++) r = least(r, dlen(dsub(l->p[k], mid)));
+        for (size_t k = 0; k < l->n && r > 0. && r < 1.3 * fine; k++) l->p[k] = dadd(mid, dmul(dsub(l->p[k], mid), 1.3 * fine / r));
+    }
+}
 static RClayStep lain(Mem *m, const RClayStep *s, const Xf *x, double by, int deep);
 bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
     *w = work_of(m, a);
@@ -69,8 +83,7 @@ bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
     for (size_t i = 0; i < w->spots.n; i++) { w->spots.p[i].at = dmul(w->spots.p[i].at, by); w->spots.p[i].r *= by; }
     w->narrow *= by; w->size *= by;
     const double fine = start_fine(extent(&w->steps), w->narrow);
-    // A flap thinner than the points of the skin stand apart would come out in holes.
-    for (size_t i = 0; i < w->steps.n; i++) if (w->steps.p[i].is == CLAY_IS_FLAP) w->steps.p[i].thick = most(w->steps.p[i].thick, 4.2 * fine);
+    for (size_t i = 0; i < w->steps.n; i++) sturdy(&w->steps.p[i], fine);
     size_t cap = 0;
     ROp *op = mem_grow(m, NULL, &cap, 1, sizeof *op);
     RSolid *solid = mem_grow(m, NULL, (cap = 0, &cap), 1, sizeof *solid);
@@ -135,7 +148,7 @@ static RClayStep barred(StartWork *w, const StartRow *rows, size_t n, size_t ste
     three_ways(w, &o, d3(1., 0., 0.), d3(0., 1., 0.), up);
     return o;
 }
-enum { DOME = 5 };
+static double lerp1(double a, double b, double t) { return a + (b - a) * t; }
 /// The rings of a tube through its rows, a dome at both ends. `level`: 0 each lies across the way there, 1 all of them across the straight way from the first
 /// row to the last. False: two of them cross, and its skin would run through itself.
 static bool rings(Mem *m, const StartRow *q, size_t many, D3 up, double square, double level, int round, RShapeLoft *out) {
@@ -152,10 +165,10 @@ static bool rings(Mem *m, const StartRow *q, size_t many, D3 up, double square, 
         y = long1(y);
         if (had && ddot(y, was) < 0.) y = dmul(y, -1.);
         const D3 x = dcross(y, t);
-        // How far out on the dome: it is as deep as two thirds of the thinner way, and goes on as wide or narrow as the bar got.
+        // The dome goes on as a ball would that gets narrower as fast as the bar does there; off a bar that does not, a flat one.
         const double *before = q[on ? on - 1 : 1], *after = q[on ? on : 0], gone = most(dlen(dsub(d3(before[0], before[1], before[2]), d3(after[0], after[1], after[2]))), 1e-9);
-        const double s = i < DOME ? (double)(DOME - i) / ((double)DOME + .35) : i >= DOME + many ? (double)(i - DOME - many + 1) / ((double)DOME + .35) : 0., deep = least(o[3], o[4]) * .66, u = sin(s * quarter), far = deep * u * (i < DOME ? -1. : 1.);
-        const double lean = within((after[3] - before[3]) / gone, -1.5, .5) * deep * u * (1. - u), k = cos(s * quarter) + lean / o[3];
+        const double s = i < DOME ? (double)(DOME - i) / ((double)DOME + .35) : i >= DOME + many ? (double)(i - DOME - many + 1) / ((double)DOME + .35) : 0.;
+        const double first = atan(within((before[3] - after[3]) / gone, 0., 4.)), a = first + (quarter - first) * s, k = cos(a) / cos(first), far = least(o[3], o[4]) * (sin(a) - sin(first)) / cos(first) * lerp1(.66, 1., least(first / .7, 1.)) * (i < DOME ? -1. : 1.);
         D3s ring = {0};
         for (int j = 0; j < round; j++) {
             const double g = 6.283185307179586 * j / (double)round, c = cos(g), d = sin(g), l = pow(pow(fabs(c), p) + pow(fabs(d), p), -1. / p);
@@ -287,6 +300,14 @@ void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, doubl
         if (p == root) continue;
         start_spot(w, named && named[0] ? sided(w->m, sided(w->m, named, " "), p->name) : p->name, start_at(&lies, p->at), start_turned(&lies, p->out), start_turned(&lies, p->front), p->r * by, both);
     }
+}
+double start_smooth(const double (*rows)[2], size_t n, double x) {
+    size_t i = 0;
+    while (i + 2 < n && x > rows[i + 1][0]) i++;
+    // Through each point as steep as the way from the one before it to the one after.
+    const double w = rows[i + 1][0] - rows[i][0], t = within((x - rows[i][0]) / w, 0., 1.), a = rows[i][1], b = rows[i + 1][1], end = (b - a) / w;
+    const double from = i ? (b - rows[i - 1][1]) / (rows[i + 1][0] - rows[i - 1][0]) : end, to = i + 2 < n ? (rows[i + 2][1] - a) / (rows[i + 2][0] - rows[i][0]) : end;
+    return a + t * (from * w + t * (3. * (b - a) - (2. * from + to) * w + t * (2. * (a - b) + (from + to) * w)));
 }
 double start_by(const double (*rows)[2], size_t n, double x) {
     size_t i = 0;

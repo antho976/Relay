@@ -76,7 +76,7 @@ static void eye(StartWork *w) {
     for (int k = 0; k < 2; k++) {
         const double y = k ? -lerpd(.16, .56, open) : lerpd(-.10, .62, open); StartRow rows[7];
         for (int i = 0; i < 7; i++) {
-            const double x = lerpd(-1.50, 1.50, (double)i / 6.) * long_, on = 1. - x * x / (2.25 * long_ * long_), h = y * on + up * x * .5, z = sqrt(most(1.02 * 1.02 - h * h - fmin(x * x, 1.2), .0)) + .10;
+            const double x = lerpd(-1.50, 1.50, (double)i / 6.) * long_, on = 1. - x * x / (2.25 * long_ * long_), h = y * on + up * x * .5, z = sqrt(most(1.02 * 1.02 - h * h - least(x * x, 1.2), 0.)) + .10;
             const double q[5] = {x * r, h * r, within(z, .26, 1.2) * r, r * (.10 + .05 * on), r * (.12 + (k ? .06 : .20) * on)};
             for (int c = 0; c < 5; c++) rows[i][c] = q[c];
         }
@@ -136,8 +136,8 @@ static void tail(StartWork *w) {
     const D3 end = f == 0 ? tapered(w, BY(THIN), r, 1., l, turn, c.late, 0., 0.) : f == 1 ? tapered(w, BY(BRUSH), r, 1., l, turn, c.late, 0., 0.) : f == 2 ? tapered(w, BY(THICK), r, 1.05, l, turn, c.late, 0., 0.) : tapered(w, BY(ARM), r, .92, l, turn, c.late, 0., 0.);
     start_spot(w, "root", NO_, DOWN_, FRONT_, r, false);
     start_spot(w, "tip", end, along_at(1., l, turn, c.late, 0.).way, FRONT_, r * .3, false);
-    const Along mid = along_at(.5, l, turn, c.late, 0.);
-    start_spot(w, "middle", dadd(mid.at, dmul(d3(0., mid.way.c[2], -mid.way.c[1]), r * .55)), d3(0., mid.way.c[2], -mid.way.c[1]), mid.way, r * .5, false);
+    const Along mid = along_at(.5, l, turn, c.late, 0.); const double half = r * (f == 0 ? start_by(BY(THIN), .5) : f == 1 ? start_by(BY(BRUSH), .5) : f == 2 ? start_by(BY(THICK), .5) : start_by(BY(ARM), .5) * .92);
+    start_spot(w, "middle", dadd(mid.at, dmul(d3(0., mid.way.c[2], -mid.way.c[1]), half)), d3(0., mid.way.c[2], -mid.way.c[1]), mid.way, r * .5, false);
     w->size = l;
 }
 const StartKind start_TAIL = {.name = "tail", .also = {"tentacle", "trunk of an elephant"}, .forms = {"thin|cat|cow", "brush|fox|wolf", "thick|lizard|dragon", "tentacle"}, .root = "root", .size = {.34, .38, .95, .80}, .make = tail,
@@ -181,7 +181,7 @@ static void muzzle(StartWork *w) {
     start_tube(w, (const StartRow *)rows, n, BACK_, .22, true, 0., false);
     const float *e = s->nose, *hole = s->nostril;
     if (e[2] > .01f) start_ball(w, d3(0., (double)e[1] * l, Z(e[0])), d3((double)e[2] * l * nose * t, (double)e[3] * l * nose, (double)e[3] * .95 * l * nose), NO_, .02 * l, false);
-    if (hole[3] > .004f) { start_ball(w, d3((double)hole[2] * l * nose * t, (double)hole[1] * l, Z(hole[0]) + .02 * l * nose), d3((double)hole[3] * l * nose, (double)hole[3] * l * nose, (double)hole[3] * 1.6 * l * nose), NO_, .008 * l, true); start_cuts(w, true); }
+    if (hole[3] > .004f) { start_ball(w, d3((double)hole[2] * l * nose * t, (double)hole[1] * l, Z(hole[0]) + .02 * l * nose), d3((double)hole[3] * l * share_of(nose, .4), (double)hole[3] * l * share_of(nose, .4), (double)hole[3] * 1.6 * l * share_of(nose, .4)), NO_, .008 * l, true); start_cuts(w, true); }
     D3 lips[8]; size_t many = 0;
     for (size_t i = 0; i < s->lips.n && many < 8; i++) {
         const float *p = s->lips.p[i].c; double half = 0.;
@@ -192,7 +192,7 @@ static void muzzle(StartWork *w) {
     const double *a = rows[n - 1], *b = rows[0], *c = rows[n - 2];
     start_spot(w, "brow", d3(0., b[1], 0.), DOWN_, FRONT_, sqrt(b[3] * b[4]), false);
     start_spot(w, "nose", d3(0., (double)e[1] * l, Z(e[0]) + (double)e[3] * l * nose), UP_, FRONT_, .06 * l, false);
-    start_spot(w, "mouth", d3(0., a[1] - a[4] * .4, a[2] + a[4] * .4), UP_, FRONT_, .07 * l, false);
+    start_spot(w, "mouth", d3(0., a[1] - a[4] * .35, a[2] + least(a[3], a[4]) * .5), UP_, FRONT_, .07 * l, false);
     start_spot(w, "chin", d3(0., c[1] - c[4], c[2]), FRONT_, UP_, .06 * l, false);
     w->size = Z(1.f);
     #undef Z

@@ -22,11 +22,13 @@
 // run: all ../tests/c_recipe/form_seen.txt
 // run: all ../tests/c_recipe/far.txt
 // run: all ../tests/c_recipe/goods.txt
+// run: all ../tests/c_recipe/start.txt
 // run: all ../tests/c_recipe/stages_written.txt
 // run: asked
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
+// run: refused ../tests/c_recipe/start_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
@@ -45,6 +47,7 @@
 // run: spoil ../tests/c_recipe/form_seen.txt 300
 // run: spoil ../tests/c_recipe/far.txt 600
 // run: spoil ../tests/c_recipe/goods.txt 300
+// run: spoil ../tests/c_recipe/start.txt 300
 // run: spoil ../tests/c_recipe/stages_written.txt 1500
 // run: spoil ../tests/c_recipe/written.txt 500
 // run: spoil ../tests/c_recipe/forged.txt 3000

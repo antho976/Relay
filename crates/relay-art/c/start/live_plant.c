@@ -11,13 +11,16 @@ static void tree(StartWork *w) {
     const double s = start_long(w->ask->kind, w->ask->form), thick = start_set(w, "thick"), spread = start_set(w, "spread"), bend = start_set(w, "bend"); const size_t many = (size_t)floor(start_set(w, "branches") + .5); const bool tall = start_is(w, "tall"), palm = start_is(w, "palm"), twisted = start_is(w, "twisted");
     const double r = (tall ? .030 : palm ? .026 : twisted ? .062 : .046) * s * thick, top = (tall ? .93 : palm ? .86 : twisted ? .56 : .62) * s, lean = (twisted ? .10 : .02) * s + bend * .22 * s; StartRow rows[13];
     #define UPON(t) d3(sin((t) * (twisted ? 5.2 : 3.)) * lean * (.35 + (t)), cos((t) * (twisted ? 4.1 : 2.) + .4) * lean * .55 * (t), (t) * top)
-    static const double FOOT[6][2] = {{0., 1.55}, {.05, 1.18}, {.14, 1.}, {.55, .82}, {.85, .62}, {1., .45}};
+    static const double FOOT[6][2] = {{0., 1.34}, {.05, 1.14}, {.14, 1.}, {.55, .82}, {.85, .62}, {1., .45}};
     for (int i = 0; i < 13; i++) { const double t = pow((double)i / 12., 1.4); const D3 p = UPON(t); const double k = start_by(FOOT, 6, t) * r, q[5] = {p.c[0], p.c[1], p.c[2] + (i ? 0. : .4 * r), k, k}; for (int c = 0; c < 5; c++) rows[i][c] = q[c]; }
     start_tube(w, (const StartRow *)rows, 13, FRONT_, 0., false, 0., false);
     for (size_t i = 0; i < 5; i++) {
         const double a = turned(i * 2 + 1); const D3 o = out_of(a, 0.);
-        start_limb(w, ROWS({o.c[0] * r * .6, o.c[1] * r * .6, r * 1.6, r * .42, r * .46}, {o.c[0] * r * 1.45, o.c[1] * r * 1.45, r * .55, r * .34, r * .36}, {o.c[0] * r * 2.7, o.c[1] * r * 2.7, r * .10, r * .15, r * .15}), UP_, r * .6, false);
+        start_limb(w, ROWS({o.c[0] * r * .55, o.c[1] * r * .55, r * 2.2, r * .40, r * .46}, {o.c[0] * r * 1.25, o.c[1] * r * 1.25, r * .75, r * .36, r * .42}, {o.c[0] * r * 2.1, o.c[1] * r * 2.1, r * .22, r * .26, r * .26}, {o.c[0] * r * 3.1, o.c[1] * r * 3.1, r * .04, r * .13, r * .13}), UP_, r * .8, false);
     }
+    // Flat on the ground.
+    start_ball(w, d3(0., 0., -4. * r), d3(9. * r, 9. * r, 4. * r), NO_, .04 * r, false);
+    start_cuts(w, false);
     for (size_t i = 0; i < many; i++) {
         const double on = many > 1 ? (double)i / (double)(many - 1) : 1., a = turned(i);
         if (palm) {
@@ -34,10 +37,10 @@ static void tree(StartWork *w) {
             if (i < 9) start_spot(w, TIPS[i], d3(q[6][0], q[6][1], q[6][2]), d3(o.c[0], o.c[1], -1.), DOWN_, r * .12, false);
             continue;
         }
-        const double t = lerpd(tall ? .34 : .62, .96, on), k = start_by(FOOT, 6, t) * r, l = (tall ? lerpd(.30, .12, on) : lerpd(.44, .32, on)) * s, up = deg(lerpd(lerpd(62., 74., on), lerpd(12., 34., on), spread)); const D3 p = UPON(t), o = out_of(a, up), mid = dadd(p, dmul(out_of(a + .16, up - .10), l * .52)), end = dadd(mid, dmul(out_of(a - .12, up + .30), l * .50)); const double br = k * (tall ? .48 : .66);
+        const double t = lerpd(tall ? .34 : .62, .96, on), k = start_by(FOOT, 6, t) * r, l = (tall ? lerpd(.30, .12, on) : lerpd(.44, .32, on)) * s, up = deg(lerpd(lerpd(62., 74., on), lerpd(12., 34., on), spread)); const D3 p = UPON(t), mid = dadd(p, dmul(out_of(a + .16, up - .10), l * .52)), end = dadd(mid, dmul(out_of(a - .12, up + .30), l * .50)); const double br = k * (tall ? .48 : .66);
         start_limb(w, ROWS({p.c[0], p.c[1], p.c[2], br, br}, {lerpd(p.c[0], mid.c[0], .5), lerpd(p.c[1], mid.c[1], .5), lerpd(p.c[2], mid.c[2], .5) - .012 * s, br * .80, br * .80}, {mid.c[0], mid.c[1], mid.c[2], br * .62, br * .62}, {lerpd(mid.c[0], end.c[0], .55), lerpd(mid.c[1], end.c[1], .55), lerpd(mid.c[2], end.c[2], .55), br * .42, br * .42}, {end.c[0], end.c[1], end.c[2], br * .20, br * .20}), UP_, br * .7, false);
         for (int f = 0; f < 2; f++) {
-            const D3 from = f ? mid : dadd(p, dmul(o, l * .34)), to = dadd(from, dmul(out_of(a + (f ? .95 : -.85), up * .7 + .25), l * (f ? .40 : .42)));
+            const D3 from = f ? mid : dadd(between(p, mid, .62), d3(0., 0., -.010 * s)), to = dadd(from, dmul(out_of(a + (f ? .95 : -.85), up * .7 + .25), l * (f ? .40 : .42)));
             start_limb(w, ROWS({from.c[0], from.c[1], from.c[2], br * .44, br * .44}, {lerpd(from.c[0], to.c[0], .5), lerpd(from.c[1], to.c[1], .5), lerpd(from.c[2], to.c[2], .5) + .010 * s, br * .32, br * .32}, {to.c[0], to.c[1], to.c[2], br * .16, br * .16}), UP_, br * .4, false);
         }
         if (i < 9) start_spot(w, TIPS[i], end, dsub(end, mid), FRONT_, br * .3, false);
@@ -129,16 +132,16 @@ static void mushroom(StartWork *w) {
         start_ball(w, d3(0., -.030, .030), d3(.090 * wd, .022, .080 * l), NO_, .010, false);
         start_cuts(w, false);
         start_ball(w, d3(0., .004, -.004), d3(.034 * wd, .018, .020), NO_, .014, false);
-        start_spot(w, "root", NO_, DOWN_, FRONT_, .024, false);
+        start_spot(w, "stalk", NO_, DOWN_, FRONT_, .024, false);
         start_spot(w, "top", d3(0., .019, .018), BACK_, UP_, .02, false);
         w->size = .070 * l;
         return;
     }
     #define UPON(t) d3(bend * .030 * (t) * (t), bend * .012 * sin((t) * 3.), (t) * high)
     StartRow rows[8]; static const double STEM[5][2] = {{0., 1.25}, {.12, 1.32}, {.35, 1.}, {.80, .88}, {1., .95}};
-    for (int i = 0; i < 8; i++) { const double t = (double)i / 7., k = start_by(STEM, 5, t) * st; const D3 p = UPON(t); const double q[5] = {p.c[0], p.c[1], p.c[2] + (i ? 0. : k * .3), k, k}; for (int c = 0; c < 5; c++) rows[i][c] = q[c]; }
+    for (int i = 0; i < 8; i++) { const double t = (double)i / 7., k = start_by(STEM, 5, t) * st; const D3 p = UPON(t); const double q[5] = {p.c[0], p.c[1], p.c[2] + (i == 0 ? k * .3 : i == 7 ? cap * .34 : 0.), k, k}; for (int c = 0; c < 5; c++) rows[i][c] = q[c]; }
     // The cap by its outline, turned: rings from its edge to its top, then what is hollow below it.
-    const D3 c = UPON(1.); StartRow over[9], under[5]; static const double ROUND[9][2] = {{0., .93}, {.10, 1.}, {.26, .985}, {.44, .92}, {.60, .82}, {.74, .69}, {.86, .52}, {.95, .32}, {1., .16}}, CONE_[9][2] = {{0., .97}, {.06, 1.}, {.20, .86}, {.36, .70}, {.52, .56}, {.68, .43}, {.82, .31}, {.93, .20}, {1., .12}};
+    const D3 c = UPON(1.); StartRow over[9], under[5]; static const double ROUND[9][2] = {{0., .93}, {.10, 1.}, {.26, .985}, {.40, .935}, {.54, .86}, {.66, .77}, {.76, .67}, {.84, .57}, {.90, .47}}, CONE_[9][2] = {{0., .97}, {.06, 1.}, {.20, .86}, {.36, .70}, {.52, .56}, {.68, .43}, {.82, .31}, {.93, .20}, {1., .12}};
     for (int i = 0; i < 9; i++) { const double *o = cone ? CONE_[i] : ROUND[i], q[5] = {c.c[0], c.c[1], c.c[2] - cap * .22 + o[0] * cap, o[1] * r, o[1] * r}; for (int k = 0; k < 5; k++) over[i][k] = q[k]; }
     for (int i = 0; i < 5; i++) { const double t = (double)i / 4., q[5] = {c.c[0], c.c[1], c.c[2] - cap * .60 + t * cap * .62, r * (.90 - .42 * t * t), r * (.90 - .42 * t * t)}; for (int k = 0; k < 5; k++) under[i][k] = q[k]; }
     start_tube(w, (const StartRow *)over, 9, FRONT_, 0., true, 0., false);

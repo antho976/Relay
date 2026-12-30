@@ -55,7 +55,7 @@ static void skull(const Beast *b, double jaw, double nose, double thick, const c
     start_limb(w, ROWS({brow[0].c[0], brow[0].c[1], brow[0].c[2], ball * .34, ball * .34}, {brow[1].c[0], brow[1].c[1], brow[1].c[2], ball * .40, ball * .40}, {brow[2].c[0], brow[2].c[1], brow[2].c[2], ball * .30, ball * .30}), FRONT_, ball * .7, true);
     const float *q = h->of.nose, *hole = h->of.nostril;
     if (q[2] > .01f) start_ball(w, P(0., q[0], q[1]), d3((double)q[2] * l * nose, (double)q[3] * .95 * l * nose, (double)q[3] * l * nose), NO_, .020 * l, false);
-    if (hole[3] > .004f) { start_ball(w, P(hole[2] * (float)nose, hole[0] + .03f * (float)nose, hole[1]), d3((double)hole[3] * l * nose, (double)hole[3] * 1.6 * l * nose, (double)hole[3] * l * nose), NO_, .008 * l, true); start_cuts(w, true); }
+    if (hole[3] > .004f) { start_ball(w, P(hole[2] * (float)nose, hole[0] + .03f * (float)nose, hole[1]), d3((double)hole[3] * l * share_of(nose, .4), (double)hole[3] * 1.6 * l * share_of(nose, .4), (double)hole[3] * l * share_of(nose, .4)), NO_, .008 * l, true); start_cuts(w, true); }
     D3 lips[8]; size_t many = 0;
     for (size_t i = 0; i < h->of.lips.n && many < 8; i++) { const float t = h->of.lips.p[i].c[0], u = h->of.lips.p[i].c[1]; const D3 at = P(0.f, t, u); lips[many] = at; lips[many++].c[0] = (double)beast_side(h, t, u) * l * thick; }
     if (many > 2) start_line(w, .020 * l, -.012 * l, lips, many, true);
@@ -125,31 +125,51 @@ void start_hoof_at(StartWork *w, D3 top, D3 tip, double wide_, bool cloven, cons
 }
 
 // ---- all of it
-static void leg(const Beast *b, const V3 *joints, Row5s rings, double thick, double join) {
+static void leg(const Beast *b, const V3 *joints, Row5s rings, double thick, double join, bool both) {
     StartRow rows[16]; size_t n = 0; StartWork *w = b->w;
     for (size_t i = 0; i < rings.n && n < 16; i++, n++) {
         const float *q = AT(rings, i).c; const V3 at = plan_along(joints, 5, q[0]); const double t = share_of(thick, q[0] < 1.f ? .8 : .6) * (i ? 1. : .72);
         row(&rows[n], dadd(there(b, at), d3((double)(q[1] - q[2]) / 2. * b->s, (double)(q[4] - q[3]) / 2. * b->s, 0.)), (double)(q[1] + q[2]) / 2. * b->s * t, (double)(q[3] + q[4]) / 2. * b->s * t);
     }
-    start_tube(w, (const StartRow *)rows, n, FRONT_, 0., false, join * b->s, true);
+    start_tube(w, (const StartRow *)rows, n, FRONT_, 0., false, join * b->s, both);
 }
-static void feet(const Beast *b, double thick) {
+/// `one`: the hind leg's alone.
+static void feet(const Beast *b, double thick, bool one) {
     const BeastPlan *p = &b->p; StartWork *w = b->w; const double wide_ = (double)p->foot.wide * b->s * share_of(thick, .5), toe = (double)p->foot.toe * b->s * share_of(thick, .5);
-    for (int k = 0; k < 2; k++) {
-        const V3 *joints = k ? p->hind : p->fore + 1; const char *spot = k ? "hind foot" : "front foot"; const D3 knuckle = there(b, joint(joints[3])), tip = there(b, joint(joints[4]));
-        if (p->foot.is == FOOT_PAW) start_paw_at(w, knuckle, tip, wide_ * (k ? .94 : 1.), toe, .25, p->foot.claw > .02f ? .8 + 12. * (double)p->foot.claw : 0., spot, true);
+    for (int k = one ? 1 : 0; k < 2; k++) {
+        const V3 *joints = k ? p->hind : p->fore + 1; const char *spot = one ? "toe" : k ? "hind foot" : "front foot"; const D3 knuckle = there(b, joint(joints[3])), tip = there(b, joint(joints[4]));
+        if (p->foot.is == FOOT_PAW) start_paw_at(w, knuckle, tip, wide_ * (k ? .94 : 1.), toe, .25, p->foot.claw > .02f ? .8 + 12. * (double)p->foot.claw : 0., spot, !one);
         else if (p->foot.is == FOOT_PAD) {
             const D3 a = there(b, plan_along(joints, 5, 2.9f)); const double r = (double)p->foot.wide * b->s * 1.05 * share_of(thick, .5);
-            start_tube(w, ROWS({a.c[0], a.c[1], a.c[2] + r * .3, r * .90, r * .90}, {a.c[0], lerpd(a.c[1], tip.c[1], .2), r * .62, r * 1.02, r * 1.06}, {a.c[0], lerpd(a.c[1], tip.c[1], .25), r * .30, r * 1.12, r * 1.18}), FRONT_, 0., true, r * .3, true);
-            start_spot(w, spot, d3(a.c[0], lerpd(a.c[1], tip.c[1], .25) - r * 1.1, r * .4), FRONT_, DOWN_, r * .5, true);
-        } else start_hoof_at(w, there(b, plan_along(joints, 5, 3.40f)), tip, wide_ * (p->foot.is == FOOT_CLOVEN ? 1. : .86), p->foot.is == FOOT_CLOVEN, spot, true);
+            start_tube(w, ROWS({a.c[0], a.c[1], a.c[2] + r * .3, r * .90, r * .90}, {a.c[0], lerpd(a.c[1], tip.c[1], .2), r * .62, r * 1.02, r * 1.06}, {a.c[0], lerpd(a.c[1], tip.c[1], .25), r * .30, r * 1.12, r * 1.18}), FRONT_, 0., true, r * .3, !one);
+            start_spot(w, spot, d3(a.c[0], lerpd(a.c[1], tip.c[1], .25) - r * 1.1, r * .4), FRONT_, DOWN_, r * .5, !one);
+        } else start_hoof_at(w, there(b, plan_along(joints, 5, 3.40f)), tip, wide_ * (p->foot.is == FOOT_CLOVEN ? 1. : .86), p->foot.is == FOOT_CLOVEN, spot, !one);
     }
     if (plan_flat(p) && p->foot.is == FOOT_PAW) {
         // It stands on its heels.
         const D3 h = there(b, joint(p->hind[2])), a = there(b, joint(p->hind[3])); const double s = b->s;
-        start_limb(w, ROWS({h.c[0], h.c[1] + .030 * s, .044 * s, wide_ * .46, .042 * s}, {h.c[0], h.c[1] - .02 * s, .042 * s, wide_ * .56, .042 * s}, {h.c[0], (h.c[1] + a.c[1]) / 2., .036 * s, wide_ * .66, .036 * s}, {a.c[0], a.c[1], .030 * s, wide_ * .80, .030 * s}), UP_, .055 * s, true);
-        start_limb(w, ROWS({h.c[0], h.c[1] - .010 * s, h.c[2] + .06 * s, wide_ * .56, wide_ * .62}, {h.c[0], h.c[1] + .004 * s, .05 * s, wide_ * .52, wide_ * .60}), FRONT_, .05 * s, true);
+        start_limb(w, ROWS({h.c[0], h.c[1] + .030 * s, .044 * s, wide_ * .46, .042 * s}, {h.c[0], h.c[1] - .02 * s, .042 * s, wide_ * .56, .042 * s}, {h.c[0], (h.c[1] + a.c[1]) / 2., .036 * s, wide_ * .66, .036 * s}, {a.c[0], a.c[1], .030 * s, wide_ * .80, .030 * s}), UP_, .055 * s, !one);
+        start_limb(w, ROWS({h.c[0], h.c[1] - .010 * s, h.c[2] + .06 * s, wide_ * .56, wide_ * .62}, {h.c[0], h.c[1] + .004 * s, .05 * s, wide_ * .52, wide_ * .60}), FRONT_, .05 * s, !one);
     }
+}
+/// The point of the hock and the sinew over it.
+static void hock_of(const Beast *b, double thick, bool both) {
+    const BeastPlan *p = &b->p; const D3 stifle = there(b, joint(p->hind[1])), hock = there(b, joint(p->hind[2])); const double shin = dlen(dsub(stifle, hock)), hr = (double)AT(p->hind_r, 5).c[1] * b->s * share_of(thick, .6);
+    if (!plan_flat(p)) start_limb(b->w, ROWS({hock.c[0], hock.c[1] + .115 * shin, hock.c[2] + .055 * shin, hr * .62, hr * .70}, {lerpd(stifle.c[0], hock.c[0], .5), lerpd(stifle.c[1], hock.c[1], .5) + .080 * shin, lerpd(stifle.c[2], hock.c[2], .5), hr * .60, hr * .72}), FRONT_, hr * 1.2, both);
+}
+void start_beast_leg(StartWork *w) {
+    const double thick = start_set(w, "thick"); Beast b = beast_as(w, &BEASTS[start_is(w, "hoofed") ? 3 : 0], start_set(w, "long"), 1., 1., 1.); const BeastPlan *p = &b.p;
+    // Its foot under its hip.
+    b.by = d3(-(double)p->hind[0].c[2] * b.s, (double)p->hind[0].c[0] * b.s, 0.);
+    for (int i = 1; i < 5; i++) b.p.hind[i].c[2] = p->hind[0].c[2] + (p->hind[i].c[2] - p->hind[0].c[2]) * .4f;
+    leg(&b, p->hind, p->hind_r, thick, 0., false);
+    hock_of(&b, thick, false);
+    feet(&b, thick, true);
+    const D3 hip = there(&b, joint(p->hind[0])), knee = there(&b, joint(p->hind[1])), hock = there(&b, joint(p->hind[2])); const double r = (double)AT(p->hind_r, 0).c[1] * b.s * share_of(thick, .8);
+    start_spot(w, "hip", hip, UP_, FRONT_, r * 1.3, false);
+    start_spot(w, "knee", dadd(knee, d3(0., -.07 * b.s, 0.)), FRONT_, DOWN_, r * .5, false);
+    start_spot(w, "ankle", dadd(hock, d3(0., .04 * b.s, 0.)), BACK_, DOWN_, r * .3, false);
+    w->size = hip.c[2];
 }
 static void beast(StartWork *w) {
     const double thick = start_set(w, "thick"), legs = start_set(w, "legs"), size = start_set(w, "head"), neck = start_set(w, "neck");
@@ -177,12 +197,12 @@ static void beast(StartWork *w) {
     // Shoulders and haunches, then its legs with the points of the elbow and the hock.
     const D3 blade = there(&b, joint(p->fore[0])), shoulder = there(&b, joint(p->fore[1])); const double r = (double)AT(p->fore_r, 0).c[3] * s * share_of(thick, .7);
     start_limb(w, ROWS({blade.c[0] * thick * .8, blade.c[1], blade.c[2] - .10 * s, r * .55, r * .9}, {shoulder.c[0] * share_of(thick, .8) * .84, shoulder.c[1] + .03 * s, shoulder.c[2], r * .66, r * 1.0}), FRONT_, .110 * s, true);
-    leg(&b, p->fore + 1, p->fore_r, thick, .085);
-    leg(&b, p->hind, p->hind_r, thick, .075);
-    const D3 stifle = there(&b, joint(p->hind[1])), hock = there(&b, joint(p->hind[2])), elbow = there(&b, joint(p->fore[2])); const double shin = dlen(dsub(stifle, hock)), hr = (double)AT(p->hind_r, 5).c[1] * s * share_of(thick, .6);
-    if (!plan_flat(p)) start_limb(w, ROWS({hock.c[0], hock.c[1] + .115 * shin, hock.c[2] + .055 * shin, hr * .62, hr * .70}, {lerpd(stifle.c[0], hock.c[0], .5), lerpd(stifle.c[1], hock.c[1], .5) + .080 * shin, lerpd(stifle.c[2], hock.c[2], .5), hr * .60, hr * .72}), FRONT_, hr * 1.2, true);
+    leg(&b, p->fore + 1, p->fore_r, thick, .085, true);
+    leg(&b, p->hind, p->hind_r, thick, .075, true);
+    hock_of(&b, thick, true);
+    const D3 elbow = there(&b, joint(p->fore[2]));
     start_ball(w, dadd(elbow, d3(0., .040 * s, .018 * s)), d3(.024 * s, .024 * s, .030 * s), NO_, .035 * s, true);
-    feet(&b, thick);
+    feet(&b, thick, false);
     if (whole) skull(&b, 1., 1., 1., b.of->ear);
     else start_spot(w, "neck", dadd(last, dmul(on_, nape[m - 1][4] * .6)), on_, DOWN_, sqrt(nape[m - 1][3] * nape[m - 1][4]), false);
     const D3 end = there(&b, aside(AT(p->tail, 0).c[0], AT(p->tail, 0).c[1], 0.f)), next = there(&b, aside(AT(p->tail, 1).c[0], AT(p->tail, 1).c[1], 0.f)); const double tr = (double)AT(p->tail, 0).c[2] * s;

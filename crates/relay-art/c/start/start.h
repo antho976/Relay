@@ -83,3 +83,4 @@ Xf start_way(D3 at, D3 out, D3 front, double by);               // the turn that
 D3 start_at(const Xf *x, D3 p);                                  // a place once it lies so
 D3 start_turned(const Xf *x, D3 way);                            // and a way, one long
 double start_by(const double (*rows)[2], size_t n, double x);   // read off a line through (x, y), x rising; level past its ends
+double start_smooth(const double (*rows)[2], size_t n, double x);     // the same, round through its points

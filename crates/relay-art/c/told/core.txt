@@ -3,7 +3,7 @@ What do you make? The topics for it, art_spec("<topic>"), with their tokens; eac
   Never written a recipe: start 800 (a person and a prop, whole)
   Like a photograph or a picture: photo 800 (before there is a model: the cameras, and places in metres, from points you name), review 1700 (the model
     laid over the photo, what is off in mm and where)
-  Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo); begin from an animal, person, head or skull: forms
+  Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo); begin from a half-made body, hand, wing or leaf and join any two: shapes; from a finished animal or person: forms
   Chipped, worn, cracked, seen close: sculpt 800
   A mesh there is already (your own program's, AI-made, scanned, bought): adopt 700 (mended, thinned, laid out, its fine form baked, painted, checked)
   A prop of parts: solids 700 (cuts, bevels, bends), modelling 1200 (rope, chain, sweeps, bolts, gears, text), forge 2200 (blades, hinges, rivets, welds), weapons 1300, guns 900, robots 900, vehicles 950 (cars, ships, planes, helicopters), rolling 700 (tanks, trains, rails, carts, bicycles), rooms 1000 (furniture too), goods 700 (food, bottles, tools, books, toys; shelves and crates filled; printed labels)

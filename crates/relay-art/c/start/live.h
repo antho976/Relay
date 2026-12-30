@@ -20,6 +20,7 @@ static inline StartAsk usual_of(const StartKind *k, const char *form) { StartAsk
 static inline void set_to(StartAsk *a, const char *slider, double x) { for (size_t i = 0; i < START_SLIDERS && a->kind->sliders[i].name; i++) if (!strcmp(a->kind->sliders[i].name, slider)) a->set[i] = within(x, a->kind->sliders[i].least, a->kind->sliders[i].most); }
 
 void start_beast_head(StartWork *w), start_bird_head(StartWork *w);     // live_beast.c, live_bird.c: forms of "head"
+void start_beast_leg(StartWork *w), start_bird_leg(StartWork *w);       // and of "leg"
 /// live_beast.c: toes before a knuckle down to where they end, and the wall of a hoof from its top; `spot` names the place at its front.
 void start_paw_at(StartWork *w, D3 knuckle, D3 tip, double wide_, double toe, double spread, double claw, const char *spot, bool both);
 void start_hoof_at(StartWork *w, D3 top, D3 tip, double wide_, bool cloven, const char *spot, bool both);

@@ -1,0 +1,25 @@
+Shapes to begin from: what lives, half made, in seconds, low in detail and right in its proportions. Any of them set on any other is one body with one
+skin. What is made (bottles, blades, wheels): topic made. Finished animals in a pose: topic forms.
+```
+b = start("beast", "horse", head=0).set(start("head", "eagle"), "neck").set(start("tail", "tentacle"), "tail")     # head=0: a bare neck and rump
+b = b.set(start("wing", "bat"), "wing", size=1.4, both=True)                   # now "left wing tip" is a place too
+b = b.ball(b.place("chest"), (.16, .12, .2), join=.1).swell([(.12, .03, [b.place("withers"), b.place("rump")])])   # clay from here on (topic clay)
+c = start("body", "sea cucumber", bend=.3).set(start("foot"), "front foot", both=True).set(start("flower", "daisy", long=.1), "front")
+```
+start(kind, form, size, its sliders, at, rot, m)   size: metres high for what stands (a beast at its withers), long for the rest; left out: life size.
+  It faces -Y, its left at +X, on z = 0 if it has feet; a part grows up z from its root. An unknown word is answered with those there are.
+  Of the whole ones a form is enough: start("owl"), start("child"), start("shark"). Sliders are 1 as usual; open, curl, spread, bend 0 to 1.
+  person man woman child: thick legs arms=0 hanging to 1 out, head
+  beast dog cat bear horse cow deer pig weasel lizard elephant: thick legs neck head
+  bird crow eagle duck swan heron owl chicken ostrich parrot: neck legs head wings=0 none
+  fish trout shark eel bream whale: long thick fins=0 none, bend | insect beetle ant spider mantis crab: thick legs head
+  snake viper cobra worm: long thick bend neck=1 reared | body egg long pear slug bell: long thick wide bend
+  Parts: head (all of a person's and a beast's; bird eagle duck owl): long jaw=1 nose=1 thick | torso | arm, leg person dog horse bird insect: thick long bend
+    hand relaxed flat holding fist: curl spread thick fingers=2 to 6 | foot person bird web, paw, hoof | ear eye horn claw tail muzzle beak fin wing
+  Plants: tree broad tall twisted palm: branches=5 spread thick bend | leaf oval long heart oak maple | flower daisy tulip bell rose: petals=9 open long | mushroom
+.set(part, at, to, up, size, both, join, turn, name, mark)   on clay, or on any solid: `at` a place by name or (x, y, z), then on the nearest skin.
+  It grows straight out there, or towards `to`, its front to `up`, as thick at its root as the place is wide unless size= says how long it is.
+  turn: degrees round itself; both: its mirror image too; join: how wide it melts in; name= what its places are called here ("horn tip", of a second "horn2 tip")
+.place(name, by) gives where a name is, .seat(name, by) how it lies too, for m=. "left thumb tip", "right eye"; of a pair both=True takes "eye". A wrong
+  name is answered with all it has.
+It is coarse while only big forms are put on it, and fine from the first .draw, .strokes or .tufts on.

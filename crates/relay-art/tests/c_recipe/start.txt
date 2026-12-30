@@ -1,0 +1,22 @@
+start("hand")
+start("person", "woman", size=1.6, thick=1.2, head=1.1, legs=.9, arms=1, at=(1, 0, 0), rot=(0, 0, 30))
+start("owl").place("left wing")
+start("child", head=0).place("neck", (0, 0, .1))
+start(kind="tail", form="tentacle", long=2, thick=.5, bend=2).seat("tip")
+start("Horse", head=0).set(start("head", "eagle"), "neck").set(start("tail", "thick"), "tail", name="stern").place("stern tip")
+start("body", "sea cucumber", long=2, wide=.6, bend=-.5).set(start("foot"), "front foot", both=True, turn=20, join=.02).place("left foot heel")
+start("body", "jellyfish").set(start("tail", "tentacle"), "edge 1").set(start("tail", "tentacle"), "edge 5").place("tail2 tip")
+start("heron", neck=1.2, legs=1.2, wings=0).set(start("head", "duck"), "left side" if False else "back", up="tail tip", size=.2)
+start("shark", fins=2, bend=1, long=.7).ball((0, 0, .1), .1, join=.05).draw([(.02, .01, [(0, 0, .5), (.1, 0, .5)])])
+start("spider", legs=2, head=0).set(start("head", "child"), "neck").strokes(.002, .001, .01, n=20)
+start("cobra", neck=1).set(solid.ball(.02), "crown", size=.05).move((0, 0, 1)).place("ball" if False else "mouth")
+solid.box((1, 1, 1)).set(start("horn", "ram", bend=.5), (.5, 0, .5), (2, 0, 2), both=True, mark="horn").cut(solid.box((.2, 3, .2)))
+solid.clay().ball((0, 0, 0), .3).set(start("eye", open=.4, wide=1.2), (.1, -.3, .1), size=.1, both=True).swell([(.1, .02, [(0, 0, .3)])])
+start("tree", "palm", branches=9, spread=1, bend=.4).set(start("mushroom", "shelf", wide=2, open=.2), "trunk")
+start("flower", "rose", petals=8, open=.9, long=.2).set(start("leaf", "maple", wide=1.5), (0, 0, .02), (.1, 0, .05), join=0)
+start("mushroom", open=1).weather("stone").bevel(.001)
+[start("beak", f).place("tip") for f in ["straight", "hooked", "flat", "long", "small"]]
+[start("fin", f, wide=.6).place("tip") for f in ["back", "side", "long", "tail"]]
+[start("leg", f, bend=.5).place("knee") for f in ["person", "dog", "horse", "bird", "insect"]]
+start("hand", fingers=3, spread=1).array(3, step=(.2, 0, 0))
+start("muzzle", "pig", jaw=1.4, nose=1.5).mirror("x")

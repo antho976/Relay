@@ -56,7 +56,7 @@ static const Trunk TRUNKS[3] = {
     {.455, {.106, .008, .842}, {0., .004, .894}, {.050, .000, .515}, {{.484, .004, .078, .062, .7}, {.530, .003, .088, .075, .8}, {.565, -.003, .088, .076, .9}, {.599, -.011, .085, .070, 1.1}, {.634, -.016, .082, .066, 1.2}, {.668, -.017, .081, .065, 1.2}, {.703, -.014, .083, .068, 1.}, {.738, -.009, .088, .072, .8}, {.772, -.006, .093, .076, .7}, {.807, -.003, .096, .075, .6}, {.841, .000, .092, .064, .5}, {.866, .003, .072, .050, .5}, {.890, .004, .046, .038, .5}}}};
 static const Trunk *trunk_of(const StartWork *w) { return &TRUNKS[start_is(w, "woman") ? 1 : start_is(w, "child") ? 2 : 0]; }
 /// Laid down with its foot `up` higher than those numbers have it.
-static void trunk(StartWork *w, const Trunk *q, double thick, double up) {
+static void trunk(StartWork *w, const Trunk *q, double thick, double up, bool headless) {
     StartRow rows[13]; const bool man = q == &TRUNKS[0], woman = q == &TRUNKS[1]; const double k = q->neck[2] / 1.475;
     for (size_t i = 0; i < 13; i++) {
         const double *r = q->rows[i], by = share_of(thick, r[4]), deep = thick > 1. ? share_of(by, 1.25) : by;
@@ -71,7 +71,7 @@ static void trunk(StartWork *w, const Trunk *q, double thick, double up) {
     if (man) start_ball(w, TO(.074, -.080, 1.312), dmul(d3(.076, .030, .056), k * fat), d3(8., 0., 16.), .050 * k, true);
     if (woman) start_ball(w, d3(.064 * share_of(thick, .5), -.080 - .020 * (thick - 1.), 1.196 + up), dmul(d3(.058, .042, .060), fat), d3(16., 0., 14.), .055, true);
     start_ball(w, d3(hx * .86, q->rows[1][1] + q->rows[1][3] * .42, q->hip[2] + up - .010 * k), dmul(woman ? d3(.080, .070, .084) : d3(.074, .066, .080), k * fat), NO_, .060 * k, true);
-    start_spot(w, "neck", d3(0., q->neck[1], q->neck[2] + up), UP_, FRONT_, .058 * k * (woman ? .86 : 1.), false);
+    if (headless) start_spot(w, "neck", d3(0., q->neck[1], q->neck[2] + up), UP_, FRONT_, .058 * k * (woman ? .86 : 1.), false);
     start_spot(w, "shoulder", d3(sx, q->shoulder[1], q->shoulder[2] + up), d3(1., 0., -.35), FRONT_, .050 * k * share_of(thick, .5), true);
     start_spot(w, "chest", d3(0., rows[8][1] - rows[8][4], rows[8][2]), FRONT_, DOWN_, .05 * k, false);
     start_spot(w, "back", d3(0., rows[8][1] + rows[8][4], rows[8][2]), BACK_, DOWN_, .05 * k, false);
@@ -84,7 +84,7 @@ static void trunk(StartWork *w, const Trunk *q, double thick, double up) {
 }
 static void torso(StartWork *w) {
     const Trunk *q = trunk_of(w);
-    trunk(w, q, start_set(w, "thick"), -q->crotch);
+    trunk(w, q, start_set(w, "thick"), -q->crotch, true);
     start_spot(w, "hips", d3(0., q->rows[0][1], .01), DOWN_, FRONT_, q->rows[0][2], false);
 }
 const StartKind start_TORSO = {.name = "torso", .also = {"trunk of a person", "chest"}, .forms = {"man", "woman", "child"}, .root = "hips", .size = {.640, .607, .439}, .make = torso, .sliders = {{"thick", .6, 1.9, {1.}}}};
@@ -164,7 +164,7 @@ const StartKind start_FOOT = {.name = "foot", .forms = {"person", "bird|talon", 
 static void person(StartWork *w) {
     const Trunk *q = trunk_of(w); const bool woman = q == &TRUNKS[1], child = q == &TRUNKS[2];
     const double thick = start_set(w, "thick"), legs = start_set(w, "legs"), size = start_set(w, "head"), out = deg(lerpd(5., 88., start_set(w, "arms"))), k = q->neck[2] / 1.475, up = (q->hip[2] - .10 * k) * (legs - 1.);
-    trunk(w, q, thick, up);
+    trunk(w, q, thick, up, size < .15);
     // Its legs: from the hip to the ankle, the feet a little out.
     const D3 hip = d3(q->hip[0] * share_of(thick, .30), q->hip[1], q->hip[2] + up), ankle = d3((child ? .056 : .092) * share_of(thick, .20), .030 * k, .094 * k);
     StartAsk leg = usual_of(&start_LEG, "person");

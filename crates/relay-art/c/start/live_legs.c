@@ -1,7 +1,20 @@
 // Legs of all sorts, standing: down to a foot, a paw, a hoof, a bird's toes, or the one point of an insect's.
 #include "start/live.h"
 
+/// An insect's: three pieces, up to its knee and down to the ground.
+static void thin(StartWork *w) {
+    const double t = .0125 * start_set(w, "thick"), l = .40 * start_set(w, "long"), up = lerpd(.62, .30, start_set(w, "bend"));
+    const D3 hip = d3(0., 0., l * .60), knee = d3(0., -l * .36, l * (.55 + up)), ankle = d3(0., -l * .78, l * .10), end = d3(0., -l * .98, t * .5);
+    start_limb(w, ROWS({hip.c[0], hip.c[1], hip.c[2], t * 1.25, t * 1.25}, {0., lerpd(hip.c[1], knee.c[1], .5), lerpd(hip.c[2], knee.c[2], .5), t * 1.45, t * 1.45}, {0., knee.c[1], knee.c[2], t * 1.05, t * 1.05}, {0., lerpd(knee.c[1], ankle.c[1], .5), lerpd(knee.c[2], ankle.c[2], .5), t * .85, t * .85}, {0., ankle.c[1], ankle.c[2], t * .60, t * .60}, {0., end.c[1], end.c[2], t * .45, t * .45}), UP_, 0., false);
+    start_spot(w, "hip", hip, d3(0., .6, -.5), FRONT_, t * 1.25, false);
+    start_spot(w, "knee", dadd(knee, d3(0., 0., t)), UP_, FRONT_, t * .8, false);
+    start_spot(w, "toe", end, d3(0., -1., -.3), DOWN_, t * .4, false);
+    w->size = l;
+}
 static void leg(StartWork *w) {
+    if (start_is(w, "dog") || start_is(w, "hoofed")) { start_beast_leg(w); return; }
+    if (start_is(w, "bird")) { start_bird_leg(w); return; }
+    if (start_is(w, "insect")) { thin(w); return; }
     const double t = start_set(w, "thick"), l = start_set(w, "long"), bend = start_set(w, "bend");
     const double h = .925 * l, z0 = .100, up = h - z0, back = bend * .30 * up;
     #define UP(s) (z0 + up * (s))
@@ -19,4 +32,4 @@ static void leg(StartWork *w) {
     w->size = h;
     #undef UP
 }
-const StartKind start_LEG = {.name = "leg", .forms = {"person", "bare"}, .root = "hip", .size = {.925}, .make = leg, .sliders = {{"thick", .4, 2., {1.}}, {"long", .4, 2., {1.}}, {"bend", 0., 1., {START_NONE}}}};
+const StartKind start_LEG = {.name = "leg", .forms = {"person", "bare", "dog|cat", "hoofed|horse", "bird", "insect"}, .root = "hip", .size = {.925, .925, .40, 1.15, .40, .40}, .make = leg, .sliders = {{"thick", .4, 2., {1.}}, {"long", .4, 2., {1.}}, {"bend", 0., 1., {START_NONE}}}};
