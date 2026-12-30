@@ -80,7 +80,8 @@ seen through the C's pointer; `, and more`: the test's own words lie behind it).
 The Rust finds wrong results; memory bugs are found without it, and all of that stays:
 1. **Every change**: check.sh (address, unwritten memory, undefined arithmetic, threads, two compilers, analyzer, spoilt input), before it is joined.
 2. **Every night or before a release**: libFuzzer on all that reads from outside (recipes, .glb, PNG, JSON, .stl, .fbx, .exr, fonts, requests, kept files), its finds kept as tests for good:
-   `c/fuzz/run.sh all 600`, one process, about three hours for all; tests/fuzz/<target>/ is played again by `check.sh fuzz`;
+   `c/fuzz/run.sh all 600`, one process, about seven hours for all (AT_ONCE=4: two), CHECK=unset and CHECK=threads under the other checkers; now and then
+   `c/fuzz/faults.sh` (a full disk, no memory, killed, a spoilt shelf), `faults.sh storm`, `faults.sh vary 3600 at=4` (whole recipes changed by dice), `reach.sh` (what is never reached); tests/fuzz/<target>/ is played again by `check.sh fuzz`;
    every recipe of the repository, whole, under the address and the unwritten checker.
 3. **The tool in use is guarded too** (art/build.sh does it since 28 Dec; whole programs 0 to 8 % slower, the same bytes; ART_PLAIN=1 without): `AT` always; `-ftrivial-auto-var-init=zero -D_FORTIFY_SOURCE=3
    -fstack-protector-strong -fsanitize=bounds,null,integer-divide-by-zero,object-size -fsanitize-trap=all`. A place outside a list then stops the job, it does not write over something else.

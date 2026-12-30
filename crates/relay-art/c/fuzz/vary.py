@@ -15,7 +15,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 kept = os.path.join(here, "../../target/fuzz/vary")
 at = int(over.get("at", 1))
 if at > 1:
-    run = [subprocess.Popen([sys.executable, "-I", __file__, program, sys.argv[2], *[a for a in sys.argv[3:] if not a.startswith(("seed=", "at="))], f"seed={seed + i}"]) for i in range(at)]
+    run = [subprocess.Popen([sys.executable, "-I", __file__, program, sys.argv[2], *[a for a in sys.argv[3:] if not a.startswith(("seed=", "at="))], f"seed={seed + i}", f"part={i}/{at}"]) for i in range(at)]
     sys.exit(max(r.wait() for r in run))
 end = time.time() + float(sys.argv[2])
 dice = random.Random(seed)
@@ -123,7 +123,8 @@ env.update(RELAY_ART_GPU="0", RELAY_ART_THREADS=over.get("threads", "2"), RELAY_
 found, done, slow = {}, collections.Counter(), []
 root = top + "/w"
 first = time.time()
-every = [(p, a) for p in OF for a in range(len(asks("x")))] if whole else None
+part, parts = map(int, over.get("part", "0/1").split("/"))
+every = [(p, a) for p in OF for a in range(len(asks("x")))][part::parts] if whole else None
 n = 0
 while time.time() < end and (not whole or every):
     n += 1
