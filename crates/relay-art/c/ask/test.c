@@ -251,6 +251,8 @@ static int soft(void) {
     static const char TEXT[] = "a = Asset(\"SM_Cup\")\na.add(cloth.cushion(.3, .3, .1, step=.05), \"Felt\")\na.texture({\"Felt\": tex.like(\"felt\")}, size = 64)\na.done()\n";
     Mem m;
     mem_open(&m);
+    // Who adopts a file has no shelf, and asks for its fine tiles all the same: it read an empty one.
+    if (look_grain(&(LookKit){0}, "x", 1, 1.f, 1.f, &(GrainAt){0})) SAY("fine tiles from no shelf\n");
     Maker k = maker(2);
     const Bytes b = cup(&k, &m, NULL, TEXT, 64);
     if (!b.n) SAY("no file\n");

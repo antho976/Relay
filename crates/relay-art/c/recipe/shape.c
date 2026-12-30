@@ -115,7 +115,7 @@ static bool kept(const RShape *s) { return recipe_uv(s) == UV_KEPT || s->is == S
 static bool all_kept(const RShapes *l) { for (size_t i = 0; i < l->n; i++) if (!kept(&l->p[i])) return false; return true; }
 static bool keeps(const ROp *o) {
     switch (o->is) {
-        case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FORGED: case OP_FASTEN: case OP_HAT: case OP_SADDLE: case OP_TIED: return true;
+        case OP_SWEEP: case OP_ROPE: case OP_CHAIN: case OP_TRIM: case OP_FORGED: case OP_FASTEN: case OP_HAT: case OP_SADDLE: case OP_TIED: case OP_TAKEN: return true;
         case OP_COPIES: return all_kept(&o->copies.of);
         case OP_SCATTER: return all_kept(&o->scatter.of);
         case OP_STUDS: return kept(&o->studs.of);
@@ -123,6 +123,7 @@ static bool keeps(const ROp *o) {
         case OP_FOLLOW: return kept(&o->follow.of);
         case OP_WRAP: return kept(&o->wrap.of);
         case OP_FIT: return kept(&o->fit.of);
+        case OP_PIECES: return kept(&o->pieces.of);
         case OP_GROWN: return o->grown.what.is != GROWN_KIND_ROCK && o->grown.what.is != GROWN_KIND_MASSIF && !(o->grown.what.is == GROWN_KIND_GROUND && o->grown.what.ground->fine);
         // All of a shoal wear one picture.
         case OP_FISH: return o->fish.shoal != NULL && !(o->grown.what.is == GROWN_KIND_CAVE && o->grown.part == 0);
@@ -155,6 +156,7 @@ static const RShape *under(const RSolid *o) {
         case SOLID_ROUGH: return &o->rough.of;
         case SOLID_MIX: return &o->mix.of;
         case SOLID_SCULPT: return &o->sculpt->of;
+        case SOLID_MODEL: return o->model->is == OP_PIECES ? &o->model->pieces.of : NULL;
         default: return NULL;
     }
 }
@@ -177,7 +179,7 @@ bool recipe_is_fine(const RShape *s) {
     const RSolid *o = solid(s);
     if (!o) return false;
     if (o->is == SOLID_SCULPT) return true;
-    if (o->is == SOLID_MODEL) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || o->model->is == OP_FORM || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF || (o->model->grown.what.is == GROWN_KIND_GROUND && o->model->grown.what.ground->fine)));
+    if (o->is == SOLID_MODEL && o->model->is != OP_PIECES) return o->model->is == OP_ADOPT || o->model->is == OP_CLAY || o->model->is == OP_FORM || (o->model->is == OP_GROWN && (o->model->grown.what.is == GROWN_KIND_ROCK || o->model->grown.what.is == GROWN_KIND_MASSIF || (o->model->grown.what.is == GROWN_KIND_GROUND && o->model->grown.what.ground->fine)));
     if (o->is == SOLID_MIX) for (size_t i = 0; i < o->mix.with.n; i++) if (recipe_is_fine(&o->mix.with.p[i])) return true;
     return o->is != SOLID_FEWER && under(o) && recipe_is_fine(under(o));
 }
@@ -213,6 +215,7 @@ RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRe
     RSolid *n = mem_grow(m, NULL, &cap, 1, sizeof *n);
     *n = *o;
     if (o->is == SOLID_SCULPT) { cap = 0; n->sculpt = mem_grow(m, NULL, &cap, 1, sizeof *n->sculpt); *n->sculpt = *o->sculpt; }
+    if (o->is == SOLID_MODEL) { cap = 0; n->model = mem_grow(m, NULL, &cap, 1, sizeof *n->model); *n->model = *o->model; }
     if (o->is == SOLID_MIX) { n->mix.with = (RShapes){0}; for (size_t i = 0; i < o->mix.with.n; i++) PUSH(m, n->mix.with, recipe_refiled(m, &o->mix.with.p[i], false, sculpted, by, of)); }
     *(RShape *)(uintptr_t)under(n) = recipe_refiled(m, under(o), top, sculpted, by, of);
     return (RShape){.is = SHAPE_SOLID, .solid = n};
@@ -233,6 +236,7 @@ RShape recipe_shared(Mem *m, const RShape *s, uint32_t by) {
     RSolid *n = mem_grow(m, NULL, &cap, 1, sizeof *n);
     *n = *o;
     if (o->is == SOLID_SCULPT) { cap = 0; n->sculpt = mem_grow(m, NULL, &cap, 1, sizeof *n->sculpt); *n->sculpt = *o->sculpt; n->sculpt->share = by; }
+    if (o->is == SOLID_MODEL) { cap = 0; n->model = mem_grow(m, NULL, &cap, 1, sizeof *n->model); *n->model = *o->model; }
     if (o->is == SOLID_MIX) { n->mix.with = (RShapes){0}; for (size_t i = 0; i < o->mix.with.n; i++) PUSH(m, n->mix.with, recipe_shared(m, &o->mix.with.p[i], by)); }
     *(RShape *)(uintptr_t)under(n) = recipe_shared(m, under(o), by);
     return (RShape){.is = SHAPE_SOLID, .solid = n};

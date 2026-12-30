@@ -55,10 +55,10 @@ static V3 freely(const GroomCombing *c, V3 p, float gone) {
     return unit(add(c->fall, mul(add(a, mul(b, 0.45f)), 1.5f * turns * ease(gone / (9.f * cm)))));
 }
 /// The place on the head nearest to one given, brought out by its hair, and the line that leaves it.
-static GroomTie tie_at(Mem *m, const GroomCombing *c, V3 l, GroomRoom *room) {
+static GroomTie tie_at(Mem *m, const GroomCombing *c, V3 l, const GroomWas *w, GroomRoom *room) {
     const RStyle *s = &c->s;
     const float cm = c->cm;
-    V3 p = head_p(c->head, l);
+    V3 p = now_at(w, head_p(c->head, l));
     GroomOnSkin on;
     if (!groom_land_skin(c->land, p, 20.f * cm, &on)) on = (GroomOnSkin){0.f, p, {{0.f, 1.f, 0.f}}};
     V3 n = on.up;
@@ -111,9 +111,9 @@ GroomCombing groom_combing_new(Mem *m, const RGroomRecipe *r, const RStyle *s, c
             case KNOT_BUN: at[0] = v3(0.f, 9.6f, 4.2f + h); break;
             default: at[0] = v3(0.f, 9.8f, 4.6f + h); break;
         }
-        GroomTie ties[2] = {0};
-        for (size_t k = 0; k < many; k++) ties[k] = tie_at(m, &c, at[k], room);
-        for (size_t k = 0; k < many; k++) c.ties[k] = ties[k];
+        GroomTie ties[2 * GROOM_HEADS] = {0};
+        for (size_t k = 0; k < many * head->many; k++) { const GroomWas w = groom_went(head, (uint32_t)(k / many)); ties[k] = tie_at(m, &c, at[k % many], &w, room); }
+        for (size_t k = 0; k < many * head->many; k++) c.ties[k] = ties[k];
         c.n_ties = many;
     }
     return c;
@@ -142,11 +142,13 @@ static float brow_at(const GroomCombing *c, V3 l) {
     float t = withinf((x - a.c[0]) / mostf(b.c[0] - a.c[0], 1e-4f), 0.f, 1.f);
     return (l.c[2] - mix(a.c[2], b.c[2], t)) / 0.45f;
 }
+/// Which of the ties what grows at a place is drawn to.
+static size_t tie_of(const GroomCombing *c, V3 root, uint32_t group) { return groom_which(c->head, root) * c->n_ties + (c->n_ties > 1 && group == 1); }
 /// The way hair is combed at a place on the head, along its skin.
-static V3 combed(const GroomCombing *c, V3 l, V3 n, const GroomSeed *root, uint32_t group, uint32_t i) {
+static V3 combed_as(const GroomCombing *c, V3 l, V3 n, const GroomSeed *root, V3 r, uint32_t group, uint32_t i) {
     const RStyle *s = &c->s;
     const uint32_t seed = c->r->seed;
-    V3 r = head_l(c->head, root->at), way;
+    V3 way;
     float front = ease((3.5f - l.c[1]) / 4.f), side = group == 2 ? 1.f : -1.f;
 #define TO(...) unit(flat_on(__VA_ARGS__, n))
     switch (s->comb.is) {
@@ -170,7 +172,7 @@ static V3 combed(const GroomCombing *c, V3 l, V3 n, const GroomSeed *root, uint3
         case COMB_UP: return TO(v3(0.f, 0.6f, 0.3f));
         case COMB_KNOT: {
             // Round the head to it, not through: off the face and up over the ears first.
-            V3 d = sub(head_l(c->head, SPOT(c->ties, c->n_ties > 1 && group == 1 ? 1 : 0).at), l);
+            V3 d = sub(head_l(c->head, SPOT(c->ties, tie_of(c, root->at, group)).at), l);
             float far = ease((len(d) - 5.f) / 8.f);
             return TO(add(unit(d), v3(0.f, 0.35f * far * front, 0.f)));
         }
@@ -210,6 +212,7 @@ static V3 combed(const GroomCombing *c, V3 l, V3 n, const GroomSeed *root, uint3
         default: way = v3(0.f, -1.f, 0.f); return TO(way);
     }
 }
+static V3 combed(const GroomCombing *c, V3 l, V3 n, const GroomSeed *root, V3 r, const GroomWas *w, uint32_t group, uint32_t i) { return now_way(w, combed_as(c, l, was_way(w, n), root, r, group, i)); }
 /// How much what is drawn back has to go up here, 0 to 1, to go over an ear and not through it.
 static float under_ear(const GroomCombing *c, V3 l) {
     if (!c->head->has_ears || !(knotted(&c->s) || c->s.comb.is == COMB_BACK) || c->r->float_) return 0.f;
@@ -316,17 +319,19 @@ static void gathered(const GroomCombing *c, GroomPaper *on, size_t which, uint32
 }
 /// Out of the lid, down a little and up.
 static void lash_of(const GroomCombing *c, const GroomSeed *seed, uint32_t i, float long_, GroomGuide *g) {
-    V3 l = head_l(c->head, seed->at);
+    const GroomWas w = groom_was(c->head, seed->at);
+    V3 l = head_as(c->head, was_at(&w, seed->at));
     // Its weight says which lid it is of: those of the lower one are short and go down.
     bool low = seed->much < 0.75f;
     float t = seed->on[0], masc = c->head->brows;
     V3 out = unit(v3(signf(l.c[0]) * (0.15f + 0.75f * t), -1.f, 0.f));
     long_ = long_ * (0.90f - 0.30f * masc) * (low ? 0.40f : 0.55f + 0.45f * ease(t * 1.3f)) * (0.85f + 0.3f * luck_of(c->r->seed, i, 3));
+    const V3 up = now_way(&w, v3(0.f, 0.f, 1.f));
     float dip = low ? -0.55f : 0.05f, curl = low ? -0.15f : 0.56f - 0.20f * masc;
     for (size_t k = 0; k < g->n; k++) {
         float u = (float)k / (float)(g->n - 1);
-        g->at[k] = add(seed->at, add(mul(out, long_ * u * (1.f - 0.18f * u)), v3(0.f, 0.f, long_ * (dip * u + curl * u * u))));
-        g->ground[k] = (V4){{0.f, 0.f, 1.f, GROOM_FAR * c->cm}};
+        g->at[k] = add(seed->at, now_way(&w, add(mul(out, long_ * u * (1.f - 0.18f * u)), v3(0.f, 0.f, long_ * (dip * u + curl * u * u)))));
+        g->ground[k] = (V4){{up.c[0], up.c[1], up.c[2], GROOM_FAR * c->cm}};
         g->roof[k] = GROOM_FAR * c->cm;
     }
     g->group = 1 + (l.c[0] > 0.f) + 2 * (uint32_t)low;
@@ -339,7 +344,9 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
     const float cm = c->cm;
     const uint32_t luck = c->r->seed;
     const bool scalp = groom_scalp(s), body = c->r->on.is, knot = knotted(s), part = s->comb.is == COMB_PART, rows = s->comb.is == COMB_ROWS, high = s->comb.is == COMB_UP;
-    const V3 r = head_l(head, seed->at);
+    // A hair goes by the head it stands on, wherever that is now; what falls falls.
+    const GroomWas w = groom_was(head, seed->at);
+    const V3 r = head_as(head, was_at(&w, seed->at));
     uint32_t group = groom_group(c, r);
     float long_ = long_of(c, r, seed);
     // One of the few at the front that hang in the face.
@@ -349,7 +356,7 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
     const float h = withinf(long_ / ((float)s->points * 2.f), 0.02f * cm, 0.4f * cm), layer = 0.75f + 0.5f * luck_of(luck, i, 7);
     V3 p = seed->at;
     const float own_side = signf(r.c[0]), aside = own_side * (0.5f + 0.4f * luck_of(luck, i, 21));
-    const V3 first = wisp ? hangs(aside, seed->up) : combed(c, r, seed->up, seed, group, i);
+    const V3 first = wisp ? now_way(&w, hangs(aside, was_way(&w, seed->up))) : combed(c, r, seed->up, seed, r, &w, group, i);
     // Cut short at the sides it lies there, or it is thatch.
     float low = scalp && s->fade < 0.8f && s->lift < 0.65f ? mix(0.45f, 1.f, ease((r.c[2] - 3.f) / 5.5f)) : 1.f;
     // At the brow what is long goes back along the head at once: lifted, a lock comes down across the face.
@@ -361,7 +368,7 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
     path->n = 0;
     PUSH(on->m, *path, p);
     float gone = 0.f;
-    const size_t which = c->n_ties > 1 && group == 1 ? 1 : 0;
+    const size_t which = tie_of(c, seed->at, group);
     // Which way the hair of a groom that is part drawn up, part let hang, goes.
     const bool tied = knot && !wisp && groom_head_place(head, recipe_words("top"), seed->at) + s->tied > 0.5f + 0.5f * (1.f - s->tied);
     // Off a parting it stands up at once, and falls from there.
@@ -378,13 +385,13 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
     const bool falls = scalp && !body && s->long_ > 18.f && !tied && !rows && !high;
     const bool fore = wisp || r.c[1] < -1.3f + 1.6f * groom_drift(mul(r, 0.3f), luck + 8).c[0];
     for (int most_ = 0; gone < long_ && most_ < 900; most_++) {
-        V3 l = head_l(head, p), way;
+        V3 l = head_as(head, was_at(&w, p)), way;
         GroomUnder u = groom_land_under(c->land, p, &on->room);
         float near = ease(1.35f - u.d / ((s->high + 1.2f) * cm));
-        if (knot && !tied && !wisp) way = unit(flat_on(v3(0.04f * l.c[0], 0.25f, -1.f), u.up));
-        else if (wisp) way = hangs(aside, u.up);
-        else if (fringe) way = unit(flat_on(v3(0.12f * own_side, -1.f, -0.25f), u.up));
-        else way = combed(c, l, u.up, seed, group, i);
+        if (knot && !tied && !wisp) way = unit(flat_on(now_way(&w, v3(0.04f * l.c[0], 0.25f, -1.f)), u.up));
+        else if (wisp) way = now_way(&w, hangs(aside, was_way(&w, u.up)));
+        else if (fringe) way = unit(flat_on(now_way(&w, v3(0.12f * own_side, -1.f, -0.25f)), u.up));
+        else way = combed(c, l, u.up, seed, r, &w, group, i);
         V3 free = freely(c, p, gone);
         // On the skull it goes as it is combed; below, and off it, as it falls.
         float lies_on = body || !scalp ? near : knot && tied ? 1.f : rows ? near * ease((l.c[2] + 9.f) / 3.f) : near * ease((l.c[2] + 4.5f) / 5.f);
@@ -396,12 +403,12 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
                 : ease((-5.f - l.c[1]) / 2.5f) * ease((7.f - fabsf(l.c[0])) / 2.f) * ease((8.5f - l.c[2]) / 2.5f)) * (1.f - blown);
             if (face > 0.f) {
                 float side = part && group == 2 ? 1.f : part && group == 1 ? -1.f : own_side, much = 2.4f * face;
-                want = unit(add(want, v3(side * much, 0.2f * much, 0.f)));
+                want = unit(add(want, now_way(&w, v3(side * much, 0.2f * much, 0.f))));
             }
         }
         if (falls && !fore) {
             float back = ease((-1.5f - l.c[2]) / 5.f) * ease((7.5f - l.c[1]) / 4.f) * (1.f - blown);
-            want = unit(add(want, v3(0.f, 1.1f * back, 0.f)));
+            want = unit(add(want, now_way(&w, v3(0.f, 1.1f * back, 0.f))));
         } else if (falls && l.c[2] < -13.f) {
             // In front it spreads over the chest, the foremost of it innermost.
             float out = withinf((r.c[1] + 5.5f) / 2.5f, -1.f, 1.f) + 1.1f * chance(luck, i, 24);
@@ -418,12 +425,12 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
         if (s->under > 0.f && s->cut < 50.f) {
             float t = s->under * ease(1.f - (l.c[2] - s->cut) / 4.5f);
             V3 round_ = v3(-l.c[0], 1.f - l.c[1], 0.f);
-            if (len(round_) > 1.f) want = unit(add(want, mul(unit(round_), t * 0.75f)));
+            if (len(round_) > 1.f) want = unit(add(want, mul(now_way(&w, unit(round_)), t * 0.75f)));
         }
         float stiff = s->stiff * cm * (1.f + 3.f * s->stand * ease((-2.f - r.c[1]) / 5.f) * ease((r.c[2] - 6.f) / 2.f));
         d = unit(add(d, mul(sub(want, d), 1.f - expf(-h / stiff))));
         float over = wisp || s->cut < 50.f ? 0.f : under_ear(c, l) * (1.f - blown);
-        if (over > 0.f) d = unit(lerp(d, v3(0.12f * signf(l.c[0]), -0.1f, 1.f), over));
+        if (over > 0.f) d = unit(lerp(d, now_way(&w, v3(0.12f * signf(l.c[0]), -0.1f, 1.f)), over));
         V3 q = add(p, mul(d, h));
         GroomUnder v = groom_land_under(c->land, q, &on->room);
         float done = gone + h, gap = s->high * cm * layer * low * (1.f - expf(-done / (rises * cm))) * (fringe || wisp ? 0.5f : 1.f);
@@ -448,15 +455,15 @@ void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, Groom
         } else if (s->cling > 0.f && near > 0.f && c->gust < 0.3f && l.c[2] > -8.f) q = sub(q, mul(v.up, (v.d - gap) * leastf(s->cling * 0.35f, 1.f) * near));
         if (part && l.c[1] < 4.f && l.c[2] > 4.f) {
             // It never goes back over the parting.
-            V3 there = head_l(head, q);
+            V3 there = head_as(head, was_at(&w, q));
             float x = groom_parted(s, there);
-            if ((there.c[0] - x) * (group == 2 ? 1.f : -1.f) < 0.f) q = head_p(head, v3(x, there.c[1], there.c[2]));
+            if ((there.c[0] - x) * (group == 2 ? 1.f : -1.f) < 0.f) q = now_at(&w, head_p(head, v3(x, there.c[1], there.c[2])));
         }
         gone += len(sub(q, p));
         p = q;
         PUSH(on->m, *path, p);
-        if (s->cut < 50.f && head_l(head, p).c[2] < s->cut - 0.8f) break;
-        if (fringe && head_l(head, p).c[2] < 9.f - s->fringe) break;
+        if (s->cut < 50.f && head_as(head, was_at(&w, p)).c[2] < s->cut - 0.8f) break;
+        if (fringe && head_as(head, was_at(&w, p)).c[2] < 9.f - s->fringe) break;
         if (knot && !tied && gone > (wisp ? long_ : s->long_ * cm * 0.8f)) break;
         if (knot && tied && len(sub(SPOT(c->ties, which).at, p)) < 1.2f * cm) { at_tie = true; break; }
     }

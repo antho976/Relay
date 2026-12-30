@@ -39,11 +39,17 @@ typedef struct {
     bool tufted;                                // all its long hair is a tuft, that beard or the end of its tail: as many strands as those take
 } GroomHide;
 
+/// How skin was moved since a person's body was made: `to` is where the place `from` was, `there` what `here` was, `large` how much larger a length was.
+typedef struct { bool is; V3 from, to, here[3], there[3]; float large; } GroomWas;
+/// A body that was taken apart: which of its `n` moves the skin next to a place went with, from 1 on, 0 for none, and each of them.
+typedef struct { const void *of; uint32_t n; uint32_t (*which)(const void *of, V3 p); GroomWas (*by)(const void *of, uint32_t k); } GroomMoved;
+
 /// What hair needs that other parts make.
 typedef struct {
     const HeadLore *lore;                       // skull_lore: for a human's face
     const GrowthGround *ground;                 // where hair grows on the usual head
     const GroomHide *hide;                      // the beast it grows on, or NULL
+    const GroomMoved *moved;                    // NULL: its body is as it was made
     unsigned threads;
 } GroomWith;
 
@@ -63,8 +69,9 @@ typedef struct { V3 go, turn; } GroomStir;
 LIST(GroomStir, GroomStirs);
 typedef struct { uint32_t shape; GroomStirs by; } GroomShape;
 LIST(GroomShape, GroomShapes);
-/// Skin hair grows from: for the cap, how much grows at each point. mid: the middle of the head, round which it is laid flat.
-typedef struct { V3s at, up; Floats much; Hangs hang; Tris tris; V3 mid; } GroomCap;
+/// Skin hair grows from: for the cap, how much grows at each point. mid: the middle of the head, round which it is laid flat. heads: of a body taken
+/// apart, for each of its heads its middle, its sideways way and its way up; all of them are laid on the same picture.
+typedef struct { V3s at, up; Floats much; Hangs hang; Tris tris; V3 mid; V3s heads; } GroomCap;
 typedef struct { float c[4]; } V4;
 LIST(V4, V4s);
 

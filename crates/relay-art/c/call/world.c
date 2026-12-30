@@ -84,7 +84,8 @@ CALL(kit_mats) {
     return star_list(s, v, k->parts.n);
 }
 static const Param MAT[] = {{"mat", P_TEXT | P_POS}};
-static const Native ON_KIT[] = {{"solid", kit_solid, PARAMS(MAT), NULL, NULL}, TAKES("move", kit_move), {"mats", kit_mats, NULL, 0, NULL, NULL}};
+static const Native ON_KIT[] = {{"solid", kit_solid, PARAMS(MAT), NULL, NULL}, TAKES("move", kit_move), {"mats", kit_mats, NULL, 0, NULL, NULL},
+    TAKES("take", call_kit_take), TAKES("put", call_kit_put), TAKES("change", call_kit_change), {"pieces", call_kit_pieces, NULL, 0, NULL, NULL}};
 const HostType call_KIT = {.name = "kit", .methods = ON_KIT, .n = COUNT(ON_KIT), .show = show_kit};
 
 /// `named`: what each part of it is of once `mats` has been asked. NULL: told.
@@ -127,9 +128,23 @@ int call_added(Star *s, Val self, const Val *a) {
 /// A solid, a kit, a dict of solids by their materials or a list of any of them, as one kit.
 static CallKit any(Star *s, Val v, const char *what, int deep) {
     const CallKit *k = held(v, &call_KIT); CallLots all = {0}; const Val *p; size_t n = 0;
-    if (k) return *k;
+    if (k) return (CallKit){.parts = k->parts, .plumb = k->plumb};
     if (deep > 200) { star_fail(s, "%s is a list in a list in a list", what); return (CallKit){0}; }
-    if (v.kind == V_DICT) {
+    // A ruin asks for the stone itself, so that its rubble is of that; a kit is of whatever there is.
+    const bool opens = !strcmp(what, "world.kit()");
+    if (opens && held(v, &call_ASSET)) {
+        const RAssetRecipe *of = call_asset(s, v);
+        for (size_t i = 0; of && i < of->parts.n; i++) call_lot(s, &all, of->parts.p[i].mat, solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {of->parts.p[i].shape, of->parts.p[i].xf}}));
+    } else if (opens && v.kind == V_HOST && !held(v, &call_SOLID)) {
+        // A piece of a room or goods: what an asset would get of it.
+        RAssetRecipes *assets = &store(s)->recipe.assets; const size_t at = assets->n;
+        ADD(*assets, (RAssetRecipe){.name = T("kit")});
+        const int is = call_piece_added(s, star_host(s, &call_ASSET, NEW(Handle, (Handle){at, T("kit")})), v, (const Val[]){star_tuple(s, &v, 1), star_dict(s)});
+        const RAssetRecipe of = AT(*assets, at);
+        assets->n = at;
+        for (size_t i = 0; is > 0 && i < of.parts.n; i++) call_lot(s, &all, of.parts.p[i].mat, solid_of(s, (RSolid){.is = SOLID_MOVED, .moved = {of.parts.p[i].shape, of.parts.p[i].xf}}));
+        if (!is && !BAD) call_lot(s, &all, T("Stone"), call_shape(s, v, what));
+    } else if (v.kind == V_DICT) {
         if (star_items(s, v, &p, &n)) for (size_t i = 0; i < n && !BAD; i++) {
             if (!is_text(p[i])) star_fail(s, "%s: a material's name is text, not %v", what, p[i]);
             call_lot(s, &all, said(p[i]), call_shape(s, star_get(s, v, p[i]), what));

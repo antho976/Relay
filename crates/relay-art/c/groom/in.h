@@ -54,6 +54,8 @@ typedef struct { Bvh tree; UsualTris of; } Usually;
 /// A head as hair sees it: places in its own centimetres, 0 in the middle of the skull. cm: the length of one across, along and up it; size: on the
 /// whole. face: the face human() made, and `lift` how far it has been lifted since. rims: whether the skin hair grows from says itself where its
 /// lids end. ears: the box round them, both as if on the left. brows: how much of a man's brows it has; full: how full they are beside another's.
+/// Its measures are those of the head as the body was made. moved: how that went since; many: how many heads there are now; went: which part of it each is.
+enum { GROOM_HEADS = 6 };
 typedef struct {
     V3 at, cm; float size;
     bool has_face; RHumanFace face; V3 lift;
@@ -61,17 +63,34 @@ typedef struct {
     bool rims, has_ears; Box3 ears;
     float brows, full;
     const GrowthGround *ground;
+    const GroomMoved *moved; uint32_t many, went[GROOM_HEADS];
 } GroomHead;
+static inline V3 groom_turned_way(const V3 from[3], const V3 to[3], V3 d) { return add(add(mul(to[0], dot(d, from[0])), mul(to[1], dot(d, from[1]))), mul(to[2], dot(d, from[2]))); }
+static inline V3 was_way(const GroomWas *w, V3 d) { return w->is ? groom_turned_way(w->here, w->there, d) : d; }
+static inline V3 now_way(const GroomWas *w, V3 d) { return w->is ? groom_turned_way(w->there, w->here, d) : d; }
+static inline V3 was_at(const GroomWas *w, V3 p) { return w->is ? add(w->to, mul(was_way(w, sub(p, w->from)), w->large)) : p; }
+static inline V3 now_at(const GroomWas *w, V3 p) { return w->is ? add(w->from, mul(now_way(w, sub(p, w->to)), 1.f / w->large)) : p; }
+/// How the head a place is on went.
+static inline GroomWas groom_was(const GroomHead *h, V3 p) { return h->moved ? h->moved->by(h->moved->of, h->moved->which(h->moved->of, p)) : (GroomWas){0}; }
 bool groom_head_of(Mem *m, const Figure *f, const Figure *bare, const HumanRecipe *human, const GroomWith *with, GroomHead *out, const char **why);
 GroomHead groom_head_none(V3 at, float size);
-static inline V3 head_l(const GroomHead *h, V3 p) { return v3((p.c[0] - h->at.c[0]) / h->cm.c[0], (p.c[1] - h->at.c[1]) / h->cm.c[1], (p.c[2] - h->at.c[2]) / h->cm.c[2]); }
+/// The same of one of its heads by number, and which of them a place is on.
+static inline GroomWas groom_went(const GroomHead *h, uint32_t i) { return h->moved ? h->moved->by(h->moved->of, SPOT(h->went, i)) : (GroomWas){0}; }
+static inline uint32_t groom_which(const GroomHead *h, V3 p) {
+    if (!h->moved || h->many < 2) return 0;
+    const uint32_t k = h->moved->which(h->moved->of, p);
+    for (uint32_t i = 0; i < h->many; i++) if (SPOT(h->went, i) == k) return i;
+    return 0;
+}
+static inline V3 head_as(const GroomHead *h, V3 p) { return v3((p.c[0] - h->at.c[0]) / h->cm.c[0], (p.c[1] - h->at.c[1]) / h->cm.c[1], (p.c[2] - h->at.c[2]) / h->cm.c[2]); }
+static inline V3 head_l(const GroomHead *h, V3 p) { const GroomWas w = groom_was(h, p); return head_as(h, was_at(&w, p)); }
 static inline V3 head_p(const GroomHead *h, V3 l) { return v3(h->at.c[0] + l.c[0] * h->cm.c[0], h->at.c[1] + l.c[1] * h->cm.c[1], h->at.c[2] + l.c[2] * h->cm.c[2]); }
 bool groom_head_usual(const GroomHead *h, V3 p, HeadUsual *out);
 float groom_head_scalp(const GroomHead *h, V3 p);                // 1 where the hair of a head grows, less at its edge, 0 beyond
 float groom_head_above(const GroomHead *h, V3 p);                // how far above its hairline a place is, in centimetres
 bool groom_head_by_brows(const GroomHead *h, V3 p);
 float groom_head_grows(const GroomHead *h, const char *kind, V3 p);
-V3s groom_head_rim(Mem *m, const GroomHead *h, float side, bool low);
+V3s groom_head_rim(Mem *m, const GroomHead *h, uint32_t k, float side, bool low);
 bool groom_head_over_lip(const GroomHead *h, V3 p, float *out);
 float groom_head_place(const GroomHead *h, Text name, V3 p);
 
@@ -82,7 +101,7 @@ LIST(GroomSeed, GroomSeeds);
 typedef struct { const Figure *from; Tris tris; V3s much, up; Reals sum; } GroomSkin;
 typedef struct { const void *of; bool (*may)(const void *of, size_t face); float (*much)(const void *of, V3 p); } GroomGrows;
 GroomSkin groom_skin_new(Mem *m, const Figure *from, const GroomGrows *how, unsigned threads);
-GroomCap *groom_skin_cap(Mem *m, const GroomSkin *s, V3 mid);
+GroomCap *groom_skin_cap(Mem *m, const GroomSkin *s, const GroomHead *head);
 static inline double skin_area(const GroomSkin *s) { return s->sum.n ? AT(s->sum, s->sum.n - 1) : 0.; }
 void groom_skin_scatter(Mem *m, const GroomSkin *s, size_t many, uint32_t seed, unsigned threads, GroomSeeds *out);   // evenly over it and thinner where less grows
 GroomSeeds groom_skin_spread(Mem *m, const GroomSkin *s, float apart, uint32_t seed);                                 // no nearer to each other than `apart`
@@ -119,7 +138,7 @@ typedef struct {
     const GroomHead *head;
     const GroomLand *land;
     float cm;
-    GroomTie ties[2]; size_t n_ties;
+    GroomTie ties[2 * GROOM_HEADS]; size_t n_ties;                // those of one head after another's, `n_ties` of each
     V3 fall; float gust;
     V3s brow;                                                    // the brow's line in the head's centimetres
     bool beard;

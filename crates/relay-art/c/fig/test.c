@@ -36,9 +36,14 @@
 // run: mouth ../tests/c_fig/light.star
 // run: all ../tests/c_fig/tight.star
 // run: haunted ../tests/c_fig/haunted.star
+// run: all ../tests/c_fig/opened.star
+// run: fuzz ../tests/c_fig/opened.star 100
+// run: kept ../tests/c_fig/opened.star 40
+// run: parts ../tests/c_fig/opened.star 20
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
 // threads: all ../tests/c_fig/listed.star
+// threads: race ../tests/c_fig/opened.star 2
 #include "make/figure.h"
 #include "fig/kept.h"
 #include "fig/ask.h"

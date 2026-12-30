@@ -19,6 +19,7 @@
 #include "fig/copy.h"
 #include "serpent/serpent.h"
 #include "fish/fish.h"
+#include "open/steps.h"
 
 static const float MOST = 3.40282347e+38f;
 /// What holds a part. BY_FIT: each point by what it was made with, a shoe or a glove; BY_PLATE: each lame by bones of its own; `which` of them it is;
@@ -811,6 +812,12 @@ bool fig_body(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RS
 static bool filled(Mem *m, Bytes *to, const void *of) { return fig_body_keep(m, to, of); }
 bool fig_body_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *out, RSpan *at, const char **why) {
     const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; Bytes there;
+    if (r->opens.n) {
+        // What was taken off it and put to it comes last, so that the body itself is made once however it is worked on.
+        RFigureRecipe whole = *r;
+        whole.opens = (ROpenSteps){0};
+        return fig_body_once(m, &whole, n, out, at, why) && open_steps(m, r, n, out, NULL, at, why);
+    }
     if (r->folk) { *at = r->span; if (n->ask && n->ask->folk) return n->ask->folk(n->ask->of, m, r, out, NULL, NULL, NULL, why); *why = FIG_LATER "folk.crowd() here"; return false; }
     if (!l) return fig_body(m, r, n, out, at, why);
     mem_open(&own);

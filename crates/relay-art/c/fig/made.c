@@ -20,6 +20,8 @@
 #include "human/kept.h"
 #include "fig/copy.h"
 #include "fig/kept.h"
+#include "open/open.h"
+#include "open/steps.h"
 #include "look/body.h"
 #include "other/blake3/blake3.h"
 
@@ -376,15 +378,18 @@ static void mended_before(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Fla
 
 /// All of it in `m`, which is this figure's alone: after each step what nothing holds any more is let go. `again`: all clips are wanted after all.
 static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, bool *again, RSpan *at, const char **why) {
+    RFigureRecipe whole = *r;                                    // before anything was taken from it
+    whole.opens = (ROpenSteps){0};
     const bool still = want->still; Figure f = {0}; size_t shares = r->done ? r->done->lods.n : 0, cap = 0; Clips made = {0}, all = {0}; Flags on = {0}; FollowSims sims = {0}; struct FigHair *hair = NULL;
     // Everything here that points anywhere and is used after a step: one more of these variables is one more root.
 #define STEP_DONE() MEM_SIFT(m, MEM_ROOT(f), MEM_ROOT(made), MEM_ROOT(all), MEM_ROOT(on), MEM_ROOT(sims), MEM_ROOT(hair), MEM_ROOT(*out))
     *out = (FigMade){0};
     if (r->folk && n->ask && n->ask->folk) { *at = r->span; if (!n->ask->folk(n->ask->of, m, r, &f, &out->lods, &shares, &out->maps, why)) return false; }
-    else if (!soon(m, r, n, at, why) || !fig_body_once(m, r, n, &f, at, why)) return false;
+    else if (!soon(m, r, n, at, why) || !fig_body_once(m, &whole, n, &f, at, why)) return false;
     STEP_DONE();
-    if (r->texture && !fig_painted(m, r, n, &f, &out->maps, &out->px, at, why)) return false;
+    if (r->texture && !fig_painted(m, &whole, n, &f, &out->maps, &out->px, at, why)) return false;
     STEP_DONE();
+    if (r->opens.n) { if (!open_steps(m, r, n, &f, &out->maps, at, why)) return false; STEP_DONE(); }
     out->many = shares;
     if (!r->folk) out->lods = mem_grow(m, NULL, &cap, shares + 1, sizeof *out->lods);
     *at = r->texture ? r->texture->span : r->span;
@@ -403,6 +408,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     on = wanted(m, &r->clips, want);
     if (want->many && !still && out->alike & FIG_ANY_CLIP) FILL(on, 1);
     if (!clips(m, &f, r, &r->clips, on, n, &made, at, why)) return false;
+    for (size_t i = 0; i < made.n; i++) open_echo(m, &f, &made.p[i]);
     STEP_DONE();
     f.blend = (Blends){0};
     for (size_t i = 0; i < r->blend.n; i++) {

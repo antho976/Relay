@@ -1,0 +1,20 @@
+Anything there is can be opened: a beast, a person, a car, a sword, a chair, a bought .glb. Take a named part out, change it, put it back.
+What has bones, before f.done():
+```
+f.beast("wolf")
+h = f.take("neck_01", keep=True)        # the head and neck as a solid; keep=True copies, else it leaves a hole, closed
+f.change("neck_02", rot=(0, 0, -32))    # turned about its joint; or scale=1.3, or by=lambda s: s.push(..)
+f.put(h, rot=(0, 0, 38))                # a second head, sewn on, with bones neck_01_2, head_2 .. that move as the first do
+f.texture(tex.body(f)).done()
+```
+f.take(what, keep=False, within=((x,y,z),(x,y,z)), at=, r=, inside=)  what: a bone (all it carries), a material, or a list; within=, or at= and r=: only
+  what lies there. inside="Bone": what closes the hole is of that material (untold: the skin's own)
+f.put(solid, at=, rot=, scale=, bone=, name=, join=, inside=)  nothing said: back where it was. bone= what carries it; name="_b" ends its new bones' names;
+  join= metres of new skin round the seam, 0: only laid on. A part of another figure goes to the bone of its name: f.take the wolf's neck_02, f.put the lion's
+f.change(what, by=, rot=, scale=, within=, at=, r=, inside=)  taken, changed, put back. Bones, weights, paint, fur, LODs and clips stay right in all three
+What has none: k = world.kit(x), x what forge, room or world make, an Asset, a solid, {"Oak": solid}, solid.adopt("in/chair.glb"):
+  k.pieces()  {"Steel_1": {"at", "size"}, ..}, the largest first (a stone wall has hundreds: take by place); art_query {"open": "SM_X"} lists them of a built one
+  k.take(what, within=, at=, r=)  a material, a piece or a list; at= alone: the piece nearest; within=, or at= and r=, cuts through
+  k.put(solid, mat=)  mat untold: the stuff last taken   k.change(what, by=lambda s: .., within=, at=, r=)   then a.add(k)
+What is taken is a solid as any other: s.cut, s.bend, s.push, clay. Bones and materials of a body: art_rig(path, tree=true).
+Parts of a bought body go only on that body. A part of another figure comes without its fur.

@@ -221,6 +221,17 @@ static bool box_of(Star *s, const MakeAsked *is, void *to) {
 }
 static bool bounds(Star *s, const RShape *of, D3 corners[2]) { return asked_of(s, of, "bounds", "art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", box_of, corners); }
 
+typedef struct { D3s *lo, *hi; } Shells;
+static bool shells_of(Star *s, const Mesh *m, void *to) {
+    const Shells *o = to; V3s lo = {0}, hi = {0}; Mem own;
+    mem_open(&own);
+    make_shells(&own, m, &lo, &hi);
+    for (size_t i = 0; i < lo.n; i++) { PUSH(STORE(s)->m, *o->lo, wide(lo.p[i])); PUSH(STORE(s)->m, *o->hi, wide(AT(hi, i))); }
+    mem_close(&own);
+    return true;
+}
+static bool shells(Star *s, const RShape *of, D3s *lo, D3s *hi) { return made_now(s, of, "take", "for its pieces: art_query {\"open\": \"SM_X\"}", shells_of, &(Shells){lo, hi}); }
+
 static bool tris_of(Star *s, const Mesh *m, void *to) {
     Tri3s *out = to; Mem own; mem_open(&own);
     const Mesh cut = mesh_triangulate(&own, m);
@@ -372,5 +383,5 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .chosen = chosen, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .shells = shells, .tops = tops, .chosen = chosen, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

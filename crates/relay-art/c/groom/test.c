@@ -13,7 +13,9 @@
 // run: odd 6 2
 // run: odd 6 3
 // run: many 6 0
+// run: apart 6 0
 // threads: kinds 6 0
+#include <float.h>
 #include "groom/person.h"
 #include "groom/abc.h"
 #include "groom/cards.h"
@@ -224,6 +226,82 @@ static void many(Mem *m, const GroomWith *with) {
         }
     }
 }
+/// A body with a second one beside it, turned and larger, as one that was taken apart is told of: what grows on the second is what grows on the first, moved
+/// with it, and hangs on its own bones. Of one whose head is gone there is a reason and no hair in the air.
+static const V3 BESIDE = {{2.f, 0.1f, 0.3f}};
+static GroomWas beside_by(const void *of, uint32_t k) {
+    (void)of;
+    if (!k) return (GroomWas){0};
+    const float c = cosf(0.7f), s = sinf(0.7f);
+    return (GroomWas){.is = true, .from = BESIDE, .here = {v3(c, 0.f, -s), v3(0.f, 1.f, 0.f), v3(s, 0.f, c)}, .there = {v3(1.f, 0.f, 0.f), v3(0.f, 1.f, 0.f), v3(0.f, 0.f, 1.f)}, .large = 0.8f};
+}
+static uint32_t beside_which(const void *of, V3 p) { (void)of; return p.c[0] > 1.f; }
+static uint32_t gone_which(const void *of, V3 p) { (void)of; (void)p; return 0; }
+static size_t held_most(const Hang *h) { int k = 0; for (int i = 1; i < HANGS; i++) if (h->c[i].by > h->c[k].by) k = i; return h->c[k].bone; }
+static void apart(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *plain) {
+    static const char *const KIND[7] = {"lashes", "brows", "buzz", "short", "bob", "ponytail", "long"};
+    const size_t points = f->mesh.at.n, corners = f->mesh.corners.n, joints = f->joints.n; const GroomWas w = beside_by(NULL, 1);
+    Figure two = *f;
+    two.mesh = mesh_copy(m, &f->mesh);
+    mesh_add(m, &two.mesh, &f->mesh);
+    two.skin = (Hangs){0}; two.joints = (Joints){0}; two.morphs = (Morphs){0};
+    for (size_t v = 0; v < points; v++) PUSH(m, two.skin, AT(f->skin, v));
+    for (size_t j = 0; j < joints; j++) PUSH(m, two.joints, AT(f->joints, j));
+    if (two.mesh.at.n != 2 * points || two.mesh.corners.n != 2 * corners) bad("two bodies are not one and one");
+    for (size_t v = 0; v < points; v++) {
+        const V3 p = AT(f->mesh.at, v);
+        Hang on = AT(f->skin, v);
+        AT(two.mesh.at, points + v) = add(w.from, mul(add(add(mul(w.here[0], p.c[0]), mul(w.here[1], p.c[1])), mul(w.here[2], p.c[2])), 1.f / w.large));
+        for (int k = 0; k < HANGS; k++) if (on.c[k].by > 0.f) on.c[k].bone = (uint16_t)(on.c[k].bone + joints);
+        PUSH(m, two.skin, on);
+    }
+    for (size_t j = 0; j < joints; j++) { Joint x = AT(f->joints, j); x.name = rig_words(m, "%s_2", x.name); if (x.parent != NO_BONE) x.parent += joints; PUSH(m, two.joints, x); }
+    const GroomMoved moved = {NULL, 1, beside_which, beside_by}, still = {NULL, 0, gone_which, beside_by};
+    GroomWith with = *plain; with.moved = &moved;
+    for (size_t i = 0; i < sizeof KIND / sizeof *KIND; i++) {
+        Mem own; Groom *one_ = NULL, *both = NULL; const char *why = NULL; const RGroomRecipe r = usual(m, KIND[i], 0.03f);
+        mem_open(&own);
+        if (!groom_grow(&own, &r, f, f, h, plain, &one_, &why) || !groom_grow(&own, &r, &two, &two, h, &with, &both, &why)) { printf("%s: ", KIND[i]); bad(why); }
+        size_t by[2] = {0}, wrong = 0, roots[2] = {0}; const size_t n = both->n; float off = 0.f, ends[2] = {0};
+        for (size_t x = 0; x * n < both->guides.n; x++) {
+            const V3 *at = SPAN(both->guides, x * n, n); const bool second = at[0].c[0] > 1.f;
+            by[second]++;
+            wrong += (held_most(&AT(both->hang, x * n)) >= joints) != second;
+            // Where its root and its end are beside its own head: on both the same but for how it falls.
+            V3 end[2] = {at[0], at[n - 1]};
+            for (int k = 0; k < 2 && second; k++) { const V3 d = sub(end[k], w.from); end[k] = mul(v3(dot(d, w.here[0]), dot(d, w.here[1]), dot(d, w.here[2])), w.large); }
+            ends[second] += end[1].c[1];
+            if (!i) { float least = FLT_MAX; for (size_t y = 0; y * n < one_->guides.n; y++) least = leastf(least, len(sub(AT(one_->guides, y * n), end[0]))); off = mostf(off, least); }
+        }
+        for (size_t x = 0; x < both->roots.n; x++) roots[AT(both->roots, x).at.c[0] > 1.f]++;
+        printf("%s: %zu guides alone, %zu and %zu of two, %zu and %zu strands, ends %.3f and %.3f back, %.2f mm off\n", KIND[i], one_->guides.n / n, by[0], by[1], roots[0], roots[1], (double)(ends[0] / (float)by[0]), (double)(ends[1] / (float)by[1]), (double)off * 1e3);
+        if (wrong) bad("hair of one head hangs on the other");
+        if (!by[0] || by[1] > 2 * by[0] || by[0] > 2 * by[1] || roots[1] > 2 * roots[0] || roots[0] > 2 * roots[1]) bad("one head has much more hair than the other");
+        if (off > 1e-3f) bad("lashes are not on the lids they were on");
+        if (fabsf(ends[0] / (float)by[0] - ends[1] / (float)by[1]) > 0.03f) bad("the hair of one head goes another way than that of the other");
+        shelved(both);
+        mem_close(&own);
+    }
+    // Its head was taken off: what is left has skin as far as the shoulders.
+    Figure none = *f;
+    Flags low = {0};
+    for (size_t t = 0; t < faces_of(&f->mesh); t++) {
+        bool is = true;
+        for (size_t k = AT(f->mesh.from, t); k < AT(f->mesh.from, t + 1); k++) is &= AT(f->mesh.at, AT(f->mesh.corners, k)).c[2] < 1.3f;
+        PUSH(m, low, is);
+    }
+    none.mesh = mesh_keep(m, &f->mesh, low);
+    none.skin = (Hangs){0}; none.morphs = (Morphs){0};
+    for (size_t v = 0; v < none.mesh.at.n; v++) PUSH(m, none.skin, AT(f->skin, 0));
+    with.moved = &still;
+    for (size_t i = 0; i < 2; i++) {
+        Mem own; Groom *g = NULL; const char *why = NULL; const RGroomRecipe r = usual(m, KIND[i], 0.03f);
+        mem_open(&own);
+        if (groom_grow(&own, &r, &none, &none, h, &with, &g, &why)) { printf("%s: ", KIND[i]); bad("grown on a head that is not there"); }
+        printf("%s with no head: %s\n", KIND[i], why);
+        mem_close(&own);
+    }
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     const unsigned threads = (unsigned)atoi(a[2]);
@@ -239,6 +317,7 @@ int main(int n, char **a) {
     const Figure *f = person(m, l, &h, threads, &why);
     if (!f) bad(why);
     if (!strcmp(a[1], "many")) { many(m, &with); mem_close(m); return 0; }
+    if (!strcmp(a[1], "apart")) { apart(m, f, &h, &with); mem_close(m); return 0; }
     if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
     else for (int i = part; i < 30; i += 6) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 6 % 3 == part % 3); }
     printf("%zu made of %zu strands, %zu refused, %016llx\n", made, strands, refused, (unsigned long long)sum);

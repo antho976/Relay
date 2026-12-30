@@ -658,6 +658,7 @@ STRUCT(RMoveSet, "MoveSet",
     F(RMoves, moves, 0))
 MANY(RMoveSets, RMoveSet)
 
+MANY(ROpenSteps, ROpenStep)
 // Something with bones: what `Figure(name)` collected until `done()`, and its clips.
 STRUCT(RFigureRecipe, "FigureRecipe",
     F(Text, name, 0)
@@ -718,6 +719,8 @@ STRUCT(RFigureRecipe, "FigureRecipe",
     F(RMoveSets, sets, OUT)
     // It is one of a crowd: what it wears and is comes from there, not from the calls above.
     F(RFolkOneMay, folk, NEWER)
+    // What was taken out of it once it was whole, and put back (`take()`, `put()`): c/open.
+    F(ROpenSteps, opens, NEWER)
     F(RDraft, draft, OUT)
     F(RGuiseMay, look, ANY)
     F(RSpan, span, OUT))
@@ -2679,6 +2682,51 @@ STRUCT(RCoat, "Coat",
     // Its colour and roughness on the whole.
     F(RReal4, mean, 0))
 MANY(RShapes, RShape)
+MAY(RShapeMay, RShape)
+
+// Whatever is ready, taken apart: c/open. No Rust has these.
+// What of it is meant: bones, materials and pieces by name, and of those only what lies between two corners, or nearer than `r` to a place. `parts`: how
+// many were on it then, for what came later is not meant.
+STRUCT(ROpenWhat, "OpenWhat",
+    F(RTexts, names, 0)
+    F(D3s, within, ANY)
+    F(RD3Opt, at, ANY)
+    F(double, r, ANY)
+    F(uint32_t, parts, ANY))
+// A figure as it was then, `made` (an RFigureRecipe): in its key all that it is made of. `files`: those it reads.
+KEYED(ROpenWhole, "OpenWhole")
+STRUCT(ROpenTaken, "OpenTaken",
+    F(ROpenWhole, of, 0)
+    F(ROpenWhat, what, 0)
+    F(RTexts, files, ANY))
+// Pieces of a solid, each all that hangs together: those of `which` by their size, 0 the largest, or the one nearest to `at`; and of them only what lies
+// between two corners, or nearer than `r` to `at`: cut there and closed. `rest`: all but that.
+STRUCT(ROpenPieces, "OpenPieces",
+    F(RShape, of, 0)
+    F(Ids, which, ANY)
+    F(D3s, within, ANY)
+    F(RD3Opt, at, ANY)
+    F(double, r, ANY)
+    F(bool, rest, ANY))
+// One thing done to a finished figure. Without `put`, `taken.what` goes. With it that solid, which is what became of `taken`, comes there: `own`: taken
+// from this very figure, before step `from` of these.
+STRUCT(ROpenStep, "OpenStep",
+    F(ROpenTaken, taken, 0)
+    F(RShapeMay, put, ANY)
+    F(bool, own, ANY)
+    F(uint32_t, from, ANY)
+    // Where, turned and as large as; nothing said: where it was.
+    F(RSpotMay, at, ANY)
+    F(D3, rot, ANY)
+    F(RD3Opt, scale, ANY)
+    F(RTextOpt, bone, ANY)
+    // What its bones are called there: "_2" after their names.
+    F(Text, end, ANY)
+    // Metres of new skin where it is sewn on; 0: it only stands there.
+    F(RRealOpt, join, ANY)
+    // What new skin is of; none: as the skin beside it.
+    F(RTextOpt, inside, ANY)
+    F(RSpan, span, OUT))
 FIELDS(RSolidMix,
     F(RShape, of, 0)
     F(Text, how, 0)
@@ -3582,7 +3630,6 @@ STRUCT(RTree, "Tree",
     F(ROwn, own, ANY)
     // How many triangles it has at most, its wood and its leaves together.
     F(RU32Opt, tris, ANY))
-MAY(RShapeMay, RShape)
 
 // src/world/plant.rs
 STRUCT(RPlant, "Plant",
@@ -4352,7 +4399,9 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_FORM, "Form", RForm, form)
     V(OP_SERPENT, "Serpent", RSerpentPiece, serpent)
     V(OP_FISH, "Fish", RFishPiece, fish)
-    V(OP_EDIT, "Edit", REdit, edit))
+    V(OP_EDIT, "Edit", REdit, edit)
+    V(OP_TAKEN, "Taken", ROpenTaken, taken)
+    V(OP_PIECES, "Pieces", ROpenPieces, pieces))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,
