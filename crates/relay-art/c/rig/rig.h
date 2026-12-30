@@ -208,6 +208,7 @@ struct Figure {
     FallSaids cloth;
     Drivens driven;
     Echoes echo;
+    const struct OpenMoved *moved;  // where skin was that is somewhere else since (open/), NULL: all is where it grew
     Slides slides; Hungs hung;      // bones of armour
     Words parts;                    // what was put on it, by its `part` layer
     Words named;

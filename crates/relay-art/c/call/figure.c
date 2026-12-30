@@ -99,7 +99,8 @@ bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out) {
     // Cloth lies on the body, not on its hair.
     if (r.human) { RHumanRecipe *h = NEW(RHumanRecipe, *r.human); h->hair = (RHumanHairOpt){0}; h->shapes = (RTexts){0}; h->bare_brow = h->bare_lid = false; OWN(h->fat); r.human = h; }
     if (r.beast) { RBeastRecipe *h = NEW(RBeastRecipe, *r.beast); h->shapes = (RTexts){0}; h->strands = false; r.beast = h; }
-    OWN(r.lumps); OWN(r.panels); OWN(r.hides); OWN(r.stains); OWN(r.inks); OWN(r.grafts); OWN(r.hung); OWN(r.stuffs); OWN(r.holds); OWN(r.clips); OWN(r.blend); OWN(r.sets);
+    OWN(r.lumps); OWN(r.panels); OWN(r.hides); OWN(r.stains); OWN(r.inks); OWN(r.grafts); OWN(r.hung); OWN(r.stuffs); OWN(r.holds); OWN(r.clips); OWN(r.blend); OWN(r.sets); OWN(r.opens);
+    for (size_t i = 0; i < r.opens.n; i++) { ROpenWhat *w = &AT(r.opens, i).taken.what; w->parts = (uint32_t)AFTER(w->parts); }
     for (size_t i = 0; i < r.clips.n; i++) { RActNoSpans *l = &AT(r.clips, i).acts; OWN(*l); for (size_t j = 0; j < l->n; j++) if (AT(*l, j).a.is == ACT_KEY) OWN(AT(*l, j).a.key.keys); }
     r.grooms = (__typeof__(r.grooms)){0}; r.hairs = (__typeof__(r.hairs)){0}; r.twist = NULL;
     for (size_t i = 0; i < f->bones.n; i++) {
@@ -570,7 +571,8 @@ static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_so
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("bandage", do_bandage), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
     TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones), TAKES("bird", do_bird), TAKES("insect", do_insect), TAKES("flag", do_flag),
-    TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion), TAKES("moves", call_moves)};
+    TAKES("grip", call_hold_grip), TAKES("hand", call_hold_hand), TAKES("locomotion", call_locomotion), TAKES("moves", call_moves),
+    TAKES("take", call_take), TAKES("put", call_put), TAKES("change", call_change)};
 static Text show_figure(Star *s, Val v) { const Handle *h = v.host->of; Text t = show(s, recipe_way_Text(), &h->name); return SAY("Figure(%.*s)", TX(t)); }
 static Val attr_figure(Star *s, Val v, Text name) { return recipe_is(name, "name") ? star_text(s, ((const Handle *)v.host->of)->name) : call_missing(s, "Figure", name); }
 const HostType call_FIGURE = {.name = "Figure", .methods = ON_FIGURE, .n = COUNT(ON_FIGURE), .attr = attr_figure, .show = show_figure};

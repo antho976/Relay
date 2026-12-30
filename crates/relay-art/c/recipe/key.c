@@ -29,6 +29,8 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
         case OP_TRIM: recipe_files(m, &o->trim.of, out); break;
         case OP_ADOPT: one_file(m, out, o->adopt.path); break;
         case OP_GROWN: if (o->grown.what.is == GROWN_KIND_GROUND) for (size_t i = 0; i < o->grown.what.ground->pressed.n; i++) every(m, &o->grown.what.ground->pressed.p[i].of, out); break;
+        case OP_TAKEN: for (size_t i = 0; i < o->taken.files.n; i++) one_file(m, out, o->taken.files.p[i]); break;
+        case OP_PIECES: recipe_files(m, &o->pieces.of, out); break;
         case OP_HAT: if (o->hat->with.is) recipe_files(m, &o->hat->with.v.a, out); break;
         default: break;                                    // the rest are made of numbers alone
     }
@@ -61,6 +63,7 @@ void recipe_files(Mem *m, const RShape *s, RTexts *out) {
             if (o->body->base) one_file(m, out, o->body->base->path);
             if (o->body->weights.is) one_file(m, out, o->body->weights.v);
             for (size_t i = 0; i < o->body->parts.n; i++) recipe_files(m, &o->body->parts.p[i].part.shape, out);
+            for (size_t i = 0; i < o->body->opens.n; i++) if (o->body->opens.p[i].put) recipe_files(m, o->body->opens.p[i].put, out);
             break;
         case SOLID_MODEL: of_model(m, o->model, out); break;
         default: break;                                    // an openwork holds none

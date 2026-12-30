@@ -13,6 +13,7 @@
 #pragma once
 #include "rig/rig.h"
 
+struct ROpenPieces;                          // recipe/recipe.h
 typedef const char *OpenWhy;                 // NULL: nothing is wrong
 
 // ---- split.c
@@ -35,6 +36,8 @@ Ids open_same(Mem *m, V3s at);
 /// Where faces that are meant meet others: rings of places in `same`, those meant on their left as one looks at the skin from outside.
 LIST(Ids, OpenRings);
 OpenRings open_rings(Mem *m, const Mesh *mesh, Ids same, Flags in);
+/// Where it ends though nothing was cut: the same of edges that only one face has.
+OpenRings open_borders(Mem *m, const Mesh *mesh, Ids same);
 /// The material a face is of, by its name: what it was before all of it was painted on one picture, if it was.
 Words open_mats(const Figure *f, Ids *of);
 
@@ -64,6 +67,19 @@ OpenWhy open_twice(Mem *m, Figure *f, const Figure *from, Flags limb, Pose went,
 /// The bones of a second set where the first are, in a clip that does not say where they go.
 void open_echo(Mem *m, const Figure *f, Clip *c);
 
+// ---- moved.c
+/// Skin that was moved since the body was made, for what goes by where a place on the body lies: how its coat grows.
+typedef struct { Tri3 now, was; } OpenShift;
+LIST(OpenShift, OpenShifts);
+/// `of`: by face of the mesh as it is now, 0 or 1 and which of `all` it went with.
+const struct OpenMoved *open_moved(Mem *m, const Mesh *mesh, Ids of, OpenShifts all, unsigned threads);
+/// Where a place by the skin was; `x`, `y`, `z` of here are those of `was` there. False: it is where it was.
+typedef struct { V3 at, here[3], there[3]; } OpenThere;
+bool open_there(const struct OpenMoved *o, V3 p, OpenThere *out);
+bool open_shift(const OpenShift *s, V3 p, OpenThere *out);
+V3 open_way_there(const OpenThere *t, V3 way);
+V3 open_way_here(const OpenThere *t, V3 way);
+
 // ---- join.c
 /// Skin added to a figure as it is: its slots of materials are `f`'s already.
 void open_added(Mem *m, Figure *f, const OpenSkin *s);
@@ -72,3 +88,17 @@ void open_added(Mem *m, Figure *f, const OpenSkin *s);
 OpenWhy open_sewn(Mem *m, Figure *f, const char *layer, float reach, unsigned threads);
 /// Where a part that went back does not end in the very points it was cut at, for it was made anew since, a band of skin along `rings` between the two.
 OpenWhy open_bridged(Mem *m, Figure *f, const char *layer, const V3s *rings, size_t many, unsigned threads);
+
+// ---- still.c
+/// Which piece each face is of, all that hangs together being one: 0 the largest. `boxes`: of each piece.
+LIST(Box3, OpenBoxes);
+Ids open_shells(Mem *m, const Mesh *mesh, OpenBoxes *boxes);
+/// The piece nearest to a place, by their boxes; of those it lies in the smallest.
+size_t open_nearest(const OpenBoxes *boxes, V3 at);
+/// These faces closed at `rings`, with the layers of what is beside; new faces have an `inner` of 1. `like`: by new point, which it is like.
+Mesh open_lidded(Mem *m, const Mesh *mesh, const OpenRings *rings, Ids *like);
+/// Of a solid the pieces in `which` (none: all), cut where `w` has a box or a ball, or (`rest`) all but that.
+OpenWhy open_pieces(Mem *m, const Mesh *solid, Ids which, const OpenWhat *w, bool rest, unsigned threads, Mesh *out);
+/// What a recipe says of that; and the boxes of all pieces, for a recipe that names them.
+OpenWhy open_loose(Mem *m, const Mesh *solid, const struct ROpenPieces *p, unsigned threads, Mesh *out);
+void open_bounds(Mem *m, const Mesh *of, V3s *lo, V3s *hi);

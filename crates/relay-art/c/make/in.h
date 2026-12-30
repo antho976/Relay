@@ -78,6 +78,11 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out);
 bool make_put(Mem *m, MakeFiles *out, const MakeFile *f, MakeWrong *wrong);
 Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out);
 
+/// What was taken out of something ready (c/open).
+Why make_opened(MakeNeeds *n, Mem *m, const ROp *o, const Makers *by, Mesh *out);
+/// The boxes a mesh's pieces lie in, the largest first.
+void make_shells(Mem *m, const Mesh *of, V3s *lo, V3s *hi);
+
 // ---- clayed.c
 /// The frames of a close look as the clay `s` is lies in them; `of` NULL: it is no clay.
 SolidClose make_aimed(Mem *m, const RShape *s, const Xf *lies, const SolidClose *by);

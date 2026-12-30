@@ -68,6 +68,7 @@ static Figure lasting(Mem *m, const Figure *f) {
     copy(o.skin.p, f->skin.p, f->skin.n * sizeof *f->skin.p);
     for (size_t i = 0; i < f->joints.n; i++) { Joint j = f->joints.p[i]; j.name = rig_words(m, "%s", j.name); PUSH(m, o.joints, j); }
     for (size_t i = 0; i < f->mats.n; i++) PUSH(m, o.mats, rig_words(m, "%s", f->mats.p[i]));
+    for (size_t i = 0; i < f->parts.n; i++) PUSH(m, o.parts, rig_words(m, "%s", f->parts.p[i]));
     return o;
 }
 static Why stood(FigCloths *c, const RFigureRecipe *r, bool lasts, const Figure **out) {
@@ -306,6 +307,12 @@ Why fig_body_mesh(FigCloths *c, Mem *m, const RFigureRecipe *of, Mesh *out) {
     Why why = stood(c, of, true, &f);
     pthread_mutex_unlock(&c->lock);
     if (!why) *out = f->mesh;
+    return why;
+}
+Why fig_body_stood(FigCloths *c, const RFigureRecipe *of, const Figure **out) {
+    pthread_mutex_lock(&c->lock);
+    Why why = stood(c, of, true, out);
+    pthread_mutex_unlock(&c->lock);
     return why;
 }
 static const RCloth *cloth_at(const RShape *s) { return s->is == SHAPE_SOLID && s->solid->is == SOLID_CLOTH ? s->solid->cloth : NULL; }

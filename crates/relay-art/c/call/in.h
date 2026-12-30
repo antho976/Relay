@@ -146,9 +146,10 @@ D2 call_pair(Star *s, Val v, const char *what);               // one number for 
 static inline RShape lathe_of(Star *s, const D2 *p, size_t n, uint32_t seg) { RShapeLathe o = {.seg = seg}; for (size_t i = 0; i < n; i++) ADD(o.prof, p[i]); return (RShape){.is = SHAPE_LATHE, .lathe = o}; }
 
 // ---- what is of more than one stuff: solids, each with the name of its material (star_world `KitValue`)
-typedef struct { CallParts parts; RTextOpt plumb; } CallKit;           // `plumb`: what it is called on a body it hangs from, plumb and free to turn
+typedef struct { CallParts parts; RTextOpt plumb; struct CallApart *apart; } CallKit;           // apart: open.c, once a piece of it was asked for; `plumb`: what it is called on a body it hangs from, plumb and free to turn
 extern const HostType call_KIT;
 Val call_kit(Star *s, CallKit k);
+Val call_kit_take(CALL_ARGS), call_kit_put(CALL_ARGS), call_kit_change(CALL_ARGS), call_kit_pieces(CALL_ARGS);          // open.c
 Val call_ground(CALL_ARGS);                                 // trodden.c: world.ground()
 Text call_kit_names(Star *s, const CallKit *k);               // of what it is, for a mistake
 const Text *call_kit_named(Star *s, const CallKit *k, Val mats);      // what each part is of, `mats` asked. NULL: told

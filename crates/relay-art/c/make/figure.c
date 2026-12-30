@@ -236,6 +236,15 @@ Why make_cloth(MakeNeeds *n, Mem *m, const Shape *s, Mesh *out) {
     if (!why) *out = solid_plain(m, &all, n->tool->threads);
     return why;
 }
+const char *open_taken(Mem *m, FigCloths *c, const ROpenTaken *t, unsigned threads, Mesh *out);          // open/steps.h and open.h, the same: a body has other words there
+const char *open_loose(Mem *m, const Mesh *solid, const ROpenPieces *p, unsigned threads, Mesh *out);
+void open_bounds(Mem *m, const Mesh *of, V3s *lo, V3s *hi);
+Why make_opened(MakeNeeds *n, Mem *m, const ROp *o, const Makers *by, Mesh *out) {
+    if (o->is == OP_TAKEN) return n->cloth ? open_taken(m, n->cloth->with.cloths, &o->taken, by->threads, out) : CALL_LATER "a figure's part here";
+    Mesh of; const Shape shape = make_shape(m, &o->pieces.of, &n->kit); Why why = model_thinned(m, &shape, by, 0, &of);
+    return why ? why : open_loose(m, &of, &o->pieces, by->threads, out);
+}
+void make_shells(Mem *m, const Mesh *of, V3s *lo, V3s *hi) { open_bounds(m, of, lo, hi); }
 Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
     V3s pts = {0}; V3 neck; Mesh with; Why why;
     if (!n->cloth) return CALL_LATER "a hat here";

@@ -88,7 +88,7 @@ OpenEdges open_edges(Mem *m, const Mesh *g, Ids same, const Flags *some) {
     return o;
 }
 static int by_from(const void *a, const void *b) { const Edge *x = a, *y = b; return x->v[0] != y->v[0] ? (x->v[0] < y->v[0] ? -1 : 1) : (x->v[1] > y->v[1]) - (x->v[1] < y->v[1]); }
-OpenRings open_rings(Mem *m, const Mesh *g, Ids same, Flags in) {
+static OpenRings rings_of(Mem *m, const Mesh *g, Ids same, Flags in, bool ends) {
     OpenRings rings = {0}; Mem own;
     mem_open(&own);
     const OpenEdges all = open_edges(&own, g, same, NULL); Edges cut = {0}; Flags gone = {0};
@@ -96,7 +96,7 @@ OpenRings open_rings(Mem *m, const Mesh *g, Ids same, Flags in) {
         int inside = 0, outside = 0; bool turned = false;
         for (to = i; to < all.n && all.p[to].lo == all.p[i].lo && all.p[to].hi == all.p[i].hi; to++) if (AT(in, all.p[to].face)) { inside++; turned = all.p[to].turned; } else outside++;
         // An edge of one face that is meant and of one that is not. One of two sheets that lie on one another has more of each, and is no edge of the cut.
-        if (inside != 1 || outside < 1) continue;
+        if (inside != 1 || (ends ? outside > 0 : outside < 1)) continue;
         PUSH(&own, cut, turned ? ((Edge){{all.p[i].hi, all.p[i].lo}}) : ((Edge){{all.p[i].lo, all.p[i].hi}}));
     }
     if (cut.n) qsort(cut.p, cut.n, sizeof *cut.p, by_from);
@@ -124,6 +124,8 @@ OpenRings open_rings(Mem *m, const Mesh *g, Ids same, Flags in) {
     mem_close(&own);
     return rings;
 }
+OpenRings open_rings(Mem *m, const Mesh *g, Ids same, Flags in) { return rings_of(m, g, same, in, false); }
+OpenRings open_borders(Mem *m, const Mesh *g, Ids same) { Flags all = {0}; SIZED(m, all, faces_of(g)); FILL(all, 1); return rings_of(m, g, same, all, true); }
 
 // ---- what is meant
 Words open_mats(const Figure *f, Ids *of) {

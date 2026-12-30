@@ -38,6 +38,37 @@ static void lid(Mem *m, V3s at, const Ids *ring, uint32_t first, Lid *out) {
     mem_close(&own);
 }
 static Ids back_round(Mem *m, const Ids *ring) { Ids o = {0}; for (size_t i = ring->n; i--;) PUSH(m, o, ring->p[i]); return o; }
+/// These faces closed at `rings`; see open.h.
+Mesh open_lidded(Mem *m, const Mesh *g, const OpenRings *rings, Ids *like) {
+    Mem own; Lid l = {0}; Ids from = {0}, at_of = {0}, corner_of = {0}, corner_at = {0}, face = {0}, face_of = {0}; OpenMids points = {0}, corners = {0}; const uint32_t n = (uint32_t)g->at.n;
+    mem_open(&own);
+    for (size_t i = 0; i < rings->n; i++) {
+        Ids r = back_round(&own, &rings->p[i]);
+        const size_t was = l.tris.n;
+        lid(&own, g->at, &r, n, &l);
+        for (size_t t = was; t < l.tris.n; t++) PUSH(&own, at_of, r.p[0]);
+        while (from.n < l.more.n) PUSH(&own, from, r.p[0]);
+    }
+    // Which corner and which face a point is of, for the layers.
+    SIZED(&own, corner_of, n);
+    FILL(corner_of, 0);
+    for (size_t t = 0; t < faces_of(g); t++) for (uint32_t c = g->from.p[t]; c < g->from.p[t + 1]; c++) { corner_of.p[AT(g->corners, c)] = c; PUSH(&own, face_of, (uint32_t)t); }
+    for (uint32_t v = 0; v < n; v++) PUSH(&own, points, ((OpenMid){v, v, 0.f}));
+    for (uint32_t c = 0; c < g->corners.n; c++) { PUSH(&own, corners, ((OpenMid){c, c, 0.f})); PUSH(m, corner_at, g->corners.p[c]); }
+    for (uint32_t t = 0; t < faces_of(g); t++) PUSH(&own, face, t);
+    for (size_t i = 0; i < l.more.n; i++) PUSH(&own, points, ((OpenMid){from.p[i], from.p[i], 0.f}));
+    for (size_t t = 0; t < l.tris.n; t++) {
+        const uint32_t c = AT(corner_of, AT(at_of, t));
+        PUSH(&own, face, AT(face_of, c));
+        for (int k = 0; k < 3; k++) { const uint32_t v = l.tris.p[t].v[k], cv = AT(corner_of, v < n ? v : from.p[v - n]); PUSH(m, corner_at, v); PUSH(&own, corners, ((OpenMid){cv, cv, 0.f})); }
+    }
+    Mesh o = open_made(m, g, points, corners, corner_at, face); Floats inner = {0}; const Layer *had = mesh_layer(&o, "inner"); const size_t first = faces_of(g);
+    for (size_t i = 0; i < l.more.n; i++) { o.at.p[n + i] = l.more.p[i]; if (like) PUSH(m, *like, from.p[i]); }
+    for (size_t t = 0; t < faces_of(&o); t++) PUSH(m, inner, t >= first ? 1.f : had && had->by == BY_FACE && had->data.kind == OF_F32 ? had->data.f32.p[t] : 0.f);
+    open_layer(m, &o, "inner", BY_FACE, (Data){.kind = OF_F32, .f32 = inner});
+    mem_close(&own);
+    return o;
+}
 
 static float told_as(float x) { return withinf(x / (float)OPEN_ROOM + 0.5f, 0.f, 1.f); }
 static float meant_by(float x) { return (x - 0.5f) * (float)OPEN_ROOM; }

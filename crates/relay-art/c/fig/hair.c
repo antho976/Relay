@@ -11,6 +11,7 @@
 #include "fig/swayed.h"
 #include "groom/look.h"
 #include "beast/back.h"
+#include "open/open.h"
 #include "fig/people.h"
 
 struct FigHair { GroomCardsList of; };
@@ -33,6 +34,22 @@ static float tuft(const void *of, V3 q) { return beast_tuft(of, q); }
 static float close_(const void *of, V3 q) { return beast_close(of, q); }
 static float bare(const void *of, V3 p) { return beast_bare(of, p); }
 static float long_of(const void *of, V3 p) { return beast_long(of, p); }
+// The same on skin that was moved since: as it is where that skin grew.
+typedef struct { const GroomHide *is; const struct OpenMoved *moved; } Shifted;
+#define SHIFTED(p, k) const Shifted *o = of; OpenThere t; const bool is = open_there(o->moved, mul(p, k), &t); const V3 p_ = is ? mul(t.at, 1.f / (k)) : p; const void *w = o->is->of
+#define THERE(d) (is ? open_way_there(&t, d) : (d))
+#define HERE(d) (is ? open_way_here(&t, d) : (d))
+static HideHair s_hair(const void *of, V3 p, V3 n) { SHIFTED(p, 1.f); HideHair h = o->is->hair(w, p_, THERE(n)); h.way = HERE(h.way); return h; }
+static bool s_hangs(const void *of, V3 p, HideLong *out) { SHIFTED(p, 1.f); if (!o->is->hangs(w, p_, out)) return false; out->first = HERE(out->first); out->fall = HERE(out->fall); return true; }
+static V3 s_falls(const void *of, V3 p, const HideLong *l) { SHIFTED(p, 1.f); HideLong own = *l; own.first = THERE(own.first); own.fall = THERE(own.fall); const V3 d = o->is->falls(w, p_, &own); return HERE(d); }
+static V3 s_way(const void *of, V3 q, V3 n) { SHIFTED(q, o->is->size); const V3 d = o->is->way(w, p_, THERE(n)); return HERE(d); }
+static float s_tuft(const void *of, V3 q) { SHIFTED(q, o->is->size); return o->is->tuft(w, p_); }
+static float s_close(const void *of, V3 q) { SHIFTED(q, o->is->size); return o->is->close(w, p_); }
+static float s_bare(const void *of, V3 p) { SHIFTED(p, 1.f); return o->is->bare(w, p_); }
+static float s_long(const void *of, V3 p) { SHIFTED(p, 1.f); return o->is->long_(w, p_); }
+#undef SHIFTED
+#undef THERE
+#undef HERE
 static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out) { const char *why; return fig_fewer(m, f, f->clips, tris, ((const FigNeeds *)of)->threads, out, &why); }
 
 // ---- as it falls
@@ -136,7 +153,7 @@ static GroomCardsList cards_once(Mem *m, const RFigureRecipe *r, const FigNeeds 
 }
 
 bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figure *lods, size_t many, struct FigHair **out, size_t *tris, RSpan *at, const char **why) {
-    size_t cap = 0; struct FigHair *h = mem_grow(m, NULL, &cap, 1, sizeof *h); HumanRecipe who; BeastHide hide; GroomHide skin = {0}; GroomWith with = {.threads = n->threads}; Grooms grown = {0}; const Toned toned = {r, n->paint};
+    size_t cap = 0; struct FigHair *h = mem_grow(m, NULL, &cap, 1, sizeof *h); HumanRecipe who; BeastHide hide; GroomHide skin = {0}, moved; Shifted shifted; GroomWith with = {.threads = n->threads}; Grooms grown = {0}; const Toned toned = {r, n->paint};
     if (r->human) who = fig_told(m, r->human);
     RGroomRecipes all = groom_all_of(m, r, r->human ? &who : NULL, (GroomPaint){&toned, tone});
     if (r->beast && all.n) {
@@ -146,6 +163,7 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
         for (size_t i = 0; i < hide.plan.coat.n; i++) coat = mostf(coat, hide.plan.coat.p[i].thick);
         skin = (GroomHide){&hide, hair, hangs, falls, way, tuft, close_, bare, long_of, fig_word(m, r->beast->kind), hide.size, hide.plan.skull.ear_size[0], hide.plan.mane, coat, hide.plan.brush.n != 0, beast_ear_axes(&hide.head).c[2], hide.plan.skull.beard > 0.f, hide.plan.kind->gait && hide.plan.mane <= 0.f};
         with.hide = &skin;
+        if (f->moved) { shifted = (Shifted){&skin, f->moved}; moved = skin; moved.of = &shifted; moved.hair = s_hair; moved.hangs = s_hangs; moved.falls = s_falls; moved.way = s_way; moved.tuft = s_tuft; moved.close = s_close; moved.bare = s_bare; moved.long_ = s_long; with.hide = &moved; }
     }
     if (r->human && all.n) { with.lore = n->lore(n->of); with.ground = with.lore->ground; }
     for (size_t i = 0; i < all.n; i++) {
