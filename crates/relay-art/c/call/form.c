@@ -240,17 +240,25 @@ Val call_on_place(CALL_ARGS) {
     OPTIONS(b, "place", 1, "name", "by");
     const Text name = text(&b, "name", ""); const D3 by = three(&b, "by", (D3){0}); Xf lies = xf_none();
     const RForm *f = form_in(self.host->of, &lies, 0);
-    D3 on;
     if (BAD) return WRONG_;
-    if (call_start_place(s, self.host->of, name, f != NULL, &on)) return star_tuple(s, (const Val[]){star_num(on.c[0] + by.c[0]), star_num(on.c[1] + by.c[1]), star_num(on.c[2] + by.c[2])}, 3);
-    if (BAD) return WRONG_;
-    if (!f) STOP("place() is where a named place of a start() or a solid.form() is; there is none in this solid");
+    if (!f) {
+        CallSeat o;
+        if (!call_seat(s, self.host->of, name, "place()", &o)) return WRONG_;
+        return star_tuple(s, (const Val[]){star_num(o.at.m[0][3] + by.c[0]), star_num(o.at.m[1][3] + by.c[1]), star_num(o.at.m[2][3] + by.c[2])}, 3);
+    }
     RoughAsk ask = asked(s, f); RoughSpots all = {0}; const char *why = NULL; RoughNames names = {0};
     if (!rough_spots(store(s)->m, &ask, &all, &why)) STOP("place(): %s", why);
     for (size_t i = 0; i < all.n; i++) {
         const RoughSpot *p = &AT(all, i);
         if (recipe_is(name, p->name)) { const V3 at = xf_point(&lies, p->at); return star_tuple(s, (const Val[]){star_num((double)at.c[0] + by.c[0]), star_num((double)at.c[1] + by.c[1]), star_num((double)at.c[2] + by.c[2])}, 3); }
         ADD(names, p->name);
+    }
+    // Beside a form there may be more in it that has places.
+    RTexts more = {0}; CallSeat o;
+    call_seat_names(s, self.host->of, &more);
+    if (more.n) {
+        if (!call_seat(s, self.host->of, name, "place()", &o)) return WRONG_;
+        return star_tuple(s, (const Val[]){star_num(o.at.m[0][3] + by.c[0]), star_num(o.at.m[1][3] + by.c[1]), star_num(o.at.m[2][3] + by.c[2])}, 3);
     }
     const char *near = star_nearest(s, name, names.p, names.n);
     if (near) STOP("place() a %s has no %q; did you mean %q? It has %t", ask.kind, name, recipe_words(near), joined(s, names));

@@ -3,7 +3,6 @@
 
 const StartKind *start_nth(size_t i) {
     for (size_t k = 0; start_LIVE[k]; k++) if (!i--) return start_LIVE[k];
-    for (size_t k = 0; start_MADE[k]; k++) if (!i--) return start_MADE[k];
     return NULL;
 }
 const StartKind *start_kind(Text name) {
@@ -33,7 +32,7 @@ double start_fine(double size, double narrow) { return within(narrow * 0.42, siz
 static StartWork work_of(Mem *m, const StartAsk *a) {
     return (StartWork){.m = m, .ask = a, .form = a->kind->forms[0] ? a->kind->forms[a->form] : "", .on = xf_none(), .by = 1., .narrow = 1e9};
 }
-bool start_made(Mem *m, const StartAsk *a, StartWork *w) {
+bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
     *w = work_of(m, a);
     a->kind->make(w);
     if (w->why) return false;
@@ -53,20 +52,21 @@ static D3 long1(D3 a) { const double l = dlen(a); return l > 1e-12 ? dmul(a, 1. 
 /// A way as it is once it lies so: one long.
 static D3 way_at(const Xf *x, D3 v) { D3 o; for (int r = 0; r < 3; r++) o.c[r] = x->m[r][0] * v.c[0] + x->m[r][1] * v.c[1] + x->m[r][2] * v.c[2]; return long1(o); }
 static D3 over(D3 p) { p.c[0] = -p.c[0]; return p; }
-static const char *sided(Mem *m, const char *name, const char *side) {
-    const size_t n = strlen(name), k = strlen(side);
+/// Two words, one after the other.
+static const char *sided(Mem *m, const char *side, const char *name) {
+    const size_t k = strlen(name), n = strlen(side);
     size_t cap = 0;
     char *o = mem_grow(m, NULL, &cap, n + k + 1, 1);
-    memcpy(o, name, n);
-    memcpy(o + n, side, k + 1);
+    memcpy(o, side, n);
+    memcpy(o + n, name, k + 1);
     return o;
 }
 void start_spot(StartWork *w, const char *name, D3 at, D3 out, D3 front, double r, bool both) {
     if (w->quiet) return;
-    StartSpot o = {.name = both ? sided(w->m, name, "_l") : name, .at = wide_at(&w->on, at), .out = way_at(&w->on, out), .front = way_at(&w->on, front), .r = r * w->by};
+    StartSpot o = {.name = both ? sided(w->m, "left ", name) : name, .at = wide_at(&w->on, at), .out = way_at(&w->on, out), .front = way_at(&w->on, front), .r = r * w->by};
     PUSH(w->m, w->spots, o);
     if (!both) return;
-    o.name = sided(w->m, name, "_r"); o.at = over(o.at); o.out = over(o.out); o.front = over(o.front);
+    o.name = sided(w->m, "right ", name); o.at = over(o.at); o.out = over(o.out); o.front = over(o.front);
     PUSH(w->m, w->spots, o);
 }
 const StartSpot *start_place(const StartSpots *s, const char *name) { for (size_t i = 0; i < s->n; i++) if (!strcmp(s->p[i].name, name)) return &s->p[i]; return NULL; }
@@ -157,11 +157,11 @@ void start_other(StartWork *w, const StartAsk *a, D3 at, D3 out, D3 front, doubl
     for (size_t i = 0; i < in.spots.n; i++) {
         StartSpot o = in.spots.p[i];
         if (!strcmp(o.name, a->kind->root ? a->kind->root : "")) continue;
-        const char *name = named ? sided(w->m, sided(w->m, named, "_"), o.name) : o.name;
-        o.name = both ? sided(w->m, name, "_l") : name;
+        const char *name = named ? sided(w->m, sided(w->m, named, " "), o.name) : o.name;
+        o.name = both ? sided(w->m, "left ", name) : name;
         PUSH(w->m, w->spots, o);
         if (!both) continue;
-        o.name = sided(w->m, name, "_r"); o.at = over(o.at); o.out = over(o.out); o.front = over(o.front);
+        o.name = sided(w->m, "right ", name); o.at = over(o.at); o.out = over(o.out); o.front = over(o.front);
         PUSH(w->m, w->spots, o);
     }
 }

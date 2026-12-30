@@ -3,12 +3,12 @@
 //
 // Each kind is one entry of a list and one function that lays it down in metres, at the size the thing usually has:
 //   live.c, live_*.c   what lives: clay (steps of balls, limbs, flaps, swellings), `start_limb` .. below
-//   made.c, made_*.c   what is made: any shape a recipe has (`w->shape`), with its places
+//   made.c, made_*     what is made: solids, written in recipes of the tool's own (made.h)
 // A kind with a root is a part: its root is at (0, 0, 0) and it grows from there along +Z, its front, palm or underside to -Y; what stands by itself stands on
 // z = 0 and faces -Y, its left at +X. Whoever calls brings it to its size.
 //
 //   StartAsk ask = {.kind = start_kind("hand"), .form = 0}; start_usual(&ask);
-//   StartWork w; if (!start_made(m, &ask, &w)) .. w.why; else w.shape, w.spots
+//   StartWork w; if (!start_lay(m, &ask, &w)) .. w.why; else w.shape, w.spots
 #pragma once
 #include "recipe/recipe.h"
 
@@ -28,9 +28,9 @@ typedef struct {
     const char *root;                                           // the place it grows from; NULL: it stands by itself, and is set by its middle
     void (*make)(StartWork *w);
 } StartKind;
-extern const StartKind *const start_LIVE[], *const start_MADE[];    // NULL after the last
+extern const StartKind *const start_LIVE[];    // NULL after the last
 const StartKind *start_kind(Text name);                         // NULL for none
-const StartKind *start_nth(size_t i);                           // of both lists; NULL past the last
+const StartKind *start_nth(size_t i);                           // NULL past the last
 size_t start_form(const StartKind *k, Text name);               // START_FORMS for none
 double start_slid(const StartSlider *s, size_t form);           // as it is unsaid
 double start_long(const StartKind *k, size_t form);
@@ -42,13 +42,13 @@ struct StartWork {
     const StartAsk *ask;
     const char *form;                                           // "" where it has none
     StartSpots spots;
-    RShape shape;                                               // what came out: what `make` put there, or the clay of its steps
+    RShape shape;                                               // what came out: the clay of its steps
     RClaySteps steps; double narrow;                            // half as thick as its thinnest part is
     Xf on; double by;                                           // where the steps go that are laid now, and how large: what is part of another kind
     bool quiet;                                                 // of that no places
     const char *why;
 };
-bool start_made(Mem *m, const StartAsk *a, StartWork *w);
+bool start_lay(Mem *m, const StartAsk *a, StartWork *w);
 double start_set(const StartWork *w, const char *slider);
 bool start_is(const StartWork *w, const char *form);
 /// The clay so many times as large; its places too.
@@ -56,7 +56,7 @@ RClay start_scaled(Mem *m, const RClay *c, double by);
 double start_fine(double size, double narrow);                  // metres between the points of its skin: coarse, but no thin part is lost
 
 // ---- for who lays one down
-/// A place. `both`: name_l at +x and name_r, its mirror image.
+/// A place. `both`: "left .." at +x and "right ..", its mirror image.
 void start_spot(StartWork *w, const char *name, D3 at, D3 out, D3 front, double r, bool both);
 const StartSpot *start_place(const StartSpots *s, const char *name);   // NULL for none
 /// Rows of x, y, z, how far it goes out across and along `up` (0: as far). join: how wide it melts into what is there, below 0 as suits it.

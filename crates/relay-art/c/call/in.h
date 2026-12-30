@@ -186,6 +186,18 @@ extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           
 Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);
 /// What clay goes on from (form.c), and where a named place of it is.
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS), call_on_set(CALL_ARGS);
+/// Places by name on any solid (seats.c): z out of it there, y up it; `wide` is half as wide as it is there, along x and along y, 0 where it says nothing.
+/// They are kept beside the recipe, not in it, and found again through what is done to the solid after: moved, cut, joined, bevelled, bent, copied, made clay.
+typedef struct { const char *name; Xf at; D2 wide; } CallSeat;
+/// whole: they are all there are, and none inside it is looked for. What is had with `root` grows from there, else from (0, 0, 0) up z; `named`, `size`: what it
+/// is called where it is set on another, and how large it was made, metres; all of these 0 where nobody said.
+typedef struct { CallSeat *p; size_t n, cap; bool whole; const char *root, *named; double size; } CallSeats;
+Val call_seated(Star *s, RShape of, const CallSeats *seats);          // the solid, with these places on it
+bool call_seat(Star *s, const RShape *of, Text name, const char *who, CallSeat *out);      // false: told, with those there are
+bool call_seat_there(Star *s, const RShape *of, Text name, const char *who, CallSeat *out);     // the same without a word where there is none so called
+void call_seats_all(Star *s, const RShape *of, CallSeats *out);       // every one where it is now, with the root, name and size of the outermost that has them; what cannot be found again is left out
+void call_seat_names(Star *s, const RShape *of, RTexts *out);         // all of them, in order; one that is there again is "foot 2", "foot 3"
+Val call_on_seat(CALL_ARGS);
 /// The part of a form a solid is, made to be set into something; NULL: it is none.
 const RForm *call_part_of(const RShape *o);
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;
@@ -194,6 +206,7 @@ extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, cal
 RShape call_grown(Star *s, const RGrownKind *what, uint32_t part, uint32_t level);      // world.c: part of what a generator makes, 0 close to
 Val call_stages(CALL_ARGS);                                     // stages.c: `a.stages()`
 Val snug_pieces(CALL_ARGS);                                                   // c/kit/calls.c
+Val start_made(CALL_ARGS);                                                    // c/start/made.c
 Val call_later(Star *s, const char *name);
 /// `attr` of a kind: a call the Rust has on it and the C has not yet.
 Val call_missing(Star *s, const char *kind, Text name);

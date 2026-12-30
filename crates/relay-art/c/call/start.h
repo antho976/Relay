@@ -6,8 +6,7 @@
 /// Every slider a kind of c/start may have. One more goes here and in told/shapes.txt.
 #define START_SLID "thick", "long", "bend", "curl", "spread", "fingers", "head", "legs", "neck", "wings", "open", "twist", "petals", "branches", "fins", "jaw", "nose", "arms", "wide"
 Val call_start(CALL_ARGS), call_set_on(Bound *b, Val self);
-/// Where a place of that name is on a shape that has any. False: it has none; or with `may`, not that one. Else told, where there is none so called.
-bool call_start_place(Star *s, const RShape *o, Text name, bool may, D3 *at);
+const RClay *call_start_clay(const RShape *o);                         // the clay a start is, however it lies; NULL where it is none, or has been drawn on
 bool call_form_place(Star *s, const RShape *o, Text name, D3 *at);      // form.c: the same of a solid.form() in it; tells nothing
 
 // ---- clay.c

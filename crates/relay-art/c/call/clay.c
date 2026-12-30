@@ -12,6 +12,8 @@ RClay call_clay_of(Star *s, Val self) {
     RClayStep in = {.is = CLAY_IS_MELD, .join = {true, 0.}};
     ADD(in.of, *of);
     ADD(c.steps, in);
+    const RClay *begun = call_start_clay(of);
+    if (begun) c.fine = begun->fine;
     return c;
 }
 static double begun_fine(Star *s, const RClay *c, const RClayStep *more, size_t n);

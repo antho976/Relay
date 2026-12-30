@@ -52,7 +52,7 @@ static void finger(StartWork *w, Finger f, double splay, double curl, double thi
 }
 static void hand(StartWork *w) {
     const double curl = start_set(w, "curl"), spread = start_set(w, "spread"), t = start_set(w, "thick"), many = floor(start_set(w, "fingers") + .5);
-    static const char *const TIPS[5][5] = {{"middle_tip"}, {"index_tip", "ring_tip"}, {"index_tip", "middle_tip", "ring_tip"}, {"index_tip", "middle_tip", "ring_tip", "pinky_tip"}, {"index_tip", "middle_tip", "ring_tip", "pinky_tip", "sixth_tip"}};
+    static const char *const TIPS[5][5] = {{"middle tip"}, {"index tip", "ring tip"}, {"index tip", "middle tip", "ring tip"}, {"index tip", "middle tip", "ring tip", "pinky tip"}, {"index tip", "middle tip", "ring tip", "pinky tip", "sixth tip"}};
     const Finger all[4] = {INDEX, MIDDLE, RING, PINKY};
     const size_t n = (size_t)many - 1;
     // The palm: narrow at the wrist, broad and flat at the knuckles, a pad under the thumb and one across from it.
@@ -73,7 +73,7 @@ static void hand(StartWork *w) {
     start_limb(w, ROWS({j[0].c[0], j[0].c[1], j[0].c[2], .0120 * t, .0120 * t}, {j[1].c[0], j[1].c[1], j[1].c[2], .0118 * t, .0125 * t}, {j[2].c[0], j[2].c[1], j[2].c[2], .0104 * t, .0104 * t}, {j[3].c[0], j[3].c[1], j[3].c[2], .0092 * t, .0080 * t}), FRONT_, .010, false);
     const D3 end = dsub(j[3], j[2]);
     start_spot(w, "wrist", d3(0., .002, 0.), DOWN_, FRONT_, .0235 * t, false);
-    start_spot(w, "thumb_tip", dadd(j[3], dmul(end, .0085 / dlen(end))), end, FRONT_, .006 * t, false);
+    start_spot(w, "thumb tip", dadd(j[3], dmul(end, .0085 / dlen(end))), end, FRONT_, .006 * t, false);
     start_spot(w, "palm", d3(0., -.013 * t, .058), FRONT_, UP_, .020, false);
     start_spot(w, "back", d3(0., .017 * t, .055), BACK_, UP_, .020, false);
 }
