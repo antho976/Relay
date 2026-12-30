@@ -185,6 +185,8 @@ readlink
 realpath
 recv
 recvmsg
+remainder
+remainderf
 rename
 rint
 rintl
