@@ -599,8 +599,7 @@ CALL(do_randint) {
     UNUSED_;
     int32_t from = (int32_t)a[0].i, to = (int32_t)a[1].i;
     if (to < from) STOP("randint() needs a <= b");
-    int32_t wide_ = (int32_t)((uint32_t)to - (uint32_t)from + 1u);
-    return star_int((int32_t)((uint32_t)from + (uint32_t)(int32_t)((double)wide_ * dice(self))));
+    return star_int(from + (int64_t)((double)((int64_t)to - from + 1) * dice(self)));
 }
 CALL(do_choice) {
     UNUSED_;
