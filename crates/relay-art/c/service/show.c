@@ -331,7 +331,7 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
         if (from->of.n) return WRONG(a, "%s is one file: leave out of=%s, or show the recipe it came from", rel, jot_quoted(m, jot_t(from->of.p[0])));
         const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong);
         if (!p) return false;
-        if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
+        if ((why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
         bytes_put(m, &told, b.p, b.n);
         if (!strcasecmp(rel + strlen(rel) - 4, ".fbx")) {
             FigureCall *k = duty_figures(a);
@@ -599,7 +599,7 @@ static const char *picture(Duty *a, const char *rel) {
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     Tree *no_ = NULL;
     if (!p) return NULL;
-    if ((why = service_read(m, p, false, &b))) return WRONG(a, "reference %s: %s", rel, why);
+    if ((why = service_read(m, p, false, &b))) return WRONG(a, "reference %s: %s", rel, service_near(m, p, rel, why));
     if (b.n < 12) return WRONG(a, "reference %s: failed to fill whole buffer", rel);
     if (memcmp(b.p, "\x89PNG", 4) && memcmp(b.p, "\xFF\xD8\xFF", 3) && (memcmp(b.p, "RIFF", 4) || memcmp(b.p + 8, "WEBP", 4))) return WRONG(a, "reference %s is not a PNG, a JPEG or a WebP picture", rel);
     const char *root = service_inside(m, a->root, jot_t("."), &no_);

@@ -1,5 +1,6 @@
 // Where a call may read and write, and files read and written: `inside`, the write roots, `write_atomic` of src/service.rs.
 #define _GNU_SOURCE
+#include "file/near.h"
 #include "service/guard.h"
 #include "service/in.h"
 #include "probe/pack.h"
@@ -12,6 +13,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+const char *service_near(Mem *m, const char *path, const char *rel, const char *why) {
+    if (strncmp(why, "No such file", 12) && strncmp(why, "Not a directory", 15)) return why;
+    const char *more = file_near(m, path, rel);
+    return *more ? jot_fmt(m, "no such file%s", more) : why;
+}
 const char *service_os(Mem *m, int e) { char b[160]; return jot_fmt(m, "%s (os error %d)", strerror_r(e, b, sizeof b), e); }
 Tree *service_fail(Mem *m, const char *how, ...) {
     va_list a, b;

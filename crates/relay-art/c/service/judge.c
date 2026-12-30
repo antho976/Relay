@@ -41,7 +41,7 @@ static bool file_of(Duty *a, const char *rel, struct Figure **is, const char **k
     if (!service_figure(k, rel, NULL, &ALL, f, NULL, NULL)) { a->wrong = k->wrong; return false; }
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(a->m, p, false, &b))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = service_read(a->m, p, false, &b))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
     blake3_hasher_init(&h);
     blake3_hasher_update(&h, b.p, b.n);
     blake3_hasher_finalize(&h, sum, 32);

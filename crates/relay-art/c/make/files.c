@@ -1,5 +1,6 @@
 // The models a recipe reads: src/engine.rs, `files`, with `inside` of src/service.rs, by which nothing outside the worktree is read.
 #include "make/in.h"
+#include "file/near.h"
 #include "fig/ask.h"
 #include "model/npz.h"
 #include "stuff/own.h"
@@ -49,7 +50,10 @@ bool make_read(Mem *m, const char *root, const char *path, Bytes *out, const cha
     Wrong w;
     *why = NULL;
     if (!root) *why = make_say(m, "%s cannot be read here: this build has no worktree", path);
-    else if ((p = inside(m, root, path, why)) && !file_load(m, p, (size_t)1 << 28, out, &w)) *why = make_say(m, "%s: %s", path, w.why);
+    else if ((p = inside(m, root, path, why)) && !file_load(m, p, (size_t)1 << 28, out, &w)) {
+        const char *more = access(p, F_OK) ? file_near(m, p, path) : "";
+        *why = *more ? make_say(m, "%s: no such file%s", path, more) : make_say(m, "%s: %s", path, w.why);
+    }
     return !*why;
 }
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at) {
@@ -61,7 +65,11 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
         const char *p = inside(m, root, path, &why);
         if (!p) return why;
         int there = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-        if (there < 0) return make_say(m, "%s: %s", path, os(m, errno));
+        if (there < 0) {
+            const int e = errno;
+            const char *more = e == ENOENT || e == ENOTDIR ? file_near(m, p, path) : "";
+            return *more ? make_say(m, "%s: no such file%s", path, more) : make_say(m, "%s: %s", path, os(m, e));
+        }
         close(there);
         Bytes b = {0};
         Wrong w;
@@ -105,6 +113,11 @@ Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out
             memcpy(r.key.c, sum.b, sizeof r.key.c);
             PUSH(m, *out, r);
             continue;
+        }
+        if (as.n >= 12) {
+            uint32_t whole_;
+            memcpy(&whole_, as.p + 8, 4);
+            if (whole_ > as.n) return make_say(m, "%s: it is cut short: %zu bytes of %u are there", path, as.n, whole_);
         }
         Imported im;
         why = import_glb(m, as.p, as.n, (Named){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)}, &im);

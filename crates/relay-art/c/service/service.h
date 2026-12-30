@@ -107,5 +107,7 @@ const char *service_unlike(Mem *m);         // no two are alike, of whatever pro
 /// of every program that is no more; `deep` folders down.
 size_t service_swept(Mem *m, const char *dir, int deep, long pid);
 Text service_base64(Mem *m, const uint8_t *p, size_t n);
+/// `why`, and where that is that there is no such file, the one that was meant (file/near.h): `path` where it was looked for, `rel` as it was asked.
+const char *service_near(Mem *m, const char *path, const char *rel, const char *why);
 const char *service_os(Mem *m, int e);      // `No such file or directory (os error 2)`
 const char *service_nearest(Mem *m, Text name, const char *const *names, size_t n);

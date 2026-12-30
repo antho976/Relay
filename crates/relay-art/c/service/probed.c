@@ -10,7 +10,7 @@ static bool opened(Duty *a, const char *rel, Probed *o) {
     Mem *m = a->m;
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     o->name = jot_word_of(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
     return true;

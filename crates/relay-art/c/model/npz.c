@@ -23,11 +23,11 @@ static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
     PUSH(m, text, 0);
     const char *head = (const char *)text.p, *descr = after_key(head, "'descr'"), *turned = after_key(head, "'fortran_order'"), *shape = after_key(head, "'shape'");
     if (!descr || !turned || !shape || descr[0] != '\'' || shape[0] != '(') return "has no head that can be read";
-    if (descr[1] == '>' || !descr[1] || !descr[2] || !strchr("fiu", descr[2]) || !isdigit((unsigned char)descr[3]) || descr[4] != '\'') return "is not of plain numbers (float32, float64, int32, int64, uint8)";
+    if (descr[1] == '>' || !descr[1] || !descr[2] || !strchr("fiu", descr[2]) || !isdigit((unsigned char)descr[3]) || descr[4] != '\'') return "is not of plain numbers (float32, float64, int32, int64, uint8): .astype(np.float32) makes it so";
     a->kind = descr[2];
     a->size = (size_t)(descr[3] - '0');
     a->turned = !strncmp(turned, "True", 4);
-    if (!(a->size == 1 || a->size == 2 || a->size == 4 || a->size == 8) || (a->kind == 'f' && a->size < 2)) return "is not of plain numbers (float32, float64, int32, int64, uint8)";
+    if (!(a->size == 1 || a->size == 2 || a->size == 4 || a->size == 8) || (a->kind == 'f' && a->size < 2)) return "is not of plain numbers (float32, float64, int32, int64, uint8): .astype(np.float32) makes it so";
     size_t dims[3] = {0, 1, 1}, many = 0;
     for (const char *s = shape + 1; *s && *s != ')';) {
         if (!isdigit((unsigned char)*s)) { s++; continue; }
@@ -177,7 +177,11 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
     static const char *const NEED[] = {"v", "f", "c"};
     Why bad = import_arrays(&own, file, n, NEED, 3, &all);
     const Array *v = called(&all, POINTS, sizeof POINTS / sizeof *POINTS), *f = called(&all, FACES, sizeof FACES / sizeof *FACES), *c = called(&all, COLORS, sizeof COLORS / sizeof *COLORS);
-    for (size_t i = 0; i < all.n && !bad; i++) if (all.p[i].deep > 1 && (&all.p[i] == v || &all.p[i] == f || &all.p[i] == c)) bad = solid_why(&own, "has an array %s that has more than two dimensions", all.p[i].name);
+    for (size_t i = 0; i < all.n && !bad; i++) if (all.p[i].deep > 1 && (&all.p[i] == v || &all.p[i] == f || &all.p[i] == c)) {
+        const Array *a = &all.p[i];
+        if (a->each == 1 && (a->rows == 3 || a->rows == 4)) bad = solid_why(&own, "has %s lying down, (%zu, %zu): turn it, %s.T is (%zu, %zu)", a->name, a->rows, a->deep, a->name, a->deep, a->rows);
+        else bad = solid_why(&own, "has an array %s that is no row of three numbers for each, but (%zu, %zu%s)", a->name, a->rows, a->deep, a->each > 1 ? ", .." : "");
+    }
     if (bad) bad = solid_why(mem, "it %s", bad);
     else if (!v || !f) {
         const char *l = "";
@@ -194,11 +198,17 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
     for (size_t i = 0; i < v->rows && !bad; i++) {
         const float p[3] = {(float)real_at(v, i, 0), (float)real_at(v, i, 2), -(float)real_at(v, i, 1)};
         for (int k = 0; k < 3; k++) {
-            if (!(fabsf(p[k]) < 1e9f)) { bad = solid_why(mem, "its point %zu is no number, or nowhere near", i); break; }
+            if (!(fabsf(p[k]) < 1e9f)) {
+                size_t more = 0;
+                for (size_t q = i + 1; q < v->rows; q++) more += !(fabs(real_at(v, q, 0)) < 1e9 && fabs(real_at(v, q, 1)) < 1e9 && fabs(real_at(v, q, 2)) < 1e9);
+                bad = solid_why(mem, "its point %zu is at (%g, %g, %g), which is no place%s", i, real_at(v, i, 0), real_at(v, i, 1), real_at(v, i, 2), more ? solid_why(&own, "; nor are %zu more", more) : "");
+                break;
+            }
             lo[k] = least(lo[k], (double)p[k]); hi[k] = most(hi[k], (double)p[k]);
         }
         memcpy(to + i * 12, p, 12);
     }
+    if (!bad && !(hi[0] > lo[0] || hi[1] > lo[1] || hi[2] > lo[2])) bad = solid_why(mem, "its %zu points all lie in one place, (%g, %g, %g)", v->rows, lo[0], -hi[2], lo[1]);
     const size_t cut = f->each - 2, corners = f->rows * cut * 3, colors_at = data.n;
     if (c) {
         // Whole numbers go to 255; others to 1, or to 255 where any is over 1.
@@ -213,7 +223,11 @@ Why import_npz(Mem *mem, const void *file, size_t n, bool *colored, Bytes *glb) 
         uint32_t q[4] = {0};
         for (size_t k = 0; k < f->each && !bad; k++) {
             const double x = real_at(f, i, k);
-            if (!(x >= 0. && x < (double)v->rows)) bad = solid_why(mem, "its face %zu has the point %.0f, and there are %zu", i, x, v->rows); else q[k] = (uint32_t)x;
+            if (!(x >= 0. && x < (double)v->rows)) {
+                double least_ = INFINITY;
+                for (size_t r = 0; r < f->rows; r++) for (size_t e = 0; e < f->each; e++) least_ = least(least_, real_at(f, r, e));
+                bad = solid_why(mem, "its face %zu has the point %.0f, and there are points 0 to %zu%s", i, x, v->rows - 1, least_ == 1. && x == (double)v->rows ? ": it counts from 1; f - 1 is right" : "");
+            } else q[k] = (uint32_t)x;
         }
         for (size_t t = 0; t < cut; t++) memcpy(to + (i * cut + t) * 12, (uint32_t[3]){q[0], q[t + 1], q[t + 2]}, 12);
     }

@@ -234,7 +234,7 @@ static const char *of_picture(Duty *a, const char *picture, Tree *v) {
     if (!(n >= 1. && n <= 16. && n == floor(n)) || !(first >= 0. && first <= 1e9 && first == floor(first))) return WRONG(a, "adopt's seeds is how many are made, 1 to 16, and seed the first one's number");
     const char *from = service_inside(m, a->root, jot_t(picture), &a->wrong), *best = NULL;
     if (!from) return NULL;
-    if (access(from, R_OK)) return WRONG(a, "%s: %s", picture, service_os(m, errno));
+    if (access(from, R_OK)) return WRONG(a, "%s: %s", picture, service_near(m, from, picture, service_os(m, errno)));
     double most_ = -1e9;
     Tree *tried = jot_list(m);
     for (int64_t i = 0; i < (int64_t)n; i++) {
@@ -280,7 +280,7 @@ Tree *duty_do_adopt(Duty *a) {
     const char *p = service_inside(m, a->root, jot_t(path), &a->wrong);
     if (!p) return NULL;
     Bytes b;
-    if ((why = brought_no(m, path)) || (why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", path, why);
+    if ((why = brought_no(m, path)) || (why = service_read(m, p, false, &b))) return WRONG(a, "%s: %s", path, service_near(m, p, path, why));
     const Tree *said = jot_get(a->req, "origin");
     if (!jot_none(said)) {
         if (said->kind != JSON_OBJECT) return WRONG(a, "adopt's origin is where it came from, {\"by\": \"TripoSG\", \"licence\": \"MIT\", \"seed\": \"1\"}");

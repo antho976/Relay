@@ -128,7 +128,7 @@ bool duty_recipe(Duty *a, const char *rel, Made *out) {
     *out = (Made){0};
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
     return duty_run(a, rel, out);
 }
 bool duty_run(Duty *a, const char *rel, Made *out) {
