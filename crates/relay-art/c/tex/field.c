@@ -220,6 +220,7 @@ static const char *wrong_at(const Field *f, const Batch *b, const Scene *s, int 
     if (deep > DEEP) return "fields more than 256 deep in each other";
     switch (f->is) {
         case F_NUM: case F_NEAR: case F_TOWARD: case F_BALL: case F_ROOM: case F_LINE: case F_STITCH: break;
+        case F_AROUND: if (f->k > AROUND_ALONG) return "nothing an axis says"; break;
         case F_NOISE: { const char *why = pattern_wrong(&f->noise, b, s); if (why) return why; break; }
         case F_AO: case F_EDGE: case F_CAVITY: case F_THIN: case F_PROUD: case F_BESIDE:
             for (size_t i = 0; i < s->probes.n; i++) { const Small *p = &s->probes.p[i].small; if (!p->side || p->side > 1u << 16 || p->v.n != p->side * p->side) return "a small picture that is not as large as it says"; }
@@ -375,6 +376,20 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
             break;
         }
         case F_BALL: row_ball(b->p, narrow(f->p), narrow(f->q), out); break;
+        case F_AROUND: {
+            // 0 where x is, or y where the axis is x; on from there as a right hand turns whose thumb is the axis.
+            const D3 way = dmul(f->q, 1. / sqrt(most(ddot(f->q, f->q), 1e-300)));
+            const D3 is = fabs(way.c[0]) < .9 ? d3(1., 0., 0.) : d3(0., 1., 0.), off_ = dsub(is, dmul(way, ddot(is, way))), ex = dmul(off_, 1. / sqrt(ddot(off_, off_))), ey = dcross(way, ex);
+            const V3 at = narrow(f->p), w = narrow(way), x = narrow(ex), y = narrow(ey);
+            for (size_t i = 0; i < n; i++) {
+                const V3 d = v_sub(b->p.p[i], at);
+                const float a = v_dot(d, x), c = v_dot(d, y);
+                if (f->k == AROUND_ALONG) o[i] = v_dot(d, w);
+                else if (f->k == AROUND_RADIUS) o[i] = sqrtf(a * a + c * c);
+                else { const float t = atan2f(c, a) * 57.29578f; o[i] = t < 0.f ? t + 360.f : t; }
+            }
+            break;
+        }
         case F_ROOM: {
             V3 p = narrow(f->p), q = narrow(f->q);
             for (size_t i = 0; i < n; i++) {

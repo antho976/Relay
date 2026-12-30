@@ -62,7 +62,9 @@ Fields (numbers over the surface; + - * tex.min tex.max join them):
   tex.rim(w=.001) the same to a hair: a line along the edge itself  tex.crease(w=.002) along edges that lie in, for dirt
   tex.proud(size=.012) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
   tex.raised(wide, by) tex.sunk(wide, by)  1 where the height so far stands `by` over, or under, what is `wide` round it
-  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1)) 1 to -1  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r  tex.room(a, b) metres
+  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.axis("angle"|"radius"|"along", at=(0, 0, 0), way=(0, 0, 1)) round an axis of its own: 0 to 360 (0 at +x, to
+    +y), metres from it, metres along it: twelve gores tex.axis("angle").wave(30) (highest at 7.5; + 7.5 on the hours), a ring tex.axis("radius").step(.2, .21)
+  tex.facing((0,0,1)) 1 to -1  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r  tex.room(a, b) metres
   outside that box  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
   tex.line(points, "off"|"side"|"along", seen, both) metres from a line on the surface  tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011, seen, both) its thread
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep): 1 inside a disc square diamond triangle hexagon star gear cross shield

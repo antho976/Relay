@@ -5,6 +5,7 @@
 //   test race <n>     n threads that paint one scene with one store of what was worked out, and pack and tone on threads of their own
 // run: all
 // run: fuzz 6000
+// run: around
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +102,7 @@ static Field some_field(Mem *m, FieldIs is, uint32_t *s, int deep) {
     f.stitch = (Stitch){0.02, 0.007, 0.004, 0.};
     if (is == F_RAISED || is == F_SUNK) f.a = 0.05;
     if (is == F_AXIS || is == F_LINE) f.k = next(s) % 3;
+    if (is == F_AROUND) f.k = next(s) % 3;
     if (is == F_FLAT) f.k = next(s) % 2;
     if (is == F_NOISE) {
         f.noise = pattern_new((PatternKind)(next(s) % P_KINDS), 0.);
@@ -409,8 +411,34 @@ static int race(unsigned n) {
     return !same;
 }
 
+/// Round an axis of its own: where it begins, which way it goes on, and how far off and along.
+static int around(void) {
+    static const struct { D3 at, way, p; double is[3]; } OF[] = {
+        {{{0., 0., 0.}}, {{0., 0., 1.}}, {{2., 0., 5.}}, {0., 2., 5.}}, {{{0., 0., 0.}}, {{0., 0., 9.}}, {{0., 2., 5.}}, {90., 2., 5.}}, {{{0., 0., 0.}}, {{0., 0., 1.}}, {{0., -2., 5.}}, {270., 2., 5.}},
+        {{{1., 1., 0.}}, {{0., 0., 1.}}, {{0., 1., -1.}}, {180., 1., -1.}}, {{{0., 0., 3.}}, {{0., -1., 0.}}, {{0., -4., 2.}}, {270., 1., 4.}}, {{{0., 0., 0.}}, {{2., 0., 0.}}, {{7., 0., 3.}}, {90., 3., 7.}}};
+    int bad = 0;
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) for (uint32_t k = 0; k < 3; k++) {
+        Mem m;
+        mem_open(&m);
+        Batch b;
+        batch_open(&b);
+        Scene s = {0};
+        Floats out = {0};
+        PUSH(&b.mem, b.p, narrow(OF[i].p));
+        PUSH(&m, out, -1.f);
+        const Field f = {.is = F_AROUND, .k = k, .p = OF[i].at, .q = OF[i].way};
+        const char *why = field_wrong(&f, &b, &s);
+        if (!why) field_run(&f, &b, &s, out);
+        if (why || fabs((double)out.p[0] - OF[i].is[k]) > 1e-4) { printf("%zu, %u: %g, not %g %s\n", i, k, (double)out.p[0], OF[i].is[k], why ? why : ""); bad = 1; }
+        batch_close(&b);
+        mem_close(&m);
+    }
+    if (!bad) puts("round six axes");
+    return bad;
+}
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "all")) return all();
+    if (n > 1 && !strcmp(arg[1], "around")) return around();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     return 2;

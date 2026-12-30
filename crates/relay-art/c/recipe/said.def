@@ -1234,6 +1234,10 @@ FIELDS(RFieldBall,
     F(D3, at, 0)
     F(D3, r, 0))
 SPREAD(RFieldRoom, F(D3, a, 0) F(D3, b, 0))
+FIELDS(RFieldAround,
+    F(D3, at, 0)
+    F(D3, way, 0)
+    F(uint8_t, is_, 0))
 MANY(RLineOns, RLineOn)
 MANY(RLineOnsList, RLineOns)
 
@@ -1598,6 +1602,8 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_SEEN, "Seen", RFieldSeen, seen)
     V(FIELD_SERPENT, "Serpent", RFieldSerpent, serpent)
     V(FIELD_SCALES, "Scales", RFieldScales, scales)
+    // Round an axis of its own: degrees, metres from it, metres along it.
+    V(FIELD_AROUND, "Around", RFieldAround, around)
     // How much of a place is covered by a print.
     V(FIELD_PRINT, "Print", RPrint, print)
     // A bird's feathers.

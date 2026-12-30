@@ -340,7 +340,13 @@ CALL(tex_axis) {
     Text t = said(a[0]); char c = t.n == 1 ? t.p[0] : 0;
     if (c >= 'x' && c <= 'z') return call_new_field(s, (RField){.is = FIELD_AXIS, .axis = (uint8_t)(c - 'x')});
     if (c == 'u' || c == 'v') return call_new_field(s, (RField){.is = FIELD_FLAT, .flat = (uint8_t)(c - 'u')});
-    STOP("axis() is \"x\", \"y\", \"z\", \"u\" or \"v\", not %q", t);
+    static const char *const ROUND[] = {"angle", "radius", "along"};
+    for (int k = 0; k < 3; k++) if (recipe_is(t, ROUND[k])) {
+        const D3 at = given(a[1]) ? vec3(s, a[1], "axis() `at`") : d3(0., 0., 0.), way = given(a[2]) ? vec3(s, a[2], "axis() `way`") : d3(0., 0., 1.);
+        if (!(ddot(way, way) > 1e-18)) star_fail(s, "axis() `way` is which way the axis goes, not (0, 0, 0)");
+        return call_new_field(s, (RField){.is = FIELD_AROUND, .around = {at, way, (uint8_t)k}});
+    }
+    STOP("axis() is \"x\", \"y\", \"z\", \"u\", \"v\", or round an axis of its own \"angle\", \"radius\" or \"along\", not %q", t);
 }
 CALL(tex_facing) { UNUSED_; D3 w = vec3(s, a[0], "facing()"); return call_new_field(s, (RField){.is = FIELD_FACING, .facing = w}); }
 CALL(tex_toward) { UNUSED_; D3 p = vec3(s, a[0], "toward() `a`"), q = vec3(s, a[1], "toward() `b`"); return call_new_field(s, (RField){.is = FIELD_TOWARD, .toward = {p, q}}); }
@@ -1023,7 +1029,7 @@ RTexture *call_texture(Star *s, const Val *a) { return call_texture_of(s, a, tru
 
 #define REACH(call, field, word, metres) {call, tex_reach, PARAMS(IN_##field), &(const Reach){FIELD_##field, call "()", call "() `" word "`", metres}, NULL}
 static const Param IN_AO[] = {{"reach", P_ANY | P_OPT}}, IN_THIN[] = {{"reach", P_ANY | P_OPT}}, IN_EDGE[] = {{"w", P_ANY | P_OPT}}, IN_RIM[] = {{"w", P_ANY | P_OPT}}, IN_CREASE[] = {{"w", P_ANY | P_OPT}}, IN_CAVITY[] = {{"w", P_ANY | P_OPT}}, IN_PROUD[] = {{"size", P_ANY | P_OPT}},
-    WIDE[] = {{"wide", P_ANY}, {"by", P_ANY}}, NAME[] = {{"name", P_TEXT}}, WAY[] = {{"way", P_ANY}}, BALL[] = {{"at", P_ANY}, {"r", P_ANY}}, ARGS[] = {{"args", P_REST}}, RAMPED[] = {{"by", P_ANY}, {"colors", P_ANY}};
+    WIDE[] = {{"wide", P_ANY}, {"by", P_ANY}}, NAME[] = {{"name", P_TEXT}}, AXES[] = {{"name", P_TEXT}, {"at", P_ANY | P_OPT}, {"way", P_ANY | P_OPT}}, WAY[] = {{"way", P_ANY}}, BALL[] = {{"at", P_ANY}, {"r", P_ANY}}, ARGS[] = {{"args", P_REST}}, RAMPED[] = {{"by", P_ANY}, {"colors", P_ANY}};
 // ---- a model from outside
 static RField *own_of(Star *s, Text of, RAdoptIs is) { return NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.of = of, .is_ = is}}); }
 static RLayer own_layer(Star *s, Text of, double flat) {
@@ -1169,7 +1175,7 @@ CALL(tex_over) { return help(s)->tex_over ? help(s)->tex_over(s, self, a, of) : 
 CALL(tex_water) { return help(s)->tex_water ? help(s)->tex_water(s, self, a, of) : call_later(s, "tex.water"); }
 CALL(tex_cover) { return help(s)->tex_cover ? help(s)->tex_cover(s, self, a, of) : call_later(s, "tex.cover"); }
 const Native call_TEXS[] = {TAKES("noise", tex_noise), REACH("ao", AO, "reach", 0.1), REACH("edge", EDGE, "w", 0.004), REACH("rim", RIM, "w", 0.001), REACH("crease", CREASE, "w", 0.002), REACH("cavity", CAVITY, "w", 0.01), REACH("thin", THIN, "reach", 0.02), REACH("proud", PROUD, "size", 0.012),
-    {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(NAME), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
+    {"raised", tex_raised, PARAMS(WIDE), NULL, NULL}, {"sunk", tex_sunk, PARAMS(WIDE), NULL, NULL}, {"axis", tex_axis, PARAMS(AXES), NULL, NULL}, {"facing", tex_facing, PARAMS(WAY), NULL, NULL}, {"toward", tex_toward, PARAMS(AB), NULL, NULL}, {"ball", tex_ball, PARAMS(BALL), NULL, NULL},
     {"room", tex_room, PARAMS(AB), NULL, NULL}, TAKES("line", tex_line), TAKES("stitch", tex_stitch), TAKES("seam", tex_seam), TAKES("inlay", tex_inlay), TAKES("stamp", tex_stamp), TAKES("marks", call_marks), TAKES("punch", call_punch), TAKES("seen", call_seen), TAKES("own", call_own), TAKES("ornament", tex_ornament), TAKES("engrave", tex_engrave), {"part", tex_part, NULL, 0, NULL, NULL},
     {"mark", tex_mark, PARAMS(NAME), NULL, NULL}, {"min", tex_many, PARAMS(ARGS), NULL, NULL}, {"max", tex_many, PARAMS(ARGS), NULL, NULL}, {"ramp", tex_ramp, PARAMS(RAMPED), NULL, NULL}, TAKES("layer", tex_layer), {"mat", tex_mat, PARAMS(ARGS), NULL, NULL}, TAKES("like", tex_like), TAKES("age", tex_age),
     TAKES("tile", tex_tile), TAKES("decal", call_decal), TAKES("over", tex_over), TAKES("water", tex_water), TAKES("cover", tex_cover), TAKES("adopt", tex_adopt), TAKES("adopted", tex_adopted), TAKES("picture", tex_picture), TAKES("hologram", tex_hologram), TAKES("print", tex_print), {"printed", tex_print, call_OPTIONS, 2, "field", NULL}};

@@ -48,8 +48,10 @@ typedef enum {
     F_CURVE,                                            // of one; curve
     F_WAVE, F_POW,                                      // of one; a
     F_ABOVE,                                            // what; k: how much work it is (`dear` in the Rust)
+    F_AROUND,                                           // p a place on an axis, q which way it goes; k: an AroundIs
     F_KINDS
 } FieldIs;
+typedef enum { AROUND_ANGLE, AROUND_RADIUS, AROUND_ALONG } AroundIs;     // degrees from 0 to 360; metres
 typedef enum { LINE_OFF, LINE_SIDE, LINE_ALONG } LineIs;
 
 LIST(D2s, Loops);

@@ -91,7 +91,7 @@ void paint_words(Mem *m, Bytes *to, const Coat *c) {
 /// What has to be found on the model or was worked out beside it, not only reckoned from numbers.
 static void put_leaves(const Pen *w, const Field *f) {
     switch (f->is) {
-        case F_NUM: case F_AXIS: case F_FLAT: case F_FACING: case F_TOWARD: case F_BALL: case F_ROOM: case F_NEAR: case F_PART: case F_OP: case F_STEP: case F_CURVE: case F_WAVE: case F_POW: break;
+        case F_NUM: case F_AXIS: case F_FLAT: case F_FACING: case F_TOWARD: case F_BALL: case F_ROOM: case F_AROUND: case F_NEAR: case F_PART: case F_OP: case F_STEP: case F_CURVE: case F_WAVE: case F_POW: break;
         default: put_u(w, 1); put_field(w, f);
     }
     for (size_t i = 0; i < f->of.n; i++) put_leaves(w, &f->of.p[i]);

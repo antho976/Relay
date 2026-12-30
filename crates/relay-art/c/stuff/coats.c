@@ -99,6 +99,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         case FIELD_TOWARD: return (Field){.is = F_TOWARD, .p = f->toward.a, .q = f->toward.b};
         case FIELD_BALL: return (Field){.is = F_BALL, .p = f->ball.at, .q = f->ball.r};
         case FIELD_ROOM: return (Field){.is = F_ROOM, .p = f->room.a, .q = f->room.b};
+        case FIELD_AROUND: return (Field){.is = F_AROUND, .k = f->around.is_, .p = f->around.at, .q = f->around.way};
         case FIELD_LINE: { PaintWay w = stuff_way(m, &f->line.points); return (Field){.is = F_LINE, .k = f->line.is_, .line = NEW(m, PaintWay, w)}; }
         case FIELD_STITCH: { PaintWay w = stuff_way(m, &f->stitch.points); return (Field){.is = F_STITCH, .line = NEW(m, PaintWay, w), .stitch = {.length = f->stitch.long_, .gap = f->stitch.gap, .wide = f->stitch.wide, .off = f->stitch.off}}; }
         case FIELD_FACE: return above(&NEW(m, FaceAsk, {.what = {STUFF_FACE, SAID}, .kit = kit, .of = f->face.of, .is = (RFaceIs)f->face.is_})->what, 12);
