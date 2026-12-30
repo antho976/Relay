@@ -3,6 +3,7 @@
 // goes in rays and rings about where it was hit, and plaster comes off what it is on. What a face cuts off on one side it leaves on the other, so all of it fits.
 #include "crack/in.h"
 #include "solid/in.h"
+#include "crack/torn.h"
 
 typedef struct { Body b; uint32_t part; D3 grain; } Bulk;        // `grain`: of wood, each board has its own
 LIST(Bulk, Bulks);
@@ -566,4 +567,8 @@ Why crack_pieces(Mem *mem, const Mesh *const *parts, size_t many, const Crack *h
     if (!bad) for (size_t i = 0; i < w.made.n; i++) if (faces_of(&w.made.p[i])) { PUSH(mem, *out, w.made.p[i]); PUSH(mem, *middles, w.mid.p[i]); }
     mem_close(&own);
     return bad;
+}
+Mesh crack_rough(Mem *m, uint64_t seed, const V3s *about, D3 at, D3 way, double high) {
+    Work w = {.dice = {seed}}; const Plane p = plane_at(about, at, way, fabs(way.c[2]) < 0.8 ? d3(0., 0., 1.) : d3(1., 0., 0.)); const double wide_ = most(p.ra, p.rb);
+    return rough_face(&w, m, &p, wide_ * 1.2, high, wide_ / 4.);
 }

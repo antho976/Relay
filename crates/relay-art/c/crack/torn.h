@@ -1,0 +1,48 @@
+// A maker's own wall, slab, pot, board or coat of plaster broken off along a line or through at some places, in the manner of its stuff: what stands, and what
+// fell, each as it lay before it did. Not in even teeth: large bites and lumps of all sizes along the line, what hangs on nothing falls too.
+//   brick     goes by groups of bricks: some along their joints, some sheared straight through; each course and each skin of the wall ends elsewhere
+//   plaster   comes off in plates with straight sides and sharp corners, thin at its edge, cracks running on into what holds, a plate here and there loose
+//   the rest  breaks as crack.h does it, and what lies past the line falls
+#pragma once
+#include "crack/crack.h"
+#include "solid/body.h"
+
+typedef struct {
+    CrackStuff of;
+    D3s along, at;          // a line over it, past which it is gone; or the middles of holes. Neither: plaster in patches, a board through its middle
+    bool keeps; D3 keep;    // a place that stays: which side of the line; untold the larger one
+    double bite;            // how large the largest bites are, metres; the radius of a hole
+    bool faces; D3 out;     // which way a coat of plaster looks: its edge thins to that side, its loose plates lean out there. Untold: neither
+    double much;            // of plaster, how much of it goes all over, 0 to 1
+    D3 brick; double joint; // how long, how deep and how high a brick is with its joint, and the joint
+    bool mortar; uint32_t mortar_slot;      // of a wall of single bricks: mortar between those by the break
+    uint64_t seed; size_t most_;            // so many fallen pieces at most
+    uint32_t slot;          // the material of broken faces
+    unsigned threads;
+} Torn_;
+/// `from`: which of the parts it is of, whole or not; UINT32_MAX: mortar. `lump`: those of one number fell as one.
+typedef struct { Mesh mesh; uint32_t from, lump; bool fell; } TornPiece;
+LIST(TornPiece, TornPieces);
+/// What became of each part: stands as it is, or a hair moved; fell whole, with which lump; or is among the pieces.
+typedef enum { TORN_STANDS, TORN_FELL, TORN_CUT } TornIs;
+typedef struct { TornIs is; uint32_t lump; D3 by, turn; } TornPart;     // by, turn: how far it was knocked, metres and a turn as a vector, about its middle
+LIST(TornPart, TornParts);
+/// One closed mesh; or, of brick, many: a wall of single bricks. NULL, or why not.
+Why torn_off(Mem *mem, const Mesh *const *parts, size_t many, const Torn_ *how, TornPieces *out, TornParts *became);
+Why torn_flakes(Mem *mem, const Mesh *m, const Torn_ *how, TornPieces *out);     // flake.c
+
+// ---- what both go by (torn.c)
+/// The flat a thing stands in: u along it, v up in it, w through it.
+typedef struct { D3 at, u, v, w; double lu, lv, lw; } TornFlat;
+typedef struct { D2 at, way[8]; double far[8]; int n; bool out; } Shard;
+LIST(Shard, Shards);
+typedef struct { D2s line; double side; Shards bites, holes; double bite; uint64_t seed; bool none; } TornEdge;
+TornFlat torn_flat(const Mesh *all, bool level);
+TornEdge torn_edge(Mem *m, const TornFlat *f, const Torn_ *how);
+double torn_from(const TornEdge *e, double u, double v);     // how far inside what stands a place is, below 0 past the break
+double torn_lumps(uint64_t seed, double x, double y, double size);
+Why torn_body(Shop *s, Mem *m, const Mesh *of, Body *out);   // its materials kept through what is done to it
+Body torn_whole(Shop *s, Mem *m, Body b, double least_);
+bool torn_mesh(Shop *s, Mem *m, Body b, uint32_t slot, Mesh *out);
+/// All past a rough face through `at`, for what lies about there: apart.c
+Mesh crack_rough(Mem *m, uint64_t seed, const V3s *about, D3 at, D3 way, double high);

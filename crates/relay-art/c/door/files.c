@@ -6,5 +6,7 @@
 
 static const char PY[] = {
 #embed "relay_art.py"
+    ,
+#embed "heap.py"
 };
 Text door_module(void) { return (Text){PY, sizeof PY}; }
