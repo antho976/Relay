@@ -375,7 +375,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
         }
 #undef PIECE
     }
-    // What an outline hardly tells is not made up: straight, by a common lens, about as it was found.
+    // What an outline hardly tells is not made up: straight, by a common lens, about as it was found. Several photographs were found to be by one lens, or by lenses of their own: that holds.
     for (size_t q = 0; q < c->n; q++) {
         const Ground *g = &c->shots[q];
         const AimCam *a = &SPOT(s->aim, q), *z = &g->is->cam.aim;
@@ -383,7 +383,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
         const float off[N] = {aim_wrap(a->turn - z->turn) / 20.f, (a->tilt - z->tilt) / 20.f, (a->roll - z->roll) / 20.f, (a->deep - z->deep) / 0.2f, logf(a->size / z->size), (a->at[0] - z->at[0]) / g->is->cam.reach, (a->at[1] - z->at[1]) / g->is->cam.reach};
         for (int i = 0; i < N; i++) {
             if (i > 3 && !g->is->held) break;
-            Row r = {.shot = (uint8_t)q, .w = hard * (i == 3 ? 0.5f : 1.f), .r = off[i], .dead = true};
+            Row r = {.shot = (uint8_t)q, .w = hard * (i == 3 ? c->n > 1 ? 40.f : 0.5f : 1.f), .r = off[i], .dead = true};
             o.cost += (double)(r.w * r.r * r.r);
             r.jc[i] = 1.f;
             if (rows) PUSH(own, o.rows, r);
@@ -852,9 +852,16 @@ BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
     if (!o.things.n || !n) { mem_close(&own); return out; }
     Ground *g = mem_grow(&own, NULL, &(size_t){0}, n, sizeof *g);
     const float side = 2.f * o.reach;
-    Stands from[SHOTS];
+    Stands from[1] = {0};
     State s = {0};
-    for (size_t i = 0; i < n; i++) { g[i] = ground_of(&own, &shots[i], &o, threads); SPOT(from, i) = stands(&own, &o, &g[i], b, mesh, threads); shots[i].cam.aim = s.aim[i] = from[i].p[0].aim; }
+    // Several stand as c/photo found them together, by one lens where they have one.
+    for (size_t i = 0; i < n; i++) {
+        g[i] = ground_of(&own, &shots[i], &o, threads);
+        s.aim[i] = shots[i].cam.aim;
+        if (n > 1) continue;
+        *from = stands(&own, &o, g, b, mesh, threads);
+        shots->cam.aim = s.aim[0] = from->p[0].aim;
+    }
     Solved best = {0};
     if (n == 1) {
         // From each place that is nearly as likely: what is wrong with the model may be all that speaks for another.

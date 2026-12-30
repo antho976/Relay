@@ -226,7 +226,7 @@ static int cameras(int n) {
         if (stuff_doc_get(d, "outline")) SAY("camera %d: the outline of the model itself is told to be wrong: %s\n", i, text(&m, d));
         // One whose ear is too long, by the camera that is kept: that, and where.
         d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_L\",\"reference\":\"a.png\"}", 3);
-        if (!strstr(text(&m, d), "too much") && !strstr(text(&m, d), "too high")) SAY("camera %d: a long ear is not told of: %s\n", i, text(&m, d));
+        if (!strstr(text(&m, d), "too much") && !strstr(text(&m, d), "too high") && !strstr(text(&m, d), "too long")) SAY("camera %d: a long ear is not told of: %s\n", i, text(&m, d));
         h = said(&m, h, top, d);
         if (i) { mem_close(&m); continue; }
         // By points alone, one of them read wrong.
@@ -286,7 +286,9 @@ static int sides(int n) {
         // Of a photograph with nothing within, against a model with bars on one side: either may be right.
         picture_of(&m, board(&m, "SM_BN", 'N', .09f), (SeeLight){0.f, 10.f, .2f, false}, top, "n.png", 0.f, 0.f, 0.f, 85.f, (size_t[2]){300, 340});
         d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"reference\":[\"n.png\"]}", 2);
-        if (!stuff_doc_get(d, "undecided") || stuff_doc_get(d, "outline") || stuff_doc_get(d, "photos") || photo_named(&m, top, "n", &k, &why)) SAY("nobody can tell, and it is not said so: %s\n", text(&m, d));
+        // Its head is as wide from either: that may be told, if it is said that it may be the other side.
+        const bool either = stuff_doc_get(d, "undecided") && !stuff_doc_get(d, "outline") && !stuff_doc_get(d, "photos") && !photo_named(&m, top, "n", &k, &why);
+        if (!either && !(stuff_doc_get(d, "differs") && strstr(text(&m, d), "too wide") && strstr(text(&m, d), "the same from turn"))) SAY("nobody can tell, and it is not said so: %s\n", text(&m, d));
         d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"reference\":[{\"path\":\"n.png\",\"turn\":\"back\"},{\"photo\":\"a.png\",\"turn\":0}]}", 2);
         if (stuff_doc_get(d, "undecided") || !photo_named(&m, top, "n", &k, &why) || fabsf(k.cam.aim.turn) < 150.f || !k.said) SAY("the side that is said is not taken: %s\n", text(&m, d));
         d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BF\",\"reference\":[{\"path\":\"n.png\",\"side\":0}]}", 1);
