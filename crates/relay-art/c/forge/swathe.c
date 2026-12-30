@@ -24,9 +24,9 @@ static Why cored(Mem *m, V3 a, V3 b, const Bvh *g, Core *out) {
     }
     if (first.n < c.n * 6) return "between a and b there is nothing to wind it round: both are in the middle of the grip or the pole, a at its one end and b at the other";
     loft_sort(first);
-    const float far = first.p[first.n / 2] * 1.7f + 0.008f;
+    const float far = AT(first, first.n / 2) * 1.7f + 0.008f;
     for (size_t i = 0; i < c.n; i++) {
-        const float t = c.long_ * withinf((float)i / (float)(c.n - 1), 0.002f, 0.998f); float last = first.p[first.n / 2];
+        const float t = c.long_ * withinf((float)i / (float)(c.n - 1), 0.002f, 0.998f); float last = AT(first, first.n / 2);
         for (int j = 0; j < ROUND; j++) { const float q = (float)j / (float)ROUND * FTAU; Hit h; const V3 o = round_at(&c, t, q, far), w = sub(round_at(&c, t, q, 0.f), o); if (bvh_ray(g, o, unit(w), far, &h)) last = far - h.t; PUSH(m, c.r, last); }
     }
     // Drawn taut it does not go into a groove: over its own breadth round, no lower than between its neighbours.
@@ -120,5 +120,5 @@ void swathe_roll(Loft *k, const RRolled *s) {
         PUSH(m, rings, ring);
     }
     loft_rings(k, rings, true, false, PLAIN);
-    loft_cap(k, rings.p[0], unit(sub(rings.p[0].p[0], rings.p[1].p[0])), PLAIN); loft_cap(k, LAST(rings), unit(sub(LAST(rings).p[0], rings.p[rings.n - 2].p[0])), PLAIN);
+    loft_cap(k, AT(rings, 0), unit(sub(AT(AT(rings, 0), 0), AT(AT(rings, 1), 0))), PLAIN); loft_cap(k, LAST(rings), unit(sub(AT(LAST(rings), 0), AT(AT(rings, rings.n - 2), 0))), PLAIN);
 }

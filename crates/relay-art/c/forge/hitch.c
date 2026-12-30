@@ -19,7 +19,7 @@ static void drawn(Loft *k, V3s line, V3s out, float r, bool shut) {
         if (i + 1 == n && !shut) PUSH(m, rings, RING(mad(line.p[i], w, r * 0.22f), w, out.p[i], r * 0.72f));
     }
     loft_rings(k, rings, true, false, SMOOTH);
-    if (!shut) { loft_cap(k, rings.p[0], unit(sub(line.p[0], line.p[1])), PLAIN); loft_cap(k, LAST(rings), unit(sub(line.p[n - 1], line.p[n - 2])), PLAIN); }
+    if (!shut) { loft_cap(k, AT(rings, 0), unit(sub(line.p[0], line.p[1])), PLAIN); loft_cap(k, LAST(rings), unit(sub(line.p[n - 1], line.p[n - 2])), PLAIN); }
     #undef RING
     #undef GOES
 }
