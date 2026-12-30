@@ -1,4 +1,5 @@
 #include "file/json.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -104,6 +105,27 @@ static bool save_in(Mem *m, const char *asked, const uint8_t *bytes, size_t n, W
     int d = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (d >= 0) { fsync(d); close(d); }
     return true;
+}
+
+void file_orphans(const char *path) {
+    const char *cut = strrchr(path, '/'), *base = cut ? cut + 1 : path;
+    const size_t n = strlen(base);
+    char dir[PATH_MAX], of[32];
+    if (!n || (cut && (size_t)(cut - path) + 2 > sizeof dir)) return;
+    if (cut) { memcpy(dir, path, (size_t)(cut - path) + 1); dir[cut - path + 1] = 0; } else { dir[0] = '.'; dir[1] = 0; }
+    DIR *d = opendir(dir);
+    if (!d) return;
+    for (const struct dirent *e; (e = readdir(d));) {
+        const char *at = e->d_name;
+        if (strncmp(at, base, n)) continue;
+        at += n;
+        if (!strncmp(at, ".part-", 6)) at += 6; else if (!strncmp(at, ".tmp", 4)) at += 4; else continue;
+        const size_t pid = strspn(at, "0123456789"), k = at[pid] == '-' ? strspn(at + pid + 1, "0123456789") : 0;
+        if (!pid || pid > 9 || !k || at[pid + 1 + k]) continue;
+        snprintf(of, sizeof of, "/proc/%.*s", (int)pid, at);
+        if (access(of, F_OK)) unlinkat(dirfd(d), e->d_name, 0);
+    }
+    closedir(d);
 }
 
 bool file_save(const char *path, const void *bytes, size_t n, Wrong *w) {

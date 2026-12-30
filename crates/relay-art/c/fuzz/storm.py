@@ -19,7 +19,7 @@ shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../test
 sock = top + "/s"
 env = {k: v for k, v in os.environ.items() if not k.startswith(("RELAY_", "XDG_"))}
 env.update(XDG_CACHE_HOME=top + "/cache", XDG_RUNTIME_DIR=top, RELAY_ART_SOCKET=sock, RELAY_ART_GPU="0", RELAY_ART_THREADS="2", HOME=top, RELAY_ART_FULL="1",
-           ASAN_OPTIONS="detect_leaks=0:handle_abort=0", TSAN_OPTIONS="halt_on_error=0:report_signal_unsafe=0")
+           ASAN_OPTIONS="detect_leaks=0:handle_abort=0", TSAN_OPTIONS="halt_on_error=1:report_signal_unsafe=0")
 log = open(top + "/log", "wb")
 daemon = subprocess.Popen([program, "serve", "--idle-secs", "600"], cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
 BAD = re.compile(r"(AddressSanitizer|ThreadSanitizer|runtime error|place \d+ of a list|another memory than|relay-art, C:).*")
@@ -97,9 +97,9 @@ def client(k):
                     if not a.get("ok") and not ((a.get("error") or {}).get("message") or "").strip(): tell(f"refused without a reason: {l[:200]!r}")
                     q = waits.pop(a.get("id"), None) if isinstance(a.get("id"), int) else None
                     if q:
-                        done["answered" if a.get("ok") else "refused"] += 1
+                        done["killed under it" if a.get("stopped") == 9 else "answered" if a.get("ok") else "refused"] += 1
                         m = (a.get("error") or {}).get("message") or ""
-                        if a.get("stopped") and a["stopped"] != 9: tell(f"stopped: {q} {m[:400]}")
+                        if "stopped" in a and a["stopped"] != 9: tell(f"stopped: {q} {m[:400]}")
             for q in waits.values():
                 if closes: done["closed on"] += 1
                 else: tell(f"never answered: {q['op']}")

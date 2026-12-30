@@ -96,6 +96,7 @@ bool folder_write(Mem *m, const char *root, const char *rel, const void *bytes, 
     struct stat s;
     if (!stat(path, &s) && S_ISDIR(s.st_mode)) { *why = ask_say(m, "%s: %s", rel, error(m, EISDIR)); return false; }
     errno = 0;
+    file_orphans(path);
     if (!file_save(path, bytes, n, &w)) { *why = ask_say(m, "%s: %s", rel, errno ? error(m, errno) : w.why); return false; }
     return true;
 }

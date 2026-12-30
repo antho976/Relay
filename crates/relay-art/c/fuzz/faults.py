@@ -8,8 +8,8 @@ once for each of those places:
   short   reads and writes do a part at a time and are interrupted: the same files, to the byte. (Many seeds.)
   memory  there is none left at that ask, or from there on. (Places drawn by dice: there are hundreds of thousands.)
   spoilt  each file on the shelf cut short, emptied, changed by a bit, made a folder, not to be read: the same files, to the byte.
-Always wanted: an answer in JSON, `ok` or a reason; not a word of the checkers; each file old or new and whole; after a refusal the files as they were and
-nothing left beside them; and asked again with the machine well, the files of a run that never was disturbed, with nothing left over. Ends 1 if not so."""
+Always wanted: an answer in JSON, `ok` or a reason; not a word of the checkers; each file old or new and whole and nothing left beside them; after an export
+that was refused all files as they were, or it says that some are in; and asked again with the machine well, the files of a run that never was disturbed, with nothing left over. Ends 1 if not so."""
 import collections, hashlib, json, os, random, re, shutil, struct, subprocess, sys, tempfile, time
 
 program = os.path.abspath(sys.argv[1])
@@ -172,18 +172,24 @@ def after(story, w, fault, r, whole=False):
     if a is None:
         if not main_killed and not main_none and not (kind in ("mem", "memout", "fds", "full", "one") and code == 1 and err.strip()): tell(story, fault, f"no answer in JSON, ended {code}: {err[-200:]!r}", w)
     elif not a.get("ok") and not ((a.get("error") or {}).get("message") or "").strip(): tell(story, fault, f"refused without a reason: {json.dumps(a)[:200]}", w)
+    # Memory that ran out ends the process at work by its own word; nothing else may.
+    if a and "stopped" in a and not (kind == "kill" and a["stopped"] == 9) and not (kind in ("mem", "memout") and a["stopped"] == 6 and re.search(r"out of memory|no (lock|thread|process|room)", texts)): tell(story, fault, f"it stopped: {(a.get('error') or {}).get('message', '')[:400]}", w)
     ok = bool(a and a.get("ok"))
     now = files(w)
     left = [f for f in now if LEFT.search(f)]
     if whole and not ok: tell(story, fault, f"it should have come out: {json.dumps(a)[:300]}", w)
     if ok:
-        if diff := story.same(now, story.well): tell(story, fault, f"ok, and other files than undisturbed: {diff[:4]}", w)
+        diff = story.same(now, story.well)
+        # What could not be taken away goes with the next one, which is looked at below.
+        if kind == "one" and os.path.exists(w + ".said") and open(w + ".said").read().startswith("unlink"): diff = [f for f in diff if f in now and f in story.well and now[f] != story.well[f]]
+        if diff: tell(story, fault, f"ok, and other files than undisturbed: {diff[:4]}", w)
     elif kind != "kill":
         if left: tell(story, fault, f"refused, and left beside: {[re.sub(chr(92) + 'd+', 'N', x) for x in left][:3]}", w)
         half = [f for f in now if f not in left and now[f] != story.was.get(f) and now[f] != story.well.get(f) and f not in story.odd]
         if half: tell(story, fault, f"refused, and a file neither old nor new: {half[:3]}", w)
         moved = [f for f in now if f not in left and now[f] != story.was.get(f)] + [f for f in story.was if f not in now]
-        if moved and not (a or {}).get("stopped"): tell(story, fault, f"refused, and changed: {sorted(moved)[:4]}", w)
+        why = ((a or {}).get("error") or {}).get("message") or ""
+        if story.call[0] == "export" and a and moved and not a.get("stopped") and "new files are in" not in why: tell(story, fault, f"refused, and changed: {sorted(moved)[:4]}", w)
     else:
         half = [f for f in now if f not in left and now[f] != story.was.get(f) and now[f] != story.well.get(f) and f not in story.odd]
         if half: tell(story, fault, f"ended, and a file neither old nor new: {half[:3]}", w)

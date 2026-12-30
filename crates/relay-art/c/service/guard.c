@@ -375,7 +375,7 @@ static const char *kept(Guard *g, Mem *m, const Fall *f, const char *at, const c
 }
 /// What a process that has ended was writing.
 static void swept(const Guard *g, Mem *m, const char *root, long pid) {
-    if (root && root[0] == '/') service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, pid);
+    if (root && root[0] == '/') { service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, pid); service_swept(m, root, 3, pid); }
     if (g->set.shelf) service_swept(m, g->set.shelf, 2, pid);
 }
 static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char *at, const char *root, int line) {
