@@ -310,6 +310,30 @@ static void skirted(Doing *s, OpenSkin *part, const Figure *from, Flags in, cons
     *part = picked(m, part, keep, false);
     for (size_t i = 0; i < many; i++) joined(m, part, &more[i]);
 }
+/// An end that stands out of the body, as that of a head turned aside does, is drawn onto it, and what is near the end goes along: or it would end in a ledge.
+static void leant(Doing *s, OpenSkin *part, const OpenRings *rings, const Figure *from, float deep) {
+    Mem *m = s->m; const Mesh *g = &s->f.mesh; const Tri3s skin = mesh_tri3s(m, g->at, g->corners); const Bvh tree = bvh_new(m, skin, s->n->threads); const Winding in = winding_new(m, skin, s->n->threads);
+    for (size_t r = 0; r < rings->n; r++) {
+        const V3s then = line_of(m, &from->mesh, &rings->p[r]), now = end_now(m, part, &then); V3s by = {0}; const float wide_ = open_ring_wide(&then), wide_now = open_ring_wide(&now), far = 0.9f * wide_, soft = 0.1f * wide_; bool any = false;
+        if (!now.n) continue;
+        for (size_t i = 0; i < now.n; i++) {
+            Near n; V3 d = v3(0.f, 0.f, 0.f);
+            if (!winding_inside(&in, now.p[i]) && bvh_nearest(&tree, now.p[i], 0.8f * wide_now, &n)) { d = sub(n.at, now.p[i]); d = add(d, mul(unit(d), deep)); any = true; }
+            PUSH(m, by, d);
+        }
+        if (!any) continue;
+        for (int round = 0; round < 6; round++) { const V3s was = COPY_OF(m, by); for (size_t i = 0; i < by.n; i++) by.p[i] = mul(add(add(was.p[i], was.p[i]), add(was.p[(i + 1) % was.n], was.p[(i + was.n - 1) % was.n])), 0.25f); }
+        for (size_t v = 0; v < part->mesh.at.n; v++) {
+            const V3 p = part->was.p[v]; float near = FLT_MAX, all = 0.f; V3 d = v3(0.f, 0.f, 0.f);
+            for (size_t i = 0; i < then.n; i++) {
+                const V3 o = sub(then.p[i], p); const float l = dot(o, o), w = 1.f / ((l + soft * soft) * (l + soft * soft));
+                near = leastf(near, l); all += w; d = add(d, mul(by.p[i], w));
+            }
+            near = sqrtf(near) / far;
+            if (near < 1.f) part->mesh.at.p[v] = add(part->mesh.at.p[v], mul(d, (1.f - near * near * (3.f - 2.f * near)) / all));
+        }
+    }
+}
 static void closed(Doing *s) {
     for (size_t i = 0; i < s->holes.n; i++) open_added(s->m, &s->f, &s->holes.p[i].lid);
     s->holes = (Holes){0};
@@ -429,7 +453,8 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step, 
     } else if (on != NO_BONE) for (size_t v = 0; v < part.skin.n; v++) part.skin.p[v] = rig_whole(on);
     // ---- and one skin
     const float reach = k->join.is ? (float)k->join.v : lines.n ? 0.25f * open_ring_wide(&lines.p[0]) : 0.f;
-    if (!back && !ends && reach > 0.f && lines.n) { skirted(s, &part, &from, in, &rings); marked(m, &part, (uint32_t)s->many, step); }
+    if (!back && !ends && reach > 0.f) closed(s);
+    if (!back && !ends && reach > 0.f && lines.n) { leant(s, &part, &rings, &from, 0.3f * reach); skirted(s, &part, &from, in, &rings); marked(m, &part, (uint32_t)s->many, step); }
     shifted(s, &part);
     if (back || ends) {
         open_added(m, &s->f, &part);
@@ -438,7 +463,6 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step, 
         for (size_t h = 0; h < s->holes.n; h++) { bool is = false; for (size_t i = 0; i < at_hole.n; i++) is |= at_hole.p[i] == h; if (!is) PUSH(m, left, s->holes.p[h]); }
         s->holes = left;
     } else if (reach > 0.f) {
-        closed(s);
         open_added(m, &s->f, &part);
         NOT(open_sewn(m, &s->f, STEP, reach, s->n->threads));
     } else open_added(m, &s->f, &part);

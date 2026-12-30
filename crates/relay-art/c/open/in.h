@@ -34,3 +34,4 @@ void open_layer(Mem *m, Mesh *to, const char *name, uint32_t by, Data d);
 /// How far a place is from a line of points that closes, and the nearest place on it; how far such a line lies about its middle.
 float open_ring_far(const V3s *r, V3 p, V3 *at);
 float open_ring_wide(const V3s *r);
+bool open_filled(Mem *m, const V3s *ring, Tris *out);                     // part.c

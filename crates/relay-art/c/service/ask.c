@@ -61,11 +61,12 @@ void open_bounds(Mem *m, const Mesh *of, V3s *lo, V3s *hi);                     
 /// The pieces a kit of it has, by the names take() knows them by: the largest first in each of its materials.
 static Tree *opened(Duty *a, const char *rel, const char *n) {
     enum { TOLD = 80 };
-    Made made; Mem *m = a->m; size_t left = 0, told = 0;
-    const BuiltOne *o = one(a, rel, n, &made);
-    if (!o) return NULL;
-    const Mesh *g = &o->built->mesh; const Layer *l = mesh_layer(g, "mat"); Tree *all = jot_object(m);
-    for (size_t k = 0; k < o->built->mats.n; k++) {
+    Made made; Mem *m = a->m; size_t left = 0, told = 0; Words mats = {0}; MakeWrong wrong; Mesh mesh, *g = &mesh;
+    if (!one(a, rel, n, &made)) return NULL;
+    // As its parts are before their paint, for by their stuffs they are named.
+    if (!built_draft(a->tool, m, &made.r, a->root, duty_asset(made.r.recipe, n), 0, NULL, &mesh, &mats, &wrong)) { a->wrong = duty_told(m, rel, &wrong); return NULL; }
+    const Layer *l = mesh_layer(g, "mat"); Tree *all = jot_object(m);
+    for (size_t k = 0; k < mats.n; k++) {
         Flags of = {0}; V3s lo = {0}, hi = {0}; bool any = false;
         SIZED(m, of, faces_of(g));
         for (size_t t = 0; t < of.n; t++) { of.p[t] = l && l->data.kind == OF_U32 ? AT(l->data.u32, t) == k : k == 0; any |= of.p[t]; }
@@ -78,7 +79,7 @@ static Tree *opened(Duty *a, const char *rel, const char *n) {
             const V3 s = sub(AT(hi, i), lo.p[i]), c = mul(add(lo.p[i], hi.p[i]), 0.5f); Tree *is = jot_object(m); char name[256];
             jot_set(m, is, "at", r4v(m, c.c[0], c.c[1], c.c[2]));
             jot_set(m, is, "size", r4v(m, s.c[0], s.c[1], s.c[2]));
-            snprintf(name, sizeof name, "%s_%zu", o->built->mats.p[k], i + 1);
+            snprintf(name, sizeof name, "%s_%zu", mats.p[k], i + 1);
             jot_set(m, all, jot_word_of(m, jot_t(name)), is);
         }
     }

@@ -19,16 +19,23 @@ void open_added(Mem *m, Figure *f, const OpenSkin *s) {
     f->morphs = morphs;
 }
 // ---- sewn
-typedef struct { const Bvh *tree; const Winding *in; Box3 box; float gap, far; } Other;
-/// How deep a place lies in what is not its own, metres and `gap` more; far off it is only known to be.
+/// `own`, `on`: the side that asks, and the faces of both; none: how far they stand from one another is all that counts.
+typedef struct { const Bvh *tree; const Winding *in; Box3 box; float gap, far; const Bvh *own; const Tri3s *on, *is; } Other;
+/// How deep a place lies in what is not its own, metres and `gap` more; far off it is only known to be. Where the two run along one another, no more
+/// but less: of two skins a finger apart one stays, or there would be a wide hole.
 static float deep(const Other *o, V3 p) {
     Near n; float out = 0.f;
     for (int k = 0; k < 3; k++) out = mostf(out, mostf(o->box.lo.c[k] - p.c[k], p.c[k] - o->box.hi.c[k]));
     if (out > o->far) return -o->far;
     const bool in = winding_inside(o->in, p);
     if (!bvh_nearest(o->tree, p, FLT_MAX, &n)) return -o->far;
-    const float d = len(sub(n.at, p));
-    return in ? d + o->gap : o->gap - d;
+    const float d = len(sub(n.at, p)); float gap = o->gap; Near mine;
+    if (o->own && d < 2.f * gap && bvh_nearest(o->own, p, FLT_MAX, &mine)) {
+        const Tri3 *a = &AT(*o->on, n.tri), *b = &AT(*o->is, mine.tri);
+        const float same = withinf((dot(unit(cross(sub(a->p[1], a->p[0]), sub(a->p[2], a->p[0]))), unit(cross(sub(b->p[1], b->p[0]), sub(b->p[2], b->p[0])))) - 0.55f) / 0.35f, 0.f, 1.f);
+        gap *= 1.f - 2.f * same * same * (3.f - 2.f * same);
+    }
+    return in ? d + gap : gap - d;
 }
 typedef struct { const Mesh *g; const Flags *in; const Other *o[2]; Floats by; const Ids *side; } Deeps;
 static void deep_some(void *of, size_t from, size_t to) { Deeps *w = of; for (size_t v = from; v < to; v++) { const uint32_t s = AT(*w->side, v); if (s < 2) AT(w->by, v) = deep(w->o[s], AT(w->g->at, v)); } }
@@ -52,8 +59,8 @@ static size_t beside(const Keyeds *edges, uint32_t a, uint32_t b) {
     while (lo < hi) { const size_t mid = (lo + hi) / 2; if (edges->p[mid].key < key) lo = mid + 1; else hi = mid; }
     return lo < edges->n && edges->p[lo].key == key ? edges->p[lo].v : SIZE_MAX;
 }
-/// A new triangle with an edge on a skin that is there: of its stuff, and its picture goes on over the edge as if the two lay flat.
-static Bit going_on(const Soup *s, const Tri *t, const Keyeds *edges) {
+/// A new triangle with an edge on a skin that is there: of its stuff, and its picture goes on over the edge as if the two lay flat. False: it has none.
+static bool going_on(const Soup *s, const Tri *t, const Keyeds *edges, Bit *out) {
     Bit o = {.c = {{.v = t->v[0]}, {.v = t->v[1]}, {.v = t->v[2]}}};
     for (int k = 0; k < 3; k++) {
         const uint32_t a = t->v[k], b = t->v[(k + 1) % 3], c = t->v[(k + 2) % 3]; const size_t is = beside(edges, a, b); int ka = -1, kb = -1;
@@ -69,9 +76,11 @@ static Bit going_on(const Soup *s, const Tri *t, const Keyeds *edges) {
         for (int j = 0; j < 2; j++) { const float u = q->uv.c[j] - p->uv.c[j]; n.uv.c[j] = p->uv.c[j] + u * on - (r->uv.c[j] - p->uv.c[j] - u * along_r) * over; }
         o.c[k] = (Corner){a, p->uv, p->color}; o.c[(k + 1) % 3] = (Corner){b, q->uv, q->color}; o.c[(k + 2) % 3] = n;
         o.mat = x->mat; o.part = x->part;
-        return o;
+        *out = o;
+        return true;
     }
-    return o;
+    *out = o;
+    return false;
 }
 typedef struct { const V3s *line; float reach, edge; } Beside;
 static float finest(void *of, V3 p) { const Beside *r = of; V3 at; const float d = open_ring_far(r->line, p, &at); return d < r->reach ? r->edge : FLT_MAX; }
@@ -140,13 +149,32 @@ static OpenWhy together(Mem *m, Mem *own, Figure *f, Figure *rest, const Mesh *w
     for (int side = 0; side < 2 && fill && bands.n; side++) for (size_t r = 0; r < rings[side].n; r++) {
         const Ids *is = &rings[side].p[r]; const uint32_t to = side ? first : 0;
         if (side ? AT(met, r) : AT(used, r)) continue;
-        for (size_t i = 1; i + 1 < is->n; i++) PUSH(own, bands, ((Tri){{is->p[i + 1] + to, is->p[i] + to, is->p[0] + to}}));
+        V3s about = {0}; Tris cut = {0};
+        for (size_t i = is->n; i--;) PUSH(own, about, place_of(s, is->p[i] + to));
+        if (open_filled(own, &about, &cut)) for (size_t i = 0; i < cut.n; i++) { uint32_t v[3]; for (int k = 0; k < 3; k++) v[k] = AT(*is, is->n - 1 - cut.p[i].v[k]) + to; PUSH(own, bands, ((Tri){{v[0], v[1], v[2]}})); }
+        else for (size_t i = 1; i + 1 < is->n; i++) PUSH(own, bands, ((Tri){{is->p[i + 1] + to, is->p[i] + to, is->p[0] + to}}));
+        // It is made as fine and as fair as the seam is.
+        for (size_t i = 0; i < about.n; i++) PUSH(own, line, about.p[i]);
     }
     if (!bands.n) return "its end does not meet the skin all round";
-    for (size_t i = 0; i < bands.n; i++) {
-        const Bit b = going_on(s, &bands.p[i], &edges);
-        if (b.c[0].v != b.c[1].v && b.c[1].v != b.c[2].v && b.c[2].v != b.c[0].v) PUSH(own, s->t, b);
-        for (int k = 0; k < 3; k++) AT(s->touched, bands.p[i].v[k]) = 1;
+    // First those with an edge on skin that is there, then those beside them, for a wide place has faces that touch no skin.
+    Flags laid = {0}; Keyeds beside_ = edges;
+    SIZED(own, laid, bands.n);
+    FILL(laid, 0);
+    for (size_t left = bands.n, was_ = left + 1; left;) {
+        const bool last = left == was_; Keyeds now = {0};
+        was_ = left;
+        for (size_t i = 0; i < bands.n; i++) {
+            Bit b;
+            if (laid.p[i] || (!going_on(s, &bands.p[i], &beside_, &b) && !last)) continue;
+            laid.p[i] = 1; left--;
+            for (int k = 0; k < 3; k++) AT(s->touched, bands.p[i].v[k]) = 1;
+            if (b.c[0].v == b.c[1].v || b.c[1].v == b.c[2].v || b.c[2].v == b.c[0].v) continue;
+            for (int k = 0; k < 3; k++) { const uint32_t x = b.c[k].v, y = b.c[(k + 1) % 3].v; PUSH(own, now, ((Keyed){(uint64_t)(x < y ? x : y) << 32 | (x < y ? y : x), (uint32_t)s->t.n})); }
+            PUSH(own, s->t, b);
+        }
+        sort_keyed(own, &now, &spare, threads);
+        beside_ = now;
     }
     Beside finer = {&line, 1.5f * reach, mostf(1.1f * edge_mean(s), 0.35f * gap)}, flip = {&line, 2.f * reach, 0.f};
     soup_finer(s, (SizeAsk){&finer, finest});
@@ -184,7 +212,7 @@ OpenWhy open_sewn(Mem *m, Figure *f, const char *layer, float reach, unsigned th
     // What lies in the other goes: `other[s]` is what side `s` is asked against.
     for (int s = 0; s < 2; s++) { tree[s] = bvh_new(&own, of[s], threads); wind[s] = winding_new(&own, COPY_OF(&own, of[s]), threads); }
     const float gap = 0.45f * reach;
-    for (int s = 0; s < 2; s++) other[s] = (Other){&tree[!s], &wind[!s], bvh_box(&tree[!s]), gap, 6.f * reach};
+    for (int s = 0; s < 2; s++) other[s] = (Other){&tree[!s], &wind[!s], bvh_box(&tree[!s]), gap, 6.f * reach, s ? NULL : &tree[s], &of[!s], &of[s]};
     Deeps w = {.g = &was, .o = {&other[0], &other[1]}, .side = &side};
     SIZED(&own, w.by, was.at.n);
     FILL(w.by, -FLT_MAX);

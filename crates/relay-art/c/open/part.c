@@ -13,30 +13,35 @@ OpenMarks open_marks(const char *name, size_t step) {
 }
 
 // ---- closed where it was cut
-typedef struct { V3s more; Tris tris; } Lid;                    // points put to those there are, and triangles of all
-/// Over a ring, `ring` counter-clockwise as one looks at the lid from outside; `at`: the points it is of, `first`: the number of the next new one.
-static void lid(Mem *m, V3s at, const Ids *ring, uint32_t first, Lid *out) {
+/// A ring filled with faces between its own points, places in it; false: it lies too askew for that, or has points in one line with no face to have.
+bool open_filled(Mem *m, const V3s *ring, Tris *out) {
     Mem own; V3 mid = v3(0.f, 0.f, 0.f), n = mid; D2s flat = {0};
     mem_open(&own);
-    for (size_t i = 0; i < ring->n; i++) mid = add(mid, mul(AT(at, ring->p[i]), 1.f / (float)ring->n));
-    for (size_t i = 0; i < ring->n; i++) n = add(n, cross(sub(AT(at, ring->p[i]), mid), sub(AT(at, AT(*ring, (i + 1) % ring->n)), mid)));
+    for (size_t i = 0; i < ring->n; i++) mid = add(mid, mul(ring->p[i], 1.f / (float)ring->n));
+    for (size_t i = 0; i < ring->n; i++) n = add(n, cross(sub(ring->p[i], mid), sub(AT(*ring, (i + 1) % ring->n), mid)));
     n = unit(n);
     const V3 x = unit(cross(fabsf(n.c[0]) < 0.8f ? v3(1.f, 0.f, 0.f) : v3(0.f, 1.f, 0.f), n)), y = cross(n, x);
-    for (size_t i = 0; i < ring->n; i++) { const V3 d = sub(AT(at, ring->p[i]), mid); PUSH(&own, flat, ((D2){{(double)dot(d, x), (double)dot(d, y)}})); }
-    const Tris cut = mesh_polygon(&own, flat, (Ids){0}); double all = 0., area = loop_area2(flat); bool good = cut.n + 2 == ring->n;
+    for (size_t i = 0; i < ring->n; i++) { const V3 d = sub(ring->p[i], mid); PUSH(&own, flat, ((D2){{(double)dot(d, x), (double)dot(d, y)}})); }
+    const Tris cut = mesh_polygon(&own, flat, (Ids){0}); double all = 0.; const double area = loop_area2(flat); bool good = cut.n + 2 == ring->n;
     for (size_t i = 0; i < cut.n; i++) {
         const D2 a = AT(flat, cut.p[i].v[0]), b = AT(flat, cut.p[i].v[1]), c = AT(flat, cut.p[i].v[2]); const double s = (b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (c.c[0] - a.c[0]);
         all += s;
-        good &= s > 0.;
+        good &= s > 1e-9 + 1e-5 * area;
     }
     good &= fabs(all - area) <= 1e-3 * fabs(area);
-    if (good) for (size_t i = 0; i < cut.n; i++) PUSH(m, out->tris, ((Tri){{AT(*ring, cut.p[i].v[0]), AT(*ring, cut.p[i].v[1]), AT(*ring, cut.p[i].v[2])}}));
-    else {
-        const uint32_t c = first + (uint32_t)out->more.n;
-        PUSH(m, out->more, mid);
-        for (size_t i = 0; i < ring->n; i++) PUSH(m, out->tris, ((Tri){{ring->p[i], AT(*ring, (i + 1) % ring->n), c}}));
-    }
+    for (size_t i = 0; good && i < cut.n; i++) PUSH(m, *out, cut.p[i]);
     mem_close(&own);
+    return good;
+}
+typedef struct { V3s more; Tris tris; } Lid;                    // points put to those there are, and triangles of all
+/// Over a ring, `ring` counter-clockwise as one looks at the lid from outside; `at`: the points it is of, `first`: the number of the next new one.
+static void lid(Mem *m, V3s at, const Ids *ring, uint32_t first, Lid *out) {
+    V3s is = {0}; Tris cut = {0}; V3 mid = v3(0.f, 0.f, 0.f);
+    for (size_t i = 0; i < ring->n; i++) { PUSH(m, is, AT(at, ring->p[i])); mid = add(mid, mul(is.p[i], 1.f / (float)ring->n)); }
+    if (open_filled(m, &is, &cut)) { for (size_t i = 0; i < cut.n; i++) PUSH(m, out->tris, ((Tri){{AT(*ring, cut.p[i].v[0]), AT(*ring, cut.p[i].v[1]), AT(*ring, cut.p[i].v[2])}})); return; }
+    const uint32_t c = first + (uint32_t)out->more.n;
+    PUSH(m, out->more, mid);
+    for (size_t i = 0; i < ring->n; i++) PUSH(m, out->tris, ((Tri){{ring->p[i], AT(*ring, (i + 1) % ring->n), c}}));
 }
 static Ids back_round(Mem *m, const Ids *ring) { Ids o = {0}; for (size_t i = ring->n; i--;) PUSH(m, o, ring->p[i]); return o; }
 /// These faces closed at `rings`; see open.h.
