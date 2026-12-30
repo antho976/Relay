@@ -11,7 +11,7 @@ import glob, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 C = os.path.dirname(HERE)
 # Where a list of calls belongs: how a recipe writes them; a_..: of a value, whatever that is called there.
-WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "call_PATHS": "path", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
+WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "call_PATHS": "path", "call_SHOOTS": "path", "call_STRIPS": "solid", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
     "call_ROOMS": "room", "call_CAVES": "cave", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_INSECTS": "forge", "call_FISHES": "world", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
     "call_PHYSICS": "physics", "call_FARS": "far", "folk_CALLS": "folk", "call_ALONES": "", "call_START_FIGURE": "", "call_ASSETS": "a", "ON_FIGURE": "f", "ON_PLACE": "p", "call_ON_SOLID": "a_solid", "ON_CLIP": "a_clip", "ON_SIM": "a_sim", "ON_FIELD": "a_field",
     "ON_MAT": "a_material", "ON_KIT": "a_kit", "ON_PIECE": "a_piece", "ON_GOODS": "a_piece", "ON_CAVE": "a_cave", "ON_DUNGEON": "a_dungeon", "ON_SET": "a_set", "ON_PIECES": "k", "ON_XF": "an_xf", "ON_RNG": "an_rng"}
@@ -304,8 +304,8 @@ a_kit.move: m
 solid.sheet: bev seg  # as an Asset's, core.txt
 solid.lathe: rim inside sharp  # as an Asset's
 solid.loft: cap wear  # as an Asset's
-solid.tube: bend cap closed  # as an Asset's
-solid.scatter: density by seed turn lean sink overlap  # as a solid's own scatter, one line above it
+solid.tube: bend cap  # as an Asset's
+solid.scatter: by seed turn lean sink overlap  # as a solid's own scatter, one line above it
 solid.blend: of r fine tris  # a.blend(b, ..) with all of them in one list
 a.*: grain uv wear_all offset uvscale  # core.txt: every shape takes them
 an_rng.uniform: a b  # Python's own, core.txt

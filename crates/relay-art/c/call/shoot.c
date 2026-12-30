@@ -251,5 +251,6 @@ CALL(do_strip) {
     return call_set(s, (RShape){.is = SHAPE_MESH, .mesh = o}, &b);
 }
 
-const Native call_SHOOTS[] = {TAKES("at", do_at), TAKES("grow", do_grow)}, call_STRIPS[] = {TAKES("strip", do_strip)};
+const Native call_SHOOTS[] = {TAKES("at", do_at), TAKES("grow", do_grow)};
+const Native call_STRIPS[] = {TAKES("strip", do_strip)};
 const size_t call_N_SHOOTS = COUNT(call_SHOOTS), call_N_STRIPS = COUNT(call_STRIPS);

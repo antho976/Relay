@@ -698,12 +698,14 @@ static bool none(Val v) { return !given(v) || v.kind == V_NONE; }
 CALL(do_xf) {
     UNUSED_;
     D3 at = none(a[0]) ? (D3){0} : vec3(s, a[0], "xf() at"), rot = none(a[1]) ? (D3){0} : call_turned3(s, vec3(s, a[1], "xf() rot"), "xf() `rot`");
-    if (none(a[2])) {
-        for (int i = 3; i < 5; i++) if (!none(a[i])) star_fail(s, "xf() `%s` goes with `to`, the way its z looks", i == 3 ? "up" : "turn");
+    const bool place = !none(a[2]);
+    if (!place && none(a[5])) {
+        for (int i = 3; i < 5; i++) if (!none(a[i])) star_fail(s, "xf() `%s` goes with `to`, the place its z looks at, or `way`, the way it looks", i == 3 ? "up" : "turn");
         return BAD ? WRONG_ : new_xf(s, xf_at(at, rot));
     }
-    const D3 to = vec3(s, a[2], "xf() to"), up = none(a[3]) ? (D3){0} : vec3(s, a[3], "xf() up"); const double turn = none(a[4]) ? 0. : call_turned(s, num(s, a[4], "xf() turn"), "xf() `turn`");
-    if (!BAD && (!(dlen(to) > 1e-12) || (!none(a[3]) && !(dlen(up) > 1e-12)))) star_fail(s, "xf() `to` and `up` are ways to look, such as (0, -1, 0), not (0, 0, 0)");
+    if (place && !none(a[5])) STOP("xf() takes `to`, a place its z looks at, or `way`, the way it looks, not both");
+    const D3 to = place ? dsub(vec3(s, a[2], "xf() to"), at) : vec3(s, a[5], "xf() way"), up = none(a[3]) ? (D3){0} : vec3(s, a[3], "xf() up"); const double turn = none(a[4]) ? 0. : call_turned(s, num(s, a[4], "xf() turn"), "xf() `turn`");
+    if (!BAD && (!(dlen(to) > 1e-12) || (!none(a[3]) && !(dlen(up) > 1e-12)))) star_fail(s, dlen(to) > 1e-12 ? "xf() `up` is a way, such as (0, 0, 1), not (0, 0, 0)" : place ? "xf() looks from `at` to `to`, and both are one place" : "xf() `way` is a way to look, such as (0, -1, 0), not (0, 0, 0)");
     if (BAD) return WRONG_;
     const Xf aimed = call_aimed(at, to, none(a[3]) ? NULL : &up, turn), own = xf_at((D3){0}, rot);
     return new_xf(s, xf_after(&aimed, &own));
@@ -855,7 +857,7 @@ CALL(do_print) {
 }
 static const Param NAME[] = {{"name", P_TEXT}}, SEED[] = {{"seed", P_TEXT}}, RR[] = {{"w", P_ANY}, {"h", P_ANY}, {"r", P_ANY}, {"seg", P_INT | P_OPT}, {"cx", P_ANY | P_OPT}, {"cy", P_ANY | P_OPT}},
     RECT[] = {{"x1", P_ANY}, {"y1", P_ANY}, {"x2", P_ANY}, {"y2", P_ANY}}, ARC[] = {{"cx", P_ANY}, {"cy", P_ANY}, {"r", P_ANY}, {"a0", P_ANY}, {"a1", P_ANY}, {"n", P_INT | P_OPT}},
-    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}, {"to", P_ANY | P_OPT}, {"up", P_ANY | P_OPT}, {"turn", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
+    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}, {"to", P_ANY | P_OPT}, {"up", P_ANY | P_OPT}, {"turn", P_ANY | P_OPT}, {"way", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
     PUT[] = {{"mesh", P_ANY}, {"at", P_ANY | P_OPT}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
 const Native call_ALONES[] = {{"render", do_render, PARAMS(RENDER), NULL, NULL}, {"effect", do_effect, PARAMS(EFFECT), NULL, NULL}, {"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
     {"xf", do_xf, PARAMS(XF), NULL, NULL}, TAKES("curve", call_curve), {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("look", call_do_look), TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};

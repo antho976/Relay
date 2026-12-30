@@ -632,3 +632,7 @@ solid.strip([(0, 0, 0), (0, 0, 1)], 0) # solid.strip() `wide` is nowhere above z
 solid.strip([(0, 0, 0), (0, 0, 1)], .1, wave=(9, .01), n=8) # and `n`=8 steps show at most
 solid.strip([(0, 0, 0), (0, 0, 1)], .1, n=900) # solid.strip() is at most 512 steps long and 64 across
 solid.leaf(.1) # has no attribute `leaf` || solid.strip(
+xf((0, 0, 1), to=(0, 0, 1)) # both are one place
+xf((0, 0, 1), way=(0, 0, 0)) # `way` is a way to look
+xf((0, 0, 1), to=(0, 0, 2), way=(0, 0, 1)) # not both
+xf((0, 0, 1), up=(0, 0, 1)) # goes with `to`

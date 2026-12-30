@@ -349,7 +349,7 @@ way = [(0, 0, 0), (0, 0, .5), (0, .2, 1)]
 print(path.at(way, 0), path.at(way, .5, out=90, turn=90, off=.1, scale=2), path.at(way, 1, up=(1, 0, 0)))
 t = path.grow(way, n=3, long=f, r=[.02, .01], out=curve([80, 40]), turn=90, start=0, end=.9, rise=.5, wild=0, tip=.1, steps=3, seed=2)
 print(t, path.grow(t, n=1, r=.001)[0])
-print(xf((0, 0, 1), to=(1, 0, 1)), xf((0, 0, 1), to=(0, 0, 5), up=(1, 0, 0), turn=30))
+print(xf((0, 0, 1), to=(1, 0, 1)), xf((0, 0, 1), to=(0, 0, 5), up=(1, 0, 0), turn=30), xf((0, 0, 1), way=(0, -1, 0)))
 a = Asset("SM_A")
 a.add(solid.tube(t, seg=5), "Bark").add(solid.tube([(0, 0, 0, .1), (0, 0, 1, .2)]), "Bark").add(solid.tube(way, f), "Bark")
 a.add(solid.clay().limb(t, join=.1), "Bark")

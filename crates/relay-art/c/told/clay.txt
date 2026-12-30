@@ -27,10 +27,9 @@ On the skin, places (x, y) as seen there, others on what is nearest; it follows 
   .swell([(wide, high, places[, side]), ..], taper=.35, mark, both)   a broad soft form, gone `wide` from its line: muscle, cheek, rib; high below 0 a hollow; one
     place: round. side, a place beside the line: a step, that side the higher: a muscle's edge, a fold, a lid, a plate on a plate
   .draw([(wide, high, places), ..], taper=.5, mark, both)   a crease, vein, wrinkle, groove below 0; high at most .9 of wide in both
-  .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed)   (lo, hi) pairs; thousands take
-    a second; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits
+  .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed, spare="eye")   (lo, hi) pairs; thousands take
+    a second; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits; spare="eye" or ["eye", "beak"]: they end before forms with that mark=
   .tufts(.. as strokes, lift=.25, strands, deep, join)   locks that stand out: fur, moss, straw, bark fibre
-    spare="eye" or ["eye", "beak"], strokes too: they end before forms with that mark=
   .soften([(x, y, r), ..], by=r/3, both)   evens out there   .pull([(from, to), ..], reach, both)   grab: what is within reach goes along. Without reach
     all bends to lie as the picture has it: an AI-made .glb by twenty pairs of outline and joints; a pair of one place holds still
 Order: big forms, limbs, flaps, pull, soften, swell, draw, strokes. Look at overlay="clay" from two sides before you paint: where a
