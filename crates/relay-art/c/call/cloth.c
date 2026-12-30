@@ -315,6 +315,8 @@ static const Rank RANKS[] = {
 static const struct { const char *name, *kind, *fit; double sleeve, leg, neck, skirt; } OLD[] = {
     {"robe", "dress", "baggy", 0.97, 0.94, 0.25, 0.28}, {"habit", "dress", "loose", 0.97, 0.94, 0.25, 0.16}, {"cassock", "dress", "regular", 0.95, 0.94, 0.25, 0.12}, {"tunic", "dress", "loose", 0.60, 0.34, 0.06, 0.16},
     {"surcoat", "dress", "loose", 0., 0.62, 0.04, 0.16}, {"nightshirt", "dress", "loose", 0.95, 0.62, 0.25, 0.10}};
+/// Those of them that are cut closer or wider than the kind they stand for.
+static const char *const CUT_AS[][2] = {{"leggings", "skin"}, {"tights", "skin"}, {"jumpsuit", "regular"}, {"overalls", "loose"}};
 static const char *same(Text k) { for (size_t i = 0; i < COUNT(SAME); i++) if (recipe_is(k, SAME[i][0])) return SAME[i][1]; return NULL; }
 static bool contains(Text t, const char *w) { size_t n = strlen(w); for (size_t i = 0; i + n <= t.n; i++) if (!memcmp(t.p + i, w, n)) return true; return false; }
 
@@ -442,10 +444,13 @@ CALL(do_wear) {
         Text last = {low.p + from, low.n - from};
         if (cloth_kind(last) || same(last)) kind = last; else if (rank) kind = T("coat");
     }
+    const char *cut_as = NULL;
+    for (size_t i = 0; i < COUNT(CUT_AS); i++) if (recipe_is(kind, CUT_AS[i][0])) cut_as = CUT_AS[i][1];
     if (same(kind)) kind = recipe_words(same(kind));
     const ClothKind *known = cloth_kind(kind), *k = known ? known : &cloth_KINDS[0];
     ClothKind other;
     if (of_old < COUNT(OLD)) { other = *known; other.sleeve = OLD[of_old].sleeve, other.leg = OLD[of_old].leg, other.neck = OLD[of_old].neck, other.skirt = OLD[of_old].skirt, other.fit = OLD[of_old].fit; known = k = &other; }
+    if (cut_as && known) { other = *known; other.fit = cut_as; known = k = &other; }
     if (!known && kind.n) {
         const char *names[COUNT(cloth_KINDS)], *near; for (size_t i = 0; i < COUNT(names); i++) names[i] = cloth_KINDS[i].name;
         if ((near = star_nearest(s, kind, names, COUNT(names)))) STOP("no garment named %q; did you mean %s?", kind, near);

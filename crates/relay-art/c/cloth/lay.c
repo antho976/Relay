@@ -579,8 +579,8 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     ClothRule r = cloth_rules_of(f, walls, threads);
     (void)cloth_freed(&b, &r.on);
     ClothRings way, none = {0};
-    // What is drawn tight lies already, and folds that were laid would not come through a coarser cloth.
-    const bool laid_out = w && (w->taut > 0. || w->gather.n);
+    // What is drawn tight lies already but for its folds, which would not come through a coarser cloth.
+    const bool laid_out = w && w->taut > 0.;
     size_t still = 0;
     for (size_t i = 0; i < b.held.n; i++) still += AT(b.held, i) != 0;
     bool fewer = !laid_out && coarse(m, o, f, walls, &p, &way);

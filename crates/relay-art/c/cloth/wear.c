@@ -684,7 +684,7 @@ static Why gathers_of(Mem *m, const RWear *w, const Figure *body, const Plan *pl
             if (k && k->low) return cloth_why(m, "a %s has no neck to gather", k->name);
             if (!cloth_throat(b.names, b.g, &foot, &head)) return "gather= at the neck needs a neck, and this body has none";
             const double l = dlen(dsub(head, foot));
-            GatherAt o = {.many = 2, .from = -l * 0.15, .more = g.b, .wide = l * 1.9, .past = l * 5., .seed = seed + 7, .open = !w->hood};
+            GatherAt o = {.many = 2, .from = -l * 0.15, .more = g.b, .wide = l * 1.9, .past = l * 5., .seed = seed + 7, .open = !w->hood, .loose = !(w->taut > 0.)};
             const CutRing *end = cut_named(plan, w->hood ? "neck" : cloth_NECK);
             o.line[0] = foot; o.line[1] = head;
             // As high as it goes; under a hood to beside the chin.
@@ -697,7 +697,7 @@ static Why gathers_of(Mem *m, const RWear *w, const Figure *body, const Plan *pl
             Why why = limb(&b, k ? k->name : "garment", leg ? LEG : ARM, "lr"[s], &l);
             if (why) return why;
             const double up = dlen(dsub(l.p[1], l.p[0])), all = up + dlen(dsub(l.p[2], l.p[1])), end = all * (leg ? w->leg : w->sleeve), tight = most(g.b / 1.35, 0.045);
-            GatherAt o = {.many = 3, .more = g.b, .wide = all * 0.24, .past = all * 0.6, .sleeve = !leg, .seed = seed + 11 * (uint32_t)(s + 1) + (leg ? 100 : 0)};
+            GatherAt o = {.many = 3, .more = g.b, .wide = all * 0.24, .past = all * 0.6, .sleeve = !leg, .loose = !(w->taut > 0.), .seed = seed + 11 * (uint32_t)(s + 1) + (leg ? 100 : 0)};
             for (int j = 0; j < 3; j++) o.line[j] = l.p[j];
             const bool joint = recipe_is(g.a, "elbow") || recipe_is(g.a, "knee"), low = recipe_is(g.a, "leg") || recipe_is(g.a, "sleeve");
             if (joint) { o.from = up - tight * 0.5; o.to = up + tight * 0.5; if (o.to > end) return cloth_why(m, "gather= at the %.*s: it ends above there", (int)g.a.n, g.a.p); }
@@ -834,7 +834,11 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
     }
     garb_tidy(m, &s, &piece, step * 0.4);
     garb_relax(m, &s, wall, w->taut > 0. ? ease : ease * 0.8, w->taut > 0. ? 3 : 6, &piece, &gaps);
-    if (w->taut > 0.) cloth_even_out(m, &s, piece, 30);
+    if (w->taut > 0.) {
+        const double fine = 0.009 / step;
+        cloth_even_out(m, &s, piece, (int)within(30. * fine * fine, 2., 60.));
+        cloth_lifted(&s, wall, ease * 0.7);
+    }
     Gathers bunched;
     if ((why = gathers_of(m, w, body, &plan, seed, &bunched))) return why;
     D3s lies = {0};

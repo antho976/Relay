@@ -644,6 +644,58 @@ static void used(Mem *m, Mesh *o, const RWear *w, const Figure *f) {
     for (int i = 0; i < 3; i++) { Data d = {.kind = OF_F32, .f32 = all[i].v}; (void)mesh_set(m, o, all[i].name, BY_POINT, &d); }
 }
 
+/// 0 between two folds to 1 on one, `x` in folds; not all as high.
+static float ridge(float x, uint32_t seed) { const float k = floorf(x), u = x - k; return powf(0.5f - 0.5f * cosf(TAUF * u), 1.6f) * (0.45f + 0.55f * luck(seed, (uint32_t)(int32_t)k + 64u, 3)); }
+/// What is drawn tight has no folds but where the body bends: pressed together on the inner side of an elbow and a knee, fanned out from there;
+/// drawn from the fork up over the groin; and out from under the arm over the breast and the back. For the picture of it, a millimetre or two.
+static void creased(Mem *m, Mesh *sheet, const RWear *w, const Figure *f) {
+    if (!f) return;
+    const Pose g = rig_stands(m, f);
+    const Words names = moved_plains(m, f);
+    const size_t a = moved_find(names, "neck_01"), c = moved_find(names, "foot_l");
+    if (a == NO_BONE || c == NO_BONE) return;
+    const float k = withinf((AT(g, a).t.c[2] - AT(g, c).t.c[2]) / 1.4f, 0.2f, 4.f);
+    static const char *const LIMB[4][3] = {{"upperarm_l", "lowerarm_l", "hand_l"}, {"upperarm_r", "lowerarm_r", "hand_r"}, {"thigh_l", "calf_l", "foot_l"}, {"thigh_r", "calf_r", "foot_r"}};
+    const V3s n = rig_smooth_normals(m, sheet);
+    Floats high = {0};
+    ZEROED(m, high, sheet->at.n);
+    for (int i = 0; i < 4; i++) {
+        size_t j[3];
+        for (int q = 0; q < 3; q++) j[q] = moved_find(names, LIMB[i][q]);
+        if (j[0] == NO_BONE || j[1] == NO_BONE || j[2] == NO_BONE) continue;
+        const bool leg = i > 1;
+        if (leg && w->skirt.is) continue;
+        const uint32_t seed = 31u * (uint32_t)i + 5u;
+        const V3 top = AT(g, j[0]).t, mid = AT(g, j[1]).t, way = unit(sub(AT(g, j[2]).t, top));
+        const float r = (leg ? 0.055f : 0.04f) * k, out = top.c[0] < 0.f ? -1.f : 1.f;
+        // The crook of an arm is before it, the hollow of a knee behind it.
+        V3 in = v3(0.f, leg ? 1.f : -1.f, 0.f);
+        in = unit(sub(in, mul(way, dot(in, way))));
+        const V3 pit = leg ? v3(top.c[0] * 0.25f, top.c[1], top.c[2] - 0.09f * k) : v3(top.c[0] - out * 0.02f * k, top.c[1], top.c[2] - 0.07f * k);
+        for (size_t v = 0; v < sheet->at.n; v++) {
+            const V3 p = AT(sheet->at, v), d = sub(p, mid);
+            const float s = dot(d, way), wander = 0.6f * sinf(p.c[2] * 41.f / k + (float)i) + 0.4f * sinf(p.c[0] * 67.f / k);
+            if (fabsf(s) < 4.f * r) {
+                const V3 off = sub(d, mul(way, s));
+                const float far = len(off), by = dot(off, in) / mostf(far, 1e-5f), side = 1.f - by;
+                if (far < 2.6f * r && side < 1.5f) {
+                    // Close together in the hollow, further apart and lower round to the sides.
+                    const float t = 0.4f + s / (0.024f * k * (1.f + 0.9f * side)) + 0.8f * sinf(s * 23.f / k + (float)i * 2.f), fade = 1.f - side / 1.5f, e = s / (r * 1.5f);
+                    AT(high, v) += 0.0022f * k * ridge(t + 0.5f * wander, seed) * fade * fade * (0.6f + 0.4f * wander) * expf(-e * e);
+                }
+            }
+            const V3 q = sub(p, pit);
+            const float l = hypotf(q.c[0], q.c[2]);
+            if (l < 0.17f * k && l > 0.01f * k && fabsf(q.c[1]) < 0.2f * k) {
+                // Rays from there: up and out over the groin, in and up over the breast.
+                const float turn = atan2f(q.c[2], q.c[0] * (leg ? out : -out)), to = leg ? 0.75f : 0.25f, e = (turn - to) / 0.6f, x = l / (0.075f * k), start = (float)eased((double)((l / k - 0.01f) / 0.03f));
+                AT(high, v) += 0.0016f * k * ridge(turn * 4.2f + 0.3f * wander, seed + 9u) * expf(-e * e - x * x) * start;
+            }
+        }
+    }
+    for (size_t v = 0; v < sheet->at.n; v++) if (AT(high, v) > 0.f) AT(sheet->at, v) = add(AT(sheet->at, v), mul(AT(n, v), AT(high, v)));
+}
+
 // ------------------------------------------------------------------ all of it
 
 /// The pattern as it lies: elsewhere, where a figure is dressed in more over it.
@@ -725,6 +777,7 @@ static Why detailed(Mem *m, const ClothMake *a, Mesh *out) {
     PLACED(sheet_of(m, c, &p, a->threads, &thin, &border));
     size_t front = faces_of(&thin);
     Mesh was = whole_of(m, &p), sheet = rounded(m, &was, a->threads);
+    if (c->fall.cut.wear->taut > 0.) creased(m, &sheet, c->fall.cut.wear, a->body);
     V3s n = rig_smooth_normals(m, &sheet), at = {0}, by = {0};
     float half = (float)c->t * 0.5f;
     Tris tris = {0};

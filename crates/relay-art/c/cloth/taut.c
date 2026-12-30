@@ -91,6 +91,16 @@ void cloth_even_out(Mem *mem, Shell *s, Ids piece, int times) {
     mem_close(&own);
 }
 
+/// What was evened out may have gone into the body where that stands out: it lies `least` off it again.
+void cloth_lifted(Shell *s, const ClothWall *wall, double least) {
+    for (size_t v = 0; v < s->at.n; v++) {
+        double d;
+        D3 at, way;
+        const D3 p = AT(s->at, v);
+        if (cloth_wall_look(wall, p, (float)least + 0.01f, &d, &at, &way) && d < least) AT(s->at, v) = dadd(p, dmul(way, least - d));
+    }
+}
+
 // ------------------------------------------------------------------ bunched up
 typedef struct { double t, much, round, r; const GatherAt *of; } OnGather;
 static double line_long(const GatherAt *g) { double l = 0.; for (int i = 0; i < g->many - 1; i++) l += dlen(dsub(SPOT(g->line, i + 1), SPOT(g->line, i))); return l; }
@@ -137,7 +147,7 @@ static double how_high(double more) { double lo = 0., hi = 6.; for (int i = 0; i
 static double fold_at(const GatherAt *g, const OnGather *o) {
     enum { MOST_ROUND = 9 };
     const double s = o->t * (g->to - g->from);
-    const int n = (int)within(round(TAU * g->r / 0.075), 3., MOST_ROUND);
+    const int n = (int)within(round(TAU * g->r / (g->loose ? 0.11 : 0.075)), 3., MOST_ROUND);
     double sum = 0., all = 0.;
     for (int i = 0; i < n; i++) {
         #define LUCK(k) ((double)luck(g->seed, (uint32_t)i, k) - 0.5)
@@ -165,7 +175,7 @@ static void measured(const Shell *s, Gathers *all, Flags sleeve) {
         for (size_t v = 0; v < s->at.n; v++) { const OnGather o = on_gather(&one, AT(s->at, v), AT(sleeve, v)); if (o.of && o.much > 0.99) { r += o.r; n += 1.; } }
         g->r = n > 0. ? r / n : g->wide * 0.5;
         const double more = within(1.15 * g->more / (g->to - g->from), 0.05, 2.);
-        g->apart = within((0.014 + 0.15 * g->r) * (0.85 + 0.2 * more), 0.016, 0.05);
+        g->apart = within((0.014 + 0.15 * g->r) * (0.85 + 0.2 * more) * (g->loose ? 1.7 : 1.), 0.016, 0.06);
         g->high = how_high(1. + more) * g->apart;
     }
 }

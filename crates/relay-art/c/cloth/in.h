@@ -125,10 +125,11 @@ Why cloth_outer(Mem *m, D3 lo, D3 hi, double step, bool cut, const OuterAsk *ask
 /// Drawn tight over `wall`, `off` it: `much` of the way at each point, 0 not at all. Its edges stay where they are.
 void cloth_taut(Mem *m, Shell *s, const ClothWall *wall, double off, size_t times, Reals much, const ClothGaps *gaps);
 void cloth_even_out(Mem *m, Shell *s, Ids piece, int times);
+void cloth_lifted(Shell *s, const ClothWall *wall, double least);
 /// Cloth bunched up along a line of two or three places, metres of it `from` to `to`, `more` metres of it to spare there. `wide`: how far from the line
-/// it is still that; `past`: how far past its end the rest of the garment goes on with it; `open`: it ends there. What `measured` finds: how far off its line it
+/// it is still that; `past`: how far past its end the rest of the garment goes on with it; `open`: it ends there; `loose`: of a garment that hangs, whose folds are wider. What `measured` finds: how far off its line it
 /// is (`r`), how far apart its folds are and how high.
-typedef struct { D3 line[3]; int many; double from, to, more, wide, past; bool open, sleeve; uint32_t seed; double r, apart, high; } GatherAt;
+typedef struct { D3 line[3]; int many; double from, to, more, wide, past; bool open, sleeve, loose; uint32_t seed; double r, apart, high; } GatherAt;
 LIST(GatherAt, Gathers);
 void cloth_gather_fine(Mem *m, Shell *s, Ids *piece, Gathers *all, Flags *sleeve);       // sleeve: which points are a sleeve's, and grows with them
 D3s cloth_gather_long(Mem *m, const Shell *s, const Gathers *all, Flags sleeve);

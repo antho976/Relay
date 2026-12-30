@@ -13,7 +13,7 @@ cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skir
   sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)  skirt: one tube round both legs, wider by
       this a metre down (dress .3, skirt .35, coat .12)  open= gap of an open front, m
   fit="regular"|tight slim loose baggy  how it is cut; ease (room round the body, m), wide= long= (slack, 1.1 = 10%) come with it
-    fit="skin": drawn tight as stretch cloth, over the hollows of a body, no folds. A suit is that by itself, neck to wrists and ankles in one (catsuit jumpsuit leggings too)
+    fit="skin": drawn tight as stretch cloth, over the hollows of a body, no folds. A suit is that by itself, neck to wrists and ankles in one (leggings, tights: only the legs; a jumpsuit hangs)
   gather={"neck": .15, "wrist": .08}  more cloth than body there, metres, bunched up in folds: neck wrist sleeve elbow ankle knee leg, or "neck" alone.
     One mesh with the rest and with the hood; at the neck with no hood it lies round it, neck= high (.7)
   folds=1  cloth to spare in sleeves and legs, which then folds by itself; 0 new and pressed, 2 rumpled

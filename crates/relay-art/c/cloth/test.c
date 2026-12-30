@@ -683,7 +683,7 @@ static int taut(void) {
         PUSH(m, w.hold, said("cuff"));
         if (i) { PUSH(m, w.gather, ((RTextReal){said("neck"), 0.12})); PUSH(m, w.gather, ((RTextReal){said("wrist"), 0.08})); }
         RCut cut = {.is = CUT_WEAR, .wear = &w};
-        RClothFall fall = fall_of(cut, 0.02);
+        RClothFall fall = fall_of(cut, 0.012);
         fall.gap = 0.0022; fall.least = 0.0015;
         const ClothFalls o = {.f = &fall, .on = &f.mesh, .worn = &worn, .body = &f, .whole = &f.mesh, .ask = {.place = at_bone, .spot = at_bone, .threads = 2}};
         ClothFallen out;
@@ -699,7 +699,8 @@ static int taut(void) {
         if (pieces != 1) { printf("a suit in %zu pieces\n", pieces); bad = 1; }
         if (i ? !p->loose.n : p->loose.n || out.said.seconds > 0.) { printf("%zu loose, %g s\n", p->loose.n, out.said.seconds); bad = 1; }
         if (out.said.inside_mm > 2.) { printf("%g mm inside\n", out.said.inside_mm); bad = 1; }
-        const V3 neck = AT(rig_stands(m, &f), rig_joint(&f, "neck_01")).t;
+        const Pose stands = rig_stands(m, &f);
+        const V3 neck = AT(stands, rig_joint(&f, "neck_01")).t;
         long_[i] = strip(p, (double)neck.c[0] + 0.01, (double)neck.c[2] - 0.1, 9.);
         // A cord and a tape down over it.
         RCloth c = {.fall = fall, .t = 0.001, .hem = 0.004, .tris = 9000};
