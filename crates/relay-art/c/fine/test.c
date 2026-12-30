@@ -181,6 +181,20 @@ static void plain(void) {
         if (!why) why = probe_read(m, again.p, again.n, &p);
         hold(!why && p.tris.n == s.corners.n / 3 && !p.left.n, "others read it, and leave nothing out");
     } else hold(false, "it is read again");
+    // Laid again, and then not for plain viewers: its own relief is what it was. Two surfaces of one material wear one more, not two.
+    const Bytes own_ = glb(m, &s, "Cloth\",\"normalTexture\":{\"index\":0,\"scale\":0.25},\"doubleSided\":true,\"alphaMode\":\"OPAQUE");
+    FineWish all = {.plain = true};
+    PUSH(m, all.lays, lay_of("cordura"));
+    Bytes now = own_;
+    for (int i = 0; i < 3; i++) {
+        all.plain = i < 2;
+        FineTold more = {0};
+        now = put(m, &now, &all, &more, "again");
+        if (!now.n || !weft_open(m, now.p, now.n, &f)) { hold(false, "laid again it is read"); break; }
+        const Tree *is = AT(*weft_list(&f, "materials"), f.parts.p[0].mat).is, *kept = all.plain ? jot_get(jot_get(jot_get(is, "extras"), "relay_grain"), "normal") : jot_get(is, "normalTexture");
+        double scale = 0.;
+        hold(jot_f64(jot_get(kept, "scale"), &scale) && fabs(scale - .25) < 1e-9, F("laid %d times, its own relief is kept", i + 1));
+    }
     mem_close(m);
     printf("plain: two draws\n");
 }
@@ -231,8 +245,16 @@ static void refused(void) {
         const char *why = weft_put(m, b.p, b.n, &w, 1, &out, &told);
         hold(why && strstr(why, SAYS[i]), F("refusal %d says: %s", i, why ? why : "nothing"));
     }
+    Bytes odd = {0}, out = {0};
+    bytes_put(m, &odd, b.p, b.n);
+    for (size_t i = 0; i + 12 < odd.n; i++) if (!memcmp(odd.p + i, "\"material\":0", 12)) odd.p[i + 11] = '5';
+    FineWish w = {0};
+    FineTold told = {0};
+    PUSH(m, w.lays, lay_of("cordura"));
+    const char *why = weft_put(m, odd.p, odd.n, &w, 1, &out, &told);
+    hold(why && strstr(why, "has material 5"), F("a material that is not there says: %s", why ? why : "nothing"));
     mem_close(m);
-    printf("refused: 5\n");
+    printf("refused: 6\n");
 }
 
 /// A sheet as `review` has it, its relief a weave of threads `pitch` metres wide that stand square in the picture.

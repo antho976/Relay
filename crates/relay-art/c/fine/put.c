@@ -411,6 +411,9 @@ static bool plainly(Putting *w, uint32_t mat, size_t set, const Ids *tiles, Ids 
     Mem *m = f->m;
     size_t face = 0;
     const size_t parts = f->parts.n;
+    Ids made = {0};     // the material of each lay, one for all that wear it
+    SIZED(m, made, w->a->lays.n);
+    FILL(made, UINT32_MAX);
     for (size_t p = 0; p < parts; p++) {
         FinePart *o = &f->parts.p[p];
         const size_t from = face;
@@ -429,6 +432,10 @@ static bool plainly(Putting *w, uint32_t mat, size_t set, const Ids *tiles, Ids 
             first = false;
             if (idx.n != o->tris.n * 3) jot_set(m, to, "indices", whole_t(w, weft_whole(f, idx.p, idx.n)));
             if (lay == NO_LAY || AT(w->a->lays, lay).mask.n) continue;
+            // Its tangents are the first set's.
+            Tree *attributes = jot_there(to, "attributes");
+            if (attributes) jot_drop(attributes, "TANGENT");
+            if (AT(made, lay) != UINT32_MAX) { jot_set(m, to, "material", whole_t(w, made.p[lay])); continue; }
             Tree *mats = weft_list(f, "materials"), *own = jot_copy(m, AT(*mats, mat).is), *was = jot_there(own, "normalTexture");
             const FineLay *l = &w->a->lays.p[lay];
             GrainDrawn mine;
@@ -456,10 +463,8 @@ static bool plainly(Putting *w, uint32_t mat, size_t set, const Ids *tiles, Ids 
             jot_set(m, own, "name", jot_say(m, "%s_%s", mat_name(f, mat), l->own ? "own" : l->tile));
             known(w, "KHR_texture_transform");
             jot_push(m, mats, own);
-            jot_set(m, to, "material", whole_t(w, mats->n - 1));
-            // Its tangents are the first set's.
-            Tree *attributes = jot_there(to, "attributes");
-            if (attributes) jot_drop(attributes, "TANGENT");
+            made.p[lay] = (uint32_t)(mats->n - 1);
+            jot_set(m, to, "material", whole_t(w, made.p[lay]));
         }
     }
     return true;
@@ -518,7 +523,15 @@ static bool says(Putting *w, GrainShelf *shelf) {
         const size_t set = free_set(w, mat), at = weft_picture(f, &png, jot_fmt(m, "T_%s_Grain", mat_name(f, mat)), true);
         if (set > 7) return weft_no(f, "%s has eight sets of UVs already", mat_name(f, mat));
         Tree *extras = weft_in(f, mats->p[mat].is, "extras"), *g = jot_object(m);
-        if (!jot_none(jot_get(extras, "relay_grain"))) PUSH(m, w->told->said, jot_fmt(m, "%s had fine tiles before: these are in their place", mat_name(f, mat)));
+        Tree *old = jot_there(extras, "relay_grain");
+        if (old) {
+            PUSH(m, w->told->said, jot_fmt(m, "%s had fine tiles before: these are in their place", mat_name(f, mat)));
+            // For plain viewers its tile stood where its own relief had been: that comes back first.
+            if (jot_yes(jot_get(old, "plain"))) {
+                Tree *relief = jot_there(old, "normal");
+                if (relief) jot_set(m, mats->p[mat].is, "normalTexture", relief); else jot_drop(mats->p[mat].is, "normalTexture");
+            }
+        }
         jot_set(m, g, "metres", jot_real(m, 1. / (double)size));
         jot_set(m, g, "strength", real_t(w, (double)strong, 1e3));
         jot_set(m, g, "library", whole_t(w, GRAIN_LIBRARY));
@@ -547,6 +560,7 @@ static bool says(Putting *w, GrainShelf *shelf) {
         if (w->a->plain) {
             const bool folds = !jot_none(jot_get(AT(*mats, mat).is, "normalTexture"));
             if (!plainly(w, mat, set, &tiles, &normals, shelf, own_png)) return false;
+            for (size_t i = 0; i < lays->n; i++) if (on.p[i] && lays->p[i].mask.n) PUSH(m, w->told->said, jot_fmt(m, "lay %zu: plain viewers do not show it: it lies by a mask", i + 1));
             if (folds) PUSH(m, w->told->said, jot_fmt(m, "%s: plain viewers have room for one relief, so there the tile stands in for its own normal picture (folds, seams in it); our pictures and Unreal show both", mat_name(f, mat)));
         }
     }

@@ -168,6 +168,8 @@ bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *f) {
         for (size_t k = 0; k < weft_many(prims); k++) {
             FinePart o = {.mesh = which, .prim = k, .mat = (uint32_t)within((double)whole_or(jot_get(prims->p[k].is, "material"), UINT32_MAX), 0., (double)UINT32_MAX), .node = weft_called(f, node, ""), .mesh_name = weft_called(f, mesh, ""), .is = prims->p[k].is};
             if (o.is->kind != JSON_OBJECT) continue;
+            // A material that is not there would be the first one made here.
+            if (o.mat != UINT32_MAX && o.mat >= weft_many(there(f->doc, "materials"))) return weft_no(f, "%s has material %u, and the file has %zu", o.mesh_name, o.mat, weft_many(there(f->doc, "materials")));
             if (!part(f, &o, &in)) return false;
             if (o.tris.n) PUSH(m, f->parts, o);
         }
