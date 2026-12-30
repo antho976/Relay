@@ -206,15 +206,24 @@ static V3s apart(Mem *own, V3s at, const float by[3], float d) {
     }
     return keep;
 }
+static double room_in(const V3 *p, const Tri *tri, size_t n) {
+    double s = -0.;
+    for (size_t t = 0; t < n; t++) s += ddot(wide(p[tri[t].v[0]]), dcross(wide(p[tri[t].v[1]]), wide(p[tri[t].v[2]])));
+    return s / 6.;
+}
 static Hull thinned(Mem *mem, Mem *own, const Hull *full, float share_) {
     static const float ONE[3] = {1.f, 1.f, 1.f};
     Box3 b = around(full->at);
     float d = 0.f, ext[3];
     for (int k = 0; k < 3; k++) { d = mostf(d, b.hi.c[k] - b.lo.c[k]); ext[k] = mostf(b.hi.c[k] - b.lo.c[k], 1e-9f); }
-    Hull h;
-    if (hull_sound(mem, apart(own, full->at, ONE, d * share_), &h)) return h;
-    // Flat once thinned: each axis measured against its own extent, so the thin one keeps both faces.
-    return hull_sound(mem, apart(own, full->at, ext, share_), &h) ? h : *full;
+    Hull h = {0}, x;
+    const double all = room_in(full->at.p, full->tris.p, full->tris.n);
+    const bool ok = hull_sound(mem, apart(own, full->at, ONE, d * share_), &h);
+    double left = ok ? room_in(h.at.p, h.tris.p, h.tris.n) : 0.;
+    if (ok && left >= all * .85) return h;
+    // Flat once thinned, or all but flat, as a plate with a round edge is: each axis measured against its own extent, so the thin one keeps both faces.
+    if (hull_sound(mem, apart(own, full->at, ext, share_), &x) && (!ok || room_in(x.at.p, x.tris.p, x.tris.n) > left * 1.05)) return x;
+    return ok ? h : *full;
 }
 /// kit.py's collision hull, thinned further only when something round and dense still has more corners than an engine takes (255).
 bool hull_game(Mem *mem, V3s points, Hull *out) {
@@ -236,11 +245,6 @@ static const float SNAP = 0.002f;   // grid lines closer than this are one
 typedef struct { Tri3s tris; Box3 box; Wide tree; } Hollow;
 LIST(Hollow, Hollows);
 
-static double room_in(const V3 *p, const Tri *tri, size_t n) {
-    double s = -0.;
-    for (size_t t = 0; t < n; t++) s += ddot(wide(p[tri[t].v[0]]), dcross(wide(p[tri[t].v[1]]), wide(p[tri[t].v[2]])));
-    return s / 6.;
-}
 static void block(Mem *mem, V3 a, V3 z, Mesh *out) {
     static const uint32_t FACE[24] = {0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5};
     Mem own;
@@ -369,6 +373,159 @@ static void grid_boxes(Mem *own, Hollows *of, unsigned threads, Box3s *out) {
     }
 }
 
+// ---- one hollow thing as convex pieces that follow it: a ring stays open, a floor keeps its hatch
+/// A room cut out of the box round it: what of the skin lies in it, and its corners that are inside, make the hull of what it holds.
+typedef struct { Box3 box; V3s at; Tri3s skin; double hull, held; } Lump;
+LIST(Lump, Lumps);
+static const float WIDE = .8f;        // so large a thing has room for a body in it, or on it
+enum { CARVE_SIDE = 48, CARVE_MOST = 32 };
+typedef struct { size_t n[3]; V3 lo, step; Flags in; } Grain;        // a thing as grains: which of them are inside
+static V3 grain_mid(const Grain *g, size_t c) {
+    const size_t at[3] = {c % g->n[0], c / g->n[0] % g->n[1], c / (g->n[0] * g->n[1])};
+    V3 q;
+    for (int k = 0; k < 3; k++) q.c[k] = g->lo.c[k] + ((float)at[k] + .5f) * g->step.c[k];
+    return q;
+}
+static bool within_solid(const Hollow *h, V3 q, float far) { bool o = false; wide_passes(&h->tree, 0, q, v3(1.f, 0.0131f, 0.0071f), far, odd, &o); return o; }
+typedef struct { const Hollow *of; Grain *g; float far; } Graining;
+static void grained_some(void *of, size_t from, size_t to) { Graining *x = of; for (size_t c = from; c < to; c++) AT(x->g->in, c) = within_solid(x->of, grain_mid(x->g, c), x->far); }
+static Grain grains_of(Mem *mem, const Hollow *h, unsigned threads) {
+    Grain g = {.lo = h->box.lo};
+    const V3 e = sub(h->box.hi, h->box.lo);
+    const float each = mostf(mostf(e.c[0], e.c[1]), e.c[2]) / (float)CARVE_SIDE;
+    for (int k = 0; k < 3; k++) { size_t n = place((double)(e.c[k] / each) + .99); g.n[k] = n < 3 ? 3 : n > CARVE_SIDE ? CARVE_SIDE : n; g.step.c[k] = e.c[k] / (float)g.n[k]; }
+    g.in = flags(mem, g.n[0] * g.n[1] * g.n[2]);
+    Graining x = {h, &g, (e.c[0] + e.c[1] + e.c[2]) * 2.f + 1.f};
+    share(g.in.n, 64, threads, grained_some, &x);
+    return g;
+}
+/// One side of a triangle, cut at a plane across an axis.
+static void sheared(Mem *mem, Tri3s *out, const Tri3 *t, int k, float x, bool over) {
+    V3 p[4];
+    size_t n = 0;
+    for (int i = 0; i < 3; i++) {
+        const V3 a = t->p[i], b = t->p[(i + 1) % 3];
+        const bool in = over ? a.c[k] >= x : a.c[k] <= x, next = over ? b.c[k] >= x : b.c[k] <= x;
+        if (in && n < 4) p[n++] = a;
+        if (in != next && n < 4) { V3 c = lerp(a, b, (x - a.c[k]) / (b.c[k] - a.c[k])); c.c[k] = x; p[n++] = c; }
+    }
+    for (size_t i = 2; i < n; i++) PUSH(mem, *out, ((Tri3){{p[0], SPOT(p, i - 1), SPOT(p, i)}}));
+}
+/// What a room holds, and how much its hull does.
+static void room_told(Mem *mem, Lump *r, const Hollow *h, const Grain *g, float far) {
+    r->at = (V3s){0};
+    r->hull = 0.;
+    size_t held = 0;
+    for (size_t c = 0; c < g->in.n; c++) if (g->in.p[c]) {
+        const V3 q = grain_mid(g, c);
+        bool in = true;
+        for (int k = 0; k < 3; k++) in &= q.c[k] >= r->box.lo.c[k] && q.c[k] < r->box.hi.c[k];
+        held += in;
+    }
+    r->held = (double)held * (double)g->step.c[0] * (double)g->step.c[1] * (double)g->step.c[2];
+    for (size_t i = 0; i < r->skin.n; i++) for (int k = 0; k < 3; k++) PUSH(mem, r->at, r->skin.p[i].p[k]);
+    for (int i = 0; i < 8; i++) {
+        V3 q, in;
+        for (int k = 0; k < 3; k++) { q.c[k] = i >> k & 1 ? r->box.hi.c[k] : r->box.lo.c[k]; in.c[k] = q.c[k] + (i >> k & 1 ? -1.f : 1.f) * g->step.c[k] * .01f; }
+        if (within_solid(h, in, far)) PUSH(mem, r->at, q);
+    }
+    Mem own;
+    mem_open(&own);
+    Hull hull;
+    if (r->at.n > 3 && hull_sound(&own, r->at, &hull)) r->hull = room_in(hull.at.p, hull.tris.p, hull.tris.n);
+    mem_close(&own);
+}
+static Lump halved(Mem *mem, const Lump *r, const Hollow *h, const Grain *g, float far, int k, float x, bool over) {
+    Lump o = {.box = r->box};
+    if (over) o.box.lo.c[k] = x; else o.box.hi.c[k] = x;
+    for (size_t i = 0; i < r->skin.n; i++) sheared(mem, &o.skin, &r->skin.p[i], k, x, over);
+    room_told(mem, &o, h, g, far);
+    return o;
+}
+enum { CUTS = 7 };
+typedef struct { const Lump *r; const Hollow *h; const Grain *g; float far; double sum[3 * CUTS]; float x[3 * CUTS]; } Halving;
+static void halving(void *of, size_t from, size_t to) {
+    Halving *w = of;
+    for (size_t i = from; i < to; i++) {
+        const int k = (int)(i / CUTS);
+        const float lo = w->r->box.lo.c[k], e = w->r->box.hi.c[k] - lo, x = lo + e * (float)(i % CUTS + 1) / (float)(CUTS + 1);
+        SPOT(w->x, i) = x;
+        SPOT(w->sum, i) = INFINITY;
+        // No piece thinner than a grain or two: nothing one would feel.
+        if (e < w->g->step.c[k] * 3.f) continue;
+        Mem own;
+        mem_open(&own);
+        const Lump a = halved(&own, w->r, w->h, w->g, w->far, k, x, false), b = halved(&own, w->r, w->h, w->g, w->far, k, x, true);
+        SPOT(w->sum, i) = a.hull + b.hull;
+        mem_close(&own);
+    }
+}
+static void carved(Mem *mem, Mem *own, const Hollow *h, size_t most_, unsigned threads, Meshes *out) {
+    const Grain g = grains_of(own, h, threads);
+    const V3 e = sub(h->box.hi, h->box.lo);
+    const float far = (e.c[0] + e.c[1] + e.c[2]) * 2.f + 1.f;
+    Lump all = {.box = h->box, .skin = h->tris};
+    room_told(own, &all, h, &g, far);
+    Lumps rooms = {0};
+    PUSH(own, rooms, all);
+    while (rooms.n < most_) {
+        size_t i = 0;
+        for (size_t j = 1; j < rooms.n; j++) if (rooms.p[j].hull - rooms.p[j].held > rooms.p[i].hull - rooms.p[i].held) i = j;
+        const Lump r = rooms.p[i];
+        if (r.hull - r.held < least(all.hull * .008, all.held * .006)) break;
+        Halving w = {.r = &r, .h = h, .g = &g, .far = far};
+        share(3 * CUTS, 1, threads, halving, &w);
+        size_t best = 0;
+        for (size_t j = 1; j < 3 * CUTS; j++) if (w.sum[j] < w.sum[best]) best = j;
+        // A ring's first cut saves nothing by itself: the longest way is halved.
+        if (!(w.sum[best] < r.hull * .985)) {
+            int k = 0;
+            const V3 s = sub(r.box.hi, r.box.lo);
+            for (int q = 1; q < 3; q++) if (s.c[q] > s.c[k]) k = q;
+            best = (size_t)k * CUTS + CUTS / 2;
+            if (!(w.sum[best] < INFINITY)) break;
+        }
+        const int k = (int)(best / CUTS);
+        rooms.p[i] = halved(own, &r, h, &g, far, k, SPOT(w.x, best), false);
+        const Lump b = halved(own, &r, h, &g, far, k, SPOT(w.x, best), true);
+        PUSH(own, rooms, b);
+    }
+    for (size_t i = 0; i < rooms.n; i++) { Hull x; if (rooms.p[i].hull > all.hull * 1e-6 && ((hull_sound(own, rooms.p[i].at, &x) && x.at.n <= 255) || hull_game(own, rooms.p[i].at, &x))) PUSH(mem, *out, mesh_of_tris(mem, x.at, x.tris)); }
+}
+static bool in_hull(const Hull *h, V3 q) {
+    for (size_t t = 0; t < h->tris.n; t++) {
+        const V3 a = AT(h->at, h->tris.p[t].v[0]);
+        if (dot(cross(sub(AT(h->at, h->tris.p[t].v[1]), a), sub(AT(h->at, h->tris.p[t].v[2]), a)), sub(q, a)) > 0.f) return false;
+    }
+    return true;
+}
+/// Whether boxes, or the one hull, are wrong for a thing large enough for a body: solid where there is room for one, or not there where it is.
+static bool ill_boxed(Mem *own, const Hollow *h, const Hollows *all, const Box3s *boxes, const Hull *hull, unsigned threads) {
+    static const float OFF = .2f;
+    const V3 e = sub(h->box.hi, h->box.lo);
+    if (mostf(mostf(e.c[0], e.c[1]), e.c[2]) < WIDE) return false;
+    const Grain g = grains_of(own, h, threads);
+    const Bvh tree = bvh_new(own, h->tris, threads);
+    size_t held = 0, bare = 0, full = 0;
+    for (size_t c = 0; c < g.in.n; c++) {
+        const V3 q = grain_mid(&g, c);
+        bool in = hull && in_hull(hull, q);
+        for (size_t i = 0; boxes && i < boxes->n && !in; i++) { in = true; for (int k = 0; k < 3; k++) in &= q.c[k] >= boxes->p[i].lo.c[k] && q.c[k] <= boxes->p[i].hi.c[k]; }
+        held += g.in.p[c];
+        bare += g.in.p[c] && !in;
+        Near n;
+        if (g.in.p[c] || !in || bvh_nearest(&tree, q, OFF, &n)) continue;
+        bool other = false;
+        for (size_t p = 0; all && p < all->n && !other; p++) if (&all->p[p] != h) {
+            bool there = true;
+            for (int k = 0; k < 3; k++) there &= all->p[p].box.lo.c[k] <= q.c[k] && q.c[k] <= all->p[p].box.hi.c[k];
+            other = there && within_solid(&all->p[p], q, (e.c[0] + e.c[1] + e.c[2]) * 2.f + 1.f);
+        }
+        full += !other;
+    }
+    return full > 1 || (double)bare > (double)held * .08;
+}
+
 Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
     Mem own;
     mem_open(&own);
@@ -383,7 +540,7 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
     Box3 whole_ = around(m->at);
     float size = 0.f;
     for (int k = 0; k < 3; k++) size = mostf(size, whole_.hi.c[k] - whole_.lo.c[k]);
-    Hollows hollow = {0};
+    Hollows hollow = {0}, open = {0};
     for (size_t from = 0, to; from < part.n; from = to) {
         Tris t = {0};
         V3s at = {0};
@@ -405,6 +562,14 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
             PUSH(mem, out, made);
         } else if (solid <= 0. || solid >= 0.97 * room_in(h.at.p, h.tris.p, h.tris.n)) {
             // Nearly convex, or not closed enough to tell what is inside: its hull.
+            Hollow x = {.box = b};
+            if (solid > 0. && widest >= WIDE) {
+                for (size_t i = 0; i < at.n; i += 3) PUSH(&own, x.tris, (Tri3){{at.p[i], at.p[i + 1], at.p[i + 2]}});
+                Bvh tree = bvh_new(&own, x.tris, threads);
+                x.tree = bvh_wide(&own, &tree, threads);
+            }
+            // A hatch is little of a wide floor, and all of what one wants of it.
+            if (x.tris.n && ill_boxed(&own, &x, NULL, NULL, &h, threads)) { PUSH(&own, open, x); continue; }
             made = mesh_of_tris(mem, h.at, h.tris);
             PUSH(mem, out, made);
         } else {
@@ -415,9 +580,20 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
             PUSH(&own, hollow, x);
         }
     }
+    for (size_t i = 0; i < open.n; i++) { Meshes made = {0}; carved(mem, &own, &open.p[i], CARVE_MOST / open.n > 6 ? CARVE_MOST / open.n : 6, threads, &made); for (size_t k = 0; k < made.n; k++) PUSH(mem, out, made.p[k]); }
     if (hollow.n) {
         Box3s boxes = {0};
         grid_boxes(&own, &hollow, threads, &boxes);
+        // What the boxes are wrong for goes by itself, and they are for the rest.
+        Hollows well = {0}, ill = {0};
+        for (size_t i = 0; i < hollow.n; i++) { if (ill_boxed(&own, &hollow.p[i], &hollow, &boxes, NULL, threads)) PUSH(&own, ill, hollow.p[i]); else PUSH(&own, well, hollow.p[i]); }
+        if (ill.n) {
+            Meshes made = {0};
+            for (size_t i = 0; i < ill.n; i++) carved(mem, &own, &ill.p[i], CARVE_MOST / ill.n > 6 ? CARVE_MOST / ill.n : 6, threads, &made);
+            for (size_t i = 0; i < made.n; i++) PUSH(mem, out, made.p[i]);
+            boxes.n = 0;
+            if (well.n) grid_boxes(&own, &well, threads, &boxes);
+        }
         for (size_t i = 0; i < boxes.n; i++) { Mesh made; block(mem, boxes.p[i].lo, boxes.p[i].hi, &made); PUSH(mem, out, made); }
     }
     mem_close(&own);

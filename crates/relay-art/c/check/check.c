@@ -87,6 +87,7 @@ static bool turned_well(const RShape *s) {
 /// model::own_sides: how many sides it has is its generator's choice.
 static bool own_sides(const RShape *s) {
     while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    if (s->is == R_SHAPE_BOX) return s->box.seg == 1;           // one step was asked for: an edge cut off
     if (s->is != R_SHAPE_SOLID || s->solid->is != SOLID_MODEL) return false;
     const ROp *o = s->solid->model;
     switch (o->is) {
@@ -191,9 +192,26 @@ static Flags rings_of(Mem *m, const Corners *all, size_t points) {
     }
     return is;
 }
+/// What makes such a shape rounder: a box has no lathe to give more sides, nor has clay.
+static const char *rounder(Mem *m, const RShape *s) {
+    static const char SQUARE[] = "meant square: .bevel(.001) on its edges";
+    while (s && s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    if (!s) return "round: more sides or points where it turns; meant square: .bevel(.001) on its edges";
+    switch (s->is) {
+        case R_SHAPE_BOX: return jot_fmt(m, "round: seg=%u on the box; meant square: a smaller bev=", (s->box.seg + 1) / 2 * 2 + 2);
+        case R_SHAPE_SHEET: return jot_fmt(m, "round: more points in its outline there, or seg=%u where it is the bevel; meant square: a smaller bev=", s->sheet.seg + 2);
+        case R_SHAPE_LATHE: return jot_fmt(m, "round: seg=%u on the lathe, or more points in its profile there; %s", s->lathe.seg < 48 ? 48u : s->lathe.seg * 2, SQUARE);
+        case R_SHAPE_TUBE: return jot_fmt(m, "round: seg= up on the tube, or more points on its way there; %s", SQUARE);
+        case R_SHAPE_LOFT: return "round: more points in its loops, or more loops, where it turns; meant square: done(sharp=30)";
+        case R_SHAPE_MESH: return "round: more of your own points where it turns; meant square: done(sharp=30)";
+        default: break;
+    }
+    if (s->solid->is == SOLID_MODEL && s->solid->model->is == R_OP_CLAY) return "a finer clay: done(tris=) with more";
+    return jot_fmt(m, "round: more sides (seg=) or points where it turns, or of clay in it done(tris=) with more; %s", SQUARE);
+}
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched. `pixel`: how large one of its pictures is on it,
 /// metres; 0 where it has none.
-static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags *own_, const Flags *clay, float pixel, unsigned threads) {
+static BuiltLooks unfinished(Mem *m, const Mesh *of, const RAssetRecipe *recipe, bool sculpted, const Flags *own_, const Flags *clay, float pixel, unsigned threads) {
     BuiltLooks out = {0};
     const Data *normals = layer_of(of, "normal", OF_V3);
     if (!normals) return out;
@@ -273,9 +291,10 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
         const size_t at = where_[0];
         float sides = roundf(6.28318530717958647692528676655900577f / worst);
         V3 p = middle_of(&w, at);
+        const size_t which = part && at < part->u32.n ? AT(part->u32, at) : SIZE_MAX;
         PUSH(m, out, (BuiltLook){"coarse", jot_fmt(m, "a surface shaded round turns by a corner of %s degrees, at (%s, %s, %s), as something of %s sides does, and stands out by %s mm there: seen close, it shows",
             jot_fix(m, (double)(worst * 57.2957795130823208767981548141051703f), 0), jot_fix(m, (double)p.c[0], 3), jot_fix(m, (double)p.c[1], 3), jot_fix(m, (double)p.c[2], 3), jot_f32(m, sides), jot_fix(m, (double)mostf(most_ * 1000.f, 0.1f), 1)),
-            "round: seg=48 to 96 on the lathe, tube or cylinder it is; meant square: .bevel(.001) on its edges", at});
+            rounder(m, which < recipe->parts.n ? &recipe->parts.p[which].shape : NULL), at});
     }
     if (!sculpted) {
         Floats sums = {0};
@@ -664,6 +683,92 @@ static void tell_gap(Told *t, const Data *part) {
     }
 #undef POINT
 }
+/// Where a standing body could go, if what stands for the thing in the engine let it: a hatch, a doorway or the middle of a ring that a hull fills. `at`: where one stands there.
+/// Only for a collision asked for by a maker: one hull round everything is so on purpose, and has its own word.
+typedef struct { D3s way; Reals far; Box3 box; } Stop;
+LIST(Stop, Stops);
+static bool stands_clear(const Bvh *skin, V3 foot) {
+    static const float WIDE = .3f, HEAD = 1.7f;
+    for (int k = 0; k < 4; k++) { Near n; if (bvh_nearest(skin, add(foot, v3(0.f, 0.f, WIDE + .01f + (HEAD - 2.f * WIDE) * (float)k / 3.f)), WIDE, &n)) return false; }
+    return true;
+}
+static bool fills(const Stop *s, const Bvh *skin, V3 foot) {
+    for (int k = 0; k < 2; k++) if (foot.c[k] < s->box.lo.c[k] || foot.c[k] > s->box.hi.c[k]) return false;
+    double from = 0., to = 1.7;
+    for (size_t i = 0; i < s->way.n; i++) {
+        const D3 w = s->way.p[i];
+        const double d = s->far.p[i] - ddot(w, wide(foot));
+        if (fabs(w.c[2]) < 1e-9) { if (d < 0.) return false; continue; }
+        if (w.c[2] > 0.) to = least(to, d / w.c[2]); else from = most(from, d / w.c[2]);
+    }
+    if (to - from >= .5) return true;
+    // Little of it: a stair or a kerb that a slope stands for has the thing itself below. A hatch has nothing.
+    Hit h;
+    return to - from >= .1 && !bvh_ray(skin, add(foot, v3(0.f, 0.f, (float)from)), v3(0.f, 0.f, -1.f), .5f, &h);
+}
+static bool walled_up(const Mesh *of, const Meshes *stops, unsigned threads, V3 *at) {
+    enum { SIDE = 40 };
+    Mem own;
+    mem_open(&own);
+    Box3 b;
+    bool found = false;
+    if (!mesh_box(of, &b) || (b.hi.c[0] - b.lo.c[0] < .9f && b.hi.c[1] - b.lo.c[1] < .9f)) { mem_close(&own); return false; }
+    const Bvh skin = bvh_new(&own, mesh_tri3s(&own, of->at, of->corners), threads);
+    Stops all = {0};
+    for (size_t i = 0; i < stops->n; i++) {
+        const Mesh *c = &stops->p[i];
+        Stop s = {0};
+        if (!mesh_box(c, &s.box) || c->corners.n != faces_of(c) * 3) continue;
+        for (size_t f = 0; f < faces_of(c); f++) {
+            const uint32_t *v = SPAN(c->corners, f * 3, 3);
+            const D3 p = wide(AT(c->at, v[0])), n = dcross(dsub(wide(AT(c->at, v[1])), p), dsub(wide(AT(c->at, v[2])), p));
+            const double l = sqrt(ddot(n, n));
+            if (!(l > 1e-12)) continue;
+            const D3 w = d3(n.c[0] / l, n.c[1] / l, n.c[2] / l);
+            PUSH(&own, s.way, w);
+            PUSH(&own, s.far, ddot(w, p));
+        }
+        PUSH(&own, all, s);
+    }
+    // One walks in from outside: what is shut off all round is nobody's way.
+    size_t n[3];
+    float step[3], lo[3];
+    for (int k = 0; k < 3; k++) {
+        const float e = b.hi.c[k] - b.lo.c[k] + (k < 2 ? 1.f : 0.f);
+        const size_t many = place((double)(e / .15f)) + 2;
+        n[k] = many > SIDE ? SIDE : many;
+        step[k] = e / (float)(n[k] - 1);
+        lo[k] = b.lo.c[k] - (k < 2 ? .5f : 0.f);
+    }
+    Flags seen = {0};
+    SIZED(&own, seen, n[0] * n[1] * n[2]);
+    FILL(seen, false);
+    Ids next = {0};
+    for (size_t c = 0; c < seen.n; c++) {
+        const size_t i = c % n[0], j = c / n[0] % n[1], k = c / (n[0] * n[1]);
+        if (i && j && i + 1 < n[0] && j + 1 < n[1] && k + 1 < n[2]) continue;
+        seen.p[c] = true;
+        if (stands_clear(&skin, v3(lo[0] + (float)i * step[0], lo[1] + (float)j * step[1], lo[2] + (float)k * step[2]))) PUSH(&own, next, (uint32_t)c);
+    }
+    const size_t by[3] = {1, n[0], n[0] * n[1]};
+    for (size_t q = 0; q < next.n && !found; q++) {
+        const size_t c = next.p[q], is[3] = {c % n[0], c / n[0] % n[1], c / (n[0] * n[1])};
+        const V3 foot = v3(lo[0] + (float)is[0] * step[0], lo[1] + (float)is[1] * step[1], lo[2] + (float)is[2] * step[2]);
+        for (size_t i = 0; i < all.n && !found; i++) found = fills(&all.p[i], &skin, foot);
+        if (found) { *at = foot; break; }
+        for (int w = 0; w < 6; w++) {
+            const int k = w / 2;
+            if (w % 2 ? SPOT(is, k) + 1 >= SPOT(n, k) : !SPOT(is, k)) continue;
+            const size_t to = w % 2 ? c + SPOT(by, k) : c - SPOT(by, k);
+            if (AT(seen, to)) continue;
+            seen.p[to] = true;
+            const V3 there = v3(foot.c[0] + (k == 0 ? (w % 2 ? step[0] : -step[0]) : 0.f), foot.c[1] + (k == 1 ? (w % 2 ? step[1] : -step[1]) : 0.f), foot.c[2] + (k == 2 ? (w % 2 ? step[2] : -step[2]) : 0.f));
+            if (stands_clear(&skin, there)) PUSH(&own, next, (uint32_t)to);
+        }
+    }
+    mem_close(&own);
+    return found;
+}
 /// A layer that says where glass is clear, on what is no glass: it says nothing there.
 static void tell_clear(Told *t) {
     const RAssetRecipe *r = t->recipe;
@@ -861,6 +966,11 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         if (e.c[0] >= 0.7f && e.c[1] >= 0.7f && e.c[2] >= 1.8f && r->closed && h.volume > 0. && r->volume < 0.3 * h.volume)
             tell(&t, "collision", true, F("its one hull is solid through the %s%% of it that is open: a body can't go into it or through it", jot_fix(m, (1. - r->volume / h.volume) * 100., 0)), "done(\"mesh\") collides with its own shape, in pieces", WHERE_NONE);
     }
+    V3 shut;
+    const int how = recipe && recipe->done ? (int)recipe->done->collide.is : R_COLLIDE_HULL;
+    if (b->collision.n && !grown && (how == R_COLLIDE_MESH || how == R_COLLIDE_CONVEX || how == R_COLLIDE_BOXES) && walled_up(of, &b->collision, threads, &shut))
+        tell(&t, "collision", false, F("what stands for it in the engine is solid where it is open, so a body can't pass at %s", rounded(m, shut)),
+            how == R_COLLIDE_MESH ? "hull() boxes round the opening, and done(\"boxes\")" : "done(\"mesh\") follows its own shape", WHERE_NONE);
     for (size_t i = 0; i < b->collision.n; i++) {
         const Mesh *c = &b->collision.p[i];
         if (c->at.n > rules->max_hull_verts) tell(&t, "hull", true, F("UCX_%s_%02zu has %zu corners, most is %llu", b->name, i, c->at.n, (unsigned long long)rules->max_hull_verts), "use collide=\"boxes\" with a few hull() boxes", WHERE_NONE);
@@ -883,7 +993,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     if (recipe && !looked && !(rules->has_close && !rules->close)) {
         Flags own = {0}, clay = {0};
         for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s)); PUSH(m, clay, is_clay(s)); }
-        BuiltLooks l = unfinished(m, of, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
+        BuiltLooks l = unfinished(m, of, recipe, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
         for (size_t i = 0; i < l.n; i++) {
             bool coarse = !strcmp(l.p[i].check, "coarse");
             if (!itself && (!coarse || !whole_all) && (close || (coarse && !scenic))) tell(&t, l.p[i].check, false, l.p[i].message, l.p[i].fix, l.p[i].face);
