@@ -1,0 +1,28 @@
+// How far a model is from a photograph of what it should be, said as whoever made it thinks of it: not where its outline is off, but which of its parts is too
+// long, too wide, too low or bends otherwise, by how much in hundredths, the largest first; and of what parts the colour is another. What one photograph
+// cannot tell is called a guess. Of a model that is right nothing is said.
+//
+// The camera is found by c/photo from the outline. Here the camera and the model are changed together until the model lies on the photograph: one part in one way
+// at a time, always the way that explains most, until nothing explains much. So few changes are found, each a word of the maker's, and the camera is put right on
+// the way: one that was found by a model with a wrong part has given in to it a little.
+#pragma once
+#include "photo/in.h"
+
+/// One photograph: `g` the ground c/photo looks at it on, `cut` and `wide` (over high) of the whole picture, `box` the part of it `g` shows, in shares of it. `cam`: as it was
+/// found; as it is with what is wrong taken into account, after. `held`: it stays as it is (by points, or kept).
+typedef struct { const ApartGround *g; float box[4], wide; PhotoCam cam; bool held; } BesideShot;
+/// `text`: "Handle is 12% too long: 134 mm, there 120"; `guess`: what else would look the same, or NULL. `at`: on the model, where it shows most, of photograph `shot`; `off`: how far that is off,
+/// metres. `key`: what it is of, the same from one look to the next.
+typedef struct { const char *key, *text, *guess; V3 at; size_t shot; float off, by; } BesideFault;
+LIST(BesideFault, BesideFaults);
+/// `least`: from how much on a length can be told apart here, in hundredths of the whole. `was`, `is`: how far the outlines are apart before and after, metres. `unseen`: the parts no photograph shows.
+typedef struct { BesideFaults all; float least, was, is; BodyNames unseen; } BesideForm;
+/// The form: what of it is not as the photographs have it. `size`: of the model, metres.
+BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *s, BesideShot *shots, size_t n, unsigned threads);
+
+/// The colours: by part, once the light of the whole is taken out.
+typedef struct { const PhotoStage *stage; bool grey; } BesideLit;
+BodyNames beside_paint(Mem *m, const BodyOf *b, const BesideLit *shots, size_t n);
+
+/// A length as one says it of a thing so large, with its unit.
+const char *beside_length(Mem *m, float side, float x);
