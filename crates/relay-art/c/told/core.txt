@@ -53,7 +53,7 @@ art_query(recipe, q)         numbers instead of pictures, q one of:
   {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} (the top, and the ground) {"layout": true} {"physics": asset} {"texels": asset} {"cost": asset} (triangles by line and material, dearest first, and picture memory) {"walk": [x,y,z]} (caves)
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao"|"uv"|"stretch"|"texels"|"faces"|"parts"|"all" or a list,
-  "faults": what art_check found, numbered and coloured where it is, the worst close up; more=["hole"]: one check's alone;
+  "faults": what art_check found, numbered and coloured where it is, the worst close up; more=["hole"]: one check's alone; "hulls": the collision over it, and where one stops in the air;
   from="front"|"below"|"3/4"|[turn, tilt]|"photo:<name>", near=[x,y,z]|"part"|a list, light="studio"|"day"|"grazing", away=metres)   any file; what is
   amiss in words too. photo="photo/1.jpg": its outline on it. art_view(recipe, asset) alone: a sheet of four; overlay="materials"|"wear"|"dirt"|"textured" there
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet

@@ -39,7 +39,7 @@ static const Json *list_of(const Json *j, Json *one, bool numbers) {
     return one;
 }
 bool sight_is(const Json *req) {
-    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults"};
+    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults", "hulls"};
     const Json *o = json_get(req, "overlay");
     for (size_t i = 0; i < COUNT(OWN); i++) if (json_get(req, OWN[i])->kind != JSON_NULL) return true;
     for (size_t i = 0; i < COUNT(LOOK); i++) if (json_is(o, LOOK[i])) return true;
@@ -69,7 +69,7 @@ static bool looks_of(Call *c, const Json *req, bool looks[LOOKS]) {
         if (!is) {
             const char *all = "", *said = j->kind == JSON_TEXT ? SAY(" %.*s", (int)j->n, j->text) : "";
             for (size_t k = 0; k < LOOKS; k++) all = SAY("%s%s%s", all, k ? ", " : "", sight_looks[k]);
-            c->why = SAY("no look%s; overlay is one or a list of: %s, or all; faults by itself", said, all);
+            c->why = SAY("no look%s; overlay is one or a list of: %s, or all; faults or hulls by itself", said, all);
             return false;
         }
         for (int k = 0; k < LOOKS; k++) looks[k] |= is >> k & 1;

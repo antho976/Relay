@@ -3,6 +3,7 @@
 #include "service/body.h"
 #include "service/join.h"
 #include "service/faults.h"
+#include "service/hulls.h"
 #include "model/model.h"
 #include "review/bones.h"
 #include "review/match.h"
@@ -183,6 +184,7 @@ bool duty_do_form(Duty *a, const char *rel, Tree **out) {
 }
 Tree *duty_do_sight(Duty *a) {
     if (sight_for_faults(duty_json(a->m, a->req))) return duty_do_faults(a);
+    if (duty_hulls_is(a)) return duty_do_hulls(a);
     One o = {.k = {.a = a}};
     BriefBody made;
     Doc *bad;

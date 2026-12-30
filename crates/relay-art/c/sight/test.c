@@ -2,6 +2,7 @@
 //   test truths 1     a made-up box whose layout, density, pictures and turned faces are known: is that what is told and drawn
 //   test calls <n>    n looks at made-up bodies, some with points that are no numbers, asked with odd things in them
 // run: truths 1
+// run: hulls 1
 // run: calls 160
 // threads: truths 1
 // threads: calls 24
@@ -261,8 +262,42 @@ static int calls(int n) {
     printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+static void block(Mem *m, V3s *at, Tris *t, V3 lo, V3 hi) {
+    static const uint32_t C[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    const uint32_t from = (uint32_t)at->n;
+    for (int i = 0; i < 8; i++) PUSH(m, *at, v3(i & 1 ? hi.c[0] : lo.c[0], i & 2 ? hi.c[1] : lo.c[1], i & 4 ? hi.c[2] : lo.c[2]));
+    for (int i = 0; i < 12; i++) PUSH(m, *t, ((Tri){{from + C[i][0], from + C[i][1], from + C[i][2]}}));
+}
+/// A gate of three blocks. One hull round it shuts it, and that is told with where; three stand as it stands; two leave a post that one goes through.
+static int hulls(void) {
+    Mem m;
+    mem_open(&m);
+    static const V3 AT[3][2] = {{{{-2.f, -.25f, 0.f}}, {{-.7f, .25f, 3.f}}}, {{{.7f, -.25f, 0.f}}, {{2.f, .25f, 3.f}}}, {{{-.7f, -.25f, 2.2f}}, {{.7f, .25f, 3.f}}}};
+    V3s at = {0}, round_ = {0};
+    Tris t = {0}, one = {0};
+    Mesh each[3];
+    for (int i = 0; i < 3; i++) {
+        V3s a = {0};
+        Tris b = {0};
+        block(&m, &at, &t, AT[i][0], AT[i][1]);
+        block(&m, &a, &b, AT[i][0], AT[i][1]);
+        each[i] = mesh_of_tris(&m, a, b);
+    }
+    block(&m, &round_, &one, AT[0][0], AT[1][1]);
+    const Mesh gate = mesh_of_tris(&m, at, t), whole_ = mesh_of_tris(&m, round_, one);
+    SightHull air[3], through[3];
+    const Mesh drawn = sight_hulls(&m, &gate, &whole_, 1, 1, &air[0], &through[0]);
+    (void)sight_hulls(&m, &gate, each, 3, 1, &air[1], &through[1]);
+    (void)sight_hulls(&m, &gate, each + 1, 2, 1, &air[2], &through[2]);
+    const bool good = air[0].share > .1 && air[0].most_ > .6f && fabsf(air[0].at.c[0]) < .15f && through[0].share == 0. && air[1].share < .02 && through[1].share == 0. && air[2].share < .02 && through[2].share > .2 && through[2].at.c[0] < -1.f
+        && drawn.corners.n / 3 > 100;
+    printf("a gate in one hull: %.2f of it in the air, up to %.2f m; in three %.2f; in two %.2f of it is gone through%s\n", air[0].share, (double)air[0].most_, air[1].share, through[2].share, good ? "" : "  WRONG");
+    mem_close(&m);
+    return !good;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    if (!strcmp(argv[1], "hulls")) return hulls();
     painted();
     return !strcmp(argv[1], "truths") ? truths() : !strcmp(argv[1], "calls") ? calls(atoi(argv[2])) : 2;
 }
