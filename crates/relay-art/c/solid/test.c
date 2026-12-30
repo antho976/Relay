@@ -16,6 +16,7 @@
 //   test brushes 1    every brush on a ball, a box and a thin pot, as a dab, a line, several lines, mirrored, strewn and over all: the skin stays
 //                     shut, what goes up is more and what goes in is less, a horn gets to its end, and on six threads it is the same
 //   test crowd <n>    a brush over the tip of a cone of n sides, all of whose faces meet in one point: shut, larger, the same on six threads
+//   test halved 1     the edges of faces that lie over one another are halved to an end, and a building's walls no finer than there is memory for
 //   test strokes <n>  n made up strokes, a third with numbers that are none, endless or huge
 // run: made 300
 // run: fuzz 450
@@ -31,6 +32,7 @@
 // threads: spare 8
 // run: brushes 1
 // run: crowd 400
+// run: halved 1
 // run: strokes 60
 // threads: race 4
 // threads: strokes 24
@@ -759,6 +761,43 @@ static int crowd(unsigned n) {
     mem_close(&m);
     return wrong != NULL;
 }
+static int halved(void) {
+    Mem m;
+    mem_open(&m);
+    // A tent with a wall that is there twice, as a model from outside had it: this went on until no memory was left.
+    static const V3 AT_[] = {{{0.f, 0.f, 0.f}}, {{1.f, 0.f, 0.f}}, {{1.f, -1.f, .2f}}, {{0.f, -1.f, 0.f}}, {{.5f, -.5f, .6f}}};
+    static const Tri OF[] = {{{0, 1, 4}}, {{1, 2, 4}}, {{2, 3, 4}}, {{0, 1, 4}}, {{2, 3, 0}}};
+    int bad = 0;
+    for (int turned = 0; turned < 2; turned++) {
+        Net n = {0};
+        for (size_t i = 0; i < 5; i++) { PUSH(&m, n.p, AT_[i]); }
+        for (size_t i = 0; i < 5; i++) {
+            Tri t = OF[i];
+            if (turned) { const uint32_t x = t.v[1]; t.v[1] = t.v[2]; t.v[2] = x; }
+            PUSH(&m, n.tris, t);
+        }
+        net_split(&m, &n, .095f, 2);
+        float most_ = 0.f;
+        for (size_t f = 0; f < n.tris.n; f++) for (int k = 0; k < 3; k++) most_ = mostf(most_, len(sub(AT(n.p, n.tris.p[f].v[k]), AT(n.p, n.tris.p[f].v[(k + 1) % 3]))));
+        if (n.tris.n > 20000 || !(most_ <= .0951f)) bad = 1;
+        printf("halved: %zu faces, the longest edge %.4f\n", n.tris.n, (double)most_);
+    }
+    // Two thousand walls: as fine as asked while that is few, and then no finer than some millions.
+    Net walls = {0};
+    for (uint32_t i = 0; i < 2000; i++) {
+        const float z = (float)i * .01f;
+        const V3 c[3] = {v3(0.f, 0.f, z), v3(30.f, 0.f, z), v3(0.f, 30.f, z)};
+        for (int k = 0; k < 3; k++) PUSH(&m, walls.p, c[k]);
+        const Tri t = {{i * 3, i * 3 + 1, i * 3 + 2}};
+        PUSH(&m, walls.tris, t);
+    }
+    const float same = net_split_fits(&walls, 2.f), longer = net_split_fits(&walls, .1f);
+    const double come = 2000. * 450. / (.4331 * (double)longer * (double)longer);
+    if (same != 2.f || !(longer > .1f) || !(come < 6.1e6 && come > 3e6)) bad = 1;
+    printf("halved: asked for .1 it is %.3f, some %.0f faces, %s\n", (double)longer, come, bad ? "WRONG" : "ok");
+    mem_close(&m);
+    return bad;
+}
 /// Made up strokes, three to a body, on one thread and on several.
 static uint64_t strokes_made(uint32_t seed, bool odd, unsigned threads, bool *well) {
     static const int A_FIELD = 0;
@@ -898,6 +937,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "spare")) return spare((unsigned)atoi(arg[2]) > 1 ? 8 : 4);
     if (n > 2 && !strcmp(arg[1], "brushes")) return brushes();
     if (n > 2 && !strcmp(arg[1], "crowd")) return crowd((unsigned)atoi(arg[2]));
+    if (n > 2 && !strcmp(arg[1], "halved")) return halved();
     if (n > 2 && !strcmp(arg[1], "strokes")) return strokes((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "pinch")) return pinch();
     if (n > 2 && !strcmp(arg[1], "folded")) return folded();

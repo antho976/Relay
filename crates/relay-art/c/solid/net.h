@@ -24,6 +24,9 @@ Around net_round(Mem *mem, const Net *n);
 V3s net_normals(Mem *mem, const Net *n, const Around *a, unsigned threads);
 Sharps net_sharp(Mem *mem, const Net *n, float degrees, unsigned threads);
 void net_split(Mem *mem, Net *n, float edge, unsigned threads);
+/// How long its edges may stay when it is split: `edge`, or as much longer as it takes for no more faces to come of it than there is memory for. Thousands of faces as
+/// long as the whole model, a building's walls and floors, would each come to thousands.
+float net_split_fits(const Net *n, float edge);
 Floats *net_mark(const Net *n, const char *name);    // NULL: none
 void net_write(Mem *mem, Net *n, const char *name, Floats v, bool over);
 bool net_steep(const Net *n, Floats h);
