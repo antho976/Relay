@@ -46,6 +46,9 @@ typedef struct { double from, to; int k; V3 at; } HeldAt;
 LIST(HeldAt, HeldAts);
 /// What a blow that is not over yet still has to do before anything else but the like of it.
 typedef struct { bool is; double long_; DollBase to; float home[2][3]; bool foot; BlowPoses backs; } After;
+/// How what both hands hold is to be turned at a time of a blow: as the blow has it told, not as one arm by itself came to it.
+typedef struct { double t; Quat turn; } Led;
+LIST(Led, Leds);
 typedef struct Show {
     Mem *m, *keep;                              // keep: of what the clip has afterwards
     const PlayHelp *help;
@@ -57,6 +60,7 @@ typedef struct Show {
     Keys breath, drift, lying;
     HeldAts held;
     After after;
+    Leds led; bool leads;                                                   // of a blow with a thing in both hands, by time
     bool started; DollBase start; float start_spot[2][3];
     Chance dice; const char *style;
     float spot[2][3];                           // a flat foot's ankle, and the way it points
@@ -71,6 +75,7 @@ static inline void key1(Mem *m, Keys *k, double t, float v, REase e) { PUSH(m, *
 static inline void window(Mem *m, D2s *l, double a, double z) { PUSH(m, *l, (D2){{a, z}}); }
 static inline float hypot2(float a, float b) { return hypotf(a, b); }
 DollSet show_own(const Show *s, const DollSet *set);
+void show_led(Show *s, double t, const DollSet *own);
 void show_key(Show *s, double t, const DollSet *set, const Lag *lag, REase e);
 void show_stood(const Show *s, int k, const float v[3], float out[3]);
 void show_plant(Show *s, int k, double t);

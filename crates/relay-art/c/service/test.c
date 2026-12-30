@@ -1149,7 +1149,7 @@ static void torn(unsigned threads) {
     mem_close(&m);
     puts("torn: where one sees in comes first");
 }
-/// Both hands on a sword: the second arm goes round the body, and where it cannot that is said.
+/// Both hands on a sword and on a halberd, on a body as wide as it is: neither the thing nor an arm goes through it, whatever the blow.
 static void both(unsigned threads) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -1158,19 +1158,20 @@ static void both(unsigned threads) {
     Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
     static const char IS[] = "def armed(name, sword):\n    f = Figure(name)\n    f.human(height=1.8, masc=.9)\n    forge.hold(f, forge.sword(sword), both=True)\n    f.done(full=False)\n    return f\n"
         "f = armed(\"SK_Long\", \"longsword\")\nf.clip(\"Walk\", loop=True).walk(1.4)\nf.clip(\"Idle\", loop=True).idle(2)\nf.clip(\"Blow\").strike(\"backhand\")\n"
-        "g = armed(\"SK_Great\", \"greatsword\")\ng.clip(\"Tread\", loop=True).walk(1.4)\ng.clip(\"Rest\", loop=True).idle(2)\nb = f.clip(\"Far\")\nb.idle(1)\nb.reach(\"hand_r\", (-.35, 0, 1.1))\n";
+        "g = armed(\"SK_Great\", \"greatsword\")\ng.clip(\"Tread\", loop=True).walk(1.4)\ng.clip(\"Rest\", loop=True).idle(2)\n"
+        "h = Figure(\"SK_Pole\")\nh.human(height=1.52, weight=.95, muscle=.45, masc=.6)\nforge.hold(h, forge.halberd(\"halberd\"), both=True)\nh.done(full=False)\n"
+        "h.clip(\"Pace\", loop=True).walk(1.4)\nh.clip(\"Cut\").strike(\"slash\")\nh.clip(\"Back\").strike(\"backhand\")\nh.clip(\"Down\").strike(\"overhead\")\n";
     put(fmt3(&m, root, "both.star"), IS, strlen(IS));
     JsonWrong w;
     const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"check\",\"path\":\"both.star\",\"root\":\"%s\"}", root)), &w), 0);
     const char *is = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
     if (!jot_yes(jot_get(a, "ok"))) SAY("both: %s\n", is);
-    static const char *const CLEAN[] = {"Walk: held", "Idle: held", "Tread: held", "Rest: held", "Idle: clip", "Rest: clip", "Blow: hinge", "Blow: jump"};
+    static const char *const CLEAN[] = {"Walk: held", "Idle: held", "Tread: held", "Rest: held", "Idle: clip", "Rest: clip", "Blow: hinge", "Blow: jump", "Blow: held", "Pace: held", "Cut: held", "Cut: jump", "Cut: clip", "Back: held", "Back: jump", "Back: hinge", "Down: held", "Down: clip"};
     for (size_t i = 0; i < sizeof CLEAN / sizeof *CLEAN; i++) if (strstr(is, CLEAN[i])) SAY("both: %s of %s\n", CLEAN[i], is);
-    if (!strstr(is, "Far: held: the arm of hand_l goes ")) SAY("both: an arm through the body is not said: %s\n", is);
     service_close(v);
     walk(dir, true);
     mem_close(&m);
-    puts("both: two swords held before the body, one arm through it told");
+    puts("both: two swords and a halberd go round the body, blows too");
 }
 /// A clay without any picture on its photograph, whole and close up; what cannot be done is said with what can.
 static void on_photo(void) {

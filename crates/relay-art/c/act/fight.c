@@ -389,6 +389,9 @@ bool fight_strike(Show *s, const RPlay *p, const char **why) {
     no_arm.arm[0] = no_arm.arm[1] = 0.;
     static const Lag PAST = {.hips = -0.02, .pelvis = -0.02, .arm = {0.02, 0.01}, .wrist = {0.04, 0.02}}, OVER = {.hips = 0.02, .pelvis = 0.03, .chest = 0.02, .head = 0.04, .arm = {0.03, 0.}, .wrist = {0.05, 0.03}};
     Lag wind = paced(&WIND, pace), whips = paced(&whip, pace), mids = paced(&no_arm, pace), pasts = paced(&PAST, pace), overs = paced(&OVER, pace);
+    ArmedGun gun;
+    s->leads = d->two != NO_BONE && !armed_of(d, &gun);
+    if (s->leads && !s->led.n) { const DollSet from = show_own(s, &s->set); show_led(s, t0, &from); }
     for (size_t i = 0; i < b.ups.n; i++) KEY(t0 + l[0] * b.ups.p[i].at, &b.ups.p[i].set, &wind);
     KEY(wound, &b.wind, &wind);
     // Not still at the top of it: the hand a little further, the hips gone already.
@@ -399,6 +402,7 @@ bool fight_strike(Show *s, const RPlay *p, const char **why) {
     // Held, and still on its way: a body that is stopped dead is a statue.
     s->now = past + l[3];
     KEY(s->now, &b.over, &overs);
+    s->leads = false;
     // Its feet.
     int lead = show_side(s, 0), rear = show_side(s, 1);
     double up = wound - t0;
@@ -455,11 +459,13 @@ void fight_recover(Show *s, const After *a) {
     Lag slack = doll_EASILY;
     slack.arm[0] = 0.03; slack.arm[1] = 0.04;
     slack.wrist[0] = slack.wrist[1] = 0.05;
+    s->leads = s->led.n > 0;
     if (!a->backs.n) KEY(t + long_ * 0.42, &half, &slack);
     for (size_t i = 0; i < a->backs.n; i++) KEY(t + long_ * a->backs.p[i].at, &a->backs.p[i].set, &slack);
     s->base = a->to;
     KEY(t + long_ * 0.8, &over, &doll_EASILY);
     show_key(s, t + long_ * 1.1, &g, &doll_EASILY, EASE_STOP);
+    s->leads = false;
     // The one further from where it goes first.
     float on[2];
     for (int k = 0; k < 2; k++) on[k] = base_own(&s->base, v3(s->spot[k][0] - a->home[k][0], s->spot[k][1] - a->home[k][1], 0.f)).c[1];

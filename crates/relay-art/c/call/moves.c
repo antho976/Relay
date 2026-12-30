@@ -117,7 +117,7 @@ static void put(Moves *v, const char *name, bool looped, As as, const RAct *acts
     if (!wields && !dead && !(roll && v->kind == M_SHIELD)) all[n++] = WIELD(((RWield){.what = T("clear"), .pose = T("ready"), .power = 1., .weapon = T(""), .stance = T("")}));
     call_set_clip(&v->w, clip, looped, all, n);
     // A shot, a blow, a leap aside and a foot of one who runs are quicker than thirty frames a second show.
-    if (!looped && (acts[0].is == ACT_WIELD || (!strcmp(v->group, "dodge") && !roll && v->kind != M_SHIELD) || !strcmp(v->group, "fight") || !strncmp(name, "Run", 3) || !strcmp(name, "Dive"))) v->w.clips.p[v->w.clips.n - 1].fps = 60.;
+    if (!looped && (acts[0].is == ACT_WIELD || (!strcmp(v->group, "dodge") && roll == (v->kind == M_SHIELD)) || !strcmp(v->group, "fight") || !strncmp(name, "Run", 3) || !strcmp(name, "Dive"))) v->w.clips.p[v->w.clips.n - 1].fps = 60.;
     const Text own = looped ? clip : v->idle;
     ADD(v->all, ((RMove){.clip = clip, .group = recipe_words(v->group), .speed = round(as.speed * 100.) / 100., .direction = as.way == 180. ? 180. : 0. - as.way, .from = !as.from ? own : *as.from ? call_set_name(&v->w, as.from) : T(""), .to = !as.to ? own : *as.to ? call_set_name(&v->w, as.to) : T(""), .aim = as.aim}));
 }
@@ -279,7 +279,7 @@ static void seen_whole(Moves *v, RFigureRecipe *f, double jog, double run) {
         // From a stance as wide as that of two hands on one blade nobody hops as far.
         if (!roll && v->kind == M_BOTH) o.far = (RRealOpt){true, 0.75};
         // What is long is swung round by it.
-        if (roll && v->kind != M_HANDS && !gun) o.seconds = (RRealOpt){true, v->kind == M_BOTH ? 2. : 1.3};
+        if (roll && v->kind != M_HANDS && !gun) o.seconds = (RRealOpt){true, v->kind == M_BOTH ? 2. : v->kind == M_SHIELD ? 1.5 : 1.3};
         // A gun is taken close with both hands, what is longer with one.
         const RAct acts[4] = {PLAY(o), then(v, "Idle", 0.2), ROOT(false), gun ? hands(v, "tuck", "ready", ahead) : lets(v, 0.02, (RRealOpt){true, 1.2})};
         put(v, call_say(s, "%s_%s", roll ? "Roll" : "Dodge", FOUR[i].n), false, (As){.way = FOUR[i].by}, acts, 3 + (roll && (both || gun)));

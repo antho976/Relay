@@ -422,6 +422,26 @@ static Quat set_so(V3 blade, V3 knuckles) {
     const V3 has = quat_turn(q, v3(0.f, 0.f, -1.f));
     return quat_norm(quat_mul(quat_axis(b, atan2f(dot(cross(has, k), b), dot(has, k))), q));
 }
+/// How far out to its left it goes from its hips to its knees as it stands, seen from `from`.
+static float hip_out(const Wield *w, Pose p, const Trs *from) {
+    const Figure *f = w->f;
+    Mem own;
+    mem_open(&own);
+    Xfs by = {0};
+    rig_moves(&own, f, p, &by);
+    const float top = member_at(f, p, w->d.pelvis).t.c[2], low = w->d.legs[0][1] == NO_BONE ? top : member_at(f, p, w->d.legs[0][1]).t.c[2];
+    const Quat back = quat_inv(from->r);
+    float o = 0.f;
+    for (size_t i = 0; i < f->skin.n && i < f->mesh.at.n; i++) {
+        const size_t j = f->skin.p[i].c[0].bone;
+        if (rig_under(f, j, w->d.arms[0][0]) || rig_under(f, j, w->d.arms[1][0])) continue;
+        const Xf x = rig_blend(by, &f->skin.p[i]);
+        const V3 at = xf_point(&x, f->mesh.at.p[i]);
+        if (at.c[2] < top && at.c[2] > low) o = mostf(o, quat_turn(back, sub(at, from->t)).c[0]);
+    }
+    mem_close(&own);
+    return o;
+}
 /// From outside a sword comes out of what hangs at its left hip, over the front, to where its stance has it; or goes back in.
 static void sheathed(Wield *w, bool out) {
     const double L = w->long_;
@@ -432,7 +452,14 @@ static void sheathed(Wield *w, bool out) {
     const Quat yaw = quat_yaw(quat_norm(quat_mul(member_at(w->f, p, head).r, quat_inv(AT(w->d.rest, head).r))));
     const Trs from = {v3(hip.t.c[0], hip.t.c[1], mid.c[2]), yaw, v3(1.f, 1.f, 1.f)}, own = trs_from(&now, &from);
     // With a shield on the other arm it goes under that. By the hilt: at the hip its blade is down and back, the knuckles to the left; half way it lies before the belly and points where it came from.
-    const V3 lies = v3(w->two ? 0.185f : 0.165f, -0.165f, (hip.t.c[2] - mid.c[2]) / w->size + 0.085f), over = v3(0.02f, w->two ? -0.37f : -0.34f, -0.22f);
+    // Beside the hip and the thigh of one who is wide, too.
+    V3 lies = v3(mostf(w->two ? 0.185f : 0.165f, hip_out(w, p, &from) / w->size + 0.03f), -0.165f, (hip.t.c[2] - mid.c[2]) / w->size + 0.085f);
+    const V3 over = v3(0.02f, w->two ? -0.37f : -0.34f, -0.22f);
+    // An arm too short for that has the hilt further ahead and up.
+    const size_t *arm = w->d.arms[1];
+    const V3 top = member_at(w->f, p, arm[0]).t;
+    const float long_ = len(sub(AT(w->d.rest, arm[1]).t, AT(w->d.rest, arm[0]).t)) + len(sub(AT(w->d.rest, arm[2]).t, AT(w->d.rest, arm[1]).t));
+    for (int i = 0; i < 20 && len(sub(add(from.t, quat_turn(from.r, mul(lies, w->size))), top)) > 0.97f * long_; i++) { lies.c[1] -= 0.008f; lies.c[2] += 0.008f; }
     const Quat low = set_so(v3(0.12f, 0.50f, -0.86f), v3(1.f, -0.25f, 0.f)), close = w->a[0].is_long ? set_so(v3(0.62f, 0.10f, -0.78f), v3(0.62f, -0.78f, 0.10f)) : set_so(v3(0.74f, 0.62f, -0.22f), v3(0.62f, -0.78f, 0.10f));
     const struct { V3 at; Quat r; } key[4] = {{lies, low}, {lies, low}, {over, close}, {mul(own.t, 1.f / w->size), own.r}};
     const double at[4] = {0., 0.14, 0.52, 1.};
