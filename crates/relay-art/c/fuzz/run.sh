@@ -33,9 +33,10 @@ one() { local t=$1
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
   if [ -n "$ON" ]; then
-    ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -fork="$ON" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="$long" -timeout=$slow -rss_limit_mb=$room \
+    # What it writes on the way in a place of its own: two of these side by side.
+    mkdir -p "$lib/$t"
+    TMPDIR=$lib/$t ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -fork="$ON" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="$long" -timeout=$slow -rss_limit_mb=$room \
       -malloc_limit_mb=3000 -max_len=$len -artifact_prefix="$to/found/$t$as-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$log" 2>&1
-    rm -rf /tmp/libFuzzerTemp.*
     fuzz/finds.sh "$t$as"; return
   fi
   left=$long; runs=0; begun=$SECONDS; while :; do

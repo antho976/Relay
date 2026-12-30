@@ -2,6 +2,7 @@
 // taken apart. [which recipe][the call's words]0[the file: .glb, .npz, .ply, .stl, .obj, .fbx, or six bytes that say a mesh made here]. fuzz_brought.c has the
 // files and one recipe each, fuzz_make.c the calls and only sound shapes; faults that take both, a call and a mesh nobody would draw, are here.
 #define OWN_CHANGES
+#include "fuzz/fuzz_bodies.h"
 #include "fuzz/fuzz_file.h"
 #include "fuzz/fuzz_recipe.h"
 #include "fuzz/fuzz_work.h"
@@ -12,17 +13,21 @@
 /// %1$s: how the file's name ends; %2$s: the words.
 static const char *const RECIPES[] = {
     KEEP BEGIN "keep(%2$s)\na.done()\n",
-    KEEP BEGIN "a.add(s, \"First\")\nkeep(%2$s)\na.texture(size=64)\na.done(tris=400)\n",
+    KEEP BEGIN "a.add(s, \"First\")\nkeep(%2$s)\na.texture({\"First\": tex.like(\"pine\"), \"Kept\": tex.like(\"oak\")}, size=64)\na.done(tris=400)\n",
     BEGIN "a.add(o, \"Oak\")\na.texture({\"Oak\": tex.mat(tex.like(\"pine\"), %2$s)}, size=64)\na.done()\n",
     "o = solid.file(\"in.%1$s\")\nn = Figure(\"SK_N\")\nn.add(o, \"Skin\")\n%2$s\nn.done()\n",
     "f = Figure(\"SK_F\").base(\"in.%1$s\")\n%2$s\nf.done()\n",
     BEGIN "a.add(o, \"Oak\")\na.done(%2$s)\n",
     KEEP BEGIN "a.add(o, \"Oak\")\na.box((.2, .2, .2), at=(0, 0, 2), mat=\"Steel\")\na.done()\n%2$s\n",
     KEEP BEGIN "k = world.kit(o)\n%2$s\na.add(k)\na.done()\n",
-    "%2$s\n" BEGIN "a.add(o, \"Oak\")\na.texture(size=64)\na.done()\n",
+    "%2$s\n" BEGIN "a.add(o, \"Oak\")\na.texture({\"Oak\": tex.like(\"pine\")}, size=64)\na.done()\n",
     KEEP BEGIN "a.add(o, \"Oak\")\na.add(solid.adopt(\"in.%1$s\"), \"Pine\")\na.texture({\"Oak\": tex.adopt(\"in.%1$s\"), \"Pine\": %2$s}, size=64)\na.done()\n",
-    "%2$s\nf = Figure(\"SK_F\").base(\"in.%1$s\")\nf.texture(size=64)\nf.done()\n",
-    "f = Figure(\"SK_F\").base(\"in.%1$s\")\nf.texture({\"*\": %2$s}, size=64)\nf.done()\n",
+    "%2$s\nf = Figure(\"SK_F\").base(\"in.%1$s\")\nf.texture({\"Skin\": tex.like(\"leather\")}, size=64)\nf.done()\n",
+    "f = Figure(\"SK_F\").base(\"in.%1$s\")\nf.texture({\"Skin\": %2$s}, size=64)\nf.done()\n",
+    // %3$s: a body of sticks: taken apart, with the file as a part to put on it; of another look; painted, with a clip after what was taken and put.
+    "%3$so = solid.file(\"in.%1$s\")\n%2$s\nf.done()\n",
+    "%2$s\n%3$sf.texture({\"Skin\": tex.like(\"leather\")}, size=64)\nf.done()\n",
+    "%3$sf.texture({\"Skin\": tex.like(\"leather\")}, size=64)\no = solid.file(\"in.%1$s\")\n%2$s\nc = f.clip(\"Own\", 1)\nc.key(0, \"head\", (0, 0, 40))\nc.key(1, \"head\", (0, 0, 0))\nf.done()\n",
 };
 enum { RECIPES_ = sizeof RECIPES / sizeof *RECIPES };
 static size_t words_(const uint8_t *p, size_t n) { const uint8_t *e = n > 1 ? memchr(p + 1, 0, n - 1) : NULL; return e ? (size_t)(e - p) - 1 : n - 1; }
@@ -163,7 +168,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     PUSH(&m, words, 0);
     const char *end = ends(p + from, n - from), *rel = jot_fmt(&m, "in.%s", end);
     work_put(rel, file.p, file.n);
-    const char *text = jot_fmt(&m, RECIPES[p[0] % RECIPES_], end, (const char *)words.p);
+    const char *text = jot_fmt(&m, RECIPES[p[0] % RECIPES_], end, (const char *)words.p, BODIES[words.n % 7u ? 3 : words.n % BODIES_]);
     // A find to be tried by the program itself: FUZZ_KEEP=<folder> writes the recipe and its file there.
     const char *keep = getenv("FUZZ_KEEP");
     if (keep) for (int i = 0; i < 2; i++) {

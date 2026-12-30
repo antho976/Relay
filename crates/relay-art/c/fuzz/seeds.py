@@ -681,6 +681,7 @@ elif of == "mine":
               "o.bevel(.02)", "o.thicken(.02)", "o.smooth(2)", "o.dense(.2)", "o.mend()", "o.offset(.02)", "o.soften(.05)", "o.wrap(s)", "o.along([(0, 0, 0), (1, 0, 1)])", "o.scatter(s.move(scale=.05), 9)", "o.on((0, 0, 9), (0, 0, -1))", "o.bounds()", "o.burst()", "o.cracks(fine=.05)", "o.edit().list()", "solid.scatter(o, 9)", "o.lattice(.2, .02)"):
         for how in (0, 1): one(how, x)
     for x in lines("painting.txt") + [x for x in lines("calls.txt") if x[:4] == "tex." and not long_.search(x)]: one(2, x if re.match(r"tex\.(layer|paint|like|mat|coat|print|printed|cover)\(", x) else f"tex.layer(rough={x})")
+    for x in ('tex.margin(tex.noise("fbm", .2).step(.4, .6), reach=.03).step(-.02, 0)', 'tex.runs(tex.noise("fbm", .3).step(.5, .6), long=.2, wide=.02, share=.8)', 'tex.runs(tex.edge(.02), at=[(0, 0, .5), (.2, .1, .4)], long=.4, wide=.01, share=1, seed=3)'): one(2, f"tex.layer(rough={x})")
     for x in lines("rigged.txt") + ["n.rig()", "n.rig(hard=True)", "n.rig()\nc = n.clip(\"Own\")\nc.key(0, \"arm_01\", (0, 0, 40))"]:
         if "h." not in x: one(3, x)
     for x in ('f.take("Leg")', 'f.put(f.take("Leg", keep=True), at=(.3, 0, 0), rot=(0, 0, 30), join=.02)', 'f.change("Leg", rot=(0, 0, 20), scale=1.2)', 'f.take(within=((-1, -1, 0), (1, 1, .5)))', 'f.change("Leg", by=lambda s: s.move(scale=1.1))', 'c = f.clip("Own")\nc.key(0, "Leg", (0, 0, 40))',
@@ -691,6 +692,14 @@ elif of == "mine":
     for x in ("toon", "lowpoly", "voxel", "clay", "paper", "retro", "painted"): one(8, f'look("{x}")'); one(10, f'look("{x}")', skins)
     for x in ("tex.body(f)", 'tex.like("latex")', 'tex.like("skin", wet=.5)', 'tex.like("scales")', "tex.layer(rough=tex.crease(w=.01))", 'tex.like("neoprene")'): one(11, x, skins)
     for x in ('tex.adopt("in.glb", what="color")', 'tex.like("oak")'): one(9, x)
+    # A body of sticks taken apart, and of another look (fuzz_bodies.h).
+    for x in ('h = f.take("head", keep=True)\nf.put(h, at=(.04, 0, .3), rot=(0, 60, 0), bone="spine_02")', 'f.change("head", by=lambda s: s.cut(solid.box((.2, .2, .05), at=(0, 0, 1.6))), scale=1.2)', 'h = f.take("lowerarm_l")\nf.put(h.move(scale=1.2), at=(0, 0, .1), join=.02)',
+              'f.take(within=((-1, -1, -1), (1, 1, .4)))', 'f.put(f.take("hand_r", keep=True), at=(0, 0, .3), rot=(0, 90, 0), scale=.6, bone="spine_01", name="_b")', 'f.change("spine_03", at=(0, 0, 1.3), r=.2, scale=1.3)', 'f.put(f.take("head").move(scale=1.2), bone="head", join=.05)', 'f.put(f.take("foot_l", keep=True).cut(o.move(scale=.1)), bone="hand_l")',
+              'f.change("upperarm_l", rot=(0, 0, -32))', 'f.take(["thigh_l", "Skin"])', 'h = f.take("spine_03")\nf.put(h)\nf.put(h, at=(.5, 0, 0), name="_c")', 'f.take("thigh_l", inside="Bone")', 'f.change("Skin", by=lambda s: s.remesh(.03))', 'f.change("calf_r", by=lambda s: o)', 'f.take("calf_l")\nh = f.take("calf_r")\nf.put(h, bone="pelvis", join=0)',
+              'f.twist()', 'f.socket("grip", "hand_r")', 'f.change("head", scale=1.3, at=(0, 0, 1.6), r=.05)', 'f.add(o.move(scale=.3), "Skin", bone="head")', 'f.fit(o, "Skin")'):
+        for how in (12, 14): one(how, x)
+    for x in ("toon", "lowpoly", "voxel", "clay", "paper", "retro", "painted"):
+        for y in ("", ", palette=\"autumn\"", ", detail=.7", ", ink=.01, steps=2", ", cell=.1", ", size=64, fps=12, chunky=.5", ", leave=[\"SK_P\"]"): one((8, 13)[len(y) % 2], f'look("{x}"{y})')
     for x in [(9, 1), (1, 255, 0, 0, 1), (0, 210, 7, 0, 1), (4, 201, 0, 0, 9), (6, 221, 0, 0, 9)]:          # a million in one place, and as many as a sculpt has
         put(b"\0o\0M" + bytes(x))
         put(b"\5tris=300\0M" + bytes(x))
