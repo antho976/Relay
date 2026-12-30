@@ -41,6 +41,11 @@ typedef struct {
 } BonesFound;
 /// False: why not. What is found lies in `m`.
 bool bones_find(Mem *m, const Mesh *mesh, const BonesAsk *ask, unsigned threads, BonesFound *out, const char **why);
+/// A joint of the maker's own; on: the name of the one it hangs on, NULL for the first.
+typedef struct { const char *name, *on; V3 at; } BonesJoint;
+LIST(BonesJoint, BonesJoints);
+/// The same for a skeleton that is there already, in his words and places; a first that lies outside of the body is its root. given.c
+bool bones_given(Mem *m, const Mesh *mesh, BonesJoints all, unsigned threads, BonesFound *out, const char **why);
 /// What holds each point of `mesh`, which is all of that body or a part of it: at most four bones. stiff: 1 for a face whose shell stays whole, or none.
 Hangs bones_hold(Mem *m, const BonesFound *b, const Mesh *mesh, Flags stiff, unsigned threads);
 

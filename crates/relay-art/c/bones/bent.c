@@ -41,10 +41,16 @@ static void measured(void *of, size_t from, size_t to) {
     const Thickness *w = of;
     for (size_t i = from; i < to; i++) {
         Mem one; mem_open(&one);
-        const size_t j = w->all->p[i]; const Floats on = along_with(&one, w->f, w->n, j); const V3 at = AT(*w->g, j).t, d = lies(w->f, w->g, j, AT(*w->mid, j), true); float wide_ = 0.f, sum = 0.f;
-        // How far the skin that is of both sides is from the bone's line.
-        for (size_t v = 0; v < w->n; v++) if (on.p[v] > 0.25f && on.p[v] < 0.75f) { const V3 r = sub(w->f->mesh.at.p[v], at); wide_ += len(sub(r, mul(d, dot(r, d)))); sum += 1.f; }
-        w->thick->p[i] = sum > 0.f ? wide_ / sum : 0.f;
+        const size_t j = w->all->p[i]; const Floats on = along_with(&one, w->f, w->n, j); const V3 at = AT(*w->g, j).t, d = lies(w->f, w->g, j, AT(*w->mid, j), true); Floats off = {0};
+        // How far the skin that is of both sides is from the bone's line; where none is of both, each point being of one bone alone, that of the faces between.
+        for (int again = 0; again < 2 && !off.n; again++) for (size_t c = 0; c < (again ? w->f->mesh.corners.n : w->n); c++) {
+            const size_t v = again ? w->f->mesh.corners.p[c] : c; bool is = AT(on, v) > 0.25f && on.p[v] < 0.75f;
+            for (size_t k = c - c % 3; again && !is && k < c - c % 3 + 3; k++) is = (AT(on, AT(w->f->mesh.corners, k)) > 0.5f) != (on.p[v] > 0.5f);
+            if (is) { const V3 r = sub(w->f->mesh.at.p[v], at); PUSH(&one, off, len(sub(r, mul(d, dot(r, d))))); }
+        }
+        // Not the mean: a patch that hangs on this bone by mistake, far off, says nothing of how thick it is here.
+        if (off.n) qsort(off.p, off.n, sizeof *off.p, by_size);
+        w->thick->p[i] = off.n ? off.p[off.n * 9 / 20] : 0.f;
         mem_close(&one);
     }
 }
@@ -97,6 +103,8 @@ BonesBent bones_bend(Mem *to, const Figure *f, float degrees, unsigned threads) 
         if (len(a) < 0.25f) a = cross(d, v3(0.f, 0.f, 1.f));
         // A jaw goes open, not into the head.
         for (const char *c = f->joints.p[j].name; *c; c++) if (!strncasecmp(c, "jaw", 3)) { if (dot(cross(a, sub(mid.p[j], g.p[j].t)), sub(mid.p[f->joints.p[j].parent], mid.p[j])) > 0.f) a = mul(a, -1.f); break; }
+        // What is folded together as it stands opens: a spider's knee.
+        if (dot(was, d) < -0.5f && len(cross(was, d)) >= 0.25f) a = mul(a, -1.f);
         PUSH(m, all, j); PUSH(m, axis, unit(a)); PUSH(m, stands, acosf(withinf(dot(was, d), -1.f, 1.f)) * 57.29578f);
     }
     Floats thick = {0}, goes = {0};

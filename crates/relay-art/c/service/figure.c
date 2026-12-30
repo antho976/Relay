@@ -14,6 +14,7 @@
 #include "over/over.h"
 #include "reel/reel.h"
 #include "probe/pack.h"
+#include "service/putin.h"
 #include "service/small.h"
 #include <stdlib.h>
 #include <strings.h>
@@ -27,6 +28,8 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 NearAsk call_near(Star *s);                                  // call/figure.h
 Figure groom_in_strands(Mem *m, const Figure *f);            // groom/cards.h
 const char *retopo_glb_obj(Mem *m, const void *glb, size_t n, const char *name, Bytes *out, size_t *fours, size_t *threes);   // retopo/quads.c
+bool import_is_npz(const void *file, size_t n);               // model/npz.h
+const char *import_npz(Mem *m, const void *file, size_t n, bool *colored, Bytes *glb);
 bool is_alpha(uint32_t c);
 bool is_numeric(uint32_t c);                                 // star/text.c
 
@@ -66,7 +69,7 @@ static uint64_t count(const FigureCall *k, const char *key, uint64_t or_, uint64
 
 // ---- where it comes from
 static bool is_file(const char *p) {
-    return probe_file(p);
+    return probe_file(p) || jot_ends(jot_t(p), ".npz");
 }
 /// `Path::file_stem`.
 static const char *stem(Mem *m, const char *path) {
@@ -86,7 +89,8 @@ bool service_figure(FigureCall *k, const char *rel, const char *name, const FigW
     Bytes b;
     const char *p = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(k->own, p, false, &b)) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, why);
+    bool colored;
+    if ((why = service_read(k->own, p, false, &b)) || (import_is_npz(b.p, b.n) && (why = import_npz(k->own, b.p, b.n, &colored, &b))) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, why);
     return true;
 }
 
@@ -348,6 +352,39 @@ static bool folded(const Figure *f, const FigNotes *unmade) {
 }
 
 // ---- rig
+static bool bent_told(FigureCall *k, const Figure *f, double degrees, Tree *v);
+static bool written(FigureCall *k, const char *rel, const Bytes *b);
+/// Where the bones are that were found, a limb a line, so that at= can put one right; the other side of a pair is not said again.
+static Tree *limbs(Mem *m, const Figure *f) {
+    Tree *o = jot_list(m); const Pose g = rig_stands(m, f); const char *line = ""; size_t many = 0; bool on = false;
+    for (size_t j = 1; j <= f->joints.n; j++) {
+        const Joint *x = j < f->joints.n ? &f->joints.p[j] : NULL; const size_t n = x ? strlen(x->name) : 0;
+        const bool skip = x && ((n > 2 && !strcmp(x->name + n - 2, "_r")) || strstr(x->name, "_tip")), goes = x && on && x->parent == j - 1;
+        if (*line && (!goes || skip)) { if (many++ < 24) jot_push(m, o, jot_words(m, jot_t(line))); line = ""; }
+        on = x && !skip;
+        if (on) line = jot_fmt(m, "%s%s%s (%.2f, %.2f, %.2f)", line, *line ? ", " : "", x->name, (double)AT(g, j).t.c[0], (double)g.p[j].t.c[1], (double)g.p[j].t.c[2]);
+    }
+    if (many > 24) jot_push(m, o, jot_say(m, "and %zu more limbs", many - 24));
+    return o;
+}
+/// Bones put into a mesh that is there, written as a .glb; then each joint bent, and what is wrong with it told.
+static Tree *put_in(FigureCall *k, Figure *f, const FigMaps *maps, const char *out) {
+    Mem *m = k->m; double degrees = 60.; const char *why; Tree *v = jot_object(m);
+    if (!jot_ends(jot_t(out), ".glb")) return WRONG(k, "out is the .glb with bones, inside the worktree");
+    if (!is_file(said(k, "path"))) return WRONG(k, "out puts bones into a file's mesh, a .glb, .npz or .obj; a recipe has f.rig() for that, and convert to write its figure");
+    f->notes.n = 0;
+    if ((why = service_put_in(k->own, k->req, f, k->threads))) return WRONG(k, "%s", why);
+    const Bytes b = fig_write(k->own, f, maps, true);
+    if (!written(k, out, &b)) return NULL;
+    jot_set(m, v, "written", jot_words(m, jot_t(out)));
+    jot_set(m, v, "bones", jot_whole(m, (int64_t)f->joints.n));
+    if (jot_none(get(k, "joints"))) jot_set(m, v, "limbs", limbs(m, f));
+    if (f->notes.n) jot_set(m, v, "notes", words(m, f->notes.p, f->notes.n));
+    if (get(k, "bend")->kind == JSON_FALSE) return v;
+    jot_f64(get(k, "bend"), &degrees);
+    if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, not %g", degrees);
+    return f->joints.n < 3 || bent_told(k, f, degrees, v) ? v : NULL;
+}
 static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
     Mem *m = k->m, *own = k->own;
     const char *rel = said(k, "path"), *clip = said(k, "clip"), *why;
@@ -356,6 +393,7 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
     FigMaps maps;
     if (!service_figure(k, rel, said(k, "figure"), want, &f, &maps, unmade)) return NULL;
     *folds = folded(&f, unmade);
+    if (said(k, "out")) return put_in(k, &f, &maps, said(k, "out"));
     double degrees = 60.;
     if (!clip && (yes(k, "bend") || jot_f64(get(k, "bend"), &degrees))) return bent(k, &f, degrees);
     if (!clip) return service_figure_said(k, &f, yes(k, "tree"));
@@ -413,7 +451,7 @@ static bool written(FigureCall *k, const char *rel, const Bytes *b) {
 }
 static Tree *shown(FigureCall *k, const char *name, const char *what, const ViewSheet *sheet) {
     Mem *m = k->m;
-    const char *out = said(k, "out");
+    const char *out = strcmp(what, "bent") ? said(k, "out") : NULL;
     const size_t n = out ? strlen(out) : 0;
     if (out && (n < 4 || strcasecmp(out + n - 4, ".png"))) return WRONG(k, "out is a .png inside the worktree, not %s; an .mp4 with video=true", out);
     const char *stem = jot_fmt(m, "%s.%s", plain(m, name), plain(m, what)), *mark = out ? "" : figure_mark(k, "clip");
@@ -626,7 +664,7 @@ static const char *amiss(Mem *m, const BonesFault *w) {
 }
 /// What is wrong with each joint when it is bent, the worst first, with a small picture of each: nothing of those that are well.
 static bool bent_told(FigureCall *k, const Figure *f, double degrees, Tree *v) {
-    static const char *const WHY[] = {[BONES_OFF] = "stays behind: it hangs on another bone than what it sits on", [BONES_DRAWN] = "drawn out: neighbours hang on bones far apart; the joint lies elsewhere, or skin of one limb hangs on another",
+    static const char *const WHY[] = {[BONES_OFF] = "stays behind: it hangs on another bone than what it sits on", [BONES_DRAWN] = "drawn out: neighbours hang on bones far apart; the joint lies elsewhere, or skin of one limb hangs on another; made of stiff pieces: hard",
         [BONES_THROUGH] = "comes through: the two do not hang on the same bones alike; the cover's weights from what is under it, or that skin left out", [BONES_THIN] = "volume: half bones at the joint (twist()) keep more", [BONES_FOLDED] = "inside out: weights change over too short a way, or too few triangles",
         [BONES_ROLLED] = "turned: a twist bone along it (twist()) keeps more"};
     Mem *m = k->m, *own = k->own; const Figure bare = unhaired(own, f); const BonesBent b = bones_bend(own, &bare, (float)degrees, k->threads); LIST(Wronged, Wrongeds); Wrongeds all = {0}; LIST(ReelShot, Shots); Shots shots = {0}; Box3 box; bool of[BONES_ROLLED + 1] = {false};

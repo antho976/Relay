@@ -11,7 +11,7 @@ typedef struct { uint32_t v, tri, shell; float w[3], far; bool under; } Sits;   
 LIST(Sits, SitsList);
 LIST(Ids, IdsList);
 /// More than that looks whole: skin inside out, and skin drawn out, in squares of how thick it is there; how many times as long that is; and the volume that is kept.
-static const float FOLD = 0.25f, DRAWN = 0.3f, LONG = 3.f, THIN = 0.66f;
+static const float FOLD = 0.45f, DRAWN = 0.3f, LONG = 3.f, THIN = 0.66f;
 struct BonesLook {
     const Figure *f; float size; Ids spot, shell; size_t shells; Floats area; IdsList of; Floats large; SitsList sits; V3s way; Ids mat;
 };
@@ -185,10 +185,10 @@ static void rooms(Mem *m, const BonesLook *l, V3s a, V3s b, Floats on, V3 at, fl
     for (int k = 0; k < 3; k++) { SIZED(m, room[k], l->shells); FILL(room[k], 0.); }
     SIZED(m, skin, l->shells); FILL(skin, 0.f);
     for (size_t t = 0; t < c->n / 3; t++) {
-        bool in = false; const uint32_t s = AT(l->shell, c->p[t * 3]);
+        bool goes = false, stays = false; const uint32_t s = AT(l->shell, c->p[t * 3]);
         if (len(sub(corner(was, c, t, 0), at)) < reach) PUSH(m, near, (uint32_t)t);
-        for (int k = 0; k < 3; k++) { const float o = AT(on, c->p[t * 3 + (size_t)k]); in |= o > 0.01f && o < 0.99f; }
-        if (!in) continue;
+        for (int k = 0; k < 3; k++) { const float o = AT(on, c->p[t * 3 + (size_t)k]); goes |= o > 0.01f; stays |= o < 0.99f; }
+        if (!goes || !stays) continue;
         for (int k = 0; k < 3; k++) { const V3s p = k ? k > 1 ? b : a : was; const D3 u = wide(sub(corner(p, c, t, 0), at)), v = wide(sub(corner(p, c, t, 1), at)), w = wide(sub(corner(p, c, t, 2), at)); room[k].p[s] += ddot(u, dcross(v, w)) / 6.; }
         const V3 n = across(was, c, t), to = across(a, c, t); const float o = (on.p[c->p[t * 3]] + on.p[c->p[t * 3 + 1]] + on.p[c->p[t * 3 + 2]]) / 3.f;
         skin.p[s] += len(n) * 0.5f;
