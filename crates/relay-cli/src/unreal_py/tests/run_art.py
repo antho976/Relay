@@ -400,8 +400,8 @@ def made_of(asset, file, node):
     """What a factory puts into an asset, new or there already."""
     doc = file.doc
     if isinstance(asset, (StaticMesh, SkeletalMesh)):
-        corners = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
-        low, high = [(p[0] * 100, p[2] * 100, p[1] * 100) for p in (corners["min"], corners["max"])]
+        corners = [doc["accessors"][part["attributes"]["POSITION"]] for part in doc["meshes"][0]["primitives"]]
+        low, high = [[least(c[end][k] for c in corners) * 100 for k in (0, 2, 1)] for least, end in ((min, "min"), (max, "max"))]
         asset.box = Obj(origin=V(*[(a + b) / 2 for a, b in zip(low, high)]), box_extent=V(*[(b - a) / 2 for a, b in zip(low, high)]))
         key = "static_materials" if isinstance(asset, StaticMesh) else "materials"
         had = dict((s.material_slot_name, s.material_interface) for s in asset.__dict__[key])
@@ -674,9 +674,9 @@ fake.__dict__.update(
     EditorLoadingAndSavingUtils=Obj(get_dirty_map_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["dirty"]], get_dirty_content_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["unsaved"]]),
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
-    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR", "MSM_UNLIT"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
+    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR", "MSM_EYE", "MSM_UNLIT"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
     MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomOutput=lambda: Obj(output_name=None, output_type=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
-    TextureMipValueMode=names("TMVM_NONE", "TMVM_MIP_BIAS"), MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
+    TextureMipValueMode=names("TMVM_NONE", "TMVM_MIP_BIAS"), MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT", "BLEND_ALPHA_COMPOSITE"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR", "TF_NEAREST"), MaterialDomain=names("MD_SURFACE", "MD_POST_PROCESS"), BlendableLocation=names("BL_SCENE_COLOR_AFTER_TONEMAPPING", "BL_SCENE_COLOR_AFTER_DOF"), SceneTextureId=names("PPI_POST_PROCESS_INPUT0", "PPI_BASE_COLOR", "PPI_SPECULAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
@@ -693,8 +693,10 @@ fake.__dict__.update(
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description", "additional_outputs"), MaterialExpressionSceneDepth=(), MaterialExpressionLocalPosition=(), MaterialExpressionNoise=("scale", "levels", "output_min", "output_max", "turbulence", "quality"), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
+            MaterialExpressionVertexInterpolator=(), MaterialExpressionPreSkinnedPosition=(), MaterialExpressionPixelDepth=(), MaterialExpressionTangentOutput=(), MaterialExpressionConstant3Vector=("constant",), MaterialExpressionTransform=("transform_source_type", "transform_type"),
             MaterialExpressionShadowReplace=(), MaterialExpressionSceneTexture=("scene_texture_id",), MaterialExpressionVertexColor=(),
             MaterialExpressionClamp=("min_default", "max_default")),
+    MaterialVectorCoordTransformSource=names("TRANSFORMSOURCE_TANGENT"), MaterialVectorCoordTransform=names("TRANSFORM_WORLD"),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
     LandscapeTargetLayerBlendMethod=names("NONE", "FINAL_WEIGHT_BLENDING"), LandscapeLayerBlendType=names("LB_WEIGHT_BLEND", "LB_ALPHA_BLEND"), LayerBlendInput=lambda: Obj(layer_name=None, blend_type=None, preview_weight=0., const_layer_input=None),
@@ -892,6 +894,19 @@ for version in (8, 9):
     dusty = world["/Game/Jar/MI_M_Jar" if "/Game/Jar/MI_M_Jar" in world else "/Game/Jar/MI_Jar"]
     check(jar["ok"] and "wrong" not in jar and dusty.values["UseClearMap"] == 1.0 and "ClearMap" in dusty.values and "UseClearMap" not in ours("Glass").values, "painted clearness: %s %s" % (jar, dusty.values))
     check([(t.srgb, t.compression_settings) for t in [dusty.values["ClearMap"]]] == [(False, "TC_MASKS")], "its picture is numbers, no colour: %s" % vars(dusty.values["ClearMap"]))
+    # Eyes: the ball under the clear skin mirrors by where that lies, and the skin itself hides nothing of it.
+    eyes = run("eyes")
+    ball, film = world["/Game/Relay/M_Art_Eye"], world["/Game/Relay/M_Art_Cornea"]
+    check(eyes["ok"] and "wrong" not in eyes and world["/Game/Eyes/MI_Ball"].parent is ball and world["/Game/Eyes/MI_Skin"].parent is film, eyes)
+    check((ball.shading_model, ball.blend_mode, ball.tangent_space_normal, film.blend_mode, film.translucency_lighting_mode) == ("MSM_EYE", "BLEND_OPAQUE", False, "BLEND_ALPHA_COMPOSITE", "TLM_SURFACE_PER_PIXEL_LIGHTING"), "how they are shaded: %s" % [ball.shading_model, film.blend_mode])
+    over = next(n for n in ball.nodes if getattr(n, "description", "") == "The clear skin over it")
+    check(ball.pins["MP_NORMAL"][0].fed["B"] is over and sorted(over.fed) == sorted(pin.input_name for pin in over.inputs), sorted(over.fed))
+    measured = world["/Game/Eyes/MI_Ball"].values
+    check(near([measured["Ball1"].a, measured["Dome1"].a, measured["Dome1"].g], [1.21, 0.78, 0.56]) and world["/Game/Eyes/MI_Skin"].values["Backed"] > 0.4, measured)
+    os.makedirs(os.path.join(STEPS, "hlsl"), exist_ok=True)
+    with open(os.path.join(STEPS, "hlsl", "eye.json"), "w") as out:
+        json.dump({"code": over.code, "gives": 3, "inputs": dict(dict.fromkeys(over.fed, 4), At=3, UV=2, IOR=1, Covers=1), "more": [["Lies", 1], ["Front", 1], ["Bend", 2]]}, out)
+    check("new" not in run("eyes") and saved == [], "and again changes nothing")
     # A parent of an older make is drawn anew where it stands; one that somebody changed, or that does not say, stays.
     drawn = lambda way: tags["/Game/Relay/M_Art_" + way]["RelayDrawn"].split(" ")
     tags[pane.path]["RelayDrawn"], tags[veil.path]["RelayDrawn"] = "1 " + drawn("Glass")[1], "1 of another drawing"

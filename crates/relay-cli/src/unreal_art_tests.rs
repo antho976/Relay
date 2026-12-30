@@ -242,6 +242,55 @@ fn a_picture_says_which_fine_tiles_lie_where() {
 }
 
 /// The steps the stand-in and the real editor are both put through: a file, and what `import_art.py` gets for it.
+/// Points and triangles, and which material they are of.
+type Piece = ((Vec<[f32; 3]>, Vec<u32>), usize);
+
+/// A piece turned round an axis that points ahead: `(how wide, how far ahead)` from one end to the other, in metres, its middle at `x`.
+fn turned(profile: &[(f64, f64)], x: f64) -> (Vec<[f32; 3]>, Vec<u32>) {
+    let (mut at, mut corners) = (Vec::new(), Vec::new());
+    for (r, z) in profile { for n in 0..24 { let a = f64::from(n) / 24. * std::f64::consts::TAU; at.push([(x + r * a.cos()) as f32, (1. + r * a.sin()) as f32, *z as f32]) } }
+    for row in 0..profile.len() as u32 - 1 { for n in 0..24 { let (a, b) = (row * 24 + n, row * 24 + (n + 1) % 24); corners.extend([a, a + 24, b, b, a + 24, b + 24]) } }
+    (at, corners)
+}
+
+/// A part of a ball: from so far off its axis to so far, in degrees.
+fn part_of_ball(r: f64, ahead: f64, from: f64, to: f64) -> Vec<(f64, f64)> { (0..=30).map(|n| (from + (to - from) * f64::from(n) / 30.).to_radians()).map(|a| (r * a.sin(), ahead + r * a.cos())).collect() }
+
+/// A .glb of such pieces, each of the material by its number.
+fn of_pieces(name: &str, pieces: &[Piece], materials: &Value) -> Vec<u8> {
+    let (mut bytes, mut views, mut accessors, mut parts) = (Vec::<u8>::new(), Vec::new(), Vec::new(), Vec::new());
+    for ((at, corners), material) in pieces {
+        let end = |low: bool| -> Vec<f32> { (0..3).map(|k| at.iter().map(|p| p[k]).fold(if low { f32::MAX } else { f32::MIN }, |a, b| if low { a.min(b) } else { a.max(b) })).collect() };
+        for (data, kind, shape, many) in [(at.iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(), 5126, "VEC3", at.len()), (corners.iter().flat_map(|c| c.to_le_bytes()).collect(), 5125, "SCALAR", corners.len())] {
+            views.push(json!({"buffer": 0, "byteOffset": bytes.len(), "byteLength": data.len()}));
+            bytes.extend(data);
+            accessors.push(json!({"bufferView": views.len() - 1, "componentType": kind, "count": many, "type": shape}));
+        }
+        let n = accessors.len();
+        (accessors[n - 2]["min"], accessors[n - 2]["max"]) = (json!(end(true)), json!(end(false)));
+        parts.push(json!({"attributes": {"POSITION": n - 2}, "indices": n - 1, "material": material}));
+    }
+    let doc = json!({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": name, "mesh": 0}], "meshes": [{"name": name, "primitives": parts}], "materials": materials, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": bytes.len()}]});
+    let mut text = doc.to_string().into_bytes();
+    while !text.len().is_multiple_of(4) { text.push(b' ') }
+    let mut out = b"glTF\x02\0\0\0".to_vec();
+    out.extend((28 + text.len() as u32 + bytes.len() as u32).to_le_bytes());
+    out.extend((text.len() as u32).to_le_bytes()); out.extend(b"JSON"); out.extend(text);
+    out.extend((bytes.len() as u32).to_le_bytes()); out.extend(b"BIN\0"); out.extend(bytes);
+    out
+}
+
+fn plain_stuff(name: &str) -> Value { json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": [0.7, 0.6, 0.5, 1.], "metallicFactor": 0., "roughnessFactor": 0.5}}) }
+fn clear_stuff(name: &str) -> Value { json!({"name": name, "pbrMetallicRoughness": {"metallicFactor": 0., "roughnessFactor": 0.02}, "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_ior": {"ior": 1.376}, "KHR_materials_volume": {"thicknessFactor": 0.003}}}) }
+
+/// Two eyes as a maker might build them: a painted ball with a hollow for the iris, and a clear skin all round that bulges before it.
+fn two_eyes(x: f64) -> Vec<Piece> {
+    let ball: Vec<_> = [(0., 0.0095), (0.003, 0.0098), (0.0058, 0.0105)].into_iter().chain(part_of_ball(0.012, 0., 28.9, 180.)).collect();
+    // A cornea of 7.8 mm whose middle lies 5.6 mm ahead, which a ball of 12.1 mm meets at 28 degrees and a little.
+    let skin: Vec<_> = part_of_ball(0.0078, 0.0056, 0., 48.).into_iter().chain(part_of_ball(0.0121, 0., 30., 150.)).collect();
+    [-x, x].into_iter().flat_map(|x| [(turned(&ball, x), 0), (turned(&skin, x), 1)]).collect()
+}
+
 fn steps(dir: &Path) {
     let steps = |name: &str, folder: &str, files: &[(&str, &Draw)], args: Value| {
         let at = dir.join(name);
@@ -285,6 +334,15 @@ fn steps(dir: &Path) {
     let (gate, far) = (Draw { half: 0.7, socket: true, ..Draw::door() }, Draw { half: 0.7, hulls: 0, ..Draw::door() });
     steps("wider_gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
     step("lamp", "art", "SM_Lamp.glb", &Draw::lamp(), json!({"into": "/Game/Lamp", "nanite": null}));
+    // Two eyes, whose clear skin mirrors by what lies under it.
+    {
+        let at = dir.join("eyes");
+        std::fs::create_dir_all(&at).unwrap();
+        for path in [at.join("SM_Eyes.glb"), dir.join("art/SM_Eyes.glb")] { std::fs::write(path, of_pieces("SM_Eyes", &two_eyes(0.032), &json!([plain_stuff("Ball"), clear_stuff("Skin")]))).unwrap(); }
+        let mut plan = plan(&[dir.join("art/SM_Eyes.glb")], "/Game/Eyes", &json!({})).unwrap();
+        plan["step"] = json!([[at.join("SM_Eyes.glb"), dir.join("art/SM_Eyes.glb")]]);
+        std::fs::write(at.join("plan.json"), plan.to_string()).unwrap();
+    }
     // Many fish in one mesh, which their material moves.
     step("shoal", "art", "SM_Shoal.glb", &Draw::shoal(), json!({"into": "/Game/Sea"}));
     let mut other = Draw::lamp();
@@ -774,4 +832,49 @@ fn what_a_real_editor_shows_of_a_coat() {
     println!("{said}");
     let said: Value = serde_json::from_str(&said).unwrap();
     assert!(said["done"] == true && said["failed"].is_null() && said["import"]["ok"] == true, "{said:#}");
+}
+
+/// A clear skin before a painted ball is an eye, whatever it is called, and what it is like is measured; any other glass stays glass.
+#[test]
+fn an_eye_is_known_by_its_shape_and_other_glass_stays_glass() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("SM_Seen.glb");
+    let said = |pieces: &[Piece], stuffs: Value| -> Vec<Value> {
+        std::fs::write(&file, of_pieces("SM_Seen", pieces, &stuffs)).unwrap();
+        facts(&file, &[]).unwrap()["materials"].as_array().unwrap().iter().map(|m| m["special"].clone()).collect()
+    };
+    let near = |value: &Value, want: [f64; 4], off: f64| for (k, want) in want.iter().enumerate() { assert!((value[k].as_f64().unwrap() - want).abs() < off, "{value} is not {want}") };
+    let both = || json!([plain_stuff("Marble_02"), clear_stuff("Marble_01")]);
+    let eyes = said(&two_eyes(0.032), both());
+    assert_eq!((&eyes[0]["kind"], &eyes[1]["kind"], &eyes[0]["IOR"]), (&json!("Eye"), &json!("Cornea"), &json!(1.376)));
+    // In cm and the engine's axes: across, ahead, up.
+    let (left, right) = if eyes[0]["Ball1"][0].as_f64() < Some(0.) { ("1", "2") } else { ("2", "1") };
+    for (side, x) in [(left, -3.2), (right, 3.2)] {
+        near(&eyes[0][format!("Ball{side}")], [x, 0., 100., 1.21], 0.02);
+        near(&eyes[0][format!("Dome{side}")], [x, 0.56, 100., 0.78], 0.02);
+        near(&eyes[0][format!("Ahead{side}")], [0., 1., 0., 0.875], 0.06);
+    }
+    assert!((0.4..1.5).contains(&eyes[1]["Backed"].as_f64().unwrap()) && (eyes[0]["Specular"].as_f64().unwrap() - 0.313).abs() < 0.001, "{eyes:?}");
+    // One eye alone, turned to nowhere special; and a clear cap that lies before the iris alone, over a white and an iris of their own.
+    let one: Vec<_> = two_eyes(0.).into_iter().take(2).collect();
+    assert_eq!(said(&one, both())[0]["kind"], "Eye");
+    let caps: Vec<_> = [-0.032, 0.032].into_iter().flat_map(|x| [(turned(&part_of_ball(0.012, 0., 28.9, 180.), x), 0), (turned(&[(0., 0.0095), (0.0058, 0.0105)], x), 1), (turned(&part_of_ball(0.0078, 0.0056, 0., 50.), x), 2)]).collect();
+    let apart = said(&caps, json!([plain_stuff("White"), plain_stuff("Iris"), clear_stuff("Glass")]));
+    assert_eq!(apart.iter().map(|of| of["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["Eye", "Eye", "Cornea"]);
+    near(&apart[1]["Dome1"], [apart[1]["Dome1"][0].as_f64().unwrap(), 0.56, 100., 0.78], 0.01);
+    assert!(apart[1]["Covers"].as_f64() > Some(0.6));
+    // Goggles before two eyes, a globe with a hut in it, a watch glass on its watch, a bottle, tinted glass over a ball, and a ball with a body of the same material.
+    let goggles: Vec<_> = [-0.035, 0.035].into_iter().flat_map(|x| [(turned(&part_of_ball(0.012, -0.03, 0., 180.), x), 0), (turned(&part_of_ball(0.06, -0.04, 0., 24.), x), 1)]).collect();
+    let globe = [(turned(&[(0., 0.02), (0.012, 0.), (0.01, -0.02), (0., -0.03)], 0.), 0), (turned(&part_of_ball(0.04, 0., 0., 150.), 0.), 1)];
+    let watch = [(turned(&[(0., 0.), (0.018, 0.), (0.02, -0.002), (0.02, -0.01), (0., -0.01)], 0.), 0), (turned(&part_of_ball(0.05, -0.048, 0., 22.), 0.), 1)];
+    let bottle = [(turned(&[(0., 0.), (0.01, 0.), (0.01, -0.03), (0., -0.03)], 0.), 0), (turned(&[(0.011, 0.01), (0.013, -0.03), (0.034, -0.06), (0.034, -0.2), (0., -0.2)], 0.), 1)];
+    let mut body = two_eyes(0.032);
+    body.push((turned(&[(0., -0.1), (0.1, -0.2), (0., -0.3)], 0.), 0));
+    for (what, pieces) in [("goggles", &goggles[..]), ("a globe", &globe), ("a watch", &watch), ("a bottle", &bottle), ("a body", &body)] {
+        let of = said(pieces, both());
+        assert_eq!((&of[0], &of[1]["kind"]), (&Value::Null, &json!("Glass")), "{what}");
+    }
+    let mut green = both();
+    green[1]["extensions"]["KHR_materials_volume"] = json!({"thicknessFactor": 0.02, "attenuationDistance": 0.005, "attenuationColor": [0.1, 0.9, 0.2]});
+    assert_eq!(said(&two_eyes(0.032), green)[1]["kind"], "Glass");
 }
