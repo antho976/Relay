@@ -1,5 +1,7 @@
 // What an option's own name says of what may stand there, whatever call it is of: a radius is not below zero, a turn is in degrees, a name is no empty
 // text. A call that says more of its own option says it itself; this is for the many that took such a thing without a word and made something of it.
+#include <stdio.h>
+#include <stdlib.h>
 #include "call/in.h"
 
 /// Never below zero; `but`: the calls in which it is.
@@ -9,8 +11,16 @@ static const struct { const char *name, *but; } NEVER[] = {
     {"hole", ""}, {"rim", ""}, {"ring", ""}, {"raised", ""}, {"round", ""}, {"rough", ""}, {"rubble", ""}, {"pucker", ""}, {"back", ""}, {"thread", ""}, {"spread", ""}, {"error", ""}, {"uvscale", ""}, {"wear_all", ""},
     {"ao", ""}, {"sharp", ""}, {"soft", ""}, {"far", "jump"}, {"mass", ""}, {"every", ""}, {"stiffness", ""},
 };
+/// In metres, and never above that; `of`: the calls it is so in, empty for all. No limit of what may be made, only of what anybody means: what is said in
+/// centimetres or millimetres is far above it.
+static const struct { const char *name, *of; double most; } METRES[] = {
+    {"bev", "", 5.}, {"pitch", "", 5.}, {"r", "bolt nut", 0.4}, {"r", "rivet", 0.2}, {"r", "thread", 2.}, {"r", "rope braid", 0.8}, {"wire", "", 0.5}, {"width", "chain", 5.},
+    {"deep", "engrave inlay stamp picture stitch seam grooves", 1.}, {"rise", "engrave inlay", 1.}, {"high", "engrave", 10.}, {"wide", "engrave inlay stitch seam", 5.}, {"gap", "engrave stitch seam marks", 5.}, {"long", "stitch seam", 5.},
+    {"thick", "stitch seam", 1.}, {"reach", "grip", 5.}, {"far", "serpent", 100.}, {"high", "serpent", 50.}, {"length", "serpent skeleton", 100.}, {"width", "skeleton ivy", 60.}, {"long", "rope", 200.},
+    {"every", "sculpt", 50.}, {"fine", "sculpt offset round", 5.}, {"deep", "limb", 50.}, {"high", "greeble", 50.}, {"cell", "", 50.}, {"wide", "pile drop scatter", 200.}, {"deep", "pictures", 60.}, {"size", "rough", 50.},
+};
 static const char *const TURNED[] = {"turn", "tilt", "yaw", "bank", "angle", "lean", "a0", "a1", "bend", "twist", "roll", "way", "helix"};
-static const char *const NAMED[] = {"mat", "name", "trim", "strap", "thread", "metal", "flesh", "ball", "fang", "inside", "on", "kind", "mark", "clip", "bone", "edge", "path", "body"};
+static const char *const NAMED[] = {"mat", "name", "trim", "strap", "thread", "metal", "flesh", "ball", "fang", "inside", "on", "kind", "mark", "clip", "bone", "edge", "path", "body", "to", "at", "part", "pose", "how", "what", "shape", "style", "look"};
 
 static bool in_words(const char *all, const char *name) {
     const size_t n = strlen(name);
@@ -33,12 +43,17 @@ double call_radians(double v) {
     }
     return is ? copysign(five * 5., v) : 0.;
 }
+double call_plain(double v) { char room[32]; snprintf(room, sizeof room, "%.12g", v); return strtod(room, NULL); }
 void call_sane(Bound *b, const char *n, double v) {
     if (star_failed(b->s)) return;
+    const char *dot = strrchr(b->fname, '.'), *call = dot ? dot + 1 : b->fname;
     if (v < 0.) for (size_t i = 0; i < COUNT(NEVER); i++) {
-        const char *dot = strrchr(b->fname, '.');
-        if (strcmp(NEVER[i].name, n) || in_words(NEVER[i].but, dot ? dot + 1 : b->fname)) continue;
+        if (strcmp(NEVER[i].name, n) || in_words(NEVER[i].but, call)) continue;
         star_fail(b->s, "%s is 0 or more, not %g", call_what(b, n), v);
+        return;
+    }
+    for (size_t i = 0; i < COUNT(METRES); i++) if (v > METRES[i].most && !strcmp(METRES[i].name, n) && (!*METRES[i].of || in_words(METRES[i].of, call))) {
+        star_fail(b->s, "%s is in metres, and %g is far too much for it, over %g: %g cm is %g, %g mm is %g", call_what(b, n), v, METRES[i].most, v, call_plain(v / 100.), v, call_plain(v / 1000.));
         return;
     }
     for (size_t i = 0; i < COUNT(TURNED); i++) if (!strcmp(TURNED[i], n)) { call_turned(b->s, v, call_what(b, n)); return; }
@@ -46,4 +61,23 @@ void call_sane(Bound *b, const char *n, double v) {
 void call_no_text(Bound *b, const char *n) {
     if (star_failed(b->s)) return;
     for (size_t i = 0; i < COUNT(NAMED); i++) if (!strcmp(NAMED[i], n)) { star_fail(b->s, "%s is an empty text: leave it out, or say which", call_what(b, n)); return; }
+}
+
+/// The same letters in another order, or one left out or said twice: `ywa`, `yaww`, `knd`. One letter for another is a word of its own: `row` is no `rot`.
+static bool slipped(Text k, const char *name) {
+    const size_t n = strlen(name); int had[256] = {0}, off = 0;
+    if (k.n + 1 < n || k.n > n + 1) return false;
+    for (size_t i = 0; i < k.n; i++) had[(uint8_t)k.p[i]]++;
+    for (size_t i = 0; i < n; i++) had[(uint8_t)name[i]]--;
+    for (int i = 0; i < 256; i++) { if (had[i] && (k.n > n || !k.n) && !strchr(name, i)) return false; off += abs(had[i]); }
+    return off == (k.n == n ? 0 : 1);
+}
+bool call_no_prop(Star *s, const char *fname, const char *takes, Text key) {
+    static const char *const SAME[][2] = {{"position", "at"}, {"pos", "at"}, {"location", "at"}, {"loc", "at"}, {"place", "at"}, {"where", "at"}, {"xyz", "at"}, {"translate", "at"}, {"translation", "at"}, {"offset", "at"}, {"rotation", "rot"}, {"rotate", "rot"}, {"orientation", "rot"}, {"euler", "rot"}, {"heading", "yaw"}, {"angle", "yaw"}, {"turn", "yaw"}, {"facing", "yaw"}, {"dir", "yaw"}, {"direction", "yaw"}};
+    static const char *const OWN[] = {"yaw", "rot", "kind"};
+    const char *is = NULL;
+    for (size_t i = 0; i < COUNT(SAME) && !is; i++) if (recipe_is(key, SAME[i][0])) is = SAME[i][1];
+    for (size_t i = 0; i < COUNT(OWN) && !is; i++) if (slipped(key, OWN[i])) is = OWN[i];
+    if (is) star_fail(s, "%s has no option `%t`; it takes %s, and what else the game is to know of it; did you mean `%s`?", fname, key, takes, is);
+    return is != NULL;
 }

@@ -20,7 +20,7 @@
 // service/service.h and view/folder.h, whose words do not stand beside those of a figure.
 Tree *service_fail(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
 const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong);
-const char *service_read(Mem *m, const char *path, bool text, Bytes *out), *service_near(Mem *m, const char *path, const char *rel, const char *why);
+const char *service_read(Mem *m, const char *path, bool text, Bytes *out), *service_near(Mem *m, const char *path, const char *rel, const char *why), *service_nearest(Mem *m, Text name, const char *const *names, size_t n);
 const char *service_folder(Mem *m, const char *path);
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 NearAsk call_near(Star *s);                                  // call/figure.h
@@ -500,7 +500,11 @@ static bool painted(const Tree *v, ReelPaint *out) {
 static bool has(const FigureCall *k, const char *key) { for (size_t i = 0; i < k->req->n; i++) if (jot_alike(k->req->p[i].key, jot_t(key))) return true; return false; }
 static bool bone(FigureCall *k, const Figure *f, const char *name, size_t *out) {
     *out = rig_joint(f, name);
-    return *out != NO_BONE || WRONG(k, "no bone named %s", name);
+    if (*out != NO_BONE) return true;
+    Words all = {0};
+    for (size_t j = 0; j < f->joints.n; j++) PUSH(k->own, all, f->joints.p[j].name);
+    const char *near = service_nearest(k->own, jot_t(name), all.p, all.n);
+    return near ? WRONG(k, "no bone named %s; did you mean %s?", name, near) : WRONG(k, "no bone named %s; there are %s", name, rig_bones_said(k->own, f));
 }
 static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
     Mem *m = k->m, *own = k->own;

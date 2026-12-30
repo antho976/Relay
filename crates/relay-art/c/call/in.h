@@ -45,6 +45,8 @@ static inline Val got(Bound *b, const char *n) { return star_in_bound(b, n); }
 static inline bool has(Bound *b, const char *n) { return given(star_in_bound(b, n)); }
 // sane.c: what an option's own name says of what stands there. False in BAD afterwards.
 void call_sane(Bound *b, const char *n, double v), call_no_text(Bound *b, const char *n);
+bool call_no_prop(Star *s, const char *fname, const char *takes, Text key);   // sane.c: whether what is said of a thing put down is no prop of the game but an option misspelt; it is told then
+double call_plain(double v);                                    // sane.c: as somebody writes it: .15, where .05 * 3 is .15000000000000002
 double call_radians(double v);                                  // the degrees that these radians are; 0: they are no angle that people write
 static inline double real(Bound *b, const char *n, double or) { if (has(b, n)) { bound_num(b->s, b, n, &or); call_sane(b, n, or); } return or; }
 /// One with a least and a most, told where what was given is past them: held to them without a word, it was taken for what had been said.

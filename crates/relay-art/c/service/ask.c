@@ -281,8 +281,21 @@ Tree *duty_do_query(Duty *a) {
     if (there(q, "physics")) return duty_figure_file(rel) ? WRONG(a, "physics is asked of a recipe") : physics(a, rel, q);
     if (there(q, "texels")) return duty_figure_file(rel) ? WRONG(a, "texels are of a recipe's asset") : texels(a, rel, q);
     if (there(q, "kit")) return duty_figure_file(rel) ? WRONG(a, "kit is asked of a recipe") : duty_pieces(a, rel, q);
+    // The right question, asked in another shape.
+    if (there(q, "clearance")) return WRONG(a, "clearance is of two assets: {\"clearance\": [\"SM_A\", \"SM_B\"]}, and near= how near counts, in metres");
+    if (there(q, "section")) return WRONG(a, "section is an asset and a height: {\"section\": [\"SM_A\", 0.2]}, in metres");
+    if (there(q, "at")) return WRONG(a, "at is a place: {\"at\": [x, y, z]}, in metres");
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
+    static const char *const ALL[] = {"bbox", "open", "clearance", "section", "ray", "at", "height", "layout", "physics", "texels", "walk", "kit", "fit", "sweep", "parts", "sizes", "sym", "see"};
+    static const char *const SAME[][2] = {{"bounds", "bbox"}, {"box", "bbox"}, {"size", "bbox"}, {"dimensions", "bbox"}, {"distance", "clearance"}, {"gap", "clearance"}, {"between", "clearance"}, {"slice", "section"}, {"cut", "section"}, {"cast", "ray"}, {"point", "at"}, {"nearest", "at"}, {"ground", "height"}, {"overlaps", "layout"}, {"symmetry", "sym"}, {"part", "parts"}};
+    if (q->kind == JSON_OBJECT && q->n) {
+        const Text odd = q->p[0].key;
+        const char *near = NULL;
+        for (size_t k = 0; k < sizeof SAME / sizeof *SAME; k++) if (jot_alike(odd, jot_t(SAME[k][0]))) near = SAME[k][1];
+        if (!near) near = service_nearest(m, odd, ALL, sizeof ALL / sizeof *ALL);
+        if (near) return WRONG(a, "there is no query `%s`; did you mean `%s`?", jot_word_of(m, odd), near);
+    }
     return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
 }
 

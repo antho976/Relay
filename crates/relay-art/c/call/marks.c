@@ -108,6 +108,7 @@ Val call_marks(CALL_ARGS) {
         if (had->is != FIELD_PUNCH) STOP("marks() `at` is places, or marks made before to ask for what=\"in\", not another field: marks over a field are on=<it>");
         return call_new_field(s, (RField){.is = FIELD_PUNCH, .punch = {had->punch.of, IS[is]}});
     }
+    if (is_text(got(&b, "at"))) STOP("marks() `at` is places, and %q is no place: they come first, then the shape, tex.marks([(0, 0, .1)], \"ring\")", said(got(&b, "at")));
     const CallLens l = call_lens(&b);
     RPunches o = {.both = l.both};
     const bool at = has(&b, "at"), along = has(&b, "along"), on = has(&b, "on");

@@ -97,6 +97,7 @@ CALL(place_put) {
         any = true;
     }
     for (size_t i = 0; i < n; i++) if (!OWN_KEY(i)) {
+        if (call_no_prop(s, "p.put()", "mesh, at, x, far, z, on, sink, yaw, rot, lean, kind, same, into", said(keys[i]))) return WRONG_;
         const char *near = star_nearest(s, said(keys[i]), NEAR, COUNT(NEAR));
         if (!near) continue;
         if (!strcmp(near, "scale") || recipe_is(said(keys[i]), "size")) STOP("p.put() has no `%t`: make the asset as large as it is to be, or strew it with scale=", said(keys[i]));

@@ -331,4 +331,4 @@ static const Native ON_EDIT[] = {TAKES("pick", do_pick), TAKES("extrude", do_ext
     TAKES("move", do_move), TAKES("flatten", do_flatten), TAKES("round", do_round), TAKES("bend", do_bend), TAKES("twist", do_twist), TAKES("taper", do_taper), TAKES("dissolve", do_dissolve), TAKES("delete", do_delete), TAKES("take", do_take),
     TAKES("fill", do_fill), TAKES("merge", do_merge), TAKES("weld", do_weld), TAKES("crease", do_crease), TAKES("smooth", do_smooth), TAKES("split", do_split), TAKES("mirror", do_mirror), TAKES("array", do_array), TAKES("add", do_add),
     TAKES("inside", do_inside), TAKES("mark", do_mark), TAKES("list", do_list), TAKES("at", do_at)};
-static const HostType EDITED = {.name = "edit", .methods = ON_EDIT, .n = COUNT(ON_EDIT), .show = show_edit, .as = &call_SOLID};
+static const HostType EDITED = {.name = "edit", .methods = ON_EDIT, .n = COUNT(ON_EDIT), .show = show_edit, .as = &call_SOLID, .alone = true};

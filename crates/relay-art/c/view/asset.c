@@ -34,6 +34,7 @@ const char *view_ask(const Json *req, ViewAsk *out) {
     }
     const Json *size = json_get(req, "size");
     if (size->kind != JSON_NULL && !json_f64(size, &x)) return "size is pixels a side, a number";
+    if (json_u64(size, &n) && n > 8192) return "size is pixels a side, 64 to 2048";
     if (json_u64(size, &n)) out->size = n < 64 ? 64 : n > 2048 ? 2048 : (uint32_t)n;
     if (json_f64(json_get(req, "zoom"), &x)) out->eye.zoom = (float)within(x, .1, 200.);
     if (at->kind == JSON_LIST && at->n == 3) {

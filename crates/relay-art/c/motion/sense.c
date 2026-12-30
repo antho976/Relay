@@ -481,7 +481,7 @@ static void expected(const Sensing *o) {
         const RExpect *e = &c->expects.p[q];
         const char *bone = member_text(o->to, e->bone), *what = NULL;
         size_t j = rig_joint(o->f, bone), last = g.n - 1, when = 0;
-        if (j == NO_BONE) { gaze_say(o->to, o->out, "expect", true, rig_words(o->to, "expect() names no bone %s", bone), "name a bone of the figure"); continue; }
+        if (j == NO_BONE) { gaze_say(o->to, o->out, "expect", true, rig_words(o->to, "expect() names no bone %s", bone), rig_words(o->to, "one of %s", rig_bones_said(o->to, o->f))); continue; }
         size_t from = place(round(e->start * (double)c->fps)), to = e->end.is ? place(round(e->end.v * (double)c->fps)) : last;
         if (from > last) from = last;
         if (to > last) to = last;

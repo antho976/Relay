@@ -717,6 +717,13 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     Told t = {m, of, recipe, {0}};
 #define F(...) jot_fmt(m, __VA_ARGS__)
 #define WHERE_NONE SIZE_MAX
+    // Of nothing nothing else is worth saying: no size, no UVs and no hull are of one mistake.
+    if (!faces) {
+        const bool none = recipe && !recipe->parts.n;
+        tell(&t, "empty", true, none ? F("there is nothing in %s: no part was put on it before done()", b->name) : F("nothing is left of %s: its parts have no surface, as with points that are all in one place, or a cut that takes all", b->name),
+            none ? "a.add(solid.box((1, 1, 1)), \"Steel\") before a.done()" : "look at what its parts are made of, and give each a size on every axis", WHERE_NONE);
+        return (CheckSaid){b->name, rules->name, false, r->tris, t.out};
+    }
     // What lies out of doors is as large as it is, and Nanite draws it; a tree is as many leaves as it has, and is given coarser ones to be far away.
     // What has another look than real is judged by its form alone: how fine it is painted, tiled and carved is the look's own.
     const bool looked = recipe && recipe->look && !recipe_is(recipe->look->kind, "real");
@@ -818,7 +825,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         bool hidden;
         V3 at = inward(&inked, &face, &hidden);
         tell(&t, "inside_out", true, F("%zu closed pieces face inward, the first at %s%s", turned, rounded(m, at), hidden ? ", a hollow shut in a solid" : ""),
-            hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over (inside=False on a lathe)", face);
+            hidden ? "a cut ends inside the solid and leaves a hollow nobody sees: let the cutter reach out of its face, or leave that cut out" : "turn the part over: inside=False on a lathe; of your own points or file, each triangle the other way round, f[:, ::-1]", face);
     }
     // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
     if (shared) {
@@ -840,7 +847,8 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     for (int k = 0; k < 3 && !grown; k++) {
         if (!(size.c[k] < rules->size_min[k] || size.c[k] > rules->size_max[k])) continue;
         tell(&t, "size", true, F("%s is %s m on %c, class %s allows %s to %s", b->name, jot_f32(m, round4(size.c[k])), "xyz"[k], rules->name, jot_f32(m, rules->size_min[k]), jot_f32(m, rules->size_max[k])),
-            size.c[k] > rules->size_max[k] ? "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks" : "check the units: recipes are in metres", WHERE_NONE);
+            size.c[k] > rules->size_max[k] ? "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks"
+                : size.c[k] > 0.f ? "recipes are in metres: 5 mm is .005" : F("it is flat: give it a thickness on %c, such as .002 (a sheet's t=)", "xyz"[k]), WHERE_NONE);
         break;
     }
     if (!strcmp(rules->pivot, "base") && fabsf(r->lo.c[2]) > 0.001f)
@@ -865,6 +873,18 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         const Mesh *c = &b->collision.p[i];
         if (c->at.n > rules->max_hull_verts) tell(&t, "hull", true, F("UCX_%s_%02zu has %zu corners, most is %llu", b->name, i, c->at.n, (unsigned long long)rules->max_hull_verts), "use collide=\"boxes\" with a few hull() boxes", WHERE_NONE);
         if (!mesh_report(c, threads).closed) tell(&t, "hull", true, F("UCX_%s_%02zu is not closed", b->name, i), "give the hull box a size above zero on every axis", WHERE_NONE);
+    }
+    // What nobody sees and a body runs into: a box in centimetres round a thing in metres, or one that stands elsewhere.
+    for (size_t i = 0; i < b->collision.n && !grown; i++) {
+        const Mesh *c = &b->collision.p[i];
+        const Report h = mesh_report(c, threads);
+        float own = 0.f, past = 0.f;
+        for (int k = 0; k < 3; k++) { own = mostf(own, size.c[k]); past = mostf(past, mostf(r->lo.c[k] - h.lo.c[k], h.hi.c[k] - r->hi.c[k])); }
+        if (!(past > 1.f + 2.f * own)) continue;
+        const V3 is = sub(h.hi, h.lo);
+        tell(&t, "hull", true, F("UCX_%s_%02zu reaches %s m past what is seen: it is %s x %s x %s m, and %s is %s x %s x %s m", b->name, i, jot_f32(m, round4(past)), jot_f32(m, round4(is.c[0])), jot_f32(m, round4(is.c[1])), jot_f32(m, round4(is.c[2])), b->name, jot_f32(m, round4(size.c[0])), jot_f32(m, round4(size.c[1])), jot_f32(m, round4(size.c[2]))),
+            "a hull() box is in metres, and where the part is that it stands for", WHERE_NONE);
+        break;
     }
     for (size_t i = 0; i < b->cloth.n; i++) {
         const ClothTold *c = &b->cloth.p[i];

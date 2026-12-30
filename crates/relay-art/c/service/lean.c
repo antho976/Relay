@@ -117,6 +117,7 @@ static double took(const Tree *o) { double ms; return jot_f64(jot_get(o, "ms"), 
 static const char *asset(const Lean *l, const Tree *a) {
     Mem *m = l->m;
     const char *o = jot_fmt(m, "%s %s tris", text_at(m, a, "asset"), number(m, jot_get(a, "tris")));
+    if (has(a, "large")) o = jot_fmt(m, "%s, %s large", o, text_at(m, a, "large"));
     if (has(a, "lods")) o = jot_fmt(m, "%s, LODs%s", o, listed(l, jot_get(a, "lods")));
     if (took(a) > 0.) o = jot_fmt(m, "%s, took %.0f s", o, took(a));
     return jot_no(jot_get(a, "ok")) ? jot_fmt(m, "%s, FAILS", o) : o;
@@ -205,7 +206,7 @@ static Tree *headed(Lean *l, const Tree *t, const char *key, const char *head, c
 static Tree *object(Lean *l, const char *key, const Tree *t) {
     static const char *const NEVER[] = {"ms", "eval_ms", "paint_ms", "draw_ms", "render_ms", "encode_ms", "cached", "scene_mb", "tokens", "memory_mb", "memory_mb_all", "coverage", "worst_stretch", "missed", NULL};
     static const char *const WELL[] = {"ok", "rig_ok", "clip_ok", NULL};
-    static const char *const CLIP[] = {"clip", "seconds", "fps", "ok", "looped", "ground_speed", "goes", "turn_rate", NULL}, *const ASSET[] = {"asset", "ok", "tris", "lods", "cached", "ms", NULL}, *const NAMED[] = {"asset", NULL};
+    static const char *const CLIP[] = {"clip", "seconds", "fps", "ok", "looped", "ground_speed", "goes", "turn_rate", NULL}, *const ASSET[] = {"asset", "ok", "tris", "large", "lods", "cached", "ms", NULL}, *const NAMED[] = {"asset", NULL};
     static const char *const PANE[] = {"view", "across", "up", "area", NULL}, *const WARNED[] = {"at", "message", "fix", NULL}, *const PICTURED[] = {"samples", "noise", "noise_worst", NULL};
     Mem *m = l->m;
     if (is_span(t)) return jot_words(m, jot_t(span(l, t)));

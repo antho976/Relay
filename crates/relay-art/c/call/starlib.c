@@ -335,7 +335,7 @@ CALL(do_loft) {
 CALL(do_bolt) {
     UNUSED_;
     OPTIONS(b, "bolt", 1, "at", "rot", "r", "mat");
-    double r = real(&b, "r", 0.004); RShapeLathe o = {.seg = 14};
+    double r = call_above(&b, "r", 0.004); RShapeLathe o = {.seg = 14};
     const D2 prof[5] = {{{0., 0.0026}}, {{r * 0.55, 0.0025}}, {{r * 0.9, 0.0016}}, {{r, 0.0004}}, {{r, 0.}}};
     for (int i = 0; i < 5; i++) ADD(o.prof, prof[i]);
     Xf xf = call_place(&b);
@@ -558,6 +558,8 @@ CALL(do_done) {
     for (size_t i = 0; i < to->parts.n && !given(lods); i++) if (call_is_shoal(&to->parts.p[i].shape)) { ADD(d.lods, 0.); break; }
     if (to->done) STOP("%t is already done()", to->name);
     if (d.collide.is == COLLIDE_BOXES && !to->hulls.n) warn(s, span, joined(s, to->name, " has collide=\"boxes\" but no hull() boxes, so it gets no collision"), "add a.hull(size, at) before done(), or use collide=\"hull\"");
+    // A box that is drawn and not taken: whoever wrote it thinks bodies run into it.
+    else if (d.collide.is != COLLIDE_BOXES && to->hulls.n) warn(s, span, joined(s, to->name, call_say(s, " has hull() boxes, and collide=\"%s\" does not take them", HOW[k].word)), "done(collide=\"boxes\")");
     if (!has(&b, "ao")) for (size_t i = 0; i < to->parts.n; i++) d.ao = most(d.ao, recipe_shade(&to->parts.p[i].shape));
     if (!to->parts.n) warn(s, span, joined(s, to->name, " has no parts"), "add shapes before done()");
     // What is sculpted shares out how fine it is.
@@ -619,7 +621,7 @@ static Val attr_xf(Star *s, Val v, Text name) {
     if (k == 2 && !recipe_is(name, "out")) return (Val){0};
     return star_tuple(s, (const Val[]){star_num(x->m[0][k]), star_num(x->m[1][k]), star_num(x->m[2][k])}, 3);
 }
-const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .attr = attr_xf, .show = show_xf};
+const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .attr = attr_xf, .show = show_xf, .alone = true};
 
 static double dice(Val self) {     // splitmix64
     uint64_t *state = self.host->of, z = *state += 0x9E3779B97F4A7C15;
@@ -843,10 +845,7 @@ CALL(do_put) {
     if (BAD) return WRONG_;
     call_turned3(s, p.rot, none(a[4]) ? "put() `yaw`" : "put() `rot`");
     // Whatever else is said is handed on to the engine by its name; these are no such thing.
-    for (size_t i = 0; i < p.props.n; i++) {
-        const Text k = {p.props.pairs[i].key, p.props.pairs[i].len};
-        if (recipe_is(k, "rotation") || recipe_is(k, "position")) star_fail(s, "put() has no option `%t`; it takes mesh, at, yaw, kind, rot; did you mean `%s`?", k, *k.p == 'r' ? "rot" : "at");
-    }
+    for (size_t i = 0; i < p.props.n && !BAD; i++) call_no_prop(s, "put()", "mesh, at, yaw, kind, rot", (Text){p.props.pairs[i].key, p.props.pairs[i].len});
     if (BAD) return WRONG_;
     for (int k = 0; k < 3; k++) p.at.c[k] = to_tenths(p.at.c[k]);
     p.span = here(s);

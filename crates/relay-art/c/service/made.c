@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
+#include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 const char *duty_said(Duty *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
@@ -124,11 +126,21 @@ Tree *duty_told(Mem *m, const char *file, const MakeWrong *w) {
     jot_set(m, v, "error", e);
     return v;
 }
+const char *duty_no_recipe(Mem *m, const char *rel, const char *path) {
+    static const char *const MODELS[] = {".glb", ".gltf", ".fbx", ".obj", ".ply", ".stl"}, *const PICTURES[] = {".png", ".jpg", ".jpeg", ".webp"};
+    const char *dot = strrchr(rel, '.');
+    struct stat s;
+    if (!stat(path, &s) && S_ISDIR(s.st_mode)) return "it is a folder; a recipe is one .star file in it";
+    for (size_t i = 0; dot && i < sizeof MODELS / sizeof *MODELS; i++) if (!strcasecmp(dot, MODELS[i])) return jot_fmt(m, "it is a model's file, not a recipe: check, view, render, rig and convert take it as it is, and a recipe takes it in with solid.file(\"%s\")", rel);
+    for (size_t i = 0; dot && i < sizeof PICTURES / sizeof *PICTURES; i++) if (!strcasecmp(dot, PICTURES[i])) return jot_fmt(m, "it is a picture, not a recipe: art_spec(\"photo\") says how to make one after it");
+    if (dot && !strcasecmp(dot, ".py")) return "it is Python, not a recipe: a recipe is a .star file, and what numpy makes comes in by solid.file(\"in/mesh.npz\")";
+    return NULL;
+}
 bool duty_recipe(Duty *a, const char *rel, Made *out) {
     *out = (Made){0};
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
+    if ((why = duty_no_recipe(a->m, rel, p)) || (why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
     return duty_run(a, rel, out);
 }
 bool duty_run(Duty *a, const char *rel, Made *out) {

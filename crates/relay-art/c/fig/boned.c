@@ -37,7 +37,7 @@ bool fig_boned(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Fig
         const char *has = "";
         for (size_t k = 0; k < r->parts.n; k++) if (body_of(&r->parts.p[k])) has = rig_words(m, "%s%s%s", has, *has ? ", " : "", fig_word(m, r->parts.p[k].part.mat));
         for (size_t k = 0; k < f->mats.n; k++) has = rig_words(m, "%s%s%s", has, *has ? ", " : "", f->mats.p[k]);
-        *at = g->span; *why = rig_words(m, "rig(hard=): nothing is of %s; there is %s", fig_word(m, g->hard.p[i]), has);
+        *at = g->span; *why = *has ? rig_words(m, "rig(hard=): nothing is of %s; there is %s", fig_word(m, g->hard.p[i]), has) : rig_words(m, "rig(hard=): nothing is of %s, as nothing is on this figure yet: f.add(solid, \"%s\") comes first", fig_word(m, g->hard.p[i]), fig_word(m, g->hard.p[i]));
         return false;
     }
     for (size_t i = 0; i < r->parts.n; i++) {

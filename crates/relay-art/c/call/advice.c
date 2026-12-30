@@ -323,7 +323,7 @@ static bool option(Star *s, CallWrong *o) {
         name = ticked(from(m, p), 0);
         if ((p = seek(m, "; it takes "))) { list = from(m, p + 11); if ((p = seek(list, ";"))) list.n = (size_t)(p - list.p); keep = (size_t)(list.p + list.n - m.p); }
         else if ((p = seek(m, "; did you mean "))) keep = (size_t)(p - m.p);
-    } else if (begins(m, "Found `") && (p = seek(m, " extra named parameter(s) for call to "))) { name = ticked(m, 0); call = from(m, p + 38); }
+    }
     else return false;
     for (int own = 1; own >= 0; own--) for (size_t i = 0; i < COUNT(OTHERS); i++) {
         const Other *x = &OTHERS[i];

@@ -174,14 +174,14 @@ RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, co
 }
 static const Param AB[] = {{"a", P_ANY}, {"b", P_ANY}}, POINTS[] = {{"points", P_ANY}}, PERIOD[] = {{"period", P_ANY}}, BY[] = {{"by", P_ANY}}, LOHI[] = {{"lo", P_ANY | P_OPT}, {"hi", P_ANY | P_OPT}};
 static const Native ON_FIELD[] = {{"step", do_step, PARAMS(AB), NULL, NULL}, {"curve", do_curve, PARAMS(POINTS), NULL, NULL}, {"wave", do_wave, PARAMS(PERIOD), NULL, NULL}, {"pow", do_pow, PARAMS(BY), NULL, NULL}, {"invert", do_invert, NULL, 0, NULL, NULL}, {"clamp", do_clamp, PARAMS(LOHI), NULL, NULL}};
-const HostType call_FIELD = {.name = "field", .methods = ON_FIELD, .n = COUNT(ON_FIELD), .show = show_field, .op = op_field};
+const HostType call_FIELD = {.name = "field", .methods = ON_FIELD, .n = COUNT(ON_FIELD), .show = show_field, .op = op_field, .alone = true};
 
 
 // ---- paint
 static Text show_ramp(Star *s, Val v) { (void)s; (void)v; return T("tex.ramp"); }
 static Text show_layer(Star *s, Val v) { (void)s; (void)v; return T("tex.layer"); }
 static Text show_mat(Star *s, Val v) { (void)s; (void)v; return T("tex material"); }
-static const HostType RAMP = {.name = "ramp", .show = show_ramp}, LAYER = {.name = "layer", .show = show_layer};
+static const HostType RAMP = {.name = "ramp", .show = show_ramp, .alone = true}, LAYER = {.name = "layer", .show = show_layer, .alone = true};
 static const HostType MATERIAL;
 Val call_new_paint(Star *s, RPaint p) { return BAD ? WRONG_ : star_host(s, &RAMP, NEW(RPaint, p)); }
 const RPaint *call_paint_held(Val v) { return held(v, &RAMP); }
@@ -239,7 +239,7 @@ CALL(mat_add) {
 }
 static const Param MORE[] = {{"more", P_REST}};
 static const Native ON_MAT[] = {{"add", mat_add, PARAMS(MORE), NULL, NULL}, TAKES("where", call_where)};
-static const HostType MATERIAL = {.name = "material", .methods = ON_MAT, .n = COUNT(ON_MAT), .show = show_mat};
+static const HostType MATERIAL = {.name = "material", .methods = ON_MAT, .n = COUNT(ON_MAT), .show = show_mat, .alone = true};
 
 static double light(double x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }
 bool call_hex(Text t, D3 *out) {
@@ -409,8 +409,14 @@ CALL(tex_reach) {
 }
 _Static_assert(offsetof(RField, ao) == offsetof(RField, num) && offsetof(RField, edge) == offsetof(RField, num) && offsetof(RField, rim) == offsetof(RField, num) && offsetof(RField, crease) == offsetof(RField, num)
     && offsetof(RField, cavity) == offsetof(RField, num) && offsetof(RField, thin) == offsetof(RField, num) && offsetof(RField, proud) == offsetof(RField, num), "one number each");
-CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised()"), "raised() `wide`"), by = above(s, num(s, a[1], "raised()"), "raised() `by`"); return call_new_field(s, (RField){.is = FIELD_RAISED, .raised = {w, by}}); }
-CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk()"), "sunk() `wide`"), by = above(s, num(s, a[1], "sunk()"), "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
+/// How far something stands out of a skin or lies in it: over half a metre is no such thing any more.
+static double off_skin(Star *s, Val v, const char *call, const char *what) {
+    const double by = above(s, num(s, v, call), what);
+    if (!BAD && by > 0.5) star_fail(s, "%s is how far, in metres, and %g is more than anything stands out of a skin or lies in it, over 0.5: %g cm is %g, %g mm is %g", what, by, by, call_plain(by / 100.), by, call_plain(by / 1000.));
+    return by;
+}
+CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised()"), "raised() `wide`"), by = off_skin(s, a[1], "raised()", "raised() `by`"); return call_new_field(s, (RField){.is = FIELD_RAISED, .raised = {w, by}}); }
+CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk()"), "sunk() `wide`"), by = off_skin(s, a[1], "sunk()", "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
 CALL(tex_axis) {
     UNUSED_;
     Text t = said(a[0]); char c = t.n == 1 ? t.p[0] : 0;

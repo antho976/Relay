@@ -103,6 +103,19 @@ static CallWrong unread(Star *s, Text source, const char *call, const char *opti
     return (CallWrong){where, recipe_words(call_say(s, "%s() `%s` does nothing here: %s", call, option, SAY[i][2])), {true, recipe_words(SAY[i][3])}};
 }
 
+/// `s.bevel(.02)` alone on its line: nothing else tells that it did nothing.
+static void lost(Star *s, Text call, Val of) {
+    static const struct { const char *type, *is, *by; } ALL[] = {{"solid", "solid", "s"}, {"edit", "edit", "e"}, {"field", "field", "mask"}, {"material", "material", "mat"}, {"xf", "xf", "m"}};
+    const char *is = NULL, *by = NULL;
+    for (size_t i = 0; of.kind == V_HOST && i < COUNT(ALL); i++) if (!strcmp(of.host->type->name, ALL[i].type)) { is = ALL[i].is; by = ALL[i].by; }
+    const Text message = is ? recipe_words(call_say(s, "%.*s() gives a new %s and leaves the old one as it is, and nothing keeps it: this line does nothing", (int)call.n, call.p, is)) : recipe_words(call_say(s, "what %.*s() makes is kept by nothing: this line does nothing", (int)call.n, call.p));
+    const char *fix = is ? call_say(s, "keep what it gives: %s = %s.%.*s(..)", by, by, (int)call.n, call.p) : "give it a name, or put it on: a.add(it, \"Steel\")";
+    const RSpan at = here(s);
+    // Once, and not at each turn of a loop.
+    for (size_t i = 0; i < store(s)->recipe.warnings.n; i++) { const RWarning *w = &store(s)->recipe.warnings.p[i]; if (w->at.line == at.line && w->at.col == at.col && recipe_alike(w->message, message)) return; }
+    ADD(store(s)->recipe.warnings, (RWarning){at, message, recipe_words(fix)});
+}
+
 bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong) {
     static const CallHelp NONE;
     static _Atomic uint64_t runs;
@@ -120,6 +133,7 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
         if (in->recipe.look) in->recipe.look->span = (RSpan){.file = recipe_words("art.toml")};
     }
     star_keep(s, in);
+    star_told_lost(s, lost);
     give(s);
     Text source = {text, n}; const char *call, *option; uint32_t at;
     bool ok = star_run(s, text, n); const StarWrong w = *star_wrong(s);

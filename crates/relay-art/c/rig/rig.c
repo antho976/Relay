@@ -70,6 +70,18 @@ void rig_locals(Mem *m, const Joints *j, Pose g, Pose *out) {
 Pose rig_where(Mem *m, const Figure *f, Pose pose) { Pose g = {0}; rig_globals(m, &f->joints, pose, &g); return g; }
 Pose rig_stands(Mem *m, const Figure *f) { return rig_where(m, f, rig_rest(m, f)); }
 
+const char *rig_bones_said(Mem *m, const Figure *f) {
+    enum { MOST = 24 };
+    const char *has = "";
+    size_t n = 0;
+    for (size_t j = 0; j < f->joints.n && n <= MOST; j++) {
+        const char *name = f->joints.p[j].name;
+        if (strstr(name, "_tip") || strstr(name, "_half")) continue;
+        has = n < MOST ? rig_words(m, "%s%s%s", has, n ? ", " : "", name) : rig_words(m, "%s ..", has);
+        n++;
+    }
+    return n ? has : "none at all";
+}
 size_t rig_joint(const Figure *f, const char *name) {
     for (size_t j = 0; j < f->joints.n; j++) if (!strcmp(f->joints.p[j].name, name)) return j;
     for (size_t i = 0; i < f->also.n; i++) if (!strcmp(f->also.p[i].said, name)) for (size_t j = 0; j < f->joints.n; j++) if (!strcmp(f->joints.p[j].name, f->also.p[i].is)) return j;

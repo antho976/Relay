@@ -31,11 +31,13 @@ static uint32_t sides(Bound *b, uint32_t least_) { if (!has(b, "seg")) return 0;
 
 /// Points in space, or flat on the ground.
 D3s call_line(Star *s, Val v, const char *what) {
-    D3s p = {0}; const Val *q, *in; size_t n = 0, k; bool good = true;
+    D3s p = {0}; const Val *q, *in; size_t n = 0, k, each = 0; bool good = true;
     if (!star_a_list(s, v, what, &q, &n)) return p;
     for (size_t i = 0; i < n && !BAD; i++) {
         if (!star_a_list(s, q[i], what, &in, &k)) return p;
         D3 at = {0};
+        if (i && k != each) { if (k == 2 || k == 3) star_fail(s, "%s has %i numbers in point %i and %i in the others: all (x, y, z), or all (x, y) flat on the ground", what, (int64_t)k, (int64_t)i, (int64_t)each); else vec3(s, q[i], what); return p; }
+        each = k;
         if (k == 2) { D2 f = vec2(s, q[i], what); at = d3(f.c[0], f.c[1], 0.); } else at = vec3(s, q[i], what);
         good = good && isfinite(at.c[0]) && isfinite(at.c[1]) && isfinite(at.c[2]);
         ADD(p, at);

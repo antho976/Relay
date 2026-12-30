@@ -26,7 +26,7 @@ static size_t one_of(Bound *b, const char *name, const char *usual, const char *
 #define ONE_OF(b, name, usual, list) list[one_of(b, name, usual, list, COUNT(list))]
 static double ranged(Bound *b, const char *name, double usual, double lo, double hi) {
     double v = real(b, name, usual);
-    if (!among(v, lo, hi)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, name), lo, hi, v);
+    if (!among(v, lo, hi)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, name), call_plain(lo), call_plain(hi), v);
     return v;
 }
 

@@ -555,7 +555,10 @@ CALL(do_mesh) {
     if (!t.n) STOP("solid.mesh() `tris` has no triangle: each is three numbers of `points`, from 0");
     for (size_t i = 0; i < t.n; i++) {
         const double *c = t.p[i].c;
-        for (int k = 0; k < 3; k++) if (!(c[k] >= 0. && c[k] < n && c[k] == trunc(c[k]))) STOP("solid.mesh() has a triangle %t of %g points", show(s, recipe_way_D3(), &t.p[i]), n);
+        for (int k = 0; k < 3; k++) if (!(c[k] >= 0. && c[k] < n && c[k] == trunc(c[k]))) {
+            const bool from_1 = c[k] == n;
+            STOP("solid.mesh() `tris` %i has the point %g, and the %g `points` count from 0 to %g%s", (int64_t)i, c[k], n, n - 1., from_1 ? ": yours count from 1, so take 1 from each" : "");
+        }
         ADD(o.tris, (Tri){{(uint32_t)c[0], (uint32_t)c[1], (uint32_t)c[2]}});
     }
     return call_solid(s, (RShape){.is = SHAPE_MESH, .mesh = o});
@@ -566,6 +569,8 @@ bool call_reads(Star *s, Text path) {
     if (BAD) return false;
     static const char *const MORE[] = {".npz", ".obj", ".ply", ".stl"};
     for (size_t i = 0; i < sizeof MORE / sizeof *MORE; i++) glb |= path.n >= 4 && !strncasecmp(path.p + path.n - 4, MORE[i], 4);
+    if (!glb && path.n >= 4 && !strncasecmp(path.p + path.n - 4, ".npy", 4)) { star_fail(s, "%q is one array, and a mesh is two: np.savez(\"in/mesh.npz\", v=points, f=triangles) writes both in one file", path); return false; }
+    for (size_t i = 0; !glb && i < path.n; i++) if (path.p[i] == '.') break; else if (i + 1 == path.n) { star_fail(s, "%q is a folder, or a file without its ending: say the file in it, such as \"%t/mesh.glb\"", path, path); return false; }
     if (!glb) { star_fail(s, "%q is not a .glb, .gltf, .fbx, .obj, .ply, .stl or numpy's .npz", path); return false; }
     for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;
     ADD(*f, (RTextSpan){path, here(s)});
@@ -625,7 +630,7 @@ const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"joi
     TAKES("array", call_on_array), TAKES("around", call_on_around), TAKES("along", call_on_along), TAKES("scatter", call_on_scatter), TAKES("rivets", call_on_rivets), TAKES("lattice", call_on_lattice), TAKES("follow", call_on_follow), TAKES("wrap", call_on_wrap), TAKES("inset", call_on_inset), TAKES("extrude", call_on_extrude), TAKES("grooves", call_on_grooves), TAKES("greeble", call_on_greeble), TAKES("offset", call_on_offset), TAKES("remesh", call_on_remesh), TAKES("mend", call_on_mend), TAKES("fit", call_on_fit), TAKES("trim", call_on_trim),
     {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}, TAKES("place", call_on_place), TAKES("over", call_on_over), TAKES("on", call_on_on), {"edit", call_on_edit, NULL, 0, NULL, NULL}};
 const size_t call_N_ON_SOLID = COUNT(call_ON_SOLID);
-const HostType call_SOLID = {.name = "solid", .methods = call_ON_SOLID, .n = COUNT(call_ON_SOLID), .attr = call_missing_on_solid, .show = show_solid};
+const HostType call_SOLID = {.name = "solid", .methods = call_ON_SOLID, .n = COUNT(call_ON_SOLID), .attr = call_missing_on_solid, .show = show_solid, .alone = true};
 /// openwork(): a number for a round one, (wide, high), or an outline.
 static D2s outline(Star *s, Val v, const char *what) {
     D2s o = {0}; double z[2];
