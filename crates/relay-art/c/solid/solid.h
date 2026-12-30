@@ -10,6 +10,7 @@
 // "part" (face, U32) and "rand" (face, F32).
 #pragma once
 #include "solid/close.h"
+#include "solid/rim.h"
 #include "mesh/mesh.h"
 
 typedef const char *Why;                    // NULL: nothing is wrong
@@ -119,7 +120,7 @@ typedef struct { const char **p; size_t n, cap; } Paths;
 void shape_files(Mem *mem, const Shape *s, void (*more)(void *of, const Shape *s, Paths *out), void *of, Paths *out);
 
 /// How a part of an asset lies in it and is unwrapped.
-typedef struct { Xf xf; uint32_t grain; bool box_uv; double uvscale, wear_all; bool offset; } Placing;
+typedef struct { Xf xf; uint32_t grain; bool box_uv; double uvscale, wear_all; bool offset; double sharp; } Placing;       // `sharp`: its own, in degrees; 0 for the asset's
 /// A part's mesh with what a part has, in its place. `slot`: its material's; `inner`: that of what a cut made.
 void solid_placed(Mem *mem, Mesh *m, const Placing *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner);
 double solid_random(const char *asset, uint32_t index, uint32_t which);
