@@ -96,6 +96,7 @@ kill
 ldexp
 ldexpf
 ldexpl
+link
 listen
 log
 log10
@@ -186,6 +187,7 @@ recvmsg
 rename
 rint
 rintl
+rmdir
 round
 roundf
 send

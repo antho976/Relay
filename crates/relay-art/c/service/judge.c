@@ -1,5 +1,5 @@
 // `match`, `review`, `brief`, `snap`, what `query` measures of parts, and the brief's hold on an export: src/review (mod.rs, verdict.rs, brief.rs,
-// snap.rs, matching.rs). They are answered by c/review; here is where the bodies it looks at come from.
+// matching.rs), and c/since. They are answered there; here is where the bodies it looks at come from.
 #include "service/body.h"
 #include "service/join.h"
 #include "service/faults.h"
@@ -7,9 +7,9 @@
 #include "review/bones.h"
 #include "review/match.h"
 #include "photo/photo.h"
-#include "review/snap.h"
 #include "review/verdict.h"
 #include "sight/sight.h"
+#include "since/since.h"
 #include "other/blake3/blake3.h"
 
 /// `rel`, `made`: the recipe that was run last, so that of one recipe each figure is made once a call and what was made of it before still lies there.
@@ -49,6 +49,7 @@ static bool file_of(Duty *a, const char *rel, struct Figure **is, const char **k
     *key = hex(a->m, sum);
     *out = review_figure(a->m, f, NULL, (Text){"", 0});
     review_figure_looks(a->m, out, NULL, &a->tool->tiles, a->tool->threads);
+    duty_noted(a, rel, NULL);
     return true;
 }
 /// One thing to look at: an asset or a figure of a recipe by its name, the only one when none is said, or what a file holds.
@@ -98,22 +99,58 @@ static bool thing(const void *of, Mem *m, const char *rel, const char *name, Bri
     *out = (BriefBody){b, key};
     return true;
 }
-static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPrints *out, Doc **bad) {
-    Bodies *k = (Bodies *)(uintptr_t)of;
-    Made made = {0};
+// ---- what a version of a recipe makes, for c/since
+/// `root`: where it was made.
+typedef struct { const char *root; const Made *made; const BuiltOne *one; const BodyOf *body; } Version;
+static bool versions(void *of, Mem *m, const SinceAt *at, SinceThings *out, BodyNames *files, Doc **bad) {
+    Bodies *k = of;
+    Duty *a = k->a;
+    const char *root = a->root;
+    Made *made = NEW(m, Made, {0});
     DutyBodies bodies;
-    BodyOf b;
-    bytes_put(m, &made.text, recipe.p, recipe.n);
-    if (!duty_run(k->a, rel, &made) || !duty_make(k->a, rel, NULL, &made) || !duty_bodies(k->a, rel, &made, NULL, false, &bodies)) return said_no(k, bad);
-    for (size_t i = 0; i < made.ones.n; i++) {
-        if (!body_of(k->a, &made, &made.ones.p[i], &b)) return said_no(k, bad);
-        PUSH(m, *out, snap_print(m, &b, duty_key(k->a, made.ones.p[i].built), k->a->tool->threads));
+    PUSH(m, *files, at->rel);
+    // A version is a worktree of its own: all it reads it reads there.
+    a->root = at->root;
+    a->past = true;
+    if (duty_figure_file(at->rel)) {
+        BodyOf *b = NEW(m, BodyOf, {0});
+        struct Figure *f;
+        const char *key;
+        const bool ok = file_of(a, at->rel, &f, &key, b);
+        a->root = root;
+        a->past = false;
+        if (!ok) return said_no(k, bad);
+        // Its name may be its file's, which every version has.
+        PUSH(m, *out, ((SinceThing){.name = b->name && *b->name ? b->name : at->rel, .key = key, .of = NEW(m, Version, {at->root, NULL, NULL, b})}));
+        return true;
     }
-    for (size_t i = 0; i < bodies.n; i++) {
-        figure_of(k->a, &made, &bodies.p[i], &b);
-        PUSH(m, *out, snap_print(m, &b, hex(m, bodies.p[i].all.key), k->a->tool->threads));
+    bool ok;
+    if (at->has) { bytes_put(m, &made->text, at->text.p, at->text.n); ok = duty_run(a, at->rel, made); } else ok = duty_recipe(a, at->rel, made);
+    ok = ok && duty_make(a, at->rel, NULL, made) && duty_bodies(a, at->rel, made, NULL, false, &bodies);
+    for (size_t i = 0; ok && i < made->r.recipe->files.n; i++) PUSH(m, *files, jot_word_of(m, made->r.recipe->files.p[i].a));
+    for (size_t i = 0; ok && i < made->ones.n; i++) {
+        const BuiltOne *o = &made->ones.p[i];
+        PUSH(m, *out, ((SinceThing){.name = o->name, .key = duty_key(a, o->built), .recipe = duty_asset(made->r.recipe, o->name), .of = NEW(m, Version, {at->root, made, o, NULL})}));
     }
-    return true;
+    for (size_t i = 0; ok && i < bodies.n; i++) {
+        BodyOf *b = NEW(m, BodyOf, {0});
+        figure_of(a, made, &bodies.p[i], b);
+        PUSH(m, *out, ((SinceThing){.name = bodies.p[i].name, .key = hex(m, bodies.p[i].all.key), .of = NEW(m, Version, {at->root, made, NULL, b})}));
+    }
+    a->root = root;
+    a->past = false;
+    return ok || said_no(k, bad);
+}
+static bool version_body(void *of, Mem *m, const SinceThing *t, BodyOf *out, Doc **bad) {
+    Bodies *k = of;
+    const Version *v = t->of;
+    const char *root = k->a->root;
+    (void)m;
+    if (v->body) { *out = *v->body; return true; }
+    k->a->root = v->root;
+    const bool ok = body_of(k->a, v->made, v->one, out);
+    k->a->root = root;
+    return ok || said_no(k, bad);
 }
 /// What was found of a figure as its checks have it, its clips' too.
 static void known(Mem *m, const Tree *said, Faults *out) {
@@ -165,6 +202,7 @@ static bool draft_of(Duty *a, const char *rel, BodyOf *out, Drafted *all) {
     *out = review_asset(m, jot_word_of(m, is->name), mesh, mats.p, mats.n, is, made.r.text);
     for (size_t i = 0; i < mats.n; i++) { Material g = material_plain(); g.name = mats.p[i]; PUSH(m, out->looks, g); }
     all->of = is;
+    duty_noted(a, rel, &made.r);
     #undef made
     return true;
 }
@@ -210,12 +248,8 @@ Tree *duty_do_match(Duty *a) {
     return duty_answer(a, d ? d : match_call(a->m, s, a->root, req, &by, a->tool->threads));
 }
 Tree *duty_do_brief(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, brief_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(BriefMaker){&k, thing}, a->tool->threads)); }
-Tree *duty_do_snap(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, snap_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(SnapMaker){&k, prints})); }
-Tree *duty_since(Duty *a, const char *rel, const char *with) {
-    static const BodyNames NONE_;
-    Bodies k = {.a = a};
-    return duty_answer(a, snap_since(a->m, star_open(a->m, NULL), a->root, rel, with, &NONE_, &(SnapMaker){&k, prints}));
-}
+Tree *duty_do_snap(Duty *a) { Bodies k = {.a = a}; return duty_answer(a, since_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), &(SinceMaker){&k, versions, version_body}, a->tool->threads)); }
+Tree *duty_since(Duty *a, const char *rel, const char *with) { Bodies k = {.a = a}; return duty_answer(a, since_look(a->m, star_open(a->m, NULL), a->root, rel, with, &(SinceMaker){&k, versions, version_body}, a->tool->threads)); }
 
 Tree *duty_do_review(Duty *a) {
     Mem *m = a->m;

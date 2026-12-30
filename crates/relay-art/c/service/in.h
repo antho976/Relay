@@ -4,7 +4,7 @@
 #include "told/told.h"
 
 /// One call: what it is asked, and what it is answered with where something is wrong.
-typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; } Duty;
+typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; bool past; } Duty;       // past: a version of before is made again, none to keep
 void duty_over(Duty *a);                      // body.c: lets go of the figures and the level it made
 
 /// A finished asset, or a tile's pictures, kept as bytes (built/said.c) from one call to the next.
@@ -73,6 +73,7 @@ bool duty_run(Duty *a, const char *rel, Made *out);                        // th
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);
 bool duty_make(Duty *a, const char *rel, const Words *only, Made *out);    // of a recipe that was run
 bool duty_texels(Duty *a, const char *rel, const char *name, SheetTexels *to);    // the surface under each pixel of its pictures; false with `wrong`
+void duty_noted(Duty *a, const char *rel, const BuiltRecipe *r);              // a version was made that holds: c/since keeps it. `r` NULL: of a model's file
 bool duty_goes_on(void *of);                                              // whether anybody waits for a Duty's answer
 bool duty_file(Duty *a, const Built *b, Bytes *out);                       // show.c: its .glb with its pictures in it
 const char *duty_key(Duty *a, const Built *b);                            // what it is, 64 letters of 0 to f
