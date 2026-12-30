@@ -23,10 +23,12 @@ one() { local t=$1
   mkdir -p "$to/$t" "$to/seeds/$t" "$to/found" "../tests/fuzz/$t"
   python3 fuzz/seeds.py "$t" "$to/seeds/$t" || return 1
   dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
-  case $t in png|picture|exr|ktx|glb|abroad|small|npz|own|model|retopo|probe|figure|guest|left|bones|brought) len=20000;; font) len=70000;; make) len=600;; recipe) len=2000;; shelf) len=133;; beside) len=400;; *) len=4000;; esac
-  slow=25; case $t in make|recipe) slow=300;; service|left|shelf|brought|lines|beside) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC
+  case $t in png|picture|exr|ktx|glb|abroad|small|npz|own|model|retopo|probe|figure|guest|left|bones|brought) len=20000;; font) len=70000;; make) len=600;; recipe) len=2000;; shelf) len=133;; *) len=4000;; esac
+  slow=25; case $t in make|recipe) slow=300;; service|left|shelf|brought|lines) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
+  # A few hundred bytes are a whole model and its picture, and a camera is looked for in each.
+  [ "$t" = beside ] && { len=400; slow=120; }
   left=$long; runs=0; begun=$SECONDS; while :; do
   ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -max_total_time="$left" -timeout=$slow -rss_limit_mb=$room -malloc_limit_mb=3000 -max_len=$len \
     -print_final_stats=1 -artifact_prefix="$to/found/$t$as-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$log" 2>&1
