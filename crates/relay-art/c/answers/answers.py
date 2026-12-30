@@ -51,6 +51,7 @@ def ask(program,name):
         said.append({"ask":a,"end":r.returncode,"out":o if len(o)<3000 else [len(o),sha(o.encode()),o[:600]],"err":e[:3000]})
     files={}
     for d,_,fs in os.walk(w):
+        if "/.relay-art/snap" in d: continue        # the versions a recipe had (c/since): the C's alone
         for x in fs:
             if "state.json" in x: continue
             q=os.path.join(d,x); b=open(q,"rb").read()

@@ -302,10 +302,10 @@ static int odd(int n) {
         const char *a = SPOT(ASKS, (size_t)i % (sizeof ASKS / sizeof *ASKS));
         Bytes b = {0};
         bytes_put(&m, &b, a, strlen(a));
-        spoil(&m, &s, &b, i / 9 % 3);
+        spoil(&m, &s, &b, i / 9 % 4 ? 0 : 1 + i % 2);
         for (int f = 0; f < 2; f++) if (next(&s) % 2) {
             const char *t = "";
-            for (uint32_t q = next(&s) % 4; q; q--) {
+            for (uint32_t q = next(&s) % 9 ? 1 + next(&s) % 3 : 0; q; q--) {
                 t = ask_say(&m, "%sasset %c\n", t, 'A' + next(&s) % 4);
                 for (uint32_t k = next(&s) % 5; k; k--) {
                     const char *v[7];
@@ -320,7 +320,7 @@ static int odd(int n) {
         // What is kept may be anything too; once it is spoilt nothing would be answered any more, so it goes now and then.
         const char *kept = ".relay-art/snap/a/snaps.json", *why;
         Bytes was;
-        if (i % 16 == 15) unlink(ask_say(&m, "%s/%s", top, kept));
+        if (i % 5 == 1) unlink(ask_say(&m, "%s/%s", top, kept));
         if (i % 5 == 4 && folder_read(&m, top, kept, &was, &why) && was.n) {
             if (i % 2) spoil(&m, &s, &was, 2); else for (int t = 0; t < 3; t++) { const size_t q = next(&s) % was.n; const uint32_t is = next(&s); was.p[q] = (uint8_t)is; }
             if (!folder_write(&m, top, kept, was.p, was.n, &why)) SAY("%s\n", why);
