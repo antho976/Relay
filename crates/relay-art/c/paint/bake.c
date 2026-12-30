@@ -1,6 +1,7 @@
 // src/tex/bake.rs in C: which face each pixel is on, which way a detailed model faces there, and what rays find round it.
 #include "paint/bake.h"
 #include "paint/curve.h"
+#include "paint/rim.h"
 #include <float.h>
 #include "base/sort.h"
 
@@ -328,10 +329,28 @@ static bool tree_met(const Tree *t, V3 from, V3 way, float at, Hit *out) {
     return t->folds ? tree_closest(t, from, way, at, out) : wide_ray(&t->wide, from, way, at * 2.f, out);
 }
 
-typedef struct { const Bvh *tree; const Mesh *m; size_t every; float most; Floats far; } Reaching;
+typedef struct { const Bvh *tree, *ends; const Mesh *m, *low; size_t every; float most; Floats far; } Reaching;
+/// Where the light mesh ends, as triangles that are lines: nothing if it is closed.
+static Tri3s ends_of(Mem *m, const Mesh *low, unsigned threads) {
+    Tri3s ends = {0};
+    const Ids mate = rim_mates(m, low, threads);
+    for (size_t c = 0; c < mate.n; c++) if (mate.p[c] == NONE) {
+        const V3 a = low->at.p[low->corners.p[c]], b = low->at.p[low->corners.p[c % 3 < 2 ? c + 1 : c - 2]];
+        PUSH(m, ends, ((Tri3){{a, b, b}}));
+    }
+    return ends;
+}
 static void reach_some(void *of, size_t from, size_t to) {
     Reaching *w = of;
-    for (size_t i = from; i < to; i++) { Near n; w->far.p[i] = bvh_nearest(w->tree, w->m->at.p[i * w->every], w->most, &n) ? n.d : 0.f; }
+    for (size_t i = from; i < to; i++) {
+        const V3 p = w->m->at.p[i * w->every];
+        Near n, end;
+        w->far.p[i] = 0.f;
+        if (!bvh_nearest(w->tree, p, w->most, &n)) continue;
+        // Beside where the light mesh ends, and not over it: no ray of it goes there, however far that is.
+        if (w->ends && n.d > 0.f && fabsf(dot(sub(p, n.at), unit(face_way(w->low, n.tri)))) < .7f * n.d && bvh_nearest(w->ends, p, n.d * 1.0001f, &end)) continue;
+        w->far.p[i] = n.d;
+    }
 }
 High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, float cage, unsigned threads) {
     of_triangles(m);
@@ -352,7 +371,10 @@ High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, fl
         float most_ = len(sub(box.hi, box.lo)) * 0.1f, far = 0.f;
         Bvh tree = bvh_new(&own, mesh_tri3s(&own, low->at, low->corners), threads);
         size_t every = m->at.n / 6000 > 1 ? m->at.n / 6000 : 1;
-        Reaching w = {.tree = &tree, .m = m, .every = every, .most = most_};
+        const Tri3s ends = ends_of(&own, low, threads);
+        Bvh rims;
+        if (ends.n) rims = bvh_new(&own, ends, threads);
+        Reaching w = {.tree = &tree, .ends = ends.n ? &rims : NULL, .m = m, .low = low, .every = every, .most = most_};
         SIZED(&own, w.far, (m->at.n + every - 1) / every);
         share(w.far.n, 128, threads, reach_some, &w);
         for (size_t i = 0; i < w.far.n; i++) far = mostf(far, w.far.p[i]);

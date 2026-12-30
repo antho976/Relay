@@ -88,6 +88,12 @@ told("own numbers are where the pixels are", off(a["own"][on], a["p"][on][:, :2]
 a1 = low.bake(size=512, want="p", by={"one": low.v[:, 2]})
 told("also without a finer one, and one number alone", off(a1["one"][on], a1["p"][on][:, 2]) < 1e-5)
 b = low.bake(ball(300), 512, want="normal p")
+# A light mesh with its lower part cut away: what hangs below its end is not what it is to reach.
+half_ = ball(60).copy()
+over_ = half_.v[half_.f][:, :, 2].min(1) > 0
+half_ = ra.Mesh(half_.v, half_.f[over_]).unwrap(512)
+half_.bake(ball(300), 512, want="normal")
+told("a cut edge does not set how far it looks", half_.told["cage"] < .1 * np.ptp(half_.v[:, 0]) and not half_.told.get("wrong"), str(half_.told))
 way = lambda x: (lambda y: y / np.linalg.norm(y, axis=-1, keepdims=True))(x / 127.5 - 1)
 angle = np.degrees(np.arccos((way(low.dented(small(b["p"]), normal=b["normal"])) * way(a["normal"])).sum(-1).clip(-1, 1)))[on]
 told("heights give the relief that triangles do", np.median(angle) < 1 and np.percentile(angle, 95) < 3, f"{np.median(angle):.2f} and {np.percentile(angle, 95):.2f} degrees")

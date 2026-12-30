@@ -399,7 +399,7 @@ class Mesh:
             raise Wrong(f"c is {self.c.shape}, and colours are ({len(v)}, 3), one a point")
         self.mat = np.asarray(self.mat)
         if self.mat.shape != (len(f),):
-            raise Wrong(f"mat is {self.mat.shape}, and it is ({len(f)},), a number of mats for each triangle, or one name for all")
+            raise Wrong(f"mat is {self.mat.shape}, and it is ({len(f)},), a number of mats for each triangle, or one name for all", "with fewer triangles all that is by triangle goes along: m.copy(f=m.f[on], mat=m.mat[on]), and uv, n where it has them")
         if self.mat.min() < 0 or self.mat.max() >= len(self.mats):
             i, = _first((self.mat < 0) | (self.mat >= len(self.mats)))
             raise Wrong(f"mat[{i}] is {self.mat[i]}, and there are {len(self.mats)} names in mats")
@@ -942,17 +942,27 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
         size //= 4
         b = (b[:, None] + size * np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)).reshape(-1, 3)
         b = b[(b < n).all(1)]
-    c = (b[:, None] + np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)).reshape(-1, 3)
-    c = c[(c < n).all(1)]
     step = np.int64([1, n[0] + 2, (n[0] + 2) * (n[1] + 2)])
-    keys, corner = np.unique((c @ step)[:, None] + np.int64([(k & 1) * step[0] + (k >> 1 & 1) * step[1] + (k >> 2) * step[2] for k in range(8)]), return_inverse=True)
-    corner = corner.reshape(-1, 8)
-    x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
-    kind = ((x[corner] < 0) << np.arange(8)).sum(1)
-    on = (kind > 0) & (kind < 255)
-    if not on.any():
-        raise Wrong("surface: f is " + ("below 0" if len(x) and (x < 0).all() else "above 0") + " all over: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres; a larger loose")
-    c, corner, kind = c[on], corner[on], kind[on]
+    eight = np.int64([(k & 1) * step[0] + (k >> 1 & 1) * step[1] + (k >> 2) * step[2] for k in range(8)])
+    four = np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    # Some blocks at a time, and of them only the cells the skin goes through are kept: a fine skin would not fit otherwise.
+    held, low, high = [], False, False
+    for i in range(0, len(b), 1 << 14):
+        c = (b[i:i + (1 << 14), None] + four).reshape(-1, 3)
+        c = c[(c < n).all(1)]
+        keys, corner = np.unique((c @ step)[:, None] + eight, return_inverse=True)
+        corner = corner.reshape(-1, 8)
+        x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
+        low, high = low or (x < 0).any(), high or (x >= 0).any()
+        kind = ((x[corner] < 0) << np.arange(8)).sum(1)
+        on = (kind > 0) & (kind < 255)
+        held.append((c[on], keys[corner[on]], x[corner[on]], kind[on]))
+    if not sum(len(h[0]) for h in held):
+        raise Wrong("surface: f is " + ("below 0" if low and not high else "above 0") + " all over: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres; a larger loose")
+    c, keys, y, kind = (np.concatenate(h) for h in zip(*held))
+    _, first, corner = np.unique(keys, return_index=True, return_inverse=True)
+    corner, x = corner.reshape(-1, 8), y.reshape(-1)[first]
+    del held, keys, y, first
     many, of = _patches()
     first = np.cumsum(many[kind]) - many[kind]
     v, w = np.zeros((int(many[kind].sum()), 3)), np.zeros(int(many[kind].sum()))
