@@ -3,6 +3,7 @@
 #include "review/bones.h"
 #include "review/measure.h"
 #include "ask/look.h"
+#include "paint/shelf.h"
 #include "render/opts.h"
 #include "view/folder.h"
 #include <unistd.h>
@@ -60,6 +61,30 @@ SnapPrint snap_print(Mem *m, const BodyOf *b, const char *key, unsigned threads)
     stuff_doc_set(m, d, "clips", clips);
     SeeCam cam = see_eye(m, b->mesh, 35.f, 14.f, SIZE, 0.9f);
     return (SnapPrint){b->name, d, see_photo(m, b, b->mesh, &cam, SIZE, 2, SEE_LIGHT, threads)};
+}
+void snap_print_out(Mem *m, Bytes *b, const SnapPrint *p) {
+    JsonOut o = json_out(m, false);
+    stuff_doc_put(&o, p->said);
+    SHELF_LIST(m, b, o.to);
+    SHELF_LIST(m, b, p->thumb.px);
+}
+bool snap_print_in(Mem *m, const Bytes *b, const char *name, const char *key, SnapPrint *out) {
+    ShelfRead r = {b->p, b->n};
+    Bytes said = {0};
+    Rgbas px = {0};
+    Json j;
+    JsonWrong w;
+    if (!SHELF_NEXT(m, &r, said) || !SHELF_NEXT(m, &r, px) || r.n || px.n != THUMB * THUMB || !json_read(m, said.p, said.n, &j, &w)) return false;
+    if (!json_is(json_get(&j, "key"), key) || !json_is(json_get(&j, "name"), name)) return false;
+    // A part and a clip are lists of so much, and what is made of them reads as much.
+    static const struct { const char *of; size_t n; } LISTS[] = {{"parts", 5}, {"clips", 3}};
+    for (size_t k = 0; k < sizeof LISTS / sizeof *LISTS; k++) {
+        const Json *l = json_get(&j, LISTS[k].of);
+        if (l->kind != JSON_LIST) return false;
+        for (size_t i = 0; i < l->n; i++) if (l->list[i].kind != JSON_LIST || l->list[i].n != LISTS[k].n) return false;
+    }
+    *out = (SnapPrint){name, stuff_doc(m, &j), {THUMB, THUMB, px}};
+    return true;
 }
 
 /// How much of what is seen in either picture is another in the two, from 0 to 1.

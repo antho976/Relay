@@ -1387,6 +1387,17 @@ static void again(void) {
     put(path, was[0].p, was[0].n / 2);
     adopting(v, &m, root, "\"op\":\"show\",\"path\":\"crate.star\"", NULL);
     if (!file_load(&m, path, 1 << 24, &was[1], &w) || was[0].n != was[1].n || memcmp(was[0].p, was[1].p, was[0].n)) SAY("what is shown stays cut short\n");
+    // A snapshot takes what it has of a thing from the shelf, and sees all the same what became of the one that was changed.
+    for (int i = 0; i < 3; i++) {
+        const char *text = jot_fmt(&m, "for n in range(2):\n    a = Asset(\"SM_P%%d\" %% n)\n    a.add(solid.box((.4, .3, %s * n + .2)).bevel(.02), \"Oak\")\n    a.texture({\"Oak\": tex.like(\"oak\")}, size=512)\n    a.done()\n", i < 2 ? ".1" : ".3");
+        put(fmt3(&m, root, "two.star"), text, strlen(text));
+        const Tree *a = adopting(v, &m, root, "\"op\":\"snap\",\"path\":\"two.star\"", NULL);
+        const size_t lie = walk(fmt3(&m, shelf, "print"), false);
+        if (lie != (i < 2 ? 2 : 3)) SAY("%zu prints of two things lie there after snapshot %d\n", lie, i);
+        uint64_t same = 0;
+        jot_u64(jot_get(a, "same"), &same);
+        if (i && (jot_get(a, "changed")->n != (i == 2) || same != (i == 2 ? 1 : 2))) SAY("snapshot %d: %.*s\n", i, TREE_T(jot_text(&m, a, false)));
+    }
     service_close(v);
     walk(dir, true);
     mem_close(&m);

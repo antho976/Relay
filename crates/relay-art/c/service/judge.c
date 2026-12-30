@@ -6,6 +6,7 @@
 #include "model/model.h"
 #include "review/bones.h"
 #include "review/match.h"
+#include "paint/shelf.h"
 #include "photo/photo.h"
 #include "review/snap.h"
 #include "review/verdict.h"
@@ -98,6 +99,24 @@ static bool thing(const void *of, Mem *m, const char *rel, const char *name, Bri
     *out = (BriefBody){b, key};
     return true;
 }
+/// Whether a thing's print lies on the shelf: all of it hangs on its key. One of a room of sixty things was a minute's work each time, for a second look at
+/// one changed line too.
+static bool printed(Duty *a, const char *name, const char *key, ShelfKey *at, SnapPrints *out) {
+    Bytes b = {0};
+    SnapPrint p;
+    *at = shelf_key(key, strlen(key));
+    *at = shelf_key_with(at, name, strlen(name));
+    if (!a->tool->shelf.dir || !shelf_get(a->m, &a->tool->shelf, "print", at, &b) || !snap_print_in(a->m, &b, name, key, &p)) return false;
+    PUSH(a->m, *out, p);
+    return true;
+}
+static void print(Duty *a, const BodyOf *b, const char *key, const ShelfKey *at, double begun, SnapPrints *out) {
+    const SnapPrint p = snap_print(a->m, b, key, a->tool->threads);
+    Bytes to = {0};
+    // Each by itself takes less than what is worth keeping, all of them do not.
+    if (a->tool->shelf.dir && (service_clock() - begun) * 1e3 >= a->tool->shelf.worth / 10.) { snap_print_out(a->m, &to, &p); shelf_put(&a->tool->shelf, "print", at, &to); }
+    PUSH(a->m, *out, p);
+}
 static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPrints *out, Doc **bad) {
     Bodies *k = (Bodies *)(uintptr_t)of;
     Made made = {0};
@@ -106,12 +125,21 @@ static bool prints(const void *of, Mem *m, const char *rel, Text recipe, SnapPri
     bytes_put(m, &made.text, recipe.p, recipe.n);
     if (!duty_run(k->a, rel, &made) || !duty_make(k->a, rel, NULL, &made) || !duty_bodies(k->a, rel, &made, NULL, false, &bodies)) return said_no(k, bad);
     for (size_t i = 0; i < made.ones.n; i++) {
+        const Built *one = made.ones.p[i].built;
+        const char *key = duty_key(k->a, one);
+        const double begun = service_clock();
+        ShelfKey at;
+        if (printed(k->a, one->name, key, &at, out)) continue;
         if (!body_of(k->a, &made, &made.ones.p[i], &b)) return said_no(k, bad);
-        PUSH(m, *out, snap_print(m, &b, duty_key(k->a, made.ones.p[i].built), k->a->tool->threads));
+        print(k->a, &b, key, &at, begun, out);
     }
     for (size_t i = 0; i < bodies.n; i++) {
+        const char *key = hex(m, bodies.p[i].all.key);
+        const double begun = service_clock();
+        ShelfKey at;
+        if (printed(k->a, bodies.p[i].name, key, &at, out)) continue;
         figure_of(k->a, &made, &bodies.p[i], &b);
-        PUSH(m, *out, snap_print(m, &b, hex(m, bodies.p[i].all.key), k->a->tool->threads));
+        print(k->a, &b, key, &at, begun, out);
     }
     return true;
 }

@@ -12,6 +12,9 @@ typedef struct { const char *name; Doc *said; SeePhoto thumb; } SnapPrint;
 LIST(SnapPrint, SnapPrints);
 /// `key`: of its build, 64 letters of 0 to f.
 SnapPrint snap_print(Mem *m, const BodyOf *b, const char *key, unsigned threads);
+/// A print as it lies on the shelf, and back: false where it is none, or of another key.
+void snap_print_out(Mem *m, Bytes *b, const SnapPrint *p);
+bool snap_print_in(Mem *m, const Bytes *b, const char *name, const char *key, SnapPrint *out);
 /// Prints of all that a recipe's text makes, or false and the answer that says no.
 typedef struct { const void *of; bool (*prints)(const void *of, Mem *m, const char *rel, Text recipe, SnapPrints *out, Doc **bad); } SnapMaker;
 /// Two states of a recipe beside each other: what changed, and a sheet of it. `meant`: the names of what was to change.
