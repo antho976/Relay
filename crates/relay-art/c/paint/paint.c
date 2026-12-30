@@ -1007,20 +1007,29 @@ static void lay(Mem *own, Mem *m, Found *found, const Stuffs *st, Words *notes, 
     }
 }
 static const char *KIND_NAMES[P_KINDS] = {"smooth", "fbm", "ridge", "cells", "cracks", "spots", "fibres", "wood", "scratches", "strokes", "weave", "warp", "knit", "bricks", "brick", "heads",
-    "leaves", "leaf", "grit", "crystals", "facets", "rings", "knots", "end", "joint", "board", "veins"};
+    "leaves", "leaf", "grit", "crystals", "facets", "rings", "knots", "end", "joint", "board", "veins", "plates", "fractures", "pits"};
 static void too_fine(Mem *own, Mem *m, const Painting *p, Words *notes) {
     float px = p->px;
     size_t side = p->ask->side;
     Words fine = {0};
+    // A coat's own clouds are a part of its size, and are not told by themselves.
+    double plates = 0., flakes = 0.;
+    for (size_t k = 0; k < p->named.n; k++) if (p->named.p[k]->is == F_NOISE && p->named.p[k]->noise.kind == P_PLATES) plates = most(plates, p->named.p[k]->noise.size);
     // Stamps first: they are few, and each was put there. One smaller than two pixels is a grey spot, or nothing at all.
     for (size_t k = 0; k < 2 * p->named.n; k++) {
         const Field *f = p->named.p[k % p->named.n];
         const bool stamp = k < p->named.n;
         double finest = stamp ? f->is == F_STAMP ? least(f->stamp->size.c[0], f->stamp->size.c[1]) : 1e9 : f->is == F_NOISE && f->noise.kind != P_SCRATCHES ? pattern_finest(&f->noise) : 1e9;
         if (!(finest < 2. * (double)px)) continue;
+        if (!stamp && f->noise.kind != P_PLATES && f->noise.size < plates) continue;
+        if (!stamp && f->noise.kind == P_PLATES) {
+            flakes = most(flakes, finest);
+            continue;
+        }
         paint_say(own, &fine, "%s %.1f mm", stamp ? "a stamp" : KIND_NAMES[f->noise.kind < P_KINDS ? f->noise.kind : 0], finest * 1e3);
         for (size_t i = 0; i + 1 < fine.n; i++) if (!strcmp(fine.p[i], fine.p[fine.n - 1])) { fine.n--; break; }
     }
+    if (flakes > 0.) paint_say(own, &fine, "a coat's flakes (plates) %.1f mm", flakes * 1e3);
     if (!fine.n) return;
     char more[32] = "dense={...}", rest[40] = "";
     if (side < 4096) snprintf(more, sizeof more, "size=%zu", side * 2);

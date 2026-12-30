@@ -2,6 +2,7 @@
 #include "paint/rim.h"
 #include <float.h>
 #include "base/sort.h"
+#define NONE UINT32_MAX
 
 /// A length of an edge: from where, how far, how sharp it is (`keen`), which way it stands out, and how far to its sides it is still on
 /// it: half a step of a round made of several, or each step would be an edge and a rod would be striped.
@@ -145,6 +146,163 @@ static void side_keys(void *of, size_t from, size_t to) {
     }
 }
 
+/// The corners by where the ends of their sides are, and for each the other one of its side. One point may be there several times, once for
+/// each seam. The last numbers first: each sorting keeps what is alike in the order it was in.
+static void sides_met(Mem *m, const Mesh *mesh, unsigned threads, Siding *w, Ids *mate) {
+    Keyeds spare = {0};
+    SIZED(m, *w->by, mesh->corners.n);
+    SIZED(m, w->face, mesh->corners.n);
+    for (uint32_t f = 0; f < faces_of(mesh); f++) for (uint32_t c = mesh->from.p[f]; c < mesh->from.p[f + 1]; c++) { AT(w->face, c) = f; w->by->p[c] = (Keyed){0, c}; }
+    for (w->which = 2; w->which >= 0; w->which--) { share(w->by->n, 4096, threads, side_keys, w); sort_keyed(m, w->by, &spare, threads); }
+    FILL(*mate, NONE);
+    int32_t key[6] = {0}, next[6] = {0};
+    for (size_t i = 0, j; i < w->by->n; i = j) {
+        if (!i) side_key(w, w->by->p[0].v, key);
+        for (j = i + 1; j < w->by->n; j++) { side_key(w, w->by->p[j].v, next); if (memcmp(key, next, sizeof key)) break; }
+        memcpy(key, next, sizeof key);
+        if (j - i != 2) continue;
+        const uint32_t c = w->by->p[i].v, d = w->by->p[i + 1].v;
+        mate->p[c] = d;
+        mate->p[d] = c;
+    }
+}
+Ids rim_mates(Mem *m, const Mesh *mesh, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Keyeds by = {0};
+    Siding w = {.m = mesh, .by = &by};
+    Ids mate = {0};
+    SIZED(m, mate, mesh->corners.n);
+    sides_met(&own, mesh, threads, &w, &mate);
+    mem_close(&own);
+    return mate;
+}
+
+/// A way straight on over the faces, across an edge: where it is, by which corner's side it came into its face, how far it has gone and how
+/// far round the faces have turned by there.
+typedef struct { uint32_t face, by; V3 p; float gone, next, turned, met; uint32_t over; } Stroll;
+typedef struct { const Mesh *m; const uint32_t *mate, *face; V3 axis; float bend, far; } Across;
+/// Where it leaves the face it is on: `next` that far from the edge, over the side of the corner `over`; NONE where it ends.
+static void stroll_on(const Across *w, Stroll *s, V3 n, V3 d) {
+    float best = FLT_MAX;
+    s->over = NONE;
+    for (uint32_t c = w->m->from.p[s->face]; c < w->m->from.p[s->face + 1]; c++) {
+        if (c == s->by) continue;
+        const V3 a = w->m->at.p[w->m->corners.p[c]], in = cross(n, sub(w->m->at.p[w->m->corners.p[after(w->m, s->face, c)]], a));
+        const float goes = dot(d, in);
+        if (goes >= 0.f) continue;
+        const float t = mostf(dot(sub(a, s->p), in) / goes, 0.f);
+        if (t < best) { best = t; s->over = c; }
+    }
+    if (s->over == NONE || w->mate[s->over] == NONE || s->gone + best > w->far) { s->over = NONE; return; }
+    s->next = s->gone + best;
+    s->p = add(s->p, mul(d, best));
+}
+/// Over the next side: false where the form ends there, bends the other way or stands across. `met`: how far off it last turned.
+static bool stroll_over(const Across *w, Stroll *s, V3 first, V3 way, float hand) {
+    if (s->over == NONE) return false;
+    const uint32_t by = w->mate[s->over], f = w->face[by];
+    const V3 o = unit(face_way(w->m, f)), on = mul(unit(cross(o, w->axis)), hand);
+    const float turned = atan2f(dot(o, way), dot(o, first)) * w->bend;
+    s->gone = s->next;
+    s->by = by;
+    s->face = f;
+    if (turned < s->turned - 0.05f || !(len(on) > 0.5f)) { s->over = NONE; return false; }
+    if (turned > s->turned + 0.01f) { s->turned = turned; s->met = s->gone; }
+    stroll_on(w, s, o, on);
+    return true;
+}
+/// How far on from there the form turns again by as much as counts: a strip's width, however many faces it is made of. `far` where it does not, or bends the other way first.
+static float strip_on(const Across *w, Stroll s, V3 first, V3 way, float hand, float much) {
+    const float had = s.turned, from = s.met;
+    for (int i = 0; i < 32; i++) {
+        if (!stroll_over(w, &s, first, way, hand)) return w->far;
+        if (s.turned - had >= much) return s.met - from;
+    }
+    return w->far;
+}
+/// How round the form is at an edge that turns by `turn`: a thinned round has strips and slivers of any width, so not by the face beside it but by
+/// how far one has to go, to both sides, until the form has turned enough to be seen, and the strip after that. `inside`: how far the round goes on
+/// to both.
+static float round_across(const Across *w, uint32_t c, const V3 n[2], V3 mid, float turn, float thin, float *inside) {
+    const float ENOUGH = 0.3f, hand[2] = {1.f, -1.f};
+    Stroll side[2];
+    V3 way[2];
+    for (int k = 0; k < 2; k++) {
+        const uint32_t by = k ? w->mate[c] : c;
+        // The first lies on the one hand of the edge, the second on the other.
+        way[k] = mul(unit(cross(n[k], w->axis)), hand[k]);
+        side[k] = (Stroll){.face = w->face[by], .by = by, .p = mid, .over = NONE};
+        stroll_on(w, &side[k], n[k], way[k]);
+    }
+    float all = turn;
+    for (int i = 0; i < 32 && all < ENOUGH; i++) {
+        const int k = side[1].over == NONE || (side[0].over != NONE && side[0].next <= side[1].next) ? 0 : 1;
+        if (side[k].over == NONE) break;
+        const Stroll was = side[k];
+        stroll_over(w, &side[k], n[k], way[k], hand[k]);
+        // One that turns far more than this is an edge by itself, and this one none beside it.
+        if (side[k].turned - was.turned > turn * 4.f) { side[k] = was; side[k].over = NONE; continue; }
+        all = turn + side[0].turned + side[1].turned;
+    }
+    *inside = leastf(side[0].met, side[1].met);
+    if (all < ENOUGH) return FLT_MAX;
+    // Between the two strips' widths: of a slant the slant's own counts most, of a round in unlike steps both.
+    float strip[2];
+    for (int k = 0; k < 2; k++) strip[k] = leastf(strip_on(w, side[k], n[k], way[k], hand[k], turn * 0.3f), w->far);
+    const float both = strip[0] < w->far || strip[1] < w->far ? mostf(sqrtf(strip[0] * strip[1]), thin) : thin;
+    return (side[0].met + side[1].met + both) / all * 0.85f;
+}
+
+/// A length that may count: how much, of 1, and the points at its ends.
+typedef struct { Rim seg; float much, turn; uint32_t low, end[2]; } Maybe;
+LIST(Maybe, Maybes);
+/// An edge goes on: a short one among others that do not count is a crumb of the mesh and counts no more than they do; and one that goes on
+/// from others counts nearly as they do, though a thinned mesh has it between broader faces: no line stops short.
+static void edges_go_on(Mem *m, Maybes *of, float reach) {
+    Keyeds ends = {0}, spare = {0};
+    Floats next = {0};
+    Ids heads = {0};
+    SIZED(m, ends, of->n * 2);
+    SIZED(m, next, of->n);
+    for (size_t i = 0; i < ends.n; i++) {
+        const Rim *s = &of->p[i / 2].seg;
+        const V3 p = i % 2 ? add(s->a, s->e) : s->a;
+        // To a hundredth of a millimetre, and those that lie in apart from those that stand out.
+        const int32_t at[3] = {to_i32(roundf(p.c[0] * 1e5f)), to_i32(roundf(p.c[1] * 1e5f)), to_i32(roundf(p.c[2] * 1e5f))};
+        ends.p[i] = (Keyed){cell_key(at) ^ of->p[i / 2].low, (uint32_t)i};
+    }
+    sort_keyed(m, &ends, &spare, 1);
+    for (uint32_t i = 0; i < ends.n; i++) {
+        if (!i || ends.p[i].key != ends.p[i - 1].key) PUSH(m, heads, i);
+        of->p[ends.p[i].v / 2].end[ends.p[i].v % 2] = (uint32_t)heads.n - 1;
+    }
+    PUSH(m, heads, (uint32_t)ends.n);
+    for (int turn = 0; turn < 4; turn++) {
+        for (uint32_t i = 0; i < of->n; i++) {
+            const Maybe *x = &of->p[i];
+            float any[2] = {0.f, 0.f}, on[2] = {0.f, 0.f};
+            const V3 way = unit(x->seg.e);
+            for (int k = 0; k < 2; k++) {
+                // A point where hundreds meet is the middle of a fan.
+                const uint32_t from = heads.p[x->end[k]], to = heads.p[x->end[k] + 1];
+                for (uint32_t j = from; j < to && j < from + 24; j++) {
+                    const Maybe *y = &of->p[ends.p[j].v / 2];
+                    if (y == x) continue;
+                    any[k] = mostf(any[k], y->much);
+                    if (fabsf(dot(way, unit(y->seg.e))) > 0.8f) on[k] = mostf(on[k], y->much);
+                }
+            }
+            const float least_ = leastf(any[0], any[1]), goes = (on[0] + on[1]) * 0.5f, small = withinf(1.5f - len(x->seg.e) / (reach * 2.f), 0.f, 1.f);
+            float much = x->much;
+            if (least_ < much) much += (least_ - much) * small;
+            else if (goes > much && x->turn > 0.12f) much += (goes - much) * 0.7f * withinf((x->turn - 0.12f) / 0.12f, 0.f, 1.f);
+            next.p[i] = much;
+        }
+        for (size_t i = 0; i < of->n; i++) of->p[i].much = next.p[i];
+    }
+}
+
 Rims *rim_new(Mem *m, const Mesh *mesh, double reach_, unsigned threads) {
     float reach = (float)reach_;
     size_t got = 0;
@@ -152,24 +310,29 @@ Rims *rim_new(Mem *m, const Mesh *mesh, double reach_, unsigned threads) {
     *all = (Rims){.cell = reach, .reach = reach};
     Mem own;
     mem_open(&own);
-    // Each side of each face, by where its ends are: one point may be there several times, once for each seam. The last numbers first:
-    // each sorting keeps what is alike in the order it was in.
-    Keyeds by = {0}, spare = {0};
+    Keyeds by = {0};
+    Ids mate = {0};
+    Maybes some = {0};
     Siding w = {.m = mesh, .by = &by};
-    SIZED(&own, by, mesh->corners.n);
-    SIZED(&own, w.face, mesh->corners.n);
-    for (uint32_t f = 0; f < faces_of(mesh); f++) for (uint32_t c = mesh->from.p[f]; c < mesh->from.p[f + 1]; c++) { AT(w.face, c) = f; by.p[c] = (Keyed){0, c}; }
-    for (w.which = 2; w.which >= 0; w.which--) { share(by.n, 4096, threads, side_keys, &w); sort_keyed(&own, &by, &spare, threads); }
-    int32_t key[6] = {0}, next[6] = {0};
-    for (size_t i = 0, j; i < by.n; i = j) {
-        if (!i) side_key(&w, by.p[0].v, key);
-        for (j = i + 1; j < by.n; j++) { side_key(&w, by.p[j].v, next); if (memcmp(key, next, sizeof key)) break; }
-        memcpy(key, next, sizeof key);
-        if (j - i != 2) continue;
-        uint32_t c = by.p[i].v, f = w.face.p[c], g = w.face.p[by.p[i + 1].v];
+    SIZED(&own, mate, mesh->corners.n);
+    sides_met(&own, mesh, threads, &w, &mate);
+    // Of a dense sculpt the small faces that turn by next to nothing are one smooth face, and too many.
+    size_t bent_ = 0;
+    for (uint32_t c = 0; c < mate.n; c++) {
+        const uint32_t d = mate.p[c];
+        if (d == NONE || d < c) continue;
+        const float same = dot(unit(face_way(mesh, w.face.p[c])), unit(face_way(mesh, w.face.p[d])));
+        bent_ += same < 0.9992f && same > 0.9928f;
+    }
+    const bool crowded = bent_ > 100000;
+    for (size_t i = 0; i + 1 < by.n; i++) {
+        const uint32_t c = by.p[i].v;
+        // Each side once: at the first of its two.
+        if (mate.p[c] == NONE || mate.p[c] != by.p[i + 1].v) continue;
+        const uint32_t f = w.face.p[c], g = w.face.p[mate.p[c]];
         V3 n = unit(face_way(mesh, f)), o = unit(face_way(mesh, g));
         float turn = acosf(withinf(dot(n, o), -1.f, 1.f));
-        if (turn < 0.12f) continue;
+        if (turn < 0.04f) continue;
         V3 a = mesh->at.p[mesh->corners.p[c]], b = mesh->at.p[mesh->corners.p[after(mesh, f, c)]], e = sub(b, a);
         float l = len(e);
         if (l < 1e-7f) continue;
@@ -181,12 +344,25 @@ Rims *rim_new(Mem *m, const Mesh *mesh, double reach_, unsigned threads) {
             if (k) { float z = dot(n, d); if (fabsf(z) > fabsf(below)) below = z; }
         }
         // The round it is a part of. The last step of one has a side beside it, and that is no part of the round.
-        float thin = leastf(wide_[0], wide_[1]), broad = mostf(wide_[0], wide_[1]), r = thin / turn;
-        if (turn <= 0.95f && r > reach * 2.2f) continue;
+        float thin = leastf(wide_[0], wide_[1]), broad = mostf(wide_[0], wide_[1]), inside = 0.f;
+        if (crowded && turn < 0.12f && broad < reach * 0.1f) continue;
+        const Across way = {mesh, mate.p, w.face.p, mul(e, 1.f / l), below < 0.f ? 1.f : -1.f, reach * 2.f};
+        // From a sixth of a circle on it is a corner however broad its faces are; a little below that it is on the way to one.
+        const float corner = withinf((turn - 0.8f) / 0.24f, 0.f, 1.f);
+        float r = corner < 1.f ? round_across(&way, c, (V3[2]){n, o}, add(a, mul(e, 0.5f)), turn, thin, &inside) : 0.f;
+        if (corner > 0.f) r = leastf(r, reach * (2.2f - 0.8f * corner) * (1.f - corner));
+        const float much = withinf((2.2f - r / reach) / 0.8f, 0.f, 1.f);
         V3 s = add(n, o);
         float k = len(s);
-        Rim seg = {a, e, k > 1e-6f ? mul(s, 1.f / k) : n, 1.f / (l * l), turn > 0.95f ? 1.f : keen(r), turn < 0.6f && broad < thin * 3.f ? thin * 0.5f : 0.f};
-        PUSH(m, all->of[below < 0.f ? 0 : 1].segs, seg);
+        Rim seg = {a, e, k > 1e-6f ? mul(s, 1.f / k) : n, 1.f / (l * l), keen(r), inside + (turn < 0.6f && broad < thin * 3.f ? thin * 0.5f : 0.f)};
+        PUSH(&own, some, ((Maybe){seg, much, turn, below < 0.f ? 0 : 1, {0, 0}}));
+    }
+    edges_go_on(&own, &some, reach);
+    for (size_t i = 0; i < some.n; i++) {
+        Maybe *x = &some.p[i];
+        if (!(x->much > 0.04f)) continue;              // what nobody sees
+        if (x->much < 1.f) x->seg.sharp = keen(reach * (2.2f - 0.8f * x->much));
+        PUSH(m, all->of[x->low].segs, x->seg);
     }
     lay(m, &all->of[0], all->cell, all->reach);
     lay(m, &all->of[1], all->cell, all->reach);

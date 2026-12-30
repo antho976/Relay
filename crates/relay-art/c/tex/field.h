@@ -8,7 +8,7 @@
 /// What each is: src/tex/field.rs, `Kind`.
 typedef enum {
     P_SMOOTH, P_FBM, P_RIDGE, P_CELLS, P_CRACKS, P_SPOTS, P_FIBRES, P_WOOD, P_SCRATCHES, P_STROKES, P_WEAVE, P_WARP, P_KNIT, P_BRICKS, P_BRICK, P_HEADS,
-    P_LEAVES, P_LEAF, P_GRIT, P_CRYSTALS, P_FACETS, P_RINGS, P_KNOTS, P_END, P_JOINT, P_BOARD, P_VEINS, P_KINDS
+    P_LEAVES, P_LEAF, P_GRIT, P_CRYSTALS, P_FACETS, P_RINGS, P_KNOTS, P_END, P_JOINT, P_BOARD, P_VEINS, P_PLATES, P_FRACTURES, P_PITS, P_KINDS
 } PatternKind;
 /// Which way a pattern runs: through the model's own ways, along the piece's grain, or along the part's grain through the solid. The last three
 /// are for what `pattern_led` says yes of: one way for all of the model (`Pattern.way`), along each part, or round it.
@@ -46,9 +46,10 @@ typedef enum {
     F_PART, F_TALL,
     F_MARK,                                             // name
     F_OP,                                               // k: a How; of
-    F_STEP,                                             // of one; 0 at a, 1 at b
+    F_STEP,                                             // of one; 0 at a, 1 at b; k: what it is of is metres, and it is never steeper than the pixels show
     F_CURVE,                                            // of one; curve
     F_WAVE, F_POW,                                      // of one; a
+    F_PIXEL,                                            // a: so many times as wide as a pixel, in metres
     F_ABOVE,                                            // what; k: how much work it is (`dear` in the Rust)
     F_KINDS
 } FieldIs;

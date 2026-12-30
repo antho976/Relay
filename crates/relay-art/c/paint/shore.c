@@ -55,7 +55,7 @@ Shores shore_line(Mem *m, const ShorePic *s) {
 
 // ---- how far it is: a tree of boxes over its places, eight in each, put in the order of a curve that fills the room
 enum { LEAF = 8, FOUR = 4, DEEP = 16 };
-typedef struct { V3 p, n; } Mooring;
+typedef struct { V3 p, e, n; } Mooring;                                                    // from `p`, `e` long
 LIST(Mooring, Moorings);
 typedef struct { Moorings at; Box3s boxes; size_t first[DEEP + 1], floors; } Harbour;        // `first`: of each floor's boxes, the leaves' floor first
 static uint64_t spread3(uint64_t x) {
@@ -63,11 +63,37 @@ static uint64_t spread3(uint64_t x) {
     x = (x | x << 32) & 0x1f00000000ffffull; x = (x | x << 16) & 0x1f0000ff0000ffull; x = (x | x << 8) & 0x100f00f00f00f00full;
     x = (x | x << 4) & 0x10c30c30c30c30c3ull; return (x | x << 2) & 0x1249249249249249ull;
 }
+/// The line from crossing to crossing, not only the places where it crosses: seen from between two of those it is no farther off than from beside one, and an
+/// edge that runs aslant has no beads.
+static void quay_row(Mem *m, const ShorePic *s, size_t y, Moorings *to) {
+    const size_t side = s->side, y1 = y + 1 < side ? y + 1 : 0;
+    if (!y1 && !s->tiled) return;
+    for (size_t x = 0; x < side; x++) {
+        const size_t x1 = x + 1 < side ? x + 1 : 0;
+        if (!x1 && !s->tiled) continue;
+        // Round the four pixels: the first of a side and the next, and whether that goes over the rim of a sheet.
+        const size_t at[4][2] = {{y * side + x, y * side + x1}, {y * side + x1, y1 * side + x1}, {y1 * side + x, y1 * side + x1}, {y * side + x, y1 * side + x}};
+        const bool over[4] = {!x1, !y1, !x1, !y1};
+        const float a = s->v.p[at[0][0]], b = s->v.p[at[0][1]], c = s->v.p[at[2][0]], d = s->v.p[at[2][1]];
+        const int more_ = (a > .5f) + (b > .5f) + (c > .5f) + (d > .5f);
+        if (!more_ || (more_ == 4 && !isnan(a + b + c + d))) continue;
+        Shore got[4];
+        size_t n = 0;
+        for (int k = 0; k < 4; k++) if (crosses(s, at[k][0], at[k][1], over[k], &got[n])) n++;
+        if (n % 2) { for (size_t k = 0; k < n; k++) PUSH(m, *to, ((Mooring){got[k].p, {{0.f, 0.f, 0.f}}, got[k].n})); continue; }
+        for (size_t k = 0; k < n; k += 2) {
+            V3 e = sub(got[k + 1].p, got[k].p);
+            if (s->tiled) for (int j = 0; j < 2; j++) e.c[j] += e.c[j] > s->tile / 2.f ? -s->tile : e.c[j] < -s->tile / 2.f ? s->tile : 0.f;
+            PUSH(m, *to, ((Mooring){got[k].p, e, unit(add(got[k].n, got[k + 1].n))}));
+        }
+    }
+}
 static Harbour harbour_of(Mem *m, const ShorePic *s, const Shores *line, float reach) {
     Harbour h = {0};
-    Moorings all = {0};
-    for (size_t i = 0; i < line->n; i++) {
-        const Mooring one = {line->p[i].p, line->p[i].n};
+    Moorings all = {0}, ends = {0};
+    if (line->n) for (size_t y = 0; y < s->side; y++) quay_row(m, s, y, &ends);
+    for (size_t i = 0; i < ends.n; i++) {
+        const Mooring one = ends.p[i];
         PUSH(m, all, one);
         // What repeats has the other side's beside it.
         if (s->tiled) for (int k = 1; k < 9; k++) {
@@ -95,7 +121,7 @@ static Harbour harbour_of(Mem *m, const ShorePic *s, const Shores *line, float r
     for (size_t i = 0; i < all.n; i++) h.at.p[i] = AT(all, keys.p[i].v);
     for (size_t i = 0; i < all.n; i += LEAF) {
         Box3 b = {h.at.p[i].p, h.at.p[i].p};
-        for (size_t k = i; k < all.n && k < i + LEAF; k++) { b.lo = lower(b.lo, h.at.p[k].p); b.hi = upper(b.hi, h.at.p[k].p); }
+        for (size_t k = i; k < all.n && k < i + LEAF; k++) { const V3 p = h.at.p[k].p, q = add(p, h.at.p[k].e); b.lo = lower(b.lo, lower(p, q)); b.hi = upper(b.hi, upper(p, q)); }
         PUSH(m, h.boxes, b);
     }
     for (h.floors = 1; h.boxes.n - h.first[h.floors - 1] > 1; h.floors++) {
@@ -116,6 +142,12 @@ static float off_box(const Box3 *b, V3 p) {
     for (int k = 0; k < 3; k++) { const float d = mostf(mostf(b->lo.c[k] - p.c[k], p.c[k] - b->hi.c[k]), 0.f); sum += d * d; }
     return sum;
 }
+static inline float off_quay(const Mooring *q, V3 p) {
+    const V3 d = sub(p, q->p);
+    const float t = withinf(dot(d, q->e) / mostf(dot(q->e, q->e), 1e-20f), 0.f, 1.f);
+    const V3 e = sub(d, mul(q->e, t));
+    return dot(e, e);
+}
 /// The square of how far the nearest is, `best` where none is nearer than that.
 static float nearest(const Harbour *h, V3 p, V3 n, float best) {
     struct { uint32_t floor, i; float d; } stack[DEEP * FOUR];
@@ -129,8 +161,7 @@ static float nearest(const Harbour *h, V3 p, V3 n, float best) {
         if (!floor) {
             for (size_t k = (size_t)i * LEAF; k < h->at.n && k < (size_t)i * LEAF + LEAF; k++) {
                 const Mooring *q = &h->at.p[k];
-                const V3 e = sub(p, q->p);
-                const float d = dot(e, e);
+                const float d = off_quay(q, p);
                 if (d < best && dot(n, q->n) > -.2f) best = d;
             }
             continue;
@@ -164,7 +195,7 @@ static void margin_rows(void *of, size_t from, size_t to) {
             const V3 p = s->p.p[i], n = s->n.p[i];
             float d = far;
             if (w->plain) {
-                for (size_t k = 0; k < w->h->at.n; k++) { const Mooring *a = &w->h->at.p[k]; const V3 e = sub(p, a->p); const float q = dot(e, e); if (q < d && dot(n, a->n) > -.2f) d = q; }
+                for (size_t k = 0; k < w->h->at.n; k++) { const Mooring *a = &w->h->at.p[k]; const float q = off_quay(a, p); if (q < d && dot(n, a->n) > -.2f) d = q; }
             } else {
                 // From one pixel to the next it changes by no more than the way between them; where it does, what was near faces away here.
                 const float guess = had ? (last + len(sub(p, was))) * 1.001f + 1e-6f : w->reach;

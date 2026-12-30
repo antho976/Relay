@@ -27,7 +27,7 @@ static Pattern pattern(const RPattern *p) {
         .share = p->share, .wide = p->wide, .shift = p->shift, .fine = p->fine, .boards = p->boards, .laid = (Lie)p->laid,
         .way = p->way.is ? p->way.v : (D3){{0., 0., 0.}}};
 }
-_Static_assert((int)PATTERN_KIND_SMOOTH == (int)P_SMOOTH && (int)PATTERN_KIND_WOOD == (int)P_WOOD && (int)PATTERN_KIND_BRICKS == (int)P_BRICKS && (int)PATTERN_KIND_JOINT == (int)P_JOINT && (int)PATTERN_KIND_VEINS == (int)P_VEINS
+_Static_assert((int)PATTERN_KIND_SMOOTH == (int)P_SMOOTH && (int)PATTERN_KIND_WOOD == (int)P_WOOD && (int)PATTERN_KIND_BRICKS == (int)P_BRICKS && (int)PATTERN_KIND_JOINT == (int)P_JOINT && (int)PATTERN_KIND_VEINS == (int)P_VEINS && (int)PATTERN_KIND_PITS == (int)P_PITS
     && (int)RLIE_MODEL == (int)LIE_MODEL && (int)RLIE_COMBED == (int)LIE_COMBED && (int)RLIE_ROUND == (int)LIE_ROUND && (int)FIELD_HOW_ADD == (int)ADD && (int)FIELD_HOW_MAX == (int)MAX && (int)LINE_IS_OFF == (int)LINE_OFF && (int)LINE_IS_ALONG == (int)LINE_ALONG
     && (int)ORN_IS_MASK == (int)GILD_MASK && (int)ORN_IS_CREST == (int)GILD_CREST && (int)ORN_IS_OFF == (int)GILD_OFF && (int)ORN_IS_GROUND == (int)GILD_GROUND && (int)SEWN_KIND_HEM == (int)SEWN_HEM && (int)SEWN_KIND_EDGE == (int)SEWN_EDGE
     && (int)SCAN_IS_HEIGHT == (int)SCAN_HEIGHT && (int)SCAN_IS_ROUGH == (int)SCAN_ROUGH, "the words of a recipe are in another order than what they are painted by");
@@ -80,6 +80,11 @@ static Field own_field(Mem *m, const RFieldOwn *of, const char *said, const Stuf
     return above(&NEW(m, OwnAsk, a)->what, 12);
 }
 
+/// Whether it is how far an edge is: a step of that is no finer than the pixels, or they are seen along it.
+static bool by_metres(const RField *f) {
+    while (f->is == FIELD_OP && (f->op.how == FIELD_HOW_ADD || f->op.how == FIELD_HOW_SUB) && f->op.of.n) f = &f->op.of.p[0];
+    return f->is == FIELD_MARGIN;
+}
 Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
 #define SAID word_of(m, call_json_text(m, recipe_way_RField(), f))
 #define ONE_IN(of_) Fields in = {0}; Field one = stuff_field(m, of_, kit); PUSH(m, in, one)
@@ -129,7 +134,8 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
             for (size_t i = 0; i < f->op.of.n; i++) { Field one = stuff_field(m, &f->op.of.p[i], kit); PUSH(m, all.of, one); }
             return all;
         }
-        case FIELD_STEP: return field_step(m, stuff_field(m, f->step.of, kit), f->step.a, f->step.b);
+        case FIELD_STEP: { Field o = field_step(m, stuff_field(m, f->step.of, kit), f->step.a, f->step.b); o.k = by_metres(f->step.of); return o; }
+        case FIELD_PIXEL: return (Field){.is = F_PIXEL, .a = f->pixel};
         case FIELD_CURVE: return field_curve(m, stuff_field(m, f->curve.of, kit), f->curve.points);
         case FIELD_WAVE: { ONE_IN(f->wave.of); return (Field){.is = F_WAVE, .a = f->wave.period, .of = in}; }
         case FIELD_POW: return field_pow(m, stuff_field(m, f->pow.of, kit), f->pow.by);

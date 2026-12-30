@@ -219,7 +219,7 @@ static const char *wrong_at(const Field *f, const Batch *b, const Scene *s, int 
     size_t n = b->p.n;
     if (deep > DEEP) return "fields more than 256 deep in each other";
     switch (f->is) {
-        case F_NUM: case F_NEAR: case F_TOWARD: case F_BALL: case F_ROOM: case F_LINE: case F_STITCH: break;
+        case F_NUM: case F_PIXEL: case F_NEAR: case F_TOWARD: case F_BALL: case F_ROOM: case F_LINE: case F_STITCH: break;
         case F_NOISE: { const char *why = pattern_wrong(&f->noise, b, s); if (why) return why; break; }
         case F_AO: case F_EDGE: case F_CAVITY: case F_THIN: case F_PROUD: case F_BESIDE:
             for (size_t i = 0; i < s->probes.n; i++) { const Small *p = &s->probes.p[i].small; if (!p->side || p->side > 1u << 16 || p->v.n != p->side * p->side) return "a small picture that is not as large as it says"; }
@@ -343,6 +343,7 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
     float *o = out.p;
     switch (f->is) {
         case F_NUM: row_fill(out, (float)f->a); break;
+        case F_PIXEL: row_fill(out, (float)f->a * b->px); break;
         case F_NOISE: batch_pattern(b, s, &f->noise, out); break;
         case F_AO: case F_EDGE: case F_CAVITY: case F_THIN: case F_PROUD: case F_BESIDE: {
             const Small *p = NULL;
@@ -444,7 +445,10 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
         }
         case F_STEP: {
             field_run(&AT(f->of, 0), b, s, out);
-            row_step(out, (float)f->a, 1.f / (float)(f->b - f->a));
+            float a = (float)f->a, l = (float)(f->b - f->a);
+            const float soft = 1.5f * b->px;
+            if (f->k == 1 && fabsf(l) < soft) { const float to = l < 0.f ? -soft : soft; a += (l - to) * .5f; l = to; }
+            row_step(out, a, 1.f / l);
             break;
         }
         case F_CURVE: {

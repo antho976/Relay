@@ -33,6 +33,12 @@ void noise_places(V3s p, Rich r, Wrap w, V3s out);
 
 void noise_grit(V3s p, float share, float px, uint32_t seed, Wrap w, Floats out);
 void noise_crystals(V3s p, float px, uint32_t seed, Wrap w, Floats out);
+/// What broke in plates, and some of those again, up to `levels` (tex/plate.c). `p` in cells, `by`: how many cells a metre each way; `size`, `wide` (of the
+/// widest crack) and `px` in metres; `share` of the places a crack could run where there is one; `salt`: other numbers for the same plates.
+enum { PLATES_MOST = 3 };
+typedef struct { uint32_t levels, seed, salt; float by[3], size, wide, share, px; } Brittle;
+/// `own`: a number of each plate's, 0 to 1; `crack`: how much of a pixel is one. Either may be an empty list.
+void noise_plates(V3s p, Brittle r, Wrap w, Floats own, Floats crack);
 void noise_facets(V3s p, uint32_t seed, Wrap w, Floats out);
 /// The nearest scattered point, the second, and a number of the nearest's own; `second` and `own` may be empty lists.
 void noise_cells(V3s p, uint32_t seed, Wrap w, Floats out, Floats second, Numbers own);
