@@ -241,7 +241,12 @@ WORDS(RPatternKind, "Kind", LOWER,
     U(PATTERN_KIND_BOARD, "Board")
     // Veins of a stone that was folded while soft: sheets that wander, thicken, thin out and run
     // into each other. 1 in the middle of one, 0 half way to the next.
-    U(PATTERN_KIND_VEINS, "Veins"))
+    U(PATTERN_KIND_VEINS, "Veins")
+    // What is brittle and broke, plates in plates: a number for each; and the cracks between them, `wide` in metres. The same size and seed, the same plates. No Rust has these.
+    U(PATTERN_KIND_PLATES, "Plates")
+    U(PATTERN_KIND_FRACTURES, "Fractures")
+    // Pits of all sizes, a few large and many small: how deep.
+    U(PATTERN_KIND_PITS, "Pits"))
 // Which way a pattern runs: threads, brush strokes and pile go round a band and over a dome as wide as on a flat side.
 WORDS(RLie, "Lie", AS_IS,
     // Through the model's own x, y and z.
@@ -1622,7 +1627,9 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_PLUME, "Plume", RFieldPlume, plume)
     // Metres from the line where a field is a half, more than 0 where it is more; what ran down from its lower edges, or from places.
     V(FIELD_MARGIN, "Margin", RFieldMargin, margin)
-    V(FIELD_RUNS, "Runs", RFieldRuns, runs))
+    V(FIELD_RUNS, "Runs", RFieldRuns, runs)
+    // So many times as wide as a pixel, in metres: for a step that is to be seen on a coarse picture too. No Rust has it.
+    V(FIELD_PIXEL, "Pixel", double, pixel))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)

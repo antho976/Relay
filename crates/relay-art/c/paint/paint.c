@@ -946,7 +946,7 @@ static void lay(Mem *own, Found *found, const Stuffs *st, unsigned threads) {
     }
 }
 static const char *KIND_NAMES[P_KINDS] = {"smooth", "fbm", "ridge", "cells", "cracks", "spots", "fibres", "wood", "scratches", "strokes", "weave", "warp", "knit", "bricks", "brick", "heads",
-    "leaves", "leaf", "grit", "crystals", "facets", "rings", "knots", "end", "joint", "board", "veins"};
+    "leaves", "leaf", "grit", "crystals", "facets", "rings", "knots", "end", "joint", "board", "veins", "plates", "fractures", "pits"};
 static void too_fine(Mem *own, Mem *m, const Painting *p, Words *notes) {
     float px = p->px;
     size_t side = p->ask->side;

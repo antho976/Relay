@@ -22,7 +22,7 @@ bool pattern_same(const Pattern *a, const Pattern *b) {
 
 bool pattern_led(PatternKind kind) {
     switch (kind) {
-        case P_SMOOTH: case P_FBM: case P_RIDGE: case P_CELLS: case P_CRACKS: case P_SPOTS: case P_GRIT: case P_CRYSTALS: case P_FACETS: case P_STROKES: case P_VEINS: case P_FIBRES: return true;
+        case P_SMOOTH: case P_FBM: case P_RIDGE: case P_CELLS: case P_CRACKS: case P_SPOTS: case P_GRIT: case P_CRYSTALS: case P_FACETS: case P_STROKES: case P_VEINS: case P_FIBRES: case P_PLATES: case P_FRACTURES: case P_PITS: return true;
         default: return false;
     }
 }
@@ -269,13 +269,14 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
     PatternKind kind = p->kind;
     switch (kind) {
         case P_SMOOTH: case P_FBM: case P_RIDGE: case P_CELLS: case P_CRACKS: case P_SPOTS: case P_GRIT: case P_CRYSTALS: case P_FACETS: case P_STROKES: case P_VEINS:
+        case P_PLATES: case P_FRACTURES: case P_PITS:
             at = batch_places(b, 1);
             places(&a, 1.f, at);
             break;
         default: break;
     }
     // Any other pattern is warped by where it is looked up.
-    if (p->warp > 0. && (kind == P_CELLS || kind == P_CRACKS || kind == P_SPOTS || kind == P_GRIT || kind == P_CRYSTALS || kind == P_FACETS)) noise_places(at, rich, a.wrap, at);
+    if (p->warp > 0. && (kind == P_CELLS || kind == P_CRACKS || kind == P_SPOTS || kind == P_GRIT || kind == P_CRYSTALS || kind == P_FACETS || kind == P_PLATES || kind == P_FRACTURES || kind == P_PITS)) noise_places(at, rich, a.wrap, at);
     switch (kind) {
         case P_SMOOTH: case P_FBM: case P_RIDGE:
             if (kind == P_FBM && p->laid == LIE_COMBED && !tile && !a.joined) { combed(&a, b, rich, out); break; }
@@ -394,6 +395,38 @@ void pattern_run(const Pattern *p, Batch *b, const Scene *s, Floats out) {
                 if (kind == P_HEADS) { out.p[i] = noise_head(q, length, shift, seed, rows); continue; }
                 Brick w = noise_bricks(q, length, shift, seed, (Wrap){{cols, rows, 0}});
                 out.p[i] = kind == P_BRICKS ? w.in / down : noise_unit(w.own);
+            }
+            break;
+        }
+        case P_PLATES: case P_FRACTURES: {
+            // Broken, not drawn: no edge runs straight for more than a fraction of a plate.
+            enum { RAG = 7 };
+            const Rich rag = {.octaves = 2, .warp = .30f, .seed = seed ^ 0x3d};
+            for (size_t i = 0; i < n; i++) at.p[i] = v_mul(AT(at, i), (float)RAG);
+            noise_places(at, rag, (Wrap){{times(a.wrap.n[0], RAG), times(a.wrap.n[1], RAG), 0}}, at);
+            for (size_t i = 0; i < n; i++) at.p[i] = v_mul(at.p[i], 1.f / (float)RAG);
+            const Brittle r = {.levels = p->octaves && p->octaves < PLATES_MOST ? p->octaves : PLATES_MOST, .seed = seed, .salt = kind == P_PLATES ? to_u32(shift * 1024.f) : 0, .by = {a.by[0], a.by[1], a.by[2]},
+                .size = size, .wide = wide, .share = share, .px = px};
+            noise_plates(at, r, a.wrap, kind == P_PLATES ? out : (Floats){0}, kind == P_PLATES ? (Floats){0} : out);
+            break;
+        }
+        case P_PITS: {
+            // Eaten out, not drilled: none is round.
+            Floats one = batch_row(b, 1);
+            row_fill(out, 0.f);
+            const Rich eaten = {.octaves = 2, .warp = .42f, .seed = seed ^ 0x3d};
+            for (size_t i = 0; i < n; i++) at.p[i] = v_mul(AT(at, i), 3.f);
+            noise_places(at, eaten, (Wrap){{times(a.wrap.n[0], 3), times(a.wrap.n[1], 3), 0}}, at);
+            for (size_t i = 0; i < n; i++) at.p[i] = v_mul(at.p[i], 1.f / 3.f);
+            const uint32_t layers = p->octaves && p->octaves < 5 ? p->octaves : 5;
+            float loud = 1.f;
+            for (uint32_t k = 0; k < layers; k++, loud *= .66f) {
+                const int32_t finer = (int32_t)(1u << k);
+                const float much = shown(&a, size / (float)finer);
+                if (much <= 0.f) break;
+                if (k) for (size_t i = 0; i < n; i++) at.p[i] = v_mul(AT(at, i), 2.f);
+                noise_spots(at, share * (.35f + .16f * (float)k), seed + k * 131, (Wrap){{times(a.wrap.n[0], finer), times(a.wrap.n[1], finer), 0}}, one);
+                for (size_t i = 0; i < n; i++) out.p[i] = fmost(out.p[i], one.p[i] * loud * much);
             }
             break;
         }

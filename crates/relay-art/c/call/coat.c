@@ -76,6 +76,22 @@ static RField cloud(double size, double rough, double warp, uint32_t seed) {
 }
 static RPaint *ink(Star *s, D3 c) { return NEW(RPaint, (RPaint){.is = PAINT_ONE, .one = c}); }
 static RPaint *shades(Star *s, RField f, D3 a, D3 b, D3 c) { D3s l = {0}; ADD(l, a); ADD(l, b); ADD(l, c); return NEW(RPaint, (RPaint){.is = PAINT_RAMP, .ramp = {f, l}}); }
+/// The fine tile by a name of call/names.h.
+static RU8RealOpt fine_tile(const char *name) {
+    for (size_t i = 0; i < call_GRAINS.n; i++) if (!strcmp(name, call_GRAINS.of[i])) return (RU8RealOpt){true, {(uint8_t)(i + 1), 1.}};
+    return (RU8RealOpt){0};
+}
+/// Plates of what is brittle, those of `seed` always the same ones, by the `which`th number of each.
+static RField flakes(double size, uint32_t seed, uint32_t which) {
+    return (RField){.is = FIELD_NOISE, .noise = {.kind = PATTERN_KIND_PLATES, .size = size, .stretch = {{1., 1., 1.}}, .octaves = 0, .rough = .5, .seed = seed, .share = .5, .shift = (double)which}};
+}
+/// What a thin stain leaves of the light it lies in: laid over, it darkens and warms, and is no veil of its own colour.
+static D3 filter(D3 c, double much) {
+    const double top = most(most(c.c[0], c.c[1]), most(c.c[2], 1e-6)), dim = within(.45 + top, 0., .85);
+    D3 o;
+    for (int k = 0; k < 3; k++) o.c[k] = 1. - much * (1. - dim * pow(within(c.c[k] / top, 0., 1.), .55));
+    return o;
+}
 static D3 scaled(D3 c, double k) { return d3(within(c.c[0] * k, 0., 1.), within(c.c[1] * k, 0., 1.), within(c.c[2] * k, 0., 1.)); }
 static D3 between(D3 a, D3 b, double t) { return dadd(dmul(a, 1. - t), dmul(b, t)); }
 
@@ -190,15 +206,12 @@ Val call_coated(CALL_ARGS) {
         const RField wet = {.is = FIELD_RUNS, .runs = {.at = at, .long_ = size * 7., .wide = size * 1.5, .share = 1., .seed = seed + 3}};
         LOSE(lost_by(s, step_(s, wet, .0, .5), .72, cloud(size * .8, .64, .4, seed * 16 + 11)));
     }
-    // Its border breaks at three sizes: bays, along small plates, and crumbs. Cracks run out of the bare places and open towards them.
-    if (any) {
-        RField plates = cloud(size * .20, .5, .2, seed * 16 + 28), net = cloud(size * .55, .5, .45, seed * 16 + 29);
-        plates.noise.kind = PATTERN_KIND_FACETS;
-        net.noise.kind = PATTERN_KIND_CRACKS; net.noise.octaves = 5;
-        lost = plus_(s, lost, both_(s, step_(s, lost, .15, .42), plus_(s, by_(s, plus_(s, plates, num_(-.5)), .12), by_(s, plus_(s, cloud(size * .07, .7, 0., seed * 16 + 30), num_(-.5)), .16))));
-        const RField open = both_(s, step_(s, lost, .20, .50), step_(s, cloud(size * 2.4, .5, .2, seed * 16 + 31), .44, .60));
-        LOSE(step_(s, two_(s, FIELD_HOW_SUB, net, by_(s, open, .07)), .02, -.02));
-    }
+    // How it breaks: in plates, some of them broken again. Those near the bare places go one by one, so its border is theirs, with whole flakes left standing in
+    // the bare and small ones gone from the sound; and the cracks between those that are left run into it. `soon`: 0 where it is sound, 1 where it is about to go.
+    const uint32_t salt = seed * 16;
+    const double broke = size * .5, fine = 1e-5;
+    const RField before = lost, soon = any ? step_(s, before, .10, .42) : num_(0.);
+    if (any) lost = plus_(s, lost, both_(s, soon, plus_(s, by_(s, plus_(s, flakes(broke, salt + 28, 0), num_(-.5)), .46), by_(s, plus_(s, cloud(size * .16, .6, 0., salt + 30), num_(-.5)), .14))));
     // ---- how it is there
     const Val laid = got(&b, "coat"); double three_[3];
     const bool own_coat = is_text(laid) ? call_layers_named(s, said(laid)) : !call_tried(s, laid, three_, 3);
@@ -207,58 +220,91 @@ Val call_coated(CALL_ARGS) {
     if (has(&b, "rough") && own_coat) STOP("coat() `rough` is of a coat that is one colour; this one is a material and has its own");
     if (BAD) return WRONG_;
     if (!any) lost = num_(0.);
-    const double reach = most(size * 1.2, .02), fine = most(least(size * .008, .0004), .0001);
+    const double reach = most(size * 1.2, .02);
     const RField far = any ? (RField){.is = FIELD_MARGIN, .margin = {box_(s, lost), reach}} : num_(-reach);
-    const RField kept = step_(s, far, fine, -fine), patch = cloud(size * 2.2, .5, .2, seed * 16 + 13), place = step_(s, patch, .38, .66);
-    // Scale: flakes of unlike size that stand in steps, thickest in the middle, and an orange rim where the rust is young.
+    const RField kept = step_(s, far, fine, -fine), place = step_(s, cloud(size * 2.2, .5, .2, salt + 13), .38, .66);
+    // ---- rust: scale in plates that stand in steps, grain on them, pits of all sizes; dark where it is old, orange where it is young: by the edge, in the pits
     if (rusts) {
-        RField big = cloud(size * .30, .5, .35, seed * 16 + 32), small = cloud(size * .10, .5, .25, seed * 16 + 33);
-        big.noise.kind = PATTERN_KIND_FACETS; small.noise.kind = PATTERN_KIND_FACETS;
-        const RField scale = plus_(s, by_(s, big, thick * 2.6), by_(s, small, thick * .9)), deep = step_(s, far, 0., size * .45);
-        ADD(o, (RLayer){.height = box_(s, both_(s, scale, deep)), .mask = box_(s, step_(s, far, -fine, fine))});
-        ADD(o, (RLayer){.color = shades(s, big, call_color_of("#4a2413"), call_color_of("#7a3d1c"), call_color_of("#94532a")), .mask = box_(s, by_(s, both_(s, deep, step_(s, big, .35, .75)), .5))});
-        ADD(o, (RLayer){.color = ink(s, call_color_of("#8c4a22")), .rough = box_(s, num_(.9)), .mask = box_(s, by_(s, both_(s, step_(s, far, size * .22, 0.), step_(s, cloud(size * .4, .65, .2, seed * 16 + 34), .40, .66)), .6))});
+        const double scale = size * .36;
+        const RField plate = flakes(scale, salt + 32, 0), grain = cloud(size * .07, .72, 0., salt + 33), deep = step_(s, far, 0., size * .35), old = step_(s, cloud(size * .9, .62, .3, salt + 15), .36, .62);
+        RField pit = cloud(size * .20, .5, .3, salt + 35), split = cloud(scale, .5, 0., salt + 32);
+        pit.noise.kind = PATTERN_KIND_PITS; pit.noise.share = .7;
+        split.noise.kind = PATTERN_KIND_FRACTURES; split.noise.share = .85; split.noise.wide = size * .022;
+        const RField tone = plus_(s, by_(s, plate, .75), plus_(s, by_(s, grain, .55), num_(-.15)));
+        const RField stands_ = plus_(s, both_(s, plus_(s, by_(s, plate, thick * 3.2), both_(s, plate, (RField){.is = FIELD_PIXEL, .pixel = 1.3})), plus_(s, by_(s, deep, .9), num_(.1))),
+            both_(s, plus_(s, grain, num_(-.5)), plus_(s, (RField){.is = FIELD_PIXEL, .pixel = .8}, num_(thick * .5))));
+        ADD(o, (RLayer){.color = shades(s, tone, call_color_of("#241510"), call_color_of("#553020"), call_color_of("#8a5634")), .rough = box_(s, plus_(s, num_(.70), by_(s, grain, .28))), .metal = box_(s, num_(0.)),
+            .height = box_(s, stands_), .fill = 1., .mask = box_(s, step_(s, far, -fine, fine))});
+        ADD(o, (RLayer){.color = ink(s, call_color_of("#a5632f")), .mask = box_(s, by_(s, both_(s, step_(s, plus_(s, far, by_(s, plus_(s, cloud(size * .35, .7, .2, salt + 34), num_(-.5)), size * -.8)), size * .20, 0.), step_(s, grain, .22, .85)), .85))});
+        ADD(o, (RLayer){.color = ink(s, d3(.40, .34, .33)), .multiply = true, .mask = box_(s, both_(s, both_(s, old, deep), step_(s, plus_(s, by_(s, plate, .6), by_(s, grain, .4)), .72, .38)))});
+        ADD(o, (RLayer){.color = ink(s, d3(.34, .27, .24)), .multiply = true, .height = box_(s, num_(-thick * 1.4)), .mask = box_(s, by_(s, both_(s, more_(s, split, pit), step_(s, far, 0., size * .06)), .8))});
     }
-    // What has been bare longest is darkest and deepest, away from the edge.
-    if (rusts) ADD(o, (RLayer){.color = ink(s, d3(.42, .36, .34)), .multiply = true, .mask = box_(s, both_(s, step_(s, far, size * .05, size * .7), by_(s, step_(s, cloud(size * .7, .7, .3, seed * 16 + 15), .35, .7), .75)))});
-    // ---- the primer looks out in a band that is broad here and gone there
+    // ---- the primer looks out in a band that is broad here and gone there, broken as the coat is; none round a pinhole
     const Val first = got(&b, "primer");
     if (given(first) && !(first.kind == V_BOOL && !first.b)) {
         const D3 c = first.kind == V_BOOL ? call_color_of("#8d8a80") : call_color(s, first, "coat() `primer`");
-        const RField wide_ = by_(s, step_(s, cloud(size * .9, .62, .3, seed * 16 + 17), .40, .80), size * .22), into = two_(s, FIELD_HOW_SUB, far, wide_);
-        ADD(o, (RLayer){.color = shades(s, cloud(size * .5, .6, 0., seed * 16 + 18), scaled(c, .82), c, scaled(c, 1.12)), .rough = box_(s, num_(.72)), .metal = box_(s, num_(0.)), .height = box_(s, num_(thick * .5)), .fill = .8, .mask = box_(s, step_(s, into, fine, -fine))});
+        const RField wide_ = both_(s, by_(s, step_(s, cloud(size * 1.1, .6, .3, salt + 17), .42, .78), size * .34), step_(s, before, .34, .50));
+        const RField into = two_(s, FIELD_HOW_SUB, far, plus_(s, wide_, both_(s, by_(s, plus_(s, flakes(size * .3, salt + 36, 0), num_(-.6)), size * .5), step_(s, wide_, 0., size * .1))));
+        const RField mask = both_(s, step_(s, into, fine, -fine), step_(s, wide_, size * .01, size * .03)), worn = cloud(size * .10, .7, 0., salt + 18);
+        ADD(o, (RLayer){.color = shades(s, worn, scaled(c, .66), c, scaled(c, 1.12)), .rough = box_(s, num_(.74)), .metal = box_(s, num_(0.)), .height = box_(s, plus_(s, num_(thick * .5), (RField){.is = FIELD_PIXEL, .pixel = .14})), .fill = .85, .grain = fine_tile("paint"), .mask = box_(s, mask)});
+        if (rusts) ADD(o, (RLayer){.color = ink(s, filter(stain, .85)), .multiply = true, .mask = box_(s, by_(s, both_(s, mask, step_(s, cloud(size * .4, .72, .3, salt + 37), .42, .72)), .8))});
     }
-    // ---- the coat: it buries what is under it, and stands up in places along its edge
-    // Here and there along it, never all round: a ring about every chip is what looks made.
-    const RField stands = both_(s, step_(s, cloud(size * .55, .55, .2, seed * 16 + 19), .50, .64), step_(s, cloud(size * 2.6, .5, .2, seed * 16 + 20), .42, .60));
-    const RField lip = both_(s, step_(s, far, -size * .09, 0.), stands);
-    ADD(o, (RLayer){.height = box_(s, plus_(s, num_(thick), by_(s, lip, thick * 5. * lift))), .fill = .92, .mask = box_(s, kept)});
+    // ---- the coat: it buries what is under it. Near the bare places its plates stand at unlike heights, and some have let go and stand off at their edge.
+    const RField off = both_(s, step_(s, flakes(broke, salt + 28, 1), .50, .66), step_(s, cloud(size * 2.6, .5, .2, salt + 20), .40, .58));
+    const RField lip = both_(s, step_(s, far, -size * .13, 0.), off);
+    const RField step_up = plus_(s, num_(thick), (RField){.is = FIELD_PIXEL, .pixel = .48});
+    const RU8RealOpt skin = fine_tile(gloss > .62 ? "paint" : "sprayed");
+    if (any) ADD(o, (RLayer){.height = box_(s, both_(s, step_up, plus_(s, plus_(s, num_(1.), by_(s, lip, 3.2 * lift)), by_(s, both_(s, plus_(s, flakes(broke, salt + 28, 2), num_(-.5)), soon), 1.2 * lift)))), .fill = .96, .grain = skin, .mask = box_(s, kept)});
+    else ADD(o, (RLayer){.height = box_(s, num_(thick)), .fill = .96, .grain = skin});
     if (own_coat) {
         const RLayers coat = call_layers(s, got(&b, "coat"), "coat() `coat`");
         for (size_t i = 0; i < coat.n; i++) { RLayer l = coat.p[i]; l.mask = kept_by(s, l.mask, kept); ADD(o, l); }
     } else {
-        // Whole, it is not one colour either: it was laid on by hand, and faded where the light is.
+        // Whole, it is not one colour either: faded in broad places and where it looks up, chalked, washed down in streaks, rubbed.
         const D3 c = call_color(s, got(&b, "coat"), "coat() `coat`"); const double grey = (c.c[0] + c.c[1] + c.c[2]) / 3.;
-        const D3 pale = between(scaled(c, 1.16), d3(grey, grey, grey), .10);
-        ADD(o, (RLayer){.color = shades(s, plus_(s, by_(s, cloud(size * 7., .55, .3, seed * 16 + 21), .7), by_(s, cloud(size * .5, .7, 0., seed * 16 + 22), .3)), scaled(c, .84), c, pale),
-            .rough = box_(s, plus_(s, num_(gloss - .10), by_(s, cloud(size * 1.6, .7, .3, seed * 16 + 23), .20))), .metal = box_(s, num_(0.)), .mask = box_(s, kept), .height = box_(s, by_(s, cloud(.0035, .5, 0., seed * 16 + 24), .00002))});
+        // What is glossy sheds dirt and does not chalk: enamel, glaze, new paint.
+        const double dull = within(gloss * 2.6 - .3, 0., 1.), much_ = .3 + .7 * dull;
+        const D3 pale = between(c, between(scaled(c, 1.22), d3(grey * 1.25, grey * 1.2, grey * 1.08), .22), much_);
+        const RField broad = cloud(size * 8., .58, .4, salt + 21), up = step_(s, (RField){.is = FIELD_FACING, .facing = UP}, .1, .9);
+        ADD(o, (RLayer){.color = shades(s, plus_(s, plus_(s, by_(s, broad, 1.05), num_(-.12)), plus_(s, by_(s, cloud(size * .8, .6, .3, salt + 22), .16), by_(s, up, .18))), scaled(c, 1. - .26 * much_), c, pale),
+            .rough = box_(s, plus_(s, num_(gloss - .16), plus_(s, by_(s, cloud(size * 1.6, .62, .3, salt + 23), .22), by_(s, broad, .12)))), .metal = box_(s, num_(0.)), .mask = box_(s, kept), .height = box_(s, by_(s, cloud(most(size * .16, .004), .5, 0., salt + 24), .00004 * much_))});
+        // And near by: chalk in fine clouds, dirt in the pores, here and there a rub.
+        RField pores = cloud(size * .10, .5, .3, salt + 43), rubs = cloud(size * 1.4, .5, 0., salt + 44);
+        pores.noise.kind = PATTERN_KIND_PITS; pores.noise.share = .5;
+        rubs.noise.kind = PATTERN_KIND_SCRATCHES; rubs.noise.share = .38; rubs.noise.wide = size * .010; rubs.noise.octaves = 5;
+        ADD(o, (RLayer){.color = ink(s, d3(.80, .80, .78)), .multiply = true, .mask = box_(s, by_(s, both_(s, step_(s, cloud(size * .24, .74, .3, salt + 45), .40, .72), kept), .55 * dull))});
+        ADD(o, (RLayer){.color = ink(s, d3(.42, .39, .35)), .multiply = true, .height = box_(s, num_(-thick * .5)), .mask = box_(s, by_(s, both_(s, both_(s, pores, kept), step_(s, cloud(size * 1.8, .6, .4, salt + 47), .52, .74)), .7))});
+        ADD(o, (RLayer){.color = ink(s, between(pale, d3(.62, .60, .56), .35)), .rough = box_(s, num_(least(gloss + .2, .9))), .height = box_(s, num_(-thick * .25)), .mask = box_(s, by_(s, both_(s, both_(s, rubs, kept), step_(s, cloud(size * 4., .5, .3, salt + 46), .42, .62)), .75))});
+        RField wash = cloud(size * .22, .6, .15, salt + 38);
+        wash.noise.stretch = d3(16., 1., 1.); wash.noise.laid = LIE_WAY; wash.noise.way = (RD3Opt){true, UP};
+        ADD(o, (RLayer){.color = ink(s, d3(.70, .69, .65)), .multiply = true, .mask = box_(s, by_(s, both_(s, both_(s, step_(s, wash, .46, .74), step_(s, cloud(size * 5., .55, .3, salt + 39), .40, .70)), kept), dull * .75))});
     }
-    if (crackle > 0.) {
-        RField net = cloud(size * .36, .5, .5, seed * 16 + 25);
-        net.noise.kind = PATTERN_KIND_CRACKS; net.noise.octaves = 5;
-        const RField line = both_(s, both_(s, step_(s, net, .065, .015), kept), step_(s, patch, .62 - .45 * crackle, .80 - .45 * crackle));
-        ADD(o, (RLayer){.color = ink(s, d3(.34, .31, .28)), .multiply = true, .height = box_(s, num_(-thick)), .mask = box_(s, line)});
+    // ---- its cracks: they break it in height, run to the bare places, and lie thick in one quarter and not at all in the next
+    if (any || crackle > 0.) {
+        RField net = cloud(broke, .5, 0., salt + 28);
+        net.noise.kind = PATTERN_KIND_FRACTURES; net.noise.wide = size * .022; net.noise.share = .55 + .35 * crackle;
+        RField where_ = both_(s, step_(s, before, .06, .30), step_(s, cloud(size * 2.4, .5, .2, salt + 31), .44, .58));
+        if (crackle > 0.) where_ = more_(s, where_, step_(s, cloud(size * 3.2, .55, .3, salt + 25), .70 - .50 * crackle, .80 - .50 * crackle));
+        const RField line = both_(s, both_(s, net, kept), where_);
+        ADD(o, (RLayer){.color = ink(s, rusts ? d3(.20, .135, .10) : d3(.26, .23, .20)), .multiply = true, .rough = box_(s, num_(.85)), .height = box_(s, by_(s, step_up, -1.3)), .mask = box_(s, line)});
     }
-    // ---- what comes of it: shade under a lip that stands off, a stain round the place, and what ran down from it
-    if (lift > 0.) ADD(o, (RLayer){.color = ink(s, d3(.30, .27, .25)), .multiply = true, .mask = box_(s, by_(s, both_(s, both_(s, step_(s, far, size * .035, 0.), step_(s, far, -fine, fine)), stands), .8 * lift))});
+    // ---- what comes of it: shade under its edge, deeper where that stands off; rust that creeps out from under it; what ran down
+    if (lift > 0. && any) ADD(o, (RLayer){.color = ink(s, d3(.20, .17, .16)), .multiply = true, .mask = box_(s, both_(s, both_(s, step_(s, far, size * .034, 0.), step_(s, far, -fine, fine)), plus_(s, num_(.20), by_(s, off, 1.1 * lift))))});
     if (halo > 0. && any) {
-        const RField ring = step_(s, plus_(s, far, by_(s, plus_(s, cloud(size * .8, .65, .3, seed * 16 + 27), num_(-.5)), size * .55)), -size * .5, size * .02);
-        ADD(o, (RLayer){.color = ink(s, stain), .rough = box_(s, num_(.78)), .mask = box_(s, by_(s, both_(s, both_(s, both_(s, ring, ring), place), kept), halo * .85))});
+        const RField ragged = plus_(s, far, by_(s, plus_(s, cloud(size * .6, .70, .3, salt + 27), num_(-.5)), size * .7)), ring = step_(s, ragged, -size * .55, size * .05);
+        ADD(o, (RLayer){.color = ink(s, filter(stain, 1.)), .multiply = true, .mask = box_(s, by_(s, both_(s, both_(s, both_(s, ring, ring), both_(s, place, step_(s, before, .16, .44))), kept), least(halo * 1.5, 1.)))});
+        // From under the edge itself, in tongues: a thin crust that hides the paint, or it would be a veil of a third colour.
+        const RField under_it = step_(s, plus_(s, far, by_(s, cloud(size * .22, .70, .2, salt + 40), size * .36)), size * .125, size * .150);
+        ADD(o, (RLayer){.color = shades(s, cloud(size * .10, .7, 0., salt + 41), scaled(stain, .75), rusts ? call_color_of("#7d4524") : stain, rusts ? call_color_of("#a06436") : scaled(stain, 1.2)), .rough = box_(s, num_(.86)),
+            .height = box_(s, by_(s, cloud(size * .07, .7, 0., salt + 42), thick * .5)), .mask = box_(s, by_(s, both_(s, both_(s, under_it, step_(s, before, .30, .34)), kept), least(halo * 2., 1.)))});
     }
     if (runs > 0. && any) {
-        const RField down = {.is = FIELD_RUNS, .runs = {.of = box_(s, lost), .long_ = size * 5., .wide = size * .13, .share = .55, .seed = seed + 5}};
-        const RField broken = plus_(s, num_(.55), by_(s, (RField){.is = FIELD_NOISE, .noise = {.kind = PATTERN_KIND_FBM, .size = size * .12, .stretch = {{9., 1., 1.}}, .octaves = 5, .rough = .5, .seed = seed + 6, .share = .5, .laid = LIE_WAY, .way = {true, UP}}}, .8));
-        ADD(o, (RLayer){.color = shades(s, down, between(stain, d3(.45, .34, .24), .35), stain, scaled(stain, .7)), .rough = box_(s, num_(.74)), .mask = box_(s, by_(s, both_(s, both_(s, two_(s, FIELD_HOW_MIN, by_(s, down, 1.5), num_(1.)), broken), step_(s, far, size * .12, 0.)), runs))});
+        const RField down = {.is = FIELD_RUNS, .runs = {.of = box_(s, lost), .long_ = size * 5., .wide = size * .20, .share = .32, .seed = seed + 5}};
+        RField streak = cloud(size * .12, .55, .1, seed + 6);
+        streak.noise.stretch = d3(12., 1., 1.); streak.noise.laid = LIE_WAY; streak.noise.way = (RD3Opt){true, UP};
+        const RField broken = step_(s, streak, .22, .66), below = both_(s, broken, step_(s, far, size * .12, 0.));
+        ADD(o, (RLayer){.color = ink(s, filter(stain, 1.)), .multiply = true, .rough = box_(s, num_(.72)), .mask = box_(s, by_(s, both_(s, two_(s, FIELD_HOW_MIN, by_(s, down, 1.9), num_(1.)), below), least(runs * 1.4, 1.)))});
+        ADD(o, (RLayer){.color = ink(s, stain), .rough = box_(s, num_(.80)), .mask = box_(s, by_(s, both_(s, step_(s, down, .50, .80), below), runs))});
     }
     if (BAD) return WRONG_;
     return call_mat(s, o);

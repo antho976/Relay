@@ -315,7 +315,7 @@ static const struct { const char *name; uint32_t is; } KINDS[] = {
     {"smooth", PATTERN_KIND_SMOOTH}, {"fbm", PATTERN_KIND_FBM}, {"ridge", PATTERN_KIND_RIDGE}, {"cells", PATTERN_KIND_CELLS}, {"cracks", PATTERN_KIND_CRACKS}, {"spots", PATTERN_KIND_SPOTS}, {"fibres", PATTERN_KIND_FIBRES}, {"wood", PATTERN_KIND_WOOD},
     {"scratches", PATTERN_KIND_SCRATCHES}, {"weave", PATTERN_KIND_WEAVE}, {"warp", PATTERN_KIND_WARP}, {"knit", PATTERN_KIND_KNIT}, {"bricks", PATTERN_KIND_BRICKS}, {"brick", PATTERN_KIND_BRICK}, {"leaves", PATTERN_KIND_LEAVES}, {"leaf", PATTERN_KIND_LEAF},
     {"grain", PATTERN_KIND_FIBRES}, {"grit", PATTERN_KIND_GRIT}, {"crystals", PATTERN_KIND_CRYSTALS}, {"facets", PATTERN_KIND_FACETS}, {"rings", PATTERN_KIND_RINGS}, {"knots", PATTERN_KIND_KNOTS}, {"end", PATTERN_KIND_END}, {"veins", PATTERN_KIND_VEINS},
-    {"strokes", PATTERN_KIND_STROKES}};
+    {"strokes", PATTERN_KIND_STROKES}, {"plates", PATTERN_KIND_PLATES}, {"fractures", PATTERN_KIND_FRACTURES}, {"pits", PATTERN_KIND_PITS}};
 /// Which way a pattern runs, by a word or a direction. False: told.
 static bool runs_along(Star *s, Val v, RPattern *o) {
     static const char *const WAYS[] = {"down", "along", "round", "grain", "x", "y", "z"};
@@ -338,7 +338,8 @@ static bool runs_along(Star *s, Val v, RPattern *o) {
 static bool runs_any_way(uint32_t is) {
     switch (is) {
         case PATTERN_KIND_SMOOTH: case PATTERN_KIND_FBM: case PATTERN_KIND_RIDGE: case PATTERN_KIND_CELLS: case PATTERN_KIND_CRACKS: case PATTERN_KIND_SPOTS: case PATTERN_KIND_FIBRES: case PATTERN_KIND_GRIT:
-        case PATTERN_KIND_CRYSTALS: case PATTERN_KIND_FACETS: case PATTERN_KIND_VEINS: case PATTERN_KIND_STROKES: return true;
+        case PATTERN_KIND_CRYSTALS: case PATTERN_KIND_FACETS: case PATTERN_KIND_VEINS: case PATTERN_KIND_STROKES:
+        case PATTERN_KIND_PLATES: case PATTERN_KIND_FRACTURES: case PATTERN_KIND_PITS: return true;
         default: return false;
     }
 }
