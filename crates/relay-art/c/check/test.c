@@ -181,7 +181,9 @@ static void pairs(const char *path) {
         const char *name = ones.p[i].name + 3, *end = strchr(name, '_');
         const CheckFinding *is = NULL;
         for (size_t k = 0; end && k < c.findings.n; k++) if (strlen(c.findings.p[k].check) == (size_t)(end - name) && !strncmp(c.findings.p[k].check, name, (size_t)(end - name))) is = &c.findings.p[k];
-        const bool right = end && (is != NULL) == !strcmp(end, "_Yes");
+        bool right = end && (is != NULL) == !strncmp(end, "_Yes", 4);
+        // A corner of the profile of what is round enough wants another cure than a round of nine sides.
+        if (is && !strncmp(name, "coarse", 6)) right &= (strstr(is->message, "runs round the body") != NULL) == !strcmp(end, "_Yes_Rim");
         printf("%s: %s%s\n", ones.p[i].name, is ? is->message : "nothing", right ? "" : "  WRONG");
         good &= right;
     }

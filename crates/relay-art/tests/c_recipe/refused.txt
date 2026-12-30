@@ -618,3 +618,16 @@ world.pieces("Keep", "castle", pieces="used").build(["##"], doors=[(0, 0)]) # is
 world.pieces("Keep", "castle", pieces="used").own("Wall", a) # a name of its own
 world.pieces("Keep", "castle", pieces="used").shape("Wol") # has no piece "Wol"
 a.socket("My lamp", (0, 0, 1)) # 
+tex.noise("fbm", .02, along="sideways") # noise() `along` is one of
+tex.noise("bricks", .02, along="down") # is for what fills the room
+tex.noise("fbm", .02, along=(0, 0, 0)) # are not all 0
+tex.margin(.5) # whose edge lies where it is .5
+tex.margin(tex.raised(.02, .001)) # asks for tex.raised or tex.sunk
+tex.runs() # begin at the lower edges of a mask
+tex.runs(at=[(0, 1)]) # is a place (x, y, z) near the surface
+tex.coat("#ffffff", by="rain") # coat() `by` has
+tex.coat("#ffffff", by={"wet": 3}) # how much each takes
+tex.coat("#ffffff", at=[(0, 0)]) # coat() `at` is places
+tex.coat("#ffffff", rag=.3) # tears the edge of your own mask
+tex.coat("plaster", rough=.3) # this one is a material
+tex.coat("#ffffff", on="nothing") # no ready material
