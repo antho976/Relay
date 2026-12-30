@@ -332,6 +332,7 @@ Follows rig_follows(const Driven *d);
 
 // ---- range.c: a few poses past what most clips do, for what is worn to be tried in
 Poses rig_poses(Mem *m, const Figure *f, bool feet);
+Poses rig_high_poses(Mem *m, const Figure *f);                               // a thigh up to the ribs
 
 // ---- parts.c: what of a body can rest on something
 typedef enum { REST_FOOT, REST_KNEE, REST_HAND, REST_ELBOW, REST_SEAT, REST_BACK, REST_HEAD } RestKind;
