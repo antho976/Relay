@@ -16,7 +16,9 @@ DONE 2026-12-30 13:43 1057759dc
 11. Weak: `look` still says a false "drawn on: Head: cracks or chips are only in its colour" on the cat's painted coat (older, c/caught). No sound set of fur strips was at hand, so wrong fur is
     proven on turned copies of one cat. `view` still says only "expected value" for NaN in a file's JSON.
 12. Joining: git merges cleanly with heaps2 and photos; it conflicts in texts and service/test.c with frontpage, in door/ with onebody and join66, in recipe/key.c with eyes2 (not changed here).
-13. The judge's list is below; the best one to measure next: a colour border between two stuffs with no step in the form (plaster on brick).
+13. Deleted by mistake as mine: target/kept and target/one of this worktree. The folder is older than this task, so some of what lay in them was earlier workers' (kept objects, test programs and
+    their logs from one.sh). Both are made again by building; the next build here is a full one (some 5 minutes). Everything else in target/ was left.
+14. The judge's list is below; the best one to measure next: a colour border between two stuffs with no step in the form (plaster on brick).
 
 ## What is done
 - `look`, and `view` of a .glb, tell the great faults of the file themselves: at most three lines, the worst first, each with its mending; before what a stranger finds wrong.
