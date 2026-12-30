@@ -197,6 +197,36 @@ static bool marks(File *f, ProbeFile *o, const Json *is, const Xf *stood, size_t
     }
     return true;
 }
+/// Surfaces may share one list of points, of which each uses its own: from `base` on only those stay that a triangle of this one has. How many.
+static size_t used_only(Mem *m, ProbeFile *o, size_t base, Tris *tris) {
+    const size_t n = o->at.n - base;
+    size_t left = 0;
+    Ids now = {0};
+    SIZED(m, now, n);
+    FILL(now, UINT32_MAX);
+    for (size_t t = 0; t < tris->n; t++) for (int k = 0; k < 3; k++) AT(now, tris->p[t].v[k] - base) = 0;
+    for (size_t i = 0; i < n; i++) if (now.p[i] != UINT32_MAX) now.p[i] = (uint32_t)left++;
+    if (left == n || !left) return n;
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t to = now.p[i];
+        if (to == UINT32_MAX) continue;
+        AT(o->at, base + to) = AT(o->at, base + i); AT(o->way, base + to) = AT(o->way, base + i); AT(o->uv, base + to) = AT(o->uv, base + i);
+        AT(o->tan, base + to) = AT(o->tan, base + i); AT(o->color, base + to) = AT(o->color, base + i);
+    }
+    o->at.n = o->way.n = o->uv.n = o->tan.n = o->color.n = base + left;
+    for (size_t k = 0; k < o->marks.n; k++) {
+        ProbeMark *w = &o->marks.p[k];
+        if (w->has.n != base + n) continue;
+        for (size_t i = 0; i < n; i++) if (now.p[i] != UINT32_MAX) {
+            AT(w->has, base + now.p[i]) = AT(w->has, base + i);
+            for (size_t c = 0; c < w->each; c++) AT(w->of, (base + now.p[i]) * w->each + c) = AT(w->of, (base + i) * w->each + c);
+        }
+        w->has.n = base + left;
+        w->of.n = (base + left) * w->each;
+    }
+    for (size_t t = 0; t < tris->n; t++) for (int k = 0; k < 3; k++) tris->p[t].v[k] = (uint32_t)base + AT(now, tris->p[t].v[k] - base);
+    return left;
+}
 static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const Xfs *skin, const char *name, bool hull) {
     Mem *m = f->m;
     const Json *is = json_get(p, "attributes"), *more = json_get(p, "extensions"), *which = json_get(p, "indices");
@@ -296,8 +326,9 @@ static bool surface(File *f, ProbeFile *o, const Json *p, const Xf *stood, const
     if (hull) { hull_ = mesh_of_tris(m, hull_.at, tris); PUSH(m, o->hulls, hull_); return true; }
     const size_t from = o->tris.n;
     if (!count) return true;
+    const size_t mine = used_only(m, o, base, &tris);
     for (size_t t = 0; t < count; t++) { PUSH(m, o->tris, tris.p[t]); PUSH(m, o->part, (uint32_t)o->parts.n); }
-    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0, n, nan_way, nan_uv}));
+    PUSH(m, o->parts, ((ProbePart){name, mat < o->mats.n ? (uint32_t)mat : PROBE_NONE, from, o->tris.n, way.n > 0, uv.n > 0, json_get(is, "COLOR_0")->kind == JSON_NUMBER, tan.n > 0, mine, nan_way, nan_uv}));
     return true;
 }
 

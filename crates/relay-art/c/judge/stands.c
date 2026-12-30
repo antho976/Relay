@@ -14,6 +14,7 @@ void judge_stands(Mem *m, const Figure *f, Pose g, float tall, RigFindings *out)
     const size_t bones = f->joints.n;
     size_t legs = 0, arms = 0, tails = 0;
     float down = 0.f, along[2] = {0.f, 0.f}, all = 0.f;
+    V3 one_way = v3(0.f, 0.f, 0.f);
     if (bones < 6 || g.n < bones) return;
     for (size_t j = 0; j < bones; j++) {
         const Joint *b = &f->joints.p[j];
@@ -33,11 +34,13 @@ void judge_stands(Mem *m, const Figure *f, Pose g, float tall, RigFindings *out)
         legs++;
         down -= way.c[2];
         for (int k = 0; k < 2; k++) along[k] += fabsf(way.c[k]);
+        one_way = add(one_way, way);
         all += far;
     }
     if (legs < 2 || legs > 4 || !(all > 0.f)) return;
     if (down < -.7f * all) SAY("up", "it stands on its head: its legs go up from its hips", "turn it over where it was made; glTF has +Y up and an export from Z up has to say so");
-    else if (fabsf(down) < .3f * all) SAY("up", rig_words(m, "it lies down: its legs run along %s and not down", along[1] > along[0] ? "Y" : "X"), "turn it a quarter up where it was made (glTF has +Y up, and an export from Z up has to say so), unless it is to lie");
+    // Legs that go apart to all sides are those of one that squats or crawls, a toad or a spider: one that was laid down has them side by side.
+    else if (fabsf(down) < .3f * all && len(one_way) > .7f * all) SAY("up", rig_words(m, "it lies down: its legs run along %s and not down", along[1] > along[0] ? "Y" : "X"), "turn it a quarter up where it was made (glTF has +Y up, and an export from Z up has to say so), unless it is to lie");
     // Two legs and arms: a person, or near one.
-    else if (legs == 2 && arms > 1 && !tails && tall <= 30.f && (tall > 6.f || tall < .1f)) SAY("size", rig_words(m, "it has a person's bones and is %.3g m tall", (double)tall), "check the units it was exported in, and what scale the import adds; a person is about 1.8 m");
+    else if (down > .5f * all && legs == 2 && arms > 1 && !tails && tall <= 30.f && (tall > 6.f || tall < .1f)) SAY("size", rig_words(m, "it has a person's bones and is %.3g m tall", (double)tall), "check the units it was exported in, and what scale the import adds; a person is about 1.8 m");
 }

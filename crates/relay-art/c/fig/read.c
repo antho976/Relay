@@ -400,6 +400,27 @@ static bool morphs_of(In *in, const Json *mesh, const Json *prim, const Xf *put,
     }
     return true;
 }
+/// Surfaces of a file may share one list of points, of which each uses its own: what no triangle of this one has is let go, or it is judged and counted once
+/// for each surface.
+static void used_only(Mem *m, RawMesh *o) {
+    Ids now = {0};
+    size_t n = 0;
+    SIZED(m, now, o->at.n);
+    FILL(now, UINT32_MAX);
+    for (size_t i = 0; i < o->tris.n; i++) for (int k = 0; k < 3; k++) AT(now, o->tris.p[i].v[k]) = 0;
+    for (size_t v = 0; v < now.n; v++) if (now.p[v] != UINT32_MAX) now.p[v] = (uint32_t)n++;
+    if (n == now.n || !n) return;
+    for (size_t v = 0; v < now.n; v++) if (now.p[v] != UINT32_MAX) { AT(o->at, now.p[v]) = o->at.p[v]; if (o->skin.n) AT(o->skin, now.p[v]) = AT(o->skin, v); }
+    o->at.n = n;
+    if (o->skin.n) o->skin.n = n;
+    for (size_t i = 0; i < o->tris.n; i++) for (int k = 0; k < 3; k++) o->tris.p[i].v[k] = AT(now, o->tris.p[i].v[k]);
+    for (size_t i = 0; i < o->morphs.n; i++) {
+        Morph *by = &o->morphs.p[i];
+        size_t left = 0;
+        for (size_t k = 0; k < by->moves.n; k++) if (AT(now, by->moves.p[k].v) != UINT32_MAX) by->moves.p[left++] = (Move){AT(now, by->moves.p[k].v), by->moves.p[k].by};
+        by->moves.n = left;
+    }
+}
 static bool meshes_of(In *in) {
     File *f = &in->f;
     Mem *m = f->m;
@@ -427,6 +448,7 @@ static bool meshes_of(In *in) {
             else if (!indices(f, of, &idx)) return false;
             for (size_t i = 0; i < idx.n; i++) if (AT(idx, i) >= out.at.n) return no(f, "a face of a point it has not");
             if (!corners(in, prim, at, &put, &idx, &out) || (skin && !weighed(in, at, skin, &out)) || !morphs_of(in, mesh, prim, &put, &called.of, &out)) return false;
+            used_only(m, &out);
             PUSH(m, in->raw.meshes, out);
         }
         PUSH(m, in->morphs, called);

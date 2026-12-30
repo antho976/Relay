@@ -443,7 +443,7 @@ static int strides(void) {
     return 0;
 }
 /// A body of legs and arms, turned about X by so many degrees and as large; `legs` 0: its legs have names that say nothing.
-static Figure upright(Mem *m, float turned, float large, bool named) {
+static Figure upright(Mem *m, float turned, float large, bool named, bool squats) {
     static const struct { const char *name; size_t on; V3 at; } OF[12] = {{"root", NO_BONE, {{0.f, 0.f, 0.f}}}, {"pelvis", 0, {{0.f, 0.f, .95f}}}, {"spine_01", 1, {{0.f, 0.f, .2f}}}, {"head", 2, {{0.f, 0.f, .5f}}},
         {"thigh_l", 1, {{.1f, 0.f, 0.f}}}, {"calf_l", 4, {{0.f, 0.f, -.45f}}}, {"foot_l", 5, {{0.f, 0.f, -.42f}}}, {"thigh_r", 1, {{-.1f, 0.f, 0.f}}}, {"calf_r", 7, {{0.f, 0.f, -.45f}}}, {"foot_r", 8, {{0.f, 0.f, -.42f}}},
         {"hand_l", 2, {{.6f, 0.f, .3f}}}, {"hand_r", 2, {{-.6f, 0.f, .3f}}}};
@@ -453,17 +453,19 @@ static Figure upright(Mem *m, float turned, float large, bool named) {
         const bool leg = j > 3 && j < 10;
         PUSH(m, f.joints, ((Joint){named || !leg ? SPOT(OF, j).name : rig_words(m, "bone_%zu", j), SPOT(OF, j).on, {mul(SPOT(OF, j).at, large), {{j ? 0.f : sinf(half), 0.f, 0.f, j ? 1.f : cosf(half)}}, v3(1.f, 1.f, 1.f)}}));
     }
+    // A toad: each leg out to its own side.
+    if (squats) for (size_t j = 5; j < 10; j++) if (j != 7) f.joints.p[j].rest.t = v3(j < 7 ? .4f : -.4f, .1f, 0.f);
     return f;
 }
 static int uprights(void) {
-    static const struct { float turned, large, tall; bool named; const char *check, *words; } ALL[] = {
-        {0.f, 1.f, 1.8f, true, NULL, ""}, {90.f, 1.f, .4f, true, "up", "lies down: its legs run along Y"}, {180.f, 1.f, 1.8f, true, "up", "stands on its head"}, {0.f, 10.f, 18.f, true, "size", "18 m tall"},
-        {90.f, 1.f, .4f, false, NULL, ""}, {20.f, 1.f, 1.8f, true, NULL, ""}};
+    static const struct { float turned, large, tall; bool named; const char *check, *words; bool squats; } ALL[] = {
+        {0.f, 1.f, 1.8f, true, NULL, "", false}, {90.f, 1.f, .4f, true, "up", "lies down: its legs run along Y", false}, {180.f, 1.f, 1.8f, true, "up", "stands on its head", false}, {0.f, 10.f, 18.f, true, "size", "18 m tall", false},
+        {90.f, 1.f, .4f, false, NULL, "", false}, {20.f, 1.f, 1.8f, true, NULL, "", false}, {0.f, 1.f, .08f, true, NULL, "", true}};
     int wrong = 0;
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
         Mem m;
         mem_open(&m);
-        const Figure f = upright(&m, ALL[i].turned, ALL[i].large, ALL[i].named);
+        const Figure f = upright(&m, ALL[i].turned, ALL[i].large, ALL[i].named, ALL[i].squats);
         RigFindings l = {0};
         judge_stands(&m, &f, rig_stands(&m, &f), ALL[i].tall, &l);
         const bool right = ALL[i].check ? l.n == 1 && !strcmp(l.p[0].check, ALL[i].check) && strstr(l.p[0].message, ALL[i].words) : !l.n;
@@ -481,7 +483,7 @@ static int uprights(void) {
     for (int k = 0; k < 3; k++) {
         Mem m;
         mem_open(&m);
-        Figure f = upright(&m, 0.f, 1.f, true);
+        Figure f = upright(&m, 0.f, 1.f, true, false);
         PUSH(&m, f.mesh.from, 0);
         Clip c = {.name = "Walk", .fps = 30.f, .looped = true};
         for (size_t i = 0; i < 31; i++) {

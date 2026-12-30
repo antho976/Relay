@@ -60,6 +60,12 @@ told("so do shape and stuffs", off(middles(o), middles(b)) < 2e-4 and b.mats == 
 told("and it moves as it did", off(middles(o.posed({"leg": (30, 10, 0), "head": (0, 0, 40)})), middles(b.posed({"leg": (30, 10, 0), "head": (0, 0, 40)}))) < 3e-4)
 told("its looks too", b.looks["Eye"]["rough"] == .1 and off(b.looks["Eye"]["color"], (64 / 255, 32 / 255, 16 / 255)) < .003, b.looks["Eye"])
 
+# A wide stone under it that hangs on its head: a loose piece on one bone is held as it was meant, though its far end is nearer to others. And silence is the answer.
+stone = ball(24, (.16, .16, .02), (.0, 0, -.16), mat="Stone")
+stone.bones, stone.joints, stone.weights = bones, np.full((len(stone.v), 4), 3), np.tile(np.float32([1, 0, 0, 0]), (len(stone.v), 1))
+said = str((o + stone).check())
+told("a loose stone is no skin gone astray", "held by bones far" not in said, said[:200])
+
 # Colours by point: one for all is the stuff's, many are told to be lost, and baked they are kept.
 m = ball(c=(200, 100, 60))
 m.write("one.glb")
