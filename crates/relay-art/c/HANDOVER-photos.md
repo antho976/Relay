@@ -15,8 +15,9 @@ Tried on 31 makers' models of round 7 (`round7/runs/<word>/out.glb`) with the re
 
 1. **Soldiers, 4 of 8**: front or back is asked though anybody sees a face. The colours within (`aim_inner`) tell too little on dark gear. With `"turn": 0` said, tried on an earlier
    build of the day, most still had no camera that fits: the picture is cut at the chest and the models are whole.
-2. **A thing that runs out of the picture** (boat, cat's head, ruin, soldiers) has no camera by its outline. Only points help, and nobody has yet tried on these pictures whether a maker's
-   four points are good enough. That is the first thing to try.
+2. **A thing that runs out of the picture** (boat, cat's head, ruin, soldiers) has no camera by its outline; points help. Tried once, on the cat `munenugo`: six rough points (eyes, nose,
+   mouth, ear tips) sent back as the answer asks gave a camera and two places that look right. But the lens came out at 2127 mm, and one colour word was false: "darker, redder, photo
+   #fbfaf9" is the white ground behind the ear's fur. Colours by place (`photo_toned`) should keep off the outline of fur. Boat, ruin and soldiers were not tried by points.
 3. **Things in a row** (barrels): how far they stand apart is said too large (19 to 20 % where I measured about 14 %): the picture is put together of four, each by a camera of its own.
    Two models of five are taken for seen aslant, and the true word stands in `guess` only.
 4. **Not found among the spoiled**: a bed roll 25 % too high, a bottle 20 % taller (clear glass, grown outline), a helmet 20 % larger. In all three the camera or the outline gives way.
