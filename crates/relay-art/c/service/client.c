@@ -30,7 +30,22 @@ static int reach(const char *path) {
 }
 bool client_any(const char *socket) { int fd = reach(socket); if (fd >= 0) close(fd); return fd >= 0; }
 
-static void *taken_in(void *pid) { while (waitpid((pid_t)(intptr_t)pid, NULL, 0) < 0 && errno == EINTR) { } return NULL; }
+/// The daemons this program started and that go on, the last few: they are everybody's, and whoever ends what this program is at leaves them alone.
+static struct { pthread_mutex_t lock; pid_t of[16]; unsigned next; } started = {.lock = PTHREAD_MUTEX_INITIALIZER};
+bool client_started(pid_t pid) {
+    bool is = false;
+    pthread_mutex_lock(&started.lock);
+    for (size_t i = 0; i < sizeof started.of / sizeof *started.of; i++) is |= started.of[i] == pid;
+    pthread_mutex_unlock(&started.lock);
+    return is && pid > 0;
+}
+static void *taken_in(void *pid) {
+    while (waitpid((pid_t)(intptr_t)pid, NULL, 0) < 0 && errno == EINTR) { }
+    pthread_mutex_lock(&started.lock);
+    for (size_t i = 0; i < sizeof started.of / sizeof *started.of; i++) if (started.of[i] == (pid_t)(intptr_t)pid) started.of[i] = 0;
+    pthread_mutex_unlock(&started.lock);
+    return NULL;
+}
 /// This program as the daemon, `serve`: a process group of its own, so that ending the chat that happened to start it does not end it for every
 /// other; and none of that chat's Relay identity, by which Relay takes away what a chat left.
 static const char *start(Mem *m) {
@@ -64,7 +79,10 @@ static const char *start(Mem *m) {
     posix_spawnattr_setpgroup(&attr, 0);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
     pid_t pid = 0;
+    pthread_mutex_lock(&started.lock);
     int e = posix_spawn(&pid, name, &acts, &attr, args, env.p);
+    if (!e) started.of[started.next++ % (sizeof started.of / sizeof *started.of)] = pid;
+    pthread_mutex_unlock(&started.lock);
     posix_spawn_file_actions_destroy(&acts);
     posix_spawnattr_destroy(&attr);
     if (e) return service_os(m, e);

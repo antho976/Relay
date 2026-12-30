@@ -126,7 +126,8 @@ static void children_end(void) {
         FILE *f = e->d_name[0] == '.' ? NULL : fopen(path, "rb");
         while (f && fscanf(f, "%23s", child) == 1) {
             const pid_t p = (pid_t)strtol(child, NULL, 10);
-            if (p > 1 && kill(-p, SIGKILL)) kill(p, SIGKILL);
+            // But for a daemon that an MCP server had to start: that agent was ended, and with it went what all the others waited for.
+            if (p > 1 && !client_started(p) && kill(-p, SIGKILL)) kill(p, SIGKILL);
         }
         if (f) fclose(f);
     }

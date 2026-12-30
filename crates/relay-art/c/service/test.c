@@ -25,6 +25,7 @@
 //                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
 //   test starts <n>      n daemons started at once, again and again: one serves, and the end of one takes nobody else's socket away
 //   test follows <n>    a daemon whose program was replaced, or that is to stop once others are served, takes nobody new while it is asked on and on
+//   test outlives 1      an agent whose MCP server had to start the daemon is killed: what another waits for goes on
 //   test again 1         what takes seconds and is asked again is taken from the shelf by another process, and asked anew when what it is of was changed
 //   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
@@ -70,6 +71,7 @@
 // run: alone 4
 // run: starts 16
 // run: follows 2
+// run: outlives 1
 // run: again 1
 // run: rests 1
 // run: shared 300
@@ -93,6 +95,7 @@
 #include "model/npz.h"
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -1355,6 +1358,41 @@ static void follows(int many) {
     mem_close(&m);
     printf("the next one is found while the one before is asked on and on\n");
 }
+/// The daemon is everybody's, whoever happened to start it: one agent's end was every other's.
+static void outlives(void) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    int in[2], out[2], status;
+    Mem m;
+    Text last;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    setenv("XDG_RUNTIME_DIR", fmt3(&m, dir, "run"), 1);
+    setenv("XDG_CACHE_HOME", fmt3(&m, dir, "cache"), 1);
+    if (pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC)) SAY("no pipe\n");
+    fflush(stdout);
+    const pid_t agent = fork();
+    if (!agent) { dup2(in[0], 0); dup2(out[1], 1); execl("/proc/self/exe", "relay-art", "session", root, (char *)NULL); _exit(4); }
+    close(in[0]);
+    close(out[1]);
+    const char *q = jot_fmt(&m, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"art_build\",\"arguments\":{\"recipe\":\"crate.star\"}}}\n");
+    if (write(in[1], q, strlen(q)) != (ssize_t)strlen(q)) SAY("nobody hears the agent\n");
+    char c;
+    for (int lines = 0; lines < 2;) { const ssize_t k = read(out[0], &c, 1); if (k <= 0) SAY("the agent gets no answer\n"); lines += c == '\n'; }
+    const int fd = line_to(serve_socket(&m));
+    tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"effect\",\"kind\":\"smoke\",\"out\":\"fx/s.png\",\"frames\":8,\"size\":512,\"root\":\"%s\",\"id\":\"x\"}\n", root)));
+    nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+    kill(agent, SIGKILL);
+    while (waitpid(agent, &status, 0) < 0 && errno == EINTR) { }
+    if (until(&m, fd, "\"x\"", &last) != 1 || jot_find(last, "\"ok\":true") == SIZE_MAX) SAY("another's call went with the agent that had started the daemon\n");
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"e\"}\n"));
+    if (until(&m, fd, "\"e\"", &last) != 1) SAY("it does not end\n");
+    close(fd);
+    close(in[1]);
+    close(out[0]);
+    walk(dir, true);
+    mem_close(&m);
+    printf("the daemon outlives who started it\n");
+}
 /// What takes seconds and is asked again by another process, under another name: the same to the byte, and from the shelf. What was changed is asked anew.
 static void again(void) {
     static const char HEAP[] = "a = Asset(\"SM_Cube\")\na.box((.3, .3, .3), at=(0, 0, .15), mat=\"Oak\")\nb = a.done()\nfor i in range(60):\n    put(b, (i %% 6 * .5, i // 6 * .5, 0))\nput(b, (0, 0, %s))\n";
@@ -2083,6 +2121,9 @@ int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
     if (argc > 1 && !strcmp(argv[1], "asks")) return guard_work(argc - 2, argv + 2);
+    // As the program's own `mcp` and the daemon it starts.
+    if (argc == 3 && !strcmp(argv[1], "session")) return mcp_serve(argv[2]);
+    if (argc == 2 && !strcmp(argv[1], "serve")) { Mem m; mem_open(&m); return serve_start(&m, &(ServeSet){.socket = serve_socket(&m), .idle = 60., .shelf = serve_shelf(&m), .program = OURS, .left = lots}) ? 3 : 0; }
     if (argc == 4 && !strcmp(argv[1], "serves")) { Mem m; mem_open(&m); printf("it does not serve: %s\n", serve_start(&m, &(ServeSet){.socket = argv[2], .idle = 60., .shelf = argv[3], .program = OURS, .left = lots})); return 3; }
     if (argc != 3 && !(argc == 4 && !strcmp(argv[1], "mixed"))) return 2;
     if (!strcmp(argv[1], "calls")) calls(atoi(argv[2]), 41);
@@ -2119,6 +2160,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "alone")) alone(atoi(argv[2]));
     else if (!strcmp(argv[1], "starts")) starts(atoi(argv[2]));
     else if (!strcmp(argv[1], "follows")) follows(atoi(argv[2]));
+    else if (!strcmp(argv[1], "outlives")) outlives();
     else if (!strcmp(argv[1], "again")) again();
     else if (!strcmp(argv[1], "rests")) rests();
     else if (!strcmp(argv[1], "listed")) listed(atoi(argv[2]));
