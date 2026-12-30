@@ -406,9 +406,33 @@ CALL(tex_stitch) {
     o.off = real(&b, "off", 0.); o.long_ = above(s, real(&b, "long", 0.0045), "stitch() `long`"); o.gap = most(real(&b, "gap", 0.0016), 0.); o.wide = above(s, real(&b, "wide", 0.0011), "stitch() `wide`");
     return call_new_field(s, (RField){.is = FIELD_STITCH, .stitch = o});
 }
+/// A seam with no thread in it: one edge laid over the other and glued or melted, or a tape over both.
+static Val joined(Bound *b, bool tape) {
+    Star *s = b->s;
+    static const char *const SEWN_ONLY[] = {"thread", "rows", "deep", "wide", "long", "gap", "pucker"};
+    for (size_t i = 0; i < COUNT(SEWN_ONLY); i++) if (has(b, SEWN_ONLY[i])) { star_fail(s, "seam() `%s` is for a sewn seam: a glued or taped one has `lap`, how wide it is, `thick` and `color`", SEWN_ONLY[i]); return WRONG_; }
+    RLines points = points_of(b, "points");
+    const double lap = above(s, real(b, "lap", tape ? 0.016 : 0.008), "seam() `lap`"), thick = above(s, real(b, "thick", tape ? 0.0002 : 0.0004), "seam() `thick`"), half = lap / 2.;
+    RD3Opt own = {0};
+    if (has(b, "color")) own = (RD3Opt){true, call_color(s, got(b, "color"), "seam() `color`")};
+    if (BAD) return WRONG_;
+    RField off = line_at(points, LINE_IS_OFF), on = stepped(s, off, half + 0.0003, half - 0.0002);
+    D2s p = {0};
+    ADD(p, (D2){{half, 0.}}); ADD(p, (D2){{half + 0.0005, 1.}}); ADD(p, (D2){{half + 0.0016, 0.}});
+    RLayers o = {0};
+    ADD(o, (RLayer){.color = own.is ? one(s, own.v) : NULL, .height = kept(s, times(s, on, thick)), .mask = own.is ? kept(s, on) : NULL});
+    // Dirt and glue lie along its edge.
+    ADD(o, (RLayer){.color = one(s, d3(0.72, 0.71, 0.70)), .mask = kept(s, times(s, (RField){.is = FIELD_CURVE, .curve = {kept(s, off), p}}, 0.6)), .multiply = true});
+    return call_new_layers(s, o);
+}
 CALL(tex_seam) {
     UNUSED_;
-    OPTIONS(b, "seam", 1, "points", "thread", "rows", "deep", "wide", "long", "gap", "thick", "pucker", "seen", "both");
+    OPTIONS(b, "seam", 1, "points", "thread", "rows", "deep", "wide", "long", "gap", "thick", "pucker", "seen", "both", "how", "lap", "color");
+    static const char *const HOW[] = {"sewn", "glued", "taped"};
+    Text how = has(&b, "how") ? call_one_of(&b, "how", "sewn", HOW, COUNT(HOW)) : T("sewn");
+    if (BAD) return WRONG_;
+    if (!recipe_is(how, "sewn")) return joined(&b, recipe_is(how, "taped"));
+    if (has(&b, "lap") || has(&b, "color")) STOP("seam() `lap` and `color` are for how=\"glued\" or \"taped\": a sewn one has `thread` and `rows`");
     RLines points = points_of(&b, "points"); D3 thread = has(&b, "thread") ? call_color(s, got(&b, "thread"), "seam() `thread`") : d3(0.35, 0.3, 0.22);
     Reals rows = {0}; const Val *p; size_t n = 0;
     if (!has(&b, "rows")) ADD(rows, 0.0045); else if (star_a_list(s, got(&b, "rows"), "seam() `rows`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(rows, num(s, p[i], "seam() `rows`"));

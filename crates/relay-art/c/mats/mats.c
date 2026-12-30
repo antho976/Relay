@@ -9,13 +9,15 @@ const char *const mats_names[MATS_NAMES] = {
     "flesh", "fang", "horn", "eyeball",
     "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter", "cobbles",
     "paper", "glass", "bread", "lava", "blood", "cork", "asphalt",
+    "latex", "vinyl", "neoprene", "spandex", "wetcloth",
 };
 const char *const mats_weaves[MATS_WEAVES] = {"plain", "twill", "denim", "knit", "wool", "canvas", "cotton", "felt", "velvet"};
-const char *const mats_marks[MATS_MARKS] = {"broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat", "struck"};
+const char *const mats_marks[MATS_MARKS] = {"broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat", "struck", "taut", "pull"};
 const MatsKinds mats_kinds[MATS_KINDS] = {
     {"steel", {"polished", "plate", "brushed", "black", "blued", "browned", "parkerized"}}, {"bark", {"oak", "birch", "pine", "palm", "dead"}},
     {"leaf", {"summer", "spring", "autumn", "dry", "needle", "willow"}}, {"land", {"temperate", "alpine", "desert", "coast", "volcanic"}},
     {"stone", {"limestone", "sandstone", "granite", "marble", "slate", "concrete"}}, {"wood", {"oak", "pine", "walnut", "ash", "mahogany", "weathered"}},
+    {"latex", {"polished", "satin", "powdered"}}, {"vinyl", {"gloss", "matt"}}, {"neoprene", {"jersey", "smooth"}},
 };
 
 MatsLook mats_usual(void) { return (MatsLook){.wear = 0.4, .dirt = 0.4, .age = 0.4, .scale = 1., .seed = 1, .weave = T("plain"), .under = T("steel")}; }
@@ -29,7 +31,7 @@ Text mats_kind_of(const MatsLook *l, const char *name, const char *usual) {
 /// How much water a stuff takes in: 0 for metal and glaze, 1 for earth.
 static double soaks(Text name) {
     static const struct { const char *name; double much; } OF_[] = {
-        {"steel", 0.}, {"iron", 0.}, {"brass", 0.}, {"bronze", 0.}, {"copper", 0.}, {"gold", 0.}, {"mail", 0.}, {"porcelain", 0.}, {"ceramic", 0.}, {"lacquer", 0.}, {"plastic", 0.}, {"crystal", 0.}, {"wax", 0.},
+        {"steel", 0.}, {"iron", 0.}, {"brass", 0.}, {"bronze", 0.}, {"copper", 0.}, {"gold", 0.}, {"mail", 0.}, {"porcelain", 0.}, {"ceramic", 0.}, {"lacquer", 0.}, {"plastic", 0.}, {"crystal", 0.}, {"wax", 0.}, {"latex", 0.}, {"vinyl", 0.}, {"wetcloth", 0.},
         {"paint", 0.25}, {"rubber", 0.25}, {"leaf", 0.25}, {"skin", 0.25}, {"hair", 0.25}, {"marble", 0.25},
         {"leather", 0.7}, {"granite", 0.7}, {"slate", 0.7}, {"bone", 0.7}, {"rust", 0.7}, {"crag", 0.7}, {"cobbles", 0.7}, {"turf", 0.25},
     };
@@ -60,7 +62,7 @@ bool mats_made(Mem *m, Text name, const MatsLook *l, RLayers *out) {
     if (recipe_is(name, "stone")) { join(m, out, found(mats_of_stone, mats_kind_of(l, "stone", "limestone"))->of(m, l, name)); return true; }
     if (recipe_is(name, "flesh") || recipe_is(name, "fang") || recipe_is(name, "horn") || recipe_is(name, "eyeball")) mats_grown(m, name, l, out);
     else {
-        const MatsStuff *const all[] = {mats_of_stone, mats_of_metal, mats_of_cloth, mats_of_wood, mats_of_wild, mats_of_fired};
+        const MatsStuff *const all[] = {mats_of_stone, mats_of_metal, mats_of_cloth, mats_of_wood, mats_of_wild, mats_of_fired, mats_of_film};
         for (size_t i = 0; i < sizeof all / sizeof *all && !s; i++) s = found(all[i], name);
         if (!s) return false;
         RLayers v = s->of(m, l, name);

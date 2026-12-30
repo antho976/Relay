@@ -526,6 +526,10 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let wall = special(&wall, || Some((0.25, 0.11)), || 0.).unwrap();
     assert_eq!((&wall["Round"], &wall["Edge"], &wall["Dust"]), (&json!(0.), &json!([0.5, 0.7, 0.62]), &json!(0.02)));
     assert_eq!((&deep["Edge"], &deep["Dust"]), (&json!([1., 1., 1.]), &json!(0.)));
+    // Rubber that is seen through: a thin sheet that bends nothing, a quarter of it its own colour, and no dust of window glass on it.
+    let rubber = json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 0.75}}, "extras": {"relay": {}}, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}});
+    let rubber = special(&rubber, || None, || 0.).unwrap();
+    assert_eq!((&rubber["kind"], &rubber["Transmission"], &rubber["Thick"], &rubber["Dust"], &rubber["Tint"]), (&json!("Glass"), &json!(0.75), &json!(0.), &json!(0.), &json!([1., 1., 1.])));
     let near = |value: &Value, want: f64| assert!((value.as_f64().unwrap() - want).abs() < 0.01 * want.abs().max(1.), "{value} is not {want}");
     near(&deep["Thick"], 68.05);
     near(&deep["Round"], 0.691);

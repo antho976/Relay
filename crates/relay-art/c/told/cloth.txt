@@ -31,7 +31,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
 c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)  of a garment c, added beside it; they move and swing with it
-All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather mail (rings),
+All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather vinyl latex neoprene mail (rings),
   stiff=1 heavy=1 stretch=1 (times that; starched: stiff=6), t (thickness), wet=0..1 (heavy, limp, clings; its look is the material's),
   on=[solids, figures] floor=0  what it falls on  at= rot=  where it starts; over the middle of `on` when left out
   pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  sag between pins

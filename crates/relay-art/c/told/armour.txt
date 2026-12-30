@@ -54,7 +54,7 @@ tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1,
   f.wear("Suit", ["neck_01:.6", "spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf:.92"], out=.0015); f.texture(tex.body(f) | {"Suit": tex.suit(f)}, size=4096)
   light_on: "usual" (chest back forearms legs) "all", names of these, shoulders knees shins thighs hips, or closed lines f.line([..]) of your own
   ribs= studs= beside the cut, 0 to 2  fade=.05: metres over which the light goes out before hand and foot  trim="#c9a24a": a metal cord in the cut
-  like: rubber knit leather scales metal
+  like: rubber latex vinyl neoprene spandex knit leather scales metal
 
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")  layers for .add() on any material. In ranks: the greatest panels get a field with a
