@@ -123,8 +123,8 @@ BesidePaint differ_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const Beside
         const V3 there = times(t[p].mine, powered(more));
         const V3 d = sub(subject_lab(colour_of(t[p].mine)), subject_lab(colour_of(there)));
         const float hue = grey ? 0.f : hypotf(d.c[1], d.c[2]), dark = t[p].metal ? 0.f : fabsf(d.c[0]);
-        // Light alone may be a shadow: it has to be off by more.
-        const bool told = hue > (t[p].metal ? 0.08f : moved ? 0.045f : 0.033f) || dark > 0.17f;
+        // Light alone may be a shadow: it has to be off by more. While parts lie wrong only what is plain is told: their shadows lie wrong too, and it is asked again anyway once they are mended.
+        const bool told = hue > (t[p].metal || moved ? 0.08f : 0.033f) || (dark > 0.17f && !moved);
         const float off = hypotf(hue, 0.4f * dark);
         if (!told) continue;
         size_t j = odd.n;
