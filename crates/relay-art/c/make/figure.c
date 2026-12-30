@@ -1,5 +1,6 @@
 // Whole figures: c/fig is asked for each a recipe has, with the parts and shapes that are made as an asset's are. src/engine.rs, `figures`.
 #include "make/in.h"
+#include "comb/made.h"
 #include "stuff/own.h"
 #include "fig/ask.h"
 #include "stuff/asks.h"
@@ -231,6 +232,7 @@ void make_cloths(MakeNeeds *needs, const CallStore *said) {
     c->with = (FigAsk){.of = a, .threads = needs->tool->threads, .run = said->run, .lore = lore, .part = part, .shape = shape, .bytes = bytes, .files = files, .hollows = needs->tool->hollows, .stuffs = &make_stuffs, .paint = &c->painting, .shop = &c->shop, .pictures = make_guise_maps, .shelf = needs->tool->shelf.dir ? &ON_SHELF : NULL, .folk = one_of_folk};
     c->with.cloths = fig_cloths(&c->with);
     needs->cloth = c;
+    comb_colored(&said->recipe, needs);
     needs->said = said;
 }
 void make_cloths_said(MakeNeeds *n, Mem *m, const RAssetRecipe *a, ClothTolds *out) { for (size_t i = 0; n->cloth && i < a->parts.n; i++) fig_cloth_told(n->cloth->with.cloths, m, &a->parts.p[i].shape, i, out); }

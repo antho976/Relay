@@ -308,7 +308,7 @@ static void apart(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith
 /// Hair by a maker's own numbers, over the body itself: grown, drawn, as strips and for Unreal; and every way its file can be wrong, told.
 typedef struct { const char *name; const void *p; size_t rows, deep, each; char kind; size_t size; } Has;
 static Bytes arrays(Mem *m, const Has *h, size_t n) {
-    ImportArray of[12];
+    ImportArray of[13];
     for (size_t i = 0; i < n; i++) { SPOT(of, i) = (ImportArray){.p = h[i].p, .rows = h[i].rows, .deep = h[i].deep, .each = h[i].each, .kind = h[i].kind, .size = h[i].size}; snprintf(of[i].name, sizeof of[i].name, "%s", h[i].name); }
     return import_npz_of(m, of, n);
 }
@@ -336,7 +336,7 @@ static Bytes glb_of(Mem *m, const char *length, bool turned) {
 static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with) {
     const size_t n = f->mesh.at.n, t = faces_of(&f->mesh);
     Tris tris = {0};
-    Floats length = {0}, share_ = {0}, wide_ = {0};
+    Floats length = {0}, share_ = {0}, wide_ = {0}, lock = {0};
     V3s lie = {0}, color = {0}, twice = {0};
     // Its corners are four a face, or three.
     for (size_t i = 0; i < t; i++) { const uint32_t a = AT(f->mesh.from, i), z = AT(f->mesh.from, i + 1); for (uint32_t k = a + 2; k < z; k++) PUSH(m, tris, ((Tri){{AT(f->mesh.corners, a), AT(f->mesh.corners, k - 1), AT(f->mesh.corners, k)}})); }
@@ -345,6 +345,7 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
         PUSH(m, length, z > 1.2f ? 0.03f : z > 0.8f ? 0.008f : 0.f);
         PUSH(m, share_, chance());
         PUSH(m, wide_, 9e-5f);
+        PUSH(m, lock, z > 1.2f ? 0.012f : 0.f);
         PUSH(m, lie, v3(0.f, 0.4f, -1.f));
         PUSH(m, color, v3(chance(), 0.5f, 0.2f));
     }
@@ -352,12 +353,12 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
 #define FLOATS(name, l) {name, (l).p, (l).n, 1, 1, 'f', 4}
 #define WAYS(name, l) {name, (l).p, (l).n, 1, 3, 'f', 4}
     const Has V = WAYS("v", f->mesh.at), F = {"f", tris.p, tris.n, 1, 3, 'u', 4}, L = FLOATS("length", length);
-    const Has all[] = {V, F, L, FLOATS("density", share_), FLOATS("clump", share_), FLOATS("curl", share_), FLOATS("stiff", share_), FLOATS("under", share_), FLOATS("wide", wide_), WAYS("lie", lie), WAYS("root", color), WAYS("tip", color)};
+    const Has all[] = {V, F, L, FLOATS("density", share_), FLOATS("clump", share_), FLOATS("curl", share_), FLOATS("stiff", share_), FLOATS("under", share_), FLOATS("wide", wide_), FLOATS("lock", lock), WAYS("lie", lie), WAYS("root", color), WAYS("tip", color)};
     float lines[6][5][3];
     for (int i = 0; i < 6; i++) for (int k = 0; k < 5; k++) { const V3 p = AT(f->mesh.at, (size_t)i * 31); lines[i][k][0] = p.c[0] + 0.01f * (float)k; lines[i][k][1] = p.c[1]; lines[i][k][2] = p.c[2]; }
     const float six[6] = {3e-4f, 3e-4f, 3e-4f, 3e-4f, 3e-4f, 3e-4f};
     const Has drawn[] = {{"lines", lines, 6, 5, 3, 'f', 4}, {"wide", six, 6, 1, 1, 'f', 4}};
-    const Bytes files[] = {arrays(m, all, 12), arrays(m, all, 3), arrays(m, drawn, 2)};
+    const Bytes files[] = {arrays(m, all, 13), arrays(m, all, 3), arrays(m, drawn, 2)};
     for (int i = 0; i < 3; i++) {
         GroomOwn o;
         const char *why = NULL;
@@ -374,6 +375,20 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
         Groom *g = NULL;
         if (!groom_grow(m, &r, f, f, h, &mine, &g, &why)) bad(why);
         if (i == 2 ? g->roots.n != 6 : g->roots.n < 4000 || g->roots.n > 5200) bad("as many as were asked for");
+        // Long hair falls into parts, short into none, and as wide as was said: every root of one lies no farther from its middle than that.
+        if (i == 2 ? g->parts.n > 0 : !g->parts.n) bad("parts of long hair, and none of lines");
+        for (size_t k = 0; k < g->roots.n; k++) {
+            const GroomRoot *x = &AT(g->roots, k);
+            if (x->part > g->parts.n || (x->part && len(sub(x->at, AT(g->parts, x->part - 1).at)) > (i ? 0.03f : 0.02f))) bad("a hair of a part that is not beside it");
+            if (i < 2 && x->part && x->at.c[2] < 0.75f) bad("short hair in parts");
+        }
+        // So few triangles are told of, and what to do; its strips have their colour in their points where they are the coat's own.
+        Grooms some = {0};
+        PUSH(m, some, g);
+        const GroomCards c = groom_cards(m, some, "M_Coat", 1., (Reals){0}, with->threads);
+        if (i == 2 ? c.notes.n > 0 : !c.notes.n || !strstr(c.notes.p[0], "triangles are few") || !strstr(c.notes.p[0], "tris=")) bad("what is said of strips too few");
+        if ((json_get(json_get(json_get(&c.said, "extras"), "relay"), "tint")->kind == JSON_TRUE) != (i < 2)) bad("whose strips have colours in their points");
+        r.tris.v = 200000;
         // Where it is bare nothing grows.
         for (size_t k = 0; i < 2 && k < g->roots.n; k++) if (AT(g->roots, k).at.c[2] < 0.7f) bad("hair where there is none");
         if (i == 2) for (size_t k = 0; k < g->guides.n; k++) if (len(sub(AT(g->guides, k), v3(lines[k / 5][k % 5][0], lines[k / 5][k % 5][1], lines[k / 5][k % 5][2]))) > 1e-6f) bad("a line that is not where it was drawn");

@@ -142,8 +142,10 @@ static HairGrid grid_of(Mem *m, const Linear *light, const Tress *tresses, size_
     for (size_t i = 0; i < n; i++) for (size_t k = 0; k < tresses[i].at.n; k++) grow_box(&lo, &hi, tresses[i].at.p[k]);
     for (size_t i = 0; i < strips->n; i++) EACH(k) grow_box(&lo, &hi, strips->p[i].at[k]);
     EACH(k) size.c[k] = mostf(hi.c[k] - lo.c[k], 1e-5f);
-    // Fine enough for a lock to shade the next, and no more than some millions of cells. What strips say is no finer than they are.
-    float long_ = mostf(mostf(size.c[0], size.c[1]), size.c[2]), parts = n ? 400.f : 200.f, room = n ? 2.5e6f : 6e5f;
+    // Fine enough for a lock to shade the next, and no more than some millions of cells. What strips say is no finer than they are, but those of a coat
+    // (they have its colour in their points) lie as close and as short as its hairs do.
+    const bool fine = n || (strips->n && strips->p[0].mat->dyed);
+    float long_ = mostf(mostf(size.c[0], size.c[1]), size.c[2]), parts = fine ? 400.f : 200.f, room = fine ? 2.5e6f : 6e5f;
     HairGrid g = {.cell = mostf(long_ / parts, cbrtf(size.c[0] * size.c[1] * size.c[2] / room))};
     // Room at its edges, as each part is shared out among the cells round it.
     size_t all = 1;

@@ -284,7 +284,13 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         // How far one hair's roughness is from the next one's, to tell them apart by.
         let apart = number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2);
         // A coat's strips lie among its layers, and are lit as those.
-        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": 2048., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)})) }
+        if own["hair"]["coat"] == true {
+            let mut coat = json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": 2048., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)});
+            // One that a maker grew has its colour in its points, and its pictures say only what one hair has more of it than the next.
+            // No light goes from hair to hair there, so that shade, and which way each turns, is taken from the pictures; and its colours are as they are meant.
+            if own["tint"] == true { (coat["Dyed"], coat["Deep"], coat["Uneven"], coat["Richer"]) = (json!(1.), json!(0.6), json!(0.9), json!(0.)); }
+            return Some(coat)
+        }
         let open = own["hair"]["open"] == true;
         // Tight curls send light on every way: they are soft, and never dark within as hair that lies is.
         if own["hair"]["coils"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.08 * shine + 0.4 * wet).clamp(0., 1.)), 0.08), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 0.2 } else { 0. }, "Deep": 0.5, "Strays": 0.7})) }

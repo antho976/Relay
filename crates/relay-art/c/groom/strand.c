@@ -285,6 +285,19 @@ static Lies lies_at(const Led *l, Along x, V3 q) {
     }
     return o;
 }
+/// Where a hair of a part goes: toward the middle of it, more so toward the tip, and with that middle its own way: a part has a bend, a height and an end
+/// of its own, and the next lies over or under it.
+static V3 in_part(const Groom *g, const Led *led, const Led *mid, uint32_t part, bool wool, float u, V3 q) {
+    const float wide_ = AT(g->parts, part).wide, long_ = leastf(groom_long(led->at[0], led->n), 6.f * wide_), more = u * u * (wool ? 0.5f : 1.f);
+    const V3 on = led_at(mid, u, false), way = unit(sub(led_at(mid, u + 0.05f, true), led_at(mid, u - 0.05f, true))), up = lies_at(mid, along_of(withinf(u, 0.f, 1.f), mid->n), on).up, across = unit(cross(way, up));
+#define OWN(k) luck_of(g->seed, part, k)
+    // Together at the tip as a brush is that was wet once: not to a point.
+    const float gathers = 0.78f * ease((u - 0.12f) / 0.95f) * (0.75f + 0.25f * OWN(132)) * (wool ? 0.6f : 1.f);
+    q = lerp(q, add(on, mul(up, dot(sub(q, on), up))), gathers);
+    const float aside = 0.16f * long_ * (OWN(133) - 0.5f) + 0.035f * long_ * sinf(TAU_ * (0.8f * u + OWN(134)));
+    return add(q, add(mul(across, aside * more), mul(up, 0.13f * long_ * (OWN(135) - 0.25f) * more)));
+#undef OWN
+}
 static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks, uint32_t i, V3 *out) {
     const GroomRoot *r = &AT(g->roots, i);
     const RStyle own_s = own_style(g, r), *s = &own_s;
@@ -294,6 +307,7 @@ static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks,
     const bool locked = locks->lie.n > 0;
     const V3 *raws = locked ? SPAN(locks->raw, r->lock[1] * n, n) : NULL, *laid = locked ? SPAN(locks->lie, r->lock[1] * n, n) : NULL;
     const float long_ = s->long_ * cm * r->long_;
+    const Led mid = r->part ? led_of(g, p, &AT(g->parts, r->part - 1)) : (Led){0};
     // A hair's own small bends: two slow waves of its own each way, larger toward the tip.
     float f[8];
     for (uint32_t k = 0; k < 8; k++) f[k] = luck_of(g->seed, i, 30 + k);
@@ -315,7 +329,7 @@ static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks,
     const float turn0 = TAU_ * luck_of(g->seed, i, 41), deep = sqrtf(luck_of(g->seed, i, 42)) * (r->loose ? 1.25f : 1.f), third = floorf(luck_of(g->seed, i, 43) * 3.f);
 #define BEND(a, b) sinf(TAU_ * (u * long_ / cm * (0.16f + 0.34f * (a)) + (b)))
 #define STRAY(a, b) (sinf(TAU_ * (u * mostf(long_ / cm / (16.f + 14.f * (a)), 0.25f) + (b))) - sinf(TAU_ * (b)))
-    const float end = leastf(r->long_, 1.f);
+    const float end = leastf(r->long_, 1.f) * (r->part ? 1.f - 0.16f * luck_of(g->seed, r->part - 1, 136) : 1.f);
     for (size_t j = 0; j < n; j++) {
         const float u = SHARE(j) * end, much = frizz * ease(u * 3.f) * (0.4f + 0.6f * u);
         const Along x = along_of(u, n);
@@ -352,6 +366,7 @@ static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks,
                 const float t = round_ * u + TAU_ * luck_of(g->seed, r->lock[1], 16), far = 0.11f * winds * long_ * ease(u * 4.f);
                 q = add(q, add(mul(across, far * (cosf(t) - 1.f)), mul(l.up, far * (0.8f + sinf(t)))));
             }
+            if (r->part) q = in_part(g, &led, &mid, r->part - 1, r->under, u, q);
             l = lies_at(&led, x, q);
         }
         if (stands > 0.f) q = add(q, mul(l.up, stands * ease(u * 2.f)));

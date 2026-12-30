@@ -359,7 +359,8 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
     // file, a game's import would take the skin for cloth.
     if (o.soft_on > 0 && !NOT_ALIKE(o.sheen) && fabsf(o.soft - .0025f) < 1e-5f) o.sheen = v3(.13f, .115f, .10f);
     const Json *h = json_get(said, "hair");
-    if (json_get(h, "coat")->kind == JSON_TRUE) {
+    // A coat whose strips have its colour in their points is its own hairs from the skin up, and lit as hairs are.
+    if (json_get(h, "coat")->kind == JSON_TRUE && !tinted) {
         // Among the short hair of the skin's own picture, and lit as that is: darker where it lies deep, and light comes through it.
         if (o.color_map.of && o.orm_map.of) {
             size_t cap = 0;

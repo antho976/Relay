@@ -791,6 +791,52 @@ static bool guided(Mem *m, Mem *own, Growing *a, Groom *g, GroomLand *land, Groo
     if (!seeds.n) { *why = rig_words(m, "no room for %s there", a->kind); return false; }
     return true;
 }
+/// Long hair of a maker's own falls into parts: middles no nearer each other than their parts are wide, and each hair is of the one nearest to it.
+static void parted(Mem *m, const Growing *a, const GroomSeeds *seeds, const Keyeds *order, Groom *g) {
+    const size_t n = g->roots.n;
+    const uint32_t seed = a->r->seed;
+    Mem own;
+    mem_open(&own);
+    Floats wide_ = {0};
+    Keyeds luck = {0}, spare = {0};
+    double sum = 0.;
+    SIZED(&own, wide_, n);
+    for (size_t i = 0; i < n; i++) {
+        const GroomSeed *x = &AT(*seeds, AT(*order, i).v);
+        const Tri t = AT(a->skin.tris, x->tri);
+        AT(wide_, i) = groom_own_lock(a->own, &t, x->on);
+        // Narrower than a few hairs they are none.
+        if (AT(wide_, i) < 1e-3f) continue;
+        sum += (double)AT(wide_, i);
+        PUSH(&own, luck, (Keyed){place((double)(luck_of(seed, (uint32_t)i, 130) * 16777216.f)), (uint32_t)i});
+    }
+    if (luck.n) {
+        sort_keyed(&own, &luck, &spare, a->threads);
+        GroomNear near = near_new((float)(sum / (double)luck.n));
+        for (size_t k = 0; k < luck.n; k++) {
+            const uint32_t i = AT(luck, k).v;
+            const V3 at = AT(g->roots, i).at;
+            if (groom_near_any(&near, at, 0.75f * AT(wide_, i))) continue;
+            GroomRoot x = AT(g->roots, i);
+            x.wide = AT(wide_, i);
+            x.long_ = 1.f;
+            groom_near_put(&own, &near, at, (uint32_t)g->parts.n);
+            PUSH(m, g->parts, x);
+        }
+        for (size_t k = 0; k < luck.n; k++) {
+            GroomRoot *r = &AT(g->roots, AT(luck, k).v);
+            GroomFound few[3];
+            float best = FLT_MAX;
+            // Some take more of what lies between them than others.
+            for (size_t j = 0, some = groom_near_few(&near, r->at, 3, NULL, NULL, 0, few); j < some; j++) {
+                const float far = len(sub(AT(g->parts, few[j].i).at, r->at)) * (0.75f + 0.5f * luck_of(seed, few[j].i, 131));
+                if (far < best) { best = far; r->part = few[j].i + 1; }
+            }
+            if (best > 1.5f * AT(wide_, AT(luck, k).v)) r->part = 0;
+        }
+    }
+    mem_close(&own);
+}
 /// The strands' roots, and the locks they are of.
 static void rooted(Mem *m, const Growing *a, Groom *g, size_t many) {
     const RStyle *s = &a->s;
@@ -855,6 +901,7 @@ static void rooted(Mem *m, const Growing *a, Groom *g, size_t many) {
         for (size_t i = 0; i < roots.n; i++) { const GroomSeed *x = &AT(seeds, AT(order, i).v); const Tri t = AT(a->skin.tris, x->tri); AT(to, i) = groom_own_way(of, &t, x->on); }
         if (end) g->tips = to; else groom_painted(g, to);
     }
+    if (a->own) parted(m, a, &seeds, &order, g);
     mem_close(&own);
 }
 /// The share of each guide's length from which on it hangs free of the head.

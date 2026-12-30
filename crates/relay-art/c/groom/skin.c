@@ -59,6 +59,11 @@ V3 groom_own_way(const V3s *of, const Tri *t, const float *w) {
     for (int k = 0; k < 3; k++) x = add(x, mul(AT(*of, t->v[k]), w[k]));
     return x;
 }
+float groom_own_lock(const GroomOwn *o, const Tri *t, const float *w) {
+    if (o->lock.n) return groom_own_at(&o->lock, t, w, 0.f);
+    const float long_ = groom_own_at(&o->length, t, w, 0.f);
+    return 0.34f * long_ * ease((long_ - 0.020f) / 0.016f);
+}
 float groom_own_much(const GroomOwn *o, size_t v) { return AT(o->length, v) > 0.f ? leastf(o->density.n ? AT(o->density, v) : 1.f, 100.f) : 0.f; }
 
 RStyle groom_own_style(const GroomOwn *o, RStyle s, uint32_t strands, float *cm) {

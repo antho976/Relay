@@ -161,6 +161,8 @@ static Val combed(Bound *b, RShape on) {
     // Told of a second colour and not where: each lock its own share of it.
     if (o.other.is && !mix.is && !o.mix_by) o.mix = 0.5;
     o.look = comb_look(&o, color, is_root, is_tip);
+    // A colour of the call's own is before the file's.
+    if (o.skin.is && !has(b, "color") && !is_root && !is_tip && !o.other.is) o.look.skin = o.skin.v;
     return call_model(s, (ROp){.is = OP_COMB, .comb = o});
 }
 Val comb_on_solid(CALL_ARGS) {

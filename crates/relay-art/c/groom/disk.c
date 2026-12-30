@@ -17,7 +17,7 @@ static void put_roots(Mem *m, Bytes *to, const GroomRoots *r) {
     for (size_t i = 0; i < r->n; i++) {
         const GroomRoot *x = &r->p[i];
         const uint8_t loose = (uint8_t)(x->loose | x->under << 1);
-        SHELF_ONE(m, to, x->at); SHELF_ONE(m, to, x->by); SHELF_ONE(m, to, loose); SHELF_ONE(m, to, x->w); SHELF_ONE(m, to, x->lock); SHELF_ONE(m, to, x->long_); SHELF_ONE(m, to, x->wide);
+        SHELF_ONE(m, to, x->at); SHELF_ONE(m, to, x->by); SHELF_ONE(m, to, loose); SHELF_ONE(m, to, x->w); SHELF_ONE(m, to, x->lock); SHELF_ONE(m, to, x->part); SHELF_ONE(m, to, x->long_); SHELF_ONE(m, to, x->wide);
     }
 }
 static bool get_roots(Mem *m, ShelfRead *r, GroomRoots *out) {
@@ -26,7 +26,7 @@ static bool get_roots(Mem *m, ShelfRead *r, GroomRoots *out) {
     for (uint32_t i = 0; i < n; i++) {
         GroomRoot x = {0};
         uint8_t loose;
-        if (!SHELF_THAT(r, x.at) || !SHELF_THAT(r, x.by) || !SHELF_THAT(r, loose) || !SHELF_THAT(r, x.w) || !SHELF_THAT(r, x.lock) || !SHELF_THAT(r, x.long_) || !SHELF_THAT(r, x.wide)) return false;
+        if (!SHELF_THAT(r, x.at) || !SHELF_THAT(r, x.by) || !SHELF_THAT(r, loose) || !SHELF_THAT(r, x.w) || !SHELF_THAT(r, x.lock) || !SHELF_THAT(r, x.part) || !SHELF_THAT(r, x.long_) || !SHELF_THAT(r, x.wide)) return false;
         x.loose = loose & 1;
         x.under = loose >> 1 & 1;
         PUSH(m, *out, x);
@@ -106,6 +106,7 @@ void groom_near_pack(Mem *m, Bytes *to, const Groom *g) {
     SHELF_LIST(m, to, g->tones);
     SHELF_LIST(m, to, g->tips);
     SHELF_LIST(m, to, g->own);
+    put_roots(m, to, &g->parts);
     put_flag(m, to, g->has_room);
     if (g->has_room) SHELF_ONE(m, to, g->room);
     if (g->cap && g->cap->heads.n) SHELF_LIST(m, to, g->cap->heads);
@@ -138,7 +139,7 @@ bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     }
     if (!get_flag(r, &g->tris.is) || (g->tris.is && !SHELF_THAT(r, g->tris.v)) || !SHELF_NEXT(m, r, g->free) || !get_flag(r, &g->swings)) return false;
     if (g->swings && (!SHELF_THAT(r, g->swing.amount) || !SHELF_THAT(r, g->swing.bones))) return false;
-    if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !get_flag(r, &g->lone) || !SHELF_NEXT(m, r, g->tones) || !SHELF_NEXT(m, r, g->tips) || !SHELF_NEXT(m, r, g->own) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
+    if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !get_flag(r, &g->lone) || !SHELF_NEXT(m, r, g->tones) || !SHELF_NEXT(m, r, g->tips) || !SHELF_NEXT(m, r, g->own) || !get_roots(m, r, &g->parts) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
     if (has_cap && r->n) {
         V3s heads = {0};
         if (!SHELF_NEXT(m, r, heads) || heads.n % 3) return false;
@@ -229,12 +230,15 @@ bool groom_cards_pack(Mem *m, Bytes *to, const void *of) {
         SHELF_ONE(m, to, c->size); SHELF_ONE(m, to, drawings);
         json_put(&said_, &c->said);
         shelf_list(m, to, said_.to.p, said_.to.n, 1);
+        const uint32_t notes = (uint32_t)c->notes.n;
+        SHELF_ONE(m, to, notes);
+        for (size_t k = 0; k < c->notes.n; k++) put_words(m, to, c->notes.p[k]);
     }
     return true;
 }
 bool groom_cards_unpack(Mem *m, const Bytes *from, GroomCardsList *out) {
     ShelfRead at = {from->p, from->n}, *r = &at;
-    uint32_t n, lods, files;
+    uint32_t n, lods, files, notes;
     *out = (GroomCardsList){0};
     if (!SHELF_THAT(r, n)) return false;
     for (uint32_t i = 0; i < n; i++) {
@@ -248,6 +252,8 @@ bool groom_cards_unpack(Mem *m, const Bytes *from, GroomCardsList *out) {
         for (uint32_t k = 0; k < files; k++) { GroomPic p = {0}; if (!SHELF_THAT(r, p.is) || p.is > GROOM_GLOW || !SHELF_NEXT(m, r, p.png)) return false; PUSH(m, c.files, p); }
         if (!SHELF_THAT(r, c.size) || !SHELF_THAT(r, drawings) || !SHELF_NEXT(m, r, said_) || !json_read(m, said_.p, said_.n, &c.said, &w)) return false;
         c.drawings = (size_t)drawings;
+        if (!SHELF_THAT(r, notes)) return false;
+        for (uint32_t k = 0; k < notes; k++) { const char *one; if (!get_words(m, r, &one)) return false; PUSH(m, c.notes, one); }
         PUSH(m, *out, c);
     }
     return !r->n;

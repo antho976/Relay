@@ -283,6 +283,7 @@ bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json 
         three(&o, g->look.color.c, 3);
         json_key(&o, "coat");
         json_word(&o, groom_is_coat(g) ? "true" : "false");
+        if (g->own.n) { json_key(&o, "own"); json_word(&o, "true"); }  // by a maker's own numbers: its colours are as they are meant, and nothing lies under it
         REAL("thin", groom_thin(g));
         json_key(&o, "glow");
         if (g->look.glow.is) { const float x[4] = {g->look.glow.v.a.c[0], g->look.glow.v.a.c[1], g->look.glow.v.a.c[2], g->look.glow.v.b}; three(&o, x, 4); }

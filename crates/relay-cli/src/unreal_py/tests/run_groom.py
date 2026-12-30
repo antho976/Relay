@@ -167,6 +167,12 @@ check(bring()["answer"]["renewed"] == [], "once")
 facts["strands"]["groups"][0] = group(coat=True)
 g = bring()
 check(g["answer"]["renewed"] == ["MI_Ada_Groom"] and world["/Game/Ada/MI_Ada_Groom"].have["values"]["Rooted"] > 0 and not g["answer"]["kept"] and world["/Game/Ada/MI_Ada_Groom"].have["values"]["Richer"] == 0.35, g["answer"])
+# One of a maker's own numbers has its colours as they are, and no shade drawn in at its roots.
+facts["strands"]["groups"][0] = dict(group(coat=True), own=True)
+own = bring() and world["/Game/Ada/MI_Ada_Groom"].have["values"]
+check((own["Rooted"], own["Richer"], own["Rough"]) == (0.0, 0.95, 0.45), own)
+facts["strands"]["groups"][0] = group(coat=True)
+bring()
 # Another body under the same hair: held anew. What somebody set in the look of it stays.
 facts["part"] = "b"
 world["/Game/Ada/MI_Ada_Groom"].have["values"]["Shine"] = 0.9

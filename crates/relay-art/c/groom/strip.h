@@ -133,12 +133,15 @@ void groom_shaven(Mem *m, const Groom *g, size_t many, GroomOf of, GroomDrawns *
 enum { PIECES = 6, ROWS = 4 };                                   // pieces a strip is bent in; rows of locks a picture may have
 typedef struct { uint32_t lock; float u; } GroomFollows;
 /// pieces: how many it is bent in, 0 for all; rows: 0 for one that is a hair itself. wide: half as wide as it is at each point; of: the small lock whose way it goes there, and how far along that; hairs: whose colours it has.
-typedef struct { V3 line[PIECES + 1], side[PIECES + 1], up[PIECES + 1]; float wide[PIECES + 1]; GroomFollows of[PIECES + 1]; const uint32_t *hairs; size_t n_hairs; V3 tone; uint32_t rows, pieces; } GroomStrip;
+/// dyed: which picture it wears is said, and what colour its points have on either side.
+typedef struct { V3 line[PIECES + 1], side[PIECES + 1], up[PIECES + 1]; float wide[PIECES + 1]; GroomFollows of[PIECES + 1]; const uint32_t *hairs; size_t n_hairs; V3 tone; uint32_t rows, pieces; bool dyed; uint32_t picture; V3 tones[PIECES + 1][2]; } GroomStrip;
 LIST(GroomStrip, GroomStrips);
 LIST(GroomStrips, GroomStripsList);
 GroomStrips groom_strips(Mem *m, const Groom *g, const GroomPosed *p, size_t tris, unsigned threads);
-GroomStrips groom_bunches(Mem *m, const Groom *g, const GroomPosed *p, size_t tris, unsigned threads);        // bunch.c: of a maker's own numbers
-GroomSheet groom_bunch_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
+/// bunch.c: the strips of a coat of a maker's own numbers for each share of so many triangles, and their pictures, and in `notes` what of it cannot look as it
+/// should; and of lines that are hairs themselves.
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, Words *notes);
+GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris);
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 
 // ---- piece.c

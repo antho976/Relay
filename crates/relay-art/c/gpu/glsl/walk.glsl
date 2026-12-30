@@ -614,7 +614,9 @@ Shade strip_at(Met m, vec3 d) {
     Uvs uvs = uvs_of(geo, k);
     float w = 1. - m.u - m.v;
     vec2 uv = uvs.a * w + uvs.b * m.u + uvs.c * m.v;
-    Read got = made_of(m.mat, uv, Grained(false, vec2(0.), mat2(1.)), vec3(1.), 1.5, 0., FAR);
+    vec3 dyed = vec3(1.);
+    if ((mats[m.mat].flags & (TINT | OTHER)) != 0u) { dyed = marks_at(m).xyz; }
+    Read got = made_of(m.mat, uv, Grained(false, vec2(0.), mat2(1.)), dyed, 1.5, 0., FAR);
     Tri q = ways_now(m.inst, m.face, k, true);
     vec3 down = unit(q.a * w + q.b * m.u + q.c * m.v);
     vec2 d1 = uvs.b - uvs.a;

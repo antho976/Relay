@@ -1271,7 +1271,9 @@ STRUCT(RCombLook, "CombLook",
     F(double, wet, 0)
     F(double, blunt, 0)
     F(uint32_t, seed, 0)
-    F(bool, hair, 0))
+    F(bool, hair, 0)
+    // The file of a maker's own numbers its colours are read from, before anything is made of it (`comb_colored`).
+    F(Text, skin, NEWER))
 MAY(RCombLookMay, RCombLook)
 // src/tex/stuff.rs
 // `material("Veil", like="veil", sheer=.6)`.

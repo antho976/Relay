@@ -16,7 +16,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     ways(&o.lines, o.lines.n);
     for (size_t i = 0; i < o.tris.n; i++) for (int k = 0; k < 3; k++) if (AT(o.tris, i).v[k] >= o.at.n) give_up("a triangle with no such point");
     if (!o.points && o.length.n != all) give_up("no lengths");
-    const Floats *const F[] = {&o.length, &o.density, &o.clump, &o.curl, &o.stiff, &o.under, &o.wide};
+    const Floats *const F[] = {&o.length, &o.density, &o.clump, &o.curl, &o.stiff, &o.under, &o.wide, &o.lock};
     for (size_t i = 0; i < sizeof F / sizeof *F; i++) each(F[i], all);
     ways(&o.lie, all);
     ways(&o.root, all);
