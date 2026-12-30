@@ -178,7 +178,7 @@ static void pairs(const char *path) {
     bool good = ones.n > 0;
     for (size_t i = 0; i < ones.n; i++) {
         const CheckSaid c = check_asset(&m, ones.p[i].built, ones.p[i].recipe, &rules_, 2);
-        const char *name = ones.p[i].name + 3, *end = strchr(name, '_');
+        const char *name = ones.p[i].name + 3, *end = strrchr(name, '_');
         const CheckFinding *is = NULL;
         for (size_t k = 0; end && k < c.findings.n; k++) if (strlen(c.findings.p[k].check) == (size_t)(end - name) && !strncmp(c.findings.p[k].check, name, (size_t)(end - name))) is = &c.findings.p[k];
         const bool right = end && (is != NULL) == !strcmp(end, "_Yes");

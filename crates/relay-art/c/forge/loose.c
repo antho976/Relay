@@ -116,7 +116,7 @@ static Span spread(const Lies *l, size_t part, const V3 ways[3]) {
 }
 static bool same_text(Text a, Text b) { return a.n == b.n && !memcmp(a.p, b.p, a.n); }
 static void astray(const Lies *l, ForgeLooks *out) {
-    Mem *m = l->m; const RParts *parts = l->parts; size_t many = 0, at = 0, under = 0; float by = 0.f;
+    Mem *m = l->m; const RParts *parts = l->parts; size_t many = 0, at = 0, under = 0; float by = 0.f, all = 0.f; V3 gone = v3(0.f, 0.f, 0.f);
     if (parts->n > 4000) return;
     for (size_t i = 0; i < parts->n; i++) {
         const One *o = &l->all[i];
@@ -143,11 +143,14 @@ static void astray(const Lies *l, ForgeLooks *out) {
         if (!(as >= 0.3f && as < 1.2f) || mostf(breadth(b.c[0]), breadth(b.c[1])) > size * 1.6f) continue;
         #define OFF(k) ((X(a.c[k]) + Y(a.c[k]) - X(b.c[k]) - Y(b.c[k])) / 2.f)
         float off = hypotf(OFF(0), OFF(1));
+        const V3 way = add(mul(ways[0], OFF(0)), mul(ways[1], OFF(1)));
         #undef OFF
         if (off < size * 0.15f) continue;
+        all += off; gone = add(gone, way);
         if (!many++) { at = i; under = j; by = off; }
     }
-    if (many < 3) return;
+    // Those that slid went one way. What goes off every way, as studs round a dial or a needle on each of its hubs, was put where it is.
+    if (many < 3 || len(gone) < all * 0.8f) return;
     const char *said = solid_why(m, "the %.*s sits %.1f mm off the middle of the %.*s it lies on (%zu such)", MAT(l, at), (double)(by * 1000.f), MAT(l, under), many);
     PUSH(m, *out, ((ForgeLook){"off_centre", said, "put both at the same place: solid.text(.., mid=True) has its middle at `at`, not its foot", first_of(l, at)}));
 }

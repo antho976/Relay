@@ -18,3 +18,14 @@ def plate(name, rivets):
 # Rivets that are all one part, as long as the plate they hold.
 plate("unfastened_Yes", False)
 plate("unfastened_No", True)
+# Letters that all slid off the middle of their keys, and studs that stand round theirs.
+yes = Asset("SM_off_centre_Yes")
+no = Asset("SM_off_centre_No")
+for k in range(4):
+    for a in (yes, no):
+        a.box((.02, .02, .008), at=(k * .024, 0, .004), mat="Ivory")
+        a.box((.024 * 4, .02, .003), at=(.036, 0, -.0014), mat="Oak") if not k else None
+    yes.add(solid.text("A", size=.009, t=.0006, mid=True), "Ink", at=(k * .024 + .004, .002, .0078))
+    no.add(solid.text("A", size=.009, t=.0006, mid=True), "Ink", at=(k * .024 + (.004 if k % 2 else -.004), (.002 if k < 2 else -.002), .0078))
+yes.done()
+no.done()

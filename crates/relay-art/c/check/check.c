@@ -239,6 +239,17 @@ static BuiltLooks unfinished(Mem *m, const Mesh *of, bool sculpted, const Flags 
     return out;
 }
 
+/// What makes a round thing rounder, by what it was made with: not all has a `seg`.
+static const char *rounder(Mem *m, const Mesh *of, const RAssetRecipe *recipe, const BuiltLook *l) {
+    const Data *part = layer_of(of, "part", OF_U32);
+    if (strncmp(l->fix, "round:", 6) || !part || l->face >= part->u32.n || AT(part->u32, l->face) >= recipe->parts.n) return l->fix;
+    const RShape *s = &recipe->parts.p[AT(part->u32, l->face)].shape;
+    while (s->is == R_SHAPE_SOLID && s->solid->is == SOLID_MOVED) s = &s->solid->moved.of;
+    const char *how = s->is == R_SHAPE_SHEET ? "more points on its outline there" : s->is == R_SHAPE_LOFT ? "more points on each loop, or more loops" : s->is == R_SHAPE_TUBE ? "seg=16 or more, or more points on its path (path.spline)"
+        : s->is == R_SHAPE_LATHE ? "seg=48 to 96" : NULL;
+    return how ? jot_fmt(m, "round: %s; meant to have that corner: solid.%s(..).bevel(.001)", how, recipe_shape_name(s)) : l->fix;
+}
+
 /// What to do about too many triangles: which parts have most of them, and what makes each of those fewer.
 static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uint64_t budget) {
     const Data *part = layer_of(of, "part", OF_U32);
@@ -247,8 +258,17 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
     RU32Opt tris;
     for (size_t i = 0; i < n; i++) sculpted |= recipe_fine(&recipe->parts.p[i].shape, &tris);
     // Of all the numbers there are, some of no part of the recipe: those take a place among the three too.
-    Ids many = {0};
+    Ids many = {0}, times = {0};
     for (size_t i = 0; part && i < part->u32.n; i++) { while (many.n <= part->u32.p[i]) PUSH(m, many, 0); many.p[part->u32.p[i]]++; }
+    // What one line put there again and again is counted together: six hundred leaves of 400 are more than any one part.
+    Ids first = {0};
+    for (size_t i = 0; i < many.n; i++) PUSH(m, times, 1);
+    for (uint32_t i = 0; i < n && i < many.n; i++) {
+        const uint32_t line = recipe->parts.p[i].span.line;
+        while (first.n <= line) PUSH(m, first, UINT32_MAX);
+        const uint32_t to = first.p[line];
+        if (to == UINT32_MAX) first.p[line] = i; else { many.p[to] += many.p[i]; many.p[i] = 0; times.p[to]++; }
+    }
     Bytes said = {0};
     for (int k = 0; k < 3; k++) {
         size_t p = SIZE_MAX;
@@ -261,8 +281,8 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         const RShape *s = &is->shape;
         const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
-        if (!how) { uint64_t t = c * budget / (faces ? faces : 1); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
-        const char *one = jot_fmt(m, "%s%s at line %u, %llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
+        if (!how) { uint64_t t = c * budget / (faces ? faces : 1) / times.p[p]; how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > 100 ? t : 100)); }
+        const char *one = jot_fmt(m, "%s%s at line %u, %s%llu (%s)", said.n ? "; " : "", recipe_shape_name(s), is->span.line, times.p[p] > 1 ? jot_fmt(m, "%u of them, ", times.p[p]) : "", (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));
     }
     bytes_put(m, &said, "", 1);
@@ -429,7 +449,7 @@ static bool was_cut(const RShape *s) {
         const RSolid *o = s->solid;
         if (o->is == SOLID_MIX) { if (recipe_is(o->mix.how, "cut")) return true; s = &o->mix.of; }
         else if (o->is == SOLID_MOVED) s = &o->moved.of;
-        else if (o->is == SOLID_BEVEL) s = &o->bevel.of;
+        else if (o->is == SOLID_BEVEL) return true;
         else return false;
     }
     return false;
@@ -502,15 +522,22 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     // Faces: degenerate, flipped, inside out, open where it must be closed. Of the flat ones the part that has the most is named, not the first that has one.
     size_t flats = 0;
     Ids flat = {0};
-    for (size_t f = 0; f < faces; f++) if (len(face_way(of, f)) < 1e-10f) PUSH(m, flat, (uint32_t)f);
+    // Without area is one as long as it was meant and with no height, a thousandth of a pixel; a small one that is as high as it is long is a face.
+    for (size_t f = 0; f < faces; f++) {
+        const float twice = len(face_way(of, f));
+        if (!(twice < 1e-10f)) continue;
+        float far = 0.f;
+        for (int k = 0; k < 3; k++) far = mostf(far, len(sub(AT(of->at, AT(of->corners, f * 3 + (size_t)k)), AT(of->at, AT(of->corners, f * 3 + (size_t)(k + 1) % 3)))));
+        if (twice <= far * far * 1e-2f) PUSH(m, flat, (uint32_t)f);
+    }
     flats = flat.n;
-    // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
-    if (flats && (!scenic || flats * 1000 > faces)) {
+    // Two among a hundred thousand, as cuts and round edges leave, are no fault of a line, and cost nothing: no pixel lies on them.
+    if (flats && flats * 2000 > faces) {
         size_t there, worst = most_of(of, &flat, &there);
         const Data *part = layer_of(of, "part", OF_U32);
         const bool cut = part && recipe && AT(part->u32, worst) < recipe->parts.n && was_cut(&recipe->parts.p[AT(part->u32, worst)].shape);
         tell(&t, "degenerate", false, F("%zu triangles have no area, %sthe first at %s", flats, there < flats ? F("%zu of them in one part, there ", there) : "", rounded(m, AT(of->at, AT(of->corners, worst * 3)))),
-            cut ? "a cut leaves slivers in long thin faces, and paint has gaps on those: .remesh(edge) before the cut, edge about a twentieth of the body" : "look for a lathe point on the axis repeated, or a zero-length span", worst);
+            cut ? "a cut or a bevel leaves slivers in long thin faces, and paint has gaps on those: .remesh(edge) before the cut, edge about a twentieth of the body" : "look for a lathe point on the axis repeated, or a zero-length span", worst);
     }
     ProbeSpots back = {0};
     EdgeMap e = {0};
@@ -601,6 +628,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
         BuiltLooks l = unfinished(m, of, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
         for (size_t i = 0; i < l.n; i++) {
             bool coarse = !strcmp(l.p[i].check, "coarse");
+            if (coarse) l.p[i].fix = rounder(m, of, recipe, &l.p[i]);
             if (!itself && (!coarse || !whole_all) && (close || (coarse && !scenic))) tell(&t, l.p[i].check, false, l.p[i].message, l.p[i].fix, l.p[i].face);
         }
         if (close && !ready) { ForgeLooks f = unheld_looks(m, of, &recipe->parts, threads); for (size_t i = 0; i < f.n; i++) tell(&t, f.p[i].check, false, f.p[i].message, f.p[i].fix, f.p[i].face); }
