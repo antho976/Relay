@@ -45,6 +45,12 @@ static void again(Mem *m, const HideMarks *h, const Figure *f, unsigned threads)
     hide_run(h, p, n, .0004f, a.p);
     hide_run(&is, p, n, .0004f, c.p);
     if (memcmp(a.p, c.p, p.n * sizeof *a.p) || is.bits.n != h->bits.n || is.dots.n != h->dots.n) { puts("marks read again say something else"); exit(1); }
+    // One of no kind there is was spoilt on the disk: it is not read.
+    if (is.bits.n) AT(is.bits, is.bits.n / 2).line = (HideLine)77;
+    else if (is.dots.n) AT(is.dots, is.dots.n / 2).spot = (HideSpot)77;
+    HideMarks odd;
+    Bytes o = {0};
+    if (is.bits.n + is.dots.n && hide_marks_pack(m, &o, &is) && hide_marks_unpack(m, &o, f->mesh.at.n, threads, &odd)) { puts("a mark of no kind is read"); exit(1); }
     hide_marks_done(&is);
 }
 /// A drawing on a drum of 32 tall faces, whose bone lies along Y: how many of its points are said a place, and whether up on it is up. `hung`: its points hang on the bone already.

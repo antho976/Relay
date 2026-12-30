@@ -125,10 +125,12 @@ void hide_boxed(Mem *m, HideMarks *h, unsigned threads) {
     mem_open(&g->mem);
     h->grid = g;
 }
-/// So many boxes there may be to all marks together: there have been sixty millions.
+/// So many boxes there may be to all marks together: there have been sixty millions, of a skin full of them. A few marks that ask for as many were spoilt.
 #define HELD_MOST 268435456.
+#define HELD_FEW 16777216.
 bool hide_marks_few(const HideMarks *h) {
     double sum = 0.;
+    const double most_held = least(HELD_FEW + 4096. * (double)(h->bits.n + h->dots.n), HELD_MOST);
     for (size_t i = 0; i < h->bits.n + h->dots.n; i++) {
         const Reach r = reach_of(h, i);
         double in = 1.;
@@ -137,7 +139,7 @@ bool hide_marks_few(const HideMarks *h) {
             if (!(fabs(from) < 1e6 && fabs(to) < 1e6)) return false;
             in *= most(to - from, 0.) + 2.;
         }
-        if (!((sum += in) < HELD_MOST)) return false;
+        if (!((sum += in) < most_held)) return false;
     }
     return true;
 }
