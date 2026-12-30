@@ -1,7 +1,18 @@
 // The body as it is: its points made one, sheets that share an edge parted, and cut in half where both halves are alike.
+#include <stdlib.h>
 #include "solid/net.h"
 #include "retopo/in.h"
 
+bool retopo_on_skin(const RetopoForm *f, V3 q, V3 up, float far, Near *out) {
+    static const float OFF[4] = {0.f, .04f, .12f, .3f};
+    for (int k = 0; k < 4; k++) {
+        if (!bvh_nearest(&f->tree, add(q, mul(up, OFF[k] * far)), far, out)) return false;
+        const Tri3 *t = &AT(f->tree.tris, out->tri);
+        const V3 way = cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]));
+        if (dot(way, up) >= -.2f * len(way)) return true;
+    }
+    return false;
+}
 typedef struct { const RetopoForm *f; int axis; float mid; Floats off; Reals sum; } Mirrored;
 static void mirrored(void *of, size_t from, size_t to) {
     Mirrored *w = of;
@@ -94,6 +105,86 @@ int retopo_middles(const RetopoForm *f, const RetopoWeave *w, size_t i) {
     return all;
 }
 
+/// A scan's holes, a face or a few that are missing: closed from their middle. An opening that is meant (a pipe's end, a cup's rim) has more edges or is wider.
+static void holes_closed(RetopoForm *f) {
+    enum { EDGES = 12 };
+    Mem own;
+    mem_open(&own);
+    Seen edge;
+    seen_open(&edge, &own, f->tris.n * 3);
+    // Every edge as it is gone along once; what is left has no face on its other side.
+    for (size_t i = 0; i < f->tris.n; i++) { const Tri t = AT(f->tris, i); for (int k = 0; k < 3; k++) *solid_seen(&edge, two(t.v[k], t.v[(k + 1) % 3])) = 0; }
+    Ids next = {0}, many = zeroes_u32(&own, f->p.n);
+    SIZED(&own, next, f->p.n);
+    FILL(next, NONE);
+    for (size_t i = 0; i < f->tris.n; i++) {
+        const Tri t = AT(f->tris, i);
+        for (int k = 0; k < 3; k++) { const uint32_t a = t.v[k], b = t.v[(k + 1) % 3]; if (solid_found(&edge, two(b, a)) == NONE) { AT(next, b) = a; AT(many, b)++; } }
+    }
+    for (uint32_t i = 0; i < next.n; i++) {
+        uint32_t at[EDGES];
+        size_t n = 0;
+        float round_ = 0.f;
+        uint32_t v = i;
+        while (n < EDGES && AT(next, v) != NONE && AT(many, v) == 1) {
+            SPOT(at, n) = v;
+            n++;
+            round_ += len(sub(AT(f->p, AT(next, v)), AT(f->p, v)));
+            v = AT(next, v);
+            if (v == i) break;
+        }
+        if (v != i || n < 3 || round_ > f->size * .04f) continue;
+        V3 mid = v3(0.f, 0.f, 0.f);
+        float much = 0.f;
+        for (size_t k = 0; k < n; k++) { mid = add(mid, mul(AT(f->p, SPOT(at, k)), 1.f / (float)n)); if (f->much.n) much += AT(f->much, SPOT(at, k)) / (float)n; AT(next, SPOT(at, k)) = NONE; }
+        if (n == 3) { const Tri t = {{at[0], at[1], at[2]}}; PUSH(f->mem, f->tris, t); continue; }
+        const uint32_t m = (uint32_t)f->p.n;
+        PUSH(f->mem, f->p, mid);
+        if (f->much.n) PUSH(f->mem, f->much, much);
+        for (size_t k = 0; k < n; k++) { const Tri t = {{SPOT(at, k), SPOT(at, (k + 1) % n), m}}; PUSH(f->mem, f->tris, t); }
+    }
+    mem_close(&own);
+}
+static int by_angle(const void *a, const void *b) { const int32_t x = rank(*(const float *)a), y = rank(*(const float *)b); return (x > y) - (x < y); }
+/// How much its faces turn at their edges, the middle one of them all, radians.
+static float roughness(Mem *mem, const V3s *p, const Tris *t, const EdgeMap *e) {
+    Floats a = {0};
+    const size_t step = e->ends.n > 60000 ? e->ends.n / 60000 : 1;
+    for (size_t i = 0; i < e->ends.n; i += step) {
+        uint32_t s[2];
+        if (!edge_twins(e, i, s)) continue;
+        V3 n[2];
+        for (int k = 0; k < 2; k++) { const Tri v = AT(*t, s[k]); n[k] = unit(cross(sub(AT(*p, v.v[1]), AT(*p, v.v[0])), sub(AT(*p, v.v[2]), AT(*p, v.v[0])))); }
+        PUSH(mem, a, acosf(withinf(dot(n[0], n[1]), -1.f, 1.f)));
+    }
+    if (!a.n) return 0.f;
+    qsort(a.p, a.n, sizeof *a.p, by_angle);
+    return AT(a, a.n / 2);
+}
+/// A scanner's shake: a mesh far finer than what is asked whose every edge turns. No row could follow it, and all of it would be sharp lines. It is eased
+/// out without making the body thinner (Taubin), as far as it goes; the picture is baked from the body as it was.
+static void quieted(RetopoForm *f, size_t asked) {
+    if (f->tris.n < asked * 4) return;
+    Mem own;
+    mem_open(&own);
+    const Mesh m = mesh_of_tris(&own, f->p, f->tris);
+    const EdgeMap e = edges_of(&own, &m, f->threads);
+    if (roughness(&own, &f->p, &f->tris, &e) > .24f) for (int turn = 0; turn < 12; turn++) {
+        for (int k = 0; k < 2; k++) {
+            V3s sum = {0};
+            Ids many = zeroes_u32(&own, f->p.n);
+            SIZED(&own, sum, f->p.n);
+            FILL(sum, v3(0.f, 0.f, 0.f));
+            for (size_t i = 0; i < e.ends.n; i++) {
+                const Edge x = AT(e.ends, i);
+                for (int s = 0; s < 2; s++) { AT(sum, x.v[s]) = add(AT(sum, x.v[s]), AT(f->p, x.v[1 - s])); AT(many, x.v[s])++; }
+            }
+            for (size_t i = 0; i < f->p.n; i++) if (AT(many, i)) AT(f->p, i) = lerp(AT(f->p, i), mul(AT(sum, i), 1.f / (float)AT(many, i)), k ? -.53f : .5f);
+        }
+        if (roughness(&own, &f->p, &f->tris, &e) < .12f) break;
+    }
+    mem_close(&own);
+}
 /// Whether part of it is a room shut in, or it has a rim.
 static bool has_rooms(Mem *mem, const Mesh *m, const Tris *t, unsigned threads) {
     const EdgeMap e = edges_of(mem, m, threads);
@@ -145,7 +236,10 @@ Why retopo_form(Mem *mem, const Mesh *m, const RetopoAsk *ask, RetopoForm *out, 
     const Floats *much = f32s(&one, "much");
     if (much) f.much = *much;
     if (!f.tris.n) return "nothing to lay a clean mesh on: no face of it has an area";
+    holes_closed(&f);
+    quieted(&f, ask->tris);
     planted(&f);
+    one = mesh_of_tris(mem, f.p, f.tris);
     f.hollow = has_rooms(mem, &one, &f.tris, ask->threads);
     for (int k = 0; k < 3; k++) {
         const float middle = (b.lo.c[k] + b.hi.c[k]) / 2.f, deep = b.hi.c[k] - b.lo.c[k];

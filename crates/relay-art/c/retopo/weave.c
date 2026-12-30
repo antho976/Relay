@@ -281,7 +281,7 @@ static void smooth(void *of, size_t from, size_t to) {
         n = unit(n);
         const V3 d = sub(mul(mid, 1.f / sum), p), q = add(p, mul(sub(d, mul(n, dot(d, n))), .8f));
         Near near;
-        if (bvh_nearest(&s->f->tree, q, AT(w->size, i) * s->part * 4.f, &near)) AT(s->to, i) = near.at;
+        if (retopo_on_skin(s->f, q, n, AT(w->size, i) * s->part * 4.f, &near)) AT(s->to, i) = near.at;
     }
 }
 void retopo_even(RetopoWeave *w, const RetopoForm *f, float part, int turns) {

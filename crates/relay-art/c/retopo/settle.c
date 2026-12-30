@@ -34,7 +34,7 @@ static void ease(void *of, size_t from, size_t to) {
         V3 d = sub(mul(sum, 1.f / all), p);
         d = mul(sub(d, mul(n, dot(d, n))), e->much);
         V3 q = add(p, d);
-        if (e->on_skin && bvh_nearest(&e->f->tree, q, AT(r->size, i) * 3.f, &near)) q = near.at;
+        if (e->on_skin && retopo_on_skin(e->f, q, AT(r->up, i), AT(r->size, i) * 3.f, &near)) q = near.at;
         AT(e->to, i) = q;
     }
 }
@@ -147,7 +147,7 @@ static void unturned(RetopoRows *r, const RetopoForm *f) {
                     if (line->n) q = lerp(AT(r->p, line->p[0]), AT(r->p, line->p[1]), (float)(k + 1) / 8.f);
                     else if (k < 2) q = k ? lerp(p, mid, .5f) : mid;
                     else { const float *a = ABOUT[(k - 2) % 8], s = wide_ * (k < 10 ? .2f : .5f) / (float)(1 + turn / 3); q = add(p, add(mul(x, a[0] * s), mul(y, a[1] * s))); }
-                    if (bvh_nearest(line->n ? &r->rails : &f->tree, q, AT(r->size, v) * 4.f, &near)) q = near.at;
+                    if (line->n ? bvh_nearest(&r->rails, q, AT(r->size, v) * 4.f, &near) : retopo_on_skin(f, q, AT(r->up, v), AT(r->size, v) * 4.f, &near)) q = near.at;
                     const float now = point_amiss(r, f, v, q, is);
                     if (now < is - .05f) { is = now; best = q; }
                 }
@@ -323,7 +323,7 @@ static void righted(RetopoRows *r, const RetopoForm *f) {
                     if (line->n != 2) break;
                     q = lerp(AT(r->p, line->p[0]), AT(r->p, line->p[1]), (float)(k + 1) / 8.f);
                     if (bvh_nearest(&r->rails, q, AT(r->size, v) * 4.f, &n)) q = n.at;
-                } else if (bvh_nearest(&f->tree, q, AT(r->size, v) * 4.f, &n)) q = n.at;
+                } else if (retopo_on_skin(f, q, AT(r->up, v), AT(r->size, v) * 4.f, &n)) q = n.at;
                 const float s = worst_corner(r, v, q);
                 if (s > is + .02f) { is = s; best = q; }
             }

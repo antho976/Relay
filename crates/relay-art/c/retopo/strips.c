@@ -65,7 +65,7 @@ static bool weighed(Mem *mem, const RetopoRows *r, const RetopoForm *f, Strip *s
         if (AT(r->held, u) || (lu && !lv)) to = a;
         else if (AT(r->held, v) || (lv && !lu)) to = b;
         else if (along) { if (bvh_nearest(&r->rails, to, AT(r->size, u) * 8.f, &n)) to = n.at; }
-        else if (bvh_nearest(&f->tree, to, AT(r->size, u) * 8.f, &n)) to = n.at;
+        else if (retopo_on_skin(f, to, AT(r->up, u), AT(r->size, u) * 8.f, &n)) to = n.at;
         PUSH(mem, s->to, to);
         const V3 x = on_way(r, u, v, in), y = on_way(r, v, u, in);
         const float e = mostf(off_line(a, x, to), off_line(b, to, y)), wide = mostf(len(sub(x, to)), len(sub(y, to)));

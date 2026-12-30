@@ -101,13 +101,43 @@ static void shut_out(RetopoRows *r, const RetopoForm *f) {
                 holds += (double)dot(a, cross(b, d)) / 6.;
             }
         }
-        const bool flat = !cut && part.n <= 12 && holds * holds <= 1e-4 * area * area * area;
+        const float wide = AT(r->size, AT(r->faces, i).v[0]) * .3f;
+        const bool flat = !cut && part.n <= 12 && (holds * holds <= 1e-4 * area * area * area || area < (double)(wide * wide));
         if (!flat && (f->hollow || holds >= 0.)) continue;
         for (size_t k = 0; k < part.n; k++) {
             RetopoFace *q = &AT(r->faces, part.p[k]);
             for (int c = 0; c < 4; c++) if (q->v[c] != NONE) AT(r->of, q->v[c]).n = 0;
             q->v[0] = NONE;
         }
+    }
+}
+/// Two points in one place, on either lip of a slit say, would be made one by whoever reads the mesh, and their edges have four faces: each goes back a little
+/// into its own side.
+static void parted(Mem *mem, RetopoRows *r) {
+    for (int turn = 0; turn < 4; turn++) {
+        Keyeds e = {0}, spare = {0};
+        for (size_t i = 0; i < r->p.n; i++) if (AT(r->of, i).n) { const V3 p = AT(r->p, i); PUSH(mem, e, ((Keyed){two(bits(p.c[0] + 0.f), bits(p.c[1] + 0.f)), (uint32_t)i})); }
+        sort_keyed(mem, &e, &spare, r->threads);
+        bool any = false;
+        for (size_t i = 0, j; i < e.n; i = j) {
+            for (j = i + 1; j < e.n && AT(e, j).key == AT(e, i).key; j++) {}
+            for (size_t a = i; a < j; a++) for (size_t b = a + 1; b < j; b++) {
+                const uint32_t x = AT(e, a).v, y = AT(e, b).v;
+                if (AT(r->p, x).c[2] != AT(r->p, y).c[2]) continue;
+                for (int s = 0; s < 2; s++) {
+                    const uint32_t v = s ? y : x;
+                    const Ids *l = &AT(r->of, v);
+                    V3 mid = v3(0.f, 0.f, 0.f);
+                    float n = 0.f;
+                    for (size_t k = 0; k < l->n; k++) { const RetopoFace q = AT(r->faces, l->p[k]); for (int c = 0; c < retopo_sides(q); c++) { mid = add(mid, AT(r->p, q.v[c])); n += 1.f; } }
+                    // To the middle of its own faces; of two with the same middle one goes a step further.
+                    const V3 p = AT(r->p, v);
+                    AT(r->p, v) = add(p, mul(sub(mul(mid, 1.f / n), p), s ? .06f : .04f));
+                }
+                any = true;
+            }
+        }
+        if (!any) return;
     }
 }
 /// The rows as a mesh of triangles.
@@ -230,6 +260,7 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
     if (f->halves) { retopo_unbridged(&r); r = whole_of(mem, &r, f); }
     if (f->leans) retopo_refit(&r, all);
     shut_out(&r, all);
+    parted(mem, &r);
     *told = (RetopoTold){.halves = f->halves};
     Mesh m = finished(mem, &r, all, told);
     if (told->tris) told_off(mem, &m, all, told);

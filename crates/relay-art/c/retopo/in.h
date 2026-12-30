@@ -43,6 +43,8 @@ typedef struct {
 // ---- form.c
 /// `all`: the body whole, where a half of it is `out`.
 Why retopo_form(Mem *mem, const Mesh *m, const RetopoAsk *ask, RetopoForm *out, RetopoForm *all);
+/// The skin nearest to `q` on the side that looks as `up` does: a thin ear has another close behind. False: there is none within `far`.
+bool retopo_on_skin(const RetopoForm *f, V3 q, V3 up, float far, Near *out);
 bool retopo_on_middle(const RetopoForm *f, V3 p, int axis);
 int retopo_middles(const RetopoForm *f, const RetopoWeave *w, size_t i);
 // ---- weave.c
