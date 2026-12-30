@@ -262,8 +262,46 @@ void meet(Met m, float broad) {
     Uvs uvs = uvs_of(geo, k);
     vec2 uv = uvs.a * w + uvs.b * m.u + uvs.c * m.v;
     vec4 marks = marks_at(m);
+    // One that faces the other way than its triangle is a broken file's: the triangle's is taken.
+    vec3 na = face;
+    vec3 nb = face;
+    vec3 nc = face;
+    if (geos[geo].normal != NONE && mats[m.mat].strips == NONE) {
+        Tri n = ways_now(m.inst, m.face, k, false);
+        na = mix(face, n.a, bvec3(dot(n.a, face) > 0.02));
+        nb = mix(face, n.b, bvec3(dot(n.b, face) > 0.02));
+        nc = mix(face, n.c, bvec3(dot(n.c, face) > 0.02));
+    }
+    bool flat_ = min(dot(na, face), min(dot(nb, face), dot(nc, face))) > 0.9999;
+    vec3 ns = face;
+    if (!flat_) { ns = unit(na * w + nb * m.u + nc * m.v); }
+    // The way the picture's u goes along the surface.
+    vec2 d1 = uvs.b - uvs.a;
+    vec2 d2 = uvs.c - uvs.a;
+    float det = d1.x * d2.y - d2.x * d1.y;
+    vec3 along = (e1 * d2.y - e2 * d1.y) * sign(det);
+    vec3 pu = unit(along - ns * dot(along, ns));
+    float hand = sign(det);
+    Grained on = Grained(false, vec2(0.), mat2(1.));
+    uint grain_ = mats[m.mat].grain;
+    if (grain_ != NONE && geos[geo].second != NONE && (heap[grain_ + 4u] & 1u) != 0u) {
+        uint at = geos[geo].second;
+        vec2 a = heap2(at + k.x * 2u);
+        vec2 b = heap2(at + k.y * 2u) - a;
+        vec2 c = heap2(at + k.z * 2u) - a;
+        float d = b.x * c.y - c.x * b.y;
+        if (abs(d) > 1e-20) {
+            vec3 x = (e1 * c.y - e2 * b.y) * sign(d);
+            x = unit(x - ns * dot(x, ns));
+            vec3 y = cross(ns, x) * sign(d);
+            if (abs(det) <= 1e-20) { pu = x; hand = sign(d); }
+            vec3 pv = cross(ns, pu) * hand;
+            vec2 q = a + b * m.u + c * m.v;
+            on = Grained(true, vec2(q.x, 1. - q.y), mat2(dot(pu, x), dot(pv, x), dot(pu, y), dot(pv, y)));
+        }
+    }
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
-    Read got = made_of(m.mat, uv, marks.xyz, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
+    Read got = made_of(m.mat, uv, on, marks.xyz, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
     p.soft = got.soft;
     if (insts[m.inst].twin.x != NONE) { s.color *= unpackUnorm4x8(insts[m.inst].twin.x).xyz; }
@@ -282,31 +320,10 @@ void meet(Met m, float broad) {
     }
     p.emit = emits(m.mat, uv);
 
-    // One that faces the other way than its triangle is a broken file's: the triangle's is taken.
-    vec3 na = face;
-    vec3 nb = face;
-    vec3 nc = face;
-    if (geos[geo].normal != NONE && mats[m.mat].strips == NONE) {
-        Tri n = ways_now(m.inst, m.face, k, false);
-        na = mix(face, n.a, bvec3(dot(n.a, face) > 0.02));
-        nb = mix(face, n.b, bvec3(dot(n.b, face) > 0.02));
-        nc = mix(face, n.c, bvec3(dot(n.c, face) > 0.02));
-    }
-    bool flat_ = min(dot(na, face), min(dot(nb, face), dot(nc, face))) > 0.9999;
-    vec3 ns = face;
-    if (!flat_) { ns = unit(na * w + nb * m.u + nc * m.v); }
     bool round = !flat_ && p.front && s.glass <= 0. && s.over <= 0.;
     p.nv = mix(face * side, ns, bvec3(round));
     p.wide = mix(0., max(length(e1), max(length(e2), length(e2 - e1))), round);
-    // The way the picture's u goes along the surface.
-    vec2 d1 = uvs.b - uvs.a;
-    vec2 d2 = uvs.c - uvs.a;
-    float det = d1.x * d2.y - d2.x * d1.y;
-    vec3 along = (e1 * d2.y - e2 * d1.y) * sign(det);
-    if (got.bumped && abs(det) > 1e-20) {
-        vec3 a = unit(along - ns * dot(along, ns));
-        ns = unit(a * got.bump.x + cross(ns, a) * (sign(det) * got.bump.y) + ns * got.bump.z);
-    }
+    if (got.bumped && (on.has || abs(det) > 1e-20)) { ns = unit(pu * got.bump.x + cross(ns, pu) * (hand * got.bump.y) + ns * got.bump.z); }
     p.ng = face * side;
     ns *= side;
     if (mats[m.mat].cover != NONE) {
@@ -538,7 +555,7 @@ Shade strip_at(Met m, vec3 d) {
     Uvs uvs = uvs_of(geo, k);
     float w = 1. - m.u - m.v;
     vec2 uv = uvs.a * w + uvs.b * m.u + uvs.c * m.v;
-    Read got = made_of(m.mat, uv, vec3(1.), 1.5, 0., FAR);
+    Read got = made_of(m.mat, uv, Grained(false, vec2(0.), mat2(1.)), vec3(1.), 1.5, 0., FAR);
     Tri q = ways_now(m.inst, m.face, k, true);
     vec3 down = unit(q.a * w + q.b * m.u + q.c * m.v);
     vec2 d1 = uvs.b - uvs.a;

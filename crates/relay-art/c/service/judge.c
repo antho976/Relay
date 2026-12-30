@@ -53,6 +53,7 @@ static bool file_of(Duty *a, const char *rel, struct Figure **is, const char **k
     duty_noted(a, rel, NULL);
     return true;
 }
+bool duty_file_body(Duty *a, const char *rel, BodyOf *out) { struct Figure *f; const char *key; return file_of(a, rel, &f, &key, out); }
 /// One thing to look at: an asset or a figure of a recipe by its name, the only one when none is said, or what a file holds.
 static bool one_of(Bodies *k, const char *rel, const char *name, const char **key, BodyOf *out) {
     Duty *a = k->a;

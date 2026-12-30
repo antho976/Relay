@@ -163,11 +163,19 @@ void look_hex(V3 c, char out[8]) {
 
 // ---- a file's
 void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads) { size_t cap = 0; *k = (LookKit){.m = m, .shelf = shelf, .threads = threads}; k->seen = mem_grow(m, NULL, &cap, 1, sizeof *k->seen); *k->seen = (struct LookSeens){0}; fx_tiles(k->coats); }
-bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out) {
+bool look_grain(const LookKit *k, const void *png, size_t n, float metres, float strength, GrainAt *out) { return look_grain_own(k, png, n, metres, strength, NULL, out); }
+bool look_grain_own(const LookKit *k, const void *png, size_t n, float metres, float strength, const LookOwn *mine, GrainAt *out) {
     if (!k->shelf) return false;                              // who only reads what a model is (adopt/read.c) has nowhere to lay a tile out
     size_t cap = 0;
     struct { GrainLaid laid; FineGrain fine; } *own = mem_grow(k->m, NULL, &cap, 1, sizeof *own);
     if (!grain_laid(k->m, k->shelf, png, n, metres, strength, k->threads, &own->laid)) return false;
+    if (mine) {
+        own->laid.second = mine->second; own->laid.rests = mine->rests;
+        for (int i = 0; i < GRAIN_OWNS; i++) if (mine->png[i] && mine->size[i][0] > 1e-4f && mine->size[i][1] > 1e-4f && mine->size[i][0] < 100.f && mine->size[i][1] < 100.f) {
+            GrainDrawn d;
+            if (grain_read(k->m, mine->png[i], mine->n[i], mine->size[i], &d)) grain_owned(&own->laid, i, d);
+        }
+    }
     own->fine = (FineGrain){&own->laid, k->coats[3]};
     *out = fine_grain(&own->fine, 1.f);
     return true;
@@ -276,7 +284,16 @@ static void with_grain(Reading *r, const Json *g, Material *o) {
     uint64_t of, at;
     if (!json_u64(json_get(g, "library"), &of) || of > GRAIN_LIBRARY) return;
     if (!json_u64(json_get(g, "texture"), &of) || !json_u64(json_get(json_at(r->look->textures, of), "source"), &at) || at >= r->look->images.n) return;
-    look_grain(r->k, r->look->images.p[at].p, r->look->images.p[at].n, num(json_get(g, "metres"), 0.f), num(json_get(g, "strength"), 1.f), &o->grain);
+    LookOwn own = {.second = json_u64(json_get(g, "texCoord"), &of) && of, .rests = json_get(g, "rests")->kind == JSON_TRUE};
+    const Json *mine = json_get(g, "own");
+    for (size_t k = 0; k < GRAIN_OWNS && mine->kind == JSON_LIST && k < mine->n; k++) {
+        const Json *t = json_at(mine, k), *mm = json_get(t, "metres");
+        uint64_t is;
+        if (!json_u64(json_get(t, "texture"), &of) || !json_u64(json_get(json_at(r->look->textures, of), "source"), &is) || is >= r->look->images.n) continue;
+        own.png[k] = r->look->images.p[is].p; own.n[k] = r->look->images.p[is].n;
+        for (int i = 0; i < 2; i++) own.size[k][i] = num(json_at(mm, (size_t)i), .02f);
+    }
+    look_grain_own(r->k, r->look->images.p[at].p, r->look->images.p[at].n, num(json_get(g, "metres"), 0.f), num(json_get(g, "strength"), 1.f), &own, &o->grain);
 }
 static void with_life(const Json *l, Live *o) {
     if (l->kind != JSON_OBJECT) return;
@@ -302,9 +319,11 @@ static Material of_file(Reading *r, const char *name, const Json *m) {
     o.metal = num(json_get(p, "metallicFactor"), 1.f);
     o.rough = num(json_get(p, "roughnessFactor"), 1.f);
     o.orm_map = laid(r, name, json_get(p, "metallicRoughnessTexture"));
-    o.normal_map = laid(r, name, json_get(m, "normalTexture"));
-    if (o.normal_map.of) o.bump = num(json_get(json_get(m, "normalTexture"), "scale"), 1.f);
-    with_grain(r, json_get(json_get(m, "extras"), "relay_grain"), &o);
+    // Where a tile stands in for the material's own relief, for viewers that know no tiles, the own is kept beside it.
+    const Json *grain = json_get(json_get(m, "extras"), "relay_grain"), *relief = json_get(json_get(grain, "plain")->kind == JSON_TRUE ? grain : m, json_get(grain, "plain")->kind == JSON_TRUE ? "normal" : "normalTexture");
+    o.normal_map = laid(r, name, relief);
+    if (o.normal_map.of) o.bump = num(json_get(relief, "scale"), 1.f);
+    with_grain(r, grain, &o);
     float strong = num(json_get(json_get(x, "KHR_materials_emissive_strength"), "emissiveStrength"), 1.f);
     o.emit = mul(three(json_get(m, "emissiveFactor"), DARK), strong);
     o.emit_map = laid(r, name, json_get(m, "emissiveTexture"));

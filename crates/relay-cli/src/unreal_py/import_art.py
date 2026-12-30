@@ -465,6 +465,13 @@ def texture_as(asset, role, new, says=None):
         return
     if role == "grain":
         return grain_picture(asset, says)
+    if role == "own_tile":
+        # A maker's own fine tile: numbers about 128, with smaller copies.
+        for key, value in (("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP), ("srgb", False)):
+            if asset.get_editor_property(key) != value:
+                asset.set_editor_property(key, value)
+                touch(asset)
+        return
     C = unreal.TextureCompressionSettings
     if role == "sky":
         # Light, and more of it than 1: whole numbers would cut the clouds off at white.
@@ -555,7 +562,7 @@ def our_parent(way="", dyed=False):
     or one of art_grown.py's. `dyed`: many share its picture, and the points of each mesh say what colour it has there."""
     path = PARENT + ("_" + way if way else "") + ("_Dyed" if dyed else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and way not in FARS and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d.2" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") + DECALS and way not in GROWS and way not in FURS and way not in GROOMS and way not in FARS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -1145,6 +1152,10 @@ def instance(material, folder, body, path=None):
             unsure.add(path)
     if named is None and ("GrainMap" in maps) != edit.get_material_instance_static_switch_parameter_value(mi, "Grain"):
         edit.set_material_instance_static_switch_parameter_value(mi, "Grain", "GrainMap" in maps)
+    for index, name in GRAIN_SETS if named is None and "GrainMap" in maps else ():
+        on = material["grain"].get("set") == index if material.get("grain") else False
+        if on != edit.get_material_instance_static_switch_parameter_value(mi, name):
+            edit.set_material_instance_static_switch_parameter_value(mi, name, on)
     over = mi.get_editor_property("base_property_overrides")
     blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
     for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),
@@ -1448,6 +1459,12 @@ def model(facts, had):
     if name in fresh_names and want_kind == "StaticMesh":
         whole_shadow(mesh, facts)
         grown_mesh(mesh, facts)
+    elif name in fresh_names and any((m.get("grain") or {}).get("second") for m in facts["materials"]):
+        # Threads by the second set of UVs, in metres (art_grown.py has the same of a still thing).
+        by = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
+        build = by.get_lod_build_settings(mesh, 0)
+        build.set_editor_property("use_full_precision_u_vs", True)
+        by.set_lod_build_settings(mesh, 0, build)
     if facts["lods"] and (name in fresh_names or changed):
         sparser(mesh, facts["lods"])
     dress(mesh, facts, folder, mesh_had)

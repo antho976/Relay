@@ -3,7 +3,8 @@
 #include <stdio.h>
 
 typedef struct { uint32_t place, next; float normal[3], uv[2]; uint8_t color[4]; float tangent[4], uv2[2]; } Made;
-enum { SAME_FROM = offsetof(Made, normal), LIBRARY = 9, FLOAT = 5126 };
+uint32_t grain_library_of(const void *png, size_t n);       // stuff/grain.h
+enum { SAME_FROM = offsetof(Made, normal), FLOAT = 5126 };
 _Static_assert(sizeof(Made) == 56, "no holes: what makes two corners one vertex is compared as bytes");
 LIST(Made, Mades);
 LIST(uint32_t, Whole);
@@ -218,7 +219,7 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
             json_key(o, "relay_grain"); json_open(o, '{');
             json_key(o, "metres"); json_real(o, rounded(x->metres, 1e5));
             json_key(o, "strength"); json_real(o, rounded(x->strength, 1e3));
-            json_key(o, "library"); json_whole(o, LIBRARY);
+            json_key(o, "library"); json_whole(o, grain_library_of(x->file[MAP_GRAIN].p, x->file[MAP_GRAIN].n));
             json_key(o, "texture"); json_whole(o, at[MAP_GRAIN]);
             json_close(o, '}');
             json_close(o, '}');

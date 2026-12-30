@@ -6,7 +6,8 @@
 #include "motion/move.h"
 #include "stuff/stuff.h"
 
-enum { FLOAT = 5126, SHORT = 5123, VERTEX = 34962, CORNER = 34963, LIBRARY = 9 };
+uint32_t grain_library_of(const void *png, size_t n);       // stuff/grain.h
+enum { FLOAT = 5126, SHORT = 5123, VERTEX = 34962, CORNER = 34963 };
 typedef struct { Mem *m; Bytes bin; Doc *views, *says; } Buf;
 #define SET(d, key, is) stuff_doc_set(b->m, d, key, is)
 #define WHOLE(x) stuff_doc_whole(b->m, (uint64_t)(x))
@@ -292,7 +293,8 @@ static Floats freely(Mem *m, const Figure *f, const Verts *vs) {
 static Doc *mesh_doc(Buf *b, const Figure *f, const FigMaps *maps, const Doc *look) {
     Mem *m = b->m;
     const Mesh *x = &f->mesh;
-    const Data *color = layer(x, "color", OF_RGBA8), *mat = layer(x, "mat", OF_U32), *tan = layer(x, "tangent", OF_V3), *hand = layer(x, "tangent_w", OF_F32), *uv2 = layer(x, "uv2", OF_V2);
+    const Data *color = layer(x, "color", OF_RGBA8), *mat = layer(x, "mat", OF_U32), *tan = layer(x, "tangent", OF_V3), *hand = layer(x, "tangent_w", OF_F32), *uv2 = layer(x, "uv2", OF_V2), *tiled = layer(x, "uv_fine", OF_V2);
+    if (tiled) uv2 = tiled;
     if (!hand) tan = NULL;
     Cut cut = cut_up(m, x, layer(x, "normal", OF_V3), layer(x, "uv", OF_V2), color, tan, hand, uv2);
     size_t open;
@@ -397,7 +399,7 @@ static Doc *painted(Buf *b, const FigMap *x, size_t at, bool sheer, Doc *images)
         Doc *g = stuff_doc_object(m);
         SET(g, "metres", stuff_doc_real(m, round((double)x->metres * 1e5) / 1e5));
         SET(g, "strength", stuff_doc_real(m, round((double)x->strength * 1e3) / 1e3));
-        SET(g, "library", WHOLE(LIBRARY));
+        SET(g, "library", WHOLE(grain_library_of(x->file[FIG_GRAIN].p, x->file[FIG_GRAIN].n)));
         SET(g, "texture", stuff_doc_get(grain, "index"));
         SET(stuff_doc_in(m, mat, "extras"), "relay_grain", g);
     }

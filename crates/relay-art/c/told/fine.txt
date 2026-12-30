@@ -1,0 +1,8 @@
+What is finer than a model's pixels, on any .glb, at true size and straight along the cloth whatever its UVs do:
+art_fine(path="bag.glb", out="bag2.glb", lay=[{"tile": "cordura", "on": "Cloth"}, {"tile": "webbing", "on": "Cloth", "at": [[.1, -.2, .4]]}],
+  stitch=[{"line": [[.1, -.2, .3], [.2, -.2, .3]], "color": "#c8b48a"}])
+A later lay lies over an earlier. at: only the pieces there; box, mask (.png on its UVs, white: there); along "up", "long" or [x, y, z]; turn, size, strong.
+Tiles: `relay-art grain <dir> pictures=true` draws all. Your own: {"normal", "color", "rough": .png, "mm": [20, 20]}.
+stitch, in mm: long 3, gap 1, wide .7. Threads of 16 triangles that lie on what is nearest.
+plain=true: viewers that know no tiles show them too, in place of the material's own relief.
+Without lay and stitch it says what weave is too large or askew. Leave weave and stitches out of your own pictures.

@@ -642,7 +642,8 @@ def grown_mesh(mesh, facts):
                     n.set_editor_property(key, value())
                     by.set_nanite_settings(mesh, n, True)
                     break
-    if kinds & {"Water", "Falls", "Decal", "DecalGlow"}:
+    # So are those a tile of threads lies by (relay-art's `fine`): half a millimetre, metres from where they begin.
+    if kinds & {"Water", "Falls", "Decal", "DecalGlow"} or any((m.get("grain") or {}).get("second") for m in facts["materials"]):
         build = by.get_lod_build_settings(mesh, 0)
         build.set_editor_property("use_full_precision_u_vs", True)
         by.set_lod_build_settings(mesh, 0, build)

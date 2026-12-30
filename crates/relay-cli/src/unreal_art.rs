@@ -446,7 +446,10 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     for (at, material) in glb.list("materials").iter().enumerate() {
         let (surface, more) = (&material["pbrMetallicRoughness"], &material["extensions"]);
         let color = glb.picture(&surface["baseColorTexture"]);
-        let (normal, orm, ao, glow) = (glb.picture(&material["normalTexture"]), glb.picture(&surface["metallicRoughnessTexture"]), glb.picture(&material["occlusionTexture"]), glb.picture(&material["emissiveTexture"]));
+        // For viewers that know no tiles one may stand in for the relief: here the material's own is meant.
+        let laid = &material["extras"]["relay_grain"];
+        let relief = if laid["plain"] == true { &laid["normal"] } else { &material["normalTexture"] };
+        let (normal, orm, ao, glow) = (glb.picture(relief), glb.picture(&surface["metallicRoughnessTexture"]), glb.picture(&material["occlusionTexture"]), glb.picture(&material["emissiveTexture"]));
         // How clear a glass is, where that is painted.
         let clear = glb.picture(&more["KHR_materials_transmission"]["transmissionTexture"]);
         for (picture, as_what) in [(&normal, "normal"), (&orm, "orm"), (&ao, "linear"), (&clear, "linear"), (&color, "color"), (&glow, "glow")] { if let Some(picture) = picture { used.entry(picture.clone()).or_insert(as_what); } }
@@ -487,6 +490,15 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         if let Some(picture) = glb.picture(&json!({"index": grain["texture"]})) {
             one["grain"] = json!({"picture": picture, "metres": grain["metres"], "strength": grain["strength"], "library": grain["library"]});
             used.entry(picture).or_insert("grain");
+            // Laid by `relay-art fine`: on the second set of UVs, in metres, and with tiles of the maker's own.
+            // A model with more sets of its own has it on the one after them.
+            if let Some(set) = grain["texCoord"].as_u64().filter(|set| *set > 0) {
+                (one["grain"]["second"], one["grain"]["rests"]) = (json!(true), json!(grain["rests"] == true));
+                if set > 1 { one["grain"]["set"] = json!(set); }
+            }
+            let own: Vec<Value> = grain["own"].as_array().into_iter().flatten().take(2).filter_map(|tile| Some(json!({"picture": glb.picture(&json!({"index": tile["texture"]}))?, "metres": tile["metres"]}))).collect();
+            for tile in &own { used.entry(tile["picture"].as_str().unwrap_or_default().to_string()).or_insert("own_tile"); }
+            if !own.is_empty() { one["grain"]["own"] = json!(own); }
         }
         if !skinned && glows.iter().any(|g| *g > 0.) && material["name"].as_str().unwrap_or_default().to_lowercase().contains("flame") {
             // How strong a lamp stands for it. By its face alone it would be a hundredth of a candle: a flame is shown far darker than it burns.

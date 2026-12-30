@@ -184,8 +184,7 @@ V3 trace_open(const RenderScene *s, V3 o, V3 d, float far, bool caustics, float 
 }
 
 /// Which way a picture's u goes along a surface that faces `ns`, and its v; false where the picture has no size there.
-static bool along_uv(const RenderScene *s, const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) {
-    const V2 q = scene_nook(s, f, 0)->uv, a = scene_nook(s, f, 1)->uv, b = scene_nook(s, f, 2)->uv;
+static bool along_these(V2 q, V2 a, V2 b, V3 e1, V3 e2, V3 ns, V3 out[2]) {
     float a0 = a.c[0] - q.c[0], a1 = a.c[1] - q.c[1], b0 = b.c[0] - q.c[0], b1 = b.c[1] - q.c[1];
     float det = a0 * b1 - b0 * a1, sign = copysignf(1.f, det);
     if (!(fabsf(det) > 1e-20f)) return false;
@@ -193,6 +192,19 @@ static bool along_uv(const RenderScene *s, const Face *f, V3 e1, V3 e2, V3 ns, V
     for (int k = 0; k < 3; k++) t.c[k] = (e1.c[k] * b1 - e2.c[k] * a1) * sign;
     out[0] = unit(sub(t, mul(ns, dot(t, ns))));
     out[1] = mul(cross(ns, out[0]), sign);
+    return true;
+}
+static bool along_uv(const RenderScene *s, const Face *f, V3 e1, V3 e2, V3 ns, V3 out[2]) { return along_these(scene_nook(s, f, 0)->uv, scene_nook(s, f, 1)->uv, scene_nook(s, f, 2)->uv, e1, e2, ns, out); }
+/// Where a place is on the second set of its mesh; false where that has none, or no size there. Where the first has no size the second's ways stand for its.
+static bool grain_on(const RenderScene *s, const Face *f, const CrowdMet *m, V3 e1, V3 e2, V3 ns, GrainOn *out, V3 ab[2]) {
+    V2 q[3];
+    V3 to[2];
+    for (int k = 0; k < 3; k++) { if (f->nook[k] >= s->seconds.n) return false; q[k] = AT(s->seconds, f->nook[k]); }
+    if (!along_these(q[0], q[1], q[2], e1, e2, ns, to)) return false;
+    for (int k = 0; k < 2; k++) out->at.c[k] = q[0].c[k] * (1.f - m->u - m->v) + q[1].c[k] * m->u + q[2].c[k] * m->v;
+    out->at.c[1] = 1.f - out->at.c[1];             // v goes down, as the tiles have it
+    if (!along_uv(s, f, e1, e2, ns, ab)) { ab[0] = to[0]; ab[1] = to[1]; }
+    for (int k = 0; k < 2; k++) for (int i = 0; i < 2; i++) out->turn[k][i] = dot(ab[k], to[i]);
     return true;
 }
 static V3 plane_up(V3 at, V3 p, V3 n) { return sub(at, mul(n, leastf(dot(sub(at, p), n), 0.f))); }
@@ -213,7 +225,11 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
     for (int k = 0; k < 3; k++) color.c[k] = mark(s, f, m, k);
     Read read;
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
-    material_read(mat, &s->tables->linear, uv, color, ior, least, .6f * wide / sqrtf(mostf(fabsf(dot(face, d)), .05f)), &read);
+    GrainOn on;
+    V3 ways[2];
+    const V3 smooth = f->flat ? face : unit(blend(&normal, m));
+    const bool second = mat->grain.second && grain_on(s, f, m, e1, e2, smooth, &on, ways);
+    material_read_on(mat, &s->tables->linear, uv, second ? &on : NULL, color, ior, least, .6f * wide / sqrtf(mostf(fabsf(dot(face, d)), .05f)), &read);
     bool tinted = scene_tint(s, m, &stain);
     if (tinted) read.surface.color = each_mul(read.surface.color, stain);
     if (mat->water) {
@@ -227,8 +243,9 @@ static void point(const RenderScene *s, V3 d, const CrowdMet *m, const Inside *i
         float pick = (float)(((b[0] ^ (b[1] << 11 | b[1] >> 21) ^ (b[2] << 19 | b[2] >> 13)) * 0x9e3779b9u) >> 8) / 16777216.f;
         if (w->falls || pick < top.white) { read.surface = surface_matte(top.color); read.surface.over = w->falls ? .5f : 0.f; read.surface.alpha = mostf(top.rough, least); }
     }
-    V3 smooth = f->flat ? face : unit(blend(&normal, m)), ns = smooth, ab[2];
-    if (read.bumped && along_uv(s, f, e1, e2, ns, ab)) ns = unit(add(add(mul(ab[0], read.bump.c[0]), mul(ab[1], read.bump.c[1])), mul(ns, read.bump.c[2])));
+    V3 ns = smooth, ab[2];
+    if (second) { ab[0] = ways[0]; ab[1] = ways[1]; }
+    if (read.bumped && (second || along_uv(s, f, e1, e2, ns, ab))) ns = unit(add(add(mul(ab[0], read.bump.c[0]), mul(ab[1], read.bump.c[1])), mul(ns, read.bump.c[2])));
     V3 ng = mul(face, side);
     ns = mul(ns, side);
     bool round = !f->flat && front && read.surface.glass <= 0.f && read.surface.over <= 0.f;

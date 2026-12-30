@@ -225,6 +225,20 @@ fn a_picture_says_which_fine_tiles_lie_where() {
     let material = &plan["models"][0]["materials"][0];
     assert_eq!(material["grain"], json!({"picture": "T_Chest_Grain", "metres": 0.75, "strength": 1.5, "library": 1}), "{plan}");
     assert!(plan["models"][0]["pictures"].as_array().unwrap().iter().any(|one| one["name"] == "T_Chest_Grain" && one["role"] == "grain"), "{plan}");
+    // Laid by `relay-art fine`: by the second set of UVs; where one stands in for the relief, for plain viewers, the material's own is brought.
+    let mut laid = Draw::chest();
+    let fine = json!({"texture": 3, "metres": 1.0, "strength": 1.0, "library": 10, "texCoord": 1, "rests": true, "plain": true, "normal": {"index": 1}, "own": [{"texture": 2, "metres": [0.02, 0.03]}]});
+    (laid.stuffs[0]["extras"]["relay_grain"], laid.stuffs[0]["normalTexture"]) = (fine, json!({"index": 2, "texCoord": 1}));
+    std::fs::write(dir.path().join("SM_Laid.glb"), laid.glb()).unwrap();
+    let plan = super::plan(&[dir.path().join("SM_Laid.glb")], "/Game/Laid", &json!({})).unwrap();
+    let material = &plan["models"][0]["materials"][0];
+    assert_eq!((&material["grain"]["second"], &material["grain"]["rests"], &material["grain"]["own"][0]["metres"]), (&json!(true), &json!(true), &json!([0.02, 0.03])), "{plan}");
+    assert!(material["pictures"]["normal"].as_str().is_some_and(|name| name == "T_Chest_N") && material["grain"]["set"].is_null(), "{plan}");
+    // And by the third where the model has two of its own.
+    laid.stuffs[0]["extras"]["relay_grain"]["texCoord"] = json!(2);
+    std::fs::write(dir.path().join("SM_Laid.glb"), laid.glb()).unwrap();
+    let plan = super::plan(&[dir.path().join("SM_Laid.glb")], "/Game/Laid", &json!({})).unwrap();
+    assert_eq!((&plan["models"][0]["materials"][0]["grain"]["second"], &plan["models"][0]["materials"][0]["grain"]["set"]), (&json!(true), &json!(2)), "{plan}");
 }
 
 /// The steps the stand-in and the real editor are both put through: a file, and what `import_art.py` gets for it.
@@ -449,6 +463,21 @@ fn real_steps(dir: &Path) -> bool {
         std::fs::create_dir_all(dir.join(name)).unwrap();
         std::fs::write(dir.join(name).join("plan.json"), plan.to_string()).unwrap();
     }
+    // A tile laid on a model of somebody's own, by the second set of UVs.
+    std::fs::write(at.join("SM_Plain.glb"), Draw::chest().glb()).unwrap();
+    let words = ["--local", "--root", &at.display().to_string(), "fine", "SM_Plain.glb", "SM_Laid.glb", "lay=cordura"].map(str::to_string);
+    if !crate::art_command(&words).output().is_ok_and(|done| done.status.success() && at.join("SM_Laid.glb").exists()) { eprintln!("this relay-art lays no tiles on a model: that is not tried"); return true }
+    let mut plan = plan(&[at.join("SM_Laid.glb")], "/Game/Laid", &json!({})).unwrap();
+    plan["step"] = json!([]);
+    // The tiles themselves, as `ue_model` has relay-art write them.
+    let tiles = at.join("tiles");
+    std::fs::create_dir_all(&tiles).unwrap();
+    let words = ["--root", &tiles.display().to_string(), "--local", "grain", "."].map(str::to_string);
+    assert!(crate::art_command(&words).output().unwrap().status.success());
+    plan["grain"] = serde_json::from_slice(&std::fs::read(tiles.join("grain.json")).unwrap()).unwrap();
+    for key in ["file", "none"] { plan["grain"][key] = json!(tiles.join(plan["grain"][key].as_str().unwrap())); }
+    std::fs::create_dir_all(dir.join("laid")).unwrap();
+    std::fs::write(dir.join("laid").join("plan.json"), plan.to_string()).unwrap();
     true
 }
 

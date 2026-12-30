@@ -99,6 +99,7 @@ typedef struct {
     SceneGoes goes;
     Crowd crowd;
     Nooks nooks;
+    V2s seconds;               // of each corner its place on the mesh's second set of UVs, up to the last mesh that has one
     Faces faces;
     Materials mats;
     Ids whose;

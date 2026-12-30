@@ -150,13 +150,14 @@ static V3 turn(const Turn *t, V3 n) {
 }
 
 /// A mesh's layers as a picture wants them; `corners` of them, or none.
-typedef struct { const V3 *normal; const V2 *uv; const Rgba *color; const uint32_t *mat; } Skin;
+typedef struct { const V3 *normal; const V2 *uv, *uv2; const Rgba *color; const uint32_t *mat; } Skin;
 static Skin skin_of(const Mesh *a) {
     size_t n = a->corners.n / 3 * 3;
     Skin s = {0};
     const Layer *l;
     if ((l = mesh_layer(a, "normal")) && l->data.kind == OF_V3) s.normal = SPAN(l->data.v3, 0, n);
     if ((l = mesh_layer(a, "uv")) && l->data.kind == OF_V2) s.uv = SPAN(l->data.v2, 0, n);
+    if ((l = mesh_layer(a, "uv_fine")) && l->data.kind == OF_V2) s.uv2 = SPAN(l->data.v2, 0, n);
     if ((l = mesh_layer(a, "color")) && l->data.kind == OF_RGBA8) s.color = SPAN(l->data.rgba, 0, n);
     if ((l = mesh_layer(a, "mat")) && l->data.kind == OF_U32) s.mat = SPAN(l->data.u32, 0, n / 3);
     return s;
@@ -275,14 +276,15 @@ LIST(Kind_, Kinds);
 /// Which corners of a mesh are held already: the last made of each of its points, and the one of that point made before each.
 typedef struct { Ids last, before; size_t from; } Known;
 /// The corner `n` of a mesh's point among those of the scene. A point has a few at most: one for each side of an edge, or of a seam in its picture.
-static uint32_t known(Mem *m, Mem *own, Known *k, uint32_t point, const Nook *n, Nooks *all) {
+static uint32_t known(Mem *m, Mem *own, Known *k, uint32_t point, const Nook *n, const V2 *second, Nooks *all, V2s *seconds) {
     uint32_t at = AT(k->last, point);
     for (int tries = 0; at && tries < 6; tries++) {
-        if (!memcmp(&AT(*all, k->from + at - 1), n, sizeof *n)) return (uint32_t)(k->from + at - 1);
+        if (!memcmp(&AT(*all, k->from + at - 1), n, sizeof *n) && (!second || !memcmp(&AT(*seconds, k->from + at - 1), second, sizeof *second))) return (uint32_t)(k->from + at - 1);
         at = AT(k->before, at - 1);
     }
     PUSH(own, k->before, AT(k->last, point));
     PUSH(m, *all, *n);
+    if (second) { while (seconds->n < all->n - 1) PUSH(m, *seconds, ((V2){{0.f, 0.f}})); PUSH(m, *seconds, *second); }
     AT(k->last, point) = (uint32_t)k->before.n;
     return (uint32_t)all->n - 1;
 }
@@ -358,7 +360,7 @@ RenderScene scene_over(Mem *m, const SceneTables *tables, Moments moments, float
                 if (!o->is) continue;
                 size_t c[3];
                 corners_at(w.from + i, w.flip, c);
-                for (int k = 0; k < 3; k++) o->face.nook[k] = known(m, &made, &corners, AT(t->mesh->corners, c[k]), &o->nook[k], &s.nooks);
+                for (int k = 0; k < 3; k++) o->face.nook[k] = known(m, &made, &corners, AT(t->mesh->corners, c[k]), &o->nook[k], w.skin.uv2 ? &w.skin.uv2[c[k]] : NULL, &s.nooks, &s.seconds);
                 PUSH(m, s.faces, o->face);
                 if (moments.n > 1 && once) PUSH(&made, taken, (uint32_t)(w.from + i));
             }

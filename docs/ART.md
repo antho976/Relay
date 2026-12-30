@@ -1145,9 +1145,9 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
 drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
 
-- **52 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `machined`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+- **57 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `machined`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
   when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
-  as much over its middle as under it. All models share them. All 52 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+  as much over its middle as under it. All models share them. All of them take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
 - **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
@@ -1161,6 +1161,18 @@ drawn on it. Games lay a second, repeating picture over the first for that, and 
   it by. Beside a model it is `T_<Asset>_Grain.png` with the same words in the PNG itself (a text named `relay_grain`). Godot gets none yet.
 - `relay-art grain <dir>` writes the library for an engine: one `.dds` array with its smaller copies and `grain.json`, which names the tiles and their sizes.
   `LIBRARY` goes up whenever a tile is drawn otherwise, and a game with older ones is then given the new.
+
+**On a model no recipe made** (`fine`, `art_fine`; `c/fine`): `lay` puts a tile over a material, a piece, a box or where a mask says, `stitch` sews threads along
+lines of points. The model's own UVs are left as they are: a second set, in metres, is laid flat over the surface, level or along each strap, so what the first set
+skews or squeezes lies straight and at its size. `extras.relay_grain` then has `texCoord` (that set), `rests` (what is too fine to be seen makes the surface rougher)
+and `own` (a maker's own tiles, numbers 62 and 63). What shows it:
+
+- our own pictures, on the processor and the card: all of it;
+- any other viewer: the stitches, which are triangles, always; the tiles only of `plain=true`, which lays each as an ordinary normal picture on the second set
+  (`KHR_texture_transform`). glTF has room for one normal picture, so there it stands in for the material's own, which is kept in `relay_grain.normal`;
+- Unreal by `ue_model`: tile and own relief together, by the second set in full precision, the tiles once for the whole game.
+
+Without `lay` and `stitch` it only looks: a weave of threads over 2.5 mm, one that the UVs pull askew, pieces side by side of far different density.
 
 Checks (limits in `art.toml`: `texels`, `texture_max`, `texture_mb`): `uv_overlap`, `uv_outside`,
 `uv_stretch`, `unpainted`, `texels`, `texture_size`, `texture_memory`, `black`, `white`, `bake_miss`. A `.glb`
@@ -1271,7 +1283,7 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
-- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 52 fine tiles for the whole game, made the first time a painted
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 57 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
   `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 17.1 MB, a 2K set's picture 1 MB; the

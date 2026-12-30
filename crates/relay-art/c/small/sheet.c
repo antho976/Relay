@@ -237,7 +237,7 @@ static void bake_rows(void *of, size_t from, size_t to) {
             if (b->is.of) crisp(&b->is, u, v, du, dv, p);
             // What is finer than the pictures, a game lays over them; here it goes into them.
             GrainAdds fine = {.tone = 1.f};
-            if (b->grain.of && !b->grain.at(b->grain.of, (V2){{u, 1.f - v}}, (float)c->metres * fabsf(du), 0, &fine)) fine = (GrainAdds){.tone = 1.f};
+            if (b->grain.of && !b->grain.at(b->grain.of, (V2){{u, 1.f - v}}, NULL, (float)c->metres * fabsf(du), 0, &fine)) fine = (GrainAdds){.tone = 1.f};
             float glass[4];
             if (b->see.of) averaged(&b->see, u, v, du, dv, glass);
             q[3] = 255;

@@ -38,12 +38,15 @@ typedef struct { const Picture *of; float by[2][3]; bool hard; } MatLaid;
 MatLaid material_laid(const Picture *of, float scale);
 
 /// What the fine tiles add at a place (`share`: how much of it is of the tile asked for), and the number of the one that lies there.
-typedef struct { float lean[2], tone, rough, share; } GrainAdds;
+typedef struct { float lean[2], tone, rough, share, spread; } GrainAdds;      // `spread`: how uneven the surface is that is too fine to be seen (stuff/grain.h)
+/// Where a place is on a mesh's second set of UVs, and how a leaning in the frame of that is one in the first's.
+typedef struct { V2 at; float turn[2][2]; } GrainOn;
 typedef struct {
     const void *of;            // null: none
-    bool (*at)(const void *of, V2 uv, float wide, uint8_t tile, GrainAdds *out);
+    bool (*at)(const void *of, V2 uv, const V2 *second, float wide, uint8_t tile, GrainAdds *out);
     uint8_t (*number)(const void *of, V2 uv);
     float by;                  // how many times they go over one of its UVs
+    bool second;               // they lie by the mesh's second set of UVs ("uv_fine")
 } GrainAt;
 
 typedef enum { HOLES_NONE, HOLES_CUT, HOLES_BLEND } Holes;
@@ -134,3 +137,5 @@ static inline bool material_slants(const Material *a, float there) { return !(a-
 /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least; `wide` how many metres of it are
 /// seen at once.
 void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float ior, float least, float wide, Read *out);
+/// The same where fine tiles may lie by the second set; `on`: NULL for no such.
+void material_read_on(const Material *a, const Linear *l, V2 uv, const GrainOn *on, V3 vertex, float ior, float least, float wide, Read *out);

@@ -10,6 +10,65 @@ int grain_number(const char *name) {
 
 static uint8_t byte(float x, float by) { return (uint8_t)fwithin(128.5f + x * by, 1.f, 255.f); }
 
+/// Each half as large behind the first, down to one pixel, in the room that `to` has for them.
+/// One half the size of the other. A plain mean of four keeps threads finer than its pixels as threads of another width: 44 of them in 64 pixels
+/// were ribs of twice their size. This one, twelve pixels wide (Lanczos), lets them go.
+static void halved(const Rgba *from, size_t n, Rgba *to) {
+    static const float much[6] = {0.446385f, 0.135505f, -0.066637f, -0.033999f, 0.015056f, 0.003689f};
+    const size_t half = n / 2;
+    Mem own;
+    mem_open(&own);
+    typedef struct { float c[4]; } Four;
+    Four *rows = NULL;
+    size_t cap = 0;
+    rows = mem_grow(&own, NULL, &cap, half * n, sizeof *rows);
+    for (size_t y = 0; y < n; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
+        float sum = 0.f;
+        for (size_t k = 0; k < 6; k++) sum += much[k] * (float)(from[y * n + (x * 2 + 1 + k) % n].c[c] + from[y * n + (x * 2 + n * 6 - k) % n].c[c]);
+        rows[y * half + x].c[c] = sum;
+    }
+    for (size_t y = 0; y < half; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
+        float sum = 0.f;
+        for (size_t k = 0; k < 6; k++) sum += much[k] * (rows[(y * 2 + 1 + k) % n * half + x].c[c] + rows[(y * 2 + n * 6 - k) % n * half + x].c[c]);
+        to[y * half + x].c[c] = (uint8_t)fwithin(sum + 0.5f, 0.f, 255.f);
+    }
+    mem_close(&own);
+}
+/// The tiles from before `halved` keep the copies they had: what is painted with them stays as it was.
+static void copied(GrainDrawn *d, Rgba *to, bool old) {
+    d->copies[0] = to;
+    size_t n = N;
+    for (int k = 1; k < GRAIN_COPIES; k++) {
+        const Rgba *from = to;
+        to += n * n;
+        size_t half = n / 2;
+        if (!old) halved(from, n, to);
+        else for (size_t y = 0; y < half; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
+            const Rgba *q = from + y * 2 * n + x * 2;
+            to[y * half + x].c[c] = (uint8_t)((float)((unsigned)q[0].c[c] + q[1].c[c] + q[n].c[c] + q[n + 1].c[c]) / 4.f + 0.5f);
+        }
+        d->copies[k] = to;
+        n = half;
+    }
+    double first = 0.;
+    for (int k = 0; k < GRAIN_COPIES; k++) {
+        double sum = 0.;
+        const size_t all = (N >> k) * (N >> k);
+        for (size_t i = 0; i < all; i++) for (int c = 0; c < 2; c++) { const double x = ((double)d->copies[k][i].c[c] - 128.) / 127.; sum += x * x; }
+        if (!k) first = sum / (double)all;
+        d->lost[k] = (float)most(first - sum / (double)all, 0.);
+    }
+}
+GrainDrawn grain_given(Mem *m, const Rgba *px, const float size[2]) {
+    GrainDrawn d = {.size = {size[0], size[1]}};
+    Rgba *to = NULL;
+    size_t cap = 0;
+    to = mem_grow(m, NULL, &cap, (PLOT_ALL * 4 - 1) / 3, sizeof *to);
+    copy(to, px, PLOT_ALL * sizeof *px);
+    copied(&d, to, false);
+    return d;
+}
+
 GrainDrawn grain_draw(Mem *m, uint32_t number) {
     if (!number || number > GRAIN_TILES) give_up("no such fine tile");
     const GrainTile *t = &grain_tiles[number - 1];
@@ -46,19 +105,7 @@ GrainDrawn grain_draw(Mem *m, uint32_t number) {
     to = mem_grow(m, NULL, &cap, (PLOT_ALL * 4 - 1) / 3, sizeof *to);
     for (size_t i = 0; i < PLOT_ALL; i++) to[i] = (Rgba){{byte(lean[0][i] - whole[0], 127.f), byte(lean[1][i] - whole[1], 127.f), byte(p.tone[i], 256.f), byte(p.rough[i], 256.f)}};
     mem_close(&own);
-    d.copies[0] = to;
-    size_t n = N;
-    for (int k = 1; k < GRAIN_COPIES; k++) {
-        const Rgba *from = to;
-        to += n * n;
-        size_t half = n / 2;
-        for (size_t y = 0; y < half; y++) for (size_t x = 0; x < half; x++) for (int c = 0; c < 4; c++) {
-            const Rgba *q = from + y * 2 * n + x * 2;
-            to[y * half + x].c[c] = (uint8_t)((float)((unsigned)q[0].c[c] + q[1].c[c] + q[n].c[c] + q[n + 1].c[c]) / 4.f + 0.5f);
-        }
-        d.copies[k] = to;
-        n = half;
-    }
+    copied(&d, to, number <= GRAIN_FIRST);
     return d;
 }
 
@@ -113,9 +160,10 @@ static void pixel(const GrainDrawn *d, int k, V2 p, float out[4]) {
     out[3] = m[3] / 256.f;
 }
 /// What it adds at a place, in tiles, seen by a pixel `wide` metres across.
-static void seen_at(const GrainDrawn *d, V2 p, float wide, float out[4]) {
+static void seen_at(const GrainDrawn *d, V2 p, float wide, float out[4], float *lost) {
     float px = sqrtf(d->size[0] * d->size[1]) / 512.f, small = at_most(log2f(at_least(wide / px, 1.f)), 9.f), t = small - truncf(small), b[4];
     int k = (int)small;
+    *lost = d->lost[k] + (d->lost[k + 1 < GRAIN_COPIES ? k + 1 : GRAIN_COPIES - 1] - d->lost[k]) * t;
     pixel(d, k, p, out);
     if (t < 0.02f) return;
     pixel(d, k + 1 < GRAIN_COPIES ? k + 1 : GRAIN_COPIES - 1, p, b);
@@ -128,6 +176,15 @@ float grain_share(const GrainFine *f, uint8_t of) { return f->near * ((1.f - f->
 static bool pixels(Mem *m, const void *png, size_t n, Png *out) {
     Wrong w;
     return png_read(m, png, n, false, out, &w) && out->kind == PNG_RGBA && out->bits == 8 && out->wide == out->high;
+}
+bool grain_read(Mem *m, const void *png, size_t n, const float size[2], GrainDrawn *out) {
+    Png p;
+    Mem own;
+    mem_open(&own);
+    const bool ok = pixels(&own, png, n, &p) && p.wide == N;
+    if (ok) *out = grain_given(m, (const Rgba *)(const void *)p.px.p, size);
+    mem_close(&own);
+    return ok;
 }
 bool grain_laid(Mem *m, GrainShelf *s, const void *png, size_t n, float metres, float strength, unsigned threads, GrainLaid *out) {
     Png p;
@@ -144,6 +201,7 @@ bool grain_laid(Mem *m, GrainShelf *s, const void *png, size_t n, float metres, 
     for (uint32_t k = 1; k <= GRAIN_TILES; k++) if (used >> k & 1) out->tiles[k] = &s->tiles[k - 1];
     return true;
 }
+void grain_owned(GrainLaid *l, int which, GrainDrawn d) { SPOT(l->own, which) = d; l->tiles[GRAIN_OWN + which] = &l->own[which]; }
 
 /// Where what is under a coat is looked for, in pixels.
 static const int32_t beside[17][2] = {{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {14, 14}, {-14, 14}, {14, -14}, {-14, -14}, {40, 0}, {-40, 0}, {0, 40}, {0, -40}, {80, 80}, {-80, 80}, {80, -80}, {-80, -80}};
@@ -160,10 +218,10 @@ uint8_t grain_number_at(const GrainLaid *l, V2 uv, uint64_t coats) {
     return 0;
 }
 
-bool grain_at(const GrainLaid *l, V2 uv, float wide, GrainFine *out) {
+bool grain_at(const GrainLaid *l, V2 uv, const V2 *by, float wide, GrainFine *out) {
     // Fades where a pixel holds more than a tile can show.
     float seen = fwithin((GRAIN_LOST - wide) / (GRAIN_LOST * 0.5f), 0.f, 1.f), much = l->strength * seen;
-    if (much <= 0.f) return false;
+    if ((much <= 0.f && !l->rests) || (l->second && !by)) return false;
     float n = (float)l->side, x = (uv.c[0] - floorf(uv.c[0])) * n, y = (uv.c[1] - floorf(uv.c[1])) * n;
     Rgba p = AT(l->px, pixel_of(y, l->side) * l->side + pixel_of(x, l->side));
     uint8_t one = p.c[0] & 63, two = p.c[1] & 63;
@@ -178,33 +236,49 @@ bool grain_at(const GrainLaid *l, V2 uv, float wide, GrainFine *out) {
 #undef Q
     float over = fwithin((255.f - a) / 254.f, 0.f, 1.f);
     // Metres on the surface, turned the way the grain runs.
-    float step = (float)(p.c[0] >> 6 << 2 | p.c[1] >> 6), size = l->metres / exp2f((step - 8.f) / 4.f), angle = (float)p.c[2] / 254.f * 3.14159265358979323846f;
-    float s = sinf(angle), c = cosf(angle), mx = uv.c[0] * size, my = uv.c[1] * size, at[2] = {mx * c + my * s, my * c - mx * s};
-    float of[2][4] = {{0.f}, {0.f}}, g[4];
+    float step = (float)(p.c[0] >> 6 << 2 | p.c[1] >> 6), fine = l->rests ? wide * .5f : wide, size = l->metres / exp2f((step - 8.f) / 4.f), angle = (float)p.c[2] / 254.f * 3.14159265358979323846f;
+    float s = sinf(angle), c = cosf(angle), mx = (l->second ? by->c[0] : uv.c[0]) * size, my = (l->second ? by->c[1] : uv.c[1]) * size, at[2] = {mx * c + my * s, my * c - mx * s};
+    float of[2][4] = {{0.f}, {0.f}}, g[4], lost[2] = {0.f, 0.f};
     const GrainDrawn *t = over < 0.996f ? l->tiles[one] : NULL, *q = over > 0.004f ? l->tiles[two] : NULL;
-    if (t) seen_at(t, (V2){{at[0] / t->size[0], at[1] / t->size[1]}}, wide, of[0]);
-    if (q) seen_at(q, (V2){{at[0] / q->size[0], at[1] / q->size[1]}}, wide, of[1]);
+    if (t) seen_at(t, (V2){{at[0] / t->size[0], at[1] / t->size[1]}}, fine, of[0], &lost[0]);
+    if (q) seen_at(q, (V2){{at[0] / q->size[0], at[1] / q->size[1]}}, fine, of[1], &lost[1]);
     for (int k = 0; k < 4; k++) g[k] = (of[0][k] + (of[1][k] - of[0][k]) * over) * much;
     // Back into the picture's frame; its rows go down, and green goes up.
-    *out = (GrainFine){{g[0] * c - g[1] * s, -(g[0] * s + g[1] * c)}, 1.f + 2.f * g[2], g[3], {one, two}, over, seen};
+    *out = (GrainFine){{g[0] * c - g[1] * s, -(g[0] * s + g[1] * c)}, 1.f + 2.f * g[2], g[3], {one, two}, over, seen, 0.f};
+    if (l->rests) {
+        // Of all it leans by, what is not drawn here: what the smaller copy lost, and the rest where it fades.
+        const float all[2] = {t ? t->lost[GRAIN_COPIES - 1] : 0.f, q ? q->lost[GRAIN_COPIES - 1] : 0.f};
+        float rest_[2];
+        for (int k = 0; k < 2; k++) rest_[k] = all[k] - seen * seen * (all[k] - lost[k]);
+        out->spread = l->strength * l->strength * (rest_[0] + (rest_[1] - rest_[0]) * over);
+    }
     return true;
 }
 
-void grain_words(JsonOut *o, float metres, float strength) {
+uint32_t grain_library_of(const void *png, size_t n) {
+    Png p;
+    Mem own;
+    uint32_t is = GRAIN_OLDER;
+    mem_open(&own);
+    if (pixels(&own, png, n, &p)) for (size_t i = 0; i + 3 < p.px.n; i += 4) if ((p.px.p[i] & 63) > GRAIN_FIRST || (p.px.p[i + 1] & 63) > GRAIN_FIRST) { is = GRAIN_LIBRARY; break; }
+    mem_close(&own);
+    return is;
+}
+void grain_words(JsonOut *o, float metres, float strength, uint32_t library) {
     json_open(o, '{');
     json_key(o, "metres");
     json_real(o, round((double)metres * 1e5) / 1e5);
     json_key(o, "strength");
     json_real(o, round((double)strength * 1e3) / 1e3);
     json_key(o, "library");
-    json_whole(o, GRAIN_LIBRARY);
+    json_whole(o, library);
     json_close(o, '}');
 }
 bool grain_file(Mem *m, const void *png, size_t n, float metres, float strength, Bytes *out, Wrong *w) {
     Png p;
     if (!pixels(m, png, n, &p)) { bytes_put(m, out, png, n); return true; }
     JsonOut o = json_out(m, false);
-    grain_words(&o, metres, strength);
+    grain_words(&o, metres, strength, grain_library_of(png, n));
     PUSH(m, o.to, 0);
     return written(m, (const Rgba *)p.px.p, p.wide, (const char *)o.to.p, out, w);
 }
@@ -231,7 +305,7 @@ void grain_png_name(size_t number, char to[64]) {
     memcpy(to + 14, name, n);
     memcpy(to + 14 + n, ".png", 5);
 }
-void grain_list(Mem *m, Bytes *out) {
+void grain_list(Mem *m, GrainShelf *shelf, Bytes *out) {
     JsonOut o = json_out(m, true);
     json_open(&o, '{');
     json_key(&o, "library"); json_whole(&o, GRAIN_LIBRARY);
@@ -249,6 +323,9 @@ void grain_list(Mem *m, Bytes *out) {
         json_open(&o, '[');
         for (int k = 0; k < 2; k++) json_real(&o, round((double)grain_tiles[i].size[k]) / 1000.);
         json_close(&o, ']');
+        // How much it leans by in all, for who makes a surface rougher by it where it is too far off to be seen.
+        const GrainDrawn *d = grain_drawn(shelf, (uint32_t)i + 1);
+        json_key(&o, "leans"); json_real(&o, round((d ? (double)d->lost[GRAIN_COPIES - 1] : 0.) * 1e5) / 1e5);
         json_close(&o, '}');
     }
     json_close(&o, ']');
