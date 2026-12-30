@@ -11,7 +11,7 @@ typedef struct { uint32_t v, tri, shell; float w[3], far; bool under; } Sits;   
 LIST(Sits, SitsList);
 LIST(Ids, IdsList);
 /// More than that looks whole: skin inside out, and skin drawn out, in squares of how thick it is there; how many times as long that is; and the volume that is kept.
-static const float FOLD = 0.25f, DRAWN = 0.3f, LONG = 2.6f, THIN = 0.66f;
+static const float FOLD = 0.25f, DRAWN = 0.3f, LONG = 3.f, THIN = 0.66f;
 struct BonesLook {
     const Figure *f; float size; Ids spot, shell; size_t shells; Floats area; IdsList of; Floats large; SitsList sits; V3s way; Ids mat;
 };
@@ -168,6 +168,17 @@ static bool seen(const BonesLook *l, const Bvh *now, V3 p, V3 way, float broad) 
     }
     return open >= 3;
 }
+/// Whether what goes along and what stays are about as thick there: not a leg on a trunk or a head on a thin neck, that lose nothing where they lie on each other.
+static bool even(const BonesLook *l, Floats on, V3 at, float broad, float reach) {
+    float far[2] = {0.f, 0.f}, sum[2] = {0.f, 0.f};
+    for (size_t v = 0; v < on.n; v++) {
+        const float o = on.p[v], d = len(sub(l->f->mesh.at.p[v], at)); const int side = o > 0.5f;
+        if ((o > 0.01f && o < 0.99f) || d > reach * 0.75f || hairy(shell_mat(l, l->shell.p[v]))) continue;
+        far[side] += d; sum[side] += 1.f;
+    }
+    // Nearest, a tube's skin is as far from the joint as it is thick; what is much further all round is another body.
+    return broad > 0.f && sum[0] > 0.f && sum[1] > 0.f && far[0] / sum[0] < 1.8f * far[1] / sum[1] && far[1] / sum[1] < 1.8f * far[0] / sum[0];
+}
 /// What the skin round the joint takes in, piece by piece, seen from the joint: both ends of it go as they are, so bent it is as much, if nothing is lost.
 static void rooms(Mem *m, const BonesLook *l, V3s a, V3s b, Floats on, V3 at, float broad, Quat turn, Mem *keep, BonesBend *x) {
     const Ids *c = &l->f->mesh.corners; const V3s was = l->f->mesh.at; Reals room[3] = {{0}, {0}, {0}}; Floats skin = {0}; Ids over = {0}, near = {0}, drawn = {0}; Flags sheet = {0}; const float reach = 4.f * broad;
@@ -190,7 +201,7 @@ static void rooms(Mem *m, const BonesLook *l, V3s a, V3s b, Floats on, V3 at, fl
     for (size_t s = 0; s < l->shells; s++) if (!sheet.p[s]) { for (int k = 0; k < 3; k++) sum[k] += room[k].p[s]; all += 0.4 * (double)(skin.p[s] * broad); }
     if (sum[0] > 0.) { all = most(all, sum[0]); x->room = (float)(1. + (sum[1] - sum[0]) / all); x->rolled = (float)(1. + (sum[2] - sum[0]) / all); }
     // A tube with the joint in the middle of it; where a limb leaves a trunk what is lost on one side is another's gain.
-    x->tube = all > 0. && sum[0] > 0.9 * all;
+    x->tube = all > 0. && sum[0] > 0.9 * all && even(l, on, at, broad, reach);
     if (x->tube && x->room < THIN) PUSH(keep, x->faults, ((BonesFault){.kind = BONES_THIN, .much = mostf(x->room, 0.f), .at = at, .now = at}));
     if (x->tube && x->rolled < THIN) PUSH(keep, x->faults, ((BonesFault){.kind = BONES_ROLLED, .much = mostf(x->rolled, 0.f), .at = at, .now = at}));
     if ((!over.n && !drawn.n) || !(broad > 0.f)) return;

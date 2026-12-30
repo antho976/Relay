@@ -27,11 +27,13 @@ static Floats along_with(Mem *m, const Figure *f, size_t n, size_t j) {
     return o;
 }
 /// How far it can go: a length of a back as thick as it is long, does not bend as a knee does, and a jaw or a shoulder blade goes a quarter of that.
-static float reaches(const Figure *f, const Pose *g, size_t j, V3 mid, float thick, float degrees) {
+static float reaches(const Figure *f, const Pose *g, size_t j, V3 mid, float thick, float bent, float degrees) {
     float far = 0.f; const char *name = f->joints.p[j].name;
     for (size_t k = j + 1; k < f->joints.n; k++) if (f->joints.p[k].parent == j) far = mostf(far, len(sub(g->p[k].t, g->p[j].t)));
     far = mostf(far, 2.f * len(sub(mid, g->p[j].t)));
     for (const char *c = name; *c; c++) if (!strncasecmp(c, "jaw", 3) || !strncasecmp(c, "scapula", 7) || !strncasecmp(c, "clavicle", 8) || !strncasecmp(c, "shoulder_", 9)) return leastf(degrees, 25.f);
+    // What stands bent as it is, a head on a neck, has less to go; a limb that hangs back from where its bone came goes all the way.
+    if (bent > 20.f && bent < 120.f) degrees = leastf(degrees, mostf(100.f - bent, 35.f));
     return degrees * withinf(far / mostf(2.2f * thick, 1e-9f), 0.3f, 1.f);
 }
 typedef struct { const Figure *f; size_t n; const Ats *all; const Pose *g; const V3s *mid; Floats *thick; } Thickness;
@@ -83,7 +85,7 @@ BonesBent bones_bend(Mem *to, const Figure *f, float degrees, unsigned threads) 
     for (size_t v = 0; v < n; v++) for (int k = 0; k < HANGS; k++) { const Share *x = &f->skin.p[v].c[k]; if (x->by > 0.f && x->bone < nj) { much.p[x->bone] += x->by; mid.p[x->bone] = add(mid.p[x->bone], mul(f->mesh.at.p[v], x->by)); } }
     for (size_t j = 0; j < nj; j++) if (much.p[j] > 0.f) mid.p[j] = mul(mid.p[j], 1.f / much.p[j]);
     for (size_t i = 0; i < f->driven.n; i++) AT(drives, f->driven.p[i].joint) = 1;
-    Ats all = {0}; V3s axis = {0};
+    Ats all = {0}; V3s axis = {0}; Floats stands = {0};
     // Those that hold something, but for the first that does: that takes all of it along.
     for (size_t j = 1; j < nj; j++) {
         bool before = false;
@@ -93,12 +95,14 @@ BonesBent bones_bend(Mem *to, const Figure *f, float degrees, unsigned threads) 
         // As it is bent already, else ahead or behind, else to a side.
         if (len(a) < 0.25f) a = cross(d, v3(0.f, -1.f, 0.f));
         if (len(a) < 0.25f) a = cross(d, v3(0.f, 0.f, 1.f));
-        PUSH(m, all, j); PUSH(m, axis, unit(a));
+        // A jaw goes open, not into the head.
+        for (const char *c = f->joints.p[j].name; *c; c++) if (!strncasecmp(c, "jaw", 3)) { if (dot(cross(a, sub(mid.p[j], g.p[j].t)), sub(mid.p[f->joints.p[j].parent], mid.p[j])) > 0.f) a = mul(a, -1.f); break; }
+        PUSH(m, all, j); PUSH(m, axis, unit(a)); PUSH(m, stands, acosf(withinf(dot(was, d), -1.f, 1.f)) * 57.29578f);
     }
     Floats thick = {0}, goes = {0};
     SIZED(m, thick, all.n);
     share(all.n, 1, threads, measured, &(Thickness){f, n, &all, &g, &mid, &thick});
-    for (size_t i = 0; i < all.n; i++) PUSH(m, goes, reaches(f, &g, all.p[i], mid.p[all.p[i]], thick.p[i], degrees));
+    for (size_t i = 0; i < all.n; i++) PUSH(m, goes, reaches(f, &g, all.p[i], mid.p[all.p[i]], thick.p[i], stands.p[i], degrees));
     Clip bent = {.name = "Bent", .fps = 1.f}, rolled = {.name = "Rolled", .fps = 1.f};
     { Pose p = {0}; for (size_t k = 0; k < nj; k++) PUSH(m, p, f->joints.p[k].rest); PUSH(m, bent.frames, p); }
     for (size_t i = 0; i < all.n; i++) {
