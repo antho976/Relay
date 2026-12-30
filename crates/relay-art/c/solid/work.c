@@ -13,7 +13,7 @@ static void kept(Mem *mem, const Mesh *from, Mesh *m, double by, unsigned thread
 }
 
 /// Bends, twists or tapers along an axis, between two places on it.
-static Why warp(Mem *mem, Mesh *m, const ShapeWarp *w) {
+Why solid_warped(Mem *mem, Mesh *m, const ShapeWarp *w) {
     static const char *const NAME[] = {"bend", "twist", "taper"};
     Box3 box;
     if (!mesh_box(m, &box)) return "nothing to bend";
@@ -189,7 +189,7 @@ static Why worked(Mem *mem, Mem *own, const Shape *s, const Makers *by, Mesh *ou
             plain = solid_plain(own, &m, threads);
             return solid_fewer(mem, &plain, s->fewer.tris, (float)s->fewer.error, out);
         case SHAPE_DENSE: bad = solid_densed(mem, &m, (float)s->dense, threads, out); if (!bad) kept(mem, &m, out, 0., threads); return bad;
-        case SHAPE_WARP: *out = mesh_copy(mem, &m); return warp(mem, out, &s->warp);
+        case SHAPE_WARP: *out = mesh_copy(mem, &m); return solid_warped(mem, out, &s->warp);
         case SHAPE_ROUGH: {
             *out = mesh_weld(mem, &m, 1e-6f, threads);
             V3s n = solid_normals(own, out);

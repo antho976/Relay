@@ -114,6 +114,8 @@ extern const char SOLID_LEFT[];             // compare the answer's address with
 
 /// A shape as a mesh, in its own space.
 Why shape_mesh(Mem *mem, const Shape *s, const Makers *by, Mesh *out);
+/// Its points bent, twisted or tapered; nothing else of it is looked at.
+Why solid_warped(Mem *mem, Mesh *m, const ShapeWarp *w);
 /// Every file a shape reads, each once, added to `out`; what a cloth, a body or a model of it reads is asked of `more`.
 typedef struct { const char **p; size_t n, cap; } Paths;
 void shape_files(Mem *mem, const Shape *s, void (*more)(void *of, const Shape *s, Paths *out), void *of, Paths *out);
