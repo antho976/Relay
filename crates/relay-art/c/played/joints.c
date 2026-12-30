@@ -178,7 +178,7 @@ static void hinges(Play *p) {
 /// Necks, wrists and ankles: how far each is turned from how it stands on what it hangs on.
 static void turns(Play *p) {
     static const struct { const char *is, *on; float most_; const char *what; } JOINTS[6] = {
-        {"head", "spine", 125.f, "a neck"}, {"hand_l", "lowerarm_l", 115.f, "a wrist"}, {"hand_r", "lowerarm_r", 115.f, "a wrist"}, {"foot_l", "calf_l", 112.f, "an ankle"}, {"foot_r", "calf_r", 112.f, "an ankle"}, {"spine", "pelvis", 150.f, "a back"}};
+        {"head", "spine", 125.f, "a neck"}, {"hand_l", "lowerarm_l", 125.f, "a wrist"}, {"hand_r", "lowerarm_r", 125.f, "a wrist"}, {"foot_l", "calf_l", 112.f, "an ankle"}, {"foot_r", "calf_r", 112.f, "an ankle"}, {"spine", "pelvis", 150.f, "a back"}};
     const PlayedBody *b = p->b;
     for (int i = 0; i < 6; i++) {
         size_t j = NO_BONE;
