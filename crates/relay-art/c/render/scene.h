@@ -127,6 +127,9 @@ bool scene_tint(const RenderScene *s, const CrowdMet *m, V3 *out);
 /// How large a triangle was in the middle over how large it is then; false where it does not go about.
 bool scene_shrunk(const RenderScene *s, uint32_t tri, const Tri3 *now, float *out);
 bool scene_first(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out);
+/// What lies round a place, for many short rays there, and the same of one of them; nothing, and as `scene_first` has it, where more is about than one tree or too much lies there.
+void scene_nook(const RenderScene *s, V3 mid, float reach, Nook *out);
+bool scene_first_in(const RenderScene *s, const Nook *nook, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out);
 bool scene_passes(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of);
 /// Whether nothing at all is on the way.
 bool scene_clear(const RenderScene *s, V3 o, V3 d, float far, float when);

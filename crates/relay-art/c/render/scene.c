@@ -57,6 +57,17 @@ bool scene_first(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees
     if (s->crowd.put.n && crowd_first(&s->crowd, o, d, met ? out->t : far, sees, of, &c)) { *out = c; met = true; }
     return met;
 }
+void scene_nook(const RenderScene *s, V3 mid, float reach, Nook *out) { if (s->goes.is || s->crowd.put.n || !wide_nook(&s->tree, mid, reach, out)) out->reach = 0.f; }
+bool scene_first_in(const RenderScene *s, const Nook *nook, V3 o, V3 d, float far, float when, OnSees sees, void *of, CrowdMet *out) {
+    if (nook_holds(nook, o, d, far)) {
+        Ask a = {sees, of, 0};
+        Met m;
+        const int met = nook_first(nook, o, d, far, ask, &a, &m);
+        if (met > 0) *out = (CrowdMet){m.t, m.u, m.v, m.tri, ONCE};
+        if (met >= 0) return met;
+    }
+    return scene_first(s, o, d, far, when, sees, of, out);
+}
 /// Whether a ray gets through at a moment: `lets` is asked about each triangle on the way until it says no.
 bool scene_passes(const RenderScene *s, V3 o, V3 d, float far, float when, OnSees lets, void *of) {
     Ask a = {lets, of, 0};

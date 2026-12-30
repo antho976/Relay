@@ -562,6 +562,8 @@ static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, S
     V3 o = off(p->at, mul(p->ng, -1.f));
     // How many more sheets of its own it is under than the one it came by.
     uint32_t more = 0;
+    UNMADE Nook nook;
+    scene_nook(s, o, 5.f * mostf(mostf(far[0], far[1]), far[2]), &nook);
     for (int step = 0; step < 96; step++) {
         V2 u = draw_two(r);
         // One colour chooses how far; the others are weighed against it.
@@ -573,7 +575,7 @@ static bool wander(const RenderScene *s, const Point *p, V3 color, float soft, S
         // Out through its own skin, or from inside through that of another stuff light goes about in: a head and the body it sits on are
         // one flesh, and no line is where they meet.
         CrowdMet h; Skin w = {s, d, r->when, p->mat};
-        bool met = scene_first(s, o, d, t, r->when, skins, &w, &h);
+        bool met = scene_first_in(s, &nook, o, d, t, r->when, skins, &w, &h);
         float gone = met ? h.t : t;
         for (int i = 0; i < 3; i++) e[i] = expf(-gone / far[i]);
         if (met) {

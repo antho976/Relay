@@ -213,6 +213,32 @@ static int bunches(Mem *mem, uint32_t *s, const Mesh *of) {
     }
     return 0;
 }
+static bool all_ones(void *of, const Met *m) { (void)of; (void)m; return true; }
+static bool even_ones(void *of, const Met *m) { (void)of; return m->tri % 2 == 0; }
+/// The few triangles round a place answer a short ray as the whole tree does, or say that they cannot.
+static int nooks(Mem *mem, uint32_t *s) {
+    const Mesh m = ball(mem, 40, 1.f), t = mesh_triangulate(mem, &m);
+    const Wide w = bvh_wide_over(mem, mesh_tri3s(mem, t.at, t.corners), 2);
+    size_t asked = 0, met = 0, lost = 0;
+    for (int i = 0; i < 4000; i++) {
+        const V3 on = unit(some(s, 2.f)), by = some(s, .1f), at = add(on, by);
+        const float reach = i % 9 ? .02f + .1f * real(s) : 3.f;
+        Nook a;
+        if (!wide_nook(&w, at, reach, &a)) { if (a.reach > 0.f) return printf("a nook that is too full holds something\n"), 1; continue; }
+        for (int k = 0; k < 20; k++) {
+            const V3 o = add(at, some(s, reach)), d = unit(some(s, 2.f));
+            const float far = reach * real(s);
+            Met x = {0}, y = {0};
+            if (!nook_holds(&a, o, d, far)) continue;
+            const int is = nook_first(&a, o, d, far, i % 2 ? even_ones : all_ones, NULL, &x);
+            if (is < 0) { lost++; continue; }
+            const bool as = wide_first(&w, 0, o, d, far, i % 2 ? even_ones : all_ones, NULL, &y);
+            asked++; met += as;
+            if (is != as || (as && memcmp(&x, &y, sizeof x))) return printf("a ray in a nook %d %a, by the whole tree %d %a\n", is, (double)x.t, as, (double)y.t), 1;
+        }
+    }
+    return asked < 20000 || met < 4000 || lost > 40 ? printf("%zu rays asked in nooks, %zu of them met something and %zu did not know\n", asked, met, lost), 1 : 0;
+}
 static double clock_(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 /// A ray that may go on for ever and meets nothing costs what one with an end costs: it does not go through the whole tree.
 static int endless(Mem *mem, uint32_t *s) {
@@ -266,6 +292,7 @@ static int truths(void) {
     size_t odds = 0;
     const Mesh round = ball(&mem, 40, 1.f), few = soup(&mem, &s, 5, 3);
     if (lattices(&mem, &s, &round, &odds) || lattices(&mem, &s, &t, &odds) || lattices(&mem, &s, &few, &odds)) return 1;
+    if (nooks(&mem, &s)) return 1;
     if (bunches(&mem, &s, &round) || bunches(&mem, &s, &t) || bunches(&mem, &s, &few)) return 1;
     printf("a ball, and 3000 questions, %zu rays met, %zu places of lattices left open; ", met, odds);
     // One thread and eight.
