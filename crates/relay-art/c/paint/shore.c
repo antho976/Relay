@@ -1,6 +1,9 @@
 #include "paint/shore.h"
 #include "base/sort.h"
 
+/// A number within bounds, the lower one if it is none.
+static float sound(double x, float low, float high) { return x > (double)low ? x < (double)high ? (float)x : high : low; }
+static bool known_place(V3 p) { return isfinite(p.c[0]) && isfinite(p.c[1]) && isfinite(p.c[2]); }
 // ---- the line itself
 typedef struct { const ShorePic *pic; Ids first; Shores *out; } Lining;
 static uint32_t piece_at(const ShorePic *s, size_t i) { return s->faces[i] == NONE ? NONE : s->pieces ? s->pieces[s->faces[i]] : 0; }
@@ -145,7 +148,7 @@ static float nearest(const Harbour *h, V3 p, V3 n, float best) {
     }
     return best;
 }
-typedef struct { const ShorePic *pic; const Harbour *h; const Shores *plain; float reach; Shorts *out; } Marging;
+typedef struct { const ShorePic *pic; const Harbour *h; bool plain; float reach; Shorts *out; } Marging;
 static void margin_rows(void *of, size_t from, size_t to) {
     const Marging *w = of;
     const ShorePic *s = w->pic;
@@ -161,7 +164,7 @@ static void margin_rows(void *of, size_t from, size_t to) {
             const V3 p = s->p.p[i], n = s->n.p[i];
             float d = far;
             if (w->plain) {
-                for (size_t k = 0; k < w->plain->n; k++) { const V3 e = sub(p, w->plain->p[k].p); const float q = dot(e, e); if (q < d && dot(n, w->plain->p[k].n) > -.2f) d = q; }
+                for (size_t k = 0; k < w->h->at.n; k++) { const Mooring *a = &w->h->at.p[k]; const V3 e = sub(p, a->p); const float q = dot(e, e); if (q < d && dot(n, a->n) > -.2f) d = q; }
             } else {
                 // From one pixel to the next it changes by no more than the way between them; where it does, what was near faces away here.
                 const float guess = had ? (last + len(sub(p, was))) * 1.001f + 1e-6f : w->reach;
@@ -175,14 +178,14 @@ static void margin_rows(void *of, size_t from, size_t to) {
         }
     }
 }
-static Shorts margin(Mem *m, const ShorePic *s, const Shores *line, float reach, bool plain) {
+static Shorts margin(Mem *m, const ShorePic *s, const Shores *line, float reach_, bool plain) {
+    const float reach = sound((double)reach_, 1e-6f, 1e3f);
     Mem own;
     mem_open(&own);
     Shorts out = {0};
     SIZED(m, out, s->side * s->side);
-    Harbour h = {0};
-    if (!plain) h = harbour_of(&own, s, line, reach);
-    share(s->side, 8, s->threads, margin_rows, &(Marging){s, &h, plain ? line : NULL, reach, &out});
+    const Harbour h = harbour_of(&own, s, line, reach);
+    share(s->side, 8, s->threads, margin_rows, &(Marging){s, &h, plain, reach, &out});
     mem_close(&own);
     return out;
 }
@@ -193,7 +196,7 @@ Shorts shore_margin_plain(Mem *m, const ShorePic *s, const Shores *line, float r
 enum { STEPS = 80, RUNS_MOST = 12000 };
 static uint64_t cell_of(V3 p, float by) {
     uint64_t k = 0;
-    for (int c = 0; c < 3; c++) k |= (uint64_t)((int64_t)withinf(floorf(p.c[c] * by), -1048576.f, 1048575.f) + 1048576) << (21 * c);
+    for (int c = 0; c < 3; c++) k |= (uint64_t)((int64_t)sound((double)floorf(p.c[c] * by), -1048576.f, 1048575.f) + 1048576) << (21 * c);
     return k;
 }
 static float luck(uint64_t cell, int32_t which, uint32_t seed) { return noise_unit(noise_hash((int32_t)(uint32_t)cell, (int32_t)(uint32_t)(cell >> 32), which, seed)); }
@@ -224,7 +227,7 @@ static void run_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) {
         const Spring *s = &AT(*w->from, i);
         AT(w->many, i) = 0;
-        const float step = mostf(s->length / (float)(STEPS - 4), 1.5f * w->px), wide_ = (float)w->ask->wide * .5f * (.45f + .75f * s->much * luck(s->seed, 3, 1));
+        const float step = mostf(s->length / (float)(STEPS - 4), 1.5f * w->px), wide_ = sound(w->ask->wide, 1e-5f, 10.f) * .5f * (.45f + .75f * s->much * luck(s->seed, 3, 1));
         const V3 g = down_of(w->tree);
         V3 p, n, on, next;
         if (!ground(w->tree, s->p, step * 4.f, &p, &n)) continue;
@@ -233,14 +236,14 @@ static void run_some(void *of, size_t from, size_t to) {
             const V3 down = sub(g, mul(n, dot(g, n)));
             const float steep = len(down);
             // On the level it stands still, and from what hangs over it drips.
-            if (steep < .17f) break;
+            if (!(steep >= .17f)) break;
             if (dot(g, n) > .35f) held *= .7f;
             lean = lean * .8f + (luck(s->seed, 10 + (int32_t)k, 2) - .5f) * .12f;
             const V3 way = unit(add(mul(down, 1.f / steep), mul(cross(n, down), lean / steep)));
             const V3 q = add(p, mul(way, step));
             if (!ground(w->tree, q, step * 2.f, &on, &next)) break;
             const V3 d = sub(on, p);
-            if (dot(d, way) < step * .35f) break;
+            if (!(dot(d, way) >= step * .35f) || !known_place(on) || !known_place(p)) break;
             const float t0 = gone / s->length, t1 = leastf((gone + step) / s->length, 1.f);
 #define FADES(x) (held * s->much * powf(1.f - (x), .8f))
 #define THINS(x) (wide_ * (1.f - .55f * (x)))
@@ -260,7 +263,7 @@ RunSegs shore_runs(Mem *m, const ShorePic *s, const RunsAsk *ask, const Shores *
     mem_open(&own);
     RunSegs out = {0};
     Springs from = {0};
-    const float wide_ = (float)ask->wide, length = (float)ask->length;
+    const float wide_ = sound(ask->wide, 1e-5f, 10.f), length = sound(ask->length, 1e-5f, 1e3f);
     const V3 g = down_of(tree);
     for (size_t i = 0; i < ask->at.n; i++) {
         const On *o = &ask->at.p[i];

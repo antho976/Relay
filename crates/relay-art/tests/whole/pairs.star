@@ -6,6 +6,10 @@ def round(name, seg):
 # Nine sides are shaded as if they were round; six have an edge between them, and are meant.
 round("coarse_Yes", 9)
 round("coarse_No", 6)
+# A block with its corner off: no body goes round there.
+c = Asset("SM_coarse_Yes_Block")
+c.add(solid.sheet([(0, 0), (1, 0), (1, .8), (.8, 1), (0, 1)], [], 1), "Steel")
+c.done()
 # Sides enough, and a rim that flares: a corner of its profile.
 b = Asset("SM_coarse_Yes_Rim")
 b.loft([[(r*cos(t*6.283185/48), r*sin(t*6.283185/48), z) for t in range(48)] for (r, z) in [(.2, 0), (.2, .3), (.23, .33), (.23, .36)]], "Steel")

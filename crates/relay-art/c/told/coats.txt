@@ -19,14 +19,15 @@ enamel = tex.coat("#2f5d43", on="rust", by={"wet": .45, "knocks": .3}, primer="#
     at=[(tex.round(-30, .62), .06), (tex.round(25, .4), .03)], leaks=[tex.round(70, .8)])
 a.texture({"Shell": enamel.add(tex.layer(color="#d8d2bf", mask=tex.stamp(tex.round(0, .5), .09, text="LOT 7") * .9))}, size=2048)
 
+Cheap: one patch size everywhere, a bright line on every edge, all of it equally old. Say where water came from, and leave most of it whole.
+Streaks alone, on anything: tex.noise("fbm", .02, stretch=12, along="down"); runs from any mask: tex.runs(field).
+More: art_spec("coats more"): your own coat from two fields, its edge in metres and what runs down; pictures of your own; things alike
 Your own, from the same two fields (both are found on the picture: no tex.raised or tex.sunk inside them):
 tex.margin(field, reach=.03)  metres to the edge of any mask, where it is .5: above 0 inside, below 0 outside, no more than reach. So a band 2 mm wide
   along its edge is tex.margin(m).step(0, .0003) * tex.margin(m).step(.002, .0017), and a stain round it tex.margin(m).step(-.02, 0)
 tex.runs(field, at=[places], long=.2, wide=.006, share=.5, seed=1)  0 to 1: what ran down from that mask's lower edges, or from places, over the shape as it
   bends, more below large ones, and stops where it is level
 tex.noise(kind, size, stretch=12, along="down")  streaks that go down, whatever they are on; "along" each part, "round" it, or a direction (x, y, z)
-
-Cheap: one patch size everywhere, a bright line on every edge, all of it equally old. Say where water came from, and leave most of it whole.
 Pictures of your own: art_query(recipe, {"texels": "SM_X"}) gives position, normal and material under each pixel, a file a set (holds: its materials);
   tex.own() lays yours back. Its height is metres as they are; deep= is for a grey .png.
 Things alike in form with a picture each (four drums, ten crates): make each an Asset of its own from one function, at the same place, and put() them

@@ -165,7 +165,7 @@ static V3 middle_of(const Mesh *w, size_t face) {
 typedef struct { uint32_t ends[2], face; V3 way; float turn, l, by; bool seen; } Corner;
 LIST(Corner, Corners);
 /// Whether each corner is one step of a line that goes round the body in small bends, as a rim's or a hoop's does: the body is round enough there, and
-/// its profile has the corner. The corners of a round of few sides go on straight, or bend as much as they turn. `points`: how many the mesh has.
+/// its profile has the corner. The corners of a round of few sides go on straight, or bend as much as they turn, or end in the small ones of a bevel. `points`: how many the mesh has.
 static Flags rings_of(Mem *m, const Corners *all, size_t points) {
     enum { LOOKS = 64 };
     Flags is = {0};
@@ -182,7 +182,7 @@ static Flags rings_of(Mem *m, const Corners *all, size_t points) {
             for (int looks = 0; j != NONE && looks < LOOKS && !on; looks++, j = AT(next, j)) {
                 const Corner *b = &AT(*all, j / 2);
                 const float bend = acosf(withinf(fabsf(dot(a->way, b->way)), 0.f, 1.f));
-                on = b != a && bend > .02f && bend < leastf(.45f, a->turn * .7f) && b->turn > a->turn * .5f && b->turn < a->turn * 2.f;
+                on = b != a && bend > .02f && bend < leastf(.45f, a->turn * .7f) && b->turn > a->turn * .5f && b->turn < a->turn * 2.f && b->l > a->l * .2f && b->l < a->l * 5.f;
             }
             goes_on += on;
         }
