@@ -74,7 +74,7 @@ static void work_told(Mem *m, const Tree *a) {
     if (!jot_read(m, t, &w)) give_up("an answer that is no JSON");
 }
 /// An answer, whatever it is; `ask` is of `m`.
-static void work_ask(Mem *m, const Tree *ask) {
+__attribute__((unused)) static void work_ask(Mem *m, const Tree *ask) {
     const Tree *a = service_handle(work(), m, ask, -1);
     if (a->kind != JSON_OBJECT || !(jot_yes(jot_get(a, "ok")) || jot_get(jot_get(a, "error"), "message")->kind == JSON_TEXT)) give_up("no answer");
     work_told(m, a);

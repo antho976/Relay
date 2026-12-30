@@ -735,17 +735,23 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         for (size_t i = 0; i < gone.n; i++) if (plain_file(gone.p[i]) && !duty_among(&removed, gone.p[i]) && !duty_among(&beside, gone.p[i]) && !staged(s, gone.p[i]) && !access(jot_fmt(m, "%s/%s", x->target, gone.p[i]), F_OK)) PUSH(m, removed, gone.p[i]);
         jot_set(m, manifest, "beside", list);
     }
-    while (s->l.n) {
+    // The manifest is written before any file is moved in: a drive that is full says so while all is still as it was.
+    const char *place = jot_fmt(m, "%s/manifest.json", x->target), *beside_it = jot_fmt(m, "%s/.manifest.json.%s.tmp", x->target, service_unlike(m));
+    const Text t = jot_text(m, manifest, true);
+    if ((why = duty_write_new(m, beside_it, t.p, t.n))) return WRONG(a, "%s: %s", place, why);
+    for (const size_t all = s->l.n; s->l.n; s->l.p++, s->l.n--) {
         // Those that are left are cleared away by whoever began this.
         const Staging *v = &s->l.p[0];
-        if (rename(v->from, v->to)) return WRONG(a, "%s: %s", v->to, service_os(m, errno));
-        s->l.p++;
-        s->l.n--;
+        if (!rename(v->from, v->to)) continue;
+        why = service_os(m, errno);
+        unlink(beside_it);
+        return WRONG(a, "%s: %s%s", v->to, why, s->l.n < all ? jot_fmt(m, ". %zu of the %zu new files are in, beside the manifest of the last export: export again once this is mended", all - s->l.n, all) : "");
     }
     if (guard_trial) guard_trial("export", NULL);
     duty_names_kept(x->target);                                          // before a manifest speaks of them
-    Text t = jot_text(m, manifest, true);
-    if ((why = service_write(m, jot_fmt(m, "%s/manifest.json", x->target), t.p, t.n))) return WRONG(a, "%s", why);
+    if (guard_trial) guard_trial("move", NULL);
+    if (rename(beside_it, place)) { why = service_os(m, errno); unlink(beside_it); return WRONG(a, "%s: %s. The new files are in, and it is still that of the last export: export again once this is mended", place, why); }
+    duty_names_kept(x->target);
     // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.
     for (size_t i = 0; i < removed.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, removed.p[i]));
     for (size_t i = 0; i < beside.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, beside.p[i]));
