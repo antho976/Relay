@@ -304,7 +304,7 @@ Tree *duty_do_export(Duty *a) {
 }
 
 /// For any other program than a game's: each file whole, with all it wears in it (others/abroad.h). `beside`: what lies beside them for a game.
-typedef struct { Mem *m; const Pictureds *beside; const RRecipe *r; } Abroad;
+typedef struct { Mem *m; const Pictureds *beside; const RRecipe *r; bool *inked; } Abroad;
 static bool stage_file(Staged *s, const Abroad *any, const char *name, const Bytes *b) {
     if (!any) return stage(s, name, b->p, b->n);
     static const PicIs IS[ABROAD_PICTURES] = {[ABROAD_COLOR] = PIC_COLOR, [ABROAD_NORMAL] = PIC_NORMAL, [ABROAD_ORM] = PIC_ORM, [ABROAD_GLOW] = PIC_GLOW};
@@ -321,6 +321,7 @@ static bool stage_file(Staged *s, const Abroad *any, const char *name, const Byt
         PUSH(&own, l, k);
     }
     Bytes out;
+    *any->inked |= memmem(b->p, b->n, "\"ink\":true", 10) != NULL;
     const char *why = abroad_glb(&own, b->p, b->n, l.p, l.n, service_guess, &out);
     const bool ok = why ? WRONG(s->a, "%s: %s", name, why) != NULL : stage(s, name, out.p, out.n);
     mem_close(&own);
@@ -557,7 +558,8 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         for (size_t i = 0; i < x->bodies.n && !x->light.is; i++) if (x->bodies.p[i].maps) pictures_of(m, x->bodies.p[i].maps, true, "", &worn_by);
         for (size_t i = 0; i < tiles.n; i++) PUSH(m, worn_by, tiles.p[i]);
     }
-    const Abroad abroad = {m, &worn_by, r}, *any = x->any ? &abroad : NULL;
+    bool inked = false;
+    const Abroad abroad = {m, &worn_by, r, &inked}, *any = x->any ? &abroad : NULL;
     Tree *left = jot_list(m);
     Tree *wears = jot_object(m), *assets = jot_list(m), *pictured = jot_object(m), *manifest = jot_object(m), *fx = jot_list(m);
     for (size_t i = 0; i < out->n; i++) {
@@ -835,7 +837,13 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         if (x->web) jot_set(m, v, "web", jot_words(m, jot_t("three.js: GLTFLoader with setMeshoptDecoder(MeshoptDecoder) and setKTX2Loader(..); Babylon.js reads them as they are. Each model is a node by its name; its LODs and UCX_ hulls are nodes outside the scene")));
         if (x->web && (r->place || r->lands.n || r->effects.n)) jot_set(m, v, "left_out", jot_words(m, jot_t("the place itself, its land and its effects: for the web only models are written")));
     }
-    if (x->any && (left->n || r->place || r->lands.n || r->effects.n)) jot_set(m, v, "left_out", jot_say(m, "what only a game's shaders or particles show: %s%s", left->n ? "stand-ins that turn to the eye" : "", r->place || r->lands.n || r->effects.n ? left->n ? ", the place itself and effects" : "the place itself and effects" : ""));
+    const bool scene = r->place || r->lands.n || r->effects.n;
+    if (x->any && (left->n || scene || inked)) {
+        const char *const what[3] = {left->n ? "stand-ins that turn to the eye" : NULL, scene ? "the place itself and effects" : NULL, inked ? "ink lines (black all over where a program draws both sides; web has them)" : NULL};
+        const char *all = "";
+        for (int k = 0; k < 3; k++) if (what[k]) all = jot_fmt(m, "%s%s%s", all, *all ? ", " : "", what[k]);
+        jot_set(m, v, "left_out", jot_say(m, "what only a game shows right: %s", all));
+    }
     if (removed.n) jot_set(m, v, "removed", words(m, &removed));
     if (kit) {
         const char *p = godot_project(m, a->root, x->target);

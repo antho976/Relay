@@ -273,7 +273,9 @@ def read(tool, d):
                 if gone: wrong.append("%s: no %s in its picture" % (how, " and no ".join(gone)))
             c = run("check", name)
             if not c.get("ok"): return name, ["check: " + str(c.get("error"))]
-            if int(c["is"].split(" tris")[0].replace(",", "")) != tris: wrong.append("check: %s, not %d" % (c["is"].split(",")[0], tris))
+            # Of an .fbx it answers as rig does, for its bones.
+            many = c["tris"] if "tris" in c else int(c["is"].split(" tris")[0].replace(",", ""))
+            if many != tris: wrong.append("check: %d tris, not %d" % (many, tris))
             look("view", name, "overlay=lit", "from=front")
             g = run("rig", name)
             if g.get("ok"): size(np.subtract(g["max"], g["min"]), "rig")

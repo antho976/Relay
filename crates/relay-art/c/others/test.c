@@ -2,7 +2,7 @@
 // file refused with a reason that names it; a game's .glb made whole for any program; and all of it with bytes wrong.
 //   test forms          the box as .obj, .ply and .stl of every kind
 //   test refused        files that cannot be, and what is said of them
-//   test abroad         names, hulls, wear, pictures that lie beside, eight bones a point: what is left of them and what is not
+//   test abroad         names, hulls, wear, pictures that lie beside, eight bones a point, ink, coats, cards: what is left of them and what is not
 //   test colors         colours at the points of a file from elsewhere are its colours, and of one of ours are not
 //   test odd            whatever a .glb may say, its shape is the same after it
 //   test spoilt <n>     n of them with bytes wrong: read, or refused with a reason
@@ -274,6 +274,77 @@ static void bones(void) {
     hold(!why && f.bones == 2, "bones", why ? why : "its bones are gone");
     mem_close(&m);
 }
+/// The numbers of a list of a .glb, as they lie in it.
+static const float *floats_of(const Bytes *b, const Tree *t, uint64_t at, size_t numbers, uint64_t *count) {
+    uint64_t view = 0, from = 0;
+    const Tree *a = jot_at(jot_get(t, "accessors"), at);
+    const size_t text = (size_t)b->p[12] | (size_t)b->p[13] << 8;
+    if (!jot_u64(jot_get(a, "count"), count) || !jot_u64(jot_get(a, "bufferView"), &view)) return NULL;
+    jot_u64(jot_get(jot_at(jot_get(t, "bufferViews"), view), "byteOffset"), &from);
+    return (const float *)(const void *)(28 + text + from + *count * numbers * 4 <= b->n ? b->p + 28 + text + from : NULL);
+}
+/// A box, a coat of twelve skins, a card with a face each way and an ink line, all of one list of points: each with its own, four skins, faces apart, no ink.
+static void parts(void) {
+    enum { COATS = 12, POINTS = 8 + COATS * 3 + 8 };
+    Mem m;
+    mem_open(&m);
+    Odd o = {.m = &m, .views = "", .acc = "", .by = "relay-art"};
+    float at[POINTS][3];
+    uint8_t tone[POINTS][4];
+    uint16_t coat[COATS * 3], ink[3] = {0, 1, 2};
+    static const uint16_t CARD[12] = {44, 45, 46, 44, 46, 47, 48, 50, 49, 48, 51, 50};
+    memset(tone, 200, sizeof tone);
+    odd_places(at);
+    for (size_t i = 0; i < COATS * 3; i++) { coat[i] = (uint16_t)(8 + i); at[8 + i][0] = i % 3 == 1 ? 1.f : 0.f; at[8 + i][1] = i % 3 == 2 ? 1.f : 0.f; at[8 + i][2] = 5.f + (float)(i / 3); }
+    for (size_t i = 0; i < 8; i++) { at[44 + i][0] = i % 4 == 1 || i % 4 == 2 ? 4.f : 0.f; at[44 + i][1] = i % 4 >= 2 ? 4.f : 0.f; at[44 + i][2] = -9.f; }
+    odd_put(&o, at, sizeof at, 5126, "VEC3", POINTS);                                                                         // 0
+    odd_put(&o, ODD_CORNERS, sizeof ODD_CORNERS, 5123, "SCALAR", 36);                                                         // 1
+    odd_put(&o, coat, sizeof coat, 5123, "SCALAR", COATS * 3);                                                                // 2
+    odd_put(&o, CARD, sizeof CARD, 5123, "SCALAR", 12);                                                                       // 3
+    odd_put(&o, ink, sizeof ink, 5123, "SCALAR", 3);                                                                          // 4
+    odd_acc(&o, jot_fmt(&m, "\"bufferView\":%zu,\"componentType\":5121,\"normalized\":true,\"type\":\"VEC4\",\"count\":%d", odd_view(&o, tone, sizeof tone, ""), POINTS));      // 5
+    const uint16_t which[2] = {3, 43};
+    const float by[2][3] = {{0, .5f, 0}, {0, 0, .25f}};
+    const size_t w = odd_view(&o, which, sizeof which, ""), v = odd_view(&o, by, sizeof by, "");
+    odd_acc(&o, jot_fmt(&m, "\"componentType\":5126,\"type\":\"VEC3\",\"count\":%d,\"min\":[0,0,0],\"max\":[0,0.5,0.25],\"sparse\":{\"count\":2,\"indices\":{\"bufferView\":%zu,\"componentType\":5123},\"values\":{\"bufferView\":%zu}}", POINTS, w, v));   // 6
+    const Bytes b = odd_done(&o, "\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":["
+                                 "{\"attributes\":{\"POSITION\":0},\"indices\":4,\"material\":0,\"targets\":[{\"POSITION\":6}]},{\"attributes\":{\"POSITION\":0},\"indices\":1,\"material\":1,\"targets\":[{\"POSITION\":6}]},"
+                                 "{\"attributes\":{\"POSITION\":0,\"COLOR_0\":5},\"indices\":2,\"material\":2,\"targets\":[{\"POSITION\":6}]},{\"attributes\":{\"POSITION\":0},\"indices\":3,\"material\":3,\"targets\":[{\"POSITION\":6}]}]}],"
+                                 "\"materials\":[{\"name\":\"M_Ink\",\"extras\":{\"relay\":{\"ink\":true}}},{\"name\":\"Gold\"},{\"name\":\"Pelt\",\"extras\":{\"relay\":{\"fur\":{\"layers\":12}}}},{\"name\":\"Card\"}]");
+    Bytes out, twice;
+    const char *why = abroad_glb(&m, b.p, b.n, NULL, 0, guess, &out);
+    if (why) { hold(false, "parts", why); mem_close(&m); return; }
+    const Tree *t = said(&m, &out), *l = jot_get(jot_at(jot_get(t, "meshes"), 0), "primitives"), *mats = jot_get(t, "materials");
+    hold(l->n == 3 && mats->n == 3 && jot_is(jot_get(jot_at(mats, 0), "name"), "Gold"), "parts", "a line of ink is black all over where both sides are drawn");
+    static const uint64_t MANY[] = {8, 12, 8}, MOVED[] = {1, 1, 1};     // where none does, one that stays: a list without numbers is legal, and assimp stops at it
+    for (size_t i = 0; i < 3 && l->n == 3; i++) {
+        const Tree *p = jot_at(l, i), *few;
+        uint64_t k = 0, n = 0, mat = 9;
+        jot_u64(jot_get(jot_get(p, "attributes"), "POSITION"), &k);
+        const float *x = floats_of(&out, t, k, 3, &n);
+        hold(x && n == MANY[i] && jot_u64(jot_get(p, "material"), &mat) && mat == i, "parts", jot_fmt(&m, "part %zu has %d points", i, (int)n));
+        if (!x || n != MANY[i]) continue;
+        float z[12][3];
+        memcpy(z, x, n * 12);
+        if (i == 1) for (size_t q = 0; q < 4; q++) hold(z[q * 3][2] == 5.f + (float)(1 + 3 * q), "parts", "of twelve skins not the second, fifth, eighth and eleventh");
+        if (i == 2) hold(z[0][2] > -9.f && z[4][2] < -9.f && z[0][2] - z[4][2] < .01f, "parts", "the two faces of a card are in one place");
+        jot_u64(jot_get(jot_at(jot_get(p, "targets"), 0), "POSITION"), &k);
+        const Tree *move = jot_at(jot_get(t, "accessors"), k);
+        few = jot_get(move, "sparse");
+        n = 0;
+        jot_u64(jot_get(few, "count"), &n);
+        uint64_t all = 0;
+        hold(n == MOVED[i] && jot_u64(jot_get(move, "count"), &all) && all == MANY[i], "parts", jot_fmt(&m, "a shape of part %zu moves %d of %d", i, (int)n, (int)all));
+        double most = 9.;
+        hold(jot_f64(jot_at(jot_get(move, "max"), 1), &most) && most == (i ? 0. : .5), "parts", "a shape tells a wrong most");
+    }
+    ProbeFile f;
+    why = probe_read(&m, out.p, out.n, &f);
+    hold(!why && f.tris.n == 12 + 4 + 4, "parts", why ? why : "some of its faces are gone");
+    why = abroad_glb(&m, out.p, out.n, NULL, 0, guess, &twice);
+    hold(!why && twice.n == out.n && !memcmp(twice.p, out.p, out.n), "parts", why ? why : "it is another the second time");
+    mem_close(&m);
+}
 /// What others wrote, and all the ways a .glb may say one thing: its shape is what it was. Where that is refused it was so before.
 static void odd(void) {
     for (size_t i = 0; i < ODD_MANY; i++) {
@@ -337,13 +408,13 @@ static void spoilt(size_t n, uint32_t seed) {
     }
     printf("%zu of %zu read\n", read, n);
 }
-static void *racer(void *of) { (void)of; forms(); abroad(); bones(); refused(); return NULL; }
+static void *racer(void *of) { (void)of; forms(); abroad(); bones(); parts(); refused(); return NULL; }
 int main(int argc, char **argv) {
     const char *w = argc > 1 ? argv[1] : "";
     const size_t n = argc > 2 ? strtoul(argv[2], NULL, 10) : 100;
     if (!strcmp(w, "forms")) forms();
     else if (!strcmp(w, "refused")) refused();
-    else if (!strcmp(w, "abroad")) { abroad(); bones(); }
+    else if (!strcmp(w, "abroad")) { abroad(); bones(); parts(); }
     else if (!strcmp(w, "colors")) colors();
     else if (!strcmp(w, "odd")) odd();
     else if (!strcmp(w, "spoilt")) spoilt(n, 7);

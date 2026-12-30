@@ -1460,6 +1460,7 @@ static void elsewhere(unsigned threads) {
         STL[] = "solid a\nfacet normal 0 0 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\nendsolid a\n";
     static const struct { const char *req, *has; } ASK[] = {
         {"\"op\":\"export\",\"recipe\":\"drawn.star\",\"dir\":\"ue\"", "\"ok\":true"}, {"\"op\":\"export\",\"recipe\":\"wall.star\",\"dir\":\"any\",\"engine\":\"any\"", "\"ok\":true"},
+        {"\"op\":\"export\",\"recipe\":\"drawn.star\",\"dir\":\"dry\",\"engine\":\"any\"", "ink lines"},
         {"\"op\":\"check\",\"path\":\"a.obj\"", "12 tris, 1 part, 1 loose piece, 1 material; 1.000 x 3.000 x 2.000 m"}, {"\"op\":\"check\",\"path\":\"a.ply\"", "1 tris"}, {"\"op\":\"check\",\"path\":\"a.stl\"", "1 tris"},
         {"\"op\":\"convert\",\"path\":\"a.obj\",\"out\":\"b.glb\"", "\"ok\":true"}, {"\"op\":\"check\",\"path\":\"a.dae\"", ".dae is not read: from the program that made it, export a .glb"}, {"\"op\":\"adopt\",\"path\":\"a.dae\"", ".dae is not read"}};
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -1478,6 +1479,9 @@ static void elsewhere(unsigned threads) {
     Bytes b;
     const Tree *drawn = gltf_of(&m, fmt3(&m, root, "ue/SM_Pot.glb"), &b), *wall = gltf_of(&m, fmt3(&m, root, "any/SM_Wall.glb"), &b), *mats = jot_get(wall, "materials"), *nodes = jot_get(wall, "nodes"), *pics = jot_get(wall, "images");
     if (drawn->kind != JSON_OBJECT || nothing_in(drawn)) SAY("a drawn thing's file says null, which is no glTF\n");
+    const Tree *dry = jot_get(gltf_of(&m, fmt3(&m, root, "dry/SM_Pot.glb"), &b), "materials");
+    if (dry->kind != JSON_LIST || dry->n != jot_get(drawn, "materials")->n - 1) SAY("one for any program is black with ink from behind\n");
+    wall = gltf_of(&m, fmt3(&m, root, "any/SM_Wall.glb"), &b);
     if (wall->kind != JSON_OBJECT || nothing_in(wall)) SAY("one for any program says null\n");
     for (size_t i = 0; nodes->kind == JSON_LIST && i < nodes->n; i++) { Text t; if (jot_word(jot_get(nodes->p[i].is, "name"), &t) && jot_starts(t, "UCX_")) SAY("one for any program has a hull in it\n"); }
     if (mats->kind != JSON_LIST || mats->n != 2) SAY("one for any program has %zu materials\n", mats->n);

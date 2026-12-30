@@ -1,9 +1,9 @@
 // node web.mjs look <folder of .glb> <three|babylon> [pictures' folder]     every .glb in it opened by that library in a headless browser: what it says, and a picture of each
-// node web.mjs write <folder>                                               the hut of foreign.py as three.js' own exporters write it (three.glb, three.gltf, three.obj, three.ply, three.stl)
+// Without a browser loaders.mjs has those libraries read the same files, but draws nothing.
 // It wants, from npm in a folder of NODE_PATH's: three, @babylonjs/core, @babylonjs/loaders, playwright-core, and CHROME=<a Chromium>. Ends 1 where a file does not
 // open, where the library warns, or where a model's size there is not what its own numbers say.
 import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path'; import { createRequire } from 'node:module';
-const need = createRequire(path.join(process.env.NODE_PATH || '.', 'x.js')), [, , what, top, lib, to] = process.argv;
+const need = createRequire(path.join(process.env.NODE_PATH || '.', 'x.js')), [, , , top, lib, to] = process.argv;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm', '.png': 'image/png' };
 const modules = path.resolve(process.env.NODE_PATH || '.');
 
@@ -39,17 +39,6 @@ window.open_ = async (url) => {
   return { lo: min.asArray(), hi: max.asArray(), tris, clips: g.animationGroups.map(a => [a.name, a.to - a.from]) };
 };
 window.ready = true;`;
-const WRITE = `
-import * as T from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'; import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
-import { PLYExporter } from 'three/addons/exporters/PLYExporter.js'; import { STLExporter } from 'three/addons/exporters/STLExporter.js';
-const code = (b) => { const a = new Uint8Array(b); let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }, text = (t) => code(new TextEncoder().encode(t));
-window.open_ = async (url) => {
-  const s = (await new GLTFLoader().loadAsync(url)).scene; s.updateWorldMatrix(true, true);
-  const e = new GLTFExporter(), z = s.clone(); z.rotation.x = Math.PI / 2; z.updateWorldMatrix(true, true);      // .ply and .stl z up, as printers and scanners have them
-  return { 'three.glb': code(await e.parseAsync(s, { binary: true })), 'three.gltf': text(JSON.stringify(await e.parseAsync(s, { binary: false }))), 'three_bare.obj': text(new OBJExporter().parse(s)),
-    'three_bare.ply': code(new PLYExporter().parse(z, () => {}, { binary: true, littleEndian: true })), 'three_bare.stl': code(new STLExporter().parse(z, { binary: true }).buffer) };
-};
-window.ready = true;`;
 
 /// Its size by its own numbers, as it stands, y up: only what no skin bends, for a bent one is as large as its pose.
 function numbers(file) {
@@ -66,7 +55,7 @@ function numbers(file) {
   return { lo, hi, skinned, turned: j.nodes.some(x => x.rotation) };
 }
 
-const code = what === 'write' ? WRITE : lib === 'babylon' ? BABYLON : THREE;
+const code = lib === 'babylon' ? BABYLON : THREE;
 const html = `<!doctype html><body style="margin:0"><script type="importmap">{"imports":{"three":"/m/three/build/three.module.js","three/addons/":"/m/three/examples/jsm/","@babylonjs/core/":"/m/@babylonjs/core/","@babylonjs/loaders/":"/m/@babylonjs/loaders/"}}</script><script type="module">${code}</script>`;
 const server = http.createServer((q, a) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
@@ -86,11 +75,7 @@ try {
   page.on('pageerror', e => said.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction('window.ready', null, { timeout: 60000 }).catch(() => { throw new Error('the page does not start: ' + said.join('; ')); });
-  if (what === 'write') {
-    const out = await page.evaluate(() => window.open_('/f/blender.glb'));
-    for (const k in out) fs.writeFileSync(path.join(top, k), Buffer.from(out[k], 'base64'));
-    console.log('three.js wrote', Object.keys(out).join(' '));
-  } else for (const f of fs.readdirSync(top, { recursive: true }).filter(f => f.endsWith('.glb')).sort()) {
+  for (const f of fs.readdirSync(top, { recursive: true }).filter(f => f.endsWith('.glb')).sort()) {
     said.length = 0; files++;
     let g, wrong = [];
     try { g = await page.evaluate(u => window.open_(u), '/f/' + f.split(path.sep).map(encodeURIComponent).join('/')); } catch (e) { wrong.push('does not open: ' + String(e.message).split('\n')[0]); }
@@ -103,6 +88,6 @@ try {
     }
     if (wrong.length) { bad++; console.log(f + '\n   ' + wrong.slice(0, 6).join('\n   ')); }
   }
-  if (what !== 'write') console.log(`${lib}: ${files} files, ${bad} wrong`);
+  console.log(`${lib}: ${files} files, ${bad} wrong`);
 } finally { await browser.close(); server.close(); }
 process.exitCode = bad ? 1 : 0;

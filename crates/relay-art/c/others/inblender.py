@@ -66,6 +66,8 @@ def look(top, to):
             if not f.endswith(".glb") or "_LOD" in f: continue
             empty(); s = bpy.context.scene; bpy.ops.import_scene.gltf(filepath=os.path.join(at, f))
             for a in bpy.data.armatures: a.pose_position = "REST"
+            for o in s.objects:
+                if o.type == "MESH" and o.data.shape_keys: o.show_only_shape_key = True; o.active_shape_key_index = 0
             bpy.context.view_layer.update()
             seen = [o for o in s.objects if o.type == "MESH" and o.name != "Icosphere"]
             c = [o.matrix_world @ Vector(x) for o in seen for x in o.bound_box]
