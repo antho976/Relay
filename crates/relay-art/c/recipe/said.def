@@ -2341,7 +2341,8 @@ FIELDS(RActLayer,
     F(double, weight, 0)
     F(double, start, 0)
     F(double, fade, 0)
-    F(bool, add, 0))
+    F(bool, add, 0)
+    F(bool, fit, NEWER))
 FIELDS(RActSpring,
     F(Text, bone, 0)
     F(double, stiff, 0)

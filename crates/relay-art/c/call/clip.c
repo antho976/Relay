@@ -252,8 +252,8 @@ DO(do_use, "use", 0, "path", "clip", "feet", "map", "hands")
     o.clip = maybe_text(&b, "clip"); o.feet = flag(&b, "feet", true); o.apart = !flag(&b, "hands", true);
     return ACT(ACT_USE, use, o);
 }
-DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add")
-    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = within(real(&b, "weight", 1.), 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false);
+DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add", "fit")
+    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = within(real(&b, "weight", 1.), 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
     return ACT(ACT_LAYER, layer, o);
 }
 DO(do_spring, "spring", 0, "bone", "stiff", "damp", "heavy")

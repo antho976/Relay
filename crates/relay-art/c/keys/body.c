@@ -318,7 +318,9 @@ bool keys_find(Mem *m, const KeysBody *b, const char *word, KeysRows *out, const
     const size_t j = rig_joint(f, word);
     if (j != NO_BONE) { PUSH(m, *out, bone_row(m, b, j)); return true; }
     if (body && b->rows.n) { PUSH(m, *out, b->rows.p[0]); return true; }
-    if (back && b->rows.n > 1 && b->rows.p[1].trunk) {
+    // A trunk of one bone is its back as well.
+    if (back && b->rows.n && (b->rows.n < 2 || !b->rows.p[1].trunk)) { PUSH(m, *out, b->rows.p[0]); return true; }
+    if (back && b->rows.n > 1) {
         const Ats *up = &b->rows.p[1].bones;
         const KeysRow row = strcmp(word, "chest") ? b->rows.p[1] : bone_row(m, b, up->p[up->n - 1]);
         PUSH(m, *out, row);

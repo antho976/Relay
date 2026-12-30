@@ -437,11 +437,18 @@ static bool layered(Mem *m, const Figure *f, Clip *c, const RActLayer *a, Clips 
     double whole_ = (double)clip_length(c), fps = (double)c->fps, end = c->looped && l->looped ? whole_ : a->start + (double)clip_length(l);
     Pose first = {0}, q = {0};
     clip_at(m, l, 0.f, &first);
+    // As many whole rounds of a loop as come nearest, a little faster or slower, so that both end as they began.
+    double rate = 1.;
+    if (a->fit) {
+        const double once = (double)clip_length(l);
+        if (!c->looped || !l->looped || a->start != 0. || !(once > 1e-6)) { *why = "layer(fit=True) fits the rounds of a loop into a loop: both with loop=True, and no start="; return false; }
+        rate = once * most(round(whole_ / once), 1.) / whole_;
+    }
     for (size_t i = 0; i < c->frames.n; i++) {
         double t = (double)i / fps;
         float by = act_there(t, a->start, end, a->fade, whole_) * (float)a->weight;
         if (by <= 0.f || t < a->start - 1e-6) continue;
-        float at = (float)(t - a->start), long_ = clip_length(l);
+        float at = (float)((t - a->start) * rate), long_ = clip_length(l);
         clip_at(m, l, l->looped && long_ > 0.f ? fmodf(at, long_) : at, &q);
         Pose p = c->frames.p[i];
         for (size_t j = 0; j < p.n; j++) if (AT(on, j)) {
