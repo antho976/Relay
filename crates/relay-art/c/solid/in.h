@@ -65,6 +65,8 @@ size_t solid_side(V3 n);
 const char *solid_real32(Mem *mem, float x);
 // ---- the steps of a solid, each on a mesh (work.c); `skin.c` has round and dense
 Why solid_bevel(Mem *mem, const Mesh *m, const ShapeBevel *b, unsigned threads, Mesh *out);
+/// Without its triangles that have no area, wherever that can be without opening it or bending it; every face a triangle, else nothing is done. sliver.c
+void solid_unslivered(Mem *mem, Mesh *m, unsigned threads);
 Mesh solid_thickened(Mem *mem, const Mesh *m, float t, unsigned threads);
 Mesh solid_rounded(Mem *mem, const Mesh *m, double sharp, unsigned threads);
 Why solid_densed(Mem *mem, const Mesh *m, float edge, unsigned threads, Mesh *out);

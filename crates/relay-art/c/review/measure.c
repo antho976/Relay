@@ -170,6 +170,35 @@ static Doc *sweep(const Asked *a) {
     if (rows.n > 8) stuff_doc_set(a->m, out, "more", text(a, ask_say(a->m, "%zu clips keep further off", rows.n - 8)));
     return out;
 }
+typedef struct { const char *what; uint32_t line, by; size_t parts, tris; } Sum;
+LIST(Sum, Sums);
+/// All of it, none left out: by material, or by the line of the recipe that put it there; what costs most first.
+static Doc *sums(const Asked *a, const Ids *want, bool some, bool by_line) {
+    Sums s = {0};
+    for (size_t i = 0; i < a->b->parts.n; i++) {
+        const BodyPiece *p = &a->b->parts.p[i];
+        if (!p->tris.n || (some && !holds(want, (uint32_t)i))) continue;
+        size_t k = 0;
+        while (k < s.n && (by_line ? s.p[k].line != p->line || s.p[k].by != p->by : strcmp(s.p[k].what, p->mat) != 0)) k++;
+        if (k == s.n) PUSH(a->m, s, ((Sum){p->mat, p->line, p->by, 0, 0}));
+        s.p[k].parts++;
+        s.p[k].tris += p->tris.n;
+    }
+    Doc *rows = stuff_doc_list(a->m);
+    for (int n = 0; n < 40; n++) {
+        size_t best = SIZE_MAX;
+        for (size_t i = 0; i < s.n; i++) if (s.p[i].parts && (best == SIZE_MAX || s.p[i].tris > s.p[best].tris)) best = i;
+        if (best == SIZE_MAX) break;
+        const Sum *x = &s.p[best];
+        Doc *row = stuff_doc_list(a->m);
+        stuff_doc_add(a->m, row, !by_line ? text(a, x->what) : x->by && x->by != x->line ? text(a, ask_say(a->m, "%u from %u", x->line, x->by)) : x->line ? stuff_doc_whole(a->m, x->line) : stuff_doc_none(a->m));
+        stuff_doc_add(a->m, row, stuff_doc_whole(a->m, x->parts));
+        stuff_doc_add(a->m, row, stuff_doc_whole(a->m, x->tris));
+        stuff_doc_add(a->m, rows, row);
+        s.p[best].parts = 0;
+    }
+    return rows;
+}
 static Doc *parts(const Asked *a) {
     static const char *const COLUMNS[] = {"part", "material", "tris", "size_cm", "middle_m", "line", "held_by"};
     const char *said = text_at(a, "parts"), *was = *a->why;
@@ -178,10 +207,21 @@ static Doc *parts(const Asked *a) {
     bool some = said && find(a, said, &want);
     *a->why = was;
     Doc *out = stuff_doc_object(a->m), *cols = stuff_doc_list(a->m), *rows = stuff_doc_list(a->m);
+    const char *by = text_at(a, "by");
+    double asked = 0.;
+    const size_t rows_ = json_f64(json_get(a->q, "limit"), &asked) && asked >= 1. ? (size_t)least(asked, 2000.) : 80;
+    if (by) {
+        const bool line = !strcmp(by, "line");
+        if (!line && strcmp(by, "material") != 0) return no(a, "`by` is \"material\" or \"line\": the parts and triangles of each together");
+        for (size_t i = 0; i < 3; i++) stuff_doc_add(a->m, cols, text(a, i ? COLUMNS[i == 1 ? 0 : 2] : by));
+        stuff_doc_set(a->m, out, "columns", cols);
+        stuff_doc_set(a->m, out, "sums", sums(a, &want, some, line));
+        return out;
+    }
     for (size_t i = 0; i < 7; i++) stuff_doc_add(a->m, cols, text(a, COLUMNS[i]));
     for (size_t i = 0; i < a->b->parts.n; i++) {
         const BodyPiece *p = &a->b->parts.p[i];
-        if (!p->tris.n || (some && !holds(&want, (uint32_t)i)) || many++ >= 80) continue;
+        if (!p->tris.n || (some && !holds(&want, (uint32_t)i)) || many++ >= rows_) continue;
         Box3 b = measure_box(a->b->mesh, &p->tris);
         Doc *row = stuff_doc_list(a->m), *size = stuff_doc_list(a->m);
         for (int k = 0; k < 3; k++) stuff_doc_add(a->m, size, real(a, measure_cm(b.hi.c[k] - b.lo.c[k])));
@@ -197,7 +237,11 @@ static Doc *parts(const Asked *a) {
     }
     stuff_doc_set(a->m, out, "columns", cols);
     stuff_doc_set(a->m, out, "parts", rows);
-    if (many > 80) stuff_doc_set(a->m, out, "more", stuff_doc_whole(a->m, many - 80));
+    if (many > rows_) {
+        stuff_doc_set(a->m, out, "more", stuff_doc_whole(a->m, many - rows_));
+        // What is cut can still be added up.
+        stuff_doc_set(a->m, out, "all_by_material", sums(a, &want, some, false));
+    }
     return out;
 }
 typedef struct { float worth; Doc *is; } Row;

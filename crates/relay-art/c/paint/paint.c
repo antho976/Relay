@@ -84,7 +84,7 @@ Coat paint_flat(Mem *m, const Coat *c) {
     if (c->color.is == PAINT_RAMP) o.color.field = flat(m, &c->color.field);
     if (c->glow.is == PAINT_RAMP) o.glow.field = flat(m, &c->glow.field);
     o.rough = flat_some(m, c->rough, 1); o.metal = flat_some(m, c->metal, 1); o.height = flat_some(m, c->height, 1);
-    o.mask = flat_some(m, c->mask, 1); o.alpha = flat_some(m, c->alpha, 1); o.lean = flat_some(m, c->lean, 3);
+    o.mask = flat_some(m, c->mask, 1); o.alpha = flat_some(m, c->alpha, 1); o.clear = flat_some(m, c->clear, 1); o.lean = flat_some(m, c->lean, 3);
     return o;
 }
 
@@ -475,9 +475,9 @@ typedef struct {
     const Ctx *w;
     Floats height;                       // empty: nothing stands out
     const Over *fine;                    // what the painted height itself hides from the sky; NULL for nothing
-    bool again, glows, clear, grain;
+    bool again, glows, clear, grain, sees;   // sees: some of it is glass, and how clear is painted
     size_t many;
-    Flags color, normal, orm, glow, there, kinds;
+    Flags color, normal, orm, glow, there, kinds, sees_;
     FineMarks marks;
     Sums sums;                           // `many` + 1 a row
 } Colours;
@@ -519,19 +519,19 @@ static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
     const Scene *s = &c->w->found->scene;
     const Scans *scans = c->w->stuffs ? &c->w->stuffs->scans : NULL;
     size_t n = b->p.n, side = ask->side, row = r->y * side + from;
-    float mask[RUN], num[RUN], rough[RUN], metal[RUN], on[RUN];
+    float mask[RUN], num[RUN], rough[RUN], metal[RUN], on[RUN], sees[RUN];
     V3 col[RUN], lit[RUN], new[RUN], lean[RUN];
     Floats m = {mask, n, RUN}, v = {num, n, RUN};
     V3s to = {new, n, RUN};
     bool leans = false, looks = c->grain && r->y % 2 == 1;
-    for (size_t i = 0; i < n; i++) { col[i] = v3(0.21f, 0.21f, 0.21f); lit[i] = v3(0.f, 0.f, 0.f); rough[i] = 0.6f; metal[i] = 0.f; on[i] = 1.f; }
+    for (size_t i = 0; i < n; i++) { col[i] = v3(0.21f, 0.21f, 0.21f); lit[i] = v3(0.f, 0.f, 0.f); rough[i] = 0.6f; metal[i] = 0.f; on[i] = sees[i] = 1.f; }
     // How much of each tile is still to be seen: a coat hides what was under it.
     r->lies.n = 0;
     if (looks) { PUSH(r->mem, r->lies, (Lying){0}); for (size_t i = 0; i < n; i++) r->lies.p[0].much[i] = 1.f; }
     for (size_t k = 0; k < coats->n; k++) {
         const Coat *l = coats->p[k];
         bool tile = l->grain || l->grain_scale != 0.;
-        if (l->color.is == PAINT_NONE && !l->rough && !l->metal && l->glow.is == PAINT_NONE && !l->alpha && !l->lean && !(tile && looks)) continue;
+        if (l->color.is == PAINT_NONE && !l->rough && !l->metal && l->glow.is == PAINT_NONE && !l->alpha && !l->clear && !l->lean && !(tile && looks)) continue;
         if (!coat_cover(l, b, s, m)) continue;
         if (tile && looks) {
             Lying *own = NULL;
@@ -554,6 +554,7 @@ static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
             field_run(f, b, s, v);
             for (size_t i = 0; i < n; i++) o[i] += (num[i] - o[i]) * mask[i];
         }
+        if (l->clear) { field_run(l->clear, b, s, v); for (size_t i = 0; i < n; i++) sees[i] += (num[i] - sees[i]) * mask[i]; }
         // A coat over a pile holds its hairs down.
         if (!c->again && leans && !l->lean && tile) for (size_t i = 0; i < n; i++) lean[i] = mul(lean[i], 1.f - mask[i]);
         if (l->lean && !c->again) {
@@ -583,7 +584,7 @@ static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
     if (ask->shaded) field_run(&ask->shade, b, s, v);
     else FILL(v, 1.f);
     Sum *sum = &AT(c->sums, r->y * (c->many + 1) + (b->mat < c->many ? b->mat : c->many));
-    uint8_t *color = SPAN(c->color, row * 3, n * 3), *orm = SPAN(c->orm, row * 3, n * 3), *glow = c->glows ? SPAN(c->glow, row * 3, n * 3) : NULL, kind = b->mat < NOTHING ? (uint8_t)b->mat : NOTHING;
+    uint8_t *color = SPAN(c->color, row * 3, n * 3), *orm = SPAN(c->orm, row * 3, n * 3), *glow = c->glows ? SPAN(c->glow, row * 3, n * 3) : NULL, *clear = c->sees ? SPAN(c->sees_, row * 3, n * 3) : NULL, kind = b->mat < NOTHING ? (uint8_t)b->mat : NOTHING;
     // Teeth and mouth are painted shut in behind lips that will part.
     const char *name = b->mat < ask->names.n ? ask->names.p[b->mat] : "";
     float least_ = !strcmp(name, "Teeth") || !strcmp(name, "Mouth") ? 0.6f : 0.f;
@@ -600,6 +601,7 @@ static void colour_run(void *of, Batch *b, const CoatRefs *coats, size_t from) {
         orm[i * 3 + 1] = byte(withinf(rough[i], 0.03f, 1.f));
         orm[i * 3 + 2] = byte(metal[i]);
         if (glow) for (int k = 0; k < 3; k++) glow[i * 3 + (size_t)k] = byte(paint_seen(lit[i].c[k]));
+        if (clear) for (int k = 0; k < 3; k++) clear[i * 3 + (size_t)k] = byte(sees[i]);
         // How it stands and what shades it is there from the last painting.
         if (c->again) continue;
         AT(c->kinds, row + i) = kind;
@@ -804,7 +806,7 @@ static Bytes gray(Mem *m, const float *v, size_t n, const uint32_t *on, float lo
     mem_close(&own);
     return out;
 }
-typedef struct { Mem *m; const uint8_t *px[4]; uint8_t kind[4]; bool deep[4]; Bytes out[4]; size_t side; } Writing;
+typedef struct { Mem *m; const uint8_t *px[5]; uint8_t kind[5]; bool deep[5]; Bytes out[5]; size_t side; } Writing;
 static void write_some(void *of, size_t from, size_t to) {
     Writing *w = of;
     for (size_t i = from; i < to; i++) if (w->px[i]) w->out[i] = paint_png(w->m, w->px[i], w->side, w->side, w->kind[i], w->deep[i]);
@@ -1154,10 +1156,10 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     if (!there_) for (size_t i = 0; i < every.n; i++) EACH_FIELD(every.p[i], f) shore_find(&w, f);
 
     // How high it all stands, though only some of it is painted: what lies in the hollows goes by what is round it.
-    bool tall = false, levels = false, glows = false, clear = false, grained = false;
+    bool tall = false, levels = false, glows = false, clear = false, sees = false, grained = false;
     for (size_t i = 0; i < every.n; i++) {
         const Coat *l = every.p[i];
-        tall |= l->height != NULL; levels |= l->level > 0.; glows |= l->glow.is != PAINT_NONE; clear |= l->alpha != NULL; grained |= l->grain > 0;
+        tall |= l->height != NULL; levels |= l->level > 0.; glows |= l->glow.is != PAINT_NONE; clear |= l->alpha != NULL; sees |= l->clear != NULL; grained |= l->grain > 0;
     }
     tall = tall && !there_ && (!again || again_stands(ask, some));
     Heights h = {.w = &w};
@@ -1184,7 +1186,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     found->p.named = (FieldRefs){0};
     found->p.coats = (CoatRefs){0};
 
-    Colours c = {.w = &w, .height = h.height, .fine = fine, .again = again, .glows = glows, .clear = clear, .many = many, .grain = ask->grained && !again && grained && stuffs && stuffs->mark && stuffs->fine};
+    Colours c = {.w = &w, .height = h.height, .fine = fine, .again = again, .glows = glows, .clear = clear, .sees = sees, .many = many, .grain = ask->grained && !again && grained && stuffs && stuffs->mark && stuffs->fine};
     if (again) {
         w.only = some;
         w.kinds = ask->last->kinds;
@@ -1192,6 +1194,10 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         c.color = unpacked(&pix, file_of(ask->last->files, PIC_COLOR), side, 0, 3);
         c.orm = unpacked(&pix, file_of(ask->last->files, PIC_ORM), side, 0, 3);
         if (glows) c.glow = unpacked(&pix, file_of(ask->last->files, PIC_GLOW), side, 0, 3);
+        // It has no such picture where all of it was as clear as its material.
+        const Bytes *sees_was = file_of(ask->last->files, PIC_CLEAR);
+        if (sees && sees_was) c.sees_ = unpacked(&pix, sees_was, side, 0, 3);
+        else if (sees) { SIZED(&pix, c.sees_, all * 3); FILL(c.sees_, 255); }
         if (clear) {
             Png p;
             Wrong wrong;
@@ -1205,6 +1211,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         SIZED(&pix, c.color, all * 3); SIZED(&pix, c.orm, all * 3); SIZED(&pix, c.normal, all * (ask->deep ? 6 : 3)); SIZED(&own, c.kinds, all);
         FILL(c.color, 0); FILL(c.orm, 0); FILL(c.normal, 128); FILL(c.kinds, NOTHING);
         if (glows) { SIZED(&pix, c.glow, all * 3); FILL(c.glow, 0); }
+        if (sees) { SIZED(&pix, c.sees_, all * 3); FILL(c.sees_, 255); }
         if (clear) { SIZED(&pix, c.there, all); FILL(c.there, 255); }
         if (c.grain) { SIZED(&pix, c.marks, (side / 2) * (side / 2)); FILL(c.marks, ((FineMark){0})); }
     }
@@ -1258,6 +1265,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         if (!again) fill(c.normal, from, ask->deep ? 6 : 3, ask->deep ? UP16 : UP8, threads);
         fill(c.orm, from, 3, NULL, threads);
         if (glows) fill(c.glow, from, 3, DARK, threads);
+        if (sees) fill(c.sees_, from, 3, (const uint8_t[3]){255, 255, 255}, threads);
     }
     // A set none of whose own coats cuts a hole is as solid as ever.
     bool holes = false;
@@ -1269,21 +1277,25 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         for (size_t i = 0; i < all; i++) { memcpy(four.p + i * 4, c.color.p + i * 3, 3); four.p[i * 4 + 3] = c.there.p[i]; }
         c.color = four;
     }
-    static const PicIs IS[4] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};
-    Writing files = {.m = m, .side = side, .px = {c.color.p, again ? NULL : c.normal.p, c.orm.p, glows ? c.glow.p : NULL}, .kind = {holes ? PNG_RGBA : PNG_RGB, PNG_RGB, PNG_RGB, PNG_RGB}, .deep = {false, ask->deep, false, false}};
-    share(4, 1, threads, write_some, &files);
-    const bool wrote[4] = {files.px[0] != NULL, files.px[1] != NULL, files.px[2] != NULL, files.px[3] != NULL};
+    // Of a set of which no part is less clear, no picture; one that had it keeps it.
+    bool milky = again && file_of(ask->last->files, PIC_CLEAR);
+    for (size_t i = 0; sees && !milky && i < c.sees_.n; i++) milky = c.sees_.p[i] != 255;
+    static const PicIs IS[5] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_CLEAR};
+    Writing files = {.m = m, .side = side, .px = {c.color.p, again ? NULL : c.normal.p, c.orm.p, glows ? c.glow.p : NULL, sees && milky ? c.sees_.p : NULL}, .kind = {holes ? PNG_RGBA : PNG_RGB, PNG_RGB, PNG_RGB, PNG_RGB, PNG_RGB}, .deep = {false, ask->deep, false, false, false}};
+    share(5, 1, threads, write_some, &files);
+    const bool wrote[5] = {files.px[0] != NULL, files.px[1] != NULL, files.px[2] != NULL, files.px[3] != NULL, files.px[4] != NULL};
     mem_close(&pix);
     if (again) {
         // One that came out as it was is the one there was.
         for (size_t i = 0; i < ask->last->files.n; i++) {
             Pic f = {ask->last->files.p[i].is, {0}};
-            for (int k = 0; k < 4; k++) if (IS[k] == f.is && wrote[k]) f.png = files.out[k];
+            for (int k = 0; k < 5; k++) if (IS[k] == f.is && wrote[k]) f.png = files.out[k];
             if (!f.png.n) bytes_put(m, &f.png, ask->last->files.p[i].png.p, ask->last->files.p[i].png.n);
             PUSH(m, out.files, f);
         }
+        if (wrote[4] && !file_of(ask->last->files, PIC_CLEAR)) PUSH(m, out.files, (Pic){PIC_CLEAR, files.out[4]});
     } else {
-        for (int k = 0; k < 4; k++) if (wrote[k]) PUSH(m, out.files, (Pic){IS[k], files.out[k]});
+        for (int k = 0; k < 5; k++) if (wrote[k]) PUSH(m, out.files, (Pic){IS[k], files.out[k]});
         if (tall) PUSH(m, out.files, (Pic){PIC_HEIGHT, stands});
         for (size_t i = 0; i < probes.n; i++) if (probes.p[i].f.is == F_EDGE) { PUSH(m, out.files, (Pic){PIC_EDGE, gray(m, probes.p[i].small.v.p, probes.p[i].small.side, NULL, 0.f, 1.f)}); break; }
         if (tiled) PUSH(m, out.files, (Pic){PIC_GRAIN, tiles});

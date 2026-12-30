@@ -32,6 +32,7 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
 #define SOFT(f) (soft && (f) < soft->n && AT(*soft, f) > 0.5f)
 #define HARD(f) (soft && (f) < soft->n && AT(*soft, f) < -0.5f)
     // Corners joined across smooth edges share one normal; faces in one plane are one face to it, however a cut left them split.
+    const Floats *keen = f32s(m, "keen");                    // a part's own `sharp`, where it says one
     Ids fan = {0}, facet = {0};
     SIZED(mem, fan, corners);
     SIZED(mem, facet, faces);
@@ -46,7 +47,9 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
         uint32_t c0 = AT(e.corners, AT(e.start, i)), c1 = AT(e.corners, AT(e.start, i) + 1), f0 = AT(e.corner_face, c0), f1 = AT(e.corner_face, c1);
         float turn = dot(unit(AT(*face_n, f0)), unit(AT(*face_n, f1)));
         bool both = SOFT(f0) && SOFT(f1);
-        if ((turn < least_ && !(both && AT(*soft, f0) == AT(*soft, f1))) || (turn < 0.998f && (HARD(f0) || HARD(f1)))) continue;
+        const float k0 = keen ? AT(*keen, f0) : 0.f, k1 = keen ? AT(*keen, f1) : 0.f, own = k0 > 0.f && k1 > 0.f ? leastf(k0, k1) : mostf(k0, k1);
+        if (own > 0.f) { if (turn < cosf(turned_deg(own))) continue; both = false; }
+        else if ((turn < least_ && !(both && AT(*soft, f0) == AT(*soft, f1))) || (turn < 0.998f && (HARD(f0) || HARD(f1)))) continue;
         if (turn > 0.999999f && f0 != f1) join(&facet, f0, f1);
         else if (k == EDGE_WHOLE && !both) PUSH(mem, bent, (Bent){{c0, next_in(m, c0, f0)}, {f0, f1}});
         uint32_t d0 = next_in(m, c0, f0), d1 = next_in(m, c1, f1);
@@ -340,7 +343,7 @@ Finished finish_last(Mem *mem, const char *name, const Mesh *m, Mem *its, const 
     Floats dirt = done->ao > 0. ? shut_in(&own, &tri, &vn, (float)done->ao, kept, threads) : zeroes(&own, tri.at.n);
     Data colour = {.kind = OF_RGBA8, .rgba = colours(mem, &tri, &dirt)};
     size_t many = 0;
-    for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft")) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
+    for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft") && strcmp(AT(tri.layers, i).name, "keen")) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
     tri.layers.n = many;
     if (!mesh_give(mem, &tri, "color", BY_CORNER, &colour)) give_up("a colour for each corner that is not");
     // Leaves and twigs, which sway, stop nobody: only what stands still does.

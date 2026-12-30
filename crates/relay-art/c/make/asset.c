@@ -29,7 +29,7 @@ static uint32_t slot_of(const Words *mats, Text name) { for (size_t i = 0; i < m
 static void slot_for(Mem *m, Words *mats, Text name) { for (size_t i = 0; i < mats->n; i++) if (recipe_is(name, mats->p[i])) return; PUSH(m, *mats, make_word(m, name)); }
 static Words words(Mem *m, const Words *of) { Words o = {0}; for (size_t i = 0; i < of->n; i++) PUSH(m, o, of->p[i]); return o; }
 static void placed(const Making *w, Mem *m, Mesh *mesh, const RPart *p, size_t index, const Words *mats) {
-    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset};
+    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset, .sharp = p->sharp.is ? p->sharp.v : 0.};
     solid_placed(m, mesh, &at, w->dress, (uint32_t)index, slot_of(mats, p->mat), slot_of(mats, p->inside.is ? p->inside.v : p->mat));
 }
 static Why part_mesh(const Making *w, const Shape *s, const RPart *p, size_t index, const Words *mats, Mesh **out) {
@@ -180,6 +180,39 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
     }
     mem_close(&own);
     return out;
+}
+
+/// Nothing is sculpted, and all of it has more triangles than done(tris=) says: each part is thinned till it is off by the same, however large it is, and that
+/// is as little as brings all of it to the number. What grew has its leaves counted and left alone. Never more off than a hundredth of its largest part.
+typedef struct { const Making *w; const MeshRefs *parts; float off; MeshRefs out; } Evening;
+static bool may_thin(const Making *w, size_t i) { const RShape *s = &AT(w->a->parts, i).shape; return !recipe_grown(s) && !recipe_filed(s); }
+static void even_some(void *of, size_t from, size_t to) {
+    Evening *q = of;
+    for (size_t i = from; i < to; i++) {
+        Mesh few;
+        const Mesh *is = AT(*q->parts, i);
+        AT(q->out, i) = AT(*q->parts, i);
+        if (faces_of(is) > 40 && may_thin(q->w, i) && !solid_fewer(q->w->m, is, 0, q->off, &few) && faces_of(&few) < faces_of(is)) AT(q->out, i) = NEW(q->w->m, Mesh, few);
+    }
+}
+static void evened(const Making *w, uint32_t most_, MeshRefs *parts) {
+    size_t had = 0;
+    float whole = 0.f;
+    for (size_t i = 0; i < parts->n; i++) { had += faces_of(parts->p[i]); whole = mostf(whole, size_of(parts->p[i])); }
+    if (had <= most_) return;
+    MeshRefs best = {0};
+    float lo = whole * 1e-6f, hi = whole * 1e-2f;
+    for (int k = 0; k < 10; k++) {
+        Evening q = {.w = w, .parts = parts, .off = k ? sqrtf(lo * hi) : hi};
+        SIZED(w->m, q.out, parts->n);
+        share(parts->n, 1, w->threads, even_some, &q);
+        size_t n = 0;
+        for (size_t i = 0; i < parts->n; i++) n += faces_of(q.out.p[i]);
+        if (!k || n <= most_) best = q.out;
+        if (!k && n > most_) break;
+        if (n <= most_) hi = q.off; else lo = q.off;
+    }
+    *parts = best;
 }
 
 /// Whether a texture prints anything, on the UVs of what it is baked from: as far as its words tell, which say so too often sooner than never.
@@ -599,6 +632,7 @@ static Fault made_of(const Making *w, Mem *m, MakeFiles *out) {
     MeshRefs parts = {0}, whole = {0};
     const Fault *bad = make_parts(w, &a->parts, &w->shapes, &fine, &w->mats, 0, &parts);
     if (bad) return *bad;
+    if (done.has_tris && !sculpted) evened(w, done.tris, &parts);
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {

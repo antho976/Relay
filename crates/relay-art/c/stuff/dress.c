@@ -73,7 +73,11 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
     }
     if (stuff_two_sided(s)) SET(mat, "doubleSided", stuff_doc_true(m, true));
     if (s->glass > 0.) {
-        SET(ext, "KHR_materials_transmission", one(m, "transmissionFactor", real(m, s->glass)));
+        // Where it is painted how clear it is, its paint has put the picture there.
+        const Doc *had = stuff_doc_get(ext, "KHR_materials_transmission");
+        Doc *d = one(m, "transmissionFactor", real(m, s->glass));
+        if (object(stuff_doc_get(had, "transmissionTexture"))) SET(d, "transmissionTexture", stuff_doc_copy(m, stuff_doc_get(had, "transmissionTexture")));
+        SET(ext, "KHR_materials_transmission", d);
         // Of no depth it is a pane: light goes straight through.
         if (s->depth.is && s->depth.v != 0.) {
             Doc *d = one(m, "thicknessFactor", real(m, least(s->depth.v, 0.05)));
@@ -188,6 +192,9 @@ Doc *stuff_over(Mem *m, Doc *said, Doc *painted) {
             }
             continue;
         }
+        // The same of what light goes through: how much of it is said, and where it is painted.
+        const Doc *see = path2(p->is, "KHR_materials_transmission", "transmissionTexture");
+        if (!strcmp(key, "extensions") && object(see) && object(stuff_doc_get(out, "extensions"))) { SET(stuff_doc_in(m, stuff_doc_get(out, "extensions"), "KHR_materials_transmission"), "transmissionTexture", stuff_doc_copy(m, see)); continue; }
         SET(out, key, stuff_doc_copy(m, p->is));
     }
     double a;

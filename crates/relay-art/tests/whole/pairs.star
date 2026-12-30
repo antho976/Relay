@@ -26,3 +26,24 @@ def plate(name, rivets):
 # Rivets that are all one part, as long as the plate they hold.
 plate("unfastened_Yes", False)
 plate("unfastened_No", True)
+def pot(name, prof):
+    a = Asset("SM_" + name)
+    a.add(solid.lathe(prof, seg=24), "Steel")
+    a.done(collide="none")
+# A wall one point thick is open at both its ends; one that comes back to its first point is a ring.
+pot("unclosed_Yes", [(.02, 0), (.03, .01), (.02, .05)])
+pot("unclosed_No", [(.02, 0), (.03, .01), (.02, .05), (.018, .05), (.028, .01), (.018, 0), (.02, 0)])
+def frame(name, bev):
+    a = Asset("SM_" + name)
+    a.add(solid.sheet([(0, 0), (.05, 0), (.05, .05), (0, .05)], [[(.001, .001), (.049, .001), (.049, .049), (.001, .049)]], .003, bev=bev), "Steel")
+    a.done(collide="none")
+# A rim a millimetre wide has no room for a round edge of more than half that on both its sides.
+frame("bev_Yes", .0012)
+frame("bev_No", .0003)
+def tag(name, thin):
+    a = Asset("SM_" + name)
+    t = solid.sheet([(0, 0), (.06, 0), (.06, .04), (0, .04)], [], .0006).dense(.004).lattice(lambda u, v, w: (0, 0, .004 * max(u - .8, 0) * 5), n=6)
+    a.add(t.fewer(error=.00004) if thin else t, "Steel")
+    a.done(collide="none")
+tag("dense_Yes", False)
+tag("dense_No", True)

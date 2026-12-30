@@ -350,7 +350,7 @@ static void put_on(Star *s, RFigureRecipe *f, RWorn one) {
     ADD(f->parts, one);
     for (size_t i = 0; i < more.n; i++) ADD(f->parts, AT(more, i));
 }
-NAMES(ADDED, "shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones", "bend", "sink")
+NAMES(ADDED, "shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones", "bend", "sink", "sharp")
 NAMES(KIT, "shape", "mats", "at", "rot", "bone", "uvscale", "wear_all", "both", "sink", "swing", "bones")
 CALL(do_add) {
     UNUSED_;
@@ -371,7 +371,7 @@ CALL(do_add) {
     if (!BAD && !mounted && (o.bend || o.sink != 0.)) star_fail(s, "add() `%s` is for what is mounted on the surface: at= a place with degrees round its bone, \"spine_04:.5@0\"", o.bend ? "bend" : "sink");
     Text uv = text(&b, "uv", recipe_uv(shape) == UV_KEPT ? "wrap" : "box");
     if (recipe_is(uv, "box")) o.part.uv = UV_BOX; else if (recipe_is(uv, "wrap") || recipe_is(uv, "kept")) o.part.uv = UV_KEPT; else star_fail(s, "uv should be \"box\" or \"wrap\", not %q", uv);
-    o.part.mat = text(&b, "mat", ""); o.part.inside = maybe_text(&b, "inside"); o.part.xf = xf_at(UNTURNED, three(&b, "rot", UNTURNED)); o.part.uvscale = real(&b, "uvscale", 1.); o.part.wear_all = real(&b, "wear_all", 0.);
+    o.part.mat = text(&b, "mat", ""); o.part.inside = maybe_text(&b, "inside"); o.part.xf = xf_at(UNTURNED, three(&b, "rot", UNTURNED)); o.part.uvscale = real(&b, "uvscale", 1.); o.part.wear_all = real(&b, "wear_all", 0.); o.part.sharp = call_own_sharp(&b);
     bool both = flag(&b, "both", false);
     o.hide = flag(&b, "hide", call_garb_worn(shape) && !call_garb_cord(shape) && !call_garb_sewn(shape));
     // Round both legs on the legs' own bones, a skirt tears in the first step.

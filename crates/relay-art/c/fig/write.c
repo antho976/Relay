@@ -389,6 +389,8 @@ static Doc *painted(Buf *b, const FigMap *x, size_t at, bool sheer, Doc *images)
         SET(mat, "emissiveFactor", one);
     }
     if (!sheer && x->file[FIG_COLOR].n > 25 && x->file[FIG_COLOR].p[25] == 6) { SET(mat, "alphaMode", stuff_doc_text(m, "MASK")); SET(mat, "doubleSided", stuff_doc_true(m, true)); }
+    Doc *clear = POINTS(FIG_CLEAR, "T");
+    if (clear->kind == JSON_OBJECT) SET(stuff_doc_in(m, stuff_doc_in(m, mat, "extensions"), "KHR_materials_transmission"), "transmissionTexture", clear);
     // No part of a glTF material: other tools pass over it.
     Doc *grain = POINTS(FIG_GRAIN, "Grain");
     if (x->grained && grain->kind == JSON_OBJECT) {

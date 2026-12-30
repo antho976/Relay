@@ -73,7 +73,7 @@ void material_tint_over(Material *a, V3 c, float depth) {
     a->dye = c;
 }
 /// Clear and flat: what is seen through it is where it is, so a light may be aimed for and found through it alike.
-bool material_pane(const Material *a) { return a->thin && a->glass >= 1.f && a->rough * a->rough < MIRROR && a->coat <= 0.f && !a->orm_map.of && !a->normal_map.of; }
+bool material_pane(const Material *a) { return a->thin && a->glass >= 1.f && a->rough * a->rough < MIRROR && a->coat <= 0.f && !a->orm_map.of && !a->normal_map.of && !a->clear_map.of; }
 /// Its light on average, for how often it is aimed for.
 V3 material_mean_emit(const Material *a, const Linear *l) { return a->emit_map.of ? each_mul(a->emit, material_mean(l, a->emit_map.of)) : a->emit; }
 
@@ -93,6 +93,13 @@ float material_there(const Material *a, const Linear *l, V2 uv, float vertex) {
     if (a->color_map.of) laid_at(&a->color_map, uv, l, c);
     float t = vertex * a->alpha * c[3];
     return a->holes == HOLES_BLEND ? t : t < a->cut ? 0.f : 1.f;
+}
+
+float material_clear(const Material *a, V2 uv) {
+    if (!(a->glass > 0.f) || !a->clear_map.of) return a->glass;
+    float c[4];
+    laid_at(&a->clear_map, uv, NULL, c);
+    return a->glass * c[0];
 }
 
 static inline float held(float x) { return withinf(x, 0.f, 1.f); }
@@ -128,7 +135,7 @@ void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float i
     *out = (Read){
         .surface = {
             .color = v3(held(color.c[0]), held(color.c[1]), held(color.c[2])), .metal = held(metal), .alpha = mostf(held(rough * rough), least), .shine = leastf(f0 * a->shine, 1.f),
-            .coat = a->coat, .coat_alpha = mostf(a->coat_rough * a->coat_rough, least), .glass = a->glass, .ior = ior, .thin = a->thin, .over = a->over, .sheen = a->sheen,
+            .coat = a->coat, .coat_alpha = mostf(a->coat_rough * a->coat_rough, least), .glass = material_clear(a, uv), .ior = ior, .thin = a->thin, .over = a->over, .sheen = a->sheen,
         },
         .emit = emit, .bumped = fine || a->normal_map.of, .bump = bump,
         // All of it or none: light that goes next to no way under finds no way out, and a dark line would lie where two tiles meet.
@@ -136,4 +143,4 @@ void material_read(const Material *a, const Linear *l, V2 uv, V3 vertex, float i
     };
 }
 
-bool material_needs_uv(const Material *a) { return a->water || (a->cover && a->cover->follows) || a->color_map.of || a->orm_map.of || a->normal_map.of || a->emit_map.of; }
+bool material_needs_uv(const Material *a) { return a->water || (a->cover && a->cover->follows) || a->color_map.of || a->orm_map.of || a->normal_map.of || a->emit_map.of || a->clear_map.of; }

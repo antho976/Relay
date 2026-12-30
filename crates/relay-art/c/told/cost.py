@@ -20,7 +20,7 @@ JOBS = {
     "a place": "core start places generators covers sky water render",
     "a move for a body": "core clips acting moves",
 }
-LIMIT = 84500                                                       # tokens, all jobs together
+LIMIT = 84900                                                       # tokens, all jobs together; 400 more on 29 Dec: a drink in glass, clear=, sharp= and sums of parts
 def text(name, rev):
     if not rev: return open(os.path.join(HERE, name), encoding="utf-8").read()
     r = subprocess.run(["git", "show", f"{rev}:./{name}"], cwd=HERE, capture_output=True, text=True)

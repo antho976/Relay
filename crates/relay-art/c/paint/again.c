@@ -12,6 +12,7 @@ const Field *again_field(const Coat *c, int i) {
         case 5: return c->glow.is == PAINT_RAMP ? &c->glow.field : NULL;
         case 6: return c->alpha;
         case 7: case 8: case 9: return c->lean ? &c->lean[i - 7] : NULL;
+        case 10: return c->clear;
         default: return NULL;
     }
 }
@@ -89,6 +90,7 @@ void paint_words(Mem *m, Bytes *to, const Coat *c) {
     put_some(&w, c->rough); put_some(&w, c->metal); put_some(&w, c->height); put_some(&w, c->mask); put_some(&w, c->alpha);
     put_lean(&w, c->lean);
     put_d(&w, c->level); put_d(&w, c->fill); put_u(&w, c->multiply); put_u(&w, c->grain); put_d(&w, c->grain_scale); put_s(&w, c->like);
+    if (c->clear) { put_s(&w, "clear"); put_field(&w, c->clear); }          // said last, so that all without it stay what they were called
 }
 /// What has to be found on the model or was worked out beside it, not only reckoned from numbers.
 static void put_leaves(const Pen *w, const Field *f) {
@@ -115,7 +117,7 @@ static Bytes how_of(Mem *m, const CoatRefs *coats) {
         const Coat *c = coats->p[i];
         bool grain = c->grain || c->grain_scale != 0., shapes = c->height || c->fill > 0. || c->level > 0. || c->alpha || grain || c->lean;
         put_some(&w, c->height); put_d(&w, c->level); put_d(&w, c->fill); put_some(&w, c->alpha); put_u(&w, c->grain); put_d(&w, c->grain_scale);
-        put_u(&w, c->glow.is != PAINT_NONE); put_u(&w, c->mask != NULL);
+        put_u(&w, (uint64_t)(c->glow.is != PAINT_NONE) | (uint64_t)(c->clear != NULL) << 1); put_u(&w, c->mask != NULL);
         put_some(&w, shapes ? c->mask : NULL);
         EACH_FIELD(c, f) put_leaves(&w, f);
         put_u(&w, 0);

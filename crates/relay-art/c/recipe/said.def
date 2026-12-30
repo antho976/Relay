@@ -1029,6 +1029,8 @@ STRUCT(RPart, "Part",
     F(double, wear_all, 0)
     // Shift the projected UVs by a random amount, so like parts do not repeat the texture.
     F(bool, offset, 0)
+    // Its own edges sharper than this many degrees stay sharp, whatever the asset's done() says.
+    F(RRealOpt, sharp, ANY)
     // Which call made it: the recipe line `art_where` answers with.
     F(RSpan, span, 0))
 
@@ -1396,7 +1398,8 @@ WORDS(ROwnIs, "Painted", LOWER,
     U(OWN_IS_ROUGH, "Rough")
     U(OWN_IS_METAL, "Metal")
     U(OWN_IS_HEIGHT, "Height")
-    U(OWN_IS_MASK, "Mask"))
+    U(OWN_IS_MASK, "Mask")
+    U(OWN_IS_CLEAR, "Clear"))
 STRUCT(ROwnPaint, "OwnPaint",
     // Where each place of the model lay in the pictures, `tri` and `uv` in it.
     F(Text, on, 0)
@@ -2644,7 +2647,9 @@ STRUCT(RLayer, "Layer",
     // angle): each stroke of a hand over velvet turns another shade from every side. No height says that: a slope ends somewhere.
     F(RField3May, lean, ANY)
     // What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
-    F(RTextOpt, like, ANY))
+    F(RTextOpt, like, ANY)
+    // How clear a glass is there, 0 to 1 of what its material says: dust, breath, a wiped place.
+    F(RFieldMay, clear, ANY))
 
 // src/tex/cover.rs
 // One stuff of a cover, and where it lies. The first lies everywhere and has no rule.

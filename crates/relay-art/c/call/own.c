@@ -14,8 +14,8 @@ static bool reads(Star *s, Text path, const char *what, bool npz) {
 static RField *painted_as(Star *s, const ROwnPaint *of, ROwnIs is) { return NEW(RField, (RField){.is = FIELD_OWN, .own = {*of, is}}); }
 Val call_own(CALL_ARGS) {
     UNUSED_;
-    static const char *const FILES[] = {"color", "rough", "metal", "height", "mask"};
-    OPTIONS(b, "own", 1, "path", "color", "rough", "metal", "height", "mask", "deep", "what");
+    static const char *const FILES[] = {"color", "rough", "metal", "height", "mask", "clear"};
+    OPTIONS(b, "own", 1, "path", "color", "rough", "metal", "height", "mask", "deep", "what", "clear");
     ROwnPaint o = {.on = text(&b, "path", "")};
     bool file = false;
     if (!reads(s, o.on, "own() `path`", true)) return WRONG_;
@@ -23,7 +23,7 @@ Val call_own(CALL_ARGS) {
         const Text one = has(&b, FILES[i]) ? text(&b, FILES[i], "") : T("");
         if (one.n && !reads(s, one, call_what(&b, FILES[i]), false)) return WRONG_;
         file |= one.n > 0;
-        ADD(o.files, one);
+        if (i < OWN_IS_CLEAR || one.n) ADD(o.files, one);
     }
     if (!file) o.files.n = 0;
     o.deep = real(&b, "deep", .001);
@@ -31,11 +31,11 @@ Val call_own(CALL_ARGS) {
     if (has(&b, "what")) {
         const Text what = text(&b, "what", "");
         for (size_t i = 1; i < COUNT(FILES); i++) if (recipe_is(what, FILES[i])) return BAD ? WRONG_ : call_new_field(s, *painted_as(s, &o, (ROwnIs)i));
-        STOP("own() `what` is one of its pictures as a number for another layer's mask: \"mask\", \"rough\", \"metal\" or \"height\", not %q", what);
+        STOP("own() `what` is one of its pictures as a number for another layer's mask: \"mask\", \"rough\", \"metal\", \"height\" or \"clear\", not %q", what);
     }
     if (BAD) return WRONG_;
     // Of what it has no picture the layer has nothing: that is known when the files are read.
     RLayers l = {0};
-    ADD(l, (RLayer){.color = NEW(RPaint, (RPaint){.is = PAINT_OWN, .own = o}), .rough = painted_as(s, &o, OWN_IS_ROUGH), .metal = painted_as(s, &o, OWN_IS_METAL), .height = painted_as(s, &o, OWN_IS_HEIGHT), .mask = painted_as(s, &o, OWN_IS_MASK)});
+    ADD(l, (RLayer){.color = NEW(RPaint, (RPaint){.is = PAINT_OWN, .own = o}), .rough = painted_as(s, &o, OWN_IS_ROUGH), .metal = painted_as(s, &o, OWN_IS_METAL), .height = painted_as(s, &o, OWN_IS_HEIGHT), .mask = painted_as(s, &o, OWN_IS_MASK), .clear = painted_as(s, &o, OWN_IS_CLEAR)});
     return call_new_layers(s, l);
 }

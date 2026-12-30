@@ -8,6 +8,7 @@
 //   test race <n>    n threads that each make clay at once
 //   test time        one with thirty thousand strokes, the processor time each part of it takes
 // run: made 24
+// run: steep 1 55
 // run: known
 // run: shaped 1
 // run: looks 1
@@ -258,6 +259,25 @@ static float stands(const Mesh *m, float x, float y) {
     for (size_t i = 0; i < m->at.n; i++) { const V3 p = m->at.p[i]; const float d = hypotf(p.c[0] - x, p.c[1] - y); if (p.c[2] > 0.f && d < near) { near = d; out = len(p) - 0.05f; } }
     return out;
 }
+/// Fine lines that stand steep on a ball, by a grid that falls otherwise each time: a corner a line lifts out of a block in one place alone had no cell, and
+/// the skin a hole of six edges there.
+static void steep(uint32_t from_, uint32_t many) {
+    for (uint32_t i = from_; i < from_ + many; i++) {
+        Mem mem;
+        mem_open(&mem);
+        Luck g = {.s = i * 7919u + 5u, .mem = &mem};
+        Clay c = {.fine = from(&g, .0006f, .0011f)};
+        PUSH(&mem, c.steps, round_(&mem, v3(0.f, 0.f, 0.f), v3(.05f, .05f, .05f)));
+        for (int k = 0; k < 6; k++) {
+            float at[5][2];
+            for (int j = 0; j < 5; j++) { at[j][0] = -.03f + (float)j * .015f; at[j][1] = from(&g, -.03f, .03f); }
+            PUSH(&mem, c.steps, drawn_(&mem, CLAY_LINE, from(&g, .0009f, .002f), from(&g, .0012f, .0024f), (const float (*)[2])at, 5));
+        }
+        const Mesh m = sure(&mem, &c);
+        if (!m.at.n) stop("nothing", i);
+        mem_close(&mem);
+    }
+}
 static const char *refused_(Mem *mem, const Clay *c) { Makers by = {.threads = 2, .sculpt = &NEEDS}; Mesh m; Why why = clay_made(mem, c, &by, &m); return why ? why : "made"; }
 static void shaped(void) {
     Mem mem;
@@ -498,6 +518,7 @@ int main(int n, char **a) {
     if (!strcmp(what, "known")) { known(); puts("as known"); return 0; }
     if (!strcmp(what, "shaped")) { shaped(); laid_(); puts("as shaped"); return 0; }
     if (!strcmp(what, "looks")) { looks(); puts("as looked at"); return 0; }
+    if (!strcmp(what, "steep")) { steep(n > 3 ? (uint32_t)atoi(a[3]) : 0, many); puts("no hole"); return 0; }
     if (!strcmp(what, "time")) { timed(); return 0; }
     if (!strcmp(what, "race")) {
         pthread_t t[16]; uint32_t of[16];

@@ -20,7 +20,7 @@ LIST(Mat, Mats);
 typedef struct { V3 at; uint32_t kind; V3 glow; uint32_t flags; V3 a; float r; V3 b; float inner; V3 n; float outer, area; uint32_t gobo; float wide; uint32_t fire; } Lamp;
 LIST(Lamp, LampList);
 _Static_assert(sizeof(Inst) == 80 && sizeof(Geo) == 48 && sizeof(Mat) == 192 && sizeof(Lamp) == 96, "as base.wgsl has them");
-_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 528 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
+_Static_assert(sizeof(Thing) == 160 && sizeof(Material) == 568 && sizeof(Light) == 136 && sizeof(Eye) == 116 && sizeof(Shot) == 64 && sizeof(Haze) == 80 && sizeof(HazeLayer) == 56 && sizeof(Puff) == 72,
     "there is more to a scene than the card's programs know: teach them, or have `gpu_load` refuse what has it, and only then change this");     // a material's Live is settled for the moment before it comes here (ask/draw.c)
 
 /// Something that glows: which material, its light, its faces with the thing they are of, and each place a corner of one that goes about
@@ -184,6 +184,7 @@ static Mat mat_put(Loading *w, const Material *o) {
         .dirt = or_none(o->dirt), .coat_rough = o->coat_rough, .glass = o->glass, .ior = o->ior, .shine = o->shine, .over = o->over, .cut = o->holes == HOLES_CUT ? o->cut : 0.f, .group = GPU_NONE,
         .other = or_none(o->other), .table = GPU_NONE, .grain = GPU_NONE, .cover = GPU_NONE, .water = GPU_NONE, .strips = o->hair ? o->strips.kind : GPU_NONE, .soft_on = o->soft_on};
     a.pics[0] = pic(w, &o->color_map); a.pics[1] = pic(w, &o->orm_map); a.pics[2] = pic(w, &o->normal_map); a.pics[3] = pic(w, &o->emit_map);
+    if (o->clear_map.of && o->glass > 0.f) gpu_no(w->c, "%s is glass whose clearness is painted", o->name);
     if (o->normal_map.of) a.bumpy = o->bump;
     if (o->table) { a.table = gpu_list(w->c, o->table->t, sizeof o->table->t, NULL); a.table_ior = o->table->ior; }
     if (o->grain.of) { a.grain = fine(w, &o->grain); a.grain_by = o->grain.by; }

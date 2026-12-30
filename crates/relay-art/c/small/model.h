@@ -15,6 +15,7 @@ typedef struct {
     float color[4], metal, rough, bump, shade, glow[3], cut;             // colour and glow of light
     bool clear, holes, both;                                             // clear: one sees through it; holes: cut out at `cut`
     SlimLaid map[SLIM_MAPS];
+    SlimLaid see; float glass, there;                                     // how much of it is glass where (red), and how much it lets by there; `there`: how much of it is there at all
     SlimLaid grain; float grain_metres, grain_strong;                    // the picture that says which fine tile lies where (stuff/grain.h)
 } SlimMat;
 LIST(SlimMat, SlimMats);

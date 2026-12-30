@@ -1,5 +1,6 @@
 // The clay's skin: the distance is worked out in blocks of 8 x 8 x 8 places near it alone, and a point laid in each cell it goes through.
 #include "clay/in.h"
+#include <stdlib.h>
 
 enum { SIDE = 8, MANY = SIDE * SIDE * SIDE, WIDE_ = SIDE + 3 };     // a block's side; its places; the same with one place before it and two behind
 enum { OUTSIDE = -1, INSIDE = -2 };                                  // blocks the skin does not come near
@@ -113,7 +114,7 @@ static void rows(void *of, size_t from, size_t to) {
     }
     mem_close(&own);
 }
-/// Blocks next to a face the skin goes out through, that were taken for empty.
+/// Blocks beside one the skin goes out of, that were taken for empty.
 static bool grown(Laid *w) {
     Mem own;
     mem_open(&own);
@@ -121,15 +122,21 @@ static bool grown(Laid *w) {
     size_t was = w->all.n;
     for (size_t b = 0; b < w->all.n; b++) {
         const Slab s = w->all.p[b];
-        for (int way = 0; way < 6; way++) {
-            int at[3] = {s.at[0], s.at[1], s.at[2]}, c = way / 2;
-            at[c] += way % 2 ? 1 : -1;
-            int32_t to = held(w, at[0], at[1], at[2]);
-            if (to >= 0 || at[c] < 0 || at[c] >= w->n[c]) continue;
-            static const size_t STEP[3] = {1, SIDE, SIDE * SIDE};
-            size_t edge = (way % 2 ? SIDE - 1 : 0) * STEP[c], u = STEP[(c + 1) % 3], v = STEP[(c + 2) % 3];
+        // Its six faces first, then its twelve edges and eight corners: a cell there has places of blocks that only touch along those. A corner a fine
+        // stroke lifts out of the skin, in one of them alone, is else in no cell, and leaves a hole.
+        for (int meets = 1; meets <= 3; meets++) for (int way = 0; way < 27; way++) {
+            const int by[3] = {way % 3 - 1, way / 3 % 3 - 1, way / 9 - 1};
+            if (abs(by[0]) + abs(by[1]) + abs(by[2]) != meets) continue;
+            const int at[3] = {s.at[0] + by[0], s.at[1] + by[1], s.at[2] + by[2]};
+            const int32_t to = held(w, at[0], at[1], at[2]);
+            if (to >= 0 || at[0] < 0 || at[1] < 0 || at[2] < 0 || at[0] >= w->n[0] || at[1] >= w->n[1] || at[2] >= w->n[2]) continue;
+            int lo[3], hi[3];
+            for (int c = 0; c < 3; c++) { lo[c] = by[c] > 0 ? SIDE - 1 : 0; hi[c] = by[c] < 0 ? 0 : SIDE - 1; }
             bool open = false;
-            for (size_t x = 0; x < SIDE && !open; x++) for (size_t y = 0; y < SIDE && !open; y++) { float d = s.d[edge + x * u + y * v]; open = (d < 0.f) != (to == INSIDE) || fabsf(d) < w->h * 0.9f; }
+            for (int k = lo[2]; k <= hi[2] && !open; k++) for (int j = lo[1]; j <= hi[1] && !open; j++) for (int i = lo[0]; i <= hi[0] && !open; i++) {
+                const float d = s.d[(k * SIDE + j) * SIDE + i];
+                open = (d < 0.f) != (to == INSIDE) || (meets == 1 && fabsf(d) < w->h * 0.9f);
+            }
             if (!open) continue;
             Slab more;
             int32_t side;
@@ -373,7 +380,8 @@ Why clay_skin(Mem *mem, const ClayField *of, uint32_t first, Box3 all, float h, 
     share(lines, 4, f.threads, rows, &w);
     for (size_t r = 0; r < lines; r++) for (size_t i = 0; i < w.rows[r].n; i++) { const Slab *s = &w.rows[r].p[i]; w.slot[slot_at(&w, s->at[0], s->at[1], s->at[2])] = (int32_t)w.all.n; PUSH(&own, w.all, *s); }
     for (int t = 0; t < 64 && grown(&w); t++) {}
-    tidied(&w);
+    // A place taken out at a block's edge can open the skin into a block that was all inside, and so was not there: it is laid too, or there is a hole.
+    for (int t = 0; t < 64; t++) { tidied(&w); if (!grown(&w)) break; }
     share(w.all.n, 16, f.threads, pointing, &w);
     size_t points = 0, faces = 0;
     for (size_t b = 0; b < w.all.n; b++) { w.all.p[b].first = (uint32_t)points; points += w.all.p[b].p.n; }

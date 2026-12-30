@@ -3,11 +3,11 @@ What a material is beyond colour and pictures. Said once, anywhere in the file; 
 s = Asset("SM_Lamp")
 wall = [(0, 0), (.05, 0), (.05, .2), (.02, .26), (.02, .3)]
 s.add(solid.lathe(wall, seg=96).thicken(.003).cut(solid.cyl(.1, .1, at=(0, 0, .345))), "Glass")      # a bottle is hollow: a wall as real glass has it
-s.add(solid.cyl(.0465, .1, at=(0, 0, .054), seg=96), "Oil")                                 # the liquid, a body of its own just inside
+s.add(solid.cyl(.0472, .1, at=(0, 0, .0528), seg=96), "Oil")      # the drink ends .2 mm within the wall: no air between
 s.tube([(0, 0, .01), (0, 0, .302)], .003, "Wick"); s.lathe([(0, .3), (.01, .32), (0, .36)], "Flame", seg=32)
 s.done()
 material("Glass", glass=1, ior=1.5, color="#dff5ee", depth=.6, rough=.02)
-material("Oil", like="water", color="#c98a2a", depth=.05)
+material("Oil", like="water", color="#c98a2a", depth=.09)
 material("Flame", like="lamp", power=14)
 render("lamp", of="SM_Lamp", light="product", size=(600, 600))
 ```
@@ -18,11 +18,16 @@ like  a ready one; what is said besides goes over it
   plain, for a part with no picture: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone; any word of tex.like()
 color rough metal  for what texture() does not paint (else its pictures count)
 glow  "#ff9a30", power: 1 is white paper in full light, 6 to 20 shines in a dark hall
-glass  1, with ior (glass 1.5, water 1.33, gem 1.8) and depth (metres till it has its colour; 0: a pane, thin)
+glass  1, with ior (glass 1.5, water 1.33, gem 1.8) and depth (metres till it has its colour; 0: a pane, thin).
+  A drink: glass=1, unpainted, a clear colour, depth= its width (.03 a vial, .12 a jar): at half that it is near black. Its top below the shoulder
 sheer  0..1 seen through straight on, less from the side: cloth, never glass  cut .5: gone where alpha is less; holes: tex.layer(alpha=field), 1 there and 0 gone
 soft  metres light wanders under it: skin .004, wax .014  sheen 0..1 bright at its edge, sheen_color  coat 0..1, coat_rough 0..1  two_sided  by itself on sheer and cut
 Painted too: keep it in texture(mats=); it gets a set of its own by itself. Painted skin has light in it by itself.
-More: art_spec("materials more"): lights that blink, leaves against the sun, what Unreal and Godot make of each
+More: art_spec("materials more"): drinks, visors, dust on glass, lights that blink, leaves against the sun, what Unreal and Godot make of each
+Glass: color is what is left of white light after depth metres, its square after twice as many. A drink light at its edges and deep in its middle: glass=1, never
+  painted: paint tints it again, and glass=.95 has a grey film, .6 is paint. Milk is so meant. As many rows and seg= as the wall, or air shows between as dark flecks
+  Over what is close behind it (goggles, a visor) light goes through twice, a shut lens has two walls: depth=0, a pale colour, "#e6e0c8", rough=.02, or the eyes are lost
+  Dust or grime on it: tex.layer(clear=0, mask=..): 1 glass, 0 none of it
 material("Tube", glow="#ffd9a0", power=12, live="flicker", every=3)  blink strobe pulse flicker; or steps (second, how bright 0 to 10): live=[(0, 1), (2, 0)], every=4.
   every: seconds a round; late=.5: how far into it at the start. A sheet with frames= or times= shows it.
   Godot has it too; Unreal imports it steady: drive the parameter "Emissive" there

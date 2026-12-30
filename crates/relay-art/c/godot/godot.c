@@ -14,6 +14,7 @@
 #define IMPORT_FAR "relay_art_import_far.gd"
 #define SHOAL "relay_art_shoal.gdshader"
 #define TOON "relay_art_toon.gdshader"
+#define GLASS "relay_art_glass.gdshader"
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #else
@@ -39,9 +40,11 @@ static const uint8_t SCRIPT[] = {
 #embed "../../src/godot/relay_art_shoal.gdshader"
 }, DRAWN[] = {
 #embed "../../src/godot/relay_art_toon.gdshader"
+}, DUSTY[] = {
+#embed "../../src/godot/relay_art_glass.gdshader"
 };
 /// What each of them is, for every export the same.
-static const struct { const char *name; const uint8_t *p; size_t n; } OURS[5] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}, {SHOAL, FISHES, sizeof FISHES}, {TOON, DRAWN, sizeof DRAWN}};
+static const struct { const char *name; const uint8_t *p; size_t n; } OURS[6] = {{IMPORT, SCRIPT, sizeof SCRIPT}, {"relay_art_events.gd", EVENTS, sizeof EVENTS}, {CLOTH, SHADER, sizeof SHADER}, {SHOAL, FISHES, sizeof FISHES}, {TOON, DRAWN, sizeof DRAWN}, {GLASS, DUSTY, sizeof DUSTY}};
 /// The same, for what stands far away alone (c/far).
 static const struct { const char *name; const uint8_t *p; size_t n; } THEIRS[4] = {{FAR, SHADER_FAR, sizeof SHADER_FAR}, {TURN, SHADER_TURN, sizeof SHADER_TURN}, {NEAR_FAR, BOTH, sizeof BOTH}, {IMPORT_FAR, SCRIPT_FAR, sizeof SCRIPT_FAR}};
 /// How much of the light a sheer cloth stops goes on through it: src/tex/stuff.rs.
@@ -56,13 +59,13 @@ static const char *num(Mem *m, double x) { return jot_r64(m, r(x)); }
 // ---- materials
 
 /// The pictures a material wears, by the names of their files, and how many metres one goes over (0: not said). `over`: of a sheet of marks, below 0, the later drawn over the earlier.
-typedef struct { struct { PicIs is; const char *name; } file[4]; size_t n; double metres; int over; } Worn;
+typedef struct { struct { PicIs is; const char *name; } file[5]; size_t n; double metres; int over; } Worn;
 static Worn worn_of(Mem *m, const char *stem, const Maps *of, double metres) {
     Worn w = {.metres = metres};
     for (size_t i = 0; i < of->files.n; i++) {
         PicIs is = of->files.p[i].is;
-        const char *end = is == PIC_COLOR ? "BC" : is == PIC_NORMAL ? "N" : is == PIC_ORM ? "ORM" : is == PIC_GLOW ? "E" : NULL;
-        if (!end || w.n == 4) continue;
+        const char *end = is == PIC_COLOR ? "BC" : is == PIC_NORMAL ? "N" : is == PIC_ORM ? "ORM" : is == PIC_GLOW ? "E" : is == PIC_CLEAR ? "T" : NULL;
+        if (!end || w.n == sizeof w.file / sizeof *w.file) continue;
         w.file[w.n].is = is;
         w.file[w.n++].name = jot_fmt(m, "%s_%s.%s", stem, end, of->out == OUT_DDS ? "dds" : "png");
     }
@@ -156,6 +159,25 @@ static const char *napped(Mem *m, const Tree *of, Text name, const Worn *worn, D
     Shaded x = shaded(m, CLOTH, of, name, worn, base); Res o = x.o;
     SET(&o, "shader_parameter/sheen", "%s", color(m, sheen, 1.));
     SET(&o, "shader_parameter/sheen_roughness", "%s", num(m, real(jot_get(ext(of, "KHR_materials_sheen"), "sheenRoughnessFactor"), 0.4)));
+    if (glows) {
+        if (!picture(worn, PIC_GLOW)) SET(&o, "shader_parameter/emission", "%s", color(m, glow, 1.));
+        SET(&o, "shader_parameter/emission_energy", "%s", num(m, power));
+    }
+    if (scale) SET(&o, "shader_parameter/uv1_scale", "Vector3(%s, %s, %s)", scale, scale, scale);
+    return jot_fmt(m, "%s\n[resource]\n%s\n", x.top, o.lines);
+}
+
+/// Glass of which it is painted how clear it is. `through`, and how much it hides: what a glass of Godot's own has.
+static const char *dusty(Mem *m, const Tree *of, Text name, const Worn *worn, D3 base, double glass, D3 through, double hides, bool glows, D3 glow, double power, const char *scale) {
+    const double ior = real(jot_get(ext(of, "KHR_materials_ior"), "ior"), 1.5);
+    Shaded x = shaded(m, GLASS, of, name, worn, picture(worn, PIC_COLOR) ? d3(1., 1., 1.) : base); Res o = x.o;
+    x.n++;
+    x.top = jot_fmt(m, "%s[ext_resource type=\"Texture2D\" path=\"%s\" id=\"%zu\"]\n", x.top, picture(worn, PIC_CLEAR), x.n);
+    SET(&o, "shader_parameter/clear_texture", "ExtResource(\"%zu\")", x.n);
+    SET(&o, "shader_parameter/glass", "%s", num(m, glass));
+    SET(&o, "shader_parameter/through", "%s", color(m, through, hides));
+    SET(&o, "shader_parameter/refraction", "%s", num(m, (ior - 1.) * .1));
+    SET(&o, "shader_parameter/specular", "%s", num(m, least(fabs((ior - 1.) / (ior + 1.)) / .4, 1.)));
     if (glows) {
         if (!picture(worn, PIC_GLOW)) SET(&o, "shader_parameter/emission", "%s", color(m, glow, 1.));
         SET(&o, "shader_parameter/emission_energy", "%s", num(m, power));
@@ -305,6 +327,7 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn) {
         // Rubber or milky plastic lets a part of the light through and throws the rest back in its own colour.
         if (glass < 1. && picture(worn, PIC_COLOR)) a = 1. - (1. - a) * held(glass, 0., 1.);
         for (int i = 0; i < 3; i++) through.c[i] = held((through.c[i] - (1. - a)) / a, 0., 1.);
+        if (picture(worn, PIC_CLEAR)) return dusty(m, of, name, worn, base, held(glass, 0., 1.), through, a, glows, glow, power, scale);
         SET(&o, "transparency", "1");
         SET(&o, "albedo_color", "%s", color(m, through, a));
         SET(&o, "refraction_enabled", "true");

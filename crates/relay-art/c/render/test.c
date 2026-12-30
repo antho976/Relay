@@ -845,6 +845,15 @@ static uint64_t looks(void) {
         lit = at.c[1]; on = by.c[1];
         held(&sum, kinds[i], lit / on, i ? .8f : 5.f, i ? 2.f : 1e6f);
     }
+    // Glass within the same glass has no border: light goes straight on, all of it, however rough it is. Within another it is bent.
+    for (int i = 0; i < 2; i++) {
+        const Surface g = {.color = v3(1.f, 1.f, 1.f), .alpha = .03f, .coat_alpha = 1.f, .glass = 1.f, .ior = i ? 1.2f : 1.f};
+        const V3 from = unit(v3(.6f, 0.f, .8f));
+        Bounce b = {0};
+        if (!surface_bounce(&g, &tables.shine, from, .5f, (V2){{.3f, .4f}}, .99f, NULL, &b)) give_up("glass within glass is black");
+        held(&sum, "what goes on through glass within glass", dot(b.way, from), i ? -.9999f : -1.0001f, i ? 0.f : -.9999f);
+        held(&sum, "how much of it", b.keep.c[1], .5f, 1.5f);
+    }
     mem_close(m);
     return sum.h;
 }

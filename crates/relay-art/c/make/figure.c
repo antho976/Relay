@@ -31,7 +31,7 @@ static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why
     return !bad;
 }
 static bool part(void *of, Mem *m, const RPart *p, const char *asset, uint32_t index, uint32_t slot, uint32_t inner, Mesh *out, const char **why) {
-    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset};
+    Placing at = {.xf = p->xf, .grain = p->grain, .box_uv = p->uv == UV_BOX, .uvscale = p->uvscale, .wear_all = p->wear_all, .offset = p->offset, .sharp = p->sharp.is ? p->sharp.v : 0.};
     Mem own;
     mem_open(&own);
     const bool ok = shape(of, &own, &p->shape, out, why);
@@ -51,7 +51,7 @@ static void taken(Mem *m, const Maps *x, FigMaps *out, unsigned threads) {
     *made = *x;
     made->others = (MapsList){0};
     FigMap k = {.material = x->material, .size = x->size, .within = x->out == OUT_GLB || x->out == OUT_BOTH, .grained = x->grained, .metres = x->metres, .strength = x->strength, .made = made};
-    static const PicIs is[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN};
+    static const PicIs is[FIG_KINDS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_GRAIN, PIC_CLEAR};
     for (int i = 0; i < FIG_KINDS; i++) { const Bytes *b = sheet_pic(x, is[i]); if (b) k.file[i] = *b; }
     if (x->out != OUT_GLB) { const SheetFiles l = sheet_beside(m, x, false, grain_file, threads); for (size_t i = 0; i < l.n; i++) PUSH(m, k.beside, ((FigBeside){l.p[i].end, l.p[i].b})); }
     PUSH(m, *out, k);

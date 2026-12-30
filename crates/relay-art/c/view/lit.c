@@ -104,7 +104,7 @@ static inline float to_light(const Curves *c, float x) {
 
 // ---- the studio
 /// The pictures of a set, for all the materials that wear it; `holes`: how much of it is there, where its colour picture says so.
-typedef struct { const Maps *of; Mips color, normal, orm, glow; size_t holes_n; Bytes holes; size_t level; } Worn;
+typedef struct { const Maps *of; Mips color, normal, orm, glow, clear; size_t holes_n; Bytes holes; size_t level; } Worn;
 LIST(Worn, Worns);
 /// One of its materials. `stuff`: what it is beyond its pictures, where that is asked for; `odd`: a ray may go on through it.
 typedef struct { const Worn *worn; const ShotStuff *stuff; V3 base; bool odd; } Wearer;
@@ -206,7 +206,7 @@ static void make_some(void *of, size_t from, size_t to) {
         if (i % 5 == 0 && colors) o->color = mips_read(w->m, sheet_pic(o->of, PIC_COLOR), o->level, w->threads);
         if (i % 5 == 1) o->normal = mips_read(w->m, sheet_pic(o->of, PIC_NORMAL), o->level, w->threads);
         if (i % 5 == 2) o->orm = mips_read(w->m, sheet_pic(o->of, PIC_ORM), o->level, w->threads);
-        if (i % 5 == 3) o->glow = mips_read(w->m, sheet_pic(o->of, PIC_GLOW), o->level, w->threads);
+        if (i % 5 == 3) { o->glow = mips_read(w->m, sheet_pic(o->of, PIC_GLOW), o->level, w->threads); o->clear = mips_read(w->m, sheet_pic(o->of, PIC_CLEAR), o->level, w->threads); }
         if (i % 5 != 4) continue;
         const Bytes *file = sheet_holes(o->of) ? sheet_pic(o->of, PIC_COLOR) : NULL;
         Png p;
@@ -276,7 +276,7 @@ static inline float to_fifth(float x) { float s = x * x; return x * (s * s); }
 
 enum { PAST = 32, TOGETHER = 16 };
 /// Where a ray met it, up to what the light's shadow is asked of: `start`, from where; `nl`: how much it faces the light.
-typedef struct { const Wearer *is; V3 p, on, base, lit, eye, n, start; float rough, metal, ao, nv, nl; } Struck;
+typedef struct { const Wearer *is; V3 p, on, base, lit, eye, n, start; float rough, metal, ao, nv, nl, clear; } Struck;
 static inline const Wearer *wearer_of(const Stage *s, size_t t) { const size_t slot = s->mat ? s->mat[t] : 0; return slot < s->mats.n ? &s->mats.p[slot] : &s->none; }
 /// `px`: how many metres a pixel is there; `through`: it may have holes. False: there is one.
 static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, bool through, Struck *o) {
@@ -295,7 +295,7 @@ static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, boo
     const ShotStuff *stuff = is->stuff;
     V3 base = is->base, lit = {{0.f, 0.f, 0.f}};
     o->on = add(p, mul(way, s->lift));
-    float rough = 0.75f, metal = 0.f, ao = 1.f;
+    float rough = 0.75f, metal = 0.f, ao = 1.f, clear = 1.f;
     if (worn && worn->holes_n && through) {
         size_t w = worn->holes_n, y = place((double)(part_of(1.f - uv.c[1]) * (float)w)), x = place((double)(part_of(uv.c[0]) * (float)w));
         if (y > w - 1) y = w - 1;
@@ -328,6 +328,7 @@ static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, boo
             V3 x = mips_at(&worn->glow, uv, level, &at);
             for (int k = 0; k < 3; k++) lit.c[k] = to_light(s->curves, x.c[k]) * 2.f;
         }
+        if (worn->clear.n) clear = mips_at(&worn->clear, uv, level, &at).c[0];
         if (worn->normal.n && s->tangent && s->side) {
             V3 x = mips_at(&worn->normal, uv, level, &at), tan = blend(s->tangent, t, q), bit = mul(cross(n, tan), s->side[t * 3]);
             for (int k = 0; k < 3; k++) x.c[k] = x.c[k] * 2.f - 1.f;
@@ -357,7 +358,7 @@ static bool spot_at(const Stage *s, const Hit *h, V3 from, V3 way, float px, boo
         V3 w = mul(s->normal[t * 3 + k], side);
         start = add(start, mul(w, -leastf(dot(sub(p, pt[k]), w), 0.f) * q[k]));
     }
-    o->is = is; o->p = p; o->base = base; o->lit = lit; o->eye = eye; o->n = n; o->rough = rough; o->metal = metal; o->ao = ao;
+    o->is = is; o->p = p; o->base = base; o->lit = lit; o->eye = eye; o->n = n; o->rough = rough; o->metal = metal; o->ao = ao; o->clear = clear;
     o->nv = mostf(dot(n, eye), 0.04f);
     o->nl = dot(n, s->sun);
     o->start = add(start, mul(g, side * s->lift));
@@ -410,7 +411,7 @@ static bool light_past(const Stage *s, Hit h, V3 from, V3 way, float px, V3 soft
     const ShotStuff *stuff = o.is->stuff;
     float clear = 0.f, rim = 1.f - o.nv;
     const bool glass = stuff && stuff->sheer <= 0.;
-    if (stuff) clear = stuff->sheer > 0. ? powf((float)stuff->sheer, 1.f / mostf(o.nv, 0.1f)) : (float)stuff->glass * (1.f - rim * (rim * rim));
+    if (stuff) clear = stuff->sheer > 0. ? powf((float)stuff->sheer, 1.f / mostf(o.nv, 0.1f)) : (float)stuff->glass * (1.f - rim * (rim * rim)) * o.clear;
     *out = own;
     if (clear <= 0.f || past >= PAST) return true;
     // The grey the picture is drawn on, where nothing is behind.

@@ -195,8 +195,8 @@ static bool under_in(const RField *f) {
     }
 }
 static bool has_under(const RLayer *l) {
-    const RField *all[] = {l->rough, l->metal, l->height, l->mask, l->alpha};
-    for (int i = 0; i < 5; i++) if (all[i] && under_in(all[i])) return true;
+    const RField *all[] = {l->rough, l->metal, l->height, l->mask, l->alpha, l->clear};
+    for (int i = 0; i < 6; i++) if (all[i] && under_in(all[i])) return true;
     if (l->color && l->color->is == PAINT_RAMP && under_in(&l->color->ramp.a)) return true;
     if (l->glow && l->glow->is == PAINT_RAMP && under_in(&l->glow->ramp.a)) return true;
     for (int i = 0; l->lean && i < 3; i++) if (under_in(&l->lean->c[i])) return true;

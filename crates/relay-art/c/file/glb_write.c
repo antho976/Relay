@@ -176,7 +176,7 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
     bool holes = painted && x->file[MAP_COLOR].n > 25 && x->file[MAP_COLOR].p[25] == 6;
     if (two) { json_key(o, "doubleSided"); json_word(o, "true"); }
     if (painted) {
-        static const char *const END[MAP_KINDS] = {"BC", "N", "ORM", "E", "Grain"};
+        static const char *const END[MAP_KINDS] = {"BC", "N", "ORM", "E", "Grain", "T"};
         bool is[MAP_KINDS];
         size_t at[MAP_KINDS] = {0};
         for (int k = 0; k < MAP_KINDS; k++) {
@@ -202,6 +202,14 @@ static void material(Buf *b, JsonOut *o, const char *name, const GlbMaps *x, Glb
         if (holes) {
             json_key(o, "alphaMode"); json_say(o, x->over ? "BLEND" : "MASK");
             if (!two && !x->over) { json_key(o, "doubleSided"); json_word(o, "true"); }
+        }
+        // How much of it is glass is said by its material, which is put over this (stuff_onto).
+        if (is[MAP_CLEAR]) {
+            json_key(o, "extensions"); json_open(o, '{');
+            json_key(o, "KHR_materials_transmission"); json_open(o, '{');
+            points_at(o, "transmissionTexture", true, at[MAP_CLEAR]);
+            json_close(o, '}');
+            json_close(o, '}');
         }
         // No part of a glTF material: other tools pass over it.
         if (is[MAP_GRAIN] && x->grained) {
