@@ -144,7 +144,7 @@ static void looped(const Taut *t, V3s *l, const Knot *k, float side, float big, 
     l2 = loft_even(m, loft_curve(m, l2, 6), few(spot(big * 2.3f / (r * 1.4f)), 18, 64));
     for (size_t i = 1; i < l2.n; i++) PUSH(m, *l, l2.p[i]);
     // Under the knot, and out on its own side below the bow.
-const float low = side < 0.f ? -3.1f : -2.2f;
+    const float low = side < 0.f ? -3.1f : -2.2f;
     PUSH(m, *l, in_knot(k, v3(side * 2.8f, -2.6f, low))); PUSH(m, *l, in_knot(k, v3(side * 0.6f, -1.6f, low - 0.2f))); PUSH(m, *l, in_knot(k, v3(-side * 1.2f, -2.8f, low - 0.1f))); PUSH(m, *l, in_knot(k, v3(-side * 2.2f, -5.4f, low + 0.2f))); PUSH(m, *l, in_knot(k, v3(-side * 3.0f, -8.4f, low + 0.2f)));
 }
 
@@ -174,7 +174,8 @@ static Why tied(Loft o[4], const RBelay *b, const Taut *t, const Laid *ring, flo
         }
         const V3s in = half[e]; const V3 to = unit(sub(LAST(in), in.p[in.n - 2]));
         if (bow) looped(t, &half[e], &k, side, b->bow > 0. ? (float)b->bow : r * 22.f, r);
-        const V3 out = add(mul(bow ? mul(y, -1.f) : to, 0.6f), mul(y, -0.5f));
+        // On a wall, in a cord that goes up it, they leave the knot sideways, and fall.
+        const V3 out = add(add(mul(bow ? mul(y, -1.f) : to, 0.6f), mul(y, -0.5f)), v3(0.f, 0.f, -2.6f * fabsf(Z(x_)) * (1.f - fabsf(Z(z)))));
         on_down(t, &half[e], out, tail, stiff, r);
         ended(o, b, t, &half[e], e ? &b->first : &b->last, r);
     }
