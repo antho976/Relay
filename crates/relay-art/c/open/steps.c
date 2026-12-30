@@ -255,13 +255,20 @@ static void closed(Doing *s) {
 }
 /// By joint, whether it or one it hangs on is meant, for a part named by its bones; the first of them.
 static size_t root_of(const Figure *f, Flags limb) { for (size_t j = 0; j < limb.n; j++) if (limb.p[j] && (f->joints.p[j].parent == NO_BONE || !AT(limb, f->joints.p[j].parent))) return j; return NO_BONE; }
+/// The body a part is put back to, while that part is made: what was taken is cut out of the very skin it goes back to, however that was painted (a
+/// body whose bevels are in its pictures has other points than the one a cloth falls on). By thread, for another may want the same part for itself.
+static _Thread_local struct { const Figure *is; const uint8_t *key; } IN_HAND;
 static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step) {
     Mem *m = s->m; Mesh solid; Flags in, limb; OpenSkin part; const char *why; char hex[2 * sizeof k->taken.of.key + 1];
     const RFigureRecipe *r = k->own ? s->r : k->taken.of.made;
     for (size_t i = 0; i < sizeof k->taken.of.key; i++) snprintf(hex + 2 * i, 3, "%02x", k->taken.of.key[i]);
     const OpenMarks marks = open_marks(hex, 0); Figure from = *was;
     const OpenWhat w = what_of(m, &k->taken.what, r, was);
-    if (!s->n->shape(s->n->of, m, k->put, &solid, &s->why)) return false;
+    const __typeof__(IN_HAND) before = IN_HAND;
+    if (k->own) { IN_HAND.is = was; IN_HAND.key = k->taken.of.key; }
+    const bool made = s->n->shape(s->n->of, m, k->put, &solid, &s->why);
+    IN_HAND = before;
+    if (!made) return false;
     #define NOT(x) do { if ((why = (x))) { s->why = rig_words(m, "put(): %s", why); return false; } } while (0)
     NOT(open_split(m, &from, &w, s->n->threads, &in));
     const Ids same = open_same(m, from.mesh.at); const OpenRings rings = open_rings(m, &from.mesh, same, in); LIST(V3s, Lines); Lines lines = {0};
@@ -421,7 +428,8 @@ bool open_steps(Mem *to, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
 const char *open_taken(Mem *m, FigCloths *c, const ROpenTaken *t, unsigned threads, Mesh *out) {
     const Figure *is; const RFigureRecipe *r = t->of.made; char hex[2 * sizeof t->of.key + 1]; Flags in;
     if (!r) return "the figure it is of is not in this recipe";
-    const char *why = fig_body_stood(c, r, &is);
+    const char *why = NULL;
+    if (IN_HAND.is && !memcmp(IN_HAND.key, t->of.key, sizeof t->of.key)) is = IN_HAND.is; else why = fig_body_stood(c, r, &is);
     if (why) return why;
     for (size_t i = 0; i < sizeof t->of.key; i++) snprintf(hex + 2 * i, 3, "%02x", t->of.key[i]);
     const OpenMarks marks = open_marks(hex, 0); Figure f = *is; const OpenWhat w = what_of(m, &t->what, r, is);

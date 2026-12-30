@@ -64,9 +64,9 @@ static Bit going_on(const Soup *s, const Tri *t, const Keyeds *edges) {
         const Corner *p = &x->c[ka], *q = &x->c[kb], *r = &x->c[3 - ka - kb]; const V3 A = place_of(s, a), B = place_of(s, b), C = place_of(s, c), R = place_of(s, r->v), e = sub(B, A); const float ee = dot(e, e);
         if (!(ee > 0.f)) continue;
         const float along = dot(sub(C, A), e) / ee, up = len(sub(sub(C, A), mul(e, along))), along_r = dot(sub(R, A), e) / ee, up_r = len(sub(sub(R, A), mul(e, along_r)));
-        // Across the edge: the third corner's way, turned about.
-        const float over = up_r > 1e-9f ? leastf(up / up_r, 8.f) : 0.f; Corner n = {.v = c, .color = p->color};
-        for (int j = 0; j < 2; j++) { const float u = q->uv.c[j] - p->uv.c[j]; n.uv.c[j] = p->uv.c[j] + u * along - (r->uv.c[j] - p->uv.c[j] - u * along_r) * over; }
+        // Across the edge: the third corner's way, turned about. Not far: beyond its own piece the picture has something else.
+        const float over = up_r > 1e-9f ? leastf(up / up_r, 1.5f) : 0.f, on = withinf(along, -0.5f, 1.5f); Corner n = {.v = c, .color = p->color};
+        for (int j = 0; j < 2; j++) { const float u = q->uv.c[j] - p->uv.c[j]; n.uv.c[j] = p->uv.c[j] + u * on - (r->uv.c[j] - p->uv.c[j] - u * along_r) * over; }
         o.c[k] = (Corner){a, p->uv, p->color}; o.c[(k + 1) % 3] = (Corner){b, q->uv, q->color}; o.c[(k + 2) % 3] = n;
         o.mat = x->mat; o.part = x->part;
         return o;
@@ -107,19 +107,20 @@ static void as_was(Mem *m, Mesh *now, const Mesh *was, const char *by) {
     now->layers = l;
 }
 /// Both sides in one, the rings that lie nearest joined, the crease made round, and all back in the figure.
-static OpenWhy together(Mem *m, Mem *own, Figure *f, Figure *rest, const Mesh *was, Soup sew[2], const IdsList rings[2], float reach, float gap, unsigned threads) {
+static OpenWhy together(Mem *m, Mem *own, Figure *f, Figure *rest, const Mesh *was, Soup sew[2], const IdsList rings[2], float reach, float gap, bool fill, unsigned threads) {
     Soup *s = &sew[0]; Tris bands = {0}; V3s line = {0}; Flags used = {0}; Keyeds edges = {0}, spare = {0}; const uint32_t first = (uint32_t)s->p.n;
     s->m = own;
     for (size_t v = 0; v < sew[1].p.n; v++) { PUSH(own, s->p, sew[1].p.p[v]); PUSH(own, s->touched, sew[1].touched.p[v]); }
     for (size_t t = 0; t < sew[1].t.n; t++) { Bit b = sew[1].t.p[t]; for (int k = 0; k < 3; k++) b.c[k].v += first; PUSH(own, s->t, b); }
     for (size_t t = 0; t < s->t.n; t++) for (int k = 0; k < 3; k++) { const uint32_t a = s->t.p[t].c[k].v, b = s->t.p[t].c[(k + 1) % 3].v; PUSH(own, edges, ((Keyed){(uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a), (uint32_t)t})); }
     sort_keyed(own, &edges, &spare, threads);
-    SIZED(own, used, rings[0].n);
-    FILL(used, 0);
+    Flags met = {0};
+    SIZED(own, used, rings[0].n); SIZED(own, met, rings[1].n);
+    FILL(used, 0); FILL(met, 0);
     for (size_t r = 0; r < rings[1].n; r++) {
         Ids b = {0}; V3s pb = {0}; float far = FLT_MAX; size_t best = SIZE_MAX; const Ids *is = &rings[1].p[r];
-        // The longest is the way round; what is far shorter beside it is a sliver of the same crossing.
-        if (r && is->n * 4 < rings[1].p[0].n) break;
+        // The longest is the way round; what is far shorter is a place where the one comes out through the other.
+        const bool small = r && is->n * 4 < rings[1].p[0].n;
         for (size_t i = is->n; i--;) { PUSH(own, b, is->p[i] + first); PUSH(own, pb, place_of(s, is->p[i] + first)); }
         for (size_t q = 0; q < rings[0].n; q++) {
             V3s pa = {0}; float apart = 0.f; V3 at;
@@ -129,11 +130,17 @@ static OpenWhy together(Mem *m, Mem *own, Figure *f, Figure *rest, const Mesh *w
             for (size_t i = 0; i < pa.n; i++) apart += open_ring_far(&pb, pa.p[i], &at) / (float)pa.n;
             if (apart < far) { far = apart; best = q; }
         }
-        if (best == SIZE_MAX || far > 8.f * reach) continue;
-        used.p[best] = 1;
+        if (best == SIZE_MAX || far > (small || !fill ? 3.f : 8.f) * reach) continue;
+        used.p[best] = met.p[r] = 1;
         band(own, s, rings[0].p[best], b, &bands);
         for (size_t i = 0; i < pb.n; i++) PUSH(own, line, pb.p[i]);
         for (size_t i = 0; i < rings[0].p[best].n; i++) PUSH(own, line, place_of(s, rings[0].p[best].p[i]));
+    }
+    // One without the other is a hole and is closed.
+    for (int side = 0; side < 2 && fill && bands.n; side++) for (size_t r = 0; r < rings[side].n; r++) {
+        const Ids *is = &rings[side].p[r]; const uint32_t to = side ? first : 0;
+        if (side ? AT(met, r) : AT(used, r)) continue;
+        for (size_t i = 1; i + 1 < is->n; i++) PUSH(own, bands, ((Tri){{is->p[i + 1] + to, is->p[i] + to, is->p[0] + to}}));
     }
     if (!bands.n) return "its end does not meet the skin all round";
     for (size_t i = 0; i < bands.n; i++) {
@@ -141,7 +148,7 @@ static OpenWhy together(Mem *m, Mem *own, Figure *f, Figure *rest, const Mesh *w
         if (b.c[0].v != b.c[1].v && b.c[1].v != b.c[2].v && b.c[2].v != b.c[0].v) PUSH(own, s->t, b);
         for (int k = 0; k < 3; k++) AT(s->touched, bands.p[i].v[k]) = 1;
     }
-    Beside finer = {&line, 1.5f * reach, mostf(0.5f * edge_mean(s), 0.35f * gap)}, flip = {&line, 2.f * reach, 0.f};
+    Beside finer = {&line, 1.5f * reach, mostf(1.1f * edge_mean(s), 0.35f * gap)}, flip = {&line, 2.f * reach, 0.f};
     soup_finer(s, (SizeAsk){&finer, finest});
     soup_flip(s, (NearAt){&flip, nearby});
     faired(own, s, &line, 2.2f * reach);
@@ -190,7 +197,7 @@ OpenWhy open_sewn(Mem *m, Figure *f, const char *layer, float reach, unsigned th
     apart(&own, f, near, threads, &rest, sew);
     for (int s = 0; s < 2; s++) rings[s] = soup_carve(&sew[s], (InsideAsk){&other[s], ask});
     if (!rings[0].n || !rings[1].n) why = !rings[1].n ? "all of it or none of it lies in the skin" : "its end does not go through the skin";
-    if (!why) why = together(m, &own, f, &rest, &was, sew, rings, reach, 0.45f * reach, threads);
+    if (!why) why = together(m, &own, f, &rest, &was, sew, rings, reach, 0.45f * reach, true, threads);
     mem_close(&own);
     return why;
 }
@@ -239,7 +246,7 @@ OpenWhy open_bridged(Mem *m, Figure *f, const char *layer, const V3s *lines, siz
             for (size_t j = 0; j < rings[0].p[0].n && !there; j++) { const V3 q = place_of(&sew[0], rings[0].p[0].p[j]); there = p.c[0] == q.c[0] && p.c[1] == q.c[1] && p.c[2] == q.c[2]; }
             same = there;
         }
-        if (rings[0].n && rings[1].n && !same) why = together(m, &own, f, &rest, &was, sew, rings, 0.25f * wide_, 0.12f * wide_, threads);
+        if (rings[0].n && rings[1].n && !same) why = together(m, &own, f, &rest, &was, sew, rings, 0.25f * wide_, 0.12f * wide_, false, threads);
         mem_close(&own);
         if (why) return why;
     }
