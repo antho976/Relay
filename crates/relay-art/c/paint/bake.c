@@ -247,10 +247,11 @@ LIST(Tree, Trees);
 typedef struct { Trees trees; Ids key; uint32_t leaves; } Kin;
 struct High {
     const Mesh *mesh, *low; uint32_t own; float cage; HighWays ways; const V3 *normal; const uint32_t *part, *leaf, *mat;
-    Mem trees; bool grown, has_more; Kin parts, light; Tree more; Bvh all; const uint32_t *all_part;      // the last three only while it is grown
+    Mem trees; bool grown, has_more; Kin parts, light; Tree more; Bvh all; const uint32_t *all_part, *all_mat;      // the last three only while it is grown
     Wide below; V3s below_way; Bvh keen;     // the light mesh for rays, and its hard edges, each as a triangle with no width: these too only while it is grown
     struct Laid { bool is; float band; } *laid;          // of each part of its own: another detailed model lies over all of it; how far in from a hard edge its rays lean
     bool judged, any_laid;
+    float most_cage;                         // how far it may be made where nobody said how far; 0 where somebody did
 };
 
 static TriPlaces lies_of(const Mesh *m, const Ids *face) {
@@ -356,6 +357,7 @@ High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, fl
         share(w.far.n, 128, threads, reach_some, &w);
         for (size_t i = 0; i < w.far.n; i++) far = mostf(far, w.far.p[i]);
         h->cage = far * 1.25f + most_ * 0.005f;
+        h->most_cage = most_;
         mem_close(&own);
     }
     return h;
@@ -381,6 +383,7 @@ static void grow(High *h, unsigned threads) {
         h->more = tree_of(mem, h->mesh, more, threads);
         h->all = bvh_new(mem, mesh_tri3s(mem, h->low->at, h->low->corners), threads);
         h->all_part = layer_of(h->low, "part", OF_U32, BY_FACE);
+        h->all_mat = layer_of(h->low, "mat", OF_U32, BY_FACE);
         h->below = bvh_wide_of(mem, lies_of(h->low, NULL), threads);
         SIZED(mem, h->below_way, faces_of(h->low));
         for (uint32_t f = 0; f < faces_of(h->low); f++) h->below_way.p[f] = unit(face_way(h->low, f));
@@ -481,7 +484,13 @@ static bool walk_on(void *of, const Met *m) {
     SPOT(w->at, i).t = m->t; SPOT(w->at, i).tri = m->tri; SPOT(w->at, i).in = faces < 0.f;
     return true;
 }
-static bool more_met(const High *h, V3 p, V3 out, Hit *o) {
+/// Whether what a ray met is another part's own detail, by its stuff: the light mesh has a part of that stuff, and it is the nearest to it.
+static bool others_own(const High *h, uint32_t mat, uint32_t face, V3 at, float off) {
+    if (!h->mat || !h->all_mat || h->mat[face] == mat) return false;
+    Near n;
+    return bvh_nearest(&h->all, at, off + h->cage * 0.05f, &n) && h->all_mat[n.tri] == h->mat[face];
+}
+static bool more_met(const High *h, V3 p, uint32_t mat, V3 out, Hit *o) {
     const Tree *t = &h->more;
     const float cage = h->cage, hair = cage * 1e-3f + 1e-6f;
     const V3 from = add(p, mul(out, cage)), way = mul(out, -1.f);
@@ -511,6 +520,7 @@ static bool more_met(const High *h, V3 p, V3 out, Hit *o) {
         deep += in ? 1 : -1;
         if (!in) continue;
         const Hit is = {at, SPOT(w.at, i).tri};
+        if (others_own(h, mat, AT(t->face, is.tri), add(from, mul(way, at)), fabsf(at - cage))) continue;
         if (any.tri == NONE || fabsf(at - cage) < fabsf(any.t - cage)) any = is;
         if (!free_) continue;
         if (first.tri == NONE && cage - at <= most_) first = is;
@@ -519,15 +529,24 @@ static bool more_met(const High *h, V3 p, V3 out, Hit *o) {
     *o = first.tri != NONE ? first : near.tri != NONE ? near : any;
     return o->tri != NONE;
 }
+/// Whether a place of the light mesh lies within another piece of it, as the root of a finger does in a palm: nobody sees it.
+static bool buried(const High *h, V3 p, V3 n) {
+    Hit a;
+    return wide_ray(&h->below, add(p, mul(n, h->cage * 1e-3f + 1e-6f)), n, FLT_MAX, &a) && dot(AT(h->below_way, a.tri), n) > 0.f;
+}
+/// Whether it lies in a slit: another side of the light mesh stands over it nearer than `gap`.
+static bool in_slit(const High *h, V3 p, V3 n, float gap) { Hit a; return wide_ray(&h->below, add(p, mul(n, h->cage * 1e-3f + 1e-6f)), n, gap, &a); }
 static bool is_laid(const High *h, uint32_t part) { return h->any_laid && part < h->own && h->laid[part].is; }
 /// Which way the rays of a place go. Out of a hard edge they lean, so that both its sides see all of a bevel between them; further in than the detail is high they
-/// go straight, or a bolt on a flat side is drawn beside where it stands.
-static V3 lean(const High *h, const Spot *s, V3 out) {
-    if (!is_laid(h, s->part) || !(h->laid[s->part].band > 0.f) || !h->keen.tris.n) return out;
+/// go as it is shaded, or a bolt on a flat side is drawn beside where it stands. `free_`: 1 where no hard edge is so near.
+static V3 lean(const High *h, const Spot *s, V3 out, float *free_) {
+    float k = 1.f;
+    if (free_) *free_ = 1.f;
+    if (!is_laid(h, s->part)) return out;
     const float band = h->laid[s->part].band;
     Near n;
-    float k = 1.f;
-    if (bvh_nearest(&h->keen, s->p, band, &n)) { k = n.d / band; k = k * k * (3.f - 2.f * k); }
+    if (h->keen.tris.n && band > 0.f && bvh_nearest(&h->keen, s->p, band, &n)) { k = n.d / band; k = k * k * (3.f - 2.f * k); }
+    if (free_) *free_ = k;
     const V3 is = unit(add(mul(out, 1.f - k), mul(s->n, k)));
     return len(is) > 0.5f ? is : out;
 }
@@ -535,8 +554,8 @@ static bool high_met(const High *h, const Spot *s, V3 out, const Soon *soon, Fou
     Hit a;
     const Tree *t = NULL;
     if (h->has_more) {
-        out = lean(h, s, out);
-        if (more_met(h, s->p, out, &a) && (is_laid(h, s->part) || !of_another(h, s, add(s->p, mul(out, h->cage - a.t)), fabsf(a.t - h->cage)))) t = &h->more;
+        out = lean(h, s, out, NULL);
+        if (more_met(h, s->p, s->mat, out, &a) && (is_laid(h, s->part) || !of_another(h, s, add(s->p, mul(out, h->cage - a.t)), fabsf(a.t - h->cage)))) t = &h->more;
         else if (is_laid(h, s->part)) return false;
     }
     const V3 from = add(s->p, mul(out, h->cage)), way = mul(out, -1.f);
@@ -549,6 +568,20 @@ static bool high_met(const High *h, const Spot *s, V3 out, const Soon *soon, Fou
     return true;
 }
 static bool high_hit(const High *h, const Spot *s, V3 out, Found *o) { return high_met(h, s, out, NULL, o); }
+bool bake_reached(const High *h, const Spot *s, V3 out, Spot *there, float *up, float *free_) {
+    Found f;
+    if (free_) (void)lean(h, s, out, free_);
+    if (!high_met(h, s, out, NULL, &f)) return false;
+    *there = bake_moved(h, *s, out, &(Under){f.t, f.face, {{0.f, 0.f}}});
+    *up = h->cage - f.t;
+    return true;
+}
+void bake_high_grown(High *h, unsigned threads) { grow(h, threads); }
+bool bake_buried(const High *h, V3 p, V3 n) { return buried(h, p, n); }
+bool bake_slit(const High *h, V3 p, V3 n, float gap) { return in_slit(h, p, n, gap); }
+bool bake_high_laid(const High *h, uint32_t part) { return is_laid(h, part); }
+size_t bake_high_own(const High *h) { return h->own; }
+const Bvh *bake_high_keen(const High *h) { return &h->keen; }
 /// The first rays of up to FAN neighbours, those of each part together.
 static void soon_of(const High *h, const Spot *s, const V3 *out, size_t n, Soon *soon) {
     const float hair = h->cage * 1e-3f + 1e-6f;
@@ -572,7 +605,7 @@ static void soon_of(const High *h, const Spot *s, const V3 *out, size_t n, Soon 
 }
 Spot bake_moved(const High *h, Spot s, V3 out, const Under *u) {
     if (u->face == NONE) return s;
-    if (h->has_more) out = lean(h, &s, out);
+    if (h->has_more) out = lean(h, &s, out, NULL);
     V3 p = add(s.p, mul(out, h->cage - u->t));
     uint32_t f = u->face;
     return (Spot){p, high_way(h, f, p), s.flat, h->part ? h->part[f] : 0, h->leaf ? h->leaf[f] : 0, h->mat ? h->mat[f] : 0};
@@ -580,10 +613,10 @@ Spot bake_moved(const High *h, Spot s, V3 out, const Under *u) {
 
 /// Which of its own parts have all of their detail in what was laid over them: the light mesh is then only what wears the pictures. It stands for nothing where
 /// a ray finds none, and shades nothing: what of the detail lies a hair below it was black.
-typedef struct { High *h; V3s p, n; Ids part; Floats off; } Sounding;
+typedef struct { High *h; V3s p, n; Ids part, mat; Floats off; } Sounding;
 static void sound_some(void *of, size_t from, size_t to) {
     Sounding *w = of;
-    for (size_t i = from; i < to; i++) { Hit a; w->off.p[i] = more_met(w->h, w->p.p[i], w->n.p[i], &a) ? fabsf(a.t - w->h->cage) : -1.f; }
+    for (size_t i = from; i < to; i++) { Hit a; w->off.p[i] = more_met(w->h, w->p.p[i], w->mat.p[i], w->n.p[i], &a) ? fabsf(a.t - w->h->cage) : -1.f; }
 }
 static void laying(High *h, unsigned threads) {
     enum { SOUNDED = 1500 };
@@ -606,24 +639,43 @@ static void laying(High *h, unsigned threads) {
         Reals gone = {0};
         SIZED(&own, gone, h->own);
         FILL(gone, 0.);
+        uint32_t turn_ = 0;
         for (uint32_t f = 0; f < faces; f++) {
             const uint32_t p = PART(f);
             if (p >= h->own || !(area.p[p] > 0.)) continue;
             const double each = area.p[p] / SOUNDED, a = (double)len(face_way(m, f));
             const uint32_t *v = &m->corners.p[(size_t)f * 3];
             for (double x = ceil(gone.p[p] / each - .5) + .5; x * each < gone.p[p] + a; x += 1.) {
-                const uint32_t i = (uint32_t)w.p.n;
+                const uint32_t i = turn_++;
                 float u = part_of((float)(i % 65521) * 0.7548777f), q = part_of((float)(i % 65521) * 0.5698403f);
                 if (u + q > 1.f) { u = 1.f - u; q = 1.f - q; }
                 const V3 s = v3(1.f - u - q, u, q);
-                PUSH(&own, w.p, blend(m->at.p[v[0]], m->at.p[v[1]], m->at.p[v[2]], s));
+                const V3 at = blend(m->at.p[v[0]], m->at.p[v[1]], m->at.p[v[2]], s);
+                if (buried(h, at, unit(face_way(m, f)))) continue;
+                PUSH(&own, w.p, at);
                 PUSH(&own, w.n, unit(blend(out.p[v[0]], out.p[v[1]], out.p[v[2]], s)));
                 PUSH(&own, w.part, p);
+                PUSH(&own, w.mat, h->all_mat ? h->all_mat[f] : 0);
             }
             gone.p[p] += a;
         }
         SIZED(&own, w.off, w.p.n);
         share(w.p.n, 64, threads, sound_some, &w);
+        // How far out was told by how far the detail lies from the light mesh. A corner of that which stands out over a round one is farther from it: those that
+        // found nothing try again from as far as may be, and what they need all rays get.
+        if (h->most_cage > h->cage) {
+            const float was = h->cage;
+            Sounding far = {.h = h};
+            for (size_t i = 0; i < w.p.n; i++) if (w.off.p[i] < 0.f && !in_slit(h, w.p.p[i], w.n.p[i], h->most_cage * .3f)) { PUSH(&own, far.p, w.p.p[i]); PUSH(&own, far.n, w.n.p[i]); PUSH(&own, far.part, w.part.p[i]); PUSH(&own, far.mat, w.mat.p[i]); }
+            SIZED(&own, far.off, far.p.n);
+            h->cage = leastf(h->most_cage, was * 3.f);
+            share(far.p.n, 64, threads, sound_some, &far);
+            float need = was;
+            for (size_t i = 0; i < far.p.n; i++) need = mostf(need, far.off.p[i] * 1.1f);
+            h->cage = leastf(need, h->cage);
+            if (h->cage > was) share(w.p.n, 64, threads, sound_some, &w);
+        }
+        h->most_cage = 0.f;
         for (uint32_t p = 0; p < h->own; p++) {
             Keyeds off = {0}, spare = {0};
             size_t all = 0;
