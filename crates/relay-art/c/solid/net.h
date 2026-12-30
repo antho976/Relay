@@ -34,6 +34,8 @@ void net_eased(Mem *mem, Net *n, size_t times, unsigned threads);
 size_t net_pieces(const Net *n);
 void net_drop_crumbs(Mem *mem, Net *n, size_t least);
 void net_drop_hollows(Mem *mem, Net *n, float share);
+void net_compact(Mem *mem, Net *n);                  // only the points a triangle has, in the order they are met
+int net_halved(V3s p, Tri t, const uint32_t m[3], Tri out[4]);      // a triangle cut at the points `m` has on its edges (UINT32_MAX: none); how many it comes to
 Mesh net_mesh(Mem *mem, const Net *n);
 bool net_marked(const Mesh *m);                      // whether anything was sculpted or marked on it
 /// Gives `to` the marks of the nearest places of `from`; none farther off than `near`, a share of its size.

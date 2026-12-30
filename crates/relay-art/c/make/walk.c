@@ -31,6 +31,17 @@ static Step step(const Walk *w, const RStep *s) {
             o.is = STEP_WEATHER; o.age = s->weather.age; o.scale = s->weather.scale; grain(&o, s->weather.grain); o.seed = s->weather.seed;
             o.what = recipe_is(s->weather.what, "wood") ? WEATHER_WOOD : recipe_is(s->weather.what, "metal") ? WEATHER_METAL : recipe_is(s->weather.what, "clay") ? WEATHER_CLAY : WEATHER_STONE;
             break;
+        case R_STEP_BRUSH: {
+            const RStepBrush *b = &s->brush;
+            Brush k = {.is = (SculptIs)b->how, .ends = b->ends, .flat = b->flat, .to = narrow(b->to), .eyed = b->eye.is, .has_way = b->way.is, .mirror = b->mirror.n == 2, .r = {(float)b->r.c[0], (float)b->r.c[1]}, .by = (float)b->by, .fall = (float)b->fall, .taper = (float)b->taper,
+                .every = (float)b->every, .turn = (float)b->turn, .fine = (float)b->fine, .n = b->n, .times = b->times, .seed = b->seed, .line = b->line, .row = b->row, .where = b->where.n ? field(w, b->where.p) : NULL, .relief = b->relief.n ? field(w, b->relief.p) : NULL, .mark = b->mark.n ? make_word(w->m, b->mark) : NULL};
+            for (size_t i = 0; i < b->at.n; i++) PUSH(w->m, k.at, narrow(b->at.p[i]));
+            if (k.eyed) k.eye = narrow(b->eye.v);
+            if (k.has_way) k.way = unit(narrow(b->way.v));
+            if (k.mirror) { k.mirror_at = narrow(b->mirror.p[0]); k.mirror_way = unit(narrow(b->mirror.p[1])); }
+            o.is = STEP_BRUSH; o.brush = NEW(w->m, Brush, k);
+            break;
+        }
         default: give_up("a step of a sculpting of a kind there is not");
     }
     return o;

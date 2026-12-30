@@ -198,6 +198,12 @@ extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           
 /// Clay (clay.c): `solid.clay()`, and what is done to a solid as to clay.
 Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);
 Val call_on_edit(CALL_ARGS);                                  // edit.c: `s.edit()`, its faces, edges and points
+/// A sculptor's brushes (brushes.c); places as the clay under a solid has them (clay.c), and one more thing sculpted (solid.c).
+Val call_on_sculpt(CALL_ARGS);
+RClay call_clay_eye(const RShape *of);                        // how that clay is seen, without its steps; of none: metres
+bool call_clay_spot(Star *s, const RClay *c, Val v, const char *what, D3 *at, bool *flat), call_clay_mirror(Bound *b, const RClay *c, D3 *at, D3 *n);
+double call_clay_wide(const RClay *c, D3 at);                 // how many metres one of its numbers is there
+Val call_sculpted(Star *s, Val self, const RStep *more, size_t n);
 /// What clay goes on from (form.c), and where a named place of it is.
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS), call_on_set(CALL_ARGS);
 Val call_pictures(CALL_ARGS), call_on_over(CALL_ARGS);         // hewn.c, clay.c

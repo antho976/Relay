@@ -242,8 +242,8 @@ CALL(do_rough) {
 
 // ---- sculpted
 /// One more thing sculpted: straight after another, both are done in one go.
-static Val sculpted(Bound *b, Val self, RStep one) {
-    Star *s = b->s; RShape of = me(self); RRealOpt fine = sized(b, "fine");
+static Val sculpted_all(Star *s, Val self, RRealOpt fine, const RStep *more, size_t n) {
+    RShape of = me(self);
     if (BAD) return WRONG_;
     RSculpt o = {.of = of, .fine = fine, .share = 1};
     if (of.is == SHAPE_SOLID && of.solid->is == SOLID_SCULPT) {
@@ -253,9 +253,11 @@ static Val sculpted(Bound *b, Val self, RStep one) {
         for (size_t i = 0; i < was->steps.n; i++) ADD(o.steps, was->steps.p[i]);
         if (was->fine.is && fine.is) o.fine.v = least(was->fine.v, fine.v); else if (!was->fine.is) o.fine = fine;
     }
-    ADD(o.steps, one);
+    for (size_t i = 0; i < n; i++) ADD(o.steps, more[i]);
     return call_solid(s, solid_of(s, (RSolid){.is = SOLID_SCULPT, .sculpt = NEW(RSculpt, o)}));
 }
+static Val sculpted(Bound *b, Val self, RStep one) { const RRealOpt fine = sized(b, "fine"); return sculpted_all(b->s, self, fine, &one, 1); }
+Val call_sculpted(Star *s, Val self, const RStep *more, size_t n) { return sculpted_all(s, self, (RRealOpt){0}, more, n); }
 Text call_listed(Star *s, const char *const *p, size_t n) { const char *t = n ? p[0] : ""; for (size_t i = 1; i < n; i++) t = call_say(s, "%s, %s", t, p[i]); return recipe_words(t); }
 CALL(do_weather) {
     UNUSED_;
@@ -619,7 +621,7 @@ const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"joi
     {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), TAKES("retopo", do_retopo), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
     TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
     TAKES("ball", call_on_ball), TAKES("limb", call_on_limb), TAKES("flap", call_on_flap), TAKES("meld", call_on_meld), TAKES("draw", call_on_draw), TAKES("strokes", call_on_strokes), TAKES("tufts", call_on_tufts), TAKES("soften", call_on_soften), TAKES("pull", call_on_pull), TAKES("swell", call_on_swell), TAKES("set", call_on_set),
-    TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark),
+    TAKES("dents", do_dents), TAKES("sculpt", call_on_sculpt), TAKES("push", do_push), TAKES("mark", do_mark),
     TAKES("array", call_on_array), TAKES("around", call_on_around), TAKES("along", call_on_along), TAKES("scatter", call_on_scatter), TAKES("rivets", call_on_rivets), TAKES("lattice", call_on_lattice), TAKES("follow", call_on_follow), TAKES("wrap", call_on_wrap), TAKES("inset", call_on_inset), TAKES("extrude", call_on_extrude), TAKES("grooves", call_on_grooves), TAKES("greeble", call_on_greeble), TAKES("offset", call_on_offset), TAKES("remesh", call_on_remesh), TAKES("mend", call_on_mend), TAKES("fit", call_on_fit), TAKES("trim", call_on_trim),
     {"add", call_on_add, PARAMS(WITH), NULL, NULL}, {"blend", call_on_blend, call_OPTIONS, 2, NULL, NULL}, {"bounds", call_on_bounds, NULL, 0, NULL, NULL}, TAKES("place", call_on_place), TAKES("over", call_on_over), TAKES("on", call_on_on), {"edit", call_on_edit, NULL, 0, NULL, NULL}};
 const size_t call_N_ON_SOLID = COUNT(call_ON_SOLID);

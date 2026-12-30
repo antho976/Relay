@@ -1,0 +1,21 @@
+solid.box((1, 1, 1)).sculpt("biuld", (0, 0, 0), .1) # sculpt() has no brush "biuld"; did you mean "build"?
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5)) # sculpt("build") needs `r`
+solid.box((1, 1, 1)).sculpt("crease", None, .1) # sculpt("crease") needs `at`
+solid.box((1, 1, 1)).sculpt("build", (0, 0), .1) # has two numbers: a place is (x, y, z), or (x, z) with seen="front"
+solid.box((1, 1, 1)).sculpt("build", "ear", .1) # no mark "ear" was made; a brush leaves one with mark="ear"
+solid.box((1, 1, 1)).sculpt("move", (0, 0, .5), .1) # takes [from, to]
+solid.box((1, 1, 1)).sculpt("move", [(0, 0, .5), (0, 0, .7)], .1, by=.1) # sculpt("move") has no `by`
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, by=.5) # `by` is 0.5, and r is 0.1: from -2 to 2 times r
+solid.box((1, 1, 1)).sculpt("smooth", (0, 0, .5), .1, by=3) # `by` is a share from 0 to 1, not 3
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), 0) # `r` should be above zero
+solid.box((1, 1, 1)).sculpt("stamp", (0, 0, .5), .1) # sculpt("stamp") needs `relief`
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, relief=tex.noise("fbm", .1)) # `relief` is the "stamp"'s
+solid.box((1, 1, 1)).sculpt("hook", r=.1, n=4) # goes from a place to another: it is not strewn
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, n=4) # it goes with no places
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, fall="hard") # `fall` is one of soft, flat, sharp, round, not "hard"
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, seen="side") # `seen` is one of front, back, left, right, top, below, not "side"
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, way=(0, 0, 0)) # `way` is no way
+solid.box((1, 1, 1)).sculpt("build", [[]], .1) # should be a place (x, y, z), not `[]`
+solid.box((1, 1, 1)).sculpt([("build", (0, 0, .5), .1), "crease"]) # row 2 should be (how, at, r, by)
+solid.box((1, 1, 1)).sculpt([("build", (0, 0, .5), .1), ("crease", (0, 0, .5))]) # row 2: sculpt("crease") needs `r`
+solid.box((1, 1, 1)).sculpt("build", (0, 0, .5), .1, times=99) # `times` is 50 at most

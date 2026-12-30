@@ -50,7 +50,7 @@ static Keyeds edges(Mem *mem, const Net *n, unsigned threads) {
 static size_t same_edge(Keyeds e, size_t i) { size_t j = i; while (j < e.n && e.p[j].key == AT(e, i).key) j++; return j; }
 
 /// A triangle with a point on some of its edges cut into those it comes to; how many.
-static int halved(V3s p, Tri t, const uint32_t m[3], Tri out[4]) {
+int net_halved(V3s p, Tri t, const uint32_t m[3], Tri out[4]) {
     int many = (m[0] != NONE) + (m[1] != NONE) + (m[2] != NONE), k = 0;
     if (many == 0) { out[0] = t; return 1; }
     if (many == 3) {
@@ -80,7 +80,7 @@ static void cut_at(Mem *mem, Net *n, Ids mid) {
     for (size_t f = 0; f < n->tris.n; f++) {
         Tri out[4];
         uint32_t m[3] = {AT(mid, f * 3), AT(mid, f * 3 + 1), AT(mid, f * 3 + 2)};
-        int many = halved(n->p, n->tris.p[f], m, out);
+        int many = net_halved(n->p, n->tris.p[f], m, out);
         for (int k = 0; k < many; k++) { PUSH(mem, all, out[k]); if (n->from.n) PUSH(mem, from, AT(n->from, f)); }
     }
     n->tris = all;
@@ -479,7 +479,7 @@ size_t net_pieces(const Net *n) {
     return many;
 }
 /// Only the points a triangle has, in the order they are met.
-static void compact(Mem *mem, Net *n) {
+void net_compact(Mem *mem, Net *n) {
     Mem own;
     mem_open(&own);
     Ids to = {0}, from = {0};
@@ -516,7 +516,7 @@ void net_drop_crumbs(Mem *mem, Net *n, size_t least_) {
     bool any = false;
     for (size_t f = 0; f < n->tris.n; f++) AT(count, root(o, n->tris.p[f].v[0]))++;
     for (size_t f = 0; f < n->tris.n; f++) { gone.p[f] = AT(count, root(o, n->tris.p[f].v[0])) < least_; any = any || gone.p[f]; }
-    if (any) { without(n, gone); compact(mem, n); }
+    if (any) { without(n, gone); net_compact(mem, n); }
     mem_close(&own);
 }
 void net_drop_hollows(Mem *mem, Net *n, float share_) {
@@ -537,7 +537,7 @@ void net_drop_hollows(Mem *mem, Net *n, float share_) {
     Flags gone = flags(&own, n->tris.n);
     bool any = false;
     for (size_t f = 0; f < n->tris.n; f++) { uint32_t r = root(o, n->tris.p[f].v[0]); gone.p[f] = AT(room, r) < 0. && AT(count, r) <= most_; any = any || gone.p[f]; }
-    if (any) { without(n, gone); compact(mem, n); }
+    if (any) { without(n, gone); net_compact(mem, n); }
     mem_close(&own);
 }
 
@@ -773,7 +773,7 @@ bool net_unpinched(Mem *mem, const Mesh *was, Mesh *m, unsigned threads) {
                 if (h[k] != NONE) { AT(pa, h[k]) = a; AT(pb, h[k]) = b; }
             }
             Tri out[4];
-            const int many = halved(n.p, t, h, out);
+            const int many = net_halved(n.p, t, h, out);
             for (int o = 0; o < many; o++) {
                 PUSH(&own, tris, out[o]);
                 PUSH(&own, of, face.p[f]);
@@ -895,7 +895,7 @@ Mesh net_thin(Mem *mem, const Mesh *m, size_t most_, bool exact, unsigned thread
     PUSH(&own, n.marks, (NetMark){"", edged});
     // Parting one place may bring another beside it to light.
     for (int turns = 0; part(&own, &n, mostf(size * 4e-5f, 4e-6f), threads, NULL) && turns < 4;) turns++;
-    compact(&own, &n);
+    net_compact(&own, &n);
     // What is left of a piece too small for its number is a splinter; a rivet has a dozen.
     net_drop_crumbs(&own, &n, 8);
     net_drop_hollows(&own, &n, 0.01f);
