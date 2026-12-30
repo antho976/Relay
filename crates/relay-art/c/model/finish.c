@@ -54,10 +54,10 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
         join(&fan, d0, k == EDGE_WHOLE ? c1 : d1);
     }
     // Of the edges only whose face a corner is of is asked from here on.
-    GONE(mem, e.start);
-    GONE(mem, e.ends);
-    GONE(mem, e.corners);
-    GONE(mem, e.corner_edge);
+    LET_GO(mem, e.start);
+    LET_GO(mem, e.ends);
+    LET_GO(mem, e.corners);
+    LET_GO(mem, e.corner_edge);
     for (uint32_t c = 0; c < corners; c++) { uint32_t r = root(&fan, c); AT(fan, c) = r; }
     for (uint32_t f = 0; f < faces; f++) { uint32_t r = root(&facet, f); AT(facet, f) = r; }
     Floats large = zeroes(mem, faces);
@@ -69,8 +69,8 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     sort_keyed(mem, &pairs, &spare, threads);
     U64s by_fan = {0};
     for (size_t i = 0; i < pairs.n; i++) if (!i || AT(pairs, i).key != AT(pairs, i - 1).key) PUSH(mem, by_fan, AT(pairs, i).key);
-    GONE(mem, pairs);
-    GONE(mem, spare);
+    LET_GO(mem, pairs);
+    LET_GO(mem, spare);
     V3s fan_n = {0}, out = {0};
     SIZED(mem, fan_n, corners);
     FILL(fan_n, v3(0.f, 0.f, 0.f));
@@ -104,9 +104,9 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     for (size_t c = corners; c--;) AT(fan_n, c) = AT(fan_n, AT(fan, c));
     mem_hand(to, mem, fan_n.p);
     out = fan_n;
-    GONE(mem, by_fan);
-    GONE(mem, fan);
-    GONE(mem, facet);
+    LET_GO(mem, by_fan);
+    LET_GO(mem, fan);
+    LET_GO(mem, facet);
     // What came with its own (the skin it was thinned from, a leaf's round crown) keeps them where it is soft.
     const Layer *own = mesh_layer(m, "normal");
     if (own && own->by == BY_POINT && own->data.kind == OF_V3) {
@@ -329,7 +329,7 @@ Finished finish_last(Mem *mem, const char *name, const Mesh *m, Mem *its, const 
     SIZED(&welded, w.n, faces_of(&mesh));
     share(w.n.n, 4096, threads, ways, &w);
     Data normal = {.kind = OF_V3, .v3 = corner_ways(&welded, &mesh, done->sharp, &w.n, threads)};
-    GONE(&welded, w.n);
+    LET_GO(&welded, w.n);
     // A point's way out for the rays: every face at it, by area.
     V3s vn = {0};
     if (done->ao > 0.) vn = solid_normals(&own, &mesh);

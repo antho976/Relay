@@ -80,7 +80,7 @@ void mem_whose(const Mem *m, const void *p, const char *file, int line);
 /// place keeps a compiler from working on several side by side. The loop goes from 0 to that same `many` and nowhere else.
 #define SPAN(list, from, many) ({ __auto_type s_ = &(list); size_t a_ = (from), m_ = (many); if (__builtin_expect(a_ > s_->n || m_ > s_->n - a_, 0)) out_of_list(__FILE__, __LINE__, a_ + m_, s_->n); a_ ? s_->p + a_ : s_->p; })
 /// The list is done with, and is an empty one from here on.
-#define GONE(mem, list) do { __auto_type q_ = &(list); mem_drop(mem, q_->p); memset(q_, 0, sizeof *q_); } while (0)
+#define LET_GO(mem, list) do { __auto_type q_ = &(list); mem_drop(mem, q_->p); memset(q_, 0, sizeof *q_); } while (0)
 #define FILL(list, value) do { __auto_type q_ = &(list); for (size_t f_ = 0; f_ < q_->n; f_++) q_->p[f_] = (value); } while (0)
 
 static inline size_t place(double x) { return x >= 9007199254740992. ? (size_t)1 << 53 : x > 0. ? (size_t)x : 0; }

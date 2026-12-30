@@ -134,7 +134,7 @@ static Floats again(Mem *mem, const Mesh *tri, V3s vn, float reach, Told *const 
     tris.which = some.p;
     tris.n = some.n;
     Wide wide_ = bvh_wide_of(mem, tris, threads);
-    GONE(mem, some);
+    LET_GO(mem, some);
     Floats new = finish_asked(mem, &wide_, from, up, reach, threads);
     for (size_t i = 0; i < left.n; i++) AT(a.out, AT(left, i)) = AT(new, i);
     return a.out;

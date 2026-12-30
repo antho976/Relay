@@ -89,7 +89,7 @@ void laid_tight(Mem *mem, Tile *t, unsigned threads) {
         mem_close(&own);
         if (!less) continue;
         memcpy(t->tight[l], is, sizeof is);
-        GONE(mem, t->px[l]);
+        LET_GO(mem, t->px[l]);
     }
 }
 static inline TileDot dot_at(const Tile *t, size_t level, size_t x, size_t y) {

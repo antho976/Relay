@@ -25,6 +25,9 @@ a change is built in about a second, with the same models, pictures and files as
   goes over to `m`, where it stays as it lies, all else is freed. `MEM_SIFT` does it in the midst of long work. **The roots are all that outlives the step**: every
   thing handed back, reasons too, and in the midst every local that is still used. What an older list, not a root, points to in there is freed under it: hand such things back
   first, then PUSH them. (Whatever looks like a place in it is taken for one, so what is reached never goes by mistake.) `mem_most()` says the most that was held at once.
+- One large list that a step is done with goes before the rest with `LET_GO(m, list)`; `mem_hand(to, from, list.p)` hands one on as it lies. A mesh nobody wants
+  any more is cut and finished list by list (`mesh_triangulate_last`, `finish_last`), a layer whose list is already the mesh's own is given (`mesh_give`), and a
+  tree is made over triangles where they lie (`bvh_wide_of` with `mesh_places`) instead of over a list of them. How much an ask takes and what holds it: `answers/peaks.py`.
 - `X b = *a` has a's lists, not lists of its own as the Rust's `clone()` has: what is written into b's is written into a's, and a `PUSH` onto both
   puts two things in one place. No checker sees it. What is going to be changed is copied whole first (`member_clip`, `mesh_copy`), or its list set
   to nothing and made anew; one more thing on a list that may be shared goes on with `ADDED`. One element put in a list twice is one list twice too.
@@ -251,7 +254,7 @@ process with many calls in it: whatever ends one is then surely the fault of the
 same moment is made twice, unless the shelf has it. Whoever asked is told which call it was, at what, by what it ended; `<cache>/stopped/<when>-<process>.txt` has the ask, the build, the signal and where it was as
 `addr2line` reads it, with the recipe beside it, the last twenty. What is written is flushed to the drive before it
 gets its name, and the names before a manifest speaks of them: a power cut leaves the old file or the new one, whole (`service/flushed.py <program> <recipe>` sees to it with strace). A client that goes away, a `stop`, the end of the daemon: the process is told, and ended if it is not done in 2 s. `--local` and `mcp` are the same with one
-process. When memory is short those that wait go first. One that has had no ask for 100 s gives back all it kept, for the shelf has it, and between two asks what is over 2 GB. A lock beside the socket (`<socket>.lock`) is held by the one daemon that serves there. The other shapes that were thought of: a process per asset (as it was: what a call does besides, a view, a figure, a check, still ended the daemon), and a process per
+process. When memory is short those that wait go first. One that has had no ask for 100 s gives back all it kept, for the shelf has it, and between two asks what is over 2 GB, or over half of one when the machine has less than 3 GB left. A lock beside the socket (`<socket>.lock`) is held by the one daemon that serves there. The other shapes that were thought of: a process per asset (as it was: what a call does besides, a view, a figure, a check, still ended the daemon), and a process per
 call that ends with it (nothing kept, so the same view twice takes as long twice).
 **The graphics card** is one process's at a time (a lock on a file they share, gpu/card.c), and which had it last is asked first for the next picture. One that is to end lets go of it first and has 12 s for that;
 one that falls gives what the card is at .4 s, for a program taken from under it is a fault of the desktop's too. How often it was lost all of them know: twice, and it is left alone.

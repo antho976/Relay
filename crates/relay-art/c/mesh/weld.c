@@ -142,9 +142,9 @@ Mesh mesh_weld(Mem *mem, const Mesh *m, float dist, unsigned threads) {
     share(n, GRAIN, threads, find_near, &w);
     // Which points are one is found: what found it takes three times what is left to do.
     mem_drop(&own, w.cells);
-    GONE(&own, w.keyed);
-    GONE(&own, spare);
-    GONE(&own, w.in);
+    LET_GO(&own, w.keyed);
+    LET_GO(&own, spare);
+    LET_GO(&own, w.in);
     Ids up = {0}, to = {0}, kept = {0};
     SIZED(&own, up, n);
     for (size_t v = 0; v < n; v++) up.p[v] = (uint32_t)v;
@@ -156,8 +156,8 @@ Mesh mesh_weld(Mem *mem, const Mesh *m, float dist, unsigned threads) {
     SIZED(&own, to, n);
     for (size_t v = 0; v < n; v++) if (top(up, (uint32_t)v) == v) { to.p[v] = (uint32_t)kept.n; PUSH(&own, kept, (uint32_t)v); }
     for (size_t v = 0; v < n; v++) to.p[v] = AT(to, top(up, (uint32_t)v));
-    GONE(&own, up);
-    GONE(&own, w.best);
+    LET_GO(&own, up);
+    LET_GO(&own, w.best);
     Mesh o = remap(mem, &own, m, kept, to);
     mem_close(&own);
     return o;

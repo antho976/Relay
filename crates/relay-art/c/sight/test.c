@@ -19,7 +19,7 @@ static uint64_t hashed(uint64_t h, const void *p, size_t n) { const uint8_t *b =
 
 static Rgba dots[2][64 * 64];
 /// Red above and blue below; green in its roughness on the left half only.
-static const Picture PICTURE = {64, 64, dots[0]}, OTHER = {64, 64, dots[1]};
+static const Picture PICTURE = {.wide = 64, .high = 64, .px = dots[0]}, OTHER = {.wide = 64, .high = 64, .px = dots[1]};
 static void painted(void) {
     for (int i = 0; i < 64 * 64; i++) { dots[0][i] = i < 64 * 32 ? (Rgba){{255, 0, 0, 255}} : (Rgba){{0, 0, 255, 255}}; dots[1][i] = (Rgba){{200, (uint8_t)(i % 64 < 32 ? 255 : 0), 0, 255}}; }
 }

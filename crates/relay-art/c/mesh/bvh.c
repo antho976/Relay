@@ -209,7 +209,7 @@ BvhNodes tree_over(Mem *mem, Mem *its, TreeBoxes *boxes, Ids *order, unsigned th
         out.n = 0;
         grow_tree(mem, &b, &all, &out);
         mem_close(&own);
-        GONE(its, *boxes);
+        LET_GO(its, *boxes);
         return out;
     }
     Top w = {.own = &own, .b = &b, .out = &out};
@@ -233,8 +233,8 @@ BvhNodes tree_over(Mem *mem, Mem *its, TreeBoxes *boxes, Ids *order, unsigned th
         }
         from = to;
     }
-    GONE(its, *boxes);
-    GONE(&own, b.bin);
+    LET_GO(its, *boxes);
+    LET_GO(&own, b.bin);
     // Children come after their parents: sizes from the last, places from the first.
     for (size_t i = w.twigs.n; i--;) { Twig *t = &AT(w.twigs, i); t->size = t->inner ? 1 + AT(w.twigs, t->kid).size + AT(w.twigs, t->kid + 1).size : t->made.n ? t->made.n : 1; }
     for (size_t i = 0; i < w.twigs.n; i++) {

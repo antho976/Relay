@@ -111,8 +111,8 @@ static void singly(void) {
     want(mem_held(&a) + mem_held(&b) == all, "what is handed on is held once");
     for (uint32_t i = 3000000; i < 3100000; i++) if (i % 7 == 0) PUSH(&b, y, ~i);
     for (size_t i = 0; i < y.n; i++) want(AT(y, i) == ~(uint32_t)(i * 7), "a list handed on goes on where it is");
-    GONE(&a, x);
-    GONE(&a, none);
+    LET_GO(&a, x);
+    LET_GO(&a, none);
     want(!x.p && !x.n && !x.cap, "a list that is gone is an empty one");
     want(mem_held(&a) == z.cap * sizeof *z.p, "only that one goes");
     for (uint32_t i = 0; i < 2000000; i++) PUSH(&a, x, i ^ 5);
