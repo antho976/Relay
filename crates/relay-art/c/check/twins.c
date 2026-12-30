@@ -143,6 +143,10 @@ void check_twins(CheckSpoilt *w) {
             if (!larger && !askew && far < .006 * big) continue;
             // Seen at all: small screws of two makes are nobody's fault.
             if (most(a->big, b->big) < .03 * big) continue;
+            // Others of the same make that have no image either: it is another order they stand in, such as a ring.
+            size_t alike = 0;
+            for (size_t q = 0; q < n && alike < 2; q++) alike += q != i && q != k && AT(to[g], q) == PROBE_NONE && fabs(like(a, &l.p[q]) - 1.) < .01;
+            if (alike > 1) continue;
             PUSH(&own, odd, ((Odd){(uint32_t)i, (uint32_t)k, x->axis, far, askew ? off : 0., larger ? size : 1., by}));
         }
         // One that stands in the mirror itself, such as an axle with its wheels, beside another of its make that is well.

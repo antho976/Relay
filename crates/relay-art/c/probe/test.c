@@ -540,6 +540,20 @@ static void odd(void) {
       hold(is.ru_maxrss - was.ru_maxrss < 90000, "all pictures of a file are unpacked at once");
 #endif
     }
+    // Versions for far off are none of its parts: by MSFT_lod, whose nodes stand outside the scene, or by a name beside the one they stand for. `Box_LOD1`
+    // with no other beside it is what there is to see.
+    for (int k = 0; k < 4; k++) {
+        static const char *const NODES[4] = {"\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":\"Box\",\"extensions\":{\"MSFT_lod\":{\"ids\":[1]}}},{\"mesh\":0,\"name\":\"Box_LOD1\"}]",
+            "\"scenes\":[{\"nodes\":[0,1,2]}],\"nodes\":[{\"mesh\":0,\"name\":\"Box\"},{\"mesh\":0,\"name\":\"Box_LOD1\"},{\"mesh\":0,\"name\":\"Box_LOD2\"}]",
+            "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":\"Box_LOD1\"}]", "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":\"Box\",\"extensions\":{\"MSFT_lod\":{\"ids\":[7,\"a\",0]}}}]"};
+        static const size_t FAR[4] = {1, 2, 0, 0};
+        o = bare_(m);
+        odd_box(&o);
+        Bytes b = odd_done(&o, F("%s," ODD_MESH, SPOT(NODES, k)));
+        why = read_odd(m, &b, &f);
+        printf("far versions %d: %s, %zu parts, %zu for far off\n", k, why ? why : "read", why ? (size_t)0 : f.parts.n, why ? (size_t)0 : f.fars.n);
+        hold(k == 3 ? !why || *why : !why && f.parts.n == 1 && f.fars.n == SPOT(FAR, k), "a version for far off is taken for a part, or a part for one");
+    }
     // What this tool wrote, and what is plain, stays as it is.
     for (int k = 0; k < 2; k++) {
         OddWant w;

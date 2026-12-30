@@ -44,7 +44,7 @@ static Stamps stamps(Mem *m) {
         if (!(wide > 0.) || !(high > 0.)) continue;
         Stamp s = {.wide = wide / high, .is = *c};
         for (int y = 0; y < SIDE; y++) for (int x = 0; x < SIDE; x++) {
-            const double px = (double)lo.c[0] + wide * ((double)x + .5) / SIDE, py = (double)hi.c[1] - high * ((double)y + .5) / SIDE;
+            const double px = (double)lo.c[0] + wide * ((double)x + .5) / (double)SIDE, py = (double)hi.c[1] - high * ((double)y + .5) / (double)SIDE;
             int round_ = 0;
             for (size_t i = 0; i + 1 < w.p.line.n; i += 2) {
                 const V2 a = w.p.line.p[i], b = w.p.line.p[i + 1];
@@ -104,7 +104,7 @@ static Stamp stamp(const Blot *b, const Marks *of, int wide, int how) {
     const double w = (double)(b->x1 - b->x0 + 1), h = (double)(b->y1 - b->y0 + 1);
     s.wide = how & 1 ? h / w : w / h;
     for (int y = 0; y < SIDE; y++) for (int x = 0; x < SIDE; x++) {
-        double u = ((double)(how > 3 ? SIDE - 1 - x : x) + .5) / SIDE, v = ((double)y + .5) / SIDE;
+        double u = ((double)(how > 3 ? SIDE - 1 - x : x) + .5) / (double)SIDE, v = ((double)y + .5) / (double)SIDE;
         for (int k = 0; k < (how & 3); k++) { const double t = u; u = 1. - v; v = t; }
         const int px = b->x0 + (int)(u * w), py = b->y0 + (int)(v * h);
         if (AT(*of, (size_t)(py * wide + px)) == b->is) SPOT(s.row, y) |= 1u << x;
@@ -134,7 +134,7 @@ static void rows(Mem *m, const Stamps *l, Blots *b, const Marks *of, int wide, i
         const Blot x = b->p[i];
         const int w = x.x1 - x.x0 + 1, h = x.y1 - x.y0 + 1;
         const double full = (double)x.px / ((double)w * (double)h);
-        if (w > 3 * h || h > 8 * w || (w > h ? w : h) < 11 || (w > h ? w : h) > high / 2 || full < .12 || full > .93) continue;
+        if (w > 3 * h || h > 8 * w || (w > h ? w : h) < 11 || w > wide / 3 * 2 || h > high * 9 / 10 || full < .12 || full > .93) continue;
         AT(*b, n++) = x;
     }
     if (n < 4 || n > MOST) return;
