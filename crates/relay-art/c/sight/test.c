@@ -157,6 +157,20 @@ static int truths(void) {
         material_read(&b.looks.p[0], &line, at, v3(1.f, 1.f, 1.f), 1.5f, 0.f, FLT_MAX, &lit);
         for (int j = 0; j < 3; j++) if ((lit.surface.color.c[j] > .5f) != (x.c[j] > 127)) SAY("side %d has another colour than in the light\n", i);
     }
+    // Behind a pane of clear glass a red box is red, and grey behind a pane that is none.
+    Mesh pane = {0}, two = {0};
+    box(&m, &two, v3(0.f, 0.f, .5f), v3(.5f, .5f, .5f), 0, 0, 1.f, NULL);
+    box(&m, &pane, v3(0.f, -.8f, .5f), v3(.6f, .02f, .6f), 1, 0, 1.f, NULL);
+    mesh_add(&m, &two, &pane);
+    for (int clear = 0; clear < 2; clear++) {
+        BodyOf seen = body(&m, &two);
+        for (int i = 0; i < 2; i++) { Material *x = &seen.looks.p[i]; x->color_map = x->orm_map = (MatLaid){0}; x->color = i ? v3(.8f, .8f, .8f) : v3(.6f, .02f, .02f); x->metal = 0.f; x->glass = i && clear ? 1.f : 0.f; }
+        const SeeCam cam = see_eye(&m, &two, 0.f, 0.f, size, .9f);
+        const SeePhoto lit = see_photo(&m, &seen, &two, &cam, size, 2, SEE_LIGHT, 1);
+        uint32_t red = 0, green = 0;
+        for (size_t y = 14; y < 26; y++) for (size_t x = 14; x < 26; x++) { red += AT(lit.px, y * 40 + x).c[0]; green += AT(lit.px, y * 40 + x).c[1]; }
+        if ((red > green * 2) != clear) SAY("behind %s it is %u red to %u green\n", clear ? "clear glass" : "a wall", red, green);
+    }
     float used, over;
     sight_flat(&m, &kit, LOOK_UV, 0, (size_t[2]){120, 120}, &used, &over);
     if (fabsf(used - (.81f * 5.f + .27f) / 6.f) > .02f || over > 0.001f) SAY("%.3f of the picture is used, %.3f twice\n", (double)used, (double)over);
