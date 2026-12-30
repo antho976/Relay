@@ -253,6 +253,7 @@ Tree *duty_do_query(Duty *a) {
     float max;
     if ((n = duty_said(a, q, "bbox"))) return box(a, rel, n);
     if ((n = duty_said(a, q, "open"))) return opened(a, rel, n);
+    if (there(q, "turn")) return duty_figure_file(rel) ? duty_turned(a, rel, q) : WRONG(a, "turn is asked of a .glb or .gltf: what a node and all that hangs on it meet when it goes round");
     v = jot_get(q, "clearance");
     if (v->kind == JSON_LIST && v->n == 2) {
         float near = 0.01f;
@@ -328,7 +329,7 @@ Tree *duty_do_query(Duty *a) {
     if (there(q, "at")) return WRONG(a, "at is a place: {\"at\": [x, y, z]}, in metres");
     static const char *const PARTS[] = {"fit", "sweep", "parts", "sizes", "sym", "see"};
     for (size_t k = 0; k < sizeof PARTS / sizeof *PARTS; k++) if (there(q, PARTS[k])) return duty_measure(a, rel, q);
-    static const char *const ALL[] = {"bbox", "open", "clearance", "section", "ray", "at", "height", "layout", "physics", "texels", "walk", "kit", "fit", "sweep", "parts", "sizes", "sym", "see"};
+    static const char *const ALL[] = {"bbox", "open", "clearance", "section", "ray", "at", "height", "layout", "physics", "texels", "comb", "walk", "kit", "turn", "fit", "sweep", "parts", "sizes", "sym", "see"};
     static const char *const SAME[][2] = {{"bounds", "bbox"}, {"box", "bbox"}, {"size", "bbox"}, {"dimensions", "bbox"}, {"distance", "clearance"}, {"gap", "clearance"}, {"between", "clearance"}, {"slice", "section"}, {"cut", "section"}, {"cast", "ray"}, {"point", "at"}, {"nearest", "at"}, {"ground", "height"}, {"overlaps", "layout"}, {"symmetry", "sym"}, {"part", "parts"}};
     if (q->kind == JSON_OBJECT && q->n) {
         const Text odd = q->p[0].key;
@@ -337,7 +338,7 @@ Tree *duty_do_query(Duty *a) {
         if (!near) near = service_nearest(m, odd, ALL, sizeof ALL / sizeof *ALL);
         if (near) return WRONG(a, "there is no query `%s`; did you mean `%s`?", jot_word_of(m, odd), near);
     }
-    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, comb, walk, kit, and of parts: fit, sweep, parts, sizes, sym, see");
+    return WRONG(a, "q is one of bbox, clearance, section, ray, at, height, layout, physics, texels, comb, walk, kit, turn (of a .glb), and of parts: fit, sweep, parts, sizes, sym, see");
 }
 
 Tree *duty_do_where(Duty *a) {

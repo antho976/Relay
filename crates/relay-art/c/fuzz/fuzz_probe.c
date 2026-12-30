@@ -29,6 +29,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         const ProbeSkins k = probe_skin(m, &f, &s, 1, &l);
         check_spoilt(m, &f, &s, 1, &l);
         probe_beside(m, &s, &s, 1);
+        const V3 ways[] = {v3(0.f, 0.f, 1.f), v3(1.f, -.3f, 0.f), v3(0.f, 1e-3f, 0.f)};
+        for (uint32_t i = 0; i < f.stands.n && i < 3; i++) {
+            const V3 at = f.stands.p[i].at;
+            if (!(len(at) < 1e6f)) continue;
+            const ProbeTurned t = probe_turned(m, &f, &s, i, at, ways[i], (float)(n % 721) - 360.f, 1);
+            LOOK(t.met);
+        }
         LOOK(f.at); LOOK(f.way); LOOK(f.uv); LOOK(f.tan); LOOK(l); LOOK(k);
         for (size_t i = 0; i < l.n; i++) if (!*l.p[i].check || !*l.p[i].message) give_up("a finding with no words"); else { LOOK(l.p[i].marks.faces); LOOK(l.p[i].marks.lines); }
     }

@@ -118,6 +118,14 @@ static const char *low(Mem *m, const char *s) {
     o[k] = 0;
     return o;
 }
+bool look_knows(Mem *m, const char *name) {
+    static const char *const GLASS[] = {"glass", "crystal", "water", "lens"};
+    const char *of = low(m, name);
+    for (size_t i = 0; i < COUNT_(GLASS); i++) if (strstr(of, GLASS[i])) return true;
+    for (size_t i = 0; i < COUNT_(COLORS); i++) if (strstr(of, COLORS[i].of)) return true;
+    for (size_t i = 0; i < COUNT_(WORDS); i++) if (strstr(of, WORDS[i].of)) return true;
+    return false;
+}
 LookMat look_by_name(Mem *m, const char *name) {
     const char *of = low(m, name);
     LookMat o = {.mat = material_plain(), .guessed = true};

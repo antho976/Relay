@@ -16,6 +16,9 @@
 /// What one node has of one stuff: its triangles run from `from` to `to`.
 typedef struct { const char *name; uint32_t mat; size_t from, to; bool has_way, has_uv, has_color, has_tan; } ProbePart;
 LIST(ProbePart, ProbeParts);
+/// Where a node stands and what it hangs on: PROBE_NONE where on nothing.
+typedef struct { const char *name; uint32_t up; V3 at; } ProbeNode;
+LIST(ProbeNode, ProbeNodes);
 /// A picture as it lies in the file; `p` NULL: it is not in there, and `why`.
 typedef struct { const uint8_t *p; size_t n; const char *why; } ProbeImage;
 LIST(ProbeImage, ProbeImages);
@@ -51,6 +54,8 @@ typedef struct {
     ProbeHulls hulls;            // what is named UCX_ and the like: for a game to bump into, not seen
     size_t nodes, clips, bones, lines;       // lines: how many surfaces of points or lines there are, which are not looked at
     ProbeSaid left;              // what of it is not looked at, in words (probe_plain)
+    ProbeNodes stands;           // each node of its scene
+    Ids node;                    // of each part: which of those
     const char *name;            // of its first mesh that is seen; NULL: it has none
     bool ours;                   // this tool wrote it
     bool marked;                 // whoever looks at pictures sets it: what is found says its faces and edges too
@@ -95,6 +100,7 @@ typedef struct {
 ProbeSeen probe_seen(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads);
 /// Only its points made one, its edges and its box: what `probe_beside` needs of the other.
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads);
+void probe_pieces(Mem *m, const ProbeFile *f, ProbeForm *o);        // of a shape: which hang together, as probe_form has them
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
 /// Of a stuff: what its UVs and pictures are, for who asks for all of it.
 /// `bends`, `shade`: what was measured of the normal picture's way round, and how much its colour goes with its occlusion, for the tests.
@@ -105,6 +111,15 @@ ProbeSkins probe_skin(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned t
 typedef struct { double mean, middle, most95, worst; ProbeSpots at; } ProbeApart;
 typedef struct { ProbeApart mine, other; double both; V3 lo, hi; } ProbeBeside;       // mine: from this one to the other; lo, hi: the other's box
 ProbeBeside probe_beside(Mem *m, const ProbeForm *mine, const ProbeForm *other, unsigned threads);
+
+// ---- turned.c
+/// What a node and all that hangs on it meet when it is turned about a way through `at`, from where it stands to `to` degrees, left or right as the sign says.
+/// What it is in already as it stands, such as its hinge, is left out. `from`, `till`: of each thing it meets the last degree it is free of it and the first it is not.
+typedef struct { uint32_t mine, other; float from, till; V3 at; } ProbeMeets;       // parts of the file; at: where, as it stands then
+LIST(ProbeMeets, ProbeMeetings);
+typedef struct { ProbeMeetings met; size_t tris; float apart; } ProbeTurned;           // tris: how many go round; apart: how far the farthest of its points goes in one step, in metres
+ProbeTurned probe_turned(Mem *m, const ProbeFile *f, const ProbeForm *s, uint32_t node, V3 at, V3 way, float to, unsigned threads);
+bool probe_hangs(const ProbeFile *f, uint32_t node, uint32_t on);
 
 // ---- for its own files
 const char *probe_at(Mem *m, V3 p);                              // (0.12, -0.3, 1.5)

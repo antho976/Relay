@@ -11,6 +11,7 @@ relay-art render <recipe|file> [more ..]    finished pictures     relay-art film
 relay-art query <recipe> '<q as JSON>'      {"bbox": asset} {"clearance": [a, b]} {"section": [asset, z]} {"ray": {"from", "dir"}} {"at": [x,y,z]}
     {"height": [x,y]} {"layout": true} {"physics": asset} {"texels": asset} {"parts": asset} {"sizes": figure} {"fit": [a, b]} {"sweep": [a, b], "clip"} {"sym": asset}
 relay-art settle <cloth.npz> [on=[..] rough=true ..]     your own mesh as cloth; taut, rays: relay-art spec settle
+    of a .glb of one's own: {"turn": node, "axis": "z", "to": 110}: what it and all that hangs on it hit, and at which degree
 relay-art adopt <file.glb|picture> [more ..]        a model no recipe made becomes an asset
 relay-art ready <file.glb> [out.glb] [more ..]       what it lacks for Unreal; with out all of it done
 relay-art fine <file.glb> <out.glb> lay='[{"tile": "cordura", "on": "Cloth"}]' [stitch=.. plain=true]     weave, leather, stitches at true size

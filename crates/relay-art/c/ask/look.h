@@ -19,6 +19,7 @@ LIST(LookImage, LookImages);
 typedef struct { Material mat; bool guessed, both; MatLaid ao; LookImage ao_file; } LookMat;
 LIST(LookMat, LookMats);
 LookMat look_by_name(Mem *m, const char *name);
+bool look_knows(Mem *m, const char *name);                          // whether any stuff or colour is in it: what is of none is drawn plain
 bool look_named(const char *word, V3 *out);              // a colour by its word, in linear light
 void look_hex(V3 c, char out[8]);                        // a colour of light as one writes it
 

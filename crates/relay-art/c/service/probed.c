@@ -219,6 +219,10 @@ Tree *duty_probed(Duty *a, const char *rel) {
         jot_push(m, l, finding(m, x));
     }
     jot_set(m, of, "findings", l);
+    // Whoever wrote the file by hand looks for a place there in the file's own numbers, and glTF has y up.
+    bool placed = false;
+    for (size_t i = 0; i < g.finds.n; i++) placed |= g.finds.p[i].at.n && (!g.finds.p[i].quiet || asks(&more, g.finds.p[i].check));
+    if (placed && n > 4 && (!strcasecmp(rel + n - 4, ".glb") || !strcasecmp(rel + n - 5, ".gltf"))) jot_set(m, of, "places_are", jot_words(m, jot_t("z up, front to -y: x, -z, y of the file")));
     if (*hushed) jot_set(m, of, "maybe", line(m, jot_fmt(m, "%s: more=[one of these] tells it", hushed)));
     if (held && held->n) jot_set(m, of, "high", held);
     if (with) { Tree *b = beside(a, &g, with); if (!b) return NULL; jot_set(m, of, "beside", b); }
@@ -385,4 +389,62 @@ bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out) {
         PUSH(m, out->ones, ((BuiltOne){.name = name, .built = b}));
     }
     return true;
+}
+/// `{"turn": node, "axis": "z", "to": 110}` of a model's file: what the node and all that hangs on it meet on the way there.
+Tree *duty_turned(Duty *a, const char *rel, const Tree *q) {
+    static const char *const AXES[] = {"x", "y", "z"};
+    enum { TOLD = 12 };
+    Mem *m = a->m;
+    Probed g = {0};
+    V3 way = {{0.f, 0.f, 1.f}}, at;
+    double to = 90.;
+    const char *name = duty_said(a, q, "turn"), *names = "", *axis = duty_said(a, q, "axis");
+    const Tree *by = jot_get(q, "axis"), *stands = jot_get(q, "at");
+    if (!name) return WRONG(a, "turn is a node by its name: {\"turn\": \"Door\", \"axis\": \"z\", \"to\": 110}, in degrees; at= another place than its own to turn about");
+    for (size_t i = 0; i < q->n; i++) {
+        const char *k = jot_word_of(m, q->p[i].key);
+        if (strcmp(k, "turn") && strcmp(k, "axis") && strcmp(k, "to") && strcmp(k, "at")) return WRONG(a, "turn has no `%s`; it takes axis, to (degrees) and at", k);
+    }
+    if (axis) { size_t k = 0; while (k < 3 && strcmp(axis, AXES[k])) k++; if (k == 3) return WRONG(a, "axis is x, y or z (up), or a way [x, y, z]"); way = v3(k == 0, k == 1, k == 2); }
+    else if (by->kind != JSON_NULL && (!duty_place(by, &way) || !(len(way) > 1e-6f) || !(len(way) < 1e6f))) return WRONG(a, "axis is x, y or z (up), or a way [x, y, z]");
+    if (jot_get(q, "to")->kind != JSON_NULL && (!duty_number(q, "to", &to) || !(fabs(to) >= .1 && fabs(to) <= 360.))) return WRONG(a, "to is how many degrees it turns, up to 360 one way or the other");
+    if (!opened(a, rel, &g)) return NULL;
+    if (!g.file.tris.n) return WRONG(a, "%s holds no triangles", rel);
+    uint32_t node = PROBE_NONE;
+    for (size_t i = 0; i < g.file.stands.n; i++) {
+        const char *is = g.file.stands.p[i].name;
+        if (!strcmp(is, name) && node == PROBE_NONE) node = (uint32_t)i;
+        if (i < 40) names = jot_fmt(m, "%s%s%s", names, i ? ", " : "", is);
+    }
+    if (node == PROBE_NONE) return WRONG(a, "%s has no node %s; it has %s%s", rel, name, names, g.file.stands.n > 40 ? " .." : "");
+    at = g.file.stands.p[node].at;
+    if (stands->kind != JSON_NULL && !duty_place(stands, &at)) return WRONG(a, "at is a place [x, y, z] in metres");
+    if (!(len(at) < 1e6f)) return WRONG(a, "at is a place [x, y, z] in metres");
+    g.form = probe_shape(m, &g.file, a->tool->threads);
+    probe_pieces(m, &g.file, &g.form);
+    if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
+    const ProbeTurned t = probe_turned(m, &g.file, &g.form, node, at, way, (float)to, a->tool->threads);
+    if (!t.tris) return WRONG(a, "nothing hangs on %s that could turn", name);
+    if (t.tris == g.form.mesh.corners.n / 3) return WRONG(a, "all of %s hangs on %s: nothing is left that it could meet", rel, name);
+    Tree *v = jot_object(m), *o = jot_object(m), *l = jot_list(m);
+    const char *with = "";
+    size_t n = 0;
+    for (size_t i = 0; i < g.file.parts.n; i++) if (probe_hangs(&g.file, g.file.node.p[i], node) && n++ < TOLD) with = jot_fmt(m, "%s%s%s", with, *with ? ", " : "", g.file.parts.p[i].name);
+    jot_set(m, o, "node", jot_words(m, jot_t(name)));
+    jot_set(m, o, "turns", jot_say(m, "%zu tris: %s%s", t.tris, with, n > TOLD ? " .." : ""));
+    jot_set(m, o, "about", jot_say(m, "%s, to %g degrees", probe_at(m, at), to));
+    if (!t.met.n) jot_set(m, o, "free", jot_bool(m, true));
+    else {
+        float first = 1e9f;
+        for (size_t i = 0; i < t.met.n; i++) if (fabsf(t.met.p[i].from) < fabsf(first)) first = t.met.p[i].from;
+        jot_set(m, o, "free_to", jot_real(m, round((double)first * 10.) / 10.));
+        for (size_t i = 0; i < t.met.n && i < TOLD; i++) {
+            const ProbeMeets *x = &t.met.p[i];
+            jot_push(m, l, jot_say(m, "%s meets %s at %.3g degrees, at %s", g.file.parts.p[x->mine].name, g.file.parts.p[x->other].name, (double)x->till, probe_at(m, x->at)));
+        }
+        if (t.met.n > TOLD) jot_push(m, l, jot_say(m, "%zu more", t.met.n - TOLD));
+        jot_set(m, o, "meets", l);
+    }
+    jot_set(m, v, "turn", o);
+    return v;
 }

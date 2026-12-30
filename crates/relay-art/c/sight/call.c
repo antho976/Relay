@@ -311,25 +311,35 @@ static SeePhoto larger(Mem *m, const SeePhoto *p, size_t side) {
     if (k > 1) for (size_t y = 0; y < o.h; y++) for (size_t x = 0; x < w * k; x++) o.px.p[y * o.w + w + gap + x] = AT(p->px, (b[1] + y / k) * p->w + b[0] + x / k);
     return o;
 }
-/// Rows of panels in the order they are asked for, at the width that takes the least room.
+/// Rows of panels in the order they are asked for, at the width that takes the least room. Panels too large for that go by the longer side of the sheet:
+/// whoever looks at it sees it made as small as that side says, and one column of eight large ones was a ribbon with nothing to be seen on it.
 static void packed(SightPanels *l, size_t *w, size_t *h) {
+    enum { FITS, LARGE, PUT };
     float best = FLT_MAX;
-    size_t by = WIDEST;
-    for (int turn = 0; turn < 2; turn++) for (size_t wide_ = turn ? by : 200; wide_ <= (turn ? by : (size_t)WIDEST); wide_ += 25) {
-        size_t x = 0, y = 0, high = 0, over = 0;
-        for (size_t i = 0; i < l->n; i++) {
-            SightPanel *p = &l->p[i];
-            if (x && x + p->is.w > wide_) { y += high + 2; x = high = 0; }
-            if (turn) { p->x = x; p->y = y; }
-            x += p->is.w;
-            over = x > over ? x : over;
-            x += 3;
-            high = p->is.h + SIGHT_HEAD > high ? p->is.h + SIGHT_HEAD : high;
+    size_t by = WIDEST, all = 0;
+    for (size_t i = 0; i < l->n; i++) all += l->p[i].is.w + 3;
+    for (int turn = FITS; turn <= PUT; turn++) {
+        if (turn == LARGE && best < FLT_MAX) continue;
+        const size_t to = turn == PUT ? by : turn == LARGE && all > WIDEST ? all : WIDEST;
+        for (size_t wide_ = turn == PUT ? by : 200; wide_ <= to; wide_ += 25) {
+            size_t x = 0, y = 0, high = 0, over = 0;
+            for (size_t i = 0; i < l->n; i++) {
+                SightPanel *p = &l->p[i];
+                if (x && x + p->is.w > wide_) { y += high + 2; x = high = 0; }
+                if (turn == PUT) { p->x = x; p->y = y; }
+                x += p->is.w;
+                over = x > over ? x : over;
+                x += 3;
+                high = p->is.h + SIGHT_HEAD > high ? p->is.h + SIGHT_HEAD : high;
+            }
+            y += high;
+            if (turn == PUT) { *w = over ? over : 1; *h = y ? y : 1; }
+            if (turn == PUT || !over || !y || (turn == FITS && y > WIDEST)) continue;
+            // Of two that take about the same, the one that is no strip.
+            float worth = (float)(over * y) * (1.f + 0.05f * fabsf(log2f((float)over / (float)y / 1.4f)));
+            if (turn == LARGE) worth = (float)(over > y ? over : y) + 1e-4f * (float)(over + y);
+            if (worth < best) { best = worth; by = wide_; }
         }
-        y += high;
-        if (turn) { *w = over ? over : 1; *h = y ? y : 1; }
-        // Of two that take about the same, the one that is no strip.
-        else if (over && y && y <= 1500) { const float worth = (float)(over * y) * (1.f + 0.05f * fabsf(log2f((float)over / (float)y / 1.4f))); if (worth < best) { best = worth; by = wide_; } }
     }
 }
 SeePaper sight_sheet(Mem *m, SightPanels *all, bool laid) {
@@ -417,7 +427,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         // A side and how far it is turned from there: one way; what is turned already is told.
         Stance w;
         double by[2] = {0., 0.};
-        if (f->kind != JSON_TEXT) return folder_fail(m, "from says where it is seen from already: [turn, tilt]; leave out turn and tilt");
+        if (f->kind != JSON_TEXT) return folder_fail(m, "from, or views, says where it is seen from already, such as [turn, tilt]: leave that out, or turn and tilt");
         if (!way_of(&c, f, &w)) return folder_fail(m, c.why);
         json_f64(&turned.list[0], &by[0]);
         if (json_f64(&turned.list[1], &by[1])) w.tilt = withinf((float)by[1], -90.f, 90.f);

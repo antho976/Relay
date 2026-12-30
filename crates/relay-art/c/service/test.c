@@ -30,6 +30,7 @@
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
 //   test elsewhere <n>   what goes to other people's programs is whole in itself and says no null; an .obj, a .ply and a .stl of theirs are read, a .dae is refused in words
+//   test byhand <n>      a file somebody's own code wrote: words as a shell and Python carry them, help for a call, sheets, a camera that looks past
 //   test asks ..         what the daemon starts for each
 // run: meant 2
 // run: typed 1
@@ -60,6 +61,7 @@
 // run: elsewhere 2
 // run: one 2
 // run: settled 2
+// run: byhand 2
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -2093,6 +2095,74 @@ static void honest(unsigned threads) {
         {TILT_("tex.axis(\"r\", at=(0, 0, .2), rot=(30, 0, 0)).step(.1, .2)"), BUILD_, "\"ok\":true", NULL}, {TILT_("tex.axis(\"u\", rot=(30, 0, 0))"), BUILD_, "has no at= or rot=", NULL}, {TILT_("tex.axis(\"w\")"), BUILD_, "degrees round z", NULL}};
     meant_all(OF, sizeof OF / sizeof *OF, threads);
 }
+/// What those met who made a .glb with their own code and had this program look at it: words a shell carries, a sheet that is no ribbon, what is told of a camera
+/// that looks past, and of a part that turns.
+static void by_hand(unsigned threads) {
+    static const char STAND[] = "a = Asset(\"SM_Stand\")\na.box((.4, .3, .02), at=(0, 0, .01), mat=\"Steel\")\na.box((.02, .02, .5), at=(.2, .1, .25), mat=\"Oak\")\na.done()\n";
+    static const struct { const char *said, *is; } LOOSE[] = {
+        {"[.22, -.5, 1., +3, (1, 2,), True, None, 'a\\'\"b.5']", "[0.22,-0.5,1.0,3,[1,2],true,null,\"a'\\\"b.5\"]"}, {"{'from': (0, -.4, .5), 'far': False,}", "{\"from\":[0,-0.4,0.5],\"far\":false}"},
+        {"{\"a\": \"True .5 (x)\"}", "{\"a\":\"True .5 (x)\"}"}, {"[1e+3, 1.5e-2]", "[1e+3,1.5e-2]"}, {"[.4,-.22,.5}", NULL}, {"Trueish", NULL}, {"", NULL}, {"'open", NULL}, {"[1..2]", NULL}, {"front", NULL}};
+    static const struct { const char *req, *has, *hasnt; } ASK[] = {
+        {"\"op\":\"export\",\"recipe\":\"stand.star\",\"dir\":\"any\",\"engine\":\"any\"", "\"ok\":true", NULL},
+        {"\"op\":\"check\",\"path\":\"any/SM_Stand.glb\",\"more\":\"hole\"", "\"hole\":\"none\"", NULL}, {"\"op\":\"check\",\"path\":\"any/SM_Stand.glb\",\"more\":\"parts\"", "\"parts\":[", NULL},
+        {"\"op\":\"check\",\"path\":\"any/SM_Stand.glb\",\"more\":\"all\"", "x, -z, y of the file", NULL}, {"\"op\":\"check\",\"path\":\"any/SM_Stand.glb\",\"more\":\"none\"", "more has no `none`", NULL},
+        {"\"op\":\"build\",\"recipe\":\"stand.star\",\"assets\":\"SM_Nix\"", "\"ok\":false", NULL},
+        {"\"op\":\"query\",\"recipe\":\"any/SM_Stand.glb\",\"q\":{\"turn\":\"nix\"}", "has no node nix; it has", NULL}, {"\"op\":\"query\",\"recipe\":\"any/SM_Stand.glb\",\"q\":{\"turn\":\"SM_Stand\",\"axis\":\"up\"}", "axis is x, y or z", NULL},
+        {"\"op\":\"query\",\"recipe\":\"any/SM_Stand.glb\",\"q\":{\"turn\":\"SM_Stand\",\"deg\":9}", "turn has no `deg`", NULL}, {"\"op\":\"query\",\"recipe\":\"any/SM_Stand.glb\",\"q\":{\"turn\":\"SM_Stand\",\"to\":1e9}", "to is how many degrees", NULL},
+        {"\"op\":\"query\",\"recipe\":\"any/SM_Stand.glb\",\"q\":{\"turn\":\"SM_Stand\"}", "nothing is left that it could meet", NULL}, {"\"op\":\"query\",\"recipe\":\"stand.star\",\"q\":{\"turn\":\"SM_Stand\"}", "turn is asked of a .glb", NULL},
+        {"\"op\":\"view\",\"path\":\"any/SM_Stand.glb\",\"turn\":20,\"views\":[\"front\",\"back\"]", "from, or views, says where", NULL}, {"\"op\":\"view\",\"path\":\"any/SM_Stand.glb\",\"turn\":20,\"from\":[\"front\",\"back\"]", "from, or views, says where", NULL},
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":2,\"floor\":\"none\"", "\"ok\":true", "nothing is known"},
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":2,\"floor\":\"flurb\"", "floor: nothing is known of", NULL}, {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":2,\"floor\":\"oak\"", "\"ok\":true", "nothing is known"},
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":2,\"floor\":{\"color\":[0.1,0.2,0.3]}", "\"ok\":true", NULL},
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":2,\"mats\":{\"Oak\":\"flurb\"}", "Oak: nothing is known of", NULL},
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":2,\"camera\":{\"from\":[0,-3,1],\"to\":[0,-8,1]}", "it lies from [-0.2, -0.15, ", NULL},
+        // Dark by the light it stands in, and dark of itself.
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":8,\"exposure\":-5,\"mats\":{\"*\":{\"color\":\"#a0a0a0\",\"metal\":0,\"rough\":1}}", "its own colours 0.6", NULL},
+        {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":8,\"mats\":{\"*\":{\"color\":\"#141414\",\"metal\":0,\"rough\":1,\"shine\":0}}", "\"ok\":true", "it is dark"}};
+    static const char *const CALLS[] = {"view", "render", "check", "query", "spec", "stop", "serve", "grain", "stats"};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    for (size_t i = 0; i < sizeof LOOSE / sizeof *LOOSE; i++) {
+        const Tree *t = service_loose(&m, jot_t(LOOSE[i].said), &w);
+        const char *is = t ? jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, t, false))) : NULL;
+        if (!is != !LOOSE[i].is || (is && strcmp(is, LOOSE[i].is))) SAY("%s is read as %s\n", LOOSE[i].said, is ? is : "nothing");
+        if (!is && i == 4 && (w.line != 1 || w.column != 12)) SAY("%s is wrong at %zu:%zu\n", LOOSE[i].said, w.line, w.column);
+    }
+    for (size_t i = 0; i < sizeof CALLS / sizeof *CALLS; i++) {
+        const Text t = service_help(&m, CALLS[i]);
+        const char *head = jot_fmt(&m, "relay-art %s", CALLS[i]);
+        if (t.n < strlen(head) || memcmp(t.p, head, strlen(head))) SAY("%s: no help\n", CALLS[i]);
+        if (i < 4 && !memmem(t.p, t.n, "Its options", 11)) SAY("%s: its options are not told\n", CALLS[i]);
+    }
+    if (service_help(&m, "vie").n || service_help(&m, "").n) SAY("a call there is none of has help\n");
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "stand.star"), STAND, sizeof STAND - 1);
+    for (int again = 0; again < 2; again++) for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", ASK[i].req, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, ASK[i].has) || (ASK[i].hasnt && strstr(said, ASK[i].hasnt))) SAY("%s does not say %s, or says %s:\n%s\n", ASK[i].req, ASK[i].has, ASK[i].hasnt ? ASK[i].hasnt : "", said);
+    }
+    // Four large sides stand two by two, and four cameras in one picture as large as each is shown alone, told in their order.
+    const Tree *sides = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"view\",\"path\":\"any/SM_Stand.glb\",\"from\":[\"front\",\"left\",\"back\",\"right\"],\"size\":800,\"root\":\"%s\"}", root)), &w), -1);
+    const Tree *eyes = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":300,\"samples\":1,\"camera\":[{\"name\":\"near\",\"turn\":10},{\"turn\":90},{\"turn\":180}],\"root\":\"%s\"}", root)), &w), -1);
+    const Tree *of[2] = {jot_get(sides, "path"), jot_get(eyes, "preview")};
+    for (int i = 0; i < 2; i++) {
+        Bytes b = {0};
+        Wrong no;
+        Text t;
+        if (!jot_word(of[i], &t) || !file_load(&m, fmt3(&m, root, jot_word_of(&m, t)), 1 << 26, &b, &no) || b.n < 24) { SAY("no sheet of %s\n", i ? "cameras" : "sides"); continue; }
+        const unsigned wide = (unsigned)b.p[18] << 8 | b.p[19], high = (unsigned)b.p[22] << 8 | b.p[23];
+        if (wide > 2 * high || high > 2 * wide || wide < 600) SAY("a sheet of %s is %u by %u\n", i ? "cameras" : "sides", wide, high);
+    }
+    if (!strstr(jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, eyes, false))), "all 3 in one picture, by rows: near, 2, 3")) SAY("which camera is where is not told: %.*s\n", TREE_T(jot_text(&m, eyes, false)));
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("what was made by hand is looked at as its maker asks");
+}
 /// Whether a thing of JSON says null somewhere: glTF has none.
 static bool nothing_in(const Tree *t) { if (t->kind == JSON_NULL) return true; bool is = false; if (t->kind == JSON_OBJECT || t->kind == JSON_LIST) for (size_t i = 0; i < t->n; i++) is |= nothing_in(t->p[i].is); return is; }
 static const Tree *gltf_of(Mem *m, const char *path, Bytes *b) {
@@ -2186,6 +2256,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "typed")) typed();
     else if (!strcmp(argv[1], "meant")) meant((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "honest")) honest((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "byhand")) by_hand((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "kits")) kits((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));
     else if (!strcmp(argv[1], "adopts")) adopts();

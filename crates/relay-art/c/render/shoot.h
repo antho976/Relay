@@ -33,6 +33,7 @@ typedef struct {
     double sums[3];
     Reals spent;
     double took[2];
+    float own;                              // how bright, as a screen shows it, the subject's colours are of themselves; 0: not known
 } Film;
 /// `stop`, asked before each part of the work, says whether to leave off: what is given then is of no use. May be null.
 typedef struct { bool (*stop)(void *of); void *of; } Stop;

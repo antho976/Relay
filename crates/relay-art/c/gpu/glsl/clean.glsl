@@ -386,7 +386,9 @@ void main() {
             vec4 q = light[j];
             // An edge looks as noise does, but only where it is: what is sure of itself on both
             // sides of it is left out of it.
-            float l = abs(lp - bright(q.xyz, b)) / (2.5 * sqrt(min(mine.x, theirs.x * 2.)) + 1e-4 + abs(lp) * 0.004);
+            // On an outline each colour is asked for itself (render/tidy_steps.h).
+            vec3 off = abs(light[i].xyz - q.xyz) * b;
+            float l = mix(abs(lp - bright(q.xyz, b)), max(max(off.x, off.y), off.z) / lum(b), unsure[i].x >= 1e-6) / (2.5 * sqrt(min(mine.x, theirs.x * 2.)) + 1e-4 + abs(lp) * 0.004);
             float k = k0 * exp(-(apart(i, j) + l));
             sum += q * k;
             noise += o.x * k * k;

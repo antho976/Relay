@@ -103,11 +103,14 @@ Json ask_meant(Star *s, const Json *v) {
     const Json own_ = named(s, v, SPP, COUNT(SPP));
     Json o = opened(s, &own_, 1, &p);
     pixels(s, &o, p);
+    static const char *const NONE[] = {"none", "None", "no", "off", "false", "False"};
     size_t kept = 0;
     // No floor is none said.
     for (size_t i = 0; i < o.n; i++) {
         for (size_t k = 0; k < COUNT(PLAIN); k++) if (is(&p[i], "background") && json_is(&p[i].is, PLAIN[k].said)) p[i].is = text_(PLAIN[k].is);
-        if (!is(&p[i], "floor") || p[i].is.kind != JSON_FALSE) p[kept++] = p[i];
+        bool none = p[i].is.kind == JSON_FALSE;
+        for (size_t k = 0; k < COUNT(NONE); k++) none |= json_is(&p[i].is, NONE[k]);
+        if (!is(&p[i], "floor") || !none) p[kept++] = p[i];
     }
     o.n = kept;
     // The way of the camera, said of the picture.
