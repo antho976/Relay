@@ -365,13 +365,12 @@ static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, fl
     // ---- finer than its pixels
     Floats ridge = {0};
     size_t many = 0;
-    float left = 0.f;
     for (size_t i = 0; i < grains->n; i++) {
         const Grain *g = &grains->p[i];
         const Asked *a = &AT(*all, g->which);
         if (a->part != part) continue;
         many++;
-        if (g->ridge > 0.f && g->ridge < a->wide * 2.2f && g->left < .97f) { PUSH(own, ridge, g->ridge); left += g->left; }
+        if (g->ridge > 0.f && g->ridge < a->wide * 2.2f && g->left < .97f) PUSH(own, ridge, g->ridge);
     }
     if (many && ridge.n * 12 > many) {
         const float is = middle(own, &ridge), times = px / (is / 3.f);

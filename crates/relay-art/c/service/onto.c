@@ -196,11 +196,11 @@ const char *onto_held(Mem *m, const ProbeFile *f, const OntoHeavies *heavy_, siz
     }
     if (*tiled) PUSH(m, *said, jot_fmt(m, "%s: its UVs go outside the picture, so it is a tile and nothing is baked into it", tiled));
     bake_high_bare(h);
-    // A steep side is steep in the picture too: what faces as the heavy one does is not broken.
+    // A steep side is steep in the picture too, and a bevel is no relief: what faces as the heavy one does is neither broken nor odd.
     bool off = !judged;
     for (size_t i = 0; i < out->n; i++) off |= !strcmp(out->p[i].check, "bake_off") || !strcmp(out->p[i].check, "bake_green");
     ProbeFinds left = {0};
-    for (size_t i = 0; i < out->n; i++) if (off || strcmp(out->p[i].check, "normal_broken")) PUSH(m, left, out->p[i]);
+    for (size_t i = 0; i < out->n; i++) if (off || (strcmp(out->p[i].check, "normal_broken") && strcmp(out->p[i].check, "normal_odd"))) PUSH(m, left, out->p[i]);
     *out = left;
     return NULL;
 }

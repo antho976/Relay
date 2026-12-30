@@ -644,7 +644,7 @@ static void laying(High *h, unsigned threads) {
         for (uint32_t f = 0; f < faces; f++) {
             const uint32_t p = PART(f);
             if (p >= h->own || !(area.p[p] > 0.)) continue;
-            const double each = area.p[p] / SOUNDED, a = (double)len(face_way(m, f));
+            const double each = area.p[p] / (double)SOUNDED, a = (double)len(face_way(m, f));
             const uint32_t *v = &m->corners.p[(size_t)f * 3];
             for (double x = ceil(gone.p[p] / each - .5) + .5; x * each < gone.p[p] + a; x += 1.) {
                 const uint32_t i = turn_++;
@@ -682,7 +682,8 @@ static void laying(High *h, unsigned threads) {
             size_t all = 0;
             for (size_t i = 0; i < w.p.n; i++) if (w.part.p[i] == p) { all++; if (w.off.p[i] >= 0.f) PUSH(&own, off, ((Keyed){(uint64_t)(uint32_t)rank(w.off.p[i]), (uint32_t)i})); }
             h->laid[p].share = all ? (float)off.n / (float)all : 1.f;
-            if (!all || off.n * 10 < all * 9) continue;
+            // A badge or a row of rivets covers little of a part, and is meant to; one that covers most of it is meant for all of it.
+            if (!all || off.n * 10 < all * 6) continue;
             sort_keyed(&own, &off, &spare, 1);
             // A ray that leans by a right angle's half lands as far aside as the detail is high: within twice that none crosses its neighbour.
             h->laid[p] = (struct Laid){true, w.off.p[AT(off, off.n * 9 / 10).v] * 2.f, h->laid[p].share};

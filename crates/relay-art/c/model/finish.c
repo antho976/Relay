@@ -66,7 +66,7 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     // A dense scan turns by less than that from each face to the next, all the way round: one plane from end to end it is not, and each of its faces is its own.
     Flags round_ = flags(mem, faces);
     for (uint32_t f = 0; f < faces; f++) if (dot(unit(AT(*face_n, f)), unit(AT(*face_n, AT(facet, f)))) < 0.9999f) AT(round_, AT(facet, f)) = 1;
-    for (uint32_t f = faces; f--;) if (AT(round_, AT(facet, f))) AT(facet, f) = f;
+    for (uint32_t f = (uint32_t)faces; f--;) if (AT(round_, AT(facet, f))) AT(facet, f) = f;
     Floats large = zeroes(mem, faces);
     for (size_t f = 0; f < faces; f++) AT(large, AT(facet, f)) += len(AT(*face_n, f));
     // The faces of each fan, then their weighted sum.

@@ -518,6 +518,164 @@ static void detailed(void) {
     bake_high_bare(told);
     mem_close(&m); mem_close(&own);
 }
+// ---- a light plate and the heavy one laid over it, as a maker's two files are (proof.c, and what bake.c does with those)
+/// Boxes with a top of n by n, `rise` of which is how much higher it is somewhere; each way by itself, or (`soft`) as if it had no edges.
+typedef struct { Mem *m; V3s at, way; V2s uv; Tris tris; Ids part, mat; } Slabs;
+static void slab(Slabs *s, V3 lo, V3 hi, size_t n, float (*rise)(float, float), bool soft, uint32_t part, float gap) {
+    static const int ACROSS[6][3] = {{0, 1, 1}, {1, 0, 0}, {1, 2, 1}, {2, 1, 0}, {2, 0, 1}, {0, 2, 0}};      // u, v, whether it is on the far side: top, bottom, +x -x +y -y
+    for (int side = 0; side < 6; side++) {
+        const int u = ACROSS[side][0], v = ACROSS[side][1], w = 3 - u - v;
+        const size_t many = side ? 1 : n;
+        const uint32_t from = (uint32_t)s->at.n;
+        for (size_t j = 0; j <= many; j++) for (size_t i = 0; i <= many; i++) {
+            const float a = (float)i / (float)many, b = (float)j / (float)many;
+            V3 p;
+            p.c[u] = (lo.c[u] + (hi.c[u] - lo.c[u]) * a); p.c[v] = (lo.c[v] + (hi.c[v] - lo.c[v]) * b); p.c[w] = ACROSS[side][2] ? hi.c[w] : lo.c[w];
+            if (!side && rise) p.c[2] += rise(p.c[0], p.c[1]);
+            PUSH(s->m, s->at, p);
+        }
+        for (size_t j = 0; j < many; j++) for (size_t i = 0; i < many; i++) {
+            const uint32_t a = from + (uint32_t)(j * (many + 1) + i), c[4] = {a, a + 1, a + (uint32_t)many + 2, a + (uint32_t)many + 1};
+            static const int CUT[6] = {0, 1, 2, 0, 2, 3};
+            for (int t = 0; t < 2; t++) {
+                Tri x;
+                for (int k = 0; k < 3; k++) x.v[k] = c[CUT[t * 3 + k]];
+                const V3 flat = unit(cross(sub(s->at.p[x.v[1]], s->at.p[x.v[0]]), sub(s->at.p[x.v[2]], s->at.p[x.v[0]])));
+                for (int k = 0; k < 3; k++) {
+                    const uint32_t q = x.v[k] - from;
+                    const float fu = (float)(q % (many + 1)) / (float)many, fv = (float)(q / (many + 1)) / (float)many;
+                    // The top has most of the picture, the others a strip each beside it, `gap` apart.
+                    const V2 at = side ? (V2){{.66f + gap + fu * .3f, .02f + (float)(side - 1) * (.15f + gap) + fv * .15f}} : (V2){{.02f + fu * .64f, .02f + fv * .64f}};
+                    const V3 mid = mul(add(lo, hi), .5f), off = sub(s->at.p[x.v[k]], mid);
+                    PUSH(s->m, s->uv, at);
+                    PUSH(s->m, s->way, soft ? unit(v3(off.c[0] / (hi.c[0] - lo.c[0]), off.c[1] / (hi.c[1] - lo.c[1]), off.c[2] / (hi.c[2] - lo.c[2]))) : flat);
+                }
+                PUSH(s->m, s->tris, x); PUSH(s->m, s->part, part); PUSH(s->m, s->mat, 0);
+            }
+        }
+    }
+}
+static Mesh slabs(Slabs *s, bool places) {
+    Mesh o = mesh_of_tris(s->m, s->at, s->tris);
+    const Data way = {.kind = OF_V3, .v3 = s->way}, uv = {.kind = OF_V2, .v2 = s->uv}, part = {.kind = OF_U32, .u32 = s->part}, mat = {.kind = OF_U32, .u32 = s->mat};
+    if (!mesh_set(s->m, &o, "normal", BY_CORNER, &way) || !mesh_set(s->m, &o, "part", BY_FACE, &part) || !mesh_set(s->m, &o, "mat", BY_FACE, &mat)) SAY("a slab without its layers\n");
+    if (places && !mesh_set(s->m, &o, "uv", BY_CORNER, &uv)) SAY("a slab without its places\n");
+    return places ? mesh_weld(s->m, &o, 1e-6f, 1) : o;
+}
+static float sunk(float x, float y) { return x * x + y * y < .0036f ? -.002f : 0.f; }                          // a round hollow, 2 mm deep: below the light plate all of it
+static float deep_(float x, float y) { return .004f * sinf(x * 160.f) * sinf(y * 160.f) - .008f; }
+static float waved(float x, float y) { return .001f * sinf(x * 160.f) * sinf(y * 160.f); }
+static float threads_(float x, float y) { (void)y; return .00008f * sinf(x * 6.2831853f / .0008f); }           // 0.8 mm from one to the next
+static size_t told_as(const BakeFlaws *l, const char *check) { size_t n = 0; for (size_t i = 0; i < l->n; i++) n += !strcmp(l->p[i].check, check); return n; }
+static void laid_over(void) {
+    enum { SIDE = 256 };
+    static const struct { const char *what, *tells; float (*rise)(float, float); float ends, gap; bool soft; } TRY[] = {
+        {"a hollow", NULL, sunk, .1f, .04f, false}, {"waves", NULL, waved, .1f, .04f, false}, {"a heavy one that ends too soon", "bake_miss", waved, .085f, .04f, false}, {"half a heavy one", "bake_miss", waved, .02f, .04f, false},
+        {"threads finer than the pixels", "bake_fine", threads_, .1f, .04f, false}, {"a plate shaded round its edges", "bake_s", deep_, .1f, .04f, true}, {"the same with detail that lies on it", NULL, waved, .1f, .04f, true},
+        {"pieces that touch", "bake_room", waved, .1f, .005f, false}};
+    for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
+        Mem m;
+        mem_open(&m);
+        Slabs a = {.m = &m}, b = {.m = &m};
+        slab(&a, v3(-.1f, -.1f, 0.f), v3(.1f, .1f, .03f), 1, NULL, TRY[i].soft, 0, TRY[i].gap);
+        const Mesh low = slabs(&a, true);
+        for (size_t f = 0; f < a.tris.n; f++) { PUSH(&m, b.tris, a.tris.p[f]); PUSH(&m, b.part, 0); PUSH(&m, b.mat, 0); }
+        for (size_t k = 0; k < a.at.n; k++) PUSH(&m, b.at, a.at.p[k]);
+        for (size_t k = 0; k < a.way.n; k++) { PUSH(&m, b.way, a.way.p[k]); PUSH(&m, b.uv, a.uv.p[k]); }
+        slab(&b, v3(-.1f, -.1f, 0.f), v3(TRY[i].ends, .1f, .03f), TRY[i].rise == threads_ ? 1400 : 240, TRY[i].rise, false, 1, .04f);
+        const Mesh high = slabs(&b, false);
+        Flags on = {0};
+        for (size_t f = 0; f < faces_of(&low); f++) PUSH(&m, on, 1);
+        Layout l;
+        Wrong w = {0};
+        if (!uv_kept(&m, &low, on, SIDE, 2, &l, &w)) SAY("%s: %s\n", TRY[i].what, w.why);
+        const Model of = bake_model(&m, &low, &l, bake_tangents(&m, &low, l.uv));
+        size_t twice;
+        const Ids faces = bake_raster(&m, &l, SIDE, 0, 2, &twice);
+        High *h = bake_high(&m, &high, 1, &low, 0.f, 2);
+        const char *const names[] = {"Plate"};
+        const BakeProof p = {.model = &of, .high = h, .faces = faces, .side = SIDE, .names = names, .n = 1, .kept = true};
+        const BakeFlaws one = bake_proved(&m, &p, 1), four = bake_proved(&m, &p, 4);
+        if (one.n != four.n) SAY("%s: %zu lines on one thread, %zu on four\n", TRY[i].what, one.n, four.n);
+        for (size_t k = 0; k < one.n; k++) if (strcmp(one.p[k].message, four.p[k].message)) SAY("%s: told otherwise on four threads: %s\n", TRY[i].what, four.p[k].message);
+        size_t found = 0;
+        for (size_t k = 0; k < one.n; k++) {
+            if (!TRY[i].tells || strncmp(one.p[k].check, TRY[i].tells, strlen(TRY[i].tells))) SAY("%s: a false alarm, %s: %s\n", TRY[i].what, one.p[k].check, one.p[k].message);
+            if (!*one.p[k].message || !*one.p[k].fix) SAY("%s: a line without words\n", TRY[i].what);
+            found++;
+        }
+        if (TRY[i].tells && !found) SAY("%s: nothing is told of it\n", TRY[i].what);
+        // What lies under the light plate is in no shade of it.
+        Fields asks = {0};
+        PUSH(&m, asks, ((Field){.is = F_AO, .a = 0.1}));
+        const Probes shade = bake_probes(&m, &of, h, asks, SIDE, 2);
+        float missed;
+        const Unders under = bake_under(&m, &of, h, faces, SIDE, 2, &missed);
+        double sum = 0.;
+        size_t many = 0, off = 0;
+        for (size_t k = 0; k < faces.n; k++) {
+            if (faces.p[k] == NONE || l.piece.p[faces.p[k]] != l.piece.p[0] || under.p[k].face == NONE) continue;
+            const size_t small = shade.p[0].small.v.n == faces.n ? k : (k / SIDE / 2) * (SIDE / 2) + k % SIDE / 2;
+            if (small < shade.p[0].small.v.n) { sum += (double)shade.p[0].small.v.p[small]; many++; }
+            if (under.p[k].face < faces_of(&low)) off++;
+        }
+        if (!many || sum / (double)many < .8) SAY("%s: a plate in the open is %.2f in light\n", TRY[i].what, many ? sum / (double)many : 0.);
+        if (off && TRY[i].ends > .08f) SAY("%s: %zu pixels show the light plate itself\n", TRY[i].what, off);
+        if ((missed > .02f) != (TRY[i].ends < .09f)) SAY("%s: %.1f %% found nothing\n", TRY[i].what, (double)missed * 100.);
+        // The same with a picture of its own: as it was baked nothing is told of it, with green turned that is, and shifted it faces otherwise.
+        if (TRY[i].rise == waved && !TRY[i].tells && !TRY[i].soft) for (int spoilt = 0; spoilt < 3; spoilt++) {
+            LIST(Rgba, Dots);
+            Dots dots = {0};
+            SIZED(&m, dots, SIDE * SIDE);
+            for (size_t k = 0; k < dots.n; k++) {
+                const Under *u = &under.p[spoilt == 2 ? (k + 37 * SIDE + 11) % dots.n : k];
+                const float x = u->n.c[0], y = u->n.c[1];
+                dots.p[k] = (Rgba){{(uint8_t)(x * 127.5f + 127.5f), (uint8_t)((spoilt == 1 ? -y : y) * 127.5f + 127.5f), (uint8_t)(sqrtf(mostf(1.f - x * x - y * y, 0.f)) * 127.5f + 127.5f), 255}};
+            }
+            BakeProof q = p;
+            q.picture = dots.p; q.bump = 1.f;
+            const BakeFlaws is = bake_proved(&m, &q, 2);
+            // Waves no steeper than nine degrees: shifted they are never 25 degrees off, and that is no fault worth a line.
+            if (told_as(&is, "bake_green") != (spoilt == 1) || told_as(&is, "bake_off")) SAY("a normal picture, spoilt %d: %s\n", spoilt, is.n ? is.p[0].message : "nothing");
+        }
+        bake_high_bare(h);
+        mem_close(&m);
+    }
+    // Two plates a finger's breadth apart, the rays starting farther out than that: each takes its own.
+    Mem m;
+    mem_open(&m);
+    Slabs a = {.m = &m}, b;
+    for (uint32_t k = 0; k < 2; k++) slab(&a, v3(-.1f, -.1f, (float)k * .036f), v3(.1f, .1f, .03f + (float)k * .036f), 1, NULL, false, 0, .04f);
+    const Mesh two = slabs(&a, true);
+    b = (Slabs){.m = &m};
+    for (size_t f = 0; f < a.tris.n; f++) { PUSH(&m, b.tris, a.tris.p[f]); PUSH(&m, b.part, 0); PUSH(&m, b.mat, 0); }
+    for (size_t k = 0; k < a.at.n; k++) PUSH(&m, b.at, a.at.p[k]);
+    for (size_t k = 0; k < a.way.n; k++) { PUSH(&m, b.way, a.way.p[k]); PUSH(&m, b.uv, a.uv.p[k]); }
+    for (uint32_t k = 0; k < 2; k++) slab(&b, v3(-.1f, -.1f, (float)k * .036f), v3(.1f, .1f, .03f + (float)k * .036f), 200, waved, false, 1, .04f);
+    const Mesh high = slabs(&b, false);
+    Flags on = {0};
+    for (size_t f = 0; f < faces_of(&two); f++) PUSH(&m, on, 1);
+    Layout l;
+    Wrong w = {0};
+    if (!uv_kept(&m, &two, on, 128, 2, &l, &w)) SAY("two plates: %s\n", w.why);
+    const Model of = bake_model(&m, &two, &l, bake_tangents(&m, &two, l.uv));
+    High *h = bake_high(&m, &high, 1, &two, .02f, 2);
+    bake_high_grown(h, 2);
+    size_t wrong = 0, asked = 0;
+    for (uint32_t f = 0; f < faces_of(&two); f++) for (int k = 0; k < 40; k++) {
+        const V2 *u = &l.uv.p[(size_t)f * 3];
+        const float s = ((float)(k % 8) + .5f) / 16.f, t = ((float)(k / 8) + .5f) / 10.f;
+        V3 out;
+        Spot there;
+        float up;
+        const Spot is = bake_spot(&of, f, 128, (u[0].c[0] + (u[1].c[0] - u[0].c[0]) * s + (u[2].c[0] - u[0].c[0]) * t) * 128.f, (1.f - (u[0].c[1] + (u[1].c[1] - u[0].c[1]) * s + (u[2].c[1] - u[0].c[1]) * t)) * 128.f, true, &out);
+        asked++;
+        if (!bake_reached(h, &is, out, &there, &up, NULL) || fabsf(up) > .0015f || dot(there.n, unit(face_way(&two, f))) < .8f) wrong++;
+    }
+    if (wrong) SAY("two plates: %zu of %zu rays find the other one's surface\n", wrong, asked);
+    bake_high_bare(h);
+    mem_close(&m);
+}
 /// The edge of a round spot on a sheet is as far as it is, by the tree as by looking at every place of it, on one thread and on four; and what runs down does.
 static void shores(void) {
     enum { SIDE = 96 };
@@ -735,6 +893,7 @@ static void all(void) {
     lines();
     left_over();
     detailed();
+    laid_over();
     uint64_t sum = 0;
     char dir[64];
     folder(dir);
