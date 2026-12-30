@@ -7,7 +7,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         "{\"do\": \"unwrap\", \"size\": 32}", "{\"do\": \"bake\", \"size\": 16, \"want\": [\"normal\", \"color\", \"height\", \"p\", \"n\", \"face\", \"mat\", \"mask\"], \"mats\": [\"A\", \"B\"]}",
         "{\"do\": \"bake\", \"size\": 16, \"want\": [\"ao\", \"edge\", \"cavity=.01\"], \"cage\": 0.1, \"mats\": [\"A\"]}", "{\"do\": \"normals\", \"sharp\": 40}", "{\"do\": \"far\", \"tris\": [0.5, 4], \"mats\": [\"A\", \"B\"]}",
         "{\"do\": \"collide\", \"how\": \"mesh\"}", "{\"do\": \"collide\", \"how\": \"convex\", \"pieces\": 3}", "{\"do\": \"bones\", \"mats\": [\"A\"], \"hard\": [\"A\"]}", "{\"do\": \"write\", \"mats\": [\"A\", \"B\"], \"sockets\": {\"x\": [0, 0, 1]}}",
-        "{\"do\": \"write\", \"mats\": [\"A\"], \"bones\": [\"root\", \"top\"], \"clips\": [\"Nod\"], \"clip\": [{\"fps\": 10, \"loop\": true}], \"shapes\": [\"wide\"]}", "{\"do\": \"pixels\"}"};
+        "{\"do\": \"write\", \"mats\": [\"A\"], \"bones\": [\"root\", \"top\"], \"clips\": [\"Nod\"], \"clip\": [{\"fps\": 10, \"loop\": true}], \"shapes\": [\"wide\"]}", "{\"do\": \"pixels\"}", "{\"do\": \"onebody\", \"names\": [\"a\"]}"};
     if (n < 3) return 0;
     Mem m;
     JsonWrong w;

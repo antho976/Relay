@@ -18,7 +18,7 @@ static float wanted(const OneEven *e, V3 p) {
     const float size = AT(e->size, b->joint);
     float at = b->k > 0.f ? withinf(size, .5f * e->detail * b->k / ONE_ROUND, e->detail * b->k / ONE_ROUND) : size;
     float o = at + .45f * mostf(n.d - .8f * b->k, 0.f);
-    if (b->fold > 0.f) o = leastf(o, .5f * b->fold + .4f * mostf(n.d - 2.f * b->fold, 0.f));
+    if (b->fold > 0.f) o = leastf(o, .33f * b->fold + .4f * mostf(n.d - 2.5f * b->fold, 0.f));
     // A joint hardly round at all is not cut into dust.
     o = mostf(o, size / 16.f);
     return n.d > 2.5f * mostf(b->k, size) ? FLT_MAX : o;

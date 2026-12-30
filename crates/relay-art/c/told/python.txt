@@ -11,9 +11,14 @@ Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a beve
 What is wrong with a bake or an unwrap is printed, and in low.told["wrong"]
 A mesh is its arrays: v f uv n c mat (a number of mats for each triangle). A wrong one: ra.Wrong, with row and number
 Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .retopo(6000) .weather("stone") ..; colours, mats and bones stay with
-  their places. ra.solid.blend([a, b, ..], r=.02) one smooth skin over parts; ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
+  their places. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
   mat= names what comes of it. A function of a share of the way (how thick a tube is) goes over, others as words: ra.said("lambda u, v: (u, v, 0)")
   Arrays for a call that reads a .npz: skin=ra.npz(v=m.v, f=m.f, length=numbers_by_point)
+A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m, "thigh_l": m2, "ear_l": m3})  one closed skin, each joint round by how thick
+  the limb is there, more triangles there; the rest stays each part's own, uv and c too. Fingers side by side do not grow together
+  r=.02 | f(p (n, 3)) metres; 0 an edge  fold= how deep a crease is left, as r: behind a knee only  joints={("thigh_*", "trunk"): .05, "ear_*": {"r": .004, "fold": .001}}
+  o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft over each joint; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
+  o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. Do this before unwrap() and bake()
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint   m.point_ways() to push points along   ra.read("x.glb") with its looks
 m + card: laid together as they are, open sheets too, where join wants closed ones
 m.fewer(tris=) keeps uv, tiled too  m.unwrap(size, dense=finer_by_triangle)  m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes

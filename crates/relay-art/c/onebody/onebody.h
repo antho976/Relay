@@ -33,4 +33,5 @@ LIST(OneNear, OneNears);
 typedef struct { uint32_t point, part, tri; V3 share; } OneRow;
 LIST(OneRow, OneRows);
 typedef struct { Mesh mesh; Ids part; OneJoints joints; OneNears nears; OneRows rows; Edges seams; Ids seam_of; size_t own; Ids lone; } OneSkin;      // part, and mesh's "mat" and "uv": by face; own: triangles that are still the parts' own; lone: parts that touch no other
+#define ONE_MOST 2.f             // a joint is no rounder than so many times as thick as it is there: beyond that the limb is gone
 Why onebody_made(Mem *mem, const OneAsk *ask, unsigned threads, OneSkin *out);

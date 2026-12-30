@@ -763,8 +763,16 @@ def one_skin(parts, r=None, joints=None, fold=0, detail=.4):
     bare = [k for k, m in zip(names, held) if m.uv is None]
     if bare and len(bare) < n:
         wrong.append(f"uv: {', '.join(bare)} has none, so the one skin has none. Fix: uv for each part, or unwrap() the skin")
-    for i in none("lone", 1, np.uint32)[:, 0]:
-        wrong.append(f"{names[i]} touches no other part: it is in the skin's mesh, and apart from it. Fix: push it in, by about as much as its joint is round")
+    gone = [i for i in range(n) if not (part == i).any()]
+    if gone:
+        wrong.append(f"{', '.join(names[i] for i in gone)}: wholly within the others, so nothing of it is in the skin. Fix: move it out, or leave it out")
+    lone = [names[i] for i in none("lone", 1, np.uint32)[:, 0] if i not in gone]
+    if lone and n - len(gone) > 1:
+        wrong.append(f"{', '.join(lone)}: touches no other part, so it is in the mesh but apart. Fix: push it in, by about as much as its joint is round")
+    most = [x for x in o.met if x["r"] > 1.98 * x["thick"] > 0]
+    if most:
+        x = min(most, key=lambda x: x["thick"])
+        wrong.append(f"r: {len(most)} of {len(o.met)} joints are rounder than their limb allows, as {x['of'][0]}-{x['of'][1]}, and made {x['r']:.3g} m, twice its {x['thick']:.3g} m from middle to skin. Fix: a smaller r=, in metres")
     o.told = _shown({"wrong": wrong} if wrong else {})
     if all(m.bones is not None and m.bones.names == held[0].bones.names for m in held) and held[0].bones is not None:
         o._hung(held[0].bones, {k: _dense(m.joints, m.weights, len(m.bones)) for k, m in zip(names, held)}, 1)

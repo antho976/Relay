@@ -200,6 +200,29 @@ static void spread(Mem *mem, OneEven *e, const OneRound *r, const Floats *much) 
     }
     copy(e->p.p, to.p, e->p.n * sizeof *e->p.p);
 }
+/// A crease pressed in along the line of a joint. The line runs smooth first, and what is pressed goes the way the skin looks over some triangles, not over one.
+static void creased(Mem *mem, OneEven *e, const OneRound *r, const Floats *far, const Floats *fold) {
+    V3s way = {0}, to = {0};
+    SIZED(mem, to, e->p.n);
+    for (int times = 0; times < 8; times++) {
+        copy(to.p, e->p.p, e->p.n * sizeof *to.p);
+        for (size_t i = 0; i < e->p.n; i++) {
+            if (e->held.p[i] || AT(*fold, i) == 0.f || AT(*far, i) > 0.f) continue;
+            V3 sum = v3(0.f, 0.f, 0.f);
+            int n = 0;
+            for (uint32_t j = AT(r->start, i); j < AT(r->start, i + 1); j++) { const uint32_t c = AT(r->corner, j), a = AT(e->t, c / 3).v[(c + 1) % 3]; if (!(AT(*far, a) > 0.f)) { sum = add(sum, AT(e->p, a)); n++; } }
+            if (n == 2) to.p[i] = lerp(e->p.p[i], mul(sum, .5f), .5f);
+        }
+        copy(e->p.p, to.p, e->p.n * sizeof *to.p);
+    }
+    ways_of(mem, e, &way);
+    for (int times = 0; times < 6; times++) {
+        copy(to.p, way.p, e->p.n * sizeof *to.p);
+        for (size_t i = 0; i < e->p.n; i++) for (uint32_t j = AT(r->start, i); j < AT(r->start, i + 1); j++) { const uint32_t c = AT(r->corner, j); to.p[i] = add(to.p[i], AT(way, AT(e->t, c / 3).v[(c + 1) % 3])); }
+        for (size_t i = 0; i < e->p.n; i++) way.p[i] = unit(to.p[i]);
+    }
+    for (size_t i = 0; i < e->p.n; i++) if (!e->held.p[i]) e->p.p[i] = sub(e->p.p[i], mul(way.p[i], fold->p[i]));
+}
 void onebody_melted(OneEven *e, const OneJoints *joints, const OneReaches *near, bool last) {
     Mem mem_, *mem = &mem_;
     mem_open(mem);
@@ -212,13 +235,15 @@ void onebody_melted(OneEven *e, const OneJoints *joints, const OneReaches *near,
     for (size_t i = 0; i < near->n; i++) AT(w.start, near->p[i].point + 1)++;
     for (size_t i = 0; i < e->p.n; i++) w.start.p[i + 1] += w.start.p[i];
     SIZED(mem, w.all, near->n); SIZED(mem, next, e->p.n); FILL(next, 0);
-    Floats fold = {0}, much = {0};
+    Floats fold = {0}, much = {0}, own_far = {0};
+    SIZED(mem, own_far, e->p.n); FILL(own_far, FLT_MAX);
     SIZED(mem, fold, e->p.n); FILL(fold, 0.f);
     SIZED(mem, much, e->p.n); FILL(much, 0.f);
     for (size_t i = 0; i < near->n; i++) {
         const OneReach *x = &near->p[i];
         const OneJoint *j = &AT(*joints, x->joint);
         AT(w.all, AT(w.start, x->point) + next.p[x->point]++) = (Beside){{j->of[0], j->of[1]}, x->k, x->fold, x->far, 1.f - eased_((x->far - 2.f * x->k) / mostf(1.2f * x->k, 1e-9f))};
+        own_far.p[x->point] = leastf(own_far.p[x->point], x->far);
         if (x->fold > 0.f) {
             // A crease has its bottom on the line, and what it presses out stands on both sides of it.
             const float s = x->far / (.9f * x->fold), t = s - 2.1f;
@@ -245,8 +270,8 @@ void onebody_melted(OneEven *e, const OneJoints *joints, const OneReaches *near,
         copy(e->p.p, w.to.p, e->p.n * sizeof *e->p.p);
         if (times < 3) spread(mem, e, &r, &much);
     }
-    V3s way = {0};
-    ways_of(mem, e, &way);
-    for (size_t i = 0; last && i < e->p.n; i++) if (!e->held.p[i] && fold.p[i] != 0.f) e->p.p[i] = sub(e->p.p[i], mul(way.p[i], fold.p[i]));
+    bool any = false;
+    for (size_t i = 0; last && i < e->p.n && !any; i++) any = fold.p[i] != 0.f;
+    if (any) creased(mem, e, &r, &own_far, &fold);
     mem_close(mem);
 }

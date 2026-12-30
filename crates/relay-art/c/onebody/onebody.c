@@ -83,8 +83,8 @@ static void seams_of(Mem *mem, const OneFrom *f, const OneWhole *w, unsigned thr
         const uint32_t j = all.p[i].joint;
         const OneJoint *q = &AT(*joints, j);
         float rad = said(f, &f->ask->r, &f->ask->r_by, q->of[0], q->of[1], m, -1.f);
-        if (!(rad >= 0.f)) rad = .5f * q->thick;
-        const float fold = mostf(said(f, &f->ask->fold, &f->ask->fold_by, q->of[0], q->of[1], m, 0.f), 0.f), l = len(sub(a, b));
+        rad = rad >= 0.f ? leastf(rad, ONE_MOST * q->thick) : .5f * q->thick;
+        const float fold = withinf(said(f, &f->ask->fold, &f->ask->fold_by, q->of[0], q->of[1], m, 0.f), 0.f, .8f * q->thick), l = len(sub(a, b));
         PUSH(mem, o->bits, ((OneBit){a, b, j, ONE_ROUND * rad, fold}));
         PUSH(mem, line, ((Tri3){{a, b, b}}));
         sum.p[j] += rad * l; by.p[j] += l;

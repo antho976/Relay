@@ -8,6 +8,7 @@
 // threads: joints
 #include <stdio.h>
 #include <stdlib.h>
+#include "tree/tree.h"
 #include "onebody/onebody.h"
 
 #define SAY(...) do { printf(__VA_ARGS__); puts(""); exit(1); } while (0)
@@ -79,12 +80,89 @@ static void joints(void) {
     if (one.mesh.at.n != four.mesh.at.n || one.mesh.corners.n != four.mesh.corners.n || memcmp(one.mesh.at.p, four.mesh.at.p, one.mesh.at.n * sizeof(V3)) || memcmp(one.mesh.corners.p, four.mesh.corners.p, one.mesh.corners.n * 4)) SAY("limb: another skin on four threads");
     if (one.joints.n != 2 || one.lone.n) SAY("limb: %zu joints", one.joints.n);
     printf("limb: %zu triangles, %zu as they were, %zu joints, thick %.4f %.4f\n", faces_of(&one.mesh), one.own, one.joints.n, (double)one.joints.p[0].thick, (double)one.joints.p[1].thick);
+    // What was far from every joint is the parts' own: each such corner lies on a point of theirs to the bit.
+    size_t same = 0;
+    for (size_t t = 0; t < one.own * 3; t++) {
+        const V3 p = one.mesh.at.p[one.mesh.corners.p[t]];
+        bool there = false;
+        for (size_t i = 0; i < ask.of.n && !there; i++) for (size_t v = 0; v < ask.of.p[i].mesh->at.n && !there; v++) there = !memcmp(&ask.of.p[i].mesh->at.p[v], &p, sizeof p);
+        same += there;
+    }
+    if (one.own < 500 || same < one.own * 3) SAY("limb: %zu of %zu corners far from a joint are where they were", same, one.own * 3);
+    // More round is more filled, a crease takes some away, and an edge leaves the parts as they are.
+    double got[4];
+    static const float SAID[4][2] = {{0.f, 0.f}, {.02f, 0.f}, {.05f, 0.f}, {.02f, .012f}};
+    for (int k = 0; k < 4; k++) {
+        OneAsk two = {.detail = .4f};
+        PUSH(mem, two.of, ((OnePart){"trunk", &trunk})); PUSH(mem, two.of, ((OnePart){"limb", &limb}));
+        PUSH(mem, two.r, SAID[k][0]); PUSH(mem, two.fold, SAID[k][1]);
+        for (int i = 0; i < 3; i++) { PUSH(mem, two.r, SAID[k][0]); PUSH(mem, two.fold, SAID[k][1]); }
+        const OneSkin s = made(mem, &two, 1, "round");
+        got[k] = volume(&s.mesh);
+    }
+    if (!(got[0] < got[1] && got[1] < got[2] && got[3] < got[1])) SAY("round: %.6f %.6f %.6f, creased %.6f", got[0], got[1], got[2], got[3]);
     mem_close(mem);
+}
+static void refused(const OneAsk *ask, const char *part_of, const char *what) {
+    Mem m;
+    mem_open(&m);
+    OneSkin s;
+    const Why why = onebody_made(&m, ask, 1, &s);
+    if (!why || !strstr(why, part_of)) SAY("%s: %s", what, why ? why : "it was taken");
+    printf("%s: %s\n", what, why);
+    mem_close(&m);
+}
+static void faulty(void) {
+    Mem m, *mem = &m;
+    mem_open(mem);
+    const Mesh trunk = bar(mem, v3(-.4f, 0.f, 0.f), v3(.4f, 0.f, 0.f), .15f, 24, 16, false), within = bar(mem, v3(0.f, 0.f, 0.f), v3(0.f, 0.f, .5f), .06f, 16, 16, true), out = bar(mem, v3(0.f, 0.f, .1f), v3(0.f, 0.f, .5f), .06f, 16, 16, false);
+    OneAsk ask = {.detail = .4f};
+    PUSH(mem, ask.of, ((OnePart){"trunk", &trunk})); PUSH(mem, ask.of, ((OnePart){"limb", &within}));
+    refused(&ask, "limb is open", "an end in the air");
+    // The same limb with a hand on its end.
+    const Mesh hand = bar(mem, v3(0.f, 0.f, .5f), v3(0.f, 0.f, .55f), .08f, 16, 4, false);
+    PUSH(mem, ask.of, ((OnePart){"hand", &hand}));
+    const OneSkin s = made(mem, &ask, 1, "open within");
+    if (s.joints.n != 2) SAY("open within: %zu joints", s.joints.n);
+    ask.of.n = 0; PUSH(mem, ask.of, ((OnePart){"trunk", &trunk})); PUSH(mem, ask.of, ((OnePart){"limb", &out}));
+    ask.detail = 0.f; refused(&ask, "detail", "no detail");
+    ask.detail = nanf(""); refused(&ask, "detail", "a detail that is no number");
+    ask.detail = .4f;
+    ask.of.p[1].mesh = &(Mesh){0}; refused(&ask, "limb", "a part of nothing");
+    mem_close(mem);
+}
+static void spoilt(int many) {
+    int good = 0, bad = 0;
+    for (int i = 0; i < many; i++) {
+        Mem m, *mem = &m;
+        mem_open(mem);
+        uint32_t d = 7919u * (uint32_t)i + 3u;
+        Mesh of[4];
+        OneAsk ask = {.detail = some(&d, .2f, 1.f)};
+        const int n = 2 + (int)(next(&d) % 3);
+        for (int k = 0; k < n; k++) {
+            float c[6];
+            for (int j = 0; j < 6; j++) c[j] = some(&d, -.2f, .2f);
+            const float r = some(&d, .01f, .1f);
+            of[k] = bar(mem, v3(c[0], c[1], c[2]), v3(c[3], c[4], c[5] + .3f), r, 5 + (int)(next(&d) % 16), 2 + (int)(next(&d) % 12), next(&d) % 6 == 0);
+            if (next(&d) % 6 == 0) { static const float BAD[4] = {NAN, INFINITY, 1e30f, 0.f}; const size_t v = next(&d) % of[k].at.n; const uint32_t which = next(&d) % 4; of[k].at.p[v].c[next(&d) % 3] = BAD[which]; }
+            PUSH(mem, ask.of, ((OnePart){"bar", &of[k]}));
+        }
+        for (int k = 0; k < n * n; k++) { const float r = some(&d, -.05f, .1f); const float fold = some(&d, -.05f, .03f); PUSH(mem, ask.r, r); PUSH(mem, ask.fold, fold); }
+        OneSkin s;
+        const Why why = onebody_made(mem, &ask, 1 + (unsigned)(i % 2) * 3, &s);
+        if (why) bad++;
+        else if (s.mesh.at.n) { good++; sound(&s, jot_fmt(mem, "body %d", i), false); }
+        mem_close(mem);
+    }
+    printf("%d skins, %d reasons\n", good, bad);
+    if (good < many / 3) SAY("too few came out");
 }
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     if (!strcmp(argv[1], "joints")) joints();
+    else if (!strcmp(argv[1], "wrong")) faulty();
+    else if (!strcmp(argv[1], "spoilt") && argc > 2) spoilt(atoi(argv[2]));
     else return 2;
-    (void)volume; (void)some;
     printf("%s: as it is to be\n", argv[1]);
 }
