@@ -7,5 +7,5 @@ c.pose(.5, {"tail": "turn up 9000"}) # move is in metres, all else in degrees, u
 c.pose(.5, ["tail"]) # `bones` should be a dict
 c.pose(.5, {"tail": "rest"}, at=[1]) # says of parts where their ends are: {"arm_r": (.3, -.4, 1)}
 c.pose(.5, {"tail": "rest"}, arc=3) # `arc` is how far an end goes round its joint on its way: 0 straight, 1 round it, not 3
-c.pose(.5, {"tail": "rest"}, both=True) # both=True needs parts that say their side, such as leg_1_l, not "tail"
+c.pose(.5, {"tail": "rest"}, both=True) # both=True needs parts that say their side, such as leg_1_l, not tail
 c.plant(weight=2) # `weight` is how far the body comes over what stands, 0 not at all, 1 until it is balanced, not 2
