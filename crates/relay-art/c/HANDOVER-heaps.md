@@ -20,3 +20,9 @@ Weak or left:
 - A broken wall end keeps whole courses: seen close, some lumps are held by one brick. No weight is reckoned, only what touches what.
 - Wood is snapped through; it does not split along its length into long splinters as a torn joist does.
 - Great lumps are let fall by themselves after the rubble (told so in heaps.txt); in one go with it they are kept from spots with little room.
+- `three.png` was drawn before the last two changes to `crack/torn.c`; both leave a brick wall and plaster within ordinary measures as they were.
+
+Checked: `check.sh` over door, crack, physics, told and fuzz: clean, but for one signed overflow in `grouped` (`crack/torn.c`), mended, and crack run again clean.
+door's six builds are from before the last two changes to `torn.c`; after them only its `jobs` and `spoilt` in the plain build.
+`fuzz/run.sh door` for 20 minutes, 16,070 runs: no fault; one slow input (9 s alone with the checkers in): the job `bones`, not the new ones.
+`answers/two.sh` on 21 recipes with physics, shatter or crack: 1275 files, none unlike. gccfirst (FAST=1) on the final code: clean.
