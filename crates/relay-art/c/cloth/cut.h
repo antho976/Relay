@@ -49,6 +49,7 @@ typedef struct {
     ClothLines lines;
     ClothDrawns drawn;
     Ids arms;                                         // the points of a garment's sleeves
+    Ids loose;                                        // those of what is bunched up: they hang between what is on either side of it
     const ClothSlack *slack;                          // NULL: none
     const struct ClothRide *ride;                     // what folded cloth goes along with as it moves; NULL: nothing
     D2s faces;                                        // the middle of each pressed pleat's own face at the hem, on the flat cloth
@@ -160,6 +161,8 @@ Mesh cloth_ended(Mem *m, const Mesh *mesh, ClothRings *rims, unsigned threads);
 Mesh cloth_worn_on(Mem *m, const RWear *w, const Figure *laid, const Mesh *whole, unsigned threads);
 /// What a body is to the cloth on it: one skin round all of it. `within` (two corners of a box) and `legs` may be NULL.
 Why cloth_wrapped(Mem *m, const Mesh *mesh, double over, const D3 *within, const LegsBetween *legs, unsigned threads, Mesh *out);
+/// The same, its skin `off` the body's.
+Why cloth_wrapped_at(Mem *m, const Mesh *mesh, double over, double off, const D3 *within, const LegsBetween *legs, unsigned threads, Mesh *out);
 /// The garment cut and laid: `body` as `laid` above, `legs` what is kept free between its legs (NULL: nothing), `wall` what it lies on.
 Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *legs, ClothWall *wall, double step, double gap, uint32_t seed, const ClothAsk *ask, ClothPattern *out);
 /// How long each side of a garment's triangles is cut. `slack` may be NULL; `arms`: its sleeves' points.

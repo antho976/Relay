@@ -25,6 +25,11 @@ static inline V2s uv_of(const Mesh *m) { const Layer *l = mesh_layer(m, "uv"); V
 Mesh cloth_thick(Mem *m, const Mesh *sheet, float t, Floats border, bool sewn, float hem, unsigned threads);
 void cloth_joined(Mem *m, Mesh *to, const Mesh *more);     // `to` with no points: it is `more` then
 
+// ---- along.c
+/// A cord `r` thick, or with `w` a tape so wide and `r` thick, over the folds of a cloth along `places` near its outer side. `half`: how far off
+/// its middle the cloth's own side is at each point.
+Why cloth_laid_along(Mem *m, const Mesh *sheet, Floats half, D3s places, double r, double w, unsigned threads, Mesh *out);
+
 // ---- trim.c: a garment as it lies, and what trims are put on by
 typedef struct { const RWear *wear; const ClothPattern *pattern; const Mesh *sheet; Floats half; float t; const Figure *body; NearAsk near; unsigned threads; } TrimOn;
 typedef struct { Mem *m; Words names; V3s at; } TrimBones;

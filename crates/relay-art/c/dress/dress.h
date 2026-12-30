@@ -17,6 +17,9 @@ typedef struct {
     bool stuff; RFabric fabric;                          // stuff: false for none
     float t;
     const ClothRide *ride;                               // what folds go along with; NULL: nothing
+    bool close;                                          // it is drawn tight, and goes as what it lies on does
+    bool legs;                                           // it goes round each leg, though it has sleeves too
+    Ids loose;                                           // points of what is bunched up
     bool strap;                                          // it goes just as what it is drawn tight on does
 } DressSewn;
 typedef struct { SharesList mesh, sheet; } DressHangs;

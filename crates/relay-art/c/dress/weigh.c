@@ -12,6 +12,7 @@ static const float HOLE[3] = {0.12f, 0.05f, 0.13f};
 // So far from its armhole a sleeve has nothing of the side in it, nor the side of the sleeve; so far down its own leg the cloth at a fork goes by the other too.
 #define APART 0.14f
 #define FORK 0.26f
+#define SNUG 0.09f                                           // the same of cloth drawn tight on both legs
 enum { TURNS = 16, POSES = 256 };                            // how often at most a garment's weights are tried in the poses a body takes; and room for those
 #define TORN 0.015f                                          // a thread drawn out by more than this in a pose, metres on a grown body, is a tear
 #define THREAD 0.014f                                        // how long a thread is, metres on a grown body, that all of these numbers of turns and rings go by
@@ -212,7 +213,7 @@ static Ats cuffed(Mem *m, Words names) {
 static SharesList at_fork(Mem *m, const DressSewn *sewn, const Figure *f, Words names, const IdsList *near, SharesList own, Ids rim, Floats *forked, unsigned threads) {
     size_t n = sewn->at.n;
     V3s pts = sewn->at;
-    float reach = FORK * dress_size(m, f);
+    float reach = (sewn->close ? SNUG : FORK) * dress_size(m, f);
     Pose hips = rig_stands(m, f);
     // The inside of a wide leg may lie nearer the other: it goes with its own all the same.
     Mirrors mirror = {0};
@@ -324,7 +325,7 @@ static SharesList sheet_of(Mem *m, const DressSewn *sewn, const Figure *under, c
     float hem = FLT_MAX;
     for (size_t i = 0; i < rim.n; i++) if (AT(sewn->arm, rim.p[i])) hem = leastf(hem, AT(hole, rim.p[i]));
     float sleeve = leastf(HOLE[1], mostf(hem * 0.5f, 0.012f));
-    if (two && limbs) own = at_fork(m, sewn, f, names, &near, own, rim, &forked, threads);
+    if ((two || sewn->legs) && limbs) own = at_fork(m, sewn, f, names, &near, own, rim, &forked, threads);
     SIZED(m, keep, n);
     for (size_t v = 0; v < n; v++) {
         float x = withinf((FAR - lies.on.p[v].far) / (FAR - NEAR), 0.f, 1.f), e = leastf(hole.p[v] / (sewn->arm.p[v] ? sleeve : wide_), v < forked.n ? forked.p[v] : 1.f);
@@ -609,6 +610,29 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
     return w;
 }
 
+/// The sheet with its folds drawn smooth: what is bunched up goes along with the cloth it stands on, or the two sides of a fold, which lie on each
+/// other and far apart along the cloth, would each go by what is under them.
+static V3s unfolded(Mem *m, const DressSewn *sewn) {
+    V3s at = SAME_OF(m, sewn->at), was = SAME_OF(m, sewn->at);
+    Flags is = {0};
+    const IdsList near = dress_round(m, sewn->tris, at.n);
+    const Ids rim = dress_rim(m, sewn->tris);
+    ZEROES(m, is, at.n);
+    for (size_t i = 0; i < sewn->loose.n; i++) AT(is, sewn->loose.p[i]) = 1;
+    for (size_t i = 0; i < rim.n; i++) AT(is, rim.p[i]) = 0;
+    for (int turn = 0; turn < 150; turn++) {
+        for (size_t v = 0; v < at.n; v++) was.p[v] = at.p[v];
+        for (size_t v = 0; v < at.n; v++) {
+            const Ids *l = &AT(near, v);
+            V3 sum = v3(0.f, 0.f, 0.f);
+            if (!is.p[v] || !l->n) continue;
+            for (size_t i = 0; i < l->n; i++) sum = add(sum, AT(was, l->p[i]));
+            at.p[v] = mul(sum, 1.f / (float)l->n);
+        }
+    }
+    return at;
+}
+
 DressHangs dress_weights(Mem *out, const Mesh *mesh, const DressSewn *sewn, const Figure *under, const Figure *of, bool quick, unsigned threads) {
     // It goes by the bones and how high it stands, and is given no more.
     Figure f = {.joints = of->joints, .pitch = of->pitch, .high = of->high};
@@ -630,6 +654,10 @@ DressHangs dress_weights(Mem *out, const Mesh *mesh, const DressSewn *sewn, cons
         SharesList w = dress_ridden(m, &with, &sheet, threads);
         for (size_t i = 0; i < w.n; i++) w.p[i] = dress_most(w.p[i], 4);
         skin = dress_hangs(m, &w);
+    } else if (sewn->loose.n) {
+        DressSewn flat = *sewn;
+        flat.at = unfolded(m, sewn);
+        sheet = tried(m, &flat, sheet_of(m, &flat, under, &f, true, threads), under, &f, quick, threads);
     } else sheet = tried(m, sewn, sheet_of(m, sewn, under, &f, true, threads), under, &f, quick, threads);
     if (sewn->strap || !sewn->ride) skin = dress_hangs(m, &sheet);
     on = dress_sewn_on(m, mesh, &all, &skin, sewn->t, threads);

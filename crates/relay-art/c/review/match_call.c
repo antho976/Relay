@@ -6,7 +6,7 @@
 #include "other/blake3/blake3.h"
 #include <stdio.h>
 
-static const char VERSION[] = "relay-art 305";              // ENGINE_VERSION
+static const char VERSION[] = "relay-art 306";              // ENGINE_VERSION
 static const char *text_at(Mem *m, const Json *req, const char *k) { const Json *j = json_get(req, k); return j && j->kind == JSON_TEXT ? ask_say(m, "%.*s", (int)j->n, j->text) : NULL; }
 static bool list_of(const Doc *d) { return stuff_doc_is(d, JSON_LIST); }
 static size_t many(const Doc *d) { return list_of(d) ? d->of.n : 0; }

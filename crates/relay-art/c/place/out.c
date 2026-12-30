@@ -7,7 +7,7 @@
 
 /// How wide the picture of a sky is: 12 points a degree, all round.
 enum { SKY_WIDE = 4096 };
-static const char VERSION[] = "relay-art 305";             // ENGINE_VERSION
+static const char VERSION[] = "relay-art 306";             // ENGINE_VERSION
 #define FOUR_PI (4. * PI_)
 
 static double near6(double x) { double y = round(x * 1e6) / 1e6; return y == 0. ? 0. : y; }

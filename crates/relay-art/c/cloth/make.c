@@ -513,7 +513,7 @@ Mesh cloth_thick(Mem *m, const Mesh *sheet, float t, Floats border, bool sewn, f
 // ------------------------------------------------------------------ cords
 
 /// A round cord along a line drawn on the cloth as it was cut, smooth through its places, wherever that fell.
-static Why drawn_cord(Mem *m, const ClothPattern *p, D2s line, double r, unsigned threads, Mesh *out) {
+static Why drawn_cord(Mem *m, const ClothPattern *p, D2s line, double r, unsigned threads, D3s *laid, Mesh *out) {
     D2s on = {0};
     D3s found = {0};
     Flags is = {0};
@@ -560,6 +560,8 @@ static Why drawn_cord(Mem *m, const ClothPattern *p, D2s line, double r, unsigne
         for (size_t t = 0; t < p->flat.n; t++) for (int c = 0; c < 3; c++) for (int k = 0; k < 2; k++) { double x = AT(p->flat, t).p[c].c[k]; lo[k] = least(lo[k], x); hi[k] = most(hi[k], x); }
         return cloth_why(m, "cord(): the line is beside the cloth, which as it was cut goes from (%.2f, %.2f) to (%.2f, %.2f)", lo[0], lo[1], hi[0], hi[1]);
     }
+    // A garment is thinned: laid on what is left of it.
+    if (laid) { for (size_t i = 0; i < pts.n; i++) if (i % 5 == 0 || i + 1 == pts.n) PUSH(m, *laid, AT(pts, i)); return NULL; }
     for (int turn = 0; turn < 2; turn++) {
         D3s was = COPY_OF(m, pts);
         for (size_t i = 1; i + 1 < pts.n; i++) AT(pts, i) = dmul(dadd(dadd(AT(was, i - 1), AT(was, i)), AT(was, i + 1)), 1. / 3.);
@@ -568,7 +570,7 @@ static Why drawn_cord(Mem *m, const ClothPattern *p, D2s line, double r, unsigne
 }
 /// A round cord along each of a cloth's lines of that name; "hem" of a rectangle is its four sides.
 static Why cord_of(Mem *m, const ClothPattern *p, const RCordOn *on, double r, unsigned threads, Mesh *out) {
-    if (on->is == CORD_ON_DRAWN) return drawn_cord(m, p, on->drawn, r, threads, out);
+    if (on->is == CORD_ON_DRAWN) return drawn_cord(m, p, on->drawn, r, threads, NULL, out);
     Text name = on->named;
     ClothLines of = {0};
     bool open = p->lines.n == 4;
@@ -664,6 +666,16 @@ static Why made_of(Mem *m, const ClothMake *a, Mesh *out) {
     const RCloth *c = a->c;
     const RWear *w = c->fall.cut.is == CUT_WEAR ? c->fall.cut.wear : NULL;
     ClothPattern p = lies(m, a);
+    const RCordOn *cord = &c->cord.v.a;
+    if (c->cord.is && (cord->is == CORD_ON_LAID || (w && cord->is == CORD_ON_DRAWN))) {
+        D3s by = {0};
+        if (cord->is == CORD_ON_LAID) by = cord->laid; else PLACED(drawn_cord(m, &p, cord->drawn, c->cord.v.b, a->threads, &by, out));
+        Mesh on = {0};
+        Floats rim, half = {0};
+        PLACED(sheet_of(m, c, &p, a->threads, &on, &rim));
+        for (size_t v = 0; v < on.at.n; v++) PUSH(m, half, half_of((float)c->t, rim, v));
+        return cloth_laid_along(m, &on, half, by, c->cord.v.b, c->wide, a->threads, out);
+    }
     if (c->cord.is) return cord_of(m, &p, &c->cord.v.a, c->cord.v.b, a->threads, out);
     Mesh sheet = {0}, more = {0};
     Floats border;

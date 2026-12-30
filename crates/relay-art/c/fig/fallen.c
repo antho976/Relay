@@ -119,7 +119,7 @@ static Why laid(FigCloths *c, Mem *m, const RWear *w, Figure *body, const Figure
 static Why legs_of(FigCloths *c, Mem *m, const RWear *w, LegsBetween *legs, bool *is) {
     const ClothKind *kind = cloth_kind(w->kind); const Figure *f; Why why; D3 hips[2]; Tri3s faces = {0};
     *is = false;
-    if (w->skirt.is || !kind || !kind->low) return NULL;
+    if (w->skirt.is || !kind || !(kind->low || kind->whole)) return NULL;
     if ((why = figure_of(c, &w->on, &f)) || !f) return why;
     // Nor is mail or another skin worn over it: its hem between the thighs is not where they part.
     const RFigureRecipe *r = body_of(&w->on);
@@ -323,7 +323,10 @@ DressSewn fig_cloth_sewn(FigCloths *c, Mem *m, const RShape *of) {
         for (size_t i = 0; i < p.at.n; i++) { V3 at = v3((float)p.at.p[i].c[0], (float)p.at.p[i].c[1], (float)p.at.p[i].c[2]); PUSH(m, o.at, at); PUSH(m, o.arm, 0); }
         for (size_t i = 0; i < p.arms.n; i++) AT(o.arm, p.arms.p[i]) = 1;
         for (size_t l = 0; l < p.lines.n; l++) for (size_t i = 0; i < p.lines.p[l].v.n; i++) PUSH(m, o.edges, AT(o.at, p.lines.p[l].v.p[i]));
-        o.tris = p.tris; o.held = p.held; o.stuff = true; o.fabric = is->fall.fabric; o.t = (float)is->t; o.ride = p.ride;
+        o.tris = p.tris; o.held = p.held; o.stuff = true; o.fabric = is->fall.fabric; o.t = (float)is->t; o.ride = p.ride; o.loose = p.loose;
+        const ClothKind *kind = is->fall.cut.is == CUT_WEAR ? cloth_kind(is->fall.cut.wear->kind) : NULL;
+        o.legs = kind && kind->whole;
+        o.close = is->fall.cut.is == CUT_WEAR && is->fall.cut.wear->taut > 0.;
         o.strap = is->extra && is->extra->is == EXTRA_STRAP;
         return o;
     }

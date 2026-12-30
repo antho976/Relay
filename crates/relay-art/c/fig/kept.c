@@ -554,6 +554,7 @@ static bool lines_ok(const ClothFallen *f) {
     for (size_t t = 0; ok && t < p->tris.n; t++) for (int k = 0; k < 3; k++) ok = ok && p->tris.p[t].v[k] < n;
     for (size_t i = 0; ok && i < p->held.n; i++) ok = p->held.p[i] < n;
     for (size_t i = 0; ok && i < p->arms.n; i++) ok = p->arms.p[i] < n;
+    for (size_t i = 0; ok && i < p->loose.n; i++) ok = p->loose.p[i] < n;
     for (size_t l = 0; ok && l < p->lines.n; l++) { ok = p->lines.p[l].v.n > 0; for (size_t i = 0; ok && i < p->lines.p[l].v.n; i++) ok = p->lines.p[l].v.p[i] < n; }
     if (ok && p->ride) {
         const ClothRide *r = p->ride; const size_t many = r->at.n;
@@ -567,7 +568,7 @@ static bool lines_ok(const ClothFallen *f) {
 }
 static void fall(Keep *k, ClothFallen *f) {
     ClothPattern *p = &f->pattern; ClothSaid *s = &f->said;
-    NUMBERS(k, p->at); NUMBERS(k, p->tris); NUMBERS(k, p->flat); NUMBERS(k, p->sides); NUMBERS(k, p->held); NUMBERS(k, p->arms); NUMBERS(k, p->faces);
+    NUMBERS(k, p->at); NUMBERS(k, p->tris); NUMBERS(k, p->flat); NUMBERS(k, p->sides); NUMBERS(k, p->held); NUMBERS(k, p->arms); NUMBERS(k, p->loose); NUMBERS(k, p->faces);
     flag(k, &p->sided); flag(k, &p->aired); flag(k, &p->woven);
     ONE(k, p->air);
     EACH(k, p->lines, l, { must(k, &l.name); NUMBERS(k, l.v); flag(k, &l.closed); });

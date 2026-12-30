@@ -10,7 +10,7 @@
 #ifdef __clang__
 #pragma clang diagnostic ignored "-Winitializer-overrides"
 #endif
-const ClothKind cloth_KINDS[15] = {
+const ClothKind cloth_KINDS[16] = {
     KIND("shirt", .low = false),
     KIND("tshirt", .sleeve = 0.33, .neck = 0., .long_ = 1.03),
     KIND("jacket", .fabric = "denim", .sleeve = 0.93, .leg = 0.04, .neck = 0.3, .ease = 0.014, .open = 0.04, .wide = 1.12, .long_ = 1.06, .room = 0.004),
@@ -27,12 +27,14 @@ const ClothKind cloth_KINDS[15] = {
     KIND("shawl", .fabric = "wool", .leg = 0.5, .ease = 0.003, .wide = 1., .long_ = 1., .skirt = 0.2, .sleeve = 0.9, .fit = NULL),
     KIND("neckcloth", .fabric = "linen", .ease = 0.001, .wide = 1., .long_ = 1., .fit = NULL),
     KIND("neckerchief", .fabric = "cotton", .ease = 0.001, .wide = 1., .long_ = 1., .fit = NULL),
+    // From the neck to the wrists and the ankles, in one.
+    KIND("suit", .fabric = "jersey", .leg = 0.97, .wide = 1.05, .long_ = 1., .whole = true, .fit = "skin"),
 };
 #pragma GCC diagnostic pop
 /// The edges a garment may have; `front` where it is open.
 const char *const cloth_EDGES[5] = {"neck", "waist", "cuff", "hem", "front"};
 
-const ClothKind *cloth_kind(Text name) { for (int i = 0; i < 15; i++) if (recipe_is(name, cloth_KINDS[i].name)) return &cloth_KINDS[i]; return NULL; }
+const ClothKind *cloth_kind(Text name) { for (int i = 0; i < 16; i++) if (recipe_is(name, cloth_KINDS[i].name)) return &cloth_KINDS[i]; return NULL; }
 
 /// How far a full skirt's cone stands out for a start, a share: the rest of its cloth is in folds (`waved`).
 static const double CONE = 0.5;
@@ -41,7 +43,7 @@ static bool full(const RWear *w) { return w->skirt.is && w->skirt.v >= 0.2 && !w
 static double lean(const RWear *w) { return full(w) ? w->skirt.v * (CONE + 0.1) : w->skirt.v; }
 
 /// Where a body's own bones say a garment ends, and the seams at its shoulders.
-typedef struct { size_t cut; Limb3 limb; } LimbAt;
+typedef struct { size_t cut; Limb3 limb; bool leg; } LimbAt;
 LIST(LimbAt, LimbAts);
 typedef struct {
     CutRings cuts;
@@ -139,7 +141,7 @@ static Why hooded(Mem *m, const RWear *w, const Bones *b, D3 neck, D3 head, Plan
     }
     if (lo.c[0] > hi.c[0]) return "a hood goes over the head, and none of this body hangs on the bone head";
     D3 at = d3(head.c[0], lo.c[1] + (hi.c[1] - lo.c[1]) * 0.22, (lo.c[2] + hi.c[2]) / 2.);
-    double more = (hi.c[2] - lo.c[2]) * 0.11, lean = -0.1;
+    double more = w->close ? 0. : (hi.c[2] - lo.c[2]) * 0.11, lean = -0.1;
     // Of one whose chest is as far forward as the face it leans back, to come out over the chest.
     for (size_t v = 0; v < on.n; v++) if (!AT(on, v)) {
         D3 q = wide(AT(f->mesh.at, v));
@@ -176,7 +178,7 @@ static Why by_bones(Mem *m, const RWear *w, const ClothKind *k, const Bones *b, 
             CutRing seam = {cloth_SHOULDER, arm.p[0], d3(signum(arm.p[0].c[0] - neck.c[0]), 0., 0.), arm.p[1]};
             // Of arms held out level a cut across the body would leave them whole.
             if (k->over && dunit(dsub(arm.p[1], arm.p[0])).c[2] < -0.3) continue;
-            PUSH(m, p->limbs, (LimbAt){p->cuts.n, arm});
+            PUSH(m, p->limbs, (LimbAt){p->cuts.n, arm, false});
             if (w->sleeve > 0.02) {
                 D3 at = along(arm.p, w->sleeve, &way);
                 PUSH(m, p->cuts, (CutRing){"cuff", at, way, NIL});
@@ -195,11 +197,11 @@ static Why by_bones(Mem *m, const RWear *w, const ClothKind *k, const Bones *b, 
         p->round = but_arms(m, b->f, cloth_arm_bones(m, b->f, b->names));
         p->skirted = true;
         p->skirt = top;
-    } else if (k->low) {
-        p->legs = true;
+    } else if (k->low || k->whole) {
+        p->legs = k->low;
         for (int s = 0; s < 2; s++) {
             D3 at = along(legs[s].p, w->leg, &way);
-            PUSH(m, p->limbs, (LimbAt){p->cuts.n, legs[s]});
+            PUSH(m, p->limbs, (LimbAt){p->cuts.n, legs[s], true});
             PUSH(m, p->cuts, (CutRing){"cuff", at, way, NIL});
         }
     } else if (k->over) {
@@ -446,7 +448,7 @@ Mesh cloth_worn_on(Mem *m, const RWear *w, const Figure *f, const Mesh *whole_, 
     return mesh_of_tris(m, at, tris);
 }
 
-typedef struct { const ClothWall *wall; const LegsBetween *legs; double off, far, cell; D3s at; } Wrap;
+typedef struct { const ClothWall *wall; const LegsBetween *legs; double off, far, cell, skin; D3s at; } Wrap;
 /// How far off a wall is, up to `far`: asked eight steps further, so that what is far from it is not asked for again.
 static bool look_far(const ClothWall *w, D3 p, double far, double step, double *d, double *clear) {
     D3 at, way;
@@ -472,11 +474,11 @@ static void wrap_back(void *of, size_t from, size_t to) {
         double d;
         if (w->legs && cloth_slot(w->legs, p) > -w->cell * 0.6) continue;
         if (!cloth_wall_look(w->wall, p, (float)w->far * 2.f, &d, &q, &way)) continue;
-        q = dadd(q, dmul(dunit(dsub(p, q)), 0.0025));
+        q = dadd(q, dmul(dunit(dsub(p, q)), w->skin));
         if (!w->legs || cloth_slot(w->legs, q) <= 0.) AT(w->at, i) = q;
     }
 }
-Why cloth_wrapped(Mem *m, const Mesh *mesh, double over, const D3 *within_, const LegsBetween *legs, unsigned threads, Mesh *out) {
+Why cloth_wrapped_at(Mem *m, const Mesh *mesh, double over, double skin, const D3 *within_, const LegsBetween *legs, unsigned threads, Mesh *out) {
     static const double CELL = 0.008;
     const ClothWall *wall = cloth_wall(m, mesh, threads);
     Box3 b = cloth_wall_box(wall);
@@ -494,7 +496,7 @@ Why cloth_wrapped(Mem *m, const Mesh *mesh, double over, const D3 *within_, cons
         if (within_ && within_[0].c[k] > lo.c[k]) { lo.c[k] = within_[0].c[k]; cut = true; }
         if (within_ && within_[1].c[k] < hi.c[k]) { hi.c[k] = within_[1].c[k]; cut = true; }
     }
-    Wrap w = {.wall = wall, .legs = legs, .off = off, .far = far, .cell = cell};
+    Wrap w = {.wall = wall, .legs = legs, .off = off, .far = far, .cell = cell, .skin = skin};
     Quad4s quads = {0};
     Why why = cloth_outer(m, lo, hi, cell, cut, &(OuterAsk){.of = &w, .far = wrap_far}, threads, &w.at, &quads);
     if (why) return why;
@@ -508,6 +510,8 @@ Why cloth_wrapped(Mem *m, const Mesh *mesh, double over, const D3 *within_, cons
     *out = mesh_triangulate(m, &o);
     return NULL;
 }
+
+Why cloth_wrapped(Mem *m, const Mesh *mesh, double over, const D3 *within_, const LegsBetween *legs, unsigned threads, Mesh *out) { return cloth_wrapped_at(m, mesh, over, 0.0025, within_, legs, threads, out); }
 
 // ------------------------------------------------------------------ the shell and its pieces
 
@@ -533,7 +537,7 @@ static bool cutting(Mem *m, const RWear *w, const Plan *plan, const Figure *body
     for (size_t i = 0; i < arms.n; i++) top += AT(arms, i).p[0].c[2];
     of.top = of.has_top ? top / (double)(arms.n ? arms.n : 1) : 0.;
     if (!k->low) of.arms = arms;
-    if (plan->legs) of.legs = legs;
+    if (plan->legs || k->whole) of.legs = legs;
     RClothFit f = *w->fit;
     f.ease = ease;
     *out = cloth_cutting(m, &f, &of, step);
@@ -552,7 +556,7 @@ static double room(const Round *r, D3 p) {
     double ease = r->cut ? cloth_room(r->cut, p) : r->ease;
     if (!r->plan->hooded) return ease;
     D3 c = r->plan->hood.at;
-    double more = r->plan->more, x = within((p.c[2] - c.c[2]) / (more * 2.5), 0., 1.);
+    double more = r->plan->more, x = more > 0. ? within((p.c[2] - c.c[2]) / (more * 2.5), 0., 1.) : 0.;
     return fabs(p.c[0] - c.c[0]) > more * 7. ? ease : ease + more * x * x * (3. - 2. * x);
 }
 /// A full skirt stands in folds all round from the start, as much round at every height as the cone it is cut as. Let fall from that cone it had them at
@@ -630,7 +634,14 @@ static Why round_body(Mem *m, const ClothWall *wall, const Plan *plan, const RWe
     ZEROED(m, s.rim, s.at.n);
     // Cloth does not go into every hollow: smooth over about a hand's width, and never into the body.
     double wide_ = 0.05 / step;
-    garb_relax(m, &s, wall, ease * 0.8, place(within(wide_ * wide_ * 0.8, 6., 60.)), NULL, gaps);
+    garb_relax(m, &s, wall, ease * 0.8, w->taut > 0. ? 6 : place(within(wide_ * wide_ * 0.8, 6., 60.)), NULL, gaps);
+    if (w->taut > 0.) {
+        // A hood that stands off the head hangs, whatever the rest of it does.
+        Reals much = {0};
+        for (size_t v = 0; v < s.at.n; v++) PUSH(m, much, cloth_gaps_loose(gaps, AT(s.at, v)) * within(1. - (room(&r, AT(s.at, v)) - ease) / most(plan->more, 1e-6), 0., 1.));
+        const double far = 0.05 / step;
+        cloth_taut(m, &s, wall, ease, place(w->taut * far * far * 9.), much, gaps);
+    }
     *out = s;
     return NULL;
 }
@@ -655,6 +666,46 @@ Side3s cloth_cut_sides(Mem *m, D3s at, Tris tris, Flat3s flat, const RWear *w, d
         PUSH(m, o, s);
     }
     return o;
+}
+
+/// Where it is bunched up, by the names a recipe gives.
+static Why gathers_of(Mem *m, const RWear *w, const Figure *body, const Plan *plan, uint32_t seed, Gathers *out) {
+    *out = (Gathers){0};
+    if (!w->gather.n) return NULL;
+    if (!body) return "gather= finds its places by bones, and what it is worn on has none: on= is a Figure";
+    const Bones b = bones_of(m, body);
+    const ClothKind *k = cloth_kind(w->kind);
+    for (size_t i = 0; i < w->gather.n; i++) {
+        const RTextReal g = AT(w->gather, i);
+        const bool leg = recipe_is(g.a, "ankle") || recipe_is(g.a, "knee") || recipe_is(g.a, "leg"), neck = recipe_is(g.a, "neck");
+        if (!(g.b > 0.)) continue;
+        if (neck) {
+            D3 foot, head;
+            if (k && k->low) return cloth_why(m, "a %s has no neck to gather", k->name);
+            if (!cloth_throat(b.names, b.g, &foot, &head)) return "gather= at the neck needs a neck, and this body has none";
+            const double l = dlen(dsub(head, foot));
+            GatherAt o = {.many = 2, .from = -l * 0.15, .more = g.b, .wide = l * 1.9, .past = l * 5., .seed = seed + 7, .open = !w->hood};
+            const CutRing *end = cut_named(plan, w->hood ? "neck" : cloth_NECK);
+            o.line[0] = foot; o.line[1] = head;
+            // As high as it goes; under a hood to beside the chin.
+            o.to = w->hood || !end ? l * 1.1 : l * within(0.2 + w->neck, 0.4, 1.1);
+            PUSH(m, *out, o);
+            continue;
+        }
+        for (int s = 0; s < 2; s++) {
+            Limb3 l;
+            Why why = limb(&b, k ? k->name : "garment", leg ? LEG : ARM, "lr"[s], &l);
+            if (why) return why;
+            const double up = dlen(dsub(l.p[1], l.p[0])), all = up + dlen(dsub(l.p[2], l.p[1])), end = all * (leg ? w->leg : w->sleeve), tight = most(g.b / 1.35, 0.045);
+            GatherAt o = {.many = 3, .more = g.b, .wide = all * 0.24, .past = all * 0.6, .sleeve = !leg, .seed = seed + 11 * (uint32_t)(s + 1) + (leg ? 100 : 0)};
+            for (int j = 0; j < 3; j++) o.line[j] = l.p[j];
+            const bool joint = recipe_is(g.a, "elbow") || recipe_is(g.a, "knee"), low = recipe_is(g.a, "leg") || recipe_is(g.a, "sleeve");
+            if (joint) { o.from = up - tight * 0.5; o.to = up + tight * 0.5; if (o.to > end) return cloth_why(m, "gather= at the %.*s: it ends above there", (int)g.a.n, g.a.p); }
+            else { o.to = end; o.open = true; o.from = low ? least(up * 0.95, end * 0.6) : most(end - tight, end * 0.3); }
+            PUSH(m, *out, o);
+        }
+    }
+    return NULL;
 }
 
 static double wall_off(void *of, D3 p) { double d; D3 at, way; return cloth_wall_look(of, p, 0.1f, &d, &at, &way) ? d : 0.1; }
@@ -685,7 +736,7 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
         }
     }
     if (!plan.cuts.n) return "a garment with no kind needs cuts=[(\"neck\", (x, y, z), (0, 0, 1)), ..]: without one it has no way in";
-    double ease = most(w->ease, gap + 0.002);
+    double ease = w->taut > 0. ? w->ease : most(w->ease, gap + 0.002);
     ClothCutting cut_;
     Limb3s arms_ = {0};
     const ClothCutting *cut = cutting(m, w, &plan, body, wall, ease, step, &cut_, &arms_) ? &cut_ : NULL;
@@ -782,7 +833,19 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
         for (size_t t = 0; t < piece.n; t++) if (AT(piece, t) == 0 && garb_centre(&s, t).c[0] > middle.c[0]) AT(piece, t) = right;
     }
     garb_tidy(m, &s, &piece, step * 0.4);
-    garb_relax(m, &s, wall, ease * 0.8, 6, &piece, &gaps);
+    garb_relax(m, &s, wall, w->taut > 0. ? ease : ease * 0.8, w->taut > 0. ? 3 : 6, &piece, &gaps);
+    if (w->taut > 0.) cloth_even_out(m, &s, piece, 30);
+    Gathers bunched;
+    if ((why = gathers_of(m, w, body, &plan, seed, &bunched))) return why;
+    D3s lies = {0};
+    Flags sleeve = {0};
+    if (bunched.n) {
+        ZEROED(m, sleeve, s.at.n);
+        for (size_t t = 0; t < s.tris.n; t++) if (AT(piece, t) >= 1 && AT(piece, t) <= sleeves) for (int k = 0; k < 3; k++) AT(sleeve, AT(s.tris, t).v[k]) = 1;
+        cloth_gather_fine(m, &s, &piece, &bunched, &sleeve);
+        lies = s.at;
+        s.at = cloth_gather_long(m, &s, &bunched, sleeve);
+    }
     if (w->open.is) garb_open(m, &s, middle, w->open.v, piece, (uint32_t[2]){0, right});
     ClothPattern p = {.at = s.at, .tris = s.tris, .woven = true, .lines = cloth_borders(m, s.tris, s.rim)};
     Flags arm = {0};
@@ -808,14 +871,28 @@ Why cloth_shell(Mem *m, const RWear *w, const Figure *body, const LegsBetween *l
         for (size_t t = 0; t < of.n; t++) for (int c = 0; c < 3; c++) { D2 q = AT(laid, t).p[c]; AT(p.flat, AT(of, t)).p[c] = d2(q.c[0] - lo.c[0] + x, q.c[1] - lo.c[1]); }
         x += hi.c[0] - lo.c[0] + 0.03;
     }
-    if (cut) p.slack = cloth_cutting_slack(m, cut, w->folds);
+    Flags loose = {0};
+    if (bunched.n) { s.at = lies; cloth_gather_fold(m, &s, &bunched, sleeve, &loose); p.at = s.at; }
+    if (cut && !(w->taut > 0.)) p.slack = cloth_cutting_slack(m, cut, w->folds);
     p.sided = true;
     p.sides = cloth_cut_sides(m, p.at, p.tris, p.flat, w, step * 0.15, p.slack, p.arms);
+    // Bunched cloth starts in the folds it has, and what is drawn tight is as long as it is now.
+    for (size_t t = 0; t < p.tris.n; t++) {
+        const Tri v = AT(p.tris, t);
+        bool as_is = w->taut > 0.;
+        for (int k = 0; k < 3 && bunched.n; k++) as_is |= AT(loose, v.v[k]) != 0;
+        for (int k = 0; k < 3 && as_is; k++) AT(p.sides, t).l[k] = most(dlen(dsub(AT(p.at, v.v[k]), AT(p.at, v.v[(k + 1) % 3]))), step * 0.1);
+    }
+    for (size_t v = 0; v < loose.n; v++) if (AT(loose, v)) PUSH(m, p.loose, (uint32_t)v);
+    if (w->taut > 0.) {
+        const Round hood = {.plan = &plan};
+        for (size_t v = 0; v < p.at.n; v++) if (!(v < loose.n && AT(loose, v)) && !(room(&hood, AT(p.at, v)) > 0.)) PUSH(m, p.held, (uint32_t)v);
+    }
     for (size_t h = 0; h < w->hold.n; h++) {
         Ids l = {0};
         for (size_t i = 0; i < p.lines.n; i++) if (recipe_is(AT(w->hold, h), AT(p.lines, i).name)) APPEND(m, l, AT(p.lines, i).v);
         // What is buttoned round a wrist lies flat round it, and the sleeve gathers above.
-        if (recipe_is(AT(w->hold, h), "cuff") && w->fit && w->sleeve > 0.8 && !plan.legs) {
+        if (recipe_is(AT(w->hold, h), "cuff") && w->fit && w->sleeve > 0.8 && !plan.legs && !(w->taut > 0.) && !bunched.n) {
             static const double CUFF = 0.052;         // how deep one is on a grown person, metres
             double deep = most(CUFF * plan.broad / 0.36, step);
             for (size_t i = 0; i < p.arms.n; i++) {

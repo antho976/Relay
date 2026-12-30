@@ -503,7 +503,7 @@ static const char *by_step(Mem *m, const RClothFall *f) {
 static const char *by_room(Mem *m, const RClothFall *f) {
     const RWear *w = f->cut.is == CUT_WEAR ? f->cut.wear : NULL;
     if (!w) return cloth_why(m, "%s, or bevel the sharp edge under it", by_step(m, f));
-    for (size_t i = 0; w->fit && i + 1 < 5; i++) if (order64(cloth_FITS[i].fit.spare, w->fit->spare) == 0)
+    for (size_t i = 0; w->fit && i + 1 < 6; i++) if (order64(cloth_FITS[i].fit.spare, w->fit->spare) == 0)
         return cloth_why(m, "more room: fit=\"%s\" (now \"%s\")", cloth_FITS[i + 1].name, cloth_FITS[i].name);
     return cloth_why(m, "more room: ease=%s (now %s), or less under it", solid_real(m, round(w->ease * 1500. + 2.) / 1e3), solid_real(m, round(w->ease * 1e3) / 1e3));
 }
@@ -552,7 +552,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
         Mesh worn = cloth_worn_on(m, w, o->body, o->whole, threads), body = cloth_ended(m, &worn, &rims, threads), skin;
         if (!faces_of(&body)) { why = "what it is worn on has no skin"; goto done; }
         body = cleared(m, &body, o->legs);
-        if ((why = cloth_wrapped(m, &body, 0., NULL, o->legs, threads, &skin))) goto done;
+        if ((why = cloth_wrapped_at(m, &body, 0., w->taut > 0. ? 0.001 : 0.0025, NULL, o->legs, threads, &skin))) goto done;
         ClothWall *wall = cloth_wall(m, &skin, threads);
         *cloth_wall_ends(wall) = rims;
         PUSH(m, list, wall);
@@ -579,7 +579,11 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     ClothRule r = cloth_rules_of(f, walls, threads);
     (void)cloth_freed(&b, &r.on);
     ClothRings way, none = {0};
-    bool fewer = coarse(m, o, f, walls, &p, &way);
+    // What is drawn tight lies already, and folds that were laid would not come through a coarser cloth.
+    const bool laid_out = w && (w->taut > 0. || w->gather.n);
+    size_t still = 0;
+    for (size_t i = 0; i < b.held.n; i++) still += AT(b.held, i) != 0;
+    bool fewer = !laid_out && coarse(m, o, f, walls, &p, &way);
     // Cloth cut across its threads draws out as it hangs: a hem that comes lower than it was asked for is levelled, as a dressmaker does once the
     // dress has hung.
     if (w && fewer && way.n) {
@@ -606,7 +610,8 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     }
     if (fewer && taken(m, &b, way, &r.on, NULL)) settle(&r);
     ClothFell fell;
-    if ((why = cloth_falls(m, o, &b, &r, 0, &none, &fell))) goto done;
+    if (laid_out && still == b.held.n) fell = (ClothFell){.what = FELL};
+    else if ((why = cloth_falls(m, o, &b, &r, 0, &none, &fell))) goto done;
     // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
     Reals long_ = {0};
     D3 tight = {{0., 0., 0.}}, cut_at = tight;
@@ -685,7 +690,7 @@ static Why land(Mem *mem, const ClothFalls *o, const Mesh *on, const D3 *within_
     if (p.slack) { slack = ONE(mem, ClothSlack); *slack = *p.slack; slack->limbs = COPY_OF(mem, p.slack->limbs); }
     // What only the fall needed is not told on: how long its sides were cut, how much air it holds, which way its threads run.
     *out = (ClothFallen){.pattern = {.at = COPY_OF(mem, p.at), .tris = COPY_OF(mem, p.tris), .flat = COPY_OF(mem, p.flat), .held = COPY_OF(mem, p.held), .aired = p.aired,
-        .lines = lines, .arms = COPY_OF(mem, p.arms), .slack = slack, .faces = COPY_OF(mem, p.faces)}, .said = said};
+        .lines = lines, .arms = COPY_OF(mem, p.arms), .loose = COPY_OF(mem, p.loose), .slack = slack, .faces = COPY_OF(mem, p.faces)}, .said = said};
 done:
     if (why) why = cloth_why(mem, "%s", why);
     mem_close(&own);

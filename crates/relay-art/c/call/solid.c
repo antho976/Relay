@@ -297,12 +297,18 @@ CALL(do_cord) {
     if (o.solid->is != SOLID_CLOTH) STOP("cord() is for cloth as it fell, before anything else is done to it");
     if (is_text(a[0])) on = (RCordOn){.is = CORD_ON_NAMED, .named = said(a[0])};
     else {
-        on = (RCordOn){.is = CORD_ON_DRAWN, .drawn = call_points2(s, a[0], "cord() `line`")};
-        if (on.drawn.n < 2) star_fail(s, "cord() `line` is a line's name, such as \"hem\", or two places or more on the cloth as it was cut: [(x, y), ..]");
+        const Val *p = &a[0], *q; size_t n = 0, k = 0;
+        if (star_a_list(s, a[0], "cord() `line`", &p, &n) && n && star_a_list(s, p[0], "cord() `line`", &q, &k) && k == 3) on = (RCordOn){.is = CORD_ON_LAID, .laid = call_points3(s, a[0], "cord() `line`")};
+        else if (!BAD) on = (RCordOn){.is = CORD_ON_DRAWN, .drawn = call_points2(s, a[0], "cord() `line`")};
+        if (BAD) return WRONG_;
+        if (on.is == CORD_ON_LAID ? on.laid.n < 2 : on.drawn.n < 2) star_fail(s, "cord() `line` is a line's name, such as \"hem\", or two places or more on the cloth: [(x, y, z), ..] where it lies, or [(x, y), ..] as it was cut");
     }
+    const double w = or_more(s, a[2], 0., "cord() `w`");
+    if (!BAD && w > 0. && on.is != CORD_ON_LAID) star_fail(s, "cord() `w` makes it a flat tape, for a line of places in space: cord([(x, y, z), ..], .002, w=.02)");
     if (BAD) return WRONG_;
     RCloth *c = NEW(RCloth, *o.solid->cloth);
     c->cord = (RCordOnRealOpt){true, {on, r}};
+    c->wide = w;
     return call_solid(s, solid_of(s, (RSolid){.is = SOLID_CLOTH, .cloth = c}));
 }
 
@@ -506,7 +512,7 @@ CALL(do_adopt) {
     if (BAD) return WRONG_;
     return call_set(s, solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_ADOPT, .adopt = o})}), &b);
 }
-static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = {{"n", P_INT | P_OPT}, {"r", P_ANY | P_OPT}}, W[] = {{"w", P_ANY | P_OPT}}, WT[] = {{"w", P_ANY | P_OPT}, {"t", P_ANY | P_OPT}}, LINE[] = {{"line", P_ANY}, {"r", P_ANY}},
+static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = {{"n", P_INT | P_OPT}, {"r", P_ANY | P_OPT}}, W[] = {{"w", P_ANY | P_OPT}}, WT[] = {{"w", P_ANY | P_OPT}, {"t", P_ANY | P_OPT}}, LINE[] = {{"line", P_ANY}, {"r", P_ANY}, {"w", P_ANY | P_OPT}},
     MESH[] = {{"points", P_ANY}, {"tris", P_ANY}}, WITH[] = {{"with", P_REST}};
 const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"join", do_join, PARAMS(WITH), NULL, NULL}, {"keep", do_keep, PARAMS(WITH), NULL, NULL}, TAKES("move", do_move), {"buttons", do_buttons, PARAMS(NR), NULL, NULL},
     {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("row", call_on_row), TAKES("ribbon", call_on_ribbon), TAKES("frill", call_on_frill), TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),

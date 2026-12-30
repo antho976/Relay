@@ -418,6 +418,14 @@ Ids flex_never(Mem *keep, const Figure *f, Clips clips, unsigned threads, Hoard 
     for (size_t l = 0; l < layers; l++) h.gloved.p[l] = much[1].p[l] * 4 > much[0].p[l];
     SIZED(m, h.out, n);
     share(n, 256, threads, goes_some, &h);
+    // A hood shows the neck and the tops of the shoulders down past the chin, from steeper than was looked from: as when it was put on.
+    const size_t neck = moved_find(named, "neck_01"), head = moved_find(named, "head");
+    if (neck != NO_BONE && head != NO_BONE) {
+        bool hood = false;
+        for (size_t t = 0; t < cloth.n; t++) hood = hood || cloth.p[t].p[0].c[2] > g.p[head].t.c[2] + 0.12f * k;
+        const float low = g.p[neck].t.c[2] - 0.06f * k;
+        if (hood) for (size_t t = 0; t < n; t++) if (h.out.p[t] && !h.worn.p[t]) { const Tri3 x = resting(&h, t); if (x.p[0].c[2] > low || x.p[1].c[2] > low || x.p[2].c[2] > low) h.out.p[t] = 0; }
+    }
     size_t gone = 0;
     for (size_t t = 0; t < n; t++) gone += h.out.p[t];
     if (!gone) { mem_close(m); return none; }

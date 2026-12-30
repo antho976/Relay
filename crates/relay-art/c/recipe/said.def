@@ -3236,10 +3236,11 @@ STRUCT(RClothFall, "Fall",
     // For a quick look: it is let be as soon as it nearly lies still.
     F(bool, quick, ANY))
 
-// What a cord on a cloth goes along: a line it has by name, or one drawn on it as it was cut, in metres.
+// What a cord on a cloth goes along: a line it has by name, one drawn on it as it was cut, in metres, or places in space it is laid by.
 ENUM(RCordOn, "CordOn", AS_IS | UNTAGGED,
     V(CORD_ON_NAMED, "Named", Text, named)
-    V(CORD_ON_DRAWN, "Drawn", D2s, drawn))
+    V(CORD_ON_DRAWN, "Drawn", D2s, drawn)
+    V(CORD_ON_LAID, "Laid", D3s, laid))
 TUPLE(RCordOnReal, F(RCordOn, a, 0) F(double, b, 0))
 OPT(RCordOnRealOpt, RCordOnReal)
 MAY(RExtraMay, RExtra)
@@ -3268,7 +3269,9 @@ STRUCT(RCloth, "Cloth",
     // Holes in its other edge for the buttons put on it: how many, and how large those are. A figure says it as it is dressed.
     F(RU32RealOpt, holes, ANY)
     // Where its points lie under what is worn over it, when that is not where they fell. A figure says it as it is dressed.
-    F(RV3sMay, under, ANY))
+    F(RV3sMay, under, ANY)
+    // The cord is a flat tape so wide, as thick as was said.
+    F(double, wide, NEWER))
 
 // The lines of a design as a solid lying flat between outlines (one in another is a hole).
 STRUCT(ROpenwork, "Openwork",
@@ -4373,7 +4376,13 @@ STRUCT(RWear, "Wear",
     // How much of the creases that wearing it leaves; 0 none.
     F(double, folds, ANY)
     // How ragged its lower edges are, 0 to 1; 0 cut straight.
-    F(double, torn, ANY))
+    F(double, torn, ANY)
+    // Stretched over the body, 1 all the way: it spans what is hollow. 0: it hangs.
+    F(double, taut, NEWER)
+    // Where it is bunched up ("neck", "wrist", ..), and how many metres of it more than there is body.
+    F(RTextReals, gather, NEWER)
+    // Its hood lies on the head as the rest of it does on the body.
+    F(bool, close, NEWER))
 
 // Cloth hung from a line of places on a body, the first of what it falls on.
 STRUCT(RHang, "Hang",

@@ -109,7 +109,7 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     f.slack = PASS(b, "slack", 0., -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
     f.friction = PASS(b, "friction", 0.5 + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
     f.gap = t / 2. + 0.0012 + step * 0.05; f.least = t / 2. + 0.0008; f.layers = flag(b, "layers", true);
-    *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
+    *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? (cut.wear->taut > 0. ? 26000. : 14000.) + 3000. * (double)cut.wear->gather.n : 0.));
     return !BAD;
 }
 static Val as_solid(Star *s, RCloth c) { return call_solid(s, solid_of(s, (RSolid){.is = SOLID_CLOTH, .cloth = NEW(RCloth, c)})); }
@@ -303,7 +303,7 @@ CALL(do_cushion) {
 // ---- cloth.wear
 /// Other words people write for a garment, and the kind each is cut as.
 static const char *const SAME[][2] = {{"waistcoat", "vest"}, {"breeches", "trousers"}, {"pants", "trousers"}, {"jeans", "trousers"}, {"blouse", "shirt"}, {"gown", "dress"}, {"greatcoat", "coat"}, {"overcoat", "coat"}, {"frock coat", "coat"}, {"tee", "tshirt"},
-    {"wrap", "shawl"}, {"cravat", "neckcloth"}, {"stock", "neckcloth"}, {"jabot", "neckcloth"}, {"kerchief", "neckerchief"}, {"neck scarf", "neckerchief"}, {"bodice", "vest"}, {"doublet", "jacket"}, {"tailcoat", "coat"}, {"pinafore", "apron"}};
+    {"wrap", "shawl"}, {"cravat", "neckcloth"}, {"stock", "neckcloth"}, {"jabot", "neckcloth"}, {"kerchief", "neckerchief"}, {"neck scarf", "neckerchief"}, {"bodice", "vest"}, {"doublet", "jacket"}, {"catsuit", "suit"}, {"bodysuit", "suit"}, {"wetsuit", "suit"}, {"jumpsuit", "suit"}, {"overalls", "suit"}, {"leggings", "trousers"}, {"tights", "trousers"}, {"tailcoat", "coat"}, {"pinafore", "apron"}};
 /// Words that say who wears a coat, and what he is known by: the colour of its facings, its lace, and what he has on over it.
 typedef struct { const char *words[8], *face, *lace, *has[4]; } Rank;
 static const Rank RANKS[] = {
@@ -401,10 +401,32 @@ static RRealOpt some(Bound *b, const char *n, RRealOpt usual) {
 static RRealOpt at_all(double x) { return x >= 0. ? (RRealOpt){true, x} : (RRealOpt){0}; }          // of a ClothKind, below 0 for none
 static bool in_edges(Text t, size_t n) { for (size_t i = 0; i < n; i++) if (recipe_is(t, cloth_EDGES[i])) return true; return false; }
 
+/// `gather={"neck": .2, "wrist": .1}`, a list of places or one: how much more cloth than body there is there, metres.
+static RTextReals gathers(Bound *b, const ClothKind *k, double ends) {
+    static const char *const AT_[] = {"neck", "wrist", "elbow", "sleeve", "ankle", "knee", "leg"}; static const double USUAL_[] = {0.16, 0.08, 0.05, 0.16, 0.09, 0.05, 0.22};
+    Star *s = b->s; RTextReals o = {0}; Val v = got(b, "gather"); const Val *p = &v; size_t n = 1; const char *what = "cloth.wear() `gather`";
+    if (!given(v) || is_no(v) || BAD) return o;
+    const bool dict = !strcmp(star_type(v), "dict");
+    if (!is_text(v) && !(dict ? star_items(s, v, &p, &n) : star_a_list(s, v, what, &p, &n))) return o;
+    for (size_t i = 0; i < n && !BAD; i++) {
+        size_t at = 0; Text t = {0};
+        if (is_text(p[i])) t = said(p[i]);
+        if (recipe_is(t, "cuff") || recipe_is(t, "cuffs")) t = k->low ? T("ankle") : T("wrist");
+        while (at < COUNT(AT_) && !recipe_is(t, AT_[at])) at++;
+        if (at == COUNT(AT_)) { star_fail(s, "%s is where it is bunched up and how much longer than the body it is there, metres: {\"neck\": .2}; places: %t", what, call_listed(s, AT_, COUNT(AT_))); return o; }
+        if (at >= 4 ? !(k->low || k->whole) : k->low) { star_fail(s, "%s: a %s has no %t", what, k->name, t); return o; }
+        if (at >= 1 && at <= 3 && !(ends > 0.3)) { star_fail(s, "%s at the %t wants a long sleeve: sleeve=.97", what, t); return o; }
+        double much = USUAL_[at];
+        if (dict) { Val x = star_get(s, v, p[i]); if (!is_yes(x)) much = is_no(x) ? 0. : call_among(s, what, num(s, x, what), 0., 1.); }
+        if (much > 0.) ADD(o, ((RTextReal){t, much}));
+    }
+    return o;
+}
+
 CALL(do_wear) {
     UNUSED_;
     OPTIONS(b, "cloth.wear", 0, "kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "torn", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain",
-        "trim", "epaulettes", "sash", "belted", "braces", "laced", "underskirt", "patched", COMMON);
+        "trim", "epaulettes", "sash", "belted", "braces", "laced", "underskirt", "patched", "gather", COMMON);
     const Rank *rank = NULL; Text kind = text(&b, "kind", ""), low; const Val *p; size_t n = 0;
     if (BAD) return WRONG_;
     // "officer's coat", "a naval greatcoat": the last word is the garment, the rest says whose.
@@ -475,7 +497,8 @@ CALL(do_wear) {
     if (fitted && !flag(&b, "plain", false) && !(real(&b, "t", 1.) <= 0.)) for (size_t i = 0; i < COUNT(USUAL); i++) if (recipe_is(kind, USUAL[i][0])) tailor.sewn = USUAL[i];
     Text hood = text(&b, "hood", "");
     if (BAD) return WRONG_;
-    if (hood.n && !recipe_is(hood, "up") && !recipe_is(hood, "down")) STOP("cloth.wear() `hood` is \"up\" or \"down\", not %q", hood);
+    const bool close = recipe_is(hood, "close");
+    if (hood.n && !recipe_is(hood, "up") && !recipe_is(hood, "down") && !close) STOP("cloth.wear() `hood` is \"up\", \"down\" or \"close\" (tight on the head), not %q", hood);
     if (known && k->low && (hood.n || has(&b, "collar"))) STOP("a %s has no neck for a collar or a hood", k->name);
     RGarmentTrim trim = {0};
     v = got(&b, "pockets");
@@ -515,13 +538,22 @@ CALL(do_wear) {
     double child = within((0.82 - tall_) / 0.08, 0., 1.);
     fit.straight = fit.straight + (1. - fit.straight) * child;
     #define BETWEEN(n, usual, lo, hi) call_among(s, "cloth.wear() `" n "`", real(&b, n, usual), lo, hi)
-    RWear w = {.on = {.is = SHAPE_SOLID}, .sleeve = call_among(s, "cloth.wear() `sleeve`", sleeve, 0., 1.), .cuts = cuts, .hold = hold, .hood = recipe_is(hood, "up"), .pieces = pieces, .vee = trim.lapels > 0., .open = open, .kind = kind};
+    RWear w = {.on = {.is = SHAPE_SOLID}, .sleeve = call_among(s, "cloth.wear() `sleeve`", sleeve, 0., 1.), .cuts = cuts, .hold = hold, .hood = recipe_is(hood, "up") || close, .close = close, .pieces = pieces, .vee = trim.lapels > 0., .open = open, .kind = kind};
     w.leg = BETWEEN("leg", k->leg, -0.3, 1.); w.neck = BETWEEN("neck", k->neck, -1., 1.); w.ease = BETWEEN("ease", ease * small, 0., 0.2); w.wide = BETWEEN("wide", wide, 0.7, 2.); w.long_ = BETWEEN("long", long_, 0.7, 2.);
     // A leather apron is cut flat; one of cloth is gathered into its band.
     RRealOpt skirt = known ? at_all(k->skirt) : (RRealOpt){0};
     if (recipe_is(kind, "apron")) { Text f = text(&b, "fabric", ""); if (recipe_is(f, "leather") || recipe_is(f, "suede")) skirt = (RRealOpt){true, 0.10}; }
     w.skirt = some(&b, "skirt", skirt);
     if (fitted) w.fit = NEW(RClothFit, fit);
+    if (fitted && !(fit.spare > 0.)) w.taut = 1.;
+    w.gather = gathers(&b, k, ends);
+    if (BAD) return WRONG_;
+    // Bunched at the neck with no hood it goes up round it, and hangs free there.
+    for (size_t i = 0; i < w.gather.n && !w.hood; i++) if (recipe_is(w.gather.p[i].a, "neck")) {
+        if (!has(&b, "neck")) w.neck = 0.7;
+        size_t n_ = 0;
+        if (!has(&b, "hold")) { for (size_t j = 0; j < w.hold.n; j++) if (!recipe_is(w.hold.p[j], "neck")) w.hold.p[n_++] = w.hold.p[j]; w.hold.n = n_; }
+    }
     // Wet clothes stick to the skin.
     if (!has(&b, "ease")) w.ease *= 1. - 0.6 * flag_or(&b, "wet");
     v = got(&b, "torn");
@@ -531,7 +563,7 @@ CALL(do_wear) {
     w.folds = fitted ? BETWEEN("folds", 1., 0., 3.) : 0.;
     if (BAD) return WRONG_;
     // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
-    double step = small * large * (w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
+    double step = small * large * (w.taut > 0. ? 0.009 : w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
     if (!cloth(&b, (RCut){.is = CUT_WEAR, .wear = NEW(RWear, w)}, step, k->fabric, 2., &c)) return WRONG_;
     if (!recipe_same(recipe_way_RGarmentTrim(), &trim, &none)) {
         if (c.t <= 0.) STOP("collars, cuffs, pockets and plackets are sewn on cloth with a thickness: t= is above 0");

@@ -3,8 +3,8 @@
 #pragma once
 #include "recipe/recipe.h"
 
-extern const struct ClothFitNamed { const char *name; RClothFit fit; } cloth_FITS[5];
-typedef struct { const char *name, *fabric; double sleeve, leg, neck, ease, wide, long_, skirt, open; bool low, over; const char *fit; double room; } ClothKind;     // skirt, open: below 0 for none
-extern const ClothKind cloth_KINDS[15];
+extern const struct ClothFitNamed { const char *name; RClothFit fit; } cloth_FITS[6];
+typedef struct { const char *name, *fabric; double sleeve, leg, neck, ease, wide, long_, skirt, open; bool low, over, whole; const char *fit; double room; } ClothKind;     // skirt, open: below 0 for none
+extern const ClothKind cloth_KINDS[16];
 extern const char *const cloth_EDGES[5];
 const ClothKind *cloth_kind(Text name);                // NULL for none

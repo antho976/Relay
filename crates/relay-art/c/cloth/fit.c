@@ -2,7 +2,8 @@
 #include <stdlib.h>
 #include "cloth/in.h"
 
-const struct ClothFitNamed cloth_FITS[5] = {
+const struct ClothFitNamed cloth_FITS[6] = {
+    {"skin", {.ease = 0.0035, .straight = 0., .cuff = 0., .hem = 0., .wide = 1., .long_ = 1., .spare = 0.}},
     {"tight", {.ease = 0.004, .straight = 0., .cuff = 0.002, .hem = 0.002, .wide = 1., .long_ = 1., .spare = 0.2}},
     {"slim", {.ease = 0.007, .straight = 0.45, .cuff = 0.008, .hem = 0.013, .wide = 1.03, .long_ = 1.05, .spare = 0.65}},
     {"regular", {.ease = 0.011, .straight = 0.85, .cuff = 0.012, .hem = 0.027, .wide = 1.04, .long_ = 1.075, .spare = 1.0}},

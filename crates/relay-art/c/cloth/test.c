@@ -8,6 +8,7 @@
 //   test fork         what is kept free between two legs ends under the body, and the skin round a body stays round it, whichever faces it has;
 //                     and one face folded over does not say what is in the flesh
 //   test sewn         cloth in every fold there is, and rows, ribbons and straps along it
+//   test taut         a suit in one piece drawn tight, one bunched up at neck and wrists, and a cord and a tape over their folds
 // run: falls
 // run: pulls
 // run: whole
@@ -15,6 +16,7 @@
 // run: wear 1
 // run: spoilt 24
 // run: sewn
+// run: taut
 // run: fork
 // threads: race 4
 // threads: wear 8
@@ -400,7 +402,7 @@ static int hangs(void) {
     }
     // A dress with no room goes into who wears it: it is named, and told the next wider way to cut it.
     w = wear_of(m, "dress");
-    *w.fit = cloth_FITS[0].fit; w.ease = 0.;
+    *w.fit = cloth_FITS[1].fit; w.ease = 0.;
     cut = (RCut){.is = CUT_WEAR, .wear = &w};
     fall = fall_of(cut, 0.03);
     o = (ClothFalls){.f = &fall, .on = &f.mesh, .worn = &worn, .body = &f, .whole = &f.mesh, .ask = o.ask};
@@ -649,6 +651,85 @@ static int fork_(void) {
     return bad;
 }
 
+/// A cloth that is drawn tight lies as it is cut and spans the hollow it covers; what is bunched up is one mesh with the rest, longer there than the
+/// body by as much as was asked, and a cord goes over its folds, never under.
+static double strip(const ClothPattern *p, double x0, double lo, double hi) {
+    // How long a line down the front is, by the plane x = x0.
+    double l = 0.;
+    for (size_t t = 0; t < p->tris.n; t++) {
+        D3 q[3];
+        int n = 0;
+        for (int k = 0; k < 3; k++) {
+            const D3 a = AT(p->at, AT(p->tris, t).v[k]), b = AT(p->at, AT(p->tris, t).v[(k + 1) % 3]);
+            if ((a.c[0] > x0) == (b.c[0] > x0)) continue;
+            q[n++] = dadd(a, dmul(dsub(b, a), (x0 - a.c[0]) / (b.c[0] - a.c[0])));
+        }
+        if (n == 2 && (q[0].c[1] + q[1].c[1]) < 0. && q[0].c[2] > lo && q[0].c[2] < hi) l += dlen(dsub(q[0], q[1]));
+    }
+    return l;
+}
+static int taut(void) {
+    Mem mem;
+    mem_open(&mem);
+    Mem *m = &mem;
+    int bad = 0;
+    const Figure f = person(m, 24);
+    const uint8_t worn = 1;
+    double long_[2] = {0};
+    for (int i = 0; i < 2; i++) {
+        RWear w = {.kind = said("suit"), .sleeve = 0.95, .leg = 0.95, .neck = i ? 0.7 : 0.1, .ease = 0.0035, .long_ = 1., .wide = 1., .taut = 1.};
+        w.fit = ONE(m, RClothFit);
+        *w.fit = cloth_FITS[0].fit;
+        PUSH(m, w.hold, said("cuff"));
+        if (i) { PUSH(m, w.gather, ((RTextReal){said("neck"), 0.12})); PUSH(m, w.gather, ((RTextReal){said("wrist"), 0.08})); }
+        RCut cut = {.is = CUT_WEAR, .wear = &w};
+        RClothFall fall = fall_of(cut, 0.02);
+        fall.gap = 0.0022; fall.least = 0.0015;
+        const ClothFalls o = {.f = &fall, .on = &f.mesh, .worn = &worn, .body = &f, .whole = &f.mesh, .ask = {.place = at_bone, .spot = at_bone, .threads = 2}};
+        ClothFallen out;
+        const Why why = cloth_fallen(m, &o, &out);
+        if (why) { printf("no suit: %s\n", why); bad = 1; break; }
+        const ClothPattern *p = &out.pattern;
+        Ids up = {0};
+        size_t pieces = 0;
+        for (size_t v = 0; v < p->at.n; v++) PUSH(m, up, (uint32_t)v);
+        #define TOP(v) ({ uint32_t v_ = (v); while (AT(up, v_) != v_) v_ = AT(up, v_); v_; })
+        for (size_t t = 0; t < p->tris.n; t++) for (int k = 0; k < 2; k++) { const uint32_t a = TOP(AT(p->tris, t).v[k]), b = TOP(AT(p->tris, t).v[k + 1]); if (a != b) AT(up, high_of(a, b)) = low_of(a, b); }
+        for (size_t v = 0; v < up.n; v++) pieces += AT(up, v) == v;
+        if (pieces != 1) { printf("a suit in %zu pieces\n", pieces); bad = 1; }
+        if (i ? !p->loose.n : p->loose.n || out.said.seconds > 0.) { printf("%zu loose, %g s\n", p->loose.n, out.said.seconds); bad = 1; }
+        if (out.said.inside_mm > 2.) { printf("%g mm inside\n", out.said.inside_mm); bad = 1; }
+        const V3 neck = AT(rig_stands(m, &f), rig_joint(&f, "neck_01")).t;
+        long_[i] = strip(p, (double)neck.c[0] + 0.01, (double)neck.c[2] - 0.1, 9.);
+        // A cord and a tape down over it.
+        RCloth c = {.fall = fall, .t = 0.001, .hem = 0.004, .tris = 9000};
+        const double z = (double)neck.c[2];
+        c.cord.is = true;
+        c.cord.v.a.is = CORD_ON_LAID;
+        for (int k = 0; k < 5; k++) PUSH(m, c.cord.v.a.laid, d3((double)neck.c[0] + 0.02, -0.14, z - 0.03 - 0.05 * k));
+        c.cord.v.b = 0.002;
+        for (int k = 0; k < 2; k++) {
+            c.wide = k ? 0.02 : 0.;
+            const ClothMake a = {.c = &c, .p = p, .body = &f, .strap = no_strap, .threads = 2};
+            RCloth plain = c;
+            plain.cord.is = false;
+            const ClothMake b = {.c = &plain, .p = p, .body = &f, .strap = no_strap, .threads = 2};
+            Mesh cord, cloth;
+            Why no = cloth_made(m, &a, &cord);
+            if (!no) no = cloth_made(m, &b, &cloth);
+            if (no) { printf("no cord: %s\n", no); bad = 1; continue; }
+            const Bvh tree = bvh_new(m, mesh_tri3s(m, cloth.at, cloth.corners), 2);
+            size_t far = 0;
+            for (size_t v = 0; v < cord.at.n; v++) { Near q; far += !bvh_nearest(&tree, AT(cord.at, v), 0.012f, &q); }
+            if (far * 20 > cord.at.n) { printf("%zu of %zu points of a cord are in the air\n", far, cord.at.n); bad = 1; }
+        }
+        #undef TOP
+    }
+    printf("down the front %.3f and bunched %.3f\n", long_[0], long_[1]);
+    if (!(long_[1] > long_[0] + 0.05)) bad = 1;
+    mem_close(&mem);
+    return bad;
+}
 int main(int n, char **arg) {
     if (n > 1 && !strcmp(arg[1], "falls")) return falls();
     if (n > 1 && !strcmp(arg[1], "pulls")) return pulls();
@@ -658,6 +739,7 @@ int main(int n, char **arg) {
     if (n > 2 && !strcmp(arg[1], "wear")) return wear((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "spoilt")) return spoilt((unsigned)atoi(arg[2]));
     if (n > 1 && !strcmp(arg[1], "sewn")) return sewn();
+    if (n > 1 && !strcmp(arg[1], "taut")) return taut();
     if (n > 1 && !strcmp(arg[1], "fork")) return fork_();
     return 2;
 }
