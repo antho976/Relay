@@ -129,6 +129,7 @@ Tree *duty_do_where(Duty *a);
 Tree *duty_do_export(Duty *a);
 Tree *duty_do_diff(Duty *a);
 Tree *duty_do_show(Duty *a);
+Tree *duty_do_door(Duty *a);                      // door/door.c: a maker's own arrays
 // pictures.c
 Tree *duty_do_view(Duty *a);
 bool duty_do_form(Duty *a, const char *rel, Tree **out);      // judge.c: a look at the form alone, made as a draft; false: it is made whole as ever
