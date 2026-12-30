@@ -1,3 +1,22 @@
+DONE 13:32 25b5275c2
+
+- Broken walls are weighed now (`crack/weigh.c`): what the mortar cannot carry falls, with what rests on it, and comes back as pieces that fell. Wall ends step in and out
+  by a brick; nothing hangs on one brick any more.
+- Plaster is one scalloped sheet with a few cracks, its under coat showing in a band of uneven width (`band=`), and none without a wall behind it. The shards are gone.
+- Wood splits along its grain into long splinters, with cracks running on into both ends and loose slivers.
+- Mortar lies in all joints; before, those away from the break gaped.
+- Pictures, in ~/.local/share/relay-art-lessons/non-procedural/round7/tries/heap2: `four.png` (photo, by hand, before, now, same cameras) and `look_near_own_lit.png`
+  (wall end of 3 m, wall with a hole, what fell, a snapped joist).
+- Triangles, same house: wall end 35,000 to 24,000, its plaster 26,000 to 15,600: a third less, not half. The new `tris=` does it by making far bricks plain boxes. To
+  reach half, the wall away from the break would have to be a flat face with a picture of bricks. The whole house is at 303,000 against the brief's 250,000.
+- Seconds: a wall of 1,400 bricks up to about 2, with tris= 3 to 6; the house's wall end 3, its twelve coats 1 (before 28); a wall of 13,700 bricks 7.
+- New test `crack weight`: walls broken by dice, then judged by a second, separate reckoning. With the weighing switched off 43 of 60 failed; with it all pass. The second
+  weighing from the start still differs on 1 to 2 walls of 100, which the test allows (1 in 20).
+- Run: the six checkers on crack, door and told, all clean; fuzz door: 5,197 runs in 10 minutes, no fault. Not run: checkers on other parts, the recipes' comparison.
+- Faults met: no memory bug of C (no read or write out of bounds). One harmless call on an empty list in my new code, found by the checkers; and an old endless loop in
+  `crack/apart.c` with absurdly large numbers. Both mended.
+- Still weak: plaster and boards are not weighed, only held where something is behind them; no load from floors or roof; stone is not weighed.
+
 # ra.heap and ra.broken (branch art-c-heaps, 30 December)
 
 What it does and how it is called: `told/heaps.txt` (topic heaps). Where it is:
@@ -31,4 +50,5 @@ Weak or left:
 - Stone and glass break as before and are not weighed.
 - Within a small `tris=` a heap shows its core between the bricks, and has few chips. Great lumps are let fall by themselves after the rubble.
 
-CHECKED
+Checked: `check.sh crack door told` all clean on the code as pushed; `fuzz/run.sh door 600`: 5,197 runs in 10 minutes, no fault. `torn` says the same on 1 and 8 threads. gccfirst (FAST=1) was
+clean before the last small changes; check.sh built all with gcc and its analyzer after them. Not run: check.sh over the other parts, `answers/two.sh`, Windows, Mac.
