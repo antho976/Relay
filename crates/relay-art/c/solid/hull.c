@@ -438,18 +438,15 @@ Mesh *hull_pieces(Mem *mem, const Mesh *m, unsigned threads, size_t *many) {
         Celleds each = {0};
         Hollows square = {0};
         for (size_t i = 0; i < hollow.n; i++) PUSH(&own, each, ((Celled){&hollow.p[i].tris, hollow.p[i].box, &hollow.p[i].tree, size * 4.f + 1.f}));
+        Made first = {0};
+        for (size_t i = 0; i < boxes.n; i++) { Mesh one; block(&own, boxes.p[i].lo, boxes.p[i].hi, &one); PUSH(&own, first, one); }
+        const size_t most_ = MOST_BOXES / hollow.n > 8 ? MOST_BOXES / hollow.n : 8;
         for (size_t i = 0; i < hollow.n; i++) {
-            if (celled_wrong(&each.p[i], each.p, each.n, boxes.p, boxes.n) < ROUGHLY) { PUSH(&own, square, hollow.p[i]); continue; }
+            const double boxed_ = celled_wrong(&each.p[i], each.p, each.n, first.p, first.n);
             size_t n = 0;
-            const Mesh *made = NULL;
-            Hull h;
-            // Too many for a few hulls each, a chain: each link is one.
-            if (hollow.n > MOST_BOXES / 4) {
-                V3s at = {0};
-                for (size_t t = 0; t < hollow.p[i].tris.n; t++) for (int k = 0; k < 3; k++) PUSH(&own, at, hollow.p[i].tris.p[t].p[k]);
-                if (hull_game(&own, at, &h)) { PUSH(mem, out, mesh_of_tris(mem, h.at, h.tris)); continue; }
-            } else made = celled_pieces(mem, &each.p[i], MOST_BOXES / hollow.n, &n);
-            if (!n) PUSH(&own, square, hollow.p[i]);
+            const Mesh *made = boxed_ < ROUGHLY ? NULL : celled_pieces(mem, &each.p[i], most_, &n);
+            // Only where they are plainly nearer to it: a house of many walls stays the boxes it was, open inside.
+            if (!n || celled_wrong(&each.p[i], each.p, each.n, made, n) > boxed_ * .6) { PUSH(&own, square, hollow.p[i]); continue; }
             for (size_t k = 0; k < n; k++) PUSH(mem, out, made[k]);
         }
         if (square.n < hollow.n) { boxes = (Box3s){0}; if (square.n) grid_boxes(&own, &square, threads, &boxes); }

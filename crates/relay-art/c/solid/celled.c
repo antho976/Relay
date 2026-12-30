@@ -12,20 +12,46 @@ static bool holds(const Celled *c, V3 p) {
     wide_passes(c->tree, 0, p, v3(1.f, .0131f, .0071f), c->far, crossed, &o);
     return o;
 }
-double celled_wrong(const Celled *part, const Celled *all, size_t n, const Box3 *boxes, size_t many) {
+typedef struct { V3 n; float d; } Side_;
+LIST(Side_, Sides_);
+typedef struct { Box3 box; size_t from, to; } Piece_;
+double celled_wrong(const Celled *part, const Celled *all, size_t n, const Mesh *pieces, size_t many) {
     enum { TRIES = 1500, ENOUGH = 150, MOST = 12000 };
+    Mem own;
+    mem_open(&own);
+    Sides_ side = {0};
+    LIST(Piece_, Pieces_);
+    Pieces_ near = {0};
+    for (size_t b = 0; b < many; b++) {
+        Piece_ one = {.box = {pieces[b].at.p[0], pieces[b].at.p[0]}, .from = side.n};
+        for (size_t i = 0; i < pieces[b].at.n; i++) for (int k = 0; k < 3; k++) { const float x = pieces[b].at.p[i].c[k]; one.box.lo.c[k] = leastf(one.box.lo.c[k], x); one.box.hi.c[k] = mostf(one.box.hi.c[k], x); }
+        const Mesh t = mesh_triangulate(&own, &pieces[b]);
+        for (size_t f = 0; f + 2 < t.corners.n; f += 3) {
+            const V3 a = AT(t.at, t.corners.p[f]), n_ = cross(sub(AT(t.at, t.corners.p[f + 1]), a), sub(AT(t.at, t.corners.p[f + 2]), a));
+            PUSH(&own, side, ((Side_){n_, dot(n_, a)}));
+        }
+        one.to = side.n;
+        bool meets = true;
+        for (int k = 0; k < 3; k++) meets &= one.box.lo.c[k] <= part->box.hi.c[k] && part->box.lo.c[k] <= one.box.hi.c[k];
+        if (meets) PUSH(&own, near, one);
+    }
     size_t in = 0, bare = 0, over = 0;
     for (uint32_t i = 0; i < MOST && (i < TRIES || in < ENOUGH); i++) {
         V3 p;
         for (int k = 0; k < 3; k++) p.c[k] = part->box.lo.c[k] + (part->box.hi.c[k] - part->box.lo.c[k]) * (float)(mixed(i * 3 + (uint32_t)k + 1) & 0xffffff) / 16777216.f;
-        bool of = holds(part, p), boxed_ = false;
-        for (size_t b = 0; b < many && !boxed_; b++) { boxed_ = true; for (int k = 0; k < 3; k++) boxed_ &= boxes[b].lo.c[k] <= p.c[k] && p.c[k] <= boxes[b].hi.c[k]; }
+        bool of = holds(part, p), held = false;
+        for (size_t b = 0; b < near.n && !held; b++) {
+            held = true;
+            for (int k = 0; k < 3; k++) held &= near.p[b].box.lo.c[k] <= p.c[k] && p.c[k] <= near.p[b].box.hi.c[k];
+            for (size_t f = near.p[b].from; held && f < near.p[b].to; f++) held = dot(side.p[f].n, p) <= side.p[f].d;
+        }
         in += of;
-        bare += of && !boxed_;
-        if (of || !boxed_) continue;
+        bare += of && !held;
+        if (of || !held) continue;
         for (size_t k = 0; k < n && !of; k++) of = holds(&all[k], p);
         over += !of;
     }
+    mem_close(&own);
     return in ? (double)(bare + over) / (double)in : 1.;
 }
 

@@ -624,10 +624,10 @@ static bool hatch(unsigned threads) {
         told[what] = n;
         if (n != one) why = "not the same on one thread";
         for (size_t i = 0; i < n && !why; i++) if (all[i].at.n != again[i].at.n || memcmp(all[i].at.p, again[i].at.p, all[i].at.n * sizeof(V3))) why = "not the same on one thread";
-        if (!n || n > 48) why = "no hull, or more than an engine wants";
+        if (!n || n > (what < 2 ? 48 : 320)) why = "no hull, or more than an engine wants";
         for (size_t i = 0; i < many && !why; i++) {
             const V3 middle = v3((float)i * 1.1f, 0.f, .2f);
-            if (what < 2 && stopped(all, n, middle)) why = "the opening is shut";
+            if (stopped(all, n, middle)) why = "the opening is shut";
             size_t held = 0;
             for (int k = 0; k < 40; k++) { const float a = (float)k * .15707963f + .01f, r = what == 1 ? .8f : .4f; held += stopped(all, n, add(middle, v3(r * cosf(a), r * sinf(a), 0.f))); }
             if (held < 38 && !why) why = "one falls through what is there";
