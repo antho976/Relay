@@ -27,6 +27,7 @@ const char *door_broken(Door *d) {
     if (out_.n) { how.faces = true; how.out = out_.p[0]; }
     if (brick.n) { how.brick = brick.p[0]; for (int k = 0; k < 3; k++) if (!(how.brick.c[k] > 0.005 && how.brick.c[k] < 100. && how.brick.c[k] > how.joint)) return "brick is how long, how high and how deep one is with its joint, in metres"; }
     if (how.of == CRACK_PLASTER && !how.along.n && !how.at.n && !(how.much > 0.)) return "broken(of=\"plaster\") is told how much comes off, much=.3, or where, along= or at=";
+    if (d->in.n > 1) { const Mesh *on = &d->in.p[1].mesh; for (size_t i = 0; i < faces_of(on); i++) { Tri3 t; for (size_t k = 0; k < 3; k++) t.p[k] = AT(on->at, AT(on->corners, i * 3 + k)); PUSH(m, how.on, t); } }
     LIST(const Mesh *, Parts_); Parts_ parts = {0};
     for (size_t i = 0; i < each.n; i++) PUSH(m, parts, &each.p[i]);
     TornPieces got = {0}; TornParts became = {0};

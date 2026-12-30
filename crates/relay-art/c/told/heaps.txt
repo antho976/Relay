@@ -1,7 +1,7 @@
 Heaps and breaks from your own Python (topic python): your own pieces fall and lie, your own wall, coat or board is torn as its stuff is. Metres, Z up.
 ```
 stands, fell = ra.broken(bricks, along=[(3.1, 0, 0), (2.8, 0, 1.4), (1.2, 0, 2.6)], bite=.6, mortar="Mortar")   # a wall as a list of its bricks: a list stands
-coat, plates = coat.broken(of="plaster", much=.3, out=(0, -1, 0), along=[..], bite=.45)                         # one closed mesh: a mesh stands
+coat, plates = coat.broken(of="plaster", much=.3, out=(0, -1, 0), on=stands, along=[..], bite=.45)                         # one closed mesh: a mesh stands
 h = ra.heap(bricks + halves + chips + fell[:12], on=[ground, wall, coat], n=20000, at=[(4, -2, None, 3, 1), (1, -3, None, 1.5, .3)], of="brick", tris=90000)
 top = ra.heap(slabs, on=[ground, wall, h.mesh, h.core], core=False)      # the great lumps last, from a hand above where they are to lie: they come down on it
 ```
@@ -18,5 +18,6 @@ broken(of="brick", along=, at=, keep=, bite=.5, seed=1, mat="Broken", most=400) 
   along: a line past which it is gone, on the side that is smaller, or not that of keep=(x, y, z); at: a hole of radius bite, or [holes]. bite: how large the largest bites are
   brick: a list of single bricks loses groups of them, some cracked through, each skin of the wall ending elsewhere. mortar=: between those by the break. One closed mesh:
     brick=(.25, .075, .125) long, high, deep with the joint, joint=.01, courses from its foot; your uv stays, the new faces are mat=, uv in metres
-  plaster: a thin closed plate before the wall. much=.3: so much off all over; out: the way it looks: thin edges, loose plates. Two coats, one seed, the outer with more much
+  plaster: a thin closed plate before the wall. on=[wall]: none stays where that is gone. much=.3: so much off all over; out: the way it looks: thin edges, loose plates. Two coats, one seed, the outer with more much
   wood: snapped at at=, else in its middle   stone, glass: any closed mesh; a pot, a slab
+m.outside(on=[..])  without the sides nobody sees: a wall of single bricks, joined, loses a third of its triangles

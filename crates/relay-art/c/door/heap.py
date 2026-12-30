@@ -107,14 +107,16 @@ def heap(pieces, on=(), n=None, at=None, over=1., size=1., tris=None, core=True,
     r = _job("heap", [a] + under, n=n, sizes=[[float(x) for x in s] for s in size], at=at, core=bool(core), cover=cover, steep=steep, stuff=of, tris=None if tris is None else tris * .8, cost=[len(m.f) * .7 + 1 for m in light], seed=seed, mats=names)
     o = Heap(pieces, light, np.zeros(len(r["arrays"]["of"]), np.int64), r)
     o.told = {x: r[x] for x in ("in_core", "lost", "rocking") if x in r}
-    if o.core is not None and len(o.core.f) > 400:       # a smooth thing, and mostly covered
-        o.core = o.core.fewer(tris=max(200, min(len(o.core.f) // 3, tris // 6 if tris else 10**9)))
+    if o.core is not None and (len(o.core.f) > 400 or (tris and len(o.core.f) > tris // 6)):       # a smooth thing, and mostly covered
+        o.core = o.core.fewer(tris=max(20, min(max(200, len(o.core.f) // 3), int(tris) // 6 if tris else 10**9)))
     shown = o.seen > 0
     if at is not None:
         o.told["hidden"] = int((~shown).sum())
         o._only(shown)
     if tris is not None:
         o._no_more_than(int(tris) - (0 if o.core is None else len(o.core.f)), under)
+        if not len(o):
+            raise Wrong(f"no piece is left within tris={tris}", "more tris, or pieces of fewer")
     return o
 
 
@@ -128,6 +130,8 @@ def _without(m, stay):
     used, f = np.unique(m.f[stay], return_inverse=True)
     o = Mesh(m.v[used], f.reshape(-1, 3), mat=m.mat[stay], mats=m.mats, _sure=True)
     o.uv, o.n, o.c, o.looks = None if m.uv is None else m.uv[stay], None if m.n is None else m.n[stay], None if m.c is None else m.c[used], m.looks
+    if m.joints is not None:
+        o.bones, o.joints, o.weights = m.bones, m.joints[used], m.weights[used]
     return o
 
 
@@ -150,11 +154,11 @@ def _no_more_than(self, tris, on, go=0):
         f[order] = np.cumsum(each[order]) - each[order]
         a, _ = _one_behind_another([self.joined()])
         a["mat"] = np.repeat(np.array([_open(m) for m in (self._light if use else self.pieces)], np.uint32)[self.of[order]], each[order])
-        s = _job("shown", [{k: a[k] for k in ("v", "f", "mat")}] + on)["arrays"]["shown"].reshape(-1).astype(bool)
+        s = _job("shown", [{k: a[k] for k in ("v", "f", "mat")}] + on, mats=["closed", "open"])["arrays"]["shown"].reshape(-1).astype(bool)
         from_.insert(0, f)
         shown.insert(0, s)
         many.insert(0, np.add.reduceat(s.astype(np.int64), f[order])[np.argsort(order, kind="stable")])
-        if many[0].sum() > tris:        # all are to be the lighter ones
+        if use and many[0].sum() > tris:        # all are to be the lighter ones
             from_, shown, many = from_ * 2, shown * 2, many * 2
             break
     full, light = many
@@ -184,11 +188,12 @@ def _no_more_than(self, tris, on, go=0):
 Heap._only, Heap._no_more_than = _only, _no_more_than
 
 
-def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None, out=None, brick=None, joint=.01, mat="Broken", mortar=None, most=400, seed=1):
+def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None, out=None, on=None, brick=None, joint=.01, mat="Broken", mortar=None, most=400, seed=1):
     """A wall, coat, board or pot of yours broken in the manner of of= ("brick", "plaster", "wood", "stone", "glass"): what stands, and [the pieces that fell], each where it was, for
     heap(). along: a line past which it is gone (keep: a place that stays; else the larger side); at: a hole, or [holes] of radius bite; bite: how large the largest bites are.
     brick: (long, high, deep) with the joint, the first course at the wall's foot. A list of single bricks for a wall: a list stands; mortar="Mortar": that between them.
-    plaster: much=.3 of it off all over, out=(0, -1, 0) the way it looks, for thin edges and loose plates; the same seed with more much is gone at least where less is."""
+    plaster: much=.3 of it off all over, out=(0, -1, 0) the way it looks, for thin edges and loose plates; the same seed with more much is gone at least where less is;
+    on=[wall]: what it holds on to, so that none hangs in the air."""
     one = isinstance(self, Mesh)
     parts = _several_of(self, "broken()")
     if not parts:
@@ -198,7 +203,8 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
         return None if x is None else [[float(c) for c in p] for p in ([x] if np.ndim(x[0]) == 0 else x)]
     a, names = _one_behind_another(parts, "uv")
     names += [n for n in dict.fromkeys((mat, mortar)) if n and n not in names]
-    r = _job("broken", [a], stuff=of, along=places(along), at=places(at), keep=places(keep), out=places(out), bite=bite, much=much, brick=None if brick is None else [[float(brick[0]), float(brick[2]), float(brick[1])]], joint=joint,
+    on = [] if on is None else _several_of(on, "on")
+    r = _job("broken", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), stuff=of, along=places(along), at=places(at), keep=places(keep), out=places(out), bite=bite, much=much, brick=None if brick is None else [[float(brick[0]), float(brick[2]), float(brick[1])]], joint=joint,
              slot=names.index(mat), mortar=bool(mortar), mortar_slot=names.index(mortar) if mortar else 0, most=most, seed=seed)["arrays"]
     has, pieces, v0, f0 = any(m.uv is not None for m in parts), [], 0, 0
     for (nv, nf), of_, lump, fell in zip(r["each"].astype(np.int64), r["from"].reshape(-1), r["lump"].reshape(-1), r["fell"].reshape(-1)):
@@ -236,4 +242,12 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
     return stands, [_put_together(lumps[k]) if len(lumps[k]) > 1 else lumps[k][0] for k in sorted(lumps)]
 
 
-Mesh.broken = broken
+def outside(self, on=()):
+    """Without the sides that nobody sees from outside: between the bricks of a wall, under what lies, on what stands in on=."""
+    self.right()
+    a, _ = _one_behind_another([self])
+    a["mat"] = np.full(len(self.f), _open(self), np.uint32)
+    return _without(self, _job("shown", [{k: a[k] for k in ("v", "f", "mat")}] + ([{x: y for x, y in _one_behind_another(_several_of(on, "on"))[0].items() if x in "vf"}] if len(on) else []), mats=["closed", "open"])["arrays"]["shown"].reshape(-1).astype(bool))
+
+
+Mesh.broken, Mesh.outside = broken, outside

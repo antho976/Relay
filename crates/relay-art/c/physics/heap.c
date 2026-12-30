@@ -44,10 +44,10 @@ static void sill_rows(void *of, size_t a, size_t b) {
     }
 }
 /// Sand slides until none of it is steeper than `steep`.
-static void slide(Mem *m, Net *g, double steep) {
+static void slide(Mem *m, Net *g, double steep, int rounds) {
     Reals go = {0}; const double most_ = steep * g->cell;
     SIZED(m, go, g->sand.n);
-    for (int round_ = 0; round_ < 1200; round_++) {
+    for (int round_ = 0; round_ < rounds; round_++) {
         double moved = 0.;
         FILL(go, 0.);
         for (size_t j = 0; j < g->ny; j++) for (size_t i = 0; i < g->nx; i++) for (size_t k = 0; k < 2; k++) {
@@ -436,7 +436,9 @@ const char *heap_pour(Mem *mem, const HeapAsk *ask, Heap *out) {
     }
     if (ask->at.n && !(sum > 0.)) NO("heap(at=): there is nothing of on= under any of its places");
     for (size_t c = 0; c < cells && sum > 0.; c++) g.sand.p[c] *= volume / 0.55 / square(g.cell) / sum;
-    slide(m, &g, steep);
+    slide(m, &g, steep, 1200);
+    // Rubble has no peaks: the top is rounded over some pieces' width.
+    slide(m, &g, 0., (int)within(square(usual * 1.8 / g.cell) / 0.4, 2., 80.));
     // How deep the pieces lie, and the core under them.
     double big = 0.; for (size_t i = 0; i < kinds.n; i++) if (ask->of.p[i].n) big = most(big, cbrt(most(kinds.p[i].volume, 0.)) * ask->of.p[i].hi);
     const double cover = ask->cover > 0. ? ask->cover : most(usual * 2.4, least(big, usual * 3.4)); Reals core = {0}; double room = 0., heaped = 0.;

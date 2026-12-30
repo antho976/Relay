@@ -100,6 +100,7 @@ static const Asked JOBS[] = {
     {"{\"do\": \"broken\", \"stuff\": \"brick\", \"along\": [[0.05, 0, -1], [0, 0, 1]], \"bite\": 0.15, \"brick\": [[0.1, 0.05, 0.03]], \"joint\": 0.004, \"slot\": 1}", 1, {"v", "each", "fell", "lump"}, 300, 60000},
     {"{\"do\": \"broken\", \"stuff\": \"stone\", \"at\": [[0, -0.3, 0]], \"bite\": 0.3, \"slot\": 1}", 1, {"v", "each", "fell", "mat"}, 300, 120000},
     {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]]}", 1, {"v", "each", "fell", "mat"}, 300, 60000},
+    {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]], \"seed\": 3}", 2, {"v", "each", "fell", "mat"}, 0, 60000},
 };
 static void jobs(unsigned most_) {
     MakeTool *t = make_open(&(MakeSet){.threads = most_});

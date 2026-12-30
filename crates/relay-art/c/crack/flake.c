@@ -32,6 +32,16 @@ static Plate side_of(Mem *m, const Plate *p, D2 at, D2 way, double sign) {
     about(&o);
     return o;
 }
+/// The sharpest corner of a plate, as an angle.
+static double bluntness(const Plate *p) {
+    double o = TAU_ / 2.;
+    if (p->p.n < 3) return 0.;
+    for (size_t i = 0; i < p->p.n; i++) {
+        const D2 q = p->p.p[i], a = p->p.p[(i + p->p.n - 1) % p->p.n], b = p->p.p[(i + 1) % p->p.n]; const double x = a.c[0] - q.c[0], y = a.c[1] - q.c[1], z = b.c[0] - q.c[0], w = b.c[1] - q.c[1];
+        o = least(o, fabs(atan2(x * w - y * z, x * z + y * w)));
+    }
+    return o;
+}
 static void split(Coat *c) {
     Mem *m = c->m; Plates todo = {0}; Plate whole_ = {.id = c->e.seed + 5}; const double over = 0.05, lu = c->f.lu, lv = c->f.lv, bite = c->how->bite;
     // Never finer than some thousands in all.
@@ -46,10 +56,27 @@ static void split(Coat *c) {
         if (p.r < most(size, fine) || p.p.n < 3) { if (p.p.n > 2 && p.r > 1e-5) PUSH(m, c->all, p); continue; }
         D2 a = p.p.p[0], b = p.p.p[1]; double far = -1.;
         for (size_t i = 0; i < p.p.n; i++) for (size_t k = i + 1; k < p.p.n; k++) { const double l = hypot(p.p.p[i].c[0] - p.p.p[k].c[0], p.p.p[i].c[1] - p.p.p[k].c[1]); if (l > far) { far = l; a = p.p.p[i]; b = p.p.p[k]; } }
-        const double t = 0.3 + 0.4 * hash_unit(p.id, 3), turn = (hash_unit(p.id, 4) - 0.5) * 1.3, u = (b.c[0] - a.c[0]) / far, v = (b.c[1] - a.c[1]) / far;
-        const D2 at = {{p.mid.c[0] + (b.c[0] - a.c[0]) * (t - 0.5) * 0.7, p.mid.c[1] + (b.c[1] - a.c[1]) * (t - 0.5) * 0.7}}, way = {{u * cos(turn) - v * sin(turn), u * sin(turn) + v * cos(turn)}};
-        PUSH(m, todo, side_of(m, &p, at, way, 1.)); PUSH(m, todo, side_of(m, &p, at, way, -1.));
+        // Of a few cracks the one that leaves the bluntest corners: plaster has corners, not needles.
+        Plate best[2] = {{.id = 0}}; double blunt = -1.;
+        for (uint64_t go = 0; go < 6 && blunt < 0.9; go++) {
+            const double t = 0.3 + 0.4 * hash_unit(p.id, 3 + go * 20), turn = (hash_unit(p.id, 4 + go * 20) - 0.5) * 1.3, u = (b.c[0] - a.c[0]) / far, v = (b.c[1] - a.c[1]) / far;
+            const D2 at = {{p.mid.c[0] + (b.c[0] - a.c[0]) * (t - 0.5) * 0.7, p.mid.c[1] + (b.c[1] - a.c[1]) * (t - 0.5) * 0.7}}, way = {{u * cos(turn) - v * sin(turn), u * sin(turn) + v * cos(turn)}};
+            const Plate one = side_of(m, &p, at, way, 1.), two = side_of(m, &p, at, way, -1.); const double is = least(bluntness(&one), bluntness(&two));
+            if (is > blunt) { blunt = is; best[0] = one; best[1] = two; }
+        }
+        PUSH(m, todo, best[0]); PUSH(m, todo, best[1]);
     }
+}
+/// Is there less than half of what it held on to behind a plate?
+static bool hangs(const Coat *c, const Bvh *on, const Plate *p) {
+    size_t held = 0, all = 0; const double far = c->f.lw + 0.07;
+    for (size_t i = 0; i <= p->p.n * 2; i++) {
+        const double t = i ? (i & 1 ? 0.45 : 0.85) : 0.; const D2 q = p->p.p[i ? (i - 1) / 2 : 0]; const double u = p->mid.c[0] + (q.c[0] - p->mid.c[0]) * t, v = p->mid.c[1] + (q.c[1] - p->mid.c[1]) * t; const V3 at = stages_thin(in_room(&c->f, u, v, c->f.lw / 2.));
+        bool is = false;
+        for (int k = 0; k < 2 && !is; k++) { const double way = k ? 1. : -1.; if (!c->how->faces || way * c->side < 0.) is = bvh_meets(on, at, stages_thin(dmul(c->f.w, way)), (float)far); }
+        held += is; all++;
+    }
+    return (double)held < 0.55 * (double)all;
 }
 /// Every crack a little bent, the same for the two plates beside it.
 static D2 bent(const Coat *c, double u, double v) {
@@ -113,9 +140,11 @@ Why torn_flakes(Mem *mem, const Mesh *m_, const Torn_ *how, TornPieces *out) {
     Shop *shop = shop_open(m, how->threads);
     if ((bad = torn_body(shop, m, m_, &coat))) { bad = solid_why(mem, "%s", bad); shop_close(shop); mem_close(m); return bad; }
     split(&c);
+    const Bvh on = how->on.n ? bvh_new(m, how->on, how->threads) : (Bvh){0};
     const double thick = c.f.lw, slant = how->faces ? thick * 1.6 : 0.; Keyeds order = {0}, spare = {0};
     for (size_t i = 0; i < c.all.n; i++) {
         Plate *p = &c.all.p[i]; p->d = holds(&c, p->mid.c[0], p->mid.c[1]) + (hash_unit(p->id, 5) - 0.5) * how->bite * 0.16;
+        if (p->d >= 0. && how->on.n && hangs(&c, &on, p)) p->d = -1e-3;
         p->gone = p->d < 0.; p->loose = !p->gone && how->faces && p->d < how->bite * 0.35 && hash_unit(p->id, 6) < 0.14;
         if (p->gone) PUSH(m, order, ((Keyed){stirred(p->id + 9), (uint32_t)i}));
         if (p->gone || p->loose) { const Mesh k = plate(&c, m, p, p->gone ? 0.003 : 0.0004, p->gone ? slant : 0.); if (!shop_body(shop, &k, true, "a plate", &x)) PUSH(m, cut, x); }

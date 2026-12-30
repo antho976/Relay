@@ -128,6 +128,8 @@ static bool torn_all(unsigned threads) {
         const D3 lo = k == 2 ? d3(1.1, 0., -.1) : k == 3 ? d3(1., 0., -.1) : d3(.2, 0., -.1), hi = k == 2 ? d3(.9, 0., 1.7) : k == 3 ? d3(.8, 0., 1.7) : d3(.3, 0., 1.9);
         if (k == 1) PUSH(m, how.at, d3(0., 0., .8)); else if (k == 5) PUSH(m, how.at, d3(.1, 0., .0125)); else if (k == 4) how.much = .3; else if (k == 7) { PUSH(m, how.along, d3(-.3, 0., .2)); PUSH(m, how.along, d3(.3, 0., .22)); } else { PUSH(m, how.along, lo); PUSH(m, how.along, hi); }
         if (k == 3 || k == 4) { how.faces = true; how.out = d3(0., -1., 0.); }
+        // Behind this coat the wall ends before the line does: nothing of it hangs far out there.
+        if (k == 3) { V3s w = {0}; Tris b = {0}; box(m, &w, &b, d3(1.2, .01, 0.), d3(2., .1, 1.5)); for (size_t i = 0; i < b.n; i++) PUSH(m, how.on, ((Tri3){{w.p[b.p[i].v[0]], w.p[b.p[i].v[1]], w.p[b.p[i].v[2]]}})); }
         const Why why = torn_off(m, parts, many, &how, &out, &was);
         if (why) { printf("%s\n", why); return bad_("refused", k, OF[k]); }
         double all = 0., stands = 0., left = 0.; size_t shown = 0, fell = 0;
@@ -138,6 +140,7 @@ static bool torn_all(unsigned threads) {
             if (!shut_(p)) return bad_("a piece is open", k, OF[k]);
             if (out.p[i].from != UINT32_MAX) *(out.p[i].fell ? &left : &stands) += holds(p);
             fell += out.p[i].fell;
+            for (size_t v = 0; k == 3 && !out.p[i].fell && v < p->at.n; v++) if (p->at.p[v].c[0] < 1.f) return bad_("plaster where there is no wall", k, OF[k]);
             for (size_t f = 0; mat && f < mat->n; f++) shown += mat->p[f] == 7;
             put(p->at.p, p->at.n * sizeof *p->at.p); put(p->corners.p, p->corners.n * sizeof *p->corners.p);
         }

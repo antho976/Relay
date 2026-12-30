@@ -13,6 +13,7 @@ typedef struct {
     bool keeps; D3 keep;    // a place that stays: which side of the line; untold the larger one
     double bite;            // how large the largest bites are, metres; the radius of a hole
     bool faces; D3 out;     // which way a coat of plaster looks: its edge thins to that side, its loose plates lean out there. Untold: neither
+    Tri3s on;               // what a coat of plaster holds on to, if told: where that is gone it goes too
     double much;            // of plaster, how much of it goes all over, 0 to 1
     D3 brick; double joint; // how long, how deep and how high a brick is with its joint, and the joint
     bool mortar; uint32_t mortar_slot;      // of a wall of single bricks: mortar between those by the break
