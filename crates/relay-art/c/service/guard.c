@@ -30,7 +30,7 @@ enum { READERS = 4, REPORTS = 20, SAID_MOST = 60000, ASK_MOST = 60000 };
 
 /// CALLS: of so many calls it is known what they took.
 enum { CALLS = 512 };
-typedef struct { ShelfKey key; size_t most; } Took;
+typedef struct { ShelfKey key, file; bool all; size_t most; } Took;          // `all`: it made all of its file
 typedef struct Proc Proc;
 struct Proc { Proc *next; pid_t pid; int line, said, note; bool free, card; double used; ShelfKey last; uint64_t kept[4]; };
 struct Guard {
@@ -404,19 +404,28 @@ static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char 
 }
 
 // ---- how much a call takes: known once it was asked, so that a question of a hundredth of a second does not wait for room as if it were a scene
-static size_t took_before(Guard *g, const ShelfKey *key) {
-    size_t n = 0;
+/// `file`: of a call that is asked for the first time it is known by the others of its recipe, once one of them has made all of it.
+static size_t took_before(Guard *g, const ShelfKey *key, const ShelfKey *file) {
+    size_t n = 0, near = 0;
+    bool all = false;
     HOLD(g);
-    for (size_t i = 0; i < CALLS && !n; i++) if (g->took[i].most && !memcmp(&g->took[i].key, key, sizeof *key)) n = g->took[i].most;
+    for (size_t i = 0; i < CALLS && !n; i++) {
+        const Took *t = &g->took[i];
+        if (!t->most) continue;
+        if (!memcmp(&t->key, key, sizeof *key)) n = t->most;
+        if (memcmp(&t->file, file, sizeof *file)) continue;
+        all |= t->all;
+        if (t->most > near) near = t->most;
+    }
     FREE(g);
-    return n;
+    return n ? n : all ? near : 0;
 }
-static void took_now(Guard *g, const ShelfKey *key, size_t n) {
+static void took_now(Guard *g, const ShelfKey *key, const ShelfKey *file, bool all, size_t n) {
     HOLD(g);
     size_t i = 0;
     while (i < CALLS && !(g->took[i].most && !memcmp(&g->took[i].key, key, sizeof *key))) i++;
     // The most it ever took: from what is kept in memory it takes next to nothing, and may have to be made whole the next time.
-    if (i == CALLS) { i = g->next++ % CALLS; g->took[i] = (Took){.key = *key}; }
+    if (i == CALLS) { i = g->next++ % CALLS; g->took[i] = (Took){.key = *key, .file = *file, .all = all}; }
     if (n >= g->took[i].most) g->took[i].most = n ? n : 1;
     FREE(g);
 }
@@ -590,17 +599,18 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     ServiceJob j;
     const ShelfKey asks = shelf_key_with(&key, call, strlen(call));
     service_begin_of(g->s, &j, m, call, t[GUARD_FILE].p, root, client);
-    j.need = took_before(g, &asks);
+    const bool all = !strncmp(call, "build ", 6);
+    j.need = took_before(g, &asks, &key);
     came = service_room(g->s, &j) ? asked(g, m, GUARD_WORK, line, whole, &j, client, &key, h.n[1], &h, t, &file, &p, &f, &why) : LEFT;
     if (came == NOT_BEGUN && !service_goes_on(g->s, &j)) came = LEFT;
     if (came == CAME) {
         const size_t most_ = peak_of(p->pid);
-        took_now(g, &asks, most_ > j.had ? most_ - j.had : 0);
+        took_now(g, &asks, &key, all, most_ > j.had ? most_ - j.had : 0);
         give(g, p, &key);
         // It was told to end and did: why, this knows.
         if (h.what & GUARD_ENDED && !service_goes_on(g->s, &j)) { close(file); came = LEFT; } else out->fd = file;
     } else if (came == LEFT && f.pid) swept(g, m, root, f.pid);
-    else if (came == FELL) took_now(g, &asks, f.bytes);
+    else if (came == FELL) took_now(g, &asks, &key, all && f.bytes, f.bytes);
     if (came == LEFT) answer(m, service_ended(m, service_why(g->s, m, &j)), none, out);
     else if (came != CAME) {
         Tree *v = came == FELL ? told(g, m, &f, call, service_at(g->s, m, &j), root, line) : service_fail(m, "%s", why);

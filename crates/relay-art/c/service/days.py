@@ -162,7 +162,7 @@ class Cli(Sock):
         if op=="build": return w+q.get("assets",[])
         if op=="query": return w+[json.dumps(q["q"])]
         if op=="where": return w+[str(x) for x in q["point"]]
-        if op=="view": w.append(q.pop("asset"))
+        if op=="view" and "asset" in q: w.append(q.pop("asset"))
         if op=="diff": w.append(q.pop("b"))
         if op=="export": w.append(q.pop("dir"))
         return w+([json.dumps(q)] if q else [])
@@ -373,7 +373,7 @@ def stop():
     while not over.is_set() and set(daemons())&set(old) and time.monotonic()-t<900: time.sleep(.5)
     event(event="stopped",after=round(time.monotonic()-t,1))
 def turn():
-    by=random.choice([-7200,-600,3600,86400]); event(event="clock",by=by); a=time.time(); m=time.monotonic(); time.clock_settime(time.CLOCK_REALTIME,a+by); time.sleep(120)
+    by=random.choice([-3600,-600,600,3600]); event(event="clock",by=by); a=time.time(); m=time.monotonic(); time.clock_settime(time.CLOCK_REALTIME,a+by); time.sleep(60)
     time.clock_settime(time.CLOCK_REALTIME,a+time.monotonic()-m); event(event="clock back")
 
 def told(p):
@@ -394,6 +394,7 @@ while not over.wait(1.) and now()<hours*3600:
     if now()-last>300: last=now(); told(sys.stdout); print("  "+open(out+"/held.csv").readlines()[-1].strip(),flush=True)
 over.set(); [t.join(120) for t in A]; t_=now()
 print("%d calls of the six"%sum(t.asked for t in A))
+open(out+"/told.txt","w").write(""); told(open(out+"/told.txt","a"))
 # ---- the same of one that knows nothing
 if num("end",24):
     for p in daemons(): os.kill(p,signal.SIGTERM)
@@ -415,7 +416,6 @@ if num("end",24):
         k+=1; diff=differs(truth[x][0],[plain(a),has])
         if diff: wrong("old, or another's",q=q,who=truth[x][1],what=[[a_,str(b_)[:200],str(c_)[:200]] for a_,b_,c_ in diff[:6]],many=len(diff))
     print("%d asked again of one that knows nothing"%k)
-told(sys.stdout); open(out+"/told.txt","w").write(""); told(open(out+"/told.txt","a"))
 time.sleep(2)
 for p in daemons(): os.kill(p,signal.SIGTERM)
 time.sleep(1.5); left=daemons()

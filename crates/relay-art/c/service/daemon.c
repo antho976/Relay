@@ -287,18 +287,19 @@ static void *watch(void *of) {
     const double whole_ = v->idle < 2. ? v->idle : 2., step = whole_ < 0.5 ? whole_ : 0.5;
     double looked = service_clock();
     uint64_t given = 0, late = 0;
-    for (;;) {
-        wait_for(step > 0.001 ? step : 0.001);
+    for (bool soon = false;;) {
+        wait_for(soon ? 0.002 : step > 0.001 ? step : 0.001);
         guard_tend(v->g);
-        if (service_clock() - looked < whole_) continue;
+        if (!soon && service_clock() - looked < whole_) continue;
         looked = service_clock();
         bool there;
         if (replaced(v, &there)) service_stale(v->s, true);
-        if (there && !v->left) leaves(v);
         pthread_mutex_lock(&v->lock);
         uint64_t at = v->last, now = second(v), quiet = now > at ? now - at : 0;
-        bool none = !v->busy;
+        bool none = !v->busy, left = v->left, open = false;
+        for (const Line *l = v->lines; l; l = l->each) open |= l->fd >= 0;
         pthread_mutex_unlock(&v->lock);
+        if (there && !left) leaves(v);
         // Done for now: what the last calls used goes back to the machine, once, and once more a while after.
         if (none && ((quiet >= 3 && at != given) || (quiet >= 100 && at != late))) {
 #ifdef __GLIBC__
@@ -308,7 +309,10 @@ static void *watch(void *of) {
             given = at;
             if (quiet >= 100) late = at;
         }
-        if (none && ((double)quiet >= v->idle || service_is_stale(v->s) || service_leaving(v->s))) { unfound(v); quit(v); }
+        // An ask that was sent before the door was shut may lie there unread: each line reads what it has and closes, and then it is over.
+        soon = none && ((double)quiet >= v->idle || service_is_stale(v->s) || service_leaving(v->s));
+        if (soon && left && !open) quit(v);
+        if (soon && !left) leaves(v);
     }
 }
 static void *told_to_end(void *of) {
