@@ -281,9 +281,9 @@ static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wid
     if (order.n) {
         sort_keyed(m, &order, &spare, 1);
         // Strips of hair some millimetres long lie flat on what is under them: however wide, they are not seen one by one.
-        const float seen = wider * ease((AT(*l, AT(order, order.n / 2).v).long_ - 0.004f) / 0.01f);
+        const float stands = ease((AT(*l, AT(order, order.n / 2).v).long_ - 0.004f) / 0.01f), seen = wider * stands;
         if (seen > 1.6f)
-            PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, said, (double)wider, (double)NEAR_ / 100. * (double)seen, ceil(own / 1.25 / 10000.) * 10000.));
+            PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, said, (double)wider, (double)NEAR_ / 100. * (double)seen, ceil(own * (double)stands / 1.25 / 10000.) * 10000.));
         const Lead *a = &AT(*l, AT(order, order.n - 1 - order.n / 20).v);
         const float from = mostf(sharp_from(a->long_ / (a->long_ > 0.032f ? 512.f : 256.f)) / 2.f, sharp_from(2.f * a->half / 120.f));
         if (from > 2.f * (float)NEAR_ / 100.f) PUSH(m, *notes, rig_words(m, "%s: hair %.0f cm long is wider or longer than a strip's picture is fine: it is blurred from nearer than %.1f m; a higher tris= makes them slimmer, and by the strand (cards=False, or the groom beside it in Unreal) it holds", what, (double)a->long_ * 100., (double)from));
@@ -512,7 +512,7 @@ static void lay_some(void *of, size_t from, size_t to) {
             const Along x = along_of(v, n);
             const V3 out = lerp(AT(f.up, x.k), AT(f.up, x.k + 1), x.t);
             // What lies under the rest is no higher than wool is; all of them come up out of what lies under them (nap.c), or each begins with a square edge.
-            const float high = (l->sort == WOOL ? 0.01f : 0.02f) * l->long_ + leastf(dips, 0.08f * l->long_);
+            const float high = nap_high(l->long_) + (l->sort == WOOL ? 0.01f : 0.02f) * l->long_ + leastf(dips, 0.08f * l->long_);
             s->line[j] = add(lerp(line[x.k], line[x.k + 1], x.t), mul(out, high * ease(v / 0.6f) - (0.09f * l->long_ + 3e-4f) * (1.f - ease(v / 0.4f))));
             s->side[j] = unit(lerp(AT(f.side, x.k), AT(f.side, x.k + 1), x.t));
             s->up[j] = unit(out);

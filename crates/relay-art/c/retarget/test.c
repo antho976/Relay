@@ -345,6 +345,27 @@ static void odd(size_t times) {
 }
 
 // ---- a recipe on one
+/// A stuff of a file's that is on none of its triangles goes without its pictures, and the rest keep theirs.
+static void undressed(Mem *m, const Figure *f) {
+    static const char *const JS[] = {"{\"name\": \"Dropped\", \"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 0}}}", "{\"name\": \"Kept\", \"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 1}}}", "{\"source\": 0}", "{\"source\": 1}"};
+    static uint8_t PIC[2][16] = {"picture-dropped", "picture-of-kept"};
+    Figure x = *f;
+    Ids mat = {0};
+    x.mats = (Words){0}; x.look = (FileLook){0}; x.maps = NULL; x.guest = (Guests){0};
+    for (int i = 0; i < 4; i++) { Json j; JsonWrong w; if (!json_read(m, JS[i], strlen(JS[i]), &j, &w)) SAY("%s\n", w.why); if (i < 2) PUSH(m, x.look.materials, j); else PUSH(m, x.look.textures, j); }
+    for (int i = 0; i < 2; i++) { PUSH(m, x.mats, i ? "Kept" : "Dropped"); PUSH(m, x.look.images, ((FileImage){"image/png", "", {PIC[i], 16, 16}})); }
+    for (int on = 1; on >= 0; on--) {
+        mat.n = 0;
+        for (size_t t = 0; t < faces_of(&x.mesh); t++) PUSH(m, mat, on || t % 2);
+        x.mesh.layers = (Layers){0};
+        for (size_t i = 0; i < f->mesh.layers.n; i++) PUSH(m, x.mesh.layers, AT(f->mesh.layers, i));
+        (void)mesh_give(m, &x.mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
+        const Bytes b = fig_write(m, &x, &(FigMaps){0}, true);
+        if (!memmem(b.p, b.n, "picture-of-kept", 15) || !memmem(b.p, b.n, "\"Dropped\"", 9)) SAY("a stuff that is worn without its picture, or one lost\n");
+        if (!memmem(b.p, b.n, "picture-dropped", 15) != (on == 1)) SAY("the pictures of a stuff that nothing wears\n");
+        if (on && !memmem(b.p, b.n, "\"index\":0", 9)) SAY("a texture under its old number\n");
+    }
+}
 static void worn(unsigned threads) {
     static const char OF[] =
         "f = Figure(\"SK_Bought\")\nf.base(\"theirs.glb\")\nf.hair(\"bob\", color=\"#5a3a20\")\nf.shoes(\"ankle\", \"Boot\")\nf.gloves(\"work\", \"Leather\")\nf.socket(\"grip_r\", \"hand_r\")\n"
@@ -365,6 +386,7 @@ static void worn(unsigned threads) {
     bool named = false;
     for (size_t i = 0; i < out.n; i++) { bytes += out.p[i].b.n; if (strstr(out.p[i].name, "SK_Bought")) named |= memmem(out.p[i].b.p, out.p[i].b.n, "mixamorig:LeftForeArm", 21) && !memmem(out.p[i].b.p, out.p[i].b.n, "\"lowerarm_l\"", 12); }
     if (!named) SAY("written under our names\n");
+    undressed(&m, &bare);
     make_close(tool);
     // A solid of a file that is clips alone is still refused.
     tool = make_open(&(MakeSet){.threads = threads});

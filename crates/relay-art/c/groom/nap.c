@@ -151,7 +151,7 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
         for (int k = 0; k < 3; k++) {
             const Here *h = &AT(a.out, v[k]);
             const V3 out_ = AT(a.up, v[k]);
-            PUSH(m, out.at, add(q[k], mul(out_, withinf((with->pictured ? 0.06f : 0.03f) * h->long_, 1.5e-4f, with->pictured ? 2.5e-3f : 1.5e-3f))));
+            PUSH(m, out.at, add(q[k], mul(out_, nap_high(h->long_))));
             PUSH(m, out.up, out_);
             // Lit as the coat is there, not a triangle at a time.
             const V3 own_way = flat_on(h->way, out_), own_side = cross(unit(own_way), out_);

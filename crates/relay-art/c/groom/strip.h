@@ -164,6 +164,8 @@ LIST(GroomNap, GroomNaps);
 /// on: whose skin it is, NULL to leave it as many triangles as that has.
 /// Of so many triangles of a coat of a maker's own the share that lies under its strips: a tenth, and of few more, or it is seen to be of triangles.
 static inline double nap_share(double tris) { return most(0.1, least(0.3, 8000. / most(tris, 1.))); }
+/// How high over the skin it lies under hair so long; the strips lie higher.
+static inline float nap_high(float long_) { return withinf(0.04f * long_, 1.5e-4f, 2e-3f); }
 GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on, size_t tris, float light, const GroomCardsWith *with);
 GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, bool thin);
 /// Its pictures, no more than some of the triangles of `of` wear; pictured: its colours go into them.
