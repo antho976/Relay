@@ -39,5 +39,7 @@ LIST(CutLump, CutLumps);
 void subject_pieces(Mem *m, const uint8_t *on, size_t w, size_t h, bool corners, Ids *of, CutLumps *out);
 /// How far each pixel is from the nearest that is on, in pixels, and which that is.
 void subject_far(Mem *m, const uint8_t *on, size_t w, size_t h, unsigned threads, Floats *far, Ids *at);
+/// The outline that costs least: `lean` is how much each pixel wants to be subject (below 0: not), `part` what it costs to part it from the next across and the next down. `out`: 0 to 1.
+void subject_cheapest(Mem *m, const Floats *lean, const V2s *part, size_t w, size_t h, unsigned threads, Floats *out);
 /// In the order of the Rust's `total_cmp`.
 void subject_sort(Mem *m, Floats *f);

@@ -2,8 +2,8 @@
 #include "review/cut.h"
 #include "base/sort.h"
 
-static const char NOT_FOUND[] = "no subject stands out from the picture's edges: say landmarks={\"head_top\": [x, y], \"chin\":.., \"shoulder_l\":.., \"shoulder_r\":.., "
-    "\"pelvis\":.., \"wrist_l\":..}, which it is then grown from, or box, polygon or mask";
+static const char NOT_FOUND[] = "no subject stands out from the picture's edges: say box=[left, top, right, bottom] round it, better polygon=[[x, y], ..] along it, or mask; "
+    "of a person's body landmarks={\"head_top\": [x, y], \"chin\":.., \"shoulder_l\":.., \"shoulder_r\":.., \"pelvis\":.., \"wrist_l\":..} do too";
 
 // ---- colours
 typedef struct { float t[256]; const Rgba *px; V3 *out; } Labs;
@@ -605,7 +605,25 @@ static void judge_some(void *of, size_t from, size_t to) {
         j->one[i] = out_of(j->within, i, j->w, j->k) ? -9.f : j->edge->p[i] ? leastf(by, 0.f) - 2.5f : by;
     }
 }
-static bool by_colour(Mem *m, const PlateOf *p, const float *within, unsigned threads, Found *out) {
+/// Of the rim of a picture the part that is of one even colour, the most of it: a subject that runs out of the picture on three sides leaves the ground only there. False: no part is.
+static bool even_rim(Mem *m, const V3s *px, size_t w, size_t h, size_t ring, Flags *edge) {
+    V3s rim = {0};
+    Floats one = {0};
+    float best = 0.f;
+    size_t in = 0;
+    Lot is = {0};
+    for (size_t i = 0; i < px->n; i++) { const size_t x = i % w, y = i / w; edge->p[i] = y < ring || x < ring || x + ring >= w || y + ring >= h; if (edge->p[i]) PUSH(m, rim, px->p[i]); }
+    SIZED(m, one, rim.n);
+    FILL(one, 1.f);
+    const Lots l = heaps_of(m, &rim, &one, 6);
+    for (size_t i = 0; i < l.n; i++) { const Lot *o = &SPOT(l.h, i); const float worth = o->part / (1.f + (o->wide.c[0] + o->wide.c[1] + o->wide.c[2]) / 1.5e-3f); if (worth > best) { best = worth; is = *o; } }
+    if (!(best > 0.1f)) return false;
+    const float far = 9.f * (is.wide.c[0] + is.wide.c[1] + is.wide.c[2]);
+    for (size_t i = 0; i < px->n; i++) { edge->p[i] = edge->p[i] && apart(px->p[i], is.mid) < far; in += edge->p[i]; }
+    return in >= ring * 8;
+}
+/// `even`: the ground is not all of the rim but what of it is of one colour.
+static bool by_colour(Mem *m, const PlateOf *p, const float *within, bool even, unsigned threads, Found *out) {
     size_t w, h;
     float k;
     V3s small = smaller(m, p, 288.f, &w, &h, &k, threads);
@@ -615,6 +633,7 @@ static bool by_colour(Mem *m, const PlateOf *p, const float *within, unsigned th
     SIZED(m, edge, n);
     for (size_t i = 0; i < n; i++) { size_t x = i % w, y = i / w; edge.p[i] = out_of(within, i, w, k) || (!within && (y < ring || ((x < ring || x >= w - ring) && y < h * 9 / 10))); }
     if (count(&edge) < ring * 8) for (size_t i = 0; i < n; i++) { size_t x = i % w, y = i / w; edge.p[i] = y < ring || x < ring || x >= w - ring; }
+    if (even && !even_rim(m, &small, w, h, ring, &edge)) return false;
     Floats away = behind(m, &small, w, h, &edge), shut = walled(m, &small, w, h, &edge), is = {0}, one = {0}, q = {0}, fw = {0}, bw = {0};
     // 0 where nothing parts it from the edges, 1 where something does.
     for (size_t i = 0; i < n; i++) shut.p[i] = withinf((shut.p[i] - 1.4f) / 1.6f, 0.f, 1.f);
@@ -745,7 +764,7 @@ static void cheap_next(void *of, size_t from, size_t to) {
 /// The outline that costs least: `lean` is how much each pixel wants to be subject (or, below 0, not), `part` what it costs to part it
 /// from the next one across and the next one down. Found as a height between 0 and 1 over the picture, whose best answer is the same as
 /// that of a cut (Chan and Esedoglu).
-static void cheapest(Mem *m, const Floats *lean, const V2s *part, size_t w, size_t h, unsigned threads, Floats *out) {
+void subject_cheapest(Mem *m, const Floats *lean, const V2s *part, size_t w, size_t h, unsigned threads, Floats *out) {
     Floats u = {0}, on = {0}, next = {0};
     V2s pull = {0};
     SIZED(m, u, w * h);
@@ -833,7 +852,7 @@ static Found by_bones(Mem *m, const PlateOf *p, const float *within, const Bones
         float tells = withinf((in / mostf(in_n, 1.f) - by / mostf(by_n, 1.f)) / 6.f, 0.1f, 1.f);
         for (size_t i = 0; i < n; i++)
             lean.p[i] = out.p[i] ? -20.f : off.p[i] < -0.15f ? 20.f : says.p[i] * 0.6f * tells + withinf((1.f - off.p[i]) * (round < 2 ? 1.6f : 1.1f), -2.6f, 1.6f);
-        cheapest(m, &lean, &part, w, h, threads, &is);
+        subject_cheapest(m, &lean, &part, w, h, threads, &is);
     }
     SIZED(m, mask, n);
     for (size_t i = 0; i < n; i++) mask.p[i] = is.p[i] > 0.5f;
@@ -942,7 +961,9 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
     }
     Bones bones = skeleton(own, p, says);
     Found first;
-    bool is = by_colour(own, p, within, threads, &first);
+    bool is = by_colour(own, p, within, false, threads, &first);
+    // One that runs out of the picture was taken for its ground.
+    if ((!is || first.sure < 0.5f) && !within && !bones.n) { Found by; if (by_colour(own, p, NULL, true, threads, &by) && some(&by.mask) < 0.85f && (!is || by.sure > first.sure)) { first = by; is = true; } }
     const char *how = within ? "box and colour" : "colour";
     // A plain ground says all by itself; a painted scene does not, and then the body's lines do.
     if ((is && first.sure >= 0.5f) || (!bones.n && !within)) {
@@ -960,7 +981,7 @@ static bool found(Mem *m, Mem *own, const PlateOf *p, const Json *says, const vo
         if (!is) { *why = NOT_FOUND; return false; }
         return done(m, out, p, &first.mask, how, first.sure, &first.notes);
     }
-    if (guessed) PUSH(own, by.notes, "the subject was guessed from the middle of the box, before a ground as rich as it is: landmarks (head_top, chin, shoulder_l, shoulder_r, pelvis, wrist_l, ..) find it better");
+    if (guessed) PUSH(own, by.notes, "the subject was guessed from the middle of the box, before a ground as rich as it is: a polygon finds it better, or, of a person's body, landmarks (head_top, chin, shoulder_l, shoulder_r, pelvis, wrist_l, ..)");
     return done(m, out, p, &by.mask, how, leastf(by.sure, 0.7f), &by.notes);
 }
 bool subject_of(Mem *m, const PlateOf *p, const Json *says, const void *mask, size_t n, unsigned threads, CutOf *out, const char **why) {
