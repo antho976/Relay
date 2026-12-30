@@ -37,6 +37,7 @@
 // run: tiles 4
 // run: marks 3
 // run: small 2
+// run: one 2
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -1404,6 +1405,41 @@ static void smalls(unsigned threads) {
     printf("small: %zu asked\n", sizeof ASK / sizeof *ASK);
 }
 
+/// All a recipe puts, as one file: each where it stands and by a name of its own, a mesh once however often it stands there, no hull, a light where one lamp shines.
+static void in_one(unsigned threads) {
+    static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=256)\na.done()\n"
+        "b = Asset(\"SM_Lamp\")\nb.lathe([(0, 0), (.02, 0), (.02, .5), (0, .5)], \"Steel\")\nb.add(solid.ball(.1, at=(0, 0, .6)), \"Bulb\")\nmaterial(\"Bulb\", glow=\"#ffffff\", power=9)\nb.done()\n", PUT[] = "put(\"SM_Pot\", (1, 2, 3))\nput(a, (4, 0, 0), yaw=90)\nput(b, (0, 0, 1))\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *both = jot_fmt(&m, "%s%s", OF, PUT);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "bare.star"), OF, sizeof OF - 1);
+    put(fmt3(&m, root, "all.star"), both, strlen(both));
+    for (int i = 0; i < 3; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"convert\",\"path\":\"%s.star\",\"out\":\"%d.glb\"%s,\"root\":\"%s\"}", i ? "all" : "bare", i, i == 2 ? ",\"small\":\"hero\"" : "", root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        Bytes b = {0};
+        Wrong no;
+        const bool is = file_load(&m, jot_fmt(&m, "%s/%d.glb", root, i), 1 << 24, &b, &no);
+        if (!i) { if (is || !strstr(said, "puts nothing anywhere")) SAY("nothing is put and it is written: %s\n", said); continue; }
+        if (!is) { SAY("not written: %s\n", said); continue; }
+        const Tree *d = jot_read(&m, (Text){(const char *)b.p + 20, (size_t)b.p[12] | (size_t)b.p[13] << 8 | (size_t)b.p[14] << 16}, &w);
+        if (!d) { SAY("a file that says nothing\n"); continue; }
+        if (i == 2) { if (jot_get(jot_at(jot_get(d, "scenes"), 0), "nodes")->n != 1 || jot_get(d, "meshes")->n > 3) SAY("small, it is %zu meshes\n", jot_get(d, "meshes")->n); continue; }
+        const char *text = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, d, false)));
+        static const char *const HAS[] = {"\"name\":\"SM_Pot\",\"translation\":[1.0,3.0,-2.0]", "\"name\":\"SM_Pot_2\",\"translation\":[4.0,0.0,-0.0],\"rotation\":[0.0,0.70710677,-0.0,0.70710677]", "\"name\":\"SM_Lamp\"", "KHR_lights_punctual", "\"name\":\"SM_Lamp_Light\""};
+        for (size_t k = 0; k < sizeof HAS / sizeof *HAS; k++) if (!strstr(text, HAS[k])) SAY("one file does not say %s\n%.3000s\n", HAS[k], text);
+        if (jot_get(d, "meshes")->n != 2 || strstr(text, "UCX_") || jot_get(jot_at(jot_get(d, "scenes"), 0), "nodes")->n != 3) SAY("%zu meshes, %zu things, or a hull\n", jot_get(d, "meshes")->n, jot_get(jot_at(jot_get(d, "scenes"), 0), "nodes")->n);
+        const Tree *seen = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"view\",\"path\":\"1.glb\",\"root\":\"%s\"}", root)), &w), -1);
+        if (!jot_is(jot_get(seen, "metres"), "4.25 wide, 2.35 deep, 3.3 high")) SAY("read again it is not what was put: %.*s\n", TREE_T(jot_text(&m, seen, false)));
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("one file: 3 things in 3 places");
+}
 static void kits(unsigned threads) {
     #define SET_ "k = world.pieces(\"Hab\", \"station\", texel=256, pieces=\"used\")\n"
     static const char *const RECIPE[3] = {
@@ -1455,6 +1491,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "one")) in_one((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));

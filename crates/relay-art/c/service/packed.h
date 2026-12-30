@@ -14,6 +14,10 @@ Packed *packed_open(Mem *m);
 /// Why it cannot be, or NULL.
 const char *packed_add(Packed *to, const PackedPiece *p);
 Bytes packed_done(Packed *p, Tree *parts);
+/// Its three steps by themselves, for another who puts files together (onefile.c): one opened, a material that says only its name dressed by it, all of it bound.
+const char *packed_opened(Mem *m, const Bytes *b, Tree **doc, const uint8_t **bin, size_t *n);
+void packed_dressed(Mem *m, Tree *mat);
+Bytes packed_bound(Mem *m, Tree *doc, Bytes *bin, Tree *numbers, Tree *views);
 /// A file with the pictures that lie beside it put inside.
 const char *packed_gathered(Mem *m, const char *root, const Bytes *glb, const char *path, Bytes *out);
 

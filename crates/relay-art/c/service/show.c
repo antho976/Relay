@@ -202,11 +202,11 @@ static bool state_write(Duty *a, Tree *steps) {
 }
 
 /// An asset's file with its pictures in it, wherever the recipe puts them for the game.
-static Maps within_file(Mem *m, const Maps *x) {
+Maps duty_within(Mem *m, const Maps *x) {
     Maps o = *x;
     o.out = OUT_GLB;
     o.others = (MapsList){0};
-    for (size_t i = 0; i < x->others.n; i++) PUSH(m, o.others, within_file(m, &x->others.p[i]));
+    for (size_t i = 0; i < x->others.n; i++) PUSH(m, o.others, duty_within(m, &x->others.p[i]));
     return o;
 }
 
@@ -376,7 +376,7 @@ static bool shown_file(Duty *a, const From *from, Shown *out) {
         for (size_t i = 0; i < bodies.n; i++) {
             const DutyBody *b = NEW(m, DutyBody, bodies.p[i]);
             FigMaps *worn = NEW(m, FigMaps, {0});
-            if (b->maps) { const Maps in = within_file(m, b->maps); make_figure_maps(m, &in, worn, a->tool->threads); }
+            if (b->maps) { const Maps in = duty_within(m, b->maps); make_figure_maps(m, &in, worn, a->tool->threads); }
             bytes_put(m, &told, b->all.key, 32);
             PUSH(m, out->things, ((Shown1){.name = b->name, .kind = SHOWN_BODY, .body = b, .is = b->all.is, .worn = worn}));
         }
@@ -435,7 +435,7 @@ bool duty_file(Duty *a, const Built *b, Bytes *out) {
     const char *why = NULL;
     *out = b->glb;
     if (!b->painted || b->maps.out == OUT_GLB || b->maps.out == OUT_BOTH) return true;
-    Maps in = within_file(m, &b->maps);
+    Maps in = duty_within(m, &b->maps);
     *out = make_glb(m, b->name, &b->mesh, b->mats, &b->collision, &in, &b->stuffs, NULL, &why);
     return !why || WRONG(a, "%s", why);
 }
@@ -505,7 +505,7 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
             }
             why = packed_add(into, &p);
         } else if (t->kind == SHOWN_TILE) {
-            Maps in = within_file(m, t->maps);
+            Maps in = duty_within(m, t->maps);
             Words mats = {0};
             Meshes none = {0};
             static const RStuffs NOTHING;
@@ -543,7 +543,7 @@ static bool whole_file(Duty *a, const Shown *s, Bytes *out) {
                 bool cached;
                 if (!tile || !l->at.n) continue;
                 if (!duty_tile(a, tile, &made, &cached)) return false;
-                in = within_file(m, &made);
+                in = duty_within(m, &made);
                 PackedPiece q = {.name = jot_word_of(m, l->sheet), .many = many};
                 Words mats = {0};
                 Meshes none = {0};
