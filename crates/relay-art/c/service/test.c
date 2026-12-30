@@ -38,6 +38,7 @@
 // run: marks 3
 // run: small 2
 // run: one 2
+// run: worded 1
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -1447,6 +1448,18 @@ static void in_one(unsigned threads) {
     mem_close(&m);
     puts("one file: 3 things in 3 places; and what they cost");
 }
+/// Words behind a call: a place whose numbers begin with their point is a place, and what is no JSON stays a word.
+static void worded(void) {
+    static const struct { const char *is, *key, *said; } OF[] = {{"near=[-.6,0,.25]", "near", "[-0.6,0,0.25]"}, {"{\"near\": [.5, 1.5, -.25]}", "near", "[0.5,1.5,-0.25]"}, {"near=v1.2 lid", "near", "\"v1.2 lid\""}, {"of=[\".5\", .5]", "of", "[\".5\",0.5]"}, {"zoom=.5", "zoom", "0.5"}, {"clip=Walk", "clip", "\"Walk\""}};
+    Mem m;
+    mem_open(&m);
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        const Tree *v = serve_more(&m, &OF[i].is, 1);
+        if (!v || !jot_alike(jot_text(&m, jot_get(v, OF[i].key), false), jot_t(OF[i].said))) SAY("%s is not %s\n", OF[i].is, OF[i].said);
+    }
+    mem_close(&m);
+    puts("6 ways to say what more is asked");
+}
 static void kits(unsigned threads) {
     #define SET_ "k = world.pieces(\"Hab\", \"station\", texel=256, pieces=\"used\")\n"
     static const char *const RECIPE[3] = {
@@ -1498,6 +1511,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "worded")) worded();
     else if (!strcmp(argv[1], "one")) in_one((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));

@@ -36,10 +36,25 @@ static bool count(const char *s, uint64_t *out) {
     for (*out = 0; *s; s++) if (*s < '0' || *s > '9' || __builtin_mul_overflow(*out, 10, out) || __builtin_add_overflow(*out, (uint64_t)(*s - '0'), out)) return false;
     return true;
 }
+/// JSON whose numbers may begin with their point, [-.6, .2], as a recipe has them: read as words such a place was the name of a part.
+static Tree *loose(Mem *m, Text t, JsonWrong *w) {
+    Tree *v = jot_read(m, t, w);
+    if (v) return v;
+    Bytes b = {0};
+    JsonWrong no;
+    bool within = false;
+    for (size_t i = 0; i < t.n; i++) {
+        const char c = t.p[i], was = i ? t.p[i - 1] : ' ';
+        if (c == '"' && was != '\\') within = !within;
+        if (!within && c == '.' && !(was >= '0' && was <= '9') && i + 1 < t.n && t.p[i + 1] >= '0' && t.p[i + 1] <= '9') PUSH(m, b, '0');
+        PUSH(m, b, (uint8_t)c);
+    }
+    return b.n > t.n ? jot_read(m, (Text){(const char *)b.p, b.n}, &no) : NULL;
+}
 /// What more a call is told: `{"clip": "Walk"}`, or `clip=Walk size=400 times=[0,.5]`. NULL: neither.
-static Tree *more(Mem *m, const char *const *p, size_t n) {
+Tree *serve_more(Mem *m, const char *const *p, size_t n) {
     JsonWrong w;
-    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) { Tree *v = jot_read(m, jot_t(p[0]), &w); return v && v->kind == JSON_OBJECT ? v : NULL; }
+    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) { Tree *v = loose(m, jot_t(p[0]), &w); return v && v->kind == JSON_OBJECT ? v : NULL; }
     Tree *o = jot_object(m);
     for (size_t i = 0; i < n; i++) {
         const char *cut = strchr(p[i], '=');
@@ -48,7 +63,7 @@ static Tree *more(Mem *m, const char *const *p, size_t n) {
         for (size_t at = 0, l; at < k.n; at += l) { uint32_t c = jot_letter(k, at, &l); if (c != '_' && !((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && (c < 0x80 || c == 0xFFFD || jot_white(c))) return NULL; }
         // A number may begin with its point, as in a recipe.
         double x;
-        Tree *t = jot_read(m, v, &w);
+        Tree *t = loose(m, v, &w);
         if (!t) t = number(m, v, &x) ? jot_real(m, x) : jot_words(m, v);
         jot_set_text(m, o, k, t);
     }
@@ -144,15 +159,15 @@ static int run(Mem *m, Args a) {
     if (!strcmp(cmd, "spec")) { req = op(m, "spec"); const char *all = n ? rest[0] : ""; for (size_t i = 1; i < n; i++) all = jot_fmt(m, "%s %s", all, rest[i]); say(m, req, "topic", all); }
     else if (!strcmp(cmd, "stats")) req = op(m, "stats");
     else if (!strcmp(cmd, "stop")) {
-        req = more(m, rest, n);
+        req = serve_more(m, rest, n);
         for (size_t i = 0; req && i < req->n; i++) if (!jot_alike(req->p[i].key, jot_t("force"))) req = NULL;
         if (!req) { fputs("stop takes force=true, which ends what is being made for other folders too\n", stderr); return 2; }
         if (force) jot_set(m, req, "force", jot_bool(m, true));
         say(m, req, "op", "shutdown");
     } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
-    else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
+    else if (!strcmp(cmd, "check") && n) { if (!(req = serve_more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "query") && n == 2) {
-        Tree *q = jot_read(m, jot_t(rest[1]), &w);
+        Tree *q = loose(m, jot_t(rest[1]), &w);
         if (!q) { fprintf(stderr, "the query is JSON, such as '{\"bbox\": \"SM_Knob\"}': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
@@ -165,7 +180,7 @@ static int run(Mem *m, Args a) {
         jot_set(m, req, "point", l);
     } else if (!strcmp(cmd, "view") && n && (n == 1 || strpbrk(rest[1], "={"))) {
         // A file, or what more is asked as the tool has it.
-        req = more(m, rest + 1, n - 1);
+        req = serve_more(m, rest + 1, n - 1);
         if (!req) { fputs("what follows the file is words such as overlay=clay from=below, or one JSON object, such as '{\"near\": [0, 0, 1]}'\n", stderr); return 2; }
         say(m, req, "op", cmd);
         say(m, req, "path", rest[0]);
@@ -173,7 +188,7 @@ static int run(Mem *m, Args a) {
         if (count(size, &u)) jot_set(m, req, "size", jot_whole(m, (int64_t)u));
     } else if (!strcmp(cmd, "view") && n >= 2) {
         // Words behind the asset are said, not left out: overlay=faults.
-        req = n > 2 ? more(m, rest + 2, n - 2) : op(m, cmd);
+        req = n > 2 ? serve_more(m, rest + 2, n - 2) : op(m, cmd);
         if (!req) { fputs("what follows the asset is words such as overlay=clay from=below\n", stderr); return 2; }
         say(m, req, "op", cmd);
         say(m, req, "recipe", rest[0]);
@@ -195,7 +210,10 @@ static int run(Mem *m, Args a) {
         // Match has no model yet where photographs and points are all there is.
         size_t at = !strcmp(cmd, "convert") ? 2 : !strcmp(cmd, "match") && (rest[0][0] == '{' || strchr(rest[0], '=')) ? 0 : 1;
         if (!strcmp(cmd, "render") && n > at && rest[at][0] && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "name=%s", rest[at]);
-        req = more(m, n > at ? rest + at : rest, n > at ? n - at : 0);
+        // As build, view and export take it: the name of what is meant, by itself.
+        static const char *const OF_ONE[] = {"rig", "film", "convert", "trace", "review", NULL};
+        if (among(cmd, OF_ONE) && n > at && (!strncmp(rest[at], "SM_", 3) || !strncmp(rest[at], "SK_", 3)) && !strpbrk(rest[at], "={")) rest[at] = jot_fmt(m, "%s=%s", strcmp(cmd, "review") ? "figure" : "asset", rest[at]);
+        req = serve_more(m, n > at ? rest + at : rest, n > at ? n - at : 0);
         if (!req) { fputs("what follows is words such as clip=Walk size=400 times=[0,.5], or one JSON object, such as '{\"clip\": \"Walk\"}'\n", stderr); return 2; }
         say(m, req, "op", cmd);
         if (at) say(m, req, !strcmp(cmd, "effect") ? "kind" : "path", rest[0]);

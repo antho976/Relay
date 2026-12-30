@@ -49,3 +49,4 @@ const Tree *mcp_answer(Mem *all, McpLine **held, Mem *m, const Tree *msg, const 
 Text mcp_failed(Mem *m, const Tree *answer, const char *of, Text id);                   // a line that says why there is none
 Tree *mcp_request(Mem *m, Text name, const Tree *args, const char *root);               // NULL: no such tool
 int serve_words(int argc, char **argv);      // words.c: the command line of relay-art
+Tree *serve_more(Mem *m, const char *const *p, size_t n);                    // what more a call is told, clip=Walk or one JSON object; NULL: neither

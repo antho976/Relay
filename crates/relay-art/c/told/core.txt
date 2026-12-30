@@ -57,7 +57,7 @@ art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao
   from="front"|"below"|"3/4"|[turn, tilt]|"photo:<name>", near=[x,y,z]|"part"|a list, light="studio"|"day"|"grazing", away=metres)   any file; what is
   amiss in words too. photo="photo/1.jpg": its outline on it. art_view(recipe, asset) alone: a sheet of four; overlay="materials"|"wear"|"dirt"|"textured" there
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
-art_export(recipe, dir, assets?, engine="unreal"|"godot"|"web", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there; web: small
+art_export(recipe, dir, assets?, engine="unreal"|"godot"|"web", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there; web: small. A _LOD1.glb has no pictures in it: white by itself, it wears its model's
 art_convert(recipe, "room.glb")  one .glb of all it put(), each in its place, named, lamps as lights; small="hero": one mesh for a phone.
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 art_adopt(path)              a model no recipe made, mended and made an asset, and a recipe of it: art_spec("adopt")

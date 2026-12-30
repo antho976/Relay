@@ -110,6 +110,7 @@ Val call_ware(CALL_ARGS) {
     if (BAD) return WRONG_;
     if (!among(scale, .05, 20.)) STOP("%s is how many times as large as it usually is, .05 to 20, not %g", call_what(&b, "scale"), scale);
     if (has(&b, "color")) call_color(s, color, call_what(&b, "color"));
+    if (BAD) return WRONG_;                 // the books are asked next, and one who failed gets nothing out of them
     if (has(&b, "color") && !is_text(color)) STOP("%s is as \"#b8322a\"", call_what(&b, "color"));
     if (has(&b, "label") && !is_text(label)) { if (!star_a_list(s, label, call_what(&b, "label"), &p, &n)) return WRONG_; for (size_t i = 0; i < n; i++) if (!is_text(p[i])) STOP("%s is what is printed on it: a word or a list of them, not %v", call_what(&b, "label"), p[i]); }
     const Val as = in_book(s, "SAID", state);

@@ -618,3 +618,4 @@ world.pieces("Keep", "castle", pieces="used").build(["##"], doors=[(0, 0)]) # is
 world.pieces("Keep", "castle", pieces="used").own("Wall", a) # a name of its own
 world.pieces("Keep", "castle", pieces="used").shape("Wol") # has no piece "Wol"
 a.socket("My lamp", (0, 0, 1)) # 
+room.goods("hoard", color="gold") # did you mean "#d4a637"
