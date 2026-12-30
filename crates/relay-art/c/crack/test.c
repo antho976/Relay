@@ -148,6 +148,18 @@ static bool torn_all(unsigned threads) {
             put(p->at.p, p->at.n * sizeof *p->at.p); put(p->corners.p, p->corners.n * sizeof *p->corners.p);
         }
         // Joints opened and cracks sawn take a little; what fell deep in the gone part may be more than was asked for.
+        // A board of .14 by .025 ends in splinters: its broken faces reach far along it, and most look across the grain, not along it.
+        if (k == 5) {
+            double lo_ = INFINITY, hi_ = -INFINITY, side = 0., end = 0.;
+            for (size_t i = 0; i < out.n; i++) if (!out.p[i].fell) {
+                const Mesh *p = &out.p[i].mesh; const Ids *mat = u32s(p, "mat");
+                for (size_t f = 0; mat && f < mat->n; f++) if (mat->p[f] == 7) {
+                    const D3 n = wide(face_way(p, f)); side += hypot(n.c[1], n.c[2]); end += fabs(n.c[0]);
+                    for (size_t c = p->from.p[f]; c < p->from.p[f + 1]; c++) { const double x = (double)p->at.p[p->corners.p[c]].c[0]; lo_ = least(lo_, x); hi_ = most(hi_, x); }
+                }
+            }
+            if (!(hi_ - lo_ > 0.14) || !(side > end * 2.)) { printf("%.3f m of splinters, %.4f along, %.4f across\n", hi_ - lo_, side, end); return bad_("wood is snapped, not split", k, OF[k]); }
+        }
         printf("%d as %s: %.3f stand, %.3f fell of %.3f, %zu pieces\n", k, crack_stuffs[OF[k]], stands, left, all, fell);
         if (!(stands + left < all * 1.04) || (k != 7 && stands + left < all * (k == 3 ? .7 : k < 2 || k == 4 ? .8 : .95)) || !fell || !shown || !(stands > all * .2) || !(left > all * .005)) return bad_("too much or too little of it", k, OF[k]);
         if (k == 4 && fabs(stands / all - .7) > .12) return bad_("not as much off as was asked for", k, OF[k]);
@@ -210,12 +222,12 @@ static size_t laid_wall(Laid *l) {
     }
     return n;
 }
-/// weigh() itself, on what one can say beforehand.
+/// weigh_down() itself, on what one can say beforehand.
 static size_t weighed(const Laid *l, size_t n, double mortar) {
     Mem own, *m = &own; mem_open(m); WeighBlocks b = {0}; WeighJoints j = {0}; int way; double area, lo[3], hi[3];
     for (size_t i = 0; i < n; i++) { WeighBlock x = {.weak = mortar, .held = l[i].lo[1] < 0.01, .gone = !l[i].is}; memcpy(x.lo, l[i].lo, sizeof lo); memcpy(x.hi, l[i].hi, sizeof hi); PUSH(m, b, x); }
     for (size_t i = 0; i < n; i++) for (size_t k = 0; k < n; k++) if (i != k && next_to(&l[i], &l[k], &way, &area, lo, hi) && l[i].lo[way] < l[k].lo[way]) PUSH(m, j, ((WeighJoint){(uint32_t)i, (uint32_t)k, way}));
-    const size_t fell = weigh(&b, &j, 5);
+    const size_t fell = weigh_down(&b, &j, 5);
     put(&fell, sizeof fell); mem_close(m);
     return fell;
 }

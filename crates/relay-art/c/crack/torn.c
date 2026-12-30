@@ -277,7 +277,7 @@ static double held(Wall_ *w) {
     }
     for (size_t i = 0; i < w->joints.n; i++) PUSH(m, by, ((WeighJoint){w->joints.p[i].a, w->joints.p[i].b, w->joints.p[i].way}));
     for (size_t i = 0; i < n; i++) meant += !is.p[i].gone;
-    fell = weigh(&is, &by, w->e.seed + 21);
+    fell = weigh_down(&is, &by, w->e.seed + 21);
     for (size_t i = 0; i < n; i++) if (is.p[i].gone) w->all.p[i].is = TORN_FELL;
     return (double)fell / (double)most_u(meant, 1);
 }

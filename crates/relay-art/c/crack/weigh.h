@@ -20,4 +20,4 @@ LIST(WeighJoint, WeighJoints);
 #define WEIGH_CRUSH 4e6
 #define WEIGH_SHOVE 0.04         /* of its weight, along the wall, to either side: whatever broke it shook it */
 /// Marks as `gone` what falls. How many did.
-size_t weigh(WeighBlocks *of, const WeighJoints *joints, uint64_t seed);
+size_t weigh_down(WeighBlocks *of, const WeighJoints *joints, uint64_t seed);
