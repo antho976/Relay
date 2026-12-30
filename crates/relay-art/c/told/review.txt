@@ -15,7 +15,7 @@ art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
   worst first: part, what is seen, the fix, `also` where else. stops: it is not done with that. One sheet: all sides, close where it is
   worst (numbered as the findings), and as small as in the game. LOOK at it: no check knows what you meant.
 Measuring, art_query(path, q); parts by name (as added), material, "line 12", or "body"; for a figure or an asset:
-  {"parts": "SK_X"}  name, material, triangles, size, place of each; "limit": 80 rows; "by": "material" | "line": sums   {"fit": ["plate_l", "body"]}  min, median, max mm between them, the share sunk in, where
+  {"parts": "SK_X"}  name, material, triangles, size, place of each; "limit": 80, "by": "material" | "line": sums   {"fit": ["plate_l", "body"]}  min, median, max mm between them, the share sunk in, where
   {"sizes": "SK_X"}  landmarks, limbs, girths, heads tall
 More: art_spec("review more"): a figure in a pose or a painted scene, tracing a design onto a body, a brief of must-haves, what an edit changed, more measures
 art_match also answers photos (each one's camera, how far off the outline is and its inside, and what that `was` last time), colour (on the whole, then by place beside the rest).
