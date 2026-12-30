@@ -1,7 +1,7 @@
 relay-art spec [topic ..]                   how to write a recipe: first alone, then "clay photo", or any words: "a torn sail", tex.stamp
 relay-art build <recipe> [asset ...]        relay-art check <recipe|file.glb|file.gltf> [beside=file.glb size=[w,d,h] more=[all]]
 relay-art view <recipe|file> [asset] [more ..]      overlay=clay from=below near=[0,0,1]; --views sheet|front|side|top|solid --size N
-relay-art eye <recipe|file> [asset=SM_X] [numbers=true]   what a stranger would find wrong with it: the worst three, with place, number, picture
+relay-art eye <recipe|file> [asset=SM_X] [numbers=true]   what looks wrong with it: the worst three, with place, number, picture; every part that goes through another
 relay-art review <recipe> [more ..]         the gate before work is done; brief and snap go the same way
 relay-art match '{"reference": [..], "points": {..}}'    photographs and no model yet; then match <recipe|file> '{"reference": "x.png"}'
 relay-art export <recipe> <dir> [asset ...] [--godot | --web] [small=prop kb=200] [--accept '[{"check", "of", "why"}]']

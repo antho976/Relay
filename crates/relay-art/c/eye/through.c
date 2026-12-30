@@ -8,7 +8,7 @@
 #include "eye/through.h"
 
 static uint64_t two(uint32_t a, uint32_t b) { return (uint64_t)a << 32 | b; }
-typedef struct { const ThroughOf *o; Wide tree; Ids first, face, own, points, local; V3s lo, hi; float fine; } Work;
+typedef struct { const ThroughOf *o; Wide tree; Ids first, face, own, points, local; V3s lo, hi; float fine, floor_; } Work;
 typedef struct { const Ids *piece; uint32_t is; } Only;
 static bool only(void *of, const Met *h) { const Only *x = of; return AT(*x->piece, h->tri) == x->is; }
 static Tri3 tri_of(const Mesh *s, size_t t) { Tri3 o; for (size_t k = 0; k < 3; k++) o.p[k] = AT(s->at, AT(s->corners, t * 3 + k)); return o; }
@@ -227,7 +227,7 @@ static Parts parted(Mem *m, const Work *w, uint32_t a, uint32_t b) {
 }
 
 /// From where most of what comes out is seen, and how much of it that is: 1 is all of it, looked at straight.
-static float best_side(const ThroughOf *o, Through *t) {
+static float best_side(const ThroughOf *o, Through *t, float floor_) {
     float best = 0.f;
     t->from = v3(0.f, -1.f, 0.f);
     for (int i = 0; i < 40 && t->n; i++) {
@@ -235,6 +235,8 @@ static float best_side(const ThroughOf *o, Through *t) {
         const float up = (float)(i / 10) * 25.f - 20.f, turn = (float)(i % 10) * .6283185f + (float)(i / 10) * .3f, r = cosf(up * .0174533f);
         const V3 d = v3(r * sinf(turn), -r * cosf(turn), sinf(up * .0174533f));
         float is = 0.f;
+        // Nobody lies on the ground to look at it from under.
+        if (d.c[2] < 0.f && t->at.c[2] < floor_ + .1f * o->size) continue;
         for (uint32_t k = 0; k < t->n; k++) {
             const float face = dot(d, t->ways[k]);
             if (face > .05f && !bvh_meets(o->tree, add(t->spots[k], mul(t->ways[k], 2e-5f * o->size)), d, 4.f * o->size)) is += face;
@@ -244,24 +246,28 @@ static float best_side(const ThroughOf *o, Through *t) {
     return t->n ? best / (float)t->n : 0.f;
 }
 /// How wrong it is that `a` comes out of `b`, from 1 on; 0: it has its business there. Lengths are held against the size of the whole.
-static float amiss(const ThroughOf *o, Through *t) {
+static float amiss(const Work *w, Through *t) {
+    const ThroughOf *o = w->o;
     const float size = o->size;
     const float deep = t->deep / size, out = t->out / size, seen = (float)(t->seen / ((double)size * (double)size));
     float need = 0.f, cap = 3.f;
     // A cord or a seam that lies half sunk along a cloth is no more than that.
     const bool seam = t->loop > .05f * size && t->seen < .01 * (double)size * (double)t->loop;
     if (seam) return 0.f;
+    // A stone in the ground: a small thing in what the whole stands on or is made of.
+    if (len(sub(AT(w->hi, t->a), AT(w->lo, t->a))) < .12f * size && len(sub(AT(w->hi, t->b), AT(w->lo, t->b))) > .95f * size) return 0.f;
     // Swallowed whole on its way. What is no larger than the place it is gone through is a buckle, a loop, a bead on it; what goes straight in and comes out as a short end is a rivet, a pin, an axle.
-    if (t->whole >= .66f && t->big > 1.5f * t->loop && (t->along >= .25f || t->out > 3.f * t->loop) && seen >= 2e-5f) {
+    if (t->whole >= .66f && (t->along >= .25f || t->out > 3.f * t->loop) && seen >= 2e-5f) {
         t->patch = t->out < .45f * t->loop && t->along >= .35f;
+        const bool large = t->big > (t->patch ? .8f : 1.5f) * t->loop;
         const float from = t->patch ? .0073f : .0103f;
-        if (deep >= from && (!t->patch || out >= .0015f)) need = from;
+        if (large && deep >= from && (!t->patch || out >= .0015f)) need = from;
     }
     // A bulge of something larger that comes through what lies over it.
     if (need <= 0.f && t->along >= (deep >= .0125f ? .5f : .6f) && deep >= .006f && out >= .0023f && t->out < .4f * t->loop && t->big > .25f * t->loop && t->seen < .25 * t->rest && seen >= 5e-5f) { t->patch = true; need = .006f; cap = 1.2f; }
     if (need <= 0.f) return 0.f;
     // What nobody comes to see does not count.
-    const float shown = best_side(o, t);
+    const float shown = best_side(o, t, w->floor_);
     if (shown < .1f) return 0.f;
     return leastf(deep / need, cap) * withinf(sqrtf(sqrtf(seen * shown / 4e-5f)), 0.f, 1.6f) * (t->patch ? 1.3f : 1.f);
 }
@@ -296,7 +302,7 @@ static void each_pair(void *of, size_t from, size_t to) {
             for (uint32_t q = 0; q < t.n; q++) t.wide = mostf(t.wide, 2.f * len(sub(t.spots[q], t.at)));
             const uint32_t from_ = AT(all->w->own, b), many = AT(all->w->own, b + 1) - from_;
             for (uint32_t q = 0; q < many; q += many / 60 + 1) t.big = mostf(t.big, far_of(all->w, AT(all->w->o->s->at, AT(all->w->points, from_ + q)), a, all->w->o->size));
-            t.worth = amiss(all->w->o, &t);
+            t.worth = amiss(all->w, &t);
             if (t.worth >= THROUGH_TOLD) PUSH(&own->mem, own->l, t);
         }
         mem_close(&m);
@@ -369,6 +375,8 @@ Throughs through_find(Mem *m, const ThroughOf *o, unsigned threads) {
         SIZED(&own, w.points, w.own.p[o->pieces]);
         FILL(w.local, SEE_NONE);
     }
+    w.floor_ = FLT_MAX;
+    for (size_t i = 0; i < o->pieces; i++) w.floor_ = leastf(w.floor_, AT(w.lo, i).c[2]);
     All all = {.w = &w, .pairs = &once};
     SIZED(&own, all.own, once.n);
     for (size_t i = 0; i < once.n; i++) { all.own.p[i] = (Said){0}; mem_open(&all.own.p[i].mem); }

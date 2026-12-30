@@ -2,12 +2,14 @@
 // How often it is right over many models: tune/tune.py. Here: that each fault is told where it is put in, and nothing where none is.
 //   test told <a> <b>  the spoilt things from the a-th up to the b-th, each made here with one fault: that fault is told, on one thread and on three alike
 //   test still         the same things with nothing spoilt: nothing is told
+//   test through      a magazine, a strap, a pin and an axle put through and into things: only what has no business there is told, by both names, how deep and where
 //   test odd <n>       n heaps with points that are no numbers, no pictures, no ways, glass, nothing at all: no answer but words, places and numbers
 //   test sheet         the call itself in a folder of its own: its answer, its picture, and an answer with neither
 //   test race          two looks at once
 // run: told 0 5
 // run: told 5 10
 // run: still
+// run: through
 // run: odd 12
 // run: sheet
 // threads: race
@@ -132,6 +134,44 @@ static void round_of(Heap *h, const V2 *ring, size_t n, V3 mid, size_t sides, ui
     }
 }
 
+// ---- one in another
+/// `says`: what is told of the oak in the pine, or NULL where all is well.
+typedef struct { const char *is, *says; } Put;
+static const Put PUT[] = {
+    {"a magazine that leans out through the front of its pouch", "comes out through the face of Pine (blue)"},
+    {"the same, upright in it", NULL},
+    {"a strap through a magazine", "goes in at one side of Pine (blue)"},
+    {"a strap through its keeper", NULL},
+    {"a strap that ends in a pouch", NULL},
+    {"a pin through a plate", NULL},
+    {"an axle through a wheel", NULL},
+    {"a strap that lies on a pouch", NULL},
+};
+enum { PUTS = sizeof PUT / sizeof *PUT };
+static void leaned(Heap *h, size_t from, V3 about, float by) {
+    for (size_t i = from; i < h->at.n; i++) for (int k = 0; k < 2; k++) {
+        V3 *p = k ? &h->way.p[i] : &h->at.p[i];
+        const V3 q = k ? *p : sub(*p, about), r = v3(q.c[0], q.c[1] * cosf(by) - q.c[2] * sinf(by), q.c[1] * sinf(by) + q.c[2] * cosf(by));
+        *p = k ? r : add(r, about);
+    }
+}
+static void put(Heap *h, int which) {
+    static const V2 WHEEL[] = {{{0.f, -.04f}}, {{.2f, -.04f}}, {{.2f, .04f}}, {{0.f, .04f}}}, AXLE[] = {{{0.f, -.09f}}, {{.02f, -.09f}}, {{.02f, .09f}}, {{0.f, .09f}}};
+    const V3 mid = v3(0.f, 0.f, .4f);
+    board(h, v3(1.f, .04f, .8f), v3(0.f, .4f, .4f), .004f, 2, 0.f, 1);
+    if (which == 6) { round_of(h, WHEEL, 4, mid, 32, 1); round_of(h, AXLE, 4, mid, 16, 0); return; }
+    if (which == 5) { board(h, v3(.3f, .02f, .3f), mid, .002f, 1, 0.f, 1); board(h, v3(.03f, .04f, .03f), mid, .002f, 0, 0.f, 1); return; }
+    if (which < 2) {
+        board(h, v3(.16f, .1f, .2f), v3(0.f, 0.f, .3f), .004f, 1, 0.f, 1);
+        const size_t from = h->at.n;
+        board(h, v3(.08f, .04f, .3f), v3(0.f, 0.f, .4f), .002f, 0, 0.f, 1);
+        if (!which) leaned(h, from, v3(0.f, 0.f, .42f), .32f);
+        return;
+    }
+    if (which == 3) board(h, v3(.03f, .05f, .09f), mid, .003f, 1, 0.f, 1); else board(h, v3(.12f, .08f, .3f), mid, .003f, 1, 0.f, 1);
+    board(h, v3(.6f, .01f, .05f), which == 4 ? v3(.3f, 0.f, .4f) : which == 7 ? v3(0.f, -.046f, .4f) : mid, .001f, 0, 0.f, 1);
+}
+
 // ---- the things
 typedef struct { const char *is; Paint paint; int shape; } Spoilt;
 static const Spoilt SPOILT[] = {{"blank", PLAIN, 5}, {"blotches", BLOTCHED, 5}, {"edge lines", LINED, 0}, {"dark", BLACK, 0}, {"one colour", SAME, 0},
@@ -160,7 +200,8 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
         if (!bad) round_of(&h, RIM, 4, v3(0.f, 0.f, .085f), 40, 2);
         // The branch lies: up is its way out of the large one.
         for (size_t i = from; i < h.at.n; i++) { V3 *p = &h.at.p[i], *w = &h.way.p[i]; *p = v3(p->c[2], p->c[1], .4f - p->c[0]); *w = v3(w->c[2], w->c[1], -w->c[0]); }
-    } else if (shape == 5) {
+    } else if (shape > 5) put(&h, shape - 6);
+    else if (shape == 5) {
         board(&h, v3(1.f, .6f, .6f), v3(0.f, 0.f, .4f), .01f, 0, 0.f, 1);
         board(&h, v3(1.06f, .66f, .06f), v3(0.f, 0.f, .08f), .008f, 1, 0.f, 1);
     } else for (int k = 0; k < 4; k++) board(&h, v3(.3f, .28f, .25f), v3((float)k * .38f, 0.f, .12f), .03f, 2, .16f, bad ? 3u : 3u + (uint32_t)k * 77u);
@@ -227,6 +268,32 @@ static int still(void) {
     return 0;
 }
 
+static int through(void) {
+    for (int i = 0; i < PUTS; i++) {
+        Mem m;
+        GlanceNumber is[GLANCE_KINDS];
+        GlanceShown shown = {.side = 60};
+        mem_open(&m);
+        const Faults l = glance_shown(&m, thing(&m, 6 + i, false, WORKED), 2, is, &shown);
+        const Fault *f = NULL;
+        const Put *p = &SPOT(PUT, i);
+        size_t n = 0;
+        for (size_t k = 0; k < l.n; k++) if (strstr(l.p[k].text, "(orange)")) { n++; if (!f) f = &l.p[k]; }
+        if (!p->says && (n || shown.n || shown.more)) SAY("%s is as it should be, and is told: %s: %s\n", p->is, f ? f->part : "", f ? f->text : "");
+        if (p->says && (n != 1 || shown.n != 1 || !strstr(f->text, p->says) || strcmp(f->part, "Oak"))) SAY("%s: %zu told, %s: %s; the measure is %.2f\n", p->is, n, f ? f->part : "", f ? f->text : "nothing", (double)is[GLANCE_ENTERS].is);
+        if (p->says) {
+            // The picture has both colours in it.
+            size_t orange = 0, blue = 0;
+            for (size_t k = 0; k < shown.photo[0].px.n; k++) { const Rgba c = shown.photo[0].px.p[k]; orange += c.c[0] > c.c[2] + 60; blue += c.c[2] > c.c[0] + 60; }
+            if (orange < 20 || blue < 20) SAY("%s: a picture with %zu of the one and %zu of the other\n", p->is, orange, blue);
+            printf("%s: %s\n", p->is, f->text);
+        }
+        mem_close(&m);
+    }
+    printf("what goes through a wall is told, and nothing of what sits in it\n");
+    return 0;
+}
+
 // ---- odd ones
 static int odd(int n) {
     size_t found = 0;
@@ -289,6 +356,7 @@ int main(int n, char **v) {
     const char *is = n > 1 ? v[1] : "";
     if (!strcmp(is, "told") && n > 3) return told(atoi(v[2]), atoi(v[3]));
     if (!strcmp(is, "still")) return still();
+    if (!strcmp(is, "through")) return through();
     if (!strcmp(is, "odd") && n > 2) return odd(atoi(v[2]));
     if (!strcmp(is, "sheet")) return sheet();
     if (!strcmp(is, "race")) {
