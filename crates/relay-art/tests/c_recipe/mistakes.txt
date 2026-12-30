@@ -47,3 +47,10 @@ f.clip("C", 2).keys("head", []) # keys() `keys` is empty
 f.clip("C", 2).keys("head", [(0, (0, 0, 0)), (0, (0, 40, 0))]) # keys() has two keys at 0 seconds, the 1. and the 2.: one of them is for another time
 f.clip("C", 2).layer("Wave", []) # layer() `bones` is empty, so it would lie over none
 render("crate", of="SM_A", camera={"from": (1, float("nan"), 1), "to": (0, 0, 0)}) # is not a number (nan)
+solid.adopt("in/rock.glb", up="+z") # did you mean "z"
+tex.raised(wide=float("inf"), by=.001) # raised() `wide` is endless (inf)
+s.tufts(.02, .01, .2, within="big") # tufts() `within` should be a list or tuple, not string `"big"`
+s.tufts(.02, .01, .2, along="") # tufts() `along` should be a list or tuple, not string `""`
+f.clip("C", 2).walk(1.4, bob=-3.5) # walk() `bob` is 0 or more, not -3.5
+tex.noise("fbm", size=.1, wide=250) # noise() `wide` is in metres, and 250 is far too much for it, over 20
+solid.form("hound", like="") # solid.form() `like` is an empty text

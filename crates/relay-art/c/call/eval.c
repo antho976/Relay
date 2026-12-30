@@ -137,7 +137,7 @@ static void lost(Star *s, Text call, Val of) {
     const char *is = NULL, *by = NULL;
     for (size_t i = 0; of.kind == V_HOST && i < COUNT(ALL); i++) if (!strcmp(of.host->type->name, ALL[i].type)) { is = ALL[i].is; by = ALL[i].by; }
     const Text message = is ? recipe_words(call_say(s, "%.*s() gives a new %s and leaves the old one as it is, and nothing keeps it: this line does nothing", (int)call.n, call.p, is)) : recipe_words(call_say(s, "what %.*s() makes is kept by nothing: this line does nothing", (int)call.n, call.p));
-    const char *fix = is ? call_say(s, "keep what it gives: %s = %s.%.*s(..)", by, by, (int)call.n, call.p) : "give it a name, or put it on: a.add(it, \"Steel\")";
+    const char *fix = is ? call_say(s, "keep what it gives: %s = %s.%.*s(..)", by, by, (int)call.n, call.p) : "give it a name, x = .., and say that name where it belongs";
     const RSpan at = here(s);
     // Once, and not at each turn of a loop.
     for (size_t i = 0; i < store(s)->recipe.warnings.n; i++) { const RWarning *w = &store(s)->recipe.warnings.p[i]; if (w->at.line == at.line && w->at.col == at.col && recipe_alike(w->message, message)) return; }

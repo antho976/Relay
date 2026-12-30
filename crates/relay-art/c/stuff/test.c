@@ -644,6 +644,7 @@ static int own(void) {
         for (int y = 0; y < OWN; y++) for (int x = 0; x < OWN; x++) { for (int k_ = 0; k_ < 3; k_++) hot[y][x][k_] = (float)(x * 4); deep[y][x] = 3.f; none_[y][x] = y == 2 && x == 38 ? NAN : .001f; }
         const struct { ImportArray is; const char *says; } NO[] = {
             {{.name = "color", .p = (const uint8_t *)hot, .rows = OWN, .deep = OWN, .each = 3, .kind = 'f', .size = 4}, "floats go from 0 to 1, or .astype(np.uint8) for 0 to 255"},
+            {{.name = "color", .p = (const uint8_t *)hot, .rows = 3, .deep = OWN, .each = OWN, .kind = 'f', .size = 4}, "np.moveaxis(a, 0, -1) puts them last"},
             {{.name = "height", .p = (const uint8_t *)deep, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 4}, "it is in metres, .002 for two millimetres"},
             {{.name = "height", .p = (const uint8_t *)none_, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 4}, "the first at row 2, column 38"}};
         for (size_t i = 0; i < sizeof NO / sizeof *NO; i++) {
