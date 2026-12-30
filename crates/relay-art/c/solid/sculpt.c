@@ -530,7 +530,10 @@ static Why pushed(Work *w, const Makers *by, Mem *own, const Step *x) {
 /// On the skin as it is: a net is not split for it, it sees to that itself where it goes.
 static Why brushed(Work *w, const Makers *by, const Step *x) {
     if (w->gridded) (void)as_net(w);
-    return sculpt_brushed(held(w), &w->net, x->brush, by->sculpt, by->look != 0.f ? w->cell : 0.f, w->threads, w->say);
+    const Brush *b = x->brush;
+    const Why bad = sculpt_brushed(held(w), &w->net, b, by->sculpt, by->look != 0.f ? w->cell : 0.f, w->threads, w->say);
+    // An asset's mistakes are told at the line that adds it: which stroke of many it was is told here.
+    return !bad || !b->line ? bad : b->row ? solid_why(w->say, "line %u, row %u: %s", b->line, b->row, bad) : solid_why(w->say, "line %u: %s", b->line, bad);
 }
 static void skinned(Work *w, Mem *own, const Op *o, const Start *start) {
     Net *net = as_net(w);

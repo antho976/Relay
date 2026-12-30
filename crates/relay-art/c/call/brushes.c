@@ -45,7 +45,7 @@ static bool stroke(Bound *b, const RShape *of, RStepBrush *o) {
         if (near) star_fail(s, "sculpt() has no brush %q; did you mean %q? There are %t", how, recipe_words(near), call_listed(s, all, COUNT(all))); else star_fail(s, "sculpt() has no brush %q; there are %t", how, call_listed(s, all, COUNT(all)));
         return false;
     }
-    *o = (RStepBrush){.how = (RSculptIs)k->is, .times = count(b, "times", 1, 1), .seed = call_seeded(b)};
+    *o = (RStepBrush){.how = (RSculptIs)k->is, .times = count(b, "times", 1, 1), .seed = call_seeded(b), .line = here(s).line};
     #define SAID(...) do { star_fail(s, __VA_ARGS__); return false; } while (0)
     if (o->times > 50) SAID("sculpt() `times` is 50 at most");
     View w = {.eye = call_clay_eye(of), .side = -1};
@@ -151,6 +151,7 @@ Val call_on_sculpt(CALL_ARGS) {
         }
         BOUND(b); RStepBrush one;
         if (!star_bind(s, &b, "sculpt", HAS, COUNT(HAS), 1, star_tuple(s, c, cells), words) || !stroke(&b, &me, &one)) return star_fail_in(s, "row %i: ", (int64_t)i + 1);
+        one.row = (uint32_t)i + 1;
         ADD(steps, (RStep){.is = STEP_BRUSH, .brush = one});
     }
     return n ? call_sculpted(s, self, steps.p, steps.n) : self;

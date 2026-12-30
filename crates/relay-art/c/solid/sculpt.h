@@ -35,6 +35,7 @@ typedef struct {
     uint32_t n, times, seed;                // n: dabs strewn over the skin
     const struct Field *where, *relief;     // NULL: everywhere
     const char *mark;                       // the paint finds where it went under this name; NULL: none
+    uint32_t line, row;                     // of the recipe and of its table, for what is told; 0: none
 } Brush;
 /// A number a recipe may leave out: then it goes by the size of the body.
 typedef struct { bool has; double x; } Maybe;

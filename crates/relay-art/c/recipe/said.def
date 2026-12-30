@@ -4349,7 +4349,10 @@ FIELDS(RStepBrush,
     F(uint32_t, seed, 0)
     F(RFields, where, 0)
     F(RFields, relief, 0)
-    F(Text, mark, 0))
+    F(Text, mark, 0)
+    // Where the recipe says it: its line, and the row of the table from 1.
+    F(uint32_t, line, OUT)
+    F(uint32_t, row, OUT))
 
 // src/recipe.rs
 // One thing sculpted. Sizes in metres; what is left out follows the size of the body.
