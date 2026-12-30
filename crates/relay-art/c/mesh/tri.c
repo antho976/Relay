@@ -335,14 +335,44 @@ static bool cut_all(Cut *c, D2s at, Ids holes) {
     return cut_ears(c, outer, hashed);
 }
 
-Tris mesh_polygon(Mem *mem, D2s at, Ids holes) {
-    if (at.n >= UINT32_MAX / 4) give_up("an outline of more points than a number can tell");
+static double run_area2(D2s at, size_t from, size_t to) {
+    double sum = 0.;
+    for (size_t i = from; i < to; i++) { const D2 a = AT(at, i), b = AT(at, i + 1 < to ? i + 1 : from); sum += a.c[0] * b.c[1] - b.c[0] * a.c[1]; }
+    return fabs(sum);
+}
+/// Whether the triangles cover as much as the outline is large without its holes: more, and some lie over others.
+static bool covers(D2s at, Ids holes, Tris tris) {
+    double want = run_area2(at, 0, holes.n ? AT(holes, 0) : at.n), got = 0.;
+    for (size_t h = 0; h < holes.n; h++) want -= run_area2(at, AT(holes, h), h + 1 < holes.n ? AT(holes, h + 1) : at.n);
+    for (size_t i = 0; i < tris.n; i++) { const Tri t = AT(tris, i); got += fabs(area(AT(at, t.v[0]), AT(at, t.v[1]), AT(at, t.v[2]))); }
+    return want > 0. && fabs(got - want) <= want * 1e-6;
+}
+static Tris cut_turned(Mem *mem, D2s at, Ids holes, double by) {
     Mem own;
     mem_open(&own);
     Cut c = {.own = &own, .mem = mem};
-    if (!cut_all(&c, at, holes)) c.out.n = 0;
+    D2s is = at;
+    if (by != 0.) {
+        const double u = cos(by), v = sin(by);
+        is = (D2s){0};
+        SIZED(&own, is, at.n);
+        for (size_t i = 0; i < at.n; i++) { const D2 p = AT(at, i); AT(is, i) = (D2){{p.c[0] * u - p.c[1] * v, p.c[0] * v + p.c[1] * u}}; }
+    }
+    if (!cut_all(&c, is, holes)) c.out.n = 0;
     mem_close(&own);
     return c.out;
+}
+Tris mesh_polygon(Mem *mem, D2s at, Ids holes) {
+    if (at.n >= UINT32_MAX / 4) give_up("an outline of more points than a number can tell");
+    const Tris out = cut_turned(mem, at, holes, 0.);
+    // Holes in rows have points as far left as each other's, and a bridge may then run through one. Turned a little none are; what
+    // crosses itself is no better for it, and stays as it was cut.
+    if (!out.n || !holes.n || covers(at, holes, out)) return out;
+    for (int way = 1; way < 4; way++) {
+        const Tris again = cut_turned(mem, at, holes, way * 0.2718281828);
+        if (covers(at, holes, again)) return again;
+    }
+    return out;
 }
 
 double loop_area2(D2s at) {

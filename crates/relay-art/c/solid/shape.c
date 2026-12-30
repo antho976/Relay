@@ -134,6 +134,8 @@ static D2s unfolded(Mem *mem, D2s lp, double d) {
 }
 static void turn_back(D2s l) { for (size_t i = 0; i < l.n / 2; i++) { D2 t = AT(l, i); AT(l, i) = AT(l, l.n - 1 - i); AT(l, l.n - 1 - i) = t; } }
 
+/// Twice the area of three points, above 0 where they run counter-clockwise.
+static double turn2(D2 p, D2 q, D2 r) { return (q.c[0] - p.c[0]) * (r.c[1] - p.c[1]) - (r.c[0] - p.c[0]) * (q.c[1] - p.c[1]); }
 static void a_sheet(Builder *b, const ShapeSheet *s) {
     Mem *mem = b->mem;
     Flats loops = {0};
@@ -172,12 +174,16 @@ static void a_sheet(Builder *b, const ShapeSheet *s) {
     D2s flat = {0};
     for (size_t l = 0; l < loops.n; l++) { D2s in = moved_left(mem, AT(loops, l), AT(prof, 0).c[0]); for (size_t i = 0; i < in.n; i++) PUSH(mem, flat, AT(in, i)); }
     Tris tris = mesh_polygon(mem, flat, holes);
+    // All are cut the same way round. One with its points as good as in a line can't say which way that is: it goes by the others.
+    double way = 0.;
+    for (size_t f = 0; f < tris.n; f++) { const Tri v = AT(tris, f); way += turn2(AT(flat, v.v[0]), AT(flat, v.v[1]), AT(flat, v.v[2])); }
     for (int up = 0; up < 2; up++) {
         uint32_t ring = up ? (uint32_t)(prof.n - 1) * round : 0;
         for (size_t f = 0; f < tris.n; f++) {
             Tri v = AT(tris, f);
             D2 p = AT(flat, v.v[0]), q = AT(flat, v.v[1]), r = AT(flat, v.v[2]);
-            bool ccw = (q.c[0] - p.c[0]) * (r.c[1] - p.c[1]) - (r.c[0] - p.c[0]) * (q.c[1] - p.c[1]) > 0.;
+            const double on = turn2(p, q, r), wide = hypot(q.c[0] - p.c[0], q.c[1] - p.c[1]) * hypot(r.c[0] - p.c[0], r.c[1] - p.c[1]);
+            bool ccw = fabs(on) > wide * 1e-9 ? on > 0. : way > 0.;
             uint32_t w[3] = {ring + v.v[0], ring + v.v[1], ring + v.v[2]};
             if (ccw != (bool)up) { uint32_t x = w[1]; w[1] = w[2]; w[2] = x; }
             face(b, w, 3, NULL, false);
