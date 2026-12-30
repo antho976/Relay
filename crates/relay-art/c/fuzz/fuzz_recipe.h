@@ -15,7 +15,7 @@ static const char *body_of(const uint8_t *p, size_t n) {
         : c == 'i' ? "i = Figure(\"SK_I\").insect(\"mantis\", tris=4000).clip(\"Own\", fps=10)\n"
         : n > 8 && !memcmp(p, "m.robot(", 8) ? "m = Figure(\"SK_M\").robot(\"drone\", tris=13000, number=\"\").clip(\"Own\", fps=10)\n" : "";
 }
-static Text recipe_of(Mem *m, const uint8_t *p, size_t n, const char *after) {
+__attribute__((unused)) static Text recipe_of(Mem *m, const uint8_t *p, size_t n, const char *after) {
     if (memmem(p, n, "Asset(", 6) || memmem(p, n, ".done(", 6)) return (Text){(const char *)p, n};
     Bytes b = {0};
     const char *body = body_of(p, n);

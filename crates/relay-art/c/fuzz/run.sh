@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # run.sh [target ..|all] [seconds]: libFuzzer on what reads from outside, one target after another (or those named), each on one core for so long
 # (600 s); AT_ONCE=<n>: so many of them side by side. To be run every night: what a target has learnt stays in crates/relay-art/target/fuzz/<target> and is where the next run begins.
-# CHECK=unset: under the checker for memory that nobody set, in place of the one for places and arithmetic; CHECK=threads: under that for races. All three learn together.
+# CHECK=unset: under the checker for memory that nobody set, in place of the one for places and arithmetic; CHECK=threads: under that for races. All of them learn together.
+# CHECK=quick: arithmetic, lists and whose memory they lie in alone, three to six times as many runs an hour: for what makes whole things (mine, acts, drawn, make),
+# with LIGHT=1 so do the slower ones, whose build looks at no comparisons then either. New finds the slower ones play again: they begin with all that was learnt.
 # A crash, an answer that is none, a text that takes over 25 s or more memory than there is for it: each is a find. It is made small and
 # put in tests/fuzz/<target>/, where check.sh (`check.sh fuzz`) plays it from then on: it goes in with the mending. 1: something was found.
 cd "$(dirname "$0")/.." || exit 1
@@ -13,8 +15,10 @@ own() { ls */*.c | grep -vE '/(test|fuzz)|^art/'; }
 link=-Wl,--allow-multiple-definition
 long=600; [ $# -gt 1 ] && [[ ${!#} =~ ^[0-9]+$ ]] && { long=${!#}; set -- "${@:1:$#-1}"; }
 of=${*:-all}; [ "$of" = all ] && of=$all
-case ${CHECK:-memory} in unset) how="-O1 -g -fsanitize=memory -fno-sanitize-recover=all"; as=.unset; room=6000; link+=" fuzz/test_set.c -Wl,--wrap=LLVMFuzzerMutate";; threads) how="-O1 -g -fsanitize=thread"; as=.threads; room=6000;; *) how="-O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; as=; room=4000;; esac
-objs=$(own | ./kept.sh clang $base $how -fsanitize=fuzzer-no-link) && cxx=$(other/build.sh clang++ $how -fsanitize=fuzzer-no-link) || { echo "it does not build"; exit 2; }
+case ${CHECK:-memory} in unset) how="-O1 -g -fsanitize=memory -fno-sanitize-recover=all"; as=.unset; room=6000; link+=" fuzz/test_set.c -Wl,--wrap=LLVMFuzzerMutate";; threads) how="-O1 -g -fsanitize=thread"; as=.threads; room=6000;; quick) how="-O2 -g1 -DMEM_STRICT -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all"; as=.quick; room=4000;; *) how="-O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"; as=; room=4000;; esac
+# What it learns from: each place that is reached, and each comparison on the way to one, which costs a target that reckons all day nine tenths of its time.
+seen=-fsanitize=fuzzer-no-link; [ -n "$LIGHT$([ "$CHECK" = quick ] && echo 1)" ] && seen+=" -fno-sanitize-coverage=trace-cmp"
+objs=$(own | ./kept.sh clang $base $how $seen) && cxx=$(other/build.sh clang++ $how $seen) || { echo "it does not build"; exit 2; }
 lib=$(mktemp -d); trap 'rm -rf "$lib"' EXIT; ar rcsT "$lib/lib.a" $objs $cxx
 # One of them, in a shell of its own.
 one() { local t=$1
@@ -23,8 +27,8 @@ one() { local t=$1
   mkdir -p "$to/$t" "$to/seeds/$t" "$to/found" "../tests/fuzz/$t"
   python3 fuzz/seeds.py "$t" "$to/seeds/$t" || return 1
   dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
-  case $t in png|picture|exr|ktx|glb|abroad|small|npz|own|model|retopo|probe|figure|guest|left|bones|brought) len=20000;; font) len=70000;; make) len=600;; recipe) len=2000;; shelf) len=133;; *) len=4000;; esac
-  slow=25; case $t in make|recipe) slow=300;; service|left|shelf|brought|lines) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC
+  case $t in png|picture|exr|ktx|glb|abroad|small|npz|own|model|retopo|probe|figure|guest|left|bones|brought) len=20000;; font) len=70000;; make|acts) len=600;; recipe) len=2000;; mine) len=20000;; shelf) len=133;; *) len=4000;; esac
+  slow=25; case $t in make|recipe) slow=300;; service|left|shelf|brought|lines|mine|drawn|acts) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
   left=$long; runs=0; begun=$SECONDS; while :; do
