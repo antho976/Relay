@@ -232,7 +232,9 @@ static bool answer(Server *v, int line, bool whole, int fd) {
     GuardSaid said;
     mem_open(&m);
     guard_ask(v->g, &m, line, whole, fd, &said);
-    const bool heard = said.stop ? say(fd, stop(v, &m, &said, fd)) : !said.close && guard_say(fd, &said);
+    // One that goes on is said under its own id as all else is: whoever asked several at once on this line could not tell whose it was.
+    if (said.stop) { said.text = guard_text(&m, stop(v, &m, &said, fd), said.id); said.fd = -1; }
+    const bool heard = !said.close && guard_say(fd, &said);
     if (said.fd >= 0) close(said.fd);
     mem_close(&m);
     return heard;

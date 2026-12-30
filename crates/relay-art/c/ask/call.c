@@ -5,6 +5,7 @@
 #include "far/see.h"
 #include "forge/forge.h"
 #include "other/blake3/blake3.h"
+#include "paint/shelf.h"
 #include "render/cover.h"
 #include "render/beside.h"
 #include "shown/shown.h"
@@ -782,6 +783,9 @@ static int by_key(const void *a, const void *b) { return strcmp(((const DocPart 
 static const char *key_by(const Set *s, const char *name, const char *out, const char *by) {
     blake3_hasher h = s->r->seen;
     blake3_hasher_update(&h, DRAWN_BY, sizeof DRAWN_BY);
+    // Of another build of the program it is another picture, as all that lies on the shelf is: who mends the renderer looked at what the one before had drawn.
+    const uint64_t build = shelf_build();
+    blake3_hasher_update(&h, &build, sizeof build);
     blake3_hasher_update(&h, by, strlen(by) + 1);
     blake3_hasher_update(&h, name, strlen(name) + 1);
     blake3_hasher_update(&h, out, strlen(out) + 1);

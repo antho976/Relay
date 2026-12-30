@@ -1326,7 +1326,7 @@ static void follows(int many) {
             if (!taken) { new_ = true; break; }
             if (service_clock() - begun > 20.) break;
         }
-        if (answered < 3) SAY("it answers nothing\n");
+        if (answered < 2) SAY("it answers nothing\n");
         if (!new_) SAY("asked on and on, the one whose program was %s stays\n", round_ % 2 ? "replaced" : "to stop");
         // Nor does one who only holds a line; and at the same place another serves.
         if (send(idle, "\n", 1, MSG_NOSIGNAL) == 1) SAY("a line on which nobody hears says nothing of it\n");

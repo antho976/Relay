@@ -432,7 +432,7 @@ static size_t peak_of(pid_t pid) {
     unsigned long long n = 0;
     snprintf(path, sizeof path, "/proc/%ld/status", (long)pid);
     FILE *f = fopen(path, "re");
-    while (f && !n && fgets(line, sizeof line, f)) if (sscanf(line, "VmHWM: %llu", &n) != 1) n = 0;
+    while (f && !n && fgets(line, sizeof line, f)) if (!strncmp(line, "VmHWM:", 6)) n = strtoull(line + 6, NULL, 10);
     if (f) fclose(f);
     return (size_t)n << 10;
 }
