@@ -1029,13 +1029,15 @@ def _stuff(name, i, said, pics):
             raise Wrong(f"{name}: " + ", ".join(f"{k} is {x.shape}" for k, x in grey.items()) + ": they go in one picture, and are to be alike")
         full = lambda k, usual: grey[k] if k in grey else np.full(next(iter(size)), round(255 * float(said.pop(k, usual))), np.uint8)
         pics[f"orm{i}"] = np.stack([full("ao", 1), full("rough", .6), full("metal", 0)], -1)
-    elif "like" not in said and (maps or said) and ("glass" not in said or "rough" in said):
+    elif "like" not in said and ("glass" not in said or "rough" in said):
         # Unsaid, glTF has both 1: a rough metal.
         if maps:
             pics[f"orm{i}"] = np.tile(np.uint8([255, round(255 * float(said.pop("rough", .6))), round(255 * float(said.pop("metal", 0)))]), (8, 8, 1))
         else:
             said.setdefault("rough", .6)
             said.setdefault("metal", 0)
+    if "like" not in said and "glass" not in said and "color" not in maps:
+        said.setdefault("color", "#ffffff")         # unsaid, material() would take one by its name, over the colours by point
     if maps and "color" not in maps and "color" in said:
         c = said.pop("color")
         c = [int(c.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)] if isinstance(c, str) else [round(255 * x) for x in c]
