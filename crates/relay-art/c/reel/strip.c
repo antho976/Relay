@@ -256,10 +256,8 @@ static void line(ViewSheet *s, const uint32_t clip[4], V2 a, V2 b, const uint8_t
     }
 }
 /// `0.40` in the corner of a picture, in letters 3 by 5.
-static void stamp(ViewSheet *s, uint32_t x, uint32_t y, float time) {
+static void stamped(ViewSheet *s, uint32_t x, uint32_t y, const char *text) {
     static const uint16_t D[10] = {075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717};
-    char text[64];
-    if (time != time) snprintf(text, sizeof text, "NaNs"); else snprintf(text, sizeof text, "%.2fs", (double)time);
     for (const char *p = text; *p; p++, x += 8) {
         uint16_t bits = *p == '.' ? 02 : *p == 's' ? 03217 : *p >= '0' && *p <= '9' ? D[*p - '0'] : D[0];
         for (uint32_t row = 0; row < 10; row++) for (uint32_t col = 0; col < 6; col++) {
@@ -268,6 +266,11 @@ static void stamp(ViewSheet *s, uint32_t x, uint32_t y, float time) {
             if (px < s->wide && py < s->high) copy(SPAN(s->rgba, ((size_t)py * s->wide + px) * 4, 3), ((const uint8_t[3]){235, 236, 240}), 3);
         }
     }
+}
+static void stamp(ViewSheet *s, uint32_t x, uint32_t y, float time) {
+    char text[64];
+    if (time != time) snprintf(text, sizeof text, "NaNs"); else snprintf(text, sizeof text, "%.2fs", (double)time);
+    stamped(s, x, y, text);
 }
 static void lay(Bytes *to, uint32_t wide, const uint8_t *from, uint32_t w, uint32_t h, uint32_t x, uint32_t y) {
     for (uint32_t row = 0; row < h; row++) {
@@ -323,6 +326,7 @@ typedef struct {
     uint32_t cell;
 } Strip;
 static V3 away(const Strip *s, Pose g) {
+    if (s->ask->spot) return *s->ask->spot;
     if (s->ask->close) return trs_point(&AT(g, s->ask->near), s->middle);
     V3 p = AT(g, s->body).t;
     return s->ask->follow ? v3(p.c[0] - s->start.c[0], p.c[1] - s->start.c[1], 0.f) : v3(0.f, 0.f, 0.f);
@@ -457,7 +461,8 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
     if (c) clip_at(m, c, 0.f, &first); else first = s.rest;
     if (ask->follow) { Pose g = rig_where(m, f, first); s.start = AT(g, s.body).t; }
     float r = 0.f;
-    if (ask->close) { s.middle = room(m, f, ask->near, &r); if (ask->reach > 0.f) r = ask->reach; }
+    if (ask->close && !ask->spot) { s.middle = room(m, f, ask->near, &r); if (ask->reach > 0.f) r = ask->reach; }
+    if (ask->spot) r = ask->reach;
     Moments shots = {0};
     for (size_t i = 0; i < ask->times.n; i++) PUSH(m, shots, moment(m, &s, ask->times.p[i], 0.f));
     if (ask->onion && shots.n > 1) { over(m, &drawn, shots.n, body); shots.p[0] = laid(m, &shots, body); shots.n = 1; }
@@ -575,9 +580,29 @@ ViewSheet reel_strip(Mem *out_m, const Figure *f, const Clip *c, const ReelAsk *
             }
             if (beside) cx += wide + 2; else y += h + 2;
         }
-        if (c) stamp(&o, beside ? 4 : cx + 4, ry + 4, now);
+        if (c && !ask->spot) stamp(&o, beside ? 4 : cx + 4, ry + 4, now);
         mem_close(&of);
     }
     mem_close(m);
+    return o;
+}
+
+ViewSheet reel_bent(Mem *m, const Figure *f, const Clip *c, const ReelShot *shots, size_t n, uint32_t cell, unsigned threads) {
+    const size_t many = 1536 / (2 * (size_t)cell + 10) ? 1536 / (2 * (size_t)cell + 10) : 1, across = n && n < many ? n : n ? many : 1; const uint32_t pair = 2 * cell + 10;
+    ViewSheet o = {.wide = (uint32_t)across * pair, .high = (uint32_t)((n + across - 1) / across) * (cell + 8)};
+    o.rgba = ground(m, o.wide, o.high);
+    for (size_t i = 0; i < n; i++) for (int bent = 0; bent < 2; bent++) {
+        Mem own; const ReelShot *s = &shots[i]; const V3 at = bent ? s->now : s->rest; const float level = hypotf(s->from.c[0], s->from.c[1]);
+        mem_open(&own);
+        // From where the skin looks at whoever sees it; the place itself is in the middle.
+        ReelSight way = {REEL_SOLID, level > 1e-3f ? to_degrees(atan2f(s->from.c[0], -s->from.c[1])) : 0.f, withinf(to_degrees(atan2f(s->from.c[2], level)), -50.f, 60.f)}; float t = bent ? (float)s->frame / c->fps : 0.f;
+        const ReelAsk ask = {.paint = REEL_MATERIALS, .views = {&way, 1, 1}, .cell = cell, .times = {&t, 1, 1}, .close = true, .spot = &at, .reach = s->reach};
+        const ViewSheet one = reel_strip(&own, f, c, &ask, threads); const uint32_t x = (uint32_t)(i % across) * pair + (bent ? cell + 2 : 0), y = (uint32_t)(i / across) * (cell + 8), w = one.wide < cell ? one.wide : cell, h = one.high < cell ? one.high : cell, area[4] = {x, y, cell, cell};
+        for (uint32_t r = 0; r < h; r++) copy(SPAN(o.rgba, ((size_t)(y + r) * o.wide + x) * 4, (size_t)w * 4), SPAN(one.rgba, (size_t)r * one.wide * 4, (size_t)w * 4), (size_t)w * 4);
+        const float mx = (float)x + 0.5f * (float)w, my = (float)y + 0.5f * (float)h, ring = 0.13f * (float)cell; V2 last = {{mx + ring, my}};
+        for (int k = 1; k <= 24; k++) { const float a = 6.2831853f * (float)k / 24.f; const V2 q = {{mx + ring * cosf(a), my + ring * sinf(a)}}; line(&o, area, last, q, (const uint8_t[3]){255, 70, 60}, 1.5f); last = q; }
+        if (!bent) { char number[24]; snprintf(number, sizeof number, "%zu", i + 1); stamped(&o, x + 4, y + 4, number); PUSH(m, o.panes, (ViewPane){.view = "", .area = {x, y, pair, cell}}); }
+        mem_close(&own);
+    }
     return o;
 }

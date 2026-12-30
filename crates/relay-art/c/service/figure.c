@@ -15,6 +15,7 @@
 #include "reel/reel.h"
 #include "probe/pack.h"
 #include "service/small.h"
+#include <stdlib.h>
 #include <strings.h>
 
 // service/service.h and view/folder.h, whose words do not stand beside those of a figure.
@@ -30,6 +31,7 @@ bool is_alpha(uint32_t c);
 bool is_numeric(uint32_t c);                                 // star/text.c
 
 #define WRONG(k, ...) ((k)->wrong = service_fail((k)->m, __VA_ARGS__), NULL)
+#define COUNT_(a) (sizeof(a) / sizeof *(a))
 /// The most pixels a strip from `film` holds: frames times views times a cell squared.
 static const double FILM_PIXELS = 8000000.;
 
@@ -608,33 +610,60 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
     return v;
 }
 /// Each joint bent by itself, a picture each, and what that does to the skin there (c/bones).
-static Tree *bent(FigureCall *k, const Figure *f, double degrees) {
-    Mem *m = k->m, *own = k->own;
-    if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, not %g", degrees);
-    const Figure bare = unhaired(own, f);
-    const BonesBent b = bones_bend(own, &bare, (float)degrees, 31, k->threads);
-    if (!b.of.n) return WRONG(k, "%s has no joint with skin on both sides of it to bend", f->name);
-    ReelAsk ask = {.paint = REEL_WEIGHTS};
-    ReelSight sight;
-    const Words views = names(k, "views");
-    if (has(k, "paint") && !painted(get(k, "paint"), &ask.paint)) return WRONG(k, "paint is materials, weights or bones");
-    if (!reel_sight(views.n ? views.p[0] : "35", &sight)) return WRONG(k, "%s: a view is front, side, top, back, solid, or degrees to turn it", views.p[0]);
-    PUSH(own, ask.views, sight);
-    for (size_t i = 0; i < b.clip.frames.n; i++) PUSH(own, ask.times, (float)i);
-    ask.cell = (uint32_t)count(k, "size", 260, 64, 500);
-    const ViewSheet sheet = reel_strip(own, &bare, &b.clip, &ask, k->threads);
-    Tree *v = shown(k, f->name, "bent", &sheet);
-    if (!v) return NULL;
-    Tree *l = jot_list(m);
-    for (size_t i = 0; i < b.of.n; i++) {
-        const BonesBend *x = &b.of.p[i];
-        const char *at = x->torn ? jot_fmt(m, ", worst at %.2f %.2f %.2f", (double)x->at.c[0], (double)x->at.c[1], (double)x->at.c[2]) : "";
-        jot_push(m, l, jot_say(m, "%zu %s: drawn out %.1f (worst %.1f), thick %.2f, turned %.2f%s%s", i + 1, AT(f->joints, x->joint).name, (double)x->typical, (double)x->stretch, (double)x->thin, (double)x->twisted, x->torn ? " TEARS" : "", at));
+typedef struct { size_t joint; const BonesFault *is; bool both; } Wronged;
+static int worst_first(const void *a, const void *b) { const BonesFault *x = ((const Wronged *)a)->is, *y = ((const Wronged *)b)->is; return x->kind != y->kind ? (x->kind < y->kind ? -1 : 1) : x->much * mostf(x->area, 1e-6f) > y->much * mostf(y->area, 1e-6f) ? -1 : 1; }
+static const char *amiss(Mem *m, const BonesFault *w) {
+    const double much = (double)w->much, cm2 = (double)w->area * 1e4; const char *in = w->area > 0.f ? jot_fmt(m, "%.*f cm2", cm2 < 10. ? 1 : 0, cm2) : "";
+    switch (w->kind) {
+        case BONES_OFF: return jot_fmt(m, "%s stays behind, %.1f cm off %s", *w->of ? w->of : "a piece", much * 100., !strcmp(w->of, w->by) ? "the rest" : *w->by ? w->by : "the rest");
+        case BONES_DRAWN: return jot_fmt(m, "%s of skin drawn out, up to %.1f times", in, much);
+        case BONES_THROUGH: return jot_fmt(m, "%s comes %.1f cm through %s, %s", *w->of ? w->of : "skin", much * 100., !strcmp(w->of, w->by) ? "another piece of it" : w->by, in);
+        case BONES_THIN: return jot_fmt(m, "keeps %.0f %% of its volume", much * 100.);
+        case BONES_ROLLED: return jot_fmt(m, "turned about itself keeps %.0f %% of its volume", much * 100.);
+        case BONES_FOLDED: return jot_fmt(m, "%s of skin stands inside out", in);
     }
-    jot_set(m, v, "joints", l);
-    jot_set(m, v, "tears", jot_whole(m, (int64_t)b.broken));
-    jot_set(m, v, "note", jot_say(m, "picture 0 is at rest, then a joint each, bent %g degrees. drawn out: times an edge's length, 1 in 100 is more. thick, turned: what is left of its thickness when bent, when turned about itself", degrees));
-    return v;
+    return "";
+}
+/// What is wrong with each joint when it is bent, the worst first, with a small picture of each: nothing of those that are well.
+static bool bent_told(FigureCall *k, const Figure *f, double degrees, Tree *v) {
+    static const char *const WHY[] = {[BONES_OFF] = "stays behind: it hangs on another bone than what it sits on", [BONES_DRAWN] = "drawn out: neighbours hang on bones far apart; the joint lies elsewhere, or skin of one limb hangs on another",
+        [BONES_THROUGH] = "comes through: the two do not hang on the same bones alike; the cover's weights from what is under it, or that skin left out", [BONES_THIN] = "volume: half bones at the joint (twist()) keep more", [BONES_FOLDED] = "inside out: weights change over too short a way, or too few triangles",
+        [BONES_ROLLED] = "turned: a twist bone along it (twist()) keeps more"};
+    Mem *m = k->m, *own = k->own; const Figure bare = unhaired(own, f); const BonesBent b = bones_bend(own, &bare, (float)degrees, k->threads); LIST(Wronged, Wrongeds); Wrongeds all = {0}; LIST(ReelShot, Shots); Shots shots = {0}; Box3 box; bool of[BONES_ROLLED + 1] = {false};
+    if (!b.of.n) { k->wrong = service_fail(m, "%s has no joint with skin on both sides of it to bend", f->name); return false; }
+    for (size_t i = 0; i < b.of.n; i++) if (b.of.p[i].faults.n) {
+        const BonesFault *w = &b.of.p[i].faults.p[0]; const char *twin = rig_twin(own, AT(f->joints, b.of.p[i].joint).name); bool is = false;
+        // Left and right alike are said once.
+        for (size_t q = 0; twin && q < all.n; q++) if (!strcmp(AT(f->joints, b.of.p[all.p[q].joint].joint).name, twin) && all.p[q].is->kind == w->kind) is = all.p[q].both = true;
+        if (!is) PUSH(own, all, ((Wronged){i, w, false}));
+    }
+    jot_set(m, v, "bent", jot_say(m, "%zu joints by %g degrees, short thick ones less", b.of.n, degrees));
+    jot_set(m, v, "joints_wrong", jot_whole(m, (int64_t)b.broken));
+    if (!all.n || !mesh_box(&bare.mesh, &box)) return true;
+    qsort(all.p, all.n, sizeof *all.p, worst_first);
+    enum { SHOWN = 9 };
+    Tree *l = jot_list(m), *why = jot_list(m);
+    for (size_t i = 0; i < all.n; i++) {
+        const BonesBend *x = &b.of.p[all.p[i].joint]; const BonesFault *w = all.p[i].is; const V3 side = dot(x->axis, w->way) < 0.f ? mul(x->axis, -1.f) : x->axis; const char *name = AT(f->joints, x->joint).name, *said_ = "";
+        for (size_t q = 0; q < x->faults.n; q++) { bool again = false; for (size_t p = 0; p < q; p++) again |= x->faults.p[p].kind == x->faults.p[q].kind; if (!again) { said_ = jot_fmt(m, "%s%s%s", said_, q ? "; " : "", amiss(m, &x->faults.p[q])); of[x->faults.p[q].kind] = true; } }
+        if (i < 2 * SHOWN) jot_push(m, l, jot_say(m, "%zu %s%s at %.0f degrees: %s, near (%.2f, %.2f, %.2f)", i + 1, name, all.p[i].both ? " and its other side" : "", (double)x->degrees, said_, (double)w->at.c[0], (double)w->at.c[1], (double)w->at.c[2]));
+        if (i < SHOWN) PUSH(own, shots, ((ReelShot){all.p[i].joint + 1, w->at, w->now, add(w->way, mul(side, 0.8f)), mostf(2.f * x->thick, 0.012f * len(sub(box.hi, box.lo)))}));
+    }
+    if (all.n > 2 * SHOWN) jot_push(m, l, jot_say(m, "and %zu more", all.n - 2 * SHOWN));
+    const ViewSheet sheet = reel_bent(own, &bare, &b.clip, shots.p, shots.n, 200, k->threads); const Tree *pic = shown(k, f->name, "bent", &sheet);
+    if (!pic) return false;
+    for (size_t i = 0; i < COUNT_(WHY); i++) if (of[i]) jot_push(m, why, jot_words(m, jot_t(WHY[i])));
+    jot_set(m, v, "wrong", l); jot_set(m, v, "why", why);
+    static const char *const KEPT[] = {"path", "width", "height", "tokens"};
+    for (size_t i = 0; i < COUNT_(KEPT); i++) jot_set(m, v, KEPT[i], jot_copy(m, jot_get(pic, KEPT[i])));
+    jot_set(m, v, "note", jot_words(m, jot_t("picture: by those numbers, each at rest and bent, the place ringed")));
+    return true;
+}
+static Tree *bent(FigureCall *k, const Figure *f, double degrees) {
+    if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, not %g", degrees);
+    Tree *v = jot_object(k->m);
+    jot_set(k->m, v, "figure", jot_words(k->m, jot_t(f->name)));
+    return bent_told(k, f, degrees, v) ? v : NULL;
 }
 Tree *service_film(FigureCall *k) {
     const char *clip = said(k, "clip");

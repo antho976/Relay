@@ -43,3 +43,8 @@ void bones_called(Mem *m, BonesFound *b);                       // the limbs' na
 bool bones_finish(Mem *m, const BonesAsk *ask, BonesFound *b, const char **why);
 // ---- parts.c
 bool bones_parts(Mem *m, const Mesh *mesh, const BonesAsk *ask, BonesFound *b, const char **why);
+// ---- amiss.c: what is wrong with a joint bent
+typedef struct BonesLook BonesLook;
+const BonesLook *bones_look(Mem *m, const Figure *f, unsigned threads);       // what is asked of the body once for all joints
+/// Its faults into `keep`. a, b: where all points are when it is bent and turned about itself; on: how much each goes with it; broad: how thick it is there; turn: how it was bent.
+void bones_judge(Mem *keep, const BonesLook *l, V3s a, V3s b, Floats on, V3 at, float broad, Quat turn, BonesBend *x);

@@ -4,7 +4,7 @@
 //
 //   BonesFound b; if (!bones_find(m, &mesh, &ask, threads, &b, &why)) ..   // b.joints: a skeleton like any other
 //   Hangs h = bones_hold(m, &b, &mesh, stiff, threads);                    // one a point
-//   BonesBent t = bones_bend(m, &figure, 60.f, threads);                   // a clip with a joint a frame, and what each does to the skin
+//   BonesBent t = bones_bend(m, &figure, 60.f, threads);                   // a clip with a joint a frame, and what is wrong with each
 //
 // How: the body is small cubes (solid.c). How far each is from the root, going through the body, cuts it into rings, and the rings into limbs
 // (lines.c). Joints lie where a limb bends or swells, their names say what it is and which side it is on (joints.c). What is of stiff pieces turns
@@ -44,9 +44,16 @@ bool bones_find(Mem *m, const Mesh *mesh, const BonesAsk *ask, unsigned threads,
 /// What holds each point of `mesh`, which is all of that body or a part of it: at most four bones. stiff: 1 for a face whose shell stays whole, or none.
 Hangs bones_hold(Mem *m, const BonesFound *b, const Mesh *mesh, Flags stiff, unsigned threads);
 
-/// What bending one joint does. stretch: how much longer the worst edge gets, `typical` that of 1 in 100; thin: how thick it still is where it bends, of what
-/// it was; twisted: the same when it is turned about itself; at: where the worst is; torn: more than looks whole.
-typedef struct { size_t joint; float stretch, typical, thin, twisted; V3 at, axis; bool torn; } BonesBend;
+/// What is wrong with a joint that is bent, the worst first. OFF: a piece that sat on another (`by`) has come off it, `much` metres; DRAWN: skin drawn out,
+/// `much` times as long; THROUGH: `of` came so far through `by`, which lay over it, on `area` square metres; THIN, ROLLED: so much is left of its thickness, bent or turned
+/// about itself; FOLDED: skin stands inside out there, for all to see, `area` square metres. at: where that is at rest, now: bent; way: how the skin looks there, bent.
+typedef enum { BONES_OFF, BONES_DRAWN, BONES_THROUGH, BONES_THIN, BONES_FOLDED, BONES_ROLLED } BonesAmiss;
+typedef struct { BonesAmiss kind; float much, area; V3 at, now, way; const char *of, *by; } BonesFault;
+LIST(BonesFault, BonesFaults);
+/// What bending one joint does. stretch: how much longer the worst edge gets, `typical` that of 1 in 100; room, rolled: how much of what it holds it holds
+/// still, bent and turned about itself; tube: it is one there, so that room says something; degrees: how far it was bent, a short and thick one less far; folded, drawn: skin that stands inside out and that is drawn out where it is seen, in squares of its thickness.
+typedef struct { size_t joint; float stretch, typical, room, rolled, folded, drawn, thick, degrees; V3 axis; bool tube; BonesFaults faults; } BonesBend;
 LIST(BonesBend, BonesBends);
 typedef struct { BonesBends of; Clip clip; float degrees; size_t broken; } BonesBent;      // clip: at rest, then a frame a joint
-BonesBent bones_bend(Mem *m, const Figure *f, float degrees, size_t most_, unsigned threads);
+/// `broken`: how many of them have a fault.
+BonesBent bones_bend(Mem *m, const Figure *f, float degrees, unsigned threads);
