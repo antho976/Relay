@@ -258,7 +258,7 @@ static int bodies(int n) {
     static const char *const NAMES[] = {"SM_Cup", "Sm_Wood_Table_02", "\xc3\x89t", "x"}, *const MATS[] = {"Gold", "Logo_Hair", "Glass"};
     static const char *const ASKS[] = {"{\"fit\":[\"Gold\",\"Glass\"]}", "{\"parts\":true}", "{\"sym\":true}", "{\"see\":\"Gold\"}", "{\"see\":[0,0,0.5],\"turn\":400}", "{\"see\":[1e38,-1e38,0]}", "{\"sym\":\"all\",\"x\":1e30,\"near\":-1}", "{\"fit\":3}", "{\"see\":\"Glass\",\"from\":[0,0,0],\"to\":[0,0,0]}", "{\"sizes\":1}", "{\"sizes\":1,\"round\":[0.1,0.1,0.1],\"way\":[0,1,1]}", "{\"sizes\":1,\"round\":[1e38,0,-1e38],\"way\":[1e38,1e38,1]}", "{\"sizes\":1,\"round\":\"head:9\"}", "7"};
     static Rgba dots[64];
-    static const Picture picture = {8, 8, dots};
+    static const Picture picture = {.wide = 8, .high = 8, .px = dots};
     uint32_t s = 41;
     uint64_t h = 1;
     size_t faults = 0;

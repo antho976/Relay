@@ -268,7 +268,7 @@ static void cover(uint32_t n) {
             Rgbas px = {0};
             SIZED(&m, px, side * side);
             for (size_t j = 0; j < px.n; j++) for (int c = 0; c < 4; c++) px.p[j].c[c] = (uint8_t)next(&s);
-            Picture p = {side, side, px.p}, less = {side > 1 ? side - 1 : 1, side, px.p};
+            Picture p = {.wide = side, .high = side, .px = px.p}, less = {.wide = side > 1 ? side - 1 : 1, .high = side, .px = px.p};
             tiles[k] = laid_tile(&m, &p, k % 2 ? &p : NULL, k == 2 ? &less : &p, k == 3, 2);
             take(laid_bytes(tiles[k]));
         }

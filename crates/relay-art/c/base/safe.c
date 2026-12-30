@@ -261,6 +261,34 @@ void mem_keep(Mem *to, Mem *from, const MemRoot *roots, size_t n) {
     mem_close(from);
 }
 
+/// Out of the chain it is in, which has to be `m`'s.
+static Block *block_out(Mem *m, const void *p) {
+    Block *b = (Block *)((uintptr_t)p - offsetof(Block, room));
+    if (b->of != m) give_up("a list let go of by another memory than its own");
+    pthread_mutex_lock(&m->lock);
+    if (b->before) b->before->after = b->after; else m->all = b->after;
+    if (b->after) b->after->before = b->before;
+    pthread_mutex_unlock(&m->lock);
+    return b;
+}
+static void block_in(Mem *m, Block *b) {
+    pthread_mutex_lock(&m->lock);
+    b->of = m;
+    b->before = NULL;
+    b->after = m->all;
+    if (m->all) m->all->before = b;
+    m->all = b;
+    pthread_mutex_unlock(&m->lock);
+}
+void mem_drop(Mem *m, const void *p) {
+    if (!p) return;
+    Block *b = block_out(m, p);
+    counted(-(long long)b->bytes);
+    PEAK_OFF(b);
+    block_free(b);
+}
+void mem_hand(Mem *to, Mem *from, const void *p) { if (p) block_in(to, block_out(from, p)); }
+
 void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     // Most lists are short and there are millions: a few to begin with, one of what is large.
     size_t more = *cap ? *cap * 2 : size <= 1024 ? 4 : 1, bytes;
@@ -272,10 +300,7 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
     PEAK_LEFT(was);
     Block *b = NULL;
     if (was) {
-        pthread_mutex_lock(&m->lock);
-        if (was->before) was->before->after = was->after; else m->all = was->after;
-        if (was->after) was->after->before = was->before;
-        pthread_mutex_unlock(&m->lock);
+        block_out(m, old);
         if ((b = block_more(was, sizeof(Block) + bytes, held))) was = NULL;
     }
     if (!b) {
@@ -287,14 +312,8 @@ void *mem_grow(Mem *m, void *old, size_t *cap, size_t want, size_t size) {
         copy(b->room, was ? was->room : NULL, held);
         if (!clear) memset(b->room + held, 0, bytes - held);
     }
-    pthread_mutex_lock(&m->lock);
-    b->of = m;
     b->bytes = bytes;
-    b->before = NULL;
-    b->after = m->all;
-    if (m->all) m->all->before = b;
-    m->all = b;
-    pthread_mutex_unlock(&m->lock);
+    block_in(m, b);
     counted((long long)bytes - (long long)had);
     if (was) block_free(was);
     PEAK_ON(b);

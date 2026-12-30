@@ -34,10 +34,14 @@ size_t data_len(const Data *d);
 Data data_pick(Mem *mem, const Data *d, Ids which);     // the values at these places, in this order
 /// The layers of `m`, each with the values its points, faces or corners at these places have.
 Layers layers_pick(Mem *mem, const Mesh *m, Ids points, Ids faces, Ids corners);
+/// The same of a mesh that lies in `its` and nobody asks for any more: each layer goes once it was picked from, and of points it goes over as it lies.
+Layers layers_pick_last(Mem *mem, Mem *its, const Mesh *m, Ids faces, Ids corners);
 size_t mesh_len(const Mesh *m, uint32_t by);
 Layer *mesh_layer(const Mesh *m, const char *name);     // NULL when there is none
 /// Sets a layer, in place of one of the same name; false when it has not one value for each of what it is by.
 bool mesh_set(Mem *mem, Mesh *m, const char *name, uint32_t by, const Data *data);
+/// The same with a list that is the mesh's from here on, already in `mem`: nothing is copied.
+bool mesh_give(Mem *mem, Mesh *m, const char *name, uint32_t by, const Data *data);
 
 size_t mesh_tris(const Mesh *m);                        // once each face is cut into its n - 2
 void mesh_add(Mem *mem, Mesh *m, const Mesh *more);     // a layer one of them has not is zeroes there
@@ -57,6 +61,8 @@ Mesh mesh_compact(Mem *mem, const Mesh *m);             // without the points no
 Tris mesh_polygon(Mem *mem, D2s at, Ids holes);
 double loop_area2(D2s at);                              // twice its area, above 0 when it runs counter-clockwise
 Mesh mesh_triangulate(Mem *mem, const Mesh *m);
+/// The same of a mesh whose lists are `its` and that nobody asks for any more: it goes list by list, and is empty after.
+Mesh mesh_triangulate_last(Mem *mem, Mem *its, Mesh *m);
 
 // ---- report.c
 typedef enum { EDGE_OPEN = 0, EDGE_WHOLE = 1, EDGE_FLIPPED = 2, EDGE_CROWDED = 3, EDGE_NONE = 4 } EdgeKind;

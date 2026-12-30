@@ -140,8 +140,8 @@ typedef struct { Mem mem; Worked *w; } Noise;
 typedef struct { ShelfKey key; int kind; void *thing; size_t bytes; uint64_t used; } Held;
 LIST(Held, Helds);
 struct SheetKept { Mem mem; pthread_mutex_t lock; Helds all; size_t held[KEEP_KINDS]; uint64_t clock; Shelf *shelf; };
-// 384 MB holds every pattern of three models of 2048 px.
-static const size_t MOST_HELD[KEEP_KINDS] = {(size_t)300 << 20, (size_t)384 << 20, (size_t)320 << 20};
+// 256 MB holds every pattern of two models of 2048 px.
+static const size_t MOST_HELD[KEEP_KINDS] = {(size_t)300 << 20, (size_t)256 << 20, (size_t)320 << 20};
 // So much for the models painted before, once another is: a recipe of many had a gigabyte of the last ones in memory beside the one it was at. Small
 // ones still have room; of a large one the bake and the painting are on the disk, and its patterns are worked out again.
 static const size_t MOST_OLD[KEEP_KINDS] = {(size_t)64 << 20, (size_t)64 << 20, (size_t)64 << 20};
@@ -638,11 +638,21 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     if (d && !--d->sets) bake_high_bare(d->ready);
     bake_ms += ms(at);
 
-    // The patterns this painting runs, with what an earlier one worked out of them on this bake. Each is a number a pixel: of a picture of
-    // 4096 px only the first ten are kept, or they would take more than all else.
-    size_t side = t->size, most_ = ((size_t)640 << 20) / (side * side * 4);
-    Patterns patterns = {0};
-    for (size_t i = 0; i < coats.n; i++) EACH_FIELD(coats.p[i], f) patterns_of(&own, &patterns, f);
+    // The patterns this painting runs, with what an earlier one worked out of them on this bake. Each is a number a pixel, 64 MB of a picture of
+    // 4096 px. Those the heights and the colours both ask for come first, which would be worked out twice within this very painting; the others are
+    // of use to the next one alone, and take half the room.
+    const size_t side = t->size, each = side * side * 4;
+    Patterns patterns = {0}, tall = {0}, all_ = {0};
+    for (size_t i = 0; i < coats.n; i++) {
+        const Coat *a = coats.p[i];
+        if (a->height) { patterns_of(&own, &tall, a->height); patterns_of(&own, &tall, a->mask); }
+        EACH_FIELD(a, f) if (f != a->height) patterns_of(&own, &all_, f);
+    }
+    for (size_t i = 0; i < all_.n; i++) if (in_patterns(&tall, &all_.p[i])) PUSH(&own, patterns, all_.p[i]);
+    const size_t twice_ = patterns.n, room[2] = {((size_t)640 << 20) / each, ((size_t)256 << 20) / each};
+    for (size_t i = 0; i < tall.n; i++) if (!in_patterns(&patterns, &tall.p[i])) PUSH(&own, patterns, tall.p[i]);
+    for (size_t i = 0; i < all_.n; i++) if (!in_patterns(&patterns, &all_.p[i])) PUSH(&own, patterns, all_.p[i]);
+    const size_t most_ = twice_ > room[1] ? (twice_ < room[0] ? twice_ : room[0]) : room[1];
     if (patterns.n > most_) patterns.n = most_;
     Kepts worked = {0};
     struct { ShelfKey key; Noise *n; } *noise = NULL;

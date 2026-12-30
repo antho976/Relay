@@ -80,14 +80,19 @@ static void tools_down(Service *s) {
     pthread_mutex_unlock(&s->lock);
     for (size_t i = 0; i < IDLE_TOOLS; i++) if (old[i]) make_close(old[i]);
 }
+/// Whether more is held than may be: HELD_MOST, and on a machine that has little room left a quarter of it, for another is to be served there too.
+static bool too_much(void) {
+    const uint64_t is = service_resident_of(getpid());
+    return is > HELD_MOST || (is > HELD_MOST / 4 && make_left() < HELD_MOST / 2 * 3);
+}
 static void to_the_machine(void) { mem_rest(); malloc_trim(0); }
 void service_light(Service *s, bool all) {
     // With no shelf it would all have to be made again.
     if (!s->shelf) { if (all) to_the_machine(); return; }
     if (all) { tools_down(s); kept_down(s, SIZE_MAX, false); }
-    else if (service_resident_of(getpid()) <= HELD_MOST) return;
+    else if (!too_much()) return;
     to_the_machine();
-    if (!all && service_resident_of(getpid()) > HELD_MOST) { tools_down(s); to_the_machine(); }
+    if (!all && too_much()) { tools_down(s); to_the_machine(); }
 }
 
 static Tree *stats(Service *s, Mem *m) {

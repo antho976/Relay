@@ -59,9 +59,9 @@ Bytes make_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Mes
     Wrong w = {{0}};
     if (!glb_write(&own, &ask, GLB_GAME, &bare, &w)) *why = make_say(m, "%s", w.why);
     else {
-        stuff_dressed(&own, bare.p, bare.n, worn, &make_stuffs, &whole);
-        SIZED(m, out, whole.n);
-        copy(out.p, whole.p, whole.n);
+        if (worn && worn->n) stuff_dressed(&own, bare.p, bare.n, worn, &make_stuffs, &whole); else whole = bare;
+        mem_hand(m, &own, whole.p);
+        out = whole;
     }
     mem_close(&own);
     return out;

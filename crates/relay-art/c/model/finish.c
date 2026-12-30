@@ -295,8 +295,8 @@ Mesh finish_form(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
     SIZED(&own, w.n, faces_of(&mesh));
     share(w.n.n, 4096, threads, ways, &w);
     Data normal = {.kind = OF_V3, .v3 = corner_ways(&own, &mesh, sharp, &w.n, threads)};
-    if (!mesh_set(&own, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
-    Mesh out = mesh_triangulate(mem, &mesh);
+    if (!mesh_give(&own, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
+    Mesh out = mesh_triangulate_last(mem, &own, &mesh);
     mem_close(&own);
     return out;
 }
@@ -314,18 +314,20 @@ Finished finish_last(Mem *mem, const char *name, const Mesh *m, Mem *its, const 
     SIZED(&welded, w.n, faces_of(&mesh));
     share(w.n.n, 4096, threads, ways, &w);
     Data normal = {.kind = OF_V3, .v3 = corner_ways(&welded, &mesh, done->sharp, &w.n, threads)};
+    GONE(&welded, w.n);
     // A point's way out for the rays: every face at it, by area.
-    V3s vn = solid_normals(&own, &mesh);
-    if (!mesh_set(&welded, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
-    Mesh tri = mesh_triangulate(mem, &mesh);
+    V3s vn = {0};
+    if (done->ao > 0.) vn = solid_normals(&own, &mesh);
+    if (!mesh_give(&welded, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
+    Mesh tri = mesh_triangulate_last(mem, &welded, &mesh);
     // Gone before the rays, which take more than all of it: a stream with its stones is millions of triangles.
     mem_close(&welded);
     Floats dirt = done->ao > 0. ? shut_in(&own, &tri, &vn, (float)done->ao, kept, threads) : zeroes(&own, tri.at.n);
-    Data colour = {.kind = OF_RGBA8, .rgba = colours(&own, &tri, &dirt)};
+    Data colour = {.kind = OF_RGBA8, .rgba = colours(mem, &tri, &dirt)};
     size_t many = 0;
     for (size_t i = 0; i < tri.layers.n; i++) if (strcmp(AT(tri.layers, i).name, "soft")) { Layer l = AT(tri.layers, i); AT(tri.layers, many) = l; many++; }
     tri.layers.n = many;
-    if (!mesh_set(mem, &tri, "color", BY_CORNER, &colour)) give_up("a colour for each corner that is not");
+    if (!mesh_give(mem, &tri, "color", BY_CORNER, &colour)) give_up("a colour for each corner that is not");
     // Leaves and twigs, which sway, stop nobody: only what stands still does.
     const Floats *wind = f32s(&tri, WIND_LAYER);
     const Mesh *body = &tri;

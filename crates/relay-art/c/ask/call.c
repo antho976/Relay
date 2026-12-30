@@ -187,10 +187,13 @@ static bool wide_tile(Reader *r, const RRecipe *of, Text name, bool holes, const
     if (!ok) *why = "it was stopped";
     if (ok) ok = unpacked_all(&own, r->t->threads, false, a.maps, p, 3, why);
     if (ok && !p[0]) { *why = "a tile without colour"; ok = false; }
-    if (ok) *out = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
+    Tile *laid = NULL;
+    if (ok) laid = laid_tile(r->m, p[0], p[1], p[2], holes, r->t->threads);
     else *why = ask_say(r->m, "%s", *why);
     mem_close(&own);
     if (!ok) return false;
+    laid_tight(r->m, laid, r->t->threads);
+    *out = laid;
     PUSH(r->m, r->laid, ((Broad){t, holes, *out}));
     return true;
 }

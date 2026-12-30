@@ -298,6 +298,11 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
     for (size_t i = 0; i < levels.n; i++) {
         double much = levels.p[i];
         Mesh mesh;
+        // Each is made in a room of its own: of a tree that is as much as the tree.
+        Mem step;
+        mem_open(&step);
+        Making in = *w;
+        in.m = in.raw = in.parts = &step;
         if (any) {
             size_t level = i;
             if (!is_auto) for (level = 0; level < 2 && !(much >= LEVEL[level] * 0.7);) level++;
@@ -305,29 +310,30 @@ static Why lods(const Making *w, Mem *m, const MeshRefs *parts, const Finish *do
             LIST(Mesh *, Made);
             Made made = {0};
             Faults wrong = {0};
-            SIZED(w->m, made, w->shapes.n);
+            SIZED(&step, made, w->shapes.n);
             FILL(made, NULL);
-            SIZED(w->m, wrong, w->shapes.n);
-            Fars job = {w, parts, &grown, (uint8_t)(level + 1), much, made.p, &wrong};
+            SIZED(&step, wrong, w->shapes.n);
+            Fars job = {&in, parts, &grown, (uint8_t)(level + 1), much, made.p, &wrong};
             share(made.n, 1, w->threads, far_some, &job);
-            if (first(&wrong)) return first(&wrong)->why;
-            for (size_t k = 0; k < made.n; k++) PUSH(w->m, l, made.p[k]);
-            Mesh one = join(w->m, &l);
+            if (first(&wrong)) { const Why bad = make_say(w->m, "%s", first(&wrong)->why); mem_close(&step); return bad; }
+            for (size_t k = 0; k < made.n; k++) PUSH(&step, l, made.p[k]);
+            Mesh one = join(&step, &l);
             Done d = done->as;
             d.collide = COLLIDE_NO;
-            mesh = finish_asset(w->m, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
+            mesh = finish_asset(&step, w->name, &one, &d, NULL, 0, w->t->hollows, w->threads).mesh;
         } else {
             size_t n = place((double)faces * much);
-            Why why = solid_fewer_far(w->m, &f->mesh, n > 4 ? n : 4, &mesh);
-            if (why) return why;
+            Why why = solid_fewer_far(&step, &f->mesh, n > 4 ? n : 4, &mesh);
+            if (why) { why = make_say(w->m, "%s", why); mem_close(&step); return why; }
         }
-        if (painted && !moved) untinted(w->m, &mesh);
+        if (painted && !moved) untinted(&step, &mesh);
         // One that saves next to nothing is one more file to load.
-        if (is_auto && last * 4 < faces_of(&mesh) * 5) continue;
+        if (is_auto && last * 4 < faces_of(&mesh) * 5) { mem_close(&step); continue; }
         last = faces_of(&mesh);
         // The nearest one's pictures serve them all: only their material's name is here.
         Why why = NULL;
         Bytes b = make_glb(m, w->name, &mesh, *mats, NULL, NULL, &plain, NULL, &why);
+        mem_close(&step);
         if (why) return why;
         file(m, out, make_say(m, "%s_LOD%zu.glb", w->name, ++made_), b);
     }

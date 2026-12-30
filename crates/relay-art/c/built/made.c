@@ -40,7 +40,8 @@ static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, 
     bool whole_one = !strcmp(name, c->b->name);
     Built *to = whole_one ? c->b : NEW(c->m, Built, {0});
     to->name = word(c->m, name);
-    to->mesh = mesh_copy(c->m, mesh);
+    // The asset's own lies in what `built_asset` keeps the reached of: it stays where it is. A piece's goes with its step.
+    to->mesh = whole_one ? *mesh : mesh_copy(c->m, mesh);
     // The layers' names may be of what is gone when the asset is made.
     for (size_t i = 0; i < to->mesh.layers.n; i++) to->mesh.layers.p[i].name = word(c->m, to->mesh.layers.p[i].name);
     to->mats = words_kept(c->m, &mats);

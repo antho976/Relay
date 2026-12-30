@@ -338,6 +338,32 @@ static void detailed(void) {
     for (size_t i = 0; i < one.n; i++) hits += one.p[i].face != UINT32_MAX;
     if (!hits || one.n != two.n || memcmp(one.p, two.p, one.n * sizeof *one.p) || memcmp(&missed[0], &missed[1], 4)) SAY("other rays meet it the second time\n");
     for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
+    // Who asks last has its trees go between the rays in and those out, and is told the same.
+    const Probes last = bake_probes_last(&own, &of, h, asks, SIDE, 3);
+    for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(last, k).small.v.p, a.p[k].small.v.n * 4)) SAY("who asks last feels it otherwise\n");
+    if (mem_held(&m) > 65536) SAY("%zu bytes are held after the last\n", mem_held(&m));
+    // The ways of its corners told beside it, a corner's own for some and a point's for others, are as good as a layer of them.
+    Mesh whole_ = {0}, bare = {0}, sculpted = model(&own, 2, 30, 0.004f);
+    HighWays ways = {0};
+    Data turned = {.kind = OF_V3, .v3 = {0}};
+    for (size_t v = 0; v < sculpted.at.n; v++) PUSH(&own, ways.point, unit(add(AT(sculpted.at, v), v3(.1f, .2f, .3f))));
+    for (size_t c = 0; c < sculpted.corners.n; c++) PUSH(&own, turned.v3, AT(ways.point, AT(sculpted.corners, c)));
+    if (!mesh_set(&own, &sculpted, "normal", BY_CORNER, &turned)) SAY("no ways\n");
+    mesh_add(&own, &whole_, &fine);
+    const Layer *n_ = mesh_layer(&fine, "normal");
+    if (!n_) SAY("a model without ways\n");
+    ways.corner = n_->data.v3;
+    mesh_add(&own, &whole_, &sculpted);
+    bare = mesh_copy(&own, &whole_);
+    for (size_t i = 0; i < bare.layers.n; i++) if (!strcmp(bare.layers.p[i].name, "normal")) bare.layers.p[i].name = "none";
+    High *with = bake_high(&m, &whole_, 4, &low, 0.f, 2), *told = bake_high(&m, &bare, 4, &low, 0.f, 2);
+    bake_high_ways(told, ways);
+    const Unders x = bake_under(&own, &of, with, faces, SIDE, 2, &missed[0]), y = bake_under(&own, &of, told, faces, SIDE, 2, &missed[1]);
+    size_t both[2] = {0};
+    for (size_t i = 0; i < x.n; i++) if (x.p[i].face != UINT32_MAX) both[x.p[i].face >= faces_of(&fine)]++;
+    if (!both[0] || !both[1] || x.n != y.n || memcmp(x.p, y.p, x.n * sizeof *x.p)) SAY("ways told beside a model are others than its own: %zu, %zu\n", both[0], both[1]);
+    bake_high_bare(with);
+    bake_high_bare(told);
     mem_close(&m); mem_close(&own);
 }
 static void all(void) {

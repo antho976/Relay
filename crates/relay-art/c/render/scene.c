@@ -482,8 +482,8 @@ RenderScene scene_over(Mem *m, const SceneTables *tables, Moments moments, float
     for (size_t i = 0; i < s.faces.n; i++) s.asks |= !s.faces.p[i].seen;
     for (size_t i = 0; i < s.mats.n; i++) s.asks |= s.mats.p[i].holes != HOLES_NONE || s.mats.p[i].glass > 0.f || s.mats.p[i].ink;
     for (size_t i = 0; i < s.mats.n; i++) if (s.mats.p[i].bands > s.bands) s.bands = s.mats.p[i].bands;
-    s.tree = bvh_wide_of(m, places_of(&s, 0, first), threads);
     mem_close(&aside);
+    s.tree = bvh_wide_of(m, places_of(&s, 0, first), threads);
     return s;
 }
 

@@ -273,6 +273,7 @@ static void vertices(Mem *m, const GlbMesh *g, GlbLook look, bool tangents, bool
         }
         of->p[c] = id;
     }
+    GONE(m, head);
 }
 
 static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out, Wrong *w) {
@@ -310,6 +311,9 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
         for (size_t i = 0; i < count; i++) { f.p[i * 2] = made.p[i].uv2[0]; f.p[i * 2 + 1] = 1.f - made.p[i].uv2[1]; }
         where[5] = floats(&b, f.p, count, 2, false);
     }
+    GONE(own, f);
+    GONE(own, col);
+    GONE(own, made);
 
     size_t slots = a->n_mats ? a->n_mats : 1, faces = g->n / 3;
     JsonOut meshes = json_out(own, false), nodes = json_out(own, false), mats = json_out(own, false);
@@ -331,6 +335,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
         memcpy(&sorted.p[from.p[s]], &of.p[t * 3], 12);
         from.p[s] += 3;
     }
+    GONE(own, of);
     for (size_t s = 0, at = 0; s < slots; at = from.p[s++]) {
         if (from.p[s] == at) continue;
         size_t idx = indices(&b, &sorted.p[at], from.p[s] - at, count);
@@ -352,6 +357,7 @@ static bool write_in(Mem *m, Mem *own, const GlbAsk *a, GlbLook look, Bytes *out
     }
     json_close(&meshes, ']');
     json_close(&meshes, '}');
+    GONE(own, sorted);
 
     json_open(&mats, '[');
     bool textured = false;

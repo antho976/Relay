@@ -9,6 +9,7 @@
 //   test cover <n>      n covers on things, laid from outside and along, in pictures
 //   test rest <n>       n things put down, and what stands beside a body, and times told by several threads
 //   test looks          what each was once wrong at to look at, measured: dust like lamps, haze that is none, a sun through a shut sky
+//   test tight <n>    n pictures held in less room: every pixel as it was; and a scene that lets go of each mesh once it was taken in is the same scene
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -21,6 +22,7 @@
 // run: rest 200
 // run: fires 300
 // run: looks
+// run: tight 120
 // threads: cover 6
 // threads: rest 20
 // threads: hair 6
@@ -57,7 +59,7 @@ static void take_v(Sum *s, V3 v) { for (int k = 0; k < 3; k++) take_f(s, v.c[k])
 
 static SceneTables tables;
 static Rgba pixels[64];
-static Picture picture = {8, 8, pixels};
+static Picture picture = {.wide = 8, .high = 8, .px = pixels};
 
 static Mesh ball(Mem *m, uint32_t n, float r, bool open) {
     V3s at = {0};
@@ -113,6 +115,16 @@ static Material stuff(Mem *m, uint32_t kind, uint32_t *s) {
 }
 
 LIST(Mesh, Meshes);
+/// A mesh that is let go of is written over, so whatever still looks at it draws another picture. Each goes once.
+static bool lets_go;
+static _Thread_local size_t went;
+static void spoil(void *of, const Mesh *m) {
+    (void)of;
+    went++;
+    memset(m->at.p, 255, m->at.n * sizeof *m->at.p);
+    memset(m->corners.p, 255, m->corners.n * sizeof *m->corners.p);
+    for (size_t l = 0; l < m->layers.n; l++) memset(m->layers.p[l].data.u32.p, 255, data_len(&m->layers.p[l].data));
+}
 typedef struct { RenderScene scene; World world; Eye eye; Shot shot; V3 mid; } Set;
 /// `odd`: with what no recipe makes. `s` says all of it.
 static void set(Mem *m, Set *o, uint32_t *s, bool odd, unsigned threads) {
@@ -160,7 +172,9 @@ static void set(Mem *m, Set *o, uint32_t *s, bool odd, unsigned threads) {
     PUSH(m, moments, things);
     if (moves) { PUSH(m, moments, things); PUSH(m, moments, later); }
     Catch floor = {next(s) % 2, -.7f, .3f};
-    o->scene = scene_new(m, &tables, moments, .001f, lights, &o->world, floor, threads);
+    went = 0;
+    o->scene = scene_over(m, &tables, moments, .001f, lights, &o->world, floor, threads, lets_go ? (SceneOver){spoil, NULL} : (SceneOver){0});
+    if (went != (lets_go && !moves ? n : 0)) give_up("a mesh is let go of once, and none of what moves");
     View v = eye_view();
     v.turn = real(s) * 360.f; v.tilt = real(s) * 60.f; v.fstop = (MaybeF){next(s) % 2, 1.4f};
     V3 box[2] = {v3(-1.f, -1.f, -.6f), v3(1.f, 1.f, 1.f)};
@@ -200,6 +214,82 @@ static uint64_t drawn(uint32_t seed, bool odd, unsigned threads) {
     return sum.h;
 }
 
+/// A tile held in less room is read as it was, near and far off.
+static void tight_tile(uint32_t seed, size_t side) {
+    Mem mem, *m = &mem;
+    mem_open(m);
+    uint32_t s = seed;
+    Picture p[3];
+    for (int j = 0; j < 3; j++) {
+        Rgbas px = {0};
+        SIZED(m, px, side * side);
+        for (size_t q = 0; q < side * side; q++) { const uint32_t x = next(&s), y = (uint32_t)(q / side); px.p[q] = (Rgba){{(uint8_t)(x % 9 + y / 5), (uint8_t)(x / 9 % 7 + y / 5), (uint8_t)(x / 63 % 5), (uint8_t)(q / 7)}}; }
+        p[j] = (Picture){.wide = side, .high = side, .px = px.p};
+    }
+    const Tile *raw = laid_tile(m, &p[0], &p[1], &p[2], seed % 2, 3);
+    Tile *is = laid_tile(m, &p[0], &p[1], &p[2], seed % 2, 3);
+    laid_tight(m, is, 4);
+    if (laid_bytes(is) * 3 > laid_bytes(raw) * 2) give_up("a tile held in less room takes as much");
+    for (int i = 0; i < 20000; i++) {
+        const V3 at = some(&s, 5.f);
+        const float foot = exp2f(-14.f * real(&s));
+        const TileAt a = laid_at(raw, at.c[0], at.c[1], foot), b = laid_at(is, at.c[0], at.c[1], foot);
+        if (memcmp(&a, &b, sizeof a)) give_up("a tile held in less room is another one");
+    }
+    const GpuTile a = laid_tile_told(m, raw), b = laid_tile_told(m, is);
+    for (size_t l = 0; l < a.levels; l++) if (memcmp(a.px[l], b.px[l], a.side[l] * a.side[l] * 8)) give_up("the card is told of another tile");
+    mem_close(m);
+}
+/// Pictures of every kind there is: one colour, chance, a slope, grey, a few colours, chance in one channel; of odd sizes too.
+static uint64_t tight(uint32_t many) {
+    Sum sum = {3};
+    size_t held = 0;
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = i * 7 + 1;
+        const size_t wide = 1 + next(&s) % 300, high = i % 5 ? 1 + next(&s) % 300 : 70000 / wide;
+        Rgbas px = {0};
+        const uint32_t flat_ = next(&s);
+        for (size_t y = 0; y < high; y++) for (size_t x = 0; x < wide; x++) {
+            uint32_t v = flat_;
+            switch (i % 6) {
+                case 1: v = next(&s) ^ next(&s) << 13; break;
+                case 2: v = (uint32_t)(x + y * 3) & 255; v |= (255 - v) << 8 | (uint32_t)(x / 9) << 16; break;
+                case 3: v = next(&s) & 255; v |= v << 8 | v << 16 | 255u << 24; break;
+                case 4: v = (uint32_t)(x / 5 + y / 7) % 3 * 0x55000fu; break;
+                case 5: v ^= next(&s) & 255u << (i / 6 % 4 * 8); break;
+                default: break;
+            }
+            PUSH(m, px, ((Rgba){{(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)}}));
+        }
+        const Picture raw = {.wide = wide, .high = high, .px = px.p};
+        Picture is = raw;
+        const bool less = picture_tight(m, &raw, 1 + i % 4, &is);
+        take(&sum, less);
+        if (less) {
+            held++;
+            if (is.px || picture_bytes(&is) >= picture_bytes(&raw)) give_up("a picture held in less room takes more");
+            const Rgba *whole_ = picture_whole(m, &is);
+            for (size_t y = 0; y < high; y++) for (size_t x = 0; x < wide; x++) {
+                const Rgba a = px.p[y * wide + x], b = picture_dot(&is, x, y);
+                if (memcmp(&a, &b, 4) || memcmp(&a, &whole_[y * wide + x], 4)) give_up("a pixel of a picture held in less room is another");
+            }
+        } else if (picture_whole(m, &is) != px.p || (i % 6 == 0 && wide * high >= 1 << 15)) give_up("one colour takes as much as many");
+        mem_close(m);
+    }
+    if (many > 20 && held * 4 < many) give_up("hardly any is held in less room");
+    tight_tile(1, 512);
+    tight_tile(2, 777);
+    for (uint32_t i = 0; i < 16; i++) {
+        lets_go = false;
+        const uint64_t stays = drawn(i, false, 2);
+        lets_go = true;
+        if (drawn(i, false, 2) != stays) give_up("a scene still looks at a mesh it let go of");
+    }
+    lets_go = false;
+    return sum.h;
+}
 /// A white thing in a white world is not seen: no light is made and none is lost.
 static void furnace(void) {
     Mem mem, *m = &mem;
@@ -666,6 +756,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "cover")) take(&sum, covers(n));
     else if (!strcmp(what, "rest")) take(&sum, rests(n));
     else if (!strcmp(what, "fires")) take(&sum, fires(n));
+    else if (!strcmp(what, "tight")) take(&sum, tight(n));
     else if (!strcmp(what, "looks")) take(&sum, looks());
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
