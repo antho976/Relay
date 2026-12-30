@@ -177,6 +177,11 @@ static void much_of(void *of, const PunchSpot *at, size_t n, float *out) {
         const uint32_t *v = SPAN(body->corners, (size_t)at[i].tri * 3, 3);
         PUSH(&b.mem, b.p, at[i].p);
         PUSH(&b.mem, b.n, at[i].n);
+        // Laid flat by the side it faces, as where a mesh is shaped (paint_numbers).
+        const V3 p = at[i].p, f = at[i].n;
+        const int a = fabsf(f.c[0]) >= fabsf(f.c[1]) && fabsf(f.c[0]) >= fabsf(f.c[2]) ? 0 : fabsf(f.c[1]) >= fabsf(f.c[2]) ? 1 : 2;
+        PUSH(&b.mem, b.flat, a == 0 ? (V2){{p.c[1], p.c[2]}} : a == 1 ? (V2){{p.c[0], p.c[2]}} : (V2){{p.c[0], p.c[1]}});
+        PUSH(&b.mem, b.uv, (V2){{0.f, 0.f}});
         PUSH(&b.mem, b.part, part ? part[at[i].tri] : 0);
         PUSH(&b.mem, b.of, ((Round){{v[0], v[1], v[2]}, {at[i].w[0], at[i].w[1], at[i].w[2]}}));
     }

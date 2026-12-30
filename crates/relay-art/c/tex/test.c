@@ -409,8 +409,21 @@ static int race(unsigned n) {
     return !same;
 }
 
+/// Wet paint mixes as pigments do, and none of it as light does.
+static int wet(void) {
+    const V3 yellow = v3(.8f, .6f, .03f), blue = v3(.03f, .1f, .6f), dry = coat_wet(yellow, blue, .5f, 0.f), is = coat_wet(yellow, blue, .5f, .5f), none = coat_wet(yellow, blue, 0.f, 1.f), same = coat_wet(blue, blue, .7f, .6f);
+    int bad = 0;
+    for (int k = 0; k < 3; k++) {
+        bad |= fabsf(dry.c[k] - (yellow.c[k] + blue.c[k]) * .5f) > 1e-6f || none.c[k] != yellow.c[k] || fabsf(same.c[k] - blue.c[k]) > 1e-5f;
+        for (int i = 0; i < 40; i++) { const V3 at = coat_wet(yellow, blue, (float)(i % 8) / 7.f, (float)(i / 8) / 4.f); bad |= !(at.c[k] >= 0.f && at.c[k] <= 1.f); }
+    }
+    // Blue into yellow is green, not gray.
+    bad |= !(is.c[1] > is.c[0] * 1.3f && is.c[1] > is.c[2] * 1.3f) || dry.c[1] > dry.c[0];
+    if (bad) printf("paint does not mix as paint: %g %g %g\n", (double)is.c[0], (double)is.c[1], (double)is.c[2]);
+    return bad;
+}
 int main(int n, char **arg) {
-    if (n > 1 && !strcmp(arg[1], "all")) return all();
+    if (n > 1 && !strcmp(arg[1], "all")) return wet() || all();
     if (n > 2 && !strcmp(arg[1], "fuzz")) return fuzz((unsigned)atoi(arg[2]));
     if (n > 2 && !strcmp(arg[1], "race")) return race((unsigned)atoi(arg[2]));
     return 2;
