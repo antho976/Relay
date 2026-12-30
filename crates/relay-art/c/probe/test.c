@@ -7,6 +7,7 @@
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
 //   test places <n>     n places apart, all of which are told of
 //   test broken <n>     n of the odd ones with bytes wrong
+//   test swung          a door on a pin before a wire: at which degree
 //   test race <n>       the same on n threads
 // run: planted
 // run: again
@@ -15,6 +16,7 @@
 // run: spoilt 60
 // run: places 5000
 // run: broken 1200
+// run: swung
 // threads: race 4
 #include <stdio.h>
 #include <stdlib.h>
@@ -650,6 +652,48 @@ static void crowd(uint32_t n, V3 at) {
     hold(clock() - from < 60 * CLOCKS_PER_SEC, "a crowd of triangles in one place is told of soon");
     mem_close(m);
 }
+/// A door on a pin, before a wire so thin that a step goes past it: met at the degree the numbers say, and what turns with it as well.
+static void swung(unsigned threads) {
+    const float wire = .001f, far = .9f, wide = .04f, turn = (float)(M_PI / 180.);
+    for (int with = 0; with < 2; with++) for (float at = 20.f; at < 150.f; at += 37.f) {
+        Mem own, *m = &own;
+        mem_open(m);
+        Parts l = {0};
+        Part post = {.name = "Wire"}, door = {.name = "Door"}, pin = {.name = "Pin"}, knob = {.name = "Knob"};
+        const V3 mid = v3(far * cosf(at * turn), far * sinf(at * turn), 0.f);
+        box(m, &post, v3(mid.c[0] - wire, mid.c[1] - wire, .2f), v3(mid.c[0] + wire, mid.c[1] + wire, 1.4f), 1, false, 0.f);
+        // The second part stands .25 up: the door is from there to 1.25.
+        box(m, &door, v3(-.02f, 0.f, 0.f), v3(1.f, wide, 1.f), 3, false, 0.f);
+        box(m, &pin, v3(-.01f, .01f, .2f), v3(.01f, .03f, 1.3f), 1, false, 0.f);
+        ball(m, &knob, v3(.9f, .1f, .7f), .05f);
+        PUSH(m, l, post); PUSH(m, l, door); PUSH(m, l, pin); PUSH(m, l, knob);
+        const Bytes file = written(m, &l, NULL, false, NULL);
+        ProbeFile f;
+        hold(!probe_read(m, file.p, file.n, &f), "a door is read");
+        hold(f.stands.n == 4 && f.node.n == 4 && f.stands.p[1].up == PROBE_NONE && len(sub(f.stands.p[1].at, v3(0.f, 0.f, .25f))) < 1e-6f, "its nodes stand where they were put");
+        // The knob hangs on the door, or on nothing.
+        if (with) f.stands.p[3].up = 1; else f.stands.p[3].at = v3(0.f, 0.f, 0.f);
+        ProbeForm s = probe_shape(m, &f, threads);
+        probe_pieces(m, &f, &s);
+        float want = 1e9f, most = 0.f;
+        for (int k = 0; k < 4; k++) { const float x = mid.c[0] + (k & 1 ? wire : -wire), y = mid.c[1] + (k & 2 ? wire : -wire); want = leastf(want, atan2f(y, x) / turn - asinf(wide / hypotf(x, y)) / turn); }
+        const ProbeTurned on = probe_turned(m, &f, &s, 1, f.stands.p[1].at, v3(0.f, 0.f, 1.f), 170.f, threads), off = probe_turned(m, &f, &s, 1, f.stands.p[1].at, v3(0.f, 0.f, 1.f), -100.f, threads);
+        const ProbeMeets *wired = NULL;
+        for (size_t i = 0; i < on.met.n; i++) {
+            const ProbeMeets *x = &on.met.p[i];
+            hold(x->other != 2, "its own pin is nothing it meets");
+            if (!x->other && x->mine == 1) wired = x;
+            if (!x->other && x->mine == 3) most = x->till;
+        }
+        hold(wired && wired->from <= want + .1f && wired->till >= want - .1f && wired->till - wired->from < .2f, "a door meets a wire at the degree it does");
+        hold(!wired || len(sub(v3(wired->at.c[0], wired->at.c[1], 0.f), mid)) < .01f, "and there");
+        if (with) hold(most > 0.f && most < want, "a knob on the door comes first");
+        else { bool is = false; for (size_t i = 0; i < on.met.n; i++) is |= on.met.p[i].other == 3; hold(is, "a knob in the air is met"); }
+        hold(!off.met.n && off.tris == (size_t)(with ? 108 + 2208 : 108), "the other way it is free");
+        if (bad) printf("at %g with %d: wanted %g, got %g to %g, %zu met, %zu off, %zu turn\n", (double)at, with, (double)want, wired ? (double)wired->from : -1., wired ? (double)wired->till : -1., on.met.n, off.met.n, off.tris);
+        mem_close(m);
+    }
+}
 int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "planted";
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
@@ -660,7 +704,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
     else if (!strcmp(how, "places")) places(n);
     else if (!strcmp(how, "crowd")) { crowd(n, v3(0.f, 1.f, 0.2f)); crowd(n, v3(0.f, -0.5f, 1.f)); }
-    else if (!strcmp(how, "race")) planted(n);
+    else if (!strcmp(how, "swung")) swung(3);
+    else if (!strcmp(how, "race")) { planted(n); swung(n); }
     else return 2;
     if (bad) printf("%u wrong\n", bad); else printf("all as it was put\n");
     return bad != 0;
