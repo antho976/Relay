@@ -3,6 +3,8 @@
 #include "since/in.h"
 #include "review/cut.h"
 
+// The dots of a shadow would be taken for relief where one looks closely.
+static const SeeLight LIGHT = {-38.f, 42.f, 1.f, true};
 enum { SMALL = 144, SIDES = 14, LARGE = 420, WHOLE = 208, STRIP = 168 };
 static View from(size_t i) {
     View v = eye_view();
@@ -86,7 +88,7 @@ SinceSight since_sight(Mem *m, const BodyOf *a, const Mesh *s, const BodyOf *b, 
         const SeeCam cam = framed(&one, &v, &all, SMALL, size);
         SeeSeen g[2] = {{0}, {0}};
         SeePhoto p[2];
-        for (int k = 0; k < 2; k++) p[k] = see_lit(&one, o.of[k], o.mesh[k], &cam, size, SEE_LIGHT, NULL, threads, &g[k]);
+        for (int k = 0; k < 2; k++) p[k] = see_lit(&one, o.of[k], o.mesh[k], &cam, size, LIGHT, NULL, threads, &g[k]);
         const Floats d = unlike(&one, p, g, side, threads);
         double is = 0.;
         size_t off = 0, there = 0;
@@ -142,7 +144,7 @@ static const char *capitals(Mem *m, const char *s) {
 }
 /// One picture in the middle of its cell.
 static void cell(Mem *m, SeePaper *p, const SinceSight *s, int k, const SeeCam *cam, const size_t size[2], size_t x, size_t y, size_t w, size_t h, const float *frame, unsigned threads) {
-    const SeePhoto is = see_photo(m, s->of[k], s->mesh[k], cam, size, 2, SEE_LIGHT, threads);
+    const SeePhoto is = see_photo(m, s->of[k], s->mesh[k], cam, size, 2, LIGHT, threads);
     const size_t dx = x + (w - size[0]) / 2, dy = y + (h - size[1]) / 2;
     see_fill(p, x, y, w, h, GROUND);
     see_put(p, &is, dx, dy);

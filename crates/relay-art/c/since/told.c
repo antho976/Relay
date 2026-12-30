@@ -66,7 +66,7 @@ static const char *form_said(Mem *m, const SinceForm *f, const SincePart *a, con
         const SinceMove *w = &f->move;
         const V3 d = sub(w->to, w->from);
         if (len(d) > least_) o = SAY("moved %s", way_said(m, d, u));
-        if (w->degrees > 0.4f) {
+        if (w->degrees > 0.4f && w->degrees / 57.3f * 0.5f * longest(&b->box) > least_) {
             const char *about = NULL;
             for (int k = 0; k < 3; k++) if (fabsf(w->axis.c[k]) > 0.985f) about = SAY("%.*f degrees about %c", w->degrees < 9.95f, (double)(w->axis.c[k] < 0.f ? -w->degrees : w->degrees), "xyz"[k]);
             o = also(m, o, SAY("turned %s", about ? about : SAY("%.*f degrees about [%.2f, %.2f, %.2f]", w->degrees < 9.95f, (double)w->degrees, near_(w->axis.c[0], 100.), near_(w->axis.c[1], 100.), near_(w->axis.c[2], 100.))));
@@ -74,8 +74,11 @@ static const char *form_said(Mem *m, const SinceForm *f, const SincePart *a, con
         if (fabsf(w->size - 1.f) > 0.004f) o = also(m, o, SAY("%.2f times as large", (double)w->size));
     }
     if (f->sized || (!f->moved && f->most > 0.f)) {
-        const char *s = sizes(m, &a->box, &b->box, least_, u);
-        if (*s && (f->sized || !one)) o = also(m, o, s);
+        // Alike in all three ways it is a size, and what is one part has its measures in the line above.
+        float k[3];
+        for (int c = 0; c < 3; c++) k[c] = (b->box.hi.c[c] - b->box.lo.c[c]) / mostf(a->box.hi.c[c] - a->box.lo.c[c], 1e-9f);
+        const char *s = f->sized && fabsf(k[0] / k[2] - 1.f) < 0.01f && fabsf(k[1] / k[2] - 1.f) < 0.01f ? SAY("%.2f times as large", (double)k[2]) : one ? "" : sizes(m, &a->box, &b->box, least_, u);
+        if (*s) o = also(m, o, s);
         const V3 d = mul(sub(add(b->box.lo, b->box.hi), add(a->box.lo, a->box.hi)), 0.5f);
         if (f->sized && len(d) > 2.f * least_) o = also(m, o, SAY("its middle %s", way_said(m, d, u)));
     }
@@ -83,7 +86,7 @@ static const char *form_said(Mem *m, const SinceForm *f, const SincePart *a, con
     float gone = f->moved ? mostf(len(sub(f->move.to, f->move.from)), f->move.degrees / 57.3f * 0.5f * longest(&b->box)) : 0.f;
     for (int k = 0; k < 3 && f->sized; k++) gone = mostf(gone, fabsf((b->box.hi.c[k] - b->box.lo.c[k]) - (a->box.hi.c[k] - a->box.lo.c[k])));
     if (f->most > 0.f && f->most > 0.1f * gone) {
-        const char *besides = *o ? "besides " : "", *where = SAY("%s (%s)", place_said(m, f->at, side), side_said(m, f->at, all));
+        const char *besides = *o && (f->moved || f->sized) ? "besides " : "", *where = SAY("%s (%s)", place_said(m, f->at, side), side_said(m, f->at, all));
         const char *what = f->torn < 0 ? SAY("%sa piece gone or an opening, up to %s %s from what is left, at %s", besides, length(m, u, f->most), u.unit, where)
             : f->torn > 0 ? SAY("%snew form up to %s %s from the old, at %s", besides, length(m, u, f->most), u.unit, where)
             : SAY("%sits surface up to %s %s further %s at %s", besides, length(m, u, f->most), u.unit, f->out > 0.f ? "out" : "in", where);
@@ -194,7 +197,9 @@ static void clips(Mem *m, const BodyOf *a, const BodyOf *b, float side, Unit u, 
                 if (!q || !r || j >= rb.n) continue;
                 // One that is taller now stands elsewhere without moving otherwise.
                 const float d = len(sub(sub(pb.p[j], rb.p[j]), sub(*q, *r)));
-                if (d > far) { far = d; when = at * lb; who = n; }
+                // A bone comes before those that hang on it: the hand is told, not a finger's tip that goes a little farther.
+                if (d > 1.25f * far) { when = at * lb; who = n; }
+                far = mostf(far, d);
             }
         }
         mem_close(&own);

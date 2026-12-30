@@ -110,14 +110,14 @@ static bool versions(void *of, Mem *m, const SinceAt *at, SinceThings *out, Body
     DutyBodies bodies;
     PUSH(m, *files, at->rel);
     // A version is a worktree of its own: all it reads it reads there.
-    a->root = at->root;
+    a->root = duty_figures(a)->root = at->root;
     a->past = true;
     if (duty_figure_file(at->rel)) {
         BodyOf *b = NEW(m, BodyOf, {0});
         struct Figure *f;
         const char *key;
         const bool ok = file_of(a, at->rel, &f, &key, b);
-        a->root = root;
+        a->root = duty_figures(a)->root = root;
         a->past = false;
         if (!ok) return said_no(k, bad);
         // Its name may be its file's, which every version has.
@@ -137,7 +137,7 @@ static bool versions(void *of, Mem *m, const SinceAt *at, SinceThings *out, Body
         figure_of(a, made, &bodies.p[i], b);
         PUSH(m, *out, ((SinceThing){.name = bodies.p[i].name, .key = hex(m, bodies.p[i].all.key), .of = NEW(m, Version, {at->root, made, NULL, b})}));
     }
-    a->root = root;
+    a->root = duty_figures(a)->root = root;
     a->past = false;
     return ok || said_no(k, bad);
 }

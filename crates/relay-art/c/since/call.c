@@ -21,13 +21,24 @@ static const char *photos(Mem *m, const char *root, const char *name, const char
     for (size_t i = 0; i < l.n; i++) {
         const PhotoBeside *b = &l.p[i];
         const float by = b->side < 3.f ? 1e3f : b->side < 60.f ? 1e2f : 1.f, d = b->off[1] - b->off[0], in = b->inside[1] - b->inside[0];
-        // A hundredth of the outline's own error, and a hundredth of the lines, are nothing.
-        const int out = fabsf(d) < mostf(0.01f * b->off[0], 1e-4f * b->side) ? 0 : d < 0.f ? 1 : -1, inner = !b->in || fabsf(in) < 0.01f ? 0 : in > 0.f ? 1 : -1;
-        const char *says = out + inner > 0 ? "nearer" : out + inner < 0 ? "farther" : out ? out > 0 ? "outline nearer, inside farther" : "inside nearer, outline farther" : "as near as before";
-        o = SAY("%s%sphoto %s: %s, outline %.1f to %.1f %s off%s", o, *o ? "; " : "", b->name, says, (double)(b->off[0] * by), (double)(b->off[1] * by), by > 500.f ? "mm" : by > 50.f ? "cm" : "m",
+        // Both by what an eye would notice; a thousandth of the thing and two lines of a hundred are nothing.
+        const float out = fabsf(d) < mostf(0.03f * b->off[0], 1e-4f * b->side) ? 0.f : -d / mostf(mostf(b->off[0], b->off[1]), 1e-9f), inner = !b->in || fabsf(in) < 0.02f ? 0.f : 3.f * in, both = out + inner;
+        const char *says = out * inner < 0.f && fabsf(both) < 0.1f ? out > 0.f ? "its outline nearer, but not what lies within" : "nearer within, but not its outline" : both > 0.f ? "nearer" : both < 0.f ? "farther" : "as near as before";
+        o = SAY("%s%sphoto %s: %s; outline %.1f to %.1f %s off%s", o, *o ? "; " : "", b->name, says, (double)(b->off[0] * by), (double)(b->off[1] * by), by > 500.f ? "mm" : by > 50.f ? "cm" : "m",
             b->in ? SAY(", inside %.0f to %.0f of 100", (double)roundf(mostf(b->inside[0], 0.f) * 100.f), (double)roundf(mostf(b->inside[1], 0.f) * 100.f)) : "");
     }
     return o;
+}
+/// What is another of all of a thing, how much of that one sees, and where most.
+static const char *head_of(Mem *m, const Row *r) {
+    const float s = r->sight.seen;
+    const SinceTold *t = &r->told;
+    const char *o = SAY("%s%s%s", t->head, *t->head ? "; " : "", s <= 0.f ? t->when.clip ? "nothing to see at that moment" : "not to be seen from any side" : s < 0.005f ? "under 1% of what one sees" : SAY("%.0f%% of what one sees", (double)roundf(s * 100.f)));
+    const bool many = r->of[1]->parts.n > 1;
+    // Where all of it is another there is no one place.
+    if (r->sight.is && !r->sight.whole) o = SAY("%s, most at %s%s%s", o, many ? r->sight.part : "", many ? " " : "", since_place(m, r->sight.mesh[1], r->sight.at));
+    if (t->when.clip) o = SAY("%s, as it stands %.2f s into %s", o, (double)t->when.time, t->when.clip);
+    return strcmp(r->a->name, r->b->name) ? SAY("was %s; %s", r->a->name, o) : o;
 }
 static Doc *compared(Mem *m, Star *star, const char *root, const char *rel, const SinceThings *was, const SinceThings *now, const How *how, const SinceMaker *k, unsigned threads) {
     Rows rows = {0};
@@ -68,32 +79,37 @@ static Doc *compared(Mem *m, Star *star, const char *root, const char *rel, cons
     stuff_doc_set(m, v, "same", stuff_doc_whole(m, same));
     SinceShowns shown = {0};
     const size_t things = rows.n < THINGS ? rows.n : THINGS;
+    // Each thing has its first line; what is left of the ten goes round, the most changed first, to those that have more to say.
     size_t left = LINES > things ? LINES - things : 0;
+    const char *near[THINGS] = {0};
+    size_t has[THINGS] = {0}, gets[THINGS] = {0};
+    for (size_t i = 0; i < things; i++) {
+        const Row *r = &rows.p[i];
+        const char *why;
+        if (!r->a || !r->b) continue;
+        // Photographs are asked where the thing was matched with some, or one is named.
+        const char *x = how->look ? "" : photos(m, root, r->b->name, how->photo, r, threads, &why);
+        if (!x && how->photo) return folder_fail(m, why);
+        SPOT(near, i) = x && *x ? x : NULL;
+        SPOT(has, i) = r->told.lines.n + (SPOT(near, i) != NULL);
+    }
+    for (bool any = true; any && left;) { any = false; for (size_t i = 0; i < things && left; i++) if (SPOT(gets, i) < SPOT(has, i)) { SPOT(gets, i)++; left--; any = true; } }
     for (size_t i = 0; i < things; i++) {
         const Row *r = &rows.p[i];
         Doc *o = stuff_doc_object(m), *says = stuff_doc_list(m);
-        const char *name = (r->b ? r->b : r->a)->name, *why;
+        const char *name = (r->b ? r->b : r->a)->name;
         stuff_doc_set(m, o, "of", stuff_doc_text(m, name));
         if (r->stray) stuff_doc_set(m, o, "not_meant", stuff_doc_true(m, true));
-        if (!r->a || !r->b) { stuff_doc_add(m, says, stuff_doc_text(m, r->a ? "gone" : "new")); stuff_doc_set(m, o, "change", says); stuff_doc_add(m, l, o); continue; }
-        const float s = r->sight.seen;
-        const char *head = SAY("%s%s%s", r->told.head, *r->told.head ? "; " : "", s <= 0.f ? r->told.when.clip ? "nothing to see at that moment" : "not to be seen from any side" : s < 0.005f ? "under 1% of what one sees" : SAY("%.0f%% of what one sees", (double)roundf(s * 100.f)));
-        // Where all of it is another there is no one place.
-        if (r->sight.is && !r->sight.whole && r->of[1]) head = SAY("%s, most at %s%s%s", head, r->of[1]->parts.n > 1 ? r->sight.part : "", r->of[1]->parts.n > 1 ? " " : "", since_place(m, r->sight.mesh[1], r->sight.at));
-        if (r->told.when.clip) head = SAY("%s, as it stands %.2f s into %s", head, (double)r->told.when.time, r->told.when.clip);
-        if (strcmp(r->a->name, r->b->name)) head = SAY("was %s; %s", r->a->name, head);
-        stuff_doc_add(m, says, stuff_doc_text(m, head));
-        // Photographs are asked where the thing was matched with some, or one is named.
-        const char *near = how->photo || !how->look ? photos(m, root, name, how->photo, r, threads, &why) : "";
-        if (!near) { if (how->photo) return folder_fail(m, why); near = ""; }
-        size_t own = left / (things - i) + (left % (things - i) != 0);
-        if (*near && own) { stuff_doc_add(m, says, stuff_doc_text(m, near)); own--; left--; }
-        const SinceLines *all = &r->told.lines;
-        // The first of those that are left over takes the rest's place in one word.
-        for (size_t q = 0; q < all->n && own; q++, own--, left--) stuff_doc_add(m, says, stuff_doc_text(m, own == 1 && all->n - q > 1 ? SAY("%s (and %zu lesser changes)", since_line(m, &all->p[q]), all->n - q - 1) : since_line(m, &all->p[q])));
         stuff_doc_set(m, o, "change", says);
         stuff_doc_add(m, l, o);
-        if (s > 0.f && shown.n < PICTURES) PUSH(m, shown, ((SinceShown){name, r->sight}));
+        if (!r->a || !r->b) { stuff_doc_add(m, says, stuff_doc_text(m, r->a ? "gone" : "new")); continue; }
+        stuff_doc_add(m, says, stuff_doc_text(m, head_of(m, r)));
+        size_t own = SPOT(gets, i);
+        if (SPOT(near, i) && own) { stuff_doc_add(m, says, stuff_doc_text(m, SPOT(near, i))); own--; }
+        const SinceLines *all = &r->told.lines;
+        // The last there is room for says how many are left out.
+        for (size_t q = 0; q < all->n && own; q++, own--) stuff_doc_add(m, says, stuff_doc_text(m, own == 1 && all->n - q > 1 ? SAY("%s (and %zu lesser changes)", since_line(m, &all->p[q]), all->n - q - 1) : since_line(m, &all->p[q])));
+        if (r->sight.seen > 0.f && shown.n < PICTURES) PUSH(m, shown, ((SinceShown){name, r->sight}));
     }
     stuff_doc_set(m, v, "changed", l);
     if (rows.n > things) stuff_doc_set(m, v, "more", stuff_doc_whole(m, rows.n - things));
@@ -199,6 +215,7 @@ Doc *since_call(Mem *m, Star *s, const char *root, const Json *req, const SinceM
     if (strlen(rel) > 5 && !strcasecmp(rel + strlen(rel) - 5, ".gltf")) return folder_fail(m, "a .gltf lies in several files: snap a .glb, or the recipe");
     if (!with && json_u64(id, &n)) with = SAY("%llu", (unsigned long long)n);
     if (!back && json_u64(to, &n)) back = SAY("%llu", (unsigned long long)n);
+    if (json_get(req, "label")->kind != JSON_NULL && !label) label = "0";         // no text: told as below
     if (label && (!*label || strlen(label) > 60 || !strcmp(label, "last") || !strcmp(label, "before") || !strcmp(label, "HEAD") || strspn(label, "0123456789") == strlen(label))) return folder_fail(m, "label is a short name of its own: not last, before, HEAD or a number, which mean other versions");
     if (back) return back_to(m, s, root, rel, back);
     for (size_t i = 0; names->kind == JSON_LIST && i < names->n; i++) if (names->list[i].kind == JSON_TEXT) PUSH(m, how.meant, SAY("%.*s", (int)names->list[i].n, names->list[i].text));

@@ -56,12 +56,13 @@ art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao
   "faults": what art_check found, numbered and coloured where it is, the worst close up; more=["hole"]: one check's alone;
   from="front"|"below"|"3/4"|[turn, tilt]|"photo:<name>", near=[x,y,z]|"part"|a list, light="studio"|"day"|"grazing", away=metres)   any file; what is
   amiss in words too. photo="photo/1.jpg": its outline on it. art_view(recipe, asset) alone: a sheet of four; overlay="materials"|"wear"|"dirt"|"textured" there
+art_snap(path)               after an edit: what it did, part by part, before and now side by side; label= names a version, back= brings one back
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
 art_export(recipe, dir, assets?, engine="unreal"|"godot"|"web", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there; web: small
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 art_adopt(path)              a model no recipe made, mended and made an asset, and a recipe of it: art_spec("adopt")
 art_match(reference=photos, points=..)  no model yet: the photographs' cameras and places in metres from points you name: art_spec("photo")
-art_match(path, reference), art_review(path), art_brief, art_snap: is it like the picture, is it done: art_spec("review")
+art_match(path, reference), art_review(path), art_brief: is it like the picture, is it done: art_spec("review")
 
 Loop: write recipe -> art_build -> fix failures by their recipe line -> art_query for fit and contact ->
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.

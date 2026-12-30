@@ -1,7 +1,7 @@
 Judging work before it is called done. With a reference picture:
   art_brief (what it must be) -> build -> art_match (what is not like the picture) -> mend the first two or three -> art_match again
   (it says what got better or worse) -> art_review (all that a player would see wrong) -> art_brief met={..} -> art_export.
-Without one: art_brief, build, art_review. After any later edit: art_snap says what else moved.
+Without one: art_brief, build, art_review. After each edit: art_snap says what it did and what else moved.
 
 art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     PNG, JPEG or WebP
   Cuts the thing out, finds each picture's own camera (direction, distance, lens) and keeps it by the photo's name, so the next match stands
@@ -43,8 +43,11 @@ art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behin
   met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
   drop={"gold trim": "the owner wants plain cloth"}    stays listed. art_brief(path): how it stands.
   art_export writes nothing while the brief is unmet, as with a failing check; accept=[{"check": "brief", "of": "SK_X", "why": ..}] is said in your report.
-art_snap(path, meant=["SM_Door"])     keeps what the recipe makes and says what changed since the last time; not_meant marks what you
-  did not name. against="HEAD" | a label | an id; keep=false only looks. art_diff(a="art/x.star", b="HEAD" | "snap") is the look alone.
+art_snap(path)     after each round: what your change did since the last art_snap (or the build before), ten lines at most, by part, the largest first:
+  "handle: 118 to 131 mm high", "Oak: darker, #a87c4e to #5a3b24", "gone: ..", "clip Walk: hand_l up to 54 mm elsewhere, at 0.55 s", "photo side: nearer; ..". LOOK
+  at the picture: before and now by one camera, close up where most changed. meant=["SM_Door"]: what else moved is not_meant.
+  Every version that was built is kept (the last 12, and all with a name): label="good" names this one, against="good" | "before" | 3 | "HEAD" | "other.glb"
+  looks from there, back="good" writes it back. keep=false only looks. For a .glb of your own too.
 Measuring parts and bodies, art_query(path, q); parts by name (as added), material, "line 12", or "body":
   {"parts": "SK_X"}   name, material, triangles, size, place of each       {"sizes": "SK_X"}   landmarks, limbs, girths, heads tall; "round": "neck_01:.3" points of a line on its skin there, for solid.tube
   {"fit": ["plate_l", "body"]}   min, median, max mm between them, the share sunk in, where     (clip, time: in that pose)

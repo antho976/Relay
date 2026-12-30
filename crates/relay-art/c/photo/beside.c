@@ -45,7 +45,7 @@ bool photo_beside(Mem *m, const char *root, const char *name, const char *only, 
             ok = a && photo_by_clay(a, (double)((float)plate.w * plate.by), (double)((float)plate.h * plate.by), NULL, &c);
             if (ok) { s->eye = c.eye; s->name = match_stem(m, s->path); } else no = "no camera of it is kept: art_match(path, reference) finds one";
         }
-        if (!ok) { if (only) *why = ask_say(m, "%s: %s", s->path, no ? no : "it cannot be read"); mem_close(&own); if (only) return false; continue; }
+        if (!ok) { if (only) *why = no && !strncmp(no, s->path, strlen(s->path)) ? ask_say(m, "%s", no) : ask_say(m, "%s: %s", s->path, no ? no : "it cannot be read"); mem_close(&own); if (only) return false; continue; }
         // One box for both, that holds them and the subject.
         size_t c[4];
         subject_bounds(&cut, c);

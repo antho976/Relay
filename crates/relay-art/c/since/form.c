@@ -64,6 +64,13 @@ SinceParts since_parts(Mem *m, const BodyOf *b, unsigned threads) {
     return o;
 }
 static float longest(const Box3 *b) { return mostf(mostf(b->hi.c[0] - b->lo.c[0], b->hi.c[1] - b->lo.c[1]), b->hi.c[2] - b->lo.c[2]); }
+/// Whether two names are of one word, but for the side and the number: `leg_r#2`, `leg`.
+static bool akin(const char *a, const char *b) {
+    size_t n[2];
+    const char *const of[2] = {a, b};
+    for (int k = 0; k < 2; k++) { n[k] = strcspn(of[k], "#"); if (n[k] > 2 && of[k][n[k] - 2] == '_' && (of[k][n[k] - 1] == 'l' || of[k][n[k] - 1] == 'r')) n[k] -= 2; }
+    return n[0] == n[1] && !memcmp(a, b, n[0]);
+}
 /// Names count parts (`leg#2`), and one more before them moves the numbers: so first those that are alike in form, whatever they are called.
 SincePairs since_paired(Mem *m, const SinceParts *a, const SinceParts *b) {
     SincePairs o = {0};
@@ -84,7 +91,7 @@ SincePairs since_paired(Mem *m, const SinceParts *a, const SinceParts *b) {
             had.p[k] = 1;
         }
     }
-    // What is left has another name and another form: the same if it is about where the other was, about as large and of the same stuff.
+    // What is left has another name and another form: the same if it is about where the other was and about as large, sooner of the same stuff or made by the same word.
     for (size_t i = 0; i < a->n; i++) {
         const SincePart *p = &a->p[i];
         float best = 0.35f;
@@ -92,8 +99,8 @@ SincePairs since_paired(Mem *m, const SinceParts *a, const SinceParts *b) {
         if (to.p[i] != UINT32_MAX) continue;
         for (size_t k = 0; k < b->n; k++) {
             const SincePart *q = &b->p[k];
-            if (had.p[k] || strcmp(p->is->mat, q->is->mat)) continue;
-            const float size = mostf(mostf(longest(&p->box), longest(&q->box)), 1e-6f), by = (len(sub(p->mid, q->mid)) + len(sub(sub(p->box.hi, p->box.lo), sub(q->box.hi, q->box.lo)))) / size;
+            if (had.p[k]) continue;
+            const float size = mostf(mostf(longest(&p->box), longest(&q->box)), 1e-6f), by = (len(sub(p->mid, q->mid)) + len(sub(sub(p->box.hi, p->box.lo), sub(q->box.hi, q->box.lo)))) / size + (strcmp(p->is->mat, q->is->mat) ? 0.12f : 0.f) + (akin(p->is->name, q->is->name) ? 0.f : 0.08f);
             if (by < best) { best = by; at = k; }
         }
         if (at < b->n) { to.p[i] = (uint32_t)at; had.p[at] = 1; }
