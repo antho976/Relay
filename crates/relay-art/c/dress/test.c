@@ -496,28 +496,6 @@ static bool changed(Mem *m, Going *g, size_t i, const char **what) {
     }
     return true;
 }
-/// A shirt that ends at the hips, as a thigh comes up to the ribs: nothing of it turns its wrong side out.
-static void over_hips(Mem *m, const Figure *f, unsigned threads) {
-    DressSewn s = round_sheet(m, 1.25f, 0.45f, 0.17f, 0.f, 48, 22);
-    const Mesh sheet = mesh_of_tris(m, s.at, s.tris);
-    const DressHangs w = dress_weights(m, &sheet, &s, f, f, false, threads);
-    const Hangs on = dress_hangs(m, &w.sheet);
-    const Poses high = rig_high_poses(m, f);
-    if (!high.n) { bad("a person who lifts no leg"); return; }
-    size_t out = 0;
-    for (size_t k = 0; k < high.n; k++) {
-        Xfs by;
-        rig_moves(m, f, AT(high, k), &by);
-        for (size_t t = 0; t < s.tris.n; t++) {
-            V3 is[3], as[3];
-            const Xf first = rig_blend(by, &AT(on, AT(s.tris, t).v[0]));
-            for (int c = 0; c < 3; c++) { const uint32_t v = AT(s.tris, t).v[c]; const Xf own = rig_blend(by, &AT(on, v)); is[c] = xf_point(&own, AT(s.at, v)); as[c] = xf_point(&first, AT(s.at, v)); }
-            out += dot(unit(cross(sub(is[1], is[0]), sub(is[2], is[0]))), unit(cross(sub(as[1], as[0]), sub(as[2], as[0])))) < -0.25f;
-        }
-    }
-    printf("%zu of %zu faces turned over\n", out, s.tris.n * high.n);
-    if (out) bad("a shirt that turns inside out over the hip");
-}
 static void hoarded(Mem *m, const Figure *f, const DressSewn *skirt, unsigned threads) {
     const Mesh sheet = mesh_of_tris(m, skirt->at, skirt->tris);
     const DressHangs w = dress_weights(m, &sheet, skirt, f, f, true, threads);
@@ -634,7 +612,6 @@ int main(int n, char **a) {
         swaying(m, f, &skirt, (RSwing){1., 0}, 8, 0.35f, threads, false);
         mended(m, f);
         if (threads == 1) hoard_alone(m);
-        over_hips(m, f, threads);
         hoarded(m, f, &skirt, threads);
         Figure g = *f;
         g.joints = SAME_OF(m, f->joints);

@@ -139,8 +139,6 @@ static void ask(uint32_t *s, bool bad, unsigned threads) {
     for (size_t i = 0; i < rp.n; i++) for (size_t k = 0; k < rp.p[i].skin.n; k++) place3(rp.p[i].skin.p[k].at);
     Poses bends = rig_poses(&m, &f, true);
     for (size_t i = 0; i < bends.n; i++) pose(bends.p[i]);
-    bends = rig_high_poses(&m, &f);
-    for (size_t i = 0; i < bends.n; i++) pose(bends.p[i]);
     Mesh w = mesh_copy(&m, &f.mesh);
     rig_seen(&m, &f, &w, threads);
     rig_close(&m, &f, &w, NULL);

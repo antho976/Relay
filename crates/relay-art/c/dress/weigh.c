@@ -12,7 +12,7 @@ static const float HOLE[3] = {0.12f, 0.05f, 0.13f};
 // So far from its armhole a sleeve has nothing of the side in it, nor the side of the sleeve; so far down its own leg the cloth at a fork goes by the other too.
 #define APART 0.14f
 #define FORK 0.26f
-#define SNUG 0.12f                                           // the same of a suit in one piece, drawn tight on both legs
+#define SNUG 0.09f                                           // the same of cloth drawn tight on both legs
 enum { TURNS = 16, POSES = 256 };                            // how often at most a garment's weights are tried in the poses a body takes; and room for those
 #define TORN 0.015f                                          // a thread drawn out by more than this in a pose, metres on a grown body, is a tear
 #define THREAD 0.014f                                        // how long a thread is, metres on a grown body, that all of these numbers of turns and rings go by
@@ -213,7 +213,7 @@ static Ats cuffed(Mem *m, Words names) {
 static SharesList at_fork(Mem *m, const DressSewn *sewn, const Figure *f, Words names, const IdsList *near, SharesList own, Ids rim, Floats *forked, unsigned threads) {
     size_t n = sewn->at.n;
     V3s pts = sewn->at;
-    float reach = (sewn->close && sewn->legs ? SNUG : FORK) * dress_size(m, f);
+    float reach = (sewn->close ? SNUG : FORK) * dress_size(m, f);
     Pose hips = rig_stands(m, f);
     // The inside of a wide leg may lie nearer the other: it goes with its own all the same.
     Mirrors mirror = {0};
@@ -483,72 +483,6 @@ static void better_some(void *of, size_t from, size_t to) {
 }
 /// The weights changed until the garment stays outside of what is under it, tried in the poses a body takes: where it went inside it is
 /// given shares of the bones that take it out again.
-typedef struct { uint32_t a, b; } Hinge;                         // two faces on one thread
-LIST(Hinge, Hinges);
-static V3 tri_way(V3 a, V3 b, V3 c) { return cross(sub(b, a), sub(c, a)); }
-/// The points of what turns its wrong side out in one of these poses, or is shut on itself like a book, that lay open at rest: false if none does.
-static bool turned_out(Mem *m, const DressSewn *sewn, const SharesList *w, Trieds poses, const Hinges *hinges, unsigned threads, Flags *bad) {
-    Trying t = {.sewn = sewn, .w = w, .poses = poses};
-    bool any = false;
-    V3s way = {0};
-    SIZED(m, t.at, sewn->at.n);
-    SIZED(m, way, sewn->tris.n);
-    for (t.pose = 0; t.pose < poses.n; t.pose++) {
-        const Xfs by = AT(poses, t.pose).by;
-        share(t.at.n, 256, threads, place_some, &t);
-        for (size_t f = 0; f < way.n; f++) {
-            const Tri q = AT(sewn->tris, f);
-            way.p[f] = unit(tri_way(AT(t.at, q.v[0]), AT(t.at, q.v[1]), AT(t.at, q.v[2])));
-            // Where it would look if it went whole with its first corner.
-            const Shares *s = &AT(*w, q.v[0]);
-            const V3 as = unit(tri_way(placed(by, s, AT(sewn->at, q.v[0])), placed(by, s, AT(sewn->at, q.v[1])), placed(by, s, AT(sewn->at, q.v[2]))));
-            if (dot(way.p[f], as) < -0.2f) { for (int k = 0; k < 3; k++) AT(*bad, q.v[k]) = 1; any = true; }
-        }
-        for (size_t i = 0; i < hinges->n; i++) {
-            const Hinge h = hinges->p[i];
-            if (dot(AT(way, h.a), AT(way, h.b)) > -0.6f) continue;
-            for (int k = 0; k < 3; k++) { AT(*bad, AT(sewn->tris, h.a).v[k]) = 1; AT(*bad, AT(sewn->tris, h.b).v[k]) = 1; }
-            any = true;
-        }
-    }
-    return any;
-}
-/// Over a hip the front of a shirt goes with the belly above and the thigh below, and as the thigh comes up the two shut on it. What does so is
-/// evened out, no farther round than it takes, and lies there in a bow.
-static SharesList bowed(Mem *m, const DressSewn *sewn, SharesList w, const Figure *f, Trieds poses, const IdsList *near, float fine2, unsigned threads) {
-    const Poses high = rig_high_poses(m, f);
-    if (!high.n) return w;
-    // In all of them: what is good for a kick alone lay in a fold across the hem in a stride.
-    poses = COPY_OF(m, poses);
-    for (size_t k = 0; k < high.n; k++) { Tried p = {0}; rig_moves(m, f, AT(high, k), &p.by); PUSH(m, poses, p); }
-    const size_t n = sewn->at.n;
-    Hinges hinges = {0};
-    const SideList e = cloth_sides_of(m, sewn->tris);
-    V3s flat = {0};
-    for (size_t f_ = 0; f_ < sewn->tris.n; f_++) { const Tri q = AT(sewn->tris, f_); PUSH(m, flat, unit(tri_way(AT(sewn->at, q.v[0]), AT(sewn->at, q.v[1]), AT(sewn->at, q.v[2])))); }
-    for (size_t i = 0; i < e.ends.n; i++) {
-        if (AT(e.from, i + 1) - AT(e.from, i) != 2) continue;
-        const Hinge h = {AT(e.faces, AT(e.from, i)), AT(e.faces, AT(e.from, i) + 1)};
-        if (dot(AT(flat, h.a), AT(flat, h.b)) > 0.2f) PUSH(m, hinges, h);
-    }
-    Flags warm = {0}, bad = {0}, next = {0};
-    Floats keep = {0};
-    ZEROES(m, warm, n);
-    SIZED(m, bad, n);
-    SIZED(m, next, n);
-    SIZED(m, keep, n);
-    for (int turn = 0; turn < 24; turn++) {
-        FILL(bad, 0);
-        if (!turned_out(m, sewn, &w, poses, &hinges, threads, &bad)) break;
-        for (int k = 0; k < 2 + turn / 3; k++) {
-            for (size_t v = 0; v < n; v++) { bool h = bad.p[v]; for (size_t i = 0; i < near->p[v].n && !h; i++) h = AT(bad, near->p[v].p[i]); next.p[v] = h; }
-            const Flags x = bad; bad = next; next = x;
-        }
-        for (size_t v = 0; v < n; v++) { warm.p[v] |= bad.p[v]; keep.p[v] = warm.p[v] ? 0.03f / fine2 : 1e4f; }
-        w = dress_held(m, near, w, keep, 8, threads);
-    }
-    return w;
-}
 static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figure *under, const Figure *f, bool quick, unsigned threads) {
     size_t n = sewn->at.n;
     Tris body = dress_seen(m, under, threads), arms = {0};
@@ -673,7 +607,7 @@ static SharesList tried(Mem *m, const DressSewn *sewn, SharesList w, const Figur
         for (size_t v = 0; v < n; v++) { warm.p[v] |= torn.p[v]; keep.p[v] = warm.p[v] ? 0.1f / fine2 : 1e4f; }
         w = dress_held(m, &near, w, keep, 4, threads);
     }
-    return bowed(m, sewn, w, f, t.poses, &near, fine2, threads);
+    return w;
 }
 
 /// The sheet with its folds drawn smooth: what is bunched up goes along with the cloth it stands on, or the two sides of a fold, which lie on each

@@ -93,16 +93,3 @@ Poses rig_poses(Mem *m, const Figure *f, bool feet) {
     back(&r, v3(1.f, 0.f, 0.f), 40.f); arm(&r, 0, down, 10.f); arm(&r, 1, down, 10.f); made(&r);
     return r.out;
 }
-
-/// A kick to the chest with either leg, drawn in and out, and a deep crouch: a thigh goes up to the ribs there. None if it is no person.
-Poses rig_high_poses(Mem *m, const Figure *f) {
-    static const char *const names[2][2] = {{"thigh_l", "calf_l"}, {"thigh_r", "calf_r"}};
-    Ranging r = {.m = m, .f = f, .names = moved_plains(m, f), .rest = rig_stands(m, f)};
-    for (int s = 0; s < 2; s++) for (int k = 0; k < 2; k++) if ((r.leg[s][k] = moved_find(r.names, names[s][k])) == NO_BONE) return r.out;
-    for (int i = 0; i < 2; i++) {
-        back(&r, v3(1.f, 0.f, 0.f), -15.f); leg(&r, i, 100.f, 4.f, 110.f); made(&r);
-        back(&r, v3(1.f, 0.f, 0.f), -15.f); leg(&r, i, 118.f, 0.f, 10.f); made(&r);
-    }
-    back(&r, v3(1.f, 0.f, 0.f), 20.f); leg(&r, 0, 115.f, 10.f, 125.f); leg(&r, 1, 115.f, 10.f, 125.f); made(&r);
-    return r.out;
-}
