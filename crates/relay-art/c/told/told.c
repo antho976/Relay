@@ -24,6 +24,9 @@ static const char generators_[] = {
 static const char sculpt_[] = {
 #embed "sculpt.txt"
 };
+static const char brushes_[] = {
+#embed "brushes.txt"
+};
 static const char clay_[] = {
 #embed "clay.txt"
 };
@@ -197,7 +200,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"solids", {solids_, sizeof solids_}}, {"solid", {solids_, sizeof solids_}},
     {"modelling", {modelling_, sizeof modelling_}}, {"modeling", {modelling_, sizeof modelling_}}, {"model", {modelling_, sizeof modelling_}},
     {"generators", {generators_, sizeof generators_}}, {"generator", {generators_, sizeof generators_}}, {"world", {generators_, sizeof generators_}},
-    {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}},
+    {"sculpt", {sculpt_, sizeof sculpt_}}, {"sculpting", {sculpt_, sizeof sculpt_}}, {"brushes", {brushes_, sizeof brushes_}}, {"brush", {brushes_, sizeof brushes_}}, {"carving", {brushes_, sizeof brushes_}},
     {"photo", {photo_, sizeof photo_}}, {"photos", {photo_, sizeof photo_}}, {"photograph", {photo_, sizeof photo_}}, {"photographs", {photo_, sizeof photo_}},
     {"clay", {clay_, sizeof clay_}}, {"statue", {clay_, sizeof clay_}}, {"carving", {clay_, sizeof clay_}},
     {"forms", {forms_, sizeof forms_}}, {"form", {forms_, sizeof forms_}}, {"anatomy", {forms_, sizeof forms_}}, {"animals", {forms_, sizeof forms_}}, {"animal", {forms_, sizeof forms_}}, {"skull", {forms_, sizeof forms_}},
