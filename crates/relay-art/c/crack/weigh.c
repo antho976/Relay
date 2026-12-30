@@ -23,7 +23,7 @@ static inline void carried(const Spring *s, const Six *a, const Six *b, double f
     for (int k = 0; k < 3; k++) { f[k] = s->t[k] * (b->x[k] + v[k] - a->x[k] - u[k]); m[k] = s->r[k] * (b->x[3 + k] - a->x[3 + k]); }
 }
 static void pulled(const Scale_ *w, const Sixes *x, Sixes *out) {
-    memset(out->p, 0, out->n * sizeof *out->p);
+    if (out->n) memset(out->p, 0, out->n * sizeof *out->p);
     for (size_t i = 0; i < w->all.n; i++) {
         const Spring *s = &w->all.p[i]; double f[3], m[3], u[3], v[3];
         if (s->is == OPEN) continue;
@@ -41,7 +41,7 @@ static void stiffness(Spring *s) {
 }
 /// The own stiffness of each block, turned round: what the search goes by.
 static void insides(Scale_ *w) {
-    memset(w->inv.p, 0, w->inv.n * sizeof *w->inv.p);
+    if (w->inv.n) memset(w->inv.p, 0, w->inv.n * sizeof *w->inv.p);
     for (size_t i = 0; i < w->all.n; i++) {
         const Spring *s = &w->all.p[i];
         if (s->is == OPEN) continue;
@@ -123,7 +123,7 @@ static void between(Scale_ *w) {
 /// What moving whole patches does about it, added to z.
 static void moved(Scale_ *w, const Sixes *r, Sixes *z) {
     Coarse *c = &w->c; double *y = c->y.p; const size_t band = c->band; double u[3];
-    memset(y, 0, c->n * sizeof *y);
+    if (c->n) memset(y, 0, c->n * sizeof *y);
     for (size_t i = 0; i < r->n; i++) { const double *x = r->p[i].x; double *o = y + (size_t)c->patch.p[i] * 6; crossed(c->arm.p[i].c, x, u); for (int k = 0; k < 3; k++) { o[k] += x[k]; o[3 + k] += x[3 + k] + u[k]; } }
     for (size_t i = 0; i < c->n; i++) { const size_t many = least_u(i, band - 1); const double *a = c->low.p + i * band + band - 1 - many, *b = y + i - many; double x = y[i]; for (size_t k = 0; k < many; k++) x -= a[k] * b[k]; y[i] = x * a[many]; }
     for (size_t i = c->n; i-- > 0;) { const size_t many = least_u(i, band - 1); const double *a = c->low.p + i * band + band - 1 - many; double *b = y + i - many; const double x = y[i] * a[many]; y[i] = x; for (size_t k = 0; k < many; k++) b[k] -= a[k] * x; }
