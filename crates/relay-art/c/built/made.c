@@ -62,7 +62,7 @@ static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, 
     to->mats = words_kept(c->m, &mats);
     for (size_t i = 0; i < collision->n; i++) { Mesh one = mesh_copy(c->m, &collision->p[i]); PUSH(c->m, to->collision, one); }
     if (f->note) PUSH(c->m, to->notes, word(c->m, f->note));
-    if (maps) { to->painted = true; to->maps = *maps; }
+    if (maps && whole_one) { to->painted = true; to->maps = *maps; }
     to->glb = b;
     if (whole_one) return b;
     pthread_mutex_lock(&c->lock);

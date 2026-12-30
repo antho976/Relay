@@ -25,6 +25,6 @@ solid.file("art/in/rock.glb", only="Stone")  a .glb, .gltf, .fbx, .obj (y up), .
 a.done(lods="auto")  sparser versions, or lods=[.5, .2]   full=True: every triangle stays, nothing thinned
 a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit, 3 times as long in x; at=(x, y, z) where it was hit: small there, long away from it
   of="glass" (a flat pane: rays and rings from at) | "wood" (along: its grain) | "stone" | "brick" | "plaster" (flakes; the wall is piece 0) | "sheet" (torn, bent): broken as that is;
-  size: how high a course of bricks, how thick the plaster. Broken faces have mat and lie on its picture in metres. Each piece is SM_X_S00, _S01 ..: view, put() and physics take it by name
+  size: how high a course of bricks, how thick the plaster. Broken faces: tex.cover("Fracture", ..) paints them. Each piece is SM_X_S00, _S01 ..: view, put() and physics take it by name
 a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")  plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
 a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)  something wet let go on what the asset has so far; long, pool: times the usual

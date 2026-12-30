@@ -2,6 +2,7 @@
 // breaks: stone rough and in lumps, wood across its grain in splinters or along it, bricks along their joints, sheet in a jagged line, glass smooth. A flat pane
 // goes in rays and rings about where it was hit, and plaster comes off what it is on. What a face cuts off on one side it leaves on the other, so all of it fits.
 #include "crack/in.h"
+#include "solid/in.h"
 
 typedef struct { Body b; uint32_t part; D3 grain; } Bulk;        // `grain`: of wood, each board has its own
 LIST(Bulk, Bulks);
@@ -466,6 +467,7 @@ static void made_some(void *of, size_t from, size_t to) {
         for (size_t k = 0; k < b->of.n; k++) {
             Mesh m;
             if (shop_mesh(w->shop, &own, b->of.p[k].b, &m)) continue;
+            solid_unslivered(&own, &m, 1);
             if (w->how->of == CRACK_SHEET && w->bits.n > 1) bent_piece(&m, stirred(w->how->seed * 977 + i));
             solid_piece_said(&own, &m, w->said.p[b->of.p[k].part].part, w->said.p[b->of.p[k].part].rand, w->slot);
             if (w->how->of == CRACK_WOOD) { const Ids *mat = u32s(&m, "mat"); if (mat) grained_uv(w->slot, b->of.p[k].grain, &m, *mat); }

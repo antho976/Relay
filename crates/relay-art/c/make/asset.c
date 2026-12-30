@@ -445,7 +445,7 @@ static Why looked_far(const Making *w, Mem *m, const MakeLooked *l, const Finish
 }
 
 // ---- broken
-typedef struct { const Making *w; Mem *m; const Meshes *pieces; const V3s *middles; const Words *mats; Done done; bool painted; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
+typedef struct { const Making *w; Mem *m; const Meshes *pieces; const V3s *middles; const Words *mats; Done done; bool painted; const Maps *maps; const RStuffs *worn; MakeFile *out; Faults *wrong; } Pieces;
 /// Whether the one hull round it is solid where it is open and as large as a body: what an export refuses (check/check.c, "collision").
 static bool filled(const Finished *f, unsigned threads) {
     if (f->collision.n != 1) return false;
@@ -466,7 +466,7 @@ static void piece_some(void *of, size_t from, size_t to) {
         if (p->w->built) { AT(p->w->built->pieces, i) = (MakePiece){f.mesh, *p->mats, AT(*p->middles, i)}; continue; }
         Why why = NULL;
         p->out[i] = (MakeFile){make_say(p->m, "%s.glb", name), {0}};
-        p->out[i].b = make_glb(p->m, name, &f.mesh, *p->mats, &f.collision, NULL, p->worn, NULL, &why);
+        p->out[i].b = make_glb(p->m, name, &f.mesh, *p->mats, &f.collision, p->maps, p->worn, NULL, &why);
         AT(*p->wrong, i) = (Fault){why, p->w->a->span};
     }
 }
@@ -496,7 +496,7 @@ static const Mesh *shut(Mem *m, const Mesh *part, unsigned threads) {
     }
     return NEW(m, Mesh, out);
 }
-static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish *done, const Finished *f, const Words *finished, bool painted, const RStuffs *worn, MakeFiles *out) {
+static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish *done, const Finished *f, const Words *finished, bool painted, const Maps *maps, const RStuffs *worn, MakeFiles *out) {
     const RShatter *s = done->shatter;
     MeshRefs parts = {0};
     Words mats = words(w->m, painted ? finished : &w->mats);
@@ -531,7 +531,8 @@ static Why shattered(const Making *w, Mem *m, const MeshRefs *was, const Finish 
     d.collide = COLLIDE_HULL;
     if (w->a->look && (recipe_is(w->a->look->kind, "lowpoly") || recipe_is(w->a->look->kind, "voxel") || recipe_is(w->a->look->kind, "paper"))) d.sharp = 1.;
     if (w->built) SIZED(w->m, w->built->pieces, pieces.n);
-    Pieces job = {w, m, &pieces, &middles, &mats, d, painted, worn, all.p, &wrong};
+    // Pictures that go in the asset's file are nowhere else, so its pieces have them within too.
+    Pieces job = {w, m, &pieces, &middles, &mats, d, painted, painted && maps->out == OUT_GLB ? maps : NULL, worn, all.p, &wrong};
     share(pieces.n, 1, w->threads, piece_some, &job);
     if (first(&wrong)) return first(&wrong)->why;
     for (size_t i = 0; i < all.n && !w->built; i++) PUSH(m, *out, all.p[i]);
@@ -745,14 +746,14 @@ static Fault made_of(const Making *w, Mem *m, MakeFiles *out) {
     if (w->built) {
         *w->built = (MakeBuilt){.mesh = f.mesh, .mats = mats, .painted = painted, .maps = maps, .worn = worn};
         if (a->look) f.mesh = look.bare;
-        if (done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, painted, &worn, out);
+        if (done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, painted, &maps, &worn, out);
         return (Fault){why, a->span};
     }
     Bytes b = make_glb(m, w->name, &f.mesh, mats, &f.collision, painted ? &maps : NULL, &worn, &a->sockets, &why);
     if (!why) { file(m, out, make_say(m, "%s.glb", w->name), b); why = a->look ? looked_far(w, m, &look, &done, out) : lods(w, m, &parts, &done, &f, &mats, painted, &worn, out); }
     if (!why && painted) why = pictures(w, m, &maps, out);
     if (a->look) f.mesh = look.bare;
-    if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, painted, &worn, out);
+    if (!why && done.shatter) why = shattered(w, m, &parts, &done, &f, &mats, painted, &maps, &worn, out);
     return (Fault){why, a->span};
 }
 static Fault made(const Making *w, Mem *m, MakeFiles *out) {
