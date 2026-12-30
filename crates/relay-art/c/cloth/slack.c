@@ -73,10 +73,11 @@ double cloth_slack_side(const ClothSlack *s, D3 a, D3 b, bool arm) {
             way[3] = slant(axis, ring, 24. * lean_of(&p, 0.10, own + 4)); much[3] = 0.05 * bump(t, 0.90, 0.10) * more_of(&p, 0.10, own + 5);
             way[4] = slant(axis, ring, -55. * mirror); much[4] = 0.10 * bump(t, 0.28, 0.16) * more_of(&p, 0.10, own + 6);
         } else {
+            // Few and long, with quiet cloth between shoulder, elbow and wrist: spare everywhere, leaning otherwise every hand's width, lay in worms.
             way[0] = axis; much[0] = 0.03;
-            way[1] = slant(axis, ring, 40. * mirror); much[1] = 0.20 * bump(t, 0.2, 0.15) * more_of(&p, 0.10, own + 1);
-            way[2] = slant(axis, ring, 40. * lean_of(&p, 0.08, own + 2)); much[2] = 0.20 * bump(t, knee, 0.10) * more_of(&p, 0.10, own + 3);
-            way[3] = slant(axis, ring, 24. * lean_of(&p, 0.09, own + 4)); much[3] = 0.17 * bump(t, 0.95, 0.12) * more_of(&p, 0.10, own + 5);
+            way[1] = slant(axis, ring, 40. * mirror); much[1] = 0.15 * bump(t, 0.16, 0.12) * more_of(&p, 0.14, own + 1);
+            way[2] = slant(axis, ring, 40. * lean_of(&p, 0.20, own + 2)); much[2] = 0.15 * bump(t, knee, 0.09) * more_of(&p, 0.14, own + 3);
+            way[3] = slant(axis, ring, 24. * lean_of(&p, 0.20, own + 4)); much[3] = 0.14 * bump(t, 0.96, 0.10) * more_of(&p, 0.14, own + 5);
             way[4] = ring; much[4] = 0.02;
         }
         // A leg stands in heavier stuff than an arm hangs in, and shows less of what is to spare.
