@@ -1,0 +1,231 @@
+// A maker's own look at a file, by itself, for the tools that find memory errors and threads that clash (check.sh).
+//   test asks          each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
+//   test wrong         each thing that cannot: what is said, and that the right way to ask is in it
+//   test photo         a photograph's camera is found again from places on it, by metres and by clicks
+//   test greys         a grey ball in each light comes out as onlook_greys says
+//   test race          two looks at once at one kept heap of models
+// run: asks
+// run: wrong
+// run: photo
+// run: greys
+// threads: race
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include "onlook/in.h"
+#include "view/folder.h"
+
+#define FAIL(...) do { printf(__VA_ARGS__); printf("\n"); fflush(stdout); exit(1); } while (0)
+static char top[40];
+static void words(Mem *m, Bytes *b, const char *t) { bytes_put(m, b, (const uint8_t *)t, strlen(t)); }
+/// Balls of a base colour each, .2 m wide and .25 m apart along x, one node each: "b0", "b1", ..
+static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, float wide_) {
+    enum { UP = 24, ROUND = 48 };
+    Bytes bin = {0}, js = {0}, out = {0};
+    Floats at = {0};
+    Ids is = {0};
+    const char *why;
+    for (int i = 0; i <= UP; i++) for (int j = 0; j <= ROUND; j++) {
+        const float a = 3.14159265f * (float)i / (float)UP, b = 6.2831853f * (float)j / (float)ROUND;
+        PUSH(m, at, sinf(a) * cosf(b)); PUSH(m, at, cosf(a)); PUSH(m, at, sinf(a) * sinf(b));
+    }
+    for (uint32_t i = 0; i < UP; i++) for (uint32_t j = 0; j < ROUND; j++) {
+        const uint32_t a = i * (ROUND + 1) + j, b = a + ROUND + 1, q[6] = {a, a + 1, b, a + 1, b + 1, b};
+        for (int k = 0; k < 6; k++) PUSH(m, is, q[k]);
+    }
+    const size_t points = at.n / 3, each = at.n * 4;
+    for (size_t i = 0; i < at.n; i++) { const float x = at.p[i] * wide_ / 2.f; bytes_put(m, &bin, (const uint8_t *)&x, 4); }
+    bytes_put(m, &bin, (const uint8_t *)at.p, each);
+    bytes_put(m, &bin, (const uint8_t *)is.p, is.n * 4);
+    words(m, &js, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[");
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s%zu", i ? "," : "", i));
+    words(m, &js, "]}],\"nodes\":[");
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"b%zu\",\"mesh\":%zu,\"translation\":[%g,0.1,0]}", i ? "," : "", i, i, (double)i * .25));
+    words(m, &js, "],\"meshes\":[");
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"indices\":2,\"material\":%zu}]}", i ? "," : "", i));
+    words(m, &js, "],\"materials\":[");
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"M%zu\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%g,%g,%g,1],\"metallicFactor\":0,\"roughnessFactor\":1}}", i ? "," : "", i, (double)color[i][0], (double)color[i][1], (double)color[i][2]));
+    words(m, &js, ask_say(m, "],\"buffers\":[{\"byteLength\":%zu}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu},{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}],", bin.n, each, each, each, each * 2, is.n * 4));
+    words(m, &js, ask_say(m, "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\",\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]},{\"bufferView\":1,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\"},{\"bufferView\":2,\"componentType\":5125,\"count\":%zu,\"type\":\"SCALAR\"}]}",
+        points, (double)-wide_ / 2., (double)-wide_ / 2., (double)-wide_ / 2., (double)wide_ / 2., (double)wide_ / 2., (double)wide_ / 2., points, is.n));
+    while (js.n % 4) words(m, &js, " ");
+    const uint32_t head[5] = {0x46546C67u, 2, (uint32_t)(28 + js.n + bin.n), (uint32_t)js.n, 0x4E4F534Au}, next[2] = {(uint32_t)bin.n, 0x004E4942u};
+    bytes_put(m, &out, (const uint8_t *)head, sizeof head);
+    bytes_put(m, &out, js.p, js.n);
+    bytes_put(m, &out, (const uint8_t *)next, sizeof next);
+    bytes_put(m, &out, bin.p, bin.n);
+    if (!folder_write(m, top, rel, out.p, out.n, &why)) FAIL("%s", why);
+}
+static const float GREY[3] = {.2158605f, .2158605f, .2158605f}, THREE[3][3] = {{.2158605f, .2158605f, .2158605f}, {.6f, .05f, .05f}, {.05f, .1f, .6f}};
+static const char *asked(Mem *m, OnlookKept *k, const char *t, unsigned threads) {
+    Json j;
+    JsonWrong w;
+    if (!json_read(m, t, strlen(t), &j, &w)) FAIL("the test's own question: %s", t);
+    JsonOut o = json_out(m, false);
+    stuff_doc_put(&o, onlook_call(m, k, &(OnlookWith){.root = top, .threads = threads}, &j));
+    PUSH(m, o.to, 0);
+    return (const char *)o.to.p;
+}
+static void has(const char *said, const char *is, const char *of) { if (!strstr(said, is)) FAIL("%s\n  says: %s\n  and not: %s", of, said, is); }
+static void hasnt(const char *said, const char *is, const char *of) { if (strstr(said, is)) FAIL("%s\n  says: %s", of, said); }
+static void begin(void) { snprintf(top, sizeof top, "/tmp/relay-onlook-XXXXXX"); if (!mkdtemp(top)) FAIL("no folder to be had"); }
+static void end(void) { char t[80]; snprintf(t, sizeof t, "rm -r %s", top); if (system(t)) FAIL("the folder stays"); }
+
+static int asks(void) {
+    Mem m;
+    begin();
+    mem_open(&m);
+    OnlookKept *k = onlook_kept(&m);
+    balls(&m, "a.glb", THREE, 3, .2f);
+#define ASK(t) asked(&m, k, t, 2)
+    const char *q = ASK("{\"path\":\"a.glb\",\"stages\":true}");
+    has(q, "\"path\":", "a first look"); has(q, "\"pictures\"", "a first look reads"); has(q, "neutral light", "it is lit"); hasnt(q, "wrong", "nothing is wrong with balls");
+    q = ASK("{\"path\":\"a.glb\",\"show\":\"clay\",\"stages\":true}");
+    hasnt(q, "\"pictures\"", "again, and it is not read"); hasnt(q, "\"lit\"", "clay is not lit");
+    // By name, by place, by a pixel of the last sheet: the front of the middle ball.
+    q = ASK("{\"path\":\"a.glb\",\"from\":\"front\",\"show\":\"color\"}");
+    has(q, "path", "from the front");
+    q = ASK("{\"path\":\"a.glb\",\"near\":[350,115],\"show\":\"color\"}");
+    has(q, "b1 [", "a click in the middle is on the middle ball");
+    q = ASK("{\"path\":\"a.glb\",\"near\":[\"b2\",\"M0\",[0.25,0.1,0.1,0.05]],\"show\":[\"clay\",\"color\"]}");
+    has(q, "b2 [", "by a node's name"); has(q, "M0 [", "or its stuff's"); has(q, "0.05 m wide", "or a place, so wide");
+    for (int i = 0; i < 2; i++) has(ASK(i ? "{\"path\":\"a.glb\",\"near\":\"b2\",\"show\":\"normals,texels\"}" : "{\"path\":\"a.glb\",\"near\":[0,0.1,0.1,20,5,0.1],\"show\":\"color\"}"), "\"path\":", "with angles, and two words");
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"before\":true}"), "there is none yet", "one version");
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.7,0.4,null]}"), "y (high) is 0.2 m, the brief has 0.4", "it is half as high as it should be");
+    hasnt(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.7,0.2,0.2]}"), "wrong", "it is as the brief has it");
+    // Another version of it: it is read again, its cameras stay while it fits, and how it was lies beside it.
+    balls(&m, "a.glb", (const float[3][3]){{.6f, .6f, .1f}, {.6f, .05f, .05f}, {.05f, .1f, .6f}}, 3, .2f);
+    q = ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"before\":true,\"stages\":true}");
+    has(q, "\"pictures\"", "it is another file now"); hasnt(q, "none yet", "there was one before"); hasnt(q, "fitted anew", "it is as large");
+    balls(&m, "a.glb", THREE, 1, .2f);
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "fitted anew", "it is a third as wide");
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"inline\":true}"), "png_base64", "the picture itself");
+    onlook_let(k);
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"path\":", "what was let go is read again");
+    onlook_let(k);
+    mem_close(&m);
+    end();
+    printf("all that can be asked is answered\n");
+    return 0;
+}
+static int refused(void) {
+    static const char *const ASKS[][2] = {
+        {"{}", "needs path"}, {"{\"path\":\"none.glb\"}", "none.glb"}, {"{\"path\":\"a.glb\",\"show\":\"wire\"}", "lit, clay"}, {"{\"path\":\"a.glb\",\"show\":[]}", "lit, clay"}, {"{\"path\":\"a.glb\",\"show\":3}", "lit, clay"},
+        {"{\"path\":\"a.glb\",\"light\":\"dusk\"}", "neutral, day or night"}, {"{\"path\":\"a.glb\",\"from\":\"up\"}", "3/4"}, {"{\"path\":\"a.glb\",\"near\":\"nose\"}", "there are b0"}, {"{\"path\":\"a.glb\",\"near\":[1]}", "[x, y, z"},
+        {"{\"path\":\"a.glb\",\"near\":[5,5]}", "no last sheet"}, {"{\"path\":\"a.glb\",\"across\":-1}", "metres"}, {"{\"path\":\"a.glb\",\"clean\":1}", "true or false"}, {"{\"path\":\"a.glb\",\"before\":[]}", "before is true"},
+        {"{\"path\":\"a.glb\",\"size\":[1,2]}", "[x, y, z] in metres"}, {"{\"path\":\"a.glb\",\"piece\":[0,0,1,1]}", "say photo="}, {"{\"path\":\"a.glb\",\"photo\":\"none.png\"}", "none.png"}, {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"points\":[[1,2,3,4]]}", "four or more"},
+        {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"points\":[[1,2,3,4,5],[1,2,3,4,5],[1,2,3,4,5],[999,2,3,4,5]]}", "point 4 is not on the photo"}, {"{\"path\":\"a.glb\",\"photo\":\"p.png\",\"piece\":[0.5,0,0.2,1]}", "[left, top"}, {"{\"path\":\"bad.glb\"}", "bad.glb"}};
+    Mem m;
+    const char *why;
+    begin();
+    mem_open(&m);
+    OnlookKept *k = onlook_kept(&m);
+    balls(&m, "a.glb", THREE, 2, .2f);
+    SeePaper p = see_paper(&m, 60, 40);
+    const Bytes png = see_png(&m, &p);
+    if (!folder_write(&m, top, "p.png", png.p, png.n, &why) || !folder_write(&m, top, "bad.glb", "glTF", 4, &why)) FAIL("%s", why);
+    for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) { const char *q = asked(&m, k, ASKS[i][0], 2); has(q, "\"ok\":false", ASKS[i][0]); has(q, ASKS[i][1], ASKS[i][0]); }
+    onlook_let(k);
+    mem_close(&m);
+    end();
+    printf("%zu things that cannot be asked are said to be so\n", sizeof ASKS / sizeof *ASKS);
+    return 0;
+}
+/// A photograph is taken here by a camera that is known, and found again.
+static int photo(void) {
+    enum { WIDE = 600, HIGH = 400, POINTS = 8 };
+    Mem m;
+    const char *why;
+    begin();
+    mem_open(&m);
+    OnlookKept *k = onlook_kept(&m);
+    balls(&m, "a.glb", THREE, 3, .2f);
+    SeePaper p = see_paper(&m, WIDE, HIGH);
+    const Bytes png = see_png(&m, &p);
+    if (!folder_write(&m, top, "p.png", png.p, png.n, &why)) FAIL("%s", why);
+    const OnlookEye e = {.from = {{.7f, -1.1f, .5f}}, .to = {{.25f, 0.f, .1f}}, .lens = 50.f, .size = {WIDE, HIGH}, .part = {0.f, 0.f, 1.f, 1.f}};
+    const SeeCam c = onlook_cam(&e);
+    static const float AT[POINTS][3] = {{-.1f, .1f, 0.f}, {0.f, .2f, 0.f}, {0.f, .1f, .1f}, {.25f, .2f, 0.f}, {.25f, .1f, .1f}, {.5f, .2f, 0.f}, {.6f, .1f, 0.f}, {.5f, 0.f, 0.f}};
+    const char *t = "";
+    for (int i = 0; i < POINTS; i++) { const V2 q = see_at(&c, v3(AT[i][0], -AT[i][2], AT[i][1])); t = ask_say(&m, "%s%s[%.2f,%.2f,%g,%g,%g]", t, i ? "," : "", (double)(q.c[0] * (float)WIDE), (double)(q.c[1] * (float)HIGH), (double)AT[i][0], (double)AT[i][1], (double)AT[i][2]); }
+    const char *q = asked(&m, k, ask_say(&m, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"points\":[%s]}", t), 2), *off = strstr(q, "the points are ");
+    if (!off || !(strtod(off + 15, NULL) < 2.) || strstr(q, "misread")) FAIL("its camera is not found: %s", q);
+    // Kept: the next look has it without the points.
+    q = asked(&m, k, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"near\":\"b1\"}", 2);
+    has(q, "\"path\":", "close, the same piece beside");
+    q = asked(&m, k, ask_say(&m, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"points\":[%s,[20,380,0.25,0.2,0]]}", t), 2);
+    has(q, "point 9 by", "one that was misread is named");
+    // By clicks: the photo's pixel and that of a sheet, which here is of the same place.
+    has(asked(&m, k, "{\"path\":\"a.glb\",\"from\":\"front\",\"show\":\"color\"}", 2), "\"path\":", "a sheet to click in");
+    has(asked(&m, k, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"points\":[[1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1]]}", 2), "point 1: pixel [1, 1]", "a click beside every picture");
+    onlook_let(k);
+    mem_close(&m);
+    end();
+    printf("a photograph's camera is found from places on it\n");
+    return 0;
+}
+static int greys(void) {
+    Mem m;
+    begin();
+    mem_open(&m);
+    OnlookKept *k = onlook_kept(&m);
+    balls(&m, "a.glb", &GREY, 1, .2f);
+    Onlook o = {.m = &m, .with = &(OnlookWith){.root = top, .threads = 2}, .k = k, .star = star_open(&m, NULL), .since = shoot_now()};
+    OnlookModel *a = onlook_model(&o, top, "a.glb");
+    if (!a) FAIL("%s", o.why);
+    const OnlookStand s = onlook_whole(&o, a, (const float[2]){38.f, 16.f}, "3/4", 200);
+    for (int l = 0; l < ONLOOK_LIGHTS; l++) {
+        SeePhoto is;
+        OnlookDrawn how;
+        const size_t size[2] = {100, 100};
+        if (!onlook_draw(&o, a, &s.eye, size, (OnlookHow){.show = ONLOOK_LIT, .light = (OnlookLight)l}, &is, &how)) FAIL("%s", o.why);
+        // The middle third of it, from dark to light.
+        size_t many[256] = {0}, all = 0;
+        for (size_t y = 25; y < 75; y++) for (size_t x = 33; x < 67; x++) { const Rgba c = is.px.p[y * is.w + x]; many[(c.c[0] * 299 + c.c[1] * 587 + c.c[2] * 114) / 1000]++; all++; }
+        const size_t share_[2] = {all / 2, all * 98 / 100};
+        for (int q = 0; q < 2; q++) {
+            size_t sum = 0;
+            int v = 0;
+            while (v < 255 && (sum += many[v]) < share_[q]) v++;
+            if (abs(v - onlook_greys[l][q]) > 9) FAIL("in the %s light a grey comes out %d and not %d", onlook_lights[l], v, onlook_greys[l][q]);
+        }
+    }
+    onlook_let(k);
+    mem_close(&m);
+    end();
+    printf("a grey comes out as it is said to\n");
+    return 0;
+}
+typedef struct { OnlookKept *k; const char *path; } Racer;
+static void *racer(void *of) {
+    const Racer *r = of;
+    Mem m;
+    mem_open(&m);
+    for (int i = 0; i < 2; i++) has(asked(&m, r->k, ask_say(&m, "{\"path\":\"%s\",\"show\":[\"clay\",\"color\"]}", r->path), 2), "\"path\":", "two at once");
+    mem_close(&m);
+    return NULL;
+}
+static int race(void) {
+    static const char *const FILES[3] = {"a.glb", "b.glb", "c.glb"};
+    Mem m;
+    pthread_t t[3];
+    Racer r[3];
+    begin();
+    mem_open(&m);
+    OnlookKept *k = onlook_kept(&m);
+    for (size_t i = 0; i < 3; i++) balls(&m, FILES[i], THREE, i + 1, .2f);
+    for (int i = 0; i < 3; i++) { r[i] = (Racer){k, FILES[i]}; if (pthread_create(&t[i], NULL, racer, &r[i])) FAIL("no thread to be had"); }
+    for (int i = 0; i < 3; i++) pthread_join(t[i], NULL);
+    onlook_let(k);
+    mem_close(&m);
+    end();
+    printf("three ask at once\n");
+    return 0;
+}
+int main(int n, char **v) {
+    static const struct { const char *is; int (*run)(void); } RUNS[] = {{"asks", asks}, {"wrong", refused}, {"photo", photo}, {"greys", greys}, {"race", race}};
+    for (size_t i = 0; i < sizeof RUNS / sizeof *RUNS && n > 1; i++) if (!strcmp(v[1], RUNS[i].is)) return RUNS[i].run();
+    printf("see the head of test.c\n");
+    return 2;
+}

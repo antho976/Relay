@@ -123,6 +123,9 @@ static const char caves_[] = {
 static const char rooms_[] = {
 #embed "rooms.txt"
 };
+static const char look_[] = {
+#embed "look.txt"
+};
 static const char adopt_[] = {
 #embed "adopt.txt"
 };
@@ -243,7 +246,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"caves", {caves_, sizeof caves_}}, {"cave", {caves_, sizeof caves_}}, {"mine", {caves_, sizeof caves_}}, {"tunnel", {caves_, sizeof caves_}}, {"dungeon", {caves_, sizeof caves_}}, {"walk", {caves_, sizeof caves_}},
     {"rooms", {rooms_, sizeof rooms_}}, {"room", {rooms_, sizeof rooms_}}, {"furniture", {rooms_, sizeof rooms_}}, {"chair", {rooms_, sizeof rooms_}}, {"table", {rooms_, sizeof rooms_}}, {"interior", {rooms_, sizeof rooms_}},
     {"goods", {goods_, sizeof goods_}}, {"food", {goods_, sizeof goods_}}, {"shop", {goods_, sizeof goods_}}, {"labels", {goods_, sizeof goods_}},
-    {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
+    {"look", {look_, sizeof look_}}, {"adopt", {adopt_, sizeof adopt_}}, {"adopted", {adopt_, sizeof adopt_}}, {"scan", {adopt_, sizeof adopt_}},
     {"crowds", {crowds_, sizeof crowds_}}, {"crowd", {crowds_, sizeof crowds_}}, {"folk", {crowds_, sizeof crowds_}}, {"army", {crowds_, sizeof crowds_}},
     {"layout", {layout_, sizeof layout_}},
     {"render", {render_, sizeof render_}},

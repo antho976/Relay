@@ -4,6 +4,7 @@
 #include "service/body.h"
 #include "ask/thing.h"
 #include "ask/viewed.h"
+#include "onlook/onlook.h"
 #include "photo/photo.h"
 #include "sight/sight.h"
 #include "stuff/grain.h"
@@ -74,6 +75,13 @@ Tree *duty_do_render(Duty *a) {
     if (!req) return WRONG(a, "%s", why);
     uint64_t id = draws(a);
     Tree *v = duty_answer(a, ask_render(a->m, &duty_ask(a)->tool, req));
+    service_done(a->s, id);
+    return v;
+}
+Tree *duty_do_look(Duty *a) {
+    const OnlookWith with = {.root = a->root, .shelf = &a->tool->tiles, .threads = a->tool->threads, .stop = duty_ask(a)->tool.stop};
+    uint64_t id = draws(a);
+    Tree *v = duty_answer(a, onlook_call(a->m, a->s->looks, &with, duty_json(a->m, a->req)));
     service_done(a->s, id);
     return v;
 }

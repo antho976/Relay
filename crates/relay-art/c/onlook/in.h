@@ -1,0 +1,88 @@
+// What the files of c/onlook share.
+#pragma once
+#include "ask/draw.h"
+#include "ask/look.h"
+#include "mesh/bvh.h"
+#include "onlook/onlook.h"
+#include "review/bones.h"
+#include "review/cut.h"
+#include "review/model.h"
+#include "review/see.h"
+#include "shown/shown.h"
+#include "sight/in.h"
+
+#define SAY(...) ask_say(m, __VA_ARGS__)
+
+/// One file, read and unpacked. `part`, `parts`: its nodes by their names, of each triangle; of a file with one node its materials. `form`: without what one looks through, for
+/// clay; its triangles are not `body`'s. `wrong`: what is wrong with it, once `judged`.
+typedef struct {
+    bool is, judged;
+    double used;
+    uint8_t key[32];
+    Mem mem;
+    const char *path;
+    bool glassy;                 // it has glass, whose grain takes more rays to go
+    bool upright;                // its own axes are this tool's: an .fbx
+    Bytes file;
+    ShownFigure f;
+    struct LookSeens seen;
+    Materials lit, clay;         // `clay`: all of one grey, with its holes
+    BodyOf body, form;
+    V3 lo, hi;
+    float big;
+    Bvh tree;
+    SightFacts facts;
+    Faults wrong;
+} OnlookModel;
+enum { ONLOOK_MODELS = 2 };
+struct OnlookKept { pthread_mutex_t lock; OnlookModel of[ONLOOK_MODELS]; bool ready; SceneTables tables; };
+
+/// How long each step took, for who asks (`stages`).
+typedef struct { const char *what; double secs; } OnlookLap;
+LIST(OnlookLap, OnlookLaps);
+typedef struct { Mem *m; const OnlookWith *with; OnlookKept *k; Star *star; const char *why; OnlookLaps laps; double since; } Onlook;
+void onlook_lap(Onlook *o, const char *what);
+
+// ---- keep.c
+/// The file at a path under `root`, as it was kept if its bytes are the same. NULL: `o->why`.
+OnlookModel *onlook_model(Onlook *o, const char *root, const char *path);
+/// A place as the file has it, and back.
+static inline V3 onlook_out(const OnlookModel *a, V3 p) { return a->upright ? p : v3(p.c[0], p.c[2], -p.c[1]); }
+static inline V3 onlook_in(const OnlookModel *a, V3 p) { return a->upright ? p : v3(p.c[0], -p.c[2], p.c[1]); }
+const char *onlook_place(Mem *m, const OnlookModel *a, V3 p);
+
+// ---- stand.c
+/// Where a picture is taken from: all a camera has to have to stand there again. `wide`, `high`: of the picture it was made for; `part`: which piece of that is shown.
+typedef struct { V3 from, to; float roll, lens; uint32_t size[2]; float part[4]; } OnlookEye;
+/// `key`: what it was asked by; `kept`: it stood there before; `wide`, `high`: its picture, where that is no matter of the eye alone.
+typedef struct { const char *name, *key; OnlookEye eye; bool near, kept; float across; V3 at; size_t wide, high; } OnlookStand;
+LIST(OnlookStand, OnlookStands);
+SeeCam onlook_cam(const OnlookEye *e);
+/// Which way a word or two angles look from. False: `o->why`.
+bool onlook_way(Onlook *o, const Json *j, float way[2], const char **name);
+OnlookStand onlook_whole(Onlook *o, const OnlookModel *a, const float way[2], const char *name, uint32_t side);
+/// `n`: how many of `v` there are: a pixel (2), a place (3), with metres across (4), with a turn, a tilt and metres (6); 0: a `name`.
+typedef struct { const char *name; float v[6]; size_t n; } OnlookNear;
+LIST(OnlookNear, OnlookNears);
+bool onlook_nears(Onlook *o, const Json *j, OnlookNears *out);
+/// `way`: NULL, or the angles it is to be seen from; `eye`: NULL, or the one it was clicked in.
+bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float across, const float *way, const OnlookEye *eye, uint32_t side, OnlookStand *out);
+bool onlook_hit(const OnlookModel *a, const OnlookEye *e, float x, float y, V3 *at, uint32_t *tri);
+/// A place seen on a photograph: its pixel there, and where on the model it is.
+typedef struct { double x, y; V3 at; } OnlookPin;
+LIST(OnlookPin, OnlookPins);
+/// The camera of a photograph, from places seen on it. `said`: how far off it is, and which point does not fit.
+bool onlook_photo(Onlook *o, const OnlookPins *pins, const size_t size[2], OnlookEye *out, const char **said);
+const char *onlook_part(const OnlookModel *a, uint32_t tri);
+
+// ---- draw.c
+typedef enum { ONLOOK_NEUTRAL, ONLOOK_DAY, ONLOOK_NIGHT, ONLOOK_LIGHTS } OnlookLight;
+extern const char *const onlook_lights[ONLOOK_LIGHTS];
+typedef enum { ONLOOK_LIT, ONLOOK_CLAY, ONLOOK_COLOR, ONLOOK_NORMALS, ONLOOK_TEXELS, ONLOOK_SHOWS } OnlookShow;
+extern const char *const onlook_shows[ONLOOK_SHOWS];
+typedef struct { OnlookShow show; OnlookLight light; bool clean, near; } OnlookHow;
+/// `card`: the graphics card drew it; `square`: texels a square of the checker is wide.
+typedef struct { bool traced, card; float samples; uint32_t square; } OnlookDrawn;
+bool onlook_draw(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t size[2], OnlookHow how, SeePhoto *out, OnlookDrawn *said);
+/// What a rough grey ball of 128 comes out as in each light, seen from 3/4: half of it is darker than the first, and the second is its lit side.
+extern const uint8_t onlook_greys[ONLOOK_LIGHTS][2];

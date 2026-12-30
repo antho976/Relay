@@ -4,7 +4,7 @@
 /// What each call reads beside what its tool says of it.
 static const struct { const char *op, *more[5]; } MORE[] = {
     {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh"}}, {"export", {"force"}},
-    {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}},
+    {"diff", {"size"}}, {"rig", {NULL}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}}, {"look", {"inline", "stages"}},
 };
 /// What another call has, or another word for it: what to do instead.
 static const char *const INSTEAD[][3] = {
@@ -15,6 +15,10 @@ static const char *const INSTEAD[][3] = {
     {"film", "strip", "film is a strip as it is: frames= how many, times= which"},
     {"film", "asset", "figure= is which of the recipe's figures"},
     {"rig", "time", "times=[..], with bones=[..]"},
+    {"look", "camera", "from= is the side, near= the place: a part's name, [x, y, z], or a pixel of the last sheet"},
+    {"look", "overlay", "show= is what is shown: lit, clay, color, normals, texels"},
+    {"look", "asset", "look takes a model's file; an asset of a recipe is seen with view"},
+    {"look", "crop", "piece= is the part of the photo"},
     {"view", "camera", "from= is where it is seen from: \"front\", \"below\", [turn, tilt], \"photo:<name>\""},
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
     {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
@@ -22,6 +26,7 @@ static const char *const INSTEAD[][3] = {
 /// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.
 static const char *const SAME[][3] = {
     {"view", "yaw", "turn"}, {"view", "azimuth", "turn"}, {"view", "pitch", "tilt"}, {"view", "elevation", "tilt"}, {"view", "name", "asset"},
+    {"look", "name", "near"}, {"look", "part", "near"}, {"look", "views", "from"}, {"look", "at", "near"}, {"look", "reference", "photo"},
     {"render", "recipe", "path"}, {"render", "asset", "of"}, {"render", "figure", "of"}, {"film", "recipe", "path"}, {"film", "asset", "figure"}, {"rig", "recipe", "path"}, {"rig", "asset", "figure"}, {"convert", "recipe", "path"},
     {"review", "recipe", "path"}, {"build", "path", "recipe"}, {"query", "path", "recipe"}, {"where", "path", "recipe"}, {"export", "path", "recipe"},
 };

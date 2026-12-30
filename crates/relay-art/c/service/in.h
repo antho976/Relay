@@ -43,6 +43,7 @@ struct Service {
     pthread_mutex_t locks[SERVICE_LOCKS];   // one export writes what was accepted at a time, one call what is shown
     pthread_mutex_t rests;                  // of `card`: how the graphics card was left, once the end has begun
     const char *card;
+    struct OnlookKept *looks;                // the models last looked at, unpacked (c/onlook)
 };
 
 /// NULL to give back where something is wrong.
@@ -153,6 +154,7 @@ Tree *duty_do_review(Duty *a);
 Tree *duty_do_brief(Duty *a);
 Tree *duty_do_snap(Duty *a);
 Tree *duty_do_eye(Duty *a);
+Tree *duty_do_look(Duty *a);                      // pictures.c: any model's file as its maker has to see it
 Tree *duty_since(Duty *a, const char *rel, const char *with);              // a recipe now, against `last` or `HEAD`
 Tree *duty_measure(Duty *a, const char *rel, const Tree *q);
 Tree *duty_walk(Duty *a, const char *rel, const Tree *q);            // tread.c

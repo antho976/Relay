@@ -487,10 +487,10 @@ elif of == "picture":
     dict_of(["RIFF", "WEBP", "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "IHDR", "IDAT"], [b"\xff\xda", b"\xff\xc0", b"\xff\xc2", b"\xff\xc4", b"\xff\xdb", b"\xff\xdd", b"\xff\xd0", b"\xff\xd9", b"\xff\xee\0\x0eAdobe"])
 elif of == "ktx":
     dict_of(["KTXwriter"], [struct.pack("<I", 0xFD2FB528), bytes([0xAB]) + b"KTX 20" + bytes([0xBB, 13, 10, 26, 10])] + [struct.pack("<I", x) for x in (37, 43, 157, 158, 165, 166, 171, 172)])
-elif of in ("glb", "model", "small", "eye"):
+elif of in ("glb", "model", "small", "eye", "onlook"):
     for b in list(glbs()) + (list(glbs_more()) if of != "model" else []):
         put(b)
-    if of in ("model", "eye"):
+    if of in ("model", "eye", "onlook"):
         for b in looked_glbs():
             put(b)
     if of == "model":

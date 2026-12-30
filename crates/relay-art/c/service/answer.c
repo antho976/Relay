@@ -1,6 +1,7 @@
 // One request answered: src/service.rs, `handle` and `answer`. Who may ask, what is asked, and which part answers.
 #include "service/daemon.h"
 #include "service/in.h"
+#include "onlook/onlook.h"
 #include "far/far.h"
 #include "paint/shelf.h"
 #include "gpu/gpu.h"
@@ -11,7 +12,7 @@
 
 static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
     {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_rig}, {"film", duty_do_film}, {"convert", duty_do_convert}, {"render", duty_do_render},
-    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"eye", duty_do_eye}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show}, {"adopt", duty_do_adopt},
+    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"eye", duty_do_eye}, {"look", duty_do_look}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show}, {"adopt", duty_do_adopt},
 };
 
 Service *service_open(const ServiceSet *set) {
@@ -23,12 +24,14 @@ Service *service_open(const ServiceSet *set) {
     if (set->shelf) s->shelf = jot_word_of(&said, jot_t(set->shelf));
     if (pthread_mutex_init(&s->lock, NULL) || pthread_cond_init(&s->ended, NULL) || pthread_mutex_init(&s->kept_lock, NULL) || pthread_mutex_init(&s->rests, NULL)) give_up("no lock to be had");
     for (int i = 0; i < SERVICE_LOCKS; i++) if (pthread_mutex_init(&s->locks[i], NULL)) give_up("no lock to be had");
+    s->looks = onlook_kept(&said);
     if (s->shelf) gpu_keep_in(jot_fmt(&said, "%s/gpu", s->shelf));
     if (s->locks_in) gpu_shared(s->locks_in);
     s->said = said;
     return s;
 }
 void service_close(Service *s) {
+    onlook_let(s->looks);
     for (size_t i = 0; i < IDLE_TOOLS; i++) if (s->idle[i].t) make_close(s->idle[i].t);
     for (KeptThing *k = s->kept, *next; k; k = next) { next = k->after; Mem own = k->mem; mem_close(&own); }
     pthread_mutex_destroy(&s->lock);
@@ -81,6 +84,7 @@ static void tools_down(Service *s) {
     for (size_t i = 0; i < IDLE_TOOLS; i++) if (old[i]) make_close(old[i]);
 }
 static void to_the_machine(void) { mem_rest(); malloc_trim(0); }
+void service_looks_down(Service *s) { onlook_let(s->looks); to_the_machine(); }
 void service_light(Service *s, bool all) {
     // With no shelf it would all have to be made again.
     if (!s->shelf) { if (all) to_the_machine(); return; }
@@ -144,7 +148,7 @@ static Tree *work(Duty *a, const char *op) {
     if ((a->wrong = duty_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;
-    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, adopt, grain, stats", jot_quoted(a->m, jot_t(op)));
+    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, eye, look, brief, snap, show, adopt, grain, stats", jot_quoted(a->m, jot_t(op)));
     if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);

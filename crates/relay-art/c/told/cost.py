@@ -10,7 +10,7 @@ JOBS = {
     "a statue after a photo": "core photo clay sculpt forms adopt textures materials review",
     "a helmet after photos": "core photo review adopt textures materials armour clay",
     "a sculpted thing, no photo": "core start clay sculpt forms textures review",
-    "a mesh of one's own": "core adopt textures materials review",
+    "a mesh of one's own": "core look adopt textures materials review",
     "a prop of parts": "core start solids modelling forge sculpt textures materials render review checks",
     "a weapon": "core start weapons forge textures render",
     "a dressed person who moves": "core start figures cloth hair textures clips acting render",
@@ -20,7 +20,7 @@ JOBS = {
     "a place": "core start places generators covers sky water render",
     "a move for a body": "core clips acting moves",
 }
-LIMIT = 84500                                                       # tokens, all jobs together
+LIMIT = 85200                                                       # tokens, all jobs together (700 more than before: `look`, and the line that leads to it)
 def text(name, rev):
     if not rev: return open(os.path.join(HERE, name), encoding="utf-8").read()
     r = subprocess.run(["git", "show", f"{rev}:./{name}"], cwd=HERE, capture_output=True, text=True)

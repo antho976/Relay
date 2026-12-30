@@ -1,0 +1,452 @@
+// The call itself: what is asked, the cameras of last time, the sheet, and the few words that go with it.
+#include "eye/eye.h"
+#include "onlook/in.h"
+#include "since/since.h"
+#include "view/folder.h"
+#include "view/view.h"
+
+enum { WHOLE = 460, CLOSE = 700, LESS = 460, WIDE = 1560, HEAD = 9, KEPT = 64, WORST = 5 };
+typedef struct { size_t x, y, w, h; OnlookEye eye; } Shown;           // a panel of a sheet that can be clicked in
+LIST(Shown, Showns);
+typedef struct { const char *key; OnlookEye eye; } Stood;
+LIST(Stood, Stoods);
+/// What is known of the last looks at a file.
+typedef struct { Showns sheet; Stoods eyes, photos; } Past;
+typedef struct { const char *path; PlateOf is; bool has; OnlookEye eye; float piece[4]; bool cut; } Photo;
+
+// ---- what is kept of a look
+static const char *home(Mem *m, const char *rel, const char *end) {
+    Bytes b = {0};
+    for (const char *p = rel; *p; p++) PUSH(m, b, (uint8_t)((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '-' || *p & 0x80 ? *p : '_'));
+    return SAY(".relay-art/look/%.*s%s", (int)b.n, (const char *)b.p, end);
+}
+static Doc *numbers(Mem *m, const float *x, size_t n) { Doc *l = stuff_doc_list(m); for (size_t i = 0; i < n; i++) stuff_doc_add(m, l, stuff_doc_real(m, (double)x[i])); return l; }
+static Doc *eye_told(Mem *m, const OnlookEye *e) {
+    const float all[14] = {e->from.c[0], e->from.c[1], e->from.c[2], e->to.c[0], e->to.c[1], e->to.c[2], e->roll, e->lens, (float)e->size[0], (float)e->size[1], e->part[0], e->part[1], e->part[2], e->part[3]};
+    return numbers(m, all, 14);
+}
+static bool eye_read(const Json *j, OnlookEye *e) {
+    float x[14];
+    if (j->kind != JSON_LIST || j->n != 14) return false;
+    for (size_t i = 0; i < 14; i++) { double q; if (!json_f64(json_at(j, i), &q) || !(fabs(q) < 1e7)) return false; SPOT(x, i) = (float)q; }
+    *e = (OnlookEye){.from = v3(x[0], x[1], x[2]), .to = v3(x[3], x[4], x[5]), .roll = x[6], .lens = x[7], .size = {(uint32_t)withinf(x[8], 0.f, 1e6f), (uint32_t)withinf(x[9], 0.f, 1e6f)}, .part = {x[10], x[11], x[12], x[13]}};
+    return e->lens > .5f && e->lens < 5000.f && e->size[0] && e->size[1] && len(sub(e->from, e->to)) > 1e-7f && e->part[0] >= 0.f && e->part[1] >= 0.f && e->part[2] <= 1.f && e->part[3] <= 1.f && e->part[2] - e->part[0] > 1e-4f && e->part[3] - e->part[1] > 1e-4f;
+}
+static Past past_of(Mem *m, const char *root, const char *rel) {
+    Past p = {0};
+    Json j;
+    bool is;
+    const char *why;
+    // What cannot be read is none: only where a camera stood is lost.
+    if (!folder_json(m, root, home(m, rel, ".json"), false, &j, &is, &why) || !is) return p;
+    const Json *l = json_get(&j, "sheet");
+    for (size_t i = 0; l->kind == JSON_LIST && i < l->n && i < KEPT; i++) {
+        const Json *o = json_at(l, i), *at = json_get(o, "at");
+        uint64_t x[4];
+        Shown s = {0};
+        bool ok = eye_read(json_get(o, "eye"), &s.eye);
+        for (size_t k = 0; k < 4 && ok; k++) ok = json_u64(json_at(at, k), &x[k]) && x[k] < 100000;
+        if (!ok || !x[2] || !x[3]) continue;
+        s.x = x[0]; s.y = x[1]; s.w = x[2]; s.h = x[3];
+        PUSH(m, p.sheet, s);
+    }
+    for (int k = 0; k < 2; k++) {
+        const Json *o = json_get(&j, k ? "photos" : "eyes");
+        for (size_t i = 0; o->kind == JSON_OBJECT && i < o->n && i < KEPT; i++) { Stood s = {.key = SAY("%.*s", (int)o->pairs[i].len, o->pairs[i].key)}; if (eye_read(&o->pairs[i].is, &s.eye)) { if (k) PUSH(m, p.photos, s); else PUSH(m, p.eyes, s); } }
+    }
+    return p;
+}
+static const OnlookEye *stood(const Stoods *l, const char *key) { for (size_t i = 0; i < l->n; i++) if (!strcmp(l->p[i].key, key)) return &l->p[i].eye; return NULL; }
+/// The newest last; the oldest goes where there are many.
+static void stands(Mem *m, Stoods *l, const char *key, const OnlookEye *e) {
+    size_t n = 0;
+    for (size_t i = 0; i < l->n; i++) if (strcmp(l->p[i].key, key) && !(l->n >= KEPT && i == 0)) l->p[n++] = l->p[i];
+    l->n = n;
+    PUSH(m, *l, ((Stood){key, *e}));
+}
+static bool past_put(Mem *m, const char *root, const char *rel, const Past *p, const char **why) {
+    Doc *d = stuff_doc_object(m), *l = stuff_doc_list(m);
+    for (size_t i = 0; i < p->sheet.n; i++) {
+        const Shown *s = &p->sheet.p[i];
+        Doc *o = stuff_doc_object(m), *at = stuff_doc_list(m);
+        const size_t x[4] = {s->x, s->y, s->w, s->h};
+        for (size_t k = 0; k < 4; k++) stuff_doc_add(m, at, stuff_doc_whole(m, x[k]));
+        stuff_doc_set(m, o, "at", at);
+        stuff_doc_set(m, o, "eye", eye_told(m, &s->eye));
+        stuff_doc_add(m, l, o);
+    }
+    stuff_doc_set(m, d, "sheet", l);
+    for (int k = 0; k < 2; k++) {
+        const Stoods *q = k ? &p->photos : &p->eyes;
+        Doc *o = stuff_doc_object(m);
+        for (size_t i = 0; i < q->n; i++) stuff_doc_set(m, o, q->p[i].key, eye_told(m, &q->p[i].eye));
+        stuff_doc_set(m, d, k ? "photos" : "eyes", o);
+    }
+    const Bytes b = folder_text(m, d);
+    return folder_write(m, root, home(m, rel, ".json"), b.p, b.n, why);
+}
+/// Whether a camera of before still shows all of it, and it is not much smaller there than it was.
+static bool holds(const OnlookModel *a, const OnlookEye *e) {
+    const SeeCam c = onlook_cam(e);
+    float lo[2] = {9.f, 9.f}, hi[2] = {-9.f, -9.f};
+    const Mesh *s = a->body.mesh;
+    for (size_t i = 0; i < s->corners.n; i++) { const V2 q = see_at(&c, AT(s->at, s->corners.p[i])); for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q.c[k]); hi[k] = mostf(hi[k], q.c[k]); } }
+    return lo[0] > -.002f && lo[1] > -.002f && hi[0] < 1.002f && hi[1] < 1.002f && mostf(hi[0] - lo[0], hi[1] - lo[1]) > .6f;
+}
+
+// ---- a pixel of the last sheet
+static bool clicked_on(Onlook *o, const OnlookModel *a, const Past *past, const char *rel, float x, float y, V3 *at, const Shown **in) {
+    Mem *m = o->m;
+    const Shown *s = NULL;
+    uint32_t tri;
+    for (size_t k = 0; k < past->sheet.n; k++) { const Shown *q = &past->sheet.p[k]; if (x >= (float)q->x && y >= (float)q->y && x < (float)(q->x + q->w) && y < (float)(q->y + q->h)) s = q; }
+    if (!s) { o->why = past->sheet.n ? SAY("pixel [%g, %g] is on no picture of the model in the last sheet of %s", (double)x, (double)y, rel) : SAY("there is no last sheet of %s to point into: look at it first, or say a place in metres [x, y, z]", rel); return false; }
+    if (!onlook_hit(a, &s->eye, (x - (float)s->x + .5f) / (float)s->w, (y - (float)s->y + .5f) / (float)s->h, at, &tri)) { o->why = SAY("pixel [%g, %g] is beside the model", (double)x, (double)y); return false; }
+    *in = s;
+    return true;
+}
+static bool pinned(Onlook *o, const OnlookModel *a, const Past *past, const char *rel, const Json *l, OnlookPins *out) {
+    enum { LEAST = 4, MOST = 40 };
+    static const char SAYS[] = "points is four or more places seen on the photo and on the model, spread out and not all in one plane: [[px, py, sx, sy], ..], the photo's pixel and the last sheet's, or [px, py, x, y, z] with metres";
+    Mem *m = o->m;
+    if (l->kind != JSON_LIST || l->n < LEAST || l->n > MOST) { o->why = SAYS; return false; }
+    for (size_t i = 0; i < l->n; i++) {
+        double x[5];
+        const Json *p = json_at(l, i);
+        const Shown *in;
+        V3 at;
+        if (p->kind != JSON_LIST || p->n < 4 || p->n > 5) { o->why = SAYS; return false; }
+        for (size_t k = 0; k < p->n; k++) if (!json_f64(json_at(p, k), &x[k]) || !(fabs(x[k]) < 1e6)) { o->why = SAYS; return false; }
+        if (p->n == 5) at = onlook_in(a, v3((float)x[2], (float)x[3], (float)x[4]));
+        else if (!clicked_on(o, a, past, rel, (float)x[2], (float)x[3], &at, &in)) { o->why = SAY("point %zu: %s", i + 1, o->why); return false; }
+        PUSH(m, *out, ((OnlookPin){x[0], x[1], at}));
+    }
+    return true;
+}
+
+// ---- the photograph
+static bool photo_of(Onlook *o, const Json *req, const OnlookModel *a, const char *rel, Past *past, Photo *p, const char **said) {
+    Mem *m = o->m;
+    const Json *j = json_get(req, "photo"), *piece = json_get(req, "piece"), *points = json_get(req, "points");
+    Bytes b;
+    if (j->kind == JSON_NULL) { if (piece->kind != JSON_NULL || points->kind != JSON_NULL) { o->why = "piece and points are of a photograph: say photo=\"refs/x.jpg\" too"; return false; } return true; }
+    if (j->kind != JSON_TEXT || !j->n) { o->why = "photo is a picture's path, a PNG, JPEG or WebP"; return false; }
+    p->path = SAY("%.*s", (int)j->n, j->text);
+    if (!folder_read(m, o->with->root, p->path, &b, &o->why)) return false;
+    if (!snap_read(m, b.p, b.n, 4096, o->with->threads, &p->is, &o->why)) { o->why = SAY("%s: %s", p->path, o->why); return false; }
+    if (points->kind != JSON_NULL) {
+        // Of the file's own pixels, whatever was read of it.
+        const float by = p->is.by > 0.f ? p->is.by : 1.f;
+        const size_t size[2] = {place((double)((float)p->is.w / by) + .5), place((double)((float)p->is.h / by) + .5)};
+        OnlookPins pins = {0};
+        if (!pinned(o, a, past, rel, points, &pins) || !onlook_photo(o, &pins, size, &p->eye, said)) return false;
+        p->has = true;
+        stands(m, &past->photos, p->path, &p->eye);
+    } else { const OnlookEye *e = stood(&past->photos, p->path); if (e) { p->eye = *e; p->has = true; } }
+    if (piece->kind == JSON_NULL) return true;
+    double x[4];
+    const char *t = piece->kind == JSON_TEXT ? SAY("%.*s", (int)piece->n, piece->text) : NULL;
+    bool ok = true;
+    for (size_t k = 0; k < 4 && ok; k++) {
+        if (t) { char *end; x[k] = strtod(t, &end); ok = end != t && (k < 3 ? *end == ',' : !*end); t = end + (k < 3 && ok); }
+        else ok = piece->kind == JSON_LIST && piece->n == 4 && json_f64(json_at(piece, k), &x[k]);
+    }
+    // In shares, or in the file's own pixels.
+    if (ok && (x[2] > 1. || x[3] > 1.)) for (size_t k = 0; k < 4; k++) x[k] *= (double)p->is.by / (double)(k % 2 ? p->is.h : p->is.w);
+    if (!ok || !(x[0] >= 0. && x[1] >= 0. && x[2] <= 1.001 && x[3] <= 1.001 && x[2] - x[0] > .002 && x[3] - x[1] > .002)) { o->why = "piece is the part of the photo to lay beside: [left, top, right, bottom], in shares of it (0 to 1) or in its pixels"; return false; }
+    for (size_t k = 0; k < 4; k++) p->piece[k] = (float)leastf((float)x[k], 1.f);
+    p->cut = true;
+    return true;
+}
+/// A piece of it, as large as fits into `w` by `h`.
+static SeePhoto piece_of(Mem *m, const Photo *p, const float part[4], size_t w, size_t h, unsigned threads) {
+    const size_t x = place((double)(part[0] * (float)p->is.w)), y = place((double)(part[1] * (float)p->is.h));
+    size_t wide_ = place((double)((part[2] - part[0]) * (float)p->is.w) + .5), high = place((double)((part[3] - part[1]) * (float)p->is.h) + .5);
+    wide_ = wide_ ? wide_ : 1;
+    high = high ? high : 1;
+    if (x + wide_ > p->is.w) wide_ = p->is.w > x ? p->is.w - x : 1;
+    if (y + high > p->is.h) high = p->is.h > y ? p->is.h - y : 1;
+    SeePhoto o = {0};
+    const double by = least((double)w / (double)wide_, (double)h / (double)high);
+    o.w = place((double)wide_ * by + .5);
+    o.h = place((double)high * by + .5);
+    o.w = o.w ? o.w > w ? w : o.w : 1;
+    o.h = o.h ? o.h > h ? h : o.h : 1;
+    Rgbas cut = {0};
+    SIZED(m, cut, wide_ * high);
+    for (size_t j = 0; j < high; j++) for (size_t i = 0; i < wide_; i++) cut.p[j * wide_ + i] = AT(p->is.px, (y + j) * p->is.w + x + i);
+    if (o.w <= wide_ && o.h <= high) { o.px = snap_shrink(m, wide_, high, cut.p, (size_t[2]){o.w, o.h}, threads); return o; }
+    // Larger than it is: between its pixels.
+    SIZED(m, o.px, o.w * o.h);
+    for (size_t i = 0; i < o.px.n; i++) {
+        const float u = withinf(((float)(i % o.w) + .5f) / (float)by - .5f, 0.f, (float)(wide_ - 1)), v = withinf(((float)(i / o.w) + .5f) / (float)by - .5f, 0.f, (float)(high - 1));
+        const size_t a = place((double)u), b = place((double)v), a1 = a + 1 < wide_ ? a + 1 : a, b1 = b + 1 < high ? b + 1 : b;
+        const float s = u - (float)a, t = v - (float)b;
+        for (int c = 0; c < 4; c++) o.px.p[i].c[c] = (uint8_t)place((double)(((float)AT(cut, b * wide_ + a).c[c] * (1.f - s) + (float)AT(cut, b * wide_ + a1).c[c] * s) * (1.f - t) + ((float)AT(cut, b1 * wide_ + a).c[c] * (1.f - s) + (float)AT(cut, b1 * wide_ + a1).c[c] * s) * t + .5f));
+    }
+    return o;
+}
+/// The model's outline and the edges between its parts, over the photograph it is seen like.
+static void outlined(Mem *m, const OnlookModel *a, const SeeCam *cam, SeePhoto *on, unsigned threads) {
+    const SeeSeen g = see_seen(m, a->body.mesh, cam, (size_t[2]){on->w, on->h}, NULL, threads);
+    for (size_t y = 0; y + 1 < g.h; y++) for (size_t x = 0; x + 1 < g.w; x++) {
+        const uint32_t t = AT(g.tri, y * g.w + x), r = AT(g.tri, y * g.w + x + 1), d = AT(g.tri, (y + 1) * g.w + x);
+        const bool edge = (t == SEE_NONE) != (r == SEE_NONE) || (t == SEE_NONE) != (d == SEE_NONE);
+        const bool part = !edge && t != SEE_NONE && r != SEE_NONE && d != SEE_NONE && (AT(a->body.part, t) != AT(a->body.part, r) || AT(a->body.part, t) != AT(a->body.part, d));
+        if (edge) { const Rgba c = {{255, 60, 40, 255}}; AT(on->px, y * g.w + x) = c; AT(on->px, y * g.w + x + 1) = c; AT(on->px, (y + 1) * g.w + x) = c; }
+        else if (part) AT(on->px, y * g.w + x) = (Rgba){{255, 200, 60, 255}};
+    }
+}
+
+// ---- the sheet
+typedef struct { SightPanels all; Showns eyes; size_t x, y, high; } Laid;
+static void lay(Mem *m, Laid *l, SeePhoto is, const char *head, const OnlookEye *eye) {
+    if (l->x && l->x + is.w > WIDE) { l->x = 0; l->y += l->high + 3; l->high = 0; }
+    PUSH(m, l->all, ((SightPanel){.is = is, .head = head, .x = l->x, .y = l->y}));
+    if (eye) PUSH(m, l->eyes, ((Shown){l->x, l->y + HEAD, is.w, is.h, *eye}));
+    l->x += is.w + 3;
+    l->high = is.h + HEAD > l->high ? is.h + HEAD : l->high;
+}
+static void next(Laid *l) { if (l->x) { l->y += l->high + 3; l->x = l->high = 0; } }
+/// How long something is there: a bar of a round length.
+static void barred(Mem *m, SeePaper *p, const Shown *s, V3 at) {
+    const SeeCam c = onlook_cam(&s->eye);
+    const float px = see_pixel(&c, s->w, see_far(&c, at)), want = px * (float)s->w * .22f, ten = powf(10.f, floorf(log2f(mostf(want, 1e-9f)) * .30103f + 1e-5f));
+    const float is = want / ten >= 5.f ? 5.f * ten : want / ten >= 2.f ? 2.f * ten : ten;
+    const size_t n = place((double)(is / mostf(px, 1e-12f)) + .5);
+    if (n < 8 || n + 20 > s->w || s->h < 40) return;
+    see_fill(p, s->x + 8, s->y + s->h - 11, n + 2, 5, (Rgba){{20, 20, 22, 255}});
+    see_fill(p, s->x + 9, s->y + s->h - 10, n, 3, (Rgba){{245, 245, 245, 255}});
+    see_say(p, is >= 1.f ? SAY("%g m", (double)is) : is >= .00999f ? SAY("%g cm", round((double)is * 1e4) / 100.) : SAY("%g mm", round((double)is * 1e5) / 100.), (int64_t)(s->x + n + 14), (int64_t)(s->y + s->h) - 13, 1, (Rgba){{245, 245, 245, 255}});
+}
+
+// ---- what is wrong
+/// The size of the brief against what there is, along the file's own ways.
+static const char *sized(Onlook *o, const OnlookModel *a, const Json *j) {
+    static const char *const WAYS[2][3] = {{"x (wide)", "y (high)", "z (deep)"}, {"x (wide)", "y (deep)", "z (high)"}};
+    Mem *m = o->m;
+    const V3 p = onlook_out(a, a->lo), q = onlook_out(a, a->hi);
+    const char *t = "";
+    if (j->kind != JSON_LIST || j->n != 3) { o->why = "size is what the brief says: [x, y, z] in metres along the file's ways, null for one it does not say"; return NULL; }
+    for (size_t k = 0; k < 3; k++) {
+        double x;
+        const Json *n = json_at(j, k);
+        if (n->kind == JSON_NULL) continue;
+        if (!json_f64(n, &x) || !(x > 0. && x < 1e6)) { o->why = "size is what the brief says: [x, y, z] in metres along the file's ways, null for one it does not say"; return NULL; }
+        const double is = (double)fabsf(q.c[k] - p.c[k]);
+        if (fabs(is / x - 1.) > .05) t = SAY("%s%s%s is %.3g m, the brief has %.3g", t, *t ? "; " : "", WAYS[a->upright][k], is, x);
+    }
+    return t;
+}
+static void judged(Onlook *o, OnlookModel *a) {
+    if (a->judged) return;
+    GlanceNumber n[GLANCE_KINDS];
+    a->wrong = glance_look(&a->mem, &a->body, o->with->threads, n);
+    a->judged = true;
+}
+
+static bool shows_of(Onlook *o, const Json *j, bool out[ONLOOK_SHOWS]) {
+    static const char *const NO = "show is lit, clay, color, normals, texels, or some of those: [\"clay\", \"color\"]";
+    size_t any = 0;
+    if (j->kind == JSON_NULL) return true;
+    for (size_t i = 0; i < (j->kind == JSON_LIST ? j->n : 1); i++) {
+        const Json *q = j->kind == JSON_LIST ? json_at(j, i) : j;
+        if (q->kind != JSON_TEXT) { o->why = NO; return false; }
+        for (size_t from = 0; from <= q->n; ) {
+            size_t to = from;
+            while (to < q->n && q->text[to] != ',' && q->text[to] != ' ') to++;
+            bool is = to == from;
+            for (int k = 0; k < ONLOOK_SHOWS; k++) if (to - from == strlen(onlook_shows[k]) && !memcmp(q->text + from, onlook_shows[k], to - from)) { out[k] = is = true; any++; }
+            if (!is) { o->why = NO; return false; }
+            from = to + 1;
+        }
+    }
+    return any || (o->why = NO, false);
+}
+static bool flag(Onlook *o, const Json *req, const char *key, bool *out) {
+    const Json *j = json_get(req, key);
+    Mem *m = o->m;
+    *out = j->kind == JSON_TRUE;
+    if (j->kind == JSON_NULL || j->kind == JSON_TRUE || j->kind == JSON_FALSE) return true;
+    o->why = SAY("%s is true or false", key);
+    return false;
+}
+static Doc *look(Onlook *o, const Json *req) {
+    static const float WAYS[3][2] = {{38.f, 16.f}, {-90.f, 6.f}, {-142.f, 16.f}};
+    static const char *const NAMES[3] = {"3/4", "right", "3/4 back right"};
+    Mem *m = o->m;
+    const Json *path = json_get(req, "path"), *from = json_get(req, "from"), *with = json_get(req, "before"), *light = json_get(req, "light");
+    const char *root = o->with->root, *rel, *then = NULL, *said = NULL, *size = "";
+    bool shows[ONLOOK_SHOWS] = {0}, fresh, clean, stages, none = false;
+    OnlookNears nears = {0};
+    double wide_ = 0.;
+    OnlookLight lit = ONLOOK_NEUTRAL;
+    if (path->kind != JSON_TEXT || !path->n) return folder_fail(m, "look needs path: a .glb or an .fbx");
+    rel = SAY("%.*s", (int)path->n, path->text);
+    if (!shows_of(o, json_get(req, "show"), shows) || !flag(o, req, "fresh", &fresh) || !flag(o, req, "clean", &clean) || !flag(o, req, "stages", &stages) || !onlook_nears(o, json_get(req, "near"), &nears)) return folder_fail(m, o->why);
+    if (light->kind != JSON_NULL) { int k = 0; while (k < ONLOOK_LIGHTS && !json_is(light, onlook_lights[k])) k++; if (k == ONLOOK_LIGHTS) return folder_fail(m, "light is neutral, day or night"); lit = (OnlookLight)k; }
+    if (json_get(req, "across")->kind != JSON_NULL && (!json_f64(json_get(req, "across"), &wide_) || !(wide_ > 1e-5 && wide_ < 1e5))) return folder_fail(m, "across is how many metres of it a near picture shows, such as 0.1");
+    OnlookModel *a = onlook_model(o, root, rel), *b = NULL;
+    if (!a) return folder_fail(m, o->why);
+    // Its versions are c/since's: this one is kept, so that the next can be laid beside it.
+    BodyNames files = {0};
+    PUSH(m, files, rel);
+    since_note(root, rel, &files);
+    onlook_lap(o, "version kept");
+    if (with->kind != JSON_NULL && with->kind != JSON_FALSE) {
+        SinceAt at;
+        bool is;
+        uint64_t n;
+        const char *name = with->kind == JSON_TEXT ? SAY("%.*s", (int)with->n, with->text) : json_u64(with, &n) ? SAY("%llu", (unsigned long long)n) : with->kind == JSON_TRUE ? "before" : NULL;
+        if (!name || !strcmp(name, "HEAD")) return folder_fail(m, "before is true, or a version's number or name as snap has it, or another file");
+        if (!since_then(m, o->star, root, rel, name, &at, &then, &is, &o->why)) return folder_fail(m, o->why);
+        if (!is) none = true;
+        else {
+            // Of the two that are kept this one is the last used, so it stays while the other is read.
+            b = onlook_model(o, at.root, at.rel);
+            if (!b) return folder_fail(m, o->why);
+            a->used = shoot_now();
+            if (b == a) { b = NULL; none = true; }
+        }
+    }
+    if (json_get(req, "size")->kind != JSON_NULL && !(size = sized(o, a, json_get(req, "size")))) return folder_fail(m, o->why);
+    Past past = fresh ? (Past){0} : past_of(m, root, rel);
+    Photo photo = {0};
+    if (!photo_of(o, req, a, rel, &past, &photo, &said)) return folder_fail(m, o->why);
+    // ---- where from
+    OnlookStands all = {0};
+    float ways[8][2];
+    const char *names[8];
+    size_t n = 0;
+    if (from->kind != JSON_NULL) {
+        const bool many = from->kind == JSON_LIST && from->n && json_at(from, 0)->kind != JSON_NUMBER;
+        if (many && from->n > 8) return folder_fail(m, "from takes eight sides at most");
+        for (size_t i = 0; i < (many ? from->n : 1); i++, n++) if (!onlook_way(o, many ? json_at(from, i) : from, SPOT(ways, n), &SPOT(names, n))) return folder_fail(m, o->why);
+    }
+    const uint32_t side = nears.n > 2 || (nears.n && photo.path && shows[ONLOOK_LIT] && shows[ONLOOK_CLAY]) ? LESS : CLOSE;
+    for (size_t i = 0; i < nears.n; i++) {
+        OnlookNear *q = &nears.p[i];
+        const OnlookEye *clicked = NULL;
+        if (q->n == 2) {
+            const Shown *s = NULL;
+            V3 at;
+            if (!clicked_on(o, a, &past, rel, q->v[0], q->v[1], &at, &s)) return folder_fail(m, o->why);
+            at = onlook_out(a, at);
+            const float far = see_pixel(&(SeeCam){onlook_cam(&s->eye).eye, {0.f, 0.f}}, s->w, see_far(&(SeeCam){onlook_cam(&s->eye).eye, {0.f, 0.f}}, onlook_in(a, at))) * (float)s->w;
+            // A quarter of what was seen there.
+            *q = (OnlookNear){.v = {at.c[0], at.c[1], at.c[2], wide_ > 0. ? (float)wide_ : far / 4.f}, .n = 4};
+            clicked = &s->eye;
+        }
+        OnlookStand t;
+        for (size_t k = 0; k < (n ? n : 1); k++) { if (!onlook_near(o, a, q, (float)wide_, n ? SPOT(ways, k) : NULL, clicked, side, &t)) return folder_fail(m, o->why); PUSH(m, all, t); }
+    }
+    const bool over = photo.path && photo.has && !n && !photo.cut;
+    if (!nears.n) {
+        if (over) PUSH(m, all, ((OnlookStand){.name = "as the photo", .key = "", .eye = photo.eye, .at = mul(add(a->lo, a->hi), .5f)}));
+        else if (!n && photo.path) PUSH(m, all, onlook_whole(o, a, WAYS[0], NAMES[0], CLOSE));
+        else if (n) for (size_t i = 0; i < n; i++) PUSH(m, all, onlook_whole(o, a, SPOT(ways, i), SPOT(names, i), photo.path || n < 3 ? CLOSE : WHOLE));
+        else for (size_t i = 0; i < 3; i++) PUSH(m, all, onlook_whole(o, a, SPOT(WAYS, i), SPOT(NAMES, i), WHOLE));
+    }
+    const char *moved = "";
+    for (size_t i = 0; i < all.n; i++) {
+        OnlookStand *t = &all.p[i];
+        if (!*t->key) continue;
+        const OnlookEye *was = stood(&past.eyes, t->key);
+        if (was && was->size[0] == t->eye.size[0] && was->size[1] == t->eye.size[1]) { if (t->near || holds(a, was)) { t->eye = *was; t->at = t->near ? was->to : t->at; t->kept = true; } else moved = SAY("%s%s%s", moved, *moved ? ", " : "", t->name); }
+        stands(m, &past.eyes, t->key, &t->eye);
+    }
+    if (json_get(req, "show")->kind == JSON_NULL) { shows[ONLOOK_LIT] = true; shows[ONLOOK_CLAY] = !b && (!photo.path || over); }
+    onlook_lap(o, "cameras");
+    // ---- drawn
+    Laid l = {0};
+    OnlookDrawn how = {0}, first = {0};
+    const unsigned threads = o->with->threads;
+    // Whole ones stand in rows of one kind, to be held against each other; a near one stands beside its photograph, its clay and how it was.
+    const bool rows = !nears.n && !photo.path && !b;
+    const size_t outer = rows ? ONLOOK_SHOWS : all.n, inner = rows ? all.n : ONLOOK_SHOWS;
+    V3s ats = {0};
+    for (size_t p = 0; p < outer; p++) {
+        next(&l);
+        if (!rows && photo.path) {
+            const OnlookStand *t = &all.p[p];
+            float part[4] = {0.f, 0.f, 1.f, 1.f};
+            const float *is = photo.cut ? photo.piece : part;
+            OnlookEye e = photo.eye;
+            // Near, and its camera is known: the same place on it, as wide, and the model from there.
+            if (t->near && !photo.cut && photo.has) {
+                const SeeCam c = onlook_cam(&photo.eye);
+                const V2 q = see_at(&c, t->at);
+                const float px = see_pixel(&c, photo.is.w, see_far(&c, t->at)), half = t->across / mostf(px, 1e-12f) / (float)photo.is.w / 2.f, tall = half * (float)photo.is.w / (float)photo.is.h;
+                if (q.c[0] - half < 1.f && q.c[0] + half > 0.f && q.c[1] - tall < 1.f && q.c[1] + tall > 0.f && half > 0.f) {
+                    part[0] = withinf(q.c[0] - half, 0.f, .995f); part[1] = withinf(q.c[1] - tall, 0.f, .995f); part[2] = withinf(q.c[0] + half, part[0] + .004f, 1.f); part[3] = withinf(q.c[1] + tall, part[1] + .004f, 1.f);
+                    copy(e.part, part, sizeof e.part);
+                    all.p[p].eye = e;
+                }
+            }
+            SeePhoto q = piece_of(m, &photo, is, CLOSE, CLOSE, threads);
+            if (photo.has && (over || (t->near && !photo.cut))) { copy(e.part, part, sizeof e.part); all.p[p].eye = e; const SeeCam c = onlook_cam(&e); if (over) outlined(m, a, &c, &q, threads); }
+            lay(m, &l, q, over ? "photo, the model's outline on it" : "photo", over ? &e : NULL);
+            if (over) PUSH(m, ats, t->at);
+            if (photo.has && !photo.cut && (over || t->near)) { all.p[p].wide = q.w; all.p[p].high = q.h; }
+        }
+        for (size_t k = 0; k < inner; k++) {
+            const OnlookStand *t = &all.p[rows ? k : p];
+            const OnlookShow show = (OnlookShow)(rows ? p : k);
+            if (!SPOT(shows, show)) continue;
+            const OnlookEye *e = &t->eye;
+            size_t px[2] = {place((double)((float)e->size[0] * (e->part[2] - e->part[0])) + .5), place((double)((float)e->size[1] * (e->part[3] - e->part[1])) + .5)};
+            if (t->wide) { px[0] = t->wide; px[1] = t->high; }
+            for (int d = 0; d < 2; d++) px[d] = px[d] < 16 ? 16 : px[d] > 2048 ? 2048 : px[d];
+            for (int q = 0; q < (b ? 2 : 1); q++) {
+                SeePhoto is;
+                if (o->with->stop.stop && o->with->stop.stop(o->with->stop.of)) return folder_fail(m, "it was stopped");
+                if (!onlook_draw(o, q ? b : a, e, px, (OnlookHow){show, lit, clean, t->near}, &is, &how)) return folder_fail(m, o->why);
+                if (how.traced && !first.traced) first = how;
+                const char *light_ = show == ONLOOK_LIT ? SAY(" %s", onlook_lights[lit]) : how.square ? SAY(", a square is %u", how.square) : "";
+                lay(m, &l, is, SAY("%s%s%s %s", q ? SAY("%s, ", then) : b ? "now, " : "", onlook_shows[show], light_, t->name), e);
+                PUSH(m, ats, t->at);
+                onlook_lap(o, show == ONLOOK_LIT ? "lit" : onlook_shows[show]);
+            }
+        }
+    }
+    SeePaper paper = sight_sheet(m, &l.all, true);
+    for (size_t i = 0; i < l.eyes.n; i++) if (nears.n) barred(m, &paper, &l.eyes.p[i], AT(ats, i));
+    const Bytes png = see_png(m, &paper);
+    const char *mark = folder_mark(m, req, "path"), *out = home(m, rel, SAY("%s.png", mark));
+    if (!folder_write(m, root, out, png.p, png.n, &o->why)) return folder_fail(m, o->why);
+    folder_few(m, root, ".relay-art/look", home(m, rel, "") + strlen(".relay-art/look/"));
+    past.sheet = l.eyes;
+    if (!past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);
+    onlook_lap(o, "written");
+    judged(o, a);
+    onlook_lap(o, "judged");
+    // ---- said
+    Doc *v = stuff_doc_object(m), *bad = stuff_doc_list(m);
+    stuff_doc_set(m, v, "path", stuff_doc_text(m, out));
+    if (*size) stuff_doc_add(m, bad, stuff_doc_text(m, SAY("size: %s", size)));
+    for (size_t i = 0; i < a->wrong.n && bad->of.n < WORST; i++) {
+        const Fault *f = &a->wrong.p[i];
+        stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), f->text)));
+    }
+    if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);
+    if (nears.n) {
+        Doc *q = stuff_doc_list(m);
+        for (size_t i = 0; i < all.n; i++) stuff_doc_add(m, q, stuff_doc_text(m, SAY("%s %s, %.3g m wide", all.p[i].name, onlook_place(m, a, all.p[i].at), (double)all.p[i].across)));
+        stuff_doc_set(m, v, "near", q);
+    }
+    if (said) stuff_doc_set(m, v, "camera", stuff_doc_text(m, said));
+    if (*moved) stuff_doc_set(m, v, "cameras", stuff_doc_text(m, SAY("fitted anew, for it is larger or smaller now: %s", moved)));
+    if (none) stuff_doc_set(m, v, "before", stuff_doc_text(m, "there is none yet: this is the first version seen"));
+    if (first.traced) stuff_doc_set(m, v, "lit", stuff_doc_text(m, SAY("%s light: a rough grey of 128 comes out about %u, %u on its lit side%s", onlook_lights[lit], SPOT(onlook_greys, lit)[0], onlook_greys[lit][1], clean ? "" : a->glassy ? "; quick and smoothed: fine grain is lost, and dots in glass are the picture's own (clean=true has fewer)" : "; quick and smoothed, fine grain is lost: clean=true")));
+    if (stages) { Doc *q = stuff_doc_object(m); for (size_t i = 0; i < o->laps.n; i++) stuff_doc_set(m, q, o->laps.p[i].what, stuff_doc_real(m, round(o->laps.p[i].secs * 1e4) / 1e4)); stuff_doc_set(m, v, "stages", q); }
+    stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
+    if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));
+    return v;
+}
+Doc *onlook_call(Mem *m, OnlookKept *k, const OnlookWith *with, const Json *req) {
+    Onlook o = {.m = m, .with = with, .k = k, .star = star_open(m, NULL), .since = shoot_now()};
+    pthread_mutex_lock(&k->lock);
+    Doc *d = look(&o, req);
+    pthread_mutex_unlock(&k->lock);
+    return d;
+}
