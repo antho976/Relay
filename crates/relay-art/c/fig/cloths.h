@@ -9,6 +9,8 @@ typedef struct FigCloths FigCloths;
 /// `ask` stays where it is as long as this is asked. By several threads at once: they take turns.
 FigCloths *fig_cloths(const FigAsk *ask);
 void fig_cloths_done(FigCloths *c);
+/// Whether this thread is making what others take turns for: then nobody else may make a part of it (Makers.alone).
+bool fig_cloths_within(void);
 /// What else is asked for again while a recipe is made, as a bare body for each garment that falls on it: found by its key; NULL: it is not here.
 const void *fig_cloths_had(FigCloths *c, const uint8_t key[32]);
 /// `of`, which lies in `own`, kept as long as `c`: true, and `own` is no longer the caller's; false: there are enough, all is as it was.

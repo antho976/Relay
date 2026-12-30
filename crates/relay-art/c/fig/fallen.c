@@ -31,6 +31,12 @@ FigCloths *fig_cloths(const FigAsk *ask) {
     pthread_mutexattr_destroy(&again);
     return c;
 }
+/// How often this thread is in: while it is, what it asks for is made by it alone (Makers.alone), for a thread that helped it would wait for the lock
+/// that who waits for the help holds.
+static _Thread_local unsigned within_;
+static void come_in(FigCloths *c) { pthread_mutex_lock(&c->lock); within_++; }
+static void go_out(FigCloths *c) { within_--; pthread_mutex_unlock(&c->lock); }
+bool fig_cloths_within(void) { return within_; }
 const void *fig_cloths_had(FigCloths *c, const uint8_t key[32]) {
     const void *of = NULL;
     pthread_mutex_lock(&c->lock);
@@ -264,9 +270,9 @@ static Why fell(FigCloths *c, const RClothFall *f, const ClothFallen **out) {
     return is->why;
 }
 Why fig_cloth_fell(FigCloths *c, const RClothFall *of, const ClothFallen **out) {
-    pthread_mutex_lock(&c->lock);
+    come_in(c);
     Why why = fell(c, of, out);
-    pthread_mutex_unlock(&c->lock);
+    go_out(c);
     return why;
 }
 
@@ -292,7 +298,7 @@ static Why mesh_in(FigCloths *c, Mem *m, const RCloth *of, bool fine, Mesh *out)
     mem_open(&own);
     ClothMake a = {.c = of, .p = &p, .of = c, .strap = strap, .near = call_near(c->ask->run), .threads = c->ask->threads};
     why = lies(c, &own, of, &p);
-    if (!why && of->fall.cut.is == CUT_WEAR) { pthread_mutex_lock(&c->lock); why = figure_of(c, &of->fall.cut.wear->on, &a.body); pthread_mutex_unlock(&c->lock); }
+    if (!why && of->fall.cut.is == CUT_WEAR) { come_in(c); why = figure_of(c, &of->fall.cut.wear->on, &a.body); go_out(c); }
     if (!why && of->extra && of->extra->is == EXTRA_ROW && of->extra->row->solid) { why = shaped(c, &own, of->extra->row->solid, &solid); a.solid = &solid; }
     if (!why) why = fine ? cloth_detailed(&own, &a, &made) : cloth_made(&own, &a, &made);
     if (why) why = rig_words(m, "%s", why); else *out = mesh_copy(m, &made);
@@ -302,9 +308,9 @@ static Why mesh_in(FigCloths *c, Mem *m, const RCloth *of, bool fine, Mesh *out)
 Why fig_cloth_mesh(FigCloths *c, Mem *m, const RCloth *of, Mesh *out) { return mesh_in(c, m, of, false, out); }
 Why fig_body_mesh(FigCloths *c, Mem *m, const RFigureRecipe *of, Mesh *out) {
     const Figure *f; (void)m;
-    pthread_mutex_lock(&c->lock);
+    come_in(c);
     Why why = stood(c, of, true, &f);
-    pthread_mutex_unlock(&c->lock);
+    go_out(c);
     if (!why) *out = f->mesh;
     return why;
 }
@@ -349,18 +355,18 @@ bool fig_cloth_girt(FigCloths *c, Mem *m, const RShape *of, V3s *at, Tris *tris)
     const RCloth *is = cloth_at(of); const Figure *f; ClothPattern p;
     if (!is && of->is == SHAPE_SOLID) return of->solid->is == SOLID_SMOOTH ? fig_cloth_girt(c, m, &of->solid->smooth.of, at, tris) : of->solid->is == SOLID_FEWER && fig_cloth_girt(c, m, &of->solid->fewer.of, at, tris);
     if (!is || is->fall.cut.is != CUT_WEAR || !recipe_is(is->fall.cut.wear->kind, "apron") || lies(c, m, is, &p)) return false;
-    pthread_mutex_lock(&c->lock);
+    come_in(c);
     Why why = figure_of(c, &is->fall.cut.wear->on, &f);
-    pthread_mutex_unlock(&c->lock);
+    go_out(c);
     return !why && f && cloth_girt(m, &p, f, is->t, at, tris);
 }
 bool fig_cloth_loosened(FigCloths *c, Mem *m, const RClothFall *of, V3s at, Flags under, V3s *out) {
     ClothFalls o; const ClothFallen *f;
     if (of->cut.is != CUT_WEAR || fig_cloth_fell(c, of, &f)) return false;
-    pthread_mutex_lock(&c->lock);
+    come_in(c);
     Why why = asked(c, m, of, &o);
     if (!why) why = cloth_loosened(m, &o, &f->pattern, at, under, out);
-    pthread_mutex_unlock(&c->lock);
+    go_out(c);
     return !why && out->n;
 }
 void fig_cloth_said(FigCloths *c, Mem *m, const RShape *of, FallSaids *out) {
@@ -396,9 +402,9 @@ const RHang *fig_cloth_hung(const RShape *of) {
 Why fig_cloth_head(FigCloths *c, Mem *m, const RShape *on, V3s *pts, V3 *neck) {
     const RFigureRecipe *r = body_of(on); const Figure *f; Words names; size_t head = 0; Flags is = {0}, own = {0};
     if (!r) return "a hat is made to a figure's head";
-    pthread_mutex_lock(&c->lock);
+    come_in(c);
     Why why = stood(c, r, true, &f);
-    pthread_mutex_unlock(&c->lock);
+    go_out(c);
     if (why) return why;
     names = moved_plains(m, f);
     while (head < names.n && strcmp(names.p[head], "head")) head++;

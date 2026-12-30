@@ -107,6 +107,7 @@ struct Makers {
     const struct SculptNeeds *sculpt;       // sculpt.h
     float look;                             // for a look alone: metres, no sculpted skin is finer, whatever it says; below 0 that share of its longest side; 0: as it is asked
     const SolidClose *close;                // with it: for a close look
+    bool alone;                             // several shapes are made one after the other, by who asks: it holds a lock that their making may ask for
 };
 /// Never finer than all of it wants, whatever it was reckoned from.
 static inline float solid_look(const Makers *by, float size) { return by->look < 0.f ? -by->look * size : mostf(by->look, size / 450.f); }
