@@ -568,6 +568,13 @@ static void run_scales(const ScalesAsk *a, const Batch *b, const Scene *s, Float
     }
 }
 
+static void ready_any(void *of, const void *what, unsigned threads) {
+    (void)of; (void)threads;
+    if (((const What *)what)->is != STUFF_HIDE) return;
+    const HideAsk *a = what;
+    const Marked *h = a->of && a->kit->marked ? a->kit->marked(a->kit->bodies, a->of) : NULL;
+    if (h && h->ready) h->ready(h->of);
+}
 static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats out) {
     const StuffFound *o = of;
     switch (((const What *)what)->is) {
@@ -680,6 +687,6 @@ static bool fine_of(void *of, Mem *m, const FineAsk *f, Bytes *png) {
 }
 
 Stuffs stuff_ways(const StuffKit *kit) {
-    return (Stuffs){.of = (void *)(uintptr_t)kit, .along = along_of, .marks = marks_of, .find = find_all, .above = {.run = run_any, .boards = boards_at, .ends = ends_at, .course = course_of}, .grain = grain_of,
+    return (Stuffs){.of = (void *)(uintptr_t)kit, .along = along_of, .marks = marks_of, .find = find_all, .above = {.run = run_any, .boards = boards_at, .ends = ends_at, .course = course_of, .ready = ready_any}, .grain = grain_of,
         .scans = {.color = color_scan}, .mark = mark_of, .fine = fine_of};
 }

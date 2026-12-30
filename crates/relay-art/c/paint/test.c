@@ -403,6 +403,49 @@ static void balls_round(void) {
     if (looked < 50) SAY("the ball has %zu bent edges\n", looked);
     mem_close(&m);
 }
+/// Many lines over a model, asked for lots of places near them and far off: eight lengths at a time say what each by itself says, and so does an
+/// edge asked for a place with its neighbours.
+static void lines(void) {
+    for (uint32_t i = 0; i < 16; i++) {
+        Mem m;
+        mem_open(&m);
+        const Mesh of = model(&m, 1 + i % 4, 5 + 2 * i, 0.f);
+        const Bvh b = bvh_new(&m, mesh_tri3s(&m, of.at, of.corners), 1);
+        const double reach = 0.004 * (double)(1u << i % 4);
+        const Rims *rims = rim_new(&m, &of, reach, 1);
+        uint32_t s = 100 + i;
+        PaintWay way = {0};
+        for (uint32_t k = 0; k < 1 + i % 5; k++) {
+            Strand one = {0};
+            for (uint32_t j = 0; j < 1 + i * 3 + k; j++) { On o = {.at = {{(double)(real(&s) * 0.9f), (double)(real(&s) * 0.3f), (double)(real(&s) * 0.3f)}}}; PUSH(&m, one, o); }
+            PUSH(&m, way.of, one);
+        }
+        const Laid l = way_laid(&m, &way, &b, NULL);
+        for (int k = 0; k < 24; k++) {
+            Batch lot;
+            batch_open(&lot);
+            const size_t n = 1 + next(&s) % 700;
+            const float wide = k % 3 ? 0.02f : 1.f;
+            const V3 mid = AT(of.at, next(&s) % of.at.n);
+            for (size_t j = 0; j < n; j++) {
+                PUSH(&lot.mem, lot.p, k % 7 && j % 5 ? add(mid, mul(v3(real(&s) - .5f, real(&s) - .5f, real(&s) - .5f), wide)) : AT(of.at, next(&s) % of.at.n));
+                PUSH(&lot.mem, lot.n, unit(v3(real(&s) - .5f, real(&s) - .5f, real(&s) - .5f)));
+            }
+            Offs found = {0}, is = {0};
+            SIZED(&lot.mem, found, n); SIZED(&lot.mem, is, n);
+            way_at(&l, &lot, found);
+            way_at_plain(&l, &lot, is);
+            for (size_t j = 0; j < n; j++) if (memcmp(&found.p[j], &is.p[j], sizeof *is.p)) SAY("%u: a line %g off at a place, %g by itself\n", i, (double)found.p[j].off, (double)is.p[j].off);
+            LIST(RimNear, RimNears);
+            RimNears near = {0};
+            SIZED(&lot.mem, near, n);
+            if (rims) rim_nears(rims, lot.p.p, lot.n.p, n, near.p);
+            for (size_t j = k % 8; rims && j < n; j += 1 + j) { const RimNear one = rim_near_plain(rims, lot.p.p[j], lot.n.p[j]); if (memcmp(&near.p[j], &one, sizeof one)) SAY("%u: another edge among others than by itself\n", i); }
+            batch_close(&lot);
+        }
+        mem_close(&m);
+    }
+}
 /// What is left of a painting is the painting: its files and what is said of it, not what it was worked out with.
 static void left_over(void) {
     Mem m, own;
@@ -689,6 +732,7 @@ static void all(void) {
     edges();
     steps_alike();
     balls_round();
+    lines();
     left_over();
     detailed();
     uint64_t sum = 0;

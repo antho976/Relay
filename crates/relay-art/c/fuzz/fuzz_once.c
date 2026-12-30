@@ -22,12 +22,10 @@ static void well(Mem *m, uint8_t which, Bytes *to) {
         HideMarks h = {.side = 0.01f, .s = 1.f};
         PUSH(m, h.bits, ((HideBit){.line = HIDE_LINE_FOLD, .b = {{0.01f, 0.f, 0.f}}, .wide = {0.001f, 0.001f}, .long_ = 0.01f}));
         PUSH(m, h.dots, ((HideDot){.spot = HIDE_SPOT_MOLE, .up = {{0.f, 0.f, 1.f}}, .way = {{1.f, 0.f, 0.f}}, .long_ = 1.f, .r = 0.001f}));
-        PUSH(m, h.boxes, ((HideBox){7, 0, 2}));
-        PUSH(m, h.held, 0);
-        PUSH(m, h.held, 1);
         for (int i = 0; i < 2; i++) PUSH(m, h.skin, (MarkedHere){0});
         hide_marks_pack(m, to, &h);
     } else if (which == 1) fig_clip_keep(m, to, &(FigClipOf){&f, f.clips.p});
+    else if (which == 3) fig_thin_keep(m, to, &f);
     else {
         FigSwayed s = {0};
         Pose p = {0};
@@ -48,7 +46,7 @@ size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed
         Mem m;
         mem_open(&m);
         Bytes b = {0};
-        const uint8_t which = (uint8_t)(seed / 61 % 3);
+        const uint8_t which = (uint8_t)(seed / 61 % 4);
         bytes_put(&m, &b, &which, 1);
         well(&m, which, &b);
         if (b.n <= most_) { copy(p, b.p, b.n); n = b.n; }
@@ -63,17 +61,21 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     mem_open(&m);
     const Bytes b = {(uint8_t *)(uintptr_t)(p + 1), n - 1, n - 1};
     const Figure f = stood(&m);
-    if (p[0] % 3 == 0) {
+    if (p[0] % 4 == 0) {
         HideMarks h;
-        if (hide_marks_unpack(&m, &b, 2, &h)) {
+        if (hide_marks_unpack(&m, &b, 2, 1, &h)) {
             V3s at = {0}, up = {0};
             for (int i = 0; i < 8; i++) { PUSH(&m, at, v3((float)i * 0.003f, 0.f, 0.f)); PUSH(&m, up, v3(0.f, 0.f, 1.f)); }
             float said[8][MARKED_SAYS];
             hide_run(&h, at, up, 0.001f, said);
             fuzz_look(said, sizeof said);
             LOOK(h.skin);
+            hide_marks_done(&h);
         }
-    } else if (p[0] % 3 == 1) {
+    } else if (p[0] % 4 == 3) {
+        Figure less;
+        if (fig_thin_kept(&m, &b, &f, &less)) { LOOK(less.mesh.at); LOOK(less.mesh.corners); LOOK(less.skin); for (size_t i = 0; i < less.morphs.n; i++) LOOK(less.morphs.p[i].moves); }
+    } else if (p[0] % 4 == 1) {
         Clip c;
         if (fig_clip_kept(&m, &b, &f, &c)) { fuzz_look(c.name, strlen(c.name)); for (size_t i = 0; i < c.frames.n; i++) LOOK(c.frames.p[i]); }
     } else {

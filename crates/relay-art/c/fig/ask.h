@@ -26,6 +26,9 @@ typedef struct {
     /// was made from. Always written, over what was there.
     bool (*had_named)(void *of, Mem *m, const char *kind, Text name, Bytes *out);
     void (*keep_named)(void *of, const char *kind, Text name, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
+    /// The same of what is known by all that it was made from, 32 bytes, whoever's it is: a skin with fewer triangles, what is seen of a face.
+    bool (*had_known)(void *of, Mem *m, const char *kind, const uint8_t key[32], Bytes *out);
+    void (*keep_known)(void *of, const char *kind, const uint8_t key[32], double begun, bool (*fill)(Mem *m, Bytes *to, const void *what), const void *what);
 } FigShelf;
 /// What is made elsewhere; fig/body.h has the words for it. `run`: whose recipe it is, for "did you mean".
 typedef struct FigAsk {

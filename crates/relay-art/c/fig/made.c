@@ -395,7 +395,7 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
     *at = r->texture ? r->texture->span : r->span;
     for (size_t i = 0; i < shares && !r->folk; i++) {
         size_t tris = place((double)faces_of(&f.mesh) * r->done->lods.p[i]);
-        if (!fig_fewer(m, &f, f.clips, tris > 4 ? tris : 4, n->threads, &out->lods[i], why)) return false;
+        if (!fig_fewer_once(m, n, &f, f.clips, tris > 4 ? tris : 4, &out->lods[i], why)) return false;
         out->lods[i].clips = (Clips){0};
         if (r->texture) { out->lods[i].mesh = fig_lent(m, &out->lods[i].mesh); fig_untinted(m, &out->lods[i].mesh); }
         STEP_DONE();
@@ -471,9 +471,9 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
         *at = r->span;
         if (faces_of(&f.mesh) > many) {
             Figure low; Clips by = f.clips;
-            if (!fig_fewer(m, &f, by, many > 4 ? many : 4, n->threads, &low, why)) return false;
+            if (!fig_fewer_once(m, n, &f, by, many > 4 ? many : 4, &low, why)) return false;
             f = low;
-            for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer(m, &out->lods[i], by, tris > 4 ? tris : 4, n->threads, &low, why)) return false; out->lods[i] = low; }
+            for (size_t i = 0; i < shares; i++) { size_t tris = place((double)many * r->done->lods.p[i]); if (!fig_fewer_once(m, n, &out->lods[i], by, tris > 4 ? tris : 4, &low, why)) return false; out->lods[i] = low; }
         }
     }
     if (hair) fig_hair_onto(m, hair, &f, out->lods, shares, &out->maps);

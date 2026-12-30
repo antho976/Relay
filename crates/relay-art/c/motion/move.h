@@ -11,6 +11,7 @@
 // Calls that may fail answer false and tell why in words (`why`).
 #pragma once
 #include "mesh/bvh.h"
+#include "mesh/sights.h"
 #include "mesh/winding.h"
 #include "recipe/recipe.h"
 #include "rig/motion.h"
@@ -124,7 +125,7 @@ typedef struct { size_t up, low; V3s over, pts; float give[2]; bool has_from; V3
 LIST(Lap, Laps);
 typedef struct { size_t i; V3 low, down; float far; } Tucked;
 LIST(Tucked, Tuckeds);
-typedef struct { const Lap *lap; Bvh tree; V3 about; float gap; Tuckeds tucked; } LapUnder;
+typedef struct { const Lap *lap; Sights seen; V3 about; float gap; Tuckeds tucked; } LapUnder;
 LIST(LapUnder, LapUnders);
 bool slip_new(Mem *m, const Lap *lap, V3 about, LapUnder *out);            // false: the two do not lie so at rest
 V3s slip_beneath(Mem *m, V3s over, V3 from, V3s places);

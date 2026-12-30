@@ -16,6 +16,7 @@ typedef struct {
     float (*within)(const void *of, size_t chart, const Round *at);      // Chart::within
     float (*cover)(const void *of, size_t chart, float far, float px);   // Chart::cover
     void (*run)(const void *of, V3s p, V3s n, float px, float (*out)[MARKED_SAYS]);      // Marks::run
+    void (*ready)(const void *of);                                       // makes what `run` would make when first asked; NULL for nothing
 } Marked;
 /// `is`: c/recipe's RHideMarkIs; `h`: NULL for a skin without marks. It stays where it is as long as the batch does.
 void marked_run(const Marked *h, uint32_t is, Batch *b, Floats out);

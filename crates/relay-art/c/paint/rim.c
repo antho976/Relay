@@ -403,6 +403,56 @@ RimNear rim_near(const Rims *r, V3 p, V3 n) {
     }
     return out;
 }
+/// The lengths by the square `wide_` that can count for any place within `far` of `mid`, in the order they lie there, into `some`: how many.
+static size_t rim_some(const Rims *r, const Lot *l, const int32_t wide_[3], V3 mid, float far, uint32_t *some, size_t room) {
+    const size_t head = cell_key(wide_) & (l->heads.n - 2);
+    size_t n = 0;
+    for (uint32_t c = l->heads.p[head], end = l->heads.p[head + 1]; c < end; c++) {
+        if (memcmp(l->cells.p[c].at, wide_, 12)) continue;
+        for (uint32_t i = l->cells.p[c].from, to = l->cells.p[c + 1].from; i < to; i++) {
+            const Rim *s = &l->segs.p[l->in.p[i]];
+            const V3 w = sub(mid, s->a), off = sub(w, mul(s->e, withinf(dot(w, s->e) * s->by, 0.f, 1.f)));
+            const float reach = r->reach + s->half + far;
+            if (dot(off, off) > reach * reach) continue;
+            if (n == room) return SIZE_MAX;
+            some[n++] = l->in.p[i];
+        }
+        break;
+    }
+    return n;
+}
+void rim_nears(const Rims *r, const V3 *p, const V3 *ways, size_t n, RimNear *out) {
+    enum { FEW = 16, ROOM = 2048 };
+    uint32_t some[ROOM];
+    for (size_t from = 0, to; from < n; from = to) {
+        // A few that lie in one square.
+        int32_t wide_[3], next[3];
+        cell_at(p[from], r->cell * WIDE, wide_);
+        V3 lo = p[from], hi = lo;
+        for (to = from + 1; to < n && to < from + FEW; to++) {
+            cell_at(p[to], r->cell * WIDE, next);
+            if (memcmp(next, wide_, 12)) break;
+            for (int k = 0; k < 3; k++) { lo.c[k] = leastf(lo.c[k], p[to].c[k]); hi.c[k] = mostf(hi.c[k], p[to].c[k]); }
+        }
+        const V3 mid = lerp(lo, hi, .5f);
+        // A hair more, as places are rounded.
+        const float far = len(sub(hi, mid)) * 1.001f + r->reach * 1e-3f + len(mid) * 4e-6f;
+        for (int k = 0; k < 2; k++) {
+            const Lot *l = &r->of[k];
+            const size_t many = to - from > 2 ? rim_some(r, l, wide_, mid, far, some, ROOM) : SIZE_MAX;
+            for (size_t i = from; i < to; i++) {
+                if (many == SIZE_MAX) { out[i].of[k] = rim_near(r, p[i], ways[i]).of[k]; continue; }
+                int32_t at[3];
+                float best = FLT_MAX, sharp = 0.f;
+                cell_at(p[i], r->cell, at);
+                const float sure = sure_of(r, p[i]);
+                for (size_t j = 0; j < many; j++) nearer(r, &l->segs.p[some[j]], p[i], ways[i], at, sure, &best, &sharp);
+                out[i].of[k].off = best;
+                out[i].of[k].sharp = sharp;
+            }
+        }
+    }
+}
 RimNear rim_near_plain(const Rims *r, V3 p, V3 n) {
     RimNear out;
     int32_t at[3];

@@ -336,7 +336,7 @@ static void up_run(void *of, const void *what, Batch *b, const Scene *s, Floats 
         if (!rims) { FILL(out, 0.f); return; }
         bool fresh;
         RimNear *near = batch_kept(b, &near_edges, sizeof *near, &fresh);
-        if (fresh) for (size_t i = 0; i < b->p.n; i++) near[i] = rim_near(rims, b->p.p[i], b->n.p[i]);
+        if (fresh) rim_nears(rims, b->p.p, b->n.p, b->p.n, near);
         for (size_t i = 0; i < out.n; i++) out.p[i] = rim_much(((const RimAsk *)what)->r, is->is == WHAT_CREASE, &near[i]);
         return;
     }
@@ -1116,6 +1116,13 @@ static float middle_of(Mem *own, Floats of, Ids piece) {
 }
 static void wide_of(Mem *m, Reals *w, double x) { for (size_t i = 0; i < w->n; i++) if (w->p[i] == x) return; PUSH(m, *w, x); }
 
+/// What a part above makes when it is first asked is made before the pixels are shared out: among them one thread would, and the others wait.
+static bool readied(const void *of, const Field *f) {
+    const Ctx *w = of;
+    if (f->is == F_ABOVE && ((const What *)f->what)->is >= WHAT_ABOVE) w->stuffs->above.ready(w->found->above, f->what, w->threads);
+    return false;
+}
+
 Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs, unsigned threads) {
     size_t side = ask->side, all = side * side, many = ask->layers.n;
     const Mesh *mesh = ask->model->mesh;
@@ -1156,7 +1163,13 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     s->worked = ask->worked;
     s->tiled = ask->tiled;
     s->tile = ask->tile;
-    s->above = (Above){&w, up_run, up_line, up_off, up_boards, up_ends, up_course};
+    s->above = (Above){&w, up_run, up_line, up_off, up_boards, up_ends, up_course, NULL};
+    s->known = (StampAts){0};
+    if (s->stamps.n > 8) {
+        for (size_t i = 0; i < every.n; i++) EACH_FIELD(every.p[i], f) field_known(&own, s, f);
+        if (ask->shaded) field_known(&own, s, &ask->shade);
+        field_knows(s);
+    }
     w.found = found;
 
     if (!there_) for (size_t i = 0; i < every.n; i++) EACH_FIELD(every.p[i], f) shore_find(&w, f);
@@ -1168,6 +1181,12 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         tall |= l->height != NULL; levels |= l->level > 0.; glows |= l->glow.is != PAINT_NONE; clear |= l->alpha != NULL; sees |= l->clear != NULL; grained |= l->grain > 0;
     }
     tall = tall && !there_ && (!again || again_stands(ask, some));
+    if (stuffs && stuffs->above.ready) {
+        for (size_t i = 0; i < many; i++) if (tall || !again || AT(some, i))
+            for (size_t k = 0; ask->layers.p[i].is && k < ask->layers.p[i].coats.n; k++) again_coat(ask->layers.p[i].coats.p[k], readied, &w);
+        for (size_t i = 0; i < ask->over.n; i++) again_coat(ask->over.p[i], readied, &w);
+        if (ask->shaded) again_any(&ask->shade, readied, &w);
+    }
     Heights h = {.w = &w};
     Over under = {0};
     const Over *fine = NULL;
@@ -1312,6 +1331,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     out.light = (float)((double)sum.light / n);
     s->probes = (Probes){0};
     s->worked = (Kepts){0};
+    s->known = (StampAts){0};
     s->above = (Above){0};
     found->p.ask = NULL;
     if (again || (!ask->tiled && many < NOTHING)) out.painted = again_new(ask, found, c.kinds, raw, from, each, out.files, out.notes);
@@ -1371,7 +1391,7 @@ void paint_numbers(Mem *m, const Mesh *body, Marks marks, V3s n, const Field *co
     Ctx c = {.ask = &ask, .stuffs = stuffs, .found = found, .threads = threads};
     Scene *s = &found->scene;
     s->marks = marks;
-    s->above = (Above){&c, up_run, up_line, up_off, up_boards, up_ends, up_course};
+    s->above = (Above){&c, up_run, up_line, up_off, up_boards, up_ends, up_course, NULL};
     for (size_t i = 0; i < many; i++) { out[i] = (Floats){0}; SIZED(m, out[i], n.n); FILL(out[i], 0.f); }
     Numbering job = {body, s, fields, many, n, cell * 0.6f, out};
     share((n.n + RUN - 1) / RUN, 1, threads, number_some, &job);

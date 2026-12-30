@@ -539,6 +539,33 @@ bool fig_mended_kept(Mem *m, const uint8_t *p, size_t n, size_t points, FigMende
     return ok;
 }
 
+// ---- one with fewer triangles
+static void thinner(Keep *k, Figure *f) { mesh(k, &f->mesh); hangs(k, &f->skin); morphs(k, &f->morphs); }
+bool fig_thin_keep(Mem *m, Bytes *to, const void *of) { Figure one = *(const Figure *)of; Keep k = {.io = {.m = m, .to = to, .ok = true}}; thinner(&k, &one); return k.io.ok; }
+bool fig_thin_kept(Mem *m, const Bytes *b, const Figure *on, Figure *out) {
+    Figure one = *on; Keep k = {.io = {.m = m, .from = {b->p, b->n}, .ok = true}};
+    thinner(&k, &one);
+    // The names of its shapes are those it had.
+    bool ok = k.io.ok && !k.io.from.n && one.morphs.n == on->morphs.n && one.skin.n == one.mesh.at.n;
+    for (size_t i = 0; ok && i < one.skin.n; i++) for (int c = 0; c < HANGS; c++) ok = ok && (one.skin.p[i].c[c].bone < on->joints.n || one.skin.p[i].c[c].by == 0.f);
+    for (size_t i = 0; ok && i < one.morphs.n; i++) for (size_t j = 0; ok && j < one.morphs.p[i].moves.n; j++) ok = one.morphs.p[i].moves.p[j].v < one.mesh.at.n;
+    if (ok) *out = one;
+    return ok;
+}
+bool fig_thin_known(const Figure *f, const V3s *poses, size_t many, size_t tris, float size_, uint8_t key[32]) {
+    Mem own; Bytes b = {0}; Figure one = *f;
+    mem_open(&own);
+    Keep k = {.io = {.m = &own, .to = &b, .ok = true}};
+    thinner(&k, &one);
+    joints(&k, &one.joints);
+    size(&k, &many); size(&k, &tris);
+    for (size_t i = 0; i < many; i++) { V3s at = poses[i]; NUMBERS(&k, at); }
+    ONE(&k, size_); ONE(&k, one.dress); ONE(&k, one.cut); ONE(&k, one.sewn);
+    if (k.io.ok) { const ShelfKey is = shelf_key(b.p, b.n); memcpy(key, is.b, sizeof is.b); }
+    mem_close(&own);
+    return k.io.ok;
+}
+
 /// Word by word: what was something is something, and what was nothing is nothing. A list with nothing in it may have room there and none here.
 static bool there(const void *was, const void *is, size_t n) {
     for (size_t i = 0; i + 8 <= n; i += 8) {

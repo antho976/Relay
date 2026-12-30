@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "mesh/bvh.h"
+#include "mesh/sights.h"
 #include "mesh/close.h"
 #include "mesh/winding.h"
 
@@ -201,6 +202,24 @@ static int lattices(Mem *mem, uint32_t *s, const Mesh *of, size_t *odds) {
     }
     return 0;
 }
+/// Rays from one place against each down the tree, from far off, from near by and from in a face, where it is seen from its edge.
+static int arounds(Mem *mem, uint32_t *s, const Mesh *of) {
+    const Mesh t = mesh_triangulate(mem, of);
+    const Bvh b = bvh_new(mem, mesh_tri3s(mem, t.at, t.corners), 4);
+    for (int i = 0; i < 40; i++) {
+        const V3 o = i % 4 == 1 ? AT(t.at, next(s) % t.at.n) : some(s, i % 4 == 2 ? 0.3f : 2.5f);
+        const Sights a = sights_new(mem, &b, o);
+        for (int k = 0; k < 1500; k++) {
+            V3 d = k % 5 == 0 ? unit(sub(AT(t.at, next(s) % t.at.n), o)) : k % 5 == 1 ? (V3){{(float)(k % 3 == 0), (float)(k % 3 == 1), k % 3 == 2 ? -1.f : 0.f}} : unit(some(s, 2.f));
+            if (k % 50 == 7) d = mul(d, 1e-4f);
+            const float reach = k % 11 ? 0.05f + 3.f * real(s) : HUGE_VALF;
+            Hit h = {0}, g = {0};
+            const bool is = bvh_ray(&b, o, d, reach, &h);
+            if (sights_ray(&a, d, reach, &g) != is || g.t != h.t || g.tri != h.tri) return printf("ray %d of %d from one place %a, by itself %a\n", k, i, (double)g.t, (double)h.t), 1;
+        }
+    }
+    return 0;
+}
 /// Rays from one point together against each by itself.
 static int bunches(Mem *mem, uint32_t *s, const Mesh *of) {
     const Mesh t = mesh_triangulate(mem, of);
@@ -338,6 +357,7 @@ static int truths(void) {
     if (lattices(&mem, &s, &round, &odds) || lattices(&mem, &s, &t, &odds) || lattices(&mem, &s, &few, &odds)) return 1;
     if (nooks(&mem, &s)) return 1;
     if (bunches(&mem, &s, &round) || bunches(&mem, &s, &t) || bunches(&mem, &s, &few)) return 1;
+    if (arounds(&mem, &s, &round) || arounds(&mem, &s, &t) || arounds(&mem, &s, &few)) return 1;
     printf("a ball, and 3000 questions, %zu rays met, %zu places of lattices left open; ", met, odds);
     // One thread and eight.
     uint64_t all = 0;

@@ -263,6 +263,7 @@ static void key_of(const FigNeeds *n, const char *what, const Way *w, const void
     blake3_hasher_init(&h); blake3_hasher_update(&h, n->key, 32); blake3_hasher_update(&h, o.to.p, o.to.n); blake3_hasher_finalize(&h, out, 32);
     mem_close(&own);
 }
+LIST(HideMarks, MarksList);
 /// Marks made ready to be painted by.
 static RHideMarks *ready(Mem *m, const HideMarks *is, const uint8_t key[32]) {
     const HideMarks *kept = KEPT(m, HideMarks, *is); Marked say = hide_marked(kept); RHideMarks o = {.made = KEPT(m, Marked, say)};
@@ -270,18 +271,21 @@ static RHideMarks *ready(Mem *m, const HideMarks *is, const uint8_t key[32]) {
     return KEPT(m, RHideMarks, o);
 }
 
-/// The lines and pores of a skin, or what an earlier run found of the very same: painted in another colour, or in another clip, none is another.
-static bool hides_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const HideOver *over, const uint8_t key[32], HideMarks *out, RSpan *at, const char **why) {
-    const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; Bytes there;
-    if (!l) return hide_made(m, over, &r->hides, key, out, at, why);
-    mem_open(&own);
-    bool ok = l->had(n->ask->of, &own, r, "hide", key, &there) && hide_marks_unpack(m, &there, over->mesh->at.n, out);
-    mem_close(&own);
-    if (ok) return true;
-    const double begun = l->now();
-    ok = hide_made(m, over, &r->hides, key, out, at, why);
-    if (ok) l->keep(n->ask->of, r, "hide", key, begun, hide_marks_pack, out);
-    return ok;
+/// What is found on a skin, or what an earlier run found of the very same: painted in another colour, or in another clip, none is another.
+typedef struct { Mem *m; const RFigureRecipe *r; const FigNeeds *n; const HideOver *over; MarksList *all; } Finding;
+static bool marks_once(const Finding *f, const char *kind, const void *of, const uint8_t key[32], HideMarks *out, RSpan *at, const char **why) {
+    Mem *m = f->m; const FigShelf *l = f->n->ask ? f->n->ask->shelf : NULL; Mem own; Bytes there;
+    if (l) {
+        mem_open(&own);
+        const bool had = l->had(f->n->ask->of, &own, f->r, kind, key, &there) && hide_marks_unpack(m, &there, f->over->mesh->at.n, f->n->threads, out);
+        mem_close(&own);
+        if (had) { PUSH(m, *f->all, *out); return true; }
+    }
+    const double begun = l ? l->now() : 0.;
+    if (*kind == 'h' ? !hide_made(m, f->over, of, key, out, at, why) : *kind == 's' ? !hide_stained(m, f->over, of, key, out, at, why) : !hide_inked(m, f->over, of, key, out, at, why)) return false;
+    PUSH(m, *f->all, *out);
+    if (l) l->keep(f->n->ask->of, f->r, kind, key, begun, hide_marks_pack, out);
+    return true;
 }
 
 bool fig_mouth_goes(Mem *m, const Mesh *mesh, const Words *mats, Flags *out, V3 *low, V3 *high) {
@@ -341,7 +345,30 @@ static bool mouth_out(Mem *m, const RFigureRecipe *r, const Figure *f, Mesh *mes
     mesh->at = to;
     return true;
 }
-bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, RSpan *at, const char **why) {
+/// `rig_seen`, or what an earlier run found of the very same skin: a clip or a colour changes none of it, and a guard's took a second and a half.
+static bool floats_fill(Mem *m, Bytes *to, const void *of) { const Floats *x = of; bytes_put(m, to, x->p, x->n * sizeof *x->p); return true; }
+static void seen_once(Mem *m, const FigNeeds *n, const Figure *f, Mesh *mesh) {
+    static const char *const by[] = {"plate", "part", "leaf"};
+    const FigShelf *l = n->ask ? n->ask->shelf : NULL; const Words names = moved_plains(m, f); const Ids none = {0};
+    if (!l || !u32s(mesh, by[0])) { rig_seen(m, f, mesh, n->threads); return; }
+    HoardAsk ask = hoard_ask("seen");
+    HOARD_LIST(&ask, mesh->at); HOARD_LIST(&ask, mesh->from); HOARD_LIST(&ask, mesh->corners);
+    for (size_t i = 0; i < 3; i++) { const Ids *x = u32s(mesh, by[i]); HOARD_LIST(&ask, x ? *x : none); }
+    hoard_skin(&ask, f->skin, none);
+    for (size_t i = 0; i < names.n; i++) hoard_say(&ask, names.p[i], strlen(names.p[i]) + 1);
+    const HoardKey key = hoard_key(&ask); Bytes there; Data d = {.kind = OF_F32};
+    if (l->had_known(n->ask->of, m, "seen", key.b, &there) && there.n == faces_of(mesh) * sizeof *d.f32.p) {
+        SIZED(m, d.f32, faces_of(mesh));
+        memcpy(d.f32.p, there.p, there.n);
+        mesh_set(m, mesh, "seen", BY_FACE, &d);
+        return;
+    }
+    const double begun = l->now();
+    rig_seen(m, f, mesh, n->threads);
+    const Layer *is = mesh_layer(mesh, "seen");
+    if (is && is->data.kind == OF_F32) l->keep_known(n->ask->of, "seen", key.b, begun, floats_fill, &is->data.f32);
+}
+static bool painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, MarksList *found, RSpan *at, const char **why) {
     RTexture small = *r->texture; const RTexture *t = &small; High high = {0}; uint32_t own = 1;
     if ((t->quick.is || t->shown.is) && n->paint) { FigNotes had = {0}; for (size_t i = 0; i < f->mats.n; i++) PUSH(m, had, f->mats.p[i]); n->paint->sized(n->paint->of, m, &small, &f->mesh, &had); }
     double shade = r->done && r->done->ao > 0. ? r->done->ao : 0.1;
@@ -407,17 +434,18 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     }
     if (skin.n || r->inks.n || r->stains.n) { over.face = fig_seen(m, r, n, f); if (r->human) over.person = person(m, r->human, n->threads); }
 #define FACES(says) do { over.is = (Flags){0}; SIZED(m, over.is, faces_of(mesh)); for (size_t t_ = 0; t_ < over.is.n; t_++) { uint32_t s = at_or(lay.slot, t_, UINT32_MAX); (void)s; over.is.p[t_] = (says); } } while (0)
+    const Finding finding = {m, r, n, &over, found};
     if (skin.n) {
         key_of(n, "hide", recipe_way_RHideRecipes(), &r->hides, lay.skins, high.is, key);
         FACES(on_skin(&lay, t_));
-        if (!hides_once(m, r, n, &over, key, &marks, at, why)) return false;
+        if (!marks_once(&finding, "hide", &r->hides, key, &marks, at, why)) return false;
         paint = filled(m, &paint, ready(m, &marks, key), lay.skins);
     }
     for (size_t i = 0; i < r->inks.n; i++) {
         const RInkRecipe *h = &r->inks.p[i];
         key_of(n, "ink", recipe_way_RInkRecipe(), h, lay.skins, high.is, key);
         FACES(s < lay.mats->n && hide_ink_on(h, recipe_words(lay.mats->p[s]), lay.skins));
-        if (!hide_inked(m, &over, h, key, &marks, at, why)) return false;
+        if (!marks_once(&finding, "ink", h, key, &marks, at, why)) return false;
         paint = hide_ink_filled(m, &paint, h, ready(m, &marks, key), lay.skins);
     }
     // What grew on it or was cut into it has paint of its own, if the recipe gives it none.
@@ -430,13 +458,13 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
         const RStainRecipe *h = &r->stains.p[i];
         key_of(n, "stain", recipe_way_RStainRecipe(), h, lay.skins, high.is, key);
         FACES(s < lay.mats->n && hide_stain_on(h, recipe_words(lay.mats->p[s]), lay.skins));
-        if (!hide_stained(m, &over, h, key, &marks, at, why)) return false;
+        if (!marks_once(&finding, "stain", h, key, &marks, at, why)) return false;
         paint = hide_stain_filled(m, &paint, h, ready(m, &marks, key), lay.skins);
     }
 
     *at = t->span;
     fig_closest(m, r, f);
-    rig_seen(m, f, &f->mesh, n->threads);
+    seen_once(m, n, f, &f->mesh);
     FigNotes names = {0}, fine = {0}; FigHigh from = {&high.mesh, &fine, own}; Words was = f->mats; Jsons said = f->look.materials;
     for (size_t i = 0; i < f->mats.n; i++) PUSH(m, names, f->mats.p[i]);
     for (size_t i = 0; i < high.mats.n; i++) PUSH(m, fine, high.mats.p[i]);
@@ -474,6 +502,12 @@ bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
         PUSH(m, f->look.materials, k < said.n ? said.p[k] : fig_plain(m, names.p[i]));
     }
     return true;
+}
+bool fig_painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, RSpan *at, const char **why) {
+    MarksList found = {0};
+    const bool ok = painted(m, r, n, f, maps, px, &found, at, why);
+    for (size_t i = 0; i < found.n; i++) hide_marks_done(&found.p[i]);
+    return ok;
 }
 /// A sparser version is white: what shaded it is in the pictures.
 void fig_untinted(Mem *m, Mesh *mesh) {

@@ -308,11 +308,7 @@ static void seen_some(void *of, size_t from, size_t to) {
         c = mul(c, 1.f / (float)many);
         V3 e = unit(sub(AT(m->at, v[0]), c)), b = cross(n, e), o = add(c, mul(n, 0.0004f));
         int free = 0;
-        for (int k = 0; k < 24; k++) {
-            Hit h;
-            const float *w = s->ways[k].c;
-            free += !bvh_ray(&s->tree, o, add(add(mul(e, w[0]), mul(b, w[1])), mul(n, w[2])), 0.12f, &h);
-        }
+        for (int k = 0; k < 24; k++) { const float *w = s->ways[k].c; free += !bvh_meets(&s->tree, o, add(add(mul(e, w[0]), mul(b, w[1])), mul(n, w[2])), 0.12f); }
         float open = (float)free / 24.f, low = AT(*s->plate, t) == 0 && face ? 0.6f : 0.3f, x = leastf(open / 0.4f, 1.f);
         float by = AT(*s->plate, t) ? withinf(powf(0.024f / mostf(AT(s->large, AT(s->lame, t)).area, 1e-5f), 0.25f), 1.2f, 2.f) : 1.f;
         s->on.p[t] = (low + (1.f - low) * x * x * (3.f - 2.f * x)) * by;
