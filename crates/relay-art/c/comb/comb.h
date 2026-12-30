@@ -63,6 +63,7 @@ void comb_combed(Mem *m, const CombAsk *a, CombGround *g, unsigned threads);
 typedef struct { uint32_t hairs, locks, slices; float area, longest, wide; CombHow how; bool fewer; } CombCost;
 Why comb_grown(Mem *m, const CombAsk *a, const CombGround *g, unsigned threads, Mesh *out, CombCost *cost);
 CombPicture comb_picture(CombSort sort, CombHow how);
+bool comb_tight(const CombAsk *a);
 
 // ---- the picture, and where each thing lies on it
 enum { COMB_SIDE = 1024, COMB_CARDS = 7, COMB_BLADE_TILES = 8, COMB_VANES = 4, COMB_SLICES = 16 };

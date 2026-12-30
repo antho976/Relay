@@ -193,7 +193,7 @@ void comb_tails(Mem *m, const CombAsk *a, const CombGround *g, uint32_t tris, un
             if (strands) cost->hairs += made;
         }
         if (area > 0.) {
-            float want = strands ? (float)area * a->density * 0.25f : (float)area * a->cover / mostf(a->lock * a->lock * 4.f, 1e-9f), most_ = room * 0.45f / (strands ? 33.f : a->level ? 12.f : 24.f);
+            float want = strands ? (float)area * a->density * 0.25f : (float)area * a->cover / mostf(a->lock * a->lock * 2.6f, 1e-9f), most_ = room * 0.45f / (strands ? 33.f : a->level ? 12.f : 24.f);
             CombSpots roots = comb_sown(m, g, NULL, place((double)mostf(leastf(want, most_), 6.f)), a->seed + own, false);
             // Each goes to the nearest line.
             CombSpots mine = {0};

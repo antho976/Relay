@@ -184,7 +184,8 @@ Why comb_shells(Mem *m, const CombAsk *a, const CombGround *g, uint32_t slices, 
     }
     for (uint32_t s = 0; s < slices; s++) {
         float u = (float)s / (float)(slices - 1), h = 0.015f + 0.965f * u;
-        CombTile at = comb_tile(COMB_OF_SLICES, COMB_SHELLS, (uint32_t)(u * (float)(COMB_SLICES - 1) + 0.5f));
+        // Of two or three the upper one is where hair is still close: its tips alone would leave the dark of the roots.
+        CombTile at = comb_tile(COMB_OF_SLICES, COMB_SHELLS, (uint32_t)((slices > 3 ? u : u * 0.35f) * (float)(COMB_SLICES - 1) + 0.5f));
         uint32_t first = (uint32_t)k->at.n;
         for (size_t i = 0; i < base.n; i++) {
             const Base *b = &AT(base, i);

@@ -1,0 +1,22 @@
+Hair, fur, feathers, grass, moss, bristles combed by hand on any solid or figure: a rug, a brush, a mammoth, a helmet crest, brows.
+s.comb(kind, length, ..) or solid.comb(on, kind, length, ..): a solid of hair alone, with colours and pictures of its own: add it beside `on`
+  kind hair fur wool bristle grass moss feather; metres; on= a solid or a Figure (as it stands)
+  Where: by= how much, a field, 0 none (tex.toward tex.facing tex.noise ..); side= "top" "sides" or a way; cut= within= solids it ends at
+  Length, lift (degrees off the skin), curl and mix (0 to 1, share of other=) take a number or a field.
+  Which way it lies: lines=[[(x, y, z), ..], ..] combed along, reach= how far each counts; way=(x, y, z) elsewhere; untold it hangs
+    part=[(x, y, z), ..] a parting; swirl=((x, y, z), degrees, reach)
+  How: lock= metres wide, clump= 1 to points, -1 spread; curl= metres, turns= a metre; wave frizz uneven wet stiff fall= 0 up
+  Tied: into=[(x, y, z), ..] gathers all of it into a tail along that line; plait=3 a braid (2 rope to 6), thick=, tied=[.1, .9]
+    bent into a loop it is a knot or a bun
+  Made of: how="strands" each hair, for few and thick (brows, brush, blades near); "strips" of many, for fur and hair; "shells" slices, for short
+    and dense (rug, moss, wool). tris= the most, cover= layers of strips (2.8), n= or density= a square metre, wide= of a hair
+    lods="auto" combs it again for afar, over a coat of its colour. art_query(recipe, {"comb": "SM_X"}): what each way costs.
+  Colour: color= root= tip= other= wet=; seed=. Give what is under it the hair's colour: gaps do not show.
+```
+body = solid.ball(.3).move((0, 0, .3))
+a = Asset("SM_Beast")
+a.add(body, "Hide")
+a.add(body.comb("fur", .02 + .05 * tex.toward((0, 0, .5), (0, 0, .1)), lines=[[(0, -.3, .4), (0, .3, .4)]], color="#5b3520", tip="#a06a3c"), "Fur")
+a.add(body.comb("hair", .2, by=tex.toward((0, -.2, .4), (0, -.25, .45)), into=[(0, -.3, .45), (0, -.42, .4), (0, -.45, .1)], plait=3, thick=.03, tied=.9), "Tail")
+a.done(lods="auto")
+```

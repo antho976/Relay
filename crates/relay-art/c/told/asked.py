@@ -11,7 +11,7 @@ import glob, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 C = os.path.dirname(HERE)
 # Where a list of calls belongs: how a recipe writes them; a_..: of a value, whatever that is called there.
-WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "call_PATHS": "path", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
+WHOSE = {"call_SOLIDS": "solid", "call_MODELS": "solid", "comb_CALLS": "solid", "call_PATHS": "path", "call_TEXS": "tex", "call_BODIES": "tex", "call_SUITS": "tex", "call_WORLDS": "world", "call_PLACES": "world",
     "call_ROOMS": "room", "call_CAVES": "cave", "call_FORGES": "forge", "call_FORGED": "forge", "forged_ARMS": "forge", "forged_GUNS": "forge", "call_ROBOTS": "forge", "call_INSECTS": "forge", "call_FISHES": "world", "call_CARRIED": "forge", "call_CLOTHS": "cloth", "call_SEWS": "cloth",
     "call_PHYSICS": "physics", "call_FARS": "far", "folk_CALLS": "folk", "call_ALONES": "", "call_START_FIGURE": "", "call_ASSETS": "a", "ON_FIGURE": "f", "ON_PLACE": "p", "call_ON_SOLID": "a_solid", "ON_CLIP": "a_clip", "ON_SIM": "a_sim", "ON_FIELD": "a_field",
     "ON_MAT": "a_material", "ON_KIT": "a_kit", "ON_PIECE": "a_piece", "ON_GOODS": "a_piece", "ON_CAVE": "a_cave", "ON_DUNGEON": "a_dungeon", "ON_SET": "a_set", "ON_PIECES": "k", "ON_XF": "an_xf", "ON_RNG": "an_rng"}
@@ -62,7 +62,7 @@ class File:
             self.natives[m[1]] = [parts(p[1:-1]) for p in ([("{" + body + "}")] if body.startswith('"') else parts(body)) if p.startswith("{")]
 USUAL = r'\b(?:real|count|flag|text|call_share|call_above|above|ranged|counted|read_|call_one_of|one_of|times|metric|from_0|within_0|call_axis|axis_of|side_of|more)\((?:s, )?(?:real\(|count\()?&?b, "(\w+)", ([-+.\w]+|"[^"]*")\s*[,)]'
 def calls():
-    files = {p: File(p) for p in sorted(glob.glob("call/*.c", root_dir=C)) + ["kit/calls.c", "make/cover.c", "folk/said.c"] if not p.endswith("test.c")}
+    files = {p: File(p) for p in sorted(glob.glob("call/*.c", root_dir=C)) + ["kit/calls.c", "make/cover.c", "folk/said.c", "comb/said.c"] if not p.endswith("test.c")}
     fns, lists, params = {}, {}, {}
     for f in files.values():
         for to, of in ((fns, f.fns), (lists, f.lists), (params, f.params)):

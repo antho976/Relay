@@ -71,7 +71,7 @@ RCombLook comb_look(const RCombed *c, D3 color, const D3 *root, const D3 *tip) {
     CombPicture of = comb_picture(a.sort, a.how);
     if (a.into.n) of = COMB_OF_HAIR;
     // A curl too close for a strip to follow is on its picture; a wave is on both.
-    const float close = a.curl > 0.f && (a.curl < a.lock * 0.35f || a.length * a.turns > 3.5f) ? withinf(0.35f + a.curl / mostf(a.lock, 1e-6f), 0.f, 1.f) : 0.f;
+    const float close = comb_tight(&a) ? withinf(0.35f + a.curl / mostf(a.lock, 1e-6f), 0.f, 1.f) : 0.f;
     RCombLook l = {.of = recipe_words(PICTURE[of]), .color = color, .root = root ? *root : dmul(color, of == COMB_OF_SLICES ? 0.35 : 0.5), .tip = tip ? *tip : dmul(color, 1.25),
         .curl = (double)mostf(close, a.wave * 0.4f), .clump = (double)a.clump, .wet = (double)a.wet, .blunt = a.sort == COMB_BRISTLE ? 1. : 0., .seed = c->seed,
         .hair = of == COMB_OF_HAIR && (a.sort == COMB_HAIR || a.sort == COMB_FUR) && a.how == COMB_STRIPS};

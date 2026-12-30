@@ -44,7 +44,7 @@ static RD3sList lines_of(Bound *b, const char *name) {
     const Val *p;
     size_t n = 0;
     if (!star_a_list(s, v, what, &p, &n)) return o;
-    if (n > 200) star_fail(s, "%s has %zu lines; 200 are the most", what, n);
+    if (n > 200) star_fail(s, "%s has %i lines; 200 are the most", what, (int64_t)n);
     for (size_t i = 0; i < n && !BAD; i++) { D3s one = call_line(s, p[i], what); ADD(o, one); }
     return o;
 }

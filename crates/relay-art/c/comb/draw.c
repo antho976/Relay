@@ -37,7 +37,9 @@ static void hairs(GroomSheet *s, const CombDraw *d, Column c, uint32_t own, uint
         // Shorter to the sides, and no two alike: no strip ends in a line.
         float side = fabsf(x * 2.f - 1.f), end = full > 0.5f ? 1.05f : (0.98f - 0.34f * luck * luck - 0.24f * side * side) * (1.f - 0.1f * comb_luck(d->seed, own * 64 + (uint32_t)(x * (float)points), 5));
         if (d->blunt > 0.5f && full < 0.5f) end = 0.93f + 0.06f * luck;
-        float phase = comb_luck(d->seed, id, 6) * 1.2f + comb_luck(d->seed, own, 7) * COMB_TURN, turns = 1.5f + d->curl * 7.f, swing = (0.02f + 0.16f * d->curl) * (full > 0.5f ? 0.5f : 1.f);
+        // Hairs that run together wind together, and no two such bundles alike: else the strip is a saw blade.
+        const uint32_t bundle = d->curl > 0.3f && full < 0.5f ? own * 64 + (uint32_t)(x * (float)points) : own;
+        float phase = comb_luck(d->seed, id, 6) * (bundle == own ? 1.2f : 2.2f) + comb_luck(d->seed, bundle, 7) * COMB_TURN, turns = (1.5f + d->curl * 3.5f) * (bundle == own ? 1.f : 0.75f + 0.5f * comb_luck(d->seed, bundle, 11)), swing = (0.02f + 0.11f * d->curl) * (full > 0.5f ? 0.5f : 1.f);
         float clump = full > 0.5f ? d->clump * 0.4f : withinf(d->clump + 0.4f * d->wet, 0.f, 0.95f), rough = comb_mix(0.42f, 0.22f, d->wet) + 0.12f * comb_luck(d->seed, id, 8), bow = comb_side(d->seed, id, 9) * 0.06f;
         V2 last = {{0.f, 0.f}};
         // Nor does it begin in one: a root line shows on every strip that lies over others.
@@ -159,10 +161,16 @@ static void sheet_of_slices(GroomSheet *s, const CombDraw *d) {
             float luck = comb_luck(d->seed, i, 11), end = 1.f - 0.5f * luck * luck;
             if (u >= end || !k) continue;
             float gx = (float)(i % EACH) + 0.5f + 0.42f * comb_side(d->seed, i, 12), gy = (float)(i / EACH) + 0.5f + 0.42f * comb_side(d->seed, i, 13);
-            // Its lock's middle, one of so many each way, as they stand on this tile.
+            // The lock whose middle is nearest, on this tile or, over its edge, on the next one: no two locks part along a line of the grid.
             const float cell = (float)EACH / (float)LOCKS;
-            uint32_t cx = (uint32_t)(gx / cell) % LOCKS, cy = (uint32_t)(gy / cell) % LOCKS, lock = cy * LOCKS + cx;
-            float mx = ((float)cx + 0.5f + 0.28f * comb_side(d->seed, lock, 14)) * cell, my = ((float)cy + 0.5f + 0.28f * comb_side(d->seed, lock, 15)) * cell;
+            int hx = (int)(gx / cell), hy = (int)(gy / cell);
+            uint32_t lock = 0;
+            float mx = gx, my = gy, best = FLT_MAX;
+            for (int wx = hx - 2; wx <= hx + 2; wx++) for (int wy = hy - 2; wy <= hy + 2; wy++) {
+                uint32_t own = (uint32_t)((wy + 2 * LOCKS) % LOCKS * LOCKS + (wx + 2 * LOCKS) % LOCKS);
+                float x = ((float)wx + 0.5f + 0.48f * comb_side(d->seed, own, 14)) * cell, y = ((float)wy + 0.5f + 0.48f * comb_side(d->seed, own, 15)) * cell, r2 = (x - gx) * (x - gx) + (y - gy) * (y - gy);
+                if (r2 < best) { best = r2; mx = x; my = y; lock = own; }
+            }
             float run = withinf(d->clump + 0.4f * d->wet, 0.f, 1.f) * 0.8f * u, turn = comb_luck(d->seed, lock, 16) * COMB_TURN + u * COMB_TURN * 1.2f, r = d->curl * 1.1f * leastf(u * 2.f, 1.f);
             gx = comb_mix(gx, mx, run) + r * cosf(turn);
             gy = comb_mix(gy, my, run) + r * sinf(turn);

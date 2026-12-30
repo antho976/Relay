@@ -206,6 +206,11 @@ static int lies(void) {
     if ((why = comb_ground(&m, &ball, &a, true, 2, &g))) SAY("%s", why);
     comb_combed(&m, &a, &g, 2);
     if ((why = comb_grown(&m, &a, &g, 2, &o, &cost))) SAY("%s", why);
+    // Nor does any stand up where it parts to all sides: as high as it leans, and a little more.
+    float high = 0.f;
+    for (size_t i = 0; i < o.at.n; i++) if (AT(o.at, i).c[2] > 0.f) high = mostf(high, len(AT(o.at, i)));
+    if (getenv("SAID")) fprintf(stderr, "highest %.4f\n", (double)high);
+    if (!(high < 0.24f)) SAY("hair 5 cm long that lies stands %.3f off a ball of 0.2", (double)high - 0.2);
     size_t in = 0;
     for (size_t i = 0; i < o.at.n; i++) in += len(AT(o.at, i)) < 0.19f;
     if (in * 50 > o.at.n) SAY("%zu of %zu points are in the ball", in, o.at.n);

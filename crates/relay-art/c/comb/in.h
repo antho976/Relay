@@ -55,6 +55,8 @@ static inline uint32_t comb_point(Mem *m, CombMesh *k, V3 at, V3 up, float sway)
     return (uint32_t)k->at.n - 1;
 }
 static inline void comb_tri(Mem *m, CombMesh *k, const uint32_t v[3], const V2 uv[3], float own) {
+    // Where a strip turns on the spot one of it may have no area, which `check` counts as a fault.
+    if (len(cross(sub(AT(k->at, v[1]), AT(k->at, v[0])), sub(AT(k->at, v[2]), AT(k->at, v[0])))) < 1.5e-10f) return;
     PUSH(m, k->tris, (Tri){{v[0], v[1], v[2]}});
     for (int i = 0; i < 3; i++) PUSH(m, k->uv, uv[i]);
     PUSH(m, k->own, own);
