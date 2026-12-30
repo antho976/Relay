@@ -166,7 +166,7 @@ void retopo_sizes(Mem *mem, const RetopoForm *f, const RetopoWeave *w, const Ret
         const V3 p = AT(w->p, i);
         for (size_t k = 0; k < ask->rings.n; k++) {
             const float far = len(sub(p, AT(ask->rings, k).at)) / AT(ask->rings, k).r;
-            if (far < 2.f) t = leastf(t, far < 1.2f ? .62f : .62f + .38f * (far - 1.2f) / .8f);
+            if (far < 2.f) t = leastf(t, far < 1.2f ? .45f : .45f + .55f * (far - 1.2f) / .8f);
         }
         AT(times, i) = t;
     }

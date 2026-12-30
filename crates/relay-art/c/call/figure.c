@@ -364,7 +364,7 @@ CALL(do_add) {
     RWorn o = {.part = {.shape = call_shape(s, or_none(&b, "shape"), "add() `shape`"), .span = span}}; RShape *shape = &o.part.shape;
     if (BAD) return WRONG_;
     // What is sculpted is worn and held as a light copy, its detail baked by texture().
-    if (recipe_is_fine(shape)) *shape = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {*shape, 12000, 0.}});
+    if (recipe_is_fine(shape)) *shape = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {*shape, 12000, 0., NULL}});
     o.on = spot_may(&b, "at", "add() `at`"); o.bone = bone_or(&b, o.on);
     bool mounted = mounted_at(o.on);
     o.bend = flag(&b, "bend", false); o.sink = real(&b, "sink", 0.);

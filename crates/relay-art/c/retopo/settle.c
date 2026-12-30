@@ -167,18 +167,84 @@ static void nearer(RetopoRows *r, const RetopoForm *f, const Samples *s) {
     retopo_snap(r, f);
     mem_close(&own);
 }
+// ---- faces that lie the wrong way up
+/// The worst corner of the faces round a point, were it at `p`: its sine as the skin is looked down on, 1 square, below 0 turned over.
+static float worst_corner(const RetopoRows *r, uint32_t v, V3 p) {
+    const Ids *l = &AT(r->of, v);
+    float worst = 1.f;
+    for (size_t i = 0; i < l->n; i++) {
+        const RetopoFace q = AT(r->faces, l->p[i]);
+        const int n = retopo_sides(q);
+        V3 at[4], up = v3(0.f, 0.f, 0.f);
+        for (int k = 0; k < n; k++) { at[k] = q.v[k] == v ? p : AT(r->p, q.v[k]); up = add(up, AT(r->up, q.v[k])); }
+        up = unit(up);
+        for (int k = 0; k < n; k++) {
+            const V3 a = sub(at[(k + 1) % n], at[k]), b = sub(at[(k + n - 1) % n], at[k]);
+            const float s = dot(cross(a, b), up) / mostf(len(a) * len(b), 1e-30f);
+            worst = leastf(worst, s);
+        }
+    }
+    return worst;
+}
+/// Points with such a corner tried at a few places on the skin, or on their line, and left at the best.
+static void righted(RetopoRows *r, const RetopoForm *f) {
+    for (int turn = 0; turn < 12; turn++) {
+        bool any = false;
+        for (uint32_t v = 0; v < r->p.n; v++) {
+            const Ids *l = &AT(r->of, v), *line = &AT(r->line, v);
+            if (!l->n || AT(r->held, v)) continue;
+            const V3 p = AT(r->p, v);
+            const float had = worst_corner(r, v, p);
+            if (had > .2f) continue;
+            V3 near = v3(0.f, 0.f, 0.f), wide_ = near;
+            float many = 0.f, all = 0.f;
+            for (size_t i = 0; i < l->n; i++) {
+                const RetopoFace q = AT(r->faces, l->p[i]);
+                const int n = retopo_sides(q);
+                for (int k = 0; k < n; k++) {
+                    if (q.v[k] == v) continue;
+                    wide_ = add(wide_, AT(r->p, q.v[k]));
+                    all += 1.f;
+                    if (q.v[(k + 1) % n] == v || q.v[(k + n - 1) % n] == v) { near = add(near, AT(r->p, q.v[k])); many += 1.f; }
+                }
+            }
+            near = mul(near, 1.f / many);
+            wide_ = mul(wide_, 1.f / all);
+            V3 best = p;
+            float is = had;
+            for (int k = 0; k < 7; k++) {
+                V3 q = k == 0 ? near : k == 1 ? wide_ : k == 2 ? lerp(p, near, .5f) : k == 3 ? lerp(p, wide_, .5f) : k == 4 ? sub(mul(near, 1.6f), mul(p, .6f)) : k == 5 ? lerp(near, wide_, 2.f) : lerp(p, near, .25f);
+                Near n;
+                if (line->n) {
+                    if (line->n != 2) break;
+                    q = lerp(AT(r->p, line->p[0]), AT(r->p, line->p[1]), (float)(k + 1) / 8.f);
+                    if (bvh_nearest(&r->rails, q, AT(r->size, v) * 4.f, &n)) q = n.at;
+                } else if (bvh_nearest(&f->tree, q, AT(r->size, v) * 4.f, &n)) q = n.at;
+                const float s = worst_corner(r, v, q);
+                if (s > is + .02f) { is = s; best = q; }
+            }
+            if (is > had) { AT(r->p, v) = best; any = true; }
+        }
+        retopo_snap(r, f);
+        if (!any) break;
+    }
+}
 static Samples samples_for(const RetopoRows *r, const RetopoForm *f) { const size_t n = r->faces.n * 16; return samples_of(r->mem, f, n < 6000 ? 6000 : n > 400000 ? 400000 : n); }
 void retopo_refit(RetopoRows *r, const RetopoForm *f) {
     const Samples s = samples_for(r, f);
     looked(r);
     for (int t = 0; t < 6; t++) { nearer(r, f, &s); looked(r); }
+    righted(r, f);
 }
 void retopo_settle(RetopoRows *r, const RetopoForm *f) {
     eased(r, f, .5f, 14, true);
+    righted(r, f);
     looked(r);
     const Samples s = samples_for(r, f);
-for (int t = 0; t < 12; t++) {
+    for (int t = 0; t < 12; t++) {
         nearer(r, f, &s);
         if (t < 8) { eased(r, f, .1f, 1, false); looked(r); }
+        if (t == 7) righted(r, f);
     }
+    righted(r, f);
 }

@@ -140,7 +140,40 @@ CALL(do_fewer) {
     OPTIONS(b, "fewer", 0, "tris", "error");
     double tris = real(&b, "tris", 0.), error = real(&b, "error", 0.);
     if (tris <= 0. && error <= 0.) star_fail(s, "fewer() needs `tris` or `error`");
-    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), most(error, 0.));
+    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), most(error, 0.), NULL);
+}
+/// Rows of faces laid anew, where fewer() leaves some of those there are.
+CALL(do_retopo) {
+    UNUSED_;
+    OPTIONS(b, "retopo", 1, "tris", "loops", "mirror", "sharp", "curve");
+    RRows o = {.sharp = real(&b, "sharp", 40.), .curve = real(&b, "curve", 1.)};
+    const double tris = real(&b, "tris", 0.);
+    if (!BAD && !among(tris, 24., 1000000.)) star_fail(s, "retopo() `tris` is 24 to 1000000, not %g", tris);
+    if (!BAD && !among(o.sharp, 5., 180.)) star_fail(s, "retopo() `sharp` is 5 to 180 degrees, not %g: an edge that turns by more stays one", o.sharp);
+    if (!BAD && !among(o.curve, 0., 2.)) star_fail(s, "retopo() `curve` is 0 (faces alike everywhere) to 2 (much finer where it is round), not %g", o.curve);
+    if (has(&b, "mirror")) {
+        const Text t = text(&b, "mirror", "auto");
+        if (recipe_is(t, "none")) o.halves = 8;
+        else if (!recipe_is(t, "auto")) for (size_t i = 0; i < t.n && !BAD; i++) {
+            if (t.p[i] < 'x' || t.p[i] > 'z') star_fail(s, "retopo() `mirror` is \"auto\", \"none\", or the sides that are to be alike, \"x\" or \"xy\", not %q", t);
+            else o.halves |= (uint8_t)(1 << (t.p[i] - 'x'));
+        }
+    }
+    if (has(&b, "loops")) {
+        const Val *p; size_t n = 0;
+        if (!star_items(s, got(&b, "loops"), &p, &n)) return WRONG_;
+        for (size_t i = 0; i < n && !BAD; i++) {
+            const Val *q; size_t two_ = 0;
+            if (!star_items(s, p[i], &q, &two_)) return WRONG_;
+            if (two_ != 2) STOP("retopo() `loops` are places with how far out rows go round them: [((0, -.1, 1.6), .02), ..]");
+            RRing r = {vec3(s, q[0], "retopo() `loops`"), num(s, q[1], "retopo() `loops`")};
+            if (!BAD && !(r.r > 0.)) star_fail(s, "how far out retopo() `loops` go is above zero, not %g", r.r);
+            ADD(o.loops, r);
+        }
+        if (o.loops.n > 64) STOP("retopo() takes 64 `loops` at most, not %i", (int64_t)o.loops.n);
+    }
+    if (BAD) return WRONG_;
+    return STEP(SOLID_FEWER, fewer, me(self), as_u32(tris), 0., NEW(RRows, o));
 }
 CALL(do_dense) { UNUSED_; double edge = more_of(s, a[0], "dense() `edge`"); return STEP(SOLID_DENSE, dense, me(self), edge); }
 CALL(do_burst) {
@@ -510,7 +543,7 @@ static const Param EDGE[] = {{"edge", P_ANY}}, THICK[] = {{"t", P_ANY}}, NR[] = 
     MESH[] = {{"points", P_ANY}, {"tris", P_ANY}}, WITH[] = {{"with", P_REST}};
 const Native call_ON_SOLID[] = {{"cut", do_cut, PARAMS(WITH), NULL, NULL}, {"join", do_join, PARAMS(WITH), NULL, NULL}, {"keep", do_keep, PARAMS(WITH), NULL, NULL}, TAKES("move", do_move), {"buttons", do_buttons, PARAMS(NR), NULL, NULL},
     {"zip", do_zip, PARAMS(W), NULL, NULL}, {"belt", do_belt, PARAMS(WT), NULL, NULL}, {"buckle", do_buckle, PARAMS(W), NULL, NULL}, {"cord", do_cord, PARAMS(LINE), NULL, NULL}, TAKES("row", call_on_row), TAKES("ribbon", call_on_ribbon), TAKES("frill", call_on_frill), TAKES("mirror", do_mirror), TAKES("bevel", do_bevel),
-    {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
+    {"thicken", do_thicken, PARAMS(THICK), NULL, NULL}, TAKES("smooth", do_smooth), TAKES("fewer", do_fewer), TAKES("retopo", do_retopo), {"dense", do_dense, PARAMS(EDGE), NULL, NULL}, TAKES("bend", do_bend), TAKES("burst", do_burst), TAKES("twist", do_twist), TAKES("taper", do_taper),
     TAKES("rough", do_rough), TAKES("weather", do_weather), TAKES("worn", do_worn), TAKES("chips", do_chips), TAKES("snap", do_snap), TAKES("drips", do_drips), TAKES("tooled", do_tooled), TAKES("pits", do_pits), TAKES("cracks", do_cracks),
     TAKES("ball", call_on_ball), TAKES("limb", call_on_limb), TAKES("flap", call_on_flap), TAKES("meld", call_on_meld), TAKES("draw", call_on_draw), TAKES("strokes", call_on_strokes), TAKES("tufts", call_on_tufts), TAKES("soften", call_on_soften), TAKES("pull", call_on_pull), TAKES("swell", call_on_swell), TAKES("set", call_on_set),
     TAKES("dents", do_dents), TAKES("push", do_push), TAKES("mark", do_mark),

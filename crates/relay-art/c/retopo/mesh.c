@@ -25,7 +25,7 @@ static RetopoRows whole_of(Mem *mem, const RetopoRows *r, const RetopoForm *f) {
     Flags held = {0}, middle = {0};
     for (size_t i = 0; i < r->p.n; i++) if (AT(r->of, i).n) {
         AT(name, i) = (uint32_t)o.p.n;
-        PUSH(mem, o.p, AT(r->p, i)); PUSH(mem, o.n, AT(r->n, i)); PUSH(mem, o.size, AT(r->size, i)); PUSH(mem, held, AT(r->held, i)); PUSH(mem, middle, AT(r->middle, i));
+        PUSH(mem, o.p, AT(r->p, i)); PUSH(mem, o.n, AT(r->n, i)); PUSH(mem, o.up, AT(r->up, i)); PUSH(mem, o.size, AT(r->size, i)); PUSH(mem, held, AT(r->held, i)); PUSH(mem, middle, AT(r->middle, i));
     }
     for (size_t i = 0; i < r->faces.n; i++) {
         RetopoFace q = AT(r->faces, i);
@@ -44,11 +44,13 @@ static RetopoRows whole_of(Mem *mem, const RetopoRows *r, const RetopoForm *f) {
         if (!(f->halves >> k & 1)) continue;
         Ids to = {0};
         for (size_t i = 0, n = o.p.n; i < n; i++) {
-            V3 q = AT(o.p, i), u = AT(o.n, i);
+            V3 q = AT(o.p, i), u = AT(o.n, i), up = AT(o.up, i);
             const float s = AT(o.size, i);
             if (AT(middle, i) >> k & 1) { AT(held, i) = 0; PUSH(mem, to, (uint32_t)i); continue; }
             q.c[k] = 2.f * f->mid[k] - q.c[k];
             u.c[k] = -u.c[k];
+            up.c[k] = -up.c[k];
+            PUSH(mem, o.up, up);
             PUSH(mem, to, (uint32_t)o.p.n);
             PUSH(mem, o.p, q);
             PUSH(mem, o.n, u);
@@ -74,6 +76,40 @@ static RetopoRows whole_of(Mem *mem, const RetopoRows *r, const RetopoForm *f) {
     return o;
 }
 
+/// A few faces that shut in nothing are what is left of a hollow that was closed, and a room that is shut in where the body has none is a mouth whose
+/// lips have met: out with both, nobody sees them.
+static void shut_out(RetopoRows *r, const RetopoForm *f) {
+    Flags seen = flags(r->mem, r->faces.n);
+    for (size_t i = 0; i < r->faces.n; i++) {
+        if (AT(seen, i) || AT(r->faces, i).v[0] == NONE) continue;
+        Ids part = {0};
+        PUSH(r->mem, part, (uint32_t)i);
+        AT(seen, i) = 1;
+        double area = 0., holds = 0.;
+        V3 o = AT(r->p, AT(r->faces, i).v[0]);
+        for (int k = 0; k < 3; k++) if (f->halves >> k & 1) o.c[k] = f->mid[k];
+        bool cut = false;
+        for (size_t k = 0; k < part.n; k++) {
+            const RetopoFace q = AT(r->faces, part.p[k]);
+            for (int c = 0; c < retopo_sides(q); c++) {
+                const Ids *l = &AT(r->of, q.v[c]);
+                cut |= AT(r->middle, q.v[c]) != 0;
+                for (size_t j = 0; j < l->n; j++) if (!AT(seen, l->p[j])) { AT(seen, l->p[j]) = 1; PUSH(r->mem, part, l->p[j]); }
+                if (c < 2) continue;
+                const V3 a = sub(AT(r->p, q.v[0]), o), b = sub(AT(r->p, q.v[c - 1]), o), d = sub(AT(r->p, q.v[c]), o);
+                area += (double)len(cross(sub(b, a), sub(d, a))) / 2.;
+                holds += (double)dot(a, cross(b, d)) / 6.;
+            }
+        }
+        const bool flat = !cut && part.n <= 12 && holds * holds <= 1e-4 * area * area * area;
+        if (!flat && (f->hollow || holds >= 0.)) continue;
+        for (size_t k = 0; k < part.n; k++) {
+            RetopoFace *q = &AT(r->faces, part.p[k]);
+            for (int c = 0; c < 4; c++) if (q->v[c] != NONE) AT(r->of, q->v[c]).n = 0;
+            q->v[0] = NONE;
+        }
+    }
+}
 /// The rows as a mesh of triangles.
 static Mesh finished(Mem *mem, const RetopoRows *r, const RetopoForm *f, RetopoTold *told) {
     V3s p = {0};
@@ -177,6 +213,7 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
         if (got >= want && got <= want * (1. + .16 * over * over - .13)) break;
         quads *= within(want * 1.02 / most(got, 1.), .3, 3.);
     }
+    shut_out(&r, f);
     retopo_settle(&r, f);
     retopo_strips(&r, f, (size_t)want);
     retopo_unbridged(&r);
@@ -184,6 +221,7 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
     retopo_settle(&r, f);
     if (f->halves) { retopo_unbridged(&r); r = whole_of(mem, &r, f); }
     if (f->leans) retopo_refit(&r, all);
+    shut_out(&r, all);
     *told = (RetopoTold){.halves = f->halves};
     Mesh m = finished(mem, &r, all, told);
     if (told->tris) told_off(mem, &m, all, told);

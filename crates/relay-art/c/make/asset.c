@@ -68,7 +68,7 @@ static Finish finish_of(const RDone *d) {
 }
 
 // ---- the parts
-typedef struct { bool is, asked, named; uint32_t tris; Shape of; ShelfKey key; } Fine;      // named: `key` is what it lies on the shelf by
+typedef struct { bool is, asked, named; uint32_t tris; Shape of; ShelfKey key; const ShapeRows *rows; Xf since; } Fine;      // named: `key` is what it lies on the shelf by
 LIST(Fine, Fines);
 typedef struct { const Making *w; const Fines *fine; const Ids *which; const RParts *parts; const Shapes *shapes; const Words *mats; size_t from; Mesh **out; Faults *wrong; } Parts;
 static void make_some(void *of, size_t from, size_t to) {
@@ -444,7 +444,7 @@ static bool painted_mesh(const Making *w, Mem *m, const MeshRefs *parts, const M
 }
 
 /// Sculpted parts thinned for the game, and as they were made; a thread each.
-typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; } Thinning;
+typedef struct { const Making *w; const Fines *fine; Ids counts; bool has_tris; MeshRefs parts, whole; Faults *wrong; } Thinning;
 static void thin_some(void *of, size_t from, size_t to) {
     static const char *const INNER[] = {"inner"}, *const LAID[] = {"uv", "wear", "rand"};
     Thinning *q = of;
@@ -461,11 +461,11 @@ static void thin_some(void *of, size_t from, size_t to) {
         Box3 box;
         Mesh flat = {0};
         const size_t had = faces_of(&own);
-        const bool few = files.n && !p->inside.is && faces_of(&own) <= AT(q->counts, i);
+        const bool few = files.n && !one->rows && !p->inside.is && faces_of(&own) <= AT(q->counts, i);
         if (files.n && !few && !p->inside.is && mesh_box(&own, &box)) {
             Net even = net_of(w->m, &own, w->threads);
             net_split(w->m, &even, len(sub(box.hi, box.lo)) / 150.f, w->threads);
-            if (had <= 5000 && even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(q->counts, i), 0.f, &flat)) flat = (Mesh){0};
+            if (!one->rows && had <= 5000 && even.tris.n > had * 3 && solid_fewer(w->m, &own, AT(q->counts, i), 0.f, &flat)) flat = (Mesh){0};
             own = net_mesh(w->m, &even);
             Floats inner = {0};
             SIZED(w->m, inner, faces_of(&own));
@@ -482,7 +482,10 @@ static void thin_some(void *of, size_t from, size_t to) {
         if (few) low = mesh_copy(w->m, &own);
         else if (faces_of(&flat)) low = flat;
         else if (!one->named || !make_fine_had(w->m, &w->t->shelf, &key, &low)) {
-            low = net_thin(w->m, &own, want[0], want[1], w->threads);
+            if (one->rows) {
+                const Why why = w->by->rows(w->m, &own, one->rows, &one->since, want[0], w->threads, &low);
+                if (why) { AT(*q->wrong, i) = (Fault){why, p->span}; continue; }
+            } else low = net_thin(w->m, &own, want[0], want[1], w->threads);
             if (one->named && (make_now() - began) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
         }
         if (files.n && !few) (void)adopt_hollows(w->m, &low, w->threads);
@@ -518,6 +521,7 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
         one.is = sculpt_fine(w->m, &w->shapes.p[i], w->by, &one.of, &one.tris);
         // What a stone has by itself gives way to what done() says.
         one.asked = one.is && one.tris && (!done.has_tris || sculpt_said(&w->shapes.p[i]));
+        one.rows = sculpt_rows(&w->shapes.p[i], &one.since);
         one.named = one.is && w->t->shelf.dir && make_fine_key(w->m, &a->parts.p[i].shape, w->reads, &one.key);
         sculpted |= one.is;
         PUSH(w->m, fine, one);
@@ -528,8 +532,13 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {
-        Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};
+        Faults wrong = {0};
+        SIZED(w->m, wrong, parts.n);
+        FILL(wrong, ((Fault){0}));
+        Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole, &wrong};
         share(parts.n, 1, w->threads, thin_some, &q);
+        const Fault *none = first(&wrong);
+        if (none) return *none;
     }
     LIST(HullBox, HullBoxes);
     HullBoxes hulls = {0};

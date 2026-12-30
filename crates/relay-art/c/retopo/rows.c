@@ -371,7 +371,7 @@ void retopo_unbridged(RetopoRows *r) {
         for (int x = 0; x < l; x++) c = add(c, mul(AT(r->p, o.v[x]), .5f / (float)l));
         const float size = AT(r->size, a);
         const V3 way = unit(add(AT(r->n, a), AT(r->n, b)));
-        PUSH(r->mem, r->p, c); PUSH(r->mem, r->n, way); PUSH(r->mem, r->size, size); PUSH(r->mem, r->held, 0); PUSH(r->mem, r->middle, 0);
+        PUSH(r->mem, r->p, c); PUSH(r->mem, r->n, way); PUSH(r->mem, r->up, way); PUSH(r->mem, r->size, size); PUSH(r->mem, r->held, 0); PUSH(r->mem, r->middle, 0);
         PUSH(r->mem, r->of, ((Ids){0})); PUSH(r->mem, r->line, ((Ids){0}));
         take(r, f);
         take(r, h);
@@ -447,6 +447,7 @@ RetopoRows retopo_rows(Mem *mem, const RetopoForm *f, const RetopoWeave *net, co
     const Ids mate = paired(mem, &w, &n);
     r.p = w.p;
     r.n = n;
+    for (size_t i = 0; i < n.n; i++) PUSH(mem, r.up, AT(n, i));
     r.size = w.size;
     r.line = w.line;
     r.held = (Flags){0};

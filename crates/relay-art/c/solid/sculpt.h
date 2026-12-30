@@ -52,6 +52,7 @@ Moves sculpt_moves(Mem *mem, const Net *n, V3s ways, Touches of, Sharps sharp, f
 struct SculptNeeds { void *of; Why (*numbers)(void *of, Mem *mem, const Net *n, V3s normals, const struct Field *const *fields, size_t many, float cell, unsigned threads, Floats *out); };
 Why sculpt_run(Mem *mem, const Sculpt *s, const Mesh *of, const Makers *by, Mesh *out);
 bool sculpt_is_fine(const Shape *s, const Makers *by);
+const ShapeRows *sculpt_rows(const Shape *s, Xf *lies);     // what its rows are to be, or NULL; how it was moved after they were asked for
 bool sculpt_said(const Shape *s);                     // whether `fewer()` says how many triangles it has
 /// The same shape, every sculpting in it told how many others there are in its asset.
 Shape sculpt_shared(Mem *mem, const Shape *s, uint32_t by);

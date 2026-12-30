@@ -453,7 +453,7 @@ static void settled(Star *s, RParts *parts, RU32Opt tris) {
     if (each < 2000) each = 2000;
     for (size_t i = 0; i < parts->n; i++) {
         RShape *p = &parts->p[i].shape;
-        if (recipe_fine(p, &own) && !recipe_said(p)) *p = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {*p, each, 0.}});
+        if (recipe_fine(p, &own) && !recipe_said(p)) *p = solid_of(s, (RSolid){.is = SOLID_FEWER, .fewer = {*p, each, 0., NULL}});
     }
     for (size_t i = 0; i < parts->n; i++) if (spilt(&parts->p[i])) {
         RSolid o = *parts->p[i].shape.solid;

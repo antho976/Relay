@@ -94,6 +94,28 @@ int retopo_middles(const RetopoForm *f, const RetopoWeave *w, size_t i) {
     return all;
 }
 
+/// Whether part of it is a room shut in, or it has a rim.
+static bool has_rooms(Mem *mem, const Mesh *m, const Tris *t, unsigned threads) {
+    const EdgeMap e = edges_of(mem, m, threads);
+    Ids up = {0};
+    SIZED(mem, up, m->at.n);
+    for (size_t i = 0; i < up.n; i++) AT(up, i) = (uint32_t)i;
+#define TOP(x) ({ uint32_t x_ = (x); while (AT(up, x_) != x_) { AT(up, x_) = AT(up, AT(up, x_)); x_ = AT(up, x_); } x_; })
+    for (size_t i = 0; i < e.ends.n; i++) {
+        uint32_t s[2];
+        if (!edge_twins(&e, i, s)) return true;
+        const uint32_t a = TOP(AT(e.ends, i).v[0]), b = TOP(AT(e.ends, i).v[1]);
+        AT(up, b) = a;
+    }
+    Reals holds = {0};
+    SIZED(mem, holds, m->at.n);
+    FILL(holds, 0.);
+    const V3 o = AT(m->at, 0);
+    for (size_t i = 0; i < t->n; i++) { const Tri x = AT(*t, i); AT(holds, TOP(x.v[0])) += (double)dot(sub(AT(m->at, x.v[0]), o), cross(sub(AT(m->at, x.v[1]), o), sub(AT(m->at, x.v[2]), o))); }
+#undef TOP
+    for (size_t i = 0; i < holds.n; i++) if (AT(holds, i) < 0.) return true;
+    return false;
+}
 static void planted(RetopoForm *f) {
     Tri3s t = {0};
     SIZED(f->mem, t, f->tris.n);
@@ -124,6 +146,7 @@ Why retopo_form(Mem *mem, const Mesh *m, const RetopoAsk *ask, RetopoForm *out, 
     if (much) f.much = *much;
     if (!f.tris.n) return "nothing to lay a clean mesh on: no face of it has an area";
     planted(&f);
+    f.hollow = has_rooms(mem, &one, &f.tris, ask->threads);
     for (int k = 0; k < 3; k++) {
         const float middle = (b.lo.c[k] + b.hi.c[k]) / 2.f, deep = b.hi.c[k] - b.lo.c[k];
         // The middle of its box, or nought where that is as near as makes no matter.

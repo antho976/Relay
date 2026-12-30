@@ -6,7 +6,7 @@
 // place of that net which way rows go there, and where in its row it lies; rows.c draws together what lies in one place of the rows, and pairs triangles to
 // faces of four; settle.c lets the points glide to where the form is met best and brings the number to what was asked.
 #pragma once
-#include "mesh/mesh.h"
+#include "solid/solid.h"
 
 /// Rows go round `at`, as far out as `r`: an eye, a mouth, a knee, an opening.
 typedef struct { V3 at; float r; } RetopoRing;
@@ -28,3 +28,6 @@ typedef struct {
 } RetopoTold;
 /// The mesh, triangles only, a face's two side by side, with a layer "four" (face, U32): the number of the face each is of. `body`: triangles. Why not, or NULL.
 const char *retopo_mesh(Mem *mem, const Mesh *body, const RetopoAsk *ask, Mesh *out, RetopoTold *told);
+/// A part's clean mesh for the game with what a thinned one carries: marks, "uv", "inner", "wear", "soft", "four". `lies`: how `made` was moved since its
+/// rows were asked for, or NULL.
+Why retopo_low(Mem *mem, const Mesh *made, const ShapeRows *rows, const Xf *lies, size_t tris, unsigned threads, Mesh *out);

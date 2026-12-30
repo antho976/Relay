@@ -22,6 +22,7 @@ typedef struct {
     double area;
     int halves;                 // which of its middles it was cut at
     float mid[3];               // and where they lie
+    bool hollow;                // some of its skin looks inward by itself, a room shut in, or it is open: which side is in cannot be said
     bool leans;                 // both halves are nearly alike and not quite: the clean mesh is alike, its points go to where each half has them
 } RetopoForm;
 
@@ -80,7 +81,7 @@ LIST(RetopoFace, RetopoFaces);
 typedef struct {
     Mem *mem;
     unsigned threads;
-    V3s p, n;                   // places, and which way the skin looks there
+    V3s p, n, up;               // places, which way the faces look there, and which way the skin does over some width
     Floats size;
     RetopoFaces faces;
     IdLists of, line;           // as in a net

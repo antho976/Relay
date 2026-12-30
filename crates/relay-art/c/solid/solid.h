@@ -52,7 +52,10 @@ typedef struct { MixHow how; Shapes with; } ShapeMix;
 typedef struct { double r; uint32_t seg; double sharp; bool boxed; D3 lo, hi; } ShapeBevel;
 typedef struct { uint32_t steps; double sharp; } ShapeSmooth;
 /// To so many triangles (0: as few), no farther off than `error` (0: however far).
-typedef struct { uint32_t tris; double error; } ShapeFewer;
+/// Not fewer of its own, but rows of faces laid anew over it (c/retopo): which halves are to be alike (0: looked for, 8: none, else 1 x, 2 y, 4 z added up), from
+/// how many degrees an edge stays one, how much finer where it is round, and what rows go round: so many places, each with how far out.
+typedef struct { uint8_t halves; double sharp, curve; D3s at; Reals r; } ShapeRows;
+typedef struct { uint32_t tris; double error; const ShapeRows *rows; } ShapeFewer;
 /// By degrees, degrees, or its size at the far end, along `axis`; from its own ends where not `has`.
 typedef struct { WarpHow how; double amount; uint32_t axis; bool has_from, has_to; double from, to; } ShapeWarp;
 typedef struct { double amount, size; uint64_t seed; } ShapeRough;
@@ -105,6 +108,8 @@ struct Makers {
     /// A model that was read: its mesh, and the names of its materials ("mat" by face); NULL when it was not.
     const Mesh *(*file)(void *of, const char *path, const char *const **mats, size_t *n);
     const struct SculptNeeds *sculpt;       // sculpt.h
+    /// A mesh laid in clean rows, `tris` of them.
+    Why (*rows)(Mem *mem, const Mesh *m, const ShapeRows *rows, const Xf *lies, size_t tris, unsigned threads, Mesh *out);
     float look;                             // for a look alone: metres, no sculpted skin is finer, whatever it says; below 0 that share of its longest side; 0: as it is asked
     const SolidClose *close;                // with it: for a close look
 };
