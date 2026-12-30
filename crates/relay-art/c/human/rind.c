@@ -59,6 +59,11 @@ static void cut_slabs(void *of, size_t from, size_t to) {
         }
     }
 }
+const char *rind_roomy(Mem *m, Box3 all, float cell) {
+    const V3 d = sub(all.hi, all.lo);
+    if ((double)d.c[0] / (double)cell * ((double)d.c[1] / (double)cell) * ((double)d.c[2] / (double)cell) <= 2e9) return NULL;
+    return rig_words(m, "with what is added to it, it takes up %.4g x %.4g x %.4g m: r=, at= and melt= are in metres, melt=.02 is usual", (double)d.c[0], (double)d.c[1], (double)d.c[2]);
+}
 Rind rind_of(Mem *m, const FleshField *f, const RindRoom *r, unsigned threads) {
     Cutting c = {.f = f, .r = r};
     double all = 1.;
