@@ -324,3 +324,37 @@ SinceTold since_told(Mem *m, const BodyOf *a, const BodyOf *b, unsigned threads)
     mem_close(&own);
     return o;
 }
+
+static const char *collision(Mem *m, const RAssetRecipe *a) {
+    static const char *const IS[] = {[COLLIDE_HULL] = "one hull", [COLLIDE_BOXES] = "boxes", [COLLIDE_MESH] = "its triangles", [COLLIDE_BOX] = "one box", [COLLIDE_BALL] = "a ball", [COLLIDE_CAPSULE] = "a capsule", [COLLIDE_NO] = "none"};
+    const RCollide *c = &a->done->collide;
+    if (c->is == COLLIDE_CONVEX) return SAY("%d convex pieces", c->convex);
+    return c->is == COLLIDE_BOXES ? SAY("%zu boxes", a->hulls.n) : SPOT(IS, (size_t)c->is);
+}
+static const char *lods(Mem *m, const RAssetRecipe *a) { const char *o = ""; for (size_t i = 0; i < a->done->lods.n; i++) o = SAY("%s%s%.4g", o, i ? " " : "", a->done->lods.p[i]); return *o ? o : "none"; }
+void since_asked(Mem *m, const RAssetRecipe *a, const RAssetRecipe *b, const Mesh *now, SinceTold *to) {
+    if (!a || !b || !a->done || !b->done) return;
+    const float side = review_size(now);
+    const Unit u = unit_of(side);
+    for (size_t i = 0; i < b->sockets.n; i++) {
+        const RSocket *y = &b->sockets.p[i], *x = NULL;
+        for (size_t k = 0; k < a->sockets.n && !x; k++) if (a->sockets.p[k].name.n == y->name.n && !memcmp(a->sockets.p[k].name.p, y->name.p, y->name.n)) x = &a->sockets.p[k];
+        const V3 q = v3((float)y->at.c[0], (float)y->at.c[1], (float)y->at.c[2]);
+        const char *who = SAY("socket %.*s", (int)y->name.n, y->name.p), *says = "";
+        if (!x) { put(m, &to->lines, 0.03f, NULL, SAY("new: %s at %s", who, place_said(m, q, side))); continue; }
+        const V3 d = sub(q, v3((float)x->at.c[0], (float)x->at.c[1], (float)x->at.c[2]));
+        if (len(d) > 1e-6f) says = SAY("moved %s", way_said(m, d, u));
+        if (x->rot.c[0] != y->rot.c[0] || x->rot.c[1] != y->rot.c[1] || x->rot.c[2] != y->rot.c[2]) says = also(m, says, SAY("rot (%g, %g, %g) to (%g, %g, %g)", x->rot.c[0], x->rot.c[1], x->rot.c[2], y->rot.c[0], y->rot.c[1], y->rot.c[2]));
+        if (*says) put(m, &to->lines, 0.03f, who, says);
+    }
+    for (size_t i = 0; i < a->sockets.n; i++) {
+        const RSocket *x = &a->sockets.p[i];
+        bool is = false;
+        for (size_t k = 0; k < b->sockets.n; k++) is |= b->sockets.p[k].name.n == x->name.n && !memcmp(b->sockets.p[k].name.p, x->name.p, x->name.n);
+        if (!is) put(m, &to->lines, 0.03f, NULL, SAY("gone: socket %.*s", (int)x->name.n, x->name.p));
+    }
+    const char *had = collision(m, a), *has = collision(m, b), *was = lods(m, a), *is = lods(m, b);
+    if (strcmp(had, has)) put(m, &to->lines, 0.02f, "collision", SAY("%s, was %s", has, had));
+    if (strcmp(was, is)) put(m, &to->lines, 0.02f, "lods", SAY("%s, was %s", is, was));
+    to->any |= to->lines.n != 0;
+}

@@ -3,7 +3,7 @@
 // snaps.json beside them says which there are. A version that has a name stays; of the others the last twelve do.
 #include "since/in.h"
 #include "other/blake3/blake3.h"
-#include <errno.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -21,10 +21,10 @@ const char *since_home(Mem *m, const char *rel) {
 }
 static const char *list_of(Mem *m, const char *rel) { return SAY("%s/snaps.json", since_home(m, rel)); }
 static const char *text_of(Mem *m, const Json *j) { return j->kind == JSON_TEXT && !memchr(j->text, 0, j->n) ? SAY("%.*s", (int)j->n, j->text) : NULL; }
-/// Of what somebody else wrote only paths that stay where they are: no folder above, none from the top.
+/// Of what somebody else wrote only paths that stay where they are: no folder above, none from the top; and nothing of git's own, which runs what lies there.
 static bool stays(const char *p) {
     if (!*p || *p == '/') return false;
-    for (const char *q = p; *q;) { const size_t n = strcspn(q, "/"); if (n == 2 && !memcmp(q, "..", 2)) return false; q += n; while (*q == '/') q++; }
+    for (const char *q = p; *q;) { const size_t n = strcspn(q, "/"); if ((n == 2 && !memcmp(q, "..", 2)) || (n == 4 && !strncasecmp(q, ".git", 4))) return false; q += n; while (*q == '/') q++; }
     return true;
 }
 static bool one_of(Mem *m, const Json *j, SinceVersion *out) {

@@ -61,6 +61,8 @@ LIST(SinceLine, SinceLines);
 /// One thing beside itself. `when`: the clip and the time at which most is another, where nothing is at rest.
 typedef struct { SinceLines lines; const char *head; ReviewWhen when; bool any; } SinceTold;
 SinceTold since_told(Mem *m, const BodyOf *a, const BodyOf *b, unsigned threads);
+/// And what its recipe asks for that nobody sees: sockets, collision, versions for far away.
+void since_asked(Mem *m, const RAssetRecipe *a, const RAssetRecipe *b, const Mesh *now, SinceTold *to);
 const char *since_line(Mem *m, const SinceLine *l);
 const char *since_place(Mem *m, const Mesh *s, V3 at);            // "[x, y, z] (top left)"
 

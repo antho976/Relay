@@ -39,6 +39,13 @@ static Floats unlike(Mem *m, const SeePhoto p[2], const SeeSeen g[2], float side
         // By less than one step of a screen's colour nobody sees anything.
         o.p[i] = mostf(leastf(mostf(c - 0.012f, 0.f) / 0.12f, 1.f), isfinite(z) ? leastf(mostf(z - 0.004f * side, 0.f) / (0.25f * side), 0.2f) : 0.f);
     }
+    // One alone is a side that was split otherwise, not a thing that is there now.
+    const size_t w = p[0].w, h = p[0].h;
+    for (size_t i = 0; i < o.n; i++) if (o.p[i] > 0.f) {
+        const size_t x = i % w, y = i / w;
+        const float by = mostf(mostf(x ? o.p[i - 1] : 0.f, x + 1 < w ? AT(o, i + 1) : 0.f), mostf(y ? o.p[i - w] : 0.f, y + 1 < h ? AT(o, i + w) : 0.f));
+        if (by <= 0.f) o.p[i] = 0.f;
+    }
     return o;
 }
 /// The square, in shares of the picture's shorter side, in which most of it lies for how large that is.

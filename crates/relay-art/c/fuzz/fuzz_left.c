@@ -45,6 +45,10 @@ static const struct { const char *file, *ask; } LEFT[] = {
     {"art.photos.json", "{\"op\":\"build\",\"recipe\":\"photo.star\"}"},
     {"art.photos.json", "{\"op\":\"match\",\"reference\":\"ref.png\",\"points\":{\"foot\":{\"ref\":[16,30],\"z\":0},\"rim_l\":[18,2],\"rim_r\":[14,2],\"top\":{\"ref\":[16,2],\"x\":0}},\"size\":{\"height\":0.3}}"},
     {"art.photos.json", "{\"op\":\"build\",\"recipe\":\"fits.star\"}"},
+    {".relay-art/snap/crate/snaps.json", "{\"op\":\"snap\",\"path\":\"crate.star\",\"back\":\"one\"}"},
+    {".relay-art/snap/crate/snaps.json", "{\"op\":\"snap\",\"path\":\"crate.star\",\"against\":\"one\",\"asset\":\"SM_Crate\",\"photo\":\"box.png\",\"keep\":false}"},
+    {".relay-art/snap/crate/snaps.json", "{\"op\":\"build\",\"recipe\":\"crate.star\"}"},
+    {"some.glb", "{\"op\":\"snap\",\"path\":\"some.glb\",\"against\":\"crate.glb\"}"},
 };
 enum { MANY = sizeof LEFT / sizeof *LEFT };
 /// Each of the files as the calls themselves leave it: what they are changed from, and what lies beside the one that is changed.

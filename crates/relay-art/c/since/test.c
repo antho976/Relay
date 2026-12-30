@@ -117,6 +117,31 @@ static const char *lines_of(Mem *m, const char *a, const char *b, SinceSight *si
 #define SEAT "box seat Oak #a08050 0 0 .4 .4 .3 .04 0 6\n"
 #define LEGS "box leg Oak #a08050 .15 .1 .2 .04 .04 .4 0 2\nbox arm Iron #707880 -.15 .1 .2 .04 .04 .4 0 2\n"
 #define FIRST "asset A\n" SEAT LEGS
+/// What nobody sees of a thing: its recipe says it.
+static void unseen(void) {
+    static RDone done[2] = {{.collide = {.is = COLLIDE_HULL}}, {.collide = {.is = COLLIDE_CONVEX, .convex = 6}}};
+    Mem m;
+    RAssetRecipe a = {.done = &done[0]}, b = {.done = &done[1]};
+    SinceTold t = {.head = ""};
+    const char *is = "";
+    mem_open(&m);
+    const Makes l = read_text(&m, FIRST, sizeof FIRST - 1);
+    const BodyOf x = body_of(&m, &l.p[0]);
+    PUSH(&m, a.sockets, ((RSocket){.name = recipe_words("Lamp"), .at = {{0., 0., .1}}}));
+    PUSH(&m, a.sockets, ((RSocket){.name = recipe_words("Hook")}));
+    PUSH(&m, b.sockets, ((RSocket){.name = recipe_words("Lamp"), .at = {{0., 0., .2}}, .rot = {{0., 0., 90.}}}));
+    PUSH(&m, b.sockets, ((RSocket){.name = recipe_words("Door"), .at = {{.1, 0., 0.}}}));
+    PUSH(&m, done[1].lods, .5);
+    since_asked(&m, &a, &b, x.mesh, &t);
+    for (size_t i = 0; i < t.lines.n; i++) is = ask_say(&m, "%s%s\n", is, since_line(&m, &t.lines.p[i]));
+    static const char WANT[] = "socket Lamp: moved 100.0 mm along +z; rot (0, 0, 0) to (0, 0, 90)\nnew: socket Door at [0.1000, 0.0000, 0.0000]\ngone: socket Hook\ncollision: 6 convex pieces, was one hull\nlods: 0.5, was none\n";
+    if (!t.any || strcmp(is, WANT)) SAY("sockets and collision:\n%s", is);
+    t = (SinceTold){.head = ""};
+    since_asked(&m, &a, &a, x.mesh, &t);
+    if (t.any || t.lines.n) SAY("nothing asked otherwise, and told of\n");
+    done[1].lods = (Reals){0};
+    mem_close(&m);
+}
 static int truths(void) {
     static const struct { const char *what, *a, *b, *must[4], *not_[2]; float seen; } ALL[] = {
         {"nothing", FIRST, FIRST, {0}, {"moved", "#"}, 0.f},
@@ -155,7 +180,8 @@ static int truths(void) {
     lines_of(&m, FIRST, FIRST "box knob Gold #ffcc20 -.18 -.13 .43 .02 .02 .02 0 1\n", &s);
     if (!s.is || len(sub(s.at, v3(-.18f, -.13f, .43f))) > .03f || s.whole) SAY("a knob is looked for at %.3f %.3f %.3f\n", (double)s.at.c[0], (double)s.at.c[1], (double)s.at.c[2]);
     mem_close(&m);
-    printf("%zu changes told as they are\n", n + 1);
+    unseen();
+    printf("%zu changes told as they are\n", n + 2);
     return 0;
 }
 

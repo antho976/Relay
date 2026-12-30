@@ -65,6 +65,7 @@ static Doc *compared(Mem *m, Star *star, const char *root, const char *rel, cons
         r->of[0] = &x[0];
         r->of[1] = &x[1];
         r->told = since_told(m, &x[0], &x[1], threads);
+        since_asked(m, r->a->recipe, r->b->recipe, x[1].mesh, &r->told);
         ReviewStand st[2] = {{.mesh = x[0].mesh}, {.mesh = x[1].mesh}};
         const char *why;
         if (r->told.when.clip) for (int q = 0; q < 2; q++) if (!review_stand(m, star, &x[q], r->told.when, threads, &st[q], &why)) st[q].mesh = x[q].mesh;
@@ -72,11 +73,13 @@ static Doc *compared(Mem *m, Star *star, const char *root, const char *rel, cons
         r->by = r->sight.seen;
     }
     // Another key and nothing to tell: what makes it is written otherwise and gives the same.
-    for (size_t i = 0; i < rows.n;) { const Row *r = &rows.p[i]; if (r->a && r->b && !r->told.any && !(r->sight.seen > 0.f)) { PUSH(m, quiet, r->b->name); same++; for (size_t q = i; q + 1 < rows.n; q++) rows.p[q] = rows.p[q + 1]; rows.n--; } else i++; }
+    for (size_t i = 0; i < rows.n;) { const Row *r = &rows.p[i]; if (r->a && r->b && !r->told.any && !(r->sight.seen > 0.f)) { PUSH(m, quiet, r->b->name); for (size_t q = i; q + 1 < rows.n; q++) rows.p[q] = rows.p[q + 1]; rows.n--; } else i++; }
     for (size_t i = 1; i < rows.n; i++) { const Row r = rows.p[i]; size_t j = i; for (; j && (r.stray != rows.p[j - 1].stray ? r.stray : rank(r.by) > rank(rows.p[j - 1].by)); j--) rows.p[j] = rows.p[j - 1]; rows.p[j] = r; }
     Doc *v = stuff_doc_object(m), *l = stuff_doc_list(m), *still = stuff_doc_list(m);
     stuff_doc_set(m, v, "against", stuff_doc_text(m, how->then));
     stuff_doc_set(m, v, "same", stuff_doc_whole(m, same));
+    // Whoever changed one of those would look for it in vain.
+    if (quiet.n) { Doc *q = stuff_doc_list(m); for (size_t i = 0; i < quiet.n && i < THINGS; i++) stuff_doc_add(m, q, stuff_doc_text(m, quiet.p[i])); stuff_doc_set(m, v, "looks_same", q); }
     SinceShowns shown = {0};
     const size_t things = rows.n < THINGS ? rows.n : THINGS;
     // Each thing has its first line; what is left of the ten goes round, the most changed first, to those that have more to say.
