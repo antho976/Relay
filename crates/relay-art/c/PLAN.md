@@ -417,6 +417,8 @@ a busy PC, one reading each: instructions are sure to a hundredth or so, seconds
 Where it went: a lattice's places (mesh/close.c), rays that go together (mesh/bunch.c) and noise (tex/layers.h, tex/broad.c) are worked out eight or sixteen at a time; the scattered points of a
 cell are kept from one place to the next; a cover's tile is by table and on all threads; blur goes down strips; a bite looks only where it can reach; a finished asset's report lies on the shelf with it
 (kind "whole"), a raised land and a cover's mean colours by themselves ("land", "mean"). Each of these gives the bits of the one by one: the tests of mesh/, tex/ and base/ ask both ways.
+Of a picture: what no triangle reaches has no rays (render/blank), the cleaning goes by 8 or 16 pixels (render/tidy), walks under a skin ask the few triangles round them (mesh/nook.c); a draft has
+4 rays where all is plain and quiet, 8 on what is rough and 16 elsewhere (render/shoot.c, `borders`). A form that took long ("form"), a cover's small tile and what a crowd shares ("crowd") lie on the shelf for the next look. Read c/cloud/65.md.
 Under the checkers no block waits for a next user, so that they see what is used after it was given back; `MEM_WAITS` (base/test.c) puts that part itself under them.
 
 ## Slower than the Rust, for later
