@@ -3,7 +3,9 @@
 //   test hill                                    a bear up a hill and down one        test within   whether a point is in a skin, both ways
 //   test cloak                                   a hand does not keep off a cloak, which goes aside for it
 //   test gaits                                   each kind that has a way of its own, slow and fast, and each way by its name on a horse
+//   test seam                                    one round of a walk that nobody said goes round stands through its seam: held, it ends as it began
 // run: hill
+// run: seam
 // run: cloak
 // run: within
 // run: gaits
@@ -20,6 +22,25 @@ static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe
         case 1: act_on(t, r, (RAct){.is = ACT_TURN, .turn = {odd(t, both(t) * 170.), said(any(t, 2) ? "" : clip_before(t, done))}}); break;
         default: act_on(t, r, (RAct){.is = ACT_WALK, .walk = walk_of(t, done)});
     }
+}
+static int seam(void) {
+    Mem m;
+    mem_open(&m);
+    const Figure f = floor_person(&m, "human");
+    size_t cap = 0;
+    RWalk *w = mem_grow(&m, NULL, &cap, 1, sizeof *w);
+    *w = (RWalk){.speed = 1.4, .cycles = 1, .narrow = 1.};
+    const Clip c = floor_clip(&m, &f, "Walk", (RAct){.is = ACT_WALK, .walk = w}, NULL, (Clips){0}, true);
+    V3 way;
+    const Stands stands = motion_stands(&m, &f, &c, true, NULL, &way);
+    Clip once = member_clip(&m, &c);
+    once.looped = false;
+    if (!motion_comes_round(&once)) { puts("a walk of one round does not come round"); return 1; }
+    sole_hold(&m, &f, &once, stands, way);
+    if (once.looped || !motion_comes_round(&once)) { puts("held on the floor, one round of a walk ends otherwise than it began"); return 1; }
+    mem_close(&m);
+    puts("it ends as it began");
+    return 0;
 }
 /// Up a hill no paw goes through it on its way: the ground is the hill, not the level.
 static int hill(void) {
@@ -134,4 +155,4 @@ static int gaits(void) {
     puts("looked at");
     return floor_bad != 0;
 }
-int main(int argc, char **argv) { if (argc == 2 && !strcmp(argv[1], "within")) return inside_or_not(); if (argc == 2 && !strcmp(argv[1], "cloak")) return cloak(); return argc == 2 && !strcmp(argv[1], "gaits") ? gaits() : argc == 2 && !strcmp(argv[1], "hill") ? hill() : trial_main(argc, argv, makes, 14); }
+int main(int argc, char **argv) { if (argc == 2 && !strcmp(argv[1], "within")) return inside_or_not(); if (argc == 2 && !strcmp(argv[1], "cloak")) return cloak(); if (argc == 2 && !strcmp(argv[1], "seam")) return seam(); return argc == 2 && !strcmp(argv[1], "gaits") ? gaits() : argc == 2 && !strcmp(argv[1], "hill") ? hill() : trial_main(argc, argv, makes, 14); }

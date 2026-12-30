@@ -151,15 +151,6 @@ static void feet(Say s, const Figure *f, const Clip *c, const Treading *g, float
     for (size_t i = 0; i < n; i++) { any |= down.p[i]; off &= clip_tossed(c, i) || clip_borne(c, i) != BORNE_NONE; }
     if (o->feet.n && n > 2 && !any && !off) SAY("ground", false, "right for a jump or a swim; otherwise the body is too high", "no foot ever stands on the floor");
 }
-/// Whether it ends as it began, but for where it stands: one round of a walk that was not said to loop, or a loop out of a file that does not say so.
-/// It begins in the midst of a stride, and how fast a leg came there is seen at its end.
-static bool comes_round(const Clip *c) {
-    const size_t n = c->frames.n;
-    if (n < 8) return false;
-    const Pose a = c->frames.p[0], b = c->frames.p[n - 1];
-    for (size_t j = 0; j < a.n && j < b.n; j++) if (turn_between(AT(a, j).r, AT(b, j).r) > 1.5f) return false;
-    return true;
-}
 typedef struct { float d; size_t joint, at; } Jump;
 LIST(Jump, Jumps);
 /// Joints that jump, or are drawn off their length. `moves`: how much each turns, degrees a second.
@@ -169,7 +160,7 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
     size_t n = c->frames.n, many = n ? n - 1 : 0;
     Jumps jumps = {0};
     Floats steps = {0};
-    const bool again = c->looped || comes_round(c);
+    const bool again = c->looped || motion_comes_round(c);
     // Of a film shot by hand each pose is so many frames from the next: what sets out or stops between two of them does it in one step.
     const float loose = c->held > 0.f && c->held < 1.f ? 1.f / c->held : 1.f;
     SIZED(m, steps, many);

@@ -104,6 +104,14 @@ static bool swings(const Figure *f, const char *name) {
     for (size_t c = 0; c < f->chains.n; c++) for (size_t b = 0; b < f->chains.p[c].bones.n; b++) if (!strcmp(f->chains.p[c].bones.p[b], name)) return true;
     return false;
 }
+/// It begins in the midst of a stride, and how fast a leg came there is seen at its end.
+bool motion_comes_round(const Clip *c) {
+    const size_t n = c->frames.n;
+    if (n < 8) return false;
+    const Pose a = c->frames.p[0], b = c->frames.p[n - 1];
+    for (size_t j = 0; j < a.n && j < b.n; j++) if (quat_degrees(quat_mul(quat_inv(AT(a, j).r), AT(b, j).r)) > 1.5f) return false;
+    return true;
+}
 size_t rig_row_named(const char *name) {
     size_t n = strlen(name), k = n;
     while (k && name[k - 1] >= '0' && name[k - 1] <= '9') k--;
