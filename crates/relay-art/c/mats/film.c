@@ -38,7 +38,7 @@ static RLayers marked_on(Mem *m, const MatsLook *l, double r) {
     ADD(v, .rough = MAYBE(NUM(r + 0.24)), .mask = MAYBE(BY(SCRATCHES(0.03, 0.0003, 0.5 * wear, 1015), 0.5)));
     // Dust: a grey breath over what faces up, and single grains, thick here and hardly any there.
     RField lies = PLUS(BY(STEPS(UP, -0.2, 0.9), 0.85), NUM(0.15));
-    PUSH(m, v, coat(m, made_hex("#a8a296"), 0.75, 0., BY(TIMES(STEPS(CLOUD(0.10, 0.66, 0.3, 1016), 0.42, 0.9), lies), 0.10 * dirt)));
+    PUSH(m, v, coat(m, made_hex("#a5a4a1"), 0.6, 0., BY(TIMES(STEPS(CLOUD(0.16, 0.6, 0.3, 1016), 0.0, 1.0), lies), 0.07 * dirt)));
     PUSH(m, v, coat(m, made_hex("#a8a398"), 0.8, 0., BY(TIMES(TIMES(STEPS(HOLES(0.0015, 0.04 + 0.16 * dirt, 1017), 0.35, 0.75), STEPS(CLOUD(0.05, 0.6, 0.3, 1021), 0.42, 0.72)), lies), least(1.0 * dirt, 0.7))));
     // What a cloth does not reach: a dull breath in corners, with no rim to it.
     PUSH(m, v, coat(m, made_hex("#6e675b"), 0.6, 0., BY(STEPS(PLUS(TURNED(AO(0.03)), BY(CAVITY(0.02), 0.4)), 0.35, 1.), 0.25 * dirt)));
