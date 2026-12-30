@@ -121,13 +121,15 @@ static RoughEye eye_at(double turn, double h) {
 static void onto(const RoughEye *e, D3 p, double at[2]) { const D3 d = dsub(p, e->from); const double far = -ddot(d, e->back); at[0] = e->c[0] + e->f * ddot(d, e->right) / far, at[1] = e->c[1] - e->f * ddot(d, e->up) / far; }
 static void doubt(bool is, const RoughAsk *a, const char *what, double x) { if (is) return; char t[120]; snprintf(t, sizeof t, "%s: %g", what, x); wrong(a, t); }
 /// One bent form, two thirds of its places seen from one side.
-static void found(size_t i, unsigned threads) {
+/// `draw`: which of its places are seen, and how far off, is drawn anew. Gives how far off it is, of its height; one picture of a person tells little of its depth.
+static double found(size_t i, unsigned draw, unsigned threads) {
+    enum { PERSON = 4 };
     static const struct { const char *kind, *pose; float height, turn; int eyes; bool spoilt; } ALL[] = {{"hound", "sit", .6f, -90.f, 1, false}, {"hound", "sit", .12f, -80.f, 1, true}, {"horse", "stand", 1.6f, -90.f, 1, true}, {"hound", "walk", .6f, -70.f, 2, false},
         {"human", "stand", 1.7f, -40.f, 1, false}, {"human", "open", 1.7f, 10.f, 2, false}, {"cat", "lie", .25f, 60.f, 1, true}, {"eagle", "open", .7f, -50.f, 2, false}};
-    if (i >= sizeof ALL / sizeof *ALL) return;
+    if (i >= sizeof ALL / sizeof *ALL) return 0.;
     Mem own, *m = &own;
     mem_open(m);
-    dice = (uint32_t)i * 7u + 3u;
+    dice = (uint32_t)i * 7u + 3u + draw * 1009u;
     RoughAsk a = {.kind = ALL[i].kind, .part = "", .pose = ALL[i].pose, .like = "", .height = ALL[i].height};
     const char *why = "", *hidden = ALL[i].turn < 0.f ? "_l" : "_r";
     #define ANY(x) any(x)
@@ -142,7 +144,7 @@ static void found(size_t i, unsigned threads) {
     RoughEyes eyes = {0};
     RoughSeens seen = {0};
     RoughFit fit;
-    if (!rough_spots(m, &a, &is, &why)) { wrong(&a, why); mem_close(m); return; }
+    if (!rough_spots(m, &a, &is, &why)) { wrong(&a, why); mem_close(m); return 1.; }
     for (int e = 0; e < ALL[i].eyes; e++) {
         PUSH(m, eyes, eye_at((double)ALL[i].turn + 60. * e, (double)a.height));
         for (size_t k = 0; k < is.n; k++) {
@@ -159,7 +161,7 @@ static void found(size_t i, unsigned threads) {
     const size_t spoilt = ALL[i].spoilt ? die((uint32_t)seen.n) : SIZE_MAX;
     if (spoilt < seen.n) AT(seen, spoilt).at[0] += 130., AT(seen, spoilt).at[1] -= 70.;
     const RoughAsk ask = {.kind = a.kind, .part = "", .pose = "stand", .like = ""};
-    if (!rough_fit(m, &ask, true, &eyes, &seen, threads, &fit, &why)) { wrong(&a, why); mem_close(m); return; }
+    if (!rough_fit(m, &ask, true, &eyes, &seen, threads, &fit, &why)) { wrong(&a, why); mem_close(m); return 1.; }
     if (strcmp(a.kind, "human") != 0 && strcmp(fit.ask.pose, a.pose) != 0) wrong(&a, "found in another stance");
     doubt(fit.mean < 2.5, &a, "pixels off before the pull", fit.mean);
     doubt(fabs((double)(fit.ask.height / a.height) - 1.) < .12, &a, "as high", (double)fit.ask.height);
@@ -170,13 +172,13 @@ static void found(size_t i, unsigned threads) {
         nums((const float[]){(float)o->px, (float)o->left}, 2);
     }
     // All of it, what nobody saw too, against the truth; which place it stands at as a whole one photograph hardly tells.
-    if (!rough_spots(m, &fit.ask, &got, &why)) { wrong(&fit.ask, why); mem_close(m); return; }
+    if (!rough_spots(m, &fit.ask, &got, &why)) { wrong(&fit.ask, why); mem_close(m); return 1.; }
     const Xf lies = xf_at(fit.at, fit.turn);
     D3 mean = {0};
     double off_ = 0.;
     for (size_t k = 0; k < is.n; k++) mean = dadd(mean, dmul(dsub(wide(xf_point(&lies, AT(got, k).at)), wide(AT(is, k).at)), 1. / (double)is.n));
     for (size_t k = 0; k < is.n; k++) off_ += dlen(dsub(dsub(wide(xf_point(&lies, AT(got, k).at)), mean), wide(AT(is, k).at))) / (double)is.n / (double)a.height;
-    doubt(off_ < .08, &a, "of its height off the truth", off_);
+    doubt(off_ < (i == PERSON ? .13 : .08), &a, "of its height off the truth", off_);
     // The pull folds nothing: a small step anywhere stays one the same way round.
     const KneadPull pull = knead_pull(m, &fit.ask);
     float least_ = 1.f;
@@ -192,6 +194,14 @@ static void found(size_t i, unsigned threads) {
     if (i % 3 == 0) made(&fit.ask, threads, false);
     if (getenv("SAY")) printf("%s %s: %.2f px, %.3f of its height off, least %.2f\n", a.kind, a.pose, fit.mean, off_, (double)least_);
     mem_close(m);
+    return off_;
+}
+/// The person of one picture, nine times. Of sixty draws: 0.053 of its height off in the mean, the worst 0.115.
+static void found_often(unsigned threads) {
+    double sum = 0.;
+    for (unsigned k = 0; k < 9; k++) sum += found(4, k, threads);
+    if (sum > .075 * 9.) { printf("a person of one picture: %.3f of its height off, in the mean of nine\n", sum / 9.); exit(1); }
+    if (getenv("SAY")) printf("in the mean of nine: %.3f\n", sum / 9.);
 }
 /// A dog whose feet are read a little wrong, each its own way, and nothing named of its forelegs but the paws: it stands on one floor all the same, its legs as in its stance; then with one paw held up.
 static void grounded(size_t i, unsigned threads) {
@@ -353,7 +363,7 @@ int main(int n, char **v) {
         no[6].sets = (RoughSets){0}; PUSH(m, no[6].sets, ((RoughSet){"bulk", 1e9f}));
         for (int j = 0; j < 7; j++) { RoughSpots at = {0}; const char *why = NULL; if (rough_spots(m, &no[j], &at, &why) || !why) wrong(&no[j], "taken, though it is no form"); }
     }
-    else if (!strcmp(v[1], "fit") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) found((size_t)i, threads);
+    else if (!strcmp(v[1], "fit") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) { if (i == 4) found_often(threads); else (void)found((size_t)i, 0, threads); }
     else if (!strcmp(v[1], "ground") && n > 4) for (int i = atoi(v[3]); i < atoi(v[4]); i++, many++) grounded((size_t)i, threads);
     else if (!strcmp(v[1], "set") && n > 3) for (; many < atoi(v[3]); many++) set_in(threads);
     else if (!strcmp(v[1], "blind") && n > 3) for (; many < atoi(v[3]); many++) blind(threads);
