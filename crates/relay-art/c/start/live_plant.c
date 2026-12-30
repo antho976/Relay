@@ -87,8 +87,8 @@ static void flower(StartWork *w) {
     if (daisy) start_ball(w, dadd(c, d3(0., 0., .004)), d3(.014, .014, .008), NO_, .002, false);
     else {
         // Many petals of a rose close over their middle: filled, so that no air is shut in.
-        const double k = rose ? sqrt(most((double)many / 15., 1.)) : 1.;
-        start_ball(w, dadd(c, d3(0., 0., .003 * k)), d3(.0075 * k, .0075 * k, .0085 * k), NO_, .003, false);
+        const double k = rose ? 1. + most((double)many - 5., 0.) / 16. : 1.;
+        start_ball(w, dadd(c, d3(0., 0., .0085 * k - .0055)), d3(.0075 * share_of(k, .6), .0075 * share_of(k, .6), .0085 * k), NO_, .003, false);
     }
     if (bell) {
         // One cup, wider to its edge, open above.

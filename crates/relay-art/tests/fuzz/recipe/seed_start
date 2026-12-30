@@ -1,0 +1,4 @@
+b = start("beast", "horse", head=0).set(start("head", "eagle"), "neck").set(start("horn", "ram"), "head left horn", both=True, mark="horns")
+c = start("body", "sea cucumber", bend=.3).set(start("foot"), "front foot", both=True, size=.2, turn=20).move(b.place("chest"))
+a = Asset("SM_Odd")
+a.add(b.join(c).join(start("hand", "fist", size=.2)), "Skin").done()

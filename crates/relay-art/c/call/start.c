@@ -101,6 +101,8 @@ static bool where_(Bound *b, const RClay *c, const RShape *me, const char *n, bo
 Val call_set_on(Bound *b, Val self) {
     Star *s = b->s; const RShape *me = held(self, &call_SOLID), *part = held(got(b, "part"), &call_SOLID);
     if (!me || !part) STOP("set() `part` is a solid: start(\"horn\"), a part of solid.form(), or anything you made");
+    // A ready form has no root to grow from: its feet are nowhere in its middle.
+    if (part->is == SHAPE_SOLID && part->solid->is == SOLID_MODEL && part->solid->model->is == OP_FORM && !part->solid->model->form.part.n) STOP("set() `part` is a whole solid.form(), which has no place it grows from: a whole body goes in by meld(), or begin with start(), which can be set");
     if (!given(got(b, "at"))) STOP("set() `at` is missing: a place by name, or (x, y, z)");
     RClay c = call_clay_of(s, self); CallSeats its, mine; CallSeat at, to; const bool both = flag(b, "both", false);
     call_seats_all(s, part, &its);

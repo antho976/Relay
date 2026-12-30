@@ -74,7 +74,8 @@ static void skull(const Beast *b, double jaw, double nose, double thick, const c
     }
     const HeadLine o = beast_outline(h, h->of.eye.c[0] - .02f), back = beast_outline(h, .16f), low = beast_outline(h, .80f);
     start_spot(w, "nose", dadd(P(0., q[0], q[1]), dmul(ahead, (double)q[3] * l * nose)), ahead, DOWN_, .06 * l, false);
-    start_spot(w, "mouth", dadd(P(0., .975, front.bottom * .5f), dmul(ahead, .03 * l)), ahead, DOWN_, .07 * l, false);
+    if (disc) start_spot(w, "mouth", P(0., .86, beast_outline(h, .86f).bottom * (float)jaw), dadd(ahead, dmul(up, -1.)), ahead, .07 * l, false);
+    else start_spot(w, "mouth", dadd(P(0., .975, front.bottom * .5f), dmul(ahead, .03 * l)), ahead, DOWN_, .07 * l, false);
     start_spot(w, "chin", P(0., .82, low.bottom * (float)jaw), dmul(up, -1.), ahead, .06 * l, false);
     start_spot(w, "brow", P(0., h->of.eye.c[0], o.top), dadd(up, dmul(ahead, .35)), ahead, .08 * l, false);
     start_spot(w, "crown", P(0., .16, back.top), up, ahead, .12 * l, false);

@@ -1,0 +1,22 @@
+start() # start() 
+start("botle") # start() has no "botle"; did you mean "bottle"?
+start("qqqqqqq") # start() has no "qqqqqqq"; there are
+start(3) # start() 
+start("bottle", size=0) # start() `size` is its longest side, or (x, y, z), in metres above 0, not 0
+start("bottle", size=(1, 0, 1)) # start() `size` is (x, y, z) in metres, each above 0
+start("bottle", size=4000) # start() `size` is in metres: 4000 is past the 1000 there may be
+start("bottle", neck=4) # start() `neck` of a bottle is from 0.08 to 1, not 4; left out it is 0.36
+start("wheel", spokes=2.5) # start() `spokes` of a wheel is how many, not 2.5
+start("guard", how="round") # start() `how` of a guard is one of bar, disc, not "round"; left out it is
+start("bottle", teeth=3) # start() has no option `teeth`; it takes
+start("chair", part="wings") # start() `part` of a chair is one of seat, legs, back, arms, not "wings"
+start("bottle", profile=[(-.1, 0), (.1, 1)]) # start() `profile` is (r, z) from the axis out: r is not below 0
+start("bottle", wall=.2) # wall
+start("lid", to=3) # start() `to` is where it hangs: (a solid, the name of a place on it)
+start("lid", to=(start("jar"), "rimm")) # did you mean "rim"?
+start("lid", to=(solid.box((1, 1, 1)), "rim")) # has no place by name
+start("spring", turns=40, wire=.5) # start() a spring: 40 turns of a wire 0.0125 thick are 0.5125 high even touching
+start("chain", size=.02, long=4, path=[(0, 0, 0), (.01, 0, 0)]) # start() a chain: one link is
+start("box").place("lid") # there is no "lid"
+start("box").seat("front 2") # there is no "front 2"
+start("box").lattice(lambda x, y, z: (0, 0, x * .01)).place("front") # is not known after .lattice()

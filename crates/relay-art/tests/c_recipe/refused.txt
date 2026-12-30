@@ -21,7 +21,7 @@ solid.form("human", like="stout") # solid.form() `like` does not know "stout"
 solid.form("dog", turn={"hed": (0, 0, 1)}) # did you mean "head"?
 solid.form("dog", turn=3) # solid.form() `turn` is a dict of bones
 solid.form("cat").place("wither") # did you mean "withers"?
-solid.box((1, 1, 1)).place("eye_l") # place() is where a named place of a solid.form() is
+solid.box((1, 1, 1)).place("eye_l") # place(): this solid has no place by name; one of start() or solid.form() has
 r.add(cloth.sheet([(0, 0), (1, 0), (1, 1), (0, 1)], floor=0), "M", bone="root", swing=True) # cloth swings from where it is pinned, and nothing pins this: pin="top"
 r.add(forge.halberd("halberd"), swing=3) # add() `swing` is True or how much it swings, from 0 to 2, not 3
 r.add(forge.halberd("halberd"), bones=2) # bones= is how many swing=True may put in
