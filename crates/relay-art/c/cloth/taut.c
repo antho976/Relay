@@ -257,7 +257,7 @@ void cloth_gather_fold(Mem *m, Shell *s, const Gathers *all, Flags sleeve, Flags
         const OnGather o = on_gather(all, AT(s->at, v), AT(sleeve, v));
         const double e = o.of ? ends_in(o.of, o.t) * o.much : 0.;
         if (e > 0.02) AT(*loose, v) = 1;
-        PUSH(&own, high, e > 0. ? e * fold_at(o.of, &o) : 0.);
+        PUSH(&own, high, o.of && e > 0. ? e * fold_at(o.of, &o) : 0.);
     }
     for (size_t v = 0; v < s->at.n; v++) if (AT(high, v) > 0.) {
         const double h = AT(high, v);
