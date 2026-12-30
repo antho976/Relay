@@ -401,16 +401,16 @@ CALL(do_tube) { UNUSED_; OPTIONS(b, "solid.tube", 2, "pts", "r", "seg", "bend", 
 CALL(do_loft) { UNUSED_; OPTIONS(b, "solid.loft", 1, "loops", "cap", "wear", "at", "rot", "m"); RShape o = call_loft(&b); return call_set(s, o, &b); }
 /// Whether a net of so many points across and up closes on itself: then it has an inside, and is turned with its face out. Its sides meet, or each is one point.
 static bool shut(const RShapeMesh *o, uint32_t across, uint32_t up, bool close) {
-#define SPOT(i, j) AT(o->positions, (j) * across + (i))
-#define NEAR(a, b) (len(sub(a, b)) < 1e-6f)
+#define NET_AT(i, j) AT(o->positions, (j) * across + (i))
+#define MEETS(a, b) (len(sub(a, b)) < 1e-6f)
     bool meet = true, spots = true;
-    for (uint32_t j = 0; j < up && !close; j++) { meet &= NEAR(SPOT(0, j), SPOT(across - 1, j)); spots &= NEAR(SPOT(0, j), SPOT(0, 0)) && NEAR(SPOT(across - 1, j), SPOT(across - 1, 0)); }
+    for (uint32_t j = 0; j < up && !close; j++) { meet &= MEETS(NET_AT(0, j), NET_AT(across - 1, j)); spots &= MEETS(NET_AT(0, j), NET_AT(0, 0)) && MEETS(NET_AT(across - 1, j), NET_AT(across - 1, 0)); }
     if (!close && !meet && !spots) return false;
     meet = spots = true;
-    for (uint32_t i = 0; i < across; i++) { meet &= NEAR(SPOT(i, 0), SPOT(i, up - 1)); spots &= NEAR(SPOT(i, 0), SPOT(0, 0)) && NEAR(SPOT(i, up - 1), SPOT(0, up - 1)); }
+    for (uint32_t i = 0; i < across; i++) { meet &= MEETS(NET_AT(i, 0), NET_AT(i, up - 1)); spots &= MEETS(NET_AT(i, 0), NET_AT(0, 0)) && MEETS(NET_AT(i, up - 1), NET_AT(0, up - 1)); }
     return meet || spots;
-#undef SPOT
-#undef NEAR
+#undef NET_AT
+#undef MEETS
 }
 CALL(do_surface) {
     UNUSED_;
