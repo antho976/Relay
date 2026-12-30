@@ -8,6 +8,8 @@
 /// Samples every pixel gets before anything is made of them, and of those so many however late it is: with fewer it is no picture.
 #define FIRST 16u
 #define EVER 4u
+/// How much less noise is let pass in a draft on those few.
+#define QUIET .45f
 /// The same where anything goes by while the lens is open and a pixel is not all one surface; and how much it counts there that what is
 /// clear of the pixel is itself found by luck.
 #define BLUR 32u
@@ -160,6 +162,13 @@ static void guess(const Takes *w, Tile *t) {
         Sum *s = &t->px[i];
         float much = sqrtf(mostf(mostf(sum / all, own[i] * .5f), even[i] ? shared : 0.f)) / mostf(w->shot->noise * AIM, 1e-5f);
         uint32_t need = s->n;
+        // So few samples, where they differ at all, leave stains the cleaning takes for shape: a draft stays with them only where all is quiet.
+        if (w->shot->quick && s->n < FIRST && s->n < w->most && much > QUIET * 4.f * powf((float)s->n / (float)FIRST, 1.f / POWER)) {
+            const uint32_t to = s->n < EVER * 2 && much <= QUIET * 4.f * powf((float)(EVER * 2) / (float)FIRST, 1.f / POWER) ? EVER * 2 : FIRST;
+            s->want = to < w->most ? to : w->most;
+            left = mostf(left, 1.f);
+            continue;
+        }
         if (s->n < w->most) { size_t k = place((double)leastf((float)FIRST * powf(much / 4.f, POWER), (float)w->most)); need = (uint32_t)((k + 3) / 4 * 4); }
         uint32_t blur = BLUR < w->most ? BLUR : w->most;
         if (w->moves && !even[i] && need < blur) need = blur;
