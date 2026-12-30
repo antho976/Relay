@@ -483,7 +483,8 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
         if (half > .15 && l->mat->metal > .5f && !l->copied) { tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL); hush(out, false); }
     }
     if (l->maps[PROBE_COLOR] && all->used) {
-        if (evenly(l->maps[PROBE_COLOR], 0, 3, 3)) tell(m, out, "color_flat", false, F("%sits colour picture is one colour", of), "paint it, or say it with baseColorFactor and leave the picture out", none, NULL);
+        // (One of a few pixels costs nothing: a number that some writer puts down so.)
+        if (l->maps[PROBE_COLOR]->wide > 32 && evenly(l->maps[PROBE_COLOR], 0, 3, 3)) tell(m, out, "color_flat", false, F("%sits colour picture is one colour", of), "paint it, or say it with baseColorFactor and leave the picture out", none, NULL);
         const double *d = all->dark, n = most(d[0], 1.), va = d[3] / n - d[1] / n * d[1] / n, vb = d[4] / n - d[2] / n * d[2] / n, c = va > 1e-4 && vb > 1e-4 ? (d[5] / n - d[1] / n * d[2] / n) / sqrt(va * vb) : 0.;
         o->shade = c;
         if (c > .97) tell(m, out, "dark_painted", false, F("%sits occlusion picture is its colour in grey: what is dark by itself is darkened twice", of), "bake which hollows the light does not reach, or leave it out", none, NULL);
