@@ -166,9 +166,14 @@ static OpenWhy unknown(Mem *m, const Figure *f, Words mats, const OpenWhat *w, c
     for (int l = 0; l < 2; l++) for (size_t i = 0; i < lists[l].n; i++) { const size_t d = apart(name, lists[l].p[i]); if (d < far) { far = d; best = lists[l].p[i]; } }
     for (size_t j = 0; j < f->joints.n; j++) { const size_t d = apart(name, f->joints.p[j].name); if (d < far) { far = d; best = f->joints.p[j].name; } }
     if (best) return rig_words(m, "there is no \"%s\" to take; did you mean \"%s\"?", name, best);
-    const Words all = w->piece_names.n ? w->piece_names : mats;
+    const Words all = w->piece_names.n ? w->piece_names : mats; const size_t first = strcspn(name, "_"); Words bones = {0};
     for (size_t i = 0; i < all.n && told < 24; i++, told++) said = rig_words(m, "%s%s%s", said, told ? ", " : "", all.p[i]);
-    return rig_words(m, "there is no \"%s\" to take; it has %s%s%s", name, said, all.n > told ? " .." : "", f->joints.n > 1 ? ", and its bones by name" : "");
+    // Bones that begin as it does before all others.
+    for (int like = 1; like >= 0 && !bones.n; like--) for (size_t j = 0; j < f->joints.n; j++) if (!like || (!strncmp(f->joints.p[j].name, name, first) && f->joints.p[j].name[first] == '_')) PUSH(m, bones, f->joints.p[j].name);
+    if (f->joints.n < 2) return rig_words(m, "there is no \"%s\" to take; it has %s%s", name, said, all.n > told ? " .." : "");
+    const char *of = "";
+    for (size_t i = 0; i < bones.n && i < 30; i++) of = rig_words(m, "%s%s%s", of, i ? ", " : "", bones.p[i]);
+    return rig_words(m, "there is no \"%s\" to take; it is of %s%s, and has the bones %s%s", name, said, all.n > told ? " .." : "", of, bones.n > 30 ? " .." : "");
 }
 typedef struct { const Figure *f; const OpenWhat *w; const Flags *limb; Floats g; } Asked;
 static void ask_some(void *of, size_t from, size_t to) {

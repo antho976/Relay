@@ -44,7 +44,7 @@ static void looked(Star *s, struct CallApart *k, size_t first) {
     const size_t from = k->pieces.n;
     for (size_t i = first; i < k->parts.n && !BAD; i++) {
         Whole *w = &AT(k->parts, i); RTexts files = {0}; D3s lo = {0}, hi = {0};
-        recipe_adopted(store(s)->m, &w->is.shape, &files);
+        recipe_files(store(s)->m, &w->is.shape, &files);
         w->blind = files.n || !store(s)->help->shells;
         if (w->blind) continue;
         if (!store(s)->help->shells(s, &w->is.shape, &lo, &hi)) return;
@@ -68,6 +68,7 @@ static CallKit *kit_of(Star *s, Val self) {
 }
 static RShape pieces_of(Star *s, const RShape *of, const Ids *which, const ROpenWhat *w, bool rest) {
     ROpenPieces o = {.of = *of, .which = *which, .rest = rest};
+    OWN(o.which);                                         // more goes to the kit's own list
     if (w) { o.within = w->within; o.at = w->at; o.r = w->r; }
     return solid_of(s, (RSolid){.is = SOLID_MODEL, .model = NEW(ROp, (ROp){.is = OP_PIECES, .pieces = o})});
 }
@@ -123,9 +124,10 @@ static CallKit out_of(Star *s, CallKit *k, Bound *b) {
         else if (blind != SIZE_MAX) some.p[blind] = 1;
         else { star_fail(s, "take(): there is nothing left of it"); return (CallKit){0}; }
     }
-    for (size_t i = 0; i < a->parts.n; i++) {
-        Whole *p = &a->parts.p[i]; Ids *of = &which.p[i];
-        if (!some.p[i]) continue;
+    // Those there are now: what a cut leaves is put behind them.
+    for (size_t i = 0, n = a->parts.n; i < n; i++) {
+        Whole *p = &AT(a->parts, i); Ids *of = &AT(which, i);
+        if (!AT(some, i)) continue;
         const bool all = !of->n && !cut && !(w.at.is && p->blind);
         if (cut && !p->blind) {
             // Only of what comes into it.
@@ -201,7 +203,9 @@ Val call_kit_pieces(CALL_ARGS) {
     UNUSED_;
     const CallKit *k = kit_of(s, self); const Val o = star_dict(s);
     if (BAD) return WRONG_;
-    #define THREE(v) star_tuple(s, (const Val[]){star_num((v).c[0]), star_num((v).c[1]), star_num((v).c[2])}, 3)
+    // To a tenth of a millimetre: they are read.
+    #define FOUR(x) star_num(round((x) * 1e4) / 1e4)
+    #define THREE(v) star_tuple(s, (const Val[]){FOUR((v).c[0]), FOUR((v).c[1]), FOUR((v).c[2])}, 3)
     for (size_t i = 0; i < k->apart->pieces.n && !BAD; i++) {
         const Loose *x = &k->apart->pieces.p[i]; const Val is = star_dict(s);
         if (x->gone) continue;
@@ -210,6 +214,7 @@ Val call_kit_pieces(CALL_ARGS) {
         star_put(s, o, star_text(s, x->name), is);
     }
     #undef THREE
+    #undef FOUR
     return BAD ? WRONG_ : o;
 }
 
