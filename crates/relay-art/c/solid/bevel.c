@@ -240,6 +240,21 @@ static Mesh outward(Mem *m, const Mesh *was) {
     return any ? mesh_keep(m, was, keep) : *was;
 }
 
+void solid_piece_said(Mem *mem, Mesh *m, uint32_t part_, float rand_, uint32_t slot) {
+    const size_t faces = faces_of(m);
+    Ids mat = {0}, part = {0};
+    Floats rand = {0};
+    const Floats *inner = f32s(m, "inner");
+    if (!inner) give_up("a body whose faces say not where they come from");       // shop_mesh tells it always
+    SIZED(mem, mat, faces); SIZED(mem, part, faces); SIZED(mem, rand, faces);
+    for (size_t f = 0; f < faces; f++) { float x = AT(*inner, f); mat.p[f] = x > 0.5f ? slot : u32_of((double)-x); }
+    FILL(part, part_);
+    FILL(rand, rand_);
+    broken_uv(m, mat, slot);
+    set_u32(mem, m, "mat", BY_FACE, mat);
+    set_u32(mem, m, "part", BY_FACE, part);
+    set_f32(mem, m, "rand", BY_FACE, rand);
+}
 static void break_off(void *of, size_t from, size_t to) {
     Breaking *w = of;
     size_t n = w->seeds.n;
@@ -268,20 +283,8 @@ static void break_off(void *of, size_t from, size_t to) {
             if (b.i != whole_->body.i) shop_drop(w->shop, b);
             if (none) continue;
             m = outward(&own, &m);
-            size_t faces = faces_of(&m);
-            if (!faces) continue;
-            Ids mat = {0}, part = {0};
-            Floats rand = {0};
-            const Floats *inner = f32s(&m, "inner");
-            if (!inner) give_up("a body whose faces say not where they come from");       // shop_mesh tells it always
-            SIZED(&own, mat, faces); SIZED(&own, part, faces); SIZED(&own, rand, faces);
-            for (size_t f = 0; f < faces; f++) { float x = AT(*inner, f); mat.p[f] = x > 0.5f ? w->slot : u32_of((double)-x); }
-            FILL(part, whole_->part);
-            FILL(rand, whole_->rand);
-            broken_uv(&m, mat, w->slot);
-            set_u32(&own, &m, "mat", BY_FACE, mat);
-            set_u32(&own, &m, "part", BY_FACE, part);
-            set_f32(&own, &m, "rand", BY_FACE, rand);
+            if (!faces_of(&m)) continue;
+            solid_piece_said(&own, &m, whole_->part, whole_->rand, w->slot);
             mesh_add(&own, &out, &m);
         }
         Box3 box;

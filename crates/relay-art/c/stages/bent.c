@@ -3,7 +3,7 @@
 #include "stages/in.h"
 
 /// Each edge longer than `most_` is halved, in all faces it is of, until none is.
-static Mesh finer(Mem *m, const Mesh *of, double most_) {
+Mesh stages_finer(Mem *m, const Mesh *of, double most_, bool (*here)(const void *how, V3 a, V3 b), const void *how) {
     Mem own;
     mem_open(&own);
     Mesh now = mesh_triangulate(m, of);
@@ -16,7 +16,7 @@ static Mesh finer(Mem *m, const Mesh *of, double most_) {
         for (size_t i = 0; i < now.at.n; i++) PUSH(m, at, now.at.p[i]);
         for (size_t c = 0; c < had * 3; c++) {
             const uint32_t a = now.corners.p[c], b = now.corners.p[c - c % 3 + (c + 1) % 3];
-            if ((double)len(sub(now.at.p[a], now.at.p[b])) <= most_) continue;
+            if ((double)len(sub(now.at.p[a], now.at.p[b])) <= most_ || (here && !here(how, now.at.p[a], now.at.p[b]))) continue;
             uint32_t *p = solid_seen(&half, a < b ? two(a, b) : two(b, a));
             if (*p == UINT32_MAX) { *p = (uint32_t)at.n; PUSH(m, at, lerp(now.at.p[a], now.at.p[b], 0.5f)); split++; }
         }
@@ -58,7 +58,8 @@ LIST(Dent, Dents);
 typedef struct { Dents all; D3 low, foot; double size, high, down, lean, cell; uint64_t seed; } Blow;
 
 /// How far a point goes: into the dents, and down with what buckles.
-static D3 gone(const Blow *b, D3 from) {
+static D3 gone(const void *blow, D3 from) {
+    const Blow *b = blow;
     D3 p = from;
     double hurt = 0.;
     for (size_t k = 0; k < b->all.n; k++) {
@@ -85,10 +86,10 @@ static D3 gone(const Blow *b, D3 from) {
     return dadd(dsub(p, from), more);
 }
 /// The same in flat pieces that meet in creases, as sheet does that is bent past its strength: known at the corners of a slanted lattice and even between them.
-static D3 creased(const Blow *b, D3 p) {
+D3 stages_creased(D3 p, double cell, D3 (*moved)(const void *of, D3 p), const void *of) {
     static const double TURN[3][3] = {{0.36, 0.48, -0.8}, {-0.8, 0.6, 0.}, {0.48, 0.64, 0.6}};
     double q[3], w[3];
-    for (int i = 0; i < 3; i++) { const double v = (TURN[i][0] * p.c[0] + TURN[i][1] * p.c[1] + TURN[i][2] * p.c[2]) / b->cell; q[i] = floor(v); w[i] = v - q[i]; }
+    for (int i = 0; i < 3; i++) { const double v = (TURN[i][0] * p.c[0] + TURN[i][1] * p.c[1] + TURN[i][2] * p.c[2]) / cell; q[i] = floor(v); w[i] = v - q[i]; }
     int in[3] = {0, 1, 2};
     for (int i = 0; i < 2; i++) for (int k = 0; k < 2 - i; k++) if (w[in[k]] < w[in[k + 1]]) { const int o = in[k]; in[k] = in[k + 1]; in[k + 1] = o; }
     D3 sum = d3(0., 0., 0.);
@@ -96,8 +97,8 @@ static D3 creased(const Blow *b, D3 p) {
     for (int k = 0; k <= 3; k++) {
         const double next = k < 3 ? w[in[k]] : 0.;
         D3 at;
-        for (int c = 0; c < 3; c++) at.c[c] = (TURN[0][c] * q[0] + TURN[1][c] * q[1] + TURN[2][c] * q[2]) * b->cell;
-        if (had - next > 1e-9) sum = dadd(sum, dmul(gone(b, at), had - next));
+        for (int c = 0; c < 3; c++) at.c[c] = (TURN[0][c] * q[0] + TURN[1][c] * q[1] + TURN[2][c] * q[2]) * cell;
+        if (had - next > 1e-9) sum = dadd(sum, dmul(moved(of, at), had - next));
         had = next;
         if (k < 3) q[in[k]] += 1.;
     }
@@ -109,7 +110,7 @@ Mesh stages_bent(Mem *m, const Mesh *metal, const StagesHow *how, uint32_t step,
     if (!step || !faces_of(metal)) return mesh_copy(m, metal);
     Mem own;
     mem_open(&own);
-    Mesh o = finer(m, metal, size / 34.);
+    Mesh o = stages_finer(m, metal, size / 34., NULL, NULL);
     const V3s ways = solid_normals(&own, &o);
     StagesDice d = {how->seed * 53u + 1u};
     // Crushed from above: it buckles in folds and leans; what is low and wide only sags.
@@ -128,7 +129,7 @@ Mesh stages_bent(Mem *m, const Mesh *metal, const StagesHow *how, uint32_t step,
     b.lean = stages_span(&side, 0., 6.283185307179586);
     for (size_t i = 0; i < o.at.n; i++) {
         const D3 from = wide(o.at.p[i]);
-        D3 p = dadd(from, dadd(dmul(creased(&b, from), 0.8), dmul(gone(&b, from), 0.2)));
+        D3 p = dadd(from, dadd(dmul(stages_creased(from, b.cell, gone, &b), 0.8), dmul(gone(&b, from), 0.2)));
         p.c[2] = most(p.c[2], low.c[2]);
         o.at.p[i] = stages_thin(p);
     }

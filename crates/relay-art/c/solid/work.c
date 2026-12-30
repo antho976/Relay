@@ -1,5 +1,6 @@
 // A shape as a mesh: each kind sent to what makes it. The first half of src/solid.rs, `work`.
 #include "solid/in.h"
+#include "crack/crack.h"
 
 /// What went wrong below, its words kept in `mem`.
 static Why passed(Mem *mem, Why bad) { return bad == SOLID_LEFT ? bad : solid_why(mem, "%s", bad); }
@@ -205,6 +206,7 @@ static Why worked(Mem *mem, Mem *own, const Shape *s, const Makers *by, Mesh *ou
             }
             return NULL;
         }
+        case SHAPE_STRUCK: bad = crack_dent(mem, &m, &s->struck, threads, out); if (!bad) kept(mem, &m, out, 2e-3, threads); return bad;
         case SHAPE_BURST:
             bad = solid_burst(own, &m, &s->burst, threads, &plain);
             if (bad) return passed(mem, bad);

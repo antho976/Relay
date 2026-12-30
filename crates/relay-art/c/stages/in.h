@@ -16,3 +16,8 @@ static inline double both_ways(uint64_t seed, size_t i, size_t k) { return (doub
 void stages_bare(Mem *m, Mesh *of);
 /// The first face of a piece that is of the stuff most of it is of: a wall's, not of the beam that goes with it.
 size_t stages_face(const StagesOf *of, const StagesBit *b);
+/// Each edge longer than `most_` is halved, in all faces it is of, until none is, or where `here` says so, if it is given; what each face is of and its
+/// picture stay.
+Mesh stages_finer(Mem *m, const Mesh *of, double most_, bool (*here)(const void *how, V3 a, V3 b), const void *how);
+/// How far a place goes, where `moved` says it, in flat pieces `cell` wide that meet in creases, as sheet does that is bent past its strength.
+D3 stages_creased(D3 p, double cell, D3 (*moved)(const void *of, D3 p), const void *of);

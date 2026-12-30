@@ -25,7 +25,7 @@ typedef enum {
     // ---- made from nothing
     SHAPE_BOX, SHAPE_SHEET, SHAPE_LATHE, SHAPE_TUBE, SHAPE_LOFT, SHAPE_MESH,
     // ---- another shape, `of`, worked on
-    SHAPE_MIX, SHAPE_MOVED, SHAPE_BEVEL, SHAPE_THICKEN, SHAPE_SMOOTH, SHAPE_FEWER, SHAPE_DENSE, SHAPE_WARP, SHAPE_ROUGH, SHAPE_BURST,
+    SHAPE_MIX, SHAPE_MOVED, SHAPE_BEVEL, SHAPE_THICKEN, SHAPE_SMOOTH, SHAPE_FEWER, SHAPE_DENSE, SHAPE_WARP, SHAPE_ROUGH, SHAPE_STRUCK, SHAPE_BURST,
     SHAPE_SPILL,                            // on several: `spill.on`, not `of`
     SHAPE_SCULPT,
     SHAPE_FILE,                             // a model that was read: `Makers.file`
@@ -63,6 +63,9 @@ typedef struct { double amount, size; uint64_t seed; } ShapeRough;
 /// Blown open from within: how far its strips are bent out (degrees), how many, from what share of its height on. `piece`: 0 the
 /// shell that stays, 1 the lid that flew, from 2 on a scrap of its side.
 typedef struct { double open; uint32_t petals; double start; uint32_t seed, piece; } Torn;
+/// Where it was hit, for crack/dent.c: as what it gives (a `CrackStuff`), the places, the way the blows went and wood grows (0: straight in, along its
+/// length), how far out and how deep (0: as is usual).
+typedef struct { int of; D3s at; D3 way, grain; double r, deep; uint64_t seed; } Dented;
 /// Something wet: where it is let go, how many runs leave there, how wide, how long the longest, how wide its pools are.
 typedef struct { D3 at; uint32_t runs; double wide, length, pool; uint32_t seed; } Spill;
 typedef struct { Shapes on; Spill how; } ShapeSpill;
@@ -88,6 +91,7 @@ struct Shape {
         ShapeWarp warp;
         ShapeRough rough;
         Torn burst;
+        Dented struck;
         ShapeSpill spill;
         const Sculpt *sculpt;
         ShapeFile file;
@@ -184,6 +188,9 @@ Mesh solid_plain(Mem *mem, const Mesh *m, unsigned threads);
 /// A mesh broken in `n`, each piece about its own middle, which is in `middles`; broken faces have `slot` in "mat".
 typedef struct { Mesh *p; size_t n, cap; } Meshes;
 Why solid_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
+
+/// What each face of a broken body is of, as `inner` has it: 1 what the break left, which takes `slot` and lies on its picture in metres; else less its own material.
+void solid_piece_said(Mem *mem, Mesh *m, uint32_t part, float rand, uint32_t slot);
 
 Why solid_burst(Mem *mem, const Mesh *m, const Torn *how, unsigned threads, Mesh *out);
 Why solid_spill(Mem *mem, const Mesh *on, const Spill *how, unsigned threads, Mesh *out);
