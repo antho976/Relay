@@ -135,7 +135,7 @@ static void stepped(void) {
         {S_ "s = s.bend(90, axis=\"x\", start=.4, end=.2)\n\ns = s.bevel(.01).cut(solid.ball(.1))\n" ADD_, 3, 1, "bend() has no length along that axis: it goes from start=0.4 to end=0.2, and the thing lies from -0.5 to 0.5 on x (in the part of line 6)"},
         {S_ "s = s.inset(2, deep=.01, side=\"top\")\n" ADD_, 3, 1, "its flat faces on that side are too small for a margin of 2 m (in the part of line 4)"},
         {S_ "a.add(s.bend(90, axis=\"x\", start=.4, end=.2), \"Oak\")\na.done()\n", 3, 1, "bend() has no length along that axis: it goes from start=0.4 to end=0.2, and the thing lies from -0.5 to 0.5 on x"},
-        {S_ "e = s.edit()\ne.bevel(\"sharp\", .02, near=(50, 0, 50))\ns = e\n" ADD_, 4, 1, "bevel(): near=(50, 0, 50) is 70 m off all of it: a place is in metres, (0.5, 0, 0.5) (in the part of line 6)"},
+        {S_ "e = s.edit()\ne = e.bevel(\"sharp\", .02, near=(50, 0, 50))\ns = e\n" ADD_, 4, 1, "bevel(): near=(50, 0, 50) is 70 m off all of it: a place is in metres, (0.5, 0, 0.5) (in the part of line 6)"},
         {S_ "s = s.edit().inset(\"top\", .1, deep=5)\n" ADD_, 3, 1, "inset(): deep=5 goes out on the other side: all of it is 1 by 1 by 1 m (in the part of line 4)"},
         {S_ "s = s.edit().move(\"last\", (0, 0, 1))\n" ADD_, 3, 1, "move(): \"last\" is what the step before made or moved, and there is none of that yet: say it of the thing, \"top\", or \"edges\" with near= (in the part of line 4)"},
         // What is right stays so: a well as deep as the thing, a place beside it.
