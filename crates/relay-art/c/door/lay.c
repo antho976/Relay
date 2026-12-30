@@ -62,7 +62,8 @@ const char *door_unwrap(Door *d) {
 typedef struct {
     const Model *model; const High *high; const Ids *faces, *from; const Unders *hits; size_t side;
     const float *colour; size_t deep;               // of the points of the mesh that is read, `deep` a point; NULL for none
-    uint8_t *normal, *color, *mask; float *height, *p, *n; int32_t *face, *mat;
+    const float *own; size_t many;                  // the maker's own numbers by point, `many` a point
+    uint8_t *normal, *color, *mask; float *height, *p, *n, *owned; int32_t *face, *mat;
     float cage;
     const uint32_t *hmat; uint32_t faces_high;
 } Reading;
@@ -95,9 +96,10 @@ static void rows(void *of, size_t from, size_t to) {
         const uint32_t is = !w->high ? face : u->face < w->faces_high ? u->face : NONE;
         if (w->face && is != NONE) w->face[i] = (int32_t)is;
         if (w->mat && is != NONE) w->mat[i] = (int32_t)(!w->high ? s.mat : w->hmat ? w->hmat[is] : 0);
-        if (w->color && is != NONE) {
+        if ((w->color || w->owned) && is != NONE) {
             const Round r = w->high ? bake_high_points(w->high, is, s.p) : bake_points(w->model, face, w->side, x, y);
-            for (size_t k = 0; k < 3; k++) { float c = 0.f; for (size_t j = 0; j < 3; j++) c += w->colour[(size_t)r.v[j] * w->deep + k] * r.w[j]; w->color[i * 3 + k] = eighth(c); }
+            for (size_t k = 0; k < w->many; k++) for (size_t j = 0; j < 3; j++) w->owned[i * w->many + k] += w->own[(size_t)r.v[j] * w->many + k] * r.w[j];
+            if (w->color) for (size_t k = 0; k < 3; k++) { float c = 0.f; for (size_t j = 0; j < 3; j++) c += w->colour[(size_t)r.v[j] * w->deep + k] * r.w[j]; w->color[i * 3 + k] = eighth(c); }
         }
     }
 }
@@ -236,6 +238,10 @@ const char *door_bake(Door *d) {
     // Looked at before there are trees of the high one, which end with `bake_high_bare` below and nowhere else.
     const ImportArray *c = want[W_COLOR] ? door_array(m, &d->in.p[d->in.n - 1], "c", read_->at.n, 1, 3, &why) : NULL;
     if (want[W_COLOR] && !c) return why ? why : "color is read from the colours of its points, c, and the mesh has none";
+    const ImportArray *own_ = NULL;
+    const DoorIn *read_in = &d->in.p[d->in.n - 1];
+    for (size_t i = 0; i < read_in->all.n; i++) if (!strcmp(read_in->all.p[i].name, "by")) own_ = &read_in->all.p[i];
+    if (own_ && (own_->rows != read_->at.n || own_->deep != 1 || !own_->each || own_->each > 64)) return jot_fmt(m, "by is (%zu, %zu, %zu), and it is (%zu, 1 to 64), numbers by point", own_->rows, own_->deep, own_->each, read_->at.n);
     Flags on = {0};
     Wrong w = {{0}};
     Layout l;
@@ -284,6 +290,16 @@ const char *door_bake(Door *d) {
         for (size_t i = 0; i < c->rows; i++) for (size_t k = 0; k < 3; k++) to[i * 3 + k] = (float)import_at(c, i, 0, k) * by;
         r.colour = to; r.deep = 3;
         door_give(d, "color", r.color = ROOM(uint8_t, px * 3), side, side, 3, 'u', 1);
+    }
+    if (own_) {
+        float *to = ROOM(float, read_->at.n * own_->each);
+        for (size_t i = 0; i < own_->rows; i++) for (size_t k = 0; k < own_->each; k++) {
+            const float x = (float)import_at(own_, i, 0, k);
+            if (!(fabsf(x) < 1e30f)) { if (h) bake_high_bare(h); return jot_fmt(m, "by[%zu, %zu] is no number", i, k); }
+            to[i * own_->each + k] = x;
+        }
+        r.own = to; r.many = own_->each;
+        door_give(d, "by", r.owned = ROOM(float, px * own_->each), side, side, own_->each, 'f', 4);
     }
     if (want[W_NORMAL]) door_give(d, "normal", r.normal = ROOM(uint8_t, px * 3), side, side, 3, 'u', 1);
     if (want[W_HEIGHT]) door_give(d, "height", r.height = ROOM(float, px), side, side, 1, 'f', 4);

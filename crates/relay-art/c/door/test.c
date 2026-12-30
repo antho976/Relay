@@ -111,8 +111,8 @@ static const Asked JOBS[] = {
     {"{\"do\": \"make\", \"say\": \"a.add(solid.blend([m0, m1], r=.05), 'Oak')\"}", 2, {"v"}, 200, 100000},
     {"{\"do\": \"make\", \"say\": \"a.box((.1, .1, .1), mat='Oak'); a.add(m0, 'Iron')\"}", 1, {"v", "mat"}, 540, 700},
     {"{\"do\": \"unwrap\", \"size\": 256}", 1, {"uv", "piece"}, 0, 0},
-    {"{\"do\": \"bake\", \"size\": 64, \"want\": [\"normal\", \"color\", \"height\", \"p\"]}", 2, {"normal", "color", "height", "p"}, 0, 0},
-    {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"ao\", \"edge=.01\", \"n\", \"mask\"]}", 1, {"ao", "edge", "n", "mask"}, 0, 0},
+    {"{\"do\": \"bake\", \"size\": 64, \"want\": [\"normal\", \"color\", \"height\", \"p\"]}", 2, {"by", "color", "height", "p"}, 0, 0},
+    {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"ao\", \"edge=.01\", \"n\", \"p\"]}", 1, {"ao", "edge", "by", "p"}, 0, 0},
     {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"face\", \"mat\", \"thin\", \"cavity\"], \"cage\": 0.1}", 2, {"face", "mat", "thin", "cavity"}, 0, 0},
     {"{\"do\": \"normals\", \"sharp\": 30}", 1, {"n", "t"}, 0, 0},
     {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "n"}, 300, 400},
@@ -141,6 +141,7 @@ static void jobs(unsigned most_) {
             Ball a = ball(&m, .3f, v3(0.f, 0.f, 0.f)), b = ball(&m, .2f, v3(.25f, 0.f, .05f));
             // What is read into the pictures of the first lies close about it.
             if (strstr(JOBS[i].req, "bake")) b = ball(&m, .31f, v3(0.f, 0.f, 0.f));
+            if (strstr(JOBS[i].req, "\"p\"")) { Ball *read_ = JOBS[i].files > 1 ? &b : &a; lay(read_, "by", read_->v.p, read_->v.n, 1, 3, 'f', 4); }
             if (strstr(JOBS[i].req, "heap") || strstr(JOBS[i].req, "broken")) { Ids each = {0}; PUSH(&m, each, (uint32_t)a.v.n); PUSH(&m, each, (uint32_t)a.f.n); lay(&a, "each", each.p, 1, 1, 2, 'u', 4); }
             // Where every triangle lies by itself in the picture no two can become one.
             if (strstr(JOBS[i].req, "fewer") || strstr(JOBS[i].req, "far")) of(&a, "uv")->name[0] = 'x';
@@ -153,6 +154,12 @@ static void jobs(unsigned most_) {
             if (o.why) SAY("%s: %s", JOBS[i].req, o.why);
             for (size_t k = 0; k < 4 && JOBS[i].gives[k]; k++) if (!got(&o, JOBS[i].gives[k])) SAY("%s: no `%s` came back", JOBS[i].req, JOBS[i].gives[k]);
             if (JOBS[i].least_) { const size_t n = sound(&o, JOBS[i].req); if (n < JOBS[i].least_ || n > JOBS[i].most_) SAY("%s: %zu triangles", JOBS[i].req, n); }
+            // A maker's own numbers, here where each point is, are where the pixels are.
+            const ImportArray *by = got(&o, "by"), *p = got(&o, "p");
+            for (size_t k = 0; by && k < by->rows * by->deep * 3; k++) {
+                const double x = import_at(by, k / (by->deep * 3), k / 3 % by->deep, k % 3), y = import_at(p, k / (by->deep * 3), k / 3 % by->deep, k % 3);
+                if (!(fabs(x - y) < 1e-4)) { SAY("%s: by[%zu] is %g, and the pixel is at %g", JOBS[i].req, k, x, y); break; }
+            }
             if (strstr(JOBS[i].req, "hung")) held(&o, JOBS[i].req, b.v.n, strstr(JOBS[i].req, "whole"));
             if (was.n && (was.n != o.out.n || memcmp(was.p, o.out.p, was.n))) SAY("%s: another answer on %u threads", JOBS[i].req, threads);
             if (!was.n) bytes_put(&keep, &was, o.out.p, o.out.n);
@@ -164,7 +171,7 @@ static void jobs(unsigned most_) {
 }
 
 static void refused(void) {
-    enum { NAN_AT, FAR_CORNER, SHORT_UV, HOLED, INSIDE, NO_F, NO_COLOUR, KINDS, BODY, BODY_OPEN };
+    enum { NAN_AT, FAR_CORNER, SHORT_UV, HOLED, INSIDE, NO_F, NO_COLOUR, BAD_BY, KINDS, BODY, BODY_OPEN };
     static const struct { int how; const char *req, *says; } ALL[] = {
         {NAN_AT, "{\"do\": \"normals\"}", "`v`[17, 2] is NaN"}, {FAR_CORNER, "{\"do\": \"far\", \"tris\": [0.5]}", "`f`[40, 1] is 99999"}, {SHORT_UV, "{\"do\": \"bake\"}", "`uv` is (5, 3, 2)"},
         {HOLED, "{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\"}", "m0 has 3 edges open"}, {INSIDE, "{\"do\": \"unwrap\"}", "m0 is inside out"}, {NO_F, "{\"do\": \"unwrap\"}", "no array `f`"},
@@ -174,6 +181,7 @@ static void refused(void) {
         {BODY, "{\"do\": \"onebody\", \"detail\": 9}", "detail is"}, {BODY_OPEN, "{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", "trunk is open"},
         {KINDS, "{\"do\": \"onebody\"}", "part"},
         // Said after the trees of the high one were made, these were never given back.
+        {BAD_BY, "{\"do\": \"bake\", \"size\": 16, \"want\": [\"p\"]}", "by[2, 1] is no number"},
         {NO_COLOUR, "{\"do\": \"bake\", \"size\": 16, \"want\": [\"normal\", \"color\"]}", "color is read from the colours"},
     };
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
@@ -187,10 +195,11 @@ static void refused(void) {
         if (ALL[i].how == HOLED || ALL[i].how == BODY_OPEN) { of(&a, "f")->rows--; of(&a, "uv")->rows--; }
         if (ALL[i].how == INSIDE) for (size_t k = 0; k < a.f.n; k++) { const uint32_t x = a.f.p[k].v[1]; a.f.p[k].v[1] = a.f.p[k].v[2]; a.f.p[k].v[2] = x; }
         if (ALL[i].how == NO_F) of(&a, "f")->name[0] = 'g';
+        if (ALL[i].how == BAD_BY) { b.v.p[2].c[1] = NAN; float *x = memcpy(mem_grow(&m, NULL, &(size_t){0}, b.v.n * 3, sizeof(float)), b.v.p, b.v.n * sizeof(V3)); lay(&b, "by", x, b.v.n, 1, 3, 'f', 4); b.v.p[2].c[1] = .1f; }
         if (ALL[i].how == NO_COLOUR) of(&b, "c")->name[0] = 'x';
         const Ball said = both(&m, 2);
         const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n), import_npz_of(&m, said.all.p, said.all.n)};
-        const Done o = asked(&m, t, 2, ALL[i].req, files, ALL[i].how >= BODY ? 3 : ALL[i].how == NO_COLOUR || strstr(ALL[i].req, "m1") ? 2 : 1);
+        const Done o = asked(&m, t, 2, ALL[i].req, files, ALL[i].how >= BODY ? 3 : ALL[i].how == NO_COLOUR || ALL[i].how == BAD_BY || strstr(ALL[i].req, "m1") ? 2 : 1);
         if (!o.why || !strstr(o.why, ALL[i].says)) SAY("%s: it is to say %s, not: %s", ALL[i].req, ALL[i].says, o.why ? o.why : "nothing");
         mem_close(&m);
     }

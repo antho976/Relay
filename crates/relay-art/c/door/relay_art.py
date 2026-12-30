@@ -362,6 +362,13 @@ class Mesh:
 
     def right(self):
         """Raises Wrong at the first array that cannot be: which, where, what number. Every job asks it."""
+        # What was put there by hand may be lists, or one colour for all.
+        for name in ("v", "f", "uv", "n", "c"):
+            x = getattr(self, name)
+            if x is not None and not isinstance(x, np.ndarray):
+                setattr(self, name, np.asarray(x))
+        if self.c is not None and self.c.shape in ((3,), (4,)):
+            self.c = np.tile(self.c, (len(self.v), 1))
         v, f = self.v, self.f
         if v.ndim != 2 or v.shape[1:] != (3,) or not len(v):
             raise Wrong(f"v is {v.shape}, and points are (n, 3)")
@@ -571,19 +578,64 @@ class Mesh:
         r = _job("normals", [self._arrays()], sharp=sharp)["arrays"]
         return self.copy(n=r["n"], t=r.get("t"))
 
-    def bake(self, high=None, size=1024, want=None, cage=None, margin=None, sharp=60):
+    def bake(self, high=None, size=1024, want=None, by=None, cage=None, margin=None, sharp=60):
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
         face, mat (numbers of high's, -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
+        by: your own numbers by point of high's, {"warts": (n,) or (n, k)}: each a picture of floats under its name, carried past the pieces' edges.
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
         files = [self._arrays("n", "mat", *(() if high is not None else ("c",)))] + ([high._arrays("n", "mat", "c")] if high is not None else [])
+        kept = {k: np.asarray(x, np.float32) for k, x in (by or {}).items()}
+        for k, x in kept.items():
+            if x.ndim not in (1, 2) or len(x) != len(of.v):
+                raise Wrong(f"by: {k} is {x.shape}, and it is ({len(of.v)},) or ({len(of.v)}, k), a number or more a point" + (" of high's" if high is not None else ""))
+        if kept:
+            files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in kept.values()], 1)
         r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=of.mats, lows=self.mats)
         o = {k: x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x for k, x in r["arrays"].items()}
+        if kept:
+            all_, at = r["arrays"]["by"].reshape(size, size, -1), 0
+            o.pop("by")
+            for k, x in kept.items():
+                wide = 1 if x.ndim == 1 else x.shape[1]
+                o[k], at = all_[..., at] if x.ndim == 1 else all_[..., at:at + wide], at + wide
         self.told = _shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r})
         return o
+
+    def dented(self, height, normal=None):
+        """The normal picture of `height`, (size, size) metres out of the skin by pixel, on this one's uv: what is too small for triangles. normal: one of bake()'s
+        that it goes over."""
+        h = np.asarray(height, np.float32)
+        if h.ndim != 2 or h.shape[0] != h.shape[1] or h.dtype.kind != "f":
+            raise Wrong(f"height is {h.shape}, and it is (size, size), metres")
+        size = len(h)
+        if normal is not None and np.shape(normal)[:2] != h.shape:
+            raise Wrong(f"height is {h.shape} and normal {np.shape(normal)}: they are to be alike")
+        face = self.bake(size=size, want="face")["face"]
+        a, b = self.v[self.f[:, 1:]] - self.v[self.f[:, :1]], self.uv[:, 1:] - self.uv[:, :1]
+        by = b[:, 0, 0] * b[:, 1, 1] - b[:, 0, 1] * b[:, 1, 0]
+        by = np.where(np.abs(by) < 1e-20, 1e-20, by)[:, None]
+        # Metres of skin for one of uv, along u and along v.
+        u, v = (np.linalg.norm(x, axis=1) for x in ((a[:, 0] * b[:, 1, 1:] - a[:, 1] * b[:, 0, 1:]) / by, (a[:, 1] * b[:, 0, :1] - a[:, 0] * b[:, 1, :1]) / by))
+        on = face >= 0
+        # Not over the edge of a piece, whose other side is another place.
+        def slope(axis):
+            to, back = np.roll(h, -1, axis), np.roll(h, 1, axis)
+            f, g = np.roll(on, -1, axis), np.roll(on, 1, axis)
+            f, g = f.copy(), g.copy()
+            f[(slice(None),) * axis + (-1,)] = g[(slice(None),) * axis + (0,)] = False
+            return (np.where(f, to, h) - np.where(g, back, h)) / np.maximum(f.astype(np.float32) + g, 1) * size
+        x, y = -slope(1) / np.maximum(u, 1e-12)[face], slope(0) / np.maximum(v, 1e-12)[face]
+        if normal is not None:
+            n = np.asarray(normal)
+            n = n / np.float32(127.5) - 1 if n.dtype == np.uint8 else n * np.float32(2) - 1
+            z = np.maximum(n[..., 2], .05)
+            x, y = x + n[..., 0] / z, y + n[..., 1] / z
+        o = np.stack([np.where(on, x, 0), np.where(on, y, 0), np.ones_like(h)], -1)
+        return np.rint((o / np.linalg.norm(o, axis=-1, keepdims=True) * .5 + .5) * 255).astype(np.uint8)
 
     def _several(self, r, mats):
         g, o, a, b = r["arrays"], [], 0, 0
@@ -662,6 +714,18 @@ class Mesh:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
         mats = {n: {**self.looks.get(n, {}), **(mats or {}).get(n, {})} for n in used}
+        if self.c is not None:
+            # A .glb's material knows no colours by point; one that all points of a stuff have is its colour.
+            lost, all_ = [], self._shades()
+            for n in (n for n in used if not {"color", "like", "glass"} & set(mats[n])):
+                x = np.unique(all_[np.unique(self.f[self.mat == self.mats.index(n)])], axis=0)
+                if len(x) == 1:
+                    mats[n]["color"] = "#%02x%02x%02x" % tuple(x[0])
+                else:
+                    lost.append(n)
+            if lost:
+                self.told = _shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
+                                              "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]})
         a, says, pics = self._arrays("n", "mat"), "", {}
         for i, n in enumerate(self.mats):
             says += _stuff(n, i, dict(mats.get(n, {})), pics)
@@ -694,7 +758,7 @@ class Mesh:
         for i, m in enumerate(self.far(far) if far is not None and not isinstance(far[0], Mesh) else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
-            done += m.copy(looks={}).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, sharp=sharp)
+            done += m.copy(looks={}, c=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, sharp=sharp)
         return done
 
     def _filed(self, use, mats):
@@ -997,6 +1061,14 @@ def _matrix(q, at):
     return m
 
 
+def _turn(m):
+    """A turn as 3 by 3, as x y z w."""
+    k = np.array([[m[0, 0] - m[1, 1] - m[2, 2], 0, 0, 0], [m[0, 1] + m[1, 0], m[1, 1] - m[0, 0] - m[2, 2], 0, 0],
+                  [m[0, 2] + m[2, 0], m[1, 2] + m[2, 1], m[2, 2] - m[0, 0] - m[1, 1], 0], [m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1], m[0, 0] + m[1, 1] + m[2, 2]]])
+    q = np.linalg.eigh(k)[1][:, -1]
+    return q if q[3] >= 0 else -q
+
+
 def _bytes(x, name, vector=False):
     x = np.asarray(x)
     if x.dtype != np.uint8:
@@ -1050,7 +1122,7 @@ _WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read(path):
-    """A .glb as a Mesh at rest, with looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
+    """A .glb as a Mesh at rest, with its bones and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
     b = open(_real(path), "rb").read()
     if b[:4] != b"glTF":
         raise Wrong(f"{path} is no .glb", "ra.solid.file(path) reads .gltf, .fbx, .obj, .ply, .stl and .npz")
@@ -1076,22 +1148,87 @@ def read(path):
             return picture(name)
         finally:
             _gone([name])
-    v, f, uv, nn, c, mat, many = [], [], [], [], [], [], 0
-    seen = [x for x in j.get("nodes", []) if "mesh" in x and not x.get("name", "").startswith(("UCX_", "UBX_", "USP_", "UCP_")) and not x.get("name", "").endswith(("-colonly", "-convcolonly"))]
-    for node in seen:
+    nodes, up = j.get("nodes", []), {}
+    for i, x in enumerate(nodes):
+        up.update((k, i) for k in x.get("children", []))
+
+    def stands(i):
+        """Where a node stands in the model, 4 by 4."""
+        o = np.eye(4)
+        while i is not None:
+            x, m = nodes[i], np.eye(4)
+            if "matrix" in x:
+                m = np.float64(x["matrix"]).reshape(4, 4).T
+            else:
+                m = _matrix(np.float64(x.get("rotation", (0, 0, 0, 1))), x.get("translation", (0, 0, 0)))
+                m[:3, :3] = m[:3, :3] * np.float64(x.get("scale", (1, 1, 1)))
+            o, i = m @ o, up.get(i)
+        return o
+    v, f, uv, nn, c, mat, held, many = [], [], [], [], [], [], [], 0
+    seen = [i for i, x in enumerate(nodes) if "mesh" in x and not x.get("name", "").startswith(("UCX_", "UBX_", "USP_", "UCP_")) and not x.get("name", "").endswith(("-colonly", "-convcolonly"))]
+    skins = {nodes[i]["skin"] for i in seen if "skin" in nodes[i]}
+    boned = len(skins) == 1 and all("skin" in nodes[i] for i in seen)
+    if skins and not boned:
+        _shown({"wrong": [f"{path}: " + ("it has several skeletons" if len(skins) > 1 else "only some of it hangs on bones") + ", and they are not read"]})
+    for i in seen:
+        node, of = nodes[i], stands(i)
+        if "skin" in node:
+            bones = j["skins"][node["skin"]]["joints"]
+            back = numbers(j["skins"][node["skin"]]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1) if "inverseBindMatrices" in j["skins"][node["skin"]] else np.eye(4)[None]
+            by = np.stack([stands(k) for k in bones]) @ back
         for p in j["meshes"][node["mesh"]]["primitives"]:
             a = p["attributes"]
-            x, k = numbers(a["POSITION"]), numbers(p["indices"]).astype(np.int64).reshape(-1, 3)
-            v.append(np.c_[x[:, 0], -x[:, 2], x[:, 1]])
+            if p.get("mode", 4) != 4:
+                raise Wrong(f"{path}: a part of it is no plain triangles", "ra.solid.file(path)")
+            x = numbers(a["POSITION"]).astype(np.float64)
+            k = numbers(p["indices"]).astype(np.int64).reshape(-1, 3) if "indices" in p else np.arange(len(x)).reshape(-1, 3)
+            if "skin" in node:
+                g, w = numbers(a["JOINTS_0"]).astype(np.int64), numbers(a["WEIGHTS_0"]).astype(np.float64)
+                w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+                m = np.einsum("nk,nkij->nij", w, by[g])
+                held.append(np.c_[g, w])
+            else:
+                m = np.broadcast_to(of, (len(x), 4, 4))
+            flips = np.linalg.det(m[0, :3, :3]) < 0
+            y = np.einsum("nij,nj->ni", np.linalg.inv(m[:, :3, :3]).transpose(0, 2, 1), numbers(a["NORMAL"]).astype(np.float64)) if "NORMAL" in a else None
+            x = np.einsum("nij,nj->ni", m[:, :3, :3], x) + m[:, :3, 3]
+            k = k[:, ::-1] if flips else k
+            v.append(np.c_[x[:, 0], -x[:, 2], x[:, 1]].astype(np.float32))
             f.append(k + many)
             many += len(x)
             mat.append(np.full(len(k), p.get("material", 0)))
             uv.append(numbers(a["TEXCOORD_0"])[k] if "TEXCOORD_0" in a else None)
-            y = numbers(a["NORMAL"])[k]
-            nn.append(np.stack([y[..., 0], -y[..., 2], y[..., 1]], -1))
+            c.append(numbers(a["COLOR_0"])[:, :3].astype(np.float32) if "COLOR_0" in a else np.ones((len(x), 3), np.float32))
+            nn.append(None if y is None else (np.stack([y[:, 0], -y[:, 2], y[:, 1]], -1) / np.maximum(np.linalg.norm(y, axis=1, keepdims=True), 1e-30))[k].astype(np.float32))
+    if not v:
+        raise Wrong(f"{path} has no mesh")
     v, f = np.concatenate(v), np.concatenate(f)
-    v, to = np.unique(v, axis=0, return_inverse=True)       # one point where corners meet
-    o = Mesh(v, to.reshape(-1)[f], n=np.concatenate(nn), mat=np.concatenate(mat), mats=[m.get("name", "Body") for m in j.get("materials", [{}])], _sure=True)
+    # One point where corners meet, but not of what is held or coloured otherwise there.
+    shades = np.concatenate(c) if any(x.min() < 1 for x in c) else None
+    held = np.concatenate(held) if boned else None
+    _, one, to = np.unique(np.concatenate([x for x in (v, shades, held) if x is not None], 1), axis=0, return_index=True, return_inverse=True)
+    f = to.reshape(-1)[f]
+    o = Mesh(v[one], f, n=np.concatenate(nn) if all(x is not None for x in nn) else None, c=None if shades is None else np.rint(shades[one] * 255).astype(np.uint8), mat=np.concatenate(mat),
+             mats=[m.get("name", "Body") for m in j.get("materials", [{}])], _sure=True)
+    if boned:
+        # Each after the one it hangs on; what lies between two of them, and is no bone, is left out.
+        def over(k):
+            k = up.get(k)
+            while k is not None and k not in bones:
+                k = up.get(k)
+            return -1 if k is None else k
+        order, depth = [], {}
+        for k in bones:
+            q, n_ = k, 0
+            while q != -1:
+                q, n_ = over(q), n_ + 1
+            depth[k] = n_
+        order = bones if all(over(k) == -1 or bones.index(over(k)) < i for i, k in enumerate(bones)) else sorted(bones, key=lambda k: depth[k])
+        place = {k: i for i, k in enumerate(order)}
+        g = [stands(k) for k in order]
+        turn = [_turn(m[:3, :3] / np.maximum(np.linalg.norm(m[:3, :3], axis=0), 1e-30)) for m in g]
+        o.bones = Bones([nodes[k].get("name", f"bone_{k}") for k in order], [place.get(over(k), -1) for k in order], [(m[0, 3], -m[2, 3], m[1, 3]) for m in g], [(x, -z, y, w) for x, y, z, w in turn])
+        o.joints, o.weights = np.array([place[k] for k in bones])[held[one, :4].astype(np.int64)], held[one, 4:].astype(np.float32)
     if all(x is not None for x in uv):
         o.uv = np.concatenate(uv) * np.float32([1, -1]) + np.float32([0, 1])
     o.looks = {}
