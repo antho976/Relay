@@ -1,7 +1,7 @@
 Made things to begin from, a line each: a solid at its usual size, walls true, edges sharp, places by name. Then cut, bevel, sculpt, paint: it is no finished thing.
 start(kind, size=, to=, wall=, part=, at=, rot=, its sliders)   size= (x, y, z) or its longest side; part="legs" that alone, for a material of its own
   stands on z = 0, front to -Y; wheel, tyre, gear lie about the origin. to=(a, "rim") hangs it on a's place, as large as fits there
-a.place("rim") the point, a.seat("rim", by=) the xf out of it (m=, .at, .out), `by` farther on; they follow move, bend, cut, join, clay. A wrong name tells all there are
+.place("rim") the point, .seat("rim", by=(0, 0, .01)) the xf out of it (m=, .at, .out), by= farther on; they follow move, bend, cut, join, clay. A wrong name tells all there are
 Kinds: sliders; places (and base front back top left ..)
   bottle jar vase: neck shoulder, cup bucket bowl: foot, all round square profile=[(r, z), ..]; mouth rim inside. lid knob handle bail spout: bend taper
   blade: taper point curve groove edges=1; shoulder tip. guard: how="disc" lean, grip: ridges, haft; head

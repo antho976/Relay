@@ -1,0 +1,6 @@
+s = start("jar", neck=.6)
+q = start("lid", to=(s, "rim"))
+a = Asset("SM_A")
+a.add(s.join(q).bevel(.001), "A").add(start("wheel", spokes=5, part="rim"), "B")
+print(s.place("mouth"), s.move((1, 0, 0)).seat("left").at)
+a.done()
