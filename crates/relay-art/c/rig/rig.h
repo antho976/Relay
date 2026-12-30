@@ -160,6 +160,9 @@ typedef struct { Jsons materials, textures, samplers; FileImages images; } FileL
 typedef enum { HOW_HOLD, HOW_CARRY, HOW_HALF_CARRIED, HOW_HALF_HELD, HOW_HALF, HOW_KNUCKLE } DrivenHow;
 typedef struct { size_t joint, of; V3 line; DrivenHow how; float share; V3 up; } Driven;    // share: of HOLD and CARRY; up: of HALF_HELD
 LIST(Driven, Drivens);
+/// A bone that goes as another does in every clip that does not turn it by its own name (c/open): the second head of a wolf. of: NO_BONE for none.
+typedef struct { size_t joint, of; float large; } Echo;
+LIST(Echo, Echoes);
 /// What is worn that swings has bones of its own (swing::Chain): their names are what others ask for.
 typedef struct { Words bones; const struct Chain *chain; } ChainOf;
 LIST(ChainOf, ChainOfs);
@@ -204,6 +207,7 @@ struct Figure {
     const struct Tex *maps;         // its pictures, when the recipe paints it
     FallSaids cloth;
     Drivens driven;
+    Echoes echo;
     Slides slides; Hungs hung;      // bones of armour
     Words parts;                    // what was put on it, by its `part` layer
     Words named;
