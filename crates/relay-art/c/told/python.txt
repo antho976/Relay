@@ -8,7 +8,8 @@ low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["no
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look("3/4", near=[0, 0, 1])   # seconds
 ```
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height face mat mask
-What is wrong is printed, and in low.told
+What is wrong is printed, and in low.told. by={"warts": numbers by point of high's}: your own as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
+ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside; a million triangles in 5 s
 A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)
 Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .weather("stone") ..; colours, mats and bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
   mat= names what comes of it. A function of a share of the way (how thick a tube is) goes over, others as words: ra.said("lambda u, v: (u, v, 0)")
@@ -18,10 +19,10 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
   r=.02 | f(p (n, 3)) metres; 0 an edge  fold= how deep a crease is left, as r: behind a knee only  joints={("thigh_*", "trunk"): .05, "ear_*": {"r": .004, "fold": .001}}
   o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft over each joint; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
   o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share and mixed are the skin's: ask them before fewer(), cut(), unwrap()
-m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with its looks
+m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 m + card: together as they are, open sheets too; join wants closed ones
-m.fewer(tris=) keeps uv, tiled too; keep=8 where, 1 elsewhere, a number a point or triangle: so many times the triangles there  m.unwrap(size, dense=finer_by_triangle)
+m.fewer(tris=) keeps uv, tiled too; keep=8 where, 1 elsewhere, a number a point or triangle: so many times the triangles there  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wide=, tris=)  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})

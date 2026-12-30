@@ -100,8 +100,25 @@ e, p = u.uv[:, 1:] - u.uv[:, :1], u.v[u.f[:, 1:]] - u.v[u.f[:, :1]]
 fine = np.sqrt(np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]) / np.maximum(np.linalg.norm(np.cross(p[:, 0], p[:, 1]), axis=1), 1e-12))
 told("a coarse underside does not blur what is seen", np.median(fine[side > 0]) > 3 * np.median(fine[side < -.8]), f"{np.percentile(fine[side > 0], 5):.3g} {np.median(fine[side < -.8]):.3g}")
 
+# The skin of a field: closed, facing out, where the field is 0, also where cells are crossed by two sheets; and it says where it is open.
+def closed(m):
+    e = m.f[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    one, k = np.unique(np.sort(e, 1) @ np.int64([len(m.v), 1]), return_counts=True)
+    return (k == 2).all() and len(np.unique(e @ np.int64([len(m.v), 1]))) == len(e)
+
+
+egg = lambda p: np.linalg.norm(p, axis=1) - .1
+m = ra.surface(egg, (-.12,) * 3, (.12,) * 3, .004)
+volume = np.einsum("ij,ij->i", m.v[m.f[:, 0]], np.cross(m.v[m.f[:, 1]], m.v[m.f[:, 2]])).sum() / 6
+told("a field's skin is closed and where it is 0", closed(m) and np.abs(egg(m.v)).max() < 3e-5 and abs(volume / (4 / 3 * np.pi * .001) - 1) < .004 and not m.told, f"{len(m.f)} triangles")
+near = lambda p: np.minimum(egg(p - [.1015, 0, 0]), egg(p + [.1015, 0, 0]))
+m = ra.surface(near, (-.22,) * 3, (.22,) * 3, .006)
+told("two that nearly touch stay two", closed(m), f"{len(m.f)} triangles")
+told("one that is cut off says so", "goes out of lo..hi" in str(ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006).told))
+
 for what, call, word in (("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
+                         ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
     try:
         call()

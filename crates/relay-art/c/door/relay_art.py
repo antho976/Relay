@@ -796,6 +796,118 @@ class Mesh:
         return self._seen("render", mats, options)
 
 
+_EDGES = [(a, a | 1 << k, k) for k in range(3) for a in range(8) if not a >> k & 1]       # of a cell: from corner to corner, along which way; corner bits x y z
+
+
+def _patches():
+    """For each of 256 cells, by which corners are inside: how many sheets go through it, and on which of them each of its 12 edges lies (-1: none crosses)."""
+    of = np.full((256, 12), -1, np.int8)
+    many = np.zeros(256, np.int8)
+    face = [[[i for i, (a, b, _) in enumerate(_EDGES) if a >> k & 1 == s and b >> k & 1 == s] for s in (0, 1)] for k in range(3)]
+    for c in range(256):
+        cut = [i for i, (a, b, _) in enumerate(_EDGES) if (c >> a & 1) != (c >> b & 1)]
+        up = {i: i for i in cut}
+
+        def head(i):
+            while up[i] != i:
+                i = up[i]
+            return i
+        for on in (x for two in face for x in two):
+            x = [i for i in on if i in up]
+            # Four crossings on one side: each corner that is inside is cut off by itself, seen from either cell alike.
+            for i, j in ((i, j) for i in x for j in x if i < j):
+                if len(x) == 2 or any(c >> k & 1 for k in {*_EDGES[i][:2]} & {*_EDGES[j][:2]}):
+                    up[head(i)] = head(j)
+        heads = sorted({head(i) for i in cut})
+        many[c] = len(heads)
+        for i in cut:
+            of[c, i] = heads.index(head(i))
+    return many, of
+
+
+def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
+    """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
+    loose: more where f grows faster or slower than metres do and something is missing; fit: how often each point is moved onto the skin, 0 for not at all."""
+    lo, hi = np.float64(lo), np.float64(hi)
+    n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
+    if not (cell > 0 and (hi > lo).all()):
+        raise Wrong("surface: lo is less than hi each way, and cell more than 0, metres")
+
+    def at(p):
+        o = []
+        for i in range(0, len(p), 1 << 18):
+            x = np.asarray(f(p[i:i + (1 << 18)]), np.float64)
+            if x.shape != (len(p[i:i + (1 << 18)]),):
+                raise Wrong(f"surface: f gave {x.shape} for {p[i:i + (1 << 18)].shape} places, and it is to be one number each")
+            if np.isnan(x).any():
+                raise Wrong(f"surface: f is NaN at {p[i + _first(np.isnan(x))[0]].round(4).tolist()}")
+            o.append(x)
+        return np.concatenate(o) if o else np.zeros(0)
+    # Coarse blocks first, and finer ones only where the skin may be.
+    size = 64
+    while size > 4 and size > n.max():
+        size //= 4
+    b = np.stack(np.meshgrid(*(np.arange(0, k, size) for k in n), indexing="ij"), -1).reshape(-1, 3)
+    while True:
+        b = b[np.abs(at(lo + (b + size / 2) * cell)) < loose * size * cell * .87]
+        if size == 4:
+            break
+        size //= 4
+        b = (b[:, None] + size * np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)).reshape(-1, 3)
+        b = b[(b < n).all(1)]
+    c = (b[:, None] + np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)).reshape(-1, 3)
+    c = c[(c < n).all(1)]
+    step = np.int64([1, n[0] + 2, (n[0] + 2) * (n[1] + 2)])
+    keys, corner = np.unique((c @ step)[:, None] + np.int64([(k & 1) * step[0] + (k >> 1 & 1) * step[1] + (k >> 2) * step[2] for k in range(8)]), return_inverse=True)
+    corner = corner.reshape(-1, 8)
+    x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
+    kind = ((x[corner] < 0) << np.arange(8)).sum(1)
+    on = (kind > 0) & (kind < 255)
+    if not on.any():
+        raise Wrong("surface: f is " + ("below 0" if len(x) and (x < 0).all() else "above 0") + " all over: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres; a larger loose")
+    c, corner, kind = c[on], corner[on], kind[on]
+    many, of = _patches()
+    first = np.cumsum(many[kind]) - many[kind]
+    v, w = np.zeros((int(many[kind].sum()), 3)), np.zeros(int(many[kind].sum()))
+    each = []
+    for i, (a, d, k) in enumerate(_EDGES):
+        r = np.nonzero(of[kind, i] >= 0)[0]
+        p, q = x[corner[r, a]], x[corner[r, d]]
+        g = c[r] + np.float64([a & 1, a >> 1 & 1, a >> 2])
+        g[:, k] += p / (p - q)
+        m = first[r] + of[kind[r], i]
+        np.add.at(v, m, g)
+        np.add.at(w, m, 1)
+        each.append((corner[r, a] * 3 + k, m, np.full(len(r), i % 4), p < 0))
+    v = lo + v / w[:, None] * cell
+    # A quad round each edge that crosses: the four cells that have it, in turn.
+    e, m, turn, inside = (np.concatenate(y) for y in zip(*each))
+    s = np.lexsort((turn, e))
+    e, m, inside = e[s], m[s], inside[s]
+    whole = np.nonzero((e[3:] == e[:-3]))[0]
+    q, out = np.stack([m[whole], m[whole + 1], m[whole + 3], m[whole + 2]], -1), inside[whole]
+    odd = e[whole] % 3 == 1
+    q[out == odd] = q[out == odd][:, ::-1]
+    for _ in range(fit):
+        h = cell * .2
+        t = np.float64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * h
+        y = np.stack([at(v + z) for z in t], -1)
+        g = (y @ t) / (4 * h * h)
+        d = -y.mean(1, keepdims=True) * g / np.maximum((g * g).sum(1, keepdims=True), 1e-12)
+        v += d * np.minimum(1, .5 * cell / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30))
+    # Cut along the shorter way across.
+    short = np.linalg.norm(v[q[:, 0]] - v[q[:, 2]], axis=1) <= np.linalg.norm(v[q[:, 1]] - v[q[:, 3]], axis=1)
+    f_ = np.where(short[:, None], q[:, [0, 1, 2, 0, 2, 3]], q[:, [1, 2, 3, 1, 3, 0]]).reshape(-1, 3)
+    o = Mesh(v, f_, mat=mat)
+    edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
+    _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
+    if (k == 1).any():
+        p = v[edge[i[k == 1][0], 0]]
+        side = ((p < lo + 1.5 * cell) | (p > lo + (n - 1.5) * cell)).any()
+        o.told = _shown({"wrong": [f"surface: it is open at {p.round(4).tolist()}: " + ("the skin goes out of lo..hi there" if side else "f changes faster than metres do there. Fix: a larger loose")]})
+    return o
+
+
 def one_skin(parts, r=None, joints=None, fold=0, detail=.4):
     """Parts of a body, pushed into each other, as one closed skin: {"trunk": mesh, "thigh_l": mesh ..}. Only where they meet is it made anew, rounded and with even
     triangles; all else stays each part's own to the bit, with its uv, mats and looks.

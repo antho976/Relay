@@ -1,13 +1,9 @@
 All take seed=; metres; a size left out is the kind's own. All stand on z = 0. A thing of several
 materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}); kit.solid("Wood") is all its wood.
 ```
-oak = Asset("SM_Oak")
-oak.add(world.tree("oak", height=9, seed=3))
-oak.done(collide="convex", lods="auto")
 gate = Asset("SM_Gate")
 gate.add(world.wall("rubble", length=3, height=2.4))
 gate.add(world.arch(2.4, 3), at=(3, 0, 0))
-gate.add(world.wall("rubble", length=3, height=2.4, age=.7, seed=2), at=(5.4, 0, 0))
 gate.done(collide="mesh")
 ```
 world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag layered slab pebble cliff; size its longest side or (x, y, z). a.add(it, "Rock"), then
@@ -34,11 +30,11 @@ world.prop(kind, size, style, age=.2)  barrel crate chest bucket book ladder sac
   pot style jar amphora bowl vase urn;  lamp a cast-iron street lamp, 3.9 m, lit: Iron Glass Lamp
 Materials are named for what they are: wall Stone Mortar Brick Plaster Wood, roof Slate Wood Beams Clay, bottle Glass Cork, book Leather Paper.
 Paint small things with a.texture; what is large with tex.cover, art_spec("covers"); leaves lie along their picture, one a metre: tex.tile("T_Leaves", tex.like("leaf"), size=256, metres=1).
-More: art_spec("generators more"): a tree's own crown, leaf, roots; a sign in glass tubes; a hill with a room in it; land drawn by a plan, as Unreal's Landscape
+More: art_spec("generators more"): a tree's crown, leaf, roots; a sign; a hollow hill; land by a plan, as Unreal's Landscape
 world.rock(200, "tower") besides: beds=1 how far its layers stand out, bed= metres each, scree=0..1 how high what fell lies, fine=260 (900 most)
   hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12} face degrees round from -y; or a list.
   It goes on under z = 0. 160,000 triangles, or done(tris=). Paint: art_spec("covers")
-world.terrain: plan: lambda u, v: 0 to 1, or rows, where it should be high. res: heights a side. An eye at (-300, 0) looking to (300, 0) sees down a valley
+world.terrain: plan: lambda u, v: 0 to 1, or rows, where it should be high. res: heights a side.
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass; ue_model {art, landscape: true} makes it Unreal's Landscape. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.tree: tris to 700,000. Any but spruce and palm otherwise:
   crown= round umbrella cone layers column weeping spread  leaf= oval maple narrow needles none  clear=0..1 bare trunk, of its height
@@ -47,4 +43,4 @@ world.tree: tris to 700,000. Any but spruce and palm otherwise:
 Vertex alpha of what grows: how much the wind moves a point
 world.fence: wire: rails= strands of barbed wire (over a net 3; 0: none)  end: its last post
 done(lods="auto") grows it again for afar. collide="hull" leaves leaves out
-world.sign("BAR", width, height=.62, depth=.12)  to 16 letters in glass tubes on both sides of a box, its middle the origin: Board Iron Neon; post=2.7 a signpost, an arm a line: roads
+world.sign("BAR", width, height=.62, depth=.12)  to 16 letters in glass tubes on a box: Board Iron Neon; post=2.7 a signpost: roads
