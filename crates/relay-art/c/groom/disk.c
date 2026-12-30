@@ -17,7 +17,7 @@ static void put_roots(Mem *m, Bytes *to, const GroomRoots *r) {
     for (size_t i = 0; i < r->n; i++) {
         const GroomRoot *x = &r->p[i];
         const uint8_t loose = (uint8_t)(x->loose | x->under << 1);
-        SHELF_ONE(m, to, x->at); SHELF_ONE(m, to, x->by); SHELF_ONE(m, to, loose); SHELF_ONE(m, to, x->w); SHELF_ONE(m, to, x->lock); SHELF_ONE(m, to, x->long_); SHELF_ONE(m, to, x->wide);
+        SHELF_ONE(m, to, x->at); SHELF_ONE(m, to, x->by); SHELF_ONE(m, to, loose); SHELF_ONE(m, to, x->w); SHELF_ONE(m, to, x->lock); SHELF_ONE(m, to, x->part); SHELF_ONE(m, to, x->long_); SHELF_ONE(m, to, x->wide);
     }
 }
 static bool get_roots(Mem *m, ShelfRead *r, GroomRoots *out) {
@@ -26,7 +26,7 @@ static bool get_roots(Mem *m, ShelfRead *r, GroomRoots *out) {
     for (uint32_t i = 0; i < n; i++) {
         GroomRoot x = {0};
         uint8_t loose;
-        if (!SHELF_THAT(r, x.at) || !SHELF_THAT(r, x.by) || !SHELF_THAT(r, loose) || !SHELF_THAT(r, x.w) || !SHELF_THAT(r, x.lock) || !SHELF_THAT(r, x.long_) || !SHELF_THAT(r, x.wide)) return false;
+        if (!SHELF_THAT(r, x.at) || !SHELF_THAT(r, x.by) || !SHELF_THAT(r, loose) || !SHELF_THAT(r, x.w) || !SHELF_THAT(r, x.lock) || !SHELF_THAT(r, x.part) || !SHELF_THAT(r, x.long_) || !SHELF_THAT(r, x.wide)) return false;
         x.loose = loose & 1;
         x.under = loose >> 1 & 1;
         PUSH(m, *out, x);
@@ -106,6 +106,7 @@ void groom_near_pack(Mem *m, Bytes *to, const Groom *g) {
     SHELF_LIST(m, to, g->tones);
     SHELF_LIST(m, to, g->tips);
     SHELF_LIST(m, to, g->own);
+    put_roots(m, to, &g->parts);
     put_flag(m, to, g->has_room);
     if (g->has_room) SHELF_ONE(m, to, g->room);
     if (g->cap && g->cap->heads.n) SHELF_LIST(m, to, g->cap->heads);
@@ -138,7 +139,7 @@ bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     }
     if (!get_flag(r, &g->tris.is) || (g->tris.is && !SHELF_THAT(r, g->tris.v)) || !SHELF_NEXT(m, r, g->free) || !get_flag(r, &g->swings)) return false;
     if (g->swings && (!SHELF_THAT(r, g->swing.amount) || !SHELF_THAT(r, g->swing.bones))) return false;
-    if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !get_flag(r, &g->lone) || !SHELF_NEXT(m, r, g->tones) || !SHELF_NEXT(m, r, g->tips) || !SHELF_NEXT(m, r, g->own) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
+    if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !get_flag(r, &g->lone) || !SHELF_NEXT(m, r, g->tones) || !SHELF_NEXT(m, r, g->tips) || !SHELF_NEXT(m, r, g->own) || !get_roots(m, r, &g->parts) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
     if (has_cap && r->n) {
         V3s heads = {0};
         if (!SHELF_NEXT(m, r, heads) || heads.n % 3) return false;

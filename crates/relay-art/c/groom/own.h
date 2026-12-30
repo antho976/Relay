@@ -8,7 +8,7 @@
 /// was not said; what of it is along the way out is how much it stands.
 typedef struct {
     V3s at; Tris tris;
-    Floats length, density, clump, curl, stiff, under, wide;
+    Floats length, density, clump, curl, stiff, under, wide, lock;
     V3s lie, root, tip;
     V3s lines; size_t points;                   // the hairs themselves, so many points each; `wide`, `root` and `tip` are then one a line
 } GroomOwn;

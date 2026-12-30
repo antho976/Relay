@@ -4,8 +4,6 @@
 // the coat has just there, and the picture only what one hair has more or less of it than the next.
 #include "groom/strip.h"
 #include "base/sort.h"
-#include <stdlib.h>
-#include <stdio.h>
 
 typedef enum { WOOL, GUARD, STRAY, SORTS } Sort_;
 /// over: how many times over they lie on the skin; slim: how wide one of 2 cm is beside its length; part: of the triangles; fill: how much of its picture's
@@ -187,7 +185,7 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
         const double mine = tris * (double)OF[s].part;
         float lo = 0.6f * OF[s].slim, hi = 60.f;
         if (tris_for(f, lo, over_, share_) > mine) for (int t = 0; t < 26; t++) { const float mid = sqrtf(lo * hi); if (tris_for(f, mid, over_, share_) > mine) lo = mid; else hi = mid; } else hi = lo;
-        wider[s] = hi / OF[s].slim; if (getenv("DBG")) { FILE *q = fopen("/home/anthony/.cache/ra-tmp/nearfur/dbg", "a"); fprintf(q, "share %g sort %d strands %zu tris %g slim %g wider %g\n", (double)share_, s, f->of.n, tris_for(f, hi, over_, share_), (double)hi, (double)wider[s]); fclose(q); }
+        wider[s] = hi / OF[s].slim;
         // From cell to cell, one wherever their shares come to one: as even as can be, where luck would leave the skin bare here and heap them there.
         float owed = 0.5f;
         for (size_t i = 0; i < f->of.n; i++) {
@@ -457,7 +455,7 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
     const V3s *const T[2] = {&g->tones, &g->tips};
     for (int k = 0; k < 2; k++) for (size_t i = 0; i < T[k]->n; i++) for (int q = 0; q < 3; q++) light = mostf(light, AT(*T[k], i).c[q]);
     if (!g->tones.n || !g->tips.n) for (int q = 0; q < 3; q++) light = mostf(light, g->look.color.c[q]);
-    light = withinf(light, 0.55f, 0.92f);
+    light = withinf(light, 0.55f, 0.88f);
     for (size_t x = 0; x < shares.n; x++) {
         const float share_ = (float)(AT(shares, x) / AT(shares, 0));
         float wider[SORTS];

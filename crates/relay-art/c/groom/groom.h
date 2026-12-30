@@ -64,6 +64,7 @@ typedef struct {
     bool under;                 // it is wool, under the long hair of a coat
     float w[3];
     uint32_t lock[2];           // its large lock and its small one
+    uint32_t part;              // which of the parts long hair falls into by its own weight it is of, from 1; 0 for none
     float long_, wide;          // how long it is, a share of its guides, and how thick, of the usual
 } GroomRoot;
 LIST(GroomRoot, GroomRoots);
@@ -103,6 +104,7 @@ struct Groom {
     bool varied;                // its guides are not all as long: what is shorter waves and strays the less
     V3s tones, tips;            // each strand's own colour, linear, and that of its tip; empty where all are of the look's
     bool lone;                  // its strands are lines somebody drew, each by itself
+    GroomRoots parts;           // the middle of each part long hair of a maker's own numbers falls into; its `wide` is how wide the part is, metres
     V3s own;                    // of each guide by a maker's own numbers: how much hair clumps there, how much it curls, how stiff it is; empty otherwise
     bool has_room; Box3 room;   // the room in which it asked what else is there; none where it lies on what is worn
 };
