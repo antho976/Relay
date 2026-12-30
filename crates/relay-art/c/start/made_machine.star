@@ -120,4 +120,4 @@ def screw_(o):
         parts.append(("thread", solid.thread(s, a, p, deep=s * .24).move((0, 0, -(l - a * .02) + s * .6))))
     parts.insert(1, ("shank", shaft))
     return parts, [seat_("head", (0, 0, hh), UP, None, (r, r)), seat_("base", (0, 0, 0), DOWN, None, (s, s)), seat_("tip", (0, 0, -l), DOWN, None, (s * .2, s * .2))]
-kind("screw", screw_, (.012, .012, .045), [("how", "flat", ["flat", "round", "hex", "square", "socket"]), ("shank", .5, .2, .95), ("thread", .7, 0, 1)], None, ["head", "shank", "thread"], fit=lambda u, w: tuple([v * w[0] * 2 / u[0] for v in u]), words=[("bolt", {"how": "hex"}), ("nail", {"size": (.008, .008, .07), "thread": 0., "shank": .4})])
+kind("screw", screw_, (.012, .012, .045), [("how", "flat", ["flat", "round", "hex", "square", "socket"]), ("shank", .5, .2, .95), ("thread", .7, 0, 1)], None, ["head", "shank", "thread"], fit=lambda u, w: tuple([v * w[0] * 1.95 / u[0] for v in u]), words=[("bolt", {"how": "hex"}), ("nail", {"size": (.008, .008, .07), "thread": 0., "shank": .4})])

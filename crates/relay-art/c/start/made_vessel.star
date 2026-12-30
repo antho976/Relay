@@ -63,7 +63,7 @@ def lid_(o):
     parts = [("lid", body)]; k = .82
     if o.plug > 0: parts.append(("plug", solid.loft([ring(k, -o.plug * o.w), ring(k, max(e - t * .5, t * .4))])))
     return parts, [seat_("top", (0, 0, o.h), UP, None, (ax * .22, ay * .22)), seat_("base", (0, 0, 0), DOWN, None, (ax, ay)), seat_("front", (0, -ay, e / 2), FRONT, UP, (ax * .4, e / 2))]
-kind("lid", lid_, (.08, .08, .018), [("dome", .6, 0, 1), ("plug", 0., 0, 1), SQUARE], .003, ["lid", "plug"], words=["cap", "cover"])
+kind("lid", lid_, (.08, .08, .018), [("dome", .6, 0, 1), ("plug", 0., 0, 1), SQUARE], .003, ["lid", "plug"], fit=lambda u, w: tuple([v * 1.03 for v in fit_over(u, w)]), words=["cap", "cover"])
 def handle_(o):
     # A bow from (0, -d/2, 0) out to z = h and back in at (0, d/2, 0): x its width, `thick` through it.
     t = o.h * o.thick; e = o.d / 2 - t / 2; hi = o.h - t / 2; p = 2 / max(1 - (1 - o.round) * .8, .05); path_ = [(0, -e, -o.sunk)] if o.sunk else []

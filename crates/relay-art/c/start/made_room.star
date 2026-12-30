@@ -9,7 +9,7 @@ def chair_(o):
         for end, y in (("front", -d / 2 + g / 2), ("back", yb)):
             a = (sx * (x - sp), y + (sp if end == "front" else 0), z - t * .5); b = (sx * x, y, 0)
             parts.append(("legs", level_(a, b, g, g, .8))); feet.append((end + " " + side + " foot", b))
-        if o.back: parts.append(("back", level_((sx * x, yb, z - t * .5), (sx * x, yb + k * (up + t * .5), h), g, g, .9)))
+        if o.back: parts.append(("back", level_((sx * x, yb, z - t * .55), (sx * x, yb + k * (up + t * .5), h), g * .97, g * .97, .9)))
         if o.arms: parts += [("arms", box_(min(sx * w / 2, sx * (w / 2 - g)), max(sx * w / 2, sx * (w / 2 - g)), -d / 2 + sp + g * .3, yb + k * up * .42, z + up * .42, z + up * .42 + t)), ("arms", box_(min(sx * w / 2, sx * (w / 2 - g)) + (0 if sx > 0 else g * .1), max(sx * w / 2, sx * (w / 2 - g)) - (g * .1 if sx > 0 else 0), -d / 2 + sp + g * .4, -d / 2 + sp + g * 1.4, z - t * .5, z + up * .42 + t * .5))]
     at = lambda q: yb + k * (up * q); l = [seat_("seat", (0, (y1 - d / 2 + sp) / 2, z), UP, None, (w / 2, (y1 + d / 2 - sp) / 2)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2))]
     if o.back:

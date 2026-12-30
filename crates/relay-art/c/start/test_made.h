@@ -3,6 +3,7 @@
 //                       thinner than told; each of its places on it, looking away from it
 //   test spun <n>       n kinds with sliders, sizes and walls at random, at their ends too: refused in words, or shut and inside its box
 //   test followed       a place found again after all that is done to a solid is where the mesh has it
+//   test hung           what is meant for each other, hung there
 //   test worked <n> [i] each n-th kind (from the i-th) bevelled, cut, joined to another, made clay and weathered
 #include "make/in.h"
 #include "mesh/mesh.h"
@@ -200,10 +201,36 @@ static void worked(Bench *b, size_t every, size_t from) {
     printf("%zu worked on\n", done);
 }
 
+/// What is meant for each other, hung and made one, and hung and left a part of its own: neither shares an edge with the other.
+static void hung(Bench *b) {
+    static const char *const ON[][3] = {{"blade", "shoulder", "guard"}, {"guard", "end", "grip"}, {"grip", "end", "knob"}, {"haft", "head", "blade"}, {"haft", "end", "knob"}, {"jar", "rim", "lid"}, {"bottle", "rim", "lid"}, {"vase", "left", "handle"}, {"jar", "right", "spout"}, {"cup", "left", "handle"}, {"bucket", "rim", "bail"}, {"lid", "top", "knob"},
+        {"box", "front", "latch"}, {"box", "back edge", "hinge"}, {"drawer", "front", "knob"}, {"book", "front", "latch"}, {"wheel", "rim", "tyre"}, {"wheel", "axle", "screw"}, {"gear", "axle", "wheel"}, {"pipe", "end", "valve"}, {"pipe", "base", "pipe"}, {"door", "handle", "handle"}, {"door", "top hinge", "hinge"}, {"door", "handle", "latch"},
+        {"hinge", "hole", "screw"}, {"table", "top", "lamp"}, {"table", "back left foot", "wheel"}, {"chair", "seat", "book"}, {"column", "top", "arch"}, {"column", "base", "box"}, {"stair", "top", "door"}, {"roof", "ridge", "wing"}, {"hull", "left side", "handle"}, {"hull", "stern", "wing"}, {"cabin", "roof", "lamp"},
+        {"strap", "end", "buckle"}, {"pouch", "flap", "buckle"}, {"pouch", "back", "strap"}, {"shoe", "front", "buckle"}, {"hat", "band", "buckle"}, {"helmet", "top", "wing"}, {"helmet", "left side", "wing"}, {"spring", "end", "box"}, {"chain", "end", "bucket"}};
+    static const char *const HOW[] = {"a.add(s.join(q), \"A\")", "a.add(s, \"A\")\na.add(q, \"B\")"};
+    size_t done = 0;
+    for (size_t i = 0; i < HOW_MANY(ON); i++) for (size_t h = 0; h < 2; h++) {
+        Mem m; mem_open(&m); char t[400], what[100]; Text why = {0}; Mesh sum = {0}; bool bad = false; Report r;
+        snprintf(what, sizeof what, "%s on the %s of a %s, %s", ON[i][2], ON[i][1], ON[i][0], h ? "a part of its own" : "made one");
+        snprintf(t, sizeof t, "s = start(\"%s\")\nq = start(\"%s\", to=(s, \"%s\"))\na = Asset(\"SM_A\")\n%s\na.done()\n", ON[i][0], ON[i][2], ON[i][1], HOW[h]);
+        CallStore *c = asked(b, &m, t, &why);
+        if (!c) { TELL("%s: %.*s", what, (int)why.n, why.p); mem_close(&m); continue; }
+        const RParts parts = c->recipe.assets.p[0].parts;
+        for (size_t k = 0; k < parts.n; k++) { Mesh one; const Why w = meshed(b, &m, &parts.p[k], &one); if (w) { TELL("%s: %s", what, w); bad = true; break; } mesh_add(&m, &sum, &one); }
+        if (!bad) {
+            sum = mesh_weld(&m, &sum, 1e-7f, 2); r = mesh_report(&sum, 2);
+            if (r.open || r.flipped || r.crowded > 0) TELL("%s: %zu open edges, %zu turned, %zu of three faces, the first near (%.4f, %.4f, %.4f)", what, r.open, r.flipped, r.crowded, (double)r.leak.c[0], (double)r.leak.c[1], (double)r.leak.c[2]); else done++;
+        }
+        mem_close(&m);
+    }
+    if (b->bad) give_up("start shapes that do not hang together");
+    printf("%zu hung\n", done);
+}
+
 static bool test_made(int n, char **a) {
     Bench b = {.tool = make_open(&(MakeSet){.threads = 2}), .list = getenv("TELL") != NULL}; const char *what = n > 1 ? a[1] : ""; const size_t k = n > 2 && atoi(a[2]) > 0 ? (size_t)atoi(a[2]) : 1; bool is = true;
     b.help = make_helped(b.tool);
-    if (!strcmp(what, "sizes")) sizes(&b, k); else if (!strcmp(what, "spun")) spun(&b, k); else if (!strcmp(what, "followed")) followed(&b); else if (!strcmp(what, "worked")) worked(&b, k, n > 3 ? (size_t)atoi(a[3]) : k / 2); else is = false;
+    if (!strcmp(what, "sizes")) sizes(&b, k); else if (!strcmp(what, "spun")) spun(&b, k); else if (!strcmp(what, "followed")) followed(&b); else if (!strcmp(what, "worked")) worked(&b, k, n > 3 ? (size_t)atoi(a[3]) : k / 2); else if (!strcmp(what, "hung")) hung(&b); else is = false;
     make_close(b.tool);
     return is;
 }
