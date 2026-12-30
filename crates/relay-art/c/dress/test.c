@@ -102,6 +102,40 @@ static void put_on(Mem *m, Figure *f, const Mesh *more, const SharesList *w, con
     PUSH(m, f->parts, part);
 }
 static size_t bone_of(const Figure *f, const char *name) { const size_t j = rig_joint(f, name); if (j == NO_BONE) bad("a person without that bone"); return j; }
+/// A pocket on a thigh: what swings lies on the thigh, and what it meets is the same as with no pocket there. One that stands off it is met.
+static void pocketed(Mem *m, const Figure *f, unsigned threads) {
+    const V3 hip = rig_stands(m, f).p[bone_of(f, "thigh_l")].t;
+    const Tris tris = dress_tris(m, &f->mesh);
+    Flags hips = {0};
+    for (size_t t = 0; t < tris.n; t++) PUSH(m, hips, len(sub(AT(f->mesh.at, tris.p[t].v[0]), hip)) < 0.3f);
+    const Figure body = dress_part(m, f, hips);
+    size_t faces[3];
+    for (int k = 0; k < 3; k++) {
+        Figure g = body;
+        g.mesh = mesh_copy(m, &body.mesh);
+        g.skin = SAME_OF(m, body.skin);
+        if (k) {
+            V3s lifted = {0};
+            Tris on = {0};
+            SharesList w = {0};
+            for (size_t t = 0; t < tris.n; t++) {
+                const uint32_t *of = tris.p[t].v;
+                const Tri3 c = {{AT(f->mesh.at, of[0]), AT(f->mesh.at, of[1]), AT(f->mesh.at, of[2])}};
+                if (len(sub(c.p[0], v3(hip.c[0], hip.c[1] - 0.09f, hip.c[2] - 0.1f))) > 0.06f) continue;
+                PUSH(m, on, ((Tri){{(uint32_t)lifted.n, (uint32_t)lifted.n + 1, (uint32_t)lifted.n + 2}}));
+                for (int q = 0; q < 3; q++) { Shares one = {0}; PUSH(m, one, ((Share){(uint16_t)bone_of(f, "thigh_l"), 1.f})); PUSH(m, lifted, add(c.p[q], v3(0.f, k == 1 ? -0.003f : -0.05f, 0.f))); PUSH(m, w, one); }
+            }
+            if (on.n < 4) bad("a thigh with no faces");
+            const Mesh pocket = mesh_of_tris(m, lifted, on);
+            put_on(m, &g, &pocket, &w, "pocket", 0, 0);
+        }
+        const V3s none = {0};
+        const Figure wall = swing_wall(m, &g, f, ARM_WHOLE, none, (Floats){0}, (Tris){0}, threads);
+        faces[k] = faces_of(&wall.mesh);
+    }
+    if (faces[1] != faces[0]) bad("a pocket is a wall of its own");
+    if (faces[2] == faces[0]) bad("what stands off a thigh is no wall");
+}
 /// Legs that go to and fro, and arms.
 static Clip walk(Mem *m, const Figure *f, size_t frames, float far) {
     static const char *const SWING[4] = {"thigh_l", "thigh_r", "upperarm_r", "upperarm_l"};
@@ -605,6 +639,7 @@ int main(int n, char **a) {
     const DressSewn skirt = round_sheet(m, 0.98f, 0.55f, 0.2f, 0.12f, 20, 7);
     if (!odd) {
         plumb(m, f, threads);
+        pocketed(m, f, threads);
         cloaked(m, f, threads);
         pulled(m, f, threads);
         shirt(m, f, names(m, SHIRT, COUNT(SHIRT)), &ask, 0.006f, 4, threads, false);

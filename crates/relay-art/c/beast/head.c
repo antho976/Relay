@@ -210,6 +210,14 @@ static float lids(const void *of, V3 p) {
     // Small eyes have thin lids, and what grazes has smooth ones.
     return r * (h->of.ball < 0.045f ? 0.6f : h->of.fang <= 0.01f ? 0.35f : 1.f) * (0.055f * bell(d, 0.12f, 0.17f) - (0.030f + 0.050f * over) * bell(d, 0.50f, 0.15f) + 0.08f * over * bell(d, 0.88f, 0.24f));
 }
+/// What stands further ahead of the ball than its lids are thick, by how far, and less of that the further it is from the opening.
+static float cupped(const void *of, V3 p) {
+    const BeastHead *h = &((const Pressing *)of)->h;
+    const V3 q = mul(beast_at_eye(h, p), 1.f / beast_ball(h));
+    if (q.c[2] < 0.f) return 0.f;
+    const float m = hypotf(q.c[0], q.c[1]), past = q.c[2] - (1.05f - 0.5f * leastf(m * m, 1.4f));
+    return -beast_ball(h) * 1.05f * leastf(mostf(past, 0.f), 1.5f) * ease((2.6f - m) / 1.5f);
+}
 /// A crease along the lips, and the lips' edges beside it.
 static float lips(const void *of, V3 p) {
     const BeastHead *h = &((const Pressing *)of)->h;
@@ -297,6 +305,8 @@ void head_pieces(const BeastHead *h, TableHorn horns, float much, BodyMake *b) {
     float fierce = k->fang > 0.09f ? 0.55f : withinf(k->fang / 0.075f, 0.f, 1.f);
     body_put(b, egg(add(eye, mul(axes.c[2], r * 0.6f)), v3(r * 2.3f, r * 1.7f, r * 1.6f), axes), raised(-(0.18f + 0.12f * fierce) * r), true);
     body_put(b, egg(eye, all3(r * 1.14f), axes), flesh_join(0.8f * r), true);
+    // A cat's muzzle and cheek stand up right before its eye: they are drawn back round it, or its lids are the walls of a pit whose floor shows below the ball.
+    if (k->fang > 0.09f) body_put(b, egg(add(eye, mul(axes.c[2], r * 1.3f)), v3(r * 2.7f, r * 2.7f, r * 2.2f), axes), pressed(cupped, pressing(m, h, 0.f)), true);
     body_put(b, egg(add(eye, add(mul(axes.c[1], r * 1.15f), mul(axes.c[2], r * 0.5f))), v3(r * 2.7f, r * 1.15f, r * 1.6f), axes), raised((eared ? 0.10f + 0.16f * fierce : 0.08f + 0.09f * fierce) * r), true);
     // A scaled one's lids are drawn tight, and have none of it.
     if (eared) {

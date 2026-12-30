@@ -292,7 +292,7 @@ static RLayers eye_of(Mem *m, const Own *o) {
     // The shadow of the upper lid and its lashes, for a game that throws none so small; and red at the inner corner.
     if (o->r->caged) {
         COAT(.color = ONE(d3(0.66, 0.30, 0.27)), .mask = MAYBE(BY(is(o, FACE_IS_INNER), 0.75)));
-        SHADE(d3(0.22, 0.17, 0.17), BY(is(o, FACE_IS_UNDER), 0.45));
+        SHADE(d3(0.24, 0.18, 0.17), BY(is(o, FACE_IS_UNDER), 0.68));
     }
     return all;
 }

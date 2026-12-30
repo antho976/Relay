@@ -12,6 +12,8 @@ static const float WILD[2] = {0.7f, 1.f};
 static const float WAIST = 0.15f, BY_WAIST = 0.6f;
 /// How far a wall is looked for from a point of cloth (c/cloth/sway.c).
 static const float REACH = 0.14f;
+/// What is sewn on is no larger than so many square metres, and is so near all over to what it is on.
+static const float PATCH = 0.04f, SEWN = 0.007f;
 
 float swing_big(Mem *m, const Figure *f) { float k = motion_scale(f, rig_stands(m, f)); return k > 1.35f ? k : 1.f; }
 
@@ -161,12 +163,57 @@ static bool nearer(Mem *m, Mem *own, const Figure *under, Ids of, V3s cloth, Flo
     *out = dress_part(m, under, keep);
     return true;
 }
+static uint32_t root_of(Ids of, uint32_t v) { while (of.p[v] != v) { of.p[v] = of.p[of.p[v]]; v = of.p[v]; } return v; }
+/// What is sewn flat onto something larger, a pocket or its flap, left out. The cloth lies on what it is sewn to; of the two a hand's breadth
+/// apart from the seam it would be in between, driven out through the one and back by the other, a point here and not the next one there.
+/// False: there is none of it.
+static bool unpatched(Mem *own, const Figure *under, unsigned threads, Figure *out) {
+    const Tris tris = dress_tris(own, &under->mesh);
+    const V3s at = under->mesh.at;
+    // Points on the edge of a picture are there twice: one place, one point.
+    Ids of = {0}, first = {0};
+    SIZED(own, of, at.n);
+    Threes places = threes_of(own, at.n);
+    for (size_t v = 0; v < at.n; v++) {
+        uint32_t w[3];
+        bool is_new;
+        memcpy(w, &at.p[v], sizeof w);
+        const uint32_t s = threes_at(&places, w[0], w[1], w[2], &is_new);
+        if (is_new) PUSH(own, first, (uint32_t)v);
+        of.p[v] = AT(first, s);
+    }
+    for (size_t t = 0; t < tris.n; t++) for (int k = 0; k < 2; k++) {
+        const uint32_t a = root_of(of, tris.p[t].v[k]), b = root_of(of, tris.p[t].v[k + 1]);
+        of.p[high_of(a, b)] = a < b ? a : b;
+    }
+    Floats wide_ = {0};
+    Flags flat = {0}, keep = {0};
+    ZEROES(own, wide_, at.n);
+    SIZED(own, flat, at.n);
+    SIZED(own, keep, tris.n);
+    for (size_t t = 0; t < tris.n; t++) { const Tri3 c = tri_at(at, tris.p[t]); wide_.p[root_of(of, tris.p[t].v[0])] += len(side_out(&c)) * 0.5f; }
+    Tris large = {0};
+    for (size_t v = 0; v < at.n; v++) flat.p[v] = wide_.p[v] < PATCH;
+    for (size_t t = 0; t < tris.n; t++) if (!flat.p[root_of(of, tris.p[t].v[0])]) PUSH(own, large, tris.p[t]);
+    if (!large.n || large.n == tris.n) return false;
+    const Bvh tree = tree_of(own, at, large, threads);
+    for (size_t t = 0; t < tris.n; t++) {
+        uint8_t *is = &flat.p[root_of(of, tris.p[t].v[0])];
+        for (int k = 0; k < 3 && *is; k++) { Near n; *is = bvh_nearest(&tree, at.p[tris.p[t].v[k]], SEWN, &n); }
+    }
+    bool any = false;
+    for (size_t t = 0; t < tris.n; t++) any |= !(keep.p[t] = !flat.p[root_of(of, tris.p[t].v[0])]);
+    if (any) *out = dress_part(own, under, keep);
+    return any;
+}
 Figure swing_wall(Mem *m, const Figure *under, const Figure *f, SwingArms arms, V3s cloth, Floats free_, Tris over, unsigned threads) {
     Mem own;
     mem_open(&own);
     Figure less, out = {0};
     const Layer *loose = mesh_layer(&under->mesh, "loose");
     if (loose && loose->data.kind == OF_U32 && nearer(&own, &own, under, loose->data.u32, cloth, free_, over, threads, &less)) under = &less;
+    Figure plain_;
+    if (unpatched(&own, under, threads, &plain_)) under = &plain_;
     Words names = moved_plains(&own, f);
     Flags arm = cloth_arm_bones(&own, f, names);
     if (arms != ARM_NONE) for (size_t j = 0; j < arm.n; j++) arm.p[j] &= arms == ARM_UPPER && !begins(names.p[j], "upperarm");
