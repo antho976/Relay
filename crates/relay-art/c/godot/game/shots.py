@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """shots.py <program> <exports> <work> [names ..]: each picture of shots.json by the tool too, from the recipe itself, under the same sun, air and lens as shots.gd,
 and both side by side in <work>/sheet-<n>.png: the tool's, Godot's, and where they differ. A line for each: how much of the outline is the same, how bright
-each is on the whole, how far their colours are apart where both have the thing (0 to 255)."""
+each is on the whole, how far their colours are apart where both have the thing (0 to 255). What the tool drew before is kept unless it is named; HOLD=1 keeps that too."""
 import concurrent.futures as cf, json, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw
@@ -10,13 +10,13 @@ shots = [s for s in json.load(open(HERE + "/shots.json")) if not only or s["name
 SIDE = (480, 360); mine = work + "/tool"; os.makedirs(mine, exist_ok=True)
 def ask(s):
     d = f"{exports}/{s['of']}"; out = f"{mine}/{s['name']}.png"
-    if os.path.exists(out) and not only or not os.path.isdir(d): return
+    if os.path.exists(out) and (not only or "HOLD" in os.environ) or not os.path.isdir(d): return
     a = {"size": SIDE, "out": f"shot-{s['name']}.png", "seconds": 60, "noise": .05}
     if s.get("eye"): pass
     else: a["camera"] = {"from": s["from"], "to": s["to"], "lens": s["lens"]}
     if not (s.get("eye") or s.get("own")): a |= {"lights": [{"sun": [.4, -.6, .8], "power": 3, "angle": .53}], "env": "#808080", "tone": "plain"}
     of = s.get("whole", s.get("file"))
-    if of: a["of"] = {"of": of} | ({"clip": s["clip"], "time": s["time"]} if "clip" in s else {})
+    if of: a["of"] = {"of": of} | ({"clip": s["clip"], "time": s["time"]} if "clip" in s else {}) | ({"cards": True} if "cards" in s else {})
     env = os.environ | {"RELAY_ART_GPU": "0", "RELAY_ART_THREADS": "2", "XDG_CACHE_HOME": exports + "/.cache"}
     r = subprocess.run([prog, "--local", "--root", ".", "render", s["of"] + ".star", json.dumps(a)], cwd=d, env=env, capture_output=True, text=True)
     if r.returncode or not os.path.exists(f"{d}/{a['out']}"): print("tool:", s["name"], (r.stdout or r.stderr)[-300:]); return

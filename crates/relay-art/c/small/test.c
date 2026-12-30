@@ -8,6 +8,7 @@
 //   test models <n>     n made up models of all kinds as small files: within what they may have, drawn as often as they should be, and read again as they were
 //   test cords          ropes become tubes, boards and rings do not
 //   test faces          a head and its teeth, each with shapes and clips of its own, are one face
+//   test dyed           of our own files a crowd's clothes keep the colour that is in their points, wear and dirt are no colour, and a coat's layers are left out; strips of hair are darker
 //   test broken <n>     n models with bytes wrong: refused with a reason, or made small
 //   test race <n>       pictures and models on n threads
 // run: known
@@ -18,6 +19,7 @@
 // run: models 24
 // run: cords
 // run: faces
+// run: dyed
 // run: broken 200
 // threads: race 4
 #include <stdio.h>
@@ -558,6 +560,66 @@ static void faces(void) {
     mem_close(&m);
     puts("faces: two meshes, three shapes, one clip");
 }
+static void dyed(void) {
+    static const char *const MATS = "{\"name\":\"Clothes\",\"pbrMetallicRoughness\":{\"metallicFactor\":0},\"extras\":{\"relay\":{\"tint\":true}}},{\"name\":\"Coat\",\"alphaMode\":\"MASK\",\"pbrMetallicRoughness\":{\"metallicFactor\":0},\"extras\":{\"relay\":{\"fur\":{\"layers\":12}}}},"
+        "{\"name\":\"Worn\",\"pbrMetallicRoughness\":{\"metallicFactor\":0}}";
+    // By us, and by somebody else: there a colour in a point is one, whatever is said besides.
+    for (int ours = 1; ours >= 0; ours--) {
+        Mem m;
+        mem_open(&m);
+        Writing w = {.m = &m, .views = "", .says = ""};
+        const char *prims = "";
+        size_t each = 0;
+        for (int k = 0; k < 3; k++) {
+            Net n = {0};
+            tube(&m, &n, 20, 16, .5f, .05f, 0.f, 0.f, 0.f, v3(0.f, .2f * (float)k, 0.f));
+            each = n.corners.n / 3;
+            Bytes c = {0};
+            for (size_t i = 0; i < n.at.n; i++) { PUSH(&m, c, 200); PUSH(&m, c, 40); PUSH(&m, c, 10); PUSH(&m, c, 255); }
+            const int color = put(&w, c.p, c.n, 5121, c.n / 4, "VEC4", ",\"normalized\":true");
+            const char *s = part(&w, &n, k, false, ""), *at = strstr(s, "\"NORMAL\"");
+            prims = jot_fmt(&m, "%s%s%.*s\"COLOR_0\":%d,%s", prims, k ? "," : "", (int)(at - s), s, color, at);
+        }
+        JsonWrong wrong = {0};
+        const Tree *t = jot_read(&m, jot_t(jot_fmt(&m, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"%s\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"SM_Dyed\",\"mesh\":0}],\"meshes\":[{\"primitives\":[%s]}],\"materials\":[%s],\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%zu}]}",
+            ours ? "relay-art 1" : "Blender", prims, MATS, w.says, w.views, w.bin.n)), &wrong);
+        Bytes file = {0}, out = {0}, far[2] = {0};
+        SlimReport told;
+        SlimModel is = {0};
+        hold(t && !probe_bound(&m, t, &w.bin, &file), "a model with colours is none");
+        const SlimFile of = {"SM_Dyed", file.p, file.n};
+        const char *why = slim_glb(&m, &of, 1, &(SlimWant){.class = SLIM_PROP, .plain = true, .threads = 1, .tris = 100000}, &out, far, &told);
+        if (!why) why = slim_model(&m, "SM_Dyed", out.p, out.n, &is);
+        if (why) { printf("BAD  %s\n", why); bad++; mem_close(&m); return; }
+        size_t red = 0, white = 0;
+        for (size_t i = 0; i < is.points.n; i++) { const uint8_t *c = is.points.p[i].color; red += c[0] == 200 && c[1] == 40 && c[2] == 10; white += c[0] == 255 && c[1] == 255 && c[2] == 255; }
+        hold(red + white == is.points.n && red && !white == !ours, "a colour in a point is lost, or wear is one");
+        hold(told.things.p[0].tris <= each * (ours ? 2 : 3) && told.things.p[0].tris > each * (ours ? 2 : 3) * 9 / 10, "the layers of a coat are there, or more is gone");
+        hold(says(&out, "\"tint\":true") == !!ours, "an engine is not told of colours in the points");
+        mem_close(&m);
+    }
+    // Hair by itself, and the same as something else.
+    for (int hair = 1; hair >= 0; hair--) {
+        Mem m;
+        mem_open(&m);
+        Writing w = {.m = &m, .views = "", .says = ""};
+        Net n = {0};
+        tube(&m, &n, 20, 16, .5f, .05f, 0.f, 0.f, 0.f, v3(0.f, 0.f, 0.f));
+        const char *s = part(&w, &n, 0, false, "");
+        JsonWrong wrong = {0};
+        const Tree *t = jot_read(&m, jot_t(jot_fmt(&m, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"relay-art 1\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"SM_Mane\",\"mesh\":0}],\"meshes\":[{\"primitives\":[%s]}],\"materials\":[{\"name\":\"Mane\",\"pbrMetallicRoughness\":{\"metallicFactor\":0},\"extras\":{\"relay\":{\"%s\":{\"coat\":true}}}}],"
+            "\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%zu}]}", s, hair ? "hair" : "other", w.says, w.views, w.bin.n)), &wrong);
+        Bytes file = {0}, out = {0}, far[2] = {0};
+        SlimReport told;
+        hold(t && !probe_bound(&m, t, &w.bin, &file), "a model with hair is none");
+        const SlimFile of = {"SM_Mane", file.p, file.n};
+        const char *why = slim_glb(&m, &of, 1, &(SlimWant){.class = SLIM_PROP, .plain = true, .threads = 1, .tris = 100000}, &out, far, &told);
+        if (why) { printf("BAD  %s\n", why); bad++; }
+        else hold(says(&out, "\"baseColorFactor\":[0.65") == !!hair, "hair is as light as it was, or all is darker");
+        mem_close(&m);
+    }
+    printf("dyed: a crowd's clothes alone\n");
+}
 static void broken(unsigned n) {
     uint32_t s = 11;
     unsigned read_ = 0;
@@ -616,8 +678,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "models")) models(n);
     else if (!strcmp(what, "cords")) cords();
     else if (!strcmp(what, "faces")) faces();
+    else if (!strcmp(what, "dyed")) dyed();
     else if (!strcmp(what, "broken")) broken(n);
     else if (!strcmp(what, "race")) race(n);
-    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | faces | broken <n> | race <n>"); return 2; }
+    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | faces | dyed | broken <n> | race <n>"); return 2; }
     return bad != 0;
 }

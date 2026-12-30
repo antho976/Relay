@@ -156,11 +156,12 @@ static void weather(GodotKit *k, LaidScene *s, const Tree *sky, const Tree *spra
     }
     const Tree *sun = jot_get(sky, "sun"), *fog = jot_get(sky, "fog");
     const D3 lux = three(jot_get(sun, "lux"), 0.), shade = three(jot_get(sky, "shade"), 0.1);
-    // A white wall in full light and shade is a little under the brightest there is.
-    const double open = 1. / most(bright(lux) / 3.14159265358979 * 0.8 + bright(shade), 1e-4);
+    // A white wall in full light and shade is the brightest there is; what is over it is eased in. The tool's own picture is evened out as an
+    // eye does it, shade lighter than it is beside what is lit. Godot has nothing that does: the sky gives more there instead, held against it.
+    const double open = 1.38 / most(bright(lux) / 3.14159265358979 * 0.8 + bright(shade), 1e-4);
     ADD(&s->subs, "\n[sub_resource type=\"PanoramaSkyMaterial\" id=\"round\"]\npanorama = ExtResource(\"%zu\")\n\n[sub_resource type=\"Sky\" id=\"sky\"]\nsky_material = SubResource(\"round\")\n", file_no(s, "Texture2D", picture));
     // Its middle column is the recipe's +Y, which is Godot's -Z; Godot has that at the picture's edge.
-    ADD(&s->subs, "\n[sub_resource type=\"Environment\" id=\"air\"]\nbackground_mode = 2\nsky = SubResource(\"sky\")\nsky_rotation = Vector3(0, 3.141593, 0)\ntonemap_mode = 3\ntonemap_exposure = %s\ntonemap_white = 6.0\n", num(m, open));
+    ADD(&s->subs, "\n[sub_resource type=\"Environment\" id=\"air\"]\nbackground_mode = 2\nsky = SubResource(\"sky\")\nsky_rotation = Vector3(0, 3.141593, 0)\nambient_light_energy = 1.7\ntonemap_mode = 2\ntonemap_exposure = %s\ntonemap_white = 6.0\n", num(m, open));
     if (fog->kind == JSON_OBJECT) {
         const char *c = colored(m, three(jot_get(fog, "light"), 0.), &fogged);
         // Unreal's halves by a thousandth of a centimetre. The sky's picture has its own air in it.

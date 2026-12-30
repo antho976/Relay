@@ -132,6 +132,8 @@ static SlimMat mat_of(Taken *r, const Tree *t, const char *name) {
     // A crowd's clothes: one light picture, and the colour in the points.
     o.dyed = jot_yes(jot_get(jot_get(jot_get(t, "extras"), "relay"), "tint"));
     o.clear = jot_is(mode, "BLEND");
+    // On one sheet with the skin a strip of hair is a plain leaf: how much darker it is where it lies deep has to be in its colour.
+    if (jot_get(jot_get(jot_get(t, "extras"), "relay"), "hair")->kind == JSON_OBJECT) for (int k = 0; k < 3; k++) o.color[k] *= 0.65f;
     // What light goes through costs a phone a picture of all that lies behind it: it is laid over that instead, as thin as it is clear.
     if (glass > 0.f && !o.holes) { o.clear = true; o.color[3] *= 1.f - .78f * withinf(glass, 0.f, 1.f); }
     return o;

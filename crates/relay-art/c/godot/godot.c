@@ -389,7 +389,11 @@ static const char *material(Mem *m, const Tree *of, const Worn *worn, double hig
         SET(&o, "transparency", "1");
         SET(&o, "render_priority", "%d", worn->over);
     } else {
-        if (cut) { SET(&o, "transparency", "2"); SET(&o, "alpha_scissor_threshold", "%s", num(m, over)); }
+        const bool hair = jot_get(own, "hair")->kind == JSON_OBJECT;
+        // Hair has no edge to cut at: what covers a pixel wholly is in the depth picture, and its ends melt. Of light it lets a part through,
+        // and it is darker where it lies deep, as the tool's own picture has it (ask/look.c).
+        if (hair) { SET(&o, "transparency", "4"); SET(&o, "ao_light_affect", "0.6"); for (int k = 0; k < 3; k++) base.c[k] *= 0.8; }
+        else if (cut) { SET(&o, "transparency", "2"); SET(&o, "alpha_scissor_threshold", "%s", num(m, over)); }
         if (!picture(worn, PIC_COLOR) || base.c[0] < 1. || base.c[1] < 1. || base.c[2] < 1.) SET(&o, "albedo_color", "%s", color(m, base, 1.));
     }
     if (jot_yes(jot_get(of, "doubleSided")) && !(worn && worn->over)) SET(&o, "cull_mode", "2");

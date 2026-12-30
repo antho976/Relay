@@ -3,6 +3,7 @@
 //   test swims <recipe> 1     a shoal in it wears the shader that moves it, with its numbers, keeps the marks of its points, and nothing else brings that shader
 //   test told <recipe> 1      what is told of a model that moves, of one whose pictures have to be called otherwise, and of one that stands for others
 //   test live <recipe> 1      a light that changes has the shader that changes it and its numbers, one that does not has neither
+//   test seen <recipe> 1      what one sees through, what is of two colours, a coat, hair and a head that nobody painted, as a real Godot showed they have to be
 //   test outdoors <recipe> 1  a leaf keeps the picture that is only in its model, two of one name both; ground and water have their shaders, numbers and tiles; a
 //                             place is a scene of what was made alone, with its copies turned Godot's way, its sky, sun, lamps and eye
 // run: kit ../tests/whole/small.star 60
@@ -10,6 +11,7 @@
 // run: live godot/live.star 1
 // run: swims ../tests/whole/sea.star 1
 // run: outdoors godot/live.star 1
+// run: seen godot/live.star 1
 #include "built/built.h"
 #include "godot/godot.h"
 #include "godot/outdoors.h"
@@ -151,7 +153,7 @@ static void swims(Mem *m, const char *dir, const BuiltOnes *ones) {
 }
 /// A model of one leaf whose picture stands in it, as those have it that wear a shared one.
 static Bytes leaf(Mem *m, const char *picture, const char *more) {
-    const char *j = jot_fmt(m, "%-1100s", jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":8}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":8}],\"images\":[{\"name\":\"T_Leaves_BC\",\"mimeType\":\"image/png\",\"bufferView\":0}],"
+    const char *j = jot_fmt(m, "%-3400s", jot_fmt(m, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":8}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":8}],\"images\":[{\"name\":\"T_Leaves_BC\",\"mimeType\":\"image/png\",\"bufferView\":0}],"
         "\"textures\":[{\"source\":0}],\"accessors\":[{\"componentType\":5126,\"type\":\"VEC3\",\"count\":3,\"min\":[0,0,0],\"max\":[1,6,1]}],\"meshes\":[{\"primitives\":[{\"material\":0,\"attributes\":{\"POSITION\":0}}]}],"
         "\"materials\":[{\"name\":\"Leaves\",\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0},\"extras\":{\"relay\":{\"through\":0.55,\"leaf\":true,\"other\":[1.6,1.2,1.3]}}},%s]}", more));
     const uint32_t n = (uint32_t)strlen(j), head[5] = {0x46546c67u, 2, 36 + n, n, 0x4e4f534au}, bin[2] = {8, 0x004e4942u};
@@ -274,8 +276,36 @@ static void outdoors(Mem *m, const char *dir) {
     if (!took || took == 1500) SAY("%zu of 1500 spoilt models have a picture\n", took);
     printf("%zu files, %zu of 1500 spoilt models with their picture\n", write.n, took);
 }
+static void seen(Mem *m, const char *dir) {
+    static const char MATS[] = "{\"name\":\"Pane\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1],\"metallicFactor\":0,\"roughnessFactor\":0.1},\"extensions\":{\"KHR_materials_transmission\":{\"transmissionFactor\":1},"
+        "\"KHR_materials_ior\":{\"ior\":1.5},\"KHR_materials_volume\":{\"thicknessFactor\":0.02,\"attenuationDistance\":0.01,\"attenuationColor\":[0.5,1,0.25]}},\"extras\":{\"relay\":{\"marks\":true}}},"
+        "{\"name\":\"Veil\",\"doubleSided\":true,\"alphaMode\":\"BLEND\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,0.4],\"metallicFactor\":0,\"roughnessFactor\":0.9},\"extras\":{\"relay\":{\"marks\":true}}},"
+        "{\"name\":\"Stone\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.4,0.2,0.2,1],\"metallicFactor\":0,\"roughnessFactor\":0.8},\"extras\":{\"relay\":{\"marks\":true,\"other\":[0.2,0.2,0.1]}}},"
+        "{\"name\":\"Pelt\",\"alphaMode\":\"MASK\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}},\"extensions\":{\"KHR_materials_specular\":{\"specularFactor\":0.25}},\"extras\":{\"relay\":{\"fur\":{\"layers\":12}}}},"
+        "{\"name\":\"Mane\",\"doubleSided\":true,\"alphaMode\":\"MASK\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}},\"extras\":{\"relay\":{\"hair\":{\"coat\":true}}}},{\"name\":\"Head\"}%s";
+    static const char *const HAS[][5] = {{"Pane.tres", "relay_art_glass.gdshader", "tint = Color(0.5371, 1, 0.2773, 1)", "bends = 0.05\n", "shine = 0.5\n"}, {"Veil.tres", "relay_art_sheer.gdshader", "albedo = Color(1, 1, 1, 0.4)", "roughness = 0.9\n", ""},
+        {"Stone.tres", "relay_art_shades.gdshader", "other = Vector3(0.5, 1, 0.5)", "", ""}, {"Pelt.tres", "vertex_color_use_as_albedo = true", "metallic_specular = 0.25\n", "transparency = 2\n", ""}, {"Mane.tres", "transparency = 4\n", "ao_light_affect = 0.6", "", ""}};
+    struct { char c[40]; } skins[2];
+    for (int i = 0; i < 2; i++) {
+        // The second time there is a skin beside the head.
+        const Bytes b = leaf(m, "first ..", jot_fmt(m, MATS, i ? ",{\"name\":\"Skin\"}" : ""));
+        GodotKit *k = godot_kit(m, dir, "seen.star");
+        GodotFiles o = {0}, l = {0};
+        Words left = {0};
+        godot_model(k, &(GodotModel){.name = "SM_Seen", .glb = &b}, &o);
+        godot_done(k, true, &l, &left);
+        for (size_t h = 0; h < sizeof HAS / sizeof *HAS; h++) wants(file(&l, HAS[h][0]), HAS[h][0], HAS[h] + 1, 4);
+        const Bytes *head = file(&l, "Head.tres");
+        const uint8_t *at = memmem(head->p, head->n, "albedo_color", 12);
+        if (!at) SAY("a head has no colour\n");
+        memcpy(skins[i].c, at, sizeof skins[i].c);
+        if (i) { const Bytes *skin = file(&l, "Skin.tres"); at = memmem(skin->p, skin->n, "albedo_color", 12); if (!at || memcmp(at, skins[1].c, 30)) SAY("a head is not of its skin\n"); }
+    }
+    if (!memcmp(skins[0].c, skins[1].c, 30)) SAY("a head alone is of a skin\n");
+    printf("what is seen through and what is of two colours\n");
+}
 int main(int argc, char **argv) {
-    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "swims") && strcmp(argv[1], "outdoors"))) return 2;
+    if (argc != 4 || (strcmp(argv[1], "kit") && strcmp(argv[1], "told") && strcmp(argv[1], "live") && strcmp(argv[1], "swims") && strcmp(argv[1], "outdoors") && strcmp(argv[1], "seen"))) return 2;
     char dir[] = "/tmp/art-godot-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     Mem m;
@@ -301,8 +331,8 @@ int main(int argc, char **argv) {
         printf("told as it is meant\n");
         return 0;
     }
-    if (!strcmp(argv[1], "outdoors")) {
-        outdoors(&m, dir);
+    if (!strcmp(argv[1], "outdoors") || !strcmp(argv[1], "seen")) {
+        if (!strcmp(argv[1], "seen")) seen(&m, dir); else outdoors(&m, dir);
         make_close(t);
         mem_close(&m);
         if (rmdir(dir)) SAY("the folder is not empty\n");
