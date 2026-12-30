@@ -30,7 +30,7 @@ static bool traced(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t s
     Ask ask;
     const bool below = e->from.c[2] < a->lo.c[2];
     const char *t = SAY("{\"of\":\"it\",\"light\":%s,\"tone\":\"neutral\",\"background\":\"%s\",\"floor\":%s,\"size\":[%zu,%zu],\"samples\":%d,\"noise\":%s,\"bloom\":0.06,\"denoise\":true%s}", SPOT(LIGHTS, how.light), how.light == ONLOOK_NIGHT ? "#1d2027" : "#6d6d6f",
-        below ? "false" : "\"shadow\"", size[0], size[1], how.clean ? 128 : a->glassy && how.show == ONLOOK_LIT ? 24 : 10, how.clean ? "0.03" : "0", how.clean ? "" : ",\"draft\":true");
+        below ? "false" : "\"shadow\"", size[0], size[1], how.clean ? 128 : (a->glassy || (a->glass && how.near)) && how.show == ONLOOK_LIT ? 16 : 10, how.clean ? "0.03" : "0", how.clean ? "" : ",\"draft\":true");
     if (!json_read(m, t, strlen(t), &j, &w)) { o->why = SAY("%s", w.why); return false; }
     if (!ask_read(o->star, &j, &ask)) { { const Text t = star_wrong(o->star)->why; o->why = SAY("%.*s", (int)t.n, t.p); } return false; }
     View *v = &ask.camera.view;

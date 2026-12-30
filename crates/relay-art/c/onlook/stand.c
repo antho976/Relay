@@ -181,11 +181,25 @@ static void best_side(const OnlookModel *a, V3 at, V3 face, float across, float 
         if (n > most_) { most_ = n; *turn = x; *tilt = y; }
     }
 }
+/// Whether a place is not seen from where the camera would stand, or that is itself inside: it looks at the backs of faces.
+static bool shut_in(const OnlookModel *a, V3 at, V3 face, V3 eye, float across) {
+    size_t backs = 0, all = 0;
+    if (!open_(a, at, face, eye, across)) return true;
+    for (int i = 0; i < 9; i++) {
+        const V3 to = sub(add(at, mul(v3((float)(i % 3 - 1), (float)(i / 3 - 1), (float)((i * 2) % 3 - 1)), across * .2f)), eye);
+        Hit h;
+        if (!bvh_ray(&a->tree, eye, unit(to), FLT_MAX, &h)) continue;
+        const Tri3 q = review_tri(a->body.mesh, h.tri);
+        all++;
+        backs += dot(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])), to) > 0.f;
+    }
+    return backs * 2 > all;
+}
 bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float across, const float *way, const OnlookEye *eye, uint32_t side, OnlookStand *out) {
     Mem *m = o->m;
     const Mesh *s = a->body.mesh;
     V3 at, face;
-    const char *name, *key;
+    const char *name = "", *key;
     float wide_ = across > 0.f ? across : 0.f;
     if (n->n) {
         const V3 said = onlook_in(a, v3(n->v[0], n->v[1], n->v[2]));
@@ -237,6 +251,16 @@ bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float acr
     else if (way) { turn = way[0]; tilt = way[1]; }
     else if (eye) { const V3 b = unit(sub(eye->from, at)); angles(b, &turn, &tilt); }
     else best_side(a, at, face, wide_, &turn, &tilt);
+    if (n->n && !eye && shut_in(a, at, face, add(at, mul(toward(turn, tilt), wide_ * 85.f / 36.f)), wide_)) {
+        if (n->n != 6 && !way) { const V3 out_ = sub(at, mul(add(a->lo, a->hi), .5f)); if (len(out_) > 1e-4f * a->big) angles(unit(out_), &turn, &tilt); }
+        const V3 to = toward(turn, tilt);
+        const float far = len(sub(a->hi, a->lo)) * 2.f;
+        Hit h;
+        if (bvh_ray(&a->tree, add(at, mul(to, far)), mul(to, -1.f), FLT_MAX, &h) && h.t < far - wide_ * .02f) {
+            at = add(at, mul(to, far - h.t));
+            name = SAY("%s, hidden: what lies over it,", name);
+        }
+    }
     if (n->n == 6 || way) key = SAY("%s from %g, %g", key, (double)turn, (double)tilt);
     *out = (OnlookStand){.name = SAY("%s", name), .key = SAY("near %s", key), .eye = close_by(at, turn, tilt, wide_, side), .near = true, .across = wide_, .at = at};
     return true;

@@ -108,7 +108,7 @@ static void loose(Glance *e) {
             PUSH(m, l, o);
         }
     }
-    if (l.n >= CRUMBS) return;
+    if (!l.n || l.n >= CRUMBS) return;
     qsort(l.p, l.n, sizeof *l.p, by_cell);
     size_t n = 0;
     for (size_t i = 0; i < l.n; i++) if (!i || by_cell(&l.p[i], &l.p[n - 1])) l.p[n++] = l.p[i];

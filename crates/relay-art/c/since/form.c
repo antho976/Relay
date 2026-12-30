@@ -400,7 +400,7 @@ SinceLook since_skin(const BodyOf *x, const SincePart *a, const BodyOf *y, const
         for (size_t i = 0; i < s[k].n; i++) PUSH(&own, px, s[k].p[i].px);
         SIZED(&own, is, px.n);
         subject_labs(px.p, px.n, threads, is.p);
-        for (size_t i = 0; i < is.n; i++) s[k].p[i].lab = is.p[i];
+        for (size_t i = 0; i < is.n; i++) AT(s[k], i).lab = is.p[i];
     }
     for (size_t i = 0; i < s[0].n; i++) {
         const SinceSpot p = s[0].p[i], q = s[1].p[i];

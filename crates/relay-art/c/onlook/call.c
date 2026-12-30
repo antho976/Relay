@@ -291,7 +291,8 @@ static Doc *look(Onlook *o, const Json *req) {
     // Its versions are c/since's: this one is kept, so that the next can be laid beside it.
     BodyNames files = {0};
     PUSH(m, files, rel);
-    since_note(root, rel, &files);
+    if (!a->noted) since_note(root, rel, &files);
+    a->noted = true;
     onlook_lap(o, "version kept");
     if (with->kind != JSON_NULL && with->kind != JSON_FALSE) {
         SinceAt at;
@@ -437,7 +438,7 @@ static Doc *look(Onlook *o, const Json *req) {
     if (said) stuff_doc_set(m, v, "camera", stuff_doc_text(m, said));
     if (*moved) stuff_doc_set(m, v, "cameras", stuff_doc_text(m, SAY("fitted anew, for it is larger or smaller now: %s", moved)));
     if (none) stuff_doc_set(m, v, "before", stuff_doc_text(m, "there is none yet: this is the first version seen"));
-    if (first.traced) stuff_doc_set(m, v, "lit", stuff_doc_text(m, SAY("%s light: a rough grey of 128 comes out about %u, %u on its lit side%s", onlook_lights[lit], SPOT(onlook_greys, lit)[0], onlook_greys[lit][1], clean ? "" : a->glassy ? "; quick and smoothed: fine grain is lost, and dots in glass are the picture's own (clean=true has fewer)" : "; quick and smoothed, fine grain is lost: clean=true")));
+    if (first.traced) stuff_doc_set(m, v, "lit", stuff_doc_text(m, SAY("%s light: a rough grey of 128 comes out about %u, %u on its lit side%s", onlook_lights[lit], SPOT(onlook_greys, lit)[0], onlook_greys[lit][1], clean ? "" : a->glass || a->glassy ? "; quick and smoothed: fine grain is lost, and dots in glass are the picture's own (clean=true has fewer)" : "; quick and smoothed, fine grain is lost: clean=true")));
     if (stages) { Doc *q = stuff_doc_object(m); for (size_t i = 0; i < o->laps.n; i++) stuff_doc_set(m, q, o->laps.p[i].what, stuff_doc_real(m, round(o->laps.p[i].secs * 1e4) / 1e4)); stuff_doc_set(m, v, "stages", q); }
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));

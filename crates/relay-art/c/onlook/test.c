@@ -90,6 +90,7 @@ static int asks(void) {
     has(q, "b1 [", "a click in the middle is on the middle ball");
     q = ASK("{\"path\":\"a.glb\",\"near\":[\"b2\",\"M0\",[0.25,0.1,0.1,0.05]],\"show\":[\"clay\",\"color\"]}");
     has(q, "b2 [", "by a node's name"); has(q, "M0 [", "or its stuff's"); has(q, "0.05 m wide", "or a place, so wide");
+    has(ASK("{\"path\":\"a.glb\",\"near\":[0.25,0.1,0.06,0.05],\"show\":\"color\"}"), "hidden: what lies over it, [", "a place inside a ball shows its skin, not the dark");
     for (int i = 0; i < 2; i++) has(ASK(i ? "{\"path\":\"a.glb\",\"near\":\"b2\",\"show\":\"normals,texels\"}" : "{\"path\":\"a.glb\",\"near\":[0,0.1,0.1,20,5,0.1],\"show\":\"color\"}"), "\"path\":", "with angles, and two words");
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"before\":true}"), "there is none yet", "one version");
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.7,0.4,null]}"), "y (high) is 0.2 m, the brief has 0.4", "it is half as high as it should be");

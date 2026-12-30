@@ -129,8 +129,16 @@ static void formed(OnlookModel *a) {
     Flags keep = {0};
     size_t left = 0;
     a->form = a->body;
-    for (size_t i = 0; i < a->body.looks.n; i++) a->glassy |= a->body.looks.p[i].glass > 0.f;
-    if (!l || l->data.kind != OF_U32) return;
+    if (!l || l->data.kind != OF_U32) { a->glassy = a->body.looks.n && a->body.looks.p[0].glass > 0.f; return; }
+    double glass = 0., all = 0.;
+    for (size_t t = 0; t < n; t++) {
+        const uint32_t k = AT(l->data.u32, t);
+        const Tri3 q = review_tri(s, t);
+        const double is = (double)len(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])));
+        all += is;
+        if (k < a->body.looks.n && a->body.looks.p[k].glass > 0.f) { a->glass = true; glass += is; }
+    }
+    a->glassy = glass > all * .03;
     for (size_t t = 0; t < n; t++) { const uint32_t k = AT(l->data.u32, t); const bool is = k >= a->body.looks.n || !through(&a->body.looks.p[k]); PUSH(m, keep, is); left += is; }
     if (left == n || !left) return;
     size_t cap = 0;

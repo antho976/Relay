@@ -16,12 +16,12 @@
 /// One file, read and unpacked. `part`, `parts`: its nodes by their names, of each triangle; of a file with one node its materials. `form`: without what one looks through, for
 /// clay; its triangles are not `body`'s. `wrong`: what is wrong with it, once `judged`.
 typedef struct {
-    bool is, judged;
+    bool is, judged, noted;      // noted: c/since has it as a version
     double used;
     uint8_t key[32];
     Mem mem;
     const char *path;
-    bool glassy;                 // it has glass, whose grain takes more rays to go
+    bool glass, glassy;          // it has glass, whose grain takes more rays to go; and it has much of it
     bool upright;                // its own axes are this tool's: an .fbx
     Bytes file;
     ShownFigure f;
