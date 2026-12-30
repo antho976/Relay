@@ -190,6 +190,7 @@ static Why closed(Mem *mem, const OneFrom *from, size_t i, const Winding *wind, 
     Tris t = {0};
     Floats id = {0};
     const Floats *had = f32s(m, "wear");
+    if (!had) return onebody_why(mem, "%s has no triangles", from->ask->of.p[i].name);
     for (size_t v = 0; v < m->at.n; v++) PUSH(mem, at, m->at.p[v]);
     for (size_t f = 0; f < faces_of(m); f++) { PUSH(mem, t, ((Tri){{m->corners.p[f * 3], m->corners.p[f * 3 + 1], m->corners.p[f * 3 + 2]}})); PUSH(mem, id, AT(*had, f)); }
     for (size_t v = 0; v < next.n; v++) {
@@ -239,6 +240,7 @@ Why onebody_joined(Mem *mem, const OneFrom *from, unsigned threads, OneWhole *ou
     shop_close(shop);
     if (why) return why;
     const Floats *id = f32s(&m, "wear");
+    if (!id) return "nothing is left of the parts";
     out->at = m.at;
     out->tri = (Tris){0};
     out->from = (Ids){0};
