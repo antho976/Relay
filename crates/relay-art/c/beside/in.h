@@ -21,10 +21,10 @@ LIST(BesideTouch, BesideTouches);
 typedef struct { Mesh mesh; Ids piece, from; V3s way; BesidePieces pieces; BesideRuns runs; BesideThings things; BesideTouches touch; float reach; Ids edges; } BesideModel;
 BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned threads);
 
-typedef enum { SIDE_SIZED, SIDE_THICK, SIDE_KNOT, SIDE_SLID, SIDE_MOVED, SIDE_TURNED, SIDE_BENT } BesideKind;
+typedef enum { SIDE_SIZED, SIDE_THICK, SIDE_KNOT, SIDE_SLID, SIDE_MOVED, SIDE_TURNED, SIDE_BENT, SIDE_WHOLE } BesideKind;
 /// One way to change a thing. SIZED: along the ways in `axes` (bits), by a share; THICK: a rod's stuff, by a share; KNOT: as wide at `knot` and less and less to the ones beside it, by a share;
 /// SLID: what is at `at` (0 to 1 along it) moved along it, by a share of its length, its ends where they are; MOVED: along `way`, metres; TURNED: about `way`, radians; BENT: towards `way`, at its
-/// middle or its loose end by a share of its length. `price`: how much better it has to be than a plainer one.
+/// middle or its loose end by a share of its length; WHOLE: everything along `way`, by a share, its rods as thick as they are. `price`: how much better it has to be than a plainer one.
 typedef struct { uint32_t thing; BesideKind kind; uint8_t axes, knot; float at, price; V3 way; } BesideChange;
 LIST(BesideChange, BesideChanges);
 /// Where each piece goes when a thing is changed: of itself, or with which place of the thing (`with` its piece). `rides` by piece: 0 it is of the thing, 1 it is carried by where it touches it, 2 it stays.

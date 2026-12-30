@@ -653,6 +653,8 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
             if (!is->hint.turn.is) PUSH(own, all, ((Stand){a, 0., false}));
         }
         if (!is->hint.tilt.is) for (int k = 0; k < 3; k++) { AimCam a = is->cam.aim; a.tilt = 5.f + 12.f * (float)k; a.roll = 0.f; a.deep = withinf(a.deep, 0.08f, 0.3f); PUSH(own, all, ((Stand){a, 0., false})); }
+        // Straight from the side it is about seen from: what somebody holds up to a camera.
+        if (!is->hint.turn.is && !is->hint.tilt.is) for (int k = 0; k < 2; k++) { AimCam a = is->cam.aim; a.turn = aim_wrap(roundf(a.turn / 90.f) * 90.f + (k ? 180.f : 0.f)); a.tilt = 6.f; a.roll = 0.f; a.deep = 0.18f; PUSH(own, all, ((Stand){a, 0., false})); }
         // By a lens that somebody has.
         for (size_t i = 1; i < all.n; i++) all.p[i].aim.deep = withinf(all.p[i].aim.deep, 0.05f, 0.45f);
     }
@@ -674,10 +676,10 @@ static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const Body
 /// Whether a change is one to speak of: it is large enough to be seen, what it moves was off by more than a cut is and is not any more, or, where the camera made up for most of it,
 /// all of it lies plainly better.
 static bool enough(const BesideModel *o, const BesideChange *w, float by, double cost, double before, float was, float is) {
-    const float size = fabsf(by), least_ = w->kind == SIDE_MOVED ? 0.008f * o->reach : w->kind == SIDE_TURNED ? 0.025f : w->kind == SIDE_BENT ? 0.01f : w->kind == SIDE_SLID ? 0.015f : 0.025f;
+    const float size = fabsf(by), least_ = w->kind == SIDE_MOVED ? 0.008f * o->reach : w->kind == SIDE_TURNED ? 0.025f : w->kind == SIDE_BENT ? 0.012f : w->kind == SIDE_SLID ? 0.015f : 0.025f;
     const double now = cost * (double)w->price * (size > 0.5f && w->kind != SIDE_MOVED ? 1.5 : 1.);
     if (size < least_ || now > 0.88 * before) return false;
-    return (was > 1.7f && is < 0.75f * was) || (before - now > 0.12 && now < 0.72 * before && is < 0.9f * was);
+    return (was > 1.4f && is < 0.75f * was) || (before - now > 0.07 && now < 0.72 * before && is < 0.9f * was);
 }
 typedef struct { State s; double cost, worth; float off; Flags seen; V3 right[SHOTS]; } Solved;
 static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s, unsigned threads) {
@@ -744,18 +746,27 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
     }
     out.s = s; out.cost = cost; out.off = off;
     // The fewer changes, the likelier.
-    out.worth = (cost + 0.3) * pow(1.12, (double)s.n);
+    out.worth = (cost + 0.1) * pow(1.15, (double)s.n);
+    for (size_t k = 0; k < s.n; k++) out.worth *= 1. + 1.5 * most(fabs((double)SPOT(s.by, k)) / (s.what[k].kind == SIDE_MOVED ? 2. * (double)o->reach : 1.) - 0.33, 0.);
     mem_close(&own);
     return out;
 }
-static bool same_(const Solved *a, const Solved *b) {
-    if (a->s.n != b->s.n) return false;
+/// Whether two changes say the same of a part: which of several words for larger it is does not matter.
+static bool alike_(const BesideChange *x, float a, const BesideChange *y, float b) {
+    const bool sizes = x->kind <= SIDE_KNOT && y->kind <= SIDE_KNOT;
+    if (x->thing != y->thing || !(a * b > 0.f) || (!sizes && x->kind != y->kind)) return false;
+    if (!sizes && x->kind != SIDE_SLID && fabsf(dot(x->way, y->way)) < 0.7f) return false;
+    return fabsf(a - b) < 0.45f * mostf(fabsf(a), fabsf(b));
+}
+/// What of one is said by the other too.
+static size_t both(const Solved *a, const Solved *b, bool *in) {
+    size_t n = 0;
     for (size_t i = 0; i < a->s.n; i++) {
-        bool is = false;
-        for (size_t k = 0; k < b->s.n; k++) { const BesideChange *x = &a->s.what[i], *y = &b->s.what[k]; is |= x->thing == y->thing && x->kind == y->kind && x->axes == y->axes && x->knot == y->knot && fabsf(a->s.by[i] - b->s.by[k]) < 0.3f * fabsf(a->s.by[i]) + 0.01f; }
-        if (!is) return false;
+        SPOT(in, i) = false;
+        for (size_t k = 0; k < b->s.n; k++) in[i] |= alike_(&SPOT(a->s.what, i), SPOT(a->s.by, i), &SPOT(b->s.what, k), SPOT(b->s.by, k));
+        n += in[i];
     }
-    return true;
+    return n;
 }
 
 BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *shots, size_t n, unsigned threads) {
@@ -790,8 +801,15 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
             shots->is = true;
             shots->other = shots->cam;
             shots->other.aim = all[i].s.aim[0];
-            shots->twin = same_(&all[i], &best);
-            open |= !shots->twin && fabsf(aim_wrap(all[i].s.aim[0].turn - best.s.aim[0].turn)) > 25.f;
+            // Said is what holds from either place.
+            bool in[CHANGES + 1];
+            const size_t many_ = both(&best, &all[i], in);
+            shots->twin = many_ == best.s.n && many_ == all[i].s.n;
+            if (fabsf(aim_wrap(all[i].s.aim[0].turn - best.s.aim[0].turn)) <= 25.f) continue;
+            if (!many_ && best.s.n + all[i].s.n) { open = true; continue; }
+            size_t left = 0;
+            for (size_t c = 0; c < best.s.n; c++) if (SPOT(in, c)) { best.s.what[left] = best.s.what[c]; best.s.ride[left] = best.s.ride[c]; best.s.by[left++] = best.s.by[c]; }
+            best.s.n = left;
         }
         shots->open = best.off > 0.007f || (shots->open && open);
     } else {

@@ -28,18 +28,30 @@ V3 beside_goes(const BesideModel *o, const BesideChange *c, const BesideRide *r,
     if (rides == 2) return v3(0.f, 0.f, 0.f);
     if (c->kind == SIDE_MOVED) return c->way;
     if (c->kind == SIDE_TURNED) return cross(c->way, sub(at, r->pivot));
+    if (c->kind == SIDE_WHOLE) {
+        // What is thin that way, a leg, goes along as it is.
+        const BesidePiece *p = &AT(o->pieces, piece);
+        float half = 0.f;
+        for (int k = 0; k < 3; k++) half += fabsf(dot(p->ax[k], c->way)) * p->half[k];
+        return mul(c->way, dot(sub(half < 0.15f * o->reach ? p->mid : at, r->pivot), c->way) - (p->rod ? dot(way, c->way) * p->thick : 0.f));
+    }
     if (rides == 1) return AT(r->carried, piece);
     const BesidePiece *p = &AT(o->pieces, piece);
     const BesideRun *run = &AT(o->runs, piece);
     const V3 d = sub(at, p->mid);
     V3 to = v3(0.f, 0.f, 0.f);
     switch (c->kind) {
-    case SIDE_SIZED: for (int k = 0; k < 3; k++) if (c->axes >> k & 1) to = add(to, mul(p->ax[k], dot(d, p->ax[k]))); break;
+    case SIDE_SIZED: {
+        // A rod that is longer or goes out further is as thick as before.
+        const V3 q = p->rod && c->axes != 7 ? sub(d, mul(way, p->thick)) : d;
+        for (int k = 0; k < 3; k++) if (c->axes >> k & 1) to = add(to, mul(p->ax[k], dot(q, p->ax[k])));
+        break;
+    }
     case SIDE_THICK: to = mul(way, p->thick); break;
     case SIDE_KNOT: { const float t = along(p, at); const V3 q = sub(at, middle(p, run, t)); to = mul(add(mul(p->ax[1], dot(q, p->ax[1])), mul(p->ax[2], dot(q, p->ax[2]))), hat(run, c->knot, t)); break; }
     case SIDE_SLID: { const float t = along(p, at); to = mul(p->ax[0], 2.f * p->half[0] * (t < c->at ? t / c->at : (1.f - t) / (1.f - c->at))); break; }
     case SIDE_BENT: to = mul(c->way, 2.f * p->half[0] * bow(c->knot, along(p, at))); break;
-    case SIDE_MOVED: case SIDE_TURNED: break;
+    case SIDE_MOVED: case SIDE_TURNED: case SIDE_WHOLE: break;
     }
     return to;
 }
@@ -61,6 +73,11 @@ BesideRide beside_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
     SIZED(m, area, n);
     SIZED(m, many, n);
     for (size_t i = 0; i < n; i++) { r.rides.p[i] = 1; r.carried.p[i] = v3(0.f, 0.f, 0.f); of.p[i] = (uint32_t)i; area.p[i] = many.p[i] = 0.f; }
+    if (c->kind == SIDE_WHOLE) {
+        r.pivot = v3(0.f, 0.f, 0.f);
+        for (size_t i = 0; i < n; i++) { r.rides.p[i] = 0; r.pivot = add(r.pivot, mul(o->pieces.p[i].mid, 1.f / (float)n)); }
+        return r;
+    }
     for (size_t i = 0; i < t->of.n; i++) AT(r.rides, t->of.p[i]) = 0;
     for (size_t i = 0; i < o->touch.n; i++) { const BesideTouch *q = &o->touch.p[i]; if (AT(r.rides, q->a) && AT(r.rides, q->b)) { const uint32_t a = root(of.p, q->a), b = root(of.p, q->b); if (a != b) of.p[b] = a; } }
     uint32_t main_ = UINT32_MAX;
@@ -142,6 +159,8 @@ BesideChanges beside_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n
             if (p->low != p->high || !p->low) { if (!p->high) ADD_(1.08f, .kind = SIDE_BENT, .way = p->ax[k], .knot = 1); if (!p->low) ADD_(1.08f, .kind = SIDE_BENT, .way = p->ax[k], .knot = 2); }
         }
     }
+    // Everything narrower than it is high: several parts at once, that nobody would change one by one.
+    for (int k = 0; k < 2 && o->things.n > 2; k++) { const size_t i = main_; const float by = 1.f; if (SEEN(WORLD[k])) ADD_(1.04f, .kind = SIDE_WHOLE, .way = WORLD[k]); }
     #undef ADD_
     #undef SEEN
     return all;
@@ -213,6 +232,12 @@ void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
         return;
     }
     case SIDE_MOVED: KEY(ask_say(m, "place %c", c->way.c[2] > 0.5f ? 'z' : c->way.c[1] > 0.5f ? 'y' : 'x')); out->by = -by / side; TEXT("%s %s %s too %s", name, t->many ? "sit" : "sits", beside_length(m, side, by), too(mul(c->way, by), *right)); return;
+    case SIDE_WHOLE: {
+        const bool x = c->way.c[0] > 0.5f;
+        out->key = x ? "whole x" : "whole y";
+        TEXT("all of it is %d%% too %s for its height, along %c", pct, x ? WIDE[much] : DEEP[much], x ? 'x' : 'y');
+        return;
+    }
     case SIDE_TURNED: {
         const V3 back = cross(*right, v3(0.f, 0.f, 1.f));
         KEY("turn");
