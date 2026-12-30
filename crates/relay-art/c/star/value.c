@@ -722,6 +722,7 @@ Val get_attr(Star *s, Val of, Str *name, const Native **method) {
     size_t n; const Native *m = type_methods(of, &n);
     *method = NULL;
     for (size_t i = 0; i < n; i++) if (m[i].name[0] == name->p[0] && strlen(m[i].name) == name->n && memcmp(m[i].name, name->p, name->n) == 0) { *method = &m[i]; return UNSET; }
+    if (of.kind == V_HOST && of.host->type->as) { Host h = {.type = of.host->type->as, .of = of.host->of}; const Val had = get_attr(s, val_of(V_HOST, &h), name, method); if (*method || given(had)) return had; }
     if (of.kind == V_SPACE) { const Pair *p = dict_text(&((const Space *)of.any)->names, name); return p ? p->value : UNSET; }
     if (of.kind == V_STRUCT) { const Pair *p = struct_get(of.any, val_of(V_TEXT, name)); return p ? p->value : UNSET; }
     if (of.kind == V_NATIVE && ((const Native *)of.any)->type && same_text(text_of(name), T("type"))) return star_text(s, (Text){((const Native *)of.any)->type, strlen(((const Native *)of.any)->type)});

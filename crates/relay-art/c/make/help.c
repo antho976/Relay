@@ -147,6 +147,12 @@ static bool regions(Star *s, RD2sList loops, CallRegions *out) {
     *out = regions_of(s, &all);
     return true;
 }
+static void not_now(Star *s, const RShape *of, const char *call, const char *instead, Why why) {
+    RTexts files = {0};
+    recipe_adopted(STORE(s)->m, of, &files);
+    if (files.n) star_fail(s, "%s(): %t is read after the recipe has run; build it once and ask %s", call, files.p[0], instead);
+    else star_fail(s, "%s", why);
+}
 /// A shape made while its recipe still runs, for `with`; what is told of it begins with the call's name, and `instead` says what to ask later.
 static bool made_now(Star *s, const RShape *of, const char *call, const char *instead, bool (*with)(Star *s, const Mesh *m, void *to), void *to) {
     MakeTool *t = make_tool(s);
@@ -158,10 +164,7 @@ static bool made_now(Star *s, const RShape *of, const char *call, const char *in
     Shape shape = make_shape(&own, of, &n.kit);
     Mesh m;
     Why why = shape_mesh(&own, &shape, &n.by, &m);
-    RTexts files = {0};
-    recipe_adopted(&own, of, &files);
-    if (why && files.n) star_fail(s, "%s(): %t is read after the recipe has run; build it once and ask %s", call, files.p[0], instead);
-    else if (why) star_fail(s, "%s", why);
+    if (why) not_now(s, of, call, instead, why);
     const bool well_ = !why && with(s, &m, to);
     make_needs_done(&n);
     mem_close(&own);
@@ -189,6 +192,32 @@ static bool tops(Star *s, const RShapes *of, GoodsTops *out) {
     for (size_t i = 0; i < of->n; i++) if (!made_now(s, &of->p[i], "room.stock", "art_query {\"bbox\": \"SM_X\"}", tris_of, &all)) return false;
     goods_tops(STORE(s)->m, &all, out);
     return true;
+}
+
+/// What is chosen of a solid that is edited, made as far as it has come while its recipe still runs.
+static bool chosen(Star *s, const RShape *of, const REditChoice *what, bool each, CallChosen *out) {
+    MakeTool *t = make_tool(s);
+    MakeNeeds n;
+    Mem own;
+    mem_open(&own);
+    make_needs(&n, t, t->threads);
+    make_cloths(&n, STORE(s));
+    EditMesh e = {0};
+    EditSeens seen = {0};
+    EditXfs places = {0};
+    Why why = make_edited(&n, &own, of, &n.by, &e);
+    if (why) not_now(s, of, "list(), at", "art_query {\"bbox\": \"SM_X\"} for its places; words, near= and facing= choose without a list", why);
+    else {
+        const EditChoice c = make_choice(&own, what);
+        why = edit_list(&own, &e, &c, &out->kind, &seen);
+        if (!why) why = edit_places(&own, &e, &c, each, &places);
+        if (why) star_fail(s, "%s", why);
+    }
+    for (size_t i = 0; !why && i < seen.n; i++) PUSH(STORE(s)->m, out->seen, (CallSeen){seen.p[i].id, seen.p[i].at, seen.p[i].way, seen.p[i].size, seen.p[i].n});
+    for (size_t i = 0; !why && i < places.n; i++) PUSH(STORE(s)->m, out->places, places.p[i]);
+    make_needs_done(&n);
+    mem_close(&own);
+    return !why;
 }
 
 typedef struct { D3 from, way; Xf *out; } Ray;
@@ -281,5 +310,5 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .chosen = chosen, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

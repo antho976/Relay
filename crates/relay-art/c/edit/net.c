@@ -547,7 +547,7 @@ Mesh edit_closed(Mem *mem, const EditMesh *e) {
     Mem own;
     mem_open(&own);
     V3s at = {0};
-    Ids from = {0}, c = {0};
+    Ids from = {0}, c = {0}, label = {0};
     Floats wear = {0}, inner = {0};
     for (size_t i = 0; i < e->at.n; i++) PUSH(&own, at, small(e->at.p[i]));
     PUSH(&own, from, 0);
@@ -563,6 +563,36 @@ Mesh edit_closed(Mem *mem, const EditMesh *e) {
             PUSH(&own, from, (uint32_t)c.n);
             PUSH(&own, wear, x->wear);
             PUSH(&own, inner, x->inner);
+            PUSH(&own, label, x->label);
+        }
+    }
+    // A mark is a number at each point: where faces that have it meet others that have not, each side gets a point of its own, or it would run over.
+    Ids was = {0}, has = {0};
+    if (e->shown.n) {
+        Ids on = {0}, next = {0};
+        SIZED(&own, on, e->at.n);
+        for (size_t v = 0; v < e->at.n; v++) for (uint32_t k = 0; k < e->shown.n; k++) if (edit_has(e, AT(e->label, v), e->shown.p[k])) on.p[v] |= 1u << k;
+        for (size_t i = 0; i < e->e.n; i++) for (uint32_t k = 0; k < e->shown.n; k++) if (edit_has(e, e->e.p[i].label, e->shown.p[k])) { AT(on, e->e.p[i].a) |= 1u << k; AT(on, e->e.p[i].b) |= 1u << k; }
+        for (size_t v = 0; v < e->at.n; v++) { PUSH(&own, was, (uint32_t)v); PUSH(&own, has, NONE); PUSH(&own, next, NONE); }
+        for (size_t f = 0; f + 1 < from.n; f++) {
+            uint32_t mine = 0;
+            for (uint32_t k = 0; k < e->shown.n; k++) if (edit_has(e, AT(label, f), e->shown.p[k])) mine |= 1u << k;
+            for (uint32_t i = from.p[f]; i < from.p[f + 1]; i++) {
+                uint32_t v = AT(c, i);
+                const uint32_t want = mine | AT(on, v);
+                while (AT(has, v) != NONE && AT(has, v) != want && AT(next, v) != NONE) v = AT(next, v);
+                if (AT(has, v) != NONE && AT(has, v) != want) {
+                    const uint32_t o = (uint32_t)at.n;
+                    AT(next, v) = o;
+                    PUSH(&own, at, AT(at, v));
+                    PUSH(&own, was, AT(was, v));
+                    PUSH(&own, has, NONE);
+                    PUSH(&own, next, NONE);
+                    v = o;
+                }
+                AT(has, v) = want;
+                AT(c, i) = v;
+            }
         }
     }
     Mesh m = mesh_of_faces(mem, at, from, c);
@@ -570,14 +600,25 @@ Mesh edit_closed(Mem *mem, const EditMesh *e) {
     const Data a = {.kind = OF_F32, .f32 = wear}, b = {.kind = OF_F32, .f32 = inner};
     if (!mesh_set(mem, &m, "wear", BY_FACE, &a) || !mesh_set(mem, &m, "inner", BY_FACE, &b)) give_up("a mesh with fewer numbers than faces");
     solid_box_uv(mem, &m, 3, 1., d2(0., 0.));
-    for (size_t l = 0; l < e->layers.n; l++) { const Data d = {.kind = OF_F32, .f32 = e->layers.p[l].v}; (void)mesh_set(mem, &m, e->layers.p[l].name, BY_POINT, &d); }
+    for (size_t l = 0; l < e->layers.n; l++) {
+        Data d = {.kind = OF_F32, .f32 = e->layers.p[l].v};
+        Floats v = {0};
+        if (was.n) { for (size_t i = 0; i < was.n; i++) PUSH(&own, v, AT(e->layers.p[l].v, was.p[i])); d.f32 = v; }
+        (void)mesh_set(mem, &m, e->layers.p[l].name, BY_POINT, &d);
+    }
+    for (uint32_t k = 0; k < e->shown.n; k++) {
+        Floats v = {0};
+        for (size_t i = 0; i < has.n; i++) PUSH(&own, v, has.p[i] != NONE && has.p[i] >> k & 1 ? 1.f : 0.f);
+        const Data d = {.kind = OF_F32, .f32 = v};
+        (void)mesh_set(mem, &m, edit_why(mem, "mark:%s", AT(e->names, e->shown.p[k])), BY_POINT, &d);
+    }
     mem_close(&own);
     return m;
 }
 EditMesh edit_copy(Mem *mem, const EditMesh *e) {
     EditMesh o = {0};
     #define ALL(list) do { SIZED(mem, o.list, e->list.n); copy(o.list.p, e->list.p, e->list.n * sizeof *e->list.p); } while (0)
-    ALL(at); ALL(label); ALL(f); ALL(c); ALL(e); ALL(names); ALL(sets); ALL(layers);
+    ALL(at); ALL(label); ALL(f); ALL(c); ALL(e); ALL(names); ALL(sets); ALL(layers); ALL(shown);
     #undef ALL
     for (size_t i = 0; i < o.names.n; i++) o.names.p[i] = edit_why(mem, "%s", e->names.p[i]);
     for (size_t i = 0; i < o.sets.n; i++) { Ids l = {0}; SIZED(mem, l, e->sets.p[i].n); copy(l.p, e->sets.p[i].p, l.n * sizeof *l.p); o.sets.p[i] = l; }

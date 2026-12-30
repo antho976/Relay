@@ -106,6 +106,7 @@ struct HostType {
     bool (*hash)(Val v, uint64_t *h);                                // else it cannot be a key
     Val (*op)(Star *s, uint32_t op, Val a, Val b, bool turned);      // self is a; turned: written b op a. V_UNSET: it has none
     Val (*call)(Star *s, Val self, const Val *args, size_t n, Val words);
+    const HostType *as;                                              // what it can be used as too: `of` is what that has, and its methods are had where it has none of the name
 };
 
 /// The tool's own way to take options (`bind` of src/starlib.rs): by place or by name, the first `required` must be there, and an

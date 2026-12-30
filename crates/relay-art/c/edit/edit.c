@@ -1,8 +1,8 @@
 // A step sent to what makes it, and what goes wrong told with its line and its name.
 #include "edit/in.h"
 
-const char *const EDIT_NAMES[EDIT_KINDS] = {"pick", "extrude", "inset", "bevel", "loop", "cut", "bridge", "slide", "move", "flatten", "round", "bend", "dissolve", "delete", "take", "fill", "merge", "weld", "crease", "smooth", "split", "mirror",
-    "array", "add", "inside"};
+const char *const EDIT_NAMES[EDIT_KINDS] = {"pick", "extrude", "inset", "bevel", "loop", "slice", "bridge", "slide", "move", "flatten", "round", "bend", "dissolve", "delete", "take", "fill", "merge", "weld", "crease", "smooth", "split", "mirror",
+    "array", "add", "inside", "mark"};
 
 static Why named(Edit *w) {
     const EditNet n = edit_net(w->own, w->e);
@@ -17,6 +17,18 @@ static Why named(Edit *w) {
         else if (p.kind == EDGES) edit_call_edge(w, AT(n.e, i).a, AT(n.e, i).b, t);
         else AT(w->e->label, i) = edit_titled(w, AT(w->e->label, i), t);
     }
+    return NULL;
+}
+/// A name that paint can ask for too: it stays with what a later step makes of its faces.
+static Why shown(Edit *w) {
+    enum { MOST = 12 };                                     // as many as a body of clay has
+    if (!w->s->name) return "it needs a name, which paint asks for: mark(\"top\", \"lid\"), then tex.mark(\"lid\")";
+    Why why = named(w);
+    if (why) return why;
+    const uint32_t k = edit_named(w->m, w->e, w->s->name);
+    for (size_t i = 0; i < w->e->shown.n; i++) if (w->e->shown.p[i] == k) return NULL;
+    if (w->e->shown.n >= MOST) return edit_why(w->m, "one body has at most %d marks: \"%s\" is one more", MOST, w->s->name);
+    PUSH(w->m, w->e->shown, k);
     return NULL;
 }
 static Why creased(Edit *w) {
@@ -44,7 +56,7 @@ Why edit_step(Mem *mem, EditMesh *e, const EditStep *s) {
     static Why (*const MAKE[EDIT_KINDS])(Edit *) = {[EDIT_PICK] = named, [EDIT_EXTRUDE] = edit_extrude, [EDIT_INSET] = edit_inset, [EDIT_BEVEL] = edit_bevel, [EDIT_LOOP] = edit_loop, [EDIT_CUT] = edit_cut, [EDIT_BRIDGE] = edit_bridge,
         [EDIT_SLIDE] = edit_slide, [EDIT_MOVE] = edit_move, [EDIT_FLATTEN] = edit_flatten, [EDIT_ROUND] = edit_rounded, [EDIT_WARP] = edit_warp, [EDIT_DISSOLVE] = edit_dissolve, [EDIT_DELETE] = edit_delete, [EDIT_KEEP] = edit_delete,
         [EDIT_FILL] = edit_fill, [EDIT_MERGE] = edit_merge, [EDIT_WELD] = edit_weld, [EDIT_CREASE] = creased, [EDIT_SMOOTH] = edit_smooth, [EDIT_SPLIT] = edit_split, [EDIT_MIRROR] = edit_mirror, [EDIT_ARRAY] = edit_array, [EDIT_ADD] = edit_add,
-        [EDIT_INSIDE] = lined};
+        [EDIT_INSIDE] = lined, [EDIT_MARK] = shown};
     if (s->is >= EDIT_KINDS) return "a step of no known kind";
     Mem own;
     mem_open(&own);

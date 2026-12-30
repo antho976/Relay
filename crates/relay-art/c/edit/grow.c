@@ -407,6 +407,12 @@ Why edit_add(Edit *w) {
         AT(e->f, g).label = AT(label, x.label);
         edit_call_face(w, g, title);
     }
+    for (size_t i = 0; i < o->shown.n; i++) {
+        const uint32_t x = AT(name, o->shown.p[i]);
+        bool there = x == NONE;
+        for (size_t k = 0; k < e->shown.n; k++) there |= e->shown.p[k] == x;
+        if (!there && e->shown.n < 12) PUSH(w->m, e->shown, x);
+    }
     for (size_t i = 0; i < o->e.n; i++) edit_mark(w, first + o->e.p[i].a, first + o->e.p[i].b, AT(label, o->e.p[i].label), o->e.p[i].crease);
     return NULL;
 }

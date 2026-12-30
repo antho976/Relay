@@ -210,7 +210,12 @@ static uint32_t straight_on(const EditMesh *e, const EditNet *n, const Ids *star
         for (uint32_t i = from_; i < to; i++) if (AT(*at, i) != edge && AT(n->e, AT(*at, i)).many == 1) next = next == NONE ? AT(*at, i) : NONE - 1;
         return next == NONE - 1 ? NONE : next;
     }
-    (void)e;
+    // A sharp edge goes on by the only other sharp one: round the rim of a bore, however the faces beside it are parted.
+    if (bends(e, n, &AT(n->e, edge), 30.)) {
+        uint32_t next = NONE;
+        for (uint32_t i = from_; i < to; i++) if (AT(*at, i) != edge && bends(e, n, &AT(n->e, AT(*at, i)), 30.)) next = next == NONE ? AT(*at, i) : NONE - 1;
+        if (next < NONE - 1) return next;
+    }
     // Where only two edges meet at all, or three on a rim, it goes on too.
     if (met == 2) for (uint32_t i = from_; i < to; i++) if (AT(*at, i) != edge) return AT(*at, i);
     return met == 4 && !open && across < NONE - 1 ? across : NONE;

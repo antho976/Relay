@@ -24,7 +24,8 @@ static EditMesh opened(Mem *m, const Shape *s) {
 }
 static Report told(Mem *m, const EditMesh *e) { const Mesh mesh = edit_closed(m, e); const Mesh one = mesh_weld(m, &mesh, 0.f, 1); return mesh_report(&one, 1); }
 /// By its points as they are numbered: two bodies that lie on each other are two.
-static Report by_number(Mem *m, const EditMesh *e) { const Mesh mesh = edit_closed(m, e); return mesh_report(&mesh, 1); }
+/// (A mark splits points where it ends: none here.)
+static Report by_number(Mem *m, const EditMesh *e) { EditMesh bare = *e; bare.shown = (Ids){0}; const Mesh mesh = edit_closed(m, &bare); return mesh_report(&mesh, 1); }
 static bool done(Mem *m, EditMesh *e, const char *what, EditStep s) {
     s.line = 7;
     Why why = edit_step(m, e, &s);

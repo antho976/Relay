@@ -20,13 +20,13 @@ typedef struct {
     bool faces; D3 facing; double lean;     // looks no more than `lean` degrees off `facing`
     bool runs; D3 along;                    // an edge that runs that way, or back, within 30 degrees
     D3s near;                               // of those the nearest to each of these
-    bool loop, ring;                        // edges: on through each point where four meet; across each face of four sides
+    bool loop, ring;                        // edges: on through each point where four meet, or by the only other sharp one; across each face of four sides
     uint32_t grow;                          // so many rounds of neighbours more
 } EditChoice;
 
 typedef enum {
     EDIT_PICK, EDIT_EXTRUDE, EDIT_INSET, EDIT_BEVEL, EDIT_LOOP, EDIT_CUT, EDIT_BRIDGE, EDIT_SLIDE, EDIT_MOVE, EDIT_FLATTEN, EDIT_ROUND, EDIT_WARP, EDIT_DISSOLVE,
-    EDIT_DELETE, EDIT_KEEP, EDIT_FILL, EDIT_MERGE, EDIT_WELD, EDIT_CREASE, EDIT_SMOOTH, EDIT_SPLIT, EDIT_MIRROR, EDIT_ARRAY, EDIT_ADD, EDIT_INSIDE, EDIT_KINDS
+    EDIT_DELETE, EDIT_KEEP, EDIT_FILL, EDIT_MERGE, EDIT_WELD, EDIT_CREASE, EDIT_SMOOTH, EDIT_SPLIT, EDIT_MIRROR, EDIT_ARRAY, EDIT_ADD, EDIT_INSIDE, EDIT_MARK, EDIT_KINDS
 } EditIs;
 extern const char *const EDIT_NAMES[EDIT_KINDS];        // what a recipe calls each
 
@@ -75,6 +75,7 @@ struct EditMesh {
     EditWords names;
     EditSets sets;                          // what a label stands for: places in `names`; the first is none
     EditLayers layers;                      // marks of points that came along
+    Ids shown;                              // places in `names`: a mark for paint each, "mark:rim", sharp at the border where it is of faces
 };
 
 Why edit_open(Mem *mem, const Mesh *m, EditMesh *out);

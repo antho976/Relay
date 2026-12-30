@@ -4218,6 +4218,54 @@ STRUCT(RFishPiece, "FishPiece",
     F(uint32_t, piece, 0)
     F(RShoalMay, shoal, ANY))
 
+// Of a solid's faces, edges and points some, by names, words, numbers and places; c/edit/edit.h says what each is.
+STRUCT(REditChoice, "EditChoice",
+    F(RTexts, of, ANY)
+    F(RTexts, but, ANY)
+    F(Ids, ids, ANY)
+    F(bool, boxed, ANY)
+    F(D3, lo, ANY)
+    F(D3, hi, ANY)
+    F(bool, faces, ANY)
+    F(D3, facing, ANY)
+    F(double, lean, ANY)
+    F(bool, runs, ANY)
+    F(D3, along, ANY)
+    F(D3s, near, ANY)
+    F(bool, loop, ANY)
+    F(bool, ring, ANY)
+    F(uint32_t, grow, ANY))
+// One step on them, as c/edit/edit.h has it. `is`: what the recipe called; `line`: where.
+STRUCT(REditStep, "EditStep",
+    F(Text, is, 0)
+    F(uint32_t, line, OUT)
+    F(REditChoice, what, ANY)
+    F(REditChoice, to, ANY)
+    F(Text, name, ANY)
+    F(double, by, ANY)
+    F(double, deep, ANY)
+    F(double, size, ANY)
+    F(double, turn, ANY)
+    F(double, round, ANY)
+    F(double, soft, ANY)
+    F(D3s, path, ANY)
+    F(RD3Opt, way, ANY)
+    F(RD3Opt, about, ANY)
+    F(RXfOpt, xf, ANY)
+    F(Reals, at, ANY)
+    F(uint32_t, n, ANY)
+    F(uint32_t, axis, ANY)
+    F(int8_t, twist, ANY)
+    F(bool, each, ANY)
+    F(bool, above, ANY)
+    F(RRealOpt, from, ANY)
+    F(RRealOpt, until, ANY)
+    F(RShapes, with, ANY))
+MANY(REditSteps, REditStep)
+STRUCT(REdit, "Edit",
+    F(RShape, of, 0)
+    F(REditSteps, steps, 0))
+
 // src/model.rs
 // One step of a solid that this module makes.
 ENUM(ROp, "Op", AS_IS,
@@ -4256,7 +4304,8 @@ ENUM(ROp, "Op", AS_IS,
     V(OP_CLAY, "Clay", RClay, clay)
     V(OP_FORM, "Form", RForm, form)
     V(OP_SERPENT, "Serpent", RSerpentPiece, serpent)
-    V(OP_FISH, "Fish", RFishPiece, fish))
+    V(OP_FISH, "Fish", RFishPiece, fish)
+    V(OP_EDIT, "Edit", REdit, edit))
 TUPLE(RTextField, F(Text, a, 0) F(RField, b, 0))
 MANY(RTextFields, RTextField)
 FIELDS(RStepPush,

@@ -201,29 +201,47 @@ static void at_point(Bevel *b, uint32_t v, uint32_t some, Flags *seen) {
     // The gap after each chosen edge, up to the next: one point stands for all of it.
     const size_t gaps = f.open ? chosen.n + 1 : chosen.n;
     Ids gap = {0};
+    // Edges between faces that lie as one, as those that only part the face round a hole, are none here: what goes along an edge goes along the first that is one.
+    #define PARTS(i) (ddot(edit_normal(e, FACE((i) + faces - 1)), edit_normal(e, FACE(i))) > .999999)
     // One edge alone, others beside it: the point stays, but for the two edges next to it.
     if (chosen.n == 1 && !f.open) {
         const size_t c = AT(chosen, 0);
         if (faces < 3) { AT(b->ends[AT(n->e, EDGE(c)).a == v ? 0 : 1], EDGE(c)) = ({ Ids l = {0}; PUSH(w->own, l, v); l; }); return; }
-        const D3 u = UNIT(c), a = UNIT(c + 1), z = UNIT(c + faces - 1);
+        size_t on = 1, back = 1;
+        while (on + 1 < faces && PARTS(c + on)) on++;
+        while (back + 1 < faces && PARTS(c + faces - back)) back++;
+        if (on + back >= faces) on = back = 1;
+        const D3 u = UNIT(c), a = UNIT(c + on), z = UNIT(c + faces - back);
         const double sa = most(ddot(a, across(e, u, FACE(c), false)), .05), sz = most(ddot(z, across(e, u, FACE(c + faces - 1), true)), .05);
         const uint32_t p = edit_point(w, dadd(o, dmul(a, b->r / sa)), v), q = edit_point(w, dadd(o, dmul(z, b->r / sz)), v);
         const Ids arc = section(b, EDGE(c), v, q, p);
         keep(b, EDGE(c), v, arc);
+        // The faces between the two: where they lie as one the round is cut out of them, and what parted them ends on it. Else the point stays.
+        const size_t from = on, to = faces - back;
+        bool one = true;
+        for (size_t i = from + 1; i < to; i++) one = one && PARTS(c + i);
+        size_t high = arc.n - 1;                                  // the round runs from q to p, the faces from p to q
         for (size_t i = 0; i < faces; i++) {
             Ids now = {0};
-            if (i == 0) PUSH(w->own, now, p);
-            else if (i == faces - 1) PUSH(w->own, now, q);
-            else {
-                // Out along the edge after the face, in along the one before it: the face comes to the point by the later edge.
-                if (i == faces - 2) PUSH(w->own, now, q);
-                if (faces > 3) PUSH(w->own, now, v);
-                else for (size_t k = 1; k + 1 < arc.n; k++) PUSH(w->own, now, arc.p[k]);
-                if (i == 1) PUSH(w->own, now, p);
+            // Out along the edge after the face, in along the one before it: the face comes to the point by the later edge.
+            if (i < from) PUSH(w->own, now, p);
+            else if (i >= to) PUSH(w->own, now, q);
+            else if (one) {
+                size_t low = 0;
+                if (i + 1 < to) {
+                    double best = -2.;
+                    for (size_t k = 0; k <= high; k++) { const double d = ddot(dway(dsub(AT(e->at, arc.p[k]), o)), UNIT(c + i + 1)); if (d > best) { best = d; low = k; } }
+                }
+                for (size_t k = low; k <= high; k++) PUSH(w->own, now, arc.p[k]);
+                high = low;
+            } else {
+                if (i + 1 == to) PUSH(w->own, now, q);
+                PUSH(w->own, now, v);
+                if (i == from) PUSH(w->own, now, p);
             }
             AT(b->put, AT(f.corner, (c + i) % faces)) = now;
         }
-        if (faces > 3) {                    // the round's end, shut toward the point that stays
+        if (!one) {                         // the round's end, shut toward the point that stays
             Ids shut = {0};
             for (size_t k = 0; k < arc.n; k++) PUSH(w->own, shut, arc.p[k]);
             PUSH(w->own, shut, v);
@@ -242,10 +260,13 @@ static void at_point(Bevel *b, uint32_t v, uint32_t some, Flags *seen) {
             d = j - i == 1 ? dmul(side, b->r / most(ddot(side, in), .05)) : dmul(in, b->r);
         } else {
             const D3 a = across(e, UNIT(i), FACE(i), false), z = across(e, UNIT(j), FACE(j - 1), true);
-            if (j - i == 2) {               // down the one edge between them, which both faces have
-                const D3 s = UNIT(i + 1);
-                const double gain = (ddot(s, a) + ddot(s, z)) * .5;
-                d = gain > .1 ? dmul(s, b->r / gain) : between(a, z, b->r);
+            size_t real = 0, which = 0;
+            for (size_t k = i + 1; k < j; k++) if (!PARTS(k)) { real++; which = k; }
+            if (real == 1) {                // down the one edge between them, which both faces have
+                const D3 s = UNIT(which);
+                const double gain = (ddot(s, a) + ddot(s, z)) * .5, same = ddot(edit_normal(e, FACE(which - 1)), edit_normal(e, FACE(which)));
+                // Where the two are as good as flat and it goes off aslant, the edge may turn.
+                d = gain > .1 && (gain > .5 || same < .94) ? dmul(s, b->r / gain) : between(a, z, b->r);
             } else d = between(a, z, b->r);
         }
         PUSH(w->own, gap, edit_point(w, dadd(o, d), v));
@@ -273,6 +294,7 @@ static void at_point(Bevel *b, uint32_t v, uint32_t some, Flags *seen) {
         for (size_t i = 0; i < sides.n; i++) for (size_t k = i ? 1 : 0; k < sides.p[i].n; k++) PUSH(w->own, flat, sides.p[i].p[k]);
         edit_call_face(w, edit_face(w, flat.p, flat.n, NONE), b->title);
     }
+    #undef PARTS
     #undef FACE
     #undef EDGE
     #undef UNIT
@@ -327,7 +349,8 @@ Why edit_bevel(Edit *w) {
         }
         if (any) edit_reface(w, f, now.p, now.n);
     }
-    if (b.r > b.room * (1. - 1e-6)) return edit_why(w->m, "r=%g is more than there is room for: less than %.4g, or the edge at %s is used up", b.r, b.room, edit_spot(w->own, b.tight));
+    if (b.r > b.room * (1. - 1e-6)) return edit_why(w->m, "r=%g is more than there is room for: less than %.4g, or the edge at %s is used up%s", b.r, b.room, edit_spot(w->own, b.tight),
+        b.r > 4. * b.room ? "; weld(r=) first makes one of points that near, and a soft seam between two round bodies is a.blend(b, r=) of the solids" : "");
     for (uint32_t i = 0; i < p.on.n; i++) {
         if (!p.on.p[i]) continue;
         const Ids *a = &AT(b.ends[0], i), *z = &AT(b.ends[1], i);
