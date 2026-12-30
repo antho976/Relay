@@ -97,7 +97,29 @@ SinceSight since_sight(Mem *m, const BodyOf *a, const Mesh *s, const BodyOf *b, 
         sum += 1.;
         // The sides one looks at first win where others are hardly better.
         const double by = is * (i < 8 ? i == 0 || i == 1 || i == 7 ? 1.15 : 1. : i < 12 ? 0.85 : 0.6);
-        if (by > top) { top = by; at = i; densest(&d, size[0], size[1], box, &one); }
+        if (by > top) {
+            top = by;
+            at = i;
+            densest(&d, size[0], size[1], box, &one);
+            // Of what is in there the pixel nearest the middle of it, on the body as it is now or, where that is gone, as it was.
+            double mid[2] = {0.}, much = 0.;
+            float near = FLT_MAX;
+            const size_t x0 = place((double)(box[0] * (float)size[0])), y0 = place((double)(box[1] * (float)size[1])), x1 = place((double)(box[2] * (float)size[0])), y1 = place((double)(box[3] * (float)size[1]));
+            for (size_t y_ = y0; y_ < y1 && y_ < size[1]; y_++) for (size_t x_ = x0; x_ < x1 && x_ < size[0]; x_++) { const double e = (double)d.p[y_ * size[0] + x_]; mid[0] += e * (double)x_; mid[1] += e * (double)y_; much += e; }
+            o.is = false;
+            for (int k = 1; k >= 0 && !o.is; k--) for (size_t y_ = y0; y_ < y1 && y_ < size[1]; y_++) for (size_t x_ = x0; x_ < x1 && x_ < size[0]; x_++) {
+                const size_t q = y_ * size[0] + x_;
+                const float r = hypotf((float)((double)x_ - mid[0] / most(much, 1e-9)), (float)((double)y_ - mid[1] / most(much, 1e-9)));
+                if (!(d.p[q] > 0.08f) || g[k].tri.p[q] == SEE_NONE || r >= near) continue;
+                V3 e, ray;
+                see_ray(&cam, ((float)x_ + 0.5f) / (float)size[0], ((float)y_ + 0.5f) / (float)size[1], &e, &ray);
+                near = r;
+                o.is = true;
+                o.at = add(e, mul(ray, cam.eye.flat ? g[k].z.p[q] : g[k].z.p[q] / mostf(-dot(ray, cam.eye.back), 1e-6f)));
+                const uint32_t t_ = g[k].tri.p[q];
+                o.part = t_ < o.of[k]->part.n && o.of[k]->part.p[t_] < o.of[k]->parts.n ? o.of[k]->parts.p[o.of[k]->part.p[t_]].name : "";
+            }
+        }
         mem_close(&one);
     }
     o.seen = sum > 0. ? (float)(seen / sum) : 0.f;

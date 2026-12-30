@@ -182,40 +182,38 @@ static V3 backward(const Whole *w, V3 p) {
     for (int k = 0; k < 3; k++) { const float s = w->b.hi.c[k] - w->b.lo.c[k]; p.c[k] = w->a.lo.c[k] + (s > 1e-9f ? (p.c[k] - w->b.lo.c[k]) / s * (w->a.hi.c[k] - w->a.lo.c[k]) : (w->a.hi.c[k] - w->a.lo.c[k]) / 2.f); }
     return p;
 }
-typedef struct { const Bvh *a, *b; const BodySpots *of_a, *of_b; const V3s *corners[2]; unsigned threads; } Sides;
-typedef struct { float most, share, out; V3 at; } Apart;
+typedef struct { const Bvh *a, *b; const BodySpots *of_a, *of_b, *corners[2]; unsigned threads; } Sides;
+typedef struct { float most, share, out; int torn; V3 at; } Apart;
 /// How far the two surfaces are apart both ways once `w` is taken out.
 static Apart apart(Mem *m, const Sides *s, const Whole *w, float least_) {
     Apart o = {0};
     size_t off = 0, all = 0;
     for (int way = 0; way < 2; way++) {
-        const BodySpots *of = way ? s->of_b : s->of_a;
-        const V3s *more = s->corners[way];
+        const BodySpots *of = way ? s->of_b : s->of_a, *more = s->corners[way];
         V3s at = {0};
-        for (size_t i = 0; i < of->n + more->n; i++) { const V3 p = i < of->n ? of->p[i].at : more->p[i - of->n]; PUSH(m, at, way ? backward(w, p) : onward(w, p)); }
-        const Bvh *to = way ? s->a : s->b;
-        const Nearby r = reached(m, to, &at, s->threads);
+        for (size_t i = 0; i < of->n + more->n; i++) { const V3 p = (i < of->n ? &of->p[i] : &more->p[i - of->n])->at; PUSH(m, at, way ? backward(w, p) : onward(w, p)); }
+        const Nearby r = reached(m, way ? s->a : s->b, &at, s->threads);
         for (size_t i = 0; i < at.n; i++) {
             const float d = r.d.p[i];
             if (i < of->n) { all++; off += d > least_; }
             if (!(d > o.most) || d == FLT_MAX) continue;
+            const BodySpot *p = i < of->n ? &of->p[i] : &more->p[i - of->n];
+            // Told on the body as it is now. Straight out of the surface or into it, it moved there; else there is nothing opposite: a hole, a piece gone, or new.
+            const float straight = dot(sub(at.p[i], r.on.p[i]), p->way) / mostf(d, 1e-12f);
             o.most = d;
-            // Both told on the body as it is now, and by the way the surface there looks: what is new outside of the old stands out.
-            const Tri3 *t = &AT(to->tris, r.tri.p[i]);
-            const V3 n = cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]));
-            const bool outside = dot(sub(at.p[i], r.on.p[i]), n) > 0.f;
-            o.at = way ? (i < of->n ? of->p[i].at : more->p[i - of->n]) : r.on.p[i];
-            o.out = (way ? outside : !outside) ? 1.f : -1.f;
+            o.at = way ? p->at : r.on.p[i];
+            o.out = (way ? straight : -straight) > 0.f ? 1.f : -1.f;
+            o.torn = fabsf(straight) > 0.8f ? 0 : way ? 1 : -1;
         }
     }
     o.share = all ? (float)off / (float)all : 0.f;
     return o;
 }
 /// No more than so many of a part's corners: what is small and sharp lies there, and no even spread of places finds it.
-static V3s corners(Mem *m, const SincePart *p, size_t most_) {
-    V3s o = {0};
+static BodySpots corners(Mem *m, const SincePart *p, size_t most_) {
+    BodySpots o = {0};
     const size_t n = p->tris.n * 3, step = n / most_ + 1;
-    for (size_t i = 0; i < n; i += step) PUSH(m, o, p->tris.p[i / 3].p[i % 3]);
+    for (size_t i = 0; i < n; i += step) { const Tri3 *t = &p->tris.p[i / 3]; PUSH(m, o, ((BodySpot){t->p[i % 3], unit(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0]))), (uint32_t)(i / 3)})); }
     return o;
 }
 static SinceMove found(Mem *m, const SincePart *a, const SincePart *b, const Sides *s) {
@@ -259,7 +257,7 @@ SinceForm since_form(const SincePart *a, const SincePart *b, float least_, size_
     mem_open(&own);
     const Bvh ta = bvh_new(&own, a->tris, threads), tb = bvh_new(&own, b->tris, threads);
     const BodySpots sa = review_sprinkle(&own, a->tris.p, a->tris.n, spots), sb = review_sprinkle(&own, b->tris.p, b->tris.n, spots);
-    const V3s ca = corners(&own, a, spots), cb = corners(&own, b, spots);
+    const BodySpots ca = corners(&own, a, spots), cb = corners(&own, b, spots);
     const Sides s = {&ta, &tb, &sa, &sb, {&ca, &cb}, threads};
     const Whole none = {.move = STAYS}, stretched = {.move = STAYS, .sized = true, .a = a->box, .b = b->box};
     Apart is = apart(&own, &s, &none, least_);
@@ -268,9 +266,11 @@ SinceForm since_form(const SincePart *a, const SincePart *b, float least_, size_
         const Whole moved = {.move = found(&own, a, b, &s)};
         const Apart x = apart(&own, &s, &moved, least_), y = apart(&own, &s, &stretched, least_);
         const float enough = mostf(least_, 0.2f * is.most);
-        if (x.most <= enough || (x.most < 0.6f * is.most && x.share < 0.6f * is.share && x.most <= y.most)) { o.moved = true; o.move = moved.move; is = x; }
+        // Both explain it: the one that leaves less.
+        if (y.most <= enough && y.most < 0.5f * x.most) { o.sized = true; is = y; }
+        else if (x.most <= enough || (x.most < 0.6f * is.most && x.share < 0.6f * is.share && x.most <= y.most)) { o.moved = true; o.move = moved.move; is = x; }
         else if (y.most <= enough || (y.most < 0.5f * is.most && y.share < 0.5f * is.share)) { o.sized = true; is = y; }
-        if (is.most > least_) { o.most = is.most; o.share = is.share; o.out = is.out; o.at = is.at; }
+        if (is.most > least_) { o.most = is.most; o.share = is.share; o.out = is.out; o.torn = is.torn; o.at = is.at; }
     }
     mem_close(&own);
     return o;

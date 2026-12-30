@@ -44,8 +44,9 @@ typedef struct { uint32_t a, b; } SincePair;              // places in the two l
 LIST(SincePair, SincePairs);
 SinceParts since_parts(Mem *m, const BodyOf *b, unsigned threads);
 SincePairs since_paired(Mem *m, const SinceParts *a, const SinceParts *b);
-/// `same`: form and place alike. Else what of it is a move, what a stretch along the axes, and what is neither: `most` metres at `at`, outwards or inwards (`out` below 0), on `share` of it.
-typedef struct { bool same, moved, sized; SinceMove move; float most, share, out; V3 at; } SinceForm;
+/// `same`: form and place alike. Else what of it is a move, what a stretch along the axes, and what is neither: `most` metres at `at`, outwards or inwards (`out` below 0), on `share` of it;
+/// `torn`: no move but a place that has nothing opposite, below 0 what was there and is gone, above 0 what is new there.
+typedef struct { bool same, moved, sized; SinceMove move; float most, share, out; int torn; V3 at; } SinceForm;
 /// The surface of a part, read at evenly spread places: linear colour as eyes have it (Oklab), roughness, metal, how far its relief leans.
 typedef struct { V3 at; Rgba px; V3 lab; float rough, metal, lean; bool is; } SinceSpot;
 LIST(SinceSpot, SinceSpots);
@@ -61,10 +62,12 @@ LIST(SinceLine, SinceLines);
 typedef struct { SinceLines lines; const char *head; ReviewWhen when; bool any; } SinceTold;
 SinceTold since_told(Mem *m, const BodyOf *a, const BodyOf *b, unsigned threads);
 const char *since_line(Mem *m, const SinceLine *l);
+const char *since_place(Mem *m, const Mesh *s, V3 at);            // "[x, y, z] (top left)"
 
 // ---- page.c
 /// Both seen from where most is another. `seen`: the share of what is seen from all sides that is; `frame`: the place in the whole picture, in shares; `whole`: that is all of it.
-typedef struct { float seen; SeeCam cam, near; size_t size[2]; float frame[4]; bool whole; const BodyOf *of[2]; const Mesh *mesh[2]; } SinceSight;
+/// `at`: that place on the body, of its part `part`, if it `is` one.
+typedef struct { float seen; bool is; V3 at; const char *part; SeeCam cam, near; size_t size[2]; float frame[4]; bool whole; const BodyOf *of[2]; const Mesh *mesh[2]; } SinceSight;
 SinceSight since_sight(Mem *m, const BodyOf *a, const Mesh *s, const BodyOf *b, const Mesh *t, unsigned threads);
 /// The first large, the others small below it.
 typedef struct { const char *name; SinceSight is; } SinceShown;

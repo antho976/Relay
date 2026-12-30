@@ -78,6 +78,8 @@ static Doc *compared(Mem *m, Star *star, const char *root, const char *rel, cons
         if (!r->a || !r->b) { stuff_doc_add(m, says, stuff_doc_text(m, r->a ? "gone" : "new")); stuff_doc_set(m, o, "change", says); stuff_doc_add(m, l, o); continue; }
         const float s = r->sight.seen;
         const char *head = SAY("%s%s%s", r->told.head, *r->told.head ? "; " : "", s <= 0.f ? r->told.when.clip ? "nothing to see at that moment" : "not to be seen from any side" : s < 0.005f ? "under 1% of what one sees" : SAY("%.0f%% of what one sees", (double)roundf(s * 100.f)));
+        // Where all of it is another there is no one place.
+        if (r->sight.is && !r->sight.whole && r->of[1]) head = SAY("%s, most at %s%s%s", head, r->of[1]->parts.n > 1 ? r->sight.part : "", r->of[1]->parts.n > 1 ? " " : "", since_place(m, r->sight.mesh[1], r->sight.at));
         if (r->told.when.clip) head = SAY("%s, as it stands %.2f s into %s", head, (double)r->told.when.time, r->told.when.clip);
         if (strcmp(r->a->name, r->b->name)) head = SAY("was %s; %s", r->a->name, head);
         stuff_doc_add(m, says, stuff_doc_text(m, head));

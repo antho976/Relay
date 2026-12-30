@@ -21,6 +21,12 @@ static const char *side_said(Mem *m, V3 p, const Box3 *b) {
     }
     return *o ? o : "middle";
 }
+const char *since_place(Mem *m, const Mesh *s, V3 at) {
+    Box3 b = {{{0.f}}, {{0.f}}};
+    mesh_box(s, &b);
+    const V3 d = sub(b.hi, b.lo);
+    return SAY("%s (%s)", place_said(m, at, mostf(mostf(d.c[0], d.c[1]), d.c[2])), side_said(m, at, &b));
+}
 static const char *way_said(Mem *m, V3 d, Unit u) {
     const float l = len(d);
     for (int k = 0; k < 3; k++) if (fabsf(d.c[k]) > 0.985f * l) return SAY("%s %s along %c%c", length(m, u, l), u.unit, d.c[k] < 0.f ? '-' : '+', "xyz"[k]);
@@ -77,8 +83,11 @@ static const char *form_said(Mem *m, const SinceForm *f, const SincePart *a, con
     float gone = f->moved ? mostf(len(sub(f->move.to, f->move.from)), f->move.degrees / 57.3f * 0.5f * longest(&b->box)) : 0.f;
     for (int k = 0; k < 3 && f->sized; k++) gone = mostf(gone, fabsf((b->box.hi.c[k] - b->box.lo.c[k]) - (a->box.hi.c[k] - a->box.lo.c[k])));
     if (f->most > 0.f && f->most > 0.1f * gone) {
-        const char *how = f->out > 0.f ? "out" : "in";
-        o = also(m, o, SAY("%s surface up to %s %s further %s at %s (%s)%s", *o ? "besides its" : "its", length(m, u, f->most), u.unit, how, place_said(m, f->at, side), side_said(m, f->at, all), f->share < 0.005f ? "" : SAY(", %.0f%% of it moved", (double)roundf(f->share * 100.f))));
+        const char *besides = *o ? "besides " : "", *where = SAY("%s (%s)", place_said(m, f->at, side), side_said(m, f->at, all));
+        const char *what = f->torn < 0 ? SAY("%sa piece gone or an opening, up to %s %s from what is left, at %s", besides, length(m, u, f->most), u.unit, where)
+            : f->torn > 0 ? SAY("%snew form up to %s %s from the old, at %s", besides, length(m, u, f->most), u.unit, where)
+            : SAY("%sits surface up to %s %s further %s at %s", besides, length(m, u, f->most), u.unit, f->out > 0.f ? "out" : "in", where);
+        o = also(m, o, SAY("%s%s", what, f->share < 0.005f ? "" : SAY(", %.0f%% of it elsewhere", (double)roundf(f->share * 100.f))));
     }
     return o;
 }
@@ -198,7 +207,8 @@ static void clips(Mem *m, const BodyOf *a, const BodyOf *b, float side, Unit u, 
         break;
     }
 }
-static float near_enough(const SinceLook *a, const SinceLook *b) { return mostf(len(sub(sub(a->lab[1], a->lab[0]), sub(b->lab[1], b->lab[0]))), mostf(fabsf((a->rough[1] - a->rough[0]) - (b->rough[1] - b->rough[0])), fabsf(a->share - b->share) * 0.1f)); }
+/// Two parts of one stuff that went the same way are told together, though paint lies on each a little otherwise.
+static bool together(const SinceLook *a, const SinceLook *b) { return len(sub(sub(a->lab[1], a->lab[0]), sub(b->lab[1], b->lab[0]))) < 0.12f; }
 SinceTold since_told(Mem *m, const BodyOf *a, const BodyOf *b, unsigned threads) {
     SinceTold o = {.head = ""};
     Box3 ba = {{{0.f}}, {{0.f}}}, bb = {{{0.f}}, {{0.f}}};
@@ -255,11 +265,11 @@ SinceTold since_told(Mem *m, const BodyOf *a, const BodyOf *b, unsigned threads)
             }
         }
         if (*says) put(m, &o.lines, by, one ? NULL : name, says); else still++;
-        const SinceLook l = since_skin(a, p, b, q, &f, spots < 2500 ? spots : 2500, side, threads);
+        const SinceLook l = since_skin(a, p, b, q, &f, spots, side, threads);
         float loud;
         if (!strcmp(p->is->mat, q->is->mat) && (!l.is || !*look_said(m, &l, &bb, side, &loud))) continue;
         size_t k = 0;
-        while (k < stuffs.n && (strcmp(stuffs.p[k].was, p->is->mat) || strcmp(stuffs.p[k].now, q->is->mat) || near_enough(&stuffs.p[k].is, &l) > 0.03f)) k++;
+        while (k < stuffs.n && (strcmp(stuffs.p[k].was, p->is->mat) || strcmp(stuffs.p[k].now, q->is->mat) || !together(&stuffs.p[k].is, &l))) k++;
         if (k == stuffs.n) PUSH(m, stuffs, ((Stuff){.was = p->is->mat, .now = q->is->mat, .is = l, .area = q->area}));
         else { Stuff *s = &stuffs.p[k]; mix(&s->is, &l, q->area / mostf(s->area + q->area, 1e-30f)); s->area += q->area; }
         PUSH(m, stuffs.p[k].of, name);
@@ -302,7 +312,7 @@ SinceTold since_told(Mem *m, const BodyOf *a, const BodyOf *b, unsigned threads)
     if (rest > 0.02f) o.when = (ReviewWhen){0};
     const size_t ta = a->mesh->corners.n / 3, tb = b->mesh->corners.n / 3;
     if (ta != tb) o.head = SAY("%zu to %zu triangles", ta, tb);
-    const char *s = sizes(m, &ba, &bb, 2.f * least_, u);
+    const char *s = sizes(m, &ba, &bb, 5.f * least_, u);
     if (*s) o.head = also(m, o.head, s);
     for (size_t i = 1; i < o.lines.n; i++) { const SinceLine x = o.lines.p[i]; size_t j = i; for (; j && rank(x.by) > rank(o.lines.p[j - 1].by); j--) o.lines.p[j] = o.lines.p[j - 1]; o.lines.p[j] = x; }
     o.any = o.lines.n || *o.head;
