@@ -20,10 +20,39 @@ static void summed(Meets *l) {
 }
 static const Meet *meet_of(const Meets *l, uint32_t a, uint32_t b) { for (size_t i = 0; i < l->n; i++) if ((l->p[i].a == a && l->p[i].b == b) || (l->p[i].a == b && l->p[i].b == a)) return &l->p[i]; return NULL; }
 
+static bool holds(const Box3 *a, const Box3 *b, float room) { for (int k = 0; k < 3; k++) if (b->lo.c[k] < a->lo.c[k] - room || b->hi.c[k] > a->hi.c[k] + room) return false; return true; }
+/// Which of them each shell goes with now, and where those meet; `at` of a meeting is its middle.
+static void gathered(Shells *all, Meets *l) {
+    for (size_t i = 0; i < all->n; i++) { uint32_t r = (uint32_t)i; for (size_t k = 0; k < all->n && AT(*all, r).top != r; k++) r = all->p[r].top; all->p[i].top = r; }
+    size_t k = 0;
+    for (size_t i = 0; i < l->n; i++) { Meet x = l->p[i]; const uint32_t a = AT(*all, x.a).top, z = AT(*all, x.b).top; x.a = a < z ? a : z; x.b = a < z ? z : a; x.at = mul(x.at, x.n); if (a != z) l->p[k++] = x; }
+    l->n = k;
+    summed(l);
+    for (size_t i = 0; i < l->n; i++) l->p[i].at = mul(l->p[i].at, 1.f / l->p[i].n);
+}
+/// Two bars of one arm: on the same piece, side by side, and further on held by one again. Neither turns without the other. How many were put together.
+static size_t paired(Mem *m, Shells *all, const Meets *l, Ids due, Ids up, Ids step, V3s hinge) {
+    size_t o = 0; Flags near = {0};
+    for (size_t i = 1; i < due.n; i++) {
+        const uint32_t x = due.p[i]; const float long_ = len(sub(all->p[x].box.hi, all->p[x].box.lo));
+        SIZED(m, near, all->n); FILL(near, 0);
+        for (size_t k = 0; k < l->n; k++) if (l->p[k].a == x || l->p[k].b == x) near.p[l->p[k].a == x ? l->p[k].b : l->p[k].a] = 1;
+        for (size_t k = i + 1; k < due.n; k++) {
+            const uint32_t y = due.p[k]; const float other = len(sub(all->p[y].box.hi, all->p[y].box.lo)); bool same = false;
+            if (up.p[y] != up.p[x] || all->p[y].top != y || all->p[x].top != x || len(sub(hinge.p[x], hinge.p[y])) > 0.3f * leastf(long_, other)) continue;
+            for (size_t q = 0; q < l->n && !same; q++) { const uint32_t c = l->p[q].a == y ? l->p[q].b : l->p[q].b == y ? l->p[q].a : NOWHERE; same = c != NOWHERE && near.p[c] && c != up.p[x] && step.p[c] > step.p[x]; }
+            if (same) { AT(*all, y).top = x; o++; }
+        }
+    }
+    return o;
+}
+
 bool bones_parts(Mem *m, const Mesh *mesh, const BonesAsk *ask, BonesFound *b, const char **why) {
     BonesSolid *s = &b->solid; const Mesh t = mesh_triangulate(m, mesh); size_t many; const Ids shell = bones_shells(m, &t, &many); Shells all = {0}; Meets meets = {0};
     if (many > PIECES) { *why = rig_words(m, "hard=True is for a thing of up to %d pieces, and this has %zu: name the materials that are stiff, hard=[\"Metal\"]", PIECES, many); return false; }
     const BonesOfs of = bones_of_shells(m, s, &t, shell);
+    for (size_t i = 0; i < many; i++) PUSH(m, b->boxes, ((Box3){v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)}));
+    for (size_t v = 0; v < t.at.n; v++) { Box3 *q = &AT(b->boxes, shell.p[v]); q->lo = lower(q->lo, t.at.p[v]); q->hi = upper(q->hi, t.at.p[v]); }
     b->alike = bones_alike(s, &b->mid);
     for (size_t i = 0; i < many; i++) PUSH(m, all, ((Shell){.box = {v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)}, .top = (uint32_t)i}));
     Ids first = {0};
@@ -43,40 +72,45 @@ bool bones_parts(Mem *m, const Mesh *mesh, const BonesAsk *ask, BonesFound *b, c
     for (size_t i = 0; i < many; i++) { if (all.p[i].many) all.p[i].mid = mul(all.p[i].mid, 1.f / (float)all.p[i].many); if (all.p[i].many > all.p[largest].many) largest = i; }
     for (size_t i = 0; i < many; i++) {
         Shell *q = &all.p[i]; const float l = q->many ? len(sub(q->box.hi, q->box.lo)) : 0.f; const Meet *best = NULL;
-        if (i == largest || l > 0.09f * s->size) continue;
-        for (size_t k = 0; k < meets.n; k++) { const Meet *x = &meets.p[k]; const uint32_t o = x->a == i ? x->b : x->b == i ? x->a : NOWHERE; if (o != NOWHERE && len(sub(all.p[o].box.hi, all.p[o].box.lo)) > l && (!best || x->n > best->n)) best = x; }
+        if (i == largest) continue;
+        // A lamp's bulb in its shade: well within another it touches it goes with that, whatever its size.
+        for (size_t k = 0; k < many && l > 0.13f * s->size; k++) if (k != i && len(sub(all.p[k].box.hi, all.p[k].box.lo)) * 0.4f > l && holds(&all.p[k].box, &q->box, s->cell)) { best = meet_of(&meets, (uint32_t)i, (uint32_t)k); if (best) break; }
+        if (!best && l > 0.13f * s->size) continue;
+        for (size_t k = 0; !(l > 0.13f * s->size) && k < meets.n; k++) { const Meet *x = &meets.p[k]; const uint32_t o = x->a == i ? x->b : x->b == i ? x->a : NOWHERE; if (o != NOWHERE && len(sub(all.p[o].box.hi, all.p[o].box.lo)) > l && (!best || x->n > best->n)) best = x; }
         if (best) q->top = best->a == i ? best->b : best->a;
     }
-    for (size_t i = 0; i < many; i++) { uint32_t r = (uint32_t)i; for (size_t k = 0; k < many && all.p[r].top != r; k++) r = all.p[r].top; all.p[i].top = r; }
-    for (size_t i = 0; i < meets.n; i++) { Meet *x = &meets.p[i]; uint32_t a = all.p[x->a].top, z = all.p[x->b].top; if (a > z) { const uint32_t w = a; a = z; z = w; } x->a = a; x->b = z; }
-    { size_t k = 0; for (size_t i = 0; i < meets.n; i++) if (meets.p[i].a != meets.p[i].b) meets.p[k++] = meets.p[i]; meets.n = k; }
-    summed(&meets);
     for (size_t i = 0; i < meets.n; i++) meets.p[i].at = mul(meets.p[i].at, 1.f / meets.p[i].n);
+    gathered(&all, &meets);
     // ---- the one the others hang on: what the recipe said, what stands widest on the floor, or the largest
     size_t root = largest; const bool grounded = ask->floor || fabsf(s->low) < 0.03f * s->size;
     if (ask->has_root) { float near = FAR_OFF; for (size_t i = 0; i < of.n; i++) { const float d = len(sub(s->at.p[of.p[i].cube], ask->root)); if (d < near) { near = d; root = all.p[of.p[i].shell].top; } } }
     else if (grounded) { size_t legs = 0; for (size_t i = 0; i < many; i++) if (all.p[i].top == i) { legs += all.p[i].floor > 0; if (all.p[i].floor > all.p[root].floor) root = i; } if (legs > 1) root = largest; }
     // ---- each on the one nearest to the root that it touches most
     Ids up = {0}, due = {0}, step = {0}; V3s hinge = {0};
-    SIZED(m, up, many); FILL(up, NOWHERE); SIZED(m, hinge, many); FILL(hinge, v3(0.f, 0.f, 0.f)); SIZED(m, step, many); FILL(step, NOWHERE);
-    step.p[root] = 0; PUSH(m, due, (uint32_t)root);
-    for (size_t at = 0;; at++) {
-        if (at == due.n) {
-            // One that touches nothing hangs on what is nearest.
-            uint32_t lone = NOWHERE, on = NOWHERE; float near = FAR_OFF; V3 where_ = v3(0.f, 0.f, 0.f);
-            for (size_t i = 0; i < of.n; i += 7) { const uint32_t a = all.p[of.p[i].shell].top; if (step.p[a] != NOWHERE) continue; for (size_t k = i % 5; k < of.n; k += 5) { const uint32_t z = all.p[of.p[k].shell].top; if (step.p[z] == NOWHERE) continue; const float d = len(sub(s->at.p[of.p[i].cube], s->at.p[of.p[k].cube])); if (d < near) { near = d; lone = a; on = z; where_ = lerp(s->at.p[of.p[i].cube], s->at.p[of.p[k].cube], 0.5f); } } }
-            if (lone == NOWHERE) break;
-            up.p[lone] = on; hinge.p[lone] = where_; step.p[lone] = step.p[on] + 1; PUSH(m, due, lone);
+    for (int again = 0;; again++) {
+        due.n = 0; SIZED(m, up, many); FILL(up, NOWHERE); SIZED(m, hinge, many); FILL(hinge, v3(0.f, 0.f, 0.f)); SIZED(m, step, many); FILL(step, NOWHERE);
+        step.p[root] = 0; PUSH(m, due, (uint32_t)root);
+        for (size_t at = 0;; at++) {
+            if (at == due.n) {
+                // One that touches nothing hangs on what is nearest.
+                uint32_t lone = NOWHERE, on = NOWHERE; float near = FAR_OFF; V3 where_ = v3(0.f, 0.f, 0.f);
+                for (size_t i = 0; i < of.n; i += 7) { const uint32_t a = all.p[of.p[i].shell].top; if (step.p[a] != NOWHERE) continue; for (size_t k = i % 5; k < of.n; k += 5) { const uint32_t z = all.p[of.p[k].shell].top; if (step.p[z] == NOWHERE) continue; const float d = len(sub(s->at.p[of.p[i].cube], s->at.p[of.p[k].cube])); if (d < near) { near = d; lone = a; on = z; where_ = lerp(s->at.p[of.p[i].cube], s->at.p[of.p[k].cube], 0.5f); } } }
+                if (lone == NOWHERE) break;
+                up.p[lone] = on; hinge.p[lone] = where_; step.p[lone] = step.p[on] + 1; PUSH(m, due, lone);
+            }
+            const uint32_t a = AT(due, at);
+            for (size_t i = 0; i < meets.n; i++) {
+                const Meet *x = &meets.p[i]; const uint32_t o = x->a == a ? x->b : x->b == a ? x->a : NOWHERE;
+                if (o == NOWHERE || step.p[o] != NOWHERE) continue;
+                // Of those as near to the root the one it touches most.
+                uint32_t on = a; float most_ = x->n;
+                for (size_t k = 0; k < many; k++) if (step.p[k] == step.p[a]) { const Meet *y = meet_of(&meets, (uint32_t)k, o); if (y && y->n > most_) { most_ = y->n; on = (uint32_t)k; } }
+                up.p[o] = on; hinge.p[o] = meet_of(&meets, on, o)->at; step.p[o] = step.p[a] + 1; PUSH(m, due, o);
+            }
         }
-        const uint32_t a = AT(due, at);
-        for (size_t i = 0; i < meets.n; i++) {
-            const Meet *x = &meets.p[i]; const uint32_t o = x->a == a ? x->b : x->b == a ? x->a : NOWHERE;
-            if (o == NOWHERE || step.p[o] != NOWHERE) continue;
-            // Of those as near to the root the one it touches most.
-            uint32_t on = a; float most_ = x->n;
-            for (size_t k = 0; k < many; k++) if (step.p[k] == step.p[a]) { const Meet *y = meet_of(&meets, (uint32_t)k, o); if (y && y->n > most_) { most_ = y->n; on = (uint32_t)k; } }
-            up.p[o] = on; hinge.p[o] = meet_of(&meets, on, o)->at; step.p[o] = step.p[a] + 1; PUSH(m, due, o);
-        }
+        if (again > 5 || !paired(m, &all, &meets, due, up, step, hinge)) break;
+        gathered(&all, &meets);
+        root = all.p[root].top;
     }
     // ---- rows of them
     Ids row = {0}, spot = {0}, below = {0};                       // of each piece: its row, and which point of that is its joint; how many hang on it, all told

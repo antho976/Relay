@@ -36,7 +36,7 @@ typedef struct {
 LIST(BonesRow, BonesRows);
 typedef struct {
     Joints joints; BonesRows rows; BonesSolid solid; Words notes;
-    Ids pieces;                  // `parts`: the bone of each shell, by its number in `solid`; else none
+    Ids pieces; Box3s boxes;     // `parts`: the bone of each shell, by its number in `solid`, and its box; else none
     bool alike; float mid;       // it is the same on both sides of x = mid
 } BonesFound;
 /// False: why not. What is found lies in `m`.
