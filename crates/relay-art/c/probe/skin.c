@@ -373,7 +373,10 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         const uint32_t t = keyed.p[i].v;
         const Tri3 p = tri_at(f, l->tris.p[t]);
         low += area.p[t];
-        const size_t seen = l->painted.p[t] ? l->looks.p[l->tris.p[t]] : 0;
+        // Where nothing fine is painted, as on a swatch that is darker below, fewer pixels show nothing.
+        double here[2] = {0., 0.};
+        if (l->painted.p[t]) detail(l, &l->uv.p[t], 0., 1., here);
+        const size_t seen = here[0] + here[1] > 0. ? l->looks.p[l->tris.p[t]] : 0;
         few[0] += seen;
         few[1] += (double)x < o->texel[1] / 3. ? seen : 0;
         PUSH(m, coarse, ((ProbeSpot){middle(&p), (float)area.p[t], 1, f->part.p[l->tris.p[t]], NULL}));

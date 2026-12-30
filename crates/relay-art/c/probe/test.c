@@ -354,6 +354,12 @@ static void meant(unsigned threads) {
         hold(!told(m, &b, threads, &o), "a painted box is not read");
         hold(found(&o, "uv_stretch") && found(&o, "uv_lost"), "UVs without a place are not known");
         hold(loud(&o, "uv_stretch") == (k == 1) && loud(&o, "uv_lost") == (k == 1), k ? "what is painted and stretched is not told of" : "a box coloured from soft swatches is told of");
+        l = sound(m);
+        for (size_t i = 0; i < 2 * 169; i++) for (int c = 0; c < 2; c++) l.p[0].uv.p[i].c[c] *= .25f;
+        const Bytes coarse = written(m, &l, &pic, false, NULL);
+        o = (Told){0};
+        hold(!told(m, &coarse, threads, &o) && found(&o, "texels_uneven"), "a side with few pixels is not known");
+        hold(loud(&o, "texels_uneven") == (k == 1), k ? "a painted side with few pixels is not told of" : "a swatch with few pixels is told of");
     }
     mem_close(m);
 }
