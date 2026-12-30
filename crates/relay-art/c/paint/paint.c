@@ -382,7 +382,7 @@ static void shore_rows(void *of, size_t from, size_t to) {
     for (size_t y = from; y < to; y++) walk(((Shoring *)of)->w, &hand, y, shore_run, &(ShoreRow){of, y});
     hand_close(&hand);
 }
-static bool is_same(const void *of, const Field *f) { const What *a = of; return what_of(f) == a->is && !strcmp(((const What *)f->what)->said, a->said); }
+static bool is_that(const void *of, const Field *f) { const What *a = of; return what_of(f) == a->is && !strcmp(((const What *)f->what)->said, a->said); }
 /// Those a field asks for, what they are asked of first.
 static void shore_find(const Ctx *w, const Field *f) {
     for (size_t i = 0; i < f->of.n; i++) shore_find(w, &f->of.p[i]);
@@ -398,8 +398,8 @@ static void shore_find(const Ctx *w, const Field *f) {
     Shoring s = {.w = w, .f = f->of.n ? &f->of.p[0] : NULL};
     SIZED(&own, s.wears, ask->layers.n);
     FILL(s.wears, 0);
-    for (size_t i = 0; i < ask->layers.n; i++) for (size_t k = 0; ask->layers.p[i].is && k < ask->layers.p[i].coats.n; k++) s.wears.p[i] |= again_coat(ask->layers.p[i].coats.p[k], is_same, what);
-    for (size_t k = 0; k < ask->over.n; k++) if (again_coat(ask->over.p[k], is_same, what)) FILL(s.wears, 1);
+    for (size_t i = 0; i < ask->layers.n; i++) for (size_t k = 0; ask->layers.p[i].is && k < ask->layers.p[i].coats.n; k++) s.wears.p[i] |= again_coat(ask->layers.p[i].coats.p[k], is_that, what);
+    for (size_t k = 0; k < ask->over.n; k++) if (again_coat(ask->over.p[k], is_that, what)) FILL(s.wears, 1);
     SIZED(&own, s.v, all); SIZED(&own, s.p, all); SIZED(&own, s.n, all);
     FILL(s.v, NAN); FILL(s.p, v3(0.f, 0.f, 0.f)); FILL(s.n, v3(0.f, 0.f, 0.f));
     share(ask->side, 4, w->threads, shore_rows, &s);
@@ -893,9 +893,70 @@ static bool name_one(const void *of, const Field *f) {
     return false;
 }
 
+typedef struct { const Field *f; } Same;
+static bool is_same(const void *of, const Field *f) { return field_same(((const Same *)of)->f, f); }
+/// Whether a stamp as it stands falls on any of the skin that asks for it: a triangle that faces it, some of it within the stamp's box.
+static bool falls_on(const Mesh *body, const uint32_t *slot, const Flags *uses, const Put *put) {
+    const Stamp *t = put->f.stamp;
+    const float room[3] = {(float)t->size.c[0] / 2.f, (float)t->size.c[1] / 2.f, mostf((float)t->deep, 1e-5f)};
+    for (size_t x = 0; x < body->corners.n / 3; x++) {
+        if (uses && !(slot[x] < uses->n && uses->p[slot[x]])) continue;
+        V3 p[16], q[16];
+        size_t n = 3;
+        for (size_t k = 0; k < 3; k++) { const V3 d = sub(AT(body->at, AT(body->corners, x * 3 + k)), put->at); for (int c = 0; c < 3; c++) p[k].c[c] = dot(d, put->ways[c]) / room[c]; }
+        // Cut to the box, side by side.
+        for (int side = 0; side < 6 && n; side++) {
+            const int c = side / 2;
+            const float s = side & 1 ? 1.f : -1.f;
+            size_t to = 0;
+            for (size_t k = 0; k < n; k++) {
+                const V3 a = p[k], b = p[(k + 1) % n];
+                const float u = 1.f - s * a.c[c], v = 1.f - s * b.c[c];
+                if (u >= 0.f) q[to++] = a;
+                if ((u >= 0.f) != (v >= 0.f)) q[to++] = add(a, mul(sub(b, a), u / (u - v)));
+            }
+            n = to;
+            copy(p, q, n * sizeof *p);
+        }
+        if (!n) continue;
+        const V3 a = AT(body->at, body->corners.p[x * 3]), face = cross(sub(AT(body->at, body->corners.p[x * 3 + 1]), a), sub(AT(body->at, body->corners.p[x * 3 + 2]), a));
+        if (dot(face, put->ways[2]) >= 0.1f * len(face) && len(face) > 0.f) return true;
+    }
+    return false;
+}
+/// A stamp that says which way it goes in, and by that falls on nothing: `dir` was said as the way the skin looks, and is turned round. One that falls on
+/// nothing even so is told.
+static void stamped_on(Mem *own, Mem *m, const Painting *p, Put *put, Words *notes) {
+    const PaintAsk *ask = p->ask;
+    const Stamp *t = put->f.stamp;
+    const uint32_t *slot = of_faces(p->body, "mat");
+    const Same same = {&put->f};
+    Flags uses = {0};
+    bool all = !slot || p->bare;
+    if (ask->tiled) return;
+    for (size_t k = 0; k < ask->over.n && !all; k++) all = again_coat(ask->over.p[k], is_same, &same);
+    for (size_t s = 0; s < ask->layers.n; s++) {
+        uint8_t any = 0;
+        for (size_t k = 0; k < ask->layers.p[s].coats.n && ask->layers.p[s].is && !any; k++) any = again_coat(ask->layers.p[s].coats.p[k], is_same, &same);
+        PUSH(own, uses, any);
+    }
+    const Flags *of = all ? NULL : &uses;
+    // It lies on the skin nearest to where it was put, however far that is.
+    const float off = len(sub(put->at, v3((float)t->at.c[0], (float)t->at.c[1], (float)t->at.c[2]))), wide = 2.f * (float)most(t->size.c[0], t->size.c[1]);
+    if (falls_on(p->body, slot, of, put)) {
+        if (off > wide) paint_say(m, notes, "a stamp at (%.3g, %.3g, %.3g) is %.2g m off the skin, and lies on the nearest of it, at (%.3g, %.3g, %.3g)", t->at.c[0], t->at.c[1], t->at.c[2], (double)off, (double)put->at.c[0], (double)put->at.c[1], (double)put->at.c[2]);
+        return;
+    }
+    Put other = *put;
+    other.ways[0] = mul(put->ways[0], -1.f);
+    other.ways[2] = mul(put->ways[2], -1.f);
+    if (t->has && falls_on(p->body, slot, of, &other)) { *put = other; return; }
+    paint_say(m, notes, "a stamp at (%.3g, %.3g, %.3g) falls on nothing of its material: %s", t->at.c[0], t->at.c[1], t->at.c[2], t->has ? "leave out dir=, the way it goes in, or put at= on the skin" : "put at= on the skin that has it");
+}
+
 LIST(Bvh, Bvhs);
 /// Puts on the surface the lines and stamps that some fields name.
-static void lay(Mem *own, Found *found, const Stuffs *st, unsigned threads) {
+static void lay(Mem *own, Mem *m, Found *found, const Stuffs *st, Words *notes, unsigned threads) {
     Painting *p = &found->p;
     const PaintAsk *ask = p->ask;
     const Mesh *body = p->body;
@@ -941,7 +1002,7 @@ static void lay(Mem *own, Found *found, const Stuffs *st, unsigned threads) {
             D3 at = f->stamp->at;
             V3 on, n;
             if (f->stamp->rayed) { if (!way_leaves(paint_tree(p), at, f->stamp->out, &on, &n)) continue; at = wide(on); }
-            if (way_stands(paint_tree(p), at, f->stamp->up, f->stamp->has ? &f->stamp->dir : NULL, &put.at, put.ways)) { put.f = stamp_copy(p->m, f); PUSH(p->m, found->scene.stamps, put); }
+            if (way_stands(paint_tree(p), at, f->stamp->up, f->stamp->has ? &f->stamp->dir : NULL, &put.at, put.ways)) { put.f = stamp_copy(p->m, f); stamped_on(own, m, p, &put, notes); PUSH(p->m, found->scene.stamps, put); }
         }
     }
 }
@@ -951,12 +1012,14 @@ static void too_fine(Mem *own, Mem *m, const Painting *p, Words *notes) {
     float px = p->px;
     size_t side = p->ask->side;
     Words fine = {0};
-    for (size_t i = 0; i < p->named.n; i++) {
-        const Field *f = p->named.p[i];
-        double finest = f->is == F_NOISE ? pattern_finest(&f->noise) : 0.;
-        if (f->is != F_NOISE || !(finest < 2. * (double)px) || f->noise.kind == P_SCRATCHES) continue;
-        paint_say(own, &fine, "%s %.1f mm", KIND_NAMES[f->noise.kind < P_KINDS ? f->noise.kind : 0], finest * 1e3);
-        for (size_t k = 0; k + 1 < fine.n; k++) if (!strcmp(fine.p[k], fine.p[fine.n - 1])) { fine.n--; break; }
+    // Stamps first: they are few, and each was put there. One smaller than two pixels is a grey spot, or nothing at all.
+    for (size_t k = 0; k < 2 * p->named.n; k++) {
+        const Field *f = p->named.p[k % p->named.n];
+        const bool stamp = k < p->named.n;
+        double finest = stamp ? f->is == F_STAMP ? least(f->stamp->size.c[0], f->stamp->size.c[1]) : 1e9 : f->is == F_NOISE && f->noise.kind != P_SCRATCHES ? pattern_finest(&f->noise) : 1e9;
+        if (!(finest < 2. * (double)px)) continue;
+        paint_say(own, &fine, "%s %.1f mm", stamp ? "a stamp" : KIND_NAMES[f->noise.kind < P_KINDS ? f->noise.kind : 0], finest * 1e3);
+        for (size_t i = 0; i + 1 < fine.n; i++) if (!strcmp(fine.p[i], fine.p[fine.n - 1])) { fine.n--; break; }
     }
     if (!fine.n) return;
     char more[32] = "dense={...}", rest[40] = "";
@@ -1001,7 +1064,7 @@ static Found *find(Mem *own, const PaintAsk *ask, const Stuffs *st, Floats metre
         PUSH(p->m, s->marks, mark);
     }
     found->marked = s->marks.n || w.points;
-    lay(own, found, st, threads);
+    lay(own, m, found, st, notes, threads);
     for (size_t i = 0; i < p->lines.n; i++) if (p->lines.p[i].lost > 0.4f) { paint_say(m, notes, "a line has little of its material under it, and is mostly not there: put it on the material it runs over"); break; }
     for (size_t i = 0; i < p->lines.n; i++) {
         const Laid *l = &p->lines.p[i];
@@ -1276,7 +1339,7 @@ void paint_numbers(Mem *m, const Mesh *body, Marks marks, V3s n, const Field *co
     Words names = {0}, notes = {0};
     Naming w = {.m = &own, .st = stuffs, .named = &p->named, .marks = &names};
     for (size_t i = 0; i < many; i++) again_any(fields[i], name_one, &w);
-    lay(&own, found, stuffs, threads);
+    lay(&own, &own, found, stuffs, &notes, threads);
     if (stuffs && stuffs->find) found->above = stuffs->find(stuffs->of, p, &notes);
     Ctx c = {.ask = &ask, .stuffs = stuffs, .found = found, .threads = threads};
     Scene *s = &found->scene;

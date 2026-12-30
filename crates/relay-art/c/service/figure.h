@@ -24,6 +24,7 @@ typedef struct {
     FilmBy film;
     Tree *wrong;
 } FigureCall;
+const char *figure_mark(const FigureCall *k, const char *but);           // folder_mark of the call
 Tree *service_rig(FigureCall *k);           // each NULL with `wrong`
 Tree *service_film(FigureCall *k);
 Tree *service_convert(FigureCall *k);

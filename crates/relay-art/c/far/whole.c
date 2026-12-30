@@ -141,7 +141,7 @@ Why afar_whole(Mem *m, const SceneTables *tables, const RStand *st, const AfarKi
     SIZED(&own, on, faces_of(&all));
     FILL(on, 1);
     const uint32_t margin = st->size / 256 > 2 ? st->size / 256 : 2;
-    const Layout lay = uv_unwrap(&own, &all, on, (UvAsk){st->size, margin}, dense, threads);
+    const Layout lay = uv_unwrap(&own, &all, on, (UvAsk){.size = st->size, .margin = margin}, dense, threads);
     const V4s tangent = bake_tangents(&own, &all, lay.uv);
     const Model model = bake_model(&own, &all, &lay, tangent);
     AfarPics pics = afar_pics(&own, st->size, glow > 0.f);

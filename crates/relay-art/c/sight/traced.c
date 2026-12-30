@@ -326,8 +326,9 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     SeePaper paper = sight_sheet(m, &sheet, false);
     for (size_t i = 0; i < all.n; i++) ruled(m, &paper, &all.p[i], sheet.p[i].x, sheet.p[i].y + SIGHT_HEAD, plate.by);
     const Bytes png = see_png(m, &paper);
-    const char *to = SAY(".relay-art/views/%s.photo.png", match_file(m, b->name));
+    const char *to = SAY(".relay-art/views/%s.photo%s.png", match_file(m, b->name), folder_mark(m, req, NULL));
     if (!folder_write(m, root, to, png.p, png.n, &why)) return folder_fail(m, why);
+    folder_few(m, root, ".relay-art/views", SAY("%s.photo", match_file(m, b->name)));
     Doc *v = stuff_doc_object(m);
     stuff_doc_set(m, v, "asset", stuff_doc_text(m, b->name));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, to));

@@ -37,7 +37,7 @@ bool draw_clip(Mem *m, const DrawKit *kit, const Given *g, const Ask *ask, int *
         for (size_t i = 0; i < a->clips.n && *clip < 0; i++) if (!strcmp(a->clips.p[i].name, name)) *clip = (int)i;
         // A sheet's clip moves all that have it; what has none stands still.
         if (*clip >= 0 || !g->ask.clip) return true;
-        *why = ask_say(m, "%s: no clip named %s; it has %s", a->name, name, clips_told(m, a));
+        *why = a->clips.n ? ask_say(m, "%s: no clip named %s; it has %s", a->name, name, clips_told(m, a)) : ask_say(m, "%s has no clips, and so no %s", a->name, name);
         return false;
     }
     // A film of one that moves shows it moving, unless it is only turned round.

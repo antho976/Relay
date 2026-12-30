@@ -1274,6 +1274,10 @@ static Doc *render(Reader *r, const Json *req, double asked) {
     const char *name = pick ? pick : named;
     if (!name) name = ask.has_sheet ? ask_say(m, "%s.sheet", stem(m, first)) : stem(m, first);
     name = plain(m, name);
+    // One that the call names itself, or the recipe's as it stands there, has that name; any other asks for a picture of its own.
+    const char *mark = pick || !named ? folder_mark(m, req, NULL) : "";
+    if (*mark && !ask.out) for (int i = 0; i < 2; i++) folder_few(m, r->t->root, i ? ".relay-art/views" : ".relay-art/renders", name);
+    if (!ask.out) name = ask_say(m, "%s%s", name, mark);
     return ask.cameras.n ? several(&s, &ask, name, &notes) : taken(&s, &ask, name, notes);
 }
 /// `all`: with every clip of its figures, once something was wrong that may only be so because some were left out.
