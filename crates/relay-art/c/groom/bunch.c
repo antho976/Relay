@@ -14,8 +14,9 @@ static const struct { float over, slim, part, fill; size_t tiles; size_t least_;
     [WOOL] = {1.1f, 0.40f, 0.11f, 1.7f, 12, 30, 1.5e-4f, 0.66f, 0.25f}, [GUARD] = {4.0f, 0.20f, 0.79f, 0.95f, 64, 22, 1.3e-4f, 1.f, 0.5f}, [STRAY] = {0.6f, 0.16f, 0.10f, 0.26f, 20, 6, 1.3e-4f, 1.f, 0.9f}};
 static uint32_t pieces_for(float long_, float share_) { const uint32_t n = long_ < 0.008f ? 1 : long_ < 0.021f ? 2 : long_ < 0.034f ? 3 : long_ < 0.055f ? 4 : long_ < 0.09f ? 5 : PIECES; return share_ < 0.4f ? (n + 1) / 2 : n; }
 
-/// The strands of one sort: whose they are, how long, how much skin each has for itself, and how much that turns away there.
-typedef struct { Ids of; Floats long_, room, turns; } Few;
+/// The strands of one sort: whose they are, how long, how much skin each has for itself, how much that turns away there, and how many
+/// times over they hide it.
+typedef struct { Ids of; Floats long_, room, turns, hides; } Few;
 typedef struct { const Groom *g; const GroomPosed *p; V3s at, up; Floats long_; GroomCells near; Few few[SORTS]; } Coat_;
 static float wide_for(const Few *f, size_t i, float slim) { return mostf(slim * 0.02f * powf(AT(f->long_, i) / 0.02f, AT(f->long_, i) < 0.02f ? 0.9f : 0.5f), 4e-4f) / (1.f + 0.35f * AT(f->turns, i)); }
 /// Short hair has less to hide the skin with, and long hair falls apart into strips where few lie over each other.
@@ -87,6 +88,7 @@ static Coat_ coat_of(Mem *m, const Groom *g, const GroomPosed *p) {
         SIZED(m, f->long_, n);
         SIZED(m, f->room, n);
         SIZED(m, f->turns, n);
+        SIZED(m, f->hides, n);
         Mem own;
         mem_open(&own);
         V3s at = {0};
@@ -98,16 +100,18 @@ static Coat_ coat_of(Mem *m, const Groom *g, const GroomPosed *p) {
             const uint32_t *of = heap_at(&in.in, k);
             const size_t some = heap_n(&in.in, k);
             V3 sum = {{0.f, 0.f, 0.f}};
-            for (size_t i = 0; i < some; i++) sum = add(sum, AT(c.up, AT(f->of, of[i])));
+            float hairs = 0.f;
+            for (size_t i = 0; i < some; i++) { const uint32_t r = AT(f->of, of[i]); sum = add(sum, AT(c.up, r)); hairs += AT(c.long_, r) * 2e-6f * g->style.wide * AT(g->roots, r).wide; }
             for (size_t i = 0; i < some; i++) {
                 AT(f->room, of[i]) = cell * cell / 1.5f / (float)some;
                 AT(f->turns, of[i]) = ease(6.f * (1.f - len(sum) / (float)some));
+                AT(f->hides, of[i]) = hairs / (cell * cell / 1.5f);
                 PUSH(&own, order, of[i]);
             }
         }
         // In the order of the cells, so that one after another they are beside each other.
         Few sorted = {0};
-        for (size_t i = 0; i < n; i++) { const uint32_t k = AT(order, i); PUSH(m, sorted.of, AT(f->of, k)); PUSH(m, sorted.long_, AT(f->long_, k)); PUSH(m, sorted.room, AT(f->room, k)); PUSH(m, sorted.turns, AT(f->turns, k)); }
+        for (size_t i = 0; i < n; i++) { const uint32_t k = AT(order, i); PUSH(m, sorted.of, AT(f->of, k)); PUSH(m, sorted.long_, AT(f->long_, k)); PUSH(m, sorted.room, AT(f->room, k)); PUSH(m, sorted.turns, AT(f->turns, k)); PUSH(m, sorted.hides, AT(f->hides, k)); }
         *f = sorted;
         mem_close(&own);
     }
@@ -130,7 +134,7 @@ static void beside(Mem *m, const Coat_ *c, V3 p, V3 up, float far, Ids *out) {
 
 // ---- where each lies
 /// One on its way: the strand it goes by, how wide it is, and its line, sides and ways out at each of that strand's points.
-typedef struct { uint32_t of; Sort_ sort; float half, long_, turns; } Lead;
+typedef struct { uint32_t of; Sort_ sort; float half, long_, turns, fill; } Lead;
 LIST(Lead, Leads);
 typedef struct { const V3 *line; V3s side, up; } Frame;
 static Frame frame_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line) {
@@ -193,17 +197,18 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
             const uint32_t pieces = pieces_for(AT(f->long_, i), share_);
             if ((left -= 2. * (double)pieces) < -0.02 * tris) break;
             // Where there is less than one for each strand they are wider, and all of it is under them still.
-            PUSH(m, out, ((Lead){AT(f->of, i), (Sort_)s, 0.5f * leastf(wide_for(f, i, hi) * mostf(much, 1.f), 0.9f * AT(f->long_, i)), AT(f->long_, i), AT(f->turns, i)}));
+            PUSH(m, out, ((Lead){AT(f->of, i), (Sort_)s, 0.5f * leastf(wide_for(f, i, hi) * mostf(much, 1.f), 0.9f * AT(f->long_, i)), AT(f->long_, i), AT(f->turns, i), OF[s].fill * withinf(AT(f->hides, i) / 1.6f, 0.45f, 1.f)}));
         }
     }
     return out;
 }
 
 // ---- pictures
-/// What a picture is of: how long its strip, how wide, how its hair hangs together and how much it curls.
-typedef struct { uint32_t lead; float like[4]; } Drawn;
+enum { LIKE = 5 };
+/// What a picture is of: how long its strip, how wide, how its hair hangs together, how much it curls and how close it stands.
+typedef struct { uint32_t lead; float like[LIKE]; } Drawn;
 LIST(Drawn, Drawns);
-static void like_of(const Coat_ *c, const Lead *l, float out[4]) {
+static void like_of(const Coat_ *c, const Lead *l, float out[LIKE]) {
     const GroomRoot *r = &AT(c->g->roots, l->of);
     V3 own = {{0.f, 0.f, 0.f}};
     for (int k = 0; k < 3; k++) own = add(own, mul(AT(c->g->own, r->by[k]), r->w[k]));
@@ -211,8 +216,9 @@ static void like_of(const Coat_ *c, const Lead *l, float out[4]) {
     out[1] = 0.8f * logf(l->half / 0.002f);
     out[2] = 1.4f * own.c[0];
     out[3] = 2.5f * own.c[1];
+    out[4] = 1.5f * l->fill / OF[l->sort].fill;
 }
-static float far_of(const float a[4], const float b[4]) { float s = 0.f; for (int k = 0; k < 4; k++) s += sq(a[k] - b[k]); return s; }
+static float far_of(const float a[LIKE], const float b[LIKE]) { float s = 0.f; for (int k = 0; k < LIKE; k++) s += sq(a[k] - b[k]); return s; }
 /// So many of one sort that between them are like all: each next the one least like those before it, and the rest by luck, where all are alike.
 static void picked(Mem *m, const Coat_ *c, const Leads *l, Sort_ sort, Drawns *out) {
     Mem own;
@@ -245,7 +251,7 @@ static uint32_t suits(const Coat_ *c, const Lead *l, const Drawns *of, size_t fi
     enum { FEW = 6 };
     struct { float far; uint32_t i; } best[FEW];
     size_t n = 0, some = 0;
-    float like[4];
+    float like[LIKE];
     like_of(c, l, like);
     for (size_t i = first; i < first + many; i++) {
         const float far = far_of(like, AT(*of, i).like);
@@ -271,7 +277,7 @@ static void shown_by(Mem *m, const Coat_ *c, const Lead *l, const V3 *line, Ids 
     Mem own;
     mem_open(&own);
     const V3 root = AT(c->at, l->of), up = AT(c->up, l->of), side = cross(unit(flat_on(sub(line[c->p->n / 3], line[0]), up)), up);
-    const size_t want = between(place((double)(OF[l->sort].fill * 2.f * l->half / OF[l->sort].each)), OF[l->sort].least_, 60);
+    const size_t want = between(place((double)(l->fill * 2.f * l->half / OF[l->sort].each)), OF[l->sort].least_, 60);
     Ids near = {0};
     Keyeds in = {0}, spare = {0};
     float far = l->half;
@@ -340,7 +346,7 @@ static GroomSheet drawn_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line
     Keyeds order = {0}, spare = {0};
     for (uint32_t i = 0; i < many; i++) PUSH(&own, order, (Keyed){key_of(AT(hairs, i).out), i});
     sort_keyed(&own, &order, &spare, 1);
-    const float each = OF[l->sort].fill * 0.94f * w / (2.f * (float)many);
+    const float each = l->fill * 0.94f * w / (2.f * (float)many);
     for (size_t o = 0; o < many; o++) {
         const Hair_ *a = &AT(hairs, AT(order, o).v);
 #define OWN(k) luck_of(seed, a->i, k)
