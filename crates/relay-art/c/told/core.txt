@@ -47,7 +47,7 @@ put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the leve
 
 Tools (MCP and `relay-art <cmd>` are the same calls; paths are inside your worktree):
 art_build(recipe, assets?)   builds what changed; a line per asset, what fails first
-art_check(path, beside?, size?, more?)  the same checks on a recipe; of any .glb or .gltf all it is and where it is wrong
+art_check(path, beside?, size?, more?)  the same checks on a recipe; of any model file (.glb .gltf .fbx .obj .ply .stl) all it is and where it is wrong
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
   {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} (the top, and the ground) {"layout": true} {"physics": asset} {"texels": asset} {"walk": [x,y,z]} (caves)

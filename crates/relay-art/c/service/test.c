@@ -22,6 +22,7 @@
 //   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
+//   test elsewhere <n>   what goes to other people's programs is whole in itself and says no null; an .obj, a .ply and a .stl of theirs are read, a .dae is refused in words
 //   test asks ..         what the daemon starts for each
 // run: calls 350
 // run: more 350
@@ -37,6 +38,7 @@
 // run: tiles 4
 // run: marks 3
 // run: small 2
+// run: elsewhere 2
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -1358,7 +1360,7 @@ static void smalls(unsigned threads) {
         {"\"op\":\"convert\",\"path\":\"gd/SM_Pot.glb\",\"out\":\"b.glb\",\"small\":\"far\"", NULL, "b.glb", 61440},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A_N.ktx2\"", NULL, "T_A_N.ktx2", 2000},
         {"\"op\":\"convert\",\"path\":\"T_A_N.png\",\"out\":\"T_A.ktx2\",\"pictures\":\"astc6\",\"fine\":20", NULL, "T_A.ktx2", 1500},
-        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"phone\"", "\"unreal\", \"godot\" or \"web\"", "no/SM_Pot.glb", 0},
+        {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"engine\":\"phone\"", "\"unreal\", \"godot\", \"web\" or \"any\"", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"kb\":100", "say small=", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"small\":\"tiny\"", "\"far\", \"prop\", \"hero\" or \"figure\"", "no/SM_Pot.glb", 0},
         {"\"op\":\"export\",\"recipe\":\"pot.star\",\"dir\":\"no\",\"small\":\"prop\",\"together\":\"Set\"", "a file for each", "no/SM_Pot.glb", 0},
@@ -1438,6 +1440,59 @@ static void kits(unsigned threads) {
     mem_close(&m);
     puts("kits: told whether they fit, and in the manifest");
 }
+/// Whether a thing of JSON says null somewhere: glTF has none.
+static bool nothing_in(const Tree *t) { if (t->kind == JSON_NULL) return true; bool is = false; if (t->kind == JSON_OBJECT || t->kind == JSON_LIST) for (size_t i = 0; i < t->n; i++) is |= nothing_in(t->p[i].is); return is; }
+static const Tree *gltf_of(Mem *m, const char *path, Bytes *b) {
+    Wrong no;
+    JsonWrong w;
+    *b = (Bytes){0};
+    if (!file_load(m, path, 1 << 26, b, &no) || b->n < 20) { SAY("%s: %s\n", path, no.why); return jot_null(m); }
+    const size_t n = (size_t)b->p[12] | (size_t)b->p[13] << 8 | (size_t)b->p[14] << 16;
+    const Tree *t = n <= b->n - 20 ? jot_read(m, (Text){(const char *)b->p + 20, n}, &w) : NULL;
+    return t ? t : jot_null(m);
+}
+/// What goes to other people's programs, and what comes from them: a drawn thing, whose files said null; one for any program, whole in itself; a box as three of them write it.
+static void elsewhere(unsigned threads) {
+    static const char DRAWN[] = "look(\"toon\")\na = Asset(\"SM_Pot\")\na.box((.4, .3, .3), mat=\"Oak\")\na.done()\n",
+        WALL[] = "a = Asset(\"SM_Wall\")\na.box((2, .3, 2), at=(0, 0, 1), mat=\"Bricks\", wear_all=.5)\na.box((.3, .3, .3), at=(0, -.4, .2), mat=\"Gold\")\na.done(collide=\"box\")\ntex.tile(\"T_Bricks\", tex.like(\"brick\"), size=256, metres=2)\n",
+        OBJ[] = "mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nv 1 2 0\nv 0 0 3\nv 1 0 3\nv 0 2 3\nv 1 2 3\nusemtl Red\nf 1 3 4 2\nf 5 6 8 7\nf 1 2 6 5\nf 3 7 8 4\nf 1 5 7 3\nf 2 4 8 6\n", MTL[] = "newmtl Red\nKd .8 .05 .04\n",
+        PLY[] = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 0 1\n3 0 1 2\n",
+        STL[] = "solid a\nfacet normal 0 0 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\nendsolid a\n";
+    static const struct { const char *req, *has; } ASK[] = {
+        {"\"op\":\"export\",\"recipe\":\"drawn.star\",\"dir\":\"ue\"", "\"ok\":true"}, {"\"op\":\"export\",\"recipe\":\"wall.star\",\"dir\":\"any\",\"engine\":\"any\"", "\"ok\":true"},
+        {"\"op\":\"check\",\"path\":\"a.obj\"", "12 tris, 1 part, 1 loose piece, 1 material; 1.000 x 3.000 x 2.000 m"}, {"\"op\":\"check\",\"path\":\"a.ply\"", "1 tris"}, {"\"op\":\"check\",\"path\":\"a.stl\"", "1 tris"},
+        {"\"op\":\"convert\",\"path\":\"a.obj\",\"out\":\"b.glb\"", "\"ok\":true"}, {"\"op\":\"check\",\"path\":\"a.dae\"", ".dae is not read: from the program that made it, export a .glb"}, {"\"op\":\"adopt\",\"path\":\"a.dae\"", ".dae is not read"}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 28});
+    put(fmt3(&m, root, "drawn.star"), DRAWN, sizeof DRAWN - 1); put(fmt3(&m, root, "wall.star"), WALL, sizeof WALL - 1); put(fmt3(&m, root, "a.obj"), OBJ, sizeof OBJ - 1); put(fmt3(&m, root, "a.mtl"), MTL, sizeof MTL - 1);
+    put(fmt3(&m, root, "a.ply"), PLY, sizeof PLY - 1); put(fmt3(&m, root, "a.stl"), STL, sizeof STL - 1); put(fmt3(&m, root, "a.dae"), "<COLLADA/>", 10);
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", ASK[i].req, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        if (!strstr(said, ASK[i].has)) SAY("%s does not say %s:\n%s\n", ASK[i].req, ASK[i].has, said);
+    }
+    Bytes b;
+    const Tree *drawn = gltf_of(&m, fmt3(&m, root, "ue/SM_Pot.glb"), &b), *wall = gltf_of(&m, fmt3(&m, root, "any/SM_Wall.glb"), &b), *mats = jot_get(wall, "materials"), *nodes = jot_get(wall, "nodes"), *pics = jot_get(wall, "images");
+    if (drawn->kind != JSON_OBJECT || nothing_in(drawn)) SAY("a drawn thing's file says null, which is no glTF\n");
+    if (wall->kind != JSON_OBJECT || nothing_in(wall)) SAY("one for any program says null\n");
+    for (size_t i = 0; nodes->kind == JSON_LIST && i < nodes->n; i++) { Text t; if (jot_word(jot_get(nodes->p[i].is, "name"), &t) && jot_starts(t, "UCX_")) SAY("one for any program has a hull in it\n"); }
+    if (mats->kind != JSON_LIST || mats->n != 2) SAY("one for any program has %zu materials\n", mats->n);
+    for (size_t i = 0; mats->kind == JSON_LIST && i < mats->n; i++) if (jot_get(mats->p[i].is, "pbrMetallicRoughness")->kind != JSON_OBJECT) SAY("one for any program leaves a material to its name\n");
+    if (pics->kind != JSON_LIST || !pics->n) SAY("one for any program has no picture\n");
+    for (size_t i = 0; pics->kind == JSON_LIST && i < pics->n; i++) if (!jot_none(jot_get(pics->p[i].is, "uri"))) SAY("one for any program has a picture that lies beside it\n");
+    if (memmem(b.p, b.n, "\"COLOR_0\"", 9)) SAY("one for any program shows its wear as a colour\n");
+    const Tree *red = jot_at(jot_get(jot_get(jot_at(jot_get(gltf_of(&m, fmt3(&m, root, "b.glb"), &b), "materials"), 0), "pbrMetallicRoughness"), "baseColorFactor"), 0);
+    double x = 0.;
+    if (!jot_f64(red, &x) || fabs(x - .8) > 1e-3) SAY("an .obj's red is %g\n", x);
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("elsewhere: whole in itself, and theirs are read");
+}
 int main(int argc, char **argv) {
     // The real card belongs to who works at this machine: none of what is made up here goes to it.
     setenv("RELAY_ART_GPU", "0", 1);
@@ -1455,6 +1510,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "elsewhere")) elsewhere((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));

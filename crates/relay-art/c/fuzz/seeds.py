@@ -543,6 +543,25 @@ elif of == "probe":
     for b in models():
         put(b)
     dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', "".join(read(os.path.join(top, f"c/probe/{p}.c")).decode() for p in ("read", "pack", "plain", "gloss", "unpack"))) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
+elif of == "abroad":
+    for b in list(glbs()) + list(models()):
+        put(b)
+    dict_of(["UCX_", "-colonly", "relay_grain", "relay", "tint", "fur", "M_Wall", "Marks", "null", "COLOR_0", "TEXCOORD_1", "TEXCOORD_2", "sparse", "targets", "indices", "values", "baseColorTexture", "normalTexture", "KHR_texture_transform",
+             "extensions", "extras", "bufferView", "inverseBindMatrices", "source", "sampler", "input", "output", "18446744073709551615", "4294967295", "1e300", "-1"])
+elif of == "brought":
+    at = [(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+    tri = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4)]
+    v = "".join("v %d %d %d\n" % p for p in at)
+    put("omtllib a.mtl\no Box\n" + v + "vt 0 0\nvt 1 0\nvt .5 1\nvn 0 0 1\nnewmtl Red\nKd .8 0 0\nmap_Kd -s 2 2 a b.png\nusemtl Red\nf 1/1/1 2/2/1 3/3/1\nf -1//1 -2//1 -3//1 -4//1\ng Two\nf 1 2 4 3\n")
+    put("o" + "".join("v %d %d %d 1 .5 0\n" % p for p in at) + "s off\nf 1 2 4 \\\n3\nl 1 2\n")
+    head = "ply\nformat %s 1.0\ncomment TextureFile a.png\nelement vertex 8\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 6\nproperty list uchar int vertex_indices\nproperty list uchar float texcoord\nend_header\n"
+    put("p" + head % "ascii" + "".join("%d %d %d 255 0 9\n" % p for p in at) + "".join("3 %d %d %d 6 0 0 1 0 1 1\n" % t for t in tri))
+    for how, e in (("binary_little_endian", "<"), ("binary_big_endian", ">")):
+        put(b"p" + (head % how).encode() + b"".join(struct.pack(e + "3f3B", *p, 255, 0, 9) for p in at) + b"".join(struct.pack(e + "B3iB6f", 3, *t, 6, 0, 0, 1, 0, 1, 1) for t in tri))
+    put(b"s" + b"solid x".ljust(80) + struct.pack("<I", len(tri)) + b"".join(struct.pack("<3f", 0, 0, 0) + b"".join(struct.pack("<3f", *at[i]) for i in t) + b"\0\0" for t in tri))
+    put("ssolid a\n" + "".join("facet normal 0 0 1\nouter loop\n" + "".join("vertex %d %d %d\n" % at[i] for i in t) + "endloop\nendfacet\n" for t in tri) + "endsolid a\n")
+    dict_of(["mtllib ", "newmtl ", "usemtl ", "map_Kd ", "map_Bump -bm 2 ", "vertex", "facet normal", "endloop", "endfacet", "end_header\n", "element vertex ", "element face ", "property list uchar int vertex_indices\n", "property double x\n",
+             "property float s\n", "property float t\n", "property uchar alpha\n", "comment TextureFile ", "binary_big_endian", "4294967295", "-1", "1e300", "nan", "inf", "\\\n", "Kd ", "Ke ", "Ns ", "Pr ", "Pm ", "Tr ", "texcoord", "texnumber"])
 elif of == "exr":
     for p in files("tests/exr/*.exr"):
         put(read(p))

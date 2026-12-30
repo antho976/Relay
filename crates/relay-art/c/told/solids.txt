@@ -2,7 +2,7 @@ A solid is a shape to work on; a.add(solid, mat) puts it in an asset. Every call
 Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32) along z  .ball(r or (x, y, z), seg=24): middle at `at`
   .sheet(outer, holes, t) .lathe(prof) .tube(pts, r) .loft(loops)  as an Asset's, without mat; at=, rot= go with all of these
   solid.mesh(points, tris)  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)  open: .thicken(t) before a cut
-  solid.file("art/in/rock.glb", only="Stone")  a .glb, .fbx or numpy's .npz in the worktree, or the faces of one material of it, as it lies
+  solid.file("art/in/rock.glb", only="Stone")  a .glb, .gltf, .fbx, .obj (y up), .ply, .stl (z up) or .npz in the worktree, or the faces of one material of it, as it lies
     under 20000 triangles, or no more than done(tris=) or the budget: bare, as it is. Over that: a sculpt. Its holes and three-faced edges are mended and told with
     their places, it is thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), its form goes into the normal picture and AO, and its own colours or pictures on it unless texture()
     paints its mat; no texture(high=) needed. In np.savez c is 0..1 or uint8, as seen on a screen. done(full=True) keeps all
