@@ -278,8 +278,8 @@ f.add(drape.cord("hem", .0032), "Gold")
 for m in (-1, 1):
     f.add(drape.cord([(m * .068, Z - .055), (m * .060, Z - .11), (m * .050, Z - .19), (m * .052, Z - .36), (m * .044, Z - .52), (m * .050, .14)], .0022), "Gold")
     f.add(drape.cord([(m * .051, Z - .305), (m * .0535, Z - .325), (m * .051, Z - .345)], .0048), "Gold")
-f.add(cloth.hang(1.5, along=["spine_04+-.13,.11,.02", "spine_04+0,.16,.02", "spine_04+.13,.11,.02"], on=f, w=.55, flare=1.8, fabric="silk", step=.018, wind=(-1.6, 1.5, 0), time=5), "Veil", bone="spine_04")
-f.add(cloth.hang(1.2, along=["pelvis+.16,.03,.03", "pelvis+.10,.15,.05"], on=f, w=.32, flare=2.4, fabric="silk", step=.018, wind=(2.2, -.9, .2), time=5), "Veil", bone="pelvis")
+f.add(cloth.hang(1.5, along=["spine_04+-.13,.11,.02", "spine_04+0,.16,.02", "spine_04+.13,.11,.02"], on=f, w=.55, flare=1.8, fabric="silk", step=.018, wind=(-1.6, 1.5, 0), time=5), "Veil", swing=False, bone="spine_04")
+f.add(cloth.hang(1.2, along=["pelvis+.16,.03,.03", "pelvis+.10,.15,.05"], on=f, w=.32, flare=2.4, fabric="silk", step=.018, wind=(2.2, -.9, .2), time=5), "Veil", swing=False, bone="pelvis")
 
 # ---- the sword, and the hand closed on it
 f.socket("grip_r", "hand_r")
