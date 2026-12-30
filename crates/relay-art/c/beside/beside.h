@@ -8,9 +8,10 @@
 #pragma once
 #include "photo/in.h"
 
-/// One photograph: `g` the ground c/photo looks at it on, `cut` and `wide` (over high) of the whole picture, `box` the part of it `g` shows, in shares of it. `cam`: as it was
-/// found; as it is with what is wrong taken into account, after. `held`: it stays as it is (by points, or kept).
-typedef struct { const ApartGround *g; float box[4], wide; PhotoCam cam; bool held; } BesideShot;
+/// One photograph: `g` the ground c/photo looks at it on, `cut` and `wide` (over high) of the whole picture, `box` the part of it `g` shows, in shares of it; `hint`: what the agent said of its
+/// view. `cam`: as it was found, `other` the next best where there `is` one; after: as it stands with what is wrong taken into account. `held`: it stays as it is (by points). `open`: nobody
+/// should count on `cam`; after: neither now, and nothing is said of the form. `twin`: `other` shows the same faults, so which of the two it is does not matter.
+typedef struct { const ApartGround *g; const CutOf *cut; AimHint hint; float box[4], wide; PhotoCam cam, other; bool is, held, open, twin; } BesideShot;
 /// `text`: "Handle is 12% too long: 134 mm, there 120"; `guess`: what else would look the same, or NULL. `at`: on the model, where it shows most, of photograph `shot`; `off`: how far that is off,
 /// metres. `key`: what it is of, the same from one look to the next.
 typedef struct { const char *key, *text, *guess; V3 at; size_t shot; float off, by; } BesideFault;

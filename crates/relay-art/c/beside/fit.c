@@ -90,7 +90,7 @@ static float edge_at(const Ground *g, V2 at, V2 n, float *by) {
     *by = (float)is + 0.5f + (bend < -1e-6f ? withinf(0.5f * (l - r) / bend, -0.5f, 0.5f) : 0.f);
     return best;
 }
-#define PLAIN 0.03f
+#define PLAIN 0.02f
 /// Where on a line across a border of two pieces the photograph has it: the place between two colours most like theirs. False: there is none that one could go by.
 static bool border(const Ground *g, V2 at, V2 n, uint32_t in, uint32_t out, float *by) {
     enum { REACH = 18, WIN = 3 };
@@ -380,7 +380,8 @@ static size_t tried(Mem *own, const Case *c, const State *s, const BesideChanges
         for (size_t i = 0; i < n; i++) to[i] = out[i].to;
         share(n, 1, threads, try_some, &(Tries){c, to, cost, off, STEPS[k].loose, STEPS[k].steps});
         for (size_t i = 0; i < n; i++) { out[i].to = to[i]; out[i].cost = SPOT(cost, i); out[i].off = off[i]; }
-#define WORTH(t) ((t)->cost * (double)AT(*all, (t)->of).price)
+        // Nobody makes a part twice as long as it is on the picture beside him: what comes to that is most likely something else.
+#define WORTH(t) ((t)->cost * (double)AT(*all, (t)->of).price * (1. + 1.5 * most(fabs((double)(t)->to.by[s->n]) / (AT(*all, (t)->of).kind == SIDE_MOVED ? 2. * (double)c->o->reach : 1.) - 0.33, 0.)))
         for (size_t i = 1; i < n; i++) { const Tried x = out[i]; size_t j = i; for (; j && WORTH(&x) < WORTH(&out[j - 1]); j--) out[j] = out[j - 1]; out[j] = x; }
 #undef WORTH
     }
@@ -467,49 +468,112 @@ static void tones(const Case *c, const State *s, Ground *shots, Flags *seen_) {
     }
     mem_close(&own);
 }
-static bool same_(const BesideChange *a, const BesideChange *b) { return a->thing == b->thing && a->kind == b->kind && a->axes == b->axes && a->knot == b->knot && dot(a->way, b->way) >= 0.95f * dot(a->way, a->way); }
 
-BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *shots, size_t n, unsigned threads) {
-    BesideForm out = {0};
+
+// ---- where it was taken from
+typedef struct { AimCam aim; double cost; bool first; } Stand;
+LIST(Stand, Stands);
+typedef struct { const BesideModel *o; const Ground *g; Stand *of; } Standing;
+static void stand_some(void *of, size_t from, size_t to) {
+    const Standing *t = of;
+    for (size_t i = from; i < to; i++) {
+        Mem own;
+        mem_open(&own);
+        Ground g = *t->g;
+        State s = {0};
+        Flags seen = {0};
+        s.aim[0] = t->of[i].aim;
+        SIZED(&own, seen, t->o->pieces.n);
+        g.tone = (V3s){0};
+        g.toned = (Flags){0};
+        SIZED(&own, g.tone, seen.n);
+        SIZED(&own, g.toned, seen.n);
+        FILL(g.toned, 0);
+        // As it stands it is looked at without a leaning to where it was first thought to be.
+        BesideShot shot = *g.is;
+        shot.cam.aim = s.aim[0];
+        g.is = &shot;
+        const Case c = {t->o, &g, 1};
+        downhill(&own, &c, &s, FAR_LOOSE, 5, NULL);
+        tones(&c, &s, &g, &seen);
+        t->of[i].cost = downhill(&own, &c, &s, CLOSE_LOOSE, 7, NULL);
+        t->of[i].aim = s.aim[0];
+        mem_close(&own);
+    }
+}
+static bool apart_(const AimCam *a, const AimCam *b) { return fabsf(aim_wrap(a->turn - b->turn)) > 7.f || fabsf(a->tilt - b->tilt) > 7.f; }
+/// The places a photograph may have been taken from, the likeliest first: where c/photo had it, and wherever else its outline gives, held now against the picture's own edges and
+/// the borders within, not only against the cut.
+static Stands stands(Mem *own, const BesideModel *o, const Ground *g, const BodyOf *b, const Mesh *s, unsigned threads) {
+    static const AimPins NONE = {0};
+    const BesideShot *is = g->is;
+    Stands all = {0}, out = {0};
+    PUSH(own, all, ((Stand){is->cam.aim, 0., true}));
+    if (!is->held) {
+        const AimShape shape = aim_shape(own, b, s);
+        const AimFounds few = aim_ways(own, &shape, is->cut, &NONE, is->hint, threads);
+        if (is->is) PUSH(own, all, ((Stand){is->other.aim, 0., false}));
+        for (size_t i = 0; i < few.n && i < 8; i++) PUSH(own, all, ((Stand){few.p[i].a, 0., false}));
+        // From behind the outline is the mirrored one; and an outline hardly tells how far from above it is.
+        for (size_t i = 0, n = all.n < 6 ? all.n : 6; i < n; i++) {
+            AimCam a = all.p[i].aim;
+            a.turn = aim_wrap(180.f - a.turn);
+            a.roll = -a.roll;
+            if (!is->hint.turn.is) PUSH(own, all, ((Stand){a, 0., false}));
+        }
+        if (!is->hint.tilt.is) for (int k = 0; k < 3; k++) { AimCam a = is->cam.aim; a.tilt = 5.f + 12.f * (float)k; a.roll = 0.f; a.deep = withinf(a.deep, 0.08f, 0.3f); PUSH(own, all, ((Stand){a, 0., false})); }
+        // By a lens that somebody has.
+        for (size_t i = 1; i < all.n; i++) all.p[i].aim.deep = withinf(all.p[i].aim.deep, 0.05f, 0.45f);
+    }
+    share(all.n, 1, threads, stand_some, &(Standing){o, g, all.p});
+    // Another has to be plainly better than the one that was found.
+    all.p[0].cost *= 0.85;
+    for (size_t i = 1; i < all.n; i++) { const Stand x = all.p[i]; size_t j = i; for (; j && x.cost < all.p[j - 1].cost; j--) all.p[j] = all.p[j - 1]; all.p[j] = x; }
+    for (size_t i = 0; i < all.n && out.n < 4; i++) {
+        bool new_ = isfinite(all.p[i].cost) && (!is->hint.turn.is || fabsf(aim_wrap(all.p[i].aim.turn - is->hint.turn.x)) < 40.f);
+        for (size_t k = 0; k < out.n; k++) new_ &= apart_(&out.p[k].aim, &all.p[i].aim);
+        if (new_) PUSH(own, out, all.p[i]);
+    }
+    if (!out.n) PUSH(own, out, all.p[0]);
+    return out;
+}
+
+// ---- the whole of it from one stand
+typedef struct { State s; double cost, worth; float off; Flags seen; V3 right[SHOTS]; } Solved;
+static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s, unsigned threads) {
+    Solved out = {0};
     Mem own;
     mem_open(&own);
-    const BesideModel o = beside_model(&own, b, mesh, threads);
-    if (n > SHOTS) n = SHOTS;
-    if (!o.things.n || !n) { mem_close(&own); return out; }
-    Ground *g = mem_grow(&own, NULL, &(size_t){0}, n, sizeof *g);
-    V3 back[SHOTS], right[SHOTS];
-    State s = {0};
-    for (size_t i = 0; i < n; i++) { g[i] = ground_of(&own, &shots[i], &o, threads); s.aim[i] = shots[i].cam.aim; const SeeCam c = cam_of(&g[i], &s.aim[i]); SPOT(back, i) = c.eye.back; SPOT(right, i) = c.eye.right; }
-    const Case c = {&o, g, n};
-    Flags seen = {0};
-    SIZED(&own, seen, o.pieces.n);
-    FILL(seen, 0);
-    tones(&c, &s, g, &seen);
-    const BesideChanges all = beside_ways(&own, &o, back, n);
-    BesideRide *rides = mem_grow(&own, NULL, &(size_t){0}, all.n + 1, sizeof *rides);
-    for (size_t i = 0; i < all.n; i++) rides[i] = beside_ride(&own, &o, &all.p[i]);
+    V3 back[SHOTS];
+    for (size_t i = 0; i < n; i++) { const SeeCam c = cam_of(&g[i], &s.aim[i]); SPOT(back, i) = c.eye.back; SPOT(out.right, i) = c.eye.right; }
+    const Case c = {o, g, n};
+    SIZED(m, out.seen, o->pieces.n);
+    FILL(out.seen, 0);
+    tones(&c, &s, g, &out.seen);
+    const BesideChanges all = beside_ways(&own, o, back, n);
+    BesideRide *rides = mem_grow(m, NULL, &(size_t){0}, all.n + 1, sizeof *rides);
+    for (size_t i = 0; i < all.n; i++) rides[i] = beside_ride(m, o, &all.p[i]);
     float off = 0.f;
     double cost = downhill(&own, &c, &s, CLOSE_LOOSE, 8, &off);
-    const float side = 2.f * o.reach;
-    out.was = off * side;
     for (int round_ = 0; round_ < CHANGES; round_++) {
         Mem step;
         mem_open(&step);
-        tones(&c, &s, g, &seen);
+        tones(&c, &s, g, &out.seen);
         const Off_ l = look(&step, &c, &s, CLOSE_LOOSE, true);
         cost = l.cost;
         const Guesses few = likely(&step, &c, &s, &all, rides, &l.rows);
         Tried *best = mem_grow(&step, NULL, &(size_t){0}, TRIED, sizeof *best);
         const size_t n_ = tried(&step, &c, &s, &all, rides, &few, threads, best);
-        FILE *loud = getenv("BESIDE_LOUD") ? fopen(getenv("BESIDE_LOUD"), "a") : NULL;
-        if (loud) { for (size_t i = 0; i < n_; i++) { BesideFault f = {0}; const BesideChange *w = &all.p[best[i].of]; beside_say(&step, &o, w, best[i].to.by[s.n], right, side, &f); float k; const float was = off_there(&c, &s, w, &rides[best[i].of], &k), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k); fprintf(loud, "%d cost %.3f -> %.3f there %.2f -> %.2f (%.0f) off %.4f | %s\n", round_, cost, best[i].cost, (double)was, (double)is, (double)k, (double)best[i].off, f.text); } fclose(loud); }
         bool on = n_ > 0;
-        if (on) {
-            const BesideChange *w = &all.p[best->of];
+        FILE *loud = getenv("BESIDE_LOUD") ? fopen(getenv("BESIDE_LOUD"), "a") : NULL;
+        for (size_t i = 0; i < n_ && (!i || loud); i++) {
+            const BesideChange *w = &all.p[best[i].of];
             float k;
-            const float was = off_there(&c, &s, w, &rides[best->of], &k), is = off_there(&c, &best->to, w, &rides[best->of], &k);
-            on = best->cost * (double)w->price < 0.88 * cost && was > 1.7f && is < 0.7f * was && k > 8.f;
+            const float was = off_there(&c, &s, w, &rides[best[i].of], &k), is = off_there(&c, &best[i].to, w, &rides[best[i].of], &k);
+            if (!i) on = best->cost * (double)w->price * (fabsf(best->to.by[s.n]) > 0.5f && w->kind != SIDE_MOVED ? 1.5 : 1.) < 0.88 * cost && was > 1.7f && is < 0.7f * was && k > 8.f;
+            if (loud) { BesideFault f = {0}; beside_say(&step, o, w, best[i].to.by[s.n], out.right, 2.f * o->reach, &f); fprintf(loud, "%d%s [%.0f %.0f %.2f] cost %.3f -> %.3f there %.2f -> %.2f (%.0f) off %.4f | %s\n", round_, on && !i ? "*" : " ", (double)s.aim[0].turn, (double)s.aim[0].tilt, (double)s.aim[0].deep, cost, best[i].cost, (double)was, (double)is, (double)k, (double)best[i].off, f.text); }
         }
+        if (loud) fclose(loud);
         if (on) { s = best->to; cost = best->cost; off = best->off; }
         mem_close(&step);
         if (!on) break;
@@ -524,9 +588,68 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
         const double without = downhill(&own, &c, &less, CLOSE_LOOSE, 8, &o_);
         if (cost > 0.88 * without) { s = less; cost = without; off = o_; }
     }
+    out.s = s; out.cost = cost; out.off = off;
+    // The fewer changes, the likelier.
+    out.worth = (cost + 0.3) * pow(1.12, (double)s.n);
+    mem_close(&own);
+    return out;
+}
+static bool same_(const Solved *a, const Solved *b) {
+    if (a->s.n != b->s.n) return false;
+    for (size_t i = 0; i < a->s.n; i++) {
+        bool is = false;
+        for (size_t k = 0; k < b->s.n; k++) { const BesideChange *x = &a->s.what[i], *y = &b->s.what[k]; is |= x->thing == y->thing && x->kind == y->kind && x->axes == y->axes && x->knot == y->knot && fabsf(a->s.by[i] - b->s.by[k]) < 0.3f * fabsf(a->s.by[i]) + 0.01f; }
+        if (!is) return false;
+    }
+    return true;
+}
+
+BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *shots, size_t n, unsigned threads) {
+    BesideForm out = {0};
+    Mem own;
+    mem_open(&own);
+    const BesideModel o = beside_model(&own, b, mesh, threads);
+    if (n > SHOTS) n = SHOTS;
+    if (!o.things.n || !n) { mem_close(&own); return out; }
+    Ground *g = mem_grow(&own, NULL, &(size_t){0}, n, sizeof *g);
+    const float side = 2.f * o.reach;
+    Stands from[SHOTS];
+    State s = {0};
+    for (size_t i = 0; i < n; i++) { g[i] = ground_of(&own, &shots[i], &o, threads); SPOT(from, i) = stands(&own, &o, &g[i], b, mesh, threads); shots[i].cam.aim = s.aim[i] = from[i].p[0].aim; }
+    Solved best = {0};
+    if (n == 1) {
+        // From each place that is nearly as likely: what is wrong with the model may be all that speaks for another.
+        Solved all[4];
+        size_t many = 0, top = 0;
+        for (size_t i = 0; i < from->n && i < 4; i++) {
+            if (i && from->p[i].cost > 3. * from->p[0].cost + 2.) break;
+            shots->cam.aim = s.aim[0] = from->p[i].aim;
+            all[many] = solved(&own, &o, g, 1, s, threads);
+            if (all[many].worth < 0.93 * all[top].worth) top = many;
+            many++;
+        }
+        best = all[top];
+        shots->is = shots->twin = false;
+        bool open = false;
+        for (size_t i = 0; i < many; i++) {
+            if (i == top || all[i].worth > 1.3 * best.worth) continue;
+            shots->is = true;
+            shots->other = shots->cam;
+            shots->other.aim = all[i].s.aim[0];
+            shots->twin = same_(&all[i], &best);
+            open |= !shots->twin && fabsf(aim_wrap(all[i].s.aim[0].turn - best.s.aim[0].turn)) > 25.f;
+        }
+        shots->open = best.off > 0.007f || (shots->open && open);
+    } else {
+        for (size_t i = 0; i < n; i++) shots[i].open = shots[i].is = shots[i].twin = false;
+        best = solved(&own, &o, g, n, s, threads);
+    }
+    for (size_t i = 0; i < n; i++) { shots[i].cam.aim = best.s.aim[i]; shots[i].cam.aim.turn = aim_wrap(best.s.aim[i].turn); }
+    s = best.s;
     // ---- what was found, the largest first
+    const Case c = {&o, g, n};
     const Off_ end = look(&own, &c, &s, CLOSE_LOOSE, true);
-    for (size_t k = 0; k < s.n; k++) {
+    for (size_t k = 0; k < s.n && !(n == 1 && shots->open); k++) {
         BesideFault f = {0};
         float most_ = -1.f;
         for (size_t i = 0; i < end.rows.n; i++) {
@@ -535,21 +658,19 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
             const float px = fabsf(s.by[k] * dot(r->g, beside_goes(&o, &s.what[k], s.ride[k], r->piece, r->at, r->way)));
             if (px > most_ && AT(s.ride[k]->rides, r->piece) == 0) { most_ = px; f.at = r->at; f.off = px * r->metre; f.shot = r->shot; }
         }
-        beside_say(m, &o, &s.what[k], s.by[k], &SPOT(right, f.shot), side, &f);
+        beside_say(m, &o, &s.what[k], s.by[k], &SPOT(best.right, f.shot), side, &f);
         PUSH(m, out.all, f);
         for (size_t j = out.all.n - 1; j && f.off > out.all.p[j - 1].off; j--) { out.all.p[j] = out.all.p[j - 1]; out.all.p[j - 1] = f; }
     }
-    (void)same_;
-    for (size_t i = 0; i < n; i++) if (s.n) { shots[i].cam.aim = s.aim[i]; shots[i].cam.aim.turn = aim_wrap(s.aim[i].turn); }
     for (size_t i = 0; i < o.pieces.n; i++) {
-        if (seen.p[i] || o.pieces.p[i].thing == UINT32_MAX) continue;
+        if (best.seen.p[i] || o.pieces.p[i].thing == UINT32_MAX) continue;
         const char *name = AT(b->parts, o.pieces.p[i].part).name;
         bool is = false;
         for (size_t j = 0; j < out.unseen.n; j++) is |= !strcmp(out.unseen.p[j], name);
-        for (size_t j = 0; j < o.pieces.n; j++) is |= seen.p[j] && o.pieces.p[j].part == o.pieces.p[i].part;
+        for (size_t j = 0; j < o.pieces.n; j++) is |= best.seen.p[j] && o.pieces.p[j].part == o.pieces.p[i].part;
         if (!is) PUSH(m, out.unseen, name);
     }
-    out.is = off * side;
+    out.is = best.off * side;
     float px = 0.f;
     for (size_t i = 0; i < n; i++) px = mostf(px, 1.7f / g[i].side);
     out.least = px;

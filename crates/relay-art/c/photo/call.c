@@ -460,23 +460,29 @@ static bool staged(Mem *m, const BodyOf *b, const Mesh *mesh, Photo *s, unsigned
     }
     return true;
 }
-/// Which parts are not as the photographs have them. Where some are, each camera stands from here on where it stands with that taken into account.
+/// Which parts are not as the photographs have them. Each camera stands from here on where it stands with that taken into account; one that was open is not when the model lies on the picture so.
 static BesideForm parted(Mem *m, const BodyOf *b, const Mesh *mesh, Photos *all, unsigned threads) {
     BesideShot shots[MANY];
     size_t of[MANY], n = 0;
+    const char *no;
     for (size_t i = 0; i < all->n; i++) {
         const Photo *s = &all->p[i];
         const float w = (float)s->plate.w, h = (float)s->plate.h;
-        if (s->found.open && (s->found.weak || !s->found.level)) continue;
-        SPOT(shots, n) = (BesideShot){&s->stage.g, {s->stage.box[0] / w, s->stage.box[1] / h, s->stage.box[2] / w, s->stage.box[3] / h}, w / h, s->found.cam, s->held || s->pairs.n >= 4};
+        // Of several those that are sure tell of the model; the others only follow.
+        if (s->found.open && all->n > 1) continue;
+        SPOT(shots, n) = (BesideShot){.g = &s->stage.g, .cut = &s->cut, .hint = s->hint, .box = {s->stage.box[0] / w, s->stage.box[1] / h, s->stage.box[2] / w, s->stage.box[3] / h}, .wide = w / h,
+            .cam = s->found.cam, .other = s->found.other, .is = s->found.is || s->found.open, .held = s->held || s->pairs.n >= 4, .open = s->found.open};
         SPOT(of, n++) = i;
     }
     const BesideForm f = beside_form(m, b, mesh, shots, n, threads);
-    const char *no;
-    for (size_t k = 0; k < n && f.all.n; k++) {
+    for (size_t k = 0; k < n; k++) {
         Photo *s = &all->p[of[k]];
-        if (shots[k].held) continue;
-        s->found.cam = shots[k].cam;
+        const BesideShot *x = &shots[k];
+        const AimCam *a = &x->cam.aim, *w = &s->found.cam.aim;
+        const bool moved = fabsf(aim_wrap(a->turn - w->turn)) > 0.5f || fabsf(a->tilt - w->tilt) > 0.5f || fabsf(a->size / w->size - 1.f) > 0.003f;
+        if (x->held || (x->open && s->found.open) || (!moved && !s->found.open)) continue;
+        s->found.cam = x->cam;
+        if (all->n == 1) { s->found.open = s->found.weak = x->open; s->found.level = false; s->found.is = x->is; s->found.same = x->twin; s->found.clear = 1.f; s->found.other = x->other; }
         s->kept = false;
         staged(m, b, mesh, s, threads, &no);
     }

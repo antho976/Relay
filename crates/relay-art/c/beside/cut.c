@@ -82,8 +82,9 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         const bool darker = many.p[i] > 0.f && k < 1.f && k > 0.3f;
         shade.p[i] = !darker ? 0 : hypotf(r_, b) < most_ ? 1 : k < 0.9f && a.c[2] < -0.03f && b < 0.f && b > -0.05f && fabsf(r_) < most_ ? 2 : 0;
     }
-    for (int turn = 0; turn < 2; turn++) {
-        // First what is the ground in shadow goes, then what is the subject's comes.
+    for (int step_ = 0; step_ < 3; step_++) {
+        // First what is the ground in shadow goes, out of the sun and in the shade; then what is the subject's comes.
+        const int turn = step_ == 2;
         Flags odd = {0}, on = {0};
         Ids of;
         CutLumps lumps;
@@ -91,10 +92,10 @@ void beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         SIZED(&own, on, n);
         copy(on.p, c->mask.p, n);
         for (size_t i = 0; i < n; i++) {
-            if (turn) { odd.p[i] = !on.p[i] && off.p[i] > least_ && far.p[i] < 0.35f * side; continue; }
+            if (turn) { odd.p[i] = !on.p[i] && off.p[i] > least_ && shade.p[i] != 2 && far.p[i] < 0.35f * side; continue; }
             odd.p[i] = 0;
             if (!on.p[i] || !(many.p[i] > 0.f)) continue;
-            odd.p[i] = off.p[i] < least_ || shade.p[i];
+            odd.p[i] = step_ ? off.p[i] < least_ || shade.p[i] == 1 : shade.p[i] == 2;
         }
         subject_pieces(&own, odd.p, w, h, false, &of, &lumps);
         // Along the part of its rim where it meets the ground: is there a step?
