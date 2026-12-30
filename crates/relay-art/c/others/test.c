@@ -4,6 +4,7 @@
 //   test refused        files that cannot be, and what is said of them
 //   test abroad         names, hulls, wear, pictures that lie beside, eight bones a point, ink, coats, cards: what is left of them and what is not
 //   test colors         colours at the points of a file from elsewhere are its colours, and of one of ours are not
+//   test fbx            a picture inside an .fbx is worn, one that lies elsewhere is asked for
 //   test odd            whatever a .glb may say, its shape is the same after it
 //   test spoilt <n>     n of them with bytes wrong: read, or refused with a reason
 //   test race <n>       n threads at once
@@ -11,6 +12,7 @@
 // run: refused
 // run: abroad
 // run: colors
+// run: fbx
 // run: odd
 // run: spoilt 1500
 // threads: race 4
@@ -18,6 +20,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "fig/fig.h"
 #include "others/abroad.h"
 #include "others/brought.h"
 #include "probe/odd.h"
@@ -345,6 +348,38 @@ static void parts(void) {
     hold(!why && twice.n == out.n && !memcmp(twice.p, out.p, out.n), "parts", why ? why : "it is another the second time");
     mem_close(&m);
 }
+// ---- an .fbx as Blender writes one, in words
+static void fbx(void) {
+    static const char HEAD[] = "; FBX 7.4.0 project file\nFBXHeaderExtension: {\n FBXVersion: 7400\n}\nObjects: {\n"
+        " Geometry: 1, \"Geometry::a\", \"Mesh\" {\n  Vertices: *9 {\n   a: 0,0,0,100,0,0,0,0,100\n  }\n  PolygonVertexIndex: *3 {\n   a: 0,1,-3\n  }\n"
+        "  LayerElementUV: 0 {\n   Name: \"UV\"\n   MappingInformationType: \"ByPolygonVertex\"\n   ReferenceInformationType: \"Direct\"\n   UV: *6 {\n    a: 0,0,1,0,0,1\n   }\n  }\n"
+        "  LayerElementMaterial: 0 {\n   MappingInformationType: \"AllSame\"\n   ReferenceInformationType: \"IndexToDirect\"\n   Materials: *1 {\n    a: 0\n   }\n  }\n"
+        "  Layer: 0 {\n   LayerElement: {\n    Type: \"LayerElementUV\"\n    TypedIndex: 0\n   }\n   LayerElement: {\n    Type: \"LayerElementMaterial\"\n    TypedIndex: 0\n   }\n  }\n }\n"
+        " Model: 2, \"Model::a\", \"Mesh\" {\n }\n Material: 3, \"Material::Sign\", \"\" {\n  ShadingModel: \"phong\"\n  Properties70: {\n   P: \"DiffuseColor\", \"Color\", \"\", \"A\",0.8,0.1,0.1\n  }\n }\n"
+        " Texture: 4, \"Texture::sign\", \"\" {\n  FileName: \"/art/sign.png\"\n  RelativeFilename: \"sign.png\"\n }\n Video: 5, \"Video::sign\", \"Clip\" {\n  Type: \"Clip\"\n  FileName: \"/art/sign.png\"\n  RelativeFilename: \"sign.png\"\n",
+        TAIL[] = " }\n}\nConnections: {\n C: \"OO\",2,0\n C: \"OO\",1,2\n C: \"OO\",3,2\n C: \"OP\",4,3, \"DiffuseColor\"\n C: \"OO\",5,4\n}\n",
+        LETTERS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (int in = 0; in < 2; in++) {
+        Mem m;
+        mem_open(&m);
+        Bytes b = {0};
+        bytes_put(&m, &b, HEAD, sizeof HEAD - 1);
+        if (in) {
+            bytes_put(&m, &b, "  Content: , \"", 14);
+            for (size_t i = 0; i < sizeof DOT / 3 * 3; i += 3) { const uint32_t x = (uint32_t)DOT[i] << 16 | (uint32_t)DOT[i + 1] << 8 | DOT[i + 2]; for (int k = 18; k >= 0; k -= 6) PUSH(&m, b, (uint8_t)LETTERS[x >> k & 63]); }
+            bytes_put(&m, &b, "\"\n", 2);
+        }
+        bytes_put(&m, &b, TAIL, sizeof TAIL - 1);
+        Figure f = {0};
+        const char *why = NULL, *of = in ? "a picture in an .fbx" : "a picture beside an .fbx";
+        if (!fig_fbx(&m, b.p, b.n, "a", 1, &f, &why)) { hold(false, of, why); mem_close(&m); continue; }
+        Text all = {"", 0};
+        for (size_t i = 0; i < f.notes.n; i++) all = jot_t(jot_fmt(&m, "%.*s%s", TREE_T(all), AT(f.notes, i)));
+        if (in) hold(f.look.images.n == 1 && AT(f.look.images, 0).bytes.n == sizeof DOT / 3 * 3 && !memcmp(AT(f.look.images, 0).bytes.p, DOT, 60) && f.look.textures.n == 1 && f.look.materials.n && json_get(json_get(&AT(f.look.materials, 0), "pbrMetallicRoughness"), "baseColorTexture")->kind == JSON_OBJECT && !all.n, of, "is not worn");
+        else hold(!f.look.images.n && jot_find(all, "Path Mode Copy") != SIZE_MAX, of, "nothing says how it comes along");
+        mem_close(&m);
+    }
+}
 /// What others wrote, and all the ways a .glb may say one thing: its shape is what it was. Where that is refused it was so before.
 static void odd(void) {
     for (size_t i = 0; i < ODD_MANY; i++) {
@@ -408,12 +443,13 @@ static void spoilt(size_t n, uint32_t seed) {
     }
     printf("%zu of %zu read\n", read, n);
 }
-static void *racer(void *of) { (void)of; forms(); abroad(); bones(); parts(); refused(); return NULL; }
+static void *racer(void *of) { (void)of; forms(); abroad(); bones(); parts(); fbx(); refused(); return NULL; }
 int main(int argc, char **argv) {
     const char *w = argc > 1 ? argv[1] : "";
     const size_t n = argc > 2 ? strtoul(argv[2], NULL, 10) : 100;
     if (!strcmp(w, "forms")) forms();
     else if (!strcmp(w, "refused")) refused();
+    else if (!strcmp(w, "fbx")) fbx();
     else if (!strcmp(w, "abroad")) { abroad(); bones(); parts(); }
     else if (!strcmp(w, "colors")) colors();
     else if (!strcmp(w, "odd")) odd();
@@ -422,7 +458,7 @@ int main(int argc, char **argv) {
         pthread_t t[16];
         for (size_t i = 0; i < n && i < 16; i++) pthread_create(&t[i], NULL, racer, NULL);
         for (size_t i = 0; i < n && i < 16; i++) pthread_join(t[i], NULL);
-    } else { printf("test forms|refused|abroad|colors|odd|spoilt <n>|race <n>\n"); return 2; }
+    } else { printf("test forms|refused|abroad|colors|fbx|odd|spoilt <n>|race <n>\n"); return 2; }
     if (!bad) printf("others %s: ok\n", w);
     return bad != 0;
 }

@@ -2,6 +2,7 @@
 
     foreign.py write <dir>             one hut in every form below (numpy only, nothing of those programs is run)
     foreign.py read <relay-art> <dir>  check, rig, convert and adopt of every model in <dir>; its size, its triangles and its colours against the hut's
+    foreign.py again <relay-art> <ours> <theirs>   each .glb of <ours> beside what another program made of it (the same name, .glb or .fbx) in <theirs>: size, triangles, bones, clips, shapes
 
 The hut is 2 m wide, 1 m deep and 1.5 m high: a red body, a blue roof, and a sign whose picture is green above and yellow below (its two triangles, where there are no pictures). Files that Blender,
 three.js or assimp made of the same hut (`run.sh`) are read by `read` as these are. A name that ends in _bare has lost its colours and is held to its shape alone.
@@ -294,7 +295,28 @@ def read(tool, d):
     return bad
 
 
+def again(tool, ours, theirs):
+    def told(at):
+        p = subprocess.run([tool, "--local", "--root", os.path.dirname(at), "rig", os.path.basename(at)], capture_output=True, text=True)
+        return next((json.loads(l) for l in reversed(p.stdout.splitlines()) if l.startswith("{")), {"error": p.stderr[-200:]})
+    def one_(f):
+        a, b, wrong = told(os.path.join(ours, f.rsplit(".", 1)[0] + ".glb")), told(os.path.join(theirs, f)), []
+        if not (a.get("ok") and b.get("ok")): return f, [str(b.get("error") or a.get("error"))]
+        for k in ("tris", "bones"):
+            if a[k] != b[k]: wrong.append("%s: %s, not %s" % (k, b[k], a[k]))
+        for k in ("clips", "face_shapes", "materials"):
+            if len(a.get(k, [])) != len(b.get(k, [])): wrong.append("%d %s, not %d" % (len(b.get(k, [])), k, len(a.get(k, []))))
+        if max(abs(x - y) for k in ("min", "max") for x, y in zip(a[k], b[k])) > .003: wrong.append("it is %s to %s, not %s to %s" % (b["min"], b["max"], a["min"], a["max"]))
+        return f, wrong
+    names, bad = sorted(f for f in os.listdir(theirs) if f.rsplit(".", 1)[-1] in ("glb", "fbx")), 0
+    with ThreadPoolExecutor(3) as pool:
+        for f, wrong in pool.map(one_, names): print("%-24s %s" % (f, "; ".join(wrong) or "right")); bad += bool(wrong)
+    print("foreign: %d files, %d not what they were" % (len(names), bad))
+    return bad
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "write": write(sys.argv[2])
     elif len(sys.argv) == 4 and sys.argv[1] == "read": sys.exit(read(os.path.abspath(sys.argv[2]), sys.argv[3]) != 0)
+    elif len(sys.argv) == 5 and sys.argv[1] == "again": sys.exit(again(*map(os.path.abspath, sys.argv[2:])) != 0)
     else: sys.exit(__doc__)

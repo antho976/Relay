@@ -1,4 +1,5 @@
 """inblender.py write <folder>            the hut of foreign.py made in Blender and written by it as .glb, .gltf, .obj, .ply, .stl and .fbx; and an arm with two bones, a clip and a shape
+inblender.py again <to> <.glb ..>   each read by Blender and written by it, as .glb and as .fbx with its pictures inside: foreign.py again reads them
 inblender.py look <folder> <pictures>  every .glb there as Blender's own Cycles shows it, one picture each (pip install bpy)
 What Blender reads out of our files, by its numbers, is held against them by godot/outside/inblender.py; this is what it writes, and how ours look to it."""
 import math, os, sys
@@ -38,7 +39,8 @@ def write(d):
     at = os.path.join(d, "blender")
     bpy.ops.export_scene.gltf(filepath=at + "_own.glb"); bpy.ops.export_scene.gltf(filepath=at + "_parts.gltf", export_format="GLTF_SEPARATE")
     bpy.ops.wm.obj_export(filepath=at + "_own.obj", path_mode="RELATIVE"); bpy.ops.wm.ply_export(filepath=at + "_own_bare.ply", export_colors="SRGB"); bpy.ops.wm.ply_export(filepath=at + "_text_bare.ply", ascii_format=True, export_colors="SRGB")
-    bpy.ops.wm.stl_export(filepath=at + "_own_bare.stl"); bpy.ops.wm.stl_export(filepath=at + "_text_bare.stl", ascii_format=True); bpy.ops.export_scene.fbx(filepath=at + "_own_bare.fbx")
+    bpy.ops.wm.stl_export(filepath=at + "_own_bare.stl"); bpy.ops.wm.stl_export(filepath=at + "_text_bare.stl", ascii_format=True); bpy.ops.export_scene.fbx(filepath=at + "_own_bare.fbx")      # as it comes: its picture is a file elsewhere
+    bpy.ops.export_scene.fbx(filepath=at + "_own.fbx", path_mode="COPY", embed_textures=True)
     # What moves: read by rig and convert.
     empty(); m = bpy.data.meshes.new("Arm")
     m.from_pydata([(x * .1, y * .1, z * .5) for z in range(5) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [], [(3, 2, 1, 0), (16, 17, 18, 19)] + [(4 * k + i, 4 * k + (i + 1) % 4, 4 * k + 4 + (i + 1) % 4, 4 * k + 4 + i) for k in range(4) for i in range(4)])
@@ -57,6 +59,14 @@ def write(d):
     os.makedirs(os.path.join(d, "moving"), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(d, "moving", "arm.glb")); bpy.ops.export_scene.fbx(filepath=os.path.join(d, "moving", "arm.fbx"), add_leaf_bones=False)
     print("Blender", bpy.app.version_string, "wrote", len(os.listdir(d)))
+
+
+def again(to, files):
+    os.makedirs(to, exist_ok=True)
+    for f in files:
+        empty(); bpy.ops.import_scene.gltf(filepath=f); at = os.path.join(to, os.path.basename(f)[:-4])
+        for o in [o for o in bpy.data.objects if o.name.startswith("Icosphere")]: bpy.data.objects.remove(o)      # what its reader draws bones with
+        bpy.ops.export_scene.gltf(filepath=at + ".glb"); bpy.ops.export_scene.fbx(filepath=at + ".fbx", path_mode="COPY", embed_textures=True, add_leaf_bones=False)
 
 
 def look(top, to):
@@ -84,6 +94,7 @@ def look(top, to):
 if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 2 and a[0] == "write": write(a[1])
+    elif len(a) > 2 and a[0] == "again": again(a[1], a[2:])
     elif len(a) == 3 and a[0] == "look": look(*a[1:])
     else: sys.exit(__doc__)
     sys.stdout.flush(); os._exit(0)      # Blender as a module may fall over when Python takes it down

@@ -38,6 +38,12 @@ blender() {
   local e=0; (cd "$out" && "$blender" "$crate/c/godot/outside/inblender.py" "$out" any "$work/blender.jsonl" $(ls)) || e=1
   "$blender" "$here/inblender.py" write "$theirs/blender" && python3 "$here/foreign.py" read "$program" "$theirs/blender" || e=1
   for f in "$theirs"/blender/moving/arm.glb "$theirs"/blender/moving/arm.fbx; do "$program" --local --root "$theirs/blender/moving" rig "$(basename "$f")" | grep -q '"bones":[23]' && "$program" --local --root "$theirs/blender/moving" convert "$(basename "$f")" "again_$(basename "${f%.*}").glb" | grep -q '"ok":true' || { echo "   $f is not read"; e=1; }; done
+  # Ours through Blender and back: what bends, moves and speaks is what it was.
+  local ours=(); for f in "$out"/{people,beasts,vehicles,crowd}/any/SK_*.glb; do case $f in *_LOD*) ;; *) [ -e "$f" ] && ours+=("$f");; esac; done
+  if [ ${#ours[@]} -gt 0 ]; then
+    rm -rf "$theirs/again"; mkdir -p "$theirs/again/ours" && cp "${ours[@]}" "$theirs/again/ours/" && "$blender" "$here/inblender.py" again "$theirs/again/theirs" "${ours[@]}" > "$work/blender.log" 2>&1 &&
+      python3 "$here/foreign.py" again "$program" "$theirs/again/ours" "$theirs/again/theirs" || e=1
+  fi
   for d in "$out"/*/any; do "$blender" "$here/inblender.py" look "$d" "$pictures/blender/$(basename "$(dirname "$d")")" > "$work/blender.log" 2>&1 || { tail -3 "$work/blender.log"; e=1; }; done; return $e; }
 each_lib() { local e=0 l k d; for l in three babylon; do for k in any web; do for d in "$out"/*/$k; do [ ! -d "$d" ] || "$1" "$d" $l "$(basename "$(dirname "$d")")_$k" || e=1; done; done; done; return $e; }
 read_one() { node "$here/loaders.mjs" read "$1" $2 | grep -v '^BJS'; return ${PIPESTATUS[0]}; }
