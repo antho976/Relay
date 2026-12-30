@@ -43,8 +43,8 @@ const char *door_broken(Door *d) {
     }
     door_give(d, "v", v.p, v.n, 1, 3, 'f', 4); door_give(d, "f", f.p, mat.n, 1, 3, 'u', 4); door_give(d, "uv", uv.p, mat.n, 3, 2, 'f', 4); door_give(d, "mat", mat.p, mat.n, 1, 1, 'u', 4);
     door_give(d, "each", cut.p, got.n, 1, 2, 'u', 4); door_give(d, "from", from.p, got.n, 1, 1, 'u', 4); door_give(d, "lump", lump.p, got.n, 1, 1, 'u', 4); door_give(d, "fell", fell.p, got.n, 1, 1, 'u', 4);
-    Floats by = {0}, turn = {0}; Ids is = {0}, of_ = {0};
-    for (size_t i = 0; i < became.n; i++) { const TornPart *p = &became.p[i]; PUSH(m, is, (uint32_t)p->is); PUSH(m, of_, p->lump); for (int k = 0; k < 3; k++) { PUSH(m, by, (float)p->by.c[k]); PUSH(m, turn, (float)p->turn.c[k]); } }
-    if (became.n) { door_give(d, "is", is.p, is.n, 1, 1, 'u', 4); door_give(d, "part_lump", of_.p, is.n, 1, 1, 'u', 4); door_give(d, "by", by.p, is.n, 1, 3, 'f', 4); door_give(d, "turn", turn.p, is.n, 1, 3, 'f', 4); }
+    Floats by = {0}, turn = {0}; Ids is = {0}, of_ = {0}, near = {0};
+    for (size_t i = 0; i < became.n; i++) { const TornPart *p = &became.p[i]; PUSH(m, is, (uint32_t)p->is); PUSH(m, of_, p->lump); PUSH(m, near, p->near_); for (int k = 0; k < 3; k++) { PUSH(m, by, (float)p->by.c[k]); PUSH(m, turn, (float)p->turn.c[k]); } }
+    if (became.n) { door_give(d, "is", is.p, is.n, 1, 1, 'u', 4); door_give(d, "near", near.p, is.n, 1, 1, 'u', 4); door_give(d, "part_lump", of_.p, is.n, 1, 1, 'u', 4); door_give(d, "by", by.p, is.n, 1, 3, 'f', 4); door_give(d, "turn", turn.p, is.n, 1, 3, 'f', 4); }
     return NULL;
 }

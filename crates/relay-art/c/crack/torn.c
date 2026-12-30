@@ -369,7 +369,7 @@ static Why bricks_off(Mem *mem, Wall_ *w, const Mesh *const *parts, TornPieces *
     for (size_t i = 0; i < made.n; i++) if (faces_of(&made.p[i].mesh)) PUSH(mem, *out, made.p[i]);
     if (w->how->mortar) mortared(w, mem, out);
     for (size_t i = 0; i < w->all.n; i++) {
-        const Brick *b = &w->all.p[i]; TornPart p = {.is = b->is, .lump = b->lump, .by = d3(0., 0., 0.), .turn = d3(0., 0., 0.)};
+        const Brick *b = &w->all.p[i]; TornPart p = {.near_ = b->near_ != 0, .is = b->is, .lump = b->lump, .by = d3(0., 0., 0.), .turn = d3(0., 0., 0.)};
         // Knocked a little where its neighbour was torn off.
         if (b->is == TORN_STANDS && b->near_ == 1 && w->how->joint > 0.002) { StagesDice d = {stirred(w->e.seed + 7000u + i)}; const double much = stages_toss(&d); if (much < 0.5) { const double x = stages_both(&d), y = stages_both(&d), z = stages_both(&d), a = stages_both(&d), c = stages_both(&d), e = stages_both(&d), j = w->how->joint; p.by = dadd(dadd(dmul(w->f.u, x * j * 0.5), dmul(w->f.w, y * j * 1.1)), dmul(w->f.v, z * j * 0.15)); p.turn = dadd(dmul(w->f.v, a * 0.05), dadd(dmul(w->f.u, c * 0.02), dmul(w->f.w, e * 0.02))); } }
         PUSH(mem, *became, p);
@@ -462,25 +462,22 @@ static Why wall_off(Mem *mem, Wall_ *w, const Mesh *part, TornPieces *out) {
 
 // ---- all else: broken as crack.h does it, and sorted by the line
 static Why others_off(Mem *mem, Mem *m, const Mesh *part, const Torn_ *how, TornPieces *out) {
-    const TornFlat f = torn_flat(part, false); Torn_ own = *how; const bool wood = how->of == CRACK_WOOD; Meshes made = {0}; V3s mid = {0};
-    const D3 half = in_room(&f, f.lu / 2., f.lv / 2., f.lw / 2.); D3 hit = how->at.n ? how->at.p[0] : half;
-    if (wood && how->along.n) hit = dmul(dadd(how->along.p[0], how->along.p[how->along.n - 1]), 0.5);
-    if (!wood && !how->along.n && !how->at.n) PUSH(m, own.at, half);
+    const TornFlat f = torn_flat(part, false); Torn_ own = *how; Meshes made = {0}; V3s mid = {0};
+    const D3 half = in_room(&f, f.lu / 2., f.lv / 2., f.lw / 2.); const D3 hit = how->at.n ? how->at.p[0] : half;
+    if (!how->along.n && !how->at.n) PUSH(m, own.at, half);
     const TornEdge e = torn_edge(m, &f, &own); const double cell = how->bite * 0.42, n = f.lu * f.lv / (cell * cell) * (f.lw > cell ? f.lw / cell : 1.);
-    const Crack c = {.of = how->of, .n = wood ? 2 : place(within(n, 6., (double)how->most_)), .seed = how->seed, .along = d3(1., 1., 1.), .hit = wood || how->at.n ? &hit : NULL, .size = 0.};
+    const Crack c = {.of = how->of, .n = place(within(n, 6., (double)how->most_)), .seed = how->seed, .along = d3(1., 1., 1.), .hit = how->at.n ? &hit : NULL, .size = 0.};
     Why bad = crack_pieces(m, &part, 1, &c, how->slot, how->threads, &made, &mid);
     if (bad) return solid_why(mem, "%s", bad);
-    Shop *shop = shop_open(m, how->threads); Body all; Bodies gone = {0}; Ids stay = {0}; size_t big = 0; double most__ = -INFINITY;
+    Shop *shop = shop_open(m, how->threads); Body all; Bodies gone = {0}; Ids stay = {0};
     for (size_t i = 0; i < made.n; i++) {
-        const Xf to = xf_move(wide(mid.p[i])); Box3 b;
+        const Xf to = xf_move(wide(mid.p[i]));
         mesh_move(m, &made.p[i], &to);
-        // Wood: the end that is kept, or the longer; else what is more past the break than before it.
-        const D3 q = dsub(wide(mid.p[i]), f.at); double d = torn_from(&e, ddot(q, f.u), ddot(q, f.v));
-        if (wood) { (void)mesh_box(&made.p[i], &b); d = how->keeps ? -dlen(dsub(wide(mid.p[i]), how->keep)) : (double)len(sub(b.hi, b.lo)); if (d > most__) { most__ = d; big = i; } continue; }
+        // What is more past the break than before it.
+        const D3 q = dsub(wide(mid.p[i]), f.at); const double d = torn_from(&e, ddot(q, f.u), ddot(q, f.v));
         if (d < 0.) { Body x; PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &made.p[i]), .lump = (uint32_t)i, .fell = true})); if (!torn_body(shop, m, &made.p[i], &x)) PUSH(m, gone, x); } else PUSH(m, stay, (uint32_t)i);
     }
-    if (wood) for (size_t i = 0; i < made.n; i++) PUSH(mem, *out, ((TornPiece){.mesh = mesh_copy(mem, &made.p[i]), .lump = (uint32_t)i, .fell = i != big}));
-    else if (stay.n) {
+    if (stay.n) {
         Mesh one;
         bad = torn_body(shop, m, part, &all);
         if (!bad) {
@@ -505,6 +502,7 @@ static Why others_off(Mem *mem, Mem *m, const Mesh *part, const Torn_ *how, Torn
 Why torn_off(Mem *mem, const Mesh *const *parts, size_t many, const Torn_ *how, TornPieces *out, TornParts *became) {
     if (!many) return "nothing to break";
     if (how->of == CRACK_PLASTER) return many > 1 ? "broken(of=\"plaster\") takes one mesh, the coat itself" : torn_flakes(mem, parts[0], how, out);
+    if (how->of == CRACK_WOOD && many == 1) return torn_split(mem, parts[0], how, out);
     Mem own; mem_open(&own); Why bad = NULL;
     if (how->of != CRACK_BRICK) bad = many > 1 ? "a list of meshes is a wall of single bricks: broken(of=\"brick\"); of anything else one mesh at a time" : others_off(mem, &own, parts[0], how, out);
     else {

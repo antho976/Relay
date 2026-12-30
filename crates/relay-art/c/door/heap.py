@@ -188,12 +188,14 @@ def _no_more_than(self, tris, on, go=0):
 Heap._only, Heap._no_more_than = _only, _no_more_than
 
 
-def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None, band=None, out=None, on=None, brick=None, joint=.01, mat="Broken", mortar=None, most=400, seed=1):
+def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None, band=None, out=None, on=None, brick=None, joint=.01, mat="Broken", mortar=None, most=400, tris=None, seed=1):
     """A wall, coat, board or pot of yours broken in the manner of of= ("brick", "plaster", "wood", "stone", "glass"): what stands, and [the pieces that fell], each where it was, for
     heap(). along: a line past which it is gone (keep: a place that stays; else the larger side); at: a hole, or [holes] of radius bite; bite: how large the largest bites are.
     brick: (long, high, deep) with the joint, the first course at the wall's foot. A list of single bricks for a wall: a list stands; mortar="Mortar": that between them.
     plaster: much=.3 of it off all over, out=(0, -1, 0) the way it looks; of two coats the outer with the same seed and much and band=.05: gone so much farther.
-    on=: what holds it. Plaster: the wall behind it, none hangs in the air. Bricks: whatever they lean on besides the ground under them: a wall that goes on, a floor."""
+    on=: what holds it. Plaster: the wall behind it, none hangs in the air. Bricks: whatever they lean on besides the ground under them: a wall that goes on, a floor.
+    tris: of what stands of a list, seen from outside, about so many: the bricks away from the break go plain first, then those by it; no
+    further than it can go unseen, which is about half."""
     one = isinstance(self, Mesh)
     parts = _several_of(self, "broken()")
     if not parts:
@@ -220,12 +222,14 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
         pieces.append((o, int(of_), int(lump), bool(fell)))
         v0, f0 = v0 + nv, f0 + nf
     if one:
+        if tris is not None:
+            pieces = [(o.fewer(tris=max(12, int(tris))) if not fell and len(o.f) > tris else o, a, b, fell) for o, a, b, fell in pieces]
         up = [o for o, _, _, fell in pieces if not fell]
         return (_put_together(up) if up else None), [o for o, _, _, fell in pieces if fell]
-    stands, lumps = [], {}
+    stands, lumps, near = [], {}, []
     if "is" not in r:
         return [o for o, _, _, fell in pieces if not fell], [o for o, _, _, fell in pieces if fell]
-    for m, what, lump, by, turn in zip(parts, r["is"].reshape(-1), r["part_lump"].reshape(-1), r["by"].astype(np.float64), r["turn"].astype(np.float64)):
+    for m, what, by_it, lump, by, turn in zip(parts, r["is"].reshape(-1), r["near"].reshape(-1), r["part_lump"].reshape(-1), r["by"].astype(np.float64), r["turn"].astype(np.float64)):
         if what == 1:
             lumps.setdefault(int(lump), []).append(m)
         elif what == 0:
@@ -234,12 +238,61 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
                 mid = (m.v.min(0) + m.v.max(0)) / 2
                 m = m.copy(v=((m.v - mid) @ R.T + mid + by).astype(np.float32), n=None if m.n is None else (m.n @ R.T).astype(np.float32))
             stands.append(m)
+            near.append(bool(by_it))
     for o, _, lump, fell in pieces:
         if fell:
             lumps.setdefault(lump, []).append(o)
         else:
             stands.append(o)
+            near.append(True)
+    if tris is not None and stands:
+        stands = _plainer(stands, near, int(tris))
     return stands, [_put_together(lumps[k]) if len(lumps[k]) > 1 else lumps[k][0] for k in sorted(lumps)]
+
+
+def _squared(m):
+    """A brick as its plain box: its sides where most of its points lie, whatever is chipped off it, and the faces that vanish by it left out."""
+    p = m.v[m.f].astype(np.float64)
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    a = n[np.argmax((n * n).sum(1))]
+    a = a / np.linalg.norm(a)
+    n = n - np.outer(n @ a, a)
+    b = n[np.argmax((n * n).sum(1))]
+    if not np.linalg.norm(b) > 0:
+        return m.fewer(tris=12)
+    b = b / np.linalg.norm(b)
+    turn = np.stack([a, b, np.cross(a, b)])
+    q = m.v @ turn.T
+    lo, hi = q.min(0), q.max(0)
+    high = q > (lo + hi) / 2
+    at = high @ np.array([1, 2, 4])
+    f = at[m.f]
+    keep = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])
+    # A broken one is no box.
+    if keep.sum() != 12 or len(np.unique(at)) != 8:
+        return m.fewer(tris=max(12, len(m.f) // 3))
+    o = _without(m, keep)
+    side = np.array([[np.median(q[high[:, k] == s, k]) for k in range(3)] for s in (False, True)])
+    corner = side[(np.arange(8)[:, None] >> np.arange(3)) & 1, np.arange(3)] @ turn
+    return o.copy(v=corner[(o.v @ turn.T > (lo + hi) / 2) @ np.array([1, 2, 4])].astype(np.float32))
+
+
+def _plainer(stands, near, tris):
+    """The bricks of a wall with fewer triangles, those away from the break first, until no more than tris show."""
+    made = {}
+
+    def fewer(m, n):
+        # Most are the same few bricks set down again.
+        key = (n, m.f.tobytes(), (m.v - m.v[0]).round(3).tobytes(), m.mat.tobytes()) + tuple(None if x is None else x.tobytes() for x in (m.uv, m.c))
+        if key not in made:
+            made[key] = _squared(m) if n == 12 else m.fewer(tris=n), m.v[0]
+        o, at = made[key]
+        return o.copy(v=(o.v + (m.v[0] - at)).astype(np.float32))
+    for far, by in ((None, None), (.3, None), (12, None), (12, .6)):
+        now = [m if (k := by if n else far) is None or len(m.f) <= 12 else fewer(m, max(12, int(k) if k > 1 else int(len(m.f) * k))) for m, n in zip(stands, near)]
+        if len(outside(_put_together(now)).f) <= tris:
+            break
+    return now
 
 
 def outside(self, on=()):

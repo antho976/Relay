@@ -2,6 +2,7 @@
 // fell, each as it lay before it did. Not in even teeth: large bites and lumps of all sizes along the line, what hangs on nothing falls too.
 //   brick     goes by groups of bricks: some along their joints, some sheared straight through; each course and each skin of the wall ends elsewhere
 //   plaster   comes off in patches, no strips or shards left, a little slanted at its edge, a few cracks running on into what holds
+//   wood      splits along its grain into long splinters, each to an end of its own, and cracks run on from there into both ends
 //   the rest  breaks as crack.h does it, and what lies past the line falls
 #pragma once
 #include "crack/crack.h"
@@ -27,11 +28,12 @@ typedef struct { Mesh mesh; uint32_t from, lump; bool fell; } TornPiece;
 LIST(TornPiece, TornPieces);
 /// What became of each part: stands as it is, or a hair moved; fell whole, with which lump; or is among the pieces.
 typedef enum { TORN_STANDS, TORN_FELL, TORN_CUT } TornIs;
-typedef struct { TornIs is; uint32_t lump; D3 by, turn; } TornPart;     // by, turn: how far it was knocked, metres and a turn as a vector, about its middle
+typedef struct { TornIs is; uint32_t lump; D3 by, turn; bool near_; } TornPart;     // by, turn: how far it was knocked, metres and a turn as a vector, about its middle; near_: by the break
 LIST(TornPart, TornParts);
 /// One closed mesh; or, of brick, many: a wall of single bricks. NULL, or why not.
 Why torn_off(Mem *mem, const Mesh *const *parts, size_t many, const Torn_ *how, TornPieces *out, TornParts *became);
 Why torn_flakes(Mem *mem, const Mesh *m, const Torn_ *how, TornPieces *out);     // flake.c
+Why torn_split(Mem *mem, const Mesh *m, const Torn_ *how, TornPieces *out);      // split.c: wood
 
 // ---- what both go by (torn.c)
 /// The flat a thing stands in: u along it, v up in it, w through it.
@@ -51,3 +53,7 @@ void torn_each(Shop *s, Mem *mem, Body of, const Body *in, size_t n, uint32_t sl
 bool torn_mesh(Shop *s, Mem *m, Body b, uint32_t slot, Mesh *out);
 /// All past a rough face through `at`, for what lies about there: apart.c
 Mesh crack_rough(Mem *m, uint64_t seed, const V3s *about, D3 at, D3 way, double high);
+/// All past a face through `at`, `ra` and `rb` to either side of it along `a` and across, as high as `h` says at each of `col` by `row` (-1 to 1 along those).
+Mesh crack_past(Mem *m, D3 at, D3 way, D3 a, double ra, double rb, double deep, Reals col, Reals row, Reals h);
+/// Broken faces of wood laid on their picture with the grain along u.
+void crack_grained(uint32_t slot, D3 grain, Mesh *m, Ids mats);
