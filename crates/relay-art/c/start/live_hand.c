@@ -14,7 +14,7 @@ static const D3 THUMB[4][4] = {
 static double by_curl(const double q[4], double curl) {
     size_t i = 0;
     while (i < 2 && curl > CURLED[i + 1]) i++;
-    return mixed(q[i], q[i + 1], (curl - CURLED[i]) / (CURLED[i + 1] - CURLED[i]));
+    return lerpd(q[i], q[i + 1], (curl - CURLED[i]) / (CURLED[i + 1] - CURLED[i]));
 }
 static D3 thumb_at(size_t joint, double curl) {
     D3 o;
@@ -23,8 +23,8 @@ static D3 thumb_at(size_t joint, double curl) {
 }
 static Finger blended(Finger a, Finger b, double t) {
     Finger o;
-    for (int k = 0; k < 3; k++) { o.at[k] = mixed(a.at[k], b.at[k], t); o.long_[k] = mixed(a.long_[k], b.long_[k], t); }
-    o.r = mixed(a.r, b.r, t);
+    for (int k = 0; k < 3; k++) { o.at[k] = lerpd(a.at[k], b.at[k], t); o.long_[k] = lerpd(a.long_[k], b.long_[k], t); }
+    o.r = lerpd(a.r, b.r, t);
     return o;
 }
 static void finger(StartWork *w, Finger f, double splay, double curl, double thick, const char *name) {
@@ -63,8 +63,8 @@ static void hand(StartWork *w) {
         // Fewer or more than four stand as far apart as there is room.
         const double on = n > 1 ? 3. * (double)i / (double)(n - 1) : 1.2, k = floor(on);
         Finger f = blended(all[(size_t)k], all[k < 3. ? (size_t)k + 1 : 3], on - k);
-        if (n != 4) f.r *= n < 4 ? mixed(1.32, 1.12, ((double)n - 1.) / 2.) : .86;
-        finger(w, f, mixed(-1.5, 24., spread) * (on - 1.15) / 1.85, curl, t, TIPS[n - 1][i]);
+        if (n != 4) f.r *= n < 4 ? lerpd(1.32, 1.12, ((double)n - 1.) / 2.) : .86;
+        finger(w, f, lerpd(-1.5, 24., spread) * (on - 1.15) / 1.85, curl, t, TIPS[n - 1][i]);
     }
     D3 j[4];
     for (size_t k = 0; k < 4; k++) j[k] = thumb_at(k, curl);

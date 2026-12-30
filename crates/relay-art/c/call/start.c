@@ -6,8 +6,8 @@
 
 // ---- which there are
 static const char *plain(Star *s, double x) { return call_say(s, "%g", fabs(x) < 1e-9 ? 0. : x); }
-static const StartKind *kind_of(Star *s, Text name) {
-    const StartKind *k = start_kind(star_lower(s, name)); size_t made = 0, n = 0, many;
+static const StartKind *kind_of(Star *s, Text name, size_t *form) {
+    const StartKind *k = start_kind_of(star_lower(s, name), form); size_t made = 0, n = 0, many;
     if (k) return k;
     const char *const *others = start_made_kinds(s, &made), **all = star_room(s, (made + 400) * sizeof *all);
     for (size_t i = 0; (k = start_nth(i)) && n < 400; i++) all[n++] = k->name;
@@ -23,16 +23,17 @@ const char *const call_START[] = {"kind", "form", "size", START_SLID, "at", "rot
 Val call_start(CALL_ARGS) {
     const Val *p; size_t n_ = 0; BOUND(b);
     if (!star_items(s, a[0], &p, &n_)) return WRONG_;
+    size_t named = START_FORMS;
     const Val first = n_ ? p[0] : star_get(s, a[1], star_text(s, T("kind")));
-    if (is_text(first) && !start_kind(star_lower(s, said(first))) && start_has_made(s, said(first))) return start_made(s, self, a, of);
+    if (is_text(first) && !start_kind_of(star_lower(s, said(first)), &named) && start_has_made(s, said(first))) return start_made(s, self, a, of);
     if (!star_bind(s, &b, "start", call_START, COUNT(call_START), 1, a[0], a[1])) return WRONG_;
-    const Text name = text(&b, "kind", ""); const StartKind *k = BAD ? NULL : kind_of(s, name);
+    const Text name = text(&b, "kind", ""); const StartKind *k = BAD ? NULL : kind_of(s, name, &named);
     if (!k) return WRONG_;
-    const Text form = text(&b, "form", k->forms[0] ? k->forms[0] : ""); StartAsk ask = {.kind = k};
+    const Text form = text(&b, "form", ""); StartAsk ask = {.kind = k};
     if (k->forms[0]) {
         size_t n = 0;
         while (n < START_FORMS && k->forms[n]) n++;
-        ask.form = start_form(k, form);
+        ask.form = form.n ? start_form(k, star_lower(s, form)) : named < START_FORMS ? named : 0;
         if (ask.form == START_FORMS) STOP("start() `form` of a %s is %t, not %q", k->name, call_listed(s, k->forms, n), form);
     } else if (has(&b, "form") && form.n) STOP("start() a %s has no form=", k->name);
     start_usual(&ask);

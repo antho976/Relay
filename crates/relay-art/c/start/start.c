@@ -14,8 +14,18 @@ const StartKind *start_kind(Text name) {
     return NULL;
 }
 size_t start_form(const StartKind *k, Text name) {
-    for (size_t i = 0; i < START_FORMS && k->forms[i]; i++) if (recipe_is(name, k->forms[i])) return i;
+    for (size_t i = 0; i < START_FORMS && k->forms[i]; i++) for (const char *p = k->forms[i]; p; p = strchr(p, '|')) {
+        p += *p == '|';
+        const size_t n = strcspn(p, "|");
+        if (n == name.n && !memcmp(p, name.p, n)) return i;
+    }
     return START_FORMS;
+}
+const StartKind *start_kind_of(Text name, size_t *form) {
+    const StartKind *k = start_kind(name);
+    *form = START_FORMS;
+    for (size_t i = 0; !k && (k = start_nth(i)); i++) if (!k->said || (*form = start_form(k, name)) == START_FORMS) k = NULL;
+    return k;
 }
 /// A number by form: one that is 0 is as the first has it.
 static double by_form(const double *p, size_t form) { return form < START_FORMS && p[form] != 0. ? p[form] : p[0]; }
@@ -30,7 +40,22 @@ bool start_is(const StartWork *w, const char *form) { return !strcmp(w->form, fo
 
 double start_fine(double size, double narrow) { return within(narrow * 0.42, size / 420., size / 130.); }
 static StartWork work_of(Mem *m, const StartAsk *a) {
-    return (StartWork){.m = m, .ask = a, .form = a->kind->forms[0] ? a->kind->forms[a->form] : "", .narrow = 1e9};
+    const char *form = a->kind->forms[0] ? a->kind->forms[a->form] : "";
+    if (strchr(form, '|')) { const Text one = {form, strcspn(form, "|")}; size_t cap = 0; char *p = mem_grow(m, NULL, &cap, one.n + 1, 1); memcpy(p, one.p, one.n); p[one.n] = 0; form = p; }
+    return (StartWork){.m = m, .ask = a, .form = form, .narrow = 1e9};
+}
+/// How long the longest side is of the box round where its steps are.
+static double extent(const RClaySteps *s) {
+    D3 lo = d3(1e9, 1e9, 1e9), hi = d3(-1e9, -1e9, -1e9);
+    #define HOLD(p) do { const D3 q_ = (p); for (int c = 0; c < 3; c++) { lo.c[c] = least(lo.c[c], q_.c[c]); hi.c[c] = most(hi.c[c], q_.c[c]); } } while (0)
+    for (size_t i = 0; i < s->n; i++) {
+        const RClayStep *o = &s->p[i];
+        for (size_t k = 0; k < o->at.n; k++) { const double r = k < o->by.n && o->is != CLAY_IS_SOFTEN ? o->by.p[k].c[0] : 0.; HOLD(dadd(o->at.p[k], d3(r, r, r))); HOLD(dsub(o->at.p[k], d3(r, r, r))); }
+        for (size_t k = 0; k < o->of.n; k++) if (o->of.p[k].is == SHAPE_LOFT) for (size_t j = 0; j < o->of.p[k].loft.loops.n; j++) for (size_t e = 0; e < o->of.p[k].loft.loops.p[j].n; e++) HOLD(o->of.p[k].loft.loops.p[j].p[e]);
+    }
+    #undef HOLD
+    const D3 d = dsub(hi, lo);
+    return most(d.c[0], most(d.c[1], d.c[2]));
 }
 static RClayStep lain(Mem *m, const RClayStep *s, const Xf *x, double by, int deep);
 bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
@@ -43,10 +68,13 @@ bool start_lay(Mem *m, const StartAsk *a, StartWork *w) {
     for (size_t i = 0; i < w->steps.n; i++) w->steps.p[i] = lain(m, &w->steps.p[i], &large, by, 0);
     for (size_t i = 0; i < w->spots.n; i++) { w->spots.p[i].at = dmul(w->spots.p[i].at, by); w->spots.p[i].r *= by; }
     w->narrow *= by; w->size *= by;
+    const double fine = start_fine(extent(&w->steps), w->narrow);
+    // A flap thinner than the points of the skin stand apart would come out in holes.
+    for (size_t i = 0; i < w->steps.n; i++) if (w->steps.p[i].is == CLAY_IS_FLAP) w->steps.p[i].thick = most(w->steps.p[i].thick, 4.2 * fine);
     size_t cap = 0;
     ROp *op = mem_grow(m, NULL, &cap, 1, sizeof *op);
     RSolid *solid = mem_grow(m, NULL, (cap = 0, &cap), 1, sizeof *solid);
-    *op = (ROp){.is = OP_CLAY, .clay = {.unit = 1., .fine = -start_fine(start_long(a->kind, a->form), w->narrow), .steps = w->steps}};
+    *op = (ROp){.is = OP_CLAY, .clay = {.unit = 1., .fine = -fine, .steps = w->steps}};
     *solid = (RSolid){.is = SOLID_MODEL, .model = op};
     w->shape = (RShape){.is = SHAPE_SOLID, .solid = solid};
     return true;
@@ -95,11 +123,11 @@ static RRealOpt joined(double join) { return join < 0. ? (RRealOpt){0} : (RRealO
 static void three_ways(StartWork *w, RClayStep *o, D3 x, D3 y, D3 z) { PUSH(w->m, o->ways, long1(x)); PUSH(w->m, o->ways, long1(y)); PUSH(w->m, o->ways, long1(z)); }
 /// A smooth way from the second of four numbers to the third.
 static double bent(double a, double b, double c, double d, double t) { return b + .5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a))); }
-enum { ROUND = 72, SPAN = 6, DOME = 7 };
+enum { DOME = 5 };
 /// Rings through the rows, each across the way there, and a dome at both ends: a bar as thick as it is long has a fold at each of its rounds, this has none.
 void start_tube(StartWork *w, const StartRow *rows, size_t n, D3 up, double square, bool flat, double join, bool both) {
-    StartRow *q = NULL; size_t cap = 0, many = 0, had = 0;
-    q = mem_grow(w->m, q, &cap, n * SPAN + 1, sizeof *q);
+    StartRow *q = NULL; size_t cap = 0, many = 0, had = 0; const int ROUND = flat ? 72 : 44, SPAN = flat ? 7 : 4;       // a trunk is seen whole, a limb among others
+    q = mem_grow(w->m, q, &cap, n * (size_t)SPAN + 1, sizeof *q);
     for (size_t i = 0; i + 1 < n; i++) for (int e = 0; e < SPAN; e++, many++) for (int k = 0; k < 5; k++) {
         #define OF(j) (rows[j][k] > 0. || k != 4 ? rows[j][k] : rows[j][3])
         const double x = bent(OF(i ? i - 1 : 0), OF(i), OF(i + 1), OF(i + 2 < n ? i + 2 : n - 1), (double)e / (double)SPAN);
@@ -115,8 +143,11 @@ void start_tube(StartWork *w, const StartRow *rows, size_t n, D3 up, double squa
         const size_t on = i < DOME ? 0 : i - DOME < many ? i - DOME : many - 1; const double *o = q[on];
         const D3 a = d3(q[on ? on - 1 : 0][0], q[on ? on - 1 : 0][1], q[on ? on - 1 : 0][2]), b = d3(q[on + 1 < many ? on + 1 : on][0], q[on + 1 < many ? on + 1 : on][1], q[on + 1 < many ? on + 1 : on][2]), t = flat ? straight : long1(dsub(b, a));
         D3 y = dsub(up, dmul(t, ddot(up, t)));
-        if (dlen(y) < .2) y = had ? dsub(was, dmul(t, ddot(was, t))) : dcross(t, fabs(t.c[2]) < .9 ? d3(0., 0., 1.) : d3(1., 0., 0.));
-        y = long1(y); was = y; had++;
+        // Where it goes along `up` or past it, each ring lies as the one before did.
+        if (dlen(y) < .5) y = had ? dsub(was, dmul(t, ddot(was, t))) : dlen(y) > .1 ? y : dcross(t, fabs(t.c[2]) < .9 ? d3(0., 0., 1.) : d3(1., 0., 0.));
+        y = long1(y);
+        if (had && ddot(y, was) < 0.) y = dmul(y, -1.);
+        was = y; had++;
         const D3 x = dcross(y, t);
         // How far out on the dome: it is as deep as two thirds of the thinner way, and goes on as wide or narrow as the bar got.
         const double *before = q[on ? on - 1 : 1], *after = q[on ? on : 0], gone = most(dlen(dsub(d3(before[0], before[1], before[2]), d3(after[0], after[1], after[2]))), 1e-9);

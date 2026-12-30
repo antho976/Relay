@@ -12,7 +12,7 @@
 #pragma once
 #include "recipe/recipe.h"
 
-enum { START_FORMS = 7, START_SLIDERS = 4 };
+enum { START_FORMS = 12, START_SLIDERS = 4 };
 /// A place on it. out: the way off it, one long; front: which way what is set there faces; r: how thick what grows there usually is, half across.
 typedef struct { const char *name; D3 at, out, front; double r; } StartSpot;
 LIST(StartSpot, StartSpots);
@@ -22,16 +22,18 @@ typedef struct { const char *name; double least, most, usual[START_FORMS]; } Sta
 typedef struct StartWork StartWork;
 typedef struct {
     const char *name, *also[4];
-    const char *forms[START_FORMS + 1];                         // the first is what it is unsaid; NULL after the last, or none at all
+    const char *forms[START_FORMS + 1];                         // the first is what it is unsaid; NULL after the last, or none at all; "light|dog": either word
     StartSlider sliders[START_SLIDERS];                         // `name` NULL after the last
     double size[START_FORMS];                                   // metres, by form as `usual`: how long, or how high what stands is, as `make` lays it down
     const char *root;                                           // the place it grows from; NULL: it stands by itself, and is set by its middle
     void (*make)(StartWork *w);
+    bool said;                                                  // each of its forms is a name by itself: start("horse")
 } StartKind;
 extern const StartKind *const start_LIVE[];    // NULL after the last
 const StartKind *start_kind(Text name);                         // NULL for none
 const StartKind *start_nth(size_t i);                           // NULL past the last
 size_t start_form(const StartKind *k, Text name);               // START_FORMS for none
+const StartKind *start_kind_of(Text name, size_t *form);        // a kind by its name, or by that of one of its forms; `form` is that, or START_FORMS
 double start_slid(const StartSlider *s, size_t form);           // as it is unsaid
 double start_long(const StartKind *k, size_t form);
 
