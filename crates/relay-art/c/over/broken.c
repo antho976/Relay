@@ -473,6 +473,8 @@ static bool both(const BrokenWhole *w, size_t t) {
     for (int k = 0; k < 3; k++) { const Hang *h = &AT(w->f->skin, AT(w->tris, t).v[k]); for (int i = 0; i < HANGS; i++) if (h->c[i].by > 0.08f) on |= AT(w->sides, h->c[i].bone); }
     return on == 3;
 }
+/// The skin between a wing's fingers and arm, thin and of two sides: shut it lies in folds as a cloth does, and they pass through one another.
+static bool webbed(const BrokenWhole *w, size_t t) { return !strcmp(broken_name(w, t), "Membrane"); }
 static bool hangs_free(const BrokenWhole *w, uint32_t part) { return part < w->hows.n && (w->hows.p[part] == ON_SKIRT || w->hows.p[part] == ON_SWINGS); }
 static size_t first_of(const BrokenWhole *w, uint32_t layer) { for (size_t t = 0; layer && t < w->layer.n; t++) if (w->layer.p[t] == layer) return t; return NO_BONE; }
 
@@ -561,7 +563,9 @@ static void see_one(Seeing *s, size_t view, Mem *m) {
         }
         // The inside of a cloth that swings, with its own outside close behind: a fold went through the next one, and there is no hole.
         uint32_t part = w->part.p[FACE(&p, h.p[h.n / 2])];
-        bool crossed = most == 0 && hangs_free(w, part);
+        const bool web = webbed(w, FACE(&p, h.p[h.n / 2]));
+        if (web && most == 2) continue;
+        bool crossed = most == 0 && (web || hangs_free(w, part));
         if (crossed) {
             Mem own_;
             mem_open(&own_);

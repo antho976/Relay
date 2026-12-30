@@ -46,7 +46,14 @@ static Wings folded(Mem *m, const Gear *g, const Figure *f) {
         }
         V3 way = next != NO_BONE ? sub(AT(g->rest, next).t, AT(g->rest, j).t) : p != NO_BONE ? sub(AT(g->rest, j).t, AT(g->rest, p).t) : YWAY;
         const float *to = part == WING_UPPER ? UPPER : part == WING_FORE ? FORE : part == WING_FINGER ? TO[i] : TIP[i];
-        Quat q = quat_norm(quat_mul(quat_between(way, v3(to[0] * side, to[1], to[2])), AT(g->rest, j).r)), above = p == NO_BONE ? STILL : AT(lie, p);
+        const V3 goes = unit(v3(to[0] * side, to[1], to[2]));
+        Quat turned = quat_between(way, goes);
+        // What was the upper side of the skin between them looks out from the flank: fingers that only swung back lay side by side, and the skin turned over.
+        if (part == WING_FINGER || part == WING_TIP) {
+            const V3 w = unit(way), up = quat_turn(turned, sub(ZWAY, mul(w, w.c[2]))), outward = v3(side, 0.f, 0.f), flat = sub(outward, mul(goes, dot(outward, goes)));
+            if (len(up) > 0.1f && len(flat) > 0.1f) turned = quat_mul(quat_axis(goes, atan2f(dot(cross(up, flat), goes), dot(up, flat))), turned);
+        }
+        Quat q = quat_norm(quat_mul(turned, AT(g->rest, j).r)), above = p == NO_BONE ? STILL : AT(lie, p);
         lie.p[j] = q;
         PUSH(m, out, (Wing){j, side, part, quat_norm(quat_mul(quat_inv(above), q))});
     }

@@ -96,6 +96,7 @@ static void apart(void) {
     mem_close(&own);
     if (made < 60 || !held) { printf("only %zu clips to look at, %zu things held\n", made, held); exit(1); }
 }
+static bool moves_it(void *of, Mem *m, const Figure *f, Clip *c, const RFaceAct *how, const char **why) { (void)of; (void)m; (void)f; (void)c; (void)how; (void)why; return true; }
 static double three(Mem *m, Text said_) { (void)m; return said_.n ? 3. : 0.; }
 /// A clip that only speaks is as long as that takes, and a moment more; one that was said to be shorter is not.
 static void speaks(void) {
@@ -105,7 +106,7 @@ static void speaks(void) {
     Figure f = trial_body(&t, 0);
     const StandAsk stand = {NULL, stands};
     const NearAsk near = {NULL, near_any};
-    const MadeHelp help = {.act = {.near = near, .threads = 1, .stand = stand}, .roam = {near, stand, {NULL, lap_thighs, lap_flat, lap_calm}, 1}, .speaks = three};
+    const MadeHelp help = {.act = {.near = near, .threads = 1, .stand = stand, .face = moves_it}, .roam = {near, stand, {NULL, lap_thighs, lap_flat, lap_calm}, 1}, .speaks = three};
     for (int k = 0; k < 2; k++) {
         RClipRecipe r = {.name = said("Talk"), .fps = 30., .seconds = {k == 1, 1.}};
         RFaceAct *say = one_of(&t, sizeof *say);
