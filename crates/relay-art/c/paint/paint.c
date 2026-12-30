@@ -318,7 +318,7 @@ static void up_run(void *of, const void *what, Batch *b, const Scene *s, Floats 
         if (!rims) { FILL(out, 0.f); return; }
         bool fresh;
         RimNear *near = batch_kept(b, &near_edges, sizeof *near, &fresh);
-        if (fresh) for (size_t i = 0; i < b->p.n; i++) near[i] = rim_near(rims, b->p.p[i], b->n.p[i]);
+        if (fresh) rim_nears(rims, b->p.p, b->n.p, b->p.n, near);
         for (size_t i = 0; i < out.n; i++) out.p[i] = rim_much(((const RimAsk *)what)->r, is->is == WHAT_CREASE, &near[i]);
         return;
     }
@@ -986,6 +986,12 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     s->tiled = ask->tiled;
     s->tile = ask->tile;
     s->above = (Above){&w, up_run, up_line, up_off, up_boards, up_ends, up_course};
+    s->known = (StampAts){0};
+    if (s->stamps.n > 8) {
+        for (size_t i = 0; i < every.n; i++) EACH_FIELD(every.p[i], f) scene_known(&own, s, f);
+        if (ask->shaded) scene_known(&own, s, &ask->shade);
+        scene_knows(s);
+    }
     w.found = found;
 
     // How high it all stands, though only some of it is painted: what lies in the hollows goes by what is round it.
@@ -1129,6 +1135,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     out.light = (float)((double)sum.light / n);
     s->probes = (Probes){0};
     s->worked = (Kepts){0};
+    s->known = (StampAts){0};
     s->above = (Above){0};
     found->p.ask = NULL;
     if (again || (!ask->tiled && many < NOTHING)) out.painted = again_new(ask, found, c.kinds, raw, from, each, out.files, out.notes);

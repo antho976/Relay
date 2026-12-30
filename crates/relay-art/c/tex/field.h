@@ -133,6 +133,9 @@ LIST(Over, Overs);
 /// A stamp put on the surface: the field, its middle, and its ways across, up and out.
 typedef struct { Field f; V3 at, ways[3]; } Put;
 LIST(Put, Puts);
+/// Which of the scene's stamps a field's `stamp` is, known by where it lies: of hundreds each would be looked for among all, for every lot of places.
+typedef struct { const Stamp *of; uint32_t is; } StampAt;
+LIST(StampAt, StampAts);
 /// A mark of the shape: each point's number.
 typedef struct { const char *name; Floats v; } Mark;
 LIST(Mark, Marks);
@@ -168,6 +171,7 @@ struct Scene {
     bool tiled;                    // the picture is to repeat, every `tile` metres
     float tile;
     Above above;
+    StampAts known;                // by scene_known; what is not in it is looked for among all
 };
 
 /// The three points round a place and its share of each.
@@ -194,6 +198,9 @@ void batch_close(Batch *b);
 /// Why a field cannot be worked out for these places, or NULL: to be asked where the field, the scene or the places come from
 /// outside. `field_run` stops the program at what this would have told.
 const char *field_wrong(const Field *f, const Batch *b, const Scene *s);
+/// Which of the scene's stamps are those of `f` and of all that is in it: told of each field that will be asked for, then put in order once.
+void scene_known(Mem *m, Scene *s, const Field *f);
+void scene_knows(Scene *s);
 /// Its number at every place of a batch; `out` as long as that.
 void field_run(const Field *f, Batch *b, const Scene *s, Floats out);
 
