@@ -344,7 +344,9 @@ static Doc *look(Onlook *o, const Json *req) {
         if (many && from->n > 8) return folder_fail(m, "from takes eight sides at most");
         for (size_t i = 0; i < (many ? from->n : 1); i++, n++) if (!onlook_way(o, many ? json_at(from, i) : from, SPOT(ways, n), &SPOT(names, n))) return folder_fail(m, o->why);
     }
-    const uint32_t side = nears.n > 2 || (nears.n && photo.path && shows[ONLOOK_LIT] && shows[ONLOOK_CLAY]) ? LESS : CLOSE;
+    // A photograph has a piece of its own beside each view only where its camera is known; else it is laid once, before all, and takes nothing from the others.
+    const bool each = photo.path && photo.has && !photo.cut && (nears.n || !n);
+    const uint32_t side = nears.n > 2 || (nears.n && each && shows[ONLOOK_LIT] && shows[ONLOOK_CLAY]) ? LESS : CLOSE;
     for (size_t i = 0; i < nears.n; i++) {
         OnlookNear *q = &nears.p[i];
         const OnlookEye *clicked = NULL;
@@ -365,7 +367,7 @@ static Doc *look(Onlook *o, const Json *req) {
     if (!nears.n) {
         if (over) PUSH(m, all, ((OnlookStand){.name = "as the photo", .key = "", .eye = photo.eye, .at = mul(add(a->lo, a->hi), .5f)}));
         else if (!n && photo.path) PUSH(m, all, onlook_whole(o, a, WAYS[0], NAMES[0], CLOSE));
-        else if (n) for (size_t i = 0; i < n; i++) PUSH(m, all, onlook_whole(o, a, SPOT(ways, i), SPOT(names, i), photo.path || n < 3 ? CLOSE : WHOLE));
+        else if (n) for (size_t i = 0; i < n; i++) PUSH(m, all, onlook_whole(o, a, SPOT(ways, i), SPOT(names, i), n < 3 ? CLOSE : WHOLE));
         else for (size_t i = 0; i < 3; i++) PUSH(m, all, onlook_whole(o, a, SPOT(WAYS, i), SPOT(NAMES, i), WHOLE));
     }
     const char *moved = "";
@@ -386,13 +388,17 @@ static Doc *look(Onlook *o, const Json *req) {
     const bool rows = !nears.n && !photo.path && !b;
     const size_t outer = rows ? ONLOOK_SHOWS : all.n, inner = rows ? all.n : ONLOOK_SHOWS;
     V3s ats = {0};
+    size_t kinds = 0;
+    bool beside = false;                    // the photograph lies there
+    for (int k = 0; k < ONLOOK_SHOWS; k++) kinds += shows[k];
     for (size_t p = 0; p < outer; p++) {
-        next(&l);
+        if (!photo.path || each || kinds > 1 || b) next(&l);
         if (!rows && photo.path) {
             const OnlookStand *t = &all.p[p];
             float part[4] = {0.f, 0.f, 1.f, 1.f};
             const float *is = photo.cut ? photo.piece : part;
             OnlookEye e = photo.eye;
+            bool own = over;
             // Near, and its camera is known: the same place on it, as wide, and the model from there.
             if (t->near && !photo.cut && photo.has) {
                 const SeeCam c = onlook_cam(&photo.eye);
@@ -402,13 +408,21 @@ static Doc *look(Onlook *o, const Json *req) {
                     part[0] = withinf(q.c[0] - half, 0.f, .995f); part[1] = withinf(q.c[1] - tall, 0.f, .995f); part[2] = withinf(q.c[0] + half, part[0] + .004f, 1.f); part[3] = withinf(q.c[1] + tall, part[1] + .004f, 1.f);
                     copy(e.part, part, sizeof e.part);
                     all.p[p].eye = e;
+                    own = true;
                 }
             }
-            SeePhoto q = piece_of(m, &photo, is, CLOSE, CLOSE, threads);
-            if (photo.has && (over || (t->near && !photo.cut))) { copy(e.part, part, sizeof e.part); all.p[p].eye = e; const SeeCam c = onlook_cam(&e); if (over) outlined(m, a, &c, &q, threads); }
-            lay(m, &l, q, over ? "photo, the model's outline on it" : "photo", over ? &e : NULL);
-            if (over) PUSH(m, ats, t->at);
-            if (photo.has && !photo.cut && (over || t->near)) { all.p[p].wide = q.w; all.p[p].high = q.h; }
+            if (own || !beside) {
+                // No higher than what lies beside it. Of the small ones three make a row: as many of them beside it as fill the last one.
+                const uint32_t tall_ = own ? CLOSE : nears.n ? side : n < 3 ? CLOSE : WHOLE;
+                const size_t small = own || tall_ == CLOSE || kinds > 1 ? 1 : all.n % 3;
+                SeePhoto q = piece_of(m, &photo, is, small == 2 ? WIDE - 2 * (tall_ + 3) : CLOSE, tall_, threads);
+                beside = true;
+                if (own) { copy(e.part, part, sizeof e.part); all.p[p].eye = e; const SeeCam c = onlook_cam(&e); if (over) outlined(m, a, &c, &q, threads); }
+                lay(m, &l, q, over ? "photo, the model's outline on it" : "photo", over ? &e : NULL);
+                if (over) PUSH(m, ats, t->at);
+                if (own) { all.p[p].wide = q.w; all.p[p].high = q.h; }
+                if (!small) next(&l);
+            }
         }
         for (size_t k = 0; k < inner; k++) {
             const OnlookStand *t = &all.p[rows ? k : p];

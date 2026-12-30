@@ -152,6 +152,17 @@ static int refused(void) {
     printf("%zu things that cannot be asked are said to be so\n", sizeof ASKS / sizeof *ASKS);
     return 0;
 }
+/// How large the sheet is that an answer names.
+static void large(Mem *m, const char *answer, size_t to[2]) {
+    const char *at = strstr(answer, "\"path\":\""), *end = at ? strchr(at + 8, '"') : NULL;
+    to[0] = to[1] = 0;
+    if (!end) return;
+    FILE *f = fopen(ask_say(m, "%s/%.*s", top, (int)(end - at - 8), at + 8), "rb");
+    unsigned char b[24];
+    if (!f) return;
+    if (fread(b, 1, sizeof b, f) == sizeof b) for (int i = 0; i < 2; i++) to[i] = (size_t)b[16 + 4 * i] << 24 | (size_t)b[17 + 4 * i] << 16 | (size_t)b[18 + 4 * i] << 8 | b[19 + 4 * i];
+    fclose(f);
+}
 /// A photograph is taken here by a camera that is known, and found again.
 static int photo(void) {
     enum { WIDE = 600, HIGH = 400, POINTS = 8 };
@@ -169,6 +180,14 @@ static int photo(void) {
     static const float AT[POINTS][3] = {{-.1f, .1f, 0.f}, {0.f, .2f, 0.f}, {0.f, .1f, .1f}, {.25f, .2f, 0.f}, {.25f, .1f, .1f}, {.5f, .2f, 0.f}, {.6f, .1f, 0.f}, {.5f, 0.f, 0.f}};
     const char *t = "";
     for (int i = 0; i < POINTS; i++) { const V2 q = see_at(&c, v3(AT[i][0], -AT[i][2], AT[i][1])); t = ask_say(&m, "%s%s[%.2f,%.2f,%g,%g,%g]", t, i ? "," : "", (double)(q.c[0] * (float)WIDE), (double)(q.c[1] * (float)HIGH), (double)AT[i][0], (double)AT[i][1], (double)AT[i][2]); }
+    // No camera of it is known yet: it lies there once, and the near ones are as large as without it: one, two or three of them in a row.
+    static const char *const NEARS[] = {"\"b1\"", "[\"b0\",\"b1\"]", "[\"b0\",\"b1\",\"b2\"]", "[\"b0\",\"b1\",\"b2\",\"b0\",\"b1\"]"};
+    static const size_t IS[][2] = {{1403, 709}, {1403, 1421}, {1386, 941}, {1560, 941}};
+    for (int i = 0; i < 4; i++) {
+        size_t is[2];
+        large(&m, asked(&m, k, ask_say(&m, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"near\":%s}", NEARS[i]), 2), is);
+        if (is[0] != IS[i][0] || is[1] != IS[i][1]) FAIL("beside %d near ones a photograph makes the sheet %zu by %zu", i, is[0], is[1]);
+    }
     const char *q = asked(&m, k, ask_say(&m, "{\"path\":\"a.glb\",\"photo\":\"p.png\",\"show\":\"color\",\"points\":[%s]}", t), 2), *off = strstr(q, "the points are ");
     if (!off || !(strtod(off + 15, NULL) < 2.) || strstr(q, "misread")) FAIL("its camera is not found: %s", q);
     // Kept: the next look has it without the points.
