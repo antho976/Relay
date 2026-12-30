@@ -1,0 +1,8 @@
+solid.pictures({"front": "front.png", "right": "side.png"}, height=1.8)
+solid.pictures({"front": "front.png", "left": {"path": "side.png", "box": [10, 2, 40, 46]}}, height=1.8, round=0, mirror=False, at=(1, 0, 0), rot=(0, 0, 30))
+solid.pictures("front.png", width=.6, deep=.3)
+solid.pictures("front.png")
+solid.pictures({"path": "front.png", "turn": 40, "tilt": 10, "lens": 50}, height=1.8, mirror=True, fine=.02)
+solid.pictures([{"path": "front.png", "turn": "front"}, {"path": "side.png", "turn": -60, "tilt": 15}], height=.5, round=.5)
+solid.pictures({"front": "front.png", "right": "side.png"}, height=1.8).over("right").ball((24, 20, 0), 4).limb([(20, 30, "mid", 3), (30, 34, "mid", 2)], join=1).over("front").ball((18, 22, 0), 3, both=True, cut=True)
+solid.pictures({"front": "front.png", "right": "side.png"}, height=1.8, at=(1, 2, 0), rot=(0, 0, 30)).over("front").strokes(2, 1, 6, along=[((20, 20), (0, 1))])

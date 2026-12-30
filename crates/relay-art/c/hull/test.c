@@ -19,7 +19,7 @@
 #include "file/png.h"
 
 #define SAY(...) ask_say(m, __VA_ARGS__)
-#define STOP(...) do { printf(__VA_ARGS__); printf("\n"); exit(1); } while (0)
+#define LOST(...) do { printf(__VA_ARGS__); printf("\n"); exit(1); } while (0)
 static double ball(D3 p, D3 at, D3 r) { double s = 0.; for (int k = 0; k < 3; k++) s += (p.c[k] - at.c[k]) * (p.c[k] - at.c[k]) / r.c[k] / r.c[k]; return s; }
 static bool box_(D3 p, D3 lo, D3 hi) { bool in = true; for (int k = 0; k < 3; k++) in = in && p.c[k] >= lo.c[k] && p.c[k] <= hi.c[k]; return in; }
 static bool a_ball(D3 p) { return ball(p, d3(0., 0., .5), d3(.5, .5, .5)) <= 1.; }
@@ -94,17 +94,17 @@ static uint64_t sum(uint64_t h, const void *p, size_t n) { const uint8_t *b = p;
 static uint64_t made(Mem *m, const RHewn *h, unsigned threads) {
     Mesh o = {0};
     Why why = hewn_made(m, h, threads, &o);
-    if (why) STOP("not made: %s", why);
-    if ((why = mesh_wrong(&o))) STOP("a wrong mesh: %s", why);
-    for (size_t i = 0; i < o.at.n; i++) for (int k = 0; k < 3; k++) if (!isfinite(o.at.p[i].c[k])) STOP("a point nowhere");
+    if (why) LOST("not made: %s", why);
+    if ((why = mesh_wrong(&o))) LOST("a wrong mesh: %s", why);
+    for (size_t i = 0; i < o.at.n; i++) for (int k = 0; k < 3; k++) if (!isfinite(o.at.p[i].c[k])) LOST("a point nowhere");
     const Net n = net_of(m, &o, 1);
     V3 where;
-    if (!net_closed(&n, 1, &where)) STOP("open at %g %g %g", (double)where.c[0], (double)where.c[1], (double)where.c[2]);
+    if (!net_closed(&n, 1, &where)) LOST("open at %g %g %g", (double)where.c[0], (double)where.c[1], (double)where.c[2]);
     return sum(sum(1, o.at.p, o.at.n * sizeof *o.at.p), o.corners.p, o.corners.n * sizeof *o.corners.p);
 }
 static RHewn seen(Mem *m, const HewnAsk *a, HewnSaid *said) {
     RHewn h; const char *why = NULL;
-    if (!hewn_seen(m, a, 2, &h, said, &why)) STOP("not seen: %s", why);
+    if (!hewn_seen(m, a, 2, &h, said, &why)) LOST("not seen: %s", why);
     return h;
 }
 static bool told(const HewnSaid *s, const char *word) { for (size_t i = 0; i < s->notes.n; i++) if (strstr(s->notes.p[i], word)) return true; return false; }
@@ -125,14 +125,14 @@ static void shapes(void) {
         h.fine = .012;
         printf("%s, %zu: %.2f\n", THINGS[t].name, n, floor(is * 50.) / 50.);
         if (getenv("NOTES")) for (size_t i = 0; i < said.notes.n; i++) printf("   %s\n", said.notes.p[i]);
-        if (is < THINGS[t].least_[n - 1]) STOP("%s of %zu pictures: only %.3f of it is right", THINGS[t].name, n, is);
+        if (is < THINGS[t].least_[n - 1]) LOST("%s of %zu pictures: only %.3f of it is right", THINGS[t].name, n, is);
         const Grid g = hewn_grid(m, &h, 1. / 80., 200., 2, NULL);
-        for (size_t i = 0; i < h.views.n; i++) { double past; const double c = hewn_covers(m, &g, &h.views.p[i], &past); if (c < .97 || past > .03) STOP("%s of %zu pictures: %.3f of outline %zu is covered, %.3f past it", THINGS[t].name, n, c, i, past); }
-        if (n == 1 && !told(&said, "depth")) STOP("a guessed depth is not said");
-        if (n == 2 && !told(&said, "oval")) STOP("a guessed roundness is not said");
-        if (n > 2 && THINGS[t].is == a_box && h.round > .1) STOP("a box is round=%g by its top", h.round);
-        if (n == 3 && THINGS[t].is == a_post && h.round < .9) STOP("a post is round=%g by its top", h.round);
-        if (made(m, &h, 1) != made(m, &h, 3)) STOP("not the same on one thread and on three");
+        for (size_t i = 0; i < h.views.n; i++) { double past; const double c = hewn_covers(m, &g, &h.views.p[i], &past); if (c < .97 || past > .03) LOST("%s of %zu pictures: %.3f of outline %zu is covered, %.3f past it", THINGS[t].name, n, c, i, past); }
+        if (n == 1 && !told(&said, "depth")) LOST("a guessed depth is not said");
+        if (n == 2 && !told(&said, "oval")) LOST("a guessed roundness is not said");
+        if (n > 2 && THINGS[t].is == a_box && h.round > .55) LOST("a box is round=%g by its top", h.round);
+        if (n == 3 && THINGS[t].is == a_post && h.round < .9) LOST("a post is round=%g by its top", h.round);
+        if (made(m, &h, 1) != made(m, &h, 3)) LOST("not the same on one thread and on three");
         mem_close(&own);
     }
 }
@@ -147,26 +147,26 @@ static void cameras(void) {
     RHewn h = seen(m, &a, &said);
     double is = same(m, &h, a_beast, 0.);
     printf("moved: %.2f\n", floor(is * 50.) / 50.);
-    if (is < .75) STOP("pictures of other sizes: only %.3f of it is right", is);
+    if (is < .75) LOST("pictures of other sizes: only %.3f of it is right", is);
     // From four of its sizes off, as a photograph is taken.
     const Seen_ near[2] = {{.name = "front", .side = "front", .near = 4.}, {.name = "right", .side = "right", .turn = -90., .near = 4.}};
     a = ask_of(m, a_post, near, 2, 1.);
     h = seen(m, &a, &said);
     is = same(m, &h, a_post, 0.);
     printf("near: %.2f\n", floor(is * 50.) / 50.);
-    if (is < .9) STOP("from near by: only %.3f of it is right", is);
+    if (is < .9) LOST("from near by: only %.3f of it is right", is);
     // Aslant: from the side and from above.
     const Seen_ slant[2] = {FRONT, {.name = "slant", .turn = 50., .tilt = 25.}};
     a = ask_of(m, a_ball, slant, 2, 1.);
     h = seen(m, &a, &said);
     is = same(m, &h, a_ball, .1);
     printf("aslant: %.2f\n", floor(is * 50.) / 50.);
-    if (is < .85) STOP("aslant: only %.3f of it is right", is);
+    if (is < .85) LOST("aslant: only %.3f of it is right", is);
     // One alone, its mirror image beside it.
     const Seen_ one = {.name = "slant", .turn = 40.};
     a = ask_of(m, a_box, &one, 1, .5); a.mirror = 1;
     h = seen(m, &a, &said);
-    if (h.views.n != 2 || h.first == h.second) STOP("a slanted picture has no mirror image");
+    if (h.views.n != 2 || h.first == h.second) LOST("a slanted picture has no mirror image");
     // Given cameras: those that were found before, and no size.
     const Seen_ two[2] = {FRONT, RIGHT};
     a = ask_of(m, a_beast, two, 2, .91);
@@ -176,14 +176,14 @@ static void cameras(void) {
     h = seen(m, &a, &said);
     is = same(m, &h, a_beast, 0.);
     printf("given: %.2f\n", floor(is * 50.) / 50.);
-    if (is < .6) STOP("given cameras: only %.3f of it is right", is);
+    if (is < .6) LOST("given cameras: only %.3f of it is right", is);
     (void)made(m, &h, 2);
     mem_close(&own);
 }
 static void refused(Mem *m, const HewnAsk *a, const char *word) {
     RHewn h; HewnSaid said; const char *why = NULL;
-    if (hewn_seen(m, a, 1, &h, &said, &why)) STOP("not refused: %s", word);
-    if (!why || !strstr(why, word)) STOP("refused for another reason than \"%s\": %s", word, why ? why : "none");
+    if (hewn_seen(m, a, 1, &h, &said, &why)) LOST("not refused: %s", word);
+    if (!why || !strstr(why, word)) LOST("refused for another reason than \"%s\": %s", word, why ? why : "none");
 }
 static void sayings(void) {
     Mem own;
@@ -193,7 +193,7 @@ static void sayings(void) {
     const Seen_ two[2] = {FRONT, RIGHT};
     HewnAsk a = ask_of(m, a_ball, two, 2, 0.);
     (void)seen(m, &a, &said);
-    if (!told(&said, "its size")) STOP("a guessed size is not said");
+    if (!told(&said, "its size")) LOST("a guessed size is not said");
     // The same side twice, a side nobody knows, a size that no picture shows, nothing in the picture.
     const Seen_ again[2] = {FRONT, FRONT};
     a = ask_of(m, a_ball, again, 2, 1.);
@@ -217,11 +217,11 @@ static void sayings(void) {
     const HewnPic top = pic(m, a_beast, &other, 200);
     PUSH(m, a.pics, top);
     (void)seen(m, &a, &said);
-    if (!told(&said, "than the others") && !told(&said, "no room")) STOP("sides that do not go together are not said");
+    if (!told(&said, "than the others") && !told(&said, "no room")) LOST("sides that do not go together are not said");
     const Seen_ cut = {.name = "front", .side = "front", .at = {.5, .25}};
     a = ask_of(m, a_ball, &cut, 1, 1.);
     (void)seen(m, &a, &said);
-    if (!told(&said, "runs out")) STOP("a picture that cuts it off is not said");
+    if (!told(&said, "runs out")) LOST("a picture that cuts it off is not said");
     mem_close(&own);
     printf("all said\n");
 }
@@ -260,7 +260,7 @@ static void spoilt(size_t many) {
         }
         Mesh o = {0};
         const char *why = hewn_made(m, &h, 1, &o);
-        if (why) refused_++; else if (mesh_wrong(&o)) STOP("a wrong mesh: %s", mesh_wrong(&o));
+        if (why) refused_++; else if (mesh_wrong(&o)) LOST("a wrong mesh: %s", mesh_wrong(&o));
         mem_close(m);
     }
     mem_close(&own);
@@ -283,7 +283,7 @@ static void race(size_t n) {
     if (n > MOST) n = MOST;
     for (size_t i = 0; i < n; i++) if (pthread_create(&t[i], NULL, racing, &is[i])) give_up("no thread");
     for (size_t i = 0; i < n; i++) pthread_join(t[i], NULL);
-    for (size_t i = 1; i < n; i++) if (is[i] != is[0]) STOP("threads do not make the same");
+    for (size_t i = 1; i < n; i++) if (is[i] != is[0]) LOST("threads do not make the same");
     printf("%zu at once\n", n);
 }
 int main(int n, char **a) {

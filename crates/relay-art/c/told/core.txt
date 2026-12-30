@@ -1,7 +1,7 @@
 relay-art: from a recipe, or a mesh you have, to a game asset: form, UVs, painted pictures, LODs, collision, checks, .glb.
 What do you make? The topics for it, art_spec("<topic>"), with their tokens; each before that kind of work. Any other word: the lines with it:
   Never written a recipe: start 800 (a person and a prop, whole)
-  Like a photograph or a picture: photo 800 (before there is a model: the cameras, and places in metres, from points you name), review 1700 (the model
+  Like a photograph or a picture: photo 1200 (solid.pictures: a rough shape from one to six of them, in seconds; before there is a model: the cameras, and places in metres, from points you name), review 1700 (the model
     laid over the photo, what is off in mm and where)
   Form by hand (statue, beast, relief, root, anything soft): clay 1200 (limbs, joins and strokes, placed by pixels of a view or photo); begin from an animal, person, head or skull: forms
   Chipped, worn, cracked, seen close: sculpt 800

@@ -41,6 +41,9 @@
 // run: spoil ../tests/c_recipe/caves.txt 1500
 // run: spoil ../tests/c_recipe/cloth.txt 3000
 // run: spoil ../tests/c_recipe/clay.txt 3000
+// run: all ../tests/c_recipe/pictures.txt
+// run: refused ../tests/c_recipe/pictures_refused.txt
+// run: spoil ../tests/c_recipe/pictures.txt 400
 // run: spoil ../tests/c_recipe/form.txt 600
 // run: spoil ../tests/c_recipe/form_seen.txt 300
 // run: spoil ../tests/c_recipe/far.txt 600
@@ -57,6 +60,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "call/in.h"
+#include "file/png.h"
 
 void cavern_help(Star *s, const RCave *c, CallCavern *out);      // cave/help.h, whose own names are not for here
 uint32_t crypt_parts(Text what);
@@ -117,7 +121,22 @@ static const char PHOTOS[] = "{\"1\": {\"from\": [0.1, -1, 0.2], \"right\": [1, 
     "\"2\": {\"from\": [-1, 0, 0.2], \"right\": [0, -1, 0], \"up\": [0, 0, 1], \"back\": [-1, 0, 0], \"f\": 3000, \"c\": [640, 800], \"away\": 1, \"mid\": \"x\", \"points\": {\"beak\": [0, -0.08, 0.17]}}, \"bad\": {\"from\": [0, 1]}}";
 static bool any_on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { (void)of; if (way.c[2] > 0.) star_fail(s, "nothing that way"); *out = (Xf){{{1., 0., 0., from.c[0]}, {0., 1., 0., from.c[1]}, {0., 0., 1., 0.}}}; return way.c[2] <= 0.; }
 static bool any_tops(Star *s, const RShapes *of, GoodsTops *out) { for (int i = 0; i < 3; i++) ADD(*out, ((GoodsTop){{{-.4, -.15}}, {{.4, .15}}, .1 + i * .4 + (double)of->n * 0., i < 2 ? .38 : 9.})); return true; }
-static const CallHelp HELP = {.tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
+/// Two pictures: something high with a head, and the same from its side; any other file is not there.
+static bool any_picture(Star *s, const char *path, Bytes *out, const char **why) {
+    enum { SIDE = 48 };
+    const bool side = strstr(path, "side") != NULL;
+    Mem *m = store(s)->m; Bytes px = {0}; Wrong w;
+    if (!side && !strstr(path, "front")) { *why = "no such picture"; return false; }
+    SIZED(m, px, (size_t)SIDE * SIDE * 4);
+    for (int i = 0; i < SIDE * SIDE; i++) {
+        const int x = i % SIDE - SIDE / 2, y = i / SIDE;
+        const uint8_t in = (y >= 14 && y < 44 && abs(x) < (side ? 6 : 11)) || (y >= 4 && y < 14 && (side ? x > -4 && x < 9 : abs(x) < 5)) ? 255 : 0, c[4] = {in, in, in, in};
+        memcpy(&px.p[(size_t)i * 4], c, 4);
+    }
+    if (!png_write(m, &(PngAsk){.wide = SIDE, .high = SIDE, .kind = PNG_RGBA, .bits = 8}, px.p, px.n, out, &w)) give_up("a picture");
+    return true;
+}
+static const CallHelp HELP = {.picture = any_picture, .tops = any_tops, .on = any_on, .photos = {PHOTOS, sizeof PHOTOS - 1}, .ready = any_ready, .cover = any_cover, .covered = any_covered, .tex_over = any_tex, .tex_cover = any_tex, .tex_water = any_tex, .vehicles = any_vehicles, .water = any_water, .made = any_made, .render = any_ask, .text = any_text, .svg = any_svg, .regions = any_regions, .paint = any_paint, .stuff = any_stuff, .years = any_years, .effect = any_effect, .burnt = any_burnt, .cavern = cavern_help, .crypt = crypt_parts, .room = any_room, .room_stuff = any_room_stuff, .room_coats = any_room_coats, .room_sheen = any_room_sheen, .room_whole = any_whole, .vehicle = any_vehicle};
 
 // ---- the recipes
 static const char BEFORE[] = "def keep(v):\n    k = type(v)\n    if k == \"solid\": a.add(v, \"Kept\")\n    elif k == \"field\": a.add(s.push(v * .001), \"Kept\")\n    elif k in (\"kit\", \"piece\"): a.add(v)\n    print(v)\na = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"First\")\nrng = Rng(\"x\")\nm = physics.sim(\"AN_M\")\n"
@@ -218,7 +237,7 @@ static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
         {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},
         {"c.", "f = Figure(\"SK_F\").human()\nc = f.clip(\"C\", 2)\nc.scene({\"cup\": s})\n"}, {"m.", "m = physics.sim(\"AN_M\")\nm.add(a, at=(0, 0, 2), name=\"SM_A\")\n"}, {"p.", "p = world.place(a, eye=(0, -90), look=(0, 0))\n"},
-        {"a.stages", "a.done()\n"},
+        {"a.stages", "a.done()\n"}, {"s.over", "s = solid.pictures({\"front\": \"front.png\"}, height=1)\n"},
         // What a body is made by comes first on a figure.
         {"f.bones", "f = Figure(\"SK_F\").human()\n"}, {"f.skeleton", NULL}, {"f.human", NULL}, {"f.beast", NULL}, {"f.bird", NULL}, {"f.robot", NULL}, {"f.serpent", NULL}, {"f.fish", NULL}, {"f.insect", NULL}, {"f.vehicle", NULL}, {"f.gun", NULL}, {"f.bone", NULL}, {"f.base", NULL}, {"forge.rig", NULL}};
     for (size_t i = 0; i < COUNT(FIRST); i++) if (!strncmp(e, FIRST[i].of, strlen(FIRST[i].of))) return FIRST[i].is ? FIRST[i].is : "f = Figure(\"SK_F\")\n";

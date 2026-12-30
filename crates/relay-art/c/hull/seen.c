@@ -305,7 +305,8 @@ static double roundness(Mem *m, const RHewn *h, const Pair *p, unsigned threads,
         double past;
         if (!g.d.n) g = hewn_grid(&own, &two, coarse(h), 160., threads, NULL);
         hewn_covers(&own, &g, &h->views.p[i], &past);
-        const double is = within((past - .02) / .10, 0., 1.);
+        // Never less than half: that has a box's corners too, since its outlines ask for them, and the slices of a beast fill the corners of its shadow though none is square.
+        const double is = .5 + within((past - .02) / .10, 0., 1.) / 2.;
         if (is > round_) { round_ = is; *by = SAY("%.*s", (int)h->views.p[i].name.n, h->views.p[i].name.p); }
     }
     mem_close(&own);
@@ -560,13 +561,13 @@ bool hewn_seen(Mem *m, const HewnAsk *a, unsigned threads, RHewn *out, HewnSaid 
     if (!p.is && a->deep > 0.) GUESS("its form in depth, puffed up from the outline to deep=");
     else if (!p.is) GUESS("all its depth, %s, by how wide its outline is (deep=, or a picture from another side)", length(m, said->size[fabs(h.views.p[0].back.c[0]) > .7 ? 0 : fabs(h.views.p[0].back.c[2]) > .7 ? 2 : 1]));
     else if (guessed) GUESS("%s where %s and %s cross (round=0: square, as a box; a picture from %s tells)", h.round > .9 ? "oval" : "half square", text_of(m, h.views.p[p.a].name), text_of(m, h.views.p[p.b].name), fabs(p.axis.c[2]) > .7 ? "above" : fabs(p.axis.c[1]) > .7 ? "the front" : "the side");
-    if (p.is) GUESS("arms, legs and such as deep as they are wide");
+    if (p.is && h.views.n == 2) GUESS("arms, legs and such as deep as they are wide");
     if (levels) GUESS("%s level (tilt=)", levels == n ? n > 1 ? "cameras" : "the camera" : level);
     if (flats) GUESS("%s far off (lens=)", flats == n ? n > 1 ? "cameras" : "the camera" : flat);
     if (mirror && a->mirror < 0) GUESS("left as right, %.0f%% alike (mirror=False)", even * 100.);
     #undef GUESS
     if (*g_) NOTE("guessed: %s", g_);
-    if (by && p.is) NOTE("%s where %s and %s cross, by %s: round=%.2g", h.round > .66 ? "oval" : h.round < .34 ? "square" : "half square", text_of(m, h.views.p[p.a].name), text_of(m, h.views.p[p.b].name), by, h.round);
+    if (by && p.is) NOTE("%s where %s and %s cross, by %s: round=%.2g", h.round > .8 ? "oval" : "half square", text_of(m, h.views.p[p.a].name), text_of(m, h.views.p[p.b].name), by, h.round);
     bool aslant = false;
     for (size_t i = 0; i < n; i++) aslant = aslant || (axis_of(s[i].v.right) == 3 && !held);
     if (aslant && n < 3) NOTE("aslant a picture says little of the far side: %sone straight from the front and one from the side say most", mirror ? "" : "mirror=True helps where its left is as its right; ");
