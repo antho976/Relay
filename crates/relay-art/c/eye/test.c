@@ -150,7 +150,7 @@ static const Put PUT[] = {
     {"an axle through a wheel", NULL},
     {"a strap that lies on a pouch", NULL},
 };
-enum { PUTS = sizeof PUT / sizeof *PUT };
+enum { PUTS = sizeof PUT / sizeof *PUT, PUT_AT = 20 };       // PUT_AT: its shapes in `thing`
 static void leaned(Heap *h, size_t from, V3 about, float by) {
     for (size_t i = from; i < h->at.n; i++) for (int k = 0; k < 2; k++) {
         V3 *p = k ? &h->way.p[i] : &h->at.p[i];
@@ -204,7 +204,7 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
         if (!bad) round_of(&h, RIM, 4, v3(0.f, 0.f, .085f), 40, 2);
         // The branch lies: up is its way out of the large one.
         for (size_t i = from; i < h.at.n; i++) { V3 *p = &h.at.p[i], *w = &h.way.p[i]; *p = v3(p->c[2], p->c[1], .4f - p->c[0]); *w = v3(w->c[2], w->c[1], -w->c[0]); }
-    } else if (shape > 5) put(&h, shape - 6);
+    } else if (shape >= PUT_AT) put(&h, shape - PUT_AT);
     else if (shape >= 5) {
         board(&h, v3(1.f, .6f, .6f), v3(0.f, 0.f, .4f), .01f, 0, 0.f, 1);
         board(&h, v3(1.06f, .66f, .06f), v3(0.f, 0.f, .08f), .008f, 1, 0.f, 1);
@@ -232,7 +232,7 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     mesh_set(m, room.p, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
     PUSH(m, out, review_asset(m, "SM_Thing", room.p, NAMES, STUFFS, NULL, (Text){"", 0}));
     // As a file has it, and no recipe: which stuffs are seen from both sides.
-    if (shape > 5) for (int k = 0; k < STUFFS; k++) PUSH(m, out.p->more, ((BodyMore){.both = false}));
+    if (shape > 5 && shape < PUT_AT) for (int k = 0; k < STUFFS; k++) PUSH(m, out.p->more, ((BodyMore){.both = false}));
     SIZED(m, pics, STUFFS);
     for (uint32_t k = 0; k < STUFFS; k++) {
         // Worked at, wood has a grain that runs along it.
@@ -290,7 +290,7 @@ static int through(void) {
         GlanceNumber is[GLANCE_KINDS];
         GlanceShown shown = {.side = 60};
         mem_open(&m);
-        const Faults l = glance_shown(&m, thing(&m, 6 + i, false, WORKED), 2, is, &shown);
+        const Faults l = glance_shown(&m, thing(&m, PUT_AT + i, false, WORKED), 2, is, &shown);
         const Fault *f = NULL;
         const Put *p = &SPOT(PUT, i);
         size_t n = 0;
