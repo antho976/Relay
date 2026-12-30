@@ -60,7 +60,8 @@ umbrella parachute kite balloon parasol: solid.surface(..).thicken(t), or cloth.
 pile heap stack scattered strewn rubble debris: physics.pile, physics.scatter of your own assets: art_spec("physics"); one body: solid.scatter: modelling
 eye eyes eyeball iris cornea own mesh glb head code python: a.eye("cat", at=, look=) and art_export, or bring its .glb into your own: art_spec("eyes")
 bone bones joint joints weight weights rig rigging skin skinning skeleton own mesh glb code python: art_rig(path="x.glb", out="boned.glb"), your own joints= or found ones; bend=60 tells what tears: art_spec("bones")
-fur hair coat strand strands card cards wool whiskers grass feather feathers own mesh glb code python alpha: m.strands("fur", length=by_point) or lines combed by hand: art_spec("comb"); by numbers at each point: art_spec("hair")
+feather feathers card cards alpha cut two sided plume wing own mesh glb code python: thin cards with your picture: color (h, w, 4), cut=.5; a bone each: ra.Bones: art_spec("python materials"); grown by the tool: m.strands("feather"): art_spec("comb")
+fur hair coat strand strands card cards wool whiskers grass own mesh glb code python alpha: m.strands("fur", length=by_point) or lines combed by hand: art_spec("comb"); by numbers at each point: art_spec("hair")
 clip clips animation animate walk idle move own mesh glb bones code python: your arrays written with m.write(clips=), or walks and poses made on your bones: art_spec("clips keys"); look: art_view(path, clip=, time=)
 bake baking normal ao high low fine uv uvs unwrap thin decimate reduce retopo lod own mesh glb code python: m.fewer(tris=).unwrap(2048), low.bake(high, 2048): art_spec("python"); a recipe's way: art_spec("adopt")
 blend melt join union boolean cut weld smooth one skin parts own mesh code python: ra.solid.blend([a, b], r=.02), m.cut(b), m.join(b): art_spec("python")

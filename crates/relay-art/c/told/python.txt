@@ -22,5 +22,5 @@ m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex",
 m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wide=, tris=)  hair, feathers, grass on it, with looks: add it. m.settled(on=[body], pin=) as cloth
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
-Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
+Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
 ra.ask("render", path="SM_Bell.glb", light="product")  any other call, "match" for the camera of a photo; ra.picture(path) a picture as an array

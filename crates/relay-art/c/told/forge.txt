@@ -1,6 +1,5 @@
-Made metal, wood and leather, and what holds parts together (swords, scabbards, pouches: weapons). Each a kit: a.add(kit) or f.add(kit, at=...) puts in its materials; mats={"Iron": "Black"} renames
-them, kit.move(at=, rot=, scale=) moves it whole. Unpainted it looks like its stuff. Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the
-other side, rot=(-90,0,0) for one lying on top. Metres and degrees; one too large or small is answered with its limits.
+Each is a kit: a.add(kit) or f.add(kit, at=...) puts in its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it.
+Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the other side, rot=(-90,0,0) for one lying on top. Swords, scabbards, pouches: weapons.
 ```
 wood = solid.box((.8, .45, .4), at=(0, 0, .2), bev=.004)
 band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)
@@ -10,26 +9,23 @@ a.add(forge.hasp(.08).move(at=(0, -.225, .28)), mats={"Iron": "Iron"})
 a.texture({"Oak": tex.like("wood"), "Iron": tex.like("iron"), "Brass": tex.like("brass")})
 a.done()
 ```
-forge.fasten(a, b, kind)  the fasteners that hold solid a on solid b, both already where they are: one in each corner of a's face, a little in
-  from its edge, the rest evenly between; one row down a narrow band; where a only crosses b, there; none where it would hold nothing.
+forge.fasten(a, b, kind)  hold solid a on solid b, both already where they are: one in each corner of a's face, the rest evenly between.
   kind= rivets nails screws bolts roses studs stitches, or weld: a bead along where a meets b
   every= apart  r= a head's radius  inset= in from the edge  at=[(x,y,z), ..] only there.
-forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a guard, a rail (Iron), its ends joined to the surface of `on`: an eye with the wire hooked through,
-  "collars", "solder" or "plain". Drawn roughly to there, within .1 m
-forge.strap(pts, wide=.03, thick=, ends="loops")  leather along a line of points (path.spline(..)): its ends folded round the rings whose middles the line ends in
-  (ring=.0025 their thickness) and sewn (sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
-  of="webbing" woven cotton with a round selvedge (Webbing Steel Thread)  on=: what it is fastened to, a solid or the asset so far, by a staple at each end. sag=0 m it hangs
+forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a guard, a rail (Iron), its ends joined to `on` when within .1 m: "eyes" "collars" "solder" "plain"
+forge.strap(pts, wide=.03, thick=, ends="loops")  leather along points (path.spline(..)): its ends folded round the rings whose middles the line ends in
+  (ring=.0025 their thickness; sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
+  of="webbing" (Webbing Steel Thread)  on=: a solid or the asset so far, by a staple at each end. sag=0 m
 forge.hinge(kind)  strap (a spade end) .22 by .042, butt .035 by .07, leaf .07 by .055: long= wide= thick= open=0 knuckles=5. The pin along X at z=0
-forge.hasp(long=.075, wide=)  its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)
-forge.handle(kind)  drop ring bail (stands up: a lantern, a pail) bar (fixed) leather (padded, on brackets: a case; Steel Leather Thread); wide=.13 from eye to eye
+forge.hasp(long=.075, wide=)  a hinge at z=long, its staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)
+forge.handle(kind)  drop ring bail (stands up) bar (fixed) leather (padded; Steel Leather Thread); wide=.13 from eye to eye
   (ring .08), bar= its radius, open=0
-forge.keyhole(wide=.055, tall=)  a shield with a raised rim and a hole a key goes through. These four: Iron, Brass for pins and trim; they also take head= of what holds them: beaten (a round
-  hammered nail) dome rose square slot (a screw) hex flat, and thick= (a handle not)
-forge.boards((w, h))  side by side (Wood; Iron: nails): a door, a crate's side, a table's top  many= (one each .13)
-  along="x"|"z"  thick=  gap=.0015  battens=0 nailed across the back  worn=.45  broken=0 the share broken through, splintered (both 0 to 1)  head=beaten  seed=
-  crooked=.6 (to 1): nailed up over a hole of that size, each by itself, before a wall at y = 0
+forge.keyhole(wide=.055, tall=)  These four: Iron, Brass for pins and trim; they also take head= of what holds them: beaten dome rose square slot hex flat, and thick= (a handle not)
+forge.boards((w, h))  side by side (Wood; Iron: nails)  many= (one each .13)
+  along="x"|"z"  thick=  gap=.0015  battens=0 nailed across the back  worn=.45  broken=0 the share broken through (both 0 to 1)  head=beaten  seed=
+  crooked=.6 (to 1): nailed up over a hole of that size, before a wall at y = 0
 More: art_spec("forge more"): ornament in the round, dials, clocks, knobs, switches, lamp glass, burner and cage, wood carving, columns, name plates, chest
-Ornament in the round, bevelled, sharp at its edge (Metal, Gem): x right, y up, z out, so f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn.
+Ornament in the round (Metal, Gem): x right, y up, z out: f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn.
   Ornament and wing also take high= times as thick; all, fine= times as many triangles (.3 to 4)
 forge.ornament(kind, size=.14)  blades round a stone: crest (tall: a hat's front) wings wing horns pauldron (sweeps one way: at="upperarm_l:.05@60", both=True)
   clasp (a long point down: belt, belly) thorns flames star crescent  gem="oval" round drop kite none  many= blades a side (to 16)  lift=0 its tips stand out more

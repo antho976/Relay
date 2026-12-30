@@ -1,5 +1,4 @@
-Clay: what grows or is modelled by hand (a statue, a beast, a face, a stump, a root), with muscles, folds and soft joins, no sculpting code of
-your own. Every call gives a new solid: write c = c.ball(..), not c.ball(..) alone.
+What grows or is modelled by hand, with soft joins. Every call gives a new solid: c = c.ball(..), not c.ball(..) alone.
 ```
 c = solid.clay(unit=.001, seen="right", at=(300, 400))          # places are pixels of a side view; one is a millimetre
 c = c.limb([(120, 300, 0, 34), (190, 270, 0, 52, 44), (260, 235, 0, 38), (285, 200, 0, 24)])       # body into neck
@@ -14,25 +13,23 @@ a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(
 ```
 solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, upright=False, fine)   seen="front" (its face to -Y) "back" "left" "right" "top": places
   are (x right, y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle); without seen: (x, y, z). seen="photo:1": a photo's own
-  pixels, art_spec("photo"). tilt: degrees the camera looked down, with upright=True, or depth 0 leans with the view: then it is the thing's middle plane.
-  fine: metres between its points; left out it suits the narrowest stroke, down to a 1300th of the size. Under a sixth of a line's width, or it has teeth.
-Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock, a whole animal or head (art_spec("forms")); to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
+  pixels, art_spec("photo"). tilt: degrees the camera looked down, with upright=True, or depth 0 leans with the view.
+  fine: metres between its points; else it suits the narrowest stroke. Under a sixth of a line's width, or it has teeth.
+Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock, a whole animal or head (art_spec("forms")); to draw on one by a picture: solid.clay(seen=..).meld(it, join=0).
   .ball(at, r or (rx, ry, rz), rot)
   .limb([(x, y, z, r[, r2[, turn]]), ..], up, strands=0, deep)   a bent bar, r its half width as you see it, r2 in depth; strands=9: rope, root, muscle fibre
-  .flap(outline, t, bulge=[places])   a sheet t thick through 3D places round its rim: ear, wing, leaf, cloak
-  .meld(solid or list, at, rot, m, keep=False)   another body, a head made straight and turned here; keep: only what both have
+  .flap(outline, t, bulge=[places])   a sheet t thick through 3D places round its rim: ear, wing, leaf
+  .meld(solid or list, at, rot, m, keep=False)   another body; keep: only what both have
     these take join= (how wide they melt together; 0 hard; left out: as suits them), cut=True (taken away instead), mark="ear",
     both=True (its mirror image too, over the middle; of a turned head both=(one eye, the other))
-On the skin, places (x, y) as seen there, others on what is nearest; it follows the skin between them and fades at both ends (taper):
+On the skin, places (x, y) as seen there; it fades at both ends (taper):
   .swell([(wide, high, places[, side]), ..], taper=.35, mark, both)   a broad soft form, gone `wide` from its line: muscle, cheek, rib; high below 0 a hollow; one
     place: round. side, a place beside the line: a step, that side the higher: a muscle's edge, a fold, a lid, a plate on a plate
   .draw([(wide, high, places), ..], taper=.5, mark, both)   a crease, vein, wrinkle, groove below 0; high at most .9 of wide in both
-  .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed)   (lo, hi) pairs; thousands take
-    a second; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits
+  .strokes(wide, high, long, n, along, spread=20, curl, patchy, within=(corner, corner), where=field, seed)   (lo, hi) pairs; n left out covers it; along=(way) or [(place, way), ..]; long=0: pits
   .tufts(.. as strokes, lift=.25, strands, deep, join)   locks that stand out: fur, moss, straw, bark fibre
-  .soften([(x, y, r), ..], by=r/3, both)   evens out there   .pull([(from, to), ..], reach, both)   grab: what is within reach goes along. Without reach
-    all bends to lie as the picture has it: an AI-made .glb by twenty pairs of outline and joints; a pair of one place holds still
-Order: big forms, limbs, flaps, pull, soften, swell, draw, strokes. Look at overlay="clay" from two sides before you paint: where a
-hand's breadth is evenly round and the photograph is not, swell is missing.
-Paint: tex.mark("ear") is where a part with that mark is, 0 to 1; tex.cavity, proud, edge, facing, noise as on anything.
-Litter: c.meld(solid.scatter([leaf, twig], on=ground, n=70, scale=(.8, 1.3)), join=.0004, mark="leaf"), baked in with the rest.
+  .soften([(x, y, r), ..], by=r/3, both)   .pull([(from, to), ..], reach, both)   what is within reach goes along. Without reach
+    all bends to lie as the picture has it (twenty pairs of outline and joints); a pair of one place holds still
+Order: big forms, limbs, flaps, pull, soften, swell, draw, strokes. Look at overlay="clay" from two sides before you paint.
+Paint: tex.mark("ear"): 0 to 1, where that mark is.
+Litter: c.meld(solid.scatter([leaf, twig], on=ground, n=70, scale=(.8, 1.3)), join=.0004, mark="leaf")

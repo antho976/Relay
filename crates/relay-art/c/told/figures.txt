@@ -22,7 +22,7 @@ f.hat(kind, mat, trim=, ..)  toque fez top brimmed witch beret beanie cap boater
 f.add(cloth.wear("shirt", on=f), "Linen")  clothes: art_spec("cloth"); plates, suits, ornament: art_spec("armour")
 f.wear(mat, bones, out=.008, soft=2, hide=True)  close as skin: a suit, hose. "upperarm" both sides, "spine" the whole back,
   "calf:0.75" the first three quarters. Not for dressed imports
-f.add(solid, mat, at, rot, bone, both)  worn or held. A place: a point, a bone, or a bone and how far from it at rest: "head+0,-0.1,0.05"
+f.add(solid, mat, at, rot, bone, both, sharp)  worn or held. A place: a point, a bone, or a bone and how far from it at rest: "head+0,-0.1,0.05"
   at="grip_r": made at the origin, it rides that socket, turned as it is
   at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind): on the outermost worn there, z out, y up;
   bend=True bends it to the surface, sink= sets it in. At a point it moves as the skin under it; bone="hand_r" fixes it to one, "auto" to the nearest

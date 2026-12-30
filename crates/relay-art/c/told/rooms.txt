@@ -1,31 +1,28 @@
-Furniture and rooms, painted and worn, each piece one call. Fronts look to -Y, the origin is on the floor in the middle.
+Fronts look to -Y, the origin is on the floor in the middle.
 A piece: room.<thing>(style, kind, ...)  style: modern medieval worn scifi
   room.chair  chair armchair stool bench office  room.sofa
   room.table  dining round side coffee counter  room.desk  writing work (pedestals of drawers)
   room.shelf  bookcase wall rack  room.cupboard wardrobe cabinet drawers locker chest
   room.bed  double single bunk pallet; its head at +y  room.lamp  table floor ceiling wall candle lantern
   room.rug  woven plain round hide
-  room.kitchen(style, units=[..])  a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap
-    a fridge is hollow: open= its doors, fill= what is in it, age= past .55 all of it rots
+  room.kitchen(style, units=[..])  a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap; a fridge: open= fill=, age= past .55 it rots
   room.things  banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw; food, tools, books, toys: goods
-    web (a spider's wheel, in an opening as wide and high, from z = 0) cobweb (grey tatters in a corner: the origin, walls at y = 0 and x = 0, a ceiling at z = 0)
+    web (in an opening, from z = 0) cobweb (in a corner: walls at y = 0 and x = 0, a ceiling at z = 0)
 All take: size=(width, depth, height) m, .4 to 3.5 times the usual  n= seats, drawers, shelves, candles  open=0..1 doors and drawers
   fill=0..1 books and jars, a bed's blanket  age=0..1 wear and dirt  seed= another like it  color= its wood, paint or shell  cloth= its cloth
   glow= what shines  detail="high"|"mid"|"low" triangles
 Wall lamps, wall shelves, pictures and chains hang on a wall at y = 0; a ceiling lamp from z = 0.
-room.build(name, piece, at=(x, y, z, yaw) or a list of them, size=2048)  finishes it: SM_<name> stands still, and each door, drawer, lid or
-  seat that moves is SM_<name>_<Door1>, its origin on its hinge or its middle, put with kind="Moves", axis= and turns= degrees or slides= metres.
-  Painted, with LODs and collision. at=None: made, not put. .put(at, yaw) puts it again, .names are its assets, .at(at, yaw)
+room.build(name, piece, at=(x, y, z, yaw) or a list of them, size=2048)  finishes it: SM_<name>, and each door, drawer or lid that moves is SM_<name>_<Door1>,
+  its origin on its hinge or its middle, put with kind="Moves", axis= and turns= degrees or slides= metres. at=None: made, not put. .put(at, yaw) puts it again, .names are its assets, .at(at, yaw)
   is a list for render(of=..). parts=False: all one asset. lods=False, hulls=8. By hand: a.add(piece); a.texture(piece.paint()).done().
 Rooms are of pieces that snap to a grid; inside measures are whole metres, walls stand outside them:
   room.wall(style, kind="solid"|"door"|"window", length=2, height=3, of=)  from x=0 along +X, its face at y=0 looking to -Y
-    of= timber stone plaster panelled brick tile panel (scifi) papered (printed paper, color= its ground; past age .35 it tears, hangs off and moulds)  hole= which door or window it is cut for
+    of= timber stone plaster panelled brick tile panel (scifi) papered (color= its ground; past age .35 it tears)  hole= which door or window it is cut for
   room.door(style, kind)  plank bars flush glazed slide  room.window(style, kind)  leaded barred casement sash slit
-    put where their wall is, same yaw and length=2; the leaf, sash or casement is a part of its own
+    put where their wall is, same yaw and length=2
   room.floor(style, size=(2, 2), of=)  planks flagstone tile concrete deck  room.ceiling(style, size, of=)  beams stone plaster tile deck, at z=height; both from their corner to +x +y
   room.corner(style, height=3, of=)  fills the corner outside, at yaw 0 the north-east one. A wall's yaw: 0 north, -90 east (put at its north end), 180 south, 90 west.
-room.whole(kind, size=(8, 6), seed=1)  "tavern" "bedroom" "cell" "laboratory" "office": all of it, furnished, lit, in the level, with three
-  renders: <Kind>, and two closer. size: even metres to 16. name= another name, pictures=1024 smaller textures, detail=.
+room.whole(kind, size=(8, 6), seed=1)  "tavern" "bedroom" "cell" "laboratory" "office": furnished, lit, with renders. size: even metres to 16. name= another name, pictures=1024 smaller textures, detail=.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
 room.build("Chair", room.chair("medieval", seed=2), at=[(-.5, -.75, 0, 180), (.5, -.75, 0, 175), (0, .75, 0, 0)])

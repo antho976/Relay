@@ -1,5 +1,3 @@
-Robots ready made, with bones, paint and what they do. Front is -Y, up is +Z.
-
 f = Figure("SK_Walker")
 f.robot("humanoid", paint="olive", number="07")
 f.done(lods=[.5, .2])
@@ -7,20 +5,18 @@ f.clip("Walk", loop=True).robot("walk")
 f.clip("Attack").robot("attack")
 
 f.robot(kind, height, paint, trim, mark, glow, wear=.35, dirt=.35, number="07", legs=8, tris, size, seed=1)  comes first on its figure
-  "drone"  .36 m high, 49,000 triangles, white: four ducted rotors that tilt, a camera on a gimbal, a gun either side, legs that fold
-  "spider"  .90 m, 130,000, sand, red glow: legs=4, 6 or 8 of coxa, femur, tibia and clawed foot, jaws, an abdomen on two rams
-  "humanoid"  1.90 m, 72,000, grey: Unreal's mannequin bones, so its clips and retargeting fit; fingers
-  "mech"  8 m, 115,000, olive, amber glow: legs bent back like a bird's, a gun on each arm, twelve missiles in two pods, a turret, a seat under glass
-  height, metres: the whole larger or smaller, a tenth to ten times. tris: about how many triangles (13,000 to 31,000 at least, by kind, to 400,000); bolts, slots, hoses' sides go first.
-  paint, trim, mark: olive sand white grey navy red yellow orange black teal, or "#8a6b4f". A paint brings its trim and marks.
+  "drone"  .36 m high, 49,000 triangles, white: four rotors, a camera, two guns
+  "spider"  .90 m, 130,000, sand, red glow: legs=4, 6 or 8
+  "humanoid"  1.90 m, 72,000, grey: Unreal's mannequin bones; fingers
+  "mech"  8 m, 115,000, olive, amber glow: a gun on each arm, twelve missiles, a turret, a seat under glass
+  height, metres: a tenth to ten times. tris: 13,000 to 31,000 at least, by kind, to 400,000.
+  paint, trim, mark: olive sand white grey navy red yellow orange black teal, or "#8a6b4f".
   glow: cyan amber red green white violet, or a colour. wear, dirt: 0 to 1. number: up to 4 letters painted on it, "": none.
-  size: of its pictures, pixels (a drone 2048, the others 4096). seed: other chips and dirt.
+  size: of its pictures, pixels (a drone 2048, the others 4096).
 c.robot(act, speed, seconds, much=1, travel=False)  in a clip
   "idle" and "walk" loop; "attack" and "shut_down" start from idle, and shut_down ends lying or kneeling, its lights out.
-  speed: of "walk", m/s, travel=True goes there; a drone's walk is flight. seconds: how long it takes (.2 to 60). Both are its own untold. much: how large it all is (to 2).
-  Feet stand where they are put, on the level. Its rams and hoses follow in every clip, also in one written by hand with c.key("turret", ...).
-  Attack marks each shot, bite or blow as an event, for the game's sound and sparks.
-For the game: every armour part is stiff on one bone; manifest.json has boxes for the bones (figures[].collision), and events.
+  speed: of "walk", m/s, travel=True goes there; a drone's walk is flight. seconds: how long it takes (.2 to 60). much: how large it all is (to 2).
+  By hand: c.key("turret", ...). manifest.json has boxes for the bones (figures[].collision), and events.
 forge.robot(kind, height, number, legs, tris): one standing still, for an Asset.
   a = Asset("SM_Wreck"); a.add(forge.robot("humanoid")); a.texture({"Armor": tex.like("paint", color="#d8d8d8")}); a.done("hull")  materials Armor Trim Frame Steel Rubber Dark Mark Lens Glass Glow
 More: art_spec("robots more"): the bones of each kind

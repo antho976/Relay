@@ -1,50 +1,45 @@
-Judging work before it is called done.
 Like a picture: art_match -> mend the first two or three -> art_match again (it says what got better or worse). Then, and without a picture, art_review -> art_export.
 art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     PNG, JPEG or WebP; a .glb of any origin too
-  Finds each picture's own camera and keeps it by the photo's name, so the next match stands where this one stood. It answers
-  differs   first of all: which part is not as there and by how much, the largest first: "1. Handle is 15% too long: 85 mm, the photo 74 mm"; too thick, wide, high, turned, bent, of another
-            colour. Mend by it and match again. No `differs`: nothing was found. guess: what one photo cannot tell of number 1
-  outline   what is off by place then, the five worst of all photos: where on the photo (px), where on the model (metres), and the move that mends it:
-            "2. right, a tip, photo [814, 780], model [0, -0.034, 0.152]: lies 4.1 mm too low; move by [0, 0, 4.1] mm"; or missing, too much, a gap to close
-  inside    A, B, C: the head and where the lines within differ most, close up, the photo beside yours as clay. LOOK: a wrong skull, eye or edge is plain there
-  score     of 100: outline; inside: how many of the photo's lines within the outline yours has where they lie. The best came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15
-  unsure    read it first: a wrong cut or camera makes every number wrong   undecided  say `turn`, about (0 front, 90 its left, 180 back)
-  points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off. camera="new" finds it again, when much has changed or moved
+  Finds each picture's camera and keeps it by the photo's name. It answers
+
+  differs   first: which part is not as there, the largest first: "1. Handle is 15% too long: 85 mm, the photo 74 mm". None: nothing was found. guess: what one photo cannot tell of number 1
+  outline   the five worst places: on the photo (px), on the model (metres), and the move that mends it:
+            "2. right, a tip, photo [814, 780], model [0, -0.034, 0.152]: lies 4.1 mm too low; move by [0, 0, 4.1] mm"
+  inside    A, B, C: the head and where the lines within differ most, close up, the photo beside yours as clay. LOOK
+  score     of 100: outline; inside: the photo's lines within the outline that yours has. The best came to 55 (smooth bronze) and 36 (scaly, worn), poor ones to 40 and 15
+  unsure    read it first: a wrong cut or camera makes all wrong   undecided  say `turn`, about (0 front, 90 its left, 180 back)
+  points=[{"photo": [x, y], "model": [x, y, z], "name"?}, ..], four or more, hold the camera where the model is still far off. camera="new" finds it again
   near=1 | [x, y] | [..]: that place close up, across= px. The subject: box=[x0,y0,x1,y1], polygon=[[x,y],..], mask="m.png"; the view: turn=, tilt=, lens=
   The camera anywhere else: art_view(from="photo:side"), art_render(camera="photo:side"); its numbers in .relay-art/cameras.json
 art_review(path, asset?, platform?="mobile"|"switch"|"console"|"pc", accept?)
-  Every check there is, and what a player would see: turned faces, flicker, flat paint, blurred pixels, parts through each other over the clips, LODs that jump. At most ten findings,
-  worst first: part, what is seen, the fix, `also` where else. stops: it is not done with that. One sheet: all sides, close where it is
-  worst (numbered as the findings), and as small as in the game. LOOK at it: no check knows what you meant.
+  Every check, and what a player would see. At most ten findings, worst first: part, what is seen, the fix, `also` where else. stops: it is not done with that.
+  One sheet: all sides, close where it is worst (numbered), and as small as in the game. LOOK at it: no check knows what you meant.
 Measuring, art_query(path, q); parts by name (as added), material, "line 12", or "body"; for a figure or an asset:
   {"parts": "SK_X"}  name, material, triangles, size, place of each; "limit": 80, "by": "material" | "line": sums   {"fit": ["plate_l", "body"]}  min, median, max mm between them, the share sunk in, where
   {"sizes": "SK_X"}  landmarks, limbs, girths, heads tall
 More: art_spec("review more"): a figure in a pose or a painted scene, tracing a design onto a body, a brief of must-haves, what an edit changed, more measures
-art_match also answers photos (each one's camera, how far off the outline is and its inside, and what that `was` last time), colour (on the whole, then by place beside the rest).
-  On the picture: photo, yours, both (red missing, blue too much). Photos given together are taken for one set, of one lens, unless one clearly is not
+art_match on the picture: photo, yours, both (red missing, blue too much). Photos given together are taken for one set, of one lens
   A body that stands otherwise than the picture has it: one reference, clip= time= and
-  landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: places in the reference (its pixels, or shares of 0 to 1); it answers shape by part,
-  widths_cm and `since`; its score has `shape` for outline, and no inside
-  In a painted scene give these first: the subject is grown from them, and they hold the camera when the pose differs. Five or six do
-  (head_top chin shoulder_l shoulder_r pelvis, and the wrists). They give proportions too ("neck 15% too long"). A body has head_top chin neck shoulder elbow
+  landmarks={"head_top":[x,y], "chin":.., "shoulder_l":.., "sole_r":..}: pixels, or shares of 0 to 1; score `shape` for outline, no inside
+  In a painted scene give these first. Five or six do
+  (head_top chin shoulder_l shoulder_r pelvis, and the wrists). A body has head_top chin neck shoulder elbow
   wrist pelvis hip knee ankle sole (_l is ITS left, on your right from the front); any bone or part name does too
   mine="renders/x.png" instead of asset: two finished pictures
 art_trace(path, figure?, reference="refs/knight.png", joints={"head": [x, y], "upperarm_l": .., "hand_r": .., "pelvis+0,0,.1": ..}, lines={"collar": [[x, y], [x, y, "!"], ..]})
-  Copies a design off the picture: lines you draw on it come back as places on the body, to give as they are to f.line, f.cord, f.panel,
+  Lines you draw on the picture come back as places on the body, for f.line, f.cord, f.panel,
   f.wear(pulls=) and at=. "!" is a corner. clip= time= the pose the picture is in. joints: four or more, the camera is found from them (off_px: how well);
-  camera=(from an answer) keeps it for the next. on=["Suit"]: only what lies on that. from="upperarm_l": `points` too, metres from
-  that joint, to cut a solid's outline. Trace on the body with its suit and helmet, before what hangs over them.
-  Then one detail at a time beside the reference: art_render(name=.., crop=[left, top, wide, high], zoom=3, beside="refs/knight.png")
+  camera=(from an answer) keeps it. on=["Suit"]: only what lies on that. from="upperarm_l": `points` too, metres from
+  that joint. Trace with suit and helmet on, before what hangs over them. Then one detail at a time: art_render(name=.., crop=[left, top, wide, high], zoom=3, beside="refs/knight.png")
 art_brief(path, asset, set={"reference": "refs/x.png", "must": ["halo ring behind the head", "gold trim on the robe"],
           "size": [w, d, h], "tris": 60000, "clips": ["Walk"], "score": {"inside": 45, "outline": 85}})   what it must be, kept in art.brief.json, in git
-  met={"halo": {"part": "halo"}}     a proof that is there and can be seen: part, material, bone, clip, or region (of the match: colour 60, detail 50)
+  met={"halo": {"part": "halo"}}     a proof: part, material, bone, clip, or region (of the match: colour 60, detail 50)
   drop={"gold trim": "the owner wants plain cloth"}    stays listed. art_brief(path): how it stands
-  art_export writes nothing while the brief is unmet, as with a failing check; accept=[{"check": "brief", "of": "SK_X", "why": ..}] is said in your report
-art_snap(path)     after each round: what your change did since the last art_snap (or the build before), ten lines at most, the largest first, with now and before by one camera: LOOK.
-  meant=["SM_Door"]: what else moved is not_meant. Versions are kept by themselves: label="good" names this one, against="good" | "before" | 3 | "HEAD" | "other.glb" looks from there,
-  back="good" writes it back; keep=false only looks. A .glb of your own too
+  art_export writes nothing while the brief is unmet, as with a failing check; or accept=[{"check": "brief", "of": "SK_X", "why": ..}]
+art_snap(path)     after each round: what your change did since the last art_snap (or build), with now and before by one camera: LOOK.
+  meant=["SM_Door"]: what else moved is not_meant. Versions are kept: label="good" names this one, against="good" | "before" | 3 | "HEAD" | "other.glb" looks from there,
+  back="good" writes it back; keep=false only looks
 art_review names them back_faces z_fight shading texel_uneven one_shine flat_paint never_seen buried (a plate half under its robe) real_size pivot_off lod_outline
   through and comes_off (parts against each other over the clips) melts one_tone (at game size) mirrored platform
 art_query(path, q) besides: {"sizes": "SK_X", "round": "neck_01:.3"} points of a line on its skin there, for solid.tube   {"fit": .., "clip", "time"}: in that pose
-  {"sweep": ["plate_l", "breast"], "clip": "Walk"}   the least room over a clip and when      {"sym": "SK_X"}   left against right
-  {"see": "belt", "turn": 30, "tilt": 10}   whether and how much of it is seen from there, and what is before it
+  {"sweep": ["plate_l", "breast"], "clip": "Walk"}   the least room over a clip      {"sym": "SK_X"}   left against right
+  {"see": "belt", "turn": 30, "tilt": 10}   how much of it is seen from there, and what is before it

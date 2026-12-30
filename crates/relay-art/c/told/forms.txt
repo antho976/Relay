@@ -1,4 +1,4 @@
-Forms to begin from: a whole animal, a person, a head, a hand, a foot, a skull, a skeleton, as clay, closed, in a pose, its places told by name.
+Forms to begin from, as closed clay in a pose, its places told by name.
 ```
 f = solid.form("hound", pose="sit", height=.62, lips=.8, turn={"head": (3, 0, 12)})
 c = solid.clay().meld(f, join=0)                                                  # all that clay does goes on from here (topic clay)
@@ -8,24 +8,22 @@ for s, k in [("_l", 1), ("_r", -1)]:
 a = Asset("SM_Hound"); a.add(c, "Coat"); a.done(tris=120000)
 ```
 solid.form(kind, pose="stand", part="", height, jaw=0, turn={}, like="", seed=0, seen, at, rot, m, and its sliders)   metres, on z = 0, facing -Y, its
-  left at +X. height: of a beast to its withers, of a bird, a person, a skull to the crown, of a fish its length; of a part, that of the whole.
-  jaw: open, 0 to 1. turn: {bone: degrees about (x, y, z)}, with all that hangs on it: x nods it down, z turns it to its left
+  left at +X. height: a beast's to its withers, a fish's length, else to the crown; of a part, that of the whole.
+  jaw: open, 0 to 1. turn: {bone: degrees about (x, y, z)}, x nods it down, z turns it to its left
   hound dog wolf fox cat panther lion bear boar pig rat horse cow goat deer dragon wyvern raptor, bald: hair is strokes, tufts or art_spec("hair")
     pose: stand; sit (paws, boar, pig, dragon), lie, walk (four legs)
   human: pose stand open sit walk, like="old woman, heavy"   skull  skeleton  bird eagle gull parrot: stand open  fish shark: stand swim
-  part="head" | "hand" | "foot" is cut off flat: the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn
-.place(name, by=(0, 0, 0))   where that is, (x, y, z), `by` farther on; asked of the form, or of the clay it went into, moved and turned as it
-  is. It stays what it was before a .pull. A person's, a beast's: art_spec("forms more"). _l _r each side, eye ear wrist paw hip knee; nose crown chin throat back tail_tip
+  part="head" | "hand" | "foot" the middle of the cut at (0, 0, 0). Marks for paint: eye, teeth, claw, horn
+.place(name, by=(0, 0, 0))   where that is, (x, y, z), `by` farther on; of the form, or of the clay it went into. It stays what it was before a .pull. A person's, a beast's: art_spec("forms more"). _l _r each side, eye ear wrist paw hip knee; nose crown chin throat back tail_tip
 seen="photo:1": the pose and build a photo shows. First art_match (topic photo) with 8 to 25 points called as those places: _l, _r its own; elbow,
-  wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), or a list of photos. Bones and sliders come near, a soft pull does the rest;
-  it lies and is as large as match has it. Say pose= if you know it. `printed` tells what looks misread. One photo shows no depth: look from other sides.
+  wrist, knee, hock the joint's middle, not its tip. Then solid.form("hound", seen="photo:1"), or a list of photos. A soft pull does the rest;
+  Say pose= if you know it. `printed` tells what looks misread.
 Set into clay: c.set(solid.form("cat", part="eye", open=.5, drill=1, deep), at, to, up, size, both=True): eye at, to the nose; ear root, tip;
   muzzle nose: brow, tip; paw(spread, hind) hoof foot: wrist, toes; foreleg hindleg at=[shoulder, elbow, wrist, toes]
-No such kind? The nearest, then .pull, .ball, .limb: a camel from a horse, an otter from a cat. Two of them join by .meld: a
-head from one on the body of another. The first time takes 5 to 15 s.
+No such kind? The nearest, then .pull, .ball, .limb: a camel from a horse, an otter from a cat. Two join by .meld. The first time takes 5 to 15 s.
 More: art_spec("forms more"): the sliders and place names of each kind
 Beasts: bulk muscle age 0 to 1; legs neck head= muzzle ears tail claws horns wings, about 1 the usual; broad=.6 to 1.6 the muzzle's width; stop=0 to 1 the
-    step from brow to muzzle; hang=0 to 1 ears from upright to hanging; lips=0 to 1 how far they hang;
+    step from brow to muzzle; hang=0 to 1 ears from upright to hanging; lips=0 to 1;
     tall=.6 to 1.6 the muzzle's depth; stout, low=0 to 1: thick legs, low ears
   places, each side _l _r: eye nostril muzzle_side cheek lip ear ear_tip horn horn_tip neck ribs flank shoulder elbow wrist paw hip knee hock
     hindpaw (hoof, hindhoof) wing wing_wrist wing_tip; one: nose muzzle stop crown chin jaw nape throat withers back croup chest breast belly
