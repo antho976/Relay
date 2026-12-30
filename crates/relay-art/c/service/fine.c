@@ -1,6 +1,7 @@
 // `fine`: small tiles and stitches on a model of any origin (fine/fine.h). Here is what it is asked, and in what words it answers.
 #include "service/in.h"
 #include "fine/fine.h"
+#include "fine/tell.h"
 #include "probe/pack.h"
 
 typedef struct { Duty *a; const char *what; size_t i; } Asked;
@@ -130,7 +131,17 @@ Tree *duty_do_fine(Duty *a) {
             if (i) PUSH(m, ask.seams, seam); else PUSH(m, ask.lays, lay);
         }
     }
-    if (!ask.lays.n && !ask.seams.n) return WRONG(a, "fine needs lay=[{\"tile\": \"cordura\", \"on\": \"Cloth\"}] or stitch=[{\"line\": [[x,y,z], ..]}], and out");
+    if (!ask.lays.n && !ask.seams.n) {
+        if (!jot_none(jot_get(a->req, "out"))) return WRONG(a, "fine needs lay=[{\"tile\": \"cordura\", \"on\": \"Cloth\"}] or stitch=[{\"line\": [[x,y,z], ..]}] to write anything");
+        BodyOf body;
+        if (!duty_file_body(a, jot_word_of(m, path), &body)) return NULL;
+        const Faults l = weft_faults(m, &body, a->tool->threads);
+        Tree *v = jot_object(m), *all = jot_list(m);
+        for (size_t i = 0; i < l.n; i++) if (l.p[i].worth >= 1.f) jot_push(m, all, jot_say(m, "%s; %s", l.p[i].text, l.p[i].fix));
+        jot_set(m, v, "ok", jot_bool(m, true));
+        jot_set(m, v, "findings", all);
+        return v;
+    }
     if (!jot_word(jot_get(a->req, "out"), &out) || !jot_ends(out, ".glb")) return WRONG(a, "fine needs out, the .glb it writes");
     if (!(p = service_inside(m, a->root, out, &a->wrong))) return NULL;
     if ((why = weft_put(m, b.p, b.n, &ask, a->tool->threads, &to, &told))) return WRONG(a, "%.*s: %s", TREE_T(path), why);

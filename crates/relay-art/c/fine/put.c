@@ -12,6 +12,7 @@ static void as_one(Ids *of, uint32_t a, uint32_t b) { a = root(of, a); b = root(
 static Ids alike(Mem *m, const int32_t *w, size_t count, size_t n) {
     Ids table = {0}, o = {0};
     size_t room = 16;
+    if (!w) return o;
     while (room < count * 2) room *= 2;
     SIZED(m, table, room); SIZED(m, o, count);
     FILL(table, UINT32_MAX);

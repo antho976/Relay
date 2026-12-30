@@ -2,6 +2,7 @@
 #pragma once
 #include "service/service.h"
 #include "told/told.h"
+#include "review/body.h"
 
 /// One call: what it is asked, and what it is answered with where something is wrong.
 typedef struct { Service *s; Mem *m; const Tree *req; const char *root; ServiceJob *job; MakeTool *tool; Tree *wrong; struct DutyMore *more; bool said_only; } Duty;      // `said_only`: its answer is words, and no asset's file is wanted (built/built.h)
@@ -138,8 +139,10 @@ Tree *duty_do_render(Duty *a);
 Tree *duty_do_effect(Duty *a);
 // adopt.c
 Tree *duty_do_adopt(Duty *a);
+
 // fine.c
 Tree *duty_do_fine(Duty *a);
+bool duty_file_body(Duty *a, const char *rel, BodyOf *out);        // judge.c: what a .glb holds, with its looks
 Tree *duty_origin(Duty *a, const char *rel);                               // what is kept of where a file came from; NULL
 Tree *duty_do_grain(Duty *a);
 /// Two versions of a model beside each other, written: what `diff` says of it. NULL with `wrong`.

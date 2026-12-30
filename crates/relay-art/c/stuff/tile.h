@@ -76,5 +76,5 @@ bool grain_file(Mem *m, const void *png, size_t n, float metres, float strength,
 /// All of them as one DDS, each with its smaller copies, one after another.
 void grain_array(Mem *m, GrainShelf *s, unsigned threads, Bytes *out);
 /// What is in it, as the list beside it says (indented); and the name of a tile's own picture.
-void grain_list(Mem *m, Bytes *out);
+void grain_list(Mem *m, GrainShelf *shelf, Bytes *out);
 void grain_png_name(size_t number, char to[64]);

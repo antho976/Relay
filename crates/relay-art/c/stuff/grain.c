@@ -280,7 +280,7 @@ void grain_png_name(size_t number, char to[64]) {
     memcpy(to + 14, name, n);
     memcpy(to + 14 + n, ".png", 5);
 }
-void grain_list(Mem *m, Bytes *out) {
+void grain_list(Mem *m, GrainShelf *shelf, Bytes *out) {
     JsonOut o = json_out(m, true);
     json_open(&o, '{');
     json_key(&o, "library"); json_whole(&o, GRAIN_LIBRARY);
@@ -298,6 +298,9 @@ void grain_list(Mem *m, Bytes *out) {
         json_open(&o, '[');
         for (int k = 0; k < 2; k++) json_real(&o, round((double)grain_tiles[i].size[k]) / 1000.);
         json_close(&o, ']');
+        // How much it leans by in all, for who makes a surface rougher by it where it is too far off to be seen.
+        const GrainDrawn *d = grain_drawn(shelf, (uint32_t)i + 1);
+        json_key(&o, "leans"); json_real(&o, round((d ? (double)d->lost[GRAIN_COPIES - 1] : 0.) * 1e5) / 1e5);
         json_close(&o, '}');
     }
     json_close(&o, ']');

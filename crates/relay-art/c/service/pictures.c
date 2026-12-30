@@ -133,7 +133,7 @@ Tree *duty_do_grain(Duty *a) {
     if (!png_write(m, &(PngAsk){.wide = 4, .high = 4, .kind = PNG_RGBA, .bits = 8, .how = PNG_QUICK}, none, sizeof none, &b, &w)) return WRONG(a, "T_ArtGrain_None.png: %s", w.why);
     PUSH(m, f, ((MakeFile){"T_ArtGrain_None.png", b}));
     b = (Bytes){0};
-    grain_list(m, &b);
+    grain_list(m, shelf, &b);
     PUSH(m, f, ((MakeFile){"grain.json", b}));
     for (size_t i = 0; i < f.n; i++) {
         const char *to = service_inside(m, a->root, jot_t(jot_fmt(m, "%s/%s", dir, f.p[i].name)), &a->wrong);
