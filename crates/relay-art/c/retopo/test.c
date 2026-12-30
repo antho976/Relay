@@ -3,7 +3,8 @@
 //                   more than two faces, no part lost, as near the form as there are faces for it, and the same from one thread and from four
 //   test edges 1    a block of fine faces: its twelve edges and eight corners stay to the hair
 //   test loops 1    rows round a place are finer there, and "fine" by a list as well
-//   test scan 1     a ball as a scanner has it, shaken and with holes, comes back whole and rounder than it was
+//   test scan 1     a ball as a scanner has it, shaken and with holes, comes back whole and rounder than it was; a corner that is
+//                   missing hides no middle
 //   test quads 1    an .obj has as many faces of four as the mesh was told to have, and a triangle that only lies like half of one stays one
 //   test low 1      for an asset: turned and moved it lies where the body does, and what was marked goes along
 //   test fuzz <n>   n heaps of faces that are no body, with numbers that are none: refused with a reason, or a mesh
@@ -189,7 +190,17 @@ static int scan(uint64_t *h) {
     double off = 0.;
     for (size_t i = 0; i < a.at.n; i++) off = most(off, fabs((double)len(AT(a.at, i)) - 1.));
     if (off > .025) bad("a shaken ball is no ball", off);
-    *h = meshed(&a);
+    // A block that lacks one corner has its middles still: what is not there says nothing against the other side.
+    const Mesh whole = body(&mem, BLOCK, 20);
+    Tris but = {0};
+    for (size_t i = 0; i < faces_of(&whole); i++) {
+        const Tri3 v = tri3_at(&whole, i);
+        if (len(v.p[0]) > 0.f && len(v.p[1]) > 0.f && len(v.p[2]) > 0.f) PUSH(&mem, but, tri_at(&whole, i));
+    }
+    const Mesh less = mesh_of_tris(&mem, whole.at, but), b = clean(&mem, &less, &ask, &told, "a block without a corner");
+    closed(&b, 1, "a block without a corner");
+    if (told.halves != 7) bad("a hole hides a middle, found", told.halves);
+    *h = meshed(&a) ^ meshed(&b);
     mem_close(&mem);
     return 0;
 }
