@@ -23,7 +23,7 @@ static V3 dyed(Bound *b, const char *name, V3 usual) {
 static RShape shaped(const GlobeMesh *g) { return (RShape){.is = SHAPE_MESH, .mesh = {.positions = g->at, .tris = g->tris, .uvs = {true, g->uv}}}; }
 Val call_globe(CALL_ARGS) {
     UNUSED_;
-    OPTIONS(b, "eye", 0, "kind", "at", "look", "r", "both", "color", "inner", "pupil", "open", "narrow", "iris", "bulge", "deep", "white", "veins", "turn", "seed", "mat", "clear", "round", "px");
+    OPTIONS(b, "eye", 0, "kind", "at", "look", "r", "both", "color", "inner", "pupil", "open", "narrow", "iris", "bulge", "deep", "white", "veins", "shine", "turn", "seed", "mat", "clear", "round", "px");
     static const char *const PUPILS[] = {"round", "slit", "level"};
     const Text kind = text(&b, "kind", "human");
     char word[24] = "";
@@ -44,6 +44,10 @@ Val call_globe(CALL_ARGS) {
     if (has(&b, "color")) e.inner = lerp(e.inner, e.color, word[0] == 'h' && word[1] == 'u' ? .45f : .7f);
     e.inner = dyed(&b, "inner", e.inner);
     if (has(&b, "white")) { const V3 was = e.white; e.white = dyed(&b, "white", e.white); for (int k = 0; k < 3; k++) e.far.c[k] = leastf(e.far.c[k] * e.white.c[k] / mostf(was.c[k], 1e-4f), 1.f); }
+    // What shines back out of it at night; its clear skin has it, so another shine is another skin.
+    if (has(&b, "shine")) e.back = mul(dyed(&b, "shine", e.back), .35f);
+    const char *skin = ORB_CLEAR;
+    if (e.back.c[0] + e.back.c[1] + e.back.c[2] > 0.f) skin = call_say(s, "%s%c%s", ORB_CLEAR, word[0] - 'a' + 'A', word + 1);
     const Text pupil = text(&b, "pupil", PUPILS[e.pupil]);
     size_t is = 0;
     while (is < COUNT(PUPILS) && !recipe_is(pupil, PUPILS[is])) is++;
@@ -64,7 +68,7 @@ Val call_globe(CALL_ARGS) {
     const double turn = call_turned(s, real(&b, "turn", 0.), "eye() `turn`");
     const bool both = flag(&b, "both", false);
     const uint32_t round = count_both(&b, "round", 40, 8, 256) / 4 * 4, px = count_both(&b, "px", 1024, 64, 4096);
-    REyes o = {.mat = text(&b, "mat", "Eye"), .clear = text(&b, "clear", ORB_CLEAR), .size = px, .span = here(s)};
+    REyes o = {.mat = text(&b, "mat", "Eye"), .clear = text(&b, "clear", skin), .size = px, .span = here(s)};
     if (BAD) return WRONG_;
     if (!(dlen(look) > 1e-9)) STOP("eye() `look` is the way it looks, such as (0, -1, 0), not nothing");
     if (both && fabs(at.c[0]) < 1e-9) STOP("eye() both=True puts another in the mirror at -x: `at` has to be off the middle, x is 0");
@@ -81,6 +85,10 @@ Val call_globe(CALL_ARGS) {
     }
     o.of = stuff_globes(store(s)->m, &e, stands, n);
     RAssetRecipe *to = call_asset(s, self);
+    for (size_t i = 0; i < store(s)->recipe.assets.n; i++) for (size_t k = 0; k < store(s)->recipe.assets.p[i].eyes.n; k++) {
+        const REyes *had = &store(s)->recipe.assets.p[i].eyes.p[k];
+        if (recipe_alike(had->clear, o.clear) && memcmp(&had->of.back, &o.of.back, sizeof o.of.back)) STOP("eye(): %q is another eye's clear skin here, which shines otherwise at night: give this one a clear= of its own", o.clear);
+    }
     for (size_t i = 0; i < to->eyes.n; i++) if (recipe_alike(to->eyes.p[i].mat, o.mat)) {
         // One more that looks the same wears the same picture.
         RGlobes had = to->eyes.p[i].of, one = o.of;

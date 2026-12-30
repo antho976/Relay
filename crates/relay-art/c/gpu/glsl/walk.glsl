@@ -153,6 +153,60 @@ Open unblocked(vec3 o, vec3 d, float far, bool caustics) {
     return Open(open.left * exp(-max(in_glass, vec3(0.))), open.glass);
 }
 
+// ------------------------------------------------------------------ under the clear of an eye (render/trace.c, bent_to and aimed_bent)
+
+/// The first triangle that is of such a skin, or (`other`) the first that is not.
+Met lens_met(vec3 o, vec3 d, float far, bool other) {
+    Met best = Met(false, FAR, 0., 0., 0u, 0u, 0u);
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, tlas, NO_OPAQUE, MASK_ALL, o, 0., d, min(far, 1e30));
+    while (rayQueryProceedEXT(q)) {
+        if (Q_KIND(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) { continue; }
+        Met m = asked(Q_INST(q, false), Q_PART(q, false), Q_FACE(q, false), Q_FAR(q, false), Q_AT(q, false));
+        if (((mats[m.mat].flags & LENS) == 0u) == other) { rayQueryConfirmIntersectionEXT(q); }
+    }
+    if (Q_KIND(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) { best = asked(Q_INST(q, true), Q_PART(q, true), Q_FACE(q, true), Q_FAR(q, true), Q_AT(q, true)); }
+    return best;
+}
+
+Tri ways_now(uint inst, uint face, uvec3 k, bool runs);
+struct Bent { vec3 way; float far; vec3 at; vec3 n; vec3 out_; };
+const uint BENT_NOWHERE = 0u;
+const uint BENT_BARE = 1u;
+const uint BENT_THERE = 2u;
+Bent ray_in = {};
+
+/// From `from` to a lamp that is `to` away (or, `endless`, that way), beginning with `ray_in.way`.
+uint bent_to(vec3 from, vec3 to, bool endless, float ior, int steps) {
+    bool low = true;
+    float rest = 1.;
+    for (int i = 0; i < steps; i++) {
+        Met m = lens_met(from, ray_in.way, FAR, false);
+        if (!m.ok) { return mix(BENT_NOWHERE, BENT_BARE, i == 0); }
+        Tri at = tri_now(m.inst, m.face);
+        vec3 n = unit(cross(at.b - at.a, at.c - at.a));
+        if (geos[insts[m.inst].id.x].normal != NONE) {
+            Tri w = ways_now(m.inst, m.face, corners_of(m.inst, m.face), false);
+            n = unit(w.a * (1. - m.u - m.v) + w.b * m.u + w.c * m.v);
+        }
+        if (dot(n, ray_in.way) <= 0.) { return mix(BENT_NOWHERE, BENT_BARE, i == 0); }
+        ray_in.at = from + ray_in.way * m.t;
+        ray_in.far = m.t;
+        ray_in.n = n;
+        ray_in.out_ = to;
+        if (!endless) { ray_in.out_ = unit(from + to - ray_in.at); }
+        float c = dot(ray_in.out_, n);
+        low = c <= 0.02;
+        vec3 along = (ray_in.out_ - n * c) / ior;
+        vec3 next = along + n * sqrt(max(1. - dot(along, along), 0.));
+        vec3 off_ = next - ray_in.way;
+        if (i < 3) { ray_in.way = next; } else { ray_in.way = unit(next + ray_in.way); }
+        rest = dot(off_, off_);
+        if (rest < 1e-10) { break; }
+    }
+    return mix(BENT_NOWHERE, BENT_THERE, (steps < 4 || rest < 1e-6) && !low);
+}
+
 /// The most one find may bring that is not the eye's own. What a dark hair gets by way of something bright beside it is
 /// little: one path in many with much of it is a speck.
 float limit() { if (HAIRY && is(SHORT)) { return S.clamp_ * 0.1; } return S.clamp_; }
@@ -585,6 +639,46 @@ const uint EVENLY = 2u;
 const uint LOOK = 3u;
 const uint COMBS = 4u;
 
+vec3 bent_much = vec3(0.);
+/// What of the lamp aimed for gets to a place under the clear of an eye, but for what is in its way outside, in `bent_much`; false where none
+/// of the clear is over the place, and light comes to it as to any other.
+bool through_lens(Aim a, vec3 v) {
+    uint m = innermost(t.inside) - 1u;
+    float ior = mats[m].ior;
+    bool endless = a.far >= FAR;
+    float far = mix(a.far, 1., endless);
+    vec3 from = off(p.at, p.ng);
+    bent_much = vec3(0.);
+    ray_in.way = unit(a.way + p.ng * (1. - min(dot(a.way, p.ng), 0.)));
+    uint is_ = bent_to(from, a.way * far, endless, ior, 16);
+    if (is_ != BENT_THERE) { return is_ == BENT_NOWHERE; }
+    Bent b = ray_in;
+    vec3 l = near(b.way);
+    float side = dot(b.way, p.nv);
+    if (l.z <= 0. || side <= 0.) { return true; }
+    vec3 q = answer(s, sh, v, l).f * min(2. * side / l.z, 1.);
+    // What an animal's eye sends back goes to where it came from, within a few degrees.
+    if (s.metal > 0.5 && mats[m].back != 0u) {
+        const float broad = 0.040;
+        float away = 2. * (1. - clamp(dot(l, v), -1., 1.)) / (broad * broad);
+        if (away < 24.) { q += unpackUnorm4x8(mats[m].back).xyz * (exp(-0.5 * away) / (2. * PI * broad * broad)); }
+    }
+    if (most(q) <= 0. || lens_met(from, b.way, b.far * 0.9998, true).ok) { return true; }
+    // How much of the lamp's own spread is left of it inside: two ways beside this one, bent too.
+    const float step_ = 0.004;
+    Frame e = frame(a.way);
+    vec3 turned[2];
+    for (int k = 0; k < 2; k++) {
+        ray_in = b;
+        if (bent_to(from, unit(a.way + mix(e.a, e.b, bvec3(k == 1)) * step_) * far, endless, ior, 3) != BENT_THERE) { return true; }
+        turned[k] = (ray_in.way - b.way) / step_;
+    }
+    ray_in = b;
+    float spread = min(length(cross(turned[0], turned[1])), 8.);
+    bent_much = q * a.glow * (spread * (1. - fresnel(dot(b.way, b.n), ior)) * mats[m].glass / a.pdf);
+    return true;
+}
+
 void step() {
     vec3 o = t.o;
     vec3 d = t.d;
@@ -618,6 +712,7 @@ void step() {
     vec3 v = vec3(0., 0., 1.);
     bool clear = false;
     bool dims = false;
+    bool under_lens = false;
     vec3 colored = vec3(1.);
     bool wanders = false;
     vec3 under_part = vec3(0.);
@@ -828,7 +923,9 @@ void step() {
             }
             // Nor from inside glass, where every light is through a border that bends its way.
             aims = !is_mirror(s) && !((clear || !p.front) && s.glass >= 1.);
-            aim_n = mix(vec4(p.nv, 1.), vec4(0.), bvec4(s.glass > 0. || s.over > 0.));
+            uint lens = innermost(t.inside);
+            under_lens = lens != 0u && !has(CAUSTICS) && (mats[lens - 1u].flags & LENS) != 0u;
+            aim_n = mix(vec4(p.nv, 1.), vec4(0.), bvec4(s.glass > 0. || s.over > 0. || under_lens));
             dims = t.bounced > 0u;
             after = ON;
         }
@@ -940,6 +1037,12 @@ void step() {
                     vec3 q = strand_answer(way, hair_many(p.at, way, reaches, side.x, hs.wide), side.y);
                     if (most(q) > 1e-6) { much = q * a.glow * (mix(1., 0.5, is(EYE)) / a.pdf); }
                     from_ = p.at + way * (2. * hs.wide);
+                } else if (under_lens && through_lens(a, v)) {
+                    much = bent_much;
+                    from_ = off(ray_in.at, ray_in.n);
+                    to_ = ray_in.out_;
+                    if (a.far < FAR) { reaches = length(p.at + way * a.far - ray_in.at) * 0.9998; }
+                    led = true;
                 } else {
                     vec3 l = near(way);
                     float slant_ = dot(way, p.nv);

@@ -14,7 +14,7 @@ typedef struct {
     float glass, ior, shine, over;
     uint32_t flags; float cut, bumpy; uint32_t group;
     uint32_t pics[4], table; float table_ior; uint32_t grain; float grain_by;
-    V3 other; uint32_t cover, water, strips, soft_on, pad;
+    V3 other; uint32_t cover, water, strips, soft_on, back;
 } Mat;
 LIST(Mat, Mats);
 typedef struct { V3 at; uint32_t kind; V3 glow; uint32_t flags; V3 a; float r; V3 b; float inner; V3 n; float outer, area; uint32_t gobo; float wide; uint32_t fire; } Lamp;
@@ -199,7 +199,8 @@ static Mat mat_put(Loading *w, const Material *o) {
         else gpu_no(w->c, "it has water the card is not told of");
     }
     a.flags = (o->holes == HOLES_NONE ? 0 : o->holes == HOLES_CUT ? 1 : 2) | bit(o->thin, 4) | bit(o->tint, 8) | bit(o->wear.is, 16) | bit(o->dirt.is, 32) | bit(o->other.is, 64) | bit(o->water && o->water->falls, 128) |
-        bit(material_pane(o), 256) | (uint32_t)o->burns << 9 | bit(o->layered, 2048);
+        bit(material_pane(o), 256) | (uint32_t)o->burns << 9 | bit(o->layered, 2048) | bit(o->lens, 4096);
+    for (int k = 0; o->lens && k < 3; k++) a.back |= (uint32_t)roundf(withinf(o->back.c[k], 0.f, 1.f) * 255.f) << (8 * k);
     return a;
 }
 /// Faces that rays have to ask about lie in a part of the tree of their own: the rest cost no questions. `order` and `index` are the mesh's

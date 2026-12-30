@@ -88,8 +88,8 @@ struct Mat {
     /// The other colour of its leaves; and where a cover on it is said, and water (cover.glsl).
     vec3 other; uint cover;
     /// `strips`: of strips of hair, which of the picture's kinds of hair it is (hair.glsl). `soft_on`: light goes under it only
-    /// where this fine tile lies; 0 for all of it.
-    uint water; uint strips; uint soft_on; uint pad1;
+    /// where this fine tile lies; 0 for all of it. `back`: of the clear of an eye, what the eye behind it sends back, 8 bits a colour.
+    uint water; uint strips; uint soft_on; uint back;
 };
 const uint HOLES_CUT = 1u;
 const uint HOLES_BLEND = 2u;
@@ -105,6 +105,8 @@ const uint FALLS = 128u;
 const uint PANE = 256u;
 /// How much of it is there goes by the mesh's fourth channel too: a coat's layers.
 const uint LAYERED = 2048u;
+/// The clear of an eye: what lies in it is lit through it, by light it bends (`through_lens`).
+const uint LENS = 4096u;
 
 layout(std430, set = 0, binding = 0) readonly buffer Setup_ { Setup S; };
 /// Meshes and pictures, kept from one picture to the next, and what is this one's own: tables, what glows, where
