@@ -600,7 +600,10 @@ Mesh wreck_sound(Mem *mem, const Mesh *m, bool smaller) {
         }
     }
     mem_close(&own);
-    return mesh_keep(mem, m, keep);
+    // With nothing to leave out it is the same to the byte.
+    bool all = smaller;
+    EACH(bool, k, keep) all &= k;
+    return all ? *m : mesh_keep(mem, m, keep);
 }
 
 // ---- for the vehicles of other files (clips.h)
