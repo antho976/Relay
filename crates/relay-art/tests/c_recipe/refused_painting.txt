@@ -38,3 +38,5 @@ tex.picture("art/in/x.png", at=(0, 0, 1), size=.2, what="red") # `what`
 tex.layer(color="red", wet=2) # `wet`
 tex.gradient() # no attribute `gradient` || tex.between(
 tex.brush() # no attribute `brush` || tex.paint(
+solid.box((1, 1, 1)).push(tex.strokes([(0, 0, 0), (1, 0, 0)]) * .001) # which are laid as paint
+solid.box((1, 1, 1)).push(tex.cause("joints") * .001) # a solid has none

@@ -17,20 +17,24 @@ RField call_field(Star *s, Val v, const char *what) {
     star_fail(s, "%s should be a number or a field such as tex.edge(.004), not %y `%v`", what, v, v);
     return (RField){0};
 }
-static bool painted(const RField *f) {
+/// What of a field is only there once a thing is painted, and what to take on a solid; NULL: nothing.
+static const char *painted(const RField *f) {
     switch (f->is) {
-        case FIELD_RAISED: case FIELD_SUNK: return true;
-        case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) if (painted(&f->op.of.p[i])) return true; return false;
+        case FIELD_RAISED: case FIELD_SUNK: return "tex.raised or tex.sunk, which are of painted height; on a solid use tex.edge(w) or tex.cavity(w)";
+        case FIELD_STROKES: return "tex.strokes, which are laid as paint: tex.paint(.., thick=.0004) stands up in its pictures; on a solid use its draw([points], wide=.02, high=.01)";
+        case FIELD_JOINT: return "tex.joint, which is near another part, and a solid has none; on a solid use tex.cavity(w)";
+        case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) { const char *is = painted(&f->op.of.p[i]); if (is) return is; } return NULL;
         case FIELD_STEP: return painted(f->step.of);
         case FIELD_CURVE: return painted(f->curve.of);
         case FIELD_WAVE: return painted(f->wave.of);
         case FIELD_POW: return painted(f->pow.of);
-        default: return false;
+        default: return NULL;
     }
 }
 RField call_on_skin(Star *s, Val v, const char *what) {
     RField f = call_field(s, v, what);
-    if (!BAD && painted(&f)) star_fail(s, "%s asks for tex.raised or tex.sunk, which are of painted height; on a solid use tex.edge(w) or tex.cavity(w)", what);
+    const char *is = BAD ? NULL : painted(&f);
+    if (is) star_fail(s, "%s asks for %s", what, is);
     return f;
 }
 /// Between what it lies, and how wide the widest thing in it is; false where nobody can say.

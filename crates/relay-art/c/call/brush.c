@@ -234,7 +234,8 @@ Val call_cause(CALL_ARGS) {
             o = product(s, plus(s, (RField){.is = FIELD_STROKES, .strokes = {NEW(RStrokes, w), STROKES_IS_PAINT}}, (RField){.is = FIELD_STROKES, .strokes = {NEW(RStrokes, n), STROKES_IS_PAINT}}), plus(s, times(s, mid, 1.1), number(.1 + .4 * much))); break; }
         case 6: {
             const RField high = stepped(s, plus(s, (RField){.is = FIELD_AXIS, .axis = 2}, times(s, plus(s, broken, number(-.5)), -hand * 6. * much)), hand * (.4 + 5. * much), 0.), drops = {.is = FIELD_NOISE, .noise = {.kind = PATTERN_KIND_SPOTS, .size = hand * .12, .stretch = {{1., 1., 1.}}, .octaves = 5, .rough = .5, .warp = .3, .seed = k + 3, .share = .45}};
-            o = upper_of(s, stepped(s, high, .35, .95), product(s, stepped(s, high, .02, .3), drops)); break; }
+            // Mud dries thinner here and there, where it was thickest too.
+            o = product(s, upper_of(s, stepped(s, high, .35, .95), product(s, stepped(s, high, .02, .3), drops)), plus(s, times(s, stepped(s, broken, .35, .6), .45), number(.55))); break; }
         default: o = product(s, stepped(s, plus(s, up, times(s, plus(s, large, number(-.5)), .8)), -.3, 1.), times(s, stepped(s, (RField){.is = FIELD_AO, .ao = hand * 4.}, .3, .95), much));
     }
     return call_new_field(s, o);
