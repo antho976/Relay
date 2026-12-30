@@ -1140,6 +1140,7 @@ static void glass(void) {
         "d = Asset(\"SM_Dark\")\nd.add(solid.cyl(r=.05, h=.1), \"Wine\")\nd.done(collide=\"none\")\nmaterial(\"Wine\", glass=1, color=\"#96101c\", depth=.02)\nmaterial(\"Glass\", glass=1)\nmaterial(\"Thin\", glass=.95, ior=1.34, color=\"#d060c0\", depth=.1)\n"
         "def cup(name, r):\n    c = Asset(name)\n    c.add(solid.lathe([(0, 0), (.03, 0), (.03, .06), (.027, .06), (.027, .003), (0, .003)], seg=48), \"Glass\")\n    c.add(solid.cyl(r=r, h=.03, at=(0, 0, .0178), seg=48), \"Thin\")\n    c.done(collide=\"none\")\n"
         "cup(\"SM_Apart\", .0264)\ncup(\"SM_Full\", .0272)\n"
+        "o = Asset(\"SM_Stone\")\no.add(solid.ball(.03), \"Stone\")\no.texture({\"Stone\": [tex.layer(color=\"#808080\", clear=.5)]}, size=64, grain=0)\no.done(collide=\"none\")\n"
         "m = Asset(\"SM_Many\")\nfor i in range(6): m.add(solid.ball(.01, at=(i * .02, 0, 0), seg=32), \"Red\")\nm.done(collide=\"none\", tris=1800)\n"
         "e = Asset(\"SM_Rim\")\ne.add(solid.sheet([(0, 0), (.05, 0), (.05, .02), (.042, .03), (0, .03)], [[(.035 + .004 * cos(k * pi / 12), .015 + .004 * sin(k * pi / 12)) for k in range(24)]], .002).bevel(.0004), \"Red\")\ne.done(collide=\"none\")\n";
     char dir[] = "/tmp/art-service-XXXXXX";
@@ -1171,6 +1172,7 @@ static void glass(void) {
     const char *apart = strstr(said, "Thin stands off");
     if (!apart || strstr(apart + 1, "Thin stands off")) SAY("a gap round one drink and none round the other: %s\n", said);
     if (strstr(said, "no area") || strstr(said, "open edges")) SAY("a bevelled sheet with a hole has slivers or is open: %s\n", said);
+    if (!strstr(said, "a layer of Stone says clear=") || strstr(said, "a layer of Glass says")) SAY("clear= on a stone is not told, or on glass it is: %s\n", said);
     const char *many_ = strstr(said, "\"SM_Many\"");
     const char *so = many_ ? strstr(many_, "\"tris\":") : NULL;
     if (!so || atoi(so + 7) > 1800 || atoi(so + 7) < 600) SAY("not thinned to 1800 as a whole: %s\n", said);

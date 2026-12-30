@@ -574,6 +574,17 @@ static int looks(void) {
         float a = to_radians((float)tilt), is = world_see(&world, v3(0.f, cosf(a), sinf(a))).c[1];
         if (!(is > .5f && is < 4.f)) SAY("from %d degrees over it a coin in an icon's light shows %.2f\n", tilt, (double)is);
     }
+    // A file says 1 where a picture says how much it is metal: leather made smoother is leather yet, and steel is steel.
+    for (int steel = 0; steel < 2; steel++) {
+        const Rgba px[2] = {{{0, 128, steel ? 255 : 0, 255}}, {{0, 128, steel ? 250 : 0, 255}}};
+        const Picture said = {2, 1, px};
+        const LookMat was = {.mat = {.name = "Hide", .metal = 1.f, .rough = 1.f, .orm_map = {.of = &said}}};
+        LookMat is = {0};
+        const MatAsk ask = {.rough = {true, .3f}}, less = {.metal = {true, 0.f}};
+        const char *no = NULL;
+        if (!look_onto(&m, &ask, &was, NULL, &is, &no) || is.mat.metal != (float)steel || is.mat.rough != .3f) SAY("a rougher %s is metal by %.2f\n", steel ? "steel" : "hide", (double)is.mat.metal);
+        if (!look_onto(&m, &less, &was, NULL, &is, &no) || is.mat.metal != 0.f || fabsf(is.mat.rough - .5f) > .01f) SAY("no metal any more, it is rough by %.2f\n", (double)is.mat.rough);
+    }
     // Fire is orange in smoke as it is in a flame, unless another tone is said.
     char dir[] = "/tmp/art-looks-XXXXXX";
     const char *why;
