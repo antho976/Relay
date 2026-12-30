@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""faults.py <program> [disk|short|memory|spoilt ..] [part=<i>/<n>] [secs=<seconds>]: what the tool does when the machine goes wrong under it.
+"""faults.py <program> [disk|short|memory|spoilt ..] [part=<i>/<n>] [secs=<seconds>] [most=<places a story>]: what the tool does when the machine goes wrong under it.
 
 <program>: the whole tool with fuzz/test_faults.c linked in, under the checkers (fuzz/faults.sh builds it). Each story is a worktree, some calls before and
 one that is tried. It is asked once well, which says what files it leaves and how many places it passes where a file is changed or memory asked for; then
@@ -201,7 +201,11 @@ def after(story, w, fault, r, whole=False):
     if diff := [f for f in story.same(now, story.well) if not LEFT.search(f)]: tell(story, fault, f"other files afterwards: {diff[:4]}", w)
 
 
-def turns(l): return [x for i, x in enumerate(l) if i % parts == part]
+def turns(l):
+    """Its share of them; of more than `most` a draw that is the same for every part."""
+    l = list(l)
+    if (most := int(said.get("most", 0))) and len(l) > most: l = [l[i] for i in sorted(random.Random(len(l)).sample(range(len(l)), most))]
+    return [x for i, x in enumerate(l) if i % parts == part]
 
 
 def disk(story):
