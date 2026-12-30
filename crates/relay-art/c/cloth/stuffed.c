@@ -2,7 +2,6 @@
 // a little more of it than the form needs, is held short along its seams and cords, and is let fall round what fills it. So its folds are the cloth's own.
 #include "cloth/in.h"
 #include "tex/noise.h"
-#include <stdlib.h>
 
 Why order_remesh(Mem *mem, const Mesh *m, float edge, float sharp, unsigned threads, Mesh *out);        // model/model.h, whose names clash with recipe.h's
 
@@ -183,6 +182,38 @@ static Why lined(Mem *m, const RStuffed *r, Soft *s, const Bvh *skin, double ste
     }
     return NULL;
 }
+/// Points that were moved onto lines lie unevenly, and a side of almost no length tears: they are spread again, those of a line along it.
+static void spread(Mem *m, Soft *s, const Bvh *skin) {
+    const SideList e = cloth_sides_of(m, s->tris);
+    const size_t n = s->at.n;
+    Ids lines = {0};
+    D3s sum = {0};
+    Reals many = {0};
+    ZEROED(m, lines, n);
+    for (size_t i = 0; i < s->lines.n; i++) for (size_t k = 0; k < AT(s->lines, i).v.n; k++) {
+        const Line *l = &AT(s->lines, i);
+        AT(lines, AT(l->v, k)) += !l->closed && (!k || k + 1 == l->v.n) ? 2 : 1;
+    }
+    for (int turn = 0; turn < 6; turn++) {
+        sum = (D3s){0};
+        many = (Reals){0};
+        ZEROED(m, sum, n);
+        ZEROED(m, many, n);
+        #define NEXT(a, b) do { const uint32_t a_ = (a), b_ = (b); AT(sum, a_) = dadd(AT(sum, a_), AT(s->at, b_)); AT(many, a_) += 1.; } while (0)
+        for (size_t i = 0; i < e.ends.n; i++) for (int k = 0; k < 2; k++) if (!AT(lines, AT(e.ends, i).v[k])) NEXT(AT(e.ends, i).v[k], AT(e.ends, i).v[!k]);
+        for (size_t i = 0; i < s->lines.n; i++) {
+            const Line *l = &AT(s->lines, i);
+            for (size_t k = 0; k < l->v.n; k++) if (AT(lines, AT(l->v, k)) == 1) { NEXT(AT(l->v, k), AT(l->v, (k + 1) % l->v.n)); NEXT(AT(l->v, k), AT(l->v, (k + l->v.n - 1) % l->v.n)); }
+        }
+        #undef NEXT
+        for (size_t i = 0; i < n; i++) {
+            Near on;
+            if (!(AT(many, i) > 0.)) continue;
+            const D3 to = dadd(dmul(AT(s->at, i), 0.5), dmul(AT(sum, i), 0.5 / AT(many, i)));
+            if (bvh_nearest(skin, narrow(to), 1e6f, &on)) AT(s->at, i) = wide(on.at);
+        }
+    }
+}
 /// What is past where it is open goes, and points that are of nothing then.
 static Why opened(Mem *m, const RStuffed *r, Soft *s) {
     if (!r->open.n) return NULL;
@@ -361,7 +392,14 @@ static void cut_long(Mem *m, const RClothFall *f, Soft *s, double reach) {
         const double l = most(dlen(d), 1e-9);
         const uint32_t own = book_has(&is, side_key(v.v[0], v.v[1]));
         if (own != NOT_ONE) { const Line *x = &AT(s->lines, own); const double k = x->is == CORD ? 1. - x->tight : 1. + f->slack * 0.25 - x->tight; PUSH(m, rest, l * k); continue; }
-        const double spare = f->slack * most(1. + 1.1 * grain(p, reach * 3., seed + 3), 0.1);
+        // What is drawn in takes cloth from round it.
+        double drawn_ = 0.;
+        for (size_t j = 0; j < r->pull.n; j++) {
+            const RSoftPull *q = &AT(r->pull, j);
+            const double deep = q->to.is ? dlen(dsub(q->to.v, q->at)) : fabs(q->deep), wide_ = most(deep * 2.5, 1e-6);
+            drawn_ = most(drawn_, 0.35 * exp(-squared(dlen(dsub(p, q->at)) / wide_)));
+        }
+        const double spare = drawn_ + f->slack * most(1. + 1.1 * grain(p, reach * 3., seed + 3), 0.1);
         double along = 1. + spare, across = 1. + spare, much = 0.;
         D3 way = dmul(d, 1. / l);
         for (size_t j = 0; j < s->lines.n; j++) {
@@ -476,12 +514,14 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
     const D3 wide_ = dsub(hi, lo);
     const double size = (wide_.c[0] + wide_.c[1] + wide_.c[2]) / 3., reach = within(size * 0.12, coarse * 1.5, 0.08), volume = cloth_volume(s.at, s.tris);
     const Bvh skin = tree_of(m, s.at, s.tris, threads);
-    if ((why = lined(m, r, &s, &skin, coarse)) || (why = opened(m, r, &s))) goto done;
+    if ((why = lined(m, r, &s, &skin, coarse))) goto done;
+    spread(m, &s, &skin);
+    if ((why = opened(m, r, &s))) goto done;
     panels_of(m, &s, threads);
     // ---- what it lies on: what is packed in it, what is hard in it, and what is under it
     LIST(ClothWall *, Walls);
     Walls list = {0};
-    if (r->fill == SOFT_PACKED) {
+    if (r->fill == SOFT_PACKED || r->fill == SOFT_WOOL) {
         Pack pack = {.by = r->give, .lumps = r->lumps, .size = size * 0.33, .out = r->plump, .seed = (uint32_t)f->seed + 11};
         Soft core = {0};
         V3s at = {0};
@@ -537,7 +577,7 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
         if (r->fill == SOFT_GRAIN) rule.air += 2.5;
         // ---- what fills it
         const double fills = volume * r->full;
-        if (r->fill == SOFT_WOOL || r->fill == SOFT_GRAIN) {
+        if (r->fill == SOFT_AIR || r->fill == SOFT_GRAIN) {
             const double each = r->weight * fills / (double)n;
             SIZED(m, b.pull, p.at.n);
             for (size_t i = 0; i < p.at.n; i++) {
@@ -547,13 +587,13 @@ Why cloth_stuffed(Mem *mem, const ClothFalls *o, ClothFallen *out) {
                 AT(b.mass, i) = now;
             }
         }
-        if (r->fill == SOFT_WOOL) { b.blown = true; b.air = fills; }
+        if (r->fill == SOFT_AIR) { b.blown = true; b.air = fills; }
         if (r->fill == SOFT_GRAIN) {
             b.sink = r->weight * 9.81 * f->gravity;
             b.filled = fills;
             if (!rule.on.floored && !walls.n && !f->pin.n && !r->pull.n) { rule.on.floored = true; rule.on.floor = lo.c[2] - rule.on.gap; }
         }
-        if (r->fill == SOFT_PACKED) b.press = getenv("SP") ? atof(getenv("SP")) : PACKED;
+        b.press = r->fill == SOFT_PACKED ? PACKED : r->fill == SOFT_WOOL ? PACKED * 2. : 0.;
         if (level) { rule.from = most(rule.time - 1., rule.time * 0.5); rule.time = rule.from + 1.; }
         (void)cloth_freed(&b, &rule.on);
         if ((why = cloth_falls(m, o, &b, &rule, 0, &none, &fell))) goto done;

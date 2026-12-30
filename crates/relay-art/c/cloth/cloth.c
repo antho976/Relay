@@ -6,7 +6,7 @@
 static const double NEAR = 0.0012;   // how far a point near a wall moves before it asks again
 static const double MOST_OF_ALL = 1.7976931348623157e308;
 static const float FAR = 0.25f;
-static const double LEANS = 0.5;      // past this nothing is looked for
+static const double LEANS = 0.5, HOLDS = 4.;      // past this nothing is looked for
 
 /// What a point knows of a wall.
 typedef struct { D3 at; double good; D3 q, n; float far; bool plane; } Near;
@@ -234,6 +234,8 @@ static void filled(const ClothBody *b, Tris tris, D3s x, D3s v, Reals w, double 
     }
     if (flows) {
         const double all = (SPOT(wide_, 0)[1] - SPOT(wide_, 0)[0]) * (SPOT(wide_, 1)[1] - SPOT(wide_, 1)[0]), high = most(hi - lo, 1e-6);
+        // It holds together: what would move it less than that leaves it where it is.
+        for (size_t i = 0; i < x.n; i++) if (AT(w, i) > 0. && AT(x, i).c[2] < *level) { const double l = dlen(AT(v, i)); if (l > 0.) AT(v, i) = dmul(AT(v, i), most(1. - HOLDS * dt / l, 0.)); }
         *level = within(*level + within((b->filled - below) / most(across, all * 0.25 + 1e-12), -high, high) * least(dt / 0.04, 1.), lo, hi + 2. * high);
     }
 }

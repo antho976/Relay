@@ -3217,10 +3217,12 @@ MANY(RSoftSewns, RSoftSewn)
 WORDS(RSoftFill, "SoftFill", LOWER,
     // Keeps the form it was given, and gives a little.
     U(SOFT_PACKED, "Packed")
-    // Feathers, foam, wool: as large as it is told, and heavy.
+    // Foam, wool, down: its form too, evener, and it presses harder.
     U(SOFT_WOOL, "Soft")
     // Flour, sand, beans: sinks to where it is held.
     U(SOFT_GRAIN, "Grain")
+    // As much of it as it is told, and it takes the shape that holds it.
+    U(SOFT_AIR, "Air")
     U(SOFT_NONE, "None"))
 // Cloth sewn to a form and filled.
 STRUCT(RStuffed, "Stuffed",
