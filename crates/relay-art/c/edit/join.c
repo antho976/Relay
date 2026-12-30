@@ -30,7 +30,9 @@ static Why rim_of(Edit *w, const EditNet *n, const EditChoice *what, const char 
             if (!p.on.p[i]) continue;
             const EditEdge *x = &AT(n->e, i);
             if (x->many != 1) return edit_why(w->m, "%s: the edge at %s has faces on both sides. Choose the faces that stand in the opening, or delete(..) them", who, edit_spot(w->own, dbetween(AT(e->at, x->a), AT(e->at, x->b), .5)));
-            const uint32_t c = x->c[0] == NONE ? x->c[1] : x->c[0], a = AT(e->c, c), b = AT(e->c, edit_next(e, n, c));
+            const uint32_t c = x->c[0] == NONE ? x->c[1] : x->c[0];
+            if (!AT(e->f, AT(n->face, c)).n) return edit_why(w->m, "%s are edges of the faces the other end takes out", who);
+            const uint32_t a = AT(e->c, c), b = AT(e->c, edit_next(e, n, c));
             if (AT(next, b) != NONE) return edit_why(w->m, "%s touch themselves at %s", who, edit_spot(w->own, AT(e->at, b)));
             AT(next, b) = a;
             first = b;

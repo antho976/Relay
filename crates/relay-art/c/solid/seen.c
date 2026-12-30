@@ -144,7 +144,7 @@ Bvh solid_tree(Mem *mem, const Mesh *m, unsigned threads) {
     return b;
 }
 
-static bool carried(const char *n) { return !strcmp(n, "uv") || !strcmp(n, "wear") || !strcmp(n, "inner") || !strcmp(n, "strip") || !strncmp(n, MARK, sizeof MARK - 1); }
+static bool carried(const char *n) { return !strcmp(n, "uv") || !strcmp(n, "wear") || !strcmp(n, "inner") || !strcmp(n, "strip") || !strncmp(n, MARK, sizeof MARK - 1) || !strncmp(n, "face:", 5); }
 Mesh solid_plain(Mem *mem, const Mesh *m, unsigned threads) {
     Mem own;
     mem_open(&own);

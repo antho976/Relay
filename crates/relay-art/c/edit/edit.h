@@ -75,7 +75,7 @@ struct EditMesh {
     EditWords names;
     EditSets sets;                          // what a label stands for: places in `names`; the first is none
     EditLayers layers;                      // marks of points that came along
-    Ids shown;                              // places in `names`: a mark for paint each, "mark:rim", sharp at the border where it is of faces
+    Ids shown;                              // places in `names`: a mark for paint each: layers "mark:rim" by point and, of faces, "face:rim"
 };
 
 Why edit_open(Mem *mem, const Mesh *m, EditMesh *out);

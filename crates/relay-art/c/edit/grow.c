@@ -228,6 +228,19 @@ static D3 inward(D3 u, D3 v, D3 n, D3 m) {
     const double k = 1. + ddot(a, b);
     return k > .08 ? dmul(s, 1. / k) : dmul(dway(dsub(v, u)), 3.);
 }
+/// A point of an outline on its way in: where it is and goes, and the edge after it, its way and the normal of its face.
+typedef struct { D3 at, by, way, out; uint32_t id; } Post;
+LIST(Post, Posts);
+static double off_line(D3 p, D3 a, D3 b) {
+    const D3 way = dsub(b, a);
+    return dlen(dsub(p, dadd(a, dmul(way, within(ddot(dsub(p, a), way) / most(ddot(way, way), 1e-300), 0., 1.)))));
+}
+/// Whether an outline set in, edges of two points each, comes nearer than `by` to some of the one it came from: two parts of that have met. Where.
+static bool crowded(const D3s *in, const D3s *out, double by, D3 *where) {
+    for (size_t i = 0; i + 1 < in->n; i += 2) for (size_t j = 0; j + 1 < out->n; j += 2)
+        if (off_line(in->p[i], out->p[j], out->p[j + 1]) < by || off_line(out->p[j], in->p[i], in->p[i + 1]) < by) { *where = in->p[i]; return true; }
+    return false;
+}
 Why edit_inset(Edit *w) {
     EditMesh *e = w->e;
     const EditStep *s = w->s;
@@ -250,6 +263,7 @@ Why edit_inset(Edit *w) {
         if (!rims.n) return "these faces are all there is of the body, they have no outline to be set in from";
         points_in(w->own, e, mine, g, &here);
         for (size_t i = 0; i < here.all.n; i++) AT(to, here.all.p[i]) = here.all.p[i];
+        D3s inner = {0}, outer = {0};
         for (size_t l = 0; l < rims.n; l++) {
             const Ids *r = &rims.p[l];
             D3s by = {0};
@@ -268,18 +282,51 @@ Why edit_inset(Edit *w) {
                 }
                 PUSH(w->own, by, d);
             }
+            // Each edge goes in by as much; one that has come to nothing on the way is gone, and the two beside it meet.
+            Posts post = {0};
             for (size_t i = 0; i < r->n; i++) {
-                // An edge that has come to nothing: as far as it can be set in.
-                const size_t j = (i + 1) % r->n;
-                const D3 a = AT(e->at, AT(e->c, AT(*r, i))), b = AT(e->at, AT(e->c, AT(*r, j))), way = dway(dsub(b, a));
-                const double shrinks = ddot(dsub(AT(by, i), AT(by, j)), way);
-                if (shrinks > 1e-9 && dlen(dsub(b, a)) / shrinks < room) { room = dlen(dsub(b, a)) / shrinks; tight = dbetween(a, b, .5); }
+                const uint32_t c = AT(*r, i), v = AT(e->c, c);
+                PUSH(w->own, post, (Post){AT(e->at, v), AT(by, i), dway(dsub(AT(e->at, AT(e->c, edit_next(e, &n, c))), AT(e->at, v))), edit_normal(e, AT(n.face, c)), (uint32_t)i});
+            }
+            Ids at = {0};                       // by point of the rim: the post it goes with
+            for (uint32_t i = 0; i < r->n; i++) PUSH(w->own, at, i);
+            for (double gone = 0.; gone < s->by; ) {
+                double next = s->by - gone;
+                size_t least_ = SIZE_MAX;
+                for (size_t i = 0; i < post.n; i++) {
+                    const Post *a = &post.p[i], *b = &post.p[(i + 1) % post.n];
+                    const double long_ = ddot(dsub(b->at, a->at), a->way), shrinks = ddot(dsub(a->by, b->by), a->way);
+                    if (shrinks > 1e-9 && long_ / shrinks < next * (1. + 1e-6)) { next = most(long_ / shrinks, 0.); least_ = i; }
+                }
+                gone += next;
+                if (least_ != SIZE_MAX && post.n < 4) { if (gone < room) { room = gone; tight = post.p[least_].at; } break; }
+                for (size_t i = 0; i < post.n; i++) post.p[i].at = dadd(post.p[i].at, dmul(post.p[i].by, next));
+                if (least_ == SIZE_MAX) break;
+                const size_t j = (least_ + 1) % post.n, i = least_, before = (i + post.n - 1) % post.n;
+                Post *a = &AT(post, i);
+                const Post b = AT(post, j);
+                for (size_t k = 0; k < at.n; k++) if (at.p[k] == b.id) at.p[k] = a->id;
+                a->at = dbetween(a->at, b.at, .5);
+                a->way = b.way;
+                a->out = b.out;
+                a->by = inward(AT(post, before).way, b.way, AT(post, before).out, b.out);
+                for (size_t k = j; k + 1 < post.n; k++) post.p[k] = post.p[k + 1];
+                post.n--;
             }
             if (s->by >= room * (1. - 1e-6)) continue;
+            Ids point = {0};
+            SIZED(w->own, point, r->n);
+            for (size_t i = 0; i < post.n; i++) {
+                AT(point, post.p[i].id) = edit_point(w, post.p[i].at, AT(e->c, AT(*r, post.p[i].id)));
+                PUSH(w->own, inner, post.p[i].at);
+                PUSH(w->own, inner, post.p[(i + 1) % post.n].at);
+            }
             for (size_t i = 0; i < r->n; i++) {
-                const uint32_t v = AT(e->c, AT(*r, i)), o = edit_point(w, dadd(AT(e->at, v), dmul(AT(by, i), s->by)), v);
+                const uint32_t o = AT(point, AT(at, i));
                 PUSH(w->own, now, o);
-                AT(to, v) = o;
+                AT(to, AT(e->c, AT(*r, i))) = o;
+                PUSH(w->own, outer, AT(e->at, AT(e->c, AT(*r, i))));
+                PUSH(w->own, outer, AT(e->at, AT(e->c, AT(*r, (i + 1) % r->n))));
             }
             for (size_t i = 0; i < r->n; i++) {
                 const size_t j = (i + 1) % r->n;
@@ -287,6 +334,12 @@ Why edit_inset(Edit *w) {
                 edit_call_face(w, f, ring);
             }
         }
+        // Two parts of an outline that have met: across a neck, or a hole's with the one round it.
+        D3 mid, face;
+        middle_of(e, mine, &mid, &face);
+        bool flat = inner.n < 4000;
+        for (size_t i = 0; i < mine->n && flat; i++) flat = ddot(edit_normal(e, mine->p[i]), face) > .999;
+        if (flat && crowded(&inner, &outer, s->by * .99, &tight)) return edit_why(w->m, "set in by %g the outline runs into itself at %s: less, or slice() it there first", s->by, edit_spot(w->own, tight));
         for (size_t i = 0; i < mine->n; i++) {
             Ids now = {0};
             const uint32_t f = mine->p[i];

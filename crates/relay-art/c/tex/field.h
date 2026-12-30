@@ -163,7 +163,7 @@ struct Scene {
     Probes probes;
     Frames frames;
     Puts stamps;
-    Marks marks;
+    Marks marks, sharp;            // sharp: by face, for one that ends at an edge (c/edit)
     Overs relief;
     bool tiled;                    // the picture is to repeat, every `tile` metres
     float tile;
@@ -185,6 +185,7 @@ struct Batch {
     V2s flat, uv;                  // in the picture, 0 to 1, down
     Numbers part, at;              // of which part; which pixel
     Rounds of;
+    Numbers face;                  // which of the mesh it lies on, where the scene has sharp marks
     struct Had *had;               // what was worked out here already
 };
 void batch_open(Batch *b);

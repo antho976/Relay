@@ -24,8 +24,7 @@ static EditMesh opened(Mem *m, const Shape *s) {
 }
 static Report told(Mem *m, const EditMesh *e) { const Mesh mesh = edit_closed(m, e); const Mesh one = mesh_weld(m, &mesh, 0.f, 1); return mesh_report(&one, 1); }
 /// By its points as they are numbered: two bodies that lie on each other are two.
-/// (A mark splits points where it ends: none here.)
-static Report by_number(Mem *m, const EditMesh *e) { EditMesh bare = *e; bare.shown = (Ids){0}; const Mesh mesh = edit_closed(m, &bare); return mesh_report(&mesh, 1); }
+static Report by_number(Mem *m, const EditMesh *e) { const Mesh mesh = edit_closed(m, e); return mesh_report(&mesh, 1); }
 static bool done(Mem *m, EditMesh *e, const char *what, EditStep s) {
     s.line = 7;
     Why why = edit_step(m, e, &s);
@@ -209,6 +208,20 @@ static void known(void) {
     e = opened(&m, &notched);
     done(&m, &e, "notched, set in", (EditStep){.is = EDIT_INSET, .what = OF("top"), .by = .08, .deep = .05, .each = true});
     is(&m, &e, "notched, set in", 0, 0.);
+    // An outline with short edges goes farther in than they are long, and one with a neck no farther than that lets it.
+    e = opened(&m, &box);
+    done(&m, &e, "corners off", (EditStep){.is = EDIT_BEVEL, .what = {.of = WORDS("edges"), .runs = true, .along = {{0., 0., 1.}}}, .by = .05, .n = 3});
+    done(&m, &e, "far in", (EditStep){.is = EDIT_INSET, .what = OF("top"), .by = .3, .deep = .2, .name = "deep"});
+    is(&m, &e, "far in", 0, 0.);
+    if (e.f.n) { const EditChoice c = OF("deep"); EditSeens l = {0}; uint32_t kind; const Why why2 = edit_list(&m, &e, &c, &kind, &l); if (why2 || l.n != 1 || l.p[0].n != 4 || fabs(l.p[0].size - .16) > 1e-6) SAY("far in: %s, %zu faces of %u sides, %g", why2 ? why2 : "", l.n, l.n ? l.p[0].n : 0, l.n ? l.p[0].size : 0.); }
+    {
+        const Shape bite = {.is = SHAPE_BOX, .box = {{{.4, .45, 3.}}, 0., 1}}, up = {.is = SHAPE_MOVED, .of = &bite, .moved = xf_move(d3(0., .275, 0.))}, down = {.is = SHAPE_MOVED, .of = &bite, .moved = xf_move(d3(0., -.275, 0.))};
+        const Shape neck = {.is = SHAPE_MIX, .of = &box, .mix = {MIX_CUT, {(Shape[]){up, down}, 2, 2}}};
+        e = opened(&m, &neck);
+        const EditStep in = {.is = EDIT_INSET, .what = OF("top"), .by = .06};
+        const Why why = edit_step(&m, &e, &in);
+        if (!why || !strstr(why, "runs into itself")) SAY("a neck: %s", why ? why : "goes through");
+    }
     // Two put side by side and welded are one, without the wall between them.
     e = opened(&m, &box);
     const Shape beside = {.is = SHAPE_MOVED, .of = &box, .moved = xf_move(d3(1., 0., 0.))};
@@ -240,10 +253,14 @@ static void known(void) {
     is(&m, &e, "marked", 24, 1.);
     {
         const Mesh seen = edit_closed(&m, &e);
-        const Layer *l = mesh_layer(&seen, "mark:lid");
+        const Layer *l = mesh_layer(&seen, "face:lid"), *p = mesh_layer(&seen, "mark:lid");
         size_t on = 0;
-        if (!l || l->data.f32.n != seen.at.n) SAY("mark: there is none"); else for (size_t i = 0; i < seen.at.n; i++) { on += l->data.f32.p[i] > .5f; if (l->data.f32.p[i] > .5f && seen.at.p[i].c[2] < .4999f) SAY("mark: it runs over"); }
-        if (on != 9) SAY("mark: %zu points, not 9", on);
+        if (!l || !p || l->data.f32.n != faces_of(&seen) || p->data.f32.n != seen.at.n) SAY("mark: there is none");
+        else for (size_t f = 0; f < l->data.f32.n; f++) if (l->data.f32.p[f] > .5f) {
+            on++;
+            for (uint32_t i = AT(seen.from, f); i < AT(seen.from, f + 1); i++) if (AT(seen.at, AT(seen.corners, i)).c[2] < .4999f || AT(p->data.f32, AT(seen.corners, i)) < .5f) SAY("mark: it runs over");
+        }
+        if (on != 4) SAY("mark: %zu faces, not 4", on);
     }
     const EditMesh same = edit_copy(&m, &e);
     if (same.f.n != e.f.n || same.names.n != e.names.n) SAY("a copy is not the same");
@@ -261,6 +278,7 @@ static void words(void) {
         {{.is = EDIT_BEVEL, .what = {.of = WORDS("top"), .runs = true, .along = {{0., 0., 1.}}}, .by = .1, .n = 1}, "runs along (0, 0, 1)"},
         {{.is = EDIT_INSET, .what = OF("neck"), .by = .6}, "less than 0.5"},
         {{.is = EDIT_BEVEL, .what = OF("neck"), .by = .6, .n = 2}, "less than 0.5"},
+        {{.is = EDIT_INSET, .what = OF("neck.rim"), .by = .1}, "it takes faces"},
         {{.is = EDIT_INSET, .what = OF("sharp"), .by = .1}, "it takes faces"},
         {{.is = EDIT_FILL, .what = OF("open")}, "nothing is open"},
         {{.is = EDIT_CUT, .what = OF("all"), .way = {{0., 0., 1.}}, .at = {(double[]){9.}, 1, 1}}, "lies from -0.5 to 1.5"},

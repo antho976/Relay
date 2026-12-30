@@ -417,7 +417,9 @@ void field_run(const Field *f, Batch *b, const Scene *s, Floats out) {
             break;
         case F_MARK: {
             row_fill(out, 0.f);
-            const Mark *m = NULL;
+            const Mark *m = NULL, *sharp = NULL;
+            for (size_t i = 0; i < s->sharp.n && !sharp; i++) if (!strcmp(AT(s->sharp, i).name, f->name)) sharp = &AT(s->sharp, i);
+            if (sharp && b->face.n == n) { for (size_t i = 0; i < n; i++) o[i] = AT(b->face, i) < sharp->v.n ? AT(sharp->v, AT(b->face, i)) : 0.f; break; }
             for (size_t i = 0; i < s->marks.n && !m; i++) if (!strcmp(AT(s->marks, i).name, f->name)) m = &AT(s->marks, i);
             if (m) for (size_t i = 0; i < n && i < b->of.n; i++) {
                 Round r = AT(b->of, i);
