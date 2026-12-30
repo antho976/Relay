@@ -16,7 +16,7 @@ one() { t=$1
   rm -f "$r/raw/$t".*; ulimit -s 65536 2>/dev/null
   # In pieces, so that one that stops costs only its own.
   find "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" -type f | sort > "$r/$t.list"
-  LLVM_PROFILE_FILE="$r/raw/$t.%p.profraw" timeout "${LONG:-600}" xargs -a "$r/$t.list" -n 400 "$r/$t.run" > "$r/$t.log" 2>&1
+  LLVM_PROFILE_FILE="$r/raw/$t.%p.profraw" timeout "${LONG:-1500}" xargs -a "$r/$t.list" -n 100 "$r/$t.run" > "$r/$t.log" 2>&1
   echo "played $t: $(wc -l < "$r/$t.list") files, ended $?"; rm -f "$r/$t.run"; }
 export -f one; export base how r to
 printf '%s\n' $all | xargs -P"${AT_ONCE:-4}" -I{} bash -c 'one {}'
