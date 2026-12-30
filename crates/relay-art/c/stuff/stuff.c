@@ -63,6 +63,7 @@ static double usual(const RField *f) {
         case FIELD_SCALES: return f->scales.is_ == SCALE_IS_RISE ? .6 : f->scales.is_ == SCALE_IS_EACH ? .5 : .16;
         case FIELD_ADOPT: return f->adopt.is_ == ADOPT_IS_ROUGH ? .6 : f->adopt.is_ == ADOPT_IS_OWN ? 1. : 0.;
         case FIELD_PRINT: return .9;
+        case FIELD_GLOBE: return f->globe.is_ == GLOBE_IS_ROUGH ? .3 : 0.;
         case FIELD_OP: {
             if (!f->op.of.n) return 0.;
             double a = usual(&AT(f->op.of, 0));
@@ -106,6 +107,7 @@ bool stuff_plainly(Text name, const RMat *mat, RStuff *out) {
             else if (l->color->is == PAINT_SCAN) c = stuff_scan_plain(&l->color->scan);
             else if (l->color->is == PAINT_ADOPT || l->color->is == PAINT_OWN) c = d3(.5, .5, .5);           // its file is not read yet
             else if (l->color->is == PAINT_PRINT) c = stuff_print_plain(&l->color->print);
+            else if (l->color->is == PAINT_GLOBE) c = l->color->globe.color;
             else {
                 const D3s *of = &l->color->ramp.b;
                 if (!of->n) give_up("a ramp of no colours");

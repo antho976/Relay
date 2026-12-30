@@ -16,7 +16,7 @@ typedef enum { GREEN_UNREAL, GREEN_GODOT } Green;
 typedef enum { OUT_GLB, OUT_PNG, OUT_PNG16, OUT_BOTH, OUT_DDS } OutTo;
 
 /// Some of a model's materials, painted on a picture of their own.
-typedef struct { const char *name; Words mats; uint32_t size, margin; } SheetSet;
+typedef struct { const char *name; Words mats; uint32_t size, margin; bool keep; } SheetSet;
 LIST(SheetSet, SheetSets);
 /// `a.texture(...)`.
 typedef struct {
@@ -29,6 +29,7 @@ typedef struct {
     double cage;                   // 0 for not said
     Denses dense;
     bool keep;                     // the UVs the parts have
+    bool alike;                    // what lies over one another on them means to
     double grain;                  // how strong the fine tiles are over it
     Green green;
     OutTo out;

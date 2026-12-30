@@ -1,4 +1,5 @@
 #include "stuff/asks.h"
+#include "stuff/orb.h"
 #include "stuff/adopted.h"
 #include "stuff/printed.h"
 #include "stuff/course.h"
@@ -472,9 +473,25 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
     scan_read(&l, a->is, b->p, b->n, out);
     scan_let_go(&l);
 }
+/// Eyes: each place is the nearest one's.
+static GlobeLook globe_at(const GlobeEye *e, const RGlobeStands *l, V3 p) {
+    GlobeStand s = {0}; float best = FLT_MAX;
+    for (size_t i = 0; i < l->n; i++) { const RGlobeStand *o = &l->p[i]; const float d = len(sub(p, narrow(o->at))); if (d < best) { best = d; s = (GlobeStand){narrow(o->at), {narrow(o->x), narrow(o->y), narrow(o->z)}}; } }
+    return globe_seen(e, &s, p);
+}
+static void run_globe(const GlobeAsk *a, const Batch *b, Floats out) {
+    const GlobeEye e = stuff_globe(a->of);
+    for (size_t i = 0; i < out.n; i++) { const GlobeLook l = globe_at(&e, &a->of->stands, b->p.p[i]); out.p[i] = a->is == GLOBE_IS_ROUGH ? l.rough : a->is == GLOBE_IS_PUPIL ? l.pupil : l.rise * e.r; }
+}
+
 static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
     if (((const What *)scan)->is == STUFF_OWN) { const OwnAsk *a = scan; own_run(a->file, OWN_IS_COLOR, b, out.p->c, out.n * 3); return true; }
+    if (((const What *)scan)->is == STUFF_GLOBE) {
+        const GlobeAsk *a = scan; const GlobeEye e = stuff_globe(a->of);
+        for (size_t i = 0; i < out.n; i++) out.p[i] = globe_at(&e, &a->of->stands, b->p.p[i]).color;
+        return true;
+    }
     if (((const What *)scan)->is == STUFF_PRINT) {
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else printed_color(NULL, scan, b, out);
         return true;
@@ -535,6 +552,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
             if (((const PrintAsk *)what)->color) printed_color(uv, what, b, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else printed_run(uv, what, b, out);
             return;
         }
+        case STUFF_GLOBE: run_globe(what, b, out); return;
         default: give_up("a surface nobody here knows");
     }
 }

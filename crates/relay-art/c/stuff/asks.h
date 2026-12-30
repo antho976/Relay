@@ -28,3 +28,4 @@ typedef struct { What what; const StuffKit *kit; int number; double scale; ScanI
 /// `path`: the file. `flat`, `swap`, `glow`: for a colour; `is`, `to`: for a field. Over `by` a colour is no longer like another.
 typedef struct { What what; const StuffKit *kit; const char *path; RAdoptIs is; RD3Opt to; float by, flat; RAdoptSwaps swap; bool glow, color; RAdoptLaidOpt laid; } AdoptedAsk;
 typedef struct { What what; const StuffKit *kit; const RPrint *of; bool color; } PrintAsk;
+typedef struct { What what; const RGlobes *of; RGlobeIs is; } GlobeAsk;

@@ -5,6 +5,7 @@
 #include "call/robot.h"
 #include "call/fish.h"
 #include "stuff/stuff.h"
+#include "stuff/orb.h"
 #include "stuff/water.h"
 #include "vehicle/vehicle.h"
 
@@ -243,6 +244,21 @@ static void adopted(Star *s) {
         also_painted(s, &a->texture, (RTextMat){p->mat, {call_adopted(s, &of)}});
     }
 }
+/// Eyes with a cornea are painted, each kind on a picture of its own, and what is over them is clear: where a recipe says no other.
+static void eyed(Star *s) {
+    for (size_t i = 0; i < recipe(s)->assets.n; i++) for (size_t k = 0; k < recipe(s)->assets.p[i].eyes.n; k++) {
+        RAssetRecipe *a = &recipe(s)->assets.p[i]; const REyes *e = &a->eyes.p[k];
+        if (!stuff_of(s, e->clear) && !painted(a->texture, e->clear)) say(s, stuff_cornea(e->clear, e->span));
+        if (painted(a->texture, e->mat) || stuff_of(s, e->mat) || tiled(s, e->mat) || covered(s, e->mat)) continue;
+        if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
+        also_painted(s, &a->texture, (RTextMat){e->mat, {stuff_globe_paint(store(s)->m, &e->of)}});
+        RTexSet own = {.name = e->mat, .size = e->size, .margin = 2, .keep = true}; RTexSets sets = {0};
+        ADD(own.mats, e->mat);
+        for (size_t j = 0; j < a->texture->sets.n; j++) ADD(sets, a->texture->sets.p[j]);
+        ADD(sets, own);
+        a->texture->sets = sets;
+    }
+}
 /// What lives in the sea comes in its own colours. Its fins, which let light through, and a shoal, which moves, have pictures of their own.
 static void fished(Star *s) {
     RTexts ours = {0};
@@ -352,6 +368,7 @@ static RD3Opt tone(const RLayers *l) {
     const RPaint *c = first_color(l);
     if (!c) return (RD3Opt){0};
     if (c->is == PAINT_ADOPT || c->is == PAINT_OWN) return (RD3Opt){0};
+    if (c->is == PAINT_GLOBE) return (RD3Opt){true, c->globe.color};
     if (c->is == PAINT_PRINT) return (RD3Opt){true, stuff_print_plain(&c->print)};
     if (c->is == PAINT_SCAN) return (RD3Opt){true, stuff_scan_plain(&c->scan)};
     return (RD3Opt){true, c->is == PAINT_ONE ? c->one : AT(c->ramp.b, c->ramp.b.n / 2)};
@@ -610,6 +627,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
         say(s, o);
     }
     adopted(s);
+    eyed(s);
     fished(s);
     parted(s);
     lit(s);
