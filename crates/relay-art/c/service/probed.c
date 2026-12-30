@@ -228,7 +228,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
         bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
         // What there is none of is said so, and is no wrong call.
         static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
-            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored"};
+            "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_pieces", "uv_waste", "texels_uneven", "normal_mirrored",
+            "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "uv_bleed", "blurred", "tile_edge", "repeats", "light_painted"};
         const char *names = "all, parts, skins";
         bool found = is;
         for (size_t k = 0; k < g.finds.n; k++) found |= !strcmp(more.p[i], g.finds.p[k].check);

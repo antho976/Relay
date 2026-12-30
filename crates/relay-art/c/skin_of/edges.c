@@ -17,7 +17,7 @@ static void beyond(Dyed *d, const DyedGrid *g, const V3s *lab) {
     SIZED(m, had, w * h);
     for (size_t i = 0; i < w * h; i++) had.p[i] = g->own.p[i] != PROBE_NONE;
     // The rim: a pixel in use beside one that is not, or beside another piece.
-    double n[RINGS] = {0.}, bad[RINGS] = {0.}, long_ = 0., lined = 0.;
+    double n[RINGS] = {0.}, bad[RINGS] = {0.}, long_ = 0., lined = 0., inside = 0.;
     ProbeSpots at = {0};
     Tri3s faces = {0};
     V3 out = v3(0.f, 0.f, 0.f), in = out;
@@ -38,6 +38,9 @@ static void beyond(Dyed *d, const DyedGrid *g, const V3s *lab) {
             const double metres = dyed_metres(a, t, w, h);
             const bool line = far(lab->p[j], lab->p[i]) > .12f;
             n[0] += 1.;
+            // Coarse noise is as unlike itself a step inward: that much is no edge.
+            const int64_t X3 = (int64_t)x - 3 * BY[k][0], Y3 = (int64_t)y - 3 * BY[k][1];
+            if (X3 >= 0 && Y3 >= 0 && X3 < (int64_t)w && Y3 < (int64_t)h) inside += far(lab->p[(size_t)Y3 * w + (size_t)X3], lab->p[i]) > .12f;
             bad[0] += line;
             long_ += metres;
             if (line) {
@@ -70,7 +73,7 @@ static void beyond(Dyed *d, const DyedGrid *g, const V3s *lab) {
     }
     for (int k = 0; k < RINGS; k++) d->n->ring[k] = n[k] > 0. ? bad[k] / n[k] : 0.;
     d->n->ring_n = lined / most((double)a->s->big, 1e-9);
-    if (n[0] < 60. || bad[0] < .35 * n[0] || lined < .3 * (double)a->s->big) return;
+    if (n[0] < 60. || bad[0] - 1.2 * inside < .35 * n[0] || lined < .3 * (double)a->s->big) return;
     const ProbeSpots seen = probe_grouped(m, &at, a->s->big * .08f);
     const float light = (float)(outs > 0. ? (double)out.c[0] / outs : 0.), own = (float)(outs > 0. ? (double)in.c[0] / outs : 0.);
     dyed_tell(d, "uv_bleed", SAY("%sright beyond the edge of its UV pieces the picture is %s: along %s of seams (%s of them) that mixes in, a %s line from a few metres off. %s", a->of, light < .15f ? "black" : light > .93f ? "white" : "another colour", probe_mm(m, lined), dyed_share(m, lined / most(long_, 1e-12)), light < own ? "dark" : "light", probe_where(m, d->f, &seen, 2, NULL)),

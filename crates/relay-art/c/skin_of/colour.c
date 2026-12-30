@@ -59,8 +59,13 @@ void dyed_colours(Dyed *d) {
     const ProbeSpots none = {0};
     const Tri3s bare = {0};
     // Left out, a file means metal 1 and roughness 1: whoever wrote it meant neither.
-    if (!mat->plain_said && !a->maps[PROBE_ROUGH] && metal > .5 * all) dyed_tell(d, "metal_unsaid", SAY("%sit is all metal: the file says neither metallicFactor nor roughnessFactor, and that means 1 and 1", a->of), "metallicFactor 0 and a roughnessFactor, unless it is bare metal", none, NULL, bare);
+    const bool unsaid = !mat->plain_said && !a->maps[PROBE_ROUGH] && metal > .5 * all;
+    if (unsaid) dyed_tell(d, "metal_unsaid", SAY("%sit is all metal: the file says neither metallicFactor nor roughnessFactor, and that means 1 and 1", a->of), "metallicFactor 0 and a roughnessFactor, unless it is bare metal", none, NULL, bare);
     else if (a->maps[PROBE_ROUGH] && mat->metal > .5f && spread > .02 && off / all < .004) dyed_tell(d, "metal_copy", SAY("%sits metal is its roughness over again, %.2f on average: blue and green of that picture are alike, as when a grey one is saved", a->of, metal > 0. ? g[0] / all : 0.), "roughness in green alone; blue 0, or 1 where bare metal is", none, NULL, bare);
-    else if (SHOWN(dull, .3)) dyed_tell(d, "metal_dark", SAY("%s%s of it is metal that gives back %.2g %% of the light, %s: bare metals give 40 %% and more, iron 52 %%, titanium 40 %%. %s", a->of, dyed_share(m, (double)dull.n / all), dull.light / (double)dull.n * 100., dyed_hex(m, mean(&dull)), where(d, &dull)),
+    else if (a->mat->name && !mat->layered && (metal > .9 * all || metal < .02 * all) && whole_ < 33.) {
+        const DyedReal *r = dyed_named(a->mat->name);
+        if (r && r->metal != (metal > .9 * all)) dyed_tell(d, "metal_named", SAY("%.*s by its name \"%.40s\", but %s", (int)strcspn(r->names, " "), r->names, a->mat->name, r->metal ? "no metal: its metal is 0" : "all metal: its metal is 1"), r->metal ? "metal 1 where it is bare" : "metal 0", none, NULL, bare);
+    }
+    if (!unsaid && SHOWN(dull, .3)) dyed_tell(d, "metal_dark", SAY("%s%s of it is metal that gives back %.2g %% of the light, %s: bare metals give 40 %% and more, iron 52 %%, titanium 40 %%. %s", a->of, dyed_share(m, (double)dull.n / all), dull.light / (double)dull.n * 100., dyed_hex(m, mean(&dull)), where(d, &dull)),
         "paint, rust, oxide and dirt are no metal: 0 there; or the metal's own colour", dull.at, "m2", dull.faces);
 }

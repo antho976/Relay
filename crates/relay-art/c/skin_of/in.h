@@ -30,7 +30,7 @@ void dyed_relief(Dyed *d);           // relief.c
 void dyed_edges(Dyed *d);            // edges.c: what lies beyond the pieces, and blur
 void dyed_again(Dyed *d);            // again.c
 
-/// A stuff in numbers. `metal`: 1, 0, or -1 where either is; `light`: how much it gives back, least and most; `rough` the same.
-typedef struct { const char *names, *says; int metal; float light[2], rough[2]; } DyedReal;
+/// A stuff in numbers: its names, small, the first the one it is called by; whether it is metal; and all that is said of it.
+typedef struct { const char *names; int metal; const char *says; } DyedReal;
 /// The one that a name means, if it means one alone and no other: "Wood_Oak", not "gold cloth". NULL.
 const DyedReal *dyed_named(const char *name);

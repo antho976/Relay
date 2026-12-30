@@ -1,6 +1,6 @@
 // A maker's own pictures, held against what they are of: colours nothing real has, metal that is none, a normal picture that is no such picture or has its
 // green turned over, light painted in, a patch that comes again and again, pieces of the picture with nothing round them, a blurred place beside sharp
-// ones. Read as they lie on the model, stuff by stuff, of any file; found is only what is wrong, and where. And what 32 common stuffs are in numbers
+// ones. Read as they lie on the model, stuff by stuff, of any file; found is only what is wrong, and where. And what 42 common stuffs are in numbers
 // (dyed_real), for who asks for one by its name.
 //
 // What it shares: probe/skin.c lays a stuff out and hands it in, and says how its UVs lie; eye/ sees the whole from outside (blotches of one size, the same line on every edge).
@@ -49,5 +49,5 @@ void dyed_look(Mem *m, const DyedStuff *a, unsigned threads, DyedWhole *whole, D
 /// Light painted into the colour, of all stuffs together. `whole` is empty after it.
 void dyed_light(Mem *m, const ProbeForm *s, DyedWhole *whole, DyedNumbers *numbers, ProbeFinds *out);
 
-/// What a stuff is in numbers, by its name or another of its names ("oak", "a gold ring"): a line for each that is named, the names there are where none is.
+/// What a stuff is in numbers, by its name or another of its names ("oak", "a gold ring"): a line for each that is named; the names there are where nothing is said; NULL where none of them is meant.
 const char *dyed_real(Mem *m, Text said);

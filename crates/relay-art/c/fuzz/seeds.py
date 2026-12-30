@@ -544,6 +544,11 @@ elif of in ("npz", "own"):
         put(npz(how, verts=npy("<f8", (4, 3), v, True), faces=npy("<u4", (3, 4), f), colors=npy("|u1", (4, 3), [200] * 12)))
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<u2", (4, 3), f), c=npy("<f4", (4, 4), [.5] * 16), other=npy("<i4", (3,), [1, 2, 3])))
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "'<f8'", "'<i8'", "4294967295", "v.npy", "f.npy", "c.npy"])
+elif of == "dyed":
+    # Two sizes, how many triangles, a seed, what of it is odd, which pictures, pieces, colour, metal, what the stuff is (fuzz/fuzz_dyed.c).
+    for odd in (0, 1, 2, 5, 9, 33, 65, 67, 71): put(bytes([1, 10, 1, 20, 40, 7, odd, 31, 3, 200, 120, 0]) + bytes((i * 37 + i // 9) % 256 for i in range(600)))
+    for maps in (1, 5, 7, 37, 71, 133): put(bytes([2, 0, 2, 0, 30, 3, 1, maps, 1, 255, 2, 16]) + bytes((i * i) % 256 for i in range(300)))
+    put(b"oak, brass and nothing else that is a stuff")
 elif of == "probe":
     for b in glbs():
         put(b)

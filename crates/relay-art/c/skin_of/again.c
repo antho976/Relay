@@ -42,8 +42,8 @@ static void laid_often(Dyed *d) {
     }
     many = (double)(p->wide * p->high) / (LOW * LOW);
     for (int k = 0; k < 3; k++) for (size_t i = 0; i < LOW * LOW; i++) { low[k].p[i] /= many; all[k] += low[k].p[i] / (LOW * LOW); }
-    // Apart by how fine it is, and of the largest what lies along one side alone: a stripe is drawn, and so is what has more in it that is smaller.
-    double power[2] = {0., 0.}, straight[2] = {0., 0.};
+    // Apart by how fine it is, and of the largest what lies along one side alone, and the two strongest waves: a stripe or a chequer is drawn, and so is what has more in it that is smaller.
+    double power[2] = {0., 0.}, straight[2] = {0., 0.}, strong[2] = {0., 0.};
     double turn[LOW][2];
     for (int i = 0; i < LOW; i++) { const double t = 6.283185307179586 * (double)i / (double)LOW; turn[i][0] = cos(t); turn[i][1] = sin(t); }
     for (int v = -MID; v <= MID; v++) for (int u = 0; u <= MID; u++) {
@@ -56,10 +56,12 @@ static void laid_often(Dyed *d) {
             here += 2. * (re * re + im * im) / (double)(LOW * LOW) / (double)(LOW * LOW);
         }
         power[r > WAVES * WAVES] += here;
-        if (r <= WAVES * WAVES && (!u || !v)) straight[!u] += here;
+        if (r > WAVES * WAVES) continue;
+        if (!u || !v) straight[!u] += here;
+        if (here > strong[0]) { strong[1] = strong[0]; strong[0] = here; } else strong[1] = most(strong[1], here);
     }
     const double blotch = sqrt(power[0]);
-    const bool drawn = power[1] > .6 * power[0] || most(straight[0], straight[1]) > .7 * power[0];
+    const bool drawn = power[1] > .6 * power[0] || most(straight[0], straight[1]) > .7 * power[0] || strong[0] + strong[1] > .85 * power[0];
     // Whether its left goes on in its right and its top in its bottom, beside how it goes on elsewhere: from one pixel to the next, and from a few before to
     // a few behind, so that a line drawn along its rim, as of a floor's joints, is none.
     #define PX(x, y) lab.p[(y) % p->high * p->wide + (x) % p->wide]
