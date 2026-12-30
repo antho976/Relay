@@ -5,10 +5,12 @@
 //   test race <recipe> <n>   n threads that make it at once with one tool and one shelf
 //   test sound <n>           n meshes with normals and UVs that are none: they are sound after, and only those corners are others
 //   test nowhere 1           what has a point at no place is refused with a reason, a sculpted one too: it was worked on for hours
+//   test refused 1           a model from outside whose clean mesh is refused, twelve times by one tool: nothing is left of what it was worked on in
 //   test room <n>            turns at memory: n threads, never more at once than there is room for
 //   test own 1               a dense model from a file: thinned and baked, or refused before anything is made
 // run: own 1
 // run: nowhere 1
+// run: refused 1
 // run: all ../tests/whole/small.star
 // run: all ../tests/whole/clay.star
 // run: all ../tests/whole/form.star
@@ -325,8 +327,42 @@ static int nowhere(void) {
     return 0;
 }
 
+/// A model from outside whose clean mesh is refused: what it was worked on in goes with it, or each time costs a program that stays all of that once more.
+static int refused(uint32_t seed) {
+    char text[8192], root[] = "/tmp/art-refused-XXXXXX";
+    uint32_t s = seed * 7919u + 7u;
+    if (!mkdtemp(root)) SAY("no folder to be had\n");
+    size_t n = (size_t)snprintf(text, sizeof text, "a = Asset(\"SM_A\")\n");
+    for (int i = 0; i < 60; i++) { double at[3]; for (int k = 0; k < 3; k++) at[k] = (double)(next(&s) % 4000) / 1000. - 2.; n += (size_t)snprintf(text + n, sizeof text - n, "a.add(solid.ball(.05, seg=24), \"M\", at=(%.3f, %.3f, %.3f))\n", at[0], at[1], at[2]); }
+    snprintf(text + n, sizeof text - n, "a.done(\"none\")\n");
+    (void)filed(root, text, NULL, "crumbs.glb");
+    static const char AGAIN[] = "a = Asset(\"SM_B\")\na.add(solid.adopt(\"crumbs.glb\").retopo(24, mirror=\"xyz\"), \"M\")\na.done()\n";
+    MakeTool *tool = make_open(&(MakeSet){.threads = 2});
+    size_t was = 0;
+    for (int i = 0; i < 12; i++) {
+        Mem m;
+        mem_open(&m);
+        MakeFiles out;
+        MakeNotes notes;
+        MakeWrong wrong;
+        if (make_recipe(tool, &m, &(MakeAsk){.file = "test.star", .text = AGAIN, .n = sizeof AGAIN - 1, .root = root}, &out, &notes, &wrong)) SAY("it was made of nothing\n");
+        if (!strstr(wrong.message, "retopo(): nothing is left") || wrong.line != 2) SAY("line %u: %s\n", wrong.line, wrong.message);
+        mem_close(&m);
+        (void)mem_most();
+        const size_t held = mem_most();
+        // Each thread tells of what it holds by the megabyte.
+        if (i > 1 && held > was + ((size_t)3 << 20)) SAY("%zu MB are held that were not before it was asked again\n", (held - was) >> 20);
+        if (i < 2) was = held;
+    }
+    make_close(tool);
+    folder(root, true, &s);
+    printf("refused: nothing is left behind\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    if (!strcmp(argv[1], "refused")) return refused((uint32_t)atoi(argv[2]));
     if (!strcmp(argv[1], "own")) return own();
     if (!strcmp(argv[1], "nowhere")) return nowhere();
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));

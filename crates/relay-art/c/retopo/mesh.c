@@ -350,7 +350,11 @@ const char *retopo_mesh(Mem *mem, const Mesh *body, const RetopoAsk *asked, Mesh
         const double miss = one.tris ? ((double)one.off + (double)one.far * .25) * (1. + .5 * (double)one.odd / (double)(one.inner + 1)) + (one.tris > ask.tris ? (double)f.size : 0.) : 1e29;
         if (miss < best) { best = miss; *told = one; *out = m; MEM_KEEP(&own, &go, MEM_ROOT(*out)); } else mem_close(&go);
     }
-    if (!told->tris) { mem_close(&own); return "nothing is left of it with so few triangles"; }
+    // Many small pieces with a few triangles each draw together into points: that is a mesh of no size, which the asset would lose without a word.
+    double had = 0., has = 0.;
+    for (size_t i = 0; i < f.tris.n; i++) had += (double)len(cross(sub(AT(f.p, f.tris.p[i].v[1]), AT(f.p, f.tris.p[i].v[0])), sub(AT(f.p, f.tris.p[i].v[2]), AT(f.p, f.tris.p[i].v[0])))) / 2.;
+    for (size_t i = 0; told->tris && i < faces_of(out); i++) has += (double)len(face_way(out, i));
+    if (!told->tris || !(has > had * 1e-3)) { mem_close(&own); *out = (Mesh){0}; return "nothing is left of it with so few triangles"; }
     MEM_KEEP(mem, &own, MEM_ROOT(*out));
     return NULL;
 }
