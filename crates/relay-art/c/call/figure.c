@@ -8,6 +8,7 @@
 #include "call/fish.h"
 #include "call/bones.h"
 #include "call/boned.h"
+#include "call/mimic.h"
 #include "call/bird.h"
 #include "call/insect.h"
 #include "groom/groom.h"
@@ -184,6 +185,7 @@ METHOD(do_twist, "twist", TWIST, 0,
     if (!BAD && o.count > 3) star_fail(s, "twist() count is 1, 2 or 3 bones in each limb, got %i", (int64_t)o.count);
     if (!BAD) f->twist = NEW(RTwistRecipe, o);)
 METHOD(do_rig_, "rig", call_BONED, 0, call_boned(f, &b, at);)
+METHOD(do_mimic, "mimic", call_MIMIC, 0, call_mimic(f, &b, at);)
 NAMES(BASE, "path", "drop", "clips", "turn", "scale", "bones")
 METHOD(do_base, "base", BASE, 1,
     RFigureBase o = {.span = at}; o.path = text(&b, "path", ""); if (BAD || !call_reads(s, o.path)) return WRONG_;
@@ -447,7 +449,7 @@ CALL(do_eyes) {
     #define EVERY(shapes, list, many) for (size_t i = 0; i < many; i++) { bool is = false; for (size_t j = 0; j < shapes.n; j++) is |= recipe_is(AT(shapes, j), list[i]); if (!is) ADD(shapes, recipe_words(list[i])); }
     bool close = flag(&b, "close", false);
     if (BAD) return WRONG_;
-    if (close && !f->human) STOP("eyes() `close` is for a human(): the 52 shapes of face capture, every tooth, wet lids. Leave it out here");
+    if (close && !f->human) STOP("eyes() `close` is for a human(): the 52 shapes of face capture, every tooth, wet lids. A head of your own or a file's gets those shapes from f.mimic()");
     if (close) EVERY(f->human->shapes, speak_NAMES, SPEAK_SHAPES)
     else if (f->human) EVERY(f->human->shapes, mien_SHAPES, COUNT(mien_SHAPES))
     if (f->beast) EVERY(f->beast->shapes, beast_SHAPES, BEAST_SHAPES)
@@ -569,7 +571,7 @@ METHOD(do_gloves, "gloves", call_GLOVES, 2, call_gloves(f, &b, at);)
 static const Param PLACE[] = {{"place", P_TEXT}}, PATH[] = {{"path", P_TEXT}}, REST[] = {{"args", P_REST}};
 static const Native ON_FIGURE[] = {TAKES("bone", do_bone), TAKES("socket", do_socket), TAKES("plate", do_plate), TAKES("strap", do_strap), TAKES("shoes", do_shoes), TAKES("gloves", do_gloves), TAKES("armor", do_armor), TAKES("helmet", do_helmet), TAKES("gun", do_gun), TAKES("hat", do_hat), TAKES("saddle", do_saddle),
     TAKES("skeleton", do_skeleton), TAKES("human", do_human), TAKES("beast", do_beast), TAKES("fat", do_fat), TAKES("maw", do_maw), TAKES("eye", do_eye), TAKES("crust", do_crust), TAKES("horn", do_horn), TAKES("skin", do_skin),
-    TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("rig", do_rig_), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
+    TAKES("stain", do_stain), TAKES("ink", do_ink), TAKES("twist", do_twist), TAKES("rig", do_rig_), TAKES("mimic", do_mimic), TAKES("base", do_base), {"at", do_at, PARAMS(PLACE), NULL, NULL}, TAKES("line", do_line), TAKES("ring", do_ring), {"seams", do_seams, PARAMS(REST), NULL, NULL},
     TAKES("cap", do_cap), TAKES("egg", do_egg), TAKES("grow", do_grow), TAKES("add", do_add), TAKES("wear", do_wear), TAKES("panel", do_panel), TAKES("cord", do_cord), TAKES("bandage", do_bandage), TAKES("chain", do_chain), TAKES("necklace", do_necklace),
     {"weights", do_weights, PARAMS(PATH), NULL, NULL}, TAKES("face", do_face), TAKES("eyes", do_eyes), TAKES("texture", do_texture), {"body", do_body, NULL, 0, NULL, NULL}, TAKES("done", do_done), TAKES("clip", do_clip),
     TAKES("hair", do_hair), TAKES("groom", do_groom), TAKES("vehicle", do_vehicle), TAKES("robot", do_robot), TAKES("serpent", do_serpent), TAKES("row", do_row), TAKES("fish", do_fish), TAKES("bones", do_bones), TAKES("bird", do_bird), TAKES("insect", do_insect), TAKES("flag", do_flag),

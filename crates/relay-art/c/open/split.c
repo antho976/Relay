@@ -312,6 +312,7 @@ static void cut(Mem *m, Figure *f, Floats g, Flags may, float snap, Flags *in) {
     *in = is;
     mem_close(&own);
 }
+void open_cut(Mem *m, Figure *f, Floats g, Flags may, float snap, Flags *in) { cut(m, f, g, may, snap, in); }
 static const char GOES[] = "open goes";                       // by face: 1 it is meant, whole; 2 it may be cut
 static const float SNAP = 0.003f;                            // metres
 /// A box, by its middle; a face that lies on a side of the box is in it if what it is the skin of is.
