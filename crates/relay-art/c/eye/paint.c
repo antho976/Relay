@@ -126,9 +126,8 @@ static void blotch(Glance *e) {
             s.lo = reached(d, most_, .1, e);
             s.hi = reached(d, most_, .85, e);
             s.sd = seen_;
-            s.is = !streaks && seen_ > 0.018f && beyond < 1.8 * most_ && s.hi / s.lo < 5.6f && s.hi > e->size * 0.008f && s.hi < e->size * 0.2f;
+            s.is = !streaks && seen_ > 0.024f && beyond < 1.8 * most_ && s.hi / s.lo < 5.6f && s.hi > e->size * 0.008f && s.hi < e->size * 0.2f;
         }
-        if (DBG) { fprintf(DBG, "stuff %zu px %.0f lo %.4f hi %.4f ratio %.2f sd %.3f beyond %.2f\n", i, o->px, (double)(s.lo / e->size), (double)(s.hi / e->size), (double)(s.hi / s.lo), (double)s.sd, beyond / most_); for (int k = 0; k < STEPS; k++) fprintf(DBG, "%.4f:%.5f(%.0f) ", (double)exp2f((float)k / 2.f - 11.f), d[k], o->n[k]); fprintf(DBG, "\n"); }
         PUSH(m, all, s);
     }
     float is = 0.f, size = 0.f, sd = 0.f;
@@ -177,7 +176,6 @@ static bool light_in(const Glance *e, uint32_t t, V3 at, V3 in, V3 n, float d, f
 static void wear(Glance *e) {
     Mem *m = e->m;
     Worns all = {0};
-    const float narrow = e->size * 0.022f;
     for (size_t i = 0; i < e->edges.ends.n; i++) {
         uint32_t f[2];
         if (!edge_twins(&e->edges, i, f) || !(AT(e->px, f[0]) || AT(e->px, f[1]))) continue;
@@ -187,7 +185,9 @@ static void wear(Glance *e) {
         const V3 mid = mul(add(p, q), .5f), along = mul(sub(q, p), 1.f / long_);
         if (!(dot(sub(glance_middle(e->s, f[1]), mid), n0) < 0.f)) continue;
         const float high[2] = {len(n0) / long_, len(n1) / long_};
-        if (high[0] < narrow && high[1] < narrow) continue;
+        if (high[0] < e->size * 0.012f && high[1] < e->size * 0.012f) continue;
+        // The strip of a bevel, and not the side of a thin rail.
+        const bool narrow[2] = {turn < 60.f && high[0] < e->size * 0.034f && high[0] < high[1] * 0.45f, turn < 60.f && high[1] < e->size * 0.034f && high[1] < high[0] * 0.45f};
         const size_t steps = 1 + (size_t)withinf(long_ / (e->size * 0.03f), 0.f, 11.f);
         for (size_t s = 0; s < steps; s++) {
             const V3 at = add(p, mul(sub(q, p), ((float)s + 0.5f) / (float)steps));
@@ -199,14 +199,14 @@ static void wear(Glance *e) {
                 const V3 n = unit(k ? n1 : n0);
                 V3 way = unit(cross(n, along));
                 if (dot(way, sub(glance_middle(e->s, t), mid)) < 0.f) way = mul(way, -1.f);
-                if (high[k] < narrow) {
+                if (narrow[k]) {
                     for (int d = 0; d < 3; d++) if (light_in(e, t, at, way, n, high[k] * (0.2f + 0.35f * (float)d), &x)) on[ons++] = x;
                     continue;
                 }
                 if (light_in(e, t, at, way, n, e->size * 0.0012f, &x)) on[ons++] = x;
                 float sum = 0.f;
                 int m_ = 0;
-                for (int d = 0; d < 3; d++) if (light_in(e, t, at, way, n, e->size * (0.028f + 0.007f * (float)d), &x)) { sum += x; m_++; }
+                for (int d = 0; d < 3; d++) if (light_in(e, t, at, way, n, leastf(e->size * (0.028f + 0.007f * (float)d), high[k] * (0.36f + 0.07f * (float)d)), &x)) { sum += x; m_++; }
                 if (m_) { in += sum / (float)m_; ins++; }
             }
             if (!ons || !ins) continue;
@@ -238,8 +238,7 @@ static void wear(Glance *e) {
         }
         // Alike: nearly all of them have it, and one as much as the other. A dark line is more often a seam or a shade, and has to be a strong one.
         const float alike = fabsf(by) > 1e-6f ? 1.f - withinf(off / fabsf(by), 0.f, 1.f) : 0.f;
-        const float is = (float)(lined / long_) * withinf(alike / 0.45f, 0.f, 1.f) * (by > 0.f ? withinf(by / 0.045f, 0.f, 1.f) : withinf(by * by / 0.04f, 0.f, 1.f)) * withinf((float)long_ / e->size / 3.f, 0.f, 1.f) * withinf((float)(long_ / whole_) / 0.3f, 0.f, 1.f);
-        if (DBG) fprintf(DBG, "wear dye %u long %.2f of %.2f mean %.3f sd %.3f lined %.2f is %.2f\n", dye, long_, whole_, (double)by, (double)off, lined / long_, (double)is);
+        const float is = (float)(lined / long_) * withinf(alike / 0.45f, 0.f, 1.f) * (by > 0.f ? withinf(by / 0.045f, 0.f, 1.f) : withinf(by * by / 0.04f, 0.f, 1.f)) * withinf((float)long_ / e->size / 4.f, 0.f, 1.f) * withinf((float)(long_ / whole_) / 0.3f, 0.f, 1.f);
         if (is > worst) { worst = is; best = mid; share_ = (float)(lined / long_); mean = by; sd = off; of = (float)long_; }
     }
     glance_number(e, GLANCE_WEAR, worst, 0.45f, "of the length of its edges has the same line along it");
@@ -258,7 +257,6 @@ static bool wooden(const Glance *e, uint32_t tri, V3 lab, float relief) {
     const uint32_t p = AT(e->b->part, tri);
     for (size_t i = 0; i < sizeof WORDS / sizeof *WORDS; i++) if ((a && a->name && strcasestr(a->name, WORDS[i])) || (p < e->b->parts.n && (strcasestr(e->b->parts.p[p].mat, WORDS[i]) || strcasestr(e->b->parts.p[p].name, WORDS[i])))) return true;
     const float hue = atan2f(lab.c[2], lab.c[1]) * 57.29578f, dye = hypotf(lab.c[1], lab.c[2]);
-    if (DBG) fprintf(DBG, "hue %.0f dye %.3f relief %.1f\n", (double)hue, (double)dye, (double)relief);
     return hue > 35.f && hue < 88.f && dye > 0.025f && dye < 0.14f && relief < 4.f;
 }
 typedef struct { V3 at; uint32_t piece, tri; } Ground;
@@ -331,7 +329,6 @@ static void across(Glance *e) {
         longest(g->c, &two);
         const double mean = (double)g->light / (double)g->many;
         const float sd = (float)sqrt(most((double)g->light2 / (double)g->many - mean * mean, 0.)), goes = along(e, &of, (uint32_t)p, axis, 3.5f * (float)sqrt(two));
-        if (DBG) fprintf(DBG, "piece %zu px %u long %.2f sd %.3f goes %.2f many %u\n", p, e->pieces.p[p].px, one / two, (double)sd, (double)goes, g->many);
         if (!(one > 7. * two) || sd < 0.012f) continue;
         const uint32_t px = e->pieces.p[p].px;
         if (goes > 0.65f) { wrong += px; many++; if ((float)px > most_) { most_ = (float)px; best = (uint32_t)p; part = goes; way = axis; } }

@@ -6,8 +6,6 @@
 #include "review/cut.h"
 #include "review/measure.h"
 #include <float.h>
-#include <stdio.h>
-#define DBG ({ static FILE *f_; if (!f_) f_ = fopen("/tmp/eye.txt", "a"); fflush(NULL); f_; })
 
 /// One side. Of each pixel: where it is, which way its face, its smooth surface and its relief look, and its colour (OKLab: light 0 to 1, and two ways).
 /// `relief`: degrees its picture of the relief leans off the smooth surface. `stuff`: whether it is a surface to be judged: not glass, hair, a flame or a line round a drawing.

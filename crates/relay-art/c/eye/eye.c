@@ -23,8 +23,6 @@ Faults glance_look(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numbe
     glance_open(&own, b, threads, e);
     e->told = numbers;
     if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); }
-    if (DBG) fprintf(DBG, "\n");
-    (void)DBG;
     // The most first; of two alike the one that was looked for first. Of one kind only the worst.
     for (size_t i = 0; i < e->out.n; i++) {
         Fault f = e->out.p[i];

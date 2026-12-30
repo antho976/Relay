@@ -67,7 +67,6 @@ static void blank(Glance *e) {
             float sd, busy;
             if (own < 0.1f || own < worst) continue;
             const float calm = calm_of(e, v, &l, &sd, &busy);
-            if (DBG) fprintf(DBG, "blank view %zu own %.2f calm %.3f busy %.3f sd %.3f\n", i, (double)own, (double)calm, (double)busy, (double)sd);
             if (calm < 0.9f || busy > 0.05f) continue;
             // How far into it one can go: a long thin one is a strip.
             Floats far = {0};
@@ -153,7 +152,8 @@ static void corners(Glance *e) {
         // Drawn flat, a row of like faces that goes round in more than eight is a round thing too; where all is drawn so, it is meant.
         const bool ring = !s.smooth && s.out && s.turn > 14.f && s.turn < 33.f && high > other * 0.93f;
         if (!pass) continue;
-        if (s.turn < 15.f || s.turn > 62.f) continue;
+        // Of a round outline the sides are much alike; a narrow one between two wide is the bevel of a block.
+        if (s.turn < 15.f || s.turn > 62.f || high < other * 0.42f) continue;
         if (!(lit_round(e, i, f, &s) || (ring && faceted < soft * 2))) continue;
         const float off = high / 2.f * tanf(to_radians(s.turn / 4.f));
         if (off < e->size * 0.0016f) continue;
@@ -242,7 +242,6 @@ static void sharp(Glance *e) {
     }
     const float share_ = none + some > 0. ? (float)(none / (none + some)) : 0.f, long_by = (float)long_ / e->size, is = share_ * withinf(long_by / 5.f, 0.f, 1.f) * withinf((float)n / 12.f, 0.f, 1.f);
     glance_number(e, GLANCE_SHARP, is, 0.72f, "of the length of its outer edges has no width");
-    if (DBG) fprintf(DBG, "sharp none %.3f some %.3f long %.3f n %zu\n", none, some, long_, n), (void)DBG;
     if (best == SIZE_MAX) return;
     const Edge x = AT(e->edges.ends, best);
     glance_found(e, GLANCE_SHARP, is / 0.72f, share_ * 0.3f, glance_part(e, tri), TELL("every edge alike is cut to nothing: %.0f %% of %s of outer edges have no width, so none of them catches light", (double)(share_ * 100.f), glance_long(m, (float)long_)),

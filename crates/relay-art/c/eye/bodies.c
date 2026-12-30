@@ -60,6 +60,9 @@ static void enters(Glance *e) {
             if (!v->stuff.p[i] || !v->stuff.p[j]) continue;
             const uint32_t s = v->seen.tri.p[i], t = v->seen.tri.p[j], p = AT(e->piece, s), q = AT(e->piece, t);
             if (p == q || !AT(large, p) || !AT(large, q)) continue;
+            // Tongues of a flame go into each other by right.
+            const Material *x = glance_stuff(e, s);
+            if (x && x->emit.c[0] + x->emit.c[1] + x->emit.c[2] > 0.05f) continue;
             // Of one stuff, or nobody takes them for one thing.
             if (e->slot && AT(*e->slot, s) != AT(*e->slot, t)) continue;
             const float wide_ = see_pixel(&v->cam, W, v->seen.z.p[i]);
@@ -110,8 +113,7 @@ static void enters(Glance *e) {
             if (round_ && known[0] + known[1] && !dark && (float)other < 0.4f * n && line > most_) { most_ = line; at = all.p[k + (end - k) / 2]; }
             k = end;
         }
-        if (DBG) fprintf(DBG, "enters line %.3f deep %.3f\n", (double)(most_ / e->size), most_ > 0.f ? (double)(deep_in(e, &AT(tris, (size_t)(at.pair >> 32)), &AT(tris, (size_t)(at.pair & UINT32_MAX))) / most_) : 0.);
-        if (most_ > e->size * 0.03f && asked++ < 200 && deep_in(e, &AT(tris, (size_t)(at.pair >> 32)), &AT(tris, (size_t)(at.pair & UINT32_MAX))) > 0.08f * most_) {
+        if (most_ > e->size * 0.03f && asked++ < 200 && deep_in(e, &AT(tris, (size_t)(at.pair >> 32)), &AT(tris, (size_t)(at.pair & UINT32_MAX))) > 0.065f * most_) {
             many++;
             sum += most_;
             if (most_ > best) { best = most_; where = at; across = most_; }
@@ -201,7 +203,6 @@ size_t glance_kinds(Glance *e) {
         while (k < of.n && glance_far(of.p[k], is) > 1.f) k++;
         if (k == of.n) PUSH(m, of, is);
     }
-    if (DBG) fprintf(DBG, "kinds %zu\n", of.n);
     return of.n;
 }
 static bool near_(float a, float b, float by) { return fabsf(a - b) <= by * mostf(fabsf(a), fabsf(b)) + 1e-7f; }
@@ -314,7 +315,6 @@ static void twins(Glance *e) {
             const Shape *b = &s.p[o];
             bool is = near_((float)e->pieces.p[o].tris, (float)q->tris, 0.04f) && !told.p[o];
             for (int k = 0; k < 3 && is; k++) is = near_(a->spread[k], b->spread[k], 6e-3f) && fabsf(a->lean[k] - b->lean[k]) < 0.02f;
-            if (DBG) fprintf(DBG, "twin %u %u %d\n", p, o, is);
             if (!is) continue;
             // Left and right of one thing are alike by right.
             const V3 x = q->mid, y = e->pieces.p[o].mid;
@@ -331,7 +331,6 @@ static void twins(Glance *e) {
                 const Floats other = painted(e, &tris.p[o], NULL, q->mid, &sd2, &no);
                 so = alike(&mine, &other) > 0.98f;
             } else by_form = true;
-            if (DBG) fprintf(DBG, "odd %.4f sd %.3f made %.2f so %d\n", (double)odd, (double)sd, (double)made, so);
             if (so) PUSH(m, same, o);
         }
         if (!same.n) continue;
