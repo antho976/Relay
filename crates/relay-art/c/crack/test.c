@@ -3,6 +3,7 @@
 //   test dents <threads>    the same hit in two places as every stuff
 //   test torn <threads>     a wall, one of single bricks, a coat, a plank, a slab and a pot torn off along a line, through at a place (torn.h): closed, as much as
 //                           there was, all of one side there and none of the other, and nothing hanging in the air
+//   test weight <n>         n walls broken by dice: nothing stands that could not (weigh.h), reckoned in another way too
 //   test bad <n>            n of all that spoilt: numbers that are none, meshes open or of nothing
 // run: apart 1
 // run: dents 1
@@ -210,9 +211,9 @@ static size_t laid_wall(Laid *l) {
     return n;
 }
 /// weigh() itself, on what one can say beforehand.
-static size_t weighed(const Laid *l, size_t n, double keeps_past) {
+static size_t weighed(const Laid *l, size_t n, double mortar) {
     Mem own, *m = &own; mem_open(m); WeighBlocks b = {0}; WeighJoints j = {0}; int way; double area, lo[3], hi[3];
-    for (size_t i = 0; i < n; i++) { WeighBlock x = {.weak = 1., .held = l[i].lo[1] < 0.01 || l[i].lo[0] < keeps_past, .gone = !l[i].is}; memcpy(x.lo, l[i].lo, sizeof lo); memcpy(x.hi, l[i].hi, sizeof hi); PUSH(m, b, x); }
+    for (size_t i = 0; i < n; i++) { WeighBlock x = {.weak = mortar, .held = l[i].lo[1] < 0.01, .gone = !l[i].is}; memcpy(x.lo, l[i].lo, sizeof lo); memcpy(x.hi, l[i].hi, sizeof hi); PUSH(m, b, x); }
     for (size_t i = 0; i < n; i++) for (size_t k = 0; k < n; k++) if (i != k && next_to(&l[i], &l[k], &way, &area, lo, hi) && l[i].lo[way] < l[k].lo[way]) PUSH(m, j, ((WeighJoint){(uint32_t)i, (uint32_t)k, way}));
     const size_t fell = weigh(&b, &j, 5);
     put(&fell, sizeof fell); mem_close(m);
@@ -220,7 +221,7 @@ static size_t weighed(const Laid *l, size_t n, double keeps_past) {
 }
 static bool weight_all(unsigned walls, unsigned threads) {
     static Laid l[LAID]; size_t n = laid_wall(l);
-    if (weighed(l, n, -1.)) return bad_("a whole wall falls", 0, 0);
+    if (weighed(l, n, 1.)) return bad_("a whole wall falls", 0, 0);
     // Eleven courses, two bricks wide, held up by two courses that reach out to them: what this was made for.
     for (size_t i = 0; i < n; i++) { const double x = (l[i].lo[0] + l[i].hi[0]) / 2., y = l[i].lo[1] / .075; l[i].is = x < 1. || (x < 2.35 && y > 13.5 && y < 15.5) || (x > 1.8 && x < 2.35 && y > 9.5 && y < 20.5); }
     bool seen = false;
@@ -228,17 +229,17 @@ static bool weight_all(unsigned walls, unsigned threads) {
     if (!seen) return bad_("the test does not see what hangs", 0, 0);
     {
         size_t hung = 0; for (size_t i = 0; i < n; i++) hung += l[i].is && l[i].lo[0] > 1.7;
-        if (weighed(l, n, -1.) < hung) return bad_("a stack hangs in the air", 0, 0);
+        if (weighed(l, n, 1.) < hung) return bad_("a stack hangs in the air", 0, 0);
     }
     // Out by a third of a brick a course, six courses of it: that is how such walls stand.
     n = laid_wall(l);
     for (size_t i = 0; i < n; i++) { const double y = l[i].lo[1] / .075; l[i].is = l[i].hi[0] < 1.3 + .08 * within(y - 9.5, 0., 6.); }
-    if (weighed(l, n, -1.) > 6) return bad_("a corbel falls", 0, 0);
+    if (weighed(l, n, 1.) > 6) return bad_("a corbel falls", 0, 0);
     // A hole of two bricks across: the wall over it bears itself.
     n = laid_wall(l);
     for (size_t i = 0; i < n; i++) { const double x = (l[i].lo[0] + l[i].hi[0]) / 2., y = l[i].lo[1] / .075; l[i].is = !(x > 1.2 && x < 1.7 && y > 8.5 && y < 14.5); }
-    if (weighed(l, n, -1.) > 12) return bad_("a small hole brings the wall down", 0, 0);
-    size_t stood = 0;
+    if (weighed(l, n, 1.) > 12) return bad_("a small hole brings the wall down", 0, 0);
+    size_t stood = 0, otherwise = 0;
     for (unsigned w = 0; w < walls; w++) {
         Mem own, *m = &own; mem_open(m); static Mesh single[LAID]; static const Mesh *parts[LAID]; uint64_t dice = 77 + w; TornPieces out = {0}; TornParts was = {0}; double r[8];
         n = laid_wall(l);
@@ -246,15 +247,19 @@ static bool weight_all(unsigned walls, unsigned threads) {
         for (size_t i = 0; i < n; i++) { V3s at = {0}; Tris t = {0}; box(m, &at, &t, d3(l[i].lo[0], l[i].lo[2], l[i].lo[1]), d3(l[i].hi[0], l[i].hi[2], l[i].hi[1])); single[i] = mesh_of_tris(m, at, t); parts[i] = &single[i]; }
         Torn_ how = {.of = CRACK_BRICK, .bite = .25 + .5 * r[0], .joint = .01, .seed = 100 + w, .most_ = 300, .slot = 7, .threads = threads};
         // A line, often leaning out so that much of what it keeps hangs over; or holes.
-        if (w % 3 < 2) { PUSH(m, how.along, d3(.6 + 1.6 * r[1], 0., -.1)); PUSH(m, how.along, d3(.6 + 1.6 * r[2], 0., 1.1)); PUSH(m, how.along, d3(.6 + 1.8 * r[3], 0., 2.4)); how.keeps = true; how.keep = d3(.1, 0., .3); }
+        if (w % 3 < 2) { PUSH(m, how.along, d3(.5 + .9 * r[1], 0., -.1)); PUSH(m, how.along, d3(.5 + 1.8 * r[2], 0., 1.)); PUSH(m, how.along, d3(.7 + 2.2 * r[3], 0., 2.)); how.keeps = true; how.keep = d3(.1, 0., .3); }
         else { PUSH(m, how.at, d3(.6 + 1.8 * r[1], 0., .5 + 1.2 * r[2])); if (r[4] > .5) PUSH(m, how.at, d3(.6 + 1.8 * r[3], 0., .5 + 1.2 * r[5])); }
         const Why why = torn_off(m, parts, n, &how, &out, &was);
         if (why) { printf("%s\n", why); return bad_("refused", (int)w, 0); }
         for (size_t i = 0; i < n; i++) { l[i].is = AT(was, i).is != TORN_FELL; l[i].whole_ = was.p[i].is == TORN_STANDS; stood += l[i].is; put(&was.p[i].is, sizeof was.p[i].is); }
-        for (double x = .1; x < 3.; x += .0625) for (int side = 0; side < 2; side++) if (falls_over(l, n, x, side ? 1. : -1.)) return bad_("it stands and cannot", (int)w, side);
+        // Nor by weigh.c's own way from the start again, all joints whole and twice as good. In which order joints break has a part in it, so one in twenty may
+        // find no balance where there was one; without the weighing it is two in three.
+        otherwise += weighed(l, n, 2.) > 0;
+        for (double x = .1; x < 3.; x += .03125) for (int side = 0; side < 2; side++) if (falls_over(l, n, x, side ? 1. : -1.)) return bad_("it stands and cannot", (int)w, side);
         mem_close(m);
     }
     printf("%u walls, %zu bricks stand\n", walls, stood);
+    if (otherwise * 20 > walls + 19) return bad_("they fall when they are weighed again", (int)otherwise, 0);
     return stood > walls * n / 4 ? true : bad_("too much falls", (int)(stood / walls), (int)n);
 }
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
