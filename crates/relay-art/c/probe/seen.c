@@ -4,6 +4,8 @@
 #include "probe/probe.h"
 
 enum { SIDE = 128, ROUND = 8, HIGH = 3, VIEWS = ROUND * HIGH + 1 };
+/// How often the tree is looked at in one view: many times what a million triangles take. Where thousands lie in one place it ends sooner, with what was seen.
+static const size_t LOOKS = 6000000;
 static const float LIFT[HIGH] = {3.f, 28.f, 55.f};
 typedef struct { const ProbeFile *f; const ProbeForm *o; Wide tree; float near_; } Eye;
 typedef struct { Mem mem; ProbeWrongs l; Ids right; size_t shown; float cell; } Look;
@@ -38,19 +40,21 @@ static void look(void *of, size_t from, size_t to) {
         }
         const float cell = mostf(hi[0] - lo[0], hi[1] - lo[1]) / (float)SIDE, begin = far + .01f * e->o->big, reach = 4.f * e->o->big + begin - far;
         Ask a = {e, way};
+        size_t left = LOOKS;
         o->cell = cell;
         if (!(cell > 0.f)) continue;
         for (int j = 0; j < SIDE; j++) for (int i = 0; i < SIDE; i++) {
             // Not where edges of what stands straight lie.
             const float x = lo[0] + ((float)i + .4837f) * cell, y = lo[1] + ((float)j + .5211f) * cell;
-            if (x > hi[0] || y > hi[1]) continue;
+            if (!left || x > hi[0] || y > hi[1]) continue;
             const V3 p = add(add(mul(side, x), mul(up, y)), mul(back, begin));
             Met h, n;
-            if (!wide_first(&e->tree, 0, p, way, reach, there, &a, &h)) continue;
+            if (!wide_first_of(&e->tree, p, way, reach, there, &a, &left, &h) || !left) continue;
             o->shown++;
             if (drawn(e, h.tri, way)) { PUSH(&o->mem, o->right, h.tri); continue; }
             // What is drawn right behind it hides that it is not.
-            if (wide_first(&e->tree, 0, p, way, h.t + e->near_, shows, &a, &n)) { PUSH(&o->mem, o->right, n.tri); continue; }
+            if (wide_first_of(&e->tree, p, way, h.t + e->near_, shows, &a, &left, &n)) { PUSH(&o->mem, o->right, n.tri); continue; }
+            if (!left) continue;
             PUSH(&o->mem, o->l, ((ProbeWrong){h.tri, (uint32_t)v, add(p, mul(way, h.t))}));
         }
     }

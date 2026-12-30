@@ -173,7 +173,8 @@ static void turned_over(Work *w, const Wrongs *of, const ProbeSpots *all, ProbeM
     if (l.n) counted(w, "turned", true, &l, "edges whose two faces look opposite ways, and one sees the wrong side", "turn one side's faces over (their corners the other way round)", marks);
     else counted(w, "turned", false, &hid, "edges whose two faces look opposite ways, and nobody sees it", "turn one side's faces over (their corners the other way round)", marks);
 }
-/// Which rims one looks in through: of each place where a wrong side is seen the rim that the look goes through most in the middle.
+/// Which rims one looks in through: of each place where a wrong side is seen the smallest rim that the look goes
+/// through, or where it seems to go through none, for one is bent, the one it passes nearest.
 static Flags looked_into(Work *w, const Wrongs *of, const ProbeSpots *rims) {
     Mem *m = w->m;
     const ProbeForm *o = w->o;
@@ -189,16 +190,21 @@ static Flags looked_into(Work *w, const Wrongs *of, const ProbeSpots *rims) {
         if (!of->is[WRONG_HOLE].p[p]) continue;
         const V3 back = AT(o->seen.views, x->view).from;
         uint32_t best = PROBE_NONE;
-        float least_ = FLT_MAX;
+        float least_ = FLT_MAX, small = FLT_MAX;
         for (uint32_t r = first.p[p]; r != PROBE_NONE && looks; r = next.p[r], looks--) {
             const ProbeSpot *q = &rims->p[r];
             const V3 off = sub(mul(q->at, 1.f / q->much), x->at);
             const float along = dot(off, back), d = len(sub(off, mul(back, along))) / q->much;      // against its length round: a third of that is far outside
-            if (along > -.2f * q->much && d < least_) { least_ = d; best = r; }
+            if (!(along > -.2f * q->much)) continue;
+            if (d < .17f ? q->much < small : small == FLT_MAX && d < least_) { least_ = d; best = r; }
+            if (d < .17f) small = leastf(small, q->much);
         }
         if (best != PROBE_NONE) many.p[best]++;
     }
-    for (size_t i = 0; i < rims->n; i++) is.p[i] = many.p[i] > 0;
+    // A look or two beside the edge of one may be given to another.
+    for (size_t i = 0; i < rims->n; i++) { uint32_t *best = &AT(first, rims->p[i].part); *best = 0; }
+    for (size_t i = 0; i < rims->n; i++) { uint32_t *best = &first.p[rims->p[i].part]; if (many.p[i] > *best) *best = many.p[i]; }
+    for (size_t i = 0; i < rims->n; i++) is.p[i] = many.p[i] * 50 > first.p[rims->p[i].part];
     return is;
 }
 static void edges(Work *w) {

@@ -414,12 +414,6 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
 }
 
 // ---- what the sums say
-static double part_at(const uint32_t *l, double share) {
-    double all = 0., sum = 0.;
-    for (int i = 0; i < 256; i++) all += (double)l[i];
-    for (int i = 0; i < 256; i++) { sum += (double)l[i]; if (sum >= share * all && sum > 0.) return (double)i / 255.; }
-    return 0.;
-}
 static double between(const uint32_t *l, int from, int to) { double all = 0., in = 0.; for (int i = 0; i < 256; i++) { all += (double)l[i]; if (i >= from && i <= to) in += (double)l[i]; } return all > 0. ? in / all : 0.; }
 /// The best of `light = a + b . way`: how much of the light and dark of the colour it explains, and `b`.
 static double leaning(double s[5][5], V3 *b) {

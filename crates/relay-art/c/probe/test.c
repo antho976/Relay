@@ -2,6 +2,7 @@
 // nothing else; pictures of normals the right way round and not; two models a known way apart; a .gltf in pieces; and files with some bytes wrong.
 //   test planted        each fault, and the sound one
 //   test again          what a second reader found
+//   test meant          what a maker plainly meant, and the same where it is a fault
 //   test odd            files made elsewhere, one for each odd thing they say (odd.h); their pictures, colours and materials
 //   test crowd <n>      n times two triangles in one and the same place: told of soon, not after so many times so many looks
 //   test spoilt <n>     n files with bytes wrong: refused with a reason, or told of
@@ -10,6 +11,7 @@
 //   test race <n>       the same on n threads
 // run: planted
 // run: again
+// run: meant
 // run: odd
 // run: crowd 30000
 // run: spoilt 60
@@ -146,6 +148,8 @@ static void put(Mem *m, const char *name, const Parts *l, const Bytes *picture, 
         hold(f != NULL, F("%s: no %s", name, check));
         if (f && near > 0.f) { float d = 1e9f; for (size_t i = 0; i < f->at.n; i++) d = leastf(d, len(sub(f->at.p[i].at, at))); hold(d <= near, F("%s: %s is %g m from where it was put", name, check, (double)d)); }
     }
+    static const char *const LOUD[] = {"hole", "turned", "inside_out", "spike", "normal_green", "normal_mirrored", "uv_stretch"};
+    for (size_t i = 0; f && i < sizeof LOUD / sizeof *LOUD; i++) if (!strcmp(LOUD[i], check)) hold(!f->quiet, F("%s: %s is told only to who asks", name, check));
     // Which faces, only for who asks for them, near the place; and all else the same.
     if (f && !told(m, &b, threads, &with)) {
         const ProbeFind *g = found(&with, check);
@@ -182,6 +186,19 @@ static Bytes bumps(Mem *m, uint32_t w, bool green, bool half) {
         const bool turn = green || (half && x >= w / 2);
         const V3 n = unit(v3(-dx, turn ? -dy : dy, 1.f));
         for (int k = 0; k < 3; k++) PUSH(m, px, (uint8_t)(n.c[k] * 127.5f + 127.5f));
+    }
+    const PngAsk ask = {.wide = w, .high = w, .kind = PNG_RGB, .bits = 8};
+    if (!png_write(m, &ask, px.p, px.n, &out, &no)) give_up("a picture that cannot be written");
+    return out;
+}
+static Bytes picture_of(Mem *m, uint32_t w, bool painted) {
+    Bytes px = {0}, out = {0};
+    Wrong no = {{0}};
+    // Soft swatches, eight by four, each from light to dark; or spots over all of it.
+    for (uint32_t y = 0; y < w; y++) for (uint32_t x = 0; x < w; x++) for (uint32_t k = 0; k < 3; k++) {
+        const uint32_t s = x * 8 / w + 8 * (y * 4 / w);
+        const float down = (float)(y % (w / 4)) / (float)(w / 4);
+        PUSH(m, px, painted ? (uint8_t)(90 + (((x / 5) * 7919 + (y / 5) * 104729 + k * 31) % 13) * 8) : (uint8_t)((float)(60 + (s * 37 + k * 71) % 160) * (1.f - .5f * down)));
     }
     const PngAsk ask = {.wide = w, .high = w, .kind = PNG_RGB, .bits = 8};
     if (!png_write(m, &ask, px.p, px.n, &out, &no)) give_up("a picture that cannot be written");
@@ -255,8 +272,9 @@ static void planted(unsigned threads) {
     put(m, "normals wrong on mirrored pieces", &l, &both, "normal_mirrored", v3(0.f, .15f, .15f), .3f, threads);
     { const Bytes b = written(m, &l, &right, false, NULL); Told o = {0}; told(m, &b, threads, &o); hold(!found(&o, "normal_mirrored") && !found(&o, "normal_green"), "sound normals on mirrored pieces are told of"); }
     l = sound(m);
-    for (size_t i = 0; i < 169; i++) { l.p[0].uv.p[i].c[0] = l.p[0].uv.p[i].c[0] * .3f; l.p[0].uv.p[i + 169].c[0] -= 1.f / 6.f; }
-    put(m, "a side pressed together", &l, &right, "uv_stretch", v3(-.2f, 0.f, .15f), .2f, threads);
+    for (size_t i = 0; i < 169; i++) { l.p[0].uv.p[i].c[0] = l.p[0].uv.p[i].c[0] * .2f; l.p[0].uv.p[i + 169].c[0] -= 1.f / 6.f; }
+    const Bytes spots = picture_of(m, 512, true);
+    put(m, "a side pressed together", &l, &spots, "uv_stretch", v3(-.2f, 0.f, .15f), .2f, threads);
     put(m, "two sides on one place", &l, &right, "uv_overlap", none, 0.f, threads);
 
     // Two balls, the one a centimetre larger all round.
@@ -277,6 +295,53 @@ static void planted(unsigned threads) {
       const char *up = "{\"buffers\":[{\"uri\":\"../a%20b.bin\"}]}", *at = "{\"buffers\":[{\"uri\":\"%2e%2e/a\"}]}", *in = "{\"buffers\":[{\"uri\":\"data:x;base64,AAEC\"}]}";
       hold(probe_pack(m, (const uint8_t *)up, strlen(up), (ProbeFrom){&bin, beside_}, &twice) && probe_pack(m, (const uint8_t *)at, strlen(at), (ProbeFrom){&bin, beside_}, &twice), "a file outside its folder is read");
       hold(!probe_pack(m, (const uint8_t *)in, strlen(in), (ProbeFrom){NULL, NULL}, &twice) && twice.n && twice.p[twice.n - 2] == 2, "data: is not read"); }
+    mem_close(m);
+}
+/// What a maker plainly meant is no fault: nothing of it is told but to who asks (c/cloud/78.md). Each beside the same where it is one.
+static bool loud(const Told *o, const char *check) { for (size_t i = 0; i < o->l.n; i++) if (!o->l.p[i].quiet && !strcmp(o->l.p[i].check, check)) return true; return false; }
+static void meant(unsigned threads) {
+    Mem own, *m = &own;
+    mem_open(m);
+    // A leaf, a card of cloth, drawn from both sides and from one; and one that lies on a wall, where nobody gets behind it.
+    for (int k = 0; k < 3; k++) {
+        Parts l = {0};
+        Part p = {.name = "leaf", .more = k == 1 ? ",\"doubleSided\":true" : ""};
+        const uint32_t a = point(m, &p, v3(-.2f, 0.f, .1f), 0.f, 0.f);
+        point(m, &p, v3(.2f, 0.f, .1f), .4f, 0.f); point(m, &p, v3(.2f, 0.f, .5f), .4f, .4f); point(m, &p, v3(-.2f, 0.f, .5f), 0.f, .4f);
+        face(m, &p, a, a + 1, a + 2); face(m, &p, a, a + 2, a + 3);
+        if (k == 2) box(m, &p, v3(-.5f, .001f, 0.f), v3(.5f, .1f, .6f), 4, false, .5f);
+        PUSH(m, l, p);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "a leaf is not read");
+        hold(loud(&o, "one_sided") == !k && !loud(&o, "hole"), k == 1 ? "a leaf seen from both sides is told of" : k ? "a card on a wall is told of" : "a leaf drawn from one side only is not told of");
+    }
+    // A box without its bottom: on the ground, a hand over it, and with its open side up.
+    for (int k = 0; k < 3; k++) {
+        Parts l = {0};
+        Part p = {.name = "lid"};
+        const float at = k == 1 ? .02f : 0.f;
+        box(m, &p, v3(-.2f, -.15f, at), v3(.2f, .15f, at + .3f), 6, true, .02f);
+        if (k < 2) for (size_t i = 0; i < p.at.n; i++) { p.at.p[i].c[2] = 2.f * at + .3f - p.at.p[i].c[2]; p.at.p[i].c[0] = -p.at.p[i].c[0]; }
+        if (k == 1) box(m, &p, v3(-.1f, -.1f, 0.f), v3(.1f, .1f, .1f), 2, false, .4f);
+        PUSH(m, l, p);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "a lid is not read");
+        hold(loud(&o, "hole") == (k == 2) && !loud(&o, "inside_out"), k == 2 ? "an open box is not told of" : "what is open below is told of");
+    }
+    // One UV layout, a side of it pressed together and a side with no place at all, on soft swatches and on something painted.
+    for (int k = 0; k < 2; k++) {
+        const Bytes pic = picture_of(m, 512, k);
+        Parts l = sound(m);
+        l.p[0].more = "";
+        for (size_t i = 0; i < 169; i++) { l.p[0].uv.p[i].c[0] *= .2f; l.p[0].uv.p[i + 169] = (V2){{.5f, .5f}}; }
+        const Bytes b = written(m, &l, &pic, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "a painted box is not read");
+        hold(found(&o, "uv_stretch") && found(&o, "uv_lost"), "UVs without a place are not known");
+        hold(loud(&o, "uv_stretch") == (k == 1) && loud(&o, "uv_lost") == (k == 1), k ? "what is painted and stretched is not told of" : "a box coloured from soft swatches is told of");
+    }
     mem_close(m);
 }
 /// What the second reader found (28 Dec 2026).
@@ -326,8 +391,9 @@ static void again(unsigned threads) {
         const char *no = told(m, &f, threads, &t);
         const ProbeFind *h = no ? NULL : found(&t, "hole");
         printf("a bell%s: %s\n", k ? "" : " with a hole", h ? h->message : "nothing");
-        hold(h && h->quiet == (k == 1) && strstr(h->message, "own open end below") && strstr(h->message, "3 small parts") && (k ? !strncmp(h->message, "no hole", 7) : !strncmp(h->message, "a hole ", 7)), "what is a bell's own is told as a hole of it");
-        if (h && !k) hold(h->at.n == 2 && h->at.p[0].at.c[0] < .1f && h->at.p[0].at.c[1] > .1f, "the hole is not its first place");
+        hold(h && h->quiet == (k == 1) && strstr(h->message, "3 small parts") == NULL ? !k : k == 1, "what is a bell's own is told as a hole of it");
+        if (h && !k) hold(h->at.n == 1 && h->at.p[0].at.c[0] < .1f && h->at.p[0].at.c[1] > .1f, "the hole is not its place");
+        if (h && k) hold(strstr(h->message, "own open end below") != NULL, "a bell's own open end is not said to be so");
     }
     // One hollow ball among thousands of rivets: its inner wall is right as it is.
     { Parts l = {0}; Part p = {.name = "a"};
@@ -655,6 +721,7 @@ int main(int argc, char **argv) {
     const uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 0;
     if (!strcmp(how, "planted")) planted(4);
     else if (!strcmp(how, "again")) again(4);
+    else if (!strcmp(how, "meant")) meant(4);
     else if (!strcmp(how, "odd")) odd();
     else if (!strcmp(how, "broken")) broken(n);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
