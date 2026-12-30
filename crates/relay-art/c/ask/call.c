@@ -91,7 +91,7 @@ static bool run_of(Reader *r, const char *rel, const RRecipe **out) {
     if (utf8_good(b.p, b.n) != b.n) return fail(r, ask_say(r->m, "%s: stream did not contain valid UTF-8", rel));
     if (!r->t->maker->recipe(r->t->maker->of, r->m, rel, (const char *)b.p, b.n, out, &w)) { r->no = folder_wrong(r->m, rel, w.line, w.col, w.message, w.fix); return false; }
     // The models it reads are part of what it makes; one that is not there is said where it is wanted.
-    for (size_t i = 0; i < (*out)->files.n; i++) if (!bytes_of(r, word(r->m, (*out)->files.p[i].a), &b, &why)) met(r, NULL, 0);
+    for (size_t i = 0; i < (*out)->files.n; i++) if (!bytes_of(r, word(r->m, recipe_file_path((*out)->files.p[i].a)), &b, &why)) met(r, NULL, 0);
     PUSH(r->m, r->runs, (Run){rel, *out, NULL, NULL});
     return true;
 }

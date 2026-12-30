@@ -1,0 +1,97 @@
+// A maker's own mesh as cloth: it lies on, in or round other meshes, held, sewn, corded, filled, and comes back with the same points in the same order.
+// Metres, Z up. What is told by point is told by the given mesh's own numbers.
+//
+//   DrapeCloth c = {.at = .., .tris = ..}; DrapeSet s = drape_usual(); DrapeEnd e;
+//   Why why = drape_settle(m, &c, bodies, n, &s, threads, &e);
+//
+// Fine cloth is let fall as a coarse one first: some of its own points, evenly far apart, with the cloth between them. That is the rough answer; the
+// settled one goes on from there on more and more of them, so both have the same folds in the large.
+#pragma once
+#include "cloth/cut.h"
+#include "file/bytes.h"
+
+/// Points drawn in along a line of them: `tight` 0.1 is a tenth shorter than the cloth there.
+typedef struct { Ids v; bool closed; double tight; } DrapeCord;
+LIST(DrapeCord, DrapeCords);
+/// The cloth as it is given. Every list by point is empty or as long as `at`.
+typedef struct {
+    D3s at;                 // where it begins
+    Tris tris;
+    D3s rest;               // as it was cut: its lengths are taken from here; none: from `at`
+    D3s way;                // along the cloth, for a slack of two numbers
+    Reals slack[2];         // more cloth than there is there, a share: 0.05 a twentieth, below 0 less; the second across `way`
+    Reals stiff, weight;    // times the fabric's
+    Reals press;            // from within, N a square metre
+    Reals packed;           // filled with its own form, that far under it, metres; below 0: with nothing there
+    Flags pin;
+    Edges seams;            // two points that are drawn together
+    DrapeCords cords;
+} DrapeCloth;
+typedef struct { const char *name; Mesh mesh; } DrapeBody;
+typedef struct {
+    RFabric fabric;
+    double gap;             // how far off what it lies on it stays
+    double friction, gravity;
+    bool floored;
+    double floor;
+    size_t points;          // no more of them are let fall; the rest go along
+    double time;            // the longest it may fall, seconds
+    bool rough;
+    bool (*go_on)(void *of);
+    void *of;
+} DrapeSet;
+DrapeSet drape_usual(void);
+
+typedef struct { const char *what; uint32_t point; D3 at; double size; } DrapeFault;       // size: how bad, to put the worst first
+LIST(DrapeFault, DrapeFaults);
+typedef struct {
+    D3s at;                 // as many as were given, in their order
+    Floats stretch;         // by point: how much longer its threads are than they were cut, a share
+    size_t solved;          // so many points were let fall at last
+    double seconds;         // of the cloth's own time
+    double stretched, inside, moving;      // the 95th of a hundred threads; the deepest, metres; metres a second
+    size_t crossings;
+    DrapeFaults faults;     // the worst first; none when all is well
+} DrapeEnd;
+/// NULL, or why it cannot be done, in words for whoever asked.
+Why drape_settle(Mem *m, const DrapeCloth *cloth, const DrapeBody *on, size_t many, const DrapeSet *set, unsigned threads, DrapeEnd *out);
+
+// ---- coarse.c
+/// Of points that lie in one place the first: which each is, by its own number. `far`: that near is one place.
+Ids drape_one(Mem *m, D3s at, double far);
+/// The cloth with each triangle cut in four, round where it is round: its old points first, then one for each edge. `mid`: the two each new one is between.
+void drape_finer(Mem *m, D3s *at, Tris *tris, Edges *mid);
+/// Every triangle of `tris` both ways, `thick` apart, and a rim where it ends open. The old points come first; the point behind each is `at.n` further on. `of`: the triangle each is made from.
+void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of);
+/// Some points of a cloth, about `apart` from each other, and the triangles between them.
+typedef struct { Ids from, label; Tris tris; double apart; } DrapeFew;
+/// `lines`: points that lie along something, each list in its order, chosen from first; `tied`: pairs that are chosen together. False: it cannot be had without another shape.
+bool drape_few(Mem *m, D3s at, Tris tris, const Ids *lines, size_t many, Edges tied, double apart, DrapeFew *out);
+/// Where every point of the cloth is on one of fewer points, and it as that one has moved from `was` to `now`.
+typedef struct { uint32_t v[3]; double w[3]; } DrapeHold;
+LIST(DrapeHold, DrapeHolds);
+DrapeHolds drape_holds(Mem *m, D3s at, const DrapeFew *few, unsigned threads);
+D3s drape_moved(Mem *m, D3s at, Tris tris, const DrapeFew *few, DrapeHolds holds, D3s now, Flags pin, unsigned threads);
+D3s drape_ways(Mem *m, D3s at, Tris tris);             // the way out at each point
+
+// ---- file.c: a maker's file read, and written again with nothing changed but where its points are
+typedef struct {
+    bool npz, y_up;
+    Bytes bytes;            // as it was, a .glb said plainly (probe_plain)
+    struct DrapeGlb *glb;
+    D3s at;                 // its points as they are numbered in it, metres, Z up; of a .glb those of all its surfaces, one after another, a list that two share once
+    Tris tris;
+    double scale;           // metres one of its own units is
+} DrapeFile;
+/// `file` has to live as long as `out`.
+Why drape_read(Mem *m, const void *file, size_t n, bool y_up, double scale, DrapeFile *out);
+/// Its arrays for a cloth, by name: pin, slack, stiff, weight, press, packed, rest, way, seams, cords (points in order, -1 between two), tight. `of`: whose points they
+/// are for. What `to` has already stays.
+Why drape_arrays(Mem *m, const DrapeFile *of, const void *npz, size_t n, DrapeCloth *to);
+/// More points than there were: which two old ones each new one is between, and which old triangle each new one is of.
+typedef struct { Tris tris; Edges between; Ids of; } DrapeMore;
+/// The same file with its points at `at`, and `stretch` beside them where it is an .npz. `more`: NULL where it has the points it had; else .npz only.
+Why drape_written(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more, Floats stretch, Bytes *out);
+/// An .npz of `many` arrays as long as each other, of `each` numbers of four bytes a row: kinds 'f' or 'i', a letter for each.
+Why drape_listed(Mem *m, const char *const *names, const void *const *lists, const size_t *each, const char *kinds, size_t many, size_t rows, Bytes *out);
+Why drape_body(Mem *m, const void *file, size_t n, const char *name, bool y_up, double scale, Mesh *out);

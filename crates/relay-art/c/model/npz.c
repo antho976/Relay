@@ -23,8 +23,8 @@ static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
     PUSH(m, text, 0);
     const char *head = (const char *)text.p, *descr = after_key(head, "'descr'"), *turned = after_key(head, "'fortran_order'"), *shape = after_key(head, "'shape'");
     if (!descr || !turned || !shape || descr[0] != '\'' || shape[0] != '(') return "has no head that can be read";
-    if (descr[1] == '>' || !descr[1] || !descr[2] || !strchr("fiu", descr[2]) || !isdigit((unsigned char)descr[3]) || descr[4] != '\'') return "is not of plain numbers (float32, float64, int32, int64, uint8): .astype(np.float32) makes it so";
-    a->kind = descr[2];
+    if (descr[1] == '>' || !descr[1] || !descr[2] || !strchr("fiub", descr[2]) || !isdigit((unsigned char)descr[3]) || descr[4] != '\'') return "is not of plain numbers (float32, float64, int32, int64, uint8): .astype(np.float32) makes it so";
+    a->kind = descr[2] == 'b' ? 'u' : descr[2];      // yes and no are 1 and 0
     a->size = (size_t)(descr[3] - '0');
     a->turned = !strncmp(turned, "True", 4);
     if (!(a->size == 1 || a->size == 2 || a->size == 4 || a->size == 8) || (a->kind == 'f' && a->size < 2)) return "is not of plain numbers (float32, float64, int32, int64, uint8): .astype(np.float32) makes it so";
@@ -36,7 +36,7 @@ static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
         if (many == 3) return "has more than three dimensions";
         dims[many++] = x;
     }
-    a->rows = dims[0];
+    a->rows = many ? dims[0] : 1;          // a number by itself
     a->deep = many == 3 ? dims[1] : 1;
     a->each = many == 3 ? dims[2] : dims[1];
     // A picture of one number a pixel.

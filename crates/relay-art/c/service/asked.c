@@ -4,7 +4,7 @@
 /// What each call reads beside what its tool says of it.
 static const struct { const char *op, *more[5]; } MORE[] = {
     {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh"}}, {"export", {"force"}},
-    {"diff", {"size"}}, {"rig", {"at", "hard", "drop", "root_at", "only"}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"ready", {NULL}}, {"fine", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}}, {"look", {"inline", "stages"}},
+    {"diff", {"size"}}, {"rig", {"at", "hard", "drop", "root_at", "only"}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"ready", {NULL}}, {"fine", {NULL}}, {"settle", {NULL}}, {"taut", {NULL}}, {"rays", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}}, {"look", {"inline", "stages"}},
 };
 /// What another call has, or another word for it: what to do instead.
 static const char *const INSTEAD[][3] = {

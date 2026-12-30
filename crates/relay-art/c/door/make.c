@@ -117,7 +117,7 @@ const char *door_make(Door *d) {
     }
     for (size_t i = 0; i < r->files.n; i++) if (r->files.p[i].a.n < 5 || memcmp(r->files.p[i].a.p, "door:", 5)) PUSH(m, files, r->files.p[i]);
     RSpan at = {0};
-    const char *why = make_files(&needs.mem, d->root, &files, &needs.files, &at);
+    const char *why = make_files(t, &needs.mem, d->root, &files, &needs.files, &at);
     make_cloths(&needs, &said);
     needs.by.go_on = d->go_on;
     DoorNames mats = {0};

@@ -37,6 +37,14 @@ static void of_model(Mem *m, const ROp *o, RTexts *out) {
         default: break;                                    // the rest are made of numbers alone
     }
 }
+static size_t asked_at(Text name) {
+    static const char IS[] = " settled {";
+    const size_t n = sizeof IS - 1;
+    if (name.n > n && name.p[name.n - 1] == '}') for (size_t i = 0; i + n < name.n; i++) if (!memcmp(name.p + i, IS, n)) return i;
+    return name.n;
+}
+Text recipe_file_path(Text name) { return (Text){name.p, asked_at(name)}; }
+Text recipe_file_asked(Text name) { const size_t i = asked_at(name); return i < name.n ? (Text){name.p + i + 9, name.n - i - 9} : (Text){0}; }
 void recipe_files(Mem *m, const RShape *s, RTexts *out) {
     if (s->is != SHAPE_SOLID) return;
     const RSolid *o = s->solid;

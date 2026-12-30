@@ -10,6 +10,7 @@ relay-art export <recipe> <dir> [asset ...] [--godot | --web | --any] [small=pro
 relay-art render <recipe|file> [more ..]    finished pictures     relay-art film <file|recipe> [clip=Walk size=400 ..]
 relay-art query <recipe> '<q as JSON>'      {"bbox": asset} {"clearance": [a, b]} {"section": [asset, z]} {"ray": {"from", "dir"}} {"at": [x,y,z]}
     {"height": [x,y]} {"layout": true} {"physics": asset} {"texels": asset} {"parts": asset} {"sizes": figure} {"fit": [a, b]} {"sweep": [a, b], "clip"} {"sym": asset}
+relay-art settle <cloth.npz> [on=[..] rough=true ..]     your own mesh as cloth; taut, rays: relay-art spec settle
 relay-art adopt <file.glb|picture> [more ..]        a model no recipe made becomes an asset
 relay-art ready <file.glb> [out.glb] [more ..]       what it lacks for Unreal; with out all of it done
 relay-art fine <file.glb> <out.glb> lay='[{"tile": "cordura", "on": "Cloth"}]' [stitch=.. plain=true]     weave, leather, stitches at true size

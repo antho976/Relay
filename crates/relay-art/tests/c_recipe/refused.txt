@@ -250,6 +250,12 @@ path.arc((0, 0, 0), 1, 0, 90) # path.arc() `r` should be a number, not tuple `(0
 path.circle() # path.circle() needs `r` || such as path.circle(.5)
 path.helix(.1, 1) # path.helix() needs `turns` || such as path.helix(r=.1, h=.5, turns=3)
 path.hang((0, 0, 0)) # path.hang() needs `b` || such as path.hang((0, 0, 1), (1, 0, 1), slack=.1)
+path.taut([(0, 0, 1), (1, 0, 1)]) # path.taut() `on` is what it lies on: a solid, or a list of them
+path.taut(3, on=solid.ball(.1)) # path.taut() `pts` should be a list or tuple, not int `3` || such as path.taut(
+path.taut([(0, 0, 1), (1, 0, 1)], on=solid.ball(.1), slack=.1) # path.taut() has no option `slack`
+solid.settled("w/sack.npz", on=[solid.ball(.1)]) # solid.settled() `on` is files
+solid.settled("w/sack.npz", floor=0, stiff=2) # solid.settled() has no option `stiff`
+solid.settled("w/sack.npz", up="x") # solid.settled() `up`
 path.line((0, 0, 0), (1, 0, 0)) # Object of type `namespace` has no attribute `line` || its points: [(0, 0, 0), (1, 0, 0)]
 path.bezier([(0, 0, 0), (1, 0, 0)]) # Object of type `namespace` has no attribute `bezier` || path.spline([(0, 0, 0), (.5, .2, 0), (1, 0, 0)])
 solid.sweep("circle", [(0, 0, 0), (1, 0, 0)], .01) # solid.sweep() `section` is one of round, square, diamond, hexagon, half_round, angle, chan || use "round"

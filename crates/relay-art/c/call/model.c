@@ -766,6 +766,19 @@ CALL(do_round) {
     D3s l = call_bend(s, &p, r), c = line_clean(mem(s), &l);
     return told(s, &c);
 }
+CALL(do_taut) {
+    UNUSED_;
+    OPTIONS(b, "path.taut", 1, "pts", "on", "wide", "gap", "closed", "way", "step");
+    CallTaut o = {.through = path_of(&b, "pts"), .wide = real(&b, "wide", 0.), .gap = real(&b, "gap", 0.001)}; D3s l = {0};
+    o.closed = flag(&b, "closed", false); o.step = real(&b, "step", 0.);
+    if (has(&b, "way")) { o.sided = true; o.way = three(&b, "way", d3(0., 0., 1.)); }
+    if (!has(&b, "on")) star_fail(s, "path.taut() `on` is what it lies on: a solid, or a list of them");
+    if (BAD) return WRONG_;
+    o.on = call_some(s, got(&b, "on"), "path.taut() `on`");
+    if (BAD) return WRONG_;
+    if (!store(s)->help->taut) return call_later(s, "path.taut");
+    return store(s)->help->taut(s, &o, &l) ? told(s, &l) : WRONG_;
+}
 CALL(do_length) {
     UNUSED_;
     OPTIONS(b, "path.length", 1, "pts", "closed");
@@ -791,5 +804,5 @@ CALL(do_outlines) {
 const Native call_MODELS[] = {TAKES("sweep", do_sweep), TAKES("rope", do_rope), TAKES("braid", do_braid), TAKES("chain", do_chain), TAKES("spring", do_spring), TAKES("thread", do_thread), TAKES("bolt", do_bolt), TAKES("nut", do_nut),
     TAKES("rivet", do_rivet), TAKES("gear", do_gear), TAKES("grille", do_grille), TAKES("text", do_text), TAKES("svg", do_svg), TAKES("scatter", do_strewn), TAKES("blend", do_melted)};
 const size_t call_N_MODELS = COUNT(call_MODELS);
-const Native call_PATHS[] = {TAKES("spline", do_spline), TAKES("arc", do_arc), TAKES("circle", do_circle), TAKES("helix", do_helix), TAKES("hang", do_hang), TAKES("even", do_even), TAKES("round", do_round), TAKES("length", do_length), TAKES("svg", do_outlines)};
+const Native call_PATHS[] = {TAKES("spline", do_spline), TAKES("arc", do_arc), TAKES("circle", do_circle), TAKES("helix", do_helix), TAKES("hang", do_hang), TAKES("taut", do_taut), TAKES("even", do_even), TAKES("round", do_round), TAKES("length", do_length), TAKES("svg", do_outlines)};
 const size_t call_N_PATHS = COUNT(call_PATHS);

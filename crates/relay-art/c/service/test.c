@@ -25,6 +25,7 @@
 //   test alone <n>       who waits for a folder another has ends when it is told to; n calls at once that want one model of a picture have it made once; what is
 //                        there and cannot be opened is not taken for none; a file's stuffs are counted as its model has them
 //   test starts <n>      n daemons started at once, again and again: one serves, and the end of one takes nobody else's socket away
+//   test settled <n>     a maker's cloth, a line and rays: written where it was told to, quiet when all is well, else what is wrong and where; refused, nothing is written
 //   test rests 1         what is held for the next call is given back, and the next has the same from the shelf
 //   test kits <n>        a set of pieces: whether they meet is told, one's own that does not by name; an export's manifest has the grid and the sockets, beside another's
 //   test lean 1          answers as an agent reads them: every fact there in fewer words
@@ -57,6 +58,7 @@
 // run: small 2
 // run: elsewhere 2
 // run: one 2
+// run: settled 2
 // run: adopts 1
 // run: clay 2
 // run: torn 2
@@ -1764,6 +1766,54 @@ static void lean(void) {
     mem_close(&m);
 }
 
+/// A maker's own cloth let fall, a line drawn over it and rays at it.
+static void settled(unsigned threads) {
+    static const struct { const char *req, *want, *file, *has; } ASK[] = {
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"floor\":0,\"rough\":true", NULL, "rag.settled.npz", "\"points\":81"},
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"on\":[\"box.npz\"],\"floor\":0,\"out\":\"w/on.npz\"", NULL, "w/on.npz", "inside out"},
+        {"\"op\":\"taut\",\"through\":[[-0.5,0,0],[0,0,0.3],[0.5,0,0]],\"on\":[\"box.npz\"],\"out\":\"l.npz\"", NULL, "l.npz", "\"long\""},
+        {"\"op\":\"rays\",\"path\":\"rays.npz\",\"on\":[\"box.npz\"]", NULL, "rays.met.npz", "\"met\":1"},
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"out\":\"no.npz\"", "nothing holds", "no.npz", NULL},
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"floor\":0,\"out\":\"../no.npz\"", "no.npz", "../no.npz", NULL},
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"flor\":0,\"out\":\"no.npz\"", "floor", "no.npz", NULL},
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"floor\":0,\"on\":[\"../../box.npz\"],\"out\":\"no.npz\"", "box.npz", "no.npz", NULL},
+        {"\"op\":\"taut\",\"through\":[[0,0,1],[0,1,1]],\"on\":[\"box.npz\"]", "out", "no.npz", NULL},
+        {"\"op\":\"rays\",\"path\":\"rag.npz\",\"on\":[\"box.npz\"],\"out\":\"no.npz\"", "no array o", "no.npz", NULL},
+    };
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    JsonWrong w;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = threads, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 26});
+    float at[81][3];
+    uint32_t f[128][3];
+    size_t n = 0;
+    for (uint32_t i = 0; i < 81; i++) {
+        at[i][0] = (float)(i % 9) * 0.05f - 0.2f; at[i][1] = (float)(i / 9) * 0.05f - 0.2f; at[i][2] = 0.2f;
+        if (i % 9 < 8 && i / 9 < 8) { const uint32_t q[2][3] = {{i, i + 1, i + 10}, {i, i + 10, i + 9}}; memcpy(f[n], q, sizeof q); n += 2; }
+    }
+    // A box with its faces the wrong way.
+    float box[8][3];
+    for (int i = 0; i < 8; i++) { box[i][0] = i & 1 ? 0.1f : -0.1f; box[i][1] = i & 2 ? 0.1f : -0.1f; box[i][2] = i & 4 ? 0.15f : 0.01f; }
+    static const uint32_t IN[12][3] = {{0, 1, 3}, {0, 3, 2}, {4, 7, 5}, {4, 6, 7}, {0, 5, 1}, {0, 4, 5}, {2, 3, 7}, {2, 7, 6}, {0, 2, 6}, {0, 6, 4}, {1, 7, 3}, {1, 5, 7}};
+    const float o[2][3] = {{0.f, 0.f, 1.f}, {1.f, 0.f, 1.f}}, d[2][3] = {{0.f, 0.f, -1.f}, {0.f, 0.f, -1.f}};
+#define ROWS(name_, a, rows_, kind_) {.name = name_, .p = (const uint8_t *)(a), .rows = rows_, .deep = 1, .each = 3, .kind = kind_, .size = 4}
+    const ImportArray rag[] = {ROWS("v", at, 81, 'f'), ROWS("f", f, n, 'u')}, boxed[] = {ROWS("v", box, 8, 'f'), ROWS("f", IN, 12, 'u')}, rays[] = {ROWS("o", o, 2, 'f'), ROWS("d", d, 2, 'f')};
+    const ImportArray *const SETS[] = {rag, boxed, rays};
+    static const char *const NAMES[] = {"rag.npz", "box.npz", "rays.npz"};
+    for (int i = 0; i < 3; i++) { const Bytes b = import_npz_of(&m, SETS[i], 2); put(fmt3(&m, root, NAMES[i]), b.p, b.n); }
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s,\"root\":\"%s\"}", ASK[i].req, root)), &w), -1);
+        const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
+        const bool ok = jot_yes(jot_get(a, "ok")), is = !access(fmt3(&m, root, ASK[i].file), F_OK);
+        if (ASK[i].want ? ok || is || !strstr(said, ASK[i].want) : !ok || !is || !strstr(said, ASK[i].has) || (i == 0 && strstr(said, "wrong"))) SAY("%s\n%s\n", ASK[i].req, said);
+    }
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("settled: a cloth, a line and rays, and what is no such ask");
+}
 /// Small files for phones and the web: by itself, together, for an engine, from a file and of a picture; and what is no such ask is refused in words.
 static void smalls(unsigned threads) {
     static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=512)\na.done()\n"
@@ -2063,6 +2113,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "small")) smalls((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "elsewhere")) elsewhere((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "one")) in_one((unsigned)atoi(argv[2]));
+    else if (!strcmp(argv[1], "settled")) settled((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "onto")) onto((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "glass")) glass();

@@ -69,7 +69,7 @@ static bool worn_whole(const DutyAsk *k, const char *root, const RTextSpans *fil
     MakeReads reads = {0};
     RSpan at = {0};
     mem_open(&own);
-    const bool is = !make_files(&own, root, files, &reads, &at) && make_sized(&((MakeTool *)k->plain.of)->shelf, x, &reads);
+    const bool is = !make_files((MakeTool *)k->plain.of, &own, root, files, &reads, &at) && make_sized(&((MakeTool *)k->plain.of)->shelf, x, &reads);
     mem_close(&own);
     return is;
 }

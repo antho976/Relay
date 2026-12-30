@@ -74,7 +74,7 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 
 // ---- needs.c: what those ask of the parts above them
 /// A model that was read, by the name a recipe has for it.
-typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; bool plain; } MakeRead;       // name: the file's own, for a body in it
+typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; bool plain; Words told; } MakeRead;       // name: the file's own, for a body in it; told: what was wrong as it fell, of cloth
 LIST(MakeRead, MakeReads);
 struct MakeCrafts; struct FigCloths; struct MakeCloth;
 typedef struct MakeNeeds { MakeTool *tool; const CallStore *said; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; SheetTexels *texels; } MakeNeeds;   // said: all of the recipe, once make_cloths had it; kit: the tool's, and what this recipe's files are
@@ -121,7 +121,7 @@ bool make_tile(MakeTool *t, Mem *m, Mem *own, const RTile *x, const char *name, 
 
 // ---- files.c: the models a recipe reads, from under `root` alone
 bool make_read(Mem *m, const char *root, const char *path, Bytes *out, const char **why);      // one file, its bytes
-Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
+Why make_files(MakeTool *t, Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
 
 // ---- own.c: dense models of the maker's own, which `solid.file()` names
 /// Once a recipe's files are read: a model too fine for the game becomes one that is thinned, mended and baked as what is sculpted here is, with its

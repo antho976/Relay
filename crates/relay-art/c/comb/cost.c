@@ -34,7 +34,7 @@ Why comb_costs(Mem *m, MakeTool *t, const char *root, const RRecipe *r, const Ca
     RSpan at = {0};
     *out = (CombTolds){0};
     make_needs(&n, t, t->threads);
-    Why why = make_files(&n.mem, root, &r->files, &n.files, &at);
+    Why why = make_files(t, &n.mem, root, &r->files, &n.files, &at);
     if (!why) {
         make_cloths(&n, said);
         for (size_t i = 0; i < r->assets.n; i++) {

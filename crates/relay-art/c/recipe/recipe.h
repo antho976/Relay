@@ -192,6 +192,9 @@ RShape recipe_shared(Mem *m, const RShape *s, uint32_t by);     // sculpt::share
 /// under what is sculpted where `sculpted` is not said. `top`: true of a whole part.
 typedef RShape (*RecipeRefile)(void *of, const RSolidFile *f, const RShape *as);
 RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRefile by, void *of);
+/// A file's path, and what more is asked of it: one that is to fall as cloth first is called `w/sack.npz settled {..}` everywhere, for no other is the same.
+Text recipe_file_path(Text name);
+Text recipe_file_asked(Text name);                              // the object in brackets, or none
 bool recipe_filed(const RShape *s);                             // whether there is a model of `solid.file()` in it
 const RShape *recipe_under(const RShape *s);                    // what its last step was done to, where that is one thing; NULL
 const char *recipe_shape_name(const RShape *s);                 // Shape::name

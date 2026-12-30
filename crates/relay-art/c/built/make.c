@@ -140,10 +140,10 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     RTextSpans there = {0};
     // The paint that is still to be made after these places need not be there yet.
     if (needs.texels) {
-        for (size_t i = 0; i < files->n; i++) if (!root || !access(jot_fmt(m, "%s/%s", root, jot_word_of(m, files->p[i].a)), F_OK)) PUSH(m, there, files->p[i]);
+        for (size_t i = 0; i < files->n; i++) if (!root || !access(jot_fmt(m, "%s/%s", root, jot_word_of(m, recipe_file_path(files->p[i].a))), F_OK)) PUSH(m, there, files->p[i]);
         files = &there;
     }
-    Why unread = make_files(m, root, files, &needs.files, &at);
+    Why unread = make_files(t, m, root, files, &needs.files, &at);
     if (unread) { make_needs_done(&needs); return told(m, wrong, at, unread); }
     for (size_t i = 0; i < r->recipe->assets.n; i++) {
         const RAssetRecipe *a = &r->recipe->assets.p[i];
@@ -202,7 +202,7 @@ bool built_draft(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, co
     RSpan at = {0};
     *wrong = (MakeWrong){0};
     make_needs(&needs, t, t->threads);
-    Why why = make_files(m, root, &r->recipe->files, &needs.files, &at);
+    Why why = make_files(t, m, root, &r->recipe->files, &needs.files, &at);
     // One that took long, land or a tree, is kept for the next look from another side; a close-up is of its own place each time.
     const bool keeps = !why && !close && t->shelf.dir;
     const double begun = make_now();

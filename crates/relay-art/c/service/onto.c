@@ -218,7 +218,7 @@ Tree *duty_onto(Duty *a, const ProbeFile *f, const Tree *high, ProbeFinds *out) 
     }
     MakeReads read = {0};
     RSpan at = {0};
-    const char *why = make_files(m, a->root, &files, &read, &at);
+    const char *why = make_files(a->tool, m, a->root, &files, &read, &at);
     if (why) return WRONG(a, "%s", why);
     OntoHeavies l = {0};
     for (size_t i = 0; i < read.n; i++) PUSH(m, l, ((OntoHeavy){read.p[i].mesh, read.p[i].mats, read.p[i].n, read.p[i].name}));

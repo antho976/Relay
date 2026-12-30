@@ -142,6 +142,9 @@ static const char look_[] = {
 static const char adopt_[] = {
 #embed "adopt.txt"
 };
+static const char settle_[] = {
+#embed "settle.txt"
+};
 static const char layout_[] = {
 #embed "layout.txt"
 };
@@ -266,6 +269,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"textures", {textures_, sizeof textures_}},
     {"coats", {coats_, sizeof coats_}}, {"coat", {coats_, sizeof coats_}}, {"paint", {rust_, sizeof rust_}}, {"painted", {rust_, sizeof rust_}}, {"peeled", {coats_, sizeof coats_}}, {"flaking", {coats_, sizeof coats_}}, {"chips", {coats_, sizeof coats_}}, {"streaks", {coats_, sizeof coats_}}, {"streak", {coats_, sizeof coats_}}, {"runs", {coats_, sizeof coats_}}, {"stains", {coats_, sizeof coats_}}, {"enamel", {coats_, sizeof coats_}}, {"worn paint", {coats_, sizeof coats_}}, {"weathered", {coats_, sizeof coats_}},
     {"cloth", {cloth_, sizeof cloth_}},
+    {"settle", {settle_, sizeof settle_}}, {"settled", {settle_, sizeof settle_}}, {"taut", {settle_, sizeof settle_}}, {"rays", {settle_, sizeof settle_}},
     {"sewing", {sewing_, sizeof sewing_}}, {"dressmaking", {sewing_, sizeof sewing_}}, {"pleats", {sewing_, sizeof sewing_}}, {"ruffles", {sewing_, sizeof sewing_}},
     {"physics", {physics_, sizeof physics_}},
     {"weapons", {weapons_, sizeof weapons_}}, {"weapon", {weapons_, sizeof weapons_}}, {"swords", {weapons_, sizeof weapons_}}, {"sword", {weapons_, sizeof weapons_}}, {"scabbard", {weapons_, sizeof weapons_}}, {"axe", {weapons_, sizeof weapons_}}, {"mace", {weapons_, sizeof weapons_}}, {"hammer", {weapons_, sizeof weapons_}}, {"spear", {weapons_, sizeof weapons_}}, {"halberd", {weapons_, sizeof weapons_}}, {"dagger", {weapons_, sizeof weapons_}}, {"bow", {weapons_, sizeof weapons_}}, {"arrow", {weapons_, sizeof weapons_}}, {"crossbow", {weapons_, sizeof weapons_}}, {"staff", {weapons_, sizeof weapons_}}, {"shield", {weapons_, sizeof weapons_}},

@@ -12,8 +12,14 @@
 
 static const struct { const char *op; Tree *(*by)(Duty *a); } CALLS[] = {
     {"build", duty_do_build}, {"check", duty_do_check}, {"query", duty_do_query}, {"where", duty_do_where}, {"view", duty_do_view}, {"export", duty_do_export}, {"diff", duty_do_diff}, {"rig", duty_do_rig}, {"film", duty_do_film}, {"convert", duty_do_convert}, {"render", duty_do_render},
-    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"eye", duty_do_eye}, {"look", duty_do_look}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show}, {"adopt", duty_do_adopt}, {"ready", duty_do_ready}, {"door", duty_do_door}, {"fine", duty_do_fine},
+    {"effect", duty_do_effect}, {"grain", duty_do_grain}, {"match", duty_do_match}, {"trace", duty_do_trace}, {"review", duty_do_review}, {"eye", duty_do_eye}, {"look", duty_do_look}, {"brief", duty_do_brief}, {"snap", duty_do_snap}, {"show", duty_do_show}, {"adopt", duty_do_adopt}, {"ready", duty_do_ready}, {"door", duty_do_door}, {"fine", duty_do_fine}, {"settle", duty_do_settle}, {"taut", duty_do_taut}, {"rays", duty_do_rays},
 };
+/// The table's own names, so that none is left out of what is said of them.
+static const char *calls(Mem *m) {
+    const char *l = "";
+    for (size_t i = 0; i < sizeof CALLS / sizeof *CALLS; i++) l = jot_fmt(m, "%s, %s", l, CALLS[i].op);
+    return l;
+}
 
 Service *service_open(const ServiceSet *set) {
     size_t cap = 0;
@@ -153,7 +159,7 @@ static Tree *work(Duty *a, const char *op) {
     if ((a->wrong = duty_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;
-    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, eye, look, brief, snap, show, adopt, fine, grain, stats, ready, door", jot_quoted(a->m, jot_t(op)));
+    if (i == sizeof CALLS / sizeof *CALLS) return WRONG(a, "no call named %s; calls are spec%s", jot_quoted(a->m, jot_t(op)), calls(a->m));
     if (cut) return WRONG(a, "root %s: file name contained an unexpected NUL byte", a->root);
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
