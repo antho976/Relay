@@ -15,6 +15,8 @@ Bytes fig_write(Mem *m, const Figure *f, const FigMaps *maps, bool skinned);
 
 /// A `.glb` or an `.fbx` as a figure. False: why not. What the figure says of its materials may point into `bytes`.
 bool fig_read(Mem *m, const uint8_t *bytes, size_t n, const char *name, unsigned threads, Figure *out, const char **why);
+/// For who judges it: without the line round one that is drawn (look("toon"), "M_Ink"). thin.c
+Figure fig_unlined(Mem *m, const Figure *f);
 
 // ---- what both readers fill in, all in the figure's space
 typedef struct { const char *name; size_t parent; Xf world, bind; bool bound, joint; } RawNode;     // bind: where it was when a skin was made

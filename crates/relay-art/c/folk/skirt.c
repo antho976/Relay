@@ -356,6 +356,8 @@ float folk_skirt_walks(Mem *m, const FolkSkirt *s, const Joints *joints, size_t 
         }
         PUSH(m, all, line); PUSH(m, g, x);
     }
+    // Which way round the tight line it lies can turn with a hair's breadth: a loop ends as it began.
+    if (round_) all.p[n - 1] = all.p[0];
     // Cloth has weight: it is a little late for every push.
     for (int turn = 0; turn < 2; turn++) {
         const Lines was = COPY_OF(m, all);

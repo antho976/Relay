@@ -328,6 +328,15 @@ static Ids layer_or(Mem *m, const Mesh *mesh, const char *name, size_t n) {
     for (size_t t = 0; l.n && t < n; t++) o.p[t] = AT(l, t);
     return o;
 }
+bool broken_thin(const Json *material) { return json_get(json_get(json_get(material, "extras"), "relay"), "tint")->kind == JSON_TRUE; }
+FileLook broken_look(Mem *m, const FileLook *of) {
+    static const char THIN[] = "{\"extras\":{\"relay\":{\"tint\":true}}}"; FileLook o = {0}; bool any = false; Json thin; JsonWrong w;
+    for (size_t i = 0; i < of->materials.n; i++) any |= broken_thin(&of->materials.p[i]);
+    if (!any) return o;
+    if (!json_read(m, THIN, sizeof THIN - 1, &thin, &w)) give_up("a material that was written cannot be read");
+    for (size_t i = 0; i < of->materials.n; i++) PUSH(m, o.materials, broken_thin(&of->materials.p[i]) ? thin : (Json){0});
+    return o;
+}
 BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     V3s at = f->mesh.at;
     BrokenWhole w = {.f = f, .tris = dress_tris(m, &f->mesh), .hows = advice_hows(m, f)};
@@ -401,7 +410,7 @@ BrokenWhole broken_whole(Mem *m, const Figure *f, unsigned threads) {
     }
     // A crowd's cloth is of one thickness, in a material that is drawn on both its sides: its back is meant to be seen. A file does not say what is cloth.
     const Ids slots = layer_or(m, &f->mesh, "mat", n);
-    for (size_t s = 0; s < f->look.materials.n; s++) if (json_get(json_get(json_get(&f->look.materials.p[s], "extras"), "relay"), "tint")->kind == JSON_TRUE) for (size_t t = 0; t < n; t++) if (slots.p[t] == s && (worn.p[t] > 0 || !mesh_layer(&f->mesh, "worn"))) w.thin.p[w.piece.p[t]] = 1;
+    for (size_t s = 0; s < f->look.materials.n; s++) if (broken_thin(&f->look.materials.p[s])) for (size_t t = 0; t < n; t++) if (slots.p[t] == s && (worn.p[t] > 0 || !mesh_layer(&f->mesh, "worn"))) w.thin.p[w.piece.p[t]] = 1;
     // Within a lock of hair is hair.
     Ids of = {0};
     ZEROES(m, of, n);

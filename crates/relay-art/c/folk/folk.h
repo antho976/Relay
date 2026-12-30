@@ -32,6 +32,7 @@ typedef struct { uint32_t kind, skin; const RHumanRecipe *who; FolkOns on; D3 to
 LIST(FolkPerson, FolkPersons);
 typedef struct {
     Text name; FolkPieces pieces; FolkSlots slots; FolkKinds kinds; struct FolkNevers { RTexts *p; size_t n, cap; } never; FolkPersons people;
+    FolkPersons spare;                                              // of each kind some who are nobody (kind and on alone): what they wear is for somebody whom his own clothes do not suit
     uint32_t tris, size, seed; const RFigureRecipe *mover;          // mover: somebody nobody sees who walks and stands in each gait there is among them; NULL: they have no clips
 } FolkSaid;
 

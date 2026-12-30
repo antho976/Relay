@@ -112,7 +112,7 @@ static JudgeMotion judged(Mem *m, const Figure *f, const Figure *own, size_t cli
     return o;
 }
 /// The body and what it wears, for what asks where that is (`Figure::unhaired`).
-static Figure unhaired(Mem *m, const Figure *f) { return f->hairy.n ? groom_in_strands(m, f) : *f; }
+static Figure unhaired(Mem *m, const Figure *f) { const Figure o = fig_unlined(m, f); return o.hairy.n ? groom_in_strands(m, &o) : o; }
 // What was found of a figure as it stands, and of each of its clips, is found again by all of what it was found of: with one clip changed the
 // others are not looked at anew. A key holds the whole body, without its clips, and the whole clip.
 typedef struct { ShelfKey key; bool known; Tree *is; } Judged;
@@ -169,12 +169,12 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     // Strips of hair are open sheets in the air, and are looked at as hair: what is seen broken is seen without them.
     const Figure bare = unhaired(own, f);
     // Nothing that is asked of one clip is told of the others, so none can hang on them. That a body is let go in one is said of all.
-    Figure still = bare, whole = *f, some;
-    // Nor is what no look at it asks after: how it is coloured, how its hair swings in all clips together and how long that took.
+    Figure still = bare, whole = fig_unlined(own, f), some;
+    // Nor is what no look at it asks after: how it is coloured (but for cloth of one thickness, whose back is meant to be seen), how its hair swings in all clips together and how long that took.
     for (int i = 0; i < 2; i++) {
         Figure *x = i ? &whole : &still;
         x->clips = (Clips){0};
-        x->look = (Figure){0}.look;
+        x->look = broken_look(own, &f->look);
         x->cloth = (Figure){0}.cloth;
         x->swung = (Figure){0}.swung;
         x->blend = (Figure){0}.blend;

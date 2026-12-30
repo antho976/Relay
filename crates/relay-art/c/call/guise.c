@@ -83,6 +83,7 @@ void call_guise_human(Bound *b, RHumanRecipe *h) {
 bool call_guise_locks(Star *s) { const RGuise *l = guise(s); return l && guise_is(l) != GUISE_REAL; }
 
 static bool left_out(const RGuise *l, Text name) { for (size_t i = 0; i < l->leave.n; i++) if (recipe_alike(l->leave.p[i], name)) return true; return false; }
+bool call_guise_left(Star *s, Text name) { const RGuise *l = guise(s); return l && left_out(l, name); }
 /// Each thing of a recipe is told the look it has, once all is said.
 void call_guise_beast(Bound *b, RBeastRecipe *r) {
     const RGuise *l = guise(b->s);
@@ -110,17 +111,11 @@ void call_guised(Star *s) {
         // Few faces are for its form, not for rounded edges and dents.
         if (is == GUISE_LOWPOLY || is == GUISE_VOXEL || is == GUISE_RETRO || is == GUISE_PAPER) { RAssetRecipe light = *a; mats_lighter(store(s)->m, a, &light); a->parts = light.parts; }
     }
-    // A crowd shares one picture, coloured by its points, which no look knows of yet: it stays as it is, and that is said, once for each.
-    const FolkSaid *told = NULL;
     for (size_t i = 0; i < r->figures.n; i++) {
-        RFigureRecipe *f = &r->figures.p[i]; const FolkPerson *one = NULL; const FolkSaid *crowd = folk_of(f, &one);
+        RFigureRecipe *f = &r->figures.p[i]; const FolkSaid *crowd = folk_of(f, NULL);
         LEFT(f->name);
         if (crowd) LEFT(crowd->name);
-        if (!crowd && !left_out(l, f->name)) f->look = l;
-        if (crowd && crowd != told && !left_out(l, f->name) && !left_out(l, crowd->name))
-            ADD(r->warnings, (RWarning){f->span, recipe_words(call_say(s, "look() does not go over a crowd yet: folk.crowd(\"%.*s\") stays as it is; leave=[\"%.*s\"] in look() says that is meant",
-                (int)crowd->name.n, crowd->name.p, (int)crowd->name.n, crowd->name.p)), {0}});
-        if (crowd) told = crowd;
+        if (!left_out(l, f->name) && !(crowd && left_out(l, crowd->name))) f->look = l;
     }
     if (is == GUISE_PAINTED || is == GUISE_TOON || is == GUISE_RETRO) {
         for (size_t i = 0; i < r->tiles.n; i++) {

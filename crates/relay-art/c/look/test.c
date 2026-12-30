@@ -209,8 +209,33 @@ static Guised limb(Mem *m) {
     PUSH(m, g.morphs, wink);
     return g;
 }
+/// An arm of one of a crowd, thinner than the cubes he is made of from afar and aslant to the net, is there from shoulder to hand.
+static void thin_arm(void) {
+    static const float WIDE[] = {.020f, .027f, .035f}; Mem m;
+    for (int k = 0; k < 12; k++) {
+        mem_open(&m);
+        Heap h = {.m = &m}; const float slant = .5f + .07f * (float)k; const V3 from = v3(.16f + .013f * (float)k, .02f * (float)(k % 5), 1.4f), way = v3(sinf(slant), 0.f, -cosf(slant));
+        block(&h, v3(-.16f, -.1f, 0.f), v3(.16f, .1f, 1.5f), 0, 0);
+        const uint32_t first = (uint32_t)h.at.n;
+        spun(&h, v3(0.f, 0.f, 0.f), .55f, belly, SPOT(WIDE, k % 3), 12, 12, 0, 1);
+        for (size_t i = first; i < h.at.n; i++) { const V3 p = h.at.p[i]; h.at.p[i] = add(from, add(mul(way, p.c[2]), add(mul(v3(cosf(slant), 0.f, sinf(slant)), p.c[0]), v3(0.f, p.c[1], 0.f)))); }
+        done(&h, "SK_Arm", MATS, 1);
+        Guised g = h.g, o;
+        for (uint32_t i = 0; i < 2; i++) { PUSH(&m, g.joints, i ? from : v3(0.f, 0.f, 0.f)); PUSH(&m, g.parents, i ? 0 : UINT32_MAX); PUSH(&m, g.stiff, 1); PUSH(&m, g.fine, 0); }
+        for (uint32_t i = 0; i < g.mesh.at.n; i++) { GuiseHang x = {0}; x.c[0].bone = i >= first; x.c[0].by = 1.f; PUSH(&m, g.hangs, x); }
+        PUSH(&m, g.sheets, ((GuiseSheet){.material = MATS[0], .size = 64, .tint = true}));
+        const RGuise l = look_of(GUISE_VOXEL); const char *why = guise_onto(&m, &l, &g, .05f, &HELP, 2, &o);
+        if (why) SAY("an arm from afar: %s", why);
+        Tri3s t = {0};
+        for (uint32_t f = 0; f < faces_of(&o.mesh); f++) PUSH(&m, t, guise_tone_tri(&o.mesh, f));
+        const Bvh tree = bvh_new(&m, t, 1);
+        for (int i = 1; i < 10; i++) { Near n; if (!bvh_nearest(&tree, add(from, mul(way, .05f * (float)i)), .075f, &n)) SAY("an arm of %.0f mm from afar ends %d cm from its shoulder", (double)(SPOT(WIDE, k % 3) * 2600.f), 5 * i); }
+        mem_close(&m);
+    }
+}
 static size_t body(uint32_t n) {
     size_t all = 0;
+    thin_arm();
     (void)n;
     for (int k = 1; k < GUISE_KINDS; k++) {
         Mem m;

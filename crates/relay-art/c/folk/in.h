@@ -11,14 +11,16 @@ enum { FOLK_NEAR = 3 };                                            // so many ma
 typedef struct { Mesh mesh; Hangs skin; Ids tinted, sewn; FolkTies ties; size_t mop; } FolkThin;      // tinted: for each triangle which of its tints is on it, UINT32_MAX for none. sewn: the first of all
 /// points that lie where each does, two sides of one seam. mop: from which triangle on it is what fills hair out under its strips
 /// means: the mean colour under each of its tints, in linear light. lift: how thick its soles are. shut: a shoe that shows no toes. round: it goes round both legs; legs: it goes down each. waist: it starts there. want: how many pixels a side it wants of the sheet.
-typedef struct { const FolkPiece *is; uint32_t base; FolkThin thin[FOLK_NEAR]; D3s means; float lift, area; bool shut, shoe, round, legs, waist; FolkPic pic; Json look; size_t drawings; } FolkMakePiece;
+/// solid: of hair in a look, a shut shape without strips.
+typedef struct { const FolkPiece *is; uint32_t base; FolkThin thin[FOLK_NEAR], solid[FOLK_NEAR]; D3s means, far; float lift, area; bool shut, shoe, round, legs, waist; FolkPic pic; Json look; size_t drawings; } FolkMakePiece;
 LIST(FolkMakePiece, FolkMakePieces);
 
 // ---- sheet.c: many pictures on one
 /// A sheet of `most_` pixels a side, or half that or less where all of them go on it. masked: the colour says what is seen through. False: `why`.
 bool folk_sheet(Mem *m, FolkPics of, uint32_t most_, bool masked, unsigned threads, FolkSheet *out, const char **why);
-/// The mean colour, in linear light, that a picture has under these triangles of a mesh; false where they are on none of it.
-bool folk_mean(const Bytes *png, const Mesh *mesh, Flags on, D3 *out);
+/// The mean colour, in linear light, that a picture has under these triangles of a mesh; false where they are on none of it. each: that of each triangle
+/// there is, or NULL.
+bool folk_mean(Mem *m, const Bytes *png, const Mesh *mesh, Flags on, D3 *out, D3s *each);
 
 // ---- wear.c: one over another
 /// What somebody has on, from the skin out. in: for a skin, so far under each point one looks out of it to tell whether it shows; FLT_MAX: never does. mop: from which triangle of hair on it is no strips; gone: how far it was lifted; sheets: which of what fills hair out would be a sheet over a shoulder.

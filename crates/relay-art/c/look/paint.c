@@ -416,3 +416,47 @@ const char *guise_tile(Mem *m, const RGuise *look, GuiseSheet *io, double metres
     mem_close(&own);
     return NULL;
 }
+
+// ---- a crowd's one sheet
+bool guise_crowd_formed(GuiseIs is) { return guise_swatched(is) || is == GUISE_PAPER || is == GUISE_RETRO; }
+D3 guise_crowd_color(const RGuise *look, D3 c) {
+    const GuiseIs is = guise_is(look);
+    if (is == GUISE_REAL || guise_crowd_formed(is)) return c;
+    const Hues h = guise_hue_all(look);
+    Lab x = guise_hue_drawn(&h, guise_hue_lab(v3((float)c.c[0], (float)c.c[1], (float)c.c[2])), is == GUISE_TOON ? .8f : is == GUISE_PAINTED ? .7f : 1.f);
+    // What over_rows and guise_onto_pictures do to a colour, and what light falls on it is none of this.
+    const float strong = is == GUISE_TOON ? 1.26f : is == GUISE_PAINTED ? 1.24f : is == GUISE_CLAY ? 1.3f : 1.12f;
+    x.a *= strong; x.b *= strong;
+    x.l = is == GUISE_TOON ? x.l * 1.03f : is == GUISE_PAINTED ? .06f + 1.02f * x.l : is == GUISE_CLAY ? .86f * x.l + .16f : x.l;
+    x.l = withinf(x.l, .08f, .97f);
+    const V3 o = guise_hue_light(x);
+    return d3((double)o.c[0], (double)o.c[1], (double)o.c[2]);
+}
+const char *guise_crowd_sheet(Mem *m, const RGuise *look, const GuiseSheet *from, const char *material, double across, unsigned threads, GuiseSheet *out) {
+    const GuiseIs is = guise_is(look);
+    const Hues h = guise_hue_all(look);
+    if (guise_swatched(is)) { *out = guise_hue_sheet(m, &h, "M_Palette"); return NULL; }
+    if (is == GUISE_PAPER) { *out = guise_onto_card(m, "M_Card"); return NULL; }
+    if (is == GUISE_RETRO) { *out = guise_onto_pixel(m, "M_Pixels"); return NULL; }
+    Mem own;
+    mem_open(&own);
+    Guised g = {.name = "crowd"};
+    PUSH(&own, g.mats, from->material);
+    PUSH(&own, g.sheets, *from);
+    V2s none = {0};
+    SIZED(&own, none, 0);
+    if (!mesh_set(&own, &g.mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = none})) give_up("a picture alone");
+    const Skin s = guise_tone_skin(&own, &g, NULL, false, 1);
+    const Slot *set = &AT(s.slots, 0);
+    if (!set->pic[GUISE_COLOR].n) { mem_close(&own); return "its sheet cannot be read"; }
+    const size_t side = wanted(look, is, set->pic[GUISE_COLOR].c[0].side);
+    *out = (GuiseSheet){.material = material, .tint = true};
+    // No palette: that is for the colours, and those are in the points.
+    RGuise bare = *look;
+    bare.palette = (D3s){0};
+    const Hues plain = guise_hue_all(&bare);
+    const Redoing q = {.is = is, .h = &plain, .large = 1.8f, .metres = (float)(across / (double)side), .across = across, .ink = .004f, .body = true};
+    if (is == GUISE_CLAY) guise_onto_kneaded(m, set, across, (uint32_t)side, threads, out); else painted_set(m, set, out, side, q, false, false, threads);
+    mem_close(&own);
+    return NULL;
+}

@@ -33,6 +33,13 @@ Clip folk_walk(Mem *m, const Clip *of, const Joints *from, const Joints *to, con
     for (size_t j = 0; j < from->n; j++) PUSH(m, at_rest[0], from->p[j].rest);
     for (size_t j = 0; j < to->n; j++) PUSH(m, at_rest[1], to->p[j].rest);
     rig_globals(m, from, at_rest[0], &his0); rig_globals(m, to, at_rest[1], &mine0);
+    // As a foot tilts it goes round what it stands on, its ball or its heel: that lies elsewhere under another ankle, and lower in a shoe.
+    V3 about[2][2][2] = {{{{{0}}}}};
+    for (int s = 0; s < 2 && legged; s++) {
+        const size_t a = place_of(from, s ? "ball_r" : "ball_l"), b_ = place_of(to, s ? "ball_r" : "ball_l"); const V3 h = AT(his0, theirs[s][2]).t, i = AT(mine0, own[s][2]).t;
+        for (int k = 0; k < 2; k++) { about[0][s][k] = v3(0.f, 0.f, -h.c[2] * legs); about[1][s][k] = v3(0.f, 0.f, -i.c[2]); }
+        if (a != NO_BONE && b_ != NO_BONE) { about[0][s][0].c[1] = (AT(his0, a).t.c[1] - h.c[1]) * legs; about[1][s][0].c[1] = AT(mine0, b_).t.c[1] - i.c[1]; }
+    }
     // Where a leg is short for his step, the hips go lower through all of it, by as much as the longest reach needs: a foot that is let go slides.
     float sinks = 0.f, opens[2] = {0.f, 0.f}; Floats went[2] = {{0}}; const bool round_ = of->looped && n > 2;
     const size_t arm[2] = {place_of(to, "upperarm_l"), place_of(to, "upperarm_r")}, hand[2] = {place_of(to, "hand_l"), place_of(to, "hand_r")}, finger[2] = {place_of(to, "middle_01_l"), place_of(to, "middle_01_r")};
@@ -70,6 +77,13 @@ Clip folk_walk(Mem *m, const Clip *of, const Joints *from, const Joints *to, con
             for (int s = 0; s < 2; s++) {
                 const V3 there = AT(his, theirs[s][2]).t, a = AT(his0, theirs[s][2]).t, b_ = AT(mine0, own[s][2]).t;
                 V3 goal = v3(there.c[0] * legs, there.c[1] * legs * step + (b_.c[1] - a.c[1] * legs), b_.c[2] + (there.c[2] - a.c[2]) * legs), hip = AT(mine, own[s][0]).t; V3 off;
+                // How far a tilt takes the ankle from over that place is of the foot, and not of how long the step is.
+                const Quat tilt = quat_mul(AT(his, theirs[s][2]).r, quat_inv(AT(his0, theirs[s][2]).r)); const V3 toe = quat_turn(tilt, v3(0.f, -1.f, 0.f)), flat = v3(toe.c[0], toe.c[1], 0.f); const int k = toe.c[2] > 0.f;
+                if (len(flat) > 1e-3f) {
+                    const Quat way = quat_between(v3(0.f, -1.f, 0.f), unit(flat)); V3 his_ = sub(quat_turn(tilt, about[0][s][k]), quat_turn(way, about[0][s][k])), own_ = sub(quat_turn(tilt, about[1][s][k]), quat_turn(way, about[1][s][k]));
+                    his_.c[1] *= step;
+                    goal = add(goal, sub(his_, own_));
+                }
                 // In a shoe a toe is longer than his was: once a foot goes forward it is held clear of the ground.
                 if (turn && n > 2) { const float *y = went[s].p, d = y[i ? i - 1 : round_ ? n - 2 : 0] - y[i + 1 < n ? i + 1 : round_ ? 1 : n - 1], x = withinf(d * of->fps * 0.5f / 0.7f, 0.f, 1.f); goal.c[2] += 0.011f * legs * x * x * (3.f - 2.f * x); }
                 off = sub(hip, goal);

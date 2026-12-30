@@ -90,14 +90,15 @@ bool folk_sheet(Mem *m, FolkPics of, uint32_t most_, bool masked, unsigned threa
     return true;
 }
 
-bool folk_mean(const Bytes *png, const Mesh *mesh, Flags on, D3 *out) {
+bool folk_mean(Mem *m, const Bytes *png, const Mesh *mesh, Flags on, D3 *out, D3s *each) {
     const Layer *uv = mesh_layer(mesh, "uv"); Mem own; Png pic; Wrong w; double sum[3] = {0.}, all = 0.;
     if (!uv || uv->data.kind != OF_V2 || !png->n) return false;
     mem_open(&own);
     if (png_read(&own, png->p, png->n, true, &pic, &w)) {
         const unsigned have = png_channels(pic.kind);
         for (size_t f = 0; f < faces_of(mesh); f++) {
-            const uint32_t c = mesh->from.p[f];
+            const uint32_t c = mesh->from.p[f]; double here[4] = {0.};
+            if (each) PUSH(m, *each, d3(.4, .4, .4));
             if (!AT(on, f) || mesh->from.p[f + 1] - c < 3) continue;
             const V2 a = AT(uv->data.v2, c), b = AT(uv->data.v2, c + 1), d = AT(uv->data.v2, c + 2); const double by = (double)len(face_way(mesh, f));
             for (int k = 0; k < 6; k++) {
@@ -105,9 +106,10 @@ bool folk_mean(const Bytes *png, const Mesh *mesh, Flags on, D3 *out) {
                 const float u = a.c[0] + (b.c[0] - a.c[0]) * S[k][0] + (d.c[0] - a.c[0]) * S[k][1], v = a.c[1] + (b.c[1] - a.c[1]) * S[k][0] + (d.c[1] - a.c[1]) * S[k][1];
                 const size_t x = place((double)withinf(u - floorf(u), 0.f, 0.9999f) * pic.wide), y = place((double)withinf(1.f - (v - floorf(v)), 0.f, 0.9999f) * pic.high); const uint8_t *p = SPAN(pic.px, y * pic.row + x * have, have);
                 const double much = by * (have == 4 ? p[3] / 255. : 1.);
-                for (unsigned i = 0; i < 3; i++) sum[i] += (double)light(p[have < 3 ? 0 : i]) * much;
-                all += much;
+                for (unsigned i = 0; i < 3; i++) { const double x_ = (double)light(p[have < 3 ? 0 : i]) * much; sum[i] += x_; here[i] += x_; }
+                all += much; here[3] += much;
             }
+            if (each && here[3] > 0.) each->p[f] = d3(here[0] / here[3], here[1] / here[3], here[2] / here[3]);
         }
     }
     mem_close(&own);
