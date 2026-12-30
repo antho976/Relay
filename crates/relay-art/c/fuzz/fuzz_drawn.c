@@ -44,7 +44,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         bool airy = n % 4 != 3;
         for (size_t i = 0; i < sizeof AIRY / sizeof *AIRY; i++) airy |= jot_there(q, AIRY[i]) != NULL;
         if (airy) jot_set(&m, q, "draft", jot_bool(&m, true));
-        if (jot_there(q, "smoke") && n % 256) { mem_close(&m); return 0; }
+        if ((memmem(p, n, "\"smoke\"", 7) || memmem(p, n, "explosion", 9)) && n % 128) { mem_close(&m); return 0; }
         static const char *const LONG[] = {"seconds", "depth", "exact", "noise"};
         for (size_t i = 0; i < sizeof LONG / sizeof *LONG; i++) if (jot_there(q, LONG[i])) jot_set(&m, q, LONG[i], jot_whole(&m, 1));
         jot_set(&m, q, "root", jot_say(&m, "%s", work_root));

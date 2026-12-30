@@ -21,6 +21,8 @@ static const char *const RECIPES[] = {
     KEEP BEGIN "k = world.kit(o)\n%2$s\na.add(k)\na.done()\n",
     "%2$s\n" BEGIN "a.add(o, \"Oak\")\na.texture(size=64)\na.done()\n",
     KEEP BEGIN "a.add(o, \"Oak\")\na.add(solid.adopt(\"in.%1$s\"), \"Pine\")\na.texture({\"Oak\": tex.adopt(\"in.%1$s\"), \"Pine\": %2$s}, size=64)\na.done()\n",
+    "%2$s\nf = Figure(\"SK_F\").base(\"in.%1$s\")\nf.texture(size=64)\nf.done()\n",
+    "f = Figure(\"SK_F\").base(\"in.%1$s\")\nf.texture({\"*\": %2$s}, size=64)\nf.done()\n",
 };
 enum { RECIPES_ = sizeof RECIPES / sizeof *RECIPES };
 static size_t words_(const uint8_t *p, size_t n) { const uint8_t *e = n > 1 ? memchr(p + 1, 0, n - 1) : NULL; return e ? (size_t)(e - p) - 1 : n - 1; }
@@ -99,7 +101,7 @@ static Bytes drawn(Mem *m, const uint8_t *p, size_t n) {
     static const float ODD[] = {NAN, INFINITY, -INFINITY, 1e30f, 9.9e8f, -9.9e8f, 1e-38f, 1e-45f, -0.f, 1e6f, 1e-7f, 3.4e38f};
     for (int k = 3; k < 5; k++) {
         const uint32_t how = (size_t)k < n ? p[k] : 0u;
-        const size_t one = mine_dice(&luck) % at.n, face = mine_dice(&luck) % (f.n / 3u);
+        const size_t one = mine_dice(&luck) % at.n, face = f.n < 3u ? 0u : mine_dice(&luck) % (f.n / 3u);
         switch (how % 16u) {
             case 1: AT(at, one).c[how / 16u % 3u] = ODD[how % 12u]; break;
             case 2: FILL(at, AT(at, one)); break;
@@ -124,6 +126,8 @@ static Bytes drawn(Mem *m, const uint8_t *p, size_t n) {
 static const char *ends(const uint8_t *p, size_t n) {
     return n > 4 && !memcmp(p, "glTF", 4) ? "glb" : n > 4 && !memcmp(p, "PK\3\4", 4) ? "npz" : n && *p == 'M' ? n > 1 && p[1] & 128 ? "glb" : "npz" : n > 3 && !memcmp(p, "ply", 3) ? "ply" : n > 7 && !memcmp(p, "Kaydara", 7) ? "fbx" : n > 5 && !memcmp(p, "solid", 5) ? "stl" : "obj";
 }
+static const char *const SAID[] = {"\"top\"", "\"bottom\"", "\"sides\"", "\"edges\"", "\"points\"", "\"sharp\"", "\"last\"", "\"last.side\"", "\"last.rim\"", "\"open\"", "\"all\"", "\"x\"", "\"-x\"", "\"y\"", "\"z\"", "\"up\"", "\"wood\"", "\"build\"", "\"crease\"", "\"smooth\"", "\"stamp\"",
+    "\"inflate\"", "\"Oak\"", "\"Leg\"", "\"Hips\"", "\"front\"", "\"star\"", "\"fbm\"", "\"linear\"", "\"hands\"", "\"edges\"", "\"hull\"", "\"mesh\"", "\"#8a3b20\""};
 size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed) {
     static uint8_t own[FILE_ROOM];
     if (n < 3 || most_ < 16 || n > sizeof own) { memcpy(p, "\0o\0M\0\11\0\0\0", 10); return 10; }
@@ -133,7 +137,7 @@ size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed
         memcpy(own, p, n);
         const size_t rest = n - from, room = most_ - rest - 2;
         if (most_ < rest + 2 + 4) return n;
-        size_t now = text_changed(p + 1, k, room < k + 200 ? room : k + 200, seed / 5);
+        size_t now = text_said(p + 1, k, room < k + 200 ? room : k + 200, seed / 5, SAID, sizeof SAID / sizeof *SAID);
         for (size_t i = 0; i < now; i++) if (!p[1 + i]) p[1 + i] = ' ';
         p[1 + now] = 0;
         copy(p + 2 + now, own + from, rest);
@@ -160,6 +164,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     const char *end = ends(p + from, n - from), *rel = jot_fmt(&m, "in.%s", end);
     work_put(rel, file.p, file.n);
     const char *text = jot_fmt(&m, RECIPES[p[0] % RECIPES_], end, (const char *)words.p);
+    // A find to be tried by the program itself: FUZZ_KEEP=<folder> writes the recipe and its file there.
+    const char *keep = getenv("FUZZ_KEEP");
+    if (keep) for (int i = 0; i < 2; i++) {
+        FILE *f = fopen(jot_fmt(&m, "%s/%s", keep, i ? rel : "mine.star"), "wb");
+        if (!f || fwrite(i ? file.p : (const uint8_t *)text, 1, i ? file.n : strlen(text), f) != (i ? file.n : strlen(text)) || fclose(f)) give_up("nothing can be kept there");
+    }
     MakeFiles out;
     MakeNotes notes;
     MakeWrong wrong;

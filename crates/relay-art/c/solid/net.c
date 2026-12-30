@@ -256,8 +256,8 @@ static float longest(const Net *n, uint32_t f) {
     return l;
 }
 void net_split(Mem *mem, Net *n, float edge, unsigned threads) {
-    enum { FEW = 250000 };
-    for (;;) {
+    enum { FEW = 250000, TURNS = 40 };
+    for (int again = 0;; again++) {
         Mem own;
         mem_open(&own);
         Keyeds e = edges(&own, n, threads);
@@ -266,8 +266,9 @@ void net_split(Mem *mem, Net *n, float edge, unsigned threads) {
         FILL(mid, NONE);
         size_t had = n->p.n;
         // Lines within a flat side are cut after the lines round it: a long side's diagonal halved again and again would come to a
-        // crowd of faces ever thinner.
-        bool first = n->tris.n < FEW;
+        // crowd of faces ever thinner. Where a bought model's faces have no area or lie over one another, no side is flat and each waits for the next, round
+        // after round until no memory is left: what is not done after that many is halved longest first, which always ends.
+        bool first = n->tris.n < FEW && again < TURNS;
         Flags later = flags(&own, first ? n->tris.n * 3 : 0), rim = flags(&own, first ? n->tris.n : 0);
         if (first) {
             V3s way = {0};
@@ -308,7 +309,7 @@ void net_split(Mem *mem, Net *n, float edge, unsigned threads) {
         bool done = n->p.n == had;
         if (!done) {
             cut_at(mem, n, mid);
-            if (n->tris.n < FEW) turned_over(n, threads);
+            if (first && n->tris.n < FEW) turned_over(n, threads);
         }
         mem_close(&own);
         if (done) return;

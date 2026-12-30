@@ -644,8 +644,9 @@ static void thin_some(void *of, size_t from, size_t to) {
         else if (faces_of(&flat)) low = flat;
         else if (!one->named || !make_fine_had(&led, &w->t->shelf, &key, &low)) {
             if (one->rows) {
-                const Why why = w->by->rows(w->m, &own, one->rows, &one->since, want[0], w->threads, &low);
-                if (why) { AT(*q->wrong, i) = (Fault){why, p->span}; continue; }
+                // Of this step's own memory, as all it gets put on is: in the asset's its layers would point at what goes with the step.
+                const Why why = w->by->rows(&led, &own, one->rows, &one->since, want[0], w->threads, &low);
+                if (why) { AT(*q->wrong, i) = (Fault){make_say(w->m, "%s", why), p->span}; mem_close(&led); continue; }
             } else low = net_thin(&led, &own, want[0], want[1], w->threads);
             if (one->named && (make_now() - began) * 1e3 >= w->t->shelf.worth) make_fine_keep(&w->t->shelf, &key, &low);
         }

@@ -4,6 +4,7 @@
 # CHECK=unset: under the checker for memory that nobody set, in place of the one for places and arithmetic; CHECK=threads: under that for races. All of them learn together.
 # CHECK=quick: arithmetic, lists and whose memory they lie in alone, three to six times as many runs an hour: for what makes whole things (mine, acts, drawn, make),
 # with LIGHT=1 so do the slower ones, whose build looks at no comparisons then either. New finds the slower ones play again: they begin with all that was learnt.
+# ON=<n>: does not end at the first find: n at a time of one target, and at the end each different find once (finds.sh). For a night, and for what takes long to begin.
 # A crash, an answer that is none, a text that takes over 25 s or more memory than there is for it: each is a find. It is made small and
 # put in tests/fuzz/<target>/, where check.sh (`check.sh fuzz`) plays it from then on: it goes in with the mending. 1: something was found.
 cd "$(dirname "$0")/.." || exit 1
@@ -31,6 +32,12 @@ one() { local t=$1
   slow=25; case $t in make|recipe) slow=300;; service|left|shelf|brought|lines|mine|drawn|acts) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
+  if [ -n "$ON" ]; then
+    ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -fork="$ON" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="$long" -timeout=$slow -rss_limit_mb=$room \
+      -malloc_limit_mb=3000 -max_len=$len -artifact_prefix="$to/found/$t$as-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$log" 2>&1
+    rm -rf /tmp/libFuzzerTemp.*
+    fuzz/finds.sh "$t$as"; return
+  fi
   left=$long; runs=0; begun=$SECONDS; while :; do
   ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -max_total_time="$left" -timeout=$slow -rss_limit_mb=$room -malloc_limit_mb=3000 -max_len=$len \
     -print_final_stats=1 -artifact_prefix="$to/found/$t$as-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$log" 2>&1

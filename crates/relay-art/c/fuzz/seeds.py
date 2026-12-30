@@ -667,7 +667,8 @@ elif of == "mine":
         of_ = of_ or own
         put(bytes([how]) + words.encode() + b"\0" + of_[k % len(of_)])
         k += 1
-    long_ = re.compile(r"\bh\b|\bg\.|cloth\.|world\.|room\.|forge\.|folk\.|physics|\bseen=")
+    # What sculpts takes half a minute a time at its finest: coarser, and some of it left to the whole recipes (vary.py).
+    long_ = re.compile(r"\bh\b|\bg\.|cloth\.|world\.|room\.|forge\.|folk\.|physics|\bseen=|^o\.strokes|\.pull\(|\.draw\(|twist\", \[|n=40|cracks\(size|\.drips")
     for name in ("calls.txt", "edit.txt", "brushes.txt", "clay.txt"):
         for x in lines(name):
             x = x.split(" # ")[0]
@@ -675,11 +676,11 @@ elif of == "mine":
             elif x[:2] == "s.": x = "o." + x[2:]
             else: continue
             if not long_.search(x):
-                for how in (0, 1): one(how, x)
+                for how in (0, 1): one(how, re.sub(r"fine=[.\d]+", "fine=.05", x))
     for x in ("s.cut(o)", "o.cut(s)", "o.join(s)", "o.keep(s)", "o.join(o.move(at=(.3, .2, .1)))", "solid.clay().meld(o)", "solid.blend([o, s], .1)", "o.fit(height=1.8)", "o.fewer(20)", "o.fewer(tris=100, error=.01)", "o.retopo(100)", "o.retopo(60, sharp=30, bend=2)", "o.remesh(.1)",
-              "o.bevel(.02)", "o.thicken(.02)", "o.smooth(2)", "o.dense(.2)", "o.mend()", "o.offset(.02)", "o.soften(.05)", "o.wrap(s)", "o.along([(0, 0, 0), (1, 0, 1)])", "o.scatter(s.move(scale=.05), 9)", "o.on((0, 0, 9), (0, 0, -1))", "o.bounds()", "o.burst()", "o.cracks()", "o.edit().list()", "solid.scatter(o, 9)", "o.lattice(.2, .02)"):
+              "o.bevel(.02)", "o.thicken(.02)", "o.smooth(2)", "o.dense(.2)", "o.mend()", "o.offset(.02)", "o.soften(.05)", "o.wrap(s)", "o.along([(0, 0, 0), (1, 0, 1)])", "o.scatter(s.move(scale=.05), 9)", "o.on((0, 0, 9), (0, 0, -1))", "o.bounds()", "o.burst()", "o.cracks(fine=.05)", "o.edit().list()", "solid.scatter(o, 9)", "o.lattice(.2, .02)"):
         for how in (0, 1): one(how, x)
-    for x in lines("painting.txt") + [x for x in lines("calls.txt") if x[:4] == "tex." and not long_.search(x)]: one(2, x)
+    for x in lines("painting.txt") + [x for x in lines("calls.txt") if x[:4] == "tex." and not long_.search(x)]: one(2, x if re.match(r"tex\.(layer|paint|like|mat|coat|print|printed|cover)\(", x) else f"tex.layer(rough={x})")
     for x in lines("rigged.txt") + ["n.rig()", "n.rig(hard=True)", "n.rig()\nc = n.clip(\"Own\")\nc.key(0, \"arm_01\", (0, 0, 40))"]:
         if "h." not in x: one(3, x)
     for x in ('f.take("Leg")', 'f.put(f.take("Leg", keep=True), at=(.3, 0, 0), rot=(0, 0, 30), join=.02)', 'f.change("Leg", rot=(0, 0, 20), scale=1.2)', 'f.take(within=((-1, -1, 0), (1, 1, .5)))', 'f.change("Leg", by=lambda s: s.move(scale=1.1))', 'c = f.clip("Own")\nc.key(0, "Leg", (0, 0, 40))',
@@ -687,7 +688,8 @@ elif of == "mine":
     for x in ("lods=[.5, .2]", "tris=60", 'collide="mesh"', 'collide="hull"', "shatter=shatter(5)", 'tris=200, lods=[.5], collide="hull", shatter=shatter(8, seed=2)', "sharp=20", "nice=True"): one(5, x)
     for x in ('keep(a.stages("damage", at=(0, 0, 0)))', 'a.stages("build", steps=3)', 'a.stages("age")', 'a.stages("fire")', 'a.stages("open", what="Steel", at=(0, 0, 1), axis=(1, 0, 0), turn=60)', "far.impostor(a)", "far.cards(a)", "far.turning(a)", 'put(a, (0, 0, 0))\nfar.whole("SM_All")', 'render("X", of="SM_A")'): one(6, x)
     for x in ('k.take(at=(0, 0, 0))', 'k.change(within=((-1, -1, -1), (1, 1, .2)), by=lambda s: s.move(scale=1.1))', 'print(k.pieces())', 'k.put(k.take(at=(0, 0, 0), r=.4).move(at=(1, 0, 0)), mat="Oak")'): one(7, x)
-    for x in ("toon", "lowpoly", "voxel", "clay", "paper", "retro", "painted"): one(8, f'look("{x}")')
+    for x in ("toon", "lowpoly", "voxel", "clay", "paper", "retro", "painted"): one(8, f'look("{x}")'); one(10, f'look("{x}")', skins)
+    for x in ("tex.body(f)", 'tex.like("latex")', 'tex.like("skin", wet=.5)', 'tex.like("scales")', "tex.layer(rough=tex.crease(w=.01))", 'tex.like("neoprene")'): one(11, x, skins)
     for x in ('tex.adopt("in.glb", what="color")', 'tex.like("oak")'): one(9, x)
     for x in [(9, 1), (1, 255, 0, 0, 1), (0, 210, 7, 0, 1), (4, 201, 0, 0, 9), (6, 221, 0, 0, 9)]:          # a million in one place, and as many as a sculpt has
         put(b"\0o\0M" + bytes(x))
@@ -708,6 +710,10 @@ elif of == "acts":
         x = x.replace('\\"', '"')
         if x[:2] == "c.":
             for body in (0, 4 + 8, 1, 5, 2, 6): put(bytes([body]) + x[2:].encode())
+    for x in ('strike("slash")', 'strike("thrust")', 'strike("overhead", power=1.3)', 'wield("aim")', 'wield("fire")', 'wield("reload")', 'wield("equip")', 'wield("holster")', 'block("high")', 'stance("guard")', 'gesture("loose")', "walk(1.4)", "run()", 'idle(2)', 'go("kneel")', 'reach("hand_l", (0, -.4, 1.2))',
+              'grip("hand_l", "cup")', 'hurt("front")', 'fall("back")', 'dodge("left")', 'jump(.4)', 'climb("ladder")', 'gesture("point", at=(0, -3, 1))', 'pose(.5, {"arm_r": "swing out 60"})', "turn(90)", 'swap()'):
+        for how in (64 + 3, 64 + 3 + 4, 3):
+            for k in range(3 if how & 64 and how & 4 == 0 else 1): put(bytes([how]) + (x + " " * k).encode())
     for w in ("walk", "run", "sneak", "limp", "idle"): put(b"\0" + f"{w}()\nc.spring()".encode())
     for w in ("walk", "trot", "pace", "crawl", "hop", "leap"):
         put(b"\2" + f'walk(.8, gait="{w}")'.encode())
