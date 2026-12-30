@@ -214,7 +214,7 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
 /// middle of the largest such place. thin: over how much of the skin, m2, out of `all`; edge: how much of that lies where the skin turns away.
 typedef struct { float thin, all, edge, hides; V3 at; } Bared;
 static Bared bared(const Coat_ *c) {
-    enum { BARE = 35 };                                         // hundredths of the skin its hairs cover side by side: fewer, and it is hairs on skin
+    enum { BARE = 70 };                                         // hundredths of the skin its hairs cover side by side: fewer, and it is hairs on skin
     Bared o = {0};
     Mem own;
     mem_open(&own);
@@ -291,7 +291,7 @@ static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wid
     const Bared b = bared(c);
     if (b.thin > 0.04f * b.all)
         PUSH(m, *notes, rig_words(m, "%s: skin shows through %.0f%% of it%s, most about (%.2f, %.2f, %.2f), where its hairs cover %.0f%% of what is under them: %.1f times the `density` or as much longer hair there mends it, or strands=%.0f for all of it", what,
-            (double)(100.f * b.thin / b.all), b.edge > 0.6f * b.thin ? ", at its edges" : "", (double)b.at.c[0], (double)b.at.c[1], (double)b.at.c[2], (double)(100.f * b.hides), (double)(0.7f / mostf(b.hides, 0.05f)), ceil((double)c->g->roots.n * (double)(0.7f / mostf(b.hides, 0.05f)) / 10000.) * 10000.));
+            (double)(100.f * b.thin / b.all), b.edge > 0.6f * b.thin ? ", at its edges" : "", (double)b.at.c[0], (double)b.at.c[1], (double)b.at.c[2], (double)(100.f * b.hides), (double)(1.2f / mostf(b.hides, 0.05f)), ceil((double)c->g->roots.n * (double)(1.2f / mostf(b.hides, 0.05f)) / 10000.) * 10000.));
 }
 
 // ---- pictures

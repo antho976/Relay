@@ -388,6 +388,14 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
         const GroomCards c = groom_cards(m, some, NULL, "M_Coat", 1., (Reals){0}, &(GroomCardsWith){NULL, NULL, with->threads, false});
         if (i == 2 ? c.notes.n > 0 : !c.notes.n || !strstr(c.notes.p[0], "triangles are few") || !strstr(c.notes.p[0], "tris=")) bad("what is said of strips too few");
         if ((json_get(json_get(json_get(&c.said, "extras"), "relay"), "tint")->kind == JSON_TRUE) != (i < 2)) bad("whose strips have colours in their points");
+        // With its colours in its pictures no point has one.
+        const GroomCards under[2] = {groom_cards(m, some, f, "M_Coat", 8., (Reals){0}, &(GroomCardsWith){NULL, NULL, with->threads, false}), groom_cards(m, some, f, "M_Coat", 8., (Reals){0}, &(GroomCardsWith){NULL, NULL, with->threads, true})};
+        for (int k = 0; k < 2 && i == 1; k++) {
+            const GroomPiece *p = &AT(under[k].lods, 0);
+            size_t dyed = 0;
+            for (size_t v = 0; v < p->tone.n; v++) for (int q = 0; q < 3; q++) dyed += fabsf(AT(p->tone, v).c[q] - 1.f) > 1e-6f;
+            if (k ? dyed > 0 : !dyed) bad("where the colours of a coat are");
+        }
         r.tris.v = 200000;
         // Where it is bare nothing grows.
         for (size_t k = 0; i < 2 && k < g->roots.n; k++) if (AT(g->roots, k).at.c[2] < 0.7f) bad("hair where there is none");

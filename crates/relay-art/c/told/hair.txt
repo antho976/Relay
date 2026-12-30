@@ -14,7 +14,7 @@ Hair by your own code, for any coat that is to be like one certain animal: numbe
     density (1 usual), clump, curl, stiff, under (share of wool) 0 to 1, wide metres; lock metres, how wide the parts are that
     long hair falls into (0 none; unsaid a third of its length, from 2 cm on); root, tip (n, 3) colours as on a screen)
   whiskers, any hair by itself: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
-  A .glb may have them as _LENGTH _LIE .. of its points. strands= how many (to 1,000,000). On a prop: s.comb("fur", skin="coat.npz"), whose hair has two colours, the two that root and tip lie between.
+  A .glb may have them as _LENGTH _LIE .. of its points. strands= how many (to 1,000,000). On a mesh of your own the same: m.strands("fur", length=, lie=, root= ..), its colours in its pictures.
   In a game it is strips made of those strands, with one picture of 2048 and tris=120000 of them: what a cat's coat holds with from 40 cm; tris=40000 from 1 m. lods=[.5, .2] in done() for farther off.
 f = Figure("SK_Cat"); f.base("cat.glb", bones=False); f.groom(skin="coat.npz"); f.groom(skin="whiskers.npz", mat="Whiskers"); f.done()
 More: art_spec("hair more"): each cut's shape (length, part, wave, fringe, ties), parts of a head, lines to go by, wind and swing

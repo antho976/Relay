@@ -7,7 +7,7 @@ enum { NAP_SIDE = 256, NAP_HAIRS = 1500 };
 #define NAP_WIDE 0.015f                                         /* metres across its picture */
 #define NAP_LONG 0.024f                                         /* and along it */
 #define NAP_BARE 0.30f                                          /* where its hairs would cover less of the skin than this the skin is seen between them */
-#define NAP_FULL 0.85f                                          /* and from here on nothing of it is */
+#define NAP_FULL 0.80f                                          /* and from here on nothing of it is */
 
 /// What the coat is at a corner of it. hides: how many times over its hairs would cover the skin there; root: the strand it goes with.
 typedef struct { uint32_t root; float hides, long_; V3 tone, way; } Here;
@@ -27,7 +27,7 @@ static void ask_some(void *of, size_t from, size_t to) {
         Here o = {.root = UINT32_MAX};
         float best = FLT_MAX, some = 0.f;
         GroomTint tint = {.bright = 1.f};
-        V3 root = {{0.f, 0.f, 0.f}}, tip = root;
+        V3 root = {{0.f, 0.f, 0.f}}, tip = root, mid = root;
         int32_t b[3];
         cell_key(p, far, b);
         for (int i = 0; i < 27; i++) {
@@ -43,6 +43,7 @@ static void ask_some(void *of, size_t from, size_t to) {
                 float l = 0.f;
                 for (int j = 0; j < 3; j++) l += r->w[j] * AT(g->tie, r->by[j]).c[2];
                 some += 1.f;
+                mid = add(mid, sub(AT(a->roots, q), p));
                 o.long_ += l;
                 o.hides += l * r->long_ * 2e-6f * g->style.wide * r->wide;
                 if (g->tones.n) root = add(root, AT(g->tones, q));
@@ -50,8 +51,9 @@ static void ask_some(void *of, size_t from, size_t to) {
                 if (d < best) { best = d; o.root = q; }
             }
         }
-        // None where the nearest is some way off: over a nose or an eye beside it.
-        if (best > 0.45f * far) o.root = UINT32_MAX;
+        // None where the nearest is some way off and all of them are to one side: over a nose or an eye beside it. By luck alone some corner in a thousand
+        // has none so near, with others all round.
+        if (best > 0.27f * far && len(mid) > 0.25f * far * some) o.root = UINT32_MAX;
         if (o.root != UINT32_MAX) {
             const GroomRoot *r = &AT(g->roots, o.root);
             o.long_ /= some;
@@ -118,8 +120,8 @@ GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on
     double area = 0.;
     for (size_t t = 0; t < g->cap->tris.n; t++) { const uint32_t *v = AT(g->cap->tris, t).v; const V3 b = AT(g->cap->at, v[0]); area += (double)len(cross(sub(AT(g->cap->at, v[1]), b), sub(AT(g->cap->at, v[2]), b))) / 2.; }
     for (size_t i = 0; i < g->roots.n; i++) { PUSH(&own, a.roots, AT(g->roots, i).at); PUSH(&own, a.ups, unit(v4_way(&AT(p->ground, (size_t)AT(g->roots, i).by[0] * p->n)))); }
-    // Some thirty strands about each corner, and no closer than two millimetres round it.
-    const GroomCells near = groom_cells(&own, a.roots.p, a.roots.n, withinf((float)sqrt(area / (double)most_of(g->roots.n, 1) * 10.), 2e-3f, 0.03f));
+    // Some ninety strands about each corner, or how close they stand is as luck has it, and no closer than two millimetres round it.
+    const GroomCells near = groom_cells(&own, a.roots.p, a.roots.n, withinf((float)sqrt(area / (double)most_of(g->roots.n, 1) * 28.), 2e-3f, 0.03f));
     a.near = &near;
     for (int turn = 0; ; turn++) {
         SIZED(&own, a.out, skin.at.n);

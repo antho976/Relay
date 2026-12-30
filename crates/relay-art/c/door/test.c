@@ -49,7 +49,7 @@ static Ball ball(Mem *m, float r, V3 at) {
     for (size_t i = 0; i < b.f.n; i++) for (size_t k = 0; k < 3; k++) { const float x = (float)(i % 24), y = (float)(i / 24); PUSH(m, b.uv, ((V2){{(x + .1f + (k == 1 ? .8f : 0.f)) / 24.f, (y + .1f + (k == 2 ? .8f : 0.f)) / 24.f}})); }
     for (size_t i = 0; i < b.v.n * 3; i++) PUSH(m, b.c, (uint8_t)(i * 7));
     // The numbers of a coat: blue above, orange below.
-    for (size_t i = 0; i < b.v.n; i++) { static const uint8_t HUE[2][3] = {{230, 120, 30}, {40, 70, 220}}; PUSH(m, b.length, .06f * r); for (int k = 0; k < 3; k++) PUSH(m, b.tip, HUE[AT(b.v, i).c[2] > at.c[2]][k]); }
+    for (size_t i = 0; i < b.v.n; i++) { static const uint8_t HUE[2][3] = {{230, 120, 30}, {40, 70, 220}}; PUSH(m, b.length, .16f * r); for (int k = 0; k < 3; k++) PUSH(m, b.tip, HUE[AT(b.v, i).c[2] > at.c[2]][k]); }
     lay(&b, "v", b.v.p, b.v.n, 1, 3, 'f', 4);
     lay(&b, "length", b.length.p, b.v.n, 1, 1, 'f', 4);
     lay(&b, "tip", b.tip.p, b.v.n, 1, 3, 'u', 1);
@@ -301,6 +301,20 @@ static void coated(void) {
         const size_t n = sound(&o, req);
         const ImportArray *v = got(&o, "v"), *f = got(&o, "f"), *uv = got(&o, "uv"), *c = got(&o, "color");
         if (!uv || !c || uv->rows != n || c->each != 4) SAY("%s: without its picture", req);
+        // Under its strips lies short hair, each triangle by itself, over all of the skin: none is seen between them.
+        Ids used = {0};
+        SIZED(&m, used, v->rows);
+        FILL(used, 0);
+        for (size_t i = 0; i < n * 3; i++) AT(used, (size_t)import_at(f, i / 3, 0, i % 3))++;
+        double under = 0.;
+        for (size_t i = 0; i < n; i++) {
+            double p[3][3], x[3];
+            bool lone = true;
+            for (size_t k = 0; k < 3; k++) { const size_t c0 = (size_t)import_at(f, i, 0, k); lone &= AT(used, c0) == 1; for (size_t q = 0; q < 3; q++) p[k][q] = import_at(v, c0, 0, q); }
+            for (int q = 0; q < 3; q++) { const int r = (q + 1) % 3, s = (q + 2) % 3; x[q] = (p[1][r] - p[0][r]) * (p[2][s] - p[0][s]) - (p[1][s] - p[0][s]) * (p[2][r] - p[0][r]); }
+            if (lone) under += sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) / 2.;
+        }
+        if (!few && under < .95 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
         size_t all = 0, right = 0;
         for (size_t i = 0; i < n; i++) {
             double z = 0., x = 0., y = 0.;
