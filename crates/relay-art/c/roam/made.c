@@ -34,8 +34,12 @@ static Clip still(Mem *m, const Figure *f, const RClipRecipe *r, double seconds)
     if (f->morphs.n) for (size_t i = 0; i < n; i++) { Floats none = {0}; SIZED(m, none, f->morphs.n); for (size_t k = 0; k < none.n; k++) none.p[k] = 0.f; PUSH(m, c.morphs, none); }
     return c;
 }
-/// Whether it is of a million frames at most: the Rust asks for all the memory there is.
-static bool fits(const RClipRecipe *r, double seconds, const char **why) { if (!(seconds * r->fps <= 1048576.)) { *why = "a clip of over a million frames"; return false; } return true; }
+/// Whether it is of a million frames at most, and as short as clip() may be told to be: the Rust asks for all the memory there is.
+static bool fits(const RClipRecipe *r, double seconds, const char **why) {
+    if (!(seconds * r->fps <= 1048576.)) { *why = "a clip of over a million frames"; return false; }
+    if (!(seconds <= 601.)) { *why = "it would take over 600 seconds, the most a clip lasts: go faster, or less far"; return false; }
+    return true;
+}
 /// One of a single frame, for a move that says itself how long it is.
 static Clip begun(Mem *m, const Figure *f, const RClipRecipe *r) { Clip c = still(m, f, r, 1. / r->fps); c.frames = member_still(m, f, 1); return c; }
 static bool before_all(RActNoSpans acts, size_t nth) {                      // whether nothing before it moves the body

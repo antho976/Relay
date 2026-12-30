@@ -98,6 +98,7 @@ DO(stance, "stance", 1, "name", "seconds", "hold", "style", "start")
     RPlay o = played(PLAY_WHAT_STANCE); o.kind = text(&b, "name", ""); WORD(o.kind, stance_ALL, "stance() `name`");
     o.style = maybe_text(&b, "style"); if (o.style.is) WORD(o.style.v, manner_STYLES, "stance() `style`");
     o.seconds = maybe(&b, "seconds"); o.hold = within(real(&b, "hold", 0.), 0., 600.); o.start = text(&b, "start", "");
+    if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "stance() `seconds` is up to 600");
     return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
 }
 DO(idle, "idle", 0, WITH) return play(&b, self, played(PLAY_WHAT_IDLE)); }

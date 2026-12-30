@@ -5,6 +5,8 @@
 // it goes at the middle of its stand, turned with it, and stays there; the root goes along and turns with it; the body leans into the curve by
 // just as much as its speed asks and looks ahead round it. On the spot the root stays, and the ground turns under it as a game will turn the body.
 #define STEP_ 0.01
+/// Metres that a walk along a path goes at most in one clip: ten minutes at a run.
+#define FARTHEST 5000.
 static Quat yaw_(double a) { return quat_axis(ZWAY, (float)a); }
 
 /// A line on the ground by how far along it one is: places and headings every STEP_ metres, in radians to the left of straight ahead (-Y). Past
@@ -87,6 +89,7 @@ static bool line_through(Mem *m, D2s points, Line *out, double *long_, const cha
         PUSH(m, heads, last);
     }
     *long_ = along.p[along.n - 1];
+    if (!(*long_ <= FARTHEST)) { *why = "walk() `path` is over 5000 m long, more than one clip goes: in metres, from where the body stands, such as [(0, -2), (2, -4)]"; return false; }
     *out = line_bent(m, *long_, 0., &(Bend){.along = &along, .heads = &heads, .long_ = *long_});
     return true;
 }

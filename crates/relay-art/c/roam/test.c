@@ -21,6 +21,15 @@ static void tiny(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe 
     *o = (RRoam){.how = ROAM_HOW_STAIRS, .count = 6, .high = {true, 1e-30}, .deep = {true, 1e-30}};
     act_on(t, r, (RAct){.is = ACT_ROAM, .roam = o});
 }
+/// A walk to where nobody comes to, and one that hardly goes: the first asked for all the memory there is, the second was worked on for hours.
+static void endless(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
+    (void)f; (void)done; (void)beast; (void)long_;
+    static int nth;
+    RWalk *w = one_of(t, sizeof *w);
+    *w = (RWalk){.speed = nth % 2 ? 1e-7 : 1.4, .cycles = 4, .narrow = 1.};
+    if (nth++ % 2 == 0) PUSH(t->m, w->path, ((D2){{0., -1e18}}));
+    act_on(t, r, (RAct){.is = ACT_WALK, .walk = w});
+}
 /// All there is in a clip's lists.
 static uint64_t in_it(const Clip *c) {
     Trial t = {.sum = 1};
@@ -102,6 +111,11 @@ int main(int argc, char **argv) {
     trial_clips(&t, tiny, 0, 2, 1);
     alarm(0);
     if (t.refused != 2) { printf("stairs no foot stands on\n"); return 1; }
+    Trial far = {.s = 5};
+    alarm(60);
+    trial_clips(&far, endless, 0, 2, 1);
+    alarm(0);
+    if (far.refused != 2) { printf("a walk without an end\n"); return 1; }
     apart();
     return trial_main(argc, argv, makes, 8);
 }

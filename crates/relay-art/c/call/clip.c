@@ -163,6 +163,7 @@ DO(do_go, "go", 1, "to", "seconds", "hold", "knee", "knees", "hands", "on", "bac
     Text k = text(&b, "knee", "r");
     if (recipe_is(k, "r") || recipe_is(k, "right")) o.knee = 1; else if (!recipe_is(k, "l") && !recipe_is(k, "left")) star_fail(s, "go() `knee` is \"l\" or \"r\", not %q", k);
     if (has(&b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(&b, "seconds", 1.), "go() `seconds`")};
+    if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "go() `seconds` is up to 600");
     o.hold = within(real(&b, "hold", 0.), 0., 600.); o.hands = flag(&b, "hands", true); o.on = maybe(&b, "on"); o.speed = call_over_none(s, real(&b, "speed", o.to == GO_TO_BELLY ? 0.3 : 0.5), "go() `speed`");
     o.cycles = count(&b, "cycles", 2, 1); if (o.cycles > 200) o.cycles = 200;
     o.start = text(&b, "start", "");
