@@ -67,7 +67,7 @@ static Spots spread(Mem *m, const Figure *f, Ids faces, size_t many) {
 }
 /// The body as balls that touch its skin from within, each at a place of it: as large as goes in there before it comes to another side.
 static void filled(Mem *m, Grasp *g, Ids faces) {
-    const Spots some = spread(m, g->f, faces, 640), all = spread(m, g->f, faces, 2600);
+    const Spots some = spread(m, g->f, faces, 1100), all = spread(m, g->f, faces, 2600);
     const float cap = 0.16f * g->size;
     for (size_t i = 0; i < some.n; i++) {
         const Spot *s = &some.p[i];
@@ -300,7 +300,7 @@ static size_t against(const Grasp *g, const Moment *t, const Told *x, float *r, 
     }
     for (size_t i = 0; i < g->many; i++) {
         const V3 p = add(l.hand[0].t, quat_turn(l.hand[0].r, g->pts[i]));
-        r[n++] = g->firm * mostf(sunk_by(&t->body, p, near) + 1.2f * cm, 0.f) / (0.45f * cm);
+        r[n++] = g->firm * mostf(sunk_by(&t->body, p, near) + 1.2f * cm, 0.f) / (0.6f * cm);
         r[n++] = mostf(t->floor[i] - p.c[2], 0.f) / cm;
         float in = 0.f;
         for (int a = 0; a < 2; a++) {
@@ -696,6 +696,14 @@ static void steadied(Mem *m, Grasp *g, unsigned threads) {
 
 // ---- laid on a clip
 static Quat as_is(const void *of, V3 ahead) { (void)ahead; return *(const Quat *)of; }
+/// How deep the thing is in the body.
+static float thing_in(const Grasp *g, size_t i) {
+    const Moment *t = &AT(g->at, i);
+    const Trs hand = lies_of(g, t, &AT(g->x, i)).hand[0];
+    float in = -1.f;
+    for (size_t q = 0; q < g->many; q++) in = mostf(in, sunk(&t->body, add(hand.t, quat_turn(hand.r, g->pts[q]))));
+    return in;
+}
 /// Nothing in anything, no wrist wrung: the clip may have it as it is.
 static bool easy_so(const Grasp *g, const Moment *t, const Told *x) {
     const Laid l = lies_of(g, t, x);
@@ -727,13 +735,13 @@ static bool easy_so(const Grasp *g, const Moment *t, const Told *x) {
 }
 static Quat since(const Grasp *g, Pose p, size_t j) { return quat_norm(quat_mul(member_at(g->f, p, j).r, quat_inv(AT(g->d->rest, j).r))); }
 /// How a frame of the clip has it all.
-static Moment moment_of(Mem *m, const Grasp *g, const Hold *h, Pose p, float on, float floor, Told *x) {
+static Moment moment_of(Mem *m, const Grasp *g, const Hold *h, Pose p, Pose bulged, float on, float floor, Told *x) {
     const Doll *d = g->d;
     Moment t = {.on = on};
     Mem own;
     mem_open(&own);
     Xfs by = {0};
-    rig_moves(&own, g->f, p, &by);
+    rig_moves(&own, g->f, bulged, &by);
     const size_t n = (g->balls.n + BETWEEN + LANES - 1) / LANES * LANES;
     Floats all = {0};
     SIZED(m, all, 4 * n);
@@ -789,7 +797,7 @@ static Moment moment_of(Mem *m, const Grasp *g, const Hold *h, Pose p, float on,
     mem_close(&own);
     return t;
 }
-typedef struct { Grasp *g; const Hold *h; Mem *m; const Free *free; Flags easy; } Look;
+typedef struct { Grasp *g; const Hold *h; Mem *m; const Free *free; Flags easy; Poses bulged; } Look;
 /// How much further each half of either arm is rolled about itself than one that is led there: a forearm has half of its hand's roll, which is another half when
 /// the hand went round the other way.
 typedef struct { float up[2], fore[2]; } Rolls;
@@ -966,7 +974,7 @@ static void sees(void *of, size_t from, size_t to) {
     Grasp *g = q->g;
     for (size_t i = from; i < to; i++) {
         const float on = g->alone ? 0.f : q->free && i < q->free->by.n ? 1.f - clamp01f(q->free->by.p[i]) : 1.f;
-        AT(g->at, i) = moment_of(&q->m[i], g, q->h, AT(g->c->frames, i), on, roamed_stands(g->c), &AT(g->x, i));
+        AT(g->at, i) = moment_of(&q->m[i], g, q->h, AT(g->c->frames, i), AT(q->bulged, i), on, roamed_stands(g->c), &AT(g->x, i));
     }
 }
 bool grasp_clear(Mem *mem, const Figure *f, const Doll *d, Clip *c, unsigned threads, float *off, float *when) {
@@ -993,6 +1001,11 @@ bool grasp_clear(Mem *mem, const Figure *f, const Doll *d, Clip *c, unsigned thr
     SIZED(m, g->next, n);
     SIZED(m, g->fixed, n);
     FILL(g->fixed, 0);
+    // Its body as it is seen, thicker where it is bent.
+    Clip seen = *c;
+    seen.frames = member_copies(m, c->frames);
+    rig_drive(m, f, &seen);
+    q.bulged = seen.frames;
     share(n, 1, threads, sees, &q);
     wrists_known(g);
     share(n, 4, threads, eased, &q);
@@ -1023,6 +1036,8 @@ bool grasp_clear(Mem *mem, const Figure *f, const Doll *d, Clip *c, unsigned thr
                     const float c = settled(g, i, &x, 40);
                     if (c < best * 0.9f) { best = c; g->x.p[i] = x; }
                 }
+                for (int k = 0; k < 2 && thing_in(g, i) > 0.f; k++) { g->firm *= 2.5f; settled(g, i, &g->x.p[i], 40); }
+                g->firm = 1.f;
             }
             g->fixed.p[i] = 1;
         }
@@ -1032,12 +1047,8 @@ bool grasp_clear(Mem *mem, const Figure *f, const Doll *d, Clip *c, unsigned thr
         // What is still in the body is so for going by too fast: there it has to give way sooner and for longer.
         for (int k = 0; k < 3; k++) {
             float in = -1.f;
-            for (size_t i = 0; i < n; i++) {
-                const Moment *t = &g->at.p[i];
-                const Trs hand = lies_of(g, t, &g->x.p[i]).hand[0];
-                for (size_t q = 0; q < g->many && !g->fixed.p[i]; q++) in = mostf(in, sunk(&t->body, add(hand.t, quat_turn(hand.r, g->pts[q]))));
-            }
-            if (in < 0.01f * g->size) break;
+            for (size_t i = 0; i < n; i++) if (!g->fixed.p[i]) in = mostf(in, thing_in(g, i));
+            if (in < -0.003f * g->size) break;
             g->firm *= 2.5f;
             solved(m, g, 30, threads);
         }
