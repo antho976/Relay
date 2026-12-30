@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 _Static_assert(sizeof(size_t) == 8, "for machines of 64 bits: places are sorted by 47 of them, and a sum of sizes is held to fit");
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "for machines whose low byte comes first: files are read as they lie, and a recipe's true is written as a whole number and read as a bool");
 
 typedef struct Block Block;
 typedef struct { pthread_mutex_t lock; Block *all; } Mem;
