@@ -144,6 +144,14 @@ static bool blocked(const Mesh *s, V3 o, V3 d, float far, size_t but) {
     return false;
 }
 enum { TRIES = 11 };
+/// Glass hides nothing: an iris is seen through its cornea.
+typedef struct { const BodyOf *b; const Ids *slot; const uint8_t *in; } Clear;
+static bool solid_(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
+    const Clear *w = of;
+    const size_t i = w->slot && t < w->slot->n ? w->slot->p[t] : 0;
+    (void)c; (void)x; (void)y;
+    return w->in[t] || i >= w->b->looks.n || !(w->b->looks.p[i].glass > 0.f);
+}
 static const float TRY[TRIES][2] = {{0.f, 0.f}, {30.f, 0.f}, {-30.f, 0.f}, {0.f, 25.f}, {0.f, -25.f}, {40.f, 25.f}, {-40.f, 25.f}, {60.f, 0.f}, {-60.f, 0.f}, {50.f, -25.f}, {-50.f, -25.f}};
 /// A place written as words, as a shell and its quotes leave it: "[0, 0, .1]", "0,0,.1".
 static bool spelt_place(const Json *j, V3 *at) {
@@ -232,6 +240,24 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         face = len(face) > 0.25f * all ? unit(face) : sight_toward(30.f, 15.f);
         at = mul(add(box.lo, box.hi), 0.5f);
         t.across = across > 0.f ? across : 1.08f * len(sub(box.hi, box.lo));
+        // Close to a thing in two places, a pair of eyes: one of them, not the middle between them where nothing is of it.
+        if (across > 0.f && of.n) {
+            const V3 middle = at;
+            size_t near_to = 0;
+            for (size_t i = 1; i < of.n; i++) if (len(sub(of.p[i], middle)) < len(sub(of.p[near_to], middle))) near_to = i;
+            if (len(sub(of.p[near_to], middle)) > .25f * across) {
+                Box3 one = {of.p[near_to], of.p[near_to]};
+                V3 looks = {{0.f}};
+                for (size_t i = 0; i + 2 < of.n; i += 3) {
+                    if (len(sub(of.p[i], of.p[near_to])) > leastf(across, 1.8f * len(sub(of.p[near_to], middle)))) { for (size_t t_ = 0; t_ < 3; t_++) of.p[i + t_] = of.p[near_to]; continue; }
+                    for (size_t t_ = 0; t_ < 3; t_++) { one.lo = lower(one.lo, of.p[i + t_]); one.hi = upper(one.hi, of.p[i + t_]); }
+                    const V3 n = cross(sub(of.p[i + 1], of.p[i]), sub(of.p[i + 2], of.p[i]));
+                    if (isfinite(len(n))) looks = add(looks, n);
+                }
+                at = mul(add(one.lo, one.hi), .5f);
+                if (len(looks) > 0.f) face = unit(looks);
+            }
+        }
         if (across > 0.f) of.n = 0;
         }
     } else { c->why = NEAR; return false; }
@@ -256,7 +282,8 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
                     Mem own;
                     mem_open(&own);
                     const SeeCam cam = see_around(&own, of.n ? of.p : &at, of.n ? of.n : 1, &u, (size_t[2]){72, 72});
-                    const SeeSeen g = see_seen(&own, s, &cam, (size_t[2]){72, 72}, NULL, c->threads);
+                    const Layer *slot = mesh_layer(s, "mat");
+                    const SeeSeen g = see_seen(&own, s, &cam, (size_t[2]){72, 72}, &(SeeAsk){&(Clear){c->b, slot && slot->data.kind == OF_U32 ? &slot->data.u32 : NULL, in.p}, NULL, solid_}, c->threads);
                     size_t is = 0, any = 0;
                     for (size_t q = 0; q < g.tri.n; q++) { any += g.tri.p[q] != SEE_NONE; is += g.tri.p[q] != SEE_NONE && in.p[g.tri.p[q]]; }
                     worth = (0.3f + 0.7f * mostf(dot(to, face), 0.f)) * (float)is / (float)(any ? any : 1);
