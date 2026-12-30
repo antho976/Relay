@@ -296,6 +296,21 @@ static void looks(void) {
         mem_close(&m);
     }
 }
+/// A seam with no thread, and what is said of words that belong to one with it.
+static void seams(void) {
+    static const struct { const char *with, *says; } ONES[] = {
+        {"", NULL}, {", how=\"glued\"", NULL}, {", how=\"taped\", lap=.02, color=\"#101010\", thick=.0003", NULL},
+        {", how=\"glue\"", "did you mean \"glued\"?"}, {", how=\"glued\", rows=[0]", "`rows` is for a sewn seam"}, {", lap=.01", "`lap` and `color` are for how="}, {", how=\"glued\", lap=0", "`lap`"},
+    };
+    for (size_t i = 0; i < COUNT(ONES); i++) {
+        char text[512];
+        snprintf(text, sizeof text, "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)), \"Suit\")\na.texture({\"Suit\": tex.mat(tex.like(\"latex\"), tex.seam([(0, -.5, 0), (0, -.5, .1), (0, -.5, .2)]%s))}, size=256)\na.done()\n", ONES[i].with);
+        Mem m; mem_open(&m); StarRules rules = star_rules(); CallStore said; CallWrong wrong = {0};
+        const bool ran = call_run(&m, &rules, text, strlen(text), &HELP, &said, &wrong) && call_settle(&said, &wrong);
+        if (ran != !ONES[i].says || (ONES[i].says && !memmem(wrong.message.p, wrong.message.n, ONES[i].says, strlen(ONES[i].says)))) { printf("seam(%s)\n  should say: %s\n  says: %.*s\n", ONES[i].with, ONES[i].says ? ONES[i].says : "nothing", (int)wrong.message.n, wrong.message.n ? wrong.message.p : ""); exit(1); }
+        mem_close(&m);
+    }
+}
 static uint64_t dice = 5;
 static uint32_t roll(size_t n) { dice = dice * 6364136223846793005u + 1442695040888963407u; return (uint32_t)((dice >> 33) % n); }
 
@@ -353,7 +368,7 @@ int main(int n, char **a) {
         }
         level(); turned(); free(room); printf("%zu refused, each in its words\n", all.n);
     } else if (!strcmp(a[1], "shown")) {
-        looks();
+        looks(); seams();
         if (shown()) return 1;
     } else if (!strcmp(a[1], "all")) {
         if (call_unnamed()) { printf("%s: a call in no list of names\n", call_unnamed()); return 1; }

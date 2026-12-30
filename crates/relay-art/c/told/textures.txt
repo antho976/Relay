@@ -10,6 +10,7 @@ tex.like(name, kind, color="#8a6b4f" or "brown", wear=.4, dirt=.4, age=.4, moss,
   steel iron brass bronze copper gold silver chrome aluminium titanium tin lead rust paint(under="steel") wood cork leather suede cloth wool linen cotton denim canvas felt velvet knit silk satin webbing
   clay ceramic porcelain terracotta lacquer wax bone plastic rubber glass paper bread limestone (stone) sandstone granite marble slate concrete plaster brick shingle asphalt earth soil
   skin hair lava blood bark leaf grass moss snow crystal rope. The same words in material(like=), fabric=, grain= and weave=
+  latex (polished|satin|powdered) vinyl (gloss|matt) neoprene (jersey|smooth) spandex wetcloth: sheets with no weave, for a tight suit, a glove, a balloon, a raincoat
   kind: wood oak|pine|walnut|ash|mahogany|weathered; steel polished|plate (hammered)|brushed|black|blued|browned|parkerized; bark oak|birch|pine|palm|dead;
     leaf summer|spring|autumn|dry|needle|willow; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet
   Each finds by itself what is rubbed (wear), hidden (dirt), old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). 0 to 1: moss on
@@ -25,7 +26,7 @@ Fields, numbers over the surface; + - * tex.min tex.max join them
     rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8) fbm and ridge go down to the pixels, half of it over .5, a sixth over .66, one in forty over .82
   tex.edge(w=.004) worn edges  tex.rim(w=.001) the edge itself  tex.proud(size=.012) outer corners a hand meets first  tex.cavity(w=.01) corners  tex.crease(w=.002) inner edges, dirt
   tex.ao(reach=.1)  tex.thin(reach=.02)  tex.facing((0,0,1)) 1 to -1  tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.toward(a, b) 0 to 1  tex.ball(at, r) 0 in its middle, 1 at r
-  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten", or a mark of yours)  1 where sculpting left it
+  tex.part() a number for each part  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"|"taut" (where tight clothes pull), or a mark of yours)  1 where sculpting left it
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ..])  .wave(period)  .pow(n) (below 0 is 0: square by f * f)  .invert() 1 - it  .clamp(a, b)
 On a place
   tex.stamp(at, size or (w, h), shape, up=(0, 0, 1), dir, ring=0, soft=0, deep)  1 inside; metres: size its width, ring only a rim so wide, soft its edge, deep how far it reaches. dir: the way
@@ -65,6 +66,9 @@ tex.picture("art/in/poster.png", at=(0, -.05, 1.2), size=.6, up, dir, deep, roug
 tex.hologram("#4fd8ff", line=.012, edge=.002, faint=.2, seed)  a material: light with nothing behind it, lines across it so far apart, its edges
   brighter, faint between; cells=.15 in place of line=: a shield's net. On a Figure: tex.hologram(..).add(tex.layer(alpha=1)), sheer all over
 tex.seam(points, thread="#b39a6b", rows=[-.006, .006], deep, wide, long, gap, thick, pucker=.5, seen, both)  a sewn seam. Points 2 to 5 cm apart
+  how="glued"|"taped", lap=.008 (how wide), thick, color=: an edge laid over, or a tape, and no thread
+Latex and the like: long highlights, fine lines where an arm or leg bends. Seen through: material("Suit", like="latex", glass=.75, depth=0), a pale color,
+  f.wear(.., hide=False). Wet: damp=1; like new: wear=.1, dirt=.1 (else prints and dust). rubber is a tyre's
 tex.stitch(points, off=0, long=.0045, gap=.0016, wide=.0011, seen, both)  a field: its thread
 tex.tile("T_Brick", material, size=1024, metres=1, out, green)  a picture that repeats; patterns are fitted to meet themselves
 tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color, scale, seed)  those years alone, over a material of your own
