@@ -5,6 +5,7 @@
 //   test large      the man in centimetres and one of 40 m: the same faults, and none more
 //   test strip      a strip of each fault: ten pictures or five, not empty, at either end of a clip too
 //   test joined     what is said beside another look at the same clip: once for a kind, and of a file only what holds for any
+//   test asked      a file asked of as `rig` is: what is wrong in one clip and nothing in the other, the same from the shelf; of one clip a picture that is there
 //   test seeds <folder>   the faults two by two as small files for fuzz/fuzz_played.c to begin with (tests/fuzz/played has some)
 //   test odd <n>    n bodies and clips of any kind, sound and spoilt, with numbers that are none: an answer, the same on three threads
 // run: faults
@@ -13,14 +14,21 @@
 // run: large
 // run: strip
 // run: joined
+// run: asked
 // run: odd 12
 // threads: odd 6
+#define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "fig/fig.h"
 #include "over/dressed.h"
+#include "paint/shelf.h"
 #include "played/played.h"
+#include "service/figure.h"
+#include <ftw.h>
+#include <unistd.h>
 
 enum { ROOT, HIPS, WAIST, CHEST, NECK, HEAD, ARM_L, FORE_L, HAND_L, ARM_R, FORE_R, HAND_R, LEG_L, SHIN_L, FOOT_L, LEG_R, SHIN_R, FOOT_R, SWORD, BONES };
 static const struct { int up; float at[3], lo[3], hi[3]; const char *is[4]; } MAN[BONES] = {
@@ -311,6 +319,53 @@ static int odd_(uint32_t n) {
     printf("%u bodies, %zu things told\n", n, said);
     return 0;
 }
+static Tree *rig_of(Mem *m, const char *dir, Shelf *shelf, const char *ask) {
+    Mem own;
+    mem_open(&own);
+    JsonWrong w;
+    FigureCall k = {.m = m, .own = &own, .req = jot_read(m, jot_t(ask), &w), .root = dir, .threads = 2, .shelf = shelf};
+    Tree *v = service_rig(&k);
+    if (!v) printf("%s: %.*s\n", ask, TREE_T(jot_text(m, k.wrong, false)));
+    mem_close(&own);
+    return v;
+}
+static int away_(const char *path, const struct stat *is, int kind, struct FTW *at) { (void)is; (void)kind; (void)at; return remove(path); }
+static int asked_(void) {
+    char dir[] = "/tmp/art-played-XXXXXX";
+    if (!mkdtemp(dir)) give_up("no folder");
+    Mem m;
+    mem_open(&m);
+    static const FigMaps NONE_;
+    Figure f = man(&m, 1, 1.f);
+    Clip a = acts(&m, &f, SLIDES, 1.f), b = acts(&m, &f, SOUND, 1.f);
+    a.name = "Act";
+    PUSH(&m, f.clips, a); PUSH(&m, f.clips, b);
+    const Bytes glb = fig_write(&m, &f, &NONE_, true);
+    FILE *o = fopen(rig_words(&m, "%s/man.glb", dir), "wb");
+    if (!o || fwrite(glb.p, 1, glb.n, o) != glb.n || fclose(o)) give_up("not written");
+    Shelf shelf = {.dir = rig_words(&m, "%s/shelf", dir), .worth = 0., .cap = SHELF_CAP};
+    bool ok = true;
+    Text said[2] = {{0}};
+    for (int i = 0; i < 2; i++) {
+        const Tree *v = rig_of(&m, dir, &shelf, "{\"path\":\"man.glb\"}");
+        if (!v) return 1;
+        said[i] = jot_text(&m, v, false);
+        const Tree *l = jot_get(v, "clips"), *found_ = l->n == 2 ? jot_get(l->p[0].is, "findings") : l;
+        if (l->n != 2 || found_->n != 1 || !jot_is(jot_get(found_->p[0].is, "check"), "slide") || jot_yes(jot_get(l->p[0].is, "ok")) || !jot_yes(jot_get(l->p[1].is, "ok")) || !jot_none(jot_get(l->p[1].is, "findings")) || !jot_none(jot_get(l->p[0].is, "strip")) || jot_none(jot_get(v, "see"))) { printf("time %d: %.*s\n", i + 1, TREE_T(said[i])); ok = false; }
+    }
+    if (said[0].n != said[1].n || memcmp(said[0].p, said[1].p, said[0].n)) { printf("from the shelf it is told otherwise\n"); ok = false; }
+    for (int i = 0; i < 2; i++) {
+        const Tree *v = rig_of(&m, dir, &shelf, i ? "{\"path\":\"man.glb\",\"clip\":\"Idle\"}" : "{\"path\":\"man.glb\",\"clip\":\"Act\"}");
+        Text p = {0};
+        if (!v) return 1;
+        const bool pictured = jot_word(jot_get(v, "preview"), &p);
+        if (pictured == (i == 1) || (pictured && access(rig_words(&m, "%s/%.*s", dir, TREE_T(p)), R_OK))) { printf("clip %d: %s\n", i + 1, pictured ? "a picture of nothing, or one that is not there" : "no picture"); ok = false; }
+    }
+    nftw(dir, away_, 16, FTW_DEPTH | FTW_PHYS);
+    mem_close(&m);
+    if (ok) printf("a file asked of twice, and one clip with its picture\n");
+    return !ok;
+}
 static int seeds(const char *to) {
     CUT = 1;
     Mem m;
@@ -342,6 +397,7 @@ int main(int argc, char **argv) {
     if (!strcmp(is, "large")) return faults(100.f, false) || faults(23.f, false);
     if (!strcmp(is, "strip")) return strips();
     if (!strcmp(is, "joined")) return joined();
+    if (!strcmp(is, "asked")) return asked_();
     if (!strcmp(is, "seeds") && argc > 2) return seeds(argv[2]);
     if (!strcmp(is, "odd")) return odd_(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 12);
     return faults(1.f, true);
