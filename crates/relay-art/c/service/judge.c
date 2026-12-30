@@ -49,6 +49,9 @@ static bool file_of(Duty *a, const char *rel, struct Figure **is, const char **k
     *key = hex(a->m, sum);
     *out = review_figure(a->m, f, NULL, (Text){"", 0});
     review_figure_looks(a->m, out, NULL, &a->tool->tiles, a->tool->threads);
+    LookReliefs reliefs = {0};
+    for (size_t i = 0; i < out->looks.n; i++) PUSH(a->m, reliefs, &out->looks.p[i].normal_map);
+    look_by_tangents(a->m, b.p, b.n, reliefs);
     return true;
 }
 /// One thing to look at: an asset or a figure of a recipe by its name, the only one when none is said, or what a file holds.

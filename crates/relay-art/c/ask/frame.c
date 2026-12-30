@@ -40,24 +40,24 @@ static const Picture *over_turned(Mem *m, const Picture *of, const bool over[2])
     *o = (Picture){.wide = of->wide, .high = of->high, .px = px.p};
     return o;
 }
-void look_by_tangents(Mem *m, const void *file, size_t n, LookMats *mats) {
+void look_by_tangents(Mem *m, const void *file, size_t n, LookReliefs mats) {
     const double NEARLY = .9;                // of some pieces and not of others it is a fault of the file, which `check` tells
     bool any = false;
-    for (size_t i = 0; i < mats->n; i++) any |= mats->p[i].mat.normal_map.of != NULL;
+    for (size_t i = 0; i < mats.n; i++) any |= mats.p[i]->of != NULL;
     if (!any || n < 4 || memcmp(file, "glTF", 4)) return;
     Mem own;
     mem_open(&own);
     ProbeFile f;
     WaysOf l = {0};
     if (!probe_read(&own, file, n, &f)) {
-        SIZED(&own, l, mats->n);
+        SIZED(&own, l, mats.n);
         FILL(l, ((Ways){{0., 0.}, {0., 0.}}));
         ways(&f, l.p, l.n);
     }
     for (size_t i = 0; i < l.n; i++) {
         bool over[2];
         for (int w = 0; w < 2; w++) over[w] = l.p[i].against[w] > NEARLY * (l.p[i].with[w] + l.p[i].against[w]);
-        MatLaid *t = &mats->p[i].mat.normal_map;
+        MatLaid *t = mats.p[i];
         if (t->of && (over[0] || over[1])) t->of = over_turned(m, t->of, over);
     }
     mem_close(&own);

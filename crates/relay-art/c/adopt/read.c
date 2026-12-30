@@ -113,7 +113,9 @@ const AdoptFile *adopt_read(Mem *m, const void *file, size_t n, const char *name
     LookKit kit;
     look_kit(&kit, &own, NULL, threads);
     LookMats mats = look_of(&kit, &look, is->mats.p, is->mats.n, &notes);
-    look_by_tangents(&own, file, n, &mats);
+    LookReliefs reliefs = {0};
+    for (size_t i = 0; i < mats.n; i++) PUSH(&own, reliefs, &mats.p[i].mat.normal_map);
+    look_by_tangents(&own, file, n, reliefs);
     Materials all = {0};
     Hads had = {0};
     for (size_t i = 0; i < mats.n; i++) PUSH(&own, all, mats.p[i].mat);

@@ -318,12 +318,11 @@ static void planted(unsigned threads) {
         hold((found(&o, "normal_green") != NULL) == (down != over), F("tangents: green %s, the third way %s%s: told wrongly", down ? "down" : "up", over ? "turned over" : "as it is", hung ? ", on a bone" : ""));
         Rgba dot[4] = {{{10, 20, 255, 255}}, {{128, 200, 250, 255}}, {{0, 0, 0, 0}}, {{255, 255, 255, 9}}};
         const Picture of = {.wide = 2, .high = 2, .px = dot};
-        LookMats mats = {0};
-        LookMat one = {.mat = material_plain()};
-        one.mat.normal_map.of = &of;
-        PUSH(m, mats, one);
-        look_by_tangents(m, b.p, b.n, &mats);
-        const Picture *now = mats.p[0].mat.normal_map.of;
+        MatLaid one = {.of = &of};
+        LookReliefs mats = {0};
+        PUSH(m, mats, &one);
+        look_by_tangents(m, b.p, b.n, mats);
+        const Picture *now = one.of;
         hold(over ? now != &of && now->px[0].c[1] == 235 && now->px[0].c[0] == 10 && now->px[0].c[2] == 255 && now->px[3].c[3] == 9 : now == &of, "a picture is not turned over by its file's tangents, or without need");
     }
     // What lies under another piece and comes out through it; and the same with a hand's breadth between.
