@@ -13,6 +13,7 @@
 //   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
 //   test states 1        a thing in its states: what may stay on the whole one may stay on them; the manifest and a scene for Godot name them
+//   test twins 1         two things of a recipe whose files would have one name are refused by it, and nothing is written
 //   test spoilt 1        files and asks that ended the whole daemon once: an answer each
 //   test marks <n>       marks on a wall handed to both engines three times, painted on n threads, from the disk and on one: the same files, soft-edged each time
 //   test adopts 1        a model no recipe made taken in, its recipe worked on, its origin kept; and a generator that makes, fails and never ends
@@ -34,6 +35,7 @@
 // run: sweep 60
 // run: spoilt 1
 // run: states 1
+// run: twins 1
 // run: tiles 4
 // run: marks 3
 // run: small 2
@@ -1236,6 +1238,23 @@ static void states(void) {
     mem_close(&m);
     puts("states: exported with their whole one, and told in order");
 }
+/// Two things whose files have one name: refused, and nothing is written.
+static void twins(void) {
+    static const char IS[] = "a = Asset(\"SM_Bale\")\na.add(solid.ball(.2, seg=24), \"Clay\")\na.done(lods=[.5])\nb = Asset(\"SM_Bale_LOD1\")\nb.box((.1, .1, .1), mat=\"Clay\")\nb.done()\n";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m; JsonWrong w; Text error;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    put(fmt3(&m, root, "twins.star"), IS, sizeof IS - 1);
+    const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{\"op\":\"export\",\"recipe\":\"twins.star\",\"dir\":\"out\",\"root\":\"%s\"}", root)), &w), -1);
+    if (!good(a) || jot_yes(jot_get(a, "ok")) || !jot_word(jot_get(jot_get(a, "error"), "message"), &error) || jot_find(error, "SM_Bale_LOD1.glb") == SIZE_MAX) SAY("two things in one file: %.*s\n", TREE_T(jot_text(&m, a, false)));
+    if (!access(fmt3(&m, root, "out/SM_Bale.glb"), F_OK) || !access(fmt3(&m, root, "out/SM_Bale_LOD1.glb"), F_OK)) SAY("refused, and written all the same\n");
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("twins: two things of one file's name are refused");
+}
 static void spoilt(void) {
     static const struct { const char *file, *is, *ask; } OF[] = {
         // A key set on what is no object: a view of a .glb, what an export left, a must-have written by hand.
@@ -1450,6 +1469,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "falls")) falls(atoi(argv[2]), false);
     else if (!strcmp(argv[1], "ends")) falls(atoi(argv[2]), true);
     else if (!strcmp(argv[1], "states")) states();
+    else if (!strcmp(argv[1], "twins")) twins();
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
