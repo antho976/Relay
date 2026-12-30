@@ -1,6 +1,6 @@
 relay-art: heavy means, quick looks and checks for a model you write in your own code: Python with numpy, C, anything that writes a .glb.
-Look and check after every change, it is quick (places are the file's own metres, a .glb's Y up, front +Z):
-  art_view("x.glb", from=["front", "back"], near=[0, 1.6, .1], clip="Walk", time=.4)  2 to 7 s: lit and painted, hair cards, glass, skin in a pose
+Look and check after every change, it is quick (places: metres, Z up, front -Y, a .glb's too; art_look alone has the file's own, Y up, front +Z):
+  art_view("x.glb", from=["front", "back"], near=[0, -.1, 1.6], clip="Walk", time=.4)  2 to 7 s: lit and painted, hair cards, glass, skin in a pose
   art_look("x.glb", near="Strap")  whole and near, lit over clay, and in words what is wrong: look
   art_check("x.glb", high="heavy.npz")  every fault with its place: holes, turned faces, parts through each other, UVs, pictures, the bake, each clip
   art_film("x.glb", clip="Walk")  a move, in clay   art_match("x.glb", reference="photo.jpg")  how far off, in mm and where: photo, review
@@ -12,7 +12,7 @@ Means for a mesh of your own. relay-art door relay_art.py writes a Python module
   clips  written from your arrays, or walks, poses, springs on your bones: clips   eyes  a clear cornea over a deep iris: eyes
   fur, hair, grass, feathers  m.strands("fur", length=by_point): comb, hair   weave, leather, stitches  art_fine: fine
   cloth that falls, straps drawn tight, rays  art_settle, art_taut, art_rays: settle
-  far versions, collision  m.write("SM_X.glb", far=[.5, .2], collide="mesh"): python   for Unreal  art_ready("x.glb", "out/SM_X.glb"): ready
+  far versions, collision  m.write("SM_X.glb", far=[.5, .2], collide="mesh"): python   for Unreal  that .glb is ready; one of another program: art_ready("x.glb", "out/SM_X.glb"): ready
 A word after a colon is a page: art_spec("bones"), several at once: art_spec("python eyes comb"), 200 to 1500 tokens each; or ask in your own words. What a stuff is in
 numbers: art_spec("real oak brass"). By command line: relay-art view x.glb clip=Walk time=.4
 Judged highest: form far finer than what is delivered, edges and hollows shaped in it, then baked; paint of thousands of small marks, each with its own colour,

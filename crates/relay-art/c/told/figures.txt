@@ -1,55 +1,53 @@
-A mesh on bones with its clips. It faces -Y, +Z up, its left is +X, feet on z = 0. Metres, degrees; a number too large or small is answered with its limits.
-A person whole: art_spec("person"). A beast: art_spec("beasts"). In this order: skeleton and skin; hair; shoes, clothes from the skin out; texture; done; clips.
+A mesh on bones with its clips: faces -Y, its left +X, feet on z = 0. A number too large or small is answered with its limits.
+A person whole: art_spec("person"). Order: skeleton and skin; hair; shoes, clothes from the skin out; texture; done; clips.
 f = Figure("SK_Guard")
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet, hunch,
   face="", seed=0, tris=40000, brows=True)
-  kind: human 1.75 child 1.28 elf 1.86 dwarf 1.32 goblin 1.15 orc 1.98 ogre 2.7 troll 3 giant 3.4 toon 1.6, its height untold (younger than 18: by age)
-  masc muscle 0 to 1 (0 a woman's frame, 1 a man's), age 5 to 95 years, weight 0 to 1, to 2: flesh that hangs, legs to feet shares of the usual, hunch 0 to 1
-  tris: all of it, 4000 at least, but its head's hair. seed=1, 2 ..: somebody else each time, words and sliders on top
-  face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
+  kind: human 1.75 child 1.28 elf 1.86 dwarf 1.32 goblin 1.15 orc 1.98 ogre 2.7 troll 3 giant 3.4 toon 1.6 m unless said (under 18: by age)
+  masc muscle 0 to 1 (0 a woman's frame, 1 a man's), age 5 to 95, weight 0 to 1 (to 2: flesh that hangs), legs to feet shares of the usual, hunch 0 to 1
+  tris: 4000 at least, without its hair. seed=1, 2 ..: somebody else, words and sliders on top
+  face: words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
   square jaw, weak chin, high cheekbones, heavy brow, big, hooked, snub, flat nose, hooded, deep-set, wide-set eyes, full, thin lips,
   african east asian south asian middle eastern european polynesian native american; slightly, rather, very before any. 45 sliders: second page
 f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0, freckles=0, scalp, rough=.5, seed=1, under="#6b7078",
-  top=True) | {"Boot": tex.like("leather")}, size=2048)  paints Skin Head Eye Teeth Mouth Hair. It wears shorts and a top of colour `under`, none under a shirt or dress
-  put on before; top=False: a grown one's shorts alone. 2048 for a face seen close
-f.skin(age=62)  pores, lines and veins of its age; f.skin("scar", at="cheeks"), f.skin("freckles", at="back", much=.5) and many more
-f.stain("blood", at=["face", "chest"], much=.5)  what lies on skin and clothes: blood sweat mud dust wet snow ..   f.ink("skull", at="spine_05:.4@25", size=.13)  tattoo, face paint, number
+  top=True) | {"Boot": tex.like("leather")}, size=2048)  paints Skin Head Eye Teeth Mouth Hair. Shorts and top of colour `under`, none under a shirt or
+  dress put on before; top=False: a grown one's shorts alone. 2048 for a face seen close
+f.skin(age=62)  pores, lines, veins; f.skin("scar", at="cheeks")   f.stain("mud", at=["face", "chest"])  on skin and clothes   f.ink("skull", at="spine_05:.4@25", size=.13)  tattoo, paint, number: second page
 f.hair("short", "#4a3020", beard=.6): art_spec("hair")   f.eyes()  eye bones, all face shapes, before done(): art_spec("acting")
-f.face("smile")  ready on a person: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ..
-f.twist(count=1, bend=True, fingers=False)  on any body with limbs: bones that keep them in shape
-f.shoes(kind, mat, trim, high, sole, heel, toe, ..)  a pair on its feet: ankle riding combat shoe turnshoe sandal; pump bootie dress_boot thigh_boot wedge heeled_sandal. high: up the leg, .2 ankle, .8 riding, 1 the knee
-f.gloves(kind, mat, trim, cuff, ..)  fitted fingerless work gauntlet mitten, before f.grip
-f.hat(kind, mat, trim=, ..)  on this head: toque fez top brimmed witch beret beanie cap boater, of metal crown (points=3 to 40, gems=) circlet; kerchief
-f.add(cloth.wear("shirt", on=f), "Linen")  and all other clothes: art_spec("cloth"); plates, a suit's seams, ornament: art_spec("armour")
-f.wear(mat, bones, out=.008, soft=2, hide=True)  close as skin, cut from the body's own: a suit, hose. "upperarm" is both sides,
-  "spine" the whole back, "calf:0.75" the first three quarters. Not for dressed imports
-f.add(solid, mat, at, rot, bone, both)  worn or held. A place is a point, a bone's name, or a bone and how far from it as the body stands: "head+0,-0.1,0.05"
-  at="grip_r": it rides that socket, made at the origin and turned as the socket is
-  at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind): on the outermost worn there, its z out of the surface and its y up;
-  bend=True bends it to the surface, sink= sets it in. At a point it moves as the skin under it does; bone="hand_r" fixes it to one, "auto" to the nearest
-  swing=1 (to 2) with bones=: it hangs and swings. hide=True on a closed solid held by a bone (a helmet): head and clothes inside it are left out
-f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)  where a game hangs things; in a hand with its fingers closed: f.grip (acting), forge.hold (weapons)
-f.at("hand_l")  gives a place as (x, y, z). In clips, pictures, effects "middle_01_l^0,0,.15" is that far off in the world's axes however the hand turns
-f.done(ao=.1, sharp=60, lods=[.5, .2], tris=)  tris= at most so many for all of it, what it wears too (untold 120000 for a person in clothes); lods=[] none
+f.face("smile")  a person's: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ..
+f.twist(count=1, bend=True, fingers=False)  bones that keep any limbs in shape
+f.shoes(kind, mat, trim, high, sole, heel, toe, ..)  ankle riding combat shoe turnshoe sandal; pump bootie dress_boot thigh_boot wedge heeled_sandal. high: up the leg, .2 ankle, .8 riding, 1 the knee
+f.gloves(kind, mat, trim, cuff, ..)  fitted fingerless work gauntlet mitten; before f.grip
+f.hat(kind, mat, trim=, ..)  toque fez top brimmed witch beret beanie cap boater, of metal crown (points=3 to 40, gems=) circlet; kerchief
+f.add(cloth.wear("shirt", on=f), "Linen")  clothes: art_spec("cloth"); plates, suits, ornament: art_spec("armour")
+f.wear(mat, bones, out=.008, soft=2, hide=True)  close as skin: a suit, hose. "upperarm" both sides, "spine" the whole back,
+  "calf:0.75" the first three quarters. Not for dressed imports
+f.add(solid, mat, at, rot, bone, both)  worn or held. A place: a point, a bone, or a bone and how far from it at rest: "head+0,-0.1,0.05"
+  at="grip_r": made at the origin, it rides that socket, turned as it is
+  at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind): on the outermost worn there, z out, y up;
+  bend=True bends it to the surface, sink= sets it in. At a point it moves as the skin under it; bone="hand_r" fixes it to one, "auto" to the nearest
+  swing=1 (to 2) with bones=: it hangs and swings. hide=True on a closed solid (a helmet): what is inside is left out
+f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)  where a game hangs things; fingers closed on it: f.grip (acting), forge.hold (weapons)
+f.at("hand_l")  its (x, y, z). In clips, pictures, effects "middle_01_l^0,0,.15" is so far off in the world's axes however the hand turns
+f.done(ao=.1, sharp=60, lods=[.5, .2], tris=)  tris= at most, what it wears too (unsaid 120000 for a person in clothes); lods=[] none
 Biped bones are Unreal's: root pelvis spine_01..05 neck_01 neck_02 head clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l
   thigh_l calf_l foot_l ball_l, and _r. Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
   foretoe_l thigh_l calf_l foot_l ball_l tail_01 ..
-art_film(rest=true) shows it standing. art_export writes one .glb with bones, weights, clips and face shapes.
-More: art_spec("figures more"): bodies of your own on any bones (doors, creatures), no head or arms, wounds, horns, maws, every mark, tattoo and stain, face sliders, shoes, hats and gloves in full, skeletons, bandages
+More: art_spec("figures more"): your own bodies on any bones (doors, creatures), no head or arms, horns, maws, every mark, tattoo, stain, face sliders, shoes, hats, gloves in full, skeletons, bandages
 A thing or creature of your own on bones
 f.skeleton("biped"|"giant"|"quadruped", height=1.8 (3.6, .7), legs=1, arms=1, width=1, head=1, neck=1, length=1, fingers=True, tail=0 (a quadruped 5))  shares of the usual
-f.bone(name, parent, at, rot)  doors, levers, lids, ears; the first is the root, at the origin. at is from the origin too, or from a bone: "arm+0,0,.3". A door whole: art_spec("clips")
+f.bone(name, parent, at, rot)  the first is the root, at the origin. at: from the origin, or a bone: "arm+0,0,.3". A door whole: art_spec("clips")
 f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)  from a .glb or .fbx: art_spec("bought")
-Skin grown over muscles that melt together; both=True adds the mirrored one:
+Skin grown over muscles that melt together; both=True: mirrored too
 f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)  a bar from place to place
 f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)  hollow=True melts it out of the body (eyes, a mouth)
-  melt: how far round they run into each other, fingers .006, hips .05. A muscle moves with bone=, or the bone it starts from:
-  a back needs several. Reach past a joint a little; thin gaps between parts melt shut. On a human() or beast() too: horns, a tail, a hump
-f.grow(cell= the fineness, soft=1, tris=14000)  then the skin is made. Weights are automatic, four bones at most a point
-f.add() of a flat thing with a straight row of bones along it (a page, a spring board) bends along the row; f.chain(at="spine_04@0") hangs from a place on what is worn too
-f.weights("art/in/body.glb")  weights of another body for what is added with no bone
-f.face("blink", [(place, reach, (x, y, z)), ...], both)  a face shape: skin round a place pulled along
-f.eyes(mat="Eye", close=True)  close: for a face seen close. A head of your own: f.mimic(), topic acting
+  melt: fingers .006, hips .05. It moves with bone=, or the bone it starts from: a back needs several. Reach past a joint a little; thin gaps
+  melt shut. On a human() or beast() too: horns, a tail, a hump
+f.grow(cell= the fineness, soft=1, tris=14000)  the skin, weights by itself
+A flat thing with a row of bones along it (a page) bends along the row; f.chain(at="spine_04@0") hangs from what is worn too
+f.weights("art/in/body.glb")  another body's, for what is added with no bone
+f.face("blink", [(place, reach, (x, y, z)), ...], both)  skin round a place pulled along
+f.eyes(mat="Eye", close=True)  A head of your own: f.mimic(), topic acting
 ```
 f = Figure("SK_Imp")
 f.skeleton("biped", height=1.2, fingers=False)
@@ -58,7 +56,7 @@ for a, b, r, r2 in [("pelvis", "spine_02", .13, .125), ("spine_02", "spine_04", 
     f.cap(a, b, r, r2, melt=.05)
 f.egg("head+0,-.01,.1", (.08, .1, .12), melt=.03)
 for a, b, r, r2 in [("clavicle_l", "upperarm_l", .06, .06), ("upperarm_l", "lowerarm_l", .05, .04), ("lowerarm_l", "hand_l", .042, .03),
-                    ("thigh_l", "calf_l", .085, .055), ("calf_l", "foot_l", .055, .036), ("foot_l+0,.02,-.05", "ball_l+0,-.05,.01", .035, .028)]:
+                    ("thigh_l", "calf_l", .085, .055), ("calf_l", "foot_l", .055, .036)]:
     f.cap(a, b, r, r2, both=True, melt=.03)
 f.grow(tris=9000)
 f.add(solid.box((.03, .006, .7), at=(0, 0, .37), bev=.002), "Steel", at="grip_r")
@@ -66,50 +64,48 @@ f.done(lods=[.4])
 ```
 Face sliders of human(), -1 to 1 (at most 1.5), {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide
   nose_bridge nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
-  eye_fold (no crease in the lid) nose_bend face_wide profile (1 comes forward in the middle, -1 at brow and chin) uneven (0 as people are, -1 both sides alike)
+  eye_fold (no crease in the lid) nose_bend face_wide profile (1 forward in the middle, -1 at brow and chin) uneven (0 usual, -1 both sides alike)
   skull_long crown temples brow_high jaw_angle (1 low and square) chin_wide chin_long nose_root nose_ridge nose_ball nostrils lip_upper mouth_curve philtrum
-f.fat(at="all", much=1, sag=.5, folds, wide=.1, drop)  flesh where you say, in rolls: belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs
-  knees ankles cheeks brow, a list, or one lobe at "spine_04:.5@140" (wide and drop its size). much 0 to 2, sag 0 to 1, folds: how many rolls (1 to 5)
-Marks on any skin, painted by texture(); size, reach, long: metres; both=, seed=
-f.skin(age=62, on=["a file's skin material"])  pores wrinkles (0 to 3) veins (0 to 1) turn what age brings, 1 is usual. f.skin("warts", at="back", much=.5), or a list of kinds (stain() too). Many over a place: freckles moles
+f.fat(at="all", much=1, sag=.5, folds, wide=.1, drop)  belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs
+  knees ankles cheeks brow, a list, or one lobe at "spine_04:.5@140" (wide, drop: its size). much 0 to 2, folds: rolls (1 to 5)
+Marks on any skin, painted by texture(); size, reach, long: metres; all take both=, seed=
+f.skin(age=62, on=["a file's skin material"])  pores wrinkles (0 to 3) veins (0 to 1) turn what age brings, 1 usual. f.skin("warts", at="back", much=.5), or a list (stain() too). Over a place: freckles moles
   spots warts pits boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One, at= a place: scar cut stitches (long=.07,
   turn= from across), drawn (skin tight round a hole size= wide)
   places: all head face brow eyes nose cheeks lips chin ears scalp neck nape shoulders chest belly back flanks trunk arms elbows forearms hands knuckles
   palms seat legs thighs knees shins feet toes soles joints, or "bone:share@degrees" with reach=
-f.stain("blood", at=["face", "chest"], much=.5)  one call over another: blood spatter runs smear soaked wet sweat mud (the feet untold) grime dust; dead: the skin itself grey,
-  marbled and waxy; snow on all that looks up, frost over all of it (both at="all"). reach= round a place on a bone. dry=.35 from 0 fresh
-  to 1, turn= the way it flew or was wiped, from up; size=1 times (.2 to 8); color= is any other liquid; on=["Shirt"] these materials alone. At a maw(): round its rim
+f.stain("blood", at=["face", "chest"], much=.5)  blood spatter runs smear soaked wet sweat mud (unsaid: the feet) grime dust; dead: grey,
+  waxy skin; snow, frost (at="all"). reach= round a place on a bone. dry=.35 from 0 fresh
+  to 1, turn= the way it flew, from up; size=1 times (.2 to 8); color= any other liquid; on=["Shirt"] these alone. At a maw(): round its rim
 f.ink("skull", at="spine_05:.4@25", size=.13)  sun moon star eye skull serpent blades spiral wings flames tree cross; round the limb, size= its height: rings band zigzag
-  wave thorns knot; an SVG path ("M0 0L..." filled), or text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
-  its features, no at=: half eyes stripes tears hand brow bone. turn= as a clock's hand, color, much=1, worn=.25 (0 fresh 1 old),
-  glow=0 (to 5), both=True, seed=, on="Shirt" on that instead: a number on a back is at="spine_04@180". Fine lines want size=4096
-Bodies that are no men: f.human(without=["face"]): one even curve from brow to chin (human child elf). f.human(without=["head", "arms"]); without="legs" (a tail, a coil or smoke goes on from the hips: bones on "pelvis", f.cap() along them,
-  melt=.05 the first, .01 the rest); or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg() put on them. On any skin, painted by themselves (in texture(): Flesh Fang Eyeball Horn Bone).
+  wave thorns knot; an SVG path ("M0 0L..." filled), or text="...", font="serif" sans runes; round=True: any of them round the limb. kind="tattoo"|"brand" (raised scar)|"paint". Face paint,
+  no at=: half eyes stripes tears hand brow bone. turn= as a clock's hand, color, much=1, worn=.25 (0 fresh 1 old),
+  glow=0 (to 5), both=True, seed=, on="Shirt"; a number on a back: at="spine_04@180". Fine lines want size=4096
+No men: f.human(without=["face"]): one even curve (human child elf); ["head", "arms"]; "legs" (a tail or coil goes on: bones on "pelvis", f.cap() along them,
+  melt=.05 the first, .01 the rest); "trunk": legs alone, spine_01 to 03 kept for cap() and egg(). On any skin, painted by themselves (in texture(): Flesh Fang Eyeball Horn Bone):
   All take seed=, both=True (the other side too), and another material by flesh= fang= ball= (an eye that looks otherwise wants its own), mat= (of horn and crust):
-  f.maw("spine_03:.35@0", teeth=26)  a mouth cut there with lip, gums, throat; as wide= high= deep= as fits, or metres; a slit by high=,
-    turn=90 stands it up; long= bend=48 uneven=.5 missing=.06 rows=1 (to 4) are its teeth, tongue= metres, lip= its thickness, drawn=.6 how creased the skin round it is
+  f.maw("spine_03:.35@0", teeth=26)  a mouth with lip, gums, throat; wide= high= deep= metres, else as fits;
+    turn=90 stands it up; long= bend=48 uneven=.5 missing=.06 rows=1 (to 4) are its teeth, tongue= lip= metres, drawn=.6 creases round it
   f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, turn=0, kind="cat", color=)  with lids; kinds: art_spec("eyes")
   f.horn("temples", "horn", long, thick, bend, turn=0, lean, uneven=0)  horn .24 claw .032 spike .07 tusk .13 thorn .028 long; at brow temples crown (a pair), hands or feet
-    (one on every finger or toe), or a place (one; both=True); bend=75 (300: a ring); turn: where it curves to, 0 up 180 down; lean=25 off upright; to="spine_05:.5@180", many=7 a row
-  f.crust(["shoulders", "forearms", "brow"], "plates", much=.5, spikes=.3)  cracked bone growing out of the skin, each plate stiff as it bends;
+    (every finger or toe), or a place; bend=75 (300: a ring); turn: where it curves to, 0 up 180 down; lean=25 off upright; to="spine_05:.5@180", many=7 a row
+  f.crust(["shoulders", "forearms", "brow"], "plates", much=.5, spikes=.3)  bone out of the skin;
     reach=.1 round a place on a bone. "plates" .046 across, "scutes" .021, "knobs" .024: size, thick, long=.085 (the longest spike), color. Wants size=2048
-f.bones("Bone", jaw=.1, head=1, tris=36000, without=["hand_l", "ribs"])  after f.skeleton("biped") or f.human(): a skeleton, every bone stiff on its
-  own, in place of the flesh; clothes, armour, hats still fit the body that was there. Paint "Bone": tex.like("bone", dirt=.7)
-f.bandage(at="head", mat="Bandage", wide=.045, much=1, loose=.4, seed=0, high=.0022)  strips wound round it, as raised cloth, over what is worn: head eyes mouth brow neck
-  chest belly hips trunk arms upperarms elbows forearms wrists hands legs thighs knees shins ankles, "forearm_l" one of them, "all" a mummy; much .1 to 1.5
-  how close; no hair under a head's
-f.twist(count=)  to 3: every forearm, upper arm and thigh shares out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee, wrist, shoulder and hip (calf_half_l): 16 bones, 22
-  with count=2. fingers=True: 24 more, at the knuckles (index_02_half_l), for a round fist from near. Say it again on a base() that has them
-f.hat(kind, mat, trim=, tall, brim, band, tilt=0, lean=0, swags=0, beads=, points, gems, gem=, front=, sides=, mats=, fine=1)  trim: its band, cords and edges; kerchief: tied behind;
-  fine: times the triangles (.3 to 3), of shoes and gloves too; swags=6: strings of beads round it; front= and sides= kits:
+f.bones("Bone", jaw=.1, head=1, tris=36000, without=["hand_l", "ribs"])  after f.skeleton("biped") or f.human(): a skeleton in
+  place of the flesh; clothes still fit the body that was. Paint "Bone": tex.like("bone", dirt=.7)
+f.bandage(at="head", mat="Bandage", wide=.045, much=1, loose=.4, seed=0, high=.0022)  over what is worn: head eyes mouth brow neck
+  chest belly hips trunk arms upperarms elbows forearms wrists hands legs thighs knees shins ankles, "forearm_l" one of them, "all" a mummy; much .1 to 1.5;
+  no hair under a head's
+f.twist(count=)  to 3, on forearm, upper arm, thigh (lowerarm_twist_01_l); bend: one at each elbow, knee, wrist, shoulder, hip (calf_half_l): 16 bones, 22
+  with count=2. fingers=True: 24 more, at the knuckles (index_02_half_l). Say it again on a base() that has them
+f.hat(kind, mat, trim=, tall, brim, band, tilt=0, lean=0, swags=0, beads=, points, gems, gem=, front=, sides=, mats=, fine=1)  fine: times the triangles (.3 to 3), of shoes and gloves too; swags=6: strings of beads; front= sides= kits:
   f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
-  heeled_sandal: narrow straps over the toes and round the ankle; straps=2: over the toes alone; high=.7, straps=6: up the leg
+  heeled_sandal: straps=2: over the toes alone; high=.7, straps=6: up the leg
   high: 0 the ankle (shoe, pump), .2 ankle, .42 combat, .8 riding, 1 the knee, 1.5 half the thigh; toe: round almond pointed square; slouch 0 to 1; metres: sole, heel=.03 (high .09),
   platform, cuff, loose, long (the toe's), lift (how much higher one stands in low ones); shape, of a high heel: block stacked stiletto cone wedge; mats={"sole", "heel", "lining", "lace", "metal", "thread"}
-  A heel more than 3.4 cm over sole and platform stands the foot up, and every clip made here walks so. The body is raised onto its
-  soles; the floor stays z = 0. The height comes by heel=, not by turning foot bones. Trousers go into what is high and over what is low, or say tuck=
+  A heel over 3.4 cm above sole and platform stands the foot up, in every clip. The body is raised onto its soles; the floor stays z = 0. Height comes by heel=, not by turning bones. Trousers go into what is high and over what is low, or say tuck=
 f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mats={}, tuck, hide, fine)  cuff: up the arm (.04, gauntlet .125), flare= wider there, thick, metres;
-  fingers: share of them it covers. Hands close by the glove
-f.wear() makes no footwear, but a foot with toes, painted. Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True)
-With a texture() the fine shape of armour and kits goes into the pictures; f.done(full=True): stays in the mesh. art_convert turns an .fbx into a .glb; art_film(paint="weights"): what moves with what
+  fingers: share of them it covers
+f.wear() makes no footwear, but a foot with toes. Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True)
+With a texture() the fine shape of armour and kits is baked; f.done(full=True): stays in the mesh. art_convert: an .fbx into a .glb
