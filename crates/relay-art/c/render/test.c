@@ -9,6 +9,8 @@
 //   test cover <n>      n covers on things, laid from outside and along, in pictures
 //   test rest <n>       n things put down, and what stands beside a body, and times told by several threads
 //   test looks          what each was once wrong at to look at, measured: dust like lamps, haze that is none, a sun through a shut sky
+//   test blank <n>      n made-up scenes, their empty parts left out and traced after all: the same films
+//   test tidy <n>       n made-up films cleaned pixel by pixel, eight at once and sixteen at once: the same bits
 //   test race <n>       n threads at once, each with a picture of its own on two more
 // run: true
 // run: scenes 60
@@ -21,12 +23,15 @@
 // run: rest 200
 // run: fires 300
 // run: looks
+// run: blank 40
+// run: tidy 24
 // threads: cover 6
 // threads: rest 20
 // threads: hair 6
 // threads: sky 10
 // threads: race 3
 // threads: scenes 6
+// threads: tidy 6
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -554,6 +559,107 @@ static uint64_t fires(uint32_t n) {
     return sum.h;
 }
 
+static void take_film(Sum *sum, const Film *f) {
+    const V3s *three[6] = {&f->light, &f->color, &f->normal, &f->glow, &f->unsure, &f->air};
+    const Floats *one[6] = {&f->spread, &f->clear, &f->subject, &f->doubt, &f->dull, &f->veil};
+    for (int k = 0; k < 6; k++) { for (size_t i = 0; i < three[k]->n; i++) take_v(sum, AT(*three[k], i)); for (size_t i = 0; i < one[k]->n; i++) take_f(sum, AT(*one[k], i)); }
+    for (size_t i = 0; i < f->shade.n; i++) for (int k = 0; k < 2; k++) take_f(sum, AT(f->shade, i).c[k]);
+    for (size_t i = 0; i < f->hair.n; i++) for (int k = 0; k < 2; k++) take_f(sum, AT(f->hair, i).c[k]);
+    take_f(sum, f->mean); take_f(sum, f->noise);
+}
+/// A picture whose empty parts have no rays of their own is the one whose every pixel has them.
+static uint64_t blanks(uint32_t many) {
+    Sum all = {6};
+    size_t none = 0, crowds = 0;
+    for (uint32_t i = 0; i < many; i++) {
+        uint64_t is[2];
+        for (int every = 0; every < 2; every++) {
+            Mem mem, *m = &mem;
+            mem_open(m);
+            uint32_t s = 900 + i;
+            Set o;
+            set(m, &o, &s, i % 4 == 3, 2);
+            // Farther off than it was put, and before no floor: there is something of nothing.
+            o.scene.catch_ = (Catch){0};
+            o.eye.lens = 0.f; o.eye.flat = i % 5 == 4;
+            for (int k = 0; k < 2; k++) o.eye.half[k] *= 1.f + 3.f * real(&s);
+            o.shot.size[0] = 33 + next(&s) % 40; o.shot.size[1] = 33 + next(&s) % 40;
+            o.shot.samples = 18; o.shot.rules.world = false; o.shot.rules.every = every;
+            if (!every) {
+                const Blank b = blank_new(m, &o.scene, &o.eye, o.shot.size, &o.shot.rules);
+                for (size_t k = 0; k < b.of.n; k++) none += b.of.p[k];
+                crowds += b.of.n && o.scene.crowd.parts.n;
+            }
+            if (i % 2) pool_fill(m, &o.scene, &o.eye, &o.shot, o.mid, 1.3f, 2);
+            const Film f = shoot_film(m, &o.scene, &o.eye, &o.shot, NULL, 2);
+            Sum sum = {i};
+            take_film(&sum, &f);
+            is[every] = sum.h;
+            mem_close(m);
+        }
+        if (is[0] != is[1]) give_up("a picture is another where its empty parts were left out");
+        take(&all, is[0]);
+    }
+    if (many >= 40 && (none < 500 || !crowds)) give_up("hardly a picture had an empty part to leave out");
+    return all.h;
+}
+/// A film cleaned pixel by pixel, and many pixels at once by what this processor has: the same to the last bit.
+static uint64_t tidied(uint32_t many) {
+    Sum sum = {7};
+    TidyRows by[3] = {tidy_rows_plain};
+    int ways = 1;
+    #if defined(__x86_64__)
+    enum { SOME_X = 1 << 16 };
+    Floats x = {0}, y = {0};
+    Mem kept;
+    mem_open(&kept);
+    SIZED(&kept, x, SOME_X); SIZED(&kept, y, SOME_X);
+    // All there are from 0 down to minus infinity, a few thousand apart.
+    for (uint32_t i = 0; i < SOME_X; i++) { const uint32_t b = 0x80000000u + (uint32_t)((uint64_t)0x7f800000u * i / (SOME_X - 1)); memcpy(&x.p[i], &b, 4); }
+    if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) { by[ways++] = tidy_rows_wide; tidy_exp_wide(x.p, y.p, SOME_X); for (size_t i = 0; i < SOME_X; i++) if (!(fabsf(y.p[i] - expf(x.p[i])) <= 1e-7f)) give_up("eight powers of e are not what one is"); }
+    if (tidy_rows() == tidy_rows_broad) { by[ways++] = tidy_rows_broad; tidy_exp_broad(x.p, y.p, SOME_X); for (size_t i = 0; i < SOME_X; i++) if (!(fabsf(y.p[i] - expf(x.p[i])) <= 1e-7f)) give_up("sixteen powers of e are not what one is"); }
+    mem_close(&kept);
+    // With a C library that rounds otherwise only the plain way is ever taken.
+    if (tidy_rows() == tidy_rows_plain) ways = 1;
+    #endif
+    for (uint32_t i = 0; i < many; i++) {
+        Mem mem, *m = &mem;
+        mem_open(m);
+        uint32_t s = 70 + i;
+        const size_t w = 1 + next(&s) % 90, h = 1 + next(&s) % 50, n = w * h;
+        const bool hairy = i % 3 == 1, floor = i % 2;
+        Film f = {.size = {w, h}};
+        SIZED(m, f.light, n); SIZED(m, f.spread, n); SIZED(m, f.clear, n); SIZED(m, f.shade, n); SIZED(m, f.doubt, n); SIZED(m, f.color, n); SIZED(m, f.normal, n); SIZED(m, f.dull, n); SIZED(m, f.hair, n); SIZED(m, f.unsure, n);
+        for (size_t k = 0; k < n; k++) {
+            const float at = (float)(k % w) * .11f, down = (float)(k / w) * .07f, luck = real(&s), round = sinf(at) * cosf(down);
+            const uint32_t what = next(&s) % 40;
+            if (floor) { f.shade.p[k] = (V2){{luck * 2.f, 2.f}}; f.doubt.p[k] = real(&s) * .2f; }
+            if (round < -.4f) { f.clear.p[k] = 1.f; f.color.p[k] = v3(1.f, 1.f, 1.f); continue; }
+            const float lit = (.5f + round) * (.6f + .8f * luck) * (what == 7 ? 60.f : 1.f);
+            f.light.p[k] = v3(lit * .7f, lit * .6f, lit * .3f);
+            f.spread.p[k] = .05f * lit * lit;
+            f.clear.p[k] = round < -.2f ? real(&s) : 0.f;
+            f.color.p[k] = round > .3f ? v3(.7f, .6f, .3f) : v3(.1f + .1f * real(&s), .3f, .5f);
+            f.normal.p[k] = v3(round, .1f * real(&s), 1.f - fabsf(round));
+            f.dull.p[k] = .2f + .6f * real(&s) * (what > 30);
+            if (what % 4 == 1) f.unsure.p[k] = mul(part(&s), .01f);
+            if (hairy && round > 0.f) f.hair.p[k] = (V2){{cosf(at) * (.2f + luck), sinf(at) * (.2f + luck)}};
+        }
+        uint64_t is[3] = {0};
+        for (int k = 0; k < ways; k++) {
+            V3s light = {0}; Floats clear = {0}; V2s shade = {0};
+            tidy_film(m, &f, by[k], 1 + (unsigned)k + i % 3, &light, &clear, &shade);
+            Sum one = {i};
+            for (size_t j = 0; j < n; j++) { take_v(&one, light.p[j]); take_f(&one, clear.p[j]); take_f(&one, shade.p[j].c[0]); take_f(&one, shade.p[j].c[1]); }
+            is[k] = one.h;
+            if (is[k] != is[0]) give_up("many pixels cleaned at once are not what they are one by one");
+        }
+        take(&sum, is[0]);
+        mem_close(m);
+    }
+    return sum.h;
+}
+
 static void *racer(void *of) { uint64_t *h = of; *h = drawn((uint32_t)*h, false, 3); return NULL; }
 
 // ---- how it looks
@@ -667,6 +773,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "rest")) take(&sum, rests(n));
     else if (!strcmp(what, "fires")) take(&sum, fires(n));
     else if (!strcmp(what, "looks")) take(&sum, looks());
+    else if (!strcmp(what, "blank")) take(&sum, blanks(n));
+    else if (!strcmp(what, "tidy")) take(&sum, tidied(n));
     else if (!strcmp(what, "race") && n <= 16) {
         pthread_t t[16];
         uint64_t h[16];

@@ -138,8 +138,9 @@ bool scene_closes(Mem *m, const Tri3 *tris, const bool *own, size_t n, float rea
 
 // ---- trace.c: one path of light, from the eye back to what lit it
 /// `depth`: most surfaces a path meets. `clamp`: the most light a path brings by way of another surface. `world`: the world itself is
-/// behind the subject, not nothing. `behind`: what is behind clear glass, for its stain to show on.
-typedef struct { uint32_t depth; bool caustics; float clamp; bool world; V3 behind; } Rules;
+/// behind the subject, not nothing. `behind`: what is behind clear glass, for its stain to show on. `every`: also what is sure to be empty has all its rays (blank.h),
+/// to hold the picture against.
+typedef struct { uint32_t depth; bool caustics; float clamp; bool world, every; V3 behind; } Rules;
 /// What one path found: src/render/trace.rs, Seen.
 typedef struct { V3 light; float clear, subject, shade[2]; V3 color, normal; float dull; V3 hair, glow, air; float veil; uint32_t of; } PathSeen;
 /// The glass a path is in, innermost last.
