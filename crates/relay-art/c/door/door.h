@@ -48,6 +48,7 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
+const char *door_drawn(Door *d);            // drawn.c: reads photographs in `root`
 const char *door_bake(Door *d);
 const char *door_ways(Door *d);             // model.c
 /// The way each corner faces, edges sharper than so many degrees left sharp; of a triangle without area its own way, or none. model.c

@@ -16,6 +16,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     Text job;
     mem_open(&m);
     const size_t told_ = (size_t)p[1] | (size_t)p[2] << 8, first = told_ < n - 3 ? told_ : n - 3, is = p[0] % (sizeof ASKS / sizeof *ASKS);
+    // Bones take seconds under the checkers whatever comes in, a grid of one size: not at every try, or nothing else gets its turn.
+    if (strstr(ASKS[is], "\"bones\", \"mats") && (p[0] != is || (n ^ p[n - 1]) % 8)) return 0;
     const Tree *q = jot_read(&m, jot_t(ASKS[is]), &w);
     Bytes files[2] = {{0}}, glb = {0};
     bytes_put(&m, &files[0], p + 3, first);

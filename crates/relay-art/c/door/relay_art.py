@@ -524,6 +524,14 @@ class Mesh:
         run.__name__ = name
         return run
 
+    def drawn_to(self, *photos, far=None, fine=None):
+        """A copy bent until its outline is the one these photographs have, by the names match keeps their cameras under: m.drawn_to("1", "side"). What is finer than the
+        bend stays. far: metres that an outline may be off to be taken, a 16th of its size as a rule; fine: the smallest bend, a 10th (finer takes in the outline's own noise, as lumps). .told says how far off it was and is."""
+        r = _job("drawn", [self._arrays("mat")], photos=[str(p) for p in photos], far=far, fine=fine)
+        o = self.copy(v=r["arrays"]["v"], n=None)
+        o.told = _shown({k: r[k] for k in ("off", "wrong") if k in r})
+        return o
+
     def smooth(self, size):
         """A copy whose form is rounded off where it is finer than so many metres, and as large as it was; the rest of it stays."""
         v, f = self.v.astype(np.float64), self.f

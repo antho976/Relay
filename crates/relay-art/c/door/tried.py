@@ -124,7 +124,16 @@ m = ra.surface(near, (-.22,) * 3, (.22,) * 3, .006)
 told("two that nearly touch stay two", closed(m), f"{len(m.f)} triangles")
 told("one that is cut off says so", "goes out of lo..hi" in str(ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006).told))
 
-for what, call, word in (("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
+# Drawn to the outline of a photograph whose camera match keeps.
+as_shown = ball(80, size=(.07, .05, .08))
+as_shown.write("shown.glb")
+photo = ra.ask("render", path="shown.glb", light="studio", camera={"turn": 0, "tilt": 0}, size=[500, 500], samples=8, gpu=False)["path"]
+ra.ask("match", path="shown.glb", reference=photo)
+name = os.path.splitext(os.path.basename(photo))[0]
+drawn = ball(80, size=(.06, .05, .08)).drawn_to(name)
+told("drawn_to a photograph", abs(np.ptp(drawn.v[:, 0]) - .14) < .002 and abs(np.ptp(drawn.v[:, 2]) - .16) < .002, f"{np.ptp(drawn.v, axis=0).round(4)} {drawn.told}")
+
+for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):

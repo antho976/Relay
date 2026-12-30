@@ -3,17 +3,23 @@
 //   test wrong           arrays that cannot be: refused with the row and the number
 //   test boned           bones, a clip and a shape into a file, and colours by place through a cut
 //   test told            what a bake and an unwrap say is wrong: of each fault its line, of a sound one nothing
+//   test drawn           a ball drawn to the outline of an egg on a photograph whose camera is kept, on one thread and on four; a photograph of something else is left out
 //   test spoilt <n>      n asks with bytes and numbers of their arrays spoilt: refused with a reason or done, and no memory touched but their own
 //   test race <n>        n threads, each with all of it
 // run: jobs
 // run: wrong
 // run: boned
 // run: told
+// run: drawn
 // run: spoilt 120
 // threads: race 3
 #define _GNU_SOURCE
 #include "door/door.h"
 #include "make/make.h"
+#include "photo/in.h"
+#include "review/see.h"
+#include <sys/stat.h>
+#include <unistd.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -309,6 +315,73 @@ static void told(void) {
 }
 
 static void *one(void *_) { (void)_; jobs(1); boned(1); return NULL; }
+static void put_file(const char *dir, const char *name, const Bytes *b) {
+    char at[200];
+    snprintf(at, sizeof at, "%s/%s", dir, name);
+    FILE *f = fopen(at, "wb");
+    if (!f || fwrite(b->p, 1, b->n, f) != b->n || fclose(f)) SAY("%s is not written", at);
+}
+/// A dark egg on a light ground: `wide` and `high` its halves in pixels.
+static Bytes egg(Mem *m, float wide, float high, float beside) {
+    SeePaper p = see_paper(m, 240, 240);
+    for (size_t y = 0; y < 240; y++) for (size_t x = 0; x < 240; x++) {
+        const float a = ((float)x + .5f - 120.f - beside) / wide, b = ((float)y + .5f - 120.f) / high;
+        see_dot(&p, (int64_t)x, (int64_t)y, a * a + b * b < 1.f ? (Rgba){{60, 40, 30, 255}} : (Rgba){{225, 225, 230, 255}});
+    }
+    return see_png(m, &p);
+}
+static void drawn(void) {
+    char dir[] = "/tmp/relay-art-drawn-XXXXXX", at[200];
+    if (!mkdtemp(dir)) SAY("no folder to be had");
+    snprintf(at, sizeof at, "%s/.relay-art", dir);
+    if (mkdir(at, 0700)) SAY("no folder in it");
+    Mem m;
+    mem_open(&m);
+    // 1,000 pixels a metre: a ball of .06 is 60 of them, the egg 72 by 55.
+    const Bytes one = egg(&m, 72.f, 55.f, 0.f), two = egg(&m, 20.f, 20.f, 80.f);
+    put_file(dir, "egg.png", &one);
+    put_file(dir, "else.png", &two);
+    PhotoKept k = {.name = "egg", .photo = "egg.png", .hash = "0", .cam = {{.deep = .02f, .size = 1000.f / 240.f}, {{0.f, 0.f, 0.f}}, .1f}, .wide = 1.f};
+    const AimShape shape = {.mid = k.cam.mid, .reach = k.cam.reach};
+    k.eye = aim_eye(&k.cam.aim, &shape, 1.f);
+    const char *why;
+    if (!photo_put(&m, dir, &k, 240, &why)) SAY("%s", why);
+    k.name = "else"; k.photo = "else.png";
+    if (!photo_put(&m, dir, &k, 240, &why)) SAY("%s", why);
+    static const struct { const char *req, *tells; } TRY[] = {
+        {"{\"do\": \"drawn\", \"photos\": [\"egg\"], \"far\": 0.02}", NULL}, {"{\"do\": \"drawn\", \"photos\": [\"egg\", \"photo:else\"], \"far\": 0.02}", "left out"}};
+    for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
+        const float *was = NULL;
+        for (unsigned threads = 1; threads < 5; threads += 3) {
+            Ball a = ball(&m, .06f, v3(0.f, 0.f, 0.f));
+            const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n)};
+            JsonWrong w;
+            Text job;
+            const Tree *q = jot_read(&m, jot_t(TRY[i].req), &w);
+            Door d = {.m = &m, .req = q, .root = dir, .threads = threads, .say = jot_object(&m)};
+            DoorNames names = {0};
+            Bytes glb = {0};
+            PUSH(&m, names, "a.npz");
+            if (!jot_word(jot_get(q, "do"), &job)) SAY("an ask that is none");
+            if ((why = door_do(&d, jot_word_of(&m, job), &names, files, &glb))) SAY("%s: %s", TRY[i].req, why);
+            const float *v = (const float *)(const void *)d.out.p[0].p;
+            float hi[3] = {0.f, 0.f, 0.f};
+            if (d.out.p[0].rows != a.v.n) SAY("%zu points of %zu", d.out.p[0].rows, a.v.n);
+            for (size_t p = 0; p < a.v.n * 3; p++) hi[p % 3] = mostf(hi[p % 3], fabsf(v[p]));
+            if (fabsf(hi[0] - .072f) > .0015f || fabsf(hi[2] - .055f) > .0015f) SAY("%s: it is %.4f wide and %.4f high, the egg .072 and .055", TRY[i].req, (double)hi[0], (double)hi[2]);
+            const Tree *l = jot_get(d.say, "wrong");
+            const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
+            if (TRY[i].tells ? !strstr(said, TRY[i].tells) : *said != 0) SAY("%s: told %s", TRY[i].req, said);
+            if (was && memcmp(was, v, a.v.n * 3 * sizeof *v)) SAY("%s: not the same on four threads", TRY[i].req);
+            was = v;
+        }
+    }
+    static const char *const LEFT[] = {"egg.png", "else.png", ".relay-art/cameras.json"};
+    for (size_t i = 0; i < 3; i++) { snprintf(at, sizeof at, "%s/%s", dir, LEFT[i]); unlink(at); }
+    snprintf(at, sizeof at, "%s/.relay-art", dir);
+    if (rmdir(at) || rmdir(dir)) SAY("something is left in %s", dir);
+    mem_close(&m);
+}
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
     if (argc < 2) return 2;
@@ -316,6 +389,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "wrong")) refused();
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();
+    else if (!strcmp(argv[1], "drawn")) drawn();
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];
