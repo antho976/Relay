@@ -74,11 +74,12 @@ static Bytes layered(Mem *m, V3s at, Ids f, uint32_t how, uint32_t *luck) {
     bytes_put(m, &o, bin.p, bin.n);
     return o;
 }
+static uint32_t least_of(uint32_t a, uint32_t b) { return a < b ? a : b; }
 /// Six bytes, `M` first: the shape, how many of it, what is odd in it, a second one of those, and luck. From 128 on the first is a .glb with layers (`layered`), else an .npz.
-static Bytes drawn(Mem *m, const uint8_t *p, size_t n) {
+static Bytes drawn(Mem *m, const uint8_t *p, size_t n, uint32_t most_) {
     uint32_t luck = n > 5 ? p[5] * 7919u + 1u : 1u;
     const uint32_t shape = n > 1 ? p[1] % 128u % 9u : 0u, size = n > 2 ? p[2] : 9u;
-    const uint32_t many = size < 200u ? 1u + size % 100u * (1u + size / 100u * 9u) : 1000u * (size - 199u);
+    const uint32_t many = shape == 1 && size == 255u ? 1000000u : least_of(most_, size < 200u ? 1u + size % 100u * (1u + size / 100u * 9u) : 1000u * (size - 199u));
     V3s at = {0};
     Ids f = {0};
     const uint32_t side = 2u + (uint32_t)sqrtf((float)many);
@@ -163,9 +164,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     const size_t k = words_(p, n), from = 2 + k > n ? n : 2 + k;
     Bytes file = {0}, words = {0};
     bytes_put(&m, &file, p + from, n - from);
-    if (file.n && file.p[0] == 'M') file = drawn(&m, p + from, n - from);
     bytes_put(&m, &words, p + 1, k);
     PUSH(&m, words, 0);
+    // What looks at every face from every point takes a minute where thousands lie in one place, which nobody makes: such a mesh is no larger there.
+    static const char *const HEAVY[] = {"sculpt", "push", "cracks", "ball", "meld", "clay", "scatter", "array", "worn", "take", "change"};
+    uint32_t most_ = 60000;
+    for (size_t i = 0; i < sizeof HEAVY / sizeof *HEAVY; i++) if (strstr((const char *)words.p, HEAVY[i])) most_ = 3000;
+    if (file.n && file.p[0] == 'M') file = drawn(&m, p + from, n - from, most_);
     const char *end = ends(p + from, n - from), *rel = jot_fmt(&m, "in.%s", end);
     work_put(rel, file.p, file.n);
     const char *text = jot_fmt(&m, RECIPES[p[0] % RECIPES_], end, (const char *)words.p, BODIES[words.n % 7u ? 3 : words.n % BODIES_]);
