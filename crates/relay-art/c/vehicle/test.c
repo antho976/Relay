@@ -265,6 +265,38 @@ static void is_right(Text kind) {
     }
     mem_close(m);
 }
+/// A prop of few triangles: its number plate is still read, and no face is shaded round to a bevel that went.
+static void few_right(Mem *m) {
+    RVehicleSpec s = {.kind = recipe_words("car"), .tris = 12000};
+    Craft *b = vehicle_built(m, &s);
+    size_t kept = 0, lost = 0;
+    double all = 0., off = 0.;
+    for (size_t i = 0; i < vehicle_parts(b); i++) {
+        Mesh o = {0};
+        if (vehicle_mesh(m, b, i, fewest, NULL, &o)) continue;
+        const Part *p = AT(b->parts, i);
+        EACH(uint32_t, t, p->kept) {
+            const D3 d = AT(p->s.p, AT(p->s.t, t).v[0]);
+            const V3 at = v3((float)d.c[0], (float)d.c[1], (float)d.c[2]);
+            bool there = false;
+            for (size_t k = 0; k < o.at.n && !there; k++) there = len(sub(AT(o.at, k), at)) < 3e-4f;
+            kept++;
+            lost += !there;
+        }
+        const Layer *soft = mesh_layer(&o, "soft"), *n = mesh_layer(&o, "normal");
+        for (size_t f = 0; soft && n && f < faces_of(&o); f++) {
+            const uint32_t *v = &AT(o.corners, AT(o.from, f));
+            const V3 w = cross(sub(AT(o.at, v[1]), AT(o.at, v[0])), sub(AT(o.at, v[2]), AT(o.at, v[0])));
+            const double area = (double)len(w);
+            bool bad_ = false;
+            for (int k = 0; k < 3; k++) bad_ |= dot(w, AT(n->data.v3, v[k])) < 0.5f * len(w);
+            all += area;
+            if (bad_ && AT(soft->data.f32, f) > 0.f) off += area;
+        }
+    }
+    if (kept < 300 || lost) WRONG("a car of 12000 triangles: %zu of %zu of its plates' letters are lost", lost, kept);
+    if (off > all * 0.002) WRONG("a car of 12000 triangles: %.1f %% of it is shaded round to where a bevel was", off / all * 100.);
+}
 static void parts_right(void) {
     Mem mem, *m = &mem;
     mem_open(m);
@@ -322,7 +354,7 @@ int main(int n, char **words) {
     } else if (!strcmp(w, "shut")) for (int i = 2; i < n; i++) { is_shut(recipe_words(words[i]), false); is_shut(recipe_words(words[i]), true); }
     else if (!strcmp(w, "rolls")) rolls();
     else if (!strcmp(w, "lie")) rails_lie();
-    else if (!strcmp(w, "right")) { parts_right(); for (int i = 2; i < n; i++) is_right(recipe_words(words[i])); }
+    else if (!strcmp(w, "right")) { parts_right(); { Mem m; mem_open(&m); few_right(&m); mem_close(&m); } for (int i = 2; i < n; i++) is_right(recipe_words(words[i])); }
     else for (int i = 1; i < n; i++) {
         told_of(recipe_words(words[i]), VEHICLE_STATE_CLEAN, 1, 24000, true);
         told_of(recipe_words(words[i]), VEHICLE_STATE_DIRTY, 5, 9000, false);
