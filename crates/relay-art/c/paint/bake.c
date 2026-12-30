@@ -5,6 +5,7 @@
 #include "base/sort.h"
 
 LIST(Bvh, Bvhs);
+static inline float part_of(float x) { return x - truncf(x); }
 static inline V2 v2(float x, float y) { return (V2){{x, y}}; }
 static const void *layer_of(const Mesh *m, const char *name, uint32_t kind, uint32_t by) {
     const Layer *l = mesh_layer(m, name);
@@ -26,6 +27,20 @@ static inline V3 blend(V3 a, V3 b, V3 c, V3 s) {
 }
 
 // ---- the light model
+/// Each point's direction with all its faces in it.
+static void outs(const Mesh *m, V3s *o) {
+    FILL(*o, v3(0.f, 0.f, 0.f));
+    for (uint32_t f = 0; f < faces_of(m); f++) {
+        Tri3 t = tri_of(m, f);
+        V3 n = unit(face_way(m, f));
+        for (size_t k = 0; k < 3; k++) {
+            // By its angle there, so a face cut in two counts once.
+            V3 a = t.p[k], b = t.p[(k + 1) % 3], c = t.p[(k + 2) % 3], *to = &o->p[m->corners.p[f * 3 + k]];
+            *to = add(*to, mul(n, acosf(withinf(dot(unit(sub(b, a)), unit(sub(c, a))), -1.f, 1.f))));
+        }
+    }
+    for (size_t i = 0; i < o->n; i++) o->p[i] = unit(o->p[i]);
+}
 Model bake_model(Mem *mem, const Mesh *m, const Layout *layout, V4s tangent) {
     of_triangles(m);
     size_t faces = faces_of(m);
@@ -33,17 +48,7 @@ Model bake_model(Mem *mem, const Mesh *m, const Layout *layout, V4s tangent) {
     Model o = {.mesh = m, .layout = layout, .tangent = tangent, .normal = layer_of(m, "normal", OF_V3, BY_CORNER),
         .part = layer_of(m, "part", OF_U32, BY_FACE), .leaf = layer_of(m, "leaf", OF_U32, BY_FACE), .mat = layer_of(m, "mat", OF_U32, BY_FACE)};
     SIZED(mem, o.out, m->at.n);
-    FILL(o.out, v3(0.f, 0.f, 0.f));
-    for (uint32_t f = 0; f < faces; f++) {
-        Tri3 t = tri_of(m, f);
-        V3 n = unit(face_way(m, f));
-        for (size_t k = 0; k < 3; k++) {
-            // By its angle there, so a face cut in two counts once.
-            V3 a = t.p[k], b = t.p[(k + 1) % 3], c = t.p[(k + 2) % 3], *to = &o.out.p[m->corners.p[f * 3 + k]];
-            *to = add(*to, mul(n, acosf(withinf(dot(unit(sub(b, a)), unit(sub(c, a))), -1.f, 1.f))));
-        }
-    }
-    for (size_t i = 0; i < o.out.n; i++) o.out.p[i] = unit(o.out.p[i]);
+    outs(m, &o.out);
     return o;
 }
 
@@ -243,6 +248,9 @@ typedef struct { Trees trees; Ids key; uint32_t leaves; } Kin;
 struct High {
     const Mesh *mesh, *low; uint32_t own; float cage; HighWays ways; const V3 *normal; const uint32_t *part, *leaf, *mat;
     Mem trees; bool grown, has_more; Kin parts, light; Tree more; Bvh all; const uint32_t *all_part;      // the last three only while it is grown
+    Wide below; V3s below_way; Bvh keen;     // the light mesh for rays, and its hard edges, each as a triangle with no width: these too only while it is grown
+    struct Laid { bool is; float band; } *laid;          // of each part of its own: another detailed model lies over all of it; how far in from a hard edge its rays lean
+    bool judged, any_laid;
 };
 
 static TriPlaces lies_of(const Mesh *m, const Ids *face) {
@@ -331,6 +339,9 @@ High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, fl
     High *h = mem_grow(mem, NULL, &got, 1, sizeof *h);
     *h = (High){.mesh = m, .low = low, .own = own_parts, .cage = cage, .normal = layer_of(m, "normal", OF_V3, BY_CORNER), .part = layer_of(m, "part", OF_U32, BY_FACE),
         .leaf = layer_of(m, "leaf", OF_U32, BY_FACE), .mat = layer_of(m, "mat", OF_U32, BY_FACE)};
+    got = 0;
+    h->laid = mem_grow(mem, NULL, &got, own_parts + 1, sizeof *h->laid);
+    for (uint32_t p = 0; p <= own_parts; p++) h->laid[p] = (struct Laid){0};
     if (!(cage > 0.f)) {
         // As far as any of it lies from the light mesh, and a little more.
         Mem own;
@@ -353,6 +364,7 @@ void bake_high_ways(High *h, HighWays ways) {
     if (ways.point.n > h->mesh->at.n || ways.corner.n > h->mesh->corners.n || ways.corner.n % 3) give_up("ways of more than the detailed model has");
     h->ways = ways;
 }
+static void laying(High *h, unsigned threads);
 static void grow(High *h, unsigned threads) {
     if (h->grown) return;
     Mem *mem = &h->trees;
@@ -369,9 +381,13 @@ static void grow(High *h, unsigned threads) {
         h->more = tree_of(mem, h->mesh, more, threads);
         h->all = bvh_new(mem, mesh_tri3s(mem, h->low->at, h->low->corners), threads);
         h->all_part = layer_of(h->low, "part", OF_U32, BY_FACE);
+        h->below = bvh_wide_of(mem, lies_of(h->low, NULL), threads);
+        SIZED(mem, h->below_way, faces_of(h->low));
+        for (uint32_t f = 0; f < faces_of(h->low); f++) h->below_way.p[f] = unit(face_way(h->low, f));
     }
     h->parts = kin_of(mem, h->mesh, 0, h->own, threads);
     h->light = kin_of(mem, h->low, 0, h->own, threads);
+    if (h->has_more) laying(h, threads);
 }
 void bake_high_bare(High *h) {
     if (!h || !h->grown) return;
@@ -379,7 +395,9 @@ void bake_high_bare(High *h) {
     h->grown = h->has_more = false;
     h->parts = h->light = (Kin){0};
     h->more = (Tree){0};
-    h->all = (Bvh){0};
+    h->all = h->keen = (Bvh){0};
+    h->below = (Wide){0};
+    h->below_way = (V3s){0};
 }
 /// Of all its parts: those of its own have their trees already.
 static Kin high_kin(Mem *mem, const High *h, unsigned threads) {
@@ -448,11 +466,81 @@ static bool of_another(const High *h, const Spot *s, V3 at, float off) {
     Near n;
     return h->all_part && off > 1e-5f && bvh_nearest(&h->all, at, off * 0.5f, &n) && h->all_part[n.tri] != s->part;
 }
+// What the maker laid over the light mesh as its detail (`more`): walked through from outside, each time a ray comes out of the open into something is a
+// place it could be of. With nothing else of the light mesh above, the first of them is: a rivet, not the plate under it. Where another part of the light mesh
+// lies above, as the next finger does, or the other wall of a cup, what is past the middle between the two is that one's.
+enum { WALK = 64 };
+typedef struct { const Tree *t; V3 way; size_t n; struct { float t; uint32_t tri; bool in; } at[WALK]; } Walk;
+static bool walk_on(void *of, const Met *m) {
+    Walk *w = of;
+    if (w->n == WALK) return false;
+    const float faces = dot(AT(w->t->way, m->tri), w->way);
+    if (faces == 0.f) return true;
+    size_t i = w->n++;
+    for (; i && (SPOT(w->at, i - 1).t > m->t || (SPOT(w->at, i - 1).t == m->t && SPOT(w->at, i - 1).tri > m->tri)); i--) SPOT(w->at, i) = SPOT(w->at, i - 1);
+    SPOT(w->at, i).t = m->t; SPOT(w->at, i).tri = m->tri; SPOT(w->at, i).in = faces < 0.f;
+    return true;
+}
+static bool more_met(const High *h, V3 p, V3 out, Hit *o) {
+    const Tree *t = &h->more;
+    const float cage = h->cage, hair = cage * 1e-3f + 1e-6f;
+    const V3 from = add(p, mul(out, cage)), way = mul(out, -1.f);
+    if (t->folds) return tree_met(t, from, way, cage, o);
+    Walk w;
+    w.t = t; w.way = way; w.n = 0;
+    if (!wide_passes(&t->wide, 0, from, way, cage * 2.f, walk_on, &w)) return tree_met(t, from, way, cage, o);
+    // A ray through the edge between two faces meets both.
+    size_t n = 0;
+    for (size_t i = 0; i < w.n; i++) {
+        if (n && SPOT(w.at, i).in == SPOT(w.at, n - 1).in && SPOT(w.at, i).t - SPOT(w.at, n - 1).t < cage * 1e-5f + 1e-8f) continue;
+        SPOT(w.at, n) = SPOT(w.at, i);
+        n++;
+    }
+    int deep = 0, open = 0;
+    for (size_t i = 0; i < n; i++) { deep += SPOT(w.at, i).in ? 1 : -1; if (deep < open) open = deep; }
+    float most_ = cage * 2.f;
+    Hit above;
+    if (wide_ray(&h->below, add(p, mul(out, hair)), out, cage * 2.f, &above) && dot(AT(h->below_way, above.tri), out) < 0.f) most_ = (above.t + hair) * 0.5f;
+    // The first that is no higher than that; else the one nearest to the light surface.
+    const Hit none = {FLT_MAX, NONE};
+    Hit first = none, near = none, any = none;
+    deep = 0;
+    for (size_t i = 0; i < n; i++) {
+        const float at = SPOT(w.at, i).t;
+        const bool in = SPOT(w.at, i).in, free_ = deep == open;
+        deep += in ? 1 : -1;
+        if (!in) continue;
+        const Hit is = {at, SPOT(w.at, i).tri};
+        if (any.tri == NONE || fabsf(at - cage) < fabsf(any.t - cage)) any = is;
+        if (!free_) continue;
+        if (first.tri == NONE && cage - at <= most_) first = is;
+        if (near.tri == NONE || fabsf(at - cage) < fabsf(near.t - cage)) near = is;
+    }
+    *o = first.tri != NONE ? first : near.tri != NONE ? near : any;
+    return o->tri != NONE;
+}
+static bool is_laid(const High *h, uint32_t part) { return h->any_laid && part < h->own && h->laid[part].is; }
+/// Which way the rays of a place go. Out of a hard edge they lean, so that both its sides see all of a bevel between them; further in than the detail is high they
+/// go straight, or a bolt on a flat side is drawn beside where it stands.
+static V3 lean(const High *h, const Spot *s, V3 out) {
+    if (!is_laid(h, s->part) || !(h->laid[s->part].band > 0.f) || !h->keen.tris.n) return out;
+    const float band = h->laid[s->part].band;
+    Near n;
+    float k = 1.f;
+    if (bvh_nearest(&h->keen, s->p, band, &n)) { k = n.d / band; k = k * k * (3.f - 2.f * k); }
+    const V3 is = unit(add(mul(out, 1.f - k), mul(s->n, k)));
+    return len(is) > 0.5f ? is : out;
+}
 static bool high_met(const High *h, const Spot *s, V3 out, const Soon *soon, Found *o) {
-    V3 from = add(s->p, mul(out, h->cage)), way = mul(out, -1.f);
     Hit a;
-    const Tree *t = h->has_more ? &h->more : NULL;
-    if (!t || !tree_met(t, from, way, h->cage, &a) || of_another(h, s, add(from, mul(way, a.t)), fabsf(a.t - h->cage))) {
+    const Tree *t = NULL;
+    if (h->has_more) {
+        out = lean(h, s, out);
+        if (more_met(h, s->p, out, &a) && (is_laid(h, s->part) || !of_another(h, s, add(s->p, mul(out, h->cage - a.t)), fabsf(a.t - h->cage)))) t = &h->more;
+        else if (is_laid(h, s->part)) return false;
+    }
+    const V3 from = add(s->p, mul(out, h->cage)), way = mul(out, -1.f);
+    if (!t) {
         t = kin_get(&h->parts, s);
         if (!t || !own_met(h, t, s, out, from, way, soon && soon->is ? soon : NULL, &a)) return false;
     }
@@ -484,9 +572,93 @@ static void soon_of(const High *h, const Spot *s, const V3 *out, size_t n, Soon 
 }
 Spot bake_moved(const High *h, Spot s, V3 out, const Under *u) {
     if (u->face == NONE) return s;
+    if (h->has_more) out = lean(h, &s, out);
     V3 p = add(s.p, mul(out, h->cage - u->t));
     uint32_t f = u->face;
     return (Spot){p, high_way(h, f, p), s.flat, h->part ? h->part[f] : 0, h->leaf ? h->leaf[f] : 0, h->mat ? h->mat[f] : 0};
+}
+
+/// Which of its own parts have all of their detail in what was laid over them: the light mesh is then only what wears the pictures. It stands for nothing where
+/// a ray finds none, and shades nothing: what of the detail lies a hair below it was black.
+typedef struct { High *h; V3s p, n; Ids part; Floats off; } Sounding;
+static void sound_some(void *of, size_t from, size_t to) {
+    Sounding *w = of;
+    for (size_t i = from; i < to; i++) { Hit a; w->off.p[i] = more_met(w->h, w->p.p[i], w->n.p[i], &a) ? fabsf(a.t - w->h->cage) : -1.f; }
+}
+static void laying(High *h, unsigned threads) {
+    enum { SOUNDED = 1500 };
+    const Mesh *m = h->low;
+    const size_t faces = faces_of(m);
+    const V3 *normal = layer_of(m, "normal", OF_V3, BY_CORNER);
+    Mem own;
+    mem_open(&own);
+    if (!h->judged) {
+        V3s out = {0};
+        SIZED(&own, out, m->at.n);
+        outs(m, &out);
+        Reals area = {0};
+        SIZED(&own, area, h->own);
+        FILL(area, 0.);
+        Sounding w = {.h = h};
+#define PART(f) (h->all_part ? h->all_part[f] : 0)
+        for (uint32_t f = 0; f < faces; f++) if (PART(f) < h->own) area.p[PART(f)] += (double)len(face_way(m, f));
+        // Evenly over each part's surface, in the order of its faces.
+        Reals gone = {0};
+        SIZED(&own, gone, h->own);
+        FILL(gone, 0.);
+        for (uint32_t f = 0; f < faces; f++) {
+            const uint32_t p = PART(f);
+            if (p >= h->own || !(area.p[p] > 0.)) continue;
+            const double each = area.p[p] / SOUNDED, a = (double)len(face_way(m, f));
+            const uint32_t *v = &m->corners.p[(size_t)f * 3];
+            for (double x = ceil(gone.p[p] / each - .5) + .5; x * each < gone.p[p] + a; x += 1.) {
+                const uint32_t i = (uint32_t)w.p.n;
+                float u = part_of((float)(i % 65521) * 0.7548777f), q = part_of((float)(i % 65521) * 0.5698403f);
+                if (u + q > 1.f) { u = 1.f - u; q = 1.f - q; }
+                const V3 s = v3(1.f - u - q, u, q);
+                PUSH(&own, w.p, blend(m->at.p[v[0]], m->at.p[v[1]], m->at.p[v[2]], s));
+                PUSH(&own, w.n, unit(blend(out.p[v[0]], out.p[v[1]], out.p[v[2]], s)));
+                PUSH(&own, w.part, p);
+            }
+            gone.p[p] += a;
+        }
+        SIZED(&own, w.off, w.p.n);
+        share(w.p.n, 64, threads, sound_some, &w);
+        for (uint32_t p = 0; p < h->own; p++) {
+            Keyeds off = {0}, spare = {0};
+            size_t all = 0;
+            for (size_t i = 0; i < w.p.n; i++) if (w.part.p[i] == p) { all++; if (w.off.p[i] >= 0.f) PUSH(&own, off, ((Keyed){(uint64_t)(uint32_t)rank(w.off.p[i]), (uint32_t)i})); }
+            if (!all || off.n * 10 < all * 9) continue;
+            sort_keyed(&own, &off, &spare, 1);
+            // A ray that leans by a right angle's half lands as far aside as the detail is high: within twice that none crosses its neighbour.
+            h->laid[p] = (struct Laid){true, w.off.p[AT(off, off.n * 9 / 10).v] * 2.f};
+            h->any_laid = true;
+        }
+        h->judged = true;
+    }
+    // Where the light mesh is shaded with an edge the two sides' normals part.
+    if (h->any_laid && normal) {
+        const EdgeMap e = edges_of(&own, m, threads);
+        Tri3s keen = {0};
+        for (size_t i = 0; i < e.ends.n; i++) {
+            uint32_t f[2];
+            if (!edge_twins(&e, i, f) || !(PART(f[0]) < h->own && h->laid[PART(f[0])].is)) continue;
+            const uint32_t *a = &m->corners.p[(size_t)f[0] * 3], *b = &m->corners.p[(size_t)f[1] * 3];
+            Tri3 one = {0};
+            size_t both = 0, apart = 0;
+            for (size_t k = 0; k < 3; k++) for (size_t j = 0; j < 3; j++) if (a[k] == b[j] && both < 2) {
+                SPOT(one.p, both) = AT(m->at, a[k]);
+                both++;
+                apart += dot(normal[(size_t)f[0] * 3 + k], normal[(size_t)f[1] * 3 + j]) < 0.97f;
+            }
+            if (both < 2 || !apart) continue;
+            one.p[2] = mul(add(one.p[0], one.p[1]), 0.5f);
+            PUSH(&own, keen, one);
+        }
+        if (keen.n) h->keen = bvh_new(&h->trees, keen, threads);
+    }
+#undef PART
+    mem_close(&own);
 }
 
 typedef struct { const Model *model; const High *high; Ids faces; size_t side; Unders out; Sizes all, lost; } Undering;
@@ -527,6 +699,19 @@ static void under_rows(void *of, size_t from, size_t to) {
                     bake_frame(w->model, faces[at], side, (float)at + 0.5f + TRY[k - 1][0], (float)y + 0.5f + TRY[k - 1][1], frame);
                     n = add(n, into_frame(frame, h.n));
                 }
+                // Threads finer than a pixel would be whichever of them four rays met by chance, in blotches: where they face all ways more rays are sent, and what comes is their mean.
+                if (w->high->has_more && len(n) < 3.7f) for (int fine = 4; fine <= 8 && len(n) < (fine == 4 ? 3.7f : 13.6f); fine *= 2) {
+                    n = v3(0.f, 0.f, 0.f);
+                    for (int k = 0; k < fine * fine; k++) {
+                        const uint64_t dice = noise_hash((int32_t)at, (int32_t)y, k, fine);
+                        const float ax = ((float)(k % fine) + (float)(dice & 1023) / 1024.f) / (float)fine - 0.5f, ay = ((float)(k / fine) + (float)(dice >> 10 & 1023) / 1024.f) / (float)fine - 0.5f;
+                        V3 out;
+                        const Spot spot = bake_spot(w->model, faces[at], side, (float)at + 0.5f + ax, (float)y + 0.5f + ay, true, &out);
+                        if (!high_met(w->high, &spot, out, NULL, &h)) continue;
+                        bake_frame(w->model, faces[at], side, (float)at + 0.5f + ax, (float)y + 0.5f + ay, frame);
+                        n = add(n, into_frame(frame, h.n));
+                    }
+                }
                 // Never quite flat along the surface: such a place has no light of its own.
                 n = unit(v3(n.c[0], n.c[1], mostf(n.c[2], len(n) * 0.05f)));
                 row[at] = (Under){hit.t, hit.face, {{n.c[0], n.c[1]}}};
@@ -555,7 +740,6 @@ Unders bake_under(Mem *mem, const Model *model, High *high, Ids faces, size_t si
 // ---- rays round a place
 
 /// A number of each pixel's own that is spread evenly over any few neighbours.
-static inline float part_of(float x) { return x - truncf(x); }
 static inline float scatter(size_t x, size_t y) { return part_of(52.982918f * part_of(0.06711056f * (float)x + 0.00583715f * (float)y)); }
 
 /// Rays a pixel: its eight neighbours sent theirs other ways, and are averaged with it.
@@ -570,6 +754,7 @@ typedef struct {
     bool has_whole, has_parts, has_round, edges, thins;
     Wide whole, round;               // `round`: the smooth form it stands for, for hollows
     Curved curved;
+    Ids stands;                      // which faces `whole` is of, where not all
     Lames lames;                     // of each face, where it has lames: one slides over the next, and where it lay it leaves no shadow
     Kin parts;
     V3 outs[OUT], ins[IN], downs[DOWN];
@@ -612,6 +797,10 @@ static Rays rays_of(Mem *mem, const Mesh *m, const High *high, const Model *mode
         TriPlaces t = lies_of(m, NULL);
         Mem in;
         mem_open(&in);
+        if (high && high->any_laid) {
+            for (uint32_t f = 0; f < faces; f++) if (!is_laid(high, part ? part[f] : 0)) PUSH(mem, r.stands, f);
+            t = lies_of(m, &r.stands);
+        }
         Ids flat = {0};
         if (ink) {
             SIZED(&in, flat, faces * 3);
@@ -689,7 +878,7 @@ static void rays_look(const Rays *r, const Spot *s, const V3 lies[2], float a, M
             wide_bunch(&r->whole, from, ways, OUT, r->far_out, lamed ? BUNCH_WHICH : BUNCH_FAR, h);
             for (int i = 0; i < OUT; i++) {
                 ts[i] = h[i].t;
-                if (lamed && ts[i] < FLT_MAX) { Lame l = AT(r->lames, h[i].tri); if (l.part == s->part && l.leaf != 0 && l.leaf != s->leaf) ts[i] = FLT_MAX; }
+                if (lamed && ts[i] < FLT_MAX) { Lame l = AT(r->lames, r->stands.n ? AT(r->stands, h[i].tri) : h[i].tri); if (l.part == s->part && l.leaf != 0 && l.leaf != s->leaf) ts[i] = FLT_MAX; }
             }
         }
         for (size_t i = 0; i < many; i++) {

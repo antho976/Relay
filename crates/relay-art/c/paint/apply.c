@@ -237,6 +237,8 @@ static uint64_t clock_of(SheetKept *k) { if (!k) return 0; pthread_mutex_lock(&k
 static size_t baked_bytes(Baked *b) { return mem_held(&b->mem) + mem_held(&b->probed); }
 
 // ---- keys
+/// How rays find a detailed model (bake.c): what lies on the disk of another way is not taken for it. One more each time that changes.
+static const uint32_t BAKED_AS = 2;
 static void told(blake3_hasher *h, const void *p, size_t n) { blake3_hasher_update(h, &n, sizeof n); if (n) blake3_hasher_update(h, p, n); }
 #define TOLD(h, x) blake3_hasher_update(h, &(x), sizeof(x))
 static ShelfKey told_all(const blake3_hasher *h) { ShelfKey k; blake3_hasher_finalize(h, k.b, sizeof k.b); return k; }
@@ -625,7 +627,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
     told(&h, dense.p, dense.n * 4);
     told(&h, s->on.p, s->on.n);
     told_mesh(&h, c->mesh, true);
-    if (d) { TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); told_ways(&h, &d->from->ways); }
+    if (d) { TOLD(&h, BAKED_AS); TOLD(&h, d->from->own); told_mesh(&h, d->mesh, true); told_ways(&h, &d->from->ways); }
     ShelfKey key = told_all(&h);
     float uv_ms = 0.f, bake_ms = 0.f;
     Baked *b = bake(c, t, s->on, dense, &key, &uv_ms, &bake_ms, &why);
@@ -760,7 +762,7 @@ static ShelfKey set_key(Call *c, const ShelfKey *high, Flags on, const Sheet *t)
         for (size_t k = 0; k < c->mats.n && !is; k++) is = worn.p[k] && !strcmp(c->mats.p[k], t->mats.p[i].name);
         if (is) { told(&h, t->mats.p[i].name, strlen(t->mats.p[i].name)); told_coats(&h, &own, &t->mats.p[i].coats); }
     }
-    if (high) { TOLD(&h, high->b); TOLD(&h, c->detail->from->own); }
+    if (high) { TOLD(&h, BAKED_AS); TOLD(&h, high->b); TOLD(&h, c->detail->from->own); }
     told(&h, on.p, on.n);
     told_mesh(&h, c->mesh, false);
     mem_close(&own);
