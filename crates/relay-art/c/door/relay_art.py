@@ -404,6 +404,25 @@ class Mesh:
         o.__dict__.update(new)
         return o
 
+    def __add__(self, other):
+        """Both in one mesh, as they lie: nothing is cut or welded, so open sheets go too. Where one has uv, n or c the other gets its own: 0, by its form, white."""
+        if not isinstance(other, Mesh):
+            return NotImplemented
+        two = [self.right(), other.right()]
+        if any(m.bones is not None for m in two):
+            raise Wrong("one of them has bones: lay them together first, then rig()")
+        names = list(dict.fromkeys(self.mats + other.mats))
+        o = Mesh(np.concatenate([m.v for m in two]), np.concatenate([two[0].f.astype(np.int64), two[1].f.astype(np.int64) + len(self.v)]),
+                 mat=np.concatenate([np.array([names.index(x) for x in m.mats])[m.mat] for m in two]), mats=names)
+        if any(m.uv is not None for m in two):
+            o.uv = np.concatenate([m.uv if m.uv is not None else np.zeros((len(m.f), 3, 2), np.float32) for m in two])
+        if any(m.n is not None for m in two):
+            o.n = np.concatenate([(m if m.n is not None else m.normals()).n for m in two])
+        if any(m.c is not None for m in two):
+            o.c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in two])
+        o.looks = {**other.looks, **self.looks}
+        return o
+
     def _arrays(self, *also):
         self.right()
         a = {"v": self.v.astype(np.float32, copy=False), "f": self.f.astype(np.uint32, copy=False)}
@@ -695,6 +714,8 @@ def _bytes(x, name, vector=False):
         if not np.isfinite(x).all():
             at = _first(~np.isfinite(x))
             raise Wrong(f"{name}[{', '.join(map(str, at))}] is {x[at]}")
+        if x.size and x.max() > 1.5:
+            raise Wrong(f"{name} goes up to {x.max():.4g}: floats are 0 to 1", "divide it, or make it uint8")
         x = np.clip((x * .5 + .5 if vector else x) * 255 + .5, 0, 255).astype(np.uint8)
     return x
 
@@ -717,6 +738,13 @@ def _stuff(name, i, said, pics):
             raise Wrong(f"{name}: " + ", ".join(f"{k} is {x.shape}" for k, x in grey.items()) + ": they go in one picture, and are to be alike")
         full = lambda k, usual: grey[k] if k in grey else np.full(next(iter(size)), round(255 * float(said.pop(k, usual))), np.uint8)
         pics[f"orm{i}"] = np.stack([full("ao", 1), full("rough", .6), full("metal", 0)], -1)
+    elif "like" not in said and (maps or said) and ("glass" not in said or "rough" in said):
+        # Unsaid, glTF has both 1: a rough metal.
+        if maps:
+            pics[f"orm{i}"] = np.tile(np.uint8([255, round(255 * float(said.pop("rough", .6))), round(255 * float(said.pop("metal", 0)))]), (8, 8, 1))
+        else:
+            said.setdefault("rough", .6)
+            said.setdefault("metal", 0)
     if maps and "color" not in maps and "color" in said:
         c = said.pop("color")
         c = [int(c.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)] if isinstance(c, str) else [round(255 * x) for x in c]

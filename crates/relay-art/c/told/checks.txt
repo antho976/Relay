@@ -26,7 +26,7 @@ embed = ["SM_Nail*"]  # may pass through others
 gap = 0.002  # m; further from anything floats
 [generate]  # a program of yours that makes a model of a picture, for art_adopt("x.jpg")
 command = "program {picture} {out} {seed}"  # also name, licence, seconds=900, seeds=1
-A model file (.glb, .gltf, .obj, .ply, .stl): art_check says what it is and each finding's places in metres; beside= another model, high= the heavy one its detail comes from (what is wrong with the bake, or will be), size= what it was to be,
+A model file: art_check says what it is and each finding's places in metres; beside= another model, high= the heavy one its detail comes from (what is wrong with the bake, or will be), size= what it was to be,
 more=["hole"] every place. Parts by name: art_query, asset "all" for the whole.
 Errors stop art_export: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
 One to leave as it is: accept=[{"check": "poke", "of": "Robe", "why": "never seen"}].

@@ -27,7 +27,7 @@ sheer  0..1 seen through straight on, less from the side: cloth, never glass  cu
 soft  metres light wanders under it: skin .004, wax .014  sheen 0..1 bright at its edge, sheen_color  coat 0..1, coat_rough 0..1  two_sided  by itself on sheer and cut
 Painted too: keep it in texture(mats=); it gets a set of its own by itself, and skin its light.
 More: art_spec("materials more"): drinks, visors, dust on glass, lights that blink, leaves against the sun, what Unreal and Godot make of each
-Glass: color is what is left of white light after depth metres, its square after twice as many. A drink: never
+Glass: color is what is left of white light after depth metres, its square after twice as many. A drink: glass=1, never
   painted: paint tints it again, and glass=.95 has a grey film, .6 is paint. As many rows and seg= as the wall, or air shows between as dark flecks
   Over what is close behind it (goggles, a visor): depth=0, a pale colour, "#e6e0c8", rough=.02, or the eyes are lost
   Dust or grime on it: tex.layer(clear=0, mask=..): 1 glass, 0 none of it
