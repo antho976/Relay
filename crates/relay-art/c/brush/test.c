@@ -74,6 +74,9 @@ static int drawn(void) {
     PUSH(m, s.wide, .06);
     v = laid(m, &r, &s, STROKES_IS_PAINT);
     bad |= amiss(!(floor_at(&v, .05, .02) > .99f) || floor_at(&v, -.05, .02) != 0.f, "a stroke that grows broader");
+    PUSH(m, s.wide, .02);
+    v = laid(m, &r, &s, STROKES_IS_PAINT);
+    bad |= amiss(!(floor_at(&v, 0., .025) > .99f && floor_at(&v, .06, 0.) > .99f) || floor_at(&v, .055, .02) != 0.f || floor_at(&v, -.055, .02) != 0.f, "a stroke broad in its middle");
     s.wide.n = 1;
     // Dry before its end, its first half as it was; and as thick as ever where it is wet.
     s.load = .5; s.hair = 1.;
