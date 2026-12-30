@@ -328,7 +328,7 @@ static void leather(Mem *m, const Own *o, double ball, RLayers *out) {
     // Round a bear's small eye the short hair is dark too, as far as no strand grows: a bare ring would be a pale one.
     if (o->bear) PLATE(made_to(c.back, rim, 0.45), BY(STEPS(IS(LID), ball * 1.25, ball * 0.45), 0.88));
     COAT(.color = ONE(made_dim(rim, 0.8)), .rough = MAYBE(PLUS(BY(STEPS(IS(LID), ball * 0.03, ball * 0.12), 0.36), NUM(0.42))),
-        .mask = MAYBE(STEPS(IS(LID), ball * (o->catty ? 0.24 : o->bear ? 0.55 : o->wolf || KIND("dog") ? 0.40 : 0.28), ball * 0.10)));
+        .mask = MAYBE(STEPS(IS(LID), ball * (o->catty ? 0.15 : o->bear ? 0.55 : o->wolf || KIND("dog") ? 0.40 : 0.28), ball * (o->catty ? 0.04 : 0.10))));
 }
 static void pads(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;

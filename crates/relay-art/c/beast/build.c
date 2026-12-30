@@ -163,6 +163,8 @@ BeastPlan beast_plan_as(Mem *m, const BeastKind *k, const RBeastRecipe *r) {
     }
     p.mane = k->mane * hair, p.bushy = k->bushy * sqrtf(hair);
     p.horns = (float)r->horns, p.skull = k->skull;
+    // A house cat's eyes are a third larger beside its head than a great cat's, round and open, and further ahead.
+    if (!strcmp(k->name, "cat") && r->height < 0.5) p.skull.ball *= 1.34f, p.skull.lids = v3(0.93f, 0.76f, 0.66f), p.skull.looks.c[2] = 12.f, p.skull.eye.c[0] += 0.025f, p.skull.eye.c[2] = 0.62f;
     p.long_ = k->skull.long_ * size * (float)r->head * (1.f + 0.14f * young);
     p.muscle = (0.3f + 1.4f * strong) * (1.f - 0.45f * heavy) * (1.f - 0.6f * young) * (1.f - 0.25f * old);
     p.fat = fat, p.old = old, p.young = young;
