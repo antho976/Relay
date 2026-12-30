@@ -148,6 +148,7 @@ static Tree *work(Duty *a, const char *op) {
     unsigned threads = service_threads(a->s);
     a->tool = take(a->s, threads);
     // What match found of the photographs, for the recipes of this worktree.
+    a->tool->help.root = a->root;
     Bytes photos = {0};
     const char *none;
     a->tool->help.photos = folder_read(a->m, a->root, PHOTO_POINTS, &photos, &none) ? (Text){(const char *)photos.p, photos.n} : (Text){0};
@@ -160,6 +161,7 @@ static Tree *work(Duty *a, const char *op) {
     if (v && v->kind == JSON_OBJECT && serve_cap() >> 20 && shelf_short(a->s->shelf)) jot_set(a->m, v, "store", jot_say(a->m, "full at %llu MB: things made in the last hours had to go and are made anew. RELAY_ART_DISK_MB=%llu (then relay-art stop) keeps more", (unsigned long long)(serve_cap() >> 20), (unsigned long long)(serve_cap() >> 19)));
     duty_over(a);
     a->tool->help.photos = a->tool->help.look = (Text){0};
+    a->tool->help.root = NULL;
     give(a->s, a->tool, threads);
     a->tool = NULL;
     return v;

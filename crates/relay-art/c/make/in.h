@@ -89,6 +89,7 @@ Why make_form(MakeNeeds *n, Mem *m, const RForm *f, const Makers *by, Mesh *out)
 bool make_tile(MakeTool *t, Mem *m, Mem *own, const RTile *x, const char *name, uint32_t most_, Maps *out);
 
 // ---- files.c: the models a recipe reads, from under `root` alone
+bool make_read(Mem *m, const char *root, const char *path, Bytes *out, const char **why);      // one file, its bytes
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at);
 
 // ---- own.c: dense models of the maker's own, which `solid.file()` names

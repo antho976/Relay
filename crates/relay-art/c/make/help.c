@@ -281,5 +281,6 @@ static bool sounds(Text name, D3 *out) {
     *out = d3((double)g.color[0], (double)g.color[1], (double)g.color[2]);
     return !(g.color[0] == 0.6f && g.color[1] == 0.6f && g.color[2] == 0.6f) && !(g.glass > 0.f);
 }
-const CallHelp make_help = {.sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
+static bool picture(Star *s, const char *path, Bytes *out, const char **why) { return make_read(STORE(s)->m, STORE(s)->help->root, path, out, why); }
+const CallHelp make_help = {.picture = picture, .sounds = sounds, .render = render, .text = text, .svg = svg, .regions = regions, .bounds = bounds, .tops = tops, .on = on, .paint = paint, .stuff = stuff, .years = years, .effect = make_effect, .burnt = burnt, .vehicle = vehicle, .ready = ready,
     .vehicles = make_vehicles, .water = make_water, .made = make_made, .tex_over = make_over, .tex_water = make_watery, .tex_cover = make_covering, .cover = make_laid, .covered = make_covered};

@@ -6,6 +6,7 @@
 #include "forge/write.h"
 #include "serpent/line.h"
 #include "fish/kept.h"
+#include "hull/hewn.h"
 
 typedef struct { const RVehicleSpec *of; const Craft *craft; } Kept1;
 LIST(Kept1, Kepts1);
@@ -77,6 +78,7 @@ static Why other(void *of, Mem *mem, const Op *op, const Makers *by, Mesh *out) 
         }
         case R_OP_CLAY: return make_clay(n, mem, &o->clay, by, out);
         case OP_FORM: return make_form(n, mem, &o->form, by, out);
+        case OP_HEWN: return hewn_made(mem, &o->hewn, by->threads, out);
         case OP_FISH: {
             // Farther off a shoal is as many, each plainer; where a point of one is in the picture stays.
             RFishPiece f = o->fish; static const double LEVEL[4] = {1., 0.4, 0.15, 0.045};

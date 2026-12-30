@@ -44,6 +44,14 @@ static bool make_is_picture(Text path) {
     for (size_t i = 0; i < sizeof ENDS / sizeof *ENDS; i++) { const size_t n = strlen(ENDS[i]); if (path.n >= n && !strncasecmp(path.p + path.n - n, ENDS[i], n)) return true; }
     return false;
 }
+bool make_read(Mem *m, const char *root, const char *path, Bytes *out, const char **why) {
+    const char *p = NULL;
+    Wrong w;
+    *why = NULL;
+    if (!root) *why = make_say(m, "%s cannot be read here: this build has no worktree", path);
+    else if ((p = inside(m, root, path, why)) && !file_load(m, p, (size_t)1 << 28, out, &w)) *why = make_say(m, "%s: %s", path, w.why);
+    return !*why;
+}
 Why make_files(Mem *m, const char *root, const RTextSpans *files, MakeReads *out, RSpan *at) {
     for (size_t i = 0; i < files->n; i++) {
         const char *path = make_word(m, files->p[i].a);

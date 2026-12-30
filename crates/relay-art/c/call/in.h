@@ -186,6 +186,8 @@ extern const Native call_BODIES[]; extern const size_t call_N_BODIES;           
 Val call_clay(CALL_ARGS), call_on_ball(CALL_ARGS), call_on_limb(CALL_ARGS), call_on_flap(CALL_ARGS), call_on_meld(CALL_ARGS), call_on_draw(CALL_ARGS), call_on_strokes(CALL_ARGS), call_on_tufts(CALL_ARGS), call_on_soften(CALL_ARGS), call_on_pull(CALL_ARGS), call_on_swell(CALL_ARGS);
 /// What clay goes on from (form.c), and where a named place of it is.
 Val call_form(CALL_ARGS), call_on_place(CALL_ARGS), call_on_set(CALL_ARGS);
+Val call_pictures(CALL_ARGS), call_on_over(CALL_ARGS);         // hewn.c, clay.c
+bool call_hewn_eye(Star *s, const RShape *of, Text name, RClay *c);      // `c` seen by the camera of one of the pictures a solid was made from. False: told
 /// The part of a form a solid is, made to be set into something; NULL: it is none.
 const RForm *call_part_of(const RShape *o);
 extern const Native call_MODELS[], call_PATHS[], call_TEXS[], call_ASSETS[], call_SOLIDS[], call_ALONES[], call_ON_SOLID[], call_PHYSICS[], call_WORLDS[], call_PLACES[], call_ROOMS[], call_FORGES[], call_FORGED[], forged_ARMS[], call_CARRIED[], call_START_FIGURE;
