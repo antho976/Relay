@@ -71,6 +71,24 @@ static int by_places(const void *p, const void *q) {
     int o = places_cmp(a, b);
     return o ? o : a->e[0] != b->e[0] ? (a->e[0] < b->e[0] ? -1 : 1) : a->e[1] != b->e[1] ? (a->e[1] < b->e[1] ? -1 : 1) : (a->t > b->t) - (a->t < b->t);
 }
+/// Whether another edge of those that lie on this one hangs as it does, both its ends: it has its own seam, and goes nowhere without it.
+static bool has_own(const BrokenWhole *w, const Placed *all, size_t n, size_t at) {
+    const Hangs skin = w->f->skin;
+    for (size_t i = 0; i < n; i++) {
+        float off = 0.f;
+        if (i == at) continue;
+        for (int s = 0; s < 2; s++) {
+            const Hang *a = &AT(skin, all[at].e[s]), *b = &AT(skin, all[i].e[s]);
+            for (size_t j = 0; j < HANGS; j++) {
+                float same = 0.f;
+                for (size_t k = 0; k < HANGS; k++) if (b->c[k].bone == a->c[j].bone) same += b->c[k].by;
+                if (a->c[j].by > 0.f) off = mostf(off, fabsf(a->c[j].by - same));
+            }
+        }
+        if (off < 0.02f) return true;
+    }
+    return false;
+}
 static void joined(Mem *m, BrokenWhole *w, Keyeds sides) {
     V3s at = w->f->mesh.at;
     size_t n = w->tris.n;
@@ -92,10 +110,12 @@ static void joined(Mem *m, BrokenWhole *w, Keyeds sides) {
     }
     if (placed.n) qsort(placed.p, placed.n, sizeof *placed.p, by_places);
     for (size_t i = 0, to; i < placed.n; i = to) {
-        for (to = i + 1; to < placed.n && !places_cmp(&placed.p[to], &placed.p[i]); to++) {
-            const Placed *a = &placed.p[to - 1], *b = &placed.p[to];
+        for (to = i + 1; to < placed.n && !places_cmp(&placed.p[to], &placed.p[i]); to++) join(up, placed.p[to - 1].t, placed.p[to].t);
+        for (size_t j = i + 1; j < to; j++) {
+            const Placed *a = &placed.p[j - 1], *b = &placed.p[j];
+            // Four in one place are two seams: a shut mouth's lips, each with the lining behind it, part when it bites.
+            if (to - i > 2 && has_own(w, placed.p + i, to - i, j - 1 - i) && has_own(w, placed.p + i, to - i, j - i)) continue;
             PUSH(m, w->seams, (BrokenSeam){{{a->e[0], a->e[1]}, {b->e[0], b->e[1]}}});
-            join(up, a->t, b->t);
         }
         if (to - i > 1) for (size_t j = i; j < to; j++) AT(shut, placed.p[j].t)++;
     }
