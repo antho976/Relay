@@ -71,6 +71,11 @@ class Shots:
         self.comp.set_editor_property("always_persist_rendering_state", True)
         self.comp.set_editor_property("capture_every_frame", False)
         self.comp.set_editor_property("capture_on_movement", False)
+        # What a game shows is smoothed over the frames before it (TSR), and hair finer than a pixel is made for that: a capture has it only when told.
+        smooth = unreal.EngineShowFlagsSetting()
+        smooth.set_editor_property("show_flag_name", "TemporalAA")
+        smooth.set_editor_property("enabled", True)
+        self.comp.set_editor_property("show_flag_settings", [smooth])
         look = self.comp.get_editor_property("post_process_settings")
         for name, value in (("override_auto_exposure_method", True), ("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL), ("override_auto_exposure_apply_physical_camera_exposure", True), ("auto_exposure_apply_physical_camera_exposure", False), ("override_auto_exposure_bias", True), ("auto_exposure_bias", 0.0)):
             look.set_editor_property(name, value)
