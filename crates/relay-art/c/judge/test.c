@@ -401,12 +401,12 @@ static int belt(void) {
 /// Whether a leg is said to jump that turns by so many degrees from each of 31 poses to the next.
 static bool leaps(const float step[30], float held) {
     static const uint32_t OF[36] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
-    static const char *const NAMES[4] = {"root", "pelvis", "thigh_l", "calf_l"};
-    static const float HIGH[4] = {0.f, 1.f, -.05f, -.4f};
+    static const char *const NAMES[5] = {"root", "pelvis", "thigh_l", "calf_l", "foot_l"};
+    static const float HIGH[5] = {0.f, 1.f, -.05f, -.4f, -.4f};
     Mem m;
     mem_open(&m);
     Figure f = {.name = "SK_Leg"};
-    for (size_t j = 0; j < 4; j++) PUSH(&m, f.joints, ((Joint){NAMES[j], j ? j - 1 : NO_BONE, {v3(0.f, 0.f, HIGH[j]), {{0.f, 0.f, 0.f, 1.f}}, v3(1.f, 1.f, 1.f)}}));
+    for (size_t j = 0; j < 5; j++) PUSH(&m, f.joints, ((Joint){NAMES[j], j ? j - 1 : NO_BONE, {v3(0.f, 0.f, HIGH[j]), {{0.f, 0.f, 0.f, 1.f}}, v3(1.f, 1.f, 1.f)}}));
     PUSH(&m, f.mesh.from, 0);
     for (uint32_t i = 0; i < 8; i++) { PUSH(&m, f.mesh.at, v3(i & 1 ? .2f : -.2f, i & 2 ? .2f : -.2f, i & 4 ? 1.f : 0.f)); PUSH(&m, f.skin, ((Hang){{{2, 1.f}}})); }
     for (size_t i = 0; i < 36; i++) { PUSH(&m, f.mesh.corners, OF[i]); if (i % 3 == 2) PUSH(&m, f.mesh.from, (uint32_t)f.mesh.corners.n); }
