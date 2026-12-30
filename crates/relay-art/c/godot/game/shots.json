@@ -24,7 +24,7 @@
  {"name": "kit", "of": "kit", "scene": "Kit", "from": [18, -16, 9], "to": [6, 6, 3], "lens": 35},
  {"name": "marks", "of": "marks", "scene": "Marks", "from": [2.4, -5.4, 2.6], "to": [0, -0.6, 0.6], "lens": 40},
  {"name": "place", "of": "water", "scene": "Water", "eye": true},
- {"name": "place-ground", "of": "water", "scene": "Water", "from": [15, -31, 4.4], "to": [10, -22, 1.0], "lens": 35, "own": true},
+ {"name": "place-ground", "of": "water", "scene": "Water", "from": [18, -34, 6.8], "to": [16, -22, 0.5], "lens": 35, "own": true},
  {"name": "toon", "of": "look-toon", "file": "SK_Toon_Man", "clip": "Walk", "time": 0.3, "from": [1.6, -3.2, 1.5], "to": [0, 0, 0.9], "lens": 50},
  {"name": "lowpoly", "of": "look-lowpoly", "file": "SK_Lowpoly_Man", "clip": "Walk", "time": 0.3, "from": [1.6, -3.2, 1.5], "to": [0, 0, 0.9], "lens": 50},
  {"name": "painted", "of": "look-painted", "file": "SK_Painted_Man", "clip": "Walk", "time": 0.3, "from": [1.6, -3.2, 1.5], "to": [0, 0, 0.9], "lens": 50},
