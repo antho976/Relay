@@ -32,6 +32,15 @@ static void endless(Trial *t, const Figure *f, Clips done, bool beast, RClipReci
     if (nth++ % 3 == 2) r->seconds = (RRealOpt){true, 2.};
     act_on(t, r, (RAct){.is = ACT_WALK, .walk = w});
 }
+/// A bone set down where nobody can be, and nowhere at all: what looks at the skin was at it for minutes a frame.
+static void lost(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
+    (void)done; (void)beast; (void)long_;
+    static int nth;
+    RKeyAts k = {0};
+    PUSH(t->m, k, ((RKeyAt){.t = .5, .at = {true, d3(nth++ % 2 ? 1e12 : (double)INFINITY, 0., 0.)}}));
+    r->seconds = (RRealOpt){true, 1.};
+    act_on(t, r, (RAct){.is = ACT_KEY, .key = {.bone = said(f->joints.p[1].name), .keys = k}});
+}
 /// One cut from long before it began, and one slowed down again and again: both asked for all the memory there is.
 static void drawn_out(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
     (void)f; (void)done; (void)beast; (void)long_;
@@ -124,8 +133,9 @@ int main(int argc, char **argv) {
     alarm(60);
     trial_clips(&far, endless, 0, 3, 1);
     trial_clips(&far, drawn_out, 0, 2, 1);
+    trial_clips(&far, lost, 0, 2, 1);
     alarm(0);
-    if (far.refused != 5) { printf("a clip without an end\n"); return 1; }
+    if (far.refused != 7) { printf("a clip without an end\n"); return 1; }
     apart();
     return trial_main(argc, argv, makes, 8);
 }

@@ -465,6 +465,7 @@ c.reach("hand", (0, -.4, 1)) # no bone named hand || use "hand_l" or "hand_r"
 c.aim("head") # aim() needs `to` || such as c.aim("head", (0, -2, 1.5))
 c.go("sleep") # go() is to stand, kneel, heels, sit, fours, crawl, belly, lie, not "sleep" || use "lie"
 c.stance("sword", seconds=1e9) # stance() `seconds` is up to 600
+c.hurt("left", far=1e12) # hurt() `far` is in metres, .5 is a step, and up to 1000
 c.go("kneel", seconds=1e9) # go() `seconds` is up to 600
 c.go() # go() needs `to` || such as c.go("kneel")
 c.expect("hand_r") # expect() needs near=, still=True, above= or below= || such as c.expect("hand_r", still=True)
