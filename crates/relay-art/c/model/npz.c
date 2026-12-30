@@ -23,7 +23,7 @@ static Why array_of(Mem *m, const uint8_t *p, size_t n, Array *a) {
     PUSH(m, text, 0);
     const char *head = (const char *)text.p, *descr = after_key(head, "'descr'"), *turned = after_key(head, "'fortran_order'"), *shape = after_key(head, "'shape'");
     if (!descr || !turned || !shape || descr[0] != '\'' || shape[0] != '(') return "has no head that can be read";
-    if (descr[1] == '>' || !descr[1] || !strchr("fiu", descr[2]) || !isdigit((unsigned char)descr[3]) || descr[4] != '\'') return "is not of plain numbers (float32, float64, int32, int64, uint8)";
+    if (descr[1] == '>' || !descr[1] || !descr[2] || !strchr("fiu", descr[2]) || !isdigit((unsigned char)descr[3]) || descr[4] != '\'') return "is not of plain numbers (float32, float64, int32, int64, uint8)";
     a->kind = descr[2];
     a->size = (size_t)(descr[3] - '0');
     a->turned = !strncmp(turned, "True", 4);
