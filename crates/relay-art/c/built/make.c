@@ -172,7 +172,13 @@ bool built_make(MakeTool *t, Mem *m, const BuiltRecipe *r, const char *root, con
     else for (size_t i = 0; i < plain.n && !bad(&all); i++) make_some(&job, i, i + 1);
     // Painted ones take a lot of memory: one by one.
     job.which = &painted;
-    for (size_t i = 0; i < painted.n && !bad(&all); i++) make_some(&job, i, i + 1);
+    for (size_t i = 0; i < painted.n && !bad(&all); i++) {
+        make_some(&job, i, i + 1);
+        // Half a gigabyte of one of 2048 px. The last one's stays: it is what whoever tries colours paints again.
+        bool more = false;
+        for (size_t k = i + 1; k < painted.n; k++) more |= !AT(all, AT(painted, k)).b;
+        if (more) sheet_kept_shed(t->kept);
+    }
     const One *no = bad(&all);
     const char *more = no ? others(&job, no) : "";
     make_needs_done(&needs);

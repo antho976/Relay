@@ -21,6 +21,8 @@ typedef struct SheetKept SheetKept;
 /// `shelf`: the disk, or NULL. It lives as long.
 SheetKept *sheet_kept_new(Shelf *shelf);
 void sheet_kept_done(SheetKept *k);
+/// Another model comes next: what was found of those painted so far goes, but for the little of small ones. All of it is on the disk but the patterns.
+void sheet_kept_shed(SheetKept *k);
 
 /// The surface under every pixel of one set's pictures: its place and way (of the detailed model), its part and its material among `names`; `mat` is -1
 /// where there is none. And the light mesh's triangles with their places in the picture, v up.

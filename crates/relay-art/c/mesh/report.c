@@ -22,6 +22,7 @@ EdgeMap edges_of(Mem *mem, const Mesh *m, unsigned threads) {
         }
     }
     sort_keyed(&own, &keyed, &spare, threads);
+    GONE(&own, spare);
     for (size_t i = 0; i < n; i++) {
         Keyed k = keyed.p[i];
         if (!i || k.key != keyed.p[i - 1].key) {

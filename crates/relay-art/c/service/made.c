@@ -207,6 +207,8 @@ bool duty_make(Duty *a, const char *rel, const Words *only, Made *out) {
     static const Words ALL;
     if (!only) only = &ALL;
     if (!built_make(a->tool, a->m, &out->r, a->root, only->p, only->n, &how, &out->ones, &w)) { a->wrong = duty_told(a->m, rel, &w); return false; }
+    // What the place is laid by and what is checked after wants the room, and asks for no scan.
+    scan_rest(a->tool->kit.scans);
     return !unknown(a, out->r.recipe, only);
 }
 

@@ -232,6 +232,7 @@ static void shed(SheetKept *k, uint64_t since, const ShelfKey *key) {
     for (size_t i = 0; i < gone.n; i++) drop(gone.p[i].kind, gone.p[i].thing);
     mem_close(&own);
 }
+void sheet_kept_shed(SheetKept *k) { shed(k, UINT64_MAX, &(ShelfKey){{0}}); }
 static uint64_t clock_of(SheetKept *k) { if (!k) return 0; pthread_mutex_lock(&k->lock); const uint64_t at = k->clock; pthread_mutex_unlock(&k->lock); return at; }
 static size_t baked_bytes(Baked *b) { return mem_held(&b->mem) + mem_held(&b->probed); }
 

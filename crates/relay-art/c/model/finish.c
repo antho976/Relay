@@ -53,6 +53,11 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
         join(&fan, c0, k == EDGE_WHOLE ? d1 : c1);
         join(&fan, d0, k == EDGE_WHOLE ? c1 : d1);
     }
+    // Of the edges only whose face a corner is of is asked from here on.
+    GONE(mem, e.start);
+    GONE(mem, e.ends);
+    GONE(mem, e.corners);
+    GONE(mem, e.corner_edge);
     for (uint32_t c = 0; c < corners; c++) { uint32_t r = root(&fan, c); AT(fan, c) = r; }
     for (uint32_t f = 0; f < faces; f++) { uint32_t r = root(&facet, f); AT(facet, f) = r; }
     Floats large = zeroes(mem, faces);
@@ -64,6 +69,8 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     sort_keyed(mem, &pairs, &spare, threads);
     U64s by_fan = {0};
     for (size_t i = 0; i < pairs.n; i++) if (!i || AT(pairs, i).key != AT(pairs, i - 1).key) PUSH(mem, by_fan, AT(pairs, i).key);
+    GONE(mem, pairs);
+    GONE(mem, spare);
     V3s fan_n = {0}, out = {0};
     SIZED(mem, fan_n, corners);
     FILL(fan_n, v3(0.f, 0.f, 0.f));
@@ -89,9 +96,17 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
         uint32_t g0 = AT(facet, b->f[0]), g1 = AT(facet, b->f[1]);
         if (g0 != g1) PUSH(mem, lines, (BentLine){{AT(fan, b->c[0]), AT(fan, b->c[1])}, {corner_at(m, b->c[0]), corner_at(m, b->c[1])}, {g0, g1}});
     }
-    finish_mend(mem, &fan_n, by_fan, lines, m, face_n);
-    SIZED(to, out, corners);
-    for (size_t c = 0; c < corners; c++) AT(out, c) = AT(fan_n, AT(fan, c));
+    Mem aside;
+    mem_open(&aside);
+    finish_mend(&aside, &fan_n, by_fan, lines, m, face_n);
+    mem_close(&aside);
+    // In the same list, from the last on: a fan goes by the number of its first corner, so none is written over before it was read.
+    for (size_t c = corners; c--;) AT(fan_n, c) = AT(fan_n, AT(fan, c));
+    mem_hand(to, mem, fan_n.p);
+    out = fan_n;
+    GONE(mem, by_fan);
+    GONE(mem, fan);
+    GONE(mem, facet);
     // What came with its own (the skin it was thinned from, a leaf's round crown) keeps them where it is soft.
     const Layer *own = mesh_layer(m, "normal");
     if (own && own->by == BY_POINT && own->data.kind == OF_V3) {
