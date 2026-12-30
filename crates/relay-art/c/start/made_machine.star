@@ -98,7 +98,7 @@ def latch_(o):
     parts.append(("bolt", solid.cyl(r, b - a, at=((a + b) / 2, 0, z), rot=(0, 90, 0), seg=20))); m = x0 + e * .12 + out
     parts.append(("bolt", solid.cyl(r * .5, h - z, at=(m, 0, (h + z) / 2), seg=16)))
     return parts, [seat_("knob", (m, 0, h), UP, None, (r * .5, r * .5)), seat_("plate", (x0 + e / 2, 0, t), UP, None, (e / 2, d / 2)), seat_("keeper", (w / 2 - w * .08, 0, t), UP, None, (w * .08, d / 2)), seat_("base", (0, 0, 0), DOWN, None, (w / 2, d / 2)), seat_("end", (b, 0, z), LEFT, UP, (r, r))]
-kind("latch", latch_, (.13, .045, .024), [("slid", 1., 0, 1)], .0025, ["plate", "bolt", "keeper"], fit=fit_x, loose=True, words=["bolt lock", "deadbolt"])
+kind("latch", latch_, (.13, .045, .024), [("slid", 1., 0, 1)], .0025, ["plate", "bolt", "keeper"], fit=lambda u, w: tuple([v * min(1, (w[0] or w[1]) * .9 / u[0]) for v in u]), loose=True, words=["bolt lock", "deadbolt"])
 def buckle_(o):
     w, d, h = o.w, o.d, o.h; t = min(w, d) * o.thick; r = o.round * min(w, d) / 2; f = solid.sheet(corners_(w, d, r), [corners_(w - 2 * t, d - 2 * t, max(r - t, r * .25))], h * .62, bev=0); parts = [("frame", f)]; x = -w * o.bar / 2
     if o.bar > 0: parts.append(("frame", box_(x - t * .4, x + t * .4, -d / 2 + t * .5, d / 2 - t * .5, h * .06, h * .56)))
