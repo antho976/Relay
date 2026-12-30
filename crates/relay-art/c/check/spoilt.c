@@ -18,6 +18,7 @@ void check_spoilt(Mem *m, const ProbeFile *f, const ProbeForm *s, unsigned threa
     SIZED(m, w.home, n);
     for (size_t t = 0; t < n; t++) { w.way.p[t] = unit(face_way(&s->mesh, t)); w.home.p[t] = AT(f->part, AT(s->tri, t)); }
     check_twins(&w);
+    check_points(&w);
     check_planes(&w);
     check_stance(&w);
     check_doors(&w);

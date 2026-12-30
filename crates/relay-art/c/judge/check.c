@@ -248,6 +248,7 @@ RigFindings judge_figure(Mem *m, const Figure *f, RigFindings cloth, unsigned th
     // What lies on the floor, a snake or a worm, is long and not tall.
     const float longest = mostf(tall, mostf(hi.c[0] - lo.c[0], hi.c[1] - lo.c[1]));
     if (!(longest >= 0.05f && tall <= 30.f)) SAY("size", false, rig_words(m, "it is %.2f m tall", (double)tall), "check the units it was exported in; a person is about 1.8 m");
+    judge_stands(m, f, g, tall, &out);
     // What a hand holds has its middle where that is.
     bool held = rig_joint(f, "gun") != NO_BONE || rig_joint(f, "trigger") != NO_BONE;
     if (bones > 1 && !held && fabsf(lo.c[2]) > 0.05f * mostf(tall, 0.2f) && lo.c[2] > -0.5f * tall) {

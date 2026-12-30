@@ -1,6 +1,5 @@
 // Materials that say what nobody means: all of it metal since nothing was said, solid leaves with a cut out picture, a solid thing laid over what is behind
 // it, a painted thing that is a lamp; a normal picture saved as a colour; a line where two pieces of the picture meet.
-#include "ask/look.h"
 #include "check/spoilt.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
@@ -8,14 +7,14 @@ V2 check_laid(const ProbeTex *t, V2 u) {
     const double c = cos(t->turn), s = sin(t->turn), x = (double)u.c[0] * t->size[0], y = (double)u.c[1] * t->size[1];
     return (V2){{(float)(c * x + s * y + t->by[0]), (float)(c * y - s * x + t->by[1])}};
 }
-static Rgba at_uv(const Picture *p, V2 u) {
+Rgba check_pixel(const Picture *p, V2 u) {
     const double x = (double)u.c[0] - floor((double)u.c[0]), y = (double)u.c[1] - floor((double)u.c[1]);
     size_t i = isfinite(x) ? place(x * (double)p->wide) : 0, k = isfinite(y) ? place(y * (double)p->high) : 0;
     if (i >= p->wide) i = p->wide - 1;
     if (k >= p->high) k = p->high - 1;
     return p->px[k * p->wide + i];
 }
-static bool picture(const CheckSpoilt *w, Mem *m, const ProbeMat *x, ProbeKind kind, Picture *o) {
+bool check_picture(const CheckSpoilt *w, Mem *m, const ProbeMat *x, ProbeKind kind, Picture *o) {
     const uint32_t i = x->tex[kind].image;
     const char *why;
     return i < w->f->images.n && w->f->images.p[i].p && look_picture(m, w->f->images.p[i].p, w->f->images.p[i].n, o, &why) && o->px && o->wide && o->high;
@@ -37,7 +36,7 @@ static void looked(const CheckSpoilt *w, const Ids *tris, const Picture *p, cons
             if (u + v > 1.) { u = 1. - u; v = 1. - v; }
             V2 q;
             for (int j = 0; j < 2; j++) q.c[j] = (float)((double)ua.c[j] + u * ((double)ub.c[j] - (double)ua.c[j]) + v * ((double)ud.c[j] - (double)ua.c[j]));
-            seen(of, at_uv(p, q), 1.);
+            seen(of, check_pixel(p, q), 1.);
         }
     }
 }
@@ -63,13 +62,13 @@ static void one(CheckSpoilt *w, const ProbeMat *x, const Ids *tris, double area,
     if (!uv) { if (x->blend && !drawn && x->color[3] > .985f && share_ > .02) check_told(w, "blend", F("%salphaMode is BLEND and nothing of it can be seen through (alpha %.2g)", of, (double)x->color[3]), "alphaMode OPAQUE: what is blended is drawn in no sure order, so its far side shows through its near one, and it casts no shadow", none(), NULL); return; }
     mem_open(&own);
     Picture p;
-    if (drawn && share_ > .005 && (x->blend || (!x->cut && !x->clear)) && picture(w, &own, x, PROBE_COLOR, &p)) {
+    if (drawn && share_ > .005 && (x->blend || (!x->cut && !x->clear)) && check_picture(w, &own, x, PROBE_COLOR, &p)) {
         Sums s = {0};
         looked(w, tris, &p, &x->tex[PROBE_COLOR], area, sums, &s);
         if (x->blend && s.all > 0. && s.full > .999 * s.all && x->color[3] > .985f) check_told(w, "blend", F("%salphaMode is BLEND and nothing of it can be seen through: %s of its picture is solid", of, share_of(m, s.full / s.all)), "alphaMode OPAQUE: what is blended is drawn in no sure order, so its far side shows through its near one, and it casts no shadow", none(), NULL);
         if (!x->blend && s.none > .05 * s.all && s.none < .97 * s.all && s.none + s.full > .8 * s.all) check_told(w, "cut_lost", F("%s%s of its picture is cut out (alpha 0) where it lies on the model, and its alphaMode is OPAQUE: it is drawn solid there", of, share_of(m, s.none / s.all)), "alphaMode MASK for leaves, hair and lace, BLEND for glass; or no alpha in the picture, if nothing is meant by it", none(), NULL);
     }
-    if (x->tex[PROBE_NORMAL].image != PROBE_NONE && share_ > .02 && picture(w, &own, x, PROBE_NORMAL, &p)) {
+    if (x->tex[PROBE_NORMAL].image != PROBE_NONE && share_ > .02 && check_picture(w, &own, x, PROBE_NORMAL, &p)) {
         Sums s = {0};
         looked(w, tris, &p, &x->tex[PROBE_NORMAL], area, sums, &s);
         const double a = s.sum[0] / most(s.all, 1.), b = s.sum[1] / most(s.all, 1.);
@@ -81,10 +80,10 @@ static void one(CheckSpoilt *w, const ProbeMat *x, const Ids *tris, double area,
 
 // ---- where two pieces of the picture meet
 /// Of a piece of the picture: how much of its rim there is on smooth surface, how much of that steps, and which way the colour goes there, all told.
-typedef struct { double rim, steps, by[3]; } Meet;
+typedef struct { double rim, steps, by[3], light; } Meet;      // light: how light it is on both sides, by how much of the rim
 LIST(Meet, Meets);
 /// A stretch of seam: the faces on its two sides, its ends, and how the colour goes from the one to the other.
-typedef struct { uint32_t f[2]; V3 end[2]; double by[3]; bool steps; } Seam;
+typedef struct { uint32_t f[2]; V3 end[2]; double by[3], light; bool steps; } Seam;
 LIST(Seam, Seams);
 static uint32_t top(Ids up, uint32_t v) { while (AT(up, v) != v) { AT(up, v) = AT(up, AT(up, v)); v = AT(up, v); } return v; }
 /// A little of the picture just inside a face, beside a place on its edge: the mean of a few pixels.
@@ -98,7 +97,7 @@ static bool beside(const Picture *p, const V2 u[2], V2 third, double along, doub
     if (deep < 0.) { nx = -nx; ny = -ny; }
     if (fabs(deep) < in + 1.) return false;
     out[0] = out[1] = out[2] = 0.;
-    for (int i = -1; i <= 1; i++) { const double t = (double)i, a = x + nx * in + ex / l * t, b = y + ny * in + ey / l * t; const Rgba c = at_uv(p, (V2){{(float)(a / w), (float)(b / h)}}); for (int k = 0; k < 3; k++) out[k] += (double)c.c[k] / 3.; }
+    for (int i = -1; i <= 1; i++) { const double t = (double)i, a = x + nx * in + ex / l * t, b = y + ny * in + ey / l * t; const Rgba c = check_pixel(p, (V2){{(float)(a / w), (float)(b / h)}}); for (int k = 0; k < 3; k++) out[k] += (double)c.c[k] / 3.; }
     return true;
 }
 static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
@@ -135,8 +134,8 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
         if (!torn) { const uint32_t x_ = top(up, f[0]), y_ = top(up, f[1]); AT(up, x_ < y_ ? y_ : x_) = x_ < y_ ? x_ : y_; continue; }
         // Shaded as one: an edge that is hard anyway may be painted as two.
         if (dot(AT(w->way, f[0]), AT(w->way, f[1])) < .9f || (w->f->parts.p[w->home.p[f[0]]].has_way && (dot(lit[0][0], lit[1][0]) < .9f || dot(lit[0][1], lit[1][1]) < .9f))) continue;
-        if (!read) { if (!picture(w, &own, x, PROBE_COLOR, &p)) break; read = true; }
-        double by[3] = {0., 0., 0.}, usual = 0.;
+        if (!read) { if (!check_picture(w, &own, x, PROBE_COLOR, &p)) break; read = true; }
+        double by[3] = {0., 0., 0.}, usual = 0., light = 0.;
         int n = 0;
         for (int k = 0; k < 6; k++) {
             const double at = (.5 + (double)k) / 6.;
@@ -144,20 +143,20 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
             if (!beside(&p, u[0], third[0], at, 1.5, a[0]) || !beside(&p, u[1], third[1], at, 1.5, a[1])) continue;
             const bool deep = beside(&p, u[0], third[0], at, 4.5, b[0]) && beside(&p, u[1], third[1], at, 4.5, b[1]);
             n++;
-            for (int j = 0; j < 3; j++) { by[j] += a[1][j] - a[0][j]; if (deep) usual += (fabs(b[0][j] - a[0][j]) + fabs(b[1][j] - a[1][j])) / 6.; }
+            for (int j = 0; j < 3; j++) { by[j] += a[1][j] - a[0][j]; light += (a[0][j] + a[1][j]) / 6.; if (deep) usual += (fabs(b[0][j] - a[0][j]) + fabs(b[1][j] - a[1][j])) / 6.; }
         }
         if (n < 2) continue;
-        Seam one_ = {.f = {f[0], f[1]}, .end = {end[0], end[1]}};
+        Seam one_ = {.f = {f[0], f[1]}, .end = {end[0], end[1]}, .light = light / (double)n};
         for (int j = 0; j < 3; j++) one_.by[j] = by[j] / (double)n;
         const double step = (fabs(one_.by[0]) + fabs(one_.by[1]) + fabs(one_.by[2])) / 3.;
         // The change across it, all along it the same way, and more than there is beside it.
-        one_.steps = step > 9. && step > 1.5 * usual / (double)n;
+        one_.steps = step > 7. && step > 1.5 * usual / (double)n;
         PUSH(&own, l, one_);
     }
     // A piece that is of another colour than all it meets, all round: what one paints piece by piece. One that is so in places is so by what is drawn there.
     Meets of = {0};
     SIZED(&own, of, w->way.n);
-    FILL(of, ((Meet){0., 0., {0., 0., 0.}}));
+    FILL(of, ((Meet){0., 0., {0., 0., 0.}, 0.}));
     for (size_t i = 0; i < l.n; i++) for (int k = 0; k < 2; k++) {
         const uint32_t c = top(up, l.p[i].f[k]);
         if (c == top(up, l.p[i].f[1 - k])) continue;
@@ -166,6 +165,7 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
         q->rim += far;
         if (!l.p[i].steps) continue;
         q->steps += far;
+        q->light += far * l.p[i].light;
         for (int j = 0; j < 3; j++) q->by[j] += (k ? 1. : -1.) * far * l.p[i].by[j];
     }
     ProbeSpots at = {0};
@@ -176,8 +176,9 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
         double step = 0.;
         for (int k = 0; k < 2; k++) {
             const Meet *q = &AT(of, top(up, l.p[i].f[k]));
+            // In a dark picture a small step is a large part of what light there is.
             const double go = (fabs(q->by[0]) + fabs(q->by[1]) + fabs(q->by[2])) / 3. / most(q->steps, 1e-12);
-            if (q->rim > .12 * (double)w->s->big && q->steps > .8 * q->rim && go > 24.) { told = true; step = most(step, go); }
+            if (q->rim > .12 * (double)w->s->big && q->steps > .8 * q->rim && (go > 24. || (go > 9. && go > .3 * q->light / most(q->steps, 1e-12)))) { told = true; step = most(step, go); }
         }
         if (!told || !l.p[i].steps) continue;
         const float far = len(sub(l.p[i].end[1], l.p[i].end[0]));

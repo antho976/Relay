@@ -191,12 +191,45 @@ static V3 lit(const CheckSpoilt *w, uint32_t tri, V3 at) {
     for (size_t k = 0; k < 3; k++) { const float d = len(sub(AT(w->f->at, t->v[k]), at)); if (d < near) { near = d; best = k; } }
     return AT(w->f->way, t->v[best]);
 }
+typedef struct { bool read, is; Picture p; } Bumps;
+LIST(Bumps, Bumpses);
+/// Whether its normal picture leans beside an edge as one does that was baked for these normals: it sets the light right again.
+static bool leant(const CheckSpoilt *w, Mem *m, Bumpses *of, size_t edge, const uint32_t f[2]) {
+    const uint32_t mat = AT(w->f->parts, AT(w->home, f[0])).mat;
+    if (mat >= w->f->mats.n || w->f->mats.p[mat].tex[PROBE_NORMAL].image == PROBE_NONE) return false;
+    const ProbeMat *x = &w->f->mats.p[mat];
+    Bumps *b = &AT(*of, mat);
+    if (!b->read) { b->read = true; b->is = check_picture(w, m, x, PROBE_NORMAL, &b->p); }
+    if (!b->is) return true;
+    const Edge *e = &AT(w->s->edges.ends, edge);
+    const V3 mid = lerp(AT(w->s->mesh.at, e->v[0]), AT(w->s->mesh.at, e->v[1]), .5f);
+    double lean = 0.;
+    for (int k = 0; k < 2; k++) {
+        const Tri *c = &AT(w->f->tris, AT(w->s->tri, f[k]));
+        double by[3] = {0., 0., 0.};
+        // The middle of the edge, a little way in.
+        size_t third = 0;
+        float far = -1.f;
+        const V3 along = unit(sub(AT(w->s->mesh.at, e->v[1]), mid));
+        for (size_t j = 0; j < 3; j++) { const V3 d = sub(AT(w->f->at, c->v[j]), mid); const float q = len(sub(d, mul(along, dot(d, along)))); if (q > far) { far = q; third = j; } }
+        for (size_t j = 0; j < 3; j++) by[j] = j == third ? .04 : .48;
+        V2 u = {{0.f, 0.f}};
+        for (size_t j = 0; j < 3; j++) { const V2 o = AT(w->f->uv, c->v[j]); for (int q = 0; q < 2; q++) u.c[q] += (float)by[j] * o.c[q]; }
+        const Rgba p = check_pixel(&b->p, check_laid(&x->tex[PROBE_NORMAL], u));
+        lean += hypot((double)p.c[0] - 127.5, (double)p.c[1] - 127.5) / 127.5 * (double)x->bump / 2.;
+    }
+    return lean > .2;
+}
 static void smeared(CheckSpoilt *w) {
-    Mem *m = w->m;
+    Mem *m = w->m, own;
     const EdgeMap *e = &w->s->edges;
     const Mesh *s = &w->s->mesh;
     const float least_ = .02f * w->s->big;
     double hard = 0., round_ = 0.;
+    Bumpses pictures = {0};
+    mem_open(&own);
+    SIZED(&own, pictures, w->f->mats.n);
+    for (size_t i = 0; i < pictures.n; i++) pictures.p[i] = (Bumps){.read = false};
     ProbeSpots l = {0};
     ProbeMarks marks = {0};
     for (size_t i = 0; i < e->ends.n; i++) {
@@ -206,8 +239,7 @@ static void smeared(CheckSpoilt *w) {
         const float turn = dot(n0, n1), long_ = len(sub(b, a));
         if (turn > .5f || turn < -.9f || long_ < least_) continue;
         const ProbePart *part = &AT(w->f->parts, AT(w->home, f[0]));
-        // A picture baked for these normals can set the light right again: that is seen in the picture, not here.
-        if (!part->has_way || (part->mat < w->f->mats.n && w->f->mats.p[part->mat].tex[PROBE_NORMAL].image != PROBE_NONE)) continue;
+        if (!part->has_way) continue;
         bool narrow = false;
         for (int k = 0; k < 2; k++) {
             const Tri3 c = tri_of(w, f[k]);
@@ -218,7 +250,7 @@ static void smeared(CheckSpoilt *w) {
         hard += (double)long_;
         bool one = true;
         for (int k = 0; k < 2; k++) { const V3 p = k ? b : a, x = lit(w, f[0], p), y = lit(w, f[1], p); one = one && dot(x, y) > .95f && dot(x, n0) < .94f; }
-        if (!one) continue;
+        if (!one || leant(w, &own, &pictures, i, f)) continue;
         round_ += (double)long_;
         PUSH(m, l, ((ProbeSpot){lerp(a, b, .5f), long_, 1, AT(w->home, f[0]), NULL}));
         if (w->f->marked) { PUSH(m, marks.lines, a); PUSH(m, marks.lines, b); }
@@ -227,5 +259,6 @@ static void smeared(CheckSpoilt *w) {
         const ProbeSpots g = probe_grouped(m, &l, w->s->big * .08f);
         check_told(w, "smeared", F("%s of edges of 60 degrees and more between flat sides are shaded as if they were round, %.0f %% of all such: light smears over the sides: %s", probe_mm(m, round_), round_ / hard * 100., probe_where(m, w->f, &g, 3, NULL)), "split the normals where two faces meet at more than 40 degrees or so", g, "m")->marks = marks;
     }
+    mem_close(&own);
 }
 void check_planes(CheckSpoilt *w) { flicker(w); cracks(w); smeared(w); }

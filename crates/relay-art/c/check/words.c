@@ -1,7 +1,6 @@
 // Words that read back to front: a row of letters in a colour picture, held against the letters of the two fonts we have, and against those in a mirror;
 // and which way round the picture lies where they are. A row that is not surely letters is none.
 #include <math.h>
-#include "ask/look.h"
 #include "check/spoilt.h"
 #include "model/font.h"
 #include "model/model.h"

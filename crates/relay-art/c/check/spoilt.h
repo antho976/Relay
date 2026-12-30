@@ -1,6 +1,7 @@
 // What an agent does to a sound model by mistake and nobody hears of till the game shows it (c/spoil/ways.py, c/cloud/79.md): of any file, as c/probe
 // reads it. Each line has the part, the place and the number; of what is well not a word. How sure each has to be was measured on 155 sound files.
 #pragma once
+#include "ask/look.h"
 #include "probe/probe.h"
 
 typedef struct { Mem *m; const ProbeFile *f; const ProbeForm *s; unsigned threads; ProbeFinds *out; V3s way; Ids home; } CheckSpoilt;      // way: of each triangle of s->mesh, one long; home: the part of each
@@ -12,9 +13,12 @@ void check_planes(CheckSpoilt *w);       // planes.c: two sides in one plane, cr
 void check_stance(CheckSpoilt *w);       // stance.c: askew on the ground, far from its own origin; what a version for far off has lost
 void check_doors(CheckSpoilt *w);        // doors.c: a hull that shuts a way through
 void check_stuffs(CheckSpoilt *w);       // stuffs.c: materials that say what nobody means
+void check_points(CheckSpoilt *w);       // points.c: a point drawn out after its picture was laid
 void check_words(CheckSpoilt *w);        // words.c: letters that read back to front
 /// Where a point of the file lies on a picture, after what the file lays between them.
 V2 check_laid(const ProbeTex *t, V2 u);
+bool check_picture(const CheckSpoilt *w, Mem *m, const ProbeMat *x, ProbeKind kind, Picture *o);      // false: it has none that can be read
+Rgba check_pixel(const Picture *p, V2 u);
 ProbeFind *check_told(CheckSpoilt *w, const char *check, const char *message, const char *fix, ProbeSpots at, const char *unit);
 /// Faces for its picture, where one is asked for.
 void check_face(const CheckSpoilt *w, ProbeMarks *to, uint32_t tri);

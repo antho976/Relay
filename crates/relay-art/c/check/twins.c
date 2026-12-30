@@ -64,7 +64,7 @@ static D3 across(D3 p, int axis, double at) { p.c[axis] = 2. * at - p.c[axis]; r
 
 typedef struct { int axis; double at; double fits, off; } Glass;      // a mirror: across which way, where; the share of the surface that is the same in it
 typedef struct { uint32_t a, b; int axis; double far, turned, size; D3 by; } Odd;
-LIST(Odd, Odds);
+LIST(Odd, OddOnes);
 enum { MOST = 1500, RING = 64 };
 /// Of each piece: the one that lies where it would be in the mirror (itself, where it goes through its middle), or none.
 static double fit(const Bulks *l, int axis, double at, double near, Ids *to) {
@@ -119,7 +119,7 @@ void check_twins(CheckSpoilt *w) {
             if (fits > best[axis].fits) { best[axis] = (Glass){axis, at[k], fits, 0.}; copy(to[axis].p, tried.p, n * sizeof *tried.p); }
         }
     }
-    Odds odd = {0};
+    OddOnes odd = {0};
     for (int g = 0; g < 2; g++) {
         const Glass *x = &best[g];
         // Of what does not fit no more than a few pieces: a model whose order is another says nothing.

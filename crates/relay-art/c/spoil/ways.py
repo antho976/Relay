@@ -98,12 +98,13 @@ def every(g, m, by=None):
 
 # ---- shape
 def face_turned(g, x):
-    q, f, at = patch(g)
+    q, f, _ = patch(g)
     g.split(q)
     q.tris[f] = q.tris[f][:, ::-1]
-    return told(at, q.name)
+    return told(q.at[q.tris[f].ravel()], q.name)
 def hole(g, x):
-    q, f, at = patch(g)
+    q, f, _ = patch(g)
+    at = q.at[q.tris[f].ravel()]
     g.keep(q, np.setdiff1d(np.arange(len(q.tris)), f))
     return told(at, q.name)
 def in_air(g, x):
@@ -660,7 +661,7 @@ WAYS = [  # name, what of the sound one, the harm, what a player sees, the check
     ("crack", nothing, crack, "light through a crack", "crack hole"),
     ("spike", nothing, spike, "a spike", "spike"),
     ("tilted", nothing, tilted, "it stands askew", "foot tilted"),
-    ("origin_far", nothing, origin_far, "it turns about, and is put, somewhere else", "origin pivot"),
+    ("origin_far", nothing, origin_far, "it turns about, and is put, somewhere else", "origin pivot root"),
     ("twin_missing", nothing, twin_missing, "one of a pair is gone", "odd_one"),
     ("part_turned", nothing, part_turned, "one of a pair is askew", "odd_one"),
     ("part_larger", nothing, part_larger, "one of a pair is larger", "odd_one"),
@@ -681,7 +682,7 @@ WAYS = [  # name, what of the sound one, the harm, what a player sees, the check
     ("glow_all", nothing, glow_all, "it is white in the dark", "glow_all"),
     ("picture_missing", nothing, picture_missing, "no picture", "picture"),
     ("names_left", nothing, names_left, "nothing", "name names"),
-    ("far_lost", far_ready, far_lost, "the handle goes as one walks away", "far_lost"),
+    ("far_lost", far_ready, far_lost, "the handle goes as one walks away", "lod_lost"),
     ("hull_shuts", nothing, hull_shuts, "one bumps into an open door", "collision"),
     ("weights_none", nothing, weights_none, "skin stays behind", "weights torn"),
     ("weights_wrong", nothing, weights_wrong, "skin drawn over the body", "weights torn"),

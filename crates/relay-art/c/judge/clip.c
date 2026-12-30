@@ -190,6 +190,12 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
             if (loose > 1.f && steps.p[i] < 120.f) continue;
             if (!AT(swings, j) && steps.p[i] * c->fps / 30.f > 12.f && steps.p[i] > round * 3.5f * loose + 2.f) PUSH(m, jumps, (Jump){steps.p[i], j, i + 1});
         }
+        // One pose that is out of line and back in the next: each of its two steps hides the other above.
+        for (size_t i = 1; i + 1 < n && loose <= 1.f && !AT(swings, j); i++) {
+            const float to = steps.p[i - 1], from = steps.p[i], less = leastf(to, from);
+            const float round = mostf(i > 1 ? steps.p[i - 2] : 0.f, i + 1 < many ? steps.p[i + 1] : 0.f);
+            if (less * c->fps / 30.f > 12.f && less > round * 3.5f + 2.f && turn_between(AT(c->frames.p[i - 1], j).r, AT(c->frames.p[i + 1], j).r) < less * .5f && !(arm && c->events.n)) PUSH(m, jumps, (Jump){less, j, i});
+        }
         if (AT(swings, j) || AT(lames, j) || b->parent == NO_BONE || AT(f->joints, b->parent).parent == NO_BONE) continue;
         float own = len(b->rest.t), off = 0.f;
         for (size_t i = 0; i < n; i++) off = mostf(off, fabsf(len(AT(c->frames.p[i], j).t) - own));
