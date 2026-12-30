@@ -4,6 +4,7 @@
 #include "review/cut.h"
 
 enum { EDGE = 4 };                          // pixels round the outline on a plate
+static const double FINEST = 1200.;        // pixels along a picture where the body's shadow is laid on it, at the most
 static const double EVEN = .02;             // over how much of its length, to each side and twice, the ovals are evened out
 double hewn_at(const RHewnView *v, D3 p, double at[2]) {
     const D3 to = dsub(p, v->from);
@@ -262,7 +263,8 @@ static void places(void *of, size_t from, size_t to) {
         if (h->first == h->second) {
             const HewnPlate *p = &b->plate[h->first];
             const double off = (double)on_plate(&p->thick, p->w, p->h, q[h->first][0], q[h->first][1]) / most((double)b->most, 1e-6);
-            const double half = most(b->deep * (b->bulge > 0. ? pow(most(off, 0.), b->bulge) : 1.), 1e-9 * b->deep);
+            // Never so thin that no point of the grid falls into it.
+            const double half = most(b->deep * (b->bulge > 0. ? pow(most(off, 0.), b->bulge) : 1.), b->cell);
             const D3 mid = dmul(dadd(h->lo, h->hi), .5);
             const double deep = fabs(ddot(dsub(at, mid), p->of->back));
             AT(*b->g, i) = (float)within(deep / half, 0., 1e9); AT(*b->r, i) = (float)half;
@@ -385,7 +387,7 @@ Grid hewn_grid(Mem *m, const RHewn *h, double cell, double side, unsigned thread
         struct Least *l = &b.low[v];
         double px[2];
         // So large that no pixel is missed between two places.
-        l->by = 1.5 * cell / hewn_at(p->of, mid, px);
+        l->by = most(1.5 * cell / hewn_at(p->of, mid, px), (double)(p->w > p->h ? p->w : p->h) * p->by / FINEST);
         for (int k = 0; k < 2; k++) l->from[k] = p->from[k];
         l->w = place(ceil((double)p->w * p->by / l->by)) + 1;
         l->h = place(ceil((double)p->h * p->by / l->by)) + 1;
@@ -421,7 +423,7 @@ double hewn_covers(Mem *m, const Grid *g, const RHewnView *v, double *out) {
     const HewnPlate p = hewn_plate(&own, v, 256., 1);
     double px[2], in = 0., none = 0., past = 0.;
     const D3 mid = d3((double)g->lo.c[0] + (double)(g->cell * (float)g->n[0]) / 2., (double)g->lo.c[1] + (double)(g->cell * (float)g->n[1]) / 2., (double)g->lo.c[2] + (double)(g->cell * (float)g->n[2]) / 2.);
-    const double by = 1.5 * (double)g->cell / hewn_at(v, mid, px);
+    const double by = most(1.5 * (double)g->cell / hewn_at(v, mid, px), (double)(p.w > p.h ? p.w : p.h) * p.by / FINEST);
     // The shadow may be larger than the outline: half as much again on each side.
     const double wide = (double)p.w * p.by, high = (double)p.h * p.by, from[2] = {p.from[0] - wide / 2., p.from[1] - high / 2.};
     const size_t w = place(ceil(2. * wide / by)) + 1, h = place(ceil(2. * high / by)) + 1;

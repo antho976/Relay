@@ -93,7 +93,13 @@ static RD2sList loops_of(Mem *m, const Floats *f, size_t w, size_t h, double by)
     Ids next = {0};
     RD2sList all = {0}, o = {0};
     SIZED(m, v, W * H); SIZED(m, next, 2 * W * H); FILL(next, UINT32_MAX);
-    for (size_t i = 0; i < v.n; i++) { const float x = evened(f, w, h, (long)(i % W) - 1, (long)(i / W) - 1); AT(v, i) = x == 0.f ? 1e-6f : x; }
+    for (size_t i = 0; i < v.n; i++) { 
+        const size_t x = i % W, y = i / W;
+        const float is = evened(f, w, h, (long)x - 1, (long)y - 1);
+        // A horn or a tip one pixel wide stays.
+        const bool in = x && y && x <= w && y <= h && AT(*f, (y - 1) * w + x - 1) > 0.f;
+        AT(v, i) = in ? mostf(is, .1f) : is == 0.f ? -1e-6f : is;
+    }
     for (size_t y = 0; y + 1 < H; y++) for (size_t x = 0; x + 1 < W; x++) {
         const size_t i = y * W + x, edge[4] = {2 * i, 2 * (i + 1) + 1, 2 * (i + W), 2 * i + 1};      // top, right, bottom, left
         const bool c[4] = {AT(v, i) > 0.f, AT(v, i + 1) > 0.f, AT(v, i + W + 1) > 0.f, AT(v, i + W) > 0.f};     // round it from top left
