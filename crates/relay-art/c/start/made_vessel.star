@@ -75,11 +75,11 @@ def handle_(o):
 kind("handle", handle_, (.014, .085, .036), [("round", .75, 0, 1), ("thick", .24, .05, .6)], fit=fit_y, words=["ear", "pull", "grab"])
 def bail_(o):
     # From the left end over to the right one, both at z = 0.
-    t = o.d; e = o.w / 2; path_ = [(e * cos(pi * i / 32), 0, (o.h - t / 2) * sin(pi * i / 32)) for i in range(33)]
+    t = o.d / 2.6 if o.grip > 0 or o.asked == None else o.d; e = o.w / 2; path_ = [(e * cos(pi * i / 32), 0, (o.h - (o.d if o.grip > 0 else t) / 2) * sin(pi * i / 32)) for i in range(33)]
     loops = [solid.sweep("round", [(e, 0, 0)] + path_[1:-1] + [(-e, 0, 0)], size=t, seg=12)]
     if o.grip > 0: a = int(16 - o.grip * 14); loops.append(solid.sweep("round", path_[a:33 - a], size=t * 2.6, seg=20))
     return [("wire", loops[0])] + ([("grip", loops[1])] if len(loops) > 1 else []), [seat_("top", (0, 0, o.h), UP, None, (e * .3, t / 2)), seat_("left end", (e, 0, 0), DOWN, None, (t / 2, t / 2)), seat_("right end", (-e, 0, 0), DOWN, None, (t / 2, t / 2))]
-kind("bail", bail_, (.28, .008, .15), [("grip", .3, 0, .9)], parts=["wire", "grip"], fit=lambda u, w: (w[0], u[1] * w[0] / u[0], u[2] * w[0] / u[0]), words=["bucket handle"])
+kind("bail", bail_, (.28, .020, .15), [("grip", .3, 0, .9)], parts=["wire", "grip"], fit=lambda u, w: (w[0], u[1] * w[0] / u[0], u[2] * w[0] / u[0]), words=["bucket handle"])
 def knob_(o):
     n = o.neck; z = 1 - o.round * .999; line = [(n * 1.25, -o.sunk / o.h), (n * 1.25, .06), (n, .14), (n, .34)]; a, b = .34, 1
     line += [(mix(n, 1, sin(t * pi / 2)), a + .30 * (1 - cos(t * pi / 2))) for t in steps_(6)[1:]] if o.round > .02 else [(1, .40)]
@@ -88,9 +88,12 @@ def knob_(o):
     return [("knob", solid.loft([[(x * r * o.w / 2, y * r * o.d / 2, z * o.h) for x, y in sec] for r, z in line]))], [seat_("end", (0, 0, o.h), UP, None, (o.w * .2, o.d * .2)), seat_("neck", (0, 0, o.h * .24), UP, None, (n * o.w / 2, n * o.d / 2)), seat_("base", (0, 0, 0), DOWN, None, (n * o.w / 2, n * o.d / 2))]
 kind("knob", knob_, (.034, .034, .034), [("neck", .45, .1, 1), ROUND(.8), SQUARE], fit=lambda u, w: u, words=["pommel", "button", "finial", "stud"])
 def spout_(o):
-    # Out along z, then up y: its mouth's middle is at (0, d - r, h).
-    r = o.w / 2; e = max(o.d - r * o.taper, 0); path_ = path.even([(0, e * pow(t, 1 + o.bend * 2.2), (o.h - r * o.taper * .3) * (t if o.bend < .05 else sin(t * pi / 2) if o.bend > .6 else mix(t, sin(t * pi / 2), o.bend))) for t in steps_(24)], n=28)
-    way = vec.norm(vec.sub(path_[-1], path_[-2])); k = lambda t: mix(1, o.taper, t); hole = lambda t: max(mix(1, o.taper, t) - o.wall / r, .1)
+    # Out along z, then up y; the middle of its root is the origin.
+    r = o.w / 2; way = (0, 1, 0); path_ = []
+    for _ in range(4):          # its rim leans, and has to end in the box
+        e = max(o.d - r - r * o.taper * way[2], r * .1); top = max(o.h - r * o.taper * way[1], o.h * .1)
+        path_ = path.even([(0, e * pow(t, 1 + o.bend * 2.2), top * mix(t, sin(t * pi / 2), clamp(o.bend / .6, 0, 1))) for t in steps_(24)], n=28); way = vec.norm(vec.sub(path_[-1], path_[-2]))
+    k = lambda t: mix(1, o.taper, t); hole = lambda t: max(mix(1, o.taper, t) - o.wall / r, .1)
     if o.wall > r * o.taper * .8: return "its walls are %g thick, more than fits in it: %g wide at its mouth" % (o.wall, r * 2 * o.taper)
     more = vec.add(path_[-1], vec.mul(way, r)); long_ = [(0, 0, -r)] + path_[1:] + [more]
     body = solid.sweep("round", ([(0, 0, -o.sunk)] if o.sunk else []) + path_, size=o.w, scale=k, seg=24, up=LEFT).cut(solid.sweep("round", long_, size=o.w, scale=hole, seg=24, up=LEFT))

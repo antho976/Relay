@@ -3,10 +3,12 @@ def hull_(o):
     # Sections across, one after another from the bow to the stern; hollow: the same, `wall` smaller, is taken out from above.
     w, d, h, t = o.w, o.d, o.h, o.wall; n = 24; m = 9; full = 1 / (1.25 + 1.5 * o.bow); p = mix(1.05, 2.8, o.round)
     if t * 2.5 > min(w, h): return "its skin is %g thick, more than fits in %g by %g" % (t, w, h)
+    broad = [1]
     def shape(u):       # half as wide as the box, how high its keel and its rail are, at u from the bow (0) to the stern (1)
-        a = clamp(u / (1 - full + .25), 0, 1); b = sin(a * pi / 2); b = pow(b, 1 + .5 * o.bow); s = clamp((u - .55) / .45, 0, 1); b *= mix(1, o.stern, s * s * (3 - 2 * s))
+        a = clamp(u / (1 - full + .25), 0, 1); b = sin(a * pi / 2); b = pow(b, 1 + .5 * o.bow); s = clamp((u - .55) / .45, 0, 1); b *= mix(1, o.stern, s * s * (3 - 2 * s)) / broad[0]
         keel = (.42 * o.sheer + .28) * h * pow(1 - clamp(u / .3, 0, 1), 2.2) + h * .10 * pow(clamp((u - .75) / .25, 0, 1), 2) * (1 if o.stern < 1 else 0)
         return max(b, .02), keel, h * (1 - .30 * o.sheer * (1 - pow(abs(1 - u / .62), 1.8) if u < .62 else 1 - pow((u - .62) / .38, 2) * .45))
+    broad = [max([shape(i / n)[0] for i in range(n + 1)])]
     def body(shrink, y0, y1, more):
         loops = []
         for i in range(n + 1):

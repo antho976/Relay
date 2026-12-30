@@ -2,16 +2,16 @@
 def blade_(o):
     # Its edges look to the left and the right (two) or one to the right, its flat to the front. taper: how wide it still is where its point begins.
     w, t, h = o.w, o.d, o.h; p = clamp(o.point, .02, .95); two = o.edges == 2; loops = []
+    at_ = lambda u: mix(1, o.taper, min(u / (1 - p), 1)) * max(1 - pow(max((u - 1 + p) / p, 0), 1.55), .012)          # how wide it is there
     for i in range(17):
-        u = i / 8 * (1 - p) if i <= 8 else 1 - p + (i - 8) / 8 * p; q = max((u - 1 + p) / p, 0); x = mix(1, o.taper, min(u / (1 - p), 1)) if p < 1 else 1
-        x *= max(1 - pow(q, 1.55), .012); f = mix(1, .62, u) * max(min(1, (1 - q) * 2.2 + .06), .06); hw = w / 2 * x; ht = t / 2 * f; g = o.groove * .5 * hw * (1 - clamp((u - .62) / .12, 0, 1)); deep = ht * (.45 if o.groove > 0 and u < .74 else 1)
+        u = i / 8 * (1 - p) if i <= 8 else 1 - p + (i - 8) / 8 * p; q = max((u - 1 + p) / p, 0); x = at_(u); f = mix(1, .62, u) * max(min(1, (1 - q) * 2.2 + .06), .06); hw = w / 2 * x; ht = t / 2 * f; g = o.groove * .5 * hw * (1 - clamp((u - .62) / .12, 0, 1)); deep = ht * (.45 if o.groove > 0 and u < .74 else 1)
         c = o.curve * h * u * u + (0 if two else w / 2 * (1 - x))
         if two: s = [(-hw, 0), (-g - .12 * hw, -ht), (-g, -deep), (g, -deep), (g + .12 * hw, -ht), (hw, 0), (g + .12 * hw, ht), (g, deep), (-g, deep), (-g - .12 * hw, ht)] if o.groove > 0 else [(-hw, 0), (0, -ht), (hw, 0), (0, ht)]
         else: m = hw * .1; s = [(-hw, 0), (m, -ht), (m + .1 * hw, -deep), (m + g * 1.2 + .15 * hw, -deep), (m + g * 1.2 + .25 * hw, -ht), (hw, -ht), (hw, ht), (m + g * 1.2 + .25 * hw, ht), (m + g * 1.2 + .15 * hw, deep), (m + .1 * hw, deep), (m, ht)] if o.groove > 0 else [(-hw, 0), (m, -ht), (hw, -ht), (hw, ht), (m, ht)]
         loops.append([(a + c, b, u * h) for a, b in s])
     at = lambda u: o.curve * h * u * u
     return [("blade", solid.loft(loops))], [seat_("shoulder", (0, 0, 0), DOWN, None, (w / 2, t / 2)), seat_("tip", (at(1) + (0 if two else w * .49), 0, h), UP), seat_("front", (at(.4) + (0 if two else w * .2), -t * .41, h * .4), FRONT, UP, (w * .3, h * .3)), seat_("back", (at(.4) + (0 if two else w * .2), t * .41, h * .4), BACK, UP, (w * .3, h * .3)),
-        seat_("right edge", (at(.4) - w * .46, 0, h * .4), RIGHT, UP, (0, h * .4)), seat_("left edge", (at(.4) + w * (.46 if two else .5), 0, h * .4), LEFT, UP, (0, h * .4))]
+        seat_("right edge", (at(.4) + (0 if two else w / 2 * (1 - at_(.4))) - w / 2 * at_(.4), 0, h * .4), RIGHT, UP, (0, h * .4)), seat_("left edge", (at(.4) + w / 2 * (at_(.4) if two else 1), 0, h * .4), LEFT, UP, (0, h * .4))]
 kind("blade", blade_, (.05, .0055, .78), [("taper", .62, .02, 1.6), ("point", .16, .02, .95), ("curve", 0., -.4, .4), ("groove", 0., 0, .9), ("edges", 2, 1, 2)], fit=fit_not, words=["sword", "knife"])
 def oval_(o, wide, n=24, m=16, square=0):
     # A bar with an oval section, `wide(t)` times as wide as the box at t of its length.

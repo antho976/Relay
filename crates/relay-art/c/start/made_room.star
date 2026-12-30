@@ -3,7 +3,7 @@ def feet_(l): return [seat_(n, p, DOWN) for n, p in l]
 def chair_(o):
     w, d, h, t = o.w, o.d, o.h, o.wall; z = h * o.seat; g = min(t * 1.7, w * .2); k = tan(radians(o.lean)); up = h - z; y1 = d / 2 - (k * up if o.back else 0); sp = o.splay * z
     if z <= t * 2 or up <= t: return "its seat is %g high and %g thick, in a height of %g" % (z, t, h)
-    if y1 - d * .1 < -d / 2 + g: return "leaning %g degrees its back takes all its depth" % o.lean
+    if y1 - d * .1 < -d / 2 + g + sp: return "its back leans %g and its legs stand %g out, and nothing is left of its seat: more depth, or less `lean` or `splay`" % (o.lean, o.splay)
     x = w / 2 - g / 2; parts = [("seat", box_(-w / 2, w / 2, -d / 2 + sp, y1, z - t, z))]; feet = []; yb = y1 - g / 2
     for side, sx in (("left", 1), ("right", -1)):
         for end, y in (("front", -d / 2 + g / 2), ("back", yb)):

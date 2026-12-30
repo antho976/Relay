@@ -13,7 +13,7 @@ def boxed(o):
     return [("box", walls_(o.w, o.d, o.h, o.wall, o.round * min(o.w, o.d) / 2, o.foot))], box_seats(o.w, o.d, o.h, o.wall, o.foot)
 kind("box", boxed, (.32, .22, .16), [("round", 0., 0, 1), ("foot", 1., .3, 1)], .008, words=["case", "tray", "bin", "trunk", "container", "coffer"])
 def crate_(o):
-    w, d, h, t = o.w, o.d, o.h, o.wall; n = o.slats; k = h / n; g = k * o.gap; p = t * 2.2; parts = []; b = w / max(int(w / k + .5), 2)
+    w, d, h, t = o.w, o.d, o.h, o.wall; n = o.slats; k = h / n; g = min(k, w * .2) * o.gap; p = t * 2.2; parts = []; b = w / max(int(w / k + .5), 2)
     if t * 5 > min(w, d): return "its boards are %g thick, more than fits in %g by %g" % (t, w, d)
     for x in (-1, 1):
         for y in (-1, 1): parts.append(("posts", box_(min(x * (w / 2 - t), x * (w / 2 - t - p)), max(x * (w / 2 - t), x * (w / 2 - t - p)), min(y * (d / 2 - t), y * (d / 2 - t - p)), max(y * (d / 2 - t), y * (d / 2 - t - p)), t * .5, h - t * .5)))

@@ -6,20 +6,20 @@ def strap_(o):
         w = o.asked if type(o.asked) == "float" else o.asked[0] if o.asked else w; t = w * o.h / o.w if type(o.asked) != "tuple" else o.asked[2]; p = [tuple(q) for q in o.path]
         return [("strap", solid.sweep([(-w / 2, -t / 2), (w / 2, -t / 2), (w / 2, t / 2), (-w / 2, t / 2)], p))], [seat_("end", p[-1], vec.norm(vec.sub(p[-1], p[-2])), None, (w / 2, t / 2)), seat_("base", p[0], vec.norm(vec.sub(p[0], p[1])), None, (w / 2, t / 2))]
     line = [(-r, 0), (r, 0), (r, d - k)] + [(r * cos(pi * i / m), d - k + k * sin(pi * i / m)) for i in range(1, m)] + [(-r, d - k)]; gap = w * .8
-    if k + gap * o.holes > d: return "%d holes do not fit in %g" % (o.holes, d)
+    if k + gap * o.holes > d: return "%d holes do not fit in %g: fewer `holes`, 0 for none" % (o.holes, d)
     holes = [[(w * .07 * cos(2 * pi * j / 12), d - k - gap * (i + .3) + w * .07 * sin(2 * pi * j / 12)) for j in range(12)] for i in range(o.holes)]
     return [("strap", solid.sheet(line, holes, t, bev=0))], [seat_("end", (0, d, t / 2), BACK, UP, (r, t / 2)), seat_("base", (0, 0, t / 2), FRONT, UP, (r, t / 2)), seat_("middle", (0, d / 2, t), UP, None, (r, d / 2)), seat_("under", (0, d / 2, 0), DOWN, BACK, (r, d / 2))] + [seat_("hole", (0, d - k - gap * (i + .3), t), UP, None, (w * .07, w * .07)) for i in range(o.holes)]
 kind("strap", strap_, (.035, .60, .0035), [("holes", 5, 0, 60), ("point", .6, 0, 1)], takes=["path"], fit=lambda u, w: tuple([v * w[0] * 2 / u[0] for v in u]) if w[0] else u, words=["belt", "band", "ribbon"])
 def pouch_(o):
-    w, d, h, t = o.w, o.d, o.h, o.wall; y1 = d / 2; loops = []; full = o.full; hb = h * (.96 if o.flap > 0 else 1); sq = .55
+    w, d, h, t = o.w, o.d, o.h, o.wall; y1 = d / 2; loops = []; full = o.full; hb = h * (.96 if o.flap > 0 else 1); sq = .55; most_ = max([(mix(.55, 1, sqrt(1 - pow(1 - f / .28, 2))) if f < .28 else 1) * mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full) * mix(.9, 1, sin(pi * f)) for f in steps_(14)]); deep = (d - (t * 1.15 if o.flap > 0 else 0)) / most_
     if t * 3 > d: return "its leather is %g thick, more than fits in %g" % (t, d)
     def bag(s, z0, z1, over):
         q = []
         for i in range(15):
-            u = i / 14; z = mix(z0, z1, u); f = z / hb; b = mix(.55, 1, sqrt(max(1 - pow(1 - clamp(f / .28, 0, 1), 2), 0))) * mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full + 0); yy = mix(.9, 1, sin(pi * clamp(f, 0, 1))); hx = w / 2 * mix(.80, 1, sqrt(max(1 - pow(1 - clamp(f / .22, 0, 1), 2), 0))) * mix(1, .88, clamp(f, 0, 1)) - s; dy = d * mix(.62, 1, full) * b * yy - s * 2
+            u = i / 14; z = mix(z0, z1, u); f = z / hb; b = mix(.55, 1, sqrt(max(1 - pow(1 - clamp(f / .28, 0, 1), 2), 0))) * mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full + 0); yy = mix(.9, 1, sin(pi * clamp(f, 0, 1))); hx = w / 2 * mix(.80, 1, sqrt(max(1 - pow(1 - clamp(f / .22, 0, 1), 2), 0))) * mix(1, .88, clamp(f, 0, 1)) - s; dy = deep * b * yy - s * 2
             q.append([(x * hx, y1 - s - dy / 2 + y * dy / 2, z) for x, y in section_(40, sq)])
         return solid.loft(q)
-    top = bag(0, 0, hb, 0); parts = [("bag", top.cut(bag(t, t, hb * 1.05, 0)))]; front = lambda f: y1 - d * mix(.62, 1, full) * (mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full)) * mix(.9, 1, sin(pi * clamp(f, 0, 1)))
+    top = bag(0, 0, hb, 0); parts = [("bag", top.cut(bag(t, t, hb * 1.05, 0)))]; front = lambda f: y1 - deep * (mix(1, .55, pow(clamp((f - .35) / .65, 0, 1), 1.5) * full)) * mix(.9, 1, sin(pi * clamp(f, 0, 1)))
     seats = [seat_("mouth", (0, (front(1) + y1) / 2, hb), UP, None, (w * .44 - t, (y1 - front(1)) / 2 - t)), seat_("back", (0, y1, h * .5), BACK, UP, (w * .4, h * .4)), seat_("front", (0, front(.4), h * .4), FRONT, UP, (w * .4, h * .3)), seat_("base", (0, y1 - d * .3, 0), DOWN, None, (w * .35, d * .2))]
     if o.flap > 0:
         end = h * (1 - o.flap); line = [(y1 - t * .5, hb * .86), (y1 - t * .4, hb), (mix(y1, front(1), .15), h - t * .55), (mix(y1, front(1), .8), h - t * .55), (front(.98) - t * .7, hb * .955)] + [(front(z / hb) - t * .62, z) for z in [mix(hb * .92, end, i / 7) for i in range(1, 8)]]; line = path.spline([(0, y, z) for y, z in line], 26); mm_ = []; n = len(line); hw = w * .47
@@ -41,7 +41,7 @@ def shoe_(o):
         l = []
         for sx in (1, -1):
             for q in (ys[:-1] if sx > 0 else ys[::-1][:-1]):
-                y = mix(y0, y1, q); f, c = foot(y); e = sqrt(max(1 - pow(2 * q - 1, 2), 0)); a = f if y0 < .02 else min(f, w / 2 * .98 * pow(e, .55)); a = max((a - off) * slim, w * .004) ; yy = -d / 2 + y * d; yy += off * (1 if q < .5 else -1) * abs(2 * q - 1)
+                y = mix(y0, y1, q); f, c = foot(y); e = sqrt(max(1 - pow(2 * q - 1, 2), 0)); a = f if y0 < .02 else min(f, w / 2 * .98 * pow(e, .55)); a = max((a - off) * slim, w * .006 * (1 + e)); yy = -d / 2 + y * d; yy += off * (1 if q < .5 else -1) * abs(2 * q - 1)
                 l.append((sx * a + c, yy, z + arch * pow(clamp((y - .30) / .45, 0, 1), 1.6)))
         return l
     lift = heel; parts = []; body = [ring(0, 1, 0, .97, 0, lift), ring(0, 1, s * .5, 1, 0, lift), ring(0, 1, s, 1, 0, lift)]; parts.append(("sole", solid.loft(body)))
@@ -82,12 +82,13 @@ def helmet_(o):
     # A shell to the neck, open below; face: how much is cut away before it; ridge: how high it stands along the middle; flare: how far it goes out at the neck.
     w, d, h, t = o.w, o.d, o.h, o.wall; ax, ay = w / 2, d / 2; fl = o.flare * .22; top = mix(1.9, 1.25, o.point)
     if t * 3 > min(w, d): return "its shell is %g thick, more than fits in %g by %g" % (t, w, d)
-    def f(u):          # how wide at u of its height, 1 the crown
+    def f_(u):
         q = clamp((u - .36) / .64, 0, 1); a = pow(max(1 - pow(q, top), 0), 1 / 1.9); return a * (1 - fl) * mix(1, .93, clamp((.36 - u) / .36, 0, 1)) + fl * pow(clamp((.30 - u) / .30, 0, 1), 1.6)
+    most_ = max([f_(i / 40) for i in range(40)]); f = lambda u: f_(u) / most_          # how wide at u of its height, 1 the crown
     us = [i / 10 * .36 for i in range(10)] + [.36 + .64 * sin(pi / 2 * i / 14) for i in range(14)] + [.9995]
     ring = lambda u, off, down: [(x * max(f(u) * ax - off, ax * .01) , y * max(f(u) * ay - off, ay * .01), u * h - down) for x, y in section_(56)]
     out = solid.loft([ring(u, 0, 0) for u in us]); ins = solid.loft([[(x, y, -h * .2) for x, y, _ in ring(0, t, 0)]] + [ring(u, t, t * clamp((u - .4) / .5, 0, 1)) for u in us]); body = out.cut(ins); parts = []
-    if o.face > 0: z1 = h * mix(.36, .60, o.face); z0 = -h * .1 if o.face > .35 else h * .30; hw = w * mix(.26, .40, o.face); body = body.cut(solid.sheet([(x, z - (z0 + z1) / 2) for x, z in [(-hw, z0), (hw, z0), (hw, z1 - hw * .4), (hw * .75, z1), (-hw * .75, z1), (-hw, z1 - hw * .4)]], [], d, at=(0, -d * .08, (z0 + z1) / 2), rot=(90, 0, 0), bev=0))
+    if o.face > 0: z1 = h * mix(.36, .60, o.face); z0 = -h * .1 if o.face > .35 else h * .30; hw = w * mix(.26, .40, o.face); c = min(hw * .4, (z1 - z0) * .5); body = body.cut(solid.sheet([(x, z - (z0 + z1) / 2) for x, z in [(-hw, z0), (hw, z0), (hw, z1 - c), (hw * .75, z1), (-hw * .75, z1), (-hw, z1 - c)]], [], d, at=(0, -d * .08, (z0 + z1) / 2), rot=(90, 0, 0), bev=0))
     parts.append(("shell", body))
     if o.ridge > 0:
         r = o.ridge * h * .22; g = w * .022; line = [(0, -f(u) * ay, u * h) for u in us[11:-1]] + [(0, 0, h)] + [(0, f(u) * ay, u * h) for u in us[4:-1][::-1]]; n = len(line); loops = []

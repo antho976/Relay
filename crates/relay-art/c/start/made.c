@@ -74,6 +74,17 @@ static Val slider(Bound *b, const char *kind, const Val *l, size_t n) {
 }
 static D3 way_of(Star *s, Val v) { D3 w = vec3(s, v, "start"); const double l = dlen(w); return l > 1e-12 ? dmul(w, 1. / l) : d3(0., 0., 1.); }
 
+/// What a kind says of its measures, no number longer than it is any good: four figures of it.
+static Text brief(Star *s, Text t) {
+    char *p = star_room(s, t.n + 1); size_t n = 0; int figures = 0; bool dot_ = false;
+    for (size_t i = 0; i < t.n; i++) {
+        const char c = t.p[i]; const bool digit = c >= '0' && c <= '9';
+        if (c == '.' && i + 1 < t.n && t.p[i + 1] >= '0' && t.p[i + 1] <= '9') dot_ = true; else if (!digit) { figures = 0; dot_ = false; }
+        if (digit && (c != '0' || figures)) figures++;
+        if (!digit || !dot_ || figures <= 4) p[n++] = c;
+    }
+    return (Text){p, n};
+}
 Val start_made(CALL_ARGS) {
     UNUSED_;
     // The kind first: what else there is to say hangs on it.
@@ -151,7 +162,7 @@ Val start_made(CALL_ARGS) {
     if (BAD) return WRONG_;
     const Val asked[] = {star_text(s, is), words}, g = star_book_call(s, book(s), "made_", asked, 2);
     if (BAD) return WRONG_;
-    if (is_text(g)) return star_fail(s, "start() a %s: %t", kind, said(g));
+    if (is_text(g)) return star_fail(s, "start() a %s: %t", kind, brief(s, said(g)));
     const RShape shape = call_shape(s, KEY(g, "of"), "start"); CallSeats seats = {0};
     if (!star_a_list(s, KEY(g, "seats"), "start", &p, &n)) return WRONG_;
     for (size_t i = 0; i < n && !BAD; i++) {
