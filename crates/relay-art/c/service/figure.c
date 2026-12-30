@@ -275,7 +275,7 @@ Tree *service_figure_said(FigureCall *k, const Figure *f, bool tree) {
     if (hushed.kinds.n) {
         const char *t = "";
         for (size_t i = 0; i < hushed.kinds.n; i++) t = AT(hushed.many, i) > 1 ? jot_fmt(m, "%s%s%s x%u", t, i ? ", " : "", hushed.kinds.p[i], hushed.many.p[i]) : jot_fmt(m, "%s%s%s", t, i ? ", " : "", hushed.kinds.p[i]);
-        jot_set(m, v, "maybe", jot_words(m, jot_t(jot_fmt(m, "%s: how animators work, or its maker's own way; more=[one of these] tells it", t))));
+        jot_set(m, v, "maybe", jot_words(m, jot_t(jot_fmt(m, "%s: mostly meant so; more=[one of these] tells it", t))));
     }
     Box3 box;
     if (mesh_box(&f->mesh, &box)) {

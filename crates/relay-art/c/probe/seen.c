@@ -5,7 +5,7 @@
 
 enum { SIDE = 128, ROUND = 8, HIGH = 3, VIEWS = ROUND * HIGH + 1 };
 /// How often the tree is looked at in one view: many times what a million triangles take. Where thousands lie in one place it ends sooner, with what was seen.
-static const size_t LOOKS = 6000000;
+static const size_t LOOKS = 2000000;
 static const float LIFT[HIGH] = {3.f, 28.f, 55.f};
 typedef struct { const ProbeFile *f; const ProbeForm *o; Wide tree; float near_; } Eye;
 typedef struct { Mem mem; ProbeWrongs l; Ids right; size_t shown; float cell; } Look;
