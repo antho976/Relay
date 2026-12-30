@@ -15,9 +15,9 @@ tex.round(angle, height, at=(0, 0, 0)): a place on the side of whatever stands r
   and point of a line: tex.marks(at=[tex.round(a, .4) for a in range(0, 360, 30)], ..), tex.stamp(tex.round(20, .5), .1, text="04").
   Hits none where nothing lies that way at that height.
 
-enamel = tex.coat("#2f5d43", on="rust", by={"wet": .45, "knocks": .3}, primer="#9a9080",
-    at=[(tex.round(-30, .62), .06), (tex.round(25, .4), .03)], leaks=[tex.round(70, .8)])
-a.texture({"Shell": enamel.add(tex.layer(color="#d8d2bf", mask=tex.stamp(tex.round(0, .5), .09, text="LOT 7") * .9))}, size=2048)
+paint = [tex.layer(color="#2f5d43", rough=.42, metal=0), tex.layer(color="#d8d2bf", mask=tex.stamp(tex.round(0, .5), .09, text="LOT 7"))]  # its letters go with it
+a.texture({"Shell": tex.coat(paint, on="rust", by={"wet": .45, "knocks": .3}, primer="#9a9080",
+    at=[(tex.round(-30, .62), .06), (tex.round(8, .52), .03)], leaks=[tex.round(70, .8)])}, size=2048)
 
 Cheap: one patch size everywhere, a bright line on every edge, all of it equally old. Say where water came from, and leave most of it whole.
 Streaks alone, on anything: tex.noise("fbm", .02, stretch=12, along="down"); runs from any mask: tex.runs(field).
