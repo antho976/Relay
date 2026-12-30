@@ -60,7 +60,7 @@ static void bending(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) {
         Mem one; const size_t j = AT(*w->all, i); BonesBend x = {.joint = j, .axis = AT(*w->axis, i), .stretch = 1.f, .typical = 1.f, .room = 1.f, .rolled = 1.f}; 
         mem_open(&one);
-        const V3 at = AT(*w->g, j).t, d = lies(f, w->g, j, AT(*w->mid, j), true); const Floats on = along_with(&one, f, n, j); Floats long_ = {0};
+        const V3 at = AT(*w->g, j).t; const Floats on = along_with(&one, f, n, j); Floats long_ = {0};
         const V3s a = rig_posed(&one, f, AT(w->bent->frames, i + 1), (Floats){0}, 1), b = rig_posed(&one, f, AT(w->rolled->frames, i), (Floats){0}, 1);
         for (size_t k = 0; k < e->ends.n; k++) {
             const uint32_t p = e->ends.p[k].v[0], q = e->ends.p[k].v[1];

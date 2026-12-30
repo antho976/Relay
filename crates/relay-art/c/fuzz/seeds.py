@@ -763,6 +763,13 @@ elif of == "bones":
     for k, b in enumerate(list(glbs()) + list(glbs_more())):
         put(bytes([k * 37 % 256, k % 12, k * 5 % 256, k * 3 % 256]) + b)
     dict_of(["1e300", "-1", "65535"])
+elif of == "putin":
+    put(b'{}')
+    put(b'{"at":{"knee_l":[0.07,0,0.25],"arm":[[0.1,0,1.1],[0.3,0,1.15],[0.6,0,1.2]]},"bones":{"leg":4},"hard":["Skin"],"drop":["head"],"root_at":[0,0,0.6]}')
+    put(b'{"joints":[["hip",null,[0,0,0.5]],["knee_l","hip",[0.07,0,0.25]],["arm","hip",[0.1,0,1.1]],["hand","arm",[0.5,0,1.18]]],"hard":true}')
+    put(b'{"joints":"person"}')
+    put(b'{"only":true,"at":{"arm_l":[[0,0,1.1],[0.6,0,1.2]]},"bones":3,"hard":true}')
+    dict_of(['"at"', '"bones"', '"hard"', '"drop"', '"root_at"', '"only"', '"joints"', '"person"', '"root"', '"knee_l"', '"leg"', '"tail"', '"body"', "null", "true", "[0,0,1]", "1e300", "-0.0", "64", "[]", "{}"])
 elif of == "litho":
     for i in range(64):
         put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")

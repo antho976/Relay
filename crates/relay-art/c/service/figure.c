@@ -356,12 +356,13 @@ static bool bent_told(FigureCall *k, const Figure *f, double degrees, Tree *v);
 static bool written(FigureCall *k, const char *rel, const Bytes *b);
 /// Where the bones are that were found, a limb a line, so that at= can put one right; the other side of a pair is not said again.
 static Tree *limbs(Mem *m, const Figure *f) {
-    Tree *o = jot_list(m); const Pose g = rig_stands(m, f); const char *line = ""; size_t many = 0; bool on = false;
+    Tree *o = jot_list(m); const Pose g = rig_stands(m, f); const char *line = ""; size_t many = 0; bool on = false, two = false;
     for (size_t j = 1; j <= f->joints.n; j++) {
         const Joint *x = j < f->joints.n ? &f->joints.p[j] : NULL; const size_t n = x ? strlen(x->name) : 0;
         const bool skip = x && ((n > 2 && !strcmp(x->name + n - 2, "_r")) || strstr(x->name, "_tip")), goes = x && on && x->parent == j - 1;
-        if (*line && (!goes || skip)) { if (many++ < 24) jot_push(m, o, jot_words(m, jot_t(line))); line = ""; }
+        if (*line && (!goes || skip)) { if (many++ < 24) jot_push(m, o, jot_say(m, "%s%s", line, two ? ", _r alike" : "")); line = ""; }
         on = x && !skip;
+        if (on) two = n > 2 && !strcmp(x->name + n - 2, "_l");
         if (on) line = jot_fmt(m, "%s%s%s (%.2f, %.2f, %.2f)", line, *line ? ", " : "", x->name, (double)AT(g, j).t.c[0], (double)g.p[j].t.c[1], (double)g.p[j].t.c[2]);
     }
     if (many > 24) jot_push(m, o, jot_say(m, "and %zu more limbs", many - 24));
@@ -379,7 +380,9 @@ static Tree *put_in(FigureCall *k, Figure *f, const FigMaps *maps, const char *o
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
     jot_set(m, v, "bones", jot_whole(m, (int64_t)f->joints.n));
     if (jot_none(get(k, "joints"))) jot_set(m, v, "limbs", limbs(m, f));
-    if (f->notes.n) jot_set(m, v, "notes", words(m, f->notes.p, f->notes.n));
+    Words notes = {0};
+    for (size_t i = 0; i < f->notes.n; i++) if (strncmp(f->notes.p[i], "rig(): bones by its shape", 25)) PUSH(m, notes, f->notes.p[i]);
+    if (notes.n) jot_set(m, v, "notes", words(m, notes.p, notes.n));
     if (get(k, "bend")->kind == JSON_FALSE) return v;
     jot_f64(get(k, "bend"), &degrees);
     if (!(degrees >= 5. && degrees <= 150.)) return WRONG(k, "bend is how far each joint is turned, 5 to 150 degrees, not %g", degrees);
@@ -394,6 +397,8 @@ static Tree *rig(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fol
     if (!service_figure(k, rel, said(k, "figure"), want, &f, &maps, unmade)) return NULL;
     *folds = folded(&f, unmade);
     if (said(k, "out")) return put_in(k, &f, &maps, said(k, "out"));
+    static const char *const WITH[] = {"joints", "at", "hard", "drop", "root_at", "only"};
+    for (size_t i = 0; i < COUNT_(WITH); i++) if (!jot_none(get(k, WITH[i]))) return WRONG(k, "%s is for bones that are put in: out=\"boned.glb\" with it", WITH[i]);
     double degrees = 60.;
     if (!clip && (yes(k, "bend") || jot_f64(get(k, "bend"), &degrees))) return bent(k, &f, degrees);
     if (!clip) return service_figure_said(k, &f, yes(k, "tree"));

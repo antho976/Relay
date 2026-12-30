@@ -19,6 +19,7 @@ static BonesRow mirrored(Mem *m, const BonesRow *r, float mid) {
     o.tip = across(r->tip, mid);
     return o;
 }
+static void jointed(Mem *m, BonesRow *r, uint32_t want);
 static void sided(Mem *m, BonesFound *b) {
     const float size = b->solid.size, cell = b->solid.cell;
     if (!b->alike) return;
@@ -68,6 +69,25 @@ static void sided(Mem *m, BonesFound *b) {
         q->on = on; q->side = o.side == 'l' ? 'r' : 'l';
         twin.p[i] = best; twin.p[best] = i;
     }
+    // A pair whose joints all lie in the middle is one thing, a cap on a stem, and only its rim was taken for two ends.
+    BonesRows left = {0}; Ats to = {0}; Flags gone = {0};
+    SIZED(m, gone, b->rows.n); FILL(gone, 0);
+    for (size_t i = 1; i < b->rows.n; i++) {
+        BonesRow *r = &b->rows.p[i]; float off = 0.f; const size_t q = twin.p[i];
+        if (q == NO_BONE || q <= i || !r->side) continue;
+        BonesRow o = mirrored(m, r, b->mid);
+        jointed(m, &o, 0);
+        for (size_t k = 0; k < o.joints.n; k++) if (o.joints.p[k] > 0.f) off = mostf(off, fabsf(o.at.p[k].c[0] - b->mid));
+        if (off > 0.01f * size + cell) continue;
+        for (size_t k = 0; k < r->at.n; k++) r->at.p[k].c[0] = b->mid;
+        r->tip.c[0] = b->mid; r->side = 0; r->middle = true;
+        bones_measure(m, r);
+        gone.p[q] = 1; twin.p[i] = i;
+        for (size_t k = 1; k < b->rows.n; k++) if (b->rows.p[k].on == q) b->rows.p[k].on = i;
+    }
+    for (size_t i = 0; i < b->rows.n; i++) { PUSH(m, to, left.n); if (!gone.p[i]) PUSH(m, left, b->rows.p[i]); }
+    for (size_t i = 1; i < left.n; i++) left.p[i].on = AT(to, left.p[i].on);
+    b->rows = left;
 }
 
 // ---- what each is called
