@@ -206,6 +206,13 @@ def fits(all_, of, dot, n):
 
 def main():
     all_, keys, more, dark = calls(); text = topics(); bad = list(dark)
+    # What is made takes sliders of its own, which call/start.c hands on unseen.
+    if ("", "start") in all_: all_[("", "start")]["free"] = True
+    # The sliders of what start() makes stand in its own recipes: kind("bottle", .., [("neck", .36, .08, 1), ..]).
+    for p in glob.glob(os.path.join(C, "start", "made_*.star")):
+        for l in open(p, encoding="utf-8"):
+            if l.startswith("kind("): more |= set(re.findall(r'\("(\w+)", ', l))
+            more |= set(re.findall(r'^(?:SQUARE|ROUND|KINDS)\b.*?"(\w+)"', l)) | set(re.findall(r'takes=\["(\w+)"\]', l))
     if len(sys.argv) > 1 and sys.argv[1] != "usual":
         for (w, n), c in sorted(all_.items()):
             if n in [x.split(".")[-1] for x in sys.argv[1:]]: print(f"{w + '.' if w else ''}{n}({', '.join(o + ('=' + c['usual'][o] if o in c['usual'] else '') for o in c['takes'])}{', ..' if c['free'] else ''})   {c['at']}")

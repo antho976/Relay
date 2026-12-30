@@ -9,7 +9,7 @@ start() # start() needs `kind`
 start(4) # `kind`
 start("hand").place("thumb nail") # thumb tip
 start("hand").set(4, "palm") # set() `part` is a solid
-start("hand").set(start("horn")) # set() `at` is missing
+start("hand").set(start("horn")) # set() needs `at`
 start("hand").set(start("horn"), "plm") # palm
 start("hand").set(start("horn"), "palm", "palm") # set() `to` is where `at` is
 start("hand").set(start("horn"), "palm", join=-1) # set() `join` is how wide it melts in, 0 or more, not -1

@@ -4,6 +4,8 @@
 # turns has its axle's middle at the origin. Edges stay sharp and nothing is bevelled, so that whoever goes on chooses which to round. Walls are as thick as they say.
 KINDS = {}
 ALIAS = {}
+ROOTED = ["lid", "handle", "knob", "spout"]
+AS = {}          # what is usual of a kind called by another word: a stool is a chair with no back
 UP, DOWN, FRONT, BACK, LEFT, RIGHT = (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0), (1, 0, 0), (-1, 0, 0)
 # s: sliders, (name, usual, least, most) or (name, usual, [words]). fit(o's usual size, how wide the place is) is its size when it hangs on one.
 def fit_over(u, w):
@@ -14,11 +16,13 @@ def fit_y(u, w): k = (w[1] or w[0]) / u[1]; return tuple([v * k for v in u])
 def fit_not(u, w): return u
 def kind(name, fn, size, s=[], wall=None, parts=[], takes=[], fit=fit_over, loose=False, words=[]):
     KINDS[name] = {"fn": fn, "size": size, "s": s, "wall": wall, "parts": parts, "takes": takes, "fit": fit, "loose": loose}
-    for w in words: ALIAS[w] = name
+    for w in words:
+        if type(w) == "tuple": ALIAS[w[0]] = name; AS[w[0]] = w[1]
+        else: ALIAS[w] = name
 # at: where; out: away from the thing; up: which way is up it; wide: half as wide as it is there, across and up.
 def seat_(name, at, out=UP, up=None, wide=(0, 0)): return (name, at, out, up or (BACK if abs(out[2]) > .9 else UP), wide)
 def made_(name, w):
-    k = KINDS[name]; u = k["size"]; z = w.pop("size"); wide = w.pop("wide"); part = w.pop("part"); w["asked"] = z
+    k = KINDS[name]; u = w.pop("usual") or k["size"]; z = w.pop("size"); wide = w.pop("wide"); part = w.pop("part"); w["asked"] = z
     if z == None: z = u if wide == None else k["fit"](u, wide)
     elif type(z) == "float": z = tuple([v * z / max(u) for v in u])
     if k["wall"] != None:
@@ -30,7 +34,9 @@ def made_(name, w):
     if not parts: return "as it is said here it has no %s" % part
     of = parts[0]
     if len(parts) > 1: of = of.add(*parts[1:]) if k["loose"] else of.join(*parts[1:])
-    return {"of": of, "seats": g[1]}
+    # Hung on another it stands a hair in it: two skins on one plane join into slivers. Who puts out a root of its own (sunk) does not need it.
+    if wide == None or name in ROOTED: return {"of": of, "seats": g[1]}
+    e = min(.02 * min(z), .002); return {"of": of.move((0, 0, -e)), "seats": [(n, vec.sub(at, (0, 0, e)), out, up, half) for n, at, out, up, half in g[1]]}
 
 # ---- lines
 def mix(a, b, t): return a + (b - a) * t
@@ -68,6 +74,8 @@ def shell_(line, t, w, d, square=0, n=48, sec=None):
     keep = [(mix(a[0], b[0], f), t, mix(a[2], b[2], f))] + keep
     loops += [ring(*p) for p in keep[::-1]]
     return solid.loft(loops), keep
+# A profile [(r, z)] with its corners drawn round, n points of it.
+def soft_(line, n=20): return [(max(q[1], 0), q[2]) for q in path.spline([(0, r, z) for r, z in line], n)]
 # How wide it is at a height, as a share of the box, and how it leans there.
 def at_height(line, z):
     for i in range(1, len(line)):
@@ -81,9 +89,9 @@ def sides_(line, z, w, d, tall):
         seat_("left", (x, 0, z), (1, 0, -lean * w / 2), UP, (y * .6, tall)), seat_("right", (-x, 0, z), (-1, 0, -lean * w / 2), UP, (y * .6, tall))]
 def box_(x0, x1, y0, y1, z0, z1): return solid.box((x1 - x0, y1 - y0, z1 - z0), at=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
 # A flat outline (x, z) as thick as it goes from y0 to y1, standing with its face to the front.
-def standing(outer, y0, y1, holes=[]): return solid.sheet(outer, holes, y1 - y0, at=(0, y1, 0), rot=(90, 0, 0))
+def standing(outer, y0, y1, holes=[]): return solid.sheet(outer, holes, y1 - y0, bev=0, at=(0, y1, 0), rot=(90, 0, 0))
 # One (y, z) outline from x0 to x1.
-def across_(outer, x0, x1, holes=[]): return solid.sheet(outer, holes, x1 - x0, m=xf((x0, 0, 0), (90, 0, 90)))
+def across_(outer, x0, x1, holes=[]): return solid.sheet(outer, holes, x1 - x0, bev=0, m=xf((x0, 0, 0), (90, 0, 90)))
 # A bar from a to b, square or round, w by d where it begins and k times that where it ends.
 def bar_(a, b, w, d=None, k=1, round=False, n=20):
     d = d or w; z = vec.norm(vec.sub(b, a)); x = vec.norm(vec.sub((1, 0, 0), vec.mul(z, z[0]))) if abs(z[0]) < .9 else vec.norm(vec.sub((0, 1, 0), vec.mul(z, z[1]))); y = vec.cross(z, x)
