@@ -345,7 +345,10 @@ RetopoWeave retopo_weave(Mem *mem, const RetopoForm *f, const RetopoAsk *ask, fl
     // What lies within a tenth of an edge goes first: grain, and small bevels, which become the sharp edge they stand for.
     Ids index = {0};
     for (size_t i = 0; i < f->tris.n; i++) for (int k = 0; k < 3; k++) PUSH(mem, index, AT(f->tris, i).v[k]);
-    const Ids kept = thin_checked(mem, index, f->p, (Floats){0}, (Floats){0}, (Flags){0}, 12, edge * .08f, THIN_ABSOLUTE);
+    // Where two middles meet the point stays, or the skin would leave both there.
+    Flags corner = flags(mem, f->p.n);
+    for (size_t i = 0; i < f->p.n; i++) { int on = 0; for (int k = 0; k < 3; k++) on += retopo_on_middle(f, AT(f->p, i), k); AT(corner, i) = on > 1 ? THIN_LOCK : 0; }
+    const Ids kept = thin_checked(mem, index, f->p, (Floats){0}, (Floats){0}, corner, 12, edge * .08f, THIN_ABSOLUTE);
     RetopoWeave w = {.mem = mem, .threads = f->threads};
     // What was thinned may lie on itself, or touch itself along an edge: there each sheet gets its own.
     Tris less = {0};

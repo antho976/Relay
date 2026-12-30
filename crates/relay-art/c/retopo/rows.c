@@ -265,6 +265,8 @@ static bool may_close(const RetopoRows *r, uint32_t f, int k, Ids *ra, Ids *rb) 
     beside_point(r, to, rb);
     for (size_t i = 0; i < ra->n; i++) {
         if (ra->p[i] == to) return false;
+        // Nor may an edge come to be from one place of a middle to another across the skin.
+        if ((AT(r->middle, to) & AT(r->middle, ra->p[i])) && ra->p[i] != b && ra->p[i] != d) return false;
         for (size_t j = 0; j < rb->n; j++) if (ra->p[i] == rb->p[j] && ra->p[i] != b && ra->p[i] != d) return false;
     }
     // A face that has both would fold.
@@ -355,6 +357,7 @@ static void mended(RetopoRows *r) {
     (void)unfolded(r);
 }
 void retopo_unbridged(RetopoRows *r) {
+    (void)unfolded(r);
     for (uint32_t f = 0; f < r->faces.n; f++) for (int k = 0; k < 4; k++) {
         const RetopoFace q = AT(r->faces, f);
         if (q.v[0] == NONE) break;
@@ -362,12 +365,20 @@ void retopo_unbridged(RetopoRows *r) {
         if (k >= n) break;
         const uint32_t a = q.v[k], b = q.v[(k + 1) % n];
         uint32_t st[2];
-        if (!(AT(r->middle, a) & AT(r->middle, b)) || lined(r, a, b) || faces_at(r, a, b, st) != 2) continue;
+        if (!(AT(r->middle, a) & AT(r->middle, b)) || faces_at(r, a, b, st) != 2) continue;
         const uint32_t h = st[0] == f ? st[1] : st[0], m = (uint32_t)r->p.n;
         // The point is pushed off a little, along with the faces' own middle; each face is cut from it.
         const RetopoFace o = AT(r->faces, h);
         V3 c = v3(0.f, 0.f, 0.f);
         const int j = corner_of(o, b), l = retopo_sides(o);
+        // Round the point, from b on through f's own to a, and on through the other's back to b. Two faces that have more than the edge in common stay.
+        uint32_t ring[6];
+        size_t many = 0;
+        for (int x = 1; x <= n; x++) { SPOT(ring, many) = q.v[(k + x) % n]; many++; }
+        for (int x = 2; x < l; x++) { SPOT(ring, many) = o.v[(j + x) % l]; many++; }
+        bool twice = false;
+        for (size_t x = 0; x < many; x++) for (size_t y = 0; y < x; y++) twice |= SPOT(ring, x) == SPOT(ring, y);
+        if (twice) continue;
         for (int x = 0; x < n; x++) c = add(c, mul(AT(r->p, q.v[x]), .5f / (float)n));
         for (int x = 0; x < l; x++) c = add(c, mul(AT(r->p, o.v[x]), .5f / (float)l));
         const float size = AT(r->size, a);
@@ -376,11 +387,6 @@ void retopo_unbridged(RetopoRows *r) {
         PUSH(r->mem, r->of, ((Ids){0})); PUSH(r->mem, r->line, ((Ids){0}));
         take(r, f);
         take(r, h);
-        // Round the point, from b on through f's own to a, and on through the other's back to b.
-        uint32_t ring[6];
-        size_t many = 0;
-        for (int x = 1; x <= n; x++) { SPOT(ring, many) = q.v[(k + x) % n]; many++; }
-        for (int x = 2; x < l; x++) { SPOT(ring, many) = o.v[(j + x) % l]; many++; }
         size_t at = 0;
         for (size_t x = 0; x < many; x += 2) {
             const bool last = x + 1 == many;

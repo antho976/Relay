@@ -179,9 +179,12 @@ void retopo_sizes(Mem *mem, const RetopoForm *f, const RetopoWeave *w, const Ret
             if (m > 0.f) AT(times, i) /= sqrtf(m);
         }
     }
-    float lo = f->size * 1e-5f, hi = f->size * 10.f, base = 0.f;
+    // Never far narrower than the whole skin would have it: of a net that has shrunk to a rest no fine one is made.
+    const float narrow = sqrtf((float)(f->area / quads)) * .05f;
+    float lo = narrow, hi = f->size * 10.f, base = 0.f;
     for (int turn = 0; turn < 2; turn++) {
-        lo = f->size * 1e-5f, hi = f->size * 10.f;
+        lo = narrow;
+        hi = f->size * 10.f;
         for (int k = 0; k < 40; k++) { base = sqrtf(lo * hi); if (faces_for(&area, &rel, &round_, &times, base, size) > quads) lo = base; else hi = base; }
         if (turn) break;
         // From one width to the next by steps: rows that end at once leave more points where not four of them meet.

@@ -120,9 +120,15 @@ static void look_over(void *of, size_t from, size_t to) {
 /// places about them, for as long as fewer are.
 static void unturned(RetopoRows *r, const RetopoForm *f) {
     static const float ABOUT[8][2] = {{1.f, 0.f}, {.7f, .7f}, {0.f, 1.f}, {-.7f, .7f}, {-1.f, 0.f}, {-.7f, -.7f}, {0.f, -1.f}, {.7f, -.7f}};
+    size_t left = SIZE_MAX / 20;
     for (int turn = 0; turn < 10; turn++) {
         Looking w = {.r = r, .f = f, .is = flags(r->mem, r->faces.n), .from = .5f};
         share(r->faces.n, PIECE, r->threads, look_over, &w);
+        // It goes on while it helps: a heap that is no body has as many as before, however often.
+        size_t now = 0;
+        for (size_t i = 0; i < w.is.n; i++) now += AT(w.is, i);
+        if (!now || now * 20 > left * 19) break;
+        left = now;
         bool any = false;
         for (uint32_t i = 0; i < r->faces.n; i++) {
             if (!AT(w.is, i)) continue;

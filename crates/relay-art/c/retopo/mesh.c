@@ -152,6 +152,31 @@ static void parted(Mem *mem, RetopoRows *r, float least_) {
         if (!any) return;
     }
 }
+/// Let go of along such an edge, a splinter of a rim as thin as paper is a part by itself: where there are more parts than the body has, those of less than a
+/// hundredth go.
+static void small_off(Mem *mem, Mesh *m, Ids *four, size_t parts) {
+    Ids up = {0};
+    SIZED(mem, up, m->at.n);
+    for (size_t i = 0; i < up.n; i++) AT(up, i) = (uint32_t)i;
+#define TOP(x) ({ uint32_t x_ = (x); while (AT(up, x_) != x_) { AT(up, x_) = AT(up, AT(up, x_)); x_ = AT(up, x_); } x_; })
+    for (size_t i = 0; i < faces_of(m); i++) for (int k = 1; k < 3; k++) { const Tri t = tri_at(m, i); const uint32_t a = TOP(t.v[0]), b = TOP(t.v[k]); AT(up, b) = a; }
+    Reals area = {0};
+    SIZED(mem, area, m->at.n);
+    FILL(area, 0.);
+    double all = 0.;
+    for (size_t i = 0; i < faces_of(m); i++) { const double a = (double)len(face_way(m, i)); AT(area, TOP(tri_at(m, i).v[0])) += a; all += a; }
+    size_t had = 0;
+    for (size_t i = 0; i < area.n; i++) had += AT(area, i) > 0.;
+    if (had <= parts) return;
+    Tris t = {0};
+    Ids of = {0};
+    for (size_t i = 0; i < faces_of(m); i++) if (AT(area, TOP(tri_at(m, i).v[0])) >= all * .01) { PUSH(mem, t, tri_at(m, i)); PUSH(mem, of, AT(*four, i)); }
+#undef TOP
+    const Mesh left = mesh_of_tris(mem, m->at, t);
+    *m = mesh_compact(mem, &left);
+    *four = of;
+    set_u32(mem, m, "four", BY_FACE, of);
+}
 /// The rows as a mesh of triangles.
 static Mesh finished(Mem *mem, const RetopoRows *r, const RetopoForm *f, RetopoTold *told) {
     V3s p = {0};
@@ -196,7 +221,11 @@ static Mesh finished(Mem *mem, const RetopoRows *r, const RetopoForm *f, RetopoT
     set_u32(mem, &m, "four", BY_FACE, four);
     // Two sides of something as thin as nothing may have come to share an edge all the same.
     const Mesh none = {0};
-    if (net_unpinched(mem, &none, &m, r->threads)) { p = m.at; four = mesh_layer(&m, "four")->data.u32; }
+    if (net_unpinched(mem, &none, &m, r->threads)) {
+        four = mesh_layer(&m, "four")->data.u32;
+        small_off(mem, &m, &four, f->parts);
+        p = m.at;
+    }
     told->tris = faces_of(&m);
     // How many rows meet at each point: edges between faces, not those within one.
     Ids rows = zeroes_u32(mem, p.n);
@@ -273,12 +302,22 @@ static Mesh one_go(Mem *mem, const RetopoForm *f, const RetopoForm *all, const R
     retopo_settle(&r, f);
     // Two triangles each: with all of them gone it is still within a hundredth of its number.
     retopo_untangle(&r, f, (size_t)(want * .004));
-    if (f->halves) { retopo_unbridged(&r); r = whole_of(mem, &r, f); }
-    if (f->leans) retopo_refit(&r, all);
-    shut_out(&r, all);
-    parted(mem, &r, f->size * 2e-5f);
-    *told = (RetopoTold){.halves = f->halves};
-    Mesh m = finished(mem, &r, all, told);
+    Mesh m = {0};
+    for (int turn = 0; turn < 4; turn++) {
+        RetopoRows o = r;
+        if (f->halves) { retopo_unbridged(&r); o = whole_of(mem, &r, f); }
+        if (f->leans) retopo_refit(&o, all);
+        shut_out(&o, all);
+        parted(mem, &o, f->size * 2e-5f);
+        if (!f->halves) r = o;
+        *told = (RetopoTold){.halves = f->halves};
+        m = finished(mem, &o, all, told);
+        if (told->tris <= ask->tris) break;
+        // Where neither way across a face will do it takes four triangles: as many go elsewhere.
+        const size_t over_ = (told->tris - ask->tris + parts - 1) / parts, now = retopo_count(&r);
+        retopo_fewer(&r, now > over_ + 4 ? now - over_ : 4);
+        retopo_refit(&r, f);
+    }
     if (told->tris) told_off(mem, &m, all, told);
     return m;
 }
@@ -292,6 +331,14 @@ const char *retopo_mesh(Mem *mem, const Mesh *body, const RetopoAsk *asked, Mesh
     *told = (RetopoTold){0};
     Why why = retopo_form(&own, body, &ask, &f, &all);
     if (why) { why = solid_why(mem, "%s", why); mem_close(&own); return why; }
+    // A place where rows go round lies on the half that is worked on, or its image does.
+    RetopoRings rings = {0};
+    for (size_t i = 0; i < ask.rings.n; i++) {
+        RetopoRing r = AT(ask.rings, i);
+        for (int k = 0; k < 3; k++) if (f.halves >> k & 1 && r.at.c[k] < f.mid[k]) r.at.c[k] = 2.f * f.mid[k] - r.at.c[k];
+        PUSH(&own, rings, r);
+    }
+    ask.rings = rings;
     // A skin that is rough all over is best laid as fine as it is to be; one with long straight stretches finer, so that they can lose rows.
     double best = 1e30;
     static const double OVER[2] = {1.08, 1.5};
