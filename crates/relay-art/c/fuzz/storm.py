@@ -96,6 +96,7 @@ def client(k):
                     try: a = json.loads(l)
                     except ValueError: tell(f"an answer that is no JSON: {l[:200]!r}"); continue
                     if not a.get("ok") and not ((a.get("error") or {}).get("message") or "").strip(): tell(f"refused without a reason: {l[:200]!r}")
+                    if a.get("id") is None and not any(x[:1] in b"678" for x in sent): tell(f"an answer without its id: {l[:300]!r}")
                     q = waits.pop(a.get("id"), None) if isinstance(a.get("id"), int) else None
                     if q:
                         done["killed under it" if a.get("stopped") == 9 else "answered" if a.get("ok") else "refused"] += 1
