@@ -148,6 +148,19 @@ static int dripped(void) {
     v = laid(m, &r, &s, STROKES_IS_PAINT);
     bad |= amiss(!(wall_at(&v, .025, .08) > .9f) || wall_at(&v, 0., .06) != 0.f, "a drip blown aside");
     s.dir.is = false;
+    // Rain from the open side of the wall, and none where a roof is over it.
+    s.sky = .01; s.long_ = .04;
+    v = laid(m, &r, &s, STROKES_IS_PAINT);
+    bad |= amiss(!(wall_at(&v, 0., .06) > .9f), "rain on a wall under the sky");
+    Hall roofed = r;
+    Tris over = {0};
+    for (size_t f = 0; f < faces_of(&r.mesh); f++) { Tri t; for (uint32_t j = 0; j < 3; j++) t.v[j] = AT(r.mesh.corners, AT(r.mesh.from, f) + j); PUSH(m, over, t); }
+    roofed.at = (V3s){0};
+    for (size_t i = 0; i < r.at.n; i++) { V3 p = r.at.p[i]; if (i < WALL) p.c[2] = .12f; PUSH(m, roofed.at, p); }
+    roofed.mesh = mesh_of_tris(m, roofed.at, over);
+    v = laid(m, &roofed, &s, STROKES_IS_PAINT);
+    bad |= amiss(all_of(&v, 0, v.n) != 0.f, "rain under a roof");
+    s.sky = 0.;
     // A shelf over the floor: from its rim it falls to the floor.
     Hall high = r;
     high.at = (V3s){0};

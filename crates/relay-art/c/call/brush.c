@@ -227,7 +227,7 @@ Val call_cause(CALL_ARGS) {
             const RField steep = product(s, stepped(s, up, .75, .4), stepped(s, up, -.6, -.2));
             // Broad and faint ones under narrow ones, both gone before their end, close together here and none there: water comes down where it came down before.
             const RField begins = NEW(RField, product(s, steep, stepped(s, plus(s, times(s, large, .5), times(s, cloud(hand * 7., .5, .3, k + 5), .5)), .62 - .26 * much, .66 - .26 * much)))[0];
-            RStrokes w = {.how = STROKES_RUNS, .on = NEW(RField, begins), .long_ = hand * 9., .every = hand * (.75 - .35 * much), .hair = .5, .soft = 1., .load = .35, .much = .5, .uneven = .8, .seed = k}, n = w;
+            RStrokes w = {.how = STROKES_RUNS, .on = NEW(RField, begins), .long_ = hand * 9., .every = hand * (.75 - .35 * much), .hair = .5, .soft = 1., .load = .35, .much = .5, .uneven = .8, .seed = k, .sky = hand * .4}, n = w;
             ADD(w.wide, hand * .10); ADD(w.wide, hand * .34); ADD(w.wide, hand * .26);
             n.every = hand * (.55 - .25 * much); n.much = .75; n.seed = k + 1; n.hair = .2;
             ADD(n.wide, hand * .02); ADD(n.wide, hand * .08); ADD(n.wide, hand * .03);

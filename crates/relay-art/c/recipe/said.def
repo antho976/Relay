@@ -1479,7 +1479,9 @@ STRUCT(RStrokes, "Strokes",
     F(double, much, 0)
     F(double, uneven, 0)
     F(uint32_t, seed, 0)
-    F(uint8_t, both, ANY))
+    F(uint8_t, both, ANY)
+    // Metres off the skin from where the sky has to be seen for one to begin; 0: it may begin anywhere.
+    F(double, sky, 0))
 BOX(RStrokesBox, RStrokes)
 FIELDS(RFieldStrokes,
     F(RStrokesBox, of, 0)

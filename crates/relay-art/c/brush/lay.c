@@ -112,6 +112,9 @@ static void run_down(const Laying *w, Found *f, const PunchMark *k, uint32_t own
     const V3 down = o->dir.is ? unit(narrow(o->dir.v)) : v3(0.f, 0.f, -1.f);
     Near on;
     if (!(far > w->step) || !bvh_nearest(w->tree, k->at, (float)broadest(&o->wide) * 4.f + w->step, &on)) return;
+    // Rain does not begin under a roof; a bead or a ledge narrower than that keeps nothing dry.
+    Hit roof;
+    if (o->sky > 0. && bvh_ray(w->tree, add(on.at, mul(k->n, (float)o->sky)), mul(down, -1.f), FLT_MAX, &roof)) return;
     const size_t begun = f->all.n;
     uint32_t first = (uint32_t)f->knots.n;
     V3 p = on.at, n = k->n, was = v3(0.f, 0.f, 0.f);
