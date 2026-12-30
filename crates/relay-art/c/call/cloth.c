@@ -568,7 +568,7 @@ CALL(do_wear) {
     w.folds = fitted ? BETWEEN("folds", 1., 0., 3.) : 0.;
     if (BAD) return WRONG_;
     // A jacket's folds are larger than a shirt's, and a coat has twice the cloth.
-    double step = small * large * (w.taut > 0. ? 0.009 : w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
+    double step = small * large * (w.taut > 0. ? 0.009 * most(tall_, 1.) : w.skirt.is ? 0.012 : w.open.is ? 0.011 : 0.010); RCloth c; const RGarmentTrim none = {0};
     if (!cloth(&b, (RCut){.is = CUT_WEAR, .wear = NEW(RWear, w)}, step, k->fabric, 2., &c)) return WRONG_;
     if (!recipe_same(recipe_way_RGarmentTrim(), &trim, &none)) {
         if (c.t <= 0.) STOP("collars, cuffs, pockets and plackets are sewn on cloth with a thickness: t= is above 0");
