@@ -4,6 +4,7 @@
 #include "file/png.h"
 #include "groom/cards.h"
 #include "groom/own.h"
+#include "groom/strip.h"
 
 static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out) {
     (void)of;
@@ -12,6 +13,10 @@ static bool fewer(const void *of, Mem *m, const Figure *f, size_t tris, Figure *
     *out = *f;
     out->mesh = few;
     return true;
+}
+V3s door_above(Mem *m, Mesh *s, const Bvh *over, unsigned threads) {
+    groom_above(s, over, threads);
+    return groom_outward(m, s);
 }
 /// A picture as an array of the answer.
 static const char *shown(Door *d, const char *name, const Bytes *png) {

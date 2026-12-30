@@ -7,6 +7,7 @@
 // The arrays of a mesh: v (n, 3) metres, Z up; f (m, 3); by corner uv (m, 3, 2), v up, and n (m, 3, 3), ways; by triangle mat (m), a number of the
 // names `mats` of the ask has.
 #pragma once
+#include "mesh/bvh.h"
 #include "mesh/mesh.h"
 #include "model/npz.h"
 #include "tree/tree.h"
@@ -56,10 +57,14 @@ const char *door_bake(Door *d);
 const char *door_ways(Door *d);             // model.c
 /// The way each corner faces, edges sharper than so many degrees left sharp; of a triangle without area its own way, or none. model.c
 V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads);
-const char *door_far(Door *d);              // model.c
+const char *door_far(Door *d);              // far.c: sparser versions for far away
 const char *door_collide(Door *d);
 const char *door_bones(Door *d);            // bones.c
 const char *door_hung(Door *d);             // hung.c: where on the first mesh the second hangs
+/// Of each triangle the first of its loose piece. Those with an edge at one place are of one piece, however often the file has its points; two strips of fur
+/// that only touch are two. hung.c
+Ids door_loose(Mem *m, const Mesh *of);
+V3 door_shares(const Tri3 *t, V3 p);        // how much of each corner of `t` there is at `p`, a place on it
 const char *door_heap(Door *d);             // heap.c
 const char *door_shown(Door *d);
 const char *door_broken(Door *d);           // breaks.c
@@ -67,6 +72,8 @@ LIST(Mesh, DoorMeshes);
 const char *door_each(Door *d, const DoorIn *of, DoorMeshes *out);      // the meshes that lie one behind another in a file, as its `each` cuts them
 const char *door_onebody(Door *d);          // onebody.c
 const char *door_coat(Door *d);             // coat.c
+/// A sheet over a skin put out until none of that comes through it; the way out at each of its points. coat.c
+V3s door_above(Mem *m, Mesh *s, const Bvh *over, unsigned threads);
 bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out);         // model.c: a mesh with about so many triangles
 const char *door_write(Door *d, Bytes *glb);           // write.c: a still thing
 const char *door_write_boned(Door *d, Bytes *glb);     // boned.c: one with bones, clips and shapes of its skin

@@ -750,10 +750,21 @@ class Mesh:
         return o
 
     def far(self, tris=(.5, .2, .05), sharp=50):
-        """Sparser versions for far away, on the same uv: a list, by share or number of triangles. With bones, those too."""
-        if self.bones is not None:
-            return [self.fewer(tris=max(4, int(x * len(self.f) if x < 1 else x))) for x in np.atleast_1d(tris)]
-        return self._several(_job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp), self.mats)
+        """Sparser versions for far away, on the same uv: a list, by share or number of triangles. A closed skin stays closed; of fur and leaves whole ones go and the
+        rest are wider. Bones and colours come along, and by carried() of each what else you have by point."""
+        r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp)
+        o, at, told = self._several(r, self.mats), 0, _shown({k: r[k] for k in ("wrong",) if k in r})
+        for m in o:
+            # Each point has what the place of this one has that it is on: colours, bones, and by carried() whatever else.
+            i, at = slice(at, at + len(m.v)), at + len(m.v)
+            m.whence = corners, share = np.asarray(self.f)[r["arrays"]["pfrom"].reshape(-1)[i]].astype(np.int64), r["arrays"]["pshare"].reshape(-1, 3)[i]
+            m.looks, m.told = dict(self.looks), dict(told)
+            if self.c is not None:
+                m.c = np.rint((self._shades()[corners] * share[..., None]).sum(1)).astype(np.uint8)
+            if self.bones is not None:
+                m.bones = self.bones
+                m.joints, m.weights = _most(np.asarray(self.joints)[corners].reshape(len(m.v), -1), (np.asarray(self.weights)[corners] * share[..., None]).reshape(len(m.v), -1))
+        return o
 
     def collide(self, how="mesh", pieces=8):
         """What an engine collides with, a list of convex meshes: "mesh" its own shape, openings open; "convex" at most so many pieces; "hull" "box" "ball" "capsule"."""
@@ -847,8 +858,21 @@ class Mesh:
         for i, m in enumerate(self.far(far) if far is not None and not isinstance(far[0], Mesh) else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
-            done += m.copy(looks={}, c=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, sharp=sharp)
+            done += m.copy(looks={}, c=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp)
         return done
+
+    def _shapes_on(self, far, shapes, i):
+        """Shapes of this one's points at those of a sparser version, which knows where on this one they are."""
+        if not shapes:
+            return None
+        if len(far.v) == len(self.v) and np.abs(far.v - self.v).max() < 1e-6:
+            return shapes
+        of = far.__dict__.get("whence")
+        # Of another mesh than this one its points would lie elsewhere.
+        if of is None or of[0].max() >= len(self.v) or np.median(np.linalg.norm(far.carried(self.v) - far.v, axis=1)) > .02 * np.linalg.norm(np.ptp(self.v, 0)):
+            _shown({"wrong": [f"shapes: far[{i - 1}] is not made of this mesh, so {', '.join(shapes)} are not in its file. Fix: far=[.5, .2], or m.far(..) of this one"]})
+            return None
+        return {n: far.carried(np.asarray(s, np.float32)) for n, s in shapes.items()}
 
     def _filed(self, use, mats):
         name = _path(".glb", "SM_" if self.bones is None else "SK_")
