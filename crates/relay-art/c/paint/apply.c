@@ -578,6 +578,54 @@ static void texels_of(const Call *c, const Sheet *t, const Set *s, const Model *
     PUSH(m, to->of, o);
 }
 
+/// What a detailed model gave that its light one does not show: places so far under the skin that the skin's own shadow is on them, and one stuff's paint on
+/// the faces of another. Some of either is how such a model is, a rivet on a board; a large share of a stuff is not.
+static void mislaid(Call *c, const Baked *b, const Model *model, const High *high, const Words *names, const Mats *painted, const Field *shade, size_t side, Words *notes) {
+    const float cage = bake_cage(high);
+    const Probe *open = NULL;
+    for (size_t i = 0; i < b->probes.n && !open; i++) if (field_same(&b->probes.p[i].f, shade)) open = &b->probes.p[i];
+    Mem own;
+    mem_open(&own);
+    // By stuff: its pixels, those in the dark under it, and those of each other one that is painted on it; and a pixel of each kind.
+    const size_t n = names->n;
+    Ids all = {0}, dark = {0}, from = {0}, dark_at = {0}, from_at = {0};
+    Flags light = {0};
+    SIZED(&own, light, n);
+    FILL(light, 0);
+    SIZED(&own, all, n); SIZED(&own, dark, n); SIZED(&own, dark_at, n); SIZED(&own, from, n * n); SIZED(&own, from_at, n * n);
+    FILL(all, 0); FILL(dark, 0); FILL(from, 0); FILL(dark_at, 0); FILL(from_at, 0);
+    // What has paint of its own: a light mesh of one plain stuff under many is meant to take theirs.
+    for (size_t k = 0; k < n; k++) for (size_t i = 0; i < painted->n; i++) if (!strcmp(painted->p[i].name, names->p[k])) light.p[k] = 1;
+    for (size_t i = 0; i < b->hits.n; i++) {
+        const uint32_t f = AT(b->faces, i), of = f == NONE ? NONE : AT(c->slot, f);
+        const Under *u = &b->hits.p[i];
+        if (of >= n) continue;
+        AT(all, of)++;
+        if (u->face == NONE) continue;
+        const size_t x = i % side, y = i / side;
+        if (open && u->t > cage * 1.25f && AT(open->small.v, y * open->small.side / side * open->small.side + x * open->small.side / side) < .35f) { if (AT(dark, of)++ % 64 == 0) AT(dark_at, of) = (uint32_t)i; }
+        const uint32_t is = bake_high_mat(high, u->face);
+        if (is < n && is != of && light.p[of] && AT(from, of * n + is)++ % 64 == 0) AT(from_at, of * n + is) = (uint32_t)i;
+    }
+    for (size_t k = 0; k < n; k++) {
+        if (AT(all, k) < side * side / 400) continue;
+        size_t other = n;
+        for (size_t q = 0; q < n; q++) if (AT(from, k * n + q) > all.p[k] / 4 && (other == n || AT(from, k * n + q) > AT(from, k * n + other))) other = q;
+        if (dark.p[k] > all.p[k] / 7) {
+            const size_t i = dark_at.p[k];
+            const V3 p = bake_spot(model, AT(b->faces, i), side, (float)(i % side) + .5f, (float)(i / side) + .5f, false, NULL).p;
+            paint_say(c->m, notes, "high=: %.0f%% of %s is baked dark, such as at (%.3g, %.3g, %.3g): the fine mesh lies %.1f mm under the skin there, or within it, and the skin's shadow is baked on. The skin goes on the fine mesh or just under it; or a smaller cage= than %.4g m",
+                100. * (double)dark.p[k] / (double)all.p[k], names->p[k], (double)p.c[0], (double)p.c[1], (double)p.c[2], (double)((AT(b->hits, i).t - cage) * 1e3f), (double)cage);
+        }
+        if (other < n) {
+            const size_t i = AT(from_at, k * n + other);
+            const V3 p = bake_spot(model, AT(b->faces, i), side, (float)(i % side) + .5f, (float)(i / side) + .5f, false, NULL).p;
+            paint_say(c->m, notes, "high=: %.0f%% of %s is painted as %s, such as at (%.3g, %.3g, %.3g): that one's fine mesh is what lies nearest there. Give %s a fine mesh of its own in high=, or a smaller cage= than %.4g m",
+                100. * (double)AT(from, k * n + other) / (double)all.p[k], names->p[k], names->p[other], (double)p.c[0], (double)p.c[1], (double)p.c[2], names->p[k], (double)cage);
+        }
+    }
+    mem_close(&own);
+}
 /// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
 static const char *lay(Call *c, const Sheet *t, Set *s) {
     Detail *d = c->detail;
@@ -724,6 +772,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
         .mean = to(done.mean, 1e3f), .dark = to(done.dark, 1e3f), .light = to(done.light, 1e3f), .memory_mb = memory(t->size, &done.files),
         .uv_ms = uv_ms, .bake_ms = to(bake_ms, 10.f), .paint_ms = ms(at), .notes = done.notes,
     };
+    if (d && !t->rough) mislaid(c, b, &model, d->ready, &names, &painted, &shade, side, &said.notes);
     for (size_t i = 0; i < b->layout.uv.n; i++) {
         const V2 *x = &b->layout.uv.p[i];
         if (AT(b->layout.piece, i / 3) != NONE && !(x->c[0] >= -1e-4f && x->c[0] <= 1.0001f && x->c[1] >= -1e-4f && x->c[1] <= 1.0001f)) said.outside++;

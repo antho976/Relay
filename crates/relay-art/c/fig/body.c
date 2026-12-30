@@ -419,11 +419,14 @@ static void inside(Mem *m, const Mesh *mesh, const Bvh *tree, Flags on, Flags *o
     for (size_t v = 0; v < near.n; v++) near.p[v] = near.p[v] && within_it(tree, mesh->at.p[v]);
     for (size_t t = 0; t < faces_of(mesh); t++) { bool all = true; for (uint32_t c = mesh->from.p[t]; c < mesh->from.p[t + 1]; c++) all &= near.p[mesh->corners.p[c]]; PUSH(m, *out, all); }
 }
+/// What a mesh was marked with stays, by whatever name its maker gave it: the paint asks for it. All but what only the making reads.
 static bool stays(const char *name) {
-    static const char *const KEEP[] = {"normal", "uv", "color", "mat", "part", "leaf", "strip", "sewn", "mark:lay.u", "mark:lay.v", "mark:lay.n", "mark:face.x", "mark:face.y", "mark:face.z", "mark:face.lip", "mark:face.lid", "mark:face.ear",
-        "mark:broken", "mark:edge", "mark:low", "mark:run", "mark:use", "mark:beaten", "mark:held", "mark:ground", "mark:bend", "mark:sweat", "mark:struck", "mark:insect.along", "mark:insect.across", "mark:insect.ring"};
+    static const char *const KEEP[] = {"normal", "uv", "color", "mat", "part", "leaf", "strip", "sewn"};
+    static const char *const MADE[] = {"wind", "high", "print", "own_r", "own_g", "own_b", "grime", "skin", "fitted", "lame", "taut", "pull", "fine"};
     for (size_t i = 0; i < sizeof KEEP / sizeof *KEEP; i++) if (!strcmp(name, KEEP[i])) return true;
-    return !strncmp(name, "mark:sea.", 9);
+    if (!strncmp(name, "face:", 5)) return true;
+    for (size_t i = 0; i < sizeof MADE / sizeof *MADE; i++) if (!strncmp(name, "mark:", 5) && !strcmp(name + 5, MADE[i])) return false;
+    return !strncmp(name, "mark:", 5);
 }
 Json fig_plain(Mem *m, const char *name) {
     static const char *const LEAF[5] = {"leaves", "leaf", "grass", "fern", "reed"};
