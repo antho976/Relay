@@ -337,6 +337,7 @@ static void figure(Keep *k, Figure *f, const Figure *on) {
         NUMBERS(k, skin); NUMBERS(k, of); NUMBERS(k, all);
         if (of.n != skin.n || !skin.n) k->io.ok = false;
         for (size_t i = 0; k->io.ok && i < of.n; i++) if (of.p[i] > all.n) k->io.ok = false;
+        for (size_t i = 0; k->io.ok && i < all.n; i++) if (!all.p[i].set || all.p[i].set > all.p[i].most || all.p[i].most > all.p[all.n - 1].most || all.p[i].most > all.n) k->io.ok = false;
         if (!k->io.to) f->moved = k->io.ok ? open_moved(k->io.m, skin, of, all, 1) : NULL;
     }
     if (k->io.ok && !sound(f, on ? on->joints.n : f->joints.n)) k->io.ok = false;

@@ -83,56 +83,67 @@ static float much_grows(const void *of, V3 p) {
 
 // ---- lashes
 /// Where lashes grow: along the rims of both lids of both eyes. `much` under .75 is a lower lid's, `on` how far out it is.
+enum { LASH_ROW = 45, LASH_ROWS = 4 };         // places along each rim, and rims of one head
 static bool lashes(Mem *m, const Growing *a, GroomSeeds *out, const char **why) {
-    enum { N = 44 };
+    enum { N = LASH_ROW - 1 };
     if (!a->head.has_face) { *why = "lashes grow on the lids human() makes; elsewhere draw them: lines=[[..]]"; return false; }
     const RHumanFace *f = &a->head.face;
     Mem own;
     mem_open(&own);
     Bvh near = {0};
     bool has = false;
-    for (int e = 0; e < 4; e++) {
-        const float side = e < 2 ? 1.f : -1.f, much = e & 1 ? 0.5f : 1.f;
-        const int low = e & 1;
-        // By the lid itself, however the face was pulled about.
-        V3s rim = groom_head_rim(&own, &a->head, side, low);
-        if (rim.n > 8) {
-            V3 line[N + 1], even[N + 1];
-            Floats sum = {0};
-            groom_even(&own, &sum, rim.p, rim.n, line, N + 1);
-            groom_even(&own, &sum, line + 2, N - 2, even, N + 1);
-            for (int i = 0; i <= N; i++) PUSH(m, *out, ((GroomSeed){even[i], {{0.f, -1.f, 0.f}}, much, 0, {(float)i / (float)N, 0.f, 0.f}}));
-            continue;
+    for (uint32_t k = 0; k <= (a->head.moved ? a->head.moved->n : 0); k++) {
+        // Of a body that was taken apart there are as many eyes as heads, each where its head went.
+        const GroomWas w = a->head.moved ? a->head.moved->by(a->head.moved->of, k) : (GroomWas){0};
+        const size_t first = out->n;
+        bool gone = false;
+        for (int e = 0; e < LASH_ROWS; e++) {
+            const float side = e < 2 ? 1.f : -1.f, much = e & 1 ? 0.5f : 1.f;
+            const int low = e & 1;
+            // By the lid itself, however the face was pulled about.
+            V3s rim = groom_head_rim(&own, &a->head, k, side, low);
+            if (rim.n > 8) {
+                V3 line[N + 1], even[N + 1];
+                Floats sum = {0};
+                groom_even(&own, &sum, rim.p, rim.n, line, N + 1);
+                groom_even(&own, &sum, line + 2, N - 2, even, N + 1);
+                for (int i = 0; i <= N; i++) PUSH(m, *out, ((GroomSeed){even[i], {{0.f, -1.f, 0.f}}, much, 0, {(float)i / (float)N, 0.f, 0.f}}));
+                continue;
+            }
+            if (!has) { near = bvh_new(&own, mesh_tri3s(&own, a->bare->mesh.at, a->bare->mesh.corners), a->threads); has = true; }
+            const float s = sinf(f->tilt), c = cosf(f->tilt);
+            for (int i = 0; i <= N; i++) {
+                float t = -0.80f + 1.76f * (float)i / (float)N, x = t * f->open.c[2] * 0.985f, y = facial_rims(f, x).c[low];
+                float z = sqrtf(mostf(1.f - x * x - y * y, 0.01f));
+                V3 q = add(f->eye, mul(v3(x * c - y * s, -z, y * c + x * s), f->lid)), p = now_at(&w, add(v3(q.c[0] * side, q.c[1], q.c[2]), a->head.lift));
+                Near h;
+                if (bvh_nearest(&near, p, 0.6f * f->cm, &h)) p = h.at;
+                else gone |= a->head.moved != NULL;
+                PUSH(m, *out, ((GroomSeed){p, {{0.f, -1.f, 0.f}}, much, 0, {(t + 0.8f) / 1.76f, 0.f, 0.f}}));
+            }
         }
-        if (!has) { near = bvh_new(&own, mesh_tri3s(&own, a->bare->mesh.at, a->bare->mesh.corners), a->threads); has = true; }
-        const float s = sinf(f->tilt), c = cosf(f->tilt);
-        for (int i = 0; i <= N; i++) {
-            float t = -0.80f + 1.76f * (float)i / (float)N, x = t * f->open.c[2] * 0.985f, y = facial_rims(f, x).c[low];
-            float z = sqrtf(mostf(1.f - x * x - y * y, 0.01f));
-            V3 q = add(f->eye, mul(v3(x * c - y * s, -z, y * c + x * s), f->lid)), p = add(v3(q.c[0] * side, q.c[1], q.c[2]), a->head.lift);
-            Near h;
-            if (bvh_nearest(&near, p, 0.6f * f->cm, &h)) p = h.at;
-            PUSH(m, *out, ((GroomSeed){p, {{0.f, -1.f, 0.f}}, much, 0, {(t + 0.8f) / 1.76f, 0.f, 0.f}}));
-        }
+        if (gone) out->n = first;
     }
     mem_close(&own);
-    return true;
+    if (!out->n) *why = "there are no eyes on it for lashes to grow by";
+    return out->n;
 }
 /// How a lash turns as its lid goes so far: a lid rolls over the eye, about a line through both its corners' depths.
-static V3 rolled(const V3s *at, size_t i, V3 go, float cm) {
-    size_t row = at->n / 4;
+static V3 rolled(const Growing *g, size_t i, V3 go) {
+    const V3s *at = &g->at; const size_t row = LASH_ROW; const float cm = g->cm; const GroomWas w = groom_was(&g->head, AT(*at, i));
     V3 a = AT(*at, i / row * row), b = AT(*at, i / row * row + row - 1), along = unit(sub(b, a));
-    V3 out = sub(AT(*at, i), add(mul(add(a, b), 0.5f), v3(0.f, 0.6f * cm, 0.f)));
+    V3 out = sub(AT(*at, i), add(mul(add(a, b), 0.5f), now_way(&w, v3(0.f, 0.6f * cm, 0.f))));
     out = sub(out, mul(along, dot(out, along)));
     return mul(along, withinf(dot(cross(out, go), along) / mostf(dot(out, out), 1e-9f), -1.f, 1.f));
 }
 /// Places between those along a rim: most on the upper lid.
 static void fan(Mem *m, const GroomSeeds *seeds, size_t many, uint32_t seed, GroomSeeds *out) {
-    size_t row = seeds->n / 4;
+    const size_t row = LASH_ROW, heads = seeds->n / (row * LASH_ROWS);
     SIZED(m, *out, many);
     for (size_t at = 0; at < many; at++) {
         uint32_t i = (uint32_t)at;
         size_t r = 2 * (size_t)(luck_of(seed, i, 2) < 0.5f) + (luck_of(seed, i, 1) > 0.80f);
+        if (heads > 1) r += LASH_ROWS * fewest(place((double)(luck_of(seed, i, 5) * (float)heads)), heads - 1);
         float x = luck_of(seed, i, 3) * (float)(row - 1);
         size_t k = fewest(place((double)x), row - 2);
         const GroomSeed *a = &AT(*seeds, r * row + k), *b = &AT(*seeds, r * row + k + 1);
@@ -389,17 +400,43 @@ static void guide_some(void *of, size_t from, size_t to) {
 
 // ---- what it hangs on
 /// The bones long hair goes by, from the head down, each with where it is.
-static GroomBones bones_of(Mem *m, const Figure *f, const GroomHead *head) {
+static GroomBones bones_of(Mem *m, const Figure *f, const GroomHead *head, size_t j) {
     GroomBones out = {0};
     Pose g = rig_stands(m, f);
-    size_t j = 0;
-    while (j < f->joints.n && strcmp(moved_plain(m, AT(f->joints, j).name), "head")) j++;
+    if (j == NO_BONE) for (j = 0; j < f->joints.n && strcmp(moved_plain(m, AT(f->joints, j).name), "head");) j++;
     if (j == f->joints.n) return out;
     PUSH(m, out, ((GroomBone){(uint16_t)j, AT(g, j).t}));
     for (size_t p; (p = AT(f->joints, j).parent) != NO_BONE; j = p) {
         const char *name = moved_plain(m, AT(f->joints, p).name);
         if (out.n == 4 || AT(g, p).t.c[2] < head_p(head, v3(0.f, 0.f, -48.f)).c[2] || !strcmp(name, "pelvis") || !strcmp(name, "root")) break;
         PUSH(m, out, ((GroomBone){(uint16_t)p, AT(g, p).t}));
+    }
+    return out;
+}
+/// The same of each head of a body that has more than one, by how it went: there the bone most of its hair stands on, of those a head begins with.
+LIST(GroomBones, GroomBonesList);
+static GroomBonesList bones_all(Mem *m, const Growing *a) {
+    GroomBonesList out = {0};
+    const GroomMoved *moved = a->head.moved; const Figure *f = a->f;
+    const Bvh near = moved ? bvh_new(m, mesh_tri3s(m, a->bare->mesh.at, a->bare->mesh.corners), a->threads) : (Bvh){0};
+    for (uint32_t k = 0; k <= (moved ? moved->n : 0); k++) {
+        size_t best = NO_BONE;
+        if (moved && a->bare->skin.n) {
+            Floats held = {0};
+            SIZED(m, held, f->joints.n);
+            FILL(held, 0.f);
+            for (size_t i = 0; i < a->seeds.n; i++) {
+                const GroomSeed *s = &AT(a->seeds, i);
+                Near h;
+                if (moved->which(moved->of, s->at) != k) continue;
+                if (!bvh_nearest(&near, s->at, FLT_MAX, &h)) continue;
+                const Hang *w = &AT(a->bare->skin, AT(a->bare->mesh.corners, h.tri * 3));
+                for (int c = 0; c < HANGS; c++) if (w->c[c].by > 0.f && w->c[c].bone < held.n) AT(held, w->c[c].bone) += w->c[c].by;
+            }
+            float most_ = 0.f;
+            for (size_t j = 0; j < held.n; j++) if (AT(held, j) > most_ && !strncmp(moved_plain(m, AT(f->joints, j).name), "head", 4)) { most_ = AT(held, j); best = j; }
+        }
+        PUSH(m, out, bones_of(m, f, &a->head, best));
     }
     return out;
 }
@@ -414,18 +451,19 @@ static Hang hung(V3 p, const GroomBones *bones) {
     for (size_t k = 0; k < 4; k++) w[k] = (Share){AT(*bones, k).bone, by[k]};
     return rig_hang_on((Shares){w, 4, 4}, 4);
 }
-typedef struct { const Growing *a; const GroomBones *bones; Groom *g; } Hanging;
+typedef struct { const Growing *a; const GroomBonesList *bones; Groom *g; } Hanging;
 static void hang_some(void *of, size_t from, size_t to) {
     const Hanging *b = of;
     const Growing *a = b->a;
     const size_t n = b->g->n;
     for (size_t i = from; i < to; i++) {
         const GroomSeed *seed = &AT(a->seeds, i);
-        Share w = b->bones->n ? (Share){AT(*b->bones, 0).bone, 1.f} : (Share){0};
-        Hang own = a->lash ? rig_hang_on((Shares){&w, b->bones->n ? 1 : 0, 1}, 4) : groom_skin_hang(&a->skin, seed);
+        const GroomMoved *moved = a->head.moved; const GroomBones *bones = &AT(*b->bones, moved ? moved->which(moved->of, seed->at) : 0);
+        Share w = bones->n ? (Share){AT(*bones, 0).bone, 1.f} : (Share){0};
+        Hang own = a->lash ? rig_hang_on((Shares){&w, bones->n ? 1 : 0, 1}, 4) : groom_skin_hang(&a->skin, seed);
         const V3 *at = SPAN(b->g->guides, i * n, n);
         Hang *to_ = SPAN(b->g->hang, i * n, n);
-        for (size_t k = 0; k < n; k++) to_[k] = a->coat ? groom_coat_hang(a->coat, at[k], seed->at, &own) : a->scalp && b->bones->n ? hung(at[k], b->bones) : own;
+        for (size_t k = 0; k < n; k++) to_[k] = a->coat ? groom_coat_hang(a->coat, at[k], seed->at, &own) : a->scalp && bones->n ? hung(at[k], bones) : own;
     }
 }
 
@@ -484,7 +522,7 @@ static void stir_add(Mem *m, const Growing *a, Groom *g, size_t shape, const V3s
     if (!any) return;
     GroomShape s = {(uint32_t)shape, {0}};
     SIZED(m, s.by, go->n);
-    for (size_t i = 0; i < go->n; i++) AT(s.by, i) = (GroomStir){AT(*go, i), a->lash && !a->coat ? rolled(&a->at, i, AT(*go, i), a->cm) : v3(0.f, 0.f, 0.f)};
+    for (size_t i = 0; i < go->n; i++) AT(s.by, i) = (GroomStir){AT(*go, i), a->lash && !a->coat ? rolled(a, i, AT(*go, i)) : v3(0.f, 0.f, 0.f)};
     PUSH(m, g->stir, s);
 }
 typedef struct { const V3s *at, *near; const Ids *own; uint32_t *on; } Beside;
@@ -644,7 +682,7 @@ static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, con
     a->skin = groom_skin_new(own, from, &how, a->threads);
     double grows = skin_area(&a->skin);
     if (grows <= 0. && !a->lash) { *why = rig_words(m, "no %s grows there: %s", a->kind, r->places.n ? "where= leaves none of the head" : "nothing of its skin is where it would"); return false; }
-    a->full = a->scalp ? 0.062 * sqd((double)a->cm / 0.01) : grows;
+    a->full = a->scalp ? 0.062 * sqd((double)a->cm / 0.01) : grows / (double)a->head.many;
     // Lashes stand in four lines, not on a piece of skin: about so much is round them.
     a->area = a->lash ? 1.5 * sqd((double)a->cm) : grows;
     return true;
@@ -798,8 +836,8 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
     const RStyle *s = &a.s;
     double many = 0.;
     if (good) {
-        if (s->strands && a.lash) many = (double)s->strands;
-        else if (s->strands) many = (double)s->strands * least(a.area / a.full, 1.3) * (s->comb.is == COMB_BROW ? (0.30 + 0.46 * (double)a.head.brows) * (double)a.head.full : 1.);
+        if (s->strands && a.lash) many = (double)s->strands * (double)a.head.many;
+        else if (s->strands) many = (double)s->strands * least(a.area / a.full, 1.3 * (double)a.head.many) * (s->comb.is == COMB_BROW ? (0.30 + 0.46 * (double)a.head.brows) * (double)a.head.full : 1.);
         else many = a.area * 1e4 * 95. / ((double)s->wide / 40.);
         if (many > (double)GROOM_MOST) {
             // What to say in place of what was said. Of a coat, thick= makes half as many of a quarter: the rest is in how wide each is. And under
@@ -821,13 +859,13 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
     if (good && !guided(m, &own, &a, g, &land, &combing, &room, why)) good = false;
     if (good) {
         rooted(m, &a, g, place(many));
-        GroomBones bones = bones_of(&own, f, &a.head);
+        const GroomBonesList bones = bones_all(&own, &a);
         SIZED(m, g->hang, g->guides.n);
         share(a.at.n, 32, a.threads, hang_some, &(Hanging){&a, &bones, g});
         stirred(m, &a, g, &room);
-        if (r->swing && a.scalp && !r->on.is && bones.n && s->lift < 0.9f && s->comb.is != COMB_UP && !(s->comb.is == COMB_KNOT && s->comb.knot == KNOT_BUN)) { g->swings = true; g->swing = *r->swing; }
+        if (r->swing && a.scalp && !r->on.is && AT(bones, 0).n && s->lift < 0.9f && s->comb.is != COMB_UP && !(s->comb.is == COMB_KNOT && s->comb.knot == KNOT_BUN)) { g->swings = true; g->swing = *r->swing; }
         freed(m, &a, g);
-        if (a.scalp && !r->on.is) g->cap = groom_skin_cap(m, &a.skin, a.head.at);
+        if (a.scalp && !r->on.is) g->cap = groom_skin_cap(m, &a.skin, &a.head);
         if (!room.lies) {
             float more = (GROOM_FAR + 0.5f) * a.cm;
             g->has_room = true;

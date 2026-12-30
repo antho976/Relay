@@ -99,15 +99,20 @@ static uint32_t inside_of(Doing *s, const RTextOpt *t) {
 }
 /// Where each face of it was, on the body as it grew.
 static void shifted(Doing *s, OpenSkin *p) {
-    Layer *l = (Layer *)(uintptr_t)mesh_layer(&p->mesh, MOVED);
+    Layer *l = (Layer *)(uintptr_t)mesh_layer(&p->mesh, MOVED); Ids had = {0};
     if (!l || l->data.kind != OF_U32) return;
+    const uint32_t sets = s->shifts.n ? AT(s->shifts, s->shifts.n - 1).most : 0;
     for (size_t t = 0; t < p->fresh.n; t++) {
         const uint32_t *v = &AT(p->mesh.corners, t * 3 + 2) - 2; OpenThere at; uint32_t *of = &AT(l->data.u32, t);
-        OpenShift x = {open_tri(&p->mesh, t), {{AT(p->was, v[0]), AT(p->was, v[1]), AT(p->was, v[2])}}};
+        OpenShift x = {open_tri(&p->mesh, t), {{AT(p->was, v[0]), AT(p->was, v[1]), AT(p->was, v[2])}}, 0, 0}; const uint32_t old = *of ? AT(s->shifts, *of - 1).set : 0; size_t is = 0;
         if (p->fresh.p[t]) { *of = 0; continue; }
         // What was moved before goes by where it was first.
         if (*of && open_shift(&AT(s->shifts, *of - 1), x.was.p[0], &at)) for (int k = 0; k < 3; k++) { (void)open_shift(&s->shifts.p[*of - 1], x.was.p[k], &at); x.was.p[k] = at.at; }
         else if (!memcmp(&x.now, &x.was, sizeof x.now)) { *of = 0; continue; }
+        // What went together before and does now is one.
+        while (is < had.n && had.p[is] != old) is++;
+        if (is == had.n) PUSH(s->m, had, old);
+        x.set = sets + (uint32_t)is + 1; x.most = sets + (uint32_t)had.n;
         PUSH(s->m, s->shifts, x);
         *of = (uint32_t)s->shifts.n;
     }

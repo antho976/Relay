@@ -40,6 +40,12 @@ static Figure post(Mem *m) {
     for (size_t t = 0; t < tris.n; t++) PUSH(m, mat, t % 7 == 0);
     PUSH(m, f.mats, "Skin"); PUSH(m, f.mats, "Horn");
     if (!mesh_set(m, &f.mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = uv}) || !mesh_set(m, &f.mesh, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = ways}) || !mesh_set(m, &f.mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat})) SAY("the post is wrong\n");
+    // Two things told by point, as a person has: how each is mixed must not touch what the other is made in.
+    for (int k = 0; k < 2; k++) {
+        Floats by = {0};
+        for (size_t v = 0; v < at.n; v++) PUSH(m, by, k ? 1.f - at.p[v].c[2] / 1.5f : at.p[v].c[2]);
+        if (!mesh_set(m, &f.mesh, k ? "damp" : "high", BY_POINT, &(Data){.kind = OF_F32, .f32 = by})) SAY("the post is wrong\n");
+    }
     Morph swell = {"swell", {0}};
     for (uint32_t v = 0; v < at.n; v += 3) PUSH(m, swell.moves, ((Move){v, {{0.f, 0.01f, 0.f}}}));
     PUSH(m, f.morphs, swell);
@@ -88,6 +94,8 @@ static void taken(unsigned threads, bool tell) {
             kept++;
             for (size_t c = t * 3; c < t * 3 + 3; c++) { const V3 p = back.mesh.at.p[back.mesh.corners.p[c]]; const V2 u = AT(uv->data.v2, c); slid = most(slid, (double)(fabsf(u.c[0] - p.c[0] - 0.5f) + fabsf(u.c[1] - p.c[2] / 1.5f))); }
         }
+        const Layer *high = mesh_layer(&back.mesh, "high"), *damp = mesh_layer(&back.mesh, "damp");
+        for (size_t v = 0; v < back.own.n; v++) if (back.own.p[v]) { const float z = back.mesh.at.p[v].c[2]; if (fabsf(AT(high->data.f32, v) - z) > 1e-3f || fabsf(AT(damp->data.f32, v) - 1.f + z / 1.5f) > 1e-3f) SAY("%s: what its points were told is mixed up\n", SAID[way]); }
         size_t meant = 0;
         for (size_t t = 0; t < in.n; t++) meant += in.p[t];
         if (off > 1e-5 || slid > 1e-3 || kept < meant * 9 / 10) SAY("%s: back it is %g m off, its pictures %g, %zu of %zu faces are its own\n", SAID[way], off, slid, kept, meant);

@@ -104,6 +104,7 @@ void groom_near_pack(Mem *m, Bytes *to, const Groom *g) {
     SHELF_LIST(m, to, g->tones);
     put_flag(m, to, g->has_room);
     if (g->has_room) SHELF_ONE(m, to, g->room);
+    if (g->cap && g->cap->heads.n) SHELF_LIST(m, to, g->cap->heads);
 }
 bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     ShelfRead at = {from->p, from->n}, *r = &at;
@@ -116,12 +117,13 @@ bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     if (!SHELF_THAT(r, g->seed) || !SHELF_THAT(r, g->cm) || !SHELF_THAT(r, n) || !SHELF_NEXT(m, r, g->guides) || !SHELF_NEXT(m, r, g->ground) || !SHELF_NEXT(m, r, g->roof)) return false;
     g->n = n;
     if (!get_hangs(m, r, &g->hang) || !get_roots(m, r, &g->roots) || !get_roots(m, r, &g->locks[0]) || !get_roots(m, r, &g->locks[1]) || !SHELF_NEXT(m, r, g->tie) || !SHELF_NEXT(m, r, g->side) || !get_flag(r, &has)) return false;
+    GroomCap *has_cap = NULL;                                    // that of more heads than one says at the end where they are
     if (has) {
         cap = 0;
         GroomCap *c = mem_grow(m, NULL, &cap, 1, sizeof *c);
         *c = (GroomCap){0};
         if (!SHELF_NEXT(m, r, c->at) || !SHELF_NEXT(m, r, c->up) || !SHELF_NEXT(m, r, c->much) || !get_hangs(m, r, &c->hang) || !SHELF_NEXT(m, r, c->tris) || !SHELF_THAT(r, c->mid)) return false;
-        g->cap = c;
+        g->cap = has_cap = c;
     }
     uint32_t shapes;
     if (!SHELF_THAT(r, shapes)) return false;
@@ -133,6 +135,11 @@ bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     if (!get_flag(r, &g->tris.is) || (g->tris.is && !SHELF_THAT(r, g->tris.v)) || !SHELF_NEXT(m, r, g->free) || !get_flag(r, &g->swings)) return false;
     if (g->swings && (!SHELF_THAT(r, g->swing.amount) || !SHELF_THAT(r, g->swing.bones))) return false;
     if (!SHELF_THAT(r, g->wind) || !get_flag(r, &g->float_) || !get_flag(r, &g->varied) || !SHELF_NEXT(m, r, g->tones) || !get_flag(r, &g->has_room) || (g->has_room && !SHELF_THAT(r, g->room))) return false;
+    if (has_cap && r->n) {
+        V3s heads = {0};
+        if (!SHELF_NEXT(m, r, heads) || heads.n % 3) return false;
+        has_cap->heads = heads;
+    }
     *out = g;
     return !r->n;
 }

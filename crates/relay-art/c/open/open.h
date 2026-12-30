@@ -72,14 +72,19 @@ void open_echo(Mem *m, const Figure *f, Clip *c);
 
 // ---- moved.c
 /// Skin that was moved since the body was made, for what goes by where a place on the body lies: how its coat grows.
-typedef struct { Tri3 now, was; } OpenShift;
+/// set: which of the parts that went as one it is of, from 1 on; most: how many of those there are up to it.
+typedef struct { Tri3 now, was; uint32_t set, most; } OpenShift;
 LIST(OpenShift, OpenShifts);
 /// `skin`: the faces as they are now; `of`: by face, 0 or 1 and which of `all` it went with.
 const struct OpenMoved *open_moved(Mem *m, Tri3s skin, Ids of, OpenShifts all, unsigned threads);
 void open_moved_of(const struct OpenMoved *o, Tri3s *skin, Ids *of, OpenShifts *all);           // what it was made of, for who writes it down
 /// Where a place by the skin was; `x`, `y`, `z` of here are those of `was` there. False: it is where it was.
-typedef struct { V3 at, here[3], there[3]; } OpenThere;
+typedef struct { V3 at, here[3], there[3]; float large; } OpenThere;
 bool open_there(const struct OpenMoved *o, V3 p, OpenThere *out);
+/// The parts that went as one: how many, which the skin next to a place is of (0: none), and how that one went.
+uint32_t open_sets(const struct OpenMoved *o);
+uint32_t open_set_at(const struct OpenMoved *o, V3 p);
+const OpenShift *open_set(const struct OpenMoved *o, uint32_t set);
 bool open_shift(const OpenShift *s, V3 p, OpenThere *out);
 V3 open_way_there(const OpenThere *t, V3 way);
 V3 open_way_here(const OpenThere *t, V3 way);

@@ -47,6 +47,17 @@ static float s_tuft(const void *of, V3 q) { SHIFTED(q, o->is->size); return o->i
 static float s_close(const void *of, V3 q) { SHIFTED(q, o->is->size); return o->is->close(w, p_); }
 static float s_bare(const void *of, V3 p) { SHIFTED(p, 1.f); return o->is->bare(w, p_); }
 static float s_long(const void *of, V3 p) { SHIFTED(p, 1.f); return o->is->long_(w, p_); }
+// Of a person: how each head went.
+static uint32_t went_which(const void *of, V3 p) { return open_set_at(of, p); }
+static GroomWas went_by(const void *of, uint32_t k) {
+    OpenThere t; GroomWas w = {0};
+    if (!of || !k) return w;
+    const OpenShift *s = open_set(of, k);
+    if (!open_shift(s, s->now.p[0], &t)) return w;
+    w = (GroomWas){.is = true, .from = s->now.p[0], .to = s->was.p[0], .large = t.large};
+    for (int i = 0; i < 3; i++) { w.here[i] = t.here[i]; w.there[i] = t.there[i]; }
+    return w;
+}
 #undef SHIFTED
 #undef THERE
 #undef HERE
@@ -165,6 +176,8 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
         with.hide = &skin;
         if (f->moved) { shifted = (Shifted){&skin, f->moved}; moved = skin; moved.of = &shifted; moved.hair = s_hair; moved.hangs = s_hangs; moved.falls = s_falls; moved.way = s_way; moved.tuft = s_tuft; moved.close = s_close; moved.bare = s_bare; moved.long_ = s_long; with.hide = &moved; }
     }
+    const GroomMoved went = {f->moved, open_sets(f->moved), went_which, went_by};
+    if (r->human && r->opens.n) with.moved = &went;
     if (r->human && all.n) { with.lore = n->lore(n->of); with.ground = with.lore->ground; }
     for (size_t i = 0; i < all.n; i++) {
         const RGroomRecipe *g = &all.p[i]; Groom *one = NULL; const char *bad = NULL;
@@ -177,7 +190,11 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
             if (!paint && fig_hide(m, r->beast, of, &own)) paint = &own;
         }
         if (!f->bare) { *why = "groom() needs a body to grow on: human(), grown muscles or a base()"; return false; }
-        if (!grown_once(m, r, n, g, f, r->human ? &who : NULL, &with, &one, &bad)) { *why = rig_words(m, "groom(): %s", bad); return false; }
+        if (!grown_once(m, r, n, g, f, r->human ? &who : NULL, &with, &one, &bad)) {
+            // Brows and lashes nobody asked for are not missed on a body whose head was taken off.
+            if (r->human && r->opens.n && i >= r->grooms.n) continue;
+            *why = rig_words(m, "groom(): %s", bad); return false;
+        }
         one->look.banded = paint && recipe_is(g->kind, "fur") ? groom_banded(fig_word(m, r->beast->kind)) : 0.f;
         if (paint) {
             V3s from, up, tones = {0};

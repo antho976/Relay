@@ -202,7 +202,7 @@ static void spots_some(void *of, size_t from, size_t to) {
     }
 }
 OpenWhy open_back(Mem *m, const Mesh *solid, const Figure *from, const OpenMarks *marks, const Xf *by, const V3s *rings, size_t many, float reach, unsigned threads, OpenSkin *out) {
-    Mem own; Mesh g = *solid; const Mesh *was = &from->mesh; const size_t tris_was = faces_of(was); const Floats *is[4]; V3s at = {0};
+    Mem own; Mesh g = *solid; const Mesh *was = &from->mesh; const size_t tris_was = faces_of(was); const Floats *is[4];
     *out = (OpenSkin){0};
     mem_open(&own);
     if (g.corners.n != faces_of(&g) * 3) g = mesh_triangulate(&own, &g);
@@ -333,14 +333,12 @@ OpenWhy open_back(Mem *m, const Mesh *solid, const Figure *from, const OpenMarks
             OpenMids two = {0}, three = {0};
             // Three corners mixed two at a time.
             for (size_t v = 0; v < points; v++) { const uint32_t *c = &AT(was->corners, (size_t)spots[v].t * 3 + 2) - 2; const float *k = spots[v].w, ab = k[0] + k[1]; PUSH(&own, two, ((OpenMid){c[0], c[1], ab > 0.f ? k[1] / ab : 0.f})); }
-            const Data half = open_mixed(&own, &l->data, two); Data all = {.kind = half.kind}; Ids lone = {0};
+            const Data half = open_mixed(&own, &l->data, two); Ids lone = {0};
             for (size_t v = 0; v < points; v++) PUSH(&own, lone, AT(was->corners, (size_t)spots[v].t * 3 + 2));
-            const Data rest = data_pick(&own, &l->data, lone); Mesh pair = {0};
-            (void)pair; (void)all;
+            const Data rest = data_pick(&own, &l->data, lone);
             // `half` and `rest` one after another in one list, so that one is mixed with the other.
             Mesh x = {0}, y = {0};
-            SIZED(&own, at, points);
-            x.at = at; y.at = at;
+            SIZED(&own, x.at, points); SIZED(&own, y.at, points);
             open_layer(&own, &x, "of", BY_POINT, half); open_layer(&own, &y, "of", BY_POINT, rest);
             mesh_add(&own, &x, &y);
             for (size_t v = 0; v < points; v++) PUSH(&own, three, ((OpenMid){(uint32_t)v, (uint32_t)(points + v), spots[v].w[2]}));
