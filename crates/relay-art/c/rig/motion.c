@@ -104,13 +104,21 @@ static bool swings(const Figure *f, const char *name) {
     for (size_t c = 0; c < f->chains.n; c++) for (size_t b = 0; b < f->chains.p[c].bones.n; b++) if (!strcmp(f->chains.p[c].bones.p[b], name)) return true;
     return false;
 }
-/// It begins in the midst of a stride, and how fast a leg came there is seen at its end.
-bool motion_comes_round(const Clip *c) {
+/// It begins in the midst of a stride, and how fast a leg came there is seen at its end. Its legs say it and what bears them: an arm was moved
+/// off what hangs at the hip, and that swings.
+bool motion_comes_round(const Figure *f, const Clip *c) {
     const size_t n = c->frames.n;
     if (n < 8) return false;
     const Pose a = c->frames.p[0], b = c->frames.p[n - 1];
-    for (size_t j = 0; j < a.n && j < b.n; j++) if (quat_degrees(quat_mul(quat_inv(AT(a, j).r), AT(b, j).r)) > 1.5f) return false;
-    return true;
+    bool legs = false;
+    for (size_t foot = 0; foot < f->joints.n; foot++) {
+        const char *name = AT(f->joints, foot).name;
+        if (strncmp(name, "foot_", 5) && strncmp(name, "forefoot_", 9)) continue;
+        legs = true;
+        for (size_t j = foot; j != NO_BONE && AT(f->joints, j).parent != NO_BONE; j = AT(f->joints, j).parent)
+            if (j < a.n && j < b.n && quat_degrees(quat_mul(quat_inv(AT(a, j).r), AT(b, j).r)) > 1.5f) return false;
+    }
+    return legs;
 }
 size_t rig_row_named(const char *name) {
     size_t n = strlen(name), k = n;

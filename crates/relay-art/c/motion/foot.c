@@ -273,7 +273,7 @@ void sole_hold(Mem *m, const Figure *f, Clip *c, Stands stands, V3 way) {
     (void)m;
     // One round of a walk stands through its seam as a loop does, though nobody said that it goes round: else its feet are moved apart at its two ends.
     const bool said_ = c->looped;
-    c->looped = said_ || motion_comes_round(c);
+    c->looped = said_ || motion_comes_round(f, c);
     // Twice: a leg solved again bends the skin of its ankle a little otherwise.
     for (int k = 0; k < 2; k++) {
         Mem own;

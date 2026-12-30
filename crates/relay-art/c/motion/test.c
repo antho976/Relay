@@ -35,9 +35,17 @@ static int seam(void) {
     const Stands stands = motion_stands(&m, &f, &c, true, NULL, &way);
     Clip once = member_clip(&m, &c);
     once.looped = false;
-    if (!motion_comes_round(&once)) { puts("a walk of one round does not come round"); return 1; }
+    if (!motion_comes_round(&f, &once)) { puts("a walk of one round does not come round"); return 1; }
     sole_hold(&m, &f, &once, stands, way);
-    if (once.looped || !motion_comes_round(&once)) { puts("held on the floor, one round of a walk ends otherwise than it began"); return 1; }
+    if (once.looped || !motion_comes_round(&f, &once)) { puts("held on the floor, one round of a walk ends otherwise than it began"); return 1; }
+    // An arm moved off a flask at its end is no matter; a leg is.
+    const size_t limb[2] = {rig_joint(&f, "upperarm_l"), rig_joint(&f, "calf_l")};
+    for (int k = 0; k < 2; k++) {
+        Clip part = member_clip(&m, &c);
+        Trs *of = &AT(part.frames.p[part.frames.n - 1], limb[k]);
+        of->r = quat_norm(quat_mul(of->r, quat_axis(v3(1.f, 0.f, 0.f), .3f)));
+        if (motion_comes_round(&f, &part) != !k) { printf("%s that ends elsewhere %s\n", k ? "a leg" : "an arm", k ? "comes round" : "keeps a walk from coming round"); return 1; }
+    }
     // One that begins in the midst of the walk says what came before it, and that leads into its first frame.
     *w = (RWalk){.speed = 1.4, .cycles = 1, .narrow = 1., .travel = true, .stop = {.is = true}};
     const Clip ends = floor_clip(&m, &f, "Walk_Stop", (RAct){.is = ACT_WALK, .walk = w}, NULL, (Clips){0}, false);

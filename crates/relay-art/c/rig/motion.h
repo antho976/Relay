@@ -13,7 +13,7 @@ typedef struct { SkinAts points; OnBones bare; } FootSkin;
 FootSkin motion_skin(Mem *m, const Figure *f, size_t foot, Pose rest, size_t many);
 V3s motion_skin_at(Mem *m, const FootSkin *s, const Figure *f, Pose pose);
 size_t rig_row_named(const char *name);                    // how long the name of a row is that a bone is one of, "flag" of flag_03; 0: of none, or of the body's own
-bool motion_comes_round(const Clip *c);                          // whether it ends as it began but for where it stands: a round of a walk that nobody said loops
+bool motion_comes_round(const Figure *f, const Clip *c);         // whether it ends as it began but for where it stands: a round of a walk that nobody said loops
 float motion_scale(const Figure *f, Pose rest);                                   // how big a figure is against a person
 float motion_size(const Figure *f, Pose rest);                   // the same in its shoes
 float motion_turned(const Clip *c);                              // how far the root turns through a clip, degrees to its left

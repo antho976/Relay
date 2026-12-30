@@ -160,7 +160,7 @@ static void joints(Say s, const Figure *f, const Clip *c, float scale, Floats *m
     size_t n = c->frames.n, many = n ? n - 1 : 0;
     Jumps jumps = {0};
     Floats steps = {0};
-    const bool again = c->looped || motion_comes_round(c);
+    const bool again = c->looped || motion_comes_round(f, c);
     // Of a film shot by hand each pose is so many frames from the next: what sets out or stops between two of them does it in one step.
     const float loose = c->held > 0.f && c->held < 1.f ? 1.f / c->held : 1.f;
     SIZED(m, steps, many);
