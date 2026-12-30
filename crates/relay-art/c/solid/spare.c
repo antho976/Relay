@@ -5,14 +5,14 @@
 #include "solid/in.h"
 
 enum { MOST_ROUND = 256 };                  // faces round a point; one with more stays
-static const double LIGHT = .015, SLIDE = .02;      // light turned by one radian over a metre is as an eighth of a metre; a picture slid as a seventh of the way
-static const double LINE = 3.;               // a corner in an outline is seen sooner than as large a flat on a face
+static const double LIGHT = .03, SLIDE = .02, SMALL = .2, AVG = .5;      // light turned by one radian over a metre is as an eighth of a metre; a picture slid as a fiftieth of the way
+static const double LINE = 1.5;         // a corner in an outline is seen sooner than as large a flat on a face
 static const float TIGHT = .3f;             // how much of the room to the next skin a point may move, so that two never cross
 #define NONE UINT32_MAX
 
 typedef struct { double a[6], b[3], c, w; } Quad;       // distances to planes, squared
-typedef struct { V3 n; V2 uv; double light; float slid; } Wedge;        // what a point wears on one side of a seam, and what it answers for of points that went to it
-typedef struct { float cost; uint32_t from, to, w[2][2]; uint8_t tris; bool tight; float off; V3 at; } Gone;       // a point goes to another, its wedges with it, and the other to where both lie best
+typedef struct { V3 n, all; V2 uv; double light; float slid; } Wedge;        // what a point wears on one side of a seam, and what it answers for of points that went to it
+typedef struct { float cost; uint32_t from, to, w[2][2]; uint8_t tris; bool tight; float off; V3 at, n[2]; } Gone;       // a point goes to another, its wedges with it, and the other to where both lie best
 LIST(Quad, Quads);
 LIST(Wedge, Wedges);
 LIST(Gone, Gones);
@@ -165,7 +165,9 @@ static bool can(const Spare *s, const Round *r, uint32_t u, const Friend *v, dou
             for (int q = 0; q < 2; q++) { const float z = (a->uv.c[q] * by[i][0] + b->uv.c[q] * by[i][1] + c->uv.c[q] * by[i][2]) * k - w->uv.c[q]; far += z * z; }
             slide = s->scale > 0.f ? (double)(sqrtf(far) / s->scale) : 0.;
         }
-        out->light[i] = w->light + area[i] * turn;
+        // What went before was measured against what was left then: many small turns the same way are one large one, so what they come to is added and not its square.
+        const double both = sqrt(w->light) + sqrt(area[i] * turn);
+        out->light[i] = both * both;
         out->slid[i] = w->slid + (float)slide;
         light += out->light[i];
         slid = most(slid, (double)out->slid[i]);
@@ -267,6 +269,10 @@ static void collapse(Spare *s, uint32_t u, const Friend *v, const Price *p, floa
         Wedge *w = &AT(s->w, p->w[i][1]);
         w->light += p->light[i];
         w->slid = mostf(w->slid, p->slid[i]);
+        const V3 was = AT(s->w, p->w[i][0]).all, sum = add(w->all, was);
+        w->all = sum;
+        if (dot(sum, sum) > 0.f) w->n = unit(lerp(w->n, unit(sum), (float)AVG));
+        g.n[i] = w->n;
     }
     AT(s->next, AT(s->tail, v->p)) = AT(s->head, u);
     AT(s->tail, v->p) = AT(s->tail, u);
@@ -389,8 +395,9 @@ static void ready(void *of, size_t from, size_t to) {
                 const V3 w = way && way->n == m->corners.n ? AT(*way, c) : unit(z);
                 const V2 t = uv ? AT(*uv, c) : (V2){{0.f, 0.f}};
                 const uint32_t i = words_place(&seen, (uint32_t[7]){AT(s->at, c), bits(w.c[0] + 0.f), bits(w.c[1] + 0.f), bits(w.c[2] + 0.f), bits(t.c[0] + 0.f), bits(t.c[1] + 0.f), AT(s->kind, f)});
-                if (i == s->w.n) { PUSH(mem, s->w, ((Wedge){w, t, 0., 0.f})); PUSH(mem, s->rep, (uint32_t)c); }
+                if (i == s->w.n) { PUSH(mem, s->w, ((Wedge){w, {{0.f, 0.f, 0.f}}, t, 0., 0.f})); PUSH(mem, s->rep, (uint32_t)c); }
                 AT(s->wear, c) = i;
+                AT(s->w, i).all = add(AT(s->w, i).all, mul(w, (float)large));
                 if (k) { const uint32_t r0 = top(&piece, AT(s->at, f * 3)), r1 = top(&piece, AT(s->at, c)); AT(piece, r1 > r0 ? r1 : r0) = r1 > r0 ? r0 : r1; }
             }
             if (!(large > 0.)) continue;
@@ -471,17 +478,20 @@ static void left_some(void *of, size_t from, size_t to) {
         if (!s->m || !AT(*l->upto, j)) continue;
         const Mesh *m = s->m;
         Mem *mem = &s->own;
-        Ids point = {0}, wedge = {0}, faces = {0}, corner = {0};
+        Ids point = {0}, wedge = {0}, faces = {0}, corner = {0}, worn = {0};
         Tris tris = {0};
         SIZED(mem, point, m->at.n); SIZED(mem, wedge, s->w.n);
         for (uint32_t i = 0; i < point.n; i++) point.p[i] = i;
         copy(s->pos.p, m->at.p, m->at.n * sizeof *s->pos.p);
         for (uint32_t i = 0; i < wedge.n; i++) wedge.p[i] = i;
+        V3s ways = {0};
+        SIZED(mem, ways, s->w.n);
+        for (uint32_t i = 0; i < ways.n; i++) ways.p[i] = AT(*v3s(m, "normal"), AT(s->rep, i));
         for (size_t i = 0; i < AT(*l->upto, j); i++) {
             const Gone *g = &AT(s->gone, i);
             AT(point, g->from) = g->to;
             AT(s->pos, g->to) = g->at;
-            for (int k = 0; k < 2; k++) if (g->w[k][0] != NONE) AT(wedge, g->w[k][0]) = g->w[k][1];
+            for (int k = 0; k < 2; k++) if (g->w[k][0] != NONE) { AT(wedge, g->w[k][0]) = g->w[k][1]; AT(ways, g->w[k][1]) = g->n[k]; }
         }
         for (size_t f = 0; f < faces_of(m); f++) {
             Tri t;
@@ -489,7 +499,7 @@ static void left_some(void *of, size_t from, size_t to) {
             if (t.v[0] == t.v[1] || t.v[1] == t.v[2] || t.v[2] == t.v[0]) continue;
             PUSH(mem, tris, t);
             PUSH(mem, faces, (uint32_t)f);
-            for (size_t k = 0; k < 3; k++) PUSH(mem, corner, AT(s->rep, end_of(&wedge, AT(s->first, f * 3 + k))));
+            for (size_t k = 0; k < 3; k++) { const uint32_t w = end_of(&wedge, AT(s->first, f * 3 + k)); PUSH(mem, worn, w); PUSH(mem, corner, AT(s->rep, w)); }
         }
         Mesh all = mesh_of_tris(mem, s->pos, tris);
         for (size_t i = 0; i < m->layers.n; i++) {
@@ -497,6 +507,7 @@ static void left_some(void *of, size_t from, size_t to) {
             Data d = y->by == BY_POINT ? y->data : data_pick(mem, &y->data, y->by == BY_FACE ? faces : corner);
             if (y->by == BY_CORNER && y->data.kind == OF_V3 && !strcmp(y->name, "normal")) {
                 // A light it cannot have where it now lies, and that of a point another part has too, is found anew.
+                for (size_t c = 0; c < d.v3.n; c++) AT(d.v3, c) = AT(ways, AT(worn, c));
                 for (size_t c = 0; c < d.v3.n; c++) if (AT(s->held, AT(all.corners, c)) || dot(AT(d.v3, c), unit(face_way(&all, c / 3))) < .15f) AT(d.v3, c) = v3(0.f, 0.f, 0.f);
                 if (!mesh_set(mem, &all, SPARE_WAYS, BY_CORNER, &d)) give_up("a way for each corner that is not");
             } else if (!mesh_set(mem, &all, y->name, y->by, &d)) give_up("a layer that does not fit its mesh");
@@ -549,7 +560,7 @@ size_t solid_spare(Mem *to, const SparePart *parts, size_t n, size_t most_, unsi
             Rooms r = {&tree, &tris, s, solid_normals(&s->own, s->m), whole_ * .02f};
             share(s->m->at.n, 512, threads, room_some, &r);
             // A tenth of a millimetre on a man is no crossing anybody sees; and a small piece shows its form by less than a large one.
-            for (size_t p = 0; p < s->room.n; p++) { s->room.p[p] = mostf(s->room.p[p], whole_ * 1.5e-4f); s->small.p[p] = withinf(powf(whole_ / mostf(s->small.p[p], 1e-6f), .35f), 1.f, 3.f); }
+            for (size_t p = 0; p < s->room.n; p++) { s->room.p[p] = mostf(s->room.p[p], whole_ * 1.5e-4f); s->small.p[p] = withinf(powf(whole_ / mostf(s->small.p[p], 1e-6f), (float)SMALL), 1.f, 3.f); }
         }
     }
     share(n, 1, threads, run_some, &all);
