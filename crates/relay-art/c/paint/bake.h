@@ -64,6 +64,7 @@ bool bake_reached(const High *h, const Spot *s, V3 out, Spot *there, float *up, 
 void bake_high_grown(High *h, unsigned threads);             // asked before those three and `bake_reached`
 bool bake_slit(const High *h, V3 p, V3 n, float gap);        // whether another side of it stands over the place, nearer than that
 bool bake_high_laid(const High *h, uint32_t part);           // all of this part's detail is in what was laid over it
+float bake_high_share(const High *h, uint32_t part);         // how much of this part rays found something of it over
 size_t bake_high_own(const High *h);
 bool bake_buried(const High *h, V3 p, V3 n);                 // whether a place of the light mesh, its face looking along `n`, lies within another piece of it
 const Bvh *bake_high_keen(const High *h);                    // the hard edges of those parts
@@ -72,7 +73,7 @@ typedef struct { const char *check, *message, *fix; } BakeFlaw;
 LIST(BakeFlaw, BakeFlaws);
 /// `names`: of the light mesh's materials. `kept`: its places in the picture are the maker's own. `picture`: a normal map there is already, of `side` squared, x up the tangent, y up, z out,
 /// NULL for the one that is baked from `high`.
-typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const V3 *picture; } BakeProof;
+typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const Rgba *picture; float bump; const char *const *parts; } BakeProof;
 /// The worst first, none where all is well. Only of parts whose detail is laid over them whole.
 BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads);
 

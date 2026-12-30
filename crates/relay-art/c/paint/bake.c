@@ -249,7 +249,7 @@ struct High {
     const Mesh *mesh, *low; uint32_t own; float cage; HighWays ways; const V3 *normal; const uint32_t *part, *leaf, *mat;
     Mem trees; bool grown, has_more; Kin parts, light; Tree more; Bvh all; const uint32_t *all_part, *all_mat;      // the last three only while it is grown
     Wide below; V3s below_way; Bvh keen;     // the light mesh for rays, and its hard edges, each as a triangle with no width: these too only while it is grown
-    struct Laid { bool is; float band; } *laid;          // of each part of its own: another detailed model lies over all of it; how far in from a hard edge its rays lean
+    struct Laid { bool is; float band, share; } *laid;          // of each part of its own: another detailed model lies over all of it; how far in from a hard edge its rays lean
     bool judged, any_laid;
     float most_cage;                         // how far it may be made where nobody said how far; 0 where somebody did
 };
@@ -580,6 +580,7 @@ void bake_high_grown(High *h, unsigned threads) { grow(h, threads); }
 bool bake_buried(const High *h, V3 p, V3 n) { return buried(h, p, n); }
 bool bake_slit(const High *h, V3 p, V3 n, float gap) { return in_slit(h, p, n, gap); }
 bool bake_high_laid(const High *h, uint32_t part) { return is_laid(h, part); }
+float bake_high_share(const High *h, uint32_t part) { return part < h->own ? h->laid[part].share : 0.f; }
 size_t bake_high_own(const High *h) { return h->own; }
 const Bvh *bake_high_keen(const High *h) { return &h->keen; }
 /// The first rays of up to FAN neighbours, those of each part together.
@@ -680,10 +681,11 @@ static void laying(High *h, unsigned threads) {
             Keyeds off = {0}, spare = {0};
             size_t all = 0;
             for (size_t i = 0; i < w.p.n; i++) if (w.part.p[i] == p) { all++; if (w.off.p[i] >= 0.f) PUSH(&own, off, ((Keyed){(uint64_t)(uint32_t)rank(w.off.p[i]), (uint32_t)i})); }
+            h->laid[p].share = all ? (float)off.n / (float)all : 1.f;
             if (!all || off.n * 10 < all * 9) continue;
             sort_keyed(&own, &off, &spare, 1);
             // A ray that leans by a right angle's half lands as far aside as the detail is high: within twice that none crosses its neighbour.
-            h->laid[p] = (struct Laid){true, w.off.p[AT(off, off.n * 9 / 10).v] * 2.f};
+            h->laid[p] = (struct Laid){true, w.off.p[AT(off, off.n * 9 / 10).v] * 2.f, h->laid[p].share};
             h->any_laid = true;
         }
         h->judged = true;
@@ -745,7 +747,12 @@ static void under_rows(void *of, size_t from, size_t to) {
                 V3 n = {{0.f, 0.f, 0.f}}, frame[3];
                 Found hit, h;
                 all++;
-                if (!high_met(w->high, &SPOT(s, first), SPOT(way, first), &SPOT(soon, first), &hit)) { lost++; continue; }
+                if (!high_met(w->high, &SPOT(s, first), SPOT(way, first), &SPOT(soon, first), &hit)) {
+                    // What lies within another piece, or has one close over it, nobody sees: nothing is lost there.
+                    const V3 flat = unit(face_way(w->model->mesh, faces[at]));
+                    lost += !w->high->has_more || !(bake_buried(w->high, SPOT(s, first).p, flat) || bake_slit(w->high, SPOT(s, first).p, flat, w->high->cage));
+                    continue;
+                }
                 for (size_t k = 1; k < EACH; k++) {
                     if (!high_met(w->high, &SPOT(s, first + k), SPOT(way, first + k), &SPOT(soon, first + k), &h)) continue;
                     bake_frame(w->model, faces[at], side, (float)at + 0.5f + TRY[k - 1][0], (float)y + 0.5f + TRY[k - 1][1], frame);

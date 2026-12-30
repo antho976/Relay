@@ -198,7 +198,7 @@ Tree *duty_do_check(Duty *a) {
     if (!rel) rel = duty_said(a, a->req, "recipe");
     if (!rel) return WRONG(a, "check needs path");
     if (duty_figure_file(rel)) return duty_probed(a, rel);
-    static const char *const FILES[] = {"beside", "size", "more"};
-    for (int i = 0; i < 3; i++) if (jot_get(a->req, FILES[i])->kind != JSON_NULL) return WRONG(a, "%s is asked of a model's file (.glb, .gltf); export the recipe and check what it wrote", FILES[i]);
+    static const char *const FILES[] = {"beside", "size", "more", "high", "px"};
+    for (int i = 0; i < 5; i++) if (jot_get(a->req, FILES[i])->kind != JSON_NULL) return WRONG(a, "%s is asked of a model's file (.glb, .gltf); export the recipe and check what it wrote", FILES[i]);
     return build(a, rel);
 }

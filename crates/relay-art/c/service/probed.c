@@ -2,6 +2,7 @@
 #include "service/body.h"
 #include "probe/probe.h"
 #include "service/faults.h"
+#include "service/onto.h"
 #include <string.h>
 
 typedef struct { const char *name; ProbeFile file; ProbeForm form; ProbeSkins skins; ProbeFinds finds; Bytes bytes; } Probed;
@@ -157,12 +158,13 @@ Tree *duty_probed(Duty *a, const char *rel) {
     Probed g = {0};
     const Words more = duty_names(a, "more");
     const char *with = duty_said(a, a->req, "beside");
+    const Tree *high = jot_get(a->req, "high");
     const Tree *size = jot_get(a->req, "size");
     Tree *moves = NULL;
     const size_t n = strlen(rel);
     if (n < 4 || strcasecmp(rel + n - 4, ".fbx")) {
         if (!looked(a, rel, &g) || (size->kind != JSON_NULL && !sized(a, &g, size))) return NULL;
-    } else if (with || size->kind != JSON_NULL || more.n) return WRONG(a, "beside, size and more are for a .glb or .gltf");
+    } else if (with || high->kind != JSON_NULL || size->kind != JSON_NULL || more.n) return WRONG(a, "beside, high, size and more are for a .glb or .gltf");
     // What has bones or moves is told of as `rig` tells it, and its shape after that.
     if (!(g.form.big > 0.f) || g.file.bones || g.file.clips) {
         FigureCall *k = duty_figures(a);
@@ -172,6 +174,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
     }
     const ProbeFile *f = &g.file;
     const ProbeForm *s = &g.form;
+    Tree *held = high->kind != JSON_NULL ? duty_onto(a, f, high, &g.finds) : NULL;
+    if (a->wrong) return NULL;
     ordered(m, &g.finds);
     Tree *v = moves ? moves : jot_object(m), *l = jot_list(m), *of = moves ? jot_object(m) : v, *skins = jot_list(m);
     if (!moves) jot_set(m, v, "path", jot_words(m, jot_t(rel)));
@@ -193,6 +197,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
     }
     jot_set(m, of, "findings", l);
     if (*hushed) jot_set(m, of, "maybe", line(m, jot_fmt(m, "%s: more=[one of these] tells it", hushed)));
+    if (held && held->n) jot_set(m, of, "high", held);
     if (with) { Tree *b = beside(a, &g, with); if (!b) return NULL; jot_set(m, of, "beside", b); }
     // For who asks: every place, of what is named.
     Tree *places = NULL;
