@@ -271,7 +271,7 @@ static Bared bared(const Coat_ *c) {
 }
 /// How far off a picture whose dots are so large is as sharp as what sees it: 1080 dots high through a lens of 50 mm.
 static float sharp_from(float dot_) { return dot_ * 1080.f * 50.f / 36.f; }
-static void noted(Mem *m, const Coat_ *c, const Leads *l, double tris, double said, float wider, Words *notes) {
+static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wider, Words *notes) {
     enum { NEAR_ = 40 };                                        // centimetres from which it is to hold
     const char *what = c->g->mat;
     const double own = tris_for(&c->few[GUARD], OF[GUARD].slim, OF[GUARD].over, 1.f, 1.f) / (double)OF[GUARD].part;
@@ -605,7 +605,7 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
         const float share_ = (float)(AT(shares, x) / AT(shares, 0));
         float wider[SORTS];
         const Leads leads = leads_of(&own, &c, tris * AT(shares, x), share_, wider);
-        if (!x) { Words some = {0}; noted(&own, &c, &leads, tris, said, wider[GUARD], &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
+        if (!x) { Words some = {0}; noted(&own, &c, &leads, said, wider[GUARD], &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
         const Groom led = led_by(&own, g, &leads);
         const GroomStrands lines = groom_strands(&own, &led, p, 1, threads);
         if (!x) {

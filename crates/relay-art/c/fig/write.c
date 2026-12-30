@@ -417,6 +417,54 @@ static const char *worn_as(Mem *m, const Figure *f, const Doc *textures, const D
     }
     return "";
 }
+/// Each texture a material reads, in its extensions too, in the order they are met: to.p[i] is its new number, UINT32_MAX for one that nothing reads.
+static void reads(Mem *m, Doc *d, Ids to, uint32_t *n) {
+    for (size_t i = 0; i < d->of.n; i++) {
+        const DocPart *x = &AT(d->of, i);
+        uint64_t is;
+        if (x->key && x->len > 7 && !memcmp(x->key + x->len - 7, "Texture", 7) && stuff_doc_u64(stuff_doc_get(x->is, "index"), &is) && is < to.n) {
+            if (AT(to, is) == UINT32_MAX) AT(to, is) = (*n)++;
+            stuff_doc_set(m, x->is, "index", stuff_doc_whole(m, AT(to, is)));
+        }
+        reads(m, x->is, to, n);
+    }
+}
+/// What of a file's stuffs is on none of its triangles any more (base(drop=)) goes without its pictures: megabytes nobody sees.
+/// Answers which pictures stay.
+static Flags worn_only(Mem *m, const Figure *f, Doc *mats, Doc **textures) {
+    Flags worn = {0}, stays = {0};
+    SIZED(m, stays, f->look.images.n);
+    FILL(stays, 1);
+    const Data *on = layer(&f->mesh, "mat", OF_U32);
+    if (!on || !stays.n) return stays;
+    SIZED(m, worn, mats->of.n);
+    FILL(worn, 0);
+    for (size_t t = 0; t < on->u32.n; t++) if (AT(on->u32, t) < worn.n) AT(worn, AT(on->u32, t)) = 1;
+    bool all = true;
+    for (size_t i = 0; i < worn.n; i++) all &= AT(worn, i) != 0;
+    if (all) return stays;
+    Ids to = {0};
+    uint32_t many = 0;
+    SIZED(m, to, (*textures)->of.n);
+    FILL(to, UINT32_MAX);
+    for (size_t i = 0; i < worn.n; i++) {
+        if (AT(worn, i)) { reads(m, AT(mats->of, i).is, to, &many); continue; }
+        Doc *bare_ = stuff_doc_object(m), *name = stuff_doc_get(AT(mats->of, i).is, "name");
+        if (name) stuff_doc_set(m, bare_, "name", name);
+        AT(mats->of, i).is = bare_;
+    }
+    FILL(stays, 0);
+    Doc *less = stuff_doc_list(m);
+    for (uint32_t k = 0; k < many; k++) for (size_t i = 0; i < to.n; i++) if (AT(to, i) == k) {
+        uint64_t is;
+        Doc *t = AT((*textures)->of, i).is;
+        stuff_doc_add(m, less, t);
+        if (stuff_doc_u64(stuff_doc_get(t, "source"), &is) && is < stays.n) AT(stays, is) = 1;
+        break;
+    }
+    *textures = less;
+    return stays;
+}
 static void looks(Buf *b, const Figure *f, const FigMaps *maps, Doc *look, Doc *doc) {
     Mem *m = b->m;
     Doc *mats = look, *images = stuff_doc_list(m), *textures = jsons(m, &f->look.textures);
@@ -425,7 +473,11 @@ static void looks(Buf *b, const Figure *f, const FigMaps *maps, Doc *look, Doc *
         for (size_t i = 0; i < f->mats.n; i++) { Doc *x = stuff_doc_object(m); SET(x, "name", stuff_doc_text(m, AT(f->mats, i))); stuff_doc_add(m, mats, x); }
     }
     SET(doc, "materials", mats);
+    const Flags stays = worn_only(m, f, mats, &textures);
+    Ids now = {0};
     for (size_t i = 0; i < f->look.images.n; i++) {
+        PUSH(m, now, (uint32_t)images->of.n);
+        if (!AT(stays, i)) continue;
         const FileImage *x = &AT(f->look.images, i);
         Doc *o = stuff_doc_object(m);
         SET(o, "mimeType", stuff_doc_text(m, x->kind));
@@ -433,6 +485,7 @@ static void looks(Buf *b, const Figure *f, const FigMaps *maps, Doc *look, Doc *
         SET(o, "bufferView", WHOLE(view(b, x->bytes.p, x->bytes.n, 0)));
         stuff_doc_add(m, images, o);
     }
+    for (size_t i = 0; i < textures->of.n; i++) { uint64_t is; Doc *t = AT(textures->of, i).is; if (stuff_doc_u64(stuff_doc_get(t, "source"), &is) && is < now.n) SET(t, "source", WHOLE(AT(now, is))); }
     for (size_t k = 0; k < maps->n; k++) {
         const FigMap *x = &AT(*maps, k);
         size_t s = 0, had = images->of.n;
