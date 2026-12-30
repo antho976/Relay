@@ -93,6 +93,7 @@ DO(do_key, "key", 2, "t", "bone", "rot", "at", "ease", "add", "both")
 DO(do_keys, "keys", 2, "bone", "keys", "add", "both")
     RKeyAts keys = {0}; const Val *p, *q; size_t n = 0, k = 0;
     if (!star_a_list(s, or_none(&b, "keys"), "keys() `keys`", &p, &n)) return WRONG_;
+    if (!n) STOP("keys() `keys` is empty: [(0, (0, 0, 0)), (1, (0, 40, 0))], a second and the turn at it");
     for (size_t i = 0; i < n; i++) {
         if (!star_a_list(s, p[i], "keys() key", &q, &k)) return WRONG_;
         if (k != 2 && k != 3) STOP("keys() has (seconds, (x, y, z)) and may end with an ease");
@@ -100,12 +101,14 @@ DO(do_keys, "keys", 2, "bone", "keys", "add", "both")
         o.rot = (RD3Opt){true, vec3(s, q[1], "keys() rot")}; if (BAD) return WRONG_;
         if (k == 3) o.ease = ease_of(s, is_text(q[2]) ? said(q[2]) : T("?"));
         if (BAD) return WRONG_;
+        for (size_t j = 0; j < keys.n; j++) if (keys.p[j].t == o.t) STOP("keys() has two keys at %g seconds, the %i. and the %i.: one of them is for another time", o.t, (int64_t)j + 1, (int64_t)i + 1);
         ADD(keys, o);
     }
     Text bone = text(&b, "bone", ""); bool add = flag(&b, "add", false), both = flag(&b, "both", false);
     return key(s, self, bone, keys, add, both);
 }
 DO(do_pose, "pose", 1, "t", "bones", "ease", "add", "both", "at", "hold", "arc")
+    { size_t none_ = 1; const Val *p_; const Val v = got(&b, "bones"); if (!has(&b, "at") && v.kind == V_DICT && star_items(s, v, &p_, &none_) && !none_) STOP("pose() `bones` is empty: say what each part does, {\"tail\": \"curl up 60\"}, or where ends are, at={\"arm_r\": (.3, -.4, 1)}"); }
     if (call_posed_is(&b)) { RPosed o; return call_posed_of(&b, ease_of(s, text(&b, "ease", "smooth")), &o) ? ACT(ACT_POSED, posed, NEW(RPosed, o)) : WRONG_; }
     if (!has(&b, "bones")) STOP("pose() needs `bones`, what each part does, {\"tail\": \"curl up 60\"}, or `at`, where ends are, {\"arm_r\": (.3, -.4, 1)}");
     double t = real(&b, "t", 0.); REase ease = ease_of(s, text(&b, "ease", "smooth")); bool add = flag(&b, "add", false), both = flag(&b, "both", false); Val d; const Val *p; size_t n; D3s rots = {0};
@@ -118,7 +121,7 @@ DO(do_pose, "pose", 1, "t", "bones", "ease", "add", "both", "at", "hold", "arc")
 CALL(do_face) {
     UNUSED_;
     RActFace o = {.name = said(a[0])};
-    if (numeric(a[1])) ADD(o.keys, (RRealReal){0., num(s, a[1], "")});
+    if (numeric(a[1])) ADD(o.keys, (RRealReal){0., num(s, a[1], "face() `amount`")});
     else { D2s l = call_points2(s, a[1], "face() `amount`"); for (size_t i = 0; i < l.n; i++) ADD(o.keys, (RRealReal){AT(l, i).c[0], AT(l, i).c[1]}); }
     // A shape of the few that every face had is so many of the 52 on one that has those.
     const CallClip *c = BAD ? NULL : clip_of(s, self); const RFigureRecipe *f = c ? &AT(store(s)->recipe.figures, c->figure) : NULL; bool close = false; const char *is, *old = call_say(s, "%.*s", (int)o.name.n, o.name.p);
@@ -173,7 +176,7 @@ DO(do_go, "go", 1, "to", "seconds", "hold", "knee", "knees", "hands", "on", "bac
     if (recipe_is(k, "r") || recipe_is(k, "right")) o.knee = 1; else if (!recipe_is(k, "l") && !recipe_is(k, "left")) star_fail(s, "go() `knee` is \"l\" or \"r\", not %q", k);
     if (has(&b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(&b, "seconds", 1.), "go() `seconds`")};
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "go() `seconds` is up to 600");
-    o.hold = within(real(&b, "hold", 0.), 0., 600.); o.hands = flag(&b, "hands", true); o.on = maybe(&b, "on"); o.speed = call_over_none(s, real(&b, "speed", o.to == GO_TO_BELLY ? 0.3 : 0.5), "go() `speed`");
+    o.hold = real_from(&b, "hold", 0., 0., 600.); o.hands = flag(&b, "hands", true); o.on = maybe(&b, "on"); o.speed = call_over_none(s, real(&b, "speed", o.to == GO_TO_BELLY ? 0.3 : 0.5), "go() `speed`");
     o.cycles = count(&b, "cycles", 2, 1); if (o.cycles > 200) o.cycles = 200;
     o.start = text(&b, "start", "");
     return ACT(ACT_GO, go, o);
@@ -266,11 +269,12 @@ DO(do_use, "use", 0, "path", "clip", "feet", "map", "hands")
     return ACT(ACT_USE, use, o);
 }
 DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add", "fit")
-    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = within(real(&b, "weight", 1.), 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
+    RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = real_from(&b, "weight", 1., 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
+    if (has(&b, "bones") && !o.bones.n && !BAD) STOP("layer() `bones` is empty, so it would lie over none: say which, [\"clavicle_r\"], or leave it out for all of them");
     return ACT(ACT_LAYER, layer, o);
 }
 DO(do_spring, "spring", 0, "bone", "stiff", "damp", "heavy")
-    RActSpring o = {.bone = text(&b, "bone", "")}; o.stiff = within(real(&b, "stiff", 150.), 1., 5000.); o.damp = within(real(&b, "damp", 8.), 0., 200.); o.heavy = real(&b, "heavy", 0.);
+    RActSpring o = {.bone = text(&b, "bone", "")}; o.stiff = real_from(&b, "stiff", 150., 1., 5000.); o.damp = real_from(&b, "damp", 8., 0., 200.); o.heavy = real(&b, "heavy", 0.);
     return ACT(ACT_SPRING, spring, o);
 }
 DO(do_clean, "clean", 0, "jitter", "pops", "feet", "loop", "drift", "thin")
@@ -279,7 +283,7 @@ DO(do_clean, "clean", 0, "jitter", "pops", "feet", "loop", "drift", "thin")
     else if (given(v)) { o.cycle = (RD2Opt){true, vec2(s, v, "clean() `loop`, True or (least, most) seconds,")}; if (!BAD && !(o.cycle.v.c[0] > 0. && o.cycle.v.c[1] >= o.cycle.v.c[0])) star_fail(s, "clean() `loop` is (least, most) seconds, such as (.8, 1.4)"); }
     v = got(&b, "thin");
     if (given(v)) { o.thin = (RRealOpt){true, num(s, v, "clean() `thin`")}; if (!BAD && !among(o.thin.v, 1e-5, 0.1)) star_fail(s, "clean() `thin` is how far anything may move, in metres: .001 is a millimetre"); }
-    o.pops = flag(&b, "pops", true); o.jitter = within(real(&b, "jitter", 1.), 0., 10.); o.feet = flag(&b, "feet", true); o.drift = flag(&b, "drift", false);
+    o.pops = flag(&b, "pops", true); o.jitter = real_from(&b, "jitter", 1., 0., 10.); o.feet = flag(&b, "feet", true); o.drift = flag(&b, "drift", false);
     return ACT(ACT_CLEAN, clean, o);
 }
 CALL(do_loop) {

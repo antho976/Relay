@@ -8,7 +8,7 @@
 #define PASS(b, n, usual, lo, hi) call_among(s, call_what(b, n), real(b, n, usual), lo, hi)
 static double over(Star *s, double v, const char *what) { return call_over_none(s, v, what); }
 /// A number that a value may be, no mistake where it is none.
-static bool can(Star *s, Val v, double *x) { if (!numeric(v)) return false; *x = num(s, v, ""); return true; }
+static bool can(Star *s, Val v, double *x, const char *what) { if (!numeric(v)) return false; *x = num(s, v, what); return true; }
 static bool is_no(Val v) { return v.kind == V_BOOL && !v.i; }
 static bool is_yes(Val v) { return v.kind == V_BOOL && v.i; }
 
@@ -109,7 +109,7 @@ static bool cloth(Bound *b, RCut cut, double step, const char *usual, double tim
     f.slack = PASS(b, "slack", 0., -0.3, 1.); f.rumple = PASS(b, "rumple", 0., 0., 3.); f.seed = count(b, "seed", 1, 0);
     f.friction = PASS(b, "friction", 0.5 + 1.2 * real(b, "rumple", 0.) + 0.7 * wet, 0., 5.); f.gravity = real(b, "gravity", floats ? 0. : 1.); f.time = PASS(b, "time", time, 0.1, 30.);
     f.gap = t / 2. + 0.0012 + step * 0.05; f.least = t / 2. + 0.0008; f.layers = flag(b, "layers", true);
-    *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = most(real(b, "hem", 0.008), 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
+    *out = (RCloth){.fall = f, .t = closed ? 0. : t}; out->hem = real_above(b, "hem", 0.008, 0.); out->tris = call_as_count(real(b, "tris", cut.is == CUT_WEAR ? 14000. : 0.));
     return !BAD;
 }
 static Val as_solid(Star *s, RCloth c) { return call_solid(s, solid_of(s, (RSolid){.is = SOLID_CLOTH, .cloth = NEW(RCloth, c)})); }
@@ -362,7 +362,7 @@ static void outfit(Bound *b, RGarmentTrim *t, Text kind, const Rank *rank, Text 
     c = one(b, "underskirt", recipe_is(kind, "dress") && recipe_is(text(b, "kind", ""), "gown")); if (c.is) HAS("underskirt", "Linen_%.*s", OF(c.v, T("b9ae97")));
     // Rags are mended before they are thrown away.
     double torn = 0.; bool rags = false;
-    if (t->collar + t->cuffs + t->band > 0.) { Val v = got(b, "torn"); rags = is_yes(v) || (can(s, v, &torn) && torn >= 0.4); }
+    if (t->collar + t->cuffs + t->band > 0.) { Val v = got(b, "torn"); rags = is_yes(v) || (can(s, v, &torn, call_what(b, "torn")) && torn >= 0.4); }
     c = one(b, "patched", rags);
     if (c.is) { const ClothKind *k = cloth_kind(kind); HAS("patches", "%s_%.*s", recipe_is(stuff, "Linen") ? "Canvas" : "Linen", OF(c.v, k && k->low ? T("6b5a44") : T("5d5a4c"))); }
     if (rank) HAS("buttons", "Brass");
@@ -381,7 +381,7 @@ static bool usual_has(const Tailor *t, const char *n) {
     if (!strcmp(n, "collar")) return !has(t->b, "hood");
     if (strcmp(n, "lapels")) return true;
     static const char *const NEEDS[] = {"collar", "open"};
-    for (int i = 0; i < 2; i++) { Val v = got(t->b, NEEDS[i]); double x = 1.; if (is_no(v) || (can(s, v, &x) && x <= 0.)) return false; }
+    for (int i = 0; i < 2; i++) { Val v = got(t->b, NEEDS[i]); double x = 1.; if (is_no(v) || (can(s, v, &x, call_what(t->b, NEEDS[i])) && x <= 0.)) return false; }
     return !has(t->b, "hood");
 }
 /// Each is True for its usual width, or a width.

@@ -35,12 +35,33 @@ bool own_is(const void *p, size_t n) {
     Mem own;
     mem_open(&own);
     ImportArrays all = {0};
-    const bool is = !import_arrays(&own, p, n, NULL, 0, &all) && named(&all, "tri") && named(&all, "uv");
+    bool is = !import_arrays(&own, p, n, NULL, 0, &all) && named(&all, "tri") && named(&all, "uv");
+    // Pictures alone, with no place said for them, are pictures too: whoever reads them says what is missing.
+    if (!is && !named(&all, "v") && !named(&all, "f") && !named(&all, "vertices") && !named(&all, "faces")) for (size_t i = 0; i < all.n; i++) {
+        const char *name = all.p[i].name;
+        for (size_t k = 0; k < sizeof ALIKE / sizeof *ALIKE; k++) if (!strcmp(name, ALIKE[k][0])) name = ALIKE[k][1];
+        for (size_t k = 0; k < KINDS; k++) is |= all.p[i].deep > 1 && !strcmp(name, NAMES[k]);
+    }
     mem_close(&own);
     return is;
 }
 
 // ---- read
+/// Floats that are none a picture has: NaN, colours that go to 255, heights in millimetres. Each was painted as if it had been asked for: black, white, a cliff.
+static Why numbers_in(Mem *m, const ImportArray *a, size_t kind) {
+    if (a->kind != 'f') return NULL;
+    double top = 0.;
+    size_t none_ = 0, first = 0;
+    for (size_t i = 0; i < a->rows * a->deep * a->each; i++) {
+        // Turned or not, all of them are looked at.
+        const double v = import_at(a, a->turned ? i % a->rows : i / (a->deep * a->each), a->turned ? i / a->rows % a->deep : i / a->each % a->deep, a->turned ? i / a->rows / a->deep : i % a->each);
+        if (!isfinite(v)) { if (!none_++) first = i; continue; }
+        top = most(top, fabs(v));
+    }
+    if (none_) return said(m, "its %s has %zu pixels that are no number (NaN or endless), the first at row %zu, column %zu", a->name, none_, a->turned ? first % a->rows : first / (a->deep * a->each), a->turned ? first / a->rows % a->deep : first / a->each % a->deep);
+    if (kind == OWN_IS_HEIGHT) return top > .5 ? said(m, "its %s goes to %g: it is in metres, .002 for two millimetres", a->name, top) : NULL;
+    return top > 1.5 ? said(m, "its %s goes to %g: floats go from 0 to 1, or .astype(np.uint8) for 0 to 255", a->name, top) : NULL;
+}
 static Why arrays_in(Mem *m, OwnFile *f, const ImportArrays *all) {
     for (size_t i = 0; i < all->n; i++) {
         const ImportArray *a = &all->p[i];
@@ -49,8 +70,11 @@ static Why arrays_in(Mem *m, OwnFile *f, const ImportArrays *all) {
         for (size_t k = 0; k < KINDS; k++) {
             if (strcmp(name, NAMES[k])) continue;
             if (f->pics[k].is) return said(m, "it has two pictures for %s", name);
+            if (a->rows == 3 || (a->rows == 4 && a->deep > 4)) return said(m, "its %s is (%zu, %zu, %zu), the colours first: np.moveaxis(%s, 0, -1) makes it (%zu, %zu, %zu)", a->name, a->rows, a->deep, a->each, a->name, a->deep, a->each, a->rows);
             if (a->rows != a->deep) return said(m, "its %s is (%zu, %zu, %zu): a picture is as high as it is wide, (2048, 2048%s)", a->name, a->rows, a->deep, a->each, k ? "" : ", 3");
             if (k ? a->each != 1 : a->each != 3 && a->each != 4) return said(m, "its %s has %zu numbers a pixel: %s", a->name, a->each, k ? "one" : "three, red, green and blue as a screen has them");
+            const Why odd = numbers_in(m, a, k);
+            if (odd) return odd;
             f->pics[k] = (OwnPic){.is = true, .a = *a, .wide = a->deep, .high = a->rows, .each = a->each};
         }
     }

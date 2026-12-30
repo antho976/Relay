@@ -12,6 +12,7 @@
 #define MADE(N, S, T) const Way *recipe_way_##N(void) { static const Way w = {.name = S, .is = WAY_MADE, .size = sizeof(N), .of = recipe_way_##T}; return &w; }
 #define WORDS(N, S, H, ...) const Way *recipe_way_##N(void) { static const WayPart p[] = {__VA_ARGS__}; static const Way w = {.name = S, .is = WAY_WORDS, .how = H, .size = sizeof(N), .n = COUNT(p), .parts = p}; return &w; }
 #define ENUM(N, S, H, ...) PARTED(N, S, WAY_ENUM, H, __VA_ARGS__)
+#define LINED ENUM
 #define STRUCT(N, S, ...) PARTED(N, S, WAY_STRUCT, 0, __VA_ARGS__)
 #define FIELDS(N, ...) PARTED(N, "", WAY_FIELDS, 0, __VA_ARGS__)
 #define SPREAD(N, ...) PARTED(N, "", WAY_SPREAD, 0, __VA_ARGS__)

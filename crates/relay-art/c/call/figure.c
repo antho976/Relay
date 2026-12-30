@@ -36,6 +36,7 @@ static size_t numbers_in(Text t) { size_t n = 0, from = 0; double x; for (size_t
 RSpot call_spot(Star *s, Val v, const char *what) {
     if (!is_text(v)) return (RSpot){.is = SPOT_AT, .at = vec3(s, v, what)};
     Text t = said(v), up, turn, off; double x;
+    if (!t.n) { star_fail(s, "%s is an empty text: a place is a bone, \"hand_r\", with \"hand_r+0,-.1,0\" one beside it, or (x, y, z)", what); return (RSpot){0}; }
     if (call_split(&t, '^', &up) && (numbers_in(up) != 3 || parts_of(up, ',') != 3)) star_fail(s, "%s: after ^ go three numbers, metres in the world's axes, such as \"hand_r^0,0,.15\"", what);
     if (call_split(&t, '@', &turn) && !call_real_in(turn, &x)) star_fail(s, "%s: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind: \"spine_04:.5@0\"", what);
     Text whole_ = t;
@@ -252,7 +253,7 @@ static void lump(RFigureRecipe *f, Bound *b, RSpot a, const RSpot *end, D3 r, RS
     Star *s = b->s; RLumpRecipe o = {.a = a, .r = r, .span = at};
     if (BAD) return;
     if (end) o.b = NEW(RSpot, *end);
-    o.bone = maybe_text(b, "bone"); o.rot = three(b, "rot", d3(0., 0., 0.)); o.melt = most(real(b, "melt", 0.02), 0.); o.mat = maybe_text(b, "mat"); o.hollow = flag(b, "hollow", false);
+    o.bone = maybe_text(b, "bone"); o.rot = three(b, "rot", d3(0., 0., 0.)); o.melt = real_above(b, "melt", 0.02, 0.); o.mat = maybe_text(b, "mat"); o.hollow = flag(b, "hollow", false);
     bool both = flag(b, "both", false);
     if (BAD) return;
     if (both) { RLumpRecipe x = o; x.bone = other_may(s, o.bone); x.a = across(s, &o.a); x.b = across_may(s, o.b); x.rot = d3(o.rot.c[0], -o.rot.c[1], -o.rot.c[2]); ADD(f->lumps, x); }
@@ -267,13 +268,13 @@ METHOD(do_cap, "cap", CAP, 3,
     lump(f, &b, from, &to, d3(r, r2, 0.), at);)
 NAMES(EGG, "at", "r", "rot", "bone", "melt", "mat", "hollow", "both")
 METHOD(do_egg, "egg", EGG, 2,
-    Val v = or_none(&b, "r"); D3 r; if (numeric(v)) { double x = num(s, v, ""); r = d3(x, x, x); } else r = vec3(s, v, "egg() `r`");
+    Val v = or_none(&b, "r"); D3 r; if (numeric(v)) { double x = num(s, v, "egg() `r`"); r = d3(x, x, x); } else r = vec3(s, v, "egg() `r`");
     if (!BAD && (r.c[0] <= 0. || r.c[1] <= 0. || r.c[2] <= 0.)) star_fail(s, "egg() `r` should be above zero");
     lump(f, &b, call_spot(s, or_none(&b, "at"), "egg() `at`"), NULL, r, at);)
 NAMES(GROW, "cell", "soft", "tris")
 METHOD(do_grow, "grow", GROW, 0,
-    RGrowRecipe o = {.span = at}; o.cell = most(real(&b, "cell", 0.), 0.); o.soft = count(&b, "soft", 1, 0); if (o.soft > 20) o.soft = 20;
-    o.tris = (uint32_t)within(most(real(&b, "tris", 0.), 0.), 0., 4294967295.); if (!BAD) f->grow = NEW(RGrowRecipe, o);)
+    RGrowRecipe o = {.span = at}; o.cell = real_above(&b, "cell", 0., 0.); o.soft = count(&b, "soft", 1, 0); if (o.soft > 20) o.soft = 20;
+    o.tris = (uint32_t)within(real_above(&b, "tris", 0., 0.), 0., 4294967295.); if (!BAD) f->grow = NEW(RGrowRecipe, o);)
 
 // ---- worn and held
 static const D3 UNTURNED = {{0., 0., 0.}};
@@ -470,7 +471,7 @@ METHOD(do_done, "done", DONE, 0,
     else if (star_a_list(s, lods, "done() `lods`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.lods, num(s, p[i], "done() `lods`"));
     for (size_t i = 0; i < o.lods.n && !BAD; i++) if (AT(o.lods, i) <= 0. || AT(o.lods, i) >= 1.) star_fail(s, "done() `lods` are shares of the triangles, such as [.5, .2]");
     if (given(tris) && !BAD) { most_ = num(s, tris, "done() `tris`"); if (!BAD && !among(most_, 200., 5e6)) star_fail(s, "done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not %g", most_); if (!BAD) o.tris = (RU32Opt){true, (uint32_t)most_}; }
-    o.ao = most(real(&b, "ao", 0.1), 0.); o.sharp = real(&b, "sharp", 60.); o.full = flag(&b, "full", false);
+    o.ao = real_above(&b, "ao", 0.1, 0.); o.sharp = real(&b, "sharp", 60.); o.full = flag(&b, "full", false);
     if (BAD) return WRONG_;
     // A person in clothes is for a game, all of them in what one may cost there, unless a finer body or another number was asked for.
     if (!o.tris.is && !o.full && f->human && f->human->tris <= 60000) for (size_t i = 0; i < f->parts.n; i++) if (call_garb_worn(&f->parts.p[i].part.shape)) o.tris = (RU32Opt){true, 120000};

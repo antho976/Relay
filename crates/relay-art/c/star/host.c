@@ -33,6 +33,8 @@ static const char *const SAME[][2] = {{"t", "time"}, {"frame", "time"}, {"second
     {"animation", "clip"}, {"thickness", "thick"}, {"diameter", "r"}, {"radius", "r"}, {"segments", "seg"}, {"material", "mat"}, {"name", "kind"}, {"length", "long"}, {"resolution", "size"}};
 static const char *nearest(Star *s, Text name, const char *const *names, size_t n) {
     for (size_t i = 0; i < sizeof SAME / sizeof *SAME; i++) if (same_text(name, name_of(SAME[i][0]))) for (size_t k = 0; k < n; k++) if (!strcmp(names[k], SAME[i][1])) return names[k];
+    // "+z" is z, though "-z" has as many letters.
+    if (name.n > 1 && *name.p == '+') for (size_t k = 0; k < n; k++) if (same_text((Text){name.p + 1, name.n - 1}, name_of(names[k]))) return names[k];
     // A name far longer than any option is near none.
     if (name.n > 4096) name.n = 0;
     const char *best = NULL; size_t least = 0, second = 0;
@@ -135,6 +137,7 @@ bool star_unread(const Star *s, const char **call, const char **option, uint32_t
 static const char *what_of(Star *s, const Bound *b, const char *name) { Buf o = {.s = s}; put_s(&o, b->fname); put_s(&o, "() `"); put_s(&o, name); star_in_put(&o, "`", 2); return o.p; }
 bool star_a_num(Star *s, Val v, const char *what, double *out) {
     if (v.kind == V_NUM && isnan(v.d)) star_fail(s, "%s is not a number (nan)", what);
+    else if (v.kind == V_NUM && isinf(v.d)) star_fail(s, "%s is endless (%s)", what, v.d < 0. ? "-inf" : "inf");
     else if (v.kind == V_NUM) *out = v.d;
     else if (in_32(v)) *out = (double)v.i;
     else if (v.kind == V_BOOL) *out = v.b ? 1. : 0.;
@@ -145,6 +148,7 @@ bool star_a_list(Star *s, Val v, const char *what, const Val **p, size_t *n) {
     if (s->failed) return false;
     if (star_items(s, v, p, n)) return true;
     s->failed = false;
+    if (v.kind == V_NUM && !isfinite(v.d)) { double x; return star_a_num(s, v, what, &x); }
     Buf mat = {.s = s};
     // What is second in a call is often taken for the material.
     if (v.kind == V_TEXT && strstr(what, "`at`")) { put_s(&mat, "; a material is said by name, mat="); put_debug(&mat, text_of(v.text)); }
@@ -156,6 +160,7 @@ bool star_a_vec(Star *s, Val v, const char *what, double *out, size_t n) {
     if (!star_a_list(s, v, what, &p, &m)) return false;
     // A line that lies flat, as path.spline() gives one from flat points, is an outline too.
     if (n == 2 && m == 3) { if (star_a_num(s, p[2], what, &z) && z == 0.) m = 2; s->failed = false; }
+    if (m == 1 && p[0].kind == V_TEXT) { star_fail(s, "%s should have %i numbers, has 1: `%v`; a word is said without the list, `%v`", what, (int64_t)n, v, p[0]); return false; }
     if (m != n) { star_fail(s, "%s should have %i numbers, has %i: `%v`", what, (int64_t)n, (int64_t)m, v); return false; }
     for (size_t i = 0; i < n; i++) if (!star_a_num(s, p[i], what, &out[i])) return false;
     return true;

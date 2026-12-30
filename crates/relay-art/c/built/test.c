@@ -126,7 +126,36 @@ static void says(const char *text, const char *why, size_t warned, size_t hulls)
     make_close(t);
     mem_close(&m);
 }
+/// A mistake in a step of a shape: of the line that step stands on, whatever line its part is added on.
+static void stepped(void) {
+#define S_ "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\n"
+#define ADD_ "a.add(s, \"Oak\")\na.done()\n"
+    static const struct { const char *text; uint32_t line, col; const char *why; } ALL[] = {
+        {S_ "s = s.bend(90, axis=\"x\", start=.4, end=.2)\n" ADD_, 3, 1, "bend() has no length along that axis: it goes from start=0.4 to end=0.2, and the thing lies from -0.5 to 0.5 on x (in the part of line 4)"},
+        {S_ "s = s.bend(90, axis=\"x\", start=.4, end=.2)\n\ns = s.bevel(.01).cut(solid.ball(.1))\n" ADD_, 3, 1, "bend() has no length along that axis: it goes from start=0.4 to end=0.2, and the thing lies from -0.5 to 0.5 on x (in the part of line 6)"},
+        {S_ "s = s.inset(2, deep=.01, side=\"top\")\n" ADD_, 3, 1, "its flat faces on that side are too small for a margin of 2 m (in the part of line 4)"},
+        {S_ "a.add(s.bend(90, axis=\"x\", start=.4, end=.2), \"Oak\")\na.done()\n", 3, 1, "bend() has no length along that axis: it goes from start=0.4 to end=0.2, and the thing lies from -0.5 to 0.5 on x"},
+        {S_ "e = s.edit()\ne = e.bevel(\"sharp\", .02, near=(50, 0, 50))\ns = e\n" ADD_, 4, 1, "bevel(): near=(50, 0, 50) is 70 m off all of it: a place is in metres, (0.5, 0, 0.5) (in the part of line 6)"},
+        {S_ "s = s.edit().inset(\"top\", .1, deep=5)\n" ADD_, 3, 1, "inset(): deep=5 goes out on the other side: all of it is 1 by 1 by 1 m (in the part of line 4)"},
+        {S_ "s = s.edit().move(\"last\", (0, 0, 1))\n" ADD_, 3, 1, "move(): \"last\" is what the step before made or moved, and there is none of that yet: say it of the thing, \"top\", or \"edges\" with near= (in the part of line 4)"},
+        // What is right stays so: a well as deep as the thing, a place beside it.
+        {S_ "s = s.edit().inset(\"top\", .1, deep=.9).bevel(\"sharp\", .01, near=(3, 0, 5))\n" ADD_, 0, 0, NULL},
+    };
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem m;
+        MakeWrong w = {0};
+        BuiltRecipe r;
+        BuiltOnes ones = {0};
+        mem_open(&m);
+        const bool ok = built_read(t, &m, "told.star", ALL[i].text, strlen(ALL[i].text), &r, &w) && built_make(t, &m, &r, "../tests/whole", NULL, 0, NULL, &ones, &w);
+        if (ok != !ALL[i].why || (!ok && (strcmp(w.message, ALL[i].why) || w.line != ALL[i].line || w.col != ALL[i].col))) SAY("%s\n%u:%u: %s\nnot\n%u:%u: %s\n", ALL[i].text, w.line, w.col, ok ? "it was made" : w.message, ALL[i].line, ALL[i].col, ALL[i].why ? ALL[i].why : "made");
+        mem_close(&m);
+    }
+    make_close(t);
+}
 static void wrongs(void) {
+    stepped();
 #define NONE_(name) name " = Asset(\"SM_" name "\")\n" name ".add(solid.box((1, 1, 1)).cut(solid.box((2, 2, 2))), \"Oak\")\n" name ".done()\n"
 #define GOOD_ "g = Asset(\"SM_G\")\ng.box((1, 1, 1), mat=\"Oak\").done()\n"
     says(GOOD_ NONE_("a"), "cut() leaves nothing", 0, 0);
@@ -137,7 +166,7 @@ static void wrongs(void) {
     says("p = solid.box((1, 2, 3)).on((5, 0, 9))\n", "on(): nothing of it lies that way from (5, 0, 9): it goes from (-0.5, -1, -1.5) to (0.5, 1, 1.5)", 0, 0);
     // None is no body, and a rim as wide as its stamp is told, once.
     says("g = Asset(\"SM_G\")\ng.box((1, 1, 1), mat=\"Oak\").done(collide=None)\n", NULL, 0, 0);
-    says(GOOD_ "for i in range(3): tex.stamp((0, 0, 0), .1, ring=.05)\ntex.stamp((0, 0, 0), .1, ring=.02)\n", NULL, 1, 1);
+    says(GOOD_ "for i in range(3): x = tex.stamp((0, 0, 0), .1, ring=.05)\ny = tex.stamp((0, 0, 0), .1, ring=.02)\n", NULL, 1, 1);
     puts("each mistake told");
 }
 static void form(void) {

@@ -1,6 +1,7 @@
 // The calls, the daemon and what speaks to it, by themselves, for the tools that find memory errors and threads that clash (check.sh). Every
 // folder and every socket is made with mkdtemp; no other daemon is spoken to.
 //   test calls <n>       the calls as they are meant, then n of them spoilt: an answer each, and nothing written outside the folder
+//   test typed 1         what is written amiss after the program's name is told in the line it is about
 //   test side <n>        n calls at once in one process
 //   test daemon <n>      a daemon, n spoilt lines over several connections, then it is told to end
 //   test falls <n>       a daemon whose processes are stopped on purpose, in n ways and places, each with five others waiting: they are told, the others are
@@ -30,6 +31,7 @@
 //   test elsewhere <n>   what goes to other people's programs is whole in itself and says no null; an .obj, a .ply and a .stl of theirs are read, a .dae is refused in words
 //   test asks ..         what the daemon starts for each
 // run: meant 2
+// run: typed 1
 // run: calls 350
 // run: more 350
 // run: side 12
@@ -1858,11 +1860,48 @@ static void kits(unsigned threads) {
     puts("kits: told whether they fit, and in the manifest");
 }
 /// What is asked in other words is done, and what does nothing is told: `has` stands in the answer, `hasnt` does not.
+/// What is written amiss after the program's own name is told with the one line it is about, not with all there is.
+static void typed(void) {
+    static const struct { const char *is[6]; const char *says, *not_; } ALL[] = {
+        {{"where", "x.star", "0", "0"}, "relay-art where <recipe> <x> <y> <z>", "relay-art build"}, {{"where", "x.star", "a", "0", "1"}, "where takes x, y and z in metres", "usage"}, {{"diff", "x.star"}, "relay-art diff <a> <b>", "relay-art build"},
+        {{"export", "x.star"}, "relay-art export <recipe> <dir>", "relay-art build"}, {{"query", "x.star"}, "{\"height\": [x,y]}", "relay-art build"}, {{"viwe", "x.star"}, "did you mean `view`?", "relay-art build"}, {{"xyzzy"}, "it has spec, build, check", "did you mean"},
+        {{"export", "x.star", "out", "engine=unity"}, "engine is unreal, godot, web or any, not `unity`", "relay-art build"}, {{"export", "x.star", "out", "sise=3"}, "export has no option `sise`", "relay-art build"}, {{"check", "x.star", "tall"}, "what follows the file is words", "relay-art build"},
+    };
+    char path[] = "/tmp/art-typed-XXXXXX", said[4096];
+    const int to = mkstemp(path), was = dup(2);
+    if (to < 0 || was < 0) SAY("no file %s\n", path);
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        char *words[8] = {strdup("relay-art")};
+        int n = 1;
+        for (int k = 0; k < 6 && ALL[i].is[k]; k++) words[n++] = strdup(ALL[i].is[k]);
+        if (ftruncate(to, 0) || lseek(to, 0, SEEK_SET)) SAY("%s\n", path);
+        fflush(stderr);
+        dup2(to, 2);
+        const int ended = serve_words(n, words);
+        fflush(stderr);
+        dup2(was, 2);
+        const ssize_t got = pread(to, said, sizeof said - 1, 0);
+        said[got > 0 ? got : 0] = 0;
+        for (int k = 0; k < n; k++) free(words[k]);
+        if (ended != 2 || !strstr(said, ALL[i].says) || strstr(said, ALL[i].not_)) SAY("%s: ended with %d and said\n%s", ALL[i].is[0], ended, said);
+    }
+    close(to); close(was); unlink(path);
+    printf("%zu asks written amiss, each told in a line of its own\n", sizeof ALL / sizeof *ALL);
+}
 static void meant(unsigned threads) {
     #define CUP_ "a = Asset(\"SM_Cup\")\na.box((.1, .1, .1), at=(0, 0, .05), mat=\"Steel\")\n"
     #define TEX_(mat) CUP_ "a.texture({\"Steel\": " mat "}, size=128).done()\n"
     #define STAR_(at, more) TEX_("tex.like(\"paint\").add(tex.layer(color=\"#ff0000\", mask=tex.stamp(" at ", \"star\"" more ")))")
     static const struct { const char *text, *ask, *has, *hasnt; } OF[] = {
+        // The right question in another shape, and the wrong file.
+        {TEX_("tex.like(\"clay\")"), "\"op\":\"query\",\"q\":{\"bounds\":\"SM_Cup\"}", "there is no query `bounds`; did you mean `bbox`?", NULL}, {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"clearance\":[\"SM_Cup\"]}", "clearance is of two assets", NULL},
+        {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"section\":\"SM_Cup\"}", "section is an asset and a height", NULL}, {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"at\":[1,2]}", "at is a place", NULL}, {NULL, "\"op\":\"query\",\"recipe\":\"m.star\",\"q\":{\"colour\":1}", "q is one of bbox", NULL},
+        {NULL, "\"op\":\"view\",\"path\":\"m.star\",\"size\":90000", "size is the pixels of a side", NULL}, {NULL, "\"op\":\"build\",\"recipe\":\"m.sta\"", "no such file; did you mean m.star?", NULL}, {NULL, "\"op\":\"rig\",\"path\":\"m.star\"", "m.star makes no Figure, only SM_Cup", NULL},
+        {NULL, "\"op\":\"build\",\"recipe\":\"m.star\",\"assets\":[\"SM_Cop\"]", "did you mean \\\"SM_Cup\\\"?", "it has"}, {NULL, "\"op\":\"build\",\"recipe\":\"a.glb\"", "it is a model's file, not a recipe", NULL}, {NULL, "\"op\":\"build\",\"recipe\":\"art.py\"", "it is Python, not a recipe", NULL},
+        {NULL, "\"op\":\"brief\",\"path\":\"m.star\",\"set\":{\"musts\":[\"a lid\"]}", "a brief has no `musts`; did you mean `must`?", NULL},
+        // As large as a house is said of what is well; what is empty is told once, and as that; a hull nobody sees past the thing itself.
+        {"a = Asset(\"SM_Cup\")\na.box((12, 2, 3), at=(0, 0, 1.5), mat=\"Steel\")\na.done()\n", "\"op\":\"build\"", "\"large\":\"12 x 2 x 3 m\"", NULL}, {"a = Asset(\"SM_Cup\")\na.done()\n", "\"op\":\"build\"", "there is nothing in SM_Cup", "check the units"},
+        {CUP_ "a.hull((10, 10, 10), at=(0, 0, 5))\na.done(collide=\"boxes\")\n", "\"op\":\"build\"", "m past what is seen", NULL}, {CUP_ "a.hull((.2, .2, .2), at=(0, 0, .1))\na.done(collide=\"boxes\")\n", "\"op\":\"build\"", "\"ok\":true", "past what is seen"},
         {TEX_("tex.like(\"cobble\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"Oak\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"cobbler\")"), "\"op\":\"build\"", "\"ok\":false", NULL}, {TEX_("tex.coat(\"#ffffff\", on=\"nothing\")"), "\"op\":\"build\"", "no ready material", NULL},
         {TEX_("tex.like(\"chrome\", rust=.5)"), "\"op\":\"build\"", "has nothing that `rust` changes", NULL}, {TEX_("tex.like(\"steel\", rust=.5, heat=.4)"), "\"op\":\"build\"", "\"ok\":true", "changes, so it does nothing"},
         {TEX_("tex.like(\"wood\", weave=\"twill\")"), "\"op\":\"build\"", "has nothing that `weave` changes", NULL}, {TEX_("tex.like(\"chrome\", rust=0)"), "\"op\":\"build\"", "\"ok\":true", "changes, so it does nothing"},
@@ -1888,7 +1927,7 @@ static void meant(unsigned threads) {
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
         JsonWrong w;
         if (OF[i].text) put(jot_fmt(&m, "%s/m.star", root), OF[i].text, strlen(OF[i].text));
-        const char *recipe = strstr(OF[i].ask, "m.star") || strstr(OF[i].ask, "diff") ? "" : ",\"recipe\":\"m.star\"";
+        const char *recipe = strstr(OF[i].ask, "m.star") || strstr(OF[i].ask, "\"recipe\"") || strstr(OF[i].ask, "diff") ? "" : ",\"recipe\":\"m.star\"";
         const Tree *a = service_handle(v, &m, jot_read(&m, jot_t(jot_fmt(&m, "{%s%s,\"root\":\"%s\"}", OF[i].ask, recipe, root)), &w), -1);
         const char *said = jot_fmt(&m, "%.*s", TREE_T(jot_text(&m, a, false)));
         if (!strstr(said, OF[i].has) || (OF[i].hasnt && strstr(said, OF[i].hasnt))) SAY("%s of\n%s  %s\n", OF[i].ask, OF[i].text ? OF[i].text : "the last", said);
@@ -1990,6 +2029,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "photo")) on_photo();
+    else if (!strcmp(argv[1], "typed")) typed();
     else if (!strcmp(argv[1], "meant")) meant((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "kits")) kits((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "turns")) turns(atoi(argv[2]));

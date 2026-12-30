@@ -3,6 +3,7 @@
 // table of each type's parts (`Way`), by which way.c prints, compares and writes as JSON any of them. So a part is added here, once.
 //
 //   STRUCT(name, Rust's name, F(type, name, when JSON leaves it out) ..)     ENUM(name, Rust's name, how JSON has it, V(..) U(..)) one of several, `is` says which;
+//   LINED such an ENUM with the `line` of the recipe that said it, 0: none; for what is told of it alone: nothing prints, compares or keys it;
 //   WORDS an enum of words alone; FIELDS and SPREAD what one of an ENUM holds, by name or by place; TUPLE, WRAP a struct whose parts have no names;
 //   MADE what is made (c/beast) from the thing it holds, which alone is compared and told: Rust's name(kind); `made` is NULL till then;
 //   KEYED what is made (c/hide) from what its key says: two with one key are one, and JSON has the key alone; `made` is NULL till then;
@@ -2963,7 +2964,7 @@ BOX(ROpBox, ROp)
 
 // src/recipe.rs
 // One step of a `solid` expression.
-ENUM(RSolid, "Solid", LOWER,
+LINED(RSolid, "Solid", LOWER,
     // `how`: cut, join or keep.
     V(SOLID_MIX, "Mix", RSolidMix, mix)
     V(SOLID_MOVED, "Moved", RSolidMoved, moved)

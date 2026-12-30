@@ -31,6 +31,7 @@ static D3 sight(const RClay *c, D2 px) {
 }
 RLineOn call_through(const CallLens *l, D2 px) { return l->is ? (RLineOn){.is = LINE_ON_SEEN, .seen = {l->eye.ways.p[3], sight(&l->eye, px), px}} : (RLineOn){0}; }
 static bool numbers(Star *s, Val v, const Val **p, size_t *n) {
+    if (BAD) return false;                                              // what was told before is not forgiven here
     if (star_a_list(s, v, "", p, n)) return *n && numeric((*p)[0]);
     star_forgive(s);
     return false;
@@ -51,7 +52,7 @@ Val call_seen(CALL_ARGS) {
     CallLens l = {0};
     if (!photo_of(s, got(&b, "photo"), "seen() `photo`", &l)) return WRONG_;
     const RD2sList loops = outlines(s, got(&b, "outline"), "seen() `outline`");
-    const double soft = most(real(&b, "soft", 3.), 0.);
+    const double soft = real_above(&b, "soft", 3., 0.);
     const uint8_t both = mirror_of(&b, &l);
     if (BAD) return WRONG_;
     const D3 *w = l.eye.ways.p;
@@ -108,6 +109,7 @@ Val call_marks(CALL_ARGS) {
         if (had->is != FIELD_PUNCH) STOP("marks() `at` is places, or marks made before to ask for what=\"in\", not another field: marks over a field are on=<it>");
         return call_new_field(s, (RField){.is = FIELD_PUNCH, .punch = {had->punch.of, IS[is]}});
     }
+    if (is_text(got(&b, "at"))) STOP("marks() `at` is places, and %q is no place: they come first, then the shape, tex.marks([(0, 0, .1)], \"ring\")", said(got(&b, "at")));
     const CallLens l = call_lens(&b);
     RPunches o = {.both = l.both};
     const bool at = has(&b, "at"), along = has(&b, "along"), on = has(&b, "on");

@@ -53,16 +53,17 @@ static Text swap(Near *n, Text t, const char *word, Text with) {
 static Text bare(Text name) { while (place_starts(name, "SM_")) { name.p += 3; name.n -= 3; } return name; }
 
 /// These words run as a recipe. False where it cannot be: the Rust goes on without it, but not where a help is left out (CALL_LATER).
-static bool run(Near *n, Text words, RRecipe *out) {
+static bool run(Near *n, Text words, RRecipe *out, Text *why) {
     CallStore said; CallWrong wrong = {0};
     StarRules rules = star_rules();
     rules.file = "near";
     if (call_eval(n->m, &rules, words.p, words.n, ((CallStore *)star_of(n->s))->help, &said, &wrong)) { *out = said.recipe; return true; }
+    if (why) *why = wrong.message;
     if (wrong.message.n && memmem(wrong.message.p, wrong.message.n, CALL_LATER, strlen(CALL_LATER))) star_fail(n->s, "%t", wrong.message);
     return false;
 }
 /// The same for words that are a recipe always.
-static bool ours(Near *n, Text words, RRecipe *out) { bool ok = run(n, words, out); if (!ok) star_fail(n->s, "what a place has by itself could not be made"); return ok; }
+static bool ours(Near *n, Text words, RRecipe *out) { Text why = {0}; bool ok = run(n, words, out, &why); if (!ok) star_fail(n->s, "what a place has by itself could not be made: %t", why); return ok; }
 
 // ---- what there is
 static bool has(const RRecipe *r, Text name) { return place_asset(r, name) != NULL; }
@@ -297,7 +298,7 @@ static void round_about(Near *n) {
         (unsigned long long)(l->seed + 31), num(n, l->size * 0.75), num(n, wide * 0.12), SAID(mat));
     RSpan span = p->span;
     RRecipe own;
-    if (!run(n, words, &own)) return;
+    if (!run(n, words, &own, NULL)) return;
     add_all(n, &own, span);
     Text horizon = recipe_words("SM_NearHorizon");
     put(n, plain_put(horizon, (RPlaceHigh){.is = PLACE_HIGH_UNDER, .under = name}, span));
@@ -345,7 +346,7 @@ static void footings(Near *n) {
         if (!has(n->r, name)) {
             Text words = say(n, "a = Asset(\"%.*s\")\na.add(world.wall(\"rubble\", length=%s, height=%s, thick=%s, seed=7).solid(\"Stone\").move(at=(0.03, %s, %s)), \"%.*s\")\na.done(lods=\"auto\")\n", SAID(name),
                 num(n, x - 0.06), num(n, deep), num(n, y - 0.06), num(n, y / 2.), num(n, 0.01 - deep), SAID(mat));
-            if (!run(n, words, &own)) continue;
+            if (!run(n, words, &own, NULL)) continue;
             add_all(n, &own, q->span);
         }
         RPlacePut same = *q;
@@ -368,7 +369,7 @@ static void footings(Near *n) {
             const RPart *kit = place_part(place_asset(n->r, q->mesh), GROWN_KIND_KIT);
             Text words = say(n, "a = Asset(\"SM_NearRun\")\na.add(world.water(world.stairs(\"stone\", height=%s, width=%s, run=%s, steps=%u), width=%s, at=%s, low=%s, seed=5))\na.done(collide=\"none\")\n", num(n, z), num(n, x), num(n, y),
                 kit ? place_kind(kit, GROWN_KIND_KIT)->kit.n : 0, num(n, w), num(n, at), num(n, deep * 0.8));
-            if ((down = run(n, words, &own))) add_all(n, &own, q->span);
+            if ((down = run(n, words, &own, NULL))) add_all(n, &own, q->span);
         }
         same.mesh = name;
         put(n, same);
@@ -427,7 +428,7 @@ static void closes(Near *n) {
         num(n, within(l->high, l->size * 0.12, l->size * 0.40) * 1.25), (unsigned long long)(l->seed + 53), (int)rows.n, (const char *)rows.p, SAID(mat));
     Text land = p->land; RSpan span = p->span;
     RRecipe own;
-    if (!run(n, words, &own)) return;
+    if (!run(n, words, &own, NULL)) return;
     add_all(n, &own, span);
     put(n, plain_put(recipe_words("SM_NearHorizon"), (RPlaceHigh){.is = PLACE_HIGH_UNDER, .under = land}, span));
 }
@@ -455,7 +456,7 @@ static void beyond(Near *n) {
     const RLand *l = place_land(n->r, p->land);
     if (!l || fabs(to.c[0]) > l->size * 0.45 || fabs(to.c[1]) > l->size * 0.45) return;
     RRecipe own;
-    if (!run(n, swap(n, (Text){BEYOND, sizeof BEYOND - 1}, "NAME", bare(a->name)), &own)) return;
+    if (!run(n, swap(n, (Text){BEYOND, sizeof BEYOND - 1}, "NAME", bare(a->name)), &own, NULL)) return;
     Text mesh = AT(own.assets, 0).name;
     add_all(n, &own, span);
     RTexts trees = {0};

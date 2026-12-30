@@ -78,8 +78,8 @@ Xf call_place(Bound *b) {
     return xf_at(at, rot);
 }
 double call_turned(Star *s, double v, const char *what) {
-    const double pi = 3.14159265358979323846264338327950288, k = v / (pi / 12.);
-    if (!BAD && fabs(v) > 0.1 && fabs(v) < 13. && fabs(k - round(k)) < 1e-9) star_fail(s, "%s is in degrees, and %g is %g degrees in radians; did you mean `%g`?", what, v, round(k) * 15., round(k) * 15.);
+    const double is = BAD ? 0. : call_radians(v);
+    if (is != 0.) star_fail(s, "%s is in degrees, and %g is %g degrees in radians; did you mean `%g`?", what, v, is, is);
     return v;
 }
 D3 call_turned3(Star *s, D3 v, const char *what) { for (int k = 0; k < 3; k++) call_turned(s, v.c[k], what); return v; }
@@ -96,8 +96,18 @@ static Val named_all(Star *s, Val v, int deep) {
     for (size_t i = 0; i < n; i++) star_put(s, d, p[i], o[i]);
     return d;
 }
+/// JSON has no word for them: they would be nothing at all in it, and so nothing said.
+static bool numbers_all(Star *s, Val v, int deep) {
+    const Val *p; size_t n = 0;
+    if (v.kind == V_NUM && !isfinite(v.d)) { double x; return star_a_num(s, v, "it", &x); }
+    if (deep > 60 || (v.kind != V_LIST && v.kind != V_TUPLE && v.kind != V_DICT) || !star_items(s, v, &p, &n)) return !BAD;
+    if (n > 4096) return true;
+    for (size_t i = 0; i < n; i++) if (!numbers_all(s, v.kind == V_DICT ? star_get(s, v, p[i]) : p[i], deep + 1)) return false;
+    return true;
+}
 Json call_json(Star *s, Val v) {
     Text t; Json j = {0}; JsonWrong w;
+    if (!numbers_all(s, v, 0)) return j;
     v = named_all(s, v, 0);
     if (BAD || !star_json(s, v, &t)) return j;
     // A list of ten million noughts for a picture's size was 4.6 GB by the time it was told that it is no size.
@@ -212,7 +222,7 @@ RShape call_sheet(Bound *b) {
     if (has(b, "holes") && star_a_list(s, got(b, "holes"), "sheet() `holes`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.holes, call_points2(s, p[i], "sheet() hole"));
     o.t = real(b, "t", 0.);
     if (o.t <= 0.) star_fail(s, "sheet() `t` should be above zero, is %g", o.t);
-    o.bev = most(real(b, "bev", 0.0015), 0.);
+    o.bev = real_above(b, "bev", 0.0015, 0.);
     o.seg = count(b, "seg", 2, 1);
     if (!BAD) {
         // Its faces have to close: said here, where the line is, not by whatever cuts it later.
@@ -335,7 +345,7 @@ CALL(do_loft) {
 CALL(do_bolt) {
     UNUSED_;
     OPTIONS(b, "bolt", 1, "at", "rot", "r", "mat");
-    double r = real(&b, "r", 0.004); RShapeLathe o = {.seg = 14};
+    double r = call_above(&b, "r", 0.004); RShapeLathe o = {.seg = 14};
     const D2 prof[5] = {{{0., 0.0026}}, {{r * 0.55, 0.0025}}, {{r * 0.9, 0.0016}}, {{r, 0.0004}}, {{r, 0.}}};
     for (int i = 0; i < 5; i++) ADD(o.prof, prof[i]);
     Xf xf = call_place(&b);
@@ -367,7 +377,7 @@ CALL(do_spill) {
     how.at = vec3(s, got(&b, "at"), "spill() `at`");
     how.runs = count(&b, "runs", 5, 0);
     if (how.runs > 60) how.runs = 60;
-    how.wide = real(&b, "wide", 0.025); how.long_ = real(&b, "long", 1.); how.pool = within(real(&b, "pool", 1.), 0., 20.); how.seed = count(&b, "seed", 1, 0);
+    how.wide = real(&b, "wide", 0.025); how.long_ = real(&b, "long", 1.); how.pool = real_from(&b, "pool", 1., 0., 20.); how.seed = count(&b, "seed", 1, 0);
     if (!among(how.wide, 0.002, 2.) || !among(how.long_, 0., 50.)) star_fail(s, "spill() `wide` is how wide a run is in metres, .002 to 2, and `long` how far it gets, 0 to 50, not %g and %g", how.wide, how.long_);
     if (BAD) return WRONG_;
     const RAssetRecipe *to = call_asset(s, self);
@@ -379,7 +389,7 @@ CALL(do_spill) {
 CALL(do_ply) {
     UNUSED_;
     OPTIONS(b, "ply", 5, "w", "d", "t", "mat", "bend", "k", "n", "at", "rot", "edge", "grain", "uv", "wear_all", "offset", "uvscale");
-    double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = within(real(&b, "k", 0.3), 0., 0.95);
+    double w = real(&b, "w", 1.), d = real(&b, "d", 1.), t = real(&b, "t", 0.01), k = real_from(&b, "k", 0.3, 0., 0.95);
     uint32_t n = count_both(&b, "n", 18, 2, 256);
     Val bend = got(&b, "bend");
     double slip = least(0.0012, t * 0.25);
@@ -524,7 +534,7 @@ CALL(do_done) {
         d.shatter = held(got(&b, "shatter"), &call_SHATTER);
         if (!d.shatter) star_fail(s, "done() `shatter` should be made by shatter(n, ...)");
     }
-    d.ao = most(real(&b, "ao", 0.10), 0.);
+    d.ao = real_above(&b, "ao", 0.10, 0.);
     d.sharp = real(&b, "sharp", 50.);
     for (size_t i = 0; i < n && !BAD; i++) ADD(d.lods, num(s, p[i], "done() `lods`"));
     if (has(&b, "tris")) {
@@ -558,6 +568,8 @@ CALL(do_done) {
     for (size_t i = 0; i < to->parts.n && !given(lods); i++) if (call_is_shoal(&to->parts.p[i].shape)) { ADD(d.lods, 0.); break; }
     if (to->done) STOP("%t is already done()", to->name);
     if (d.collide.is == COLLIDE_BOXES && !to->hulls.n) warn(s, span, joined(s, to->name, " has collide=\"boxes\" but no hull() boxes, so it gets no collision"), "add a.hull(size, at) before done(), or use collide=\"hull\"");
+    // A box that is drawn and not taken: whoever wrote it thinks bodies run into it.
+    else if (!told && d.collide.is != COLLIDE_BOXES && to->hulls.n) warn(s, span, joined(s, to->name, " has hull() boxes, and done() makes one hull round all of it unless it is told to take them"), "done(collide=\"boxes\")");
     if (!has(&b, "ao")) for (size_t i = 0; i < to->parts.n; i++) d.ao = most(d.ao, recipe_shade(&to->parts.p[i].shape));
     if (!to->parts.n) warn(s, span, joined(s, to->name, " has no parts"), "add shapes before done()");
     // What is sculpted shares out how fine it is.
@@ -619,7 +631,7 @@ static Val attr_xf(Star *s, Val v, Text name) {
     if (k == 2 && !recipe_is(name, "out")) return (Val){0};
     return star_tuple(s, (const Val[]){star_num(x->m[0][k]), star_num(x->m[1][k]), star_num(x->m[2][k])}, 3);
 }
-const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .attr = attr_xf, .show = show_xf};
+const HostType call_XF = {.name = "xf", .methods = ON_XF, .n = COUNT(ON_XF), .attr = attr_xf, .show = show_xf, .alone = true};
 
 static double dice(Val self) {     // splitmix64
     uint64_t *state = self.host->of, z = *state += 0x9E3779B97F4A7C15;
@@ -690,6 +702,7 @@ CALL(do_rr) {
     double cx = !given(a[4]) || a[4].kind == V_NONE ? 0. : num(s, a[4], "rr() cx"), cy = !given(a[5]) || a[5].kind == V_NONE ? 0. : num(s, a[5], "rr() cy");
     int64_t seg = given(a[3]) ? a[3].i : 8;
     if (BAD) return WRONG_;
+    if (!(w > 0. && h > 0. && r >= 0.)) STOP("rr() is w wide and h high, both above zero, with corners of r, 0 or more: rr(1, .5, .1), not rr(%g, %g, %g)", w, h, r);
     D2s p = call_rr(s, w, h, r, seg < 1 ? 1 : (uint32_t)seg, cx, cy);
     Val *o = star_room(s, p.n * sizeof *o);
     for (size_t i = 0; i < p.n; i++) o[i] = pair(s, p.p[i].c[0], p.p[i].c[1]);
@@ -843,10 +856,7 @@ CALL(do_put) {
     if (BAD) return WRONG_;
     call_turned3(s, p.rot, none(a[4]) ? "put() `yaw`" : "put() `rot`");
     // Whatever else is said is handed on to the engine by its name; these are no such thing.
-    for (size_t i = 0; i < p.props.n; i++) {
-        const Text k = {p.props.pairs[i].key, p.props.pairs[i].len};
-        if (recipe_is(k, "rotation") || recipe_is(k, "position")) star_fail(s, "put() has no option `%t`; it takes mesh, at, yaw, kind, rot; did you mean `%s`?", k, *k.p == 'r' ? "rot" : "at");
-    }
+    for (size_t i = 0; i < p.props.n && !BAD; i++) call_no_prop(s, "put()", "mesh, at, yaw, kind, rot", (Text){p.props.pairs[i].key, p.props.pairs[i].len});
     if (BAD) return WRONG_;
     for (int k = 0; k < 3; k++) p.at.c[k] = to_tenths(p.at.c[k]);
     p.span = here(s);

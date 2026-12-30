@@ -4,6 +4,7 @@
 #include "call/robot.h"
 #include "call/fish.h"
 #include "call/insect.h"
+#include <ctype.h>
 #include <stdatomic.h>
 
 static Val later(Star *s, Val self, const Val *a, const Native *of) {
@@ -62,6 +63,28 @@ static void give(Star *s) {
 // ---- what went wrong
 static const char *seek(Text t, const char *what) { return memmem(t.p, t.n, what, strlen(what)); }
 static bool space_(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+/// One letter more, less or another, or two that changed places.
+static bool one_slip(Text a, Text b) {
+    size_t i = 0, k = 0;
+    if (a.n > b.n) { const Text t = a; a = b; b = t; }
+    while (i < a.n && a.p[i] == b.p[i]) i++;
+    while (k < a.n - i && a.p[a.n - 1 - k] == b.p[b.n - 1 - k]) k++;
+    if (b.n == a.n + 1) return i + k == a.n;
+    return b.n == a.n && (i + k + 1 >= a.n || (i + k + 2 == a.n && a.p[i] == b.p[i + 1] && a.p[i + 1] == b.p[i]));
+}
+/// Whether the text itself gives something that name: `name =`, `def name(`, `for name in`.
+static bool gives_name(Text source, Text name) {
+    const char *end = source.p + source.n;
+    for (const char *p = source.p; name.n && p < end && (p = memmem(p, (size_t)(end - p), name.p, name.n)); p++) {
+        const char *q = p + name.n, *b = p;
+        const bool in = (p > source.p && (p[-1] == '_' || p[-1] == '.' || isalnum((unsigned char)p[-1]))) || (q < end && (*q == '_' || isalnum((unsigned char)*q)));
+        if (in) continue;
+        while (q < end && *q == ' ') q++;
+        while (b > source.p && b[-1] == ' ') b--;
+        if ((q + 1 < end && *q == '=' && q[1] != '=') || (b - source.p >= 3 && !memcmp(b - 3, "def", 3)) || (b - source.p >= 3 && !memcmp(b - 3, "for", 3))) return true;
+    }
+    return false;
+}
 static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
     CallWrong o = {.at = {.file = store(s)->file, .line = w->at ? w->line : 0, .col = w->at ? w->col : 0}, .message = w->why};
     const char *nl = o.message.n ? memchr(o.message.p, '\n', o.message.n) : NULL, *p;
@@ -71,6 +94,11 @@ static CallWrong told(Star *s, Text source, const StarWrong *w, bool reading) {
     // The language's own guess is of the nearest letters: `bolt` for `ball`.
     star_forgive(s);                       // it was told, and what looks for a nearer name works no more after a mistake
     if (call_advised(s, source, &o)) return o;
+    // A name of the recipe's own is meant before any that a namespace has: `length` for lenght = 2 is no path.length.
+    if ((p = seek(o.message, "` not found, did you mean `")) && !memcmp(o.message.p, "Variable `", 10)) {
+        const char *is = p + 27, *end = memchr(is, '`', (size_t)(o.message.p + o.message.n - is));
+        if (end && one_slip((Text){is, (size_t)(end - is)}, (Text){o.message.p + 10, (size_t)(p - o.message.p) - 10}) && gives_name(source, (Text){is, (size_t)(end - is)})) { o.fix = (RTextOpt){true, recipe_words(call_say(s, "use `%.*s`", (int)(end - is), is))}; return o; }
+    }
     CallInstead i = call_instead(s, o.message);
     o.fix = i.fix;
     if (i.fix.is || i.there.n) {
@@ -103,6 +131,19 @@ static CallWrong unread(Star *s, Text source, const char *call, const char *opti
     return (CallWrong){where, recipe_words(call_say(s, "%s() `%s` does nothing here: %s", call, option, SAY[i][2])), {true, recipe_words(SAY[i][3])}};
 }
 
+/// `s.bevel(.02)` alone on its line: nothing else tells that it did nothing.
+static void lost(Star *s, Text call, Val of) {
+    static const struct { const char *type, *is, *by; } ALL[] = {{"solid", "solid", "s"}, {"edit", "edit", "e"}, {"field", "field", "mask"}, {"material", "material", "mat"}, {"xf", "xf", "m"}};
+    const char *is = NULL, *by = NULL;
+    for (size_t i = 0; of.kind == V_HOST && i < COUNT(ALL); i++) if (!strcmp(of.host->type->name, ALL[i].type)) { is = ALL[i].is; by = ALL[i].by; }
+    const Text message = is ? recipe_words(call_say(s, "%.*s() gives a new %s and leaves the old one as it is, and nothing keeps it: this line does nothing", (int)call.n, call.p, is)) : recipe_words(call_say(s, "what %.*s() makes is kept by nothing: this line does nothing", (int)call.n, call.p));
+    const char *fix = is ? call_say(s, "keep what it gives: %s = %s.%.*s(..)", by, by, (int)call.n, call.p) : "give it a name, x = .., and say that name where it belongs";
+    const RSpan at = here(s);
+    // Once, and not at each turn of a loop.
+    for (size_t i = 0; i < store(s)->recipe.warnings.n; i++) { const RWarning *w = &store(s)->recipe.warnings.p[i]; if (w->at.line == at.line && w->at.col == at.col && recipe_alike(w->message, message)) return; }
+    ADD(store(s)->recipe.warnings, (RWarning){at, message, recipe_words(fix)});
+}
+
 bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const CallHelp *help, CallStore *said, CallWrong *wrong) {
     static const CallHelp NONE;
     static _Atomic uint64_t runs;
@@ -120,6 +161,7 @@ bool call_run(Mem *m, const StarRules *rules, const char *text, size_t n, const 
         if (in->recipe.look) in->recipe.look->span = (RSpan){.file = recipe_words("art.toml")};
     }
     star_keep(s, in);
+    star_told_lost(s, lost);
     give(s);
     Text source = {text, n}; const char *call, *option; uint32_t at;
     bool ok = star_run(s, text, n); const StarWrong w = *star_wrong(s);

@@ -89,7 +89,7 @@ static Val play(Bound *b, Val self, RPlay o) {
     if (has(b, "start") && !is_text(got(b, "start"))) star_fail(s, "%s is the name of the clip it begins from, \"Idle\"; acts follow each other as they are written", call_what(b, "start"));
     if (has(b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(b, "seconds", 1.), call_what(b, "seconds"))};
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "%s is up to 600", call_what(b, "seconds"));
-    o.hold = within(real(b, "hold", 0.), 0., 600.); o.power = real(b, "power", 1.);
+    o.hold = real_from(b, "hold", 0., 0., 600.); o.power = real(b, "power", 1.);
     if (!BAD && o.far.is && !(fabs(o.far.v) <= 1000.)) star_fail(s, "%s is in metres, .5 is a step, and up to 1000, not %g", call_what(b, "far"), o.far.v);
     if (!BAD && o.power > 10.) star_fail(s, "%s is how hard: 1 is usual, 2 a great deal, not %g", call_what(b, "power"), o.power);
     o.seed = count(b, "seed", 1, 0); o.start = text(b, "start", "");
@@ -98,7 +98,7 @@ static Val play(Bound *b, Val self, RPlay o) {
 DO(stance, "stance", 1, "name", "seconds", "hold", "style", "start")
     RPlay o = played(PLAY_WHAT_STANCE); o.kind = text(&b, "name", ""); WORD(o.kind, stance_ALL, "stance() `name`");
     o.style = maybe_text(&b, "style"); if (o.style.is) WORD(o.style.v, manner_STYLES, "stance() `style`");
-    o.seconds = maybe(&b, "seconds"); o.hold = within(real(&b, "hold", 0.), 0., 600.); o.start = text(&b, "start", "");
+    o.seconds = maybe(&b, "seconds"); o.hold = real_from(&b, "hold", 0., 0., 600.); o.start = text(&b, "start", "");
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "stance() `seconds` is up to 600");
     return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
 }
@@ -155,9 +155,9 @@ static Val told(Bound *b, Val self, RPolish o, double from, double to) {
     double much = real(b, "much", 1.);
     if (!BAD && !among(much, from, to)) star_fail(s, "%s is %g to %g, not %g", call_what(b, "much"), from, to, much);
     o.much = o.how == POLISH_HOW_BLEND && !has(b, "much") ? 0.5 : much;
-    if (there(b, "start")) o.start = most(real(b, "start", 0.), 0.);
+    if (there(b, "start")) o.start = real_above(b, "start", 0., 0.);
     if (there(b, "end")) o.end = maybe(b, "end");
-    if (there(b, "fade")) o.fade = within(real(b, "fade", 0.15), 0., 60.);
+    if (there(b, "fade")) o.fade = real_from(b, "fade", 0.15, 0., 60.);
     return polished(s, self, o);
 }
 DO(overlap, "overlap", 0, "much", "bones", "start", "end", "fade") return told(&b, self, polish(POLISH_HOW_OVERLAP), 0.05, 5.); }
@@ -208,7 +208,7 @@ DO(grip, "grip", 2, "hand", "what", "start", "end", "to", "carry", "at", "axis",
         ADD(o.to, x);
     }
     o.hand = hand_named(&b, "hand"); o.what = text(&b, "what", ""); o.at = maybe_three(&b, "at"); o.axis = maybe_three(&b, "axis"); o.kind = kind_of(&b); o.roll = real(&b, "roll", 0.); o.flip = flag(&b, "flip", false);
-    o.start = most(real(&b, "start", 0.), 0.); o.end = maybe(&b, "end");
+    o.start = real_above(&b, "start", 0., 0.); o.end = maybe(&b, "end");
     if (has(&b, "reach")) o.reach = (RRealOpt){true, call_over_none(s, real(&b, "reach", 0.5), "grip() `reach`")};
     if (has(&b, "leave")) o.leave = (RRealOpt){true, call_over_none(s, real(&b, "leave", 0.5), "grip() `leave`")};
     o.carry = flag(&b, "carry", false);
@@ -219,9 +219,9 @@ DO(hand, "hand", 2, "hand", "pose", "start", "end", "fade", "much", "both")
     Text hand = hand_named(&b, "hand"), pose = text(&b, "pose", ""); RGrab o = {.what = T(""), .pose = {true, pose}};
     if (BAD || !WORD(pose, fingers_READY, "hand() `pose`")) return WRONG_;
     RTexts all = hands(&b, hand);
-    o.start = most(real(&b, "start", 0.), 0.); o.end = maybe(&b, "end");
+    o.start = real_above(&b, "start", 0., 0.); o.end = maybe(&b, "end");
     if (has(&b, "fade")) o.reach = (RRealOpt){true, call_over_none(s, real(&b, "fade", 0.18), "hand() `fade`")};
-    o.much = within(real(&b, "much", 1.), 0., 1.);
+    o.much = real_from(&b, "much", 1., 0., 1.);
     for (size_t i = 0; i < all.n; i++) { o.hand = AT(all, i); if (wrong(grabbed(s, self, o))) return WRONG_; }
     return self;
 }
@@ -232,9 +232,9 @@ static Val faced(Bound *b, Val self, RFaceAct o, double fade) {
     Star *s = b->s;
     o.much = real(b, "much", 1.);
     if (!BAD && !among(o.much, 0., 5.)) star_fail(s, "%s is 0 to 5, not %g", call_what(b, "much"), o.much);
-    o.start = most(real(b, "start", 0.), 0.); o.end = maybe(b, "end");
+    o.start = real_above(b, "start", 0., 0.); o.end = maybe(b, "end");
     if (!BAD && o.end.is && o.end.v <= o.start) star_fail(s, "%s is after its `start`", call_what(b, "end"));
-    o.fade = there(b, "fade") ? within(real(b, "fade", fade), 0., 60.) : fade; o.seed = there(b, "seed") ? count(b, "seed", 1, 0) : 1;
+    o.fade = there(b, "fade") ? real_from(b, "fade", fade, 0., 60.) : fade; o.seed = there(b, "seed") ? count(b, "seed", 1, 0) : 1;
     return call_act(s, self, &(RAct){.is = ACT_FACE2, .face2 = NEW(RFaceAct, o)}) ? self : WRONG_;
 }
 DO(express, "express", 1, "feeling", "start", "end", "much", "fade", "seed")

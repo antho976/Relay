@@ -1,0 +1,56 @@
+s.bevel(float("inf")) # bevel() `r` is endless (inf)
+solid.tube([(0, 0, 0), (0, 0, float("inf"))], .1) # tube() `pts` is endless (inf)
+s.move(float("nan")) # move() `at` is not a number (nan)
+s.bend(1.5708, axis="x") # is in degrees, and 1.5708 is 90 degrees in radians; did you mean `90`?
+s.move(rot=(0, 0, .7854)) # is in degrees, and 0.7854 is 45 degrees in radians
+solid.box((1, 1, 1), bev=-.01) # solid.box() `bev` is never below zero, and -0.01 is
+solid.bolt(r=6, l=.05) # solid.bolt() `r` is in metres, and 6 is far too much for it, over 0.4: 6 cm is 0.06, 6 mm is 0.006
+solid.rivet(r=.5) # is in metres, and 0.5 is far too much for it, over 0.2: 0.5 cm is 0.005, 0.5 mm is 0.0005
+tex.raised(wide=.01, by=1) # raised() `by` is how far, in metres, and 1 is more than anything stands out of a skin
+tex.sunk(wide=.01, by=2) # 2 cm is 0.02, 2 mm is 0.002
+a.bolt((0, 0, .1), r=0) # bolt() `r` should be above zero, is 0
+forge.dial(.05, "PSI", scale=(0, 100, 10), deep=250) # dial() `deep` is from 0.004 to 0.15, not 250
+forge.sword("arming", taper=60) # sword() `taper` is from 0.1 to 2, not 60 || 60 cm is 0.6, and so is 60 %
+tex.layer(color="#808080", rough=60) # layer() `rough` is from 0 to 1, not 60
+tex.layer(color="#808080", metal=-1) # layer() `metal` is from 0 to 1, not -1
+rr(-1, .5, .1) # rr() is w wide and h high, both above zero
+path.circle(-.5) # path.circle() `r` should be above zero, is -0.5
+a.add(s, "") # add() `mat` is an empty text: leave it out, or say which
+material("", like="veil") # material() `name` is an empty text: say which
+f.chain("hand_r", to="") # chain() `to` is an empty text: a place is a bone, "hand_r"
+s.rivets(.05, side=["top"]) # rivets() `side` should have 3 numbers, has 1: `["top"]`; a word is said without the list, `"top"`
+tex.marks("ring", [(0, 0, .1)]) # marks() `at` is places, and "ring" is no place: they come first, then the shape
+tex.marks([(0, 0, .1), (.02, 0, .1)], "fancy", size=.003) # marks() has no shape "fancy"; there are disc, square
+tex.line([(0, 0, 0), (0, 0, 0)]) # line() `points` goes nowhere: its 2 points are all in one place
+tex.seam([(0, 0, 0), (0, 0, 0)]) # seam() `points` goes nowhere
+solid.rope([(0, 0, 0), (1, 0)], r=.01) # `path` has 2 numbers in point 1 and 3 in the others: all (x, y, z), or all (x, y) flat on the ground
+solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(1, 2, 3)]) # `tris` 0 has the point 3, and the 3 `points` count from 0 to 2: yours count from 1, so take 1 from each
+solid.mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 7)]) # `tris` 0 has the point 7, and the 3 `points` count from 0 to 2
+solid.file("in/raw.npy") # "in/raw.npy" is one array, and a mesh is two: np.savez("in/mesh.npz", v=points, f=triangles) writes both in one file
+solid.file("in") # "in" is a folder, or a file without its ending: say the file in it, such as "in/mesh.glb"
+solid.file("in/x.blend") # .blend is not read: from the program that made it, export a .glb
+put(a, (0, 0, 0), position=(1, 0, 0)) # put() has no option `position`; it takes mesh, at, yaw, kind, rot, and what else the game is to know of it; did you mean `at`?
+put(a, (0, 0, 0), ywa=90) # put() has no option `ywa`; it takes mesh, at, yaw, kind, rot, and what else the game is to know of it; did you mean `yaw`?
+put(a, (0, 0, 0), heading=90) # did you mean `yaw`?
+s.cut(solid.ball(.1), depth=1) # cut() has no option `depth`: it takes none by a name
+s.bveel(.004) # Object of type `solid` has no attribute `bveel` || use `bevel`
+[1, 2, 3][3] # Index `3` is out of bound: there are 3, 0 to 2
+[1, 2, 3][-4] # Index `-4` is out of bound: there are 3, 0 to 2
+[][0] # Index `0` is out of bound: it is empty
+{"leg": 1}["legs"] # Key `"legs"` was not found; did you mean `"leg"`?
+{"arm": 1, "leg": 2}["wing"] # Key `"wing"` was not found; there are "arm", "leg"
+{}["a"] # Key `"a"` was not found: the dict is empty
+1) ;; lenght = 2 ;; keep(length # Variable `length` not found, did you mean `lenght`? || use `lenght`
+open("in/x.csv") # Variable `open` not found || a recipe opens no file
+f.clip("C", 2).pose(.5, {}) # pose() `bones` is empty: say what each part does
+f.clip("C", 2).keys("head", []) # keys() `keys` is empty
+f.clip("C", 2).keys("head", [(0, (0, 0, 0)), (0, (0, 40, 0))]) # keys() has two keys at 0 seconds, the 1. and the 2.: one of them is for another time
+f.clip("C", 2).layer("Wave", []) # layer() `bones` is empty, so it would lie over none
+render("crate", of="SM_A", camera={"from": (1, float("nan"), 1), "to": (0, 0, 0)}) # is not a number (nan)
+solid.adopt("in/rock.glb", up="+z") # did you mean "z"
+tex.raised(wide=float("inf"), by=.001) # raised() `wide` is endless (inf)
+s.tufts(.02, .01, .2, within="big") # tufts() `within` should be a list or tuple, not string `"big"`
+s.tufts(.02, .01, .2, along="") # tufts() `along` should be a list or tuple, not string `""`
+f.clip("C", 2).walk(1.4, bob=-3.5) # walk() `bob` is never below zero, and -3.5 is
+tex.noise("fbm", size=.1, wide=250) # noise() `wide` is in metres, and 250 is far too much for it, over 20
+solid.form("hound", like="") # solid.form() `like` is an empty text

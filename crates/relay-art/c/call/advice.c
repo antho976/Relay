@@ -104,7 +104,7 @@ static const char *const NAMES[][3] = {
     {"field", "max", "tex.max(field, other)"}, {"field", "power", "field.pow(2)"}, {"field", "sin", "field.wave(.1)"}, {"material", "mask", "tex.like(\"clay\").where(field)"}, {"material", "mix", "tex.like(\"steel\").add(tex.layer(color=\"#8a6b4f\", mask=field))"}, {"material", "layer", "tex.like(\"steel\").add(tex.layer(color=\"#8a6b4f\", mask=field))"},
     {"Rng", "shuffle", "rng.choice(items), one at a time"}, {"Rng", "sample", "rng.choice(items), one at a time"}, {"Rng", "normal", "rng.gauss(0, 1)"}, {"Rng", "chance", "rng.random() < .3"}, {"Rng", "bool", "rng.random() < .5"}, {"Rng", "range", "rng.uniform(0, 1)"}, {"Rng", "int", "rng.randint(1, 6)"}, {"Rng", "integer", "rng.randint(1, 6)"}, {"Rng", "float", "rng.uniform(0, 1)"},
     {"string", "format_map", "\"%s_%d\" % (a, b)"}, {"string", "zfill", "\"%03d\" % n"}, {"string", "rjust", "\"%8s\" % s"}, {"string", "ljust", "\"%-8s\" % s"}, {"Figure", "banner", "f.flag(\"Silk\", at=(0, 0, 3), hang=\"top\")"}, {"dict", "add", "{} | {}, or d[\"key\"] = value"},
-    {"", "random", "Rng(\"seed\").random()"}, {"", "Vector", "a tuple: (0, 0, 1)"}, {"", "Vec3", "a tuple: (0, 0, 1)"}, {"", "vec3", "a tuple: (0, 0, 1)"}, {"", "np", "math.sin and the rest, vec.add, vec.mul"}, {"", "null", "None"}, {"", "none", "None"}, {"", "pow", "math.pow(a, b)"}, {"", "map", "[f(x) for x in l]"}, {"", "filter", "[x for x in l if f(x)]"}, {"", "isinstance", "type(x) == \"list\""},
+    {"", "random", "Rng(\"seed\").random()"}, {"", "open", "a recipe opens no file: tex.picture(\"in/a.png\", ..), tex.own(\"w/paint.npz\") and solid.file(\"in/a.glb\") read theirs"}, {"", "Vector", "a tuple: (0, 0, 1)"}, {"", "Vec3", "a tuple: (0, 0, 1)"}, {"", "vec3", "a tuple: (0, 0, 1)"}, {"", "np", "math.sin and the rest, vec.add, vec.mul"}, {"", "null", "None"}, {"", "none", "None"}, {"", "pow", "math.pow(a, b)"}, {"", "map", "[f(x) for x in l]"}, {"", "filter", "[x for x in l if f(x)]"}, {"", "isinstance", "type(x) == \"list\""},
     {"", "scene", "put(a, (0, 0, 0)) puts an asset into the level"}, {"", "export", "art_export(recipe, dir) writes files, no call of a recipe"}, {"", "Material", "material(\"Veil\", like=\"veil\"), or tex.like(\"steel\") for a painted one"}, {"", "Texture", "a.texture({\"Steel\": tex.like(\"steel\")})"}, {"", "Solid", "solid.box((.6, .4, .3))"}, {"", "Character", "f = Figure(\"SK_Guard\"); f.human()"}, {"", "Skeleton", "f = Figure(\"SK_Guard\"); f.skeleton(\"biped\")"}, {"", "Clip", "f.clip(\"Walk\").walk(1.4)"},
 };
 
@@ -323,7 +323,7 @@ static bool option(Star *s, CallWrong *o) {
         name = ticked(from(m, p), 0);
         if ((p = seek(m, "; it takes "))) { list = from(m, p + 11); if ((p = seek(list, ";"))) list.n = (size_t)(p - list.p); keep = (size_t)(list.p + list.n - m.p); }
         else if ((p = seek(m, "; did you mean "))) keep = (size_t)(p - m.p);
-    } else if (begins(m, "Found `") && (p = seek(m, " extra named parameter(s) for call to "))) { name = ticked(m, 0); call = from(m, p + 38); }
+    }
     else return false;
     for (int own = 1; own >= 0; own--) for (size_t i = 0; i < COUNT(OTHERS); i++) {
         const Other *x = &OTHERS[i];
@@ -409,8 +409,9 @@ static bool meant(Star *s, CallWrong *o) {
     const bool person = seek(m, "is not a height") != NULL;
     if (person) hi = 3.; else { while (q && (q = seek(from(m, q), " to ")) && !number(from(m, q + 4), &hi)) q++; if (!q && !((q = seek(m, " up to ")) && number(from(m, q + 7), &hi))) return false; }
     if (!(had > hi) || !(had / 100. >= lo && had / 100. <= hi) || seek(m, "whole number") || seek(m, "triangles") || seek(m, "pixels") || lo < 0.) return false;
-    const bool share = lo == 0. && hi <= 2. && !seek(m, "metres");
+    const bool share = lo == 0. && hi <= 2. && !seek(m, "metres"), either = !share && hi >= 0.9 && hi <= 2. && !seek(m, "metres");
     if (share && had < 10.) return false;                               // 5 of 1 may be anything
+    if (either) { fix(o, SAY("%g cm is %g, and so is %g %%", had, had / 100., had)); return true; }
     fix(o, share ? SAY("%g %% is %g", had, had / 100.) : SAY("%g cm is %g", had, had / 100.));
     return true;
 }

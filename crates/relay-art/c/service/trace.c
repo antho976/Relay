@@ -12,7 +12,7 @@
 
 Tree *service_fail(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));      // service/service.h
 const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong);
-const char *service_read(Mem *m, const char *path, bool text, Bytes *out);
+const char *service_read(Mem *m, const char *path, bool text, Bytes *out), *service_near(Mem *m, const char *path, const char *rel, const char *why);
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 RBoneRecipes fig_bones(Mem *m, const Figure *f, Pose g);                                    // fig/say.h
 bool is_alpha(uint32_t c);                                                                  // star/text.c
@@ -329,7 +329,7 @@ Tree *service_traced(FigureCall *k, const FigWant *want, FigNotes *unmade, const
         Bytes b;
         const char *p = service_inside(own, k->root, jot_t(ref), &k->wrong);
         if (!p) return NULL;
-        if ((why = service_read(own, p, false, &b)) || !snap_read(own, b.p, b.n, 1000, k->threads, &picture, &why)) return WRONG(k, "%s: %s", ref, why);
+        if ((why = service_read(own, p, false, &b)) || !snap_read(own, b.p, b.n, 1000, k->threads, &picture, &why)) return WRONG(k, "%s: %s", ref, service_near(own, p, ref, why));
     }
     float size[2];
     const Tree *s = jot_get(k->req, "size"), *lens = jot_get(k->req, "lens");

@@ -7,11 +7,16 @@
 #include "photo/photo.h"
 
 /// A recipe's checks, one line per asset that passes.
-static Tree *line(Mem *m, const BuiltOne *o, const CheckSaid *c) {
+static Tree *line(Mem *m, const BuiltOne *o, const CheckRules *rules, const CheckSaid *c) {
+    const V3 size = sub(o->built->report.hi, o->built->report.lo);
     Tree *v = jot_object(m);
     jot_set(m, v, "asset", jot_words(m, jot_t(o->name)));
     jot_set(m, v, "ok", jot_bool(m, c->ok));
     jot_set(m, v, "tris", jot_whole(m, (int64_t)c->tris));
+    const float *most_ = rules->size_max;
+    // Within what its class allows (a land goes past it and may), and still as large as a house: whether it was meant so only who wrote it knows.
+    if (c->ok && c->tris && !strcmp(rules->name, "default") && mostf(size.c[0], mostf(size.c[1], size.c[2])) > 10.f && size.c[0] <= most_[0] && size.c[1] <= most_[1] && size.c[2] <= most_[2])
+        jot_set(m, v, "large", jot_say(m, "%.3g x %.3g x %.3g m", (double)size.c[0], (double)size.c[1], (double)size.c[2]));
     if (o->built->spent.n) jot_set(m, v, "thinned", jot_words(m, jot_t(o->built->spent.p[0])));
     jot_set(m, v, "cached", jot_bool(m, o->cached));
     jot_set(m, v, "ms", jot_real(m, duty_round2(o->ms)));
@@ -95,7 +100,7 @@ static Tree *build(Duty *a, const char *rel) {
         const BuiltOne *o = &made.ones.p[i];
         const CheckRules *rules = check_rules(&cfg, o->name);
         const CheckSaid c = AT(said, i);
-        Tree *v = line(m, o, &c);
+        Tree *v = line(m, o, rules, &c);
         jot_push(m, lines, v);
         failed += !c.ok;
         flaw_in(m, o->name, NULL, jot_get(v, "findings"), &faults);

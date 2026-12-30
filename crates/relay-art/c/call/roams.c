@@ -38,7 +38,7 @@ static RRoam told(Bound *b, RRoamHow how) {
     for (size_t i = 0; i < COUNT(REALS); i++) if (there(b, REALS[i])) { double v = real(b, REALS[i], 0.); if (!BAD && !isfinite(v)) star_fail(s, "%s is a plain number like 1.5, not inf or nan", call_what(b, REALS[i])); }
     r.seconds = over(b, "seconds", 600.); r.speed = over(b, "speed", 60.);
     if (there(b, "travel")) r.travel = flag(b, "travel", false);
-    if (there(b, "power")) r.power = within(real(b, "power", 1.), 0.2, 2.);
+    if (there(b, "power")) r.power = real_from(b, "power", 1., 0.2, 2.);
     return r;
 }
 static RSizeOpt hand(Bound *b, const char *n) {

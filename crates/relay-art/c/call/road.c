@@ -18,7 +18,7 @@ static Text word(Star *s, Val v, const char *what, const char *key, const char *
     star_fail(s, "%s \"%s\" is one of %t, not %v", what, key, call_listed(s, all, n), v);
     return (Text){0};
 }
-static bool pair_of(Star *s, Val v) { const Val *p; size_t n = 0; if (star_a_list(s, v, "", &p, &n)) return n == 2 && numeric(p[0]) && numeric(p[1]); star_forgive(s); return false; }
+static bool pair_of(Star *s, Val v) { const Val *p; size_t n = 0; if (BAD) return false; if (star_a_list(s, v, "", &p, &n)) return n == 2 && numeric(p[0]) && numeric(p[1]); star_forgive(s); return false; }
 static D2s places(Star *s, Val v, const char *what) {
     D2s o = {0}; const Val *p; size_t n = 0;
     if (pair_of(s, v)) ADD(o, vec2(s, v, what));

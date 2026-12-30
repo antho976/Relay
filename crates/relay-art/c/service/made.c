@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
+#include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 const char *duty_said(Duty *a, const Tree *of, const char *key) { Text t; return jot_word(jot_get(of, key), &t) ? jot_word_of(a->m, t) : NULL; }
@@ -125,11 +127,21 @@ Tree *duty_told(Mem *m, const char *file, const MakeWrong *w) {
     jot_set(m, v, "error", e);
     return v;
 }
+const char *duty_no_recipe(Mem *m, const char *rel, const char *path) {
+    static const char *const MODELS[] = {".glb", ".gltf", ".fbx", ".obj", ".ply", ".stl"}, *const PICTURES[] = {".png", ".jpg", ".jpeg", ".webp"};
+    const char *dot = strrchr(rel, '.');
+    struct stat s;
+    if (!stat(path, &s) && S_ISDIR(s.st_mode)) return "it is a folder; a recipe is one .star file in it";
+    for (size_t i = 0; dot && i < sizeof MODELS / sizeof *MODELS; i++) if (!strcasecmp(dot, MODELS[i])) return jot_fmt(m, "it is a model's file, not a recipe: check, view, render, rig and convert take it as it is, and a recipe takes it in with solid.file(\"%s\")", rel);
+    for (size_t i = 0; dot && i < sizeof PICTURES / sizeof *PICTURES; i++) if (!strcasecmp(dot, PICTURES[i])) return jot_fmt(m, "it is a picture, not a recipe: art_spec(\"photo\") says how to make one after it");
+    if (dot && !strcasecmp(dot, ".py")) return "it is Python, not a recipe: a recipe is a .star file, and what numpy makes comes in by solid.file(\"in/mesh.npz\")";
+    return NULL;
+}
 bool duty_recipe(Duty *a, const char *rel, Made *out) {
     *out = (Made){0};
     const char *p = service_inside(a->m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = duty_no_recipe(a->m, rel, p)) || (why = brought_no(a->m, rel)) || (why = service_read(a->m, p, true, &out->text))) return WRONG(a, "%s: %s", rel, service_near(a->m, p, rel, why));
     return duty_run(a, rel, out);
 }
 bool duty_run(Duty *a, const char *rel, Made *out) {
@@ -180,7 +192,7 @@ static bool unknown(Duty *a, const RRecipe *r, const Words *only) {
     for (size_t i = 0; i < missing.n && !near; i++) near = service_nearest(m, jot_t(missing.p[i]), have.p, have.n);
     for (size_t i = 0; i < missing.n; i++) all = jot_fmt(m, "%s%s%s", all, i ? ", " : "", jot_quoted(m, jot_t(missing.p[i])));
     for (size_t i = 0; i < have.n; i++) has = jot_fmt(m, "%s%s%s", has, i ? ", " : "", have.p[i]);
-    a->wrong = service_fail(m, "the recipe has nothing named %s%s; it has %s", all, near ? jot_fmt(m, "; did you mean %s?", jot_quoted(m, jot_t(near))) : "", have.n ? has : "nothing");
+    a->wrong = near ? service_fail(m, "the recipe has nothing named %s; did you mean %s?", all, jot_quoted(m, jot_t(near))) : service_fail(m, "the recipe has nothing named %s; it has %s", all, have.n ? has : "nothing");
     return true;
 }
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) { return duty_recipe(a, rel, out) && duty_make(a, rel, only, out); }

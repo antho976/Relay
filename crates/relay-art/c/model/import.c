@@ -42,8 +42,8 @@ static Why numbers(const Doc *d, const Json *which, Read *out) {
     out->each = n;
     if (!count) return NULL;
     // The last of them ends in the file, so all do; and there are no more of them than bytes, whatever the step from one to the next.
-    if (count > d->n || off > d->n || more > d->n || stride > d->n || n * wide > d->n) return "out of range";
-    if (off + more + (count - 1) * stride > d->n - n * wide) return "out of range";
+    if (count > d->n || off > d->n || more > d->n || stride > d->n || n * wide > d->n) return "it points past its own end: broken, or cut short";
+    if (off + more + (count - 1) * stride > d->n - n * wide) return "it points past its own end: broken, or cut short";
     if (count * n > *d->left) return "too many points";
     *d->left -= count * n;
     SIZED(d->mem, out->at, count * n);
@@ -82,7 +82,7 @@ static Why surface(const Doc *d, const Json *prim, const Json *materials, Names 
     for (size_t i = 0; i < idx.n; i++) {
         size_t v = AT(idx, i);
         // The Rust ends its program here.
-        if (v >= points || (!none(is_n) && v >= n.at.n / 3) || (!none(is_t) && v * 2 + 1 >= t.at.n) || (!none(is_c) && v >= c.at.n / c.each)) return "out of range";
+        if (v >= points || (!none(is_n) && v >= n.at.n / 3) || (!none(is_t) && v * 2 + 1 >= t.at.n) || (!none(is_c) && v >= c.at.n / c.each)) return "it points past its own end: broken, or cut short";
         if (!none(is_n)) PUSH(d->mem, w->normal, z_up(&n.at, v));
         if (!none(is_t)) PUSH(d->mem, w->uv, (V2){{AT(t.at, v * 2), 1.f - AT(t.at, v * 2 + 1)}});
         if (!none(is_c)) { Rgba x; for (size_t k = 0; k < 4; k++) x.c[k] = k < c.each ? byte_of(AT(c.at, v * c.each + k)) : 255; PUSH(d->mem, w->color, x); }
@@ -146,9 +146,9 @@ Why import_glb(Mem *mem, const void *file, size_t n, Named name, Imported *out) 
     Json doc;
     JsonWrong wrong;
     *out = (Imported){.name = name};
-    if (n < 20 || memcmp(p, "glTF", 4)) return "not a .glb";
+    if (n < 20 || memcmp(p, "glTF", 4)) return "it is no .glb";
     size_t long_ = u32_at(p + 12);
-    if (long_ > n - 20) return "cut short";
+    if (long_ > n - 20) return "it is cut short";
     if (!json_read(mem, p + 20, long_, &doc, &wrong)) return wrong.line ? solid_why(mem, "%s at line %zu column %zu", wrong.why, wrong.line, wrong.column) : solid_why(mem, "%s", wrong.why);
     const Json *by = in(in(&doc, "asset"), "generator"), *nodes = in(&doc, "nodes");
     if (nodes && nodes->kind == JSON_LIST && nodes->n && !begins(text_of(by), "relay-art")) return from_elsewhere(mem, file, n, name, out);

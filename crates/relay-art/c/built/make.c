@@ -2,7 +2,7 @@
 #include "built/built.h"
 #include <unistd.h>
 
-static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, at.by && at.by != at.line ? jot_fmt(m, "%s (called from line %u)", message, at.by) : jot_word_of(m, jot_t(message)), NULL}; return false; }
+static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { return make_wrong(m, w, at, message); }
 bool built_read(MakeTool *t, Mem *m, const char *file, const char *text, size_t n, BuiltRecipe *out, MakeWrong *wrong) {
     CallWrong w = {0};
     StarRules rules = star_rules();
@@ -119,6 +119,7 @@ static const char *others(const Job1 *w, const One *first) {
         if (old) continue;
         if (n == MOST) { left++; continue; }
         told_[n++] = o->at;
+        if (!strncmp(o->why, "line ", 5)) { more = jot_fmt(w->m, "%s%s%s", more, n > 1 ? "; " : "", o->why); continue; }
         more = jot_fmt(w->m, "%s%s%s: %s", more, n > 1 ? "; " : "", o->at.line ? jot_fmt(w->m, "line %u", o->at.line) : jot_word_of(w->m, o->a->name), o->why);
     }
     return left ? jot_fmt(w->m, "%s; and %zu more", more, left) : more;

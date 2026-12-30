@@ -52,7 +52,7 @@ size_t fig_bone(Mem *m, const Figure *f, NearAsk near, const char *name, const c
     if (j != NO_BONE) return j;
     for (size_t k = 0; k < f->joints.n; k++) PUSH(m, all, f->joints.p[k].name);
     const char *is = near.near ? near.near(near.of, name, all.p, all.n) : NULL;
-    *why = is ? rig_words(m, "no bone named %s; did you mean %s?", name, is) : rig_words(m, "no bone named %s", name);
+    *why = is ? rig_words(m, "no bone named %s; did you mean %s?", name, is) : rig_words(m, "no bone named %s; there are %s", name, rig_bones_said(m, f));
     return NO_BONE;
 }
 static bool on_surface(const RSpotMay s) { return s && s->is == SPOT_ON && s->on.n && memchr(s->on.p, '@', s->on.n); }

@@ -32,7 +32,7 @@ static bool place_of(Star *s, const View *w, Val v, const char *what, D3 *at, bo
 }
 static double share_or(Star *s, Bound *b, const char *n, double usual, double lo, double hi) {
     const double x = real(b, n, usual);
-    if (!BAD && !among(x, lo, hi)) star_fail(s, "%s is from %g to %g, not %g", call_what(b, n), lo, hi, x);
+    if (!BAD && !among(x, lo, hi)) star_fail(s, "%s is from %g to %g, not %g", call_what(b, n), call_plain(lo), call_plain(hi), x);
     return x;
 }
 /// One stroke, all it says read. False: told.

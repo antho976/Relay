@@ -13,7 +13,7 @@ static Text show_room(Star *s, Val v) { const Hall *r = v.host->of; return recip
 static const HostType ROOM = {.name = "cave_room", .show = show_room};
 static double ranged(Bound *b, const char *name, double usual, double lo, double hi) {
     const double v = real(b, name, usual);
-    if (!among(v, lo, hi)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, name), lo, hi, v);
+    if (!among(v, lo, hi)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, name), call_plain(lo), call_plain(hi), v);
     return v;
 }
 static bool file_name(Text t) { for (size_t i = 0; i < t.n; i++) { const char c = t.p[i]; if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_')) return false; } return t.n > 0; }

@@ -10,7 +10,7 @@ static bool opened(Duty *a, const char *rel, Probed *o) {
     Mem *m = a->m;
     const char *p = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     if (!p) return false;
-    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = service_read(m, p, false, &o->bytes)) || (why = probe_read(m, o->bytes.p, o->bytes.n, &o->file))) return WRONG(a, "%s: %s", rel, service_near(m, p, rel, why));
     const char *stem = strrchr(p, '/') + 1, *dot = strrchr(stem, '.');
     o->name = jot_word_of(m, (Text){stem, dot && dot != stem ? (size_t)(dot - stem) : strlen(stem)});
     return true;
@@ -148,8 +148,12 @@ static bool sized(Duty *a, Probed *g, const Tree *v) {
     if (!duty_place(v, &want) || !(want.c[0] >= 0.f && want.c[1] >= 0.f && want.c[2] >= 0.f)) return WRONG(a, "size is [wide, deep, high] in metres, 0 for one that does not matter");
     const V3 is = sub(g->form.hi, g->form.lo);
     const char *t = "";
+    // Twenty times too large or more on every side is a slip of the unit, not of the model.
+    double least_ = INFINITY;
+    for (int k = 0; k < 3; k++) if (want.c[k] > 0.f) least_ = least(least_, (double)(want.c[k] / mostf(is.c[k], 1e-6f)));
+    const double cm = !isfinite(least_) || least_ < 20. ? 0. : least_ < 300. ? 100. : 1000.;
     for (int k = 0; k < 3; k++) if (want.c[k] > 0.f && fabsf(is.c[k] / want.c[k] - 1.f) > 0.02f) t = jot_fmt(m, "%s%s%.3f m on %c, asked %.3f (%+.0f %%)", t, *t ? "; " : "", (double)is.c[k], "xyz"[k], (double)want.c[k], (double)(is.c[k] / want.c[k] - 1.f) * 100.);
-    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, "scale it", none, NULL, false, {{0}, {0}, 0.f}}));
+    if (*t) PUSH(m, g->finds, ((ProbeFind){"size", true, t, cm > 0. ? jot_fmt(m, "size= is in metres, such as [%.3g, %.3g, %.3g]", (double)want.c[0] / cm, (double)want.c[1] / cm, (double)want.c[2] / cm) : "scale it", none, NULL, false, {{0}, {0}, 0.f}}));
     return true;
 }
 /// What is wrong comes first, then what has places, in the order it was found.

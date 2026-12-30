@@ -70,6 +70,7 @@ typedef struct { const char *path, *only; } ShapeFile;      // `only`: the faces
 
 struct Shape {
     ShapeIs is;
+    uint32_t line;                         // of the recipe, for a mistake; 0: none
     const Shape *of;                        // always there from SHAPE_MIX to SHAPE_BURST and for SHAPE_SCULPT
     union {
         ShapeBox box;

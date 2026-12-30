@@ -23,7 +23,7 @@
 // service/service.h and view/folder.h, whose words do not stand beside those of a figure.
 Tree *service_fail(Mem *m, const char *how, ...) __attribute__((format(printf, 2, 3)));
 const char *service_inside(Mem *m, const char *root, Text rel, Tree **wrong);
-const char *service_read(Mem *m, const char *path, bool text, Bytes *out);
+const char *service_read(Mem *m, const char *path, bool text, Bytes *out), *service_near(Mem *m, const char *path, const char *rel, const char *why), *service_nearest(Mem *m, Text name, const char *const *names, size_t n);
 const char *service_folder(Mem *m, const char *path);
 const char *service_write(Mem *m, const char *path, const void *p, size_t n);
 NearAsk call_near(Star *s);                                  // call/figure.h
@@ -92,7 +92,7 @@ bool service_figure(FigureCall *k, const char *rel, const char *name, const FigW
     const char *p = service_inside(k->m, k->root, jot_t(rel), &k->wrong), *why;
     if (!p) return false;
     bool colored;
-    if ((why = service_read(k->own, p, false, &b)) || (import_is_npz(b.p, b.n) && (why = import_npz(k->own, b.p, b.n, &colored, &b))) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, why);
+    if ((why = service_read(k->own, p, false, &b)) || (import_is_npz(b.p, b.n) && (why = import_npz(k->own, b.p, b.n, &colored, &b))) || !fig_read(k->own, b.p, b.n, stem(k->own, p), k->threads, out, &why)) return WRONG(k, "%s: %s", rel, service_near(k->own, p, rel, why));
     k->bought = !judge_ours(b.p, b.n);
     return true;
 }
@@ -612,7 +612,11 @@ static bool painted(const Tree *v, ReelPaint *out) {
 static bool has(const FigureCall *k, const char *key) { for (size_t i = 0; i < k->req->n; i++) if (jot_alike(k->req->p[i].key, jot_t(key))) return true; return false; }
 static bool bone(FigureCall *k, const Figure *f, const char *name, size_t *out) {
     *out = rig_joint(f, name);
-    return *out != NO_BONE || WRONG(k, "no bone named %s", name);
+    if (*out != NO_BONE) return true;
+    Words all = {0};
+    for (size_t j = 0; j < f->joints.n; j++) PUSH(k->own, all, f->joints.p[j].name);
+    const char *near = service_nearest(k->own, jot_t(name), all.p, all.n);
+    return near ? WRONG(k, "no bone named %s; did you mean %s?", name, near) : WRONG(k, "no bone named %s; there are %s", name, rig_bones_said(k->own, f));
 }
 static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *folds) {
     Mem *m = k->m, *own = k->own;
@@ -673,6 +677,8 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
         const float a = part.n == 2 ? part.p[0] : 0.f, b = part.n == 2 ? part.p[1] : end;
         for (size_t i = 0; i < n; i++) PUSH(own, times, n == 1 ? a : a + (b - a) * (float)i / (float)(n - 1));
     }
+    for (size_t i = 0; i < times.n; i++) if (times.p[i] > end * 1.25f + 0.25f)
+        return WRONG(k, "times are seconds, and %s is %.3g s long: %.3g is far past its end%s", c->name, (double)end, (double)times.p[i], times.p[i] <= (float)c->frames.n ? jot_fmt(m, "; frame %.3g is at %.3g s", (double)times.p[i], (double)(times.p[i] / c->fps)) : "");
     if (times.n > 32) times.n = 32;
     // "hand_r.tip" is the hand and the far end of what it holds.
     const Words trails = names(k, "trails");
@@ -790,7 +796,7 @@ static Tree *made_small(FigureCall *k, const ServiceSmall *how, const char *rel,
     Bytes b;
     ServiceMade one;
     if (!p) return NULL;
-    if ((why = service_read(own, p, false, &b)) || (why = probe_whole(own, p, &b))) return WRONG(k, "%s: %s", rel, why);
+    if ((why = service_read(own, p, false, &b)) || (why = probe_whole(own, p, &b))) return WRONG(k, "%s: %s", rel, service_near(own, p, rel, why));
     const char *name = jot_word_of(own, (Text){stem, strlen(stem) - 4});
     if ((why = service_small_of(own, how, &name, &b, 1, &one))) return WRONG(k, "%s", why);
     if (!written(k, out, &one.glb)) return NULL;
@@ -807,7 +813,7 @@ static Tree *picture_packed(FigureCall *k, const char *rel, const char *out) {
     if (!p) return NULL;
     if (!jot_f64(get(k, "fine"), &fine)) fine = 75.;
     if (!(fine >= 1. && fine <= 100.)) return WRONG(k, "fine is 1 to 100: how much of a file it may be for how like it stays");
-    if ((why = service_read(own, p, false, &b)) || (why = service_ktx(own, b.p, b.n, said(k, "pictures"), rel, fine, k->threads, &to, &v))) return WRONG(k, "%s: %s", rel, why);
+    if ((why = service_read(own, p, false, &b)) || (why = service_ktx(own, b.p, b.n, said(k, "pictures"), rel, fine, k->threads, &to, &v))) return WRONG(k, "%s: %s", rel, service_near(own, p, rel, why));
     if (!written(k, out, &to)) return NULL;
     v = jot_copy(m, v);
     jot_set(m, v, "written", jot_words(m, jot_t(out)));
@@ -820,7 +826,7 @@ static Tree *with_quads(FigureCall *k, const char *rel, const char *out) {
     Bytes b, to = {0};
     size_t fours, threes;
     if (!p) return NULL;
-    if ((why = service_read(k->own, p, false, &b)) || (why = retopo_glb_obj(k->own, b.p, b.n, strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel, &to, &fours, &threes))) return WRONG(k, "%s: %s", rel, why);
+    if ((why = service_read(k->own, p, false, &b)) || (why = retopo_glb_obj(k->own, b.p, b.n, strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel, &to, &fours, &threes))) return WRONG(k, "%s: %s", rel, service_near(k->own, p, rel, why));
     if (!written(k, out, &to)) return NULL;
     Tree *v = jot_object(m);
     jot_set(m, v, "written", jot_words(m, jot_t(out)));

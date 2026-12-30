@@ -138,11 +138,11 @@ Val call_paint(CALL_ARGS) {
     const double thick = real(&b, "thick", 0.), wet = call_share(&b, "wet", 0.);
     if (!BAD && !among(fabs(thick), 0., .1)) STOP("paint() `thick` is metres at its thickest ridge, .0003 for oil paint; below 0 it is scratched in: not %g", thick);
     RField mask = {.is = FIELD_STROKES, .strokes = {laid, STROKES_IS_PAINT}}, high = {.is = FIELD_STROKES, .strokes = {laid, STROKES_IS_THICK}};
-    if (has(&b, "mask")) mask = product(s, mask, call_field(s, got(&b, "mask"), "paint() `mask`"));
+    if (has(&b, "mask")) mask = product(s, mask, call_share_field(s, got(&b, "mask"), "paint() `mask`"));
     RLayer l = {.color = NEW(RPaint, (RPaint){.is = PAINT_STROKES, .strokes = o}), .wet = wet};
     // Paint is no metal, whatever it is put on.
-    l.rough = NEW(RField, has(&b, "rough") ? call_field(s, got(&b, "rough"), "paint() `rough`") : number(.55));
-    l.metal = NEW(RField, has(&b, "metal") ? call_field(s, got(&b, "metal"), "paint() `metal`") : number(0.));
+    l.rough = NEW(RField, has(&b, "rough") ? call_share_field(s, got(&b, "rough"), "paint() `rough`") : number(.55));
+    l.metal = NEW(RField, has(&b, "metal") ? call_share_field(s, got(&b, "metal"), "paint() `metal`") : number(0.));
     if (thick != 0.) { l.height = NEW(RField, times(s, high, thick)); l.fill = thick > 0. ? .4 : 0.; }
     if (flag(&b, "glow", false)) l.glow = l.color;
     l.mask = NEW(RField, mask);

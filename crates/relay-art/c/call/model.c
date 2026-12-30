@@ -31,11 +31,13 @@ static uint32_t sides(Bound *b, uint32_t least_) { if (!has(b, "seg")) return 0;
 
 /// Points in space, or flat on the ground.
 D3s call_line(Star *s, Val v, const char *what) {
-    D3s p = {0}; const Val *q, *in; size_t n = 0, k; bool good = true;
+    D3s p = {0}; const Val *q, *in; size_t n = 0, k, each = 0; bool good = true;
     if (!star_a_list(s, v, what, &q, &n)) return p;
     for (size_t i = 0; i < n && !BAD; i++) {
         if (!star_a_list(s, q[i], what, &in, &k)) return p;
         D3 at = {0};
+        if (i && k != each) { if (k == 2 || k == 3) star_fail(s, "%s has %i numbers in point %i and %i in the others: all (x, y, z), or all (x, y) flat on the ground", what, (int64_t)k, (int64_t)i, (int64_t)each); else vec3(s, q[i], what); return p; }
+        each = k;
         if (k == 2) { D2 f = vec2(s, q[i], what); at = d3(f.c[0], f.c[1], 0.); } else at = vec3(s, q[i], what);
         good = good && isfinite(at.c[0]) && isfinite(at.c[1]) && isfinite(at.c[2]);
         ADD(p, at);
@@ -124,7 +126,7 @@ static Val scattered(Bound *b, RShapes of) {
     o.scale = has(b, "scale") ? call_pair(s, got(b, "scale"), call_what(b, "scale")) : (D2){{0.8, 1.2}};
     if (o.scale.c[0] <= 0. || o.scale.c[1] < o.scale.c[0]) star_fail(s, "%s is the least and the most, such as (.7, 1.3)", call_what(b, "scale"));
     v = got(b, "slope");
-    o.slope = !given(v) ? (D2){{0., 180.}} : numeric(v) ? (D2){{0., num(s, v, "")}} : vec2(s, v, call_what(b, "slope"));
+    o.slope = !given(v) ? (D2){{0., 180.}} : numeric(v) ? (D2){{0., num(s, v, call_what(b, "slope"))}} : vec2(s, v, call_what(b, "slope"));
     if (has(b, "n")) {
         double n = num(s, got(b, "n"), call_what(b, "n"));
         if (!among(n, 1., 400000.)) star_fail(s, "%s is from 1 to 400,000, not %g", call_what(b, "n"), n); else o.n = (RU32Opt){true, (uint32_t)n};
@@ -135,7 +137,7 @@ static Val scattered(Bound *b, RShapes of) {
     o.seed = call_seeded(b);
     o.align = call_share(b, "align", 1.);
     o.turn = real(b, "turn", 360.);
-    o.lean = within(real(b, "lean", 0.), 0., 90.);
+    o.lean = real_from(b, "lean", 0., 0., 90.);
     o.sink = real(b, "sink", 0.);
     o.overlap = flag(b, "overlap", false);
     return call_model(s, (ROp){.is = OP_SCATTER, .scatter = o});
@@ -254,14 +256,14 @@ Val call_on_rivets(CALL_ARGS) {
     OPTIONS(b, "rivets", 1, "every", "r", "inset", "side", "how", "head", "fill", "corners", "within");
     RStuds o = {.on = me(self), .every = call_above(&b, "every", 0.05)}; double r = call_above(&b, "r", o.every * 0.12);
     if (has(&b, "head")) o.of = call_shape(s, got(&b, "head"), call_what(&b, "head")); else o.of = rivet(s, r, call_one_of(&b, "how", "dome", RIVETS, COUNT(RIVETS)));
-    o.side = side_of(&b, "all"); o.inset = most(real(&b, "inset", r * 2.2), 0.); o.fill = flag(&b, "fill", false); o.corners = flag(&b, "corners", false); o.within = within_of(&b);
+    o.side = side_of(&b, "all"); o.inset = real_above(&b, "inset", r * 2.2, 0.); o.fill = flag(&b, "fill", false); o.corners = flag(&b, "corners", false); o.within = within_of(&b);
     return call_model(s, (ROp){.is = OP_STUDS, .studs = o});
 }
 Val call_on_lattice(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "lattice", 1, "fn", "n");
     Val v = got(&b, "n"), f = got(&b, "fn"); D3 many = d3(4., 4., 4.); RLattice o = {.of = me(self)};
-    if (given(v)) { if (numeric(v)) { double x = num(s, v, ""); many = d3(x, x, x); } else many = vec3(s, v, call_what(&b, "n")); }
+    if (given(v)) { if (numeric(v)) { double x = num(s, v, call_what(&b, "n")); many = d3(x, x, x); } else many = vec3(s, v, call_what(&b, "n")); }
     for (int k = 0; k < 3; k++) if (many.c[k] - trunc(many.c[k]) != 0. || !among(many.c[k], 2., 16.)) star_fail(s, "lattice() `n` is from 2 to 16 points a side");
     if (BAD) return WRONG_;
     for (int k = 0; k < 3; k++) o.n.v[k] = (uint32_t)many.c[k];
@@ -301,7 +303,7 @@ Val call_on_inset(CALL_ARGS) {
     OPTIONS(b, "inset", 2, "by", "deep", "side", "bev", "within");
     RPanel o = {.of = me(self), .deep = real(&b, "deep", 0.01)};
     if (o.deep == 0. || !isfinite(o.deep)) star_fail(s, "inset() `deep` should not be zero; less than zero stands out");
-    o.side = side_of(&b, "all"); o.inset = most(real(&b, "by", 0.), 0.); o.bev = most(real(&b, "bev", 0.), 0.); o.within = within_of(&b);
+    o.side = side_of(&b, "all"); o.inset = real_above(&b, "by", 0., 0.); o.bev = real_above(&b, "bev", 0., 0.); o.within = within_of(&b);
     return call_model(s, (ROp){.is = OP_PANEL, .panel = o});
 }
 Val call_on_extrude(CALL_ARGS) {
@@ -309,14 +311,14 @@ Val call_on_extrude(CALL_ARGS) {
     OPTIONS(b, "extrude", 1, "by", "side", "inset", "bev", "within");
     RPanel o = {.of = me(self), .deep = -real(&b, "by", 0.)};
     if (o.deep == 0. || !isfinite(o.deep)) star_fail(s, "extrude() `by` should not be zero");
-    o.side = side_of(&b, "top"); o.inset = most(real(&b, "inset", 0.), 0.); o.bev = most(real(&b, "bev", 0.), 0.); o.within = within_of(&b);
+    o.side = side_of(&b, "top"); o.inset = real_above(&b, "inset", 0., 0.); o.bev = real_above(&b, "bev", 0., 0.); o.within = within_of(&b);
     return call_model(s, (ROp){.is = OP_PANEL, .panel = o});
 }
 Val call_on_grooves(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "grooves", 0, "every", "axis", "at", "w", "deep");
     RGrooves o = {.of = me(self)}; Val v = got(&b, "at"); const Val *p; size_t n = 0;
-    if (given(v)) { if (numeric(v)) ADD(o.at, num(s, v, "")); else if (star_a_list(s, v, call_what(&b, "at"), &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.at, num(s, p[i], call_what(&b, "at"))); }
+    if (given(v)) { if (numeric(v)) ADD(o.at, num(s, v, call_what(&b, "at"))); else if (star_a_list(s, v, call_what(&b, "at"), &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.at, num(s, p[i], call_what(&b, "at"))); }
     o.every = call_maybe(&b, "every");
     if (!o.every.is && !o.at.n) star_fail(s, "grooves() needs `every` or `at`");
     o.w = call_above(&b, "w", 0.004); o.axis = axis_of(&b, "axis", "z"); o.deep = call_above(&b, "deep", o.w);
@@ -326,7 +328,7 @@ Val call_on_greeble(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "greeble", 1, "size", "high", "side", "inset", "share", "seed", "within");
     RGreeble o = {.on = me(self), .size = call_above(&b, "size", 0.1)};
-    o.side = side_of(&b, "top"); o.high = call_above(&b, "high", o.size * 0.25); o.inset = most(real(&b, "inset", o.size * 0.1), 0.); o.share = call_share(&b, "share", 0.85); o.seed = call_seeded(&b); o.within = within_of(&b);
+    o.side = side_of(&b, "top"); o.high = call_above(&b, "high", o.size * 0.25); o.inset = real_above(&b, "inset", o.size * 0.1, 0.); o.share = call_share(&b, "share", 0.85); o.seed = call_seeded(&b); o.within = within_of(&b);
     return call_model(s, (ROp){.is = OP_GREEBLE, .greeble = o});
 }
 static Val fused(Bound *b, RFuse o, const char *cell) { o.cell = call_maybe(b, cell); o.tris = maybe_many(b, "tris"); return call_model(b->s, (ROp){.is = OP_FUSE, .fuse = o}); }
@@ -353,13 +355,13 @@ Val call_on_remesh(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "remesh", 0, "edge", "sharp", "voxel", "tris");
     if (has(&b, "voxel")) return fused(&b, (RFuse){.of = only(s, me(self))}, "voxel");
-    RRealOpt edge = call_maybe(&b, "edge"); double sharp = within(real(&b, "sharp", 35.), 1., 180.);
+    RRealOpt edge = call_maybe(&b, "edge"); double sharp = real_from(&b, "sharp", 35., 1., 180.);
     return call_model(s, (ROp){.is = OP_REMESH, .remesh = {me(self), edge.is ? edge.v : 0., sharp}});
 }
 Val call_on_mend(CALL_ARGS) {
     UNUSED_;
     OPTIONS(b, "mend", 0, "weld", "loose", "close");
-    RMend o = {.of = me(self), .weld = most(real(&b, "weld", 0.), 0.)}; o.loose = call_share(&b, "loose", 0.02); o.close = flag(&b, "close", true);
+    RMend o = {.of = me(self), .weld = real_above(&b, "weld", 0., 0.)}; o.loose = call_share(&b, "loose", 0.02); o.close = flag(&b, "close", true);
     return call_model(s, (ROp){.is = OP_MEND, .mend = o});
 }
 Val call_on_fit(CALL_ARGS) {
@@ -573,11 +575,11 @@ CALL(do_gear) {
     OPTIONS(b, "solid.gear", 2, "teeth", "module", "t", "hole", "spokes", "helix", "ring", "bev", "at", "rot", "m");
     uint32_t n = count(&b, "teeth", 20, 6); double m = call_above(&b, "module", 0.005);
     if (n > 400) n = 400;
-    double r = n * m / 2., t = call_above(&b, "t", r * 0.3), bev = most(real(&b, "bev", m * 0.08), 0.); RD2sList holes = {0};
+    double r = n * m / 2., t = call_above(&b, "t", r * 0.3), bev = real_above(&b, "bev", m * 0.08, 0.); RD2sList holes = {0};
     bool ring = flag(&b, "ring", false);
     if (BAD) return WRONG_;
     if (ring) { ADD(holes, line_gear(mem(s), n, m, true)); return call_set(s, sheet(circle(s, r + m * 4., 96), holes, t, bev), &b); }
-    double hole = most(real(&b, "hole", r * 0.2), 0.);
+    double hole = real_above(&b, "hole", r * 0.2, 0.);
     if (hole >= r - m * 2.) star_fail(s, "solid.gear() `hole` of %g leaves nothing of a gear %s m in radius", hole, call_say(s, "%.4f", r));
     if (hole > 0.) ADD(holes, circle(s, hole, 32));
     uint32_t spokes = count(&b, "spokes", 0, 0);
@@ -608,7 +610,7 @@ CALL(do_grille) {
     LineLoops l = line_holes(mem(s), call_say(s, "%.*s", (int)how.n, how.p), w, h, cell, wall, rim); RD2sList holes = {l.p, l.n, l.cap}; D2s outer = {0};
     if (!l.n) STOP("solid.grille() has no room for a hole of %g m within its rim", cell);
     ADD(outer, (D2){{-w / 2., -h / 2.}}); ADD(outer, (D2){{w / 2., -h / 2.}}); ADD(outer, (D2){{w / 2., h / 2.}}); ADD(outer, (D2){{-w / 2., h / 2.}});
-    double bev = most(real(&b, "bev", 0.), 0.);
+    double bev = real_above(&b, "bev", 0., 0.);
     return call_set(s, model(s, (ROp){.is = OP_FLAT, .flat = sheet(outer, holes, t, bev)}), &b);
 }
 /// Shapes as slabs `t` thick from z = 0 up, one solid.
@@ -663,7 +665,7 @@ CALL(do_text) {
         for (size_t i = 0; i < r.n; i++) { bent(s, &glass, &r.p[i].outer, tube, z); for (size_t h = 0; h < r.p[i].holes.n; h++) bent(s, &glass, &r.p[i].holes.p[h], tube, z); }
         return call_set(s, copies(s, glass, as_they_are(s, glass.n)), &b);
     }
-    double t = call_above(&b, "t", size * 0.12), bev = most(real(&b, "bev", 0.), 0.);
+    double t = call_above(&b, "t", size * 0.12), bev = real_above(&b, "bev", 0., 0.);
     return call_set(s, slab(s, &r, t, bev), &b);
 }
 CALL(do_svg) {
@@ -675,7 +677,7 @@ CALL(do_svg) {
     if (!help->svg(s, d, (RRealOpt){true, size}, &l)) return star_fail_in(s, "solid.svg(): ");
     if (!help->regions(s, l, &r)) return WRONG_;
     if (!r.n) STOP("solid.svg(): the path encloses nothing");
-    double t = call_above(&b, "t", size * 0.05), bev = most(real(&b, "bev", 0.), 0.);
+    double t = call_above(&b, "t", size * 0.05), bev = real_above(&b, "bev", 0., 0.);
     return call_set(s, slab(s, &r, t, bev), &b);
 }
 CALL(do_strewn) {
@@ -726,13 +728,14 @@ CALL(do_circle) {
     OPTIONS(b, "path.circle", 1, "r", "n", "at", "rot");
     D2 r = call_pair(s, got(&b, "r"), call_what(&b, "r")); uint32_t n = count(&b, "n", 48, 3); D3s p = {0};
     if (BAD) return WRONG_;
+    if (!(r.c[0] > 0. && r.c[1] > 0.)) STOP("%s should be above zero, is %g", call_what(&b, "r"), least(r.c[0], r.c[1]));
     for (uint32_t i = 0; i < n; i++) { double t = TAU * i / n; ADD(p, d3(r.c[0] * cos(t), r.c[1] * sin(t), 0.)); }
     return told_at(&b, p);
 }
 CALL(do_helix) {
     UNUSED_;
     OPTIONS(b, "path.helix", 3, "r", "h", "turns", "r2", "n", "at", "rot");
-    double r = real(&b, "r", 1.), r2 = real(&b, "r2", r), turns = within(real(&b, "turns", 1.), -2000., 2000.), h = real(&b, "h", 1.); uint32_t n = count(&b, "n", 24, 4);
+    double r = real(&b, "r", 1.), r2 = real(&b, "r2", r), turns = real_from(&b, "turns", 1., -2000., 2000.), h = real(&b, "h", 1.); uint32_t n = count(&b, "n", 24, 4);
     return BAD ? WRONG_ : told_at(&b, line_helix(mem(s), r, r2, turns, h, n));
 }
 CALL(do_hang) {

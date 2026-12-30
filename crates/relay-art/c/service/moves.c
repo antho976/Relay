@@ -24,7 +24,7 @@ static bool made(void *of, const char *rel, const char *name, const FigWant *wan
     else if (!name || !duty_among(&all, name)) {
         const char *l = "";
         for (size_t i = 0; i < all.n; i++) l = jot_fmt(m, "%s%s%s", l, i ? ", " : "", all.p[i]);
-        *wrong = all.n ? service_fail(m, "name one with figure: %s", l) : service_fail(m, "%s makes no Figure to convert; export writes its assets as .glb files, and render takes them by name", rel);
+        *wrong = all.n ? service_fail(m, "name one with figure: %s", l) : service_fail(m, "%s makes no Figure, only %s, and what has no bones has no clips and no pose; view, render and export take its assets by name", rel, r->assets.n ? jot_word_of(m, r->assets.p[0].name) : "nothing at all");
         return false;
     }
     make_needs(&k->needs, a->tool, a->tool->threads);

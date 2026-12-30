@@ -66,12 +66,12 @@ void call_human(Bound *b, RHumanRecipe *out) {
             : IS("head") ? &h.head : IS("neck") ? &h.neck : IS("hunch") ? &h.hunch : &h.hands) = v;
     }
     if (h.hunch > 0. && !brute_of(h.kind)) { star_fail(s, "human() `hunch` bends the back of an orc, an ogre or a troll, not of a %s: for a person who stands bent, pose(spine_03=(20, 0, 0), ...)", h.kind); return; }
-    h.feet = within(real(b, "feet", h.feet), 0.5, 2.);
+    h.feet = real_from(b, "feet", h.feet, 0.5, 2.);
     // A child's usual height: about 75 cm and 6.3 cm a year.
     if (ages && !has(b, "height") && h.age < 18. && (recipe_is(kind, "human") || recipe_is(kind, "child") || recipe_is(kind, "toon"))) h.height = least(0.76 + 0.063 * h.age, most(h.height, 1.7));
     h.height = real(b, "height", h.height);
     if (!BAD && !among(h.height, 0.1, 30.)) star_fail(s, "human() `height` is in metres: %g is not a height", h.height);
-    h.tris = (uint32_t)within(real(b, "tris", (double)h.tris), 0., 300000.);
+    h.tris = (uint32_t)real_from(b, "tris", (double)h.tris, 0., 300000.);
     if (!BAD && h.tris < 4000) star_fail(s, "human() `tris` is 4000 at least: a face and ten fingers need them. For fewer, done(lods=[.3]) thins the whole");
     h.brows = flag(b, "brows", true);
     if (BAD) return;
@@ -104,10 +104,10 @@ RHumanHair call_human_hair(Bound *b, RD3Opt color) {
         const char *near = star_nearest(s, o.style, tress_STYLES, 10);
         if (near) star_fail(s, "hair() has no style %q; did you mean %q?", o.style, recipe_words(near)); else star_fail(s, "hair() has no style %q of solid locks; there are %t. Without solid= it is by the strand, and has more", o.style, call_listed(s, tress_STYLES, 10));
     }
-    o.tris = (uint32_t)within(real(b, "tris", recipe_is(o.style, "bob") || recipe_is(o.style, "long") ? 9000. : 6000.), 500., 60000.);
+    o.tris = (uint32_t)real_from(b, "tris", recipe_is(o.style, "bob") || recipe_is(o.style, "long") ? 9000. : 6000., 500., 60000.);
     o.mat = text(b, "mat", "Hair");
     for (int i = 0; i < 2; i++) { share[i] = real(b, SHARES[i], 1.); if (!BAD && !among(share[i], 0.2, 3.)) star_fail(s, "hair() `%s` is times the usual, .2 to 3, not %g", SHARES[i], share[i]); }
-    o.long_ = share[0]; o.thick = share[1]; o.seed = count(b, "seed", 1, 0); o.beard = within(real(b, "beard", 0.), 0., 1.);
+    o.long_ = share[0]; o.thick = share[1]; o.seed = count(b, "seed", 1, 0); o.beard = real_from(b, "beard", 0., 0., 1.);
     return o;
 }
 

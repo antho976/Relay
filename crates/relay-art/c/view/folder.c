@@ -1,5 +1,6 @@
 // See folder.h.
 #include "probe/pack.h"
+#include "file/near.h"
 #include "view/folder.h"
 #include "ask/look.h"
 #include <dirent.h>
@@ -73,7 +74,11 @@ bool folder_read(Mem *m, const char *root, const char *rel, Bytes *out, const ch
         }
     }
     if (f >= 0) close(f);
-    if (e) { *why = ask_say(m, "%s: %s", rel, error(m, e)); return false; }
+    if (e) {
+        const char *more = e == ENOENT || e == ENOTDIR ? file_near(m, path, rel) : "";
+        *why = *more ? ask_say(m, "%s: no such file%s", rel, more) : ask_say(m, "%s: %s", rel, error(m, e));
+        return false;
+    }
     if ((*why = probe_whole(m, path, out))) { *why = ask_say(m, "%s: %s", rel, *why); return false; }
     return true;
 }

@@ -107,7 +107,10 @@ struct HostType {
     Val (*op)(Star *s, uint32_t op, Val a, Val b, bool turned);      // self is a; turned: written b op a. V_UNSET: it has none
     Val (*call)(Star *s, Val self, const Val *args, size_t n, Val words);
     const HostType *as;                                              // what it can be used as too: `of` is what that has, and its methods are had where it has none of the name
+    bool alone;                                                      // a value and nothing more: its methods give a new one and change nothing, so a statement that is only such a call does nothing
 };
+/// Who is told of such a statement: `call` as it is written, `bevel`, and `of` the value it was asked of, V_SPACE for `solid.box(..)`.
+void star_told_lost(Star *s, void (*lost)(Star *s, Text call, Val of));
 
 /// The tool's own way to take options (`bind` of src/starlib.rs): by place or by name, the first `required` must be there, and an
 /// unknown one is told with the nearest there is. `a` of the function is then {args, kwargs}.

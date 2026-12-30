@@ -17,6 +17,11 @@ RField call_field(Star *s, Val v, const char *what) {
     star_fail(s, "%s should be a number or a field such as tex.edge(.004), not %y `%v`", what, v, v);
     return (RField){0};
 }
+RField call_share_field(Star *s, Val v, const char *what) {
+    const RField f = call_field(s, v, what);
+    if (!BAD && f.is == FIELD_NUM && !among(f.num, 0., 1.)) star_fail(s, "%s is from 0 to 1, not %g", what, f.num);
+    return f;
+}
 /// What of a field is only there once a thing is painted, and what to take on a solid; NULL: nothing.
 static const char *painted(const RField *f) {
     switch (f->is) {
@@ -127,7 +132,7 @@ CALL(do_pow) { UNUSED_; double by = num(s, a[0], "pow()"); return call_new_field
 CALL(do_invert) { UNUSED_; return call_new_field(s, both(s, FIELD_HOW_SUB, number(1.), *mine(s, self))); }
 CALL(do_clamp) {
     UNUSED_;
-    double lo = given(a[0]) ? num(s, a[0], "clamp()") : 0., hi = given(a[1]) ? num(s, a[1], "clamp()") : 1.;
+    double lo = given(a[0]) ? num(s, a[0], "clamp() `lo`") : 0., hi = given(a[1]) ? num(s, a[1], "clamp() `hi`") : 1.;
     return call_new_field(s, both(s, FIELD_HOW_MIN, both(s, FIELD_HOW_MAX, *mine(s, self), number(lo)), number(hi)));
 }
 
@@ -174,14 +179,14 @@ RLayers call_layers_with(Star *s, const RLayers *l, RField (*change)(Star *s, co
 }
 static const Param AB[] = {{"a", P_ANY}, {"b", P_ANY}}, POINTS[] = {{"points", P_ANY}}, PERIOD[] = {{"period", P_ANY}}, BY[] = {{"by", P_ANY}}, LOHI[] = {{"lo", P_ANY | P_OPT}, {"hi", P_ANY | P_OPT}};
 static const Native ON_FIELD[] = {{"step", do_step, PARAMS(AB), NULL, NULL}, {"curve", do_curve, PARAMS(POINTS), NULL, NULL}, {"wave", do_wave, PARAMS(PERIOD), NULL, NULL}, {"pow", do_pow, PARAMS(BY), NULL, NULL}, {"invert", do_invert, NULL, 0, NULL, NULL}, {"clamp", do_clamp, PARAMS(LOHI), NULL, NULL}};
-const HostType call_FIELD = {.name = "field", .methods = ON_FIELD, .n = COUNT(ON_FIELD), .show = show_field, .op = op_field};
+const HostType call_FIELD = {.name = "field", .methods = ON_FIELD, .n = COUNT(ON_FIELD), .show = show_field, .op = op_field, .alone = true};
 
 
 // ---- paint
 static Text show_ramp(Star *s, Val v) { (void)s; (void)v; return T("tex.ramp"); }
 static Text show_layer(Star *s, Val v) { (void)s; (void)v; return T("tex.layer"); }
 static Text show_mat(Star *s, Val v) { (void)s; (void)v; return T("tex material"); }
-static const HostType RAMP = {.name = "ramp", .show = show_ramp}, LAYER = {.name = "layer", .show = show_layer};
+static const HostType RAMP = {.name = "ramp", .show = show_ramp, .alone = true}, LAYER = {.name = "layer", .show = show_layer, .alone = true};
 static const HostType MATERIAL;
 Val call_new_paint(Star *s, RPaint p) { return BAD ? WRONG_ : star_host(s, &RAMP, NEW(RPaint, p)); }
 const RPaint *call_paint_held(Val v) { return held(v, &RAMP); }
@@ -239,7 +244,7 @@ CALL(mat_add) {
 }
 static const Param MORE[] = {{"more", P_REST}};
 static const Native ON_MAT[] = {{"add", mat_add, PARAMS(MORE), NULL, NULL}, TAKES("where", call_where)};
-static const HostType MATERIAL = {.name = "material", .methods = ON_MAT, .n = COUNT(ON_MAT), .show = show_mat};
+static const HostType MATERIAL = {.name = "material", .methods = ON_MAT, .n = COUNT(ON_MAT), .show = show_mat, .alone = true};
 
 static double light(double x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }
 bool call_hex(Text t, D3 *out) {
@@ -394,8 +399,8 @@ CALL(tex_noise) {
     bool fine = has(&b, "rough") || o.warp > 0.; uint32_t top = fine ? 12 : 10;
     o.octaves = count(&b, "octaves", over ? 1 : fine ? 0 : 5, !fine);
     if (o.octaves > top) o.octaves = top;
-    o.seed = count(&b, "seed", 1, 0); o.share = within(real(&b, "share", 0.5), 0., 1.);
-    o.wide = most(real(&b, "wide", is == PATTERN_KIND_RINGS || is == PATTERN_KIND_KNOTS ? 0.4 : o.size * 0.02), 1e-6); o.shift = real(&b, "shift", 0.5);
+    o.seed = count(&b, "seed", 1, 0); o.share = real_from(&b, "share", 0.5, 0., 1.);
+    o.wide = real_above(&b, "wide", is == PATTERN_KIND_RINGS || is == PATTERN_KIND_KNOTS ? 0.4 : o.size * 0.02, 1e-6); o.shift = real(&b, "shift", 0.5);
     return call_new_field(s, (RField){.is = FIELD_NOISE, .noise = o});
 }
 /// A field of one number of metres.
@@ -409,8 +414,14 @@ CALL(tex_reach) {
 }
 _Static_assert(offsetof(RField, ao) == offsetof(RField, num) && offsetof(RField, edge) == offsetof(RField, num) && offsetof(RField, rim) == offsetof(RField, num) && offsetof(RField, crease) == offsetof(RField, num)
     && offsetof(RField, cavity) == offsetof(RField, num) && offsetof(RField, thin) == offsetof(RField, num) && offsetof(RField, proud) == offsetof(RField, num), "one number each");
-CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised()"), "raised() `wide`"), by = above(s, num(s, a[1], "raised()"), "raised() `by`"); return call_new_field(s, (RField){.is = FIELD_RAISED, .raised = {w, by}}); }
-CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk()"), "sunk() `wide`"), by = above(s, num(s, a[1], "sunk()"), "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
+/// How far something stands out of a skin or lies in it: over half a metre is no such thing any more.
+static double off_skin(Star *s, Val v, const char *call, const char *what) {
+    const double by = above(s, num(s, v, call), what);
+    if (!BAD && by > 0.5) star_fail(s, "%s is how far, in metres, and %g is more than anything stands out of a skin or lies in it, over 0.5: %g cm is %g, %g mm is %g", what, by, by, call_plain(by / 100.), by, call_plain(by / 1000.));
+    return by;
+}
+CALL(tex_raised) { UNUSED_; double w = above(s, num(s, a[0], "raised() `wide`"), "raised() `wide`"), by = off_skin(s, a[1], "raised()", "raised() `by`"); return call_new_field(s, (RField){.is = FIELD_RAISED, .raised = {w, by}}); }
+CALL(tex_sunk) { UNUSED_; double w = above(s, num(s, a[0], "sunk() `wide`"), "sunk() `wide`"), by = off_skin(s, a[1], "sunk()", "sunk() `by`"); return call_new_field(s, (RField){.is = FIELD_SUNK, .sunk = {w, by}}); }
 CALL(tex_axis) {
     UNUSED_;
     Text t = said(a[0]); char c = t.n == 1 ? t.p[0] : 0;
@@ -431,6 +442,7 @@ CALL(tex_room) { UNUSED_; D3 p = vec3(s, a[0], "room() `a`"), q = vec3(s, a[1], 
 
 // ---- lines on a surface
 static bool a_point(Star *s, Val v, const Val **p, size_t *n) {
+    if (BAD) return false;
     if (star_a_list(s, v, "", p, n)) return *n && numeric((*p)[0]);
     star_forgive(s);
     return false;
@@ -450,6 +462,9 @@ static void lines_into(Star *s, Val v, const char *what, uint32_t deep, RLines *
             else o.near = vec3(s, p[i], what);
             ADD(l, o);
         }
+        bool goes = n < 2;
+        for (size_t i = 1; i < l.n && !goes; i++) goes = l.p[i].is != LINE_ON_NEAR || l.p[0].is != LINE_ON_NEAR || dlen(dsub(l.p[i].near, l.p[0].near)) > 0.;
+        if (!BAD && !goes) star_fail(s, "%s goes nowhere: its %i points are all in one place, `%v`", what, (int64_t)n, p[0]);
         ADD(to->a, l);
         return;
     }
@@ -479,7 +494,7 @@ CALL(tex_stitch) {
     UNUSED_;
     OPTIONS(b, "stitch", 1, "points", "off", "long", "gap", "wide", "seen", "both");
     RFieldStitch o = {.points = points_of(&b, "points")};
-    o.off = real(&b, "off", 0.); o.long_ = above(s, real(&b, "long", 0.0045), "stitch() `long`"); o.gap = most(real(&b, "gap", 0.0016), 0.); o.wide = above(s, real(&b, "wide", 0.0011), "stitch() `wide`");
+    o.off = real(&b, "off", 0.); o.long_ = above(s, real(&b, "long", 0.0045), "stitch() `long`"); o.gap = real_above(&b, "gap", 0.0016, 0.); o.wide = above(s, real(&b, "wide", 0.0011), "stitch() `wide`");
     return call_new_field(s, (RField){.is = FIELD_STITCH, .stitch = o});
 }
 /// A seam with no thread in it: one edge laid over the other and glued or melted, or a tape over both.
@@ -512,7 +527,7 @@ CALL(tex_seam) {
     RLines points = points_of(&b, "points"); D3 thread = has(&b, "thread") ? call_color(s, got(&b, "thread"), "seam() `thread`") : d3(0.35, 0.3, 0.22);
     Reals rows = {0}; const Val *p; size_t n = 0;
     if (!has(&b, "rows")) ADD(rows, 0.0045); else if (star_a_list(s, got(&b, "rows"), "seam() `rows`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(rows, num(s, p[i], "seam() `rows`"));
-    double deep = real(&b, "deep", 0.0009), wide = above(s, real(&b, "wide", 0.0016), "seam() `wide`"), long_ = above(s, real(&b, "long", 0.0045), "seam() `long`"), gap = most(real(&b, "gap", 0.0016), 0.), thick = above(s, real(&b, "thick", 0.0011), "seam() `thick`"), pucker = most(real(&b, "pucker", 0.5), 0.), far = wide * 2.;
+    double deep = real(&b, "deep", 0.0009), wide = above(s, real(&b, "wide", 0.0016), "seam() `wide`"), long_ = above(s, real(&b, "long", 0.0045), "seam() `long`"), gap = real_above(&b, "gap", 0.0016, 0.), thick = above(s, real(&b, "thick", 0.0011), "seam() `thick`"), pucker = real_above(&b, "pucker", 0.5, 0.), far = wide * 2.;
     if (BAD) return WRONG_;
     RField off = line_at(points, LINE_IS_OFF), along = line_at(points, LINE_IS_ALONG);
     for (size_t i = 0; i < rows.n; i++) far = most(fabs(rows.p[i]), far);
@@ -549,10 +564,10 @@ static D3 gray(double x) { return d3(x, x, x); }
 CALL(tex_inlay) {
     UNUSED_;
     OPTIONS(b, "inlay", 1, "lines", "wide", "metal", "rise", "sunk", "rough", "shade", "double", "glow", "seen", "both");
-    RLines way = points_of(&b, "lines"); double wide = above(s, real(&b, "wide", 0.0035), "inlay() `wide`"), half = wide / 2., raise = most(real(&b, "rise", wide * 0.35), 0.);
-    bool sunk = flag(&b, "sunk", false); double shade = within(real(&b, "shade", 0.5), 0., 1.);
+    RLines way = points_of(&b, "lines"); double wide = above(s, real(&b, "wide", 0.0035), "inlay() `wide`"), half = wide / 2., raise = real_above(&b, "rise", wide * 0.35, 0.);
+    bool sunk = flag(&b, "sunk", false); double shade = real_from(&b, "shade", 0.5, 0., 1.);
     if (BAD) return WRONG_;
-    Metal m = metal_of(&b, sunk ? NULL : "gold"); double rough = within(real(&b, "rough", m.rough), 0.02, 1.);
+    Metal m = metal_of(&b, sunk ? NULL : "gold"); double rough = real_from(&b, "rough", m.rough, 0.02, 1.);
     RField off = line_at(way, LINE_IS_OFF); Val two = got(&b, "double"); RLayers o = {0};
     if (given(two)) {
         double d = above(s, num(s, two, "inlay() `double`"), "inlay() `double`") / 2.; D2s p = {0};
@@ -655,7 +670,7 @@ CALL(tex_stamp) {
         else { star_forgive(s); if (star_a_list(s, v, "stamp() `shape`", &p, &n)) for (size_t i = 0; i < n && !BAD; i++) ADD(o.loops, call_points2(s, p[i], "stamp() `shape`")); }
     }
     if (has(&b, "dir")) o.dir = (RD3Opt){true, vec3(s, got(&b, "dir"), "stamp() `dir`")};
-    o.ring = most(real(&b, "ring", 0.), 0.);
+    o.ring = real_above(&b, "ring", 0., 0.);
     // From half its width on a rim leaves no middle free; often a share was meant.
     const double thin = least(o.size.c[0], o.size.c[1]); const RSpan at = here(s); const RWarnings *said_ = &store(s)->recipe.warnings;
     if (!BAD && o.ring >= thin / 2. && !(said_->n && said_->p[said_->n - 1].at.line == at.line && said_->p[said_->n - 1].at.col == at.col))
@@ -664,7 +679,7 @@ CALL(tex_stamp) {
     for (size_t i = 0; i < o.loops.n && given(v) && !is_text(v); i++) for (size_t k = 0; k < o.loops.p[i].n; k++) for (int c = 0; c < 2; c++) far = most(far, fabs(o.loops.p[i].p[k].c[c]));
     if (!BAD && far > 0. && !among(far, .4, 2.5)) ADD(store(s)->recipe.warnings, (RWarning){at, recipe_words(call_say(s, "stamp() `shape` is points from -1 to 1 of `size`, its middle at 0; these go to %.3g, so it is painted %.3g times its size", far, far)), T("divide each by half the size")});
     const RLineOns on = call_places(s, got(&b, "at"), "stamp() `at`");
-    o.up = three(&b, "up", d3(0., 0., 1.)); o.soft = most(real(&b, "soft", 0.), 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
+    o.up = three(&b, "up", d3(0., 0., 1.)); o.soft = real_above(&b, "soft", 0., 0.); o.deep = fabs(real(&b, "deep", most(o.size.c[0], o.size.c[1])));
     if (BAD) return WRONG_;
     if (on.n > 200) STOP("stamp() `at` has up to 200 places, not %i: tex.marks(at=[..], shape=..) lays thousands", (int64_t)on.n);
     RFields all = {0};
@@ -702,7 +717,7 @@ RDesign call_design(Bound *b, RDesign usual) {
     o.family = family; o.line = line;
     o.centre = name_of(b, "centre", usual.centre, &call_ROUNDS);
     o.size = above(s, real(b, "size", most(usual.size, line * 12.)), call_what(b, "size")); o.wide = above(s, real(b, "wide", most(usual.wide, line * 5.)), call_what(b, "wide"));
-    o.gap = most(real(b, "gap", usual.gap), 0.); o.round = most(real(b, "round", 0.), 0.); o.high = real(b, "high", -1.); o.seed = count(b, "seed", 1, 0); o.every = star_has(b, "every") && flag(b, "every", false);
+    o.gap = real_above(b, "gap", usual.gap, 0.); o.round = real_above(b, "round", 0., 0.); o.high = real(b, "high", -1.); o.seed = count(b, "seed", 1, 0); o.every = star_has(b, "every") && flag(b, "every", false);
     if (o.size < line * 6.) star_fail(s, "%s is the largest curl or the repeat, in metres: at least six times line= (%g), not %g", call_what(b, "size"), line, o.size);
     return o;
 }
@@ -753,9 +768,9 @@ CALL(tex_engrave) {
     Text how = name_of(&b, "how", (RTextOpt){true, cut ? T("cut") : stands || !set->design.family.is ? T("raised") : T("etched")}, &HOWS).v;
     bool etched = recipe_is(how, "etched"), raised = recipe_is(how, "raised"), pierced = recipe_is(how, "pierced"); cut = recipe_is(how, "cut");
     double raise = recipe_is(how, "inlaid") ? 0. : above(s, real(&b, "rise", line * (etched ? 0.10 : cut ? 0.32 : 0.4)), "engrave() `rise`");
-    double deep = above(s, real(&b, "deep", within(line * 0.16, 0.00015, 0.0008)), "engrave() `deep`"), shade = within(real(&b, "shade", raised ? 0.55 : etched ? 0.35 : 0.25), 0., 1.);
+    double deep = above(s, real(&b, "deep", within(line * 0.16, 0.00015, 0.0008)), "engrave() `deep`"), shade = real_from(&b, "shade", raised ? 0.55 : etched ? 0.35 : 0.25, 0., 1.);
     if (BAD) return WRONG_;
-    Metal m = metal_of(&b, "gold"); double rough = within(real(&b, "rough", m.rough), 0.02, 1.); D3 tone = m.tone.v, dark = toned(tone, 0.42); RLayers o = {0};
+    Metal m = metal_of(&b, "gold"); double rough = real_from(&b, "rough", m.rough, 0.02, 1.); D3 tone = m.tone.v, dark = toned(tone, 0.42); RLayers o = {0};
     if (BAD) return WRONG_;
     if (etched || pierced) {
         // The ground round it is eaten away, matted with a punch and dark: what is drawn is left standing at the plate's own height.
@@ -814,14 +829,15 @@ CALL(tex_ramp) {
     return BAD ? WRONG_ : star_host(s, &RAMP, NEW(RPaint, (RPaint){.is = PAINT_RAMP, .ramp = {by, c}}));
 }
 static RField *field_at(Bound *b, const char *n) { Star *s = b->s; return has(b, n) ? kept(s, call_field(s, got(b, n), call_what(b, n))) : NULL; }
+static RField *share_at(Bound *b, const char *n) { Star *s = b->s; return has(b, n) ? kept(s, call_share_field(s, got(b, n), call_what(b, n))) : NULL; }
 CALL(tex_layer) {
     UNUSED_;
     OPTIONS(b, "layer", 0, "color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level", "clear", "wet");
     RLayer l = {.color = paint_of(&b, "color")};
-    l.rough = field_at(&b, "rough"); l.metal = field_at(&b, "metal"); l.height = field_at(&b, "height"); l.mask = field_at(&b, "mask"); l.fill = within(real(&b, "fill", 0.), 0., 1.);
+    l.rough = share_at(&b, "rough"); l.metal = share_at(&b, "metal"); l.height = field_at(&b, "height"); l.mask = share_at(&b, "mask"); l.fill = real_from(&b, "fill", 0., 0., 1.);
     l.glow = paint_of(&b, "glow"); l.multiply = flag(&b, "multiply", false); l.alpha = field_at(&b, "alpha"); l.clear = field_at(&b, "clear");
     if (has(&b, "grain") && !BAD) l.grain = grain_of(s, got(&b, "grain"));
-    l.level = within(real(&b, "level", 0.), 0., 1.); l.wet = call_share(&b, "wet", 0.);
+    l.level = real_from(&b, "level", 0., 0., 1.); l.wet = call_share(&b, "wet", 0.);
     if (!l.color && !l.rough && !l.metal && !l.height && !l.glow && !l.alpha && !l.clear && !l.grain.is && l.fill == 0. && l.level == 0.) star_fail(s, "layer() says nothing: give it color, rough, metal, height, glow, alpha, clear or grain");
     if (l.height && l.height->is == FIELD_NUM && fabs(l.height->num) > 0.05) star_fail(s, "layer() `height` is in metres: %g is %g cm. A scratch is about .00003, a seam .001", l.height->num, l.height->num * 100.);
     if (l.height) call_in_metres(s, l.height, "layer() `height`");
@@ -1208,7 +1224,7 @@ CALL(tex_hologram) {
     UNUSED_;
     OPTIONS(b, "tex.hologram", 0, "color", "line", "edge", "faint", "cells", "seed");
     const D3 c = has(&b, "color") ? call_color(s, got(&b, "color"), "tex.hologram() `color`") : d3(.04, .57, 1.);
-    const double cells = has(&b, "cells") ? call_above(&b, "cells", .15) : 0., line = call_above(&b, "line", .012), edge = call_above(&b, "edge", .002), faint = within(real(&b, "faint", .2), 0., 1.);
+    const double cells = has(&b, "cells") ? call_above(&b, "cells", .15) : 0., line = call_above(&b, "line", .012), edge = call_above(&b, "edge", .002), faint = real_from(&b, "faint", .2, 0., 1.);
     if (cells > 0. && has(&b, "line")) star_fail(s, "tex.hologram() has `line` and `cells`: lines across it or a net, not both");
     if (BAD) return WRONG_;
     const uint32_t seed = count(&b, "seed", 1, 0);
@@ -1245,7 +1261,7 @@ CALL(tex_picture) {
     RLayer o = {.mask = NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.laid = laid, .of = path, .is_ = ADOPT_IS_OWN}})};
     // A screen that is off is all but black: what it shows is its light.
     if (lit) { o.color = one(s, d3(.004, .004, .005)); o.glow = shown; } else o.color = shown;
-    o.rough = field_at(&b, "rough"); o.metal = field_at(&b, "metal");
+    o.rough = share_at(&b, "rough"); o.metal = share_at(&b, "metal");
     if (!o.rough) o.rough = NEW(RField, (RField){.is = FIELD_NUM, .num = lit ? .12 : .55});
     if (!o.metal) o.metal = NEW(RField, (RField){.is = FIELD_NUM, .num = 0.});
     if (BAD) return WRONG_;

@@ -20,7 +20,7 @@ Why solid_warped(Mem *mem, Mesh *m, const ShapeWarp *w) {
     if (w->axis > 2) return "a solid is bent along an axis there is not";
     size_t axis = w->axis, u = (axis + 1) % 3, v = (axis + 2) % 3;
     double a = w->has_from ? w->from : (double)box.lo.c[axis], b = w->has_to ? w->to : (double)box.hi.c[axis];
-    if (b - a < 1e-9) return solid_why(mem, "%s() has no length along that axis", NAME[w->how]);
+    if (b - a < 1e-9) return solid_why(mem, "%s() has no length along that axis: it goes from start=%.4g to end=%.4g, and the thing lies from %.4g to %.4g on %c", NAME[w->how], a, b, (double)box.lo.c[axis], (double)box.hi.c[axis], "xyz"[axis]);
     for (size_t i = 0; i < m->at.n; i++) {
         D3 p = wide(m->at.p[i]), q = p;
         double t = within((p.c[axis] - a) / (b - a), 0., 1.);
@@ -215,7 +215,7 @@ static Why worked(Mem *mem, Mem *own, const Shape *s, const Makers *by, Mesh *ou
     }
 }
 
-Why shape_mesh(Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
+static Why made_of(Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
     if (by->go_on && !by->go_on(by->of)) return SOLID_LEFT;
     if (s->is <= SHAPE_MESH) return solid_basic(mem, s, out);
     if (s->is == SHAPE_FILE) return from_file(mem, &s->file, by, out);
@@ -225,6 +225,11 @@ Why shape_mesh(Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
     Why bad = worked(mem, &own, s, by, out);
     mem_close(&own);
     return bad;
+}
+/// What is wrong is said with the line of the step it is wrong in, not only of the part that is made of it.
+Why shape_mesh(Mem *mem, const Shape *s, const Makers *by, Mesh *out) {
+    Why bad = made_of(mem, s, by, out);
+    return !bad || bad == SOLID_LEFT || !s->line || !strncmp(bad, "line ", 5) ? bad : solid_why(mem, "line %u: %s", s->line, bad);
 }
 
 static void path_once(Mem *mem, const char *path, Paths *out) {

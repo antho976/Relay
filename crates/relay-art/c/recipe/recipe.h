@@ -27,6 +27,7 @@ typedef Json JsonMap;      // an object
 #define MADE(N, S, T) typedef struct N N;
 #define WORDS(N, S, H, ...) typedef enum { __VA_ARGS__ } N;
 #define ENUM(N, S, H, ...) typedef struct N N; enum { __VA_ARGS__ };
+#define LINED ENUM
 #define V(I, S, T, M) I,
 #define U(I, S) I,
 #define STRUCT(N, S, ...) typedef struct N N;
@@ -46,6 +47,7 @@ typedef Json JsonMap;      // an object
 #undef MADE
 #undef WORDS
 #undef ENUM
+#undef LINED
 #undef V
 #undef U
 #undef STRUCT
@@ -69,6 +71,7 @@ typedef Json JsonMap;      // an object
 #define V(I, S, T, M) T M;
 #define U(I, S)
 #define ENUM(N, S, H, ...) struct N { uint32_t is; union { __VA_ARGS__ }; };
+#define LINED(N, S, H, ...) struct N { uint32_t is, line; union { __VA_ARGS__ }; };
 #define STRUCT(N, S, ...) struct N { __VA_ARGS__ };
 #define FIELDS(N, ...) struct N { __VA_ARGS__ };
 #define SPREAD(N, ...) struct N { __VA_ARGS__ };
@@ -89,6 +92,7 @@ typedef Json JsonMap;      // an object
 #undef V
 #undef U
 #undef ENUM
+#undef LINED
 #undef STRUCT
 #undef FIELDS
 #undef SPREAD
@@ -107,6 +111,7 @@ typedef Json JsonMap;      // an object
 #define MADE(N, S, T) const Way *recipe_way_##N(void);
 #define WORDS(N, S, H, ...) const Way *recipe_way_##N(void);
 #define ENUM(N, S, H, ...) const Way *recipe_way_##N(void);
+#define LINED ENUM
 #define STRUCT(N, S, ...) const Way *recipe_way_##N(void);
 #define FIELDS(N, ...) const Way *recipe_way_##N(void);
 #define SPREAD(N, ...) const Way *recipe_way_##N(void);
@@ -124,6 +129,7 @@ typedef Json JsonMap;      // an object
 #undef MADE
 #undef WORDS
 #undef ENUM
+#undef LINED
 #undef STRUCT
 #undef FIELDS
 #undef SPREAD

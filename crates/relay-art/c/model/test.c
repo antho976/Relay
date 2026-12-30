@@ -283,6 +283,36 @@ static void npz(void) {
     }
     puts("six files of numpy's");
 }
+/// What an agent's own arrays are wrong in, each told with what mends it.
+static void npz_no(void) {
+    static const float V[4][3] = {{0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}}, NO[4][3] = {{0.f, 0.f, 0.f}, {1.f, NAN, 0.f}, {0.f, 1.f, 0.f}, {INFINITY, 0.f, 1.f}}, ONE_[4][3] = {{1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}};
+    static const float LIES[3][5] = {{0.f, 1.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 1.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f, 1.f}};
+    static const int32_t F[4][3] = {{0, 2, 1}, {0, 1, 3}, {0, 3, 2}, {1, 2, 3}}, FROM_1[4][3] = {{1, 3, 2}, {1, 2, 4}, {1, 4, 3}, {2, 3, 4}}, PAST[4][3] = {{0, 2, 1}, {0, 1, 9}, {0, 3, 2}, {1, 2, 3}}, UNDER[4][3] = {{0, 2, 1}, {0, 1, -1}, {0, 3, 2}, {1, 2, 3}};
+    #define V_(a, r, e) {.name = "v", .p = (const uint8_t *)(a), .rows = r, .deep = e, .each = 1, .kind = 'f', .size = 4}
+    #define F_(a) {.name = "f", .p = (const uint8_t *)(a), .rows = 4, .deep = 3, .each = 1, .kind = 'i', .size = 4}
+    const struct { ImportArray of[2]; size_t n; const char *says; } ALL[] = {
+        {{V_(V, 4, 3), F_(F)}, 2, NULL}, {{V_(NO, 4, 3), F_(F)}, 2, "its point 1 is at (1, nan, 0), which is no place"}, {{V_(ONE_, 4, 3), F_(F)}, 2, "its 4 points all lie in one place"},
+        {{V_(LIES, 3, 5), F_(F)}, 2, "turn it, v.T is (5, 3)"}, {{V_(V, 4, 3), F_(FROM_1)}, 2, "it counts from 1; f - 1 is right"}, {{V_(V, 4, 3), F_(PAST)}, 2, "has the point 9, and there are points 0 to 3"},
+        {{V_(V, 4, 3), F_(UNDER)}, 2, "has the point -1, and there are points 0 to 3"}, {{V_(V, 4, 3)}, 1, "it has no array for its triangles, f, only v"},
+    };
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem mem; mem_open(&mem);
+        bool colored = false;
+        Bytes b;
+        const Bytes z = import_npz_of(&mem, ALL[i].of, ALL[i].n);
+        const Why why = import_npz(&mem, z.p, z.n, &colored, &b);
+        if (!why != !ALL[i].says || (why && !strstr(why, ALL[i].says))) { printf("arrays %zu: %s\n  should say: %s\n", i, why ? why : "read", ALL[i].says ? ALL[i].says : "nothing"); exit(1); }
+        mem_close(&mem);
+    }
+    // Cut short: how much of it is there.
+    Mem mem; mem_open(&mem);
+    OddWant want;
+    Imported im = {0};
+    const Bytes b = odd_file(&mem, 0, &want);
+    const Why why = import_glb(&mem, b.p, b.n - b.n / 3, (Named){"given", 5}, &im);
+    if (!why || !strstr(why, "cut short")) { printf("a .glb cut short: %s\n", why ? why : "read"); exit(1); }
+    mem_close(&mem);
+}
 /// Each where its nodes put it, all of its meshes, or refused; and with bytes wrong.
 static void odd(void) {
     unsigned bad = 0;
@@ -406,7 +436,7 @@ int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "steps";
     int n = argc > 2 ? atoi(argv[2]) : 40;
     if (!strcmp(what, "race")) race(n);
-    else if (!strcmp(what, "npz")) npz();
+    else if (!strcmp(what, "npz")) { npz(); npz_no(); }
     else if (!strcmp(what, "files")) files((uint32_t)n);
     else if (!strcmp(what, "odd")) odd();
     else if (!strcmp(what, "room")) room((uint32_t)n);

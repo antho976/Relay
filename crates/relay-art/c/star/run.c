@@ -133,6 +133,16 @@ static bool def_at(Star *s, const Node *n, Val *f, Val *out) {
     *out = val_of(V_DEF, fun);
     return true;
 }
+static const char *as_ended(Star *s, Text t) { char *p = star_in_room(s, t.n + 1); memcpy(p, t.p, t.n); return p; }
+/// An option there is none of: with what the call takes, and the nearest of it.
+static bool no_option(Star *s, Text call, Text name, const char *const *has, size_t n) {
+    const char *near = star_nearest(s, name, has, n); Buf all = {.s = s};
+    for (size_t i = 0; i < n; i++) { if (i) put_s(&all, ", "); put_s(&all, has[i]); }
+    if (!n) star_fail(s, "%t() has no option `%t`: it takes none by a name", call, name);
+    else if (near) star_fail(s, "%t() has no option `%t`; it takes %t; did you mean `%s`?", call, name, buf_text(&all), near);
+    else star_fail(s, "%t() has no option `%t`; it takes %t", call, name, buf_text(&all));
+    return false;
+}
 /// The arguments of a call put where the parameters are. Same steps as `collect_slow` of the Rust, so that of two mistakes the same one is told.
 static bool bind(Star *s, const Fun *fun, const Given *g, Val *f) {
     const Def *d = fun->def;
@@ -177,10 +187,9 @@ static bool bind(Star *s, const Fun *fun, const Given *g, Val *f) {
     else if (rest.n) { star_fail(s, "Found %i extra positional argument(s) for call to %t", (int64_t)rest.n, name); return false; }
     if (d->words != NO) f[d->words] = words ? val_of(V_DICT, words) : dict_new(s, 0);
     else if (words) {
-        Buf b = {.s = s};
-        for (size_t i = 0; i < words->n; i++) { if (i) put_s(&b, "` `"); star_in_put(&b, words->p[i].key.text->p, words->p[i].key.text->n); }
-        star_fail(s, "Found `%t` extra named parameter(s) for call to %t", buf_text(&b), name);
-        return false;
+        const char **has = star_in_room(s, (d->n_params + 1) * sizeof *has); size_t many = 0;
+        for (uint32_t k = 0; k < d->n_params; k++) if (k != d->rest && k != d->words) has[many++] = as_ended(s, text_of(d->params[k].name));
+        return no_option(s, name, text_of(words->p[0].key.text), has, many);
     }
     return !s->failed;
 }
@@ -290,10 +299,9 @@ static bool bind_native(Star *s, const Native *n, const Given *g, Val *a) {
     if (plain) {
         if (words == NO) {
             if (g->n_named || (given(g->words) && !(g->words.kind == V_DICT && !g->words.dict->n))) {
-                Dict *d; Buf b = {.s = s};
+                Dict *d;
                 if (!given_words(s, g, &d)) return false;
-                for (size_t i = 0; i < d->n; i++) { if (i) put_s(&b, "` `"); star_in_put(&b, d->p[i].key.text->p, d->p[i].key.text->n); }
-                star_fail(s, "Found `%t` extra named parameter(s) for call to function", buf_text(&b));
+                star_fail(s, "%s() has no option `%t`: what it takes is given by its place, with no name", n->name, text_of(d->p[0].key.text));
                 return false;
             }
         }
@@ -339,10 +347,9 @@ static bool bind_native(Star *s, const Native *n, const Given *g, Val *a) {
     else if (over.n) { star_fail(s, "Found %i extra positional argument(s) for call to %t", (int64_t)over.n, name); return false; }
     if (words != NO) a[words] = named ? val_of(V_DICT, named) : dict_new(s, 0);
     else if (named) {
-        Buf b = {.s = s};
-        for (size_t i = 0; i < named->n; i++) { if (i) put_s(&b, "` `"); star_in_put(&b, named->p[i].key.text->p, named->p[i].key.text->n); }
-        star_fail(s, "Found `%t` extra named parameter(s) for call to %t", buf_text(&b), name);
-        return false;
+        const char **has = star_in_room(s, (total + 1) * sizeof *has); size_t many = 0;
+        for (uint32_t k = 0; k < total; k++) if (!(n->params[k].how & (P_REST | P_WORDS | P_POS))) has[many++] = n->params[k].name;
+        return no_option(s, name, text_of(named->p[0].key.text), has, many);
     }
     return !s->failed;
 }
@@ -465,6 +472,7 @@ static Val ev_call(Star *s, const Node *n, Val *f) {
     v = star_in_call(s, fn, &g);
 end:
     if (wrong(v) || s->failed) v = told(s, n);
+    else if (dot && v.kind == V_HOST && v.host->type->alone && (self.kind == V_SPACE || (self.kind == V_HOST && self.host != v.host && self.host->type->alone))) { s->made = n; s->made_of = self; }
     s->now = was;
     give_back(s, m);
     return v;
@@ -657,7 +665,12 @@ static Flow run(Star *s, const Node *n, Val *f, Val *out) {
     if (n->kind == N_PASS) return GO;
     if (!may_go(s, n) || (low(s) && wrong(told(s, n)))) return FAILED;
     switch (n->kind) {
-        case N_EXPR: return wrong(ev(s, n->a, f)) ? FAILED : GO;
+        case N_EXPR:
+            s->made = NULL;
+            if (wrong(ev(s, n->a, f))) return FAILED;
+            // `s.bevel(.02)` by itself, where `s = s.bevel(.02)` was meant.
+            if (s->lost && !s->book && s->made && s->made == n->a) { const Node *was = s->now; s->now = n->a; s->lost(s, text_of(n->a->a->name), s->made_of); s->now = was; }
+            return GO;
         case N_ASSIGN: {
             Val v = ev(s, n->b, f);
             if (wrong(v)) return FAILED;
@@ -837,3 +850,4 @@ uint32_t star_led(const Star *s) { const Node *led = s->book ? s->book->led : s-
 size_t star_steps(const Star *s) { return s->steps; }
 void *star_of(Star *s) { return s->of; }
 void star_keep(Star *s, void *of) { s->of = of; }
+void star_told_lost(Star *s, void (*lost)(Star *s, Text call, Val of)) { s->lost = lost; }

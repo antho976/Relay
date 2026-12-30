@@ -198,3 +198,5 @@ LIST(MakePiece, MakePieces);
 typedef struct { Mesh mesh; Words mats; MakePieces pieces; bool painted; Maps maps; RStuffs worn; } MakeBuilt;
 Why make_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeBuilt *out, RSpan *at);
 Why make_asset(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds *needs, MakeFiles *out, RSpan *at);
+/// A mistake of the part at `at`; one that begins with "line 12: " or "line 12, bend(): " is of that line, and says which part it is for. False.
+bool make_wrong(Mem *m, MakeWrong *w, RSpan at, const char *message);

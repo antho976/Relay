@@ -77,6 +77,8 @@ struct Star {
     const Node *led;                         // the call, outside every def, of the def that runs; NULL: none does
     const StarBook *book;                    // the outermost of the tool's own texts that runs now, NULL: none; where the recipe stood when it was asked is in it
     const struct Shown { const struct Shown *up; const void *p; } *shown;   // the things that are being printed now, each in the last
+    void (*lost)(Star *s, Text call, Val of);     // told of a statement that only makes a value
+    const Node *made; Val made_of;           // the last call that made one, and of what
     const char *unread_call, *unread_option;      // the first option that was given and not looked at
     struct { uint32_t from, to; } ran[24]; size_t n_ran;   // the statements that ran last, the newest at (n_ran - 1) % RAN
     void *of; Str *empty, *letters[128]; 

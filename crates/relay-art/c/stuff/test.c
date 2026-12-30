@@ -638,6 +638,24 @@ static int own(void) {
     const OwnFile *f = own_read(m, (OwnBytes){b.p, b.n}, none, .001, 2, &why);
     if (!f) { printf("own paint: %s\n", why); return 1; }
     bad |= amiss(own_read(m, (OwnBytes){bare.p, bare.n}, none, .001, 2, &why) || !why || !strstr(why, "it has no picture"), "places without a picture are taken");
+    // What an agent's own pictures are wrong in, each told with what mends it.
+    {
+        static float hot[OWN][OWN][3], deep[OWN][OWN], none_[OWN][OWN];
+        for (int y = 0; y < OWN; y++) for (int x = 0; x < OWN; x++) { for (int k_ = 0; k_ < 3; k_++) hot[y][x][k_] = (float)(x * 4); deep[y][x] = 3.f; none_[y][x] = y == 2 && x == 38 ? NAN : .001f; }
+        const struct { ImportArray is; const char *says; } NO[] = {
+            {{.name = "color", .p = (const uint8_t *)hot, .rows = OWN, .deep = OWN, .each = 3, .kind = 'f', .size = 4}, "floats go from 0 to 1, or .astype(np.uint8) for 0 to 255"},
+            {{.name = "color", .p = (const uint8_t *)hot, .rows = 3, .deep = OWN, .each = OWN, .kind = 'f', .size = 4}, "np.moveaxis(a, 0, -1) puts them last"},
+            {{.name = "height", .p = (const uint8_t *)deep, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 4}, "it is in metres, .002 for two millimetres"},
+            {{.name = "height", .p = (const uint8_t *)none_, .rows = OWN, .deep = OWN, .each = 1, .kind = 'f', .size = 4}, "the first at row 2, column 38"}};
+        for (size_t i = 0; i < sizeof NO / sizeof *NO; i++) {
+            const ImportArray all_[] = {of[0], of[1], NO[i].is};
+            const Bytes no = import_npz_of(m, all_, 3);
+            bad |= amiss(own_read(m, (OwnBytes){no.p, no.n}, none, .001, 2, &why) || !why || !strstr(why, NO[i].says), NO[i].says);
+        }
+        const ImportArray lone[] = {of[2]};
+        const Bytes no = import_npz_of(m, lone, 1);
+        bad |= amiss(!own_is(no.p, no.n) || own_read(m, (OwnBytes){no.p, no.n}, none, .001, 2, &why) || !why || !strstr(why, "it has no `tri` and `uv`"), "pictures without places are not told what they lack");
+    }
     Batch at;
     batch_open(&at);
     const float wide_ = (float)OWN;

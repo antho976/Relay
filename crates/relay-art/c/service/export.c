@@ -700,7 +700,7 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
     Bytes text;
     const char *path = service_inside(m, a->root, jot_t(rel), &a->wrong), *why;
     if (!path) return false;
-    if ((why = service_read(m, path, true, &text))) return WRONG(a, "%s: %s", rel, why);
+    if ((why = duty_no_recipe(m, rel, path)) || (why = service_read(m, path, true, &text))) return WRONG(a, "%s: %s", rel, service_near(m, path, rel, why));
     ShelfKey hash = shelf_key(text.p, text.n);
     jot_set(m, manifest, "recipe", jot_words(m, jot_t(rel)));
     jot_set(m, manifest, "recipe_hash", jot_words(m, jot_t(hex(m, hash.b))));

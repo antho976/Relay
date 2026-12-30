@@ -9,6 +9,7 @@
 // run: save
 // threads: all
 #include "file/glb.h"
+#include "file/near.h"
 #include "file/png.h"
 #include <math.h>
 #include <stdio.h>
@@ -313,7 +314,29 @@ static void spoil(size_t times) {
 
 // ---- the rest
 
+static void put_at(Mem *m, const char *dir, const char *name) { size_t cap = 0; const size_t n = strlen(dir) + strlen(name) + 2; char *p = mem_grow(m, NULL, &cap, n, 1); snprintf(p, n, "%s/%s", dir, name); FILE *f = fopen(p, "wb"); CHECK(f && !fclose(f)); }
+/// What is said of a file that is not there: the one that was meant, and nothing of one that is like none.
+static void near_(void) {
+    Mem m; mem_open(&m);
+    char dir[] = "/tmp/art-near-XXXXXX", path[256];
+    CHECK(mkdtemp(dir));
+    static const char *const THERE[] = {"rock.glb", "body.glb", "front.png", ".hidden.glb"};
+    for (int i = 0; i < 4; i++) put_at(&m, dir, THERE[i]);
+    static const struct { const char *asked, *says; } ALL[] = {{"in/rock.glb", ""}, {"in/rok.glb", "; did you mean in/rock.glb?"}, {"in/Rock.GLB", "; did you mean in/rock.glb?"}, {"in/rock.png", "; did you mean in/rock.glb?"}, {"in/chair.glb", "body.glb, rock.glb"}, {"in/none/rock.glb", ": there is no folder in/none"}};
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        snprintf(path, sizeof path, "%s/%s", dir, ALL[i].asked + 3);
+        const char *is = file_near(&m, path, ALL[i].asked);
+        if (*ALL[i].says ? !strstr(is, ALL[i].says) : *is != 0) { fprintf(stderr, "%s: said is \"%s\", not \"%s\"\n", ALL[i].asked, is, ALL[i].says); exit(1); }
+    }
+    // A name longer than any, and one with no letter in it.
+    memset(path, 'a', sizeof path - 1); path[sizeof path - 1] = 0;
+    CHECK(file_near(&m, path, path)); CHECK(file_near(&m, "", "")); CHECK(file_near(&m, "/", "/"));
+    for (int i = 0; i < 4; i++) { snprintf(path, sizeof path, "%s/%s", dir, THERE[i]); CHECK(!unlink(path)); }
+    CHECK(!rmdir(dir));
+    mem_close(&m);
+}
 static void all(void) {
+    near_();
     Mem m;
     mem_open(&m);
     for (size_t i = 0; i < 4; i++) CHECK(try_json((const uint8_t *)TEXTS[i], strlen(TEXTS[i])));

@@ -397,6 +397,14 @@ Doc *brief_call(Mem *m, Star *s, const char *root, const Json *req, const BriefM
         stuff_doc_set(m, v, "stands", st.any ? brief_said(m, &st) : stuff_doc_none(m));
         return v;
     }
+    // What it has no word for comes first: which asset it is of would not mend that.
+    static const char *const KNOWN[] = {"must", "reference", "size", "tris", "clips", "score"};
+    for (size_t i = 0; set && set->kind == JSON_OBJECT && i < set->of.n; i++) {
+        const char *key = key_of(m, &set->of.p[i]), *near;
+        size_t j = 0;
+        while (j < sizeof KNOWN / sizeof *KNOWN && strcmp(KNOWN[j], key)) j++;
+        if (j == sizeof KNOWN / sizeof *KNOWN && (near = star_nearest(s, (Text){key, strlen(key)}, KNOWN, j))) return folder_fail(m, ask_say(m, "a brief has no `%s`; did you mean `%s`?", key, near));
+    }
     if (!name) return folder_fail(m, "say which it is for: asset=\"SK_X\"");
     Doc *mine = under(of, name);
     mine = stuff_doc_is(mine, JSON_OBJECT) ? stuff_doc_copy(m, mine) : stuff_doc_object(m);

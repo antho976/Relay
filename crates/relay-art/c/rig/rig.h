@@ -241,6 +241,8 @@ void rig_globals(Mem *m, const Joints *j, Pose pose, Pose *out);          // eve
 void rig_locals(Mem *m, const Joints *j, Pose g, Pose *out);              // the pose that puts every joint where `g` says
 Pose rig_stands(Mem *m, const Figure *f);                                 // the globals of its rest
 Pose rig_where(Mem *m, const Figure *f, Pose pose);                       // the globals of a pose, as a new list
+/// Its bones as a mistake lists them: up to 24, no tips and halves, then "..".
+const char *rig_bones_said(Mem *m, const Figure *f);
 size_t rig_joint(const Figure *f, const char *name);                      // NO_BONE for none; a word of `also` does too
 Clip *rig_clip(const Figure *f, const char *name);                        // NULL for none
 static inline double rig_heels(const Figure *f) { return least((double)f->pitch / 35., 1.5); }      // 0 barefoot, 1 in heels of ten centimetres

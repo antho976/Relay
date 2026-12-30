@@ -10,6 +10,32 @@
 #include <unistd.h>
 
 static int usage(void) { Text t = told_usage(); fprintf(stderr, "%.*s\n", TREE_T(t)); return 2; }
+/// A call that is known and was asked amiss, or a word that is none: of all there is to say, the one line it is about.
+static int misused(Mem *m, const char *cmd) {
+    static const char WHO[] = "relay-art ";
+    const Text all = told_usage();
+    const char *names[64], *end = all.p + all.n, *lines = "";
+    size_t n = 0;
+    for (const char *p = all.p; p < end && (p = memmem(p, (size_t)(end - p), WHO, sizeof WHO - 1));) {
+        const char *name = p + sizeof WHO - 1, *to = name, *stop;
+        if (p > all.p && p[-1] != '\n' && !(p - all.p > 1 && p[-1] == ' ' && p[-2] == ' ')) { p = name; continue; }      // within a sentence
+        while (to < end && *to >= 'a' && *to <= 'z') to++;
+        const char *own = jot_word_of(m, (Text){name, (size_t)(to - name)});
+        if (n < 64) names[n++] = own;
+        // Up to the next call on its line, or to the end of it and of the lines that go on with it.
+        for (stop = to; stop < end && !(*stop == '\n' && !(stop + 1 < end && stop[1] == ' ')) && !(end - stop > 12 && !memcmp(stop, "  relay-art ", 12)); stop++) {}
+        if (!strcmp(own, cmd)) { while (stop > to && stop[-1] == ' ') stop--; lines = jot_fmt(m, "%s%.*s\n", lines, (int)(stop - p), p); }
+        p = to;
+    }
+    if (*lines) { fprintf(stderr, "relay-art %s is asked as\n%s", cmd, lines); return 2; }
+    const char *others[] = {"stop", "serve", "mcp"}, *near;
+    for (size_t i = 0; i < 3 && n < 64; i++) names[n++] = others[i];
+    near = service_nearest(m, jot_t(cmd), names, n);
+    if (near) { fprintf(stderr, "relay-art has no `%s`; did you mean `%s`? `relay-art` alone lists all it has\n", cmd, near); return 2; }
+    fprintf(stderr, "relay-art has no `%s`; it has", cmd);
+    for (size_t i = 0; i < n; i++) fprintf(stderr, " %s%s", names[i], i + 1 < n ? "," : "\n");
+    return 2;
+}
 /// A number as Rust's `parse::<f64>` takes it: strtod takes more, such as 0x10.
 static bool number(Mem *m, Text t, double *out) {
     size_t i = t.n && (t.p[0] == '+' || t.p[0] == '-'), from = i, digits = 0;
@@ -118,7 +144,8 @@ static Tree *here(Mem *m, const Tree *req, const char *root, const char **why) {
 }
 static int run(Mem *m, Args a) {
     static const char *const BY_PATH[] = {"rig", "film", "convert", "render", "effect", "match", "trace", "review", "eye", "look", "brief", "snap", "show", "adopt", "ready", NULL};
-    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures"), godot = flag(&a, "--godot"), web = flag(&a, "--web"), any = flag(&a, "--any");
+    const bool local = flag(&a, "--local"), pretty = flag(&a, "--pretty"), full = flag(&a, "--full"), picture = flag(&a, "--picture"), force = flag(&a, "--force"), pictures = flag(&a, "--pictures");
+    bool godot = flag(&a, "--godot"), web = flag(&a, "--web"), any = flag(&a, "--any");
     const char *root = opt(&a, "--root"), *overlay = opt(&a, "--overlay"), *views = opt(&a, "--views"), *size = opt(&a, "--size"), *idle = opt(&a, "--idle-secs"), *acc = opt(&a, "--accept"), *eye[4];
     static const char *const EYE[] = {"turn", "tilt", "zoom", "at"};
     JsonWrong w;
@@ -177,7 +204,7 @@ static int run(Mem *m, Args a) {
         say(m, req, "op", cmd);
         say(m, req, "recipe", rest[0]);
     } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
-    else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
+    else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) { fputs("what follows the file is words such as size=[.6,.4,.3] beside=other.glb, or one JSON object\n", stderr); return 2; } jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "query") && n == 2) {
         Tree *q = jot_read(m, jot_t(rest[1]), &w);
         if (!q) { fprintf(stderr, "the query is JSON, such as '{\"bbox\": \"SM_Knob\"}': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
@@ -186,7 +213,10 @@ static int run(Mem *m, Args a) {
         jot_set(m, req, "q", q);
     } else if (!strcmp(cmd, "where") && n == 4) {
         Tree *l = jot_list(m);
-        for (size_t i = 1; i < 4; i++) if (number(m, jot_t(rest[i]), &x)) jot_push(m, l, jot_real(m, x));
+        for (size_t i = 1; i < 4; i++) {
+            if (!number(m, jot_t(rest[i]), &x)) { fprintf(stderr, "where takes x, y and z in metres, such as 0.2 0 1.1, not `%s`\n", rest[i]); return 2; }
+            jot_push(m, l, jot_real(m, x));
+        }
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
         jot_set(m, req, "point", l);
@@ -239,7 +269,17 @@ static int run(Mem *m, Args a) {
         for (size_t i = 2; i < n; i++) {
             size_t k = 0;
             while (k < sizeof LIGHT / sizeof *LIGHT && strncmp(rest[i], LIGHT[k], strlen(LIGHT[k]))) k++;
-            if (k == sizeof LIGHT / sizeof *LIGHT) { rest[kept++] = rest[i]; continue; }
+            if (k == sizeof LIGHT / sizeof *LIGHT) {
+                const char *eq = strchr(rest[i], '=');
+                if (eq && !strncmp(rest[i], "engine=", 7)) {
+                    if (!strcmp(eq + 1, "godot")) godot = true; else if (!strcmp(eq + 1, "web")) web = true; else if (!strcmp(eq + 1, "any")) any = true;
+                    else if (strcmp(eq + 1, "unreal")) { fprintf(stderr, "engine is unreal, godot, web or any, not `%s`: any other engine reads the .glb of --any\n", eq + 1); return 2; }
+                    continue;
+                }
+                if (eq) { fprintf(stderr, "export has no option `%.*s`; it takes engine=, small=, kb=, tris=, side=, together=, and the names of assets\n", (int)(eq - rest[i]), rest[i]); return 2; }
+                rest[kept++] = rest[i];
+                continue;
+            }
             const char *is = strchr(rest[i], '=') + 1;
             char *end;
             const double x = strtod(is, &end);
@@ -249,7 +289,7 @@ static int run(Mem *m, Args a) {
         jot_set(m, req, "accept", accept);
         jot_set(m, req, "force", jot_bool(m, force));
         say(m, req, "engine", any ? "any" : web ? "web" : godot ? "godot" : "unreal");
-    } else return usage();
+    } else return misused(m, cmd);
     say(m, req, "root", root);
     Tree *roots = service_write_roots(m), *v;
     if (roots) jot_set(m, req, "write_roots", roots);

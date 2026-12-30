@@ -266,7 +266,7 @@ static bool numbers(Bound *b, const char *n, Reals *out) {
     Star *s = b->s; const Val *p; size_t many = 0; Reals o = {0};
     if (!gave(b, n)) return false;
     Val v = got(b, n);
-    if (numeric(v)) ADD(o, num(s, v, ""));
+    if (numeric(v)) ADD(o, num(s, v, call_what(b, n)));
     else if (star_a_list(s, v, call_what(b, n), &p, &many)) for (size_t i = 0; i < many; i++) ADD(o, num(s, p[i], call_what(b, n)));
     *out = o;
     return !BAD;

@@ -319,7 +319,7 @@ static int nowhere(void) {
         MakeNotes notes;
         MakeWrong wrong;
         if (make_recipe(tool, &m, &(MakeAsk){.file = "test.star", .text = ALL[i], .n = strlen(ALL[i]), .root = "."}, &out, &notes, &wrong)) SAY("%zu: it was made\n", i);
-        if (!strstr(wrong.message, "at no place") || wrong.line != 2) SAY("%zu: line %u: %s\n", i, wrong.line, wrong.message);
+        if ((!strstr(wrong.message, "at no place") && !strstr(wrong.message, "is endless (inf)")) || wrong.line != 2) SAY("%zu: line %u: %s\n", i, wrong.line, wrong.message);
         mem_close(&m);
     }
     make_close(tool);

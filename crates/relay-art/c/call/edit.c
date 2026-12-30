@@ -29,7 +29,7 @@ static D3 way(Star *s, Val v, const char *what) {
     return o;
 }
 /// One place, or a list of them.
-static D3s places(Star *s, Val v, const char *what) { double one[3]; D3s o = {0}; if (call_tried(s, v, one, 3)) ADD(o, d3(one[0], one[1], one[2])); else o = call_points3(s, v, what); return o; }
+static D3s places(Star *s, Val v, const char *what) { double one[3]; D3s o = {0}; if (call_tried(s, v, one, 3)) ADD(o, d3(one[0], one[1], one[2])); else { o = call_points3(s, v, what); if (!BAD && !o.n) star_fail(s, "%s is no place at all: (x, y, z), or a list of them", what); } return o; }
 static void words(Bound *b, const char *n, Val v, RTexts *of, Ids *ids) {
     Star *s = b->s; const Val *p; size_t many = 0; const char *what = call_what(b, n);
     if (is_text(v)) { ADD(*of, said(v)); return; }
@@ -331,4 +331,4 @@ static const Native ON_EDIT[] = {TAKES("pick", do_pick), TAKES("extrude", do_ext
     TAKES("move", do_move), TAKES("flatten", do_flatten), TAKES("round", do_round), TAKES("bend", do_bend), TAKES("twist", do_twist), TAKES("taper", do_taper), TAKES("dissolve", do_dissolve), TAKES("delete", do_delete), TAKES("take", do_take),
     TAKES("fill", do_fill), TAKES("merge", do_merge), TAKES("weld", do_weld), TAKES("crease", do_crease), TAKES("smooth", do_smooth), TAKES("split", do_split), TAKES("mirror", do_mirror), TAKES("array", do_array), TAKES("add", do_add),
     TAKES("inside", do_inside), TAKES("mark", do_mark), TAKES("list", do_list), TAKES("at", do_at)};
-static const HostType EDITED = {.name = "edit", .methods = ON_EDIT, .n = COUNT(ON_EDIT), .show = show_edit, .as = &call_SOLID};
+static const HostType EDITED = {.name = "edit", .methods = ON_EDIT, .n = COUNT(ON_EDIT), .show = show_edit, .as = &call_SOLID, .alone = true};

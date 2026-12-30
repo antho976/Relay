@@ -360,6 +360,13 @@ Why edit_inset(Edit *w) {
     if (s->deep == 0.) return NULL;
     // Then down, with walls: what an extrude() of what was just set in would do.
     edit_settle(w);
+    // Deeper than all of a closed thing is long: out on its other side, and inside out from there.
+    const EditNet whole = edit_net(w->own, e);
+    bool closed = true;
+    D3 lo = d3(INFINITY, INFINITY, INFINITY), hi = d3(-INFINITY, -INFINITY, -INFINITY);
+    for (uint32_t c = 0; c < e->c.n && s->deep > 0. && closed; c++) closed = edit_twin(&whole, c) != NONE;
+    for (size_t i = 0; i < e->at.n; i++) for (size_t k = 0; k < 3; k++) { lo.c[k] = least(lo.c[k], e->at.p[i].c[k]); hi.c[k] = most(hi.c[k], e->at.p[i].c[k]); }
+    if (closed && s->deep > dlen(dsub(hi, lo))) return edit_why(w->m, "deep=%g goes out on the other side: all of it is %.3g by %.3g by %.3g m", s->deep, hi.c[0] - lo.c[0], hi.c[1] - lo.c[1], hi.c[2] - lo.c[2]);
     static const char *const LAST[1] = {"last"};
     EditStep then = {.is = EDIT_EXTRUDE, .what = {.of = {(const char **)(uintptr_t)LAST, 1, 1}}, .by = -s->deep, .size = 1., .each = s->each};
     const uint32_t had = s->name ? edit_named(w->m, e, s->name) : NONE;

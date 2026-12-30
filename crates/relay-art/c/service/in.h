@@ -69,6 +69,8 @@ typedef struct { BuiltRecipe r; BuiltOnes ones; double eval_ms; Bytes text; } Ma
 /// What `art.toml` says; false with `wrong`.
 bool duty_config(Duty *a, CheckConfig *out);
 void duty_warned(Mem *m, const RRecipe *r, Tree *v);                       // build.c: what a recipe was told of while it ran, for who asks for its files too
+/// Why that file is none, by what it is called: a model, a picture, a folder. NULL: it may be one.
+const char *duty_no_recipe(Mem *m, const char *rel, const char *path);
 bool duty_recipe(Duty *a, const char *rel, Made *out);                     // read and run, nothing made
 bool duty_run(Duty *a, const char *rel, Made *out);                        // the same of the text that `out` has
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out);

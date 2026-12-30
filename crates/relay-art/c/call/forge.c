@@ -11,7 +11,7 @@ Val forged_kit(Star *s, RForgedThing what) {
 }
 double forged_within(Bound *b, const char *n, double usual, double lo, double hi) {
     double v = real(b, n, usual);
-    if (!among(v, lo, hi)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, n), lo, hi, v);
+    if (!among(v, lo, hi)) star_fail(b->s, "%s is from %g to %g, not %g", call_what(b, n), call_plain(lo), call_plain(hi), v);
     return v;
 }
 Text forged_word(Bound *b, const char *n, Text usual, const char *const *all, size_t many) {

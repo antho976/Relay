@@ -15,9 +15,7 @@ bool act_bone(Mem *m, const Figure *f, const char *name, NearAsk near, size_t *o
     for (size_t j = 0; j < f->joints.n; j++) PUSH(m, names, f->joints.p[j].name);
     const char *is = near.near ? near.near(near.of, name, names.p, names.n) : NULL;
     // Bones that were found by rig() nobody has seen before this fails.
-    const char *has = "";
-    for (size_t j = 0, n = 0; !is && j < names.n && n < 25; j++) if (!strstr(names.p[j], "_tip") && !strstr(names.p[j], "_half")) { has = n++ < 24 ? rig_words(m, "%s%s%s", has, *has ? ", " : "", names.p[j]) : rig_words(m, "%s ..", has); }
-    *why = is ? rig_words(m, "no bone named %s; did you mean %s?", name, is) : rig_words(m, "no bone named %s; there are %s", name, has);
+    *why = is ? rig_words(m, "no bone named %s; did you mean %s?", name, is) : rig_words(m, "no bone named %s; there are %s", name, rig_bones_said(m, f));
     return false;
 }
 bool act_earlier(Mem *m, const Figure *f, Clips done, const char *name, NearAsk near, const Clip **out, const char **why) {
@@ -389,7 +387,7 @@ static bool faced(Mem *m, const Figure *f, Clip *c, const RActFace *a, const cha
     while (i < f->morphs.n && strcmp(f->morphs.p[i].name, name)) i++;
     if (i == f->morphs.n) {
         for (size_t k = 0; k < f->morphs.n; k++) all = rig_words(m, "%s%s%s", all, k ? ", " : "", f->morphs.p[k].name);
-        *why = rig_words(m, "no face shape named %s; it has %s", name, all);
+        *why = *all ? rig_words(m, "no face shape named %s; it has %s", name, all) : rig_words(m, "no face shape named %s: this body has none; f.eyes() gives a human() all of them, and f.face(\"%s\", pulls) makes one", name, name);
         return false;
     }
     double whole_ = (double)clip_length(c), round = c->looped ? whole_ : -1.;
