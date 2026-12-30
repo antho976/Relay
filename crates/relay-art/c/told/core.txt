@@ -57,7 +57,7 @@ art_view(path, asset?, overlay="lit"|"clay"|"color"|"normal"|"rough"|"metal"|"ao
   from="front"|"below"|"3/4"|[turn, tilt]|"photo:<name>", near=[x,y,z]|"part"|a list, light="studio"|"day"|"grazing", away=metres)   any file; what is
   amiss in words too. photo="photo/1.jpg": its outline on it. art_view(recipe, asset) alone: a sheet of four; overlay="materials"|"wear"|"dirt"|"textured" there
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
-art_export(recipe, dir, assets?, engine="unreal"|"godot"|"web", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there; web: small
+art_export(recipe, dir, assets?, engine="unreal"|"godot"|"web"|"any", accept?)  .glb + manifest.json, all or nothing; godot: whole, nothing to set there; web: small; any: for Blender and other programs
 art_render(path, ...)        a finished picture (icon, sprite sheet, promo) with real light and glass: art_spec("render")
 art_adopt(path)              a model no recipe made, mended and made an asset, and a recipe of it: art_spec("adopt")
 art_match(reference=photos, points=..)  no model yet: the photographs' cameras and places in metres from points you name: art_spec("photo")

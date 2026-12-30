@@ -309,6 +309,23 @@ void stuff_uncoloured(Mem *m, Doc *file, Doc *accessors, Doc *views) {
     }
 }
 
+static void unsaid(Doc *d, unsigned deep) {
+    if (!object(d) || deep > 20) return;
+    size_t to = 0;
+    for (size_t i = 0; i < d->of.n; i++) {
+        const DocPart p = AT(d->of, i);
+        if (p.is->kind == JSON_NULL) continue;
+        if (p.len != 6 || memcmp(p.key, "extras", 6)) unsaid(p.is, deep + 1);
+        AT(d->of, to) = p;
+        to++;
+    }
+    d->of.n = to;
+}
+void stuff_unsaid(Doc *file) {
+    Doc *mats = stuff_doc_get(file, "materials");
+    for (size_t i = 0; stuff_doc_is(mats, JSON_LIST) && i < mats->of.n; i++) unsaid(AT(mats->of, i).is, 0);
+}
+
 static bool there_is(const RTexts *of, Text t) { for (size_t i = 0; i < of->n; i++) if (recipe_alike(AT(*of, i), t)) return true; return false; }
 void stuff_listed(Mem *m, Doc *file) {
     RTexts all = {0};
@@ -375,6 +392,7 @@ void stuff_dressed(Mem *m, const uint8_t *glb, size_t n, const RStuffs *of, cons
     Doc *accessors = list_of(m, file, "accessors"), *views = list_of(m, file, "bufferViews");
     stuff_uncoloured(m, file, accessors, views);
     stuff_listed(m, file);
+    stuff_unsaid(file);
     crisped(m, file, of);
     JsonOut text = json_out(m, false);
     stuff_doc_put(&text, file);
