@@ -116,6 +116,16 @@ static void known(void) {
     is(&m, &e, "loop", 14, 1.);
     MANY("belt", 1, 8);
     { const EditChoice c = {.of = WORDS("belt"), .near = {(D3[]){{{0., .5, -.25}}}, 1, 1}}; EditSeens l = {0}; uint32_t kind; if (edit_list(&m, &e, &c, &kind, &l) || l.n != 1 || fabs(l.p[0].at.c[2] + .25) > 1e-9) SAY("a loop a quarter up is not there"); }
+    // Said from the top down, and one of them twice, it is the same.
+    {
+        EditMesh o = opened(&m, &box);
+        double down[3] = {.5, .25, .5}, all = 0.;
+        done(&m, &o, "loop, down", (EditStep){.is = EDIT_LOOP, .what = {.of = WORDS("edges"), .near = {up, 1, 1}}, .at = {down, 3, 3}, .name = "belt"});
+        is(&m, &o, "loop, down", 14, 1.);
+        const Mesh x = edit_closed(&m, &o);
+        for (size_t f = 0; f < faces_of(&x); f++) all += (double)len(face_way(&x, f));
+        if (fabs(all - 6.) > 1e-5) SAY("loop, down: %.3f of skin, not 6", all);
+    }
     done(&m, &e, "dissolve", (EditStep){.is = EDIT_DISSOLVE, .what = OF("belt")});
     is(&m, &e, "dissolve", 6, 1.);
     done(&m, &e, "cut", (EditStep){.is = EDIT_CUT, .what = OF("all"), .way = {{0., 0., 1.}}, .at = {level, 2, 2}, .name = "ring"});

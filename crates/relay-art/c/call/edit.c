@@ -181,6 +181,7 @@ CALL(do_loop) {
         for (uint32_t i = 1; i <= n; i++) ADD(o.at, (double)i / (double)(n + 1));
     }
     for (size_t i = 0; i < o.at.n && !BAD; i++) if (!(o.at.p[i] > 0. && o.at.p[i] < 1.)) star_fail(s, "loop() `at` is how far along the edge it crosses, between 0 and 1, not %g; slice(at=) cuts at a height in metres", o.at.p[i]);
+    if (o.at.n > 400) star_fail(s, "loop() `at` is up to %i places, not %i", (int64_t)400, (int64_t)o.at.n);
     if (!has(&b, "what") && !has(&b, "near")) star_fail(s, "loop() needs an edge that it goes through: near=(x, y, z), or a name");
     naming(&b, &o);
     return step(&b, self, "loop", o);
