@@ -1,31 +1,17 @@
-relay-art: from a recipe, or a mesh you have, to a game asset: form, UVs, painted pictures, LODs, collision, checks, .glb.
-You bring a mesh: art_look("x.glb") first, art_spec("look").
-You have the whole say: form by hand from points, strokes, sections, or a mesh of your own program; paint in layers you place by cause, your own pictures, or your
-own code for every pixel (worked through: art_spec("rust")). What is ready is only quicker.
-Read the topics of what you make before that work: art_spec("clay"), several at once: art_spec("clay photo textures"), 300 to 1500 tokens each. Rare things are on
-a second page, named at the end of the first. Anything else in your own words, art_spec("a torn sail"), or a call, art_spec("tex.stamp"): how to go about it, and the lines that tell it.
-Any subject, by general means:
-  photo      like a photograph: its cameras and places in metres, before there is a model; review: the model laid over it, what is off in mm and where
-  clay       limbs, joins, strokes by hand, in pixels of a view or photo: statue, beast, relief, root, anything soft; forms: begin from an animal, person, head, skull
-  solids     a prop of parts: cut, join, bevel, bend, copies; modelling: sweeps, rope, chain, bolts, gears, text, melting, mending
-  sculpt     worn, chipped, cracked, snapped, tooled: anything seen close; carved or modelled on any solid, stroke by stroke: brushes 600
-  adopt      a mesh there is already: your own program's (below), AI-made, scanned, bought
-  ready      any .glb made ready for Unreal as it is: collision, light UVs, pivot, names, sockets, one material
-  textures   paint of any stuff, wear, dirt, lettering; fine: weave, stitches at true size; rust: paint lost, halos, runs, by own code; coats: the same on anything in one call; materials: glass, liquid, wax, glow, sheer
-  cloth      falls, hangs, is worn; sewing: pleats, straps, ribbons; figures: bones, skin and what is worn; clips: any movement
-  render     finished pictures; sets: icons, sprites, tiles, maps; atmosphere: mood, smoke, fire; effects: orbs, beams, blasts
-Ready parts and generators, quick, alike each time:
-  forge (hinges, handles, rivets, welds, dials) weapons (swords, bows, shields) guns robots vehicles rolling (tanks, trains, carts) rooms (furniture) goods (food, tools, books, shelves filled)
-  hair comb (on props) armour (ornament on anything) crowds beasts (horse to dragon) birds fish insects serpents (tails, tentacles, hoses); bought (Mixamo, MetaHuman, VRM)
-  acting (grips, fights, faces) moves (a player's whole set) moving (slopes, stairs, climbing, water) physics (falls, breaking, ragdolls, chains),
-    keys 600 (any body moved by hand: poses in words, a walk on any number of legs, a crab, a lamp, a chair)
-  generators (rocks, trees, walls, roofs) buildings kits (pieces that snap) caves places (land, forests) covers (moss, snow, rock) decals (blood, posters, cracks) water roads sky far
-  stages (broken, half built, burnt, snowed on, open and shut) looks (toon, low poly, voxel)
-start: a person whole, from an empty file. checks: the rules, art.toml. small: phones, web. show: the person's own window.
-What judges of game art scored highest: form far finer than what is delivered, edges and hollows shaped in it, then baked; paint laid as thousands
-of small marks, each with its own colour, turn and cause, not as noise over all; seen near by and the worst mended, again and again.
+A recipe: a file x.star that says what a thing is made of; from it come form, UVs, painted pictures, LODs, collision, checks, .glb. A mesh of your own code needs none: art_spec("start").
+You have the whole say: form by hand from points, strokes, sections; paint in layers you place by cause, or your own code for every pixel (art_spec("python")). What is ready is only quicker.
+Read the topics of what you make first: art_spec("clay photo textures"), or your own words, art_spec("a torn sail"), or a call, art_spec("tex.stamp"). Any subject, by general means:
+  photo cameras and places in metres from photographs; review: what is off, in mm and where   clay limbs, joins, strokes by hand; forms: begin from an animal, person, head, skull
+  solids cut, join, bevel, bend; modelling: sweeps, rope, chain, gears, text, melting, mending; edit: faces and edges, as in Blender   sculpt worn, chipped, cracked, tooled; brushes
+  adopt a mesh there is already; open: take a part of anything out and change it   textures paint, wear, dirt, lettering; painting: strokes; coats: paint that is lost; materials: glass, liquid, wax, glow, sheer
+  cloth falls, hangs, is worn; sewing: pleats, straps, ribbons   figures bones, skin, what is worn; bones: found in any shape; clips: any movement; keys: poses in words, any number of legs
+  render finished pictures; sets: icons, sprites, tiles, maps; atmosphere: mood, smoke, fire; effects: orbs, beams, blasts
+Ready, quick, alike each time: forge (hinges, handles, rivets, dials) weapons guns robots vehicles rolling (tanks, trains, carts) rooms (furniture) goods (food, tools, books) hair comb armour (ornament on
+  anything) crowds beasts birds fish insects serpents (tails, tentacles, hoses) bought (Mixamo, MetaHuman, VRM) acting (grips, fights, faces) moves (a player's whole set) moving (stairs, climbing, water)
+  physics (falls, breaking, ragdolls, chains) generators (rocks, trees, walls) buildings kits caves places covers (moss, snow, rock) decals water roads sky far stages (broken, burnt, open) looks (toon, low poly, voxel)
+person: one whole, from an empty file. checks: the rules, art.toml. small: phones, web. show: the person's own window.
 
-A recipe, x.star, is Starlark: Python without imports, files, clock, f-strings ("Wall_%02d" % i) and ** (pow(a, b)). Metres, degrees, +Z up, the front looks to -Y.
+Starlark: Python without imports, files, clock, f-strings ("Wall_%02d" % i) and ** (pow(a, b)). Metres, degrees, +Z up, the front looks to -Y.
 ```
 a = Asset("SM_Stool")  # props SM_, figures SK_
 a.add(solid.cyl(.17, .04, at=(0, 0, .44), seg=64).weather("wood", age=.4), "Oak")
@@ -33,10 +19,9 @@ a.add(solid.tube([(.10, 0, .425), (.17, 0, 0)], .016, seg=20).around(3), "Oak")
 a.texture({"Oak": tex.like("oak", wear=.4, dirt=.3)}, size=2048).done()
 render("stool", of="SM_Stool", light="product", floor="#7d7a75")
 ```
-Straight into an asset, without a solid:
 a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")   a.span(corner_a, corner_b, mat, bev=.0015)
 a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  a 2D outline (+holes) in XY, t thick up from z=0
-a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  (r, z) points turned round Z; where it turns by less than sharp degrees a curve
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  (r, z) points turned round Z; a curve where it turns by less than sharp degrees
 a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  through 3D points; r a number or lambda t: ..
 a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))  skin between 3D loops of as many points
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
@@ -44,11 +29,10 @@ a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
 a.done(collide="hull"|"boxes"|"mesh"|"none", ao=.10, sharp=50, tris=)  last. "mesh": convex pieces of its own shape, doorways open; "boxes": those of a.hull(size, at, rot)
 One budget: round things as fine as they should look (seg=96), then done(tris=60000) for all of it, taken where least shows; `thinned` says where.
   a.add(.., keep=True) holds a part, keep=3 weighs it more
-Your own sculpt, by any program, millions of triangles: np.savez("raw.npz", v=V, f=F, c=RGB) (metres, Z up; c by point, optional) or a .glb, then
-  a.add(solid.file("raw.npz"), "Bronze"); a.done(tris=56000): mended, thinned, unwrapped, its fine form and colours baked; texture() paints it. Its pictures: tex.own
+Your own sculpt, millions of triangles: np.savez("raw.npz", v=V, f=F, c=RGB) (metres, Z up; c by point, optional) or a .glb, then
+  a.add(solid.file("raw.npz"), "Bronze"); a.done(tris=56000): mended, thinned, unwrapped, form and colours baked; texture() paints it. Its pictures: tex.own
 Helpers: rr(w, h, r, seg=8, cx=0, cy=0) rounded rect; rect(x1, y1, x2, y2); arc(cx, cy, r, a0, a1, n=8); flat(outline, z); xf(at, rot) with .point(p);
 Rng("seed").random()/uniform/gauss/randint/choice; sin(x) cos(x) tan(x): sin(radians(d)); atan2 sqrt hypot degrees floor ceil copysign pi round(x, 2) sum; vec.add sub mul dot cross length norm lerp;
 put(mesh, at, yaw=0, kind="Static", rot=None, **props) places a mesh in the level.
 
-Loop: art_build (a line per asset, what fails first with its line and the fix) -> art_query (numbers: gaps, sizes) -> art_view, near= too -> mend the worst -> art_review -> art_export (engine="any" for Blender and other programs).
-Sizes 1024 while you work, more at the end. By command line the same calls: relay-art build x.star; relay-art alone lists them.
+Loop: art_build -> art_query (gaps, sizes) -> art_view, near= too -> mend the worst -> art_review -> art_export (engine="any" for Blender and other programs). Size 1024 while you work, more at the end.

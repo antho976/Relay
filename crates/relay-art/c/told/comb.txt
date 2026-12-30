@@ -1,5 +1,4 @@
-Hair, fur, feathers, grass, moss, bristles combed by hand on any solid or figure: a rug, a brush, a mammoth, a helmet crest, brows.
-s.comb(kind, length, ..) or solid.comb(on, kind, length, ..): a solid of hair alone, with colours and pictures of its own: add it beside `on`
+s.comb(kind, length, ..) or solid.comb(on, kind, length, ..): a solid of hair alone, with its own pictures: add it beside `on`
   kind hair fur wool bristle grass moss feather; metres; on= a solid or a Figure (as it stands)
   Where: by= how much, a field, 0 none (tex.toward tex.facing tex.noise ..); side= "top" "sides" or a way; cut= within= solids it ends at
   Length, lift (degrees off the skin), curl and mix (0 to 1, share of other=) take a number or a field.
@@ -10,7 +9,7 @@ s.comb(kind, length, ..) or solid.comb(on, kind, length, ..): a solid of hair al
     bent into a loop it is a knot or a bun
   Made of: how="strands" each hair, for few and thick (brows, brush, blades near); "strips" of many, for fur and hair; "shells" slices, for short
     and dense (rug, moss, wool). tris= the most, cover= layers of strips (2.8), n= or density= a square metre, wide= of a hair
-    lods="auto" combs it again for afar, over a coat of its colour. art_query(recipe, {"comb": "SM_X"}): what each way costs.
+    lods="auto" combs it again for afar. art_query(recipe, {"comb": "SM_X"}): what each way costs.
   Colour: color= root= tip= other= wet=; seed=. Give what is under it the hair's colour: gaps do not show.
 ```
 body = solid.ball(.3).move((0, 0, .3))

@@ -1,4 +1,2 @@
-Everything is cached by content: a changed number rebuilds one part of one asset; moved lines and comments rebuild
-nothing. Slow: AO (ao=0: none, or less ao reach), many lathe and tube segments. Dear to read: pictures (768x768: about
-790 tokens); art_query and the build's numbers are not. A look at a figure (render, view, film or rig of one clip) makes only the
+Cached by content: a changed number rebuilds one part of one asset. Slow: AO (ao=0: none, or less ao reach), many lathe and tube segments. Dear to read: pictures (768x768: 790 tokens). A look at a figure (render, view, film or rig of one clip) makes only the
 clips it needs and says which not (not_looked_at); build, check and export make and judge all.

@@ -1,18 +1,17 @@
-One thing in several states, of what is there already. All stand in one place, turn about one point, share one set of pictures: swap one for another.
 ```
 a.done(collide="mesh")
 a.stages("damage", clip=True)      # SM_X_Hurt, SM_X_Broken, SM_X_Ruined, and SK_X_Damage with a clip for each
 a.stages("season")                 # SM_X_Autumn, SM_X_Snow
 ```
-a.stages(kind="damage", seed=1, clip=False)  after a.done(), as many kinds as you like; each state an asset of its own, with lods, collision and a look (render, view)
-  damage: Hurt Broken Ruined. Boards splinter, walls break in lumps or along their bricks, panes in shards, sheet dents and is crushed. at= where it is hit
+a.stages(kind="damage", seed=1, clip=False)  after a.done(), each state an asset of its own
+  damage: Hurt Broken Ruined. at= where it is hit
     (untold: a corner of its front, high up), much= how badly (1), rubble= how much small stuff lies about (1; 0 none)
-  build: Built1 .. up to the whole one. steps=5 with it, 9 at most. Walls rise in courses, then beams, then the rest; scaffold, boards and stones beside it (rubble=0: none)
+  build: Built1 .. up to the whole one. steps=5 with it, 9 at most. rubble=0: no scaffold beside it
   age: Old Overgrown (moss, grass, ivy)   fire: Burning (embers glow; flames: art_effect) Burnt   season: Autumn Snow (a tree turns, then is bare)
   open: Open. what="Lid" the material of the part that moves; turn=-105 degrees about the line at= along axis=(1, 0, 0), or slide=(0, .4, 0) metres
   fill: Half Empty. what="Grain" the material of what is in it
 Name materials by what they are (Oak, Brick, Glass, Steel): so it breaks. A part that moves or is taken out needs a material of its own.
 clip=True (damage, build, open): the change as SK_X_Damage, SK_X_Build, SK_X_Open; a bone for each piece, a clip for each state, named as it (Build ends
-  with Whole). It ends where that state lies: show it for the clip, then swap. It returns {"Hurt": asset, .., "clip": name}.
+  with Whole). Show it for the clip, then swap. It returns {"Hurt": asset, .., "clip": name}.
 Export: the manifest's "stages" lists the states in order; for Godot SM_X_damage.tscn too, its `state` 0, 1, 2 .. shows one.
 A check accepted for SM_X goes for its states. A state has about 24000 triangles more than the whole at most. A whole castle: world.ruin.

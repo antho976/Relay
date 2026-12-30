@@ -116,7 +116,7 @@ static Tree *hello(Mem *m, const Tree *msg) {
     jot_set(m, can, "tools", jot_object(m));
     jot_set(m, o, "capabilities", can);
     jot_set(m, o, "serverInfo", with(m, with(m, with(m, me, "name", "relay-art"), "title", "Relay art"), "version", TOLD_VERSION));
-    return with(m, o, "instructions", "Read art_spec once: it names the page for what you make. Build, query and check before you look. Every path is inside the worktree.");
+    return with(m, o, "instructions", "Heavy means, quick looks and checks for a model of your own code (.glb, .npz). Call art_spec once with no topic: what there is for your mesh and the exact calls. Look by art_view and art_look (seconds) and art_check after each change; art_render is slow. Every path is inside the worktree.");
 }
 const Tree *mcp_read(Mem *m, Text line, Text *of, Text *id) {
     JsonWrong w;

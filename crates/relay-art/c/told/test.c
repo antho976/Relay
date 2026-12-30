@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof NONE / sizeof *NONE; i++) if ((t = told_lines(&m, jot_t(NONE[i]))).n && i != 3 && i != 5 && i != 6) { printf("there are lines with `%s`\n%.*s\n", NONE[i], TREE_T(t)); return 1; }
     // An odd subject, said as one says it, leads on in one step: to a way of its own, and to the page for it.
     static const struct { const char *of, *has; } ASKED[] = {
-        {"a glass bottle with liquid", "art_spec(\"materials\")"}, {"a torn sail", "art_spec(\"cloth\")"}, {"a wet cat", "art_spec(\"beasts\")"}, {"a rusty barrel", "art_spec(\"rust\")"}, {"barrel", "art_spec(\"rust\")"}, {"rust", "SM_Drum"}, {"rust more", "texels.npz"}, {"peeling paint", "tex.coat("}, {"streaks", "tex.runs("}, {"paint", "tex.coat("}, {"shared uv layout", "tex.tile"},
+        {"a glass bottle with liquid", "art_spec(\"materials\")"}, {"a torn sail", "art_spec(\"cloth\")"}, {"a wet cat", "art_spec(\"beasts\")"}, {"a rusty barrel", "art_spec(\"coats\")"}, {"barrel", "art_spec(\"coats\")"}, {"rust", "tex.coat("}, {"rust more", "tex.margin("}, {"peeling paint", "tex.coat("}, {"streaks", "tex.runs("}, {"paint", "tex.coat("}, {"shared uv layout", "tex.tile"},
         {"a face", "art_spec(\"forms clay photo\")"}, {"a broken clock", "art_spec(\"forge more\")"}, {"wicker basket", "art_spec(\"modelling\")"}, {"burnt teddy bear", "art_spec(\"clay\")"},
         {"an old man's hands", "art_spec(\"forms\")"}, {"umbrella", "art_spec(\"cloth modelling\")"}, {"melting snowman", "art_spec(\"sculpt\")"}, {"a paper lantern", "forge"},
         {"fish skeleton", "art_spec(\"forms\")"}, {"microscope", "solids and modelling"}, {"tattooed arm", "art_spec(\"figures more\")"}, {"a pile of coins", "art_spec(\"physics\")"},
@@ -48,6 +48,13 @@ int main(int argc, char **argv) {
         {"a mossy gravestone", "art_spec(\"sculpt modelling\")"}, {"a purple flying saucer", "art_spec(\"solids modelling\")"}, {"tex.stamp", "\n  "}, {"f.beast", "\n  bulk muscle"}, {"clay more", "one page"},
     };
     for (size_t i = 0; i < sizeof ASKED / sizeof *ASKED; i++) if (jot_find(t = told_answer(&m, jot_t(ASKED[i].of)), ASKED[i].has) == SIZE_MAX || t.n > 3000) { printf("%s:\n%.*s\n", ASKED[i].of, TREE_T(t)); return 1; }
+    // Who writes their own code is led first: the page without a name, and the first line of these.
+    static const char *const OWN[] = {"", "eyes", "bones", "weights", "fur", "clip", "bake", "python", "mesh"};
+    for (size_t i = 0; i < sizeof OWN / sizeof *OWN; i++) {
+        if (!told_topic(jot_t(OWN[i]), &t)) { printf("no page %s\n", OWN[i]); return 1; }
+        const size_t end = jot_find(t, "\n"), your = jot_find(t, "our own");
+        if (your == SIZE_MAX || your > end) { printf("%s does not begin with what is for a mesh of one's own\n", OWN[i]); return 1; }
+    }
     // Several topics at once, each one time; a second page alone; every page named by `More:` is there, and the first ends with that line.
     Text clay, photo, both = told_answer(&m, jot_t(" clay, photo statue"));
     if (!told_topic(jot_t("clay"), &clay) || !told_topic(jot_t("Photo"), &photo) || both.n > clay.n + photo.n + 40 || both.n < clay.n + photo.n) { puts("two topics are not two topics"); return 1; }

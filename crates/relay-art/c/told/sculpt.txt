@@ -4,23 +4,23 @@ a = Asset("SM_Block")
 a.add(solid.box((1, .5, .5)).weather("stone", age=.6, seed=5), "Stone")
 a.texture({"Stone": tex.like("limestone")}).done()
 ```
-done() thins a copy of the sculpted body for the game and bakes the rest into its pictures.
-  .weather("stone" | "wood" | "metal" | "clay", age=.6, scale=1, grain)  all that years do, in the right order; scale: of its marks
+done() thins it and bakes the rest into its pictures.
+  .weather("stone" | "wood" | "metal" | "clay", age=.6, scale=1, grain)  all that years do; scale: of its marks
 Or piece by piece, in this order after cut and join. Sizes in metres; left out they suit the body, shown for one of .6 m:
-  .worn(r=.012, uneven=.7)  outward edges worn round, here more and there less
+  .worn(r=.012, uneven=.7)  outward edges worn round
   .chips(n, size=.034)  n pieces (to 400) off edges and corners, the deepest `size` deep
-  .snap(at, way, rough, grain)  all past the plane at `at`, on the side `way` points to, broken off; grain="x": in splinters along x (a plank, a beam)
-  .drips(n=14, r, long=.7, pool=0)  runs, r thick, down from its top edges, long 0..1 of its height; pool: how wide a puddle it stands in: wax, slime, tar
+  .snap(at, way, rough, grain)  all past the plane at `at`, towards `way`, broken off; grain="x": in splinters along x
+  .drips(n=14, r, long=.7, pool=0)  runs, r thick, down from its top edges, long 0..1 of its height; pool: how wide a puddle
   .tooled(deep=.002, wide=.017)  .pits(size=.016, deep, share=.4)  .cracks(size=.36, deep=.007, share=.4, grain)  .dents(size=.07, deep, share=.35)
-  .dents(at=(x, y, z) or a list, of="sheet", size=.1, deep, way)  hit there, not sculpted, its own faces and UVs stay: sheet and wood go in; of glass, stone, brick,
-    plaster a piece is gone, and what shows has inside= of a.add(); way: the blow's (else straight in); grain="x": wood's
-  .burst(open=95, petals=7, start=.35)  a drum blown open from within: lid gone, its side from `start` up torn into strips, open degrees out
+  .dents(at=(x, y, z) or a list, of="sheet", size=.1, deep, way)  hit there, its own faces and UVs stay: sheet and wood go in; of glass, stone, brick,
+    plaster a piece is gone, what shows is inside= of a.add(); way: the blow's; grain="x": wood's
+  .burst(open=95, petals=7, start=.35)  a drum blown open: its side from `start` up in strips, open degrees out
   .push(field, low=, edge=, broken=, run=)  the surface out by a tex field, metres (.2 at most); a second field marks where
   .mark("low", field)  a mark alone. seed= and fine= (metres between points) go with all of them, weather too
   .mark("fine", tex.ball(at, r).invert())  here four times the triangles and twice the pixels each way: a face, a lock
-Muscle, folds, strokes by hand: art_spec("clay"). A cut after sculpting leaves a sharp new edge.
+Muscle, folds, strokes by hand: art_spec("clay").
 Marks, 0 to 1: broken (fresh break) edge (rubbed) low (pit, crack, tool mark) run (melted). Every ready material reads them;
-your own coats do with tex.mark("low"). On clay too: mark="fur" of draw, strokes or tufts is where they lie; limb(seed=): other strands.
+your own coats do with tex.mark("low"). On clay too: mark="fur" of draw, strokes, tufts; limb(seed=).
   cross = tex.stamp((0, 0, .5), .09, "cross", soft=.004)
   slab.push(-.0045 * cross, low=cross)  # carved in, dirt lies in it
   solid.box((1.7, .17, .045)).weather("wood", grain="x").snap((.6, 0, 0), (1, .2, 0), grain="x")

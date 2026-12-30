@@ -1,32 +1,19 @@
-A whole vehicle in one call: its bones, paint, clips and lods.
 ```
 f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")
 ```
-f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure: it makes the bones; forge.vehicle(..) the same but clips=, still, a kit
+f.vehicle(kind="car", state="clean", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure; forge.vehicle(..) the same but clips=, still, a kit
   kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship,
     biplane, fighter (propeller), jet, transport (plane), helicopter, airship, balloon (hot air), drone; tank, digger, tractor, bus, bicycle, carriage, cart,
     locomotive, coach, wagon, train, railcar, minecart and rails that bend: art_spec("rolling")  state: clean, dirty, wrecked
-  color: its paint; second: stripes, box, underwater body; untold, the kind's own. seed: how it was wrecked, where the dirt lies
-  tris: about how many triangles, 4000 to 400000 (untold: 16000 to 130000 by the kind)
+  color: its paint; second: stripes, box, underwater body. seed: other dirt and wreck
+  tris: 4000 to 400000 (else 16000 to 130000 by the kind)
   texture: its pictures' pixels (256 to 8192), or False for plain colours; f.texture(...) or material(...) after it wins
-  clips=False: without the ready ones; a wreck has none. It does f.done(lods=[.5, .2, .06]) by itself
+  clips=False: none, as a wreck. It does f.done(lods=[.5, .2, .06]) by itself
 a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  in an Asset
-It faces -y, stands on z = 0, its left is +x. All its names, bones and points: art_query(recipe, {"figure": "SK_Apc"}).
+It faces -y, stands on z = 0, its left is +x. All its bones and points: art_rig(recipe, figure="SK_Apc", tree=true).
 Clips: drive, steer, open_doors, open_bonnet, open_tailgate, open_cargo, tip_cab, aim, open_hatches, lower_ramp, raise_stand,
   row, sail, brace_yards, open_ports, open_canopy, raise_gear; what flies: fly, start_engine, lower_flaps, look, fold. Your own: c = f.clip("turn", 1); c.key(1, "turret", rot=(0, 0, 90))
 A passenger: a human Figure whose clip sits on the point seat_1_l. Parked in a level: put(f, at, yaw).
   A number on it: f.ink(text="27", at="door_front_l+0,.6,-.08@90", size=.42, on="Paint", kind="paint", font="sans", color=, worn=0), in one panel; the other door @90 of door_front_r.
-More: art_spec("vehicles more"): the bones and points of each kind (art_query {"figure"} tells those of yours)
-Bones, *_l and *_r for left and right:
-  car, pickup: chassis bonnet tailgate steering door_front_* door_rear_* hub_front_* wheel_front_* hub_rear_* wheel_rear_*
-  truck: chassis cab steering door_* cargo_door_* hub_* wheel_*  armoured: chassis turret gun ramp hatch_* hub_* wheel_*
-  motorbike: chassis fork slider wheel_front swingarm wheel_rear stand
-  rowboat: hull rowlock_* oar_* rudder  hovercraft: hull door_* steering throttle propeller_* vane_1_* .. vane_3_* radar searchlight
-  ship: hull helm rudder capstan yard_fore_lower .. yard_mizzen_topgallant jib_1 .. jib_3 spanker port_1_* .. port_7_* cabin_door_* anchor_*
-  spaceship: hull canopy stick throttle flap_* rudder_* nozzle_* gear_front gear_* gear_door_*
-  planes: hull propeller (transport propeller_*) aileron_* elevator_* (jet tail_*) rudder flap_* canopy stick throttle gear_l gear_r gear_front or gear_tail hub_* wheel_*
-    jet: nozzle_* missile_* missile_tip_* tank_*  transport: door_* ramp ramp_door yoke_*  helicopter: rotor tail_rotor door_front_* door_* stick_*
-  airship: hull pod_front_* pod_rear_* propeller_front_* .. rudder rudder_low elevator_* door_* steering  balloon: hull envelope
-  drone: hull arm_front_* arm_rear_* propeller_front_* .. gimbal camera
-  hub_* steers (turn z) and springs (move z); wheel_* on it rolls (turn x). Points: seat_*, hand_*, pilot, muzzle, waterline, burner_*, lens, ...
+Bones end in _l, _r: chassis or hull; hub_front_l steers (turn z) and springs (move z), wheel_front_l on it rolls (turn x); door_front_l turret gun propeller rotor rudder flap_l. Points: seat_1_l hand_l pilot muzzle waterline lens ..

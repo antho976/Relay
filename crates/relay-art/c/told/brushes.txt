@@ -1,7 +1,7 @@
-A sculptor's brushes on any solid (clay, a box, a lathe, a .glb): a face, a paw, folds, carving. Finer only where a stroke needs it.
+On any solid (clay, a box, a .glb): a face, a paw, folds.
 ```
 s = solid.clay(fine=.003).ball((0, 0, 0), (.08, .1, .11))
-s = s.sculpt([("hook", [(0, 0, -.1), (0, .03, -.2)], (.05, .06)),                     # a neck: (how, at, r, by, {more})
+s = s.sculpt([("hook", [(0, 0, -.1), (0, .03, -.2)], (.05, .06)),    # (how, at, r, by, {more})
   ("build", [(.002, .02), (.026, .025), (.05, .015)], .017, .004),                     # a brow, (x, z) as seen from the front
   ("inflate", (.031, 0), .016, .008, {"fall": .35}),                                   # an eyeball
   ("crease", [(-.026, -.05), (0, -.052), (.026, -.05)], .006, -.003)], both=True, seen="front")

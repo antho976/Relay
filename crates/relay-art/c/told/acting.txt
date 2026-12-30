@@ -1,5 +1,4 @@
-Hands that hold, and a body that acts, sized to it and its weight, wind-up and settle in it. Acts one after another on a
-clip are one performance, which needs no length; c.reach(), c.layer(), c.keys(add=True) lie on top.
+Acts one after another on a clip are one performance, which needs no length; c.reach(), c.layer(), c.keys(add=True) lie on top.
 ```
 f = Figure("SK_Guard")
 f.human(masc=.8, muscle=.6, tris=9000)
@@ -14,67 +13,59 @@ c.strike("slash", start="Guard").strike("backhand").strike("overhead")
 c.beat(stop=.06)
 f.clip("Hurt").hurt("left").then("Guard")
 s = f.clip("Order", 2.5)
-s.idle(2.5)
 s.say("Hold the GATE!", start=.3)
-s.express("anger", start=.2, end=2)
 
-m = Figure("SK_Maid")
-m.human(masc=.1, tris=9000)
-m.done()
-g = m.clip("Pour")
+g = f.clip("Pour")
 g.scene({"table": solid.box((1, .5, .04), at=(0, -.62, .78)), "cup": solid.cyl(.034, .1, at=(-.14, -.55, .85))})
 g.grip("hand_r", "cup", start=.8, end=2.4, to=[(1.5, (-.05, -.42, 1.2)), (2.2, (.05, -.55, .85))])
 ```
-HANDS  f.grip("hand_r")  closed on what hangs at that hand (f.add(sword, "Steel", at="grip_r")) in EVERY clip. f.grip("hand_l", "grip_r"): the other hand on the same thing
-  f.hand("hand_l", "fist", both=True)  a hand that holds nothing: relaxed open fist point claw flat salute hip thumb_up pray cup spread; c.hand("hand_r", "point", start, end, fade=.18, much=1, both=): fingers alone
-  c.grip("hand_r", "cup", start=.8, end=2.3, to=[(1.5, (x, y, z)), (2.2, (x, y, z), (rx, ry, rz))])  of what c.scene() has: goes there, has it at start, puts its MIDDLE at each place
-    of `to`, lets go at end; the body leans or crouches as it must. No `to`: the hand stays on it (rail, handle)
+HANDS  f.grip("hand_r")  closed on what hangs there in EVERY clip. f.grip("hand_l", "grip_r"): the other hand on it too
+  f.hand("hand_l", "fist", both=True)  relaxed open fist point claw flat salute hip thumb_up pray cup spread; c.hand("hand_r", "point", start, end, fade=.18, much=1, both=)
+  c.grip("hand_r", "cup", start=.8, end=2.3, to=[(1.5, (x, y, z)), (2.2, (x, y, z), (rx, ry, rz))])  of c.scene(): has it at start, puts its MIDDLE at each place
+    of `to`, lets go at end. No `to`: the hand stays on it (rail, handle)
 ACTS  All take seconds= hold=0 (s its last pose stays) power=1 stance= style= seed= start="Idle" (as it begins)
-  c.idle(6)  breath, weight shifts, small looks; loops  c.stance("crossed")  how it stands from here on
-  c.look(way=60, up=10) or c.look(at=(x, y, z))  eyes, head, chest in turn. way=, here and below: front left back_right .. or degrees to the left
-  c.strike("slash")  slash backhand overhead thrust rising | jab punch hook uppercut kick roundhouse knee bash. at=(x, y, z) is hit there; hand="hand_l"; several in a row are a combo
+  c.idle(6)  loops  c.stance("crossed")  from here on
+  c.look(way=60, up=10) or c.look(at=(x, y, z))  way=, here and below: front left back_right .. or degrees to the left
+  c.strike("slash")  slash backhand overhead thrust rising | jab punch hook uppercut kick roundhouse knee bash. at=(x, y, z) is hit there; hand="hand_l"
   c.block("high")  right left low arms shield  c.dodge("hop", way="left", far=2)  hop step roll duck slip; far=, high= metres
-  c.jump(high=.5, far=2, way=)  real gravity; part="start" | "loop" | "land"  c.hurt("left", power=1, far=)  where from; below .7 a flinch, 2 thrown back; kind="head"
+  c.jump(high=.5, far=2, way=)  part="start" | "loop" | "land"  c.hurt("left", power=1, far=)  where from; under .7 a flinch, 2 thrown back; kind="head"
   c.fall("back", side="hand_l")  back front side knees
   c.gesture("wave")  wave point bow nod shake shrug cheer clap beckon salute pray talk think laugh cast throw pick place lift set_down push pull drink
     stretch taunt shoot reload loose (an arrow, stance="bow"). at=, way=, up=, hand=, count= (to 200), hold=
-  Stances: relaxed attention sword two_handed shield fists aim hips crossed carry crouch bow shoulder (a sack or a body over it)
-  Styles, for a stand, a walk, a run, any act: sneak limp tired heavy proud scared drunk old elegant wounded cocky wary angry happy sad, pushing wading balancing
-  c.walk(1.4, way="left", style="tired", stance="sword")  feet that way, face ahead
+  Stances: relaxed attention sword two_handed shield fists aim hips crossed carry crouch bow shoulder (a sack over it)
+  Styles, for any act: sneak limp tired heavy proud scared drunk old elegant wounded cocky wary angry happy sad, pushing wading balancing
+  c.walk(1.4, way="left", style="tired", stance="sword")  face ahead
   On four legs: idle look hurt fall, strike("bite" | "claw" | "pounce" | "butt" | "kick"), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff" | "graze" | "rear");
-    walk() trots, and gallops above about 1.6 * sqrt(9.81 * leg) m/s; walk(gait=) says another
-FACE  f.eyes()  before done(): eye bones, and all face shapes on a human(). Acts then blink, wince and look
+    walk() trots, gallops above about 1.6 * sqrt(9.81 * leg) m/s; or walk(gait=)
+FACE  f.eyes()  before done(): eye bones, all face shapes on a human(). Acts then blink and look
   All take start=, end=, much=1 (0 to 5), seed= (say: none)
   c.express("anger", fade=.25)  joy smile smirk sad anger fear surprise disgust pain effort doubt tired laugh tender proud hope shy guilt grief worry terror
     rage contempt bored confused curious determined awe suspicion calm
   c.say("Hold the GATE!")  or say(sounds=[(0, "HH"), (.08, "AH"), ..]) (ARPAbet)  c.eyes(at="hand_r", fade=.1)  c.blink()
 POLISH  on any clip so far; the first four also take start=, end=, fade=.15, bones=[..] (alive: seed= instead)
-  c.overlap(1)  nothing arrives at once (to 5)  c.exaggerate(1.3)  1 as it is, to 3  c.arcs(1)  kinks out of a hand's way (to 8)  c.alive(1)  holds breathe (to 5)
-  c.beat(at=, stop=.07)  hit-stop at its hit: .05 a slap, .12 a hammer  c.ease("in" | "out" | "both", 0, .4, much=1)  slow start, end in the same time
-  c.cue("whoosh", .3, long=, bone=)  told to the game  c.then("Idle", fade=.3)  led over; a foot that must stand elsewhere steps  f.clip("Jog", loop=True).blend("Walk", "Run", .5)  feet in step
-art_build finds what is amiss. art_film(path, figure, clip, views=["40", "side"]): onion=True, keys over each other; trails=["grip_r.tip"], a blade's swoosh; near="hand_r" | "head".
+  c.overlap(1)  (to 5)  c.exaggerate(1.3)  to 3  c.arcs(1)  kinks out of a hand's way (to 8)  c.alive(1)  holds breathe (to 5)
+  c.beat(at=, stop=.07)  hit-stop: .05 a slap, .12 a hammer  c.ease("in" | "out" | "both", 0, .4, much=1)  in the same time
+  c.cue("whoosh", .3, long=, bone=)  told to the game  c.then("Idle", fade=.3)  led over  f.clip("Jog", loop=True).blend("Walk", "Run", .5)  feet in step
+art_film(path, figure, clip, views=["40", "side"]): onion=True, trails=["grip_r.tip"], near="hand_r" | "head".
 More: art_spec("acting more"): how a grip is set, hand-overs, carrying, close faces, face capture, listening, locomotion, beasts' own acts, uncanny jerks, events for the game
-Hands: f.grip  its handle is brought into the palm, fingers closed on it. Untold, by size and shape: kind= power pistol hook pinch tripod ball flat
-    at=(x, y, z), axis=(0, 0, 1): where on it, which way its handle goes (socket's axes). roll= degrees, flip=True, seat=False (leave it there)
+Hands: f.grip  else by size and shape: kind= power pistol hook pinch tripod ball flat
+    at=(x, y, z), axis=(0, 0, 1): where on it, which way its handle goes (socket's axes). roll= degrees, flip=True, seat=False (not brought into the palm)
   c.grip(reach= s, leave= s)  how long it goes there and lets go. carry=True: it goes where the arm goes. A c.grip() by the other
-    hand that starts before the first ends is a hand-over. at= axis= kind= roll= flip= as above. art_rig's `did` has on_the_bone, the attach transform for the game
-Acts: a blow steps, turns and bends as it must. c.block untold is the stance's own
-  "lift": something wide off the floor with both hands (power= how heavy, 1 a full crate), ends in stance="carry"; c.walk(stance="carry",
+    hand before the first ends: a hand-over. at= axis= kind= roll= flip= too. art_rig's `did` has on_the_bone, the attach transform for the game
+Acts: "lift": off the floor with both hands (power= how heavy, 1 a full crate), ends in stance="carry"; c.walk(stance="carry",
     kg=) goes on with it; "set_down" begins there. at= its middle
-  pushing: hands on what is before it at its chest; wading: thigh-deep; balancing: along a beam
-  On four legs strike("pounce", far=, high=), gesture("drum" (an ape's chest) | "hide" (a turtle in its shell)). An elephant ambles, a camel paces, a hare hops, a frog
-    leaps, a crocodile crawls, an ape goes on its knuckles; walk(gait="pace"): walk amble pace trot canter gallop hop leap crawl knuckle
-Face: c.hears("what the other says", at=(0, -1.2, 1.6))  the one who listens: nods at its ends, blinks, eyes on who speaks. Same text and start= as the other's say()
+  On four legs strike("pounce", far=, high=), gesture("drum" (an ape's chest) | "hide" (a turtle in its shell)). Each kind has its own; walk(gait="pace"): walk amble pace trot canter gallop hop leap crawl knuckle
+Face: c.hears("what the other says", at=(0, -1.2, 1.6))  the listener; text and start= as the other's say()
   Seen close (a cutscene): f.eyes(close=True)  a human() with the 52 shapes of face capture (jawOpen, mouthSmileLeft .. and tongueUp) in place of the nine, for
-    c.face() too; lips shut on m b p, a tongue, every tooth, wet lids. tris=60000 and up, texture 2048. Recorded faces play in a game by those names
-  A head of your own, from a file or from f.add(), of anything with two eyes and a mouth: f.mimic()  the same 52 by those names out of its own skin: lids close over its balls (pieces of
-    mat="Eye"), its lips are cut and get an inside (teeth=False: none), its jaw opens. at={"mouth": [corner, corner], "chin": (x, y, z), "hinge": what the jaw turns about} where it is
+    c.face() too. tris=60000 and up, texture 2048
+  A head of your own, from a file or f.add(), with two eyes and a mouth: f.mimic()  the same 52 out of its own skin: lids over its balls (pieces of
+    mat="Eye"), an inside to its mouth (teeth=False: none). at={"mouth": [corner, corner], "chin": (x, y, z), "hinge": what the jaw turns about} where it is
     not found, much={"jawOpen": .7, "eyeBlink": 1}. After its rig() or by itself. Then c.face(), c.say(), c.capture() as for a human(). art_rig(face=true) shows them all
-  c.capture("art/in/take.csv", head=1, fps=)  a take of Live Link Face (iPhone) or any table with those names; head= how much its head turns, -1 the other way
-c.jerk(1, every=.3, bones=, seed=, start=, end=)  what is not right: it stands, snaps on, its head is thrown aside; a walk's legs go on evenly (to 3)
+  c.capture("art/in/take.csv", head=1, fps=)  a take of Live Link Face (iPhone) or a table with those names; head= how much it turns, -1 the other way
+c.jerk(1, every=.3, bones=, seed=, start=, end=)  uncanny snaps (to 3)
 c.copy("Guard", at=0, bones=["spine_01"], start, end, fade=.15, much=1)  a pose of an earlier clip
-c.then(): a loop on its spot is only led into; whole=True plays it through
-A set of everything for any weapon: f.moves(), topic moves. Only the walks: f.locomotion(walk=1.4, run=4 (None: none), ways=8 | 4 | 1, stance=, style=, name="Sword_", root=False, starts=True, turns=True, jump=True, seed=)
+c.then(): whole=True plays a loop through
+A whole set: f.moves(), topic moves. Only the walks: f.locomotion(walk=1.4, run=4 (None: none), ways=8 | 4 | 1, stance=, style=, name="Sword_", root=False, starts=True, turns=True, jump=True, seed=)
   Idle, Walk and Run and _FL _L _BL _B _BR _R _FR in step, _Start _Stop, Turn_L90 .. R180, Jump_Start _Loop _Land; manifest.json
   `blend_spaces` has each one's speed and direction
 In the game: manifest.json and the .glb have `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues

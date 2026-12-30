@@ -1,4 +1,4 @@
-Long bodies on many bones along a line: snakes, worms, tentacles, slime; a row of bones for a tail, a trunk, a hose.
+Snakes, worms, tentacles, slime; a row of bones for a tail, a trunk, a hose.
 ```
 f = Figure("SK_Viper").serpent("viper")
 f.texture(tex.body(f, coat="gaboon"), size=2048)
@@ -17,5 +17,4 @@ c.serpent(act, row, to, path, speed, seconds, much=1, hold, high, far, r, axis, 
   round and round: slide (speed), crawl (a worm's), idle, coil (much=1.5 rattles), rear (high; a cobra's hood), sway, hop (slime; speed, high)
   once: slide(path=[..]), strike(to=; up to a third of its length off), dead, rise and breach (sandworm; high, far), bite, reach(to=), wrap(to=, r=, axis=, turns=) round a post, curl(turns=), slam(to=); slime: lunge(to=), melt
   One after another on one row; another row, or start=, end=, is laid over. strike, slam, lunge mark an event. to: a place, or a bone. travel=True: the root goes too
-A kraken: for i in range(8): f.serpent("tentacle", name="arm_%d" % i, parent="body", tris=4000, path=[..]); c.serpent("sway", row="arm_%d" % i, seed=i) for each.
 Bones: body_01 (tail) .. head jaw tongue_01 fang_l; lip_1 .. of a sandworm.

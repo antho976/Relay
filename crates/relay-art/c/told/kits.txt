@@ -1,20 +1,18 @@
-Pieces on a grid for building levels by hand: any two that can meet do, with no gap, no step, no two faces in one place.
 k = world.pieces("Keep", "castle"|"station"|"townhouse", cell=4, height=4, thick=.7, rise=3.4, age=.3, seed=1, colors={"Stone": "#9a8f7c"}, texel=1024, pieces="used")
-  assets SM_Keep_Wall.., materials KeepStone.. with one tile each for all; with LODs, box collision, sockets
+  assets SM_Keep_Wall.., materials KeepStone.. with one tile each for all
   cell height thick rise: metres (a town house: 2, 2.8, .26, 2.1; rise= over one cell, a station's roof is flat)  texel= pixels a metre
-  pieces= a list of names, "used": those put() and build() need; left out, all of them. k.names k.cell k.height k.thick
+  pieces= a list of names, "used": those put() and build() need; else all. k.names k.cell k.height k.thick
 Names: Wall Wall2 Window Window2 Door Arch Round CornerOut CornerIn EndLeft EndRight Pillar, Floor Floor2 FloorRound Stairs Rail RailPost, Trim Top (and
   Out, In, Round of them), Roof RoofPeak RoofHip RoofValley Eave.. Verge.. Ridge RidgeEnd Gable.. RoofCone, DoorLeaf WindowPane; a town house: Base.. below
 k.build(["####", "#S##", "o##o"], storeys=2, doors=[(1, 0, "s")], windows=.4, own={"Arch": [(2, 0, "s")]}, roof="gable"|"hip"|"flat"|"cone"|"none", at=, yaw=, seed=)
   a whole building of them. A letter a cell, the north row first: # room, o round corner (castle, station), S foot of stairs that go north, . outside
   doors= and own=: (column, row, side) or (column, row, side, storey), from the south-west, 0 first; sides n e s w
 k.put("Window", (2, 0), side="s", fill=True)  one piece, or at (column, row, storey). fill= its glass or door leaf too
-k.spread(at=(0, -20, 0), wide=8)  every piece beside the next, to look at
-A wall's origin is its left end at the inner face, seen from the room: x along it, the room at -y. Turn by 90 degrees only.
+k.spread(at=(0, -20, 0), wide=8)  every piece, to look at
+A wall's origin: its left end at the inner face, seen from the room: x along it, the room at -y. Turn by 90 degrees.
 One of your own: begin with theirs, so its ends fit: a.add(k.shape("Wall")), add to it, a.done(), then k.own("Shrine", a, like="Wall")
 a.socket("Lamp", (2, -.1, 2.4), rot=(0, 0, 0))  on any asset: SOCKET_Lamp in its file. Pieces have Next, Up, CornerLeft, DoorLeaf..
-art_query(recipe, {"kit": "Keep"}): which pairs do not fit, by how many mm and where; the same of what the recipe put down.
-The manifest's "kits": the grid, what each piece is for, its sockets.
+art_query(recipe, {"kit": "Keep"}): which pairs do not fit, by how many mm and where.
 ```
 k = world.pieces("Keep", "castle", pieces="used")
 s = Asset("SM_Keep_Shrine")

@@ -1,4 +1,4 @@
-Things that fall, lie, hang and break by their weight. Mass comes from volume and material name (WroughtIron and OakPlanks are understood); else made_of="wood" (steel stone
+Mass comes from volume and material name (WroughtIron and OakPlanks are understood); else made_of="wood" (steel stone
 glass cloth flesh ..: a wrong one lists all) or mass=3.2. Metres, kilograms, seconds, newtons.
 ```
 crate = Asset("SM_Box")
@@ -15,35 +15,34 @@ f.clip("Walk", loop=True).walk(speed=1.4)
 f.clip("Death").use(clip="Walk").ragdoll(start=.5, push=(.4, 2, 0))
 ```
 PLACED BY WEIGHT, into the level beside put():
-  physics.drop(asset, at=(x,y,z), rot=)  let go of there (no rot: turned as seed= has it), left where it rests; breaks=2: a fall faster than that (m/s) breaks it, and its
+  physics.drop(asset, at=(x,y,z), rot=)  left where it rests (no rot: turned as seed= has it); breaks=2: a fall faster than that (m/s) breaks it, and its
     done(shatter=) pieces lie there
-  physics.pile(asset or [assets], n=24, on=table)  a heap, any way up unless rot=; on= what is hollow (a chest, a bowl): into it
+  physics.pile(asset or [assets], n=24, on=table)  a heap, any way up unless rot=; on= a hollow thing: into it
   physics.scatter(assets, n=12, wide=2 or (x,y))  strewn, standing (tumble=True: not)
-  physics.settle([assets], push={crate: (2,0,0)})  what put() placed let go of, some knocked over
+  physics.settle([assets], push={crate: (2,0,0)})  what put() placed let go of
   All take seed=, floor=0 (None: none), mass=, made_of=; all but settle n= (to 2000), at=, on= (at= is then from the middle of its top), wide= (not drop), rot=,
-    tumble=, push= m/s, spin= deg/s, kind= as put(). The build's "physics" says how it went.
+    tumble=, push= m/s, spin= deg/s, kind= as put().
 MADE A CLIP: a figure of its own with a bone a body
   s = physics.sim("Crate_Falls", seconds=None, fps=30, floor=0, water=None, wind=(0,0,0))  no seconds: until all lies still; water: its height
-  n = s.add(asset, at=, rot=, breaks=4, push=, spin=, start=0, mass=, made_of=, name=)  its name comes back. breaks: the m/s of a fall that breaks it (4 a
+  n = s.add(asset, at=, rot=, breaks=4, push=, spin=, start=0, mass=, made_of=, name=)  gives its name. breaks: the m/s of a fall that breaks it (4 a
     crate, 15 a wall; untold: none) into its shatter() pieces, else its parts
-  s.ground(asset, at=, rot=, name=)  does not move, met by its own triangles; in pictures, not in the file
+  s.ground(asset, at=, rot=, name=)  does not move; in pictures, not in the file
   s.push(n, (m/s), at=point, start=0)  s.blast(at, speed=9, reach=3, start=.3)
-HANGING FROM A FIGURE: f.chain("hand_r", holds=censer, strands=3, long=.5)  a flail, a lantern, a censer; at= a bone or "hand_r+0,0,-.05": swung in every clip
-A BODY LET GO, in a clip, after what moves it; it lies on the floor or on scene() things:
-  c.ragdoll(start=.5, push=(0, 2, .3), at="spine_03", fade=.45)  push: m/s the blow has the body going, 1 a shove, 5 a horse; back=.7: in the clip again so long after, a hit
+HANGING FROM A FIGURE: f.chain("hand_r", holds=censer, strands=3, long=.5)  a flail, a lantern; at= a bone or "hand_r+0,0,-.05": swung in every clip
+A BODY LET GO, in a clip, after what moves it:
+  c.ragdoll(start=.5, push=(0, 2, .3), at="spine_03", fade=.45)  push: m/s, 1 a shove, 5 a horse; back=.7: in the clip again so long after
 ASKED: art_query {"physics": "SM_X"}: mass, what of, how many degrees tip it over, how hard a push. {"physics": true}: does the level hold; "places": true with it: where each lies.
-Weak: no cloth or flesh gives; a chain does not wrap round a limb well.
-More: art_spec("physics more"): hinges, slides, ropes, thrust; chains held at both ends, necklaces; a ragdoll's finer options; hits for sound
+More: art_spec("physics more"): hinges, slides, ropes, thrust; chains held at both ends, necklaces; ragdolls; hits for sound
   s.thrust(n, (newtons), own=True (turns with it), start=, end=)
   s.hinge(n, axis="z", limits=(0,100))  s.slide(n, axis="x", limits= metres)  s.ball(n, limits=40)  s.weld(n)
     All take at=, to=other, motor=(deg/s, Nm), a slide (m/s, N), snaps=newtons (a man: 800), until=seconds
   s.rope(n, at_on_it, to_place, on=other, long=, snaps=, until=, name=, link=.05 or rope=.012 (its radius), mat=)  unseen without these three
   The manifest's clip has "hits" [{t, at, bone, on, stuff, speed, push}] for sounds and dust, and "broke".
 Hanging: bones of its own, off the body, loops closed.
-  f.chain("belt", to="thigh_l", long=.4, link=.026)  held at both ends (a leash: to= a bone that stays, its slack on the floor); rope=.004 (radius) instead of links; link=an asset: beads
+  f.chain("belt", to="thigh_l", long=.4, link=.026)  held at both ends; rope=.004 (radius) instead of links; link=an asset: beads
   f.necklace(holds=pendant, long=.6, link=.009, at="neck_01")  lies on the skin
   Both also take holds_at=(x,y,z) where it is held (else its top), swing=1 (.05 calm to 3 wild), bones= to 128,
     rope=, mass=, made_of=, mat=, name=; a chain spread= metres strands (to 8) are apart
-c.ragdoll: fade: s its muscles last (over 1: it throws its arms out), strong=1: how hard (to 20). It lasts until it lies still, or seconds=
+c.ragdoll: fade: s its muscles last, strong=1: how hard (to 20). Until it lies still, or seconds=
   c.ragdoll(start=.1, push=(0, 1.2, 0), back=.7)  back .1 to 10;  only="spine_01": the upper body alone
-  The manifest's figure has "ragdoll": bodies, joint limits and what passes through what; ue_model {art} makes Unreal's own of it.
+  The manifest's figure has "ragdoll"; ue_model {art} makes Unreal's own of it.

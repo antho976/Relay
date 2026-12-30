@@ -118,7 +118,7 @@ def calls():
 def topics():
     out = {}
     for p in sorted(glob.glob("*.txt", root_dir=HERE)):
-        if p not in ("topics.txt", "usage.txt", "ways.txt", "python.txt", "heaps.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
+        if p not in ("topics.txt", "usage.txt", "ways.txt", "python.txt", "heaps.txt", "start.txt"): out[p[:-4]] = open(os.path.join(HERE, p), encoding="utf-8").read()
     return out
 def named(whose, name):
     """How a topic writes that call."""
@@ -295,7 +295,7 @@ AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid"
     ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge"),
     ("a_clip", "run"): ("a_clip", "walk")}
 # Words before = that are no option of a call.
-WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri: what np.savez writes
+WORDS = set("x y z slides turns stones v f c tri weights".split())        # v, f, c, tri: what np.savez writes
 # Not told on purpose, and why. `who: option option  # why`; tree.* for all calls of one kind.
 LEFT = """
 solid.settled: fabric rough thick finer floor gap friction gravity points time scale up only at rot  # the words of `relay-art settle`, told above it; the last three as every file
@@ -317,6 +317,7 @@ solid.tube: bend cap closed  # as an Asset's
 solid.scatter: density by seed turn lean sink overlap  # as a solid's own scatter, one line above it
 solid.blend: of r fine tris  # a.blend(b, ..) with all of them in one list
 a.*: grain uv wear_all offset uvscale  # core.txt: every shape takes them
+an_rng.uniform: a b
 an_rng.randint: a b
 an_rng.gauss: mu sigma
 an_rng.choice: items

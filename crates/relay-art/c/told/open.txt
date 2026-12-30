@@ -1,4 +1,4 @@
-Anything there is can be opened: a beast, a person, a car, a sword, a chair, a bought .glb. Take a named part out, change it, put it back.
+Take a named part out of anything, change it, put it back.
 What has bones, before f.done():
 ```
 f.beast("wolf")
@@ -16,5 +16,5 @@ What has none: k = world.kit(x), x what forge, room or world make, an Asset, a s
   k.pieces()  {"Steel_1": {"at", "size"}, ..}, the largest first (a stone wall has hundreds: take by place); art_query {"open": "SM_X"} lists them of a built one
   k.take(what, within=, at=, r=)  a material, a piece or a list; at= alone: the piece nearest; within=, or at= and r=, cuts through
   k.put(solid, mat=)  mat untold: the stuff last taken   k.change(what, by=lambda s: .., within=, at=, r=)   then a.add(k)
-What is taken is a solid as any other: s.cut, s.bend, s.push, clay. Bones and materials of a body: art_rig(path, tree=true).
+Bones and materials of a body: art_rig(path, tree=true).
 Parts of a bought body go only on that body. A part of another figure comes without its fur.

@@ -1,13 +1,11 @@
-Guns for games: how they look outside and how they visibly move. No brands, nothing inside.
+How they look outside and visibly move; no brands, nothing inside.
 
 f = Figure("SK_Rifle")
 f.gun("rifle", stock="skeleton", finish="tan", fit=["reddot", "foregrip"], wear="worn", still="SM_Rifle")
 
-f.gun() is a whole one, painted, with bones, clips, sockets, lods; still= adds it at rest as an asset with box collision. forge.gun() takes all but clips to lods:
+f.gun() is a whole one, painted, with bones, clips, sockets, lods; still= an asset at rest too. forge.gun() takes all but clips to lods:
   kind  pistol revolver rifle shotgun smg sniper flintlock scifi western pump
-    a shotgun breaks open, two barrels side by side; a pump has a tube under its barrel and a fore-end that slides (or "shotgun", action="pump")
-    a revolver swings its cylinder out: barrel ribbed (usual: a vented rib, a lug below), heavy or plain
-    a western is the old single-action one: round barrel, the ejector's housing beside it, a loading gate, a curved smooth grip
+    a shotgun breaks open; a pump's fore-end slides (or "shotgun", action="pump"); a revolver's barrel: ribbed heavy plain
   length  short usual long (.78, 1, 1.24)
   barrel  plain heavy fluted ribbed octagon (pistol: plain ribbed; flintlock, western: plain octagon)
   stock  none fixed skeleton wire classic: rifle fixed, sniper skeleton, smg wire, shotgun and pump classic; those for one hand none
@@ -22,12 +20,11 @@ f.gun() is a whole one, painted, with bones, clips, sockets, lods; still= adds i
 More clips are keys on those bones: f.clip("Empty", .4).key(0, "slide", at=(0, 0, 0)).key(.1, "slide", at=(0, .036, 0)); back is +Y.
 Its origin is where the right hand closes on the grip; muzzle to -Y, up +Z, its left to +X.
 
-forge.fitting("scope", on="rifle", finish, wear, detail, seed)  one alone, to pick up: scope reddot silencer foregrip bipod torch; a.add(g), forge.paint(g) as below
+forge.fitting("scope", on="rifle", finish, wear, detail, seed)  one alone: scope reddot silencer foregrip bipod torch; a.add(g), forge.paint(g) as below
 g = forge.gun("revolver", grip="ivory")  a kit that does not move: a.add(g); a.texture(forge.paint(g)); a.done()
 In a hand, on a figure with a body: forge.hold(f, g), the left one where its fore end is; it aims, fires, reloads with c.wield() and f.moves(): topic moves. By hand: f.socket("grip_r", "hand_r"); f.add(g, at="grip_r"); f.grip("hand_r", kind="pistol", axis=(0, .3, .95),
-roll=50); its texture() takes forge.paint(g)'s materials beside its own. In a game, hang SK_ at the hand by its origin.
-Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear Alloy, those it has. Glass, Dot and Glow stay
-materials of their own, to see through and to light.
+roll=50); its texture() takes forge.paint(g)'s materials too. In a game, hang SK_ at the hand by its origin.
+Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear Alloy, those it has
 More: art_spec("guns more"): bones and sockets by kind
 Bones (the root is "gun"): trigger on all; pistol slide barrel hammer magazine; revolver crane cylinder shells hammer; western gate cylinder rod hammer; rifle, smg, sniper
   bolt magazine; shotgun barrel (it breaks open) lever shells; pump pump bolt shell round; flintlock hammer frizzen rod; scifi bolt vent magazine; a bipod is its own.

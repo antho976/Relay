@@ -1,4 +1,4 @@
-A beast whole in one call: bones, muscles, skin, coat, gaits. As clay to go on with by hand, in any pose or a photo's: art_spec("forms").
+Whole in one call. As clay to go on with by hand, in any pose or a photo's: art_spec("forms").
 ```
 f = Figure("SK_Wolf")
 f.beast("wolf", age=.6)
@@ -10,18 +10,17 @@ f.clip("Howl").gesture("howl")
 f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, hair="strands", tris=36000, seed=1)
   its height at the withers: wolf .8 dog .62 cat (a great one) .95 lion 1.1 horse 1.6 deer 1.25 boar .9 bear 1.1 rat .12 dragon 2.4 cow 1.4 ox 1.55 sheep .72 ram .85
   goat .75 pig .75 rabbit .18 fox .38 elephant 3.1 camel 1.85 bactrian 1.8 (two humps) crocodile .45 turtle .34 frog .09 ape 1.1; on two legs raptor 1.1 wyvern 2.2
-  bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings. No such kind: the nearest, its sliders, its coat
+  bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
 tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1)  paints Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Whisker Fur Hair
   coat: wolf grey black white tan; horse bay chestnut black grey palomino dun white; bear brown black grizzled white; dog fawn black brindle brown white; cat tawny tiger
   leopard panther snow; lion tawny white; boar brown black red; deer red grey spotted white; dragon wyvern red green black blue gold white; rat brown black grey white;
   raptor green sand grey red; cow pied brown red white black; ox dun brown black white; sheep ram white brown (sheep blackface); goat white brown black pied; pig pink
   spotted black red; rabbit brown grey white black; fox red grey white silver; elephant grey dusty white; camel tan brown white (bactrian: no white); crocodile olive
   sand black white; turtle olive brown green; frog green brown red blue; ape black silver brown orange; or a "#hex" the rest is made from
-  pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks mask ridge. Light shows through a wing (material("Membrane", ..) says otherwise)
-Its coat grows as strands of that colour, strips in a game where it is long (at most 50000 triangles), in the skin's picture where it is short: f.groom("fur", length=, thick=, tris=) says
-  how; f.groom("mane") the mane and tail alone: art_spec("hair"). hair="solid" keeps locks of mesh
+  pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks mask ridge.
+Its coat grows as strands, strips in a game where long (at most 50000 triangles), in the skin's picture where short: f.groom("fur", length=, thick=, tris=); f.groom("mane") the mane and tail alone: art_spec("hair"). hair="solid" keeps locks of mesh
 Clips: walk() finds the gait by speed, idle look hurt fall, strike("bite" | "claw" | "pounce" ..), gesture("roar" | "sit" | "lie" ..): art_spec("acting"); wings: art_spec("moving")
 f.face("snarl")  blink jaw_open snarl ears_back sniff ready on it
-Bones as the quadruped's (figures more), with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Horns, humps, eyes, wounds, scars, mud, blood, more flesh go on it as on a person
-f.saddle("riding", mat="Leather", blanket="Blanket", strap, trim, metal="Metal", thread, size=, stirrups=True)  on a four-legged one, made to its own back, hair flat under it, and it moves with the
-  back: "riding", "war" (high before and behind), "pack" (a frame, wood="Wood", with bags of bag="Canvas"; bags=False: bare). Sockets saddle, stirrup_l, stirrup_r for who rides
+Bones as the quadruped's (figures more), with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Horns, eyes, scars, mud, blood, more flesh as on a person
+f.saddle("riding", mat="Leather", blanket="Blanket", strap, trim, metal="Metal", thread, size=, stirrups=True)  on a four-legged one:
+  "riding", "war", "pack" (a frame, wood="Wood", with bags of bag="Canvas"; bags=False: bare). Sockets saddle, stirrup_l, stirrup_r for who rides

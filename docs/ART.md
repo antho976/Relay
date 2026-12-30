@@ -227,7 +227,7 @@ a.texture({"Stone": tex.like("limestone")}).done()
   many. Fields of the paint (cavity, edge, marks) are worked out on the fine body. With no `texture()` the build says `unbaked`.
 - **Said when it looks unfinished** (`check.rs`): `coarse` (corners on what should be round stand out by half a millimetre, or by more than about half a pixel of the thing's own pictures where those are finer), and of what is painted,
   sculpted or `close = true` in `art.toml`: `untouched` (a large side dead flat, as it was cut) and `unbaked` (only tiles on it). The build adds one line,
-  `unfinished`, naming props with nothing but tiles.
+  `unfinished`, naming props with nothing but tiles (not those of a mesh of the maker's own, or whose `material()` is said).
 - **Same recipe, same bytes,** on any number of threads.
 
 Against Blender's scripts, on a Ryzen 7 9800X3D with other work running (2026-12-22, release without LTO, one process each, nothing cached):

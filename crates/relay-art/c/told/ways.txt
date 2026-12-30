@@ -4,9 +4,9 @@ torn ragged tattered ripped frayed holes: cloth.sheet(outer, holes) cut with a r
 sail tarp awning tent canopy banner drape curtain tablecloth blanket rug towel flag: cloth.sheet or cloth.rect let fall, pin= holds it, wind= fills it: art_spec("cloth"). One that waves: f.flag()
 latex rubber vinyl pvc patent neoprene wetsuit spandex lycra catsuit bodysuit balloon raincoat: tex.like("latex") and its kinds: art_spec("textures"); a tight suit on a body: f.wear("Suit", .., out=.0015) with tex.suit(f, like="latex"): art_spec("armour")
 wet damp soaked rain rainy dripping sweaty: a thing: tex.like(.., damp=.8); skin, fur and clothes: f.stain("wet"), f.stain("soaked"): art_spec("figures more"); hair f.hair(wet=1), fur f.groom(wet=1): hair; cloth.wear(wet=1); a ground: covers, rain=
-rust corroded peeling flaking chipped paint painted: a whole worked example, paint lost by cause, its edge lifted, halo and runs, places by hand or by your own code: art_spec("rust"). Quick: tex.like("iron", rust=.6)
+rust corroded peeling flaking chipped paint painted: one call, tex.coat: where the paint is lost and by what cause, its edge lifted, halo and runs: art_spec("coats"). By your own code, a number for every pixel: art_spec("python")
 old aged worn weathered patina tarnished used dirty grimy scratched: tex.like("iron", rust=.6, wear=.5, dirt=.5, age=.7) or layers of your own: art_spec("textures"); the form too: .weather("metal"), .dents(), .worn(): art_spec("sculpt")
-barrel drum keg cask tub bucket: a painted steel drum, form and paint, is the example of art_spec("rust"). Of wood: solid.lathe with staves cut by .grooves(), hoops by solid.lathe, .weather("wood") or "metal": art_spec("solids modelling sculpt"); a drum blown open .burst(). Ready: room.things("modern", "barrel"), world.prop("barrel")
+barrel drum keg cask tub bucket: of steel: one solid.lathe, its paint and rust by art_spec("coats"). Of wood: solid.lathe with staves cut by .grooves(), hoops by solid.lathe, .weather("wood") or "metal": art_spec("solids modelling sculpt"); a drum blown open .burst(). Ready: room.things("modern", "barrel"), world.prop("barrel")
 face head portrait bust nose lips: by hand or after a photo: solid.form("human", part="head") then .pull .swell .draw: art_spec("forms clay photo"). On a person with bones: f.human(face="old, gaunt"), its sliders: art_spec("figures")
 hand hands finger foot feet: solid.form("human", part="hand") as clay: art_spec("forms"); how a figure's hand closes: f.hand, f.grip: art_spec("acting")
 eye eyes eyeball iris cornea pupil: with a clear cornea, for any head: art_spec("eyes"); c.set(solid.form("cat", part="eye")) into clay: art_spec("forms"); f.eye() on any body: art_spec("figures more")
@@ -20,7 +20,7 @@ plant flower cactus bush leaf fern mushroom coral seaweed vine ivy moss: by hand
 rock stone boulder cliff pebble tombstone gravestone pillar: solid.box(..).weather("stone"), letters cut by solid.text(): art_spec("sculpt modelling"); ready: world.rock: generators; as large as a hill: covers
 shell horn tusk spiral snail: solid.sweep along path.helix with scale= falling: art_spec("modelling")
 candle wax slime ice melting honey: solid.lathe(..).drips(): art_spec("sculpt"); material(like="wax") or "ice": materials; the flame: art_spec("effects")
-basket wicker woven net mesh fence grille lattice: solid.braid, solid.rope or solid.tube copied by .around and .along; solid.grille: art_spec("modelling")
+basket wicker woven net fence grille lattice: solid.braid, solid.rope or solid.tube copied by .around and .along; solid.grille: art_spec("modelling")
 rope chain cable wire cord hose string: solid.rope, .chain, .braid along path.hang() or path.spline(): art_spec("modelling"); hanging from a figure f.chain(): physics; hose or tail on bones: serpents
 leather bag satchel saddle belt strap buckle pouch purse: solids bent, tex.like("leather"), tex.seam for its stitches: textures more; forge.strap(..) with a buckle: art_spec("forge"); on a body f.strap(): sewing; forge.pouch: weapons more
 shoe boot sandal glove: on a person f.shoes(), f.gloves(): art_spec("figures"); one alone, after a photo: clay, photo
@@ -54,19 +54,26 @@ toy cartoon stylised lowpoly pixel cute: look("toon"), look("lowpoly"), look("cl
 teapot cup bowl vase plate pot ceramic porcelain urn: solid.lathe(profile).thicken(.004), spout and handle solid.sweep with .blend: art_spec("solids modelling"); tex.like("porcelain"): textures; ready: world.prop("pot"): generators
 fish shark whale octopus jellyfish shoal: f.fish(): art_spec("fish"); still, by hand: solid.form("fish"): forms
 sword knife axe spear gun weapon bow: forge.sword, forge.axe ..: art_spec("weapons"), guns; your own: a sheet or loft with a ground edge: solids, sculpt
-person people man woman child boy girl human character npc soldier knight wizard villager: moving in a game: f.human(), then hair, cloth: art_spec("start figures"); one still thing, as you or a photo shape it: solid.form("human", pose=): art_spec("forms clay photo")
+person people man woman child boy girl human character npc soldier knight wizard villager: moving in a game: f.human(), then hair, cloth: art_spec("person figures"); one still thing, as you or a photo shape it: solid.form("human", pose=): art_spec("forms clay photo")
 teddy plush cushion pillow mattress stuffed doll puppet: cloth.cushion: cloth; a body of soft balls and limbs with .swell, its seams .draw, its pile .tufts: art_spec("clay"); tex.like("felt"): textures
 umbrella parachute kite balloon parasol: solid.surface(..).thicken(t), or cloth.sheet let fall over a solid; ribs solid.tube .around(n): art_spec("cloth modelling")
 pile heap stack scattered strewn rubble debris: physics.pile, physics.scatter of your own assets: art_spec("physics"); one body: solid.scatter: modelling
-python numpy script program array arrays vertices own code: a mesh of your own handed over as arrays, each job one line: art_spec("python")
+eye eyes eyeball iris cornea own mesh glb head code python: a.eye("cat", at=, look=) and art_export, or bring its .glb into your own: art_spec("eyes")
+bone bones joint joints weight weights rig rigging skin skinning skeleton own mesh glb code python: art_rig(path="x.glb", out="boned.glb"), your own joints= or found ones; bend=60 tells what tears: art_spec("bones")
+feather feathers card cards alpha cut two sided plume wing own mesh glb code python: thin cards with your picture: color (h, w, 4), cut=.5; a bone each: ra.Bones: art_spec("python materials"); grown by the tool: m.strands("feather"): art_spec("comb")
+fur hair coat strand strands card cards wool whiskers grass own mesh glb code python alpha: m.strands("fur", length=by_point) or lines combed by hand: art_spec("comb"); by numbers at each point: art_spec("hair")
+clip clips animation animate walk idle move own mesh glb bones code python: your arrays written with m.write(clips=), or walks and poses made on your bones: art_spec("clips keys"); look: art_view(path, clip=, time=)
+bake baking normal ao high low fine uv uvs unwrap thin decimate reduce retopo own mesh glb code python: m.fewer(tris=).unwrap(2048), low.bake(high, 2048): art_spec("python"); a recipe's way: art_spec("adopt")
+unreal export engine game collision lod lods far version versions ready own mesh glb code python: m.write("SM_X.glb", far=[.5, .2], collide="mesh"): art_spec("python"); a .glb of another program: art_ready: art_spec("ready"); far stand-ins: art_spec("far")
+blend melt join union boolean cut weld smooth one skin parts own mesh code python: ra.solid.blend([a, b], r=.02), m.cut(b), m.join(b): art_spec("python")
+python numpy script program array arrays vertices own code mesh glb npz: a mesh of your own: arrays over, one job a line, arrays back: art_spec("python"); what there is: art_spec("start")
 honeycomb beehive nest anthill: clay's .limb rings and .strokes; cells solid.sheet with six-sided holes, .around and copies in .add: art_spec("clay solids")
 atlas shared uv unwrap trim layout texel: one asset's parts share one picture by themselves; own UVs: texture(uv="keep"); one picture over several assets: tex.tile with solid's .trim(v0, v1): art_spec("textures more"), modelling; states of one thing a.stages: stages. Your own code paints every pixel: art_spec("rust more")
 own cloth simulation simulate drape settle garment of your own mesh, strap belt taut line over bodies, many rays, nearest points: art_spec("settle")
-own code python numpy script custom program control manual hand-painted: a mesh of your own: solid.file("raw.npz") or a .glb: art_spec("solids"); a number for every pixel: tex.own, worked through in art_spec("rust more"); points and surfaces in the recipe itself: solid.mesh, solid.surface(lambda u, v: ..): solids Hair or fur by numbers at the points of a skin: groom(skin="coat.npz"): art_spec("hair")
+custom control manual hand-painted pixel pixels paint own code: a number for every pixel: low.bake(high, want="p n edge=.006") and numpy: art_spec("python"), or tex.own in a recipe: art_spec("textures more")
 extrude inset bevel loop face edge vertex blender poly edit: by faces, edges and points of any solid, yours too, as in Blender: s.edit(): art_spec("edit")
 retopo topology quads remesh clean scan lowpoly rows: a clean mesh of faces of four from any solid or scan, its fine form baked on: s.retopo(tris): art_spec("modelling")
 apart detach take off piece part change swap second extra head limb door crutch bought: any figure, model or outside file opened, a named part taken, changed, put back: art_spec("open")
-skeleton rig bones weights skin joints rigging autorig: bones found in any shape or outside file, your own too: f.rig(): art_spec("bones"); its numbers when bent: art_rig(bend=60)
 animate pose keyframe walk cycle hop crawl legs wave swing squash weight: any body with bones of its own, any number of legs, poses in words: c.pose, c.walk: art_spec("keys")
 brush strokes stencil gradient drip splash hand-painted dab glaze wear cause: paint by hand on any surface: tex.paint(tex.strokes(..)), tex.between, tex.cause: art_spec("painting")
 rough blockout silhouette outline carve from pictures photos views: a first rough shape, right in size and place, from one to six pictures: solid.pictures({"front": ..}): art_spec("photo")

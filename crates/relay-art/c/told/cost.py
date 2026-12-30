@@ -7,20 +7,20 @@ session, whatever the job. LIMIT holds the sum: a change that makes it longer th
 import os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 JOBS = {
-    "a statue after a photo": "core photo clay sculpt forms adopt textures materials review",
-    "a helmet after photos": "core photo review adopt textures materials armour clay",
-    "a sculpted thing, no photo": "core start clay sculpt forms textures review",
-    "a mesh of one's own": "core look adopt textures materials review",
-    "a prop of parts": "core start solids modelling forge sculpt textures materials render review checks",
-    "a weapon": "core start weapons forge textures render",
-    "a dressed person who moves": "core start figures cloth hair textures clips acting render",
-    "an animal with fur": "core beasts hair textures clips acting render",
-    "a building": "core start buildings generators solids covers textures render",
-    "a plant or tree": "core start generators textures materials covers render",
-    "a place": "core start places generators covers sky water render",
-    "a move for a body": "core clips acting moves",
+    "a statue after a photo": "start core photo clay sculpt forms adopt textures materials review",
+    "a helmet after photos": "start core photo review adopt textures materials armour clay",
+    "a sculpted thing, no photo": "start core clay sculpt forms textures review",
+    "a mesh of one's own": "start python look adopt textures materials review",
+    "a prop of parts": "start core solids modelling forge sculpt textures materials render review checks",
+    "a weapon": "start core weapons forge textures render",
+    "a dressed person who moves": "start core person figures cloth hair textures clips acting render",
+    "an animal with fur": "start core beasts hair textures clips acting render",
+    "a building": "start core buildings generators solids covers textures render",
+    "a plant or tree": "start core generators textures materials covers render",
+    "a place": "start core places generators covers sky water render",
+    "a move for a body": "start core clips acting moves",
 }
-LIMIT = 95000                                                       # tokens, all jobs together; 400 more on 29 Dec: a drink in glass, clear=, sharp= and sums of parts; 800 on 30 Dec: one budget and radians on the first page of every job  # 85700 before the cloud's third batch: back under 60000 when the guide is written for own code
+LIMIT = 84600                                                       # tokens, all jobs together: just over what they read on 30 Dec; all topics stood at 60000 then
 def text(name, rev):
     if not rev: return open(os.path.join(HERE, name), encoding="utf-8").read()
     r = subprocess.run(["git", "show", f"{rev}:./{name}"], cwd=HERE, capture_output=True, text=True)
