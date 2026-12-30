@@ -12,6 +12,7 @@
 // run: lips
 // run: into
 // run: hid
+// run: fin
 // run: drawn
 // run: upright
 // run: crumbs 12000
@@ -170,6 +171,58 @@ static bool into(const char *name, float wide, float high, bool turned, bool wal
     for (size_t i = 0; i < all.n && !it; i++) if (!strcmp(all.p[i].check, "torn")) it = &all.p[i];
     const bool good = want ? it && strstr(it->message, want) && it->error == stops && (!walled || strstr(it->message, "; also ")) : !it;
     printf("%s: %s%s%s\n", name, it ? it->message : "nothing", it && it->error ? ", stops" : "", good ? "" : "  WRONG");
+    mem_close(&m);
+    return good;
+}
+/// A body read from a file, a ball with a fin of one layer lying along it: its back is hardly seen, and is no hole where its material is drawn from both
+/// sides. A bag as open is no sheet, and is what it was, whoever draws it.
+static bool fin(bool both, bool bag) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    Data mat = {.kind = OF_U32};
+    enum { N = 24, M = 12, L = 10 };
+    for (int j = 0; j <= M; j++) for (int i = 0; i < N; i++) {
+        const float a = (float)i * 6.2831853f / (float)N, b = (float)j * 3.1415927f / (float)M;
+        PUSH(&m, at, v3(.1f * sinf(b) * cosf(a), .1f * sinf(b) * sinf(a), .1f * cosf(b)));
+    }
+    for (uint32_t j = 0; j < M; j++) for (uint32_t i = 0; i < N; i++) {
+        const uint32_t k = (i + 1) % N, up = j * N, low = up + N;
+        if (j < M - 1) { PUSH(&m, tris, ((Tri){{up + i, low + i, low + k}})); PUSH(&m, mat.u32, 0); }
+        if (j) { PUSH(&m, tris, ((Tri){{up + i, low + k, up + k}})); PUSH(&m, mat.u32, 0); }
+    }
+    const uint32_t own = (uint32_t)at.n;
+    for (int j = 0; j <= L; j++) for (int i = 0; i <= L; i++) {
+        const float x = (float)i / (float)L, z = (float)j / (float)L, a = 6.2831853f * x;
+        const float b = 1.6f * (x - .5f), up = 1.3f * z - .5f, r = .103f;
+        PUSH(&m, at, bag ? v3(.3f + .06f * cosf(a), .06f * sinf(a), .3f * z) : v3(r * cosf(up) * cosf(b), r * cosf(up) * sinf(b), r * sinf(up)));
+    }
+    for (uint32_t j = 0; j < L; j++) for (uint32_t i = 0; i < L; i++) {
+        const uint32_t a = own + j * (L + 1) + i, b = a + L + 1;
+        PUSH(&m, tris, ((Tri){{a, a + 1, b + 1}}));
+        PUSH(&m, tris, ((Tri){{a, b + 1, b}}));
+        for (int q = 0; q < 2; q++) PUSH(&m, mat.u32, 1);
+    }
+    Figure f = {.name = "fish", .mesh = mesh_of_tris(&m, at, tris)};
+    const char *said = both ? "{\"doubleSided\":true,\"alphaMode\":\"MASK\"}" : "{}";
+    Json skin = {0}, is = {0};
+    JsonWrong wrong;
+    if (!mesh_set(&m, &f.mesh, "mat", BY_FACE, &mat) || !json_read(&m, "{}", 2, &skin, &wrong) || !json_read(&m, said, strlen(said), &is, &wrong)) return false;
+    PUSH(&m, f.mats, "Skin");
+    PUSH(&m, f.mats, "Fin");
+    PUSH(&m, f.look.materials, skin);
+    PUSH(&m, f.look.materials, is);
+    f.look = broken_look(&m, &f.look);
+    PUSH(&m, f.joints, ((Joint){.name = "root", .parent = NO_BONE, .rest = {.r = {{0.f, 0.f, 0.f, 1.f}}}}));
+    SIZED(&m, f.skin, at.n);
+    FILL(f.skin, rig_whole(0));
+    const BrokenWhole w = broken_whole(&m, &f, 1);
+    const bool thin = AT(w.thin, AT(w.piece, w.piece.n - 1));
+    f.look = (FileLook){0};
+    const BrokenWhole plain = broken_whole(&m, &f, 1);
+    const bool good = bag ? thin == AT(plain.thin, AT(plain.piece, plain.piece.n - 1)) : thin == both;
+    printf("a %s drawn from %s: %s%s\n", bag ? "bag" : "fin", both ? "both sides" : "one side", thin ? "a sheet" : "a wall", good ? "" : "  WRONG");
     mem_close(&m);
     return good;
 }
@@ -434,6 +487,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "upright")) return !upright();
     if (argc > 1 && !strcmp(argv[1], "web")) return !web("Membrane", false) || !web("Steel", true);
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
+    if (argc > 1 && !strcmp(argv[1], "fin")) return !fin(true, true) || !fin(false, true) || !fin(true, false) || !fin(false, false);
     if (argc > 1 && !strcmp(argv[1], "drawn")) return !drawn();
     if (argc > 1 && !strcmp(argv[1], "into")) {
         const bool all[] = {into("whole", 0.f, 0.f, false, false, NULL, false, 0), into("a slot", .16f, .08f, false, false, "through an opening", true, 0), into("turned", .1f, .08f, true, false, "turned round", true, 0),

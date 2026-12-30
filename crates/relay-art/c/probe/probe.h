@@ -102,6 +102,7 @@ ProbeSeen probe_seen(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned th
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads);
 void probe_pieces(Mem *m, const ProbeFile *f, ProbeForm *o);        // of a shape: which hang together, as probe_form has them
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
+void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out);       // what lies under a piece and comes out through it (out.c)
 /// Of a stuff: what its UVs and pictures are, for who asks for all of it.
 /// `bends`, `shade`: what was measured of the normal picture's way round, and how much its colour goes with its occlusion, for the tests.
 typedef struct { const char *name; size_t tris, charts, wide, high; double area, seams, used, twice, texel[3], stretched; float worst; bool uv, tiles; const char *maps; double bends[2], shade; } ProbeSkin;     // texel: pixels a metre, of 5, 50 and 95 in 100 of the surface

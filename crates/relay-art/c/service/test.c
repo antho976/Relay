@@ -2280,7 +2280,16 @@ static void meant(unsigned threads) {
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":[64,96],\"views\":\"front\"", "\"width\":96", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":\"large\"", "`size` is a number, not", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64.4,\"zoom\":\"2\"", "\"width\":64", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"zoom\":\"3x\"", "`zoom` is a number, not", NULL}, {NULL, "\"op\":\"diff\",\"a\":\"SM_Cup\",\"b\":\"SM_Cup\",\"picture\":\"maybe\"", "`picture` is true or false", NULL},
         {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"left\"", "SM_Cup.sight", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":[\"front\",\"back\"]", "SM_Cup.sight", NULL},
-        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"sideways\"", "views is sheet", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"turn\":20,\"from\":[[90,0]]", "\"ok\":false", NULL}};
+        {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"views\":\"sideways\"", "views is sheet", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SM_Cup\",\"size\":64,\"turn\":20,\"from\":[[90,0]]", "\"ok\":false", NULL},
+        // A moment of a clip, of a recipe's figure and of the file it made: as it stands then, in view and in a render, however that is said.
+        {"f = Figure(\"SK_Arm\")\nf.bone(\"root\", None, (0, 0, 0))\nf.bone(\"arm\", \"root\", (0, 0, .2))\nf.add(solid.box((.1, .1, .2), at=(0, 0, .1)), \"Steel\", bone=\"root\")\n"
+         "f.add(solid.box((.06, .06, .3), at=(0, 0, .33)), \"Oak\", bone=\"arm\")\nf.clip(\"Nod\", 1).keys(\"arm\", [(0, (0, 0, 0)), (.5, (80, 0, 0)), (1, (0, 0, 0))])\nf.done(lods=[])\n",
+         "\"op\":\"export\",\"dir\":\"arm\",\"engine\":\"any\"", "\"ok\":true", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"from\":\"front\"", "0.48 high", "\"at\""}, {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"time\":0.5", "Nod, 0.5 s\",\"metres\":\"0.1 wide, 0.331 deep", NULL},
+        {NULL, "\"op\":\"view\",\"path\":\"arm/SK_Arm.glb\",\"size\":64,\"clip\":\"Nod\",\"time\":0.5,\"near\":\"arm\"", "0.331 deep", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"clip\":\"Nodd\"", "did you mean \\\"Nod\\\"", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"clip\":\"Nod\",\"overlay\":\"faults\"", "leave out clip and time", NULL}, {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"overlay\":\"wire\"", "\"ok\":true", NULL},
+        {NULL, "\"op\":\"view\",\"asset\":\"SK_Arm\",\"size\":64,\"near\":\"[0,.1,.2,.05]\"", "across=0.2 says", NULL},
+        {NULL, "\"op\":\"render\",\"path\":\"arm/SK_Arm.glb\",\"clip\":\"Nod\",\"time\":0.5,\"size\":32,\"samples\":1", "\"ok\":true", NULL}, {NULL, "\"op\":\"render\",\"path\":\"m.star\",\"clip\":\"Nod\",\"size\":32", "of={", NULL}};
     meant_all(OF, sizeof OF / sizeof *OF, threads);
 }
 /// What a build says of what is broken, and that it says nothing of the same thing made well.

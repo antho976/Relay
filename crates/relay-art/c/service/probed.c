@@ -104,6 +104,7 @@ static bool looked(Duty *a, const char *rel, Probed *g) {
     if (!opened(a, rel, g)) return false;
     if (!g->file.tris.n) return WRONG(a, "%s holds no triangles%s", rel, g->file.lines ? ", only points or lines" : "");
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
+    probe_out(m, &g->file, &g->form, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
     check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);
@@ -267,7 +268,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
     for (size_t i = 0; i < more.n; i++) {
         bool is = !strcmp(more.p[i], "all") || !strcmp(more.p[i], "parts") || !strcmp(more.p[i], "skins");
         // What there is none of is said so, and is no wrong call.
-        static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "foot",
+        static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "shows", "foot",
             "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_waste", "texels_uneven", "normal_mirrored",
             "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "uv_bleed", "blurred", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
             "root", "name", "sides", "weights", "size", "file",
@@ -338,6 +339,7 @@ bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckF
     if (!g->file.tris.n) return true;
     g->file.marked = true;
     g->form = probe_form(m, &g->file, a->tool->threads, &g->finds);
+    probe_out(m, &g->file, &g->form, a->tool->threads, &g->finds);
     if (!duty_goes_on(a)) return WRONG(a, "it was stopped");
     g->skins = probe_skin(m, &g->file, &g->form, a->tool->threads, &g->finds);
     check_spoilt(m, &g->file, &g->form, a->tool->threads, &g->finds);

@@ -62,7 +62,15 @@ static bool count(const char *s, uint64_t *out) {
     for (*out = 0; *s; s++) if (*s < '0' || *s > '9' || __builtin_mul_overflow(*out, 10, out) || __builtin_add_overflow(*out, (uint64_t)(*s - '0'), out)) return false;
     return true;
 }
-static void amiss(const char *what, const JsonWrong *w) { fprintf(stderr, "%s: %s at line %zu column %zu\n", what, w->why, w->line, w->column); }
+/// Where the reading of a JSON stopped, with what stands before it: whoever wrote it cannot see that in the midst of forty numbers.
+static void amiss(const char *t, const JsonWrong *w) {
+    const size_t column = w->column;
+    for (size_t line = w->line; line > 1 && *t;) line -= *t++ == '\n';
+    size_t n = strlen(t), at = column > 1 ? column - 1 : 0, from;
+    if (at > n) at = n;
+    for (from = at > 24 ? at - 24 : 0; from < at && ((unsigned char)t[from] & 0xC0) == 0x80; from++) {}
+    fprintf(stderr, "that is no JSON: %s, line %zu column %zu, after `%.*s`\n", w->why, w->line, column, (int)(at - from), t + from);
+}
 /// What more a call is told: `{"clip": "Walk"}`, or `clip=Walk size=400 times=[0,.5]`. NULL: neither.
 static Tree *more(Mem *m, const char *const *p, size_t n) {
     JsonWrong w;
@@ -74,14 +82,14 @@ static Tree *more(Mem *m, const char *const *p, size_t n) {
     Tree *o = jot_object(m);
     for (size_t i = 0; i < n; i++) {
         const char *cut = strchr(p[i], '=');
-        if (!cut || cut == p[i]) return NULL;
+        if (!cut || cut == p[i]) { fprintf(stderr, "`%.60s` says no name=value\n", p[i]); return NULL; }
         Text k = {p[i], (size_t)(cut - p[i])}, v = jot_t(cut + 1);
         for (size_t at = 0, l; at < k.n; at += l) { uint32_t c = jot_letter(k, at, &l); if (c != '_' && !((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && (c < 0x80 || c == 0xFFFD || jot_white(c))) return NULL; }
         // A number may begin with its point, as in a recipe.
         double x;
         Tree *t = service_loose(m, v, &w);
         // A list or an object that is none was taken for a word, and what it was asked of said that it wants a list.
-        if (!t && (jot_starts(jot_trim(v), "{") || jot_starts(jot_trim(v), "["))) { amiss(p[i], &w); return NULL; }
+        if (!t && (jot_starts(jot_trim(v), "{") || jot_starts(jot_trim(v), "["))) { amiss(cut + 1, &w); return NULL; }
         if (!t) t = number(m, v, &x) ? jot_real(m, x) : jot_words(m, v);
         jot_set_text(m, o, k, t);
     }

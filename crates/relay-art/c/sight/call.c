@@ -14,7 +14,7 @@ typedef struct { const char *word; uint32_t looks; } LookWord;
 #define L(x) (1u << LOOK_##x)
 static const LookWord WORDS[] = {
     {"textured", L(LIT)}, {"materials", L(LIT)}, {"colour", L(COLOR)}, {"albedo", L(COLOR)}, {"roughness", L(ROUGH)}, {"metalness", L(METAL)}, {"metallic", L(METAL)}, {"occlusion", L(AO)}, {"orm", L(AO) | L(ROUGH) | L(METAL)},
-    {"glow", L(EMIT)}, {"emissive", L(EMIT)}, {"checker", L(UV)}, {"seams", L(UV)}, {"density", L(TEXELS)}, {"flipped", L(FACES)}, {"maps", L(COLOR) | L(NORMAL) | L(ROUGH) | L(METAL) | L(AO)},
+    {"glow", L(EMIT)}, {"emissive", L(EMIT)}, {"checker", L(UV)}, {"seams", L(UV)}, {"density", L(TEXELS)}, {"flipped", L(FACES)}, {"wire", L(FACES)}, {"wireframe", L(FACES)}, {"triangles", L(FACES)}, {"maps", L(COLOR) | L(NORMAL) | L(ROUGH) | L(METAL) | L(AO)},
     {"all", L(LIT) | L(CLAY) | L(COLOR) | L(NORMAL) | L(ROUGH) | L(METAL) | L(AO) | L(UV) | L(STRETCH) | L(TEXELS) | L(FACES)},
 };
 /// Where one looks from, by a word. The thing's front looks to -Y, its left is +X.
@@ -39,7 +39,7 @@ static const Json *list_of(const Json *j, Json *one, bool numbers) {
     return one;
 }
 bool sight_is(const Json *req) {
-    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "seams", "faults"};
+    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo", "clip", "time"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "wire", "wireframe", "triangles", "seams", "faults"};
     const Json *o = json_get(req, "overlay");
     for (size_t i = 0; i < COUNT(OWN); i++) if (json_get(req, OWN[i])->kind != JSON_NULL) return true;
     for (size_t i = 0; i < COUNT(LOOK); i++) if (json_is(o, LOOK[i])) return true;
@@ -164,6 +164,7 @@ static bool spelt_place(const Json *j, V3 *at) {
     *at = o;
     return true;
 }
+static const char NEAR[] = "near is a place [x, y, z] in metres, the name of a part or a material, or a list of those; across=0.2 says how many metres are seen";
 static bool close_to(Call *c, const Json *j, float across, const Stances *from, size_t side, Stands *out) {
     Mem *m = c->m;
     const Mesh *s = c->mesh;
@@ -178,6 +179,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
     const size_t joints = review_joints(c->b);
     bool part = false, spelt = j->kind == JSON_TEXT && spelt_place(j, &at), place_ = spelt || (j->kind == JSON_LIST && j->n == 3);
     name = j->kind == JSON_TEXT ? SAY("%.*s", (int)j->n, j->text) : "";
+    if (j->kind == JSON_TEXT && !spelt && *name == '[') { c->why = NEAR; return false; }
     if (j->kind == JSON_TEXT && !spelt) {
         while (bone < joints && strcmp(review_joint(c->b, bone), name)) bone++;
         part = review_find(m, c->s, c->b, name, &parts, &c->why);
@@ -193,7 +195,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         }
     }
     if (place_) {
-        for (size_t k = 0; k < 3 && j->kind == JSON_LIST; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) { c->why = "near is a place [x, y, z] in metres, the name of a part or a material, or a list of those"; return false; } at.c[k] = (float)x; }
+        for (size_t k = 0; k < 3 && j->kind == JSON_LIST; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) { c->why = NEAR; return false; } at.c[k] = (float)x; }
         const V3 said = at;
         const size_t tri = nearest(s, said, &at);
         const Tri3 q = review_tri(s, tri);
@@ -232,7 +234,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         t.across = across > 0.f ? across : 1.08f * len(sub(box.hi, box.lo));
         if (across > 0.f) of.n = 0;
         }
-    } else { c->why = "near is a place [x, y, z] in metres, the name of a part or a material, or a list of those"; return false; }
+    } else { c->why = NEAR; return false; }
     t.at = at;
     for (size_t w = 0; w < (from->n ? from->n : 1); w++) {
         View v = eye_view();
@@ -408,8 +410,12 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     static const LookWord NO_FLAT = {"", L(LIT) | L(CLAY) | L(STRETCH) | L(TEXELS) | L(FACES) | L(PARTS)};
     ReviewStand rest = {.mesh = b->mesh};
     const char *still;
-    if (review_joints(b) > 1 && !review_stand(m, s, b, (ReviewWhen){0}, threads, &rest, &still)) rest = (ReviewStand){.mesh = b->mesh};
-    Call c = {m, s, root, b, b->mesh, &rest.bones, threads, mostf(review_size(b->mesh), 1e-9f), NULL};
+    // At a moment of a clip it is looked at as it stands then, and a bone is where it is then.
+    const ReviewWhen when = review_when(m, b, req);
+    if (!when.clip && json_get(req, "time")->kind != JSON_NULL) return folder_fail(m, SAY("%s has no clip, so no moment of one: leave out time", b->name));
+    if (when.clip && !review_stand(m, s, b, when, threads, &rest, &still)) return folder_fail(m, still);
+    if (!when.clip && review_joints(b) > 1 && !review_stand(m, s, b, when, threads, &rest, &still)) rest = (ReviewStand){.mesh = b->mesh};
+    Call c = {m, s, root, b, rest.mesh, &rest.bones, threads, mostf(review_size(b->mesh), 1e-9f), NULL};
     bool looks[LOOKS];
     double x;
     uint64_t u;
@@ -563,6 +569,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     stuff_doc_set(m, v, "asset", stuff_doc_text(m, b->name));
     stuff_doc_set(m, v, "path", stuff_doc_text(m, path));
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
+    if (when.clip) stuff_doc_set(m, v, "at", stuff_doc_text(m, SAY("%s, %.4g s", when.clip, (double)when.time)));
     if (mesh_box(c.mesh, &box)) { const V3 e = sub(box.hi, box.lo); stuff_doc_set(m, v, "metres", stuff_doc_text(m, SAY("%.3g wide, %.3g deep, %.3g high", (double)e.c[0], (double)e.c[1], (double)e.c[2]))); }
     stuff_doc_set(m, v, "tris", stuff_doc_whole(m, c.mesh->corners.n / 3));
     if (places->n) {

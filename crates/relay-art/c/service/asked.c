@@ -3,7 +3,7 @@
 
 /// What each call reads beside what its tool says of it.
 static const struct { const char *op, *more[5]; } MORE[] = {
-    {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh"}}, {"export", {"force"}},
+    {"build", {NULL}}, {"check", {"recipe", "assets"}}, {"query", {NULL}}, {"where", {"max"}}, {"view", {"inline", "fresh", "clip", "time"}}, {"export", {"force"}},
     {"diff", {"size"}}, {"rig", {"at", "hard", "drop", "root_at", "only"}}, {"film", {"fresh"}}, {"convert", {NULL}}, {"adopt", {NULL}}, {"ready", {NULL}}, {"fine", {NULL}}, {"settle", {NULL}}, {"taut", {NULL}}, {"rays", {NULL}}, {"match", {"figure", "inline", "recipe", "mine_says"}}, {"review", {"figure", "inline", "recipe"}}, {"eye", {"figure", "inline", "recipe"}}, {"look", {"inline", "stages"}},
 };
 /// What another call has, or another word for it: what to do instead.
@@ -29,7 +29,6 @@ static const char *const INSTEAD[][3] = {
     {"look", "crop", "piece= is the part of the photo"},
     {"view", "camera", "from= is where it is seen from: \"front\", \"below\", [turn, tilt], \"photo:<name>\""},
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
-    {"view", "clip", "view shows it at rest; a clip is seen with film, or render with of={\"of\", \"clip\", \"time\"}"},
 };
 /// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.
 static const char *const SAME[][3] = {
@@ -76,6 +75,21 @@ const Tree *duty_meant(Mem *m, const Tree *req, const char *op) {
         jot_drop(to, TURN[k]);
         jot_drop(to, "views");
         jot_set(m, to, "views", l);
+    }
+    // A moment of a clip belongs to what is drawn, and a file says by itself what that is.
+    if (!strcmp(op, "render") && (!jot_none(jot_get(o ? o : req, "clip")) || !jot_none(jot_get(o ? o : req, "time")))) {
+        const Tree *now = o ? o : req, *of = jot_get(now, "of"), *path = jot_get(now, "path");
+        const char *rel = path->kind == JSON_TEXT ? jot_word_of(m, path->text) : "";
+        if (of->kind == JSON_LIST && of->n == 1) of = of->p[0].is;
+        const bool one = of->kind == JSON_TEXT || (of->kind == JSON_OBJECT && jot_none(jot_get(of, "clip")) && jot_none(jot_get(of, "time")));
+        if (one || (jot_none(of) && duty_figure_file(rel))) {
+            Tree *to = OWN, *is = of->kind == JSON_OBJECT ? jot_copy(m, of) : jot_object(m);
+            static const char *const MOVES[] = {"clip", "time"};
+            if (of->kind != JSON_OBJECT) jot_set(m, is, "of", jot_words(m, of->kind == JSON_TEXT ? of->text : jot_t(rel)));
+            for (size_t k = 0; k < 2; k++) if (!jot_none(jot_get(to, MOVES[k]))) { jot_set(m, is, MOVES[k], jot_copy(m, jot_get(to, MOVES[k]))); jot_drop(to, MOVES[k]); }
+            jot_drop(to, "of");
+            jot_set(m, to, "of", is);
+        }
     }
     // Pixels in words, or wide and high of a picture that is as high as it is wide.
     const Tree *size = jot_get(o ? o : req, "size");

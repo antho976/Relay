@@ -30,6 +30,10 @@ typedef struct { Mem *m; void *shelf; uint64_t coats[4]; unsigned threads; struc
 void look_kit(LookKit *k, Mem *m, void *shelf, unsigned threads);
 /// Its materials by the names there are; what could not be read is a note.
 LookMats look_of(const LookKit *k, const Look *look, const char *const *names, size_t n, Notes *notes);
+/// The normal pictures of a .glb's materials, in its order, turned over where the file's own tangents lie against its UVs, as an engine reads them
+/// (frame.c). Of another kind of file they stay as they are.
+LIST(MatLaid *, LookReliefs);
+void look_by_tangents(Mem *m, const void *file, size_t n, LookReliefs mats);
 
 /// A tile of the recipe: its colour, normal, roughness and light, each null where there is none; its side in metres; the fine tiles over it, going over it once.
 typedef struct { const Picture *maps[4]; float metres; GrainAt grain; } LookTile;

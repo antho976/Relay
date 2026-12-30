@@ -2,7 +2,7 @@
 #include "recipe/recipe.h"
 #include "other/blake3/blake3.h"
 
-static const char VERSION[] = "relay-art 309";             // ENGINE_VERSION
+static const char VERSION[] = "relay-art 311";             // ENGINE_VERSION
 
 static void one_file(Mem *m, RTexts *out, Text path) { for (size_t i = 0; i < out->n; i++) if (recipe_alike(out->p[i], path)) return; PUSH(m, *out, path); }
 static void every(Mem *m, const RShapes *s, RTexts *out) { for (size_t i = 0; i < s->n; i++) recipe_files(m, &s->p[i], out); }

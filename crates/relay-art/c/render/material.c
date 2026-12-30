@@ -95,6 +95,11 @@ float material_there(const Material *a, const Linear *l, V2 uv, float vertex) {
     return a->holes == HOLES_BLEND ? t : t < a->cut ? 0.f : 1.f;
 }
 
+V3 material_tint(const Material *a, const Linear *l, V2 uv) {
+    float c[4] = {1.f, 1.f, 1.f, 1.f};
+    if (a->color_map.of) laid_at(&a->color_map, uv, l, c);
+    return v3(a->color.c[0] * c[0], a->color.c[1] * c[1], a->color.c[2] * c[2]);
+}
 float material_clear(const Material *a, V2 uv) {
     if (!(a->glass > 0.f) || !a->clear_map.of) return a->glass;
     float c[4];

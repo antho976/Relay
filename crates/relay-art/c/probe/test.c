@@ -30,6 +30,7 @@
 #include "probe/probe.h"
 #include "probe/pack.h"
 #include "probe/unpack.h"
+#include "ask/look.h"
 
 #ifndef __has_feature
 #define __has_feature(x) 0
@@ -40,7 +41,8 @@ static void hold(bool is, const char *what) { if (!is) { bad++; printf("BAD  %s\
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 
 /// A mesh being put together; places as this tool has them, Z up.
-typedef struct { V3s at; V2s uv; Tris tris; const char *name, *more; } Part;
+/// `tan`: 0 without tangents, 1 with those of its UVs, -1 with the third way turned over; `hung`: on a bone that stands turned.
+typedef struct { V3s at; V2s uv; Tris tris; const char *name, *more; int tan; bool hung; } Part;
 LIST(Part, Parts);
 static uint32_t point(Mem *m, Part *o, V3 p, float u, float v) { PUSH(m, o->at, p); PUSH(m, o->uv, ((V2){{u, v}})); return (uint32_t)o->at.n - 1; }
 static void face(Mem *m, Part *o, uint32_t a, uint32_t b, uint32_t c) { PUSH(m, o->tris, ((Tri){{a, b, c}})); }
@@ -87,10 +89,39 @@ static size_t held(Mem *m, Out *o, const void *p, size_t n, const char *acc) {
     while (o->bin.n % 4) PUSH(m, o->bin, 0);
     return o->n++;
 }
+/// The tangents of its UVs, as a file has them: along u, and which way round the third lies, that is up the picture.
+static Floats tangents(Mem *m, const Part *p, const V3s *way) {
+    V3s along = {0}, up = {0};
+    Floats o = {0};
+    SIZED(m, along, p->at.n);
+    SIZED(m, up, p->at.n);
+    FILL(along, v3(0.f, 0.f, 0.f));
+    FILL(up, v3(0.f, 0.f, 0.f));
+    for (size_t t = 0; t < p->tris.n; t++) {
+        const uint32_t *v = p->tris.p[t].v;
+        const V3 b = sub(AT(p->at, v[1]), AT(p->at, v[0])), d = sub(AT(p->at, v[2]), AT(p->at, v[0]));
+        const V2 q = AT(p->uv, v[0]), q1 = AT(p->uv, v[1]), q2 = AT(p->uv, v[2]);
+        const float u1 = q1.c[0] - q.c[0], w1 = q1.c[1] - q.c[1], u2 = q2.c[0] - q.c[0], w2 = q2.c[1] - q.c[1], side = copysignf(1.f, u1 * w2 - u2 * w1);
+        for (int k = 0; k < 3; k++) {
+            AT(along, v[k]) = add(AT(along, v[k]), mul(sub(mul(b, w2), mul(d, w1)), side));
+            AT(up, v[k]) = add(AT(up, v[k]), mul(sub(mul(d, u1), mul(b, u2)), -side));
+        }
+    }
+    for (size_t i = 0; i < p->at.n; i++) {
+        const V3 g = unit(along.p[i]), n = v3(way->p[i].c[0], -way->p[i].c[2], way->p[i].c[1]);
+        const float w = dot(cross(n, g), up.p[i]) < 0.f ? -1.f : 1.f;
+        PUSH(m, o, g.c[0]); PUSH(m, o, g.c[2]); PUSH(m, o, -g.c[1]); PUSH(m, o, w * (float)p->tan);
+    }
+    return o;
+}
 /// `pictures`: NULL or a normal picture; `split`: the text of a .gltf that names its numbers `a%20b.bin`, which lie in `bin`.
 static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, Bytes *bin) {
     Out o = {.views = "", .acc = ""};
-    const char *meshes = "", *nodes = "", *top = "", *mats = "";
+    const char *meshes = "", *nodes = "", *top = "", *mats = "", *skins = "";
+    // What only some of them have comes after what all have.
+    typedef struct { Bytes b; const char *acc; } More;
+    LIST(More, Mores);
+    Mores after = {0};
     for (size_t i = 0; i < l->n; i++) {
         const Part *p = &l->p[i];
         V3s at = {0}, way = {0};
@@ -106,16 +137,35 @@ static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, B
         held(m, &o, way.p, way.n * 12, F("\"componentType\":5126,\"type\":\"VEC3\",\"count\":%zu", at.n));
         held(m, &o, p->uv.p, p->uv.n * 8, F("\"componentType\":5126,\"type\":\"VEC2\",\"count\":%zu", at.n));
         held(m, &o, p->tris.p, p->tris.n * 12, F("\"componentType\":5125,\"type\":\"SCALAR\",\"count\":%zu", p->tris.n * 3));
-        meshes = F("%s%s{\"primitives\":[{\"attributes\":{\"POSITION\":%zu,\"NORMAL\":%zu,\"TEXCOORD_0\":%zu},\"indices\":%zu,\"material\":%zu}]}", meshes, i ? "," : "", i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3, i);
+        const char *mine = "";
+        if (p->tan) {
+            const Floats t = tangents(m, p, &way);
+            mine = F(",\"TANGENT\":%zu", l->n * 4 + after.n);
+            More x = {.acc = F("\"componentType\":5126,\"type\":\"VEC4\",\"count\":%zu", at.n)};
+            bytes_put(m, &x.b, t.p, t.n * 4);
+            PUSH(m, after, x);
+        }
+        if (p->hung) {
+            mine = F("%s,\"JOINTS_0\":%zu,\"WEIGHTS_0\":%zu", mine, l->n * 4 + after.n, l->n * 4 + after.n + 1);
+            More x = {.acc = F("\"componentType\":5121,\"type\":\"VEC4\",\"count\":%zu", at.n)}, w = {.acc = F("\"componentType\":5126,\"type\":\"VEC4\",\"count\":%zu", at.n)};
+            for (size_t k = 0; k < at.n * 4; k++) { const float one = k % 4 ? 0.f : 1.f; PUSH(m, x.b, 0); bytes_put(m, &w.b, &one, 4); }
+            PUSH(m, after, x);
+            PUSH(m, after, w);
+            skins = F(",\"skins\":[{\"joints\":[%zu]}]", l->n);
+        }
+        meshes = F("%s%s{\"primitives\":[{\"attributes\":{\"POSITION\":%zu,\"NORMAL\":%zu,\"TEXCOORD_0\":%zu%s},\"indices\":%zu,\"material\":%zu}]}", meshes, i ? "," : "", i * 4, i * 4 + 1, i * 4 + 2, mine, i * 4 + 3, i);
         // The second of them stands where its node puts it.
-        nodes = F("%s%s{\"mesh\":%zu,\"name\":\"%s\"%s}", nodes, i ? "," : "", i, p->name, i == 1 ? ",\"translation\":[0,0.25,0],\"scale\":[1,1,1]" : "");
+        nodes = F("%s%s{\"mesh\":%zu,\"name\":\"%s\"%s}", nodes, i ? "," : "", i, p->name, i == 1 ? ",\"translation\":[0,0.25,0],\"scale\":[1,1,1]" : p->hung ? ",\"skin\":0" : "");
         top = F("%s%s%zu", top, i ? "," : "", i);
         mats = F("%s%s{\"name\":\"m%zu\"%s%s}", mats, i ? "," : "", i, picture ? ",\"normalTexture\":{\"index\":0}" : "", p->more ? p->more : "");
     }
+    for (size_t i = 0; i < after.n; i++) held(m, &o, after.p[i].b.p, after.p[i].b.n, after.p[i].acc);
+    // The bone stands turned a quarter round, and what hangs on it with it.
+    if (*skins) { nodes = F("%s,{\"name\":\"bone\",\"rotation\":[0,0.70710678,0,0.70710678]}", nodes); top = F("%s,%zu", top, l->n); }
     const char *pictures = "";
     if (picture) { const size_t v = held(m, &o, picture->p, picture->n, NULL); pictures = F(",\"images\":[{\"bufferView\":%zu,\"mimeType\":\"image/png\"}],\"textures\":[{\"source\":0}]", v); }
-    const char *t = F("{\"asset\":{\"version\":\"2.0\",\"generator\":\"a test\"},\"scene\":0,\"scenes\":[{\"nodes\":[%s]}],\"nodes\":[%s],\"meshes\":[%s],\"materials\":[%s],\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%zu%s}]%s}",
-        top, nodes, meshes, mats, o.acc, o.views, o.bin.n, split ? ",\"uri\":\"a%20b.bin\"" : "", pictures);
+    const char *t = F("{\"asset\":{\"version\":\"2.0\",\"generator\":\"a test\"},\"scene\":0,\"scenes\":[{\"nodes\":[%s]}],\"nodes\":[%s],\"meshes\":[%s],\"materials\":[%s],\"accessors\":[%s],\"bufferViews\":[%s],\"buffers\":[{\"byteLength\":%zu%s}]%s%s}",
+        top, nodes, meshes, mats, o.acc, o.views, o.bin.n, split ? ",\"uri\":\"a%20b.bin\"" : "", pictures, skins);
     Bytes out = {0}, text = {0};
     bytes_put(m, &text, t, strlen(t));
     if (split) { *bin = o.bin; return text; }
@@ -292,6 +342,47 @@ static void planted(unsigned threads) {
     { Part *p = &l.p[0]; for (size_t i = 3 * 169; i < p->uv.n; i++) p->uv.p[i].c[0] = 1.5f - p->uv.p[i].c[0]; }
     put(m, "normals wrong on mirrored pieces", &l, &both, "normal_mirrored", v3(0.f, .15f, .15f), .3f, threads);
     { const Bytes b = written(m, &l, &right, false, NULL); Told o = {0}; told(m, &b, threads, &o); hold(!found(&o, "normal_mirrored") && !found(&o, "normal_green"), "sound normals on mirrored pieces are told of"); }
+    // A file whose tangents have the third way turned over wants green down: it is right by its own, on a turned bone as well, and is lit so.
+    for (int k = 0; k < 8; k++) {
+        const bool down = k & 1, over = k & 2, hung = k & 4;
+        l = sound(m);
+        l.p[0].tan = over ? -1 : 1;
+        l.p[0].hung = hung;
+        const Bytes b = written(m, &l, down ? &green : &right, false, NULL);
+        Told o = {0};
+        const char *why = told(m, &b, threads, &o);
+        hold(!why, why ? why : "");
+        if (why) continue;
+        hold((found(&o, "normal_green") != NULL) == (down != over), F("tangents: green %s, the third way %s%s: told wrongly", down ? "down" : "up", over ? "turned over" : "as it is", hung ? ", on a bone" : ""));
+        Rgba dot[4] = {{{10, 20, 255, 255}}, {{128, 200, 250, 255}}, {{0, 0, 0, 0}}, {{255, 255, 255, 9}}};
+        const Picture of = {.wide = 2, .high = 2, .px = dot};
+        MatLaid one = {.of = &of};
+        LookReliefs mats = {0};
+        PUSH(m, mats, &one);
+        look_by_tangents(m, b.p, b.n, mats);
+        const Picture *now = one.of;
+        hold(over ? now != &of && now->px[0].c[1] == 235 && now->px[0].c[0] == 10 && now->px[0].c[2] == 255 && now->px[3].c[3] == 9 : now == &of, "a picture is not turned over by its file's tangents, or without need");
+    }
+    // What lies under another piece and comes out through it; and the same with a hand's breadth between.
+    for (int k = 0; k < 3; k++) {
+        l = (Parts){0};
+        Part in = {.name = "skin"}, out = {.name = "coat"};
+        ball(m, &in, v3(0.f, 0.f, .5f), .30f);
+        ball(m, &out, v3(0.f, 0.f, .5f), .305f);
+        for (size_t i = 0; i < in.at.n; i++) { V3 *q = &in.at.p[i]; if (q->c[0] > .27f) q->c[0] += k ? k > 1 ? .002f : .01f : 0.f; }
+        PUSH(m, l, in);
+        for (size_t i = 0; i < out.at.n; i++) out.at.p[i].c[2] -= .25f;               // its node lifts it by as much
+        PUSH(m, l, out);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        const char *why = told(m, &b, threads, &o);
+        hold(!why, why ? why : "");
+        if (why) continue;
+        probe_out(m, &o.f, &o.s, threads, &o.l);
+        const ProbeFind *f = found(&o, "shows");
+        hold((f != NULL) == (k == 1), k == 1 ? "what comes out through its coat is not told of" : "what lies under its coat is told to come out");
+        if (f) { printf("shows: %s\n", f->message); hold(len(sub(AT(f->at, 0).at, v3(.31f, 0.f, .5f))) < .1f, "what comes out is told of at another place"); }
+    }
     l = sound(m);
     for (size_t i = 0; i < 169; i++) { l.p[0].uv.p[i].c[0] = l.p[0].uv.p[i].c[0] * .2f; l.p[0].uv.p[i + 169].c[0] -= 1.f / 6.f; }
     const Bytes spots = picture_of(m, 512, true);

@@ -363,7 +363,19 @@ static bool lets(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
     const Shot *s = of;
     const Material *m = mat_of(s, t);
     if (!m || !gone(m)) return true;
-    return material_there(m, &s->line, uv_at(s, t, c), 1.f) * (1.f - 0.65f * m->glass) > DITHER[y % 4 * 4 + x % 4];
+    const V2 uv = uv_at(s, t, c);
+    float there = material_there(m, &s->line, uv, 1.f);
+    if (m->glass > 0.f) {
+        // Of a pane as much is seen as it holds back or throws back: hardly a thing of clear glass looked at straight, or the eye behind its cornea is
+        // all milk; and its rim, where one looks along it.
+        const Tri3 q = review_tri(s->s, t);
+        V3 at = v3(0.f, 0.f, 0.f), n = s->normal ? v3(0.f, 0.f, 0.f) : cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0]));
+        for (size_t k = 0; k < 3; k++) { at = add(at, mul(q.p[k], c.c[k])); if (s->normal) n = add(n, mul(AT(*s->normal, t * 3 + k), c.c[k])); }
+        const V3 k = material_tint(m, &s->line, uv);
+        const float slant = 1.f - leastf(fabsf(dot(unit(n), s->cam->eye.flat ? s->cam->eye.back : unit(sub(at, s->cam->eye.at)))), 1.f), least = withinf(leastf(leastf(k.c[0], k.c[1]), k.c[2]), 0.f, 1.f);
+        there *= 1.f - material_clear(m, uv) * (0.65f + 0.27f * least) * (1.f - 0.75f * cube(slant));
+    }
+    return there > DITHER[y % 4 * 4 + x % 4];
 }
 /// Two large lamps, wider the rougher.
 static float lamp_at(V3 d, float rough, V3 to, float wide_) { float k = 1.f + 60.f * cube(1.f - rough); return expf((dot(d, to) - 1.f) * k / wide_); }

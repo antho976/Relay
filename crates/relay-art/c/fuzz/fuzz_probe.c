@@ -4,6 +4,7 @@
 #include "check/spoilt.h"
 #include "probe/probe.h"
 #include "probe/pack.h"
+#include "ask/look.h"
 static const char *beside(void *of, Mem *m, const char *name, Bytes *out) {
     (void)of;
     if (strlen(name) % 3 == 0) return "there is no such file";
@@ -28,6 +29,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         const ProbeForm s = probe_form(m, &f, 1, &l);
         const ProbeSkins k = probe_skin(m, &f, &s, 1, &l);
         check_spoilt(m, &f, &s, 1, &l);
+        probe_out(m, &f, &s, 1, &l);
+        // As who draws it does: the pictures of so many materials as there are, one with none.
+        Rgba dot[1] = {{{9, 9, 9, 9}}};
+        const Picture is = {.wide = 1, .high = 1, .px = dot};
+        MatLaid laid[3] = {{.of = &is}, {.of = &is}, {0}};
+        LookReliefs to = {0};
+        for (int i = 0; i < 3; i++) PUSH(m, to, &laid[i]);
+        look_by_tangents(m, all.p, all.n, to);
         probe_beside(m, &s, &s, 1);
         const V3 ways[] = {v3(0.f, 0.f, 1.f), v3(1.f, -.3f, 0.f), v3(0.f, 1e-3f, 0.f)};
         for (uint32_t i = 0; i < f.stands.n && i < 3; i++) {

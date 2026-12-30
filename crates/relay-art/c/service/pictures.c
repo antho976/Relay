@@ -71,6 +71,8 @@ Tree *duty_beside(Duty *a, const Built *x, const Built *y, uint32_t size) {
 static uint64_t draws(Duty *a) { return service_doing(a->s, a->job, a->job ? a->job->file : "", "draws a picture"); }
 Tree *duty_do_render(Duty *a) {
     const char *why;
+    // (Where it is plain what moves, duty_meant has laid it there.)
+    if (!jot_none(jot_get(a->req, "clip")) || !jot_none(jot_get(a->req, "time"))) return WRONG(a, "render takes a clip and its time with what moves: of={\"of\": \"SK_Guard\", \"clip\": \"Walk\", \"time\": 1.2}");
     const Json *req = photo_stood(a->m, a->root, duty_json(a->m, a->req), &why);
     if (!req) return WRONG(a, "%s", why);
     uint64_t id = draws(a);

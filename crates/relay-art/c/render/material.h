@@ -131,6 +131,7 @@ V3 material_mean_emit(const Material *a, const Linear *l);
 V3 material_runs(const Material *a, V2 uv, V3 across, V3 down);
 /// How much of it is glass at a place of its picture.
 float material_clear(const Material *a, V2 uv);
+V3 material_tint(const Material *a, const Linear *l, V2 uv);                 // its colour there, with nothing of its vertices
 /// How much of the surface is there. `vertex`: what the vertices say of it.
 float material_there(const Material *a, const Linear *l, V2 uv, float vertex);
 /// The same, seen with `cos` between the way and the surface's own: thin cloth hides more from the side.
