@@ -872,7 +872,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             PUSH(m, t.out, one);
         }
     }
-    if (recipe && !recipe->itself && layer_of(of, "part", OF_U32)) made_so(&t, layer_of(of, "part", OF_U32));
+    if (recipe && !recipe->itself && strncmp(b->name, "SM_Near", 7) && layer_of(of, "part", OF_U32)) made_so(&t, layer_of(of, "part", OF_U32));
     // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
     bool ready = recipe && recipe->itself, itself = ready || !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = !looked && (rules->has_close ? rules->close : !scenic && (sculpted || b->painted));
     for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
