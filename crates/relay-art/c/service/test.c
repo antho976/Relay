@@ -1445,7 +1445,7 @@ static void meant(unsigned threads) {
     #define TEX_(mat) CUP_ "a.texture({\"Steel\": " mat "}, size=128).done()\n"
     #define STAR_(at, more) TEX_("tex.like(\"paint\").add(tex.layer(color=\"#ff0000\", mask=tex.stamp(" at ", \"star\"" more ")))")
     static const struct { const char *text, *ask, *has, *hasnt; } OF[] = {
-        {TEX_("tex.like(\"cobble\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"Oak\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"cobbler\")"), "\"op\":\"build\"", "\"ok\":false", NULL},
+        {TEX_("tex.like(\"cobble\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"Oak\")"), "\"op\":\"build\"", "\"ok\":true", NULL}, {TEX_("tex.like(\"cobbler\")"), "\"op\":\"build\"", "\"ok\":false", NULL}, {TEX_("tex.coat(\"#ffffff\", on=\"nothing\")"), "\"op\":\"build\"", "no ready material", NULL},
         {TEX_("tex.like(\"chrome\", rust=.5)"), "\"op\":\"build\"", "has nothing that `rust` changes", NULL}, {TEX_("tex.like(\"steel\", rust=.5, heat=.4)"), "\"op\":\"build\"", "\"ok\":true", "changes, so it does nothing"},
         {TEX_("tex.like(\"wood\", weave=\"twill\")"), "\"op\":\"build\"", "has nothing that `weave` changes", NULL}, {TEX_("tex.like(\"chrome\", rust=0)"), "\"op\":\"build\"", "\"ok\":true", "changes, so it does nothing"},
         {"tex.cover(\"Grass\", \"valley\")\n" CUP_ "a.done()\n", "\"op\":\"build\"", "tex.cover(\\\"Grass\\\") is of nothing", NULL},
