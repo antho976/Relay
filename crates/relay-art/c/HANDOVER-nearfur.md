@@ -11,8 +11,10 @@
 - `render/trace.c` and `walk.glsl`: the second colour of combed strips (`comb(other=)`) was drawn as if all of it were there; it is by point now.
 - `fig/write.c`: pictures of a base file without names are named by what wears them; Unreal found none before, and skin and eyes were white.
 - Unreal: `M_Art_Fur_Dyed` for such strips (colour from points; each strip throws its thin hair by itself: the engine's own way is the same for all
-  strips behind one pixel, and short fur was bare skin). `own` in the strands' record keeps the colours of hair by the strand; the ignored test `what_a_real_editor_shows_of_a_coat` imports an export and draws it
-  from given cameras without a window (`RELAY_UE_ENGINE`, `RELAY_UE_ART`, `RELAY_UE_CAMS`, `RELAY_UE_SCRATCH`; about 8 minutes, `lim -m 12G`).
+  strips behind one pixel, and short fur was bare skin). `own` in the strands' record keeps the colours of hair by the strand.
+  The ignored test `what_a_real_editor_shows_of_a_coat` imports an export and draws it from given cameras without a window (`RELAY_UE_ENGINE`, `RELAY_UE_ART`, `RELAY_UE_CAMS`, `RELAY_UE_SCRATCH`; about 8 minutes, `lim -m 12G`).
+
+- `gpu/glsl/held.sh` holds the card's programs to the old Rust ones: scenes with strips of two colours differ there now, on purpose. Not run again.
 
 ## Tried without use
 - Setting the texture's own "keep the cover in the small versions" in Unreal: the material already throws hairs finer than a pixel one by one.
@@ -21,6 +23,7 @@
 ## Left, worst first
 1. Strips in Unreal at 40 cm are speckled at their edges: hairs finer than a pixel are thrown by the pixel, which a game's smoothing over time should
    take away; a scene capture does not have it. Nobody has looked in a game's own window.
+   Whiskers as strips are hardly there in Unreal.
 2. By the strand, long white hair in the shade is still somewhat darker in Unreal than in our picture (`Rough` 0.45, `Rooted` 0, `Richer` 0.95 in
    `art_groom.py` were chosen by eye under one sun and a grey sky; hair to hair scattering through a grid, `voxelize`, made it darker).
 3. Unreal has been seen by scene captures only: no motion, no TSR, no Lumen, no frame times, no change of LOD.
