@@ -6,6 +6,7 @@
 # `mem` also looks at every list that grows whether it is in its own memory (base/safe.h, MEM_STRICT).
 # (Where unwritten memory came from: build it once by hand with -fsanitize-memory-track-origins, three times as slow.)
 # LONG=<seconds> each run may take, 300 if not said: more of them on a PC that is busy. AT_ONCE=<n> folders at a time, all if not said: some runs take 6 GB.
+# SHARE=1/3: of each folder's runs only every third, from the first on, so that several machines can share a long one (0/3, 1/3 and 2/3 are all of them).
 # BUILD="<kinds>" (gcc clang mem gme new thr): builds what those need and tries nothing, so that several machines can share the work (.github/workflows/relay-art.yml).
 # Every file of c/ is built for each of the six every time, but what has not changed is taken as it was (kept.sh).
 cd "$(dirname "$0")" || exit 1
@@ -41,11 +42,12 @@ one() { # one <name> <program> <words>: its last line, or its head if it fails, 
   local t=$SECONDS end; timeout "${LONG:-300}" "$2" $3 > "$o/$1" 2>&1; end=$?; t=$((SECONDS-t)); [ $t -lt 60 ] && t= || t=" ($t s: make it less)"
   if [ $end = 0 ]; then echo "ok   $1 $3: $(tail -1 "$o/$1" | cut -c1-140)$t"; return; fi
   touch "$o/bad"; if [ $end = 124 ]; then echo "BAD  $1 $3: not done in ${LONG:-300} s, so not known"; else echo "BAD  $1 $3"; head -24 "$o/$1"; [ "$(wc -l < "$o/$1")" -le 24 ] || { echo "..."; tail -n +25 "$o/$1" | tail -6; }; fi; }
+mine() { [ -z "$SHARE" ] || [ $((n % ${SHARE#*/})) = "${SHARE%/*}" ]; }     # whether run n is among those asked for
 for d in "$@"; do while [ "$(jobs -rp | wc -l)" -ge "${AT_ONCE:-999}" ]; do wait -n; done; (
-  n=0; while read -r w; do n=$((n+1)); for c in gcc clang mem gme new; do one "$d.$n.$c" "$o/$d.$c" "$w" & done; wait
+  n=0; while read -r w; do n=$((n+1)); mine || continue; for c in gcc clang mem gme new; do one "$d.$n.$c" "$o/$d.$c" "$w" & done; wait
     cmp -s "$o/$d.$n.gcc" "$o/$d.$n.clang" || { echo "BAD  $d $w: gcc and clang do not say the same"; touch "$o/bad"; }
   done < <(sed -n 's|^// run: ||p' "$d/test.c")
-  while read -r w; do n=$((n+1)); TSAN_OPTIONS=halt_on_error=1 one "$d.$n.thr" "$o/$d.thr" "$w"; done < <(sed -n 's|^// threads: ||p' "$d/test.c")
+  while read -r w; do n=$((n+1)); mine || continue; TSAN_OPTIONS=halt_on_error=1 one "$d.$n.thr" "$o/$d.thr" "$w"; done < <(sed -n 's|^// threads: ||p' "$d/test.c")
 ) & done; wait
 for t in $fuzz; do for k in mem new; do ( ulimit -s 65536; one "fuzz.$t.$k" "$o/fuzz_$t.$k" "../tests/fuzz/$t" ) & done; wait; done
 [ -e "$o/bad" ] && bad=1; [ $bad = 0 ] && echo "all clean" || echo "NOT CLEAN"; exit $bad
