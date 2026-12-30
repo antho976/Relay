@@ -15,8 +15,11 @@ for n, y in [(1, -.2), (2, .2)]:
         f.add(solid.tube([(.2 * k, y, .5), (.4 * k, y, .6)], .02), "Shell", bone=leg + "1" + s); f.add(solid.tube([(.4 * k, y, .6), (.6 * k, y, 0)], .02), "Shell", bone=leg + "2" + s)
 f.done()
 """
-BEFORE = {"open": 'f = Figure("SK_Wolf")\n', "edit": 'a = Asset("SM_E")\n', "keys": CRAB, "brushes": 'a = Asset("SM_B")\n'}
-AFTER = {"edit": 'a.add(e, "Oak"); a.done()\n', "brushes": 'a.add(s, "Clay"); a.done()\n'}
+BEFORE = {"open": 'f = Figure("SK_Wolf")\n', "edit": 'a = Asset("SM_E")\n', "keys": CRAB, "brushes": 'a = Asset("SM_B")\n',
+    "stages": 'a = Asset("SM_X")\na.box((1, .1, 1), at=(0, 0, .5), mat="Oak")\n',
+    "textures": 'a = Asset("SM_K")\na.box((.05, .01, .4), at=(0, 0, .2), mat="Blade")\na.box((.03, .03, .15), at=(0, 0, -.07), mat="Grip")\n'}
+AFTER = {"edit": 'a.add(e, "Oak"); a.done()\n', "brushes": 'a.add(s, "Clay"); a.done()\n',
+    "textures2": 'a = Asset("SM_Bell")\na.lathe([(.1, 0), (.06, .12), (0, .14)], "Bell")\na.texture({"Bell": old_bell}, size=256).done()\n'}
 NONE = {"python": "Python of one's own", "photo": "calls of art_match, with photos", "rust more": "numpy, not a recipe"}
 def examples():
     for name in sorted(os.listdir(HERE)):

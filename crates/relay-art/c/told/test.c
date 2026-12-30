@@ -48,6 +48,13 @@ int main(int argc, char **argv) {
         {"a mossy gravestone", "art_spec(\"sculpt modelling\")"}, {"a purple flying saucer", "art_spec(\"solids modelling\")"}, {"tex.stamp", "\n  "}, {"f.beast", "\n  bulk muscle"}, {"clay more", "one page"},
     };
     for (size_t i = 0; i < sizeof ASKED / sizeof *ASKED; i++) if (jot_find(t = told_answer(&m, jot_t(ASKED[i].of)), ASKED[i].has) == SIZE_MAX || t.n > 3000) { printf("%s:\n%.*s\n", ASKED[i].of, TREE_T(t)); return 1; }
+    // Who writes their own code is led first: the page without a name, and the first line of these.
+    static const char *const OWN[] = {"", "eyes", "bones", "weights", "fur", "clip", "bake", "python", "mesh"};
+    for (size_t i = 0; i < sizeof OWN / sizeof *OWN; i++) {
+        if (!told_topic(jot_t(OWN[i]), &t)) { printf("no page %s\n", OWN[i]); return 1; }
+        const size_t end = jot_find(t, "\n"), your = jot_find(t, "our own");
+        if (your == SIZE_MAX || your > end) { printf("%s does not begin with what is for a mesh of one's own\n", OWN[i]); return 1; }
+    }
     // Several topics at once, each one time; a second page alone; every page named by `More:` is there, and the first ends with that line.
     Text clay, photo, both = told_answer(&m, jot_t(" clay, photo statue"));
     if (!told_topic(jot_t("clay"), &clay) || !told_topic(jot_t("Photo"), &photo) || both.n > clay.n + photo.n + 40 || both.n < clay.n + photo.n) { puts("two topics are not two topics"); return 1; }

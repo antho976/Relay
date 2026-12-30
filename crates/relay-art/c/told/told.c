@@ -266,7 +266,7 @@ static const struct { const char *name; Text text; } ALL[] = {
     {"armour", {armour_, sizeof armour_}}, {"armor", {armour_, sizeof armour_}}, {"plates", {armour_, sizeof armour_}}, {"ornament", {armour_, sizeof armour_}},
     {"show", {show_, sizeof show_}}, {"viewport", {show_, sizeof show_}},
     {"clips", {clips_, sizeof clips_}}, {"clip", {clips_, sizeof clips_}}, {"animation", {clips_, sizeof clips_}},
-    {"bones", {bones_, sizeof bones_}}, {"rig", {bones_, sizeof bones_}}, {"bone", {bones_, sizeof bones_}}, {"weights", {bones_, sizeof bones_}}, {"skinning", {bones_, sizeof bones_}}, {"skeleton", {bones_, sizeof bones_}}, {"joints", {bones_, sizeof bones_}},
+    {"bones", {bones_, sizeof bones_}}, {"rig", {bones_, sizeof bones_}}, {"bone", {bones_, sizeof bones_}}, {"weights", {bones_, sizeof bones_}}, {"skinning", {bones_, sizeof bones_}},
     {"bought", {bought_, sizeof bought_}}, {"retarget", {bought_, sizeof bought_}}, {"mixamo", {bought_, sizeof bought_}}, {"metahuman", {bought_, sizeof bought_}}, {"mannequin", {bought_, sizeof bought_}}, {"vrm", {bought_, sizeof bought_}},
     {"acting", {acting_, sizeof acting_}}, {"act", {acting_, sizeof acting_}},
     {"moves", {moves_, sizeof moves_}}, {"moveset", {moves_, sizeof moves_}}, {"wield", {moves_, sizeof moves_}}, {"first person", {moves_, sizeof moves_}},

@@ -2236,7 +2236,7 @@ static void meant_all(const Meant *OF, size_t many, unsigned threads) {
 static void typed(void) {
     static const struct { const char *is[6]; const char *says, *not_; } ALL[] = {
         {{"where", "x.star", "0", "0"}, "relay-art where <recipe> <x> <y> <z>", "relay-art build"}, {{"where", "x.star", "a", "0", "1"}, "where takes x, y and z in metres", "usage"}, {{"diff", "x.star"}, "relay-art diff <a> <b>", "relay-art build"},
-        {{"export", "x.star"}, "relay-art export <recipe> <dir>", "relay-art build"}, {{"query", "x.star"}, "{\"height\": [x,y]}", "relay-art build"}, {{"viwe", "x.star"}, "did you mean `view`?", "relay-art build"}, {{"xyzzy"}, "it has spec, build, check", "did you mean"},
+        {{"export", "x.star"}, "relay-art export <recipe> <dir>", "relay-art build"}, {{"query", "x.star"}, "{\"height\": [x,y]}", "relay-art build"}, {{"viwe", "x.star"}, "did you mean `view`?", "relay-art build"}, {{"xyzzy"}, "it has spec, view, look, check", "did you mean"},
         {{"export", "x.star", "out", "engine=unity"}, "engine is unreal, godot, web or any, not `unity`", "relay-art build"}, {{"export", "x.star", "out", "sise=3"}, "export has no option `sise`", "relay-art build"}, {{"check", "x.star", "tall"}, "what follows the file is words", "relay-art build"},
     };
     char path[] = "/tmp/art-typed-XXXXXX", said[4096];
@@ -2274,7 +2274,7 @@ static void meant(unsigned threads) {
         // Cut and tiled is told of the tool's own shapes, never of who brings points of their own or says what the material is.
         {"a = Asset(\"SM_Cup\")\na.box((.4, .3, .2), at=(0, 0, .1), mat=\"Oak\")\na.done()\n", "\"op\":\"build\"", "\"unfinished\"", NULL},
         {"a = Asset(\"SM_Cup\")\na.add(solid.mesh([(0, 0, 0), (.3, 0, 0), (0, .3, 0), (0, 0, .3)], [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]), \"Oak\")\na.done()\n", "\"op\":\"build\"", "\"ok\":true", "unfinished"},
-        {"a = Asset(\"SM_Cup\")\na.box((.4, .3, .2), at=(0, 0, .1), mat=\"Oak\")\na.done()\na.material(\"Oak\", rough=.4)\n", "\"op\":\"build\"", "\"ok\":true", "unfinished"},
+        {"a = Asset(\"SM_Cup\")\na.box((.4, .3, .2), at=(0, 0, .1), mat=\"Oak\")\na.done()\nmaterial(\"Oak\", rough=.4)\n", "\"op\":\"build\"", "\"ok\":true", "unfinished"},
         // As large as a house is said of what is well; what is empty is told once, and as that; a hull nobody sees past the thing itself.
         {"a = Asset(\"SM_Cup\")\na.box((12, 2, 3), at=(0, 0, 1.5), mat=\"Steel\")\na.done()\n", "\"op\":\"build\"", "\"large\":\"12 x 2 x 3 m\"", NULL}, {"a = Asset(\"SM_Cup\")\na.done()\n", "\"op\":\"build\"", "there is nothing in SM_Cup", "check the units"},
         {CUP_ "a.hull((10, 10, 10), at=(0, 0, 5))\na.done(collide=\"boxes\")\n", "\"op\":\"build\"", "m past what is seen", NULL}, {CUP_ "a.hull((.2, .2, .2), at=(0, 0, .1))\na.done(collide=\"boxes\")\n", "\"op\":\"build\"", "\"ok\":true", "past what is seen"},
