@@ -666,6 +666,7 @@ elif of == "mine":
         global k
         of_ = of_ or own
         put(bytes([how]) + words.encode() + b"\0" + of_[k % len(of_)])
+        if k % 3 == 0: put(bytes([how | 128]) + words.encode() + b"\0" + of_[k % len(of_)])
         k += 1
     # What sculpts takes half a minute a time at its finest: coarser, and some of it left to the whole recipes (vary.py).
     long_ = re.compile(r"\bh\b|\bg\.|cloth\.|world\.|room\.|forge\.|folk\.|physics|\bseen=|^o\.strokes|\.pull\(|\.draw\(|twist\", \[|n=40|cracks\(size|\.drips")
@@ -681,6 +682,9 @@ elif of == "mine":
               "o.bevel(.02)", "o.thicken(.02)", "o.smooth(2)", "o.dense(.2)", "o.mend()", "o.offset(.02)", "o.soften(.05)", "o.wrap(s)", "o.along([(0, 0, 0), (1, 0, 1)])", "o.scatter(s.move(scale=.05), 9)", "o.on((0, 0, 9), (0, 0, -1))", "o.bounds()", "o.burst()", "o.cracks(fine=.05)", "o.edit().list()", "solid.scatter(o, 9)", "o.lattice(.2, .02)"):
         for how in (0, 1): one(how, x)
     for x in lines("painting.txt") + [x for x in lines("calls.txt") if x[:4] == "tex." and not long_.search(x)]: one(2, x if re.match(r"tex\.(layer|paint|like|mat|coat|print|printed|cover)\(", x) else f"tex.layer(rough={x})")
+    # Cloth that hangs over it, coarse and short enough to be done in a second, with something wrong to be told of it.
+    for x in ("step=.05, time=.4", "step=.05, time=.2, wind=(1, 0, 0)", "step=.06, time=1, pin=[(0, 0)]", 'step=.05, time=.4, fabric="silk", layers=False', "step=.05, time=.3, tris=60, slack=.1"):
+        for how in (0, 128): one(how, f"cloth.rect(.4, .3, lay=lambda u, v: (u + .1, v + .1, 1.2), on=[o], floor=0, {x})")
     for x in ('tex.margin(tex.noise("fbm", .2).step(.4, .6), reach=.03).step(-.02, 0)', 'tex.runs(tex.noise("fbm", .3).step(.5, .6), long=.2, wide=.02, share=.8)', 'tex.runs(tex.edge(.02), at=[(0, 0, .5), (.2, .1, .4)], long=.4, wide=.01, share=1, seed=3)'): one(2, f"tex.layer(rough={x})")
     for x in lines("rigged.txt") + ["n.rig()", "n.rig(hard=True)", "n.rig()\nc = n.clip(\"Own\")\nc.key(0, \"arm_01\", (0, 0, 40))"]:
         if "h." not in x: one(3, x)

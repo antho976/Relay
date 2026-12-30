@@ -1,5 +1,5 @@
 // A mesh of a maker's own, whatever is in it, under what a recipe does to it: every call on a solid, an edit, a coat of paint, bones that are found, a figure
-// taken apart. [which recipe][the call's words]0[the file: .glb, .npz, .ply, .stl, .obj, .fbx, or six bytes that say a mesh made here]. fuzz_brought.c has the
+// taken apart. [which recipe, from 128 on asked of the daemon][the call's words]0[the file: .glb, .npz, .ply, .stl, .obj, .fbx, or six bytes that say a mesh made here]. fuzz_brought.c has the
 // files and one recipe each, fuzz_make.c the calls and only sound shapes; faults that take both, a call and a mesh nobody would draw, are here.
 #define OWN_CHANGES
 #include "fuzz/fuzz_bodies.h"
@@ -138,7 +138,7 @@ size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed
     static uint8_t own[FILE_ROOM];
     if (n < 3 || most_ < 16 || n > sizeof own) { memcpy(p, "\0o\0M\0\11\0\0\0", 10); return 10; }
     const size_t k = words_(p, n), from = 2 + k > n ? n : 2 + k;
-    if (seed % 41 == 0) { p[0] = (uint8_t)(seed / 41 % RECIPES_); return n; }
+    if (seed % 41 == 0) { p[0] = (uint8_t)(seed / 41 % RECIPES_ | (seed / 41 / RECIPES_ % 2 ? 128 : 0)); return n; }
     if (seed % 5 < 2) {                                                     // the words, the file as it is
         memcpy(own, p, n);
         const size_t rest = n - from, room = most_ - rest - 2;
@@ -173,12 +173,22 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     if (file.n && file.p[0] == 'M') file = drawn(&m, p + from, n - from, most_);
     const char *end = ends(p + from, n - from), *rel = jot_fmt(&m, "in.%s", end);
     work_put(rel, file.p, file.n);
-    const char *text = jot_fmt(&m, RECIPES[p[0] % RECIPES_], end, (const char *)words.p, BODIES[words.n % 7u ? 3 : words.n % BODIES_]);
+    const char *text = jot_fmt(&m, RECIPES[(p[0] & 127) % RECIPES_], end, (const char *)words.p, BODIES[words.n % 7u ? 3 : words.n % BODIES_]);
     // A find to be tried by the program itself: FUZZ_KEEP=<folder> writes the recipe and its file there.
     const char *keep = getenv("FUZZ_KEEP");
     if (keep) for (int i = 0; i < 2; i++) {
         FILE *f = fopen(jot_fmt(&m, "%s/%s", keep, i ? rel : "mine.star"), "wb");
         if (!f || fwrite(i ? file.p : (const uint8_t *)text, 1, i ? file.n : strlen(text), f) != (i ? file.n : strlen(text)) || fclose(f)) give_up("nothing can be kept there");
+    }
+    // From 128 on as the daemon has it: built, looked at and told, with what is read of it long after it was made.
+    if (p[0] & 128) {
+        JsonWrong bad;
+        const char *ask = jot_fmt(&m, "{\"op\":\"%s\",\"%s\":\"mine.star\",\"root\":\"%s\"}", words.n % 4u ? "build" : "check", words.n % 4u ? "recipe" : "path", work_root);
+        work_put("mine.star", text, strlen(text));
+        work_ask(&m, jot_read(&m, (Text){ask, strlen(ask)}, &bad));
+        unlink(jot_fmt(&m, "%s/%s", work_root, rel));
+        mem_close(&m);
+        return 0;
     }
     MakeFiles out;
     MakeNotes notes;
