@@ -5,6 +5,7 @@
 #include "dress/harness.h"
 #include "dress/moves.h"
 #include "judge/judge.h"
+#include "judge/pierce.h"
 #include "over/over.h"
 #include "rig/motion.h"
 
@@ -296,6 +297,12 @@ static Flags belts(Mem *m, const Figure *f, const Clip *c) {
     return is;
 }
 
+/// What a part is made of.
+static const char *piece_of(Mem *m, const Figure *f, uint32_t part) {
+    const Ids *of = member_layer(&f->mesh, "part"), *mat = member_layer(&f->mesh, "mat");
+    for (size_t i = 0; of && mat && i < of->n; i++) if (of->p[i] == part) return AT(*mat, i) < f->mats.n ? rig_words(m, "%s", f->mats.p[AT(*mat, i)]) : "stiff";
+    return "stiff";
+}
 static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near, unsigned threads) {
     JudgeMotion o = {.clip = c->name, .fps = c->fps, .looped = c->looped, .did = c->did};
     Say s = {m, &o.findings, c->fps};
@@ -327,6 +334,15 @@ static JudgeMotion measured(Mem *m, const Figure *f, const Clip *c, NearAsk near
     Floats moves = {0};
     joints(s, f, c, scale, &moves);
     hinges(s, f, frames, rest);
+    // Pieces of a machine, a chest or a creature of stiff parts; a body with hands has its own words for what goes into it, above and in what it wears.
+    bool body = false;
+    for (size_t j = 0; j < f->joints.n; j++) body |= is_hand(f, j);
+    ThroughOne hit;
+    if (!body && judge_pierced(f, c, threads, &hit)) {
+        const char *a = f->joints.p[hit.bone[0]].name, *b = f->joints.p[hit.bone[1]].name, *more = hit.pairs > 1 ? rig_words(m, ", the worst of %zu such pairs", hit.pairs) : "";
+        SAY("clip", false, "turn or move it less there, or make room for it", "the %s piece on bone %s goes %.0f mm through the %s one on %s at %s s, near [%s, %s, %s]%s", piece_of(m, f, hit.a), a, (double)hit.deep * 1e3, piece_of(m, f, hit.b), b,
+            rig_num(m, time_of(&s, hit.frame)), rig_num(m, rounded(hit.at.c[0], 100.f)), rig_num(m, rounded(hit.at.c[1], 100.f)), rig_num(m, rounded(hit.at.c[2], 100.f)), more);
+    }
 
     // ---- a loop that meets
     float seam = 0.f;
