@@ -87,8 +87,10 @@ Doc *ask_look(Mem *m, const AskTool *t, const char *rel, const FxAsk *a, const J
     }
     return out;
 }
+/// What is put behind a sheet's name, and what it is called.
+static const char *const ENDS[][2] = {{"", "color"}, {"_6P", "light_positive"}, {"_6N", "light_negative"}, {"_MV", "motion"}};
 /// A sheet as bytes: seconds of moving air for each frame, and an agent asks for the same again under another name, or in another worktree.
-static void sheet_out(Mem *m, Bytes *b, const EffectMade *e) {
+void ask_sheet_out(Mem *m, Bytes *b, const EffectMade *e) {
     const uint64_t many[] = {e->pictures.n, e->film.n, e->film_size[0], e->film_size[1]};
     bytes_put(m, b, many, sizeof many);
     for (size_t i = 0; i < e->pictures.n; i++) { shelf_list(m, b, e->pictures.p[i].end, strlen(e->pictures.p[i].end) + 1, 1); SHELF_LIST(m, b, e->pictures.p[i].png); }
@@ -96,25 +98,32 @@ static void sheet_out(Mem *m, Bytes *b, const EffectMade *e) {
     SHELF_LIST(m, b, e->preview);
     for (size_t i = 0; i < e->film.n; i++) SHELF_LIST(m, b, e->film.p[i]);
 }
-static bool sheet_in(Mem *m, const Bytes *b, EffectMade *e) {
+/// False where it is none, whatever lies there: every frame is as large as a film of that size reads it, and what is told is an object.
+bool ask_sheet_in(Mem *m, const Bytes *b, EffectMade *e) {
     ShelfRead r = {b->p, b->n};
-    uint64_t many[4];
+    uint64_t many[4] = {0};
+    Json j;
+    JsonWrong w;
     Bytes t = {0};
     *e = (EffectMade){0};
     bool ok = SHELF_THAT(&r, many);
     for (uint64_t i = 0; ok && i < many[0]; i++) {
         Bytes end = {0};
         EffectPicture p = {0};
-        ok = SHELF_NEXT(m, &r, end) && SHELF_NEXT(m, &r, p.png) && end.n && !end.p[end.n - 1];
+        ok = SHELF_NEXT(m, &r, end) && SHELF_NEXT(m, &r, p.png) && end.n && !end.p[end.n - 1] && p.png.n;
+        bool known = false;
+        for (size_t k = 0; ok && k < sizeof ENDS / sizeof *ENDS; k++) known |= end.n == strlen(ENDS[k][0]) + 1 && !strcmp(ENDS[k][0], (const char *)end.p);
+        ok = ok && known;
         p.end = (const char *)end.p;
         if (ok) PUSH(m, e->pictures, p);
     }
     ok = ok && SHELF_NEXT(m, &r, t) && SHELF_NEXT(m, &r, e->preview);
     e->told = (Text){(const char *)t.p, t.n};
-    for (uint64_t i = 0; ok && i < many[1]; i++) { Bytes one = {0}; ok = SHELF_NEXT(m, &r, one); if (ok) PUSH(m, e->film, one); }
+    ok = ok && (!many[1] || (many[2] && many[3] && many[2] <= 1 << 14 && many[3] <= 1 << 14));
+    for (uint64_t i = 0; ok && i < many[1]; i++) { Bytes one = {0}; ok = SHELF_NEXT(m, &r, one) && one.n == many[2] * many[3] * 3; if (ok) PUSH(m, e->film, one); }
     e->film_size[0] = (size_t)many[2];
     e->film_size[1] = (size_t)many[3];
-    ok = ok && !r.n && e->told.n;
+    ok = ok && !r.n && json_read(m, t.p, t.n, &j, &w) && j.kind == JSON_OBJECT;
     if (!ok) *e = (EffectMade){0};
     return ok;
 }
@@ -128,16 +137,15 @@ static bool sheet_drawn(Mem *m, const AskTool *t, Doc *own, bool fresh, const Ef
         b = folder_text(m, said);
         key = shelf_key(b.p, b.n);
         Bytes had = {0};
-        if (!fresh && shelf_get(m, s, "sheet", &key, &had) && sheet_in(m, &had, out)) return true;
+        if (!fresh && shelf_get(m, s, "sheet", &key, &had) && ask_sheet_in(m, &had, out)) return true;
     }
     const double begun = shoot_now();
     if (!effect_draw(m, ask, t->threads, out, w)) return false;
-    if (s && s->dir && (shoot_now() - begun) * 1e3 >= s->worth) { b = (Bytes){0}; sheet_out(m, &b, out); shelf_put(s, "sheet", &key, &b); }
+    if (s && s->dir && (shoot_now() - begun) * 1e3 >= s->worth) { b = (Bytes){0}; ask_sheet_out(m, &b, out); shelf_put(s, "sheet", &key, &b); }
     return true;
 }
 Doc *ask_smoke(Mem *m, const AskTool *t, const Json *req) {
     static const char *const NOT[] = {"op", "root", "id", "write_roots", "fresh"};
-    static const char *const ENDS[][2] = {{"", "color"}, {"_6P", "light_positive"}, {"_6N", "light_negative"}, {"_MV", "motion"}};
     double start = shoot_now();
     Star *s = star_open(m, NULL);
     Doc *own = stuff_doc(m, req);

@@ -1373,6 +1373,21 @@ static void again(void) {
     if (was[0].n != was[1].n || memcmp(was[0].p, was[1].p, was[0].n)) SAY("smoke asked for again is another\n");
     if (!jot_alike(held[0], held[2]) || !jot_alike(held[1], held[3])) SAY("whether it holds is another the second time: %.*s\n%.*s\n", TREE_T(held[0]), TREE_T(held[2]));
     if (jot_alike(held[0], held[1])) SAY("one was put two metres up, and it is said to hold as before\n");
+    // What the window draws and lies there cut short is written once more, and not refused each time from then on.
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = shelf, .keep = 1 << 20});
+    Bytes b;
+    Text file;
+    adopting(v, &m, root, "\"op\":\"show\",\"path\":\"crate.star\"", NULL);
+    if (!file_load(&m, fmt3(&m, root, ".relay-art/viewport/state.json"), 1 << 20, &b, &w)) SAY("%s\n", w.why);
+    JsonWrong bad;
+    const Tree *steps = jot_get(jot_read(&m, (Text){(const char *)b.p, b.n}, &bad), "steps");
+    if (!steps->n || !jot_word(jot_get(steps->p[steps->n - 1].is, "file"), &file)) SAY("nothing is shown\n");
+    const char *path = jot_fmt(&m, "%s/.relay-art/viewport/%.*s", root, TREE_T(file));
+    if (!file_load(&m, path, 1 << 24, &was[0], &w)) SAY("%s\n", w.why);
+    put(path, was[0].p, was[0].n / 2);
+    adopting(v, &m, root, "\"op\":\"show\",\"path\":\"crate.star\"", NULL);
+    if (!file_load(&m, path, 1 << 24, &was[1], &w) || was[0].n != was[1].n || memcmp(was[0].p, was[1].p, was[0].n)) SAY("what is shown stays cut short\n");
+    service_close(v);
     walk(dir, true);
     mem_close(&m);
     printf("asked again, the same\n");

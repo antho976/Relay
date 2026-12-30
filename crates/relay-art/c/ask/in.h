@@ -11,3 +11,6 @@ Gobo ask_gobo(const Opts *o, Text said, Gobo or);          // said: none where i
 const char *ask_bundle(Star *s, Text name);                // JSON; NULL: told
 void ask_mood(const Opts *o, Mood *m);
 Json ask_meant(Star *s, const Json *v);                     // the same ask in this tool's own words
+/// An effect's pictures as they lie on the shelf, and back (sheet.c).
+void ask_sheet_out(Mem *m, Bytes *b, const EffectMade *e);
+bool ask_sheet_in(Mem *m, const Bytes *b, EffectMade *e);

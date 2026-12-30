@@ -544,6 +544,11 @@ elif of in ("npz", "own"):
         put(npz(how, verts=npy("<f8", (4, 3), v, True), faces=npy("<u4", (3, 4), f), colors=npy("|u1", (4, 3), [200] * 12)))
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<u2", (4, 3), f), c=npy("<f4", (4, 4), [.5] * 16), other=npy("<i4", (3,), [1, 2, 3])))
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "'<f8'", "'<i8'", "4294967295", "v.npy", "f.npy", "c.npy"])
+elif of == "sheet":
+    told, png = b'{"kind":"smoke","frames":2}', b"\x89PNG...."
+    for ends, film in (([""], []), (["", "_MV"], [bytes(range(24))] * 3), (["", "_6P", "_6N", "_MV"], [bytes(24)])):
+        put(struct.pack("<4Q", len(ends), len(film), 4 * bool(film), 2 * bool(film)) + b"".join(lst(e.encode() + b"\0") + lst(png) for e in ends) + lst(told) + lst(png) + b"".join(lst(f) for f in film))
+    dict_of(["_6P\0", "_6N\0", "_MV\0", "{}"], [struct.pack("<Q", x) for x in (0, 1, 2, 4, 24, 1 << 14, 1 << 32, (1 << 64) - 1)])
 elif of == "probe":
     for b in glbs():
         put(b)
