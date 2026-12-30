@@ -112,7 +112,7 @@ static bool near_all(const PhSkin *s, V3 p, float most_, double *d, D3 *way) {
     }
     return any;
 }
-bool skin_near(const PhSkin *s, D3 at, double most_, double *d, D3 *way) {
+bool husk_near(const PhSkin *s, D3 at, double most_, double *d, D3 *way) {
     const V3 p = thin(at); float far = (float)(most_ + s->sheet);
     if (s->field.n) {
         float off; const float is = grid_at(s, p, &off);
@@ -224,7 +224,7 @@ static float round_(const V3s *at, size_t a, size_t b) {
 }
 /// Whether what lies between the two ends of an edge can meet something before they do: of a sharp one, or a long one that is not flat.
 static bool bends(const V3s *at, size_t e, float turned, float long_) { return turned < 0.94f || (turned < 0.9998f && d2(sub(AT(*at, e), AT(*at, e - e % 3 + (e + 1) % 3))) > long_ * long_); }
-bool skin_new(Mem *m, PhTris of, SkinAs as, double thick, unsigned threads, PhSkin *out) {
+bool husk_new(Mem *m, PhTris of, SkinAs as, double thick, unsigned threads, PhSkin *out) {
     Mem own_, *own = &own_; mem_open(own);
     PhSkin s = {0}; V3s at = {0}; Ids id, up = {0}, order = {0}, lump = {0}; Sides sides = {0};
     s.lo = v3(INFINITY, INFINITY, INFINITY); s.hi = v3(-INFINITY, -INFINITY, -INFINITY);
@@ -371,7 +371,7 @@ bool skin_new(Mem *m, PhTris of, SkinAs as, double thick, unsigned threads, PhSk
     *out = s;
     return true;
 }
-double skin_hollow(const PhSkin *s, const Convex *hull) {
+double husk_hollow(const PhSkin *s, const Convex *hull) {
     if (s->sheet > 0.) return s->size;
     double worst = 0.;
     for (size_t i = 0; i < hull->sides.n; i++) {
@@ -453,7 +453,7 @@ static void against(Mem *m, SkinSpots *spare, const PhSkin *a, const PhSkin *b, 
             const double long_ = (double)len(h);
             t.p = wide(p);
             // A sheet is as thick on this side too.
-            if (!skin_near(b, t.p, most_ + a->sheet + long_, &t.d, &t.n)) continue;
+            if (!husk_near(b, t.p, most_ + a->sheet + long_, &t.d, &t.n)) continue;
             // Of an edge the place that is nearest, or two that cross would go through each other unseen.
             if (long_ > 0.) {
                 const D3 way = wide(h);
@@ -462,7 +462,7 @@ static void against(Mem *m, SkinSpots *spare, const PhSkin *a, const PhSkin *b, 
                 double from = 0., to = ddot(t.n, way) > 0. ? -1. : 1., at_ = to, low_ = t.d, down = ddot(t.n, way), high = 0., up = 0.; const D3 mid = t.p;
                 for (int k = 0; k < 4; k++) {
                     const D3 q = dmad(mid, way, at_); double met; D3 n;
-                    if (!skin_near(b, q, fabs(t.d) + 2. * long_, &met, &n)) break;
+                    if (!husk_near(b, q, fabs(t.d) + 2. * long_, &met, &n)) break;
                     const double slope = ddot(n, way);
                     if (met < t.d) { t.d = met; t.n = n; t.p = q; }
                     if ((slope > 0.) == (to > from)) { to = at_; high = met; up = slope; }
@@ -484,7 +484,7 @@ static void of_first(void *of, const Told *t) {             // a place of the fi
     PUSH(s->m, *s->to, ((SkinTouch){at, dmul(d33_on(s->r, t->n), -1.), t->d}));
 }
 static void of_second(void *of, const Told *t) { const Meeting *s = of; PUSH(s->m, *s->to, ((SkinTouch){dmad(t->p, t->n, t->d * -0.5), t->n, t->d})); }
-size_t skin_meet(Mem *m, SkinRoom *room, const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double most_, PhMeeting out[SKIN_WAYS]) {
+size_t husk_meet(Mem *m, SkinRoom *room, const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double most_, PhMeeting out[SKIN_WAYS]) {
     SkinTouches *all = &room->all; size_t n = 0;
     all->n = 0;
     Meeting s = {m, all, turned, x}; const D33 back = d33_flip(turned);
@@ -512,7 +512,7 @@ size_t skin_meet(Mem *m, SkinRoom *room, const PhSkin *a, const PhSkin *b, const
 }
 typedef struct { double deep, gap; } Depth;
 static void deeper(void *of, const Told *t) { Depth *d = of; if (-t->d > d->deep) d->deep = -t->d; if (t->d < d->gap) d->gap = t->d; }
-double skin_deep(const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double far, double *gap) {
+double husk_deep(const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double far, double *gap) {
     Mem own; mem_open(&own);
     SkinSpots spare = {0}; Depth d = {0., far}; const D33 back = d33_flip(turned);
     // What is inside is found by how near its skin is too; deeper than this the grid knows of it.

@@ -398,7 +398,7 @@ static void look_skins(World *w, Work *k, uint64_t pair) {
         if (t && !by_key(t->key, first)) hint = t->hint;
         many = phmeet_pieces(w->mem, &k->meet, &AT(*a->shapes, 0), &AT(*b->shapes, 0), &m, rel.x, &hint, most_, &met[0]);
     } else {
-        many = skin_meet(w->mem, &k->skin, wa->skin, wb->skin, &m, dadd(dsub(rel.x, d33_on(&m, wb->middle)), wa->middle), most_, met);
+        many = husk_meet(w->mem, &k->skin, wa->skin, wb->skin, &m, dadd(dsub(rel.x, d33_on(&m, wb->middle)), wa->middle), most_, met);
         for (size_t s = 0; s < many; s++) for (size_t q = 0; q < met[s].count; q++) met[s].p[q].at = dsub(met[s].p[q].at, wa->middle);
     }
     for (uint32_t s = 0; s < many; s++) {
@@ -1063,7 +1063,7 @@ double phworld_sunk(World *w, size_t i, const Ats *others) {
         const PhBody *o = &AT(w->bodies, others->p[j]); const Worn *a = worn(w, others->p[j]), *c = worn(w, i); D33 mo = dq_mat(o->at.q), back = d33_flip(&mo), rel = d33_mul(&back, &m); const D3 x = d33_back(&mo, dsub(b->at.x, o->at.x)); PhHint hint = {0};
         if (dlen(x) > a->far + c->far) continue;
         if ((a->full && c->full) || !a->skin || !c->skin) { if (phmeet_pieces(w->mem, &k->meet, &AT(*o->shapes, 0), &AT(*b->shapes, 0), &rel, x, &hint, 0., &met)) deep = deeper(deep, &met); }
-        else deep = most(deep, skin_deep(a->skin, c->skin, &rel, dadd(dsub(x, d33_on(&rel, c->middle)), a->middle), 0., NULL));
+        else deep = most(deep, husk_deep(a->skin, c->skin, &rel, dadd(dsub(x, d33_on(&rel, c->middle)), a->middle), 0., NULL));
     }
     return deep;
 }
@@ -1075,7 +1075,7 @@ static void deep_some(void *of, size_t from, size_t to) {
         s->out.p[n] = 0.;
         if (!a->skin || !b->skin) continue;
         const PhBody *p = &AT(w->bodies, i), *q = &AT(w->bodies, j); const D33 ma = dq_mat(p->at.q), mb = dq_mat(q->at.q), back = d33_flip(&ma), rel = d33_mul(&back, &mb);
-        const double deep = skin_deep(a->skin, b->skin, &rel, dadd(dsub(d33_back(&ma, dsub(q->at.x, p->at.x)), d33_on(&rel, b->middle)), a->middle), 0., NULL);
+        const double deep = husk_deep(a->skin, b->skin, &rel, dadd(dsub(d33_back(&ma, dsub(q->at.x, p->at.x)), d33_on(&rel, b->middle)), a->middle), 0., NULL);
         if (deep > s->part * least(a->skin->size, b->skin->size)) s->out.p[n] = deep;
     }
 }

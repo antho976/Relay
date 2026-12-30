@@ -26,16 +26,16 @@ typedef struct {
 
 typedef enum { SKIN_THING, SKIN_GROUND } SkinAs;
 /// False for a mesh with nothing in it. `thick`: of a sheet that is not closed.
-bool skin_new(Mem *m, PhTris t, SkinAs as, double thick, unsigned threads, PhSkin *out);
+bool husk_new(Mem *m, PhTris t, SkinAs as, double thick, unsigned threads, PhSkin *out);
 /// How far a place is from the skin, below 0 inside it, and the way out there. False beyond `most`: outside, that is; of a place deep inside it says how deep.
-bool skin_near(const PhSkin *s, D3 p, double most, double *d, D3 *way);
+bool husk_near(const PhSkin *s, D3 p, double most, double *d, D3 *way);
 /// How far its hull stands out of it, at worst: 0 for what is convex.
-double skin_hollow(const PhSkin *s, const Convex *hull);
+double husk_hollow(const PhSkin *s, const Convex *hull);
 typedef struct { D3 at, n; double d; } SkinTouch;           // half way between the two skins, the way from the first to the second
 LIST(SkinTouch, SkinTouches);
 typedef struct { SkinTouches all, some; SkinSpots spots; PhPoints few; } SkinRoom;
 enum { SKIN_WAYS = 6 };
 /// Where two meet or will within `most`, in the first's space, as up to SKIN_WAYS sides of four places each, the deepest first; how many.
-size_t skin_meet(Mem *m, SkinRoom *room, const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double most, PhMeeting out[SKIN_WAYS]);
+size_t husk_meet(Mem *m, SkinRoom *room, const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double most, PhMeeting out[SKIN_WAYS]);
 /// How deep one is in the other at worst; 0 where they do not meet. `gap`: how near they come, `far` when farther.
-double skin_deep(const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double far, double *gap);
+double husk_deep(const PhSkin *a, const PhSkin *b, const D33 *turned, D3 x, double far, double *gap);
