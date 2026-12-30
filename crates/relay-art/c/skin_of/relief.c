@@ -152,7 +152,7 @@ void dyed_relief(Dyed *d) {
     Mem *m = d->m;
     const DyedStuff *a = d->a;
     const Picture *p = a->maps[PROBE_NORMAL];
-    const DyedGrid g = dyed_grid(m, a, p, d->threads);
+    const DyedGrid g = dyed_grid(d, p);
     const ProbeSpots none = {0};
     const Tri3s bare = {0};
     const char *fix = "", *is = no_relief(d, p, &g, &fix);

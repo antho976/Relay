@@ -26,22 +26,17 @@ static void laid_often(Dyed *d) {
     const double side = flat > 0. ? sqrt(a->area / flat) : 0.;
     // What of its light changes only once to three times across it: that is what one sees come again, and not its grain. In colours too.
     Reals low[3] = {{0}, {0}, {0}};
-    double many = 0.;
     for (int c = 0; c < 3; c++) { SIZED(m, low[c], LOW * LOW); FILL(low[c], 0.); }
     double all[3] = {0., 0., 0.};
-    Rgbas small = {0};
     V3s lab = {0};
-    SIZED(m, small, p->wide * p->high);
-    copy(small.p, p->px, small.n * sizeof *small.p);
-    SIZED(m, lab, small.n);
-    subject_labs(small.p, small.n, d->threads, lab.p);
-    for (size_t y = 0; y < p->high; y++) for (size_t x = 0; x < p->wide; x++) {
-        const V3 c = lab.p[y * p->wide + x];
-        const size_t to = y * LOW / p->high * LOW + x * LOW / p->wide;
-        for (int k = 0; k < 3; k++) AT(low[k], to) += (double)c.c[k];
+    SIZED(m, lab, p->wide * p->high);
+    subject_labs(p->px, lab.n, d->threads, lab.p);
+    // Eight by eight in each of its squares are enough for its mean.
+    for (size_t y = 0; y < LOW * 8; y++) for (size_t x = 0; x < LOW * 8; x++) {
+        const V3 c = lab.p[y * p->high / (LOW * 8) * p->wide + x * p->wide / (LOW * 8)];
+        for (int k = 0; k < 3; k++) low[k].p[y / 8 * LOW + x / 8] += (double)c.c[k];
     }
-    many = (double)(p->wide * p->high) / (LOW * LOW);
-    for (int k = 0; k < 3; k++) for (size_t i = 0; i < LOW * LOW; i++) { low[k].p[i] /= many; all[k] += low[k].p[i] / (LOW * LOW); }
+    for (int k = 0; k < 3; k++) for (size_t i = 0; i < LOW * LOW; i++) { low[k].p[i] /= 64.; all[k] += low[k].p[i] / (LOW * LOW); }
     // Apart by how fine it is, and of the largest what lies along one side alone, and the two strongest waves: a stripe or a chequer is drawn, and so is what has more in it that is smaller.
     double power[2] = {0., 0.}, straight[2] = {0., 0.}, strong[2] = {0., 0.};
     double turn[LOW][2];
@@ -70,6 +65,8 @@ static void laid_often(Dyed *d) {
     for (int k = 0; k < 2; k++) {
         const size_t n = wide_[k], other = wide_[1 - k];
         double is[2] = {0., 0.}, was[2] = {0., 0.};
+        torn[k] = 0.;
+        if (times[k] <= 1.05f) continue;
         // Beside the strongest line there is within it, or a floor's own joints and a chequer's sides would be told.
         for (size_t at = 0; at < n; at += at ? 1 : 12) {
             if (at + 12 > n) break;
@@ -87,8 +84,8 @@ static void laid_often(Dyed *d) {
     }
     #undef PX
     size_t grain = 0;
-    for (size_t y = 1; y + 1 < p->high; y++) for (size_t x = 1; x + 1 < p->wide; x++) { const V3 *c = &lab.p[y * p->wide + x]; grain += fabsf(4.f * c->c[0] - c[-1].c[0] - c[1].c[0] - c[-(ptrdiff_t)p->wide].c[0] - c[p->wide].c[0]) > .008f; }
-    const double grained = (double)grain / (double)(p->wide * p->high);
+    for (size_t y = 1; y + 1 < p->high; y += 4) for (size_t x = 1; x + 1 < p->wide; x++) { const V3 *c = &lab.p[y * p->wide + x]; grain += fabsf(4.f * c->c[0] - c[-1].c[0] - c[1].c[0] - c[-(ptrdiff_t)p->wide].c[0] - c[p->wide].c[0]) > .008f; }
+    const double grained = (double)grain / (double)(p->wide * ((p->high + 1) / 4));
     d->n->tile[0] = (double)mostf(times[0], times[1]);
     d->n->tile[1] = blotch;
     d->n->tile[2] = torn[0];
@@ -107,12 +104,12 @@ static void laid_often(Dyed *d) {
 enum { MOST_WAVE = 1024 };
 typedef struct { float re, im; } Wave;
 LIST(Wave, Waves);
-static void wave(Wave *p, size_t n, size_t step, bool back) {
+/// `turns`: half a circle in n / 2 steps.
+static void wave(Wave *p, size_t n, size_t step, bool back, const Wave *turns) {
     for (size_t i = 1, j = 0; i < n; i++) { size_t bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { const Wave t = p[i * step]; p[i * step] = p[j * step]; p[j * step] = t; } }
     for (size_t l = 2; l <= n; l <<= 1) {
-        const double turn = (back ? 6.283185307179586 : -6.283185307179586) / (double)l;
         for (size_t k = 0; k < l / 2; k++) {
-            const float c = (float)cos(turn * (double)k), s = (float)sin(turn * (double)k);
+            const float c = turns[k * (n / l)].re, s = back ? turns[k * (n / l)].im : -turns[k * (n / l)].im;
             for (size_t i = k; i < n; i += l) {
                 Wave *a = &p[i * step], *b = &p[(i + l / 2) * step];
                 const Wave t = {b->re * c - b->im * s, b->re * s + b->im * c};
@@ -122,10 +119,15 @@ static void wave(Wave *p, size_t n, size_t step, bool back) {
         }
     }
 }
-typedef struct { Wave *p; size_t w, h; bool back, down; } Turn;
-static void spun(void *of, size_t from, size_t to) { const Turn *t = of; for (size_t i = from; i < to; i++) { if (t->down) wave(t->p + i, t->h, t->w, t->back); else wave(t->p + i * t->w, t->w, 1, t->back); } }
-static void waves(Waves *l, size_t w, size_t h, bool back, unsigned threads) {
-    Turn t = {l->p, w, h, back, false};
+typedef struct { Wave *p; size_t w, h; bool back, down; Waves turns[2]; } Turn;
+static void spun(void *of, size_t from, size_t to) { const Turn *t = of; for (size_t i = from; i < to; i++) { if (t->down) wave(t->p + i, t->h, t->w, t->back, t->turns[1].p); else wave(t->p + i * t->w, t->w, 1, t->back, t->turns[0].p); } }
+static void waves(Mem *m, Waves *l, size_t w, size_t h, bool back, unsigned threads) {
+    Turn t = {.p = l->p, .w = w, .h = h, .back = back};
+    for (int k = 0; k < 2; k++) {
+        const size_t n = k ? h : w;
+        SIZED(m, t.turns[k], n / 2);
+        for (size_t i = 0; i < n / 2; i++) { const double a = 6.283185307179586 * (double)i / (double)n; t.turns[k].p[i] = (Wave){(float)cos(a), (float)sin(a)}; }
+    }
     share(h, 16, threads, spun, &t);
     t.down = true;
     share(w, 16, threads, spun, &t);
@@ -135,7 +137,7 @@ static void copied(Dyed *d) {
     const DyedStuff *a = d->a;
     const Picture *p = a->maps[PROBE_COLOR];
     if (p->wide < 128 || p->high < 128 || !a->charts) return;
-    const DyedGrid g = dyed_grid(m, a, p, d->threads);
+    const DyedGrid g = dyed_grid(d, p);
     const size_t w = g.w, h = g.h;
     size_t by = 1, W = 64, H = 64;
     while (w / by > MOST_WAVE / 2 || h / by > MOST_WAVE / 2) by++;
@@ -180,7 +182,7 @@ static void copied(Dyed *d) {
     FILL(f, ((Wave){0.f, 0.f}));
     // The grain and where there is any, both at once: the one as the real numbers, the other as the imaginary.
     for (size_t y = 0; y < sh; y++) for (size_t x = 0; x < sw; x++) if (on.p[y * sw + x] == 1) f.p[y * W + x] = (Wave){soft.p[y * sw + x], 1.f};
-    waves(&f, W, H, false, d->threads);
+    waves(m, &f, W, H, false, d->threads);
     Waves q = {0};
     SIZED(m, q, W * H);
     for (size_t y = 0; y < H; y++) for (size_t x = 0; x < W; x++) {
@@ -189,7 +191,7 @@ static void copied(Dyed *d) {
         const float ar = (s.re + t.re) / 2.f, ai = (s.im - t.im) / 2.f, br = (s.im + t.im) / 2.f, bi = (t.re - s.re) / 2.f;
         q.p[y * W + x] = (Wave){ar * ar + ai * ai, br * br + bi * bi};
     }
-    waves(&q, W, H, true, d->threads);
+    waves(m, &q, W, H, true, d->threads);
     // Its own product with itself moved by so much, for each pixel that has both.
     const double whole_ = (double)used, each = power / whole_, many = (double)(W * H);
     double top = 0., spread = 0., lags = 0.;

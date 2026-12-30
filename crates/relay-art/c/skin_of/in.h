@@ -8,10 +8,10 @@
 #include <stdio.h>
 
 #define SAY(...) jot_fmt(m, __VA_ARGS__)
-typedef struct { Mem *m; const DyedStuff *a; const ProbeFile *f; unsigned threads; Linear line; DyedSpots spots; DyedNumbers *n; ProbeFinds *out; } Dyed;
 /// Which triangle of the stuff each pixel shows, PROBE_NONE for none; one that is laid again and again is all of the first.
 typedef struct { size_t w, h; Ids own; } DyedGrid;
-DyedGrid dyed_grid(Mem *m, const DyedStuff *a, const Picture *p, unsigned threads);
+typedef struct { Mem *m; const DyedStuff *a; const ProbeFile *f; unsigned threads; Linear line; DyedSpots spots; DyedNumbers *n; ProbeFinds *out; DyedGrid grid; } Dyed;      // grid: the last one made, for the next picture is mostly as large
+DyedGrid dyed_grid(Dyed *d, const Picture *p);
 static inline Rgba dyed_px(const Picture *p, const DyedGrid *g, size_t x, size_t y) { return p->px[(y * p->high / g->h) * p->wide + x * p->wide / g->w]; }
 static inline uint32_t dyed_chart(const DyedStuff *a, uint32_t own) { return own == PROBE_NONE ? PROBE_NONE : a->tiles || !a->chart ? 0 : a->chart[own]; }
 static inline Tri3 dyed_tri(const ProbeFile *f, uint32_t t) { Tri3 o; for (size_t k = 0; k < 3; k++) o.p[k] = AT(f->at, AT(f->tris, t).v[k]); return o; }

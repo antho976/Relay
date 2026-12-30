@@ -124,7 +124,7 @@ static void blur(Dyed *d, const DyedGrid *g, const V3s *lab) {
     const DyedStuff *a = d->a;
     Look_ l = {d, g, lab, {0}};
     Patches_ is = {0};
-    if (a->tiles || g->w < 256 || g->h < 256) return;
+    if (g->w < 256 || g->h < 256) return;
     SIZED(m, l.all, (g->w / SQUARE) * (g->h / SQUARE));
     share(l.all.n, 64, d->threads, squares, &l);
     double all = 0., sum = 0., soft = 0., sharp = 0.;
@@ -156,14 +156,14 @@ static void blur(Dyed *d, const DyedGrid *g, const V3s *lab) {
 void dyed_edges(Dyed *d) {
     Mem *m = d->m;
     const Picture *p = d->a->maps[PROBE_COLOR];
-    if (d->a->mat->clear || p->wide < 16 || p->high < 16) return;
-    const DyedGrid g = dyed_grid(m, d->a, p, d->threads);
+    if (d->a->mat->clear || d->a->tiles || p->wide < 16 || p->high < 16) return;
+    const DyedGrid g = dyed_grid(d, p);
     Rgbas px = {0};
     V3s lab = {0};
     SIZED(m, px, g.w * g.h);
     for (size_t y = 0; y < g.h; y++) for (size_t x = 0; x < g.w; x++) px.p[y * g.w + x] = dyed_px(p, &g, x, y);
     SIZED(m, lab, px.n);
     subject_labs(px.p, px.n, d->threads, lab.p);
-    if (!d->a->tiles) beyond(d, &g, &lab);
+    beyond(d, &g, &lab);
     blur(d, &g, &lab);
 }

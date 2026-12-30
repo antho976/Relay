@@ -56,7 +56,9 @@ static void raster(void *of, size_t from, size_t to) {
         }
     }
 }
-DyedGrid dyed_grid(Mem *m, const DyedStuff *a, const Picture *p, unsigned threads) {
+DyedGrid dyed_grid(Dyed *d, const Picture *p) {
+    Mem *m = d->m;
+    const DyedStuff *a = d->a;
     DyedGrid g = {p->wide, p->high, {0}};
     while (g.w > SIDE || g.h > SIDE) { g.w = g.w > 1 ? g.w / 2 : 1; g.h = g.h > 1 ? g.h / 2 : 1; }
     if (a->tiles) { SIZED(m, g.own, g.w * g.h); FILL(g.own, 0); return g; }
@@ -68,10 +70,11 @@ DyedGrid dyed_grid(Mem *m, const DyedStuff *a, const Picture *p, unsigned thread
         boxes += side[0] * side[1];
     }
     while (boxes * (double)g.w * (double)g.h > 5e8 && g.w > 64 && g.h > 64) { g.w /= 2; g.h /= 2; }
+    if (d->grid.own.n && d->grid.w == g.w && d->grid.h == g.h) return d->grid;
     SIZED(m, g.own, g.w * g.h);
     Raster r = {a, &g};
-    share(g.h, BAND_, threads, raster, &r);
-    return g;
+    share(g.h, BAND_, d->threads, raster, &r);
+    return d->grid = g;
 }
 
 // ---- places on the surface
