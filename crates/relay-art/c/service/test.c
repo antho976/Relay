@@ -39,6 +39,9 @@
 // run: falls 22
 // run: ends 6
 // run: sweep 60
+// run: left 1
+// run: tally 60
+// run: hunted 400
 // run: spoilt 1
 // run: states 1
 // run: twins 1
@@ -67,6 +70,7 @@
 // run: shared 300
 // run: listed 3000
 // threads: side 8
+// threads: tally 60
 // threads: falls 8
 // threads: daemon 25
 // threads: turns 5
@@ -88,6 +92,7 @@
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -883,6 +888,175 @@ static void sweep(int many) {
     walk(dir, true);
     mem_close(&m);
     printf("%d files, %zu halves taken away\n", many, halves_);
+}
+/// Whoever reads what is asked is killed at it: the answer comes all the same, under its own id.
+static void hunted(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    uint32_t s = 5;
+    size_t killed = 0;
+    mem_open(&m);
+    work_in(&m, dir);
+    const char *path = fmt3(&m, dir, "run/a.sock");
+    const pid_t pid = daemon_of(&m, path, fmt3(&m, dir, "shelf"));
+    const int fd = line_to(path);
+    for (int i = 0; i < many; i++) {
+        Mem own;
+        mem_open(&own);
+        const char *id = jot_fmt(&own, "\"k%d.\"", i);
+        if (i == 0) { tell(fd, jot_t("{\"op\":\"stats\",\"id\":\"first\"}\n")); until(&own, fd, "\"first\"", &last); }
+        const Pids at = children(&own, pid);
+        // A long line, so that it is read for a while.
+        tell(fd, jot_t(jot_fmt(&own, "{\"op\":\"stats\",\"x\":\"%0400000d\",\"id\":%s}\n", 0, id)));
+        nanosleep(&(struct timespec){.tv_nsec = (long)(next(&s) % 3000000)}, NULL);
+        for (size_t k = 0; k < at.n; k++) killed += !kill(at.p[k], SIGKILL);
+        // One answer for each: what comes first is it.
+        const int n = until(&own, fd, "", &last);
+        if (n != 1 || jot_find(last, id) == SIZE_MAX) SAY("answered without its id: %.*s\n", (int)(last.n < 300 ? last.n : 300), last.p);
+        mem_close(&own);
+    }
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (status) SAY("it ended with %d\n", status);
+    close(fd);
+    walk(dir, true);
+    mem_close(&m);
+    if (killed < (size_t)many / 4) SAY("%zu killed\n", killed);
+    printf("%d lines answered under their own id, whoever was killed\n", many);
+}
+/// Many at once who ask how it stands: its numbers are put together by whoever asks.
+typedef struct { const char *path; int many; } Tally;
+static void *tallied(void *of) {
+    const Tally *x = of;
+    Mem m;
+    Text last;
+    mem_open(&m);
+    const int fd = line_to(x->path);
+    for (int i = 0; i < x->many; i++) {
+        const char *id = jot_fmt(&m, "\"s%d.\"", i);
+        tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"stats\",\"id\":%s}\n", id)));
+        if (until(&m, fd, id, &last) != 1) SAY("stats are not answered\n");
+    }
+    close(fd);
+    mem_close(&m);
+    return NULL;
+}
+static void tally(int many) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Text last;
+    mem_open(&m);
+    work_in(&m, dir);
+    const Tally x = {fmt3(&m, dir, "run/a.sock"), many};
+    const pid_t pid = daemon_of(&m, x.path, fmt3(&m, dir, "shelf"));
+    pthread_t t[6];
+    for (int i = 0; i < 6; i++) if (pthread_create(&t[i], NULL, tallied, (void *)(uintptr_t)&x)) SAY("no thread\n");
+    for (int i = 0; i < 6; i++) pthread_join(t[i], NULL);
+    const int fd = line_to(x.path);
+    tell(fd, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"end\"}\n"));
+    if (until(&m, fd, "\"end\"", &last) != 1) SAY("it does not say that it ends\n");
+    int status = -1;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    if (status) SAY("it ended with %d\n", status);
+    close(fd);
+    walk(dir, true);
+    mem_close(&m);
+    printf("%d times six asked at once\n", many);
+}
+/// What a call that was killed, or had no room left, leaves: nothing that the next one does not take away, and no folder half new.
+static const Tree *left_ask(Service *v, Mem *m, const char *root, const char *ask) {
+    JsonWrong w;
+    return service_handle(v, m, jot_read(m, jot_t(jot_fmt(m, "{%s,\"root\":\"%s\"}", ask, root)), &w), -1);
+}
+static void left(void) {
+    static const char ONE[] = "a = Asset(\"SM_One\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n", WIDE[] = "a = Asset(\"SM_One\")\na.box((.9, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n";
+    static const char EXPORT_[] = "\"op\":\"export\",\"recipe\":\"one.star\",\"dir\":\"out\"", BRIEF_[] = "\"op\":\"brief\",\"path\":\"one.star\",\"asset\":\"SM_One\",\"set\":{\"must\":[\"a flat top\"]}";
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    Wrong w;
+    Bytes was = {0}, now = {0};
+    mem_open(&m);
+    const char *root = work_in(&m, dir), *recipe = fmt3(&m, root, "one.star"), *glb = fmt3(&m, root, "out/SM_One.glb"), *old = fmt3(&m, root, "out/SM_Old.glb"), *mine = fmt3(&m, root, "out/SM_Mine.glb");
+    const pid_t gone = fork();
+    if (!gone) _exit(0);
+    if (waitpid(gone, NULL, 0) != gone) SAY("no process\n");
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    put(recipe, ONE, sizeof ONE - 1);
+    const Tree *a = left_ask(v, &m, root, EXPORT_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    // An export that ended with its manifest in place, before it took away what nobody makes any more. What it says nothing of stays.
+    put(old, "old", 3);
+    put(mine, "mine", 4);
+    put(fmt3(&m, root, "out/.going.json"), "[\"SM_Old.glb\",\"SM_One.glb\",\"../crate.star\",7]", 45);
+    a = left_ask(v, &m, root, EXPORT_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    if (!access(old, F_OK) || !access(fmt3(&m, root, "out/.going.json"), F_OK)) SAY("what the last export had still to take away is there\n");
+    if (access(mine, F_OK) || access(glb, F_OK) || access(fmt3(&m, root, "crate.star"), F_OK)) SAY("more was taken away than that\n");
+    // Room for the model, none for the manifest: the folder stays that of the last export.
+    a = NULL;
+    JsonWrong jw;
+    const char *place = fmt3(&m, root, "out/manifest.json");
+    if (!file_load(&m, glb, 1 << 24, &was, &w) || !file_load(&m, place, 1 << 24, &now, &w)) SAY("%s\n", w.why);
+    Tree *manifest = jot_read(&m, (Text){(const char *)now.p, now.n}, &jw), *other = jot_object(&m);
+    jot_set(&m, other, "asset", jot_words(&m, jot_t("SM_Other")));
+    jot_set(&m, other, "recipe", jot_words(&m, jot_t("other.star")));
+    jot_set(&m, other, "note", jot_words(&m, jot_t(jot_fmt(&m, "%040000d", 0))));
+    jot_push(&m, (Tree *)(uintptr_t)jot_get(manifest, "assets"), other);
+    const Text big = jot_text(&m, manifest, true);
+    put(place, big.p, big.n);
+    put(recipe, WIDE, sizeof WIDE - 1);
+    struct rlimit all, few;
+    if (getrlimit(RLIMIT_FSIZE, &all)) SAY("no limits\n");
+    few = all;
+    few.rlim_cur = 30000;
+    signal(SIGXFSZ, SIG_IGN);
+    if (setrlimit(RLIMIT_FSIZE, &few)) SAY("no limits\n");
+    a = left_ask(v, &m, root, EXPORT_);
+    if (setrlimit(RLIMIT_FSIZE, &all)) SAY("no limits\n");
+    now = (Bytes){0};
+    if (jot_yes(jot_get(a, "ok"))) SAY("a manifest without room for it, and all is well\n");
+    if (!file_load(&m, glb, 1 << 24, &now, &w)) SAY("%s\n", w.why);
+    if (now.n != was.n || memcmp(now.p, was.p, was.n)) SAY("refused, and the model is a new one\n");
+    a = left_ask(v, &m, root, EXPORT_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    // A half of a program that is gone goes with the next write in its place; that of one that is there, and somebody else's file, stay.
+    const char *half = jot_fmt(&m, "%s/art.brief.json.part-%d-0", root, (int)gone), *live = jot_fmt(&m, "%s/art.brief.json.part-%d-9999", root, (int)getpid()), *like = jot_fmt(&m, "%s/art.brief.json.part-%d", root, (int)gone);
+    put(half, "x", 1);
+    put(live, "x", 1);
+    put(like, "x", 1);
+    a = left_ask(v, &m, root, BRIEF_);
+    if (!jot_yes(jot_get(a, "ok"))) SAY("%.*s\n", TREE_T(jot_text(&m, a, false)));
+    if (!access(half, F_OK)) SAY("a dead program's half is there\n");
+    if (access(live, F_OK) || access(like, F_OK)) SAY("another's file was taken away\n");
+    // One that has ended and that nobody has waited for yet is as good as gone.
+    const pid_t late = fork();
+    if (!late) _exit(0);
+    siginfo_t info;
+    if (waitid(P_PID, (id_t)late, &info, WEXITED | WNOWAIT)) SAY("no process\n");
+    half = jot_fmt(&m, "%s/art.brief.json.part-%d-0", root, (int)late);
+    put(half, "x", 1);
+    a = left_ask(v, &m, root, BRIEF_);
+    if (!access(half, F_OK)) SAY("the half of one that nobody has waited for is there\n");
+    waitpid(late, NULL, 0);
+    // The film of a program that is gone.
+    const char *film = jot_fmt(&m, "%s/.film-%d-abcdef.mp4", root, (int)gone), *ours = jot_fmt(&m, "%s/.film-%d-abcdef.mp4", root, (int)getpid());
+    put(film, "x", 1);
+    put(ours, "x", 1);
+    if (service_swept(&m, root, 0, 0) != 1 || !access(film, F_OK) || access(ours, F_OK)) SAY("halves of films\n");
+    // What one that made a call by itself says of it meanwhile, half written.
+    const char *say = jot_fmt(&m, "%s/.relay-art/now.%d.json.tmp%d-3", root, (int)gone, (int)gone);
+    put(say, "x", 1);
+    ClientLocal *l = client_local(&m, v, root, jot_read(&m, jot_t("{\"op\":\"build\",\"path\":\"one.star\"}"), &jw));
+    if (!l) SAY("no call to speak of\n");
+    client_local_done(l);
+    if (!access(say, F_OK)) SAY("what a dead program said of its call is there\n");
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("nothing left of what was ended");
 }
 /// Each is (what lies where, an ask): an answer comes, good or not, and none of them ends the program.
 /// Two recipes put into one folder at once: its manifest holds what both did.
@@ -1708,6 +1882,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "mixed")) mixed(argv[2], argc > 3 ? atoi(argv[3]) : 0);
     else if (!strcmp(argv[1], "spoilt")) spoilt();
     else if (!strcmp(argv[1], "sweep")) sweep(atoi(argv[2]));
+    else if (!strcmp(argv[1], "left")) left();
+    else if (!strcmp(argv[1], "hunted")) hunted(atoi(argv[2]));
+    else if (!strcmp(argv[1], "tally")) tally(atoi(argv[2]));
     else if (!strcmp(argv[1], "tiles")) tiles((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "covers")) covers((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "marks")) marks((unsigned)atoi(argv[2]));

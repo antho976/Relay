@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "id": 48, "method": "tools/call", "params": {"name": "art_export", "arguments": {"recipe": "into%d.star", "dir": "both%d"}, "_meta": {"progressToken": 48}}}

@@ -171,6 +171,7 @@ void duty_names_kept(const char *dir) {
 const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     const char *cut = strrchr(path, '/'), *why = cut && cut > path ? service_folder(m, jot_word_of(m, (Text){path, (size_t)(cut - path)})) : NULL;
     if (why) return why;
+    file_orphans(path);
     const char *tmp = jot_fmt(m, "%s.tmp%s", path, service_unlike(m));
     why = duty_write_new(m, tmp, p, n);
     if (why) return why;
@@ -179,9 +180,10 @@ const char *service_write(Mem *m, const char *path, const void *p, size_t n) {
     duty_names_kept(cut ? cut > path ? jot_word_of(m, (Text){path, (size_t)(cut - path)}) : "/" : ".");
     return NULL;
 }
-/// The program that was writing a file of this name; 0: it is no such name. `X.tmp<pid>-<n>` and `.X.<pid>-<n>.tmp` are of here, `X.part-<pid>-<n>` of file/save.c, `model.part-<pid>-<n>.glb` of adopt.c.
+/// The program that was writing a file of this name; 0: it is no such name. `X.tmp<pid>-<n>` and `.X.<pid>-<n>.tmp` are of here, `X.part-<pid>-<n>` of file/save.c, `model.part-<pid>-<n>.glb` of adopt.c, `.film-<pid>-<letters>.mp4` of view/film_run.c.
 static long writer_of(const char *name) {
     const char *at = NULL, *end = name + strlen(name);
+    if (!strncmp(name, ".film-", 6)) { const size_t k = strspn(name + 6, "0123456789"); return k && k < 10 && name[6 + k] == '-' ? strtol(name + 6, NULL, 10) : 0; }
     if (!strncmp(name, "model.part-", 11) && !strcmp(end - 4, ".glb")) end -= 4;
     for (const char *p = name; (p = strstr(p, ".tmp")); p++) if (p[4]) at = p + 4;
     if (!at) for (const char *p = name; (p = strstr(p, ".part-")); p++) at = p + 6;
@@ -201,9 +203,9 @@ size_t service_swept(Mem *m, const char *dir, int deep, long pid) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         const char *at = joined(m, dir, e->d_name);
         if (lstat(at, &s)) continue;
-        if (S_ISDIR(s.st_mode) && deep) { gone += service_swept(m, at, deep - 1, pid); continue; }
+        if (S_ISDIR(s.st_mode) && deep && strcmp(e->d_name, ".git")) { gone += service_swept(m, at, deep - 1, pid); continue; }
         const long of = S_ISREG(s.st_mode) ? writer_of(e->d_name) : 0;
-        if (of && (pid ? of == pid : access(jot_fmt(m, "/proc/%ld", of), F_OK) != 0) && !unlink(at)) gone++;
+        if (of && (pid ? of == pid : file_dead(of)) && !unlink(at)) gone++;
     }
     if (d) closedir(d);
     return gone;

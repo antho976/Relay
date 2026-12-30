@@ -83,6 +83,38 @@ static Words made_files(Mem *m, const Tree *of) {
 /// A name with no folder in it: only such files are removed from an export folder.
 static bool plain_file(const char *n) { return *n && *n != '.' && !strchr(n, '/') && !strchr(n, '\\') && strcmp(n, "manifest.json"); }
 
+/// What an export has still to take away once its manifest is in place, for the next one to do where it was ended before: no manifest names those files any more.
+static const char GOING[] = ".going.json";
+static bool going_kept(Mem *m, const char *target, const Words *a, const Words *b, const char **why) {
+    const char *at = jot_fmt(m, "%s/%s", target, GOING), *tmp = jot_fmt(m, "%s.tmp%s", at, service_unlike(m));
+    Tree *l = jot_list(m);
+    for (size_t i = 0; i < a->n; i++) jot_push(m, l, jot_words(m, jot_t(a->p[i])));
+    for (size_t i = 0; i < b->n; i++) jot_push(m, l, jot_words(m, jot_t(b->p[i])));
+    if (!l->n) { unlink(at); return true; }
+    const Text t = jot_text(m, l, false);
+    if ((*why = duty_write_new(m, tmp, t.p, t.n))) return false;
+    if (rename(tmp, at)) { *why = service_os(m, errno); unlink(tmp); return false; }
+    return true;
+}
+/// Those of the last one that are there still and that nobody makes now.
+static void going_left(Mem *m, const char *target, const Tree *manifest, const Staged *s, Words *removed, Words *beside) {
+    Bytes b;
+    JsonWrong w;
+    bool any;
+    const Tree *l = NULL;
+    if (!service_read_if(m, jot_fmt(m, "%s/%s", target, GOING), true, &b, &any) && any) l = jot_read(m, (Text){(const char *)b.p, b.n}, &w);
+    if (!l || l->kind != JSON_LIST) return;
+    Words now = made_files(m, manifest);
+    const Tree *others = list_of(manifest, "beside");
+    for (size_t i = 0; i < others->n; i++) file_in(m, others->p[i].is, &now);
+    for (size_t i = 0; i < l->n; i++) {
+        Text t;
+        if (!jot_word(l->p[i].is, &t)) continue;
+        const char *n = jot_word_of(m, t);
+        if (plain_file(n) && !duty_among(&now, n) && !duty_among(removed, n) && !duty_among(beside, n) && !staged(s, n) && !access(jot_fmt(m, "%s/%s", target, n), F_OK)) PUSH(m, *removed, n);
+    }
+}
+
 /// What a game's material needs to look so, for those of `mats` that say it.
 static bool needed(Mem *m, Tree *v, const RStuffs *of, const Words *mats) {
     Tree *all = jot_object(m);
@@ -788,20 +820,31 @@ static bool written(Duty *a, Export *x, Staged *s, Tree **answer) {
         for (size_t i = 0; i < gone.n; i++) if (plain_file(gone.p[i]) && !duty_among(&removed, gone.p[i]) && !duty_among(&beside, gone.p[i]) && !staged(s, gone.p[i]) && !access(jot_fmt(m, "%s/%s", x->target, gone.p[i]), F_OK)) PUSH(m, removed, gone.p[i]);
         jot_set(m, manifest, "beside", list);
     }
-    while (s->l.n) {
+    // The manifest is written before any file is moved in: a drive that is full says so while all is still as it was.
+    const char *place = jot_fmt(m, "%s/manifest.json", x->target), *beside_it = jot_fmt(m, "%s/.manifest.json.%s.tmp", x->target, service_unlike(m));
+    const Text t = jot_text(m, manifest, true);
+    going_left(m, x->target, manifest, s, &removed, &beside);
+    if ((why = duty_write_new(m, beside_it, t.p, t.n))) return WRONG(a, "%s: %s", place, why);
+    const char *going = jot_fmt(m, "%s/%s", x->target, GOING), *here = access(going, F_OK) ? going : NULL;      // of this export alone: it goes if this is refused
+    if (!going_kept(m, x->target, &removed, &beside, &why)) { unlink(beside_it); return WRONG(a, "%s: %s", going, why); }
+    for (const size_t all = s->l.n; s->l.n; s->l.p++, s->l.n--) {
         // Those that are left are cleared away by whoever began this.
         const Staging *v = &s->l.p[0];
-        if (rename(v->from, v->to)) return WRONG(a, "%s: %s", v->to, service_os(m, errno));
-        s->l.p++;
-        s->l.n--;
+        if (!rename(v->from, v->to)) continue;
+        why = service_os(m, errno);
+        unlink(beside_it);
+        if (here) unlink(here);
+        return WRONG(a, "%s: %s%s", v->to, why, s->l.n < all ? jot_fmt(m, ". %zu of the %zu new files are in, beside the manifest of the last export: export again once this is mended", all - s->l.n, all) : "");
     }
     if (guard_trial) guard_trial("export", NULL);
     duty_names_kept(x->target);                                          // before a manifest speaks of them
-    Text t = jot_text(m, manifest, true);
-    if ((why = service_write(m, jot_fmt(m, "%s/manifest.json", x->target), t.p, t.n))) return WRONG(a, "%s", why);
+    if (guard_trial) guard_trial("move", NULL);
+    if (rename(beside_it, place)) { why = service_os(m, errno); unlink(beside_it); if (here) unlink(here); return WRONG(a, "%s: %s. The new files are in, and it is still that of the last export: export again once this is mended", place, why); }
+    duty_names_kept(x->target);
     // What nobody makes any more goes last: whatever ends this before, each file that a manifest names is there.
-    for (size_t i = 0; i < removed.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, removed.p[i]));
-    for (size_t i = 0; i < beside.n; i++) unlink(jot_fmt(m, "%s/%s", x->target, beside.p[i]));
+    bool gone = true;
+    for (int k = 0; k < 2; k++) for (size_t i = 0; i < (k ? &beside : &removed)->n; i++) gone &= !unlink(jot_fmt(m, "%s/%s", x->target, (k ? &beside : &removed)->p[i])) || errno == ENOENT;
+    if (gone && removed.n + beside.n) unlink(going);
 
     Tree *v = jot_object(m), *names = jot_list(m), *pics = jot_list(m);
     for (size_t i = 0; i < out->n; i++) jot_push(m, names, jot_words(m, jot_t(out->p[i].name)));

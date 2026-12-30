@@ -39,5 +39,8 @@ void file_pour_begin(Mem *m, FilePour *to, const char *path);
 void file_pour(FilePour *to, const void *bytes, size_t n);
 /// Puts it in its place; or, where it is not `good` or could not be written, takes it away. Whether it is there now.
 bool file_pour_end(FilePour *to, bool good);
+bool file_dead(long pid);        // whether that program is no more
+/// Takes away what was being written in the place of `path`, here or in service/paths.c, when its program ended: its names, of programs that are no more.
+void file_orphans(const char *path);
 /// A whole file, no longer than `most`.
 bool file_load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w);

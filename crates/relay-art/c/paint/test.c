@@ -4,6 +4,7 @@
 //   test fuzz <n>     n models, layouts and coats spoilt at random: painted, or refused with a reason
 //   test race <n>     n threads that paint with one store of what was found out, and one folder
 // run: all
+// run: swapped
 // run: fuzz 400
 // threads: race 4
 #include <stdio.h>
@@ -903,10 +904,38 @@ static bool camouflage(void) {
     }
     return bad;
 }
+/// What lies on the shelf in another's place is as good as nothing, whole as it is.
+static void swapped(void) {
+    char dir[] = "/tmp/art-paint-XXXXXX", path[200], name[2][500] = {{0}};
+    Mem m;
+    Wrong w;
+    Bytes b = {0}, got;
+    const ShelfKey two[2] = {shelf_key("one", 3), shelf_key("other", 5)};
+    if (!mkdtemp(dir)) SAY("no folder\n");
+    mem_open(&m);
+    Shelf shelf = {.dir = dir, .worth = 0., .cap = SHELF_CAP};
+    for (int i = 0; i < 2; i++) shelf_put(&shelf, "swap", &two[i], &(Bytes){(uint8_t *)(i ? "other" : "one"), i ? 5 : 3, 5});
+    for (int i = 0; i < 2; i++) if (!shelf_get(&m, &shelf, "swap", &two[i], &got) || got.n != (i ? 5 : 3)) SAY("what was put there is not there\n");
+    snprintf(path, sizeof path, "%s/swap", dir);
+    DIR *d = opendir(path);
+    size_t n = 0;
+    for (struct dirent *e; d && (e = readdir(d));) if (e->d_name[0] != '.' && n < 2) snprintf(name[n++], sizeof name[0], "%s/%s", path, e->d_name);
+    if (d) closedir(d);
+    if (n != 2 || !file_load(&m, name[0], 1000, &b, &w) || !file_save(name[1], b.p, b.n, &w)) SAY("nothing to change places\n");
+    n = 0;
+    for (int i = 0; i < 2; i++) n += shelf_get(&m, &shelf, "swap", &two[i], &got);
+    if (n != 1) SAY("another's file was read\n");
+    for (int i = 0; i < 2; i++) unlink(name[i]);
+    rmdir(path);
+    rmdir(dir);
+    mem_close(&m);
+    puts("another's file is not read");
+}
 int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "all")) { if (camouflage()) return 1; all(); }
     else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
     else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
-    else SAY("all, fuzz <n> or race <n>\n");
+    else if (n > 1 && !strcmp(a[1], "swapped")) swapped();
+    else SAY("all, fuzz <n>, race <n> or swapped\n");
     return 0;
 }

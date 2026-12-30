@@ -98,13 +98,13 @@ void service_light(Service *s, bool all) {
 static Tree *stats(Service *s, Mem *m) {
     Tree *v = jot_object(m), *kept = jot_object(m), *parts = jot_object(m), *assets = jot_object(m);
     pthread_mutex_lock(&s->kept_lock);
-    size_t n[4] = {s->entries, s->held, s->hits, s->misses};
+    size_t n[4] = {s->entries, s->held, s->hits, s->misses}, beside = s->beside;
     pthread_mutex_unlock(&s->kept_lock);
     jot_set(m, v, "uptime_s", jot_whole(m, (int64_t)(service_clock() - s->started)));
     jot_set(m, v, "memory_mb", jot_whole(m, (int64_t)(service_resident() >> 20)));
     struct mallinfo2 i = mallinfo2();
     jot_set(m, kept, "things", jot_whole(m, (int64_t)n[0]));
-    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks + mem_large() + s->beside) >> 20)));
+    jot_set(m, kept, "in_use_mb", jot_whole(m, (int64_t)((i.hblkhd + i.uordblks + mem_large() + beside) >> 20)));
     jot_set(m, v, "kept", kept);
     jot_set(m, v, "calls", service_calls(s, m));
     // Parts are not kept by themselves here: an asset is kept whole.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seeds.py <target> <folder>: what a target of c/fuzz begins with, from the repository's own files and a few made here; and beside the folder,
 <target>.dict, the words its texts are written in. The same every time."""
-import base64, glob, io, json, os, random, re, struct, sys, zlib
+import base64, glob, io, json, os, random, re, struct, sys, zipfile, zlib
 
 of, to = sys.argv[1:3]
 top = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
@@ -459,6 +459,21 @@ def by_pil(kinds):
                 pass
 
 
+def npy(kind, shape, values, turned=False):
+    h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
+    h += " " * (-(len(h) + 11) % 64) + "\n"
+    fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H", "<f2": "e"}[kind]
+    return b"\x93NUMPY\1\0" + struct.pack("<H", len(h)) + h.encode() + struct.pack(f"<{len(values)}{fmt}", *values)
+
+
+def npz(how, **arrays):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", how) as z:
+        for k, a in arrays.items():
+            with z.open(zipfile.ZipInfo(k + ".npy"), "w", force_zip64=True) as f: f.write(a)
+    return b.getvalue()
+
+
 def lines(name):
     return [x for x in read(os.path.join(top, "tests/c_recipe", name)).decode().splitlines() if x and x[0] != "#"]
 
@@ -512,18 +527,6 @@ elif of in ("glb", "model", "small", "retopo"):
     else:
         dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode()) + ["18446744073709551615", "4294967295", "65536", "1e300", "-1"])
 elif of in ("npz", "own"):
-    def npy(kind, shape, values, turned=False):
-        h = f"{{'descr': '{kind}', 'fortran_order': {turned}, 'shape': {shape}, }}"
-        h += " " * (-(len(h) + 11) % 64) + "\n"
-        fmt = {"<f4": "f", "<f8": "d", "<i4": "i", "<i8": "q", "<u4": "I", "|u1": "B", "<u2": "H", "<f2": "e"}[kind]
-        return b"\x93NUMPY\1\0" + struct.pack("<H", len(h)) + h.encode() + struct.pack(f"<{len(values)}{fmt}", *values)
-    import zipfile
-    def npz(how, **arrays):
-        b = io.BytesIO()
-        with zipfile.ZipFile(b, "w", how) as z:
-            for k, a in arrays.items():
-                with z.open(zipfile.ZipInfo(k + ".npy"), "w", force_zip64=True) as f: f.write(a)
-        return b.getvalue()
     v, f = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]
     if of == "own":
         # Two triangles on a picture of twenty pixels, its arrays of every kind; and one with a picture beside it.
@@ -677,6 +680,10 @@ elif of == "service":
     asks = re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode()) + re.findall(r'"(\{\\"op.*?\})"\}', read(os.path.join(top, "c/fuzz/fuzz_left.c")).decode())
     for a in asks:
         put(a.replace('\\"', '"').replace("@", "."))
+    for k in ("incense", "smoke", "steam", "chimney", "dust", "fire", "torch", "explosion", "magic"):
+        put(json.dumps({"op": "effect", "kind": k, "out": f"fx/{k}.png", "frames": 2, "size": 48}))
+    for a in ({"op": "grain", "dir": "grain"}, {"op": "trace", "path": "crate.star", "reference": "ref.png"}, {"op": "trace", "reference": "ref.png"}, {"op": "query", "recipe": "crate.star", "q": {"walk": True}}):
+        put(json.dumps(a))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
     dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
 elif of == "keys":
@@ -764,6 +771,64 @@ elif of == "lean":
     # What lies in tests/fuzz/lean are real answers; these are the words it looks for.
     put(b'[{"op":"build","recipe":"a.star"},{"assets":[{"asset":"SM_A","tris":1,"ms":6000.5}],"fails":["SM_A: x: y"],"findings":[{"check":"x","severity":"error","message":"y","fix":"z"}]}]')
     dict_of([f'"{w}"' for w in sorted(set(re.findall(r'"([a-z_]{1,16})"', read(os.path.join(top, "c/service/lean.c")).decode())))] + ["1e-300", "-0.0", "1e300", "[]", "{}", "null", '"a_l < b_l [0.10 -0.00 1.00]"', '"a_r < b_r [-0.10 0.00 1.00]"'])
+elif of == "brought":
+    body = read(os.path.join(top, "tests/c_fig/body.fbx"))
+    of_ = {i: end for i, end in enumerate(re.findall(r'^    \{"in(\.\w+)"', read(os.path.join(top, "c/fuzz/fuzz_brought.c")).decode(), re.M))}
+    n20 = 20
+    tri = npy("<f4", (2, 3, 3), [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0]); uv = npy("<f4", (2, 3, 2), [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
+    row = b"\2\2\0\x10" + (b"\x90\x40" * 4)
+    jpg = []
+    try:
+        from PIL import Image
+        for more in ({"quality": 60}, {"progressive": True}):
+            b = io.BytesIO()
+            Image.frombytes("RGB", (24, 16), bytes((x * k) % 256 for x in range(24 * 16) for k in (3, 5, 7))).save(b, "JPEG", **more)
+            jpg.append(b.getvalue())
+    except ImportError:
+        pass
+    b = next(glbs())
+    long = struct.unpack("<I", b[12:16])[0]
+    j = json.loads(b[20:20 + long])
+    j["buffers"] = [{"byteLength": len(b) - 28 - long, "uri": "data:application/octet-stream;base64," + base64.b64encode(b[28 + long:]).decode()}]
+    some = "Timecode,BlendShapeCount,JawOpen,EyeBlinkLeft,HeadYaw\r\n" + "".join("00:00:00:%02d.000,61,%.2f,%.2f,.1\r\n" % (i, i / 9, 1 - i / 9) for i in range(9))
+    KINDS = {".glb": list(glbs()) + list(glbs_more()) + list(models())[:6], ".fbx": [body, binary_fbx(body, 0), binary_fbx(body, 1)], ".csv": [some.encode(), b"0,1\n", b"time\tjawOpen\n0\t.5\n1\t0"],
+        ".npz": [npz(zipfile.ZIP_STORED, tri=tri, uv=uv, color=npy("|u1", (n20, n20, 3), [i % 256 for i in range(n20 * n20 * 3)])), npz(zipfile.ZIP_DEFLATED, v=npy("<f4", (4, 3), [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), f=npy("<i4", (4, 3), [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]))],
+        ".png": [png(2, 8, 0), png(6, 8, 0, 16, 16), png(3, 4, 0), png(0, 16, 0)], ".jpg": jpg, ".gltf": [json.dumps(j).encode()],
+        ".hdr": [b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 16\n" + row * 4], ".exr": [read(p) for p in files("tests/exr/*.exr", 5000)]}
+    for i, end in of_.items():
+        for b in KINDS[end]:
+            put(bytes([i]) + b)
+    dict_of(re.findall(r'"([A-Za-z_0-9]{2,30})"', read(os.path.join(top, "c/file/glb_read.c")).decode() + read(os.path.join(top, "c/fig/read.c")).decode()) + ["18446744073709551615", "4294967295", "1e300", "nan", "-1", "tri.npy", "uv.npy", "v.npy", "f.npy"])
+elif of == "guard":
+    for i in range(3):
+        put(bytes([i]) + bytes(60))
+        put(bytes([i]) + b"\1\2\3\4\5\1" + "a line\n\nand \u00e9 another\r\n".encode() * 9)
+elif of == "lines":
+    asks = [a.replace('\\"', '"').replace("@", ".") for a in re.findall(r'"(\{\\"op.*?\})"[,\s]', read(os.path.join(top, "c/service/test.c")).decode())]
+    calls = []
+    for a in asks:
+        try: calls.append(json.loads(a))
+        except ValueError: pass
+    for i, a in enumerate(calls):
+        args = {k: v for k, v in a.items() if k not in ("op", "root")}
+        call = {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "art_" + str(a["op"]), "arguments": args, "_meta": {"progressToken": i}}}
+        put(b"\1" + json.dumps(call).encode())
+    for a in ({"method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "ping"}, {"method": "tools/list"}, {"method": "none"}, {"method": "tools/call", "params": {"name": "none"}}):
+        put(b"\1" + json.dumps({"jsonrpc": "2.0", "id": 1, **a}).encode() + b"\n" + json.dumps({"jsonrpc": "2.0", "id": {"a": ["x\n"]}, **a}).encode())
+    for l in ("build crate.star SM_Pole", "check crate.star", "check crate.glb size=[1,2,3] more=[all]", 'query crate.star {"bbox":"SM_Pole"}', "where crate.star 0 .1 1e300", "view crate.star SM_Crate --overlay wear --views front --size 32 --turn 30 --zoom 2 --at 0,0,.1",
+              "view crate.glb overlay=clay from=below size=32", "view crate.star SM_Crate overlay=faults", "diff crate.star photo.star --picture", "export crate.star out SM_Pole --godot", "export crate.star web --web small=prop kb=200", 'export crate.star out --accept [{"check":"poke","of":"x","why":"y"}]',
+              "rig body.fbx clip=Walk", "film body.fbx clip=Walk size=32 times=[0,.5]", "convert crate.glb small.glb small=prop", "adopt crate.glb", "render crate.star SM_Pole size=24 samples=1", 'match crate.star {"reference":"ref.png"}', 'match {"reference":["ref.png"],"points":{}}',
+              "review crate.star", 'brief crate.star asset=SM_Pole set={"must":["a"]}', "snap crate.star label=one", "show crate.star title=x", "grain grain --pictures", "effect smoke size=32 frames=2", "spec", "spec render light", "stats --pretty", "stats --full", "stop force=true", "stop --force"):
+        put(b"\0" + "\n".join(l.split(" ")).encode())
+    words = re.findall(r'"([A-Za-z_-][A-Za-z_0-9-]{1,20})"', "".join(read(p).decode() for p in files("c/service/*.c", 200000)))
+    dict_of([f"\n{w}\n" for w in words] + [f'"{w}":' for w in words] + ["art_", "=", "[", "{", "]", "}", "crate.star", "SM_Pole", '"arguments":', "tools/call", "\n", "1e300", "-1"])
+elif of == "shelf":
+    # Each file of each story: one length or number of its head another, one bit, cut, with the ones it was made into not there.
+    for story in range(8):
+        for file in range(12):
+            for gone in (0, 0xFFFF):
+                put(bytes([story, file, gone & 255, gone >> 8, 1]) + struct.pack("<I4B", rng.randrange(64), 128 + rng.choice((0, 3, 4, 5, 7)), rng.randrange(13), 0, 0))
+                put(bytes([story, file, gone & 255, gone >> 8, 0]) + struct.pack("<I4B", rng.randrange(1 << 20), rng.randrange(8), rng.randrange(256), 1, 1))
 else:
     sys.exit(f"no seeds for {of}")
 print(f"{of}: {n} seeds")

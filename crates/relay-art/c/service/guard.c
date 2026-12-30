@@ -375,7 +375,7 @@ static const char *kept(Guard *g, Mem *m, const Fall *f, const char *at, const c
 }
 /// What a process that has ended was writing.
 static void swept(const Guard *g, Mem *m, const char *root, long pid) {
-    if (root && root[0] == '/') service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, pid);
+    if (root && root[0] == '/') { service_swept(m, jot_fmt(m, "%s/.relay-art", root), 4, pid); service_swept(m, root, 3, pid); }
     if (g->set.shelf) service_swept(m, g->set.shelf, 2, pid);
 }
 static Tree *told(Guard *g, Mem *m, const Fall *f, const char *call, const char *at, const char *root, int line) {
@@ -497,6 +497,11 @@ void guard_ask(Guard *g, Mem *m, int line, bool whole, int client, GuardSaid *ou
     const Text none = {"", 0};
     *out = (GuardSaid){.fd = -1, .text = none, .id = none};
     int came = asked(g, m, GUARD_READ, line, whole, NULL, client, NULL, false, &h, t, &file, &p, &f, &why);
+    // Somebody else ended the one that read it, and under what id it is to be answered only who has read it knows. To read a line changes nothing: another does.
+    for (int again = 0; again < 3 && came == FELL && WIFSIGNALED(f.status) && WTERMSIG(f.status) == SIGKILL; again++) {
+        f = (Fall){0};
+        came = asked(g, m, GUARD_READ, line, whole, NULL, client, NULL, false, &h, t, &file, &p, &f, &why);
+    }
     // Of an MCP server the same process goes on with what it has read.
     if (g->set.mcp) {
         Text id = {"null", 4};
