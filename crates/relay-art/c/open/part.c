@@ -1,5 +1,6 @@
 // Faces as a solid that knows where it came from, and a solid like that as skin again.
 #include "open/in.h"
+#include "solid/solid.h"
 
 OpenMarks open_marks(const char *name, size_t step) {
     // By a sum of the name: a recipe's own marks have words, and two figures' parts may be in one solid.
@@ -366,5 +367,17 @@ OpenWhy open_back(Mem *m, const Mesh *solid, const Figure *from, const OpenMarks
     }
     out->was = w.was; out->own = w.own; out->fresh = w.fresh;
     mem_close(&own);
+    return NULL;
+}
+OpenWhy open_thinned(Mem *m, const Mesh *from, Flags in, Mesh *solid) {
+    const double finer = 4., few = 4000.;
+    double had = 0., now = 0.; size_t n = 0; Mesh less; const char *why;
+    for (size_t t = 0; t < in.n; t++) if (in.p[t]) { n++; had += (double)len(open_face(from, t)); }
+    const Mesh g = mesh_triangulate(m, solid);
+    for (size_t t = 0; t < faces_of(&g); t++) now += (double)len(open_face(&g, t));
+    const double most_ = most((double)n * finer * (had > 0. ? now / had : 1.), few);
+    if ((double)faces_of(&g) < 1.5 * most_) return NULL;
+    if ((why = solid_fewer(m, &g, (size_t)most_, 0.f, &less))) return why;
+    *solid = less;
     return NULL;
 }

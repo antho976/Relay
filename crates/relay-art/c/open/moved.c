@@ -1,12 +1,13 @@
 // Where a place by the skin was before it was moved.
 #include "open/in.h"
 
-struct OpenMoved { Bvh tree; Ids of; OpenShifts all; };
-const struct OpenMoved *open_moved(Mem *m, const Mesh *g, Ids of, OpenShifts all, unsigned threads) {
+struct OpenMoved { Bvh tree; Tri3s skin; Ids of; OpenShifts all; };
+const struct OpenMoved *open_moved(Mem *m, Tri3s skin, Ids of, OpenShifts all, unsigned threads) {
     size_t cap = 0; struct OpenMoved *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
-    *o = (struct OpenMoved){bvh_new(m, mesh_tri3s(m, g->at, g->corners), threads), of, all};
+    *o = (struct OpenMoved){bvh_new(m, skin, threads), skin, of, all};
     return o;
 }
+void open_moved_of(const struct OpenMoved *o, Tri3s *skin, Ids *of, OpenShifts *all) { *skin = o->skin; *of = o->of; *all = o->all; }
 static bool frame(const Tri3 *t, V3 o[3]) {
     const V3 a = sub(t->p[1], t->p[0]), n = cross(a, sub(t->p[2], t->p[0]));
     o[0] = unit(a); o[2] = unit(n); o[1] = cross(o[2], o[0]);

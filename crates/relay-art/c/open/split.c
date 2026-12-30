@@ -181,7 +181,6 @@ static void ask_some(void *of, size_t from, size_t to) {
     for (size_t v = from; v < to; v++) {
         const V3 p = AT(a->f->mesh.at, v); float g = FLT_MAX;
         if (a->limb) { const Hang *h = &AT(a->f->skin, v); float s = 0.f; for (int k = 0; k < HANGS; k++) if (h->c[k].by > 0.f && AT(*a->limb, h->c[k].bone)) s += h->c[k].by; g = s - 0.5f; }
-        if (w->boxed) for (int k = 0; k < 3; k++) g = leastf(g, leastf(p.c[k] - w->box.lo.c[k], w->box.hi.c[k] - p.c[k]));
         if (w->round) g = leastf(g, w->r - len(sub(p, w->at)));
         AT(a->g, v) = g;
     }
@@ -195,8 +194,8 @@ static uint32_t on_edge(const Made *all, size_t n, uint32_t a, uint32_t b) {
     if (lo >= n || all[lo].key != key) give_up("an edge that was not cut");
     return all[lo].v;
 }
-/// Triangles that go over the line where `g` is 0, those in `may`, cut in two. `in`: by face then, whether it is above.
-static void cut(Mem *m, Figure *f, Floats g, Flags may, Flags *in) {
+/// Triangles that go over the line where `g` is 0, those in `may`, cut in two. `in`: by face then, whether it is above. `snap`: how far from 0 a point may be put there.
+static void cut(Mem *m, Figure *f, Floats g, Flags may, float snap, Flags *in) {
     Mesh *mesh = &f->mesh; const size_t tris = faces_of(mesh); Mem own; Floats shorts = {0}; Flags crossed = {0}; size_t many = 0;
     mem_open(&own);
     // A point as good as on the line is put on it, or there would be slivers.
@@ -210,7 +209,7 @@ static void cut(Mem *m, Figure *f, Floats g, Flags may, Flags *in) {
         AT(shorts, AT(same, a)) = leastf(AT(shorts, AT(same, a)), l);
         AT(shorts, AT(same, b)) = leastf(AT(shorts, AT(same, b)), l);
     }
-    for (size_t v = 0; v < g.n; v++) { const float l = AT(shorts, AT(same, v)); if (l < FLT_MAX && fabsf(g.p[v]) < 0.22f * l) g.p[v] = 0.f; }
+    for (size_t v = 0; v < g.n; v++) { const float l = AT(shorts, AT(same, v)); if (l < FLT_MAX && fabsf(g.p[v]) < leastf(0.22f * l, snap)) g.p[v] = 0.f; }
     SIZED(&own, crossed, tris);
     LIST(Made, Mades);
     Mades made = {0};
@@ -220,6 +219,22 @@ static void cut(Mem *m, Figure *f, Floats g, Flags may, Flags *in) {
         crossed.p[t] = AT(may, t) && over && under;
         many += crossed.p[t];
         for (int k = 0; crossed.p[t] && k < 3; k++) { const uint32_t a = v[k], b = v[(k + 1) % 3]; if (AT(g, a) * AT(g, b) < 0.f) PUSH(&own, made, ((Made){(uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a), 0})); }
+    }
+    // A face beside it that is not meant gets the same point on the edge they share, or there would be a slit: by edge, 1, 2 and 4.
+    Flags shared = {0}; Mades places = {0};
+    SIZED(&own, shared, tris);
+    FILL(shared, 0);
+    for (size_t i = 0; i < made.n; i++) { const uint32_t a = AT(same, (uint32_t)(made.p[i].key >> 32)), b = AT(same, (uint32_t)made.p[i].key); PUSH(&own, places, ((Made){(uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a), 0})); }
+    if (places.n) qsort(places.p, places.n, sizeof *places.p, by_key);
+    for (size_t t = 0; many && t < tris; t++) {
+        const uint32_t *v = &mesh->corners.p[t * 3];
+        for (int k = 0; !AT(may, t) && k < 3; k++) {
+            const uint32_t a = v[k], b = v[(k + 1) % 3], p = AT(same, a), q = AT(same, b);
+            if (!(AT(g, a) * AT(g, b) < 0.f) || !bsearch(&(Made){(uint64_t)(p < q ? p : q) << 32 | (p < q ? q : p), 0}, places.p, places.n, sizeof *places.p, by_key)) continue;
+            shared.p[t] |= (uint8_t)(1 << k);
+            PUSH(&own, made, ((Made){(uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a), 0}));
+        }
+        if (shared.p[t] & (shared.p[t] - 1)) crossed.p[t] = 1;
     }
     if (!many) {
         *in = (Flags){0};
@@ -244,6 +259,14 @@ static void cut(Mem *m, Figure *f, Floats g, Flags may, Flags *in) {
     #define CORNER(c, v) do { PUSH(m, corners, c); PUSH(m, at, v); } while (0)
     for (size_t t = 0; t < tris; t++) {
         const uint32_t *v = &mesh->corners.p[t * 3], c0 = (uint32_t)t * 3;
+        if (shared.p[t] && !crossed.p[t]) {
+            // One edge of it has a point more: from there to the corner across.
+            const uint32_t k = shared.p[t] == 1 ? 0 : shared.p[t] == 2 ? 1 : 2, j = (k + 1) % 3, l = (k + 2) % 3, w = on_edge(made.p, kept, v[k], v[j]); const float a = AT(g, v[k]), b = AT(g, v[j]); const OpenMid mid = {c0 + k, c0 + j, a / (a - b)};
+            CORNER(((OpenMid){c0 + k, c0 + k, 0.f}), v[k]); CORNER(mid, w); CORNER(((OpenMid){c0 + l, c0 + l, 0.f}), v[l]);
+            CORNER(mid, w); CORNER(((OpenMid){c0 + j, c0 + j, 0.f}), v[j]); CORNER(((OpenMid){c0 + l, c0 + l, 0.f}), v[l]);
+            for (int i = 0; i < 2; i++) { PUSH(m, face, (uint32_t)t); PUSH(m, is, 0); }
+            continue;
+        }
         if (!crossed.p[t]) {
             float s = 0.f;
             for (uint32_t k = 0; k < 3; k++) { CORNER(((OpenMid){c0 + k, c0 + k, 0.f}), v[k]); s += withinf(AT(g, v[k]), -1.f, 1.f); }
@@ -265,7 +288,7 @@ static void cut(Mem *m, Figure *f, Floats g, Flags may, Flags *in) {
                 const size_t q[3] = {other ? 1 : 0, other ? k + 1 : k, other ? (k + 2) % 4 : k + 1};
                 for (int e = 0; e < 3; e++) CORNER(c[q[e]], w[q[e]]);
                 PUSH(m, face, (uint32_t)t);
-                PUSH(m, is, (uint8_t)side);
+                PUSH(m, is, side && AT(may, t));
             }
         }
     }
@@ -289,6 +312,44 @@ static void cut(Mem *m, Figure *f, Floats g, Flags may, Flags *in) {
     *in = is;
     mem_close(&own);
 }
+static const char GOES[] = "open goes";                       // by face: 1 it is meant, whole; 2 it may be cut
+static const float SNAP = 0.003f;                            // metres
+/// A box, by its middle; a face that lies on a side of the box is in it if what it is the skin of is.
+static bool in_box(const Mesh *g, size_t t, Box3 b) {
+    const Tri3 x = open_tri(g, t); const V3 c = mul(add(add(x.p[0], x.p[1]), x.p[2]), 1.f / 3.f), n = unit(open_face(g, t));
+    for (int k = 0; k < 3; k++) {
+        const float lo = c.c[k] - b.lo.c[k], hi = b.hi.c[k] - c.c[k];
+        if (fabsf(n.c[k]) > 0.999f && (fabsf(lo) < 1e-5f || fabsf(hi) < 1e-5f)) { if (fabsf(lo) < 1e-5f ? n.c[k] > 0.f : n.c[k] < 0.f) return false; }
+        else if (lo < 0.f || hi < 0.f) return false;
+    }
+    return true;
+}
+/// Cut along a plane, as far as the box goes.
+static void sliced(Mem *m, Figure *f, int axis, float at, Box3 b) {
+    const Mesh *g = &f->mesh; const Ids *goes = open_ids(g, GOES, BY_FACE); Flags may = {0}, in; Floats h = {0}; bool any = false;
+    SIZED(m, may, faces_of(g));
+    for (size_t t = 0; t < may.n; t++) {
+        const Tri3 x = open_tri(g, t); bool in_ = (AT(*goes, t) & 2u) != 0;
+        for (int k = 0; k < 3; k++) { const float lo = leastf(x.p[0].c[k], leastf(x.p[1].c[k], x.p[2].c[k])), hi = mostf(x.p[0].c[k], mostf(x.p[1].c[k], x.p[2].c[k])); in_ = in_ && lo <= b.hi.c[k] && hi >= b.lo.c[k] && (k != axis || (lo < at && hi > at)); }
+        may.p[t] = in_;
+        any |= in_;
+    }
+    if (!any) return;
+    SIZED(m, h, g->at.n);
+    for (size_t v = 0; v < h.n; v++) h.p[v] = g->at.p[v].c[axis] - at;
+    cut(m, f, h, may, SNAP, &in);
+}
+/// A plank has points at its ends alone: near a ball it gets as many as it takes to be cut round.
+static void finer(Mem *m, Figure *f, V3 at, float r) {
+    enum { EACH = 7 };
+    const Mesh *g = &f->mesh; const Ids *goes = open_ids(g, GOES, BY_FACE); const Box3 b = {sub(at, v3(r, r, r)), add(at, v3(r, r, r))}; bool coarse = false;
+    for (size_t t = 0; t < faces_of(g) && !coarse; t++) {
+        const Tri3 x = open_tri(g, t); bool in = (AT(*goes, t) & 2u) != 0; float l = 0.f;
+        for (int k = 0; k < 3; k++) { in = in && leastf(x.p[0].c[k], leastf(x.p[1].c[k], x.p[2].c[k])) <= b.hi.c[k] && mostf(x.p[0].c[k], mostf(x.p[1].c[k], x.p[2].c[k])) >= b.lo.c[k]; l = mostf(l, len(sub(x.p[k], x.p[(k + 1) % 3]))); }
+        coarse = in && l > r;
+    }
+    if (coarse) for (int k = 0; k < 3; k++) for (int i = 0; i < EACH; i++) sliced(m, f, k, at.c[k] + r * (2.f * (float)i / (float)(EACH - 1) - 1.f), b);
+}
 OpenWhy open_split(Mem *m, Figure *f, const OpenWhat *w, unsigned threads, Flags *in) {
     const size_t tris = faces_of(&f->mesh); Ids mat; const Words mats = open_mats(f, &mat); const Ids *part = open_ids(&f->mesh, "part", BY_FACE);
     if (f->mesh.corners.n != tris * 3 || f->skin.n != f->mesh.at.n) return "it is not of triangles that hang on bones";
@@ -308,23 +369,31 @@ OpenWhy open_split(Mem *m, Figure *f, const OpenWhat *w, unsigned threads, Flags
     Asked a = {.f = f, .w = w};
     if (boned) { limb = open_limb(m, f, w->names); a.limb = &limb; }
     if (boned && w->names.n) for (size_t t = 0; t < tris; t++) if (whole.p[t] && !(w->boxed || w->round)) may.p[t] = 0;
-    SIZED(m, a.g, f->mesh.at.n);
-    share(a.g.n, 4096, threads, ask_some, &a);
     if (!boned && !w->boxed && !w->round) { *in = may; }
     else {
-        // Which faces are whole ones has to go along with the cut.
-        Mesh with = f->mesh; Data d = {.kind = OF_U32};
+        // Which faces are whole ones, and which may be cut, has to go along with it.
+        Mesh with = f->mesh; Data d = {.kind = OF_U32}; Ids all = {0};
         with.layers = COPY_OF(m, with.layers);
         d.u32 = (Ids){0};
         SIZED(m, d.u32, tris);
-        for (size_t t = 0; t < tris; t++) d.u32.p[t] = boned && whole.p[t] && !may.p[t] && (!part || part->p[t] < w->parts);
-        open_layer(m, &with, "open whole", BY_FACE, d);
+        for (size_t t = 0; t < tris; t++) d.u32.p[t] = (uint32_t)(boned && whole.p[t] && !may.p[t] && (!part || part->p[t] < w->parts)) | (may.p[t] ? 2u : 0u);
+        open_layer(m, &with, GOES, BY_FACE, d);
         f->mesh = with;
-        cut(m, f, a.g, may, in);
-        const Ids *all = open_ids(&f->mesh, "open whole", BY_FACE);
-        for (size_t t = 0; all && t < in->n; t++) in->p[t] |= AT(*all, t) != 0;
+        if (w->boxed) for (int k = 0; k < 3; k++) { sliced(m, f, k, w->box.lo.c[k], w->box); sliced(m, f, k, w->box.hi.c[k], w->box); }
+        if (w->round) finer(m, f, w->at, w->r);
+        all = *open_ids(&f->mesh, GOES, BY_FACE);
+        may = (Flags){0};
+        SIZED(m, may, all.n);
+        for (size_t t = 0; t < all.n; t++) may.p[t] = (all.p[t] & 2u) && (!w->boxed || in_box(&f->mesh, t, w->box));
+        if (boned || w->round) {
+            SIZED(m, a.g, f->mesh.at.n);
+            share(a.g.n, 4096, threads, ask_some, &a);
+            cut(m, f, a.g, may, boned ? FLT_MAX : SNAP, in);
+            all = *open_ids(&f->mesh, GOES, BY_FACE);
+        } else *in = may;
+        for (size_t t = 0; t < in->n; t++) in->p[t] |= AT(all, t) & 1u;
         size_t k = 0;
-        for (size_t i = 0; i < f->mesh.layers.n; i++) if (strcmp(f->mesh.layers.p[i].name, "open whole")) f->mesh.layers.p[k++] = f->mesh.layers.p[i];
+        for (size_t i = 0; i < f->mesh.layers.n; i++) if (strcmp(f->mesh.layers.p[i].name, GOES)) f->mesh.layers.p[k++] = f->mesh.layers.p[i];
         f->mesh.layers.n = k;
     }
     size_t n = 0;

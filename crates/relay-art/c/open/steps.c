@@ -328,13 +328,28 @@ static size_t held_most(const Doing *s, const V3s *line) {
     for (size_t j = 0; j < by.n; j++) if (by.p[j] > by.p[best]) best = j;
     return best;
 }
-/// Without what closed it where it was cut.
+/// Without what closed it where it was cut, however many faces that is of by now.
 static void uncovered(Mem *m, OpenSkin *p, const V3s *line) {
-    Flags keep = {0}; V3 at; const V3 mid = mean(line); const float wide_ = open_ring_wide(line);
+    Flags keep = {0}, on = {0}, lid = {0}; V3 at; const V3 mid = mean(line), up = facing(line); const float wide_ = open_ring_wide(line); const Ids same = open_same(m, p->mesh.at);
+    SIZED(m, on, same.n);
+    FILL(on, 0);
+    for (size_t v = 0; v < p->was.n; v++) if (open_ring_far(line, p->was.p[v], &at) < 1e-4f) AT(on, AT(same, v)) = 1;
     for (size_t t = 0; t < p->fresh.n; t++) {
-        bool lid = p->fresh.p[t] != 0;
-        for (size_t c = 0; lid && c < 3; c++) { const uint32_t v = p->mesh.corners.p[t * 3 + c]; lid = open_ring_far(line, AT(p->was, v), &at) < 1e-4f || (!AT(p->own, v) && len(sub(p->was.p[v], mid)) < 0.5f * wide_); }
-        PUSH(m, keep, !lid);
+        bool is = p->fresh.p[t] != 0;
+        for (size_t c = 0; is && c < 3; c++) { const V3 d = sub(AT(p->was, p->mesh.corners.p[t * 3 + c]), mid); is = open_ring_far(line, add(d, mid), &at) < 1e-4f || (len(d) < 1.1f * wide_ && fabsf(dot(d, up)) < 0.35f * wide_); }
+        PUSH(m, lid, is);
+        PUSH(m, keep, 1);
+    }
+    // Only what hangs together with the line.
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t t = 0; t < lid.n; t++) {
+            if (!lid.p[t] || !keep.p[t]) continue;
+            const uint32_t *v = &AT(p->mesh.corners, t * 3 + 2) - 2;
+            if (!on.p[AT(same, v[0])] && !on.p[AT(same, v[1])] && !on.p[AT(same, v[2])]) continue;
+            for (int c = 0; c < 3; c++) on.p[same.p[v[c]]] = 1;
+            keep.p[t] = 0; more = true;
+        }
     }
     *p = picked(m, p, keep, false);
 }
@@ -351,6 +366,7 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step, 
     if (!made) return false;
     #define NOT(x) do { if ((why = (x))) { s->why = rig_words(m, "put(): %s", why); return false; } } while (0)
     NOT(open_split(m, &from, &w, s->n->threads, &in));
+    NOT(open_thinned(m, &from.mesh, in, &solid));
     const Ids same = open_same(m, from.mesh.at); const OpenRings rings = open_rings(m, &from.mesh, same, in); LIST(V3s, Lines); Lines lines = {0};
     for (size_t i = 0; i < rings.n; i++) PUSH(m, lines, line_of(m, &from.mesh, &rings.p[i]));
     limb = open_limb(m, &from, w.names);
@@ -396,16 +412,7 @@ static bool put(Doing *s, const ROpenStep *k, const Figure *was, uint32_t step, 
     if (guest) moved_in(s, &part, guest);
     marked(m, &part, inside_of(s, &k->inside), step);
     if (ends) { cuts[0] = s->holes.p[end].line; uncovered(m, &part, &lines.p[0]); }
-    if (back) {
-        // Without what closed it there.
-        Flags keep = {0}; V3 at;
-        for (size_t t = 0; t < part.fresh.n; t++) {
-            bool lid = part.fresh.p[t] != 0;
-            for (size_t c = 0; lid && c < 3; c++) { const uint32_t v = part.mesh.corners.p[t * 3 + c]; bool near = false; for (size_t i = 0; i < lines.n && !near; i++) near = open_ring_far(&cuts[i], AT(part.mesh.at, v), &at) < 1e-4f || (!AT(part.own, v) && len(sub(part.mesh.at.p[v], mean(&cuts[i]))) < 0.5f * open_ring_wide(&cuts[i])); lid = near; }
-            PUSH(m, keep, !lid);
-        }
-        part = picked(m, &part, keep, false);
-    }
+    for (size_t i = 0; back && i < lines.n; i++) uncovered(m, &part, &lines.p[i]);
     // ---- its bones: those there are where nothing was said, else a set of its own
     if (root != NO_BONE) {
         const Pose went = open_went(m, &from, &part, limb);
@@ -497,7 +504,7 @@ static bool done(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, F
     if (!ok) { *why = s.why; return false; }
     closed(&s);
     coloured(&s);
-    if (s.shifts.n) s.f.moved = open_moved(m, &s.f.mesh, *open_ids(&s.f.mesh, MOVED, BY_FACE), s.shifts, n->threads);
+    if (s.shifts.n) s.f.moved = open_moved(m, mesh_tri3s(m, s.f.mesh.at, s.f.mesh.corners), *open_ids(&s.f.mesh, MOVED, BY_FACE), s.shifts, n->threads);
     drop_layer(m, &s.f.mesh, FRESH); drop_layer(m, &s.f.mesh, STEP); drop_layer(m, &s.f.mesh, MOVED);
     *f = s.f;
     *at = r->span;

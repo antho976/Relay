@@ -43,7 +43,7 @@ size_t open_nearest(const OpenBoxes *boxes, V3 at) {
     return best;
 }
 OpenWhy open_pieces(Mem *m, const Mesh *solid, Ids which, const OpenWhat *w, bool rest, unsigned threads, Mesh *out) {
-    Mem own; OpenBoxes boxes = {0}; Flags in = {0}, some = {0}; OpenWhy why = NULL; const bool cut = w->boxed || w->round;
+    Mem own; OpenBoxes boxes = {0}; Flags in = {0}, some = {0}; OpenWhy why = NULL; const bool cut = w && (w->boxed || w->round);
     mem_open(&own);
     Mesh g = cut && solid->corners.n != faces_of(solid) * 3 ? mesh_triangulate(&own, solid) : *solid;
     const Ids of = open_shells(&own, &g, &boxes);

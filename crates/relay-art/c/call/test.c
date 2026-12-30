@@ -23,11 +23,14 @@
 // run: all ../tests/c_recipe/far.txt
 // run: all ../tests/c_recipe/goods.txt
 // run: all ../tests/c_recipe/stages_written.txt
+// run: all ../tests/c_recipe/opened_written.txt
 // run: asked
 // run: refused ../tests/c_recipe/refused.txt
 // run: refused ../tests/c_recipe/far_refused.txt
 // run: refused ../tests/c_recipe/goods_refused.txt
+// run: refused ../tests/c_recipe/opened_refused.txt
 // run: shown ../tests/c_recipe/refused.txt
+// run: spoil ../tests/c_recipe/opened_written.txt 300
 // run: all ../tests/c_recipe/rolling.txt
 // run: refused ../tests/c_recipe/refused_rolling.txt
 // run: spoil ../tests/c_recipe/rolling.txt 2000
@@ -213,7 +216,7 @@ static void every(const All *all, size_t *good, size_t *bytes) {
 static void *runs(void *of) { size_t good = 0, bytes = 0; every(of, &good, &bytes); return NULL; }
 // ---- an example for every call
 /// What the letters of the examples stand for, before one is run.
-static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
+static const char LETTERS[] = "a = Asset(\"SM_A\")\ns = solid.box((1, 1, 1))\na.add(s, \"Steel\")\none = s\nother = s\nbody = s\nground = s\nband = solid.box((.1, .1, .01), at=(0, 0, .5))\nkit = world.kit({\"Oak\": s})\nwood = s\nx = 1.\ny = 1.\nland = \"SM_A\"\nfield = tex.edge(.004)\nrng = Rng(\"x\")\n";
 static const char *letter(const char *e) {
     static const struct { const char *of, *is; } FIRST[] = {
         {"x.", "x = xf()\n"}, {"far.", "a.done()\n"}, {"k.", "k = world.pieces(\"Keep\", \"castle\", pieces=\"used\")\n"}, {"world.water", "land = world.terrain(200, 40, \"valley\", streams=[[(-90, 0), (90, 0)]])\n"}, {"c.robot", "f = Figure(\"SK_F\").robot(\"mech\")\nc = f.clip(\"C\")\n"}, {"c.serpent", "f = Figure(\"SK_F\").serpent(\"viper\")\nc = f.clip(\"C\")\n"}, {"c.bird", "f = Figure(\"SK_F\").bird(\"crow\")\nc = f.clip(\"C\")\n"}, {"c.insect", "f = Figure(\"SK_F\").insect(\"ant\", tris=4000)\nc = f.clip(\"C\")\n"},

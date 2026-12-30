@@ -213,6 +213,7 @@ RShape recipe_refiled(Mem *m, const RShape *s, bool top, bool sculpted, RecipeRe
     RSolid *n = mem_grow(m, NULL, &cap, 1, sizeof *n);
     *n = *o;
     if (o->is == SOLID_SCULPT) { cap = 0; n->sculpt = mem_grow(m, NULL, &cap, 1, sizeof *n->sculpt); *n->sculpt = *o->sculpt; }
+    if (o->is == SOLID_MODEL) { cap = 0; n->model = mem_grow(m, NULL, &cap, 1, sizeof *n->model); *n->model = *o->model; }
     if (o->is == SOLID_MIX) { n->mix.with = (RShapes){0}; for (size_t i = 0; i < o->mix.with.n; i++) PUSH(m, n->mix.with, recipe_refiled(m, &o->mix.with.p[i], false, sculpted, by, of)); }
     *(RShape *)(uintptr_t)under(n) = recipe_refiled(m, under(o), top, sculpted, by, of);
     return (RShape){.is = SHAPE_SOLID, .solid = n};
@@ -233,6 +234,7 @@ RShape recipe_shared(Mem *m, const RShape *s, uint32_t by) {
     RSolid *n = mem_grow(m, NULL, &cap, 1, sizeof *n);
     *n = *o;
     if (o->is == SOLID_SCULPT) { cap = 0; n->sculpt = mem_grow(m, NULL, &cap, 1, sizeof *n->sculpt); *n->sculpt = *o->sculpt; n->sculpt->share = by; }
+    if (o->is == SOLID_MODEL) { cap = 0; n->model = mem_grow(m, NULL, &cap, 1, sizeof *n->model); *n->model = *o->model; }
     if (o->is == SOLID_MIX) { n->mix.with = (RShapes){0}; for (size_t i = 0; i < o->mix.with.n; i++) PUSH(m, n->mix.with, recipe_shared(m, &o->mix.with.p[i], by)); }
     *(RShape *)(uintptr_t)under(n) = recipe_shared(m, under(o), by);
     return (RShape){.is = SHAPE_SOLID, .solid = n};

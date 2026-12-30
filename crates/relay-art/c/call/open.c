@@ -170,11 +170,11 @@ static CallKit out_of(Star *s, CallKit *k, Bound *b) {
 }
 static Val handed(Star *s, CallKit k) { return BAD ? WRONG_ : k.parts.n == 1 ? call_solid(s, k.parts.p[0].shape) : call_kit(s, k); }
 Val call_kit_take(CALL_ARGS) { UNUSED_; BOUND(b); if (!star_bind(s, &b, "take", KIT_TAKE, COUNT(KIT_TAKE), 0, a[0], a[1])) return WRONG_; CallKit *k = kit_of(s, self); return BAD ? WRONG_ : handed(s, out_of(s, k, &b)); }
-static void put_in(Star *s, CallKit *k, Val v, Text mat) {
+static void put_in(Star *s, CallKit *k, Val v, Text mat, const char *call) {
     const CallKit *more = held(v, &call_KIT);
     const size_t first = k->apart->parts.n;
     if (more) for (size_t i = 0; i < more->parts.n; i++) ADD(k->apart->parts, (Whole){.is = more->parts.p[i]});
-    else { const RShape is = call_shape(s, v, "put()"); if (!BAD) ADD(k->apart->parts, (Whole){.is = {mat, is}}); }
+    else { const RShape is = call_shape(s, v, call); if (!BAD) ADD(k->apart->parts, (Whole){.is = {mat, is}}); }
     looked(s, k->apart, first);
     if (!BAD) as_left(s, k);
 }
@@ -183,7 +183,7 @@ Val call_kit_put(CALL_ARGS) {
     UNUSED_; BOUND(b);
     if (!star_bind(s, &b, "put", KIT_PUT, COUNT(KIT_PUT), 1, a[0], a[1])) return WRONG_;
     CallKit *k = kit_of(s, self); const Text mat = has(&b, "mat") ? text(&b, "mat", "") : BAD ? T("") : k->apart->last;
-    if (!BAD) put_in(s, k, got(&b, "solid"), mat);
+    if (!BAD) put_in(s, k, got(&b, "solid"), mat, "put()");
     return BAD ? WRONG_ : star_none();
 }
 Val call_kit_change(CALL_ARGS) {
@@ -195,7 +195,7 @@ Val call_kit_change(CALL_ARGS) {
     if (BAD) return WRONG_;
     const Text mat = k->apart->last; const Val now = star_call(s, got(&b, "by"), &was, 1);
     if (!BAD && now.kind == V_NONE) STOP("change() `by` gives back what became of the part: lambda s: s.move(at=(0, 0, .1))");
-    if (!BAD) put_in(s, k, now, mat);
+    if (!BAD) put_in(s, k, now, mat, "change() `by`");
     return BAD ? WRONG_ : star_none();
 }
 /// What there is of it still: a name for each piece, with its middle and how large it is.

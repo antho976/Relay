@@ -54,6 +54,9 @@ typedef struct { Mesh mesh; Hangs skin; Morphs morphs; V3s was; Flags own, fresh
 /// `by`: where it goes first; NULL: nowhere. `rings`: where it was cut, for one that goes back there: within `reach` of them (0: as far as each is wide) it is
 /// drawn to where it was, so that it meets the skin it came out of.
 OpenWhy open_back(Mem *m, const Mesh *solid, const Figure *from, const OpenMarks *marks, const Xf *by, const V3s *rings, size_t many, float reach, unsigned threads, OpenSkin *out);
+/// Skin that was sculpted has a point for each fine thing that could be in it, a hundred times as many as a body can do with: it keeps those it needs
+/// most, up to four times as many as the skin it was made of, `in` of `from`, had for as much of it.
+OpenWhy open_thinned(Mem *m, const Mesh *from, Flags in, Mesh *solid);
 
 // ---- bones.c
 /// How each joint of a limb went, found from how the points it holds did: a turn, a size and a move from where it was. Of a joint that holds nothing the
@@ -71,8 +74,9 @@ void open_echo(Mem *m, const Figure *f, Clip *c);
 /// Skin that was moved since the body was made, for what goes by where a place on the body lies: how its coat grows.
 typedef struct { Tri3 now, was; } OpenShift;
 LIST(OpenShift, OpenShifts);
-/// `of`: by face of the mesh as it is now, 0 or 1 and which of `all` it went with.
-const struct OpenMoved *open_moved(Mem *m, const Mesh *mesh, Ids of, OpenShifts all, unsigned threads);
+/// `skin`: the faces as they are now; `of`: by face, 0 or 1 and which of `all` it went with.
+const struct OpenMoved *open_moved(Mem *m, Tri3s skin, Ids of, OpenShifts all, unsigned threads);
+void open_moved_of(const struct OpenMoved *o, Tri3s *skin, Ids *of, OpenShifts *all);           // what it was made of, for who writes it down
 /// Where a place by the skin was; `x`, `y`, `z` of here are those of `was` there. False: it is where it was.
 typedef struct { V3 at, here[3], there[3]; } OpenThere;
 bool open_there(const struct OpenMoved *o, V3 p, OpenThere *out);
@@ -97,7 +101,7 @@ Ids open_shells(Mem *m, const Mesh *mesh, OpenBoxes *boxes);
 size_t open_nearest(const OpenBoxes *boxes, V3 at);
 /// These faces closed at `rings`, with the layers of what is beside; new faces have an `inner` of 1. `like`: by new point, which it is like.
 Mesh open_lidded(Mem *m, const Mesh *mesh, const OpenRings *rings, Ids *like);
-/// Of a solid the pieces in `which` (none: all), cut where `w` has a box or a ball, or (`rest`) all but that.
+/// Of a solid the pieces in `which` (none: all), cut where `w` (NULL: nowhere) has a box or a ball, or (`rest`) all but that.
 OpenWhy open_pieces(Mem *m, const Mesh *solid, Ids which, const OpenWhat *w, bool rest, unsigned threads, Mesh *out);
 /// What a recipe says of that; and the boxes of all pieces, for a recipe that names them.
 OpenWhy open_loose(Mem *m, const Mesh *solid, const struct ROpenPieces *p, unsigned threads, Mesh *out);

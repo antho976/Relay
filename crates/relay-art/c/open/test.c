@@ -146,6 +146,13 @@ static void pieces(unsigned threads, bool tell) {
         both += volume(&out);
     }
     if (fabs(both - .073) > 1e-5) SAY("the two halves hold %g, not .073\n", both);
+    // A bite out of the middle of a side, where there is no point near.
+    const OpenWhat bite = {.parts = UINT32_MAX, .round = true, .at = {{1.2f, 0.f, .2f}}, .r = .06f}; double most_ = 0.;
+    for (int rest = 0; rest < 2; rest++) {
+        if ((why = open_pieces(&m, &g, (Ids){0}, &bite, rest, threads, &out)) || open_edges_of(&m, &out)) SAY("bitten: %s\n", why ? why : "open");
+        most_ += volume(&out);
+    }
+    if (fabs(most_ - .073) > 1e-4) SAY("with a bite out of it, both hold %g\n", most_);
     if (tell) printf("three pieces, two halves of %g\n", both);
     mem_close(&m);
 }

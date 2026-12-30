@@ -1,17 +1,16 @@
-world.kit({"Oak": solid.ball(.1)}).take("Oka") #
-world.kit({"Oak": solid.ball(.1)}).take() #
-world.kit({"Oak": solid.ball(.1)}).take("Oak_9") #
-world.kit({"Oak": solid.ball(.1)}).put(3) #
-world.kit({"Oak": solid.ball(.1)}).change("Oak") #
-world.kit({"Oak": solid.ball(.1)}).change("Oak", by=lambda s: 3) #
-world.kit({"Oak": solid.ball(.1)}).take("Oak", r=1) #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.take() #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.take(within=3) #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.put(3) #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.change("head") #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.change("head", by=lambda s: None) #
-f = Figure("SK_W") ;; f.take("head") #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.put(f.take("head"), join=3) #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.put(f.take("head"), scale=0) #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.take("head", at=(0, 0, 1)) #
-f = Figure("SK_W") ;; f.beast("wolf") ;; f.take(within=((0, 0, 0), (1, 1, 0))) #
+world.kit({"Oak": solid.ball(.1)}).take("Oka") # take(): it has no piece "Oka"; it is of Oak
+world.kit({"Oak": solid.ball(.1)}).take() # take() does not know what to take: a name of pieces(), or a place, within=((x, y, z), (x, y, z)) or at=(x, y, z), r=
+world.kit({"Oak": solid.ball(.1)}).put(3) # put() should be a solid, such as solid.box((1, 1, 1)), not int `3`
+world.kit({"Oak": solid.ball(.1)}).change("Oak") # change() needs `by`
+world.kit({"Oak": solid.ball(.1)}).change("Oak", by=lambda s: 3) # change() `by` should be a solid, such as solid.box((1, 1, 1)), not int `3`
+world.kit({"Oak": solid.ball(.1)}).take("Oak", r=1) # take() `r` goes with at=(x, y, z)
+r.beast("wolf")) ;; (r.take() # take() does not know what to take: a name: a bone, with all that hangs on it, or a material, or a place, within=((x, y, z), (x, y, z)) or at=(x, y, z), r=
+r.beast("wolf")) ;; (r.take(within=3) # take() `within` should be a list or tuple, not int `3`
+r.beast("wolf")) ;; (r.put(3) # put() should be a solid, such as solid.box((1, 1, 1)), not int `3`
+r.beast("wolf")) ;; (r.change("head") # change() is told how: by=lambda s: s.dent(..), which gets the part as a solid and gives back what became of it, or rot=, scale=
+r.beast("wolf")) ;; (r.change("head", by=lambda s: None) # change() `by` gives back what became of the part: lambda s: s.move(at=(0, 0, .1))
+r.take("head") # take(): SK_R has no body yet: make it first, and take it apart after
+r.beast("wolf")) ;; (r.put(r.take("head"), join=3) # put() `join` is how wide the new skin between the two is, in metres, 0 for none, not 3
+r.beast("wolf")) ;; (r.put(r.take("head"), scale=0) # put() `scale` should be more than zero
+r.beast("wolf")) ;; (r.take("head", at=(0, 0, 1)) # take() `at` is the middle of a ball: say r=, how far from there, in metres
+r.beast("wolf")) ;; (r.take(within=((0, 0, 0), (1, 1, 0))) # take() `within`: the box has no width along z
