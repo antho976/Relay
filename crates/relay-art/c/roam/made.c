@@ -314,8 +314,13 @@ bool made_clip(Mem *m, const Figure *f, const RClipRecipe *r, const Stage *stage
     }
     // From here on its frames are its own.
     c.frames = member_copies(m, c.frames);
-    hold_drive(m, f, &c, acted, fist);
-    if (help->girth) help->girth(help->of, m, f, &c);
+    hold_drive(m, f, &c, acted, fist, help->act.threads);
+    if (help->girth) {
+        const Poses was = hold_both(f) ? member_copies(m, c.frames) : (Poses){0};
+        help->girth(help->of, m, f, &c);
+        if (was.n) hold_kept(f, &c, was);
+    }
+    hold_alone(m, f, &c, help->act.threads);
     rig_drive(m, f, &c);
     if (help->harness) help->harness(help->of, m, f, &c);
     // A quaternion and its opposite are one turn; a file's blending wants neighbours alike.

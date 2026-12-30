@@ -47,6 +47,16 @@ static DollSet along(const DollSet *g, const DollSet *s, Lag *lag) {
     return o;
 }
 /// A key pose at a time; told for a right-handed body.
+/// A blow of both hands leads with what they hold, and the arms come after.
+void show_led(Show *s, double t, const DollSet *own) {
+    const size_t two = s->d.two;
+    if (two == NO_BONE) return;
+    const Quat q = {{own->aim[two][0], own->aim[two][1], own->aim[two][2], own->aim[two][3]}};
+    if (quat_dot(q, q) < 0.5f) return;
+    const DollHand *h = &s->d.hands[two];
+    while (s->led.n && s->led.p[s->led.n - 1].t > t - 1e-3) s->led.n--;
+    PUSH(s->m, s->led, (Led){t, quat_norm(quat_mul(base_turn(&s->base), quat_mul(quat_norm(q), quat_inv(doll_aimed(h->blade, h->edge)))))});
+}
 void show_key(Show *s, double t, const DollSet *set, const Lag *lag, REase e) {
     DollSet last = *set;
     Lag l = *lag;
@@ -54,6 +64,41 @@ void show_key(Show *s, double t, const DollSet *set, const Lag *lag, REase e) {
     if (s->other) { Lag o = l; l.arm[0] = o.arm[1]; l.arm[1] = o.arm[0]; l.wrist[0] = o.wrist[1]; l.wrist[1] = o.wrist[0]; }
     score_set(s->m, &s->s, t, &own, &s->base, &s->d, &l, e);
     s->set = last;
+    if (s->leads) show_led(s, t + l.wrist[s->d.two == 1], &own);
+}
+/// What both hands hold turned as the blow leads it, evenly from one of its poses to the next.
+static void led_by(Mem *m, const Show *s, const Figure *f, Poses frames, double fps) {
+    const Leds l = s->led;
+    const size_t n = frames.n, hand = s->d.arms[s->d.two][2];
+    if (l.n < 2) return;
+    LIST(Quat, Quats);
+    Quats q = {0}, was = {0};
+    SIZED(m, q, n);
+    SIZED(m, was, n);
+    for (size_t i = 0, k = 0; i < n; i++) {
+        const double t = (double)i / fps;
+        while (k + 2 < l.n && l.p[k + 1].t <= t) k++;
+        q.p[i] = quat_slerp(l.p[k].turn, l.p[k + 1].turn, (float)clamp01((t - l.p[k].t) / (l.p[k + 1].t - l.p[k].t)));
+    }
+    // Round the corners it goes through its poses, three times over a few frames.
+    const int64_t w = (int64_t)round(0.022 * s->d.slow * fps);
+    for (int again = 0; again < 3; again++) {
+        copy(was.p, q.p, n * sizeof *q.p);
+        for (size_t i = 0; i < n; i++) {
+            Quat sum = {{0.f, 0.f, 0.f, 0.f}};
+            for (int64_t e = -w; e <= w; e++) {
+                const int64_t at = (int64_t)i + e;
+                const Quat a = AT(was, at < 0 ? 0 : at >= (int64_t)n ? (int64_t)n - 1 : at);
+                const float way = quat_dot(a, was.p[i]) < 0.f ? -1.f : 1.f;
+                for (int c = 0; c < 4; c++) sum.c[c] += way * a.c[c];
+            }
+            q.p[i] = quat_norm(sum);
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        const double t = (double)i / fps, in = least(t - l.p[0].t, l.p[l.n - 1].t - t) / (0.12 * s->d.slow);
+        if (in > 0.) member_turned(f, frames.p[i], hand, quat_norm(quat_mul(q.p[i], AT(s->d.rest, hand).r)), quick((float)least(in, 1.)));
+    }
 }
 /// A foot's spot told as out from the middle in half hips, ahead in legs, and turned out.
 void show_stood(const Show *s, int k, const float v[3], float out[3]) {
@@ -515,6 +560,7 @@ static Clip film(Mem *mem, Mem *m, Show *s, const Figure *f, size_t n, double fp
     if (lead > n) lead = n;
     int64_t w = (int64_t)round(0.12 * slow * fps);
     if (first.n) led_out(m, s, f, q.frames, first, lead, w > 1 ? w : 1);
+    if (d->two != NO_BONE && !s->looped) led_by(m, s, f, q.frames, fps);
     Clip own = {.fps = (float)fps, .frames = q.frames, .looped = s->looped};
     hands(mem, m, s, f, &own, q.long_, threads);
     // So do its fingers begin as they were.

@@ -258,7 +258,7 @@ bool hold_hung(Mem *mem, const Figure *f, size_t bone, Mesh *out) {
 }
 
 // ---- laid on a clip
-float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, const Doll *close) {
+float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by) {
     float off = 0.f;
     if (by <= 0.f) return off;
     if (h->has_on && h->follows) {
@@ -268,19 +268,6 @@ float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, con
         Trs to = grip_hand_at(h->hand, &h->grip.held, &now);
         if (member_of(f, j, line)) {
             member_bend(f, p, line, to.t, NULL, by, 0.f);
-            // As the clip bends it the elbow of an arm that crosses the body may well be in it: out, as an elbow goes that is led there. The arm is
-            // turned whole, about the line from its shoulder to its hand, or its elbow would bend to a side of its own.
-            if (close) {
-                const size_t top = close->spine.n ? AT(close->spine, close->spine.n - 1) : close->pelvis;
-                const Quat yaw = quat_yaw(quat_norm(quat_mul(member_at(f, p, top).r, quat_inv(AT(rest, top).r))));
-                const Trs up = member_at(f, p, line[0]);
-                const V3 way = unit(sub(member_at(f, p, line[2]).t, up.t)), is = flat_on(sub(member_at(f, p, line[1]).t, up.t), way);
-                const V3 out = flat_on(doll_pole(close, (int)h->hand->side, way, 80.f, yaw), way);
-                if (len(is) > 0.001f * close->size && len(out) > 1e-4f) {
-                    const Quat turn = quat_axis(way, atan2f(dot(cross(is, out), way), dot(is, out)) * by);
-                    AT(p, line[0]).r = quat_norm(quat_mul(quat_inv(member_above(f, p, line[0])), quat_mul(turn, up.r)));
-                }
-            }
             member_turned(f, p, j, to.r, by);
             off = len(sub(member_at(f, p, j).t, to.t));
         }
@@ -290,12 +277,13 @@ float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, con
     return off;
 }
 /// The arm that holds a thing for two brought so near that the other hand reaches it.
-static void nearer(const Figure *f, const Hold *h, Pose rest, Pose p) {
+static void nearer(const Figure *f, const Hold *h, Pose rest, Pose p, float by) {
     size_t arm[3], line[3];
     if (!member_of(f, h->hand->joint, arm)) return;
     const Hold *main_ = NULL;
     for (size_t i = 0; i < f->holds.n && !main_; i++) { const Hold *o = f->holds.p[i]; if (o->hand->side != h->hand->side && rig_under(f, h->joint, o->hand->joint)) main_ = o; }
     if (!main_ || !member_of(f, main_->hand->joint, line)) return;
+    const Trs own[3] = {AT(p, line[0]), AT(p, line[1]), AT(p, line[2])};
     float long_ = (len(sub(AT(rest, arm[1]).t, AT(rest, arm[0]).t)) + len(sub(AT(rest, arm[2]).t, AT(rest, arm[1]).t))) * 0.985f;
     for (int n = 0; n < 4; n++) {
         Trs now = member_at(f, p, h->joint), was = trs_from(&TRS_HERE, &AT(rest, h->joint));
@@ -305,8 +293,28 @@ static void nearer(const Figure *f, const Hold *h, Pose rest, Pose p) {
         if (over < 1e-4f) break;
         member_bend(f, p, line, add(member_at(f, p, line[2]).t, mul(unit(way), over * 1.15f)), NULL, 1.f, 0.f);
     }
+    // While the hand is on its way to it, only as much as it has it.
+    for (int k = 0; by < 1.f && k < 3; k++) AT(p, line[k]) = trs_mix(&own[k], &AT(p, line[k]), soft01f(by));
 }
 static float freed(const Clip *c, size_t side, size_t i) { for (size_t k = 0; k < c->free.n; k++) if (c->free.p[k].side == side) return i < c->free.p[k].by.n ? c->free.p[k].by.p[i] : 0.f; return 0.f; }
+bool hold_both(const Figure *f) {
+    for (size_t i = 0; i < f->holds.n; i++) if (f->holds.p[i]->has_on && f->holds.p[i]->follows) return true;
+    return false;
+}
+void hold_alone(Mem *m, const Figure *f, Clip *c, unsigned threads) {
+    Doll d;
+    const char *why;
+    float off, when;
+    if (!hold_both(f) && f->holds.n && doll_new(m, f, &d, &why)) grasp_clear(m, f, &d, c, threads, &off, &when);
+}
+void hold_kept(const Figure *f, Clip *c, Poses was) {
+    for (size_t k = 0; k < f->holds.n; k++) {
+        const Hold *h = f->holds.p[k];
+        size_t line[3];
+        if (!h->has_on || !member_of(f, h->hand->joint, line)) continue;
+        for (size_t i = 0; i < c->frames.n; i++) { Trs *t = &AT(c->frames.p[i], line[0]); *t = trs_mix(&AT(was.p[i], line[0]), t, clamp01f(freed(c, h->hand->side, i))); }
+    }
+}
 /// The most of what is told near a frame, less the further off it is: what is needed at one moment is come to and left again in time.
 static float in_time(const Floats *need, const Clip *c, size_t i, size_t reach) {
     size_t n = need->n, whole_ = c->looped && n > 1 ? n - 1 : 0;
@@ -374,7 +382,7 @@ static void kept_over(Mem *m, const Figure *f, const Doll *d, Clip *c, int k) {
         member_turned(f, p, line[2], quat_norm(quat_mul(quat_between(way, unit(on)), g.r)), 1.f);
     }
 }
-void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
+void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist, unsigned threads) {
     Mem own, *m = &own;
     mem_open(m);
     Pose rest = rig_stands(m, f);
@@ -385,7 +393,7 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
         const Hold *h = f->holds.p[k];
         if (!h->has_on || !h->follows) continue;
         bool lost = false;
-        for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f, NULL) > 0.03f;
+        for (size_t i = 0, step = n / 24 ? n / 24 : 1; i < n && !lost; i += step) lost = freed(c, h->hand->side, i) < 0.01f && hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f) > 0.03f;
         Doll d;
         const char *why;
         if (lost && !acted && doll_new(m, f, &d, &why)) {
@@ -394,7 +402,7 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
             SIZED(m, much, n);
             FILL(much, 1.f);
             const int64_t wide = c->free.n ? (int64_t)(0.12f * c->fps) + 1 : 0;
-            for (size_t i = 0; i < n && wide; i++) much.p[i] = clamp01f((hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f, NULL) - 0.02f) / 0.04f) * (1.f - freed(c, h->hand->side, i));
+            for (size_t i = 0; i < n && wide; i++) much.p[i] = clamp01f((hold_onto(h, f, rest, member_copy(m, c->frames.p[i]), 1.f) - 0.02f) / 0.04f) * (1.f - freed(c, h->hand->side, i));
             for (size_t i = 0; i < n; i++) {
                 float by = wide ? 0.f : 1.f;
                 for (int64_t q = -wide; wide && q <= wide; q++) by += AT(much, (size_t)within((double)((int64_t)i + q), 0., (double)(n - 1))) / (float)(2 * wide + 1);
@@ -404,7 +412,7 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
                 for (size_t j = 0; j < was.n && by < 1.f; j++) AT(c->frames.p[i], j) = trs_mix(&was.p[j], &AT(c->frames.p[i], j), by);
             }
         }
-        for (size_t i = 0; i < n; i++) if (freed(c, h->hand->side, i) < 0.5f) nearer(f, h, rest, c->frames.p[i]);
+        for (size_t i = 0; i < n; i++) if (freed(c, h->hand->side, i) < 1.f) nearer(f, h, rest, c->frames.p[i], 1.f - freed(c, h->hand->side, i));
         break;
     }
     Doll body;
@@ -417,8 +425,12 @@ void hold_drive(Mem *mem, const Figure *f, Clip *c, bool acted, float fist) {
     const char *who = NULL;
     for (size_t k = 0; k < f->holds.n; k++) for (size_t i = 0; i < n; i++) {
         const Hold *h = f->holds.p[k];
-        float by = 1.f - freed(c, h->hand->side, i), off = hold_onto(h, f, rest, c->frames.p[i], by, has && body.close ? &body : NULL);
+        float by = 1.f - freed(c, h->hand->side, i), off = hold_onto(h, f, rest, c->frames.p[i], by);
         if (by > 0.99f && off > far) { far = off; when = (float)i / c->fps; who = AT(f->joints, h->hand->joint).name; }
+    }
+    if (has && hold_both(f) && grasp_clear(mem, f, &body, c, threads, &far, &when)) {
+        who = NULL;
+        for (size_t k = 0; k < f->holds.n && far > 0.02f; k++) if (f->holds.p[k]->has_on && f->holds.p[k]->follows) who = AT(f->joints, f->holds.p[k]->hand->joint).name;
     }
     if (who) ADDED(mem, c->notes, rig_words(mem, "%s cannot reach what it holds with the other hand: %.0f cm short at %.2f s; hold it nearer the body, or let go with hand(\"%s\", \"relaxed\", start, end)", who, (double)(far * 100.f), (double)when, who));
     mem_close(m);
@@ -433,7 +445,9 @@ Pose hold_standing(Mem *mem, const Figure *f) {
     const char *why;
     two = two && doll_new(m, f, &d, &why);
     if (two) doll_carry(&d, p);
-    for (size_t k = 0; k < f->holds.n; k++) hold_onto(f->holds.p[k], f, rest, p, 1.f, two && d.close ? &d : NULL);
+    for (size_t k = 0; k < f->holds.n; k++) hold_onto(f->holds.p[k], f, rest, p, 1.f);
+    float off, when;
+    if (two) grasp_clear(m, f, &d, &(Clip){.fps = 30.f, .frames = {&p, 1, 1}}, 1, &off, &when);
     mem_close(m);
     return p;
 }

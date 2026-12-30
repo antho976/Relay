@@ -47,11 +47,16 @@ bool hold_add(Mem *m, Figure *f, const RHoldRecipe *const *all, size_t n, const 
 bool hold_hung(Mem *m, const Figure *f, size_t bone, Mesh *out);            // what hangs on a bone, or on those under it, as a mesh of its own at rest
 V3 hold_beside(const GripThing *t, const Hold *o, const Hand *h, const V3 *near);          // where a second hand goes on a thing one holds already
 /// Put on a pose: the fingers, and the arm when it goes where something else does. `by`: how much. Gives how far short it stops.
-float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by, const Doll *close);    // `close`: one hand by the other, the arm goes round the body
+float hold_onto(const Hold *h, const Figure *f, Pose rest, Pose p, float by);
 /// Every hold on every frame of a clip, less where the clip itself has a hand do something else. `acted`: the clip knows what is held;
 /// `fist`: how far shut a hand is that does nothing.
-void hold_drive(Mem *m, const Figure *f, Clip *c, bool acted, float fist);
+void hold_drive(Mem *m, const Figure *f, Clip *c, bool acted, float fist, unsigned threads);
 Pose hold_standing(Mem *m, const Figure *f);                                // as it stands with its hands closed on what they hold
+/// grasp.c: a thing in both hands goes as near to where the clip has it as the body and its arms leave room; false: it was well as it was.
+bool grasp_clear(Mem *m, const Figure *f, const Doll *d, Clip *c, unsigned threads, float *off, float *when);
+bool hold_both(const Figure *f);                                             // whether it has something in both hands
+void hold_alone(Mem *m, const Figure *f, Clip *c, unsigned threads);       // what is long in one hand is taken out of the body it goes through
+void hold_kept(const Figure *f, Clip *c, Poses was);                        // and the arms that do have it as they were
 Words hold_said(Mem *m, const Figure *f);
 void hold_check(Mem *m, const Figure *f, RigFindings *out);
 
