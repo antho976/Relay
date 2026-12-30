@@ -306,7 +306,7 @@ void field_known(Mem *m, Scene *s, const Field *f) {
     for (size_t i = 0; i < f->of.n; i++) field_known(m, s, &f->of.p[i]);
 }
 static int by_place(const void *a_, const void *b_) { const StampAt *a = a_, *b = b_; return a->of != b->of ? ((uintptr_t)a->of < (uintptr_t)b->of ? -1 : 1) : a->is < b->is ? -1 : a->is > b->is; }
-void scene_knows(Scene *s) { if (s->known.n) qsort(s->known.p, s->known.n, sizeof *s->known.p, by_place); }
+void field_knows(Scene *s) { if (s->known.n) qsort(s->known.p, s->known.n, sizeof *s->known.p, by_place); }
 /// The first of the scene's that says the same.
 static const Put *stamp_of(const Field *f, const Scene *s) {
     size_t lo = 0, hi = s->known.n;

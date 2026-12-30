@@ -425,8 +425,9 @@ whole was made once, and reads the seconds of the build and of a picture after i
 them whole from nothing beside it, and holds every file and every word of the two against each other (SEED=, MANY=). Numbers: cloud/64.md.
 
 Kept by what they are made of, never by a name or a place in the recipe (fig/ask.h `had_known`, `keep_known`: what took 100 ms or more):
-- "hide", "stain", "ink": the marks on a skin, by the skin's points and what was asked of them. They lie on the disk as what they were asked for, not with the boxes that find them: those are made
-  square by square when a point asks (`HideGrid`, hide/marks.c), under a lock of their own, and in memory of their own.
+- "hide", "stain", "ink": the marks on a skin, by the skin's points and what was asked of them. They lie on the disk without the boxes that find them
+  (`HideGrid`, hide/marks.c), which were most of it: those are made by all threads just before pixels are painted (`Above.ready`, `Marked.ready`), or when a place first asks, and not at all
+  for a clip or a picture. The price: a paint number on such a skin takes 5.5 s where it took 5.0.
 - "seen": which faces of a body are seen from outside in any of its clips. "thinner": a figure's sparser versions, by skin, bones, poses and how many triangles.
 - So a clip, a colour or a picture asks for none of them again. A part of a body that moves changes what all of them were made of, and they are made again: so is the packing of the pictures.
 

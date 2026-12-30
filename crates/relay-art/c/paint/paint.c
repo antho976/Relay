@@ -997,7 +997,7 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
     if (s->stamps.n > 8) {
         for (size_t i = 0; i < every.n; i++) EACH_FIELD(every.p[i], f) field_known(&own, s, f);
         if (ask->shaded) field_known(&own, s, &ask->shade);
-        scene_knows(s);
+        field_knows(s);
     }
     w.found = found;
 

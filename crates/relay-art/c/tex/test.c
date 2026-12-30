@@ -154,7 +154,7 @@ static int stamps(void) {
     }
     Scene known = sc;
     field_known(&m, &known, &f);
-    scene_knows(&known);
+    field_knows(&known);
     int bad = 0;
     for (int k = 0; k < 200 && !bad; k++) {
         Batch b;

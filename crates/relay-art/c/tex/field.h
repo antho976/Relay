@@ -201,7 +201,7 @@ void batch_close(Batch *b);
 const char *field_wrong(const Field *f, const Batch *b, const Scene *s);
 /// Which of the scene's stamps are those of `f` and of all that is in it: told of each field that will be asked for, then put in order once.
 void field_known(Mem *m, Scene *s, const Field *f);
-void scene_knows(Scene *s);
+void field_knows(Scene *s);
 /// Its number at every place of a batch; `out` as long as that.
 void field_run(const Field *f, Batch *b, const Scene *s, Floats out);
 
