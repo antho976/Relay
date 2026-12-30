@@ -1,4 +1,4 @@
-Marks on whatever is there, laid once the level stands: a sheet of variants, then put() of it.
+A sheet of variants, then put() of it, once the level stands.
 blood = tex.decal("T_Blood", "blood", like="splat", n=9, wide=.8, color="#hex", text=None, age=.3, wet=None, seed=1, size=None)
   blood oil paint slime mud  splat spray drip pool smear hand   puddle  one many   leak  soot rust lime algae   dirt  patch foot dust sand
   moss  patch foot lichen   leaves  autumn brown green needles petals   burn  blast wall embers   crack  wall star ground
@@ -13,9 +13,8 @@ put(blood, at=(1, 0, 1.4))  on what is nearest; at=(x, y): on the floor there   
 put(leaves, n=40, where="foot", near=house, off={door: .8}, on=land)  strewn: any floor wall ceiling foot (of a wall) under (sills, eaves);
   near= off= an asset, a list, {asset: metres}   on= only these   per_m2=   seed=
 put(steps, along=[(0, 0), (3, 1), (6, 0)], every=None)  feet step left and right, tyres and lines run on round bends
-Later ones lie on earlier ones. They bend over what is there; what moves does not carry them. They go out as SM_<Level>_Marks_<Sheet> at the
+What moves does not carry them. They go out as SM_<Level>_Marks_<Sheet> at the
   level's origin. For a game that throws its own: MI_Marks_Blood_1 .. in Unreal; a sheet of n=1 for Godot's Decal.
-Age and dirt first, then the few that tell the story.
 ```
 wall = Asset("SM_Wall"); wall.box((6, .3, 3), at=(0, 0, 1.5), mat="Plaster"); wall.done()
 ground = Asset("SM_Ground"); ground.box((8, 6, .2), at=(0, -2, -.1), mat="Asphalt"); ground.done()

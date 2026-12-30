@@ -19,10 +19,8 @@ c.robot(act, speed, seconds, much=1, travel=False)  in a clip
   By hand: c.key("turret", ...). manifest.json has boxes for the bones (figures[].collision), and events.
 forge.robot(kind, height, number, legs, tris): one standing still, for an Asset.
   a = Asset("SM_Wreck"); a.add(forge.robot("humanoid")); a.texture({"Armor": tex.like("paint", color="#d8d8d8")}); a.done("hull")  materials Armor Trim Frame Steel Rubber Dark Mark Lens Glass Glow
-More: art_spec("robots more"): the bones of each kind
-Bones to turn yourself, or to hang things on with f.add(solid, mat, at="turret"):
+Bones: art_rig(recipe, figure="SK_Walker", tree=true); to turn, or to hang things on with f.add(solid, mat, at="turret"):
   drone  hull gimbal eye gun_l barrel_l rotor_front_l duct_front_l gear_front_l ...
   spider  hull head jaw_l abdomen, coxa_1_l femur_1_l tibia_1_l foot_1_l (1 is the front pair)
-  humanoid  the mannequin's: pelvis spine_01.. neck_01 head upperarm_l lowerarm_l hand_l thigh_l calf_l foot_l ball_l
   mech  pelvis torso cockpit turret, arm_l gun_l barrel_l pod_l hatch_l missile_1_l, thigh_l calf_l shank_l foot_l toe_in_l toe_out_l toe_back_l
   piston_* are the two ends of a ram, hose_* lie along a hose and light_* are what glows: leave them to it.

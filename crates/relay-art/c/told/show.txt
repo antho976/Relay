@@ -1,7 +1,5 @@
-art_show puts a model in the Viewport tab of the person's window: they turn it, play its clips, isolate and point at
-parts, hold it against a reference or what it was, and answer from there. No picture comes back to
-you: art_view, art_film and art_render do that. For each real step; art_build, art_export and art_convert then put the newest
-version there by themselves.
+art_show puts a model in the Viewport tab of the person's window. No picture comes back to you. For each real step; art_build,
+art_export and art_convert then put the newest version there by themselves.
   path  a recipe, a .glb or an .fbx  of  an asset, figure or tile of the recipe, or a list of them
     left out: the scene as the recipe places it, or everything it makes side by side
   title, note  what it is (80 letters), and what to look at or what changed (280)
@@ -12,5 +10,4 @@ version there by themselves.
   reference  a PNG, JPEG or WebP in the worktree, shown beside it or laid over it
   before  true: held against the version before, with a slider; or against a .glb or another recipe
 {"path": "art/saint.star", "of": "Saint", "clip": "Walk", "note": "Pauldrons sit 1 cm lower", "reference": "art/ref/saint.png",
- "pins": [{"on": "hand_r", "text": "Grip closed on the hilt"}], "before": true}
-The last eight stay there as steps. A part is named for its material and shape ("Oak box"), a figure's for its material.
+ "pins": [{"on": "hand_r", "text": "Grip closed on the hilt"}], "before": true} A part is named for its material and shape ("Oak box"), a figure's for its material.

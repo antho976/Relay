@@ -1,5 +1,4 @@
-As by hand in Blender. e = s.edit() opens any solid: yours, cut ones, a solid.adopt. Each call chooses, does one thing, and gives what
-it makes a name for the next. Still a solid: a.add(e, mat), e.cut(b).
+e = s.edit() opens any solid. Each call chooses, does one thing, and gives what it makes a name for the next. Still a solid: a.add(e, mat).
 What: words, names, a list of them, numbers of e.list(). "top" "bottom" "front" "back" "x" "-x" "sides" "all": faces that look so; "sharp" "open" "edges"
   "points"; "last". Of a name: "neck", "neck.side" its walls, "neck.ring" what inset left, "neck.rim" the edges round it, "neck.points"
   All take name=, and are narrowed by near=(x, y, z) or a list of places, within=(corner, corner), facing="up" or (way, 30 degrees), along="z" for edges,

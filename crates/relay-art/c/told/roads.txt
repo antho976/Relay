@@ -1,18 +1,17 @@
-Lines laid on a land: the ground is shaped under them, they join where they meet, and go over water on bridges. Said to the land, taken from it.
 land = world.terrain(300, 9, "hills", streams=[..], roads=[
     {"at": [(-148, -60), (-90, -20), (0, 0)], "kind": "asphalt", "bridge": "stone"},
     {"at": (0, 0), "kind": "town", "size": 150, "style": "old", "seed": 2}])
 roads = Asset("SM_Roads")
-roads.add(world.roads(land, seed=1))  all of it as one kit: roads, kerbs, paint, corners, crossings on foot, bridges, rails, walls; painted by itself
+roads.add(world.roads(land, seed=1))  one kit, painted by itself
 roads.done(lods="auto", collide="mesh")
-Of each line, and nothing but "at" is needed (a bare list of places is a gravel road):
+Only "at" is needed (a bare list of places is a gravel road):
 "kind"  asphalt (country road, lines, verge) street (pavements) cobble lane gravel track (two ruts) path rail wall (dry stone) fence
   bank (a wall that holds the land beside water, the water on its right) square town
 "at"  places it goes through, smoothed; one that begins or ends on another joins it; two that cross make a crossing, over rails a level one.
   A rail that begins on a rail branches off it. The same place first and last: a ring. Walls and fences leave gaps for roads and water
-"find": True  it finds its own way between them, round what is steep, over water where that is soonest over
+"find": True  it finds its own way between them
 "width" metres  "walk" its pavement  "high" of a wall, fence or bank  "plots" metres beside it kept level to build on
-"bridge"  stone (arches) wood beam (concrete) truss (steel) none; untold what fits. It goes as high as the water asks
+"bridge"  stone (arches) wood beam (concrete) truss (steel) none; else what fits
 A square is at one place: "size", "style" straight old round, "turn" degrees
 A town is at one place: "size" across, "style" old (crooked, rings) grid (blocks) village (one street), "seed". Roads that reach it go in to its square
 A road needs land with 1.6 heights or more across it: res= higher on wide land; it says so. Hills of 5 to 15 metres suit a town.

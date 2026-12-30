@@ -1,4 +1,3 @@
-Paint, wear and dirt laid by hand. Each coat goes over those before it: the thing, its paint, marks on that, then what years did.
 S = tex.strokes(along=[points] or lines, wide=.01)  a brush drawn through points on the skin
   on=<field>  dabs where it is above .5: long, every (apart), dir or along (how they lie), turn   at=[places]  one dab each
   run=.1 with at= or on=: drips, so far down the shape   wide=[0, .01, .004]  from its beginning to its end

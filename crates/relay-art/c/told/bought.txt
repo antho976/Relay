@@ -1,25 +1,21 @@
 A character of somebody else's: bought, scanned, or from Mixamo, Unreal (Mannequin, MetaHuman), VRM, Blender's Rigify, Character Creator, 3ds Max.
-Ours goes on it (clips, clothes, armour, hair, weapons), and what it does goes on ours.
+Ours goes on it (clips, clothes, armour, hair, weapons), its clips on ours.
 
 f = Figure("SK_Bought")
-f.base("art/in/theirs.glb")                       # .glb or .fbx; its bones go by our names here and by theirs in the file that is written
+f.base("art/in/theirs.glb")    # .glb or .fbx; bones by our names here, by theirs in the file
 f.add(cloth.wear("shirt", on=f), "Linen"); f.shoes("riding", "Boot"); f.gloves("work", "Leather"); f.hair("bob")
 f.armor("torso", "Plate"); f.helmet("great", "Plate")
 f.socket("grip_r", "hand_r"); f.add(forge.sword("arming"), at="grip_r"); f.grip("hand_r")
 f.done(lods=[.4])
-f.clip("Walk", loop=True).walk(1.4)               # ours on it: walk() strike() idle() keys("upperarm_r", ..), all of them
-f.clip("Wave").use("art/in/waving.glb")           # a clip from yet another body; a file of clips alone ("without skin") does
+f.clip("Walk", loop=True).walk(1.4)    # ours, all of them
+f.clip("Wave").use("art/in/waving.glb")    # another body's clip; a file of clips alone does
 
-f.base(path, drop=["Hat"], clips=True, turn=0, scale=1, bones=)  a person's bones are told by name, whoever gave it; where names say nothing
-  ("Bone_017"), by where they stand. Its own names work too: at="mixamorig:RightHand". One that looks another way or is in centimetres is put right; turn= or
-  scale= says it is not. Arms held out in a T hang at 45 degrees after it, as ours do; its own clips are not changed by that.
-  bones={"Bone_017": "hand_l"}  for one that was taken for another: the answer's notes list those told by place; look at them once.
+f.base(path, drop=["Hat"], clips=True, turn=0, scale=1, bones=)  a person's bones are told by name, else by where they stand. Its own names
+  work too: at="mixamorig:RightHand". Turned another way or in centimetres it is put right, else turn= scale=. T arms hang at 45 degrees after it.
+  bones={"Bone_017": "hand_l"}  for one that was taken for another: the notes list those told by place.
   bones=False  all names left alone. A beast, a machine: that is so by itself.
-  bones="fit"  for a body with no bones at all, a scan: 56 are put into it by its shape, fingers too where they stand apart, and its skin hung on them.
-    Upright, arms well away from the sides, feet on the floor, in one pose; clothes and a skirt may be on it. Then look: art_rig(tree=true), art_film.
+  bones="fit"  for a scan with no bones: 56 by its shape. Upright, arms well away from the sides, feet on the floor.
   No bones and no person, or bones that are no good: f.rig() after base(), art_spec("bones").
-c.use(path, clip=, map=, feet=True, hands=True)  between any two of them. Feet stay where they stood; hands that were on one another, a hilt, a hip or a chin
-  are so again on longer arms or a wider body (hands=False: as each bone turns). What the clip moves and the body has not is a finding that names the bones.
-A back of 3 bones takes what is said of our 5: "spine_04" is the place between them. Its face, if it has bones or shapes for one, stays its own.
-In the game: the file has their bones, names and tree, so their clips and skeleton there still fit; what was put on hangs on those same bones.
-In Unreal the arms' rest is the one of this file: retarget there from it, not from the T it came with.
+c.use(path, clip=, map=, feet=True, hands=True)  between any two of them. Feet and hands touch what they touched (hands=False: as each bone turns).
+A back of 3 bones takes what is said of our 5. Its face stays its own.
+The file has their bones, names and tree. In Unreal retarget from this file's rest, not from the T it came with.

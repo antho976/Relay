@@ -5,7 +5,7 @@ c = c.limb([(120, 300, 0, 34), (190, 270, 0, 52, 44), (260, 235, 0, 38), (285, 2
 c = c.ball((300, 180), (34, 28, 26)).limb([(318, 186, 0, 12), (352, 194, 0, 5)], join=6)          # head, beak
 c = c.ball((308, 172, 24), 5, join=1, both=True)                                                 # both eyes
 c = c.swell([(40, 9, [(150, 280), (190, 300)]), (24, -6, [(235, 262)]), (26, 7, [(120, 262), (190, 255), (215, 300)], (160, 300))], both=True)
-c = c.draw([(5, -2, [(150, 262), (190, 290), (150, 318)])], both=True)                          # above: breast, hollow, a wing's edge
+c = c.draw([(5, -2, [(150, 262), (190, 290), (150, 318)])], both=True)
 c = c.strokes((3, 6), (-1, .8), (12, 30), n=1500, along=(-1, .3, 0), spread=20)                  # tool marks, feathers
 a = Asset("SM_Bird"); a.add(c, "Bronze")
 a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(color="#1d130d", metal=.6, rough=.65,

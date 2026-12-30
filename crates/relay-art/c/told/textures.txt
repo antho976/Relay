@@ -2,9 +2,9 @@
 a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", color="#40251a").add(
     tex.layer(color="#c8a040", metal=1, rough=.3, mask=tex.stamp((0, -.02, .1), .02, "star")))}, size=1024).done()
 ```
-a.texture(mats, size=2048, over=[], high=[], grain=1, ..)  before .done(); f.texture(..) on a Figure. One set of pictures, M_<Asset>
+a.texture(mats, size=2048 (256 to 4096), over=[], high=[], grain=1, ..)  before .done(); f.texture(..) on a Figure. One set of pictures, M_<Asset>
   mats: {"Name used in mat=": a ready one, a tex.layer, or a list, the lowest first}. What is sculpted is baked by itself.
-  size 256 to 4096. over: layers over all. dense={"Mat": 2}: more pixels there, .05 to 8 times
+  over: layers over all. dense={"Mat": 2}: more pixels there, .05 to 8 times
 tex.like(name, kind, color="#8a6b4f" or "brown", wear=.4, dirt=.4, age=.4, moss, damp=0, rust, heat=0, snow, rough=.5, scale=1, seed=1, weave, boards)  ready
   steel iron brass bronze copper gold silver chrome aluminium titanium tin lead rust paint(under="steel") wood cork leather suede cloth wool linen cotton denim canvas felt velvet knit silk satin webbing
   clay ceramic porcelain terracotta lacquer wax bone plastic rubber glass paper bread limestone (stone) sandstone granite marble slate concrete plaster brick shingle asphalt earth soil
@@ -48,7 +48,7 @@ old_bell = [
 ```
 Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape. Wear or dirt by its cause, strokes, drips: art_spec("painting"). Dirt is dark brown, never black; the brightest
 stone about #c8c0b0; rust, dirt and paint have metal 0. 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile.
-Skin: art_spec("figures"), coats: beasts. Glow, glass, wax, sheer: art_spec("materials").
+Skin: figures, coats: beasts. Glow, glass, wax, sheer: materials.
 What a stuff is in numbers: art_spec("real oak brass").
 More: art_spec("textures more"): your own pictures and painter, posters, screens, seams, tiles, separate pictures, fine grain, every option above
 a.texture() also takes
@@ -80,4 +80,4 @@ tex.layer(level=.014)  hollows of 14 mm filled: water, wax, thick varnish (with 
 tex.raised(wide, by) tex.sunk(wide, by)  1 where the height so far stands `by` over, or under, what is `wide` round it   tex.room(a, b) metres outside that box
 tex.mark on land: "rock"|"soil"|"flow"|"high"; "wind"
 tex.stamp(.., text=)  round a barrel no wider than its radius, or it stretches; also soft=, spacing=, wide= strokes. dir only where the skin at `at` looks elsewhere
-art_view(recipe, "SM_X", overlay=) uv (red: overlaps) checker clay maps color normal orm ao rough metal height edge glow; zoom=4, at=[x,y,z]: close; a tile by its name
+art_view(recipe, "SM_X", overlay=) uv (red: overlaps) checker maps normal orm height edge glow; a tile by its name

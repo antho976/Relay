@@ -1,5 +1,3 @@
-Insects, spiders, scorpions and crabs ready made, with bones, paint and what they do. Front is -Y, up is +Z.
-
 f = Figure("SK_Broodmother")
 f.insect("spider", long=2.4, pattern="hourglass", color="#14100e", second="#a3180f", legs=1.15)
 f.done(lods=[.5, .2])
@@ -14,14 +12,12 @@ f.insect(kind, long, color, second, limbs, eyes, pattern, glow, legs=1, thick=1,
   second: of its markings. pattern: plain bands stripes spots saddle leaf hourglass eyes. shine, wear, dirt, metal (colour that turns with the light): 0 to 1.
   tris: of its body, about; hair adds up to 15,000.
 c.insect(act, speed, seconds, much=1, way=0, turn=0, slope=0, side=0, travel=False)  in a clip
-  idle walk fly loop; strike threaten hurt dead jump take_off land begin as it stands. dead ends on its back, legs folded. fly, take_off, land need wings.
-  walk: speed, m/s: slow is one leg after another from behind, fast three down at a time (four of eight). way: degrees to its left (a crab: 90, sideways).
+  idle walk fly loop; strike threaten hurt dead jump take_off land begin as it stands. fly, take_off, land need wings.
+  walk: speed, m/s. way: degrees to its left (a crab: 90, sideways).
   A jump goes ahead at speed; much is how high.
-  turn: degrees a second to its left. slope: how steep the ground rises ahead (90 climbs a wall, 180 hangs from a ceiling), side: to its left. The clip is
-  made on that ground: stand the actor upright. Steps and blows are events, each on its bone.
+  turn: degrees a second to its left. slope: how steep the ground rises ahead (90 climbs a wall, 180 hangs from a ceiling), side: to its left: stand the actor upright.
 
 Bones to turn, or to hang things on with f.add(solid, mat, at="trunk"):
   root trunk head abdomen_1.. coxa_1_l femur_1_l tibia_1_l foot_1_l (1 is the front pair; a spider has knee_ and shin_ too) jaw_l feeler_1_l wing_1_l
   case_l (over a beetle's wings) arm_1_l arm_2_l hand_l finger_l (claws, a mantis's arms) tail_1..5 sting fang_l palp_1_l
-Every part is stiff on one bone; manifest.json has boxes for them (figures[].collision).
-A prop without bones: forge.insect(kind, long, legs, thick, head, jaws, feelers, abdomen, wings, claws, spikes, horn, tris)
+Without bones: forge.insect(kind, long, legs, thick, head, jaws, feelers, abdomen, wings, claws, spikes, horn, tris)

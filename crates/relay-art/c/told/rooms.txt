@@ -25,8 +25,6 @@ Rooms are of pieces that snap to a grid; inside measures are whole metres, walls
 room.whole(kind, size=(8, 6), seed=1)  "tavern" "bedroom" "cell" "laboratory" "office": furnished, lit, with renders. size: even metres to 16. name= another name, pictures=1024 smaller textures, detail=.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
-room.build("Chair", room.chair("medieval", seed=2), at=[(-.5, -.75, 0, 180), (.5, -.75, 0, 175), (0, .75, 0, 0)])
-room.build("Wardrobe", room.cupboard("worn", "wardrobe", open=.3), at=(2.2, .6, 0))
-render("Corner", light="soft", camera={"turn": 30, "tilt": 12})
+room.build("Chair", room.chair("medieval", seed=2), at=[(-.5, -.75, 0, 180), (0, .75, 0, 0)])
 room.whole("tavern")
 ```

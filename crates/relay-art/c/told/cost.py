@@ -20,7 +20,7 @@ JOBS = {
     "a place": "start core places generators covers sky water render",
     "a move for a body": "start core clips acting moves",
 }
-LIMIT = 95000                                                       # tokens, all jobs together; 400 more on 29 Dec: a drink in glass, clear=, sharp= and sums of parts; 800 on 30 Dec: one budget and radians on the first page of every job  # 85700 before the cloud's third batch: back under 60000 when the guide is written for own code
+LIMIT = 84600                                                       # tokens, all jobs together: just over what they read on 30 Dec, when the guide was cut to under 60000 for all topics
 def text(name, rev):
     if not rev: return open(os.path.join(HERE, name), encoding="utf-8").read()
     r = subprocess.run(["git", "show", f"{rev}:./{name}"], cwd=HERE, capture_output=True, text=True)

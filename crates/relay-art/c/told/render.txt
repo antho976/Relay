@@ -3,7 +3,7 @@ render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")  # the
 or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
 of  "SM_X", a figure, a file, or a list of them or of {of, at, rot, yaw, clip, time, ..}. Else: all that put(..) placed, or the only asset
   of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]  yaw=, or rot=(x, y, z), in degrees
-light  studio (usual: dark round it, clean shines) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites)
+light  studio (usual: dark round it) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites)
   hero forge moon crypt none, or {preset, power=1, turn=0}. sky= in its place: art_spec("sky")
 lights  up to 16 of your own, watts: {"area":at,"to":at,"size":1 m|[w,h],"power","color"} {"ball":at,"r":.1} {"spot":at,"to":at,"angle":45} {"sun":way to it,"power":3 W/m2}
 camera  fitted to the subject. {turn=30, tilt=15, lens=85 mm (8..2000), fill=.86, roll, fstop, focus:at} or {from:at, to:at}, or

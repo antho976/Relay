@@ -1,5 +1,5 @@
 A mesh on bones with its clips: faces -Y, its left +X, feet on z = 0. A number too large or small is answered with its limits.
-A person whole: art_spec("person"). Order: skeleton and skin; hair; shoes, clothes from the skin out; texture; done; clips.
+A person whole: art_spec("person"). Order: skeleton, skin; hair; shoes, clothes from the skin out; texture; done; clips.
 f = Figure("SK_Guard")
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet, hunch,
   face="", seed=0, tris=40000, brows=True)
@@ -30,7 +30,7 @@ f.add(solid, mat, at, rot, bone, both, sharp)  worn or held. A place: a point, a
 f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)  where a game hangs things; fingers closed on it: f.grip (acting), forge.hold (weapons)
 f.at("hand_l")  its (x, y, z). In clips, pictures, effects "middle_01_l^0,0,.15" is so far off in the world's axes however the hand turns
 f.done(ao=.1, sharp=60, lods=[.5, .2], tris=)  tris= at most, what it wears too (unsaid 120000 for a person in clothes); lods=[] none
-Biped bones are Unreal's: root pelvis spine_01..05 neck_01 neck_02 head clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l
+Biped bones: root pelvis spine_01..05 neck_01 neck_02 head clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l
   thigh_l calf_l foot_l ball_l, and _r. Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
   foretoe_l thigh_l calf_l foot_l ball_l tail_01 ..
 More: art_spec("figures more"): your own bodies on any bones (doors, creatures), no head or arms, horns, maws, every mark, tattoo, stain, face sliders, shoes, hats, gloves in full, skeletons, bandages

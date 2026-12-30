@@ -28,7 +28,7 @@ render("drum", of="SM_Drum", size=900, camera={"turn": 0, "tilt": 12})
 ```
 Another stuff: change the ramps and `hits`, keep the order. More loss: lower .66 and .69 (and .5, .58, .655 with them). Quick and even all over: tex.like("paint", under="steel", rust=.5, wear=.6).
 Dents: art_spec("sculpt"). Letters under the wear: tex.stamp(text=) before the layers of loss.
-More: art_spec("rust more"): the same by your own code, a number for every pixel, with a run under every chip
+More: art_spec("rust more"): the same by your own code, a number for every pixel
 art_query("sheet.star", {"texels": "SM_Sheet"}) writes w/texels.npz. Then your program:
 ```
 import numpy as np

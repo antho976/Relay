@@ -1,4 +1,4 @@
-Small files for phones and the web: the same models, each one draw with one material, its pictures on one sheet, packed. 8 MB become 100 to 300 KB.
+For phones and the web: each model one draw, one material, its pictures on one sheet, packed. 8 MB become 100 to 300 KB.
 art_export(recipe, dir, engine="web")                     a .glb each, with its LODs and collision in it
 art_export(recipe, dir, engine="web", together="Village") all in one .glb with ONE sheet: each a node by its name. Best for a set of props
 art_export(recipe, dir, engine="unreal"|"godot", small="prop")   for a phone game: one material, PNG, thinned, LODs beside; the engine packs it
@@ -10,14 +10,11 @@ small= is what it is for, and what each model may have. figure for what has bone
   prop   2500 triangles, sheet 1024,  250 KB   one thing among many
   hero   8000 triangles, sheet 2048,  700 KB   held, turned, looked at
   figure 12000 triangles, sheet 2048, 1200 KB  bones, clips and face shapes stay
-A figure, and a thing of many thin pieces, gets up to 1.6 times those triangles, so that no face or link is spoilt. Braided ropes become tubes.
-kb=, tris= and side= (of the colour, 128 to 4096; the rest is half as wide) say otherwise. kb is kept to: pictures are made less fine, the normal map first, till all fits; several
-together may have less than each alone. The answer tells kb, of_kb, card_kb (memory on the graphics card: what a phone runs out of), draws, tris, each picture.
+A figure, and a thing of many thin pieces, gets up to 1.6 times those triangles.
+kb=, tris= and side= (of the colour, 128 to 4096; the rest is half as wide) say otherwise. kb is kept to: pictures are made less fine till all fits. card_kb: memory on the graphics card.
 A page: 1 to 3 MB for the first look; a scene on a phone: under 100 draws, 150000 triangles, 100 MB on the card.
 
-One draw needs one material: paint with a.texture(..), and all is one sheet. Unpainted parts become swatches of their colours.
-Two things cost a draw more, and the answer says so: glass (you see through it), and a picture laid many times over (UVs beyond 0..1).
-The fine grain of its materials is painted into the sheet. Hair in strips lies on the same sheet: still one draw.
-Look at it as it will be: art_view("web/SM_X.glb"), art_render, beside the whole one. Lost letters or seams: hero, or more side.
-Loaded by three.js (GLTFLoader with MeshoptDecoder and KTX2Loader), Babylon.js, model-viewer. LODs (MSFT_lod) and UCX_ hulls are nodes outside the
-scene: ask for them by name. Unreal and Godot do not read what is packed for the web: give them small= with their own engine=.
+One draw needs one material: paint with a.texture(..). A draw more: glass, and UVs beyond 0..1.
+Look at it: art_view("web/SM_X.glb"). Lost letters or seams: hero, or more side.
+For three.js GLTFLoader with MeshoptDecoder and KTX2Loader. LODs (MSFT_lod) and UCX_ hulls are nodes outside the scene.
+Unreal and Godot do not read what is packed for the web: give them small= with their own engine=.

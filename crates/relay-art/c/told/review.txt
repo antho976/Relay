@@ -1,5 +1,5 @@
 Like a picture: art_match -> mend the first two or three -> art_match again (it says what got better or worse). Then, and without a picture, art_review -> art_export.
-art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     PNG, JPEG or WebP; a .glb of any origin too
+art_match(path, asset?, reference="refs/knight.png" or ["refs/front.jpg", {"path": "refs/side.jpg", "turn": 90}])     a .glb of any origin too
   Finds each picture's camera and keeps it by the photo's name. It answers
 
   differs   first: which part is not as there, the largest first: "1. Handle is 15% too long: 85 mm, the photo 74 mm". None: nothing was found. guess: what one photo cannot tell of number 1

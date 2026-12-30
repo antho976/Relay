@@ -1,7 +1,6 @@
-Flat pictures for a game, many at once, in one light, on one sheet: render with set=. Its other options go with it.
+Many pictures on one sheet, in one light: render with set=, and its other options.
 render("Icons", set="icons", of=["SM_Axe", "SM_Potion"], size=128)       # or on the spot: art_render(path, name="Icons", set=.., of=..)
-Makes .png and .json (TexturePacker's: where each lies, pivot, clips), for Godot .tres and .tscn, for Unreal .paper2dsprites. Each picture is
-kept: change one thing and one is drawn anew.
+Makes .png and .json (TexturePacker's: where each lies, pivot, clips), for Godot .tres and .tscn, for Unreal .paper2dsprites.
 set  a kind, or {"kind": .., these}:
   icons      things, turned as they show best. scale="same": all at one scale. size 128
   portraits  heads, 256       cards  a thing over its title and text, [256, 368]

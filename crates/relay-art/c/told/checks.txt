@@ -1,9 +1,9 @@
-Checks come from art.toml at the worktree root. The usual values, any of them left out:
+From art.toml at the worktree root. The usual values, any left out:
 [defaults]
-budget = 120000  # triangles; 300000 is fine with Nanite
+budget = 120000  # triangles
 max_materials = 12
 max_hull_verts = 255
-closed = false  # true: every edge two faces
+closed = false
 size_min = [0.0005, 0.0005, 0.0005] # m
 size_max = [50, 50, 20]
 pivot = "any"  # "base": bottom at z=0; "center": centred on the origin
@@ -31,5 +31,4 @@ more=["hole"] every place. Parts by name: art_query, asset "all" for the whole.
 Errors stop art_export: budget, materials, name, uv, texel, color, degenerate, flipped, inside_out, non_manifold, open, size, pivot, collision, hull.
 One to leave as it is: accept=[{"check": "poke", "of": "Robe", "why": "never seen"}].
 of: the model, clip, garment or bone, when that check fails in several places.
-Bodies, from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open seam, weights on
-the other limb), shows (what is under a garment or plate), loose (a piece or a strap's end in the air). An error is what one sees at two metres.
+Bodies, standing and in each clip: torn (shards, a web, a hole, an open seam), shows (what is under a garment), loose (a piece in the air).
