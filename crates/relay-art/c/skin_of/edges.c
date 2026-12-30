@@ -70,7 +70,7 @@ static void beyond(Dyed *d, const DyedGrid *g, const V3s *lab) {
     }
     for (int k = 0; k < RINGS; k++) d->n->ring[k] = n[k] > 0. ? bad[k] / n[k] : 0.;
     d->n->ring_n = lined / most((double)a->s->big, 1e-9);
-    if (n[0] < 60. || bad[0] < .3 * n[0] || lined < .3 * (double)a->s->big) return;
+    if (n[0] < 60. || bad[0] < .35 * n[0] || lined < .3 * (double)a->s->big) return;
     const ProbeSpots seen = probe_grouped(m, &at, a->s->big * .08f);
     const float light = (float)(outs > 0. ? (double)out.c[0] / outs : 0.), own = (float)(outs > 0. ? (double)in.c[0] / outs : 0.);
     dyed_tell(d, "uv_bleed", SAY("%sright beyond the edge of its UV pieces the picture is %s: along %s of seams (%s of them) that mixes in, a %s line from a few metres off. %s", a->of, light < .15f ? "black" : light > .93f ? "white" : "another colour", probe_mm(m, lined), dyed_share(m, lined / most(long_, 1e-12)), light < own ? "dark" : "light", probe_where(m, d->f, &seen, 2, NULL)),
@@ -121,7 +121,7 @@ static void blur(Dyed *d, const DyedGrid *g, const V3s *lab) {
     SIZED(m, l.all, (g->w / SQUARE) * (g->h / SQUARE));
     share(l.all.n, 64, d->threads, squares, &l);
     double all = 0., sum = 0., soft = 0., sharp = 0.;
-    for (size_t i = 0; i < l.all.n; i++) if (l.all.p[i].own != PROBE_NONE && l.all.p[i].metres > 0.f) { PUSH(m, is, l.all.p[i]); all += (double)l.all.p[i].area; if (l.all.p[i].pixels == 1) sharp += (double)l.all.p[i].area; }
+    for (size_t i = 0; i < l.all.n; i++) if (l.all.p[i].own != PROBE_NONE && l.all.p[i].metres > 0.f) { PUSH(m, is, l.all.p[i]); all += (double)l.all.p[i].area; if (l.all.p[i].pixels < 8) sharp += (double)l.all.p[i].area; }
     if (is.n < 24) return;
     qsort(is.p, is.n, sizeof *is.p, by_metres);
     size_t k = 0;

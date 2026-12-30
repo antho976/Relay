@@ -39,7 +39,8 @@ typedef struct DyedNumbers {
     double ring[4], ring_n;      // edges of pieces: of the first, second, third and fourth pixel beyond them the share that is another colour
     double soft, soft_of;        // of what has detail the share that is blurred beside the rest; and how much has detail
     double tile[5];              // laid again: how often across, how blotched it is, how far its two pairs of edges are from meeting, how much of it has a grain
-    double again, again_px;      // a patch within a piece that comes again: how alike, how far on
+    double again, again_px, lone;      // a patch within a piece that comes again: how alike, how far on, and how many times more than moved elsewhere
+    double plain;                // the share of it whose faces show one plain colour each, as of a palette
     double lit, lit_no, lit_of, lit_by;      // light painted in: of the places that bend the share brighter towards it, and away from it; how many those are; how many times brighter
 } DyedNumbers;
 

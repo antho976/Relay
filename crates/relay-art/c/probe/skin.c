@@ -339,7 +339,7 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
     if (l->maps[PROBE_NORMAL] && all->seen) {
         const double seen = (double)all->seen;
         if (all->flat / seen < 2e-4) tell(m, out, "normal_flat", false, F("%sits normal picture is flat: it does nothing", of), "bake the detail into it, or leave it out", none, NULL);
-        else if (!l->known && ((double)all->tilted > .01 * seen || (double)all->odd > .05 * seen)) tell(m, out, "normal_broken", false, F("%s%s of its normal picture leans along the surface or behind it, %s is no direction (not one long)", of, per_cent(m, (double)all->tilted / seen), per_cent(m, (double)all->odd / seen)), "bake it as data and not as sRGB, with the rays' cage around the shape", none, NULL);
+        else if (!l->known && ((double)all->tilted > .01 * seen || (double)all->odd > .08 * seen)) tell(m, out, "normal_broken", false, F("%s%s of its normal picture leans along the surface or behind it, %s is no direction (not one long)", of, per_cent(m, (double)all->tilted / seen), per_cent(m, (double)all->odd / seen)), "bake it as data and not as sRGB, with the rays' cage around the shape", none, NULL);
         // Which way it bends, of the pieces that lie as they are and of those that lie mirrored: -1 as glTF has it, 1 the other way. What is wrong with that skin_of/relief.c tells.
         Bent sum[2] = {{0., 0., 0.}, {0., 0., 0.}};
         for (size_t c = 0; c < all->bent.n; c++) {
@@ -361,7 +361,8 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
         if (part_at(all->counts[0], .99) - part_at(all->counts[0], .01) < .012) tell(m, out, "color_flat", false, F("%sits colour picture is one colour", of), "paint it, or say it with baseColorFactor and leave the picture out", none, NULL);
         const double *d = all->dark, n = most(d[0], 1.), va = d[3] / n - d[1] / n * d[1] / n, vb = d[4] / n - d[2] / n * d[2] / n, c = va > 1e-4 && vb > 1e-4 ? (d[5] / n - d[1] / n * d[2] / n) / sqrt(va * vb) : 0.;
         o->shade = c;
-        if (c > .7) tell(m, out, "dark_painted", false, F("%sits colour is dark where its occlusion picture is (they go together to %.2g of 1): the hollows are darkened twice", of, c), "leave the shade to the occlusion picture; only dirt belongs in the colour", none, NULL);
+        if (c > .97) tell(m, out, "dark_painted", false, F("%sits occlusion picture is its colour in grey: what is dark by itself is darkened twice", of), "bake which hollows the light does not reach, or leave it out", none, NULL);
+        else if (c > .7) tell(m, out, "dark_painted", false, F("%sits colour is dark where its occlusion picture is (they go together to %.2g of 1): the hollows are darkened twice", of, c), "leave the shade to the occlusion picture; only dirt belongs in the colour", none, NULL);
     }
 }
 
@@ -380,6 +381,26 @@ static void unpack(void *of, size_t from, size_t to) {
         AT(u->why, i) = why;
         next:;
     }
+}
+/// One fault of its pictures in many stuffs is one line: told of the largest, the others by name, and each by itself to who asks.
+static void once(Mem *m, ProbeFinds *l, size_t from, const Ids *by, const ProbeSkins *all) {
+    #define SAME(i, j) (!l->p[i].quiet && !l->p[i].error && strncmp(l->p[i].check, "uv", 2) && !strcmp(l->p[i].check, l->p[j].check))
+    for (size_t i = from; i < l->n; i++) {
+        if (!SAME(i, i)) continue;
+        size_t best = i, many = 0, named = 0;
+        for (size_t j = i; j < l->n; j++) if (SAME(j, i)) { many++; if (AT(*all, AT(*by, j - from)).area > AT(*all, AT(*by, best - from)).area) best = j; }
+        if (many < 2) continue;
+        const char *check = l->p[i].check, *names = "", *last = AT(*all, AT(*by, best - from)).name;
+        for (size_t j = i; j < l->n; j++) {
+            if (j == best || strcmp(l->p[j].check, check) || l->p[j].quiet || l->p[j].error) continue;
+            l->p[j].quiet = true;
+            // A file may have many of one name.
+            const char *name = AT(*all, AT(*by, j - from)).name;
+            if (named < 3 && strcmp(name, last)) { names = F("%s%s%s", names, *names ? ", " : "", name); named++; last = name; }
+        }
+        l->p[best].message = many - 1 > named ? F("%s. So too %s%s%zu more", l->p[best].message, names, *names ? " and " : "on ", many - 1 - named) : F("%s. So too %s", l->p[best].message, names);
+    }
+    #undef SAME
 }
 ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned threads, ProbeFinds *all_out) {
     Mem *m = to;
@@ -408,6 +429,8 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
     FILL(mine, PROBE_NONE);
     size_t used = 0, bare = 0;
     DyedWhole whole_ = {.m = &lasting};
+    Ids by = {0};
+    const size_t begun = all_out->n;
     for (size_t i = 0; i < worn.n; i++) used += worn.p[i];
     for (size_t is = 0; is < worn.n; is++) {
         if (!worn.p[is]) continue;
@@ -510,13 +533,15 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             for (size_t i = 0; i < g.bands.n; i++) mem_close(&g.bands.p[i].mem);
             if (first && !l.tiles && o.charts > 500 && l.tris.n / o.charts < 40) tell(m, out, "uv_pieces", false, F("%s%zu UV pieces for %zu triangles, %s of seams: each shows in the light and bleeds from far away", of, o.charts, l.tris.n, probe_mm(m, o.seams)), "fewer and larger pieces, cut where nobody looks or where an edge is hard anyway", none, NULL);
             if (l.maps[PROBE_COLOR] && !l.maps[PROBE_ROUGH] && !mat->clear) tell(m, out, "rough_none", false, F("%sno roughness picture: %.2g all over", of, (double)mat->rough), "one that has rubbed places smoother and hollows rougher", none, NULL);
+            // Of a palette, where a face shows one plain colour, there is no place that could be rubbed.
+            if (numbers.plain > .9 && out->n && !strcmp(out->p[out->n - 1].check, "rough_none")) out->p[out->n - 1].quiet = true;
         }
         // What is wrong with a stuff that is hardly there is told to who asks; and that of UVs no picture lies on.
         if (o.area < .02 * s->area || !first) for (size_t i = 0; i < out->n; i++) if (!out->p[i].error) out->p[i].quiet = true;
         for (size_t i = 0; i < l.tris.n; i++) mine.p[l.tris.p[i]] = PROBE_NONE;
         MEM_KEEP(to, &step, MEM_ROOT(found), MEM_ROOT(o));
         m = to;
-        for (size_t i = 0; i < found.n; i++) PUSH(m, *all_out, found.p[i]);
+        for (size_t i = 0; i < found.n; i++) { PUSH(m, *all_out, found.p[i]); PUSH(&lasting, by, (uint32_t)all.n); }
         PUSH(m, all, o);
         for (int k = 0; mat && k < PROBE_KINDS; k++) {
             const uint32_t at = mat->tex[k].image;
@@ -527,6 +552,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             u.is.p[at] = 0;
         }
     }
+    once(m, all_out, begun, &by, &all);
     DyedNumbers lit = {0};
     dyed_light(to, s, &whole_, &lit, all_out);
     if (f->hears) f->hears(NULL, &lit);

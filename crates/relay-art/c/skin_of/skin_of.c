@@ -130,6 +130,7 @@ void dyed_look(Mem *m, const DyedStuff *a, unsigned threads, DyedWhole *whole_, 
     Dyed d = {.m = &own, .a = a, .f = a->f, .threads = threads, .n = numbers ? numbers : &none, .out = &found};
     material_linear(&d.line);
     places(&d);
+    for (size_t i = 0; i < d.spots.n; i++) d.n->plain += (d.spots.p[i].plain ? 1. : 0.) / (double)d.spots.n;
     dyed_colours(&d);
     if (a->maps[PROBE_NORMAL]) dyed_relief(&d);
     if (a->maps[PROBE_COLOR]) { dyed_edges(&d); dyed_again(&d); }

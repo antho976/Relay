@@ -102,7 +102,7 @@ def spoil(path, kind, seen={}):
         if metal is not None: o[..., 2] = metal
         b["metallicRoughnessTexture"] = m.put(o); b["metallicFactor"] = b["roughnessFactor"] = 1
     if kind == "sound": pass
-    elif kind == "dark": paint(color * .06 / max(color.mean(), .1))
+    elif kind == "dark": paint(color * .003 / max(color.mean(), .1))
     elif kind == "bright": paint(.94 + color * .06)
     elif kind.startswith("lit"):
         d = {"lit": (.5, .7, .5), "lit_soft": (.5, .7, .5), "lit_top": (0, 1, 0)}[kind]; d = np.array(d) / np.linalg.norm(d); low = .55 if kind == "lit_soft" else .2
@@ -128,7 +128,7 @@ def spoil(path, kind, seen={}):
         elif kind == "object": o = sized(way, bump) * .5 + .5
         elif kind == "fine_green":        # grain laid over it whose green points down
             h, w = o.shape[:2]; g = r.normal(size=(h, w)).astype(np.float32); g = sum(np.roll(g, (i, k), (0, 1)) for i in range(3) for k in range(3)) / 9
-            o[..., 0] -= .8 * (np.roll(g, -1, 1) - np.roll(g, 1, 1)); o[..., 1] -= .8 * (np.roll(g, -1, 0) - np.roll(g, 1, 0))
+            o[..., 0] -= .35 * (np.roll(g, -1, 1) - np.roll(g, 1, 1)); o[..., 1] -= .35 * (np.roll(g, -1, 0) - np.roll(g, 1, 0))
         if o is not None: x["normalTexture"] = m.put(o)
     elif kind == "patch":                 # one patch of noise, eight times across
         n = color.shape[0] // 8; g = r.normal(size=(n, n)); g = (g + np.roll(g, 1, 0) + np.roll(g, 1, 1)) / 2

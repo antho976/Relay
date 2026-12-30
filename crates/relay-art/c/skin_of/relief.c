@@ -90,17 +90,28 @@ static const char *no_relief(Dyed *d, const Picture *p, const DyedGrid *g, const
     if (mid[2] >= 240 && mid[0] >= 48 && mid[0] <= 62 && mid[1] >= 48 && mid[1] <= 62) { *fix = "read and write it as numbers, not as sRGB"; return SAY("was darkened as a colour is made linear: flat is %d, %d there and should be 128, 128, so all of it leans to a corner", mid[0], mid[1]); }
     // Directions of the model itself, not of its surface: they are where the surface looks, all round.
     if (back > n / 8 && odd < n / 5) {
-        double with = 0., many = 0.;
-        for (size_t i = 0; i < g->own.n && !a->tiles; i += step * 7) {
+        // The best turn, stretch and mirror of the one that gives the other, since nobody knows how the model stood when it was baked.
+        double ww[3][3] = {{0.}}, wn[3][3] = {{0.}}, nn = 0., many = 0.;
+        for (size_t i = 0; i < g->own.n && !a->tiles; i += step) {
             const uint32_t t = g->own.p[i];
             if (t == PROBE_NONE) continue;
             const Rgba c = dyed_px(p, g, i % g->w, i / g->w);
             const Tri3 q = dyed_tri(d->f, a->tris[t]);
-            const V3 w = unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0]))), is = v3((float)c.c[0] / 127.5f - 1.f, (float)c.c[1] / 127.5f - 1.f, (float)c.c[2] / 127.5f - 1.f);
-            // As the file has it, Y up, or as whoever made it had it, Z up.
-            with += (double)mostf(dot(is, v3(w.c[0], w.c[2], -w.c[1])), dot(is, w)); many += 1.;
+            const V3 w = unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0]))), is_ = v3((float)c.c[0] / 127.5f - 1.f, (float)c.c[1] / 127.5f - 1.f, (float)c.c[2] / 127.5f - 1.f);
+            for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) { ww[r][k] += (double)w.c[r] * (double)w.c[k]; wn[r][k] += (double)w.c[r] * (double)is_.c[k]; }
+            nn += (double)dot(is_, is_);
+            many += 1.;
         }
-        if (many > 50. && with / many > .7) { *fix = "bake it in tangent space, where flat is 128, 128, 255"; return "holds directions of the model (object space), not of its surface"; }
+        double with = 0., own[3][3];
+        memcpy(own, wn, sizeof own);
+        for (int r = 0; r < 3; r++) ww[r][r] += 1e-3 * many + 1e-9;
+        for (int r = 0; r < 3; r++) for (int q = 0; q < 3; q++) {
+            if (q == r) continue;
+            const double by = ww[q][r] / ww[r][r];
+            for (int k = 0; k < 3; k++) { ww[q][k] -= by * ww[r][k]; wn[q][k] -= by * wn[r][k]; }
+        }
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) with += wn[r][k] / ww[r][r] * own[r][k];
+        if (many > 50. && with > .6 * nn) { *fix = "bake it in tangent space, where flat is 128, 128, 255"; return "holds directions of the model (object space), not of its surface"; }
     }
     return NULL;
 }
@@ -147,6 +158,8 @@ void dyed_relief(Dyed *d) {
         for (int j = k + 1; j < SIZES_ && two < 0; j++) {
             const uint32_t n2 = v[j][0].n + v[j][1].n, r2 = v[j][0].sound + v[j][1].sound, w2 = v[j][0].sure + v[j][1].sure;
             if (n >= 40 && n2 >= 12 && leads(w, r, n) && leads(r2, w2, n2) && w * 2 >= n && r2 * 2 >= n2) two = k;
+            const uint32_t fine = v[k][0].wrong + v[k][1].wrong, up = v[k][0].right + v[k][1].right, large = v[j][0].right + v[j][1].right, down = v[j][0].wrong + v[j][1].wrong;
+            if (j >= k + 2 && n >= 100 && n2 >= 40 && fine * 4 >= n * 3 && fine >= 20 * up && large * 5 >= n2 && large >= 8 * down) two = k;
         }
     }
     const bool partly = wrong[0] != wrong[1] && (wrong[0] ? right[1] : right[0]);

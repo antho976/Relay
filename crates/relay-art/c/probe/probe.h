@@ -26,7 +26,7 @@ typedef void (*ProbeHears)(const char *stuff, const struct DyedNumbers *n);     
 typedef enum { PROBE_COLOR, PROBE_ROUGH, PROBE_NORMAL, PROBE_DARK, PROBE_GLOW, PROBE_KINDS } ProbeKind;
 /// Of a material: which picture, on which set of UVs, and what the file lays between them (KHR_texture_transform).
 typedef struct { uint32_t image; unsigned set; double by[2], size[2], turn; } ProbeTex;
-typedef struct { const char *name; ProbeTex tex[PROBE_KINDS]; float color[4], metal, rough, bump; bool clear, cut, both, unlit, glows, metal_said; } ProbeMat;      // clear: one sees through it; cut: by its alpha; both: seen from both sides; unlit: shown as it is painted; glows: it shines by itself; metal_said: the file has its metallicFactor
+typedef struct { const char *name; ProbeTex tex[PROBE_KINDS]; float color[4], metal, rough, bump; bool clear, cut, both, unlit, glows, plain_said, layered; } ProbeMat;      // clear: one sees through it; cut: by its alpha; both: seen from both sides; unlit: shown as it is painted; glows: it shines by itself; plain_said: the file has a metallicFactor or a roughnessFactor; layered: a coat, a sheen or a thin film lies over its colour
 LIST(ProbeMat, ProbeMats);
 typedef struct {
     V3s at, way;                 // of each point; `way` its normal, nothing where the file has none

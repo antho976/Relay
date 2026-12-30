@@ -283,7 +283,9 @@ static void materials(File *f, ProbeFile *o) {
         const Json *j = json_at(l, i), *b = json_get(j, "pbrMetallicRoughness"), *c = json_get(b, "baseColorFactor"), *mode = json_get(j, "alphaMode"), *name = json_get(j, "name");
         ProbeMat x = {.name = name->kind == JSON_TEXT && name->n ? word(f, name) : jot_fmt(f->m, "material %zu", i), .metal = (float)real(json_get(b, "metallicFactor"), 1.), .rough = (float)real(json_get(b, "roughnessFactor"), 1.),
             .bump = (float)real(deep(j, "normalTexture", "scale"), 1.), .cut = json_is(mode, "MASK"), .both = json_get(j, "doubleSided")->kind == JSON_TRUE,
-            .unlit = deep(j, "extensions", "KHR_materials_unlit")->kind != JSON_NULL, .metal_said = json_get(b, "metallicFactor")->kind != JSON_NULL};
+            .unlit = deep(j, "extensions", "KHR_materials_unlit")->kind != JSON_NULL, .plain_said = json_get(b, "metallicFactor")->kind != JSON_NULL || json_get(b, "roughnessFactor")->kind != JSON_NULL};
+        static const char *const OVER[] = {"KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_iridescence", "KHR_materials_transmission", "KHR_materials_diffuse_transmission"};
+        for (size_t k = 0; k < sizeof OVER / sizeof *OVER; k++) x.layered = x.layered || deep(j, "extensions", OVER[k])->kind != JSON_NULL;
         for (size_t k = 0; k < 4; k++) x.color[k] = (float)real(json_at(c, k), 1.);
         for (size_t k = 0; k < 3; k++) x.glows = x.glows || real(json_at(json_get(j, "emissiveFactor"), k), 0.) > .05;
         x.clear = json_is(mode, "BLEND") || real(json_get(deep(j, "extensions", "KHR_materials_transmission"), "transmissionFactor"), 0.) > .5;
