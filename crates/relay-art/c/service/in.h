@@ -45,6 +45,10 @@ struct Service {
     const char *card;
 };
 
+/// help.c: what a call of the command line takes; nothing where there is no such call.
+Text service_help(Mem *m, const char *cmd);
+/// loose.c: JSON, or what Python prints of the same; NULL with what was wrong as it stands.
+Tree *service_loose(Mem *m, Text t, JsonWrong *w);
 /// NULL to give back where something is wrong.
 #define WRONG(a, ...) ((a)->wrong = service_fail((a)->m, __VA_ARGS__), NULL)
 /// A text of the request, with a 0 behind it; NULL when it has none of that name.
@@ -93,6 +97,7 @@ struct SightFaultsOf;
 bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckFindings *checks, struct SightFaultsOf *out);
 bool duty_probe_found(Duty *a, const char *rel, Tree **out);              // its findings as `check` has them of a recipe
 bool duty_probe_made(Duty *a, const char *rel, const Words *only, Made *out);  // its parts as what a recipe makes; `all`: as one
+Tree *duty_turned(Duty *a, const char *rel, const Tree *q);                 // `query` with turn= of a model's file
 Tree *duty_maps_told(Mem *m, const Maps *maps);
 const RAssetRecipe *duty_asset(const RRecipe *r, const char *name);       // the first of that name; NULL
 bool kept_get(Service *s, Mem *m, const uint8_t key[32], Bytes *out);

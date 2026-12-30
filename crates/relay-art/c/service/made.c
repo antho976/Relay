@@ -17,6 +17,8 @@ Words duty_names(Duty *a, const char *key) {
     Words o = {0};
     const Tree *l = jot_get(a->req, key);
     Text t;
+    // One word is a list of one: it was passed over in silence, and more=all said nothing more.
+    if (jot_word(l, &t)) PUSH(a->m, o, jot_word_of(a->m, t));
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n; i++) if (jot_word(l->p[i].is, &t)) PUSH(a->m, o, jot_word_of(a->m, t));
     return o;
 }

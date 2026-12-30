@@ -10,6 +10,13 @@
 #include <unistd.h>
 
 static int usage(void) { Text t = told_usage(); fprintf(stderr, "%.*s\n", TREE_T(t)); return 2; }
+/// `--help` anywhere, `-h`, or `help <call>`: what that call takes. To stdout and no failure, since it was asked for.
+static int helped(Mem *m, const char *cmd) {
+    const Text t = cmd ? service_help(m, cmd) : told_usage();
+    if (!t.n) { fprintf(stderr, "relay-art has no call `%s`\n", cmd); return usage(); }
+    printf("%.*s%s", TREE_T(t), cmd ? "" : "\n");
+    return fflush(stdout) ? 1 : 0;
+}
 /// A number as Rust's `parse::<f64>` takes it: strtod takes more, such as 0x10.
 static bool number(Mem *m, Text t, double *out) {
     size_t i = t.n && (t.p[0] == '+' || t.p[0] == '-'), from = i, digits = 0;
@@ -36,10 +43,15 @@ static bool count(const char *s, uint64_t *out) {
     for (*out = 0; *s; s++) if (*s < '0' || *s > '9' || __builtin_mul_overflow(*out, 10, out) || __builtin_add_overflow(*out, (uint64_t)(*s - '0'), out)) return false;
     return true;
 }
+static void amiss(const char *what, const JsonWrong *w) { fprintf(stderr, "%s: %s at line %zu column %zu\n", what, w->why, w->line, w->column); }
 /// What more a call is told: `{"clip": "Walk"}`, or `clip=Walk size=400 times=[0,.5]`. NULL: neither.
 static Tree *more(Mem *m, const char *const *p, size_t n) {
     JsonWrong w;
-    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) { Tree *v = jot_read(m, jot_t(p[0]), &w); return v && v->kind == JSON_OBJECT ? v : NULL; }
+    if (n == 1 && jot_starts(jot_trim(jot_t(p[0])), "{")) {
+        Tree *v = service_loose(m, jot_t(p[0]), &w);
+        if (!v) amiss(p[0], &w);
+        return v && v->kind == JSON_OBJECT ? v : NULL;
+    }
     Tree *o = jot_object(m);
     for (size_t i = 0; i < n; i++) {
         const char *cut = strchr(p[i], '=');
@@ -48,7 +60,9 @@ static Tree *more(Mem *m, const char *const *p, size_t n) {
         for (size_t at = 0, l; at < k.n; at += l) { uint32_t c = jot_letter(k, at, &l); if (c != '_' && !((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && (c < 0x80 || c == 0xFFFD || jot_white(c))) return NULL; }
         // A number may begin with its point, as in a recipe.
         double x;
-        Tree *t = jot_read(m, v, &w);
+        Tree *t = service_loose(m, v, &w);
+        // A list or an object that is none was taken for a word, and what it was asked of said that it wants a list.
+        if (!t && (jot_starts(jot_trim(v), "{") || jot_starts(jot_trim(v), "["))) { amiss(p[i], &w); return NULL; }
         if (!t) t = number(m, v, &x) ? jot_real(m, x) : jot_words(m, v);
         jot_set_text(m, o, k, t);
     }
@@ -125,6 +139,8 @@ static int run(Mem *m, Args a) {
     Tree *accept = acc ? jot_read(m, jot_t(acc), &w) : jot_null(m), *req;
     if (!accept) { fprintf(stderr, "--accept is JSON, such as '[{\"check\": \"poke\", \"of\": \"Robe\", \"why\": \"...\"}]': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
     for (int i = 0; i < 4; i++) eye[i] = opt(&a, jot_fmt(m, "--%s", EYE[i]));
+    const bool help = flag(&a, "--help") || flag(&a, "-h"), asks = a.n && !strcmp(a.p[0], "help");
+    if (help || asks) return helped(m, a.n > asks ? a.p[asks] : NULL);
     if (!a.n) return usage();
     if (!root) root = ".";
     const char *cmd = a.p[0], **rest = a.p + 1;
@@ -144,7 +160,7 @@ static int run(Mem *m, Args a) {
     // All of it in one object, as the tool has it.
     static const char *const WHOLE[] = {"build", "check", "query", "where", "view", "diff", "export", "grain", NULL};
     if (n == 1 && jot_starts(jot_trim(jot_t(rest[0])), "{") && (among(cmd, BY_PATH) || among(cmd, WHOLE))) {
-        if (!(req = jot_read(m, jot_t(rest[0]), &w)) || req->kind != JSON_OBJECT) { fprintf(stderr, "what %s is asked is no JSON object: %s at line %zu column %zu\n", cmd, req ? "it is something else" : w.why, req ? 1 : w.line, req ? 1 : w.column); return 2; }
+        if (!(req = service_loose(m, jot_t(rest[0]), &w)) || req->kind != JSON_OBJECT) { fprintf(stderr, "what %s is asked is no JSON object: %s at line %zu column %zu\n", cmd, req ? "it is something else" : w.why, req ? 1 : w.line, req ? 1 : w.column); return 2; }
         jot_drop(req, "op");
         say(m, req, "op", cmd);
     }
@@ -157,14 +173,14 @@ static int run(Mem *m, Args a) {
         if (force) jot_set(m, req, "force", jot_bool(m, true));
         say(m, req, "op", "shutdown");
     } else if ((!strcmp(cmd, "build") || !strcmp(cmd, "export") || !strcmp(cmd, "where")) && n == 2 && jot_starts(jot_trim(jot_t(rest[1])), "{")) {
-        if (!(req = jot_read(m, jot_t(rest[1]), &w)) || req->kind != JSON_OBJECT) { fprintf(stderr, "what is asked of %s is no JSON object\n", rest[0]); return 2; }
+        if (!(req = service_loose(m, jot_t(rest[1]), &w)) || req->kind != JSON_OBJECT) { fprintf(stderr, "what is asked of %s is no JSON object\n", rest[0]); return 2; }
         jot_drop(req, "op");
         say(m, req, "op", cmd);
         say(m, req, "recipe", rest[0]);
     } else if (!strcmp(cmd, "build") && n) { req = op(m, cmd); say(m, req, "recipe", rest[0]); jot_set(m, req, "assets", said(m, rest + 1, n - 1)); }
     else if (!strcmp(cmd, "check") && n) { if (!(req = more(m, rest + 1, n - 1))) return usage(); jot_set(m, req, "op", jot_words(m, jot_t(cmd))); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "query") && n == 2) {
-        Tree *q = jot_read(m, jot_t(rest[1]), &w);
+        Tree *q = service_loose(m, jot_t(rest[1]), &w);
         if (!q) { fprintf(stderr, "the query is JSON, such as '{\"bbox\": \"SM_Knob\"}': %s at line %zu column %zu\n", w.why, w.line, w.column); return 2; }
         req = op(m, cmd);
         say(m, req, "recipe", rest[0]);
