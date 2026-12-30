@@ -896,8 +896,8 @@ static void feet(Work *w) {
     const ProbeForm *o = w->o;
     const Mesh *s = &o->mesh;
     const float high = o->hi.c[2] - o->lo.c[2], tol = mostf(0.001f, 0.002f * high), upto = 0.03f * high;
-    // A post that goes into the ground stands in it.
-    if (!(upto > tol) || w->floor < -.03f * high) return;
+    // What goes into the ground stands in it, however little: a post, roots, stones.
+    if (!(upto > tol) || w->floor < -tol) return;
     Ids up = {0}, of = {0};
     Soles soles = {0};
     V3s stands = {0};

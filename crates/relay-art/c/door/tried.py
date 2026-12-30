@@ -122,7 +122,13 @@ told("a field's skin is closed and where it is 0", closed(m) and np.abs(egg(m.v)
 near = lambda p: np.minimum(egg(p - [.1015, 0, 0]), egg(p + [.1015, 0, 0]))
 m = ra.surface(near, (-.22,) * 3, (.22,) * 3, .006)
 told("two that nearly touch stay two", closed(m), f"{len(m.f)} triangles")
-told("one that is cut off says so", "goes out of lo..hi" in str(ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006).told))
+half = ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006)
+def gaps(m):
+    e = np.sort(np.concatenate([m.f[:, [k, (k + 1) % 3]] for k in range(3)]), 1)
+    return int((np.unique(e, axis=0, return_counts=True)[1] != 2).sum())
+told("one that is cut off is closed flat and says so", "goes out of lo..hi" in str(half.told) and "x = " in str(half.told) and gaps(half) == 0 and abs(half.v[:, 0].min() + .05) < .006, f"{half.told} {gaps(half)}")
+steep = ra.surface(lambda p: 7 * egg(p), (-.12,) * 3, (.12,) * 3, .004)
+told("a steep field is whole by itself", gaps(steep) == 0 and steep.told.get("loose", 0) > 2 and np.abs(egg(steep.v)).max() < .001, f"{steep.told} {gaps(steep)} open")
 
 # A skin of an even field, with a ridge round it: thinned there are no needles in it, it is as closed as it was, two stuffs stay apart and so do pieces of its picture.
 def ridged(p):

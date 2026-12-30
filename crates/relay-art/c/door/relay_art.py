@@ -611,7 +611,7 @@ class Mesh:
         return o
 
     def normals(self, sharp=50):
-        """A copy with n, edges sharper than so many degrees left sharp, and with uv also t, tangents (m, 3, 4) as engines make them."""
+        """A copy with n, (m, 3, 3), by corner, edges sharper than so many degrees left sharp: before a bake, which is made for them; and with uv also t, tangents (m, 3, 4) as engines make them."""
         r = _job("normals", [self._arrays()], sharp=sharp)["arrays"]
         return self.copy(n=r["n"], t=r.get("t"))
 
@@ -879,13 +879,19 @@ def _patches():
 
 def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
     """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
-    loose: more where f grows faster or slower than metres do and something is missing; fit: how often each point is moved onto the skin, 0 for not at all."""
+    Where it goes out of lo..hi it is cut flat, and said. loose: more where f grows faster or slower than metres do and something is missing; it is raised by itself while the
+    skin has holes; fit: how often each point is moved onto the skin, 0 for not at all."""
     lo, hi = np.float64(lo), np.float64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
         raise Wrong("surface: lo is less than hi each way, and cell more than 0, metres")
 
+    ends = lo + .5 * cell, lo + (n - .5) * cell
+
     def at(p):
+        return np.maximum(says(p), np.maximum(ends[0] - p, p - ends[1]).max(1)) if len(p) else np.zeros(0)
+
+    def says(p):
         o = []
         for i in range(0, len(p), 1 << 18):
             x = np.asarray(f(p[i:i + (1 << 18)]), np.float64)
@@ -895,6 +901,35 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
                 raise Wrong(f"surface: f is NaN at {p[i + _first(np.isnan(x))[0]].round(4).tolist()}")
             o.append(x)
         return np.concatenate(o) if o else np.zeros(0)
+    # Said before the long work: the box may be too small by mistake.
+    cut = {}
+    for k in range(3):
+        u = [np.linspace(ends[0][i], ends[1][i], int(min(max(n[i], 2), 40))) for i in range(3)]
+        for side in (0, 1):
+            u[k] = ends[side][k:k + 1]
+            p = np.stack(np.meshgrid(*u, indexing="ij"), -1).reshape(-1, 3)
+            p = p[says(p) < 0]
+            if len(p):
+                cut["xyz"[k] + f" = {ends[side][k]:.4g}"] = p.mean(0).round(4).tolist()
+    note = {"cut": ["surface: the skin goes out of lo..hi and is cut flat there: " + ", ".join(f"{a} round {p}" for a, p in cut.items())]} if cut else {}
+    if cut:
+        _shown({"wrong": note["cut"]})
+    for go in range(4):
+        o, hole = _skinned(at, lo, n, cell, mat, loose, fit)
+        if hole is None:
+            break
+        loose *= 1.7
+    o.told = note
+    if hole is not None:
+        o.told = {**note, **_shown({"wrong": [f"surface: it is open at {hole}: f jumps there. Fix: an f that grows about as metres do"]})}
+    elif go:
+        o.told = {**note, "loose": round(loose, 2)}
+        print(f"relay_art: surface: f changes faster than metres do: it took loose={loose:.2g}; said at once that is faster", file=sys.stderr)
+    return o
+
+
+def _skinned(at, lo, n, cell, mat, loose, fit):
+    """The skin of a field that is above 0 all round, and a place where it is open, or None."""
     # Coarse blocks first, and finer ones only where the skin may be.
     size = 64
     while size > 4 and size > n.max():
@@ -953,11 +988,7 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
     o = Mesh(v, f_, mat=mat)
     edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
-    if (k == 1).any():
-        p = v[edge[i[k == 1][0], 0]]
-        side = ((p < lo + 1.5 * cell) | (p > lo + (n - 1.5) * cell)).any()
-        o.told = _shown({"wrong": [f"surface: it is open at {p.round(4).tolist()}: " + ("the skin goes out of lo..hi there" if side else "f changes faster than metres do there. Fix: a larger loose")]})
-    return o
+    return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None
 
 
 def one_skin(parts, r=None, joints=None, fold=0, detail=.4):
