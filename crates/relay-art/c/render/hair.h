@@ -12,7 +12,7 @@
 /// it or how strong it is.
 typedef struct { V3 color; MaybeV3 root, tip, streak; float streaks, gray; MaybeV3 glow; float glows, wet, shine, vary, banded; } HairLook;
 /// What a strand has of its colour that others have not.
-typedef struct { bool streak; float gray, bright; MaybeV3 own; } HairTint;
+typedef struct { bool streak; float gray, bright; MaybeV3 own, tip; } HairTint;
 #define HAIR_PLAIN ((HairLook){.color = {{.042f, .0194f, .0091f}}, .shine = 1.f, .vary = .25f})
 HairTint hair_tint(const HairLook *l, uint32_t seed, uint32_t strand, uint32_t lock);
 /// A strand's colour a share of the way from root to tip, and the light it gives itself.
@@ -21,7 +21,7 @@ V3 hair_color(const HairLook *l, const HairTint *own, float u, V3 *glow);
 /// One groom's strands put where they are drawn: `points` each, one after another; half as thick as each is at its root, its number in the
 /// groom, and the large lock it is of. `tones`: each strand's own colour by its number, or empty. `thin`: how much it is by itself, 0 for a
 /// full head of hair and 1 for a brow.
-typedef struct { size_t points; V3s at; Floats wide; Ids which, lock; HairLook look; V3s tones; uint32_t seed; float thin; } Tress;
+typedef struct { size_t points; V3s at; Floats wide; Ids which, lock; HairLook look; V3s tones, tips; uint32_t seed; float thin; } Tress;
 /// A thing that has strips of hair on it: they say how dense it is, as strands do.
 typedef struct { const Mesh *mesh; Xf xf; Materials mats; } Sheaf;
 

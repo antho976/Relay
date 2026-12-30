@@ -51,7 +51,7 @@ typedef struct { float numbers[26]; const Cell4 *table; size_t many; } GpuHairKi
 /// `own`: three words a strand. `named`: strips of hair, each its kind, the last of `kinds`.
 typedef struct {
     const HairPart *parts; size_t n;
-    const uint32_t (*own)[3]; size_t strands;
+    const uint32_t (*own)[4]; size_t strands;
     const GpuHairKind *kinds; size_t n_kinds;
     const Strips *named; size_t n_named;
     V3 lo; float cell; size_t cells[3];

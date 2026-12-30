@@ -117,7 +117,7 @@ bool gpu_combed(GpuCard *c, Mem *m, const GpuHair *h, GpuSetup *s, GpuCombed *ou
     Ids about = {0}, words = {0};
     uint32_t many = (uint32_t)h->n;
     put_u(m, &about, many ? gpu_list(c, h->parts, h->n * sizeof *h->parts, &key) : GPU_NONE);
-    put_u(m, &about, many ? gpu_list(c, h->own, h->strands * 12, NULL) : GPU_NONE);
+    put_u(m, &about, many ? gpu_list(c, h->own, h->strands * 16, NULL) : GPU_NONE);
     // Each kind says where its table lies, and all of them lie one after another.
     for (size_t i = 0; i < h->n_kinds; i++) {
         const GpuHairKind *k = &h->kinds[i];

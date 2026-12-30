@@ -85,7 +85,7 @@ float ease(float x) { float t = clamp(x, 0., 1.); return t * t * (3. - 2. * t); 
 uint kind_of(uint strand);
 /// A strand's colour a share of the way from root to tip, and the light it gives itself (groom, `Look::at`).
 Shade look_at(uint strand, float u) {
-    uint own = hair_at(1u) + strand * 3u;
+    uint own = hair_at(1u) + strand * 4u;
     uint marks = heap[own];
     uint k = kind_of(strand);
     uint has_ = heap[k + 3u];
@@ -100,6 +100,8 @@ Shade look_at(uint strand, float u) {
     }
     if ((has_ & 1u) != 0u) { c = mix(f3(k + 4u), c, ease((u - 0.04) / 0.42)); }
     if ((has_ & 2u) != 0u) { c = mix(c, f3(k + 8u), ease((u - 0.30) / 0.62)); }
+    tone = heap[own + 3u];
+    if (tone != NONE) { vec3 t = vec3(uvec3(tone, tone >> 10u, tone >> 20u) & uvec3(1023u)) / 1023.; c = mix(c, t * t, ease((u - 0.15) / 0.75)); }
     bool streak = (marks & 0x10000u) != 0u;
     if ((has_ & 4u) != 0u && streak) { c = mix(c, f3(k + 12u), 0.25 + 0.75 * ease(u / 0.3)); }
     c = mix(c, vec3(0.52, 0.50, 0.46), float((marks >> 17u) & 0xffu) / 255.);
@@ -108,7 +110,7 @@ Shade look_at(uint strand, float u) {
     return Shade(clamp(c * (f(own + 1u) * f(k + 7u)), vec3(0.003), vec3(0.95)), glow);
 }
 
-uint kind_of(uint strand) { return hair_at(2u) + (heap[hair_at(1u) + strand * 3u] & 0xffffu) * KIND; }
+uint kind_of(uint strand) { return hair_at(2u) + (heap[hair_at(1u) + strand * 4u] & 0xffffu) * KIND; }
 
 /// How much of a colour's strength one hair has of what a head of them is to have.
 const float STAIN = 0.84;

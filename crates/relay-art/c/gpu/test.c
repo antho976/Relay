@@ -178,7 +178,7 @@ static void combed(Mem *m, Set *o, uint32_t *s) {
     for (size_t i = 0; i < n; i++) p[i] = (HairPart){.a = some(s, 1.f), .b = some(s, 1.f), .r = .001f, .id = (uint32_t)(i / 10)};
     o->strips = (Strips){.dense = .5f, .shine = .4f, .kind = HAIR_NONE};
     o->kind = (GpuHairKind){.numbers = {.1f, .2f, .3f, 3.f}, .table = (const Cell4 *)(const void *)numbers, .many = 32};
-    o->hair = (GpuHair){.parts = p, .n = n, .own = (const uint32_t (*)[3])(const void *)numbers, .strands = 20, .kinds = &o->kind, .n_kinds = 1, .named = &o->strips, .n_named = 1, .cell = .1f, .cells = {4, 4, 4}, .at = (const HairCell *)(const void *)numbers, .n_at = 64, .open = some_floats(), .n_open = 64};
+    o->hair = (GpuHair){.parts = p, .n = n, .own = (const uint32_t (*)[4])(const void *)numbers, .strands = 20, .kinds = &o->kind, .n_kinds = 1, .named = &o->strips, .n_named = 1, .cell = .1f, .cells = {4, 4, 4}, .at = (const HairCell *)(const void *)numbers, .n_at = 64, .open = some_floats(), .n_open = 64};
     o->job.hair = &o->hair;
 }
 /// What is made up of any numbers at all (clouds, trees, hair, covers) can keep a real card at it without end, and then its driver stops it:

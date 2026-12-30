@@ -242,6 +242,7 @@ V3 groom_look_at(const RLook *l, const GroomTint *own, float u, V3 *glow) {
     }
     if (l->root.is) c = lerp(l->root.v, c, ease((u - 0.04f) / 0.42f));
     if (l->tip.is) c = lerp(c, l->tip.v, ease((u - 0.30f) / 0.62f));
+    if (own->tip.is) c = lerp(c, own->tip.v, ease((u - 0.15f) / 0.75f));
     if (l->streak.is && own->streak) c = lerp(c, l->streak.v.a, 0.25f + 0.75f * ease(u / 0.3f));
     if (own->gray > 0.f) c = lerp(c, GROOM_GRAY, own->gray);
     // Water fills the gaps light would come back through.

@@ -23,7 +23,7 @@ static Groom tall_of(Mem *m, const Groom *g, float least_) {
     Ids to = {0};
     SIZED(&own, to, g->locks[1].n);
     o.locks[1] = o.roots = (GroomRoots){0};
-    o.tones = (V3s){0};
+    o.tones = o.tips = (V3s){0};
     for (size_t i = 0; i < g->locks[1].n; i++) {
         GroomRoot r = AT(g->locks[1], i);
         float long_ = -0.f;
@@ -40,6 +40,7 @@ static Groom tall_of(Mem *m, const Groom *g, float least_) {
         r.lock[1] = AT(to, r.lock[1]);
         PUSH(m, o.roots, r);
         if (i < g->tones.n) PUSH(m, o.tones, AT(g->tones, i));
+        if (i < g->tips.n) PUSH(m, o.tips, AT(g->tips, i));
     }
     mem_close(&own);
     return o;

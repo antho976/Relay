@@ -53,7 +53,7 @@ static bool tone(const void *of, const char *mat, D3 *out) { const Toned *t = of
 
 /// What a groom is made from besides the figure's recipe: what is said of it, and all of the figure where it grows, which its clips and its paint may
 /// have made another. src/engine.rs, `hair`.
-static RecipeKey ground_of(Mem *m, const RGroomRecipe *g, const Figure *f) {
+static RecipeKey ground_of(Mem *m, const RGroomRecipe *g, const Bytes *own, const Figure *f) {
     Bytes b = {0}; RecipeKey key;
     // Its colours are only put on what grew (`grown_once`).
     RGroomRecipe plain = *g;
@@ -63,14 +63,15 @@ static RecipeKey ground_of(Mem *m, const RGroomRecipe *g, const Figure *f) {
     for (size_t i = 0; i < f->morphs.n; i++) bytes_put(m, &b, f->morphs.p[i].name, strlen(f->morphs.p[i].name) + 1);
     const ShelfKey said = shelf_key(b.p, b.n);
     memcpy(key.c, said.b, sizeof key.c);
+    if (own) { RecipeKey with; const ShelfKey file = shelf_key(own->p, own->n); memcpy(with.c, file.b, sizeof with.c); key = groom_near_named(&key, &with); }
     return groom_near_on(&key, f);
 }
 static bool packed(Mem *m, Bytes *to, const void *of) { groom_near_pack(m, to, of); return true; }
-static bool grown_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const RGroomRecipe *g, const Figure *f, const HumanRecipe *who, const GroomWith *with, Groom **out, const char **why) {
+static bool grown_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const RGroomRecipe *g, const Figure *f, const HumanRecipe *who, const GroomWith *with, const Bytes *file, Groom **out, const char **why) {
     const FigShelf *l = n->ask ? n->ask->shelf : NULL; Mem own; Bytes there;
     if (!l) return groom_grow(m, g, f, f->bare, who, with, out, why);
     mem_open(&own);
-    const RecipeKey on = ground_of(&own, g, f);
+    const RecipeKey on = ground_of(&own, g, file, f);
     bool ok = l->had(n->ask->of, &own, r, "hair", on.c, &there) && groom_near_unpack(m, &there, out);
     mem_close(&own);
     if (ok) { (*out)->look = g->look; return true; }
@@ -159,7 +160,14 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
             if (!paint && fig_hide(m, r->beast, of, &own)) paint = &own;
         }
         if (!f->bare) { *why = "groom() needs a body to grow on: human(), grown muscles or a base()"; return false; }
-        if (!grown_once(m, r, n, g, f, r->human ? &who : NULL, &with, &one, &bad)) { *why = rig_words(m, "groom(): %s", bad); return false; }
+        GroomOwn numbers; Bytes file = {0}; const char *stem = NULL;
+        with.own = NULL;
+        if (g->skin.is) {
+            if (!n->ask || !n->ask->bytes || !n->ask->bytes(n->ask->of, g->skin.v, &file, &stem)) { *why = rig_words(m, "groom(): %s was not read", fig_word(m, g->skin.v)); return false; }
+            if (!groom_own_read(m, file.p, file.n, fig_word(m, g->skin.v), &numbers, &bad)) { *why = rig_words(m, "groom(): %s", bad); return false; }
+            with.own = &numbers;
+        }
+        if (!grown_once(m, r, n, g, f, r->human ? &who : NULL, &with, file.p ? &file : NULL, &one, &bad)) { *why = rig_words(m, "groom(): %s", bad); return false; }
         one->look.banded = paint && recipe_is(g->kind, "fur") ? groom_banded(fig_word(m, r->beast->kind)) : 0.f;
         if (paint) {
             V3s from, up, tones = {0};

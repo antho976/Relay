@@ -56,6 +56,7 @@ V3 hair_color(const HairLook *l, const HairTint *own, float u, V3 *glow) {
     }
     if (l->root.is) c = blend(l->root.at, c, ease((u - .04f) / .42f));
     if (l->tip.is) c = blend(c, l->tip.at, ease((u - .30f) / .62f));
+    if (own->tip.is) c = blend(c, own->tip.at, ease((u - .15f) / .75f));
     if (l->streak.is && own->streak) c = blend(c, l->streak.at, .25f + .75f * ease(u / .3f));
     if (own->gray > 0.f) c = blend(c, v3(.52f, .50f, .46f), own->gray);
     // Water fills the gaps light would come back through.

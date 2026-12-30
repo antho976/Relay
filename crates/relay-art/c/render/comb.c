@@ -414,6 +414,7 @@ static bool combed(Mem *m, const SceneTables *tables, const Tress *tresses, size
             uint32_t which = AT(t->which, k);
             HairTint tint = hair_tint(&t->look, t->seed, which, AT(t->lock, k));
             if (which < t->tones.n) tint.own = (MaybeV3){true, AT(t->tones, which)};
+            if (which < t->tips.n) tint.tip = (MaybeV3){true, AT(t->tips, which)};
             AT(h->own, first + k) = (HairOwn){(uint32_t)i, tint};
         }
         PartLists made = {0};

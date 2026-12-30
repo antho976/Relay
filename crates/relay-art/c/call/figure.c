@@ -519,7 +519,7 @@ CALL(do_hair) {
 METHOD(do_groom, "groom", call_GROOM, 0,
     RGroomRecipe g = call_groom(&b, at, NULL, f->beast != NULL); RHumanRecipe *h = f->human;
     if (BAD) return WRONG_;
-    if (f->beast && !g.on.is && !g.lines.n && (recipe_is(g.kind, "fur") || recipe_is(g.kind, "mane"))) { call_coat(s, f, &g); return BAD ? WRONG_ : self; }
+    if (f->beast && !g.skin.is && !g.on.is && !g.lines.n && (recipe_is(g.kind, "fur") || recipe_is(g.kind, "mane"))) { call_coat(s, f, &g); return BAD ? WRONG_ : self; }
     if (h && h->hair.is && groom_scalp(&g.style) && !g.on.is) STOP("%t has hair(solid=True) already, thick locks as plain mesh: groom() is instead of it", f->name);
     if (h) { h->bare_brow |= recipe_is(g.kind, "brows"); h->bare_lid |= recipe_is(g.kind, "lashes"); }
     ADD(f->grooms, g);)

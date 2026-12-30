@@ -39,15 +39,15 @@ static uint32_t tone(const MaybeV3 *own) {
 }
 const GpuHair *gpu_told_hair(Mem *m, const Hair *h, HairParts parts) {
     LIST(GpuHair, Hairs); LIST(GpuHairKind, Kinds);
-    typedef struct { uint32_t v[3]; } Three;
-    LIST(Three, Threes);
+    typedef struct { uint32_t v[4]; } Four;
+    LIST(Four, Fours);
     Hairs o = {0};
     Kinds kinds = {0};
-    Threes own = {0};
+    Fours own = {0};
     SIZED(m, own, h->own.n);
     for (size_t i = 0; i < own.n; i++) {
         const HairOwn *s = &h->own.p[i];
-        own.p[i] = (Three){{(s->groom & 0xffff) | (uint32_t)s->tint.streak << 16 | (uint32_t)roundf(withinf(s->tint.gray, 0.f, 1.f) * 255.f) << 17, 0, tone(&s->tint.own)}};
+        own.p[i] = (Four){{(s->groom & 0xffff) | (uint32_t)s->tint.streak << 16 | (uint32_t)roundf(withinf(s->tint.gray, 0.f, 1.f) * 255.f) << 17, 0, tone(&s->tint.own), tone(&s->tint.tip)}};
         memcpy(&own.p[i].v[1], &s->tint.bright, 4);
     }
     for (size_t i = 0; i < h->kinds.n; i++) {

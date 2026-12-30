@@ -80,7 +80,8 @@ typedef struct { V3 at, up; float much; uint32_t tri; float on[3]; } GroomSeed;
 LIST(GroomSeed, GroomSeeds);
 /// Skin hair may grow on: its triangles, each with how much grows at its corners; `sum`: the area up to and with each, by how much grows on it.
 typedef struct { const Figure *from; Tris tris; V3s much, up; Reals sum; } GroomSkin;
-typedef struct { const void *of; bool (*may)(const void *of, size_t face); float (*much)(const void *of, V3 p); } GroomGrows;
+/// at: how much grows at each point, where that is known by its number and not by its place.
+typedef struct { const void *of; bool (*may)(const void *of, size_t face); float (*much)(const void *of, V3 p); const Floats *at; } GroomGrows;
 GroomSkin groom_skin_new(Mem *m, const Figure *from, const GroomGrows *how, unsigned threads);
 GroomCap *groom_skin_cap(Mem *m, const GroomSkin *s, V3 mid);
 static inline double skin_area(const GroomSkin *s) { return s->sum.n ? AT(s->sum, s->sum.n - 1) : 0.; }
@@ -131,6 +132,15 @@ typedef struct { Mem *m; V3s path, ups; Floats sum; GroomRoom room; } GroomPaper
 void groom_guide(const GroomCombing *c, const GroomSeed *seed, uint32_t i, GroomPaper *on, GroomGuide *g);
 /// What lies under and over each point, the guide put out of it where it was smoothed into it.
 void groom_stand(const GroomCombing *c, GroomGuide *g, GroomRoom *room);
+// ---- skin.c: hair by a maker's own numbers
+/// The skin those lie on, or where its lines begin, each point hanging on what it lies on of the figure. false: it lies elsewhere.
+bool groom_own_stands(Mem *m, const GroomOwn *o, const Figure *f, unsigned threads, Figure *out, const char **why);
+RStyle groom_own_style(const GroomOwn *o, RStyle s, uint32_t strands, float *cm);
+float groom_own_much(const GroomOwn *o, size_t v);
+/// A number at a place of a triangle, `usual` where the file has none; the same of a way or a colour.
+float groom_own_at(const Floats *of, const Tri *t, const float *w, float usual);
+V3 groom_own_way(const V3s *of, const Tri *t, const float *w);
+void groom_own_guide(const GroomOwn *o, const GroomCombing *by, const GroomSeed *seed, Tri t, uint32_t i, GroomPaper *on, GroomGuide *g);
 float groom_parted(const RStyle *s, V3 l);                       // where the parting is at a place along the head
 #define ROW_ 0.21f                                              /* rows of close braids lie this far round the head from each other, radians */
 static inline float row_round(V3 l) { return atan2f(l.c[0], l.c[2] - -1.5f); }      // how far round the line from front to back a place is

@@ -5039,4 +5039,8 @@ STRUCT(RGroomRecipe, "GroomRecipe",
     F(bool, usual, OUT)
     // Asked for by `hair()`: another call of it takes its place.
     F(bool, hair, OUT)
-    F(RSpan, span, OUT))
+    F(RSpan, span, OUT)
+    // A file of a maker's own numbers: a skin with values at its points, or the hairs themselves (groom/own.h).
+    F(RTextOpt, skin, NEWER)
+    // How many hairs there are to be, where that was said.
+    F(RU32Opt, strands, NEWER))
