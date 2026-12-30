@@ -15,6 +15,7 @@
 #include "paint/again.h"
 #include "paint/apply.h"
 #include "paint/rim.h"
+#include "paint/shore.h"
 #include "paint/shot.h"
 
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -84,6 +85,8 @@ static const PaintWay *way(Lot *l) {
     }
     return w;
 }
+/// What is found before the heights knows nothing of them.
+static void still(void *of, Field *f) { (void)of; if (f->is == F_RAISED || f->is == F_SUNK) *f = field_num(0.4); }
 static Field field(Lot *l, int deep) {
     static const double WIDE[4] = {0.002, 0.004, 0.01, 0.03};
     uint32_t k = next(&l->r);
@@ -116,11 +119,38 @@ static Field field(Lot *l, int deep) {
         case 11: return field_mark("use");
         case 12: return field_num(num(l, (double)real(&l->r)));
         case 13: return (Field){.is = F_PROUD, .a = wide};
+        case 14: if (deep >= 0) {
+            // How far its edge is, and what ran down from it: found once for a picture, one in another too.
+            static const char *const HOW[2] = {"margin", "runs"};
+            const bool run = next(&l->r) % 2;
+            Words said = {0};
+            Field in = field(l, deep - 1);
+            Bytes word = {0};
+            field_each(&in, still, NULL);
+            paint_field_words(l->m, &word, &in);
+            uint64_t sum = hashed(14695981039346656037u, word.p, word.n);
+            const double reach = num(l, 0.02), length = num(l, 0.1), w = num(l, 0.004), share_ = num(l, 0.6);
+            paint_say(l->m, &said, "%s %llx %g %g %g %g", HOW[run], (unsigned long long)sum, reach, length, w, share_);
+            size_t cap = 0;
+            Field f;
+            if (run) {
+                RunsAsk *a = mem_grow(l->m, NULL, &cap, 1, sizeof *a);
+                *a = (RunsAsk){.what = {WHAT_RUNS, said.p[0]}, .length = length, .wide = w, .share = share_, .seed = 3};
+                f = paint_above(&a->what, 1);
+            } else {
+                MarginAsk *a = mem_grow(l->m, NULL, &cap, 1, sizeof *a);
+                *a = (MarginAsk){{WHAT_MARGIN, said.p[0]}, reach};
+                f = paint_above(&a->what, 1);
+            }
+            PUSH(l->m, f.of, in);
+            return f;
+        } else return field_num(0.);
         default: {
             uint32_t kind = next(&l->r) % P_KINDS;
             Pattern p = pattern_new(kind, num(l, 0.02));
             p.seed = next(&l->r) % 9;
-            p.laid = next(&l->r) % 3;
+            p.laid = next(&l->r) % (pattern_led(kind) ? 6 : 3);
+            if (p.laid == LIE_WAY) p.way = d3(num(l, 0.3), num(l, 0.), num(l, 1.));
             p.stretch[0] = num(l, p.stretch[0]);
             return (Field){.is = F_NOISE, .noise = p};
         }
@@ -319,7 +349,7 @@ static void detailed(void) {
     const Mesh low = model(&own, 4, 8, 0.f), fine = model(&own, 6, 40, 0.002f);
     Flags on = {0}; Floats dense = {0};
     for (size_t f = 0; f < faces_of(&low); f++) { PUSH(&own, on, 1); PUSH(&own, dense, 1.f); }
-    const Layout l = uv_unwrap(&own, &low, on, (UvAsk){SIDE, 2}, dense, 2);
+    const Layout l = uv_unwrap(&own, &low, on, (UvAsk){.size = SIDE, .margin = 2}, dense, 2);
     const Model of = bake_model(&own, &low, &l, bake_tangents(&own, &low, l.uv));
     size_t twice; float missed[2];
     const Ids faces = bake_raster(&own, &l, SIDE, 2, 2, &twice);
@@ -340,7 +370,187 @@ static void detailed(void) {
     for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(b, k).small.v.p, a.p[k].small.v.n * 4)) SAY("the shape is felt otherwise the second time\n");
     mem_close(&m); mem_close(&own);
 }
+/// The edge of a round spot on a sheet is as far as it is, by the tree as by looking at every place of it, on one thread and on four; and what runs down does.
+static void shores(void) {
+    enum { SIDE = 96 };
+    for (int tiled = 0; tiled < 2; tiled++) {
+        Mem m;
+        mem_open(&m);
+        const float px = .001f, tile = px * (float)SIDE, r = tiled ? .02f : .03f;
+        Ids faces = {0};
+        ShorePic s = {.side = SIDE, .tiled = tiled, .tile = tile, .px = px, .threads = 1};
+        for (size_t i = 0; i < SIDE * SIDE; i++) {
+            const V3 p = v3(((float)(i % SIDE) + .5f) * px, ((float)(SIDE - 1 - i / SIDE) + .5f) * px, 0.f);
+            float x = p.c[0] - (tiled ? .002f : tile / 2.f), y = p.c[1] - tile / 2.f;
+            if (tiled && x > tile / 2.f) x -= tile;
+            PUSH(&m, faces, i % 977 == 5 ? NONE : 0);
+            PUSH(&m, s.p, p); PUSH(&m, s.n, v3(0.f, 0.f, 1.f)); PUSH(&m, s.v, .5f + (r - sqrtf(x * x + y * y)) * 20.f);
+        }
+        s.faces = faces.p;
+        const Shores line = shore_line(&m, &s);
+        const float reach = .015f;
+        const Shorts one = shore_margin(&m, &s, &line, reach), plain = shore_margin_plain(&m, &s, &line, reach);
+        s.threads = 4;
+        const Shorts four = shore_margin(&m, &s, &line, reach);
+        const Shores again = shore_line(&m, &s);
+        if (!line.n || again.n != line.n || memcmp(again.p, line.p, line.n * sizeof *line.p) || memcmp(one.p, four.p, one.n * 2)) SAY("the edge of a spot is another on four threads\n");
+        if (memcmp(one.p, plain.p, one.n * 2)) SAY("the edge is another than the nearest there is\n");
+        for (size_t i = 0; i < one.n; i++) {
+            const float is = withinf((s.v.p[i] - .5f) / 20.f, -reach, reach), got = (float)one.p[i] / 32767.f * reach;
+            if (faces.p[i] != NONE && fabsf(is - got) > px * .8f) SAY("a place %g off the edge is said to be %g off it\n", (double)is, (double)got);
+        }
+        // On the sheet down is its foot; on a box it is the world's.
+        const RunsAsk ask = {.length = .04, .wide = .004, .share = 1., .seed = 4};
+        const RunSegs runs = shore_runs(&m, &s, &ask, &line, NULL);
+        s.threads = 1;
+        const RunSegs same = shore_runs(&m, &s, &ask, &line, NULL);
+        if (runs.n < 20 || same.n != runs.n || memcmp(same.p, runs.p, runs.n * sizeof *runs.p)) SAY("%zu steps run down from a spot, %zu on one thread\n", runs.n, same.n);
+        for (size_t i = 0; i < runs.n; i++) if (!(runs.p[i].b.c[1] < runs.p[i].a.c[1])) SAY("something runs up\n");
+        const Shorts wet = shore_wet(&m, &s, &runs);
+        s.threads = 4;
+        const Shorts wet4 = shore_wet(&m, &s, &runs);
+        if (memcmp(wet.p, wet4.p, wet.n * 2)) SAY("what is wet is another on four threads\n");
+        double under = 0., over = 0.;
+        for (size_t i = 0; i < wet.n; i++) if (s.v.p[i] < .5f) *(s.p.p[i].c[1] < tile / 2.f ? &under : &over) += wet.p[i];
+        if (!(under > 0.) || over > under * .1) SAY("wet above %g, below %g\n", over, under);
+        mem_close(&m);
+    }
+    Mem m;
+    mem_open(&m);
+    const Mesh of = model(&m, 2, 12, 0.f);
+    const Bvh tree = bvh_new(&m, mesh_tri3s(&m, of.at, of.corners), 1);
+    ShorePic s = {.px = .001f, .threads = 1};
+    RunsAsk ask = {.length = .5, .wide = .004, .share = 1., .seed = 4};
+    PUSH(&m, ask.at, ((On){.at = d3(.3, 0., 0.), .dir = d3(0., -1., .1), .out = true}));     // the box's side
+    PUSH(&m, ask.at, ((On){.at = d3(0., -.5, .09)}));                                         // the ball
+    const RunSegs runs = shore_runs(&m, &s, &ask, NULL, &tree);
+    float low[2] = {1.f, 1.f};
+    for (size_t i = 0; i < runs.n; i++) { const RunSeg *g = &runs.p[i]; low[g->run] = leastf(low[g->run], g->b.c[2]); if (g->b.c[2] > g->a.c[2]) SAY("something runs up a wall\n"); }
+    if (!(low[0] < -.11f) || !(low[1] < -.05f)) SAY("it runs to %g on the box, %g on the ball\n", (double)low[0], (double)low[1]);
+    mem_close(&m);
+}
+/// A ball with waves on it, `long_` times as high as wide, and a crack drawn into its shading where `cracked`.
+static Mesh wavy(Mem *m, uint32_t rings, float long_, float waves, bool cracked) {
+    V3s at = {0}, normal = {0};
+    Tris t = {0};
+    const uint32_t round_ = rings * 2;
+    for (uint32_t i = 0; i <= rings; i++) for (uint32_t k = 0; k < round_; k++) {
+        const float a = 3.14159265f * (float)i / (float)rings, b = 6.28318531f * (float)k / (float)round_, r = 1.f + waves * sinf(a * 5.f) * cosf(b * 4.f);
+        PUSH(m, at, v3(r * sinf(a) * cosf(b), r * sinf(a) * sinf(b), r * cosf(a) * long_));
+    }
+    for (uint32_t i = 0; i < rings; i++) for (uint32_t k = 0; k < round_; k++) {
+        const uint32_t a = i * round_ + k, b = i * round_ + (k + 1) % round_, c = a + round_, d = b + round_;
+        if (i) PUSH(m, t, (Tri){{a, c, b}});
+        if (i + 1 < rings) PUSH(m, t, (Tri){{b, c, d}});
+    }
+    const Mesh raw = mesh_of_tris(m, at, t);
+    Mesh o = mesh_weld(m, &raw, 1e-6f, 1);
+    for (size_t c = 0; c < o.corners.n; c++) {
+        V3 n = unit(AT(o.at, o.corners.p[c]));
+        // One face in the middle of nowhere has a shading of its own, and a line of edges breaks.
+        if (cracked && (c / 3 == faces_of(&o) / 2 || (c / 3 > faces_of(&o) / 4 && c / 3 < faces_of(&o) / 4 + 12 && c / 3 % 2))) n = unit(face_way(&o, c / 3));
+        PUSH(m, normal, n);
+    }
+    mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
+    return o;
+}
+static const float DRUM[][2] = {{0.f, .013f}, {.2795f, .013f}, {.2845f, 0.f}, {.2885f, .003f}, {.2885f, .0155f}, {.2825f, .019f}, {.2825f, .1f}, {.2825f, .2f}, {.2825f, .2895f}, {.289f, .2965f}, {.2925f, .302f}, {.2925f, .308f}, {.289f, .3135f},
+    {.2825f, .3205f}, {.2825f, .44f}, {.2825f, .5595f}, {.289f, .5665f}, {.2925f, .572f}, {.2925f, .578f}, {.289f, .5835f}, {.2825f, .5905f}, {.2825f, .7f}, {.2825f, .861f}, {.2885f, .8645f}, {.2885f, .877f}, {.2855f, .88f}, {.282f, .879f}, {.28f, .8622f},
+    {.265f, .8612f}, {.256f, .8664f}, {0.f, .8664f}};
+enum { DRUM_N = sizeof DRUM / sizeof *DRUM, DRUM_WALL = 5, DRUM_LID = 22 };
+/// A steel drum turned from that line, two hoops in its wall: shaded round where the line turns little, broken where it turns much.
+static Mesh drum(Mem *m, uint32_t round_) {
+    V3s at = {0}, normal = {0};
+    Tris t = {0};
+    #define ROUND_(i, k) v3(DRUM[i][0] * cosf(6.28318531f * (float)(k) / (float)round_), DRUM[i][0] * sinf(6.28318531f * (float)(k) / (float)round_), DRUM[i][1])
+    for (uint32_t i = 0; i < DRUM_N; i++) for (uint32_t k = 0; k < round_; k++) PUSH(m, at, ROUND_(i, k));
+    for (uint32_t i = 0; i + 1 < DRUM_N; i++) for (uint32_t k = 0; k < round_; k++) {
+        const uint32_t a = i * round_ + k, b = i * round_ + (k + 1) % round_;
+        if (i) PUSH(m, t, (Tri){{a, b, a + round_}});
+        if (i + 2 < DRUM_N) PUSH(m, t, (Tri){{b, b + round_, a + round_}});
+    }
+    const Mesh raw = mesh_of_tris(m, at, t);
+    Mesh o = mesh_weld(m, &raw, 1e-6f, 1);
+    // Each corner's own shading: of all the faces round its point that turn away from its own by less than 50 degrees.
+    V3s ways = {0};
+    for (size_t f = 0; f < faces_of(&o); f++) PUSH(m, ways, unit(face_way(&o, f)));
+    for (size_t c = 0; c < o.corners.n; c++) {
+        V3 sum = v3(0.f, 0.f, 0.f);
+        for (size_t d = 0; d < o.corners.n; d++) if (o.corners.p[d] == o.corners.p[c] && dot(ways.p[d / 3], ways.p[c / 3]) > .64f) sum = add(sum, ways.p[d / 3]);
+        PUSH(m, normal, unit(sum));
+    }
+    mesh_set(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = normal});
+    return o;
+}
+/// The wall of a drum is one straight strip, as wide as it is round, and its lid a disc in one.
+static void turned_body(void) {
+    enum { SIDE = 1024 };
+    Mem m;
+    mem_open(&m);
+    const Mesh mesh = drum(&m, 56);
+    Flags on = {0};
+    Floats dense = {0};
+    for (size_t f = 0; f < faces_of(&mesh); f++) { PUSH(&m, on, 1); PUSH(&m, dense, 1.f); }
+    const Layout l = uv_unwrap(&m, &mesh, on, (UvAsk){.size = SIDE, .margin = 4}, dense, 2);
+    uint32_t wall = NONE, lid = NONE;
+    V2 lo = {{1.f, 1.f}}, hi = {{0.f, 0.f}};
+    float area = 0.f;
+    for (size_t f = 0; f < faces_of(&mesh); f++) {
+        const V3 a = AT(mesh.at, mesh.corners.p[f * 3]), b = AT(mesh.at, mesh.corners.p[f * 3 + 1]), c = AT(mesh.at, mesh.corners.p[f * 3 + 2]);
+        const float low = leastf(a.c[2], leastf(b.c[2], c.c[2])), high = mostf(a.c[2], mostf(b.c[2], c.c[2]));
+        const bool of_wall = low >= DRUM[DRUM_WALL][1] - 1e-5f && high <= DRUM[DRUM_LID][1] + 1e-5f, of_lid = low > .8663f && high < .8665f;
+        uint32_t *one = of_wall ? &wall : &lid;
+        if (!of_wall && !of_lid) continue;
+        if (*one == NONE) *one = l.piece.p[f];
+        if (l.piece.p[f] != *one) SAY("the %s of a drum is in more pieces than one\n", of_wall ? "wall" : "lid");
+        if (!of_wall) continue;
+        const V2 *u = &l.uv.p[f * 3];
+        for (int k = 0; k < 3; k++) for (int x = 0; x < 2; x++) { lo.c[x] = leastf(lo.c[x], u[k].c[x]); hi.c[x] = mostf(hi.c[x], u[k].c[x]); }
+        area += fabsf((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0])) / 2.f;
+    }
+    const float straight = area / ((hi.c[0] - lo.c[0]) * (hi.c[1] - lo.c[1]));
+    printf("a drum: %zu pieces, %.0f pixels a metre, its wall %.3f of a rectangle\n", l.said.pieces, (double)l.said.density, (double)straight);
+    if (straight < .98f || l.said.density < 500.f) SAY("a drum's wall does not lie straight\n");
+    mem_close(&m);
+}
+/// Layouts by what they are for: nothing lies over anything, pieces are as far apart as was asked, the picture is well filled, the pieces are few, little
+/// is stretched, and the same comes out on any number of threads.
+static void laid_out(void) {
+    enum { SIDE = 1024, GAP = 6 };
+    static const struct { float long_, waves; bool cracked; size_t pieces; float fill; } HAS[] = {{1.f, 0.f, false, 9, .6f}, {1.f, .1f, false, 11, .6f}, {4.f, .05f, true, 20, .6f}, {.2f, 0.f, true, 22, .6f}};
+    for (size_t is = 0; is < sizeof HAS / sizeof *HAS; is++) {
+        Mem m;
+        mem_open(&m);
+        const Mesh mesh = wavy(&m, 40, HAS[is].long_, HAS[is].waves, HAS[is].cracked);
+        Flags on = {0};
+        Floats dense = {0};
+        for (size_t f = 0; f < faces_of(&mesh); f++) { PUSH(&m, on, 1); PUSH(&m, dense, 1.f); }
+        const UvAsk ask = {.size = SIDE, .margin = GAP};
+        const Layout l = uv_unwrap(&m, &mesh, on, ask, dense, 1), other = uv_unwrap(&m, &mesh, on, ask, dense, 8);
+        if (memcmp(l.uv.p, other.uv.p, l.uv.n * sizeof *l.uv.p) || memcmp(l.piece.p, other.piece.p, l.piece.n * 4)) SAY("layout %zu: another on eight threads\n", is);
+        for (size_t c = 0; c < l.uv.n; c++) for (int k = 0; k < 2; k++) if (!(l.uv.p[c].c[k] >= 0.f && l.uv.p[c].c[k] <= 1.f)) SAY("layout %zu: a corner outside the picture\n", is);
+        size_t twice = 0, near = 0;
+        const Ids faces = bake_raster(&m, &l, SIDE, 0, 2, &twice);
+        for (size_t y = 0; y < SIDE; y++) for (size_t x = 0; x < SIDE; x++) {
+            const uint32_t f = AT(faces, y * SIDE + x);
+            if (f == NONE) continue;
+            for (size_t d = 1; d < GAP; d++) for (int way = 0; way < 2; way++) {
+                const size_t i = way ? x + d : x, j = way ? y : y + d;
+                if (i >= SIDE || j >= SIDE) continue;
+                const uint32_t g = AT(faces, j * SIDE + i);
+                near += g != NONE && l.piece.p[g] != l.piece.p[f];
+            }
+        }
+        printf("layout %zu: %zu pieces, %.2f filled, stretch %.3f, worst %.2f, %zu twice, %zu too near\n", is, l.said.pieces, (double)l.said.coverage, (double)l.said.stretch, (double)l.said.worst, twice, near);
+        if (twice > 8 || near) SAY("layout %zu: pieces over one another, or too near\n", is);
+        if (l.said.pieces > HAS[is].pieces || l.said.coverage < HAS[is].fill || l.said.stretch > 1.061f) SAY("layout %zu: worse than it was\n", is);
+        mem_close(&m);
+    }
+}
 static void all(void) {
+    shores();
+    laid_out();
+    turned_body();
     far_out();
     edges();
     left_over();

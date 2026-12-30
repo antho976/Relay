@@ -117,7 +117,7 @@ static Tree *of_the_daemon(Service *s, Mem *m, const Tree *req, const char *op) 
     if (!strcmp(op, "spec")) {
         Text name = {"", 0};
         jot_word(jot_get(req, "topic"), &name);
-        jot_set(m, v, "text", told_topic(name, &t) || (t = told_lines(m, name)).n ? jot_words(m, t) : jot_say(m, "no such topic, nor a line with that; ask for %.*s", TREE_T(told_topics())));
+        jot_set(m, v, "text", (t = told_answer(m, name)).n ? jot_words(m, t) : jot_words(m, jot_t(told_none(m))));
     } else if (!strcmp(op, "now")) {
         const char *file = jot_word(jot_get(req, "recipe"), &t) ? jot_word_of(m, t) : NULL, *now = service_now(s, m, file);
         jot_set(m, v, "gb", jot_real(m, round((double)service_resident() / 1e8) / 10.));
@@ -140,6 +140,7 @@ static Tree *work(Duty *a, const char *op) {
     // A path ends at a zero for the machine: this one would be another there, so it is none.
     const bool cut = memchr(t.p, 0, t.n);
     if (!duty_may_use(a->m, cut ? "" : a->root, a->req)) return WRONG(a, "%s is outside the write roots this session may change; relay-art reads and writes only inside them", a->root);
+    a->req = duty_meant(a->m, a->req, op);
     if ((a->wrong = duty_wrong(a, op))) return NULL;
     size_t i = 0;
     while (i < sizeof CALLS / sizeof *CALLS && strcmp(CALLS[i].op, op)) i++;

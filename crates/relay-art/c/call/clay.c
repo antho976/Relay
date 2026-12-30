@@ -340,6 +340,10 @@ Val call_on_flap(CALL_ARGS) {
         o.ways = (D3s){0}; ADD(o.ways, x); ADD(o.ways, dcross(n, x)); ADD(o.ways, n);
     }
     common(&b, &c, &o, true, true);
+    // Thinner than the points of a clay whose `fine` is said stand apart it is there in places and in others not: a comb.
+    if (!BAD && c.fine > 0. && !o.how && o.thick < 0.9 * c.fine)
+        ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(call_say(s, "flap() is %.3g m thick, and solid.clay(fine=%g) sets points %g m apart: it comes out as a comb, full of holes", o.thick, c.fine, c.fine)),
+            recipe_words(call_say(s, "t=%.3g, or fine=%.2g", ceil(1.5 * c.fine / c.unit * 1e3 - 1e-6) / 1e3, o.thick / 1.5))});
     return BAD ? WRONG_ : put_in(&b, &c, &o);
 }
 // ---- where a body went that is melded in: far off it is lost, and no picture says so

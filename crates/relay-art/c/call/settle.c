@@ -408,6 +408,18 @@ static void warned(Star *s) {
         const char *near = in_texts(&here_, p->mesh) ? NULL : nearest(s, p->mesh, &here_);
         if (near) ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s, which this recipe does not make", quoted(s, p->mesh))), recipe_words(call_say(s, "use %s, or leave it if another recipe makes it", quoted(s, recipe_words(near))))});
     }
+    // One in another, to the hair: it shines through itself.
+    const RPlaceds *l = &recipe(s)->placed;
+    for (size_t i = 1; i < l->n && l->n <= 1000; i++) for (size_t k = 0; k < i; k++) {
+        const RPlaced *p = &l->p[i], *q = &l->p[k];
+        if (p->at.c[0] != q->at.c[0] || p->at.c[1] != q->at.c[1] || p->at.c[2] != q->at.c[2] || p->rot.c[0] != q->rot.c[0] || p->rot.c[1] != q->rot.c[1] || p->rot.c[2] != q->rot.c[2] || !recipe_alike(p->mesh, q->mesh)) continue;
+        ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s where it stands already, at (%.3g, %.3g, %.3g)", quoted(s, p->mesh), p->at.c[0], p->at.c[1], p->at.c[2])), recipe_words("another at= or rot=, or leave one out")});
+        break;
+    }
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) for (size_t k = 0; k < recipe(s)->figures.p[i].clips.n; k++) {
+        const RClipRecipe *c = &recipe(s)->figures.p[i].clips.p[k];
+        if (!c->acts.n) ADD(recipe(s)->warnings, (RWarning){c->span, recipe_words(call_say(s, "clip %s has nothing in it, and stands still", quoted(s, c->name))), recipe_words(".walk(1.4), .idle(), .strike(\"slash\"), .key(bone, t, ..)")});
+    }
 }
 
 // ---- a place
@@ -525,10 +537,28 @@ static bool furred(Star *s, CallWrong *wrong) {
     }
     return true;
 }
+/// Whether a shape is a file's model, whatever was done to it since that leaves its UVs.
+static bool of_file(const RShape *o) {
+    while (o->is == SHAPE_SOLID) switch (o->solid->is) {
+        case SOLID_FILE: return true;
+        case SOLID_MOVED: o = &o->solid->moved.of; break;
+        case SOLID_SMOOTH: o = &o->solid->smooth.of; break;
+        case SOLID_FEWER: o = &o->solid->fewer.of; break;
+        default: return false;
+    }
+    return false;
+}
+/// texture(uv="keep") is of the file's own UVs: they are not laid over with a box's on the way.
+static void own_uvs(Star *s) {
+    RRecipe *r = recipe(s);
+    for (size_t i = 0; i < r->assets.n; i++) { RAssetRecipe *a = &r->assets.p[i]; for (size_t k = 0; a->texture && a->texture->keep && k < a->parts.n; k++) if (of_file(&a->parts.p[k].shape)) a->parts.p[k].uv = UV_KEPT; }
+    for (size_t i = 0; i < r->figures.n; i++) { RFigureRecipe *f = &r->figures.p[i]; for (size_t k = 0; f->texture && f->texture->keep && k < f->parts.n; k++) if (of_file(&f->parts.p[k].part.shape)) f->parts.p[k].part.uv = UV_KEPT; }
+}
 bool call_settled(Star *s, CallWrong *wrong) {
     RRecipe *r = recipe(s); Parts bared = {0}, wet = {0}; RTexts own = {0}; bool falls = false;
     if (!call_bones_there(s, wrong)) return false;
     asked(s);
+    own_uvs(s);
     as_its_land(s);
     if (!BAD && !furred(s, wrong)) return false;
     if (r->place && !help(s)->grow) { call_later(s, "place::near"); return true; }

@@ -52,12 +52,58 @@ static RShape closed(Star *s, Val v, const char *what, const char *how) {
     if (p) star_fail(s, "%s is a lathe left open at (%g, %g), so %s() cannot tell its inside: begin and end its profile on the axis, (0, z), or for a ring end it on its first point again", what, p[0], p[1], how);
     return o;
 }
+typedef struct { D3 lo, hi; bool any; } Takes;
+static void in_room(Takes *r, const Xf *lies, double x, double y, double z) {
+    const V3 at = xf_point(lies, v3((float)x, (float)y, (float)z));
+    for (size_t k = 0; k < 3; k++) { const double p = (double)at.c[k]; r->lo.c[k] = r->any ? least(r->lo.c[k], p) : p; r->hi.c[k] = r->any ? most(r->hi.c[k], p) : p; }
+    r->any = true;
+}
+/// The room a plain shape takes at most, off its numbers alone; false where they do not tell it.
+static bool room_of(const RShape *o, Xf lies, Takes *r) {
+    while (o->is == SHAPE_SOLID) switch (o->solid->is) {
+        case SOLID_MOVED: lies = xf_after(&lies, &o->solid->moved.xf); o = &o->solid->moved.of; break;
+        case SOLID_BEVEL: o = &o->solid->bevel.of; break;
+        case SOLID_DENSE: o = &o->solid->dense.of; break;
+        case SOLID_MIX: if (recipe_is(o->solid->mix.how, "join")) { for (size_t i = 0; i < o->solid->mix.with.n; i++) if (!room_of(&o->solid->mix.with.p[i], lies, r)) return false; } o = &o->solid->mix.of; break;
+        default: return false;
+    }
+    double x = 0., y = 0., lo = 0., hi = 0.;
+    switch (o->is) {
+        case SHAPE_BOX: x = o->box.size.c[0] / 2.; y = o->box.size.c[1] / 2.; hi = o->box.size.c[2] / 2.; lo = -hi; break;
+        case SHAPE_LATHE: for (size_t i = 0; i < o->lathe.prof.n; i++) { const double *p = o->lathe.prof.p[i].c; x = most(x, fabs(p[0])); lo = i ? least(lo, p[1]) : p[1]; hi = i ? most(hi, p[1]) : p[1]; } y = x; break;
+        case SHAPE_SHEET: for (size_t i = 0; i < o->sheet.outer.n; i++) for (int k = 0; k < 2; k++) in_room(r, &lies, o->sheet.outer.p[i].c[0], o->sheet.outer.p[i].c[1], k ? o->sheet.t : 0.); return r->any;
+        case SHAPE_TUBE: for (size_t i = 0; i < o->tube.pts.n; i++) {
+            const double *p = o->tube.pts.p[i].c, by = o->tube.radii.n ? o->tube.radii.p[i < o->tube.radii.n ? i : 0] : 0.;
+            for (int k = 0; k < 8; k++) in_room(r, &lies, p[0] + (k & 1 ? by : -by), p[1] + (k & 2 ? by : -by), p[2] + (k & 4 ? by : -by));
+        } return r->any;
+        default: return false;
+    }
+    for (int k = 0; k < 8; k++) in_room(r, &lies, k & 1 ? x : -x, k & 2 ? y : -y, k & 4 ? hi : lo);
+    return true;
+}
+/// What cuts nothing leaves a solid as it was, and nothing else would tell.
+static void misses(Star *s, const RSolidMix *o) {
+    Takes own = {0};
+    if (!room_of(&o->of, xf_none(), &own)) return;
+    for (size_t i = 0; i < o->with.n; i++) {
+        Takes r = {0}; double off = 0.;
+        if (!room_of(&o->with.p[i], xf_none(), &r)) continue;
+        for (size_t k = 0; k < 3; k++) { const double d = most(0., most(r.lo.c[k] - own.hi.c[k], own.lo.c[k] - r.hi.c[k])); off += d * d; }
+        if (!(off > 1e-10)) continue;
+        #define P(p) p.c[0], p.c[1], p.c[2]
+        ADD(store(s)->recipe.warnings, (RWarning){here(s), recipe_words(call_say(s, "cut() cuts nothing: what it takes away lies %.3g m off the solid, from (%.3g, %.3g, %.3g) to (%.3g, %.3g, %.3g) m, and the solid from (%.3g, %.3g, %.3g) to (%.3g, %.3g, %.3g)", sqrt(off), P(r.lo), P(r.hi), P(own.lo), P(own.hi))),
+            recipe_words("move it in: at= is its middle, in the solid's own metres before the solid is moved")});
+        #undef P
+        return;
+    }
+}
 static Val mixed(Star *s, Val self, const Val *a, const char *how) {
     const Val *p; size_t n = 0; RSolidMix o = {.how = recipe_words(how)};
     if (!star_items(s, a[0], &p, &n)) return WRONG_;
     if (!n) STOP("%s() needs another solid", how);
     o.of = closed(s, self, call_say(s, "what %s() is asked of", how), how);
     for (size_t i = 0; i < n && !BAD; i++) ADD(o.with, closed(s, p[i], call_say(s, "what %s() takes", how), how));
+    if (!BAD && !strcmp(how, "cut")) misses(s, &o);
     return call_solid(s, solid_of(s, (RSolid){.is = SOLID_MIX, .mix = o}));
 }
 CALL(do_cut) { UNUSED_; return mixed(s, self, a, "cut"); }

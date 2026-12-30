@@ -6,8 +6,8 @@
 
 #define NONE UINT32_MAX
 
-/// Pixels a side, and between pieces.
-typedef struct { uint32_t size, margin; } UvAsk;
+/// Pixels a side, and between pieces. `fine`: pixels a side of the picture it is for in the end, where that is another; 0 for not.
+typedef struct { uint32_t size, margin, fine; } UvAsk;
 /// `coverage`: the share of the picture that is on the model. `stretch` over all of it, `worst` the 99th of a hundred parts; 1 is not
 /// at all. `density`: pixels a metre of the model. `overlaps`: pixels that two places of the model share.
 typedef struct { size_t pieces; float coverage, stretch, worst, density; size_t overlaps; } UvSaid;
@@ -38,5 +38,6 @@ LIST(UvPut, UvPuts);
 typedef struct { UvPuts puts; float scale, fill; } PackedUp;
 Shape uv_shape(Mem *m, V2s at, float dense);
 static inline float uv_long(const Shape *s) { return mostf(s->size.c[0], s->size.c[1]); }
-PackedUp uv_packed(Mem *m, Shapes shapes, uint32_t size, uint32_t margin, unsigned threads);
+/// `beat`: 0, or the scale of another way: `scale` is 0 where they cannot be put larger than that.
+PackedUp uv_packed(Mem *m, Shapes shapes, uint32_t size, uint32_t margin, float beat, unsigned threads);
 V2 uv_place(const UvPut *p, V2 at, float scale);

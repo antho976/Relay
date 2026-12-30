@@ -249,7 +249,11 @@ WORDS(RLie, "Lie", AS_IS,
     // Along x the way the piece's own grain runs ([`super::way::turns`]), as its threads do: it stops at the piece's seams.
     U(LIE_PIECE, "Piece")
     // Along the part's grain through the solid, and on its ends across: no seam is seen, and nothing is pulled wide.
-    U(LIE_COMBED, "Combed"))
+    U(LIE_COMBED, "Combed")
+    // No Rust has these: one way through all of the model (`way`); along each part; round it.
+    U(LIE_WAY, "Way")
+    U(LIE_LONG, "Long")
+    U(LIE_ROUND, "Round"))
 WORDS(RLineIs, "LineIs", LOWER,
     // Metres from it, either side.
     U(LINE_IS_OFF, "Off")
@@ -1219,7 +1223,8 @@ STRUCT(RPattern, "Pattern",
     // Wood: how wide the boards are that it is joined of, in metres; 0 for what is not wood.
     F(double, boards, ANY)
     // Which way it runs over the shape.
-    F(RLie, laid, ANY))
+    F(RLie, laid, ANY)
+    F(RD3Opt, way, NEWER))
 FIELDS(RFieldBeside,
     F(double, r, 0)
     F(Ids, of, 0))
@@ -1289,7 +1294,9 @@ FIELDS(RFieldStamp,
     F(RD2sList, loops, 0)
     F(double, ring, 0)
     F(double, soft, 0)
-    F(double, deep, 0))
+    F(double, deep, 0)
+    // `at` lies inside, and this is the way out to where it is laid.
+    F(RD3Opt, out, NEWER))
 BOX(ROrnSetBox, ROrnSet)
 FIELDS(RFieldOrnament,
     F(ROrnSetBox, of, 0)
@@ -1520,6 +1527,17 @@ FIELDS(RFieldScales,
     F(RScaleIs, is_, 0))
 
 // src/tex/field.rs
+// No Rust has these two: c/paint/shore.h.
+FIELDS(RFieldMargin,
+    F(RFieldBox, of, 0)
+    F(double, reach, 0))
+FIELDS(RFieldRuns,
+    F(RFieldMay, of, ANY)
+    F(RLineOns, at, ANY)
+    F(double, long_, 0)
+    F(double, wide, 0)
+    F(double, share, 0)
+    F(uint32_t, seed, 0))
 ENUM(RField, "Field", LOWER,
     V(FIELD_NUM, "Num", double, num)
     V(FIELD_NOISE, "Noise", RPattern, noise)
@@ -1601,7 +1619,10 @@ ENUM(RField, "Field", LOWER,
     // How much of a place is covered by a print.
     V(FIELD_PRINT, "Print", RPrint, print)
     // A bird's feathers.
-    V(FIELD_PLUME, "Plume", RFieldPlume, plume))
+    V(FIELD_PLUME, "Plume", RFieldPlume, plume)
+    // Metres from the line where a field is a half, more than 0 where it is more; what ran down from its lower edges, or from places.
+    V(FIELD_MARGIN, "Margin", RFieldMargin, margin)
+    V(FIELD_RUNS, "Runs", RFieldRuns, runs))
 
 TUPLE(RTextText, F(Text, a, 0) F(Text, b, 0))
 MANY(RTextTexts, RTextText)

@@ -189,6 +189,8 @@ static bool under_in(const RField *f) {
         case FIELD_CURVE: return under_in(f->curve.of);
         case FIELD_WAVE: return under_in(f->wave.of);
         case FIELD_POW: return under_in(f->pow.of);
+        case FIELD_MARGIN: return under_in(f->margin.of);
+        case FIELD_RUNS: return f->runs.of && under_in(f->runs.of);
         default: return false;
     }
 }

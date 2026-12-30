@@ -388,9 +388,11 @@ bool ask_read(Star *s, const Json *v, Ask *out) {
     Ask a = {0};
     *out = a;
     if (star_failed(s)) return false;
-    Json merged, alone;
+    Json merged, alone, meant;
     // A set's own words are read by whoever makes it; what is left is asked of each of its pictures.
     if (json_get(v, "set")->kind != JSON_NULL) { DeckAsk set; if (!deck_read(s, v, &set, &alone)) return false; v = &alone; }
+    meant = ask_meant(s, v);
+    v = &meant;
     const Json *m = json_get(v, "mood"), *x;
     if (m->kind != JSON_NULL) { merged = over_mood(s, v, m); v = &merged; }
     Opts o = opts_of(s, v, T("render()"), TOP, COUNT(TOP));

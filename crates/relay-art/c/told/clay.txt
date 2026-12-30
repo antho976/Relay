@@ -1,4 +1,4 @@
-Clay: what grows or is modelled by hand (a statue, a beast, a stump, a root), with muscles, folds and soft joins, no sculpting code of
+Clay: what grows or is modelled by hand (a statue, a beast, a face, a stump, a root), with muscles, folds and soft joins, no sculpting code of
 your own. Every call gives a new solid: write c = c.ball(..), not c.ball(..) alone.
 ```
 c = solid.clay(unit=.001, seen="right", at=(300, 400))          # places are pixels of a side view; one is a millimetre
@@ -13,10 +13,10 @@ a.texture({"Bronze": [tex.layer(color="#4d3520", metal=1, rough=.36), tex.layer(
     mask=tex.cavity(.006)), tex.layer(color="#9a6c38", metal=1, rough=.24, mask=tex.proud(.008))]}).done()
 ```
 solid.clay(unit=1, seen=None, at=(0, 0), tilt=0, upright=False, fine)   seen="front" (its face to -Y) "back" "left" "right" "top": places
-  are (x right, y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle), tilt: degrees the camera
-  looked down, with upright=True, or depth 0 leans with the view: then it is the thing's middle plane. Without seen: (x, y, z).
+  are (x right, y down, depth to who looks) in `unit` metres, `at` the pixel that is the origin (bottom middle); without seen: (x, y, z). seen="photo:1": a photo's own
+  pixels, art_spec("photo"). tilt: degrees the camera looked down, with upright=True, or depth 0 leans with the view: then it is the thing's middle plane.
   fine: metres between its points; left out it suits the narrowest stroke, down to a 1300th of the size.
-Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock; to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
+Any solid is clay too: solid.file("raw.glb").pull(..), a box, a rock, a whole animal or head (art_spec("forms")); to draw on one by a picture, solid.clay(seen=..).meld(it, join=0).
   .ball(at, r or (rx, ry, rz), rot)
   .limb([(x, y, z, r[, r2[, turn]]), ..], up, strands=0, deep)   a bent bar, r its half width as you see it, r2 in depth; strands=9: rope, root, muscle fibre
   .flap(outline, t, bulge=[places])   a sheet t thick through 3D places round its rim: ear, wing, leaf, cloak
@@ -34,8 +34,5 @@ On the skin, places (x, y) as seen there, others on what is nearest; it follows 
     all bends to lie as the picture has it: an AI-made .glb by twenty pairs of outline and joints; a pair of one place holds still
 Order: big forms, limbs, flaps, pull, soften, swell, draw, strokes. Look at overlay="clay" from two sides before you paint: where a
 hand's breadth is evenly round and the photograph is not, swell is missing.
-After a photograph, at each change: art_view(recipe, photo="photo/1.jpg"): your outline on the photo, the clay beside it; near=[[x, y], "ear"]:
-close up. In seconds, no build, no texture(). art_match(recipe, reference=["photo/1.jpg"]) says in mm what is off (topic photo).
-A whole animal, person or head that takes the photo's pose: topic forms, seen=.
-Paint: tex.mark("ear") is where a part with that mark is, 0 to 1; tex.cavity, proud, edge, facing, noise as on anything (topic textures).
+Paint: tex.mark("ear") is where a part with that mark is, 0 to 1; tex.cavity, proud, edge, facing, noise as on anything.
 Litter: c.meld(solid.scatter([leaf, twig], on=ground, n=70, scale=(.8, 1.3)), join=.0004, mark="leaf"), baked in with the rest.

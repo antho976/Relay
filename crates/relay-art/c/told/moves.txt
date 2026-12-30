@@ -1,5 +1,11 @@
 All the clips a controller asks for in one call: named, in their speeds, right where one goes into the next.
-
+```
+f = Figure("SK_Trooper")
+f.human(masc=.8, muscle=.6, tris=12000)
+forge.hold(f, forge.gun("rifle"))
+f.done()
+f.moves(only=["go", "crouch", "fight"])
+```
 A SET  f.done(), then f.moves()  goes by what forge.hold() put in its hands: hands, sword, shield, two_handed, rifle, pistol, bow (kind= says it otherwise)
   f.moves(only=["go", "fight"], walk=1.4, jog=3, run=4.5 (metres a second), crouch=.32 (how far down), stance=, style=, name="Rifle_", first=, root=False, seed=)
   go      Idle, Walk Jog Run in eight ways (_FL _L _BL _B _BR _R _FR), _Start and _Stop ahead, _L _R _B
@@ -13,6 +19,8 @@ A SET  f.done(), then f.moves()  goes by what forge.hold() put in its hands: han
   Loops stay on their spot, what starts, stops, turns or is hit moves the root; root=True: walks too.
 ARMS ALONE  f.human(without="body") is seen through its own eyes: the same call makes Idle Walk Jog Run Aim Aim_In Fire Reload Inspect Melee Jump_Start .. for them,
   with a bone `camera` that has the recoil and the sway. first=True: that for a whole body too
+In the game: manifest.json `move_sets`, `blend_spaces`, `aim_spaces`; for Godot each is a .tres too.
+More: art_spec("moves more"): one act with something in its hands at a time, c.wield(); crouching; what the manifest says for Blend Spaces
 ONE BY ONE  c.wield("aim" | "hold" "raise" "lower" "fire" "reload" "inspect" "equip" "holster" "melee" "melee_2" "melee_3" "block" "sprint" "walk" "run" "jump" "land"
     "look" (look=(left, up) degrees) "tuck" (close, for a roll) "clear" (kept off its legs), pose="ready" | "aim", first=, seconds=, power=, stance=)
     over whatever the legs do: c.walk(1.4).wield("aim"). Reload has the hand on the gun's own magazine, bolt, pump or shells as they move
@@ -20,10 +28,3 @@ ONE BY ONE  c.wield("aim" | "hold" "raise" "lower" "fire" "reload" "inspect" "eq
 IN THE GAME  manifest.json `move_sets`: of every clip what it is for, speed, direction (degrees to its right), loop, root_motion, from and to (the clips it fits between);
   `blend_spaces`: Locomotion, Crouch_Locomotion, Aim_Locomotion; `aim_spaces`: the nine Aim_ poses by yaw and pitch. For Godot each is a .tres too
   Unreal: a Blend Space from those numbers, the Aim_ poses in an Aim Offset (additive, base Aim_C). Events: footstep, shot, magazine_out, magazine_in, reload, drawn, put_away, hit
-```
-f = Figure("SK_Trooper")
-f.human(masc=.8, muscle=.6, tris=12000)
-forge.hold(f, forge.gun("rifle"))
-f.done()
-f.moves(only=["go", "crouch", "fight"])
-```
