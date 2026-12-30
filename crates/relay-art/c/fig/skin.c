@@ -350,8 +350,8 @@ static void seen_once(Mem *m, const FigNeeds *n, const Figure *f, Mesh *mesh) {
     for (size_t i = 0; i < 3; i++) { const Ids *x = u32s(mesh, by[i]); HOARD_LIST(&ask, x ? *x : none); }
     hoard_skin(&ask, f->skin, none);
     for (size_t i = 0; i < names.n; i++) hoard_say(&ask, names.p[i], strlen(names.p[i]) + 1);
-    const HoardKey key = hoard_key(&ask); const Text name = {(const char *)key.b, sizeof key.b}; Bytes there; Data d = {.kind = OF_F32};
-    if (l->had_named(n->ask->of, m, "seen", name, &there) && there.n == faces_of(mesh) * sizeof *d.f32.p) {
+    const HoardKey key = hoard_key(&ask); Bytes there; Data d = {.kind = OF_F32};
+    if (l->had_known(n->ask->of, m, "seen", key.b, &there) && there.n == faces_of(mesh) * sizeof *d.f32.p) {
         SIZED(m, d.f32, faces_of(mesh));
         memcpy(d.f32.p, there.p, there.n);
         mesh_set(m, mesh, "seen", BY_FACE, &d);
@@ -360,7 +360,7 @@ static void seen_once(Mem *m, const FigNeeds *n, const Figure *f, Mesh *mesh) {
     const double begun = l->now();
     rig_seen(m, f, mesh, n->threads);
     const Layer *is = mesh_layer(mesh, "seen");
-    if (is && is->data.kind == OF_F32 && l->now() - begun >= 0.1) l->keep_named(n->ask->of, "seen", name, floats_fill, &is->data.f32);
+    if (is && is->data.kind == OF_F32) l->keep_known(n->ask->of, "seen", key.b, begun, floats_fill, &is->data.f32);
 }
 static bool painted(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, FigMaps *maps, uint32_t *px, MarksList *found, RSpan *at, const char **why) {
     RTexture small = *r->texture; const RTexture *t = &small; High high = {0}; uint32_t own = 1;

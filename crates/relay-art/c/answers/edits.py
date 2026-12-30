@@ -140,6 +140,8 @@ def any_change(text,dice):
     if k=="swap" and i+1 in calls and lines[i][:len(lines[i])-len(lines[i].lstrip())]==lines[i+1][:len(lines[i+1])-len(lines[i+1].lstrip())]: lines[i],lines[i+1]=lines[i+1],lines[i]
     return k,"\n".join(lines)
 TIMES=re.compile(r'"(?:ms|eval_ms|paint_ms|uv_ms|bake_ms|uptime_s|draw_ms|memory_mb|seconds|cached|made|kept)": ?(?:[-0-9.e+]+|true|false),?')
+def words(p,b):                                      # but for how long it took, where it lies, the number a daemon gives each ask, and what was accepted before
+    return re.sub(r'"accepted_before_passes_now": ?\[[^\]]*\],?',"",re.sub(r',(?=[}\]])',"",re.sub(r',"id": ?\d+(?=\}\s*$)',"",TIMES.sub("",b.decode(errors="replace").replace(p.d,"{}")))))
 def answer(p,text,local):
     p.write(text); shutil.rmtree(p.d+"/work/out",ignore_errors=True)
     said=[]
@@ -149,7 +151,7 @@ def answer(p,text,local):
             try: of_=sorted({(x["check"],x["name"]) for x in json.loads(r.stdout)["failed"]})
             except (ValueError,KeyError,TypeError): of_=[]
             if of_: r=p.ask(*a,"--accept",json.dumps([{"check":c,"of":o,"why":"seen from the street through a window, never nearer than ten metres"} for c,o in of_]),local=local)
-        said.append((r.returncode,TIMES.sub("",r.stdout.decode(errors="replace").replace(p.d,"{}")),TIMES.sub("",re.sub(r"(?m)^relay-art: \d+ s.*\n","",r.stderr.decode(errors="replace").replace(p.d,"{}")))))
+        said.append((r.returncode,words(p,r.stdout),TIMES.sub("",re.sub(r"(?m)^relay-art: \d+ s.*\n","",r.stderr.decode(errors="replace").replace(p.d,"{}")))))
     files={}
     for d,_,fs in os.walk(p.d+"/work/out"):
         for f in fs:

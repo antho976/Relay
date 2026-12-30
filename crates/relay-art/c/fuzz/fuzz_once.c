@@ -25,6 +25,7 @@ static void well(Mem *m, uint8_t which, Bytes *to) {
         for (int i = 0; i < 2; i++) PUSH(m, h.skin, (MarkedHere){0});
         hide_marks_pack(m, to, &h);
     } else if (which == 1) fig_clip_keep(m, to, &(FigClipOf){&f, f.clips.p});
+    else if (which == 3) fig_thin_keep(m, to, &f);
     else {
         FigSwayed s = {0};
         Pose p = {0};
@@ -45,7 +46,7 @@ size_t LLVMFuzzerCustomMutator(uint8_t *p, size_t n, size_t most_, unsigned seed
         Mem m;
         mem_open(&m);
         Bytes b = {0};
-        const uint8_t which = (uint8_t)(seed / 61 % 3);
+        const uint8_t which = (uint8_t)(seed / 61 % 4);
         bytes_put(&m, &b, &which, 1);
         well(&m, which, &b);
         if (b.n <= most_) { copy(p, b.p, b.n); n = b.n; }
@@ -60,7 +61,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     mem_open(&m);
     const Bytes b = {(uint8_t *)(uintptr_t)(p + 1), n - 1, n - 1};
     const Figure f = stood(&m);
-    if (p[0] % 3 == 0) {
+    if (p[0] % 4 == 0) {
         HideMarks h;
         if (hide_marks_unpack(&m, &b, 2, 1, &h)) {
             V3s at = {0}, up = {0};
@@ -71,7 +72,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
             LOOK(h.skin);
             hide_marks_done(&h);
         }
-    } else if (p[0] % 3 == 1) {
+    } else if (p[0] % 4 == 3) {
+        Figure less;
+        if (fig_thin_kept(&m, &b, &f, &less)) { LOOK(less.mesh.at); LOOK(less.mesh.corners); LOOK(less.skin); for (size_t i = 0; i < less.morphs.n; i++) LOOK(less.morphs.p[i].moves); }
+    } else if (p[0] % 4 == 1) {
         Clip c;
         if (fig_clip_kept(&m, &b, &f, &c)) { fuzz_look(c.name, strlen(c.name)); for (size_t i = 0; i < c.frames.n; i++) LOOK(c.frames.p[i]); }
     } else {

@@ -140,20 +140,17 @@ static bool thinner(Mem *m, const Figure *f, V3sList poses, size_t tris, unsigne
     return true;
 }
 bool fig_fewer(Mem *m, const Figure *f, Clips clips, size_t tris, unsigned threads, Figure *out, const char **why) { return thinner(m, f, unlike(m, f, clips, threads), tris, threads, out, why); }
-/// So much is worth a place on the shelf, seconds.
-#define WORTH 0.1
 bool fig_fewer_once(Mem *m, const FigNeeds *n, const Figure *f, Clips clips, size_t tris, Figure *out, const char **why) {
     const FigShelf *l = n->ask ? n->ask->shelf : NULL; uint8_t key[32]; Mem own; Bytes there;
     const V3sList poses = unlike(m, f, clips, n->threads);
     if (!l || !fig_thin_known(f, poses.p, poses.n, tris, dress_size(m, f), key)) return thinner(m, f, poses, tris, n->threads, out, why);
-    const Text name = {(const char *)key, sizeof key};
     mem_open(&own);
-    const bool had = l->had_named(n->ask->of, &own, "thinner", name, &there) && fig_thin_kept(m, &there, f, out);
+    const bool had = l->had_known(n->ask->of, &own, "thinner", key, &there) && fig_thin_kept(m, &there, f, out);
     mem_close(&own);
     if (had) return true;
     const double begun = l->now();
     if (!thinner(m, f, poses, tris, n->threads, out, why)) return false;
-    if (l->now() - begun >= WORTH) l->keep_named(n->ask->of, "thinner", name, fig_thin_keep, out);
+    l->keep_known(n->ask->of, "thinner", key, begun, fig_thin_keep, out);
     return true;
 }
 

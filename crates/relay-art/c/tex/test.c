@@ -134,6 +134,48 @@ static bool agree(const char *what, const void *a, const void *b, size_t n) {
     return false;
 }
 static bool numbers_agree(const char *what, float *a, float *b, size_t n) { one_none(a, n); one_none(b, n); return agree(what, a, b, n * sizeof *a); }
+/// Hundreds of stamps, each found by where it lies and left out where a lot of places is far from it, say what they say when each is looked for among all.
+static int stamps(void) {
+    enum { MANY = 300 };
+    static Stamp all[MANY];
+    uint32_t s = 21;
+    Mem m;
+    mem_open(&m);
+    Scene sc = {0};
+    Field f = {.is = F_OP, .k = 0};
+    for (int i = 0; i < MANY; i++) {
+        const V3 r = real3(&s);
+        all[i] = (Stamp){.at = {{(double)r.c[0] * 4. - 2., (double)r.c[1] * 4. - 2., 0.}}, .up = {{0., 1., 0.}}, .size = {{0.02 + (double)r.c[2] * 0.2, 0.05}}, .soft = i % 3 ? 0.002 : 0.05, .deep = 0.1, .ring = i % 4 ? 0. : 0.01};
+        if (i % 2) all[i].loops = star.loops;
+        // Each twice, as a mask and as a height say the same stamp; the second lies elsewhere and is the first all the same.
+        const Field one = {.is = F_STAMP, .stamp = &all[i % 7 ? i : 0]};
+        PUSH(&m, sc.stamps, (Put){.f = one, .ways = {v3(1.f, 0.f, 0.f), v3(0.f, 1.f, 0.f), v3(0.f, 0.f, 1.f)}});
+        PUSH(&m, f.of, one);
+    }
+    Scene known = sc;
+    scene_known(&m, &known, &f);
+    scene_knows(&known);
+    int bad = 0;
+    for (int k = 0; k < 200 && !bad; k++) {
+        Batch b;
+        batch_open(&b);
+        const V3 mid = real3(&s);
+        const float wide = k % 4 ? 0.05f : 3.f;
+        for (int i = 0; i < 257; i++) { const V3 r = real3(&s); PUSH(&b.mem, b.p, v3(mid.c[0] * 5.f - 2.5f + r.c[0] * wide, mid.c[1] * 5.f - 2.5f + r.c[1] * wide, (r.c[2] - .5f) * 0.3f)); PUSH(&b.mem, b.n, v3(0.f, 0.f, k % 5 ? 1.f : -1.f)); }
+        b.px = 0.001f;
+        Floats x = {0}, y = {0};
+        SIZED(&m, x, 257); SIZED(&m, y, 257);
+        for (int i = 0; i < 40 && !bad; i++) {
+            const Field *one = &f.of.p[next(&s) % MANY];
+            field_run(one, &b, &sc, x);
+            field_run(one, &b, &known, y);
+            bad = !numbers_agree("a stamp that is known", x.p, y.p, 257);
+        }
+        batch_close(&b);
+    }
+    mem_close(&m);
+    return bad;
+}
 static int plain(void) {
     enum { N = 1021 };
     static V3 p[N], face[N];
@@ -237,7 +279,7 @@ static int tones(const Set *t, size_t n, unsigned threads, uint64_t *h) {
 }
 
 static int all(void) {
-    if (plain()) return 1;
+    if (plain() || stamps()) return 1;
     uint64_t h = 14695981039346656037u;
     size_t fields = 0;
     for (int tiled = 0; tiled < 2; tiled++) {
