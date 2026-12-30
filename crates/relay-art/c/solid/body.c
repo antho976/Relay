@@ -462,6 +462,7 @@ static void taken_apart(Cut *w, Doing *x) {
         Solid3 *o = &s.p[i];
         if (!o->half.n) continue;
         o->tol = a->tol;
+        o->eps = a->eps;                 // untold it is -1, and a body less than a metre long was tidied away whole
         o->first = a->first;
         for (size_t k = 0; k < a->origins.n; k++) PUSH(mem, o->origins, a->origins.p[k]);
         for (size_t e = 0; e < o->half.n; e++) {

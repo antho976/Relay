@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "call/in.h"
 #include "call/fish.h"
+#include "crack/stuff.h"
 #include "solid/rim.h"
 
 const Param call_OPTIONS[2] = {{"args", P_REST}, {"kwargs", P_WORDS}};
@@ -746,8 +747,18 @@ CALL(do_shatter) {
     D3 along = none(a[2]) ? d3(1., 1., 1.) : vec3(s, a[2], "shatter() along");
     RD3Opt hit = {0};
     if (!none(a[4])) hit = (RD3Opt){true, vec3(s, a[4], "shatter() at")};
+    RTextOpt stuff_ = {0}; CrackStuff stuff = CRACK_ANY; double size = 0.;
+    if (given(a[5])) {
+        stuff_ = (RTextOpt){true, said(a[5])};
+        if (!crack_stuff(stuff_.v.p, stuff_.v.n, &stuff)) STOP("shatter() `of` is glass, wood, stone, brick, plaster or sheet, not %q", stuff_.v);
+    }
+    if (given(a[6])) {
+        size = num(s, a[6], "shatter() `size`");
+        if (!stuff_.is || (stuff != CRACK_BRICK && stuff != CRACK_PLASTER)) STOP("shatter() `size` is how high a course of of=\"brick\" is, or how thick of=\"plaster\"");
+        if (!(size > 0. && size < 10.)) STOP("shatter() `size` is in metres, is %g", size);
+    }
     if (BAD) return WRONG_;
-    return star_host(s, &call_SHATTER, NEW(RShatter, (RShatter){(uint32_t)a[0].i, given(a[1]) ? (uint64_t)a[1].i : 1, along, given(a[3]) ? said(a[3]) : T("Fracture"), hit}));
+    return star_host(s, &call_SHATTER, NEW(RShatter, (RShatter){(uint32_t)a[0].i, given(a[1]) ? (uint64_t)a[1].i : 1, along, given(a[3]) ? said(a[3]) : T("Fracture"), hit, stuff_, size}));
 }
 static double to_tenths(double x) { return round(x * 1e4) / 1e4; }
 /// What was given by name, as JSON.
@@ -883,7 +894,7 @@ CALL(do_print) {
 }
 static const Param NAME[] = {{"name", P_TEXT}}, SEED[] = {{"seed", P_TEXT}}, RR[] = {{"w", P_ANY}, {"h", P_ANY}, {"r", P_ANY}, {"seg", P_INT | P_OPT}, {"cx", P_ANY | P_OPT}, {"cy", P_ANY | P_OPT}},
     RECT[] = {{"x1", P_ANY}, {"y1", P_ANY}, {"x2", P_ANY}, {"y2", P_ANY}}, ARC[] = {{"cx", P_ANY}, {"cy", P_ANY}, {"r", P_ANY}, {"a0", P_ANY}, {"a1", P_ANY}, {"n", P_INT | P_OPT}},
-    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}},
+    FLAT[] = {{"outline", P_ANY}, {"z", P_ANY}}, XF[] = {{"at", P_ANY | P_OPT}, {"rot", P_ANY | P_OPT}}, SHATTER[] = {{"n", P_INT}, {"seed", P_INT | P_OPT}, {"along", P_ANY | P_OPT}, {"mat", P_TEXT | P_OPT}, {"at", P_ANY | P_OPT}, {"of", P_TEXT | P_OPT}, {"size", P_NUM | P_OPT}},
     PUT[] = {{"mesh", P_ANY}, {"at", P_ANY | P_OPT}, {"yaw", P_ANY | P_OPT}, {"kind", P_TEXT | P_OPT}, {"rot", P_ANY | P_OPT}, {"props", P_WORDS}}, REST[] = {{"args", P_REST}}, RENDER[] = {{"name", P_TEXT}, {"ask", P_WORDS}}, EFFECT[] = {{"name", P_TEXT}, {"kind", P_TEXT}, {"ask", P_WORDS}};
 const Native call_ALONES[] = {{"render", do_render, PARAMS(RENDER), NULL, NULL}, {"effect", do_effect, PARAMS(EFFECT), NULL, NULL}, {"Asset", do_Asset, PARAMS(NAME), NULL, NULL}, {"rr", do_rr, PARAMS(RR), NULL, NULL}, {"rect", do_rect, PARAMS(RECT), NULL, NULL}, {"arc", do_arc, PARAMS(ARC), NULL, NULL}, {"flat", do_flat, PARAMS(FLAT), NULL, NULL},
     {"xf", do_xf, PARAMS(XF), NULL, NULL}, {"Rng", do_Rng, PARAMS(SEED), NULL, NULL}, {"shatter", do_shatter, PARAMS(SHATTER), NULL, NULL}, {"put", do_put, PARAMS(PUT), NULL, NULL}, TAKES("look", call_do_look), TAKES("material", do_material), {"print", do_print, PARAMS(REST), NULL, NULL}};

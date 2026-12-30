@@ -12,6 +12,8 @@ Or piece by piece, in this order after cut and join. Sizes in metres; left out t
   .snap(at, way, rough, grain)  all past the plane at `at`, on the side `way` points to, broken off; grain="x": in splinters along x (a plank, a beam)
   .drips(n=14, r, long=.7, pool=0)  runs, r thick, down from its top edges, long 0..1 of its height; pool: how wide a puddle it stands in: wax, slime, tar
   .tooled(deep=.002, wide=.017)  .pits(size=.016, deep, share=.4)  .cracks(size=.36, deep=.007, share=.4, grain)  .dents(size=.07, deep, share=.35)
+  .dents(at=(x, y, z) or a list, of="sheet", size=.1, deep, way)  hit there, not sculpted, its own faces and UVs stay: sheet and wood go in; of glass, stone, brick,
+    plaster a piece is gone, and what shows has inside= of a.add(); way: the blow's (else straight in); grain="x": wood's
   .burst(open=95, petals=7, start=.35)  a drum blown open from within: lid gone, its side from `start` up torn into strips, open degrees out
   .push(field, low=, edge=, broken=, run=)  the surface out by a tex field, metres (.2 at most); a second field marks where
   .mark("low", field)  a mark alone. seed= and fine= (metres between points) go with all of them, weather too

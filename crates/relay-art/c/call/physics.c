@@ -43,9 +43,9 @@ static RRealOpt height(Bound *b, Val words, const char *name, RRealOpt or) {
 
 // ---- let go of
 static Val falls(Star *s, const Val *a, RFallHow how, const char *fname) {
-    static const char *const FALLS[] = {"things", "n", "at", "on", "wide", "rot", "tumble", "push", "spin", "floor", "mass", "made_of", "seed", "kind"};
+    static const char *const FALLS[] = {"things", "n", "at", "on", "wide", "rot", "tumble", "push", "spin", "floor", "mass", "made_of", "seed", "kind", "breaks"};
     BOUND(b);
-    if (!star_bind(s, &b, fname, FALLS, COUNT(FALLS), how != FALL_HOW_SETTLE, a[0], a[1])) return WRONG_;
+    if (!star_bind(s, &b, fname, FALLS, COUNT(FALLS) - (how != FALL_HOW_DROP), how != FALL_HOW_SETTLE, a[0], a[1])) return WRONG_;
     RFall f = {.how = how}; const Val *p; size_t n;
     // What put() placed stands already where it stands: these would be taken and do nothing.
     static const char *const PLACED[] = {"n", "at", "on", "wide", "rot", "tumble", "spin", "kind"};
@@ -82,6 +82,9 @@ static Val falls(Star *s, const Val *a, RFallHow how, const char *fname) {
     f.floor = height(&b, a[1], "floor", (RRealOpt){true, 0.});
     f.seed = count(&b, "seed", 1, 0);
     f.kind = text(&b, "kind", "Static");
+    // The others are let down gently.
+    if (how == FALL_HOW_DROP) f.breaks = maybe(&b, "breaks");
+    if (f.breaks.is && !(f.breaks.v > 0. && f.breaks.v < 1000.)) star_fail(s, "%s() `breaks` is the metres a second of a fall that breaks it, such as 2 for glass", fname);
     f.span = here(s);
     if (BAD) return WRONG_;
     // Heaped with no word of where, while things stand elsewhere: it may well have been meant for one of them.

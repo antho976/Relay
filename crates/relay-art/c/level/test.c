@@ -41,6 +41,8 @@ static const char *const SAID[] = {
     THINGS "put(k, (0, 0, 0))\n",
     THINGS,
     THINGS "effect('Orb', 'orb', at=[0, 0, 1], size=.3)\n",
+    // What breaks where it lands, and pieces asked for by their names.
+    "v = Asset('SM_V')\nv.add(solid.box((.3, .3, .3)), 'Clay')\nv.done(shatter=shatter(5, of='stone'))\nphysics.drop(v, at=(0, 0, 1.5), breaks=2)\nput('SM_V_S01', (2, 0, 0))\nphysics.pile('SM_V_S00', n=4, at=(4, 0, 0))\n",
 };
 enum { MANY = sizeof SAID / sizeof *SAID };
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
@@ -129,6 +131,7 @@ static void all(void) {
         const Came a = lain(one, SAID[i], i > 0), b = lain(three, SAID[i], i > 0), c = lain(three, SAID[i], i > 0);
         if (!a.laid) SAY("recipe %d is refused: %s\n", i, a.why);
         if (a.h != b.h || b.h != c.h) SAY("recipe %d is another on more threads or asked again\n", i);
+        if (i == MANY - 1 && a.things != 10) SAY("5 pieces, 1 and 4 are %zu\n", a.things);
         things += a.things; files += a.files;
     }
     make_close(one);

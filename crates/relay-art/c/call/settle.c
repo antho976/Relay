@@ -426,6 +426,13 @@ static const char *nearest(Star *s, Text to, const RTexts *of) {
 }
 /// {:?} of a name.
 static const char *quoted(Star *s, Text t) { Text q = show(s, recipe_way_Text(), &t); return call_say(s, "%.*s", (int)q.n, q.p); }
+/// Whether it is what `a` breaks into: SM_Vase_S03 of an SM_Vase that is done(shatter=).
+static bool a_piece(const RAssetRecipe *a, Text n) {
+    const size_t to = a->name.n;
+    if (!a->done || !a->done->shatter || n.n < to + 4 || memcmp(n.p, a->name.p, to) || n.p[to] != '_' || n.p[to + 1] != 'S') return false;
+    for (size_t i = to + 2; i < n.n; i++) if (n.p[i] < '0' || n.p[i] > '9') return false;
+    return true;
+}
 /// What is odd about an asset: never done, or painted where it has no such material.
 static void warned(Star *s) {
     for (size_t i = 0; i < recipe(s)->assets.n; i++) {
@@ -439,6 +446,11 @@ static void warned(Star *s) {
             Text n = a->texture->mats.p[k].a; const char *near;
             if (in_texts(&mats, n)) continue;
             near = nearest(s, n, &mats);
+            // Broken faces come after the pictures are laid out.
+            if (a->done && a->done->shatter && a->done->shatter->mat.n == n.n && !memcmp(a->done->shatter->mat.p, n.p, n.n)) {
+                ADD(recipe(s)->warnings, (RWarning){a->texture->span, recipe_words(call_say(s, "texture() paints %s, which is there only once it is broken", quoted(s, n))), recipe_words(call_say(s, "tex.cover(%s, ..) paints broken faces", quoted(s, n)))});
+                continue;
+            }
             ADD(recipe(s)->warnings, (RWarning){a->texture->span, recipe_words(call_say(s, "texture() paints %s, but %.*s has no such material", quoted(s, n), (int)a->name.n, a->name.p)), recipe_words(near ? call_say(s, "use %s", quoted(s, recipe_words(near))) : call_say(s, "its materials are %s", list))});
         }
     }
@@ -447,7 +459,9 @@ static void warned(Star *s) {
     for (size_t i = 0; i < recipe(s)->assets.n; i++) ADD(here_, recipe(s)->assets.p[i].name);
     for (size_t i = 0; i < recipe(s)->placed.n; i++) {
         const RPlaced *p = &recipe(s)->placed.p[i];
-        const char *near = in_texts(&here_, p->mesh) ? NULL : nearest(s, p->mesh, &here_);
+        bool piece = false;
+        for (size_t k = 0; k < recipe(s)->assets.n && !piece; k++) piece = a_piece(&recipe(s)->assets.p[k], p->mesh);
+        const char *near = piece || in_texts(&here_, p->mesh) ? NULL : nearest(s, p->mesh, &here_);
         if (near) ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s, which this recipe does not make", quoted(s, p->mesh))), recipe_words(call_say(s, "use %s, or leave it if another recipe makes it", quoted(s, recipe_words(near))))});
     }
     // A picture of what is not there: it fails when it is taken, which may be much later.

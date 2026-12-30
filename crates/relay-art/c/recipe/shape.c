@@ -149,7 +149,7 @@ RUv recipe_uv(const RShape *s) {
     for (const RSolid *o; (o = solid(s));) {
         if (o->is == SOLID_MODEL) return keeps(o->model) ? UV_KEPT : UV_BOX;
         if (o->is == SOLID_CLOTH) return UV_KEPT;
-        if (o->is == SOLID_MOVED) s = &o->moved.of; else if (o->is == SOLID_SMOOTH) s = &o->smooth.of; else if (o->is == SOLID_FEWER) s = &o->fewer.of; else break;
+        if (o->is == SOLID_MOVED) s = &o->moved.of; else if (o->is == SOLID_SMOOTH) s = &o->smooth.of; else if (o->is == SOLID_FEWER) s = &o->fewer.of; else if (o->is == SOLID_STRUCK) s = &o->struck.of; else break;
     }
     // A label says itself where on its paper each point is.
     if (s->is == SHAPE_MESH && s->mesh.uvs.is) return UV_KEPT;
@@ -168,6 +168,7 @@ static const RShape *under(const RSolid *o) {
         case SOLID_DENSE: return &o->dense.of;
         case SOLID_WARP: return &o->warp.of;
         case SOLID_BURST: return &o->burst.of;
+        case SOLID_STRUCK: return &o->struck.of;
         case SOLID_ROUGH: return &o->rough.of;
         case SOLID_MIX: return &o->mix.of;
         case SOLID_SCULPT: return &o->sculpt->of;

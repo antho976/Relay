@@ -2,26 +2,37 @@
 // and things that come to rest (Catto's soft steps). One thread solves, in one order.
 #include "base/sort.h"
 #include "physics/physics.h"
+#include "physics/skin.h"
+#include "physics/lying.h"
 
 // Slower than this for a while, a thing is at rest.
 #define STILL_V 0.02
 #define STILL_W 0.06
 #define STILL_FOR 0.35
-enum { FLOOR = 1 << 30, PARTS = 16, ALONE = 32 };        // less than ALONE to look at is done by one thread
+enum { FLOOR = 1 << 30, PARTS = 64, WHOLES = 16, ALONE = 32 };        // less than ALONE to look at is done by one thread
 
 typedef struct { uint32_t key[4], at; } Row;
 LIST(Row, Rows);
 LIST(D33, Mats);
 typedef struct { size_t joint; D3 ra, rb; D33 give; } Held;
 LIST(Held, Helds);
+/// How two stood to each other when they were last looked at whole, what was looked for up to `most`, and which touches came of it.
+typedef struct { uint64_t pair; DPose rel; double most; uint32_t from, many; } Look;
+LIST(Look, Looks);
+/// Where a touch holds, in the spaces of both, how far apart they were there and which way.
+typedef struct { D3 a[4], b[4], n; double d[4]; } Anchor;
+LIST(Anchor, Anchors);
 /// What one part of the bodies is looked through with.
-typedef struct { MeetRoom meet; PhTouches out; PhPoints over, all, seen; PhLongs hit; Ids of; D3s ways; } Work;
+typedef struct { MeetRoom meet; PhTouches out; PhPoints over, all, seen; PhLongs hit; Ids of; D3s ways; SkinRoom skin; Looks looks; Anchors anchors; } Work;
 struct WorldRoom {
+    // Things that lie on their own skins (lying.h): how thick the air is between two at rest, 0 where bodies are the hulls they are made of.
+    double hair, out, fastest; bool alone; Worns worn; Looks looks, looks_was; Anchors anchors, anchors_was;
     PhTouches old, kept; PhBodies bodies; PhJoints joints;
     PhLongs pairs; Ids live, up; Keyeds order, spare; Mats turns, backs; Rows rows, rows2; Reals least;
     PhNows now; Flags alive; Helds ready; PhHits met; Work work[PARTS];
 };
 typedef struct { double bias, mass, impulse; } Soft;
+static inline double scaled(const World *w, double x) { return w->room->hair > 0. ? x * (w->room->hair / PH_SKIN) : x; }
 typedef struct { size_t body; Flags cut; } Cut;
 LIST(Cut, Cuts);
 
@@ -156,7 +167,7 @@ static void find_pairs(World *w) {
         if (b->gone) continue;
         D33 m = dq_mat(b->at.q);
         boxed(b->shapes, &m, b->at.x, &b->lo, &b->hi);
-        double far = 0.004 + least(dlen(b->v) * w->dt, 1.);
+        double far = scaled(w, 0.004) + least(dlen(b->v) * w->dt, 1.);
         for (int k = 0; k < 3; k++) { b->lo.c[k] -= far; b->hi.c[k] += far; }
         if (!b->shapes->n) continue;
         PUSH(w->mem, o->live, (uint32_t)i);
@@ -183,18 +194,18 @@ static void find_pairs(World *w) {
     sort_numbers(o->pairs.p, o->pairs.n);
 }
 
-static PhTouch touch_new(const uint32_t key[4], const PhMeeting *g, const PhBody *a, const D33 *ma, const PhBody *b, const D33 *mb, PhHint hint, const PhTouch *was, double friction, double bounce, double roll) {
+static PhTouch touch_new(const uint32_t key[4], const PhMeeting *g, const PhBody *a, const D33 *ma, const PhBody *b, const D33 *mb, PhHint hint, const PhTouch *was, double friction, double bounce, double roll, double near, double skin) {
     PhTouch o = {.n = a ? d33_on(ma, g->n) : g->n, .count = g->count, .friction = friction, .bounce = bounce, .roll = roll, .hint = hint, .old = was ? was->old + 1. : 0.};
     memcpy(o.key, key, sizeof o.key);
     o.t[0] = daside(o.n); o.t[1] = dcross(o.n, o.t[0]);
-    double near = AT(*b->shapes, key[3]).reach * 0.04 + 0.002; bool taken[4] = {0};
+    bool taken[4] = {0};
     bool held = was && ddot(was->n, o.n) > 0.9;
     for (size_t i = 0; i < g->count; i++) {
         D3 at = a ? dadd(d33_on(ma, g->p[i].at), a->at.x) : g->p[i].at;
         PhHeld *p = &o.p[i];
         p->ra = a ? dsub(at, a->at.x) : at; p->rb = dsub(at, b->at.x);
         p->lb = d33_back(mb, p->rb);
-        p->s0 = g->p[i].d - PH_SKIN;
+        p->s0 = g->p[i].d - skin;
         // What held it in the last step holds it from the start of this one.
         if (!held) continue;
         size_t best = 4; int64_t least_ = 0;
@@ -213,6 +224,13 @@ static PhTouch touch_new(const uint32_t key[4], const PhMeeting *g, const PhBody
     if (was) o.jr = was->jr;
     return o;
 }
+/// Of a side whose places are others than before, what held it in all goes on: the new ones share what the lost ones bore.
+static void shared(PhTouch *t, const PhTouch *was) {
+    double had = 0., has = 0.; size_t bare = 0;
+    for (size_t i = 0; i < was->count; i++) had += was->p[i].jn;
+    for (size_t i = 0; i < t->count; i++) { has += t->p[i].jn; bare += t->p[i].jn == 0. && t->p[i].s0 < was->p[0].s0 + 1.; }
+    if (bare && had > has) for (size_t i = 0; i < t->count; i++) if (t->p[i].jn == 0.) t->p[i].jn = (had - has) / (double)bare;
+}
 /// A piece over the floor at nothing.
 static bool on_floor(Mem *m, PhPoints *p, const Convex *c, const D33 *t, D3 x, double most_, PhMeeting *out) {
     D3 mid = dadd(d33_on(t, c->middle), x);
@@ -228,6 +246,8 @@ static bool on_floor(Mem *m, PhPoints *p, const Convex *c, const D33 *t, D3 x, d
     return true;
 }
 
+/// How near a place of the last step is to be the same one, for a piece of `b`.
+static double same_by(const PhBody *b, uint32_t piece) { return AT(*b->shapes, piece).reach * 0.04 + 0.002; }
 static double near_by(const PhBody *b, D3 x, double dt) { return 0.003 + (dlen(dsub(b->v, x)) + dlen(b->w) * 0.1) * dt * 1.2; }
 static bool lies_still(const PhBody *b) { return b->asleep || !phbody_moves(b); }
 static bool boxes_off(const Convex *c, D3 lo, D3 hi, double most_) {
@@ -261,7 +281,7 @@ static void look_pair(World *w, Work *k, uint32_t i, uint32_t j) {
             const PhTouch *was = found(&o->old, key);
             PhHint hint = {0}; PhMeeting g;
             if (was) hint = was->hint;
-            if (phmeet_pieces(w->mem, &k->meet, ca, cb, &m, x, &hint, most_, &g)) PUSH(w->mem, k->out, touch_new(key, &g, a, ma, b, mb, hint, was, friction, bounce, roll));
+            if (phmeet_pieces(w->mem, &k->meet, ca, cb, &m, x, &hint, most_, &g)) PUSH(w->mem, k->out, touch_new(key, &g, a, ma, b, mb, hint, was, friction, bounce, roll, same_by(b, (uint32_t)sb), PH_SKIN));
         }
     }
 }
@@ -294,7 +314,7 @@ static void look_ground(World *w, Work *k, size_t gi, const PhBody *b, const D33
         PhMeeting met = {.n = k->ways.p[way]};
         met.count = phmeet_few(k->seen, met.n, met.p);
         uint32_t key[4] = {FLOOR + 1 + (uint32_t)gi, (uint32_t)way, j, sb};
-        PUSH(m, k->out, touch_new(key, &met, NULL, NULL, b, mb, (PhHint){0}, found(&w->room->old, key), sqrt(land->friction * b->friction), most(land->bounce, b->bounce), b->roll));
+        PUSH(m, k->out, touch_new(key, &met, NULL, NULL, b, mb, (PhHint){0}, found(&w->room->old, key), sqrt(land->friction * b->friction), most(land->bounce, b->bounce), b->roll, same_by(b, sb), PH_SKIN));
     }
 }
 static void look_body(World *w, Work *k, uint32_t j) {
@@ -314,27 +334,111 @@ static void look_body(World *w, Work *k, uint32_t j) {
         if (w->has_floor && on_floor(w->mem, &k->over, &b->shapes->p[sb], mb, dsub(b->at.x, DUP(w->floor)), most_, &g)) {
             uint32_t key[4] = {FLOOR, 0, j, sb};
             for (size_t i = 0; i < g.count; i++) g.p[i].at = dadd(g.p[i].at, DUP(w->floor));
-            PUSH(w->mem, k->out, touch_new(key, &g, NULL, NULL, b, mb, (PhHint){0}, found(&o->old, key), sqrt(w->floor_friction * b->friction), most(w->floor_bounce, b->bounce), b->roll));
+            PUSH(w->mem, k->out, touch_new(key, &g, NULL, NULL, b, mb, (PhHint){0}, found(&o->old, key), sqrt(w->floor_friction * b->friction), most(w->floor_bounce, b->bounce), b->roll, same_by(b, sb), o->hair > 0. ? o->hair : PH_SKIN));
         }
         for (size_t gi = 0; gi < w->ground.n; gi++) look_ground(w, k, gi, b, mb, j, sb, most_);
     }
+}
+// ---- things that lie on their own skins (lying.h)
+void phworld_lying(World *w, double hair, double out) { w->room->hair = hair; w->room->out = out; }
+void phworld_alone(World *w, bool alone) { w->room->alone = alone; }
+void phworld_slow(World *w, double fastest) { w->room->fastest = fastest; }
+void phworld_wear(World *w, size_t i, Worn as) {
+    Worns *o = &w->room->worn; const size_t had = o->n;
+    if (o->n < w->bodies.n) { SIZED(w->mem, *o, w->bodies.n); for (size_t k = had; k < o->n; k++) o->p[k] = (Worn){0}; }
+    AT(*o, i) = as;
+}
+static const Worn *worn(const World *w, size_t i) { static const Worn NONE_ = {0}; return i < w->room->worn.n ? &w->room->worn.p[i] : &NONE_; }
+static double angle_of(Dq q) { return 2. * sqrt(q.c[0] * q.c[0] + q.c[1] * q.c[1] + q.c[2] * q.c[2]); }
+/// One touch goes on from where it was last looked at: its places stay where they are on both.
+static void carried(PhTouch *t, const Anchor *h, const PhBody *a, const D33 *ma, const PhBody *b, const D33 *mb, double hair) {
+    const D3 n = d33_on(ma, h->n), t0 = daside(n), t1 = dcross(n, t0), apart = dsub(b->at.x, a->at.x);
+    for (size_t k = 0; k < t->count; k++) {
+        PhHeld *p = &t->p[k];
+        const D3 f = dadd(dmul(t->t[0], p->jt[0]), dmul(t->t[1], p->jt[1]));
+        p->ra = d33_on(ma, h->a[k]); p->rb = d33_on(mb, h->b[k]); p->lb = h->b[k];
+        p->s0 = h->d[k] + ddot(n, dsub(dadd(apart, p->rb), p->ra)) - hair;
+        p->jt[0] = ddot(f, t0); p->jt[1] = ddot(f, t1);
+    }
+    t->n = n; t->t[0] = t0; t->t[1] = t1; t->old += 1.;
+}
+static void look_skins(World *w, Work *k, uint64_t pair) {
+    struct WorldRoom *o = w->room; const uint32_t i = (uint32_t)(pair >> 32), j = (uint32_t)pair; const PhBody *a = &w->bodies.p[i], *b = &w->bodies.p[j];
+    const Looks *had = &o->looks_was; size_t lo = 0, hi = had->n;
+    while (lo < hi) { const size_t mid = (lo + hi) / 2; if (had->p[mid].pair < pair) lo = mid + 1; else hi = mid; }
+    const Look *was = lo < had->n && had->p[lo].pair == pair ? &had->p[lo] : NULL;
+    const uint32_t from = (uint32_t)k->out.n;
+    if (lies_still(a) && lies_still(b)) {
+        if (!was) return;
+        for (uint32_t t = 0; t < was->many; t++) { PUSH(w->mem, k->out, AT(o->old, was->from + t)); PUSH(w->mem, k->anchors, AT(o->anchors_was, was->from + t)); }
+        PUSH(w->mem, k->looks, ((Look){pair, was->rel, was->most, from, was->many}));
+        return;
+    }
+    const D33 *ma = &AT(o->turns, i), *mb = &AT(o->turns, j); const Worn *wa = worn(w, i), *wb = worn(w, j);
+    const DPose rel = {d33_back(ma, dsub(b->at.x, a->at.x)), dq_mul(dq_inv(a->at.q), b->at.q)};
+    const double size = least(wa->skin ? wa->skin->size : 1., wb->skin ? wb->skin->size : 1.), reach = wb->far, dt = w->dt * 1.2;
+    // How much nearer they may come in this step.
+    const double comes = scaled(w, 0.001) + (dlen(dsub(a->v, b->v)) + dlen(b->w) * reach + dlen(a->w) * least(wa->far, dlen(rel.x) + reach)) * dt;
+    if (was) {
+        const double went = dlen(dsub(rel.x, was->rel.x)) + angle_of(dq_mul(dq_inv(was->rel.q), rel.q)) * reach;
+        if (went + least(comes, 0.25 * size) <= was->most && (!was->many || went < 0.002 * size)) {
+            for (uint32_t t = 0; t < was->many; t++) {
+                PhTouch c = AT(o->old, was->from + t); const Anchor *h = &AT(o->anchors_was, was->from + t);
+                carried(&c, h, a, ma, b, mb, o->hair);
+                PUSH(w->mem, k->out, c); PUSH(w->mem, k->anchors, *h);
+            }
+            PUSH(w->mem, k->looks, ((Look){pair, was->rel, was->most, from, was->many}));
+            return;
+        }
+    }
+    const double most_ = least(comes, 0.25 * size) + least(scaled(w, 0.004), 0.02 * size), friction = sqrt(a->friction * b->friction), bounce = most(a->bounce, b->bounce), roll = most(a->roll, b->roll);
+    const D33 back = d33_flip(ma), m = d33_mul(&back, mb); PhMeeting met[SKIN_WAYS]; size_t many = 0; PhHint hint = {0};
+    if ((wa->full && wb->full) || !wa->skin || !wb->skin) {
+        const uint32_t first[4] = {i, 0, j, 0}; const PhTouch *t = was && was->many ? &AT(o->old, was->from) : NULL;
+        if (t && !by_key(t->key, first)) hint = t->hint;
+        many = phmeet_pieces(w->mem, &k->meet, &AT(*a->shapes, 0), &AT(*b->shapes, 0), &m, rel.x, &hint, most_, &met[0]);
+    } else {
+        many = husk_meet(w->mem, &k->skin, wa->skin, wb->skin, &m, dadd(dsub(rel.x, d33_on(&m, wb->middle)), wa->middle), most_, met);
+        for (size_t s = 0; s < many; s++) for (size_t q = 0; q < met[s].count; q++) met[s].p[q].at = dsub(met[s].p[q].at, wa->middle);
+    }
+    for (uint32_t s = 0; s < many; s++) {
+        const uint32_t key[4] = {i, 0, j, s}; const PhTouch *best = NULL; double like = 0.9;
+        // The side of the last look that pushed the same way.
+        const D3 n = d33_on(ma, met[s].n);
+        for (uint32_t t = 0; was && t < was->many; t++) { const PhTouch *x = &AT(o->old, was->from + t); if (ddot(x->n, n) > like) { like = ddot(x->n, n); best = x; } }
+        PhTouch t = touch_new(key, &met[s], a, ma, b, mb, hint, best, friction, bounce, roll, 0.08 * reach, o->hair);
+        if (best) shared(&t, best);
+        Anchor h = {.n = met[s].n};
+        for (size_t q = 0; q < t.count; q++) { h.a[q] = met[s].p[q].at; h.b[q] = t.p[q].lb; h.d[q] = met[s].p[q].d; }
+        PUSH(w->mem, k->out, t); PUSH(w->mem, k->anchors, h);
+    }
+    PUSH(w->mem, k->looks, ((Look){pair, rel, most_, from, (uint32_t)many}));
+}
+/// What one part looked at, behind what those before it did: `had` touches.
+static void looks_added(World *w, const Work *k, size_t had) {
+    struct WorldRoom *o = w->room; const size_t n = o->looks.n;
+    SIZED(w->mem, o->looks, n + k->looks.n); SIZED(w->mem, o->anchors, had + k->anchors.n);
+    copy(o->anchors.p + had, k->anchors.p, k->anchors.n * sizeof *k->anchors.p);
+    for (size_t i = 0; i < k->looks.n; i++) { o->looks.p[n + i] = k->looks.p[i]; o->looks.p[n + i].from += (uint32_t)had; }
 }
 typedef struct { World *w; size_t n, part; bool pairs; } Looked;
 static void look(void *of, size_t from, size_t to) {
     Looked *s = of;
     for (size_t p = from; p < to; p++) {
         Work *k = &SPOT(s->w->room->work, p);
-        k->out.n = 0;
+        k->out.n = k->looks.n = k->anchors.n = 0;
         for (size_t i = p * s->part, end = i + s->part < s->n ? i + s->part : s->n; i < end; i++) {
             uint64_t x = s->pairs ? s->w->room->pairs.p[i] : i;
-            if (s->pairs) look_pair(s->w, k, (uint32_t)(x >> 32), (uint32_t)x); else look_body(s->w, k, (uint32_t)x);
+            if (!s->pairs) look_body(s->w, k, (uint32_t)x); else if (s->w->room->hair > 0.) look_skins(s->w, k, x); else look_pair(s->w, k, (uint32_t)(x >> 32), (uint32_t)x);
         }
     }
 }
 /// In as many parts as there are threads, each with lists of its own; what they found is put behind each other.
 static void looked(World *w, size_t n, bool pairs) {
     if (!n) return;
-    size_t parts = n < ALONE || w->threads < 2 ? 1 : w->threads < PARTS ? w->threads : PARTS;
+    size_t parts = n < ALONE || w->threads < 2 ? 1 : w->threads < WHOLES ? w->threads : WHOLES;
+    // On skins one pair may take a hundred times what another does.
+    if (parts > 1 && w->room->hair > 0.) parts = n / 8 < PARTS ? n / 8 : PARTS;
     Looked s = {w, n, (n - 1) / parts + 1, pairs};
     parts = (n - 1) / s.part + 1;
     share(parts, 1, w->threads, look, &s);
@@ -342,6 +446,7 @@ static void looked(World *w, size_t n, bool pairs) {
         const PhTouches *t = &w->room->work[p].out; size_t had = w->touches.n;
         SIZED(w->mem, w->touches, had + t->n);
         copy(w->touches.p + had, t->p, t->n * sizeof *t->p);
+        if (pairs && w->room->hair > 0.) looks_added(w, &w->room->work[p], had);
     }
 }
 static void in_order(World *w) {
@@ -367,6 +472,8 @@ static void in_order(World *w) {
 static void touching(World *w) {
     struct WorldRoom *o = w->room;
     PhTouches t = o->old; o->old = w->touches; w->touches = t; w->touches.n = 0;
+    Looks l = o->looks_was; o->looks_was = o->looks; o->looks = l; o->looks.n = 0;
+    Anchors h = o->anchors_was; o->anchors_was = o->anchors; o->anchors = h; o->anchors.n = 0;
     find_pairs(w);
     SIZED(w->mem, o->turns, w->bodies.n);
     for (size_t i = 0; i < w->bodies.n; i++) o->turns.p[i] = dq_mat(w->bodies.p[i].at.q);
@@ -377,16 +484,29 @@ static void touching(World *w) {
 
 static uint32_t root(Ids *up, uint32_t i) { while (AT(*up, i) != i) { up->p[i] = AT(*up, up->p[i]); i = up->p[i]; } return i; }
 static void join(Ids *up, uint32_t a, uint32_t b) { a = root(up, a); b = root(up, b); if (a != b) up->p[a > b ? a : b] = a < b ? a : b; }
+/// Each for itself: one that has been still is held where it is until something that moves touches it. Whether all of a heap then holds is to be
+/// asked by waking it whole.
+static void rest_alone(World *w) {
+    const size_t n = w->bodies.n; PhBody *all = w->bodies.p;
+    for (size_t i = 0; i < w->touches.n; i++) {
+        const PhTouch *t = &w->touches.p[i]; const uint32_t a = t->key[0], b = t->key[2];
+        if (a >= n || !phbody_moves(&all[a]) || !phbody_moves(&all[b]) || all[a].asleep == all[b].asleep) continue;
+        PhBody *up = all[a].asleep ? &all[b] : &all[a], *down = all[a].asleep ? &all[a] : &all[b];
+        if (ddot(up->v, up->v) > square(0.06)) { down->asleep = false; down->still = 0.; }
+    }
+    for (size_t i = 0; i < n; i++) { PhBody *b = &all[i]; if (phbody_moves(b) && !b->asleep && b->still >= 0.4 * STILL_FOR) { b->asleep = true; b->v = b->w = D0; } }
+}
 /// What leans on what, one lot at a time, all awake or all asleep.
 static void rest(World *w) {
     if (!w->sleeps) return;
+    if (w->room->alone) { rest_alone(w); return; }
     struct WorldRoom *o = w->room; size_t n = w->bodies.n; PhBody *all = w->bodies.p;
     SIZED(w->mem, o->up, n); SIZED(w->mem, o->least, n);
     for (size_t i = 0; i < n; i++) { o->up.p[i] = (uint32_t)i; o->least.p[i] = MOST_D; }
     for (size_t i = 0; i < w->touches.n; i++) {
         const PhTouch *t = &w->touches.p[i]; uint32_t a = t->key[0], b = t->key[2];
         if (a >= n || !phbody_moves(&all[a]) || !phbody_moves(&all[b])) continue;
-        for (size_t k = 0; k < t->count; k++) if (t->p[k].jn > 0. || t->p[k].s0 < 0.001) { join(&o->up, a, b); break; }
+        for (size_t k = 0; k < t->count; k++) if (t->p[k].jn > 0. || t->p[k].s0 < scaled(w, 0.001)) { join(&o->up, a, b); break; }
     }
     for (size_t i = 0; i < w->joints.n; i++) { const PhJoint *j = &w->joints.p[i]; if (j->on && phbody_moves(&AT(w->bodies, j->a)) && phbody_moves(&AT(w->bodies, j->b))) join(&o->up, (uint32_t)j->a, (uint32_t)j->b); }
     for (uint32_t i = 0; i < n; i++) if (phbody_moves(&all[i])) { double *l = &o->least.p[root(&o->up, i)]; *l = least(*l, all[i].still); }
@@ -434,14 +554,14 @@ static void grip(PhTouch *t, PhNow *a, PhNow *b) {
     t->jr = j;
     spin(a, b, dsub(j, was));
 }
-static void hold(PhTouch *t, PhNow *a, PhNow *b, double ih, const Soft *k) {
+static void hold(PhTouch *t, PhNow *a, PhNow *b, double ih, const Soft *k, double out) {
     // Neither moves on or turns while this goes on.
     D3 dxa = a->dx, dxb = b->dx; D33 dra = a->dr, drb = b->dr;
     for (size_t i = 0; i < t->count; i++) {
         PhHeld *p = &t->p[i];
         D3 gone = dsub(dadd(dxb, dsub(d33_on(&drb, p->rb), p->rb)), dadd(dxa, dsub(d33_on(&dra, p->ra), p->ra)));
         double s = p->s0 + ddot(gone, t->n), bias = 0., mass = 1., impulse = 0.;
-        if (s > 0.) bias = s * ih; else if (k) { bias = most(k->bias * s, -1.5); mass = k->mass; impulse = k->impulse; }
+        if (s > 0.) bias = s * ih; else if (k) { bias = most(k->bias * s, -out); mass = k->mass; impulse = k->impulse; }
         double vn = ddot(speed_of(a, b, p->ra, p->rb), t->n), was = p->jn;
         p->jn = most(was - p->mn * mass * (vn + bias) - impulse * was, 0.);
         p->top = most(p->top, p->jn);
@@ -613,12 +733,16 @@ static double eased(const PhNow *a, const PhNow *b, const PhHeld *p, D3 d) {
     return m > 0. ? 1. / m : 0.;
 }
 /// On by one small step, and turned.
-static void goes(PhNow *s, const PhBody *b, const D33 *back, double h) {
+static void goes(PhNow *s, const PhBody *b, const D33 *back, double h, double fastest) {
     // Faster than anything but a bullet: something has gone wrong, and stays in sight.
     double l = dlen(s->v);
     if (l > 200.) s->v = dmul(s->v, 200. / l);
     l = dlen(s->w);
     if (l > 120.) s->w = dmul(s->w, 120. / l);
+    if (fastest > 0.) {
+        const double all = dlen(s->v) + dlen(s->w) * phbody_far(b);
+        if (all > fastest) { s->v = dmul(s->v, fastest / all); s->w = dmul(s->w, fastest / all); }
+    }
     s->dx = dmad(s->dx, s->v, h);
     D33 was = dq_mat(s->q);
     s->q = dq_norm(dq_mul(dq_exp(dmul(s->w, h)), s->q));
@@ -673,6 +797,7 @@ static void solve(World *w) {
         if (j->on && now[j->a].im + now[j->b].im > 0.) PUSH(m, o->ready, (Held){.joint = i});
     }
     // As stiff as so small a step can be: a stack does not sag into itself.
+    const double out = o->hair > 0. ? o->out : 1.5;        // no quicker out of each other than this, or a heap bursts
     Soft hard = soft(0.25 * ih, 10., h), stiff = soft(least(0.25 * ih, 120.), 4., h);
 #define JOINTS(what) for (size_t i = 0; i < o->ready.n; i++) { Held *r = &o->ready.p[i]; PhJoint *j = &joints->p[r->joint]; PhNow *a = &now[j->a], *b = &now[j->b]; what; }
 #define TOUCHES(what) for (size_t i = 0; i < touches->n; i++) if (o->alive.p[i]) { PhTouch *t = &touches->p[i]; PhNow *a = A_OF(t), *b = B_OF(t); what; }
@@ -697,14 +822,14 @@ static void solve(World *w) {
         TOUCHES(touch_warm(t, a, b))
         JOINTS(joint_solve(j, a, b, r, h, &stiff))
         // What keeps things out of each other has the last word; but what has only just met is held off first, or it would slide a moment without grip.
-        TOUCHES({ hold(t, a, b, ih, &hard); grip(t, a, b); })
+        TOUCHES({ hold(t, a, b, ih, &hard, out); grip(t, a, b); })
         for (size_t i = 0; i < n; i++) {
             const PhBody *b = &all[i];
             if (now[i].im == 0. && (b->mass > 0. || ddot(b->v, b->v) + ddot(b->w, b->w) == 0.)) continue;
-            goes(&now[i], b, &o->backs.p[i], h);
+            goes(&now[i], b, &o->backs.p[i], h, o->hair > 0. ? o->fastest : 0.);
         }
         JOINTS(joint_solve(j, a, b, r, h, NULL))
-        TOUCHES({ grip(t, a, b); hold(t, a, b, ih, NULL); })
+        TOUCHES({ grip(t, a, b); hold(t, a, b, ih, NULL, out); })
     }
     // What springs back.
     TOUCHES(if (t->bounce > 0.) bounce_off(t, a, b))
@@ -924,7 +1049,7 @@ double phworld_sunk(World *w, size_t i, const Ats *others) {
             terrain_near(w->mem, land, d3(c.c[0] - s->reach, c.c[1] - s->reach, c.c[2] - s->reach), d3(c.c[0] + s->reach, c.c[1] + s->reach, c.c[2] + s->reach), &k->hit);
             for (size_t t = 0; t < k->hit.n; t++) if (phmeet_side(w->mem, &k->meet, &AT(land->tris, k->hit.p[t]), s, &m, b->at.x, 0., &met)) deep = deeper(deep, &met);
         }
-        for (size_t j = 0; j < others->n; j++) {
+        for (size_t j = 0; j < others->n && !(w->room->hair > 0.); j++) {
             const PhBody *o = &AT(w->bodies, others->p[j]); D33 mo = dq_mat(o->at.q), back = d33_flip(&mo), rel = d33_mul(&back, &m); D3 x = d33_back(&mo, dsub(b->at.x, o->at.x));
             for (size_t t = 0; t < o->shapes->n; t++) {
                 const Convex *a = &o->shapes->p[t]; PhHint hint = {0};
@@ -933,5 +1058,38 @@ double phworld_sunk(World *w, size_t i, const Ats *others) {
             }
         }
     }
+    // On its own skin.
+    for (size_t j = 0; j < others->n && w->room->hair > 0.; j++) {
+        const PhBody *o = &AT(w->bodies, others->p[j]); const Worn *a = worn(w, others->p[j]), *c = worn(w, i); D33 mo = dq_mat(o->at.q), back = d33_flip(&mo), rel = d33_mul(&back, &m); const D3 x = d33_back(&mo, dsub(b->at.x, o->at.x)); PhHint hint = {0};
+        if (dlen(x) > a->far + c->far) continue;
+        if ((a->full && c->full) || !a->skin || !c->skin) { if (phmeet_pieces(w->mem, &k->meet, &AT(*o->shapes, 0), &AT(*b->shapes, 0), &rel, x, &hint, 0., &met)) deep = deeper(deep, &met); }
+        else deep = most(deep, husk_deep(a->skin, c->skin, &rel, dadd(dsub(x, d33_on(&rel, c->middle)), a->middle), 0., NULL));
+    }
     return deep;
+}
+typedef struct { const World *w; double part; Reals out; } Deeps;
+static void deep_some(void *of, size_t from, size_t to) {
+    const Deeps *s = of; const World *w = s->w;
+    for (size_t n = from; n < to; n++) {
+        const uint64_t x = AT(w->room->pairs, n); const size_t i = x >> 32, j = (uint32_t)x; const Worn *a = worn(w, i), *b = worn(w, j);
+        s->out.p[n] = 0.;
+        if (!a->skin || !b->skin) continue;
+        const PhBody *p = &AT(w->bodies, i), *q = &AT(w->bodies, j); const D33 ma = dq_mat(p->at.q), mb = dq_mat(q->at.q), back = d33_flip(&ma), rel = d33_mul(&back, &mb);
+        const double deep = husk_deep(a->skin, b->skin, &rel, dadd(dsub(d33_back(&ma, dsub(q->at.x, p->at.x)), d33_on(&rel, b->middle)), a->middle), 0., NULL);
+        if (deep > s->part * least(a->skin->size, b->skin->size)) s->out.p[n] = deep;
+    }
+}
+PhDepths phworld_depths(Mem *m, World *w, double part) {
+    PhDepths o = {0}; Deeps s = {.w = w, .part = part}; Mem own; mem_open(&own);
+    find_pairs(w);
+    SIZED(&own, s.out, w->room->pairs.n);
+    share(s.out.n, 8, w->threads, deep_some, &s);
+    for (size_t n = 0; n < s.out.n; n++) if (s.out.p[n] > 0.) {
+        const uint64_t x = w->room->pairs.p[n]; const PhDepth one = {x >> 32, (uint32_t)x, s.out.p[n]}; size_t at = o.n;
+        PUSH(m, o, one);
+        for (; at && o.p[at - 1].deep < one.deep; at--) o.p[at] = o.p[at - 1];
+        o.p[at] = one;
+    }
+    mem_close(&own);
+    return o;
 }

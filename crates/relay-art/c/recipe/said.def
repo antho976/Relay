@@ -816,6 +816,8 @@ STRUCT(RFall, "Fall",
     F(RRealOpt, floor, 0)
     F(uint64_t, seed, 0)
     F(Text, kind, 0)
+    // From how many metres a second on a fall breaks it into the pieces of its done(shatter=).
+    F(RRealOpt, breaks, ANY)
     F(RSpan, span, OUT))
 MANY(RLayers, RLayer)
 
@@ -2941,6 +2943,17 @@ FIELDS(RSolidBurst,
     F(RShape, of, 0)
     F(RTorn, torn, 0))
 
+// Where it was hit (crack/dent.c): the places, the way the blows went (none: straight in), how far out from each and how deep (none: as is usual).
+FIELDS(RSolidStruck,
+    F(RShape, of, 0)
+    F(Text, stuff, 0)
+    F(RD3s, at, 0)
+    F(RD3Opt, way, ANY)
+    F(RU8Opt, grain, ANY)
+    F(RRealOpt, r, ANY)
+    F(RRealOpt, deep, ANY)
+    F(uint64_t, seed, 0))
+
 // src/spill.rs
 // Where it is let go, how many runs of it leave there, how wide one is, how long the longest, and how wide its pools are.
 STRUCT(RSpill, "Spill",
@@ -2981,6 +2994,8 @@ LINED(RSolid, "Solid", LOWER,
     V(SOLID_ROUGH, "Rough", RSolidRough, rough)
     // Blown open from within ([`crate::burst`]).
     V(SOLID_BURST, "Burst", RSolidBurst, burst)
+    // Dented, or with a piece gone, where it was hit.
+    V(SOLID_STRUCK, "Struck", RSolidStruck, struck)
     // Something wet on these ([`crate::spill`]): only that, where it lies.
     V(SOLID_SPILL, "Spill", RSolidSpill, spill)
     // Worked over at millions of points: worn, chipped, pitted, dripped on ([`crate::sculpt`]).
@@ -3004,7 +3019,10 @@ STRUCT(RShatter, "Shatter",
     F(D3, along, 0)
     F(Text, mat, 0)
     // Where it was hit: its pieces are small there and long away from it.
-    F(RD3Opt, at, ANY))
+    F(RD3Opt, at, ANY)
+    // What it breaks as: glass, wood, stone, brick, plaster or sheet; and how thick its plaster is, how high its courses of bricks.
+    F(RTextOpt, of, ANY)
+    F(double, size, ANY))
 
 // src/tex.rs
 // Some of a model's materials, painted on a picture of their own.

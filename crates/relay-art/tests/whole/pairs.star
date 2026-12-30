@@ -47,3 +47,7 @@ def tag(name, thin):
     a.done(collide="none")
 tag("dense_Yes", False)
 tag("dense_No", True)
+# What was knocked out of a stone is rough, and no round of few sides.
+a = Asset("SM_coarse_No_Hit")
+a.add(solid.box((.4, .4, .4), at=(0, 0, .2)).dents(at=[(.2, .05, .22), (-.2, -.2, .4)], size=.14, of="stone", seed=2), "Stone")
+a.done(collide="none")

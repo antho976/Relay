@@ -509,6 +509,14 @@ elif of == "hewn":
         for k, b in enumerate(shapes):
             put(bytes([(i + k) % 8, i % 4, k * 5, (i == 3) * 1, 0, 1]) + w.encode() + bytes(1) + b)
     dict_of(["front", "right", "back", "left", "top", "below", "bottom", '"turn":', '"tilt":', '"lens":', '"box":', '"polygon":', "[", "]", "1e308", "-0"])
+elif of == "crack":
+    # A post, a coin, a pot and a pane, broken and dented as each stuff, whole and with a corner or a face of it spoilt.
+    lines = [[90, 1, 90, 200], [80, 1, 80, 14], [40, 1, 75, 80, 40, 230, 32, 230, 66, 80, 34, 10], [200, 1, 200, 6]]
+    for at, line in enumerate(lines):
+        for stuff in range(6):
+            for how in (3, 7, 17, 49, 65, 193):
+                put(bytes([how, 1 + 4 * (at % 3), 40, 20, 90, stuff, 6, stuff, 128, 60] + line + [0, 0]))
+            put(bytes([83, 5, 40, 20, 90, stuff, 6, stuff, 128, 160] + line + [0, 0, stuff, 9, 1, 3 + stuff, 2, 7, 0, 0]))
 elif of == "ktx":
     dict_of(["KTXwriter"], [struct.pack("<I", 0xFD2FB528), bytes([0xAB]) + b"KTX 20" + bytes([0xBB, 13, 10, 26, 10])] + [struct.pack("<I", x) for x in (37, 43, 157, 158, 165, 166, 171, 172)])
 elif of in ("glb", "model", "small", "retopo", "eye", "onlook", "fine"):

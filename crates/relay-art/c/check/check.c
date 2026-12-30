@@ -501,6 +501,11 @@ static bool was_cut(const RShape *s) {
     return false;
 }
 
+/// Whether it was hit and lost a piece: what shows there is rough, and no round of few sides.
+static bool was_hit(const RShape *s) {
+    for (; s && s->is == R_SHAPE_SOLID; s = recipe_under(s)) if (s->solid->is == SOLID_STRUCK) return true;
+    return false;
+}
 /// The lathe a part is, moved and rounded since or not, whose outline neither ends on the axis nor where it began: one looks in at the end, and nothing can be cut out of it.
 static const RShapeLathe *left_open(const RShape *s) {
     for (; s && s->is == R_SHAPE_SOLID; s = recipe_under(s)) if (s->solid->is == SOLID_THICKEN || s->solid->is == SOLID_MIX || s->solid->is == SOLID_SCULPT || s->solid->is == SOLID_FEWER) return NULL;
@@ -903,7 +908,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if (recipe && !looked && !(rules->has_close && !rules->close)) {
         Flags own = {0}, clay = {0};
-        for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s)); PUSH(m, clay, is_clay(s)); }
+        for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s) || was_hit(s)); PUSH(m, clay, is_clay(s)); }
         BuiltLooks l = unfinished(m, of, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
         for (size_t i = 0; i < l.n; i++) {
             bool coarse = !strcmp(l.p[i].check, "coarse");

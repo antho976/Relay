@@ -59,6 +59,7 @@ void recipe_files(Mem *m, const RShape *s, RTexts *out) {
         case SOLID_DENSE: recipe_files(m, &o->dense.of, out); break;
         case SOLID_WARP: recipe_files(m, &o->warp.of, out); break;
         case SOLID_BURST: recipe_files(m, &o->burst.of, out); break;
+        case SOLID_STRUCK: recipe_files(m, &o->struck.of, out); break;
         case SOLID_ROUGH: recipe_files(m, &o->rough.of, out); break;
         case SOLID_SCULPT: recipe_files(m, &o->sculpt->of, out); break;
         case SOLID_CLOTH: {

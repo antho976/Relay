@@ -1,17 +1,18 @@
 // One asset made, and kept as the model it is and not only as its files (built.h): `Engine::asset` of src/engine.rs.
 //
 // c/make/asset.c makes it, the very same text: it is read into this file with another name for its doors, `make_glb`, which is handed each
-// finished model on its way to a file, `solid_shatter`, which knows where the pieces stood, and `make_asset`, whose place built_asset takes. So
+// finished model on its way to a file, `crack_pieces`, which knows where the pieces stood, and `make_asset`, whose place built_asset takes. So
 // there is one way an asset is made, and what is checked and measured is what is written.
 #include "built/built.h"
+#include "crack/crack.h"
 
 /// What is caught of one asset. `out` and `own` come first in what the makers are handed, so that they are found again by it.
 typedef struct { Mem out; Built *b; Mem *m; unsigned threads; pthread_mutex_t lock; const RAssetRecipe *a; } Caught;
 typedef struct { Mem own; V3s *middles; Mem *m; } Inner;
 static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, const Meshes *collision, const Maps *maps, const RStuffs *worn, const RSockets *sockets, Why *why);
-static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
+static Why caught_pieces(Mem *mem, const Mesh *const *parts, size_t many, const Crack *how, uint32_t slot, unsigned threads, Meshes *out, V3s *middles);
 #define make_glb caught_glb
-#define solid_shatter caught_shatter
+#define crack_pieces caught_pieces
 #define make_asset asset_in_files
 #define make_built asset_as_built
 #define make_high asset_high
@@ -23,7 +24,7 @@ static Why asset_as_built(MakeTool *t, Mem *m, const RAssetRecipe *a, MakeNeeds 
 static Why asset_high(MakeTool *t, Mem *m, MakeNeeds *needs, const char *name, const RTexture *tex, const Words *mats, double sharp, Mesh *out, Words *names, RSpan *at) __attribute__((unused));
 #include "make/asset.c"
 #undef make_glb
-#undef solid_shatter
+#undef crack_pieces
 #undef make_asset
 #undef make_built
 #undef make_high
@@ -61,7 +62,7 @@ static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, 
     to->mats = words_kept(c->m, &mats);
     for (size_t i = 0; i < collision->n; i++) { Mesh one = mesh_copy(c->m, &collision->p[i]); PUSH(c->m, to->collision, one); }
     if (f->note) PUSH(c->m, to->notes, word(c->m, f->note));
-    if (maps) { to->painted = true; to->maps = *maps; }
+    if (maps && whole_one) { to->painted = true; to->maps = *maps; }
     to->glb = b;
     if (whole_one) return b;
     pthread_mutex_lock(&c->lock);
@@ -72,9 +73,9 @@ static Bytes caught_glb(Mem *m, const char *name, const Mesh *mesh, Words mats, 
     pthread_mutex_unlock(&c->lock);
     return b;
 }
-static Why caught_shatter(Mem *mem, const Mesh *const *parts, size_t many, size_t n, uint64_t seed, D3 along, const D3 *hit, uint32_t slot, unsigned threads, Meshes *out, V3s *middles) {
+static Why caught_pieces(Mem *mem, const Mesh *const *parts, size_t many, const Crack *how, uint32_t slot, unsigned threads, Meshes *out, V3s *middles) {
     Inner *in = (Inner *)(void *)mem;
-    Why why = solid_shatter(mem, parts, many, n, seed, along, hit, slot, threads, out, middles);
+    Why why = crack_pieces(mem, parts, many, how, slot, threads, out, middles);
     if (!why) for (size_t i = 0; i < middles->n; i++) PUSH(in->m, *in->middles, middles->p[i]);
     return why;
 }

@@ -297,6 +297,9 @@ WORDS = set("x y z slides turns stones v f c tri".split())        # v, f, c, tri
 LEFT = """
 solid.settled: fabric rough thick finer floor gap friction gravity points time scale up only at rot  # the words of `relay-art settle`, told above it; the last three as every file
 path.taut: gap closed way step  # those of `relay-art taut`: the tool tells them
+physics.pile: breaks  # physics.drop alone takes it: the others let down gently
+physics.scatter: breaks
+physics.settle: breaks
 a_clip.attack: kind at hand far high seconds hold power stance style seed start  # another word for strike
 room.*: style kind  # room.<thing>(style, kind, ..), said once for all
 material: emit  # another word for glow

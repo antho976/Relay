@@ -68,7 +68,10 @@ static bool asset(void *of, Mem *m, const char *root, const RRecipe *r, const RA
     if (a->stand) { stand = *a->stand; stand.within = true; one.stand = &stand; }
     Keeping keep = {m, own};
     if (own) { *own = (Mesh){0}; t->seen = kept; t->seen_of = &keep; }
+    // A piece that is looked at has nobody beside it whose pictures it could wear.
+    t->alone = !whole;
     why = make_asset(t, m, &one, &needs, &files, &at);
+    t->alone = false;
     t->seen = NULL;
     t->seen_of = NULL;
     if (!why && !quick) make_sized_put(&t->shelf, a, &needs.files);
