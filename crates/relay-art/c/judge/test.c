@@ -3,6 +3,7 @@
 //   test boots        a trouser leg in a boot, as wide as it holds and wider
 //   test wheel        what turns by as much as its shape repeats has met its beginning; what has no spine need not breathe
 //   test belt         the links of a track, a few on with every loop: no loop that does not meet; one of them lost is
+//   test bought       of what somebody else made only what nobody means is told, and the rest is kept for who asks
 //   test round     a stride out of a walk that nobody said goes round, and poses that are each held for two frames, do not jump; the same cut off, or not held, do
 //   test film <n>     n clips whose every pose stands still for two frames: what is said of them is what is said of the film
 //   test small        figures' files of a few hundred bytes that ask for gigabytes, minutes, or a place that is not there (fig/read.c)
@@ -18,6 +19,7 @@
 // run: wheel
 // run: belt
 // run: round
+// run: bought
 // run: film 40
 // threads: shared
 #include "over/dressed.h"
@@ -399,6 +401,7 @@ static int belt(void) {
     return 0;
 }
 /// Whether a leg is said to jump that turns by so many degrees from each of 31 poses to the next.
+static bool bought_too;                                              // `leaps` asks as of a file somebody else made
 static bool leaps(const float step[30], float held) {
     static const uint32_t OF[36] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
     static const char *const NAMES[5] = {"root", "pelvis", "thigh_l", "calf_l", "foot_l"};
@@ -421,9 +424,10 @@ static bool leaps(const float step[30], float held) {
         if (i < 30) at += step[i];
     }
     const NearAsk near = {NULL, near_any};
-    const JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+    JudgeMotion o = judge_clip(&m, &f, &c, near, 1);
+    if (bought_too) judge_bought(&f, &c, &o.findings);
     bool is = false;
-    for (size_t i = 0; i < o.findings.n; i++) is |= !strcmp(o.findings.p[i].check, "jump");
+    for (size_t i = 0; i < o.findings.n; i++) is |= !strcmp(o.findings.p[i].check, "jump") && !o.findings.p[i].quiet;
     mem_close(&m);
     return is;
 }
@@ -466,9 +470,65 @@ static int film(uint32_t n) {
     printf("%zu findings, the same of a film\n", said);
     return said ? 0 : 1;
 }
+/// Of what somebody else made only that is told what nobody means: each kind just under and over what it is told from, and that all that is measured is
+/// said with its unit, for judge_bought reads it there.
+static int bought(void) {
+    static const struct { const char *check, *said; bool tell; } OF[] = {
+        {"torn", "one sees into skin, its wrong side out or a hole in it, 60 cm2, near head at (0, 0, 1), at 0.20 s", true},
+        {"torn", "one sees into skin, its wrong side out or a hole in it, 19 cm2, near head at (0, 0, 1), at 0.20 s", false},
+        {"ground", "foot.l is 11.5 cm under the floor at 0.7 s", true}, {"ground", "foot.l is 4.9 cm under the floor at 0.7 s", false}, {"ground", "no foot ever stands on the floor", false},
+        {"slide", "foot.l slides 9.2 cm while it stands, from 0 s", true}, {"slide", "foot.l slides 7.2 cm while it stands, from 0 s", false},
+        {"clip", "wrist.l is 19.4 cm inside the body at 0.27 s", true}, {"clip", "wrist.l is 4.5 cm inside the body at 0.27 s", false},
+        {"jump", "lowerleg.r jumps 67 degrees in one frame at 0.67 s (2 jumps in all)", true}, {"jump", "lowerleg.r jumps 13 degrees in one frame at 0.67 s", false},
+        {"jump", "LeftHandMiddle2 jumps 67 degrees in one frame at 0.67 s", false},
+        {"balance", "its weight is 62 cm in front of its feet from 0.57 to 0.97 s: it would fall", false}, {"length", "the clip has one frame", false},
+        {"stretch", "upperarm.r moves 11.0 cm off its length", false}, {"root", "the root Hips stands 11.65 m from the origin", false}, {"weight", "hand.r strikes at 9.4 m/s at 0.27 s", false}};
+    Mem m;
+    mem_open(&m);
+    Figure f = {.name = "SK_One"};
+    PUSH(&m, f.mesh.at, v3(0.f, 0.f, 0.f)); PUSH(&m, f.mesh.at, v3(.3f, .3f, 1.f));
+    Clip walk = {.name = "Walking_B", .fps = 30.f}, dodge = {.name = "Dodge", .fps = 30.f};
+    unsigned bad = 0;
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) for (int k = 0; k < 2; k++) {
+        RigFindings l = {0};
+        PUSH(&m, l, ((RigFinding){.check = OF[i].check, .error = true, .message = OF[i].said, .fix = ""}));
+        judge_bought(&f, k ? &dodge : &walk, &l);
+        const bool want = OF[i].tell && !(k && !strcmp(OF[i].check, "slide"));                  // in a dodge feet slide
+        if (l.p[0].quiet == want || l.p[0].error != want) { bad++; printf("%s: %s: %s\n", k ? "Dodge" : "Walking_B", OF[i].said, want ? "not told" : "told"); }
+    }
+    // A knee that pops, and one that is quick.
+    float pops[30] = {0}, quick[30] = {0};
+    pops[14] = 50.f; quick[14] = 20.f;
+    if (!leaps(quick, 0.f)) { bad++; puts("20 degrees in one frame are no jump of a clip made here"); }
+    bought_too = true;
+    if (leaps(quick, 0.f) || !leaps(pops, 0.f)) { bad++; puts("of a bought clip 20 degrees are told, or 50 are not"); }
+    // What is measured of real bodies is said with its unit.
+    static const char *const UNIT[][2] = {{"torn", " cm2"}, {"poke", " cm2"}, {"slide", " cm"}, {"clip", " cm"}, {"jump", " degrees"}, {"hinge", " degrees"}};
+    size_t seen[6] = {0};
+    for (uint32_t seed = 0; seed < 24; seed++) {
+        Mem one;
+        mem_open(&one);
+        Trial own = {.s = mixed(seed, 23), .m = &one, .sum = 1u}, *t = &own;
+        const NearAsk near = {NULL, near_any};
+        const Figure b = trial_dressed(t);
+        const Clip c = trial_moved(t, &b, 4 + any(t, 20));
+        const JudgeMotion a = judge_clip(&one, &b, &c, near, 2);
+        for (size_t i = 0; i < a.findings.n; i++) for (size_t k = 0; k < 6; k++) if (!strcmp(a.findings.p[i].check, UNIT[k][0])) {
+            const char *at = strstr(a.findings.p[i].message, UNIT[k][1]);
+            if (at && at > a.findings.p[i].message && at[-1] >= '0' && at[-1] <= '9') seen[k]++; else { bad++; printf("%s says no%s: %s\n", UNIT[k][0], UNIT[k][1], a.findings.p[i].message); }
+        }
+        mem_close(&one);
+    }
+    static const char OURS[] = "glTF....{\"asset\":{\"version\":\"2.0\",\"generator\":\"relay-art\"}", THEIRS[] = "glTF....{\"asset\":{\"generator\":\"Blender\"}";
+    if (!judge_ours((const uint8_t *)OURS, sizeof OURS) || judge_ours((const uint8_t *)THEIRS, sizeof THEIRS) || judge_ours((const uint8_t *)OURS, 20)) { bad++; puts("whose a file is is not known"); }
+    mem_close(&m);
+    printf("what is bought: %u wrong; %zu tears, %zu pokes, %zu slides, %zu hands, %zu jumps, %zu hinges said with their units\n", bad, seen[0], seen[1], seen[2], seen[3], seen[4], seen[5]);
+    return bad != 0;
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "wheel")) return wheels();
     if (argc > 1 && !strcmp(argv[1], "belt")) return belt();
+    if (argc > 1 && !strcmp(argv[1], "bought")) return bought();
     if (argc > 1 && !strcmp(argv[1], "round")) return strides();
     if (argc == 3 && !strcmp(argv[1], "film")) return film((uint32_t)atoi(argv[2]));
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();

@@ -474,12 +474,12 @@ void hold_check(Mem *m, const Figure *f, RigFindings *out) {
         PUSH(m, of, name);
         float near;
         if (grip_missed(&h->grip, h->hand->k, &near)) {
-            PUSH(m, *out, (RigFinding){"grip", true, rig_words(m, "%s holds nothing: no finger touches %s, the nearest is %.0f mm off it", name, h->name, (double)(near * 1000.f)), "take it where it is thick enough to hold: grip(at=(x, y, z)) in the thing's own axes, metres; or kind= for what it is", of});
+            PUSH(m, *out, (RigFinding){"grip", true, rig_words(m, "%s holds nothing: no finger touches %s, the nearest is %.0f mm off it", name, h->name, (double)(near * 1000.f)), "take it where it is thick enough to hold: grip(at=(x, y, z)) in the thing's own axes, metres; or kind= for what it is", of, false});
             continue;
         }
         const char *w = grip_wrong(m, &h->grip, h->hand->k);
         if (!w) continue;
         const float *half = h->grip.shape.half;
-        PUSH(m, *out, (RigFinding){"grip", false, rig_words(m, "%s on %s (%s, %.0f mm thick there): %s", name, h->name, grip_KINDS[h->grip.kind], (double)((half[1] + half[2]) * 1000.f), w), "take it at a slimmer place with grip(at=), or say how with kind=\"power\", \"hook\", \"pinch\", \"ball\"", of});
+        PUSH(m, *out, (RigFinding){"grip", false, rig_words(m, "%s on %s (%s, %.0f mm thick there): %s", name, h->name, grip_KINDS[h->grip.kind], (double)((half[1] + half[2]) * 1000.f), w), "take it at a slimmer place with grip(at=), or say how with kind=\"power\", \"hook\", \"pinch\", \"ball\"", of, false});
     }
 }

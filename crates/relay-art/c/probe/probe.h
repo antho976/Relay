@@ -59,6 +59,12 @@ typedef struct { Tri3s faces; V3s lines; float reach; } ProbeMarks;
 typedef struct { const char *check; bool error; const char *message, *fix; ProbeSpots at; const char *unit; bool quiet; ProbeMarks marks; } ProbeFind;      // quiet: told only to who asks, for it is mostly right as it is
 LIST(ProbeFind, ProbeFinds);
 
+/// Where somebody who goes round it looks at a face from the side a game does not draw: which triangle of `mesh`, from which view, where. seen.c
+typedef struct { uint32_t tri, view; V3 at; } ProbeWrong;
+LIST(ProbeWrong, ProbeWrongs);
+typedef struct { V3 from; float cell; size_t shown; } ProbeView;        // `cell`: how wide what one ray stands for is, metres; `shown`: how many of them met anything
+LIST(ProbeView, ProbeViews);
+typedef struct { ProbeViews views; ProbeWrongs wrong; Ids looks; size_t shown; } ProbeSeen;     // `looks`: how many rays each triangle of `mesh` was seen by as it should be; `shown`: all that met anything
 /// The points that lie together made one, and what hangs together by them.
 typedef struct { uint32_t part; size_t tris, open; double area, volume; V3 lo, hi, mid; int64_t holes; bool closed, sheet; } ProbePiece;
 LIST(ProbePiece, ProbePieces);
@@ -73,7 +79,11 @@ typedef struct {
     double area;
     size_t groups, open, sheets; // of pieces that touch; edges with one face; pieces that are sheets
     double under;                // metres of rim that lie on the ground
+    size_t aloft;                // how many pieces hang in the air; `gap`: of the furthest off where it is, and how far from the nearest thing
+    ProbeSpot gap;
+    ProbeSeen seen;
 } ProbeForm;
+ProbeSeen probe_seen(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads);
 /// Only its points made one, its edges and its box: what `probe_beside` needs of the other.
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads);
 ProbeForm probe_form(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);

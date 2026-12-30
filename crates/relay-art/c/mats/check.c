@@ -177,12 +177,25 @@ MatsFindings mats_check_file(Mem *m, const uint8_t *glb, size_t n, const MatsRul
     MatsSizes all = mats_sizes(m, glb, n);
     MatsFindings out = {0};
     float mb = -0.f;
-    for (size_t i = 0; i < all.n; i++) {
-        MatsSize s = all.p[i];
-        if (!s.wide || !s.high || s.wide & (s.wide - 1) || s.high & (s.high - 1)) say(m, &out, "texture_size", false, words(m, "%s is %ux%u, not a power of two: Unreal makes no smaller copies of it", s.name, s.wide, s.high), "scale it to 1024, 2048 or 4096");
-        if ((s.wide > s.high ? s.wide : s.high) > rules->texture_max) say(m, &out, "texture_size", true, words(m, "%s is %ux%u, most is %u", s.name, s.wide, s.high, rules->texture_max), "scale it down");
-        mb += (float)s.wide * (float)s.high;
+    // One line for all that are wrong in the same way: a stuff has three or four pictures of one size. Of one no larger than a stamp, colours to pick from,
+    // no smaller copies are wanted.
+    enum { STAMP = 64 };
+    for (int k = 0; k < 2; k++) {
+        const char *t = NULL;
+        size_t many = 0;
+        for (size_t i = 0; i < all.n; i++) {
+            const MatsSize s = all.p[i];
+            const uint32_t side = s.wide > s.high ? s.wide : s.high;
+            const bool large = side > rules->texture_max, odd = !s.wide || !s.high || s.wide & (s.wide - 1) || s.high & (s.high - 1);
+            if (k ? large || !odd || (side && side <= STAMP) : !large) continue;
+            if (++many > 4) continue;
+            t = words(m, "%s%s%s is %ux%u", t ? t : "", t ? ", " : "", s.name, s.wide, s.high);
+        }
+        if (many > 4) t = words(m, "%s, and %zu more", t, many - 4);
+        if (t && !k) say(m, &out, "texture_size", true, words(m, "%s, most is %u", t, rules->texture_max), "scale it down");
+        if (t && k) say(m, &out, "texture_size", false, words(m, "%s, not a power of two: Unreal makes no smaller copies of it", t), "scale it to 1024, 2048 or 4096");
     }
+    for (size_t i = 0; i < all.n; i++) mb += (float)all.p[i].wide * (float)all.p[i].high;
     mb = mb * 4.f / 3.f / 1048576.f;
     if (mb > rules->texture_mb) say(m, &out, "texture_memory", true, words(m, "%.1f MB of pictures on the graphics card, most is %s", (double)mb, num(m, rules->texture_mb)), "half the size takes a quarter");
     return out;

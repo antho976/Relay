@@ -352,7 +352,7 @@ V3s rest_at(Mem *m, SkinAts skin, Xfs by);
 bool rest_is(const RestPart *p, const char *word);
 
 // ---- pieces.c: what a figure is put together from
-typedef struct { const char *check; bool error; const char *message, *fix; Words of; } RigFinding;
+typedef struct { const char *check; bool error; const char *message, *fix; Words of; bool quiet; } RigFinding;         // quiet: told only to who asks (judge_bought)
 LIST(RigFinding, RigFindings);
 bool pieces_budget(Mem *m, const Figure *f, const char *class_, size_t budget, RigFinding *out);
 RigFindings pieces_floating(Mem *m, const Figure *f, unsigned threads);

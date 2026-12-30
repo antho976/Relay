@@ -39,6 +39,11 @@ JudgeMotion judge_clip(Mem *m, const Figure *f, const Clip *c, NearAsk near, uns
 bool judge_track(Mem *m, const Figure *f, const Clip *c, Words bones, Floats times, const Json *gaps, NearAsk near, Json *out, const char **why);
 size_t judge_other_side(Mem *m, const Figure *f, size_t j);
 
+// ---- bought.c: of what this tool did not make itself
+bool judge_ours(const uint8_t *file, size_t n);                      // whether it says that this tool wrote it
+/// Which of what was found of a clip (`c`), or of the figure as it stands (NULL), is worth telling to who has it from somebody else: the rest is `quiet`.
+void judge_bought(const Figure *f, const Clip *c, RigFindings *l);
+
 // ---- taken.c
 /// `MadeHelp.of` of c/roam: its first is what `talk_act` and `talk_lives` ask for. `figure`: a file's by its path; NULL: it was not read.
 typedef struct { NearAsk near; void *of; const Figure *(*figure)(void *of, Text path); } JudgeFiles;
