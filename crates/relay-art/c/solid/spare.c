@@ -6,6 +6,7 @@
 
 enum { MOST_ROUND = 256 };                  // faces round a point; one with more stays
 static const double LIGHT = .015, SLIDE = .02;      // light turned by one radian over a metre is as an eighth of a metre; a picture slid as a seventh of the way
+static const double LINE = 3.;               // a corner in an outline is seen sooner than as large a flat on a face
 static const float TIGHT = .3f;             // how much of the room to the next skin a point may move, so that two never cross
 #define NONE UINT32_MAX
 
@@ -140,7 +141,10 @@ static bool can(const Spare *s, const Round *r, uint32_t u, const Friend *v, dou
         if (o->x == v->p || o->y == v->p) continue;
         const V3 e = sub(x, pv), g = sub(y, pv), is = cross(e, g);
         const float l = len(is);
-        if (!(l > 2.5e-10f) || dot(is, was) < .2f * l * old || dot(is, AT(s->w, out->w[i][1]).n) < 0.f) return false;
+        if (!(l > 2.5e-10f) || dot(is, was) < .2f * l * old ) return false;
+        // Its light is that of its corners: it lies much as they look, or no worse than what was there.
+        const float faces_ = dot(is, add(add(AT(s->w, out->w[i][1]).n, AT(s->w, o->wx).n), AT(s->w, o->wy).n)), faced = dot(was, add(add(AT(s->w, o->w).n, AT(s->w, o->wx).n), AT(s->w, o->wy).n));
+        if (faces_ < 1.8f * l && faces_ * old < faced * l * 1.0001f) return false;
         // No splinter where there was none: a needle's light and picture run along it.
         const float longest = mostf(mostf(dot(e, e), dot(g, g)), dot(sub(x, y), sub(x, y)));
         if (l < longest * .004f && l * mostf(dot(sub(x, pu), sub(x, pu)), dot(sub(y, pu), sub(y, pu))) < old * longest) return false;
@@ -185,7 +189,7 @@ static bool cheapest(Spare *s, uint32_t u, Round *r, Price *out, size_t *which) 
         const Friend *v = &r->to[i];
         if (r->cuts && !v->cut) continue;
         const D3 p = wide(sub(at_of(s, v->p), s->mid));
-        Try one = {most(quad_at(&AT(s->face, u), p), quad_at(&AT(s->line, u), p)), i};
+        Try one = {most(quad_at(&AT(s->face, u), p), LINE * quad_at(&AT(s->line, u), p)), i};
         size_t k = n++;
         for (; k && t[k - 1].geo > one.geo; k--) t[k] = t[k - 1];
         t[k] = one;

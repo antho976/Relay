@@ -602,6 +602,8 @@ static Fault made(const Making *w, Mem *m, MakeFiles *out) {
     const Fault *bad = make_parts(w, &a->parts, &w->shapes, &fine, &w->mats, 0, &parts);
     if (bad) return *bad;
     for (size_t i = 0; i < parts.n; i++) PUSH(w->m, whole, NULL);
+    // A file that was thickened, bevelled or cut has faces of four sides and more; all that is thinned and counted from here on is triangles.
+    for (size_t i = 0; i < parts.n; i++) if (AT(fine, i).is && mesh_tris(parts.p[i]) != faces_of(parts.p[i])) parts.p[i] = NEW(w->m, Mesh, mesh_triangulate(w->m, parts.p[i]));
     // Sculpted parts as they were made, and thinned: the one is painted from, the other the game gets.
     if (sculpted) {
         Thinning q = {w, &fine, shares(w, &parts, &fine, done.has_tris, done.tris), done.has_tris, parts, whole};

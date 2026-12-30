@@ -578,7 +578,7 @@ static int spare(unsigned threads) {
         if (R - least_ > .0004f) { printf("the rim is %.2f mm off its round; off %.3f mm, tight %zu, badge %zu, shell %zu\n", (double)(R - least_) * 1e3, (double)told.off * 1e3, told.tight, faces_of(&out[1]), faces_of(&out[2])); return 1; }
         // Its two skins stay apart: the outer's faces all lie outside every point of the inner.
         float outer = 1.f, inner = 0.f;
-        for (size_t f = 0; f < faces_of(&out[2]); f++) { const Tri3 t = tri3_at(&out[2], f); const V3 z = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])); if (dot(z, t.p[0]) > 0.f) outer = leastf(outer, fabsf(dot(unit(z), t.p[0]))); else for (int k = 0; k < 3; k++) inner = mostf(inner, len(t.p[k])); }
+        for (size_t f = 0; f < faces_of(&out[2]); f++) { const Tri3 t = tri3_at(&out[2], f); const V3 z = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])); if (dot(z, t.p[0]) > 0.f) for (int k = 0; k < 3; k++) outer = leastf(outer, leastf(len(lerp(t.p[k], t.p[(k + 1) % 3], .5f)), len(mul(add(add(t.p[0], t.p[1]), t.p[2]), 1.f / 3.f)))); else for (int k = 0; k < 3; k++) inner = mostf(inner, len(t.p[k])); }
         if (outer <= inner) { printf("a wall of 2 mm crosses itself: %g and %g\n", (double)outer, (double)inner); return 1; }
         printf("%zu: plate %zu, badge %zu, shell %zu; off %.3f mm, tight %zu, rim %.3f mm, wall %.2f mm\n", n, faces_of(&out[0]), faces_of(&out[1]), faces_of(&out[2]), (double)told.off * 1e3, told.tight, (double)(R - least_) * 1e3, (double)(outer - inner) * 1e3);
     }

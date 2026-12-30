@@ -227,6 +227,11 @@ static int own(void) {
     if (x.tris > 3000 || x.tris < 2000) SAY("with no paint thinned to %zu\n", x.tris);
     x = filed(root, FILED("sheet") PAINT "a.done(tris=3000)\n", NULL, NULL);
     if (x.tris > 3000 || !x.open) SAY("a sheet became %zu, %zu open\n", x.tris, x.open);
+    // Its rim is of faces with four sides; and one that is sculpted on.
+    x = filed(root, ASSET "a.add(solid.file(\"sheet.glb\").thicken(.0015), \"Clay\")\n" PAINT "a.done(tris=3000)\n", NULL, NULL);
+    if (x.tris > 3000 || x.tris < 500) SAY("a sheet made thick became %zu\n", x.tris);
+    x = filed(root, ASSET "a.add(solid.file(\"sheet.glb\").thicken(.02).worn(), \"Clay\")\n" PAINT "a.done(tris=3000)\n", NULL, NULL);
+    if (x.tris > 3000 || x.tris < 500) SAY("a thick sheet that is worn became %zu\n", x.tris);
     budget_is = 5000;
     x = filed(root, FILED("ball") PAINT "a.done()\n", NULL, NULL);
     if (x.tris > 5000 || x.tris < 500) SAY("over its budget thinned to %zu\n", x.tris);
