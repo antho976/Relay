@@ -67,7 +67,7 @@ static void set_up(Set *t, bool tiled, unsigned threads) {
     PUSH(m, t->s.worked, (Kept){t->kept, t->w});
     t->s.tiled = tiled;
     t->s.tile = 1.f;
-    t->s.above = (Above){NULL, up_run, up_line, up_off, up_boards, up_ends, up_course};
+    t->s.above = (Above){NULL, up_run, up_line, up_off, up_boards, up_ends, up_course, NULL};
 }
 static void set_down(Set *t) { worked_done(t->w); mem_close(&t->mem); }
 

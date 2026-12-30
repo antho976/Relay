@@ -37,19 +37,29 @@ static Reach reach_of(const HideMarks *h, size_t i) {
     } else { const HideDot *d = &AT(h->dots, i - h->bits.n); lo = hi = d->at, r = dot_reach(d); }
     return (Reach){sub(lo, v3(r, r, r)), add(hi, v3(r, r, r))};
 }
+/// The first and the last box of a mark each way.
+typedef struct { BoxAt lo, hi; } In;
+LIST(In, Ins);
+typedef struct { const HideMarks *h; Ins in; } Laying;
+static void lie(void *data, size_t from, size_t to) {
+    const Laying *o = data;
+    for (size_t i = from; i < to; i++) {
+        const Reach r = reach_of(o->h, i);
+        AT(o->in, i) = (In){boxed(r.lo, o->h->side), boxed(r.hi, o->h->side)};
+    }
+}
 /// How many of the marks `from` to `to` are held by a box, or with `all` put there from `at` on: box by box of each mark in turn. Only boxes
 /// from `x[0]` to before `x[1]` across.
-typedef struct { const HideMarks *h; size_t part; Ats at; Keyeds *all; int32_t x[2]; } Hold;
+typedef struct { Ins in; size_t part; Ats at; Keyeds *all; int32_t x[2]; } Hold;
 static void hold(void *data, size_t from, size_t to) {
     const Hold *o = data;
-    const HideMarks *h = o->h;
     for (size_t part = from; part < to; part++) {
-        size_t n = o->all ? AT(o->at, part) : 0, most = h->bits.n + h->dots.n, end = (part + 1) * o->part < most ? (part + 1) * o->part : most;
+        size_t n = o->all ? AT(o->at, part) : 0, end = (part + 1) * o->part < o->in.n ? (part + 1) * o->part : o->in.n;
         for (size_t i = part * o->part; i < end; i++) {
-            const Reach r = reach_of(h, i);
-            BoxAt a = boxed(r.lo, h->side), b = boxed(r.hi, h->side);
+            BoxAt a = AT(o->in, i).lo, b = AT(o->in, i).hi;
             if (a.c[0] < o->x[0]) a.c[0] = o->x[0];
             if (b.c[0] >= o->x[1]) b.c[0] = o->x[1] - 1;
+            if (b.c[0] < a.c[0]) continue;
             if (!o->all) {
                 size_t many = 1;
                 for (int k = 0; k < 3; k++) many *= b.c[k] < a.c[k] ? 0 : (size_t)((int64_t)b.c[k] - a.c[k] + 1);
@@ -156,16 +166,22 @@ static void laid_in(const HideMarks *h, HideGrid *g) {
     mem_open(&own);
     enum { EDGE = 1 << 20, FEW = 1 << 20 };                         // as far as a box's number tells its place; so many are put in order at once
     Keyeds all = {0}, spare = {0};
-    Hold o = {h, 4096, {0}, NULL, {INT32_MIN, INT32_MAX}};
+    Laying l = {h, {0}};
+    SIZED(&own, l.in, many);
+    share(many, 4096, threads, lie, &l);
+    Hold o = {l.in, 4096, {0}, NULL, {INT32_MIN, INT32_MAX}};
     SIZED(&own, o.at, (many + o.part - 1) / o.part);
     share(o.at.n, 1, threads, hold, &o);
     size_t sum = 0;
     for (size_t i = 0; i < o.at.n; i++) sum += AT(o.at, i);
     SIZED(&g->mem, g->held, sum);
     // There can be sixty millions: slab by slab across, which is what a box's number begins with.
-    float low = 0.f, high = 0.f;
-    for (size_t i = 0; i < many; i++) { const Reach r = reach_of(h, i); low = i ? leastf(low, r.lo.c[0]) : r.lo.c[0]; high = i ? mostf(high, r.hi.c[0]) : r.hi.c[0]; }
-    const int32_t first = boxed(v3(low, 0.f, 0.f), h->side).c[0], last = boxed(v3(high, 0.f, 0.f), h->side).c[0];
+    int32_t first = 0, last = 0;
+    for (size_t i = 0; i < many; i++) {
+        const In r = AT(l.in, i);
+        first = !i || r.lo.c[0] < first ? r.lo.c[0] : first;
+        last = !i || r.hi.c[0] > last ? r.hi.c[0] : last;
+    }
     const bool slabs = sum > FEW && first > -EDGE && last < EDGE && first < last;
     const int32_t wide = slabs ? (last - first) / 16 + 1 : 0;
     size_t done = 0;
@@ -490,7 +506,8 @@ static float chart_cover(const void *of, size_t k, float far, float px) {
     float soft = mostf(AT(h->charts, k).soft, 0.75f * px);
     return ease(0.5f + far / soft / 2.f);
 }
-Marked hide_marked(const HideMarks *h) { return (Marked){.of = h, .s = h->s, .skin = h->skin, .charts = h->charts.n, .within = chart_within, .cover = chart_cover, .run = run}; }
+static void ready(const void *of) { grid_of(of); }
+Marked hide_marked(const HideMarks *h) { return (Marked){.of = h, .s = h->s, .skin = h->skin, .charts = h->charts.n, .within = chart_within, .cover = chart_cover, .run = run, .ready = ready}; }
 
 // ---- lines
 V3s hide_smooth(Mem *m, V3s p, size_t times) {

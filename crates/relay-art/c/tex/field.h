@@ -158,6 +158,7 @@ typedef struct {
     bool (*boards)(void *of, const Batch *b, double wide, Boards out);                // false: nothing here is joined of boards
     bool (*ends)(void *of, const Batch *b, Floats out);                               // where the grain comes out; false as above
     bool (*course)(void *of, const Batch *b, float length, float high, V2s out);      // `out` holds `flat`; false: no mason laid it
+    void (*ready)(void *of, const void *what, unsigned threads);                      // asked before a painting, while no other thread waits for what it makes
 } Above;
 
 /// What every place painted shares.
