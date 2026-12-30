@@ -1,0 +1,11 @@
+# What the batches before this one made, together: a look, a crowd, a kit that is built from, leaves and a place.
+look("lowpoly")
+k = world.pieces("Hut", "castle", pieces="used", texel=256)
+folk.crowd("Few", 2)
+bush = Asset("SM_LowBush"); bush.add(world.tree("bush"), "Bush"); bush.done()
+vale = world.terrain(40, 6, "hills", seed=3)
+land = Asset("SM_LowVale"); land.add(vale, "Grass"); land.done()
+k.build(["##", "##"], doors=[(0, 0, "s")], roof="gable")
+p = world.place(land, eye=(10, -16), look=(0, 0), up=3)
+p.strew(bush, n=20)
+p.sky("clear", sun=(40, 40))

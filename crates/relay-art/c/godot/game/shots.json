@@ -35,5 +35,6 @@
  {"name": "phone-fox", "of": "phone", "file": "SK_PhoneFox", "clip": "Walk", "time": 0.3, "from": [1.1, -1.1, 0.6], "to": [0, 0, 0.25], "lens": 50},
  {"name": "phone-fox-lod1", "of": "phone", "file": "SK_PhoneFox_LOD1", "whole": "SK_PhoneFox", "from": [1.1, -1.1, 0.6], "to": [0, 0, 0.25], "lens": 50},
  {"name": "phone-chest", "of": "phone", "file": "SM_PhoneChest", "from": [1.3, -1.6, 1.1], "to": [0, 0, 0.3], "lens": 50},
- {"name": "phone-lantern", "of": "phone", "file": "SM_PhoneLantern", "from": [0.4, -0.8, 0.4], "to": [0, 0, 0.18], "lens": 50}
+ {"name": "phone-lantern", "of": "phone", "file": "SM_PhoneLantern", "from": [0.4, -0.8, 0.4], "to": [0, 0, 0.18], "lens": 50},
+ {"name": "all", "of": "all", "scene": "All", "eye": true}
 ]
