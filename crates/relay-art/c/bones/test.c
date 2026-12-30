@@ -157,6 +157,15 @@ static void said(void) {
     }
     what = "only"; ask = (BonesAsk){.only = true, .has_root = true, .root = v3(0.f, 0.f, 0.7f)}; PUSH(m, ask.said, word(m, "horn", 2, horn));
     if (find(what, m, &x, &ask, 2, &b, &h) && b.rows.n != 2) SAY("%zu limbs, one was said", b.rows.n - 1);
+    // A lid that floats over its pot opens whole, and the pot stays.
+    { Mesh pan = {0}; const V3 hinge[] = {{{0.f, 0.18f, 0.35f}}, {{0.f, -0.18f, 0.37f}}}; Mesh *o = &pan;
+      TUBE(o, 0.2f, v3(0.f, 0.f, 0.f), v3(0.f, 0.f, 0.3f)); TUBE(o, 0.2f, v3(0.f, 0.f, 0.33f), v3(0.f, 0.f, 0.4f));
+      what = "lid"; ask = (BonesAsk){0}; PUSH(m, ask.said, word(m, "lid", 2, hinge));
+      if (find(what, m, &pan, &ask, 2, &b, &h) && b.rows.n != 2) { SAY("%zu limbs, one was said", b.rows.n - 1); for (size_t i = 1; i < b.rows.n; i++) for (size_t k = 0; k < b.rows.p[i].at.n; k++) printf("%s %.3f %.3f %.3f wide %.3f\n", b.rows.p[i].name, (double)b.rows.p[i].at.p[k].c[0], (double)b.rows.p[i].at.p[k].c[1], (double)b.rows.p[i].at.p[k].c[2], (double)b.rows.p[i].wide.p[k]); }
+      for (size_t v = 0; v < h.n; v++) {
+          // By the lid or what grows on it.
+          float on = 0.f; for (int k = 0; k < HANGS; k++) { size_t q = h.p[v].c[k].bone; while (h.p[v].c[k].by > 0.f && q != NO_BONE && strcmp(b.joints.p[q].name, "lid")) q = b.joints.p[q].parent; if (h.p[v].c[k].by > 0.f && q != NO_BONE) on += h.p[v].c[k].by; }
+          if (pan.at.p[v].c[2] > 0.31f ? on < 0.95f : on > 0.05f) { SAY("a point at (%.2f, %.2f, %.3f): %.2f of it goes with the lid", (double)pan.at.p[v].c[0], (double)pan.at.p[v].c[1], (double)pan.at.p[v].c[2], (double)on); } } }
     ask = (BonesAsk){0}; PUSH(m, ask.said, word(m, "knee", 1, off)); refused("a joint far off", m, &x, &ask, "outside");
     ask = (BonesAsk){0}; PUSH(m, ask.drop, "wing"); refused("a limb that is none", m, &x, &ask, "wing");
     ask = (BonesAsk){0}; PUSH(m, ask.many, ((BonesMany){"wing", 2})); refused("bones of a limb that is none", m, &x, &ask, "wing");

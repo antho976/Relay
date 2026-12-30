@@ -270,6 +270,49 @@ static bool said_joint(Mem *m, const BonesAsk *ask, BonesFound *b, const char *n
 /// The name without what says its side, and that.
 static char side_of(const char *name, size_t *n) { *n = strlen(name); if (*n > 2 && name[*n - 2] == '_' && (name[*n - 1] == 'l' || name[*n - 1] == 'r')) { *n -= 2; return name[*n + 1]; } return 0; }
 /// More places: a limb of its own through all of them, in place of the one found that ends where it does.
+/// Where the trunk runs on into what is now a limb with a name, a lid, it ends; what grew on that part of it grows on the limb.
+static void ceded(BonesFound *b, size_t limb) {
+    BonesRow *t = &b->rows.p[0]; const BonesRow *o = &b->rows.p[limb]; float wide_ = 0.f; size_t n = t->at.n;
+    for (size_t i = 0; i < o->wide.n; i++) wide_ = mostf(wide_, o->wide.p[i]);
+    while (n > 0) { float d; bones_nearest(o, t->at.p[n - 1], 0.f, FLT_MAX, &d); if (d > 1.2f * wide_) break; n--; }
+    if (n == t->at.n || n < 3 || t->far.p[n - 1] < 0.3f * long_of(t)) return;
+    const float end = t->far.p[n - 1];
+    t->at.n = t->wide.n = t->far.n = t->joints.n = t->names.n = n; t->tip = t->at.p[n - 1];
+    for (size_t i = 1; i < b->rows.n; i++) {
+        BonesRow *r = &b->rows.p[i];
+        if (r->on || r->from <= end) continue;
+        r->from = end;
+        if (i != limb && !r->stands) { r->on = limb; r->from = bones_nearest(o, r->at.p[0], 0.f, FLT_MAX, NULL); }
+    }
+}
+static uint32_t piece_at(const BonesFound *b, V3 p) { const uint32_t v = bones_cube(&b->solid, p); return v < b->solid.piece.n ? b->solid.piece.p[v] : NOWHERE; }
+/// Whether a limb that was found is only what is to be had of a piece that floats, a lid, and the one that was named runs in the midst of it.
+static bool same_piece(const BonesFound *b, const BonesRow *r, const BonesRow *o) {
+    float wide_ = 0.f; const uint32_t own = piece_at(b, r->at.p[r->at.n - 1]);
+    if (r->said || own == NOWHERE || own == piece_at(b, b->rows.p[0].at.p[0]) || own != piece_at(b, bones_along(o, 0.5f * long_of(o)))) return false;
+    for (size_t i = 0; i < r->wide.n; i++) wide_ = mostf(wide_, r->wide.p[i]);
+    for (size_t i = 0; i < r->at.n; i++) {
+        float d; bones_nearest(o, r->at.p[i], 0.f, FLT_MAX, &d);
+        if (d > 1.3f * wide_ + 2.f * b->solid.cell) return false;
+    }
+    return true;
+}
+/// The last limb takes the place of all that are the same piece as it.
+static void merged(BonesFound *b) {
+    const size_t limb = b->rows.n - 1; size_t n = 0;
+    for (size_t i = 1; i < limb;) {
+        if (!same_piece(b, &b->rows.p[i], &b->rows.p[b->rows.n - 1])) { i++; continue; }
+        n = b->rows.n - 1;
+        for (size_t k = 1; k <= n; k++) if (k != i) {
+            BonesRow *r = &b->rows.p[k];
+            if (r->on == i) { r->on = k == n ? b->rows.p[i].on : n; r->from = bones_nearest(&b->rows.p[r->on], r->at.p[0], 0.f, FLT_MAX, NULL); }
+            if (r->on > i) r->on--;
+        }
+        for (size_t k = i; k < n; k++) b->rows.p[k] = b->rows.p[k + 1];
+        b->rows.n--;
+        if (i >= b->rows.n - 1) break;
+    }
+}
 static bool said_limb(Mem *m, BonesFound *b, const char *name, V3s at, const char **why) {
     const float size = b->solid.size; size_t n, in = NO_BONE; const char side = side_of(name, &n); BonesRow o = {.name = rig_words(m, "%.*s", (int)n, name), .side = side, .said = true}; float near = 0.08f * size;
     for (size_t i = 0; i < at.n; i++) {
@@ -294,7 +337,14 @@ static bool said_limb(Mem *m, BonesFound *b, const char *name, V3s at, const cha
         d -= 0.7f * bones_wide(&b->rows.p[i], x);
         if (d < best) { best = d; o.on = i; o.from = x; }
     }
-    if (in == NO_BONE) { PUSH(m, b->rows, o); return true; }
+    if (in == NO_BONE) {
+        while (o.on && same_piece(b, &b->rows.p[o.on], &o)) o.on = b->rows.p[o.on].on;
+        o.from = bones_nearest(&b->rows.p[o.on], at.p[0], 0.f, FLT_MAX, NULL);
+        PUSH(m, b->rows, o);
+        merged(b);
+        if (!b->rows.p[b->rows.n - 1].on) ceded(b, b->rows.n - 1);
+        return true;
+    }
     o.stands = b->rows.p[in].stands;
     b->rows.p[in] = o;
     for (size_t i = 1; i < b->rows.n; i++) if (b->rows.p[i].on == in) b->rows.p[i].from = bones_nearest(&b->rows.p[in], b->rows.p[i].at.p[0], 0.f, FLT_MAX, NULL);

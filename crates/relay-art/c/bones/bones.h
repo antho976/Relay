@@ -27,7 +27,7 @@ typedef struct {
     bool floor;                  // it stands on its lowest point, wherever that is; else only when that is at z = 0
 } BonesAsk;
 
-typedef struct { V3 lo; float cell; int32_t n[3]; Ids of, where, link, shell; V3s at; Floats deep; float size, low; } BonesSolid;
+typedef struct { V3 lo; float cell; int32_t n[3]; Ids of, where, link, shell, piece; V3s at; Floats deep; float size, low; size_t strings; } BonesSolid;    // strings: cubes from that one on tie pieces that float; piece: which of those, of the cubes before
 /// A limb, or the trunk (the first): a line from its first joint to its tip. joints: how far along it each of its bones begins, the first at 0;
 /// first: the number of its first bone, one after another from there. on: the row it hangs on, and where along that.
 typedef struct {

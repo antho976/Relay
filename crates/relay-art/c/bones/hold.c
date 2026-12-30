@@ -37,7 +37,9 @@ static void spread(Mem *m, const BonesSolid *s, Seeds from, Floats *far, Floats 
         const BonesDue x = bones_soonest(&due);
         if (x.far > far->p[x.v]) continue;
         for (int k = 0; k < 27; k++) {
-            const uint32_t to = k == 13 ? NOWHERE : bones_next(s, x.v, k); const float d = x.far + bones_STEP[k];
+            const uint32_t to = k == 13 ? NOWHERE : bones_next(s, x.v, k);
+            // Over a string between two pieces that do not touch hardly anything of the one holds the other: a lid over its pot.
+            const float d = x.far + bones_STEP[k] + (to != NOWHERE && to >= s->strings ? 12.f : 0.f);
             if (to == NOWHERE || !(d < AT(*far, to)) || (most_ && d > AT(*most_, to))) continue;
             if (far->p[to] >= FAR_OFF) PUSH(m, *touched, to);
             far->p[to] = d; along->p[to] = along->p[x.v];

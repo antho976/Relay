@@ -237,6 +237,7 @@ static void linked(Mem *m, BonesSolid *s, const Skin *skin) {
 typedef struct { uint32_t a, b; uint32_t long_; } Tie;
 LIST(Tie, Ties);
 static int sooner(const void *a, const void *b) { const Tie *x = a, *y = b; return x->long_ != y->long_ ? (x->long_ < y->long_ ? -1 : 1) : x->a != y->a ? (x->a < y->a ? -1 : 1) : x->b < y->b ? -1 : x->b > y->b; }
+static void copy_ids(Mem *m, Ids *to, Ids from) { SIZED(m, *to, from.n); copy(to->p, from.p, from.n * sizeof *from.p); }
 static void tied(Mem *m, BonesSolid *s) {
     Ids piece = {0}, due = {0}, next = {0}, from = {0}, top = {0}, far = {0}, near = {0}; Ties ties = {0};
     SIZED(m, piece, s->where.n); FILL(piece, NOWHERE);
@@ -246,6 +247,7 @@ static void tied(Mem *m, BonesSolid *s) {
         PUSH(m, top, name); PUSH(m, due, (uint32_t)v); piece.p[v] = name;
         while (due.n) { const uint32_t x = due.p[--due.n]; for (int k = 0; k < 27; k++) { const uint32_t to = bones_next(s, x, k); if (to != NOWHERE && AT(piece, to) == NOWHERE) { piece.p[to] = name; PUSH(m, due, to); } } }
     }
+    copy_ids(m, &s->piece, piece);
     if (top.n < 2) return;
     // All of them grow into the air at once; where two meet is the shortest way between them.
     SIZED(m, near, s->of.n); SIZED(m, from, s->of.n); SIZED(m, far, s->of.n);
@@ -329,6 +331,7 @@ bool bones_solid(Mem *m, const Mesh *mesh, uint32_t cubes, unsigned threads, Bon
         while (s.shell.n < s.where.n) PUSH(&own, s.shell, SHELL_MIXED);
         deepened(&own, &s);
         linked(&own, &s, &skin);
+        s.strings = s.where.n;
         tied(&own, &s);
         for (size_t v = 0; v < s.where.n; v++) PUSH(&own, s.at, middle(&s, s.where.p[v]));
         break;
