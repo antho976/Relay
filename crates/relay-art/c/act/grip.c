@@ -275,13 +275,25 @@ static float back_at(const Hand *h, const GripThing *t, const Trs *held, float x
     return o;
 }
 /// The thing brought out of the palm, or down on it, until they just touch.
-static Trs press(const Hand *h, const GripThing *t, Trs held, GripKind kind) {
+/// `thin`: by the first of it that skin meets on its way in, for one whose wall is thinner than a step: a pole left out under its leather is a tube
+/// of a millimetre and less, and went through the palm.
+static Trs press(const Hand *h, const GripThing *t, Trs held, GripKind kind, bool thin) {
     if (!h->inside.n) return held;
     float reach = 0.16f * h->k, step = 0.004f * h->k, x = reach;
     // From well out, in until it touches.
     while (x > -reach && back_at(h, t, &held, x) > -GIVES) x -= step;
     float lo = x, hi = x + step;
     for (int i = 0; i < 8; i++) { float m = (lo + hi) / 2.f; if (back_at(h, t, &held, m) > -GIVES) hi = m; else lo = m; }
+    if (thin) {
+        const Quat back = quat_inv(held.r);
+        const V3 in = quat_turn(back, h->palm);
+        for (size_t i = 0; i < h->inside.n; i++) {
+            Hit hit;
+            if (!bvh_ray(&t->tree, quat_turn(back, sub(sub(AT(h->skin, h->inside.p[i]).p, held.t), mul(h->palm, reach))), in, reach * 2.f, &hit)) continue;
+            const V3 *c = AT(t->tree.tris, hit.tri).p;
+            if (dot(cross(sub(c[1], c[0]), sub(c[2], c[0])), in) < 0.f) hi = mostf(hi, reach - hit.t - GIVES);
+        }
+    }
     // A hook hangs on the fingers, a little off the palm.
     held.t = add(held.t, mul(h->palm, hi + (kind == GRIP_HOOK ? 0.004f * h->k : 0.f)));
     return held;
@@ -830,32 +842,42 @@ Grip grip_close(Mem *mem, const Hand *h, const GripThing *t, const GripAsk *ask)
     }
     GripKind kind = ask->has_kind ? ask->kind : grip_suits(&s, k);
     if (s.half[2] > 0.075f * k) kind = GRIP_FLAT;
-    Digits open;
-    Trs held = lie(m, h, t, &s, kind, ask, &open);
-    if (ask->seat) {
-        V3 way = quat_turn(held.r, s.ways[0]);
-        float roll = to_radians(ask->roll);
-        if (ask->has_ahead) { V3 u = flat_on(quat_turn(held.r, ask->ahead), way), v = flat_on(h->ahead, way); if (len(u) > 0.1f && len(v) > 0.1f) roll += atan2f(dot(cross(u, v), way), dot(u, v)); }
-        Quat q = quat_axis(way, roll), r = quat_norm(quat_mul(q, held.r));
-        V3 c = trs_point(&held, s.at);
-        held = (Trs){sub(c, quat_turn(r, s.at)), r, v3(1.f, 1.f, 1.f)};
-        if (kind != GRIP_PINCH && kind != GRIP_TRIPOD) held = press(h, t, held, kind);
+    Digits wide;
+    const Trs lies = lie(m, h, t, &s, kind, ask, &wide);
+    Grip o = {0};
+    // Where no finger comes to it the palm may have gone through it: once more, and then as that is.
+    for (int thin = 0; thin < 2; thin++) {
+        Digits open = wide;
+        Trs held = lies;
+        if (ask->seat) {
+            V3 way = quat_turn(held.r, s.ways[0]);
+            float roll = to_radians(ask->roll);
+            if (ask->has_ahead) { V3 u = flat_on(quat_turn(held.r, ask->ahead), way), v = flat_on(h->ahead, way); if (len(u) > 0.1f && len(v) > 0.1f) roll += atan2f(dot(cross(u, v), way), dot(u, v)); }
+            Quat q = quat_axis(way, roll), r = quat_norm(quat_mul(q, held.r));
+            V3 c = trs_point(&held, s.at);
+            held = (Trs){sub(c, quat_turn(r, s.at)), r, v3(1.f, 1.f, 1.f)};
+            if (kind != GRIP_PINCH && kind != GRIP_TRIPOD) held = press(h, t, held, kind, thin);
+        }
+        Digits digits = closed(m, h, t, &s, kind, &held, &open, ask);
+        // Skin at a finger's root folds into a handle as the finger bends round it. More than it gives, and the thing goes out by that.
+        if (ask->seat && kind == GRIP_POWER) for (int n = 0; n < 3; n++) {
+            HandMoves by = fingers_moves(h, &digits);
+            Gripped see = seen_from(m, h, t, &held);
+            float deep = 0.f;
+            for (int i = 1; i < 5; i++) if (h->digits[i].is) deep = leastf(deep, least_of(&see, h->digits[i].skin[0], &by, NULL));
+            deep = -deep;
+            if (deep < 0.0016f * k) break;
+            held.t = add(held.t, mul(h->palm, deep - 0.0012f * k));
+            digits = closed(m, h, t, &s, kind, &held, &open, ask);
+        }
+        if (wraps(kind)) aside(m, h, t, &held, &open, &digits);
+        Grip is = {.kind = kind, .digits = digits, .open = open, .held = held, .shape = s};
+        told(m, h, t, kind, &held, &digits, is.off);
+        float off;
+        const bool missed = grip_missed(&is, k, &off);
+        if (!thin || !missed) o = is;
+        if (!missed || !ask->seat) break;
     }
-    Digits digits = closed(m, h, t, &s, kind, &held, &open, ask);
-    // Skin at a finger's root folds into a handle as the finger bends round it. More than it gives, and the thing goes out by that.
-    if (ask->seat && kind == GRIP_POWER) for (int n = 0; n < 3; n++) {
-        HandMoves by = fingers_moves(h, &digits);
-        Gripped see = seen_from(m, h, t, &held);
-        float deep = 0.f;
-        for (int i = 1; i < 5; i++) if (h->digits[i].is) deep = leastf(deep, least_of(&see, h->digits[i].skin[0], &by, NULL));
-        deep = -deep;
-        if (deep < 0.0016f * k) break;
-        held.t = add(held.t, mul(h->palm, deep - 0.0012f * k));
-        digits = closed(m, h, t, &s, kind, &held, &open, ask);
-    }
-    if (wraps(kind)) aside(m, h, t, &held, &open, &digits);
-    Grip o = {.kind = kind, .digits = digits, .open = open, .held = held, .shape = s};
-    told(m, h, t, kind, &held, &digits, o.off);
     mem_close(m);
     return o;
 }

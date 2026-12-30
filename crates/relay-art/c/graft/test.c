@@ -1,16 +1,50 @@
 // Horns, maws, eyes and crusts put on bodies of tubes, with no Rust round them, for the tools check.sh has.
 //   test all <threads> <seed>   test bad <threads> <seed>: bodies with numbers that are none, recipes past their ends
+//   test worn <threads> <seed>: what is under a garment is left out of the skin: that is said, and by its name
 //   test far <threads> <seed>: a crust on bodies so far off that no number of boxes says where, or with one point there
 // run: all 1 1
 // run: all 3 2
 // run: bad 1 3
 // run: bad 2 4
 // run: far 1 1
+// run: worn 1 1
 // threads: all 4 1
 #include "graft/graft.h"
 #include "hide/tubes.h"
 
 static double odd(bool bad, double which, double x) { static const double BAD[4] = {0., 1e-9, 3., .001}; return bad && which < .05 ? BAD[(int)(which * 79.)] : x; }
+static bool ahead(void *of, Mem *m, const char *s, D3 *from, D3 *way, const char **why) { (void)of; (void)m; (void)s; (void)why; *from = d3(0., 0., 1.2); *way = d3(0., -1., 0.); return true; }
+/// Where a coat lies over the chest there is no skin for a maw or a row of horns: the coat is named; where nothing was left out, nothing is.
+static int worn(unsigned threads) {
+    for (int k = 0; k < 4; k++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        Figure f = tubes(m, false, false);
+        const Mesh bare = f.mesh;
+        V3s at = {0};
+        Tris tris = {0};
+        for (size_t i = 0; i < bare.at.n; i++) PUSH(m, at, bare.at.p[i]);
+        for (size_t i = 0; i + 2 < bare.corners.n; i += 3) { const uint32_t *v = bare.corners.p + i; if (AT(at, v[0]).c[2] < 0.6f) PUSH(m, tris, ((Tri){{v[0], v[1], v[2]}})); }
+        f.mesh = mesh_of_tris(m, at, tris);
+        f.parts = (Words){0};
+        PUSH(m, f.parts, "Coat");
+        if (k < 2) PUSH(m, f.hid, ((RigHid){.at = v3(0.f, -.1f, 1.2f), .by = 1}));
+        RGrafts all = {0};
+        RGraft g = {.at = said("spine_02:.5@0")};
+        if (k % 2) { g.what.is = GRAFT_WHAT_HORN; g.what.horn = (RGraftHorn){.kind = said("horn"), .long_ = .2, .thick = .04, .many = 1}; }
+        else { g.what.is = GRAFT_WHAT_MAW; g.what.maw = (RMaw){.wide = .1, .high = .05, .deep = .05, .lip = .01, .teeth = 8, .rows = 1}; }
+        PUSH(m, all, g);
+        const PlaceAsk places = {NULL, ahead};
+        const GraftAsk ask = {&all, true, false, false, NULL, &places, threads};
+        RSpan span = {0};
+        const char *why = "";
+        const bool made = graft_add(m, &f, &ask, &span, &why), named = strstr(why, "Coat covers the skin");
+        if (made || named != (k < 2)) { printf("%s where %s: %s\n", k % 2 ? "a horn" : "a maw", k < 2 ? "a coat lies" : "there is no skin", made ? "it was made" : why); return 1; }
+        mem_close(m);
+    }
+    puts("the coat is named");
+    return 0;
+}
 #define ODD(x) odd(bad, PART, x)
 int main(int n, char **a) {
     if (n < 4) return 1;
@@ -18,6 +52,7 @@ int main(int n, char **a) {
     unsigned threads = (unsigned)atoi(a[2]);
     dice = (uint32_t)atoi(a[3]);
     static const char *const AT_[8] = {"spine_02:.5@30", "thigh_l:.4@90", "upperarm_l:.5@90", "head:.6@0", "brow", "crown", "spine_01:.3@180", "calf_r:.5@10"};
+    if (!strcmp(a[1], "worn")) return worn(threads);
     size_t good = 0, told = 0;
     for (int body = 0; body < (bad ? 48 : 36); body++) {
         Mem own, *m = &own;

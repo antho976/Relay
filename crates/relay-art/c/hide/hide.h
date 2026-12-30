@@ -116,6 +116,7 @@ void hide_each(Mem *m, const HideGround *g, unsigned threads, void *into, size_t
 enum { HIDE_WORDS = 34 };
 extern const char *const hide_WORDS[HIDE_WORDS];
 bool hide_of_face(const char *w);
+const char *hide_no_face(Mem *m, const char *call, const char *at, bool head);     // why such a word is no place on a body without a face; `head`: it has one
 bool hide_back_of_hand(const HideGround *g, const char *side, V3 *out);
 float hide_at_joint(const HideGround *g, const HideFoot *f, const char *bone, float r);
 float hide_word(const HideGround *g, const char *w, const HideFoot *f, const HideHung *hang);

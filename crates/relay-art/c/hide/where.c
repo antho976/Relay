@@ -14,6 +14,10 @@ static bool same(const char *a, const char *b) { return !strcmp(a, b); }
 bool hide_of_face(const char *w) {
     return same(w, "face") || same(w, "brow") || same(w, "eyes") || same(w, "nose") || same(w, "cheeks") || same(w, "lips") || same(w, "chin") || same(w, "ears") || same(w, "scalp");
 }
+const char *hide_no_face(Mem *m, const char *call, const char *at, bool head) {
+    if (!head) return rig_words(m, "%s at %s: this body has no head to have that on", call, rig_quoted(m, at));
+    return rig_words(m, "%s at %s: that is a place on a person's face, and this head is not one: say a place on its bone, such as at=\"head:.5@180\"", call, rig_quoted(m, at));
+}
 bool hide_back_of_hand(const HideGround *g, const char *side, V3 *out) {
     const HideBone *h = hide_bone_of(g, "hand_", side), *i = hide_bone_of(g, "index_01_", side), *p = hide_bone_of(g, "pinky_01_", side);
     if (!h || !i || !p) return false;

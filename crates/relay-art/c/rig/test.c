@@ -241,9 +241,62 @@ static void looking(void) {
         mem_close(&m);
     }
 }
+/// A place on a back that lies level, as a recipe's own are read: 0 looks ahead, along it, and 180 behind.
+static bool on_level(void *of, Mem *m, const char *s, D3 *from, D3 *way, const char **why) {
+    (void)of; (void)m; (void)why;
+    const char *part = strchr(s, ':'), *turn = strchr(s, '@');
+    const double at = part ? atof(part + 1) : 0.5, a = (turn ? atof(turn + 1) : 0.) * 0.017453292519943295;
+    *from = d3(0., 0.5 - at, 1.);
+    *way = d3(sin(a), -cos(a), 0.);
+    return true;
+}
+/// Round a back that lies level one looks from under it, 0, by its side, 90, to its top, 180, where the way itself meets nothing.
+static void level_back(void) {
+    static const uint8_t SIDE[8][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};      // a box with no ends
+    static const struct { const char *at; float is[3]; } ALL[] = {{"back:.5@180", {0.f, 0.f, 1.2f}}, {"back:.5@0", {0.f, 0.f, .8f}}, {"back:.5@90", {.3f, 0.f, 1.f}}, {"back:.2@180", {0.f, .3f, 1.2f}}};
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Ids of = {0};
+    for (int c = 0; c < 8; c++) PUSH(&m, at, v3(c & 1 ? .3f : -.3f, c & 2 ? 9.f : -9.f, c & 4 ? 1.2f : .8f));
+    for (int t = 0; t < 8; t++) for (int k = 0; k < 3; k++) PUSH(&m, of, SIDE[t][k]);
+    const Bvh on = bvh_new(&m, mesh_tri3s(&m, at, of), 1);
+    const PlaceAsk bones = {NULL, on_level};
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        OnSkin o = {0}; const char *why = "";
+        const bool is = mount_point(&m, &bones, &on, ALL[i].at, NULL, &o, &why);
+        if (!is || len(sub(o.at, v3(ALL[i].is[0], ALL[i].is[1], ALL[i].is[2]))) > .01f) { printf("%s of a level back: %s (%.2f %.2f %.2f)\n", ALL[i].at, why, (double)o.at.c[0], (double)o.at.c[1], (double)o.at.c[2]); exit(1); }
+    }
+    mem_close(&m);
+}
+/// A flag over a body makes it no taller, and what it hangs on is no bone of the body's; what swings and what has no head are measured whole.
+static void flagged(void) {
+    static const struct { const char *name; size_t row; } NAMES[] = {{"flag_03", 4}, {"arm_2_1", 5}, {"spine_04", 0}, {"tail_11", 0}, {"neck_01", 0}, {"head", 0}, {"_1", 0}, {"7", 0}, {"", 0}, {"hand_l", 0}};
+    for (size_t i = 0; i < sizeof NAMES / sizeof *NAMES; i++) if (rig_row_named(NAMES[i].name) != NAMES[i].row) { printf("%s is of a row of %zu letters\n", NAMES[i].name, rig_row_named(NAMES[i].name)); exit(1); }
+    float big[4];
+    for (int k = 0; k < 4; k++) {               // bare; with a flag; with a flag that swings; a flag on what has no head
+        Mem m;
+        mem_open(&m);
+        Figure f = {.name = "SK_Flag"};
+        const Quat still = {{0.f, 0.f, 0.f, 1.f}}; const V3 whole = v3(1.f, 1.f, 1.f);
+        static const char *const NAME[5] = {"root", "pelvis", "thigh_l", "foot_l", "head"};
+        static const float HIGH[5] = {0.f, 1.f, .95f, .1f, 1.6f};
+        for (size_t j = 0; j < 5; j++) PUSH(&m, f.joints, ((Joint){k == 3 && j == 4 ? "top" : NAME[j], j ? 0 : NO_BONE, {v3(0.f, 0.f, HIGH[j]), still, whole}}));
+        ChainOf row = {0};
+        for (int j = 1; k && j < 6; j++) { const char *name = rig_words(&m, "flag_%02d", j); PUSH(&m, f.joints, ((Joint){name, 0, {v3(.1f * (float)j, 0.f, 3.f), still, whole}})); PUSH(&m, row.bones, name); }
+        if (k == 2) PUSH(&m, f.chains, row);
+        Pose rest = {0};
+        rig_globals(&m, &f.joints, rig_rest(&m, &f), &rest);
+        big[k] = motion_scale(&f, rest);
+        mem_close(&m);
+    }
+    if (big[1] != big[0] || !(big[2] > big[0] * 1.5f) || !(big[3] > big[0] * 1.5f)) { printf("a body is %.2f, with a flag %.2f, one that swings %.2f, without a head %.2f\n", (double)big[0], (double)big[1], (double)big[2], (double)big[3]); exit(1); }
+}
 int main(int n, char **a) {
     alarm(60);
     far_out();
+    level_back();
+    flagged();
     pike();
     looking();
     alarm(0);

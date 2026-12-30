@@ -125,7 +125,7 @@ static bool crusted(Mem *m, const Figure *f, Soup *s, const GraftAsk *a, const R
     const char *word = NULL, *place = hide_plain(m, g->at);
     for (size_t i = 0; i < HIDE_WORDS && !word; i++) if (hide_says(g->at, hide_WORDS[i])) word = hide_WORDS[i];
     if (word) {
-        if (hide_of_face(word) && !a->face) { *why = rig_words(m, "crust() at %s: this body has no head to have that on", rig_quoted(m, word)); return false; }
+        if (hide_of_face(word) && !a->face) { *why = hide_no_face(m, "crust()", word, hide_bone(&ground, "head") != NULL); return false; }
         PUSH(m, of, (HideWhere){.word = word});
     } else {
         D3 from, way;

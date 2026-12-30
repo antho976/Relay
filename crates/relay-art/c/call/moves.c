@@ -99,6 +99,17 @@ static MoveKind kind_held(const RFigureRecipe *f) {
     }
     return both ? M_BOTH : right && (left || has_arm(f, "grip_l", "shield")) ? M_SHIELD : right ? M_SWORD : M_HANDS;
 }
+/// Something for both hands that hangs from the left one: the sets draw and swing what the right hand has.
+static bool left_first(const RFigureRecipe *f) {
+    bool right = false, both = false;
+    for (size_t i = 0; i < f->holds.n; i++) {
+        const RHoldRecipe *h = &f->holds.p[i];
+        if (h->pose.is) continue;
+        const bool r = recipe_is(h->hand, "hand_r"), other = h->what.is && recipe_is(h->what.v, r ? "grip_l" : "grip_r");
+        right |= r && !other; both |= r && other;
+    }
+    return both && !right;
+}
 static bool is_gun(const Moves *v) { return v->kind == M_RIFLE || v->kind == M_PISTOL; }
 static bool asked(Moves *v, const char *group) {
     v->group = group;
@@ -374,6 +385,7 @@ Val call_moves(CALL_ARGS) {
     if (!among(m.low, 0.05, 1.)) STOP("moves() `crouch` is how many metres its hips come down: .32, not %g", m.low);
     if ((jog > 0. && jog <= m.w.walk) || (run > 0. && run <= (jog > 0. ? jog : m.w.walk))) STOP("moves() goes faster from `walk` to `jog` to `run`; None leaves one out");
     if (is_gun(v) && !gun_of(f)) STOP("moves(kind=%q) is for hands that have a gun: forge.hold(f, forge.gun(%q)) first", recipe_words(KINDS[m.kind]), recipe_words(KINDS[m.kind]));
+    if (m.kind == M_BOTH && !m.first && left_first(f)) STOP("moves() is for a weapon in the right hand, the left one second on it, and this one hangs from the left: forge.hold(f, weapon) without hand=\"left\"; or give it single clips, f.clip(\"Jab\").strike(\"thrust\")");
     if (!m.w.how.stance.is && STANCE[m.kind] && !m.first) m.w.how.stance = (RTextOpt){true, recipe_words(STANCE[m.kind])};
     m.idle = call_set_name(&m.w, "Idle");
     if (m.first) own_eyes(v); else seen_whole(v, f, jog, run);

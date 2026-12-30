@@ -138,7 +138,7 @@ static uint32_t square(float x) {
 }
 bool mount_clear(Mem *m, Ground *g, const Bvh *on, V3s kit, Tri3s belt, size_t *tri, float *deep) {
     static const float away[12] = {0.f, 0.0025f, 0.005f, 0.0075f, 0.010f, 0.015f, 0.020f, 0.025f, 0.030f, 0.035f, 0.042f, 0.050f};
-    const float MOST = 0.06f, LEAN = 0.7f, step = 0.035f;      // how far inside of what is there it may have been, how far it may lean
+    const float MOST = 0.10f, LEAN = 0.7f, step = 0.035f;      // (an ogre's thigh is 80 mm out of its hip) how far inside of what is there it may have been, how far it may lean
     Clearing c = {.g = g, .on = on, .out = mul(g->ways[1], -1.f)};
     Bvh round_;
     // Its loops lie round the belt itself, and what is below them over it. Few of the others are enough: the innermost in each square of 2 mm.

@@ -43,6 +43,64 @@ static float blade_in(const Figure *f, const Clip *c, Pose rest, size_t hand, co
     }
     return in;
 }
+/// A flag on a pole behind a body, a sheet two metres wide on a row of bones of its own, does not pull it over.
+static void flagged(Mem *m, const Figure *bare) {
+    Figure f = *bare;
+    f.joints = (Joints){0}; f.skin = (Hangs){0}; f.mesh = mesh_copy(m, &bare->mesh);
+    const Pose stands_ = rig_stands(m, bare);
+    for (size_t j = 0; j < bare->joints.n; j++) PUSH(m, f.joints, bare->joints.p[j]);
+    for (size_t i = 0; i < bare->skin.n; i++) PUSH(m, f.skin, bare->skin.p[i]);
+    const size_t back = rig_joint(bare, "spine_04"), faces = faces_of(&f.mesh);
+    for (int j = 0; j < 5; j++) PUSH(m, f.joints, ((Joint){rig_words(m, "flag_%02d", j + 1), back, trs_at(v3(0.f, 0.3f + 0.4f * (float)j, 0.9f))}));
+    V3s at = {0};
+    Tris tris = {0};
+    for (int x = 0; x <= 20; x++) for (int z = 0; z <= 8; z++) {
+        PUSH(m, at, v3(0.f, 0.2f + 0.1f * (float)x, AT(stands_, back).t.c[2] + 0.5f + 0.1f * (float)z));
+        PUSH(m, f.skin, ((Hang){{{(uint16_t)(bare->joints.n + (size_t)(x < 20 ? x / 4 : 4)), 1.f}}}));
+        const uint32_t k = (uint32_t)(x * 9 + z);
+        if (x < 20 && z < 8) { PUSH(m, tris, ((Tri){{k, k + 1, k + 10}})); PUSH(m, tris, ((Tri){{k, k + 10, k + 9}})); }
+    }
+    const Mesh sheet = mesh_of_tris(m, at, tris);
+    mesh_add(m, &f.mesh, &sheet);
+    Data part = {.kind = OF_U32};
+    for (size_t t = 0; t < faces_of(&f.mesh); t++) PUSH(m, part.u32, t >= faces);
+    f.parts = (Words){0};
+    PUSH(m, f.parts, "skin"); PUSH(m, f.parts, "Silk");
+    if (!mesh_set(m, &f.mesh, "part", BY_FACE, &part)) exit(1);
+    float cm[2] = {0.f, 0.f}, when = 0.f;
+    for (int k = 0; k < 2; k++) {
+        const Figure *of = k ? &f : bare;
+        Clip c = {.name = "Stands", .fps = 30.f};
+        Flags all = {0};
+        for (int i = 0; i < 2; i++) { PUSH(m, c.frames, rig_rest(m, of)); PUSH(m, all, 1); }
+        if (!entire_balance(m, of, &c, all, &cm[k], &when)) { puts("a body that stands on nothing"); exit(1); }
+    }
+    floor_most("a flag behind a body, by how many cm it pulls it over", fabsf(cm[1] - cm[0]), 0.5f);
+}
+/// A pole that is only the leather round it, a tube half a millimetre thick, stays in the palm and does not go through it.
+static void hollow(Mem *m, const Hand *h) {
+    for (int k = 0; k < 4; k++) {
+        const float thick = k < 3 ? 0.0004f + 0.0005f * (float)k : 0.015f;
+        V3s at = {0};
+        Tris tris = {0};
+        for (int in = 0; in < 2; in++) for (int z = 0; z < 41; z++) for (int i = 0; i < 12; i++) {
+            const float r = 0.016f - (in ? leastf(thick, 0.0155f) : 0.f), a = (float)i * 0.5235988f;
+            const uint32_t on = (uint32_t)(in * 41 * 12 + z * 12), u = (uint32_t)i, v = (uint32_t)(i + 1) % 12;
+            PUSH(m, at, v3(r * cosf(a), r * sinf(a), 0.05f * (float)z));
+            if (z == 40) continue;
+            const Tri one = {{on + u, on + v, on + v + 12}}, two = {{on + u, on + v + 12, on + u + 12}};
+            PUSH(m, tris, (in ? (Tri){{one.v[0], one.v[2], one.v[1]}} : one));
+            PUSH(m, tris, (in ? (Tri){{two.v[0], two.v[2], two.v[1]}} : two));
+        }
+        const Mesh pole = mesh_of_tris(m, at, tris);
+        GripThing thing;
+        if (!grip_thing(m, &pole, &thing)) exit(1);
+        const GripAsk ask = {.has_up = true, .up = v3(0.f, 0.f, 1.f), .now = trs_at(mul(h->rest.t, -1.f)), .seat = true, .at = v3(0.f, 0.f, 0.9f)};
+        const Grip g = grip_close(m, h, &thing, &ask);
+        float off = 0.f;
+        if (grip_missed(&g, h->k, &off)) floor_most(rig_words(m, "a pole of leather %.1f mm thick, how far the nearest finger is off it", (double)(thick * 1000.f)), off, 0.f);
+    }
+}
 static void people(Mem *m) {
     Figure f = floor_person(m, "toon");
     const size_t hand = rig_joint(&f, "hand_r");
@@ -53,6 +111,7 @@ static void people(Mem *m) {
     Hand *h = mem_grow(m, NULL, &cap, 1, sizeof *h);
     if (rig_joint(&f, "middle_01_r") == NO_BONE || !fingers_of(m, &f, "hand_r", (Ids){0}, h, &why)) { printf("no hand to hold with: %s\n", why); exit(1); }
 
+    hollow(m, h);
     // Out of another clip into a blow the toes stay out of the floor and the feet where they are.
     PUSH(m, done, floor_clip(m, &f, "Guard", floor_play(m, PLAY_WHAT_STANCE, "fists", ""), NULL, (Clips){0}, false));
     static const char *const BLOWS[3] = {"kick", "jab", "thrust"};
@@ -102,6 +161,8 @@ static void people(Mem *m) {
     *w = (RWalk){.speed = 0.9, .cycles = 1, .narrow = 1., .style = {true, said("sneak")}};
     const Clip c = floor_clip(m, &f, "Sneak", (RAct){.is = ACT_WALK, .walk = w}, NULL, (Clips){0}, true);
     floor_most("a sword carried along low, in the floor", blade_in(&f, &c, rest, hand, ends), 0.01f);
+    f.holds = (Holds){0};
+    flagged(m, &f);
 }
 int main(int argc, char **argv) {
     if (argc != 2) return trial_main(argc, argv, makes, 12);
