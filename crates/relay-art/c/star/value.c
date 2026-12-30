@@ -468,9 +468,28 @@ static bool place_of(Star *s, Val at, size_t len, size_t *i) {
     int32_t k;
     if (!as_32(s, at, "Expected `int`, but got `%e`", &k)) return false;
     int64_t o = k < 0 ? k + (int64_t)len : k;
-    if (o < 0 || o >= (int64_t)len) { star_fail(s, "Index `%i` is out of bound", o); return false; }
+    if (o < 0 || o >= (int64_t)len) {
+        // As it was written, where it counts from the end.
+        if (len) star_fail(s, "Index `%i` is out of bound: there are %i, 0 to %i", (int64_t)k, (int64_t)len, (int64_t)len - 1); else star_fail(s, "Index `%i` is out of bound: it is empty", (int64_t)k);
+        return false;
+    }
     *i = (size_t)o;
     return true;
+}
+/// A key that is not there: the nearest that is, or the first few.
+static Val no_key(Star *s, const Dict *d, Val at) {
+    enum { SAID = 8, LOOKED = 512 };
+    size_t n = 0;
+    if (at.kind == V_TEXT && d->n <= LOOKED) {
+        const char **all = star_in_room(s, (d->n + 1) * sizeof *all);
+        for (size_t i = 0; i < d->n; i++) if (d->p[i].key.kind == V_TEXT) { const Text t = text_of(d->p[i].key.text); char *o = star_in_room(s, t.n + 1); memcpy(o, t.p, t.n); all[n++] = o; }
+        const char *near = star_nearest(s, text_of(at.text), all, n);
+        if (near) return star_fail(s, "Key `%v` was not found; did you mean `\"%s\"`?", at, near);
+    }
+    if (!d->n) return star_fail(s, "Key `%v` was not found: the dict is empty", at);
+    Buf b = {.s = s};
+    for (size_t i = 0; i < d->n && i < SAID; i++) { if (i) put_s(&b, ", "); put_val(&b, d->p[i].key); }
+    return star_fail(s, d->n > SAID ? "Key `%v` was not found; there are %t .." : "Key `%v` was not found; there is %t", at, buf_text(&b));
 }
 Val get_at(Star *s, Val of, Val at) {
     size_t i;
@@ -481,7 +500,7 @@ Val get_at(Star *s, Val of, Val at) {
             uint32_t h;
             if (!hash_of(s, at, &h)) return WRONG;
             const Pair *p = dict_get(s, of.dict, at, h);
-            return p ? p->value : star_fail(s, "Key `%v` was not found", at);
+            return p ? p->value : no_key(s, of.dict, at);
         }
         case V_TEXT: return text_at(s, of.text, at);
         case V_BYTES: return place_of(s, at, of.text->n, &i) ? star_int((uint8_t)of.text->p[i]) : WRONG;

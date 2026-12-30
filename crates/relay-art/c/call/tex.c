@@ -17,6 +17,11 @@ RField call_field(Star *s, Val v, const char *what) {
     star_fail(s, "%s should be a number or a field such as tex.edge(.004), not %y `%v`", what, v, v);
     return (RField){0};
 }
+RField call_share_field(Star *s, Val v, const char *what) {
+    const RField f = call_field(s, v, what);
+    if (!BAD && f.is == FIELD_NUM && !among(f.num, 0., 1.)) star_fail(s, "%s is from 0 to 1, not %g", what, f.num);
+    return f;
+}
 /// What of a field is only there once a thing is painted, and what to take on a solid; NULL: nothing.
 static const char *painted(const RField *f) {
     switch (f->is) {
@@ -127,7 +132,7 @@ CALL(do_pow) { UNUSED_; double by = num(s, a[0], "pow()"); return call_new_field
 CALL(do_invert) { UNUSED_; return call_new_field(s, both(s, FIELD_HOW_SUB, number(1.), *mine(s, self))); }
 CALL(do_clamp) {
     UNUSED_;
-    double lo = given(a[0]) ? num(s, a[0], "clamp()") : 0., hi = given(a[1]) ? num(s, a[1], "clamp()") : 1.;
+    double lo = given(a[0]) ? num(s, a[0], "clamp() `lo`") : 0., hi = given(a[1]) ? num(s, a[1], "clamp() `hi`") : 1.;
     return call_new_field(s, both(s, FIELD_HOW_MIN, both(s, FIELD_HOW_MAX, *mine(s, self), number(lo)), number(hi)));
 }
 
@@ -437,6 +442,7 @@ CALL(tex_room) { UNUSED_; D3 p = vec3(s, a[0], "room() `a`"), q = vec3(s, a[1], 
 
 // ---- lines on a surface
 static bool a_point(Star *s, Val v, const Val **p, size_t *n) {
+    if (BAD) return false;
     if (star_a_list(s, v, "", p, n)) return *n && numeric((*p)[0]);
     star_forgive(s);
     return false;
@@ -456,6 +462,9 @@ static void lines_into(Star *s, Val v, const char *what, uint32_t deep, RLines *
             else o.near = vec3(s, p[i], what);
             ADD(l, o);
         }
+        bool goes = n < 2;
+        for (size_t i = 1; i < l.n && !goes; i++) goes = l.p[i].is != LINE_ON_NEAR || l.p[0].is != LINE_ON_NEAR || dlen(dsub(l.p[i].near, l.p[0].near)) > 0.;
+        if (!BAD && !goes) star_fail(s, "%s goes nowhere: its %i points are all in one place, `%v`", what, (int64_t)n, p[0]);
         ADD(to->a, l);
         return;
     }
@@ -820,11 +829,12 @@ CALL(tex_ramp) {
     return BAD ? WRONG_ : star_host(s, &RAMP, NEW(RPaint, (RPaint){.is = PAINT_RAMP, .ramp = {by, c}}));
 }
 static RField *field_at(Bound *b, const char *n) { Star *s = b->s; return has(b, n) ? kept(s, call_field(s, got(b, n), call_what(b, n))) : NULL; }
+static RField *share_at(Bound *b, const char *n) { Star *s = b->s; return has(b, n) ? kept(s, call_share_field(s, got(b, n), call_what(b, n))) : NULL; }
 CALL(tex_layer) {
     UNUSED_;
     OPTIONS(b, "layer", 0, "color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level", "clear", "wet");
     RLayer l = {.color = paint_of(&b, "color")};
-    l.rough = field_at(&b, "rough"); l.metal = field_at(&b, "metal"); l.height = field_at(&b, "height"); l.mask = field_at(&b, "mask"); l.fill = real_from(&b, "fill", 0., 0., 1.);
+    l.rough = share_at(&b, "rough"); l.metal = share_at(&b, "metal"); l.height = field_at(&b, "height"); l.mask = share_at(&b, "mask"); l.fill = real_from(&b, "fill", 0., 0., 1.);
     l.glow = paint_of(&b, "glow"); l.multiply = flag(&b, "multiply", false); l.alpha = field_at(&b, "alpha"); l.clear = field_at(&b, "clear");
     if (has(&b, "grain") && !BAD) l.grain = grain_of(s, got(&b, "grain"));
     l.level = real_from(&b, "level", 0., 0., 1.); l.wet = call_share(&b, "wet", 0.);
@@ -1251,7 +1261,7 @@ CALL(tex_picture) {
     RLayer o = {.mask = NEW(RField, (RField){.is = FIELD_ADOPT, .adopt = {.laid = laid, .of = path, .is_ = ADOPT_IS_OWN}})};
     // A screen that is off is all but black: what it shows is its light.
     if (lit) { o.color = one(s, d3(.004, .004, .005)); o.glow = shown; } else o.color = shown;
-    o.rough = field_at(&b, "rough"); o.metal = field_at(&b, "metal");
+    o.rough = share_at(&b, "rough"); o.metal = share_at(&b, "metal");
     if (!o.rough) o.rough = NEW(RField, (RField){.is = FIELD_NUM, .num = lit ? .12 : .55});
     if (!o.metal) o.metal = NEW(RField, (RField){.is = FIELD_NUM, .num = 0.});
     if (BAD) return WRONG_;

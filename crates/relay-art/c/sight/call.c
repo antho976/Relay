@@ -199,7 +199,8 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         const Tri3 q = review_tri(s, tri);
         face = unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])));
         if (j->kind == JSON_LIST || spelt) name = SAY("[%.3g, %.3g, %.3g]", (double)said.c[0], (double)said.c[1], (double)said.c[2]);
-        if (len(sub(at, said)) > 0.1f * c->side) name = SAY("%s (%.3g m off it)", name, (double)len(sub(at, said)));
+        const float off = len(sub(at, said));
+        if (off > 0.1f * c->side) name = SAY(off > 5.f * c->side && off > 1.f ? "%s (%.3g m off it: a place is in metres, as the recipe has them)" : "%s (%.3g m off it)", name, (double)off);
         // The way the surface looks round there, not only the one triangle.
         const float r = (across > 0.f ? across : 0.15f * c->side) / 3.f;
         V3 sum = mul(face, 1e-9f);
@@ -462,6 +463,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     const size_t stands_n = (places->n ? places->n * (from.n ? from.n : 1) : from.n) * (offs->n && !places->n ? offs->n : 1);
     if (stands_n * count + flats > PANELS) return folder_fail(m, SAY("that is %zu pictures; %d at most in one sheet: fewer looks, sides or places", stands_n * count + flats, PANELS));
     size_t side = place((double)withinf(sqrtf(400000.f / (float)(stands_n * count + flats)), 130.f, 460.f));
+    if (json_u64(json_get(req, "size"), &u) && u > 8192) return folder_fail(m, "size is the pixels of a side of each picture, 32 to 1400");
     if (json_u64(json_get(req, "size"), &u)) side = u < 32 ? 32 : u > 1400 ? 1400 : (size_t)u;
     Stands stands = {0};
     for (size_t i = 0; i < places->n; i++) if (!close_to(&c, json_at(places, i), wide_, &from, side, &stands)) return folder_fail(m, c.why);

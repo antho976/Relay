@@ -127,6 +127,7 @@ Val call_marked(Star *s, const Val *a);
 
 // ---- fields and models, asked for by more than one file
 extern const HostType call_FIELD;
+RField call_share_field(Star *s, Val v, const char *what);    // the same of what is 0 to 1
 RField call_field(Star *s, Val v, const char *what);          // star_tex `field`: a number, or tex.*
 RField call_on_skin(Star *s, Val v, const char *what);        // one that asks nothing of a picture
 void call_in_metres(Star *s, const RField *f, const char *what);   // told where it goes from 0 to 1, a metre high, over what is narrower than that

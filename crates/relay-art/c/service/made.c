@@ -191,7 +191,7 @@ static bool unknown(Duty *a, const RRecipe *r, const Words *only) {
     for (size_t i = 0; i < missing.n && !near; i++) near = service_nearest(m, jot_t(missing.p[i]), have.p, have.n);
     for (size_t i = 0; i < missing.n; i++) all = jot_fmt(m, "%s%s%s", all, i ? ", " : "", jot_quoted(m, jot_t(missing.p[i])));
     for (size_t i = 0; i < have.n; i++) has = jot_fmt(m, "%s%s%s", has, i ? ", " : "", have.p[i]);
-    a->wrong = service_fail(m, "the recipe has nothing named %s%s; it has %s", all, near ? jot_fmt(m, "; did you mean %s?", jot_quoted(m, jot_t(near))) : "", have.n ? has : "nothing");
+    a->wrong = near ? service_fail(m, "the recipe has nothing named %s; did you mean %s?", all, jot_quoted(m, jot_t(near))) : service_fail(m, "the recipe has nothing named %s; it has %s", all, have.n ? has : "nothing");
     return true;
 }
 bool duty_made(Duty *a, const char *rel, const Words *only, Made *out) { return duty_recipe(a, rel, out) && duty_make(a, rel, only, out); }

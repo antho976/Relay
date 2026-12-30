@@ -565,6 +565,8 @@ static Tree *film(FigureCall *k, const FigWant *want, FigNotes *unmade, bool *fo
         const float a = part.n == 2 ? part.p[0] : 0.f, b = part.n == 2 ? part.p[1] : end;
         for (size_t i = 0; i < n; i++) PUSH(own, times, n == 1 ? a : a + (b - a) * (float)i / (float)(n - 1));
     }
+    for (size_t i = 0; i < times.n; i++) if (times.p[i] > end * 1.25f + 0.25f)
+        return WRONG(k, "times are seconds, and %s is %.3g s long: %.3g is far past its end%s", c->name, (double)end, (double)times.p[i], times.p[i] <= (float)c->frames.n ? jot_fmt(m, "; frame %.3g is at %.3g s", (double)times.p[i], (double)(times.p[i] / c->fps)) : "");
     if (times.n > 32) times.n = 32;
     // "hand_r.tip" is the hand and the far end of what it holds.
     const Words trails = names(k, "trails");

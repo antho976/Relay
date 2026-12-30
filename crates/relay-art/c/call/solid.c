@@ -1,5 +1,6 @@
 // src/star_solid.rs: shapes as values, worked on by cutting, joining, bevelling and bending; each call wraps one more step round.
 #include <strings.h>
+#include "others/brought.h"
 #include "call/clothes.h"
 
 static Text show_solid(Star *s, Val v) { return recipe_words(call_say(s, "solid(%s)", recipe_shape_name(v.host->of))); }
@@ -570,6 +571,8 @@ bool call_reads(Star *s, Text path) {
     static const char *const MORE[] = {".npz", ".obj", ".ply", ".stl"};
     for (size_t i = 0; i < sizeof MORE / sizeof *MORE; i++) glb |= path.n >= 4 && !strncasecmp(path.p + path.n - 4, MORE[i], 4);
     if (!glb && path.n >= 4 && !strncasecmp(path.p + path.n - 4, ".npy", 4)) { star_fail(s, "%q is one array, and a mesh is two: np.savez(\"in/mesh.npz\", v=points, f=triangles) writes both in one file", path); return false; }
+    const char *other = glb ? NULL : brought_no(store(s)->m, call_say(s, "%.*s", (int)path.n, path.p));
+    if (other) { star_fail(s, "%q: %s", path, other); return false; }
     for (size_t i = 0; !glb && i < path.n; i++) if (path.p[i] == '.') break; else if (i + 1 == path.n) { star_fail(s, "%q is a folder, or a file without its ending: say the file in it, such as \"%t/mesh.glb\"", path, path); return false; }
     if (!glb) { star_fail(s, "%q is not a .glb, .gltf, .fbx, .obj, .ply, .stl or numpy's .npz", path); return false; }
     for (size_t i = 0; i < f->n; i++) if (recipe_alike(f->p[i].a, path)) return true;

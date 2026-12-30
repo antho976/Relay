@@ -727,6 +727,7 @@ CALL(do_circle) {
     OPTIONS(b, "path.circle", 1, "r", "n", "at", "rot");
     D2 r = call_pair(s, got(&b, "r"), call_what(&b, "r")); uint32_t n = count(&b, "n", 48, 3); D3s p = {0};
     if (BAD) return WRONG_;
+    if (!(r.c[0] > 0. && r.c[1] > 0.)) STOP("%s should be above zero, is %g", call_what(&b, "r"), least(r.c[0], r.c[1]));
     for (uint32_t i = 0; i < n; i++) { double t = TAU * i / n; ADD(p, d3(r.c[0] * cos(t), r.c[1] * sin(t), 0.)); }
     return told_at(&b, p);
 }

@@ -50,7 +50,8 @@ CallInstead call_instead(Star *s, Text message) {
     CallInstead o = {.fix.is = near != NULL};
     if (near) o.fix.v = SAY("use `%s`", near);
     Text list = call_listed(s, own->of, own->n);
-    o.there = SAY("; it has %.*s", (int)list.n, list.p);
+    // All of a hundred names only where none of them is near.
+    if (!near) o.there = SAY("; it has %.*s", (int)list.n, list.p);
     return o;
 }
 
@@ -103,7 +104,8 @@ RTextOpt call_python(Star *s, Text source, uint32_t line, uint32_t col) {
     if (IS("class")) SAID("there are no classes: struct(a=1, b=2), or a def that gives one");
     if (IS("is")) SAID("is None is == None");
     if (IS("global") || IS("nonlocal")) SAID("a def cannot change a name outside it: give the value back, or change a list");
-    if (IS("raise") || IS("with") || IS("as") || IS("del") || IS("yield") || IS("async") || IS("await") || IS("finally"))
+    if (IS("with") && !set) SAID("a recipe opens no file: tex.picture(\"in/a.png\", ..), tex.own(\"w/paint.npz\") and solid.file(\"in/a.glb\") read theirs");
+    if (IS("raise") || IS("as") || IS("del") || IS("yield") || IS("async") || IS("await") || IS("finally"))
         return (RTextOpt){true, SAY("`%.*s` is a word of the language and cannot name an option: `relay-art spec` names it otherwise", (int)w.n, w.p)};
     return left_;
 }

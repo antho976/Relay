@@ -31,6 +31,7 @@ static D3 sight(const RClay *c, D2 px) {
 }
 RLineOn call_through(const CallLens *l, D2 px) { return l->is ? (RLineOn){.is = LINE_ON_SEEN, .seen = {l->eye.ways.p[3], sight(&l->eye, px), px}} : (RLineOn){0}; }
 static bool numbers(Star *s, Val v, const Val **p, size_t *n) {
+    if (BAD) return false;                                              // what was told before is not forgiven here
     if (star_a_list(s, v, "", p, n)) return *n && numeric((*p)[0]);
     star_forgive(s);
     return false;

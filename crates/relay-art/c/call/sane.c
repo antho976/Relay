@@ -20,7 +20,7 @@ static const struct { const char *name, *of; double most; } METRES[] = {
     {"every", "sculpt", 50.}, {"fine", "sculpt offset round", 5.}, {"deep", "limb", 50.}, {"high", "greeble", 50.}, {"cell", "", 50.}, {"wide", "pile drop scatter", 200.}, {"deep", "pictures", 60.}, {"size", "rough", 50.},
 };
 static const char *const TURNED[] = {"turn", "tilt", "yaw", "bank", "angle", "lean", "a0", "a1", "bend", "twist", "roll", "way", "helix"};
-static const char *const NAMED[] = {"mat", "name", "trim", "strap", "thread", "metal", "flesh", "ball", "fang", "inside", "on", "kind", "mark", "clip", "bone", "edge", "path", "body", "to", "at", "part", "pose", "how", "what", "shape", "style", "look"};
+static const char *const NAMED[] = {"mat", "name", "trim", "strap", "thread", "metal", "flesh", "ball", "fang", "inside", "on", "kind", "mark", "clip", "bone", "edge", "path", "body", "to", "at", "part", "pose", "how", "what", "shape", "style", "look", "start", "stance", "stand", "like", "of", "mirror"};
 
 static bool in_words(const char *all, const char *name) {
     const size_t n = strlen(name);
@@ -60,7 +60,7 @@ void call_sane(Bound *b, const char *n, double v) {
 }
 void call_no_text(Bound *b, const char *n) {
     if (star_failed(b->s)) return;
-    for (size_t i = 0; i < COUNT(NAMED); i++) if (!strcmp(NAMED[i], n)) { star_fail(b->s, "%s is an empty text: leave it out, or say which", call_what(b, n)); return; }
+    for (size_t i = 0; i < COUNT(NAMED); i++) if (!strcmp(NAMED[i], n)) { star_fail(b->s, b->n && !strcmp(b->names[0], n) ? "%s is an empty text: say which" : "%s is an empty text: leave it out, or say which", call_what(b, n)); return; }
 }
 
 /// The same letters in another order, or one left out or said twice: `ywa`, `yaww`, `knd`. One letter for another is a word of its own: `row` is no `rot`.

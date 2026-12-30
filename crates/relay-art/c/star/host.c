@@ -158,6 +158,7 @@ bool star_a_vec(Star *s, Val v, const char *what, double *out, size_t n) {
     if (!star_a_list(s, v, what, &p, &m)) return false;
     // A line that lies flat, as path.spline() gives one from flat points, is an outline too.
     if (n == 2 && m == 3) { if (star_a_num(s, p[2], what, &z) && z == 0.) m = 2; s->failed = false; }
+    if (m == 1 && p[0].kind == V_TEXT) { star_fail(s, "%s should have %i numbers, has 1: `%v`; a word is said without the list, `%v`", what, (int64_t)n, v, p[0]); return false; }
     if (m != n) { star_fail(s, "%s should have %i numbers, has %i: `%v`", what, (int64_t)n, (int64_t)m, v); return false; }
     for (size_t i = 0; i < n; i++) if (!star_a_num(s, p[i], what, &out[i])) return false;
     return true;

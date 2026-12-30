@@ -376,6 +376,17 @@ static void mended_before(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Fla
     if (memcmp(laid, is.laid, sizeof laid)) { FlexWith by = {.threads = n->threads, .hoard = n->hoard}; const MendAsk ask = flex_ask(&by); is.is = mend_for(m, &is.is, f, made->lods, made->many, &ask); }
     mend_onto(m, &is.is, f, made->lods, made->many);
 }
+/// on= names the materials a mark lies on: one that the figure has not takes the mark with it, and nothing of it is seen.
+static void none_of(Mem *m, Figure *f, const char *call, const RTexts *on) {
+    const char *has = "";
+    for (size_t k = 0; k < f->mats.n; k++) has = rig_words(m, "%s%s%s", has, k ? ", " : "", f->mats.p[k]);
+    for (size_t i = 0; i < on->n; i++) {
+        const char *is = fig_word(m, AT(*on, i));
+        size_t k = 0;
+        while (k < f->mats.n && strcmp(f->mats.p[k], is)) k++;
+        if (k == f->mats.n) PUSH(m, f->notes, rig_words(m, "%s(on=\"%s\") lies on nothing: its materials are %s", call, is, has));
+    }
+}
 
 /// All of it in `m`, which is this figure's alone: after each step what nothing holds any more is let go. `again`: all clips are wanted after all.
 static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const FigWant *want, FigMade *out, bool *again, RSpan *at, const char **why) {
@@ -403,6 +414,11 @@ static bool made_in(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const Fig
         STEP_DONE();
     }
     if (!r->texture && (r->hides.n || r->stains.n || r->inks.n)) PUSH(m, f.notes, "skin(), stain() and ink() are painted by texture(), and it has none: nothing of them is there");
+    if (r->texture) {
+        for (size_t i = 0; i < r->hides.n; i++) none_of(m, &f, "skin", &AT(r->hides, i).on);
+        for (size_t i = 0; i < r->stains.n; i++) none_of(m, &f, "stain", &AT(r->stains, i).on);
+        for (size_t i = 0; i < r->inks.n; i++) none_of(m, &f, "ink", &AT(r->inks, i).on);
+    }
     // In its shoes it stands higher: only now, for all that was fitted was so barefoot.
     if (f.lift != 0.f) { fig_raised(m, &f); for (size_t i = 0; i < shares; i++) fig_raised(m, &out->lods[i]); }
     // Where cloth swings, how it does in one is worked out with all the others.

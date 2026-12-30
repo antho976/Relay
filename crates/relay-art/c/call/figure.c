@@ -36,6 +36,7 @@ static size_t numbers_in(Text t) { size_t n = 0, from = 0; double x; for (size_t
 RSpot call_spot(Star *s, Val v, const char *what) {
     if (!is_text(v)) return (RSpot){.is = SPOT_AT, .at = vec3(s, v, what)};
     Text t = said(v), up, turn, off; double x;
+    if (!t.n) { star_fail(s, "%s is an empty text: a place is a bone, \"hand_r\", with \"hand_r+0,-.1,0\" one beside it, or (x, y, z)", what); return (RSpot){0}; }
     if (call_split(&t, '^', &up) && (numbers_in(up) != 3 || parts_of(up, ',') != 3)) star_fail(s, "%s: after ^ go three numbers, metres in the world's axes, such as \"hand_r^0,0,.15\"", what);
     if (call_split(&t, '@', &turn) && !call_real_in(turn, &x)) star_fail(s, "%s: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind: \"spine_04:.5@0\"", what);
     Text whole_ = t;

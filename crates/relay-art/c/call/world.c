@@ -315,6 +315,7 @@ typedef struct { D2s at; double more[4]; bool is[4]; } Course;
 typedef struct { Course *p; size_t n, cap; } Courses;
 static bool is_pair(Star *s, Val v) {
     const Val *p; size_t n = 0;
+    if (BAD) return false;
     if (star_a_list(s, v, "", &p, &n)) return n == 2 && numeric(p[0]) && numeric(p[1]);
     star_forgive(s);
     return false;

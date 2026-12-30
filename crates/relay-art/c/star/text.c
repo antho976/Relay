@@ -200,7 +200,7 @@ Val text_at(Star *s, Str *t, Val at) {
     if (!as_32(s, at, "Type of parameters mismatch, expected `int`, actual `%e`", &i)) return WRONG;
     int64_t len = (int64_t)str_chars(t), k = i < 0 ? i + len : i;
     size_t a = 0;
-    if (k < 0 || k >= len || !jump(t, 0, (size_t)k, &a)) return star_fail(s, "Index `%i` is out of bound", (int64_t)i);
+    if (k < 0 || k >= len || !jump(t, 0, (size_t)k, &a)) return star_fail(s, len ? "Index `%i` is out of bound: there are %i letters, 0 to %i" : "Index `%i` is out of bound: the text is empty", (int64_t)i, (int64_t)len, (int64_t)len - 1);
     const char *p = t->p + a;
     star_in_letter(&p, t->p + t->n);
     return star_text(s, (Text){t->p + a, (size_t)(p - t->p) - a});

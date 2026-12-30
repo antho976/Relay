@@ -8,6 +8,7 @@ static const D3 UP = {{0., 0., 1.}};
 /// A place of a surface: (x, y, z) near it, or the six numbers of tex.round and of a line: a place inside, and the way out of it. False, and nothing told: it is none.
 static bool one_place(Star *s, Val v, RLineOn *o) {
     const Val *p; size_t n = 0; double x[6];
+    if (BAD) return false;
     if (!star_a_list(s, v, "", &p, &n)) { star_forgive(s); return false; }
     if ((n != 3 && n != 6) || !call_tried(s, v, x, n)) return false;
     if (n == 6 && !(dlen(d3(x[3], x[4], x[5])) > 1e-12)) return false;

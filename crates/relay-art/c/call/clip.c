@@ -93,6 +93,7 @@ DO(do_key, "key", 2, "t", "bone", "rot", "at", "ease", "add", "both")
 DO(do_keys, "keys", 2, "bone", "keys", "add", "both")
     RKeyAts keys = {0}; const Val *p, *q; size_t n = 0, k = 0;
     if (!star_a_list(s, or_none(&b, "keys"), "keys() `keys`", &p, &n)) return WRONG_;
+    if (!n) STOP("keys() `keys` is empty: [(0, (0, 0, 0)), (1, (0, 40, 0))], a second and the turn at it");
     for (size_t i = 0; i < n; i++) {
         if (!star_a_list(s, p[i], "keys() key", &q, &k)) return WRONG_;
         if (k != 2 && k != 3) STOP("keys() has (seconds, (x, y, z)) and may end with an ease");
@@ -100,12 +101,14 @@ DO(do_keys, "keys", 2, "bone", "keys", "add", "both")
         o.rot = (RD3Opt){true, vec3(s, q[1], "keys() rot")}; if (BAD) return WRONG_;
         if (k == 3) o.ease = ease_of(s, is_text(q[2]) ? said(q[2]) : T("?"));
         if (BAD) return WRONG_;
+        for (size_t j = 0; j < keys.n; j++) if (keys.p[j].t == o.t) STOP("keys() has two keys at %g seconds, the %i. and the %i.: one of them is for another time", o.t, (int64_t)j + 1, (int64_t)i + 1);
         ADD(keys, o);
     }
     Text bone = text(&b, "bone", ""); bool add = flag(&b, "add", false), both = flag(&b, "both", false);
     return key(s, self, bone, keys, add, both);
 }
 DO(do_pose, "pose", 1, "t", "bones", "ease", "add", "both", "at", "hold", "arc")
+    { size_t none_ = 1; const Val *p_; const Val v = got(&b, "bones"); if (!has(&b, "at") && v.kind == V_DICT && star_items(s, v, &p_, &none_) && !none_) STOP("pose() `bones` is empty: say what each part does, {\"tail\": \"curl up 60\"}, or where ends are, at={\"arm_r\": (.3, -.4, 1)}"); }
     if (call_posed_is(&b)) { RPosed o; return call_posed_of(&b, ease_of(s, text(&b, "ease", "smooth")), &o) ? ACT(ACT_POSED, posed, NEW(RPosed, o)) : WRONG_; }
     if (!has(&b, "bones")) STOP("pose() needs `bones`, what each part does, {\"tail\": \"curl up 60\"}, or `at`, where ends are, {\"arm_r\": (.3, -.4, 1)}");
     double t = real(&b, "t", 0.); REase ease = ease_of(s, text(&b, "ease", "smooth")); bool add = flag(&b, "add", false), both = flag(&b, "both", false); Val d; const Val *p; size_t n; D3s rots = {0};
@@ -267,6 +270,7 @@ DO(do_use, "use", 0, "path", "clip", "feet", "map", "hands")
 }
 DO(do_layer, "layer", 1, "clip", "bones", "weight", "start", "fade", "add", "fit")
     RActLayer o = {.clip = text(&b, "clip", "")}; o.bones = call_names(&b, "bones"); o.weight = real_from(&b, "weight", 1., 0., 1.); o.start = real(&b, "start", 0.); o.fade = real(&b, "fade", 0.2); o.add = flag(&b, "add", false); o.fit = flag(&b, "fit", false);
+    if (has(&b, "bones") && !o.bones.n && !BAD) STOP("layer() `bones` is empty, so it would lie over none: say which, [\"clavicle_r\"], or leave it out for all of them");
     return ACT(ACT_LAYER, layer, o);
 }
 DO(do_spring, "spring", 0, "bone", "stiff", "damp", "heavy")

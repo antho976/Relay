@@ -96,8 +96,18 @@ static Val named_all(Star *s, Val v, int deep) {
     for (size_t i = 0; i < n; i++) star_put(s, d, p[i], o[i]);
     return d;
 }
+/// JSON has no word for them: they would be nothing at all in it, and so nothing said.
+static bool numbers_all(Star *s, Val v, int deep) {
+    const Val *p; size_t n = 0;
+    if (v.kind == V_NUM && !isfinite(v.d)) { double x; return star_a_num(s, v, "it", &x); }
+    if (deep > 60 || (v.kind != V_LIST && v.kind != V_TUPLE && v.kind != V_DICT) || !star_items(s, v, &p, &n)) return !BAD;
+    if (n > 4096) return true;
+    for (size_t i = 0; i < n; i++) if (!numbers_all(s, v.kind == V_DICT ? star_get(s, v, p[i]) : p[i], deep + 1)) return false;
+    return true;
+}
 Json call_json(Star *s, Val v) {
     Text t; Json j = {0}; JsonWrong w;
+    if (!numbers_all(s, v, 0)) return j;
     v = named_all(s, v, 0);
     if (BAD || !star_json(s, v, &t)) return j;
     // A list of ten million noughts for a picture's size was 4.6 GB by the time it was told that it is no size.
@@ -559,7 +569,7 @@ CALL(do_done) {
     if (to->done) STOP("%t is already done()", to->name);
     if (d.collide.is == COLLIDE_BOXES && !to->hulls.n) warn(s, span, joined(s, to->name, " has collide=\"boxes\" but no hull() boxes, so it gets no collision"), "add a.hull(size, at) before done(), or use collide=\"hull\"");
     // A box that is drawn and not taken: whoever wrote it thinks bodies run into it.
-    else if (d.collide.is != COLLIDE_BOXES && to->hulls.n) warn(s, span, joined(s, to->name, call_say(s, " has hull() boxes, and collide=\"%s\" does not take them", HOW[k].word)), "done(collide=\"boxes\")");
+    else if (!told && d.collide.is != COLLIDE_BOXES && to->hulls.n) warn(s, span, joined(s, to->name, " has hull() boxes, and done() makes one hull round all of it unless it is told to take them"), "done(collide=\"boxes\")");
     if (!has(&b, "ao")) for (size_t i = 0; i < to->parts.n; i++) d.ao = most(d.ao, recipe_shade(&to->parts.p[i].shape));
     if (!to->parts.n) warn(s, span, joined(s, to->name, " has no parts"), "add shapes before done()");
     // What is sculpted shares out how fine it is.
@@ -692,6 +702,7 @@ CALL(do_rr) {
     double cx = !given(a[4]) || a[4].kind == V_NONE ? 0. : num(s, a[4], "rr() cx"), cy = !given(a[5]) || a[5].kind == V_NONE ? 0. : num(s, a[5], "rr() cy");
     int64_t seg = given(a[3]) ? a[3].i : 8;
     if (BAD) return WRONG_;
+    if (!(w > 0. && h > 0. && r >= 0.)) STOP("rr() is w wide and h high, both above zero, with corners of r, 0 or more: rr(1, .5, .1), not rr(%g, %g, %g)", w, h, r);
     D2s p = call_rr(s, w, h, r, seg < 1 ? 1 : (uint32_t)seg, cx, cy);
     Val *o = star_room(s, p.n * sizeof *o);
     for (size_t i = 0; i < p.n; i++) o[i] = pair(s, p.p[i].c[0], p.p[i].c[1]);

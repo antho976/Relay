@@ -409,6 +409,21 @@ static void warned(Star *s) {
         const char *near = in_texts(&here_, p->mesh) ? NULL : nearest(s, p->mesh, &here_);
         if (near) ADD(recipe(s)->warnings, (RWarning){p->span, recipe_words(call_say(s, "put() places %s, which this recipe does not make", quoted(s, p->mesh))), recipe_words(call_say(s, "use %s, or leave it if another recipe makes it", quoted(s, recipe_words(near))))});
     }
+    // A picture of what is not there: it fails when it is taken, which may be much later.
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) ADD(here_, recipe(s)->figures.p[i].name);
+    for (size_t i = 0; i < recipe(s)->effects.n; i++) ADD(here_, recipe(s)->effects.p[i].name);
+    for (size_t i = 0; i < recipe(s)->renders.n; i++) {
+        const RRenderRecipe *r = &recipe(s)->renders.p[i]; const Json *of = json_get(&r->ask, "of");
+        const size_t many = of->kind == JSON_LIST ? of->n : 1;
+        for (size_t k = 0; k < many; k++) {
+            const Json *one = of->kind == JSON_LIST ? json_at(of, k) : of;
+            if (one->kind != JSON_TEXT) continue;
+            const Text name = {one->text, one->n}; const char *near = in_texts(&here_, name) ? NULL : nearest(s, name, &here_), *list = "";
+            if (in_texts(&here_, name)) continue;
+            for (size_t q = 0; q < here_.n && q < 12; q++) list = call_say(s, "%s%s%.*s", list, q ? ", " : "", (int)here_.p[q].n, here_.p[q].p);
+            ADD(recipe(s)->warnings, (RWarning){r->span, recipe_words(call_say(s, "render(%s) is of %s, which this recipe does not make", quoted(s, r->name), quoted(s, name))), recipe_words(near ? call_say(s, "of=%s", quoted(s, recipe_words(near))) : call_say(s, "it makes %s", *list ? list : "nothing"))});
+        }
+    }
     // One in another, to the hair: it shines through itself.
     const RPlaceds *l = &recipe(s)->placed;
     for (size_t i = 1; i < l->n && l->n <= 1000; i++) for (size_t k = 0; k < i; k++) {

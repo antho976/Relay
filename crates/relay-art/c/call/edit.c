@@ -29,7 +29,7 @@ static D3 way(Star *s, Val v, const char *what) {
     return o;
 }
 /// One place, or a list of them.
-static D3s places(Star *s, Val v, const char *what) { double one[3]; D3s o = {0}; if (call_tried(s, v, one, 3)) ADD(o, d3(one[0], one[1], one[2])); else o = call_points3(s, v, what); return o; }
+static D3s places(Star *s, Val v, const char *what) { double one[3]; D3s o = {0}; if (call_tried(s, v, one, 3)) ADD(o, d3(one[0], one[1], one[2])); else { o = call_points3(s, v, what); if (!BAD && !o.n) star_fail(s, "%s is no place at all: (x, y, z), or a list of them", what); } return o; }
 static void words(Bound *b, const char *n, Val v, RTexts *of, Ids *ids) {
     Star *s = b->s; const Val *p; size_t many = 0; const char *what = call_what(b, n);
     if (is_text(v)) { ADD(*of, said(v)); return; }
