@@ -574,6 +574,53 @@ MANY(RFields, RField)
 
 MAY(RStandMay, RStand)
 
+// Eyes that look alike (c/globe/globe.h, whose numbers these are): where each stands and its axes, and what they are.
+STRUCT(RGlobeStand, "Stands",
+    F(D3, at, 0)
+    F(D3, x, 0)
+    F(D3, y, 0)
+    F(D3, z, 0))
+MANY(RGlobeStands, RGlobeStand)
+STRUCT(RGlobes, "Globes",
+    F(RGlobeStands, stands, 0)
+    F(double, r, 0)
+    F(double, apex, 0)
+    F(double, curve, 0)
+    F(double, wide, 0)
+    F(double, high, 0)
+    F(double, deep, 0)
+    F(uint32_t, pupil, 0)
+    F(double, open, 0)
+    F(double, narrow, 0)
+    F(D3, color, 0)
+    F(D3, inner, 0)
+    F(D3, white, 0)
+    F(D3, far_, 0)
+    F(double, ring, 0)
+    F(double, crypts, 0)
+    F(double, collar, 0)
+    F(double, threads, 0)
+    F(double, veins, 0)
+    F(double, soft, 0)
+    F(D3, back, 0)
+    F(uint32_t, seed, 0))
+WORDS(RGlobeIs, "Seen", LOWER,
+    U(GLOBE_IS_ROUGH, "Rough")
+    U(GLOBE_IS_PUPIL, "Pupil")
+    U(GLOBE_IS_RISE, "Rise"))
+FIELDS(RFieldGlobe,
+    F(RGlobes, of, 0)
+    F(RGlobeIs, is_, 0))
+// The eyes of an asset, and what they and their clear skin are called.
+STRUCT(REyes, "Eyes",
+    F(Text, mat, 0)
+    F(Text, clear, 0)
+    F(bool, wet, 0)
+    F(RGlobes, of, 0)
+    F(uint32_t, size, 0)
+    F(RSpan, span, 0))
+MANY(REyesList, REyes)
+
 // One asset: what `Asset(name)` collected until `done()`.
 MAY(RStageMay, RStage)
 STRUCT(RAssetRecipe, "AssetRecipe",
@@ -598,6 +645,7 @@ STRUCT(RAssetRecipe, "AssetRecipe",
     F(RFields, used, OUT)
     // Its look, where it is not real: said for all of a recipe or a game.
     F(RGuiseMay, look, ANY)
+    F(REyesList, eyes, NEWER)
     F(RSpan, span, 0))
 MAY(RFigureBaseMay, RFigureBase)
 STRUCT(RSocket, "Socket",
@@ -1271,6 +1319,8 @@ STRUCT(RStuff, "Stuff",
     F(uint32_t, bands, ANY)
     F(bool, ink, ANY)
     F(bool, crisp, ANY)
+    // Of the clear of an eye: what of the light that falls into the pupil goes back to where it came from.
+    F(RD3Opt, back, NEWER)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs
@@ -1764,6 +1814,8 @@ ENUM(RField, "Field", LOWER,
     V(FIELD_RUNS, "Runs", RFieldRuns, runs)
     // So many times as wide as a pixel, in metres: for a step that is to be seen on a coarse picture too. No Rust has it.
     V(FIELD_PIXEL, "Pixel", double, pixel)
+    // An eye (c/globe): how rough it is there, whether it is its pupil, how high it stands. No Rust has it.
+    V(FIELD_GLOBE, "Globe", RFieldGlobe, globe)
     V(FIELD_STROKES, "Strokes", RFieldStrokes, strokes)
     V(FIELD_BETWEEN, "Between", RFieldBetween, between)
     // 1 where another part touches, 0 from so many metres off it.
@@ -1920,6 +1972,8 @@ STRUCT(RHumanRecipe, "HumanRecipe",
     F(uint32_t, seed, 0)
     F(bool, bare_brow, ANY)
     F(bool, bare_lid, ANY)
+    // Its eyes are bare balls: a body that things are laid on, which so lie the same whatever eyes are made of.
+    F(bool, plain_eyes, ANY)
     F(RHumanHairOpt, hair, 0)
     F(RTexts, shapes, 0)
     F(RHumanFats, fat, ANY)
@@ -2239,7 +2293,10 @@ STRUCT(RGraftEye, "Eye",
     F(double, sunk, 0)
     F(double, turn, 0)
     F(Text, ball, 0)
-    F(Text, flesh, 0))
+    F(Text, flesh, 0)
+    // Whose (c/globe), a man's if it is not said, and the iris's colour.
+    F(Text, kind, NEWER)
+    F(RD3Opt, color, NEWER))
 
 // src/rig/graft/horn.rs
 STRUCT(RGraftHorn, "Horn",
@@ -3050,7 +3107,9 @@ STRUCT(RTexSet, "Set",
     F(Text, name, 0)
     F(RTexts, mats, 0)
     F(uint32_t, size, 0)
-    F(uint32_t, margin, 0))
+    F(uint32_t, margin, 0)
+    // The UVs its parts have, which may lie over one another where they are to look alike: a pair of eyes.
+    F(bool, keep, ANY))
 SPREAD(RLineOnOut, F(D3, a, 0) F(D3, b, 0))
 // The lens of a photograph, which way its pixel looks (one farther from the lens along its axis), and the pixel itself.
 SPREAD(RLineOnSeen, F(D3, from, 0) F(D3, to, 0) F(D2, px, 0))
@@ -3420,6 +3479,7 @@ ENUM(RPaint, "Paint", LOWER,
     V(PAINT_ADOPT, "Adopt", RPaintAdopt, adopt)
     V(PAINT_OWN, "OwnPaint", ROwnPaint, own)
     V(PAINT_PRINT, "Print", RPrint, print)
+    V(PAINT_GLOBE, "Globe", RGlobes, globe)
     V(PAINT_STROKES, "Strokes", RPaintStrokes, strokes)
     V(PAINT_BETWEEN, "Between", RPaintBetween, between))
 MANY(RSteps, RStep)

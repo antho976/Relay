@@ -12,7 +12,7 @@
 /// A figure as far as it is said. human: what human() said of it, NULL for none; places: on its bones.
 typedef struct { RFigureRecipe *f; HumanRecipe *human; const PlaceAsk *places; } FleshOf;
 /// The options of each, in order.
-extern const char *const call_BEAST[18], *const call_FAT[7], *const call_MAW[18], *const call_EYE[9], *const call_CRUST[12], *const call_HORN[13], *const call_SKIN[14], *const call_STAIN[11], *const call_INK[15];
+extern const char *const call_BEAST[18], *const call_FAT[7], *const call_MAW[18], *const call_EYE[11], *const call_CRUST[12], *const call_HORN[13], *const call_SKIN[14], *const call_STAIN[11], *const call_INK[15];
 
 /// What the call says over its kind's usual.
 void call_beast(Bound *b, RBeastRecipe *out);

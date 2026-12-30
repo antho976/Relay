@@ -11,6 +11,7 @@
 //   test turns <n>       n calls at once with little memory go one by one, with much side by side
 //   test clay <n>        clay left too few triangles is told so, with a number that does; left enough, it is not
 //   test glass 1         glass painted clear and not, a part's own hard edges, a drink too dark, parts summed
+//   test eyes 1          an eye of a recipe in its file: its triangles, two stuffs, how deep its iris lies; and that file as arrays
 //   test torn <n>        where one sees into a thing is the first place of its faults view
 //   test own <n>         the surface under each pixel written out by n threads, a paint made on it taken in, seen when it is changed, refused on another shape
 //   test photo 1         a clay without pictures looked at on its photograph, whole and close up
@@ -70,6 +71,7 @@
 // run: torn 2
 // run: glass 1
 // run: onto 2
+// run: eyes 1
 // run: both 2
 // run: own 2
 // run: own 5
@@ -1647,6 +1649,39 @@ static void clay(unsigned threads) {
     puts("clay: told of its triangles where they are few");
 }
 /// Glass whose clearness is painted, a part with its own hard edges, detail baked on beside another part, and what an asset is made of, summed.
+static bool holds(const Bytes *b, const char *is) { const size_t n = strlen(is); for (size_t i = 0; i + n <= b->n; i++) if (!memcmp(b->p + i, is, n)) return true; return false; }
+static void eyes(void) {
+    static const char IS[] = "def eye(name, **more):\n    a = Asset(name)\n    a.eye(\"cat\", at=(.02, 0, 0), px=64, **more)\n    a.done(collide=\"none\")\neye(\"SM_Fine\")\neye(\"SM_Few\", round=16)\neye(\"SM_Two\", both=True)\n";
+    static const struct { const char *name; uint64_t tris; } OF[] = {{"SM_Fine", 1720}, {"SM_Few", 464}, {"SM_Two", 3440}};
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 24});
+    put(fmt3(&m, root, "eyes.star"), IS, sizeof IS - 1);
+    adopting(v, &m, root, "\"op\":\"export\",\"recipe\":\"eyes.star\",\"dir\":\"out\"", NULL);
+    for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) {
+        Bytes b = {0};
+        Wrong w;
+        Glb g;
+        if (!file_load(&m, jot_fmt(&m, "%s/out/%s.glb", root, OF[i].name), 1 << 24, &b, &w) || !glb_read(&m, b.p, b.n, true, DECODE_PNG, &g, &w)) SAY("%s: %s\n", OF[i].name, w.why);
+        const Json *parts = json_get(json_at(json_get(&g.json, "meshes"), 0), "primitives");
+        uint64_t corners = 0;
+        for (size_t k = 0; k < parts->n; k++) { uint64_t at = 0, n = 0; (void)json_u64(json_get(json_at(parts, k), "indices"), &at); (void)json_u64(json_get(json_at(json_get(&g.json, "accessors"), (size_t)at), "count"), &n); corners += n; }
+        if (parts->n != 2 || corners != OF[i].tris * 3) SAY("%s has %zu stuffs and %zu triangles\n", OF[i].name, parts->n, (size_t)(corners / 3));
+        if (!holds(&b, "\"CorneaCat\"") || !holds(&b, "\"thicknessFactor\":0.00") || !holds(&b, "\"ior\":1.336")) SAY("%s: its clear skin does not say what it is\n", OF[i].name);
+    }
+    adopting(v, &m, root, "\"op\":\"convert\",\"path\":\"out/SM_Two.glb\",\"out\":\"eyes.npz\"", NULL);
+    Bytes b = {0};
+    Wrong w;
+    static const char *const IN[] = {"positions.npy", "tris.npy", "uv.npy", "normals.npy", "material.npy", "color0.npy", "normal0.npy", "orm0.npy"};
+    if (!file_load(&m, fmt3(&m, root, "eyes.npz"), 1 << 26, &b, &w)) SAY("eyes.npz: %s\n", w.why);
+    for (size_t i = 0; i < sizeof IN / sizeof *IN; i++) if (!holds(&b, IN[i])) SAY("no %s among the arrays\n", IN[i]);
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
+    puts("eyes: two stuffs, as many triangles as is told, and as arrays");
+}
 static void glass(void) {
     static const char IS[] =
         "a = Asset(\"SM_Jar\")\na.add(solid.lathe([(0, 0), (.03, 0), (.03, .06), (.027, .06), (.027, .003), (0, .003)], seg=24), \"Glass\")\n"
@@ -2455,6 +2490,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "clay")) clay((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "onto")) onto((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "glass")) glass();
+    else if (!strcmp(argv[1], "eyes")) eyes();
     else if (!strcmp(argv[1], "torn")) torn((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "both")) both((unsigned)atoi(argv[2]));
     else if (!strcmp(argv[1], "own")) own((unsigned)atoi(argv[2]));

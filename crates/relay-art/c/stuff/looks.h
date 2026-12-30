@@ -2,6 +2,7 @@
 // src/tex/hide.rs. They know a body by plain numbers (`LooksPerson`, `LooksBeast`), handed in by the part that makes bodies.
 #pragma once
 #include "recipe/recipe.h"
+#include "globe/globe.h"
 
 /// What a recipe says of a body's looks (`skin::Looks`): `fine_brows`: they are there as strands, so only their shade is painted; `scalp`: how
 /// much hair is painted on it; `under`: the underwear's colour; `top`: whether it has one; `quilted`: an arming doublet.
@@ -62,6 +63,7 @@ typedef struct {
     LooksFoot foot;
     bool horned, winged, brush;
     LooksCover cover;
+    GlobeEye eye; GlobeStand eye_at;                   // the left one
 } LooksBeast;
 void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *out);
 /// The coats a kind may be asked for by name, its usual one first; ends with a NULL.

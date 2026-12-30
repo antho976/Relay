@@ -9,9 +9,9 @@
 
 /// Of what goes through what: how many are told, each with a picture of its own.
 enum { GLANCE_THROUGH = 4 };
-enum { GLANCE_VIEWS = 10, GLANCE_SIDE = 320, GLANCE_KINDS = 14 };
+enum { GLANCE_VIEWS = 10, GLANCE_SIDE = 320, GLANCE_KINDS = 15 };
 /// What it looks for. A kind's word is what an answer calls it (`glance_words`).
-typedef enum { GLANCE_BLANK, GLANCE_BLOTCH, GLANCE_WEAR, GLANCE_ENTERS, GLANCE_TWINS, GLANCE_CORNERS, GLANCE_SHARP, GLANCE_FORM, GLANCE_DARK, GLANCE_EVEN, GLANCE_OPEN, GLANCE_LOOSE, GLANCE_FINE, GLANCE_DRAWN } GlanceKind;
+typedef enum { GLANCE_BLANK, GLANCE_BLOTCH, GLANCE_WEAR, GLANCE_ENTERS, GLANCE_TWINS, GLANCE_CORNERS, GLANCE_SHARP, GLANCE_FORM, GLANCE_DARK, GLANCE_EVEN, GLANCE_OPEN, GLANCE_LOOSE, GLANCE_FINE, GLANCE_DRAWN, GLANCE_EYES } GlanceKind;
 extern const char *const glance_words[GLANCE_KINDS];
 /// What was measured of a kind, whether it is a fault or not: `is` of `most`, above which it is told; `what`: of what the number is.
 typedef struct { float is, most; const char *what; } GlanceNumber;

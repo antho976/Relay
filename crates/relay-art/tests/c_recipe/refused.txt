@@ -654,3 +654,17 @@ tex.coat("plaster", rough=.3) # this one is a material
 fail(str([min([Rng("a").randint(0, 2147483647), Rng("b").randint(0, 2147483647), Rng("c").randint(-2000000000, 2000000000) + 2000000000]) >= 0])) # fail: [True]
 tex.coat("#ffffff", on="zz") # no ready material
 solid.clay(seen="front", unit=.001).ball((0, 0, 0), 90).keep(solid.box((1, 1, 1))).draw([(.01, .005, [(21, -634), (30, -600)])]) # should be places (x, y, z) || keep=True
+a.eye("cta") # eye() has no kind "cta", did you mean "cat"?; its kinds: human, 
+a.eye(r=0) # eye() `r` is metres from the ball's middle to its white, .012 for a man: not 0
+a.eye(iris=-.01) # eye() `iris` is metres, more than none
+a.eye(open=2) # eye() `open` is from 0 to 1, not 2
+a.eye(pupil="square") # eye() `pupil` is "round", "slit" or "level", not "square"
+a.eye(look=(0, 0, 0)) # eye() `look` is the way it looks, such as (0, -1, 0), not nothing
+a.eye(both=True) # eye() both=True puts another in the mirror at -x: `at` has to be off the middle, x is 0
+a.eye(mat="Eye", clear="Eye") # eye() `mat` is what is painted and `clear` what is seen through: two names
+a.eye("cat").eye("human", at=(.1, 0, 0)) # has another eye that looks otherwise in "Eye": give this one a mat= of its own
+a.eye("cat").eye("cat", at=(.1, 0, 0), mat="Two", clear="CorneaCat", shine="#ff0000") # "CorneaCat" is another eye's clear skin here, which shines otherwise at night: give this one a clear= of its own
+a.eye(deep=.02) # eye(): 
+a.eye(bulge=.02) # eye(): 
+h.eye("spine_03:.9@40", kind="cta") # eye() has no kind "cta"
+h.eye("spine_03:.9@40").eye("spine_03:.4@40", kind="cat") # another here looks otherwise and is painted as "Eyeball" too: give this one a ball= of its own

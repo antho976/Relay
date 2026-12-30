@@ -3,6 +3,7 @@
 //   test told <a> <b>  the spoilt things from the a-th up to the b-th, each made here with one fault: that fault is told, on one thread and on three alike
 //   test still         the same things with nothing spoilt: nothing is told
 //   test through      a magazine, a strap, a pin and an axle put through and into things: only what has no business there is told, by both names, how deep and where
+//   test eyes         a head with two eyes painted on balls: told, and silent with a clear or smooth layer, without a pupil, on one alone and on buttons
 //   test odd <n>       n heaps with points that are no numbers, no pictures, no ways, glass, nothing at all: no answer but words, places and numbers
 //   test sheet         the call itself in a folder of its own: its answer, its picture, and an answer with neither
 //   test race          two looks at once
@@ -12,6 +13,7 @@
 // run: told 13 15
 // run: still
 // run: through
+// run: eyes
 // run: odd 12
 // run: sheet
 // threads: race
@@ -367,12 +369,86 @@ static int sheet(void) {
     printf("a sheet where there is something, and words alone where there is nothing\n");
     return 0;
 }
+/// A head and two balls before it. `is`: 0 paint alone, 1 a clear ball over each, 2 smooth, 3 no pupil, 4 one alone, 5 called buttons, 6 without a name, 7 a cornea that is not clear, 8 three without a name: beads, 9 the skin of the head between a clear ball and its eye.
+static const BodyOf *staring(Mem *m, int is) {
+    enum { ROUND = 32, HIGH = 16 };
+    static const char *const OF[3] = {"Skin", "Eye", "Cornea"}, *const SEWN[3] = {"Skin", "Button", "Cornea"}, *const NONE[3] = {"Skin", "Mat_4", "Mat_5"};
+    const char *const *names = is == 5 ? SEWN : is == 6 || is == 8 ? NONE : OF;
+    Heap h = {.m = m};
+    for (int b = 0; b < 6; b++) {
+        // 9: the eyes lie deeper, and the head goes through them behind their clear skin.
+        const float r = !b ? is == 9 ? .1145f : .1f : is == 9 && b > 2 ? .015f : b < 3 || b == 5 ? .012f : .0125f;
+        const V3 mid = !b ? v3(0.f, 0.f, 0.f) : b == 5 ? v3(0.f, -.075f, .08f) : v3(b % 2 ? .03f : -.03f, -.095f, .02f);
+        if ((is == 4 && b % 2) || (b == 5 ? is != 8 : b > 2 && is != 1 && is != 7 && is != 9)) continue;
+        // Its pole looks ahead, where the middle of the picture is.
+        for (int i = 0; i < HIGH; i++) for (int k = 0; k < ROUND; k++) {
+            V3 p[4], w[4];
+            V2 uv[4];
+            for (int c = 0; c < 4; c++) {
+                const float a = (float)(i + (c == 1 || c == 2)) / (float)HIGH * 3.14159265f, t = (float)(k + (c > 1)) / (float)ROUND * 6.28318531f, far = a / 3.14159265f * .49f;
+                w[c] = v3(sinf(a) * cosf(t), -cosf(a), sinf(a) * sinf(t));
+                p[c] = add(mid, mul(w[c], r));
+                uv[c] = (V2){{.5f + far * cosf(t), .5f + far * sinf(t)}};
+            }
+            if (i) side(&h, (V3[3]){p[0], p[1], p[3]}, (V2[3]){uv[0], uv[1], uv[3]}, (V3[3]){w[0], w[1], w[3]}, 3, !b ? 0 : b < 3 || b == 5 ? 1 : 2);
+            if (i < HIGH - 1) side(&h, (V3[3]){p[1], p[2], p[3]}, (V2[3]){uv[1], uv[2], uv[3]}, (V3[3]){w[1], w[2], w[3]}, 3, !b ? 0 : b < 3 || b == 5 ? 1 : 2);
+        }
+    }
+    LIST(Mesh, Shapes);
+    LIST(Picture, Pictures);
+    LIST(BodyOf, Bodies);
+    Shapes room = {0};
+    Pictures pics = {0};
+    Bodies out = {0};
+    PUSH(m, room, mesh_of_tris(m, h.at, h.tris));
+    mesh_set(m, room.p, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = h.way});
+    mesh_set(m, room.p, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = h.uv});
+    mesh_set(m, room.p, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
+    mesh_set(m, room.p, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
+    PUSH(m, out, review_asset(m, is == 5 ? "SM_Bear" : "SM_Head", room.p, names, 3, NULL, (Text){"", 0}));
+    Rgbas px = {0};
+    for (int y = 0; y < SIDE; y++) for (int x = 0; x < SIDE; x++) {
+        const float q = hypotf((float)x - 255.5f, (float)y - 255.5f) / (float)SIDE;
+        PUSH(m, px, q < .045f && is != 3 ? ((Rgba){{6, 6, 6, 255}}) : q < .12f ? ((Rgba){{110, 140, 90, 255}}) : ((Rgba){{225, 215, 205, 255}}));
+    }
+    PUSH(m, pics, ((Picture){.wide = SIDE, .high = SIDE, .px = px.p}));
+    for (int k = 0; k < 3; k++) {
+        Material x = material_plain();
+        x.name = names[k];
+        x.rough = k == 1 && is == 2 ? .05f : k == 2 ? 0.f : .45f;
+        if (k == 1) { x.color = v3(1.f, 1.f, 1.f); x.color_map = material_laid(&pics.p[0], 1.f); }
+        if (k == 2 && is != 7) { x.glass = 1.f; x.ior = 1.34f; }
+        material_ready(m, &x, 1);
+        PUSH(m, out.p->looks, x);
+    }
+    return out.p;
+}
+static int eyes(void) {
+    static const char *const SAYS[10] = {"one painted ball: no clear layer over it, roughness 0.45", NULL, NULL, NULL, NULL, NULL, "one painted ball", "no light goes through Cornea", NULL, "Skin goes through the eye between Cornea and its iris"};
+    for (int i = 0; i < 10; i++) {
+        Mem m;
+        GlanceNumber is[GLANCE_KINDS];
+        const Fault *f = NULL;
+        mem_open(&m);
+        // One alone goes by its name as well as two; without one it is a ball with a spot.
+        const Faults l = glance_look(&m, staring(&m, i), 2, is);
+        for (size_t k = 0; k < l.n; k++) if (!strcmp(l.p[k].check, glance_words[GLANCE_EYES])) f = &l.p[k];
+        const char *want = i == 4 ? SAYS[0] : SAYS[i];
+        if (!want != !f) SAY("eyes %d: %s\n", i, f ? f->text : "nothing is told");
+        if (f && !strstr(f->text, want)) SAY("eyes %d: it says %s\n", i, f->text);
+        if (f && (fabsf(f->way[0]) > (i == 9 ? 30.f : 2.f) || fabsf(f->way[1]) > (i == 9 ? 30.f : 2.f) || !(f->at.at.c[1] < -.1f))) SAY("eyes %d: it is seen from %.1f, %.1f at %.3f\n", i, (double)f->way[0], (double)f->way[1], (double)f->at.at.c[1]);
+        mem_close(&m);
+    }
+    printf("painted eyes are told, and none that is well\n");
+    return 0;
+}
 static void *racer(void *of) { *(int *)of = told(6, 7); return NULL; }
 int main(int n, char **v) {
     const char *is = n > 1 ? v[1] : "";
     if (!strcmp(is, "told") && n > 3) return told(atoi(v[2]), atoi(v[3]));
     if (!strcmp(is, "still")) return still();
     if (!strcmp(is, "through")) return through();
+    if (!strcmp(is, "eyes")) return eyes();
     if (!strcmp(is, "odd") && n > 2) return odd(atoi(v[2]));
     if (!strcmp(is, "sheet")) return sheet();
     if (!strcmp(is, "race")) {

@@ -5,6 +5,7 @@
 #include "call/robot.h"
 #include "call/fish.h"
 #include "stuff/stuff.h"
+#include "stuff/orb.h"
 #include "stuff/water.h"
 #include "vehicle/vehicle.h"
 
@@ -284,6 +285,36 @@ static void adopted(Star *s) {
         also_painted(s, &a->texture, (RTextMat){p->mat, {call_adopted(s, &of)}});
     }
 }
+/// One material gets a picture of its own, laid as its parts say.
+static void with_picture(Star *s, RTexture **on, Text mat, uint32_t size) {
+    RTexture *t = NEW(RTexture, **on);          // another figure may have the same, and folk.piece() has it as it was
+    RTexSet own = {.name = mat, .size = size, .margin = 2, .keep = true}; RTexSets sets = {0};
+    ADD(own.mats, mat);
+    for (size_t j = 0; j < t->sets.n; j++) ADD(sets, t->sets.p[j]);
+    ADD(sets, own);
+    t->sets = sets;
+    *on = t;
+}
+/// Eyes with a cornea are painted, each kind on a picture of its own, and what is over them is clear: where a recipe says no other.
+static void eyed(Star *s) {
+    for (size_t i = 0; i < recipe(s)->assets.n; i++) for (size_t k = 0; k < recipe(s)->assets.p[i].eyes.n; k++) {
+        RAssetRecipe *a = &recipe(s)->assets.p[i]; const REyes *e = &a->eyes.p[k];
+        if (!stuff_of(s, e->clear) && !painted(a->texture, e->clear)) say(s, stuff_cornea(e->clear, e->of.back, e->of.deep * e->of.r, e->span));
+        if (painted(a->texture, e->mat) || stuff_of(s, e->mat) || tiled(s, e->mat) || covered(s, e->mat)) continue;
+        if (!a->texture) { a->texture = call_texture_usual(s, a->span); if (!a->texture) return; }
+        also_painted(s, &a->texture, (RTextMat){e->mat, {stuff_globe_paint(store(s)->m, &e->of)}});
+        with_picture(s, &a->texture, e->mat, e->size);
+    }
+    // Those of a figure that human() and beast() put in: their ball lies on a picture of its own, unless it is painted otherwise or the recipe has put it on another.
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) {
+        RFigureRecipe *f = &recipe(s)->figures.p[i]; const RTextMat *on = f->texture ? painted(f->texture, T("Eye")) : NULL; const RPaint *p = NULL; bool there = false;
+        if (!(f->human || (f->beast && !f->bird))) continue;
+        for (size_t k = 0; on && k < on->b.layers.n && !p; k++) if (on->b.layers.p[k].color && on->b.layers.p[k].color->is == PAINT_GLOBE) p = on->b.layers.p[k].color;
+        for (size_t k = 0; p && k < f->texture->sets.n; k++) there |= in_texts(&f->texture->sets.p[k].mats, T("Eye"));
+        const uint32_t enough = f->beast && f->beast->height < .5 ? 512 : 1024;          // a cat's eye is half as large as a man's
+        if (p && !there) with_picture(s, &f->texture, T("Eye"), f->texture->size < enough ? f->texture->size : enough);
+    }
+}
 /// What lives in the sea comes in its own colours. Its fins, which let light through, and a shoal, which moves, have pictures of their own.
 static void fished(Star *s) {
     RTexts ours = {0};
@@ -393,6 +424,7 @@ static RD3Opt tone(const RLayers *l) {
     const RPaint *c = first_color(l);
     if (!c) return (RD3Opt){0};
     if (c->is == PAINT_ADOPT || c->is == PAINT_OWN) return (RD3Opt){0};
+    if (c->is == PAINT_GLOBE) return (RD3Opt){true, c->globe.color};
     if (c->is == PAINT_STROKES || c->is == PAINT_BETWEEN) return (RD3Opt){true, stuff_brush_plain(c)};
     if (c->is == PAINT_PRINT) return (RD3Opt){true, stuff_print_plain(&c->print)};
     if (c->is == PAINT_SCAN) return (RD3Opt){true, stuff_scan_plain(&c->scan)};
@@ -535,6 +567,23 @@ static void near_stuffs(Star *s) {
             EVERY_PART(b, p) if (recipe_alike(p->mat, o->name)) made |= recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || recipe_paved(&p->shape) || bare(&p->shape, p->mat);
             if (!made && !stuff_of(s, o->name) && !covered(s, o->name)) say(s, *o);
         }
+    }
+}
+/// The clear skin over the eyes of human(), beast() and eye(), each kind's own.
+static void clear_eye(Star *s, RFigureRecipe *f, Text skin, const GlobeEye *e) {
+    bool there = stuff_of(s, skin) || painted(f->texture, skin);
+    for (size_t k = 0; k < f->stuffs.n; k++) there |= recipe_alike(f->stuffs.p[k].name, skin);
+    if (!there) ADD(f->stuffs, stuff_cornea(skin, wide(e->back), (double)(e->deep * e->r), f->span));
+}
+static void clear_eyes(Star *s) {
+    for (size_t i = 0; i < recipe(s)->figures.n; i++) {
+        RFigureRecipe *f = &recipe(s)->figures.p[i]; GlobeEye e; char kind[24] = "human";
+        if (f->human || (f->beast && !f->bird)) {
+            if (f->beast && f->beast->kind.n < sizeof kind) { copy(kind, f->beast->kind.p, f->beast->kind.n); kind[f->beast->kind.n] = 0; }
+            const char *own = f->beast ? globe_beast(kind, (float)f->beast->height, &e) : globe_kind("human", &e) ? "human" : "";
+            clear_eye(s, f, recipe_words(call_say(s, "%s", globe_clear_name(&e, own).c)), &e);
+        }
+        for (size_t k = 0; k < f->grafts.n; k++) if (f->grafts.p[k].what.is == GRAFT_WHAT_EYE) { e = stuff_grown_eye(&f->grafts.p[k].what.eye); clear_eye(s, f, stuff_grown_clear(store(s)->m, &f->grafts.p[k].what.eye), &e); }
     }
 }
 /// A face to be seen close: the water its eyes stand in is water, and its teeth and tongue have pictures as fine as they are looked at.
@@ -682,6 +731,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     }
     combed(s);
     adopted(s);
+    eyed(s);
     fished(s);
     parted(s);
     lit(s);
@@ -701,6 +751,7 @@ bool call_settled(Star *s, CallWrong *wrong) {
     if (!help(s)->made) { call_later(s, "tex::stuff::settle"); return true; }
     RSpan at = {0}; Text why = {0};
     if (!help(s)->made(s, &at, &why)) { *wrong = (CallWrong){at, why, {0}}; return false; }
+    clear_eyes(s);
     close_faces(s);
     call_far_settled(s);
     warned(s);

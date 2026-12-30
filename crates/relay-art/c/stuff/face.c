@@ -15,6 +15,13 @@ static float along(float x, const V2 *p, int n) {
 
 // ---- src/rig/human/head.rs
 V3 facial_cm(const RHumanFace *f, V3 p) { return mul(sub(p, f->at), 1.f / f->cm); }
+GlobeEye facial_globe(const RHumanFace *f) {
+    GlobeEye e;
+    if (!globe_kind("human", &e)) give_up("a man has no eye");
+    globe_fit(&e, f->ball, sinf(f->iris), 1.048f);
+    return e;
+}
+GlobeStand facial_globe_at(const RHumanFace *f) { return (GlobeStand){f->eye, {v3(1.f, 0.f, 0.f), v3(0.f, 0.f, 1.f), v3(0.f, -1.f, 0.f)}}; }
 V3 facial_at_eye(const RHumanFace *f, V3 p) {
     V3 d = mul(sub(v3(fabsf(p.c[0]), p.c[1], p.c[2]), f->eye), 1.f / f->lid);
     float s = sinf(f->tilt), c = cosf(f->tilt);

@@ -1,5 +1,6 @@
 #include "stuff/looks.h"
 #include "stuff/made.h"
+#include "stuff/orb.h"
 
 #define PLATE(c_, mask_) COAT(.color = ONE(c_), .mask = MAYBE(mask_))
 #define SHADE(c_, mask_) COAT(.color = ONE(c_), .multiply = true, .mask = MAYBE(mask_))
@@ -333,20 +334,13 @@ static void pads(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;
     COAT(.color = RAMP(FBM(0.006 * o->size, 33), HEX("#1d1917"), HEX("#3a302b")), .rough = MAYBE(NUM(0.7)), .height = MAYBE(BY(noise(PATTERN_KIND_CELLS, 0.004 * o->size, o->k->seed + 34), 0.0007 * o->size)), .mask = MAYBE(IS(PAD)), .fill = 1.);
 }
-static void eyes_of(Mem *m, const Own *o, double ball, RLayers *out) {
-    // How far the coloured ring goes, and its colour.
-    static const struct { const char *kind; double ring; const char *color; } OF[] = {{"horse", 1.15, "#3a1d0c"}, {"deer", 1.15, "#3a1d0c"}, {"bear", 1.30, "#2c170b"}, {"boar", 1.30, "#2c170b"}, {"rat", 1.30, "#2c170b"},
-        {"dragon", 1.05, "#e0a018"}, {"raptor", 1.05, "#e0a018"}, {"wyvern", 1.05, "#e0a018"}, {"cat", 0.92, "#b98a2c"}, {"lion", 0.92, "#b98a2c"}, {"dog", 0.88, "#6a3d18"}, {"wolf", 0.92, "#7d6640"},
-        {"cow", 1.20, "#2e180c"}, {"ox", 1.20, "#2e180c"}, {"sheep", 1.10, "#8f6c30"}, {"ram", 1.10, "#8f6c30"}, {"goat", 1.10, "#a88232"}, {"pig", 1.10, "#4b3322"}, {"camel", 1.25, "#2c170b"}, {"bactrian", 1.25, "#2c170b"}, {"rabbit", 1.35, "#2a150b"},
-        {"fox", 0.92, "#a8651f"}, {"elephant", 1.05, "#5c3a1c"}, {"crocodile", 1.10, "#a3913a"}, {"turtle", 1.15, "#5a3517"}, {"frog", 1.05, "#b98a2a"}, {"ape", 1.10, "#42210e"}, {NULL, 0.82, "#6b3f1a"}};
-    int i = 0;
-    while (OF[i].kind && !KIND(OF[i].kind)) i++;
-    D3 e = o->k->eyes.is ? o->k->eyes.v : HEX(OF[i].color), lit;
-    for (int k = 0; k < 3; k++) lit.c[k] = least(e.c[k] * 1.35 + 0.02, 1.);
-    RField ring = BY(IS(IRIS), 1. / OF[i].ring), rays = shaped(PATTERN_KIND_FBM, ball * 0.13, d3(1., 1., 1.), 3, o->k->seed + 51);
-    COAT(.color = RAMP(STEPS(ring, 0.9, 1.6), HEX("#1c120d"), HEX("#3b2a21"), HEX("#6d574a")), .rough = MAYBE(NUM(0.08)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(0.)));
-    COAT(.color = RAMP(PLUS(BY(ring, 0.9), BY(LESS(rays, NUM(0.5)), 0.35)), made_dim(e, 0.45), made_dim(e, 0.8), lit, e, made_dim(e, 0.7), made_dim(e, 0.10)), .rough = MAYBE(NUM(0.05)), .mask = MAYBE(STEPS(ring, 1.06, 0.94)));
-    COAT(.color = ONE(d3(0.004, 0.004, 0.004)), .mask = MAYBE(STEPS(IS(PUPIL), 0.05, -0.03)));
+static RLayers eyes_of(Mem *m, const Own *o) {
+    GlobeEye e = o->r->eye;
+    if (o->k->eyes.is) globe_dye(&e, narrow(o->k->eyes.v));
+    e.seed = o->k->seed;
+    const GlobeStand at[2] = {o->r->eye_at, globe_other(&o->r->eye_at)};
+    const RGlobes of = stuff_globes(m, &e, at, 2);
+    return stuff_globe_paint(m, &of);
 }
 static void teeth_of(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;
@@ -509,7 +503,7 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
     own.face = STEPS(IS(HEAD), 0.45, 0.85);
     own.high = PLUS(IS(HIGH), BY(wander, 0.10));
 
-    RLayers zones = {0}, eyes = {0}, teeth = {0}, mouth = {0};
+    RLayers zones = {0}, teeth = {0}, mouth = {0};
     zones_of(m, o, &zones);
     RLayers skin = same(m, zones), head = same(m, zones);
     if (r->cover == LOOKS_SLICK) { slick(m, o, &skin); head = same(m, skin); }
@@ -528,13 +522,12 @@ void looks_beast(Mem *m, const LooksBeast *r, const LooksPelt *k, RTextMats *all
     const double ball = (double)r->ball * own.size;
     leather(m, o, ball, &head);
     pads(m, o, &skin);
-    eyes_of(m, o, ball, &eyes);
     teeth_of(m, o, &teeth);
     mouth_of(m, o, &mouth);
     named(m, all, "Skin", skin);
     named(m, all, "Head", head);
     named(m, all, "Mouth", mouth);
-    named(m, all, "Eye", eyes);
+    named(m, all, "Eye", eyes_of(m, o));
     named(m, all, "Teeth", teeth);
     const D3 horn = k->horn.is ? k->horn.v : scaled ? made_to(HEX("#4b4038"), c.back, 0.25) : HEX(KIND("boar") ? "#d2c3a0" : KIND("elephant") ? "#ddd0ae" : KIND("cow") || KIND("ox") ? "#b9a886" : KIND("ram") ? "#8f7a58" : KIND("goat") ? "#5a4a3b" : "#5d4732");
     if (r->whisk > 0.f) {

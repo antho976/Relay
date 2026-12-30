@@ -107,7 +107,7 @@ bool call_body_of(Star *s, const RFigureRecipe *f, RShape *out) {
     for (size_t i = 0; i < f->clothes.n; i++) { RGarment p = f->clothes.p[i]; p.span = none; ADD(r.clothes, p); }
     r.name = T(""); r.faces = (__typeof__(r.faces)){0}; r.done = NULL; r.texture = NULL;
     // Cloth lies on the body, not on its hair.
-    if (r.human) { RHumanRecipe *h = NEW(RHumanRecipe, *r.human); h->hair = (RHumanHairOpt){0}; h->shapes = (RTexts){0}; h->bare_brow = h->bare_lid = false; OWN(h->fat); r.human = h; }
+    if (r.human) { RHumanRecipe *h = NEW(RHumanRecipe, *r.human); h->hair = (RHumanHairOpt){0}; h->shapes = (RTexts){0}; h->bare_brow = h->bare_lid = false; h->plain_eyes = true; OWN(h->fat); r.human = h; }
     if (r.beast) { RBeastRecipe *h = NEW(RBeastRecipe, *r.beast); h->shapes = (RTexts){0}; h->strands = false; r.beast = h; }
     OWN(r.lumps); OWN(r.panels); OWN(r.hides); OWN(r.stains); OWN(r.inks); OWN(r.grafts); OWN(r.hung); OWN(r.stuffs); OWN(r.holds); OWN(r.clips); OWN(r.blend); OWN(r.sets); OWN(r.opens);
     for (size_t i = 0; i < r.opens.n; i++) { ROpenWhat *w = &AT(r.opens, i).taken.what; w->parts = (uint32_t)AFTER(w->parts); }

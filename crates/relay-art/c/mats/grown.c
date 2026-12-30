@@ -1,6 +1,7 @@
 // src/rig/graft/paint.rs in C: what grows on a figure is painted with when nobody says: wet flesh that goes dark down a throat, yellowed teeth,
 // horn, an eye. Each is a stuff of its own, so a recipe can ask for it in a colour.
 #include "mats/ready.h"
+#include "stuff/orb.h"
 
 static D3 by3(D3 c, double k, double r, double b) { return d3(least(c.c[0] * k, 1.), least(c.c[1] * k * r, 1.), least(c.c[2] * k * b, 1.)); }
 /// Only where `mask` says, when there is one.
@@ -84,28 +85,11 @@ static RLayers horn_(Mem *m, const MatsLook *l) {
 #undef along
 
 static RLayers eyeball_(Mem *m, const MatsLook *l) {
-#define n(kind_, size_, s_) made_noise(PATTERN(made_pattern(kind_, (size_)), p_.octaves = 5; p_.seed = l->seed * 131 + s_;))
-#define by(c_, k) mats_dim(c_, (k))
-    D3 c = OWN("#b98a1f");
-    RField x = LESS(BY(MARKED("grown"), 2.), NUM(1.));
-    RField y = LESS(BY(MARKED("round"), 2.), NUM(1.));
-    // Radians from its front.
-    RField a = BY(POWER(PLUS(TIMES(x, x), TIMES(y, y)), 0.5), 3.2);
-    double r0 = 0.56;
-    RField ring = BY(a, 1. / r0);
-    RField rays = made_noise(PATTERN(made_pattern(PATTERN_KIND_FBM, 0.0016), p_.octaves = 3; p_.seed = l->seed + 31;));
-    RLayers v = {0};
-    ADD(v, .color = RAMP(STEPS(a, 0.6, 1.2), made_hex("#e9dccb"), made_hex("#dcb9a4"), made_hex("#a84c3c")), .rough = MAYBE(PLUS(NUM(0.05),
-        BY(n(PATTERN_KIND_FBM, 0.01, 33), 0.12))), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(0.)));
-    ADD(v, .color = ONE(d3(0.62, 0.07, 0.05)), .mask = MAYBE(BY(TIMES(STEPS(n(PATTERN_KIND_RIDGE, 0.0048, 32), 0.86, 0.98), STEPS(a, 0.6, 0.95)),
-        0.7)));
-    ADD(v, .color = RAMP(PLUS(BY(ring, 0.86), BY(LESS(rays, NUM(0.5)), 0.35)), by(c, 0.15), by(c, 0.5), by(c, 1.35), c, by(c, 0.6), by(c, 0.08)),
-        .mask = MAYBE(STEPS(ring, 1.06, 0.95)));
-    ADD(v, .color = ONE(d3(0.003, 0.003, 0.003)), .mask = MAYBE(STEPS(ring, 0.46, 0.38)));
-    return v;
+    GlobeEye e = stuff_flesh_eye(l->color);
+    e.seed = l->seed;
+    const RGlobes of = stuff_globes(m, &e, NULL, 0);
+    return stuff_globe_paint(m, &of);
 }
-#undef n
-#undef by
 
 static RLayers bone_of(Mem *m, const MatsLook *l, D3 c, double dirt, RField tone, RFieldMay mask) {
 #define n(kind_, size_, s_) made_noise(PATTERN(made_pattern(kind_, (size_)), p_.octaves = 5; p_.seed = l->seed * 131 + s_;))

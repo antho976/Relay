@@ -30,6 +30,8 @@ typedef struct {
 const char *figure_mark(const FigureCall *k, const char *but);           // folder_mark of the call
 Tree *service_rig(FigureCall *k);           // each NULL with `wrong`
 Tree *service_film(FigureCall *k);
+/// Of a .glb: its points, triangles and pictures as numpy reads them, and what is where in it. NULL or why not.
+const char *service_numbers(Mem *m, const uint8_t *file, size_t n, const char *name, unsigned threads, Bytes *out, Tree **said);
 Tree *service_convert(FigureCall *k);
 Tree *service_trace(FigureCall *k);
 /// trace.c: the same of as much of the figure as `want` says; that and what was left out of it in `made` and `unmade`.

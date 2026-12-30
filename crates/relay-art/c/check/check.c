@@ -950,7 +950,7 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
             // What is painted has its own picture, and is measured in pixels.
             if (!(wa.p[s] > 1e-6) || (mat && (has(&b->worn, mat) || (b->painted && sheet_of(&b->maps, mat))))) continue;
             // Water's places are metres of the way it runs, and seconds of its fall; goods are measured by the tool, and what shines has no picture.
-            bool runs = false, falls;
+            bool runs = recipe && mat && recipe_eyed(recipe, recipe_words(mat)), falls;
             for (size_t i = 0; recipe && mat && i < recipe->parts.n; i++) {
                 const RPart *p = &recipe->parts.p[i];
                 runs |= recipe_is(p->mat, mat) && (recipe_watery(&p->shape, &falls) || recipe_stony(&p->shape) || recipe_paved(&p->shape) || whole_thing(&p->shape, true) || recipe_shines(&p->shape));
@@ -1092,11 +1092,14 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     if (recipe && !recipe->itself && strncmp(b->name, "SM_Near", 7) && layer_of(of, "part", OF_U32)) made_so(&t, layer_of(of, "part", OF_U32));
     // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
     bool ready = recipe && recipe->itself, itself = ready || !strncmp(b->name, "SM_Near", 7), sculpted = net_marked(of), close = !looked && (rules->has_close ? rules->close : !scenic && (sculpted || b->painted));
-    for (size_t i = 0; i < b->looks.n && !itself; i++) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
+    // Eyes by themselves are to be put in a head of another file, and hang in the air until then.
+    bool eyes = recipe && recipe->eyes.n;
+    for (size_t i = 0; eyes && i < recipe->parts.n; i++) eyes = recipe_eyed(recipe, recipe->parts.p[i].mat);
+    for (size_t i = 0; i < b->looks.n && !itself; i++) if (!eyes || strcmp(b->looks.p[i].check, "floats")) tell(&t, b->looks.p[i].check, false, b->looks.p[i].message, b->looks.p[i].fix, b->looks.p[i].face);
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if (recipe && !looked && !(rules->has_close && !rules->close)) {
         Flags own = {0}, clay = {0};
-        for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s) || was_hit(s)); PUSH(m, clay, is_clay(s)); }
+        for (size_t i = 0; i < recipe->parts.n; i++) { const RShape *s = &recipe->parts.p[i].shape; PUSH(m, own, own_sides(s) || turned_well(s) || recipe_eyed(recipe, recipe->parts.p[i].mat) || was_hit(s)); PUSH(m, clay, is_clay(s)); }
         BuiltLooks l = unfinished(m, of, recipe, sculpted, &own, &clay, b->painted ? 1.f / mostf(b->maps.said.px_per_m, 1.f) : 0.f, threads);
         for (size_t i = 0; i < l.n; i++) {
             bool coarse = !strcmp(l.p[i].check, "coarse");

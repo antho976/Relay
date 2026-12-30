@@ -108,6 +108,7 @@ const char *recipe_paved(const RShape *s) {
     const RGrown *g = recipe_grown(s);
     return g && g->what.is == GROWN_KIND_ROAD && g->part < ROAD_PARTS ? LIKE[g->part] : NULL;
 }
+bool recipe_eyed(const RAssetRecipe *a, Text mat) { for (size_t i = 0; i < a->eyes.n; i++) if (recipe_alike(a->eyes.p[i].mat, mat) || recipe_alike(a->eyes.p[i].clear, mat)) return true; return false; }
 bool recipe_shines(const RShape *s) { const RGrown *g = recipe_grown(s); return g && (g->what.is == GROWN_KIND_GOTHIC || g->what.is == GROWN_KIND_CASTLE || (g->what.is == GROWN_KIND_TREE && g->part == 2)); }
 bool recipe_large(const RShape *s) {
     const RGrown *g = recipe_grown(s);

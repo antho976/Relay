@@ -87,6 +87,8 @@ typedef struct {
     float coat, coat_rough, glass, ior, shine;
     MatLaid clear_map;         // red: how much of its glass is glass there; the rest is as matte as any other thing of its colour
     bool thin;
+    bool lens;                 // the clear of an eye: it need not close, and light aimed for under it is found bent (render/lens.h)
+    V3 back;                   // of the light that falls through it into a pupil, how much goes back the way it came
     V3 absorb, dye;
     float soft;
     uint8_t soft_on;

@@ -186,6 +186,7 @@ Field stuff_field(Mem *m, const RField *f, const StuffKit *kit) {
         }
         case FIELD_SCALES: return above(&NEW(m, ScalesAsk, {.what = {STUFF_SCALES, SAID}, .of = f->scales})->what, 1);
         case FIELD_PRINT: return above(&NEW(m, PrintAsk, {.what = {STUFF_PRINT, word_of(m, call_json_text(m, recipe_way_RPrint(), &f->print))}, .kit = kit, .of = &f->print})->what, 1);
+        case FIELD_GLOBE: return above(&NEW(m, GlobeAsk, {.what = {STUFF_GLOBE, SAID}, .of = &f->globe.of, .is = f->globe.is_})->what, 1);
         default: give_up("a field of a kind there is not");
     }
 }
@@ -203,6 +204,7 @@ static Paint paint(Mem *m, const RPaint *p, const StuffKit *kit) {
         }
         case PAINT_OWN: return (Paint){.is = PAINT_SCAN, .scan = own_field(m, &(RFieldOwn){p->own, OWN_IS_COLOR}, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
         case RPAINT_PRINT: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, PrintAsk, {.what = {STUFF_PRINT, word_of(m, call_json_text(m, recipe_way_RPrint(), &p->print))}, .kit = kit, .of = &p->print, .color = true})};
+        case PAINT_GLOBE: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, GlobeAsk, {.what = {STUFF_GLOBE, word_of(m, call_json_text(m, recipe_way_RPaint(), p))}, .of = &p->globe})};
         case PAINT_STROKES: return (Paint){.is = PAINT_SCAN, .scan = strokes(m, p->strokes.of, STROKES_IS_PAINT, &p->strokes, word_of(m, call_json_text(m, recipe_way_RPaint(), p)), kit).what};
         case PAINT_BETWEEN: return (Paint){.is = PAINT_SCAN, .scan = NEW(m, BetweenAsk, {.what = {STUFF_BETWEEN, word_of(m, call_json_text(m, recipe_way_RPaint(), p))}, .at = &p->between.at, .of = p->between.is_.n ? p->between.is_.p->c : NULL, .many = p->between.is_.n, .each = 3, .sharp = p->between.sharp})};
         default: break;

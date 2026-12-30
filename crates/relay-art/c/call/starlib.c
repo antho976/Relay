@@ -603,7 +603,7 @@ CALL(do_done) {
     to->done = NEW(RDone, d);
     return self;
 }
-const Native call_ASSETS[] = {TAKES("box", do_box), TAKES("span", do_span), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("bolt", do_bolt), TAKES("add", do_add),
+const Native call_ASSETS[] = {TAKES("box", do_box), TAKES("span", do_span), TAKES("sheet", do_sheet), TAKES("lathe", do_lathe), TAKES("tube", do_tube), TAKES("loft", do_loft), TAKES("bolt", do_bolt), TAKES("add", do_add), TAKES("eye", call_globe),
     TAKES("spill", do_spill), TAKES("ply", do_ply), TAKES("hull", do_hull), TAKES("socket", do_socket), {"clear_hulls", do_clear_hulls, NULL, 0, NULL, NULL}, TAKES("used", do_used), TAKES("texture", do_texture), TAKES("done", do_done), TAKES("stages", call_stages)};
 const size_t call_N_ASSETS = COUNT(call_ASSETS);
 const HostType call_ASSET = {.name = "Asset", .methods = call_ASSETS, .n = COUNT(call_ASSETS), .attr = attr_asset, .show = show_asset, .same = same_asset, .hash = hash_asset};

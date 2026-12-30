@@ -9,6 +9,7 @@
 #pragma once
 #include "human/human.h"
 #include "human/rind.h"
+#include "globe/globe.h"
 #include "stuff/said.h"
 
 // ---- kinds.c
@@ -182,6 +183,9 @@ V3 beast_eye(const BeastHead *h);
 float beast_ball(const BeastHead *h);
 Axes3 beast_eye_axes(const BeastHead *h);                            // along its lids to the outer corner, over it, and the way it looks
 V3 beast_at_eye(const BeastHead *h, V3 p);
+/// Its eye (c/globe) and where the left one stands, its head `size` times as large.
+GlobeEye beast_globe(const BeastPlan *p, const BeastHead *h, float size);
+GlobeStand beast_globe_at(const BeastHead *h, float size);
 float beast_in_eye(const BeastHead *h, V3 p);                        // how far inside the opening between the lids; below zero outside
 float beast_lips_at(const BeastHead *h, float t);
 static inline float beast_corner(const BeastHead *h) { return AT(h->of.lips, 0).c[0]; }

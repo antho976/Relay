@@ -237,6 +237,7 @@ extern const Native comb_CALLS[]; extern const size_t comb_N_CALLS; Val comb_on_
 extern const Native call_CAVES[]; extern const size_t call_N_CAVES;             // cave.c
 extern const size_t call_N_MODELS, call_N_PATHS, call_N_TEXS, call_N_ASSETS, call_N_SOLIDS, call_N_ALONES, call_N_ON_SOLID, call_N_PHYSICS, call_N_WORLDS, call_N_PLACES, call_N_ROOMS, call_N_FORGES, call_N_FORGED, forged_N_ARMS, call_N_CARRIED;
 RShape call_grown(Star *s, const RGrownKind *what, uint32_t part, uint32_t level);      // world.c: part of what a generator makes, 0 close to
+Val call_globe(CALL_ARGS);                                      // globe.c: `a.eye()`
 Val call_stages(CALL_ARGS);                                     // stages.c: `a.stages()`
 Val snug_pieces(CALL_ARGS);                                                   // c/kit/calls.c
 Val call_later(Star *s, const char *name);

@@ -475,7 +475,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
     double at = now();
     b->faces = bake_raster(&b->mem, &b->layout, side, 2, threads, &b->layout.said.overlaps);
     // All fish of a shoal (fish/shoal.c) wear one picture, and mean to.
-    if (t->keep && mesh_layer(c->mesh, "mark:sea.along")) b->layout.said.overlaps = 0;
+    if (t->keep && (t->alike || mesh_layer(c->mesh, "mark:sea.along"))) b->layout.said.overlaps = 0;
     if (d) {
         if (!d->ready) ready(c, (float)t->cage);
         Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);
@@ -784,7 +784,7 @@ static const char *lay(Call *c, const Sheet *t, Set *s) {
 
     const UvSaid *u = &b->layout.said;
     Said said = {
-        .size = t->size, .pieces = u->pieces, .coverage = to(u->coverage, 1e3f), .stretch = to(u->stretch, 1e3f), .worst_stretch = to(u->worst, 1e3f), .px_per_m = roundf(u->density),
+        .size = t->size, .pieces = u->pieces, .coverage = to(u->coverage, 1e3f), .stretch = to(u->stretch, 1e3f), .worst_stretch = t->alike ? leastf(to(u->worst, 1e3f), 1.f) : to(u->worst, 1e3f), .px_per_m = roundf(u->density),
         .overlaps = u->overlaps, .has_high = d != NULL, .missed = d ? to(b->missed, 1e4f) : 0.f, .cage = d ? to(bake_cage(d->ready), 1e5f) : 0.f,
         .mean = to(done.mean, 1e3f), .dark = to(done.dark, 1e3f), .light = to(done.light, 1e3f), .memory_mb = memory(t->size, &done.files),
         .uv_ms = uv_ms, .bake_ms = to(bake_ms, 10.f), .paint_ms = ms(at), .notes = done.notes, .flaws = "",
@@ -913,7 +913,7 @@ static const char *no_part(Mem *m, const char *name, Words mats, const char *bef
 }
 static Sheet sheet_for(const Sheet *t, size_t k) {
     Sheet out = *t;
-    if (k) { out.size = t->sets.p[k - 1].size; out.margin = t->sets.p[k - 1].margin; }
+    if (k) { out.size = t->sets.p[k - 1].size; out.margin = t->sets.p[k - 1].margin; out.alike = t->sets.p[k - 1].keep; out.keep |= out.alike; }
     return out;
 }
 static void set_values(Mem *m, Mesh *mesh, const char *name, uint32_t by, Data d) { if (!mesh_set(m, mesh, name, by, &d)) give_up("a layer that is not as long as its mesh"); }

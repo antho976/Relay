@@ -1,12 +1,13 @@
 #include "stuff/looks.h"
 #include "stuff/made.h"
+#include "stuff/orb.h"
+#include "stuff/face.h"
 
 #define TINT(mask_, by) COAT(.color = ONE(blood), .mask = MAYBE(BY(mask_, by)))
 #define SHADE(c_, mask_) COAT(.color = ONE(c_), .multiply = true, .mask = MAYBE(mask_))
 #define FBM(size, s) noise(PATTERN_KIND_FBM, size, seed + (s))
 #define HEX(c) made_hex(c)
 static RField noise(RPatternKind kind, double size, uint32_t seed) { RPattern p = made_pattern(kind, size); p.seed = seed; return made_noise(p); }
-static RField layered(RPatternKind kind, double size, uint32_t octaves, uint32_t seed) { RPattern p = made_pattern(kind, size); p.octaves = octaves; p.seed = seed; return made_noise(p); }
 static RField stretched(RPatternKind kind, double size, D3 by, uint32_t octaves, uint32_t seed) { RPattern p = made_pattern(kind, size); p.octaves = octaves; p.seed = seed; p.stretch = by; return made_noise(p); }
 static RField spots(double size, double share, uint32_t seed) { RPattern p = made_pattern(PATTERN_KIND_SPOTS, size); p.seed = seed; p.share = share; return made_noise(p); }
 static RField say(RHideMarkIs is) { return (RField){.is = FIELD_HIDE, .hide = {.is_ = is}}; }
@@ -281,50 +282,19 @@ static void plain_head(Mem *m, const Own *o, RLayers *out) {
 
 // ------------------------------------------------------------------ eyes, mouth, hair
 
-static void plain_eye(Mem *m, const Own *o, RLayers *out) {
-    const LooksSkin *k = o->k;
-    const double cm = o->cm;
-    const D3 e = k->eyes;
-    RField ring = BY(is(o, FACE_IS_IRIS), 1. / 0.47), rays = layered(PATTERN_KIND_FBM, 0.0011 * cm / 0.0075, 3, k->seed + 51);
-    COAT(.color = RAMP(STEPS(is(o, FACE_IS_IRIS), 0.55, 1.25), HEX("#efe9e2"), HEX("#e6d8cf"), HEX("#cf9d92")), .rough = MAYBE(NUM(0.10)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(0.)));
-    COAT(.color = ONE(d3(0.8, 0.25, 0.2)), .mask = MAYBE(BY(TIMES(STEPS(layered(PATTERN_KIND_RIDGE, 0.005 * cm / 0.0075, 3, k->seed + 52), 0.9, 1.), STEPS(is(o, FACE_IS_IRIS), 0.6, 1.1)), 0.35)));
-    COAT(.color = RAMP(PLUS(BY(ring, 0.86), BY(PLUS(rays, NUM(-0.5)), 0.30)), made_dim(e, 0.12), made_dim(e, 0.35), made_to(e, d3(0.75, 0.55, 0.25), 0.18), made_lit(e, 1.35), made_dim(e, 0.8), made_dim(e, 0.12)),
-        .rough = MAYBE(NUM(0.05)), .mask = MAYBE(STEPS(ring, 1.05, 0.95)));
-    COAT(.color = ONE(d3(0.004, 0.004, 0.004)), .mask = MAYBE(STEPS(ring, 0.42, 0.36)));
-}
-static void eye_of(Mem *m, const Own *o, RLayers *out) {
-    const LooksSkin *k = o->k;
-    const uint32_t seed = o->seed;
-    const double cm = o->cm;
-    RField iris = is(o, FACE_IS_IRIS), ring = BY(iris, 1. / (double)o->r->face->iris), threads = is(o, FACE_IS_THREADS);
-#define VEIN(size, lo, s) STEPS(layered(PATTERN_KIND_RIDGE, size * cm / 0.0075, 4, k->seed + (s)), lo, 1.)
-    // No iris is one clear colour: it is greyer than it looks from afar, its threads part over darker pits, and a wavy
-    // edge runs round it a third of the way out.
-    double grey = made_luma(k->eyes);
-    // A dark eye's threads and ring are dark too: mixed with as much light colour as a blue one's, brown came out grey green.
-    double pale = within((grey - 0.01) / 0.09, 0., 1.);
-    // And under the wet of the eye it has to be the browner to be seen as brown at all.
-    D3 e = made_to(k->eyes, d3(grey, grey, grey), 0.22 * pale);
-    e = d3(e.c[0] * (1.9 - 0.9 * pale), e.c[1] * (1.35 - 0.35 * pale), e.c[2]);
-#define LIT(t, by) made_to(made_lit(e, 1.8), made_to(e, t, by), pale)
-    RPattern pit = made_pattern(PATTERN_KIND_SPOTS, 0.0011 * cm / 0.0075);
-    pit.share = 0.42;
-    pit.warp = 0.5;
-    pit.seed = k->seed + 55;
-    RField wavy = PLUS(PLUS(ring, BY(FBM(0.0013 * cm / 0.0075, 56), 0.22)), BY(threads, 0.08));
-    // Not white: warm and grey, darker and redder to the corners, with veins that come in from them.
-    COAT(.color = RAMP(STEPS(iris, 0.52, 1.22), HEX("#c4bab1"), HEX("#b9a99e"), HEX("#a5857a")), .rough = MAYBE(NUM(0.10)), .metal = MAYBE(NUM(0.)), .height = MAYBE(NUM(0.)));
-    COAT(.color = ONE(d3(0.62, 0.22, 0.18)), .mask = MAYBE(BY(TIMES(PLUS(BY(VEIN(0.0048, 0.88, 52), 0.6), BY(VEIN(0.0024, 0.90, 53), 0.35)), STEPS(iris, 0.62, 1.15)), 0.55)));
-    COAT(.color = ONE(d3(0.66, 0.30, 0.27)), .mask = MAYBE(BY(is(o, FACE_IS_INNER), 0.75)));
-    COAT(.color = RAMP(PLUS(BY(threads, 0.75), BY(FBM(0.0016 * cm / 0.0075, 54), 0.25)), made_dim(e, 0.20), made_dim(e, 0.72), LIT(d3(0.95, 0.90, 0.80), 0.30)), .rough = MAYBE(NUM(0.05)), .mask = MAYBE(STEPS(ring, 1.06, 0.92)));
-    SHADE(d3(0.42, 0.40, 0.40), BY(TIMES(TIMES(STEPS(made_noise(pit), 0.05, 0.55), STEPS(ring, 0.55, 0.70)), STEPS(ring, 1., 0.88)), 0.60));
-    COAT(.color = ONE(LIT(d3(0.80, 0.72, 0.58), 0.30)), .mask = MAYBE(BY(TIMES(TIMES(STEPS(wavy, 0.62, 0.72), STEPS(wavy, 0.86, 0.75)), STEPS(threads, 0.3, 0.8)), 0.45)));
-    // A warmer ring round the pupil, and the dark edge where the iris goes under the white.
-    COAT(.color = ONE(LIT(d3(0.52, 0.33, 0.14), 0.65)), .mask = MAYBE(BY(TIMES(STEPS(ring, 0.66, 0.36), PLUS(BY(threads, 0.7), NUM(0.2))), 0.7)));
-    SHADE(d3(0.16, 0.15, 0.16), BY(TIMES(STEPS(ring, 0.72, 0.96), STEPS(ring, 1.16, 0.98)), 0.70));
-    COAT(.color = ONE(d3(0.006, 0.006, 0.006)), .mask = MAYBE(STEPS(PLUS(ring, BY(threads, 0.05)), 0.40, 0.34)));
-    // The shadow of the upper lid and its lashes.
-    SHADE(d3(0.22, 0.17, 0.17), BY(is(o, FACE_IS_UNDER), 0.85));
+static RLayers eye_of(Mem *m, const Own *o) {
+    GlobeEye e = facial_globe(o->r->face);
+    globe_dye(&e, narrow(o->k->eyes));
+    e.seed = o->k->seed;
+    const GlobeStand left = facial_globe_at(o->r->face), at[2] = {left, globe_other(&left)};
+    const RGlobes of = stuff_globes(m, &e, at, 2);
+    RLayers all = stuff_globe_paint(m, &of), *out = &all;
+    // The shadow of the upper lid and its lashes, for a game that throws none so small; and red at the inner corner.
+    if (o->r->caged) {
+        COAT(.color = ONE(d3(0.66, 0.30, 0.27)), .mask = MAYBE(BY(is(o, FACE_IS_INNER), 0.75)));
+        SHADE(d3(0.22, 0.17, 0.17), BY(is(o, FACE_IS_UNDER), 0.45));
+    }
+    return all;
 }
 static void teeth_of(Mem *m, const Own *o, RLayers *out) {
     const uint32_t seed = o->seed;
@@ -396,18 +366,17 @@ bool looks_person(Mem *m, const LooksPerson *r, const LooksSkin *k, const LooksH
     size_t bare_of = skin.n;
     looks_marks(m, k->seed, own.coarse, &skin);
     if (r->brute) looks_leathery(m, own.coarse, &skin);
-    RLayers trunk = same(m, skin), head = same(m, skin), mouth = {0}, eye = {0}, teeth = {0}, hair = {0};
+    RLayers trunk = same(m, skin), head = same(m, skin), mouth = {0}, teeth = {0}, hair = {0};
     trunk_of(m, o, bare_of, &trunk);
     if (r->trunk) underwear(m, o, &trunk);
     if (r->caged) looks_face(m, r, k, own.cm, &head); else plain_head(m, o, &head);
-    if (r->caged) eye_of(m, o, &eye); else plain_eye(m, o, &eye);
     mouth_of(m, o, &mouth);
     teeth_of(m, o, &teeth);
     hair_of(m, o, &hair);
     PUSH(m, *all, (RTextMat){T("Skin"), {trunk}});
     PUSH(m, *all, (RTextMat){T("Head"), {head}});
     PUSH(m, *all, (RTextMat){T("Mouth"), {mouth}});
-    PUSH(m, *all, (RTextMat){T("Eye"), {eye}});
+    PUSH(m, *all, (RTextMat){T("Eye"), {eye_of(m, o)}});
     PUSH(m, *all, (RTextMat){T("Teeth"), {teeth}});
     PUSH(m, *all, (RTextMat){T("Hair"), {hair}});
     if (!r->brute) return true;

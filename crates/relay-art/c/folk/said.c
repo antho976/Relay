@@ -472,6 +472,12 @@ void folk_taken(Star *s) {
             if (!o->pieces.p[k].on) continue;
             const RFigureRecipe *was = &r->figures.p[at++]; FolkPiece *p = &o->pieces.p[k];
             p->on = NEW(RFigureRecipe, *was);
+            // All of a crowd is on one sheet, its eyes too: what gave them a picture of their own (call/settle.c) is taken off again.
+            if (was->texture) {
+                RTexture *t = NEW(RTexture, *was->texture); t->sets = (RTexSets){0};
+                for (size_t i = 0; i < was->texture->sets.n; i++) if (!was->texture->sets.p[i].keep) ADD(t->sets, was->texture->sets.p[i]);
+                if (t->sets.n < was->texture->sets.n) ((RFigureRecipe *)(uintptr_t)p->on)->texture = t;
+            }
             recipe_say_whole(&own, &b, recipe_way_RFigureRecipe(), p->on);
             recipe_say_whole(&own, &b, recipe_way_RTexts(), &p->mats);
         }

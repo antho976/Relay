@@ -269,7 +269,7 @@ RTexts graft_mats(Mem *m, const RGrafts *of) {
         Painted p[2];
         int n = painted(&AT(*of, i), p);
         // An eye's ball comes before its lids.
-        if (AT(*of, i).what.is == GRAFT_WHAT_EYE) { PUSH(m, out, p[1].name); PUSH(m, out, p[0].name); }
+        if (AT(*of, i).what.is == GRAFT_WHAT_EYE) { PUSH(m, out, p[1].name); PUSH(m, out, stuff_grown_clear(m, &AT(*of, i).what.eye)); PUSH(m, out, p[0].name); }
         else for (int k = 0; k < n; k++) PUSH(m, out, p[k].name);
     }
     return out;
@@ -294,7 +294,8 @@ bool graft_painted(Mem *m, const RGrafts *of, RTextMats *mats) {
             MatsLook look = mats_usual();
             if (g->what.is == GRAFT_WHAT_CRUST) look.color = g->what.crust.color;
             RTextMat one = {.a = p[k].name};
-            if (!mats_grown(m, recipe_words(p[k].kind), &look, &one.b.layers)) continue;
+            if (g->what.is == GRAFT_WHAT_EYE && k == 1) { const GlobeEye e = stuff_grown_eye(&g->what.eye); const RGlobes said = stuff_globes(m, &e, NULL, 0); one.b.layers = stuff_globe_paint(m, &said); }
+            else if (!mats_grown(m, recipe_words(p[k].kind), &look, &one.b.layers)) continue;
             if (!any) own_list(m, mats);
             any = true;
             PUSH(m, *mats, one);

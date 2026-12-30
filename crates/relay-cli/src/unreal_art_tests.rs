@@ -559,6 +559,10 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let wall = special(&wall, || Some((0.25, 0.11)), || 0.).unwrap();
     assert_eq!((&wall["Round"], &wall["Edge"], &wall["Dust"]), (&json!(0.), &json!([0.5, 0.7, 0.62]), &json!(0.02)));
     assert_eq!((&deep["Edge"], &deep["Dust"]), (&json!([1., 1., 1.]), &json!(0.)));
+    // An eye's clear front: as deep as it says and no ball, whatever its mesh measures, and no dust on it.
+    let front = json!({"name": "CorneaCat", "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_ior": {"ior": 1.336}, "KHR_materials_volume": {"thicknessFactor": 0.0036}}, "pbrMetallicRoughness": {}});
+    let front = special(&front, || Some((2.4, 0.95)), || 0.).unwrap();
+    assert_eq!((&front["Thick"], &front["Round"], &front["Dust"], &front["IOR"]), (&json!(0.36), &json!(0.), &json!(0.), &json!(1.336)));
     // Rubber that is seen through: a thin sheet that bends nothing, a quarter of it its own colour, and no dust of window glass on it.
     let rubber = json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 0.75}}, "extras": {"relay": {}}, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}});
     let rubber = special(&rubber, || None, || 0.).unwrap();

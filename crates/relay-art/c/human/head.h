@@ -104,7 +104,13 @@ MienCut mien_open(Mem *m, Rind *s, const RHumanFace *f, unsigned threads);
 void mien_lids(Mem *m, Rind *s, MienMarks *marks, Edges rims, V3 eye, V3 ahead, float ball);
 /// A ball for the left eye, its pole ahead so that iris and pupil lie in rings; its hidden back is left out. `fine`, here and below: 0 in the
 /// smallest figure, 1 where triangles are plenty.
-Rind mien_eye(Mem *m, const RHumanFace *f, float fine);
+/// The left eye: what is painted, on a picture of its own (`uv`), and the clear skin before it. `close`: rounder.
+typedef struct { Rind ball, clear; V2s uv, clear_uv; } MienEye;
+MienEye mien_eye(Mem *m, const RHumanFace *f, float fine, bool close);
+/// The bare ball of a body that only bears what is laid on it (`plain_eyes`).
+Rind mien_eye_plain(Mem *m, const RHumanFace *f, float fine);
+/// How many triangles the head gives up for one eye. What an eye has beyond that comes on top: the head, and the hair and cloth on it, are the same whatever its eyes are made of.
+size_t mien_eye_paid(const RHumanFace *f, float fine);
 Rind mien_ball(Mem *m, V3 at, float big);
 /// A strip along a line, its cross cut a lens so wide and thick at each point, closed at both ends.
 Rind mien_lens(Mem *m, V3s line, V3s up, V3s out, Floats wide, Floats thick);

@@ -504,7 +504,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
         // Nor what stood in it.
         for (size_t k = 0; k < meshes.n; k++) {
             const Ids of = layer_of(&meshes.p[k], "mat"); Flags keep = {0}; bool all = true;
-            for (size_t t = 0; t < of.n; t++) { const char *mat = AT(mats.names, of.p[t]); bool is = strcmp(mat, "Eye") && strcmp(mat, "Teeth") && strcmp(mat, "Mouth"); all &= is; PUSH(m, keep, is); }
+            for (size_t t = 0; t < of.n; t++) { const char *mat = AT(mats.names, of.p[t]); bool is = strcmp(mat, "Eye") && !globe_is_clear(mat) && strcmp(mat, "Teeth") && strcmp(mat, "Mouth"); all &= is; PUSH(m, keep, is); }
             if (!all) meshes.p[k] = mesh_keep(m, &meshes.p[k], keep);
         }
         fig_box_uv(m, &blank);

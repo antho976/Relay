@@ -31,6 +31,12 @@ bool whole_body(Mem *m, const Human *made, const Figure *f, SlotAsk slot, WholeB
         const HumanGroup *g = &AT(made->parts, i);
         Mesh x = mesh_of_tris(m, g->at, g->tris);
         solid_box_uv(m, &x, 0, 1., (D2){{0., 0.}});
+        if (g->uv.n) {
+            Data on = {.kind = OF_V2};
+            on.v2 = (V2s){0};
+            for (size_t t = 0; t < g->tris.n; t++) for (int k = 0; k < 3; k++) PUSH(m, on.v2, AT(g->uv, AT(g->tris, t).v[k]));
+            if (!mesh_set(m, &x, "uv", BY_CORNER, &on)) give_up("a layer of another length");
+        }
         size_t n = faces_of(&x);
         Data mat = {.kind = OF_U32};
         mat.u32 = (Ids){0};

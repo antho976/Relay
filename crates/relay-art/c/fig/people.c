@@ -15,7 +15,7 @@
 const char *fig_word(Mem *m, Text t) { size_t cap = 0; char *o = mem_grow(m, NULL, &cap, t.n + 1, 1); copy(o, t.p, t.n); o[t.n] = 0; return o; }
 HumanRecipe fig_told(Mem *m, const RHumanRecipe *h) {
     HumanRecipe o = {.kind = fig_word(m, h->kind), .height = h->height, .masc = h->masc, .muscle = h->muscle, .weight = h->weight, .age = h->age, .legs = h->legs, .arms = h->arms, .shoulders = h->shoulders, .hips = h->hips,
-        .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid, .has_hair = h->hair.is};
+        .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid, .plain_eyes = h->plain_eyes, .has_hair = h->hair.is};
     for (size_t i = 0; i < FACE_SLIDERS && i < h->face.n; i++) SPOT(o.face, i) = h->face.p[i];
     if (h->hair.is) { const RHumanHair *r = &h->hair.v; o.hair = (HumanHair){fig_word(m, r->style), fig_word(m, r->mat), r->color.is, r->color.v, r->long_, r->thick, r->seed, r->beard, r->tris}; }
     for (size_t i = 0; i < h->shapes.n; i++) PUSH(m, o.shapes, fig_word(m, h->shapes.p[i]));

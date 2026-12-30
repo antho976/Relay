@@ -26,6 +26,7 @@ typedef struct {
     double face[FACE_SLIDERS];
     bool brows;                     // lashes and eyebrows as hair, not only paint
     uint32_t seed;                  // another person of the same kind for each number
+    bool plain_eyes;                // bare balls, on a body that only bears what is laid on it
     bool bare_brow, bare_lid;       // those of `groom()` grow in place of its brows, and of its lashes
     bool has_hair; HumanHair hair;
     Words shapes;                   // face shapes ready made, by name
@@ -41,8 +42,9 @@ LIST(HumanMore, HumanMores);
 typedef struct { const char *name; V3s by; } HumanMove;
 LIST(HumanMove, HumanMoves);
 /// Triangles not joined to those of another group. up: how each point faces, off the skin before it was made of few triangles; still: on a
-/// head made from the cage or the scans what each point is on the usual one, as visage's marks have them; empty for the rest.
-typedef struct { V3s at; Tris tris; Words mats; SharesList hang; HumanMoves moves; V3s up; Sixes still; } HumanGroup;
+/// head made from the cage or the scans what each point is on the usual one, as visage's marks have them; empty for the rest. uv: where each lies
+/// on a picture that is its own (an eye's), or none.
+typedef struct { V3s at; Tris tris; Words mats; SharesList hang; HumanMoves moves; V3s up; Sixes still; V2s uv; } HumanGroup;
 LIST(HumanGroup, HumanGroups);
 /// The skin first. What a point hangs on is a place in `names`.
 typedef struct { HumanGroups parts; Words names; } Human;

@@ -85,10 +85,10 @@ f.ink("skull", at="spine_05:.4@25", size=.13)  sun moon star eye skull serpent b
   glow=0 (to 5), both=True, seed=, on="Shirt" on that instead: a number on a back is at="spine_04@180". Fine lines want size=4096
 Bodies that are no men: f.human(without=["face"]): one even curve from brow to chin (human child elf). f.human(without=["head", "arms"]); without="legs" (a tail, a coil or smoke goes on from the hips: bones on "pelvis", f.cap() along them,
   melt=.05 the first, .01 the rest); or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg() put on them. On any skin, painted by themselves (in texture(): Flesh Fang Eyeball Horn Bone).
-  All take seed=, both=True (the other side too), and another material by flesh= fang= ball=, mat= (of horn and crust):
+  All take seed=, both=True (the other side too), and another material by flesh= fang= ball= (an eye that looks otherwise wants its own), mat= (of horn and crust):
   f.maw("spine_03:.35@0", teeth=26)  a mouth cut there with lip, gums, throat; as wide= high= deep= as fits, or metres; a slit by high=,
     turn=90 stands it up; long= bend=48 uneven=.5 missing=.06 rows=1 (to 4) are its teeth, tongue= metres, lip= its thickness, drawn=.6 how creased the skin round it is
-  f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, turn=0)  with lids
+  f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, turn=0, kind="cat", color=)  with lids; kinds: art_spec("eyes")
   f.horn("temples", "horn", long, thick, bend, turn=0, lean, uneven=0)  horn .24 claw .032 spike .07 tusk .13 thorn .028 long; at brow temples crown (a pair), hands or feet
     (one on every finger or toe), or a place (one; both=True); bend=75 (300: a ring); turn: where it curves to, 0 up 180 down; lean=25 off upright; to="spine_05:.5@180", many=7 a row
   f.crust(["shoulders", "forearms", "brow"], "plates", much=.5, spikes=.3)  cracked bone growing out of the skin, each plate stiff as it bends;

@@ -1,5 +1,6 @@
 #include "hide/coats.h"
 #include "stuff/made.h"
+#include "globe/globe.h"
 
 typedef struct { const RHideMarks *of; uint32_t seed; } Said;
 static RField marked(Mem *m, Said s, RHideMarkIs is) { return (RField){.is = FIELD_HIDE, .hide = {s.of ? made_copy(m, s.of, 1, sizeof *s.of) : NULL, is}}; }
@@ -176,7 +177,7 @@ bool hide_stain_on(const RStainRecipe *h, Text mat, RTexts skins) {
     if (h->on.n) return among(h->on, mat);
     if (is(h->kind, "dead")) return among(skins, mat);
     // Eyes keep clear of it. A maw's own flesh is wet and red as it is; what lies round a maw is on the skin round it.
-    if (is(mat, "Eye") || is(mat, "Eyeball") || is(mat, "Lash") || is(mat, "Lashes") || is(mat, "Flesh")) return false;
+    if (is(mat, "Eye") || is(mat, "Eyeball") || (mat.n >= sizeof GLOBE_CLEAR - 1 && !memcmp(mat.p, GLOBE_CLEAR, sizeof GLOBE_CLEAR - 1)) || is(mat, "Lash") || is(mat, "Lashes") || is(mat, "Flesh")) return false;
     return !((is(h->kind, "wet") || is(h->kind, "sweat") || is(h->kind, "grime") || is(h->kind, "dust") || is(h->kind, "snow") || is(h->kind, "frost")) && (is(mat, "Mouth") || is(mat, "Teeth")));
 }
 bool hide_ink_on(const RInkRecipe *h, Text mat, RTexts skins) { return among(h->on.n ? h->on : skins, mat); }

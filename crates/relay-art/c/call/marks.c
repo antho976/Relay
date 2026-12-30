@@ -65,7 +65,7 @@ bool call_known_there(const RField *f) {
     switch (f->is) {
         case FIELD_AO: case FIELD_EDGE: case FIELD_CAVITY: case FIELD_THIN: case FIELD_PROUD: case FIELD_BESIDE: case FIELD_RIM: case FIELD_CREASE: case FIELD_RAISED: case FIELD_SUNK: case FIELD_FLAT:
         case FIELD_ORNAMENT: case FIELD_SEWN: case FIELD_PUNCH: case FIELD_HIDE: case FIELD_PELT: case FIELD_VISAGE: case FIELD_ADOPT: case FIELD_OWN: case FIELD_MARGIN: case FIELD_RUNS:
-        case FIELD_STROKES: case FIELD_JOINT: return false;
+        case FIELD_STROKES: case FIELD_GLOBE: case FIELD_JOINT: return false;
         case FIELD_OP: for (size_t i = 0; i < f->op.of.n; i++) if (!call_known_there(&f->op.of.p[i])) return false; return true;
         case FIELD_STEP: return call_known_there(f->step.of);
         case FIELD_CURVE: return call_known_there(f->curve.of);

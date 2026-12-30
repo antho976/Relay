@@ -1,4 +1,5 @@
 #include "stuff/asks.h"
+#include "stuff/orb.h"
 #include "stuff/adopted.h"
 #include "stuff/printed.h"
 #include "stuff/course.h"
@@ -529,9 +530,37 @@ static void run_scan(const StuffFound *o, const ScanAsk *a, const Batch *b, cons
     scan_read(&l, a->is, b->p, b->n, out);
     scan_let_go(&l);
 }
+/// Eyes: each place is the nearest one's. Of one that stands nobody knows where (f.eye()) the ball's own marks say how far round from its front a place is.
+typedef struct { GlobeEye e; const RGlobeStands *at; const Batch *b; const Mark *across, *up; } GlobesSeen;
+static GlobesSeen globes_seen(const GlobeAsk *a, const Batch *b, const Scene *s) {
+    GlobesSeen o = {.e = stuff_globe(a->of), .at = &a->of->stands, .b = b};
+    for (size_t i = 0; i < s->marks.n && !o.at->n; i++) { if (!strcmp(s->marks.p[i].name, globe_MARKS[0])) o.across = &s->marks.p[i]; if (!strcmp(s->marks.p[i].name, globe_MARKS[1])) o.up = &s->marks.p[i]; }
+    return o;
+}
+static float mark_at(const Mark *m, const Round *r) { return m->v.p[r->v[0]] * r->w[0] + m->v.p[r->v[1]] * r->w[1] + m->v.p[r->v[2]] * r->w[2]; }
+static GlobeLook globe_at(const GlobesSeen *g, size_t i) {
+    if (!g->at->n) {
+        const Round *r = i < g->b->of.n ? &g->b->of.p[i] : NULL;
+        return globe_look(&g->e, g->across && g->up && r ? globe_marked(mark_at(g->across, r), mark_at(g->up, r)) : v3(0.f, 0.f, -1.f));
+    }
+    const V3 p = g->b->p.p[i];
+    GlobeStand s = {0}; float best = FLT_MAX;
+    for (size_t k = 0; k < g->at->n; k++) { const RGlobeStand *o = &g->at->p[k]; const float d = len(sub(p, narrow(o->at))); if (d < best) { best = d; s = (GlobeStand){narrow(o->at), {narrow(o->x), narrow(o->y), narrow(o->z)}}; } }
+    return globe_seen(&g->e, &s, p);
+}
+static void run_globe(const GlobeAsk *a, const Batch *b, const Scene *s, Floats out) {
+    const GlobesSeen g = globes_seen(a, b, s);
+    for (size_t i = 0; i < out.n; i++) { const GlobeLook l = globe_at(&g, i); out.p[i] = a->is == GLOBE_IS_ROUGH ? l.rough : a->is == GLOBE_IS_PUPIL ? l.pupil : l.rise * g.e.r; }
+}
+
 static bool color_scan(void *of, const void *scan, Batch *b, const Scene *s, V3s out) {
     (void)of;
     if (((const What *)scan)->is == STUFF_OWN) { const OwnAsk *a = scan; own_run(a->file, OWN_IS_COLOR, b, out.p->c, out.n * 3); return true; }
+    if (((const What *)scan)->is == STUFF_GLOBE) {
+        const GlobesSeen g = globes_seen(scan, b, s);
+        for (size_t i = 0; i < out.n; i++) out.p[i] = globe_at(&g, i).color;
+        return true;
+    }
     if (((const What *)scan)->is == STUFF_BETWEEN) { const BetweenAsk *a = scan; brush_between(a->at, a->of, a->many, a->each, a->sharp, b->p, out.p->c); return true; }
     if (((const What *)scan)->is == STUFF_STROKES) {
         if (s->above.run) s->above.run(s->above.of, scan, b, s, (Floats){out.p->c, out.n * 3, 0}); else run_strokes(NULL, scan, b, (Floats){out.p->c, out.n * 3, 0});
@@ -607,6 +636,7 @@ static void run_any(void *of, const void *what, Batch *b, const Scene *s, Floats
             if (((const PrintAsk *)what)->color) printed_color(uv, what, b, (V3s){(V3 *)(void *)out.p, out.n / 3, 0}); else printed_run(uv, what, b, out);
             return;
         }
+        case STUFF_GLOBE: run_globe(what, b, s, out); return;
         default: give_up("a surface nobody here knows");
     }
 }
@@ -650,6 +680,7 @@ static bool marks_of(void *of, Mem *m, const What *what, Words *add_) {
     (void)of;
     if (what->is == STUFF_SCALES) { PUSH(m, *add_, "sea.along"); PUSH(m, *add_, "sea.round"); return true; }
     if (what->is == STUFF_VISAGE || what->is == STUFF_PLUME) for (int k = 0; k < VISAGE_MARKS; k++) PUSH(m, *add_, visage_marks[k]);
+    if (what->is == STUFF_GLOBE && !((const GlobeAsk *)(const void *)what)->of->stands.n) for (int k = 0; k < 2; k++) PUSH(m, *add_, globe_MARKS[k]);
     if (what->is == STUFF_ADOPT && !((const AdoptedAsk *)(const void *)what)->laid.is) {
         const AdoptMarks names = adopt_marks(((const AdoptedAsk *)(const void *)what)->path);
         for (int k = 0; k < 4; k++) PUSH(m, *add_, lasting(m, names.is[k]));

@@ -10,12 +10,12 @@ const char *call_ended(Star *s, Text t) { char *o = star_room(s, t.n + 1); copy(
 static Text kept(const char *t) { return recipe_words(t ? t : ""); }
 static void noted(Star *s, const HumanRecipe *h, RHumanRecipe *o) {
     *o = (RHumanRecipe){.kind = kept(h->kind), .height = h->height, .masc = h->masc, .muscle = h->muscle, .weight = h->weight, .age = h->age, .legs = h->legs, .arms = h->arms, .shoulders = h->shoulders, .hips = h->hips,
-        .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid};
+        .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid, .plain_eyes = h->plain_eyes};
     for (size_t i = 0; i < FACE_SLIDERS; i++) ADD(o->face, h->face[i]);
 }
 HumanRecipe call_human_made(Star *s, const RHumanRecipe *h) {
     HumanRecipe o = {.kind = call_ended(s, h->kind), .height = h->height, .masc = h->masc, .muscle = h->muscle, .weight = h->weight, .age = h->age, .legs = h->legs, .arms = h->arms, .shoulders = h->shoulders, .hips = h->hips,
-        .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid, .has_hair = h->hair.is};
+        .head = h->head, .neck = h->neck, .hands = h->hands, .feet = h->feet, .hunch = h->hunch, .tris = h->tris, .brows = h->brows, .seed = h->seed, .bare_brow = h->bare_brow, .bare_lid = h->bare_lid, .plain_eyes = h->plain_eyes, .has_hair = h->hair.is};
     for (size_t i = 0; i < FACE_SLIDERS && i < h->face.n; i++) o.face[i] = AT(h->face, i);
     if (h->hair.is) { const RHumanHair *r = &h->hair.v; o.hair = (HumanHair){call_ended(s, r->style), call_ended(s, r->mat), r->color.is, r->color.v, r->long_, r->thick, r->seed, r->beard, r->tris}; }
     for (size_t i = 0; i < h->shapes.n; i++) ADD(o.shapes, call_ended(s, AT(h->shapes, i)));
