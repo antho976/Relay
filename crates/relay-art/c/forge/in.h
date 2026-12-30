@@ -184,6 +184,9 @@ void carve_skin(const RCarving *c, unsigned threads, Loft *out);
 Why arm_mats(Mem *m, const RArm *a, ForgeMats *out);                        // why: something it is told by is not there
 Why arm_mesh(Mem *m, const RArm *a, uint8_t part, unsigned threads, Mesh *out);
 
+// ---- strung.c: straps, ropes and cords that end in the air or go through things; `faces`: those of each part
+void strung_looks(Mem *m, const Mesh *mesh, const RParts *parts, const Whichs *faces, unsigned threads, ForgeLooks *out);
+
 // ---- gun.c
 #include "forge/gun_said.h"
 Gun gun_said(Mem *m, const RGun *g);                                        // forge.c: a recipe's gun as the guns' own files have it

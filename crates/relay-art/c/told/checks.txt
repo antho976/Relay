@@ -13,7 +13,7 @@ texel = 1.0  # UV metres per metre
 texels = [150, 40000]  # of texture(): pixels a metre
 texture_max = 4096  # pixels a side
 texture_mb = 90  # on the graphics card, one asset
-close = true  # seen from arm's length (untold: if painted or sculpted): coarse, untouched, unbaked, unfastened, loose_end, off_centre
+close = true  # seen from arm's length (untold: if painted or sculpted): coarse, untouched, unbaked, unfastened, loose_end, through, off_centre
 [[class]]  # the first whose match fits; the rest from [defaults]
 name = "prop"
 match = ["SM_Knob", "SM_Tap*"]

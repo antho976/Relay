@@ -13,7 +13,7 @@ static bool one_of(const char *w, const char *all) {
 /// How much of a finding of `check` a player sees.
 static float worth(const char *check, bool error) {
     float w = one_of(check, "torn shows plate inside_out flipped poke clip held hinge facing") ? 85.f
-        : one_of(check, "loose cloth jump slide ground floats open loop expect stretch") ? 65.f
+        : one_of(check, "loose through cloth jump slide ground floats open loop expect stretch") ? 65.f
         : one_of(check, "balance coarse untouched unfastened buried loose_end off_centre") ? 35.f
         : one_of(check, "uv_overlap uv_stretch black white weights weight lifeless bake_miss size") ? 30.f
         : one_of(check, "unbaked texel materials pivot") ? 14.f

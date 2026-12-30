@@ -313,7 +313,7 @@ bool duty_probe_places(Duty *a, const char *rel, const Bytes *file, const CheckF
         }
         if (!is || has) continue;
         if (!is->has_put) { faults_beside(m, out, is->check); continue; }
-        static const char *const PIECE[] = {"floats", "unfastened", "loose_end", "off_centre", "inside_out", NULL}, *const SIDE_[] = {"coarse", "untouched", NULL};
+        static const char *const PIECE[] = {"floats", "unfastened", "loose_end", "through", "off_centre", "inside_out", NULL}, *const SIDE_[] = {"coarse", "untouched", NULL};
         SightHow how = SIGHT_HERE;
         for (int k = 0; PIECE[k]; k++) if (!strcmp(is->check, PIECE[k])) how = SIGHT_PIECE;
         for (int k = 0; SIDE_[k]; k++) if (!strcmp(is->check, SIDE_[k])) how = SIGHT_SIDE;

@@ -352,5 +352,6 @@ ForgeLooks unheld_looks(Mem *m, const Mesh *mesh, const RParts *parts, unsigned 
     astray(&l, &out);
     buried(&l, &out);
     unfastened(&l, &out);
+    strung_looks(m, mesh, parts, l.faces, threads, &out);
     return out;
 }
