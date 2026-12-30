@@ -511,12 +511,13 @@ elif of == "hewn":
     dict_of(["front", "right", "back", "left", "top", "below", "bottom", '"turn":', '"tilt":', '"lens":', '"box":', '"polygon":', "[", "]", "1e308", "-0"])
 elif of == "ktx":
     dict_of(["KTXwriter"], [struct.pack("<I", 0xFD2FB528), bytes([0xAB]) + b"KTX 20" + bytes([0xBB, 13, 10, 26, 10])] + [struct.pack("<I", x) for x in (37, 43, 157, 158, 165, 166, 171, 172)])
-elif of in ("glb", "model", "small", "retopo"):
+elif of in ("glb", "model", "small", "retopo", "eye"):
     for b in list(glbs()) + (list(glbs_more()) if of not in ("model", "retopo") else []):
         put(b)
-    if of == "model":
+    if of in ("model", "eye"):
         for b in looked_glbs():
             put(b)
+    if of == "model":
         for b in pngs():  # a picture alone is a model too: a sheet that shows it
             put(b)
         put(read(os.path.join(top, "tests/c_fig/body.fbx")))
