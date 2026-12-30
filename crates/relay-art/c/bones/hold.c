@@ -12,6 +12,7 @@ LIST(Reach, Reaches);
 typedef struct { const BonesFound *b; const Mesh *mesh; Reaches all; Ids head; SharesList out; Floats wide; Mem *m; } Holding;
 static const float OVER = 0.9f;                                // from the line between two limbs so many of the thinner's thicknesses to either side both hold
 
+LIST(Ids, IdsEach);
 typedef struct { uint32_t v; float far, along; } Seed;
 LIST(Seed, Seeds);
 static Seeds seeds_of(Mem *m, const BonesFound *b, size_t row) {
@@ -130,6 +131,54 @@ static Shares but_four(Shares w) {
     if (best[4] < 0.99f * best[0]) for (size_t i = 0; i < w.n; i++) w.p[i].by = mostf(w.p[i].by - best[4], 0.f);
     return w;
 }
+// ---- what lies on another skin, or sits on it
+/// The skin of some shells as a tree; `face`: which of the mesh each of its triangles is, `corner`: which three spots.
+typedef struct { Bvh tree; Tris corner; Ids shell; } Under;
+static Under under_of(Mem *m, V3s at, const Mesh *whole, const Ids *shell, const Flags *but, unsigned threads) {
+    Under o = {0}; Tri3s t = {0};
+    for (size_t f = 0; f < faces_of(whole); f++) {
+        const uint32_t a = whole->from.p[f], z = whole->from.p[f + 1], first = AT(whole->corners, a);
+        if (but && AT(*but, AT(*shell, first))) continue;
+        for (uint32_t c = a + 1; c + 1 < z; c++) { const Tri q = {{first, AT(whole->corners, c), AT(whole->corners, c + 1)}}; PUSH(m, o.corner, q); PUSH(m, o.shell, AT(*shell, first)); PUSH(m, t, ((Tri3){{AT(at, q.v[0]), AT(at, q.v[1]), AT(at, q.v[2])}})); }
+    }
+    o.tree = bvh_new(m, t, threads);
+    return o;
+}
+/// What the skin of a triangle hangs on at a place of it, as much of it as `much`.
+static void as_there(Mem *m, const Under *u, const SharesList *w, uint32_t tri, V3 p, float much, Shares *to) {
+    const Tri q = AT(u->corner, tri); const Tri3 *t = &AT(u->tree.tris, tri); const V3 n = cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])); const float all = dot(n, n); float k[3] = {1.f, 0.f, 0.f}, sum = 0.f;
+    if (all > 1e-30f) { k[1] = mostf(dot(cross(sub(p, t->p[0]), sub(t->p[2], t->p[0])), n) / all, 0.f); k[2] = mostf(dot(cross(sub(t->p[1], t->p[0]), sub(p, t->p[0])), n) / all, 0.f); k[0] = mostf(1.f - k[1] - k[2], 0.f); }
+    sum = k[0] + k[1] + k[2];
+    for (int i = 0; i < 3; i++) { const Shares *x = &AT(*w, q.v[i]); for (size_t j = 0; j < x->n; j++) give(m, to, x->p[j].bone, x->p[j].by * much * k[i] / sum); }
+}
+typedef struct { const Under *u; const SharesList *w; const V3s *at, *way; const Ids *shell; float reach; SharesList *out; Mem *m; } Laying;
+/// Cloth over a body, hair over a head: as near as it lies to the skin beneath, so much it goes as that does.
+static void laid(void *of, size_t from, size_t to) {
+    const Laying *l = of;
+    for (size_t v = from; v < to; v++) {
+        const V3 p = l->at->p[v], d = mul(l->way->p[v], -1.f); float past = 1e-6f * l->reach; Hit h; const Shares *had = &AT(*l->w, v); Shares o = {0};
+        l->out->p[v] = *had;
+        for (int k = 0; k < 12 && bvh_next(&l->u->tree, p, d, past, l->reach, &h); k++) {
+            const Tri3 *t = &AT(l->u->tree.tris, h.tri);
+            past = h.t;
+            if (AT(l->u->shell, h.tri) == AT(*l->shell, v)) continue;
+            if (dot(cross(sub(t->p[1], t->p[0]), sub(t->p[2], t->p[0])), d) >= 0.f) break;
+            const float near = 1.f - bones_soft(2.f * h.t / l->reach - 1.f);
+            for (size_t i = 0; i < had->n; i++) give(l->m, &o, had->p[i].bone, had->p[i].by * (1.f - near));
+            as_there(l->m, l->u, l->w, h.tri, add(p, mul(d, h.t)), near, &o);
+            l->out->p[v] = o;
+            break;
+        }
+    }
+}
+/// What a small piece sits on, of all of it that is nearest: an eye, a wart, a button. Empty: it touches nothing.
+static Shares sits(Mem *m, const Under *u, const SharesList *w, const V3s *at, Ids points, float reach) {
+    Shares o = {0}; Floats far = {0}; float least_ = reach, sum = 0.f; LIST(Near, Nears); Nears on = {0};
+    for (size_t i = 0; i < points.n; i++) { Near q = {.d = FAR_OFF}; if (!bvh_nearest(&u->tree, AT(*at, points.p[i]), reach, &q)) q.d = FAR_OFF; PUSH(m, on, q); PUSH(m, far, q.d); least_ = leastf(least_, q.d); }
+    for (size_t i = 0; i < on.n; i++) if (far.p[i] <= least_ + 0.1f * reach && far.p[i] < reach) { as_there(m, u, w, on.p[i].tri, on.p[i].at, 1.f, &o); sum += 1.f; }
+    for (size_t i = 0; i < o.n; i++) o.p[i].by /= sum;
+    return o;
+}
 Hangs bones_hold(Mem *to, const BonesFound *b, const Mesh *mesh, Flags stiff, unsigned threads) {
     Mem own, *m = &own; Hangs o = {0}; size_t many = 0; const size_t n = mesh->at.n;
     mem_open(m);
@@ -139,7 +188,7 @@ Hangs bones_hold(Mem *to, const BonesFound *b, const Mesh *mesh, Flags stiff, un
     for (size_t v = 0; v < n; v++) PUSH(m, spot, spots_of(m, &t, mesh->at.p[v]));
     for (size_t c = 0; c < mesh->corners.n; c++) PUSH(m, corners, AT(spot, mesh->corners.p[c]));
     const Mesh whole = mesh_of_faces(m, t.at, mesh->from, corners);
-    SharesList w = {0}; Floats wide_ = {0};
+    SharesList w = {0}; Floats wide_ = {0}; Under beneath = {0}; Ids of_spot = {0}; IdsEach each = {0}; Flags small = {0};
     if (!b->pieces.n) {
         Holding h = {.b = b, .mesh = &whole, .m = m};
         reached(m, &h);
@@ -165,10 +214,17 @@ Hangs bones_hold(Mem *to, const BonesFound *b, const Mesh *mesh, Flags stiff, un
         Ids votes = {0};
         SIZED(m, votes, many * b->pieces.n); FILL(votes, 0);
         for (size_t v = 0; v < n; v++) { const uint32_t c = bones_cube(&b->solid, mesh->at.p[v]), s = c == NOWHERE ? NOWHERE : AT(b->solid.shell, c); if (s < b->pieces.n) votes.p[shell.p[v] * b->pieces.n + s]++; }
-        for (size_t i = 0; i < many; i++) { size_t best = 0; for (size_t s = 1; s < b->pieces.n; s++) if (votes.p[i * b->pieces.n + s] > votes.p[i * b->pieces.n + best]) best = s; pick.p[i] = AT(b->pieces, best); hard.p[i] = 1; }
+        for (size_t v = 0; v < n; v++) { Box3 *q = &box.p[shell.p[v]]; q->lo = lower(q->lo, mesh->at.p[v]); q->hi = upper(q->hi, mesh->at.p[v]); }
+        for (size_t i = 0; i < many; i++) {
+            size_t best = 0; float near = 0.25f * b->solid.cell; bool is = false;
+            for (size_t s = 1; s < b->pieces.n; s++) if (votes.p[i * b->pieces.n + s] > votes.p[i * b->pieces.n + best]) best = s;
+            // A bar thinner than a cube has none of its own: it is known by its box.
+            for (size_t s = 0; s < b->boxes.n; s++) { const float d = len(sub(box.p[i].lo, b->boxes.p[s].lo)) + len(sub(box.p[i].hi, b->boxes.p[s].hi)); if (d < near || (d == near && !is)) { near = d; best = s; is = true; } }
+            pick.p[i] = AT(b->pieces, best); hard.p[i] = 1;
+        }
     } else {
         Floats thick = {0}, count = {0};
-        SIZED(m, thick, many); SIZED(m, count, many); FILL(thick, 0.f); FILL(count, 0.f);
+        SIZED(m, small, many); FILL(small, 0); SIZED(m, thick, many); SIZED(m, count, many); FILL(thick, 0.f); FILL(count, 0.f);
         for (size_t v = 0; v < n; v++) {
             const uint32_t s = shell.p[v]; const Shares *x = &AT(w, spot.p[v]);
             for (size_t k = 0; k < x->n; k++) AT(sums.p[s], x->p[k].bone) += x->p[k].by;
@@ -180,14 +236,35 @@ Hangs bones_hold(Mem *to, const BonesFound *b, const Mesh *mesh, Flags stiff, un
             for (size_t j = 1; j < b->joints.n; j++) if (sums.p[i].p[j] > sums.p[i].p[best]) best = j;
             pick.p[i] = (uint32_t)best;
             // An eye, a button, a claw: small for where it sits.
-            if (many > 1 && count.p[i] > 0.f && len(sub(box.p[i].hi, box.p[i].lo)) < 1.1f * thick.p[i] / count.p[i]) hard.p[i] = 1;
+            if (many > 1 && count.p[i] > 0.f && len(sub(box.p[i].hi, box.p[i].lo)) < 1.1f * thick.p[i] / count.p[i]) small.p[i] = 1;
         }
+        if (many > 1) {
+            SIZED(m, of_spot, t.at.n); FILL(of_spot, 0);
+            for (size_t v = 0; v < n; v++) of_spot.p[spot.p[v]] = shell.p[v];
+            SIZED(m, each, many); FILL(each, ((Ids){0}));
+            for (size_t v = 0; v < t.at.n; v++) if (small.p[of_spot.p[v]]) PUSH(m, each.p[of_spot.p[v]], (uint32_t)v);
+            beneath = under_of(m, t.at, &whole, &of_spot, &small, threads);
+            V3s way = {0}; SharesList over = {0};
+            SIZED(m, way, t.at.n); FILL(way, v3(0.f, 0.f, 0.f)); SIZED(m, over, t.at.n);
+            for (size_t f = 0; f < faces_of(&whole); f++) { const V3 q = face_way(&whole, f); for (uint32_t c = whole.from.p[f]; c < whole.from.p[f + 1]; c++) { V3 *x = &AT(way, whole.corners.p[c]); *x = add(*x, q); } }
+            for (size_t v = 0; v < way.n; v++) way.p[v] = unit(way.p[v]);
+            if (faces_of(&whole) && beneath.corner.n) { share(t.at.n, 256, threads, laid, &(Laying){&beneath, &w, &t.at, &way, &of_spot, 0.03f * b->solid.size, &over, m}); w = over; }
+        }
+    }
+    // A small piece goes whole with the skin it sits on, as that goes there: on a cap that bends no wart stays in the air.
+    SharesList seat = {0};
+    SIZED(m, seat, many); FILL(seat, ((Shares){0}));
+    for (size_t i = 0; i < small.n; i++) if (small.p[i]) {
+        if (beneath.corner.n) seat.p[i] = sits(m, &beneath, &w, &t.at, each.p[i], mostf(0.05f * b->solid.size, 2.f * b->solid.cell));
+        if (!seat.p[i].n) { hard.p[i] = 1; continue; }
+        if (!hard.p[i]) continue;
+        for (size_t k = 0, most_ = 0; k < seat.p[i].n; k++) if (seat.p[i].p[k].by >= seat.p[i].p[most_].by) { most_ = k; pick.p[i] = seat.p[i].p[k].bone; }
     }
     SIZED(to, o, n);
     for (size_t v = 0; v < n; v++) {
         const uint32_t s = shell.p[v]; Shares x = {0};
         if (hard.p[s]) { PUSH(m, x, ((Share){(uint16_t)pick.p[s], 1.f})); o.p[v] = rig_hang_on(x, 4); continue; }
-        const Shares *had = &AT(w, spot.p[v]);
+        const Shares *had = seat.p[s].n ? &seat.p[s] : &AT(w, spot.p[v]);
         for (size_t k = 0; k < had->n; k++) PUSH(m, x, had->p[k]);
         x = but_four(x);
         size_t k = 0;

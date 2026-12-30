@@ -41,7 +41,6 @@ static Cut cut_from(Mem *m, const BonesSolid *s, uint32_t root) {
         const V3 d = sub(s->at.p[v], AT(o.of, o.at.p[v]).at); o.of.p[o.at.p[v]].wide += dot(d, d);
         if (LEVEL(v)) for (int k = 0; k < 27; k++) { const uint32_t to = k == 13 ? NOWHERE : bones_next(s, (uint32_t)v, k); if (to != NOWHERE && LEVEL(to) + 1 == LEVEL(v)) PUSH(m, pairs, (uint64_t)o.at.p[v] << 32 | o.at.p[to]); }
     }
-#undef LEVEL
     for (size_t i = 0; i < o.of.n; i++) o.of.p[i].wide = sqrtf(2.f * o.of.p[i].wide / (float)o.of.p[i].many) + 0.5f * s->cell;
     // Each hangs on the ring before it that it touches most.
     sort_numbers(pairs.p, pairs.n);
@@ -52,6 +51,9 @@ static Cut cut_from(Mem *m, const BonesSolid *s, uint32_t root) {
         if (!i || pairs.p[i - 1] >> 32 != pairs.p[i] >> 32) best = 0;
         if (k - i > best) { best = k - i; q->up = (uint32_t)pairs.p[i]; }
     }
+    // Over a string of cubes that lies aslant a step may be longer than a ring: what it leads to hangs on the ring before that.
+    for (size_t v = 0; v < n; v++) { Ring *q = &AT(o.of, o.at.p[v]); if (q->up == NOWHERE && LEVEL(v) && far.p[v] < FAR_OFF) for (int k = 0; k < 27; k++) { const uint32_t to = k == 13 ? NOWHERE : bones_next(s, (uint32_t)v, k); if (to != NOWHERE && LEVEL(to) < LEVEL(v)) { q->up = o.at.p[to]; break; } } }
+#undef LEVEL
     for (size_t i = 0; i < pairs.n; i++) if ((!i || pairs.p[i] != pairs.p[i - 1]) && AT(o.of, pairs.p[i] >> 32).up != (uint32_t)pairs.p[i]) PUSH(m, o.loops, ((Second){(uint32_t)(pairs.p[i] >> 32), (uint32_t)pairs.p[i]}));
     for (size_t i = 0; i < o.of.n; i++) if (o.of.p[i].up != NOWHERE) AT(o.of, o.of.p[i].up).below++;
     return o;
@@ -109,8 +111,25 @@ static size_t neck_of(const Cut *c, Ids round) {
     }
     return o;
 }
+/// Two cuts, each right alone, may leave a hand on no arm: what cannot be reached any more hangs again on what it hung on.
+static void rejoined(BonesSolid *s, uint32_t root, Ids was) {
+    for (int again = 0; again < 64; again++) {
+        Mem own; Ids one = {0}, to_ = {0}, bit = {0}; const Ids cut = s->link;
+        mem_open(&own);
+        PUSH(&own, one, root);
+        const Floats far = bones_far(&own, s, one);
+        s->link = was;
+        for (uint32_t v = 0; v < far.n; v++) if (far.p[v] >= FAR_OFF) for (int k = 0; k < 27; k++) { const uint32_t to = k == 13 ? NOWHERE : bones_next(s, v, k); if (to != NOWHERE && far.p[to] < FAR_OFF) { PUSH(&own, to_, v); PUSH(&own, bit, (uint32_t)k); PUSH(&own, to_, to); PUSH(&own, bit, (uint32_t)(26 - k)); } }
+        s->link = cut;
+        for (size_t i = 0; i < to_.n; i++) s->link.p[to_.p[i]] |= 1u << bit.p[i];
+        mem_close(&own);
+        if (!to_.n) break;
+    }
+}
 /// No limb may be reached from two ends. Where a way leads round, it is cut: at its neck, where two parts only touch, and else in the middle, as a handle is.
 static void unlooped(Mem *m, BonesSolid *s, uint32_t root, float small) {
+    Ids was = {0};
+    SIZED(m, was, s->link.n); copy(was.p, s->link.p, was.n * sizeof *was.p);
     for (int again = 0; again < 16; again++) {
         Mem own; bool any = false;
         mem_open(&own);
@@ -135,7 +154,7 @@ static void unlooped(Mem *m, BonesSolid *s, uint32_t root, float small) {
         mem_close(&own);
         if (!any) break;
     }
-    (void)m;
+    rejoined(s, root, was);
 }
 
 // ---- where it begins

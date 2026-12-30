@@ -29,6 +29,7 @@ typedef struct {
     ReelTips tips;               // one for each trail, or fewer
     bool onion;                  // all the times in one picture, the last solid and those before it fainter the older they are
     bool close; size_t near; float reach;        // close up: only what is so near a bone, in metres; 0: as far as what it carries goes
+    const V3 *spot;              // close up, round this place of the figure's space instead of a bone, `reach` to each side; no time is written on it
     float open;                  // how many seconds the lens is open: what moves meanwhile is blurred
 } ReelAsk;
 
@@ -36,3 +37,6 @@ typedef struct {
 bool reel_sight(const char *name, ReelSight *out);
 /// The strip: a column a time, a row a view. `c` NULL, or of no frames: as it stands.
 ViewSheet reel_strip(Mem *m, const Figure *f, const Clip *c, const ReelAsk *ask, unsigned threads);
+/// Of each place two small pictures side by side, at rest and at a frame of the clip, a ring round it, numbered from 1. from: which way that skin looks.
+typedef struct { size_t frame; V3 rest, now, from; float reach; } ReelShot;
+ViewSheet reel_bent(Mem *m, const Figure *f, const Clip *c, const ReelShot *shots, size_t n, uint32_t cell, unsigned threads);

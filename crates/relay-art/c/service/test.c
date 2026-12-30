@@ -68,6 +68,7 @@
 // run: alone 4
 // run: starts 16
 // run: rests 1
+// run: putin 1
 // run: shared 300
 // run: listed 3000
 // threads: side 8
@@ -148,6 +149,8 @@ static size_t walk(const char *dir, bool gone) {
 static const char *const ASKED[] = {
     // What moves, of a file.
     "{\"op\":\"rig\",\"path\":\"body.fbx\",\"clip\":\"Walk\",\"bones\":[\"Hips\",\"Leg\"],\"timing\":true,\"contacts\":[{\"a\":\"Hips\",\"b\":\"Leg\",\"within\":1}],\"root\":\"@\"}",
+    "{\"op\":\"rig\",\"path\":\"body.fbx\",\"out\":\"boned.glb\",\"bones\":{\"body\":3},\"hard\":[\"Skin\"],\"drop\":[\"leg\"],\"root\":\"@\"}",
+    "{\"op\":\"rig\",\"path\":\"body.fbx\",\"out\":\"boned.glb\",\"joints\":[[\"hip\",null,[-3.5,0.3,2.3]],[\"leg\",\"hip\",[-5,-1,1.2]]],\"bend\":40,\"root\":\"@\"}",
     "{\"op\":\"film\",\"path\":\"body.fbx\",\"clip\":\"Walk\",\"frames\":2,\"size\":64,\"onion\":true,\"trails\":[\"Leg\"],\"near\":[\"Hips\",1],\"root\":\"@\"}",
     "{\"op\":\"convert\",\"path\":\"body.fbx\",\"out\":\"body.glb\",\"turn\":90,\"clips\":[\"Walk\"],\"root\":\"@\"}",
     "{\"op\":\"build\",\"recipe\":\"crate.star\",\"root\":\"@\",\"id\":7}", "{\"op\":\"check\",\"path\":\"crate.glb\",\"root\":\"@\"}", "{\"op\":\"check\",\"path\":\"crate.glb\",\"beside\":\"crate.glb\",\"size\":[0.6,0,1],\"more\":[\"all\"],\"root\":\"@\"}",
@@ -368,6 +371,42 @@ static void shared(int parts) {
     walk(dir, true);
     mem_close(&m);
     printf("%d parts of one list of points\n", parts);
+}
+/// Bones put into a mesh of the maker's own arrays, and into one that had some: written, read again with those bones, and what cannot be is told.
+static void putin(void) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
+    // A post with an arm: boxes, a foot high each, as an .obj, whose way up is y.
+    const char *o = ""; int n = 0;
+    for (int i = 0; i < 15; i++) {
+        const double lo[3] = {i < 10 ? -.1 : .1 + (i - 10) * .15, i < 10 ? i * .15 : 1.2, -.1}, hi[3] = {i < 10 ? .1 : .25 + (i - 10) * .15, i < 10 ? (i + 1) * .15 : 1.35, .1};
+        for (int k = 0; k < 8; k++) o = jot_fmt(&m, "%sv %g %g %g\n", o, k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]);
+        static const int F[6][4] = {{1, 3, 4, 2}, {5, 6, 8, 7}, {1, 2, 6, 5}, {3, 7, 8, 4}, {1, 5, 7, 3}, {2, 4, 8, 6}};
+        for (int f = 0; f < 6; f++) o = jot_fmt(&m, "%sf %d %d %d %d\n", o, n + F[f][0], n + F[f][1], n + F[f][2], n + F[f][3]);
+        n += 8;
+    }
+    put(fmt3(&m, root, "post.obj"), o, strlen(o));
+    static const char OWN[] = "\"op\":\"rig\",\"path\":\"post.obj\",\"out\":\"own.glb\",\"joints\":[[\"root\",null,[0,0,0]],[\"post\",\"root\",[0,0,0.1]],[\"arm\",\"post\",[0.1,0,1.27]],[\"hand\",\"arm\",[0.6,0,1.27]]]";
+    for (int again = 0; again < 2; again++) {
+        const Tree *a = adopting(v, &m, root, "\"op\":\"rig\",\"path\":\"post.obj\",\"out\":\"found.glb\"", NULL); uint64_t bones;
+        if (!jot_u64(jot_get(a, "bones"), &bones) || bones < 3 || !jot_get(a, "limbs")->n) SAY("a post with an arm: %.*s\n", TREE_T(jot_text(&m, a, false)));
+        adopting(v, &m, root, OWN, NULL);
+        a = adopting(v, &m, root, "\"op\":\"rig\",\"path\":\"own.glb\",\"tree\":true", NULL);
+        const Text t = jot_text(&m, jot_get(a, "tree"), false);
+        if (jot_find(t, "arm < post") == SIZE_MAX || jot_find(t, "hand < arm") == SIZE_MAX || jot_find(t, "tip") != SIZE_MAX) SAY("the bones are not those that were given: %.*s\n", TREE_T(t));
+    }
+    // One that has bones gets the new ones.
+    adopting(v, &m, root, "\"op\":\"rig\",\"path\":\"own.glb\",\"out\":\"new.glb\",\"bend\":0,\"only\":true,\"at\":{\"flag\":[[0.1,0,1.27],[0.8,0,1.27]]}", NULL);
+    static const struct { const char *is, *why; } BAD[] = {{"\"out\":\"x.png\"", "out is"}, {"\"out\":\"x.glb\",\"hard\":[\"Wool\"]", "Wool"}, {"\"out\":\"x.glb\",\"joints\":[[\"a\",\"b\",[0,0,1]]]", "none of them"}, {"\"out\":\"x.glb\",\"joints\":[[\"a\",null,[0,1]]]", "the one at 0"},
+        {"\"out\":\"x.glb\",\"joints\":\"person\"", "bones="}, {"\"out\":\"x.glb\",\"drop\":[\"wing\"]", "wing"}, {"\"out\":\"x.glb\",\"only\":true", "say the limbs"}, {"\"at\":{\"a\":[0,0,1]}", "out="}, {"\"out\":\"x.glb\",\"bend\":170", "5 to 150"}, {"\"out\":\"../x.glb\"", ""}};
+    for (size_t i = 0; i < sizeof BAD / sizeof *BAD; i++) adopting(v, &m, root, jot_fmt(&m, "\"op\":\"rig\",\"path\":\"post.obj\",%s", BAD[i].is), BAD[i].why);
+    printf("bones put in, given and found, twice\n");
+    service_close(v);
+    walk(dir, true);
+    mem_close(&m);
 }
 /// A figure's file with very many materials and clips: to find one of them, or to tell which there are, takes room for the names, not for their square.
 static void listed(int many) {
@@ -1959,6 +1998,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "alone")) alone(atoi(argv[2]));
     else if (!strcmp(argv[1], "starts")) starts(atoi(argv[2]));
     else if (!strcmp(argv[1], "rests")) rests();
+    else if (!strcmp(argv[1], "putin")) putin();
     else if (!strcmp(argv[1], "listed")) listed(atoi(argv[2]));
     else if (!strcmp(argv[1], "shared")) shared(atoi(argv[2]));
     else if (!strcmp(argv[1], "trim")) trim(atoi(argv[2]));
