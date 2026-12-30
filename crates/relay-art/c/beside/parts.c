@@ -204,7 +204,7 @@ static void things_of(Mem *m, const BodyOf *b, BesideModel *o, const Ids *of_par
         const bool lone = AT(*of_part, p->part) == 1;
         t.many = t.of.n > 1;
         // One of several of a part says how long it is, so that it is known.
-        const char *size = ask_say(m, "%s long", beside_length(m, side, 2.f * mostf(mostf(p->half[0], p->half[1]), p->half[2])));
+        const char *size = ask_say(m, "%s long", differ_length(m, side, 2.f * mostf(mostf(p->half[0], p->half[1]), p->half[2])));
         if (t.many && AT(*of_part, p->part) == t.of.n) t.name = many_(m, name, strlen(name), t.of.n);
         else if (t.many && lone) t.name = many_(m, name, k, t.of.n);
         else if (t.many) t.name = ask_say(m, "%s (the %zu pieces %s)", name, t.of.n, size);
@@ -274,7 +274,36 @@ static Ids seams_of(Mem *m, Mem *own, const Ids *corners, size_t points) {
     }
     return out;
 }
-BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned threads) {
+/// What the holes of each piece hold, were each shut from its rim to its middle: a handle that ends open in the wall it stands on has no other volume. Six times as much, about `mid` of its piece.
+static double shut(Mem *own, const BesideModel *o, size_t of, V3 mid) {
+    Ids by = {0}, many = {0};
+    V3s sum = {0};
+    const size_t n = o->mesh.at.n;
+    SIZED(own, by, n);
+    SIZED(own, many, n);
+    SIZED(own, sum, n);
+    FILL(many, 0);
+    FILL(sum, ((V3){{0.f, 0.f, 0.f}}));
+    for (size_t i = 0; i < n; i++) by.p[i] = (uint32_t)i;
+#define TOP(x_) ({ uint32_t q_ = (x_); while (AT(by, q_) != q_) { by.p[q_] = AT(by, by.p[q_]); q_ = by.p[q_]; } q_; })
+#define OPEN(e) (o->edges.p[(e) + 3] == UINT32_MAX && AT(o->piece, o->edges.p[e]) == of)
+    for (size_t e = 0; e + 3 < o->edges.n; e += 4) if (OPEN(e)) { const uint32_t a = TOP(o->edges.p[e]), b = TOP(o->edges.p[e + 1]); by.p[a] = b; }
+    for (size_t e = 0; e + 3 < o->edges.n; e += 4) if (OPEN(e)) { const uint32_t a = TOP(o->edges.p[e]); many.p[a] += 2; sum.p[a] = add(sum.p[a], add(AT(o->mesh.at, o->edges.p[e]), AT(o->mesh.at, o->edges.p[e + 1]))); }
+    double out = 0.;
+    for (size_t e = 0; e + 3 < o->edges.n; e += 4) {
+        if (!OPEN(e)) continue;
+        const uint32_t top = TOP(o->edges.p[e]), *c = SPAN(o->mesh.corners, (size_t)o->edges.p[e + 2] * 3, 3);
+        uint32_t a = o->edges.p[e], b = o->edges.p[e + 1];
+        // The way its own face goes along it, turned round.
+        for (int k = 0; k < 3; k++) if (c[k] == a && c[(k + 1) % 3] == b) { const uint32_t t = a; a = b; b = t; break; }
+        const V3 middle = mul(sum.p[top], 1.f / (float)many.p[top]);
+        out += (double)dot(sub(middle, mid), cross(sub(o->mesh.at.p[a], mid), sub(o->mesh.at.p[b], mid)));
+    }
+#undef OPEN
+#undef TOP
+    return out;
+}
+BesideModel differ_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned threads) {
     BesideModel o = {.reach = 1.f};
     Mem own;
     mem_open(&own);
@@ -384,6 +413,7 @@ BesideModel beside_model(Mem *m, const BodyOf *b, const Mesh *s, unsigned thread
         double volume = 0.;
         const V3 mid = p->mid;
         for (size_t q = 0; q < list[i].n; q++) { const Tri3 *x = &list[i].p[q]; volume += (double)dot(sub(x->p[0], mid), cross(sub(x->p[1], mid), sub(x->p[2], mid))) / 6.; }
+        if (o.pieces.n < 200) volume += shut(&own, &o, i, mid) / 6.;
         p->thick = p->area > 0.f ? (float)(2. * fabs(volume)) / p->area : 0.f;
         // As long as it is by what it holds and how much skin it has: a rod is many times as long as thick, however it goes.
         const float long_ = volume != 0. ? sq(p->area) / (float)(12.5663706 * fabs(volume)) : 0.f;

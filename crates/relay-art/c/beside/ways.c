@@ -23,7 +23,7 @@ static V3 middle(const BesidePiece *p, const BesideRun *r, float t) {
 /// How far along a bend a place is: `knot` 0 its middle goes most, 1 its high end, 2 its low one.
 static float bow(uint8_t how, float t) { return how == 1 ? t * t : how == 2 ? (1.f - t) * (1.f - t) : 4.f * t * (1.f - t); }
 
-V3 beside_goes(const BesideModel *o, const BesideChange *c, const BesideRide *r, uint32_t piece, V3 at, V3 way) {
+V3 differ_goes(const BesideModel *o, const BesideChange *c, const BesideRide *r, uint32_t piece, V3 at, V3 way) {
     const uint8_t rides = AT(r->rides, piece);
     if (rides == 2) return v3(0.f, 0.f, 0.f);
     if (c->kind == SIDE_MOVED) return c->way;
@@ -55,13 +55,13 @@ V3 beside_goes(const BesideModel *o, const BesideChange *c, const BesideRide *r,
     }
     return to;
 }
-V3 beside_gone(const BesideModel *o, const BesideChange *c, const BesideRide *r, uint32_t piece, V3 at, V3 way, float by) {
-    if (c->kind != SIDE_TURNED || AT(r->rides, piece) == 2) return mul(beside_goes(o, c, r, piece, at, way), by);
+V3 differ_gone(const BesideModel *o, const BesideChange *c, const BesideRide *r, uint32_t piece, V3 at, V3 way, float by) {
+    if (c->kind != SIDE_TURNED || AT(r->rides, piece) == 2) return mul(differ_goes(o, c, r, piece, at, way), by);
     const V3 d = sub(at, r->pivot), up = mul(c->way, dot(d, c->way)), out = sub(d, up);
     return sub(add(up, add(mul(out, cosf(by)), mul(cross(c->way, d), sinf(by)))), d);
 }
 static uint32_t root(uint32_t *of, uint32_t i) { while (of[i] != i) { of[i] = of[of[i]]; i = of[i]; } return i; }
-BesideRide beside_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
+BesideRide differ_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
     const size_t n = o->pieces.n;
     const BesideThing *t = &AT(o->things, c->thing);
     BesideRide r = {.first = AT(t->of, 0)};
@@ -94,7 +94,7 @@ BesideRide beside_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
         if (!r.rides.p[q->a] == !r.rides.p[q->b]) continue;
         const uint32_t its = r.rides.p[q->a] ? q->b : q->a, other = root(of.p, r.rides.p[q->a] ? q->a : q->b);
         if (other == main_) { sum = add(sum, q->at); held += 1.f; }
-        by.p[other] = add(by.p[other], beside_goes(o, c, &r, its, q->at, v3(0.f, 0.f, 0.f)));
+        by.p[other] = add(by.p[other], differ_goes(o, c, &r, its, q->at, v3(0.f, 0.f, 0.f)));
         many.p[other] += 1.f;
     }
     if (held > 0.f) r.pivot = mul(sum, 1.f / held);
@@ -108,7 +108,7 @@ BesideRide beside_ride(Mem *m, const BesideModel *o, const BesideChange *c) {
     return r;
 }
 
-BesideChanges beside_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n) {
+BesideChanges differ_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n) {
     static const V3 WORLD[3] = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}};
     BesideChanges all = {0};
     size_t main_ = 0, whole_things = 0;
@@ -167,7 +167,7 @@ BesideChanges beside_ways(Mem *m, const BesideModel *o, const V3 *back, size_t n
 }
 
 // ---- said
-const char *beside_length(Mem *m, float side, float x) {
+const char *differ_length(Mem *m, float side, float x) {
     const float a = fabsf(x);
     if (side < 3.f) return a < 0.02f ? ask_say(m, "%.1f mm", (double)(a * 1e3f)) : ask_say(m, "%.0f mm", (double)(a * 1e3f));
     if (side < 60.f) return ask_say(m, "%.0f cm", (double)(a * 100.f));
@@ -175,7 +175,7 @@ const char *beside_length(Mem *m, float side, float x) {
 }
 /// Which way on the picture, or up and down: `d` is where it has to go, so it is too far the other way.
 static const char *too(V3 d, V3 right) { return fabsf(d.c[2]) > 0.7f * len(d) ? (d.c[2] > 0.f ? "low" : "high") : dot(d, right) > 0.f ? "far left in the photo" : "far right in the photo"; }
-void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, const V3 *right, float side, BesideFault *out) {
+void differ_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, const V3 *right, float side, BesideFault *out) {
     const BesideThing *t = &AT(o->things, c->thing);
     const BesidePiece *p = &AT(o->pieces, AT(t->of, 0));
     const BesideRun *r = &AT(o->runs, t->of.p[0]);
@@ -188,7 +188,7 @@ void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
     static const char *const LONG[2] = {"short", "long"}, *const TALL[2] = {"short", "tall"}, *const WIDE[2] = {"narrow", "wide"}, *const DEEP[2] = {"shallow", "deep"}, *const THICK[2] = {"thin", "thick"}, *const LARGE[2] = {"small", "large"};
 #define KEY(w) (out->key = ask_say(m, "%s %s", name, w))
 #define TEXT(...) (out->text = ask_say(m, __VA_ARGS__))
-#define THERE beside_length(m, side, long_), beside_length(m, side, long_ * (1.f + by))
+#define THERE differ_length(m, side, long_), differ_length(m, side, long_ * (1.f + by))
     const bool whole_ = o->things.n == 1;
     out->by = over;
     switch (c->kind) {
@@ -227,10 +227,10 @@ void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
         const char *what = c->knot >= BESIDE_KNOTS ? "its bend begins" : SPOT(r->turn, c->knot) > 0 ? "its widest place is" : "its narrowest place is";
         KEY(c->knot >= BESIDE_KNOTS ? "bend" : "place");
         out->by = -by;
-        TEXT("%s: %s %s too %s: at %.0f%% of its length, the photo at %.0f%%", name, what, beside_length(m, side, by * 2.f * p->half[0]), too(d, *right), (double)(c->at * 100.f), (double)((c->at + by) * 100.f));
+        TEXT("%s: %s %s too %s: at %.0f%% of its length, the photo at %.0f%%", name, what, differ_length(m, side, by * 2.f * p->half[0]), too(d, *right), (double)(c->at * 100.f), (double)((c->at + by) * 100.f));
         return;
     }
-    case SIDE_MOVED: KEY(ask_say(m, "place %c", c->way.c[2] > 0.5f ? 'z' : c->way.c[1] > 0.5f ? 'y' : 'x')); out->by = -by / side; TEXT("%s %s %s too %s", name, t->many ? "sit" : "sits", beside_length(m, side, by), too(mul(c->way, by), *right)); return;
+    case SIDE_MOVED: KEY(ask_say(m, "place %c", c->way.c[2] > 0.5f ? 'z' : c->way.c[1] > 0.5f ? 'y' : 'x')); out->by = -by / side; TEXT("%s %s %s too %s", name, t->many ? "sit" : "sits", differ_length(m, side, by), too(mul(c->way, by), *right)); return;
     case SIDE_WHOLE: {
         const bool x = c->way.c[0] > 0.5f;
         out->key = x ? "whole x" : "whole y";
@@ -247,7 +247,7 @@ void beside_say(Mem *m, const BesideModel *o, const BesideChange *c, float by, c
     case SIDE_BENT: {
         KEY("bow");
         out->by = by;
-        TEXT("%s: %s is %s too %s; bend it", name, c->knot ? ask_say(m, "%s %s", its, c->knot == 1 ? (up ? "top" : "far end") : up ? "foot" : "near end") : ask_say(m, "%s middle", its), beside_length(m, side, by * 2.f * p->half[0]), too(mul(c->way, by), *right));
+        TEXT("%s: %s is %s too %s; bend it", name, c->knot ? ask_say(m, "%s %s", its, c->knot == 1 ? (up ? "top" : "far end") : up ? "foot" : "near end") : ask_say(m, "%s middle", its), differ_length(m, side, by * 2.f * p->half[0]), too(mul(c->way, by), *right));
         return;
     }
     }

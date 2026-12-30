@@ -108,7 +108,7 @@ static bool shots_of(Mem *m, const char *root, const Json *req, unsigned threads
         const char *masked = text_at(m, s.says, "mask");
         if (!folder_read(m, root, s.path, &s.file, why) || (masked && !folder_read(m, root, masked, &mask, why))) return false;
         if (!snap_whole(m, s.file.p, s.file.n, READ, threads, &s.plate, &s.all, why) || !subject_of(m, &s.plate, s.says, masked ? mask.p : NULL, mask.n, threads, &s.cut, why)) { *why = SAY("%s: %s", s.path, *why); return false; }
-        s.dim = beside_cut(m, &s.plate, &s.cut, threads);
+        s.dim = differ_cut(m, &s.plate, &s.cut, threads);
         s.hash = match_hash(m, &s.file);
         s.high = place((double)roundf((float)s.plate.h * s.plate.by));
         if (!pairs_of(m, &s, json_get(s.says, "points"), why)) { *why = SAY("%s: %s", s.path, *why); return false; }
@@ -484,7 +484,7 @@ static BesideForm parted(Mem *m, const BodyOf *b, const Mesh *mesh, Photos *all,
             .cam = s->found.cam, .other = s->found.other, .is = s->found.is || s->found.open, .held = s->held || s->pairs.n >= 4, .open = s->found.open};
         SPOT(of, n++) = i;
     }
-    const BesideForm f = beside_form(m, b, mesh, shots, n, threads);
+    const BesideForm f = differ_form(m, b, mesh, shots, n, threads);
     for (size_t k = 0; k < n; k++) {
         Photo *s = &all->p[of[k]];
         const BesideShot *x = &shots[k];
@@ -550,7 +550,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
             then.mine.on = rest.on;
             s->then = rest.seen;
         }
-        beside_mend(&s->stage.g, &then.mine.on);
+        differ_mend(&s->stage.g, &then.mine.on);
         s->offs = photo_offs(m, &s->stage.g, &rim, &s->stage.cam, 6, threads);
         if (form.all.n) {
             // Beside what is that wrong only what is plainly wrong too.
@@ -580,7 +580,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
     BesideLit *lit = mem_grow(m, NULL, &(size_t){0}, all.n + 1, sizeof *lit);
     size_t lits = 0;
     for (size_t i = 0; i < all.n; i++) if (!all.p[i].found.open) lit[lits++] = (BesideLit){&all.p[i].stage, form.all.n ? &all.p[i].then : NULL, all.p[i].toned.grey};
-    const BesidePaint paint = beside_paint(m, b, st.mesh, lit, lits);
+    const BesidePaint paint = differ_paint(m, b, st.mesh, lit, lits);
     struct { MatchLook *p; size_t n, cap; } looks = {0};
     float of[4] = {0.f}, within_ = 0.f, seen = 0.f;
     for (size_t i = 0; i < worst.n; i++) PUSH(m, lines, SAY("%zu. %s", form.all.n + i + 1, place_line(m, &all.p[worst.p[i].shot], b, worst.p[i].is, u, tagged)));
@@ -608,7 +608,7 @@ Doc *photo_call(Mem *m, Star *star, const char *root, const Json *req, const Mat
         for (size_t q = 0; q < s->toned.places.n && q < some && !paint.off.n; q++) {
             const PhotoTone *t = &s->toned.places.p[q];
             // Within a part of one colour it is only light that comes and goes.
-            if (!beside_patterned(b, t->tri)) continue;
+            if (!differ_patterned(b, t->tri)) continue;
             const V2 px = on_file(s, t->seen);
             const char *part = whose(s, b, t->at, t->tri, s->offs.side);
             PUSH(m, colour, SAY("%s%s%sphoto [%.0f, %.0f], model %s: beside the rest yours is %s (photo %s, yours made as light %s)", tag, part ? part : "", part ? ", " : "", (double)px.c[0], (double)px.c[1], place_said(m, t->at, s->offs.side), beside(m, t->mine, t->theirs), hex(m, t->theirs), hex(m, t->mine)));

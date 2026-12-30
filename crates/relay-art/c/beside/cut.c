@@ -58,6 +58,18 @@ static bool carried(Mem *own, const V3s *lab, const Flags *out, size_t w, size_t
     subject_sort(own, &off);
     return off.p[off.n * 3 / 4] < 0.035f;
 }
+/// The light of a colour, red, green and blue.
+static V3 light_of(V3 c) {
+    float l = c.c[0] + 0.3963377774f * c.c[1] + 0.2158037573f * c.c[2], m = c.c[0] - 0.1055613458f * c.c[1] - 0.0638541728f * c.c[2], s = c.c[0] - 0.0894841775f * c.c[1] - 1.2914855480f * c.c[2];
+    l = l * l * l; m = m * m * m; s = s * s * s;
+    return v3(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s, -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s, -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s);
+}
+/// Whether the sky alone could make that of the ground: it leaves somewhat more of its blue than of its red, never several times as much, and of its green what lies between.
+static bool of_the_sky(V3 is, V3 ground) {
+    const V3 a = light_of(is), b = light_of(ground);
+    const float r = mostf(a.c[0], 0.0005f) / mostf(b.c[0], 0.002f), g = mostf(a.c[1], 0.0005f) / mostf(b.c[1], 0.002f), u = mostf(a.c[2], 0.0005f) / mostf(b.c[2], 0.002f);
+    return u < 2.3f * r && g < 1.55f * r && g > 0.93f * r && u > 0.95f * g;
+}
 /// Where the ground gets to from the border of the picture without stepping over an edge, `gap` pixels wide the least hole it goes through: what it does not get to hangs together by its outline, even
 /// where its own colour happens to be the ground's.
 static Flags reached(Mem *own, const Flags *on, const Floats *step, const Flags *shade, float plain, size_t w, size_t h, float gap, unsigned threads) {
@@ -89,7 +101,7 @@ static Flags reached(Mem *own, const Flags *on, const Floats *step, const Flags 
     for (size_t i = 0; i < n; i++) none.p[i] = far.p[i] > gap + 2.2f;
     return none;
 }
-Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
+Flags differ_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
     Flags doubt = {0};
     const size_t w = p->w, h = p->h, n = w * h;
     if (strcmp(c->how, "colour") && strcmp(c->how, "box and colour")) return doubt;
@@ -155,7 +167,7 @@ Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads) {
         const V3 a = lab.p[i], g = ground.p[i];
         const float k = a.c[0] / mostf(g.c[0], 0.05f), r_ = a.c[1] - g.c[1] * k, b = a.c[2] - g.c[2] * k, most_ = mostf(0.012f, 2.5f * noise);
         const bool darker = many.p[i] > 0.f && k < 1.f && k > 0.12f;
-        shade.p[i] = !darker ? 0 : hypotf(r_, b) < most_ ? 1 : k < 0.9f && b < 0.f && b > -0.075f && r_ > -0.032f && r_ < mostf(most_, 0.016f) ? 2 : 0;
+        shade.p[i] = !darker ? 0 : hypotf(r_, b) < most_ ? 1 : k < 0.9f && b < 0.f && b > -0.075f && r_ > -0.032f && r_ < mostf(most_, 0.016f) && of_the_sky(a, g) ? 2 : 0;
         // Of a warm ground the shade is only less warm: so is dark steel, and which of the two it is the whole piece says.
         if (shade.p[i] == 2 && a.c[2] > -0.03f) shade.p[i] = 3;
         dim.p[i] = darker ? logf(k) : 0.f;

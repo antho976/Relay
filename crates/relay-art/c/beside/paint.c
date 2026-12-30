@@ -29,11 +29,11 @@ static const Material *paint_of(const BodyOf *b, uint32_t part) {
     for (size_t i = 0; i < b->looks.n; i++) if (b->looks.p[i].name && !strcmp(b->looks.p[i].name, b->parts.p[part].mat)) return &b->looks.p[i];
     return NULL;
 }
-bool beside_patterned(const BodyOf *b, uint32_t tri) {
+bool differ_patterned(const BodyOf *b, uint32_t tri) {
     const Material *look = tri < b->part.n ? paint_of(b, b->part.p[tri]) : NULL;
     return b->painted || !look || look->color_map.of || look->grain.of || look->cover;
 }
-BesidePaint beside_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const BesideLit *shots, size_t n) {
+BesidePaint differ_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const BesideLit *shots, size_t n) {
     enum { IN = 4, FEW = 80 };
     BesidePaint out = {0};
     Mem own;

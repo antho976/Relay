@@ -10,7 +10,7 @@ static float sq(float x) { return x * x; }
 /// `sharp`: of each pixel of its outline whether the picture itself has an edge there, 0 to 1: a shadow's end that was taken for the subject's has none.
 /// `fine`: how far out from the middle of that pixel the edge is; `near`: of each pixel of the picture which one of the outline is nearest;
 /// `doubt`: where the cut may be wrong.
-typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp, fine; Ids near; Flags doubt; } Ground;
+typedef struct { const BesideShot *is; size_t w, h; float side; PhotoEdge goal; V3s lab, tone; Flags toned; Ids part; Floats sharp, fine, dusk; Ids near; Flags doubt; } Ground;
 typedef struct { size_t n; BesideChange what[CHANGES + 1]; const BesideRide *ride[CHANGES + 1]; float by[CHANGES + 1]; AimCam aim[SHOTS]; } State;
 /// One thing that is off: by `r` pixels, with weight `w`; `jc`: how that goes with each number of its camera, `g`: with where the place is; `at`: that place before any change.
 typedef struct { float r, w, jc[N]; V3 g, at, way; uint32_t piece; uint8_t shot; bool inner, dead; float metre; } Row;
@@ -45,7 +45,7 @@ static Mesh changed(Mem *own, const BesideModel *o, const State *s) {
     for (size_t i = 0; i < k.at.n; i++) {
         const V3 p = o->mesh.at.p[i], w = AT(o->way, i);
         V3 to = p;
-        for (size_t c = 0; c < s->n; c++) to = add(to, beside_gone(o, &SPOT(s->what, c), s->ride[c], AT(o->piece, i), p, w, s->by[c]));
+        for (size_t c = 0; c < s->n; c++) to = add(to, differ_gone(o, &SPOT(s->what, c), s->ride[c], AT(o->piece, i), p, w, s->by[c]));
         k.at.p[i] = to;
     }
     return k;
@@ -109,7 +109,7 @@ static void told_by(const Ground *g, const PhotoEdge *e, const Ids *of, uint32_t
         sum[it * 2 + 1] += edge_at(g, at, n, &by) > PLAIN && fabsf(by) < 2.f;
     }
 }
-void beside_mend(ApartGround *g, const Flags *then) {
+void differ_mend(ApartGround *g, const Flags *then) {
     const size_t w = g->w, h = g->h, n = w * h;
     if (w < 16 || h < 16 || then->n != n) return;
     Mem own;
@@ -287,9 +287,13 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                     if (goal != UINT32_MAX && fine > 0.f) { r.r = r.r * (1.f - fine) + past(g, goal, at) * fine; if (fine > 0.5f) way = AT(g->goal.way, goal); }
                 }
                 if (!isfinite(r.r)) continue;
+                // Across the line it may be near though all of a part is missing there: how far it is says that.
+                const float gap = side ? mostf(fabsf(r.r), hypotf(at.c[0] - (float)(g->goal.line.p[i] % w) - 0.5f, at.c[1] - (float)(g->goal.line.p[i] / w) - 0.5f) - 2.f) : fabsf(r.r);
                 // By how much it is the picture's own edge that is gone by: more and more, never at once, or nothing goes downhill there.
                 const bool dim = !side && AT(g->doubt, place((double)withinf(at.c[1], 0.f, (float)h - 1.f)) * w + place((double)withinf(at.c[0], 0.f, (float)w - 1.f)));
                 float trust = dim ? 1.f : withinf(fabsf(r.r) - 1.f, 0.f, 1.f), its = 0.f;
+                // Of what sticks out of the model there only what may be a shadow is let go for it: else the model lacks something.
+                if (side) trust *= AT(g->dusk, i);
                 if (trust > 0.f) r.w *= 1.f - trust * (1.f - AT(opens, to));
                 if (trust > 0.f) {
                     float *e = &AT(own_, to);
@@ -310,7 +314,7 @@ static Off_ look(Mem *own, const Case *c, const State *s, float loose, bool rows
                     if (!(x.w > 0.f) || (half && side)) continue;
                     if (half) { x.r = its; way = out; }
                     o.cost += (double)(x.w * x.r * x.r / (1.f + x.r * x.r / l2));
-                    sum += (double)(x.w * leastf(fabsf(x.r), 0.2f * g->side) / g->side);
+                    sum += (double)(x.w * leastf(half ? fabsf(x.r) : gap, 0.2f * g->side) / g->side);
                     if (!rows) continue;
                     rest_of(b, &k, t, p, &x);
                     x.metre = see_pixel(&e.at, w, see_far(&e.at, p));
@@ -425,7 +429,7 @@ static void summed(const Case *c, const State *s, const Rows *rows, float loose,
         double j[N + CHANGES + 1];
         int at[N + CHANGES + 1], many = N;
         for (int k = 0; k < N; k++) { j[k] = (double)r->jc[k]; at[k] = N * r->shot + k; }
-        if (!r->dead) for (size_t k = 0; k < s->n; k++) { SPOT(j, many) = (double)dot(r->g, beside_goes(c->o, &s->what[k], s->ride[k], r->piece, r->at, r->way)); SPOT(at, many++) = N * (int)c->n + (int)k; }
+        if (!r->dead) for (size_t k = 0; k < s->n; k++) { SPOT(j, many) = (double)dot(r->g, differ_goes(c->o, &s->what[k], s->ride[k], r->piece, r->at, r->way)); SPOT(at, many++) = N * (int)c->n + (int)k; }
         for (int x = 0; x < many; x++) { SPOT(o->b, at[x]) -= w * j[x] * (double)r->r; for (int y = 0; y < many; y++) SPOT(o->a[at[x]], at[y]) += w * j[x] * j[y]; }
     }
     for (int i = 0; i < n; i++) o->a[i][i] += 1e-9;
@@ -484,12 +488,12 @@ static Guesses likely(Mem *own, const Case *c, const State *s, const BesideChang
         for (size_t i = 0; i < rows->n; i++) {
             const Row *r = &rows->p[i];
             if (r->dead) continue;
-            const double g = (double)dot(r->g, beside_goes(c->o, w, &rides[q], r->piece, r->at, r->way)), much = (double)weight(c, r, FAR_LOOSE) * g;
+            const double g = (double)dot(r->g, differ_goes(c->o, w, &rides[q], r->piece, r->at, r->way)), much = (double)weight(c, r, FAR_LOOSE) * g;
             if (g == 0.) continue;
             kk += much * g;
             b -= much * (double)r->r;
             for (int k = 0; k < N; k++) ab[N * r->shot + k] += much * (double)r->jc[k];
-            for (size_t k = 0; k < s->n; k++) ab[N * (int)c->n + (int)k] += much * (double)dot(r->g, beside_goes(c->o, &s->what[k], s->ride[k], r->piece, r->at, r->way));
+            for (size_t k = 0; k < s->n; k++) ab[N * (int)c->n + (int)k] += much * (double)dot(r->g, differ_goes(c->o, &s->what[k], s->ride[k], r->piece, r->at, r->way));
         }
         if (!(kk > 0.)) continue;
         copy(x, ab, sizeof x);
@@ -551,7 +555,7 @@ static float off_there(const Case *c, const State *s, const BesideChange *w, con
     float most_ = 0.f, sum = 0.f, n = 0.f;
     Floats g = {0};
     SIZED(&own, g, l.rows.n);
-    for (size_t i = 0; i < l.rows.n; i++) { const Row *r = &l.rows.p[i]; g.p[i] = r->dead ? 0.f : fabsf(dot(r->g, beside_goes(c->o, w, ride, r->piece, r->at, r->way))); most_ = mostf(most_, g.p[i]); }
+    for (size_t i = 0; i < l.rows.n; i++) { const Row *r = &l.rows.p[i]; g.p[i] = r->dead ? 0.f : fabsf(dot(r->g, differ_goes(c->o, w, ride, r->piece, r->at, r->way))); most_ = mostf(most_, g.p[i]); }
     for (size_t i = 0; i < l.rows.n; i++) if (g.p[i] > 0.4f * most_) { sum += leastf(sq(l.rows.p[i].r), 900.f); n += 1.f; }
     mem_close(&own);
     *many = n;
@@ -581,6 +585,7 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
     subject_labs(px.p, px.n, threads, g.lab.p);
     SIZED(m, g.sharp, g.goal.line.n);
     SIZED(m, g.fine, g.goal.line.n);
+    SIZED(m, g.dusk, g.goal.line.n);
     Flags line = {0};
     Floats far = {0};
     Ids of = {0};
@@ -594,6 +599,14 @@ static Ground ground_of(Mem *m, const BesideShot *s, const BesideModel *o, unsig
         const float plain = edge_at(&g, (V2){{(float)(p % g.w) + 0.5f + 0.5f * n.c[0], (float)(p / g.w) + 0.5f + 0.5f * n.c[1]}}, n, &by);
         g.sharp.p[i] = withinf(plain / PLAIN - 0.3f, 0.02f, 1.f);
         g.fine.p[i] = 0.5f + (plain > PLAIN && fabsf(by) < 1.6f ? by : 0.f);
+        // Whether what lies inside there may be the ground out of the light: as it is outside, only darker, or bluer too.
+        V3 at[2];
+        for (int q = 0; q < 2; q++) {
+            const float d = q ? 4.5f : -4.f, x = withinf((float)(p % g.w) + 0.5f + d * n.c[0], 0.f, (float)g.w - 1.f), y = withinf((float)(p / g.w) + 0.5f + d * n.c[1], 0.f, (float)g.h - 1.f);
+            at[q] = AT(g.lab, place((double)y) * g.w + place((double)x));
+        }
+        const float dim = at[0].c[0] / mostf(at[1].c[0], 0.05f), red = at[0].c[1] - at[1].c[1] * dim, blue = at[0].c[2] - at[1].c[2] * dim;
+        g.dusk.p[i] = dim < 1.02f && fabsf(red) < 0.03f && blue < 0.03f && blue > -0.08f ? 1.f : 0.f;
         AT(line, p) = 1;
         AT(of, p) = (uint32_t)i;
     }
@@ -750,9 +763,9 @@ static Solved solved(Mem *m, const BesideModel *o, Ground *g, size_t n, State s,
     SIZED(m, out.seen, o->pieces.n);
     FILL(out.seen, 0);
     tones(&c, &s, g, &out.seen);
-    const BesideChanges all = beside_ways(&own, o, back, n);
+    const BesideChanges all = differ_ways(&own, o, back, n);
     BesideRide *rides = mem_grow(m, NULL, &(size_t){0}, all.n + 1, sizeof *rides);
-    for (size_t i = 0; i < all.n; i++) rides[i] = beside_ride(m, o, &all.p[i]);
+    for (size_t i = 0; i < all.n; i++) rides[i] = differ_ride(m, o, &all.p[i]);
     float off = 0.f;
     double cost = downhill(&own, &c, &s, CLOSE_LOOSE, 16, &off);
     for (int round_ = 0; round_ < CHANGES; round_++) {
@@ -803,13 +816,14 @@ static bool alike_(const BesideChange *x, float a, const BesideChange *y, float 
     if (!sizes && x->kind != SIDE_SLID && fabsf(dot(x->way, y->way)) < 0.7f) return false;
     return fabsf(a - b) < 0.45f * mostf(fabsf(a), fabsf(b));
 }
-/// What of one is said by the other too.
-static size_t both(const Solved *a, const Solved *b, bool *in) {
+/// What of one is said by the other too: which, and how many.
+typedef struct { bool is[CHANGES + 1]; } Both;
+static size_t both(const Solved *a, const Solved *b, Both *in) {
     size_t n = 0;
     for (size_t i = 0; i < a->s.n; i++) {
-        SPOT(in, i) = false;
-        for (size_t k = 0; k < b->s.n; k++) in[i] |= alike_(&SPOT(a->s.what, i), SPOT(a->s.by, i), &SPOT(b->s.what, k), SPOT(b->s.by, k));
-        n += in[i];
+        SPOT(in->is, i) = false;
+        for (size_t k = 0; k < b->s.n; k++) SPOT(in->is, i) |= alike_(&SPOT(a->s.what, i), SPOT(a->s.by, i), &SPOT(b->s.what, k), SPOT(b->s.by, k));
+        n += SPOT(in->is, i);
     }
     return n;
 }
@@ -829,11 +843,11 @@ static const char *guessed(Mem *m, const BesideModel *o, const BesideChange *w, 
     if (w->kind == SIDE_SIZED) for (int i = 0; i < 3; i++) if (w->axes == 1 << i && fabsf(dot(p->ax[i], back)) > 0.7f) return "it is seen nearly end on: how far it goes is a guess";
     return NULL;
 }
-BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *shots, size_t n, unsigned threads) {
+BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *shots, size_t n, unsigned threads) {
     BesideForm out = {0};
     Mem own;
     mem_open(&own);
-    const BesideModel o = beside_model(&own, b, mesh, threads);
+    const BesideModel o = differ_model(&own, b, mesh, threads);
     if (n > SHOTS) n = SHOTS;
     if (!o.things.n || !n) { mem_close(&own); return out; }
     Ground *g = mem_grow(&own, NULL, &(size_t){0}, n, sizeof *g);
@@ -866,12 +880,12 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
             shots->other.aim = all[i].s.aim[0];
             second = i;
             // Said is what holds from either place.
-            bool in[CHANGES + 1];
-            const size_t many_ = both(&best, &all[i], in);
+            Both in;
+            const size_t many_ = both(&best, &all[i], &in);
             shots->twin = many_ == best.s.n && many_ == all[i].s.n;
             if (!many_ && best.s.n + all[i].s.n) { open = true; continue; }
             size_t left = 0;
-            for (size_t c = 0; c < best.s.n; c++) if (SPOT(in, c)) { best.s.what[left] = best.s.what[c]; best.s.ride[left] = best.s.ride[c]; best.without[left] = best.without[c]; best.then[left] = best.then[c]; best.s.by[left++] = best.s.by[c]; }
+            for (size_t c = 0; c < best.s.n; c++) if (SPOT(in.is, c)) { best.s.what[left] = best.s.what[c]; best.s.ride[left] = best.s.ride[c]; best.without[left] = best.without[c]; best.then[left] = best.then[c]; best.s.by[left++] = best.s.by[c]; }
             best.s.n = left;
         }
         shots->open = best.off > 0.007f || (shots->open && open);
@@ -883,7 +897,7 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
         if (shots->open && best.off <= 0.007f && second < many) for (int k = 0; k < 2; k++) {
             const Solved *x = k ? &all[second] : &best;
             const char *line = ask_say(m, "if it is taken from turn %.0f, tilt %.0f:", (double)aim_wrap(x->s.aim[0].turn), (double)x->s.aim[0].tilt);
-            for (size_t i = 0; i < x->s.n; i++) { BesideFault f = {0}; beside_say(m, &o, &x->s.what[i], x->s.by[i], x->right, side, &f); line = ask_say(m, "%s%s %s", line, i ? ";" : "", f.text); }
+            for (size_t i = 0; i < x->s.n; i++) { BesideFault f = {0}; differ_say(m, &o, &x->s.what[i], x->s.by[i], x->right, side, &f); line = ask_say(m, "%s%s %s", line, i ? ";" : "", f.text); }
             PUSH(m, out.either, x->s.n ? line : ask_say(m, "%s nothing of its form is wrong", line));
         }
     } else {
@@ -901,10 +915,10 @@ BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *mesh, BesideShot *sh
         for (size_t i = 0; i < end.rows.n; i++) {
             const Row *r = &end.rows.p[i];
             if (r->dead) continue;
-            const float px = fabsf(s.by[k] * dot(r->g, beside_goes(&o, &s.what[k], s.ride[k], r->piece, r->at, r->way)));
+            const float px = fabsf(s.by[k] * dot(r->g, differ_goes(&o, &s.what[k], s.ride[k], r->piece, r->at, r->way)));
             if (px > most_ && AT(s.ride[k]->rides, r->piece) == 0) { most_ = px; f.at = r->at; f.off = px * r->metre; f.shot = r->shot; }
         }
-        beside_say(m, &o, &s.what[k], s.by[k], &SPOT(best.right, f.shot), side, &f);
+        differ_say(m, &o, &s.what[k], s.by[k], &SPOT(best.right, f.shot), side, &f);
         if (n == 1 && !shots->held) f.guess = guessed(m, &o, &s.what[k], s.by[k], &best, k);
         PUSH(m, out.all, f);
         for (size_t j = out.all.n - 1; j && f.off > out.all.p[j - 1].off; j--) { out.all.p[j] = out.all.p[j - 1]; out.all.p[j - 1] = f; }

@@ -20,21 +20,21 @@ LIST(BesideFault, BesideFaults);
 /// `from` which triangle of the model each of its own is. `either`: nobody can tell from where the photograph was taken, and what would be wrong if it was from the one place, and from the other.
 typedef struct { BesideFaults all; float is; bool lies; BodyNames unseen, either; Mesh then; Ids from; } BesideForm;
 /// The form: what of it is not as the photographs have it. `size`: of the model, metres.
-BesideForm beside_form(Mem *m, const BodyOf *b, const Mesh *s, BesideShot *shots, size_t n, unsigned threads);
+BesideForm differ_form(Mem *m, const BodyOf *b, const Mesh *s, BesideShot *shots, size_t n, unsigned threads);
 
 /// The colours: by part, once the light of the whole is taken out. `off`: "Handle is lighter and yellower than there: ..", the most first; `guess`: what of it nobody can know, or NULL.
 /// `then`: what is seen of the model with its form put right, or NULL: only where both have the same part is it held against the photograph.
 typedef struct { const PhotoStage *stage; const SeeSeen *then; bool grey; } BesideLit;
 typedef struct { BodyNames off; const char *guess; } BesidePaint;
-BesidePaint beside_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const BesideLit *shots, size_t n);
+BesidePaint differ_paint(Mem *m, const BodyOf *b, const Mesh *mesh, const BesideLit *shots, size_t n);
 /// Whether a triangle's material has a picture of its colours, or its recipe painted it: elsewhere a part is of one colour.
-bool beside_patterned(const BodyOf *b, uint32_t tri);
+bool differ_patterned(const BodyOf *b, uint32_t tri);
 /// Puts the cut of the photograph right where it and the model, as it is `then`, part and only the model ends at an edge of the picture's own: a shadow that was taken for the subject, a dark part that was not.
-void beside_mend(ApartGround *g, const Flags *then);
+void differ_mend(ApartGround *g, const Flags *then);
 
 /// The outline of a subject that was found by its colour, put right where the ground round it is plain: dark steel before a dark wall, a shadow it stands in.
 /// What may be a shadow or something dark is taken off too, and is what it gives: there nobody goes by the cut.
-Flags beside_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads);
+Flags differ_cut(Mem *m, const PlateOf *p, CutOf *c, unsigned threads);
 
 /// A length as one says it of a thing so large, with its unit.
-const char *beside_length(Mem *m, float side, float x);
+const char *differ_length(Mem *m, float side, float x);
