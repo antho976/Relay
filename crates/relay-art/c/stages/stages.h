@@ -45,7 +45,7 @@ LIST(StagesPose, StagesPoses);
 /// `poses`: of each frame each bit's; `ends`: the frame each step has come to rest at, [0] the first.
 typedef struct { double fps; size_t bits, frames; StagesPoses poses; size_t ends[STAGES_MOST + 2]; } StagesMoves;
 
-typedef const char *StagesWhy;                  // NULL: nothing is wrong
+typedef const char *StagesWhy;                  // NULL: nothing is wrong; words that never go: stages_kept hands them on when the work they came of may be gone
 // ---- kept.c
 /// What `make` makes for the last step, made once for all who ask with the same thing and the same words. The moves of an earlier step end at its `ends`.
 StagesWhy stages_kept(Mem *m, const StagesOf *of, const StagesHow *how, StagesBits *bits, StagesMoves *moves, StagesWhy (*make)(Mem *, const StagesOf *, const StagesHow *, StagesBits *, StagesMoves *));

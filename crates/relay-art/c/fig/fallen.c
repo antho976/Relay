@@ -13,7 +13,7 @@ const char *fig_placed(Mem *m, const Figure *f, Pose g, const char *said, NearAs
 #include <pthread.h>
 
 typedef struct { uint8_t b[32]; } FallKey;
-typedef struct { const void *of; FallKey key; ClothFallen fell; Why why; } Fell;
+typedef struct { FallKey key; ClothFallen fell; Why why; } Fell;
 typedef struct { const void *of; FallKey key; Figure f; Why why; } Stood;
 typedef struct { Fell **p; size_t n, cap; } Fells;
 typedef struct { Stood **p; size_t n, cap; } Stoods;
@@ -249,10 +249,9 @@ static Why asked(FigCloths *c, Mem *m, const RClothFall *f, ClothFalls *o) {
 }
 static bool fall_filled(Mem *m, Bytes *to, const void *of) { return fig_fall_keep(m, to, of); }
 static Why fell(FigCloths *c, const RClothFall *f, const ClothFallen **out) {
-    for (size_t i = 0; i < c->fells.n; i++) if (c->fells.p[i]->of == f) { *out = &c->fells.p[i]->fell; return c->fells.p[i]->why; }
     const FallKey key = key_of(recipe_way_RClothFall(), f);
     for (size_t i = 0; i < c->fells.n; i++) if (!memcmp(&c->fells.p[i]->key, &key, sizeof key)) { *out = &c->fells.p[i]->fell; return c->fells.p[i]->why; }
-    // Where the recipe says it is not kept: it may be a copy that goes sooner.
+    // Found by its bytes alone: the recipe's own place may be a copy that goes sooner.
     Mem own; Fell *is = KEPT(&c->mem, Fell); ClothFalls o; Why why = NULL; const FigShelf *l = c->ask->shelf; Bytes said = {0}, there;
     is->key = key;
     mem_open(&own);

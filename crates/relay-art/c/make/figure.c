@@ -18,6 +18,7 @@ void bird_plume(const RBird *of, Text marks, const void *laid, V3s p, V3s n, con
 const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
 typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; FolkAsk folk; } Ask;
 
+/// Made once, with no lock of its own: figures are made one after another, and an asset comes here only through fig/fallen.c, which holds its lock.
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
 Makers make_by(const MakeNeeds *n) { Makers by = n->by; by.alone = fig_cloths_within(); return by; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {

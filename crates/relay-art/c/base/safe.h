@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+_Static_assert(sizeof(size_t) == 8, "for machines of 64 bits: places are sorted by 47 of them, and a sum of sizes is held to fit");
 
 typedef struct Block Block;
 typedef struct { pthread_mutex_t lock; Block *all; } Mem;
