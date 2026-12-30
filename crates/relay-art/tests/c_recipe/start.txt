@@ -20,3 +20,7 @@ start("mushroom", open=1).weather("stone").bevel(.001)
 [start("leg", f, bend=.5).place("knee") for f in ["person", "dog", "horse", "bird", "insect"]]
 start("hand", fingers=3, spread=1).array(3, step=(.2, 0, 0))
 start("muzzle", "pig", jaw=1.4, nose=1.5).mirror("x")
+start("wing", sweep=1.)
+start("wing", "bat", long=1.2)
+start("vane")
+start("wing").set(start("wing", taper=.5), (0, 0, .2))

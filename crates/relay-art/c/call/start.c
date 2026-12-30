@@ -25,7 +25,11 @@ Val call_start(CALL_ARGS) {
     if (!star_items(s, a[0], &p, &n_)) return WRONG_;
     size_t named = START_FORMS;
     const Val first = n_ ? p[0] : star_get(s, a[1], star_text(s, T("kind")));
-    if (is_text(first) && !start_kind_of(star_lower(s, said(first)), &named) && start_has_made(s, said(first))) return start_made(s, self, a, of);
+    // What is made has options of its own: a wing with to= or sweep= is an aeroplane's, any other is a bird's.
+    bool of_made = is_text(first) && !start_kind_of(star_lower(s, said(first)), &named);
+    if (!star_items(s, a[1], &p, &n_)) return WRONG_;
+    for (size_t i = 0; i < n_ && is_text(first) && !of_made; i++) { size_t k = 0; while (k < COUNT(call_START) && !recipe_is(said(p[i]), call_START[k])) k++; of_made = k == COUNT(call_START); }
+    if (of_made && start_has_made(s, said(first))) return start_made(s, self, a, of);
     if (!star_bind(s, &b, "start", call_START, COUNT(call_START), 1, a[0], a[1])) return WRONG_;
     const Text name = text(&b, "kind", ""); const StartKind *k = BAD ? NULL : kind_of(s, name, &named);
     if (!k) return WRONG_;

@@ -9,7 +9,7 @@ Kinds: sliders; places (and base front back top left ..)
   wheel: spokes hub; rim (a tyre's). gear: teeth hole. pipe: bend flange path=, valve, spring: turns wire, chain: path=, hinge: open; hole, latch: slid, buckle, screw: how="hex"
   chair: back arms lean, table: legs round, lamp: shade
   door: panels arch frame; handle "top hinge". window: across up arch. arch: key; opening. column: flutes. stair: steps open=1; "step 2". roof: ridge hip
-  hull: bow stern sheer seats, wing: taper sweep, cabin: lean windows
+  hull: bow stern sheer seats, wing: taper sweep (either, or to=: an aeroplane's; else a bird's), cabin: lean windows
   strap: holes path=, pouch: full flap, shoe: toe heel, hat: crown dome, helmet: face ridge
   mug plate tub stool bench throne knife bolt nail boot sack belt canoe bridge post too, each at its size
 ```
