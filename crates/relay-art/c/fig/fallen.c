@@ -375,9 +375,19 @@ bool fig_cloth_loosened(FigCloths *c, Mem *m, const RClothFall *of, V3s at, Flag
     go_out(c);
     return !why && out->n;
 }
+/// What is said of a fall, all of it in the memory of who asks: the cloth and its words are gone before an answer is written.
+static ClothSaid said_in(Mem *m, const ClothSaid *was) {
+    ClothSaid s = *was;
+    s.findings = (ClothFindings){0};
+    for (size_t i = 0; i < was->findings.n; i++) {
+        const ClothFinding *x = &was->findings.p[i];
+        PUSH(m, s.findings, ((ClothFinding){rig_words(m, "%s", x->message), x->fix ? rig_words(m, "%s", x->fix) : NULL, x->bad}));
+    }
+    return s;
+}
 void fig_cloth_said(FigCloths *c, Mem *m, const RShape *of, FallSaids *out) {
     const RCloth *is = cloth_at(of); const ClothFallen *f;
-    if (is && !is->cord.is && !is->extra && !fig_cloth_fell(c, &is->fall, &f)) PUSH(m, *out, ((struct FallSaid){f->said}));
+    if (is && !is->cord.is && !is->extra && !fig_cloth_fell(c, &is->fall, &f)) PUSH(m, *out, ((struct FallSaid){said_in(m, &f->said)}));
     if (of->is != SHAPE_SOLID) return;
     const RSolid *s = of->solid;
     if (s->is == SOLID_MOVED) fig_cloth_said(c, m, &s->moved.of, out);

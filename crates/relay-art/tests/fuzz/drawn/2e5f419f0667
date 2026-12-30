@@ -1,0 +1,1 @@
+{"of": "SM_Cup", "effects": {"kind": "lightning", "path": [[0, 0, 0], "head", [0, 0, 2]], "rate": 3, "color": "#8af", "size": 0.5, "core": "#fff", "edge": "#00f", "mood": "wild", "glow": 2, "light": 2, "speed": 1.5, "loop": 3, "seed": 5, "time": 1, "sparks": 2}}

@@ -1,6 +1,7 @@
 // A folder of a target's own with a recipe and what an agent has beside it, and the calls the daemon answers (service/service.h) over it: for
 // what the calls are told and for the files they find. One folder and one service for all the runs of a target, as a daemon has them.
 #pragma once
+#include "fuzz/fuzz_bodies.h"
 #include "fuzz/fuzz.h"
 #include "service/service.h"
 #include "tree/tree.h"
@@ -56,6 +57,9 @@ static Service *work(void) {
     // A form as that photograph has it; only a place of it is asked for, its skin takes long.
     static const char FITS[] = "a = Asset(\"SM_Fits\")\nf = solid.form(\"hound\", seen=\"photo:ref\", pose=\"stand\")\na.add(solid.box((.1, .1, .1), at=f.place(\"nose\")), \"Clay\")\na.done()\n";
     work_put("fits.star", FITS, sizeof FITS - 1);
+    // A body of sticks with a walk of its own, for films, rigs and exports of what moves.
+    const char *stick = jot_fmt(&work_mem, "%sf.texture({\"Skin\": tex.like(\"leather\")}, size=64)\nc = f.clip(\"Walk\", 1, loop=True, fps=8)\nc.key(0, \"thigh_l\", (20, 0, 0))\nc.key(.5, \"thigh_l\", (-20, 0, 0))\nc.key(1, \"thigh_l\", (20, 0, 0))\nf.done()\n", BODIES[0]);
+    work_put("stick.star", stick, strlen(stick));
     if (!file_load(&work_mem, "../tests/whole/crate.glb", 1 << 24, &b, &w)) give_up(w.why);
     work_put("crate.glb", b.p, b.n);
     if (!file_load(&work_mem, "../tests/c_fig/body.fbx", 1 << 24, &b, &w)) give_up(w.why);
@@ -71,6 +75,8 @@ static void work_told(Mem *m, const Tree *a) {
     JsonWrong w;
     Text t = jot_text(m, a, false);
     fuzz_look(t.p, t.n);
+    // To see what a seed comes to: FUZZ_SAY=1 fuzz/run.sh's program and the file.
+    if (getenv("FUZZ_SAY")) printf("%.*s\n", t.n < 400 ? (int)t.n : 400, t.p);
     if (!jot_read(m, t, &w)) give_up("an answer that is no JSON");
 }
 /// An answer, whatever it is; `ask` is of `m`.

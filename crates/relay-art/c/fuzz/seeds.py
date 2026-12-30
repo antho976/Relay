@@ -739,11 +739,14 @@ elif of == "star":
 elif of in ("recipe", "make"):
     # Made whole, these take 6 to 50 s each before any checker looks on: an hour went by with nothing but them. Their words are in the dictionary.
     long_ = re.compile(r'castle\(|streams=|lake=|"medieval"|weather\(|"rowboat"|"scope"|room\.build\(.*(chair|door|cupboard|wall)\(|room\.bed\(\)|"ribbed"|hollow=\[|ivy\(|plan=|gone=\.4|"jetty|kind="cliff"')
-    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt", "brushes.txt", "comb.txt") + (("goods.txt", "goods_refused.txt", "painting.txt", "refused_painting.txt") if of == "recipe" else ()):
+    for name in ("calls.txt", "places.txt", "forged.txt", "worn.txt", "brushes.txt", "comb.txt") + (("goods.txt", "goods_refused.txt", "painting.txt", "refused_painting.txt", "edit.txt", "edit_refused.txt", "form.txt", "far.txt", "far_refused.txt", "rolling.txt", "refused_rolling.txt", "brushes_refused.txt") if of == "recipe" else ("edit.txt", "far.txt")):
         for x in lines(name):
             if of == "recipe" or not long_.search(x):
-                put(x.split(" # ")[0] if "goods" in name else x)
+                put(x.split(" # ")[0] if "goods" in name or "refused" in name else x)
     if of == "recipe":
+        for name in ("written.txt", "opened_written.txt", "stages_written.txt"):
+            for x in read(os.path.join(top, "tests/c_recipe", name)).decode().split("\n=====\n"):
+                put(x)
         for name in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "refused.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt"):
             for x in lines(name):
                 put(x.split(" # ")[0])
@@ -755,6 +758,97 @@ elif of in ("recipe", "make"):
             put(x)
     words = " ".join(lines("calls.txt") + lines("brushes.txt") + lines("forged.txt") + lines("worn.txt") + lines("places.txt") + lines("comb.txt") + (sum((lines(x) for x in ("figure.txt", "clip.txt", "cloth.txt", "clay.txt", "robots.txt", "serpents.txt", "posed.txt", "fish.txt", "insects.txt", "caves.txt", "painting.txt")), []) if of == "recipe" else []))
     dict_of(re.findall(r"[A-Za-z_]\w*\.\w+\(|\w+=|\"[^\"]{1,20}\"|\b\w{2,20}\b", words))
+elif of == "mine":
+    # Every call that takes a solid, over files that hold one (fuzz_mine.c): [which recipe][the call]0[the file].
+    v, f = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1], [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
+    box = npz(zipfile.ZIP_STORED, v=npy("<f4", (8, 3), v), f=npy("<i4", (6, 4), f), c=npy("|u1", (8, 3), [i * 9 % 256 for i in range(24)]))
+    # A ball and a ring of an agent's own, some hundred triangles, one with a hole and a face turned round.
+    from math import cos, sin, pi
+    def turned(rings, seg, r, ring, spoilt):
+        at = [c for i in range(rings) for k in range(seg) for a, b in [(2 * pi * i / rings if ring else pi * (i + .5) / rings, 2 * pi * k / seg)]
+              for c in (((ring + r * cos(a)) * cos(b), (ring + r * cos(a)) * sin(b), r * sin(a)) if ring else (r * sin(a) * cos(b), r * sin(a) * sin(b), r * cos(a)))]
+        q = [x for i in range(rings if ring else rings - 1) for k in range(seg) for x in (i * seg + k, (i + 1) % rings * seg + k, (i + 1) % rings * seg + (k + 1) % seg, i * seg + (k + 1) % seg)]
+        if spoilt:
+            del q[8:20]
+            q[4], q[6] = q[6], q[4]
+        return npz(zipfile.ZIP_DEFLATED, v=npy("<f4", (len(at) // 3, 3), at), f=npy("<i4", (len(q) // 4, 4), q))
+    own = [box, turned(8, 12, .5, 0, False), turned(8, 12, .5, 0, True), turned(8, 14, .15, .5, False)] + [b"M" + bytes(x) for x in ((0, 40, 0, 0, 1), (3, 90, 8, 0, 2), (4, 60, 0, 0, 3), (6, 99, 8, 4, 4), (0, 120, 0, 0, 5), (3, 150, 1, 0, 6), (1, 90, 0, 0, 7), (8, 40, 5, 7, 8), (128, 40, 0, 0, 9), (131, 90, 0, 0, 10), (134, 99, 0, 0, 11), (132, 60, 4, 0, 12))]
+    own += list(glbs())[:1] + list(models())[::5] + list(looked_glbs())[:2]
+    own.append("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv .5 .5 1\nf 1 4 3 2\nf 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\n".encode())
+    body = read(os.path.join(top, "tests/c_fig/body.fbx"))
+    skins = [b"Kaydara" + binary_fbx(body, 0)[7:]] + list(glbs())[1:] + list(glbs_more())
+    k = 0
+    def one(how, words, of_=None):
+        global k
+        of_ = of_ or own
+        put(bytes([how]) + words.encode() + b"\0" + of_[k % len(of_)])
+        if k % 3 == 0: put(bytes([how | 128]) + words.encode() + b"\0" + of_[k % len(of_)])
+        k += 1
+    # What sculpts takes half a minute a time at its finest: coarser, and some of it left to the whole recipes (vary.py).
+    long_ = re.compile(r"\bh\b|\bg\.|cloth\.|world\.|room\.|forge\.|folk\.|physics|\bseen=|^o\.strokes|\.pull\(|\.draw\(|twist\", \[|n=40|cracks\(size|\.drips")
+    for name in ("calls.txt", "edit.txt", "brushes.txt", "clay.txt"):
+        for x in lines(name):
+            x = x.split(" # ")[0]
+            if "solid.box((1, 1, 1))" in x: x = x.replace("solid.box((1, 1, 1))", "o", 1)
+            elif x[:2] == "s.": x = "o." + x[2:]
+            else: continue
+            if not long_.search(x):
+                for how in (0, 1): one(how, re.sub(r"fine=[.\d]+", "fine=.05", x))
+    for x in ("s.cut(o)", "o.cut(s)", "o.join(s)", "o.keep(s)", "o.join(o.move(at=(.3, .2, .1)))", "solid.clay().meld(o)", "solid.blend([o, s], .1)", "o.fit(height=1.8)", "o.fewer(20)", "o.fewer(tris=100, error=.01)", "o.retopo(100)", "o.retopo(60, sharp=30, bend=2)", "o.remesh(.1)",
+              "o.bevel(.02)", "o.thicken(.02)", "o.smooth(2)", "o.dense(.2)", "o.mend()", "o.offset(.02)", "o.soften(.05)", "o.wrap(s)", "o.along([(0, 0, 0), (1, 0, 1)])", "o.scatter(s.move(scale=.05), 9)", "o.on((0, 0, 9), (0, 0, -1))", "o.bounds()", "o.burst()", "o.cracks(fine=.05)", "o.edit().list()", "solid.scatter(o, 9)", "o.lattice(.2, .02)"):
+        for how in (0, 1): one(how, x)
+    for x in lines("painting.txt") + [x for x in lines("calls.txt") if x[:4] == "tex." and not long_.search(x)]: one(2, x if re.match(r"tex\.(layer|paint|like|mat|coat|print|printed|cover)\(", x) else f"tex.layer(rough={x})")
+    # Cloth that hangs over it, coarse and short enough to be done in a second, with something wrong to be told of it.
+    for x in ("step=.05, time=.4", "step=.05, time=.2, wind=(1, 0, 0)", "step=.06, time=1, pin=[(0, 0)]", 'step=.05, time=.4, fabric="silk", layers=False', "step=.05, time=.3, tris=60, slack=.1"):
+        for how in (0, 128): one(how, f"cloth.rect(.4, .3, lay=lambda u, v: (u + .1, v + .1, 1.2), on=[o], floor=0, {x})")
+    for x in ('tex.margin(tex.noise("fbm", .2).step(.4, .6), reach=.03).step(-.02, 0)', 'tex.runs(tex.noise("fbm", .3).step(.5, .6), long=.2, wide=.02, share=.8)', 'tex.runs(tex.edge(.02), at=[(0, 0, .5), (.2, .1, .4)], long=.4, wide=.01, share=1, seed=3)'): one(2, f"tex.layer(rough={x})")
+    for x in lines("rigged.txt") + ["n.rig()", "n.rig(hard=True)", "n.rig()\nc = n.clip(\"Own\")\nc.key(0, \"arm_01\", (0, 0, 40))"]:
+        if "h." not in x: one(3, x)
+    for x in ('f.take("Leg")', 'f.put(f.take("Leg", keep=True), at=(.3, 0, 0), rot=(0, 0, 30), join=.02)', 'f.change("Leg", rot=(0, 0, 20), scale=1.2)', 'f.take(within=((-1, -1, 0), (1, 1, .5)))', 'f.change("Leg", by=lambda s: s.move(scale=1.1))', 'c = f.clip("Own")\nc.key(0, "Leg", (0, 0, 40))',
+              'f.take(at=(0, 0, .5), r=.2, inside="Bone")', 'f.put(solid.ball(.2, at=(0, 0, 1)), bone="Hips", join=.05)', 'f.fit = 3', 'f.twist()', 'f.socket("grip", "Leg")', 'f.texture({"*": tex.like("skin")}, size=64)'): one(4, x, skins)
+    for x in ("lods=[.5, .2]", "tris=60", 'collide="mesh"', 'collide="hull"', "shatter=shatter(5)", 'tris=200, lods=[.5], collide="hull", shatter=shatter(8, seed=2)', "sharp=20", "nice=True"): one(5, x)
+    for x in ('keep(a.stages("damage", at=(0, 0, 0)))', 'a.stages("build", steps=3)', 'a.stages("age")', 'a.stages("fire")', 'a.stages("open", what="Steel", at=(0, 0, 1), axis=(1, 0, 0), turn=60)', "far.impostor(a)", "far.cards(a)", "far.turning(a)", 'put(a, (0, 0, 0))\nfar.whole("SM_All")', 'render("X", of="SM_A")'): one(6, x)
+    for x in ('k.take(at=(0, 0, 0))', 'k.change(within=((-1, -1, -1), (1, 1, .2)), by=lambda s: s.move(scale=1.1))', 'print(k.pieces())', 'k.put(k.take(at=(0, 0, 0), r=.4).move(at=(1, 0, 0)), mat="Oak")'): one(7, x)
+    for x in ("toon", "lowpoly", "voxel", "clay", "paper", "retro", "painted"): one(8, f'look("{x}")'); one(10, f'look("{x}")', skins)
+    for x in ("tex.body(f)", 'tex.like("latex")', 'tex.like("skin", wet=.5)', 'tex.like("scales")', "tex.layer(rough=tex.crease(w=.01))", 'tex.like("neoprene")'): one(11, x, skins)
+    for x in ('tex.adopt("in.glb", what="color")', 'tex.like("oak")'): one(9, x)
+    # A body of sticks taken apart, and of another look (fuzz_bodies.h).
+    for x in ('h = f.take("head", keep=True)\nf.put(h, at=(.04, 0, .3), rot=(0, 60, 0), bone="spine_02")', 'f.change("head", by=lambda s: s.cut(solid.box((.2, .2, .05), at=(0, 0, 1.6))), scale=1.2)', 'h = f.take("lowerarm_l")\nf.put(h.move(scale=1.2), at=(0, 0, .1), join=.02)',
+              'f.take(within=((-1, -1, -1), (1, 1, .4)))', 'f.put(f.take("hand_r", keep=True), at=(0, 0, .3), rot=(0, 90, 0), scale=.6, bone="spine_01", name="_b")', 'f.change("spine_03", at=(0, 0, 1.3), r=.2, scale=1.3)', 'f.put(f.take("head").move(scale=1.2), bone="head", join=.05)', 'f.put(f.take("foot_l", keep=True).cut(o.move(scale=.1)), bone="hand_l")',
+              'f.change("upperarm_l", rot=(0, 0, -32))', 'f.take(["thigh_l", "Skin"])', 'h = f.take("spine_03")\nf.put(h)\nf.put(h, at=(.5, 0, 0), name="_c")', 'f.take("thigh_l", inside="Bone")', 'f.change("Skin", by=lambda s: s.remesh(.03))', 'f.change("calf_r", by=lambda s: o)', 'f.take("calf_l")\nh = f.take("calf_r")\nf.put(h, bone="pelvis", join=0)',
+              'f.twist()', 'f.socket("grip", "hand_r")', 'f.change("head", scale=1.3, at=(0, 0, 1.6), r=.05)', 'f.add(o.move(scale=.3), "Skin", bone="head")', 'f.fit(o, "Skin")'):
+        for how in (12, 14): one(how, x)
+    for x in ("toon", "lowpoly", "voxel", "clay", "paper", "retro", "painted"):
+        for y in ("", ", palette=\"autumn\"", ", detail=.7", ", ink=.01, steps=2", ", cell=.1", ", size=64, fps=12, chunky=.5", ", leave=[\"SK_P\"]"): one((8, 13)[len(y) % 2], f'look("{x}"{y})')
+    for x in [(9, 1), (1, 255, 0, 0, 1), (0, 210, 7, 0, 1), (4, 201, 0, 0, 9), (6, 221, 0, 0, 9)]:          # a million in one place, and as many as a sculpt has
+        put(b"\0o\0M" + bytes(x))
+        put(b"\5tris=300\0M" + bytes(x))
+    src = "".join(read(p).decode() for p in files("c/call/names.h", 200000))
+    words = " ".join(lines("calls.txt") + lines("edit.txt") + lines("painting.txt") + lines("brushes.txt"))
+    dict_of(["." + w + "(" for w in re.findall(r'"(\w+)"', re.search(r"ON_solid\[\].*", src)[0] + re.search(r"ON_edit\[\].*", src)[0])] + ["tex." + w + "(" for w in re.findall(r'"(\w+)"', re.search(r"IN_tex\[\].*", src)[0])] + re.findall(r"\w+=|\"[^\"]{1,20}\"", words) + ["POSITION", "NORMAL", "indices", "4294967295", "1e300", "v.npy", "f.npy"])
+elif of == "drawn":
+    asks_more()
+elif of == "acts":
+    for name in ("clip.txt", "posed.txt", "acts.txt", "moves.txt"):
+        if os.path.exists(os.path.join(top, "tests/c_recipe", name)):
+            for i, x in enumerate(lines(name)):
+                x = x.split(" # ")[0]
+                if x[:2] == "c." and not re.search(r"\bh\b", x): put(bytes([(i % 3 if i % 3 else 0) | (8 if "scene" not in x and i % 2 else 0)]) + x[2:].encode()); put(bytes([4 | i % 2 | i % 5 // 4 * 16]) + x[2:].encode())
+    given = re.search(r"call_EXAMPLES\[\] = \{(.*?)\n\};", read(os.path.join(top, "c/call/advice.c")).decode(), re.S)[1]
+    for x in re.findall(r'"((?:[^"\\]|\\.)*)"', given):
+        x = x.replace('\\"', '"')
+        if x[:2] == "c.":
+            for body in (0, 4 + 8, 1, 5, 2, 6): put(bytes([body]) + x[2:].encode())
+    for x in ('strike("slash")', 'strike("thrust")', 'strike("overhead", power=1.3)', 'wield("aim")', 'wield("fire")', 'wield("reload")', 'wield("equip")', 'wield("holster")', 'block("high")', 'stance("guard")', 'gesture("loose")', "walk(1.4)", "run()", 'idle(2)', 'go("kneel")', 'reach("hand_l", (0, -.4, 1.2))',
+              'grip("hand_l", "cup")', 'hurt("front")', 'fall("back")', 'dodge("left")', 'jump(.4)', 'climb("ladder")', 'gesture("point", at=(0, -3, 1))', 'pose(.5, {"arm_r": "swing out 60"})', "turn(90)", 'swap()'):
+        for how in (64 + 3, 64 + 3 + 4, 3):
+            for k in range(3 if how & 64 and how & 4 == 0 else 1): put(bytes([how]) + (x + " " * k).encode())
+    for w in ("walk", "run", "sneak", "limp", "idle"): put(b"\0" + f"{w}()\nc.spring()".encode())
+    for w in ("walk", "trot", "pace", "crawl", "hop", "leap"):
+        put(b"\2" + f'walk(.8, gait="{w}")'.encode())
+        put(b"\1" + f'walk(.8, gait="{w}")'.encode())
+    kinds = re.findall(r'"(\w{2,16})"', "".join(read(p).decode() for q in ("c/call/acts.c", "c/call/clip.c", "c/call/roams.c", "c/call/moves.c", "c/call/posed.c") for p in files(q, 200000)))
+    dict_of(re.findall(r"\w+=|\"[^\"]{1,20}\"|\b\w{2,16}\b", " ".join(lines("clip.txt") + lines("posed.txt"))) + [f'"{k}"' for k in kinds] + ["\nc.", "leg_1_01_l", "leg_2_03_r", "body", "back"])
 elif of == "ask":
     src = "".join(read(p).decode() for q in ("c/ask/*.c", "c/sheet2d/read.c") for p in files(q, 200000))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', src)
@@ -800,8 +894,21 @@ elif of == "service":
         put(json.dumps({"op": "effect", "kind": k, "out": f"fx/{k}.png", "frames": 2, "size": 48}))
     for a in ({"op": "grain", "dir": "grain"}, {"op": "trace", "path": "crate.star", "reference": "ref.png"}, {"op": "trace", "reference": "ref.png"}, {"op": "query", "recipe": "crate.star", "q": {"walk": True}}):
         put(json.dumps(a))
+    # What moves, and what the later messages know.
+    of_ = {"path": "stick.star", "clip": "Walk"}
+    for a in ({"op": "rig", **of_, "timing": True, "contacts": [{"a": "foot_l", "b": "foot_r"}, {"a": "hand_l", "b": "head", "gap": .1}]}, {"op": "rig", "path": "stick.star", "tree": True}, {"op": "rig", "path": "stick.star", "bend": 40, "bones": ["calf_l", "head"]}, {"op": "rig", "path": "body.fbx", "tree": True, "times": [0, .5]},
+              {"op": "film", **of_, "frames": 3, "views": ["front", 40, "60/-30"], "size": 60, "trails": ["foot_l", "hand_r.tip"], "onion": True, "out": "f.png"}, {"op": "film", **of_, "between": [.1, .6], "frames": 2, "near": ["head", .3], "follow": True, "rest": True, "size": 50, "out": "g.png"},
+              {"op": "film", **of_, "times": [0, .2, .9], "paint": "weights", "shutter": .5, "size": 40, "out": "h.png"}, {"op": "render", "path": "stick.star", "of": "SK_P", "size": 40, "samples": 1, "draft": True, "fresh": True, "crop": [.2, .2, .5, .5], "zoom": 2, "beside": "ref.png", "out": "r.png"},
+              {"op": "adopt", "path": "crate.glb", "unlit": 0, "height": .05, "tris": 200, "name": "SM_Mine", "recipe": "mine.star", "origin": {"by": "me", "licence": "CC0", "seed": 3}},
+              {"op": "match", "path": "crate.star", "asset": "SM_Pole", "reference": {"path": "ref.png", "landmarks": {"top": [16, 4]}}, "landmarks": {"top": [16, 4], "foot": [16, 30]}, "size": {"height": .3}, "outline": True}, {"op": "match", "path": "crate.star", "asset": "SM_Pole", "reference": {"path": "ref.png", "turn": 30, "tilt": 10, "lens": 50, "box": [2, 2, 28, 28]}, "against": False, "near": [16, 16], "across": 8},
+              {"op": "review", "path": "crate.star", "platform": "mobile", "accept": [{"check": "unbaked", "of": "SM_Pole", "why": "the pole is only a stand-in far behind the crate"}]}, {"op": "review", "path": "stick.star", "asset": "SK_P", "platform": "switch"}, {"op": "brief", "path": "crate.star", "asset": "SM_Pole", "set": {"reference": "ref.png", "must": ["round top", "steel foot"], "size": [0.04, 0.04, 0.3], "tris": 300}, "met": {"round top": {"part": "Steel"}}, "drop": {"steel foot": "the user wants no foot on it any more"}}, {"op": "brief", "path": "stick.star", "asset": "SK_P", "set": {"must": ["walks"]}, "met": {"walks": {"clip": "Walk"}}},
+              {"op": "snap", "path": "crate.star", "label": "one", "keep": True}, {"op": "snap", "path": "crate.star", "meant": ["SM_Pole"], "against": "last"}, {"op": "snap", "path": "stick.star", "against": "HEAD"}, {"op": "export", "recipe": "stick.star", "dir": "out", "engine": "web", "together": "Set", "side": 128}, {"op": "export", "recipe": "crate.star", "dir": "out", "engine": "web", "small": "prop", "kb": 40, "tris": 60},
+              {"op": "export", "recipe": "stick.star", "dir": "ue", "engine": "unreal", "accept": [{"check": "floats", "of": "SK_P", "why": "the body of sticks has gaps between its limbs on purpose"}]}, {"op": "export", "recipe": "stick.star", "dir": "gd", "engine": "godot"}, {"op": "show", **of_, "of": "SK_P", "time": .3}, {"op": "convert", "path": "stick.star", "out": "s.glb", "small": "figure", "tris": 100}, {"op": "diff", "a": "stick.star", "b": "crate.star"}, {"op": "query", "recipe": "crate.star", "q": {"open": "SM_Crate"}}, {"op": "check", "path": "stick.star"}):
+        # Of a length at which what takes long is asked too (fuzz_tame.h, seldom).
+        x = json.dumps(a)
+        put(x + " " * (-len(x) % 64))
     words = re.findall(r'"([A-Za-z_][A-Za-z_0-9]{1,20})"', "".join(read(p).decode() for d in ("service", "ask", "review", "query") for p in files(f"c/{d}/*.c", 200000)))
-    dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "null", "true", "[1, 2, 3]", "-1", "1e300"])
+    dict_of([f'"{w}":' for w in words] + [f'"{w}"' for w in words] + ["$serde_json::private::Number", "crate.star", "crate.glb", "body.fbx", "ref.png", "SM_Pole", "SM_Crate", "Hips", "Leg", "Walk", "stick.star", "SK_P", "foot_l", "null", "true", "[1, 2, 3]", "-1", "1e300"])
 elif of == "keys":
     # Each byte is a small choice (fuzz_keys.c): any of them are a body and what is done to it.
     for k in range(40):
@@ -940,6 +1047,9 @@ elif of == "brought":
     KINDS = {".glb": list(glbs()) + list(glbs_more()) + list(models())[:6], ".fbx": [body, binary_fbx(body, 0), binary_fbx(body, 1)], ".csv": [some.encode(), b"0,1\n", b"time\tjawOpen\n0\t.5\n1\t0"],
         ".npz": [npz(zipfile.ZIP_STORED, tri=tri, uv=uv, color=npy("|u1", (n20, n20, 3), [i % 256 for i in range(n20 * n20 * 3)])), npz(zipfile.ZIP_DEFLATED, v=npy("<f4", (4, 3), [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), f=npy("<i4", (4, 3), [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]))],
         ".png": [png(2, 8, 0), png(6, 8, 0, 16, 16), png(3, 4, 0), png(0, 16, 0)], ".jpg": jpg, ".gltf": [json.dumps(j).encode()],
+        ".obj": [b"o Box\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv .5 .5 1\nvt 0 0\nvt 1 0\nvt .5 1\nusemtl Red\nf 1/1 4/2 3/3 2/2\nf 1 2 5\nf 2 3 5\nusemtl Glass\nf 3 4 5\nf 4 1 5\n"],
+        ".ply": [b"ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 4\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 9\n1 0 0 255 0 9\n0 1 0 255 0 9\n0 0 1 9 9 9\n3 0 2 1\n3 0 1 3\n3 1 2 3\n3 2 0 3\n"],
+        ".stl": [bytes(80) + struct.pack("<I", 4) + b"".join(struct.pack("<12fH", 0, 0, 0, *a, *b, *c, 0) for a, b, c in (((0, 0, 0), (0, 1, 0), (1, 0, 0)), ((0, 0, 0), (1, 0, 0), (0, 0, 1)), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, 0), (0, 0, 1))))],
         ".hdr": [b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 16\n" + row * 4], ".exr": [read(p) for p in files("tests/exr/*.exr", 5000)]}
     for i, end in of_.items():
         for b in KINDS[end]:

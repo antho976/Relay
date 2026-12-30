@@ -357,6 +357,10 @@ static void counting(void *of, size_t from, size_t to) {
         for (size_t c = 0; c < w->low.n; c++) if (w->low.p[c] >= lo && w->low.p[c] < hi) w->h->each.p[w->low.p[c] + 1]++;
     }
 }
+/// A point with more edges than this, the middle of a large fan or what a thousand corners were welded into, has them sorted at the end: put in one by one they
+/// took a minute for sixty thousand.
+enum { CROWD = 256 };
+static bool crowded(const Hand *h, size_t s) { return h->each.p[s + 1] - h->each.p[s] > CROWD; }
 static void placing(void *of, size_t from, size_t to) {
     Edging *w = of;
     const Hand *h = w->h;
@@ -369,7 +373,8 @@ static void placing(void *of, size_t from, size_t to) {
             const uint32_t a = corner(h, c), b = corner(h, after(c));
             const Keyed one = {a < b ? two(a, b) : two(b, a), c};
             size_t i = h->each.p[s] + w->at.p[s]++;
-            for (; i > h->each.p[s] && w->e.p[i - 1].key > one.key; i--) w->e.p[i] = w->e.p[i - 1];
+            const size_t first = crowded(h, s) ? i : h->each.p[s];
+            for (; i > first && w->e.p[i - 1].key > one.key; i--) w->e.p[i] = w->e.p[i - 1];
             w->e.p[i] = one;
         }
     }
@@ -391,6 +396,15 @@ static Keyeds edges_near(Hand *h, Mem *mem) {
     share(PARTS, 1, threads, counting, &w);
     for (size_t i = 1; i < h->each.n; i++) h->each.p[i] += h->each.p[i - 1];
     share(PARTS, 1, threads, placing, &w);
+    Keyeds row = {0}, spare = {0};
+    for (size_t p = 0; p + 1 < h->each.n; p++) {
+        if (!crowded(h, p)) continue;
+        const size_t from = h->each.p[p];
+        SIZED(mem, row, h->each.p[p + 1] - from);
+        copy(row.p, e.p + from, row.n * sizeof *row.p);
+        sort_keyed(mem, &row, &spare, threads);
+        copy(e.p + from, row.p, row.n * sizeof *row.p);
+    }
     h->open = flags(&h->own, 0);
     SIZED(&h->own, h->open, h->points.n);
     memset(h->open.p, 0, h->open.n);
@@ -407,7 +421,10 @@ static bool is_open(const Hand *h, uint32_t v) { return AT(h->open, AT(h->slot, 
 static bool there(const Hand *h, Keyeds e, uint32_t a, uint32_t b) {
     const uint64_t key = a < b ? two(a, b) : two(b, a);
     const uint32_t s = AT(h->slot, a < b ? a : b);
-    for (uint32_t i = AT(h->each, s); i < AT(h->each, s + 1); i++) if (e.p[i].key == key) return true;
+    uint32_t i = AT(h->each, s);
+    // They lie in order: of many, the half it can't be in is left out until few are left.
+    for (uint32_t n = AT(h->each, s + 1) - i; n > CROWD; n -= n / 2) if (e.p[i + n / 2].key <= key) i += n / 2;
+    for (; i < AT(h->each, s + 1) && e.p[i].key <= key; i++) if (e.p[i].key == key) return true;
     return false;
 }
 /// Which way each near point faces, long one; `round_`, if asked: whether its faces all face about so, and it lies on something round.
