@@ -73,6 +73,11 @@ bool fig_boned(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Fig
 }
 bool fig_boned_is(const FigBoned *b, size_t part) { return b && part < b->parts.n && b->parts.p[part].mesh.at.n; }
 const Mesh *fig_boned_part(const FigBoned *b, size_t part, size_t at, uint32_t own, uint32_t inner) { const Made *x = fig_boned_is(b, part) ? &b->parts.p[part] : NULL; return x && at == part && x->own == own && x->inner == inner ? &x->mesh : NULL; }
+Ats fig_boned_bends(Mem *m, const FigBoned *b) {
+    Ats o = {0};
+    for (size_t i = 0; b && !b->found.pieces.n && i < b->found.rows.n; i++) for (size_t k = 1; k < b->found.rows.p[i].joints.n; k++) PUSH(m, o, b->found.rows.p[i].first + k);
+    return o;
+}
 bool fig_boned_body(Mem *m, const FigBoned *b, const RFigureRecipe *r, Figure *under, unsigned threads) {
     if (!b || b->file) return false;
     Mesh all = {0}; Flags stiff = {0};

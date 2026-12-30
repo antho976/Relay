@@ -274,6 +274,11 @@ bool rig_add_helpers(Mem *m, Figure *to, Twist r, float lift, unsigned threads, 
             PUSH(m, s.halves, (Half){a, k, NO_BONE, {0}});
         }
     }
+    for (size_t i = 0; r.bend && i < r.at.n; i++) {
+        const size_t j = r.at.p[i], on = AT(own, j).parent, l = strlen(names.p[j]); const bool sided = l > 2 && (!strcmp(names.p[j] + l - 2, "_l") || !strcmp(names.p[j] + l - 2, "_r"));
+        Boner b = {m, f, sided ? names.p[j] + l - 2 : ""};
+        PUSH(m, s.halves, (Half){j, bone(&b, rig_words(m, "%.*s_half", (int)(sided ? l - 2 : l), names.p[j]), on, own.p[j].rest, j, v3(1.f, 0.f, 0.f), HOW_HALF, 0.f, none), NO_BONE, {0}});
+    }
     for (size_t i = 0; i < adopted.n; i++) PUSH(m, f->driven, adopted.p[i]);
     if (!f->driven.n) {
         *why = "twist() needs whole arms or legs: bones named as Unreal's (upperarm_l, lowerarm_l, hand_l; thigh_l, calf_l, foot_l), Mixamo's or Blender's, each on the one before";

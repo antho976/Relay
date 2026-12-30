@@ -804,7 +804,7 @@ static bool bodied(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *ou
     if (!fig_holds_on(m, &f, r, n, at, why)) return false;
     // Last, so nothing above need know of them.
     caught_up(m, &f);
-    if (r->twist) { *at = r->twist->span; if (!rig_add_helpers(m, &f, (Twist){r->twist->count, r->twist->bend, r->twist->fingers}, r->human && fig_moulded(r->human) ? 0.15f : 0.38f, n->threads, why)) return false; }
+    if (r->twist) { *at = r->twist->span; if (!rig_add_helpers(m, &f, (Twist){r->twist->count, r->twist->bend, r->twist->fingers, fig_boned_bends(m, found)}, r->human && fig_moulded(r->human) ? 0.15f : 0.38f, n->threads, why)) return false; }
     fig_plate_stiff(m, r, &f);
     if (r->human && r->human->arms_alone && !fig_arms_alone(m, &f, why)) return false;
     *out = f;
