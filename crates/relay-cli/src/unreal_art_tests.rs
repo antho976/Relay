@@ -534,6 +534,9 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     std::fs::write(dir.path().join("SM_Wolf.glb"), wolf.glb()).unwrap();
     let coat = &facts(&dir.path().join("SM_Wolf.glb"), &[]).unwrap()["materials"][7]["special"];
     assert_eq!((&coat["kind"], &coat["Strips"], &coat["Cut"], &lamp["materials"][7]["special"]["kind"]), (&json!("Fur"), &json!(1.), &json!(0.36), &json!("Hair")));
+    assert_eq!(coat["Dyed"], Value::Null);
+    let own = special(&json!({"extras": {"relay": {"hair": {"coat": true}, "tint": true}}, "alphaMode": "MASK", "alphaCutoff": 0.36, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
+    assert_eq!((&own["kind"], &own["Strips"], &own["Dyed"]), (&json!("Fur"), &json!(1.), &json!(1.)));
     let pelt = special(&json!({"extras": {"relay": {"fur": {"layers": 12}}}, "alphaMode": "MASK", "alphaCutoff": 0.5, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
     assert_eq!((&pelt["kind"], &pelt["Strips"], &pelt["Cut"]), (&json!("Fur"), &json!(0.), &json!(0.5)));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
@@ -738,4 +741,33 @@ fn what_a_real_editor_makes_of_it() {
     println!("{said}");
     let said: Value = serde_json::from_str(&said).unwrap();
     assert!(said["done"] == true && said["failed"].as_array().is_some_and(Vec::is_empty), "{:#}", said["failed"]);
+}
+
+/// An export of a figure's with a coat, in a real editor and drawn there without a window: `RELAY_UE_ART` is its folder, `RELAY_UE_CAMS` a file with
+/// cameras as relay-art has them, and `RELAY_UE_SCRATCH` an empty folder that keeps the project, the pictures and `Steps/result.json`:
+/// `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor_shows_of_a_coat -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn what_a_real_editor_shows_of_a_coat() {
+    let told = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} is not said"))).canonicalize().unwrap();
+    let (engine, art, cams, root) = (told("RELAY_UE_ENGINE"), told("RELAY_UE_ART"), told("RELAY_UE_CAMS"), told("RELAY_UE_SCRATCH"));
+    assert!(!root.join("Content").exists(), "{} holds a project already; this writes over what it finds", root.display());
+    let uproject = root.join("ArtCoat.uproject");
+    let plugins = ["PythonScriptPlugin", "EditorScriptingUtilities", "SequencerScripting", "Interchange", "InterchangeEditor", "GeometryScripting", "HairStrands", "AlembicHairImporter"].map(|name| json!({"Name": name, "Enabled": true}));
+    std::fs::write(&uproject, json!({"FileVersion": 3, "Plugins": plugins}).to_string()).unwrap();
+    let steps_at = root.join("Steps");
+    for made in [&root.join("Content"), &root.join("Config"), &steps_at] { std::fs::create_dir_all(made).unwrap(); }
+    // Hair by the strand is bound to skin the graphics card has at hand.
+    std::fs::write(root.join("Config/DefaultEngine.ini"), "[/Script/Engine.RendererSettings]\nr.GPUSkin.Support16BitBoneIndex=True\nr.SkinCache.CompileShaders=True\nr.GPUSkin.UnlimitedBoneInfluences=True\n").unwrap();
+    std::fs::write(steps_at.join("plan.json"), plan(&written(&art, &[], false).unwrap(), "/Game/Coat", &json!({})).unwrap().to_string()).unwrap();
+    let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py");
+    let mut command = Command::new(crate::unreal_process::editor_binary(&engine));
+    command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_coat.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]).args(crate::unreal_process::NO_REPORTS);
+    crate::unreal_process::no_window(&mut command);
+    command.env("RELAY_ART_STEPS", &steps_at).env("RELAY_ART_PY", &python).env("RELAY_ART_CAMS", &cams);
+    let ended = relay_core::proc::output_of_tree(&mut command, Duration::from_secs(3000)).unwrap();
+    let said = std::fs::read_to_string(steps_at.join("result.json")).unwrap_or_else(|_| panic!("the editor wrote nothing (ended: {}); see {}/Saved/Logs", ended.is_some(), root.display()));
+    println!("{said}");
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert!(said["done"] == true && said["failed"].is_null() && said["import"]["ok"] == true, "{said:#}");
 }

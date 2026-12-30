@@ -406,6 +406,17 @@ static Doc *painted(Buf *b, const FigMap *x, size_t at, bool sheer, Doc *images)
     return mat;
 }
 static Doc *jsons(Mem *m, const Jsons *of) { Doc *l = stuff_doc_list(m); for (size_t i = 0; i < of->n; i++) stuff_doc_add(m, l, stuff_doc(m, &AT(*of, i))); return l; }
+/// A picture out of a file that gave it no name is called as our own are, by what wears it first and for what: an engine names it so, and only by its name is it
+/// found again there for its material.
+static const char *worn_as(Mem *m, const Figure *f, const Doc *textures, const Doc *mats, size_t image) {
+    static const struct { const char *in, *key, *end; } AS[] = {{"pbrMetallicRoughness", "baseColorTexture", "BC"}, {"pbrMetallicRoughness", "metallicRoughnessTexture", "ORM"}, {NULL, "normalTexture", "N"}, {NULL, "emissiveTexture", "E"}, {NULL, "occlusionTexture", "AO"}};
+    for (size_t i = 0; i < mats->of.n; i++) for (size_t k = 0; k < sizeof AS / sizeof *AS; k++) {
+        uint64_t is;
+        const Doc *in = AS[k].in ? stuff_doc_get(AT(mats->of, i).is, AS[k].in) : AT(mats->of, i).is, *at = stuff_doc_get(stuff_doc_get(in, AS[k].key), "index");
+        if (at && stuff_doc_u64(at, &is) && stuff_doc_u64(stuff_doc_get(stuff_doc_at(textures, is), "source"), &is) && is == image) return rig_words(m, "T_%s_%s_%s", bare(f->name), bare(AT(f->mats, i)), AS[k].end);
+    }
+    return "";
+}
 static void looks(Buf *b, const Figure *f, const FigMaps *maps, Doc *look, Doc *doc) {
     Mem *m = b->m;
     Doc *mats = look, *images = stuff_doc_list(m), *textures = jsons(m, &f->look.textures);
@@ -418,7 +429,7 @@ static void looks(Buf *b, const Figure *f, const FigMaps *maps, Doc *look, Doc *
         const FileImage *x = &AT(f->look.images, i);
         Doc *o = stuff_doc_object(m);
         SET(o, "mimeType", stuff_doc_text(m, x->kind));
-        SET(o, "name", stuff_doc_text(m, x->name));
+        SET(o, "name", stuff_doc_text(m, x->name && *x->name ? x->name : worn_as(m, f, textures, mats, i)));
         SET(o, "bufferView", WHOLE(view(b, x->bytes.p, x->bytes.n, 0)));
         stuff_doc_add(m, images, o);
     }

@@ -195,7 +195,7 @@ static Leads leads_of(Mem *m, const Coat_ *c, double tris, float share_, float w
             const uint32_t pieces = pieces_for(AT(f->long_, i), share_);
             if ((left -= 2. * (double)pieces) < -0.02 * tris) break;
             // Where there is less than one for each strand they are wider, and all of it is under them still.
-            PUSH(m, out, ((Lead){AT(f->of, i), (Sort_)s, 0.5f * leastf(wide_for(f, i, hi) * mostf(much, 1.f), 0.9f * AT(f->long_, i)), AT(f->long_, i), AT(f->turns, i), OF[s].fill * withinf(AT(f->hides, i) / 1.6f, 0.45f, 1.f)}));
+            PUSH(m, out, ((Lead){AT(f->of, i), (Sort_)s, 0.5f * leastf(wide_for(f, i, hi) * mostf(much, 1.f), 0.9f * AT(f->long_, i)), AT(f->long_, i), AT(f->turns, i), OF[s].fill * withinf(AT(f->hides, i) / 1.6f, 0.45f, 1.f) * (0.5f + 0.5f * ease((AT(f->long_, i) - 0.003f) / 0.006f))}));
         }
     }
     return out;
@@ -350,6 +350,8 @@ static uint32_t suits(const Coat_ *c, const Lead *l, const Drawns *of, size_t fi
 }
 
 
+/// Light goes from hair to hair less between strips than between hairs, least where they are short: so much lighter they are as light as those from the same place.
+static float bright(float long_) { return 1.12f + 0.30f * (1.f - ease((long_ - 0.004f) / 0.014f)); }
 enum { STEPS = 24, BINS = 9 };
 typedef struct { uint32_t i; float out, half, x[STEPS + 1], v[STEPS + 1]; V3 color[STEPS + 1], glow[STEPS + 1]; } Hair_;
 LIST(Hair_, Hairs);
@@ -496,7 +498,7 @@ static void lay_some(void *of, size_t from, size_t to) {
         GroomTint tint[2];
         const V3 up = AT(c->up, l->of);
         for (int k = 0; k < 2; k++) tones_at(&own, c, add(AT(c->at, l->of), mul(AT(f.side, 0), (k ? 0.5f : -0.5f) * l->half)), up, mostf(0.6f * l->half, 7e-4f), l->of, &near, &tint[k]);
-        const float dips = l->half * mostf(1.f - dot(cross(AT(f.side, n / 2), way_of(line, n / 2, n)), up), 0.f);
+        const float lit = bright(l->long_), dips = l->half * mostf(1.f - dot(cross(AT(f.side, n / 2), way_of(line, n / 2, n)), up), 0.f);
         for (size_t j = 0; j <= pieces; j++) {
             const float v = (float)j / (float)pieces;
             const Along x = along_of(v, n);
@@ -510,7 +512,7 @@ static void lay_some(void *of, size_t from, size_t to) {
             s->of[j] = (GroomFollows){lock, v};
             for (int k = 0; k < 2; k++) {
                 V3 glow, color = groom_look_at(&c->g->look, &tint[k], v, &glow);
-                s->tones[j][k] = mul(color, 1.f / a->light);
+                s->tones[j][k] = mul(color, lit / a->light);
             }
         }
         mem_close(&one);
