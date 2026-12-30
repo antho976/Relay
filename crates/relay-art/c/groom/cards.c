@@ -7,7 +7,7 @@ enum { TILES = 21, TONED = 32, PLAITED = 14 };                   // different pi
 #define ALL_OF(list) (list).p, (list).n
 
 size_t groom_budget(const Groom *g) {
-    if (g->lone) return least_of(g->roots.n * 12, 24000);
+    if (g->lone) return least_of(g->roots.n * 24, 24000);
     if (g->own.n) return 120000;
     const struct { const char *kind; size_t n; } OF[] = {{"brows", 1400}, {"lashes", 600}, {"moustache", 1200}, {"goatee", 2000}, {"beard", 12000}, {"fur", 30000}, {"buzz", 3000}, {"stubble", 3200}};
     for (size_t i = 0; i < sizeof OF / sizeof *OF; i++) if (!strcmp(g->kind, OF[i].kind)) return OF[i].n;
@@ -152,10 +152,11 @@ typedef struct {
     GroomRopes ropes; bool roped; size_t rope_first;
     GroomSheets sheets; Sets sets; V3s tones;
     size_t cap;                                                  // which picture is its cap's, SIZE_MAX for none
-Words notes; } Made;
+    GroomNaps naps; size_t nap;                                  // what lies under a coat of a maker's own, and which its two pictures are, SIZE_MAX for none
+    Words notes; } Made;
 LIST(Made, Mades);
 /// m: where the strips are; pics: where the pictures are drawn, let go once they are on the one for all.
-typedef struct { Mem *m, *pics; unsigned threads; Reals shares; } How;
+typedef struct { Mem *m, *pics; unsigned threads; Reals shares; const Figure *on; const GroomCardsWith *with; } How;
 static void put_locks(Mem *m, GroomLocks *to, GroomLocks more) { for (size_t i = 0; i < more.n; i++) PUSH(m, *to, AT(more, i)); }
 /// A second strip through each, across the first: a curl is round.
 static void crossed(Mem *m, GroomLocks *to) {
@@ -186,7 +187,16 @@ static void draw_coat(void *of, size_t from, size_t to) {
 }
 static void made_coat(const How *h, Made *o) {
     const Groom *g = o->g;
-    if (g->own.n) { groom_bunches(h->m, h->pics, g, &o->p, tris_of(g), h->shares, h->threads, &o->coat, &o->sheets, &o->notes); return; }
+    if (g->own.n) {
+        const double tris = tris_of(g);
+        float light;
+        GroomHues hues = {0};
+        groom_bunches(h->m, h->pics, g, &o->p, tris * (1. - nap_share(tris)), tris, h->shares, h->threads, &o->coat, &o->sheets, h->with->pictured ? &hues : NULL, &light, &o->notes);
+        bool any = false;
+        for (size_t x = 0; x < h->shares.n; x++) { PUSH(h->m, o->naps, groom_nap(h->m, g, &o->p, h->on, place(tris * nap_share(tris) * AT(h->shares, x)), light, h->with)); any |= AT(o->naps, x).at.n > 0; }
+        if (any) { o->nap = o->sheets.n; groom_nap_sheets(h->m, h->pics, g, light, h->with->pictured, &o->naps, &o->sheets); }
+        return;
+    }
     const double all = g->lone ? tris_of(g) : g->tris.is ? (double)g->tris.v * (1. - LAYERED) : (double)groom_budget(g);
     for (size_t x = 0; x < h->shares.n; x++) PUSH(h->m, o->coat, g->lone ? groom_lone(h->m, g, &o->p, place(all * AT(h->shares, x))) : groom_strips(h->m, g, &o->p, place(all * AT(h->shares, x)), h->threads));
     // ---- pictures of them: for each number of rows some of every tone
@@ -369,7 +379,7 @@ static void unroll(void *of, size_t from, size_t to) {
 }
 static Made made_of(const How *h, const Groom *g) {
     const RStyle *s = &g->style;
-    Made o = {.g = g, .p = groom_posed(h->m, g, (Xfs){0}, (Floats){0}, groom_points(g), h->threads), .cap = SIZE_MAX, .roped = s->rope > 0.f};
+    Made o = {.g = g, .p = groom_posed(h->m, g, (Xfs){0}, (Floats){0}, groom_points(g), h->threads), .cap = SIZE_MAX, .nap = SIZE_MAX, .roped = s->rope > 0.f};
     const bool scalp = groom_scalp(s) && g->cap;
     // ---- strips
     const bool strips = !too_short(g) && g->locks[1].n && (!o.roped || s->comb.is == COMB_KNOT);
@@ -538,6 +548,7 @@ static void mesh_of(Mem *m, GroomPiece *to, const Made *o, const GroomSpot *spot
     if (lod < o->lods.n && o->drawn.n) mesh_drawn(m, to, o, spots, lod, share_, 0.03f * g->cm * coarse);
     // Near by a lash is seen from nearer than any other hair, and by its bow: a bend in it is a hook.
     else if (lod < o->lods.n) mesh_plain(m, to, o, spots, lod, plain, 0.09f * g->cm * coarse * plain * (groom_scalp(&g->style) || g->varied ? 1.f : g->style.comb.is == COMB_LASH && !lod ? 0.1f : 0.35f));
+    if (o->nap != SIZE_MAX) groom_piece_nap(m, to, g, &AT(o->naps, lod), &spots[o->nap]);
     if (lod < o->coat.n) for (uint32_t i = 0; i < AT(o->coat, lod).n; i++) {
         const GroomStrip *s = &AT(AT(o->coat, lod), i);
         if (s->dyed) { groom_piece_laid(m, to, g, s, &spots[s->picture], luck_of(g->seed, i, 92) < 0.5f); continue; }
@@ -657,13 +668,14 @@ static float shown_of(const GroomPiece *p, const GroomSheet *whole_) {
     }
     return all;
 }
-GroomCards groom_cards(Mem *m, Grooms given, const char *mat, double of, Reals lods, unsigned threads) {
+GroomCards groom_cards(Mem *m, Grooms given, const Figure *on, const char *mat, double of, Reals lods, const GroomCardsWith *with) {
     if (!given.n) give_up("cards of no hair");
     GroomCards out = {.mat = mat};
     Mem own, pics;
     mem_open(&own);
     mem_open(&pics);
-    How h = {.m = &own, .pics = &pics, .threads = threads};
+    const unsigned threads = with->threads;
+    How h = {.m = &own, .pics = &pics, .threads = threads, .on = on, .with = with};
     PUSH(&own, h.shares, of);
     for (size_t i = 0; i < lods.n; i++) PUSH(&own, h.shares, AT(lods, i) * of);
     Mades made = {0};
@@ -771,9 +783,9 @@ GroomCardsList groom_cards_all(Mem *m, const char *figure, const Figure *on, Gro
         GroomCards under;
         bool has = false;
         for (size_t i = 0; i < some.n && !has; i++) has = groom_pelt(m, AT(some, i), on, rig_words(m, "%s_Pelt", name), lods, with, &under);
-        GroomCards made = groom_cards(m, some, name, 1., lods, with->threads);
+        GroomCards made = groom_cards(m, some, on, name, 1., lods, with);
         const size_t tris = AT(made.lods, 0).tris.n, n = most_.is ? (size_t)most_.v * 2 / 5 : SIZE_MAX;
-        if (free_ && tris > n) made = groom_cards(m, some, name, (double)n / (double)tris, lods, with->threads);
+        if (free_ && tris > n) made = groom_cards(m, some, on, name, (double)n / (double)tris, lods, with);
         if (has && AT(under.lods, 0).tris.n) PUSH(m, out, under);
         if (AT(made.lods, 0).tris.n) PUSH(m, out, made);
     }

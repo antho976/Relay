@@ -11,7 +11,7 @@
 #include "model/npz.h"
 #include "tree/tree.h"
 
-typedef struct { const char *file; ImportArrays all; Mesh mesh; } DoorIn;       // mesh: of triangles, with its layers "uv", "normal", "mat"
+typedef struct { const char *file; ImportArrays all; Mesh mesh; Bytes raw; } DoorIn;       // raw: the file; mesh: of triangles, with its layers "uv", "normal", "mat"
 LIST(DoorIn, DoorIns);
 LIST(const char *, DoorNames);
 typedef struct {
@@ -63,6 +63,8 @@ const char *door_broken(Door *d);           // breaks.c
 LIST(Mesh, DoorMeshes);
 const char *door_each(Door *d, const DoorIn *of, DoorMeshes *out);      // the meshes that lie one behind another in a file, as its `each` cuts them
 const char *door_onebody(Door *d);          // onebody.c
+const char *door_coat(Door *d);             // coat.c
+bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out);         // model.c: a mesh with about so many triangles
 const char *door_write(Door *d, Bytes *glb);           // write.c: a still thing
 const char *door_write_boned(Door *d, Bytes *glb);     // boned.c: one with bones, clips and shapes of its skin
 /// The pictures handed in beside a mesh, as PNG files, by the number of their material among `mats`. pics.c

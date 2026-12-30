@@ -22,11 +22,12 @@ LIST(GroomPiece, GroomPieces);
 typedef struct { const char *mat; GroomPieces lods; GroomPics files; uint32_t size; size_t drawings; Json said; Words notes; } GroomCards;
 LIST(GroomCards, GroomCardsList);
 
-/// What a coat's layers need that rig/ makes: `Figure::fewer`, a figure with about so many triangles. false: it cannot be.
-typedef struct { const void *of; bool (*fewer)(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out); unsigned threads; } GroomCardsWith;
+/// What a coat's layers need that rig/ makes: `Figure::fewer`, a figure with about so many triangles. false: it cannot be. pictured: the colours of a
+/// maker's own coat are in its pictures, and none in its points.
+typedef struct { const void *of; bool (*fewer)(const void *of, Mem *m, const Figure *f, size_t tris, Figure *out); unsigned threads; bool pictured; } GroomCardsWith;
 
-/// All grooms of one material as a game has them. lods: shares of the triangles for sparser versions; of: a share of them all.
-GroomCards groom_cards(Mem *m, Grooms grooms, const char *mat, double of, Reals lods, unsigned threads);
+/// All grooms of one material as a game has them. on: whose they are; lods: shares of the triangles for sparser versions; of: a share of them all.
+GroomCards groom_cards(Mem *m, Grooms grooms, const Figure *on, const char *mat, double of, Reals lods, const GroomCardsWith *with);
 /// The layers of a figure's coat, for the model and each of its sparser versions. false: it has none.
 bool groom_pelt(Mem *m, const Groom *g, const Figure *f, const char *mat, Reals lods, const GroomCardsWith *with, GroomCards *out);
 bool groom_is_coat(const Groom *g);                              // it lies on a skin, not hair that hangs

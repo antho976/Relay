@@ -229,7 +229,7 @@ bool fig_hair(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Figure *f, Figu
     *h = (struct FigHair){0};
     *tris = 0;
     if (f->grooms.n && !draft) {
-        GroomCardsWith by = {n, fewer, n->threads}; Reals none = {0};
+        GroomCardsWith by = {n, fewer, n->threads, false}; Reals none = {0};
         h->of = cards_once(m, r, n, f, r->done ? r->done->lods : none, r->done ? r->done->tris : (RU32Opt){0}, &by);
         for (size_t i = 0; i < h->of.n; i++) if (h->of.p[i].lods.n) *tris += h->of.p[i].lods.p[0].tris.n;
         for (size_t i = 0; i < h->of.n; i++) for (size_t k = 0; k < h->of.p[i].notes.n; k++) PUSH(m, f->notes, h->of.p[i].notes.p[k]);

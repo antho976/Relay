@@ -676,12 +676,27 @@ class Mesh:
             a, b = a + nv, b + nf
         return o
 
-    def strands(self, kind="fur", mat="Fur", **options):
-        """Hair, fur, grass .. on it, alone, with looks: add it. Arrays of a number (or a way, a colour) a point say it by place: length= (metres, 0 bare) lie= density=
-        clump= curl= stiff= wide= root= tip=; what else comb() takes goes along: tris= how=."""
-        by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == len(self.v) and v.ndim < 3}
+    def strands(self, kind="fur", mat="Fur", tris=40000, **options):
+        """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
+        under= clump= curl= stiff= wide= lock= root= tip=, its colours in its pictures; strands= hairs in all. told["wrong"]: what cannot look right, and what mends it.
+        Other kinds, or how=: what comb() takes, arrays by point too."""
+        n = len(self.v)
+        if kind == "fur" and set(options) <= {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "root", "tip", "strands", "seed"}:
+            by = {"length": .02, **options}
+            job = {k: by.pop(k) for k in ("strands", "seed") if k in by}
+            for k, x in by.items():
+                x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
+                by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
+            r = _job("coat", [{"v": self.v, "f": self.f.astype(np.uint32), **by}], mat=mat, tris=tris, **job)
+            g = r["arrays"]
+            o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
+            o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True}}
+            o = o if self.bones is None else o.hung(self, _strips=True)
+            o.told = _shown({k: r[k] for k in ("strands", "wrong") if k in r})
+            return o
+        by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
-        o = self.comb(kind, mat=mat, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
+        o = self.comb(kind, mat=mat, tris=tris, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
         return o if self.bones is None else o.hung(self, _strips=True)
 
     def painted(self, mats, size=1024, high=None, **options):
@@ -1263,6 +1278,12 @@ _NUMS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: n
 _WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
+def _screen(c):
+    """Colours as a screen has them, 0..255, of the light a file has."""
+    c = np.clip(c, 0, 1)
+    return np.rint(255 * np.where(c < .0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - .055)).astype(np.uint8)
+
+
 def read(path):
     """A .glb as a Mesh at rest, with its bones and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
     b = open(_real(path), "rb").read()
@@ -1350,7 +1371,7 @@ def read(path):
     held = np.concatenate(held) if boned else None
     _, one, to = np.unique(np.concatenate([x for x in (v, shades, held) if x is not None], 1), axis=0, return_index=True, return_inverse=True)
     f = to.reshape(-1)[f]
-    o = Mesh(v[one], f, n=np.concatenate(nn) if all(x is not None for x in nn) else None, c=None if shades is None else np.rint(shades[one] * 255).astype(np.uint8), mat=np.concatenate(mat),
+    o = Mesh(v[one], f, n=np.concatenate(nn) if all(x is not None for x in nn) else None, c=None if shades is None else _screen(shades[one]), mat=np.concatenate(mat),
              mats=[m.get("name", "Body") for m in j.get("materials", [{}])], _sure=True)
     if boned:
         # Each after the one it hangs on; what lies between two of them, and is no bone, is left out.

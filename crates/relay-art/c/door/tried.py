@@ -124,6 +124,16 @@ m = ra.surface(near, (-.22,) * 3, (.22,) * 3, .006)
 told("two that nearly touch stay two", closed(m), f"{len(m.f)} triangles")
 told("one that is cut off says so", "goes out of lo..hi" in str(ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006).told))
 
+# Fur of two hues on a body with bones: it goes with them, its colours are where they were said, and nothing is said against sound fur.
+egg_ = ball(40, size=(.06, .12, .06), mat="Skin")
+egg_.looks = {"Skin": {"color": "#5a4030", "rough": .7}}
+egg_ = egg_.rig()
+hue = np.where(egg_.v[:, 1:2] > 0, np.uint8([[200, 140, 70]]), np.uint8([[50, 34, 26]]))
+fur = egg_.strands("fur", length=.012, lie=np.tile([0, 1, .2], (len(egg_.v), 1)), root=hue, tip=hue, tris=40000)
+(egg_ + fur).write("furred.glb")
+said = [x for x in ra.ask("check", path="furred.glb")["shape"].get("findings", ()) if "Fur" in x]
+told("fur has the body's bones and check nothing against it", fur.bones is not None and not said and not fur.told.get("wrong"), f"{said} {fur.told}"[:600])
+
 # Drawn to the outline of a photograph whose camera match keeps.
 as_shown = ball(80, size=(.07, .05, .08))
 as_shown.write("shown.glb")

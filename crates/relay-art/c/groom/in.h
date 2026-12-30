@@ -155,7 +155,7 @@ void groom_stand(const GroomCombing *c, GroomGuide *g, GroomRoom *room);
 /// The skin those lie on, or where its lines begin, each point hanging on what it lies on of the figure. false: it lies elsewhere.
 bool groom_own_stands(Mem *m, const GroomOwn *o, const Figure *f, unsigned threads, Figure *out, const char **why);
 RStyle groom_own_style(const GroomOwn *o, RStyle s, uint32_t strands, float *cm);
-float groom_own_much(const GroomOwn *o, size_t v);
+float groom_own_much(const GroomOwn *o, size_t v, float usual);
 float groom_own_lock(const GroomOwn *o, const Tri *t, const float *w);                // how wide the parts are its hair falls into there, metres
 /// A number at a place of a triangle, `usual` where the file has none; the same of a way or a colour.
 float groom_own_at(const Floats *of, const Tri *t, const float *w, float usual);

@@ -239,6 +239,7 @@ static void copied(Dyed *d) {
         "make the noise as large as the piece, not a tile of it", at, "m2", faces);
 }
 void dyed_again(Dyed *d) {
-    if (d->a->mat->clear || d->a->mat->unlit) return;
+    // Strips of hair and leaves on cards show one drawing many times, and are meant to.
+    if (d->a->mat->clear || d->a->mat->unlit || (d->a->mat->cut && d->a->mat->both)) return;
     if (d->a->tiles) laid_often(d); else copied(d);
 }

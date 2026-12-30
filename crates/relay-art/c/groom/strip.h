@@ -144,13 +144,42 @@ typedef struct { V3 line[PIECES + 1], side[PIECES + 1], up[PIECES + 1]; float wi
 LIST(GroomStrip, GroomStrips);
 LIST(GroomStrips, GroomStripsList);
 GroomStrips groom_strips(Mem *m, const Groom *g, const GroomPosed *p, size_t tris, unsigned threads);
+// ---- hues.c
+enum { HUE_STEPS = 8 };
+/// The colour of some strips from the root to the tip, and how many of all of them have it.
+typedef struct { V3 at[HUE_STEPS + 1]; float share_; } GroomHue;
+LIST(GroomHue, GroomHues);
+GroomHues groom_hues(Mem *m, const GroomStrips *of);
+/// Which hue a strip has: of the two its own lies between, by luck, 0 to 1, the one or the other as it is near them; the nearest for 1.
+size_t groom_hue_of(const GroomHues *h, const GroomStrip *s, float luck);
+float groom_hues_apart(const GroomHues *h, size_t a, size_t b);
+GroomSheet groom_sheet_hued(Mem *m, const GroomSheet *s, const GroomHue *h, const V3 *flat);
 /// bunch.c: the strips of a coat of a maker's own numbers for each share of so many triangles, and their pictures, and in `notes` what of it cannot look as it
-/// should; and of lines that are hairs themselves.
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, Words *notes);
+/// should; light: how light those are; hues: NULL, or its colours go into the pictures, and these they are; and of lines that are hairs themselves.
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light, Words *notes);
 GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris);
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 
+/// Light goes from hair to hair less between strips than between hairs, least where they are short: so much lighter they are as light as those from the same place.
+static inline float strip_bright(float long_) { return 1.04f + 0.14f * (1.f - ease((long_ - 0.004f) / 0.014f)); }
+// ---- nap.c: what lies under the strips of a coat of a maker's own numbers
+typedef enum { NAP_DENSE, NAP_THIN, NAP_EDGE, NAP_KINDS } NapKind;
+/// Three corners a triangle, one after another. uv: on its own picture, from 0 to 1; root: the strand each corner goes with; kind: of each triangle, which picture
+/// of hairs it wants: dense, with skin between them, or ending; wears: which of the sheet's that is.
+typedef struct { V3s at, up, side, tone; V2s uv; Ids root; Flags kind; Ids wears; } GroomNap;
+LIST(GroomNap, GroomNaps);
+/// Of so many triangles of a coat of a maker's own the share that lies under its strips: a tenth, and of few more, or it is seen to be of triangles.
+static inline double nap_share(double tris) { return most(0.1, least(0.3, 8000. / most(tris, 1.))); }
+/// How high over the skin it lies under hair so long; the strips lie higher.
+static inline float nap_high(float long_) { return withinf(0.04f * long_, 1.5e-4f, 2e-3f); }
+/// on: whose skin it is, NULL to leave it as many triangles as that has.
+GroomNap groom_nap(Mem *m, const Groom *g, const GroomPosed *p, const Figure *on, size_t tris, float light, const GroomCardsWith *with);
+GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, NapKind kind);
+/// Its pictures, no more than some of the triangles of `of` wear; pictured: its colours go into them.
+void groom_nap_sheets(Mem *m, Mem *pics, const Groom *g, float light, bool pictured, GroomNaps *of, GroomSheets *out);
+
 // ---- piece.c
+void groom_piece_nap(Mem *m, GroomPiece *to, const Groom *g, const GroomNap *n, const GroomSpot *spots);
 void groom_piece_strip(Mem *m, GroomPiece *to, const Groom *g, const GroomLock *l, const GroomSpot *spot, const float span[2], const float lead[2], float off, size_t most_);
 void groom_piece_laid(Mem *m, GroomPiece *to, const Groom *g, const GroomStrip *s, const GroomSpot *spot, bool flip);
 void groom_piece_tube(Mem *m, GroomPiece *to, const Groom *g, const GroomRope *r, const GroomSpot *spot, float off, size_t most_);
@@ -159,4 +188,6 @@ void groom_piece_cap(Mem *m, GroomPiece *to, const GroomCap *c, const GroomSpot 
 // ---- pelt.c
 #define LAYERED 0.76                                             /* of the triangles a coat is given these are its layers' */
 enum { COAT_USUAL = 126000 };                                    // what a coat takes that nobody gave a number
+void groom_above(Mesh *s, const Bvh *whole_, unsigned threads);   // a skin of fewer triangles, put out as far as the whole one stands over it
+V3s groom_outward(Mem *m, const Mesh *s);
 V3 groom_among(V3 c);                                            // a colour as it is among hairs of it

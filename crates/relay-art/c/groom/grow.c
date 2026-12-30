@@ -307,7 +307,8 @@ static GroomRoot root_own(const Growing *a, const GroomSeed *x, GroomRoot o, uin
     o.under = kind < groom_own_at(&a->own->under, &t, x->on, 0.5f);
     o.loose = !o.under && luck_of(seed, i, 60) < a->s.fly;
     o.long_ = o.under ? 0.34f + 0.30f * luck_of(seed, i, 71) : o.loose ? 1.02f + 0.22f * luck_of(seed, i, 62) : 1.f - 0.32f * powf(luck_of(seed, i, 61), 1.6f);
-    o.wide = wide_ / usual * mostf(1.f + 0.20f * chance(seed, i, 63), 0.5f) * (o.under ? 0.62f : 1.f);
+    // No two are as thick: wool is some half of a long hair, and of those a few are the coarse ones that lead a coat.
+    o.wide = wide_ / usual * (o.under ? 0.45f + 0.30f * luck_of(seed, i, 63) : 0.66f + 0.40f * luck_of(seed, i, 63) + 0.55f * powf(luck_of(seed, i, 73), 6.f));
     return o;
 }
 static void root_some(void *of, size_t from, size_t to) {
@@ -655,7 +656,7 @@ static bool where_grows(Mem *m, Mem *own, Growing *a, const GroomWith *with, con
         if (!groom_own_stands(own, a->own, f, a->threads, &a->skin_of, why)) { *why = rig_words(m, "%s", *why); return false; }
         a->head = groom_head_none(v3(0.f, 0.f, 0.f), a->cm);
         SIZED(own, a->grown, a->own->at.n);
-        for (size_t v = 0; v < a->grown.n; v++) AT(a->grown, v) = groom_own_much(a->own, v);
+        for (size_t v = 0; v < a->grown.n; v++) AT(a->grown, v) = groom_own_much(a->own, v, a->s.long_ * a->cm);
         a->skin = groom_skin_new(own, &a->skin_of, &(GroomGrows){.of = a, .may = may_grow, .at = &a->grown}, a->threads);
         a->area = a->full = skin_area(&a->skin);
         if (a->area <= 0.) { *why = "nothing grows: `density` is 0 wherever `length` is not, or its triangles have no area"; return false; }
@@ -1012,7 +1013,7 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
         stirred(m, &a, g, &room);
         if (r->swing && a.scalp && !r->on.is && AT(bones, 0).n && s->lift < 0.9f && s->comb.is != COMB_UP && !(s->comb.is == COMB_KNOT && s->comb.knot == KNOT_BUN)) { g->swings = true; g->swing = *r->swing; }
         freed(m, &a, g);
-        if (a.scalp && !r->on.is) g->cap = groom_skin_cap(m, &a.skin, &a.head);
+        if ((a.scalp && !r->on.is) || a.own) g->cap = groom_skin_cap(m, &a.skin, &a.head);
         if (!room.lies) {
             float more = (GROOM_FAR + 0.5f) * a.cm;
             g->has_room = true;

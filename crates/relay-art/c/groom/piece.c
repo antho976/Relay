@@ -173,6 +173,19 @@ void groom_piece_laid(Mem *m, GroomPiece *to, const Groom *g, const GroomStrip *
         else quad(m, to, a, a + 2, a + 3, a + 1);
     }
 }
+void groom_piece_nap(Mem *m, GroomPiece *to, const Groom *g, const GroomNap *n, const GroomSpot *spots) {
+    const uint32_t from = (uint32_t)to->at.n;
+    while (to->tone.n < from) PUSH(m, to->tone, ((V4){{1.f, 1.f, 1.f, 1.f}}));
+    for (uint32_t i = 0; i < n->at.n; i++) {
+        const GroomRoot *r = &AT(g->roots, AT(n->root, i));
+        const Hang hang = hold(g, r->by, r->w, 0.f);
+        const V3 c = AT(n->tone, i);
+        point(m, to, AT(n->at, i), AT(n->up, i), AT(n->side, i), spot_uv(&spots[AT(n->wears, i / 3)], AT(n->uv, i).c[0], AT(n->uv, i).c[1]), &hang);
+        PUSH(m, to->tone, ((V4){{c.c[0], c.c[1], c.c[2], 1.f}}));
+        for (size_t k = 0; k < g->stir.n; k++) stirred(m, to, g, &AT(g->stir, k), r, from + i, from + i + 1);
+        if (i % 3 == 2) PUSH(m, to->tris, ((Tri){{from + i - 2, from + i - 1, from + i}}));
+    }
+}
 static V3 round_at(const GroomRope *r, size_t j, float a) { return add(mul(AT(r->side, j), cosf(a)), mul(AT(r->up, j), sinf(a))); }
 void groom_piece_tube(Mem *m, GroomPiece *to, const Groom *g, const GroomRope *r, const GroomSpot *spot, float off, size_t most_) {
     const size_t n = r->line.n, sides = r->sides;

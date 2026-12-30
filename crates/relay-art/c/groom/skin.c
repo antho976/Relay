@@ -64,7 +64,11 @@ float groom_own_lock(const GroomOwn *o, const Tri *t, const float *w) {
     const float long_ = groom_own_at(&o->length, t, w, 0.f);
     return 0.34f * long_ * ease((long_ - 0.020f) / 0.016f);
 }
-float groom_own_much(const GroomOwn *o, size_t v) { return AT(o->length, v) > 0.f ? leastf(o->density.n ? AT(o->density, v) : 1.f, 100.f) : 0.f; }
+/// `usual`: how long it is in the mean. Short hair stands closer than long, or the skin would be seen through it where it is shortest.
+float groom_own_much(const GroomOwn *o, size_t v, float usual) {
+    const float long_ = AT(o->length, v);
+    return long_ > 0.f ? leastf(o->density.n ? AT(o->density, v) : 1.f, 100.f) * withinf(powf(usual / long_, 0.7f), 0.4f, 3.f) : 0.f;
+}
 
 RStyle groom_own_style(const GroomOwn *o, RStyle s, uint32_t strands, float *cm) {
     double area = 0., long_ = 0.;
@@ -91,7 +95,7 @@ RStyle groom_own_style(const GroomOwn *o, RStyle s, uint32_t strands, float *cm)
     s.clump = (V2){{0.42f, 0.80f}}; s.from = 0.16f; s.spike = 0.45f;
     s.wave = (V2){{0.f, 5.f}}; s.curl = (V2){{0.f, 3.f}}; s.cut = 99.f;
     s.loose = 0.05f * s.long_; s.frizz = 0.012f * s.long_; s.stray = 0.10f * s.long_; s.fly = 0.02f; s.layers = 0.f;
-    s.strands = strands ? strands : (uint32_t)between(place(area * 5e6), 20000, 600000);
+    s.strands = strands ? strands : (uint32_t)between(place(area * 8e6), 20000, 600000);
     // As thick as a guard hair is; where there are too few to cover the skin, as thick as does.
     const float covers = (float)(4.5 * area / ((double)s.strands * (double)mean));
     s.wide = 0.5e6f * withinf(covers, 0.07e-3f, 0.05f * mean);

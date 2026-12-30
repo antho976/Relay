@@ -105,7 +105,8 @@ static void seams(CheckSpoilt *w, uint32_t is, bool lone) {
     const EdgeMap *e = &w->s->edges;
     const Mesh *s = &w->s->mesh;
     const Picture *p = NULL;
-    if (t->image == PROBE_NONE) return;
+    // Strips of hair and leaves are pieces beside pieces, not one surface.
+    if (t->image == PROBE_NONE || (x->cut && x->both)) return;
     mem_open(&own);
     bool read = false;
     Ids up = {0};
