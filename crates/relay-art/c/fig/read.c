@@ -248,7 +248,7 @@ static bool looks(In *in) {
             bytes_put(m, &own, p, n);
             PUSH(m, look->images, (FileImage){text(f, json_get(im, "mimeType"), "image/png"), text(f, json_get(im, "name"), ""), own});
         } else if (json_is(json_get(listed(in, "asset"), "generator"), "relay-art")) away = true;       // ours for Godot, whose pictures lie beside it
-        else return no(f, "its pictures are in other files: export it as one .glb");
+        else return no(f, rig_words(m, "its pictures are in other files, such as %.80s: export it as one .glb", text(f, json_get(im, "uri"), "one with no name")));
     }
     if (!away) return true;
     PUSH(m, in->raw.notes, "its pictures lie beside it and are not read: art_export for Unreal writes them into the .glb");

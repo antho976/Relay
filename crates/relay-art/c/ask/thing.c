@@ -330,7 +330,7 @@ static bool looks(File *f, Look *look, Notes *notes) {
         uint64_t v;
         if (json_u64(json_get(json_at(l, i), "bufferView"), &v)) { LookImage o; if (!view(f, v, &o.p, &o.n)) return false; PUSH(f->m, look->images, o); }
         else if (json_is(json_get(json_get(f->doc, "asset"), "generator"), "relay-art")) away = true;
-        else return no(f, "its pictures are in other files: export it as one .glb");
+        else { const Json *at = json_get(json_at(l, i), "uri"); return no(f, ask_say(f->m, "its pictures are in other files, such as %.80s: export it as one .glb", at->kind == JSON_TEXT ? word(f, at) : "one with no name")); }
     }
     if (!away) return true;
     PUSH(f->m, *notes, "its pictures lie beside it and are not read: art_export for Unreal writes them into the .glb");

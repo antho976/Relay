@@ -680,7 +680,7 @@ WAYS = [  # name, what of the sound one, the harm, what a player sees, the check
     ("cut_lost", weed, cut_lost, "leaves are squares", "cut_lost"),
     ("blend_needless", nothing, blend_needless, "its back shows through its front", "blend"),
     ("glow_all", nothing, glow_all, "it is white in the dark", "glow_all"),
-    ("picture_missing", nothing, picture_missing, "no picture", "picture"),
+    ("picture_missing", nothing, picture_missing, "no picture", "picture error"),
     ("names_left", nothing, names_left, "nothing", "name names"),
     ("far_lost", far_ready, far_lost, "the handle goes as one walks away", "lod_lost"),
     ("hull_shuts", nothing, hull_shuts, "one bumps into an open door", "collision"),
