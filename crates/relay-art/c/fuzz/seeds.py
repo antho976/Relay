@@ -544,7 +544,7 @@ elif of in ("npz", "own"):
         put(npz(how, verts=npy("<f8", (4, 3), v, True), faces=npy("<u4", (3, 4), f), colors=npy("|u1", (4, 3), [200] * 12)))
         put(npz(how, v=npy("<f4", (4, 3), v), f=npy("<u2", (4, 3), f), c=npy("<f4", (4, 4), [.5] * 16), other=npy("<i4", (3,), [1, 2, 3])))
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "'<f8'", "'<i8'", "4294967295", "v.npy", "f.npy", "c.npy"])
-elif of == "probe":
+elif of in ("probe", "onto"):
     for b in glbs():
         put(b)
         # And the same as a .gltf, its numbers in its text.

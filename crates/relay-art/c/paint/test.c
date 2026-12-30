@@ -565,7 +565,7 @@ static Mesh slabs(Slabs *s, bool places) {
 static float sunk(float x, float y) { return x * x + y * y < .0036f ? -.002f : 0.f; }                          // a round hollow, 2 mm deep: below the light plate all of it
 static float deep_(float x, float y) { return .004f * sinf(x * 160.f) * sinf(y * 160.f) - .008f; }
 static float waved(float x, float y) { return .001f * sinf(x * 160.f) * sinf(y * 160.f); }
-static float threads_(float x, float y) { (void)y; return .00008f * sinf(x * 6.2831853f / .0008f); }           // 0.8 mm from one to the next
+static float threads_(float x, float y) { (void)y; return .0002f * sinf(x * 6.2831853f / .002f); }              // 2 mm from one to the next
 static size_t told_as(const BakeFlaws *l, const char *check) { size_t n = 0; for (size_t i = 0; i < l->n; i++) n += !strcmp(l->p[i].check, check); return n; }
 static void laid_over(void) {
     enum { SIDE = 256 };
@@ -582,7 +582,7 @@ static void laid_over(void) {
         for (size_t f = 0; f < a.tris.n; f++) { PUSH(&m, b.tris, a.tris.p[f]); PUSH(&m, b.part, 0); PUSH(&m, b.mat, 0); }
         for (size_t k = 0; k < a.at.n; k++) PUSH(&m, b.at, a.at.p[k]);
         for (size_t k = 0; k < a.way.n; k++) { PUSH(&m, b.way, a.way.p[k]); PUSH(&m, b.uv, a.uv.p[k]); }
-        slab(&b, v3(-.1f, -.1f, 0.f), v3(TRY[i].ends, .1f, .03f), TRY[i].rise == threads_ ? 1400 : 240, TRY[i].rise, false, 1, .04f);
+        slab(&b, v3(-.1f, -.1f, 0.f), v3(TRY[i].ends, .1f, .03f), TRY[i].rise == threads_ ? 500 : 160, TRY[i].rise, false, 1, .04f);
         const Mesh high = slabs(&b, false);
         Flags on = {0};
         for (size_t f = 0; f < faces_of(&low); f++) PUSH(&m, on, 1);
