@@ -359,13 +359,27 @@ static ShelfKey field_key(Mem *own, const ShelfKey *key, const Field *f) {
     return shelf_key_with(key, b.p, b.n);
 }
 
-static void baked_pack(Mem *m, Bytes *o, const Baked *b) {
-    SHELF_LIST(m, o, b->layout.uv); SHELF_LIST(m, o, b->layout.flat); SHELF_LIST(m, o, b->layout.piece); SHELF_ONE(m, o, b->layout.said);
-    SHELF_LIST(m, o, b->tangent); SHELF_LIST(m, o, b->faces);
-    uint32_t has = b->has_high;
-    SHELF_ONE(m, o, has); SHELF_ONE(m, o, b->cage); SHELF_ONE(m, o, b->missed);
+/// Poured out as it goes: of a picture of 4096 px it is 280 MB, which lay in memory twice beside what it is of.
+static void baked_pack(ShelfPour *to, const Baked *b) {
+#define LISTED(list) shelf_pour_list(to, list.p, list.n, sizeof *list.p)
+    enum { FULL = 1 << 20 };
+    Mem own;
+    Bytes o = {0};
+    const uint32_t has = b->has_high;
+    mem_open(&own);
+    LISTED(b->layout.uv); LISTED(b->layout.flat); LISTED(b->layout.piece);
+    SHELF_ONE(&own, &o, b->layout.said);
+    shelf_pour(to, &o);
+    LISTED(b->tangent); LISTED(b->faces);
+    SHELF_ONE(&own, &o, has); SHELF_ONE(&own, &o, b->cage); SHELF_ONE(&own, &o, b->missed);
     // No more of its pixels than are on the model.
-    for (size_t i = 0; i < b->hits.n; i++) if (AT(b->faces, i) != NONE) SHELF_ONE(m, o, b->hits.p[i]);
+    for (size_t i = 0; i < b->hits.n; i++) {
+        if (AT(b->faces, i) != NONE) SHELF_ONE(&own, &o, b->hits.p[i]);
+        if (o.n >= FULL) shelf_pour(to, &o);
+    }
+    shelf_pour(to, &o);
+    mem_close(&own);
+#undef LISTED
 }
 static Baked *baked_new(void) { Baked *b = again_memory(sizeof(Baked), offsetof(Baked, mem)); mem_open(&b->probed); return b; }
 static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, bool high) {
@@ -454,7 +468,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         b->has_high = true;
     }
     *bake_ms = ms(at);
-    if (shelf && shelf->dir && now() - start >= shelf->worth) { Bytes o = {0}; baked_pack(&own, &o, b); shelf_put(shelf, "baked", key, &o); }
+    if (shelf && shelf->dir && now() - start >= shelf->worth) { ShelfPour to; shelf_pour_begin(&to, shelf, "baked", key); baked_pack(&to, b); shelf_pour_end(&to); }
     mem_close(&own);
     return b;
 }

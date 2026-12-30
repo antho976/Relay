@@ -8,6 +8,13 @@ static Bytes lies;
 #define ZEROES(m, list, want) do { SIZED(m, list, want); memset((list).p, 0, (list).n * sizeof *(list).p); } while (0)
 /// In place of paint/shelf.c's (run.sh lets the first of two be the one).
 bool shelf_get(Mem *m, const Shelf *s, const char *kind, const ShelfKey *key, Bytes *out) { (void)s; (void)kind; (void)key; *out = (Bytes){0}; bytes_put(m, out, lies.p, lies.n); return true; }
+/// And where it pours: into a list.
+static Mem *pool;
+static Bytes *poured;
+void shelf_pour_begin(ShelfPour *p, Shelf *s, const char *kind, const ShelfKey *key) { (void)p; (void)s; (void)kind; (void)key; }
+void shelf_pour_end(ShelfPour *p) { (void)p; }
+void shelf_pour(ShelfPour *p, Bytes *b) { (void)p; bytes_put(pool, poured, b->p, b->n); b->n = 0; }
+void shelf_pour_list(ShelfPour *p, const void *of, size_t n, size_t size) { (void)p; shelf_list(pool, poured, of, n, size); }
 
 static Bytes some(Mem *m, const char *s) { Bytes b = {0}; bytes_put(m, &b, s, strlen(s)); return b; }
 /// Two faces of a square.
@@ -30,7 +37,7 @@ static Baked *found(void) {
     return b;
 }
 static void well(Mem *m, uint8_t which, Bytes *to) {
-    if (!which) { Baked *b = found(); baked_pack(m, to, b); drop(KEEP_BAKED, b); return; }
+    if (!which) { Baked *b = found(); ShelfPour none; pool = m; poured = to; baked_pack(&none, b); drop(KEEP_BAKED, b); return; }
     // As set_write lays it.
     V2s uv = {0};
     V4s tangent = {0};

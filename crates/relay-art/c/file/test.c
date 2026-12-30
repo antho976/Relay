@@ -429,6 +429,18 @@ static void saving(void) {
     snprintf(part, sizeof part, "%s.part-%ld-0", path, (long)getpid());
     FILE *f = fopen(part, "w");
     CHECK(f && !fclose(f) && file_save(path, "y", 1, &w) && !stat(part, &s) && !unlink(part));
+    // Written as it is made: there once it is whole, and where it is not good what was there before stays.
+    FilePour to;
+    file_pour_begin(&m, &to, path);
+    for (size_t at = 0; at < big.n; at += 70001) file_pour(&to, big.p + at, big.n - at < 70001 ? big.n - at : 70001);
+    CHECK(file_load(&m, path, 1, &back, &w) && back.n == 1);
+    CHECK(file_pour_end(&to, true) && file_load(&m, path, big.n, &back, &w) && back.n == big.n && !memcmp(back.p, big.p, big.n));
+    file_pour_begin(&m, &to, path);
+    file_pour(&to, "half", 4);
+    CHECK(!file_pour_end(&to, false) && !file_pour_end(&to, true) && !stat(path, &s) && (size_t)s.st_size == big.n);
+    file_pour_begin(&m, &to, no);
+    file_pour(&to, "x", 1);
+    CHECK(!file_pour_end(&to, true));
     CHECK(!unlink(link) && !unlink(path) && !rmdir(dir));   // so nothing else is left there
     mem_close(&m);
     printf("saved, read back, and nothing left beside it\n");

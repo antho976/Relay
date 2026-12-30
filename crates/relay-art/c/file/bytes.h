@@ -32,5 +32,12 @@ bool file_wrong(Wrong *w, const char *how, ...) __attribute__((format(printf, 2,
 /// Saves a file: written beside its place, flushed to the disk, read back and compared, and only then put in the old one's
 /// place, all at once. Whatever goes wrong, the old file is as it was and nothing is left beside it.
 bool file_save(const char *path, const void *bytes, size_t n, Wrong *w);
+/// The same of what is written as it is made, so that it need not lie in memory whole; it is not read back, so what is in it has to tell by itself
+/// whether it is good. `f` -1: something went wrong, and all that is still poured goes nowhere.
+typedef struct { char *path, *part; int f; } FilePour;
+void file_pour_begin(Mem *m, FilePour *to, const char *path);
+void file_pour(FilePour *to, const void *bytes, size_t n);
+/// Puts it in its place; or, where it is not `good` or could not be written, takes it away. Whether it is there now.
+bool file_pour_end(FilePour *to, bool good);
 /// A whole file, no longer than `most`.
 bool file_load(Mem *m, const char *path, size_t most, Bytes *out, Wrong *w);

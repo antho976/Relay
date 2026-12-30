@@ -438,6 +438,19 @@ static void all(void) {
         const ShelfKey key = shelf_key("note", 4), large = shelf_key("large", 5); Bytes b = {0}, got;
         for (int i = 0; i < 9000; i++) bytes_put(&m, &b, "x", 1);
         shelf_put(&shelf, "size", &key, &(Bytes){(uint8_t *)"note", 4, 4});
+        // Poured out in pieces it is the same as put there whole, and with nowhere to lie it is nothing.
+        shelf_put(&shelf, "asset", &large, &b);
+        Bytes is, few = {0}; ShelfPour to; Shelf none = {0};
+        if (!shelf_get(&m, &shelf, "asset", &large, &is) || is.n != b.n) SAY("what was put on the shelf is not there\n");
+        for (int i = 0; i < 2; i++) {
+            shelf_pour_begin(&to, i ? &none : &shelf, "asset", &large);
+            bytes_put(&m, &few, b.p, 8000);
+            shelf_pour(&to, &few);
+            if (few.n) SAY("what was poured is still there\n");
+            shelf_pour_list(&to, b.p, 100, 4);
+            shelf_pour_end(&to);
+        }
+        if (!shelf_get(&m, &shelf, "asset", &large, &got) || got.n != 8408 || memcmp(got.p, b.p, 8000) || memcmp(got.p + 8008, b.p, 400)) SAY("what was poured is another thing\n");
         shelf_put(&shelf, "asset", &large, &b);
         if (!shelf_trim(dir, 4096, &freed) || shelf_get(&m, &shelf, "asset", &large, &got) || !shelf_get(&m, &shelf, "size", &key, &got)) SAY("a note went before what is large\n");
         // What was made just now had to go: that is said, and once.

@@ -87,6 +87,13 @@ void shelf_begin(Mem *m, Bytes *all, size_t most) {
     all->n = 0;
     bytes_put(m, all, HEAD, 8);
 }
+/// So much more lies there: now and then the folder is trimmed. The first of a run always: a call with no daemon has no other time to.
+static void put_more(Shelf *s, size_t n) {
+    if (atomic_fetch_add_explicit(&s->since, n, memory_order_relaxed) != 0 && atomic_load_explicit(&s->since, memory_order_relaxed) <= s->cap / 16) return;
+    atomic_store_explicit(&s->since, 1, memory_order_relaxed);
+    uint64_t freed;
+    shelf_trim(s->dir, s->cap, &freed);
+}
 void shelf_end(Mem *b, Shelf *s, const char *kind, const ShelfKey *key, Bytes *all) {
     if (!s || !s->dir || all->n > 8 + SHELF_MOST) return;
     Mem m;
@@ -94,15 +101,30 @@ void shelf_end(Mem *b, Shelf *s, const char *kind, const ShelfKey *key, Bytes *a
     Wrong w;
     const ShelfKey tag = shelf_key(all->p, all->n);
     bytes_put(b, all, tag.b, 32);
-    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all->p, all->n, &w)) {
-        // The first of a run always: a call with no daemon has no other time to.
-        if (atomic_fetch_add_explicit(&s->since, all->n, memory_order_relaxed) == 0 || atomic_load_explicit(&s->since, memory_order_relaxed) > s->cap / 16) {
-            atomic_store_explicit(&s->since, 1, memory_order_relaxed);
-            uint64_t freed;
-            shelf_trim(s->dir, s->cap, &freed);
-        }
-    }
+    if (folder(&m, said(&m, s->dir, "/", kind)) && file_save(path_of(&m, s, kind, key), all->p, all->n, &w)) put_more(s, all->n);
     mem_close(&m);
+}
+static void pour_raw(ShelfPour *p, const void *of, size_t n) {
+    if (!n) return;
+    blake3_hasher_update(&p->h, of, n);
+    file_pour(&p->to, of, n);
+    p->n += n;
+}
+void shelf_pour_begin(ShelfPour *p, Shelf *s, const char *kind, const ShelfKey *key) {
+    *p = (ShelfPour){.s = s, .to = {.f = -1}};
+    mem_open(&p->m);
+    blake3_hasher_init(&p->h);
+    if (s && s->dir && folder(&p->m, said(&p->m, s->dir, "/", kind))) file_pour_begin(&p->m, &p->to, path_of(&p->m, s, kind, key));
+    pour_raw(p, HEAD, 8);
+}
+void shelf_pour(ShelfPour *p, Bytes *b) { pour_raw(p, b->p, b->n); b->n = 0; }
+void shelf_pour_list(ShelfPour *p, const void *of, size_t n, size_t size) { const uint64_t many = n; pour_raw(p, &many, 8); pour_raw(p, of, n * size); }
+void shelf_pour_end(ShelfPour *p) {
+    uint8_t tag[32];
+    blake3_hasher_finalize(&p->h, tag, sizeof tag);
+    file_pour(&p->to, tag, sizeof tag);
+    if (file_pour_end(&p->to, p->n <= 8 + SHELF_MOST)) put_more(p->s, p->n + sizeof tag);
+    mem_close(&p->m);
 }
 void shelf_put(Shelf *s, const char *kind, const ShelfKey *key, const Bytes *b) {
     if (!s || !s->dir || b->n > SHELF_MOST) return;
