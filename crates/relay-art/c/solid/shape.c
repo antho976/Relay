@@ -365,6 +365,11 @@ static Mesh a_loft(Mem *mem, Builder *b, const ShapeLoft *s) {
     }
     Mesh m = built(mem, b);
     if (s->cap[0] && s->cap[1]) outward(mem, &m, middle(&m));
+    // One that comes back to where it began is closed too, and has an inside.
+    const D3s x = AT(s->loops, 0), y = AT(s->loops, s->loops.n - 1);
+    bool round = !s->cap[0] && !s->cap[1] && s->loops.n > 3;
+    for (size_t i = 0; i < n && round; i++) round = dlen(d3(x.p[i].c[0] - y.p[i].c[0], x.p[i].c[1] - y.p[i].c[1], x.p[i].c[2] - y.p[i].c[2])) < 1e-6;
+    if (round) outward(mem, &m, middle(&m));
     return m;
 }
 

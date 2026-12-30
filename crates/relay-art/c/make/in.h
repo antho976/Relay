@@ -33,6 +33,9 @@ void make_turn(MakeTurns *t, const void *who, size_t bytes, size_t (*left)(void)
 void make_turn_over(MakeTurns *t, const void *who, size_t bytes);
 
 struct MakeNeeds;
+/// A shape a recipe asked about while it ran, kept till others were asked about since: on() is asked ten times a strap, of one body. `run`: whose (CallStore's id), 0: free.
+typedef struct { uint64_t run, used; RShape of; Mem mem; Bvh tree; Box3 box; bool any; } MakeAsked;
+enum { MAKE_ASKED = 4 };
 struct MakeTool {
     Mem mem;
     unsigned threads;
@@ -45,6 +48,9 @@ struct MakeTool {
     Flatwork flat;
     Fonts fonts;
     MakeTurns turns;
+    pthread_mutex_t asked_lock;
+    MakeAsked asked[MAKE_ASKED];
+    uint64_t asks;
     WorldKept grown;                     // the lands and castles asked for last, whose parts are asked for one by one
     void *levels;                        // the last levels (level/made.h)
     // Shown each asset as it is finished, before its files are written; NULL for nobody. By several threads at once, one asset each; the mesh
@@ -57,6 +63,8 @@ struct MakeTool {
     // Makes what stands for others far away (far/far.h): its mesh, laid out and painted, its materials, and how bright they glow. NULL: nobody here can.
     const char *(*stand)(struct MakeNeeds *n, Mem *m, const RAssetRecipe *a, Mesh *mesh, Words *mats, Maps *maps, RStuffs *worn);
 };
+
+void make_asked_done(MakeTool *t, uint64_t run);      // what that run asked about is let go; 0: of all
 
 // ---- walk.c: a recipe's shape as c/solid and c/model know it
 Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);

@@ -154,4 +154,4 @@ bool star_book_runs(const Star *s);
 void *star_of(Star *s);                                              // whatever the tool keeps with a run
 void star_keep(Star *s, void *of);
 /// `math` and `vec`, as src/starlib.rs has them.
-void star_math(Star *s);
+void star_math(Star *s, const Native *own, size_t n);

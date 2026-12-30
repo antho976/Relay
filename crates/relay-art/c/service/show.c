@@ -298,6 +298,7 @@ static PartsSaid parts_said(Mem *m, const RRecipe *r, const Shown1 *t, Ids *of) 
     for (size_t i = 0; a && i < a->parts.n; i++) {
         const RPart *p = &a->parts.p[i];
         const char *line = !own || recipe_alike(own->file, p->span.file) ? jot_fmt(m, "line %u", p->span.line) : jot_fmt(m, "%.*s:%u", TREE_T(p->span.file), p->span.line);
+        if (p->span.by && p->span.by != p->span.line) line = jot_fmt(m, "%s, from line %u", line, p->span.by);
         PartSaid one = {jot_fmt(m, "%.*s %s", TREE_T(p->mat), recipe_shape_name(&p->shape)), line};
         size_t k = 0;
         while (k < l.n && (strcmp(l.p[k].name, one.name) || strcmp(l.p[k].from, one.from))) k++;

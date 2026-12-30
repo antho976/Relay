@@ -60,7 +60,7 @@ What a.texture() also takes
   grain= 0 none, up to 3 stronger: the fine tile each ready material lays over its pictures close up (scratches, pores, threads), gone from some 5 m off. A coat of yours leaves the one
   under it, or names its own: tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"), any stuff or finewood endgrain brushed polished matted forged cast tarnish verdigris mail glaze dirt sprayed machined
 tex.own("w/paint.npz", color="w/c.png", rough, metal, height, mask, clear, deep=.001, what)  layers from pictures your own code painted (deep: black to
-  white of height=, for a grey .png; an .npz's height is metres as they are; one .npz a set). First art_query(recipe, {"texels": "SM_X"}): position, normal, part, material under every pixel in w/texels.npz
+  white of height=, for a grey .png; an .npz's height is metres as they are; one .npz a set). In it arrays (h, w): color with 3 or 4 numbers, as on a screen, the others one, 0..1 or uint8. First art_query(recipe, {"texels": "SM_X"}): position, normal, part, material under every pixel in w/texels.npz
 tex.picture("art/in/poster.png", at=(0, -.05, 1.2), size=.6, up, dir, deep, rough, metal, glow=False)  a layer: your own picture on it, .6 wide or
   (wide, high); a poster, a label, a decal (its clear places stay clear); glow=True: what a screen shows. dir and deep as a stamp's
 tex.hologram("#4fd8ff", line=.012, edge=.002, faint=.2, seed)  a material: light with nothing behind it, lines across it so far apart, its edges

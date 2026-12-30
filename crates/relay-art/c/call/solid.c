@@ -365,11 +365,19 @@ CALL(do_box) {
 }
 CALL(do_cyl) {
     UNUSED_;
-    OPTIONS(b, "solid.cyl", 2, "r", "h", "at", "rot", "r2", "seg", "m");
+    OPTIONS(b, "solid.cyl", 2, "r", "h", "at", "rot", "r2", "seg", "m", "bev");
     double r = more(s, real(&b, "r", 1.), "solid.cyl() `r`"), h = more(s, real(&b, "h", 1.), "solid.cyl() `h`") / 2., top = most(real(&b, "r2", r), 0.);
     RShapeLathe o = {0};
-    ADD(o.prof, (D2){{0., -h}}); ADD(o.prof, (D2){{r, -h}});
-    if (top > 0.) ADD(o.prof, (D2){{top, h}});
+    // Its rims rounded, by three edges: each goes back along both its lines by as much as an arc of that size does.
+    const double lean = atan2(r - top, 2. * h), low = tan((M_PI_2 - lean) / 2.), high = tan((M_PI_2 + lean) / 2.), side = hypot(r - top, 2. * h);
+    double bev = real(&b, "bev", 0.);
+    if (bev < 0.) star_fail(s, "%s is how round its rims are, in metres", call_what(&b, "bev"));
+    bev = least(bev, .98 * least(r / low, least(top > 0. ? top / high : r, side / (low + (top > 0. ? high : 0.)))));
+    ADD(o.prof, (D2){{0., -h}});
+    if (bev > 0.) for (int i = 0; i <= 3; i++) { const double t = -M_PI_2 + (M_PI_2 + lean) * i / 3.; ADD(o.prof, (D2){{r - bev * low + bev * cos(t), -h + bev + bev * sin(t)}}); }
+    else ADD(o.prof, (D2){{r, -h}});
+    if (top > 0. && bev > 0.) for (int i = 0; i <= 3; i++) { const double t = lean + (M_PI_2 - lean) * i / 3.; ADD(o.prof, (D2){{top - bev * high + bev * cos(t), h - bev + bev * sin(t)}}); }
+    else if (top > 0.) ADD(o.prof, (D2){{top, h}});
     ADD(o.prof, (D2){{0., h}});
     o.seg = count(&b, "seg", 32, 3);
     return call_set(s, (RShape){.is = SHAPE_LATHE, .lathe = o}, &b);
@@ -391,6 +399,19 @@ CALL(do_sheet) { UNUSED_; OPTIONS(b, "solid.sheet", 3, "outer", "holes", "t", "a
 CALL(do_lathe) { UNUSED_; OPTIONS(b, "solid.lathe", 1, "prof", "at", "rot", "seg", "rim", "inside", "m", "sharp"); RShape o = call_lathe(&b); return call_set(s, o, &b); }
 CALL(do_tube) { UNUSED_; OPTIONS(b, "solid.tube", 2, "pts", "r", "seg", "bend", "at", "rot", "cap", "closed", "m"); RShape o = call_tube(&b); return call_set(s, o, &b); }
 CALL(do_loft) { UNUSED_; OPTIONS(b, "solid.loft", 1, "loops", "cap", "wear", "at", "rot", "m"); RShape o = call_loft(&b); return call_set(s, o, &b); }
+/// Whether a net of so many points across and up closes on itself: then it has an inside, and is turned with its face out. Its sides meet, or each is one point.
+static bool shut(const RShapeMesh *o, uint32_t across, uint32_t up, bool close) {
+#define SPOT(i, j) AT(o->positions, (j) * across + (i))
+#define NEAR(a, b) (len(sub(a, b)) < 1e-6f)
+    bool meet = true, spots = true;
+    for (uint32_t j = 0; j < up && !close; j++) { meet &= NEAR(SPOT(0, j), SPOT(across - 1, j)); spots &= NEAR(SPOT(0, j), SPOT(0, 0)) && NEAR(SPOT(across - 1, j), SPOT(across - 1, 0)); }
+    if (!close && !meet && !spots) return false;
+    meet = spots = true;
+    for (uint32_t i = 0; i < across; i++) { meet &= NEAR(SPOT(i, 0), SPOT(i, up - 1)); spots &= NEAR(SPOT(i, 0), SPOT(0, 0)) && NEAR(SPOT(i, up - 1), SPOT(0, up - 1)); }
+    return meet || spots;
+#undef SPOT
+#undef NEAR
+}
 CALL(do_surface) {
     UNUSED_;
     OPTIONS(b, "solid.surface", 1, "fn", "nu", "nv", "close_u");
@@ -409,6 +430,11 @@ CALL(do_surface) {
     for (uint32_t j = 0; j < nv; j++) for (uint32_t i = 0; i < nu; i++) {
         uint32_t on = (i + 1) % across, q[4] = {j * across + i, j * across + on, (j + 1) * across + on, (j + 1) * across + i};
         ADD(o.tris, (Tri){{q[0], q[1], q[2]}}); ADD(o.tris, (Tri){{q[0], q[2], q[3]}});
+    }
+    if (shut(&o, across, nv + 1, close)) {
+        double large = 0.;
+        for (size_t f = 0; f < o.tris.n; f++) { V3 q[3]; for (int k = 0; k < 3; k++) q[k] = sub(AT(o.positions, AT(o.tris, f).v[k]), AT(o.positions, 0)); large += (double)dot(q[0], cross(q[1], q[2])); }
+        if (large < 0.) for (size_t f = 0; f < o.tris.n; f++) { uint32_t *v = AT(o.tris, f).v, x = v[1]; v[1] = v[2]; v[2] = x; }
     }
     return call_solid(s, (RShape){.is = SHAPE_MESH, .mesh = o});
 }

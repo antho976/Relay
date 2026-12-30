@@ -330,6 +330,36 @@ FN(f_reversed) {
     if (!wrong(o)) for (size_t i = 0; i < n; i++) o.list->p[i] = p[n - 1 - i];
     return o;
 }
+FN(l_reverse) {
+    UNUSED;
+    List *l = self.list;
+    if (!may_change(s, l->held)) return WRONG;
+    for (size_t i = 0, k = l->n; i + 1 < k; i++) { const Val x = l->p[i]; l->p[i] = l->p[--k]; l->p[k] = x; }
+    return star_none();
+}
+/// Numbers, or lists put behind one another when it begins with one.
+FN(f_sum) {
+    UNUSED;
+    Walk w; Val v, all = given(a[1]) ? a[1] : star_int(0);
+    if (all.kind == V_TEXT) return star_fail(s, "sum() adds numbers; texts: \"\".join(..)");
+    if (!star_in_walk(s, &w, a[0])) return WRONG;
+    while (walk_next(s, &w, &v) && !wrong(all = val_op(s, OP_ADD, all, v))) {}
+    walk_end(&w);
+    return s->failed ? WRONG : all;
+}
+/// As Python's: a half goes to the even one; whole without digits.
+FN(f_round) {
+    UNUSED;
+    const bool cut = given(a[1]) && a[1].kind != V_NONE;
+    if (a[0].kind != V_NUM && (!cut || a[1].i >= 0)) return a[0];
+    double x;
+    if (!num_of(a[0], &x)) return WRONG;
+    if (!cut) { const Val v = num_whole(s, rint(x)); return given(v) ? v : star_fail(s, "round(): `%g` is no whole number", x); }
+    if (a[1].i < -300 || a[1].i > 300 || !isfinite(x)) return a[0];
+    const double by = pow(10., (double)a[1].i), o = rint(x * by) / by;
+    if (a[0].kind != V_NUM) return num_whole(s, o);
+    return star_num(isfinite(o) ? o : x);
+}
 typedef struct { Star *s; bool back, had; StarWrong last; } Sort;
 /// Whether x comes before y. What cannot be compared is told after all, and of several the last: as the Rust's sort does it.
 static bool before(Sort *o, const Pair *x, const Pair *y) {
@@ -690,6 +720,7 @@ FN(f_decode) {
 ONE(EL, "el", P_ANY | P_POS); ONE(OTHER, "other", P_ANY | P_POS); ONE(NEEDLE, "needle", P_ANY | P_POS); ONE(X, "x", P_ANY | P_POS); ONE(MAYBE_X, "x", P_ANY | P_OPT | P_POS); ONE(A, "a", P_ANY | P_POS); ONE(MAYBE_A, "a", P_ANY | P_OPT | P_POS);
 ONE(POP, "index", P_INT | P_OPT | P_POS); ONE(ARGS, "args", P_REST); ONE(ITER, "args", P_REST | P_POS); ONE(TEXT_A, "a", P_TEXT | P_POS); ONE(TEXT_X, "x", P_TEXT | P_POS); ONE(NUM_X, "x", P_NUM | P_POS); ONE(CHR, "i", P_INT | P_POS); ONE(VALUE, "value", P_ANY | P_POS);
 ONE(FLOATS, "a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS);
+static const Param SUM[] = {{"x", P_ANY | P_POS}, {"start", P_ANY | P_OPT}}, ROUND[] = {{"x", P_NUM | P_POS}, {"digits", P_INT | P_NONE | P_OPT}};
 static const Param FIND[] = {{"needle", P_ANY | P_POS}, {"start", P_INT | P_NONE | P_OPT | P_POS}, {"end", P_INT | P_NONE | P_OPT | P_POS}}, INSERT[] = {{"index", P_INT | P_POS}, {"el", P_ANY | P_POS}},
     KEY[] = {{"key", P_ANY | P_POS}, {"default", P_ANY | P_OPT | P_POS}}, DPOP[] = {{"key", P_ANY | P_POS}, {"default", P_ANY | P_OPT}}, UPDATE[] = {{"pairs", P_ANY | P_OPT | P_POS}, {"kwargs", P_WORDS}},
     ENUM[] = {{"it", P_ANY | P_POS}, {"start", P_INT | P_OPT}}, GETATTR[] = {{"a", P_ANY | P_POS}, {"attr", P_TEXT | P_POS}, {"default", P_ANY | P_OPT | P_POS}}, HASATTR[] = {{"a", P_ANY | P_POS}, {"attr", P_TEXT | P_POS}},
@@ -697,7 +728,7 @@ static const Param FIND[] = {{"needle", P_ANY | P_POS}, {"start", P_INT | P_NONE
     FILTER[] = {{"func", P_CALL | P_NONE | P_POS}, {"seq", P_ANY | P_POS}}, RANGE[] = {{"a1", P_INT | P_POS}, {"a2", P_INT | P_OPT | P_POS}, {"step", P_INT | P_OPT | P_POS}},
     INTS[] = {{"a", P_NUM | P_BOOL | P_TEXT | P_OPT | P_POS}, {"base", P_INT | P_OPT}}, PARTIAL[] = {{"func", P_ANY | P_POS}, {"args", P_REST}, {"kwargs", P_WORDS}};
 const Native LIST_METHODS[] = {{"append", l_append, PARAMS(EL), NULL, NULL}, {"clear", l_clear, NULL, 0, NULL, NULL}, {"extend", l_extend, PARAMS(OTHER), NULL, NULL}, {"index", l_index, PARAMS(FIND), NULL, NULL}, {"insert", l_insert, PARAMS(INSERT), NULL, NULL},
-    {"pop", l_pop, PARAMS(POP), NULL, NULL}, {"remove", l_remove, PARAMS(NEEDLE), NULL, NULL}};
+    {"pop", l_pop, PARAMS(POP), NULL, NULL}, {"remove", l_remove, PARAMS(NEEDLE), NULL, NULL}, {"reverse", l_reverse, NULL, 0, NULL, NULL}};
 const Native DICT_METHODS[] = {{"clear", d_clear, NULL, 0, NULL, NULL}, {"get", d_get, PARAMS(KEY), NULL, NULL}, {"items", d_list, NULL, 0, NULL, NULL}, {"keys", d_list, NULL, 0, NULL, NULL}, {"pop", d_pop, PARAMS(DPOP), NULL, NULL},
     {"popitem", d_popitem, NULL, 0, NULL, NULL}, {"setdefault", d_setdefault, PARAMS(KEY), NULL, NULL}, {"update", d_update, PARAMS(UPDATE), NULL, NULL}, {"values", d_list, NULL, 0, NULL, NULL}};
 const Native BYTES_METHODS[] = {{"elems", b_elems, NULL, 0, NULL, NULL}};
@@ -711,7 +742,7 @@ static const Native FUNCTIONS[] = {
     {"range", f_range, PARAMS(RANGE), NULL, "range"}, {"abs", f_abs, PARAMS(NUM_X), NULL, NULL}, {"bool", f_bool, PARAMS(MAYBE_X), NULL, "bool"}, {"int", f_int, PARAMS(INTS), NULL, "int"}, {"float", f_float, PARAMS(FLOATS), NULL, "float"},
     {"str", f_str, PARAMS(A), NULL, "string"}, {"repr", f_str, PARAMS(A), NULL, NULL}, {"chr", f_chr, PARAMS(CHR), NULL, NULL}, {"ord", f_ord, PARAMS(A), NULL, NULL}, {"tuple", f_list, PARAMS(MAYBE_A), NULL, "tuple"},
     {"list", f_list, PARAMS(MAYBE_A), NULL, "list"}, {"dict", f_dict, NULL, 0, &star_in_RAW, "dict"}, {"bytes", f_bytes, PARAMS(X), NULL, "bytes"}, {"struct", f_struct, NULL, 0, &star_in_RAW, "struct"}, {"map", f_map, PARAMS(MAP), NULL, NULL},
-    {"filter", f_map, PARAMS(FILTER), NULL, NULL}, {"partial", f_partial, PARAMS(PARTIAL), NULL, NULL}};
+    {"sum", f_sum, PARAMS(SUM), NULL, NULL}, {"round", f_round, PARAMS(ROUND), NULL, NULL}, {"filter", f_map, PARAMS(FILTER), NULL, NULL}, {"partial", f_partial, PARAMS(PARTIAL), NULL, NULL}};
 static const Native ENCODE = {"encode", f_encode, PARAMS(X), NULL, NULL}, DECODE = {"decode", f_decode, PARAMS(TEXT_X), NULL, NULL};
 void lib_give(Star *s) {
     star_give(s, "None", star_none()); star_give(s, "True", star_bool(true)); star_give(s, "False", star_bool(false));

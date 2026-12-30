@@ -167,15 +167,56 @@ static bool made_now(Star *s, const RShape *of, const char *call, const char *in
     mem_close(&own);
     return well_;
 }
-static bool box_of(Star *s, const Mesh *m, void *to) {
-    (void)s;
-    D3 *corners = to;
-    Box3 box = {0};
-    if (mesh_box(m, &box)) for (int k = 0; k < 3; k++) { corners[0].c[k] = (double)box.lo.c[k]; corners[1].c[k] = (double)box.hi.c[k]; }
-    else corners[0] = corners[1] = (D3){{0., 0., 0.}};
+void make_asked_done(MakeTool *t, uint64_t run) {
+    pthread_mutex_lock(&t->asked_lock);
+    for (size_t i = 0; i < MAKE_ASKED; i++) if (t->asked[i].run && (!run || t->asked[i].run == run)) { mem_close(&t->asked[i].mem); t->asked[i].run = 0; }
+    pthread_mutex_unlock(&t->asked_lock);
+}
+static bool kept_of(Star *s, const Mesh *m, void *to) {
+    MakeAsked *out = to;
+    Mem own;
+    mem_open(&own);
+    const Mesh cut = mesh_triangulate(&own, m);
+    out->any = mesh_box(m, &out->box);
+    out->tree = bvh_new(&out->mem, mesh_tri3s(&own, cut.at, cut.corners), make_tool(s)->threads);
+    mem_close(&own);
     return true;
 }
-static bool bounds(Star *s, const RShape *of, D3 corners[2]) { return made_now(s, of, "bounds", "art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", box_of, corners); }
+/// The shape as it is asked about, for `with`: made the first time and kept. One is another when any of it lies elsewhere: what a run has said stays where it is.
+static bool asked_of(Star *s, const RShape *of, const char *call, const char *instead, bool (*with)(Star *s, const MakeAsked *is, void *to), void *to) {
+    MakeTool *t = make_tool(s);
+    const uint64_t run = STORE(s)->id;
+    pthread_mutex_lock(&t->asked_lock);
+    for (size_t i = 0; i < MAKE_ASKED; i++) {
+        MakeAsked *k = &t->asked[i];
+        if (k->run != run || memcmp(&k->of, of, sizeof *of)) continue;
+        k->used = ++t->asks;
+        const bool good = with(s, k, to);
+        pthread_mutex_unlock(&t->asked_lock);
+        return good;
+    }
+    pthread_mutex_unlock(&t->asked_lock);
+    MakeAsked new = {.run = run};
+    memcpy(&new.of, of, sizeof *of);
+    mem_open(&new.mem);
+    if (!made_now(s, of, call, instead, kept_of, &new)) { mem_close(&new.mem); return false; }
+    pthread_mutex_lock(&t->asked_lock);
+    MakeAsked *at = &t->asked[0];
+    for (size_t i = 1; i < MAKE_ASKED && at->run; i++) if (!t->asked[i].run || t->asked[i].used < at->used) at = &t->asked[i];
+    if (at->run) mem_close(&at->mem);
+    *at = new;
+    at->used = ++t->asks;
+    const bool good = with(s, at, to);
+    pthread_mutex_unlock(&t->asked_lock);
+    return good;
+}
+static bool box_of(Star *s, const MakeAsked *is, void *to) {
+    (void)s;
+    D3 *corners = to;
+    for (int k = 0; k < 3; k++) { corners[0].c[k] = is->any ? (double)is->box.lo.c[k] : 0.; corners[1].c[k] = is->any ? (double)is->box.hi.c[k] : 0.; }
+    return true;
+}
+static bool bounds(Star *s, const RShape *of, D3 corners[2]) { return asked_of(s, of, "bounds", "art_query {\"bbox\": \"SM_X\"}, or art_adopt, which says size_m", box_of, corners); }
 
 static bool tris_of(Star *s, const Mesh *m, void *to) {
     Tri3s *out = to; Mem own; mem_open(&own);
@@ -192,22 +233,43 @@ static bool tops(Star *s, const RShapes *of, GoodsTops *out) {
 }
 
 typedef struct { D3 from, way; Xf *out; } Ray;
-static bool met_by(Star *s, const Mesh *of, void *to) {
+/// Whether that line may pass through the box, made a little larger: it is only asked so that few triangles are.
+static bool past_box(const BvhNode *n, D3 from, D3 way) {
+    double lo = 0., hi = INFINITY;
+    for (int k = 0; k < 3; k++) {
+        const double a = (double)n->lo.c[k], b = (double)n->hi.c[k], pad = 1e-6 * (1. + fabs(a) + fabs(b));
+        if (fabs(way.c[k]) < 1e-300) { if (from.c[k] < a - pad || from.c[k] > b + pad) return false; continue; }
+        const double x = (a - pad - from.c[k]) / way.c[k], y = (b + pad - from.c[k]) / way.c[k];
+        lo = most(lo, least(x, y));
+        hi = least(hi, most(x, y));
+    }
+    return lo <= hi;
+}
+static bool met_by(Star *s, const MakeAsked *is, void *to) {
     const Ray *r = to;
-    Box3 box = {0};
-    if (!mesh_box(of, &box)) { star_fail(s, "on(): there is nothing of the solid"); return false; }
-    // The first that is met, by going through them all once: no tree is worth making for one ray.
-    Mem own;
-    mem_open(&own);
-    const Mesh cut = mesh_triangulate(&own, of), *m = &cut;
+    const Box3 box = is->box;
+    if (!is->any) { star_fail(s, "on(): there is nothing of the solid"); return false; }
     const D3 way = dmul(r->way, 1. / dlen(r->way));
     double best = INFINITY;
+    uint32_t which = UINT32_MAX;
     D3 out = {0};
-    for (size_t i = 0; i + 2 < m->corners.n; i += 3) {
-        const D3 a = wide(AT(m->at, AT(m->corners, i))), e = dsub(wide(AT(m->at, AT(m->corners, i + 1))), a), f = dsub(wide(AT(m->at, AT(m->corners, i + 2))), a), p = dcross(way, f), q = dsub(r->from, a), k = dcross(q, e), n = dcross(e, f);
-        const double det = ddot(e, p), u = ddot(q, p) / det, v = ddot(way, k) / det, t = ddot(f, k) / det;
-        // On an edge between two one of them has it, whatever is lost in the last digit.
-        if (fabs(det) > 1e-12 * dlen(n) && u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t >= 0. && t < best) { best = t; out = n; }
+    Mem own;
+    Ids todo = {0};
+    mem_open(&own);
+    if (is->tree.nodes.n) PUSH(&own, todo, 0);
+    while (todo.n) {
+        const BvhNode *n = &AT(is->tree.nodes, AT(todo, todo.n - 1));
+        todo.n--;
+        if (!past_box(n, r->from, way)) continue;
+        if (!n->count) { PUSH(&own, todo, n->first); PUSH(&own, todo, n->right); continue; }
+        for (uint32_t i = n->first; i < n->first + n->count; i++) {
+            const uint32_t f_ = AT(is->tree.order, i);
+            const Tri3 *t3 = &AT(is->tree.tris, f_);
+            const D3 a = wide(t3->p[0]), e = dsub(wide(t3->p[1]), a), f = dsub(wide(t3->p[2]), a), p = dcross(way, f), q = dsub(r->from, a), k = dcross(q, e), z = dcross(e, f);
+            const double det = ddot(e, p), u = ddot(q, p) / det, v = ddot(way, k) / det, t = ddot(f, k) / det;
+            // On an edge between two one of them has it, whatever is lost in the last digit; as near, the first of them.
+            if (fabs(det) > 1e-12 * dlen(z) && u >= -1e-9 && v >= -1e-9 && u + v <= 1. + 1e-9 && t >= 0. && (t < best || (t == best && f_ < which))) { best = t; out = z; which = f_; }
+        }
     }
     mem_close(&own);
     if (!(best < INFINITY)) {
@@ -224,7 +286,7 @@ static bool met_by(Star *s, const Mesh *of, void *to) {
     for (int k = 0; k < 3; k++) { r->out->m[k][0] = x.c[k]; r->out->m[k][1] = y.c[k]; r->out->m[k][2] = z.c[k]; r->out->m[k][3] = at.c[k]; }
     return true;
 }
-static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return made_now(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
+static bool on(Star *s, const RShape *of, D3 from, D3 way, Xf *out) { return asked_of(s, of, "on", "art_query {\"ray\": {\"from\": [..], \"dir\": [..]}}", met_by, &(Ray){from, way, out}); }
 
 static MatsLook look_of(const CallLook *l) {
     return (MatsLook){.kind = l->kind, .color = l->color, .wear = l->wear, .dirt = l->dirt, .age = l->age, .moss = l->moss, .damp = l->damp, .rough = l->rough, .scale = l->scale, .seed = l->seed, .rust = l->rust, .heat = l->heat,

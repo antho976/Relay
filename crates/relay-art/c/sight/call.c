@@ -145,6 +145,25 @@ static bool blocked(const Mesh *s, V3 o, V3 d, float far, size_t but) {
 }
 enum { TRIES = 11 };
 static const float TRY[TRIES][2] = {{0.f, 0.f}, {30.f, 0.f}, {-30.f, 0.f}, {0.f, 25.f}, {0.f, -25.f}, {40.f, 25.f}, {-40.f, 25.f}, {60.f, 0.f}, {-60.f, 0.f}, {50.f, -25.f}, {-50.f, -25.f}};
+/// A place written as words, as a shell and its quotes leave it: "[0, 0, .1]", "0,0,.1".
+static bool spelt_place(const Json *j, V3 *at) {
+    char t[96], *p = t, *end;
+    if (j->n >= sizeof t) return false;
+    memcpy(t, j->text, j->n);
+    t[j->n] = 0;
+    V3 o = {{0.f}};
+    for (int k = 0; k < 3; k++) {
+        p += strspn(p, k ? ", " : " '\"([");
+        if (!strchr("+-.0123456789", *p) || !*p) return false;
+        const double x = strtod(p, &end);
+        if (end == p || !(fabs(x) <= 1e9)) return false;
+        o.c[k] = (float)x;
+        p = end;
+    }
+    if (p[strspn(p, " '\")]")]) return false;
+    *at = o;
+    return true;
+}
 static bool close_to(Call *c, const Json *j, float across, const Stances *from, size_t side, Stands *out) {
     Mem *m = c->m;
     const Mesh *s = c->mesh;
@@ -157,9 +176,9 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
     Ids parts = {0};
     size_t bone = 0;
     const size_t joints = review_joints(c->b);
-    bool part = false, place_ = j->kind == JSON_LIST && j->n == 3;
+    bool part = false, spelt = j->kind == JSON_TEXT && spelt_place(j, &at), place_ = spelt || (j->kind == JSON_LIST && j->n == 3);
     name = j->kind == JSON_TEXT ? SAY("%.*s", (int)j->n, j->text) : "";
-    if (j->kind == JSON_TEXT) {
+    if (j->kind == JSON_TEXT && !spelt) {
         while (bone < joints && strcmp(review_joint(c->b, bone), name)) bone++;
         part = review_find(m, c->s, c->b, name, &parts, &c->why);
         if (!part && (bone == joints || bone >= c->bones->n)) {
@@ -179,7 +198,7 @@ static bool close_to(Call *c, const Json *j, float across, const Stances *from, 
         const size_t tri = nearest(s, said, &at);
         const Tri3 q = review_tri(s, tri);
         face = unit(cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])));
-        if (j->kind == JSON_LIST) name = SAY("[%.3g, %.3g, %.3g]", (double)said.c[0], (double)said.c[1], (double)said.c[2]);
+        if (j->kind == JSON_LIST || spelt) name = SAY("[%.3g, %.3g, %.3g]", (double)said.c[0], (double)said.c[1], (double)said.c[2]);
         if (len(sub(at, said)) > 0.1f * c->side) name = SAY("%s (%.3g m off it)", name, (double)len(sub(at, said)));
         // The way the surface looks round there, not only the one triangle.
         const float r = (across > 0.f ? across : 0.15f * c->side) / 3.f;

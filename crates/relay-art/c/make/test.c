@@ -227,6 +227,9 @@ static int own(void) {
     if (x.tris > 3000 || x.tris < 2000) SAY("with no paint thinned to %zu\n", x.tris);
     x = filed(root, FILED("sheet") PAINT "a.done(tris=3000)\n", NULL, NULL);
     if (x.tris > 3000 || !x.open) SAY("a sheet became %zu, %zu open\n", x.tris, x.open);
+    // Rays on more shapes than are kept, in turns: each meets its own, as near to the round as its sides are.
+    (void)filed(root, ASSET "of = [solid.ball(.1 + .01 * i, seg=96) for i in range(6)]\nfor k in range(200):\n    r = .1 + .01 * (k * 7 % 6)\n    z = .09 * ((k * 37 % 100) / 50. - 1)\n    y = of[k * 7 % 6].on((0, -1, z), (0, 1, 0)).at[1]\n"
+        "    if abs(y * y + z * z - r * r) > .001: a.add(\"a ray met another shape\")\na.add(of[0], \"Clay\")\na.done()\n", NULL, NULL);
     // Its rim is of faces with four sides; and one that is sculpted on.
     x = filed(root, ASSET "a.add(solid.file(\"sheet.glb\").thicken(.0015), \"Clay\")\n" PAINT "a.done(tris=3000)\n", NULL, NULL);
     if (x.tris > 3000 || x.tris < 500) SAY("a sheet made thick became %zu\n", x.tris);

@@ -2,7 +2,7 @@
 #include "built/built.h"
 #include <unistd.h>
 
-static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, jot_word_of(m, jot_t(message)), NULL}; return false; }
+static bool told(Mem *m, MakeWrong *w, RSpan at, const char *message) { *w = (MakeWrong){at.line, at.col, at.by && at.by != at.line ? jot_fmt(m, "%s (called from line %u)", message, at.by) : jot_word_of(m, jot_t(message)), NULL}; return false; }
 bool built_read(MakeTool *t, Mem *m, const char *file, const char *text, size_t n, BuiltRecipe *out, MakeWrong *wrong) {
     CallWrong w = {0};
     StarRules rules = star_rules();

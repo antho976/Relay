@@ -308,7 +308,7 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
     for (size_t i = 0; i < many.n; i++) PUSH(m, like, many.p[i] != 0);
     for (size_t i = 0; i < n && i < many.n; i++) for (size_t k = 0; many.p[i] && k < i; k++) {
         const RPart *a = &recipe->parts.p[i], *b = &recipe->parts.p[k];
-        if (!many.p[k] || a->span.line != b->span.line || a->shape.is != b->shape.is) continue;
+        if (!many.p[k] || a->span.line != b->span.line || a->span.by != b->span.by || a->shape.is != b->shape.is) continue;
         many.p[k] += many.p[i];
         many.p[i] = 0;
         like.p[k]++;
@@ -326,11 +326,11 @@ static const char *heavy(Mem *m, const Mesh *of, const RAssetRecipe *recipe, uin
         const char *how = recipe_fine(s, &tris) ? "done(tris=)" : s->is == R_SHAPE_LATHE ? jot_fmt(m, "seg=%u, not %u", s->lathe.seg / 2 > 8 ? s->lathe.seg / 2 : 8, s->lathe.seg) : s->is == R_SHAPE_TUBE ? "smaller n=, or fewer points"
             : s->is == R_SHAPE_BOX || s->is == R_SHAPE_SHEET ? "bev=0" : NULL;
         if (!how) { uint64_t t = c * budget / (faces ? faces : 1) / AT(like, p); how = jot_fmt(m, ".fewer(tris=%llu)", (unsigned long long)(t > (AT(like, p) > 1 ? 20u : 100u) ? t : AT(like, p) > 1 ? 20u : 100u)); }
-        const char *one = jot_fmt(m, "%s%s%s at line %u, %llu (%s)", said.n ? "; " : "", AT(like, p) > 1 ? jot_fmt(m, "%u times ", AT(like, p)) : "", recipe_shape_name(s), is->span.line, (unsigned long long)c, how);
+        const char *one = jot_fmt(m, "%s%s%s at line %u%s, %llu (%s)", said.n ? "; " : "", AT(like, p) > 1 ? jot_fmt(m, "%u times ", AT(like, p)) : "", recipe_shape_name(s), is->span.line, is->span.by && is->span.by != is->span.line ? jot_fmt(m, " (called from line %u)", is->span.by) : "", (unsigned long long)c, how);
         bytes_put(m, &said, one, strlen(one));
     }
     bytes_put(m, &said, "", 1);
-    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : jot_fmt(m, "done(tris=%llu) thins all of it alike; ", (unsigned long long)budget));
+    return jot_fmt(m, "%s%s%s%sor a larger budget for its class in art.toml: Nanite takes 200,000 as easily", said.n > 1 ? "most are in: " : "", (const char *)said.p, said.n > 1 ? "; " : "", sculpted ? "" : jot_fmt(m, "done(tris=%llu) takes them where it shows least, keep= holds a part; ", (unsigned long long)budget));
 }
 
 // ---- pictures
