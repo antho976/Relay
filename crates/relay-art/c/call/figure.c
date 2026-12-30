@@ -458,6 +458,15 @@ CALL(do_texture) {
     UNUSED_;
     RFigureRecipe *f = call_figure(s, self); RTexture *t = f ? call_texture(s, a) : NULL;
     if (!t) return WRONG_;
+    // An insect and a fish come painted: what is not named here stays as it is.
+    if (f->texture) {
+        const RTexture *was = f->texture;
+        for (size_t i = 0; i < was->mats.n; i++) {
+            bool named = false;
+            for (size_t k = 0; k < t->mats.n; k++) named |= recipe_alike(t->mats.p[k].a, was->mats.p[i].a);
+            if (!named) { const RTextMat m = was->mats.p[i]; ADD(t->mats, m); }
+        }
+    }
     f->texture = t;
     call_coat_usual(s, f);
     return BAD ? WRONG_ : self;

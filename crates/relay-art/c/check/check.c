@@ -781,6 +781,73 @@ static void tell_clear(Told *t) {
         tell(t, "clear", false, jot_fmt(t->m, "a layer of %.*s says clear=, and it is no glass: nothing is seen through", (int)of->a.n, of->a.p), jot_fmt(t->m, "material(\"%.*s\", glass=1); a hole in it: alpha=", (int)of->a.n, of->a.p), SIZE_MAX);
     }
 }
+/// An open sheet that is seen by its back alone: tea in a cup whose faces look down. A picture here draws both sides, and an engine does not.
+static void tell_turned(Told *t, const Data *part, const EdgeMap *e) {
+    enum { FACES = 160, WAYS = 24 };
+    const RAssetRecipe *r = t->recipe;
+    Mem own;
+    mem_open(&own);
+    Ids open = {0};
+    SIZED(&own, open, r->parts.n);
+    FILL(open, 0);
+    for (size_t i = 0; i < e->ends.n; i++) {
+        if (edge_kind(e, t->of, i) != EDGE_OPEN) continue;
+        const uint32_t p = AT(part->u32, AT(e->corner_face, AT(e->corners, AT(e->start, i))));
+        if (p < open.n) open.p[p] = 1;
+    }
+    for (size_t i = 0; i < r->parts.n; i++) for (size_t k = 0; k < r->stuffs.n; k++) if (recipe_alike(r->stuffs.p[k].name, r->parts.p[i].mat) && r->stuffs.p[k].two_sided.is && r->stuffs.p[k].two_sided.v) AT(open, i) = 0;
+    // Their faces, part by part: those of `i` from `start` of it to that of the next.
+    Ids start = {0}, faces = {0}, put = {0};
+    SIZED(&own, start, r->parts.n + 1);
+    FILL(start, 0);
+    for (size_t f = 0; f < part->u32.n; f++) { const uint32_t p = part->u32.p[f]; if (p < open.n && open.p[p]) AT(start, p + 1)++; }
+    for (size_t i = 1; i < start.n; i++) start.p[i] += start.p[i - 1];
+    SIZED(&own, faces, start.p[start.n - 1]);
+    SIZED(&own, put, start.n);
+    for (size_t i = 0; i < start.n; i++) put.p[i] = start.p[i];
+    for (size_t f = 0; f < part->u32.n; f++) { const uint32_t p = part->u32.p[f]; if (p < open.n && open.p[p]) { AT(faces, AT(put, p)) = (uint32_t)f; put.p[p]++; } }
+    Bvh tree = {0};
+    bool made = false;
+    size_t many = 0, face = SIZE_MAX, of_ = 0;
+    double most_ = 0.;
+    for (size_t i = 0; i < open.n; i++) {
+        const size_t from = start.p[i], n_ = start.p[i + 1] - from;
+        if (!n_) continue;
+        if (!made) { tree = bvh_new(&own, mesh_tri3s(&own, t->of->at, t->of->corners), 1); made = true; }
+        double all = 0., front = 0., back = 0., size = 0.;
+        size_t seen = SIZE_MAX;
+        const size_t step = n_ / FACES + 1;
+        for (size_t q = 0; q < n_; q += step) {
+            const size_t f = AT(faces, from + q);
+            const uint32_t *v = SPAN(t->of->corners, f * 3, 3);
+            const V3 a = AT(t->of->at, v[0]), b = AT(t->of->at, v[1]), c = AT(t->of->at, v[2]), n = cross(sub(b, a), sub(c, a)), mid = mul(add(add(a, b), c), 1.f / 3.f);
+            const double w = (double)len(n);
+            if (!(w > 1e-12)) continue;
+            size_t side[2] = {0, 0};
+            for (int k = 0; k < WAYS; k++) {
+                // All round, evenly: each way counts for the side it leaves by.
+                const float z = 1.f - 2.f * ((float)k + .5f) / (float)WAYS, h = sqrtf(1.f - z * z), g = (float)k * 2.39996323f;
+                const V3 d = v3(h * cosf(g), h * sinf(g), z);
+                Hit x;
+                if (!bvh_ray(&tree, add(mid, mul(d, 1e-4f)), d, 1e4f, &x)) side[dot(d, n) < 0.f]++;
+            }
+            all += w * (double)WAYS / 2.;
+            front += w * (double)side[0];
+            back += w * (double)side[1];
+            size += w;
+            if (seen == SIZE_MAX && side[1]) seen = f;
+        }
+        if (!(all > 0.) || front > all * .02 || back < all * .15) continue;
+        many++;
+        if (size * (double)step > most_) { most_ = size * (double)step; face = seen; of_ = i; }
+    }
+    if (many) {
+        const Text name = r->parts.p[of_].mat;
+        tell(t, "turned", false, jot_fmt(t->m, "an open sheet of %.*s has its faces to what is behind it, and its back is what is seen: an engine leaves it out%s", (int)name.n, name.p, many > 1 ? jot_fmt(t->m, "; %zu more are so", many - 1) : ""),
+            jot_fmt(t->m, "its points in the other order (a surface: 1 - v for v), .thicken(t), or material(\"%.*s\", two_sided=True)", (int)name.n, name.p), face);
+    }
+    mem_close(&own);
+}
 static void made_so(Told *t, const Data *part) {
     const RAssetRecipe *r = t->recipe;
     size_t open = 0, tight = 0, of_open = SIZE_MAX, of_tight = SIZE_MAX;
@@ -907,6 +974,11 @@ CheckSaid check_asset(Mem *m, const Built *b, const RAssetRecipe *recipe, const 
     if (over || shared) {
         e = edges_of(m, of, threads);
         if (over) back = edges_at(m, of, &e, EDGE_FLIPPED);
+    }
+    if (r->open && recipe && recipe->parts.n && !looked && !scenic && !grown_all && mesh_layer(of, "part")) {
+        const Data *part = layer_of(of, "part", OF_U32);
+        const EdgeMap open = e.ends.n ? e : edges_of(m, of, threads);
+        if (part && part->u32.n == faces) tell_turned(&t, part, &open);
     }
     if (over) tell(&t, "flipped", true, F("%zu edges have faces turned over against each other%s", over, said_at(m, &back)), "a shape is mirrored or a loft runs backwards; check its rot and point order", WHERE_NONE);
     // The line round what is drawn faces inward, as it is meant to: of the rest it is asked.

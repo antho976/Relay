@@ -1863,6 +1863,8 @@ static void honest(unsigned threads) {
     #define LID_(turn) "g = Figure(\"SK_Chest\")\ng.bone(\"root\")\ng.bone(\"lid\", \"root\", at=(0, .15, .2))\ng.add(solid.box((.4, .3, .2), at=(0, 0, .1)).cut(solid.box((.38, .28, .2), at=(0, 0, .12))), \"Oak\", bone=\"root\")\n" \
         "g.add(solid.box((.4, .3, .02), at=(0, 0, .212), bev=.003), \"Lid\", bone=\"lid\")\ng.done()\nk = g.clip(\"Open\", 1)\nk.key(0, \"lid\", rot=(0, 0, 0))\nk.key(1, \"lid\", rot=(" turn ", 0, 0))\n"
     #define TILT_(mask) "a = Asset(\"SM_Pot\")\na.add(solid.cyl(.1, .3, at=(0, 0, .2), rot=(30, 0, 0)), \"Clay\")\na.texture({\"Clay\": tex.layer(color=\"#a06030\", mask=" mask ")}, size=128).done()\n"
+    #define TEA_(turn) "a = Asset(\"SM_Cup\")\na.add(solid.lathe([(0, 0), (.04, 0), (.045, .1), (.042, .1), (.037, .004), (0, .004)], seg=48), \"Ceramic\")\n" \
+        "a.add(solid.surface(lambda u, v: (.039 * u * cos(6.28318 * v), " turn ".039 * u * sin(6.28318 * v), .08), 8, 48), \"Tea\")\na.done()\n"
     #define ROUND_ "def gon(r, n): return [(r * cos(radians(i * 360 / n)), r * sin(radians(i * 360 / n))) for i in range(n)]\n"
     static const Meant OF[] = {
         // A mark its maker gave a clay is there for the paint of a figure too; and one that is on nothing is told.
@@ -1882,6 +1884,10 @@ static void honest(unsigned threads) {
         // A stiff leg that turns down through a pot, and one that stops short of it.
         {POT_("150"), BUILD_, "mm through the", NULL}, {POT_("60"), BUILD_, "\"ok\":true", "mm through the"},
         {LID_("-100"), BUILD_, "\"ok\":true", "mm through the"}, {LID_("60"), BUILD_, "mm through the", NULL},
+        // An open sheet that looks down into its cup, and one that looks up.
+        {TEA_("-"), BUILD_, "an open sheet of Tea", NULL}, {TEA_(""), BUILD_, "\"ok\":true", "an open sheet of"},
+        // What an insect is painted with stays, where something else is named.
+        {"f = Figure(\"SK_Bug\")\nf.insect(\"beetle\", long=.3)\nf.add(solid.ball(.01, at=(0, 0, .1)), \"Cap\", bone=\"abdomen_1\")\nf.texture({\"Cap\": tex.like(\"brass\")}, size=256).done(lods=[])\n", BUILD_, "\"ok\":true", "unpainted"},
         // Places of a part as it was before it was turned.
         {TILT_("tex.axis(\"r\", at=(0, 0, .2), rot=(30, 0, 0)).step(.1, .2)"), BUILD_, "\"ok\":true", NULL}, {TILT_("tex.axis(\"u\", rot=(30, 0, 0))"), BUILD_, "has no at= or rot=", NULL}, {TILT_("tex.axis(\"w\")"), BUILD_, "degrees round z", NULL}};
     meant_all(OF, sizeof OF / sizeof *OF, threads);
