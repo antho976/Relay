@@ -273,8 +273,8 @@ static uint32_t texture(In *in, uint64_t at) {
     uint32_t wide = 0, high = 0;
     Bytes px = {0};
     Texture made;
-    if (in->decode.read && in->decode.read(in->decode.of, &own, v.p, v.n, &wide, &high, &px) && halves(in->m, wide, high, &px, &made)) {
-        *known = (uint32_t)(uint16_t)in->out->textures.n + 1;
+    if (in->out->textures.n < NONE16 && in->decode.read && in->decode.read(in->decode.of, &own, v.p, v.n, &wide, &high, &px) && halves(in->m, wide, high, &px, &made)) {
+        *known = (uint32_t)in->out->textures.n + 1;
         PUSH(in->m, in->out->textures, made);
     }
     mem_close(&own);

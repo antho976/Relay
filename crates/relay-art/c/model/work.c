@@ -14,8 +14,11 @@ static Why meshes(Mem *mem, const Shape *of, size_t n, const Makers *by, size_t 
     Making m = {.mem = mem, .of = of, .by = *by, .most = most_};
     *out = m.to = mem_grow(mem, NULL, &cap, n + 1, sizeof *m.to);
     m.why = mem_grow(mem, NULL, &cap2, n + 1, sizeof *m.why);
-    if (n > 1) m.by.threads = (unsigned)upper_n(by->threads / n, 1);
-    share(n, 1, by->threads, make_some, &m);
+    if (by->alone) make_some(&m, 0, n);
+    else {
+        if (n > 1) m.by.threads = (unsigned)upper_n(by->threads / n, 1);
+        share(n, 1, by->threads, make_some, &m);
+    }
     for (size_t i = 0; i < n; i++) if (m.why[i]) return m.why[i];
     return NULL;
 }

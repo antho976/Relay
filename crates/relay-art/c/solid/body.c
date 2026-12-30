@@ -185,7 +185,7 @@ Why shop_body(Shop *s, const Mesh *m, bool cutter, const char *what, Body *out) 
         Report r = mesh_report(&t, s->threads);
         if (r.leaks && r.open) bad = solid_why(s->mem, "%s is not closed (%zu open edges, the first at [%.3f, %.3f, %.3f]), so it cannot be cut or joined: a lathe closes by beginning and ending at radius 0 (a ring by ending on its first point again), a sheet with thicken(), what else has holes with mend()",
             what, r.open, (double)r.leak.c[0], (double)r.leak.c[1], (double)r.leak.c[2]);
-        else bad = solid_why(s->mem, "%s cannot be used as a solid (%s)", what, cut_name(x.out.end));
+        else bad = solid_why(s->mem, "%s cannot be used as a solid (%s)", what, x.out.end ? cut_name(x.out.end) : "it is so thin for its size that nothing of it is left once points too near to tell apart are made one");
     } else {
         *out = keep(s, &x.out);
         pthread_mutex_lock(&s->lock);

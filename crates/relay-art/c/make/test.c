@@ -4,9 +4,11 @@
 //   test fuzz <recipe> <n>   n times one of its lines, spoilt at random: made, or refused with a reason
 //   test race <recipe> <n>   n threads that make it at once with one tool and one shelf
 //   test sound <n>           n meshes with normals and UVs that are none: they are sound after, and only those corners are others
+//   test nowhere 1           what has a point at no place is refused with a reason, a sculpted one too: it was worked on for hours
 //   test room <n>            turns at memory: n threads, never more at once than there is room for
 //   test own 1               a dense model from a file: thinned and baked, or refused before anything is made
 // run: own 1
+// run: nowhere 1
 // run: all ../tests/whole/small.star
 // run: all ../tests/whole/clay.star
 // run: all ../tests/whole/form.star
@@ -290,9 +292,34 @@ static void bare_step(void) {
     mem_close(&m); mem_close(&own);
     make_close(t);
 }
+/// An endless number in a place or a turn.
+static int nowhere(void) {
+    static const char *const ALL[] = {
+        "a = Asset(\"SM_A\")\na.add(solid.box((1, 1, 1)).move(rot=(0, float(\"inf\"), 0)), \"M\")\na.done()\n",
+        "a = Asset(\"SM_A\")\na.box((1, 1, 1), mat=\"M\", at=(0, float(\"inf\"), 0))\na.done()\n",
+        "a = Asset(\"SM_A\")\na.add(solid.clay(fine=.005).ball((0, 0, 0), .4).move(rot=(0, float(\"inf\"), 0)), \"M\")\na.done()\n",
+        "a = Asset(\"SM_A\")\na.add(solid.clay(fine=.02).ball((0, 0, 0), .1), \"M\", at=(0, float(\"inf\"), 0))\na.done()\n",
+    };
+    MakeTool *tool = make_open(&(MakeSet){.threads = 2});
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem m;
+        mem_open(&m);
+        MakeFiles out;
+        MakeNotes notes;
+        MakeWrong wrong;
+        if (make_recipe(tool, &m, &(MakeAsk){.file = "test.star", .text = ALL[i], .n = strlen(ALL[i]), .root = "."}, &out, &notes, &wrong)) SAY("%zu: it was made\n", i);
+        if (!strstr(wrong.message, "at no place") || wrong.line != 2) SAY("%zu: line %u: %s\n", i, wrong.line, wrong.message);
+        mem_close(&m);
+    }
+    make_close(tool);
+    printf("nowhere: refused\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     if (!strcmp(argv[1], "own")) return own();
+    if (!strcmp(argv[1], "nowhere")) return nowhere();
     if (!strcmp(argv[1], "room")) return room(atoi(argv[2]));
     if (!strcmp(argv[1], "sound")) return sound(atoi(argv[2]));
     Mem m;

@@ -85,6 +85,8 @@ static const char *joined(Mem *m, const FleshField *f, const BeastPlan *p, const
     Cuts c = cuts_new(m, p, parted ? share_ : 0.35f, 0.5f);
     c.fore *= low, c.hind *= low;
     Box3 all = flesh_bounds(f), round_ = flesh_round(f, PART_BIT(PART_HEAD) | PART_BIT(PART_EAR));
+    const char *large = rind_roomy(m, all, cell);
+    if (large || (parted && (large = rind_roomy(m, round_, hc)))) return large;
     if (h->of.ear_thin > 0.f) c.ears = f;
     c.humped = p->kind->gait != NULL;
     // A large head on short legs hangs lower than most.

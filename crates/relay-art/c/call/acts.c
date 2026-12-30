@@ -90,6 +90,7 @@ static Val play(Bound *b, Val self, RPlay o) {
     if (has(b, "seconds")) o.seconds = (RRealOpt){true, call_over_none(s, real(b, "seconds", 1.), call_what(b, "seconds"))};
     if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "%s is up to 600", call_what(b, "seconds"));
     o.hold = within(real(b, "hold", 0.), 0., 600.); o.power = real(b, "power", 1.);
+    if (!BAD && o.far.is && !(fabs(o.far.v) <= 1000.)) star_fail(s, "%s is in metres, .5 is a step, and up to 1000, not %g", call_what(b, "far"), o.far.v);
     if (!BAD && o.power > 10.) star_fail(s, "%s is how hard: 1 is usual, 2 a great deal, not %g", call_what(b, "power"), o.power);
     o.seed = count(b, "seed", 1, 0); o.start = text(b, "start", "");
     return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
@@ -98,6 +99,7 @@ DO(stance, "stance", 1, "name", "seconds", "hold", "style", "start")
     RPlay o = played(PLAY_WHAT_STANCE); o.kind = text(&b, "name", ""); WORD(o.kind, stance_ALL, "stance() `name`");
     o.style = maybe_text(&b, "style"); if (o.style.is) WORD(o.style.v, manner_STYLES, "stance() `style`");
     o.seconds = maybe(&b, "seconds"); o.hold = within(real(&b, "hold", 0.), 0., 600.); o.start = text(&b, "start", "");
+    if (!BAD && o.seconds.is && o.seconds.v > 600.) star_fail(s, "stance() `seconds` is up to 600");
     return call_act(s, self, &(RAct){.is = ACT_PLAY, .play = NEW(RPlay, o)}) ? self : WRONG_;
 }
 DO(idle, "idle", 0, WITH) return play(&b, self, played(PLAY_WHAT_IDLE)); }

@@ -744,8 +744,29 @@ static bool ends_of(Mem *m, const BrokenWhole *w, Ids ts, Ids points, Ids out[2]
 }
 static float area_of(const BrokenWhole *w, size_t t) { return len(normal(AT(w->tris, t), w->f->mesh.at)) / 2.f / (w->k * w->k) * 1e4f; }
 static BrokenSpot spot_of(BrokenKind kind, float cm2, size_t face) { return (BrokenSpot){.kind = kind, .cm2 = cm2, .face = face, .view = BROKEN_VIEWS, .often = 1, .times = 1.f}; }
-typedef struct { const BrokenWhole *w; IdsList own; BrokenSpots found; Flags is; } Loosening;
-static bool loose_one(const BrokenWhole *w, Ids ts, Mem *m, BrokenSpot *out) {
+typedef struct { const BrokenWhole *w; Bvh tree; IdsList own; BrokenSpots found; Flags is; } Loosening;
+/// The faces whose own box comes into this one, in the order they lie in: a foreign file has a hundred thousand crumbs, and all its faces were gone through for each.
+static Ids faces_about(Mem *m, const Bvh *b, V3 lo, V3 hi) {
+    Ids o = {0};
+    uint32_t stack[128] = {0};
+    for (size_t n = 1; n;) {
+        const BvhNode *x = &AT(b->nodes, SPOT(stack, --n));
+        bool in = true;
+        for (int i = 0; in && i < 3; i++) in = x->hi.c[i] > lo.c[i] && x->lo.c[i] < hi.c[i];
+        if (!in) continue;
+        if (!x->count) { SPOT(stack, n) = x->first; n++; SPOT(stack, n) = x->right; n++; continue; }
+        for (uint32_t k = x->first; k < x->first + x->count; k++) {
+            const uint32_t t = AT(b->order, k);
+            const Tri3 c = AT(b->tris, t);
+            for (int i = 0; in && i < 3; i++) in = (c.p[0].c[i] > lo.c[i] || c.p[1].c[i] > lo.c[i] || c.p[2].c[i] > lo.c[i]) && (c.p[0].c[i] < hi.c[i] || c.p[1].c[i] < hi.c[i] || c.p[2].c[i] < hi.c[i]);
+            if (in) PUSH(m, o, t);
+            in = true;
+        }
+    }
+    o.n = distinct(o);
+    return o;
+}
+static bool loose_one(const BrokenWhole *w, const Bvh *tree, Ids ts, Mem *m, BrokenSpot *out) {
     V3s at = w->f->mesh.at;
     float k = w->k;
     Ids points = {0};
@@ -757,12 +778,9 @@ static bool loose_one(const BrokenWhole *w, Ids ts, Mem *m, BrokenSpot *out) {
     float reach = 0.03f * k;
     uint32_t mine = w->piece.p[ts.p[0]];
     Tri3s near_ = {0};
-    for (size_t t = 0; t < w->tris.n; t++) if (w->piece.p[t] != mine) {
-        Tri3 c = tri_at(at, w->tris.p[t]);
-        bool in = true;
-        for (int i = 0; in && i < 3; i++) in = (c.p[0].c[i] > lo.c[i] - reach || c.p[1].c[i] > lo.c[i] - reach || c.p[2].c[i] > lo.c[i] - reach) && (c.p[0].c[i] < hi.c[i] + reach || c.p[1].c[i] < hi.c[i] + reach || c.p[2].c[i] < hi.c[i] + reach);
-        if (in) PUSH(m, near_, c);
-    }
+    const V3 wide_ = v3(reach, reach, reach);
+    const Ids about = faces_about(m, tree, sub(lo, wide_), add(hi, wide_));
+    for (size_t i = 0; i < about.n; i++) if (AT(w->piece, about.p[i]) != mine) PUSH(m, near_, tri_at(at, w->tris.p[about.p[i]]));
     Bvh near = bvh_new(m, near_, 1);
     Floats gap = {0};
     SIZED(m, gap, points.n);
@@ -808,7 +826,7 @@ static void loose_some(void *of, size_t from, size_t to) {
         if (!ts.n || ts.n * 2 >= w->tris.n || w->leafy.p[ts.p[0]] || (w->garments > 0 && w->part.p[ts.p[0]] == 0 && w->layer.p[ts.p[0]] == 0 && (!w->f->parts.n || !w->f->parts.p[0][0]))) continue;
         Mem own;
         mem_open(&own);
-        l->is.p[p] = loose_one(w, ts, &own, &AT(l->found, p));
+        l->is.p[p] = loose_one(w, &l->tree, ts, &own, &AT(l->found, p));
         mem_close(&own);
     }
 }
@@ -843,6 +861,7 @@ BrokenSpots broken_still(Mem *m, const BrokenWhole *w, unsigned threads) {
     ZEROES(m, slot, n);
     for (uint32_t t = 0; t < n; t++) { uint32_t p = w->piece.p[t]; if (p == t) { PUSH(m, l.own, (Ids){0}); slot.p[t] = (uint32_t)l.own.n; } PUSH(m, AT(l.own, slot.p[p] - 1), t); }
     if (l.own.n < 2) return o;
+    l.tree = tree_of(m, f->mesh.at, w->tris, threads);
     SIZED(m, l.found, l.own.n);
     SIZED(m, l.is, l.own.n);
     share(l.own.n, 1, threads, loose_some, &l);

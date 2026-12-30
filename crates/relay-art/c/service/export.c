@@ -21,9 +21,14 @@ enum { LISTED = sizeof LISTS / sizeof *LISTS };
 /// export ends.
 typedef struct { const char *from, *to; } Staging;
 LIST(Staging, Stagings);
-typedef struct { Duty *a; const char *target; Stagings l; } Staged;
+typedef struct { const char *name; ShelfKey is; } StagedName;
+LIST(StagedName, StagedNames);
+typedef struct { Duty *a; const char *target; Stagings l; StagedNames names; } Staged;
 static bool stage(Staged *s, const char *name, const void *p, size_t n) {
     Mem *m = s->a->m;
+    const ShelfKey is = shelf_key(p, n);
+    for (size_t i = 0; i < s->names.n; i++) if (!strcmp(s->names.p[i].name, name)) return !memcmp(&s->names.p[i].is, &is, sizeof is) || WRONG(s->a, "two things would both be written as %s with something else in them: give one another name (a model's sparser versions are its name with _LOD1, _LOD2)", name);
+    PUSH(m, s->names, ((StagedName){name, is}));
     const char *to = jot_fmt(m, "%s/%s", s->target, name);
     struct stat st;
     Bytes b;
@@ -287,7 +292,7 @@ Tree *duty_do_export(Duty *a) {
     service_swept(m, x.target, 0, 0);
     service_swept(m, jot_fmt(m, "%s/.relay-art", a->root), 4, 0);
     if (why) return WRONG(a, "%s: %s", x.dir, why);
-    Staged s = {a, x.target, {0}};
+    Staged s = {a, x.target, {0}, {0}};
     // One export at a time into a folder: the manifest of the second is made of the first's, and not of the one before both.
     int held;
     if (!folder_hold_while(m, x.target, "manifest.json", duty_goes_on, a, &held, &why)) return WRONG(a, "%s", why ? why : "it was stopped");

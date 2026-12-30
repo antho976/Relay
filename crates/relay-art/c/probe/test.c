@@ -633,12 +633,13 @@ static void places(uint32_t many) {
     }
     mem_close(m);
 }
-static void crowd(uint32_t n) {
+/// `at`: where the third corner is. By that a ray that begins in one of them meets all, or none and has tried them all.
+static void crowd(uint32_t n, V3 at) {
     Mem own, *m = &own;
     mem_open(m);
     Parts l = {0};
     Part o = {.name = "Crowd"};
-    const uint32_t a = point(m, &o, v3(0.f, 0.f, 0.f), 0.f, 0.f), b = point(m, &o, v3(1.f, 0.f, 0.f), 1.f, 0.f), c = point(m, &o, v3(0.f, 1.f, 0.2f), 0.f, 1.f), d = point(m, &o, v3(1.f, 1.f, 0.f), 1.f, 1.f);
+    const uint32_t a = point(m, &o, v3(0.f, 0.f, 0.f), 0.f, 0.f), b = point(m, &o, v3(1.f, 0.f, 0.f), 1.f, 0.f), c = point(m, &o, at, 0.f, 1.f), d = point(m, &o, v3(1.f, 1.f, 0.f), 1.f, 1.f);
     for (uint32_t i = 0; i < n; i++) { face(m, &o, a, b, c); face(m, &o, b, d, c); }
     PUSH(m, l, o);
     const Bytes file = written(m, &l, NULL, false, NULL);
@@ -658,7 +659,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(how, "broken")) broken(n);
     else if (!strcmp(how, "spoilt")) spoilt(n, 2);
     else if (!strcmp(how, "places")) places(n);
-    else if (!strcmp(how, "crowd")) crowd(n);
+    else if (!strcmp(how, "crowd")) { crowd(n, v3(0.f, 1.f, 0.2f)); crowd(n, v3(0.f, -0.5f, 1.f)); }
     else if (!strcmp(how, "race")) planted(n);
     else return 2;
     if (bad) printf("%u wrong\n", bad); else printf("all as it was put\n");

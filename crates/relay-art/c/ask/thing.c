@@ -396,7 +396,7 @@ static bool one(File *f, const char *name, Nodes *all, const Pieces *pieces, Loo
         if (above != SIZE_MAX) { Trs l = from(&g, &AT(still, above)); g = then(&AT(stood, above), &l); }
         PUSH(own, stood, g);
         // Sizes that were only units go: a bone at rest is of size 1.
-        for (int j = 0; j < 3; j++) if (fabsf(g.s.c[j]) > 1e-9f) { float x = g.s.c[j] / g.s.c[j]; g.s.c[j] = fabsf(x - 1.f) < 1e-3f ? 1.f : x; } else g.s.c[j] = 1.f;
+        g.s = v3(1.f, 1.f, 1.f);
         PUSH(own, rest, g);
         PUSH(own, parent, above);
     }

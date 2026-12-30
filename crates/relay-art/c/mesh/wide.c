@@ -309,6 +309,23 @@ bool wide_first(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees sees,
     if (w->leaves.n) walk(w, wide_node, wide_leaf, wide_soon, under, o, d, far, first_met, &f);
     return f.any;
 }
+/// A tree that is looked at only so many times: with none left every box of it is missed.
+typedef struct { const Wide *w; size_t *left; } Counted;
+static inline const Node4 *counted_node(const void *tree, uint32_t i, Node4 *room) {
+    const Counted *c = tree;
+    if (*c->left) { --*c->left; return &AT(c->w->nodes, i); }
+    for (int k = 0; k < 3; k++) for (int l = 0; l < 4; l++) { room->lo[k].c[l] = INFINITY; room->hi[k].c[l] = -INFINITY; }
+    for (int l = 0; l < 4; l++) room->child[l] = NO_CHILD;
+    return room;
+}
+static inline const Leaf4 *counted_leaf(const void *tree, uint32_t i, Leaf4 *room) { return wide_leaf(((const Counted *)tree)->w, i, room); }
+static inline void counted_soon(const void *tree, uint32_t child) { wide_soon(((const Counted *)tree)->w, child); }
+bool wide_first_of(const Wide *w, V3 o, V3 d, float far, Sees sees, void *of, size_t *left, Met *out) {
+    First f = {sees, of, out, false};
+    const Counted c = {w, left};
+    if (w->leaves.n) walk(&c, counted_node, counted_leaf, counted_soon, 0, o, d, far, first_met, &f);
+    return f.any;
+}
 bool wide_passes(const Wide *w, uint32_t under, V3 o, V3 d, float far, Sees lets, void *of) {
     Free f = {lets, of, true};
     if (w->leaves.n) walk(w, wide_node, wide_leaf, wide_soon, under, o, d, far, passes_met, &f);

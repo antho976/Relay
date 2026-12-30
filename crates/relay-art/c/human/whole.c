@@ -476,6 +476,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     Box3 all = flesh_bounds(bare), top_box = flesh_round(&f, PART_BIT(PART_HEAD) | PART_BIT(PART_OWN));
     V3 lo = all.lo, hi = all.hi, hlo = top_box.lo, hhi = top_box.hi;
     float cell = (h->tris > 120000 ? 0.0043f : 0.0052f) * s, hc = 0.155f * cm, fc = 0.0017f * k, nc = 0.0019f * mostf(k, s * 0.7f);
+    if ((*why = rind_roomy(m, all, cell)) || (headed && !caged && (*why = rind_roomy(m, top_box, hc)))) return false;
     side = unit(sub(side, mul(long_, dot(side, long_))));
     if (!legged) foot_z = lo.c[2] - 8.f * cell;                     // no foot to be sewn on: what goes on from its hips goes down as far as it likes
     V3 ahead = cross(long_, side);

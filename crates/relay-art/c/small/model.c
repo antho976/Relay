@@ -448,6 +448,7 @@ static bool read_all(Taken *r, const char *name) {
             }
         } else if (moves) {
             if (bone_of.p[v->node] == UINT32_MAX) return NO(r, "a mesh of it names a skin that is none");
+            if (o->joints.n >= 65535) return NO(r, "it has too many bones");
             rigid = joint_on(r, bone_of.p[v->node], &none);
         }
         for (size_t k = 0; k < many(prims); k++) if (whole_or(jot_get(prims->p[k].is, "mode"), 4) == 4 && !surface(r, prims->p[k].is, moves ? &none : &v->at, skinned ? &joints : NULL, rigid, shape_at.p + first)) return false;

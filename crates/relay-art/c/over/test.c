@@ -4,11 +4,13 @@
 //   test upright       many closed bars of a large thing, whose upright edges fall on the pixels' middles: no back is seen of any
 //   test hid           a hole under a coat: whose hide= made it
 //   test drawn         what is drawn out: clothes cut from the skin have soft=, the skin itself has not
+//   test crumbs <n>    n crumbs by themselves, some with a neighbour that touches: those alone are told of, and soon
 // run: bodies 12
 // run: into
 // run: hid
 // run: drawn
 // run: upright
+// run: crumbs 12000
 // threads: shared
 #include "over/dressed.h"
 #include "over/over.h"
@@ -304,7 +306,45 @@ static bool upright(void) {
     printf("%zu pixels, %zu of them backs, %zu in one picture at most\n", all, backs, worst);
     return worst < 4 && all;
 }
+/// All faces were gone through for each crumb: 80,000 of them took minutes.
+static bool crumbs(uint32_t n) {
+    Mem m;
+    mem_open(&m);
+    V3s at = {0};
+    Tris tris = {0};
+    const uint32_t side = (uint32_t)cbrtf((float)n) + 1;
+    size_t alone_ = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        // Every seventh lies half in the one before it.
+        const bool by = i % 7 == 6 && i % side;
+        const uint32_t c = by ? i - 1 : i, a = (uint32_t)at.n;
+        const V3 o = v3((float)(c % side) * .1f + (by ? .004f : 0.f), (float)(c / side % side) * .1f, (float)(c / side / side) * .1f);
+        for (int k = 0; k < 4; k++) PUSH(&m, at, add(o, v3(k == 1 ? .02f : 0.f, k == 2 ? .02f : 0.f, k == 3 ? .02f : 0.f)));
+        PUSH(&m, tris, ((Tri){{a, a + 2, a + 1}})); PUSH(&m, tris, ((Tri){{a, a + 1, a + 3}}));
+        PUSH(&m, tris, ((Tri){{a + 1, a + 2, a + 3}})); PUSH(&m, tris, ((Tri){{a, a + 3, a + 2}}));
+        if (by) alone_--; else alone_++;
+    }
+    Figure f = {.name = "SK_Crumbs", .mesh = mesh_of_tris(&m, at, tris)};
+    PUSH(&m, f.parts, "Crumbs");
+    PUSH(&m, f.joints, ((Joint){.name = "root", .parent = NO_BONE, .rest = {.r = {{0.f, 0.f, 0.f, 1.f}}}}));
+    SIZED(&m, f.skin, at.n);
+    FILL(f.skin, rig_whole(0));
+    BrokenWhole w = broken_whole(&m, &f, 1);
+    FILL(w.shown, 1);
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    const BrokenSpots l = broken_still(&m, &w, 1);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    const double took = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1e-9;
+    bool good = l.n == alone_ && took < 30.;
+    for (size_t i = 0; i < l.n; i++) good &= l.p[i].kind == BROKEN_LOOSE && (!i || l.p[i].face > l.p[i - 1].face);
+    printf("%u crumbs, %zu of %zu alone told of%s\n", n, l.n, alone_, good ? "" : "  WRONG");
+    if (!good) printf("%.1f s\n", took);
+    mem_close(&m);
+    return good;
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "crumbs")) return !crumbs(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 12000);
     if (argc > 1 && !strcmp(argv[1], "upright")) return !upright();
     if (argc > 1 && !strcmp(argv[1], "hid")) return !hid() || !button();
     if (argc > 1 && !strcmp(argv[1], "drawn")) return !drawn();

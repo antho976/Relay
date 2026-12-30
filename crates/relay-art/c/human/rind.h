@@ -15,6 +15,8 @@ typedef struct { bool (*is)(const void *of, V3 a, V3 b); const void *of; } EdgeS
 
 Rind rind_copy(Mem *m, const Rind *r);
 Rind rind_of(Mem *m, const FleshField *f, const RindRoom *r, unsigned threads);     // the field's surface in a room
+/// Whether a grid of a cell so fine through all of `all` is one there is room for: NULL, or why not. A part that is said to melt in over kilometres is not.
+const char *rind_roomy(Mem *m, Box3 all, float cell);
 Edges rind_rims(Mem *m, const Rind *r);                             // edges only one triangle has, the way it has them
 Ids rind_compact(Mem *m, Rind *r);                                  // only the points its triangles use; where each went, UINT32_MAX for gone
 /// Cut along the line where `s` (in metres) is nothing. Points within `snap` of it are moved onto it, so no sliver is left. over: which side

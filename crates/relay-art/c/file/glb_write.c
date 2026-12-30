@@ -255,7 +255,8 @@ static void vertices(Mem *m, const GlbMesh *g, GlbLook look, bool tangents, bool
         memcpy(v.normal, n, 12);
         memcpy(v.uv, g->uv ? g->uv[c] : zero, 8);
         color_of(g, look, c, v.color);
-        memset(v.tangent, 0, sizeof v.tangent + sizeof v.uv2);
+        memset(v.tangent, 0, sizeof v.tangent);
+        memset(v.uv2, 0, sizeof v.uv2);
         if (tangents) {
             float t[3];
             tangent(t, g->tangent[c], n);

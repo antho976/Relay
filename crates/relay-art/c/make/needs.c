@@ -30,7 +30,7 @@ static const Mesh *no_file(void *of, const char *path, const char *const **mats,
 /// What ivy climbs, a castle stands on, a ruin was. As in the Rust, no model that was read is had here.
 static Why climbed(void *of, Mem *m, const RShape *s, size_t most_, Mesh *out) {
     const MakeNeeds *n = of;
-    Makers by = n->by;
+    Makers by = make_by(n);
     by.file = no_file;
     Shape shape = make_shape(m, s, &n->kit);
     return model_thinned(m, &shape, &by, most_, out);

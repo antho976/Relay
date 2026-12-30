@@ -75,7 +75,7 @@ bool roll_within(const Roll *r, V3 p, float most_, OnRoll *out) {
         ups[i] = 0.f;
         if (off[i] < first) { first = off[i]; at = i; }
     }
-    if (first > most_) return false;
+    if (!n || first > most_) return false;
     // The nearest of all its lengths: one alone would leave a step where two are as near.
     OnRoll best = {FLT_MAX, 0.f, {{0}}, 0.f, {{0}}};
     for (size_t turn = 0; turn <= n; turn++) {

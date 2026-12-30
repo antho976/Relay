@@ -358,6 +358,20 @@ static int folded(void) {
         shop_close(shop);
         mem_close(&m);
     }
+    // One so thin for its size that its two sides fall together is refused in words that say so.
+    Mem m;
+    mem_open(&m);
+    Shop *shop = shop_open(&m, 2);
+    D2s l = {0};
+    for (int k = 0; k < 4; k++) PUSH(&m, l, ((D2){{k == 1 || k == 2 ? 1e9 : 0., k > 1 ? 1e9 : 0.}}));
+    const Shape s = {.is = SHAPE_SHEET, .sheet = {.outer = l, .t = 1e-6}};
+    Mesh of;
+    Body body;
+    const char *why = shape_mesh(&m, &s, &(Makers){0}, &of);
+    if (!why) why = shop_body(shop, &of, true, "the sheet", &body);
+    if (!why || !strstr(why, "so thin for its size")) { printf("a sheet of a million km by a thousandth of a mm: %s\n", why ? why : "made"); bad = 1; }
+    shop_close(shop);
+    mem_close(&m);
     if (!bad) printf("each is shut\n");
     return bad;
 }

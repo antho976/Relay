@@ -201,6 +201,10 @@ static void tails(unsigned threads) {
     if (low > 0.03f) { printf("the tail ends at %.3f\n", (double)low); exit(1); }
     if (two * 4 < under * 3) { printf("%zu of %zu places of a tail go with more than one bone\n", two, under); exit(1); }
     printf("a tail of %zu places down to %.3f, %zu of them between two bones\n", under, (double)low, two);
+    // One that is to melt in over ten kilometres asks for a grid nobody has room for: that ended the program.
+    AT(more, 7).melt = 1e4f;
+    if (whole_make(m, skull_lore(m, threads), &h, more, threads, &o, &why)) { printf("a tail melted in over 10 km\n"); exit(1); }
+    if (!strstr(why, "melt= are in metres")) { printf("a tail melted in over 10 km: %s\n", why); exit(1); }
     mem_close(m);
 }
 /// How far a place is from a triangle the plain way: from its plane where it is over it, else from the nearest of its sides.

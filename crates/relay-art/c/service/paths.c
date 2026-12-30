@@ -95,7 +95,7 @@ bool duty_may_use(Mem *m, const char *root, const Tree *req) {
 
 const char *service_read(Mem *m, const char *path, bool text, Bytes *out) {
     enum { MORE = 1 << 16 };
-    static const size_t MOST = (size_t)2 << 30;
+    static const size_t MOST = ((size_t)2 << 30) - 1;          // an int holds it, so that "%.*s" can say any part of it
     *out = (Bytes){0};
     int f = open(path, O_RDONLY | O_CLOEXEC);
     if (f < 0) return service_os(m, errno);

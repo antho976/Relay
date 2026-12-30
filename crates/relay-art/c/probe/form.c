@@ -281,7 +281,8 @@ static void faces(Work *w) {
 // ---- how thick it is, and how narrow what is between
 typedef struct { const Work *w; Wide tree; float far; size_t step; Floats in, out; } Rays;
 /// `left`: how many faces 512 rays may look at. 256 each are far more than a wall has; ten thousand triangles in one place are all met by each ray.
-typedef struct { const Work *w; uint32_t own; V3 way; size_t left; } Facing;
+/// `looks`: how many nodes of the tree. Those that lie in one plane with where a ray begins are never met, and were all tried for each.
+typedef struct { const Work *w; uint32_t own; V3 way; size_t left, looks; } Facing;
 static bool opposite(void *of, const Met *h) {
     Facing *x = of;
     const ProbeForm *o = x->w->o;
@@ -294,18 +295,18 @@ static bool opposite(void *of, const Met *h) {
 static void across(void *of, size_t from, size_t to) {
     Rays *r = of;
     const ProbeForm *o = r->w->o;
-    Facing x = {.w = r->w, .left = (size_t)1 << 17};
+    Facing x = {.w = r->w, .left = (size_t)1 << 17, .looks = (size_t)1 << 21};
     for (size_t i = from; i < to; i++) {
         const size_t t = i * r->step;
         AT(r->in, i) = AT(r->out, i) = FLT_MAX;
-        if (!x.left) continue;
+        if (!x.left || !x.looks) continue;
         x.own = (uint32_t)t;
         x.way = unit(AT(r->w->way, t));
         const Tri3 c = tri_of(&o->mesh, t);
         const V3 p = mid_of(&c);
         Met h;
-        AT(r->in, i) = wide_first(&r->tree, 0, p, mul(x.way, -1.f), r->far, opposite, &x, &h) ? h.t : FLT_MAX;
-        AT(r->out, i) = wide_first(&r->tree, 0, p, x.way, r->far, opposite, &x, &h) ? h.t : FLT_MAX;
+        AT(r->in, i) = wide_first_of(&r->tree, p, mul(x.way, -1.f), r->far, opposite, &x, &x.looks, &h) ? h.t : FLT_MAX;
+        AT(r->out, i) = wide_first_of(&r->tree, p, x.way, r->far, opposite, &x, &x.looks, &h) ? h.t : FLT_MAX;
     }
 }
 static void narrow(Work *w) {
@@ -542,14 +543,18 @@ static void loose(Work *w) {
     }
     ProbeSpots air = {0};
     Ids aloft = {0};
+    Flags flies = {0};
+    SIZED(m, flies, groups.n);
+    FILL(flies, 0);
     for (size_t i = 0; i < groups.n; i++) {
         const Group *x = &groups.p[i];
         if (i == main_ || x->low <= w->floor + 2.f * near_ || gap.p[i] <= mostf(0.003f * o->big, 1.5f * near_)) continue;
         const float down = x->low - w->floor;
         const ProbePiece *p = &AT(o->pieces, x->piece);
         PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("%s from the nearest thing%s", probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));
-        for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(slot, group.p[k]) == i) PUSH(m, aloft, k);
+        flies.p[i] = 1;
     }
+    for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(flies, AT(slot, group.p[k]))) PUSH(m, aloft, k);
     if (air.n) {
         const ProbeSpots g = probe_grouped(m, &air, 0.f);
         tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing: %s", air.n, air.n == 1 ? " hangs" : "s hang", probe_where(m, w->f, &g, 3, long_of)), "take the crumb out, or bring it to what it belongs to", g, "m to the nearest thing")->marks = pieces_marked(w, &aloft);

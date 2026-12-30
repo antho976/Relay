@@ -142,7 +142,7 @@ const char *probe_gloss(Mem *m, Bytes *b) {
     }
     if (any && !why) {
         Tree *one = in(doc, "buffers");
-        if (!many(one)) { one = jot_list(&own); jot_push(&own, one, jot_object(&own)); jot_set(&own, doc, "buffers", one); }
+        if (!many(one) || one->p[0].is->kind != JSON_OBJECT) { one = jot_list(&own); jot_push(&own, one, jot_object(&own)); jot_set(&own, doc, "buffers", one); }
         jot_set(&own, one->p[0].is, "byteLength", jot_whole(&own, (int64_t)bin.n));
         Bytes out = {0};
         why = probe_bound(m, doc, &bin, &out);

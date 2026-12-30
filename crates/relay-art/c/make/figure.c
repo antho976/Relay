@@ -18,11 +18,13 @@ void bird_plume(const RBird *of, Text marks, const void *laid, V3s p, V3s n, con
 const GrowthGround *fig_ground(const struct HeadLore *l);       // fig/people.c
 typedef struct { MakeNeeds *needs; const RAssetRecipes *assets; const RFigureRecipes *figures; const struct HeadLore *lore; Mem *m; StuffKit kit; Stuffs stuffs; bool ground; FolkAsk folk; } Ask;
 
+/// Made once, with no lock of its own: figures are made one after another, and an asset comes here only through fig/fallen.c, which holds its lock.
 static const struct HeadLore *lore(void *of) { Ask *a = of; if (!a->lore) a->lore = skull_lore(a->m, a->needs->tool->threads); return a->lore; }
+Makers make_by(const MakeNeeds *n) { Makers by = n->by; by.alone = fig_cloths_within(); return by; }
 static bool shape(void *of, Mem *m, const RShape *s, Mesh *out, const char **why) {
-    const Ask *a = of; Mem own;
+    const Ask *a = of; const Makers by = make_by(a->needs); Mem own;
     mem_open(&own);
-    const Shape is = make_shape(&own, s, &a->needs->kit); const Why bad = shape_mesh(&own, &is, &a->needs->by, out);
+    const Shape is = make_shape(&own, s, &a->needs->kit); const Why bad = shape_mesh(&own, &is, &by, out);
     if (bad) *why = make_say(m, "%s", bad), *out = (Mesh){0};
     MEM_KEEP(m, &own, MEM_ROOT(*out));
     return !bad;
@@ -243,8 +245,8 @@ Why make_hat(MakeNeeds *n, Mem *m, const RHat *h, unsigned threads, Mesh *out) {
     if (!h->with.is) return make_hatted(m, h, pts, neck, NULL, threads, out);
     // Nothing is made for a head that is none.
     if ((why = make_hatted(m, &(RHat){.kind = h->kind}, pts, neck, NULL, threads, NULL))) return why;
-    const Shape of = make_shape(m, &h->with.v.a, &n->kit);
-    why = shape_mesh(m, &of, &n->by, &with);
+    const Shape of = make_shape(m, &h->with.v.a, &n->kit); const Makers by = make_by(n);
+    why = shape_mesh(m, &of, &by, &with);
     return why ? why : make_hatted(m, h, pts, neck, &with, threads, out);
 }
 void make_figure_maps(Mem *m, const Maps *of, FigMaps *out, unsigned threads) { for (size_t i = 0; i <= of->others.n; i++) taken(m, i ? &of->others.p[i - 1] : of, out, threads); }

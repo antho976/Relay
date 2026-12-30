@@ -34,8 +34,12 @@ static Clip still(Mem *m, const Figure *f, const RClipRecipe *r, double seconds)
     if (f->morphs.n) for (size_t i = 0; i < n; i++) { Floats none = {0}; SIZED(m, none, f->morphs.n); for (size_t k = 0; k < none.n; k++) none.p[k] = 0.f; PUSH(m, c.morphs, none); }
     return c;
 }
-/// Whether it is of a million frames at most: the Rust asks for all the memory there is.
-static bool fits(const RClipRecipe *r, double seconds, const char **why) { if (!(seconds * r->fps <= 1048576.)) { *why = "a clip of over a million frames"; return false; } return true; }
+/// Whether it is of a million frames at most, and as short as clip() may be told to be: the Rust asks for all the memory there is.
+static bool fits(const RClipRecipe *r, double seconds, const char **why) {
+    if (!(seconds * r->fps <= 1048576.)) { *why = "a clip of over a million frames"; return false; }
+    if (!(seconds <= 601.)) { *why = "it would take over 600 seconds, the most a clip lasts: go faster, or less far"; return false; }
+    return true;
+}
 /// One of a single frame, for a move that says itself how long it is.
 static Clip begun(Mem *m, const Figure *f, const RClipRecipe *r) { Clip c = still(m, f, r, 1. / r->fps); c.frames = member_still(m, f, 1); return c; }
 static bool before_all(RActNoSpans acts, size_t nth) {                      // whether nothing before it moves the body
@@ -291,11 +295,22 @@ static bool making(Making *k, size_t nth, const char **why) {
     k->stage = *stage_of(&k->c);
     return true;
 }
+/// Whether each of its bones is somewhere: a hundred kilometres off nothing of a body is left in a float, and what looks at its skin later is at it for
+/// minutes a frame.
+static bool stays_near(Mem *m, const Figure *f, const Clip *c, const char **why) {
+    for (size_t i = 0; i < c->frames.n; i++) for (size_t j = 0; j < c->frames.p[i].n; j++) {
+        const V3 t = c->frames.p[i].p[j].t;
+        if (fabsf(t.c[0]) <= 1e5f && fabsf(t.c[1]) <= 1e5f && fabsf(t.c[2]) <= 1e5f) continue;
+        *why = rig_words(m, "at %.2f s %s is over 100 km from where it hangs: places are in metres, .1 is a hand's width", (double)i / (double)c->fps, AT(f->joints, j).name);
+        return false;
+    }
+    return true;
+}
 bool made_clip(Mem *m, const Figure *f, const RClipRecipe *r, const Stage *stage, Clips done, const MadeHelp *help, Clip *out, size_t *at, const char **why) {
     Making k = {.m = m, .f = f, .r = r, .help = help, .done = done, .stage = *stage};
     *at = 0;
     if (r->seconds.is) { if (!fits(r, r->seconds.v, why)) return false; k.c = still(m, f, r, r->seconds.v); k.is = true; }
-    for (size_t nth = 0; nth < r->acts.n; nth++) if (!making(&k, nth, why)) { *at = nth; return false; }
+    for (size_t nth = 0; nth < r->acts.n; nth++) if (!making(&k, nth, why) || (k.is && !stays_near(m, f, &k.c, why))) { *at = nth; return false; }
     Clip c = k.is ? k.c : still(m, f, r, 1.);
     Props props = {0};
     for (size_t i = 0; i < c.props.n; i++) { const Prop *p = &c.props.p[i]; if (p->thing == NO_BONE || (p->thing < k.stage.things.n && !strcmp(k.stage.things.p[p->thing]->name, p->name))) PUSH(m, props, *p); }

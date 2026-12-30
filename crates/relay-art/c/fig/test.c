@@ -28,12 +28,14 @@
 // run: parts ../tests/c_fig/light.star 40
 // run: parts ../tests/c_fig/swung.star 10
 // run: all ../tests/c_fig/rows.star
+// run: all ../tests/c_fig/listed.star
 // run: drafts ../tests/c_fig/drafts.star 6
 // run: mouth ../tests/c_fig/light.star
 // run: all ../tests/c_fig/tight.star
 // run: haunted ../tests/c_fig/haunted.star
 // threads: all ../tests/c_fig/light.star
 // threads: race ../tests/c_fig/light.star 3
+// threads: all ../tests/c_fig/listed.star
 #include "make/figure.h"
 #include "fig/kept.h"
 #include "fig/ask.h"

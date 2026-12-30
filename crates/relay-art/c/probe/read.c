@@ -43,7 +43,7 @@ static bool fetch(File *f, uint64_t view, uint64_t off, uint64_t kind, bool norm
     size_t n, stride, wide_ = size_of(kind);
     if (!wide_) return NO(f, "it has numbers of a kind that there is not (%llu)", (unsigned long long)kind);
     if (!view_of(f, view, &p, &n, &stride)) return false;
-    if (!stride || tight) stride = wide_ * each;
+    if (!stride || tight || count < 2) stride = wide_ * each;        // of one thing the step is never taken, whatever it says
     if (count && (off > n || wide_ * each > n - off || (count - 1) > (n - off - wide_ * each) / stride)) return NO(f, "it is cut short");
     if (whole_) SIZED(f->m, *whole_, count * each); else SIZED(f->m, *real_, count * each);
     p += off;

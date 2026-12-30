@@ -286,6 +286,13 @@ int main(int n, char **a) {
         if (i % 2) PUSH(m, more, ((HumanMore){.at = {{0.f, 0.f, (float)r.height}}, .r = {{.05f, .05f, .05f}}, .turn = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .bone = i % 4 == 1 ? "spine_02" : "nobone", .melt = .01f, .mat = "Skin"}));
         made(&r, more, threads, true);
     }
+    // One that is to melt in over ten kilometres asks for a grid nobody has room for: that ended the program.
+    HumanMores more = {0};
+    Human o;
+    const char *why = "";
+    if (!beast_of("wolf", &r)) return 1;
+    PUSH(m, more, ((HumanMore){.at = {{0.f, 0.f, .6f}}, .r = {{.05f, .05f, .05f}}, .turn = {{{1.f, 0.f, 0.f}}, {{0.f, 1.f, 0.f}}, {{0.f, 0.f, 1.f}}}, .bone = "spine_02", .melt = 1e4f, .mat = "Skin"}));
+    if (beast_make(m, &r, more, threads, &o, &why) || !strstr(why, "melt= are in metres")) { printf("an egg melted in over 10 km: %s\n", why); exit(1); }
     mem_close(m);
     return 0;
 }
