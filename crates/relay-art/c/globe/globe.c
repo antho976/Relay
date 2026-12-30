@@ -148,17 +148,19 @@ static V3 out_at(float a, float turn, float far) { return v3(sinf(a) * cosf(turn
 static float laid_white(float a, float edge) { return WALL + (.497f - WALL) * powf(withinf((a - edge) / (PI_F_ - edge), 0.f, 1.f), .62f); }
 
 GlobeMesh globe_ball(Mem *m, const GlobeEye *e, uint32_t round) {
-    static const float ROWS[2][5] = {{.30f, .50f, .70f, .86f, 1.f}, {.40f, .75f, 1.f}}, BACK[2][6] = {{.34f, .72f, 1.20f, 1.75f, 2.35f, 2.85f}, {.62f, 1.50f, 2.50f}};
-    const bool few = round <= 24;
+    // Of a figure of few triangles it is seen from afar: a hollow with one edge.
+    static const float ROWS[3][5] = {{.30f, .50f, .70f, .86f, 1.f}, {.40f, .75f, 1.f}, {1.f}}, BACK[3][6] = {{.34f, .72f, 1.20f, 1.75f, 2.35f, 2.85f}, {.62f, 1.50f, 2.50f}, {.90f, 2.20f}};
+    static const int IRIS[3] = {5, 3, 1}, WHITE[3] = {6, 3, 2};
+    const int few = round <= 12 ? 2 : round <= 24;
     Lathe l = {.m = m, .round = round};
     put(&l, v3(0.f, 0.f, globe_iris(e, 0.f, 0.f) * e->r), 0.f, 0.f);
     uint32_t rows = 0;
 #define ROUND(at_, far_) do { for (uint32_t k = 0; k < round; k++) { const float turn = (float)k * TURN_F / (float)round, edge = globe_edge(e, turn); (void)edge; put(&l, mul(at_, e->r), far_, turn); } rows++; } while (0)
-    for (int i = 0; i < (few ? 3 : 5); i++) { const float q = ROWS[few][i]; ROUND(v3(q * wide_at(e, turn) * cosf(turn), q * wide_at(e, turn) * sinf(turn), globe_iris(e, q, turn)), q * LAID); }
+    for (int i = 0; i < IRIS[few]; i++) { const float q = ROWS[few][i]; ROUND(v3(q * wide_at(e, turn) * cosf(turn), q * wide_at(e, turn) * sinf(turn), globe_iris(e, q, turn)), q * LAID); }
     ROUND(out_at(edge, turn, 1.f), WALL);
     ROUND(out_at(edge + OVER, turn, 1.f), laid_white(edge + OVER, edge));
     // As far round as its iris leaves room for: rows between where the clear skin ends and the back.
-    for (int i = 0; i < (few ? 3 : 6); i++) { const float on = BACK[few][i] / PI_F_; ROUND(out_at(mixed(edge + OVER, PI_F_, on), turn, 1.f), laid_white(mixed(edge + OVER, PI_F_, on), edge)); }
+    for (int i = 0; i < WHITE[few]; i++) { const float on = BACK[few][i] / PI_F_; ROUND(out_at(mixed(edge + OVER, PI_F_, on), turn, 1.f), laid_white(mixed(edge + OVER, PI_F_, on), edge)); }
 #undef ROUND
     // The place behind is as many as there are sides: each has a spot of its own on the picture's rim.
     for (uint32_t k = 0; k < round; k++) put(&l, v3(0.f, 0.f, -e->r), .4985f, ((float)k + .5f) * TURN_F / (float)round);
@@ -166,9 +168,9 @@ GlobeMesh globe_ball(Mem *m, const GlobeEye *e, uint32_t round) {
     return l.o;
 }
 GlobeMesh globe_clear(Mem *m, const GlobeEye *e, uint32_t round) {
-    static const float ROWS[2][6] = {{.16f, .34f, .52f, .69f, .85f, 1.f}, {.30f, .60f, .84f, 1.f}};
-    const bool few = round <= 24;
-    const int in = few ? 4 : 6, rows = in + 3;
+    static const float ROWS[3][6] = {{.16f, .34f, .52f, .69f, .85f, 1.f}, {.30f, .60f, .84f, 1.f}, {.60f, 1.f}};
+    static const int FRONT[3] = {6, 4, 2};
+    const int few = round <= 12 ? 2 : round <= 24, in = FRONT[few], rows = in + 3;
     Lathe l = {.m = m, .round = round};
     put(&l, v3(0.f, 0.f, globe_out(e, 0.f, 0.f) * e->r), 0.f, 0.f);
     for (int i = 0; i < rows; i++) for (uint32_t k = 0; k < round; k++) {

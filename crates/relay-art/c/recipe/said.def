@@ -1934,6 +1934,8 @@ STRUCT(RHumanRecipe, "HumanRecipe",
     F(uint32_t, seed, 0)
     F(bool, bare_brow, ANY)
     F(bool, bare_lid, ANY)
+    // Its eyes are bare balls: a body that things are laid on, which so lie the same whatever eyes are made of.
+    F(bool, plain_eyes, ANY)
     F(RHumanHairOpt, hair, 0)
     F(RTexts, shapes, 0)
     F(RHumanFats, fat, ANY)

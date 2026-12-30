@@ -405,10 +405,23 @@ static Rind rings(Mem *m, V3 at, float big, uint32_t round, const float *rows, u
 #undef V
     return s;
 }
+/// The front of the bare one is a smaller ball that stands out of the white.
+static float clear_front(float a) { return 1.f + 0.052f * powf(mostf(1.f - square(a / 0.60f), 0.f), 1.35f); }
+Rind mien_eye_plain(Mem *m, const RHumanFace *f, float fine) {
+    uint32_t round = 12 + 2 * (uint32_t)place((double)(6.f * fine));
+    if (f->iris < FACE_IRIS) {
+        float k = f->iris / FACE_IRIS;
+        return fine < 0.5f ? rings(m, f->eye, f->ball, round, (const float[]){0.16f * k, 0.34f * k, f->iris, 0.60f, 1.10f, 1.7f}, 6, skull_round)
+                           : rings(m, f->eye, f->ball, round, (const float[]){0.10f * k, 0.21f * k, 0.32f * k, 0.42f * k, f->iris, 0.45f, 0.50f, 0.62f, 0.86f, 1.20f, 1.7f}, 11, skull_round);
+    }
+    return fine < 0.5f ? rings(m, f->eye, f->ball, round, (const float[]){0.16f, 0.34f, FACE_IRIS, 0.70f, 1.10f, 1.7f}, 6, clear_front)
+                       : rings(m, f->eye, f->ball, round, (const float[]){0.10f, 0.21f, 0.32f, 0.42f, FACE_IRIS, 0.58f, 0.70f, 0.92f, 1.25f, 1.7f}, 10, clear_front);
+}
+size_t mien_eye_paid(const RHumanFace *f, float fine) { const size_t round = 12 + 2 * (size_t)place((double)(6.f * fine)), rows = fine < 0.5f ? 6 : f->iris < FACE_IRIS ? 11 : 10; return round * (2 * rows - 1); }
 MienEye mien_eye(Mem *m, const RHumanFace *f, float fine, bool close) {
     const GlobeEye e = facial_globe(f);
     const GlobeStand at = facial_globe_at(f);
-    const uint32_t round = fine < 0.5f ? 16 : close ? 32 : 24;
+    const uint32_t round = fine < 0.5f ? 12 : close ? 32 : 24;
     GlobeMesh g[2] = {globe_ball(m, &e, round), globe_clear(m, &e, round)};
     for (int i = 0; i < 2; i++) globe_put(&g[i], &at);
     return (MienEye){{g[0].at, g[0].tris}, {g[1].at, g[1].tris}, g[0].uv, g[1].uv};

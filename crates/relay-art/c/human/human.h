@@ -26,6 +26,7 @@ typedef struct {
     double face[FACE_SLIDERS];
     bool brows;                     // lashes and eyebrows as hair, not only paint
     uint32_t seed;                  // another person of the same kind for each number
+    bool plain_eyes;                // bare balls, on a body that only bears what is laid on it
     bool bare_brow, bare_lid;       // those of `groom()` grow in place of its brows, and of its lashes
     bool has_hair; HumanHair hair;
     Words shapes;                   // face shapes ready made, by name

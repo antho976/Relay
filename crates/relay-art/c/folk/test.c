@@ -51,6 +51,8 @@ static uint64_t whole_crowd(MakeTool *t, const char *text, size_t *many) {
     if (!reads(t, &m, text, &said, &wrong)) SAY("%s\n  %u: %.*s\n", text, wrong.at.line, (int)wrong.message.n, wrong.message.p);
     const RFigureRecipes *all = &said.recipe.figures; const FolkSaid *o = all->n ? folk_of(&all->p[0], &one) : NULL;
     if (!o || o->people.n != all->n || one != o->people.p) SAY("%s\n  is no crowd of all its people\n", text);
+    // All they are is on one sheet: an eye with a picture of its own is a white ball on it.
+    for (size_t i = 0; i < o->pieces.n; i++) { const RFigureRecipe *on = o->pieces.p[i].on; for (size_t k = 0; on && on->texture && k < on->texture->sets.n; k++) if (on->texture->sets.p[k].keep) SAY("%s\n  %.*s has a picture of its own\n", text, (int)o->pieces.p[i].name.n, o->pieces.p[i].name.p); }
     Reals shares = {0}; double whole = 0.; struct { uint64_t *p; size_t n, cap; } looks = {0};
     SIZED(&m, shares, o->kinds.n); FILL(shares, 0.);
     for (size_t i = 0; i < o->people.n; i++) {

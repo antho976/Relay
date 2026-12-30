@@ -351,7 +351,7 @@ static void put_eyes(Making *k, float high, float fine) {
     GlobeEye usual;
     const GlobeName skin = globe_clear_name(&e, globe_beast(k->p.kind->name, high, &usual));
     for (int clear = 0; clear < 2; clear++) {
-        GlobeMesh g = (clear ? globe_clear : globe_ball)(k->m, &e, fine < 0.5f ? 16 : fine < 2.f ? 24 : 32);
+        GlobeMesh g = (clear ? globe_clear : globe_ball)(k->m, &e, fine < 0.5f ? 12 : fine < 2.f ? 24 : 32);
         globe_put(&g, &at);
         for (size_t i = 0; i < g.at.n; i++) AT(g.at, i) = mul(AT(g.at, i), 1.f / high);
         put_aside(k, (Rind){g.at, g.tris}, clear ? rig_words(k->m, "%s", skin.c) : "Eye", true, alone(k->m, k->skull), 0.f);

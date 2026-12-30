@@ -536,7 +536,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
     float fine = plenty(h->tris);
     bool maw = brute, scanned = caged && skull_scanned(h), people = scanned && !maw;      // a great mouth has teeth of its own
-    const MienEye eyes = mien_eye(m, &face, fine, speak_close(h));
+    const MienEye eyes = h->plain_eyes ? (MienEye){.ball = mien_eye_plain(m, &face, fine)} : mien_eye(m, &face, fine, speak_close(h));
     Rind eye = eyes.ball, upper, lower, tongue, floor = {0}, gums[2] = {{{0}, {0}}, {{0}, {0}}}, wet_corner = {0}, lash = {0};
     V3s laid = {0};
     if (people) { SkullMouth x = cast_mouth(m, l, h, b, h->tris); upper = x.c[0]; lower = x.c[1]; gums[0] = x.c[2]; tongue = x.c[3]; if (speak_close(h)) { floor = tongue; tongue = x.tongue; laid = x.usual; } }
@@ -560,7 +560,7 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
         size_t strips = ((size_t)(h->bare_brow && h->brows) + (h->bare_lid && h->brows)) * whole_fringe(h->tris) / 2;
         bool lashed = h->brows && !h->bare_lid;
         enum { FIELD_BROWS = 150 };                                 // about how many triangles the brow and the lashes of a head made of the field have on one side
-        aside = eye.tris.n + upper.tris.n + lower.tris.n + tongue.tris.n + gums[0].tris.n + gums[1].tris.n + strips;
+        aside = mien_eye_paid(&face, fine) + upper.tris.n + lower.tris.n + tongue.tris.n + gums[0].tris.n + gums[1].tris.n + strips;
         aside += cast ? wet_corner.tris.n + (lashed ? lash.tris.n : 0) : lashed ? FIELD_BROWS : 0;
         aside += tear.tris.n;
     }
@@ -774,8 +774,8 @@ bool whole_make_of(Mem *m, const HeadLore *l, const HumanRecipe *h, HumanMores m
     if (!headed) { pared(m, out, h); return true; }
     AsideTo to = {m, threads, h, &face, cast ? &near : NULL, uneven, head_bone, out, close};
 #define LAY(rind, what, ...) lay_aside(&to, (Aside){.s = rind, .mat = what, __VA_ARGS__})
-    LAY(eye, "Eye", .both = true, .uv = &eyes.uv);
-    LAY(eyes.clear, "Cornea", .both = true, .uv = &eyes.clear_uv);
+    LAY(eye, "Eye", .both = true, .uv = eyes.uv.n ? &eyes.uv : NULL);
+    if (eyes.clear.tris.n) LAY(eyes.clear, "Cornea", .both = true, .uv = &eyes.clear_uv);
     LAY(upper, "Teeth", .has_down = true, .down = 0.f);
     LAY(lower, "Teeth", .has_down = true, .down = 1.f);
     LAY(tongue, "Mouth", .has_down = true, .down = people ? 1.f : 0.85f, .usual = close ? &laid : NULL);
