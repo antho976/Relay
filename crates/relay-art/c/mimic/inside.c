@@ -1,5 +1,6 @@
 // What is behind the lips: walls, and teeth where the head has none.
 #include "mimic/in.h"
+#include "solid/solid.h"
 
 /// Faces put to the mesh as it is, its points after those there are.
 void mimic_added(Mem *m, MimicHead *h, V3s at, Tris tris, Ids is, Ids like, uint32_t face, const char *mat, V3 color) {
@@ -124,6 +125,18 @@ static void teeth(Mem *m, MimicHead *h, const HeadLore *lore, bool has, bool ton
         break;
     }
     if (at.n != 4) return;
+    // A head of few faces gets teeth of few: thinned to a budget later, the face would go for them. Gums stay: a coarse one comes through a lip.
+    { size_t skin = 0, all = 0; const Mesh *g = &h->f->mesh; const Ids is = mimic_is(h);
+      for (size_t t = 0; t < faces_of(g); t++) skin += AT(is, AT(g->corners, t * 3)) == IS_SKIN;
+      for (size_t i = 0; i < 2; i++) all += tris.p[i].n;
+      const double by = within(0.4 * (double)skin, 1600., (double)all) / mostf((float)all, 1.f);
+      for (size_t i = 0; i < 2 && by < 0.9; i++) {
+          const Mesh whole = mesh_of_tris(m, at.p[i], tris.p[i]); Mesh low = {0};
+          if (solid_fewer(m, &whole, (size_t)(by * (double)tris.p[i].n), 0.f, &low)) continue;
+          V3s p = COPY_OF(m, low.at); Tris t = {0};
+          for (size_t f = 0; f < faces_of(&low); f++) PUSH(m, t, ((Tri){{low.corners.p[f * 3], low.corners.p[f * 3 + 1], low.corners.p[f * 3 + 2]}}));
+          at.p[i] = p; tris.p[i] = t;
+      } }
     // Behind the lips by a lip's thickness, wherever they are.
     float shift = 0.f;
     for (int round = 0; round < 24; round++) {
