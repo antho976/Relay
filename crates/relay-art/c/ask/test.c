@@ -162,8 +162,19 @@ static int jpegs(int n) {
     return 0;
 }
 typedef struct { MakeTool *t; AskMaker maker; } Maker;
+/// A file of 1.5 KB with forty surfaces of sixteen million points each, none of which it holds: it is refused before there is room made for them.
+static void hollow(void) {
+    Mem m; mem_open(&m); Bytes b = {0}; DrawModel a; Look look; Notes notes = {0}; const char *why = NULL, *all = "";
+    for (int i = 0; i < 40; i++) all = ask_say(&m, "%s%s{\"attributes\":{\"POSITION\":0}}", all, i ? "," : "");
+    const char *t = ask_say(&m, "{\"nodes\":[{\"mesh\":0}],\"accessors\":[{\"componentType\":5126,\"count\":16000000,\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[%s]}]}", all);
+    const uint32_t n = (uint32_t)strlen(t);
+    bytes_put(&m, &b, "glTF", 4); bytes_u32(&m, &b, 2); bytes_u32(&m, &b, n + 20); bytes_u32(&m, &b, n); bytes_put(&m, &b, "JSON", 4); bytes_put(&m, &b, t, n);
+    if (viewed_read(&m, b.p, b.n, "x", &a, &look, &notes, &why) || !why || !strstr(why, "more numbers than a file of its length")) SAY("a file of points it does not hold: %s\n", why ? why : "read");
+    mem_close(&m);
+}
 static Maker maker(unsigned threads) { MakeTool *t = make_open(&(MakeSet){.threads = threads}); return (Maker){t, ask_maker(t)}; }
 static int files(int n) {
+    hollow();
     Mem m;
     mem_open(&m);
     Maker k = maker(2);

@@ -170,6 +170,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     static const char *const HEAVY[] = {"sculpt", "push", "cracks", "ball", "meld", "clay", "scatter", "array", "worn", "take", "change"};
     uint32_t most_ = 60000;
     for (size_t i = 0; i < sizeof HEAVY / sizeof *HEAVY; i++) if (strstr((const char *)words.p, HEAVY[i])) most_ = 3000;
+    // Clay asks at each of its million points how often a line crosses the mesh: of 60 triangles thrown anywhere (shape 4) 37 s, of a thousand minutes. Thirty are as tangled.
+    static const char *const CLAY[] = {"ball", "meld", "clay"};
+    if (file.n > 1 && file.p[1] % 128u % 9u == 4u) for (size_t i = 0; i < sizeof CLAY / sizeof *CLAY; i++) if (strstr((const char *)words.p, CLAY[i])) most_ = 30;
     if (file.n && file.p[0] == 'M') file = drawn(&m, p + from, n - from, most_);
     const char *end = ends(p + from, n - from), *rel = jot_fmt(&m, "in.%s", end);
     work_put(rel, file.p, file.n);

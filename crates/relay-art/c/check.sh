@@ -12,7 +12,9 @@
 cd "$(dirname "$0")" || exit 1
 [ $# = 0 ] && set -- $(for t in */test.c; do dirname "$t"; done) fuzz
 fuzz=; [[ " $* " = *" fuzz "* ]] && { fuzz=$(cd fuzz && ls fuzz_*.c | sed 's/^fuzz_//;s/\.c$//' | grep -v '^play$'); set -- $(printf '%s\n' "$@" | grep -vx fuzz); }
-o=$(mktemp -d); trap 'rm -rf "$o"' EXIT; bad=0
+# All it writes lies in one folder that goes with it, however it ends; what a check that was killed outright left goes with the next, a day later.
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'ra-check.*' -user "$(id -u)" -mtime +0 -exec rm -rf {} + 2>/dev/null
+o=$(mktemp -d "${TMPDIR:-/tmp}/ra-check.XXXXXX") || exit 1; trap 'rm -rf "$o"' EXIT; trap 'exit 1' HUP INT TERM; bad=0
 base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-contract=off -fno-math-errno -pthread -I. -isystem other/webp"
 # gcc 15 finds in sound code what gcc 16 does not: its analyzer is not asked.
 [ "$(gcc -dumpversion | cut -d. -f1)" -ge 16 ] && analyzer=-fanalyzer || { analyzer=; echo "without the analyzer: it wants gcc 16"; }
@@ -39,7 +41,8 @@ for k in ${BUILD:-gcc clang mem gme new thr}; do
 done
 [ -z "$BUILD" ] || exit 0
 one() { # one <name> <program> <words>: its last line, or its head if it fails, and its seconds if they are many
-  local t=$SECONDS end; timeout "${LONG:-300}" "$2" $3 > "$o/$1" 2>&1; end=$?; t=$((SECONDS-t)); [ $t -lt 60 ] && t= || t=" ($t s: make it less)"
+  # What it leaves when it fails or is stopped goes at once: hundreds of them once filled /tmp. (A short name: sockets lie in it.)
+  local t=$SECONDS end in=$o/w$BASHPID; mkdir -p "$in"; TMPDIR=$in timeout "${LONG:-300}" "$2" $3 > "$o/$1" 2>&1; end=$?; rm -rf "$in"; t=$((SECONDS-t)); [ $t -lt 60 ] && t= || t=" ($t s: make it less)"
   if [ $end = 0 ]; then echo "ok   $1 $3: $(tail -1 "$o/$1" | cut -c1-140)$t"; return; fi
   touch "$o/bad"; if [ $end = 124 ]; then echo "BAD  $1 $3: not done in ${LONG:-300} s, so not known"; else echo "BAD  $1 $3"; head -24 "$o/$1"; [ "$(wc -l < "$o/$1")" -le 24 ] || { echo "..."; tail -n +25 "$o/$1" | tail -6; }; fi; }
 mine() { [ -z "$SHARE" ] || [ $((n % ${SHARE#*/})) = "${SHARE%/*}" ]; }     # whether run n is among those asked for

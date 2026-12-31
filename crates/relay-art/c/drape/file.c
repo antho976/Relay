@@ -195,6 +195,7 @@ static const Json *there(const Json *j) { return j && j->kind != JSON_NULL ? j :
 static const Json *under(const Json *j, const char *key) { return j ? there(json_get(j, key)) : NULL; }
 static const Json *listed(const Json *j, uint64_t i) { return j ? there(json_at(j, i)) : NULL; }
 static bool told_number(const Json *j, uint64_t *x) { return j && json_u64(j, x); }
+static uint64_t told_or(const Json *j, uint64_t other) { uint64_t x; return told_number(j, &x) ? x : other; }
 static Why span_of(Mem *m, const DrapeFile *f, const Json *doc, size_t bin, size_t bin_n, uint64_t which, size_t each, Span *o) {
     const Json *a = listed(under(doc, "accessors"), which), *type = under(a, "type");
     uint64_t view, kind, count, off = 0, more = 0, step = each * 4, buffer = 0;
@@ -227,6 +228,8 @@ static void node_stands(const Json *node, Part *o) {
     o->z = dmul(d3(2. * (a * c + b * d), 2. * (b * c - a * d), 1. - 2. * (a * a + b * b)), told_real(s, 2, 1.));
     o->by = d3(told_real(t, 0, 0.), told_real(t, 1, 0.), told_real(t, 2, 0.));
 }
+enum { MOST_TRIS = DRAPE_MOST * 2 };
+static const char TOO_MANY[] = "it has more than 8 million triangles";
 static double turned_by(const Part *p) { return ddot(dcross(p->x, p->y), p->z); }
 static Why read_glb(Mem *m, DrapeFile *f) {
     Why why = probe_plain(m, &f->bytes, false);
@@ -275,7 +278,7 @@ static Why read_glb(Mem *m, DrapeFile *f) {
         for (size_t s = 0; surfaces && surfaces->kind == JSON_LIST && s < surfaces->n; s++) {
             const Json *prim = listed(surfaces, s), *has = under(prim, "attributes");
             uint64_t at, order, other;
-            if (under(prim, "mode") && json_u64_or(under(prim, "mode"), 4) != 4) continue;
+            if (told_or(under(prim, "mode"), 4) != 4) continue;
             if (!told_number(under(has, "POSITION"), &at) || at >= begins.n) return drape_why(m, "surface %zu of mesh %zu has no points", s, i);
             if (AT(begins, at) == NOT_ONE) {
                 Part p = stands;
@@ -289,7 +292,7 @@ static Why read_glb(Mem *m, DrapeFile *f) {
                 for (size_t k = 0; k < p.at.n; k++) PUSH(m, f->at, placed(f, dadd(through(&p, real3(f, &p.at, k)), p.by)));
                 PUSH(m, g->parts, p);
             }
-            const size_t first = AT(begins, at), points = json_u64_or(under(listed(accessors, at), "count"), 0);
+            const size_t first = AT(begins, at), points = told_or(under(listed(accessors, at), "count"), 0);
             Ids idx = {0};
             if (told_number(under(prim, "indices"), &order)) {
                 const Json *a = listed(accessors, order);
@@ -297,11 +300,15 @@ static Why read_glb(Mem *m, DrapeFile *f) {
                 const Json *v = told_number(under(a, "bufferView"), &view) ? listed(under(doc, "bufferViews"), view) : NULL;
                 (void)told_number(under(a, "count"), &count); (void)told_number(under(a, "componentType"), &kind); (void)told_number(under(a, "byteOffset"), &more); (void)told_number(under(v, "byteOffset"), &off);
                 const size_t wide_ = kind == 5121 ? 1 : kind == 5123 ? 2 : kind == 5125 ? 4 : 0;
-                if (!v || !wide_ || under(a, "sparse") || json_u64_or(under(v, "buffer"), 0) || count > bin_n || off > bin_n || more > bin_n || off + more + count * wide_ > bin_n) return drape_why(m, "the triangles of mesh %zu cannot be read", i);
-                if (f->tris.n + count / 3 > DRAPE_MOST * 2) return "it has more than 8 million triangles";
+                if (!v || !wide_ || under(a, "sparse") || told_or(under(v, "buffer"), 0) || count > bin_n || off > bin_n || more > bin_n || off + more + count * wide_ > bin_n) return drape_why(m, "the triangles of mesh %zu cannot be read", i);
+                if (f->tris.n + count / 3 > MOST_TRIS) return TOO_MANY;
                 const uint8_t *q = b + bin + off + more;
                 for (size_t k = 0; k < count; k++) PUSH(m, idx, wide_ == 1 ? q[k] : wide_ == 2 ? low2(q + k * 2) : low4(q + k * 4));
-            } else for (size_t k = 0; k < points; k++) PUSH(m, idx, (uint32_t)k);
+            } else {
+                // A small file may name the same points in thousands of surfaces.
+                if (f->tris.n + points / 3 > MOST_TRIS) return TOO_MANY;
+                for (size_t k = 0; k < points; k++) PUSH(m, idx, (uint32_t)k);
+            }
             for (size_t k = 0; k + 2 < idx.n; k += 3) {
                 Tri t;
                 for (size_t c = 0; c < 3; c++) { if (AT(idx, k + c) >= points) return drape_why(m, "mesh %zu has a triangle with point %u, and there are %zu", i, AT(idx, k + c), points); t.v[c] = (uint32_t)first + AT(idx, k + c); }

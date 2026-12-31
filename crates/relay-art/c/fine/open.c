@@ -42,6 +42,8 @@ static bool lies(FineFile *f, uint64_t which, size_t each, Lies *o) {
     o->each = each; o->count = count; o->stride = whole_or(jot_get(v, "byteStride"), 0);
     if (!o->stride) o->stride = each * wide_;
     if (off > f->bin.n || long_ > f->bin.n - off || in > long_ || o->stride > 4096 || o->stride < each * wide_ || count > long_ || (count && (count - 1) * o->stride + each * wide_ > long_ - in)) return weft_no(f, "it is cut short");
+    // Several surfaces may have the same ones, and a small file thousands that have the same thousands.
+    if ((f->read += count * each) > 24000000 + 16 * f->bin.n) return weft_no(f, "it says the same numbers over and over: more than are read");
     o->p = f->bin.p + off + in;
     return true;
 }
