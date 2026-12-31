@@ -88,6 +88,7 @@ def bind(path, groom, mesh, points, source, group):
 
 
 fake.GroomLibrary = types.SimpleNamespace(create_new_groom_binding_asset_with_path=bind)
+fake.Paths = types.SimpleNamespace(project_config_dir=lambda: "nowhere", convert_relative_path_to_full=lambda path: path)
 
 
 def tag(asset, key, value=None):
@@ -171,7 +172,7 @@ check(g["answer"]["renewed"] == ["MI_Ada_Groom"] and world["/Game/Ada/MI_Ada_Gro
 # One of a maker's own numbers has its colours as they are, and no shade drawn in at its roots.
 facts["strands"]["groups"][0] = dict(group(coat=True), own=True)
 own = bring() and world["/Game/Ada/MI_Ada_Groom"].have["values"]
-check((own["Rooted"], own["Richer"], own["Rough"], own["Shine"], own["Deeper"]) == (0.0, 1.0, 0.35, 0.25, 0.85), own)
+check((own["Rooted"], own["Richer"], own["Rough"], own["Shine"], own["Deeper"], own["Loose"]) == (0.0, 0.82, 0.6, 0.25, 0.737, 1.0), own)
 facts["strands"]["groups"][0] = group(coat=True)
 bring()
 # Another body under the same hair: held anew. What somebody set in the look of it stays.
@@ -194,9 +195,25 @@ check(all(n["curve_decimation"] == n["thickness_scale"] == 1.0 for n in near), n
 check([one.have["shadow_settings"].have["voxelize"] for one in groom.have["hair_groups_rendering"]] == [False, True], "a grid for the hair alone")
 out = dict(zip([s for s, _ in mesh.slots], body.have["override_materials"]))
 check(out["Ada_Pelt"] is None and out["Ada_Hair"] == "M_Art_Unseen", out)
-# A maker's own coat has nothing under it: it gets the grid too, and lets more light through.
+# A maker's own coat has nothing under it: it gets the grid too, and throws all its own shade.
 facts["strands"].update(md5="four", groups=[dict(group(coat=True), own=True), group(coat=True)])
 bring()
 shades = [one.have["shadow_settings"].have for one in groom.have["hair_groups_rendering"]]
-check([s["voxelize"] for s in shades] == [True, False] and shades[0]["hair_shadow_density"] == 0.5 and "hair_shadow_density" not in shades[1], shades)
+check([s["voxelize"] for s in shades] == [True, False] and shades[0]["hair_shadow_density"] == 2.0 and "hair_shadow_density" not in shades[1], shades)
+# How the engine takes light from the sky for it is the project's to say: told with the first of it, not again, and not where it is said.
+own = lambda name: next(iter(bring_as(name)["answer"]["notes"]))
+def bring_as(name):
+    facts["name"] = name
+    return bring()
+config = os.path.join(here, "Config")
+os.makedirs(config)
+fake.Paths = types.SimpleNamespace(project_config_dir=lambda: config, convert_relative_path_to_full=lambda path: path)
+check("IntegrationType=1" in own("SK_Bea") and "IntegrationType" not in own("SK_Bea"), "told once")
+with open(os.path.join(config, "DefaultEngine.ini"), "w") as ini:
+    ini.write("[SystemSettings]\nr.HairStrands.SkyLighting.IntegrationType=1\nr.HairStrands.SkyLighting.SampleCount=4\n")
+some = own("SK_Cid")
+check("IntegrationType" not in some and "VoxelWorldSize=0.8" in some, "only what is left out")
+with open(os.path.join(config, "DefaultEngine.ini"), "a") as ini:
+    ini.write("r.HairStrands.Voxelization.Virtual.VoxelWorldSize=0.8\nr.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent=500\nr.Lumen.ScreenProbeGather.RadianceCache.NumClipmaps=6\n")
+check("SystemSettings" not in own("SK_Dan"), "it is all said there")
 print("strands: all holds")

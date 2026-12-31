@@ -20,6 +20,12 @@ float Most = max(max(C.r, C.g), max(C.b, 1e-4));
 return saturate(Bright * pow(Most, Deeper) * pow(C / Most, Richer) * (1 - Rooted * pow(1 - saturate(Along), 1.5)));"""
 A_GROOM = (("Bright", 1.05), ("Deeper", 1.0), ("Richer", 0.95), ("Rooted", 0.0))
 
+# Which way one hair runs, this much beside the way it is drawn (across 1 along). The engine takes a hair's light out of the sky from one
+# single direction, square to the hair and towards the eye: a coat whose hairs all lie towards the eye has it from the ground or from nowhere,
+# and was black in patches in the shade. Each hair has its own, another in every frame, or a coat in the shade is salt and pepper.
+GROOM_WAY = """float2 Off = frac(Seed * float2(97.13, 57.31) + View.StateFrameIndexMod8 * float2(0.7548777, 0.5698403)) * 2 - 1;
+return normalize(float3(Off.x * Loose, 1, Off.y * Loose));"""
+
 # A coat has its layers under the strands, and its file only as many as are wanted over them (groom/abc.rs, `thinned`). The shade
 # at their roots is drawn in (`Rooted`) and not reckoned through a grid of its own for every frame.
 
@@ -32,9 +38,10 @@ def grow_groom(g):
     hair = g.new(unreal.MaterialExpressionHairAttributes, -900, g.down())
     tint = g.color("Color", (1, 1, 1))
     g.onto(g.hlsl(GROOM_COLOR, 3, "Each strand's own colour", Kept=(hair, "BaseColor"), Tint=(tint, ""), Along=(hair, "U"), **own), "", P.MP_BASE_COLOR)
-    g.onto(g.number("Rough", 0.5), "", P.MP_ROUGHNESS)
+    g.onto(g.hlsl(GROOM_WAY, 3, "Hairs that do not all lie alike", Seed=(hair, "Seed"), Loose=(g.number("Loose", 0.0), "")), "", P.MP_NORMAL)
+    g.onto(g.hlsl("return Rough + Softer * dot(Kept * Kept * Tint, float3(0.2126, 0.7152, 0.0722));", 1, "Light hair hands light on further", Rough=(g.number("Rough", 0.5), ""), Softer=(g.number("Softer", 0.0), ""), Kept=(hair, "BaseColor"), Tint=(tint, "")), "", P.MP_ROUGHNESS)
     g.onto(g.number("Shine", 0.3), "", P.MP_SPECULAR)
-    g.onto(g.number("Strays", 0.3), "", P.MP_METALLIC)
+    g.onto(g.number("Through", 1.0), "", P.MP_CUSTOM_DATA0)
     edit.set_material_usage(g.m, unreal.MaterialUsage.MATUSAGE_HAIR_STRANDS)
 
 
@@ -52,19 +59,45 @@ def groom_ready():
     return hasattr(unreal, "GroomAsset") and hasattr(unreal, "GroomImportOptions") and "AlembicHairImporter" in [str(name) for name in on]
 
 
+# Some things about hair by the strand are the whole game's to say and no asset's, so they are told and not set. By the engine's own the sky
+# lights hair from one side alone, the eye's: up to half again too light in open shade, black where that side is. From all round it is right, and
+# four rays a pixel for it look as sixteen do at a third of the time. And its grid for shade has cells of 3 mm: a beast of a bear's size fills
+# all there are of them, and every eighth frame a piece of its coat stands without shade. With 8 mm that is gone, and 3 ms with it.
+# And hair has its light from Lumen's probes in the world alone, never from its rays along the screen, and those see nothing nearer than the diagonal of their
+# grid, 1.8 m. It has a price, seen on a wall in the shade, and is the one of these to be weighed: a hound's white throat over sunlit ground was two fifths as light as Blender's, and with a finer grid three fifths, nearly as light as its strips.
+HAIR_ASKS = (
+    ("r.HairStrands.SkyLighting.IntegrationType", "1", "or its coat is another colour in the shade than its strips farther off, and black in places"),
+    ("r.HairStrands.SkyLighting.SampleCount", "4", "a third of the time that takes"),
+    ("r.HairStrands.Voxelization.Virtual.VoxelWorldSize", "0.8", "or a large beast's coat flickers near by"),
+    ("r.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent", "500", "with Lumen, or no light comes back to its coat from ground and walls nearer than 2 m; its price is blotches on walls in the first seconds, two to four times as strong, so look at your own rooms first"),
+    ("r.Lumen.ScreenProbeGather.RadianceCache.NumClipmaps", "6", "so that the last one still reaches as far"),
+)
+HAIR_NOTE = "%s wants of the project what no asset can say, and nothing of it was set. Under [SystemSettings] in Config/DefaultEngine.ini: %s"
+
+
+def project_leaves_out():
+    """Those of `HAIR_ASKS` that the project says nothing about; what the editor has just now may only be its own quality."""
+    config, told = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_config_dir()), ""
+    for name in os.listdir(config) if os.path.isdir(config) else ():
+        if name.startswith("Default") and name.endswith(".ini"):
+            with open(os.path.join(config, name), encoding="utf-8", errors="ignore") as lines:
+                told += "".join("\n" + line.strip().lower() for line in lines)
+    return [ask for ask in HAIR_ASKS if "\n" + ask[0].lower() not in told]
+
+
 def groom_look(said):
     """What the first groom, the head's or the coat, says of all."""
     first = said["groups"][0]
     shine, wet = first["shine"], first["wet"]
     # `Shine` is of the light that comes back with no colour: under a sky more of it is a grey film over all the hair, and what
     # is under that was made half as light to look right. Judged against a daylight sky, not a studio's lamps.
-    values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.09 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 1.05, "Richer": 0.95, "Rooted": 0.0}
+    values = {"Rough": max(0.12, min(0.8, 0.35 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.09 * shine + 0.5 * wet), "Bright": 1.05, "Richer": 0.95, "Rooted": 0.0}
     if first["coat"]:
-        values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=1.05, Richer=0.35, Rooted=0.7)  # a brown bear is a red one otherwise
+        values.update(Rough=0.85, Shine=0.05, Bright=1.05, Richer=0.35, Rooted=0.7)  # a brown bear is a red one otherwise
     if first.get("own"):
-        # By a maker's own numbers: its colours are as they are meant, and nothing lies under it. Held against Blender's hair shader under the
-        # same lamps, by the numbers of a white and brown cat of 600,000 hairs: with little shine dark hair was brown wire, and brown too red and dark.
-        values.update(Rough=max(0.2, 0.35 - 0.1 * wet), Shine=min(1.0, 0.25 * shine + 0.4 * wet), Bright=1.0, Deeper=0.85, Richer=1.0, Rooted=0.0)
+        # By a maker's own numbers, and nothing lies under it. Held against Blender's hair shader on balls of dark, brown, grey and white fur, in
+        # the sun, across it, under a sky, before a wall, under a roof and by a lamp in a room; the strips farther off (`Loose` of art_fur.py) likewise.
+        values.update(Rough=max(0.2, 0.6 - 0.35 * wet), Softer=0.12, Loose=1.0, Shine=min(1.0, 0.25 * shine + 0.4 * wet), Bright=0.8, Deeper=0.737, Richer=0.82, Rooted=0.0)
     return values
 
 
@@ -189,7 +222,9 @@ def as_far_as(groom, mesh_lods, mi, said):
         # A coat over layers has its shade drawn in. One of a maker's own hairs has nothing under it: with no grid for its shade it is one flat white.
         shade.set_editor_property("voxelize", not said["groups"][i]["coat"] or bool(said["groups"][i].get("own")))
         if said["groups"][i].get("own"):
-            shade.set_editor_property("hair_shadow_density", 0.5)  # white hair hands light on, more than the engine reckons: its shade was grey
+            # At half of the engine's own 1 grey fur lit from the side was a quarter too light and white by half: a coat hardly shaded itself. At 4 a bear's
+            # long coat in open shade had three quarters of the light that Blender's rays find in the same hairs; at 2 it has five sixths, and in the sun nine tenths.
+            shade.set_editor_property("hair_shadow_density", 2.0)
         one.set_editor_property("shadow_settings", shade)
         drawn[i] = one
     groom.set_editor_property("hair_groups_rendering", drawn)
@@ -349,4 +384,7 @@ def strands(mesh, facts, folder):
     whole_figure(at("BP"), mesh, groom, binding, hairy, tag(groom, "RelaySwings") == "yes")
     checked.setdefault(mesh.get_name(), {})["strands"] = {"strands": said["strands"], "points": said["points"], "file_mb": round(os.path.getsize(said["file"]) / 1e6, 2), "seconds": round(time.time() - began, 1)}
     far = "and its strips from its second version on" if many > 1 else "at every distance (its file has no sparser versions, or this editor cannot part their strips from the first's)"
+    asks = project_leaves_out() if had is None and any(group.get("own") for group in said["groups"]) else ()
+    if asks:
+        say("notes", HAIR_NOTE % ("BP_" + plain, ", ".join("%s=%s (%s)" % ask for ask in asks)))
     say("notes", "BP_%s is %s with its hair by the strand near by %s: put that one in a level. %s alone has strips at every distance. A game that shows it needs the plugin Groom (HairStrands)" % (plain, mesh.get_name(), far, mesh.get_name()))

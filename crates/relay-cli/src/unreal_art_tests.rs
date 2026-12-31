@@ -610,7 +610,7 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     assert_eq!((&own["kind"], &own["Strips"], &own["Dyed"]), (&json!("Fur"), &json!(1.), &json!(1.)));
     // Strips by a maker's own numbers have their colours in their pictures: fur as it is meant, each thrown by itself.
     let strips = special(&json!({"extras": {"relay": {"strips": 4096}}, "alphaMode": "MASK", "alphaCutoff": 0.36, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
-    assert_eq!((&strips["kind"], &strips["Strips"], &strips["Side"], &strips["Dyed"], &strips["Uneven"], &strips["Bright"]), (&json!("Fur"), &json!(1.), &json!(4096.), &json!(1.), &json!(0.), &json!(1.)));
+    assert_eq!((&strips["kind"], &strips["Strips"], &strips["Side"], &strips["Dyed"], &strips["Uneven"], &strips["Bright"], &strips["Loose"]), (&json!("Fur"), &json!(1.), &json!(4096.), &json!(1.), &json!(0.), &json!(0.73), &json!(0.95)));
     let pelt = special(&json!({"extras": {"relay": {"fur": {"layers": 12}}}, "alphaMode": "MASK", "alphaCutoff": 0.5, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
     assert_eq!((&pelt["kind"], &pelt["Strips"], &pelt["Cut"]), (&json!("Fur"), &json!(0.), &json!(0.5)));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
