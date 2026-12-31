@@ -51,7 +51,6 @@ f.eyes(mat="Eye", close=True)  A head of your own: f.mimic(), topic acting
 ```
 f = Figure("SK_Imp")
 f.skeleton("biped", height=1.2, fingers=False)
-f.socket("grip_r", "hand_r", at=(-.05, -.02, -.07), rot=(90, 0, 0))
 for a, b, r, r2 in [("pelvis", "spine_02", .13, .125), ("spine_02", "spine_04", .125, .14), ("spine_04", "spine_05", .14, .14), ("neck_01", "head", .06, .055)]:
     f.cap(a, b, r, r2, melt=.05)
 f.egg("head+0,-.01,.1", (.08, .1, .12), melt=.03)
@@ -59,7 +58,6 @@ for a, b, r, r2 in [("clavicle_l", "upperarm_l", .06, .06), ("upperarm_l", "lowe
                     ("thigh_l", "calf_l", .085, .055), ("calf_l", "foot_l", .055, .036)]:
     f.cap(a, b, r, r2, both=True, melt=.03)
 f.grow(tris=9000)
-f.add(solid.box((.03, .006, .7), at=(0, 0, .37), bev=.002), "Steel", at="grip_r")
 f.done(lods=[.4])
 ```
 Face sliders of human(), -1 to 1 (at most 1.5), {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide

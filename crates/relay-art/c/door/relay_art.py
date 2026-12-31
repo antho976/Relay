@@ -14,7 +14,7 @@ import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "limbs", "grasp", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "limbs", "grasp", "face", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -3451,6 +3451,261 @@ class Skin(Mesh):
             few = np.argsort(abs(s))[:max(8, len(s) // 20)]
             thick = np.median(np.linalg.norm(np.cross(q[few] - at, way), axis=1))
             yield b, up, way, close, max(.9 * wide * thick, 1e-9)
+
+
+# ---- a face of a maker's own
+_SPOTS = {"eye": "eye pupil eyeball iris", "inner": "inner innereye eyeinner innercorner eyeinnercorner innereyecorner endocanthion", "outer": "outer outereye eyeouter outercorner eyeoutercorner outereyecorner exocanthion",
+          "root": "root noseroot nasion sellion", "tip": "tip nosetip nose pronasale", "base": "base nosebase subnasale", "mouth": "mouth mouthcorner corner lipcorner cheilion", "lip": "lip lips lipmiddle midlip mouthmiddle mouthmid stomion",
+          "chin": "chin menton", "jaw": "jaw jawcorner jawangle gonion", "cheek": "cheek cheekbone zygion", "ear": "ear earhole tragus tragion", "crown": "crown headtop vertex", "back": "back headback occiput"}
+_SPOTS = {w: k for k, ws in _SPOTS.items() for w in ws.split()}
+
+# What grown people have, as shares of each other: least, most, and what most have. Widths and heights: NIOSH's survey of 3997 workers of all the peoples of the United States (Zhuang and Bradtmiller 2005; the
+# report's table 8: men and women, cheekbones 143.5 +- 6.9 and 135.1 +- 6.5 mm wide, jaw 120.4 +- 10.4 and 110.1 +- 8.9, nose root to chin 122.7 +- 7.0 and 113.4 +- 6.1, to the nose's base 52.0 +- 4.1 and
+# 48.2 +- 3.8, nose 21.1 +- 2.7 and 19.8 +- 2.7 out, mouth 51.1 +- 4.2 and 48.0 +- 4.0, pupils 64.5 +- 3.6 and 61.9 +- 3.5, head 197.3 +- 7.4 and 187.5 +- 7.2 long): some 2.7 spreads to either side, more where
+# the world has more. Depths: Arnett's profiles (1999: cheekbone 21 to 25 +- 2 to 4 behind the nose's base, under the pupil 15 to 18 +- 2) as they are quoted, held against two mean faces that were read,
+# MediaPipe's canonical one and OpenFace's: corners of the mouth .35 and .37 of its width behind the upper lip. An eyeball is 24 mm across in everybody, its front
+# 10 to 23 mm before the bone at the outer corner (Hertel's measure), and the skin a little further out lies some 5 mm deeper.
+_FACE = {"height": (.72, 1.06, .85), "jaw": (.62, 1.03, .8), "eyes": (.38, .55, .46), "mouth": (.26, .48, .36), "nose": (.32, .52, .425), "lips": (.52, .685, .61), "tip": (.22, .61, .41), "ball": (.31, .5, .38), "bulge": (.13, .48, .3),
+         "cheek": (.07, .23, .13), "corner": (.205, .5, .32), "outer": (.16, .6, .34), "ear": (.4, .62, .5), "skull": (1.25, 2.1, 1.63), "crown": (1.55, 2.3, 1.9), "neck": (.6, 1.25, .8)}
+
+
+def _unit(x):
+    return x / max(float(np.linalg.norm(x)), 1e-30)
+
+
+class _Looks:
+    """How far a mesh reaches along one axis, where it is met by a straight line along it."""
+    def __init__(self, t):
+        self.t, self.lo, self.hi = t, t.min(1), t.max(1)
+
+    def __call__(self, a, p, b, q):
+        c = 3 - a - b
+        t = self.t[np.flatnonzero((self.lo[:, a] <= p) & (self.hi[:, a] >= p) & (self.lo[:, b] <= q) & (self.hi[:, b] >= q))]
+        x, y = t[:, :, a] - p, t[:, :, b] - q
+        w = np.stack([x[:, (i + 1) % 3] * y[:, (i + 2) % 3] - x[:, (i + 2) % 3] * y[:, (i + 1) % 3] for i in range(3)], 1)
+        s = w.sum(1)
+        on = ((w >= 0).all(1) | (w <= 0).all(1)) & (abs(s) > 1e-14)
+        return (w[on] * t[on][:, :, c]).sum(1) / s[on]
+
+    def front(self, x, y):
+        h = self(0, x, 1, y)
+        return float(h.max()) if len(h) else np.nan
+
+    def half(self, y, z, most):
+        """Half the width at a height and a depth."""
+        h = abs(self(1, y, 2, z))
+        h = h[h < most]
+        return float(h.max()) if len(h) else np.nan
+
+
+def _profile(look, eye, u, x):
+    """Root, tip and base of a nose, the front of the chin and its underside, on the line down the middle of a face: (height, depth) each; None where that is no face's line."""
+    y = eye + u * np.arange(.7, -2.6, -.02)
+    z = np.array([look.front(x + .004 * u, k) for k in y])
+    z = np.where(np.isfinite(z), z, -1e30)
+    of = lambda a, b: np.flatnonzero((y < a) & (y > b))                 # noqa: E731
+
+    def hollow(a, b):
+        """How far the line lies behind the straight one from its a-th place to its b-th."""
+        return z[a] + (z[b] - z[a]) * (y[a:b + 1] - y[a]) / (y[b] - y[a]) - z[a:b + 1]
+
+    tip = of(eye - .12 * u, eye - 1.25 * u)
+    tip = tip[np.argmax(z[tip])]
+    up = of(eye + .35 * u, y[tip])
+    if len(up) < 5:
+        return None
+    over = np.argmin(abs(y - eye - .6 * u))
+    off = hollow(over, tip)
+    up = up[y[up] > y[tip] + .15 * u]
+    if not len(up):
+        return None
+    root = up[np.argmin(z[up])]
+    if z[root] > z[over:root + 1].max() - .025 * u or root == up[0]:    # no hollow: the bend where a brow runs straight into the nose
+        root = up[np.argmax(off[up - over])]
+    lip = of(y[tip] - .25 * u, y[tip] - .75 * u)
+    lip = lip[np.argmax(z[lip])]
+    base = tip + np.argmax(hollow(tip, lip))
+    for fall in (.35, .2):                                              # the shallower one for a face laid flat
+        low = most = lip
+        while low < len(y) - 1 and z[low + 1] >= z[most] - fall * u:
+            low += 1
+            most = low if z[low] > z[most] else most
+        if low < len(y) - 1:
+            break
+    else:
+        return None                                                     # no underside: a neck as far out as the chin
+    chin = of(y[low] + .5 * u, y[low] - 1e-9)
+    chin = chin[np.argmax(z[chin])] if len(chin) else low
+    if z[tip] - max(z[root], z[base]) < .04 * u or not y[root] > y[tip] > y[base] > y[chin] or (z[[root, tip, base, chin]] < -1e29).any():
+        return None
+    return {k: np.array([y[i], z[i]]) for k, i in (("root", root), ("tip", tip), ("base", base), ("chin", chin), ("low", low))}
+
+
+def face(places, mesh=None, ball=None, scale=None, drawn=False):
+    """What no grown human face has, of places you give: {"eye_l": (x, y, z) the ball's middle, "inner_l" and "outer_l" its corners, "root" "tip" "base" of the nose, "mouth_l" a corner, "lip" its middle,
+    "chin", "jaw_l", "cheek_l" "cheek_r", "ear_l" its front edge at the hole, "crown", "back", .. "_r"}, only those you have, in any unit; on the middle line no side. mesh: the head's own skin, without hair: with the eyes alone,
+    the rest is found and measured on it. ball: an eyeball's radius. A line for each, the worst first, with what to move; printed, and handed back as a list, empty when all is within. Wide ranges: old, stout,
+    of any people. What you mean otherwise: scale={"eyes": 1.3} times a human's. drawn=True, a stylised face: twice as wide, and the worst line alone."""
+    if not isinstance(places, dict) or not places:
+        raise Wrong("face takes a dict of places", '{"eye_l": (x, y, z), "eye_r": .., "tip": .., "mouth_l": .., "chin": ..}')
+    P, odd, h, scale = {}, [], {k: np.array(x) for k, x in _FACE.items()}, dict(scale or {})
+    for k, x in scale.items():
+        if k not in h:
+            raise Wrong(f"face: scale has no {k}", "one of " + ", ".join(h))
+        h[k] = h[k] * float(x)
+    for key, x in places.items():
+        try:
+            p = np.asarray(x, np.float64)
+        except (TypeError, ValueError):
+            p = np.empty(0)
+        if p.shape != (3,) or not np.isfinite(p).all():
+            raise Wrong(f"face: {key} is one place (x, y, z)")
+        words = [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", key if isinstance(key, str) else "_".join(map(str, key)) if isinstance(key, tuple) else str(key))]
+        side = "".join({"l": "l", "left": "l", "r": "r", "right": "r"}.get(w, "") for w in words)
+        name = _SPOTS.get("".join(w for w in words if w not in ("l", "left", "r", "right")))
+        name = "lip" if name == "mouth" and not side else name
+        if name is None or len(side) > 1:
+            odd.append(key)
+        else:
+            P[name, side] = p
+    if not P:
+        raise Wrong(f"face knows none of the places {', '.join(map(str, odd[:6]))}", "names like eye_l inner_l outer_l root tip base mouth_l lip chin jaw_l cheek_l ear_l crown back")
+    # ---- the face's own ways: to its left, up, to its front
+    if ball is not None and not (np.ndim(ball) == 0 and 0 < float(ball) < np.inf):
+        raise Wrong("face: ball is an eyeball's radius, over 0")
+    two = [k for k, s in P if s == "l" and (k, "r") in P]
+    same = [k for k in two if np.linalg.norm(P[k, "l"] - P[k, "r"]) < 1e-9]
+    if same:
+        raise Wrong(f"face: {same[0]}_l and {same[0]}_r are one place")
+    mid = {k: (P[k, "l"] + P[k, "r"]) / 2 for k in two} | {k: p for (k, s), p in P.items() if not s}
+    one = {k: P[k, s] for k, s in P if s and k not in two}
+    if not two:
+        if mesh is None or not one:
+            raise Wrong("face wants both sides of one thing at least", '"eye_l" and "eye_r", or "mouth_l" and "mouth_r"')
+        left, x0 = np.array([1., 0, 0]), float(np.mean([p[0] for p in mid.values()])) if mid else 0.
+        mid |= {k: np.array([x0, *p[1:]]) for k, p in one.items()}
+    else:
+        left = _unit(sum(_unit(P[k, "l"] - P[k, "r"]) for k in two))
+        x0 = float(np.mean([mid[k] @ left for k in two]))
+        mid |= {k: p - left * (p @ left - x0) for k, p in one.items()}
+    wide = {k: abs(float((P[k, "l"] - P[k, "r"]) @ left)) for k in two} | {k: 2 * abs(float(p @ left) - x0) for k, p in one.items()}
+    top = next((mid[k] for k in ("root", "eye", "inner", "outer") if k in mid), None)
+    low = next((mid[k] for k in ("chin", "lip", "mouth", "base") if k in mid), None)
+    up = top - low if top is not None and low is not None else np.array([0, 0, 1.]) if mesh is not None else None
+    if up is None:
+        raise Wrong("face wants something above and something below", '"eye_l", "eye_r" and "chin", or a mesh')
+    up = _unit(up - left * (up @ left))
+    found, look, u, eye = None, None, wide.get("eye"), mid.get("eye")
+    if mesh is not None and u and eye is not None:
+        t = np.float64(mesh.v)[mesh.f]
+        t = t[(abs(t - eye) < 4.5 * u).all((1, 2))]
+        for _ in range(3):                                              # upright is from the chin's front to the nose's root
+            axes = np.stack([left, up, np.cross(left, up)])
+            look = _Looks((t - eye) @ axes.T) if len(t) else None
+            found = _profile(look, 0., u, 0.) if look else None
+            if found is None:
+                break
+            lean = float(np.arctan2(*(found["root"] - found["chin"])[::-1]))
+            if abs(lean) < .01 or abs(lean) > .7:
+                break
+            up = _unit(axes[1] * np.cos(lean) + axes[2] * np.sin(lean))
+        if found is None:
+            look = None
+    axes = np.stack([left, up, np.cross(left, up)])
+    o = next(p for p in (eye, top, *mid.values()) if p is not None)
+    at = {k: ((p - o) @ axes.T)[1:] for k, p in mid.items()}            # (height, depth)
+    if found:                                                           # what is on the mesh lies where the mesh is
+        for k in ("root", "tip", "base"):
+            if k in at:
+                z = look.front(.004 * u, at[k][0])
+                at[k] = np.array([at[k][0], z]) if np.isfinite(z) else found[k]
+        at = found | at
+        at["chin"] = found["chin"]
+    at.setdefault("low", at.get("chin"))
+    # ---- in millimetres where the size tells the unit
+    size = wide.get("eye") or wide.get("outer") or wide.get("mouth") or wide.get("cheek") or 0
+    unit = 1000 if .03 < size < .2 else 10 if 3 < size < 20 else 1 if 30 < size < 200 else None
+    said = lambda x, of=" mm": f"{x * unit:.{0 if x * unit >= 10 else 1}f}{of}" if unit else f"{x:.3g}"        # noqa: E731
+    lines = [(9., f"{', '.join(map(str, odd[:6]))}: no name of a place it knows, and not looked at. Fix: eye inner outer mouth jaw cheek ear with _l or _r, root tip base lip chin crown back")] if odd else []
+
+    def out(of, x, by, what, small, large):
+        """x against its range, a share of `by`."""
+        if x is None or by is None or not np.isfinite(x) or not np.isfinite(by) or by <= 0:
+            return
+        lo, hi, most = h[of]
+        if drawn:
+            lo, hi = most - 2 * (most - lo), most + 2 * (hi - most)
+        if lo * by <= x <= hi * by or (small if x < lo * by else large) is None:
+            return
+        how = (lo * by - x if x < lo * by else x - hi * by) / ((hi - lo) * by)
+        lines.append((how, f"{what} {said(x)}, and in people {said(max(lo, 0) * by, '')} to {said(hi * by)}, mostly {said(most * by, '')}. Fix: {(small if x < lo * by else large).format(said(abs(most * by - x)))}"))
+
+    high = lambda a, b: float(at[a][0] - at[b][0]) if at.get(a) is not None and at.get(b) is not None else None        # noqa: E731
+    deep = lambda a, b: float(at[a][1] - at[b][1]) if at.get(a) is not None and at.get(b) is not None else None        # noqa: E731
+    cheeks, tall = wide.get("cheek"), high("root", "low")
+    mouth = at.get("lip", at.get("mouth"))
+    if look:
+        if cheeks is None:                                              # the widest before the ears, which stand out at once
+            for y in np.linspace(0, at["base"][0], 9):
+                last, more = None, .3 * u
+                for z in np.arange(-.15, -.95, -.05) * u:
+                    w = look.half(y, z, 2.2 * u)
+                    if not np.isfinite(w) or last and w > last + more + .025 * u:
+                        break
+                    last, more = w, min(more, max(w - last, 0)) if last else more
+                cheeks = max(cheeks or 0, 2 * (last or 0)) or None
+    out("height", tall, cheeks, "the face, from the nose's root to the chin, is", "squeezed flat: {} longer from eyes to chin, or narrower across the cheeks", "{} shorter, or wider across the cheeks")
+    out("eyes", wide.get("eye"), cheeks, "from pupil to pupil it is", "eyes {} further apart, or narrower cheeks", "eyes {} nearer together, or wider cheeks")
+    out("mouth", wide.get("mouth"), cheeks, "the mouth's width is", "{} wider", "{} narrower")
+    out("nose", high("root", "base"), tall, "the nose, root to base, is", "its base {} lower", "its base {} higher, and what is below longer")
+    if mouth is not None and at.get("root") is not None and not any(" the nose, root to base" in " " + x for _, x in lines):
+        out("lips", float(at["root"][0] - mouth[0]), tall, "the mouth lies below the nose's root by", "{} lower", "the mouth {} higher, or the chin lower")
+    out("tip", deep("tip", "base"), high("root", "base"), "the nose's tip stands before its base by", "{} further out", "{} further in")
+    out("ball", 2 * ball if ball else None, wide.get("eye"), "an eyeball's width is", "{} larger", "{} smaller, opening and lids with it: round so large a ball they lie flat")
+    out("outer", deep("root", "outer"), wide.get("eye"), "the outer corners of the eyes lie behind the nose's root by", "{} further back: the eyes turn round the face", "{} further forward")
+    ear = at.get("ear")
+    if look:
+        jaw = [look.half(at["base"][0] - .36 * high("base", "low"), z * u, 2.2 * u) for z in np.arange(-.05, -.85, -.1)] if ear is None or ear[1] < -.9 * u else []
+        jaw = 2 * float(np.nanmax(jaw)) if np.isfinite(jaw).any() else None
+        out("jaw", wide.get("jaw", jaw), cheeks, "the jaw's width, at the mouth's height, is", "{} wider", "{} narrower")
+        if cheeks:
+            y = at["base"][0] / 2
+            z = [look.front(k * .28 * cheeks, y) for k in (-1, 1)]
+            out("cheek", float(at["base"][1] - np.mean(z)), cheeks, f"the cheeks, {said(.28 * cheeks)} to the side and half way down the nose, lie behind the nose's base by", "a flat mask: {} further back there, more to the sides", "{} further forward")
+        if ball:
+            z = [look.front(s * .92 * u, 0) for s in (-1, 1)]
+            out("bulge", float(at["eye"][1] + ball - np.mean(z)), u, f"the fronts of the eyeballs stand before the skin {said(.42 * u)} outward of the pupils by", "{} further out, or what is beside them further back", "{} further in, or what is beside them further out")
+        if mouth is not None and wide.get("mouth"):
+            y, x = float(at["mouth"][0]) if "mouth" in at else mouth[0], wide["mouth"] / 2
+            lip = max(look.front(.004 * u, mouth[0] + k * u) for k in np.arange(0, .2, .02))
+            z = [look.front(s * k * x, y) for s in (-1, 1) for k in (1., 1.08)]
+            out("corner", float(lip - np.mean(z)), 2 * x, "the corners of the mouth lie behind the upper lip by", "{} further back: lips go round the teeth as round a cylinder, cheeks with them", "{} further forward")
+        p = look.t.reshape(-1, 3)
+        neck = [[look.half(y, z * u, 2.2 * u) for z in np.arange(-.6, -2.3, -.15)] for y in at["low"][0] - np.array([.4, .55, .7]) * u]
+        neck = [2 * np.nanmax(x) if np.isfinite(x).any() else np.nan for x in neck]
+        if np.isfinite(neck).all() and min(neck) > .3 * u:
+            out("neck", float(min(neck)), cheeks, "the neck's width is", "{} wider", None)
+        brow = max(look.front(.004 * u, at["root"][0] + k * u) for k in np.arange(0, .8, .05))
+        back, crown = float(p[p[:, 1] > 0][:, 2].min()), float(p[:, 1].max())
+        # Hair, a hat or a hood on it make it larger, and nothing makes it smaller; one cut off behind is no whole head.
+        if at.get("back") is None and brow - back > 1.6 * u:
+            out("skull", brow - back, tall, "the head's length, brow to back, is", "the back of the skull {} further back", None)
+        if at.get("crown") is None and crown > 1. * u:
+            out("crown", crown - float(at["low"][0]), tall, "the head's height, chin to crown, is", "the crown {} higher", None)
+        if ear is not None and brow - back > 1.6 * u and at.get("back") is None and (brow - back) < h["skull"][1] * tall:
+            out("ear", float(brow - ear[1]), brow - back, "the ear's front lies behind the brow by", "ears {} further back: the face is as deep as the skull behind it", "ears {} further forward")
+    else:
+        out("jaw", wide.get("jaw"), cheeks, "the jaw's width is", "{} wider", "{} narrower")
+        if at.get("cheek") is not None and at.get("lip") is not None and wide.get("mouth"):
+            out("corner", deep("lip", "mouth"), wide["mouth"] * 1.0, "the corners of the mouth lie behind the lips by", None, "{} further forward")
+    out("skull", deep("root", "back"), tall, "the head's length, from the nose's root to its back, is", "the back of the skull {} further back", "{} shorter behind")
+    out("crown", high("crown", "low"), tall, "the head's height, chin to crown, is", "the crown {} higher", "the crown {} lower")
+    if at.get("back") is not None:
+        out("ear", deep("root", "ear"), deep("root", "back"), "the ear's front lies behind the nose's root by", "ears {} further back: the face is as deep as the skull behind it", "ears {} further forward")
+    lines = [x for _, x in sorted(lines, key=lambda x: -x[0])][:1 if drawn else None]
+    if lines:
+        _shown({"wrong": ["face: " + x for x in lines]})
+    return lines
 
 
 def _one(x):
