@@ -382,6 +382,78 @@ def _turn_words(x):
     return x.replace("turn one side's faces over (their corners the other way round)", "m = m.outward()")
 
 
+def _pieces(f, n):
+    """Of each of n points the least point it hangs together with by the triangles f."""
+    no = np.arange(n)
+    while True:
+        least, now = no[f].min(1), no.copy()
+        for k in range(3):
+            np.minimum.at(now, no[f[:, k]], least)
+        now = now[now]
+        if (now == no).all():
+            return no
+        no = now
+
+
+def _sawn(who, m):
+    """Of a sheet cut out of a grid by leaving triangles out: its edge goes along the grid's own lines and jumps from one to the next, teeth where an outline was meant. In words, or None."""
+    if len(m.right().f) > 600000:
+        return None
+    x, to = np.unique(np.float64(m.v) + 0., axis=0, return_inverse=True)
+    f, n = to.reshape(-1)[m.f].astype(np.int64), len(x)
+    a, b = f.T.reshape(-1), f[:, [1, 2, 0]].T.reshape(-1)
+    _, e, many = np.unique(np.minimum(a, b) * n + np.maximum(a, b), return_inverse=True, return_counts=True)
+    many = np.where(a == b, 0, many[e.reshape(-1)])
+    rim, inner = many == 1, many == 2
+    if rim.sum() < 60:
+        return None
+    to, back, once = np.full(n, -1), np.full(n, -1), (np.bincount(a[rim], minlength=n) == 1) & (np.bincount(b[rim], minlength=n) == 1)
+    to[a[rim]], back[b[rim]] = b[rim], a[rim]
+    i = np.nonzero(once)[0]
+    way = np.cross(x[f[:, 1]] - x[f[:, 0]], x[f[:, 2]] - x[f[:, 0]])
+    way = np.stack([np.bincount(f.reshape(-1), np.repeat(way[:, k], 3), n) for k in range(3)], 1)
+    turn, p, q = np.zeros(n), x[i] - x[back[i]], x[to[i]] - x[i]
+    turn[i] = np.degrees(np.arctan2(np.einsum("ij,ij->i", np.cross(p, q), way[i]) / np.maximum(np.linalg.norm(way[i], axis=1), 1e-30), np.einsum("ij,ij->i", p, q)))
+    # A tooth: a turn, one edge, and as much of a turn back.
+    i = i[once[to[i]]]
+    j = to[i]
+    on = (np.abs(turn[i]) > 25) & (np.abs(turn[i]) < 100) & (np.abs(turn[j]) > 25) & (np.abs(turn[i] + turn[j]) < 20)
+    i, j = i[on], j[on]
+    # From its inner corner the line it went along, or will, goes straight on into the sheet: that is the grid's, no edge somebody drew.
+    at = np.where(turn[i] < 0, i, j)
+    way = np.where((turn[i] < 0)[:, None], x[i] - x[back[i]], x[j] - x[to[j]])
+    a, b = np.concatenate([a[inner], b[inner]]), np.concatenate([b[inner], a[inner]])
+    s = np.argsort(a)
+    a, b = a[s], b[s]
+    from_, end, on = np.searchsorted(a, at), np.searchsorted(a, at, "right"), np.zeros(len(at), bool)
+    for k in range(int((end - from_).max(initial=0))):
+        g = np.nonzero(from_ + k < end)[0]
+        d = x[b[from_[g] + k]] - x[at[g]]
+        on[g] |= np.einsum("ij,ij->i", d, way[g]) > .94 * np.linalg.norm(d, axis=1) * np.linalg.norm(way[g], axis=1)
+    i, j = i[on], j[on]
+    if len(i) < 20:
+        return None
+    # By each edge that goes round.
+    no, next_ = np.arange(n), np.where(once & (to >= 0), to, np.arange(n))
+    for _ in range(int(np.ceil(np.log2(n))) + 1):
+        no, next_ = np.minimum(no, no[next_]), next_[next_]
+    whole, area = _pieces(f, n), np.linalg.norm(np.cross(x[f[:, 1]] - x[f[:, 0]], x[f[:, 2]] - x[f[:, 0]]), axis=1) / 2
+    teeth, long = np.bincount(no[i], minlength=n), np.bincount(no[once], minlength=n)
+    for k in np.argsort(-teeth)[:3]:
+        if teeth[k] < 20 or teeth[k] < .1 * long[k]:
+            continue
+        mine = no[i] == k
+        deep = np.median(np.linalg.norm(x[j[mine]] - x[i[mine]], axis=1) * np.sin(np.radians(np.abs(turn[i[mine]]))))
+        size, p = np.linalg.norm(np.ptp(x[once & (no == k)], axis=0)), x[i[mine][mine.sum() // 2]].round(4).tolist()
+        # The outline of something flat. A body's open end is within another thing, and how it is cut there nobody sees.
+        mine = whole[f[:, 0]] == whole[k]
+        if deep * 400 > size and np.linalg.norm(np.ptp(x[f[mine]].reshape(-1, 3), axis=0)) < size * 1.1 and area[mine].sum() < size ** 2 * .65:
+            name = m.mats[m.mat[mine.argmax()]]
+            return (f"{who}: {name}, {size * 1e3:.0f} mm across, is cut out along the lines of its grid: a saw of {teeth[k]} teeth, {deep * 1e3:.2g} mm deep, as round {p}. "
+                    f"Fix: move the points of its edge onto your outline, or a grid {int(np.ceil(deep * 400 / size))} times as fine")
+    return None
+
+
 class _Seen(dict):
     """What a look, a check or a bake said: of the mesh as it was then, not of what is made of it."""
 
@@ -619,6 +691,8 @@ class Mesh:
         """With no more than so many triangles, or no farther off than error= metres. keep=: more of them left in some places, a number a point or a triangle, 1 as usual and
         8 for eight times as many: low = m.fewer(tris=6000, keep=1 + 7 * np.exp(-(np.linalg.norm(m.v - eye, axis=1) / .03) ** 2))."""
         said_ = {n: x for n, x in (("tris", tris), ("error", error)) if x is not None}
+        if saw := _sawn("fewer", self):
+            _shown({"wrong": [saw]})
         if keep is None and (k.keys() - {"mat"} or error is not None or tris is None or not 4 <= tris < len(self.f) or self.uv is not None or self.n is not None):
             return self.__getattr__("fewer")(**said_, **k)
         mat = k.pop("mat", None)
@@ -720,8 +794,11 @@ class Mesh:
 
     def normals(self, sharp=50):
         """A copy with n, (m, 3, 3), by corner, edges sharper than so many degrees left sharp: before a bake, which is made for them; and with uv also t, tangents (m, 3, 4) as engines make them."""
-        r = _job("normals", [self._arrays()], sharp=sharp)["arrays"]
-        return self.copy(n=r["n"], t=r.get("t"))
+        r = _job("normals", [self._arrays()], sharp=sharp)
+        o = self.copy(n=r["arrays"]["n"], t=r["arrays"].get("t"))
+        if "wrong" in r:
+            o.told = {**o.told, "wrong": [*o.told.get("wrong", ()), *_shown(r)["wrong"]]}
+        return o
 
     def bake(self, high=None, size=1024, want=None, by=None, cage=None, margin=None, sharp=60):
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
@@ -977,6 +1054,8 @@ class Mesh:
             if hulls:
                 at = np.cumsum([0] + [len(h.v) for h in hulls])
                 files.append({"v": np.concatenate([h.v for h in hulls]).astype(np.float32), "f": np.concatenate([h.f + b for h, b in zip(hulls, at)]).astype(np.uint32), "each": np.array([[len(h.v), len(h.f)] for h in hulls], np.uint32)})
+        if not stem.startswith(_FOLDER + "/") and (saw := _sawn("write", self)):
+            self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [saw]})["wrong"]]}
         done = [_job("write", [x for x in files if x], **o)["path"]]
         done += self._groomed(stem)
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
@@ -1126,9 +1205,9 @@ def _asks(who, f, lo, hi):
     return says, at
 
 
-def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
+def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
     """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
-    Where it goes out of lo..hi it is cut flat, and said. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell."""
+    Where it goes out of lo..hi it is cut flat, and said if that box is only a little too small. crumbs=.005: loose pieces no larger than that go, as noise leaves them. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell."""
     lo, hi = np.float64(lo), np.float64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
@@ -1136,20 +1215,36 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
 
     ends = lo + .5 * cell, lo + (n - .5) * cell
     says, at = _asks("surface", f, *ends)
-    # Said before the long work: the box may be too small by mistake.
-    cut = {}
+    # Said before the long work. A form that goes on is cut there on purpose, or nobody would have put the wall there; one that ends right behind it was to be whole.
+    note, fits, over = {}, [lo.copy(), hi.copy()], []
     for k in range(3):
-        u = [np.linspace(ends[0][i], ends[1][i], int(min(max(n[i], 2), 40))) for i in range(3)]
         for side in (0, 1):
-            u[k] = ends[side][k:k + 1]
-            p = np.stack(np.meshgrid(*u, indexing="ij"), -1).reshape(-1, 3)
-            p = p[says(p) < 0]
-            if len(p):
-                cut["xyz"[k] + f" = {ends[side][k]:.4g}"] = p.mean(0).round(4).tolist()
-    note = {"cut": ["surface: the skin goes out of lo..hi and is cut flat there: " + ", ".join(f"{a} round {p}" for a, p in cut.items())]} if cut else {}
-    if cut:
+            def inside(cells, also=np.zeros((0, 3)), k=k, side=side):
+                u = [np.linspace(ends[0][i] - max(cells, 0) * cell, ends[1][i] + max(cells, 0) * cell, int(min(max(n[i], 2), 40))) for i in range(3)]
+                u[k] = ends[side][k:k + 1] + (2 * side - 1) * cells * cell
+                p = np.stack(np.meshgrid(*u, indexing="ij"), -1).reshape(-1, 3)
+                also = also.copy()
+                also[:, k] = u[k][0]        # a thin limb goes through between the others
+                p = np.concatenate([p, also])
+                return p[says(p) < 0]
+            p = inside(0)
+            if not len(p):
+                continue
+            try:
+                with np.errstate(all="ignore"):
+                    far = next((d for d in (.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64) if d <= max(3, .2 * n[k]) and not len(inside(d, p))), None)
+                if far is None or far > max(3, .02 * n[k]) and len(inside(-far)) < 2 * len(p):
+                    continue
+            except Exception:       # an f that knows nothing outside of the box
+                continue
+            fits[side][k] = ends[side][k] + (2 * side - 1) * (far + 1) * cell
+            over.append(f"{'xyz'[k]} = {ends[side][k]:.4g} round {p.mean(0).round(4).tolist()}")
+    if over:
+        note["cut"] = [f"surface: lo..hi is a little too small: the skin is cut flat at {', '.join(over)}, and ends right behind that. Fix: " + ", ".join(f"{a} = ({', '.join(f'{x:.4g}' for x in b)})" for a, b, c in zip(("lo", "hi"), fits, (lo, hi)) if (b != c).any())]
         _shown({"wrong": note["cut"]})
     o, hole, steep = _skinned(at, lo, n, cell, mat, loose, fit)
+    if crumbs:
+        o = _swept(o, crumbs)
     wrong = []
     if steep:
         note["steep"] = "surface: f grows {0:.2g} times as fast as metres do at {1}, and {2:.1f} million places more were asked where it is steep. Fix: divide what is steep there by {0:.2g}".format(*steep)
@@ -1383,6 +1478,22 @@ def _png(path, x):
     h, w = x.shape[:2]
     with open(path, "wb") as o:
         o.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(np.concatenate([np.zeros((h, 1), np.uint8), x.reshape(h, -1)], 1).tobytes(), 1)) + part(b"IEND", b""))
+
+
+def _swept(m, crumbs):
+    """Without the pieces that are no larger than so many metres any way; the largest stays."""
+    if not 0 < crumbs < np.inf:
+        raise Wrong(f"surface: crumbs={crumbs!r}: how large a loose piece may be and still goes, metres", "crumbs=.005")
+    f = m.f.astype(np.int64)
+    no = _pieces(f, len(m.v))
+    lo, hi = np.full((len(no), 3), np.inf), np.full((len(no), 3), -np.inf)
+    np.minimum.at(lo, no, m.v)
+    np.maximum.at(hi, no, m.v)
+    long = np.where(hi < lo, 0, hi - lo).max(1)
+    on = (long > crumbs) | (long == long.max())
+    f = f[on[no[f[:, 0]]]]
+    used, f = np.unique(f, return_inverse=True)
+    return Mesh(m.v[used], f.reshape(-1, 3), mat=m.mats[0])
 
 
 def _skinned(at, lo, n, cell, mat, loose, fit):
