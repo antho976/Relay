@@ -21,6 +21,7 @@ static char top[40];
 static const char *aglow = "";               // what the first ball's material has besides
 static void words(Mem *m, Bytes *b, const char *t) { bytes_put(m, b, (const uint8_t *)t, strlen(t)); }
 /// Balls of a base colour each, .2 m wide and .25 m apart along x, one node each: "b0", "b1", ..
+static double sunk;                    // how much lower than the others the last ball lies
 static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, float wide_) {
     enum { UP = 24, ROUND = 48 };
     Bytes bin = {0}, js = {0}, out = {0};
@@ -42,7 +43,7 @@ static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, fl
     words(m, &js, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[");
     for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s%zu", i ? "," : "", i));
     words(m, &js, "]}],\"nodes\":[");
-    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"b%zu\",\"mesh\":%zu,\"translation\":[%g,0.1,0]}", i ? "," : "", i, i, (double)i * .25));
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"b%zu\",\"mesh\":%zu,\"translation\":[%g,%g,0]}", i ? "," : "", i, i, (double)i * .25, i + 1 == n ? .1 - sunk : .1));
     words(m, &js, "],\"meshes\":[");
     for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"indices\":2,\"material\":%zu}]}", i ? "," : "", i));
     words(m, &js, "],\"materials\":[");
@@ -110,6 +111,15 @@ static int asks(void) {
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"size\":[0.2,0.2,null]}"), "100 times too large: a .glb is in metres, so multiply its points by 0.01", "the brief says how large it is");
     balls(&m, "a.glb", THREE, 1, .2f);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "100 times too small", "and back");
+    // One that lies in the ground the others stand on is told of by how deep, and a hair's breadth is not; nor where nothing stands, or all of it goes far down.
+    static const struct { double by; size_t n; const char *is; } SUNK[] = {{.03, 3, "\"under\":\"M2 goes 30 mm under z = 0, at [0.5, 0, -0.03]\""}, {.001, 3, NULL}, {.03, 1, NULL}, {.15, 3, NULL}};
+    for (size_t i = 0; i < sizeof SUNK / sizeof *SUNK; i++) {
+        sunk = SUNK[i].by;
+        balls(&m, "a.glb", THREE, SUNK[i].n, .2f);
+        q = ASK("{\"path\":\"a.glb\",\"show\":\"color\"}");
+        if (SUNK[i].is) has(q, SUNK[i].is, "a ball in the ground"); else hasnt(q, "\"under\"", "none to tell of");
+    }
+    sunk = 0.;
     // An orange glow is salmon at 4: said once, in a lit look; at 1.5 it is orange, and a white one is white at any.
     #define GLOW(c, power) ",\"emissiveFactor\":" c ",\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":" power "}}"
     static const struct { const char *is; bool tells; } LIT[] = {{GLOW("[1,0.1946,0.0103]", "4"), true}, {GLOW("[1,0.1946,0.0103]", "1.5"), false}, {GLOW("[1,0.8,0.6]", "12"), false}, {GLOW("[0.03,0.35,1]", "6"), true}};

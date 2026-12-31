@@ -925,6 +925,71 @@ few = worn.fewer(tris=1500).unwrap(512)
 folds = few.bake(worn, 512)
 told("and its folds are baked onto fewer", folds["normal"].std() > 5 and few.told.get("missed", 0) < .03, str(few.told)[:150])
 
+# As the program writes it the module knows every call: a guess is refused before anything is made, and what is there is not.
+subprocess.run([os.environ["RELAY_ART"], "door", "written.py"], check=True, capture_output=True)
+sys.path.insert(0, os.getcwd())
+import written as wr  # noqa: E402
+
+for who, at in (("m", "solid.box((1, 1, 1))"), ("edit", "solid.box((1, 1, 1)).edit()"), ("asset", "a"), *((k, k) for k in ("solid", "cloth", "forge", "world", "tex"))):
+    try:
+        ra._job("make", [], say=f"fail(str(dir({at})))")
+        odd = "nothing"
+    except ra.Wrong as e:
+        odd = set(json.loads(e.why[e.why.index("["):e.why.rindex("]") + 1])) ^ set(wr._CALLS[who].split())
+    told(f"every call of {who} is known", not odd, str(odd))
+one = wr.Mesh(low.v, low.f)
+told("only what is there is there", hasattr(one, "smooth") and hasattr(one, "comb") and hasattr(wr.solid, "box") and not any(hasattr(*x) for x in ((one, "nearest_to"), (wr.solid, "bx"), (wr.tex, "lik"), (wr.asset, "boltt"))))
+for call, word in ((lambda: one.nearest(np.zeros((9, 3))), "a mesh has no nearest"), (lambda: one.unwarp(), "Fix: m.unwrap"), (lambda: one.decimate(9), "m.fewer(tris="), (lambda: one.vertices, "Fix: m.v"), (lambda: one.rotate(9), "m.move(rot="),
+                   (lambda: wr.solid.sphere(.1), "ra.solid.ball"), (lambda: one.edit().extrud("top"), "Fix: .extrude")):
+    try:
+        call()
+        told(word, False, "nothing is said")
+    except AttributeError as e:
+        told(word, word in str(e) and isinstance(e, wr.Wrong), str(e))
+# Looks under a name that no triangle has.
+named = ra.Mesh(low.v, low.f)
+named.looks = {"Skin": {"color": "#aa7766"}}
+named.write("named.glb")
+said = named.told.get("wrong", [])
+told("looks that nothing wears are told of", len(said) == 1 and said[0].startswith("material Body has no look; the looks given are Skin"), str(said))
+named.look(show="color")
+told("and in a look", said[0] in named.told.get("wrong", ()))
+named.mats[0] = "Skin"
+named.told = {}
+named.write("named.glb")
+bare = ra.Mesh(low.v, low.f)
+bare.write("bare.glb")
+told("but not looks that are worn, or none at all", not named.told.get("wrong") and not bare.told.get("wrong"), str((named.told, bare.told)))
+# Hair on a ball that lies on a slab: hanging through the ground it stands on, or lying on it.
+lies = ball(size=(.05, .05, .05), at=(0, 0, .05), mat="Skin")
+way = lies.v - (0, 0, .05)
+way = way / np.linalg.norm(way, axis=1, keepdims=True)
+roots = np.repeat(lies.v[lies.f].mean(1), 8, 0) + np.random.default_rng(1).normal(size=(8 * len(lies.f), 3)) * 4e-4
+out = roots - (0, 0, .05)
+out /= np.linalg.norm(out, axis=1, keepdims=True)
+flat = np.stack([-out[:, 1], out[:, 0], 0 * out[:, 0]], 1) + 1e-6
+flat /= np.linalg.norm(flat, axis=1, keepdims=True)
+t = np.linspace(0, 1, 8)[None, :, None]
+up_, lay_ = roots[:, None] + .02 * t * out[:, None], roots[:, None] + .02 * t * (flat + .1 * out)[:, None]
+for what, hair, stands, sinks in (("standing", up_, 90, True), ("lying", lay_, 6, False)):
+    fur_ = lies.strands("fur", lines=hair, tris=8000)
+    told(f"how {what} hair stands is told", abs(float(fur_.told["stand"].split()[0]) - stands) < 4, fur_.told["stand"])
+    whole = lies + fur_
+    whole.write("fur.glb")
+    said = whole.told.get("wrong", [])
+    told(f"{what} hair under the ground: {sinks}", any("under z = 0, where Skin stands" in x for x in said) == sinks, str(said))
+    under = ra.ask("look", path="fur.glb", show="color", from_="front").get("under", "")
+    told("and a look says how deep", ("Fur goes" in under) == sinks, under)
+above = up_.copy()
+above[..., 2] = np.maximum(above[..., 2], 0)
+fur_ = lies.strands("fur", lines=above, tris=8000)
+told("strips go no lower than their hairs", fur_.v[:, 2].min() > -5e-4, f"{fur_.v[:, 2].min() * 1e3:.2f} mm")
+face = np.cross(*(fur_.v[fur_.f[:, k]] - fur_.v[fur_.f[:, 0]] for k in (1, 2)))
+large = np.linalg.norm(face, axis=1)
+face, skin_ = face / np.maximum(large, 1e-20)[:, None], fur_.v[fur_.f].mean(1) - (0, 0, .05)
+steep = (large > 1e-6) & (np.abs((face * skin_).sum(1)) < .3 * np.linalg.norm(skin_, axis=1)) & (fur_.v[fur_.f].min(1)[:, 2] > .02)
+told("a card that stands is lit by its own face", steep.sum() > 50 and np.percentile((fur_.n[steep].mean(1) * face[steep]).sum(1), 10) > .5, f"{steep.sum()} of them, {np.percentile((fur_.n[steep].mean(1) * face[steep]).sum(1), 10):.2f}")
+
 for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
                          ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),

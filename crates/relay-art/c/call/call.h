@@ -138,5 +138,6 @@ CallInstead call_instead(Star *s, Text message);
 RTextOpt call_python(Star *s, Text source, uint32_t line, uint32_t col);
 /// advice.c: a better fix than the nearest name for what was told; and, where nothing better is known, the call written whole.
 bool call_advised(Star *s, Text source, CallWrong *o);
+Text call_for_python(Mem *m);                                    // the names of its calls, and what is meant by others, for relay_art.py
 void call_shown(Star *s, Text source, CallWrong *o);
 extern const char *const call_EXAMPLES[]; extern const size_t call_N_EXAMPLES;           // one of every call that something must be said to
