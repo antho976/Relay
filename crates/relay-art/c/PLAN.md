@@ -514,7 +514,19 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 ## Faces (31 Dec 2026, art-c-faces2)
 - `ra.face` (door/relay_art.py) measures a maker's own head against `_FACE`. Read there: NIOSH's table 8, MediaPipe's and OpenFace's mean faces. Quoted from memory, for their pages refuse to be read: Arnett's
   depths, Hertel's measure, and that the ear lies half way (ANSUR 1988): a better table goes in there. People drawn by dice from NIOSH's spreads: 2 to 3 in 100 are told a line.
+- A seam at the side of the face (31 Dec, art-c-headform): how tightly the skin turns inward between eye and ear (`_seam`). The eight ready people have 1.3 / the way between the pupils at the most, a lean
+  head drawn by lines 1.1, heads of melted balls (own-warden-mirufi, -satobu, a first trial) 3 to 7: said from 2.2 on. Not held against a scan of anybody.
 - Not seen by it: cheekbones, a jaw's corner, how round a nose's ridge or a lip's edge is, a groove at the temple, whether a woman looks one. A face it is silent about may be a bad one.
+
+## A form by where its skin is (31 Dec 2026, art-c-headform)
+- Why heads were mannequins: a model knows where a face's skin is (a profile, a brow, a cheekbone, in millimetres) and could only say where balls lie whose melted sum may come there. With much the same
+  numbers as balls the head had seams at every joint after four rounds; by lines it was a man at the first. `ra.through` is that: the smoothest field (distance cubed of each point, `sums_through`) that is 0 on
+  the lines and rises outward from them. Out is square to the line on the side the rough form says; solved a second time with the ways the first skin has.
+- Tried, and no use: that smooth field taken off a rough form's own (it gives back the rough form and all is 0), and places moved so that a rough form comes to lie on the lines (it folds beside a nose).
+- numpy solves for all points at once: 1700 (a head by 35 lines, a place each 4 mm, one half) 0.5 s a turn, 6000 the most. Each place asked costs all points: some 2 million places a second on four threads; were it too slow, a grid
+  of it in bricks would do, for nothing in it is finer than half a step.
+- Lines that cross a few tenths of a mm apart leave a dent one sees: they are led together, and from a quarter of a step on it is said.
+- Clay in `view` has hard black shadows with steps in them, and hides a face's form: Blender's clay of the same head shows what is good and bad there. Left as it is (view/lit.c was in another's hands that day).
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

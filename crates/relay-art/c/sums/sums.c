@@ -918,3 +918,26 @@ int64_t sums_melt(const float *a, const float *b, const float *r, const uint32_t
     shared(n, threads, melt_lot, &t);
     return atomic_load(&t.bad.bad);
 }
+
+// ---- the smoothest field through points: distance cubed of each. Every point tells everywhere, so all are summed for each place, in doubles: they all but cancel.
+typedef struct { const SumsAt *at; const double *p, *share, *even; size_t many; float *out; Bad bad; } Smooth;
+static void through_lot(void *of, size_t from, size_t to, uint32_t who) {
+    Smooth *s = of;
+    (void)who;
+    for (size_t at = from; at < to; at += HAND) {
+        const size_t n = to - at < HAND ? to - at : HAND;
+        double x[HAND] = {0}, y[HAND] = {0}, z[HAND] = {0}, sum[HAND];
+        if (!places(s->at, at, n, x, y, z, &s->bad)) return;
+        for (size_t i = 0; i < HAND; i++) sum[i] = s->even[0] + s->even[1] * x[i] + s->even[2] * y[i] + s->even[3] * z[i];
+        for (size_t k = 0; k < s->many; k++) {
+            const double px = s->p[k * 3], py = s->p[k * 3 + 1], pz = s->p[k * 3 + 2], w = s->share[k];
+            for (size_t i = 0; i < HAND; i++) { const double a = x[i] - px, b = y[i] - py, c = z[i] - pz, r = a * a + b * b + c * c; sum[i] += w * (r * sqrt(r)); }
+        }
+        for (size_t i = 0; i < n; i++) s->out[at + i] = (float)sum[i];
+    }
+}
+int64_t sums_through(const SumsAt *at, const double *point, const double *share, size_t many, const double even[4], float *out) {
+    Smooth s = {.at = at, .p = point, .share = share, .even = even, .many = many, .out = out, .bad = {-1}};
+    shared(at->n, at->threads, through_lot, &s);
+    return atomic_load(&s.bad.bad);
+}

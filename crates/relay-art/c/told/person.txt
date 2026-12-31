@@ -15,4 +15,4 @@ render("mara", of={"of": "SK_Mara", "clip": "Idle"}, light="soft", floor="#3b332
 ```
 relay-art build x.star, then render x.star name=mara draft=true: quick; film x.star clip=Idle: the move in clay.
 A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its fur too. A prop: art_spec("core").
-Metres everywhere; clothes in the order they are put on; a cape or a sash hangs with f.add(.., swing=True), a skirt by itself; f.gloves(..) before f.grip(..).
+Metres everywhere; clothes in the order they are put on; a cape or a sash hangs with f.add(.., swing=True), a skirt by itself.
