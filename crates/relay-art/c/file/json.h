@@ -19,15 +19,18 @@ struct JsonPair { const char *key; size_t len; Json is; };
 typedef struct { char why[160]; size_t line, column; } JsonWrong;
 bool json_read(Mem *m, const void *text, size_t n, Json *out, JsonWrong *w);
 
-/// What is at a place of a list, or under a key; null where there is nothing, or `j` is no list or object.
-const Json *json_at(const Json *j, uint64_t i);
-const Json *json_get_n(const Json *j, const char *key, size_t len);
-static inline const Json *json_get(const Json *j, const char *key) { return json_get_n(j, key, strlen(key)); }
+/// `j` is a thing everywhere, never none: `clang --analyze -Xclang -analyzer-config -Xclang suppress-null-return-paths=false` tells of a way by which none
+/// comes here (NonNullParamChecker), and the checkers of whoever hands one over.
+#define A_JSON __attribute__((nonnull(1)))
+/// What is at a place of a list, or under a key; null where there is nothing, or `j` is no list or object: a Json of that kind, never none.
+A_JSON const Json *json_at(const Json *j, uint64_t i);
+A_JSON const Json *json_get_n(const Json *j, const char *key, size_t len);
+A_JSON static inline const Json *json_get(const Json *j, const char *key) { return json_get_n(j, key, strlen(key)); }
 /// The number, if it is one of this kind: whole and not below zero; any that is finite.
-bool json_u64(const Json *j, uint64_t *out);
-bool json_f64(const Json *j, double *out);
-static inline uint64_t json_u64_or(const Json *j, uint64_t other) { uint64_t x; return json_u64(j, &x) ? x : other; }
-static inline bool json_is(const Json *j, const char *text) { size_t n = strlen(text); return j->kind == JSON_TEXT && j->n == n && !memcmp(j->text, text, n); }
+A_JSON bool json_u64(const Json *j, uint64_t *out);
+A_JSON bool json_f64(const Json *j, double *out);
+A_JSON static inline uint64_t json_u64_or(const Json *j, uint64_t other) { uint64_t x; return json_u64(j, &x) ? x : other; }
+A_JSON static inline bool json_is(const Json *j, const char *text) { size_t n = strlen(text); return j->kind == JSON_TEXT && j->n == n && !memcmp(j->text, text, n); }
 
 /// Writing, thing by thing: the commas, colons and lines are put in as needed. Whoever writes closes what they open.
 typedef struct { Mem *m; Bytes to; bool pretty, first, keyed; unsigned deep; } JsonOut;
