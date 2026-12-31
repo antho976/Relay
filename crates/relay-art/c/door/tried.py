@@ -140,6 +140,16 @@ half_ = ball(60).copy()
 over_ = half_.v[half_.f][:, :, 2].min(1) > 0
 half_ = ra.Mesh(half_.v, half_.f[over_]).unwrap(512)
 half_.bake(ball(300), 512, want="normal")
+# A number of one's own that begins again after a turn, and those that only jump.
+pipe_ = ball(60, size=(.05, .05, .2)).unwrap(512)
+turn_ = np.arctan2(pipe_.v[:, 1], pipe_.v[:, 0]) / (2 * np.pi) + .5
+begins_ = lambda x: [w for w in (pipe_.bake(size=512, want="p", by={"u": x}), pipe_.told.get("wrong", ()))[1] if "begins again" in str(w)]
+told("a number that begins again is said, with its turn", len(begins_(turn_)) == 1 and '(x, 1)' in str(begins_(turn_)), str(pipe_.told)[:300])
+told("a mask, planks and a sine are not", not any(begins_(x) for x in ((turn_ > .5) * 1., np.floor(turn_ * 7) * .618 % 1, np.sin(turn_ * 2 * np.pi), pipe_.v[:, 2])), str(pipe_.told)[:300])
+told("nor one whose turn is given", not begins_((turn_, 1.)), str(pipe_.told)[:300])
+round_ = pipe_.bake(size=512, want="p mask", by={"u": (turn_, 1.)})
+off_ = np.abs((np.arctan2(round_["p"][..., 1], round_["p"][..., 0]) / (2 * np.pi) + .5 - round_["u"] + .5) % 1 - .5)[(round_["mask"] > 0) & (np.hypot(round_["p"][..., 0], round_["p"][..., 1]) > .01)]
+told("and it is right on the seam as well", off_.max() < .01, f"{off_.max():.4f}")
 told("a cut edge does not set how far it looks", half_.told["cage"] < .1 * np.ptp(half_.v[:, 0]) and not half_.told.get("wrong"), str(half_.told))
 # What stands beside it in the heavy mesh is not its detail, though it hangs over it; what is laid on it is. Nobody says how far to look.
 def slab(at, half):
@@ -378,6 +388,9 @@ def gaps(m):
 told("one that is cut off where it goes on is closed flat, and nothing is said", not half.told and gaps(half) == 0 and abs(half.v[:, 0].min() + .05) < .006, f"{half.told} {gaps(half)}")
 short = ra.surface(egg, (-.12, -.12, -.092), (.12,) * 3, .006)
 told("a box a little too small is said, with the one that would do", "a little too small" in str(short.told) and "z = -0.08" in str(short.told) and "lo = (-0.12, -0.12, -0.1" in str(short.told) and "hi" not in str(short.told).split("Fix")[1], str(short.told))
+# Two legs that go on below the box, as they flare: the sliver at its side by that open end goes when the end is trimmed.
+flare_ = ra.surface(lambda p: np.maximum(np.hypot(p[:, 0], p[:, 1]) - .05 - .5 * np.maximum(-p[:, 2], 0), p[:, 2] - .06), (-.0985, -.12, -.1), (.12, .12, .08), .004)
+told("a sliver beside an end that is cut open on purpose is not told", "too small" not in str(flare_.told), str(flare_.told))
 whole = eval(short.told["cut"][0].split("lo = ")[1])
 told("and that box does", not ra.surface(egg, whole, (.12,) * 3, .006).told, str(whole))
 rod = lambda p: np.maximum(np.hypot(p[:, 0], p[:, 1]) - .02, np.abs(p[:, 2]) - .3)
@@ -666,6 +679,13 @@ told("bodies of lines keep to their triangles and say nothing", 7000 < len(body_
 told("and lie about their lines", np.sqrt(((body_.v[::7, None] - np.concatenate([fan_.reshape(-1, 3), tail_.reshape(-1, 3)])[None]) ** 2).sum(-1)).min(1).max() < .03, "")
 told("a line drawn from its tip is said", "runs against" in str(beast_.strands("fur", sheets=[np.where(np.arange(12)[:, None, None] == 5, fan_[:, ::-1], fan_)], tris=5000).told.get("wrong")), "")
 told("too few triangles for them are said", "are few for it" in str(beast_.strands("fur", sheets=[fan_, tail_] * 3, tris=300).told.get("wrong")), "")
+# A bust that ends in a sharp edge, and a tail that hangs past it: what is nearest there looks anywhere, and the tail is not in it.
+cone_ = np.float32([[r * np.cos(a), r * np.sin(a), s * .02 * (1 - r / .1)] for s in (1, -1) for r in (1e-4, .03, .06, .09, .1) for a in np.arange(48) * np.pi / 24])
+ring_ = lambda b, i, j: [[b + j * 48 + i, b + (j + 1) * 48 + (i + 1) % 48, b + j * 48 + (i + 1) % 48], [b + j * 48 + i, b + (j + 1) * 48 + i, b + (j + 1) * 48 + (i + 1) % 48]]
+cone_ = ra.Mesh(cone_, np.uint32([t if not b else t[::-1] for b in (0, 240) for j in range(4) for i in range(48) for t in ring_(b, i, j)]))
+hangs_ = ra.tress(np.float32([[.1 + .004 * k, 0, .002 - .016 * k] for k in range(12)]), wide=np.full(12, .02))
+hung_ = cone_.strands("fur", "Tail", sheets=[hangs_], tris=6000, root="#402010")
+told("a tail below a sharp edge stays by its lines", np.sqrt(((hung_.v[:, None] - hangs_.reshape(-1, 3)[None]) ** 2).sum(-1)).min(1).max() < .02, "")
 both_ = beast_ + beast_.strands("fur", **{**near_, "strands": 5000}, real=True) + whisk
 names_ = both_.write("SK_real.glb", far=[.5])
 told("written beside it once", [n for n in names_ if "Groom" in n] == ["SK_real_Groom.abc", "SK_real_Groom.json"] and json.load(open("SK_real_Groom.json"))["strands"] == 5003 and open("SK_real_Groom.abc", "rb").read(5) == b"Ogawa", str(names_))
