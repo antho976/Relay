@@ -603,11 +603,35 @@ static bool more_from(const High *h, V3 p, uint32_t mat, V3 out, float start, Hi
     *o = first.tri != NONE ? first : near.tri != NONE ? near : any;
     return o->tri != NONE;
 }
+/// Where what was found lies `far` off, more than a thirtieth of the thing, and there is air under it and then the heavy surface, right there: that is it, and the other is the next fin's,
+/// whose own light side is not given when one part of a thing is baked against the whole of it. What stands on it, or hangs close over it, is its detail, however high.
+static bool right_there(const High *h, V3 p, uint32_t mat, V3 out, float far, Hit *o) {
+    const Tree *t = &h->more;
+    const float near = far * .1f, clear = far * .25f, top = far + near;
+    const V3 from = add(p, mul(out, top)), way = mul(out, -1.f);
+    Walk w;
+    w.t = t; w.way = way; w.n = 0;
+    if (!wide_passes(&t->wide, 0, from, way, top + near, walk_on, &w)) return false;
+    Hit best = {FLT_MAX, NONE};
+    for (size_t i = 1; i < w.n; i++) {
+        const float up = top - SPOT(w.at, i).t;
+        if (!SPOT(w.at, i).in || fabsf(up) > near) continue;
+        if (SPOT(w.at, i - 1).in || SPOT(w.at, i).t - SPOT(w.at, i - 1).t < clear) continue;
+        if (others_own(h, mat, AT(t->face, SPOT(w.at, i).tri), add(p, mul(out, up)), fabsf(up))) continue;
+        if (best.tri == NONE || fabsf(up) < fabsf(h->cage - best.t)) best = (Hit){h->cage - up, SPOT(w.at, i).tri};
+    }
+    if (best.tri == NONE) return false;
+    *o = best;
+    return true;
+}
 static bool more_met(const High *h, V3 p, uint32_t mat, V3 out, Hit *o) {
     if (h->more.folds) return tree_met(&h->more, add(p, mul(out, h->cage)), mul(out, -1.f), h->cage, o);
     // From no farther out than its detail lies there: past that is the next layer, or another spike's side. What finds nothing so looks from farther.
     const Reach r = whose_reach(&h->whose, p);
-    return (r.from < h->cage && more_from(h, p, mat, out, r.from, o)) || more_from(h, p, mat, out, leastf(r.most, h->cage), o);
+    if (!((r.from < h->cage && more_from(h, p, mat, out, r.from, o)) || more_from(h, p, mat, out, leastf(r.most, h->cage), o))) return false;
+    const float far = fabsf(h->cage - o->t);
+    if (h->whose.cells.n && far > h->most_cage * .3f) (void)right_there(h, p, mat, out, far, o);
+    return true;
 }
 /// Whether a place of the light mesh lies within another piece of it, as the root of a finger does in a palm: nobody sees it.
 static bool buried(const High *h, V3 p, V3 n) {

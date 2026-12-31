@@ -146,6 +146,20 @@ got = plate.bake(bare_ + slab((.15, 0, .02), (.12, .05, .005)), 512, want="heigh
 told("a neighbour over a part of it is not baked onto it", np.abs(got["height"]).max() < 1e-4 and not plate.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {plate.told}")
 got = plate.bake(bare_ + slab((.03, 0, .012), (.02, .02, .004)), 512, want="height mask")
 told("and what is laid on it is", abs(got["height"].max() - .006) < 1e-4, f"{got['height'].max() * 1e3:.2f} mm")
+# One fin of a comb against the whole comb: the next fin is not its detail, though nothing light stands for it.
+def comb(fins, step=.007, high=.06, thick=.002):
+    at = [(0, -.01)] + [p for k in range(fins) for p in ((k * step, high), (k * step + thick, high), (k * step + thick, 0), ((k + 1) * step, 0))[:4 if k < fins - 1 else 3]] + [((fins - 1) * step + thick, -.01)]
+    at = np.array(at)
+    at = np.concatenate([a + (b - a) * np.arange(n)[:, None] / n for a, b in zip(at, np.roll(at, -1, 0)) for n in [max(int(np.linalg.norm(b - a) / .001), 1)]])
+    n, m = len(at), 101
+    i, j = [x.ravel() for x in np.meshgrid(np.arange(n), np.arange(m - 1), indexing="ij")]
+    a, b, c, d = i * m + j, (i + 1) % n * m + j, (i + 1) % n * m + j + 1, i * m + j + 1
+    return ra.Mesh(np.float32(np.stack([np.repeat(at[:, 0], m), np.tile(np.linspace(-.05, .05, m), n), np.repeat(at[:, 1], m)], -1)), np.concatenate([np.stack([a, b, c], -1), np.stack([a, c, d], -1)]), mat="Body")
+whole_ = comb(5)
+fin = ra.Mesh(whole_.v, whole_.f[whole_.v[whole_.f][:, :, 0].mean(1) < .0025], mat="Body").normals(sharp=50).unwrap(512)
+rough_ = whole_.v + .0003 * np.float32(np.sin(whole_.v[:, 1:2] * 900) * np.sin(whole_.v[:, 2:] * 800)) * [1, 0, 0]
+got = fin.bake(ra.Mesh(np.float32(rough_), whole_.f, mat="Body"), 512, want="height mask")
+told("a part against the whole takes its own surface, not the next fin's", .0002 < np.abs(got["height"]).max() < .001 and not fin.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {fin.told}")
 # Two pieces of UVs that touch: said where the pictures differ over the line, once for one mesh, and not where they are alike.
 two = ra.Mesh(np.float32([[0, 0, 0], [.1, 0, 0], [.1, .1, 0], [0, .1, 0], [.2, 0, 0], [.3, 0, 0], [.3, .1, 0], [.2, .1, 0]]), [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)], mat="Body",
               uv=np.float32([[0, 0], [.5, 0], [.5, 1], [0, 0], [.5, 1], [0, 1], [.5, 0], [1, 0], [1, 1], [.5, 0], [1, 1], [.5, 1]]).reshape(4, 3, 2))
