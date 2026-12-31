@@ -750,9 +750,20 @@ static int meant(void) {
     return 0;
 }
 /// The picture of a program that was replaced was given for the new one's: whoever mended the renderer saw no change.
-static int newer(void) {
+/// By a copy of this program: the tests beside it run from the same file, and what those had kept a moment ago was an older program's once it was dated here (`laid` failed for that).
+static int newer(int n) {
     char at[] = "/tmp/art-newer-XXXXXX", star[64];
     if (!mkdtemp(at)) SAY("no folder\n");
+    if (n == 1) {
+        char own[4096], does[4400];
+        const ssize_t long_ = readlink("/proc/self/exe", own, sizeof own - 1);
+        if (long_ <= 0) SAY("no program\n");
+        own[long_] = 0;
+        snprintf(does, sizeof does, "cp '%s' %s/own && %s/own newer 2", own, at, at);
+        const int end = system(does);
+        folder(at, true);
+        return end ? 1 : 0;
+    }
     snprintf(star, sizeof star, "%s/a.star", at);
     FILE *f = fopen(star, "wb");
     if (!f || fwrite(RECIPE, 1, sizeof RECIPE - 1, f) != sizeof RECIPE - 1 || fclose(f)) SAY("no file to be had\n");
@@ -766,7 +777,6 @@ static int newer(void) {
         shown(&a);
         if (!a.good || a.cached != (i & 1)) SAY("%s: %s\n", HOW[i], a.cached ? "the kept one" : "drawn anew");
     }
-    if (utimensat(AT_FDCWD, "/proc/self/exe", (const struct timespec[]){{.tv_nsec = UTIME_OMIT}, was.st_mtim}, 0)) SAY("the program cannot be dated\n");
     folder(at, true);
     printf("the picture of an older program is drawn anew\n");
     return 0;
@@ -776,5 +786,5 @@ int main(int argc, char **argv) {
     int n = atoi(argv[2]);
     if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
-    return !strcmp(argv[1], "meant") ? meant() : !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "newer") ? newer() : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
+    return !strcmp(argv[1], "meant") ? meant() : !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "newer") ? newer(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
 }
