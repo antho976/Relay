@@ -1291,6 +1291,13 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
+**What is worn on a MetaHuman** or any body of the game (`unreal_py/art_worn.py`, `door/worn.c`). `ue_model {asset, to, clips}` writes that body with clips as a `.glb`; the maker's code hangs
+each piece on it (`hung`), `body.under(pieces)` leaves out the skin that no clip shows and says what comes through, bends or is drawn out, and `write(hides=)` puts that beside the outfit as a
+picture in the body's uv. `ue_model {art, on}` then uses the body's own skeleton (compared by name, parent and rest first), makes a copy of the body without the hidden triangles in every LOD (needs the
+plugin GeometryScripting) and `BP_<name>`, whose construction script has the body lead the outfit: Unreal saves a leader pose in no asset. Nothing of the engine's or a plugin's is written.
+A point of an imported piece hangs on four bones, as Interchange's glTF reader takes no more; MetaHuman's own skin has up to eight. Measured on `SKM_Body`: the four strongest put the skin 4 mm off at the
+99th hundredth of points and 26 mm at worst, in the armpits and groin of the range-of-motion clip.
+
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`
   files as the mesh's far versions, face shapes with them; a clip's `loop`; eyes and fur as they are lit; and sockets as the file has them, which the engine
   leaves turned by -90 degrees and mirrored. Sizes, bones, weights, clips, hulls and cut-out leaves come right either way, within 0.3 mm.
