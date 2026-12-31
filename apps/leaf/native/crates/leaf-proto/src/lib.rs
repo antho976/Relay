@@ -297,6 +297,17 @@ pub fn pick_copies(all: &[Copy]) -> Vec<Copy> {
     out
 }
 
+/// A JSON answer's tag, from its bytes (FNV-1a, 64 bits): the server sends it as the `ETag`, and
+/// the phone works out the same from the copy it keeps on disk, so there is no second file to
+/// fall out of step. The same tag means nothing changed: `304`, and no body crosses the network.
+pub fn body_tag(bytes: &[u8]) -> String {
+    let h = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3));
+    format!("W/\"{h:016x}-{:x}\"", bytes.len())
+}
+
+/// The widest a comic page is drawn on the phone, in pixels: the server sends none wider.
+pub const PAGE_W: u32 = 800;
+
 #[cfg(test)]
 mod tests {
     #[test]

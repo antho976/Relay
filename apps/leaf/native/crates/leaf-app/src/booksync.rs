@@ -61,6 +61,9 @@ pub struct BookSync {
     pub too_big: usize,
 }
 
+/// On mobile data the copy waits for Wi-Fi until the last one is this old.
+pub const WIFI_WAIT_MS: i64 = 7 * 86_400_000;
+
 /// A copy is due: there are books, the last one is a day old, and no try failed within the hour.
 pub fn due(copied: Copied, last_try_ms: i64, now_ms: i64, books: usize) -> bool {
     books > 0 && now_ms - copied.at_ms >= EVERY_MS && now_ms - last_try_ms >= RETRY_MS

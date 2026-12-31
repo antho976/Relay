@@ -578,6 +578,8 @@ pub struct App {
     /// When "Only on Wi-Fi" looks at the network again (ms): Auto downloads' chapters in line wait
     /// while the phone is on mobile data.
     pub wifi_at: i64,
+    /// The phone is on mobile data (or a hotspot): less is kept ahead ([`crate::reader`]).
+    pub metered: bool,
     /// Chapters already sent to another source for a blank page (once each).
     pub moved_blank: std::collections::HashSet<i64>,
     /// Chapters saved broken found while out of reach: dropped once the server is back.
@@ -674,7 +676,7 @@ pub struct App {
     pub update_checked_ms: i64,
     pub update_later: Option<(u32, i64)>,
     /// A short message at the bottom, until this time.
-    toast: Option<(String, u64)>,
+    pub(crate) toast: Option<(String, u64)>,
     /// What the toast's Undo puts back, while it shows.
     toast_undo: Option<Undo>,
     /// A field just let go of its keyboard with Done: its page acts on it (Search searches).
@@ -761,6 +763,7 @@ impl App {
             restore_asked: false,
             smart_at: 0,
             wifi_at: 0,
+            metered: false,
             moved_blank: Default::default(),
             broken_later: Default::default(),
             smart_now: false,
@@ -1845,6 +1848,10 @@ impl App {
         if self.shot || !self.shelf.loaded || self.booksync.busy() || self.booksync.found.is_some() || self.st.online.reach != Some(true) {
             return;
         }
+        // On mobile data it waits for Wi-Fi, a week at most.
+        if self.metered && now - self.books_copied.at_ms < crate::booksync::WIFI_WAIT_MS {
+            return;
+        }
         if crate::booksync::due(self.books_copied, self.booksync.last_try_ms(), now, self.shelf.books.len()) {
             self.booksync.copy(crate::net::Client::new(), server, self.data.clone(), self.books_copied.at_ms > 0, now);
         }
@@ -1880,7 +1887,8 @@ impl App {
         // 30 s and on coming back to the front), so "Only on Wi-Fi" holds past a run's start.
         if now >= self.wifi_at {
             self.wifi_at = now + 30_000;
-            self.saver.set_wifi_wait(s.wifi_only && !self.host.unmetered());
+            self.metered = !self.host.unmetered();
+            self.saver.set_wifi_wait(s.wifi_only && self.metered);
         }
         if !s.on || self.shot || now < self.smart_at || self.st.online.reach != Some(true) || crate::smart::running() {
             return;
@@ -1943,6 +1951,7 @@ impl App {
                 crate::online::heard(self, reached);
             }
             match done {
+                Done::Ping(base, ok) => crate::online::pinged(self, &base, ok),
                 Done::Status(s, r) => {
                     if self.server.as_ref().is_some_and(|mine| mine.base == s.base) {
                         let st = &mut self.status;
@@ -2148,6 +2157,9 @@ impl App {
                 }
                 Done::PageCount(chapter, r) => {
                     if let Some(rd) = &mut self.reader {
+                        if matches!(&r, Err(crate::net::Fail::Answer(_, why)) if !why.is_empty()) {
+                            rd.count_refused(chapter);
+                        }
                         rd.page_count(chapter, r.ok(), self.now_ns);
                     }
                 }

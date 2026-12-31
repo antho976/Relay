@@ -806,11 +806,17 @@ fn save(sh: &Arc<Shared>, client: &Client, s: &Server, item: &Item, promo: bool,
     // The server keeps it first, so its pages come from the server's disk.
     let since = std::time::Instant::now();
     let mut asked = item.asked;
+    // The last answer: while nothing changed the server says only that.
+    let mut kept: Option<Vec<u8>> = None;
     let chapter = loop {
         if !in_line(sh, id) {
             return End::Gone;
         }
-        let d = match client.json::<SeriesDetail>(s, &format!("/v1/series/{}", item.series)) {
+        let d = match client.get_since(s, &format!("/v1/series/{}", item.series), kept.as_deref()).and_then(|b| {
+            let d = serde_json::from_slice::<SeriesDetail>(&b).map_err(|_| Fail::Garbled);
+            kept = Some(b);
+            d
+        }) {
             Ok(d) => d,
             Err(Fail::Unreachable) => return End::Offline,
             Err(f) => return End::Failed(words(f)),

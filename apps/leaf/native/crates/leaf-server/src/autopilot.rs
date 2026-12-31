@@ -125,6 +125,10 @@ pub struct Ctx {
     pub beat: std::sync::atomic::AtomicI64,
     /// Since when Suwayomi hasn't answered (ms; 0 while it answers).
     pub suwa_down_since: std::sync::atomic::AtomicI64,
+    /// Chapters no source would send, left alone a while (`rest.rs`).
+    pub trouble: Mutex<HashMap<i64, crate::rest::Trouble>>,
+    /// Chapters whose list is being asked for: whoever else wants one waits for that answer.
+    pub listing: (Mutex<HashSet<i64>>, Condvar),
     /// The novels' searches, line and chapters on their way (`novel.rs`).
     pub novels: crate::novel::Mem,
 }
@@ -1233,12 +1237,14 @@ impl Ctx {
 
     /// The same chapter number from the work's other copies, preferred sources first: a source
     /// that refuses (rate limits, a Cloudflare check, a site down) doesn't stop the reading.
-    fn pages_elsewhere(&self, chapter_id: i64, prefer: Option<&str>) -> Option<PageList> {
+    /// Not from the sources in `left`.
+    pub(crate) fn pages_elsewhere(&self, chapter_id: i64, prefer: Option<&str>, left: &[String]) -> Option<PageList> {
         let (manga_id, number) = self.suwa.chapter_place(chapter_id).ok()?;
         let work = self.store().work_of_any(manga_id)?;
         let mut copies: Vec<Manga> = std::iter::once(work.manga_id).chain(self.store().links(work.id)).filter(|id| *id != manga_id).filter_map(|id| self.suwa.manga(id).ok()).collect();
         // The source the chapter already moved to first: its pages stay one source's.
         let prefs = self.prefs();
+        copies.retain(|m| !left.contains(&m.source_name));
         copies.sort_by_key(|m| (prefer != Some(m.source_name.as_str()), rank(&m.source_name, &prefs)));
         for m in copies {
             for c in m.chapters.iter().filter(|c| c.number == number) {
@@ -1257,7 +1263,8 @@ impl Ctx {
     /// chapter is read from another copy of the work, the reader's request (one source asked, in
     /// the phone's lane), from now on. Answers the new page count.
     pub fn read_elsewhere(&self, chapter_id: i64) -> Result<u32, String> {
-        let p = self.pages_elsewhere(chapter_id, None).ok_or("No other source has this chapter")?;
+        let p = self.pages_elsewhere(chapter_id, None, &[]).ok_or("No other source has this chapter")?;
+        self.rested(chapter_id);
         self.store().set(&format!("elsewhere:{chapter_id}"), &p.source);
         let n = p.urls.len() as u32;
         self.pages.lock().unwrap_or_else(|p| p.into_inner()).insert(chapter_id, p);
@@ -1325,21 +1332,39 @@ impl Ctx {
         if let Some(p) = cached {
             return Ok(p);
         }
+        // The phone asks for a chapter's pages three at a time: the list is asked for once.
+        let _one = self.listing_of(chapter_id);
+        let cached = self.pages.lock().unwrap_or_else(|p| p.into_inner()).get(&chapter_id).cloned();
+        if let Some(p) = cached {
+            return Ok(p);
+        }
+        let info = self.suwa.chapter_info(chapter_id)?;
+        if !info.downloaded
+            && let Some(why) = self.resting(chapter_id, now_ms())
+        {
+            return Err(why);
+        }
         // A chapter you said was broken here reads from another copy first: the one it moved to.
         let moved = self.store().get(&format!("elsewhere:{chapter_id}"));
         if let Some(to) = moved
-            && let Some(p) = self.pages_elsewhere(chapter_id, Some(&to))
+            && let Some(p) = self.pages_elsewhere(chapter_id, Some(&to), &[])
         {
             self.pages.lock().unwrap_or_else(|p| p.into_inner()).insert(chapter_id, p.clone());
             return Ok(p);
         }
-        let info = self.suwa.chapter_info(chapter_id)?;
         let asked = if info.downloaded { self.suwa.pages(chapter_id) } else { self.ask_as(&info.source, Lane::Fore, Kind::Pages, || self.suwa.pages(chapter_id)) };
-        let p = match asked {
+        // A source that lists no pages has not got the chapter: its other copies are tried too.
+        let p = match asked.and_then(|urls| if urls.is_empty() { Err("no pages".to_string()) } else { Ok(urls) }) {
             Ok(urls) => PageList { urls, source: info.source, local: info.downloaded, chapter: chapter_id },
             Err(e) => {
                 log(&format!("chapter {chapter_id}: {e}; trying its other sources"));
-                self.pages_elsewhere(chapter_id, None).ok_or(e)?
+                match self.pages_elsewhere(chapter_id, None, &[]) {
+                    Some(p) => p,
+                    None => {
+                        self.rest(chapter_id, &e, now_ms());
+                        return Err(e);
+                    }
+                }
             }
         };
         let mut cache = self.pages.lock().unwrap_or_else(|p| p.into_inner());
@@ -1479,7 +1504,7 @@ impl Ctx {
                 }
             }
         }
-        out.sort_by(|a, b| b.at.cmp(&a.at).then(b.number.total_cmp(&a.number)));
+        out.sort_by(|a, b| b.at.cmp(&a.at).then(b.number.total_cmp(&a.number)).then(a.series.cmp(&b.series)));
         out
     }
 
@@ -1707,12 +1732,24 @@ impl Ctx {
         // A series a rebuild didn't find again waits for the owner's "Wrong series?": it has no
         // manga to check, and its failures would mean nothing.
         let works: Vec<Work> = self.store().works().into_iter().filter(|w| w.manga_id >= 0).collect();
-        let due: Vec<Due> = works.iter().map(|w| Due { id: w.id, checked_at: w.checked_at, compared_at: w.compared_at, fails: w.fails, paused: self.paused(&w.source) }).collect();
+        let due: Vec<Due> = works.iter().map(|w| Due { id: w.id, checked_at: w.checked_at, compared_at: w.compared_at, fails: w.fails, paused: self.paused(&w.source), again: self.look_again(w.id) }).collect();
         let p = plan(&due, now);
+        // Series in a row whose source didn't answer, by source: past a few, it is down, and the
+        // rest of its series are counted as failed without asking it for each.
+        let mut down: HashMap<String, u32> = HashMap::new();
         for w in works.iter().filter(|w| p.check.contains(&w.id)) {
             self.beat();
             // One series that panics is told, and the others are still checked.
-            crate::watch::guard(self, &format!("checking {}", w.title), || self.check(w, now_ms(), p.compare.contains(&w.id)));
+            crate::watch::guard(self, &format!("checking {}", w.title), || {
+                let ask = down.get(&w.source).is_none_or(|n| *n < DOWN_AFTER);
+                match self.check(w, now_ms(), p.compare.contains(&w.id), ask) {
+                    Some(true) => {
+                        down.remove(&w.source);
+                    }
+                    Some(false) => *down.entry(w.source.clone()).or_default() += 1,
+                    None => {}
+                }
+            });
             // Suwayomi itself stopped answering: every series would fail the same way, and none
             // of it is its source's fault. The rest wait for the next pass.
             if self.suwa_down() {
@@ -1726,7 +1763,7 @@ impl Ctx {
             let Some(w) = work else { continue };
             let since = if w.fails > 0 { self.store().get(&format!("fail_since:{}", w.id)).and_then(|v| v.parse().ok()) } else { None };
             let fails = counted_fails(w.fails, since, now);
-            if now - w.compared_at < COMPARE_EVERY && fails < FAILS_BEFORE_MOVING {
+            if now - w.compared_at < compare_every(w.fails, self.look_again(w.id)) {
                 continue;
             }
             self.beat();
@@ -1772,12 +1809,14 @@ impl Ctx {
         }
     }
 
-    fn check(&self, w: &Work, now: i64, may_compare: bool) {
-        let fresh = self.refresh(w.manga_id, Some(&w.source), Lane::Back);
+    /// Whether its source answered; `None` when that says nothing of it. Without `ask` it is taken
+    /// as not answering: it just didn't for several others.
+    fn check(&self, w: &Work, now: i64, may_compare: bool, ask: bool) -> Option<bool> {
+        let fresh = if ask { self.refresh(w.manga_id, Some(&w.source), Lane::Back) } else { Err("its source is down".to_string()) };
         let (ok, m) = match fresh {
             Ok(m) => (true, m),
             // Paused for asking too much: not the source's failure, nothing counted.
-            Err(e) if e.starts_with(PAUSED) => return,
+            Err(e) if e.starts_with(PAUSED) => return None,
             Err(e) => {
                 log(&format!("refresh {}: {e}", w.title));
                 match self.suwa.manga(w.manga_id) {
@@ -1785,12 +1824,12 @@ impl Ctx {
                     // Suwayomi itself down (a restart, an upgrade): not the source's failure.
                     Err(_) if self.suwa.version().is_err() => {
                         self.suwa_answered(false);
-                        return;
+                        return None;
                     }
                     Err(_) => {
                         self.store().checked(w.id, false, None, now);
                         self.failing_since(w.id, false, now);
-                        return;
+                        return Some(false);
                     }
                 }
             }
@@ -1840,8 +1879,8 @@ impl Ctx {
         // Failures count toward moving or "blocked" only once they have lasted a while: a site
         // down for an afternoon keeps the translation being read (`counted_fails`).
         let fails = counted_fails(if ok { 0 } else { w.fails + 1 }, since, now);
-        if may_compare && (fails >= FAILS_BEFORE_MOVING || now - w.compared_at >= COMPARE_EVERY) && self.compare(w, &m, &d, fails, now) {
-            return;
+        if may_compare && now - w.compared_at >= compare_every(if ok { 0 } else { w.fails + 1 }, self.look_again(w.id)) && self.compare(w, &m, &d, fails, now) {
+            return Some(ok);
         }
         if fails >= FAILS_BEFORE_MOVING && w.note.is_none() {
             // No source's name: the page and the notice show these words.
@@ -1858,6 +1897,21 @@ impl Ctx {
             self.keep_ahead(&d);
         }
         self.trim_behind(w, &m, &d);
+        Some(ok)
+    }
+
+    /// Whether one of `copies` could take over from `m` where you are: a source going down should
+    /// cost no series its next chapter, so each is wanted on two at least (the owner, 2026-12-31).
+    fn thin(m: &Manga, copies: &[Manga], upto: Option<f64>) -> bool {
+        let own: Vec<f64> = m.chapters.iter().map(|c| c.number).collect();
+        !copies.iter().filter(|c| c.source_id != m.source_id).any(|c| backs_up(&own, &c.chapters.iter().map(|c| c.number).collect::<Vec<_>>(), upto))
+    }
+
+    /// A series on one source alone, some of the others not having answered when it was looked for:
+    /// how long after that it is looked for again (`thin:{id}`, the tries so far), a few times.
+    fn look_again(&self, id: i64) -> Option<i64> {
+        let tries = self.store().get(&format!("thin:{id}")).and_then(|v| v.parse::<u32>().ok())?;
+        (1..=THIN_TRIES).contains(&tries).then(|| THIN_FIRST << (tries - 1))
     }
 
     /// Since when the series' source has failed without a success between (`fail_since:{id}`,
@@ -1882,21 +1936,37 @@ impl Ctx {
         let Ok(sources) = self.active_sources() else { return false };
         let names = self.names(w, now, Lane::Back);
         let names = &names;
+        let before = self.extras(w);
+        let upto = reading_place(&d.chapters);
+        let was_thin = Self::thin(m, &before, upto);
+        // On one source alone, more of its names are tried (sites name one work in many ways).
+        let queries = &queries_of(names, was_thin);
+        // A source that didn't answer may well have it.
+        let unheard = std::sync::atomic::AtomicBool::new(sources.iter().any(|s| s.id != m.source_id && self.paused(&s.name)));
+        let unheard = &unheard;
         let alts: Vec<Manga> = std::thread::scope(|s| {
             let hs: Vec<_> = sources
                 .iter()
                 .filter(|src| src.id != m.source_id && !self.paused(&src.name))
                 .map(|src| {
                     s.spawn(move || {
-                        // Each title in turn (three at most), until one finds the work.
-                        for query in names.iter().take(3) {
+                        // Each title in turn, until one finds the work.
+                        for query in queries {
                             let found = match self.ask(&src.name, Lane::Back, || self.suwa.search(&src.id, query)) {
                                 Ok(f) => f,
-                                Err(e) if e.starts_with(PAUSED) => return None,
-                                Err(_) => continue,
+                                // Down: it is not asked for the other names too.
+                                Err(_) => {
+                                    unheard.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    return None;
+                                }
                             };
                             if let Some(hit) = found.into_iter().find(|f| names.iter().any(|n| same_work(&f.title, n))) {
-                                return self.refresh(hit.id, Some(&src.name), Lane::Back).ok();
+                                let got = self.refresh(hit.id, Some(&src.name), Lane::Back);
+                                if got.is_err() {
+                                    unheard.store(true, std::sync::atomic::Ordering::Relaxed);
+                                }
+                                // An entry with no chapters backs up nothing.
+                                return got.ok().filter(|m| !m.chapters.is_empty());
                             }
                         }
                         None
@@ -1911,8 +1981,25 @@ impl Ctx {
             self.store().add_link(w.id, a.id, &a.source_name);
         }
         self.found_elsewhere(w, &alts, now);
+        let key = format!("thin:{}", w.id);
+        let still = was_thin && Self::thin(m, &alts, upto);
+        if still && unheard.load(std::sync::atomic::Ordering::Relaxed) {
+            let tries = self.store().get(&key).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) + 1;
+            self.store().set(&key, &tries.to_string());
+        } else {
+            self.store().del(&key);
+        }
+        if still {
+            log(&format!("{}: on {} alone", w.title, w.source));
+        } else if was_thin {
+            log(&format!("{}: another source has it now", w.title));
+        }
         // Chapters a newly linked copy fills in were there all along: not news for the bell.
         if alts.iter().any(|a| !linked.contains(&a.id)) {
+            // And a chapter left alone for want of a source has one to try now.
+            for c in &m.chapters {
+                self.rested(c.id);
+            }
             let filled = self.detail_now(w, m);
             let numbers: Vec<f64> = filled.chapters.iter().map(|c| c.number).collect();
             if let Some(l) = plausible_latest(&numbers) {
@@ -2001,6 +2088,8 @@ pub struct Due {
     pub fails: u32,
     /// Its source asked for fewer requests: left alone until the pause is over.
     pub paused: bool,
+    /// On one source alone, and worth looking for elsewhere this long after the last time.
+    pub again: Option<i64>,
 }
 
 /// What one hourly pass does.
@@ -2015,6 +2104,40 @@ pub struct Plan {
 /// A failing series is tried again after this long (the next pass), not every few minutes.
 const RETRY_AFTER: i64 = 50 * 60_000;
 
+/// A source that failed this many series in a row in one pass is down: not asked for the rest.
+const DOWN_AFTER: u32 = 3;
+/// A failing series is compared again after this long: each time asks every other source.
+const FAILING_COMPARE_EVERY: i64 = 6 * HOUR;
+/// A series on one source alone is looked for again this long after a source that might have it
+/// didn't answer, then twice that, this many times; then once a day as any.
+const THIN_FIRST: i64 = 3 * HOUR;
+const THIN_TRIES: u32 = 3;
+
+/// The words a comparison searches: the work's names, three at most; for one on a single source,
+/// six, and its title without the subtitle.
+pub fn queries_of(names: &[String], thin: bool) -> Vec<String> {
+    let mut out: Vec<String> = names.iter().take(if thin { 6 } else { 3 }).cloned().collect();
+    if thin && let Some(short) = names.first().and_then(|t| t.split_once(':')).map(|(t, _)| t.trim()).filter(|t| t.split(' ').count() >= 2) {
+        out.push(short.to_string());
+    }
+    let mut seen = HashSet::new();
+    out.retain(|q| seen.insert(leaf_proto::norm_title(q)));
+    out
+}
+
+/// Whether a copy with `other`'s chapters could take over from one with `own`'s at `upto`: it has
+/// the next chapter, or, caught up, keeps pace.
+pub fn backs_up(own: &[f64], other: &[f64], upto: Option<f64>) -> bool {
+    if run_after(own, upto) > 0 {
+        return run_after(other, upto) > 0;
+    }
+    match (plausible_latest(own), plausible_latest(other)) {
+        (Some(a), Some(b)) => b + CLEAR_GAIN as f64 >= a,
+        (None, b) => b.is_some(),
+        _ => false,
+    }
+}
+
 /// How long a source must keep failing before its failures move a series or call it blocked.
 pub const FAILING_FOR: i64 = 24 * 3_600_000;
 
@@ -2027,20 +2150,37 @@ pub fn counted_fails(fails: u32, since: Option<i64>, now: i64) -> u32 {
     }
 }
 
+/// How long after a comparison a series is due the next: a failing one, or one on one source
+/// alone, sooner than once a day.
+fn compare_every(fails: u32, again: Option<i64>) -> i64 {
+    if fails + 1 >= FAILS_BEFORE_MOVING { FAILING_COMPARE_EVERY } else { again.unwrap_or(COMPARE_EVERY).min(COMPARE_EVERY) }
+}
+
+/// The first `room` of `due` (the failing first), the failing ones in at most half the places
+/// others could use.
+fn shared(due: Vec<&Due>, room: usize, failing: impl Fn(&Due) -> bool) -> Vec<i64> {
+    let (bad, good): (Vec<&Due>, Vec<&Due>) = due.into_iter().partition(|w| failing(w));
+    let bad_room = room.div_ceil(2).max(room.saturating_sub(good.len()));
+    let bad = &bad[..bad.len().min(bad_room)];
+    bad.iter().map(|w| w.id).chain(good.iter().map(|w| w.id).take(room - bad.len())).collect()
+}
+
 /// The pass spread over the day: at most ceil(series / 6) refreshed (each due every
 /// [`CHECK_EVERY`]) and ceil(series / 24) compared (each due every [`COMPARE_EVERY`]), so a full
 /// round takes 6 h and 24 h without a burst. A series whose source failed goes first (three
-/// failures in a row move it), and one whose source is paused waits.
+/// failures in a row move it), in half the places while others are due: a source that died with
+/// sixty series on it kept every other from being checked (2026-12-31). One whose source is paused
+/// is not checked, but is compared: that asks the others.
 pub fn plan(works: &[Due], now: i64) -> Plan {
     let n = works.len();
     let mut check: Vec<&Due> = works.iter().filter(|w| !w.paused && (now - w.checked_at >= CHECK_EVERY || (w.fails > 0 && now - w.checked_at >= RETRY_AFTER))).collect();
     check.sort_by_key(|w| (w.fails == 0, w.checked_at, w.id));
     let failing = |w: &Due| w.fails + 1 >= FAILS_BEFORE_MOVING;
-    let mut compare: Vec<&Due> = works.iter().filter(|w| !w.paused && (now - w.compared_at >= COMPARE_EVERY || failing(w))).collect();
+    let mut compare: Vec<&Due> = works.iter().filter(|w| now - w.compared_at >= compare_every(w.fails, w.again)).collect();
     compare.sort_by_key(|w| (!failing(w), w.compared_at, w.id));
     Plan {
-        check: check.into_iter().take(n.div_ceil((CHECK_EVERY / HOUR) as usize)).map(|w| w.id).collect(),
-        compare: compare.into_iter().take(n.div_ceil((COMPARE_EVERY / HOUR) as usize)).map(|w| w.id).collect(),
+        check: shared(check, n.div_ceil((CHECK_EVERY / HOUR) as usize), |w| w.fails > 0),
+        compare: shared(compare, n.div_ceil((COMPARE_EVERY / HOUR) as usize), failing),
     }
 }
 
@@ -2158,6 +2298,8 @@ impl Ctx {
             started: 0,
             beat: Default::default(),
             suwa_down_since: Default::default(),
+            trouble: Default::default(),
+            listing: Default::default(),
             novels: Default::default(),
         }
     }
@@ -2381,8 +2523,38 @@ mod tests {
     }
 
     #[test]
+    fn a_dead_source_holds_up_no_other_series_and_is_not_compared_every_hour() {
+        let now = 10 * COMPARE_EVERY;
+        // 60 of 120 on a source down for days, all due before the rest.
+        let works: Vec<Due> = (1..=120).map(|id| Due { id, checked_at: if id <= 60 { now - HOUR } else { now - CHECK_EVERY }, compared_at: if id <= 60 { now - HOUR } else { 0 }, fails: if id <= 60 { 30 } else { 0 }, paused: false, again: None }).collect();
+        let p = plan(&works, now);
+        assert_eq!((p.check.len(), p.check.iter().filter(|id| **id > 60).count()), (20, 10), "half for the others");
+        assert!(p.compare.len() == 5 && p.compare.iter().all(|id| *id > 60), "compared an hour ago: not again");
+        // None else due: the failing ones may have every place.
+        assert_eq!(plan(&works[..60], now).check.len(), 10);
+        // Paused: left alone, but still looked for elsewhere.
+        let p = plan(&[Due { id: 1, checked_at: 0, compared_at: 0, fails: 0, paused: true, again: None }], now);
+        assert_eq!((p.check.len(), p.compare.len()), (0, 1));
+        // Alone, a source having been silent: again after three hours.
+        let due = |again, ago| plan(&[Due { id: 1, checked_at: now, compared_at: now - ago, fails: 0, paused: false, again }], now).compare.len();
+        assert_eq!((due(Some(3 * HOUR), 3 * HOUR), due(Some(3 * HOUR), 2 * HOUR), due(None, 3 * HOUR)), (1, 0, 0));
+    }
+
+    #[test]
+    fn a_copy_backs_a_series_up_when_it_has_the_next_chapter() {
+        let n = |r: std::ops::RangeInclusive<i32>| r.map(f64::from).collect::<Vec<_>>();
+        assert!(backs_up(&n(1..=130), &n(1..=127), Some(125.0)));
+        assert!(!backs_up(&n(1..=130), &n(1..=40), Some(125.0)), "far behind: no help");
+        assert!(backs_up(&n(1..=130), &n(1..=128), Some(130.0)), "caught up: it keeps pace");
+        assert!(!backs_up(&n(1..=130), &n(1..=100), Some(130.0)) && !backs_up(&n(1..=130), &[], None));
+        let names = ["Primal Hunter: The Beginning", "The Primal Hunter: the beginning", "B", "C", "D"].map(String::from);
+        assert_eq!(queries_of(&names, false).len(), 2, "one said twice is asked once");
+        assert_eq!(queries_of(&names, true), ["Primal Hunter: The Beginning", "B", "C", "D", "Primal Hunter"]);
+    }
+
+    #[test]
     fn passes_spread_the_checks_over_six_hours_and_comparisons_over_a_day() {
-        let mut works: Vec<Due> = (1..=170).map(|id| Due { id, checked_at: id, compared_at: id, fails: 0, paused: false }).collect();
+        let mut works: Vec<Due> = (1..=170).map(|id| Due { id, checked_at: id, compared_at: id, fails: 0, paused: false, again: None }).collect();
         let mut checked = std::collections::HashMap::new();
         let mut compared = std::collections::HashMap::new();
         let start = 10 * COMPARE_EVERY;
@@ -2416,9 +2588,9 @@ mod tests {
     #[test]
     fn a_failing_series_goes_first_and_a_paused_source_waits() {
         let now = 10 * COMPARE_EVERY;
-        let fresh = |id| Due { id, checked_at: now - HOUR, compared_at: now - HOUR, fails: 0, paused: false };
+        let fresh = |id| Due { id, checked_at: now - HOUR, compared_at: now - HOUR, fails: 0, paused: false, again: None };
         let mut works: Vec<Due> = (1..=12).map(|id| Due { checked_at: 0, compared_at: 0, ..fresh(id) }).collect();
-        works.push(Due { fails: 2, ..fresh(20) });
+        works.push(Due { fails: 2, compared_at: now - 7 * HOUR, ..fresh(20) });
         works.push(Due { fails: 1, checked_at: now - 10 * 60_000, ..fresh(21) });
         works.push(Due { paused: true, checked_at: 0, compared_at: 0, ..fresh(22) });
         let p = plan(&works, now);

@@ -293,6 +293,11 @@ struct Shared {
     fake_pages: std::sync::atomic::AtomicBool,
 }
 
+/// What a page the network lost says (the reader tells it by its first words).
+const PAGE_LOST: &str = "Can't reach your server for this page";
+/// A page the network lost is asked for again after this long, then twice that, to a minute.
+const LOST_RETRY_NS: u64 = 3_000_000_000;
+const LOST_RETRY_MAX_NS: u64 = 60_000_000_000;
 /// How many fetches and decodes run at once.
 const WORKERS: usize = 3;
 /// A cover that failed is asked for again after this long.
@@ -321,6 +326,8 @@ pub struct Images {
     /// Pages that would not load when only kept ahead on disk: not kept ahead again, but fetched
     /// when they come near, as any other (the server tries another source for them meanwhile).
     ahead_failed: HashSet<(i64, u32)>,
+    /// Pages the network lost: when each is asked for again by itself, and how many times it was.
+    lost: HashMap<(i64, u32), (u64, u32)>,
     /// Pages asked to be decoded ahead of need ([`Images::want_pages_firm`]): a failure is not
     /// shown, only tried again once they are needed.
     soft: HashSet<(i64, u32)>,
@@ -416,6 +423,7 @@ impl Images {
             stale: Default::default(),
             blank: Default::default(),
             ahead_failed: HashSet::new(),
+            lost: HashMap::new(),
             soft: HashSet::new(),
             last_firm: 0,
             cut: 0,
@@ -772,6 +780,15 @@ impl Images {
                         self.last_wants.clear();
                         continue;
                     }
+                    match &result {
+                        Err(e) if e == PAGE_LOST => {
+                            let tries = self.lost.get(&k).map_or(0, |l| l.1);
+                            self.lost.insert(k, (now_ns + (LOST_RETRY_NS << tries.min(5)).min(LOST_RETRY_MAX_NS), tries + 1));
+                        }
+                        _ => {
+                            self.lost.remove(&k);
+                        }
+                    }
                     match result {
                         Ok(Fetched::Img(Some(img))) => {
                             self.sizes.insert(k, (img.w, img.h));
@@ -1071,6 +1088,26 @@ impl Images {
         self.last_wants.clear();
     }
 
+    /// Pages the network lost are asked for again by themselves, each wait twice the last; when
+    /// the next is due. A page the server itself refused is not one of them (its source would be
+    /// asked over and over).
+    pub fn retry_lost(&mut self, now_ns: u64) -> Option<u64> {
+        let mut next = None;
+        for (k, (at, _)) in &self.lost {
+            if !self.failed.contains_key(k) && !self.ahead_failed.contains(k) {
+                continue;
+            }
+            if *at <= now_ns {
+                self.failed.remove(k);
+                self.ahead_failed.remove(k);
+                self.last_wants.clear();
+            } else {
+                next = Some(next.map_or(*at, |n: u64| n.min(*at)));
+            }
+        }
+        next
+    }
+
     /// Let go of decoded pages the reader no longer needs near it.
     pub fn trim(&mut self, keep: &HashSet<(i64, u32)>) {
         self.decoded.retain(|k, _| keep.contains(k));
@@ -1085,6 +1122,7 @@ impl Images {
         self.decoded.clear();
         self.failed.clear();
         self.ahead_failed.clear();
+        self.lost.clear();
     }
 
     /// Tests: a page measured as if it had been decoded.
@@ -1471,7 +1509,7 @@ fn page(client: &Client, server: Option<&Server>, data: &Path, chapter: i64, n: 
     }
     let fresh = !file.is_file();
     let words = |e: crate::net::Fail| match e {
-        crate::net::Fail::Unreachable => "Can't reach your server for this page".to_string(),
+        crate::net::Fail::Unreachable => PAGE_LOST.to_string(),
         e => e.words("your server"),
     };
     let bytes = match std::fs::read(&file).ok().filter(|b| !b.is_empty()) {

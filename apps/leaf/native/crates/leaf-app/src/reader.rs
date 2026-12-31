@@ -97,7 +97,10 @@ impl EndExtras {
 /// A chapter whose length did not come is asked again after this long, doubling each time up to
 /// [`COUNT_RETRY_MAX_NS`]: never once a frame.
 const COUNT_RETRY_NS: u64 = 5_000_000_000;
-const COUNT_RETRY_MAX_NS: u64 = 60_000_000_000;
+const COUNT_RETRY_MAX_NS: u64 = 300_000_000_000;
+/// One no source sent is asked for again after each of these, then only by hand (Retry): every
+/// ask asks every source (2026-12-31).
+const REFUSED_RETRY_NS: [u64; 2] = [30_000_000_000, 120_000_000_000];
 
 pub struct Reader {
     pub series: i64,
@@ -108,6 +111,8 @@ pub struct Reader {
     counts_asked: HashSet<usize>,
     /// Chapters whose length did not come: when to ask again, and how many times it failed.
     count_failed: HashMap<usize, (u64, u32)>,
+    /// The server answered that no source sent these chapters (not a network's failure).
+    count_refused: HashSet<usize>,
     /// Chapters whose last page's top has been on screen: once its bottom is too, the chapter is
     /// finished. A glance up at the end of the chapter before, from the next one's heading, is not
     /// reading it.
@@ -131,7 +136,7 @@ pub struct Reader {
     end_ns: Option<u64>,
     gate: ProgressGate,
     /// The status bar's height (with the bars hidden, the camera cut-out's): headings keep clear of it.
-    top_pad: f32,
+    pub(crate) top_pad: f32,
     /// `top_pad` was read once: from then on it only shrinks, so the bars showing with the
     /// overlay never push the strip down.
     top_read: bool,
@@ -250,6 +255,21 @@ const DECODE_AHEAD: f32 = 5.0;
 /// already, so it asks nothing new.
 const KEEP_ABOVE: f32 = 2.0;
 
+/// On mobile data, how many pages after this one are kept ahead.
+const METERED_AHEAD: usize = 8;
+
+/// The pages kept ahead on disk from page `at` of chapter `c` on: (chapter, page), nearest first.
+fn ahead_pages(counts: &[Option<u32>], c: usize, at: u32, metered: bool) -> Vec<(usize, u32)> {
+    let Some(&Some(n)) = counts.get(c) else { return Vec::new() };
+    let rest = (at.min(n)..n).map(|p| (c, p));
+    let next = counts.get(c + 1).copied().flatten().unwrap_or(0);
+    if metered {
+        return rest.chain((0..next).map(|p| (c + 1, p))).take(METERED_AHEAD).collect();
+    }
+    let next = if at >= n / 2 { next } else { 0 };
+    rest.chain((0..next).map(|p| (c + 1, p))).collect()
+}
+
 /// The strip as the images know it now.
 struct View<'a> {
     r: &'a Reader,
@@ -316,6 +336,7 @@ impl Reader {
             counts,
             counts_asked: HashSet::new(),
             count_failed: HashMap::new(),
+            count_refused: HashSet::new(),
             end_seen: HashSet::new(),
             opened_in: None,
             back_cue: None,
@@ -370,6 +391,7 @@ impl Reader {
             chapters: vec![chapter],
             counts_asked: HashSet::new(),
             count_failed: HashMap::new(),
+            count_refused: HashSet::new(),
             end_seen: HashSet::new(),
             opened_in: None,
             back_cue: None,
@@ -571,6 +593,27 @@ impl Reader {
         }
     }
 
+    /// Back online: the lengths that didn't come are asked for at once.
+    pub fn retry_counts(&mut self) {
+        for (_, f) in self.count_failed.iter_mut().filter(|(i, _)| !self.count_refused.contains(i)) {
+            *f = (0, 0);
+        }
+    }
+
+    /// Retry tapped on a chapter given up on: asked for now, its tries starting over.
+    fn retry_count(&mut self, i: usize) {
+        if let Some(f) = self.count_failed.get_mut(&i) {
+            *f = (0, 0);
+        }
+    }
+
+    /// No source sent the chapter: the server's own answer, said as such.
+    pub fn count_refused(&mut self, chapter: i64) {
+        if let Some(i) = self.chapters.iter().position(|c| c.id == chapter) {
+            self.count_refused.insert(i);
+        }
+    }
+
     pub fn page_count(&mut self, chapter: i64, count: Option<u32>, now_ns: u64) {
         if let Some(i) = self.chapters.iter().position(|c| c.id == chapter) {
             match count {
@@ -588,8 +631,12 @@ impl Reader {
                 // Asked again a little later, if it is still near then; each failure waits longer.
                 None => {
                     let tries = self.count_failed.get(&i).map_or(0, |f| f.1) + 1;
-                    let wait = (COUNT_RETRY_NS << (tries - 1).min(4)).min(COUNT_RETRY_MAX_NS);
-                    self.count_failed.insert(i, (now_ns + wait, tries));
+                    let at = if self.count_refused.contains(&i) {
+                        REFUSED_RETRY_NS.get(tries as usize - 1).map_or(u64::MAX, |w| now_ns + w)
+                    } else {
+                        now_ns + (COUNT_RETRY_NS << (tries - 1).min(6)).min(COUNT_RETRY_MAX_NS)
+                    };
+                    self.count_failed.insert(i, (at, tries));
                 }
             }
         }
@@ -844,7 +891,9 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         if r.local.is_none() && c < r.chapters.len() && r.counts[c].is_none() {
             match r.count_failed.get(&c) {
                 Some(&(at, _)) if now < at => {
-                    app.wake_at(at);
+                    if at != u64::MAX {
+                        app.wake_at(at);
+                    }
                     continue;
                 }
                 Some(_) => {
@@ -853,13 +902,19 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                 None => {}
             }
             if r.counts_asked.insert(c) {
+                r.count_refused.remove(&c);
                 app.ask(Job::PageCount(r.chapters[c].id));
             }
         }
     }
     // What to fetch: what is on screen and two screens below first (needed: a failure shows),
-    // then [`KEEP_ABOVE`] above; then decoded ready, [`DECODE_AHEAD`] screens below; then, only to disk, the
-    // rest of this chapter and the whole next one.
+    // then [`KEEP_ABOVE`] above; then decoded ready, [`DECODE_AHEAD`] screens below; then, only to
+    // disk, what comes after: the rest of this chapter and, past its middle, the next one; on
+    // mobile data only the next [`METERED_AHEAD`] pages. Pages above, passed over, are never fetched.
+    if let Some(at) = app.images.retry_lost(now) {
+        app.wake_at(at);
+    }
+    let metered = app.metered;
     let (shown, wants, keep, firm) = {
         let v = View { r, im: &app.images };
         let shown = strip::visible(&v, r.pos, view_h, 0.0);
@@ -883,17 +938,15 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                 }
             }
         }
-        let c = near_chapter;
-        for ch in [c, c + 1] {
-            if ch < r.chapters.len()
-                && let Some(n) = r.counts[ch]
-            {
-                let id = r.chapters[ch].id;
-                for p in 0..n {
-                    if !keep.contains(&(id, p)) {
-                        wants.push((id, p, false));
-                    }
-                }
+        let at = match r.pos.item {
+            Item::Page(_, n) => n,
+            Item::Head(_) => 0,
+            Item::End => u32::MAX,
+        };
+        for (ch, p) in ahead_pages(&r.counts, near_chapter, at, metered) {
+            let id = r.chapters[ch].id;
+            if !keep.contains(&(id, p)) {
+                wants.push((id, p, false));
             }
         }
         (shown, wants, keep, firm)
@@ -902,6 +955,8 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     app.images.trim(&keep);
     // Draw the strip.
     let mut retry = false;
+    // A chapter's length, asked for again by hand.
+    let mut recount: Option<usize> = None;
     // A failed page's "Other source": the chapter from another copy of the work.
     let mut elsewhere: Option<i64> = None;
     let mut to_series = false;
@@ -947,7 +1002,23 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                             c.text("It opens once you're back online", WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
                         } else if r.count_failed.contains_key(&ci) {
                             c.text(&format!("Chapter {} didn't open", logic::num(ch.number)), WIDTH / 2.0, mid - 12.0, Text::new(ty::BODY, t::INK2).center());
-                            c.text("Trying again in a moment", WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
+                            let given_up = r.count_failed.get(&ci).is_some_and(|f| f.0 == u64::MAX);
+                            let why = match (r.count_refused.contains(&ci), given_up) {
+                                (_, true) => "None of its sources has it right now",
+                                (true, _) => "None of its sources sent it. Trying again soon",
+                                _ => "Trying again in a moment",
+                            };
+                            if given_up {
+                                let (kw, kh) = (120.0, 40.0);
+                                let (kx, ky) = (WIDTH / 2.0 - kw / 2.0, mid + 44.0);
+                                let kt = Text::new(ty::UI, t::INK).semi().center();
+                                c.rect(kx, ky, kw, kh, t::KEY_R, t::S2);
+                                c.text("Retry", kx + kw / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
+                                if keys && ui.tapped(kx, ky, kw, kh) {
+                                    recount = Some(ci);
+                                }
+                            }
+                            c.text(why, WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
                         } else {
                             c.text(&format!("Opening chapter {}", logic::num(ch.number)), WIDTH / 2.0, mid, Text::new(ty::UI, t::INK3).center());
                         }
@@ -1422,6 +1493,9 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     if retry {
         app.images.retry_failed();
     }
+    if let Some(c) = recount {
+        r.retry_count(c);
+    }
     if let Some(c) = elsewhere {
         page_act = Some(PageAct::Elsewhere(c));
     }
@@ -1653,6 +1727,17 @@ mod tests {
                 _ => 50.0,
             }
         }
+    }
+
+    #[test]
+    fn only_what_comes_next_is_kept_ahead_and_little_of_it_on_mobile_data() {
+        let counts = [Some(20), Some(10), None];
+        let a = ahead_pages(&counts, 0, 5, false);
+        assert_eq!((a[0], a.len()), ((0, 5), 15), "nothing above, and not the next chapter yet");
+        assert_eq!(ahead_pages(&counts, 0, 10, false).len(), 20, "past the middle, the next one too");
+        assert_eq!(ahead_pages(&counts, 0, 5, true), (5..13).map(|p| (0, p)).collect::<Vec<_>>());
+        assert_eq!(ahead_pages(&counts, 0, 18, true)[..3], [(0, 18), (0, 19), (1, 0)]);
+        assert!(ahead_pages(&counts, 1, u32::MAX, false).is_empty() && ahead_pages(&counts, 2, 0, false).is_empty());
     }
 
     #[test]

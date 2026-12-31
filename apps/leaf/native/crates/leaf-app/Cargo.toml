@@ -29,7 +29,8 @@ image = { version = "0.25", default-features = false, features = ["webp", "jpeg"
 pollster = "0.4"
 # The server, over HTTP or HTTPS. Pure-Rust TLS with ring and Mozilla's roots, as Tally RS, so the
 # Android build needs no cmake or NASM.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Answers come gzipped (JSON is about a tenth of its size so).
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 raw-window-handle = "0.6"
 # An app update's SHA-256, checked before Android is asked to install it. Already built for
 # rustls (ureq's TLS), so it adds nothing.

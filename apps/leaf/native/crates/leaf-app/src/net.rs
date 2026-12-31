@@ -101,9 +101,11 @@ impl Default for Client {
 impl Client {
     pub fn new() -> Client {
         let agent = ureq::Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(6)))
-            // A search asks every source in turn; give it the time that takes.
-            .timeout_global(Some(Duration::from_secs(90)))
+            .timeout_connect(Some(Duration::from_secs(10)))
+            // A search asks every source in turn; give it the time that takes. The body has more:
+            // a slow network is not a server out of reach.
+            .timeout_recv_response(Some(Duration::from_secs(90)))
+            .timeout_global(Some(Duration::from_secs(240)))
             .http_status_as_error(false)
             .build()
             .into();
@@ -185,6 +187,44 @@ impl Client {
             }
             req.call()
         })?))
+    }
+
+    /// [`Client::get`] for an answer this phone keeps a copy of (`kept`, its bytes as the server
+    /// sent them): the server is told the copy's tag, and an unchanged one is not sent again
+    /// (`304`). Asked once more when the network drops it at once (a phone changing networks).
+    pub fn get_since(&self, s: &Server, path: &str, kept: Option<&[u8]>) -> Result<Vec<u8>, Fail> {
+        let tag = kept.map(leaf_proto::body_tag);
+        let ask = || {
+            let r = self.go(s, path, |url| {
+                let mut req = self.agent.get(url).config().timeout_recv_response(Some(Duration::from_secs(30))).build();
+                if let Some(t) = &s.token {
+                    req = req.header("Authorization", format!("Bearer {t}"));
+                }
+                if let Some(t) = &tag {
+                    req = req.header("If-None-Match", t);
+                }
+                req.call()
+            })?;
+            match kept {
+                Some(b) if r.status().as_u16() == 304 => Ok(b.to_vec()),
+                _ => Client::read(Ok(r)),
+            }
+        };
+        let since = std::time::Instant::now();
+        match ask() {
+            Err(Fail::Unreachable) if since.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(300));
+                ask()
+            }
+            r => r,
+        }
+    }
+
+    /// Whether the server answers at all: `/v1/ping`, a few bytes that touch nothing behind it.
+    pub fn ping(&self, s: &Server) -> bool {
+        let r = self.go(s, "/v1/ping", |url| self.agent.get(url).config().timeout_global(Some(Duration::from_secs(15))).build().call());
+        // Its own words, not a public wifi's sign-in page.
+        r.and_then(|r| Client::read(Ok(r))).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|v| v["ok"] == true)
     }
 
     /// A page's picture, or None when the server skips it (a scanlator's promo page: `204` with
@@ -318,6 +358,8 @@ pub struct BackupFile {
 #[derive(Clone, Debug)]
 pub enum Job {
     Status(Server),
+    /// Whether the server answers at all ([`crate::online`]).
+    Ping,
     Library,
     Series(i64),
     /// A title not added yet (`/v1/preview?manga_id=`), shown under its preview id
@@ -555,6 +597,8 @@ impl Job {
 #[derive(Debug)]
 pub enum Done {
     Status(Server, Result<Status, Fail>),
+    /// The server (its address) answered a ping, or didn't.
+    Ping(String, bool),
     Library { cached: bool, result: Result<(Vec<Series>, Vec<SeriesExtra>), Fail> },
     Series { id: i64, cached: bool, result: Result<(SeriesDetail, Extras), Fail> },
     /// A search's answer, or one source's part of it: (query, every source, result, the last part).
@@ -626,6 +670,8 @@ impl Done {
             })
         }
         match self {
+            // Its own path (`online::pinged`).
+            Done::Ping(..) => None,
             Done::Status(s, r) => server.filter(|mine| mine.base == s.base).and_then(|_| of(r)),
             Done::Library { cached: true, .. } | Done::Series { cached: true, .. } | Done::Updates { cached: true, .. } | Done::Recs { cached: true, .. } | Done::Lists { cached: true, .. } | Done::Novel { cached: true, .. } => None,
             Done::Library { result, .. } => of(result),
@@ -922,17 +968,25 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
             let r = client.json::<Status>(&s, "/v1/status");
             send(Done::Status(s, r));
         }
+        Job::Ping => {
+            if let Some(s) = server {
+                let ok = client.ping(&s);
+                send(Done::Ping(s.base, ok));
+            }
+        }
         Job::Library => {
             let file = library_file(data);
+            let mut kept = None;
             if let Some(b) = std::fs::read(&file).ok()
                 && let Ok(list) = serde_json::from_slice::<Vec<Series>>(&b)
             {
                 send(Done::Library { cached: true, result: Ok((list, library_extras(&b))) });
+                kept = Some(b);
             }
             let Some(s) = server else { return send(Done::Library { cached: false, result: no_server() }) };
             wait_for_progress();
             flush_outbox(client, data, &s);
-            let r = client.get(&s, "/v1/library").and_then(|b| {
+            let r = client.get_since(&s, "/v1/library", kept.as_deref()).and_then(|b| {
                 let list = serde_json::from_slice::<Vec<Series>>(&b).map_err(|_| Fail::Garbled)?;
                 let _ = write_atomic(&file, &b);
                 Ok((list, library_extras(&b)))
@@ -941,15 +995,17 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
         }
         Job::Series(id) => {
             let file = series_file(data, id);
+            let mut kept = None;
             if let Some(b) = std::fs::read(&file).ok()
                 && let Ok(d) = serde_json::from_slice::<SeriesDetail>(&b)
             {
                 send(Done::Series { id, cached: true, result: Ok((d, detail_extras(&b))) });
+                kept = Some(b);
             }
             let Some(s) = server else { return send(Done::Series { id, cached: false, result: no_server() }) };
             wait_for_progress();
             flush_outbox(client, data, &s);
-            let r = client.get(&s, &format!("/v1/series/{id}")).and_then(|b| {
+            let r = client.get_since(&s, &format!("/v1/series/{id}"), kept.as_deref()).and_then(|b| {
                 let d = serde_json::from_slice::<SeriesDetail>(&b).map_err(|_| Fail::Garbled)?;
                 let _ = write_atomic(&file, &b);
                 Ok((d, detail_extras(&b)))
@@ -1090,12 +1146,17 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
         }
         Job::Updates(days) => {
             let file = updates_file(data);
-            if let Some(list) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<Update>>(&b).ok()) {
+            let mut kept = std::fs::read(&file).ok();
+            let list = kept.as_ref().and_then(|b| serde_json::from_slice::<Vec<Update>>(b).ok());
+            if list.is_none() {
+                kept = None;
+            }
+            if let Some(list) = list {
                 send(Done::Updates { cached: true, result: Ok(list) });
             }
             let Some(s) = server else { return send(Done::Updates { cached: false, result: no_server() }) };
             wait_for_progress();
-            let r = client.get(&s, &format!("/v1/updates?days={days}")).and_then(|b| {
+            let r = client.get_since(&s, &format!("/v1/updates?days={days}"), kept.as_deref()).and_then(|b| {
                 let list = serde_json::from_slice::<Vec<Update>>(&b).map_err(|_| Fail::Garbled)?;
                 let _ = write_atomic(&file, &b);
                 Ok(list)
@@ -1241,7 +1302,8 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
         }
         Job::Recs(force) => {
             let file = data.join("recs.json");
-            let disk = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Recs>(&b).ok());
+            let kept = std::fs::read(&file).ok();
+            let disk = kept.as_ref().and_then(|b| serde_json::from_slice::<Recs>(b).ok());
             let age = std::fs::metadata(&file).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).map_or(i64::MAX, |d| d.as_millis() as i64);
             if let Some(r) = &disk {
                 // Young enough: the copy on disk is the answer, and the server is not asked.
@@ -1252,7 +1314,7 @@ fn run(client: &Client, data: &Path, server: Option<Server>, job: Job, send: &dy
                 }
             }
             let Some(s) = server else { return send(Done::Recs { cached: false, result: no_server() }) };
-            let r = client.get(&s, "/v1/recs").and_then(|b| {
+            let r = client.get_since(&s, "/v1/recs", kept.as_deref().filter(|_| disk.is_some())).and_then(|b| {
                 let recs = serde_json::from_slice::<Recs>(&b).map_err(|_| Fail::Garbled)?;
                 let _ = write_atomic(&file, &b);
                 Ok(recs)

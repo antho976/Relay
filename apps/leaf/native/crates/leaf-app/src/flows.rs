@@ -937,7 +937,11 @@ mod fake {
         pub progress: Vec<(i64, leaf_proto::Progress)>,
         pub counts: HashMap<i64, u32>,
         pub fail_counts: HashSet<i64>,
+        /// Chapters no source sends: `500` with the server's words, as leaf-server answers.
+        pub refused: HashSet<i64>,
         pub fail_pages: HashSet<i64>,
+        /// Answers that were only "nothing changed" (`304`).
+        pub unchanged: usize,
         /// Chapters whose pages the source sent blank (`502`, the server's words).
         pub blank_pages: HashSet<i64>,
         /// Pages answered as a scanlator's promo page: `204`, `x-leaf-skip: 1`.
@@ -1034,6 +1038,7 @@ mod fake {
                     let id: i64 = id.parse().unwrap_or(0);
                     match st.counts.get(&id) {
                         Some(n) if !st.fail_counts.contains(&id) => (200, "application/json", format!("{{\"chapter_id\":{id},\"count\":{n}}}").into_bytes()),
+                        _ if st.refused.contains(&id) => (500, "application/json", br#"{"error":"HTTP error 522"}"#.to_vec()),
                         _ => (503, "text/plain", b"busy".to_vec()),
                     }
                 }
@@ -1065,6 +1070,7 @@ mod fake {
                     (200, "application/json", format!("{{\"ok\":true,\"count\":{}}}", ids.len()).into_bytes())
                 }
                 ("GET", ["v1", q]) if q.starts_with("history") => (200, "application/json", serde_json::to_vec(&st.history).unwrap()),
+                ("GET", ["v1", "ping"]) => (200, "application/json", b"{\"ok\":true}".to_vec()),
                 ("GET", ["v1", "library"]) => {
                     let list: Vec<&leaf_proto::Series> = st.details.values().map(|d| &d.series).collect();
                     (200, "application/json", serde_json::to_vec(&list).unwrap())
@@ -1129,6 +1135,12 @@ mod fake {
                 _ => (404, "text/plain", b"no".to_vec()),
             }
         };
+        // As leaf-server: a copy the phone holds already is not sent again.
+        let tag = leaf_proto::body_tag(&out);
+        let (code, out) = if code == 200 && method == "GET" && head.lines().any(|l| l.to_ascii_lowercase().starts_with("if-none-match:") && l.ends_with(&tag)) { (304, Vec::new()) } else { (code, out) };
+        if code == 304 {
+            st.lock().unwrap().unchanged += 1;
+        }
         let _ = write!(s, "HTTP/1.1 {code} X\r\nContent-Type: {kind}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", out.len());
         let _ = s.write_all(&out);
     }
@@ -1496,6 +1508,31 @@ fn a_chapter_whose_length_will_not_come_is_not_asked_for_every_frame() {
 }
 
 #[test]
+fn a_chapter_no_source_sends_is_asked_for_a_few_times_then_waits_for_retry() {
+    let (mut app, mut t, dir) = app("reader-given-up");
+    let fake = fake::Fake::start();
+    fake.state.lock().unwrap().refused.insert(1001);
+    app.server = Some(fake.server());
+    app.images.set_server(app.server.clone());
+    app.open_chapter(&comic(1, &[0, 4]), 0, 0);
+    // Two hours with the chapter open.
+    for _ in 0..120 {
+        for _ in 0..4 {
+            step(&mut app, &mut t);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        t += 60_000_000_000;
+    }
+    assert_eq!(fake.hits("/v1/chapters/1001/pages"), 3, "asked, and twice more");
+    fake.state.lock().unwrap().counts.insert(1001, 3);
+    // Retry, under the words.
+    let y = reader(&app).top_pad + 64.0 + 210.0 - 10.0 + 64.0;
+    tap(&mut app, &mut t, WIDTH / 2.0, y);
+    assert!(until(&mut app, &mut t, 3.0, |a| a.reader.as_ref().is_some_and(|r| r.count(0) == Some(3))), "the length came");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_page_whose_early_fetch_failed_still_loads_when_reached() {
     let (mut app, mut t, dir) = app("reader-prefetch");
     let fake = fake::Fake::start();
@@ -1503,13 +1540,14 @@ fn a_page_whose_early_fetch_failed_still_loads_when_reached() {
     app.images.set_server(app.server.clone());
     // Chapter 2's pages are kept ahead on disk while chapter 1 is read; the server can't yet.
     fake.state.lock().unwrap().fail_pages.insert(1002);
-    let d = comic(1, &[6, 3]);
+    let d = comic(1, &[12, 3]);
     // Chapter 1's pages are measured, so chapter 2 is far ahead from the start (on a slow run,
     // pages not yet measured put it near, and its failure would be one shown).
-    for n in 0..6 {
+    for n in 0..12 {
         app.images.fake_size(1001, n, 800, 1600);
     }
-    app.open_chapter(&d, 0, 0);
+    // Past its middle: the next chapter is kept ahead from there on.
+    app.open_chapter(&d, 0, 6);
     assert!(until(&mut app, &mut t, 5.0, |_| fake.hits("/v1/chapters/1002/pages/2") > 0 && !fake.state.lock().unwrap().hits.is_empty()));
     assert!(until(&mut app, &mut t, 5.0, |a| !a.images.pending()));
     // Now it can, and the person reaches chapter 2.
@@ -3050,9 +3088,20 @@ fn out_of_reach_the_prompt_shows_once_a_spell_and_opens_downloads() {
     assert!(!app.st.online.open);
     step(&mut app, &mut t);
     assert_eq!(app.toast_words(), Some("Back online"));
+    // One request failing is no loss: nothing is said.
     crate::online::heard(&mut app, false);
+    assert!(!app.st.online.offline(), "only a doubt");
+    // Lost again soon after: not said twice within the half hour, nor is being back.
+    app.toast = None;
+    crate::online::lose(&mut app);
     step(&mut app, &mut t);
-    assert!(app.st.online.open, "lost again: shown again");
+    assert!(app.st.online.offline() && !app.st.online.open, "said a moment ago");
+    crate::online::heard(&mut app, true);
+    assert_eq!(app.toast_words(), None, "back is said only when offline was");
+    crate::online::forget_prompt(&mut app);
+    crate::online::lose(&mut app);
+    step(&mut app, &mut t);
+    assert!(app.st.online.open, "lost again later: shown again");
     // Open downloads goes to My space › Downloads.
     let (y, _, right) = prompt_keys(&app);
     tap(&mut app, &mut t, right, y);
@@ -3060,7 +3109,8 @@ fn out_of_reach_the_prompt_shows_once_a_spell_and_opens_downloads() {
     assert_eq!((app.route(), app.nav.len(), app.st.space.tab), (&Route::Space, 1, crate::space::DOWNLOADS));
     // A third spell: Not now only closes it.
     crate::online::heard(&mut app, true);
-    crate::online::heard(&mut app, false);
+    crate::online::forget_prompt(&mut app);
+    crate::online::lose(&mut app);
     step(&mut app, &mut t);
     assert!(app.st.online.open);
     let (y, left, _) = prompt_keys(&app);
@@ -3068,6 +3118,42 @@ fn out_of_reach_the_prompt_shows_once_a_spell_and_opens_downloads() {
     assert!(!app.st.online.open);
     assert_eq!(app.route(), &Route::Space);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_request_that_fails_while_the_server_answers_is_not_offline() {
+    // A chapter no source sends (a gateway's error in front of the server, with no words) said
+    // "You're offline" and "Back online" over and over (the owner, 2026-12-31).
+    let srv = fake::Fake::start();
+    let (mut app, mut t, dir) = app_on("not-offline", |_| {});
+    app.server = Some(srv.server());
+    // (Before the server was set, nothing answered.)
+    app.st.online = Default::default();
+    srv.state.lock().unwrap().fail_counts.insert(1001);
+    for i in 1..=3 {
+        app.ask(crate::net::Job::PageCount(1001));
+        assert!(until(&mut app, &mut t, 10.0, |_| srv.hits("/v1/ping") >= i), "the server is pinged");
+        assert!(until(&mut app, &mut t, 10.0, |a| a.jobs.running() == 0));
+        step(&mut app, &mut t);
+        assert_ne!(app.st.online.reach, Some(false));
+        assert!(!app.st.online.open && app.toast_words().is_none(), "nothing is said");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_library_that_did_not_change_is_not_sent_again() {
+    let srv = fake::Fake::start();
+    let d = comic(1, &[3, 3]);
+    srv.state.lock().unwrap().details.insert(1, d);
+    let dir = std::env::temp_dir().join(format!("leaf-unchanged-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let c = crate::net::Client::new();
+    let first = c.get_since(&srv.server(), "/v1/library", None).unwrap();
+    assert_eq!(c.get_since(&srv.server(), "/v1/library", Some(&first)).unwrap(), first);
+    assert_eq!(srv.state.lock().unwrap().unchanged, 1);
+    assert_eq!(c.get_since(&srv.server(), "/v1/library", Some(b"[]")).unwrap(), first, "an old copy is replaced");
+    assert_eq!(srv.state.lock().unwrap().unchanged, 1);
 }
 
 #[test]

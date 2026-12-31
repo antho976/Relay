@@ -72,7 +72,7 @@ use leaf_proto::{AnilistToken, AppLatest, Bell, ChapterRead, DownloadIds, Follow
 use serde::Serialize;
 use tiny_http::{Header, Method, Request, Response};
 
-use crate::autopilot::{Ctx, NO_SUCH_PAGE, Scope, log};
+use crate::autopilot::{Ctx, Scope, log};
 use crate::promo::PageOut;
 
 pub struct Api {
@@ -94,6 +94,41 @@ fn json<T: Serialize>(v: &T) -> Reply {
 fn fail(code: u16, words: &str) -> Reply {
     let body = serde_json::to_vec(&serde_json::json!({ "error": words })).unwrap_or_default();
     Response::from_data(body).with_status_code(code).with_header(header("content-type", "application/json"))
+}
+
+/// A JSON answer in as few bytes as the phone can take it: `304` when it holds this one already
+/// (`If-None-Match`, [`leaf_proto::body_tag`]), else gzipped when it reads that. Anything else as
+/// it is: pictures are compressed already.
+fn lean(reply: Reply, held: &str, takes: &str) -> Reply {
+    let is_json = reply.headers().iter().any(|h| h.field.equiv("content-type") && h.value.as_str() == "application/json");
+    if reply.status_code().0 != 200 || !is_json {
+        return reply;
+    }
+    let mut headers = reply.headers().to_vec();
+    let mut body = reply.into_reader().into_inner();
+    let tag = leaf_proto::body_tag(&body);
+    if held.split(',').any(|h| h.trim() == tag) {
+        return Response::from_data(Vec::new()).with_status_code(304).with_header(header("etag", &tag));
+    }
+    headers.push(header("etag", &tag));
+    headers.push(header("vary", "accept-encoding"));
+    if body.len() > 1000 && takes.contains("gzip") {
+        use std::io::Write;
+        let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        if let Ok(small) = z.write_all(&body).and_then(|_| z.finish()) {
+            body = small;
+            headers.push(header("content-encoding", "gzip"));
+        }
+    }
+    headers.into_iter().fold(Response::from_data(body), |r, h| r.with_header(h))
+}
+
+/// A cover no bigger than the phone draws one.
+fn cover(bytes: Vec<u8>, kind: &str) -> Reply {
+    match crate::squeeze::cover(&bytes) {
+        Some(b) => image(b, "image/webp"),
+        None => image(bytes, kind),
+    }
 }
 
 fn image(bytes: Vec<u8>, kind: &str) -> Reply {
@@ -206,9 +241,20 @@ impl Api {
             if matches!(method, Method::Post | Method::Delete) {
                 let _ = req.as_reader().take(1 << 20).read_to_string(&mut body);
             }
-            self.route(&method, &parts, &url, &body)
+            let reply = self.route(&method, &parts, &url, &body);
+            let asked = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str().to_string()).unwrap_or_default();
+            if matches!(method, Method::Get) { lean(reply, &asked("if-none-match"), &asked("accept-encoding")) } else { reply }
         };
         let _ = req.respond(reply);
+    }
+
+    /// A chapter that didn't come, of a series with no other copy: one is looked for now, off this
+    /// request (`Ctx::wants_backup`: once in a while).
+    fn look_for_backup(&self, chapter: i64) {
+        if let Some(id) = self.ctx.wants_backup(chapter) {
+            let c = self.ctx.clone();
+            std::thread::spawn(move || crate::watch::guard(&c, "looking for another source", || c.compare_now(id)));
+        }
     }
 
     fn route(&self, method: &Method, parts: &[&str], url: &str, body: &str) -> Reply {
@@ -307,9 +353,9 @@ impl Api {
             }
             (Method::Get, ["v1", "series", _, "cover"]) => {
                 let manga = id(2).and_then(|i| ctx.store().work(i)).map(|w| w.manga_id);
-                manga.ok_or("no such series".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| image(b, &k))
+                manga.ok_or("no such series".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| cover(b, &k))
             }
-            (Method::Get, ["v1", "covers", _]) => id(2).ok_or("bad id".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| image(b, &k)),
+            (Method::Get, ["v1", "covers", _]) => id(2).ok_or("bad id".to_string()).and_then(|m| ctx.cover(m)).map(|(b, k)| cover(b, &k)),
             (Method::Get, ["v1", "search"]) => match query_param(url, "q").filter(|q| !q.trim().is_empty()) {
                 Some(q) => {
                     let scope = match (query_param(url, "source").filter(|s| !s.trim().is_empty()), query_param(url, "all").as_deref()) {
@@ -371,23 +417,22 @@ impl Api {
                     .map(|n| json(&serde_json::json!({ "ok": true, "marked": n })))
             }
             (Method::Get, ["v1", "chapters", _, "pages"]) => {
-                id(2).ok_or("bad id".to_string()).and_then(|c| ctx.pages(c).map(|p| json(&Pages { chapter_id: c, count: p.urls.len() as u32 })))
+                id(2).ok_or("bad id".to_string()).and_then(|c| ctx.pages(c).inspect_err(|_| self.look_for_backup(c)).map(|p| json(&Pages { chapter_id: c, count: p.urls.len() as u32 })))
             }
             (Method::Get, ["v1", "chapters", _, "pages", _]) => {
                 let (Some(c), Some(n)) = (id(2), id(4)) else { return fail(400, "bad page") };
                 let skip = query_param(url, "promo").as_deref() != Some("1");
-                let got = ctx.page_out(c, n.max(0) as u32, skip);
-                // The phone asks again; the list is fetched afresh, from another source if this one
-                // keeps refusing. Not for a page past the list's end: that is the phone's count out
-                // of date, and asking the sites again for it turned one chapter over between three
-                // of them, page by page (2026-11-26).
-                if let Err(e) = &got
-                    && e != NO_SUCH_PAGE
-                {
-                    ctx.forget_pages(c);
+                // How it went is noted (`rest.rs`): another copy takes over, or it is left alone a
+                // while, so a source that is down is not asked again for every page.
+                let got = ctx.page_for(c, n.max(0) as u32, skip);
+                if got.is_err() {
+                    self.look_for_backup(c);
                 }
                 got.map(|p| match p {
-                    PageOut::Bytes(b, k) => image(b, &k),
+                    PageOut::Bytes(b, k) => match crate::squeeze::page(&b) {
+                        Some(small) => image(small, "image/webp"),
+                        None => image(b, &k),
+                    },
                     PageOut::Skip => Response::from_data(Vec::new()).with_status_code(204).with_header(header("x-leaf-skip", "1")),
                 })
             }
@@ -419,7 +464,7 @@ impl Api {
             (Method::Get, ["v1", "recs"]) => Ok(json(&ctx.recs())),
             (Method::Get, ["v1", "recs", "cover", _]) => match id(3).ok_or("bad id".to_string()).and_then(|a| ctx.rec_cover(a)) {
                 Err(e) if e == crate::recs::NO_COVER => return fail(404, &e),
-                r => r.map(|(b, k)| image(b, &k)),
+                r => r.map(|(b, k)| cover(b, &k)),
             },
             (Method::Get, ["v1", "recs", "tagart", slug]) => match tagart_file(&ctx.tagart, slug).and_then(|p| std::fs::read(p).ok()) {
                 Some(b) => Ok(image(b, "image/webp")),
@@ -485,7 +530,9 @@ impl Api {
             Ok(r) => r,
             Err(e) => {
                 log(&format!("{} {url}: {e}", method));
-                fail(502, &e)
+                // Not 502: Cloudflare puts its own page in place of an origin's 502, words and
+                // all, and the phone took a source's failure for the server being down (2026-12-31).
+                fail(500, &e)
             }
         }
     }
@@ -494,6 +541,26 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_json_answer_is_sent_once_and_small() {
+        let list: Vec<String> = (0..500).map(|n| format!("Chapter {n}")).collect();
+        let plain = serde_json::to_vec(&list).unwrap();
+        let r = lean(json(&list), "", "gzip");
+        let has = |r: &Reply, k: &'static str| r.headers().iter().find(|h| h.field.equiv(k)).map(|h| h.value.as_str().to_string());
+        assert_eq!(has(&r, "content-encoding").as_deref(), Some("gzip"));
+        let tag = has(&r, "etag").unwrap();
+        assert_eq!(tag, leaf_proto::body_tag(&plain), "the phone works out the same from its copy");
+        let small = r.into_reader().into_inner();
+        assert!(small.len() * 3 < plain.len());
+        let mut back = Vec::new();
+        flate2::read::GzDecoder::new(&small[..]).read_to_end(&mut back).unwrap();
+        assert_eq!(back, plain);
+        let same = lean(json(&list), &tag, "gzip");
+        assert_eq!((same.status_code().0, same.into_reader().into_inner().len()), (304, 0));
+        assert!(has(&lean(json(&list), "", ""), "content-encoding").is_none(), "not to one that can't read it");
+        assert_eq!(lean(fail(500, "x"), &tag, "gzip").status_code().0, 500);
+    }
 
     #[test]
     fn every_request_that_needs_no_site_answers_without_taking_the_store_twice() {

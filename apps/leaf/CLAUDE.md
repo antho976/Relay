@@ -65,6 +65,21 @@ straight to Suwayomi. An error starting with `PAUSED` is not the source's failur
 toward moving a series. Chapter pictures come only from Suwayomi's downloaded files. Tests of
 these rules pass time in; none sleep.
 
+A source that is down is not asked again and again (2026-12-31, the owner: "252 request instead of
+the 60"; `rest.rs`): a chapter no copy sends rests 1, 2, then 5 minutes and is refused from here
+meanwhile, one ask at a time fetches its list, and a failed page never throws the list away more
+than once. After three failed pages another copy with as many pages takes over. The phone asks for
+a refused chapter three times, then shows Retry (`reader::REFUSED_RETRY_NS`). In a pass, a source
+that failed three series in a row is not asked for the rest (`DOWN_AFTER`), and failing series take
+at most half the pass's places. Pages go to the phone through `Ctx::page_for`, not `page_out`.
+
+Two sources for every series, where there are two (the owner, 2026-12-31: "one is too thin"): a
+second is linked (`add_link`), never moved to for that alone. `backs_up` says whether a copy could
+take over; a series without one is searched for under six names, again after 3, 6 and 12 h if a
+source was silent (`thin:{id}`), and at once when a chapter of it won't come (`wants_backup`, at
+most every 3 h). All in the background lane. A series whose source is paused is still compared:
+that asks only the others.
+
 Every source has ceilings below what its provider publishes, and modest ones where it publishes
 nothing (`budget::limits_for`, tested against the published numbers): per second and per minute for
 both lanes together, with pictures, page lists and the rest counted apart, and a day's share for the
@@ -140,13 +155,23 @@ them breaks both builds. The phone reads `paid` and `thumb` beside the structs, 
   never used Collections, 2026-11-24), and no Because rail of fewer than two picks; each Because
   rail has a banner, a still collage of its covers. Nothing there moves (2026-11-23). Top picks
   show six of the server's 24, the next six every four hours (`logic::rotating`, 2026-11-24).
-- Out of reach (no network, the server off, or a proxy saying it is down: `Fail::out_of_reach`,
-  read from every live answer by `Done::reach`), a sheet says "You're offline" once a spell
+- A request that fails is only a doubt (2026-12-31, the owner: "keeps spamming me with offline and
+  back online"): the server is pinged (`/v1/ping`), and only two failing in a row are out of reach
+  (`online::pinged`). leaf-server never answers its own errors with 502–504: Cloudflare replaces
+  their words, and a source's failure then read as the server being down. Out of reach, a sheet says "You're offline" once a spell
   (`online.rs`): the cloud struck through, what still opens, Open downloads (My space › Downloads)
   and Not now, or OK alone when nothing is downloaded. Never over a strip or a book being read (it
-  waits until the reader closes); not again until the server answered and was lost again; "Back
-  online" is a toast. While out of reach the server is tried every 20 s and on coming back to the
-  front; the platform's network state is not read (2026-11-23).
+  waits until the reader closes); at most once in half an hour; "Back online" is a toast, only
+  after the sheet. While out of reach the server is pinged after 20 s, then less often (to 2 min),
+  and on coming back to the front; the platform's network state is not read (2026-11-23).
+- As little over the network as it can (2026-12-31): JSON is gzipped, and what the phone keeps a
+  copy of is asked for with its tag (`Client::get_since`, `leaf_proto::body_tag`, worked out from
+  the copy itself: keep the bytes as they came) and answered `304` when unchanged. The server
+  sends no page wider than `leaf_proto::PAGE_W` and re-encodes big ones as they go
+  (`squeeze::page`, covers too). The reader keeps ahead only what comes after the page read: the
+  next chapter past this one's middle, 8 pages on mobile data (`reader::ahead_pages`). A page the
+  network lost is asked for again by itself (`Images::retry_lost`); one the server refused is not.
+  The books' daily copy waits for Wi-Fi, a week at most.
 - Recent (2026-11-25): what was read here, last read first; then series partway through but never
   opened here (progress that came with them), fewest chapters left first, saying "2 chapters left"
   and Continue rather than "Not started"; then caught up; then not started (`logic::recent_key`).

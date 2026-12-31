@@ -57,7 +57,11 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
   every source and pins the series to the one you can read the most chapters of in a row; each
   series is refreshed every 6 h and keeps the chapter after the last one read downloaded, and
   once a day the other sources are compared, moving a series when yours is down to its last few
-  chapters in a row and another has more, or when yours failed three refreshes. The hourly pass
+  chapters in a row and another has more, or when yours failed three refreshes. Every copy found
+  is linked, so a chapter its own source won't send is read from another; a series on one source
+  alone is searched for under more of its names, and again after 3, 6 and 12 h when a source
+  didn't answer. A chapter nobody sends is left alone a few minutes (`rest.rs`), and a source that
+  failed three series in a row is not asked for the rest of that pass. The hourly pass
   is spread out: at most a sixth of the series refreshed (oldest first) and a 24th compared, so
   ~170 series never become a burst. AniList gives
   each series its other titles, so a source that names it differently is still found (MangaDex's
@@ -256,8 +260,9 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     of reach, a sheet over the page (never over a strip or book being read) says "You're offline"
     with a cloud struck through and "Your downloads still open: 15 chapters on this phone", Open
     downloads (My space › Downloads) and Not now; with nothing downloaded it says so and offers OK.
-    The server is tried again every 20 s (`/v1/status`) and on coming back to the front; when it
-    answers, "Back online" shows as a toast and the library is asked again.
+    A request that failed is settled by pinging the server (`/v1/ping`): two pings failing in a row
+    are out of reach. It is pinged again after 20 s, then less often, and on coming back to the
+    front; when it answers the library is asked again, and "Back online" is said if the sheet was.
   - **The exact place** (`places.rs`): chapter, page and how far down it, kept in `places.json` on
     each page change and at most every 2 s while the strip moves (a thread writes it), and at once
     when the app pauses, stops, loses focus or the reader closes (progress to the server then too;
