@@ -1,8 +1,10 @@
 """relay_art.py against the program itself: python3 tried.py <relay-art>. What goes there and back is the same, what is lost is told, and what is wrong is refused with its reason."""
+import atexit
 import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ import numpy as np
 os.environ.update(RELAY_ART=os.path.abspath(sys.argv[1]), RELAY_ART_NOW="1")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.chdir(tempfile.mkdtemp())
+atexit.register(shutil.rmtree, os.getcwd(), True)  # 45 MB a run
 os.environ.update(RELAY_ART_SOCKET=os.path.abspath("s"), XDG_CACHE_HOME=os.path.abspath("store"))
 import relay_art as ra  # noqa: E402
 
