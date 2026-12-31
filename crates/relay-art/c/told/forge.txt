@@ -5,8 +5,7 @@ wood = solid.box((.8, .45, .4), at=(0, 0, .2), bev=.004)
 band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)
 a = Asset("SM_Chest")
 a.add(wood, "Oak"); a.add(band, "Iron"); a.add(forge.fasten(band, wood, "nails", every=.07), "Iron")
-a.add(forge.hasp(.08).move(at=(0, -.225, .28)), mats={"Iron": "Iron"})
-a.texture({"Oak": tex.like("wood"), "Iron": tex.like("iron"), "Brass": tex.like("brass")})
+a.texture({"Oak": tex.like("wood"), "Iron": tex.like("iron")})
 a.done()
 ```
 forge.fasten(a, b, kind)  hold solid a on solid b, both already where they are: one in each corner of a's face, the rest evenly between.
@@ -30,18 +29,18 @@ Ornament in the round (Metal, Gem): x right, y up, z out: f.add(it, "Bronze", at
 forge.ornament(kind, size=.14)  blades round a stone: crest (tall: a hat's front) wings wing horns pauldron (sweeps one way: at="upperarm_l:.05@60", both=True)
   clasp (a long point down: belt, belly) thorns flames star crescent  gem="oval" round drop kite none  many= blades a side (to 16)  lift=0 its tips stand out more
 forge.wing(long=.3, many=11, rows=3, open=1, of="feather"|"sickle", pair=False)  feather by feather, x out, its root at the origin; open=0 folded
-forge.blade(kind, long=.15)  one of them: horn thorn leaf flame sickle feather crescent spike  wide= high= m  turn=0 where it starts, 0 up, 90 right  bend= it turns
+forge.blade(kind, long=.15)  horn thorn leaf flame sickle feather crescent spike  wide= high= m  turn=0 where it starts, 0 up, 90 right  bend= it turns
   on its way  lift=0 or (root, tip) out  twist=0  barbs=0 thorns on it (to 24)  at=  mirror=True its other half too  Your own: outline=[(x, y), ..], spine=[(x, y, z), ..], or both
 forge.medallion(size=.06, chains=3, drop=.09, crescent=True, gem="round")  a star in a disc, a crescent under it, chains: at="pelvis@75" hangs it (Metal Gem)
 forge.tassel(size=.08)  under its bead; hangs the same way, or f.hat(sides=forge.tassel()) (Thread Bead)
 Instruments, lamps, furniture's parts
 forge.dial(r=.04, name="", scale=(0, 100, 10), reads=63)  strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270, deep=
-forge.clock(r=.08, time=(10, 9))  bezel, ring of hours (numbers="roman"|"plain"), hands, domed glass, name=, deep= (Brass Face Ink Needle Glass)
+forge.clock(r=.08, time=(10, 9))  hours (numbers="roman"|"plain"), name=, deep= (Brass Face Ink Needle Glass)
 forge.knob(kind, r=.014, name, scale=(0, 10, 1), reads=3)  fluted knurled pointer wing, high=, with scale= also minor= sweep= as a dial; scale and name printed on the panel (Knob White)
 forge.switch(name, up=True, r=.005)  a toggle (Steel White)  dials, clocks, knobs, switches look to -Y from a panel at y=0; they also take font= sans serif runes
-forge.chimney("onion", r=.055, high=.13)  a lamp's glass (tube globe), its lips beads, in a gallery at z=0 with prongs=4 springs and a ring over it (cap=False: none; Glass Brass)  thick=
-forge.burner(r=.03, flame=.033, knob=.06)  what that stands on: collar, cup, wick, flame, the knob that turns the wick (-Y) (Brass Wick Flame)
-forge.cage(r=.075, high=.17, bars=4, rings=1, foot=.063, top=.05, wire=)  the guard round the glass: two hoops, bars riveted to them (Brass)
+forge.chimney("onion", r=.055, high=.13)  a lamp's glass (tube globe) in a gallery at z=0, prongs=4, a ring over it (cap=False: none; Glass Brass)  thick=
+forge.burner(r=.03, flame=.033, knob=.06)  under it: collar, cup, wick, flame, its knob to -Y (Brass Wick Flame)
+forge.cage(r=.075, high=.17, bars=4, rings=1, foot=.063, top=.05, wire=)  round the glass (Brass)
 forge.carving(kind, size=.14, high=, back=, fine=1)  wood cut in relief: panel (scrolls and acanthus) crest (for a top) rosette drop frieze corner leaf; on a board that looks to -Y (Wood)
 forge.column(kind, high=.16, r=.011)  turned, between square blocks: round vase twist fluted (Wood)
 forge.typebars(r=.085, many=42)  a typewriter's basket, fanned out to -Y (Steel Bright Felt)

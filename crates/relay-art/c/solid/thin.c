@@ -265,8 +265,16 @@ static Ids stepped(const Stepped *w, Mem *mem, float error) {
     }
     return now;
 }
+/// Each step of the halving is a whole thinning, and which is asked next hangs on how many triangles the last one left. So several are worked out
+/// at once, those the halving will come by if the number lies where it is guessed to: a guess gone wrong costs time and changes nothing.
+enum { TOP = 10, TURNS = 16, AHEAD = 6 };       // 2 to the 10th is what `finer` may be
+typedef struct { float at; Mem own; Ids is; } Tried;
+typedef struct { const Stepped *w; Tried *now[AHEAD]; } Trying;
+static void tried(void *of, size_t from, size_t to) {
+    const Trying *t = of;
+    for (size_t i = from; i < to; i++) { Tried *x = t->now[i]; x->is = stepped(t->w, &x->own, exp2f(x->at)); }
+}
 static Ids thin_finer(Mem *mem, const Points *p, const Mesh *t, V3s at, Flags held, const Floats *finer, size_t tris) {
-    enum { TOP = 10, TURNS = 16 };          // 2 to the 10th is what `finer` may be
     Stepped w = {.p = p, .at = at, .held = held};
     for (size_t i = 0; i < p->from.n; i++) {
         const float by = log2f(AT(*finer, AT(t->corners, p->from.p[i])));
@@ -275,22 +283,58 @@ static Ids thin_finer(Mem *mem, const Points *p, const Mesh *t, V3s at, Flags he
         if (l > w.top) w.top = l;
     }
     float lo = log2f(large_of(at)) - 24.f, hi = lo + 24.f;
+    // Where it is guessed to lie: between the nearest known to be over the number and under it, as far as their numbers say; before that by how flat a ball of so many is.
+    const float most = hi, want = log2f((float)tris);
+    float over[2] = {lo, 0.f}, under[2] = {hi, 0.f};
+    bool known[2] = {false, false};
+    float guess = most + .5f - want;
+    const size_t ahead = p->index.n ? (size_t)within(9e7 / (double)p->index.n, 1., AHEAD) : 1;       // each needs room for all of it
+    Tried all[TURNS];
+    size_t have = 0;
     Ids best = {0};
     for (int k = 0; k < TURNS; k++) {
         const float mid = k ? (lo + hi) / 2.f : hi;
-        Mem own;
-        mem_open(&own);
-        const Ids is = stepped(&w, &own, exp2f(mid));
+        size_t x = 0;
+        while (x < have && all[x].at != mid) x++;
+        if (x == have) {
+            for (size_t i = 0; i < have; i++) mem_close(&all[i].own);
+            have = 0;
+            Trying now = {.w = &w};
+            float a = lo, b = hi, next = mid;
+            // Of the last two steps there are three in all: no guess is needed.
+            const bool last = k == TURNS - 2 && ahead > 2;
+            const float ends[3] = {mid, (lo + mid) / 2.f, (mid + hi) / 2.f};
+            for (int j = k; last ? have < 3 : j < TURNS && have < ahead; j++) {
+                if (last) next = ends[have];
+                all[have].at = next;
+                mem_open(&all[have].own);
+                now.now[have] = &all[have];
+                have++;
+                if (j && next < guess) a = next; else b = next;
+                next = (a + b) / 2.f;
+            }
+            share(have, 1, (unsigned)have, tried, &now);
+            for (size_t i = 0; i < have; i++) {
+                const size_t n = all[i].is.n / 3;
+                const float y = log2f((float)(n ? n : 1));
+                if (n > tris) { if (!known[0] || all[i].at > over[0]) { over[0] = all[i].at; over[1] = y; known[0] = true; } }
+                else if (n && (!known[1] || all[i].at < under[0])) { under[0] = all[i].at; under[1] = y; known[1] = true; }
+            }
+            if (known[0] && known[1] && over[1] > under[1]) guess = over[0] + (under[0] - over[0]) * (over[1] - want + .01f) / (over[1] - under[1]);
+            else if (known[0]) guess = over[0] + (over[1] - want);
+            x = 0;
+        }
+        const Ids is = all[x].is;
         if (is.n / 3 > tris || !is.n) { if (is.n) lo = mid; else hi = mid; }
         else {
             hi = mid;
             if (is.n >= best.n) { best.n = 0; for (size_t i = 0; i < is.n; i++) PUSH(mem, best, is.p[i]); }
         }
-        mem_close(&own);
         // Seams alone keep it from its number: then as it is thinned without this.
         if (!k && !best.n && is.n) break;
         if (best.n / 3 >= tris - tris / 50) break;
     }
+    for (size_t i = 0; i < have; i++) mem_close(&all[i].own);
     return best;
 }
 

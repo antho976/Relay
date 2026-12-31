@@ -19,6 +19,35 @@ static uint32_t next_in(const Mesh *m, uint32_t c, uint32_t f) { return c + 1 ==
 typedef struct { const Mesh *m; V3s n; } Ways;
 static void ways(void *of, size_t from, size_t to) { Ways *w = of; for (size_t f = from; f < to; f++) AT(w->n, f) = face_way(w->m, f); }
 
+typedef struct { U64s by_fan; Floats large; const V3s *face_n; V3s out; } Fans;
+/// The fans that begin in `from` .. `to`: the largest of a fan's faces first, and what is smaller than the one before it counts for less.
+static void fans(void *of, size_t from, size_t to) {
+    const Fans *w = of;
+    const U64s by_fan = w->by_fan;
+    Mem own;
+    mem_open(&own);
+    Keyeds order = {0}, spare = {0};
+    for (size_t i = from, j; i < to; i = j) {
+        const uint64_t r = AT(by_fan, i) >> 32;
+        j = i;
+        // One that began before is another's.
+        if (i == from && i && AT(by_fan, i - 1) >> 32 == r) { while (j < to && AT(by_fan, j) >> 32 == r) j++; continue; }
+        order.n = 0;
+        for (; j < by_fan.n && AT(by_fan, j) >> 32 == r; j++) { uint32_t f = (uint32_t)AT(by_fan, j); PUSH(&own, order, (Keyed){~risingf(AT(w->large, f)), f}); }
+        sort_keyed(&own, &order, &spare, 1);
+        V3 sum = v3(0.f, 0.f, 0.f);
+        float weight = 1.f, prev = NAN;
+        for (size_t k = 0; k < order.n; k++) {
+            uint32_t f = AT(order, k).v;
+            float a = AT(w->large, f);
+            if (!isnan(prev) && fabsf(a - prev) > prev * 1e-4f) weight /= STRENGTH;
+            prev = a;
+            sum = add(sum, mul(unit(AT(*w->face_n, f)), a * weight));
+        }
+        AT(w->out, r) = unit(sum);
+    }
+    mem_close(&own);
+}
 /// A normal for every corner. What it takes to find them is some 90 bytes a corner, and goes with it: the rays that come after want room too.
 static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, unsigned threads) {
     Mem own_, *mem = &own_;
@@ -70,7 +99,7 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     Floats large = zeroes(mem, faces);
     for (size_t f = 0; f < faces; f++) AT(large, AT(facet, f)) += len(AT(*face_n, f));
     // The faces of each fan, then their weighted sum.
-    Keyeds pairs = {0}, spare = {0}, order = {0};
+    Keyeds pairs = {0}, spare = {0};
     SIZED(mem, pairs, corners);
     for (size_t c = 0; c < corners; c++) AT(pairs, c) = (Keyed){two(AT(fan, c), AT(facet, AT(e.corner_face, c))), 0};
     sort_keyed(mem, &pairs, &spare, threads);
@@ -81,22 +110,7 @@ static V3s corner_ways(Mem *to, const Mesh *m, double sharp, const V3s *face_n, 
     V3s fan_n = {0}, out = {0};
     SIZED(mem, fan_n, corners);
     FILL(fan_n, v3(0.f, 0.f, 0.f));
-    for (size_t i = 0, j; i < by_fan.n; i = j) {
-        uint64_t r = AT(by_fan, i) >> 32;
-        order.n = 0;
-        for (j = i; j < by_fan.n && AT(by_fan, j) >> 32 == r; j++) { uint32_t f = (uint32_t)AT(by_fan, j); PUSH(mem, order, (Keyed){~risingf(AT(large, f)), f}); }
-        sort_keyed(mem, &order, &spare, 1);
-        V3 sum = v3(0.f, 0.f, 0.f);
-        float weight = 1.f, prev = NAN;
-        for (size_t k = 0; k < order.n; k++) {
-            uint32_t f = AT(order, k).v;
-            float a = AT(large, f);
-            if (!isnan(prev) && fabsf(a - prev) > prev * 1e-4f) weight /= STRENGTH;
-            prev = a;
-            sum = add(sum, mul(unit(AT(*face_n, f)), a * weight));
-        }
-        AT(fan_n, r) = unit(sum);
-    }
+    share(by_fan.n, 16384, threads, fans, &(Fans){by_fan, large, face_n, fan_n});
     BentLines lines = {0};
     for (size_t i = 0; i < bent.n; i++) {
         const Bent *b = &AT(bent, i);
@@ -327,6 +341,15 @@ Mesh finish_form(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
 }
 Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads) {
     return finish_last(mem, name, m, NULL, done, boxes, n, kept, threads);
+}
+Mesh finish_ways(Mem *mem, const Mesh *m, double sharp, unsigned threads) {
+    Mesh mesh = mesh_weld(mem, m, 1e-6f, threads);
+    Ways w = {.m = &mesh};
+    SIZED(mem, w.n, faces_of(&mesh));
+    share(w.n.n, 4096, threads, ways, &w);
+    const Data normal = {.kind = OF_V3, .v3 = corner_ways(mem, &mesh, sharp, &w.n, threads)};
+    if (!mesh_give(mem, &mesh, "normal", BY_CORNER, &normal)) give_up("a normal for each corner that is not");
+    return mesh;
 }
 Finished finish_last(Mem *mem, const char *name, const Mesh *m, Mem *its, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads) {
     Mem own, welded;

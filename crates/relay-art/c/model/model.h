@@ -163,6 +163,7 @@ void hollow_close(Hollows *h);
 Mesh finish_form(Mem *mem, const Mesh *m, double sharp, unsigned threads);
 Finished finish_asset(Mem *mem, const char *name, const Mesh *m, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads);
 /// The same of a mesh nobody wants any more, which lies in `its` with nothing else: that is closed as soon as it has been read.
+Mesh finish_ways(Mem *mem, const Mesh *m, double sharp, unsigned threads);
 Finished finish_last(Mem *mem, const char *name, const Mesh *m, Mem *its, const Done *done, const HullBox *boxes, size_t n, Hollows *kept, unsigned threads);
 /// The share of 14 short rays from each of some places, `n` its way out, that something stops, by nearness.
 Floats finish_rays(Mem *mem, V3s from, Tris tris, V3s at, V3s n, float reach, unsigned threads);

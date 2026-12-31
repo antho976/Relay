@@ -8,6 +8,10 @@
 // 0: made. 1: something is wrong with the recipe, or a file could not be written, and stderr says what. 2: not asked as above.
 //
 // Built by c/art/build.sh, which says ART_PROGRAM; without it there is nothing here, so that what builds every .c of c/ gets no `main`.
+#pragma GCC diagnostic ignored "-Wpragmas"
+#pragma GCC diagnostic ignored "-Wunknown-warning-option"
+#pragma GCC diagnostic ignored "-Wc23-extensions"
+#include "door/sums.h"
 #include "far/far.h"
 #include "make/make.h"
 #include "service/daemon.h"
@@ -90,7 +94,15 @@ static int build(Mem *m, const char *recipe, const char *const *names, size_t ma
     make_close(t);
     return out;
 }
+#ifdef ART_SUMS
+static const char SUMS_[] = {
+#embed ART_SUMS
+};
+#endif
 int main(int argc, char **argv) {
+#ifdef ART_SUMS
+    door_sums = (DoorSums){SUMS_, sizeof SUMS_};
+#endif
 #ifdef M_MMAP_THRESHOLD
     // What is larger than this has a place of its own, which goes back to the machine the moment it is freed (src/mem.rs, `tidy`).
     mallopt(M_MMAP_THRESHOLD, 1 << 20);

@@ -84,6 +84,7 @@
 // run: outlives 1
 // run: again 1
 // run: rests 1
+// run: idles 1
 // run: putin 1
 // run: shared 300
 // run: listed 3000
@@ -1528,6 +1529,42 @@ static void rests(void) {
     mem_close(&m);
     printf("nothing is held, and the same is made\n");
 }
+/// A process nobody has asked for a while goes, the last one too, and whoever asks next gets the same answer of another.
+static void idles(void) {
+    char dir[] = "/tmp/art-service-XXXXXX";
+    Mem m;
+    mem_open(&m);
+    const char *root = work_in(&m, dir);
+    Guard *g = guard_open(&(GuardSet){.program = OURS, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20, .most = 1, .idle = .2});
+    Text was = {"", 0};
+    for (int i = 0; i < 3; i++) {
+        const char *ask = jot_fmt(&m, "{\"op\":\"query\",\"recipe\":\"crate.star\",\"q\":{\"size\":\"SM_Crate\"},\"root\":\"%s\",\"id\":1}", root);
+        const int line = guard_file(ask, strlen(ask));
+        GuardSaid said;
+        guard_ask(g, &m, line, true, -1, &said);
+        close(line);
+        Bytes b = {0};
+        if (said.fd >= 0) { struct stat s; if (fstat(said.fd, &s)) SAY("no answer\n"); SIZED(&m, b, (size_t)s.st_size); if (pread(said.fd, b.p, b.n, 0) != (ssize_t)b.n) SAY("half an answer\n"); close(said.fd); }
+        const Text is = said.fd >= 0 ? (Text){(const char *)b.p, b.n} : said.text;
+        JsonWrong w;
+        Tree *a = jot_read(&m, is, &w);
+        jot_drop(a, "ms");
+        jot_drop(a, "cached");
+        const Text now = jot_text(&m, a, false);
+        if (i && !jot_alike(was, now)) SAY("asked again it is another:\n%.*s\n%.*s\n", TREE_T(was), TREE_T(now));
+        was = now;
+        guard_tend(g);
+        siginfo_t i_ = {0};
+        if (waitid(P_ALL, 0, &i_, WEXITED | WNOHANG | WNOWAIT) < 0) SAY("it is gone at once\n");
+        nanosleep(&(struct timespec){.tv_nsec = 400000000}, NULL);
+        guard_tend(g);
+        if (waitpid(-1, NULL, WNOHANG) >= 0 || errno != ECHILD) SAY("one that nobody asks stays\n");
+    }
+    guard_close(g);
+    walk(dir, true);
+    mem_close(&m);
+    printf("nobody asks, and nothing is held\n");
+}
 static void own(unsigned threads) {
     char dir[] = "/tmp/art-service-XXXXXX";
     Mem m;
@@ -2538,6 +2575,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "outlives")) outlives();
     else if (!strcmp(argv[1], "again")) again();
     else if (!strcmp(argv[1], "rests")) rests();
+    else if (!strcmp(argv[1], "idles")) idles();
     else if (!strcmp(argv[1], "putin")) putin();
     else if (!strcmp(argv[1], "listed")) listed(atoi(argv[2]));
     else if (!strcmp(argv[1], "shared")) shared(atoi(argv[2]));

@@ -84,6 +84,7 @@ bool service_is_stale(Service *s);
 Tree *service_ended(Mem *m, const char *why);
 const char *service_file_of(const Tree *req);                           // which recipe a request is of; NULL
 unsigned service_threads(Service *s);       // how many a call may have now
+unsigned service_threads_here(void);         // of a program by itself: RELAY_ART_THREADS, the quota it runs under, or the machine's
 /// Between two calls: gives back what is held for the next one, where that is more than HELD_MOST, or a quarter of it when the machine is short of room; `all`: whatever it is, for nobody has asked for long.
 void service_light(Service *s, bool all);
 void service_looks_down(Service *s);             // and the models that were looked at (c/onlook), after a longer while

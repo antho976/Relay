@@ -230,19 +230,19 @@ static unsigned quota(void) {
     }
     return best;
 }
+unsigned service_threads_here(void) {
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    const char *asked = getenv("RELAY_ART_THREADS");
+    unsigned of = quota(), most = n > 0 && n < 4096 ? (unsigned)n : 1;
+    char *end;
+    unsigned long k = asked ? strtoul(asked, &end, 10) : 0;
+    if (k && k < most && !jot_trim(jot_t(end)).n) most = (unsigned)k;
+    return of && of < most ? of : most;
+}
 unsigned service_threads(Service *s) {
     if (s->threads) return s->threads;
     HOLD(s);
-    if (!s->many || service_clock() - s->looked > 0.5) {
-        long n = sysconf(_SC_NPROCESSORS_ONLN);
-        const char *asked = getenv("RELAY_ART_THREADS");
-        unsigned of = quota(), most = n > 0 && n < 4096 ? (unsigned)n : 1;
-        char *end;
-        unsigned long k = asked ? strtoul(asked, &end, 10) : 0;
-        if (k && k < most && !jot_trim(jot_t(end)).n) most = (unsigned)k;
-        s->many = of && of < most ? of : most;
-        s->looked = service_clock();
-    }
+    if (!s->many || service_clock() - s->looked > 0.5) { s->many = service_threads_here(); s->looked = service_clock(); }
     unsigned out = s->many;
     FREE(s);
     return out;

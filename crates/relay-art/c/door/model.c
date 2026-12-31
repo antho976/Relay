@@ -3,6 +3,24 @@
 #include "bones/in.h"
 #include "model/model.h"
 
+typedef struct { const Mesh *of, *got; const V3s *n; const Ids *which; V3s out; } Waying;
+static void by_themselves(void *of, size_t from, size_t to) {
+    Waying *w = of;
+    for (size_t f = from; f < to; f++) { const V3 x = unit(face_way(w->of, f)); for (size_t k = 0; k < 3; k++) AT(w->out, f * 3 + k) = x; }
+}
+static void as_welded(void *of, size_t from, size_t to) {
+    Waying *w = of;
+    // Its corners may begin elsewhere: each is told by where it is.
+    for (size_t f = from; f < to; f++) {
+        const size_t is = AT(*w->which, f);
+        for (size_t k = 0; k < 3; k++) {
+            const V3 p = AT(w->of->at, AT(w->of->corners, is * 3 + k));
+            size_t at = k;
+            for (size_t j = 0; j < 3; j++) { const V3 q = AT(w->got->at, AT(w->got->corners, f * 3 + (k + j) % 3)); if (len(sub(p, q)) <= 2e-6f) { at = (k + j) % 3; break; } }
+            AT(w->out, is * 3 + k) = AT(*w->n, f * 3 + at);
+        }
+    }
+}
 V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads) {
     // Each triangle knows itself, for one without area is gone once its points are put together.
     Mem own;
@@ -12,23 +30,14 @@ V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads) {
     SIZED(&own, self, faces_of(of));
     for (size_t f = 0; f < self.n; f++) self.p[f] = (uint32_t)f;
     (void)mesh_give(&own, &t, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = self});
-    const Finished got = finish_asset(&own, "door", &t, &(Done){.collide = COLLIDE_NO, .sharp = sharp}, NULL, 0, NULL, threads);
-    const Layer *n = mesh_layer(&got.mesh, "normal"), *which = mesh_layer(&got.mesh, "part");
-    V3s out = {0};
-    SIZED(m, out, faces_of(of) * 3);
-    for (size_t f = 0; f < self.n; f++) { const V3 w = unit(face_way(of, f)); for (size_t k = 0; k < 3; k++) out.p[f * 3 + k] = w; }
-    // Its corners may begin elsewhere: each is told by where it is.
-    for (size_t f = 0; n && which && f < faces_of(&got.mesh); f++) {
-        const size_t is = AT(which->data.u32, f);
-        for (size_t k = 0; k < 3; k++) {
-            const V3 p = AT(of->at, AT(of->corners, is * 3 + k));
-            size_t at = k;
-            for (size_t j = 0; j < 3; j++) { const V3 q = AT(got.mesh.at, AT(got.mesh.corners, f * 3 + (k + j) % 3)); if (len(sub(p, q)) <= 2e-6f) { at = (k + j) % 3; break; } }
-            AT(out, is * 3 + k) = AT(n->data.v3, f * 3 + at);
-        }
-    }
+    const Mesh got = finish_ways(&own, &t, sharp, threads);
+    const Layer *n = mesh_layer(&got, "normal"), *which = mesh_layer(&got, "part");
+    Waying w = {.of = of, .got = &got};
+    SIZED(m, w.out, faces_of(of) * 3);
+    share(faces_of(of), 4096, threads, by_themselves, &w);
+    if (n && which) { w.n = &n->data.v3; w.which = &which->data.u32; share(faces_of(&got), 4096, threads, as_welded, &w); }
     mem_close(&own);
-    return out;
+    return w.out;
 }
 bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out) {
     bool fair;

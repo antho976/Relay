@@ -20,6 +20,7 @@ typedef struct {
     unsigned most;                          // how many asks are at work at once
     const char *mcp;                        // the folder of an MCP server: the lines are its, and what they are answered is printed by the asker; else NULL
     size_t (*left)(void);                   // as ServiceSet has it
+    double idle;                            // so many seconds unused and `guard_tend` ends a process; 0: a minute
 } GuardSet;
 Guard *guard_open(const GuardSet *set);
 void guard_close(Guard *g);                 // ends every process and waits until each is gone; no ask is being answered any more
