@@ -476,7 +476,7 @@ static int taut(Shelf1 *s) {
 }
 static int spoilt(Shelf1 *s, uint32_t n) {
     static const char *const ASKS[] = {"{\"path\": \"x\", \"on\": \"ball.npz\", \"floor\": -0.2, \"rough\": true}", "{\"path\": \"rag.npz\", \"on\": \"x\", \"rough\": true}", "{\"path\": \"rag.npz\", \"data\": \"x\", \"floor\": 0, \"rough\": true, \"finer\": 1}",
-        "{\"path\": \"x\", \"floor\": -0.5, \"rough\": true, \"thick\": 0.01}", "{\"path\": \"x\", \"on\": \"ball.npz\"}"};
+        "{\"path\": \"x\", \"floor\": -0.5, \"rough\": true, \"thick\": 0.01}", "{\"path\": \"x\", \"on\": \"ball.npz\"}", "{\"path\": \"x\", \"on\": \"ball.npz\", \"floor\": -1, \"rough\": true, \"folds\": 7}"};
     size_t done = 0;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t seed = i * 7919u + 3u;
@@ -495,7 +495,7 @@ static int spoilt(Shelf1 *s, uint32_t n) {
         const uint32_t cut = next(&seed);
         if (cut % 9 == 0) b.n = cut / 9 % b.n;
         PUSH(&own, with.files, ((Kept){"x", b}));
-        const char *text = ASKS[next(&seed) % 5];
+        const char *text = ASKS[next(&seed) % 6];
         const Json ask = read_ask(&own, text);
         const DrapeAsker by = {reads, NULL, &with, 2};
         DrapeAnswer a = {0};
