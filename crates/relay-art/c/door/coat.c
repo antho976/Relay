@@ -8,6 +8,7 @@
 #include "groom/locks.h"
 #include "groom/own.h"
 #include "groom/strip.h"
+#include "groom/sunk.h"
 #include "groom/swath.h"
 #include "groom/weft.h"
 
@@ -297,6 +298,7 @@ const char *door_coat(Door *d) {
     // Its numbers are at the points of the skin, or in a file of their own: lines that are the hairs themselves.
     const DoorIn *in = &d->in.p[0], *drawn = &d->in.p[d->in.n - 1];
     Mesh skin = in->mesh;
+    skin.layers = (Layers){0};
     Text t;
     const char *mat = jot_word(jot_get(d->req, "mat"), &t) && t.n ? jot_word_of(m, t) : "Fur", *why = NULL;
     const double tris = door_real(d, "tris", 40000.), strands = door_real(d, "strands", 0.), seed = door_real(d, "seed", 0.), vary = door_real(d, "vary", 0.25);
@@ -322,9 +324,10 @@ const char *door_coat(Door *d) {
         if ((why = wefted(d, &h, &skin, (size_t)tris))) return why;
         if (h.bare > 0.12f) door_note(d, "wrong", jot_fmt(m, "skin shows between the hairs on %.0f %% of it, most about (%.3f, %.3f, %.3f): strands=%.0f hides it, or a larger wide=", (double)h.bare * 100., (double)h.where.c[0], (double)h.where.c[1], (double)h.where.c[2], ceil((double)h.wants / 10000.) * 10000.));
     }
+    GroomBunch b;
+    bunched(m, &h, &b);
+    door_sunken(d, &in->mesh, &(GroomOver){.at = b.at.p, .counts = b.counts.p, .wide = b.wide.p, .color = b.color.p, .many = b.counts.n});
     if (real) {
-        GroomBunch b;
-        bunched(m, &h, &b);
         if ((why = own_hairs(d, b, h.wide.n, mat))) return why;
     }
     jot_set(m, d->say, "strands", jot_whole(m, (int64_t)h.wide.n));

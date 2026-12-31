@@ -6,6 +6,7 @@
 //   test drawn           a ball drawn to the outline of an egg on a photograph whose camera is kept, on one thread and on four; a photograph of something else is left out
 //   test coated          a coat of two hues has both where they were said; one of too few triangles says so, a sound one nothing
 //   test furred          a ball in fur, thinned for far away: its skin is closed, its fur whole strips
+//   test sunken          a lid under a coat: said when nothing of it is seen, and only then
 //   test spoilt <n>      n asks with bytes and numbers of their arrays spoilt: refused with a reason or done, and no memory touched but their own
 //   test race <n>        n threads, each with all of it
 // run: jobs
@@ -15,8 +16,10 @@
 // run: drawn
 // run: coated
 // run: furred
+// run: sunken
 // run: spoilt 120
 // threads: race 3
+// threads: sunken
 #define _GNU_SOURCE
 #include "door/door.h"
 #include "make/make.h"
@@ -599,6 +602,75 @@ static void furred(void) {
     mem_close(&m);
     make_close(t);
 }
+/// A furred ball with a lid cut into it and painted dark: said while plain hair lies over it, and not when that is short beside it, is itself dark
+/// there, or nothing was painted. Then the same of hairs handed over, and those spoilt.
+static void sunken(void) {
+    enum { ACROSS = 260, UP_ = 160, PLAIN = 0, CLEAR, DYED, BARE_PAINT, CASES };
+    MakeTool *t = make_open(&(MakeSet){.threads = 4});
+    for (int how = 0; how < CASES; how++) {
+        Mem m;
+        mem_open(&m);
+        Ball a = {.m = &m};
+        V3s hue = {0};
+        Shades dye = {0};
+        const float r = .05f;
+        for (int i = 0; i <= UP_; i++) for (int j = 0; j < ACROSS; j++) {
+            const float x = 2.f * (float)j / (float)ACROSS - 1.f, y = 2.f * (float)i / (float)UP_ - 1.f;            // closer together by the lid
+            const float u = 4.712389f + 3.1415927f * x * (.25f + .75f * x * x), z = 1.5707963f + 1.5f * y * (.25f + .75f * y * y);
+            const float along = (u - 4.712389f) * r, over_ = (z - 1.5707963f) * r + 20.f * along * along, end = mostf(fabsf(along) - .012f, 0.f), d = sqrtf(over_ * over_ + end * end);
+            const float in = r - .0011f * mostf(1.f - d * d / (.0013f * .0013f), 0.f), dark = d < .0016f ? .15f : .7f;
+            PUSH(&m, a.v, v3(in * sinf(z) * cosf(u), in * sinf(z) * sinf(u), in * cosf(z)));
+            PUSH(&m, hue, how == BARE_PAINT ? v3(.7f, .7f, .7f) : v3(dark, dark, dark));
+            PUSH(&m, a.length, how == CLEAR ? leastf(.006f, .5f * mostf(d - .002f, 0.f)) : .006f);
+            for (int k = 0; k < 3; k++) PUSH(&m, dye, (uint8_t)(how == DYED ? (d < .0025f ? 20 : 200) : 180));
+            if (i == UP_) continue;
+            const uint32_t p = (uint32_t)(i * ACROSS + j), q = (uint32_t)(i * ACROSS + (j + 1) % ACROSS);
+            PUSH(&m, a.f, ((Tri){{p, p + ACROSS, q + ACROSS}})); PUSH(&m, a.f, ((Tri){{p, q + ACROSS, q}}));
+        }
+        lay(&a, "v", a.v.p, a.v.n, 1, 3, 'f', 4);
+        lay(&a, "f", a.f.p, a.f.n, 1, 3, 'u', 4);
+        lay(&a, "hue", hue.p, hue.n, 1, 3, 'f', 4);
+        lay(&a, "length", a.length.p, a.v.n, 1, 1, 'f', 4);
+        lay(&a, "root", dye.p, a.v.n, 1, 3, 'u', 1);
+        lay(&a, "tip", dye.p, a.v.n, 1, 3, 'u', 1);
+        const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+        const char *req = "{\"do\": \"coat\", \"tris\": 4000, \"strands\": 60000, \"real\": true}", *tells = "a line cut into the skin is hidden";
+        const Done o = asked(&m, t, 4, req, &file, 1);
+        if (o.why) SAY("a coat over a lid: %s", o.why);
+        const Text said = jot_text(&m, o.d.say, false);
+        if (!strstr(jot_word_of(&m, said), tells) != (how != PLAIN)) SAY("a coat over a lid, %d: %.900s", how, jot_word_of(&m, said));
+        if (how == PLAIN) {
+            Ball h = {.m = &m};
+            static const char *const OF[] = {"hair_many", "hair_at", "hair_wide", "hair_color"};
+            for (int k = 0; k < 4; k++) { const ImportArray *x = got(&o, OF[k]); PUSH(&m, h.all, *x); }
+            const Bytes two[2] = {file, import_npz_of(&m, h.all.p, h.all.n)};
+            const Done many = asked(&m, t, 4, "{\"do\": \"sunk\"}", two, 2), one_ = asked(&m, t, 1, "{\"do\": \"sunk\"}", two, 2);
+            if (many.why || one_.why) SAY("sunk: %s", many.why ? many.why : one_.why);
+            const char *x = jot_word_of(&m, jot_text(&m, many.d.say, false)), *y = jot_word_of(&m, jot_text(&m, one_.d.say, false));
+            if (!strstr(x, tells) || strcmp(x, y)) SAY("sunk: %.400s, and on one thread %.400s", x, y);
+            if (!asked(&m, t, 2, "{\"do\": \"sunk\"}", two, 1).why) SAY("sunk: done without hairs");
+            uint32_t s = 5;
+            for (int turn = 0; turn < 12; turn++) {
+                const int k = turn % 4;
+                ImportArray *x_ = &AT(h.all, k), kept = *x_;
+                if (turn < 4) x_->rows -= 1 + next(&s) % 3;
+                else {
+                    const size_t size = kept.rows * kept.each * kept.size;
+                    Shades odd = {0};
+                    for (size_t n = 0; n < size; n++) PUSH(&m, odd, ((const uint8_t *)kept.p)[n]);
+                    for (int n = 0; n < 40; n++) AT(odd, next(&s) % size) = (uint8_t)next(&s);
+                    x_->p = odd.p;
+                }
+                const Bytes bad[2] = {file, import_npz_of(&m, h.all.p, h.all.n)};
+                const Done b = asked(&m, t, 2, "{\"do\": \"sunk\"}", bad, 2);
+                if (turn < 4 && !b.why) SAY("sunk: done with %s too short", OF[k]);
+                *x_ = kept;
+            }
+        }
+        mem_close(&m);
+    }
+    make_close(t);
+}
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
     if (argc < 2) return 2;
@@ -609,6 +681,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "drawn")) drawn();
     else if (!strcmp(argv[1], "coated")) { coated(); few(); haired(); }
     else if (!strcmp(argv[1], "furred")) furred();
+    else if (!strcmp(argv[1], "sunken")) sunken();
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];

@@ -78,6 +78,9 @@ const char *door_each(Door *d, const DoorIn *of, DoorMeshes *out);      // the m
 const char *door_onebody(Door *d);          // onebody.c
 const char *door_coat(Door *d);             // coat.c
 const char *door_swaths(Door *d);           // coat.c
+const char *door_sunk(Door *d);             // sunk.c
+struct GroomOver;
+void door_sunken(Door *d, const Mesh *skin, const struct GroomOver *hair);     // sunk.c: says which lines of the skin these hairs hide
 const char *door_groom(Door *d, Bytes *abc);           // coat.c: strands that door_coat answered, as the file an engine takes them from
 /// A sheet over a skin put out until none of that comes through it; the way out at each of its points. coat.c
 V3s door_above(Mem *m, Mesh *s, const Bvh *over, unsigned threads);

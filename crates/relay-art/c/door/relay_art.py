@@ -695,6 +695,22 @@ class Mesh:
         c = self.c[:, :3]
         return c if c.dtype == np.uint8 else np.clip(c * 255 + .5 if c.dtype.kind == "f" else c, 0, 255).astype(np.uint8)
 
+    def _painted_on(self):
+        """The colour at each point, 0 to 1, by point or out of its pictures; {} when it has none."""
+        if self.c is not None:
+            return {"hue": np.float32(self._shades() / 255)}
+        o = np.full((len(self.v), 3), .5, np.float32)
+        some = False
+        for i, n in enumerate(self.mats):
+            x, on = self.looks.get(n, {}).get("color"), np.asarray(self.mat) == i
+            if self.uv is None or np.ndim(x) != 3 or not on.any():
+                continue
+            x, uv = np.asarray(x)[..., :3], self.uv[on].reshape(-1, 2) % 1
+            x = x[((1 - uv[:, 1]) * x.shape[0]).astype(int).clip(0, x.shape[0] - 1), (uv[:, 0] * x.shape[1]).astype(int).clip(0, x.shape[1] - 1)]
+            o[self.f[on].reshape(-1)] = x / 255 if x.dtype.kind in "ui" else x
+            some = True
+        return {"hue": o} if some else {}
+
     def _from(self, held, faces, points, share, mat):
         """What the meshes this was made of had, by the triangle each of its own came of."""
         at = np.cumsum([0] + [len(m.f) for m in held])
@@ -1104,7 +1120,7 @@ class Mesh:
                     continue
                 x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
-            skin = {"v": self.v, "f": self.f.astype(np.uint32)}
+            skin = {"v": self.v, "f": self.f.astype(np.uint32), **({} if "locks" in by else self._painted_on())}
             r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
             return self._worn(r, mat, real)
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
@@ -1312,6 +1328,11 @@ class Mesh:
         a["hair_group"] = np.repeat(np.arange(len(self.hairs), dtype=np.uint32), [len(h["hair_many"]) for h in self.hairs])
         file, name = f"{stem}_Groom.abc", f"{stem}_Groom.json"
         _job("groom", [a], path=file)
+        if len(self.hairs) > 1 and not any("hidden by the hair along it" in x for x in self.told.get("wrong", ())):      # several calls together hide what none does alone
+            on = ~np.isin(self.mat, [i for i, n in enumerate(self.mats) if any(h["said"]["mat"] == n for h in self.hairs)])
+            r = _job("sunk", [{"v": self.v, "f": self.f[on].astype(np.uint32), **self._painted_on()}, {k: a[k] for k in ("hair_many", "hair_at", "hair_wide", "hair_color")}]) if on.any() else {}
+            if r.get("wrong"):
+                self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown(r)["wrong"]]}
         with open(_real(name), "w") as f:
             json.dump({"strands": len(a["hair_many"]), "points": len(a["hair_at"]), "mb": round(os.path.getsize(_real(file)) / 1e6, 2), "file": os.path.basename(file), "strips": list(dict.fromkeys(h["said"]["mat"] for h in self.hairs)), "groups": [{**h["said"], "own": True} for h in self.hairs]}, f)
         return [file, name]
