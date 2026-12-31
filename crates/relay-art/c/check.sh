@@ -4,6 +4,7 @@
 # threads that clash. `fuzz` is a part too: what c/fuzz/run.sh ever found (tests/fuzz), played again under the first two. A test.c says its own runs in lines `// run: <words>` (memory and both compilers), `// threads: <words>`.
 # `gme` is gcc's own look at memory: clang keeps a constant list made in a loop for good, gcc does not, and a pointer kept to one is seen by gcc's alone.
 # `mem` also looks at every list that grows whether it is in its own memory (base/safe.h, MEM_STRICT).
+# `clang` starts every variable full of garbage: what is read before it was written falls over there, or says something else than gcc's does.
 # (Where unwritten memory came from: build it once by hand with -fsanitize-memory-track-origins, three times as slow.)
 # LONG=<seconds> each run may take, 300 if not said: more of them on a PC that is busy. AT_ONCE=<n> folders at a time, all if not said: some runs take 6 GB.
 # SHARE=1/3: of each folder's runs only every third, from the first on, so that several machines can share a long one (0/3, 1/3 and 2/3 are all of them).
@@ -20,7 +21,7 @@ base="-std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion -Werror -ffp-co
 [ "$(gcc -dumpversion | cut -d. -f1)" -ge 16 ] && analyzer=-fanalyzer || { analyzer=; echo "without the analyzer: it wants gcc 16"; }
 declare -A how=(
   [gcc]="gcc $base -O2 $analyzer"
-  [clang]="clang $base -O2"
+  [clang]="clang $base -O2 -ftrivial-auto-var-init=pattern"
   [mem]="clang $base -O1 -g -DMEM_STRICT -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
   [gme]="gcc $base -O1 -g -DMEM_STRICT -fsanitize=address -fsanitize-address-use-after-scope -Wno-error"
   [new]="clang $base -O1 -g -fsanitize=memory -fno-sanitize-recover=all"
