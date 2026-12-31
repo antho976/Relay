@@ -25,6 +25,7 @@ typedef struct {
     size_t n_hold; const double *hold; const D3 *home;      // how hard each point is drawn back to its home, N a metre; none: not at all
     size_t patches; const ClothShare *of; const double *keep;      // the same of each patch as a whole, so that it stays where it was and may fold: N a metre by point; as many as `home`
     double step, air; bool blown;
+    size_t n_set; const double *set; const D3 *laid;       // what share of the bends it has in `laid` were pressed into it, by point; none: it was flat
 } ClothBody;
 
 typedef struct {

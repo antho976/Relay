@@ -10,26 +10,26 @@ t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather");
 cloth.rect(w, h, lay=None)  lay: lambda u, v: (x, y, z) where the place u metres along, v up starts; else flat above what it falls on
 cloth.sheet(outer, holes, lay=None)  any 2D outline (a torn sail). lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)  along x, hung from the origin down h   cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)
-cloth.wear(kind, on=f)  shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief robe habit cassock tunic surcoat nightshirt waistcoat
-    bodice breeches gown greatcoat .., on a Figure or a solid; "officer's coat" "naval officer's coat" "soldier's coat" with all their trim
+cloth.wear(kind, on=f)  shirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth robe
+    bodice breeches gown .., on a Figure or a solid; "officer's coat" with all its trim
   sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)  open= gap of an open front, m  skirt: wider by this a metre down
   fit="regular"|tight slim loose baggy  ease (room, m)  wide= long= (slack, 1.1 = 10%)  folds=1: 0 pressed, 2 rumpled  torn=.5: rags
   collar cuffs pockets fly by themselves, plain=True: none. hood="up"|"down"  c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)  of a garment c, each added beside it
 cloth.cape(h=1.25, on=f, flare=4)  a cloak; flare 0 to 6
 cloth.tabard(h, on=f, w=.32, top="waist"|"chest"), back=True: the back one  cloth.veil(h, on=f)
 cloth.scarf(h=.42, on=f, w=, folds=5)  round="spine_02", h=.2: a sash
-cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)  any other on a Figure (a loincloth). A tent: world.prop("tent")
+cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)  any other on a Figure
 f.flag(mat, at=(0, 0, 3), size=(1.5, 1))  waves in a loop
 Pleats, ruffles, straps, ribbons, studs: art_spec("sewing")
 All take: fabric=cotton linen wool silk satin denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather vinyl latex neoprene mail (rings),
   stiff=1 heavy=1 stretch=1 (times that; starched: stiff=6), t (thickness), wet=0..1 (falls so; its look is the material's),
   on=[solids, figures] floor=0  what it falls on  at= rot=  where it starts; else over the middle of `on`
-  pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  sag between pins  wind=(x, y, z) m/s
-  rumple=0..3 seed  untidily, a rect or sheet without lay  step  the grid, m: smaller is slower  tris=N  thinned (garments: 14000; 0 keeps all)
+  pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  wind=(x, y, z) m/s
+  rumple=0..3 seed  untidily  step  the grid, m: smaller is slower  tris=N  thinned (garments: 14000; 0 keeps all)
 Shoes first, then from the skin out: a later one lies on those before it. Shirt then trousers: tucked in. Skin under them is left out (hide=False keeps it).
 Bevel what cloth lies on (2 cm for a blanket): it cannot fold round an edge finer than step.
 f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on its own bones. By itself: skirt dress coat cape tabard veil.
-  swing=0..2: how freely  Add the inner one first
+  swing=0..2: how freely
 Findings: "poke", what comes through: more ease= or fit= on the outer one; "torn": looser fit=, more tris=.
 More: art_spec("cloth more"): every part of a garment (lapels, pockets, own pieces, uniforms), cords, edges, flags, how swinging cloth sits and kneels, Unreal's own cloth
 Of cloth.wear()
@@ -39,7 +39,6 @@ Of cloth.wear()
   shawl: leg= how low behind
   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]  where it ends, instead of the kind's own; at: a point or "bone+x,y,z"
-  one of a kind's own =False: left out
   collar cuffs band placket=True, or how wide, m
   pockets="chest" or [chest hip front back cargo]  flaps=True on them  lapels=True on an open front  fly yoke loops=True
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}  m, laid flat

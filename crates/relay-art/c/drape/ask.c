@@ -76,7 +76,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
     Why why;
     if ((why = path_said(m, ask, "path", &path)) || (why = path_said(m, ask, "data", &data)) || (why = units_of(m, ask, &u))) return why;
     if (!path) return "path is the cloth: an .npz of v (n, 3), f (m, 3) and what else is by point, or a .glb";
-    struct { const char *key; double *to; } const NUMBERS[] = {{"gap", &set.gap}, {"friction", &set.friction}, {"gravity", &set.gravity}, {"floor", &set.floor}, {"points", &points}, {"time", &set.time}, {"thick", &thick}, {"finer", &times}};
+    struct { const char *key; double *to; } const NUMBERS[] = {{"gap", &set.gap}, {"friction", &set.friction}, {"gravity", &set.gravity}, {"floor", &set.floor}, {"points", &points}, {"time", &set.time}, {"thick", &thick}, {"finer", &times}, {"folds", &set.folds}};
     for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++) if ((why = number_of(m, ask, NUMBERS[i].key, NUMBERS[i].to))) return why;
     if ((why = yes_of(m, ask, "rough", &set.rough))) return why;
     set.floored = said(ask, "floor") != NULL;

@@ -626,8 +626,8 @@ CALL(do_file) {
 /// A file's mesh as cloth. Its name from here on is that and how it falls: one file may fall in several ways.
 CALL(do_settled) {
     UNUSED_;
-    OPTIONS(b, "solid.settled", 1, "path", "on", "fabric", "rough", "thick", "finer", "floor", "gap", "friction", "gravity", "points", "time", "scale", "up", "only", "at", "rot", "m");
-    static const char *const NUMBERS[] = {"thick", "finer", "floor", "gap", "friction", "gravity", "points", "time", "scale"}, *const UPS[] = {"z", "y"};
+    OPTIONS(b, "solid.settled", 1, "path", "on", "fabric", "rough", "thick", "finer", "folds", "floor", "gap", "friction", "gravity", "points", "time", "scale", "up", "only", "at", "rot", "m");
+    static const char *const NUMBERS[] = {"thick", "finer", "folds", "floor", "gap", "friction", "gravity", "points", "time", "scale"}, *const UPS[] = {"z", "y"};
     const Text path = text(&b, "path", "");
     if (!call_reads(s, path)) return WRONG_;
     JsonOut j = json_out(store(s)->m, false);

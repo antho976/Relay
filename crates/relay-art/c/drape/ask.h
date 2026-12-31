@@ -9,7 +9,7 @@ typedef struct { const char *(*read)(void *of, Mem *m, const char *path, Bytes *
 typedef struct { const char *what; uint32_t point; double at[3]; } DrapeWrong;
 LIST(DrapeWrong, DrapeWrongs);
 typedef struct { Bytes file; size_t given, points, solved; double seconds, stretched; DrapeWrongs wrong; } DrapeAnswer;
-/// {"path", "on": [..], "data", "fabric", "rough", "thick", "finer", "gap", "friction", "gravity", "floor", "points", "time", "scale", "up"}.
+/// {"path", "on": [..], "data", "fabric", "rough", "thick", "finer", "gap", "friction", "gravity", "floor", "points", "time", "folds", "scale", "up"}.
 const char *drape_asked(Mem *m, const Json *ask, const DrapeAsker *by, DrapeAnswer *out);
 /// {"through": [[x, y, z], ..], "on", "wide", "gap", "closed", "step", "way", "scale", "up"}. `file`: an .npz of p, n, off, along.
 typedef struct { size_t n; const float *at, *out, *off; float long_; Bytes file; } DrapeLine;

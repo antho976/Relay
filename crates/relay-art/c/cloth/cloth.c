@@ -112,6 +112,8 @@ static bool sound(const ClothBody *b, const ClothRules *r) {
     for (size_t i = 0; i < b->n_bends; i++) for (int k = 0; k < 4; k++) if (b->bends[i].v[k] >= n) return false;
     if (b->n_hold && b->n_hold != n) return false;
     for (size_t i = 0; i < b->n_hold; i++) { if (!(b->hold[i] >= 0.)) return false; for (int k = 0; k < 3; k++) if (!isfinite(b->home[i].c[k])) return false; }
+    if (b->n_set && b->n_set != n) return false;
+    for (size_t i = 0; i < b->n_set; i++) { if (!isfinite(b->set[i])) return false; for (int k = 0; k < 3; k++) if (!isfinite(b->laid[i].c[k])) return false; }
     if (b->patches && !b->n_hold) return false;
     if (b->patches) for (size_t i = 0; i < n; i++) { if (!(b->keep[i] >= 0.)) return false; for (int k = 0; k < 3; k++) if (b->of[i].v[k] >= b->patches || !isfinite(b->of[i].w[k])) return false; }
     for (size_t i = 0; i < b->n_seams; i++) if (b->seams[i].v[0] >= n || b->seams[i].v[1] >= n) return false;
@@ -174,13 +176,14 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
     }
     qsort(keys.p, b->n, sizeof *keys.p, by_place);
     ClothBody o = *b;
-    D3s at = {0}, pull = {0}, home = {0};
-    Reals mass = {0}, press = {0}, hold = {0}, keep = {0};
+    D3s at = {0}, pull = {0}, home = {0}, laid = {0};
+    Reals mass = {0}, press = {0}, hold = {0}, keep = {0}, set = {0};
     LIST(ClothShare, ClothShares);
     ClothShares of = {0};
     Flags held = {0};
     SIZED(m, at, b->n);
     if (b->n_press) SIZED(m, press, b->n);
+    if (b->n_set) { SIZED(m, set, b->n); SIZED(m, laid, b->n); }
     if (b->n_hold) { SIZED(m, hold, b->n); SIZED(m, home, b->n); }
     if (b->patches) { SIZED(m, of, b->n); SIZED(m, keep, b->n); }
     SIZED(m, mass, b->n);
@@ -193,10 +196,11 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
         AT(at, i) = b->at[v]; AT(mass, i) = b->mass[v]; AT(held, i) = b->held[v];
         if (b->n_pull) AT(pull, i) = v < b->n_pull ? b->pull[v] : d3(0., 0., -1.);
         if (b->n_press) AT(press, i) = v < b->n_press ? b->press[v] : 0.;
+        if (b->n_set) { AT(set, i) = b->set[v]; AT(laid, i) = b->laid[v]; }
         if (b->n_hold) { AT(hold, i) = b->hold[v]; AT(home, i) = b->home[v]; }
         if (b->patches) { AT(of, i) = b->of[v]; AT(keep, i) = b->keep[v]; }
     }
-    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n; o.press = press.p; o.n_press = press.n; o.hold = hold.p; o.home = home.p; o.n_hold = hold.n; o.of = of.p; o.keep = keep.p;
+    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n; o.press = press.p; o.n_press = press.n; o.set = set.p; o.laid = laid.p; o.n_set = set.n; o.hold = hold.p; o.home = home.p; o.n_hold = hold.n; o.of = of.p; o.keep = keep.p;
     o.tris = resorted(m, b->tris, b->n_tris, sizeof(Tri), 3, to);
     o.ties = resorted(m, b->ties, b->n_ties, sizeof(Tie), 2, to);
     o.bends = resorted(m, b->bends, b->n_bends, sizeof(Bend), 4, to);
