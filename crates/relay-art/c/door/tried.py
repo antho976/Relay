@@ -359,6 +359,26 @@ for name, thin_ in (("a rib", dense_.fewer(tris=3000)), ("with keep=", dense_.fe
     p = np.concatenate([np.einsum("k,nkj->nj", np.array(w), thin_.v[thin_.f].astype(float)) for w in ((1, 1, 1), (3, 3, 0), (0, 3, 3), (3, 0, 3), (4, 1, 1), (1, 4, 1), (1, 1, 4))])
     p = np.abs(rib(p / np.repeat([3, 6, 6, 6, 6, 6, 6], len(thin_.f))[:, None])) * 1800
     told(f"{name} is thinned along its edges", 2900 < len(thin_.f) <= 3000 and open_(thin_) == 0 and np.quantile(p, .99) < .12 and p.max() < .5, f"{len(thin_.f)}: {np.quantile(p, .99):.3f} mm off, at most {p.max():.2f}, {open_(thin_)} edges open")
+# A long spike beside small blocks is cut across, though its longest triangles end in its tip; a rough skin is not cut into crumbs, and what still is says so.
+def boxes(n):
+    c = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)]) * .006
+    f = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    return np.concatenate([c + [.1 + .02 * i, 0, 0] for i in range(n)]), np.concatenate([f + 8 * i for i in range(n)])
+z = np.repeat([0, .05, .1, .15, .2, .27], 4)[:, None]
+spike = np.r_[np.tile([[.02, 0], [0, .02], [-.02, 0], [0, -.02]], (6, 1)) * (1 - z / .6), [[0, 0], [0, 0]]]
+spike = np.c_[spike, np.r_[z[:, 0], .6, 0]]
+f = [t for i in range(4) for j in [(i + 1) % 4] for t in [x for r in range(0, 20, 4) for x in ([r + i, r + j, r + 4 + j], [r + i, r + 4 + j, r + 4 + i])] + [[20 + i, 20 + j, 24], [j, i, 25]]]
+v, g = boxes(8)
+long_ = ra.Mesh(np.r_[spike, v], np.r_[f, g + 26]).unwrap(1024)
+told("a long piece is cut across", long_.told["px_per_m"] > 2900, str(long_.told))
+def coarse(p):
+    q = p * 40
+    return np.linalg.norm(p, axis=1) - .1 - .012 * np.sin(q[:, 0] * 2 + np.sin(q[:, 1] * 3)) * np.sin(q[:, 1] * 2.3 + q[:, 2]) * np.sin(q[:, 2] * 2.7 + np.cos(q[:, 0] * 2))
+coarse_ = ra.surface(coarse, (-.13,) * 3, (.13,) * 3, .002).fewer(tris=5000).unwrap(1024)
+told("a rough skin lies in few pieces", coarse_.told["pieces"] < 50 and coarse_.told["stretch"] < 1.25 and "wrong" not in coarse_.told, str(coarse_.told))
+torn = ball()
+torn = ra.Mesh(torn.v * (1 + .1 * np.random.default_rng(2).standard_normal(len(torn.v))[:, None]), torn.f).unwrap(1024)
+told("one cut into crumbs says so", "crumbs" in str(torn.told.get("wrong")), str(torn.told)[:300])
 sewn = whole_.fewer(tris=20000).unwrap(1024)
 sewn_ = sewn.fewer(tris=6000)
 def flat(m):
