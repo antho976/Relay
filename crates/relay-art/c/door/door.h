@@ -72,6 +72,7 @@ const char *door_hung(Door *d);             // hung.c: where on the first mesh t
 /// that only touch are two. hung.c
 Ids door_loose(Mem *m, const Mesh *of);
 V3 door_shares(const Tri3 *t, V3 p);        // how much of each corner of `t` there is at `p`, a place on it
+const char *door_worn(Door *d);             // worn.c: what of the first mesh is seen under the second, in poses
 const char *door_heap(Door *d);             // heap.c
 const char *door_shown(Door *d);
 const char *door_taut(Door *d);            // tight.c: drawn tight round the first mesh, and how that presses it in

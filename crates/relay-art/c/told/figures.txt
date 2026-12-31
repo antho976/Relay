@@ -1,5 +1,5 @@
-A mesh on bones with its clips: faces -Y, its left +X, feet on z = 0. A number too large or small is answered with its limits.
-A person whole: art_spec("person"). Order: skeleton, skin; hair; shoes, clothes from the skin out; texture; done; clips.
+A mesh on bones with its clips: faces -Y, its left +X, feet on z = 0.
+A person whole: art_spec("person"). Order: hair; shoes, clothes from the skin out; texture; done; clips.
 f = Figure("SK_Guard")
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet, hunch,
   face="", seed=0, tris=40000, brows=True)
@@ -34,10 +34,10 @@ Biped bones: root pelvis spine_01..05 neck_01 neck_02 head clavicle_l upperarm_l
   thigh_l calf_l foot_l ball_l, and _r. Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
   foretoe_l thigh_l calf_l foot_l ball_l tail_01 ..
 More: art_spec("figures more"): your own bodies on any bones (doors, creatures), no head or arms, horns, maws, every mark, tattoo, stain, face sliders, shoes, hats, gloves in full, skeletons, bandages
-A thing or creature of your own on bones
+A creature of your own on bones
 f.skeleton("biped"|"giant"|"quadruped", height=1.8 (3.6, .7), legs=1, arms=1, width=1, head=1, neck=1, length=1, fingers=True, tail=0 (a quadruped 5))  shares of the usual
 f.bone(name, parent, at, rot)  the first is the root, at the origin. at: from the origin, or a bone: "arm+0,0,.3". A door whole: art_spec("clips")
-f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)  from a .glb or .fbx: art_spec("bought")
+f.base("art/in/body.glb")  art_spec("bought")
 Skin grown over muscles that melt together; both=True: mirrored too
 f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)  a bar from place to place
 f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)  hollow=True melts it out of the body (eyes, a mouth)
@@ -48,18 +48,6 @@ A flat thing with a row of bones along it (a page) bends along the row; f.chain(
 f.weights("art/in/body.glb")  another body's, for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)  skin round a place pulled along
 f.eyes(mat="Eye", close=True)  A head of your own: f.mimic(), topic acting
-```
-f = Figure("SK_Imp")
-f.skeleton("biped", height=1.2, fingers=False)
-for a, b, r, r2 in [("pelvis", "spine_02", .13, .125), ("spine_02", "spine_04", .125, .14), ("spine_04", "spine_05", .14, .14), ("neck_01", "head", .06, .055)]:
-    f.cap(a, b, r, r2, melt=.05)
-f.egg("head+0,-.01,.1", (.08, .1, .12), melt=.03)
-for a, b, r, r2 in [("clavicle_l", "upperarm_l", .06, .06), ("upperarm_l", "lowerarm_l", .05, .04), ("lowerarm_l", "hand_l", .042, .03),
-                    ("thigh_l", "calf_l", .085, .055), ("calf_l", "foot_l", .055, .036)]:
-    f.cap(a, b, r, r2, both=True, melt=.03)
-f.grow(tris=9000)
-f.done(lods=[.4])
-```
 Face sliders of human(), -1 to 1 (at most 1.5), {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide
   nose_bridge nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
   eye_fold (no crease in the lid) nose_bend face_wide profile (1 forward in the middle, -1 at brow and chin) uneven (0 usual, -1 both sides alike)
@@ -98,9 +86,8 @@ f.twist(count=)  to 3, on forearm, upper arm, thigh (lowerarm_twist_01_l); bend:
   with count=2. fingers=True: 24 more, at the knuckles (index_02_half_l). Say it again on a base() that has them
 f.hat(kind, mat, trim=, tall, brim, band, tilt=0, lean=0, swags=0, beads=, points, gems, gem=, front=, sides=, mats=, fine=1)  fine: times the triangles (.3 to 3), of shoes and gloves too; swags=6: beads; front= sides=: forge.ornament("crest", size=.12)
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
-  high: 0 the ankle (shoe, pump), .2 ankle, .42 combat, .8 riding, 1 the knee, 1.5 half the thigh; toe: round almond pointed square; slouch 0 to 1; metres: sole, heel=.03 (high .09),
+  high: .2 ankle, .42 combat, 1 the knee, 1.5 half the thigh; toe: round almond pointed square; slouch 0 to 1; metres: sole, heel=.03 (high .09),
   platform, cuff, loose, long (the toe's), lift (how much higher one stands in low ones); shape, of a high heel: block stacked stiletto cone wedge; mats={"sole", "heel", "lining", "lace", "metal", "thread"}
-  A heel over 3.4 cm stands the foot up. Trousers go into what is high and over what is low, or say tuck=
 f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mats={}, tuck, hide, fine)  cuff: up the arm (.04, gauntlet .125), flare= wider there, thick, metres;
   fingers: share of them it covers
 f.wear() named Mail ends in a row of rings (rings=False: not; under a suit of plates only with rings=True)

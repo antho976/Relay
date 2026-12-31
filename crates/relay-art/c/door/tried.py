@@ -65,6 +65,28 @@ b = ra.read("SK_a.glb")
 told("bones come back", b.bones is not None and b.bones.names == bones.names and off(b.bones.up, bones.up) == 0 and off(b.bones.at, bones.at) < 1e-6 and off(b.bones.turn, bones.turn) < 1e-6)
 told("so do shape and stuffs", off(middles(o), middles(b)) < 2e-4 and b.mats == o.mats, f"{len(o.f)} {len(b.f)}")
 told("and it moves as it did", off(middles(o.posed({"leg": (30, 10, 0), "head": (0, 0, 40)})), middles(b.posed({"leg": (30, 10, 0), "head": (0, 0, 40)}))) < 3e-4)
+# Worn on a body that was read with its clips: by the skin, by one bone, what lies under it left out, and what is wrong with it said.
+bend_ = np.zeros((31, 4, 3), np.float32); bend_[:, 3, 0] = np.linspace(0, 50, 31)
+o.write("SK_worn.glb", clips={"Nod": {"turn": bend_, "move": np.linspace(0, 1, 31)[:, None, None] * np.float32([[0, 0, .01], [0, 0, 0], [0, 0, 0], [0, 0, 0]]), "fps": 30}})
+worn_ = ra.read("SK_worn.glb").unwrap(512)
+told("a file's clips come with it", list(worn_.clips) == ["Nod"] and worn_.clips["Nod"]["turn"].shape[1:] == (4, 4), str({k: x["turn"].shape for k, x in worn_.clips.items()}))
+told("and pose it", abs(np.ptp(worn_.posed("Nod", 1.).v[:, 2]) - np.ptp(o.posed({"head": (50, 0, 0)}).v[:, 2])) < 1e-3 and off(worn_.posed("Nod", 0).v, worn_.v) < 1e-5, "")
+helm = ball(24, (.036, .036, .036), (0, 0, .09), mat="Steel").copy(looks={"Steel": {"metal": 1, "rough": .4}})
+stiff, soft = helm.hung(worn_, "head"), helm.hung(worn_, whole=False)
+told("on one bone it is that bone's", (stiff.joints[:, 0] == 3).all() and (stiff.weights[:, 0] == 1).all() and list(stiff.clips) == ["Nod"])
+x_ = worn_.under(stiff)
+told("what is under it is left out, and nothing said", x_.hidden.any() and worn_.v[worn_.f[x_.hidden]][..., 2].min() > .05 and len(x_.f) + x_.hidden.sum() == len(worn_.f) and "Steel, a plate" not in str(x_.told), str(x_.told)[:300])
+two_ = ra.Mesh(np.r_[helm.v * [1, 1, 2.2] - [0, 0, .14]], helm.f, mat="Steel"); two_.looks = {"Steel": {"metal": 1}}
+told("a plate that bends is told", "is bent by" in str(worn_.under(two_.hung(worn_, whole=False)).told), "")
+told("what is too small is told", "comes through Steel" in str(worn_.under(ball(24, (.028, .028, .028), (0, 0, .09), mat="Steel").hung(worn_, "head")).told), "")
+in_ = ball(24, (.033, .033, .033), (0, 0, .09), mat="Wool")
+sleeve_ = (ball(24, (.034, .034, .034), (0, 0, .09), mat="Wool") + in_.copy(f=in_.f[:, ::-1])).hung(worn_, "head")
+told("and lining is not taken for it", "Wool comes through" not in str(sleeve_.under(ball(24, (.039, .039, .039), (0, 0, .09), mat="Steel").hung(worn_, "head")).told), "")
+files_ = stiff.write("SK_helm.glb", hides=x_)
+told("what it hides lies beside it", files_ == ["SK_helm.glb", "SK_helm_Hides.png"] and 0 < (ra.picture("SK_helm_Hides.png") < .5).mean() < .5, str(files_))
+for name_, call_, says_ in (("no such bone", lambda: helm.hung(worn_, "haed"), "near it: head"), ("no bones", lambda: worn_.under(helm), "hangs on no bones"), ("no such clip", lambda: worn_.posed("Run", 1), "Nod"), ("nothing hidden", lambda: stiff.write("SK_x.glb", hides=worn_), "under(")):
+    try: call_(); told(name_, False, "nothing was said")
+    except ra.Wrong as e: told(name_, says_ in str(e), str(e))
 for rough in (.02, np.full((8, 8), .02)):     # its colour is by depth, and stays so with a picture of anything else beside it
     ball(12).unwrap(64).write("SM_g.glb", {"Body": {"glass": 1, "color": "#eef7f3", "depth": .12, "rough": rough}})
     g = ra.read("SM_g.glb").looks["Body"]
