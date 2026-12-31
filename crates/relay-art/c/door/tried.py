@@ -804,6 +804,21 @@ of_ = str(both_.told.get("hair"))
 strip_ = both_.view(hair="strips", **near_it)
 told("view shows real hairs of what is not written yet", "5003 real hairs" in of_ and seen_.shape == strip_.shape and np.abs(seen_.astype(int) - strip_).mean() > 3, of_)
 told("and of a file", "5003 real hairs" in ra.ask("view", path="SK_real.glb", size=128)["hair"] and ra.ask("view", path="SK_real.glb", size=128, hair="strips")["hair"].startswith("strips, "))
+# In a clip each goes with the skin it stands on, in every picture of the file; what is written anew is drawn anew.
+bent_ = beast_.copy()
+bent_.bones, bent_.joints = ra.Bones(["low", "high"], [-1, 0], [(0, 0, 0), (0, 0, 0)]), np.tile(np.uint16([0, 1, 0, 0]), (len(bent_.v), 1))
+bent_.weights = np.stack([bent_.v[:, 2] <= 0, bent_.v[:, 2] > 0, bent_.v[:, 0] * 0, bent_.v[:, 0] * 0], 1).astype(np.float32)
+turn_ = np.zeros((2, 2, 3), np.float32)
+turn_[1, 1, 1] = 70
+bent_ = bent_ + bent_.strands("fur", **{**near_, "strands": 5000}, real=True)
+bent_.write("SK_bent.glb", clips={"Bend": {"turn": turn_, "fps": 1}})
+at_ = [ra.ask("view", path="SK_bent.glb", size=128, clip="Bend", time=t, near=[0, 0, 0, .4]) for t in (0, 1)]
+told("view shows them in a clip, where the skin has gone", all("5000 real hairs" in x["hair"] for x in at_) and np.abs(ra.picture(at_[0]["path"]) - ra.picture(at_[1]["path"])).mean() > .004, str(at_))
+draw_ = lambda out: ra.ask("render", path="SK_bent.glb", of={"of": "SK_bent.glb", "clip": "Bend", "time": 1}, size=96, samples=4, out=out)
+drawn_ = [draw_("bent0.png"), draw_("bent0.png")]
+os.utime("SK_bent_Groom.abc", (1, 1))
+drawn_.append(draw_("bent0.png"))
+told("render draws them too, keeps the picture, and draws it anew once they are other ones", [x.get("strands") for x in drawn_] == [5000] * 3 and [bool(x.get("cached")) for x in drawn_] == [False, True, False], str(drawn_))
 both_.look(show=["lit", "clay"])
 told("look too", "5003 real hairs" in str(both_.told.get("hair")), str(both_.told))
 told("nothing of it stays", not [n for n in os.listdir(ra._real(ra._FOLDER)) if "Groom" in n])

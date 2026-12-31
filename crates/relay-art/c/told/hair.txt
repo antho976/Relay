@@ -6,7 +6,7 @@ On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..
     lamb's wool, rings that lie open: length .025, curl 1, clump .9; tousled: curl .4, clump .7; silk: curl 0, clump .45; by point
   Whiskers, hair by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
   Hair hides cuts in the skin, lids, a mouth. Keep it off them: d = ra.strokes(m.v, [lid, mouth]); length = np.minimum(length, .6*np.maximum(d-.0015, 0))
-  view and look draw those of real=True; hair="strips": as from far off
+  view, look, render draw those of real=True, in a clip too, stiff on the skin; hair="strips", render's cards: far off
 Combed hair, fringe, tail, plait, beard, mane, smooth from near: m.strands("fur", sheets=[s, ..], tris=60000, root=, tip=): s (k, points, 3), lines side by side, root first, just over the skin; the
   hair between them is one body. Its last line on its first: round, as ra.tress(line, wide=) makes a tail or a strand of a plait (ends=[1, 0, ..]: 0 shut, as tied). lock= m, its broad waves
 Hairs from your own code: lines=(k, points, 3), to a million, root= tip= wide= by hair; past 20000 its strips are cards with them painted on; m.told["stand"]: degrees off the skin, and where
@@ -19,7 +19,7 @@ Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long 
   dreads cornrows mohawk (bald). By groom(): brows lashes beard moustache goatee stubble, fur, mane (on="Collar", way=(x, y, z))
 Colour: "#hex", black, light blonde ..; tex.body(hair=, brows=)
   tip=, root=; streaks=("#hex", .2); gray= wet= 0 to 1; glow=("#hex", 1); vary=.25; shine=1 to 3
-In a game: tris= (long 36000, short 24000); render(of={"of": "SK_X", "cards": True})
+In a game: tris= (long 36000, short 24000)
   mat="Hair" (Brows Lashes Beard Fur Mane)  seed=  solid=True: thick locks, a plain mesh
 More: art_spec("hair more"): cuts' shapes, wind and swing
 Shape, over the cut's: length metres, long (.2 to 3), thick (.02 to 4) times; part= -1 right to 1 left; back=, wave, curl, clump, frizz, layers, wisps

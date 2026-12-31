@@ -28,16 +28,24 @@ one() { local t=$1
   mkdir -p "$to/$t" "$to/seeds/$t" "$to/found" "../tests/fuzz/$t"
   python3 fuzz/seeds.py "$t" "$to/seeds/$t" || return 1
   dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
-  case $t in png|picture|exr|ktx|glb|eye|caught|onlook|abroad|ready|small|fine|npz|drape|own|coat|model|retopo|probe|onto|figure|guest|left|bones|brought|door) len=20000;; played) len=70000;; font) len=70000;; make|acts) len=600;; mimic) len=40000;; recipe) len=2000;; mine) len=20000;; shelf) len=133;; *) len=4000;; esac
+  case $t in png|picture|exr|ktx|glb|eye|caught|onlook|abroad|ready|small|fine|npz|drape|own|coat|model|retopo|probe|onto|figure|guest|left|bones|brought|door|hairs) len=20000;; played) len=70000;; font) len=70000;; make|acts) len=600;; mimic) len=40000;; recipe) len=2000;; mine) len=20000;; shelf) len=133;; *) len=4000;; esac
   slow=25; case $t in make|recipe) slow=900;; acts|mine) slow=300;; service|left|shelf|brought|lines|mimic|drawn|onlook|onto|putin) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC; one who lies down on the belly (1.3 s) 96 s on a free one, four fifths of it the look at comparisons
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
   if [ -n "$ON" ]; then
-    # What it writes on the way in a place of its own: two of these side by side.
-    mkdir -p "$lib/$t"
-    TMPDIR=$lib/$t ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -fork="$ON" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="$long" -timeout=$slow -rss_limit_mb=$room \
-      -malloc_limit_mb=3000 -max_len=$len -artifact_prefix="$to/found/$t$as-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$log" 2>&1
-    fuzz/finds.sh "$t$as"; return
+    # What it writes on the way in a place of its own: two of these side by side. libFuzzer's own mother of these falls now and then (in FuzzWithFork, no line of ours), and
+    # its children with it: she begins again, for the rest of the time. What ran too short is told, for then nothing was found because nothing ran.
+    mkdir -p "$lib/$t"; begun=$SECONDS; ran=0; falls=0
+    while left=$((long - SECONDS + begun)); [ $left -gt 5 ] && [ $falls -lt 200 ]; do
+      from=$SECONDS
+      TMPDIR=$lib/$t ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -fork="$ON" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time="$left" -timeout=$slow -rss_limit_mb=$room \
+        -malloc_limit_mb=3000 -max_len=$len -artifact_prefix="$to/found/$t$as-" $dict "$to/$t" "$to/seeds/$t" "../tests/fuzz/$t" > "$log" 2>&1
+      end=$? took=$((SECONDS - from)); [ $took -ge $((left - 5)) ] && { ran=$((ran + took)); break; }
+      falls=$((falls+1)); ran=$((ran + took)); grep -q 'fuzzer::FuzzWithFork' "$log" && [ $took -gt 1 ] || break
+    done
+    fuzz/finds.sh "$t$as"; found=$?; [ $falls = 0 ] || echo "     $t$as: libFuzzer's mother fell $falls times"
+    [ $ran -ge $((long * 8 / 10)) ] || { echo "BAD  $t$as: ran $ran s of $long, with $end: $(grep -m1 -E 'ERROR: |WARNING: [MT][a-z]*Sanitizer|runtime error' "$log" || tail -1 "$log"), see $log"; return 1; }
+    return $found
   fi
   left=$long; runs=0; begun=$SECONDS; while :; do
   ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=0 TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0 "$run" -max_total_time="$left" -timeout=$slow -rss_limit_mb=$room -malloc_limit_mb=3000 -max_len=$len \

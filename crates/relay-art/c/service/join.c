@@ -1,5 +1,6 @@
 // See join.h.
 #include "service/join.h"
+#include "hairs/hairs.h"
 #include "level/made.h"
 #include "sheet2d/set.h"
 #include "view/folder.h"
@@ -154,9 +155,18 @@ static FilmCame film(void *of, Mem *m, const FilmOf *f, const char *codec, const
     return film_run((void *)(uintptr_t)dir, m, f, codec, how, end, out, why);
 }
 static bool ends(void *of) { return !duty_goes_on(of); }
+static const DrawModel *hairs(Mem *m, const AskTool *t, const ThingAsk *file, const DrawModel *bare, uint8_t key[32], const char **why) {
+    HairsFile f;
+    const bool is = hairs_beside(m, t->root, file->of, &f, why);
+    copy(key, f.key, sizeof f.key);
+    if (!is) return NULL;
+    // Who gives the strips another look, or takes them away, wants to see that.
+    for (size_t i = 0; i < file->mats.n; i++) for (size_t s = 0; s < f.strips.n; s++) if (!strcmp(file->mats.p[i].name, "*") || !strcmp(file->mats.p[i].name, f.strips.p[s])) return NULL;
+    return hairs_on(m, t->root, bare, &f, (HairsHow){.moves = true, .threads = t->threads}, why);
+}
 DutyAsk *duty_ask(Duty *a) {
     DutyAsk *k = NEW(a->m, DutyAsk, {.a = a, .plain = ask_maker(a->tool), .film = {.of = a, .through = film}});
     k->maker = (AskMaker){.of = k, .shelf = k->plain.shelf, .recipe = recipe, .asset = asset, .tile = tile, .level = level, .mesh = mesh, .over = k->plain.over, .figure = figure, .dressed = k->plain.dressed, .rest = all_made};
-    k->tool = (AskTool){.root = a->root, .maker = &k->maker, .film = &k->film, .kept = &a->tool->shelf, .threads = a->tool->threads, .stop = {.stop = ends, .of = a}, .set = deck_made};
+    k->tool = (AskTool){.root = a->root, .maker = &k->maker, .film = &k->film, .kept = &a->tool->shelf, .threads = a->tool->threads, .stop = {.stop = ends, .of = a}, .set = deck_made, .hairs = hairs};
     return k;
 }

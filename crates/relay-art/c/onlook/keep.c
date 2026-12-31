@@ -294,7 +294,7 @@ void onlook_hairs(Onlook *o, OnlookModel *a, const char *root, const char *path)
     a->combed = true;
     mem_open(&a->comb);
     memcpy(a->comb_key, f.key, sizeof f.key);
-    if (is) a->hairs = hairs_on(&a->comb, root, a->f.whole, &f, o->with->threads, &why);
+    if (is) a->hairs = hairs_on(&a->comb, root, a->f.whole, &f, (HairsHow){.threads = o->with->threads}, &why);
     for (size_t i = 0; a->hairs && i < f.strips.n; i++) PUSH(&a->comb, a->strips, ask_say(&a->comb, "%s", f.strips.p[i]));
     if (!a->hairs) a->bald = ask_say(&a->comb, "%s", why);
     onlook_lap(o, "hairs");
