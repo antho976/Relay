@@ -2197,7 +2197,7 @@ _roomy()
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
-_SUMS = 3                   # what sums_is() answers when both sides mean the same
+_SUMS = 4                   # what sums_is() answers when both sides mean the same
 
 
 class _At(ctypes.Structure):
@@ -2207,7 +2207,7 @@ class _At(ctypes.Structure):
 def _sums():
     """The library of sums, and on how many threads: the program writes it out and says where it lies."""
     if "sums" not in _said:
-        no = "noise(), cells(), strokes(), outline(), balls(), melt() and carve() are not to be had, all else is: "
+        no = "noise(), cells(), strokes(), outline(), balls(), melt(), through() and carve() are not to be had, all else is: "
         r = subprocess.run([_program(), "door", "sums"], capture_output=True, text=True)
         try:
             a = json.loads(r.stdout)
@@ -2220,7 +2220,7 @@ def _sums():
             raise Wrong(f"{no}Python could not load them ({e})", "XDG_CACHE_HOME in a folder that programs may run from") from None
         if not same:
             raise Wrong(no + "relay_art.py is of another day than the program", "relay-art door relay_art.py writes it anew")
-        for name in ("noise", "cells", "strokes", "outline", "balls", "melt", "relief"):
+        for name in ("noise", "cells", "strokes", "outline", "balls", "melt", "relief", "through"):
             getattr(of, "sums_" + name).restype = ctypes.c_int64
         of.sums_room.restype = ctypes.c_size_t
         _said["sums"] = of, a["threads"]
@@ -2707,6 +2707,208 @@ class carve:
         if self.f is None:
             raise Wrong("carve: there is no form under it: c.high(p) is how far it stands out", "ra.carve(f, lo, hi) for a field")
         return np.asarray(self.f(p)) - self.high(p)
+
+
+class _Through:
+    """through(): a function of places."""
+    def __init__(self, f, p, share, even, far, fade):
+        self.f, self.p, self.share, self.even, self.far, self.fade = f, p, share, even, far, fade
+
+    def _smooth(self, p):
+        return _summed("through", p, [np.float32], lambda of, at, room, o: of.sums_through(at, _c(self.p), _c(self.share), ctypes.c_size_t(len(self.p)), _c(self.even), o), wide=(3,))[0]
+
+    def __call__(self, p):
+        p = _places("through", p)
+        if p.ndim < 1 or p.shape[-1] != 3:
+            raise Wrong(f"through: p is {p.shape}, and places are (n, 3)")
+        d = np.array(_numbers("through", "f", self.f(p), np.float32))
+        if d.shape != p.shape[:-1]:
+            raise Wrong(f"through: f gave {d.shape} for {p.shape} places, and it is to be one number each")
+        # Far from the rough form it alone says what is there: the smooth one has skins of its own out there.
+        on = np.abs(d) < self.far
+        q, was = p[on], d[on]
+        if not len(q):
+            return d
+        if self.fade:
+            lines, reach = self.fade
+            t = np.clip((strokes(q, lines) - reach) / (.8 * reach), 0, 1)
+            t = t * t * (3 - 2 * t)
+            some = t < 1
+            new = was.copy()
+            new[some] += (1 - t[some]) * (np.clip(self._smooth(q[some]), was[some] - self.far, was[some] + self.far) - was[some])
+        else:
+            new = np.clip(self._smooth(q), was - self.far, was + self.far)
+        d[on] = new
+        return d
+
+
+def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
+    """The smoothest skin through lines of yours, a field for surface(), melt() and carve(): what you know of a living form is where its skin is (a profile, a brow, a cheekbone, the edge of a jaw,
+    a round at one height), not where the middle of a ball lies that would bring it there. lines: a list or a dict by name of points (k, 3), metres; smooth between them, bent at one that stands twice;
+    a single point is one too. f: a rough form of yours, balls() and strokes() melted, within a few cm: it says which side is out. step: how far apart the skin is held along the lines; what is finer
+    than that is for carve(). soft: waves shorter than so many metres are evened out, one number or one a line (by name in a dict): 0, right through each. mirror=True: x and -x alike, draw the half of x > 0.
+    reach=.03: f stays as it is from so far off all lines on: to bend a form that is there, a brow, a snout, a haunch. Lines that cross are led through one place, and it is said which were
+    apart there and by how much: two of your numbers do not agree."""
+    names = list(lines) if isinstance(lines, dict) else None
+    given = list(lines.values()) if names else [lines] if isinstance(lines, np.ndarray) and lines.ndim == 2 else list(lines)
+    names = [repr(n) for n in names] if names else [str(i) for i in range(len(given))]
+    if not callable(f):
+        raise Wrong("through: f is a rough form, a function of places as surface() takes it", "lambda p: ra.balls(p, ..)")
+    if not given:
+        raise Wrong("through: there is no line")
+    if not (np.ndim(step) == 0 and 0 < step < 1e6) or reach is not None and not (np.ndim(reach) == 0 and reach > 0):
+        raise Wrong(f"through: step is {step!r} and reach {reach!r}, metres, over 0")
+    if isinstance(soft, dict):
+        soft = [soft.get(n, 0) for n in lines] if isinstance(lines, dict) else soft
+    try:
+        soft = np.broadcast_to(np.asarray(soft, np.float64), len(given))
+    except (TypeError, ValueError):
+        raise Wrong(f"through: soft is one number, metres, or one for each of the {len(given)} lines") from None
+    if not ((soft >= 0) & (soft < 1e6)).all():
+        raise Wrong("through: soft is 0 or more, metres")
+    L = []
+    for n, x in zip(names, given):
+        x = np.atleast_2d(_numbers("through", f"line {n}", x))
+        if x.ndim != 2 or x.shape[1] != 3 or not len(x) or not (np.abs(x) <= 1e6).all():
+            raise Wrong(f"through: line {n} is {x.shape}, and it is points (k, 3), metres")
+        if mirror and x[:, 0].min() < -.25 * step:
+            raise Wrong(f"through: line {n} goes to x = {x[:, 0].min():.4g}, and with mirror=True lines are of the half where x is over 0")
+        L.append(_smooth(x, .25 * step, 3) if len(x) > 1 else x)
+    L, off = _brought(L, names, step)
+    if off:
+        _shown({"wrong": off})
+    # ---- where the skin is held, which way each line runs there
+    at, way, of = [], [], []
+    for i, x in enumerate(L):
+        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(x, axis=0), axis=1))]
+        k = np.unique(np.searchsorted(long, np.linspace(0, long[-1], max(int(np.ceil(long[-1] / step)), 1) + 1) - 1e-12).clip(0, len(x) - 1))
+        a, b = np.maximum(k - 2, 0), np.minimum(k + 2, len(x) - 1)
+        at.append(x[k]), way.append(x[b] - x[a]), of.append(np.full(len(k), i))
+    at, way, of = np.concatenate(at), np.concatenate(way), np.concatenate(of)
+    way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-300)
+    if mirror:
+        at[at[:, 0] < .1 * step, 0] = 0
+    keep = _apart(at, .5 * step)
+    at, way, of = at[keep], way[keep], of[keep]
+    e = np.float64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * .25 * step
+
+    def slope(g, p):
+        return _numbers("through", "f", g((p + e[:, None]).reshape(-1, 3)), np.float64).reshape(4, -1).T @ e / (.25 * step ** 2)
+    rough = _numbers("through", "f", f(at), np.float64)
+    far = float(1.2 * np.abs(rough).max() + 2 * step)
+    n = slope(f, at)
+    fade = None
+    if reach is not None:
+        lo, hi = at.min(0) - 2 * reach, at.max(0) + 2 * reach
+        cell = max(reach / 5, float((hi - lo).max()) / 300)
+        many = np.ceil((hi - lo) / cell).astype(np.int64)
+        q = _skinned(_asks("through", f, lo + .5 * cell, lo + (many - .5) * cell)[1], lo, many, cell, "Body", 1, 2)[0].v
+        q = q[((q > lo + .2 * reach) & (q < hi - .2 * reach)).all(1)]
+        ends = L + [x * [-1, 1, 1] for x in L] if mirror else L
+        d = strokes(q, ends)
+        q, d = q[d > reach], d[d > reach]
+        k = _apart(q, .4 * reach)
+        q, d = q[k], d[k]
+        # A gap with lines all round it is theirs to fill: only what goes on outward from them stays.
+        out, new = np.zeros(len(q), bool), np.nonzero(d > 1.8 * reach)[0]
+        while len(new):
+            out[new] = True
+            left = np.nonzero(~out)[0]
+            new = left[strokes(q[left], list(q[new][:, None])) < .8 * reach] if len(left) else left
+        fade = ends + list(q[~out][:, None]), float(reach)
+        q = q[out & (d < 2.2 * reach)]
+        if mirror:
+            q = q[q[:, 0] > 0]
+        at, way, of = np.concatenate([at, q]), np.concatenate([way, np.zeros((len(q), 3))]), np.r_[of, np.full(len(q), -1)]
+        n = np.concatenate([n, slope(f, q)])
+    if len(at) > (6000 if mirror else 5000):
+        raise Wrong(f"through: {len(at)} points are held, and no more than {6000 if mirror else 5000} can be", f"step={step * (len(at) / 4000):.2g}, and carve() for what is finer")
+    # Out is square to the line, on the side the rough form says; once the skin is there, as it says itself.
+    n = n - (n * way).sum(1, keepdims=True) * way
+    if mirror:
+        n[at[:, 0] == 0, 0] = 0
+    long = np.linalg.norm(n, axis=1)
+    if not (long > 1e-6).all():
+        raise Wrong(f"through: f does not say which way is out at {at[np.argmin(long)].round(4).tolist()}", "a rough form that grows outward there, about how far its skin is")
+    n /= long[:, None]
+    smooth = np.r_[.0058 * np.where(of >= 0, soft[of], 0) ** 5 / step ** 2]
+    for turn in range(2):
+        q = np.concatenate([at, at + n * .25 * step])
+        o = _Through(f, *_smoothest(q, np.r_[np.zeros(len(at)), np.full(len(at), .25 * step)], np.r_[smooth, smooth], mirror), far, fade)
+        if not turn:
+            g = slope(o._smooth, at)
+            if mirror:
+                g[at[:, 0] == 0, 0] = 0
+            g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-300)
+            back = (g * n).sum(1) < 0
+            n = np.where(back[:, None], n, g)
+    return o
+
+
+def _apart(p, near):
+    """Which of places to keep so that none lies nearer than `near` to one before it."""
+    box, keep = {}, []
+    for i, (x, c) in enumerate(zip(p.tolist(), np.floor(p / near).astype(np.int64).tolist())):
+        if all((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2 >= near * near
+               for a in (-1, 0, 1) for b in (-1, 0, 1) for e in (-1, 0, 1) for y in box.get((c[0] + a, c[1] + b, c[2] + e), ())):
+            box.setdefault(tuple(c), []).append(x)
+            keep.append(i)
+    return np.int64(keep)
+
+
+def _brought(L, names, step):
+    """Lines that cross nearer than a step to each other are led through one place, each half the way out of the skin or into it; and a word on those that were far apart there."""
+    L, off = [x.copy() for x in L], []
+    lo, hi = np.array([x.min(0) for x in L]) - step, np.array([x.max(0) for x in L]) + step
+    for i in range(len(L)):
+        for j in range(i + 1, len(L)):
+            if (lo[i] > hi[j]).any() or (lo[j] > hi[i]).any():
+                continue
+            d = ((L[i][:, None] - L[j][None]) ** 2).sum(2)
+            for _ in range(4):          # a round line meets another more than once
+                a, b = np.unravel_index(d.argmin(), d.shape)
+                if d[a, b] >= step * step:
+                    break
+                d[np.linalg.norm(L[i] - L[i][a], axis=1) < 4 * step] = np.inf
+                u, v = (x[min(k + 2, len(x) - 1)] - x[max(k - 2, 0)] for x, k in ((L[i], a), (L[j], b)))
+                out = np.cross(u, v)
+                long = np.linalg.norm(out)
+                if long < .4 * np.linalg.norm(u) * np.linalg.norm(v) or long < 1e-30:       # side by side, or a point alone: both as they are
+                    continue
+                gap = float((L[j][b] - L[i][a]) @ out / long)
+                to = out / long * gap
+                for x, k, way in ((L[i], a, .5), (L[j], b, -.5)):
+                    t = np.clip(1 - np.linalg.norm(x - x[k], axis=1) / (3 * step), 0, 1)
+                    x += way * to * (t * t * (3 - 2 * t))[:, None]
+                if abs(gap) > .25 * step:
+                    off.append((abs(gap), f"{names[i]} and {names[j]} by {abs(gap) * 1000:.1f} mm at {L[i][a].round(4).tolist()}"))
+    off = [x for _, x in sorted(off, reverse=True)]
+    return L, [f"through: lines that cross miss each other: {'; '.join(off[:5])}{f'; and {len(off) - 5} more' if len(off) > 5 else ''}. Both were led half way, which leaves a dent or a bump. Fix: the same place in both"] if off else []
+
+
+def _smoothest(p, says, soft, mirror):
+    """The points, their shares and the even part of the smoothest field that says `says` at p: distance cubed of each, solved for all at once."""
+    middle, size = p.mean(0) * ([0, 1, 1] if mirror else 1), max(float(np.ptp(p, axis=0).max()), 1e-12)
+    q = (p - middle) / size
+    k = len(q)
+
+    def cubed(a, b):
+        d = np.maximum((a * a).sum(1)[:, None] + (b * b).sum(1)[None] - 2 * a @ b.T, 0)
+        return d * np.sqrt(d)
+    a = np.zeros((k + 4 - mirror, k + 4 - mirror))
+    a[:k, :k] = cubed(q, q) + (cubed(q, q * [-1, 1, 1]) if mirror else 0)
+    a[np.arange(k), np.arange(k)] += soft / size ** 3 * (np.where(q[:, 0] == 0, 2, 1) if mirror else 1)
+    a[:k, k:] = np.c_[np.ones(k), q[:, 1:] if mirror else q]
+    a[k:, :k] = a[:k, k:].T
+    if k < 4 or np.linalg.svd(a[:k, k:] / np.sqrt(k), compute_uv=False)[-1] < 1e-3:
+        raise Wrong("through: all of the lines lie in one plane, or are too few to hold a skin", "lines across them as well")
+    x = np.linalg.solve(a, np.r_[says, np.zeros(4 - mirror)])
+    share, even = x[:k] / size ** 3, x[k:]
+    if mirror:
+        even = np.r_[even[0], 0, even[1:]]
+        p, share = np.concatenate([p, p * [-1, 1, 1]]), np.r_[share, share]
+    even = np.r_[even[0] - even[1:] @ middle / size, even[1:] / size]
+    return np.ascontiguousarray(p), np.ascontiguousarray(share), np.ascontiguousarray(even)
 
 
 def curve(line, step, *more):

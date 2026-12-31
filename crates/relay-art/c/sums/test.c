@@ -6,12 +6,14 @@
 // run: balls 60
 // run: relief 60
 // run: melt
+// run: through 40
 // run: odd
 // threads: strokes 6
 // threads: ovals 6
 // threads: balls 6
 // threads: outline 6
 // threads: relief 6
+// threads: through 6
 // threads: noise
 // threads: odd
 // Each sum against the plain formula, worked out in doubles over every piece; and that a place is answered alike, to the bit, whatever is asked with it.
@@ -681,6 +683,42 @@ static void odd(void) {
     }
     mem_close(&m);
 }
+static void through(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        const size_t many = (size_t)(chance() * 90.), n = 1 + (size_t)(chance() * 3000.);
+        Mem m;
+        mem_open(&m);
+        Doubles v = {0}, share = {0};
+        Floats o = {0}, o2 = {0};
+        SIZED(&m, v, many * 3 + 3);
+        SIZED(&m, share, many + 1);
+        SIZED(&m, o, n);
+        SIZED(&m, o2, n);
+        for (size_t i = 0; i < v.n; i++) AT(v, i) = about(1.);
+        for (size_t i = 0; i < share.n; i++) AT(share, i) = about(3.);
+        const double even[4] = {about(1.), about(1.), about(1.), about(1.)};
+        Places a;
+        strewn(&a, 3, n, 1., &v);
+        const SumsAt at = {.p = a.p.p, .n = n, .wide = 3, .fine = 1, .threads = 1 + (uint32_t)round % 5};
+        if (sums_through(&at, v.p, share.p, many, even, o.p) != -1) SAY("through: a place is refused\n");
+        for (size_t i = 0; i < n; i++) {
+            const double *p = &AT(a.p, i * 3);
+            double sum = even[0] + even[1] * p[0] + even[2] * p[1] + even[3] * p[2], most = fabs(sum) + 1.;
+            for (size_t k = 0; k < many; k++) { const double r = sqrt(pow(p[0] - AT(v, k * 3), 2.) + pow(p[1] - AT(v, k * 3 + 1), 2.) + pow(p[2] - AT(v, k * 3 + 2), 2.)), x = AT(share, k) * pow(r, 3.); sum += x; most += fabs(x); }
+            if (!(fabs((double)AT(o, i) - sum) <= most * 1e-6)) SAY("through: %g and not %g\n", (double)AT(o, i), sum);
+            // Alone it is answered as among all the others.
+            if (i % 97 == 0) { const SumsAt one = {.p = p, .n = 1, .wide = 3, .fine = 1, .threads = 1}; float x; sums_through(&one, v.p, share.p, many, even, &x); if (memcmp(&x, &AT(o, i), 4)) SAY("through: place %zu alone is answered otherwise\n", i); }
+        }
+        const SumsAt again = {.p = a.f.p, .n = n, .wide = 3, .fine = 0, .threads = 3};
+        sums_through(&again, v.p, share.p, many, even, o2.p);
+        for (size_t i = 0; i < n; i++) if (!(fabsf(AT(o, i) - AT(o2, i)) <= 1e-3f * (1.f + fabsf(AT(o, i))))) SAY("through: %g by doubles, %g by floats\n", (double)AT(o, i), (double)AT(o2, i));
+        marked(&o);
+        AT(a.p, (n - 1) * 3 + 2) = NAN;
+        if (sums_through(&at, v.p, share.p, many, even, o.p) != (int64_t)n - 1) SAY("through: NaN is taken\n");
+        mem_close(&a.m);
+        mem_close(&m);
+    }
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "";
     const int many = argc > 2 ? atoi(argv[2]) : 20;
@@ -692,6 +730,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "balls")) balls(many);
     else if (!strcmp(what, "relief")) relief(many);
     else if (!strcmp(what, "melt")) melt();
+    else if (!strcmp(what, "through")) through(many);
     else if (!strcmp(what, "odd")) odd();
     else return 2;
     printf("%s: %zu bad, %016llx\n", what, bad, (unsigned long long)told);

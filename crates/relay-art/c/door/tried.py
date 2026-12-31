@@ -942,6 +942,23 @@ flat_ = ra.carve().rim([(0, 0), (.1, 0), (.1, .06), (0, .06), (0, 0)], from_, hi
 told("a rim by the distance from its edge", off(ra.carve().rim(open_, from_, high_).high(open_.v), np.interp(from_edge, from_, high_)) < 1e-5 and off(flat_, np.interp(from_edge, from_, high_)) < 1e-5)
 bend = ra.curve([(0, 0), (1, 0), (1, 0), (1, 1)], .1, [0, 1, 1, 2])
 told("a smooth line, bent where a point stands twice", np.abs(bend[0] - [1, 0]).sum(1).min() < 1e-12 and np.abs(bend[0][:10, 1]).max() < 1e-9 and abs(bend[1].max() - 2) < 1e-12 and len(bend[0]) == len(bend[1]) > 19, bend)
+# A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
+t_ = np.linspace(0, 2 * np.pi, 41)
+ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]
+rough_ = lambda p: ra.balls(p, (.01, 0, 0), (.08, .12, .1))        # noqa: E731
+way_ = np.random.default_rng(5).normal(size=(3000, 3))
+way_ /= np.linalg.norm(way_, axis=1, keepdims=True)
+round_ball = ra.through(ring, rough_, step=.01)
+s_ = np.linspace(-np.pi / 2, np.pi / 2, 21)
+both = ra.through([np.stack([.1 * r_ * np.cos(s_), .1 * r_ * np.sin(s_), np.full(21, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(s_), 0 * s_, .1 * np.sin(s_)], 1), ring[4]], rough_, step=.01, mirror=True)
+told("a skin through lines", np.abs(round_ball(.1 * way_)).max() < .0015 and np.abs(round_ball(np.concatenate(ring))).max() < 2e-4 and (round_ball(.09 * way_) < -.005).all() and (round_ball(.11 * way_) > .005).all() and off(both(way_ * .1), both(way_ * [-.1, .1, .1])) < 1e-6 and np.abs(both(.1 * way_)).max() < .0015,
+     (np.abs(round_ball(.1 * way_)).max(), np.abs(round_ball(np.concatenate(ring))).max(), np.abs(both(.1 * way_)).max()))
+plain_ = lambda p: ra.balls(p, (0, 0, 0), .1)      # noqa: E731
+nose_ = ra.through([[(0, -.098, .02), (0, -.11, 0), (0, -.098, -.02)], [(-.02, -.098, 0), (0, -.11, 0), (.02, -.098, 0)]], plain_, step=.005, reach=.02)
+told("a form bent where it is drawn on", abs(nose_(np.array([[0, -.11, 0]]))[0]) < 1e-4 and np.abs(nose_((.1 * way_)[way_[:, 1] > -.6])).max() < 1e-6 and (nose_(q) == np.r_[nose_(q[:7]), nose_(q[7:])]).all(), nose_(np.array([[0, -.11, 0]])))
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    ra.through({"one": [(-.05, -.0866, 0), (0, -.1, 0), (.05, -.0866, 0)], "two": [(0, -.0866, .05), (0, -.104, 0), (0, -.0866, -.05)], "three": ring[3]}, plain_, step=.01)
+told("lines that miss each other", "'one' and 'two' by 4.0 mm" in said_.getvalue() and "three" not in said_.getvalue(), said_.getvalue())
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
 # Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.
@@ -964,7 +981,8 @@ for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), 
                          ("a section of four", lambda: ra.strokes(p, [a, b], (1, 2, 3, 4), up=(1, 0, 0)), "r of line 0 is (4,)"), ("a section and no way", lambda: ra.strokes(p, [a, b], np.ones((2, 2))), "r of line 0 is (2, 2)"), ("melt of unlike", lambda: ra.melt(np.zeros(3), np.zeros(4), 1), "(3,)"), ("far out", lambda: ra.balls([[0, 0, 0], [2e9, 0, 0]], a, 1), "p[1"),
                          ("a stroke that misses", lambda: ra.carve(lambda p: np.ones(len(p))).stroke([(0, 0, 0), (0, .5, .1)], .001, .001).high(p), "does not come to the skin"), ("raised and cut", lambda: ra.carve().stroke([(0, 0), (1, 0)], .1, (1, -1)), "raises"),
                          ("carved with nothing", lambda: ra.carve().high(p), "nothing is drawn"), ("a line and no way out", lambda: ra.carve().stroke([a, b], .1, .1), "which way is out"), ("widths of another line", lambda: ra.carve(slab).stroke([a, b], (1, 2, 3), .1), "wide is (3,)"),
-                         ("a rim by one number", lambda: ra.carve().rim([(0, 0), (1, 0)], .1, .1), "two or more"), ("a mesh to carve", lambda: ra.carve(open_), "m.point_ways()"), ("a curve of one point", lambda: ra.curve([(0, 0)], .1), "two or more")):
+                         ("a rim by one number", lambda: ra.carve().rim([(0, 0), (1, 0)], .1, .1), "two or more"), ("a skin through nothing", lambda: ra.through([], plain_), "no line"), ("through and no form", lambda: ra.through(ring, None), "rough form"), ("a line on the other half", lambda: ra.through(ring, plain_, mirror=True), "x is over 0"),
+                         ("a skin of one flat line", lambda: ra.through([[(-.06, -.08, 0), (0, -.1, 0), (.06, -.08, 0)]], plain_), "one plane"), ("a rough form that says nothing", lambda: ra.through(ring, lambda p: 0 * p[:, 0]), "which way is out"), ("a mesh to carve", lambda: ra.carve(open_), "m.point_ways()"), ("a curve of one point", lambda: ra.curve([(0, 0)], .1), "two or more")):
     try:
         call()
         told(name, False, "nothing is said")
