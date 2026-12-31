@@ -1,4 +1,4 @@
-Ready plates for a recipe's figure, and ornament for anything. A kind or an option it has not is answered with all there are.
+Ready plates for a recipe's figure, and ornament. A wrong kind or option is answered with all there are.
 ```
 f = Figure("SK_Knight")
 f.human(height=1.8)
@@ -9,14 +9,14 @@ f.texture(tex.body(f) | {"Mail": tex.like("mail"), "Strap": tex.like("leather"),
   "Plate": tex.like("steel").add(tex.engrave(border=["line", "beads"], size=.08, line=.0035))}, size=2048)
 f.done(tris=120000)
 ```
-Order: body, what is worn under, armour, then cloth over it. f.armor(sets or pieces, mat, trim=, without=[..]); f.helmet(kind, mat, trim=, open=40)
+Order: body, wear, armour, cloth over it. f.armor(sets or pieces, mat, trim=, without=[..]); f.helmet(kind, mat, trim=, open=40)
 f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold="lowerarm_l", both=True)  your own: along its line in the limb, over: bones whose skin it goes over,
   arc=180 degrees round, reach=(0, 1) of the line, out=.008 off the skin, thick=.0022, lames=4 that slide, keel= flutes= flare= rim= border= rivets=
-f.panel(name, mat, outline, trim=, layers=1)  a raised piece in a closed line on the body: ["spine_04@0!", "spine_03:.5@50", ..]: bone:along@degrees from the front, "!" a sharp corner
-f.cord(mat, lines, wide=.005, high=.0025)  piping. Lines: f.seams("suit", "bodice", "sleeves" ..), f.line([places], both=True), f.ring("calf_l:.3"); + joins them
-f.wear("Suit", bones, out=.0015, folds=0, seams=, crease=)  a skin over the skin; tex.suit(f, light=, dark=, like="rubber")  its two tones
-"poke" names the plate and what came through: more out= on the outer, or lames.
-Ornament finds each panel by itself (a plate, a cloth's piece, a flat face, a blade), mirrors, borders it:
+f.panel(name, mat, outline, trim=, layers=1)  raised, in a closed line on the body: ["spine_04@0!", "spine_03:.5@50", ..]: bone:along@degrees from the front, "!" a sharp corner
+f.cord(mat, lines, wide=.005, high=.0025)  Lines: f.seams("suit", "bodice", "sleeves" ..), f.line([places], both=True), f.ring("calf_l:.3"); + joins them
+f.wear("Suit", bones, out=.0015, folds=0, seams=, crease=)  a skin on the skin; tex.suit(f, light=, dark=, like="rubber")
+"poke": more out= on the outer, or lames.
+Ornament finds each panel (a plate, a cloth's piece, a blade), mirrors, borders it:
 tex.engrave(family="acanthus", how="etched"|"raised"|"cut"|"inlaid"|"pierced", metal="gold", border=["line", "rope"], centre="sun", size=.05, line=.0016)  layers for .add()
-  or fill="filigree"; at=(x, y, z), across=.1: one medallion there; along=[points], wide=: a band. Finer than line=.0035 on a whole body needs size=4096
-tex.inlay(lines, wide=.0035, metal="gold", sunk=False)  a bead along lines   solid.openwork(.5, .006, hole=.36, border=["line"])  a grille, a halo, cut right through
+  or fill="filigree"; at=(x, y, z), across=.1: one there; along=[points], wide=: a band. Under line=.0035 on a whole body: size=4096
+tex.inlay(lines, wide=.0035, metal="gold", sunk=False)  a bead along lines   solid.openwork(.5, .006, hole=.36, border=["line"])  cut right through

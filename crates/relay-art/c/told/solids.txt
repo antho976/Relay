@@ -1,4 +1,4 @@
-a.add(solid, mat) puts a solid in an asset. Every call gives a new one.
+a.add(solid, mat) puts a solid in an asset. 
 ```
 a = Asset("SM_Crate")
 body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
@@ -10,20 +10,20 @@ Make: solid.box(size, bev=0, seg=2)  .cyl(r, h, r2=r, seg=32, bev=0) along z  .b
   solid.mesh(points, tris)  solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)  open: .thicken(t) before a cut
   Outside is where a triangle's points run anticlockwise; of a surface, u's way x v's way. A closed one turns itself right
 Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  keep: only what both hold
-  .add(b, ..)  beside it, no cut where they meet; quick for dozens
+  .add(b, ..)  beside it, uncut; quick for dozens
   .bevel(r, seg=2, sharp=35, within=[corner, corner])  outward edges, in that box; after cuts, dense() and thicken()
   .thicken(t)  a sheet t thick, behind its face; a closed body hollow, walls t inward: cut it open. -t: the other way
   .dense(edge)  split till no side is longer: for bend, or rough: a tenth of its lumps' size
   .smooth(steps=1, sharp=180)  each step 4 times the triangles  .fewer(tris=N | error=metres), uv kept, tiled too; its shines kept: texture(high=[(full, mat)])
   .bend(deg, axis="x")  x goes up, y up, z to y  .twist(deg, axis="z")  .taper(k, axis="z")  k: its size at the end; with start=, end=: only between these on the axis
-  .rough(amount, size, seed=1)  lumps, for afar  .move(at, rot, scale)  .mirror("x")  its image alone; weld=True: with it  .around(n)
+  .rough(amount, size, seed=1)  lumps, for afar  .move(at, rot, scale)  .mirror("x")  its image; weld=True: with it  .around(n)
 Rings, rows, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling"). .weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
-a.add(solid, mat, at, rot, inside="Pine", sharp=20, keep=True | 3)  inside: the faces a cut made; sharp: its own; keep: its triangles stay, or weigh 3 times, when done(tris=) thins
+a.add(solid, mat, at, rot, inside="Pine", sharp=20, keep=True | 3)  inside: the faces a cut made; sharp: its own; keep: its triangles stay, or weigh 3 times,
 solid.file("art/in/rock.glb", only="Stone")  a .glb, .gltf, .fbx, .obj (y up), .ply, .stl (z up) or .npz, or the faces of one material. Under 20000 triangles, or no more than
   done(tris=): as it is, no pictures made. Over that: a sculpt: mended, thinned to done(tris=) (40000 unsaid) or its own .fewer(tris=), form and colours baked unless texture() paints its mat. In np.savez c is 0..1 or uint8, as seen on a screen. Turned upright, sized, recoloured: art_spec("adopt")
 a.done(lods="auto")  or lods=[.5, .2]   full=True: nothing thinned   a.socket("Lamp", at=(2, -.1, 2.4), rot=)  a named place for the engine
-a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces that fit; at=(x, y, z) where it was hit: small there
+a.done(shatter=shatter(8, seed=1, along=(3, 1, 1), mat="Fracture"))  also in 8 pieces; at=(x, y, z) where it was hit: small there
   of="glass" (a flat pane: rays and rings from at) | "wood" (along: its grain) | "stone" | "brick" | "plaster" (flakes; the wall is piece 0) | "sheet" (torn, bent): broken as that is;
   size: how high a course of bricks, how thick the plaster. Broken faces: tex.cover("Fracture", ..) paints them. Each piece is SM_X_S00, _S01 ..: view, put() and physics take it by name
-a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")  plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's material
-a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)  something wet let go on what the asset has so far; long, pool: times the usual
+a.ply(w, d, t, mat, at, rot, bend=lambda x, y: z, k=.3, n=18, edge="PlyEdge")  plywood; k: how round its corners, 0 to 1; n points a side; edge: its rim's mat
+a.spill("Blood", at, runs=5, wide=.025, long=1, pool=1, seed=1)  something wet, on what the asset has so far; long, pool: times the usual

@@ -152,6 +152,86 @@ got = plate.bake(bare_ + slab((.15, 0, .02), (.12, .05, .005)), 512, want="heigh
 told("a neighbour over a part of it is not baked onto it", np.abs(got["height"]).max() < 1e-4 and not plate.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {plate.told}")
 got = plate.bake(bare_ + slab((.03, 0, .012), (.02, .02, .004)), 512, want="height mask")
 told("and what is laid on it is", abs(got["height"].max() - .006) < 1e-4, f"{got['height'].max() * 1e3:.2f} mm")
+# A place whose heavy skin lies farther off than cage= looks: said with the cage that reaches it, and filled from beside; with that cage nothing is said.
+flat, up_ = plate, slab((-.025, 0, 0), (.075, .1, .01)) + slab((.075, 0, .002), (.025, .1, .012))
+got = flat.bake(up_, 512, want="normal mask", by={"one": np.ones(len(up_.v))}, cage=.002)
+line_ = [x for x in flat.told.get("wrong", ()) if x.startswith("bake_miss")]
+told("a cage too small is said, and how large it is to be", len(line_) >= 1 and "mm off" in line_[0] and "Fix: cage=0.0" in line_[0], str(flat.told)[:300])
+told("and no pixel of it is left at 0", (got["one"][got["mask"] > 0] > .99).all(), f"{(got['one'][got['mask'] > 0] < .99).mean():.3f}")
+flat.bake(up_, 512, want="normal", cage=float(line_[0].split("cage=0")[-1].split(",")[0]) if line_ else None)
+told("with that cage it is silent", not flat.told.get("wrong"), str(flat.told))
+# An edge finer than a pixel fades and is said, one of a pixel and more is drawn as a picture four times as large has it.
+egg_ = plate.bake(size=512, want="mask") and plate
+px = 1 / plate.told.get("px_per_m", 1200) if plate.told else 1 / 1200
+big, small_ = (egg_.bake(size=n, want=f"edge={1.5 * px:.5f} mask") for n in (2048, 512))
+b4, over = big["edge"].reshape(512, 4, 512, 4).mean((1, 3)), big["mask"].reshape(512, 4, 512, 4).min((1, 3)) > 0
+told("an edge of 1.5 pixels is where and as strong as in a larger picture", np.corrcoef(b4[over], small_["edge"][over])[0, 1] > .9 and abs(b4[over].mean() - small_["edge"][over].mean()) < 6, f"{np.corrcoef(b4[over], small_['edge'][over])[0, 1]:.2f}, {b4[over].mean():.1f} and {small_['edge'][over].mean():.1f}")
+def thin(size):
+    low.bake(size=size, want="edge=.00002")
+    return sum(x.startswith("bake_thin") for x in low.told.get("wrong", ()))
+def heard_of(f):
+    with contextlib.redirect_stderr(io.StringIO()) as to, contextlib.redirect_stdout(to):
+        f()
+    return to.getvalue().count("bake_thin")
+told("an edge too fine for any picture is printed once", [heard_of(lambda: thin(n)) for n in (256, 512, 256)] == [1, 0, 0])
+fine_ = plate.copy(mats=["Fine"])
+told("one that is so at a small try only is not printed", heard_of(lambda: fine_.bake(size=256, want="edge=.0012")) == 0 and any("bake_thin" in x for x in fine_.told.get("wrong", ())), str(fine_.told))
+fine_.looks = {"Fine": {"rough": fine_.bake(size=256, want="edge=.0012")["edge"]}}
+told("unless it is written as small as that", heard_of(lambda: fine_.write("fine.glb")) == 1 and heard_of(lambda: fine_.write("fine.glb")) == 0)
+# Hard edges in the middle of a piece: hard as they are, and round once a normal is baked for them.
+holed = slab((0, 0, 0), (.5, .2, .3)).cut(slab((.2, -.2, .1), (.01, .01, .01))).normals(sharp=30).unwrap(1024)
+was = holed.n.copy()
+told("unwrap leaves the shading as it is", holed.one is not None and (holed.one >= 0).any())
+holed.bake(size=512, want="ao")
+told("a bake of shade too", off(holed.n, was) == 0)
+holed.bake(holed.copy(), 512, want="normal")
+g = holed.one[holed.one >= 0]
+told("one of a normal has it round at those alone", off(holed.n[holed.one < 0], was[holed.one < 0]) == 0 and max(np.ptp(holed.n[holed.one == k], 0).max() for k in np.unique(g)) < 1.9 and off(holed.n, was) > .05 and not any("bake_edge" in x for x in holed.told.get("wrong", ())), str(holed.told))
+# Colour and roughness as JPEG: all else is as it was, holes and normals too.
+try:
+    import PIL  # noqa: F401
+    pics_ = np.clip(120 + 60 * np.sin(np.arange(256)[:, None, None] / 9) + 20 * np.sin(np.arange(256)[None, :, None] / 5) * np.float32([1, .8, .6]), 0, 255).astype(np.uint8)
+    pics_ = np.clip(pics_ + np.random.default_rng(3).integers(-6, 7, pics_.shape), 0, 255).astype(np.uint8)
+    jp = low.copy(mats=["Iron"])
+    jp.looks = {"Iron": {"color": pics_, "rough": pics_[..., 0], "metal": pics_[..., 1], "normal": pics_}}
+    jp.write("png.glb")
+    jp.write("jpg.glb", jpeg=92)
+    x, y = ra.read("png.glb"), ra.read("jpg.glb")
+    told("jpeg= has the file smaller and the mesh and normals the same", os.path.getsize("jpg.glb") < .8 * os.path.getsize("png.glb") and off(x.v, y.v) == off(x.uv, y.uv) == off(x.looks["Iron"]["normal"], y.looks["Iron"]["normal"]) == 0
+         and 0 < np.abs(x.looks["Iron"]["color"].astype(int) - y.looks["Iron"]["color"]).mean() < 5, f"{os.path.getsize('jpg.glb')} of {os.path.getsize('png.glb')}")
+    told("and the program finds it as sound", [str(f)[:12] for f in ra.ask("check", path="jpg.glb").get("findings", ())] == [str(f)[:12] for f in ra.ask("check", path="png.glb").get("findings", ())], str(ra.ask("check", path="jpg.glb").get("findings", ())))
+    jp.looks["Iron"]["color"] = np.dstack([pics_, np.where(pics_[..., :1] > 90, 255, 0).astype(np.uint8)])
+    jp.write("cut.glb", jpeg=92)
+    told("a cut-out keeps its holes", ra.read("cut.glb").looks["Iron"]["color"].shape[2] == 4)
+except ImportError:
+    print("no Pillow here: jpeg= is not tried")
+# One closed plate turned over whole among right ones: said as that at a look, and at no other time.
+body_, on_ = slab((0, 0, 0), (.2, .2, .2)), slab((0, -.203, 0), (.05, .002, .05))
+for turned in (False, True):
+    both = body_ + (on_ if not turned else on_.copy(f=on_.f[:, ::-1]))
+    both.look()
+    says_ = both.told.get("wrong", [])
+    told(f"a plate {'turned over' if turned else 'as it is to be'}", any("inside out" in x for x in says_) == turned and not any("goes through itself" in x for x in says_), str(says_)[:400])
+# Metal at one half: how light its colour is to be at 1 is said where it is painted dark, and not where it is light.
+for dark in (True, False):
+    grey_ = low.copy(mats=["Iron"])
+    grey_.looks = {"Iron": {"color": np.full((64, 64, 3), 90 if dark else 190, np.uint8), "rough": np.full((64, 64), 120, np.uint8), "metal": np.full((64, 64), 150, np.uint8)}}
+    grey_.write("grey.glb")
+    says_ = [str(f) for f in ra.ask("check", path="grey.glb").get("findings", ()) if "metal_half" in str(f)]
+    told(f"metal at one half, {'dark' if dark else 'light'}", len(says_) == 1 and ("is 90 of 255" in says_[0]) == dark == ("Too dark" in says_[0]), str(says_)[:300])
+# An open sheet as a plate.
+u, w = np.meshgrid(np.linspace(-1, 1, 41), np.linspace(0, .2, 21), indexing="ij")
+i = (np.arange(40)[:, None] * 21 + np.arange(20)).ravel()
+shell_ = ra.Mesh(np.stack([.2 * np.sin(u), -.2 * np.cos(u), w + .004 * np.sin(u * 30) * (w > .19)], -1).reshape(-1, 3), np.concatenate([np.c_[i, i + 21, i + 22], np.c_[i, i + 22, i + 1]]), mat="Steel")
+far_ = shell_.to_rim()
+told("how far it is to the rim", far_.reshape(41, 21)[0].max() == 0 and abs(far_.reshape(41, 21)[20, 10] - .1) < 5e-3 and far_.min() == 0, f"{far_.reshape(41, 21)[20, 10]}")
+for rim in (None, .004):
+    p = shell_.plate(.003, rim=rim)
+    x = p.v[p.f].astype(float)
+    holds, area = np.einsum("ij,ij->i", x[:, 0], np.cross(x[:, 1], x[:, 2])).sum() / 6, np.linalg.norm(np.cross(shell_.v[shell_.f[:, 1]] - shell_.v[shell_.f[:, 0]], shell_.v[shell_.f[:, 2]] - shell_.v[shell_.f[:, 0]]), axis=1).sum() / 2
+    says_ = [str(f) for f in ra.ask("check", path=(p.write("plate.glb"), "plate.glb")[1]).get("findings", ())]
+    told(f"a plate, rim {rim}: closed, right side out, as thick as said", .97 < holds / (area * .003) < 1.35 and not any(k in f for f in says_ for k in ("hole", "inside_out", "through")), f"{holds / (area * .003):.2f} {says_}")
+    told("and what the sheet had goes along", off(p.carried(far_)[:len(shell_.v)], far_) < 1e-6 and set(np.unique(p.side)) == {-1, 0, 1} and p.carried(far_)[p.side == 0].max() == 0)
 # One fin of a comb against the whole comb: the next fin is not its detail, though nothing light stands for it.
 def comb(fins, step=.007, high=.06, thick=.002):
     at = [(0, -.01)] + [p for k in range(fins) for p in ((k * step, high), (k * step + thick, high), (k * step + thick, 0), ((k + 1) * step, 0))[:4 if k < fins - 1 else 3]] + [((fins - 1) * step + thick, -.01)]
@@ -825,6 +905,7 @@ for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1
                          ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
                          ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
                          ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),
+                         ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
     try:
         call()

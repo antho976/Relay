@@ -9,10 +9,10 @@ low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); pict
 ```
 m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; what is wrong is printed, and in m.told["wrong"]. name="SM_Bell": known again: its cameras stay, before=True
 m.view("3/4", near=[x, y, z, metres wide], overlay="uv", clip=, time=, size=900)  as art_view: one picture, large, as an array; no file: Image.fromarray(x).save("x.png")   m.render(light="product")
-A mesh as a file: np.savez("x.npz", v=v, f=f, c=c): look, view, check, render, rig and all else that reads a .glb read it
+write(jpeg=92): half the file. A mesh as a file: np.savez("x.npz", v=v, f=f, c=c): look, view, check, render, rig and all else that reads a .glb read it
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
 Leather seen near: grain .5 to 1 mm, so 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where it is rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
-  (.5 is grey paint); dirt and rust on it metal 0, rough .8, hard-edged, where ao is low
+  (.5 is grey paint), color 150 (dull) to 195: darker goes black; dirt and rust on it metal 0, rough .8, hard-edged, where ao is low
 Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.mat[on], n=m.n[on]).unwrap(2048), a.bake(the whole high), a.looks; then a + b
 Faults are printed, and in low.told. by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside; crumbs=.005: loose bits up to 5 mm go
@@ -39,6 +39,7 @@ Eyelids round a ball of radius r at p: o = ra.one_skin({"head": m, "lids": ra.so
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 m + card: together as they are, open sheets too; join wants closed ones
+p = sheet.plate(.002, rim=.003)  your open sheet as a plate, its edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back
 m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours

@@ -702,6 +702,35 @@ bool bake_beside(const High *h, V3 p, float reach) {
     }
     return false;
 }
+float bake_off(const High *h, V3 p, V3 out, float reach) {
+    float best = 0.f;
+    for (int k = 0; k < 2 && h->has_more; k++) {
+        const V3 way = mul(out, k ? -1.f : 1.f);
+        // Out of a plate its other side comes first.
+        float gone = 0.f;
+        for (int i = 0; i < 4 && gone < reach; i++) {
+            Hit hit;
+            if (!wide_ray(&h->more.wide, add(p, mul(way, gone)), way, reach - gone, &hit)) break;
+            gone += hit.t + h->cage * 1e-3f + 1e-6f;
+            if (dot(AT(h->more.way, hit.tri), out) < .3f) continue;
+            if (best == 0.f || gone < best) best = gone;
+            break;
+        }
+    }
+    return best;
+}
+uint32_t bake_near(const High *h, V3 p, V3 n, float reach, V3 *at) {
+    enum { LOOKS = 96 };
+    uint32_t best = NONE;
+    for (int i = 0; i < LOOKS && h->has_more; i++) {
+        const float z = 1.f - ((float)i + .5f) * 2.f / (float)LOOKS, a = 2.399963f * (float)i, r = sqrtf(mostf(1.f - z * z, 0.f));
+        const V3 way = v3(cosf(a) * r, sinf(a) * r, z);
+        Hit hit;
+        if (!wide_ray(&h->more.wide, p, way, reach, &hit) || dot(AT(h->more.way, hit.tri), n) < .3f) continue;
+        best = AT(h->more.face, hit.tri); *at = add(p, mul(way, hit.t)); reach = hit.t;
+    }
+    return best;
+}
 bool bake_high_laid(const High *h, uint32_t part) { return is_laid(h, part); }
 float bake_high_share(const High *h, uint32_t part) { return part < h->own ? h->laid[part].share : 0.f; }
 size_t bake_high_own(const High *h) { return h->own; }
