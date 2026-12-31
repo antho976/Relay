@@ -1128,6 +1128,153 @@ class Mesh:
         far_[np.unique(e)] = side[np.unique(e)] = 0
         return far_, along, side
 
+    def grown(self, skin):
+        """How hard parts grow out of living skin: claws, teeth, horns, scales, one or many in one mesh, their roots under the skin. skin: the field they stand in, or by point how far out of it each lies.
+        o.root, by point: metres along its surface from the line where it leaves the skin, below 0 under it: what lies in layers goes across by it. o.free: metres on to its free end, the point or the thin
+        edge ahead. o.foot, (n, 3): where on that line it grew from, alike all along its way: what runs lengthwise. o.lines: the lines, (k, 3) each, closed: skin = ra.carve(skin, lo, hi).rim(o.lines, at=, high=, much=)
+        raises a gum, a fold, a quick round them. o.piece: which part each point is of. Of a mesh as fine as these are to be; onto its pictures by bake(by={"root": o.root, "foot": o.foot})."""
+        v, one, to = np.unique(self.v.astype(np.float64), axis=0, return_index=True, return_inverse=True)     # one point where corners meet
+        f = to.reshape(-1)[self.f]
+        f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+        if callable(skin):
+            d = _asks("grown", skin, 0, 0)[0](v)
+        else:
+            d = _numbers("grown", "skin", skin)
+            if d.shape != (len(self.v),):
+                raise Wrong(f"grown: skin is {d.shape}, and it is a field, or a number for each of its {len(self.v)} points", "lambda p: ..  what through(), melt() and carve() give")
+            d = d[one]
+        d = np.where(d == 0, 1e-12, d)
+        # ---- the line: a piece of it in each triangle that goes through the skin, its ends on the sides, where the field says
+        e, side = np.unique(np.sort(np.stack([f, np.roll(f, -1, 1)], -1).reshape(-1, 2), 1), axis=0, return_inverse=True)
+        side = side.reshape(-1, 3)
+        cut = (d[e[:, 0]] < 0) != (d[e[:, 1]] < 0)
+        no = np.full(len(e), -1)
+        no[cut] = np.arange(cut.sum())
+        a, b = v[e[cut, 0]], v[e[cut, 1]]
+        x, y, t = d[e[cut, 0]], d[e[cut, 1]], np.zeros(cut.sum())
+        lo, hi = np.zeros(len(t)), np.ones(len(t))
+        for _ in range(12 if callable(skin) and len(t) else 1):
+            t = np.clip(lo + (hi - lo) * x / np.where(x == y, 1, x - y), lo + .05 * (hi - lo), hi - .05 * (hi - lo)) if callable(skin) else x / (x - y)
+            if callable(skin):
+                z = np.asarray(skin(np.float32(a + (b - a) * t[:, None])), np.float64)
+                near = (z < 0) == (x < 0)
+                lo, hi, x, y = np.where(near, t, lo), np.where(near, hi, t), np.where(near, z, x), np.where(near, y, z)
+        p = a + (b - a) * t[:, None]
+        on = np.flatnonzero(cut[side].any(1))
+        ends = no[side[on]]
+        ends = np.stack([ends.max(1), np.where(ends < 0, 1 << 60, ends).min(1)], 1)
+        # ---- what hangs together
+        piece = np.arange(len(v))
+        while True:
+            low, was = piece[f].min(1), piece.copy()
+            np.minimum.at(piece, f.reshape(-1), np.repeat(low, 3))
+            piece = piece[piece]
+            if (piece == was).all():
+                break
+        piece = np.unique(piece, return_inverse=True)[1].reshape(-1)
+        has = np.zeros(piece.max() + 1, bool)
+        has[piece[f[on, 0]]] = True
+        used = np.zeros(len(v), bool)
+        used[f] = True
+        wrong = []
+        if bare := [i for i in np.unique(piece[used]) if not has[i]]:
+            out = [i for i in bare if d[piece == i].min() > 0]
+            i = (out or bare)[0]
+            far = np.abs(d[piece == i])
+            k = np.flatnonzero(piece == i)[far.argmin()]
+            wrong.append(f"grown: {len(bare)} of {len(np.unique(piece[used]))} parts {'do not come to the skin' if i in out else 'lie wholly under the skin'}, the one at {v[k].round(4).tolist()} by {far.min() * 1e3:.2g} mm: "
+                         f"no root is known of {'it' if len(bare) == 1 else 'them'}. Fix: set it {'deeper' if i in out else 'further out'}")
+        if not len(on):
+            raise Wrong(wrong[0].split(" Fix:")[0] if wrong else "grown: it has no triangles", "its root under the skin, the rest out of it: a field below 0 inside")
+        # ---- how far along the surface, from triangle to triangle as a wave goes, with where it began
+        root, foot = np.full(len(v), np.inf), np.zeros((len(v), 3))
+        a, b = p[ends[:, 0]], p[ends[:, 1]]
+        for k in range(3):
+            i, to_b = f[on, k], b - a
+            u = np.clip(((v[i] - a) * to_b).sum(1) / np.maximum((to_b * to_b).sum(1), 1e-30), 0, 1)[:, None]
+            q = a + to_b * u
+            far = np.linalg.norm(v[i] - q, axis=1)
+            by = np.lexsort((far, i))
+            by = by[np.r_[True, np.diff(i[by]) > 0]]
+            by = by[far[by] < root[i[by]]]
+            root[i[by]], foot[i[by]] = far[by], q[by]
+        c = np.concatenate([f, f[:, [1, 2, 0]], f[:, [2, 0, 1]]])          # each corner by the two before it
+        c = c[has[piece[c[:, 0]]]]
+        A, B, C = c.T
+        to_b, to_c = v[B] - v[A], v[C] - v[A]
+        long = np.maximum(np.linalg.norm(to_b, axis=1), 1e-30)
+        s0 = (to_c * to_b).sum(1) / long
+        high = np.sqrt(np.maximum((to_c * to_c).sum(1) - s0 * s0, 0))
+        new = np.zeros(len(v), bool)
+        new[f[on]] = True
+        for _ in range(20000):
+            k = np.flatnonzero(new[A] | new[B])
+            if not len(k):
+                break
+            x, y, l = root[A[k]], root[B[k]], long[k]
+            with np.errstate(invalid="ignore"):
+                g = np.clip(np.where(np.isinf(x), -1, np.where(np.isinf(y), 1, (y - x) / l)), -1, 1)
+            u = np.clip(s0[k] - high[k] * g / np.sqrt(np.maximum(1 - g * g, 1e-12)), 0, l)
+            u = np.where(np.isinf(x), l, np.where(np.isinf(y), 0, u))
+            w = u / l
+            z = np.where(w >= 1, y, np.where(w <= 0, x, x + np.where(np.isinf(x) | np.isinf(y), 0, g) * u)) + np.hypot(high[k], u - s0[k])
+            to_ = C[k]
+            less = z < root[to_] - 1e-7 * l
+            k, z, w, to_ = k[less], z[less], w[less, None], to_[less]
+            by = np.lexsort((z, to_))
+            by = by[np.r_[True, np.diff(to_[by]) > 0]] if len(by) else by
+            new[:] = False
+            new[to_[by]] = True
+            was = foot[A[k[by]]] * (1 - w[by]) + foot[B[k[by]]] * w[by]
+            root[to_[by]], foot[to_[by]] = z[by], was
+        root[np.isinf(root)] = np.nan
+        root = np.where(d < 0, -root, root)
+        # ---- on to the free end: uphill from point to point as far as it goes
+        e = e[has[piece[e[:, 0]]]]
+        a, b = np.concatenate([e, e[:, ::-1]]).T
+        rise = (root[b] - root[a]) / np.maximum(np.linalg.norm(v[b] - v[a], axis=1), 1e-30)
+        by = np.lexsort((-rise, a))
+        by = by[np.r_[True, np.diff(a[by]) > 0]]
+        up = np.arange(len(v))
+        up[a[by]] = np.where(rise[by] > 0, b[by], a[by])
+        top = np.where(np.isnan(root), -np.inf, root)
+        highest = np.arange(len(v))
+        for _ in range(4):          # past a dent of the way: the highest within four points of where it ends
+            z = top[highest]
+            o = np.lexsort((-z[b], a))
+            o = o[np.r_[True, np.diff(a[o]) > 0]]
+            highest[a[o]] = np.where(z[b[o]] > z[a[o]], highest[b[o]], highest[a[o]])
+        end = up == np.arange(len(v))
+        up[end] = highest[end]
+        while (up != up[up]).any():
+            up = up[up]
+        end = root[up]
+        many = np.maximum(np.bincount(a, minlength=len(v)), 1)
+        for _ in range(12):
+            end = .5 * end + .5 * np.bincount(a, end[b], len(v)) / many
+        o = types.SimpleNamespace(root=root, free=np.maximum(end - root, 0), foot=foot, piece=piece)
+        for k, x in o.__dict__.items():
+            setattr(o, k, x[to.reshape(-1)])
+        # ---- the pieces of the line end to end
+        near = {}
+        for x, y in ends.tolist():
+            near.setdefault(x, []).append(y)
+            near.setdefault(y, []).append(x)
+        o.lines = []
+        while near:
+            line = [next((k for k, x in near.items() if len(x) == 1), next(iter(near)))]
+            while near.get(line[-1]):
+                x, y = line[-1], near[line[-1]].pop()
+                near[y].remove(x)
+                if not near[x]:
+                    del near[x]
+                line.append(y)
+            near.pop(line[-1], None)
+            if len(line) > 3:
+                o.lines.append(p[line])
+        o.told = _shown({"wrong": wrong}) if wrong else {}
+        return o
+
     def _rims(self):
         """Its open edges end to end, as numbers of points: as few lines as may be; one that closes ends where it began."""
         e, _ = self._edge()
@@ -2771,7 +2918,7 @@ def _ovals(r, up, one, lines, wide):
             shape = np.shape(x)
         except ValueError:      # arrays of unlike lengths, one a line
             shape = None
-        if shape in whole or one or (len(lines) == 1 and shape is not None and len(shape) == 2):
+        if shape in whole or one or (len(lines) == 1 and shape is not None and len(shape) == 2 and (shape[0] != 1 or len(lines[0]) == 1)):
             return [x] * len(lines)
         if shape == () or len(x) != len(lines):
             raise Wrong(f"strokes: {name} is for {len(x) if shape != () else 1} lines, and there are {len(lines)}")
@@ -2868,10 +3015,10 @@ class carve:
             self._add(x, self._cut_of(section, 129), foot, 2 if h.min() < 0 else 1 if on else 0, up)
         return self
 
-    def rim(self, line, at, high, up=None):
+    def rim(self, line, at, high, up=None, much=None):
         """Along an edge, by how far from it: at=[0, .002, .003, .005], high=[.001, .001, 0, .0004] metres out at so many metres from it, straight between these, nothing past the last:
         lips, engraved lines, a hollow, side by side in one call. line: the edge, (k, 2) or (k, 3), corners as they are, its first point again at its end where it closes; or an open
-        sheet, a Mesh, whose edges and ways out it takes: before plate()."""
+        sheet, a Mesh, whose edges and ways out it takes: before plate(). much: times so high at each place, 0 to 1, a function of places (k, 3) on the line: a fold that is over a claw and not under it."""
         at, high = (np.atleast_1d(_numbers("carve", n, x)) for n, x in (("at", at), ("high", high)))
         if at.ndim != 1 or at.shape != high.shape or len(at) < 2 or not (np.diff(at) >= 0).all() or at[0] < 0 or not 0 < at[-1] <= 1e6 or not (np.abs(high) <= 1e6).all():
             raise Wrong(f"carve: at is {at.shape} and high {high.shape}: as many of each, two or more, metres, at going up from 0")
@@ -2894,7 +3041,10 @@ class carve:
             x = x[on]
             if len(x) < 2:
                 raise Wrong("carve: all points of the line lie in one place")
-            self._add(np.concatenate([x, np.full((len(x), 1), at[-1]), np.full((len(x), 1), big)], 1), section, 0, 1, n)
+            share = np.ones(len(x)) if much is None else _numbers("carve", "much", much(np.float32(x)) if callable(much) else much)
+            if share.shape not in ((), (len(x),)) or not ((share >= 0) & (share <= 1e3)).all():
+                raise Wrong(f"carve: much is {share.shape} for {x.shape} places of the line, and it is a number for each, 0 or more")
+            self._add(np.concatenate([x, np.full((len(x), 1), at[-1]), np.broadcast_to(big * share, len(x))[:, None]], 1), section, 0, 1, n)
         return self
 
     @staticmethod
@@ -5441,6 +5591,8 @@ def read(path):
             said["two_sided"] = True
         if (strips := m.get("extras", {}).get("relay", {}).get("strips")):
             said["strips"] = strips
+        if (soft := m.get("extras", {}).get("relay", {}).get("soft")) and "soft_on" not in m["extras"]["relay"]:
+            said["soft"] = soft
         o.looks[m.get("name", "Body")] = said
         for have, of, what in (("KHR_materials_transmission", "transmissionFactor", "glass"), ("KHR_materials_clearcoat", "clearcoatFactor", "coat"), ("KHR_materials_clearcoat", "clearcoatRoughnessFactor", "coat_rough"), ("KHR_materials_ior", "ior", "ior"),
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):

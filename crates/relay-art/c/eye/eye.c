@@ -6,7 +6,7 @@
 #include "view/folder.h"
 #include "view/view.h"
 
-const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched", "painted eye", "drawn on", "strewn"};
+const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched", "painted eye", "no seat", "drawn on", "strewn"};
 
 void glance_number(Glance *e, GlanceKind kind, float is, float most_, const char *what) { if ((size_t)kind < GLANCE_KINDS) e->told[kind] = (GlanceNumber){is, most_, what}; }
 void glance_found(Glance *e, GlanceKind kind, float is, float share_, const char *part, const char *text, V3 at, float near, size_t v) {
@@ -28,7 +28,7 @@ Faults glance_shown(Mem *m, const BodyOf *b, unsigned threads, GlanceNumber numb
     e->shown = shown;
     e->keep = m;
     if (shown) shown->n = shown->more = 0;
-    if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); glance_made(e); glance_eyes(e); }
+    if (e->all) { glance_form(e); glance_bodies(e); glance_paint(e); glance_made(e); glance_eyes(e); glance_seats(e); }
     // What other parts know of their own stuff: the weave of cloth.
     const Faults weave = weft_faults(&own, b, threads);
     for (size_t i = 0; i < weave.n; i++) if (weave.p[i].worth >= 1.f) PUSH(e->m, e->out, weave.p[i]);

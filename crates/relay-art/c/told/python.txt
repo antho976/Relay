@@ -47,6 +47,11 @@ Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, join
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Lids, lips, nostril, gill, wound, maw: o = ra.opening(f, upper, lower, thick=.003, into=throat, part=1), a field again; upper, lower: its edges, (k, 3), corner to corner; into: a field, below 0 in the hollow
   ball=((x, y, z), r): lids round an eye (the eye itself: eyes); over=, under=[(metres from the edge, high), ..]: full lip, fold, bag; o.along("upper", 30, deep=.004): where teeth, lashes stand
+Claws, horns, teeth, scales grow in layers from the root: fine uneven lines across, few along (that is wood); the free edge thin, pale, worn. The root deep in, then:
+  g = claws.grown(skin)  by its points: g.root metres from where it leaves the skin (g.lines), g.free metres on to its point or edge, g.foot (n, 3) where on the line it grew from
+  skin = ra.carve(skin, lo, hi).rim(g.lines, at=[0, .001, .003, .006], high=[-.002, .001, .0015, 0], much=lambda p: 0..1)  a gum, a fold, less below
+  by={"root": g.root, "free": g.free, "foot": g.foot} into the bake; layers: ra.noise((root + a little noise, 0, 0), .0006), faint ribs: ra.noise(foot, .001)
+  m.snap(at, way) breaks a tooth or horn off, m a mesh, before fewer(). soft=.003 in its look and the skin's (.001 to .004): light comes through where it is thin
 A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l": .., "chin": ..}, bare_head, ball=r)  what no grown human has, in depth above all, seams too, and what to move; a stylised one: drawn=True
   Seen from all sides: m.view(["front", [35, 0], "left"], near=[..], overlay="clay")
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones

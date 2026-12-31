@@ -4,6 +4,7 @@
 //   test still         the same things with nothing spoilt: nothing is told
 //   test through      a magazine, a strap, a pin and an axle put through and into things: only what has no business there is told, by both names, how deep and where
 //   test eyes         a head with two eyes painted on balls: told, and silent with a clear or smooth layer, without a pupil, on one alone and on buttons
+//   test seats         a claw put into a skin: told, and silent with a fold round it, as a rivet, or in steel; one whose root is out of the skin: told, by how far
 //   test odd <n>       n heaps with points that are no numbers, no pictures, no ways, glass, nothing at all: no answer but words, places and numbers
 //   test sheet         the call itself in a folder of its own: its answer, its picture, and an answer with neither
 //   test race          two looks at once
@@ -14,6 +15,7 @@
 // run: still
 // run: through
 // run: eyes
+// run: seats
 // run: odd 12
 // run: sheet
 // threads: race
@@ -458,6 +460,55 @@ static int eyes(void) {
     printf("painted eyes are told, and none that is well\n");
     return 0;
 }
+static bool is_face(V3 a, V3 b, V3 c) { return len(cross(sub(b, a), sub(c, a))) > 1e-12f; }
+/// A ball of skin and a claw upright on it. `is`: 0 only put in, 1 a fold of skin round it, 2 called a rivet, 3 the ball of steel, 4 its root out of the skin on one side, 5 short and wide: a scale.
+static const BodyOf *clawed(Mem *m, int is) {
+    enum { ROUND = 48, RINGS = 60, UPS = 14 };
+    static const char *const NAMES[6][2] = {{"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Rivet"}, {"Steel", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}};
+    const float r = .008f, high = is == 5 ? .01f : .05f, root = is == 4 ? .0985f : .09f;
+    Heap h = {.m = m};
+    const V2 none[4] = {{{0.f, 0.f}}, {{0.f, 0.f}}, {{0.f, 0.f}}, {{0.f, 0.f}}};
+    for (int b = 0; b < 2; b++) for (int i = 0; i < (b ? UPS : RINGS); i++) for (int k = 0; k < ROUND; k++) {
+        V3 p[4];
+        for (int c = 0; c < 4; c++) {
+            const float q = (float)(i + (c == 1 || c == 2)) / (float)(b ? UPS : RINGS), t = (float)((k + (c > 1)) % ROUND) / (float)ROUND * 6.28318531f;
+            // The ball's rings lie closer at its top, where the claw is; the claw closes at its root and at its point.
+            const float a = powf(q, 2.f) * 3.14159265f, w = .1f * a - r, fold = is == 1 ? .0016f * expf(-(w - .001f) * (w - .001f) / 2e-6f) : 0.f;
+            const float wide = b ? r * (q < .05f ? 0.f : 1.f - .95f * (q - 1.f / (float)UPS)) : (.1f + fold) * sinf(a), z = b ? root + (q < .05f ? 0.f : (q - 1.f / (float)UPS)) * high * 1.1f : (.1f + fold) * cosf(a);
+            p[c] = v3(wide * cosf(t), wide * sinf(t), z + (is == 4 && b ? wide * cosf(t) * .35f : 0.f));
+        }
+        // Outward: rings go down the ball and up the claw.
+        if (b) { const V3 x = p[1]; p[1] = p[3]; p[3] = x; }
+        if (is_face(p[0], p[1], p[2])) side(&h, (V3[3]){p[0], p[1], p[2]}, none, NULL, 3, (uint32_t)b);
+        if (is_face(p[0], p[2], p[3])) side(&h, (V3[3]){p[0], p[2], p[3]}, none, NULL, 3, (uint32_t)b);
+    }
+    LIST(Mesh, Forms);
+    LIST(BodyOf, Whole);
+    Forms room = {0};
+    Whole out = {0};
+    PUSH(m, room, mesh_of_tris(m, h.at, h.tris));
+    mesh_set(m, room.p, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
+    mesh_set(m, room.p, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
+    PUSH(m, out, review_asset(m, "SM_Paw", room.p, NAMES[is], 2, NULL, (Text){"", 0}));
+    for (int k = 0; k < 2; k++) { Material x = material_plain(); x.name = NAMES[is][k]; x.rough = .5f; material_ready(m, &x, 1); PUSH(m, out.p->looks, x); }
+    return out.p;
+}
+static int seats(void) {
+    static const char *const SAYS[6] = {"1 of 1 pieces of Horn are only put into the skin", NULL, NULL, NULL, "1 of 1 pieces of Horn that grow out of the skin stands out of it", NULL};
+    for (int i = 0; i < 6; i++) {
+        Mem m;
+        GlanceNumber is[GLANCE_KINDS];
+        const Fault *f = NULL;
+        mem_open(&m);
+        const Faults l = glance_look(&m, clawed(&m, i), 2, is);
+        for (size_t k = 0; k < l.n; k++) if (!strcmp(l.p[k].check, glance_words[GLANCE_SEAT])) f = &l.p[k];
+        if (!SAYS[i] != !f || (f && !strstr(f->text, SAYS[i]))) SAY("claw %d: %s; the measure is %.3f\n", i, f ? f->text : "nothing is told", (double)is[GLANCE_SEAT].is);
+        if (f) printf("%s\n", f->text);
+        mem_close(&m);
+    }
+    printf("a claw without a seat is told, and none that has one\n");
+    return 0;
+}
 static void *racer(void *of) { *(int *)of = told(6, 7); return NULL; }
 int main(int n, char **v) {
     const char *is = n > 1 ? v[1] : "";
@@ -465,6 +516,7 @@ int main(int n, char **v) {
     if (!strcmp(is, "still")) return still();
     if (!strcmp(is, "through")) return through();
     if (!strcmp(is, "eyes")) return eyes();
+    if (!strcmp(is, "seats")) return seats();
     if (!strcmp(is, "odd") && n > 2) return odd(atoi(v[2]));
     if (!strcmp(is, "sheet")) return sheet();
     if (!strcmp(is, "race")) {
