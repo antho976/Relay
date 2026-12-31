@@ -170,6 +170,23 @@ soft_, over_ = slab((0, 0, 0), (.1, .1, .1)).unwrap(256), slab((-.004, -.004, -.
 soft_.n = (lambda x: x / np.linalg.norm(x, axis=-1, keepdims=True))(soft_.v[soft_.f] - .05).astype(np.float32)
 bent_ = [[x for x in (soft_.bake(over_, 256, want=w), soft_.told.get("wrong", ()))[1]] for w in ("normal", "ao")]
 told("nor is a shade said to be drawn aside, as a normal is", bent_[0] and not bent_[1], str(bent_)[:300])
+# A ball on a photograph of white ground, by its camera: how far a wider one leaves it is said in millimetres, of a mesh as of its field; and of one that fits nothing.
+photo_ = np.full((600, 800, 3), 255, np.uint8)
+y_, x_ = np.mgrid[:600, :800] + .5
+photo_[np.hypot(x_ - 400, y_ - 300) < 400 * .2 / np.sqrt(4 - .04) * 50 / 18] = (90, 60, 40)
+ra._png("ball.png", photo_)
+eye_ = {"from": [0, 0, 2], "to": [0, 0, 0], "lens": 50}
+def left_out(call):
+    said = io.StringIO()
+    ra._heard.clear()
+    with contextlib.redirect_stderr(said):
+        call()
+    return [x for x in said.getvalue().splitlines() if "outline:" in x]
+egg = lambda k: (lambda p: (np.linalg.norm(p / [k, 1, 1], axis=1) - .2) * .8)
+some = [left_out(lambda: ball(80, (.2 * k, .2, .2)).view(photo="ball.png", camera=eye_)) for k in (1, 1.15)] + [left_out(lambda: ra.seen(egg(k), (-.25,) * 3, (.25,) * 3, photo="ball.png", camera=eye_)) for k in (1, 1.15)]
+told("a ball 15 % too wide on its photograph is told so, in mm, and one that fits is not", not some[0] and not some[2] and all(len(x) == 1 and " wider than the photo: 3" in x[0] and " mm (15 %)" in x[0] for x in (some[1], some[3])), str(some))
+near_ = ball(80, (.2, .2, .2)).view(photo="ball.png", camera=eye_, piece=[480, 260, 540, 300])
+told("a piece of the photograph is shown large with the model's edge on it", near_.shape[1] > 900 and ((near_[..., 0] > 200) & (near_[..., 1] < 90)).sum() > 300, str(near_.shape))
 # A thin blade with a sharp rim, the heavy one's rows ending raggedly at it: the picture is of the side each pixel is on.
 def disc(rows, n):
     a, k = np.arange(n) * 2 * np.pi / n, len(rows)

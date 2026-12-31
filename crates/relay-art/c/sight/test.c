@@ -1,9 +1,12 @@
 // The looks by themselves, with no Rust round them, for the tools that find memory errors and threads that clash (check.sh).
 //   test truths 1     a made-up box whose layout, density, pictures and turned faces are known: is that what is told and drawn
 //   test calls <n>    n looks at made-up bodies, some with points that are no numbers, asked with odd things in them
+//   test outlines <n> how far a known outline leaves a painted one's, on n threads
 // run: truths 1
+// run: outlines 2
 // run: calls 160
 // threads: truths 1
+// threads: outlines 4
 // threads: calls 24
 #include <dirent.h>
 #include <stdio.h>
@@ -281,8 +284,52 @@ static int calls(int n) {
     printf("%d of %d answered, %016llx\n", good, n, (unsigned long long)h);
     return 0;
 }
+/// A vase painted before a ground of every kind, and the same one as a camera sees it, wider by what is known: is that what is told, and nothing where it fits.
+typedef enum { WHITE, SHADED_, CLEAR, SHADOW, ROOM_, HOLED } Ground;
+static float vase(float y) { return y < 60.f || y >= 440.f ? 0.f : 60.f + 30.f * sinf(y * .021f) + (y > 380.f ? 25.f : 0.f); }
+static int outlines(unsigned threads) {
+    enum { W = 400, H = 500 };
+    static const struct { const char *name; Ground on; float left, right, from, to, all; bool top, arm; const char *says[2]; size_t n; } TRY[] = {
+        {"it fits", WHITE, 0, 0, 0, 0, 0, false, false, {NULL}, 0}, {"it fits, on grey that changes", SHADED_, 0, 0, 0, 0, 0, false, false, {NULL}, 0}, {"it fits, over a shadow", SHADOW, 0, 0, 0, 0, 0, false, false, {NULL}, 0},
+        {"a pixel or two off", WHITE, 2, 2, 100, 400, 1, false, false, {NULL}, 0}, {"wider at one height", WHITE, 14, 7, 200, 280, 0, false, false, {"42 mm (", "28 mm on the left of the picture, 14 mm on the right"}, 1},
+        {"wider, on grey", SHADED_, 14, 7, 200, 280, 0, false, false, {"42 mm (", " wider than the photo: 28 mm on the left"}, 1}, {"wider, on a clear ground", CLEAR, 14, 7, 200, 280, 0, false, false, {"42 mm (", "z 0."}, 1},
+        {"narrower on one side", WHITE, 0, -12, 180, 300, 0, false, false, {"24 mm (", "narrower than the photo, nearly all of it on the right"}, 1}, {"shorter", WHITE, 0, 0, 0, 0, 0, true, false, {"40 mm (", "shorter than the photo, nearly all of it at the top"}, 1},
+        {"all of it aside", WHITE, 0, 0, 0, 0, 12, false, false, {"all of it lies 24 mm too far right", ""}, 1}, {"only its foot", WHITE, 0, 0, 0, 0, 0, false, true, {NULL}, 0}, {"open in the photograph", HOLED, 0, 0, 0, 0, 0, false, false, {"(photo x 20", ", 60 mm wide, and the model is closed"}, 1}, {"a room behind it", ROOM_, 14, 7, 200, 280, 0, false, false, {"not plain", ""}, 1}};
+    Mem own, *m = &own;
+    mem_open(m);
+    int bad = 0;
+    for (size_t t = 0; t < sizeof TRY / sizeof *TRY; t++) {
+        PlateOf plate = {.w = W, .h = H, .by = 1.f};
+        SightShape s = {.w = W, .h = H, .by = {1.f, 1.f}, .turn = {1.f, 0.f, 0.f, 0.f}};
+        SIZED(m, plate.px, W * H); SIZED(m, s.on, W * H); SIZED(m, s.metre, W * H); SIZED(m, s.at, W * H);
+        uint32_t dice = 7;
+        for (size_t i = 0; i < W * H; i++) {
+            const float x = (float)(i % W) + .5f, y = (float)(i / W) + .5f;
+            const bool in = fabsf(x - 200.f) < vase(y) && !(TRY[t].on == HOLED && fabsf(x - 200.f) < 15.f && fabsf(y - 250.f) < 30.f);
+            const float under = TRY[t].on == SHADOW && y > 400.f ? .5f * expf(-hypotf((x - 230.f) / 90.f, (y - 440.f) / 18.f)) : 0.f;
+            const int grain = (int)(next(&dice) % 5) - 2, ground = TRY[t].on == SHADED_ ? (int)(150.f + y * .12f) : TRY[t].on == ROOM_ ? (int)(120.f + 60.f * sinf(x * .05f) * cosf(y * .04f)) : (int)(253.f * (1.f - under));
+            const int is = (in ? 60 + (int)(x * .2f) : ground) + ((TRY[t].on == WHITE || TRY[t].on == HOLED) && !in ? 0 : grain);
+            const uint8_t c = (uint8_t)(is > 255 ? 255 : is);
+            plate.px.p[i] = (Rgba){{c, c, in ? (uint8_t)30 : c, TRY[t].on == CLEAR && !in ? 0 : 255}};
+            const bool there = y > TRY[t].from && y < TRY[t].to;
+            const float off = x - 200.f - TRY[t].all, half = TRY[t].top && y < 80.f ? 0.f : TRY[t].arm && y < 380.f ? 0.f : vase(y);
+            s.on.p[i] = half > 0.f && off > -half - (there ? TRY[t].left : 0.f) && off < half + (there ? TRY[t].right : 0.f);
+            s.metre.p[i] = .002f; s.at.p[i] = v3((x - 200.f) * .002f, 0.f, (500.f - y) * .002f);
+        }
+        const SightWords l = sight_outline(m, &plate, &s, threads);
+        printf("%s:", TRY[t].name);
+        for (size_t i = 0; i < l.n; i++) printf(" %s;", l.p[i]);
+        printf("\n");
+        bool good = l.n == TRY[t].n;
+        for (int k = 0; k < 2 && good && l.n; k++) good = strstr(l.p[0], TRY[t].says[k]) != NULL;
+        if (!good) { printf("BAD\n"); bad++; }
+    }
+    mem_close(m);
+    return bad != 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    if (!strcmp(argv[1], "outlines")) return outlines((unsigned)atoi(argv[2]));
     painted();
     return !strcmp(argv[1], "truths") ? truths() : !strcmp(argv[1], "calls") ? calls(atoi(argv[2])) : 2;
 }

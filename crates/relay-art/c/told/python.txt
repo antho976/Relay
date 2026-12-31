@@ -17,7 +17,8 @@ Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which
   ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which: cracks, scales, pits
   ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tapered tubes, engraved lines   ra.outline(p2, [piece, hole])  a drawn outline
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids   ra.melt(a, b, r)  two fields flow into one; all but noise and cells: metres, below 0 inside
-ra.seen(f, lo, hi, "front", photo="1.jpg", piece=[left, top, right, low], turn=, camera="view.json")  the field, unskinned, beside a photo, or by its camera on it: m.view too
+ra.seen(f, lo, hi, "front", photo="1.jpg", piece=[left, top, right, low], turn=, camera="view.json")  the field, unskinned, beside a photo, or by its camera on it: m.view(photo=, camera=) too
+  Before a plain ground it is printed where your outline leaves the photo's, in mm. m.view(.., piece=) alone: a buckle of the photo, large, your edges on it
 A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)   m.outward(): triangles as their neighbours, bodies outward
 Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .weather("stone") ..; colours, mats and bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
   mat= names what comes of it. A function of a share of the way (how thick a tube is) goes over, others as words: ra.said("lambda u, v: (u, v, 0)")

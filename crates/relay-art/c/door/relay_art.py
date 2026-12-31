@@ -134,6 +134,14 @@ def _shown(told):
     return told
 
 
+def _offs(told):
+    """How far an outline leaves the photograph's, on the screen: each line once."""
+    for x in told.get("off", ()):
+        if x not in _heard:
+            _heard.add(x)
+            print("relay_art: outline:", x, file=sys.stderr, flush=True)
+
+
 _many = 0
 
 
@@ -1006,6 +1014,7 @@ class Mesh:
     def _seen(self, op, mats, options):
         def one(p):
             self.told = a = _Seen(ask(op, path=p, **options))
+            _offs(a)
             try:
                 return picture(a["path"])
             finally:
@@ -1175,7 +1184,8 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
         raise Wrong(f"seen: view is {', '.join(names)} or [turn, tilt], not {view!r}")
     says, at = _asks("seen", f, lo, hi)
     if photo is not None:
-        photo = picture(photo)[..., :3]
+        bare = picture(photo)
+        photo = bare[..., :3]
     if camera is None:
         a, b = np.radians(names[view] if isinstance(view, str) else view)
         right = np.array([np.cos(a), np.sin(a), 0])
@@ -1197,6 +1207,7 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
         deep = p @ away
         if not (deep > 0).any():
             raise Wrong("seen: what is between lo and hi is behind the camera", "the camera's places are in the metres of a .glb: Y up, the front to +Z")
+        whole_ = piece is None
         if piece is None:
             piece = np.r_[0, 0, whole]
             if (deep > 1e-6).all():
@@ -1312,6 +1323,11 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
     if photo is not None:
         photo = _piece(photo, piece, turn, h)
         if camera is not None:
+            if whole_:
+                met = np.full((h, w, 3), np.nan, np.float32)
+                met[y, x] = p
+                _offs(_job("outline", [dict(photo=bare, metre=np.nan_to_num(((met - start) @ away) * lens * 2 / broad * one), p=np.nan_to_num(met),
+                                            lie=np.float32([[part[0], part[1], one, one, cos, sin, (broad - whole[0] * cos + whole[1] * sin) / 2, (tall - whole[0] * sin - whole[1] * cos) / 2]]))]))
             # Its outline on the photo, and where one form ends before another.
             far = np.where(np.isnan(deep), 1e9, deep)
             for k in (0, 1):

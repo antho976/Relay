@@ -55,6 +55,7 @@ bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, unsigned
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
 const char *door_onto(Door *d);             // onto.c: reads a photograph's camera in `root`
+const char *door_outlined(Door *d);         // outlined.c: no mesh, but what each pixel of a field's picture met
 const char *door_drawn(Door *d);            // drawn.c: reads photographs in `root`
 const char *door_bake(Door *d);
 const char *door_ways(Door *d);             // model.c

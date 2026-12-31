@@ -136,6 +136,50 @@ static void ruled(Mem *m, SeePaper *p, const Pair *of, size_t left, size_t top, 
     }
 }
 
+/// What is at each pixel, and nothing where its material has a hole: the edge of a feather is not that of its card.
+static SeeSeen seen_through(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], unsigned threads) {
+    bool holes = false;
+    for (size_t i = 0; i < b->looks.n; i++) holes |= b->looks.p[i].holes != HOLES_NONE;
+    if (!holes) return see_seen(m, s, cam, size, NULL, threads);
+    SeeSeen g = {0};
+    const SeePhoto p = see_lit(m, b, s, cam, size, SEE_LIGHT, NULL, threads, &g);
+    for (size_t i = 0; i < g.tri.n; i++) if (AT(p.px, i).c[3] < 40) g.tri.p[i] = SEE_NONE;
+    return g;
+}
+typedef struct { const BodyOf *b; const Ids *tri; } Named;
+static const char *part_named(void *of, size_t i) {
+    const Named *n = of;
+    const uint32_t t = AT(*n->tri, i);
+    if (t == SEE_NONE || t >= n->b->part.n || n->b->parts.n < 2) return NULL;
+    const uint32_t p = n->b->part.p[t];
+    return p < n->b->parts.n ? n->b->parts.p[p].name : NULL;
+}
+/// How far its outline leaves the photograph's, in words.
+static SightWords outlined(Mem *m, const PlateOf *plate, const SeeCam *cam, const BodyOf *b, const Mesh *s, unsigned threads) {
+    enum { FINE = 1000 };
+    const size_t large = plate->w > plate->h ? plate->w : plate->h, size[2] = {plate->w * (large > FINE ? FINE : large) / large, plate->h * (large > FINE ? FINE : large) / large};
+    SightWords out = {0};
+    if (size[0] < 32 || size[1] < 32) return out;
+    Mem own;
+    mem_open(&own);
+    const SeeSeen g = seen_through(&own, b, s, cam, size, threads);
+    SightShape is = {.w = size[0], .h = size[1], .by = {(float)plate->w * plate->by / (float)size[0], (float)plate->h * plate->by / (float)size[1]}, .turn = {1.f, 0.f, 0.f, 0.f}, .name = part_named, .of = &(Named){b, &g.tri}};
+    SIZED(&own, is.on, g.tri.n); SIZED(&own, is.metre, g.tri.n); SIZED(&own, is.at, g.tri.n);
+    for (size_t i = 0; i < g.tri.n; i++) {
+        is.on.p[i] = g.tri.p[i] != SEE_NONE;
+        is.metre.p[i] = 0.f; is.at.p[i] = v3(0.f, 0.f, 0.f);
+        if (!is.on.p[i]) continue;
+        V3 o, d;
+        see_ray(cam, ((float)(i % is.w) + .5f) / (float)is.w, ((float)(i / is.w) + .5f) / (float)is.h, &o, &d);
+        const float along = -dot(d, cam->eye.back);
+        is.metre.p[i] = see_pixel(cam, is.w, g.z.p[i]);
+        is.at.p[i] = add(o, mul(d, g.z.p[i] / (fabsf(along) > 1e-9f ? along : 1.f)));
+    }
+    out = sight_outline(m, plate, &is, threads);
+    mem_close(&own);
+    return out;
+}
+
 Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, unsigned threads) {
     const Json *said = json_get(req, "photo"), *near = json_get(req, "near"), *look = json_get(req, "overlay");
     const char *why = NULL, *by;
@@ -194,9 +238,11 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     uint64_t u;
     float across = json_f64(json_get(req, "across"), &x) && x > 0. ? (float)x / plate.by : 0.f;
     const bool one = near->kind != JSON_LIST || ((near->n == 2 || near->n == 3) && json_at(near, 0)->kind == JSON_NUMBER);
+    const Json *piece = json_get(req, "piece");
+    if (piece->kind != JSON_NULL && near->kind != JSON_NULL) return folder_fail(m, "piece and near both say which part of the photograph is shown: one of them");
     const size_t n = near->kind == JSON_NULL ? 0 : one ? 1 : near->n;
     if (n > PAIRS) return folder_fail(m, SAY("near names %zu places; %d at most in one sheet", n, (int)PAIRS));
-    size_t side = n ? place((double)withinf(sqrtf(300000.f / (float)n), 200.f, 480.f)) : 620;
+    size_t side = piece->kind != JSON_NULL ? 900 : n ? place((double)withinf(sqrtf(300000.f / (float)n), 200.f, 480.f)) : 620;
     if (json_u64(json_get(req, "size"), &u)) side = u < 64 ? 64 : u > 1400 ? 1400 : (size_t)u;
     for (size_t i = 0; i < n; i++) {
         const Json *j = one ? near : json_at(near, i);
@@ -236,7 +282,16 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
         p.box[2] = p.box[0] + w; p.box[3] = p.box[1] + h;
         PUSH(m, all, p);
     }
-    if (!n) {
+    if (piece->kind != JSON_NULL) {
+        double q[4] = {0.};
+        bool good = piece->kind == JSON_LIST && piece->n == 4;
+        for (size_t k = 0; good && k < 4; k++) good = json_f64(json_at(piece, k), &q[k]) && q[k] >= 0. && q[k] < 1e6;
+        const bool shares = good && most(q[2], q[3]) <= 1.001;
+        Pair p = {.says = "piece"};
+        for (int k = 0; good && k < 4; k++) p.box[k] = leastf((float)(shares ? q[k] * (double)(k % 2 ? H : W) : q[k] / (double)plate.by), k % 2 ? H : W);
+        if (!good || !(p.box[2] - p.box[0] >= 4.f && p.box[3] - p.box[1] >= 4.f)) return folder_fail(m, SAY("piece is a part of the photograph, seen large with the model's edges on it: [left, top, right, bottom] of its %.0f x %.0f pixels, or in shares of it (0 to 1)", (double)(W * plate.by), (double)(H * plate.by)));
+        PUSH(m, all, p);
+    } else if (!n) {
         // With a good margin: what the photograph has there and the model has not is to be seen.
         Pair p = {.says = "whole", .box = {mostf(lies[0] - 0.16f * much, 0.f), mostf(lies[1] - 0.16f * much, 0.f), leastf(lies[2] + 0.16f * much, W), leastf(lies[3] + 0.16f * much, H)}};
         PUSH(m, all, p);
@@ -300,7 +355,7 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
         share(shot.h, 16, threads, take_rows, &(Taking){&plate, p->box, shot.w, shot.h, shot.px.p});
         const Mesh *shown = p->of ? p->of : mesh;
         Sight kit = {.b = &grey, .s = shown, .f = &none, .threads = threads};
-        SeeSeen seen = see_seen(m, shown, &cam, p->to, NULL, threads);
+        const SeeSeen seen = seen_through(m, &grey, shown, &cam, p->to, threads);
         const V3s face = see_facing(m, shown, &cam, &seen, threads);
         if (!lit_is) {
             Flags on = {0};
@@ -341,8 +396,14 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     stuff_doc_set(m, v, "camera", stuff_doc_text(m, by));
     stuff_doc_set(m, v, "outline", stuff_doc_text(m, SAY("x %.0f to %.0f, y %.0f to %.0f of the photo's pixels", (double)(lies[0] * plate.by), (double)(lies[2] * plate.by), (double)(lies[1] * plate.by), (double)(lies[3] * plate.by))));
+    if (!n && piece->kind == JSON_NULL) {
+        const SightWords off = outlined(m, &plate, &all_, &grey, mesh, threads);
+        Doc *l = stuff_doc_list(m);
+        for (size_t i = 0; i < off.n; i++) stuff_doc_add(m, l, stuff_doc_text(m, off.p[i]));
+        if (off.n) stuff_doc_set(m, v, "off", l);
+    }
     stuff_doc_set(m, v, "shows", shows);
-    if (!n) stuff_doc_set(m, v, "closer", stuff_doc_text(m, "near=[[x, y], \"ear\"] in those pixels or by name, across= how many"));
+    if (!n) stuff_doc_set(m, v, "closer", stuff_doc_text(m, "near=[[x, y], \"ear\"] in those pixels or by name, across= how many; piece=[left, top, right, bottom]"));
     if (json_get(req, "inline")->kind == JSON_TRUE) stuff_doc_set(m, v, "png_base64", view_base64(m, &png));
     return v;
 }
