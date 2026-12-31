@@ -64,12 +64,12 @@ def groom_ready():
 # four rays a pixel for it look as sixteen do at a third of the time. And its grid for shade has cells of 3 mm: a beast of a bear's size fills
 # all there are of them, and every eighth frame a piece of its coat stands without shade. With 8 mm that is gone, and 3 ms with it.
 # And hair has its light from Lumen's probes in the world alone, never from its rays along the screen, and those see nothing nearer than the diagonal of their
-# grid, 1.8 m: a hound's white throat over sunlit ground was two fifths as light as Blender's, and with a finer grid three fifths, nearly as light as its strips.
+# grid, 1.8 m. It has a price, seen on a wall in the shade, and is the one of these to be weighed: a hound's white throat over sunlit ground was two fifths as light as Blender's, and with a finer grid three fifths, nearly as light as its strips.
 HAIR_ASKS = (
     ("r.HairStrands.SkyLighting.IntegrationType", "1", "or its coat is another colour in the shade than its strips farther off, and black in places"),
     ("r.HairStrands.SkyLighting.SampleCount", "4", "a third of the time that takes"),
     ("r.HairStrands.Voxelization.Virtual.VoxelWorldSize", "0.8", "or a large beast's coat flickers near by"),
-    ("r.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent", "500", "with Lumen, or no light comes back to its coat from ground and walls nearer than 2 m: too dark below and in the shade"),
+    ("r.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent", "500", "with Lumen, or no light comes back to its coat from ground and walls nearer than 2 m; its price is blotches on walls in the first seconds, two to four times as strong, so look at your own rooms first"),
     ("r.Lumen.ScreenProbeGather.RadianceCache.NumClipmaps", "6", "so that the last one still reaches as far"),
 )
 HAIR_NOTE = "%s wants of the project what no asset can say, and nothing of it was set. Under [SystemSettings] in Config/DefaultEngine.ini: %s"
