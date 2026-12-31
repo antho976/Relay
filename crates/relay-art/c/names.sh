@@ -8,6 +8,8 @@ python3 -I words.py || exit 1
 python3 -I told/asked.py || exit 1
 # And what that costs an agent for a usual job stays where it was brought down to.
 python3 -I told/cost.py > /dev/null || { python3 -I told/cost.py | tail -1; exit 1; }
+# check.sh plays what lies in tests/fuzz for every target again; git keeps no empty folder, so one with nothing in it is missing everywhere but here.
+for f in fuzz/fuzz_*.c; do t=${f#fuzz/fuzz_}; t=${t%.c}; case $t in play|file) continue;; esac; [ -n "$(git ls-files "../tests/fuzz/$t")" ] || { echo "nothing kept for fuzz_$t: put one of fuzz/seeds.py's files in tests/fuzz/$t and git add it"; exit 1; }; done
 # What the Rust brings along itself is taken from it when both are linked into one program, so against.sh cannot show where glibc's differs:
 # cube roots (base/vec.h has them), and the least and most of NaN and of the two zeros (least, most, leastf, mostf there).
 grep -nE '\b(f(min|max|dim)f?|fminimum[a-z_]*|fmaximum[a-z_]*|__builtin_cbrtf?)\(' */*.[ch] | grep -vE '^other/' && { echo "not as the Rust has it: least, most, leastf, mostf, cbrt of base/vec.h"; exit 1; }
