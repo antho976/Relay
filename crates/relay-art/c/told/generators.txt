@@ -1,8 +1,7 @@
-All take seed=; metres; stand on z = 0. Of several
-materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}), a.done(collide="mesh"); kit.solid("Wood")
+All take seed=; metres; stand on z = 0. Of several materials: a.add(kit, at, rot, mats={"Bark": "OakBark"}), a.done(collide="mesh"); kit.solid("Wood")
 world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag cliff; size: longest side or (x, y, z)
   a.texture({"Rock": tex.like("limestone", moss=.3)})
-world.rock(200, "tower")  a number its height: tower pillar spire arch columns
+world.rock(200, "tower")  its height: tower pillar spire arch columns
 world.terrain(size, height, kind="mountains", erode=1, plan, pads=[(x, y, r)], tris=60000, res=1025, name)  mountains hills canyon island volcano
   dunes; valley, canyon along x. streams= pools= lake= paths= falls and terraces: art_spec("water"); roads=: rooms.
 world.tree(kind="oak", height, width, leaves=1, lean=(x, y) metres at its top, tris)  oak birch willow pine palm bush: Bark, Leaves; umbrella cloud giant.
@@ -12,7 +11,7 @@ world.plant(kind="grass", height, width, n)  grass reed fern: Grass or Leaves; m
 world.ivy(on, height=2, width, n=9, at)
 Kit pieces run from x = 0. age= goes with all: 0 new, .15 usual, .8 a ruin
 world.wall(kind="ashlar", length=4, height=3, thick, door, window, arch=False, gable=0)  rubble brick timber planks plaster
-  door=True or (x, width, height), or several; window= and a sill height; gable= height over it
+  door=True | (x, width, height), or several; window= and a sill height; gable= height
 world.arch(width=3, height, thick)  world.column(kind="doric"|"tuscan"|"square"|"twisted", height=4, width, flutes)
 world.stairs(kind="stone"|"wood"|"spiral", height=1.4, width, run, steps)  up +y
 world.roof(kind="slate"|"shingle"|"clay", length=4, span=4, height)  its ridge along x over y = 0

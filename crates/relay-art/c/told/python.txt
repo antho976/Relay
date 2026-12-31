@@ -1,4 +1,4 @@
-Your own Python: arrays over, one job a line, arrays back; no recipe. `relay-art door relay_art.py` writes the module (needs numpy).
+Your own Python: arrays over, one job a line, arrays back; no recipe. `relay-art door relay_art.py` writes the module.
 ```
 import relay_art as ra
 high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, front to -Y; f (m, 3), anticlockwise from outside; uv, n by corner or point
@@ -14,8 +14,8 @@ Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a beve
 Leather seen near: grain .5 to 1 mm, so 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where it is rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
   (.5 is grey paint), color 150 (dull) to 195: darker goes black; dirt and rust on it metal 0, rough .8, hard-edged, where ao is low
 Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.mat[on], n=m.n[on]).unwrap(2048), a.bake(the whole high), a.looks; then a + b
-Faults are printed, and in low.told. by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
-ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside; crumbs=.005: loose bits up to 5 mm go
+by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
+ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 inside; crumbs=.005: no loose bits up to 5 mm
 Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
   ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; cracks, scales, pits
   ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under), one or by point   ra.outline(p2, [piece, hole])  a drawn outline
@@ -26,7 +26,7 @@ Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which
 A living form (head, hand, haunch) by where its skin IS; balls melted together show as balls:
   f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted, tells which side is out
     Lines where it turns and where it is deepest, rounds across them: a head has 30 to 40. Where two that cross disagree is printed. soft=.007 | {"brow": .007}: lets it be evened
-    Then lids, nostrils, mouth by opening, folds by carve. reach=.03: a form that is there, bent only so near your lines
+    Then opening, carve. reach=.03: a form that is there, bent only so near your lines
 c = ra.carve(f, lo, hi)  relief on your form; c is a field as f is: see, skin, carve again. What is finer than the mesh: low.dented(c.high(maps["p"]), normal=)
   c.stroke([(x, z), ..] seen from the front | (x, y, z), wide=[0, .004, 0], high=.001 | below 0: cut, section=[0, .3, 1, .3, 0] left to right | f(u, t), foot=.0004 a groove)
     each lies over those before it, as locks do; on=True: grows out of them. c.high(p, where=True) .., which, along, side: scales, ribs within one
@@ -43,28 +43,31 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
   o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft at joints; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
   o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share, mixed: before fewer(), cut(), unwrap()
 Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, joint, joint, tip], "thumb_l": ..}: ra.limbs(joints, mesh=)  says what no human has or bends
-  o = ra.grasp(joints, r, on=haft)  fingers, tail or claw closed round your mesh within what joints do, r their flesh; the thumb, given beside the palm, over the fingers of a fist: o.joints, o.up the way each bone's back looks, for nails, o.off
+  o = ra.grasp(joints, r, on=haft)  fingers, tail or claw closed round your mesh within what joints do, r their flesh; the thumb over the fingers: o.joints, o.up the way each bone's back looks, for nails, o.off
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Lids, lips, nostril, gill, wound, maw: o = ra.opening(f, upper, lower, thick=.003, into=throat, part=1), a field again; upper, lower: its edges, (k, 3), corner to corner; into: a field, below 0 in the hollow
   ball=((x, y, z), r): lids round an eye (the eye itself: eyes); over=, under=[(metres from the edge, high), ..]: full lip, fold, bag; o.along("upper", 30, deep=.004): where teeth, lashes stand
+  Shape keys on the finished mesh (build it open): m.shapes = {"blink": lids.to(m, 0), "bite": maw.to(m, 0, hinge=(x, y, z)), "gape": maw.to(m, hinge=, turn=20)}; teeth: goes="lower"
+  fur = m.stand("blink").strands(..).stand("blink")   m.shaped(blink=.5): a still   clips={"Blink": {"shapes": {"blink": [0, 1, 0]}}}
+  A snarl, a frown: the calm head, its skin drawn at lines, all round goes along: m.shapes["snarl"] = m.pulled((maw, maw.to(m, the same opening, lips drawn up)),
+    (line on the skin, (0, .002, .006)), .., hold=.03 | by point: .008 on bone, folds=.01)
 Claws, horns, teeth, scales grow in layers from the root: fine uneven lines across, few along (that is wood); the free edge thin, pale, worn. The root deep in, then:
-  g = claws.grown(skin)  by its points: g.root metres from where it leaves the skin (g.lines), g.free metres on to its point or edge, g.foot (n, 3) where on the line it grew from
-  skin = ra.carve(skin, lo, hi).rim(g.lines, at=[0, .001, .003, .006], high=[-.002, .001, .0015, 0], much=lambda p: 0..1)  a gum, a fold, less below
+  g = claws.grown(skin)  by its points: g.root metres from the skin (g.lines), g.free metres to its point or edge, g.foot (n, 3) where on the line it grew from
+  skin = ra.carve(skin, lo, hi).rim(g.lines, at=, high=[-.002, .001, .0015, 0], much=lambda p: 0..1)  a gum, a fold
   by={"root": g.root, "free": g.free, "foot": g.foot} into the bake; layers: ra.noise((root + a little noise, 0, 0), .0006), faint ribs: ra.noise(foot, .001)
   m.snap(at, way) breaks a tooth or horn off, m a mesh, before fewer(). soft=.003 in its look and the skin's (.001 to .004): light comes through where it is thin
 A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l": .., "chin": ..}, bare_head, ball=r)  what no grown human has, in depth above all, seams too, and what to move; a stylised one: drawn=True
-  Seen from all sides: m.view(["front", [35, 0], "left"], near=[..], overlay="clay")
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
-m + card: together as they are, open sheets too; join wants closed ones
+m + card: together, open sheets too
 s = ra.sheet(outline | [piece, hole], on, cell=.003, rim=[.002, .004], lines={"crease": line})  a sheet cut to what you draw in u, v of on: your f(uv) -> metres, or a mesh; no saw: edges go
   along the outline, rim metres from it, and your lines. s.at: u, v by point. Then relief on s.v, fewer(), plate()
-p = sheet.plate(.002, rim=.003)  your open sheet as a plate, its edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back; uv goes round it
+p = sheet.plate(.002, rim=.003)  your open sheet as a plate, edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back; uv goes round it
 m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there; along=s.lines: lines that stay  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
-m.strands("fur" | "hair", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
+m.strands("fur" | "hair", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it
 m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, folds=24 of them, spec("settle"). finer= thick=: more points; o.carried(x), your numbers by them
 g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your form cut into flat pieces where f(p) is 0 (and where > 0) and sewn; g.piece by triangle, g.uv metres, v along the threads. More cloth in one:
   g.uv[g.piece == 2] *= (1.05, 1.2); g.settled(rest=g.uv, hold=cuffs): folds from where it is held and bent; weave painted by uv runs as cut
@@ -72,14 +75,14 @@ g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your for
   o.smooth(.008, on=[body])  ironed: folds finer than 8 mm go; or metres by point
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
   b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; a plate: "spine_04", that bone; strands do by themselves
-  b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
+  b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
 ra.ask("rig", path=m, bend=60)  any call, a mesh for its path; ra.picture(path) a picture as an array
-  "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines; m.on_photo("1", maps["p"]): x, y there and how squarely seen (0 hidden) of each pixel: what you mark on a photo goes onto the texture
+  "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines; m.on_photo("1", maps["p"]): x, y there and how squarely seen (0 hidden) of each pixel
 A MetaHuman or another body of the game, dressed:
 ue_model {asset: "/MetaHumanCharacter/Body/IdentityTemplate/SKM_Body" (or your character's), to: "art/in/body.glb", clips: [a walk, an arm raised, a squat]}
 body = ra.read("art/in/body.glb"); at = dict(zip(body.bones.names, body.bones.at))    # at["hand_r"]
-coat = coat.hung(body, whole=False); plate = plate.hung(body, "spine_04")    # cloth by the skin, stiff things by one bone
+coat = coat.hung(body, whole=False); plate = plate.hung(body, "spine_04")
 coat = coat.under(plate); skin = body.under(coat, plate)    # without what those clips never show; says what comes through, bends, is drawn out
 (coat + plate).write("out/SK_Outfit.glb", hides=skin)
 ue_model {art: "out/SK_Outfit.glb", into: "/Game/Wear", on: "the asset above"}    BP_Outfit: the body, what is hidden left out, leading the outfit

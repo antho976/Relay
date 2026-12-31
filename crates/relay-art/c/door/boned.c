@@ -30,6 +30,7 @@ static void closed(Mem *m, Clip *c) {
     #undef APART
     if ((off <= step * .25f + .05f && far <= went * .25f + 1e-5f) || off > step * 1.5f + .05f || far > went * 1.5f + 1e-5f) return;
     PUSH(m, c->frames, c->frames.p[0]);
+    if (c->morphs.n) PUSH(m, c->morphs, c->morphs.p[0]);
 }
 const char *door_write_boned(Door *d, Bytes *glb) {
     Mem *m = d->m;
@@ -77,6 +78,7 @@ const char *door_write_boned(Door *d, Bytes *glb) {
         for (size_t v = 0; v < points; v++) { const V3 x = three_at(by, v); if (len(x) > 0.f) PUSH(m, o.moves, ((Move){(uint32_t)v, x})); }
         PUSH(m, f.morphs, o);
     }
+    f.close = true;
     for (size_t i = 0; i < clips.n; i++) {
         const ImportArray *a = door_any(d, jot_fmt(m, "turn%zu", i));
         const Tree *about = jot_at(jot_get(d->req, "clip"), i);
@@ -96,6 +98,12 @@ const char *door_write_boned(Door *d, Bytes *glb) {
                 PUSH(m, p, x);
             }
             PUSH(m, c.frames, p);
+        }
+        const char *much = jot_fmt(m, "amount%zu", i);
+        if (shapes.n && door_any(d, much)) {
+            Floats by = {0};
+            if ((why = numbers(d, much, a->rows, 1, shapes.n, &by))) return jot_fmt(m, "clip %s: %s", clips.p[i], why);
+            for (size_t k = 0; k < a->rows; k++) PUSH(m, c.morphs, ((Floats){by.p + k * shapes.n, shapes.n, shapes.n}));
         }
         if (c.looped) closed(m, &c);
         PUSH(m, f.clips, c);

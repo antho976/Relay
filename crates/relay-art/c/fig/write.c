@@ -219,7 +219,7 @@ static Doc *targets_close(Buf *b, const Figure *f, const Verts *vs) {
         Mem own;
         mem_open(&own);
         V3s by = {0};
-        Flags is = {0}, leant;
+        Flags is = {0}, leant = {0};
         SIZED(&own, by, f->mesh.at.n);
         FILL(by, v3(0.f, 0.f, 0.f));
         SIZED(&own, is, f->mesh.at.n);
@@ -245,6 +245,7 @@ static Doc *targets_close(Buf *b, const Figure *f, const Verts *vs) {
     return all;
 }
 static Doc *targets_of(Buf *b, const Figure *f, const Verts *vs) {
+    if (f->close) return targets_close(b, f, vs);
     for (size_t k = 0; k < f->morphs.n; k++) if (!strcmp(AT(f->morphs, k).name, "jawOpen")) return targets_close(b, f, vs);
     Mem *m = b->m;
     Doc *all = stuff_doc_list(m);

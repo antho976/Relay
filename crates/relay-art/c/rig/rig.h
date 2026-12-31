@@ -200,6 +200,7 @@ struct Figure {
     Hangs skin;                     // one a point
     Words mats;
     Morphs morphs;
+    bool close;         // its shapes are seen near: only the points that go are in a file, with how the light on them turns
     Clips clips;
     FileLook look;
     size_t loose;                   // points the file hung on no bone
