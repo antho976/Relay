@@ -1,5 +1,5 @@
-// The sums that every maker's own code is full of, on arrays of places as numpy has them: noise, cells, distances to strokes, outlines and ellipsoids, and
-// two fields that flow into one. relay_art.py loads this part by itself, as a small library (art/build.sh makes it, `relay-art door sums` writes it out),
+// The sums that every maker's own code is full of, on arrays of places as numpy has them: noise, cells, distances to strokes, outlines and ellipsoids,
+// two fields that flow into one, and relief that is drawn on a form. relay_art.py loads this part by itself, as a small library (art/build.sh makes it, `relay-art door sums` writes it out),
 // so that millions of places go through no file and no socket. It runs within the maker's own Python: it asks for no memory, prints nothing and never stops
 // the program. What it cannot do it answers with a number, and relay_art.py has looked at all else before.
 //
@@ -16,7 +16,7 @@
 #define SUMS
 #endif
 /// Raised when a call below changes: a relay_art.py of another day then says so instead of handing over the wrong things. The same number is in relay_art.py.
-enum { SUMS_IS = 2 };
+enum { SUMS_IS = 3 };
 /// Farther than this no place may lie, nor may anything be larger.
 #define SUMS_FAR 1e9
 
@@ -40,3 +40,19 @@ SUMS int64_t sums_outline(const SumsAt *at, const double *points, const uint32_t
 SUMS int64_t sums_balls(const SumsAt *at, const double *middle, const double *radius, const double *turn, uint32_t balls, const float *melt, void *room, float *out, int32_t *which);
 /// The lesser of two, flowing into one (by their numbers alone: it swells by r / 6 where both are the same skin, which strokes and balls do not) where they are nearer than r. each: whether a, b and r have one a place (1) or one for all (0). -1, or the first that is no number.
 SUMS int64_t sums_melt(const float *a, const float *b, const float *r, const uint32_t each[3], size_t n, uint32_t threads, float *out);
+
+/// Relief: strokes that are drawn on a form, raised or cut, one after another. Lines as in sums_strokes, each at least two points and no two in a row in one place.
+typedef struct {
+    const double *points, *up;              // up: which way is out of the form, 1 long; NULL where places are flat
+    const float *of;                        // five a point: half as wide, how high (below 0: cut), how high it lies on what is under it, how far it reaches into the form and out of it
+    const uint32_t *first; uint32_t lines;
+    const uint8_t *way;                     // one a line: a SUMS_WAY
+    const float *foot;                      // one a line: how wide and deep the groove along a raised one is; 0: none
+    /// Sections: line i has rows[i] rows of columns[i] heights from from[i] on, from its left to its right and, row by row, from its beginning to its end.
+    const float *section; const uint32_t *from, *rows, *columns;
+} SumsRelief;
+/// LAID covers what is under it and has a clean edge; ON and CUT add to it, cuts that cross no deeper than the deepest.
+enum { SUMS_LAID, SUMS_ON, SUMS_CUT };
+/// How far each place stands out. below: NULL, or one a place: only lines before that one are looked at. which (-1: none), along (from its beginning), side (-1 its left, 1 its right):
+/// of the last stroke that is there; all or none. `room` is for as many pieces as there are points.
+SUMS int64_t sums_relief(const SumsAt *at, const SumsRelief *of, const uint32_t *below, void *room, float *out, int32_t *which, float *along, float *side);

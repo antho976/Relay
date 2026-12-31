@@ -180,12 +180,17 @@ typedef struct { float a[3], l[3], e[9], by[3], least, most; } Ball;
 /// its line, `cap` along it. least, most: of all these; `more`: how much farther a place may lie from the point of the line it is measured from than from the line itself, times.
 typedef struct { float a[3], l[3], e[3], len, at, per, v[2][3], w[2], h[2][2], cap[2], least, most, more; uint32_t line, twisted; } Oval;
 typedef struct { float a[2], l[2], b[2], bl[2], e[2], by; } Edge;       // from a to b; by: one through its length squared
+/// A piece of a stroke of relief: from `a` on by `d`; two of each are at its beginning and how much more at its end. from, to: what stands across the line at either end, so that where it
+/// bends a place lies in one piece, however high over it. before, behind: how far out of the piece a place may lie there and still be its own: all of them at a line's end or a
+/// corner, next to none where the line goes on.
+typedef struct { float a[3], l[3], d[3], n[3], dn[3], from[3], to[3], w[2], h[2], lift[2], deep[2], over[2], at, len, whole, reach, by, before, behind; uint32_t line; } Drawn;
 typedef struct Sum Sum;
 struct Sum {
     const SumsAt *at;
     Bad bad;
     size_t n;
-    const Piece *pieces; const Ball *balls; const Edge *edges; const Oval *ovals;
+    const Piece *pieces; const Ball *balls; const Edge *edges; const Oval *ovals; const Drawn *drawn;
+    const SumsRelief *relief; const uint32_t *below; float *side;
     const float *melt;
     bool melts, flat;
     float reach;                                                        // how far beside a place it is looked how two things run there: half the largest melt
@@ -197,7 +202,7 @@ struct Sum {
 };
 /// Of a room: the lay, a float a piece, and the lists of all the halvings: each is at most three quarters of the one before it, or that one itself.
 static size_t room_each(size_t n) { return ((size_t)LOT * 7 + n * (1 + 2 * 5) + 256) / 16 * 64; }
-size_t sums_room(size_t pieces, uint32_t threads) { return (size_t)threads_of(threads) * room_each(pieces) + 64 + pieces * sizeof(Oval); }
+size_t sums_room(size_t pieces, uint32_t threads) { return (size_t)threads_of(threads) * room_each(pieces) + 64 + pieces * (sizeof(Drawn) > sizeof(Oval) ? sizeof(Drawn) : sizeof(Oval)); }
 
 static inline float two(double x, float *low) { const float h = (float)x; *low = (float)(x - (double)h); return h; }
 static inline float melted(float a, float b, float k) {
@@ -738,6 +743,157 @@ int64_t sums_balls(const SumsAt *at, const double *middle, const double *radius,
     }
     Sum s = {.at = at, .bad = {-1}, .n = balls, .balls = p, .melt = melt, .reach = reach_of(melt, balls), .fewer = balls_fewer, .hand = turn ? balls_1 : balls_0, .out = out, .which = which};
     return summed(&s, room, balls);
+}
+
+// ---- relief: strokes drawn on a form. A place is held against each stroke that reaches it, in the order they were drawn; of one stroke the piece counts that it lies nearest
+// to, as a share of half its width there. How far a place is from a line is measured along the form: what lies between them straight out of it is left out.
+static void drawn_fewer(const Sum *s, const float c[3], const float half[3], const Few *of, Few *to, uint32_t *room, float *say) {
+    const float wide = across(half);
+    size_t n = 0;
+    (void)say;
+    for (size_t i = 0; i < of->n; i++) {
+        const Drawn *q = &s->drawn[of->p[i]];
+        const float x = c[0] - q->a[0], y = c[1] - q->a[1], z = c[2] - q->a[2];
+        float t = (x * q->d[0] + y * q->d[1] + z * q->d[2]) * q->by;
+        t = t > 0.f ? t : 0.f;
+        t = t < 1.f ? t : 1.f;
+        const float u = x - t * q->d[0], v = y - t * q->d[1], w = z - t * q->d[2], far = sqrtf(u * u + v * v + w * w);
+        room[n] = of->p[i];
+        n += far - far * 1e-5f <= wide + q->reach;
+    }
+    *to = (Few){0};
+    kept(to, of, room, n);
+}
+/// The nearest piece of one stroke to each place: how far off it lies across (in halves of its width), and what it has there.
+typedef struct { float u[HAND], far[HAND], t[HAND], out[HAND], w[HAND], side[HAND]; int32_t no[HAND]; } Under;
+static inline void drawn_near(const Drawn *restrict p, int32_t me, const Close *restrict q, size_t m, Under *restrict o) {
+    for (size_t i = 0; i < m; i++) {
+        const float x = (q->x[0][i] - p->a[0]) + (q->l[0][i] - p->l[0]), y = (q->x[1][i] - p->a[1]) + (q->l[1][i] - p->l[1]), z = (q->x[2][i] - p->a[2]) + (q->l[2][i] - p->l[2]);
+        const float in_ = x * p->from[0] + y * p->from[1] + z * p->from[2], past = (x - p->d[0]) * p->to[0] + (y - p->d[1]) * p->to[1] + (z - p->d[2]) * p->to[2], all = in_ - past;
+        float t = fabsf(all) > 1e-20f ? in_ / all : .5f;
+        t = in_ <= 0.f && past <= 0.f ? 0.f : in_ >= 0.f && past >= 0.f ? 1.f : t;
+        t = t > 0.f ? t : 0.f;
+        t = t < 1.f ? t : 1.f;
+        const float a = x - t * p->d[0], b = y - t * p->d[1], c = z - t * p->d[2];
+        const float n0 = p->n[0] + t * p->dn[0], n1 = p->n[1] + t * p->dn[1], n2 = p->n[2] + t * p->dn[2], by = 1.f / most(n0 * n0 + n1 * n1 + n2 * n2, 1e-12f);
+        const float over = (a * n0 + b * n1 + c * n2) * by, e = a - over * n0, f = b - over * n1, g = c - over * n2;
+        const float far = sqrtf(e * e + f * f + g * g), w = p->w[0] + t * p->w[1], u = far / most(w, 1e-12f);
+        // Its right is where the way it goes, and out, turn to.
+        const float right = e * (p->d[1] * n2 - p->d[2] * n1) + f * (p->d[2] * n0 - p->d[0] * n2) + g * (p->d[0] * n1 - p->d[1] * n0);
+        const bool in = u < o->u[i] && in_ >= p->before && past <= p->behind;
+        o->far[i] = in ? far : o->far[i]; o->t[i] = in ? t : o->t[i]; o->w[i] = in ? w : o->w[i]; o->no[i] = in ? me : o->no[i];
+        o->out[i] = in ? over * sqrtf(1.f / by) : o->out[i];
+        o->side[i] = in ? right : o->side[i];
+        o->u[i] = in ? u : o->u[i];
+    }
+}
+static float section_at(const SumsRelief *r, uint32_t line, float u, float along) {
+    const uint32_t R = r->rows[line], C = r->columns[line];
+    const float x = most(least((u + 1.f) * .5f, 1.f), 0.f) * (float)(C - 1), y = most(least(along, 1.f), 0.f) * (float)(R - 1);
+    const uint32_t i = x < (float)(C - 1) ? (uint32_t)x : C - (C > 1 ? 2 : 1), j = y < (float)(R - 1) ? (uint32_t)y : R - (R > 1 ? 2 : 1);
+    const float *p = r->section + r->from[line] + (size_t)j * C + i, a = x - (float)i, b = y - (float)j;
+    const uint32_t right = C > 1, down = R > 1 ? C : 0;
+    return mixed(mixed(p[0], p[right], a), mixed(p[down], p[down + right], a), b);
+}
+/// The last eighth of half its width, in which a stroke comes down to what is under it.
+#define EDGE 8.f
+static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base) {
+    const SumsRelief *r = s->relief;
+    Close q;
+    close_by(&q, at, from, n);
+    const size_t m = whole(n);
+    float high[HAND], cut[HAND], along[HAND], side[HAND];
+    int32_t which[HAND];
+    for (size_t i = 0; i < HAND; i++) { high[i] = cut[i] = along[i] = side[i] = 0.f; which[i] = -1; }
+    for (size_t j = 0, k; j < of->n; j = k) {
+        Under o;
+        for (size_t i = 0; i < HAND; i++) { o.u[i] = 3e38f; o.far[i] = o.t[i] = o.out[i] = o.w[i] = o.side[i] = 0.f; o.no[i] = 0; }
+        const uint32_t line = s->drawn[of->p[j]].line;
+        for (k = j; k < of->n && s->drawn[of->p[k]].line == line; k++) drawn_near(&s->drawn[of->p[k]], (int32_t)of->p[k], &q, m, &o);
+        const float foot = r->foot[line];
+        const uint8_t way = r->way[line];
+        for (size_t i = 0; i < n; i++) {
+            const float past = o.far[i] - o.w[i];
+            if (!(o.u[i] < 1.f || (o.u[i] < 3e37f && past < foot)) || (s->below && line >= s->below[base + at->no[from + i]])) continue;
+            const Drawn *p = &s->drawn[o.no[i]];
+            const float t = o.t[i], deep = p->deep[0] + t * p->deep[1], over = p->over[0] + t * p->over[1], h = p->h[0] + t * p->h[1], out = o.out[i];
+            // Whole near the line, none where the form's other side or another part of it may be.
+            const float in = most(least(least((out + deep) / (deep * .25f), ((over * 1.25f) - out) / (over * .25f)), 1.f), 0.f);
+            if (!(in > 0.f)) continue;
+            if (o.u[i] >= 1.f) { cut[i] = most(cut[i], in * (foot - past)); continue; }
+            const float u = o.side[i] < 0.f ? -o.u[i] : o.u[i], on = p->at + t * p->len, own = h * section_at(r, line, u, on * p->whole), whole_ = in * least((1.f - o.u[i]) * EDGE, 1.f);
+            if (way == SUMS_CUT) cut[i] = most(cut[i], -own * in);
+            else if (way == SUMS_ON) high[i] += own * in;
+            else {
+                high[i] += (p->lift[0] + t * p->lift[1] + own - high[i]) * whole_;
+                cut[i] = most(cut[i], foot * in) * (1.f - whole_);
+            }
+            which[i] = (int32_t)line; along[i] = on; side[i] = u;
+        }
+    }
+    for (size_t i = 0; i < n; i++) s->out[base + at->no[from + i]] = high[i] - cut[i];
+    if (s->which) for (size_t i = 0; i < n; i++) { const size_t to = base + at->no[from + i]; s->which[to] = which[i]; s->along[to] = along[i]; s->side[to] = side[i]; }
+}
+/// The way of a line from one point to the next, 1 long; none where they lie in one place.
+static bool way_of(const double *a, const double *b, double e[3]) {
+    for (int k = 0; k < 3; k++) e[k] = b[k] - a[k];
+    const double l = sqrt(dot3(e, e));
+    if (l < 1e-12) return false;
+    for (int k = 0; k < 3; k++) e[k] /= l;
+    return true;
+}
+/// What stands across a line at a point: halfway between the ways into it and out of it, and along the form. At a corner each side has its own.
+static bool across_line(const double *in, const double *out, const double *up, bool first, float to[3]) {
+    const double *own = first ? out : in;
+    double o[3];
+    const bool bent = dot3(in, out) < .9;
+    for (int k = 0; k < 3; k++) o[k] = bent ? own[k] : in[k] + out[k];
+    if (up) { const double by = dot3(o, up); for (int k = 0; k < 3; k++) o[k] -= up[k] * by; }
+    const double l = sqrt(dot3(o, o));
+    for (int k = 0; k < 3; k++) to[k] = (float)(l > 1e-9 ? o[k] / l : own[k]);
+    return bent;
+}
+int64_t sums_relief(const SumsAt *at, const SumsRelief *of, const uint32_t *below, void *room, float *out, int32_t *which, float *along, float *side) {
+    const size_t held = of->first[of->lines];
+    Drawn *p = behind(room, held, at->threads);
+    size_t n = 0;
+    for (uint32_t i = 0; i < of->lines; i++) {
+        const size_t begin = n, last = of->first[i + 1] - 1u;
+        double long_ = 0., before[3], after[3], e[3];
+        const double *const all = of->points;
+        // One that closes goes on in itself.
+        const bool closes = last > of->first[i] + 1u && !way_of(all + (size_t)of->first[i] * 3, all + last * 3, e) && way_of(all + (last - 1) * 3, all + last * 3, before);
+        if (!closes) way_of(all + (size_t)of->first[i] * 3, all + (size_t)of->first[i] * 3 + 3, before);
+        for (uint32_t j = of->first[i]; j + 1 < of->first[i + 1]; j++) {
+            Drawn q = {.line = i, .at = (float)long_};
+            const double *a = of->points + (size_t)j * 3;
+            const float *w = of->of + (size_t)j * 5;
+            double square = 0.;
+            for (size_t k = 0; k < 3; k++) {
+                const double d = a[k + 3] - a[k], u = of->up ? of->up[(size_t)j * 3 + k] : k == 2, v = of->up ? of->up[(size_t)j * 3 + 3 + k] : k == 2;
+                q.a[k] = two(a[k], &q.l[k]);
+                q.d[k] = (float)d; q.n[k] = (float)u; q.dn[k] = (float)(v - u);
+                square += d * d;
+            }
+            const double len = sqrt(square);
+            if (!way_of(a, a + 3, e)) memcpy(e, before, sizeof e);
+            if (j + 2 <= last ? !way_of(a + 3, a + 6, after) : !closes || !way_of(all + (size_t)of->first[i] * 3, all + (size_t)of->first[i] * 3 + 3, after)) memcpy(after, e, sizeof e);
+            const bool corner = across_line(before, e, of->up ? of->up + (size_t)j * 3 : NULL, true, q.from), next = across_line(e, after, of->up ? of->up + (size_t)j * 3 + 3 : NULL, false, q.to);
+            q.before = corner || (j == of->first[i] && !closes) ? -3e38f : -1e-3f * q.len; q.behind = next || (j + 1 == last && !closes) ? 3e38f : 1e-3f * q.len;
+            memcpy(before, e, sizeof e);
+            q.by = len > 1e-12 ? (float)(1. / square) : 0.f;
+            q.len = (float)len;
+            float *const two_[] = {q.w, q.h, q.lift, q.deep, q.over};
+            for (size_t k = 0; k < 5; k++) { two_[k][0] = w[k]; two_[k][1] = w[k + 5] - w[k]; }
+            const float across_ = most(w[0], w[5]) + of->foot[i], out_ = most(most(w[3], w[8]), most(w[4], w[9]) * 1.25f);
+            q.reach = sqrtf(across_ * across_ + out_ * out_) * 1.00001f;
+            long_ += len;
+            p[n++] = q;
+        }
+        for (size_t k = begin; k < n; k++) p[k].whole = long_ > 0. ? (float)(1. / long_) : 0.f;
+    }
+    Sum s = {.at = at, .bad = {-1}, .n = n, .drawn = p, .relief = of, .below = below, .fewer = drawn_fewer, .hand = drawn_hand, .out = out, .which = which, .along = along, .side = side};
+    return summed(&s, room, held);
 }
 
 // ---- two into one
