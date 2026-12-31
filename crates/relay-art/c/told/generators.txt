@@ -1,5 +1,4 @@
-All take seed=; metres; a size left out is the kind's own. All stand on z = 0. A thing of several
-materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}), a.done(collide="mesh"); kit.solid("Wood").
+All take seed= and stand on z = 0. A thing of several materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}), a.done(collide="mesh"); kit.solid("Wood").
 world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag layered slab pebble cliff; size: longest side or (x, y, z). a.add(it, "Rock"), then
   a.texture({"Rock": tex.like("limestone", moss=.3)})
 world.rock(200, "tower")  a number its height: tower pillar spire wall butte arch columns splinters plateau mount
@@ -11,16 +10,16 @@ world.tree(kind="oak", height, width, leaves=1, lean=(x, y), tris)  oak birch ma
 world.plant(kind="grass", height, width, n)  grass reed fern: Grass or Leaves; meadow (Grass, Straw); roots stump: Bark;
   mushroom: MushroomCap, MushroomStem; crystal: Crystal; flowers moss litter log (height= thick, width= long) snag; down an edge along x: vines rootfall
 world.ivy(on, height=2, width, n=9, at)
-Kit pieces run from x = 0 to their length. age= goes with all: 0 new, .15 usual, .8 a ruin
+Kit pieces run from x = 0. age= goes with all: 0 new, .8 a ruin
 world.wall(kind="ashlar", length=4, height=3, thick, door, window, arch=False, gable=0)  rubble brick timber planks plaster
-  door=True or (x, width, height); window= the same and a sill height; a list for several; arch=True: round tops. gable= a roof's height over it
+  door=True or (x, width, height); window= the same and a sill height; a list for several; arch=True: round tops
 world.arch(width=3, height, thick)  world.column(kind="doric"|"tuscan"|"square"|"twisted", height=4, width, flutes)
 world.stairs(kind="stone"|"wood"|"spiral", height=1.4, width, run, steps)  up +y
-world.roof(kind="slate"|"shingle"|"clay", length=4, span=4, height)  its ridge along x over y = 0
+world.roof(kind="slate"|"shingle"|"clay", length=4, span=4, height)  ridge along x
 world.floor(kind="flagstone"|"cobble"|"planks", length=4, width, thick)  world.fence(kind="picket"|"rail"|"iron"|"chainlink"|"barbed", length=4, height, thick, rails, end=True)
 Towers, houses, ruins: art_spec("rooms")
 world.prop(kind, size, style, age=.2)  barrel crate chest bucket book ladder sack cart tent; bottle style wine potion flask jug;
-  pot style jar amphora bowl vase urn;  lamp (a street's)
+  pot style jar amphora bowl vase urn;  lamp
 Paint: art_spec("covers"); leaves: tex.tile("T_Leaves", tex.like("leaf"), size=256, metres=1).
 More: art_spec("generators more"): land by a plan, as Unreal's Landscape; hollow rock, crowns, neon
 world.terrain: plan: lambda u, v: 0 to 1, or rows, where it should be high. res: heights a side.

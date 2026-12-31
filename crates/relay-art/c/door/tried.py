@@ -693,6 +693,16 @@ told("balls", off(ra.balls(p, (0, 0, 0), .3), np.linalg.norm(p, axis=1) - .3) < 
 told("melt", off(ra.melt(p[:, 0], p[:, 1], .3), np.minimum(p[:, 0], p[:, 1]) - np.maximum(.3 - np.abs(p[:, 0] - p[:, 1]), 0) ** 3 / .54) < 1e-6 and ra.melt(np.zeros((3, 1)), np.zeros(4), 0).shape == (3, 4))
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
+# Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.
+pixels = np.stack(np.meshgrid(np.arange(300) * 8e-4, np.arange(200) * 8e-4), -1)
+round_ = np.stack([.3 * np.sin(pixels[..., 0] / .3), pixels[..., 1], .3 * np.cos(pixels[..., 0] / .3)], -1)
+heard = []
+for call in (lambda: ra.cells(pixels, .0007), lambda: ra.cells(pixels, .0007), lambda: ra.noise(round_[np.hypot(*(pixels - .08).transpose(2, 0, 1)) < .07], .0006),
+             lambda: ra.cells(pixels, .0022), lambda: ra.noise(pixels, (.02, .0005)), lambda: ra.noise(np.random.default_rng(3).random((60000, 3)), .0007), lambda: ra.cells(pixels[:9], .0007)):
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        call()
+    heard.append(said_.getvalue())
+told("grain finer than the pixels", [bool(x) for x in heard] == [True, False, True, False, False, False, False] and "3.6 pixels a mm" in heard[0], heard)
 told("nothing asked and one place", ra.noise(np.zeros((0, 3))).shape == (0,) and ra.outline(np.zeros((0, 2)), square).shape == (0,) and np.shape(ra.strokes((0, 0, 0), [a, b])) == ())
 for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), "p is (5,)"), ("noise at NaN", lambda: ra.noise([[0, 0, 0], [0, np.nan, 0]]), "p[1"), ("no size", lambda: ra.noise(p, 0), "size"), ("words", lambda: ra.noise("here"), "p "),
                          ("half an octave", lambda: ra.noise(p, octaves=0), "octaves"), ("three sizes on the flat", lambda: ra.cells(p[:, :2], (1, 1, 1)), "size"), ("jitter", lambda: ra.cells(p, jitter=2), "jitter"),
