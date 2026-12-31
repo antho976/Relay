@@ -22,20 +22,28 @@ return Seen > frac(52.9829189 * frac(dot(At, float2(0.06711056, 0.00583715))) + 
 # The engine's own way for hair is for strands seen against the light. On a pelt it is a grey film over strips and too strong a
 # colour under it, and neither is what relay-art's own picture of the same mesh shows. A strip's back faces out as its front does:
 # turned about it would be black against the sky.
+# `Loose`: hairs are round, and what a picture of hairs shows as one flat face is turned to every side (evenly over the round of it, each
+# bit of hair its own way). Under a sky that is the same light, in the sun a third less: without it strips were a third lighter in the sun
+# than the same hairs by the strand, and their shade was right.
 FUR_FACES = """float X = (Orm.b * 2 - 1) * Strips * Uneven;
-return normalize(float3(X, 0, Side));"""
+if (Loose <= 0) return normalize(float3(X, 0, Face));
+float Fine = max(length(ddx(UV)), length(ddy(UV))) * Side;
+float2 At = floor(UV * Side / float2(1, 24)) + (Fine > 1 ? 7.31 * View.StateFrameIndexMod8 : 0);
+float2 R = frac(sin(float2(dot(At, float2(12.9898, 78.233)), dot(At, float2(39.3461, 11.135)))) * 43758.5453);
+float Out = Loose * sqrt(R.x);
+return float3(cos(6.2832 * R.y) * Out, sin(6.2832 * R.y) * Out, Face * sqrt(saturate(1 - Out * Out)));"""
 
 # A layer's vertices have the coat's colour, as light as it is said (no sRGB). A strip has its own in its picture, and its vertices
 # have marks of another kind.
-FUR_COLOR = """float3 C = Map * lerp(Vertex, 1, Strips * (1 - Dyed)) * Tint * Bright;
+FUR_COLOR = """float3 C = Map * lerp(Vertex, 1, Strips * (1 - Dyed)) * Tint;
 float Most = max(max(C.r, C.g), max(C.b, 1e-4));
-return C * pow(C / Most, Richer) * lerp(1, Orm.r, Deep);"""
+return Bright * C * pow(Most, Deeper - 1) * pow(C / Most, Richer) * lerp(1, Orm.r, Deep);"""
 
 FUR_CASTS = "return frac(sin(dot(floor(UV * 1024), float2(12.9898, 78.233))) * 43758.5453) < Casts ? Seen : 0;"
 
 # What the graph has of its own when nobody says otherwise: (name, value).
 # A brown bear was a red one by its colours as they are: light that goes from hair to hair is in them already.
-A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Dyed", 0.0), ("Uneven", 0.5), ("Bright", 0.85), ("Richer", -0.35), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0))
+A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Dyed", 0.0), ("Uneven", 0.5), ("Bright", 0.85), ("Richer", -0.35), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0), ("Loose", 0.0), ("Deeper", 1.0))
 
 
 def grow_fur(g):
@@ -50,7 +58,20 @@ def grow_fur(g):
         g.down(), g.down(), g.down()
     color, orm = pictures
     vertex = new(unreal.MaterialExpressionVertexColor, -900, g.down())
-    m.set_editor_property("shading_model", M.MSM_DEFAULT_LIT)
+    # A maker's own strips stand one behind the other, thrown pixel by pixel, and a ray along the screen (Lumen's) then ends on the next one: a long coat was half
+    # as light in the shade as its hairs. It passes by what is leaves (LumenScreenProbeTracing.usf). With no light let through, that is all that being leaves does.
+    m.set_editor_property("shading_model", M.MSM_FROM_MATERIAL_EXPRESSION)
+    ways = []
+    for way in (M.MSM_DEFAULT_LIT, M.MSM_TWO_SIDED_FOLIAGE):
+        ways.append(new(unreal.MaterialExpressionShadingModel, -300, g.down()))
+        ways[-1].set_editor_property("shading_model", way)
+    either = new(unreal.MaterialExpressionIf, -100, g.down(), const_b=0.5)
+    link(own["Dyed"][0], "", either, "A")
+    link(ways[1], "", either, "A > B")
+    link(ways[1], "", either, "A == B")
+    link(ways[0], "", either, "A < B")
+    g.onto(either, "", P.MP_SHADING_MODEL)
+    g.onto(g.number("Through", 0.0), "", P.MP_SUBSURFACE_COLOR)
     m.set_editor_property("dither_opacity_mask", True)
     m.set_editor_property("opacity_mask_clip_value", 0.5)
     seen = g.hlsl(FUR_THERE, 1, "What of the coat is there", There=(color, "A"), Vertex=(vertex, "A"), Cut=own["Cut"], Strips=own["Strips"], UV=(uv, ""), Side=own["Side"], Dyed=own["Dyed"])
@@ -59,11 +80,12 @@ def grow_fur(g):
     link(g.hlsl(FUR_CASTS, 1, "As much shadow as hair throws", UV=(uv, ""), Seen=(seen, ""), Casts=own["Casts"]), "", both, "Shadow")
     g.onto(both, "", P.MP_OPACITY_MASK)
     tint = g.color("Color", (1, 1, 1))
-    g.onto(g.hlsl(FUR_COLOR, 3, "The coat's own colour", Map=(color, "RGB"), Vertex=(vertex, ""), Tint=(tint, ""), Orm=(orm, "RGB"), Bright=own["Bright"], Richer=own["Richer"], Deep=own["Deep"], Strips=own["Strips"], Dyed=own["Dyed"]), "", P.MP_BASE_COLOR)
-    g.onto(g.hlsl(FUR_FACES, 3, "Which way it faces", Orm=(orm, "RGB"), Strips=own["Strips"], Uneven=own["Uneven"], Side=(new(unreal.MaterialExpressionTwoSidedSign, -900, g.down()), "")), "", P.MP_NORMAL)
+    g.onto(g.hlsl(FUR_COLOR, 3, "The coat's own colour", Map=(color, "RGB"), Vertex=(vertex, ""), Tint=(tint, ""), Orm=(orm, "RGB"), Bright=own["Bright"], Richer=own["Richer"], Deeper=own["Deeper"], Deep=own["Deep"], Strips=own["Strips"], Dyed=own["Dyed"]), "", P.MP_BASE_COLOR)
+    g.onto(g.hlsl(FUR_FACES, 3, "Which way it faces", Orm=(orm, "RGB"), Strips=own["Strips"], Uneven=own["Uneven"], Loose=own["Loose"], UV=(uv, ""), Side=own["Side"], Face=(new(unreal.MaterialExpressionTwoSidedSign, -900, g.down()), "")), "", P.MP_NORMAL)
     g.onto(g.number("Shine", 0.1), "", P.MP_SPECULAR)
     g.onto(orm, "G", P.MP_ROUGHNESS)
-    g.onto(orm, "R", P.MP_AMBIENT_OCCLUSION)
+    # How deep a hair lies in its own strip is a picture's word for the eye. As occlusion it took the sky from a long coat twice: the engine finds what lies between strips itself.
+    g.onto(g.hlsl("return lerp(Orm.r, 1, Dyed);", 1, "What no sky reaches", Orm=(orm, "RGB"), Dyed=own["Dyed"]), "", P.MP_AMBIENT_OCCLUSION)
 
 
 FURS = {"Fur": grow_fur}
