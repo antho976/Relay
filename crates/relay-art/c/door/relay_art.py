@@ -186,6 +186,72 @@ def _drawn_out(v, f, uv):
     return None
 
 
+def _begins_again(name, x, of, fine):
+    """What bake() says of a number that runs round and begins again, 0 beside 1: across it a triangle would run back through all between. Not one that only jumps, as a
+    mask or the planks of a floor do: on both sides it goes on growing the same way, and what it falls by is one and the same all along."""
+    v, f = np.float64(of.v), of.f
+    for k, a in enumerate(np.float64(x.reshape(len(x), -1)).T):
+        c = a[f]
+        wide = c.max(1) - c.min(1)
+        some = wide[wide > 1e-6 * max(np.ptp(a), 1e-30)]
+        if len(some) < 40:
+            continue
+        on = np.flatnonzero(wide > max(5 * np.median(some), .02 * np.ptp(a)))
+        if not 8 <= len(on) < .2 * len(f):
+            continue
+        # How it grows by a metre at the points of these, on either side, from the triangles beside that do not leap.
+        near = np.zeros(len(v), bool)
+        near[f[on]] = True
+        leaps = np.zeros(len(f), bool)
+        leaps[on] = True
+        by = np.flatnonzero(near[f].any(1) & ~leaps)
+        p, q = v[f[by]], c[by]
+        e1, e2, d1, d2 = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0], q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
+        n = np.cross(e1, e2)
+        nn = np.maximum((n * n).sum(1), 1e-30)[:, None]
+        way = (np.cross(e2, n) * d1[:, None] + np.cross(n, e1) * d2[:, None]) / nn
+        area = np.sqrt(nn)
+        g, much = np.zeros((len(v), 3)), np.zeros((len(v), 1))
+        for i in range(3):
+            np.add.at(g, f[by, i], way * area)
+            np.add.at(much, f[by, i], area)
+        g /= np.maximum(much, 1e-30)
+        up = c[on] > (c[on].max(1) + c[on].min(1))[:, None] / 2
+
+        def middle(w, x):
+            return (x * w[..., None]).sum(1) / np.maximum(w.sum(1), 1e-30)[:, None]
+        has = much[f[on], 0] > 0
+        hi, lo = middle(up & has, g[f[on]]), middle(~up & has, g[f[on]])
+        step = middle(~up, v[f[on]]) - middle(up, v[f[on]])
+        on_, fall = ((hi + lo) / 2 * step).sum(1), middle(up, c[on][..., None])[:, 0] - middle(~up, c[on][..., None])[:, 0]
+        both = np.linalg.norm(hi, axis=1) * np.linalg.norm(lo, axis=1)
+        good = ((hi * lo).sum(1) > .7 * both) & (both > 0) & (on_ > 1e-3 * fall) & (on_ < .34 * fall)
+        turn = np.log(np.maximum(fall + on_, 1e-30))
+        # Several things may lie in one mesh, each with a turn of its own: the one with the longest seam first.
+        found, left = [], np.ones(len(on), bool)
+        while (good & left).sum() >= 8:
+            best = max((np.abs(turn - t) < .03 for t in np.unique(np.round(turn[good & left] / .02)) * .02), key=lambda one: (one & good & left).sum())
+            if (best & good & left).sum() < 8:
+                break
+            this = best & good & left
+            left &= ~best
+            px = np.median(np.linalg.norm(step[this], axis=1)) * (fine or 0)
+            if this.sum() >= .7 * best.sum() and (px >= 1.5 or not fine):
+                one = np.exp(np.median(turn[this]))
+                found.append((this, px, f"{next((x for x in (1, 2 * np.pi, 360) if abs(one / x - 1) < .003), one):.4g}"))
+        if not found:
+            continue
+        this, px, whole = found[0]
+        t = on[this]
+        also = "" if len(found) == 1 else f" (others in it turn by {', '.join(x[2] for x in found[1:6])}{' ..' if len(found) > 6 else ''}: P by point then)"
+        at = v[f[t[len(t) // 2]]].mean(0).round(3).tolist()
+        which = name if x.ndim == 1 else f"{name}[:, {k}]"
+        high, low = np.median(c[t].max(1)), np.median(c[t].min(1))
+        return [f"bake: {which} begins again there: {high:.3g} beside {low:.3g} along a row of {len(t)} triangles, at {at}, so all between is squeezed into a seam {px:.0f} pixels wide. "
+                f"Fix: by={{\"{name if x.ndim == 1 else 'along'}\": (x, {whole})}}, x with its whole turn{also}, or its cos and sin"]
+    return []
+
+
 def _offs(told):
     """Where a thing leaves its photograph, in outline and in fine marks, on the screen: each line once."""
     for x in [*told.get("off", ()), *([told["marks"]] if told.get("marks") else ())]:
@@ -1045,7 +1111,8 @@ class Mesh:
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
         face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
-        by: your own numbers by point of high's, {"warts": (n,) or (n, k)}: each a picture of floats under its name, carried past the pieces' edges.
+        by: your own numbers by point of high's, {"warts": (n,) or (n, k)}: each a picture of floats under its name, carried past the pieces' edges. One that runs round
+        and begins again: {"along": (x, P)}, P its whole turn (one, or by point).
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
@@ -1053,7 +1120,16 @@ class Mesh:
         if high is not None and any(x.split("=")[0] == "normal" for x in want):
             self._soften()
         files = [self._arrays("n", "mat", *(() if high is not None else ("c",)))] + ([high._arrays("n", "mat", "c")] if high is not None else [])
-        kept = {k: np.asarray(x, np.float32) for k, x in (by or {}).items()}
+        kept, turns = {}, {}
+        for k, x in (by or {}).items():
+            if isinstance(x, tuple) and len(x) == 2 and len(np.shape(x[0])) == 1 and np.shape(x[1]) in ((), np.shape(x[0])):
+                a, turn = np.asarray(x[0], np.float64), np.asarray(x[1], np.float64)
+                if not (turn > 0).all():
+                    raise Wrong(f"by: {k} has a turn of {turn.min():g}, and it is how much the number grows once round")
+                turns[k] = first = float((a / turn).min()) if len(a) else 0.
+                a = (a / turn - first) * 2 * np.pi
+                x = np.stack([np.cos(a), np.sin(a), np.broadcast_to(turn, a.shape)], 1)
+            kept[k] = np.asarray(x, np.float32)
         for k, x in kept.items():
             if x.ndim not in (1, 2) or len(x) != len(of.v):
                 raise Wrong(f"by: {k} is {x.shape}, and it is ({len(of.v)},) or ({len(of.v)}, k), a number or more a point" + (" of high's" if high is not None else ""))
@@ -1067,6 +1143,9 @@ class Mesh:
             for k, x in kept.items():
                 wide = 1 if x.ndim == 1 else x.shape[1]
                 o[k], at = all_[..., at] if x.ndim == 1 else all_[..., at:at + wide], at + wide
+                if k in turns:
+                    a = np.arctan2(o[k][..., 1], o[k][..., 0]) / (2 * np.pi)
+                    o[k] = ((np.where(a < -1e-6, a + 1, np.maximum(a, 0)) + turns[k]) * o[k][..., 2]).astype(np.float32)
         # How its pieces lie is the mesh's own: said once of these UVs, whatever is baked on them after.
         lies = hash((self.uv.shape, self.uv.tobytes()))
         r["wrong"] = [x for x in r.get("wrong", ()) if not x.startswith(("bake_room", "bake_edge")) or (lies, x[:9]) not in _heard]
@@ -1083,6 +1162,7 @@ class Mesh:
             if size < r.get("draws", 0) <= 2048 or (name, x.split("=")[0]) in _heard:
                 _heard.add(x)
             _heard.add((name, x.split("=")[0]))
+        r["wrong"] += [x for k in kept if k not in turns for x in _begins_again(k, kept[k], of, r.get("px_per_m"))]
         if not r["wrong"]:
             del r["wrong"]
         self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
@@ -1540,7 +1620,7 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
     ends = lo + .5 * cell, lo + (n - .5) * cell
     says, at = _asks("surface", f, *ends)
     # Said before the long work. A form that goes on is cut there on purpose, or nobody would have put the wall there; one that ends right behind it was to be whole.
-    note, fits, over = {}, [lo.copy(), hi.copy()], []
+    note, fits, over, meant, short = {}, [lo.copy(), hi.copy()], [], [], []
     for k in range(3):
         for side in (0, 1):
             def inside(cells, also=np.zeros((0, 3)), k=k, side=side):
@@ -1558,11 +1638,17 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
                 with np.errstate(all="ignore"):
                     far = next((d for d in (.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64) if d <= max(3, .2 * n[k]) and not len(inside(d, p))), None)
                 if far is None or far > max(3, .02 * n[k]) and len(inside(-far)) < 2 * len(p):
+                    meant.append((k, ends[side][k]))
                     continue
             except Exception:       # an f that knows nothing outside of the box
                 continue
-            fits[side][k] = ends[side][k] + (2 * side - 1) * (far + 1) * cell
-            over.append(f"{'xyz'[k]} = {ends[side][k]:.4g} round {p.mean(0).round(4).tolist()}")
+            short.append((k, side, far, p))
+    for k, side, far, p in short:
+        # A sliver beside an end that is cut open on purpose, as where a skirt flares or two legs meet: that end is trimmed after, and it goes with it.
+        if far <= 2 and any(j != k and np.abs(p[:, j] - at_).min() < 3 * cell for j, at_ in meant):
+            continue
+        fits[side][k] = ends[side][k] + (2 * side - 1) * (far + 1) * cell
+        over.append(f"{'xyz'[k]} = {ends[side][k]:.4g} round {p.mean(0).round(4).tolist()}")
     if over:
         note["cut"] = [f"surface: lo..hi is a little too small: the skin is cut flat at {', '.join(over)}, and ends right behind that. Fix: " + ", ".join(f"{a} = ({', '.join(f'{x:.4g}' for x in b)})" for a, b, c in zip(("lo", "hi"), fits, (lo, hi)) if (b != c).any())]
         _shown({"wrong": note["cut"]})
