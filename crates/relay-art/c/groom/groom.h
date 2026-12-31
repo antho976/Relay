@@ -106,6 +106,7 @@ struct Groom {
     bool lone;                  // its strands are lines somebody drew, each by itself
     GroomRoots parts;           // the middle of each part long hair of a maker's own numbers falls into; its `wide` is how wide the part is, metres
     V3s own;                    // of each guide by a maker's own numbers: how much hair clumps there, how much it curls, how stiff it is; empty otherwise
+    Floats waves;               // of each such guide how much hair makes one wave, metres; empty where that was not said
     bool has_room; Box3 room;   // the room in which it asked what else is there; none where it lies on what is worn
 };
 

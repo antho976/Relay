@@ -305,10 +305,12 @@ static GroomRoot root_own(const Growing *a, const GroomSeed *x, GroomRoot o, uin
     const Tri t = AT(a->skin.tris, x->tri);
     const float usual = 2.f * a->s.wide * 1e-6f, wide_ = groom_own_at(&a->own->wide, &t, x->on, usual), kind = luck_of(seed, i, 70);
     o.under = kind < groom_own_at(&a->own->under, &t, x->on, 0.5f);
-    o.loose = !o.under && luck_of(seed, i, 60) < a->s.fly;
+    o.loose = !o.under && luck_of(seed, i, 60) < groom_own_at(&a->own->fly, &t, x->on, a->s.fly);
     o.long_ = o.under ? 0.34f + 0.30f * luck_of(seed, i, 71) : o.loose ? 1.02f + 0.22f * luck_of(seed, i, 62) : 1.f - 0.32f * powf(luck_of(seed, i, 61), 1.6f);
     // No two are as thick: wool is some half of a long hair, and of those a few are the coarse ones that lead a coat.
     o.wide = wide_ / usual * (o.under ? 0.45f + 0.30f * luck_of(seed, i, 63) : 0.66f + 0.40f * luck_of(seed, i, 63) + 0.55f * powf(luck_of(seed, i, 73), 6.f));
+    // What waves by a maker's own length has its loose hairs as fine as they are few, or each is a wire over the rest.
+    if (o.loose && a->own->wave.n) { o.wide *= 0.62f; o.long_ = 0.70f + 0.42f * luck_of(seed, i, 62); }
     return o;
 }
 static void root_some(void *of, size_t from, size_t to) {
@@ -787,6 +789,7 @@ static bool guided(Mem *m, Mem *own, Growing *a, Groom *g, GroomLand *land, Groo
             const GroomSeed *x = &AT(seeds, i);
             const Tri t = AT(a->skin.tris, x->tri);
             AT(g->own, i) = v3(groom_own_at(&a->own->clump, &t, x->on, 0.5f), groom_own_at(&a->own->curl, &t, x->on, 0.f), groom_own_at(&a->own->stiff, &t, x->on, 0.5f));
+            if (a->own->wave.n) PUSH(m, g->waves, groom_own_at(&a->own->wave, &t, x->on, 0.03f));
         }
     }
     if (!seeds.n) { *why = rig_words(m, "no room for %s there", a->kind); return false; }

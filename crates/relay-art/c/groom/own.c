@@ -5,13 +5,14 @@
 #include "probe/probe.h"
 #include "rig/rig.h"
 
-static const char ASKED[] = "np.savez(path, v=points (n, 3) metres, Z up, f=triangles (m, 3), length=(n,) metres), and if wanted by point: density, clump, curl, stiff, under (0 to 1), lie (n, 3), root and tip (n, 3) colours, wide and lock metres; or lines=(k, p, 3), wide=(k,), root, tip";
+static const char ASKED[] = "np.savez(path, v=points (n, 3) metres, Z up, f=triangles (m, 3), length=(n,) metres), and if wanted by point: density, clump, curl, stiff, under (0 to 1), lie (n, 3), root and tip (n, 3) colours, wide, lock and wave metres, fly 0 to 1; or lines=(k, p, 3), wide=(k,), root, tip";
 /// What there may be, how many numbers each has at a point, and between which they lie.
-typedef enum { OWN_LENGTH, OWN_DENSITY, OWN_CLUMP, OWN_CURL, OWN_STIFF, OWN_UNDER, OWN_WIDE, OWN_LOCK, OWN_LIE, OWN_ROOT, OWN_TIP, OWNS } Which;
+typedef enum { OWN_LENGTH, OWN_DENSITY, OWN_CLUMP, OWN_CURL, OWN_STIFF, OWN_UNDER, OWN_WIDE, OWN_LOCK, OWN_WAVE, OWN_FLY, OWN_LIE, OWN_ROOT, OWN_TIP, OWNS } Which;
 static const struct { const char *name, *mark; size_t each; double lo, hi; const char *is; } OF[OWNS] = {
     {"length", "_LENGTH", 1, 0., 3., "metres, 0 where it is bare: 2 cm are 0.02"}, {"density", "_DENSITY", 1, 0., 100., "0 for none and 1 for the usual"},
     {"clump", "_CLUMP", 1, 0., 1., "0 to 1"}, {"curl", "_CURL", 1, 0., 1., "0 to 1"}, {"stiff", "_STIFF", 1, 0., 1., "0 to 1"}, {"under", "_UNDER", 1, 0., 1., "the share that is short wool, 0 to 1"},
     {"wide", "_WIDE", 1, 1e-6, 0.02, "metres across: a hair of 0.08 mm is 0.00008"}, {"lock", "_LOCK", 1, 0., 0.5, "metres across: long hair falls into locks so wide, 0.012 for 12 mm, and 0 into none"},
+    {"wave", "_WAVE", 1, 0.0005, 3., "metres of hair in one wave of it: 0.03 for 3 cm; how far it waves is `curl`"}, {"fly", "_FLY", 1, 0., 1., "the share that goes its own way, out of its lock, 0 to 1"},
     {"lie", "_LIE", 3, -1e9, 1e9, "a way, (x, y, z)"},
     {"root", "_ROOT", 3, 0., 255., "a colour as on a screen, 0..1 or uint8"}, {"tip", "_TIP", 3, 0., 255., "a colour as on a screen, 0..1 or uint8"}};
 
@@ -39,7 +40,7 @@ static const char *put(Mem *m, Which k, const char *what, Reals all, bool whole_
     }
     if (wrong) return rig_words(m, "`%s` is %g at %s %zu%s: it is %s", SPOT(OF, k).name, at, what, first, wrong > 1 ? rig_words(m, " and wrong at %zu more", wrong - 1) : "", SPOT(OF, k).is);
     if (each == 1) {
-        Floats *const TO[] = {&o->length, &o->density, &o->clump, &o->curl, &o->stiff, &o->under, &o->wide, &o->lock};
+        Floats *const TO[] = {&o->length, &o->density, &o->clump, &o->curl, &o->stiff, &o->under, &o->wide, &o->lock, &o->wave, &o->fly};
         Floats *to = SPOT(TO, k);
         SIZED(m, *to, n);
         for (size_t i = 0; i < n; i++) AT(*to, i) = (float)AT(all, i);

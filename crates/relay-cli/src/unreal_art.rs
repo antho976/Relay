@@ -386,7 +386,9 @@ fn strands(file: &Path) -> Result<Value> {
     let folder = file.parent().unwrap_or(Path::new(""));
     let own = file.file_name().unwrap_or_default().to_string_lossy();
     let manifest = grown::beside(folder);
-    let Some(mut said) = manifest["figures"].as_array().into_iter().flatten().find(|figure| figure["file"] == *own).map(|figure| figure["strands"].clone()).filter(Value::is_object) else { return Ok(Value::Null) };
+    // What a maker's own code wrote (`write` of relay_art.py) has no manifest: a list beside the strands says what is in them.
+    let alone = || std::fs::read(folder.join(format!("{}_Groom.json", own.trim_end_matches(".glb")))).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+    let Some(mut said) = manifest["figures"].as_array().into_iter().flatten().find(|figure| figure["file"] == *own).map(|figure| figure["strands"].clone()).or_else(alone).filter(Value::is_object) else { return Ok(Value::Null) };
     let at = folder.join(said["file"].as_str().unwrap_or_default());
     let bytes = std::fs::read(&at).with_context(|| format!("reading {}, the strands of {own}'s hair; export it again", at.display()))?;
     anyhow::ensure!(bytes.starts_with(b"Ogawa\xff"), "{} was not written to its end: export it again. Nothing was imported", at.display());
@@ -580,7 +582,8 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
         let kind = file.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         match kind.as_str() {
-            // The guides of a figure's strands go in with it, and are no model by themselves.
+            // Strands go in with their figure, as their guides do, which are no model by themselves.
+            "abc" | "json" if stem.strip_suffix("_Groom").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
             "glb" if stem.strip_suffix("_Guides").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
             "glb" => match SPARSER.captures(&stem) {
                 Some(of) if files.contains(&file.with_file_name(format!("{}.glb", &of[1]))) => { sparser.insert(file.clone(), file.with_file_name(format!("{}.glb", &of[1]))); }

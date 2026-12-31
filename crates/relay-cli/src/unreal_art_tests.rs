@@ -729,6 +729,13 @@ fn hair_comes_by_the_strand_and_its_strips_only_from_afar() {
     std::fs::write(&hair, b"Ogawa\xff\x00\x01").unwrap();
     let said = facts(&file, &[]).unwrap();
     assert!(said["strands"]["md5"].as_str().unwrap().len() == 32 && said["strands"]["file"] == json!(hair) && said["strands"]["strands"] == 3, "{said}");
+    // Of a file that a maker's own code wrote a list beside it says it, and both may be named with it.
+    std::fs::remove_file(dir.path().join("manifest.json")).unwrap();
+    let list = dir.path().join("SK_Ada_Groom.json");
+    std::fs::write(&list, json!({"file": "SK_Ada_Groom.abc", "strands": 5, "strips": ["Fur"], "groups": [{}]}).to_string()).unwrap();
+    let said = facts(&file, &[]).unwrap();
+    assert!(said["strands"]["strands"] == 5 && said["strands"]["strips"] == json!(["Fur"]) && said["strands"]["file"] == json!(hair), "{said}");
+    assert_eq!(sort(&[file.clone(), hair, list]).unwrap().0.len(), 1);
 }
 
 /// What stands for others far away: its own materials, and the last LOD of what it stands for.

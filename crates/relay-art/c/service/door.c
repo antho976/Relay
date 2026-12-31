@@ -57,8 +57,9 @@ Tree *duty_do_door(Duty *a) {
         jot_set(m, d.say, "path", jot_words(m, jot_t(to)));
         return d.say;
     }
-    const bool writes = !strcmp(job, "write");
-    if (writes && (!to || !jot_ends(jot_t(to), ".glb"))) return WRONG(a, "write needs path, a name that ends with .glb");
+    const bool groom = !strcmp(job, "groom"), writes = groom || !strcmp(job, "write");
+    const char *const END = groom ? ".abc" : ".glb";
+    if (writes && (!to || !jot_ends(jot_t(to), END))) return WRONG(a, "%s needs path, a name that ends with %s", job, END);
     const DoorNames of = door_names(&d, "of");
     LIST(Bytes, Files);
     Files files = {0};
