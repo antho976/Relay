@@ -8,7 +8,7 @@ low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["no
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look(near=[0, 0, 1, .2])   # seconds
 ```
 m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; what is wrong is printed, and in m.told["wrong"]. name="SM_Bell": known again: its cameras stay, before=True
-m.view("3/4", near=[x, y, z, metres wide], overlay="uv", clip=, time=, size=900)  as art_view: one picture, large   m.render(light="product")
+m.view("3/4", near=[x, y, z, metres wide], overlay="uv", clip=, time=, size=900)  as art_view: one picture, large, as an array; no file: Image.fromarray(x).save("x.png")   m.render(light="product")
 A mesh as a file: np.savez("x.npz", v=v, f=f, c=c): look, view, check, render, rig and all else that reads a .glb read it
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
 Leather seen near: grain .5 to 1 mm, so 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where it is rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
@@ -18,8 +18,10 @@ Faults are printed, and in low.told. by={"warts": numbers by point of high's}: y
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside; crumbs=.005: loose bits up to 5 mm go
 Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
   ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which: cracks, scales, pits
-  ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tapered tubes, engraved lines   ra.outline(p2, [piece, hole])  a drawn outline
-  ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids   ra.melt(a, b, r)  two fields flow into one; all but noise and cells: metres, below 0 inside
+  ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under), one or by point   ra.outline(p2, [piece, hole])  a drawn outline
+  ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
+  limb = ra.melt(f, g, .01)  two functions of p flow into one, limb(p), ra.surface(limb, ..): round where they meet at an angle, no swelling where one goes on in the other, as in a joint
+    (melt= too). ra.melt(arrays) knows no angle: it swells there by r / 6
 ra.seen(f, lo, hi, "front", photo="1.jpg", piece=[left, top, right, low], turn=, camera="view.json")  the field, unskinned, beside a photo, or by its camera on it: m.view(photo=, camera=) too
   Before a plain ground it is printed where your outline leaves the photo's, in mm, and what is too clean. m.view(.., piece=) alone: a buckle of the photo, large, your edges on it
 A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)   m.outward(): triangles as their neighbours, bodies outward

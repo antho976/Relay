@@ -366,6 +366,8 @@ red = np.argwhere(x[:, 646:, 0] > 200).mean(0)[::-1] + .5
 told("by a camera it lies where a photo has it", np.abs(red - want).max() < 1.5 and np.abs(is_ - want).max() < 4, f"{want.round(1)}, {is_.round(1)}, outline {red.round(1)}")
 skin_ = ra.surface(small, (.03, -.06, .04), (.07, -.02, .08), .001)
 skin_.view(photo="blank.png", camera=by_)
+seen_ = ball(12).view(size=200)
+told("a picture prints as one line, and part of it as numbers", len(repr(seen_)) < 200 and "\n" not in str(seen_) and str(seen_[0, 0]) == str(np.array(seen_)[0, 0]) and np.asarray(seen_).mean() > 1, str(seen_)[:60])
 a, b = [[float(q) for q in k.split(" of ")[0].replace("x ", "").replace("y ", "").split(" to ")] for k in skin_.told["outline"].split(", ")]
 told("and its skin too", np.abs([np.mean(a) - want[0], np.mean(b) - want[1]]).max() < 1.5, skin_.told["outline"])
 x = ra.seen(egg, (-.12,) * 3, (.12,) * 3, size=200, photo="card.png", turn=90, piece=[0, 0, .5, .5])
@@ -739,6 +741,15 @@ box = np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0)
 told("an outline and a hole in it", off(ra.outline(p[:, :2], square), box) < 1e-6 and ra.outline([0, 0], [square, np.multiply(square, .5)]) > 0, "")
 told("balls", off(ra.balls(p, (0, 0, 0), .3), np.linalg.norm(p, axis=1) - .3) < 1e-6 and (ra.balls(p, [a, b], [[.1], [.2]], where=True)[1] == (np.linalg.norm(p - a, axis=1) - .1 > np.linalg.norm(p - b, axis=1) - .2)).all()
      and off(ra.balls(p, a, (.1, .2, .3), turn=np.eye(3)[:, [1, 0, 2]]), ra.balls(p, a, (.2, .1, .3))) < 1e-6)
+# Two pieces of one limb are not thicker where they meet, and are rounded where they stand at an angle; of functions, of strokes and of balls alike, and the same to the bit among others.
+q = np.stack([np.zeros(200), np.zeros(200), np.linspace(.5, 1.5, 200)], 1)
+u, w = (lambda x: ra.strokes(x, [[-9., 0, 0], [0, 0, 0]], 1)), (lambda x: ra.strokes(x, [[0, 0, 0], [9., 0, 0]], 1))
+z, limb = np.minimum(u(q), w(q)), ra.melt(u, w, .8)
+told("melt of one limb's two pieces", max(off(limb(q), z), off(ra.strokes(q, [[[-9., 0, 0], [0, 0, 0]], [[0, 0, 0], [9., 0, 0]]], 1, melt=.8), z), off(ra.balls(q, [[0, 0, 0], [0, 0, 0]], 1, melt=.8), z)) < .03 and off(ra.melt(u(q), w(q), .8), z) > .13)
+corner = ra.melt(lambda x: x[:, 0], lambda x: x[:, 2], lambda x: np.full(len(x), .6))
+told("melt at a right angle", abs(corner(np.zeros((1, 3)))[0] + .1) < 1e-5 and (limb(p) == np.r_[limb(p[:7]), limb(p[7:])]).all() and off(ra.melt(limb, corner, 0)(p), np.minimum(limb(p), corner(p))) < 1e-6)
+told("a stroke whose section is no circle", off(ra.strokes([[1, .3, 0], [1, 0, .2], [1, 0, -.1], [1, 0, .5]], [[0, 0, 0], [2, 0, 0]], (.3, .2, .1), up=(0, 0, 1)), [0, 0, 0, .3]) < 1e-6
+     and off(ra.strokes(p, [a, b], .2), ra.strokes(p, [a, b], (.2, .2), up=np.cross(b - a, [1, 2, 3]))) < 1e-5 and off(ra.strokes([[1, 0, .3]], [[0, 0, 0], [2, 0, 0]], [(.1, .2), (.1, .4)], up=[(0, 0, 1), (0, 0, 2)]), [0]) < .02)
 told("melt", off(ra.melt(p[:, 0], p[:, 1], .3), np.minimum(p[:, 0], p[:, 1]) - np.maximum(.3 - np.abs(p[:, 0] - p[:, 1]), 0) ** 3 / .54) < 1e-6 and ra.melt(np.zeros((3, 1)), np.zeros(4), 0).shape == (3, 4))
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
@@ -758,7 +769,8 @@ for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), 
                          ("a flat line in room", lambda: ra.strokes(p, square), "line 0 is (4, 2)"), ("radii of another line", lambda: ra.strokes(p, [a, b], [1, 2, 3]), "r of line 0 is (3,)"), ("a line below nothing", lambda: ra.strokes(p, [a, b], -1), "0 or more"),
                          ("melt by place", lambda: ra.strokes(p, [a, b], melt=np.ones(9)), "melt"), ("no line", lambda: ra.strokes(p, []), "no line"), ("an outline of two", lambda: ra.outline(p[:, :2], square[:2]), "3 points"), ("an outline in room", lambda: ra.outline(p, square), "p is (4000, 3)"),
                          ("a ball of nothing", lambda: ra.balls(p, a, 0), "over 0"), ("a turn that is none", lambda: ra.balls(p, a, 1, turn=np.ones((3, 3))), "turn"), ("three balls, three numbers", lambda: ra.balls(p, np.eye(3), (1, 2, 3)), "three balls"),
-                         ("melt of unlike", lambda: ra.melt(np.zeros(3), np.zeros(4), 1), "(3,)"), ("far out", lambda: ra.balls([[0, 0, 0], [2e9, 0, 0]], a, 1), "p[1")):
+                         ("melt of a function and none", lambda: ra.melt(u, z, 1), "b is no function"), ("melt by an array of a function", lambda: ra.melt(u, w, z), "a function of places"), ("a section along its line", lambda: ra.strokes(p, [a, b], (1, 2), up=b - a), "between its points 0 and 1"),
+                         ("a section of four", lambda: ra.strokes(p, [a, b], (1, 2, 3, 4), up=(1, 0, 0)), "r of line 0 is (4,)"), ("a section and no way", lambda: ra.strokes(p, [a, b], np.ones((2, 2))), "r of line 0 is (2, 2)"), ("melt of unlike", lambda: ra.melt(np.zeros(3), np.zeros(4), 1), "(3,)"), ("far out", lambda: ra.balls([[0, 0, 0], [2e9, 0, 0]], a, 1), "p[1")):
     try:
         call()
         told(name, False, "nothing is said")

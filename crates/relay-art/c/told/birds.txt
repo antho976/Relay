@@ -1,4 +1,4 @@
-Ready birds, fish, insects and serpents for a recipe, with bones and moves; your own: python, forms, clay. A kind or an option it has not is answered with all there are.
+Ready birds, fish, insects and serpents for a recipe, with bones and moves; your own: python, forms, clay. A wrong kind is answered with all there are.
 ```
 f = Figure("SK_Crow")
 f.bird("crow")
@@ -7,13 +7,13 @@ f.done()
 for act in ["idle", "walk", "peck", "take_off", "flap", "land", "perch"]:
     f.clip(act.title().replace("_", "")).bird(act)
 ```
-f.bird(kind, height= to its crown, bulk=.5, neck= beak= legs= wings= tail= times the usual)  for another the nearest: a raven is "crow", height=.6, beak=1.15
+f.bird(kind, height= to its crown, bulk=.5, neck= beak= legs= wings= tail= times the usual)  a raven is "crow", height=.6, beak=1.15
   c.bird(act, speed=, much=1): also hop glide swim call dead. At rest the wings are spread: keep "idle" on it
 f.fish("trout", coat=, length= metres)  also salmon koi tuna eel shark dolphin whale ray octopus jellyfish ..   c.swim("cruise"|"fast"|"dart"|"strike"|"breach", turn=60)
-  still: a.add(world.fish("shark")); a shoal its material moves: world.shoal("sardine", many=400, form="ball"|"ring"|"school")
+  still: a.add(world.fish("shark")); a shoal: world.shoal("sardine", many=400, form="ball"|"ring"|"school")
 f.insect("spider", long=2.4, pattern="hourglass", color="#14100e", legs=1.15)  ant beetle bee moth dragonfly mantis scorpion crab ..; then f.done(lods=[.5, .2])
   c.insect("walk"|"idle"|"fly"|"strike"|"jump"|"dead", speed=, slope= 90 climbs a wall)   still: forge.insect(kind)
-f.serpent("viper", length=, path=)  python cobra worm sandworm tentacle slime ..; whole, with lods; several to a figure, each with its name=
+f.serpent("viper", length=, path=)  python cobra worm sandworm tentacle slime ..; with lods; several: each its name=
 f.row("tail", path, bones=8, r=, melt=.04 | mat="Rubber")  a row of bones along any line: a tail, a trunk, a hose
   c.serpent(act, row="tail", to=, speed=)  any row: slide idle coil rear sway; once: strike reach wrap curl slam dead
 Bones: art_rig(recipe, figure="SK_Crow", tree=true).
