@@ -25,7 +25,7 @@ enum { RUN = 16 };
 enum { SUM = 128, PIXEL = SUM + 4 + 12 + 16 * 8, MORE = SUM + 4 + 24 };
 enum { TILE = 16 };
 /// Rows round a band the cleaning looks at too, in whole tiles (render/shoot.c).
-enum { MARGIN = 96 };
+enum { MARGIN = 112 };
 /// Places for patches the pool begins with, and the most it may come to have.
 enum { PATCHES = 1 << 18, MOST_PATCHES = 1 << 24 };
 /// Pixels of a relief that are asked for at once.

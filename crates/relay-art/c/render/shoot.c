@@ -24,9 +24,9 @@
 /// Fewest pixels sampled together; a picture of no more than WHOLE is one band.
 #define BAND 250000
 #define WHOLE ((size_t)1 << 20)
-/// How many rows off a pixel the cleaning looks: 7 to settle colours, 4 for specks, 9 for fine work, 2 + 4 + 8 + 16 + 32 going wider and
-/// one more each time for the noise there.
-#define MARGIN 90
+/// How many rows off a pixel the cleaning looks: 7 to settle colours, 9 for those that lead astray, 4 for specks, 9 for fine work, 2 + 4 + 8 + 16 + 32 going wider and
+/// one more each time for the noise there, six the first two times.
+#define MARGIN 106
 
 double shoot_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 

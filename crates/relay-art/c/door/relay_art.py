@@ -2165,7 +2165,8 @@ def _stuff(name, i, said, pics):
     if "like" not in said and "glass" not in said and "color" not in maps:
         said.setdefault("color", "#ffffff")         # unsaid, material() would take one by its name, over the colours by point
     if maps and "color" not in maps and "color" in said:
-        c = said.pop("color")
+        # Glass with a depth has its colour from how far light goes in it: laid on its faces too, a pale one would be a strong green after four of them.
+        c = (1, 1, 1) if said.get("glass") and (said.get("depth") or 0) > 0 else said.pop("color")
         c = [int(c.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)] if isinstance(c, str) else [round(255 * x) for x in c]
         pics[f"color{i}"] = np.tile(np.uint8(c), (8, 8, 1))
     return "material(%s%s)\n" % (json.dumps(name), "".join(f", {k}={''.join(_words(v))}" for k, v in said.items())) if said else ""
@@ -2321,6 +2322,11 @@ def read(path):
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
             if of in e.get(have, {}):
                 said[what] = e[have][of]
+        far = e.get("KHR_materials_volume", {})
+        if said.get("glass") and "attenuationDistance" in far:
+            said["depth"] = far["attenuationDistance"]
+            if np.min(said.get("color", 1)) >= (255 if np.ndim(said.get("color")) == 3 else 1):
+                said["color"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in far.get("attenuationColor", (1, 1, 1)))
     return o
 
 

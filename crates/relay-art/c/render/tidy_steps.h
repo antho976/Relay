@@ -4,18 +4,18 @@ static const float BELLS[3] = {.375f, .25f, .0625f};
 #define EACH(x) for (int x = 0; x < s->w; x += LANES)
 
 /// What a pixel is told by, and how unlike it one at `x`, `y` is in colour, the way it faces and how much shows through; as much as they may differ by luck is no difference.
-typedef struct { F8 color[3], lean[4], unsure[3], hair[2], clear; } Own;
+typedef struct { F8 color[3], lean[4], unsure[3], hair[2], clear, stray; } Own;
 TIDY void own_at(const Tidy *s, int x, int y, Own *o) {
     for (int k = 0; k < 3; k++) { o->color[k] = GET(TIDY_COLOR + k, x, y); o->unsure[k] = GET(TIDY_UNSURE + k, x, y); }
     for (int k = 0; k < 4; k++) o->lean[k] = GET(TIDY_LEAN + k, x, y);
     for (int k = 0; k < 2; k++) o->hair[k] = GET(TIDY_HAIR + k, x, y);
-    o->clear = GET(TIDY_CLEAR, x, y);
+    o->clear = GET(TIDY_CLEAR, x, y); o->stray = GET(TIDY_STRAY, x, y);
 }
 #define OVER8(d, a, b) MOST8((d) - 4.f * ((a) + (b)), NOUGHT8)
 TIDY void aparts(const Tidy *s, const Own *o, int x, int y, F8 *out) {
     const F8 n = SQ(o->lean[0] - GET(TIDY_LEAN, x, y)) + SQ(o->lean[1] - GET(TIDY_LEAN + 1, x, y)) + SQ(o->lean[2] - GET(TIDY_LEAN + 2, x, y));
     const F8 c = SQ(o->color[0] - GET(TIDY_COLOR, x, y)) + SQ(o->color[1] - GET(TIDY_COLOR + 1, x, y)) + SQ(o->color[2] - GET(TIDY_COLOR + 2, x, y));
-    F8 all = OVER8(n, o->unsure[1], GET(TIDY_UNSURE + 1, x, y)) * 24.f + OVER8(c, o->unsure[0], GET(TIDY_UNSURE, x, y)) * 60.f + OVER8(SQ(o->clear - GET(TIDY_CLEAR, x, y)), o->unsure[2], GET(TIDY_UNSURE + 2, x, y)) * 60.f;
+    F8 all = OVER8(n, o->unsure[1], GET(TIDY_UNSURE + 1, x, y)) * 24.f + OVER8(c, o->unsure[0], GET(TIDY_UNSURE, x, y)) * 60.f * (1.f - .95f * o->stray) + OVER8(SQ(o->clear - GET(TIDY_CLEAR, x, y)), o->unsure[2], GET(TIDY_UNSURE + 2, x, y)) * 60.f;
     // Hair is not like what it hangs before, nor like hair that crosses it.
     if (s->hairs) all = all + (SQ(o->hair[0] - GET(TIDY_HAIR, x, y)) + SQ(o->hair[1] - GET(TIDY_HAIR + 1, x, y))) * 4.f;
     *out = all;
@@ -76,6 +76,45 @@ TIDY void begins(const Tidy *s, int y) {
         PUT(TIDY_LIGHT + 4, x, y, GET(TIDY_LIGHT + 4, x, y) / (l * l));
     }
 }
+/// In bent glass a pixel's colour is that of whatever its rays met last, black where they met nothing in time: it has steps where the light seen has none. With such a colour divided out the
+/// light jumps twentyfold at each, no pixel there finds one like it, and the grain of the picture stays as specks and upright lines. So where light varies more without the colour than with it,
+/// by more than its noise explains, the colour leads astray: what is round such a pixel is held against it as it is seen. 0 not at all, 1 altogether. Hair goes its own way.
+TIDY void strays(const Tidy *s, int y) {
+    EACH(x) {
+        PUT(TIDY_STRAY, x, y, NOUGHT8);
+        U8 there = (U8)GET(TIDY_THERE, x, y);
+        if (s->hairs) there &= ~(U8)(SQ(GET(TIDY_HAIR, x, y)) + SQ(GET(TIDY_HAIR + 1, x, y)) > .1f);
+        if (!ANY(there)) continue;
+        // Of the light without its colour, and with it: how much, that squared, and its noise.
+        F8 n = NOUGHT8, much[2] = {{0}}, twice[2] = {{0}}, luck[2] = {{0}}, vary[2];
+        for (int e = -1; e < 60; e++) {
+            const int qx = e < 0 ? x : x + s->rest[e][0], qy = e < 0 ? y : y + s->rest[e][1];
+            if (qy < 0 || qy >= s->h) continue;
+            const U8 is = (U8)GET(TIDY_THERE, qx, qy);
+            const F8 by = GET(TIDY_LUM, qx, qy), v = LEFT(is, GET(TIDY_LIGHT + 4, qx, qy));
+            const F8 bare = LEFT(is, LUMS(GET(TIDY_LIGHT, qx, qy) * GET(TIDY_BASE, qx, qy), GET(TIDY_LIGHT + 1, qx, qy) * GET(TIDY_BASE + 1, qx, qy), GET(TIDY_LIGHT + 2, qx, qy) * GET(TIDY_BASE + 2, qx, qy)) / by), seen = LEFT(is, bare * by);
+            n += LEFT(is, ALL8(1.f));
+            much[0] += bare; twice[0] += bare * bare; luck[0] += v;
+            much[1] += seen; twice[1] += seen * seen; luck[1] += LEFT(is, v * by * by);
+        }
+        for (int k = 0; k < 2; k++) {
+            const F8 mean = much[k] / n, whole = MOST8(mean * mean, ALL8(1e-9f));
+            luck[k] = luck[k] / n / whole;
+            vary[k] = MOST8((twice[k] / n - mean * mean) / whole - luck[k], NOUGHT8);
+        }
+        const F8 t = (vary[0] - 4.f * vary[1] - .2f * luck[0] - 3e-4f) * 500.f;
+        PUT(TIDY_STRAY, x, y, LEFT(there, LEAST8(MOST8(t, NOUGHT8), ALL8(1.f))));
+    }
+}
+/// The light of another as a pixel takes it: without its colour, or as far as that leads astray as it is seen; and the noise of it.
+typedef struct { F8 own, by[3], lum; } Takes;
+TIDY void takes_at(const Tidy *s, int x, int y, Takes *t) {
+    const F8 a = GET(TIDY_STRAY, x, y);
+    t->own = 1.f - a; t->lum = a / GET(TIDY_LUM, x, y);
+    for (int c = 0; c < 3; c++) t->by[c] = a / GET(TIDY_BASE + c, x, y);
+}
+#define TAKEN(t, c, x, y) (GET(TIDY_LIGHT + (c), x, y) * ((t).own + (t).by[c] * GET(TIDY_BASE + (c), x, y)))
+#define TAKEN_NOISE(t, x, y) SQ((t).own + (t).lum * GET(TIDY_LUM, x, y))
 /// Most are none, which is seen of all together: those that may be are looked at one by one.
 TIDY void specks(const Tidy *s, int y) {
     bool any = false;
@@ -84,12 +123,14 @@ TIDY void specks(const Tidy *s, int y) {
         const U8 there = (U8)GET(TIDY_THERE, x, y);
         if (!ANY(there)) continue;
         const F8 b[3] = {GET(TIDY_BASE, x, y), GET(TIDY_BASE + 1, x, y), GET(TIDY_BASE + 2, x, y)}, by = GET(TIDY_LUM, x, y);
+        Takes as;
+        takes_at(s, x, y, &as);
         F8 first = ALL8(-FLT_MAX), next = ALL8(-FLT_MAX), count = NOUGHT8;
         const F8 one = ALL8(1.f), none = ALL8(-FLT_MAX);
         for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
             if ((!dx && !dy) || y + dy < 0 || y + dy >= s->h) continue;
             const U8 is = (U8)GET(TIDY_THERE, x + dx, y + dy);
-            const F8 l = PICK(is, BRIGHTS(GET(TIDY_LIGHT, x + dx, y + dy), GET(TIDY_LIGHT + 1, x + dx, y + dy), GET(TIDY_LIGHT + 2, x + dx, y + dy), b, by), none);
+            const F8 l = PICK(is, BRIGHTS(TAKEN(as, 0, x + dx, y + dy), TAKEN(as, 1, x + dx, y + dy), TAKEN(as, 2, x + dx, y + dy), b, by), none);
             count += LEFT(is, one);
             next = MOST8(LEAST8(l, first), next);
             first = MOST8(l, first);
@@ -119,6 +160,8 @@ TIDY void shares(const Tidy *s, int y) {
         if (any && ANY(there)) {
             Own o;
             own_at(s, x, y, &o);
+            Takes as;
+            takes_at(s, x, y, &as);
             for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) {
                 if (y + dy < 0 || y + dy >= s->h || !AT(s->sparks, y + dy)) continue;
                 const F8 all = GET(TIDY_OVER + 1, x + dx, y + dy);
@@ -127,7 +170,7 @@ TIDY void shares(const Tidy *s, int y) {
                 F8 d;
                 aparts(s, &o, x + dx, y + dy, &d);
                 const F8 k = LEFT(is, BELL(dx) * BELL(dy) * EXPS(MINUS8(d)) * all * (1.f - GET(TIDY_OVER, x + dx, y + dy)));
-                for (int c = 0; c < 3; c++) p[c] += GET(TIDY_LIGHT + c, x + dx, y + dy) * k;
+                for (int c = 0; c < 3; c++) p[c] += TAKEN(as, c, x + dx, y + dy) * k;
             }
         }
         for (int c = 0; c < 5; c++) PUT(TIDY_NEXT + c, x, y, p[c]);
@@ -142,8 +185,8 @@ TIDY void shares(const Tidy *s, int y) {
 TIDY void works(const Tidy *s, int y) {
     EACH(x) {
         for (int c = 0; c < 3; c++) PUT(TIDY_WORK + c, x, y, NOUGHT8);
-        // Not on an edge against nothing: how much light is there goes by how much of the thing is.
-        U8 want = (U8)GET(TIDY_IS, x, y) & ~(U8)(GET(TIDY_CLEAR, x, y) > .01f);
+        // Not on an edge against nothing: how much light is there goes by how much of the thing is. Nor where the light has little to do with the thing.
+        U8 want = (U8)GET(TIDY_IS, x, y) & ~(U8)(GET(TIDY_CLEAR, x, y) > .01f) & ~(U8)(GET(TIDY_STRAY, x, y) > 0.f);
         if (s->hairs) {
             const F8 a = GET(TIDY_HAIR, x, y), b = GET(TIDY_HAIR + 1, x, y);
             want &= ~(U8)(ROOTS(a * a + b * b) > .35f);
@@ -217,11 +260,13 @@ TIDY void nears(const Tidy *s, int y) {
     EACH(x) {
         F8 sum = NOUGHT8, d = NOUGHT8, c = NOUGHT8, some = NOUGHT8;
         const U8 there = (U8)GET(TIDY_THERE, x, y);
+        Takes as;
+        takes_at(s, x, y, &as);
         for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
             if (y + dy < 0 || y + dy >= s->h) continue;
             const F8 k = ALL8(BELL(dx) * BELL(dy)), is = LEFT(GET(TIDY_IS, x + dx, y + dy), k), on = LEFT(GET(TIDY_THERE, x + dx, y + dy), k);
             d += GET(TIDY_SHADE + 1, x + dx, y + dy) * is; c += is;
-            sum += GET(TIDY_LIGHT + 4, x + dx, y + dy) * on; some += on;
+            sum += GET(TIDY_LIGHT + 4, x + dx, y + dy) * TAKEN_NOISE(as, x + dx, y + dy) * on; some += on;
         }
         F8 noise = sum / MOST8(some, ALL8(1e-9f));
         // Where few samples in a hundred bring most of the light, a pixel that had none of them takes itself for dark and sure, and stays as a black speck: it is no surer than what is like it is
@@ -236,7 +281,7 @@ TIDY void nears(const Tidy *s, int y) {
                 F8 u;
                 aparts(s, &o, qx, qy, &u);
                 const F8 k = LEFT(GET(TIDY_THERE, qx, qy), EXPS(MINUS8(u)));
-                far += GET(TIDY_LIGHT + 4, qx, qy) * k; all += k;
+                far += GET(TIDY_LIGHT + 4, qx, qy) * TAKEN_NOISE(as, qx, qy) * k; all += k;
             }
             const F8 more = .6f * far / MOST8(all, ALL8(1e-9f));
             noise = PICK(there, MOST8(noise, more), noise);
@@ -255,6 +300,8 @@ TIDY void evens(const Tidy *s, int y) {
         if (!things && !floor) continue;
         Own o;
         own_at(s, x, y, &o);
+        Takes as;
+        takes_at(s, x, y, &as);
         const F8 b[3] = {GET(TIDY_BASE, x, y), GET(TIDY_BASE + 1, x, y), GET(TIDY_BASE + 2, x, y)}, by = GET(TIDY_LUM, x, y), near[2] = {GET(TIDY_NEAR, x, y), GET(TIDY_NEAR + 1, x, y)};
         const F8 lp = BRIGHTS(p[0], p[1], p[2], b, by), small = ABS8(lp) * .004f;
         F8 sum[5] = {{0}}, all = NOUGHT8, dark[2] = {{0}}, darks = NOUGHT8;
@@ -272,8 +319,10 @@ TIDY void evens(const Tidy *s, int y) {
             if (!things || !ANY(on)) continue;
             // An edge looks as noise does, but only where it is: what is sure of itself on both sides of it is left out of it.
             F8 q[5], d;
-            for (int c = 0; c < 5; c++) q[c] = GET(TIDY_LIGHT + c, qx, qy);
-            const F8 twice = GET(TIDY_NEAR, qx, qy) * 2.f, noise = LEAST8(near[0], twice);
+            const F8 more = TAKEN_NOISE(as, qx, qy);
+            for (int c = 0; c < 3; c++) q[c] = TAKEN(as, c, qx, qy);
+            q[3] = GET(TIDY_LIGHT + 3, qx, qy); q[4] = GET(TIDY_LIGHT + 4, qx, qy) * more;
+            const F8 twice = GET(TIDY_NEAR, qx, qy) * more * 2.f, noise = LEAST8(near[0], twice);
             // On an outline the light is the picture over a colour that is itself of two things: too red and too blue by as much is as bright as it
             // should be, and stays a red dot. There each colour is asked for itself.
             const F8 worst = MOST8(MOST8(ABS8(p[0] - q[0]) * b[0], ABS8(p[1] - q[1]) * b[1]), ABS8(p[2] - q[2]) * b[2]) / by;
@@ -306,6 +355,7 @@ TIDY_FOR void name(const Tidy *s, TidyStep step, int from, int to) { \
         case TIDY_UNSURES: unsures(s, y); break; \
         case TIDY_SETTLES: settles(s, y); break; \
         case TIDY_BEGINS: begins(s, y); break; \
+        case TIDY_STRAYS: strays(s, y); break; \
         case TIDY_SPECKS: specks(s, y); break; \
         case TIDY_SHARES: shares(s, y); break; \
         case TIDY_WORKS: works(s, y); break; \

@@ -65,6 +65,10 @@ b = ra.read("SK_a.glb")
 told("bones come back", b.bones is not None and b.bones.names == bones.names and off(b.bones.up, bones.up) == 0 and off(b.bones.at, bones.at) < 1e-6 and off(b.bones.turn, bones.turn) < 1e-6)
 told("so do shape and stuffs", off(middles(o), middles(b)) < 2e-4 and b.mats == o.mats, f"{len(o.f)} {len(b.f)}")
 told("and it moves as it did", off(middles(o.posed({"leg": (30, 10, 0), "head": (0, 0, 40)})), middles(b.posed({"leg": (30, 10, 0), "head": (0, 0, 40)}))) < 3e-4)
+for rough in (.02, np.full((8, 8), .02)):     # its colour is by depth, and stays so with a picture of anything else beside it
+    ball(12).unwrap(64).write("SM_g.glb", {"Body": {"glass": 1, "color": "#eef7f3", "depth": .12, "rough": rough}})
+    g = ra.read("SM_g.glb").looks["Body"]
+    told("glass has its colour by depth", np.ndim(g["color"]) == 1 and off(g["color"], (238 / 255, 247 / 255, 243 / 255)) < .003 and abs(g["depth"] - .12) < 1e-6, g["color"] if np.ndim(g["color"]) == 1 else "a picture")
 told("its looks too", b.looks["Eye"]["rough"] == .1 and off(b.looks["Eye"]["color"], (64 / 255, 32 / 255, 16 / 255)) < .003, b.looks["Eye"])
 
 # Far versions of a body in fur, bones or none: the skin stays closed, the fur goes by whole strips, and shapes come along.

@@ -18,13 +18,16 @@ static inline float far_(const Tidy *s, int list, int x, int y, int qx, int qy) 
 }
 /// As `aparts` has it.
 static float apart(const Tidy *s, int x, int y, int qx, int qy) {
-    return over(far_(s, TIDY_LEAN, x, y, qx, qy), ONE(TIDY_UNSURE + 1, x, y), ONE(TIDY_UNSURE + 1, qx, qy)) * 24.f + over(far_(s, TIDY_COLOR, x, y, qx, qy), ONE(TIDY_UNSURE, x, y), ONE(TIDY_UNSURE, qx, qy)) * 60.f
+    return over(far_(s, TIDY_LEAN, x, y, qx, qy), ONE(TIDY_UNSURE + 1, x, y), ONE(TIDY_UNSURE + 1, qx, qy)) * 24.f + over(far_(s, TIDY_COLOR, x, y, qx, qy), ONE(TIDY_UNSURE, x, y), ONE(TIDY_UNSURE, qx, qy)) * 60.f * (1.f - .95f * ONE(TIDY_STRAY, x, y))
         + over(sq(ONE(TIDY_CLEAR, x, y) - ONE(TIDY_CLEAR, qx, qy)), ONE(TIDY_UNSURE + 2, x, y), ONE(TIDY_UNSURE + 2, qx, qy)) * 60.f
         + (sq(ONE(TIDY_HAIR, x, y) - ONE(TIDY_HAIR, qx, qy)) + sq(ONE(TIDY_HAIR + 1, x, y) - ONE(TIDY_HAIR + 1, qx, qy))) * 4.f;
 }
-/// How bright the light of one is by the colour of another.
+/// How bright the light of one is by the colour of another, as that takes it (TAKEN).
 static float bright(const Tidy *s, int qx, int qy, int x, int y) {
-    return lum(each_mul(v3(ONE(TIDY_LIGHT, qx, qy), ONE(TIDY_LIGHT + 1, qx, qy), ONE(TIDY_LIGHT + 2, qx, qy)), v3(ONE(TIDY_BASE, x, y), ONE(TIDY_BASE + 1, x, y), ONE(TIDY_BASE + 2, x, y)))) / ONE(TIDY_LUM, x, y);
+    const float a = ONE(TIDY_STRAY, x, y);
+    V3 l, b;
+    for (int c = 0; c < 3; c++) { b.c[c] = ONE(TIDY_BASE + c, x, y); l.c[c] = ONE(TIDY_LIGHT + c, qx, qy) * (1.f - a + a / b.c[c] * ONE(TIDY_BASE + c, qx, qy)); }
+    return lum(each_mul(l, b)) / ONE(TIDY_LUM, x, y);
 }
 bool tidy_strand(const Tidy *s, int x, int y, float way[2]) {
     const float a = ONE(TIDY_HAIR, x, y), b = ONE(TIDY_HAIR + 1, x, y), all = sqrtf(a * a + b * b);
@@ -48,7 +51,7 @@ void tidy_speck(const Tidy *s, int x, int y) {
     for (int a = 1; a < k; a++) { float v = near[a]; int b = a; for (; b && rank(near[b - 1]) > rank(v); b--) near[b] = near[b - 1]; near[b] = v; }
     float l = bright(s, x, y, x, y), top = k > 2 ? near[k - 2] : l, all = 0.f;
     if (!(l > top * 1.2f && sqrtf(ONE(TIDY_LIGHT + 4, x, y)) > l * .15f)) return;
-    for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) if (in(s, x + dx, y + dy) && there(s, x + dx, y + dy)) all += BELL(dx) * BELL(dy) * expf(-apart(s, x, y, x + dx, y + dy));
+    for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) if (in(s, x + dx, y + dy) && there(s, x + dx, y + dy)) all += BELL(dx) * BELL(dy) * expf(-apart(s, x + dx, y + dy, x, y));
     ONE(TIDY_OVER, x, y) = top / mostf(l, 1e-9f);
     ONE(TIDY_OVER + 1, x, y) = 1.f / all;
 }
@@ -177,7 +180,7 @@ void tidy_film(Mem *out, const Film *f, TidyRows by, unsigned threads, V3s *ligh
     ROWS(laid);
     GO(TIDY_UNSURES);
     for (s.step = 1; s.step <= 2; s.step++) { GO(TIDY_SETTLES); changed(&s, TIDY_COLOR, TIDY_NEXT, 3); }
-    GO(TIDY_BEGINS); GO(TIDY_SPECKS); GO(TIDY_SHARES);
+    GO(TIDY_BEGINS); GO(TIDY_STRAYS); GO(TIDY_SPECKS); GO(TIDY_SHARES);
     changed(&s, TIDY_LIGHT, TIDY_NEXT, 5);
     GO(TIDY_WORKS);
     ROWS(without);
