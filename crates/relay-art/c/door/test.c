@@ -7,6 +7,8 @@
 //   test coated          a coat of two hues has both where they were said; one of too few triangles says so, a sound one nothing
 //   test furred          a ball in fur, thinned for far away: its skin is closed, its fur whole strips
 //   test sunken          a lid under a coat: said when nothing of it is seen, and only then
+//   test sheets          a sheet cut to a leaf with a hole: its edges lie along its lines, and stay there in fewer triangles; what cannot be is refused
+//   test facing          a band over a sheet on a body lies alike whichever way that sheet looks; one that floats is said to, one that lies is not
 //   test spoilt <n>      n asks with bytes and numbers of their arrays spoilt: refused with a reason or done, and no memory touched but their own
 //   test race <n>        n threads, each with all of it
 // run: jobs
@@ -17,9 +19,12 @@
 // run: coated
 // run: furred
 // run: sunken
+// run: sheets
+// run: facing
 // run: spoilt 120
 // threads: race 3
 // threads: sunken
+// threads: facing
 #define _GNU_SOURCE
 #include "door/door.h"
 #include "make/make.h"
@@ -277,6 +282,103 @@ static void boned(unsigned threads) {
     make_close(t);
 }
 
+/// Every edge of `e` (k, each) is a side of a triangle of `f`.
+static bool sides(Mem *m, const ImportArray *f, const ImportArray *e) {
+    Flags is = {0};
+    size_t many = 0;
+    SIZED(m, is, e->rows); FILL(is, 0);
+    for (size_t t = 0; t < f->rows; t++) for (size_t c = 0; c < 3; c++) for (size_t i = 0; i < e->rows; i++) {
+        const double a = import_at(f, t, 0, c), b = import_at(f, t, 0, (c + 1) % 3), x = import_at(e, i, 0, 0), y = import_at(e, i, 0, 1);
+        if (((a == x && b == y) || (a == y && b == x)) && !is.p[i]) { is.p[i] = 1; many++; }
+    }
+    return many == e->rows;
+}
+static void sheets(void) {
+    static const char *const ASK = "{\"do\": \"sheet\", \"cell\": 0.05, \"box\": [0, 0, 1, 1], \"uv\": [2, 1, 0, 0]}";
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    for (int bad = 0; bad < 5; bad++) {
+        Mem m;
+        mem_open(&m);
+        Ball b = {.m = &m};
+        double at[52][2], metric[3 * 2 * 2];
+        uint32_t first[4] = {0, 24, 48, 52};
+        uint8_t is[3] = {3, 3, 0};
+        for (int i = 0; i < 24; i++) { const double a = 6.283185307 * i / 24., r = .3 + .15 * cos(2. * a); at[i][0] = .5 + r * cos(a); at[i][1] = .5 + r * sin(a); at[24 + i][0] = .6 + .05 * cos(a); at[24 + i][1] = .5 + .05 * sin(a); }
+        for (int i = 0; i < 4; i++) { at[48 + i][0] = .2 + .08 * i; at[48 + i][1] = .47 + .01 * i; }
+        for (int i = 0; i < 4; i++) { metric[i * 3] = metric[i * 3 + 2] = 1.; metric[i * 3 + 1] = 0.; }
+        if (bad == 1) at[7][1] = NAN;
+        if (bad == 2) first[1] = 90;
+        if (bad == 3) { at[4][0] = .5; at[4][1] = .02; at[20][0] = .5; at[20][1] = .98; }           // the outline goes across itself: within is where one is in it an odd number of times
+        if (bad == 4) is[1] = 9;
+        lay(&b, "at", at, 52, 1, 2, 'f', 8); lay(&b, "first", first, 4, 1, 1, 'u', 4); lay(&b, "is", is, 3, 1, 1, 'u', 1); lay(&b, "metric", metric, 2, 2, 3, 'f', 8);
+        const Bytes file = import_npz_of(&m, b.all.p, b.all.n);
+        const Done o = asked(&m, t, 2, ASK, &file, 1);
+        if (bad == 3 && (o.why || !sides(&m, got(&o, "f"), got(&o, "e")))) SAY("sheets, across itself: %s", o.why ? o.why : "a line goes across triangles");
+        if (bad) { if (!o.why && bad != 3) SAY("sheets: %d was done", bad); mem_close(&m); continue; }
+        if (o.why) SAY("sheets: %s", o.why);
+        const ImportArray *p = got(&o, "at"), *f = got(&o, "f"), *e = got(&o, "e"), *of_ = got(&o, "of");
+        if (!sides(&m, f, e)) SAY("sheets: a line goes across triangles");
+        // Bent, and with half as many triangles: its lines are still lines of edges, as long as they were.
+        Ball c = {.m = &m};
+        Ids lines = {0}, mat = {0};
+        for (size_t i = 0; i < p->rows; i++) { const float x = (float)import_at(p, i, 0, 0), y = (float)import_at(p, i, 0, 1); PUSH(&m, c.v, v3(x, .3f * x * x, y)); }
+        for (size_t i = 0; i < f->rows; i++) { PUSH(&m, c.f, ((Tri){{(uint32_t)import_at(f, i, 0, 0), (uint32_t)import_at(f, i, 0, 1), (uint32_t)import_at(f, i, 0, 2)}})); PUSH(&m, mat, 0); }
+        double was[3] = {0.}, now[3] = {0.};
+        for (size_t i = 0; i < e->rows; i++) {
+            const uint32_t x = (uint32_t)import_at(e, i, 0, 0), y = (uint32_t)import_at(e, i, 0, 1), l = (uint32_t)import_at(of_, i, 0, 0);
+            if (l > 2) SAY("sheets: an edge of line %u", l);
+            PUSH(&m, lines, x); PUSH(&m, lines, y); PUSH(&m, lines, l);
+            was[l] += (double)len(sub(AT(c.v, x), AT(c.v, y)));
+        }
+        lay(&c, "v", c.v.p, c.v.n, 1, 3, 'f', 4); lay(&c, "f", c.f.p, c.f.n, 1, 3, 'u', 4); lay(&c, "mat", mat.p, mat.n, 1, 1, 'u', 4); lay(&c, "lines", lines.p, lines.n / 3, 1, 3, 'u', 4);
+        const Bytes full = import_npz_of(&m, c.all.p, c.all.n);
+        const Done q = asked(&m, t, 2, jot_fmt(&m, "{\"do\": \"fewer\", \"tris\": %zu, \"mats\": [\"A\"]}", c.f.n / 2), &full, 1);
+        if (q.why) SAY("sheets, fewer: %s", q.why);
+        const ImportArray *v = got(&q, "v"), *g = got(&q, "f"), *l = got(&q, "lines");
+        if (!l || g->rows > c.f.n / 2 + 1 || !sides(&m, g, l)) SAY("sheets, fewer: %zu triangles, a line goes across them or is gone", g->rows);
+        for (size_t i = 0; i < l->rows; i++) { double d = 0.; for (size_t k = 0; k < 3; k++) { const double x = import_at(v, (size_t)import_at(l, i, 0, 0), 0, k) - import_at(v, (size_t)import_at(l, i, 0, 1), 0, k); d += x * x; } now[(size_t)import_at(l, i, 0, 2)] += sqrt(d); }
+        for (int i = 0; i < 3; i++) if (!(fabs(now[i] - was[i]) < .03 * was[i])) SAY("sheets, fewer: line %d is %g long, and was %g", i, now[i], was[i]);
+        AT(lines, 4) = 99999;
+        const Bytes far = import_npz_of(&m, c.all.p, c.all.n);
+        const Done r = asked(&m, t, 2, "{\"do\": \"fewer\", \"tris\": 100, \"mats\": [\"A\"]}", &far, 1);
+        if (!r.why || !strstr(r.why, "has point 99999")) SAY("sheets, fewer: a point that is none: %s", r.why ? r.why : "done");
+        mem_close(&m);
+    }
+    make_close(t);
+}
+static void facing(unsigned threads) {
+    static const char *const OVER = "{\"do\": \"taut\", \"through\": [[-0.32, 0, 0], [0, 0, 0.32], [0.32, 0, 0]], \"wide\": 0.06}";
+    MakeTool *t = make_open(&(MakeSet){.threads = threads});
+    float high[2] = {0.f, 0.f};
+    // A cap over the ball's top: looking out, looking in, and torn into triangles that look either way.
+    for (int how = 0; how < 3; how++) {
+        Mem m;
+        mem_open(&m);
+        Ball a = ball(&m, .3f, v3(0.f, 0.f, 0.f)), b = ball(&m, .31f, v3(0.f, 0.f, 0.f)), c = {.m = &m};
+        Ids mat = {0};
+        for (size_t i = 0; i < b.f.n; i++) {
+            Tri x = AT(b.f, i);
+            if (AT(b.v, x.v[0]).c[2] < .1f || AT(b.v, x.v[1]).c[2] < .1f || AT(b.v, x.v[2]).c[2] < .1f) continue;
+            if (how == 1 || (how == 2 && c.f.n % 2)) { const uint32_t k = x.v[1]; x.v[1] = x.v[2]; x.v[2] = k; }
+            PUSH(&m, c.f, x); PUSH(&m, mat, 0);
+        }
+        lay(&c, "v", b.v.p, b.v.n, 1, 3, 'f', 4); lay(&c, "f", c.f.p, c.f.n, 1, 3, 'u', 4); lay(&c, "mat", mat.p, mat.n, 1, 1, 'u', 4);
+        const Bytes files[2] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, c.all.p, c.all.n)};
+        const Done o = asked(&m, t, threads, OVER, files, 2);
+        if (o.why) SAY("facing: %s", o.why);
+        const ImportArray *p = got(&o, "p");
+        float far = 0.f;
+        for (size_t i = 0; i < p->rows; i++) far = mostf(far, len(v3((float)import_at(p, i, 0, 0), (float)import_at(p, i, 0, 1), (float)import_at(p, i, 0, 2))));
+        const Text said = jot_text(&m, o.d.say, false);
+        const bool wrong = memmem(said.p, said.n, "taut: ", 6) != NULL;
+        if (how < 2) high[how] = far;
+        if (wrong != (how == 2)) SAY("facing: sheet %d, up to %g from the middle: %.*s", how, (double)far, (int)said.n, said.p);
+        mem_close(&m);
+    }
+    if (fabsf(high[0] - high[1]) > .001f) SAY("facing: %g from the middle over a sheet that looks out, %g over one that looks in", (double)high[0], (double)high[1]);
+    make_close(t);
+}
+
 static void spoilt(uint32_t many) {
     static const char *const MORE[] = {"{\"do\": \"write\", \"mats\": [\"A\", \"B\"]}", "{\"do\": \"bones\", \"at\": {\"arm\": [[0, 0, 0], [0.1, 0, 0]]}}", "{\"do\": \"make\", \"say\": \"a.add(m0.join(m1), 'Oak')\", \"whence\": true}", "{\"do\": \"collide\", \"how\": \"mesh\"}"};
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
@@ -294,6 +396,13 @@ static void spoilt(uint32_t many) {
             case 2: AT(b.f, next(&s) % b.f.n) = AT(b.f, next(&s) % b.f.n); break;
             case 3: AT(a.uv, next(&s) % a.uv.n).c[0] = (float)(next(&s) % 100) - 50.f; break;
             default: of(&a, "f")->rows -= next(&s) % 5; of(&a, "uv")->rows = of(&a, "f")->rows; }
+        // Lines along its edges, and between points that no edge joins.
+        Ids lines = {0};
+        if (strstr(req, "\"fewer\"")) {
+            for (uint32_t n = next(&s) % 60; n; n--) { const Tri x = AT(a.f, next(&s) % a.f.n); PUSH(&m, lines, x.v[0]); PUSH(&m, lines, next(&s) % 9 ? x.v[1] : next(&s) % (uint32_t)a.v.n); PUSH(&m, lines, next(&s) % 3); }
+            of(&a, "uv")->name[0] = 'x';
+            lay(&a, "lines", lines.p, lines.n / 3, 1, 3, 'u', 4);
+        }
         const Ball said = both(&m, 2);
         Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n), import_npz_of(&m, said.all.p, said.all.n)};
         if (next(&s) % 4 == 0) for (int n = 0; n < 3; n++) files[0].p[next(&s) % files[0].n] = (uint8_t)next(&s);
@@ -685,6 +794,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "coated")) { coated(); few(); haired(); }
     else if (!strcmp(argv[1], "furred")) furred();
     else if (!strcmp(argv[1], "sunken")) sunken();
+    else if (!strcmp(argv[1], "sheets")) sheets();
+    else if (!strcmp(argv[1], "facing")) facing(4);
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {
         pthread_t t[8];

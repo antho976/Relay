@@ -51,8 +51,10 @@ A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 m + card: together as they are, open sheets too; join wants closed ones
+s = ra.sheet(outline | [piece, hole], on, cell=.003, rim=[.002, .004], lines={"crease": line})  a sheet cut to what you draw in u, v of on: your f(uv) -> metres, or a mesh; no saw: edges go
+  along the outline, rim metres from it, and your lines. s.at: u, v by point. Then relief on s.v, fewer(), plate()
 p = sheet.plate(.002, rim=.003)  your open sheet as a plate, its edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back
-m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
+m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there; along=s.lines: lines that stay  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes

@@ -158,15 +158,16 @@ double door_real(const Door *d, const char *key, double usual) { double x; retur
 const char *door_do(Door *d, const char *job, const DoorNames *names, const Bytes *files, Bytes *glb) {
     static const struct { const char *is; const char *(*by)(Door *d); size_t least_, most_; } JOBS[] = {
         {"make", door_make, 0, SIZE_MAX}, {"coat", door_coat, 1, 2}, {"swaths", door_swaths, 2, 2}, {"sunk", door_sunk, 1, 2}, {"unwrap", door_unwrap, 1, 1}, {"drawn", door_drawn, 1, 1}, {"onto", door_onto, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"fewer", door_fewer, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}, {"heap", door_heap, 1, 2}, {"shown", door_shown, 1, 2}, {"hung", door_hung, 2, 2}, {"taut", door_taut, 1, 64}, {"grasp", door_grasp, 1, 64}, {"broken", door_broken, 1, 2}, {"onebody", door_onebody, 2, SIZE_MAX}};
-    const bool writes = !strcmp(job, "write"), skin = !strcmp(job, "onebody"), coat = !strcmp(job, "coat") || !strcmp(job, "swaths"), sunk = !strcmp(job, "sunk"), groom = !strcmp(job, "groom"), outline = !strcmp(job, "outline");
+    const bool writes = !strcmp(job, "write"), skin = !strcmp(job, "onebody"), coat = !strcmp(job, "coat") || !strcmp(job, "swaths"), sunk = !strcmp(job, "sunk"), groom = !strcmp(job, "groom"), outline = !strcmp(job, "outline"), sheet = !strcmp(job, "sheet");
     const char *why;
     size_t at = 0;
     if (!strcmp(job, "pixels")) return names->n == 1 && (why = door_pixels(d, files[0].p, files[0].n)) ? jot_fmt(d->m, "%s: %s", names->p[0], why) : names->n == 1 ? NULL : "pixels takes one picture in `of`";
     while (at < sizeof JOBS / sizeof *JOBS && strcmp(JOBS[at].is, job)) at++;
-    if (at == sizeof JOBS / sizeof *JOBS && !writes && !groom && !outline) return jot_fmt(d->m, "door does make, coat, swaths, sunk, unwrap, bake, normals, far, collide, bones, hung, taut, grasp, drawn, onto, onebody, heap, broken, write, groom, outline and pixels, not %s", jot_quoted(d->m, jot_t(job)));
-    for (size_t i = 0; i < names->n; i++) if ((why = door_read(d, names->p[i], files[i].p, files[i].n, groom || outline ? false : writes || coat || sunk ? !i : !skin || i + 1 < names->n))) return why;
+    if (at == sizeof JOBS / sizeof *JOBS && !writes && !groom && !outline && !sheet) return jot_fmt(d->m, "door does make, coat, swaths, sunk, unwrap, bake, normals, far, collide, bones, hung, taut, grasp, drawn, onto, onebody, heap, broken, write, groom, outline, sheet and pixels, not %s", jot_quoted(d->m, jot_t(job)));
+    for (size_t i = 0; i < names->n; i++) if ((why = door_read(d, names->p[i], files[i].p, files[i].n, groom || outline || sheet ? false : writes || coat || sunk ? !i : !skin || i + 1 < names->n))) return why;
     if (groom) return d->in.n == 1 ? door_groom(d, glb) : "groom takes one file of arrays in `of`";
     if (outline) return d->in.n == 1 ? door_outlined(d) : "outline takes one file of arrays in `of`";
+    if (sheet) return d->in.n == 1 ? door_sheet(d) : "sheet takes one file of arrays in `of`";
     if (writes) return !d->in.n ? "write needs of, the mesh and what goes with it" : (why = jot_none(jot_get(d->req, "bones")) ? door_write(d, glb) : door_write_boned(d, glb)) ? why : door_parted(d, glb);
     if (d->in.n < JOBS[at].least_ || d->in.n > JOBS[at].most_) return jot_fmt(d->m, "%s takes %s in `of`, not %zu", job, skin ? "the parts, and what is said of their joints" : JOBS[at].least_ == 2 ? "two meshes" : JOBS[at].most_ == 2 ? "one mesh, or two" : "one mesh", d->in.n);
     if (!sunk && (why = inward(d))) return why;

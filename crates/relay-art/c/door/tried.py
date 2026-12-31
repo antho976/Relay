@@ -375,6 +375,39 @@ two_ = ball(100, (.1, .1, .1)) + ball(100, (.05, .05, .05), at=(.25, 0, .05))
 o_ = two_.taut([(-.08, 0, .06), (.29, 0, .08)], wide=.02, deep=0)
 mid_ = (o_.p[:, 0] > .09) & (o_.p[:, 0] < .2)
 told("it hangs straight over a hollow and rests on both sides", o_.off[mid_].max() > .02 and o_.press[mid_].max() < 2 and (o_.off < .001).sum() > 5 and len(o_.into) == len(two_.v), f"{o_.off[mid_].max():.3f} {o_.press[mid_].max():.2f} {(o_.off < .001).sum()}")
+# An open sheet over the ball that looks in bears a strap as one that looks out does; torn into triangles that look either way it is told.
+small_ = ball(48, (.1, .1, .1))
+cap_ = ra.Mesh(small_.v * 1.03, small_.f[(small_.v[small_.f][:, :, 2] > .03).all(1)], mat="Cap")
+over_ = [(-.11, 0, 0), (0, 0, .11), (.11, 0, 0)]
+with contextlib.redirect_stderr(io.StringIO()):
+    a_, b_, c_ = (small_.taut(over_, wide=.02, on=[cap_.copy(f=f_)]) for f_ in (cap_.f, cap_.f[:, ::-1], np.where(np.arange(len(cap_.f))[:, None] % 2, cap_.f, cap_.f[:, ::-1])))
+told("a strap lies alike on a sheet that looks in", np.abs(a_.p - b_.p).max() < .0005 and not a_.told and not b_.told, f"{np.abs(a_.p - b_.p).max():.4f} {a_.told} {b_.told}")
+told("one thrown off by a torn sheet is told", any("taut: " in x and ". Fix: " in x for x in c_.told.get("wrong", [])), str(c_.told))
+# A sheet cut to a leaf with a hole, on a bent form: every rim point on the drawn outline, its lines edges, before and after fewer; relief on it; what cannot be is refused by name.
+t_ = np.arange(48) * 2 * np.pi / 48
+leaf_, hole_ = np.c_[.03 * np.cos(t_), .06 * np.sin(t_)], np.c_[.008 * np.cos(t_), .008 * np.sin(t_) + .02]
+bent_ = lambda q: np.c_[q[:, 0], -.1 * np.cos(q[:, 0] / .1), q[:, 1]]
+s_ = ra.sheet([leaf_, hole_], bent_, .004, lines={"crease": [[0, -.05], [0, 0]]}, rim=[.002])
+rim_ = np.unique(s_._edge()[0])
+long_ = lambda m, k: np.linalg.norm(m.v[m.lines[k][:, 0]] - m.v[m.lines[k][:, 1]], axis=1).sum()
+told("a sheet's rim lies on its outline and its crease is edges", np.abs(ra.outline(s_.at[rim_], [leaf_, hole_])).max() < 2e-4 and abs(long_(s_, "crease") - .05) < 1e-4 and not s_.told and len(s_.at) == len(s_.v), f"{np.abs(ra.outline(s_.at[rim_], [leaf_, hole_])).max()} {long_(s_, 'crease')} {s_.told}")
+f_ = s_.fewer(tris=len(s_.f) // 2, along={"crease": s_.lines["crease"]})
+told("fewer keeps the line it is given", len(f_.f) <= len(s_.f) // 2 + 1 and abs(long_(f_, "crease") - .05) < 5e-4 and np.abs(f_.v[np.unique(f_.lines["crease"]), 0]).max() < 1e-5 and not f_.told, f"{len(f_.f)} {long_(f_, 'crease')} {f_.told}")
+told("a plate of it keeps its places and lines", len((p_ := s_.plate(.002)).at) == len(p_.v) and abs(long_(p_, "crease") - .05) < .001)
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    c_ = ra.carve().stroke([bent_(np.float64([[-.02, y]]))[0] for y in (-.03, .03)], .02, .001, up=(0, -1, 0))
+    c_.high(s_.v)
+    wide_ = said_.getvalue()
+    c_ = ra.carve().stroke([bent_(np.float64([[-.01, y]]))[0] for y in (-.03, .0)], .0008, -.0004, up=(0, -1, 0))
+    c_.high(s_.v)
+told("a groove finer than the triangles is told, a broad one is not", not wide_ and "carve: relief 0.57 mm across" in said_.getvalue() and ". Fix: " in said_.getvalue(), wide_ + said_.getvalue())
+for how_, do_ in (("nothing to lie on", lambda: ra.sheet(leaf_, lambda q: bent_(q) * np.where(q[:, :1] > 0, 1, np.nan), .004)), ("outline[3, 0]", lambda: ra.sheet(np.where(np.arange(96).reshape(48, 2) == 6, np.nan, leaf_), bent_, .004)), ("millions", lambda: ra.sheet(leaf_, bent_, 1e-6)),
+                  ("edges (k, 2), or points", lambda: s_.fewer(tris=100, along=np.zeros(3)))):
+    try:
+        do_()
+        told("a sheet that cannot be: " + how_, False)
+    except ra.Wrong as e_:
+        told("a sheet that cannot be: " + how_, how_ in str(e_), str(e_))
 # A thin blade with a sharp rim, the heavy one's rows ending raggedly at it: the picture is of the side each pixel is on.
 def disc(rows, n):
     a, k = np.arange(n) * 2 * np.pi / n, len(rows)

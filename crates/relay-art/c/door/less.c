@@ -15,13 +15,16 @@ typedef struct { double a[6], b[3], c; } Quadric;
 LIST(Quadric, Quadrics);
 typedef struct { float cost; uint32_t a, b, va, vb; } Pair;
 LIST(Pair, Pairs);
-enum { RIM = 1, SEAM = 2, FREE = 4 };          // of a point: on an open edge; where stuffs meet; all round it is its own chunk's
+enum { RIM = 1, SEAM = 2, FREE = 4, LINE = 8, STAYS = 16 };      // of a point: on an open edge; where stuffs meet; all round it is its own chunk's; on a line its maker named; where such lines meet or end
+typedef struct { uint32_t to[2], of[2]; } Along;                // of a point on a line: the ones before and behind, and which line goes there
+LIST(Along, Alongs);
 typedef struct {
     D3s at; Quadrics q; Floats area;
     Tris tri; Ids next, first, last;        // each point's corners, one behind another; NONE_ ends them
     Ids turn, seen; Flags is;               // of a point: how often it changed, a mark, what it is
     Ids mat;                                // of a triangle, or none
     const Floats *keep; double by;          // by: what keep is raised to
+    Alongs line; DoorLines between;         // of points on lines; the edges both of whose ends stay
     size_t left;                            // triangles, once told anew
     uint32_t per; Ids gone;                 // a round over chunks: points in each, triangles gone of each
 } Less;
@@ -51,7 +54,21 @@ static double best(const Less *w, uint32_t a, uint32_t b, D3 *at) {
     const uint8_t ra = w->is.p[a] & (RIM | SEAM), rb = w->is.p[b] & (RIM | SEAM);
     D3 p = mid;
     double cost = INFINITY;
-    if (ra != rb) { p = ra ? pa : pb; cost = off(&s, p); }
+    const uint8_t la = w->is.p[a] & (LINE | STAYS), lb = w->is.p[b] & (LINE | STAYS);
+    if (la | lb) {
+        // A point on a line goes along it, into the next one there; what is beside it goes into it, and never one line into another.
+        if (la && lb) {
+            const uint32_t x = la & STAYS ? b : a, y = x == a ? b : a;
+            if (w->is.p[x] & STAYS) return INFINITY;
+            const Along *l = &w->line.p[x], *o = &w->line.p[y];
+            const int k = l->to[1] == y;
+            const uint32_t past_ = l->to[1 - k];
+            if (l->to[k] != y || w->is.p[past_] & w->is.p[y] & STAYS || (!(w->is.p[y] & STAYS) && (o->to[0] == past_ || o->to[1] == past_)) || (w->per && !(w->is.p[past_] & FREE))) return INFINITY;
+            const double ca = off(&s, pa), cb = off(&s, pb);
+            const bool to_a = w->is.p[a] & STAYS || (!(w->is.p[b] & STAYS) && ca < cb);
+            p = to_a ? pa : pb; cost = to_a ? ca : cb;
+        } else { p = la ? pa : pb; cost = off(&s, p); }
+    } else if (ra != rb) { p = ra ? pa : pb; cost = off(&s, p); }
     else {
         // Along what is straight all places are as good: the one nearest the middle.
         const double size = s.a[0] + s.a[3] + s.a[5], e = 1e-4 * size, x = s.a[0] + e, y = s.a[3] + e, z = s.a[5] + e, xy = s.a[1], xz = s.a[2], yz = s.a[4];
@@ -121,7 +138,9 @@ static bool folds(const Less *w, const uint32_t *corners, size_t n, uint32_t oth
 }
 /// One point of a pair goes into the other, where the skin stays one; how many triangles went.
 static size_t join(Less *w, Mem *m, Pairs *h, uint32_t *mark, Pair e) {
-    const uint32_t a = e.a, b = e.b;
+    // The one that is on a line, or where lines meet, keeps its number: others know it by that.
+    const bool other = w->is.p[e.b] & STAYS || (w->is.p[e.b] & LINE && !(w->is.p[e.a] & LINE));
+    const uint32_t a = other ? e.b : e.a, b = other ? e.a : e.b;
     uint32_t ra[RING], rb[RING];
     const size_t na = ring(w, a, ra), nb = ring(w, b, rb);
     if (na == RING || nb == RING || !na || !nb) return 0;
@@ -134,6 +153,7 @@ static size_t join(Less *w, Mem *m, Pairs *h, uint32_t *mark, Pair e) {
     if (rims != (shared == 1)) return 0;        // two rims would meet in one point
     if (rims ? na + nb == 2 : na + nb < 7) {
         // All that is left of a crumb: it goes whole.
+        if ((w->is.p[a] | w->is.p[b]) & LINE) return 0;
         size_t all = 0;
         for (int j = 0; j < 2; j++) for (size_t i = 0; i < (j ? nb : na); i++) { Tri *t = &w->tri.p[(j ? rb : ra)[i] / 3]; if (t->v[0] != NONE_) all++; *t = (Tri){{NONE_, NONE_, NONE_}}; }
         w->first.p[a] = w->first.p[b] = NONE_;
@@ -142,11 +162,18 @@ static size_t join(Less *w, Mem *m, Pairs *h, uint32_t *mark, Pair e) {
         return all;
     }
     D3 to;
-    (void)best(w, a, b, &to);
+    if (best(w, a, b, &to) == INFINITY) return 0;
     if (folds(w, ra, na, b, to) || folds(w, rb, nb, a, to)) return 0;
     w->at.p[a] = to;
     w->q.p[a] = both(&w->q.p[a], &w->q.p[b]);
     w->area.p[a] += w->area.p[b];
+    if (w->is.p[b] & LINE) {            // and so has a: the line goes on from it as it did from b
+        const Along l = w->line.p[b];
+        const int k = l.to[1] == a;
+        const uint32_t on = l.to[1 - k];
+        if (!(w->is.p[a] & STAYS)) { Along *o = &w->line.p[a]; const int j = o->to[1] == b; o->to[j] = on; o->of[j] = l.of[1 - k]; }
+        if (!(w->is.p[on] & STAYS)) { Along *o = &w->line.p[on]; o->to[o->to[1] == b] = a; }
+    }
     w->is.p[a] |= w->is.p[b] & (RIM | SEAM);
     w->turn.p[a]++;
     w->turn.p[b]++;
@@ -226,18 +253,19 @@ static void begun(void *of, size_t from, size_t to) {
             const uint32_t x = past(w, c, s);
             bool open = true, seam = false;
             for (uint32_t o = w->first.p[v]; o != NONE_; o = w->next.p[o]) if (past(w, o, 3 - s) == x) { open = false; seam |= w->mat.n && w->mat.p[o / 3] != w->mat.p[c / 3]; }
-            if (!open && !seam) continue;
-            w->is.p[v] |= open ? RIM : SEAM;
+            const bool named = w->is.p[v] & LINE && !(w->is.p[v] & STAYS) && (w->line.p[v].to[0] == x || w->line.p[v].to[1] == x);
+            if (!open && !seam && !named) continue;
+            if (open || seam) w->is.p[v] |= open ? RIM : SEAM;
             const D3 along = dsub(w->at.p[x], a), out = dcross(along, way);
             const double far = sqrt(ddot(out, out));
-            if (far > 1e-12) plane(&w->q.p[v], dmul(out, 1. / far), a, (open ? RIM_WALL : SEAM_WALL) * far * far * k, 0.);
+            if (far > 1e-12) plane(&w->q.p[v], dmul(out, 1. / far), a, (open || named ? RIM_WALL : SEAM_WALL) * far * far * k, 0.);
         }
     }
 }
 
 // ---- edges along the folds
 #define NEEDLE 25.f
-typedef struct { Mesh *s; const EdgeMap *e; const Bvh *skin; Ids *mat; Flags fresh; Floats gain; Ids at; } Turning;
+typedef struct { Mesh *s; const EdgeMap *e; const Bvh *skin; Ids *mat; const Keyeds *lines; Flags fresh; Floats gain; Ids at; } Turning;
 static float missed(const Turning *w, V3 a, V3 b) {
     float o = 0.f;
     for (int i = 1; i < 4; i++) { Near n; const V3 p = lerp(a, b, (float)i * .25f); if (bvh_nearest(w->skin, p, INFINITY, &n)) o += n.d * n.d; }
@@ -272,12 +300,19 @@ static bool four(const Turning *w, size_t e, uint32_t f[2], uint32_t v[4]) {
     v[2] = AT(w->s->corners, f[0] * 3 + (k + 2) % 3); v[3] = AT(w->s->corners, f[1] * 3 + (j + 2) % 3);
     return v[2] != v[3];
 }
+static uint64_t pair_of(uint32_t a, uint32_t b) { return (uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a); }
+static bool on_line(const Keyeds *l, uint32_t a, uint32_t b) {
+    const uint64_t key = pair_of(a, b);
+    size_t lo = 0, hi = l->n;
+    while (lo < hi) { const size_t mid = (lo + hi) / 2; if (l->p[mid].key < key) lo = mid + 1; else hi = mid; }
+    return lo < l->n && l->p[lo].key == key;
+}
 static void gains(void *of, size_t from, size_t to) {
     Turning *w = of;
     for (size_t e = from; e < to; e++) {
         uint32_t f[2], v[4];
         w->gain.p[e] = 0.f;
-        if (!four(w, e, f, v) || !(AT(w->fresh, f[0]) | AT(w->fresh, f[1]))) continue;
+        if (!four(w, e, f, v) || !(AT(w->fresh, f[0]) | AT(w->fresh, f[1])) || on_line(w->lines, v[0], v[1])) continue;
         const V3 a = AT(w->s->at, v[0]), b = AT(w->s->at, v[1]), c = AT(w->s->at, v[2]), d = AT(w->s->at, v[3]);
         const float was = missed(w, a, b), l = leastf(len(sub(b, a)), len(sub(d, c))), high0 = mostf(slim(a, b, c), slim(b, a, d)), high1 = mostf(slim(a, d, c), slim(d, b, c));
         const bool seam = w->mat && AT(*w->mat, f[0]) != AT(*w->mat, f[1]);
@@ -294,11 +329,11 @@ static void gains(void *of, size_t from, size_t to) {
     }
 }
 static uint64_t least_first(float x) { uint32_t b; memcpy(&b, &x, 4); return UINT32_MAX - b; }     // for sorting: the largest is the least
-static void along_folds(Mesh *s, const Bvh *skin, unsigned threads) {
+static void along_folds(Mesh *s, const Bvh *skin, const Keyeds *lines, unsigned threads) {
     Layer *l = mesh_layer(s, "mat");
     Mem keep;
     mem_open(&keep);
-    Turning w = {.s = s, .skin = skin, .mat = l ? &l->data.u32 : NULL};
+    Turning w = {.s = s, .skin = skin, .mat = l ? &l->data.u32 : NULL, .lines = lines};
     SIZED(&keep, w.fresh, faces_of(s)); FILL(w.fresh, 1);
     for (int round = 0; round < 12; round++) {
         Mem own;
@@ -342,7 +377,7 @@ static void along_folds(Mesh *s, const Bvh *skin, unsigned threads) {
     mem_close(&keep);
 }
 
-static Mesh taken(Mem *m, const Less *w, D3 from, double size) {
+static Mesh taken(Mem *m, const Less *w, D3 from, double size, DoorLines *lines) {
     Mem own;
     mem_open(&own);
     Ids to = {0}, mat = {0};
@@ -360,6 +395,12 @@ static Mesh taken(Mem *m, const Less *w, D3 from, double size) {
         PUSH(&own, tris, t);
         if (w->mat.n) PUSH(&own, mat, AT(w->mat, f));
     }
+    // Each edge along a line once: by the lower of its ends, or by the one that does not stay.
+    for (size_t v = 0; lines && v < w->line.n; v++) {
+        if (!(w->is.p[v] & LINE) || w->is.p[v] & STAYS || AT(to, v) == NONE_) continue;
+        for (int k = 0; k < 2; k++) { const uint32_t x = w->line.p[v].to[k]; if (AT(to, x) != NONE_ && (w->is.p[x] & STAYS || v < x)) PUSH(m, *lines, (DoorLine){{to.p[v], to.p[x]}, w->line.p[v].of[k]}); }
+    }
+    for (size_t i = 0; lines && i < w->between.n; i++) { const DoorLine l = w->between.p[i]; if (AT(to, l.at[0]) != NONE_ && AT(to, l.at[1]) != NONE_) PUSH(m, *lines, (DoorLine){{to.p[l.at[0]], to.p[l.at[1]]}, l.of}); }
     Mesh o = mesh_of_tris(m, at, tris);
     if (mat.n && !mesh_set(m, &o, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat})) give_up("a stuff for each triangle that does not fit");
     mem_close(&own);
@@ -367,7 +408,33 @@ static Mesh taken(Mem *m, const Less *w, D3 from, double size) {
 }
 
 /// Its triangles by the points' new numbers, and what each point stands for; whether it is open anywhere.
-static bool laid_out(Mem *m, Less *w, const Mesh *of, Ids to, unsigned threads) {
+static void lined(Mem *m, Less *w, const DoorLines *lines, Ids to) {
+    const size_t points = w->at.n;
+    Ids many = {0};
+    Keyeds all = {0}, spare = {0};
+    SIZED(m, w->line, points); FILL(w->line, ((Along){{NONE_, NONE_}, {0, 0}})); SIZED(m, many, points); FILL(many, 0);
+    w->between = (DoorLines){0};
+    for (size_t i = 0; i < lines->n; i++) { const uint32_t a = AT(to, lines->p[i].at[0]), b = AT(to, lines->p[i].at[1]); if (a != b) PUSH(m, all, (Keyed){pair_of(a, b), lines->p[i].of}); }
+    sort_keyed(m, &all, &spare, 1);
+    size_t n = 0;
+    for (size_t i = 0; i < all.n; i++) if (!i || all.p[i].key != all.p[i - 1].key) all.p[n++] = all.p[i];
+    all.n = n;
+    for (size_t i = 0; i < n; i++) for (int k = 0; k < 2; k++) {
+        const uint32_t v = (uint32_t)(all.p[i].key >> (k ? 0 : 32)), x = (uint32_t)(all.p[i].key >> (k ? 32 : 0));
+        const uint32_t at = AT(many, v)++;
+        if (at < 2) { AT(w->line, v).to[at] = x; AT(w->line, v).of[at] = all.p[i].v; }
+    }
+    for (size_t v = 0; v < points; v++) if (AT(many, v)) {
+        bool stays = AT(many, v) != 2 || w->line.p[v].of[0] != w->line.p[v].of[1];
+        if (!stays) {               // a corner of a line stays too
+            const D3 a = dsub(w->at.p[v], w->at.p[w->line.p[v].to[0]]), b = dsub(w->at.p[w->line.p[v].to[1]], w->at.p[v]);
+            stays = ddot(a, b) < .82 * sqrt(ddot(a, a) * ddot(b, b));
+        }
+        w->is.p[v] |= LINE | (stays ? STAYS : 0);
+    }
+    for (size_t i = 0; i < n; i++) { const uint32_t a = (uint32_t)(all.p[i].key >> 32), b = (uint32_t)all.p[i].key; if (w->is.p[a] & w->is.p[b] & STAYS) PUSH(m, w->between, (DoorLine){{a, b}, all.p[i].v}); }
+}
+static bool laid_out(Mem *m, Less *w, const Mesh *of, Ids to, const DoorLines *lines, unsigned threads) {
     const size_t points = w->at.n, faces = faces_of(of);
     SIZED(m, w->q, points); SIZED(m, w->area, points); SIZED(m, w->first, points); SIZED(m, w->last, points); SIZED(m, w->turn, points); SIZED(m, w->seen, points); SIZED(m, w->is, points);
     FILL(w->q, (Quadric){0}); FILL(w->area, 0.f); FILL(w->first, NONE_); FILL(w->last, NONE_); FILL(w->turn, 0); FILL(w->seen, 0); FILL(w->is, 0);
@@ -381,6 +448,7 @@ static bool laid_out(Mem *m, Less *w, const Mesh *of, Ids to, unsigned threads) 
         w->tri.p[f] = t;
     }
     for (size_t c = faces * 3; c-- > 0;) { const uint32_t v = w->tri.p[c / 3].v[c % 3]; w->next.p[c] = NONE_; if (v != NONE_) { w->next.p[c] = AT(w->first, v); w->first.p[v] = (uint32_t)c; } }
+    if (lines) lined(m, w, lines, to);
     share(points, 4096, threads, begun, w);
     for (size_t v = 0; v < points; v++) if (w->is.p[v] & RIM) return true;
     return false;
@@ -399,7 +467,7 @@ static bool sewn(Mem *m, const Less *w, Ids *to, const Keyeds *order) {
     for (size_t i = 0; i < to->n && any; i++) to->p[i] = AT(is, to->p[i]);
     return any;
 }
-bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, unsigned threads, Mesh *out) {
+bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, const DoorLines *lines, DoorLines *kept, unsigned threads, Mesh *out) {
     const size_t faces = faces_of(of), points = of->at.n;
     Box3 box;
     if (of->corners.n != faces * 3 || faces <= tris || mesh_layer(of, "uv") || mesh_layer(of, "normal") || !mesh_box(of, &box)) return false;
@@ -426,7 +494,7 @@ bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, unsigned
         const Layer *mat = mesh_layer(of, "mat");
         if (mat && mat->by == BY_FACE && mat->data.kind == OF_U32) w.mat = mat->data.u32;
         // Where it is open, and only because its triangles have points of their own, those in one place are one.
-        if (laid_out(&own, &w, of, to, threads) && sewn(&own, &w, &to, &order)) (void)laid_out(&own, &w, of, to, threads);
+        if (laid_out(&own, &w, of, to, lines, threads) && sewn(&own, &w, &to, &order)) (void)laid_out(&own, &w, of, to, lines, threads);
         // Every tunnel through it needs a dozen triangles or two and stays here: with fewer than that for each, solid/thin.c closes them.
         size_t used = 0;
         for (size_t i = 0; i < points; i++) used += w.first.p[i] != NONE_;
@@ -444,15 +512,19 @@ bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, unsigned
         }
         w.per = 0;
         if (w.left > enough) w.left -= thinned(&w, 0, (uint32_t)points, w.left, enough);
-        const Mesh skin = taken(&own, &w, from, size);
+        const Mesh skin = taken(&own, &w, from, size, NULL);
         // What could not go once may when all round it has changed.
         for (size_t had = SIZE_MAX; w.left > tris && w.left < had;) { had = w.left; w.left -= thinned(&w, 0, (uint32_t)points, w.left, tris); }
         // Where skins touch each other it may come to no less by itself.
-        Mesh all = taken(&own, &w, from, size), rest;
-        if (w.left <= tris || (w.left < faces / 4 && !solid_fewer(&own, &all, tris, 0.f, &rest))) {
-            *out = mesh_copy(m, w.left <= tris ? &all : &rest);
+        DoorLines on = {0};
+        Mesh all = taken(&own, &w, from, size, &on), rest;
+        if (w.left <= tris || on.n || (w.left < faces / 4 && !solid_fewer(&own, &all, tris, 0.f, &rest))) {
+            *out = mesh_copy(m, w.left <= tris || on.n ? &all : &rest);
             const Bvh tree = bvh_new(&own, mesh_tri3s(&own, skin.at, skin.corners), threads);
-            along_folds(out, &tree, threads);
+            Keyeds named = {0}, room = {0};
+            for (size_t i = 0; i < on.n; i++) { PUSH(&own, named, (Keyed){pair_of(on.p[i].at[0], on.p[i].at[1]), 0}); PUSH(m, *kept, on.p[i]); }
+            sort_keyed(&own, &named, &room, threads);
+            along_folds(out, &tree, &named, threads);
             done = true;
         }
     }

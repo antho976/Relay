@@ -41,6 +41,48 @@ static void press_some(void *of, size_t from, size_t to) {
 }
 static int by_size(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 
+/// What a line that is drawn tight cannot be: bent where nothing is under it, within what it lies on, or beside a place it was to go by. That it goes straight over a hollow, or over a thing
+/// that lies on such a place, is as it should be.
+static void amiss(Door *d, const DrapeTaut *t, V3s places, bool closed, float wide) {
+    Mem *m = d->m;
+    const size_t n = t->at.n;
+    const float high = mostf(wide / 2.f, .008f);
+    #define AT_MM(p) (double)(p).c[0], (double)(p).c[1], (double)(p).c[2]
+    static const char FIX[] = "Fix: triangles of on= that all look out (m.outward()), places on what it lies on, or a place more there";
+    float turned = 0.f, off = 0.f, most_off = 0.f, deep = 0.f;
+    size_t from = 0, worst = SIZE_MAX, in = SIZE_MAX, run = 0;
+    for (size_t i = 0; i < n; i++) {
+        const bool end = !closed && (!i || i + 1 == n);
+        const size_t a = i ? i - 1 : n - 1, b = (i + 1) % n;
+        if (!end && AT(t->over, i) > high && AT(t->over, a) > high && AT(t->over, b) > high && AT(t->off, i) > high) {
+            if (off == 0.f) { from = i; turned = 0.f; }
+            const V3 x = unit(sub(AT(t->at, i), AT(t->at, a))), y = unit(sub(AT(t->at, b), AT(t->at, i)));
+            turned += acosf(withinf(dot(x, y), -1.f, 1.f));
+            if (AT(t->off, i) > off) { off = AT(t->off, i); from = i; }
+        } else off = 0.f;
+        if (off > most_off && turned > .7f) { most_off = off; worst = from; }
+        run = AT(t->in, i) > .003f ? run + 1 : 0;
+        if (run >= 3 && AT(t->in, i) > deep) { deep = AT(t->in, i); in = i; }
+    }
+    if (worst != SIZE_MAX) door_note(d, "wrong", jot_fmt(m, "taut: it stands %.0f mm off all it was to lie on at [%.3f, %.3f, %.3f], and bends there round nothing. %s", (double)AT(t->off, worst) * 1e3, AT_MM(AT(t->at, worst)), FIX));
+    if (in != SIZE_MAX) door_note(d, "wrong", jot_fmt(m, "taut: it lies %.0f mm within what it was to lie on at [%.3f, %.3f, %.3f]. %s", (double)deep * 1e3, AT_MM(AT(t->at, in)), FIX));
+    float far = 0.f;
+    size_t which = 0;
+    for (size_t k = closed ? 0 : 1; k + (closed ? 0 : 1) < places.n; k++) {
+        const V3 p = AT(places, k);
+        float best = FLT_MAX, beside = 0.f;
+        for (size_t i = 0; i < (closed ? n : n - 1); i++) {
+            const V3 a = AT(t->at, i), e = sub(AT(t->at, (i + 1) % n), a);
+            const float u = withinf(dot(sub(p, a), e) / mostf(dot(e, e), 1e-18f), 0.f, 1.f);
+            const V3 by = sub(p, add(a, mul(e, u)));
+            if (dot(by, by) < best) { best = dot(by, by); beside = fabsf(dot(by, unit(cross(AT(t->out, i), e)))); }
+        }
+        if (beside > far) { far = beside; which = k; }
+    }
+    // It takes the shortest way, and slides there from a place that only says which way round: as it should, unless that is another way than was meant.
+    if (far > mostf(2.f * wide, .15f * t->long_)) door_note(d, "wrong", jot_fmt(m, "taut: it slid %.0f mm sideways from place %zu, [%.3f, %.3f, %.3f], to where the way is shorter. Fix: more places there, or two lines that end at it; triangles of on= that all look out (m.outward())", (double)far * 1e3, which, AT_MM(AT(places, which))));
+    #undef AT_MM
+}
 const char *door_taut(Door *d) {
     Mem *m = d->m;
     const Tree *l = jot_get(d->req, "through");
@@ -63,6 +105,7 @@ const char *door_taut(Door *d) {
     DrapeTaut t;
     const char *why = drape_taut(m, on.p, on.n, places, NULL, closed, wide, gap, (float)door_real(d, "step", 0.), d->threads, &t);
     if (why) return why;
+    amiss(d, &t, places, closed, wide);
     const size_t n = t.at.n;
     // What a pull of one newton presses with, along: how sharply the line turns inward, 1 / radius, evened over the strap's own width.
     Floats turns = {0}, press = {0}, all = {0};

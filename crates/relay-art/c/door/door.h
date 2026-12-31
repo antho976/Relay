@@ -49,13 +49,16 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
 /// Lays edges of triangles eight times as long as high the other way, where they get wider by it and the skin stays as it is. slim.c
 void door_slim(Mesh *s, unsigned threads);
-/// `of` with `tris` triangles, more of them where `keep`, a number a point or NULL, is higher; its points lie on its skin, not where one was. False: it has a
-/// picture or ways by corner, or does not go down that far. less.c
-bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, unsigned threads, Mesh *out);
+typedef struct { uint32_t at[2], of; } DoorLine;       // an edge along a line that was drawn, and which line
+LIST(DoorLine, DoorLines);
+/// `of` with `tris` triangles, more of them where `keep`, a number a point or NULL, is higher; its points lie on its skin, not where one was. Edges along `lines`, or NULL, stay along
+/// them and are answered in `kept`; there may be more triangles then. False: it has a picture or ways by corner, or does not go down that far. less.c
+bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, const DoorLines *lines, DoorLines *kept, unsigned threads, Mesh *out);
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
 const char *door_onto(Door *d);             // onto.c: reads a photograph's camera in `root`
 const char *door_outlined(Door *d);         // outlined.c: no mesh, but what each pixel of a field's picture met
+const char *door_sheet(Door *d);            // sheet.c: no mesh, but lines and how long ways are
 const char *door_drawn(Door *d);            // drawn.c: reads photographs in `root`
 const char *door_bake(Door *d);
 const char *door_ways(Door *d);             // model.c
