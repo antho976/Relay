@@ -1,0 +1,222 @@
+// What of a coat lies on the skin itself: its colour, and down so small that no strip has it, painted. Where the first strip stands the skin is of the coat's colour already, and
+// nobody sees where strips begin. The other side makes pictures of it (undercoat() of relay_art.py).
+#include "door/door.h"
+#include "groom/edge.h"
+#include "groom/strip.h"
+
+#define CELL_ 1e-3f                                             /* metres: a piece of a hair is in all of these that it touches */
+#define BIT_ 9e-4f
+#define DOWN_ 2.6e6                                             /* so many on a m2 */
+enum { MOST_DOWN = 2500000 };
+/// The coat by the points of the skin it grows on.
+typedef struct { const Mesh *skin; Floats length, in, over, dense; V3s root, tip, lie; } Coat;
+/// A piece of a hair, seen from out of the skin: from its middle so far each way along `way`; u: how far along the hair; high: which of those that cross lies on top.
+typedef struct { V3 at, way, root, tip; float half, u, high, wide; } Bit;
+LIST(Bit, Bits);
+typedef struct { const Coat *c; const Bvh *tree; const V3s *face; const Bits *pieces; const Ids *of; const GroomCells *cells; const V3s *at, *out; float px; Floats much, high; Flags hue; } Work;
+
+static float at_f(const Floats *l, const uint32_t *k, V3 on) { return AT(*l, k[0]) * on.c[0] + AT(*l, k[1]) * on.c[1] + AT(*l, k[2]) * on.c[2]; }
+static V3 at_v(const V3s *l, const uint32_t *k, V3 on) { return add(add(mul(AT(*l, k[0]), on.c[0]), mul(AT(*l, k[1]), on.c[1])), mul(AT(*l, k[2]), on.c[2])); }
+/// How much of the coat is on the skin there: 0 where nothing is, 1 where it stands as it was said.
+static float covers(const Coat *c, const uint32_t *k, V3 on, float *in) {
+    const float over = mostf(at_f(&c->over, k, on), 1e-4f);
+    bool none = true, all = true;
+    for (int q = 0; q < 3; q++) { const float x = AT(c->in, k[q]); none &= AT(c->length, k[q]) <= 0.f; all &= x >= EDGE_FAR; }
+    // Thin hair colours the skin as little as it hides it.
+    const float hides = c->dense.n ? withinf(at_f(&c->dense, k, on), 0.f, 1.f) : 1.f;
+    if (all) { *in = none ? -EDGE_FAR : EDGE_FAR; return none ? 0.f : hides; }
+    // Beside a triangle that knows of an end one that is too far to know it: that far in, or that far out.
+    float d = 0.f;
+    for (int q = 0; q < 3; q++) { const float x = AT(c->in, k[q]); d += on.c[q] * (x >= EDGE_FAR ? AT(c->length, k[q]) > 0.f ? 0.06f : -0.06f : x); }
+    *in = d;
+    return withinf((d + over) / (1.3f * over), 0.f, 1.f) * hides;
+}
+static void under_some(void *of, size_t from, size_t to) {
+    Work *w = of;
+    const Coat *c = w->c;
+    for (size_t i = from; i < to; i++) {
+        const V3 p = AT(*w->at, i);
+        Near n;
+        AT(w->much, i) = AT(w->high, i) = 0.f;
+        for (int q = 0; q < 3; q++) AT(w->hue, i * 3 + (size_t)q) = 0;
+        if (!bvh_nearest(w->tree, p, 0.012f, &n)) continue;
+        const uint32_t *k = SPAN(c->skin->corners, (size_t)n.tri * 3, 3);
+        const Tri3 t = {{AT(c->skin->at, k[0]), AT(c->skin->at, k[1]), AT(c->skin->at, k[2])}};
+        const V3 on = door_shares(&t, n.at), out = AT(*w->face, n.tri);
+        if (w->out->n && dot(out, AT(*w->out, i)) < 0.f) continue;          // the inside of a cheek
+        float in;
+        const float is = covers(c, k, on, &in);
+        if (!(is > 0.f)) continue;
+        const V3 root = at_v(&c->root, k, on), tip = at_v(&c->tip, k, on);
+        // Deep under a coat it is dark; where that runs out the light is on it.
+        const float tint = ease(is) * 0.92f;
+        V3 hue = lerp(root, tip, mix(0.9f, 0.3f, ease((is - 0.7f) / 0.3f)));
+        float much = tint, high = 0.f, best = -1.f;
+        int32_t key[3];
+        // The coat may grow on a coarser skin than is painted: the down is looked for on that.
+        cell_key(n.at, CELL_, key);
+        const uint32_t cell = map_get(&w->cells->at, (uint32_t)key[0], (uint32_t)key[1], (uint32_t)key[2]);
+        if (cell != UINT32_MAX) {
+            const uint32_t *some = heap_at(&w->cells->in, cell);
+            for (size_t q = 0, many = heap_n(&w->cells->in, cell); q < many; q++) {
+                const Bit *x = &AT(*w->pieces, AT(*w->of, some[q]));
+                V3 d = sub(n.at, x->at);
+                d = sub(d, mul(out, dot(d, out)));
+                const float along = dot(d, x->way), past = mostf(fabsf(along) - x->half, 0.f), side = sqrtf(mostf(dot(d, d) - along * along, 0.f) + past * past), wide = mostf(x->wide * (1.f - 0.6f * x->u), 0.6f * w->px);
+                // Thinner than a pixel it is a paler line as wide as one.
+                const float lit = withinf(1.4f - side / wide, 0.f, 1.f) * withinf(x->wide * (1.f - 0.5f * x->u) / wide * 1.6f, 0.7f * (1.f - 0.6f * x->u), 1.f);
+                if (!(lit > 0.02f) || lit * (0.4f + x->high) < best) continue;
+                best = lit * (0.4f + x->high);
+                hue = lerp(lerp(root, tip, 0.4f), mul(lerp(x->root, x->tip, mix(0.55f, 1.f, x->u)), mix(0.8f, 1.35f, x->high)), lit);
+                much = mostf(tint, lit);
+                high = 1.1e-4f * lit * (0.5f + 0.5f * x->high);
+            }
+        }
+        AT(w->much, i) = much;
+        AT(w->high, i) = high;
+        for (int q = 0; q < 3; q++) {
+            const float x = withinf(hue.c[q], 0.f, 1.f);
+            AT(w->hue, i * 3 + (size_t)q) = (uint8_t)(255.f * (x <= 0.0031308f ? 12.92f * x : 1.055f * powf(x, 1.f / 2.4f) - 0.055f) + 0.5f);
+        }
+    }
+}
+/// Down over all the skin where the coat runs out, and under short hair: finer and further apart the further out.
+static void down(Mem *m, const Coat *c, const V3s *face, uint32_t seed, Bits *out) {
+    const size_t many = c->skin->corners.n / 3;
+    double all = 0.;
+    for (int turn = 0; turn < 2; turn++) {
+        const double each = turn ? DOWN_ * least(1., (double)MOST_DOWN / most(all * DOWN_, 1.)) : 0.;
+        double owed = 0.;
+        for (size_t t = 0; t < many; t++) {
+            const uint32_t *k = SPAN(c->skin->corners, t * 3, 3);
+            const Tri3 x = {{AT(c->skin->at, k[0]), AT(c->skin->at, k[1]), AT(c->skin->at, k[2])}};
+            const V3 mid = v3(1.f / 3.f, 1.f / 3.f, 1.f / 3.f), up = AT(*face, t);
+            float in, is = 0.f, long_ = at_f(&c->length, k, mid);
+            for (int q = 0; q < 3; q++) is = mostf(is, covers(c, k, v3(q == 0, q == 1, q == 2), &in));
+            (void)covers(c, k, mid, &in);
+            if (!(is > 0.f) || (in > 1.5f * at_f(&c->over, k, mid) + 0.004f && long_ > 0.015f)) continue;
+            const double area = (double)len(cross(sub(x.p[1], x.p[0]), sub(x.p[2], x.p[0]))) / 2.;
+            // What strips hide needs few; what is seen at the rim all of them.
+            const double area_ = in < 1.2f * at_f(&c->over, k, mid) ? area : 0.12 * area;
+            if (!turn) { all += area_; continue; }
+            owed += area_ * each;
+            for (uint32_t i = 0; owed >= 1.; i++, owed -= 1.) {
+                const uint32_t id = (uint32_t)t;
+#define OWN(n) luck_of(seed + 7 * i, id, n)
+                float a = OWN(1), b = OWN(2);
+                if (a + b > 1.f) { a = 1.f - a; b = 1.f - b; }
+                const V3 on = v3(1.f - a - b, a, b);
+                const float here = covers(c, k, on, &in);
+                if (OWN(3) > ease(1.15f * here)) continue;
+                V3 way = c->lie.n ? at_v(&c->lie, k, on) : v3(0.f, 0.f, -1.f);
+                way = flat_on(way, up);
+                if (len(way) < 1e-3f) way = flat_on(v3(0.31f, 0.2f, -0.9f), up);
+                if (len(way) < 1e-3f) way = flat_on(v3(1.f, 0.f, 0.f), up);
+                way = unit(way);
+                V3 side = cross(up, way), p = add(add(mul(x.p[0], on.c[0]), mul(x.p[1], on.c[1])), mul(x.p[2], on.c[2]));
+                way = unit(add(way, mul(side, 0.9f * (OWN(4) + OWN(5) - 1.f))));
+                side = cross(up, way);
+                const float far = mix(0.0016f, 0.0055f, here) * mix(0.6f, 1.3f, OWN(6)), bend = 0.8f * (OWN(7) - 0.5f), wide = 0.5f * mix(6e-5f, 1e-4f, here), high = OWN(8);
+                const V3 root = at_v(&c->root, k, on), tip = at_v(&c->tip, k, on);
+#undef OWN
+                const int steps = (int)between(place((double)(far / BIT_)) + 1, 1, 12);
+                const float step = far / (float)steps;
+                for (int s = 0; s < steps; s++) {
+                    const float u = ((float)s + 0.5f) / (float)steps;
+                    const V3 now = unit(add(way, mul(side, bend * u)));
+                    PUSH(m, *out, ((Bit){add(p, mul(now, 0.5f * step)), now, root, tip, 0.5f * step, u, high, wide}));
+                    p = add(p, mul(now, step));
+                }
+            }
+        }
+    }
+}
+/// The first file: the skin `v` `f` with `length` `lie` `root` `tip` as they were said to coat, and its `edge_in` `edge_over`. The second: `at` (n, 3), places on a skin over it, and `out` (n, 3), its ways out there.
+/// px: how far those are apart, metres; past: how far down goes beyond the coat, as coat has it where that is not said. Gives `much`, `hue` and `high` of each.
+const char *door_under(Door *d) {
+    Mem *m = d->m;
+    const DoorIn *of = &d->in.p[0];
+    const size_t n = of->mesh.at.n;
+    const double px = door_real(d, "px", 2e-4), past = door_real(d, "past", 0.);
+    if (!(px > 0. && px < 1.)) return "px is how far the places are from each other, metres";
+    if (!(past >= 0. && past <= 0.3)) return jot_fmt(m, "past is how far it goes over the bare skin, 0 to 0.3 metres, not %g", past);
+    Coat c = {.skin = &of->mesh};
+    const char *why = NULL;
+    const struct { const char *name; Floats *to; } F[] = {{"length", &c.length}, {"edge_in", &c.in}, {"edge_over", &c.over}};
+    for (size_t k = 0; k < 3; k++) {
+        const ImportArray *a = door_array(m, of, F[k].name, n, 1, 1, &why);
+        if (!a) return why ? why : jot_fmt(m, "under wants the array `%s` as well", F[k].name);
+        SIZED(m, *F[k].to, n);
+        for (size_t i = 0; i < n; i++) if (!(fabsf(AT(*F[k].to, i) = (float)import_at(a, i, 0, 0)) <= EDGE_FAR)) return jot_fmt(m, "`%s` of point %zu is no number, or none of metres", F[k].name, i);
+    }
+    const ImportArray *dense = door_array(m, of, "density", n, 1, 1, &why);
+    if (why) return why;
+    for (size_t i = 0; i < n && dense; i++) PUSH(m, c.dense, withinf((float)import_at(dense, i, 0, 0), 0.f, 1.f));
+    for (size_t i = 0; i < n && past > 0.; i++) AT(c.over, i) = (float)past;
+    for (size_t i = 0; i < n && !(past > 0.); i++) AT(c.over, i) = mostf(AT(c.over, i), 0.012f);
+    const struct { const char *name; V3s *to; } V[] = {{"root", &c.root}, {"tip", &c.tip}, {"lie", &c.lie}};
+    for (size_t k = 0; k < 3; k++) {
+        const ImportArray *a = door_array(m, of, V[k].name, n, 1, 3, &why);
+        if (why) return why;
+        if (!a) continue;
+        SIZED(m, *V[k].to, n);
+        for (size_t i = 0; i < n; i++) for (size_t q = 0; q < 3; q++) if (!(fabsf(AT(*V[k].to, i).c[q] = (float)import_at(a, i, 0, q)) < 1e9f)) return jot_fmt(m, "`%s` of point %zu is no number", V[k].name, i);
+        // Colours are a screen's, as strands() takes them.
+        float most_ = 0.f;
+        for (size_t i = 0; i < n && k < 2; i++) for (int q = 0; q < 3; q++) most_ = mostf(most_, AT(*V[k].to, i).c[q]);
+        for (size_t i = 0; i < n && k < 2; i++) for (int q = 0; q < 3; q++) { float *x = &AT(*V[k].to, i).c[q]; const float y = withinf(*x / (a->kind != 'f' || most_ > 1.5f ? 255.f : 1.f), 0.f, 1.f); *x = y <= 0.04045f ? y / 12.92f : powf((y + 0.055f) / 1.055f, 2.4f); }
+    }
+    // Bare skin beside the coat has what the last of the hair there has.
+    const ImportArray *like = door_array(m, of, "edge_like", n, 1, 1, &why);
+    if (why) return why;
+    if (like) {
+        for (size_t i = 0; i < n; i++) { const double x = import_at(like, i, 0, 0); if (!(x >= 0. && x < (double)n)) return jot_fmt(m, "edge_like of point %zu is no point", i); }
+        for (size_t i = 0; i < n; i++) {
+            const size_t x = (size_t)import_at(like, i, 0, 0);
+            if (c.root.n) AT(c.root, i) = AT(c.root, x);
+            if (c.tip.n) AT(c.tip, i) = AT(c.tip, x);
+            if (c.lie.n) AT(c.lie, i) = AT(c.lie, x);
+            if (c.dense.n) AT(c.dense, i) = AT(c.dense, x);
+        }
+    }
+    if (!c.root.n && !c.tip.n) { SIZED(m, c.root, n); FILL(c.root, v3(0.14f, 0.10f, 0.06f)); SIZED(m, c.tip, n); FILL(c.tip, v3(0.23f, 0.16f, 0.10f)); }
+    if (!c.root.n) c.root = c.tip;
+    if (!c.tip.n) c.tip = c.root;
+    const ImportArray *a = door_array(m, &d->in.p[1], "at", d->in.p[1].all.n ? d->in.p[1].all.p[0].rows : 0, 1, 3, &why);
+    if (!a) return why ? why : "under takes a second file with `at` (n, 3), places";
+    V3s at = {0};
+    SIZED(m, at, a->rows);
+    for (size_t i = 0; i < a->rows; i++) for (size_t q = 0; q < 3; q++) if (!(fabsf(AT(at, i).c[q] = (float)import_at(a, i, 0, q)) < 1e4f)) return jot_fmt(m, "place %zu is no number, or nowhere near", i);
+    V3s ways = {0};
+    if ((a = door_array(m, &d->in.p[1], "out", at.n, 1, 3, &why))) for (size_t i = 0; i < at.n; i++) PUSH(m, ways, v3((float)import_at(a, i, 0, 0), (float)import_at(a, i, 0, 1), (float)import_at(a, i, 0, 2)));
+    if (why) return why;
+    const Tri3s tris = mesh_tri3s(m, of->mesh.at, of->mesh.corners);
+    V3s face = {0};
+    for (size_t t = 0; t < tris.n; t++) { const Tri3 *x = &AT(tris, t); const V3 up = cross(sub(x->p[1], x->p[0]), sub(x->p[2], x->p[0])); PUSH(m, face, len(up) > 0.f ? unit(up) : v3(0.f, 0.f, 1.f)); }
+    const Bvh tree = bvh_on(m, tris, d->threads);
+    Bits pieces = {0};
+    const double seed = door_real(d, "seed", 0.);
+    down(m, &c, &face, seed >= 0. && seed < 4e9 ? (uint32_t)seed : 0, &pieces);
+    // Each in every cell it goes through or lies beside.
+    V3s mids = {0};
+    Ids own = {0};
+    for (uint32_t i = 0; i < pieces.n; i++) {
+        const Bit *x = &AT(pieces, i);
+        const float r = mostf(x->wide, 0.6f * (float)px) * 1.4f;
+        int32_t lo[3], hi[3];
+        const V3 e = v3(fabsf(x->way.c[0]) * x->half + leastf(r, CELL_), fabsf(x->way.c[1]) * x->half + leastf(r, CELL_), fabsf(x->way.c[2]) * x->half + leastf(r, CELL_));
+        cell_key(sub(x->at, e), CELL_, lo);
+        cell_key(add(x->at, e), CELL_, hi);
+        for (int32_t z = lo[2]; z <= hi[2]; z++) for (int32_t y = lo[1]; y <= hi[1]; y++) for (int32_t q = lo[0]; q <= hi[0]; q++) { PUSH(m, mids, mul(v3((float)q + 0.5f, (float)y + 0.5f, (float)z + 0.5f), CELL_)); PUSH(m, own, i); }
+    }
+    const GroomCells cells = groom_cells(m, mids.p, mids.n, CELL_);
+    Work w = {.c = &c, .tree = &tree, .face = &face, .pieces = &pieces, .of = &own, .cells = &cells, .at = &at, .out = &ways, .px = (float)px};
+    SIZED(m, w.much, at.n);
+    SIZED(m, w.high, at.n);
+    SIZED(m, w.hue, at.n * 3);
+    share(at.n, 4096, d->threads, under_some, &w);
+    door_give(d, "much", w.much.p, at.n, 1, 1, 'f', 4);
+    door_give(d, "high", w.high.p, at.n, 1, 1, 'f', 4);
+    door_give(d, "hue", w.hue.p, at.n, 1, 3, 'u', 1);
+    return NULL;
+}

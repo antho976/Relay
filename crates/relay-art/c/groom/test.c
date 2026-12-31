@@ -25,6 +25,7 @@
 #include "groom/abc.h"
 #include "groom/cards.h"
 #include "groom/locks.h"
+#include "groom/edge.h"
 #include "groom/fleece.h"
 #include "groom/weft.h"
 #include "groom/swath.h"
@@ -555,6 +556,44 @@ static void cropped(Mem *m, unsigned threads) {
         if (!alike) bad("hair is not alike on one thread and on many");
     }
 }
+/// A coat that ends half way round a ball thins out there and nowhere else: shorter, sparser and finer the nearer to the end, the bare side with the hue of the hair beside it. 0: as it was.
+static void edged(Mem *m) {
+    enum { ROUND = 96, HIGH = 96 };
+    GroomOwn o = {0};
+    for (int y = 0; y <= HIGH; y++) for (int x = 0; x <= ROUND; x++) {      // cut along one side, as a skin is by its pictures
+        const float a = 6.2831853f * (float)(x % ROUND) / (float)ROUND, b = 3.1415927f * (float)y / (float)HIGH;
+        PUSH(m, o.at, mul(v3(sinf(b) * cosf(a), sinf(b) * sinf(a), cosf(b)), 0.1f));
+        const bool hair = y < HIGH / 2;
+        PUSH(m, o.length, hair ? 0.01f : 0.f);
+        PUSH(m, o.tip, hair ? v3(0.5f, 0.4f, 0.3f) : v3(0.f, 0.f, 0.f));
+    }
+    for (uint32_t y = 0; y < HIGH; y++) for (uint32_t x = 0; x < ROUND; x++) {
+        const uint32_t p = y * (ROUND + 1) + x, q = p + ROUND + 1;
+        PUSH(m, o.tris, ((Tri){{p, q, q + 1}}));
+        PUSH(m, o.tris, ((Tri){{p, q + 1, p + 1}}));
+    }
+    static const float OVER[] = {0.f, -1.f, 0.03f};
+    for (int way = 0; way < 3; way++) {
+        GroomOwn is = o;
+        is.length = (Floats){0}; is.tip = (V3s){0};
+        for (size_t v = 0; v < o.at.n; v++) { PUSH(m, is.length, AT(o.length, v)); PUSH(m, is.tip, AT(o.tip, v)); }
+        GroomEdge e;
+        groom_edge(m, &is, SPOT(OVER, way), 3, &e);
+        if (e.in.n != o.at.n || e.over.n != o.at.n || e.like.n != o.at.n || (!way) != !is.fade.n) bad("an end without its numbers");
+        double near_ = 0., deep = 0.;
+        size_t nears = 0, deeps = 0;
+        for (size_t v = 0; v < o.at.n; v++) {
+            const float round = 0.1f * (1.5707963f - acosf(withinf(AT(o.at, v).c[2] * 10.f, -1.f, 1.f)));
+            if (fabsf(round) < 0.05f && fabsf(AT(e.in, v) - round) > 0.006f) bad("how far in a point is");
+            if (AT(o.length, v) <= 0.f) { if (AT(is.length, v) > 0.f) bad("hair where none was said"); if (way && fabsf(round) < 0.05f && !(AT(is.tip, v).c[0] > 0.49f)) bad("bare skin at the end with a hue of its own"); continue; }
+            if (AT(is.length, v) > AT(o.length, v) || (!way && AT(is.length, v) < 0.01f)) bad("hair longer than was said, or shorter with no edge");
+            if (round < 0.006f) { near_ += (double)AT(is.length, v); nears++; }
+            if (round > 0.06f) { deep += (double)AT(is.length, v); deeps++; }
+        }
+        near_ /= (double)nears; deep /= (double)deeps;
+        if (deep < 0.00999 || (way && near_ > 0.5 * deep)) bad("a coat that does not thin out where it ends, or does where it does not");
+    }
+}
 /// A coat of single hairs by numbers on a plain ball, and the cards made of them: rings, waves, silk, hair a hand long, bare places, triangles without a size;
 /// few, thin and many. As many hairs as were asked for, each from its skin, no longer than was said; alike on one thread and on many.
 static void fleeced(Mem *m, unsigned threads) {
@@ -614,7 +653,7 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { fleeced(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m); fleeced(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

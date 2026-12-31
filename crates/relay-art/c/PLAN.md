@@ -553,6 +553,13 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   pushed together more than a tenth, as high as the skin left over needs). A shape goes straight in a file, a lid goes round: hence two, `blink` and `blink_mid`, the second with 4 x (1 - x) of the first's x; who
   drives them in Unreal by hand does so too, a clip has both. Shapes are added: snarl with gape is their sum. No wrinkle maps: folds are as fine as the low mesh. Fur is grown on the lid as it is shut (`stand`).
 - Two files with a material of one name (`Skin`) brought by ue_model into one folder in one call share the first one's pictures, and only a note says so: a folder each. Not mended here.
+- Three monsters: "the face meets the fur at one line, like a mask put on". Four causes. Short fur went by cards (groom/weft.c), each drawn as full as the next, so its rim was a row of brushes; long fur by strips
+  bent along its locks (grow.c), paper with skin between; what a maker says for BARE points, a black, ran into the last of the hair; and the skin kept its own colour up to the first strip. Now all fur by
+  numbers is strips of its own hairs (crop.c), cards only where triangles are too few; groom/edge.c thins a coat out over two lengths of its hair by itself; door/under.c paints its colour and finest down.
+- "tris= are few" is told of fur by numbers up to 2.9 times over (was 2.2): on red balls skin is seen between the strips to 3.0 and is gone at 3.5; sound coats have 3.9 and more. Hair of 6 mm on 6000
+  triangles, where nothing was told before, did show it. Drawn lines go as before.
+- Not told: a coat that ends in a hard line. Tried on finished files (how many roots at the rim have long hair, of another hue than the skin beside them): old coats .26 to .53, new ones .01 to .23, a person's
+  hairline .02 to .08; but a fluffy cat, whose rim nobody sees, .67 to .93, and one of a few loose hairs .39: 9 false of 46 files. It would have to know whether the line is SEEN.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

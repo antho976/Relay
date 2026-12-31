@@ -1713,8 +1713,8 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
-        other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for short coats, 1 to 60 mm, and people's hair: strips of just the
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
+        other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for people's hair, 1 to 60 mm: strips of just the
         hairs there are, the skin seen between them. density=1: 200 a cm2, as on a head (a hound 5, a boar .2), finer and shorter where it is less: to 0 over the last cm a soft edge
         at a muzzle, an eye, a scar, a brow. Few, as lashes or stubble (strands=11500, length=.0017): each by itself. real=True: each hair too, which write() puts beside the
         .glb as <name>_Groom.abc for near by, its strips then a node of their own; lines=(k, points, 3), to a million: the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
@@ -1728,7 +1728,7 @@ class Mesh:
         if "sheets" in options:
             return self._combed(kind, "Hair" if mat == "Fur" else mat, tris, **options)
         n = len(self.v)
-        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "other", "often", "lines", "locks", "strands", "seed", "vary", "real"}
+        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "other", "often", "lines", "locks", "strands", "seed", "vary", "real", "edge"}
         # Long hair by a length and what comb() takes is combed; short hair, and what is drawn, is strips of these very hairs.
         own = kind == "hair" and set(options) <= numbers and ("locks" in options or ("length" not in options if "lines" in options else "length" in options and (
             np.max(np.asarray(options["length"], np.float64), initial=0) <= .06 or bool({"lie", "often", "fly", "vary", "strands", "real"} & set(options)))))
@@ -1749,7 +1749,7 @@ class Mesh:
                 raise Wrong(f"length is in metres, and {long:g} is longer than all it grows on, {body:.3g} from end to end", "2 cm are length=.02")
             if ("other" in by or "often" in by) and (drawn or "other" not in by):
                 raise Wrong("often= is how many of the hairs have the colour other=, where hair grows by numbers", "root= and tip= by line" if drawn else "other=(170, 165, 160)")
-            job = {k: by.pop(k) for k in ("strands", "seed", "vary") if k in by}
+            job = {k: by.pop(k) for k in ("strands", "seed", "vary", "edge") if k in by}
             for k, x in by.items():
                 if k == drawn:
                     continue
@@ -1759,11 +1759,67 @@ class Mesh:
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
             skin = {"v": self.v, "f": self.f.astype(np.uint32), **({} if "locks" in by else self._painted_on())}
             r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **({"head": True} if head else {}), **job)
-            return self._worn(r, mat, real)
+            o, ends = self._worn(r, mat, real), {k: r["arrays"][k].reshape(-1) for k in ("edge_in", "edge_over", "edge_like") if k in r["arrays"]}
+            if ends:
+                o.grew = {"v": skin["v"], "f": skin["f"], **by, **ends}
+            return o
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
         o = self.comb(kind, mat=mat, tris=tris, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
         return o if self.bones is None and not self.shapes else o.hung(self, _strips=True)
+
+    def undercoat(self, *coats, past=None):
+        """A copy whose pictures have what of these coats, each as strands() gave it, lies on the skin itself: their colour, and down too small for strips that thins out `past` metres (by itself, as wide as the
+        coat's own edge) over the bare skin; the normal picture has it too. So nothing shows where strips begin: skin = skin.undercoat(fur, mane). For fur and hair by length=."""
+        for c in coats:
+            if not isinstance(c, Mesh) or "grew" not in c.__dict__:
+                raise Wrong("undercoat() takes what strands() gave of fur or hair by length=, before it is joined to anything", "fur = m.strands(..); m = m.undercoat(fur); (m + fur).write(..)")
+        if self.uv is None or not self.looks:
+            raise Wrong("undercoat() paints on pictures, and this has no " + ("uv" if self.uv is None else "looks"), "m = m.unwrap(2048); m.looks = {..}; m = m.undercoat(fur)")
+        o = self.copy()
+        o.looks = dict(self.looks)
+        for i, name in enumerate(self.mats):
+            look, on = dict(self.looks.get(name, {})), np.asarray(self.mat) == i
+            if not on.any() or "glass" in look:
+                continue
+            part = Mesh(self.v, self.f[on], uv=self.uv[on], n=None if self.n is None else self.n[on], mat=name, _sure=True)
+            size = max([len(x) for x in look.values() if isinstance(x, np.ndarray) and x.ndim >= 2] or [2048])
+            at = part.bake(size=size, want="p n face")
+            is_ = at["face"] >= 0
+            p = at["p"][is_].astype(np.float32)
+            side = part.v[part.f[:, 1:]] - part.v[part.f[:, :1]]
+            flat = part.uv[:, 1:] - part.uv[:, :1]
+            px = float(np.sqrt(np.linalg.norm(np.cross(side[:, 0], side[:, 1]), axis=1).sum() / max(np.abs(flat[:, 0, 0] * flat[:, 1, 1] - flat[:, 0, 1] * flat[:, 1, 0]).sum(), 1e-12)) / size)
+            much, high, hue = np.zeros(len(p), np.float32), np.zeros(len(p), np.float32), np.zeros((len(p), 3), np.float32)
+            for c in coats:
+                r = _job("under", [c.grew, {"at": p, "out": at["n"][is_].astype(np.float32)}], px=px, **({} if past is None else {"past": float(past)}))["arrays"]
+                a = r["much"].reshape(-1)
+                hue += (r["hue"].reshape(-1, 3) - hue) * a[:, None]
+                high, much = high * (1 - a) + r["high"].reshape(-1), much + a - much * a
+            if not much.any():
+                continue
+
+            def picture(key, usual, deep):
+                x = look.get(key, usual)
+                x = np.array([int(x.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
+                x = x if x.dtype == np.uint8 else np.rint(np.clip(x, 0, 1) * 255).astype(np.uint8)
+                if x.ndim >= 2 and len(x) != size:
+                    x = np.repeat(np.repeat(x, size // len(x), 0), size // len(x), 1)
+                return np.array(np.broadcast_to(x, (size, size) + ((x.shape[-1],) if deep else ())))
+            q = np.nonzero(is_)
+            color, rough = picture("color", "#808080", True), picture("rough", .6, False)
+            color[..., :3][q] = np.rint(color[..., :3][q] + (hue - color[..., :3][q]) * much[:, None])
+            rough[q] = np.rint(rough[q] + (184. - rough[q]) * much)
+            relief = np.zeros((size, size), np.float32)
+            relief[q] = high
+            down = part.dented(relief).astype(np.float32)
+            normal = picture("normal", np.array([128, 128, 255], np.uint8), True)
+            w = np.where(much > 0, .85 * much, 0)[:, None]
+            x = (normal[..., :3][q] / 127.5 - 1) * (1 - w) + (down[q] / 127.5 - 1) * w
+            normal[..., :3][q] = np.where(w > 0, np.rint((x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6) * .5 + .5) * 255), normal[..., :3][q])
+            look.update(color=color, rough=rough, normal=normal)
+            o.looks[name] = look
+        return o
 
     def _combed(self, kind, mat, tris, sheets, root="#33261a", tip=None, ends=1, lock=-1, fly=1, wide=8e-5, real=False, **options):
         if kind != "fur" or set(options) - {"strands", "seed", "vary"}:

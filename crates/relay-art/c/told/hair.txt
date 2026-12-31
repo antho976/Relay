@@ -1,27 +1,28 @@
-On your own mesh the same numbers: m.strands("fur", length=, lie=, root= ..); real=True: each hair, beside the .glb as _Groom.abc; its strips are then a node, <name>_Strips. Combed: art_spec("comb"). By numbers at the points of a skin:
+On your own mesh the same numbers: m.strands("fur", length=, lie=, root= ..); real=True: each hair, beside the .glb as _Groom.abc; its strips are then a node, <name>_Strips. Where length falls to 0 fur thins out by itself (edge= metres; 0: cut).
+  skin = skin.undercoat(fur): its colour and finest down on the skin's pictures, or a line is seen. By numbers at the points of a skin:
   np.savez("coat.npz", v=(n, 3) metres, Z up, where the figure stands, f=(m, 3), length=(n,) metres, 0 bare)  and lie=(n, 3) the way it goes, out of the skin as far as it stands;
     density (1), clump, curl, stiff, under (share of wool) 0 to 1, wide metres; lock metres, how wide its parts are (0 none, else a third of its length);
     wave metres, one wave of it (how far: curl; over .7 rings), fly 0 to 1, the share out of its lock;
     root, tip (n, 3) colours as on a screen
     other a second colour, often 0 to 1 the share of hairs that have it: grey among brown
     lamb's wool, open rings: length .025, curl 1, clump .9; tousled: .4, .7; silk: 0, .45
-  Short coats and people's hair, 1 mm to 6 cm: m.strands("hair", the same or lines=): strips of just these hairs, skin seen between. density=1: 200 a cm2, a head; hounds 5, boars .2.
-    To 0 over the last cm: a soft edge at nose, eye, scar. Few, as lashes, stubble: each by itself
+  People's hair, 1 mm to 6 cm: m.strands("hair", the same or lines=): strips of just these hairs, skin seen between. density=1: 200 a cm2, a head; hounds 5, boars .2.
+    To 0 over the last cm: a soft edge. Few, as lashes, stubble: each by itself
   Whiskers, by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
   Hair hides cuts, lids, a mouth. Keep it off: d = ra.strokes(m.v, [lid, mouth]); length = np.minimum(length, .6*np.maximum(d-.0015, 0))
-  view, look, render draw real=True, in clips stiff on the skin; hair="strips", render's cards: far off
+  view, look, render draw real=True, stiff in clips; hair="strips": the cards
 Combed hair, fringe, tail, plait, beard, mane, smooth from near: m.strands("fur", sheets=[s, ..], tris=60000, root=, tip=): s (k, points, 3), lines side by side, root first, just over the skin; the
   hair between them is one body. Its last line on its first: round, as ra.tress(line, wide=) makes a tail or plait's strand (ends=[1, 0, ..]: 0 shut, as tied). lock= m, its broad waves
-Hairs from your own code: lines=(k, points, 3), to a million, root= tip= wide= by hair; past 20000 its strips are cards with them painted on; m.told["stand"]: degrees off the skin
+Hairs from your own code: lines=(k, points, 3), to a million, root= tip= wide= by hair; m.told["stand"]: degrees off the skin
 Loose locks: locks=(k, points, 3), root first; lock=width, 2 to 5 cm, root= .. by lock
   f = Figure("SK_Cat"); f.base("cat.glb", bones=False); f.groom(skin="coat.npz"); f.done()
   A .glb may have them by point as _LENGTH _LIE ..; strands= to 1,000,000
   Fur: tris=120000 at 40 cm, 40000 at 1 m
 f.hair(cut, color, long=1, thick=1, beard=0, ..) on a human(), before f.texture(..); f.groom(kind, color, ..) any head
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
-  dreads cornrows mohawk (bald). groom(): brows lashes beard moustache goatee stubble, fur, mane (on="Collar", way=(x, y, z))
-Colour: "#hex", black ..; tip= root=; streaks= glow=("#hex", .2); gray= wet= vary= 0 to 1; shine=1 to 3
-tris= (long 36000, short 24000)  mat="Hair" (Brows Lashes Beard Fur Mane)  seed= solid=True: thick locks
+  dreads cornrows mohawk. groom(): brows lashes beard moustache goatee stubble, fur, mane (on="Collar", way=(x, y, z))
+Colour: "#hex", black; tip= root=; streaks= glow=("#hex", .2); gray= wet= vary= 0 to 1; shine=1 to 3
+tris=  mat="Hair" (Brows Lashes Beard Fur Mane)  seed= solid=True
 More: art_spec("hair more"): cuts' shapes, wind and swing
 Shape, over the cut's: length metres, long (.2 to 3), thick (.02 to 4) times; part= -1 right to 1 left; back= wave curl clump frizz layers wisps
   stand= fringe under= 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest", metres down, False; high= metres off it; knot, tied

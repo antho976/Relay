@@ -2,6 +2,7 @@
 #include "fuzz/fuzz.h"
 #include "groom/own.h"
 #include "groom/crop.h"
+#include "groom/edge.h"
 static void each(const Floats *l, size_t n) { if (l->n && l->n != n) give_up("not one for each point"); for (size_t i = 0; i < l->n; i++) if (!(AT(*l, i) >= 0.f) || !isfinite(AT(*l, i))) give_up("a number that is none"); }
 static void ways(const V3s *l, size_t n) { if (l->n && l->n != n) give_up("not one for each point"); for (size_t i = 0; i < l->n; i++) for (int c = 0; c < 3; c++) if (!isfinite(AT(*l, i).c[c])) give_up("a way that is none"); }
 int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
@@ -23,6 +24,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
     ways(&o.root, all);
     ways(&o.tip, all);
     ways(&o.other, all);
+    if (!o.points && all <= 4000) {
+        bool near_ = true;
+        for (size_t i = 0; i < all; i++) near_ &= len(AT(o.at, i)) < 1e4f && AT(o.length, i) < 1e3f;
+        GroomEdge e = {0};
+        if (near_) groom_edge(&m, &o, n % 3 ? -1.f : 0.01f * (float)(n % 7), 1, &e);
+        for (size_t i = 0; i < e.like.n; i++) if (AT(e.like, i) >= all || !isfinite(AT(e.in, i)) || !isfinite(AT(e.over, i))) give_up("an end that is none");
+        each(&o.length, all); each(&o.density, all); each(&o.fade, all);
+        ways(&o.lie, all);
+    }
     // Lines of any kind, within a hundred metres as the door has them, as strips and single hairs.
     if (o.points && all <= 300 && o.points <= 24) {
         GroomHairs h = {.n = o.points, .at = o.lines};

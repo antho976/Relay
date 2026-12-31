@@ -23,6 +23,7 @@
 // run: facing
 // run: spoilt 120
 // threads: race 3
+// threads: coated
 // threads: sunken
 // threads: facing
 #define _GNU_SOURCE
@@ -502,6 +503,7 @@ static void coated(void) {
         Mem m;
         mem_open(&m);
         const char *req = few ? "{\"do\": \"coat\", \"tris\": 1000, \"strands\": 40000}" : "{\"do\": \"coat\", \"tris\": 60000, \"strands\": 40000}";
+        for (int k = 0; k < 2; k++) LONG_[k] = few ? .08f : .16f;
         Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
         const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
         const Done o = asked(&m, t, 2, req, &file, 1);
@@ -509,20 +511,6 @@ static void coated(void) {
         const size_t n = sound(&o, req);
         const ImportArray *v = got(&o, "v"), *f = got(&o, "f"), *uv = got(&o, "uv"), *c = got(&o, "color");
         if (!uv || !c || uv->rows != n || c->each != 4) SAY("%s: without its picture", req);
-        // Under its strips lies short hair, each triangle by itself, over the skin but where one hue ends and where few strips lie over it (it would be seen there itself): of so thick a coat over two thirds.
-        Ids used = {0};
-        SIZED(&m, used, v->rows);
-        FILL(used, 0);
-        for (size_t i = 0; i < n * 3; i++) AT(used, (size_t)import_at(f, i / 3, 0, i % 3))++;
-        double under = 0.;
-        for (size_t i = 0; i < n; i++) {
-            double p[3][3], x[3];
-            bool lone = true;
-            for (size_t k = 0; k < 3; k++) { const size_t c0 = (size_t)import_at(f, i, 0, k); lone &= AT(used, c0) == 1; for (size_t q = 0; q < 3; q++) p[k][q] = import_at(v, c0, 0, q); }
-            for (int q = 0; q < 3; q++) { const int r = (q + 1) % 3, s = (q + 2) % 3; x[q] = (p[1][r] - p[0][r]) * (p[2][s] - p[0][s]) - (p[1][s] - p[0][s]) * (p[2][r] - p[0][r]); }
-            if (lone) under += sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) / 2.;
-        }
-        if (!few && under < .67 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
         size_t all = 0, right = 0;
         for (size_t i = 0; i < n; i++) {
             double z = 0., x = 0., y = 0.;
@@ -534,12 +522,13 @@ static void coated(void) {
             all++;
             right += (import_at(c, row, col, 2) > import_at(c, row, col, 0)) == (z > 0.);
         }
-        if (all < 200 || right * 100 < all * 98) SAY("%s: %zu of %zu triangles have the colour said there", req, right, all);
+        if (all < 200 || right * 100 < all * (few ? 90 : 98)) SAY("%s: %zu of %zu triangles have the colour said there", req, right, all);
         const Tree *l = jot_get(o.d.say, "wrong");
         const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
         if (few ? !strstr(said, "tris=1000 are few") : *said != 0) SAY("%s: said \"%s\"", req, said);
         mem_close(&m);
     }
+    for (int k = 0; k < 2; k++) LONG_[k] = .16f;
     make_close(t);
 }
 
@@ -585,9 +574,60 @@ static void haired(void) {
     mem_close(&m);
     make_close(t);
 }
-/// Few triangles are said to be few where that is seen: never of hair that lies flat, and of long hair only when bare skin is left, for what they are enough for wears its hairs on wider strips.
+/// Where a coat ends the skin is painted with it, the more the nearer, and nothing further out; what does not fit is refused.
+static void undercoated(void) {
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    Bytes was = {0};
+    Mem keep;
+    mem_open(&keep);
+    for (unsigned threads = 1; threads < 5; threads += 3) for (int wrong = 0; wrong < 4; wrong++) {
+        Mem m;
+        mem_open(&m);
+        for (int k = 0; k < 2; k++) LONG_[k] = k ? .08f : 0.f;
+        Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
+        const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+        const Done c = asked(&m, t, threads, "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 20000, \"edge\": 0.01}", &file, 1);
+        if (c.why) { SAY("a coat with an edge: %s", c.why); break; }
+        const ImportArray *in = got(&c, "edge_in"), *over = got(&c, "edge_over"), *like = got(&c, "edge_like");
+        if (!in || !over || !like) { SAY("a coat does not say %s", "where it ends"); break; }
+        Floats i_ = {0}, o_ = {0};
+        Ids l_ = {0};
+        for (size_t v = 0; v < a.v.n; v++) { PUSH(&m, i_, (float)import_at(in, v, 0, 0)); PUSH(&m, o_, (float)import_at(over, v, 0, 0)); PUSH(&m, l_, wrong == 1 ? 1u << 30 : (uint32_t)import_at(like, v, 0, 0)); }
+        lay(&a, "edge_in", i_.p, i_.n, 1, 1, 'f', 4);
+        lay(&a, "edge_over", o_.p, o_.n, 1, 1, 'f', 4);
+        if (wrong != 2) lay(&a, "edge_like", l_.p, l_.n, 1, 1, 'u', 4);
+        Ball b = {.m = &m};
+        V3s at = {0};
+        for (int k = 0; k < 4000; k++) { const float z = 1.f - 2.f * ((float)k + .5f) / 4000.f, r = sqrtf(1.f - z * z), f = 2.399963f * (float)k; PUSH(&m, at, mul(v3(r * cosf(f), r * sinf(f), z), .1f)); }
+        if (wrong == 3) AT(at, 7).c[1] = NAN;
+        lay(&b, "at", at.p, at.n, 1, 3, 'f', 4);
+        const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
+        const Done o = asked(&m, t, threads, "{\"do\": \"under\", \"px\": 0.0004}", files, 2);
+        if (wrong & 1) { if (!o.why) SAY("under takes %s", wrong == 1 ? "a point that is none" : "a place that is no number"); mem_close(&m); continue; }
+        if (o.why) { SAY("under: %s", o.why); break; }
+        const ImportArray *much = got(&o, "much"), *hue = got(&o, "hue"), *high = got(&o, "high");
+        if (!much || !hue || !high || much->rows != at.n) { SAY("under gives %s", "not all"); break; }
+        double hair = 0., bare = 0.;
+        size_t hairs = 0, bares = 0;
+        Bytes all = {0};
+        for (size_t k = 0; k < at.n; k++) {
+            const double x = import_at(much, k, 0, 0), h = import_at(high, k, 0, 0);
+            if (!(x >= 0. && x <= 1.) || !(h >= 0. && h < 1e-3)) SAY("under: place %zu is painted %g", k, x);
+            const float f = (float)x;
+            for (size_t q = 0; q < sizeof f; q++) PUSH(&keep, all, ((const uint8_t *)&f)[q]);
+            if (AT(at, k).c[2] > .03f) { hair += x; hairs++; } else if (AT(at, k).c[2] < -.09f) { bare += x; bares++; }
+        }
+        if (hair / (double)hairs < .8 || bare / (double)bares > .001) SAY("under: %.2f of the hue under the hair, %.3f far from it", hair / (double)hairs, bare / (double)bares);
+        if (!wrong) { if (was.n && (was.n != all.n || memcmp(was.p, all.p, all.n))) SAY("under is not alike on %s", "one thread and on many"); was = all; }
+        mem_close(&m);
+    }
+    for (int k = 0; k < 2; k++) LONG_[k] = .16f;
+    mem_close(&keep);
+    make_close(t);
+}
+/// Few triangles are said to be few where bare skin is left (looked at on a red ball): soon of hair of 6 mm, and of long hair, which wears its hairs on wider strips, late.
 static void few(void) {
-    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, false}, {{.24f, .06f}, 3000, false}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
+    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, true}, {{.06f, .06f}, 20000, false}, {{.24f, .06f}, 3000, true}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
     for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
         Mem m;
@@ -845,7 +885,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();
     else if (!strcmp(argv[1], "drawn")) drawn();
-    else if (!strcmp(argv[1], "coated")) { coated(); few(); haired(); }
+    else if (!strcmp(argv[1], "coated")) { coated(); few(); undercoated(); haired(); }
     else if (!strcmp(argv[1], "furred")) furred();
     else if (!strcmp(argv[1], "sunken")) sunken();
     else if (!strcmp(argv[1], "sheets")) sheets();

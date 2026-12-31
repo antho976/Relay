@@ -11,6 +11,7 @@ typedef struct {
     V3s at; Tris tris;
     Floats length, density, clump, curl, stiff, under, wide, lock, wave, fly, often;
     V3s lie, root, tip, other;                  // other: what `often`, 0 to 1, of the hairs have for a colour instead of the two before it
+    Floats fade;                                // of no file (edge.h): 1 in the midst of a coat, less where it runs out, and hair is finer there
     V3s lines; size_t points;                   // the hairs themselves, so many points each; `wide`, `root` and `tip` are then one a line
     bool locks;                                 // each line is the middle of a lock, to be filled with hairs (locks.h), and every number is one a line
 } GroomOwn;
