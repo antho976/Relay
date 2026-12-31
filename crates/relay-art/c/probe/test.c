@@ -284,6 +284,10 @@ static void planted(unsigned threads) {
     put(m, "a crumb", &l, NULL, "in_air", v3(.405f, .005f, .205f), .002f, threads);
 
     l = sound(m);
+    box(m, &l.p[0], v3(-.02f, -.02f, .13f), v3(.02f, .02f, .17f), 1, false, .3f);
+    put(m, "one let deep into the body", &l, NULL, NULL, none, 0.f, threads);
+
+    l = sound(m);
     { V3 *p = &AT(l.p[0].at, 5 * 169 + 84); p->c[2] += .15f; put(m, "a spike", &l, NULL, "spike", *p, .001f, threads); }
 
     // Two walls on one foot, 0.4 mm between them.
@@ -493,11 +497,29 @@ static void drawn_out(Mem *m, unsigned threads) {
         hold(found(&o, "uv_stretch") && loud(&o, "uv_stretch") == (k == 1), k ? "broad cards drawn out are not told" : "strips of hair drawn out are told");
     }
 }
+/// A lock of fur that runs out in one point far off: cut out by its picture nobody sees that point, and of solid stuff it is a spike.
+static void runs_out(Mem *m, unsigned threads) {
+    for (int k = 0; k < 2; k++) {
+        enum { WIDE = 9, LONG = 20 };
+        Parts l = {0};
+        Part p = {.name = "fur", .more = k ? ",\"doubleSided\":true" : ",\"alphaMode\":\"MASK\",\"doubleSided\":true"};
+        for (uint32_t r = 0; r < LONG; r++) for (uint32_t c = 0; c < WIDE; c++) point(m, &p, v3(.01f * (float)c, 0.f, .01f * (float)r), (float)c / 9.f, .5f * (float)r / 20.f);
+        for (uint32_t r = 0; r + 1 < LONG; r++) for (uint32_t c = 0; c + 1 < WIDE; c++) { const uint32_t a = r * WIDE + c; face(m, &p, a, a + 1, a + 1 + WIDE); face(m, &p, a, a + 1 + WIDE, a + WIDE); }
+        const uint32_t end = point(m, &p, v3(.04f, 0.f, .45f), .5f, 1.f), last = (LONG - 1) * WIDE;
+        for (uint32_t c = 0; c + 1 < WIDE; c++) face(m, &p, last + c, last + c + 1, end);
+        PUSH(m, l, p);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "a lock is not read");
+        hold(loud(&o, "spike") == (k == 1), k ? "a spike of solid stuff is not told" : "a lock's own end is told as a spike");
+    }
+}
 /// What a maker plainly meant is no fault: nothing of it is told but to who asks (c/cloud/78.md). Each beside the same where it is one.
 static void meant(unsigned threads) {
     Mem own, *m = &own;
     mem_open(m);
     drawn_out(m, threads);
+    runs_out(m, threads);
     // A leaf, a card of cloth, drawn from both sides and from one; and one that lies on a wall, where nobody gets behind it.
     for (int k = 0; k < 3; k++) {
         Parts l = {0};

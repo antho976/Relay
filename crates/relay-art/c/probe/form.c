@@ -2,6 +2,7 @@
 #include <float.h>
 #include <stdlib.h>
 #include "base/sort.h"
+#include "mesh/winding.h"
 #include "probe/probe.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
@@ -596,10 +597,13 @@ static void spikes(Work *w) {
         const Edge x = w->e.ends.p[e];
         const uint32_t t = edge_face(w, e, 0), p = AT(o->piece, t);
         const double usual = AT(all, p) / (double)AT(count, p);
+        const ProbeMat *mat = mat_of(w, part_of(w, t));
+        const bool strip = mat && (mat->cut || mat->blend) && AT(o->pieces, p).open;
         for (int k = 0; k < 2; k++) {
             const uint32_t v = x.v[k];
             const float high = len(sub(AT(s->at, v), sum.p[v]));
-            if (told.p[v] || many.p[v] < 3 || high < 2.5f * far.p[v] || high < 0.01f * o->big || (double)high < 4. * usual) continue;
+            // A strip cut out by its picture ends in a point nobody sees: the picture is not there any more.
+            if (told.p[v] || strip || many.p[v] < 3 || high < 2.5f * far.p[v] || high < 0.01f * o->big || (double)high < 4. * usual) continue;
             told.p[v] = 1;
             PUSH(m, at, ((ProbeSpot){AT(s->at, v), high, 1, part_of(w, t), NULL}));
         }
@@ -748,18 +752,50 @@ static void loose(Work *w) {
         Near h;
         if (probe_near(&o->tree, s.at, gap.p[k], other, &x, &h)) gap.p[k] = h.d;
     }
+    // One that lies whole inside another, a tooth let deep into a closed gum, touches no surface and yet hangs nowhere. Asked of what is not
+    // near anything alone, against all that is: a closed skin goes round what is in it once, also one that is made of several stuffs.
+    Flags in = {0};
+    SIZED(m, in, groups.n);
+    FILL(in, 0);
+    #define ALOFT(i) ((i) != main_ && AT(groups, i).low > w->floor + 2.f * near_ && AT(gap, i) > mostf(0.003f * o->big, 1.5f * near_))
+    size_t far_ = 0;
+    for (size_t i = 0; i < groups.n; i++) far_ += ALOFT(i);
+    if (far_) {
+        enum { LOOKS = 9 };
+        Mem own;
+        mem_open(&own);
+        Tri3s rest = {0};
+        for (size_t f = 0; f < o->piece.n; f++) if (!ALOFT(AT(slot, AT(group, o->piece.p[f])))) PUSH(&own, rest, tri_of(&o->mesh, f));
+        const Winding round_ = winding_new(&own, rest, w->threads);
+        Ids seen = {0}, held = {0}, passed = {0};
+        SIZED(&own, seen, groups.n);
+        SIZED(&own, held, groups.n);
+        SIZED(&own, passed, groups.n);
+        FILL(seen, 0);
+        FILL(held, 0);
+        FILL(passed, 0);
+        for (size_t i = 0; i < asks.n; i++) {
+            const size_t k = AT(slot, AT(group, asks.p[i].piece));
+            if (!ALOFT(k) || AT(passed, k)++ % (points.p[k] / LOOKS + 1)) continue;
+            seen.p[k]++;
+            held.p[k] += winding_at(&round_, asks.p[i].at) > .9f;
+        }
+        for (size_t i = 0; i < groups.n; i++) in.p[i] = held.p[i] && held.p[i] * 2 > seen.p[i];
+        mem_close(&own);
+    }
     ProbeSpots air = {0};
     Flags flies = {0};
     SIZED(m, flies, groups.n);
     FILL(flies, 0);
     for (size_t i = 0; i < groups.n; i++) {
         const Group *x = &groups.p[i];
-        if (i == main_ || x->low <= w->floor + 2.f * near_ || gap.p[i] <= mostf(0.003f * o->big, 1.5f * near_)) continue;
+        if (!ALOFT(i) || in.p[i]) continue;
         const float down = x->low - w->floor;
         const ProbePiece *p = &AT(o->pieces, x->piece);
         PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("a piece %s across, %s%s from the nearest thing", probe_mm(m, (double)len(sub(p->hi, p->lo))), probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));
         flies.p[i] = 1;
     }
+    #undef ALOFT
     // A lamp's shade, a firefly, the hands of a watch hang so by right, and a cone on ground that is not there: of one alone nobody can tell. But where ten and
     // more pieces of the same stuff are there and nine in ten of them touch something, the few that do not were forgotten: no blades of grass, and
     // with something of the model under them that they should lie on, for else the ground they stand on is not in the file.
