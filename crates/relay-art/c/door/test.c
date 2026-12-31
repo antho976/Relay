@@ -373,6 +373,48 @@ static void coated(void) {
     make_close(t);
 }
 
+/// Each hair by itself: as many as were asked for come back, go into a file an engine reads, and what is broken on the way is refused with its reason.
+static void haired(void) {
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    Mem m;
+    mem_open(&m);
+    Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
+    const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+    const Done o = asked(&m, t, 2, "{\"do\": \"coat\", \"tris\": 60000, \"strands\": 9000, \"real\": true}", &file, 1);
+    if (o.why) SAY("real hair: %s", o.why);
+    static const char *const OF[] = {"hair_many", "hair_at", "hair_wide", "hair_color"};
+    struct { ImportArray *p; size_t n, cap; } all = {0};
+    for (int k = 0; k < 4; k++) { const ImportArray *x = got(&o, OF[k]); if (!x) SAY("real hair without %s", OF[k]); PUSH(&m, all, *x); }
+    const size_t many = AT(all, 0).rows;
+    if (many < 8500 || many > 9500) SAY("%zu real hairs of 9000", many);
+    Ids group = {0};
+    SIZED(&m, group, many);
+    FILL(group, 0);
+    ImportArray g = {.p = (const uint8_t *)group.p, .rows = many, .deep = 1, .each = 1, .kind = 'u', .size = 4};
+    snprintf(g.name, sizeof g.name, "hair_group");
+    PUSH(&m, all, g);
+    static const char REQ[] = "{\"do\": \"groom\"}";
+    const Bytes hair = import_npz_of(&m, all.p, all.n);
+    const Done whole = asked(&m, t, 2, REQ, &hair, 1);
+    if (whole.why || whole.glb.n < 9000 * 12 || memcmp(whole.glb.p, "Ogawa", 5)) SAY("real hair as a file: %s, %zu bytes", whole.why ? whole.why : "", whole.glb.n);
+    // One array fewer; one hair fewer; a point that is no number; none at all.
+    for (int k = 0; k < 4; k++) {
+        const ImportArray was = AT(all, 1);
+        const size_t n = all.n;
+        float *at = (float *)(void *)(uintptr_t)was.p;
+        const float x = at[7];
+        if (k == 0) all.n--;
+        if (k == 1) AT(all, 0).rows = AT(all, 4).rows = many - 1;
+        if (k == 2) at[7] = NAN;
+        const Bytes b = k == 3 ? file : import_npz_of(&m, all.p, all.n);
+        const Done d = asked(&m, t, 2, REQ, &b, 1);
+        if (!d.why) SAY("broken hair %d is written", k);
+        printf("%d: %s\n", k, d.why);
+        all.n = n; at[7] = x; AT(all, 0).rows = AT(all, 4).rows = many;
+    }
+    mem_close(&m);
+    make_close(t);
+}
 /// Few triangles are said to be few where that is seen: never of hair that lies flat, and of long hair though most of the skin has short.
 static void few(void) {
     static const struct { float long_[2]; bool says; } TRY[] = {{{.06f, .06f}, false}, {{.24f, .06f}, true}, {{.2f, .2f}, true}};
@@ -562,7 +604,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();
     else if (!strcmp(argv[1], "drawn")) drawn();
-    else if (!strcmp(argv[1], "coated")) { coated(); few(); }
+    else if (!strcmp(argv[1], "coated")) { coated(); few(); haired(); }
     else if (!strcmp(argv[1], "furred")) furred();
     else if (!strcmp(argv[1], "spoilt")) spoilt((uint32_t)n);
     else if (!strcmp(argv[1], "race") && n > 0 && n < 9) {

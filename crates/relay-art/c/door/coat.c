@@ -2,6 +2,7 @@
 // Its colours are in its pictures, for a maker's mesh has no colours of points that every viewer draws.
 #include "door/door.h"
 #include "file/png.h"
+#include "groom/abc.h"
 #include "groom/cards.h"
 #include "groom/own.h"
 #include "groom/strip.h"
@@ -26,17 +27,67 @@ static const char *shown(Door *d, const char *name, const Bytes *png) {
     door_give(d, name, p.px.p, p.high, p.wide, png_channels(p.kind), 'u', 1);
     return NULL;
 }
+/// Its hairs one by one, metres and Z up; and what an engine is told of them.
+static void hairs(Door *d, const Groom *g) {
+    Mem *m = d->m;
+    GroomBunch b = groom_bunch(m, g, d->threads);
+    JsonOut o = json_out(m, false);
+    Json said;
+    JsonWrong w;
+    groom_bunch_said(&o, g, &b);
+    if (!json_read(m, o.to.p, o.to.n, &said, &w)) give_up(w.why);
+    jot_set(m, d->say, "hair", jot_of(m, &said));
+    for (size_t i = 0; i < b.at.n; i++) { V3 *p = &AT(b.at, i); *p = v3(p->c[0] / 100.f, -p->c[1] / 100.f, p->c[2] / 100.f); AT(b.wide, i) /= 100.f; }
+    door_give(d, "hair_many", b.counts.p, b.counts.n, 1, 1, 'u', 4);
+    door_give(d, "hair_at", b.at.p, b.at.n, 1, 3, 'f', 4);
+    door_give(d, "hair_wide", b.wide.p, b.wide.n, 1, 1, 'f', 4);
+    door_give(d, "hair_color", b.color.p, b.color.n, 1, 3, 'f', 4);
+}
+const char *door_groom(Door *d, Bytes *abc) {
+    Mem *m = d->m;
+    static const struct { const char *name; size_t each; } OF[] = {{"hair_many", 1}, {"hair_at", 3}, {"hair_wide", 1}, {"hair_color", 3}, {"hair_group", 1}};
+    const ImportArray *a[5] = {0};
+    const char *why;
+    for (size_t k = 0; k < 5; k++) {
+        const ImportArray *is = door_any(d, OF[k].name);
+        if (!is) return jot_fmt(m, "groom wants the array `%s` as well", OF[k].name);
+        SPOT(a, k) = door_array(m, &d->in.p[0], OF[k].name, k < 2 ? is->rows : k < 4 ? a[1]->rows : a[0]->rows, 1, OF[k].each, &why);       // one of each point, the last one of each hair
+        if (!SPOT(a, k)) return why ? why : "groom takes one file of arrays";
+    }
+    Ids many = {0}, group = {0}, guide = {0};
+    V3s at = {0}, color = {0};
+    Floats wide_ = {0};
+    size_t sum = 0;
+    for (size_t i = 0; i < a[0]->rows; i++) {
+        const double n = import_at(a[0], i, 0, 0), of = import_at(a[4], i, 0, 0);
+        if (!(n >= 2. && n <= 1000.) || !(of >= 0. && of < 1000.)) return jot_fmt(m, "hair %zu has %g points and is of group %g: 2 to 1000 points", i, n, of);
+        PUSH(m, many, (uint32_t)n); PUSH(m, group, (uint32_t)of); PUSH(m, guide, 0);
+        sum += place(n);
+    }
+    if (!many.n || sum != a[1]->rows) return jot_fmt(m, "the hairs have %zu points by `hair_many`, and `hair_at` has %zu", sum, a[1]->rows);
+    for (size_t i = 0; i < sum; i++) {
+        V3 p, c;
+        for (size_t k = 0; k < 3; k++) { p.c[k] = (float)import_at(a[1], i, 0, k); c.c[k] = (float)import_at(a[3], i, 0, k); }
+        const float w = (float)import_at(a[2], i, 0, 0);
+        for (size_t k = 0; k < 3; k++) if (!(fabsf(p.c[k]) < 1e4f) || !(fabsf(c.c[k]) < 1e4f) || !(w >= 0.f && w < 1.f)) return jot_fmt(m, "point %zu of the hairs is no number, or nowhere near", i);
+        PUSH(m, at, v3(p.c[0] * 100.f, -p.c[1] * 100.f, p.c[2] * 100.f)); PUSH(m, color, c); PUSH(m, wide_, w * 100.f);
+    }
+    *abc = groom_curves(m, many, at, wide_, color, group, guide);
+    return NULL;
+}
 const char *door_coat(Door *d) {
     Mem *m = d->m;
-    const DoorIn *in = &d->in.p[0];
+    // Its numbers are at the points of the skin, or in a file of their own: lines that are the hairs themselves.
+    const DoorIn *in = &d->in.p[0], *drawn = &d->in.p[d->in.n - 1];
     Mesh skin = in->mesh;
     Text t;
     const char *mat = jot_word(jot_get(d->req, "mat"), &t) && t.n ? jot_word_of(m, t) : "Fur", *why = NULL;
-    const double tris = door_real(d, "tris", 40000.), strands = door_real(d, "strands", 0.), seed = door_real(d, "seed", 0.);
+    const double tris = door_real(d, "tris", 40000.), strands = door_real(d, "strands", 0.), seed = door_real(d, "seed", 0.), vary = door_real(d, "vary", 0.25);
     if (!(tris >= 200. && tris <= 2e6)) return jot_fmt(m, "tris is how many triangles its strips may have, 200 to 2000000, not %g", tris);
     if (!(strands >= 0. && strands <= 2e6)) return jot_fmt(m, "strands is how many hairs it is made of, 2000000 at most, not %g", strands);
+    if (!(vary >= 0. && vary <= 2.)) return jot_fmt(m, "vary is how much one hair is lighter than the next, 0 to 2 and .25 as a rule, not %g", vary);
     GroomOwn numbers;
-    if (!groom_own_read(m, in->raw.p, in->raw.n, "the coat", &numbers, &why)) return why;
+    if (!groom_own_read(m, drawn->raw.p, drawn->raw.n, "the coat", &numbers, &why)) return why;
     skin.layers.n = 0;
     Ids one = {0};
     SIZED(m, one, faces_of(&skin));
@@ -54,6 +105,7 @@ const char *door_coat(Door *d) {
     r.metres.c[0] = (RRealOpt){0};
     r.tris = (RU32Opt){true, (uint32_t)tris};
     if (strands > 0.) r.strands = (RU32Opt){true, (uint32_t)strands};
+    r.look.vary = (float)vary;
     r.seed = seed >= 0. && seed < 4e9 ? (uint32_t)seed : 0;
     const GroomWith with = {.own = &numbers, .threads = d->threads};
     Groom *g = NULL;
@@ -63,6 +115,7 @@ const char *door_coat(Door *d) {
     const GroomCards c = groom_cards(m, all, &f, mat, 1., (Reals){0}, &(GroomCardsWith){NULL, fewer, d->threads, true});
     const GroomPiece *p = &AT(c.lods, 0);
     if (!p->tris.n) return "nothing grows on it: length is 0 at every point";
+    if (jot_get(d->req, "real")->kind == JSON_TRUE) hairs(d, g);
     V2s uv = {0};
     V3s up = {0};
     for (size_t i = 0; i < p->tris.n; i++) for (int k = 0; k < 3; k++) { const uint32_t v = AT(p->tris, i).v[k]; PUSH(m, uv, AT(p->uv, v)); PUSH(m, up, AT(p->up, v)); }

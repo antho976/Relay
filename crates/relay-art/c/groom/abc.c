@@ -14,8 +14,9 @@ enum { GUIDE = 14, ONES = 256 };                                 // points of a 
 
 static bool is_of(const Groom *g, const char *const *kinds, size_t n) { for (size_t i = 0; i < n; i++) if (!strcmp(g->kind, kinds[i])) return true; return false; }
 static const char *const CHIN[4] = {"beard", "moustache", "goatee", "stubble"}, *const COAT[2] = {"fur", "mane"}, *const EYES[2] = {"brows", "lashes"};
-/// How many strands of a groom go into a game: of a head some fifty thousand, and thicker so that they cover as much.
-static size_t most_strands(const Groom *g) { return is_of(g, COAT, 2) ? 200000 : is_of(g, EYES, 2) ? SIZE_MAX : is_of(g, CHIN, 4) ? 27000 : 50000; }
+/// How many strands of a groom go into a game: of a head some fifty thousand, and thicker so that they cover as much. By a
+/// maker's own numbers all: nothing lies under them, and how many there are was said.
+static size_t most_strands(const Groom *g) { return g->own.n ? SIZE_MAX : is_of(g, COAT, 2) ? 200000 : is_of(g, EYES, 2) ? SIZE_MAX : is_of(g, CHIN, 4) ? 27000 : 50000; }
 /// How much darker a hair is made for lying alone on a skin, where the engine reckons it among others as pale as itself.
 static float alone(const Groom *g) { return is_of(g, EYES, 2) ? 2.25f : is_of(g, CHIN, 4) ? 1.3f : 1.f; }
 static float tapered(float u) { return 1.f - 0.75f * ease((u - 0.55f) / 0.45f); }        // render/comb.c's
@@ -146,12 +147,12 @@ static void needed(Mem *m, const V3 *line, size_t n, float off, Parts *left, Fla
 /// Of a coat's strands the share a game has, by how long each is: there are the skin's own layers under them, so where it is long a few tufts of
 /// thick ones do, and where it is short, on a face, nearly all are there and as fine as they are.
 static float thinned(const Groom *g, size_t i) {
+    if (g->own.n) return 1.f;
     const GroomRoot *r = &AT(g->roots, i);
     const float long_ = AT(g->tie, r->by[0]).c[2] / g->cm;
     return mix(1.f, 0.32f, ease((long_ - 1.3f) / 3.2f)) * mix(1.f, 0.75f, ease(2.f * r->wide - 1.f));
 }
-/// Strands as a game has them, in its centimetres and axes. guides: lines that are not drawn; the engine moves those.
-typedef struct { Ids counts; V3s at, color; Floats wide; size_t guides; } Bunch;
+typedef GroomBunch Bunch;
 LIST(Bunch, Bunches);
 typedef struct { Mem *m; const Groom *g; GroomStrands s; Ids stays; Flags under; Floats shares; float less, more; bool coat; Bunches out; } Bunching;
 static V3 unreal(V3 p) { return v3(p.c[0] * 100.f, -p.c[1] * 100.f, p.c[2] * 100.f); }
@@ -210,7 +211,7 @@ static void joined(Mem *m, Bunch *to, const Bunch *b) {
     JOIN(m, to->color, b->color);
     JOIN(m, to->wide, b->wide);
 }
-static Bunch bunch(Mem *m, const Groom *g, unsigned threads) {
+Bunch groom_bunch(Mem *m, const Groom *g, unsigned threads) {
     const size_t all = g->roots.n, want = least_of(all, most_strands(g));
     Mem own;
     mem_open(&own);
@@ -243,14 +244,42 @@ static Bunch bunch(Mem *m, const Groom *g, unsigned threads) {
     return b;
 }
 static void three(JsonOut *o, const float *x, size_t n) { json_open(o, '['); for (size_t i = 0; i < n; i++) json_real32(o, x[i]); json_close(o, ']'); }
+/// What the engine is told of one.
+#define WHOLE(k, x) do { json_key(o, k); json_whole(o, x); } while (0)
+#define REAL(k, x) do { json_key(o, k); json_real32(o, x); } while (0)
+void groom_bunch_said(JsonOut *o, const Groom *g, const Bunch *b) {
+    float wide_ = 0.f;
+    for (size_t k = 0; k < b->wide.n; k++) wide_ = mostf(wide_, AT(b->wide, k));
+    json_open(o, '{');
+    json_key(o, "kind");
+    json_say(o, g->kind);
+    json_key(o, "mat");
+    json_say(o, g->mat);
+    WHOLE("strands", b->counts.n - b->guides);
+    WHOLE("guides", b->guides);
+    WHOLE("of", g->roots.n);
+    WHOLE("points", b->at.n);
+    REAL("wide_mm", roundf(wide_ * 1000.f) / 100.f);
+    REAL("shine", g->look.shine);
+    REAL("wet", g->look.wet);
+    REAL("gray", g->look.gray);
+    json_key(o, "color");
+    three(o, g->look.color.c, 3);
+    json_key(o, "coat");
+    json_word(o, groom_is_coat(g) ? "true" : "false");
+    if (g->own.n) { json_key(o, "own"); json_word(o, "true"); }  // by a maker's own numbers: its colours are as they are meant, and nothing lies under it
+    REAL("thin", groom_thin(g));
+    json_key(o, "glow");
+    if (g->look.glow.is) { const float x[4] = {g->look.glow.v.a.c[0], g->look.glow.v.a.c[1], g->look.glow.v.a.c[2], g->look.glow.v.b}; three(o, x, 4); }
+    else json_word(o, "null");
+    json_close(o, '}');
+}
 bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json *said) {
     Mem own;
     mem_open(&own);
     Bunch all = {0};
     Ids group = {0}, guide = {0};
     JsonOut o = json_out(&own, false);
-#define WHOLE(k, x) do { json_key(&o, k); json_whole(&o, x); } while (0)
-#define REAL(k, x) do { json_key(&o, k); json_real32(&o, x); } while (0)
     json_open(&o, '[');
     uint32_t some = 0;
     size_t guides = 0;
@@ -259,36 +288,12 @@ bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json 
         if (!g->roots.n) continue;
         Mem one;
         mem_open(&one);
-        const Bunch b = bunch(&one, g, threads);
-        float wide_ = 0.f;
-        for (size_t k = 0; k < b.wide.n; k++) wide_ = mostf(wide_, AT(b.wide, k));
+        const Bunch b = groom_bunch(&one, g, threads);
         for (size_t k = 0; k < b.counts.n; k++) { PUSH(&own, group, some); PUSH(&own, guide, k < b.guides); }
         joined(&own, &all, &b);
         guides += b.guides;
         some++;
-        json_open(&o, '{');
-        json_key(&o, "kind");
-        json_say(&o, g->kind);
-        json_key(&o, "mat");
-        json_say(&o, g->mat);
-        WHOLE("strands", b.counts.n - b.guides);
-        WHOLE("guides", b.guides);
-        WHOLE("of", g->roots.n);
-        WHOLE("points", b.at.n);
-        REAL("wide_mm", roundf(wide_ * 1000.f) / 100.f);
-        REAL("shine", g->look.shine);
-        REAL("wet", g->look.wet);
-        REAL("gray", g->look.gray);
-        json_key(&o, "color");
-        three(&o, g->look.color.c, 3);
-        json_key(&o, "coat");
-        json_word(&o, groom_is_coat(g) ? "true" : "false");
-        if (g->own.n) { json_key(&o, "own"); json_word(&o, "true"); }  // by a maker's own numbers: its colours are as they are meant, and nothing lies under it
-        REAL("thin", groom_thin(g));
-        json_key(&o, "glow");
-        if (g->look.glow.is) { const float x[4] = {g->look.glow.v.a.c[0], g->look.glow.v.a.c[1], g->look.glow.v.a.c[2], g->look.glow.v.b}; three(&o, x, 4); }
-        else json_word(&o, "null");
-        json_close(&o, '}');
+        groom_bunch_said(&o, g, &b);
         mem_close(&one);
     }
     json_close(&o, ']');
@@ -298,8 +303,10 @@ bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json 
     o = json_out(m, false);
     json_open(&o, '{');
     *file = groom_curves(m, all.counts, all.at, all.wide, all.color, group, guide);
-    WHOLE("strands", all.counts.n - guides);
-    WHOLE("points", all.at.n);
+    json_key(&o, "strands");
+    json_whole(&o, all.counts.n - guides);
+    json_key(&o, "points");
+    json_whole(&o, all.at.n);
     json_key(&o, "mb");
     json_real(&o, round((double)file->n / 1e4) / 100.);
     json_key(&o, "groups");

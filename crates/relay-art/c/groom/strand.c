@@ -110,6 +110,10 @@ size_t groom_points(const Groom *g) {
     if (s->wave.c[0] > 0.02f) turn = leastf(turn, s->wave.c[1]);
     if (s->curl.c[0] > 0.02f) turn = leastf(turn, s->curl.c[1]);
     size_t x = place((double)mostf(s->long_ / turn * 9.f, s->long_ / 0.9f));
+    // Of a maker's own waves: enough for the closest of them to be round.
+    float turns = 0.f;
+    for (size_t i = 0; i < g->waves.n; i++) turns = mostf(turns, AT(g->tie, i).c[2] / AT(g->waves, i));
+    if (g->waves.n) x = between(place((double)(turns * 14.f)), 20, 72);
     if (g->n > 120) give_up("a guide of more points than a strand may have");
     return between(x, g->n, 120);
 }
@@ -298,7 +302,66 @@ static V3 in_part(const Groom *g, const Led *led, const Led *mid, uint32_t part,
     return add(q, add(mul(across, aside * more), mul(up, 0.13f * long_ * (OWN(135) - 0.25f) * more)));
 #undef OWN
 }
+/// A hair whose waves are as long as a maker said. It goes as a brook does: what swings to and fro is the way it goes, not how far it is off a line, so no hair
+/// is longer for its waves, and the more it curls the nearer it comes to rings. The hairs of a lock swing together and drift apart toward its end; the next lock
+/// swings elsewhere, in another sheet, wider or closer; and what is out of its lock swings by itself.
+static void strand_waved(const Groom *g, const GroomPosed *p, const Lines *locks, uint32_t i, V3 *out) {
+    const GroomRoot *r = &AT(g->roots, i);
+    const size_t n = p->n;
+    const uint32_t seed = g->seed, small = r->lock[1], lock = r->part ? r->part - 1 : r->lock[0], salt = r->part ? 140 : 160;
+    const Led led = led_of(g, p, r), mid = r->part ? led_of(g, p, &AT(g->parts, r->part - 1)) : (Led){0};
+    const bool locked = locks->lie.n > 0, loose = r->loose;
+    const V3 *raws = locked ? SPAN(locks->raw, r->lock[1] * n, n) : NULL, *laid = locked ? SPAN(locks->lie, r->lock[1] * n, n) : NULL, mine = own_of(g, r);
+    float wave = 0.f, all = 0.f, f[8];
+    for (int k = 0; k < 3; k++) { wave += r->w[k] * AT(g->waves, r->by[k]); all += r->w[k] * groom_long(led.at[k], n); }
+#define LOCK(k) luck_of(seed, lock, salt + (k))
+    for (uint32_t k = 0; k < 8; k++) f[k] = luck_of(seed, i, 30 + k);
+    const float end = r->long_ * (r->part && !loose ? 1.f - 0.22f * LOCK(0) : 1.f), long_ = all * end, clump = mine.c[0], curl = mine.c[1];
+    // How far the hairs of a lock differ from one another: the less the more they clump.
+    const float apart = 1.25f - clump;
+    // How far the way swings, radians: at 1 past a right angle, where one wave touches the next. Over 0.7 it goes round and round as well.
+    const float swing = 2.05f * leastf(curl, 0.8f) / 0.8f * (loose ? 0.25f + 0.65f * f[2] : (0.65f + 0.6f * LOCK(1)) * (1.f + 0.22f * apart * chance(seed, i, 45)));
+    const float rings = ease((curl - 0.7f) / 0.3f), hand = LOCK(2) < 0.5f ? -1.f : 1.f;
+    const float each = mostf(wave * (loose ? 0.9f + 1.1f * f[4] : (0.75f + 0.55f * LOCK(3)) * (1.f + 0.08f * apart * chance(seed, i, 46))), 1e-4f);
+    const float begins = TAU_ * (loose ? f[5] : LOCK(4) + apart * (0.16f * (luck_of(seed, small, 47) - 0.5f) + 0.07f * chance(seed, i, 48)));
+    // The sheet it swings in lies along the skin, more or less.
+    const float tilt = (loose ? 2.4f * (f[6] - 0.5f) : 1.3f * (LOCK(5) - 0.5f) + 0.4f * apart * chance(seed, small, 49)), ct = cosf(tilt), st = sinf(tilt);
+    const float gathers = loose ? 0.f : (r->under ? 0.45f : 1.f) * clump, close = loose ? 0.f : (r->under ? 0.3f : 1.f) * clump * held(g, 1, small);
+    const float high = long_ * (loose ? 0.04f + 0.22f * f[0] * f[0] : r->under ? 0.05f * f[1] : (0.02f + 0.14f * f[0] * f[0]) * (1.f - 0.85f * clump)) + (r->part && !loose ? 0.16f * long_ * (LOCK(6) - 0.2f) : 0.f);
+    const float aside = long_ * (loose ? 0.5f * (f[3] - 0.5f) : (0.20f - 0.15f * clump) * (f[3] - 0.5f)) + (r->part && !loose ? 0.30f * long_ * (LOCK(7) - 0.5f) : 0.f);
+    const float step = long_ / (float)(n - 1);
+    float at = 0.f, side = 0.f, up_ = 0.f;
+    for (size_t j = 0; j < n; j++) {
+        const float s = SHARE(j), u = withinf(at / mostf(all, 1e-6f), 0.f, 1.f), t = s * (2.f - s);
+        const Along x = along_of(u, n);
+        V3 q = led_at(&led, u, false);
+        if (locked) q = add(lerp(laid[x.k], laid[x.k + 1], x.t), mul(sub(q, lerp(raws[x.k], raws[x.k + 1], x.t)), 1.f - 0.75f * ease(s * 1.1f) * leastf(close, 1.f)));
+        Lies l = lies_at(&led, x, q);
+        if (r->part) {
+            // Together toward the end of the lock and flat on the way there: a ribbon that comes to a point, not a cone.
+            const V3 on = led_at(&mid, u, false), away = sub(q, on);
+            q = sub(q, mul(away, gathers * 0.92f * ease((s - 0.10f) / 1.02f)));
+        }
+        const V3 way = unit(sub(led_at(&led, u + 0.05f, true), led_at(&led, u - 0.05f, true))), across = unit(cross(way, l.up));
+        q = add(q, add(mul(across, side * ct - up_ * st + aside * s * s), mul(l.up, mostf(side * st + up_ * ct, -0.02f * long_) + high * t)));
+        l = lies_at(&led, x, q);
+        const float least_ = long_ * 0.02f * ease(s * 8.f) * (0.3f + 1.7f * f[1]);
+        if (l.over < least_) q = add(q, mul(l.up, leastf(least_ - l.over, 0.5f * long_)));
+        if (l.roof < 2e-4f && s > 0.f) q = sub(q, mul(l.up, leastf(2e-4f - l.roof, mostf(l.over, 0.f) * 0.9f)));
+        out[j] = q;
+        // On to the next: where it grows a hair is straight, and it swings the more the farther out.
+        const float gone = (s + 0.5f / (float)(n - 1)) * long_, much = ease(gone / (0.55f * leastf(each, 2.f * long_))) * (0.75f + 0.35f * s), round_ = TAU_ * gone / each + begins;
+        const float turn = mix(swing * much * sinf(round_), hand * TAU_ * gone / each * ease(gone / each), rings), lift = 0.42f * swing * much * cosf(round_) * (1.f - rings);
+        at += step * cosf(lift) * mostf(cosf(turn), rings > 0.f ? cosf(turn) + 0.30f * rings : -1.f);
+        side += step * cosf(lift) * sinf(turn);
+        up_ += step * sinf(lift) + step * 0.10f * rings;
+        at = mostf(at, 0.f);
+    }
+    out[0] = led_at(&led, 0.f, false);
+#undef LOCK
+}
 static void strand_make(const Groom *g, const GroomPosed *p, const Lines *locks, uint32_t i, V3 *out) {
+    if (g->waves.n) { strand_waved(g, p, locks, i, out); return; }
     const GroomRoot *r = &AT(g->roots, i);
     const RStyle own_s = own_style(g, r), *s = &own_s;
     const float cm = g->cm;

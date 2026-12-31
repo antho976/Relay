@@ -299,7 +299,8 @@ def strands(mesh, facts, folder):
     began = time.time()
     # The layers of a coat are not strips: they stay under the strands.
     is_strips = lambda one: one.get("kind") == "Hair" or one.get("kind") == "Fur" and one.get("Strips", 1.0) > 0
-    hairy = [m["name"] for m in facts["materials"] if is_strips(m.get("special") or {}) and m["name"] in dict(slots(mesh))]
+    # A maker's own file says by name which of its materials are the strips of these strands.
+    hairy = [m["name"] for m in facts["materials"] if (is_strips(m.get("special") or {}) or m["name"] in said.get("strips", [])) and m["name"] in dict(slots(mesh))]
     many = far_strips(mesh, hairy)
     mi = groom_instance("%s/MI_%s_Groom" % (folder, plain), said)
     path = at("GR")

@@ -391,6 +391,7 @@ class Mesh:
         self.bones, self.joints, self.weights = bones, joints, weights
         self.looks = {}     # what its materials are, as mats of write(): of what brings its own along, such as strands
         self.told = {}      # what was said of the last job that made this
+        self.hairs = []     # real hairs, of strands(real=True): each {"hair_at": (points, 3) metres, "hair_many": points of each, "hair_wide", "hair_color" (linear), "said"}
         if not _sure:
             self.right()
 
@@ -483,6 +484,7 @@ class Mesh:
         wrong = [x for m in two if not isinstance(m.told, _Seen) for x in m.told.get("wrong", ())]
         if wrong:
             o.told = {"wrong": wrong}
+        o.hairs = self.hairs + other.hairs
         return o
 
     def hung(self, on, whole=True, _strips=False):
@@ -798,23 +800,36 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= root= tip=, its colours in its pictures; strands= hairs in all. told["wrong"]: what cannot look right, and what mends it.
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). real=True: each hair too, which write() puts beside the
+        .glb as <name>_Groom.abc for near by; lines=(k, points, 3): the hairs themselves. told["wrong"]: what cannot look right, and what mends it.
         Other kinds, or how=: what comb() takes, arrays by point too."""
         n = len(self.v)
-        if kind == "fur" and set(options) <= {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "root", "tip", "strands", "seed"}:
-            by = {"length": .02, **options}
-            long, body = (float(np.max(x, initial=0)) for x in (by["length"], np.linalg.norm(np.ptp(self.v, axis=0))))
+        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "lines", "strands", "seed", "vary", "real"}
+        if (real := options.get("real")) and (kind != "fur" or set(options) - numbers):
+            raise Wrong(f"real=True goes with fur by its numbers, and not with {', '.join(sorted(set(options) - numbers)) or kind}", "how= or comb() for the others, as strips")
+        if kind == "fur" and set(options) <= numbers:
+            by = {**({} if "lines" in options else {"length": .02}), **options}
+            by.pop("real", None)
+            if "lines" in by:
+                by["lines"] = np.asarray(by["lines"], np.float32)
+                n = len(by["lines"])
+            long, body = (float(np.max(x, initial=0)) for x in (by.get("length", 0), np.linalg.norm(np.ptp(self.v, axis=0))))
             if long > max(1, body):
                 raise Wrong(f"length is in metres, and {long:g} is longer than all it grows on, {body:.3g} from end to end", "2 cm are length=.02")
-            job = {k: by.pop(k) for k in ("strands", "seed") if k in by}
+            job = {k: by.pop(k) for k in ("strands", "seed", "vary") if k in by}
             for k, x in by.items():
+                if k == "lines":
+                    continue
                 x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
-            r = _job("coat", [{"v": self.v, "f": self.f.astype(np.uint32), **by}], mat=mat, tris=tris, **job)
+            skin = {"v": self.v, "f": self.f.astype(np.uint32)}
+            r = _job("coat", [skin, by] if "lines" in by else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
             g = r["arrays"]
             o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
             o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True}}
             o = o if self.bones is None else o.hung(self, _strips=True)
+            if real:
+                o.hairs = [{**{k: x for k, x in g.items() if k.startswith("hair_")}, "said": r["hair"]}]
             o.told = _shown({k: r[k] for k in ("strands", "wrong") if k in r})
             return o
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
@@ -939,12 +954,25 @@ class Mesh:
                 at = np.cumsum([0] + [len(h.v) for h in hulls])
                 files.append({"v": np.concatenate([h.v for h in hulls]).astype(np.float32), "f": np.concatenate([h.f + b for h, b in zip(hulls, at)]).astype(np.uint32), "each": np.array([[len(h.v), len(h.f)] for h in hulls], np.uint32)})
         done = [_job("write", [x for x in files if x], **o)["path"]]
+        done += self._groomed(stem)
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
         for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
-            done += m.copy(looks={}, c=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp)
+            done += m.copy(looks={}, c=None, hairs=[]).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp)
         return done
+
+    def _groomed(self, stem):
+        """Its real hairs beside its .glb, as an engine reads them, and what is in them."""
+        if not self.hairs or stem.startswith(_FOLDER + "/"):       # a look needs its strips alone
+            return []
+        a = {k: np.concatenate([h[k] for h in self.hairs]) for k in ("hair_many", "hair_at", "hair_wide", "hair_color")}
+        a["hair_group"] = np.repeat(np.arange(len(self.hairs), dtype=np.uint32), [len(h["hair_many"]) for h in self.hairs])
+        file, name = f"{stem}_Groom.abc", f"{stem}_Groom.json"
+        _job("groom", [a], path=file)
+        with open(_real(name), "w") as f:
+            json.dump({"strands": len(a["hair_many"]), "points": len(a["hair_at"]), "file": os.path.basename(file), "strips": list(dict.fromkeys(h["said"]["mat"] for h in self.hairs)), "groups": [h["said"] for h in self.hairs]}, f)
+        return [file, name]
 
     def _shapes_on(self, far, shapes, i):
         """Shapes of this one's points at those of a sparser version, which knows where on this one they are."""

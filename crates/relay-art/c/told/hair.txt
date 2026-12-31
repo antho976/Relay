@@ -1,13 +1,13 @@
-On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..), its colours in its pictures; combed by lines, on any solid: art_spec("comb"). By numbers at the points of a skin:
+On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..); real=True: each hair too, beside the .glb as _Groom.abc. Combed: art_spec("comb"). By numbers at the points of a skin:
   np.savez("coat.npz", v=(n, 3) metres, Z up, where the figure stands, f=(m, 3), length=(n,) metres, 0 bare)  and lie=(n, 3) the way it goes, out of the skin as far as it stands;
-    density (1 usual), clump, curl, stiff, under (share of wool) 0 to 1, wide metres; lock metres, how wide the parts of long hair are (0 none, else a third of its length);
+    density (1), clump, curl, stiff, under (share of wool) 0 to 1, wide metres; lock metres, how wide its parts are (0 none, else a third of its length);
+    wave metres, one wave of it (how far: curl; over .7 rings), fly 0 to 1, the share out of its lock;
     root, tip (n, 3) colours as on a screen. Whiskers, hair by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
   f = Figure("SK_Cat"); f.base("cat.glb", bones=False); f.groom(skin="coat.npz"); f.groom(skin="whiskers.npz", mat="Whiskers"); f.done()
   A .glb may have them as _LENGTH _LIE .. of its points. strands= how many (to 1,000,000).
-  Strips you lay yourself (doubleSided, MASK): face away from the skin, normals of the skin under them, root sunk 1 to 2 mm
-  In a game: strips with one picture of 2048, tris=120000 holds from 40 cm, 40000 from 1 m; done(lods=[.5, .2]) for farther off
-f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body, before f.texture(tex.body(f)); f.groom(kind, color, ...) the same on any head, for a second
-colour or place. A picture from near draws strands; else strips.
+  Strips you lay yourself (doubleSided, MASK): normals of the skin, root sunk 1 to 2 mm
+  Strips with one picture of 2048: tris=120000 holds from 40 cm, 40000 from 1 m; done(lods=[.5, .2])
+f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body, before f.texture(tex.body(f)); f.groom(kind, color, ...) on any head, a second colour or place.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
   dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble, fur and mane (on="Collar", way=(x, y, z) it lies).
 Colour: "#hex", or black, dark brown, brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry,

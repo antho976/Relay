@@ -376,6 +376,29 @@ for name, long_, many_ in (("Fur", .02, 40000), ("Coat", .012, 16000)):
     a = ra.ask("check", path="SK_coat.glb")
     said += [x for p in (a, a["shape"], *a.get("clips", ())) for x in p.get("findings", ()) if name in str(x)]
 told("nor against a coat that moves", not said, str(said)[:400])
+# Each hair by itself, beside the .glb: all that were asked for, as wide and of the hue that was said, and waving is no shorter.
+near_ = {"length": .02, "lie": np.tile([0, 1, -.2], (len(beast_.v), 1)), "wide": 1e-4, "root": "#808080", "tip": "#808080", "strands": 250000, "tris": 40000, "vary": 0}
+def bent(h):
+    end = np.cumsum(h["hair_many"].ravel()).astype(int)
+    step = np.linalg.norm(np.diff(h["hair_at"], axis=0), axis=1)
+    step[end[:-1] - 1] = 0
+    along = np.add.reduceat(step, np.r_[0, end[:-1]][:len(end)])
+    return along, np.linalg.norm(h["hair_at"][end - 1] - h["hair_at"][np.r_[0, end[:-1]]], axis=1) / along
+still, waved = (beast_.strands("fur", **near_, curl=c, **k, real=True).hairs[0] for c, k in ((0, {}), (.5, {"wave": .01})))
+(a_, b_), (c_, d_) = bent(still), bent(waved)
+told("every real hair is there", len(still["hair_many"]) == len(waved["hair_many"]) == 250000, f"{len(still['hair_many'])}")
+told("as wide as was said", still["hair_wide"].max() <= 1.62e-4 and .6e-4 < still["hair_wide"].mean() < 1.1e-4, str(still["hair_wide"].max()))
+told("in the hue that was said", np.abs(still["hair_color"] - .2159).max() < .02, str(still["hair_color"].min(0)) + str(still["hair_color"].max(0)))
+told("a wave bends hair and leaves its length", abs(c_.mean() / a_.mean() - 1) < .1 and d_.mean() < b_.mean() - .05, f"{a_.mean():.4f} {c_.mean():.4f} {b_.mean():.3f} {d_.mean():.3f}")
+from_ = beast_.v[[5, 60, 200]]
+lines_ = np.linspace(from_, from_ + [.1, 0, .02], 6, axis=1)
+whisk = beast_.strands("fur", "Whiskers", lines=lines_, wide=np.full(3, 3e-4), real=True)
+w_ = whisk.hairs[0]
+told("drawn lines are the hairs", len(w_["hair_many"]) == 3 and np.abs(w_["hair_at"][np.r_[0, np.cumsum(w_["hair_many"].ravel())[:-1]].astype(int)] - lines_[:, 0]).max() < 1e-5, str(w_["hair_many"].ravel()))
+both_ = beast_ + beast_.strands("fur", **{**near_, "strands": 5000}, real=True) + whisk
+names_ = both_.write("SK_real.glb", far=[.5])
+told("written beside it once", [n for n in names_ if "Groom" in n] == ["SK_real_Groom.abc", "SK_real_Groom.json"] and json.load(open("SK_real_Groom.json"))["strands"] == 5003 and open("SK_real_Groom.abc", "rb").read(5) == b"Ogawa", str(names_))
+told("strips alone write none", not any("Groom" in n for n in (beast_ + coat).write("SK_strips.glb")))
 
 # Drawn to the outline of a photograph whose camera match keeps.
 as_shown = ball(80, size=(.07, .05, .08))
@@ -532,7 +555,7 @@ told("and a table with a short leg does not", "foot: " in said and "5 mm" in sai
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
-                         ("smooth below nothing", lambda: low.smooth(-1), "metres, over 0"), ("fur longer than the body", lambda: low.strands(length=2), "longer than all it grows on"),
+                         ("real grass", lambda: low.strands("grass", real=True), "real=True goes with fur"), ("smooth below nothing", lambda: low.smooth(-1), "metres, over 0"), ("fur longer than the body", lambda: low.strands(length=2), "longer than all it grows on"),
                          ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
                          ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
                          ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),

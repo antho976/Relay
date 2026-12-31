@@ -471,7 +471,8 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   lock off from the next. Dark hair strays little (`Strays` goes by its colour), or its crown is straw. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
 - **By the strand in Unreal.** Beside a figure with hair the export writes `SK_X_Groom.abc` (`groom/abc.rs`: Alembic, written by hand): up to 50,000
   strands of a head, 200,000 of a coat (nearly all of a face's, three in ten where it is long), 27,000 of a beard and every brow and lash, each as much wider as there are fewer, with its own colour at each
-  point. `ue_model {art}` makes of it the engine's own groom (`unreal_py/art_groom.py`): `GR_X`, `GRB_X` (what holds each root to the skin),
+  point. A coat by a maker's own numbers (`skin=`, `m.strands(real=True)`) has every hair that was asked for (`strands=`), as thick as was said. `m.write`
+  puts those of `real=True` beside the `.glb` in the same way, with `SK_X_Groom.json` saying what is in them. `ue_model {art}` makes of it the engine's own groom (`unreal_py/art_groom.py`): `GR_X`, `GRB_X` (what holds each root to the skin),
   `MI_X_Groom` (of `M_Art_Groom`) and `BP_X`, the figure to put in a level: strands at its first version, its strips from the second on, never both.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
   in a new project; without them the import says so and brings the strips. The strands go with the skin at their roots: they do not swing.
