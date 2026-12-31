@@ -69,6 +69,8 @@ void bake_high_grown(High *h, unsigned threads);             // asked before tho
 bool bake_slit(const High *h, V3 p, V3 n, float gap);        // whether another side of it stands over the place, nearer than that
 bool bake_hidden(const High *h, V3 p, V3 n);                 // whether other sides of it stand all round the place, as round the back of an eye in its head
 bool bake_beside(const High *h, V3 p, float reach);          // whether what was laid over it is as near as that, whichever way it lies
+float bake_off(const High *h, V3 p, V3 out, float reach);    // how far off, straight out of it or in, that lies which looks the same way; 0 where there is none in reach
+uint32_t bake_near(const High *h, V3 p, V3 n, float reach, V3 *at);  // the face of it nearest to the place that looks no other way, seen from there; UINT32_MAX for none in reach
 bool bake_high_laid(const High *h, uint32_t part);           // all of this part's detail is in what was laid over it
 float bake_high_share(const High *h, uint32_t part);         // how much of this part rays found something of it over
 size_t bake_high_own(const High *h);
@@ -78,8 +80,9 @@ const Bvh *bake_high_keen(const High *h);                    // the hard edges o
 typedef struct { const char *check, *message, *fix; } BakeFlaw;
 LIST(BakeFlaw, BakeFlaws);
 /// `names`: of the light mesh's materials. `kept`: its places in the picture are the maker's own. `picture`: a normal map there is already, of `side` squared, x up the tangent, y up, z out,
-/// NULL for the one that is baked from `high`. `door`: what mends it is said in the words of relay_art.py.
-typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const Rgba *picture; float bump; const char *const *parts; bool door; } BakeProof;
+/// NULL for the one that is baked from `high`. `door`: what mends it is said in the words of relay_art.py. `filled`: what else was read of the
+/// heavy mesh has its neighbours' numbers where nothing was found.
+typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const Rgba *picture; float bump; const char *const *parts; bool door, filled; } BakeProof;
 /// A finished picture of `side` squared, 8 bits each of `deep` numbers.
 typedef struct { const char *is; const uint8_t *p; size_t deep; } BakePicture;
 LIST(BakePicture, BakePictures);

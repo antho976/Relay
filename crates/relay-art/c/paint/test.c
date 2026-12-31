@@ -568,6 +568,7 @@ static Mesh slabs(Slabs *s, bool places) {
 static float sunk(float x, float y) { return x * x + y * y < .0036f ? -.002f : 0.f; }                          // a round hollow, 2 mm deep: below the light plate all of it
 static float deep_(float x, float y) { return .004f * sinf(x * 160.f) * sinf(y * 160.f) - .008f; }
 static float waved(float x, float y) { return .001f * sinf(x * 160.f) * sinf(y * 160.f); }
+static float raised(float x, float y) { return .004f + waved(x, y); }                                       // farther off than its cage= looks
 static float bare_(float x, float y) { return waved(x, y); }                                                // the same without its underside
 static float threads_(float x, float y) { (void)y; return .0002f * sinf(x * 6.2831853f / .002f); }              // 2 mm from one to the next
 static size_t told_as(const BakeFlaws *l, const char *check) { size_t n = 0; for (size_t i = 0; i < l->n; i++) n += !strcmp(l->p[i].check, check); return n; }
@@ -576,7 +577,8 @@ static void laid_over(void) {
     static const struct { const char *what, *tells; float (*rise)(float, float); float ends, gap; bool soft; } TRY[] = {
         {"a hollow", NULL, sunk, .1f, .04f, false}, {"waves", NULL, waved, .1f, .04f, false}, {"a heavy one that ends too soon", "bake_miss", waved, .085f, .04f, false}, {"half a heavy one", "bake_miss", waved, .02f, .04f, false},
         {"threads finer than the pixels", "bake_fine", threads_, .1f, .04f, false}, {"a plate shaded round its edges", "bake_s", deep_, .1f, .04f, true}, {"the same with detail that lies on it", NULL, waved, .1f, .04f, true},
-        {"pieces that touch", "bake_room", deep_, .1f, .005f, false}, {"pieces that touch and look alike there", NULL, sunk, .1f, .005f, false}, {"one that stands on what the heavy one lacks", NULL, bare_, .1f, .04f, false}};
+        {"pieces that touch", "bake_room", deep_, .1f, .005f, false}, {"pieces that touch and look alike there", NULL, sunk, .1f, .005f, false}, {"one that stands on what the heavy one lacks", NULL, bare_, .1f, .04f, false},
+        {"a heavy one farther off than cage=", "bake_miss", raised, .1f, .04f, false}, {"the same with no cage=", NULL, raised, .1f, .04f, false}};
     for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
         Mem m;
         mem_open(&m);
@@ -608,18 +610,22 @@ static void laid_over(void) {
         const Model of = bake_model(&m, &low, &l, bake_tangents(&m, &low, l.uv));
         size_t twice;
         const Ids faces = bake_raster(&m, &l, SIDE, 0, 2, &twice);
-        High *h = bake_high(&m, &high, 1, &low, 0.f, 2);
+        const bool near = TRY[i].rise == raised && TRY[i].tells;
+        High *h = bake_high(&m, &high, 1, &low, near ? .002f : 0.f, 2);
         const char *const names[] = {"Plate"};
         const BakeProof p = {.model = &of, .high = h, .faces = faces, .side = SIDE, .names = names, .n = 1, .kept = true};
         const BakeFlaws one = bake_proved(&m, &p, 1), four = bake_proved(&m, &p, 4);
         if (one.n != four.n) SAY("%s: %zu lines on one thread, %zu on four\n", TRY[i].what, one.n, four.n);
         for (size_t k = 0; k < one.n; k++) if (strcmp(one.p[k].message, four.p[k].message)) SAY("%s: told otherwise on four threads: %s\n", TRY[i].what, four.p[k].message);
         size_t found = 0;
+        bool reach = false;
         for (size_t k = 0; k < one.n; k++) {
             if (!TRY[i].tells || strncmp(one.p[k].check, TRY[i].tells, strlen(TRY[i].tells))) SAY("%s: a false alarm, %s: %s\n", TRY[i].what, one.p[k].check, one.p[k].message);
             if (!*one.p[k].message || !*one.p[k].fix) SAY("%s: a line without words\n", TRY[i].what);
+            reach |= strstr(one.p[k].fix, "cage=0.00") != NULL;
             found++;
         }
+        if (near && !reach) SAY("%s: no cage= is named that reaches it\n", TRY[i].what);
         if (TRY[i].tells && !found) SAY("%s: nothing is told of it\n", TRY[i].what);
         // What lies under the light plate is in no shade of it.
         Fields asks = {0};
@@ -635,9 +641,9 @@ static void laid_over(void) {
             if (small < shade.p[0].small.v.n) { sum += (double)shade.p[0].small.v.p[small]; many++; }
             if (under.p[k].face < faces_of(&low)) off++;
         }
-        if (!many || sum / (double)many < .8) SAY("%s: a plate in the open is %.2f in light\n", TRY[i].what, many ? sum / (double)many : 0.);
+        if (!near && (!many || sum / (double)many < .8)) SAY("%s: a plate in the open is %.2f in light\n", TRY[i].what, many ? sum / (double)many : 0.);
         if (off && TRY[i].ends > .08f) SAY("%s: %zu pixels show the light plate itself\n", TRY[i].what, off);
-        if ((missed > .02f) != (TRY[i].ends < .09f || TRY[i].rise == bare_)) SAY("%s: %.1f %% found nothing\n", TRY[i].what, (double)missed * 100.);
+        if ((missed > .02f) != (TRY[i].ends < .09f || TRY[i].rise == bare_ || TRY[i].rise == raised)) SAY("%s: %.1f %% found nothing\n", TRY[i].what, (double)missed * 100.);
         // The same with a picture of its own: as it was baked nothing is told of it, with green turned that is, and shifted it faces otherwise.
         if (TRY[i].rise == waved && !TRY[i].tells && !TRY[i].soft) for (int spoilt = 0; spoilt < 3; spoilt++) {
             LIST(Rgba, Dots);

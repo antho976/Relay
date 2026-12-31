@@ -81,8 +81,9 @@ static const char *where(Mem *m, const Places *l, size_t most_) {
 // ---- each pixel asked
 /// A pixel that was asked: its place, how much surface it is of, metres across; `aside`: how far beside its place it draws the detailed model, along the surface; `bent`: how the light
 /// mesh is shaded there against how it lies, its cosine; `off`: how far the picture's way is from the detailed model's, degrees;
+/// `far`: where nothing was found though the detailed model is there, how far off, for the maker's own cage= ended before it;
 /// `over`: how far that faces from how the light mesh is shaded, its cosine: near 0 no normal map can turn it so far.
-typedef struct { V3 at; float area, wide, up, aside, bent, over, off; uint32_t part, mat, pixel; bool there, asked, hard, slit; } Asked;
+typedef struct { V3 at; float area, wide, up, aside, bent, over, off, far; uint32_t part, mat, pixel; bool there, asked, hard, slit; } Asked;
 LIST(Asked, Askeds);
 /// `ground`: how low the light mesh goes.
 typedef struct { const BakeProof *p; float size, ground; Askeds out; size_t step, wide; const Floats *wides; bool turned; } Asking;
@@ -112,7 +113,11 @@ static void ask_rows(void *of, size_t from, size_t to) {
         o->there = bake_reached(p->high, &s, out, &there, &o->up, &free_);
         o->slit = (!o->there || fabsf(o->up) > w->size * .02f) && bake_slit(p->high, s.p, flat, w->size * .03f);
         // The rim of a thin sheet that reaches out past the heavy one's by next to nothing is no lack of it, nor is a stone that ends within its setting.
-        if (!o->there) { o->slit = o->slit || bake_beside(p->high, s.p, mostf(wide * 2.f, w->size * .004f)) || bake_hidden(p->high, s.p, flat)
+        if (!o->there && !o->slit && !bake_high_by_place(p->high)) {
+            const float off = bake_off(p->high, s.p, out, w->size * .03f);
+            if (off > bake_cage(p->high) && !bake_beside(p->high, s.p, off * .7f)) o->far = off;
+        }
+        if (!o->there) { o->slit = o->slit || (!(o->far > 0.f) && bake_beside(p->high, s.p, mostf(wide * 2.f, w->size * .004f))) || bake_hidden(p->high, s.p, flat)
             || (flat.c[2] < -.95f && s.p.c[2] < w->ground + w->size * .01f); continue; }                  // what it stands on, nobody sees
         const V3 d = sub(there.p, s.p);
         o->over = dot(there.n, flat) > .7f ? dot(there.n, s.n) : 1.f;
@@ -220,12 +225,13 @@ static void grain_some(void *of, size_t from, size_t to) {
 #define SHARPER "a hard edge where it turns so, before it is unwrapped: low = low.normals(sharp=<less than that turn>).unwrap(..)"
 typedef struct { Mem *m; const BakeProof *p; BakeFlaws out; const char *name; } Telling;
 static void tell(Telling *t, const char *check, const char *message, const char *fix) { PUSH(t->m, t->out, ((BakeFlaw){check, message, fix})); }
-static float middle(Mem *own, const Floats *l) {
+static float share_of(Mem *own, const Floats *l, float of) {
     Keyeds k = {0}, spare = {0};
     for (size_t i = 0; i < l->n; i++) PUSH(own, k, ((Keyed){(uint64_t)(uint32_t)rank(l->p[i]), (uint32_t)i}));
     sort_keyed(own, &k, &spare, 1);
-    return k.n ? l->p[k.p[k.n / 2].v] : 0.f;
+    return k.n ? l->p[k.p[place((double)k.n * (double)of)].v] : 0.f;       // `of` is below 1
 }
+static float middle(Mem *own, const Floats *l) { return share_of(own, l, .5f); }
 /// Metres a pixel is across on each face, its picture as it lies.
 static Floats widths(Mem *m, const Model *model, size_t side) {
     Floats o = {0};
@@ -412,8 +418,8 @@ static void room_told(Telling *t, Mem *own, const Floats *wides, float size, con
 static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, float usual, const Grains *grains) {
     const BakeProof *p = t->p;
     V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = mul(lo, -1.f);
-    double area = 0., held = 0., lost = 0., aside = 0., off = 0., over = 0.;
-    Floats wide = {0}, ups = {0};
+    double area = 0., held = 0., lost = 0., past = 0., aside = 0., off = 0., over = 0.;
+    Floats wide = {0}, ups = {0}, fars = {0};
     uint32_t mat = 0;
     size_t n = 0;
     for (size_t i = 0; i < all->n; i++) {
@@ -427,22 +433,31 @@ static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, fl
     if (!n || !(area > 0.)) return;
     const float size = len(sub(hi, lo)), px = middle(own, &wide), high = middle(own, &ups);
     const char *name = p->parts ? p->parts[part] : mat < p->n ? p->names[mat] : "it";
-    Spotted gone = {0}, beside = {0}, wrong = {0}, odd = {0};
+    Spotted gone = {0}, short_ = {0}, beside = {0}, wrong = {0}, odd = {0};
     float bent = 1.f;
     for (size_t i = 0; i < all->n; i++) {
         const Asked *a = &all->p[i];
         if (!a->asked || a->part != part) continue;
         if (a->slit) continue;                               // nobody sees in
+        if (a->far > 0.f) { past += (double)a->area; PUSH(own, short_, ((OneSpot){a->at, a->area, a->far})); PUSH(own, fars, a->far); continue; }
         if (!a->there) { lost += (double)a->area; PUSH(own, gone, ((OneSpot){a->at, a->area, 0.f})); continue; }
         if (a->over < .25f) { held += (double)a->area; bent = leastf(bent, a->bent); PUSH(own, beside, ((OneSpot){a->at, a->area, a->aside})); }
         else if (a->aside > mostf(px * 4.f, size * .004f)) { aside += (double)a->area; bent = leastf(bent, a->bent); PUSH(own, beside, ((OneSpot){a->at, a->area, a->aside})); }
         if (fabsf(a->up) > mostf(high * 12.f, size * .03f)) { over += (double)a->area; PUSH(own, odd, ((OneSpot){a->at, a->area, fabsf(a->up)})); }
         if (p->picture && a->off > 25.f && !a->hard && a->bent > .7f) { off += (double)a->area; PUSH(own, wrong, ((OneSpot){a->at, a->area, a->off})); }
     }
+    const char *and_ = p->filled ? " and has its neighbours' colour and numbers" : "";
+    // Their own cage= ends before the heavy mesh does: that is another matter than a heavy mesh which is not there, and is mended otherwise.
+    if (past > area * .002) {
+        const Places l = places_of(own, &short_, size * .15f);
+        const float cage = bake_cage(p->high), most_ = share_of(own, &fars, .95f);
+        tell(t, "bake_miss", say(t->m, "%s: high= lies %s off on %s of it and cage= is %s, so nothing was found and it stays flat there%s: %s", name, metres(t->m, (double)share_of(own, &fars, .5f)), share_said(t->m, past / area), metres(t->m, (double)cage), and_, where(t->m, &l, 3)),
+            say(t->m, "cage=%.2g, or none: each place then finds its own", ceil((double)most_ * 1.1e4) / 1e4));
+    }
     if (lost > area * .005) {
         const Places l = places_of(own, &gone, size * .15f);
-        tell(t, "bake_miss", say(t->m, "%s: on %s of it (%.2g cm2) there is nothing of high= %s, so it stays flat there: %s", name, share_said(t->m, lost / area), lost * 1e4, bake_high_by_place(p->high) ? "over or under it" : say(t->m, "within %s", metres(t->m, (double)bake_cage(p->high))), where(t->m, &l, 3)),
-            "draw the light mesh in to where the heavy one ends, or give it what is missing; cage= only where it lies farther out than that");
+        tell(t, "bake_miss", say(t->m, "%s: on %s of it (%.2g cm2) there is nothing of high= %s, so it stays flat there%s: %s", name, share_said(t->m, lost / area), lost * 1e4, bake_high_by_place(p->high) ? "over or under it" : say(t->m, "within %s", metres(t->m, (double)bake_cage(p->high))), and_, where(t->m, &l, 3)),
+            bake_high_by_place(p->high) ? "draw the light mesh in to where the heavy one ends, or give it what is missing" : "draw the light mesh in to where the heavy one ends, or give it what is missing; cage= only where it lies farther out than that");
     }
     if (over > area * .003 && bake_high_by_place(p->high)) {
         const Places l = places_of(own, &odd, size * .15f);

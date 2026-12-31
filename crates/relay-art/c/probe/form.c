@@ -103,24 +103,31 @@ static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
     for (int k = 0; k < WRONGS; k++) { SIZED(m, o->is[k], n); FILL(o->is[k], 0); SIZED(m, o->at_most[k], n); FILL(o->at_most[k], 0.f); }
     for (size_t t = 0; t < s->looks.n; t++) AT(right, AT(f->piece, t)) += s->looks.p[t];
     for (size_t i = 0; i < s->wrong.n; i++) AT(wrong, AT(f->piece, s->wrong.p[i].tri))++;
-    size_t looks = 50000000;                            // thousands of pieces are not looked for in thousands
+    size_t looks = 50000000, asked = 400000000;         // thousands of pieces are not looked for in thousands
     for (size_t i = 0; i < n; i++) {
         const ProbePiece *p = &f->pieces.p[i];
         if (!wrong.p[i]) continue;
-        o->kind.p[i] = AT(*flipped, i) ? WRONG_TURNED : p->sheet ? WRONG_SHEET : wrong.p[i] > right.p[i] * 2 ? WRONG_INSIDE : p->open ? WRONG_HOLE : WRONG_THROUGH;
+        // Through a thin plate that is inside out one sees its far side, the right way round: as many of the one as of the other. What it holds tells: less than nothing.
+        const bool shut = !p->open && p->volume < -1e-5 * (double)f->big * p->area;
+        o->kind.p[i] = AT(*flipped, i) ? WRONG_TURNED : p->sheet ? WRONG_SHEET : shut || wrong.p[i] > right.p[i] * 2 ? WRONG_INSIDE : p->open ? WRONG_HOLE : WRONG_THROUGH;
         if (o->kind.p[i] != WRONG_INSIDE || !(p->volume < 0.)) continue;
         // The inner wall of something hollow looks inward, and rightly: where it is seen it comes out through the outer one.
         for (size_t k = 0; k < n && looks && o->kind.p[i] == WRONG_INSIDE; k++, looks--) {
             const ProbePiece *q = &f->pieces.p[k];
             bool within_ = q->volume > -p->volume;
             for (int a = 0; a < 3; a++) { const float give = .15f * (p->hi.c[a] - p->lo.c[a]); within_ = within_ && q->lo.c[a] <= p->lo.c[a] + give && q->hi.c[a] >= p->hi.c[a] - give; }
-            if (within_) o->kind.p[i] = WRONG_THROUGH;
+            if (!within_) continue;
+            // A plate lies in the box of the body it is on, and is no inner wall of it.
+            if (asked < f->piece.n || mesh_shut_in(&f->mesh, f->piece, (uint32_t)i)) o->kind.p[i] = WRONG_THROUGH;
+            asked -= asked < f->piece.n ? asked : f->piece.n;
+            break;
         }
     }
     // View by view, for a model has most of what is wrong with it on one side.
     for (size_t i = 0; i < s->wrong.n;) {
         const uint32_t view = s->wrong.p[i].view;
         size_t many[WRONGS] = {0};
+        float shut = 0.f;
         const float all = mostf((float)AT(s->views, view).shown, 1.f);
         touched.n = 0;
         for (; i < s->wrong.n && s->wrong.p[i].view == view; i++) { const uint32_t p = AT(f->piece, s->wrong.p[i].tri); if (!here.p[p]++) PUSH(m, touched, p); SPOT(many, AT(o->kind, p))++; }
@@ -133,7 +140,9 @@ static void wrong_sides(Work *w, const Flags *flipped, Wrongs *o) {
             // Of many each is little and all together is not: a tree's leaves.
             if ((float)many[is] < SEEN * all || many[is] < 4) continue;
             if (share_ >= .1f * SEEN) o->is[is].p[p] = 1;
+            if (is == WRONG_INSIDE && !f->pieces.p[p].open) shut += share_;
         }
+        w->o->turned = mostf(w->o->turned, shut);
     }
 }
 

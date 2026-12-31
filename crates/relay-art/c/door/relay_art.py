@@ -121,7 +121,7 @@ def _plain(x):
     return [_plain(v) for v in x] if isinstance(x, (list, tuple)) else x
 
 
-_heard = set()
+_heard, _tries = set(), {}
 
 
 def _shown(told):
@@ -430,6 +430,40 @@ def _turn_words(x):
     return x.replace("turn one side's faces over (their corners the other way round)", "m = m.outward()")
 
 
+def _uncut(m, n):
+    """Corners of one point that lie at one place of the picture and are shaded unlike each other, by a number each group shares, -1 all others; None where there are none."""
+    x = np.stack([m.f.reshape(-1).astype(np.int64), *np.float32(m.uv).reshape(-1, 2).view(np.int32).T.astype(np.int64)])
+    i = np.lexsort(x)
+    new = np.r_[True, (x[:, i[1:]] != x[:, i[:-1]]).any(0)]
+    one = np.empty(len(i), np.int32)
+    one[i] = np.cumsum(new) - 1
+    n, first = n.reshape(-1, 3), i[new]
+    odd = np.bincount(one, np.einsum("ij,ij->i", n, n[first][one]) < .999) > 0
+    return np.where(odd[one], one, -1).reshape(-1, 3) if odd.any() else None
+
+
+def _round(m, n):
+    """n with those corners shaded as one, by how large their triangles are: over a hard edge in the middle of a piece of the picture runs a line, dark or bright."""
+    one = m.__dict__.get("one")
+    if one is None or one.shape != n.shape[:2] or m.uv is None:
+        return n
+    on = one.reshape(-1) >= 0
+    g, f, uv = one.reshape(-1)[on], m.f.reshape(-1)[on], m.uv.reshape(-1, 2)[on]
+    a = np.repeat(np.linalg.norm(np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]), axis=1), 3)[on] + 1e-30
+    first = np.zeros(g.max() + 1, np.int64)
+    first[g] = np.arange(len(g))
+    # Whose triangles or places in the picture were changed by hand since then is as it is.
+    good = np.bincount(g, (f != f[first[g]]) | (uv != uv[first[g]]).any(1)) == 0
+    o = n.reshape(-1, 3).copy()
+    s = np.stack([np.bincount(g, o[on, k] * a) for k in range(3)], 1)
+    long = np.linalg.norm(s, axis=1)
+    # Where they look against each other nothing lies between.
+    good &= long > .2 * np.bincount(g, a)
+    k = np.nonzero(on)[0][good[g]]
+    o[k] = (s / np.maximum(long, 1e-30)[:, None])[g[good[g]]]
+    return o.reshape(n.shape)
+
+
 def _pieces(f, n):
     """Of each of n points the least point it hangs together with by the triangles f."""
     no = np.arange(n)
@@ -582,6 +616,8 @@ class Mesh:
         o.__dict__ = {k: x.copy() if isinstance(x, np.ndarray) else list(x) if isinstance(x, list) else x for k, x in self.__dict__.items()}
         # What was said when it was made is so of a copy too, unless its triangles or their places in the picture are others now.
         o.told = {} if isinstance(self.told, _Seen) or {"f", "uv"} & set(new) else dict(self.told)
+        if {"f", "uv"} & set(new):
+            o.__dict__.pop("one", None)
         o.__dict__.update(new)
         return o
 
@@ -641,6 +677,19 @@ class Mesh:
         if "c" in a:
             a["c"] = self._shades()
         return a
+
+    def _soften(self):
+        """Its n round at the hard edges that unwrap() could not cut at, for a normal picture that is baked for it so: over them a line would run, dark or bright. Without such a
+        picture they stay hard: beside a small hole a large flat face would be shaded askew."""
+        if self.__dict__.get("one") is None or self.__dict__.get("soft"):
+            return
+        n = self.n if self.n is not None else self.normals(50).n
+        if n.shape != self.one.shape + (3,):
+            return
+        self.n, self.soft = _round(self, n), True
+        if self.__dict__.get("t") is not None:
+            t = self.t[..., :3] - self.n * (self.t[..., :3] * self.n).sum(-1, keepdims=True)
+            self.t[..., :3] = t / np.maximum(np.linalg.norm(t, axis=-1, keepdims=True), 1e-20)
 
     def _shades(self):
         c = self.c[:, :3]
@@ -765,6 +814,66 @@ class Mesh:
                 n[:, i] += np.bincount(self.f[:, k], w[:, i], len(n))
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
 
+    def _edge(self):
+        """Its open edges as they go round, (k, 2) numbers of points, and the triangle at each."""
+        a, b = self.f.T.reshape(-1).astype(np.int64), self.f[:, [1, 2, 0]].T.reshape(-1).astype(np.int64)
+        _, e, many = np.unique(np.minimum(a, b) * len(self.v) + np.maximum(a, b), return_inverse=True, return_counts=True)
+        i = np.nonzero(many[e.reshape(-1)] == 1)[0]
+        if not len(i):
+            raise Wrong("it has no open edge: it is closed", "an open sheet of your own, its triangles anticlockwise from its front")
+        return np.stack([a[i], b[i]], 1), i % len(self.f)
+
+    def to_rim(self):
+        """How far each point of an open sheet lies from its edge, (n,) metres: to raise a lip along it, rub it pale, break it. Points that lie in one place are to be one."""
+        e, _ = self.right()._edge()
+        # The edges end to end, so that as few lines as may be are asked of.
+        to, lines, left = dict(e.tolist()), [], dict.fromkeys(e[:, 0].tolist())
+        starts = [x for x in to if x not in set(to.values())] + list(to)
+        for x in starts:
+            if x not in left:
+                continue
+            line = [x]
+            while line[-1] in left:
+                del left[line[-1]]
+                line.append(to[line[-1]])
+            lines.append(self.v[line])
+        d = np.maximum(strokes(np.float64(self.v), lines), 0)
+        d[np.unique(e)] = 0
+        return d
+
+    def plate(self, t, rim=None, steps=6):
+        """Your open sheet as a closed plate t thick, behind its front; its edge round, over it by t / 2, or rolled up to a bead of radius rim=, in so many steps. What you
+        have by the sheet's points goes along: p.carried(x), as p.carried(m.to_rim()). p.side by point: 1 front, 0 rim, -1 back."""
+        m, r = self.right(), t / 2 if rim is None else float(rim)
+        if not 0 < t < 1e3 or not t / 2 <= r < 1e3:
+            raise Wrong(f"plate(t={t!r}, rim={rim!r}): metres, over 0, and a rim no thinner than half of t")
+        e, at = m._edge()
+        n, v, many = m.point_ways(), m.v.astype(np.float64), len(m.v)
+        k = np.unique(e)
+        no = np.full(many, -1)
+        no[k] = np.arange(len(k))
+        # Out of the sheet and along it, at each point of its edge.
+        way = np.cross(v[e[:, 1]] - v[e[:, 0]], np.cross(v[m.f[at, 1]] - v[m.f[at, 0]], v[m.f[at, 2]] - v[m.f[at, 0]]))
+        way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-30)
+        out = np.stack([np.bincount(no[e].T.reshape(-1), np.tile(way[:, i], 2), len(k)) for i in range(3)], 1)
+        out -= n[k] * np.einsum("ij,ij->i", out, n[k])[:, None]
+        out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-30)
+        # A circle through both faces' edges, gone round outside from the front to the back.
+        far, steps = np.sqrt(max(r * r - t * t / 4, 0)), max(int(steps), 2)
+        from_ = np.pi - np.arcsin(min(t / 2 / r, 1)) if far else np.pi / 2
+        a = np.linspace(from_, -from_, steps + 1)[1:-1]
+        ring = [(v[k] - n[k] * t / 2 + out * far + out * r * np.cos(x) + n[k] * r * np.sin(x)) for x in a]
+        rows = [k, *(2 * many + i * len(k) + np.arange(len(k)) for i in range(len(ring))), k + many]
+        f = [m.f, m.f[:, ::-1] + many]
+        for x, y in zip(rows, rows[1:]):
+            p, q = no[e[:, 0]], no[e[:, 1]]
+            f += [np.stack([x[q], x[p], y[p]], 1), np.stack([x[q], y[p], y[q]], 1)]
+        of = np.concatenate([np.arange(many), np.arange(many), *[k] * len(ring)])
+        o = Mesh(np.concatenate([v, v - n * t, *ring]), np.concatenate(f), c=None if m.c is None else m.c[of], mat=np.concatenate([m.mat, m.mat, *[m.mat[at]] * (2 * len(rows) - 2)]), mats=m.mats)
+        o.whence, o.looks = (np.repeat(of[:, None], 3, 1), np.tile([1., 0, 0], (len(of), 1))), dict(m.looks)
+        o.side = np.concatenate([np.ones(many), -np.ones(many), np.zeros(len(ring) * len(k))])
+        return o
+
     def outward(self):
         """A copy whose triangles look the way their neighbours do, each closed body outward and an open sheet as most of it did; uv, n and all else go with those turned."""
         self.right()
@@ -797,10 +906,10 @@ class Mesh:
         turn &= no[:many] != no[many:]      # a band with one side only has no outside
         o = self.copy()
         o.f = np.where(turn[:, None], self.f[:, ::-1], self.f)
-        for name in ("uv", "n", "t"):
+        for name in ("uv", "n", "t", "one"):
             x = self.__dict__.get(name)
             if x is not None:
-                setattr(o, name, np.where(turn[:, None, None], x[:, ::-1], x))
+                setattr(o, name, np.where(turn.reshape(-1, *[1] * (x.ndim - 1)), x[:, ::-1], x))
         if o.n is not None:
             # Ways of its own that look into it now were made of the triangle as it lay.
             v = o.v[o.f]
@@ -838,19 +947,20 @@ class Mesh:
 
     def unwrap(self, size=1024, margin=None, dense=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.
-        Cut where it is shaded hard: at n, or by more than 50 degrees."""
+        Cut where it is shaded hard: at n, or by more than 50 degrees; an edge too small to be cut at is shaded round once a normal is baked for it, else a line runs along it."""
         a = self._arrays("n")
         if dense is not None:
             a["dense"] = np.broadcast_to(np.asarray(dense, np.float32), (len(self.f),))
         r = _job("unwrap", [a], size=size, margin=margin)
         o = self.copy(uv=r["arrays"]["uv"], piece=r["arrays"]["piece"].reshape(-1).view(np.int32))
+        o.one, o.soft = _uncut(o, self.n if self.n is not None else r["arrays"]["n"]), False
         o.told = _shown({k: r[k] for k in ("pieces", "coverage", "stretch", "px_per_m", "wrong") if k in r})
         return o
 
     def normals(self, sharp=50):
         """A copy with n, (m, 3, 3), by corner, edges sharper than so many degrees left sharp: before a bake, which is made for them; and with uv also t, tangents (m, 3, 4) as engines make them."""
         r = _job("normals", [self._arrays()], sharp=sharp)
-        o = self.copy(n=r["arrays"]["n"], t=r["arrays"].get("t"))
+        o = self.copy(n=_round(self, r["arrays"]["n"]) if self.__dict__.get("soft") else r["arrays"]["n"], t=r["arrays"].get("t"))
         if "wrong" in r:
             o.told = {**o.told, "wrong": [*o.told.get("wrong", ()), *_shown(r)["wrong"]]}
         return o
@@ -864,6 +974,8 @@ class Mesh:
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
+        if high is not None and any(x.split("=")[0] == "normal" for x in want):
+            self._soften()
         files = [self._arrays("n", "mat", *(() if high is not None else ("c",)))] + ([high._arrays("n", "mat", "c")] if high is not None else [])
         kept = {k: np.asarray(x, np.float32) for k, x in (by or {}).items()}
         for k, x in kept.items():
@@ -887,6 +999,14 @@ class Mesh:
         if high is not None and not by and not {"normal", "color", "height", "p", "n"} & set(want):
             _heard.update(x for x in r["wrong"] if ("shade", x[:9]) in _heard)
             _heard.update([("shade", x[:9]) for x in r["wrong"]])
+        # An edge finer than the pixels of a small bake is said once, and where a picture of 2048 would draw it only when it is written as small as that.
+        for x in [x for x in r["wrong"] if x.startswith("bake_thin")]:
+            name = self.mats[int(self.mat[0])]
+            if size < r.get("draws", 0) <= 2048:
+                _tries[name, x.split("=")[0]] = size, x
+            if size < r.get("draws", 0) <= 2048 or (name, x.split("=")[0]) in _heard:
+                _heard.add(x)
+            _heard.add((name, x.split("=")[0]))
         if not r["wrong"]:
             del r["wrong"]
         self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
@@ -1091,9 +1211,10 @@ class Mesh:
                 raise Wrong(f"there is no bone {n}; there are {', '.join(b.names)}")
         return o
 
-    def write(self, path, mats=None, far=None, collide=None, sockets=None, clips=None, shapes=None, sharp=50):
+    def write(self, path, mats=None, far=None, collide=None, sockets=None, clips=None, shapes=None, sharp=50, jpeg=None):
         """A .glb, its points as they are. mats: {"Oak": {"color": picture or "#8a6b4f", "normal", "rough", "metal", "ao", "glow": pictures or numbers, and what
-        material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it. collide: a word of
+        material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it. jpeg=92: colour and roughness/metal as JPEG, half the
+        file or less; normals and cut-outs stay PNG. collide: a word of
         collide(), or meshes. sockets: {"grip": (x, y, z)}. With bones: clips {"Wave": {"turn": (frames, bones, 3) degrees or 4, "move": (.., 3), "fps": 30,
         "loop": True}}, from how the bones stand; shapes {"smile": (n, 3)}, how far each point goes. The files written, a list.
         Into Unreal with Relay's ue_model {art}: far, eyes, fur and "loop" come along. Its own import leaves the _LOD files out and turns and mirrors what hangs on a socket."""
@@ -1106,6 +1227,8 @@ class Mesh:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
         mats = {n: {**self.looks.get(n, {}), **(mats or {}).get(n, {})} for n in used}
+        if jpeg is not None:
+            _pillow(jpeg)
         seen = None
         if self.c is not None:
             # A .glb's material knows no colours by point; one that all points of a stuff have is its colour.
@@ -1159,13 +1282,23 @@ class Mesh:
                 files.append({"v": np.concatenate([h.v for h in hulls]).astype(np.float32), "f": np.concatenate([h.f + b for h, b in zip(hulls, at)]).astype(np.uint32), "each": np.array([[len(h.v), len(h.f)] for h in hulls], np.uint32)})
         if not stem.startswith(_FOLDER + "/") and (saw := _sawn("write", self)):
             self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [saw]})["wrong"]]}
+        if not stem.startswith(_FOLDER + "/"):
+            for (n, k), (size, x) in list(_tries.items()):
+                if any(np.shape(y)[:1] == (size,) and np.ndim(y) >= 2 for y in mats.get(n, {}).values()):
+                    del _tries[n, k]
+                    _heard.discard(x)
+                    self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [f"{n}: {x}"]})["wrong"]]}
         done = [_job("write", [x for x in files if x], **o)["path"]]
+        if jpeg is not None:
+            _as_jpeg(_real(done[0]), int(jpeg))
+        if not stem.startswith(_FOLDER + "/") and (large := _large(done[0], jpeg)):
+            self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [large]})["wrong"]]}
         done += self._groomed(stem)
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
         for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
-            done += m.copy(looks={}, c=None, hairs=[]).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp)
+            done += m.copy(looks={}, c=None, hairs=[]).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
         return done
 
     def _groomed(self, stem):
@@ -2518,6 +2651,74 @@ def _stuff(name, i, said, pics):
 
 _NUMS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def _pillow(jpeg):
+    try:
+        from PIL import Image
+    except ImportError:
+        raise Wrong("jpeg= needs Pillow, and it is not there", "pip install pillow, or leave jpeg= out") from None
+    if isinstance(jpeg, bool) or not isinstance(jpeg, (int, float, np.number)) or not 1 <= jpeg <= 100:
+        raise Wrong(f"jpeg={jpeg!r} is how good its pictures stay, 1 to 100", "jpeg=92")
+    return Image
+
+
+def _opened(path):
+    """What a .glb says and its bytes after that; which pictures of it are colours or roughness and metal, by number, and may be JPEG as far as that goes."""
+    with open(path, "rb") as f:
+        b = f.read()
+    n = struct.unpack_from("<I", b, 12)[0]
+    j = json.loads(b[20:20 + n])
+    of = lambda t: j["textures"][t["index"]].get("source")
+    plain = {of(p[k]) for p in (m.get("pbrMetallicRoughness", {}) for m in j.get("materials", ())) for k in ("baseColorTexture", "metallicRoughnessTexture") if k in p}
+    return j, memoryview(b)[28 + n:], plain - {of(m["normalTexture"]) for m in j.get("materials", ()) if "normalTexture" in m} - {None}
+
+
+def _as_jpeg(path, good):
+    """Those pictures of the .glb as JPEG where they have no holes and that is shorter; all else of it byte for byte, and the file is never half written."""
+    import io
+    from PIL import Image
+    j, d, plain = _opened(path)
+    new, views = {}, j.get("bufferViews", [])
+    part = lambda v: d[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+    for k in sorted(plain):
+        i = j["images"][k]
+        if i.get("mimeType") != "image/png" or "bufferView" not in i:
+            continue
+        im, o = Image.open(io.BytesIO(part(views[i["bufferView"]]))), io.BytesIO()
+        if im.mode != "RGB":
+            continue
+        im.save(o, "JPEG", quality=good, subsampling=0)
+        if o.tell() < views[i["bufferView"]]["byteLength"]:
+            new[i["bufferView"]], i["mimeType"] = o.getvalue(), "image/jpeg"
+    if not new:
+        return
+    out, at = [], 0
+    for k, v in enumerate(views):
+        x = new.get(k, part(v))
+        v["byteOffset"], v["byteLength"] = at, len(x)
+        out += [x, bytes(-len(x) % 4)]
+        at += len(x) + -len(x) % 4
+    j["buffers"][0]["byteLength"] = at
+    s = json.dumps(j, separators=(",", ":"), ensure_ascii=False).encode()
+    s += b" " * (-len(s) % 4)
+    with open(path + ".part", "wb") as f:
+        f.write(struct.pack("<4sIII4s", b"glTF", 2, 28 + len(s) + at, len(s), b"JSON") + s + struct.pack("<I4s", at, b"BIN\0"))
+        f.writelines(out)
+    os.replace(path + ".part", path)
+
+
+def _large(path, jpeg):
+    """A file that GitHub refuses, in words, or None."""
+    size = os.path.getsize(_real(path))
+    if size <= 100 * 1024 ** 2:
+        return None
+    j, _, plain = _opened(_real(path))
+    long = lambda k: j["bufferViews"][j["images"][k]["bufferView"]]["byteLength"]
+    all_, some = sum(map(long, range(len(j.get("images", ()))))), sum(long(k) for k in plain if j["images"][k].get("mimeType") == "image/png")
+    fix = "write(.., jpeg=92)" if jpeg is None and some > .2 * size else "smaller pictures where nobody comes near" if all_ > .5 * size else "fewer(tris=)"
+    return (f"large: {path} has {size / 1e6:.0f} MB, {all_ / 1e6:.0f} of them pictures{f' ({some / 1e6:.0f} colour, roughness and metal as PNG)' if fix.startswith('write') else ''}: "
+            f"over 100 MB a file GitHub refuses it. Fix: {fix}")
 
 
 def _screen(c):

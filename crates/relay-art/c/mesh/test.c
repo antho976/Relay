@@ -305,6 +305,20 @@ static int truths(void) {
     mesh_flip(&mem, &m);
     if (mesh_report(&m, 1).inside_out != 1) return puts("turned over it is not inside out"), 1;
     mesh_flip(&mem, &m);
+    // A small ball in a large one is shut in, the large one is not, nor is one beside it.
+    for (int k = 0; k < 2; k++) {
+        const Mesh round_[] = {ball(&mem, 24, 1.f), ball(&mem, 24, .4f)}, of[] = {mesh_triangulate(&mem, &round_[0]), mesh_triangulate(&mem, &round_[1])};
+        V3s at = {0};
+        Tris tris = {0};
+        Ids piece = {0};
+        for (uint32_t b = 0; b < 2; b++) {
+            const uint32_t from = (uint32_t)at.n;
+            for (size_t i = 0; i < of[b].at.n; i++) PUSH(&mem, at, add(of[b].at.p[i], v3(b && k ? 1.2f : 0.f, 0.f, 0.f)));
+            for (size_t f = 0; f < faces_of(&of[b]); f++) { const uint32_t *c = SPAN(of[b].corners, f * 3, 3); PUSH(&mem, tris, ((Tri){{c[0] + from, c[1] + from, c[2] + from}})); PUSH(&mem, piece, b); }
+        }
+        const Mesh two = mesh_of_tris(&mem, at, tris);
+        if (mesh_shut_in(&two, piece, 1) != !k || mesh_shut_in(&two, piece, 0)) return printf("a ball %s another is taken wrongly\n", k ? "beside" : "in"), 1;
+    }
     Winding in = winding_of(&mem, &m, 4);
     for (int i = 0; i < 2000; i++) { V3 p = some(&s, 3.f); float l = len(p); if (l < 0.95f || l > 1.05f) if (winding_inside(&in, p) != (l < 1.f)) return puts("inside is outside"), 1; }
     // Each triangle asked in turn, against the trees.
