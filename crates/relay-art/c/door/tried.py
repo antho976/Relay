@@ -167,6 +167,19 @@ got = thin.bake(ra.Mesh(v, f, mat="Body"), 512, want="normal mask")
 steep = (got["normal"][..., 2] < 128 + 127 * .64)[got["mask"] > 0].mean()
 told("a thin blade's rim is as its sides are, and no twisted rope", steep < .002, f"{steep * 100:.2f} % is steep")
 way = lambda x: (lambda y: y / np.linalg.norm(y, axis=-1, keepdims=True))(x / 127.5 - 1)
+# Lines of a few pixels keep their depth, a step gets no ripples, and a relief too faint for a picture is told, not a deep one nor a few scratches on a mirror.
+flat_ = ra.Mesh(np.float32([[0, 0, 0], [.1, 0, 0], [.1, .1, 0], [0, .1, 0]]), [[0, 1, 2], [0, 2, 3]], uv=np.float32([[0, 0], [1, 0], [1, 1], [0, 1]]), mat="S")
+across, px_ = np.arange(512), .1 / 512
+lines_ = lambda deep, wide: np.tile(np.float32(deep * np.sin(2 * np.pi * across / wide + .4)), (512, 1))
+got_ = flat_.dented(lines_(2e-5, 4)) / 127.5 - 1
+assert .93 < (got_[..., 0] / got_[..., 2]).std() * 2 ** .5 / (2e-5 * 2 * np.pi / (4 * px_)) < 1.07
+step_ = np.zeros((512, 512), np.float32); step_[:, 256:] = 5e-5
+assert (np.abs(flat_.dented(step_)[9, :, 0].astype(int) - 128) > 1).sum() == 2
+few_ = np.zeros((512, 512), np.float32); few_[:, 100:103] = -3e-5
+for deep_, told_ in ((lines_(2e-7, 8), True), (lines_(2e-5, 8), False), (few_, False), (few_ + lines_(2e-8, 8), False), (np.zeros((512, 512), np.float32), False)):
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        flat_.dented(deep_)
+    assert ("dented: this relief" in said_.getvalue()) == told_, said_.getvalue()
 angle = np.degrees(np.arccos((way(low.dented(small(b["p"]), normal=b["normal"])) * way(a["normal"])).sum(-1).clip(-1, 1)))[on]
 told("heights give the relief that triangles do", np.median(angle) < 1 and np.percentile(angle, 95) < 3, f"{np.median(angle):.2f} and {np.percentile(angle, 95):.2f} degrees")
 
