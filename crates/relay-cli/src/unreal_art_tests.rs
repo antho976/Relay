@@ -741,6 +741,38 @@ fn hair_comes_by_the_strand_and_its_strips_only_from_afar() {
     assert_eq!(sort(&[file.clone(), hair, list]).unwrap().0.len(), 1);
 }
 
+/// The strips of a still thing's hair are a mesh of their own in its file and one asset with it in the game; any other second mesh asks for a file.
+#[test]
+fn the_strips_of_hair_are_a_second_mesh_of_one_asset() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("SM_Pup.glb");
+    let whole = Draw::door().glb();
+    let long = u32::from_le_bytes(whole[12..16].try_into().unwrap()) as usize;
+    let two = |extras: Value| {
+        let mut doc: Value = serde_json::from_slice(&whole[20..20 + long]).unwrap();
+        let mut mesh = doc["meshes"][0].clone();
+        mesh["name"] = json!("SM_Pup_Strips");
+        doc["meshes"].as_array_mut().unwrap().push(mesh);
+        let (mesh, node) = (doc["meshes"].as_array().unwrap().len() - 1, doc["nodes"].as_array().unwrap().len());
+        doc["nodes"].as_array_mut().unwrap().push(json!({"name": "SM_Pup_Strips", "mesh": mesh, "extras": extras}));
+        doc["scenes"][0]["nodes"].as_array_mut().unwrap().push(json!(node));
+        let mut text = doc.to_string().into_bytes();
+        while !text.len().is_multiple_of(4) { text.push(b' ') }
+        let rest = &whole[20 + long..];
+        let mut out = whole[..8].to_vec();
+        out.extend(((20 + text.len() + rest.len()) as u32).to_le_bytes());
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend(&whole[16..20]);
+        out.extend(&text);
+        out.extend(rest);
+        std::fs::write(&file, out).unwrap();
+        facts(&file, &[])
+    };
+    assert!(format!("{:#}", two(json!({})).unwrap_err()).contains("give each a file of its own"));
+    let said = two(json!({"relay": {"strips": true}})).unwrap();
+    assert!(said["one"] == true && said["kind"] == "static", "{said}");
+}
+
 /// What stands for others far away: its own materials, and the last LOD of what it stands for.
 #[test]
 fn what_stands_far_away_turns_to_the_eye_and_is_the_last_lod() {

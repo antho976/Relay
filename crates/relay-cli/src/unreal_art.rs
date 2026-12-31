@@ -442,7 +442,10 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
 
     anyhow::ensure!(!meshes.is_empty(), "{} holds no mesh; clips come with the body they are of", file.display());
     // What hangs on one skeleton the engine makes one body of.
-    anyhow::ensure!(meshes.len() == 1 || skinned, "{} holds {} meshes ({}): give each a file of its own", file.display(), meshes.len(), meshes.join(", "));
+    // The strips that stand for real hair are a mesh of their own (`write` of relay_art.py): with what they grow on they are one body too.
+    let strips = nodes.iter().filter(|node| !node["mesh"].is_null() && node["extras"]["relay"]["strips"] == true).count();
+    let one = strips > 0 && meshes.len() == strips + 1;
+    anyhow::ensure!(meshes.len() == 1 || skinned || one, "{} holds {} meshes ({}): give each a file of its own", file.display(), meshes.len(), meshes.join(", "));
 
     let parents = glb.parents();
     let mut joints: Vec<usize> = glb.list("skins").iter().flat_map(|skin| skin["joints"].as_array().into_iter().flatten().filter_map(Value::as_u64)).map(|joint| joint as usize).filter(|joint| *joint < nodes.len()).collect();
@@ -564,7 +567,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     Ok(json!({
         "file": file, "name": name, "stem": stem, "md5": hex(md5::Md5::new_with_prefix(&bytes)), "kind": if skinned { "skeletal" } else { "static" },
         "size_cm": (0..3).map(|n| round(high[n] - low[n])).collect::<Vec<_>>(), "low_cm": low.map(round),
-        "triangles": triangles, "slots": slots, "hulls": hulls, "morphs": morphs, "sockets": sockets, "sockets_stand": stands, "part": hex(shape),
+        "triangles": triangles, "slots": slots, "one": one, "hulls": hulls, "morphs": morphs, "sockets": sockets, "sockets_stand": stands, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
         "pictures": pictures, "materials": materials, "lods": lods, "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
         "strands": if skinned { strands(file)? } else { Value::Null }, "far": far,

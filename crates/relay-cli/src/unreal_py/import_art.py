@@ -205,9 +205,10 @@ if not hasattr(state, "ArtSieve"):
 state.sieve = sieve
 
 
-def plain_pipeline(skeleton=None, nanite=True):
+def plain_pipeline(skeleton=None, nanite=True, one=False):
     """How a file comes in the first time. The normals are the file's: made anew, as this class does unless
-    told, they lose the weighting a recipe gives them. Materials are ours, one parent for all."""
+    told, they lose the weighting a recipe gives them. Materials are ours, one parent for all. `one`: a still
+    thing and the strips of its hair, two meshes in the file, are one asset."""
     p = unreal.InterchangeGenericAssetsPipeline()
     for key in ("asset_type_sub_folders", "scene_name_sub_folder"):
         p.set_editor_property(key, False)
@@ -217,6 +218,12 @@ def plain_pipeline(skeleton=None, nanite=True):
     common.set_editor_property("vertex_color_import_option", unreal.InterchangeVertexColorImportOption.IVCIO_REPLACE)
     p.get_editor_property("material_pipeline").set_editor_property("import_materials", False)
     p.get_editor_property("mesh_pipeline").set_editor_property("build_nanite", bool(nanite))
+    if one:
+        still = p.get_editor_property("mesh_pipeline")
+        try:
+            still.set_editor_property("combine_static_meshes_behavior", unreal.InterchangeCombineStaticMeshesBehavior.ALL)
+        except AttributeError:  # before 5.9
+            still.set_editor_property("combine_static_meshes", True)
     if skeleton is not None:
         p.get_editor_property("common_skeletal_meshes_and_animations_properties").set_editor_property("skeleton", skeleton)
     return p
@@ -1435,7 +1442,7 @@ def model(facts, had):
             there[name + "_Skeleton"] = package(skeleton)
         # What stands in many copies is Nanite's however small it is.
         nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 and not facts.get("stood_for") or facts.get("strewn")) and not facts.get("far") and not any(see_through(m) for m in facts["materials"])
-        made = bring_new(file, folder, plain_pipeline(skeleton, nanite), names, there)
+        made = bring_new(file, folder, plain_pipeline(skeleton, nanite, facts.get("one")), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
         parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])
         parts[name] = (facts["part"], None)

@@ -107,3 +107,64 @@ const char *door_write(Door *d, Bytes *glb) {
     *glb = make_glb(m, name, &mesh, mats, &hulls, any ? &maps : NULL, &worn, &places, &bad);
     return bad;
 }
+
+/// What stands for its hairs, the primitives of the materials that `apart` names, as a mesh and a node of its own at the end of the file: whoever draws
+/// the hairs themselves leaves that node out. Every number that was in the file stays what it was.
+const char *door_parted(Door *d, Bytes *glb) {
+    Mem *m = d->m;
+    const DoorNames hair = door_names(d, "apart");
+    if (!hair.n) return NULL;
+    uint32_t n = 0;
+    JsonWrong w;
+    if (glb->n < 20) return "a .glb without a beginning";
+    memcpy(&n, SPAN(*glb, 12, 4), 4);
+    Tree *doc = jot_read(m, (Text){(const char *)SPAN(*glb, 20, n), n}, &w);
+    if (!doc) return "a .glb that says nothing";
+    Tree *meshes = jot_there(doc, "meshes"), *nodes = jot_there(doc, "nodes"), *all = jot_there(doc, "scenes");
+    if (!meshes || !nodes || !all || !meshes->n || !nodes->n || !all->n) return NULL;
+    // The first node with a mesh is the thing itself.
+    size_t at = 0;
+    uint64_t of = 0;
+    while (at < nodes->n && !jot_u64(jot_get(jot_at(nodes, at), "mesh"), &of)) at++;
+    if (at == nodes->n || of >= meshes->n) return NULL;
+    Tree *mesh = meshes->p[of].is, *stay = jot_list(m), *go = jot_list(m);
+    const Tree *had = jot_get(mesh, "primitives"), *mats = jot_get(doc, "materials");
+    for (size_t i = 0; i < had->n; i++) {
+        uint64_t k;
+        bool is = false;
+        const Tree *one = jot_at(had, i);
+        if (jot_u64(jot_get(one, "material"), &k)) for (size_t h = 0; h < hair.n; h++) is |= jot_is(jot_get(jot_at(mats, (size_t)k), "name"), hair.p[h]);
+        // A shape of the face moves them by the node they are of.
+        if (is && !jot_none(jot_get(one, "targets"))) return NULL;
+        jot_push(m, is ? go : stay, jot_copy(m, one));
+    }
+    Tree *roots = jot_there(all->p[0].is, "nodes");
+    if (!go->n || !stay->n || !roots) return NULL;
+    Text own;
+    const char *name = jot_fmt(m, "%s_Strips", jot_word(jot_get(mesh, "name"), &own) ? jot_word_of(m, own) : "Hair");
+    Tree *strips = jot_object(m), *node = jot_object(m), *extras = jot_object(m), *relay = jot_object(m);
+    jot_set(m, relay, "strips", jot_bool(m, true));
+    jot_set(m, extras, "relay", relay);
+    jot_set(m, strips, "name", jot_words(m, jot_t(name)));
+    jot_set(m, strips, "primitives", go);
+    jot_set(m, node, "name", jot_words(m, jot_t(name)));
+    jot_set(m, node, "mesh", jot_whole(m, (int64_t)meshes->n));
+    if (!jot_none(jot_get(jot_at(nodes, at), "skin"))) jot_set(m, node, "skin", jot_copy(m, jot_get(jot_at(nodes, at), "skin")));
+    jot_set(m, node, "extras", extras);
+    jot_set(m, mesh, "primitives", stay);
+    jot_push(m, roots, jot_whole(m, (int64_t)nodes->n));
+    jot_push(m, meshes, strips);
+    jot_push(m, nodes, node);
+    const Text said = jot_text(m, doc, false);
+    const size_t rest = 20 + (size_t)n, long_ = (said.n + 3) / 4 * 4;
+    Bytes out = {0};
+    bytes_put(m, &out, SPAN(*glb, 0, 8), 8);
+    bytes_u32(m, &out, (uint32_t)(20 + long_ + glb->n - rest));
+    bytes_u32(m, &out, (uint32_t)long_);
+    bytes_put(m, &out, SPAN(*glb, 16, 4), 4);
+    bytes_put(m, &out, said.p, said.n);
+    for (size_t i = said.n; i < long_; i++) PUSH(m, out, ' ');
+    bytes_put(m, &out, SPAN(*glb, rest, glb->n - rest), glb->n - rest);
+    *glb = out;
+    return NULL;
+}

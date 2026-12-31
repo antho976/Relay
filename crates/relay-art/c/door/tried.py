@@ -553,6 +553,17 @@ whisk = beast_.strands("fur", "Whiskers", lines=lines_, wide=np.full(3, 3e-4), r
 w_ = whisk.hairs[0]
 told("drawn lines are the hairs", len(w_["hair_many"]) == 3 and np.abs(w_["hair_at"][np.r_[0, np.cumsum(w_["hair_many"].ravel())[:-1]].astype(int)] - lines_[:, 0]).max() < 1e-5, str(w_["hair_many"].ravel()))
 # Long hair by drawn locks: every lock filled about its own line, hairs and strips of the same ones, none in the skin.
+# A coat by numbers: rings where they are asked for, straight beside them, drawn together as said; what is right says nothing, too thin a one does.
+half_ = beast_.v[:, 0] > 0
+wool_ = beast_.strands("fur", length=.025, lie=beast_.v / np.linalg.norm(beast_.v, axis=1, keepdims=True), curl=np.where(half_, 1., 0.), clump=np.where(half_, .9, .45), strands=60000, tris=60000, real=True)
+h_ = wool_.hairs[0]
+(_, e_), f_ = bent(h_), h_["hair_at"][np.r_[0, np.cumsum(h_["hair_many"].ravel())[:-1]].astype(int)][:, 0]
+told("rings are rings and silk is straight", e_[f_ > .01].mean() < .65 and e_[f_ < -.01].mean() > .8, f"{e_[f_ > .01].mean():.2f} {e_[f_ < -.01].mean():.2f}")
+told("a coat that is right says nothing", not wool_.told.get("wrong") and 30000 < len(wool_.f) <= 60000, f"{len(wool_.f)} {wool_.told}")
+told("bare skin between thin hairs is said, and how many hide it", "strands=" in str(thin_ := beast_.strands("fur", length=.01, wide=6e-5, strands=3000, tris=20000).told.get("wrong")) and "skin shows" in str(thin_), str(thin_))
+again_ = np.float32(np.split(h_["hair_at"], np.cumsum(h_["hair_many"].ravel())[:-1].astype(int)))[:30000]
+many_ = beast_.strands("fur", lines=again_, root="#808080", tris=30000, real=True)
+told("more drawn hairs than each could be a strip are all there", len(many_.hairs[0]["hair_many"]) == 30000 and np.abs(many_.hairs[0]["hair_at"][0] - again_[0, 0]).max() < 1e-5 and 15000 < len(many_.f) <= 30000, f"{len(many_.f)} {many_.told}")
 at_ = beast_.v[::9]
 out_ = at_ / np.linalg.norm(at_, axis=1, keepdims=True)
 locks_ = np.stack([at_ + out_ * .02 * t + np.float32([0, 0, -.06]) * t * t for t in np.linspace(0, 1, 7)], 1)
@@ -581,6 +592,10 @@ told("written beside it once", [n for n in names_ if "Groom" in n] == ["SK_real_
 by_ = open("SK_real.glb", "rb").read()
 by_ = json.loads(by_[20:20 + int.from_bytes(by_[12:16], "little")])["materials"]
 told("the file says which stuff is strips of hair, and how wide their picture is", [m.get("extras", {}).get("relay", {}).get("strips", 0) >= 256 for m in by_] == [bool(m.get("alphaMode") == "MASK") for m in by_] and any(m.get("alphaMode") == "MASK" for m in by_), str([(m["name"], m.get("extras")) for m in by_]))
+by_ = open("SK_real.glb", "rb").read()
+by_ = json.loads(by_[20:20 + int.from_bytes(by_[12:16], "little")])
+strips_ = [n for n in by_["nodes"] if n.get("extras", {}).get("relay", {}).get("strips")]
+told("its strips are a node of their own, on the same bones", [n["name"] for n in strips_] == ["SK_real_Strips"] and {by_["materials"][p["material"]]["name"] for p in by_["meshes"][strips_[0]["mesh"]]["primitives"]} == {"Fur", "Whiskers"} and ("skin" in strips_[0]) == ("skin" in by_["nodes"][0]) and by_["nodes"].index(strips_[0]) in by_["scenes"][0]["nodes"], str(by_["nodes"][-1]))
 told("read again it still says so", any(x.get("strips", 0) >= 256 for x in ra.read("SK_real.glb").looks.values()), str({n: {k: v for k, v in x.items() if np.ndim(v) == 0} for n, x in ra.read("SK_real.glb").looks.items()}))
 said_ = json.load(open("SK_real_Groom.json"))
 told("the hair file says its size, and whose numbers it is by", said_["mb"] == round(os.path.getsize("SK_real_Groom.abc") / 1e6, 2) and all(g["own"] for g in said_["groups"]), str(said_)[:300])
