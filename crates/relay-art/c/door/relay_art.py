@@ -933,6 +933,7 @@ class Mesh:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
         mats = {n: {**self.looks.get(n, {}), **(mats or {}).get(n, {})} for n in used}
+        seen = None
         if self.c is not None:
             # A .glb's material knows no colours by point; one that all points of a stuff have is its colour.
             lost, all_ = [], self._shades()
@@ -942,10 +943,16 @@ class Mesh:
                     mats[n]["color"] = "#%02x%02x%02x" % tuple(x[0])
                 else:
                     lost.append(n)
-            if lost:
+            if lost and stem.startswith(_FOLDER + "/"):
+                # To be looked at it has them by point; what has a colour of its own stays as it is.
+                seen, its = all_.copy(), np.isin(self.mat, [self.mats.index(n) for n in lost])
+                seen[np.setdiff1d(self.f[~its], self.f[its])] = 255
+            elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
         a, says, pics = self._arrays("n", "mat"), "", {}
+        if seen is not None:
+            a["c"] = seen
         for i, n in enumerate(self.mats):
             says += _stuff(n, i, dict(mats.get(n, {})), pics)
         o = {"path": path, "name": os.path.basename(stem), "mats": self.mats, "materials": says or None, "sharp": sharp}
@@ -1038,7 +1045,9 @@ class Mesh:
             all_ = [(c.get("clip"), x) for c in (a, a.get("shape") or {}, *a.get("clips", [])) for x in c.get("findings", [])]
             all_.sort(key=lambda x: not (x[1].startswith("ERROR ") if isinstance(x[1], str) else x[1].get("severity") == "error"))
             lines = [x if isinstance(x, str) else f"{f'{c}: ' if c else ''}{x['check']}: {x['message']}" + (f". Fix: {x['fix']}" if x.get("fix") else "") for c, x in all_]
-            return [_turn_words(x.replace(os.path.basename(p)[:-4], "SM_Mesh")) for x in lines]
+            lines = [_turn_words(x.replace(os.path.basename(p)[:-4], "SM_Mesh")) for x in lines]
+            a["wrong"] = [*(a.get("wrong") or ()), *lines]
+            return lines
         return self._filed(one, mats)
 
     def look(self, view=None, mats=None, name=None, **options):

@@ -1325,6 +1325,8 @@ STRUCT(RStuff, "Stuff",
     F(RD3Opt, back, NEWER)
     // Pictures of hairs side by side, with holes between, their colour in them: how many pixels wide. An engine lights such strips as fur.
     F(uint32_t, strips, NEWER)
+    // The colours of its points are its own: of a file that is made to be looked at.
+    F(bool, dyed, NEWER)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs

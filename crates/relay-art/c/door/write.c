@@ -34,6 +34,20 @@ const char *door_write(Door *d, Bytes *glb) {
     if (jot_word(jot_get(d->req, "name"), &t) && t.n) name = make_word(m, t);
     if (!mesh_layer(&mesh, "normal")) (void)mesh_give(m, &mesh, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, &mesh, door_real(d, "sharp", 50.), d->threads)});
     if (!mesh_layer(&mesh, "mat")) { Ids l = {0}; SIZED(m, l, faces_of(&mesh)); FILL(l, 0); (void)mesh_give(m, &mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = l}); }
+    // Colours by point, for a file that is made to be looked at: no engine is to be handed them.
+    const ImportArray *c = door_array(m, &d->in.p[0], "c", mesh.at.n, 1, 3, &why);
+    if (why) return why;
+    if (c) {
+        Rgbas l = {0};
+        SIZED(m, l, mesh.corners.n);
+        for (size_t i = 0; i < l.n; i++) {
+            Rgba *q = &AT(l, i);
+            q->c[3] = 255;
+            for (size_t k = 0; k < 3; k++) { const double x = within(import_at(c, AT(mesh.corners, i), 0, k) / (c->kind == 'f' ? 1. : 255.), 0., 1.); q->c[k] = (uint8_t)(255. * (x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)) + 0.5); }
+        }
+        for (size_t i = 0; i < worn.n; i++) AT(worn, i).dyed = true;
+        (void)mesh_give(m, &mesh, "color", BY_CORNER, &(Data){.kind = OF_RGBA8, .rgba = l});
+    }
     const Layer *uv = mesh_layer(&mesh, "uv");
     if (uv) {
         const Tangents way = finish_tangents(m, &mesh, uv->data.v2);

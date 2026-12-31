@@ -146,29 +146,47 @@ static void loose(Glance *e) {
         if (h->first == SEE_NONE || q->px > e->pieces.p[h->first].px) h->first = (uint32_t)i;
         most_ = most(most_, h->area);
     }
-    size_t worst = SIZE_MAX;
+    // Those that hang, the ones seen most first; what is hardly seen, stands on the ground or is as large as the thing itself does not.
+    enum { TOLD = 4 };
+    size_t odd[TOLD] = {0}, hang = 0;
     for (size_t i = 0; i < heaps.n; i++) {
-        const Heap *h = &heaps.p[i];
+        const Heap *h = &AT(heaps, i);
         if (h->first == SEE_NONE) continue;
         many++;
-        const Material *a = glance_stuff(e, e->pieces.p[h->first].first);
+        const Material *a = glance_stuff(e, AT(e->pieces, h->first).first);
         if (h->px < 40 || h->area > most_ * .08 || h->low < ground + .02f * e->size || !glance_judged(a)) continue;
-        if (worst == SIZE_MAX || h->px > heaps.p[worst].px) worst = i;
+        size_t at = hang < TOLD ? hang : TOLD, last = at < TOLD ? at : TOLD - 1;
+        hang++;
+        while (at && h->px > AT(heaps, SPOT(odd, at - 1)).px) at--;
+        if (at == TOLD) continue;
+        for (; last > at; last--) SPOT(odd, last) = SPOT(odd, last - 1);
+        SPOT(odd, at) = i;
     }
-    glance_number(e, GLANCE_LOOSE, worst == SIZE_MAX ? 0.f : (float)many - 1.f, 1.f, "bodies touch nothing else");
+    glance_number(e, GLANCE_LOOSE, hang ? (float)many - 1.f : 0.f, 1.f, "bodies touch nothing else");
     // Many of them are meant: sparks, leaves, stones on their way.
-    if (worst == SIZE_MAX || many > MANY) return;
-    const GlancePiece *q = &e->pieces.p[heaps.p[worst].first];
-    Tri3s rest = {0};
-    V3s at = {0};
-    for (size_t t = 0; t < e->piece.n; t++) { const bool is = top_of(up, e->piece.p[t]) == worst; const Tri3 x = review_tri(e->s, t); if (is) { if (at.n < 3000) PUSH(m, at, x.p[0]); } else PUSH(m, rest, x); }
-    const Bvh tree = bvh_new(m, rest, e->threads);
-    float gap = FLT_MAX;
-    V3 from = q->mid;
-    for (size_t i = 0; i < at.n; i++) { Near is; if (bvh_nearest(&tree, at.p[i], gap, &is) && is.d < gap) { gap = is.d; from = at.p[i]; } }
-    if (!(gap < FLT_MAX) || gap < e->size * .006f) return;
-    glance_found(e, GLANCE_LOOSE, 1.f + 40.f * gap / e->size, leastf((float)heaps.p[worst].px / (float)or1(e->all) * 20.f, 1.f), glance_part(e, q->first),
-        TELL("a bit of %s hangs in the air: %s from the nearest thing%s; let it go into what holds it", glance_long(m, glance_far(q->lo, q->hi)), glance_long(m, gap), many > 2 ? TELL(", and %zu more touch nothing", many - 2) : ""),
+    if (!hang || many > MANY) return;
+    float gap = 0.f;
+    V3 from = v3(0.f, 0.f, 0.f);
+    const GlancePiece *q = NULL;
+    const char *others = "";
+    size_t is_ = 0, also = 0;
+    for (size_t k = 0; k < TOLD && k < hang; k++) {
+        const size_t of = SPOT(odd, k);
+        const GlancePiece *x = &AT(e->pieces, AT(heaps, of).first);
+        Tri3s rest = {0};
+        V3s at = {0};
+        for (size_t t = 0; t < e->piece.n; t++) { const Tri3 y = review_tri(e->s, t); if (top_of(up, AT(e->piece, t)) != of) PUSH(m, rest, y); else if (at.n < 3000) PUSH(m, at, y.p[0]); }
+        const Bvh tree = bvh_new(m, rest, e->threads);
+        float d = FLT_MAX;
+        V3 by = x->mid;
+        for (size_t i = 0; i < at.n; i++) { Near is; if (bvh_nearest(&tree, AT(at, i), d, &is) && is.d < d) { d = is.d; by = AT(at, i); } }
+        if (!(d < FLT_MAX) || d < e->size * .006f) continue;
+        if (!q) { q = x; gap = d; from = by; is_ = of; continue; }
+        others = TELL("%s%s %s [%.3f,%.3f,%.3f]", others, also++ ? "," : "; so do", glance_part(e, x->first), (double)by.c[0], (double)by.c[1], (double)by.c[2]);
+    }
+    if (!q) return;
+    glance_found(e, GLANCE_LOOSE, 1.f + 40.f * gap / e->size, leastf((float)AT(heaps, is_).px / (float)or1(e->all) * 20.f, 1.f), glance_part(e, q->first),
+        TELL("a bit of %s hangs in the air: %s from the nearest thing%s%s; let %s go into what holds it", glance_long(m, glance_far(q->lo, q->hi)), glance_long(m, gap), others, hang > TOLD ? TELL(" and %zu more", hang - TOLD) : "", also ? "each" : "it"),
         from, mostf(glance_far(q->lo, q->hi), gap * 3.f), glance_side(e, q->first));
 }
 
