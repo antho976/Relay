@@ -288,6 +288,18 @@ static void boned(unsigned threads) {
     const Bytes files[] = {on, import_npz_of(&m, b.all.p, b.all.n)};
     o = asked(&m, t, threads, MOVES_, files, 2);
     if (o.why || o.glb.n < 1000 || memcmp(o.glb.p, "glTF", 4) || !memmem(o.glb.p, o.glb.n, "Nod", 3) || !memmem(o.glb.p, o.glb.n, "wide", 4)) SAY("with bones: %s", o.why ? o.why : "another file");
+    if (memmem(o.glb.p, o.glb.n, "COLOR_0", 7)) SAY("with bones: colours by point that nobody gave");
+    // What an engine is told by point: four numbers each, and for all of them.
+    for (int few = 0; few < 2; few++) {
+        Ball c = {.m = &m};
+        float *says = mem_grow(&m, NULL, &(size_t){0}, a.v.n * 4, sizeof(float));
+        for (size_t i = 0; i < a.v.n * 4; i++) says[i] = i & 1 ? 2.f : -1.f;
+        lay(&c, "up", up, 2, 1, 1, 'i', 4); lay(&c, "at", at, 2, 1, 3, 'f', 4); lay(&c, "turn", turn, 2, 1, 4, 'f', 4);
+        lay(&c, "j", j, a.v.n, 1, 4, 'u', 4); lay(&c, "w", w, a.v.n, 1, 4, 'f', 4); lay(&c, "says", says, few ? a.v.n / 2 : a.v.n, 1, 4, 'f', 4);
+        const Bytes with[] = {on, import_npz_of(&m, c.all.p, c.all.n)};
+        o = asked(&m, t, threads, "{\"do\": \"write\", \"name\": \"SK_It\", \"mats\": [\"Oak\"], \"bones\": [\"root\", \"top\"]}", with, 2);
+        if (few ? !o.why : o.why || !memmem(o.glb.p, o.glb.n, "COLOR_0", 7)) SAY("told by point, %d: %s", few, o.why ? o.why : "not as it was given");
+    }
     // A bone that is none, then one that hangs on itself.
     j[7] = 2; w[7] = .5f;
     const Bytes odd[] = {on, import_npz_of(&m, b.all.p, b.all.n)};

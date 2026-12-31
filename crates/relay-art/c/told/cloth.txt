@@ -31,7 +31,7 @@ Bevel what cloth lies on (2 cm for a blanket).
 f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on its own bones. By itself: skirt dress coat cape tabard veil.
   swing=0..2: how freely
 Findings: "poke", what comes through: more ease= or fit= on the outer one; "torn": looser fit=, more tris=.
-More: art_spec("cloth more"): every part of a garment (lapels, pockets, own pieces, uniforms), cords, edges, flags, how swinging cloth sits and kneels, Unreal's own cloth
+More: art_spec("cloth more"): every part of a garment (lapels, pockets, own pieces, uniforms), cords, edges, flags, sitting and kneeling
 Of cloth.wear()
   an officer's coat: each True, False or a colour: trim= epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before) patched=  sleeve="rolled"|"long"|"short"|"none".
   cowl: down to sleeve= along the arm; hood="up" too  apron: skirt=.3 more cloth, fabric="leather" flat, down to leg=; neck=-1: no bib
@@ -42,16 +42,16 @@ Of cloth.wear()
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}  m, laid flat
 cloth.cape, cloth.veil, cloth.tabard also take w= flare= face= as cloth.hang
 cloth.hang  along: its top, "pelvis:.1@-46" too. w: more than the line stands in folds.
-  face=(x, y, z): the side of the line it falls to. flare: a share wider at its foot. pin="ends" holds the two corners alone
+  face=(x, y, z): the side it falls to. flare: a share wider at its foot. pin="ends" holds the two corners alone
 All take also: friction  gravity=1  time=4  layers=False: may pass through itself  hem=.008
 c.cord(line, r)  beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff";
   or [(x, y), ..] on it as cut, metres
-Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=80 in done() keeps folds smooth
+Lines of a rect: bottom right top left. UVs: flat, metres. sharp=80 in done() keeps folds smooth
 f.flag(mat, at, size, clip="Wave", name=, seconds=2)  (clip="": none)
-  at: its upper corner at the pole; on="hand_r": the bone it goes with. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
-  hang="top": a banner; at is then the middle of its upper edge
+  at: its upper corner at the pole; on="hand_r": its bone. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
+  hang="top": a banner, at: the middle of its upper edge
 Swinging: f.add(.., swing=, bones=N)  at most (usual 32)
-  Your own stiff thing that hangs: swing=True, bones=1
-  A clip that kneels or sits lays it over the knees and on the floor (up to 64 bones)
-  For Unreal's own cloth: the vertex colour's alpha is 0 where held, 1 at its free end; Clothing tool, copy vertex colors to Max Distance
+  A stiff thing that hangs: swing=True, bones=1
+  Kneeling, sitting: over the knees, on the floor (to 64)
+  Unreal's cloth: vertex alpha, 0 held, 1 free, to Max Distance
 The build line's `cloth` says stretch %, inside_mm, crossings, settled
