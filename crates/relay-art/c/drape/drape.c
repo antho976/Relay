@@ -438,6 +438,20 @@ static Laid laid_by(Mem *m, const DrapeCloth *c, const Level *l, const DrapeSet 
     }
     return o;
 }
+/// Whether it went through itself as it was laid, near where this point of the level was: where. Then its own two layers push each other away, and draw it out or tear it.
+static bool through_itself(Mem *m, D3s laid, const Level *l, unsigned threads, uint32_t point, D3 *at) {
+    const D3s was = fewer3(m, laid, l->few.from);
+    Apart *self = apart_new(m, was.n, l->few.tris, (Edges){0}, 1e-4, l->few.apart, threads);
+    const Pierceds cuts = apart_through(m, self, was);
+    double near = l->few.apart * 5.;
+    bool is = false;
+    for (size_t i = 0; i < cuts.n; i++) {
+        const D3 p = AT(was, AT(l->few.tris, AT(cuts, i).tri).v[0]);
+        const double d = dlen(dsub(p, AT(was, point)));
+        if (d < near) { near = d; *at = p; is = true; }
+    }
+    return is;
+}
 #define HARD 25.                       // metres a second faster each second: more than that is taken for heavier cloth
 /// `first`: it falls all the way; else only its end, for it lies as a coarser one fell.
 static Why falls(Mem *m, const DrapeCloth *c, Level *l, const Ground *g, bool first, bool last, bool *freed) {
@@ -475,7 +489,11 @@ static Why falls(Mem *m, const DrapeCloth *c, Level *l, const Ground *g, bool fi
     const ClothFell f = l->fell;
     if (f.what == STOPPED) return "nobody waits for this cloth any longer";
     if (f.what == NOT_CLOTH) return "this is no cloth: a number in it is none";
-    if (f.what == TORN) return drape_why(m, "the cloth was torn after %.2f s: drawn out %.1f times its length at %s. What is pinned there is held further apart than it was cut, or something in it pushes it away", f.t, f.by, spot3(m, f.where));
+    if (f.what == TORN) {
+        D3 at;
+        if (through_itself(m, c->at, l, on.threads, f.point, &at)) return drape_why(m, "the cloth was torn after %.2f s: at %s two layers of it go through each other as you laid it, and each is kept off the other. Lay one %.0f mm over the other there; another grid only cuts them elsewhere", f.t, spot3(m, at), ceil(set->gap * 1300.));
+        return drape_why(m, "the cloth was torn after %.2f s: drawn out %.1f times its length at %s. What is pinned there is held further apart than it was cut, or something in it pushes it away", f.t, f.by, spot3(m, f.where));
+    }
     if (f.what == BURST) return drape_why(m, "the cloth flew apart after %.2f s: less press, or begin it further from what it lies on", f.t);
     l->now = b.at;
     ZEROED(m, l->tight, b.at.n);
@@ -736,8 +754,10 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
     for (size_t i = 0; i < last.tight.n; i++) { if (AT(last.tight, i) > AT(last.tight, tight)) tight = (uint32_t)i; far += AT(last.tight, i) > much; torn += AT(last.tight, i) > 0.5; }
     if (last.tight.n && (far * 25 > last.tight.n || torn > 8)) {
         const uint32_t p = AT(last.few.from, tight);
+        D3 cross;
         const D3 there = p < now.n ? AT(now, p) : AT(last.now, tight);          // held cloth is solved on more points than it has
-        FAULT(m, faults, AT(j.own, p), there, 0.2 + AT(last.tight, tight), "stretched over %.0f%% at %.0f%% of it, the most %.0f%% at point %u %s: more slack there, or less that holds it", much * 100., 100. * (double)far / (double)last.tight.n, AT(last.tight, tight) * 100., AT(j.own, p), spot3(m, there));
+        FAULT(m, faults, AT(j.own, p), there, 0.2 + AT(last.tight, tight), "stretched over %.0f%% at %.0f%% of it, the most %.0f%% at point %u %s: %s", much * 100., 100. * (double)far / (double)last.tight.n, AT(last.tight, tight) * 100., AT(j.own, p), spot3(m, there),
+            through_itself(m, all_at, &last, threads, tight, &cross) ? drape_why(m, "two layers of it go through each other at %s as you laid it, and each is kept off the other: lay one %.0f mm over the other there", spot3(m, cross), ceil(set->gap * 1300.)) : "more slack there, or less that holds it");
     }
     if (fold > 0. && own_side * 0.7 > FOLD_STEP * fold_size(c, set) * 2.5) {
         const double want = FOLD_STEP * fold_size(c, set) * 1.5;
