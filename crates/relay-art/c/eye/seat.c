@@ -11,6 +11,7 @@ typedef struct { V3 at, own, skin; } Cross;         // where an edge goes throug
 LIST(Cross, Crosses);
 typedef struct { V3 mid, at; float wide, turn, out; } Seat;
 LIST(float, Heights);
+LIST(Seat, Seats);
 
 /// Whether one of the words begins a word of the name: `thorn` is no horn, `BigHorn` and `cow_horns` are.
 static bool named(const char *name, const char *const *words, size_t n) {
@@ -35,6 +36,7 @@ static const char *mat_of(const Glance *e, const GlancePiece *p) { return p->mat
 static bool softly(const Glance *e, uint32_t t) { const Material *a = glance_stuff(e, t); return glance_judged(a) && (!a || !(a->metal > .5f) || a->orm_map.of); }
 static int by_size(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 static float middle_of(Heights *l) { qsort(l->p, l->n, sizeof *l->p, by_size); return l->p[l->n / 2]; }
+static int by_turn(const void *a, const void *b) { const float x = ((const Seat *)a)->turn, y = ((const Seat *)b)->turn; return (x > y) - (x < y); }
 /// The `i`-th of `n` ways, evenly all round.
 static V3 way_at(int i, int n) { const float z = 1.f - 2.f * ((float)i + .5f) / (float)n, a = 2.3999632f * (float)i, r = sqrtf(1.f - z * z); return v3(r * cosf(a), r * sinf(a), z); }
 
@@ -188,6 +190,7 @@ void glance_seats(Glance *e) {
     // All that are bare are one finding, and it is shown at the largest of them; one whose root is out goes before.
     size_t all = 0, bare = 0, out = 0, worst = SIZE_MAX, far = SIZE_MAX;
     Seat flat = {0}, off = {0};
+    Seats bares = {0};
     for (size_t i = 0; i < asked.n; i++) {
         Seat s;
         Mem own;
@@ -198,7 +201,7 @@ void glance_seats(Glance *e) {
         if (!is) continue;
         all++;
         if (s.out > 0.f) { out++; if (s.out > off.out) { off = s; far = i; } }
-        else if (s.turn < SEAT_FLAT) { bare++; if (s.wide > flat.wide) { flat = s; worst = i; } }
+        else if (s.turn < SEAT_FLAT) { bare++; PUSH(e->m, bares, s); if (s.wide > flat.wide) { flat = s; worst = i; } }
         if (s.out > 0.f || s.turn < SEAT_FLAT) PUSH(e->m, wrong, asked.p[i]);
         least_ = leastf(least_, s.turn);
     }
@@ -213,7 +216,11 @@ void glance_seats(Glance *e) {
         if (*q && !strstr(names, q)) names = TELL("%s and %s", names, q);
     }
     if (out && bare) more = TELL("; and at %zu more the skin meets them flat", bare);
+    // Which: where some are held and some are not, their number alone sends its maker round all of them.
+    const char *where = "";
+    if (bares.n) qsort(bares.p, bares.n, sizeof *bares.p, by_turn);
+    for (size_t i = 0; bare > 1 && i < bares.n && i < 3; i++) { const V3 q = bares.p[i].at; where = TELL("%s%s(%.3g, %.3g, %.3g)", where, i ? ", " : "; flattest at ", (double)q.c[0], (double)q.c[1], (double)q.c[2]); }
     const char *text = out ? TELL("%zu of %zu pieces of %s that grow out of the skin stand%s out of it with the root itself, here by %s, so the edge it was cut off with is seen%s: set the root deeper", out, all, names, out == 1 ? "s" : "", glance_long(e->m, s->out), more)
-        : TELL("%zu of %zu pieces of %s are only put into the skin: it meets them flat, in a bare line (here one %s wide), as no claw, horn or tooth is held", bare, all, names, glance_long(e->m, s->wide * 2.f));
+        : TELL("%zu of %zu pieces of %s are only put into the skin: it meets them flat, in a bare line (here one %s wide), as no claw, horn or tooth is held%s", bare, all, names, glance_long(e->m, s->wide * 2.f), where);
     glance_found(e, GLANCE_SEAT, out ? 1.8f : 1.5f, .4f, name, TELL("%s. Raise the skin round each: g = part.grown(skin); ra.carve(skin, lo, hi).rim(g.lines, at=, high=)", text), s->at, s->wide * 3.f, glance_side(e, p->first));
 }

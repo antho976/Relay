@@ -491,8 +491,8 @@ Text told_answer(Mem *m, Text said) {
     if (jot_starts(said, "real") && (said.n == 4 || said.p[4] == ' ')) { const char *real = dyed_real(m, (Text){said.p + 4, said.n - 4}); if (real) return jot_t(real); }
     if (jot_ends(said, " more") && told_topic((Text){said.p, said.n - 5}, &t)) return jot_t(jot_fmt(m, "%.*s has one page: all of it", (int)said.n - 5, said.p));
     // Several topics at once, each one time.
-    const char *o = "";
-    size_t many = 0;
+    const char *o = "", *no = "";
+    size_t many = 0, none = 0;
     for (size_t i = 0; i < said.n;) {
         size_t n = 0;
         while (i + n < said.n && said.p[i + n] != ' ' && said.p[i + n] != ',') n++;
@@ -500,14 +500,19 @@ Text told_answer(Mem *m, Text said) {
         i += n + 1;
         if (!n) continue;
         if (i + 4 <= said.n && jot_starts((Text){said.p + i, said.n - i}, "more") && (i + 4 == said.n || said.p[i + 4] == ' ' || said.p[i + 4] == ',')) { w.n += 5; i += 5; }
-        if (many == FOUND_WORDS * 2 || !told_topic(w, &t)) return told_lines(m, said);
+        if (many == FOUND_WORDS * 2) return told_lines(m, said);
+        const char *real = alike(w, jot_t("real")) ? dyed_real(m, (Text){0}) : NULL;
+        if (real) t = jot_t(real);
+        else if (!told_topic(w, &t)) { none++; no = jot_fmt(m, "%s%s%.*s", no, *no ? ", " : "", TREE_T(w)); continue; }
         bool had = false;
         for (size_t k = 0; k < many; k++) had |= words[k].p == t.p;
         if (had) continue;
         words[many++] = t;
         o = jot_fmt(m, "%s%s== %.*s\n%.*s", o, many > 1 ? "\n" : "", (int)w.n, w.p, (int)t.n, t.p);
     }
-    return many ? jot_t(o) : (Text){0};
+    // A word that is none among several that are is said, and does not cost their pages; of a few words that name a thing every one is asked.
+    if (none * 3 > many) return told_lines(m, said);
+    return many ? jot_t(none ? jot_fmt(m, "%s\nNo topic: %s", o, no) : o) : (Text){0};
 }
 Text told_tools(void) { return (Text){tools_, sizeof tools_}; }
 Text told_usage(void) { return (Text){usage_, sizeof usage_}; }

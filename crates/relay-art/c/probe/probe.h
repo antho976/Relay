@@ -115,6 +115,10 @@ typedef struct { ProbeWay *p; size_t n, cap; Flags wrong; } ProbeWays;
 ProbeWays probe_ways(Mem *m, const ProbeFile *f);
 /// The part of probe_form that costs little: its pieces, what is seen of it, its edges, and its faces by themselves.
 ProbeForm probe_sides(Mem *m, const ProbeFile *f, unsigned threads, ProbeFinds *out);
+/// Feet that do not stand where the others do: `at`: each, its `much` metres off and its `part` a triangle of it. `level`: 0: they do not reach the ground; else it is one that goes
+/// under what so many others stand on. Nothing where that may be meant: a foot raised by more than 3 % of its height, one unlike the others, more in the air than on the ground.
+typedef struct { ProbeSpots at; size_t level; } ProbeFeet;
+ProbeFeet probe_feet(Mem *m, const Mesh *s, V3 lo, V3 hi, const Bvh *tree);      // points in one place made one; `tree` over its triangles
 void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out);       // what lies under a piece and comes out through it (out.c)
 /// Of a stuff: what its UVs and pictures are, for who asks for all of it.
 /// `bends`, `shade`: what was measured of the normal picture's way round, and how much its colour goes with its occlusion, for the tests.

@@ -6,9 +6,9 @@
 #   RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture
 # It sets RELAY_ART_STEPS (the folder with the steps) and RELAY_ART_PY (unreal_py). By hand, in an editor that has
 # a scratch project open: set both in os.environ, then exec this file. It writes to /Game/Man, /Game/Alone,
-# /Game/Props, /Game/Doll, /Game/Real, /Game/Maps and /Game/Scenes, so never run it in a game.
+# /Game/Props, /Game/Skins, /Game/Doll, /Game/Real, /Game/Maps and /Game/Scenes, so never run it in a game.
 # What it finds is in <steps>/result.json, line by line: held, and what did not.
-import contextlib, io, json, math, os, shutil, traceback
+import contextlib, io, json, math, os, shutil, struct, traceback, zlib
 import unreal
 
 STEPS, SRC = os.environ["RELAY_ART_STEPS"], os.environ["RELAY_ART_PY"]
@@ -481,6 +481,41 @@ class Moving(object):
         check(max(self.knees) < 15 and min(self.knees) < -30, "knees bend backwards and not forwards: %s" % told["shin_ahead_of_the_thigh_deg"])
 
 
+def red(name):
+    """What the skin of a model shows by the picture the engine has: how red its first pixel is, and what they are called."""
+    skin = unreal.load_asset("/Game/Skins/SK_" + name).get_editor_property("materials")[0].get_editor_property("material_interface")
+    picture = unreal.MaterialEditingLibrary.get_material_instance_texture_parameter_value(skin, "BaseColorMap")
+    task, file = unreal.AssetExportTask(), os.path.join(STEPS, "shown.png")
+    for key, value in dict(object=picture, filename=file, automated=True, prompt=False, replace_identical=True, exporter=unreal.TextureExporterPNG()).items():
+        task.set_editor_property(key, value)
+    assert unreal.Exporter.run_asset_export_task(task), picture
+    data, at, rows = open(file, "rb").read(), 8, b""
+    while at < len(data):
+        size, sort = struct.unpack(">I4s", data[at:at + 8])
+        rows += data[at + 8:at + 8 + size] if sort == b"IDAT" else b""
+        at += 12 + size
+    os.remove(file)
+    return zlib.decompress(rows)[1], skin.get_name(), picture.get_name()
+
+
+def skins():
+    """Pictures and materials that are called the same in several files: each model shows its own."""
+    hero = run("skin_hero")
+    check(hero["ok"] and red("Hero") == (90, "MI_Skin", "T_Man_BC"), "the first has the plain names: %s" % (red("Hero"),))
+    hag = run("skin_hag")
+    check(hag["ok"] and red("Hero")[0] == 90 and red("Hag") == (200, "MI_Skin_Hag", "T_Man_Hag_BC"), "the second its own pictures: %s" % (red("Hag"),))
+    same = [run("skin_hero"), run("skin_hag")]
+    check(all(one["ok"] and one.get("saved") == 0 and "new" not in one and "renewed" not in one for one in same), "both again change nothing: %s" % [(one.get("new"), one.get("renewed"), one.get("saved")) for one in same])
+    new = run("skin_new_hag")
+    check(new["ok"] and new.get("renewed") == ["T_Man_Hag_BC"] and (red("Hero")[0], red("Hag")) == (90, (220, "MI_Skin_Hag", "T_Man_Hag_BC")), "and its own is renewed in place: %s" % new.get("renewed"))
+    kit = run("skin_kit")
+    check(kit["ok"] and red("Ogre") == red("Troll") == red("Hero"), "what is alike to the last pixel is shared")
+    new = run("skin_new_hero")
+    check(new["ok"] and red("Hero") == (30, "MI_Skin_Hero", "T_Man_Hero_BC") and red("Ogre")[0] == red("Troll")[0] == 90, "until one of them changes alone: %s" % (red("Hero"),))
+    new = run("skin_new_kit")
+    check(new["ok"] and red("Ogre") == red("Troll") == (140, "MI_Skin", "T_Man_BC") and "new" not in new, "all of them together change it in place: %s" % (red("Troll"),))
+
+
 def end():
     told["done"] = True
     write()
@@ -489,8 +524,13 @@ def end():
 
 goes_on = None
 try:
-    tests()
-    if hasattr(unreal, "LandscapeEditorSubsystem"):  # since 5.9
+    few = os.environ.get("RELAY_ART_ONLY") == "skins"  # a minute or two instead of fifteen
+    if not few:
+        tests()
+    skins()
+    if few:
+        pass
+    elif hasattr(unreal, "LandscapeEditorSubsystem"):  # since 5.9
         dolls()
         if os.path.exists(os.path.join(STEPS, "shod")):
             grounds()

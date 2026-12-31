@@ -479,6 +479,17 @@ e, p = u.uv[:, 1:] - u.uv[:, :1], u.v[u.f[:, 1:]] - u.v[u.f[:, :1]]
 fine = np.sqrt(np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]) / np.maximum(np.linalg.norm(np.cross(p[:, 0], p[:, 1]), axis=1), 1e-12))
 told("a coarse underside does not blur what is seen", np.median(fine[side > 0]) > 3 * np.median(fine[side < -.8]), f"{np.percentile(fine[side > 0], 5):.3g} {np.median(fine[side < -.8]):.3g}")
 
+# A bare end of a furred limb gets the pixels asked for it though it hangs on the limb; shades strewn all over cannot be had, and that is said.
+limb_ = ra.surface(lambda p: ra.strokes(p, [np.float64([(0, 0, 0), (0, .03, .2), (0, 0, .45)])], r=[.03, .045, .05]), (-.1, -.1, -.06), (.1, .12, .52), .006)
+def pixels(u):
+    e, p = u.uv[:, 1:] - u.uv[:, :1], u.v[u.f[:, 1:]] - u.v[u.f[:, :1]]
+    return np.sqrt(np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]) / np.maximum(np.linalg.norm(np.cross(p[:, 0], p[:, 1]), axis=1), 1e-14))
+end_ = limb_.v[limb_.f].mean(1)[:, 2] < .06
+u = limb_.unwrap(1024, dense=np.where(end_, 1.25, .22))
+told("a bare end is as fine as was asked", np.median(pixels(u)[end_]) > 4 * np.median(pixels(u)[~end_]) and "wrong" not in u.told, u.told)
+u = limb_.unwrap(1024, dense=np.where(np.random.default_rng(1).random(len(limb_.f)) < .2, 1.2, .3))
+told("shades strewn all over are said not to be had", "less than half of the pixels" in str(u.told), u.told)
+
 # Rounded off, what is fine is gone and what is large has its place.
 bumpy = ball(200, swell=lambda p: .0008 * np.sin(p[..., 0] * 1500) * np.sin(p[..., 1] * 1500) * np.sin(p[..., 2] * 1500))
 plain = ball(200)
@@ -515,6 +526,22 @@ whole = eval(short.told["cut"][0].split("lo = ")[1])
 told("and that box does", not ra.surface(egg, whole, (.12,) * 3, .006).told, str(whole))
 rod = lambda p: np.maximum(np.hypot(p[:, 0], p[:, 1]) - .02, np.abs(p[:, 2]) - .3)
 told("a rod cut through is meant", not ra.surface(rod, (-.05, -.05, -.1), (.05, .05, .28), .004).told)
+
+
+def lips(wide):      # a head with a mouth `wide` metres open
+    def f(p):
+        z = p[:, 2] - .13 * p[:, 0] - .3 * p[:, 0] ** 2
+        return np.maximum(np.linalg.norm(p * [1, 1, .85], axis=1) - .1, -np.maximum(np.maximum(np.abs(z) - wide / 2, np.abs(p[:, 0]) - .04), p[:, 1] + .08))
+    return f
+
+
+for wide_, is_ in ((.0004, 1), (.0016, 1), (.0024, 0), (.004, 0)):
+    a_ = ra.surface(lips(wide_), (-.12,) * 3, (.12, .12, .13), .002).told
+    told(f"a mouth {wide_ * 1e3:.1f} mm open on cells of 2 mm", ("narrower than a cell" in str(a_)) == bool(is_), str(a_))
+for name_, f_ in (("a roll on a slab", lambda p: np.minimum(np.maximum(np.hypot(p[:, 1], p[:, 2] - .04) - .04, np.abs(p[:, 0]) - .09), np.abs(p + [0, 0, .02]).__sub__([.1, .1, .02]).max(1))),
+                  ("a thin sheet", lambda p: np.maximum(np.abs(p[:, 2] - .2 * p[:, 0]) - .0007, np.linalg.norm(p, axis=1) - .1)),
+                  ("a rough stone", lambda p: np.linalg.norm(p, axis=1) - .1 + .004 * ra.noise(p, size=.008, octaves=5))):
+    told(f"{name_} has no gap", not ra.surface(f_, (-.12,) * 3, (.12,) * 3, .002).told.get("wrong"), name_)
 specks = lambda p: np.minimum(egg(p), np.linalg.norm(p - np.round(np.clip(p, -.11, .11) / .11) * .11, axis=1) - .002)
 many, few = ra.surface(specks, (-.12,) * 3, (.12,) * 3, .0015), ra.surface(specks, (-.12,) * 3, (.12,) * 3, .0015, crumbs=.006)
 told("crumbs go, and the rest stays as it was", len(few.f) < len(many.f) and closed(few) and np.linalg.norm(few.v, axis=1).max() < .101, f"{len(many.f)} {len(few.f)}")
@@ -535,6 +562,45 @@ _, usual, _ = skin(egg)
 for name, f in (("a steep field", lambda p: 7 * egg(p)), ("one steeper yet", lambda p: 100 * egg(p)), ("one that only says inside or not", lambda p: np.where(egg(p) < 0, -1., 1.)), ("one that is 1 metre from afar", lambda p: np.where(egg(p) < .01, egg(p), 1.))):
     m, many, said = skin(f)
     told(f"{name} is whole, asked no more, and nothing is said", closed(m) and np.abs(egg(m.v)).max() < .003 and many < 1.3 * usual and not said and not m.told, f"{many} of {usual} asked, {m.told} {said}")
+# A field changed in a small place: only that is made anew, and it is what all of it would be.
+wart = lambda p: np.minimum(egg(p) + .001 * np.sin(300 * p).prod(1), np.linalg.norm(p - on_, axis=1) - .009)
+bare__ = lambda p: egg(p) + .001 * np.sin(300 * p).prod(1)
+first_, usual, _ = skin(bare__, .002)
+on_ = np.float64(first_.v[len(first_.v) // 3])
+all_, _, _ = skin(wart, .002)
+for name, o_ in (("found", {}), ("in a box", {"only": (on_ - .012, on_ + .012)}), ("in too small a box", {"only": (on_, on_ + .003)}), ("as single numbers", {"again": ra.Mesh(np.float32(first_.v), first_.f)})):
+    m, many, said = skin(wart, .002, **{"again": first_, **o_})
+    k = ra._alike(all_.v, m.v, .0001)
+    kept = m.was >= 0
+    told(f"a small change, {name}, is made alone and without a seam", closed(m) and len(m.f) == len(all_.f) and (k >= 0).all() and kept.sum() > .8 * len(m.v) and np.abs(m.v[kept] - first_.v[m.was[kept]]).max() < .0001 and "of" in m.told["again"], f"{len(m.f)} of {len(all_.f)}, {(k < 0).sum()} elsewhere, {many} for {usual} asked, {m.told}")
+m, _, _ = skin(bare__, .002, again=first_)
+told("no change is none", "nothing" in m.told["again"] and len(m.f) == len(first_.f), m.told)
+m, _, _ = skin(lambda p: bare__(p) - .003, .002, again=first_)
+told("a change everywhere is made whole", closed(m) and "all of it" in m.told["again"], m.told)
+for o_, why in (({"cell": .0017}, "not what surface() gave"), ({"only": ((0, 0, 0), (0, 1, 1))}, "two corners"), ({"again": None, "only": ((0, 0, 0), (1, 1, 1))}, "mesh of before")):
+    try:
+        skin(wart, **{"cell": .002, "again": first_, **o_})
+        told("a wrong again= is refused", False, o_)
+    except ra.Wrong as e:
+        told("a wrong again= is refused", why in str(e), e)
+# A colour as it comes: 0..1, 0..255 or #hex, and what is none is refused with its reason.
+for x in ("#b4783c", (180, 120, 60), (180., 120., 60.), (180 / 255, 120 / 255, 60 / 255), np.uint8([180, 120, 60])):
+    m = ra.Mesh(first_.v, first_.f, c=x)
+    told(f"a colour as {x!r} is that colour", np.abs(np.float64(m.c).reshape(-1, m.c.shape[-1])[0, :3] / (255 if np.max(m.c) > 1 else 1) - np.float64([180, 120, 60]) / 255).max() < .004, m.c[:1])
+for x in ("brown", (300, 0, 0), (-1, 0, 0)):
+    try:
+        ra.Mesh(first_.v, first_.f, c=x)
+        told(f"{x!r} is no colour", False)
+    except ra.Wrong as e:
+        told(f"{x!r} is no colour", "olour" in str(e) or "c=" in str(e) or "c is" in str(e), e)
+m, one_ = first_.copy(), first_.copy()
+m.mat, one_.mat = "Skin", np.where(np.arange(len(first_.f)) % 2, "Hide", "Gum")
+two_c = first_ + m + one_
+told("mat set after a mesh was made: a name for all, or a name a triangle", set(two_c.mats) == {*first_.mats, "Skin", "Hide", "Gum"} and two_c.mats[two_c.mat[-1]] == str(np.where((len(first_.f) - 1) % 2, "Hide", "Gum")), two_c.mats)
+glass_ = ball(12)
+glass_.write("glass.glb", {"Body": {"glass": 1, "depth": .003, "color": (255, 255, 255), "rough": .02}})
+at_, one_ = ra.curve([(0, 0, 0), (0, 0, .05), (.02, 0, .1)], .002, .004)
+told("one radius goes all along a curve", len(at_) == len(np.ravel(one_)) and np.allclose(one_, .004), np.shape(one_))
 # Steep in one corner alone: no small piece there is lost, and the rest is not asked again for it.
 spots = np.random.default_rng(1).uniform(-.1, .1, (40, 3))
 dots = lambda p: np.min([np.linalg.norm(p - a, axis=1) - .004 for a in spots], 0)

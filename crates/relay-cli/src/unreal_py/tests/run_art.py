@@ -1003,6 +1003,40 @@ for version in (8, 9):
     two_skin = world["/Game/Two/MI_Man"]
     check(two_skin.parent is stone and two_skin.values["Albedo Texture"] is world["/Game/Two/T_Man_BC"] and "Roughness Amount" in two_skin.values and run("smoother", into="/Game/Two", material=None)["ok"] and two_skin.parent is stone and two_skin.values["Roughness Amount"] == 0.5, "the project's parent")
 
+    # Pictures and materials that are called the same in several files: each model shows its own, whoever came first.
+    begin(version)
+    def red(name):
+        """What the skin of a model shows: which picture's bytes, how rough, and where they are."""
+        skin = world["/Game/Skins/SK_" + name].materials[0].material_interface
+        return skin.values["BaseColorMap"].pixels, skin.values["Roughness"], short(skin.path), short(skin.values["BaseColorMap"].path)
+    short = lambda path: path.rsplit("/", 1)[1]
+    hero = run("skin_hero")
+    a = red("Hero")
+    check(hero["ok"] and a[2:] == ("MI_Skin", "T_Man_BC"), hero)
+    hag = run("skin_hag")
+    b = red("Hag")
+    check(hag["ok"] and a == red("Hero") and b[0] != a[0] and b[2:] == ("MI_Skin_Hag", "T_Man_Hag_BC") and "comes as T_Man_Hag_BC" in " ".join(hag["notes"]), hag)
+    for again in ("skin_hero", "skin_hag"):
+        same = run(again)
+        check(same["ok"] and saved == [] and "new" not in same and "renewed" not in same and (a, b) == (red("Hero"), red("Hag")), same)
+    new = run("skin_new_hag")
+    check(new["ok"] and new["renewed"] == ["T_Man_Hag_BC"] and red("Hero") == a and red("Hag")[0] != b[0] and red("Hag")[1:] == b[1:], new)
+    kit = run("skin_kit")
+    check(kit["ok"] and red("Ogre") == red("Troll") == a and [n for n in kit["new"] if n.startswith(("T_", "MI_"))] == [], "what is alike to the last pixel is shared")
+    new = run("skin_new_hero")
+    check(new["ok"] and red("Hero")[0] not in (a[0], b[0]) and red("Hero")[3] == "T_Man_Hero_BC" and red("Ogre") == red("Troll") == a, new)
+    new = run("skin_new_kit")
+    check(new["ok"] and red("Ogre") == red("Troll") and red("Ogre")[0] != a[0] and red("Ogre")[1:] == (0.4, "MI_Skin", "T_Man_BC") and "T_Man_BC" in new["renewed"] and not [n for n in new.get("new", [])], new)
+    check("new" not in run("skin_new_kit") and saved == [], "and again changes nothing")
+    begin(version)
+    both = run("skin_both")
+    check(both["ok"] and red("Hero")[0] == a[0] and red("Hag")[0] == b[0], both)
+    # One of the person's own under that name stays, and is not worn by who did not bring it.
+    begin(version)
+    keep("/Game/Skins/T_Man_BC", Texture2D()).pixels = "mine"
+    own = run("skin_hero")
+    check(own["ok"] and red("Hero")[0] == a[0] and world["/Game/Skins/T_Man_BC"].pixels == "mine", own)
+
 # A figure's ragdoll, as its export says it, in the mesh's physics asset. An engine that has no way for it says so.
 begin(8)
 old = run("doll")

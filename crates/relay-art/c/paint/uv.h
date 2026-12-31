@@ -9,8 +9,9 @@
 /// Pixels a side, and between pieces. `fine`: pixels a side of the picture it is for in the end, where that is another; 0 for not.
 typedef struct { uint32_t size, margin, fine; } UvAsk;
 /// `coverage`: the share of the picture that is on the model. `stretch` over all of it, `worst` the 99th of a hundred parts; 1 is not
-/// at all. `density`: pixels a metre of the model. `overlaps`: pixels that two places of the model share.
-typedef struct { size_t pieces; float coverage, stretch, worst, density; size_t overlaps; } UvSaid;
+/// at all. `density`: pixels a metre of the model. `overlaps`: pixels that two places of the model share. `blunt`: the share of the
+/// surface that got less than half of what `dense` asked for it, and one face of it.
+typedef struct { size_t pieces; float coverage, stretch, worst, density; size_t overlaps; float blunt; uint32_t blunt_at; } UvSaid;
 /// `uv`: every corner's place in the picture (0 to 1, v up). `flat`: the same unrolled, in metres, up the model as far as can be.
 /// `piece`: of each face; NONE for one that is not in the picture.
 typedef struct { V2s uv, flat; Ids piece; UvSaid said; } Layout;

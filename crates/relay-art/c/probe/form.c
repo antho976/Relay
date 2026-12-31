@@ -2,7 +2,8 @@
 #include <float.h>
 #include <stdlib.h>
 #include "base/sort.h"
-#include "probe/probe.h"
+#include "mesh/winding.h"
+#include "probe/in.h"
 
 #define F(...) jot_fmt(m, __VA_ARGS__)
 static float gap_to(const BvhNode *n, V3 p) { float d2 = 0.f; for (int k = 0; k < 3; k++) { const float d = mostf(mostf(n->lo.c[k] - p.c[k], p.c[k] - n->hi.c[k]), 0.f); d2 += d * d; } return d2; }
@@ -32,10 +33,6 @@ bool probe_near(const Bvh *b, V3 p, float far, ProbeLets lets, const void *of, N
     return any;
 }
 
-static uint32_t top(Ids up, uint32_t v) { while (AT(up, v) != v) { AT(up, v) = AT(up, AT(up, v)); v = AT(up, v); } return v; }
-static void tied(Ids up, uint32_t a, uint32_t b) { a = top(up, a); b = top(up, b); if (a != b) AT(up, a < b ? b : a) = a < b ? a : b; }
-static Ids alone(Mem *m, size_t n) { Ids up = {0}; SIZED(m, up, n); for (size_t i = 0; i < n; i++) up.p[i] = (uint32_t)i; return up; }
-
 typedef struct {
     Mem *m;
     const ProbeFile *f;
@@ -48,8 +45,6 @@ typedef struct {
 } Work;
 static uint32_t part_of(const Work *w, uint32_t t) { return AT(w->f->part, AT(w->o->tri, t)); }
 static const ProbeMat *mat_of(const Work *w, uint32_t part) { const uint32_t i = AT(w->f->parts, part).mat; return i < w->f->mats.n ? &w->f->mats.p[i] : NULL; }
-static Tri3 tri_of(const Mesh *s, size_t t) { Tri3 o; for (size_t k = 0; k < 3; k++) o.p[k] = AT(s->at, AT(s->corners, t * 3 + k)); return o; }
-static V3 mid_of(const Tri3 *t) { return mul(add(add(t->p[0], t->p[1]), t->p[2]), 1.f / 3.f); }
 static const char *many_of(Mem *m, const ProbeSpot *s) { return F("%u", s->many); }
 static const char *long_of(Mem *m, const ProbeSpot *s) { return probe_mm(m, (double)s->much); }
 static const char *also_of(Mem *m, const ProbeSpot *s) { (void)m; return s->also; }
@@ -596,10 +591,13 @@ static void spikes(Work *w) {
         const Edge x = w->e.ends.p[e];
         const uint32_t t = edge_face(w, e, 0), p = AT(o->piece, t);
         const double usual = AT(all, p) / (double)AT(count, p);
+        const ProbeMat *mat = mat_of(w, part_of(w, t));
+        const bool strip = mat && (mat->cut || mat->blend) && AT(o->pieces, p).open;
         for (int k = 0; k < 2; k++) {
             const uint32_t v = x.v[k];
             const float high = len(sub(AT(s->at, v), sum.p[v]));
-            if (told.p[v] || many.p[v] < 3 || high < 2.5f * far.p[v] || high < 0.01f * o->big || (double)high < 4. * usual) continue;
+            // A strip cut out by its picture ends in a point nobody sees: the picture is not there any more.
+            if (told.p[v] || strip || many.p[v] < 3 || high < 2.5f * far.p[v] || high < 0.01f * o->big || (double)high < 4. * usual) continue;
             told.p[v] = 1;
             PUSH(m, at, ((ProbeSpot){AT(s->at, v), high, 1, part_of(w, t), NULL}));
         }
@@ -748,18 +746,50 @@ static void loose(Work *w) {
         Near h;
         if (probe_near(&o->tree, s.at, gap.p[k], other, &x, &h)) gap.p[k] = h.d;
     }
+    // One that lies whole inside another, a tooth let deep into a closed gum, touches no surface and yet hangs nowhere. Asked of what is not
+    // near anything alone, against all that is: a closed skin goes round what is in it once, also one that is made of several stuffs.
+    Flags in = {0};
+    SIZED(m, in, groups.n);
+    FILL(in, 0);
+    #define ALOFT(i) ((i) != main_ && AT(groups, i).low > w->floor + 2.f * near_ && AT(gap, i) > mostf(0.003f * o->big, 1.5f * near_))
+    size_t far_ = 0;
+    for (size_t i = 0; i < groups.n; i++) far_ += ALOFT(i);
+    if (far_) {
+        enum { LOOKS = 9 };
+        Mem own;
+        mem_open(&own);
+        Tri3s rest = {0};
+        for (size_t f = 0; f < o->piece.n; f++) if (!ALOFT(AT(slot, AT(group, o->piece.p[f])))) PUSH(&own, rest, tri_of(&o->mesh, f));
+        const Winding round_ = winding_new(&own, rest, w->threads);
+        Ids seen = {0}, held = {0}, passed = {0};
+        SIZED(&own, seen, groups.n);
+        SIZED(&own, held, groups.n);
+        SIZED(&own, passed, groups.n);
+        FILL(seen, 0);
+        FILL(held, 0);
+        FILL(passed, 0);
+        for (size_t i = 0; i < asks.n; i++) {
+            const size_t k = AT(slot, AT(group, asks.p[i].piece));
+            if (!ALOFT(k) || AT(passed, k)++ % (points.p[k] / LOOKS + 1)) continue;
+            seen.p[k]++;
+            held.p[k] += winding_at(&round_, asks.p[i].at) > .9f;
+        }
+        for (size_t i = 0; i < groups.n; i++) in.p[i] = held.p[i] && held.p[i] * 2 > seen.p[i];
+        mem_close(&own);
+    }
     ProbeSpots air = {0};
     Flags flies = {0};
     SIZED(m, flies, groups.n);
     FILL(flies, 0);
     for (size_t i = 0; i < groups.n; i++) {
         const Group *x = &groups.p[i];
-        if (i == main_ || x->low <= w->floor + 2.f * near_ || gap.p[i] <= mostf(0.003f * o->big, 1.5f * near_)) continue;
+        if (!ALOFT(i) || in.p[i]) continue;
         const float down = x->low - w->floor;
         const ProbePiece *p = &AT(o->pieces, x->piece);
         PUSH(m, air, ((ProbeSpot){p->mid, leastf(gap.p[i], down), 1, p->part, F("a piece %s across, %s%s from the nearest thing", probe_mm(m, (double)len(sub(p->hi, p->lo))), probe_mm(m, (double)gap.p[i]), gap.p[i] >= 0.2f * o->big ? " or more" : "")}));
         flies.p[i] = 1;
     }
+    #undef ALOFT
     // A lamp's shade, a firefly, the hands of a watch hang so by right, and a cone on ground that is not there: of one alone nobody can tell. But where ten and
     // more pieces of the same stuff are there and nine in ten of them touch something, the few that do not were forgotten: no blades of grass, and
     // with something of the model under them that they should lie on, for else the ground they stand on is not in the file.
@@ -909,98 +939,15 @@ static void loose(Work *w) {
         l->marks.reach = w->o->big * 0.03f;
     }
 }
-/// Whether the points something stands on lie on all sides of a place: no way from it has all of them on one side.
-static bool stands_round(const V3s *l, V3 p) {
-    enum { WAYS = 48 };
-    for (int i = 0; i < WAYS; i++) {
-        const float a = (float)i * (6.2831853f / (float)WAYS), x = cosf(a), y = sinf(a);
-        bool beyond = false;
-        for (size_t k = 0; k < l->n && !beyond; k++) beyond = (l->p[k].c[0] - p.c[0]) * x + (l->p[k].c[1] - p.c[1]) * y > 0.f;
-        if (!beyond) return false;
-    }
-    return true;
-}
-/// What nearly stands: a foot like those it stands on, a little higher than they are and with nothing under it. A foot has a sole, which lies level and looks
-/// down, and it stands apart: all that hangs together near the ground is one foot, so a rim, a wall's lowest course or a rolled blanket has none that is short.
-typedef struct { V3 at; double area; float low, sole; V3 lo, hi; uint32_t part; } Foot;
-LIST(Foot, Feet);
-static int by_area(const void *a, const void *b) { const double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
-/// How far apart two stand, seen from above.
-static float between(const Foot *a, const Foot *b) { float d2 = 0.f; for (int k = 0; k < 2; k++) { const float d = mostf(mostf(a->lo.c[k] - b->hi.c[k], b->lo.c[k] - a->hi.c[k]), 0.f); d2 += d * d; } return sqrtf(d2); }
 static void feet(Work *w) {
-    enum { MOST = 400 };
     Mem *m = w->m;
-    const ProbeForm *o = w->o;
-    const Mesh *s = &o->mesh;
-    const float high = o->hi.c[2] - o->lo.c[2], tol = mostf(0.001f, 0.002f * high), upto = 0.03f * high, band = w->floor + 2.f * upto;
-    // What goes into the ground stands in it, however little: a post, roots, stones.
-    if (!(upto > tol) || w->floor < -tol) return;
-    Ids up = alone(m, s->at.n), of = {0};
-    Feet all = {0};
-    V3s stands = {0};
-    Reals area = {0};
-    ProbeSpots at = {0};
-    SIZED(m, of, s->at.n);
-    FILL(of, PROBE_NONE);
-    for (size_t c = 0; c < s->corners.n; c++) {
-        const uint32_t a = s->corners.p[c], b = AT(s->corners, c % 3 == 2 ? c - 2 : c + 1);
-        if (AT(s->at, a).c[2] <= band && AT(s->at, b).c[2] <= band) tied(up, a, b);
-    }
-    for (uint32_t v = 0; v < s->at.n; v++) {
-        const V3 p = s->at.p[v];
-        if (!(p.c[2] <= band)) continue;
-        const uint32_t r = top(up, v);
-        if (of.p[r] == PROBE_NONE) { of.p[r] = (uint32_t)all.n; PUSH(m, all, ((Foot){.low = FLT_MAX, .sole = FLT_MAX, .lo = p, .hi = p})); }
-        Foot *y = &AT(all, of.p[r]);
-        y->lo = lower(y->lo, p);
-        y->hi = upper(y->hi, p);
-        y->low = leastf(y->low, p.c[2]);
-    }
-    for (size_t t = 0; t < faces_of(s); t++) {
-        const Tri3 x = tri_of(s, t);
-        const V3 n = w->way.p[t];
-        const float a = len(n), lo = leastf(x.p[0].c[2], leastf(x.p[1].c[2], x.p[2].c[2]));
-        if (lo > w->floor + upto || !(n.c[2] < -.99f * a) || !(a > 0.f)) continue;
-        // By its lowest corner, for the others may be over what is looked at.
-        size_t first = t * 3;
-        for (size_t c = first; c < t * 3 + 3; c++) if (AT(s->at, AT(s->corners, c)).c[2] < AT(s->at, AT(s->corners, first)).c[2]) first = c;
-        Foot *y = &AT(all, AT(of, top(up, AT(s->corners, first))));
-        if (!(y->area > 0.)) y->part = part_of(w, (uint32_t)t);
-        y->at = add(y->at, mul(mid_of(&x), a));
-        y->area += (double)a;
-        y->sole = leastf(y->sole, lo);
-    }
-    if (all.n > MOST) return;
-    for (size_t i = 0; i < all.n; i++) {
-        Foot *y = &all.p[i];
-        if (!(y->area > 0.)) continue;
-        y->at = mul(y->at, (float)(1. / y->area));
-        if (y->low > w->floor + tol) continue;
-        PUSH(m, stands, y->at);
-        PUSH(m, area, y->area);
-    }
-    // One that stands on a single foot has none that is short.
-    if (area.n < 2) return;
-    qsort(area.p, area.n, sizeof *area.p, by_area);
-    const double usual = area.p[(area.n - 1) / 2];
-    for (size_t i = 0; i < all.n; i++) {
-        const Foot *y = &all.p[i];
-        Hit h;
-        if (y->low <= w->floor + tol || y->sole > w->floor + upto || y->area < .5 * usual || y->area > 2. * usual) continue;
-        // Bricks of one course, toes of one paw: what stands beside it nearer than it is wide is one foot with it.
-        const float wide_ = leastf(y->hi.c[0] - y->lo.c[0], y->hi.c[1] - y->lo.c[1]);
-        bool apart = true;
-        for (size_t k = 0; k < all.n && apart; k++) apart = k == i || between(y, &all.p[k]) > .5f * wide_;
-        // Something of the thing itself under it, and it is no foot; what is higher between the feet is none either.
-        if (!apart || bvh_ray(&o->tree, sub(y->at, v3(0.f, 0.f, 1e-4f * o->big)), v3(0.f, 0.f, -1.f), o->big, &h) || stands_round(&stands, y->at)) continue;
-        PUSH(m, at, ((ProbeSpot){v3(y->at.c[0], y->at.c[1], y->sole), y->sole - w->floor, 1, y->part, NULL}));
-    }
-    // Few of many: where more are short than stand it is made so, and so are the claws of a bee.
-    size_t like = 0;
-    for (size_t i = 0; i < area.n; i++) like += area.p[i] > .5 * usual && area.p[i] < 2. * usual;
-    if (!at.n || at.n >= like || usual < 2e-5 * (double)o->big * (double)o->big) return;
-    const ProbeSpots g = probe_grouped(m, &at, 0.f);
-    tell(w, "foot", false, F("it does not stand on all of its feet: %s over the ground", probe_where(m, w->f, &g, 3, long_of)), "bring them down to the lowest one, or tilt it until they rest", g, "m over the ground");
+    ProbeFeet o = probe_feet(m, &w->o->mesh, w->o->lo, w->o->hi, &w->o->tree);
+    if (!o.at.n) return;
+    for (size_t i = 0; i < o.at.n; i++) o.at.p[i].part = part_of(w, o.at.p[i].part);
+    const ProbeSpots g = probe_grouped(m, &o.at, 0.f);
+    const char *at = probe_where(m, w->f, &g, 3, long_of);
+    if (o.level) tell(w, "foot", false, F("one foot goes under the floor the other %zu stand on: %s", o.level, at), "bring it up to them, for the lowest one is what it is set down on", g, "m under the others");
+    else tell(w, "foot", false, F("it does not stand on all of its feet: %s over the ground", at), "bring them down to the lowest one, or tilt it until they rest", g, "m over the ground");
 }
 
 ProbeForm probe_shape(Mem *m, const ProbeFile *f, unsigned threads) {

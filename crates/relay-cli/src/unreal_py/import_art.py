@@ -113,7 +113,7 @@ def made_from(file, names):
     for data in everything().of.get(os.path.basename(file).lower(), []):
         path = str(data.package_name)
         # Elsewhere there may be another character's, from another file that is called the same.
-        if path.rsplit("/", 1)[0] == into or short(path) in names and first_file(load(path)) == os.path.normpath(file):
+        if path.rsplit("/", 1)[0] == into or (short(path) in names or tag(load(path), "RelayPicture") in names) and first_file(load(path)) == os.path.normpath(file):
             out[path] = data
     # Two copies in two folders: the one asked for.
     here = set(short(path) for path in out if path.rsplit("/", 1)[0] == into)
@@ -173,7 +173,7 @@ def sieve(container, want):
                 hold(node, "%s/%s" % (want.folder, node.get_asset_name()))
         return
     for node, made in parts:
-        if made == "AnimSequence":
+        if made == "AnimSequence" or made.startswith("Texture"):
             name = next((want.names[label] for label in labels(node) if label in want.names), None)
             if name:
                 call(node, name)
@@ -451,6 +451,85 @@ class Hold(object):
 
 
 # ---- materials and textures
+
+def users(asset):
+    """The models a picture or a material of ours is of. Two whose own are alike to the last pixel share one."""
+    return json.loads(tag(asset, "RelayFor") or "[]")
+
+
+def used_by(asset, body, on=True):
+    now = users(asset)
+    then = sorted(set(now) | {body}) if on else [one for one in now if one != body]
+    if then != now:
+        tag(asset, "RelayFor", json.dumps(then))
+        touch(asset)
+
+
+def all_change(others, name, body):
+    """Whether these other models come in this call too, with a material or a picture of that name that is the same as this
+    one's: a kit brought again. Otherwise what they share is not this one's to change."""
+    def of(one):
+        facts = next((facts for facts in ARGS["models"] if facts["name"] == one), None)
+        if facts is None:
+            return None
+        parts_ = dict((p["name"], p["part"]) for p in facts["pictures"])
+        m = next((m for m in facts["materials"] if m["name"] == name), None)
+        return [parts_.get(name), m, sorted((p, parts_.get(p)) for p in (m["pictures"].values() if m else ()) if p)]
+    return all(of(one) is not None and of(one) == of(body) for one in others)
+
+
+def own_name(name, body, free):
+    """What one model's own is called where the plain name is another's: T_Skin_BC is T_Skin_Hero_BC, MI_Skin is MI_Skin_Hero."""
+    end = re.search(r"_(BC|N|ORM|E|MR|AO|Grain)$", name)
+    stem, end = (name[:end.start()], end.group(0)) if end else (name, "")
+    for more in [body.split("_", 1)[-1], body] + ["%s_%d" % (body, n) for n in range(2, 100)]:
+        if free("%s_%s%s" % (stem, more, end)):
+            return "%s_%s%s" % (stem, more, end)
+    raise RuntimeError("no name is left for %s of %s" % (name, body))
+
+
+def own_pictures(facts, had, folder):
+    """Where each picture of the file is or is to be, in `lies`: {picture: name} of those that come under another name, because
+    the plain one is another model's or somebody's own, and those that are there and are this file's to renew."""
+    lies.clear()
+    body, file, names, mine = facts["name"], facts["file"], {}, {}
+    loose = set(p["name"] for p in ARGS["pictures"])
+    ours = [p for p, d in had.items() if class_name(d).startswith("Texture")]
+    for picture in facts["pictures"]:
+        name = picture["name"]
+        plain = "%s/%s" % (folder, name)
+        # What was brought for it before, under whichever name; from before that was written down, by its name alone.
+        at = next((p for p in ours if tag(load(p), "RelayPicture") == name and body in users(load(p))), None) or next((p for p in ours if short(p) == name and users(load(p)) in ([], [body])), None)
+        if at is None and asset_exists(plain):
+            there = load(plain)
+            for_, part = users(there), tag(there, "RelayPart").split(" ")[0]
+            if kind(there).startswith("Texture") and for_:
+                same = part == picture["part"] and part != ""
+                if same or all_change([one for one in for_ if one != body], name, body):
+                    used_by(there, body)
+                    lies[name] = plain
+                    if not same:
+                        mine[name] = plain
+                    elif name not in answer["unchanged"]:
+                        answer["unchanged"].append(name)
+                    continue
+                used_by(there, body, False)
+            elif kind(there).startswith("Texture") and (name in loose or not str(first_file(there)).lower().endswith(".glb") and os.path.dirname(str(first_file(there))) == os.path.dirname(os.path.normpath(file))):
+                say("notes", "%s is there from a picture that lies beside %s: it is used as it is" % (plain, os.path.basename(file)))
+                lies[name] = plain
+                continue
+        elif at is not None:
+            others = [one for one in users(load(at)) if one != body]
+            if not others or tag(load(at), "RelayPart").split(" ")[0] == picture["part"] or all_change(others, name, body):
+                lies[name] = mine[name] = at
+                continue
+            used_by(load(at), body, False)
+        if asset_exists(plain):
+            names[name] = own_name(name, body, lambda one: not asset_exists("%s/%s" % (folder, one)))
+            say("notes", "%s of %s comes as %s: the plain name is another's here" % (name, body, names[name]))
+        lies[name] = "%s/%s" % (folder, names.get(name, name))
+    return names, mine
+
 
 def at_once(asset, values):
     """Set together, for one build of the texture. Each on its own starts a build that cuts off the one before, and
@@ -1069,7 +1148,7 @@ def looks(material, folder):
     if not pictures:
         # Pictures that lie beside the model instead of in it.
         for as_what, end in (("color", "BC"), ("normal", "N"), ("orm", "ORM"), ("glow", "E")):
-            if asset_exists(at("%s_%s" % (beside, end))):
+            if asset_exists(at("%s_%s" % (beside, end))) and not users(load(at("%s_%s" % (beside, end)))):
                 pictures[as_what] = "%s_%s" % (beside, end)
     painted = "orm" in pictures
     bare = material["bare"]
@@ -1134,15 +1213,19 @@ def instance(material, folder, body, path=None):
     # So with a picture that was gone while it was loaded: it shows the engine's own white, also once the picture is back.
     if kind(had) == "MaterialInstanceConstant" and tag(had, "RelaySays") == said and maps:
         orphan = orphan or any((at or "").startswith("/Engine/") and asset_exists(maps[name]) for name, at in shown_by(had, {"numbers": {}, "maps": maps})["maps"].items())
-    if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
+    others = [one for one in users(had) or [tag(had, "RelayOf")] if one != body] if kind(had) == "MaterialInstanceConstant" else []
+    if others and tag(had, "RelaySays") not in ("", said) and not all_change(others, material["name"], body):
         # Another model's material of the same name looks otherwise: each has its own.
-        return instance(material, folder, body, "%s/MI_%s_%s" % (folder, plain, body.split("_", 1)[-1]))
+        used_by(had, body, False)
+        fits_ = lambda one: not asset_exists("%s/%s" % (folder, one)) or users(load("%s/%s" % (folder, one))) == [body] or tag(load("%s/%s" % (folder, one)), "RelayOf") == body
+        return instance(material, folder, body, "%s/%s" % (folder, own_name("MI_" + plain, body, fits_)))
     if had is not None:
         mi = had
         if kind(mi) != "MaterialInstanceConstant":
             say("notes", "%s is there and is a %s, so %s got no material of its own" % (path, kind(mi), material["name"]))
             return None
         if tag(mi, "RelaySays") == said and not orphan:
+            used_by(mi, body)
             if short(path) not in answer["unchanged"]:
                 answer["unchanged"].append(short(path))
             return mi
@@ -1185,6 +1268,7 @@ def instance(material, folder, body, path=None):
     edit.update_material_instance(mi)
     tag(mi, "RelaySays", said)
     tag(mi, "RelayOf", body)
+    used_by(mi, body)
     tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": maps})))
     touch(mi)
     return mi
@@ -1193,6 +1277,7 @@ def instance(material, folder, body, path=None):
 def marks():
     """The sheets of marks as materials: MI_Marks_Blood is all of a sheet, for the mesh of a level's marks, and MI_Marks_Blood_1 and on
     one mark each, for a DecalActor or for a game that throws them."""
+    lies.clear()
     for sheet in ARGS.get("marks") or []:
         one = {"name": sheet["name"], "bare": True, "color": [1.0] * 4, "rough": 1.0, "metal": 1.0, "glows": [0.0] * 3, "pictures": sheet["pictures"], "dark": False, "two_sided": False, "alpha": "BLEND", "cutoff": 0.5}
         for n, cell in enumerate([sheet["special"]["Cell"]] + sheet["cells"]):
@@ -1259,7 +1344,9 @@ def dress(mesh, facts, folder, had):
             if now != had[slot]:
                 wanted[slot] = load(had[slot], "material")
             if short(had[slot]).startswith("MI_") and slot in said and tag(load(had[slot]), "RelaySays"):
-                instance(said[slot], had[slot].rsplit("/", 1)[0], facts["name"], had[slot])  # ours: the file's new colours and pictures
+                made = instance(said[slot], had[slot].rsplit("/", 1)[0], facts["name"], had[slot])  # ours: the file's new colours and pictures
+                if made is not None and package(made) != had[slot]:
+                    wanted[slot] = made
         elif nothing and slot in said:
             own = the_projects(slot) if said[slot]["bare"] and not looks(said[slot], folder)[1] else None
             if own:
@@ -1406,14 +1493,11 @@ def model(facts, had):
             todo.append((clips[clip["name"]], clip["name"], clip["part"], clip["name"]))
         else:
             fresh = True
+    renamed, mine = own_pictures(facts, had, folder)
     for picture in facts["pictures"]:
-        at = next((p for p, d in had.items() if short(p) == picture["name"] and class_name(d).startswith("Texture")), None)
-        if at:
-            todo.append((at, picture["name"], picture["part"], None))
-            lies[picture["name"]] = at
-        elif asset_exists("%s/%s" % (folder, picture["name"])):
-            say("notes", "%s/%s is there and was not made from %s: it is used as it is" % (folder, picture["name"], os.path.basename(file)))
-        else:
+        if picture["name"] in mine:
+            todo.append((mine[picture["name"]], picture["name"], picture["part"], None))
+        elif not asset_exists(lies[picture["name"]]):
             fresh = True
     for p, d in had.items():
         # Materials the engine made of the file, before this tool did it.
@@ -1442,6 +1526,8 @@ def model(facts, had):
         there = dict((short(p), p) for p in list(had) + [t[0] for t in todo])
         for clip, p in clips.items():
             names[clip] = short(p)
+        names.update(renamed)
+        there.update((name, p) for name, p in lies.items() if asset_exists(p))
         if main and want_kind == "SkeletalMesh" and load(main).get_editor_property("physics_asset"):
             there[name + "_PhysicsAsset"] = package(load(main).get_editor_property("physics_asset"))
         if skeleton is not None:
@@ -1450,7 +1536,7 @@ def model(facts, had):
         nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 and not facts.get("stood_for") or facts.get("strewn")) and not facts.get("far") and not any(see_through(m) for m in facts["materials"])
         made = bring_new(file, folder, plain_pipeline(skeleton, nanite, facts.get("one"), on is not None), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
-        parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])
+        parts.update((short(lies[picture["name"]]), (picture["part"], None)) for picture in facts["pictures"])
         parts[name] = (facts["part"], None)
         for asset in made:
             part, clip = parts.get(asset.get_name(), (None, None))
@@ -1464,10 +1550,15 @@ def model(facts, had):
     fresh_names = set(asset.get_name() for asset in made)
     square = set(name for m in facts["materials"] if m.get("crisp") for name in m["pictures"].values() if name)
     for picture in facts["pictures"]:
-        at = next((p for p in list(had) + ["%s/%s" % (folder, picture["name"])] if short(p) == picture["name"] and asset_exists(p)), None)
-        if at:
-            texture_as(load(at), picture["role"], picture["name"] in fresh_names)
-            if picture["name"] in square and picture["name"] in fresh_names:
+        at = lies[picture["name"]]
+        if asset_exists(at):
+            new = short(at) in fresh_names
+            if new or picture["name"] in mine:
+                used_by(load(at), facts["name"])
+                if tag(load(at), "RelayPicture") != picture["name"]:
+                    tag(load(at), "RelayPicture", picture["name"])
+            texture_as(load(at), picture["role"], new)
+            if picture["name"] in square and new:
                 squares(load(at))
             if picture.get("holes"):
                 holes_kept(load(at), picture["holes"])

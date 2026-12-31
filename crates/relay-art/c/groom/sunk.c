@@ -12,6 +12,7 @@ enum { STEPS = 5, WAYS = 8, BINS = 4, LOOKS = 7, HIGH_ = 64, PLACES = 48, MOST_L
 static const float SCALES[STEPS] = {0.0027f, 0.004f, 0.006f, 0.009f, 0.0135f};       // of how large the skin is
 static const float NEAR_[BINS - 1] = {1.5f, 2.75f, 4.5f};                                             // hairs rooted so many times as far from the line as it is deep, or its rims are away
 #define STEEP 0.35f                                            /* it is at least so deep, of how far its rims are */
+#define BROAD 0.02f                                           /* metres from the bottom of a line to its rim */
 #define ON 1.9f                                                /* two and a half times as far away the skin is at most so many times as high: a fold is 2.5 */
 
 typedef struct { V3 up, across; float deep, far; } Spot;        // deep 0: none
@@ -75,8 +76,8 @@ typedef struct { uint64_t key; float sum[BINS]; } Cell;
 LIST(Cell, CellsOf);
 typedef struct { V3 p, up; float deep; } Place;
 LIST(Place, PlacesOf);
-typedef struct { GroomSunk is; PlacesOf at; V3s side; Box3 box; float cell, far, hidden, marked; double sum[2]; V3 color[2]; size_t n[2], dyed[2]; CellsOf cells; } Line;
-// sum, color, n: how long the hairs are that are rooted at it, of what colour, and how many; and those beside
+typedef struct { GroomSunk is; PlacesOf at; V3s side; Box3 box; float cell, far, hidden, marked; double sum[3]; V3 color[2]; size_t n[3], dyed[2]; CellsOf cells; } Line;
+// sum, color, n: how long the hairs are that are rooted at it, of what colour, and how many; and those beside, to its one side and to its other
 LIST(Line, Lines_);
 static uint64_t key_of(V3 p, float cell) {
     uint64_t k = 1;
@@ -126,10 +127,11 @@ static void lay_line(void *of, size_t from, size_t to) {
             const V3 wide4 = v3(4.f * l->far, 4.f * l->far, 4.f * l->far);
             if (apart(&l->box, lo, hi) && apart(&(Box3){sub(l->box.lo, wide4), add(l->box.hi, wide4)}, p[0], p[0])) continue;
             float near = FLT_MAX;                               // its root to the line
-            for (size_t k = 0; k < l->at.n; k++) { const V3 d = sub(p[0], AT(l->at, k).p); near = leastf(near, dot(d, d)); }
+            size_t by_ = 0;
+            for (size_t k = 0; k < l->at.n; k++) { const V3 d = sub(p[0], AT(l->at, k).p); if (dot(d, d) < near) { near = dot(d, d); by_ = k; } }
             near = sqrtf(near);
-            const int by = near < 0.4f * l->far ? 0 : near > 2.f * l->far && near < 4.f * l->far ? 1 : 2;
-            if (by < 2) { l->sum[by] += (double)long_; l->n[by]++; }
+            const int by = near < 0.4f * l->far ? 0 : near > 2.f * l->far && near < 4.f * l->far ? 1 + (dot(sub(p[0], AT(l->at, by_).p), sub(AT(l->side, 2 * by_), AT(l->side, 2 * by_ + 1))) > 0.f) : 3;
+            if (by < 3) { l->sum[by] += (double)long_; l->n[by]++; }
             const int hue = near < 0.4f * l->far ? 0 : near > l->far && near < 2.f * l->far ? 1 : 2;
             if (hue < 2) { l->color[hue] = add(l->color[hue], add(h->color[a + n / 2], h->color[a + n - 1])); l->dyed[hue]++; }
             int bin = 0;
@@ -181,11 +183,14 @@ static void judge(Mem *m, Line *l) {
 static float hue_far(V3 a, V3 b) { return len(sub(a, b)) / 1.7320508f; }
 static bool missed(const Line *l) {
     const GroomSunk *s = &l->is;
-    const double here = l->n[0] ? l->sum[0] / (double)l->n[0] : 0., beside = l->n[1] ? l->sum[1] / (double)l->n[1] : 0.;
+    const double here = l->n[0] ? l->sum[0] / (double)l->n[0] : 0., one_ = l->n[1] ? l->sum[1] / (double)l->n[1] : 0., other = l->n[2] ? l->sum[2] / (double)l->n[2] : 0.;
+    // Shorter than on both sides of it: where a coat grows longer over a fold of the body it is shorter than on one, and nobody cut that.
+    const double beside = l->n[1] && l->n[2] ? least(one_, other) : most(one_, other);
     V3 c[2];
     for (int k = 0; k < 2; k++) for (int x = 0; x < 3; x++) c[k].c[x] = l->dyed[k] ? sqrtf(mostf(l->color[k].c[x], 0.f) / (2.f * (float)l->dyed[k])) : 0.f;
     // Hairs of the colour that is painted there draw it still, and longer ones over it than beside it are meant to cover it.
-    const bool cared = here < 0.8 * beside || (l->marked > 0.1f && here < 1.1 * beside && hue_far(c[0], c[1]) < 0.06f);
+    // And what is a hand's breadth across is a fold of the body, whatever grows in it, unless somebody painted it.
+    const bool cared = (here < 0.8 * beside && l->far < BROAD) || (l->marked > 0.1f && here < 1.1 * beside && hue_far(c[0], c[1]) < 0.06f);
     return cared && l->hidden > 0.35f && s->seen < 0.3f && s->thick > 0.8f * s->deep && s->reach > 0.f && s->long_ > 5.f * s->deep;
 }
 static uint32_t head(Ids *of, uint32_t i) { while (AT(*of, i) != i) { AT(*of, i) = AT(*of, AT(*of, i)); i = AT(*of, i); } return i; }

@@ -350,6 +350,19 @@ fn steps(dir: &Path) {
     (other.stuffs[1]["extensions"], other.stuffs[0]["extensions"], other.stuffs[0]["alphaMode"]) = (json!({}), glass["extensions"].clone(), json!("OPAQUE"));
     step("other_lamp", "art", "SM_Lamp.glb", &other, json!({"into": "/Game/Lamp"}));
     step("toy", "art", "SM_Toy.glb", &Draw::toy(), json!({"into": "/Game/Toy"}));
+    // Models of one folder whose materials and pictures are called the same: a hero and a hag of other skins, a troll and an ogre who
+    // wear the hero's, the hero painted anew, both of the kit painted anew together, and the hag anew.
+    {
+        let own = |picture: u8, rough: f32| Draw { picture, slots: vec!["Skin"], rough, ..Draw::man(&[]) };
+        let skins = |name: &str, files: &[(&str, &Draw)]| steps(name, "skins", files, json!({"into": "/Game/Skins"}));
+        skins("skin_hero", &[("SK_Hero.glb", &own(90, 1.))]);
+        skins("skin_hag", &[("SK_Hag.glb", &own(200, 1.))]);
+        skins("skin_new_hag", &[("SK_Hag.glb", &own(220, 1.))]);
+        skins("skin_kit", &[("SK_Ogre.glb", &own(90, 1.)), ("SK_Troll.glb", &own(90, 1.))]);
+        skins("skin_new_hero", &[("SK_Hero.glb", &own(30, 1.))]);
+        skins("skin_new_kit", &[("SK_Ogre.glb", &own(140, 0.4)), ("SK_Troll.glb", &own(140, 0.4))]);
+        skins("skin_both", &[("SK_Hag.glb", &own(200, 1.)), ("SK_Hero.glb", &own(90, 1.))]);
+    }
     // A painted thing with relay-art's fine tiles, and the tiles as `relay-art grain` leaves them.
     {
         let mut jar = Draw::chest();
@@ -851,7 +864,8 @@ fn what_a_real_editor_makes_of_it() {
     std::fs::create_dir_all(root.join("Content")).unwrap();
     let steps_at = root.join("Steps");
     steps(&steps_at);
-    if !real_steps(&steps_at) { eprintln!("no relay-art on the PATH: figures and land of its own are not tried"); }
+    // `RELAY_ART_ONLY=skins`: the models of one folder alone, a minute or two.
+    if std::env::var_os("RELAY_ART_ONLY").is_none() && !real_steps(&steps_at) { eprintln!("no relay-art on the PATH: figures and land of its own are not tried"); }
     let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py");
     let mut command = Command::new(crate::unreal_process::editor_binary(&engine));
     command.arg(&uproject).arg(format!("-ExecutePythonScript={}", python.join("tests/real_import.py").display())).args(["-Unattended", "-NoSplash", "-NoSound", "-stdout"]).args(crate::unreal_process::NO_REPORTS);
