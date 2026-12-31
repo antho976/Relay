@@ -8,6 +8,7 @@
 /// bare: the share of the skin seen through a coat nobody said was thin there, most of it about `where`; wants: hairs in all that would hide it.
 typedef struct { size_t n; V3s at, root, tip, up; Floats wide; float bare; V3 where; size_t wants; } GroomHairs;
 /// strands: how many, 0 for as many as cover it; vary: how much lighter one is than the next.
-typedef struct { size_t strands; uint32_t seed; float vary; V3 color; unsigned threads; } GroomFleeceWith;
+/// head: short coats and people's hair, 200 on a cm2 where `density` is 1, finer and shorter where it is less than at its thickest.
+typedef struct { size_t strands; uint32_t seed; float vary; V3 color; unsigned threads; bool head; } GroomFleeceWith;
 /// Of what `o` says at the points of its skin. None grow: `n` is there and `at` is empty.
 GroomHairs groom_fleece(Mem *m, const GroomOwn *o, const GroomFleeceWith *with);

@@ -9,8 +9,8 @@ enum { GROOM_OWN_LINES = 1000000 };           // hairs in one call
 /// was not said; what of it is along the way out is how much it stands.
 typedef struct {
     V3s at; Tris tris;
-    Floats length, density, clump, curl, stiff, under, wide, lock, wave, fly;
-    V3s lie, root, tip;
+    Floats length, density, clump, curl, stiff, under, wide, lock, wave, fly, often;
+    V3s lie, root, tip, other;                  // other: what `often`, 0 to 1, of the hairs have for a colour instead of the two before it
     V3s lines; size_t points;                   // the hairs themselves, so many points each; `wide`, `root` and `tip` are then one a line
     bool locks;                                 // each line is the middle of a lock, to be filled with hairs (locks.h), and every number is one a line
 } GroomOwn;
