@@ -219,8 +219,8 @@ static Tree *stop(Server *v, Mem *m, const GuardSaid *asked, int fd) {
         return a;
     }
     service_because(v->s, jot_fmt(m, "`relay-art stop%s` was called in %s", force ? " force=true" : "", *root ? root : "a folder it did not name"));
-    // And then it ends, whatever is still being made.
-    unfound(v);
+    // And then it ends, whatever is still being made. Who asks after this is told by its own end of the line, and asks the next one: nothing more is taken and left unanswered.
+    leaves(v);
     Tree *a = jot_object(m);
     jot_set(m, a, "ok", jot_bool(m, true));
     jot_set(m, a, "stopping", jot_bool(m, true));

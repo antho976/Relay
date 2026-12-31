@@ -105,6 +105,7 @@
 #include "view/folder.h"
 #include "file/png.h"
 #include "model/npz.h"
+#include <poll.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -1353,6 +1354,17 @@ static pid_t serving(const char *program, const char *path, const char *shelf) {
     if (!p) { prctl(PR_SET_PDEATHSIG, SIGKILL); execl(program, program, "serves", path, shelf, (char *)NULL); _exit(4); }
     return p;
 }
+/// Until the daemon is at the call of which `what` is a word (asked on the line `by`), or has answered it on `line`.
+static void at_work(Mem *m, int by, int line, const char *what) {
+    Text last;
+    for (double since_ = service_clock(); !poll(&(struct pollfd){.fd = line, .events = POLLIN}, 1, 0);) {
+        tell(by, jot_t("{\"op\":\"stats\",\"id\":\"q\"}\n"));
+        if (until(m, by, "\"q\"", &last) != 1) SAY("nobody answers\n");
+        if (jot_find(last, what) != SIZE_MAX) break;
+        if (service_clock() - since_ > 60.) SAY("it never comes to it: %.*s\n", TREE_T(last));
+        nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+    }
+}
 /// Who asks on and on keeps no daemon whose program was replaced: what it took it answers, who comes after finds the next one, and it ends.
 static void follows(int many) {
     char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
@@ -1377,7 +1389,8 @@ static void follows(int many) {
                 // Told to stop by one folder while another waits: the same.
                 const int busy = line_to(path), by = line_to(path);
                 tell(busy, jot_t(jot_fmt(&own, "{\"op\":\"build\",\"recipe\":\"egg.star\",\"root\":\"%s\",\"id\":\"b\"}\n", root)));
-                nanosleep(&(struct timespec){.tv_nsec = 5000000}, NULL);
+                // Not before it is at that build, or is done with it: by the clock alone a slow machine had not heard of it yet.
+                at_work(&own, by, busy, "egg");
                 tell(by, jot_t("{\"op\":\"shutdown\",\"root\":\"/another\",\"id\":\"s\"}\n"));
                 if (until(&own, by, "\"s\"", &last) != 1) SAY("stop is not answered\n");
                 if (until(&own, busy, "\"b\"", &last) != 1) SAY("one that waited was let down\n");
@@ -1410,7 +1423,7 @@ static void follows(int many) {
         // And who is ended with it is told so under the id he asked under: of several on one line he knows which.
         const int by = line_to(path);
         tell(fd, jot_t(jot_fmt(&m, "{\"op\":\"effect\",\"kind\":\"smoke\",\"out\":\"fx/s.png\",\"frames\":64,\"size\":2048,\"root\":\"%s\",\"id\":\"x\"}\n", root)));
-        nanosleep(&(struct timespec){.tv_nsec = 200000000}, NULL);
+        at_work(&m, by, fd, "effect");
         tell(by, jot_t("{\"op\":\"shutdown\",\"force\":true,\"id\":\"e\"}\n"));
         if (until(&m, fd, "\"ended\"", &last) != 1 || jot_find(last, "\"id\":\"x\"") == SIZE_MAX) SAY("who was ended is not told under which id: %.*s\n", TREE_T(last));
         close(by);
