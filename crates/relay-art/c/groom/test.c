@@ -522,7 +522,7 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
 /// Hair as people have it, on a plain ball: strips of the hairs there are and single ones; short, a hand long, bent back into itself, without a length, all from one place,
 /// one, and more triangles than it can use. Within its triangles, each corner somewhere, alike on one thread and on many.
 static void cropped(Mem *m, unsigned threads) {
-    static const struct { size_t many, k, tris; float length; int odd; bool alone; } ASKS[] = {{6000, 6, 4000, 0.012f, 0, false}, {3000, 9, 9000, 0.2f, 0, false}, {2000, 4, 2000, 0.0017f, 0, true}, {800, 12, 40000, 0.05f, 0, true}, {900, 3, 300, 0.f, 0, false}, {900, 5, 900, 0.01f, 1, false}, {900, 5, 900, 0.01f, 2, false}, {1, 2, 1, 0.001f, 0, true}, {1, 2, 0, 0.01f, 0, false}, {40, 2, 3, 0.01f, 0, false}};
+    static const struct { size_t many, k, tris; float length; int odd; bool alone; } ASKS[] = {{6000, 6, 4000, 0.012f, 0, false}, {3000, 9, 9000, 0.2f, 0, false}, {2000, 4, 2000, 0.0017f, 0, true}, {800, 12, 40000, 0.05f, 0, true}, {900, 3, 300, 0.f, 0, false}, {900, 5, 900, 0.01f, 1, false}, {900, 5, 900, 0.01f, 2, false}, {3000, 9, 3000, 0.06f, 2, false}, {1, 2, 1, 0.001f, 0, true}, {1, 2, 0, 0.01f, 0, false}, {40, 2, 3, 0.01f, 0, false}};
     for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) {
         const size_t many_ = SPOT(ASKS, i).many, k = SPOT(ASKS, i).k, tris = SPOT(ASKS, i).tris;
         GroomHairs h = {.n = k};
@@ -542,6 +542,8 @@ static void cropped(Mem *m, unsigned threads) {
             PUSH(m, h.tip, q % 3 ? v3(0.1f, 0.06f, 0.04f) : v3(0.5f, 0.5f, 0.5f));
             PUSH(m, h.wide, 7e-5f);
         }
+        // One bent back into itself is a curl; one that only bows is none, nor is what is short.
+        if ((groom_curls(&h) > 0.25f) != (SPOT(ASKS, i).odd == 2 && SPOT(ASKS, i).length > 0.03f)) bad("curls are not told from hair that only bends");
         GroomWefts w[2];
         for (unsigned t = 0; t < 2; t++) w[t] = groom_crop(m, &h, &(GroomWeftWith){.tris = tris, .seed = 5, .threads = t ? threads : 1});
         if (w->tris.n > tris || (many_ > 1000 && !SPOT(ASKS, i).alone && w->tris.n * 4 < tris * 3)) bad("hair beyond its triangles, or far too little");

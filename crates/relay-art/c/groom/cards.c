@@ -153,7 +153,7 @@ typedef struct {
     GroomSheets sheets; Sets sets; V3s tones;
     size_t cap;                                                  // which picture is its cap's, SIZE_MAX for none
     GroomNaps naps; size_t nap;                                  // what lies under a coat of a maker's own, and which its two pictures are, SIZE_MAX for none
-    Words notes; } Made;
+    Words notes; bool few; } Made;
 LIST(Made, Mades);
 /// m: where the strips are; pics: where the pictures are drawn, let go once they are on the one for all.
 typedef struct { Mem *m, *pics; unsigned threads; Reals shares; const Figure *on; const GroomCardsWith *with; } How;
@@ -191,7 +191,7 @@ static void made_coat(const How *h, Made *o) {
         const double tris = tris_of(g);
         float light;
         GroomHues hues = {0};
-        groom_bunches(h->m, h->pics, g, &o->p, tris * (1. - nap_share(tris)), tris, h->shares, h->threads, &o->coat, &o->sheets, h->with->pictured ? &hues : NULL, &light, &o->notes);
+        groom_bunches(h->m, h->pics, g, &o->p, tris * (1. - nap_share(tris)), tris, h->shares, h->threads, &o->coat, &o->sheets, h->with->pictured ? &hues : NULL, &light, &o->few, &o->notes);
         bool any = false;
         for (size_t x = 0; x < h->shares.n; x++) { PUSH(h->m, o->naps, groom_nap(h->m, g, &o->p, h->on, place(tris * nap_share(tris) * AT(h->shares, x)), light, h->with)); any |= AT(o->naps, x).at.n > 0; }
         if (any) { o->nap = o->sheets.n; groom_nap_sheets(h->m, h->pics, g, light, h->with->pictured, &o->naps, &o->sheets); }
@@ -686,6 +686,7 @@ GroomCards groom_cards(Mem *m, Grooms given, const Figure *on, const char *mat, 
         if (g->varied && !g->own.n) { size_t cap = 0; tall = mem_grow(&own, NULL, &cap, 1, sizeof *tall); *tall = tall_of(&own, g, TALL_); }
         PUSH(&own, made, made_of(&h, tall ? tall : g));
         const GroomSheets *s = &AT(made, i).sheets;
+        out.few |= AT(made, i).few;
         for (size_t k = 0; k < AT(made, i).notes.n; k++) PUSH(m, out.notes, rig_words(m, "%s", AT(AT(made, i).notes, k)));
         for (size_t k = 0; k < s->n; k++) PUSH(&own, spots, (GroomSpot){.wide = AT(*s, k).wide, .high = AT(*s, k).high});
     }

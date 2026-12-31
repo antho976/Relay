@@ -562,9 +562,9 @@ static void haired(void) {
     mem_close(&m);
     make_close(t);
 }
-/// Few triangles are said to be few where that is seen: never of hair that lies flat, and of long hair though most of the skin has short.
+/// Few triangles are said to be few where that is seen: never of hair that lies flat, and of long hair only when bare skin is left, for what they are enough for wears its hairs on wider strips.
 static void few(void) {
-    static const struct { float long_[2]; bool says; } TRY[] = {{{.06f, .06f}, false}, {{.24f, .06f}, true}, {{.2f, .2f}, true}};
+    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, false}, {{.24f, .06f}, 3000, false}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
     for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
         Mem m;
@@ -572,7 +572,9 @@ static void few(void) {
         for (int k = 0; k < 2; k++) LONG_[k] = TRY[i].long_[k];
         Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
         const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
-        const Done o = asked(&m, t, 2, i ? "{\"do\": \"coat\", \"tris\": 3000, \"strands\": 120000}" : "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 120000}", &file, 1);
+        char req[80];
+        snprintf(req, sizeof req, "{\"do\": \"coat\", \"tris\": %d, \"strands\": 120000}", TRY[i].tris);
+        const Done o = asked(&m, t, 2, req, &file, 1);
         if (o.why) SAY("%zu: %s", i, o.why);
         const Tree *l = jot_get(o.d.say, "wrong");
         const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";

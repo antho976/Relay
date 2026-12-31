@@ -54,22 +54,42 @@ static bool seen(const Outs *w, uint32_t t) {
     }
     return false;
 }
-/// The larger pieces: what lies over and under is of some size, and each of ten thousand hairs or leaves comes out through something.
+/// The larger pieces: what lies over and under is of some size, and each of ten thousand hairs or leaves comes out through something. The widest strip of a
+/// coat's is of some size too, and has its root in the skin: none of a hundred and more pieces cut by their alpha.
 static size_t layers(Mem *m, Outs *w) {
     size_t n = 0;
     const ProbePieces *l = &w->o->pieces;
     float cut = 0.f;
     Floats all = {0};
+    Ids many = {0};
+    Flags strip = {0};
     SIZED(m, w->is, l->n);
     FILL(w->is, 0);
-    for (size_t i = 0; i < l->n; i++) if (l->p[i].tris >= SOME && l->p[i].area > .004 * w->o->area) PUSH(m, all, (float)l->p[i].area);
+    SIZED(m, strip, l->n);
+    SIZED(m, many, w->f->mats.n + 1);
+    FILL(strip, 0);
+    FILL(many, 0);
+    for (int turn = 0; turn < 2; turn++) {
+        Flags met = {0};
+        SIZED(m, met, l->n);
+        FILL(met, 0);
+        for (size_t t = 0; t < faces_of(&w->o->mesh); t++) {
+            const uint32_t p = AT(w->o->piece, t);
+            const ProbeMat *x = mat_at(w, (uint32_t)t);
+            if (AT(met, p) || !x || !x->cut) continue;
+            const size_t at = (size_t)(x - w->f->mats.p);
+            met.p[p] = 1;
+            if (!turn) AT(many, at)++; else strip.p[p] = AT(many, at) > 100;
+        }
+    }
+    for (size_t i = 0; i < l->n; i++) if (!strip.p[i] && l->p[i].tris >= SOME && l->p[i].area > .004 * w->o->area) PUSH(m, all, (float)l->p[i].area);
     if (all.n > LAYERS) {
         // The largest of them: the least that is still among so many.
         float lo = 0.f, hi = (float)w->o->area;
         for (int k = 0; k < 40; k++) { const float mid = (lo + hi) * .5f; size_t over = 0; for (size_t i = 0; i < all.n; i++) over += all.p[i] >= mid; if (over > LAYERS) lo = mid; else hi = mid; }
         cut = hi;
     }
-    for (size_t i = 0; i < l->n; i++) if (l->p[i].tris >= SOME && l->p[i].area > .004 * w->o->area && (float)l->p[i].area >= cut) { w->is.p[i] = 1; n++; }
+    for (size_t i = 0; i < l->n; i++) if (!strip.p[i] && l->p[i].tris >= SOME && l->p[i].area > .004 * w->o->area && (float)l->p[i].area >= cut) { w->is.p[i] = 1; n++; }
     return n;
 }
 static uint32_t face_at(const EdgeMap *e, size_t edge, size_t k) { return AT(e->corner_face, AT(e->corners, AT(e->start, edge) + k)); }
