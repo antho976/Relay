@@ -903,6 +903,26 @@ told("melt at a right angle", abs(corner(np.zeros((1, 3)))[0] + .1) < 1e-5 and (
 told("a stroke whose section is no circle", off(ra.strokes([[1, .3, 0], [1, 0, .2], [1, 0, -.1], [1, 0, .5]], [[0, 0, 0], [2, 0, 0]], (.3, .2, .1), up=(0, 0, 1)), [0, 0, 0, .3]) < 1e-6
      and off(ra.strokes(p, [a, b], .2), ra.strokes(p, [a, b], (.2, .2), up=np.cross(b - a, [1, 2, 3]))) < 1e-5 and off(ra.strokes([[1, 0, .3]], [[0, 0, 0], [2, 0, 0]], [(.1, .2), (.1, .4)], up=[(0, 0, 1), (0, 0, 2)]), [0]) < .02)
 told("melt", off(ra.melt(p[:, 0], p[:, 1], .3), np.minimum(p[:, 0], p[:, 1]) - np.maximum(.3 - np.abs(p[:, 0] - p[:, 1]), 0) ** 3 / .54) < 1e-6 and ra.melt(np.zeros((3, 1)), np.zeros(4), 0).shape == (3, 4))
+# Relief: a stroke has the section it was given, lies over what was drawn before it, and is not there on the form's other side; a rim goes by the distance from its edge, on a sheet and on the flat alike.
+slab, x_ = (lambda p: np.abs(p[:, 1]) - .01), np.linspace(-.004, .004, 801)
+cut_ = ra.carve(slab, (-.1, -.05, -.1), (.1, .05, .1)).stroke([(-.05, 0), (.05, 0)], .004, .001, lambda u: 1 - np.abs(u))
+across_ = np.stack([0 * x_ + .01, 0 * x_ - .01, x_], 1)
+told("a stroke has its section", off(cut_.high(across_), .001 * np.maximum(1 - np.abs(x_) / .002, 0)) < 4e-5 and not cut_.high(across_ * [1, -1, 1]).any() and off(cut_(across_), -cut_.high(across_)) < 1e-9, off(cut_.high(across_), .001 * np.maximum(1 - np.abs(x_) / .002, 0)))
+cut_.stroke([(.01, -.05), (.01, .05)], .002, .0005, [1, 1])
+h, which_, along_, side_ = cut_.high([[.01, -.01, 0], [.01, -.01, .02], [.03, -.01, 0], [.0104, -.01, .02], [.05, -.01, .05]], where=True)
+told("a stroke lies over another", h[0] > .0012 and abs(h[1] - .0005) < 1e-5 and abs(h[2] - .001) < 1e-6 and which_.tolist() == [1, 1, 0, 1, -1] and abs(along_[1] - .07) < 1e-6 and abs(side_[3] - .4) < 1e-3, (h, which_, along_, side_))
+cut_.stroke([(-.03, -.02), (-.03, .02)], .002, -.0005)
+told("a cut goes into what is there, and strokes come one by one or all at once", abs(cut_.high([[-.03, -.01, 0]])[0] - .0005) < 1e-5 and abs(cut_.high([[-.03, -.01, .01]])[0] + .0005) < 1e-6)
+u_, w_ = np.meshgrid(np.linspace(0, .1, 41), np.linspace(0, .06, 25), indexing="ij")
+i_ = np.arange(41 * 25).reshape(41, 25)
+quad = [i_[:-1, :-1], i_[1:, :-1], i_[1:, 1:], i_[:-1, 1:]]
+open_ = ra.Mesh(np.stack([u_, 0 * u_, w_], -1).reshape(-1, 3), np.concatenate([np.stack([quad[k] for k in t_], -1).reshape(-1, 3) for t_ in ((0, 1, 2), (0, 2, 3))]))
+from_, high_ = [0, .002, .003, .005], [.001, .001, -.0005, 0]
+from_edge = np.minimum(np.minimum(u_, .1 - u_), np.minimum(w_, .06 - w_)).reshape(-1)
+flat_ = ra.carve().rim([(0, 0), (.1, 0), (.1, .06), (0, .06), (0, 0)], from_, high_).high(np.stack([u_, w_], -1).reshape(-1, 2))
+told("a rim by the distance from its edge", off(ra.carve().rim(open_, from_, high_).high(open_.v), np.interp(from_edge, from_, high_)) < 1e-5 and off(flat_, np.interp(from_edge, from_, high_)) < 1e-5)
+bend = ra.curve([(0, 0), (1, 0), (1, 0), (1, 1)], .1, [0, 1, 1, 2])
+told("a smooth line, bent where a point stands twice", np.abs(bend[0] - [1, 0]).sum(1).min() < 1e-12 and np.abs(bend[0][:10, 1]).max() < 1e-9 and abs(bend[1].max() - 2) < 1e-12 and len(bend[0]) == len(bend[1]) > 19, bend)
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
 # Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.
@@ -922,7 +942,10 @@ for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), 
                          ("melt by place", lambda: ra.strokes(p, [a, b], melt=np.ones(9)), "melt"), ("no line", lambda: ra.strokes(p, []), "no line"), ("an outline of two", lambda: ra.outline(p[:, :2], square[:2]), "3 points"), ("an outline in room", lambda: ra.outline(p, square), "p is (4000, 3)"),
                          ("a ball of nothing", lambda: ra.balls(p, a, 0), "over 0"), ("a turn that is none", lambda: ra.balls(p, a, 1, turn=np.ones((3, 3))), "turn"), ("three balls, three numbers", lambda: ra.balls(p, np.eye(3), (1, 2, 3)), "three balls"),
                          ("melt of a function and none", lambda: ra.melt(u, z, 1), "b is no function"), ("melt by an array of a function", lambda: ra.melt(u, w, z), "a function of places"), ("a section along its line", lambda: ra.strokes(p, [a, b], (1, 2), up=b - a), "between its points 0 and 1"),
-                         ("a section of four", lambda: ra.strokes(p, [a, b], (1, 2, 3, 4), up=(1, 0, 0)), "r of line 0 is (4,)"), ("a section and no way", lambda: ra.strokes(p, [a, b], np.ones((2, 2))), "r of line 0 is (2, 2)"), ("melt of unlike", lambda: ra.melt(np.zeros(3), np.zeros(4), 1), "(3,)"), ("far out", lambda: ra.balls([[0, 0, 0], [2e9, 0, 0]], a, 1), "p[1")):
+                         ("a section of four", lambda: ra.strokes(p, [a, b], (1, 2, 3, 4), up=(1, 0, 0)), "r of line 0 is (4,)"), ("a section and no way", lambda: ra.strokes(p, [a, b], np.ones((2, 2))), "r of line 0 is (2, 2)"), ("melt of unlike", lambda: ra.melt(np.zeros(3), np.zeros(4), 1), "(3,)"), ("far out", lambda: ra.balls([[0, 0, 0], [2e9, 0, 0]], a, 1), "p[1"),
+                         ("a stroke that misses", lambda: ra.carve(lambda p: np.ones(len(p))).stroke([(0, 0, 0), (0, .5, .1)], .001, .001).high(p), "does not come to the skin"), ("raised and cut", lambda: ra.carve().stroke([(0, 0), (1, 0)], .1, (1, -1)), "raises"),
+                         ("carved with nothing", lambda: ra.carve().high(p), "nothing is drawn"), ("a line and no way out", lambda: ra.carve().stroke([a, b], .1, .1), "which way is out"), ("widths of another line", lambda: ra.carve(slab).stroke([a, b], (1, 2, 3), .1), "wide is (3,)"),
+                         ("a rim by one number", lambda: ra.carve().rim([(0, 0), (1, 0)], .1, .1), "two or more"), ("a mesh to carve", lambda: ra.carve(open_), "m.point_ways()"), ("a curve of one point", lambda: ra.curve([(0, 0)], .1), "two or more")):
     try:
         call()
         told(name, False, "nothing is said")

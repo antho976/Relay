@@ -9,12 +9,12 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import ctypes, difflib, fnmatch, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
+import ctypes, difflib, fnmatch, inspect, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "limbs", "grasp", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "limbs", "grasp", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -982,8 +982,14 @@ class Mesh:
 
     def to_rim(self):
         """How far each point of an open sheet lies from its edge, (n,) metres: to raise a lip along it, rub it pale, break it. Points that lie in one place are to be one."""
-        e, _ = self.right()._edge()
-        # The edges end to end, so that as few lines as may be are asked of.
+        lines = self.right()._rims()
+        d = np.maximum(strokes(np.float64(self.v), [self.v[k] for k in lines]), 0)
+        d[np.concatenate(lines)] = 0
+        return d
+
+    def _rims(self):
+        """Its open edges end to end, as numbers of points: as few lines as may be; one that closes ends where it began."""
+        e, _ = self._edge()
         to, lines, left = dict(e.tolist()), [], dict.fromkeys(e[:, 0].tolist())
         starts = [x for x in to if x not in set(to.values())] + list(to)
         for x in starts:
@@ -993,10 +999,8 @@ class Mesh:
             while line[-1] in left:
                 del left[line[-1]]
                 line.append(to[line[-1]])
-            lines.append(self.v[line])
-        d = np.maximum(strokes(np.float64(self.v), lines), 0)
-        d[np.unique(e)] = 0
-        return d
+            lines.append(line)
+        return lines
 
     def plate(self, t, rim=None, steps=6):
         """Your open sheet as a closed plate t thick, behind its front; its edge round, over it by t / 2, or rolled up to a bead of radius rim=, in so many steps. What you
@@ -2193,7 +2197,7 @@ _roomy()
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
-_SUMS = 2                   # what sums_is() answers when both sides mean the same
+_SUMS = 3                   # what sums_is() answers when both sides mean the same
 
 
 class _At(ctypes.Structure):
@@ -2203,7 +2207,7 @@ class _At(ctypes.Structure):
 def _sums():
     """The library of sums, and on how many threads: the program writes it out and says where it lies."""
     if "sums" not in _said:
-        no = "noise(), cells(), strokes(), outline(), balls() and melt() are not to be had, all else is: "
+        no = "noise(), cells(), strokes(), outline(), balls(), melt() and carve() are not to be had, all else is: "
         r = subprocess.run([_program(), "door", "sums"], capture_output=True, text=True)
         try:
             a = json.loads(r.stdout)
@@ -2216,7 +2220,7 @@ def _sums():
             raise Wrong(f"{no}Python could not load them ({e})", "XDG_CACHE_HOME in a folder that programs may run from") from None
         if not same:
             raise Wrong(no + "relay_art.py is of another day than the program", "relay-art door relay_art.py writes it anew")
-        for name in ("noise", "cells", "strokes", "outline", "balls", "melt"):
+        for name in ("noise", "cells", "strokes", "outline", "balls", "melt", "relief"):
             getattr(of, "sums_" + name).restype = ctypes.c_int64
         of.sums_room.restype = ctypes.c_size_t
         _said["sums"] = of, a["threads"]
@@ -2412,6 +2416,312 @@ def _ovals(r, up, one, lines, wide):
         if bad.any():
             raise Wrong(f"strokes: up of line {i} runs along the line, or turns round, between its points {_first(bad)[0]} and {_first(bad)[0] + 1}", "up= one way for each point, (k, 3), square to the line there")
     return o, np.ascontiguousarray(np.concatenate(ways), np.float64)
+
+
+class _Relief(ctypes.Structure):
+    _fields_ = [(k, ctypes.c_void_p) for k in ("points", "up", "of", "first")] + [("lines", ctypes.c_uint32)] + [(k, ctypes.c_void_p) for k in ("way", "foot", "section", "start", "rows", "columns")]
+
+
+def _smooth(x, step, wide):
+    """Rows of numbers as points of a smooth line: through each, about `step` of its places apart, bent at one that stands twice; places are the first `wide` columns; what stands behind them stays between its neighbours."""
+    long = np.linalg.norm(np.diff(x[:, :wide], axis=0), axis=1)
+    twice = np.nonzero(long < 1e-12)[0]
+    o = []
+    for a, b in zip(np.r_[0, twice + 1], np.r_[twice + 1, len(x)]):
+        q = x[a:b]
+        if len(q) < 2:
+            continue
+        way = long[a:b - 1]
+        n = np.maximum(np.ceil(way / step), 1).astype(int)
+        i = np.repeat(np.arange(len(way)), n)
+        t = ((np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)) / n[i])[:, None]
+        # Through each point it goes as from the one before to the one behind it, the nearer of them more: no loops where points lie unevenly.
+        s = np.diff(q, axis=0) / way[:, None]
+        m = np.concatenate([s[:1], (s[:-1] * way[1:, None] + s[1:] * way[:-1, None]) / (way[:-1] + way[1:])[:, None], s[-1:]]) if len(s) > 1 else np.concatenate([s, s])
+        l = way[i, None]
+        y = (1 + 2 * t) * (1 - t) ** 2 * q[i] + t * (1 - t) ** 2 * l * m[i] + t * t * (3 - 2 * t) * q[i + 1] - t * t * (1 - t) * l * m[i + 1]
+        y[:, wide:] = np.clip(y[:, wide:], np.minimum(q[i], q[i + 1])[:, wide:], np.maximum(q[i], q[i + 1])[:, wide:])
+        o += [y, q[-1:]]
+    y = np.concatenate(o) if o else x[:1]
+    return y[np.r_[True, np.linalg.norm(np.diff(y[:, :wide], axis=0), axis=1) > 1e-12]]
+
+
+def _evened(x, wide, p):
+    """Numbers along a line, each the mean of those within half the stroke's width of it."""
+    k = int(round(float(np.max(wide)) / max(float(np.linalg.norm(np.diff(p, axis=0), axis=1).mean()), 1e-12)))
+    k = min(max(k, 1), max((len(x) - 1) // 2, 0))
+    if not k:
+        return x
+    y = np.cumsum(np.concatenate([np.zeros((1, x.shape[1])), np.pad(x, ((k, k), (0, 0)), mode="edge")]), axis=0)
+    return (y[2 * k + 1:] - y[:-2 * k - 1]) / (2 * k + 1)
+
+
+class carve:
+    """Relief drawn on a form of yours, stroke by stroke: c = ra.carve(f, lo, hi); c.stroke(..); c.stroke(..); then c is a field as f is, for surface() and seen(), and c.high(p) how far
+    it stands out at places p, metres: for the picture of what is finer than the mesh, low.dented(c.high(maps["p"])). ra.carve(c, lo, hi) draws on what is drawn.
+    ra.carve(): on nothing: of flat places (.., 2), or with up= of your own."""
+    def __init__(self, f=None, lo=None, hi=None):
+        if isinstance(f, Mesh) or f is not None and not callable(f):
+            raise Wrong("carve: f is a function of places, as surface() takes it, not " + type(f).__name__, "ra.carve() and up= at each stroke for a mesh: m.v + m.point_ways() * c.high(m.v)[:, None]")
+        self.f, self.lo, self.hi = f, *(None if x is None else np.float64(x) for x in (lo, hi))
+        self._new, self._laid, self._pieces, self._all = [], [], [], None
+
+    def stroke(self, line, wide, high, section=None, foot=0, on=False, up=None):
+        """One stroke, or a list of lines alike. line: a few points, smooth between them, bent at one that stands twice; (k, 3) goes to the skin nearest to it, (k, 2) is x and z
+        as seen from the front. wide: across, and high: out of the skin, below 0 cut into it, metres, one or one a point: 0 at an end is a point.
+        section: heights from its left to its right, shares of high, or a function of u, -1 to 1: [0, 1, 0] a crest, [.7, 1, .7] flat with walls, [1, .3, 1] a hollow; left out: round.
+        Rows of them, or a function of (u, t), t 0 to 1 along: it changes on its way. It lies over what was drawn before it, as a strap does; on=True: it grows out of that, and follows
+        its form. foot: a groove so wide and deep along both its sides."""
+        lines = line if isinstance(line, (list, tuple)) and len(line) and np.ndim(line[0]) == 2 else [line]
+        for x in lines:
+            x = _numbers("carve", "line", x)
+            if x.ndim != 2 or x.shape[1] not in (2, 3) or len(x) < 2 or not (np.abs(x) <= 1e6).all():
+                raise Wrong(f"carve: line is {x.shape}, and it is (k, 2) or (k, 3), two points or more, metres")
+            k = len(x)
+            w, h = (_numbers("carve", n, y) for n, y in (("wide", wide), ("high", high)))
+            for n, y in (("wide", w), ("high", h)):
+                if y.shape not in ((), (k,)) or not (np.abs(y) <= 1e6).all():
+                    raise Wrong(f"carve: {n} is {y.shape}, and it is one number, or one for each of the {k} points of its line, metres")
+            if not (w >= 0).all() or not w.max() > 0 or h.min() < 0 < h.max() or not 0 <= foot <= 1e6:
+                raise Wrong(f"carve: wide is {wide!r}, high {high!r}, foot {foot!r}: wide is over 0 somewhere, high raises (over 0) or cuts (under 0) all along, foot is 0 or more", "a stroke each for what is raised and what is cut")
+            x = _smooth(np.concatenate([x, np.broadcast_to(w / 2, k)[:, None], np.broadcast_to(h, k)[:, None]], 1), max(.06 * float(w.max()), float(np.linalg.norm(np.diff(x, axis=0), axis=1).sum()) / 600), x.shape[1])
+            self._add(x, self._cut_of(section, 129), foot, 2 if h.min() < 0 else 1 if on else 0, up)
+        return self
+
+    def rim(self, line, at, high, up=None):
+        """Along an edge, by how far from it: at=[0, .002, .003, .005], high=[.001, .001, 0, .0004] metres out at so many metres from it, straight between these, nothing past the last:
+        lips, engraved lines, a hollow, side by side in one call. line: the edge, (k, 2) or (k, 3), corners as they are, its first point again at its end where it closes; or an open
+        sheet, a Mesh, whose edges and ways out it takes: before plate()."""
+        at, high = (np.atleast_1d(_numbers("carve", n, x)) for n, x in (("at", at), ("high", high)))
+        if at.ndim != 1 or at.shape != high.shape or len(at) < 2 or not (np.diff(at) >= 0).all() or at[0] < 0 or not 0 < at[-1] <= 1e6 or not (np.abs(high) <= 1e6).all():
+            raise Wrong(f"carve: at is {at.shape} and high {high.shape}: as many of each, two or more, metres, at going up from 0")
+        if isinstance(line, Mesh):
+            m = line.right()
+            ways, lines = m.point_ways(), m._rims()
+            lines, up = [np.float64(m.v[k]) for k in lines], [ways[k] for k in lines]
+        else:
+            lines = line if isinstance(line, (list, tuple)) and len(line) and np.ndim(line[0]) == 2 else [line]
+            up = [up] * len(lines)
+        big = max(float(np.abs(high).max()), 1e-12)
+        u = np.abs(np.linspace(-at[-1], at[-1], 2049))
+        section = np.interp(u, at, high)[None] / big
+        for x, n in zip(lines, up):
+            x = _numbers("carve", "line", x)
+            if x.ndim != 2 or x.shape[1] not in (2, 3) or len(x) < 2 or not (np.abs(x) <= 1e6).all():
+                raise Wrong(f"carve: line is {x.shape}, and it is (k, 2) or (k, 3), two points or more, metres")
+            on = np.r_[True, np.linalg.norm(np.diff(x, axis=0), axis=1) > 1e-12]
+            n = n if n is None or np.ndim(n) != 2 else np.asarray(n)[on]
+            x = x[on]
+            if len(x) < 2:
+                raise Wrong("carve: all points of the line lie in one place")
+            self._add(np.concatenate([x, np.full((len(x), 1), at[-1]), np.full((len(x), 1), big)], 1), section, 0, 1, n)
+        return self
+
+    @staticmethod
+    def _cut_of(section, many):
+        """A section as rows of heights."""
+        u = np.linspace(-1, 1, many)
+        if section is None:
+            return (1 - u * u)[None]
+        if callable(section):
+            try:
+                two = sum(x.default is x.empty and x.kind in (0, 1) for x in inspect.signature(section).parameters.values()) > 1
+            except (ValueError, TypeError):
+                two = False
+            section = section(*np.meshgrid(u, np.linspace(0, 1, 257))) if two else section(u)
+        x = np.atleast_2d(_numbers("carve", "section", section, np.float32))
+        if x.ndim != 2 or not x.size or not (np.abs(x) <= 1e6).all():
+            raise Wrong(f"carve: section is {np.shape(section)}: heights from left to right, (k,), or rows of them from the line's beginning to its end, (rows, k), or a function of u, or of (u, t)")
+        return x
+
+    def _add(self, x, section, foot, way, up):
+        flat = x.shape[1] == 4
+        if flat and self.f is None:
+            if up is not None:
+                raise Wrong("carve: up= is for lines (k, 3): flat ones have none")
+        elif self.f is None and up is None:
+            raise Wrong("carve: a line (k, 3) on no form says nothing of which way is out", "ra.carve(f, lo, hi), or up= the way out, (3,) or one a point of the line")
+        elif self.f is not None and flat and self.lo is None:
+            raise Wrong("carve: a line seen from the front, (k, 2), looks for the skin between lo and hi", "ra.carve(f, lo, hi), as for surface()")
+        if self._laid or self._new:
+            if (self._laid[0][-2] if self._laid else self._new[0][-1]) != (flat and self.f is None):
+                raise Wrong("carve: lines (k, 2) and (k, 3) on no form do not go together")
+        if up is not None:
+            up = _numbers("carve", "up", up)
+            if up.shape != (3,) and (up.ndim != 2 or up.shape[1] != 3) or not (np.linalg.norm(up, axis=-1) > 1e-9).all():
+                raise Wrong(f"carve: up is {up.shape}, and it is one way, (3,), or one for each point of the line, none of them 0")
+            if up.ndim == 2:
+                up = np.stack([np.interp(np.linspace(0, 1, len(x)), np.linspace(0, 1, len(up)), up[:, k]) for k in range(3)], 1)
+        self._new.append((x, section, float(foot), way, up, flat and self.f is None))
+        self._all = None
+
+    def _on_skin(self, x, wide, far):
+        """Lines one behind another, as (k, 3) on the skin, the ways out of it there, and how far each may reach into the form: half of how thick it is, where that is little."""
+        f = lambda p: np.asarray(self.f(p), np.float64)
+        flat = np.isnan(x[:, 1])
+        if flat.any():
+            q, y0, y1 = x[flat], self.lo[1], self.hi[1]
+            least, t, was = (y1 - y0) / 400, np.full(len(q), y0), np.full(len(q), y0)
+            best, where, go = np.full(len(q), np.inf), np.full(len(q), y0), np.arange(len(q))
+            for _ in range(400):
+                d = f(np.stack([q[go, 0], t[go], q[go, 2]], 1))
+                near = d < best[go]
+                best[go], where[go] = np.where(near, d, best[go]), np.where(near, t[go], where[go])
+                go, d = go[d > 0], d[d > 0]
+                was[go] = t[go]
+                t[go] += np.maximum(.7 * d, least)
+                go = go[t[go] < y1]
+                if not len(go):
+                    break
+            a, b, hit = was, t, best <= 0
+            for _ in range(20):
+                c = (a + b) / 2
+                out = f(np.stack([q[:, 0], c, q[:, 2]], 1)) > 0
+                a, b = np.where(out, c, a), np.where(out, b, c)
+            x[flat, 1] = np.where(hit, (a + b) / 2, where)
+            far[flat] = np.where(hit, np.inf, far[flat])
+        e = np.float64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]])
+
+        def ways(p, by):
+            return f((p + e[:, None] * by[:, None]).reshape(-1, 3)).reshape(4, -1).T @ e / (4 * by)[:, None]
+        size = float(np.max(np.ptp(x, axis=0))) or 1.
+        fine = np.maximum(.1 * wide, 1e-6 * size)
+        # Down the slope to the skin; in a crease that leads to and fro, so the nearest it came is what counts.
+        near, y = np.full(len(x), np.inf), x
+        for _ in range(9):
+            d = f(y)
+            on = np.abs(d) < .99 * near
+            near, x = np.where(on, np.abs(d), near), np.where(on[:, None], y, x)
+            g = ways(y, fine)
+            y = y - g * np.clip(d / np.maximum((g * g).sum(1), 1e-12), -.2 * size, .2 * size)[:, None]
+        if (far := near > far).any():
+            raise Wrong(f"carve: a line does not come to the skin: nearest to {x[far.argmax()].round(4).tolist()} f is {f(x[far][:1])[0]:.3g}", "draw it nearer to the form; f says about how far the skin is")
+        n = ways(x, np.maximum(.35 * wide, fine))
+        n[flat] = 0, -1, 0
+        n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        thin = np.full(len(x), np.inf)
+        for s in (2., 1.4, 1., .7, .4, .2):
+            thin = np.where(f(x - n * (s * wide)[:, None]) > 0, .5 * s * wide, thin)
+        return x, n, thin
+
+    def _ready(self):
+        """All strokes as the sums take them: laid on the skin those that are new, and each on those before it."""
+        if self._all is not None:
+            return self._all
+        if not self._laid and not self._new:
+            raise Wrong("carve: nothing is drawn yet", "c.stroke(line, wide=.002, high=.0005)")
+        if self._new:
+            front = [a[0].shape[1] == 4 for a in self._new]
+            x = [np.insert(a[0], 1, np.nan if self.f is not None else 0., 1) if a[0].shape[1] == 4 else a[0] for a in self._new]
+            if self._new[0][-1]:        # flat: the second is y, and up is z
+                x = [y[:, [0, 2, 1, 3, 4]] for y in x]
+            at = np.cumsum([0] + [len(y) for y in x])
+            every = np.concatenate(x)
+            wide = np.repeat([y[:, 3].max() for y in x], np.diff(at))
+            half = np.maximum(every[:, 3], .1 * wide)
+            if self.f is not None:
+                p, n, thin = self._on_skin(every[:, :3].copy(), half, 4 * wide)
+            else:
+                p, n, thin = every[:, :3], np.zeros((len(every), 3)), np.full(len(every), np.inf)
+                n[:, 2] = 1
+            for i, a in enumerate(self._new):
+                k = slice(at[i], at[i + 1])
+                on, up, off = p[k], n[k], np.zeros(at[i + 1] - at[i])
+                if a[4] is not None:
+                    up = np.broadcast_to(a[4] / np.linalg.norm(a[4], axis=-1, keepdims=True), on.shape)
+                elif self.f is not None and front[i]:
+                    up = np.broadcast_to([0., -1, 0], on.shape)
+                elif self.f is not None:
+                    # Over a step or a crease of the form it goes on as something as wide as it is would: how high the line lies says nothing of the relief, which is told from the skin.
+                    up = _evened(up, half[k], on)
+                    up = up / np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-12)
+                    to = ((_evened(on, half[k], on) - on) * up).sum(1)
+                    on, off = on + up * to[:, None], np.abs(to)
+                self._laid.append([on, up, every[k, 3], every[k, 4], np.zeros(len(on)), thin[k], *a[1:4], a[5], off])
+        new = range(len(self._laid) - len(self._new), len(self._laid))
+        self._pieces += [None] * len(new)
+        self._new = []
+        # How high what is under it stands along each: known once all that it can meet is. Those that meet nothing not yet known go together.
+        lo, hi = (np.array([g(s[0], axis=0) + o * (s[2].max() + s[6 + 1]) for s in self._laid]) for g, o in ((np.min, -1), (np.max, 1)))
+        turn = np.zeros(len(self._laid), int)
+        for i in new:
+            meets = np.nonzero(((lo[:i] <= hi[i]) & (hi[:i] >= lo[i])).all(1))[0]
+            turn[i] = 1 + turn[meets].max() if len(meets) else 0
+        for t in range(1, turn.max() + 1 if len(new) else 0):
+            some = [i for i in new if turn[i] == t]
+            if not some:
+                continue
+            p = np.concatenate([self._laid[i][0] for i in some])
+            many = [len(self._laid[i][0]) for i in some]
+            h = self._asked(p, self._packed(max(some)), np.repeat(some, many).astype(np.uint32))[0]
+            for i, h in zip(some, np.split(h, np.cumsum(many)[:-1])):
+                s = self._laid[i]
+                k = min(max(int(round(s[2].max() / max(np.linalg.norm(np.diff(s[0], axis=0), axis=1).mean(), 1e-12) / 2)), 1), max(len(h) // 2, 1))
+                h = np.pad(h, 2 * k, mode="edge")
+                h = np.lib.stride_tricks.sliding_window_view(h, 2 * k + 1).max(1)
+                s[4] = np.convolve(h, np.full(2 * k + 1, 1 / (2 * k + 1)), "valid")
+                self._pieces[i] = None
+        self._all = self._packed(len(self._laid))
+        return self._all
+
+    def _packed(self, many):
+        s = self._laid[:many]
+        for i, (p, n, w, h, lift, thin, section, foot, way, _, off) in enumerate(s):
+            if self._pieces[i] is not None:
+                continue
+            big = np.maximum(w, .3 * w.max())
+            deep = np.maximum(np.minimum(2 * np.maximum(big, foot), thin), np.maximum(-1.4 * h, .05 * big))
+            x = np.stack([w, h, lift, deep + off, 2 * big + foot + off + 1.5 * (np.maximum(lift, 0) + np.abs(h))], 1)
+            # Where it goes on straight, and as wide and high, one piece does for many: a new one where it has turned by three degrees in any of that.
+            y = np.diff(np.concatenate([p, n * w.max(), x[:, :3] * [1, .5, .5]], 1), axis=0)
+            y /= np.maximum(np.linalg.norm(y[:, :3], axis=1, keepdims=True), 1e-30)
+            k = np.floor(np.cumsum(np.r_[0, np.linalg.norm(np.diff(y, axis=0), axis=1)]) / .05)
+            k = np.r_[True, np.diff(k) > 0, True]
+            self._pieces[i] = p[k], n[k], x[k]
+        points, ups, of = zip(*self._pieces[:many])
+        sections = [x[6] for x in s]
+        begin = np.cumsum([0] + [x.size for x in sections])
+        o = dict(points=np.concatenate(points), up=np.concatenate(ups), of=np.concatenate(of).astype(np.float32), first=np.cumsum([0] + [len(x) for x in points]).astype(np.uint32),
+                 way=np.uint8([x[8] for x in s]), foot=np.float32([x[7] for x in s]), section=np.concatenate([x.reshape(-1) for x in sections]).astype(np.float32), start=begin[:-1].astype(np.uint32),
+                 rows=np.uint32([len(x) for x in sections]), columns=np.uint32([x.shape[1] for x in sections]))
+        return {k: np.ascontiguousarray(v, np.float64 if k in ("points", "up") else None) for k, v in o.items()}
+
+    @staticmethod
+    def _asked(p, o, below=None, where=False):
+        of = _Relief(lines=len(o["way"]), **{k: v.ctypes.data for k, v in o.items()})
+        return _summed("carve", p, [np.float32] + [np.int32, np.float32, np.float32] * where, lambda lib, at, room, d, *w: lib.sums_relief(at, ctypes.byref(of), _c(below), room, d, *(w or (None,) * 3)), room=len(o["points"]),
+                       wide=(p.shape[-1],) if p.ndim and p.shape[-1] in (2, 3) else (3,))
+
+    def high(self, p, where=False):
+        """How far it stands out at places p, float32 metres, cuts below 0. where=True: high, which, along, side: the number of the last stroke there, -1 for none, metres along it, and
+        -1 .. 1 from its left to its right: for scales, ribs and colours of your own within a stroke."""
+        p = _places("carve", p)
+        o = self._ready()
+        flat = self._laid[0][-2]
+        if not p.ndim or p.shape[-1] != (2 if flat else 3):
+            raise Wrong(f"carve: p is {p.shape}, and what is drawn on is of places (.., {2 if flat else 3})")
+        x = self._asked(p, o, where=where)
+        return tuple(x) if where else x[0]
+
+    def __call__(self, p):
+        if self.f is None:
+            raise Wrong("carve: there is no form under it: c.high(p) is how far it stands out", "ra.carve(f, lo, hi) for a field")
+        return np.asarray(self.f(p)) - self.high(p)
+
+
+def curve(line, step, *more):
+    """A smooth line through points (k, 2) or (k, 3), a point about every `step` metres, bent at one that stands twice: strokes() goes straight between points. more: numbers by point,
+    radii, widths, (k,) or (k, n), brought along between them: line, r = ra.curve(line, .001, r)."""
+    x = _numbers("curve", "line", line)
+    more = [_numbers("curve", "more", y) for y in more]
+    if x.ndim != 2 or x.shape[1] not in (2, 3) or len(x) < 2 or not (np.abs(x) <= 1e6).all() or any(not y.ndim or len(y) != len(x) or y.ndim > 2 for y in more):
+        raise Wrong(f"curve: line is {x.shape}" + "".join(f", {y.shape}" for y in more) + ": points (k, 2) or (k, 3), two or more, metres, and as many of all else")
+    if not (step > 0 and np.linalg.norm(np.diff(x, axis=0), axis=1).sum() / step < 1e7):
+        raise Wrong(f"curve: step is {step!r}: metres from one point to the next")
+    wide = [1 if y.ndim == 1 else y.shape[1] for y in more]
+    o = _smooth(np.concatenate([x, *(y.reshape(len(x), -1) for y in more)], 1), step, x.shape[1])
+    at = np.cumsum([x.shape[1], *wide])
+    return (o[:, :at[0]], *(o[:, a] if y.ndim == 1 else o[:, a:b] for y, a, b in zip(more, at, at[1:]))) if more else o
 
 
 def outline(p, lines):
