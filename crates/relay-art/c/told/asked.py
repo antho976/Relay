@@ -317,7 +317,7 @@ physics.pile: breaks  # physics.drop alone takes it: the others let down gently
 physics.scatter: breaks
 physics.settle: breaks
 a_clip.attack: kind at hand far high seconds hold power stance style seed start  # another word for strike
-material: emit  # another word for glow
+material: emit strips  # another word for glow; m.strands says strips itself
 world.water: width at low pool seed  # over steps, which world.falls(on=steps) says; a land's has none of them
 solid.*: m  # at and rot in one, xf(..): core.txt says it of a.loft
 a_solid.move: m  # the same
