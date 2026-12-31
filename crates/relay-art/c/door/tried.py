@@ -340,6 +340,21 @@ bar_ = bar_ if isinstance(bar_, ra.Mesh) else bar_.mesh()
 o_ = ra.grasp({"wrist_r": (-.115, -.03, 0), **open_}, .008, bar_)
 told("four fingers close round a bar, each bone as long as it was", max(abs(x).max() for x in o_.off.values()) < .003 and not o_.told and max(abs(np.linalg.norm(np.diff(o_.joints[k], axis=0), axis=1) - np.linalg.norm(np.diff(open_[k], axis=0), axis=1)).max() for k in open_) < 1e-6
      and max(x.max() for x in o_.bend.values()) < 113, f"{o_.off} {o_.bend} {o_.told}"[:500])
+# In a fist the thumb comes over the fingers, its inside on them and nothing through anything, at a child's size and a giant's; each bone's back is square to it and looks away from the bar.
+for s_, wide_ in ((1, .013), (.5, .016), (20, .02)):
+    pole_ = ra.Mesh((bar_.v - bar_.v.mean(0)) * [wide_ / .016, wide_ / .016, 1] * s_, bar_.f)
+    fist_ = {"wrist": np.zeros(3), "thumb": np.cumsum([[.022, 0, .026], [.032, -.012, .030], [.024, -.008, .021], [.021, -.006, .017]], 0) * s_,
+             **{k[:-2]: (np.cumsum([[.09, 0, x[0, 2]], [.03, -.032, 0], [-.01, -.024, 0], [-.018, -.010, 0]], 0)) * s_ for k, x in open_.items()}}
+    pole_.v += np.array([.082, -.009 - wide_, 0]) * s_
+    o_ = ra.grasp(fist_, {k: .009 * s_ for k in ("index", "middle", "ring", "little")} | {"thumb": np.array([.012, .011, .010, .009]) * s_}, pole_)
+    j_, u_ = o_.joints["thumb"], o_.up
+    lay_ = np.concatenate([j_[2] + (j_[3] - j_[2]) * np.linspace(.1, .5, 9)[:, None], j_[1] + (j_[2] - j_[1]) * np.linspace(.2, 1, 9)[:, None]])
+    # The flesh ends where the tip is, as grasp has it.
+    ends_ = [np.concatenate([x[:3], x[3:] + (x[2] - x[3]) / np.linalg.norm(x[2] - x[3]) * .009 * s_]) for x in (o_.joints[k] for k in ("index", "middle", "ring", "little"))]
+    off_ = ra.strokes(lay_, ends_, .009 * s_) - np.r_[np.linspace(.0099, .0095, 9), np.linspace(.0108, .010, 9)] * s_
+    told(f"a thumb closes over the fingers of a fist, {s_} times a hand", not o_.told and -.003 * s_ < off_.min() < .004 * s_ and o_.off["thumb"][1:].min() < .001 * s_, f"{o_.told} {off_ / s_} {o_.off} {o_.bend}"[:600])
+    told("each bone's back is square to it, and that of a finger looks away from what it holds", all(np.abs((u_[k] * np.diff(o_.joints[k], axis=0)).sum(1)).max() < 1e-5 * s_ and np.allclose(np.linalg.norm(u_[k], axis=1), 1, atol=1e-5) for k in u_)
+         and all((u_[k][1] * ((o_.joints[k][1] + o_.joints[k][2]) / 2 - pole_.v.mean(0)) * [1, 1, 0]).sum() > 0 for k in ("index", "middle", "ring", "little")), str(u_)[:500])
 with contextlib.redirect_stderr(io.StringIO()):
     o_ = ra.grasp({"tail": open_["index_r"] + [0, -1, 0]}, .008, bar_)
 told("a tail too far off is told so", len(o_.told) == 1 and "does not reach" in o_.told[0], str(o_.told))
@@ -919,6 +934,10 @@ z, limb = np.minimum(u(q), w(q)), ra.melt(u, w, .8)
 told("melt of one limb's two pieces", max(off(limb(q), z), off(ra.strokes(q, [[[-9., 0, 0], [0, 0, 0]], [[0, 0, 0], [9., 0, 0]]], 1, melt=.8), z), off(ra.balls(q, [[0, 0, 0], [0, 0, 0]], 1, melt=.8), z)) < .03 and off(ra.melt(u(q), w(q), .8), z) > .13)
 corner = ra.melt(lambda x: x[:, 0], lambda x: x[:, 2], lambda x: np.full(len(x), .6))
 told("melt at a right angle", abs(corner(np.zeros((1, 3)))[0] + .1) < 1e-5 and (limb(p) == np.r_[limb(p[:7]), limb(p[7:])]).all() and off(ra.melt(limb, corner, 0)(p), np.minimum(limb(p), corner(p))) < 1e-6)
+many_ = [np.stack([np.linspace(0, 1, k), np.full(k, i * .5), np.zeros(k)], 1) for i, k in enumerate((2, 3, 5, 4, 7))]
+told("five lines of unlike lengths with a section and a way at each point", [x.tolist() for x in ra.strokes([[.5, 1, .3], [.5, 2.1, 0]], many_, [np.tile([.1, .2], (len(x), 1)) for x in many_], up=[np.tile([0, 0, 1.], (len(x), 1)) for x in many_], where=True)][1] == [2, 4]
+     and off(ra.strokes([[.5, 1, .3]], many_, [np.tile([.1, .2], (len(x), 1)) for x in many_], up=[np.tile([0, 0, 1.], (len(x), 1)) for x in many_]), [.1]) < 1e-6
+     and off(ra.strokes([[.5, 1, .3]], many_, [np.full(len(x), .1) for x in many_]), [.2]) < 1e-6)
 told("a stroke whose section is no circle", off(ra.strokes([[1, .3, 0], [1, 0, .2], [1, 0, -.1], [1, 0, .5]], [[0, 0, 0], [2, 0, 0]], (.3, .2, .1), up=(0, 0, 1)), [0, 0, 0, .3]) < 1e-6
      and off(ra.strokes(p, [a, b], .2), ra.strokes(p, [a, b], (.2, .2), up=np.cross(b - a, [1, 2, 3]))) < 1e-5 and off(ra.strokes([[1, 0, .3]], [[0, 0, 0], [2, 0, 0]], [(.1, .2), (.1, .4)], up=[(0, 0, 1), (0, 0, 2)]), [0]) < .02)
 told("melt", off(ra.melt(p[:, 0], p[:, 1], .3), np.minimum(p[:, 0], p[:, 1]) - np.maximum(.3 - np.abs(p[:, 0] - p[:, 1]), 0) ** 3 / .54) < 1e-6 and ra.melt(np.zeros((3, 1)), np.zeros(4), 0).shape == (3, 4))
