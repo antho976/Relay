@@ -77,10 +77,9 @@ static bool ruled(Duty *a, Probed *g) {
     // What no class of the project's is for may be a hero's car or a whole chess set: it is told of only where it is plainly too much for one thing in a game
     // (of 150 good models four are over 120,000 triangles and one over four times that, two have more than 12 stuffs and none more than 23), and it is no fault.
     CheckRules wide_ = *rules;
-    // A building, a ship is many things in one: it has as much as four of them.
-    const V3 lies = sub(g->form.hi, g->form.lo);
-    const bool any = rules == &cfg.defaults && !g->file.ours, large = rules == &cfg.defaults && mostf(lies.c[0], mostf(lies.c[1], lies.c[2])) > 4.f;
-    if (any || large) { wide_.budget *= 4; wide_.texture_mb *= 4.f; if (wide_.max_materials < 32) wide_.max_materials = 32; rules = &wide_; }
+    // The tool's own files are no other: a recipe's classes have judged it where it was exported, and what a maker's own code wrote (m.write) is a mesh of theirs.
+    const bool any = rules == &cfg.defaults;
+    if (any) { wide_.budget *= 4; wide_.texture_mb *= 4.f; if (wide_.max_materials < 32) wide_.max_materials = 32; rules = &wide_; }
     Built *b = built(a, g, name, NULL, &(Once){0});
     Mesh welded = mesh_weld(m, &b->mesh, 1e-6f, a->tool->threads);
     b->report = mesh_report(&welded, a->tool->threads);

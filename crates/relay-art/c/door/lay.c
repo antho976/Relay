@@ -200,6 +200,35 @@ static void reached(Door *d, const Model *model, High *h, const Field *f, const 
     flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_empty", jot_fmt(m, "%s=%.2g is empty: nothing of it turns within %s", is, f->a, mm(m, f->a)), any ? jot_fmt(m, "%s=%.2g finds its edges", is, AT(wider, at).a) : "it is round or flat all over: leave it out"}}, .n = 1});
 }
 #define ROOM(T, n) ({ size_t cap_ = 0; (T *)mem_grow(m, NULL, &cap_, (n), sizeof(T)); })
+/// Places a hair outside the picture, as a computed 1.0003 is, go onto its rim; where one lies truly outside, which stuff it is of, how far out and how many.
+static const char *tucked(Door *d, Mesh *low, uint32_t side) {
+    Mem *m = d->m;
+    Layer *l = mesh_layer(low, "uv");
+    if (!l || l->by != BY_CORNER || l->data.kind != OF_V2) return NULL;
+    const float hair = 2.f / (float)side;
+    size_t out = 0, worst = 0;
+    float most_ = 0.f;
+    for (size_t f = 0; f < faces_of(low); f++) {
+        float far = 0.f;
+        for (uint32_t c = AT(low->from, f); c < AT(low->from, f + 1); c++) for (int k = 0; k < 2; k++) {
+            float *x = &AT(l->data.v2, c).c[k];
+            if (!isfinite(*x)) return jot_fmt(m, "its uv has no number at triangle %zu", f);
+            const float by = *x < 0.f ? -*x : *x - 1.f;
+            if (by > far) far = by;
+            if (by > 0.f && by <= hair) *x = *x < 0.f ? 0.f : 1.f;
+        }
+        if (far <= hair) continue;
+        out++;
+        if (far > most_) { most_ = far; worst = f; }
+    }
+    if (!out) return NULL;
+    const Layer *mat = mesh_layer(low, "mat");
+    const DoorNames names = door_names(d, "lows");
+    const size_t is = mat && mat->data.kind == OF_U32 ? AT(mat->data.u32, worst) : 0;
+    const V3 at = AT(low->at, AT(low->corners, AT(low->from, worst)));
+    return jot_fmt(m, "its uv goes outside the picture, 0 to 1, at %zu of its %zu triangles, by up to %.3g: worst at triangle %zu%s%s, (%.3g, %.3g, %.3g). Fix: scale those into 0 to 1; what is a tile has no picture of its own to bake", out, faces_of(low), (double)most_, worst,
+        is < names.n ? " of " : "", is < names.n ? names.p[is] : "", (double)at.c[0], (double)at.c[1], (double)at.c[2]);
+}
 const char *door_bake(Door *d) {
     Mem *m = d->m;
     static const struct { const char *is; FieldIs field; } RAYS[] = {{"ao", F_AO}, {"edge", F_EDGE}, {"cavity", F_CAVITY}, {"thin", F_THIN}, {"proud", F_PROUD}};
@@ -247,6 +276,7 @@ const char *door_bake(Door *d) {
     Layout l;
     SIZED(m, on, faces_of(low));
     FILL(on, 1);
+    if ((why = tucked(d, low, side))) return why;
     if (!uv_kept(m, low, on, side, d->threads, &l, &w)) return jot_fmt(m, "its uv cannot be used: %s", w.why);
     const size_t margin = (size_t)within(door_real(d, "margin", most(2., (double)side / 128.)), 0., (double)side), px = (size_t)side * side;
     Ids faces = bake_raster(m, &l, side, 2, d->threads, &l.said.overlaps);

@@ -257,6 +257,19 @@ at_ = on[seen][:, 1].astype(int), on[seen][:, 0].astype(int)
 told("on_photo puts places where the photo has them", seen[as_shown.v[:, 1] < -.03].all() and (on[as_shown.v[:, 1] > .01][:, 2] == 0).all() and dark[at_].mean() > .97
      and abs(np.ptp(on[seen][:, 0]) / np.ptp(np.nonzero(dark)[1]) - .97) < .05 and on[:, 2].max() > .99, f"front {seen[as_shown.v[:, 1] < -.03].mean()}, back {on[as_shown.v[:, 1] > .01][:, 2].max()}, most {on[:, 2].max()}, {seen.sum()} seen, {dark[at_].mean()} on it, {np.ptp(on[seen][:, 0])} wide of {np.ptp(np.nonzero(dark)[1])}")
 
+# Places a hair outside the picture are a computation's, not a mistake; what is truly outside is told with its stuff, how far and where.
+plate = ra.Mesh(np.float32([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]), [[0, 1, 2], [0, 2, 3]], uv=np.float32([[0, 0], [1, 0], [1, 1], [0, 1]]), mat="Tin")
+plate.uv = plate.uv * np.float32(1.0006)
+told("a uv a hair over 1 is baked on", plate.bake(size=1024, want="mask")["mask"].min() > 0)
+plate.uv = plate.uv * np.float32(1.2)
+try:
+    plate.bake(size=1024, want="mask")
+    told("one far out is refused", False)
+except ra.Wrong as e:
+    told("one far out is refused, and says where", "of Tin" in str(e) and "0.2" in str(e) and "2 of its 2" in str(e), str(e))
+heavy_ = ball(300, size=(.3, .3, .3), at=(0, 0, .3), mat="Tin")
+told("180,000 triangles of one's own are no fault", len(heavy_.f) > 125000 and not [x for x in heavy_.check() if "budget" in x], f"{len(heavy_.f)} {heavy_.check()[:3]}")
+
 # A leaf card's shadow is that of what is left of it, in the quick picture as in the finished one: of a file, and of a recipe.
 def shade(cut):
     """How many pixels of a white floor are dark under a white card that is there where cut is 1."""

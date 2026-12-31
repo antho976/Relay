@@ -157,8 +157,9 @@ static const float TRY[TRIES][2] = {{0.f, 0.f}, {30.f, 0.f}, {-30.f, 0.f}, {0.f,
 static size_t placed(const Json *j, float v[6]) {
     double x;
     if (j->kind != JSON_LIST || (j->n != 3 && j->n != 4 && j->n != 6)) return 0;
-    for (size_t k = 0; k < j->n; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) return 0; v[k] = (float)x; }
-    return j->n;
+    const size_t n = j->n;
+    for (size_t k = 0; k < n && k < 6; k++) { if (!json_f64(json_at(j, k), &x) || fabs(x) > 1e9) return 0; v[k] = (float)x; }
+    return n;
 }
 /// One written as words, as a shell and its quotes leave it: "[0, 0, .1]", "0,0,.1".
 static size_t spelt_place(const Json *j, float v[6]) {
