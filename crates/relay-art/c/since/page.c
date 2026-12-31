@@ -4,7 +4,7 @@
 #include "review/cut.h"
 
 // The dots of a shadow would be taken for relief where one looks closely.
-static const SeeLight LIGHT = {-38.f, 42.f, 1.f, true};
+static const SeeLight LIGHT = {-38.f, 42.f, 1.f, true, false};
 enum { SMALL = 144, SIDES = 14, LARGE = 420, WHOLE = 208, STRIP = 168 };
 static View from(size_t i) {
     View v = eye_view();

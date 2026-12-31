@@ -146,7 +146,9 @@ SeePhoto sight_draw(Mem *m, const Sight *k, SightLook look, const SeeCam *cam, c
             if (a.holes != HOLES_NONE) a.color_map = k->b->looks.p[i].color_map;
             PUSH(m, b.looks, a);
         }
-        return see_photo(m, &b, k->s, cam, size, 2, light, k->threads);
+        const bool own = light.turn == SEE_LIGHT.turn && light.tilt == SEE_LIGHT.tilt;
+        light.clean = light.clay = true;
+        return see_photo(m, &b, k->s, cam, size, 2, own ? SEE_CLAY : light, k->threads);
     }
     if (!seen->w) *seen = see_seen(m, k->s, cam, (size_t[2]){size[0] * 2, size[1] * 2}, NULL, k->threads);
     SeePhoto o = {.w = size[0], .h = size[1]};

@@ -306,7 +306,7 @@ static int bodies(int n) {
         size_t small[2] = {20, 14};
         V3 eye = three(&s);
         SeeCam cam = see_eye(&m, &a, eye.c[0] * 400.f, eye.c[1] * 90.f, small, 2.f * eye.c[2]);
-        SeePhoto p = see_photo(&m, &b, &a, &cam, small, 1 + (size_t)i % 3, SEE_LIGHT, 3);
+        SeePhoto p = see_photo(&m, &b, &a, &cam, small, 1 + (size_t)i % 3, i % 2 ? SEE_CLAY : SEE_LIGHT, 3);
         uint32_t to[4];
         for (int k = 0; k < 4; k++) to[k] = next(&s) % (k % 2 ? 40 : 80);
         see_put(&paper, &p, to[0], to[1]);

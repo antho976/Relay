@@ -176,6 +176,26 @@ static int truths(void) {
         for (size_t y = 14; y < 26; y++) for (size_t x = 14; x < 26; x++) { red += AT(lit.px, y * 40 + x).c[0]; green += AT(lit.px, y * 40 + x).c[1]; }
         if ((red > green * 2) != clear) SAY("behind %s it is %u red to %u green\n", clear ? "clear glass" : "a wall", red, green);
     }
+    // Clay: a plane is a middle grey from every side and nothing is burnt; a dent of a hundredth and a gap can be read; whatever its looks are; on one thread or three.
+    static const float FROM[][2] = {{0.f, 0.f}, {90.f, 0.f}, {180.f, 0.f}, {-90.f, 0.f}, {0.f, 90.f}, {0.f, -90.f}, {40.f, 25.f}};
+    Mesh pair = {0};
+    box(&m, &pair, v3(-.255f, 0.f, .5f), v3(.25f, .25f, .5f), 0, 0, 1.f, NULL);
+    box(&m, &pair, v3(.255f, 0.f, .5f), v3(.25f, .25f, .5f), 1, 0, 1.f, NULL);
+    BodyOf clay = body(&m, &pair);
+    const size_t big[2] = {200, 200};
+    for (size_t i = 0; i < sizeof FROM / sizeof *FROM; i++) {
+        const SeeCam cam = see_eye(&m, &pair, FROM[i][0], FROM[i][1], big, .9f);
+        const SeePhoto one = see_photo(&m, &clay, &pair, &cam, big, 2, SEE_CLAY, 1), three_ = see_photo(&m, &clay, &pair, &cam, big, 2, SEE_CLAY, 3);
+        if (memcmp(one.px.p, three_.px.p, one.px.n * sizeof *one.px.p)) SAY("clay from side %zu is another on three threads\n", i);
+        clay.looks.p[1].color = clay.looks.p[0].color = v3(.01f, .5f, .01f);
+        const SeePhoto dark = see_photo(&m, &clay, &pair, &cam, big, 2, SEE_CLAY, 2);
+        if (memcmp(one.px.p, dark.px.p, one.px.n * sizeof *one.px.p)) SAY("clay has a colour of its own\n");
+        int most = 0;
+        for (size_t p = 0; p < one.px.n; p++) if (AT(one.px, p).c[3]) most = AT(one.px, p).c[0] > most ? AT(one.px, p).c[0] : most;
+        const int flat = AT(one.px, 100 * 200 + 120).c[0], gap = AT(one.px, 100 * 200 + 100).c[0];
+        if (most > 225 || (i < 6 && (flat < 100 || flat > 175))) SAY("clay from side %zu: %d at most, a plane is %d\n", i, most, flat);
+        if (!i && gap > flat - 40) SAY("a gap in clay is %d on %d\n", gap, flat);
+    }
     float used, over;
     sight_flat(&m, &kit, LOOK_UV, 0, (size_t[2]){120, 120}, &used, &over);
     if (fabsf(used - (.81f * 5.f + .27f) / 6.f) > .02f || over > 0.001f) SAY("%.3f of the picture is used, %.3f twice\n", (double)used, (double)over);

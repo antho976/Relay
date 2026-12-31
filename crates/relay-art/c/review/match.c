@@ -265,7 +265,7 @@ bool match_body(Mem *m, Star *s, const BodyOf *b, const PlateOf *plate, const Cu
     float lit[3];
     SeeLight light = SEE_LIGHT;
     l = sides_blur(m, &l, &g.want.on, to[0], to[1], (float)to[1] / 90.f, threads);
-    if (sides_lit(&l, &face, &both, lit) && lit[2] > 0.1f) light = (SeeLight){withinf(lit[0], -80.f, 80.f), withinf(lit[1], -10.f, 75.f), 1.f, false};
+    if (sides_lit(&l, &face, &both, lit) && lit[2] > 0.1f) light = (SeeLight){withinf(lit[0], -80.f, 80.f), withinf(lit[1], -10.f, 75.f), 1.f, false, false};
     SeePhoto shot = see_photo(m, b, st.mesh, &cam, to, 2, light, threads);
     Rgbas px = {0};
     SIZED(m, px, shot.px.n);

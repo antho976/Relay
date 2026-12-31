@@ -25,8 +25,17 @@ SeeCam see_eye(Mem *m, const Mesh *s, float turn, float tilt, const size_t size[
 SeeCam see_around(Mem *m, const V3 *points, size_t n, const View *v, const size_t size[2]);
 /// Where the main light stands, from the camera: degrees to its right and up; and how bright. `clean`: no weave of
 /// its shadow's own dots over what it falls on aslant, for looking at a surface; its shadows begin a little farther from what throws them.
-typedef struct { float turn, tilt, key; bool clean; } SeeLight;
-#define SEE_LIGHT ((SeeLight){-38.f, 42.f, 1.f, false})
+/// `clay`: no materials, one grey in a light of its own (see_clay.c), whatever `key` says.
+typedef struct { float turn, tilt, key; bool clean, clay; } SeeLight;
+#define SEE_LIGHT ((SeeLight){-38.f, 42.f, 1.f, false, false})
+#define SEE_CLAY ((SeeLight){-56.f, 38.f, 1.f, true, true})
+enum { SEE_SLICES = 2, SEE_STEPS = 6 };
+typedef struct { int32_t x, y; float far; } SeeStep;               // so many pixels away, and that length by itself
+/// What clay looks like at a pixel whose surface looks along `way`, as light: all it asks is how far off each pixel is.
+typedef struct { const SeeCam *cam; const SeeSeen *g; V3 key, fill, half, row[3]; float wrap, gain, wide; V2 way[4 * SEE_SLICES]; SeeStep step[4 * SEE_SLICES][4][2][SEE_STEPS]; } SeeClay;
+SeeClay see_clay_of(const Mesh *s, const SeeCam *cam, const SeeSeen *g, SeeLight light);
+void see_clay_whole(SeeSeen *g);
+float see_clay(const SeeClay *c, size_t i, V3 way);
 /// A picture with what is behind it left clear: straight colours, eight bits.
 typedef struct { size_t w, h; Rgbas px; } SeePhoto;
 /// Draws a body with its materials, each pixel `fine` by `fine` times.

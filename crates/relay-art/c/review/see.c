@@ -349,6 +349,7 @@ typedef struct {
     Rgba *out;
     float *bare;                                 // or NULL: the light alone
     const uint8_t *only;
+    const SeeClay *clay;                         // or NULL: that light and no other
 } Shot;
 static const Material *mat_of(const Shot *s, size_t t) {
     size_t i = s->slot && t < s->slot->n ? s->slot->p[t] : 0;
@@ -422,6 +423,7 @@ static float crease(const Shot *s, size_t i, V3 n) {
     }
     return 1.f - leastf(hid / 12.f * 1.5f, 0.85f);
 }
+static const float CLAY[3] = {1.f, .98f, .94f};
 /// `through`: of a pane, how much of what is behind it comes through; NULL: it is a thing like others.
 static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
     const Eye *e = &s->cam->eye;
@@ -454,6 +456,8 @@ static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
     // The far side of a thin thing is lit as what is seen.
     bool behind = dot(flat, v) < 0.f;
     if (behind) n = mul(n, -1.f);
+    // Through a hole one sees a thing's inside, which is darker: an eye's hole is a hole.
+    if (s->clay) { const float is = see_clay(s->clay, i, n) * (behind ? .55f : 1.f); for (int j = 0; j < 3; j++) out[j] = is * CLAY[j]; return; }
     float nv = mostf(dot(n, v), 0.02f), lit = shadow(s, add(p, mul(flat, s->reach * 0.002f * (behind ? -1.f : 1.f))), flat), dark = crease(s, i, n);
     const Surface *f = &r.surface;
     V3 key = s->key, rim = s->rim;
@@ -514,7 +518,7 @@ static void shown_some(void *of, size_t from, size_t to) {
         s->out[i] = (Rgba){{0}};
         if (sum[3] <= 0.f) continue;
         // The grey that every surface shines with is taken off again, as art_render's neutral tone does.
-        float mean[3] = {sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]}, low = leastf(leastf(mean[0], mean[1]), mean[2]), off = low < 0.08f ? low - 6.25f * low * low : 0.04f;
+        float mean[3] = {sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]}, low = leastf(leastf(mean[0], mean[1]), mean[2]), off = s->clay ? 0.f : low < 0.08f ? low - 6.25f * low * low : 0.04f;
         for (int j = 0; j < 3; j++) s->out[i].c[j] = (uint8_t)place((double)roundf(material_to_srgb(withinf(mean[j] - off, 0.f, 1.f)) * 255.f));
         s->out[i].c[3] = (uint8_t)place((double)roundf(sum[3] * k * 255.f));
     }
@@ -549,7 +553,10 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     size_t side[2] = {LAMP, LAMP};
     SeeCam lamp = see_around(&own, s->at.p, s->at.n, &v, side);
     // Glass throws no shadow on what lies in it, and a leaf card that of its leaf.
-    SeeSeen shade = see_seen(&own, s, &lamp, side, asks ? &(SeeAsk){&t, NULL, lets, holed} : NULL, threads);
+    if (light.clay) see_clay_whole(&g);
+    const SeeClay clay = light.clay ? see_clay_of(s, cam, &g, light) : (SeeClay){0};
+    if (light.clay) t.clay = &clay;
+    SeeSeen shade = light.clay ? (SeeSeen){0} : see_seen(&own, s, &lamp, side, asks ? &(SeeAsk){&t, NULL, lets, holed} : NULL, threads);
     Box3 box;
     t.reach = mesh_box(s, &box) ? len(sub(box.hi, box.lo)) : 1.f;
     for (int i = 0; i < 12; i++) { float a = (float)i * 2.399963f, r = sqrtf(((float)i + 0.5f) / 12.f); t.ring[i] = (V2){{r * cosf(a), r * sinf(a)}}; }

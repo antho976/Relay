@@ -167,7 +167,7 @@ float photo_alike(const PhotoWithin *p, const BodyOf *b, const Mesh *s, const Ey
     const size_t w = p->w, h = p->h, n = w * h;
     const SeeCam all = {*eye, {0.f, 0.f}}, cam = see_crop(&all, p->box);
     SeeSeen seen;
-    const SeePhoto mine = see_lit(&own, b, s, &cam, (size_t[2]){w, h}, (SeeLight){0.f, 50.f, 1.f, false}, &p->near, threads, &seen);
+    const SeePhoto mine = see_lit(&own, b, s, &cam, (size_t[2]){w, h}, (SeeLight){0.f, 50.f, 1.f, false, false}, &p->near, threads, &seen);
     const V3s face = see_facing(&own, s, &cam, &seen, threads);
     Flags on = {0}, in = {0};
     Floats v = {0};
