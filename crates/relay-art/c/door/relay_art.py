@@ -17,9 +17,18 @@ root = None                 # the folder every path is inside; None: the current
 __all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
 
 
+def _short(x):
+    """Words no longer than some lines: of a row of numbers the first few, of what is long still its begin and its end."""
+    if len(x) > 600:
+        one = r"(?:[-+.\deE]+|True|False|None)"
+        x = re.sub(rf"((?:{one}[\s,;\[\]()]+){{6}})(?:{one}[\s,;\[\]()]+){{12,}}(?={one})", lambda m: m[1] + ".. ", x)
+    return x if len(x) <= 1600 else f"{x[:1100]} .. ({len(x) - 1400} letters more) .. {x[-300:]}"
+
+
 class Wrong(ValueError):
     """What cannot be done; .why, and .fix, what to do instead, where that is known."""
     def __init__(self, why, fix=None):
+        why, fix = _short(str(why)), _short(str(fix)) if fix else fix
         super().__init__(f"{why}. Fix: {fix}" if fix else why)
         self.why, self.fix = why, fix
 
@@ -135,7 +144,7 @@ def _shown(told):
         x = f"{x['what']} (point {x['point']})" if isinstance(x, dict) else x
         if x not in _heard:
             _heard.add(x)
-            print("relay_art:", x, file=sys.stderr, flush=True)
+            print("relay_art:", _short(str(x)), file=sys.stderr, flush=True)
     return told
 
 
@@ -1308,7 +1317,10 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45. real=True: each hair too, which write() puts beside the
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
+        other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for short coats, 1 to 60 mm, and people's hair: strips of just the
+        hairs there are, the skin seen between them. density=1: 200 a cm2, as on a head (a hound 5, a boar .2), finer and shorter where it is less: to 0 over the last cm a soft edge
+        at a muzzle, an eye, a scar, a brow. Few, as lashes or stubble (strands=11500, length=.0017): each by itself. real=True: each hair too, which write() puts beside the
         .glb as <name>_Groom.abc for near by, its strips then a node of their own; lines=(k, points, 3), to a million: the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
         with hairs that fall into smaller locks and fine ends, and what else is said is by lock (lock= its width). They lie on all of this mesh: join to it what
         hair is to go round. told["wrong"]: what cannot look right, and what mends it; told["stand"]: how far the
@@ -1320,10 +1332,16 @@ class Mesh:
         if "sheets" in options:
             return self._combed(kind, "Hair" if mat == "Fur" else mat, tris, **options)
         n = len(self.v)
-        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "lines", "locks", "strands", "seed", "vary", "real"}
-        if (real := options.get("real")) and (kind != "fur" or set(options) - numbers):
-            raise Wrong(f"real=True goes with fur by its numbers, and not with {', '.join(sorted(set(options) - numbers)) or kind}", "how= or comb() for the others, as strips")
-        if kind == "fur" and set(options) <= numbers:
+        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "other", "often", "lines", "locks", "strands", "seed", "vary", "real"}
+        # Long hair by a length and what comb() takes is combed; short hair, and what is drawn, is strips of these very hairs.
+        own = kind == "hair" and set(options) <= numbers and ("locks" in options or ("length" not in options if "lines" in options else "length" in options and (
+            np.max(np.asarray(options["length"], np.float64), initial=0) <= .06 or bool({"lie", "often", "fly", "vary", "strands", "real"} & set(options)))))
+        head = own and "locks" not in options
+        if kind == "hair" and not own and np.ndim(options.get("lines")) == 3 and len(options["lines"]) > 200:
+            raise Wrong(f"{len(options['lines'])} lines are the hairs themselves, and with {', '.join(sorted(set(options) - numbers) or ['length'])} hair is combed by a few", 'strands("hair", lines=, root=, tip=, wide=) alone')
+        if (real := options.get("real")) and (kind != "fur" and not own or set(options) - numbers):
+            raise Wrong(f"real=True goes with fur and hair by their numbers, and not with {', '.join(sorted(set(options) - numbers)) or kind}", "how= or comb() for the others, as strips")
+        if own or kind == "fur" and set(options) <= numbers:
             by = {**({} if "lines" in options or "locks" in options else {"length": .02}), **options}
             by.pop("real", None)
             drawn = next((k for k in ("locks", "lines") if k in by), None)
@@ -1333,14 +1351,18 @@ class Mesh:
             long, body = (float(np.max(x, initial=0)) for x in (by.get("length", 0), np.linalg.norm(np.ptp(self.v, axis=0))))
             if long > max(1, body):
                 raise Wrong(f"length is in metres, and {long:g} is longer than all it grows on, {body:.3g} from end to end", "2 cm are length=.02")
+            if ("other" in by or "often" in by) and (drawn or "other" not in by):
+                raise Wrong("often= is how many of the hairs have the colour other=, where hair grows by numbers", "root= and tip= by line" if drawn else "other=(170, 165, 160)")
             job = {k: by.pop(k) for k in ("strands", "seed", "vary") if k in by}
             for k, x in by.items():
                 if k == drawn:
                     continue
                 x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
+                if x.ndim and len(x) != n and not (k in ("lie", "root", "tip", "other") and x.shape == (3,)):
+                    raise Wrong(f"{k} is {x.shape}: one for all, or one for each of the {n} {drawn or 'points'}")
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
             skin = {"v": self.v, "f": self.f.astype(np.uint32), **({} if "locks" in by else self._painted_on())}
-            r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
+            r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **({"head": True} if head else {}), **job)
             return self._worn(r, mat, real)
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
@@ -2379,7 +2401,7 @@ def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
 
 def cells(p, size=1, seed=0, jitter=1):
     """Cells round strewn points, for cracks, scales, pits, flakes: near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell and
-    not in metres as strokes() has it: near * size is metres (next - near is 0 on the line between two cells); which: 0 .. 1, a number of that cell's own, by dice. size: metres, or one a column; jitter: 0 for an even grid."""
+    not in metres as strokes() has it: near * size is metres (next - near is 0 on the line between two cells); which: a float 0 .. 1 by dice, one all over a cell, to tell cells apart by: no index. size: metres, or one a column; jitter: 0 for an even grid."""
     p = _places("cells", p)
     given, size, seed = size, _sizes("cells", size, p), _seed("cells", seed)
     if not (np.ndim(jitter) == 0 and 0 <= jitter <= 1):
@@ -4121,10 +4143,19 @@ def _seam(look, u, most):
     return float(bent[i]), np.array([h[j, k], y[j], z[k]])
 
 
+class _Within(list):
+    """What face() has to say; what it measured is in .measured, what it could not in .not_measured."""
+    def __repr__(self):
+        said = ", ".join(f"{k} {x:.4g} ({lo:.4g} to {hi:.4g})" for k, (x, lo, hi, _) in self.measured.items())
+        rest = f"; not measured: {', '.join(self.not_measured)}" if self.not_measured else ""
+        return (f"{list(self)}, of {len(self.measured)} measured: " if self else f"[]: all {len(self.measured)} measured lie as people have them{self.unit}: " if self.measured else "[]: nothing of it could be measured") + said + rest
+
+
 def face(places, mesh=None, ball=None, scale=None, drawn=False):
     """What no grown human face has, of places you give: {"eye_l": (x, y, z) the ball's middle, "inner_l" and "outer_l" its corners, "root" "tip" "base" of the nose, "mouth_l" a corner, "lip" its middle,
     "chin", "jaw_l", "cheek_l" "cheek_r", "ear_l" its front edge at the hole, "crown", "back", .. "_r"}, only those you have, in any unit; on the middle line no side. mesh: the head's own skin, without hair: with the eyes alone,
-    the rest is found and measured on it. ball: an eyeball's radius. A line for each, the worst first, with what to move; printed, and handed back as a list, empty when all is within. Wide ranges: old, stout,
+    the rest is found and measured on it. ball: an eyeball's radius. A line for each, the worst first, with what to move; printed, and handed back as a list, empty when all is within: shown, it says then what
+    was measured, and .measured has it: {"eyes": (yours, least, most, usual)}. Wide ranges: old, stout,
     of any people. What you mean otherwise: scale={"eyes": 1.3} times a human's. drawn=True, a stylised face: twice as wide, and the worst line alone."""
     if not isinstance(places, dict) or not places:
         raise Wrong("face takes a dict of places", '{"eye_l": (x, y, z), "eye_r": .., "tip": .., "mouth_l": .., "chin": ..}')
@@ -4208,6 +4239,8 @@ def face(places, mesh=None, ball=None, scale=None, drawn=False):
     said = lambda x, of=" mm": f"{x * unit:.{0 if x * unit >= 10 else 1}f}{of}" if unit else f"{x:.3g}"        # noqa: E731
     lines = [(9., f"{', '.join(map(str, odd[:6]))}: no name of a place it knows, and not looked at. Fix: eye inner outer mouth jaw cheek ear with _l or _r, root tip base lip chin crown back")] if odd else []
 
+    measured = {}
+
     def out(of, x, by, what, small, large):
         """x against its range, a share of `by`."""
         if x is None or by is None or not np.isfinite(x) or not np.isfinite(by) or by <= 0:
@@ -4215,6 +4248,8 @@ def face(places, mesh=None, ball=None, scale=None, drawn=False):
         lo, hi, most = h[of]
         if drawn:
             lo, hi = most - 2 * (most - lo), most + 2 * (hi - most)
+        k = unit or 1
+        measured.setdefault(of, (x * k, max(lo, 0) * by * k, hi * by * k, most * by * k))
         if lo * by <= x <= hi * by or (small if x < lo * by else large) is None:
             return
         how = (lo * by - x if x < lo * by else x - hi * by) / ((hi - lo) * by)
@@ -4290,6 +4325,9 @@ def face(places, mesh=None, ball=None, scale=None, drawn=False):
     lines = [x for _, x in sorted(lines, key=lambda x: -x[0])][:1 if drawn else None]
     if lines:
         _shown({"wrong": ["face: " + x for x in lines]})
+    lines = _Within(lines)
+    lines.measured, lines.not_measured = measured, [k for k in _FACE if k not in measured]
+    lines.unit = ", mm" if unit else ""
     return lines
 
 
