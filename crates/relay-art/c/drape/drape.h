@@ -25,6 +25,7 @@ typedef struct {
     Reals press;            // from within, N a square metre
     Reals packed;           // filled with its own form, that far under it, metres; below 0: with nothing there
     Reals hold;             // drawn back to `at`: 0 free, 1 fixed
+    Reals crease;           // what share of the bends it has in `at` were pressed into it: 0 it was flat, 1 it lies so by itself
     Flags pin;
     Edges seams;            // two points that are drawn together
     DrapeCords cords;
@@ -38,6 +39,7 @@ typedef struct {
     double floor;
     size_t points;          // no more of them are let fall; the rest go along
     double time;            // the longest it may fall, seconds
+    double folds;           // so many are laid across it first, where it lies narrower than it was cut; 0: none
     bool rough;
     bool (*go_on)(void *of);
     void *of;
@@ -69,14 +71,21 @@ Edges drape_halved(Mem *m, DrapeCloth *c);
 void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of);
 /// Some points of a cloth, about `apart` from each other, and the triangles between them.
 typedef struct { Ids from, label; Tris tris; double apart; } DrapeFew;
-/// `lines`: points that lie along something, each list in its order, chosen from first; `tied`: pairs that are chosen together. False: it cannot be had without another shape.
-bool drape_few(Mem *m, D3s at, Tris tris, const Ids *lines, size_t many, Edges tied, double apart, DrapeFew *out);
+/// `lines`: points that lie along something, each list in its order, chosen from first; `tied`: pairs that are chosen together; `cut`: how far apart is measured on it as it was cut, for what is laid narrower than that; NULL: as it lies. False: it cannot be had without another shape.
+bool drape_few(Mem *m, D3s at, Tris tris, const Ids *lines, size_t many, Edges tied, const DrapeCloth *cut, double apart, DrapeFew *out);
 /// Where every point of the cloth is on one of fewer points, and it as that one has moved from `was` to `now`.
 typedef struct { uint32_t v[3]; double w[3]; } DrapeHold;
 LIST(DrapeHold, DrapeHolds);
 DrapeHolds drape_holds(Mem *m, D3s at, const DrapeFew *few, unsigned threads);
 D3s drape_moved(Mem *m, D3s at, Tris tris, const DrapeFew *few, DrapeHolds holds, D3s now, Flags pin, unsigned threads);
 D3s drape_ways(Mem *m, D3s at, Tris tris);             // the way out at each point
+
+// ---- fold.c
+/// `folds` of them laid evenly over all of its width, the way in which it lies narrower than it was cut, pinned points as they were; `side`: 0 half of each to
+/// either side, 1 or -1 all of it to one. Where it is then, how far each fold goes out
+/// to one side there, and how much cloth one takes.
+typedef struct { D3s at, out; double wide; } DrapeFolds;
+Why drape_folded(Mem *m, const DrapeCloth *c, double folds, double side, DrapeFolds *out);
 
 // ---- cut.c
 double drape_cut_side(const DrapeCloth *c, size_t tri, int side);      // how long that side was cut, from corner `side` to the next

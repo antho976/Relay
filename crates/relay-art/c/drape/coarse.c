@@ -96,7 +96,7 @@ Edges drape_halved(Mem *m, DrapeCloth *c) {
     c->cuts = cuts;
     halfway3(m, &c->rest, mid);
     halfway3(m, &c->way, mid);
-    Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed, &c->hold};
+    Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed, &c->hold, &c->crease};
     for (size_t i = 0; i < sizeof BY / sizeof *BY; i++) halfway(m, BY[i], mid);
     if (c->pin.n) for (size_t i = 0; i < mid.n; i++) PUSH(m, c->pin, AT(c->pin, AT(mid, i).v[0]) && AT(c->pin, AT(mid, i).v[1]));
     // Two sides whose ends are sewn are sewn in their middles.
@@ -221,7 +221,7 @@ static int by_three(const void *a, const void *b) {
     return (x->first > y->first) - (x->first < y->first);
 }
 static int by_first(const void *a, const void *b) { const uint32_t x = ((const Three *)a)->first, y = ((const Three *)b)->first; return (x > y) - (x < y); }
-bool drape_few(Mem *mem, D3s at, Tris tris, const Ids *lines, size_t many, Edges tied, double apart, DrapeFew *out) {
+bool drape_few(Mem *mem, D3s at, Tris tris, const Ids *lines, size_t many, Edges tied, const DrapeCloth *cut, double apart, DrapeFew *out) {
     Mem own;
     mem_open(&own);
     Mem *m = &own;
@@ -239,7 +239,12 @@ bool drape_few(Mem *mem, D3s at, Tris tris, const Ids *lines, size_t many, Edges
         const Edge v = AT(e.ends, i);
         const uint32_t c = AT(put, v.v[k])++;
         AT(s.to, c) = v.v[1 - k];
-        AT(s.long_, c) = most(dlen(dsub(AT(at, v.v[0]), AT(at, v.v[1]))), 1e-12);
+        double long_ = MOST;
+        if (cut) for (uint32_t j = AT(e.from, i); j < AT(e.from, i + 1); j++) for (int q = 0; q < 3; q++) {
+            const Tri f = AT(tris, AT(e.faces, j));
+            if (side_key(f.v[q], f.v[(q + 1) % 3]) == side_key(v.v[0], v.v[1])) long_ = least(long_, drape_cut_side(cut, AT(e.faces, j), q));
+        }
+        AT(s.long_, c) = most(cut ? long_ : dlen(dsub(AT(at, v.v[0]), AT(at, v.v[1]))), 1e-12);
     }
     SIZED(m, s.far, at.n);
     FILL(s.far, MOST);

@@ -498,6 +498,12 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   is not in the key is not there to be asked. A new thing that a judge needs of a figure must go in both. Tests: dress `worn`, flex `hoard`, judge `kept`
   change every input after it was kept; motion `within` holds the quick look inside a skin (`clear_inside`) against the winding number.
 - The vertex colour's alpha of what swings says how free it is, for an engine's own cloth.
+- Folds of gathered cloth (31 Dec, art-c-pleats; read on a cotton skirt cut 2.2 times as wide, 50 cm long). What theory gives (Cerda, Mahadevan and Pasini
+  2004): some 72 mm of cloth a fold 5 cm under the seam, 190 at 25 cm, 270 at the hem. Ours is within a third of it half way and the same at the hem, and a
+  fine fold that nothing holds runs into the next one: the many folds makers want down to the hem are pressed in, so `folds=` lays them (drape/fold.c)
+  and `crease` keeps the bends it was laid with (`set` in cloth/pull.c). Points of cloth with a `rest` are chosen by how far apart they are as it was cut
+  (`cut` in drape_few): by how it lies they were 2.2 times too far apart across the folds. Tried, and no help: softer threads, more air, thinner contact,
+  an uneven start; friction in the bends gave a few folds more for a third more time.
 - What counts threads counts metres now: weights are evened out as far, and a tear is as long, on a fine sheet as on a coarse one (dress/weigh.c, `THREAD`).
 - A small face in a lapel's roll may turn over as a coat is settled for a clip, and put its lining on the wrong side, 3 cm into the chest: there the
   other side goes along and no more (`flex_other_side`).

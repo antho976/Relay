@@ -9,12 +9,13 @@
 typedef float L8 __attribute__((vector_size(32), aligned(4)));
 /// Points `n` to `n + 7` are nobody's: they fill the last eight of a group, held fast.
 typedef struct { uint32_t v[2][LANES]; L8 rest, a; } Tie8;
-typedef struct { uint32_t v[4][LANES]; L8 w[4], a, s, most; } Bend8;
+/// `set`: how bent it lies when nothing bends it.
+typedef struct { uint32_t v[4][LANES]; L8 w[4], a, s, most, set; } Bend8;
 typedef struct { float c[4]; } P4;                                          // x y z, and one over its mass
 LIST(Tie8, Tie8s);
 LIST(Bend8, Bend8s);
 LIST(P4, P4s);
-struct ClothPull { Tie8s ties; Bend8s bends; P4s x, was, v, down, home; const D3 *homes; size_t n, turns; float dt; bool creased; };
+struct ClothPull { Tie8s ties; Bend8s bends; P4s x, was, v, down, home; const D3 *homes; size_t n, turns; float dt; bool creased, set; };
 
 /// Each thing's group, of which no two touch one point; what finds none within 64 goes alone, and so does what has one point twice.
 enum { ALONE = 64 };
@@ -43,6 +44,7 @@ static void grouped(Mem *m, const uint32_t *v, size_t n, size_t stride, size_t p
     for (size_t i = 0; i < n; i++) AT(*order, at[AT(group, i)]++) = (uint32_t)i;
 }
 
+static void bends_set(Mem *m, ClothPull *o, const ClothBody *b);
 ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double gravity, double dt, size_t turns) {
     size_t cap = 0, count[ALONE + 2];
     ClothPull *o = mem_grow(m, NULL, &cap, 1, sizeof *o);
@@ -76,6 +78,7 @@ ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double 
             o->creased |= q->crease > 0.; });
     }
     #undef FILLED
+    if (b->n_set) bends_set(&own, o, b);
     mem_close(&own);
     SIZED(m, o->was, o->x.n);
     SIZED(m, o->v, o->x.n);
@@ -104,9 +107,36 @@ HOT void give8(P4 *x, const uint32_t *v, const F8 in[4]) {
         __builtin_shufflevector(c, d, 0, 1, 8, 9, 4, 5, 12, 13), __builtin_shufflevector(c, d, 2, 3, 10, 11, 6, 7, 14, 15)};
     for (int k = 0; k < 4; k++) { memcpy(x[v[k]].c, &r[k], 16); memcpy(x[v[k + 4]].c, (const char *)&r[k] + 16, 16); }
 }
+HOT void bent_of(const Bend8 *t, const F8 p[4][4], F8 by[3]) { for (int c = 0; c < 3; c++) by[c] = p[0][c] * t->w[0] + p[1][c] * t->w[1] + p[2][c] * t->w[2] + p[3][c] * t->w[3]; }
 /// The roots of eight.
 HOT void root8(const F8 *x, F8 *out) { for (int l = 0; l < LANES; l++) (*out)[l] = __builtin_sqrtf((*x)[l]); }
 
+/// The way out of the cloth at a bend: across its edge, and across the line between the two corners beside it. None where it is folded flat.
+HOT void bend_out(const F8 p[4][4], F8 n[3]) {
+    F8 e[3], f[3], l = ALL8(0.f);
+    for (int c = 0; c < 3; c++) { e[c] = p[1][c] - p[0][c]; f[c] = p[3][c] - p[2][c]; }
+    for (int c = 0; c < 3; c++) n[c] = e[(c + 1) % 3] * f[(c + 2) % 3] - e[(c + 2) % 3] * f[(c + 1) % 3];
+    const F8 l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+    root8(&l2, &l);
+    for (int c = 0; c < 3; c++) n[c] = PICK(l > 1e-12f, n[c] / PICK(l > 1e-12f, l, ALL8(1.f)), ALL8(0.f));
+}
+/// How bent each bend is where the cloth was laid, and the share of that it keeps.
+static void bends_set(Mem *m, ClothPull *o, const ClothBody *b) {
+    P4s laid = {0};
+    SIZED(m, laid, b->n + LANES);
+    for (size_t i = 0; i < laid.n; i++) AT(laid, i) = (P4){{0.f, 0.f, 0.f, 0.f}};
+    for (size_t i = 0; i < b->n; i++) for (int k = 0; k < 3; k++) AT(laid, i).c[k] = (float)(b->laid[i].c[k] - b->laid[0].c[k]);
+    for (size_t i = 0; i < o->bends.n; i++) {
+        Bend8 *t = &AT(o->bends, i);
+        F8 p[4][4], n[3], h[3];
+        for (int k = 0; k < 4; k++) take8(laid.p, t->v[k], p[k]);
+        bend_out(p, n);
+        bent_of(t, p, h);
+        const F8 s = h[0] * n[0] + h[1] * n[1] + h[2] * n[2];
+        for (int l = 0; l < LANES; l++) t->set[l] = t->v[0][l] < b->n ? s[l] * (float)((b->set[t->v[0][l]] + b->set[t->v[1][l]]) / 2.) : 0.f;
+    }
+    o->set = true;
+}
 typedef float F4 __attribute__((vector_size(16)));
 HOT void cloth_turns_body(ClothPull *o, float slow, float most_) {
     P4 *x = o->x.p, *was = o->was.p, *v = o->v.p;
@@ -153,7 +183,13 @@ HOT void cloth_turns_body(ClothPull *o, float slow, float most_) {
             F8 p[4][4], by[3];
             for (int k = 0; k < 4; k++) take8(x, t->v[k], p[k]);
             const F8 over = PICK(t->s > 0.f, -1.f / (t->s + t->a), ALL8(0.f));
-            for (int c = 0; c < 3; c++) by[c] = (p[0][c] * t->w[0] + p[1][c] * t->w[1] + p[2][c] * t->w[2] + p[3][c] * t->w[3]) * over;
+            bent_of(t, p, by);
+            if (o->set) {
+                F8 n[3];
+                bend_out(p, n);
+                for (int c = 0; c < 3; c++) by[c] -= n[c] * t->set;
+            }
+            for (int c = 0; c < 3; c++) by[c] *= over;
             if (o->creased) {
                 F8 l = ALL8(0.f);
                 const F8 l2 = by[0] * by[0] + by[1] * by[1] + by[2] * by[2];

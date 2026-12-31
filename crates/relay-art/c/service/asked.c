@@ -17,6 +17,7 @@ static const char *const INSTEAD[][3] = {
     {"rig", "time", "times=[..], with bones=[..]"},
     {"settle", "slack", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, slack=[.05]), one number for all or one a point"},
     {"settle", "stiff", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, stiff=[2]), one number for all or one a point"},
+    {"settle", "crease", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, crease=[1]), one number for all or one a point"},
     {"settle", "weight", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, weight=[2]), one number for all or one a point"},
     {"settle", "press", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, press=[15]), one number for all or one a point"},
     {"settle", "packed", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, packed=[.01]), one number for all or one a point"},
