@@ -355,7 +355,7 @@ static void locked(Mem *m, const Figure *f, const Has *locks_, const GroomWith *
             if (l->many != many_ || l->hairs.counts.n != many_) bad("not the hairs of locks that were asked for");
             for (size_t q = 0; q < l->hairs.at.n; q++) if (!isfinite(len(AT(l->hairs.at, q)))) bad("a hair of a lock that is nowhere");
             for (size_t q = 0; q < l->at.n; q++) if (!isfinite(len(AT(l->at, q)))) bad("a strip of a lock that is nowhere");
-            if (l[0].hairs.at.n != l[1].hairs.at.n || memcmp(l[0].hairs.at.p, l[1].hairs.at.p, l->hairs.at.n * sizeof(V3)) || l[0].at.n != l[1].at.n || (l->at.n && memcmp(l[0].at.p, l[1].at.p, l->at.n * sizeof(V3))) || memcmp(l[0].color.p, l[1].color.p, l->color.n)) bad("locks are not alike on one thread and on many");
+            if (l[0].hairs.at.n != l[1].hairs.at.n || (l->hairs.at.n && memcmp(l[0].hairs.at.p, l[1].hairs.at.p, l->hairs.at.n * sizeof(V3))) || l[0].at.n != l[1].at.n || (l->at.n && memcmp(l[0].at.p, l[1].at.p, l->at.n * sizeof(V3))) || memcmp(l[0].color.p, l[1].color.p, l->color.n)) bad("locks are not alike on one thread and on many");
         }
     }
 }
