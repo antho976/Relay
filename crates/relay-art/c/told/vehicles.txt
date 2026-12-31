@@ -1,17 +1,17 @@
-Ready vehicles, trains and robots with bones and clips. A kind or option it has not is answered with all there are.
+Vehicles, trains and robots with bones and clips. A wrong kind is answered with all there are.
 ```
 f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")
 ```
 f.vehicle(kind, state="clean"|"dirty"|"wrecked", color=, second=, seed=1, tris=, texture=2048, clips=True)  first on a Figure; it does done() by itself
-  car truck ship biplane jet helicopter balloon tank digger bicycle carriage locomotive train minecart .. Points to sit and stand on: seat_1_l pilot ..; a number: f.ink(text="27", at="door_front_l+0,.6,-.08@90", on="Paint")
+  car truck ship biplane jet helicopter balloon tank digger bicycle carriage locomotive train minecart .. Points: seat_1_l pilot ..; a number: f.ink(text="27", at="door_front_l+0,.6,-.08@90", on="Paint")
 a.add(forge.vehicle("car", state="wrecked", tris=60000)); a.done(collide="hull")  still, in an Asset
 ```
 line = [(0, 0, 0), (0, 40, 0), (12, 80, 0)]
 a = Asset("SM_Rails_1"); a.add(forge.rails(line, part=(0, 20))); a.done(collide="convex")
 at, rot = forge.on_rails(line, at=52, apart=12)
 ```
-forge.rails(path, kind="wood"|"concrete"|"mine", part=(from, to))  pieces of 30 m at most that meet; on_rails: where a car stands: put(coach, at, rot[2]); apart: bogie to bogie
+forge.rails(path, kind="wood"|"concrete"|"mine", part=(from, to))  pieces of 30 m at most that meet; on_rails: where a car stands: put(coach, at, rot[2])
 f.robot("drone"|"spider"|"humanoid"|"mech", height=, paint="olive", glow="amber", wear=.35, number="07")  first on its figure, then f.done(lods=[.5, .2])
-f.clip("Walk", loop=True).robot("walk")  idle walk attack shut_down   forge.robot(kind)  one standing still, for an Asset
+f.clip("Walk", loop=True).robot("walk")  idle walk attack shut_down   forge.robot(kind)  still
 All bones and points of any: art_rig(recipe, figure="SK_Apc", tree=true); by hand: c.key(1, "turret", rot=(0, 0, 90)).
