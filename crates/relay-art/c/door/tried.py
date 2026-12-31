@@ -205,8 +205,90 @@ def gaps(m):
     e = np.sort(np.concatenate([m.f[:, [k, (k + 1) % 3]] for k in range(3)]), 1)
     return int((np.unique(e, axis=0, return_counts=True)[1] != 2).sum())
 told("one that is cut off is closed flat and says so", "goes out of lo..hi" in str(half.told) and "x = " in str(half.told) and gaps(half) == 0 and abs(half.v[:, 0].min() + .05) < .006, f"{half.told} {gaps(half)}")
-steep = ra.surface(lambda p: 7 * egg(p), (-.12,) * 3, (.12,) * 3, .004)
-told("a steep field is whole by itself", gaps(steep) == 0 and steep.told.get("loose", 0) > 2 and np.abs(egg(steep.v)).max() < .001, f"{steep.told} {gaps(steep)} open")
+asked = [0]
+def counted(f):
+    def g(p):
+        asked[0] += len(p)
+        return f(p)
+    asked[0] = 0
+    return g
+def skin(f, cell=.004, **k):
+    """The skin, how many places were asked, and what was printed."""
+    ra._heard.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as e:
+        m = ra.surface(counted(f), (-.12,) * 3, (.12,) * 3, cell, **k)
+    return m, asked[0], e.getvalue()
+_, usual, _ = skin(egg)
+for name, f in (("a steep field", lambda p: 7 * egg(p)), ("one steeper yet", lambda p: 100 * egg(p)), ("one that only says inside or not", lambda p: np.where(egg(p) < 0, -1., 1.)), ("one that is 1 metre from afar", lambda p: np.where(egg(p) < .01, egg(p), 1.))):
+    m, many, said = skin(f)
+    told(f"{name} is whole, asked no more, and nothing is said", closed(m) and np.abs(egg(m.v)).max() < .003 and many < 1.3 * usual and not said and not m.told, f"{many} of {usual} asked, {m.told} {said}")
+# Steep in one corner alone: no small piece there is lost, and the rest is not asked again for it.
+spots = np.random.default_rng(1).uniform(-.1, .1, (40, 3))
+dots = lambda p: np.min([np.linalg.norm(p - a, axis=1) - .004 for a in spots], 0)
+plain_, usual, _ = skin(dots, .002)
+m, many, said = skin(lambda p: np.where(p[:, 0] > .05, 9, 1) * dots(p), .002)
+told("a steep corner loses nothing and costs its corner", closed(m) and len(m.f) == len(plain_.f) and many < 2 * usual and not said, f"{len(m.f)} of {len(plain_.f)} triangles, {many} for {usual} asked {said}")
+rough = lambda p: egg(p) + (egg(p) > 0) * .06 * (1 + np.sin(1100 * p).prod(1))
+m, many, said = skin(rough, .0006)
+at_ = np.float64(said.split("at [")[-1].split("]")[0].split(",")) if "at [" in said else np.zeros(3)
+told("what is steep all over and costs is told, with its place", "times as fast as metres do" in said and egg(at_[None])[0] > 0 and closed(m), said)
+m, many, said = skin(lambda p: egg(p) + .02 * (p[:, 0] - p[:, 0].min()) * (len(p) % 3), .001)
+told("an f that is another each time is told as that", "two numbers" in said and "two numbers" in str(m.told), said)
+
+# The field itself, before any skin: its outline is where it is, however steep f is; a photo beside it, turned; and it is there as a file.
+def outline(x): return int((x[..., 0] != x[0, 0, 0]).sum())
+for name, f in (("a field", egg), ("a steep field", lambda p: 30 * egg(p)), ("a slow one", lambda p: egg(p) / 20)):
+    x = ra.seen(counted(f), (-.12,) * 3, (.12,) * 3, size=480)
+    told(f"{name} is seen without a skin", x.shape == (480, 480, 3) and abs(outline(x) / (np.pi * 200 ** 2) - 1) < .01 and asked[0] < 10 * 480 ** 2, f"{x.shape} {outline(x) / (np.pi * 200 ** 2):.4f} {asked[0]} asked")
+x, y = ra.seen(dots, (-.12,) * 3, (.12,) * 3, [35, 20]), ra.seen(lambda p: np.where(p[:, 0] > .05, 9, 1) * dots(p), (-.12,) * 3, (.12,) * 3, [35, 20])
+told("and small things in a steep corner", outline(x) > 5000 and abs(outline(y) / outline(x) - 1) < .05, f"{outline(x)} {outline(y)}")
+told("lit from the left, front to -Y, up up", (lambda x: x[240, 60, 0] > x[240, 420, 0] + 60 and x[60, 240, 0] > x[420, 240, 0])(ra.seen(egg, (-.12,) * 3, (.12,) * 3, size=480)))
+half_ball = lambda p: np.maximum(egg(p), p[:, 0])
+told("the front has +X at its right, the side -Y at its left", outline(ra.seen(half_ball, (-.12,) * 3, (.12,) * 3, size=200)[:, 104:]) < 200 and outline(ra.seen(lambda p: np.maximum(egg(p), p[:, 1]), (-.12,) * 3, (.12,) * 3, "side", size=200)[:, 104:]) < 200)
+card_ = np.zeros((60, 100, 3), np.uint8)
+card_[:20, 80:] = 255, 0, 0
+ra._png("card.png", card_)
+told("a picture is written as it is", off(ra.picture("card.png")[..., :3], card_) == 0)
+x = ra.seen(egg, (-.12,) * 3, (.12,) * 3, size=200, photo="card.png", turn=90, piece=[0, 0, .5, .5])
+# Turned a quarter to the left its upper right corner is the upper left one.
+told("the photo beside, turned and cut", x.shape == (200, 200 + 6 + 120, 3) and off(x[10, 216], [255, 0, 0]) < 3 and off(x[190, 216], [0, 0, 0]) < 3 and off(ra.picture(".relay-art/look/seen.png")[..., :3], x) == 0, f"{x.shape}")
+ra._heard.clear()
+with contextlib.redirect_stderr(io.StringIO()) as e:
+    try:
+        ra.seen(lambda p: np.where(egg(p) < .01, egg(p), 1.), (-.12,) * 3, (.12,) * 3)
+    except ra.Wrong:
+        pass
+told("an f that says not how far is told", "same number all round" in e.getvalue(), e.getvalue())
+
+# Triangles laid any way: neighbours alike, bodies outward, a sheet as most of it was; what they have at their corners goes with them.
+sound = (ball(20, at=(.3, 0, 0)).unwrap(256) + ball(12, mat="Two").unwrap(256)).normals()
+spoilt = np.random.default_rng(1).random(len(sound.f)) < .4
+swap = lambda x: np.where(spoilt.reshape((-1,) + (1,) * (x.ndim - 1)), x[:, ::-1], x)
+m = sound.copy()
+m.f, m.uv, m.n, m.t = swap(sound.f), swap(sound.uv), swap(sound.n), swap(sound.t)
+said = str(m.check())
+back = m.outward()
+told("outward() lays triangles right, and all by corner with them", (back.f == sound.f).all() and all(off(getattr(back, k), getattr(sound, k)) == 0 for k in ("uv", "n", "t")) and (back.mat == sound.mat).all() and "m.outward()" in said and "opposite ways" not in str(back.check()), said[:300])
+m.n = np.where(spoilt[:, None, None], -m.n, m.n)
+told("ways made of a turned triangle are turned too", off(m.outward().n, sound.n) == 0)
+inside = sound.copy()
+inside.f = sound.f[:, ::-1]
+told("bodies that are all inside out too", (np.sort(inside.outward().f, 1) == np.sort(sound.f, 1)).all() and closed(ra.Mesh(sound.v, inside.outward().f)) and np.einsum("ij,ij->", sound.v[inside.outward().f[:, 0]], np.cross(sound.v[inside.outward().f[:, 1]], sound.v[inside.outward().f[:, 2]])) > 0)
+i, j = [x.ravel() for x in np.meshgrid(np.arange(9), np.arange(9), indexing="ij")]
+sheet = ra.Mesh(np.stack(np.meshgrid(np.arange(10) * .1, np.arange(10) * .1, [0.], indexing="ij"), -1).reshape(-1, 3), np.concatenate([np.c_[i * 10 + j, i * 10 + j + 10, i * 10 + j + 11], np.c_[i * 10 + j, i * 10 + j + 11, i * 10 + j + 1]]))
+bent = sheet.copy()
+bent.f = np.where((np.arange(len(sheet.f)) % 4 == 0)[:, None], sheet.f[:, ::-1], sheet.f)
+told("an open sheet as most of it was", (bent.outward().f == sheet.f).all())
+
+# What was said when a mesh was made is not lost by what says nothing itself; what a look said stays with the mesh that was looked at.
+laid = ball(20).unwrap(256)
+said = {k: laid.told[k] for k in ("pieces", "coverage", "px_per_m")}
+for name, call in (("normals", lambda m: m.normals()), ("copy", lambda m: m.copy()), ("smooth", lambda m: m.smooth(.01)), ("outward", lambda m: m.outward()), ("rig and posed", lambda m: m.rig(at={"a": [(0, 0, -.07), (0, 0, 0), (0, 0, .07)]}).posed({}))):
+    kept_ = call(laid)
+    told(f"{name} keeps what unwrap said", all(kept_.told.get(k) == x for k, x in said.items()), str(kept_.told)[:200])
+told("two together have what is wrong with either", "goes out of lo..hi" in str((ball(8) + ra.Mesh(half.v, half.f).copy(told={"wrong": half.told["cut"]})).told))
+laid.look()
+told("what a look said is not of the next mesh", not laid.normals().told, str(laid.normals().told)[:200])
 
 # A blade's edge, slantwise over the grid: where it is and straight, though there it is far thinner than a cell; and nothing of it turned over.
 turn_ = np.linalg.qr(np.float64([[.8, .1, .3], [.5, .9, -.2], [.33, -.3, 1]]))[0]

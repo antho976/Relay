@@ -9,12 +9,12 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import fnmatch, json, os, shutil, socket, subprocess, sys, threading, time
+import fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -370,6 +370,14 @@ class _Edit:
         return _make(self._p, mat, True, False)
 
 
+def _turn_words(x):
+    return x.replace("turn one side's faces over (their corners the other way round)", "m = m.outward()")
+
+
+class _Seen(dict):
+    """What a look, a check or a bake said: of the mesh as it was then, not of what is made of it."""
+
+
 class Mesh:
     """v (n, 3), f (m, 3); by corner uv (m, 3, 2), v up, and n (m, 3, 3), or one a point; c (n, 3) colours by point or one for all, 0..1 or uint8, as a screen has them;
     mat: a name, or a number a triangle into mats. joints, weights (n, 4) and bones: what holds each point. Change the arrays as you like."""
@@ -443,7 +451,8 @@ class Mesh:
     def copy(self, **new):
         o = type(self).__new__(type(self))
         o.__dict__ = {k: x.copy() if isinstance(x, np.ndarray) else list(x) if isinstance(x, list) else x for k, x in self.__dict__.items()}
-        o.told = {}
+        # What was said when it was made is so of a copy too, unless its triangles or their places in the picture are others now.
+        o.told = {} if isinstance(self.told, _Seen) or {"f", "uv"} & set(new) else dict(self.told)
         o.__dict__.update(new)
         return o
 
@@ -471,6 +480,9 @@ class Mesh:
             o.bones = self.bones
             o.joints, o.weights = (np.concatenate([np.pad(np.asarray(x), ((0, 0), (0, wide - np.shape(x)[1]))) for x in y]) for y in ([m.joints for m in two], [m.weights for m in two]))
         o.looks = {**other.looks, **self.looks}
+        wrong = [x for m in two if not isinstance(m.told, _Seen) for x in m.told.get("wrong", ())]
+        if wrong:
+            o.told = {"wrong": wrong}
         return o
 
     def hung(self, on, whole=True, _strips=False):
@@ -621,6 +633,51 @@ class Mesh:
                 n[:, i] += np.bincount(self.f[:, k], w[:, i], len(n))
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
 
+    def outward(self):
+        """A copy whose triangles look the way their neighbours do, each closed body outward and an open sheet as most of it did; uv, n and all else go with those turned."""
+        self.right()
+        many = len(self.f)
+        _, to = np.unique(self.v + 0., axis=0, return_inverse=True)       # one point where corners meet; + 0.: no -0
+        f = to.reshape(-1)[self.f].astype(np.int64)
+        a, b = f.T.reshape(-1), f[:, [1, 2, 0]].T.reshape(-1)
+        _, e, k = np.unique(np.minimum(a, b) * len(self.v) + np.maximum(a, b), return_inverse=True, return_counts=True)
+        k = np.where(a == b, 0, k[e.reshape(-1)])
+        # Of an edge with just two triangles both are in one piece: as they lie, or one of them turned.
+        i = np.argsort(np.where(k == 2, e.reshape(-1), len(e)), kind="stable")[:(k == 2).sum()].reshape(-1, 2)
+        p, q, same = i[:, 0] % many, i[:, 1] % many, a[i[:, 0]] != a[i[:, 1]]
+        # Each triangle twice, as it is and turned: what hangs together with one of the two has the same number.
+        one = np.concatenate([p, p + many])
+        two = np.where(np.tile(same, 2), np.concatenate([q, q + many]), np.concatenate([q + many, q]))
+        no = np.arange(2 * many)
+        while True:
+            x, y = no[one], no[two]
+            if (x == y).all():
+                break
+            np.minimum.at(no, np.maximum(x, y), np.minimum(x, y))
+            while (no[no] != no).any():
+                no = no[no]
+        piece, turn = np.minimum(no[:many], no[many:]), no[:many] > no[many:]
+        w = np.float64(self.v)[self.f]
+        w = w - (np.stack([np.bincount(piece, w[:, :, j].mean(1), many) for j in range(3)], -1) / np.maximum(np.bincount(piece, minlength=many), 1)[:, None])[piece][:, None]
+        full = np.bincount(piece, np.einsum("ij,ij->i", w[:, 0], np.cross(w[:, 1], w[:, 2])) * np.where(turn, -1, 1), many)
+        is_open = np.bincount(np.tile(piece, 3), k % 2, many) > 0
+        turn ^= np.where(is_open, np.bincount(piece, turn, many) * 2 > np.bincount(piece, minlength=many), full < 0)[piece]
+        turn &= no[:many] != no[many:]      # a band with one side only has no outside
+        o = self.copy()
+        o.f = np.where(turn[:, None], self.f[:, ::-1], self.f)
+        for name in ("uv", "n", "t"):
+            x = self.__dict__.get(name)
+            if x is not None:
+                setattr(o, name, np.where(turn[:, None, None], x[:, ::-1], x))
+        if o.n is not None:
+            # Ways of its own that look into it now were made of the triangle as it lay.
+            v = o.v[o.f]
+            into = turn & (np.einsum("ij,ij->i", o.n.sum(1), np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])) < 0)
+            o.n = np.where(into[:, None, None], -o.n, o.n)
+            if o.__dict__.get("t") is not None:
+                o.t = np.where(into[:, None, None], o.t * np.float32([1, 1, 1, -1]), o.t)
+        return o
+
     # ---- jobs of its own
     def settled(self, on=(), **options):
         """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed: an array, or
@@ -677,7 +734,7 @@ class Mesh:
         _heard.update((lies, x[:9]) for x in r["wrong"] if x.startswith(("bake_room", "bake_edge")))
         if not r["wrong"]:
             del r["wrong"]
-        self.told = _shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r})
+        self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
         return o
 
     def dented(self, height, normal=None):
@@ -783,7 +840,7 @@ class Mesh:
         r = _job("bones", [self._arrays("mat")], at=_plain(at), bones=_plain(bones), hard=hard, drop=drop, base=_plain(root), only=only, mats=self.mats)
         g = r["arrays"]
         o = self.copy(bones=Bones(r["names"], g["up"], g["at"], g["turn"]), joints=g["j"].astype(np.int64), weights=g["w"])
-        o.told = {"notes": r.get("notes", [])}
+        o.told["notes"] = r.get("notes", [])
         return o
 
     def posed(self, turns):
@@ -829,8 +886,8 @@ class Mesh:
                 else:
                     lost.append(n)
             if lost:
-                self.told = _shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
-                                              "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]})
+                self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
+                                              "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
         a, says, pics = self._arrays("n", "mat"), "", {}
         for i, n in enumerate(self.mats):
             says += _stuff(n, i, dict(mats.get(n, {})), pics)
@@ -895,7 +952,7 @@ class Mesh:
 
     def _seen(self, op, mats, options):
         def one(p):
-            self.told = a = ask(op, path=p, **options)
+            self.told = a = _Seen(ask(op, path=p, **options))
             try:
                 return picture(a["path"])
             finally:
@@ -905,12 +962,12 @@ class Mesh:
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
         def one(p):
-            self.told = a = ask("check", path=p, **options)
+            self.told = a = _Seen(ask("check", path=p, **options))
             # Of what has bones the body, what it is as a shape, and each clip have lists of their own.
             all_ = [(c.get("clip"), x) for c in (a, a.get("shape") or {}, *a.get("clips", [])) for x in c.get("findings", [])]
             all_.sort(key=lambda x: not (x[1].startswith("ERROR ") if isinstance(x[1], str) else x[1].get("severity") == "error"))
             lines = [x if isinstance(x, str) else f"{f'{c}: ' if c else ''}{x['check']}: {x['message']}" + (f". Fix: {x['fix']}" if x.get("fix") else "") for c, x in all_]
-            return [x.replace(os.path.basename(p)[:-4], "SM_Mesh") for x in lines]
+            return [_turn_words(x.replace(os.path.basename(p)[:-4], "SM_Mesh")) for x in lines]
         return self._filed(one, mats)
 
     def look(self, view=None, mats=None, name=None, **options):
@@ -929,7 +986,7 @@ class Mesh:
                 a = ask("look", path=rel, **({} if view is None else {"from_": view}), **options)
             except Wrong as e:
                 raise Wrong(e.why, "that is an option of m.view(), the picture alone: overlay= clip= time= across= size=" if "no option" in e.why or e.why.startswith("size is") else e.fix) from None
-            self.told = _shown({**a, "wrong": [x.replace(stem, "SM_Mesh") if name is None else x for x in a.get("wrong", ())]})
+            self.told = _Seen(_shown({**a, "wrong": [_turn_words(x.replace(stem, "SM_Mesh") if name is None else x) for x in a.get("wrong", ())]}))
             seen = picture(a["path"])
             if name is None:
                 del self.told["path"]       # it is gone at once
@@ -977,30 +1034,34 @@ def _patches():
     return many, of
 
 
+def _asks(who, f, lo, hi):
+    """f in lots, each answer looked at; and the same with what is outside of lo..hi cut off."""
+    def says(p):
+        o = []
+        for i in range(0, len(p), 1 << 18):
+            x = np.asarray(f(p[i:i + (1 << 18)]), np.float64)
+            if x.shape != (len(p[i:i + (1 << 18)]),):
+                raise Wrong(f"{who}: f gave {x.shape} for {p[i:i + (1 << 18)].shape} places, and it is to be one number each")
+            if np.isnan(x).any():
+                raise Wrong(f"{who}: f is NaN at {p[i + _first(np.isnan(x))[0]].round(4).tolist()}")
+            o.append(x)
+        return np.concatenate(o) if o else np.zeros(0)
+
+    def at(p):
+        return np.maximum(says(p), np.maximum(lo - p, p - hi).max(1)) if len(p) else np.zeros(0)
+    return says, at
+
+
 def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
     """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
-    Where it goes out of lo..hi it is cut flat, and said. loose: more where f grows faster or slower than metres do and something is missing; it is raised by itself while the
-    skin has holes; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell."""
+    Where it goes out of lo..hi it is cut flat, and said. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell."""
     lo, hi = np.float64(lo), np.float64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
         raise Wrong("surface: lo is less than hi each way, and cell more than 0, metres")
 
     ends = lo + .5 * cell, lo + (n - .5) * cell
-
-    def at(p):
-        return np.maximum(says(p), np.maximum(ends[0] - p, p - ends[1]).max(1)) if len(p) else np.zeros(0)
-
-    def says(p):
-        o = []
-        for i in range(0, len(p), 1 << 18):
-            x = np.asarray(f(p[i:i + (1 << 18)]), np.float64)
-            if x.shape != (len(p[i:i + (1 << 18)]),):
-                raise Wrong(f"surface: f gave {x.shape} for {p[i:i + (1 << 18)].shape} places, and it is to be one number each")
-            if np.isnan(x).any():
-                raise Wrong(f"surface: f is NaN at {p[i + _first(np.isnan(x))[0]].round(4).tolist()}")
-            o.append(x)
-        return np.concatenate(o) if o else np.zeros(0)
+    says, at = _asks("surface", f, *ends)
     # Said before the long work: the box may be too small by mistake.
     cut = {}
     for k in range(3):
@@ -1014,49 +1075,227 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
     note = {"cut": ["surface: the skin goes out of lo..hi and is cut flat there: " + ", ".join(f"{a} round {p}" for a, p in cut.items())]} if cut else {}
     if cut:
         _shown({"wrong": note["cut"]})
-    for go in range(4):
-        o, hole = _skinned(at, lo, n, cell, mat, loose, fit)
-        if hole is None:
-            break
-        loose *= 1.7
-    o.told = note
+    o, hole, steep = _skinned(at, lo, n, cell, mat, loose, fit)
+    wrong = []
+    if steep:
+        note["steep"] = "surface: f grows {0:.2g} times as fast as metres do at {1}, and {2:.1f} million places more were asked where it is steep. Fix: divide what is steep there by {0:.2g}".format(*steep)
+        _shown({"wrong": [note["steep"]]})
     if hole is not None:
-        o.told = {**note, **_shown({"wrong": [f"surface: it is open at {hole}: f jumps there. Fix: an f that grows about as metres do"]})}
-    elif go:
-        o.told = {**note, "loose": round(loose, 2)}
-        print(f"relay_art: surface: f changes faster than metres do: it took loose={loose:.2g}; said at once that is faster", file=sys.stderr)
+        wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
+    o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
     return o
 
 
+def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0):
+    """Your field itself, before any skin of it: (h, w, 3) uint8, clay in a low light from the left, in a second or two. f, lo, hi as in surface(); view: "front" "side" "back"
+    "top" "3/4" or [turn, tilt]; size: pixels of its longer side. photo="photo/1.jpg", piece=[left, top, right, bottom]: that part of it beside, as high, in shares or pixels
+    of the photo once it is turned by `turn` degrees, anticlockwise. The picture is also in .relay-art/look/seen.png."""
+    lo, hi = np.float64(lo), np.float64(hi)
+    if not (hi > lo).all():
+        raise Wrong("seen: lo is less than hi each way, metres")
+    names = {"front": (0, 0), "side": (90, 0), "back": (180, 0), "top": (0, 90), "3/4": (35, 20)}
+    if isinstance(view, str) and view not in names:
+        raise Wrong(f"seen: view is {', '.join(names)} or [turn, tilt], not {view!r}")
+    a, b = np.radians(names[view] if isinstance(view, str) else view)
+    right = np.array([np.cos(a), np.sin(a), 0])
+    away = np.array([-np.sin(a) * np.cos(b), np.cos(a) * np.cos(b), -np.sin(b)])
+    up = np.cross(right, away)
+    middle, half = (lo + hi) / 2, [np.abs(x) @ (hi - lo) / 2 for x in (right, up, away)]
+    px = 2 * max(half[0], half[1]) / size
+    w, h = (max(int(np.ceil(2 * x / px)), 1) for x in half[:2])
+    says, at = _asks("seen", f, lo, hi)
+    start = middle - away * half[2]
+
+    def place(x, y, t):
+        return start + np.multiply.outer((x + .5 - w / 2) * px, right) + np.multiply.outer((h / 2 - y - .5) * px, up) + np.multiply.outer(t, away)
+
+    def grows(p):
+        """How fast f changes about each place."""
+        y, e = says(p), np.eye(3) * px
+        return np.linalg.norm([np.maximum(np.abs(says(p + x) - y), np.abs(says(p - x) - y)) for x in e], axis=0) / px
+
+    def through(x, y, wide):
+        """Where rays come into the box, `wide` larger, and where they leave it."""
+        p, d = place(x, y, np.zeros(len(x))), np.where(np.abs(away) < 1e-9, 1e-9, away)
+        a, b = (lo - wide - p) / d, (hi + wide - p) / d
+        return np.maximum(np.minimum(a, b).max(1), 0), np.maximum(a, b).min(1)
+
+    def on_its_way(x, y, t, end, fast, wide, turns):
+        """Each ray as far as nothing can be within `wide` of it; where f fell faster than was thought, back a step and slower. Where it is then, where it was before, and f at both."""
+        t0, y0, t1, y1 = (np.full(len(t), np.nan) for _ in range(4))
+        slow = fast.copy()
+        go, now, was, had = np.arange(len(t)), t.copy(), t.copy(), np.full(len(t), np.nan)
+        for _ in range(turns):
+            d = says(place(x[go], y[go], now))
+            rate = np.nan_to_num(np.abs(d - had) / np.maximum(now - was, 1e-30))
+            back = (rate > 1.2 * slow[go]) & (d > 0) & (now - was > .2 * px)
+            slow[go] = np.where(back, rate, np.maximum(slow[go] / 2, fast[go]))
+            now, d = np.where(back, was, now), np.where(back, had, d)
+            t1[go], y1[go] = now, d
+            t0[go], y0[go] = np.where(back, np.nan, was), np.where(back, np.nan, had)
+            step = d / slow[go] - wide
+            on = (d / fast[go] - wide > max(.3 * wide, .02 * px)) & (now < end[go])
+            go, was, had = go[on], now[on], d[on]
+            now = was + np.maximum(step[on], .1 * px)
+            if not len(go):
+                break
+        return t1, y1, t0, y0
+    p = lo + (hi - lo) * np.random.default_rng(1).random((1000, 3))
+    fast = grows(p)
+    if (fast == 0).mean() > .2:
+        _shown({"wrong": [f"seen: f is the same number all round {p[(fast == 0).argmax()].round(4).tolist()} and over much of the box, so rays go past what is there. Fix: an f that says about how far the skin is, everywhere"]})
+    # Bundles of rays go as far as none of them can have met it, then the smaller ones they are made of from there.
+    k = 64
+    x, y = (q.reshape(-1) for q in np.meshgrid(np.arange(0, w, k), np.arange(0, h, k)))
+    t, fast = np.zeros(len(x)), np.full(len(x), max(np.quantile(fast, .95), 1e-9))
+    while k > 1:
+        i, j, wide = x + k / 2 - .5, y + k / 2 - .5, k * px * .75
+        t0, end = through(i, j, wide)
+        on = np.maximum(t, t0) < end
+        i, j, x, y, t, end, fast = i[on], j[on], x[on], y[on], np.maximum(t, t0)[on], end[on], fast[on]
+        for _ in range(4):      # and on, where f is not as steep there as it was on the way
+            t = on_its_way(i, j, t, end, fast, wide, 24)[0]
+            on = t < end
+            i, j, x, y, t, end, was = i[on], j[on], x[on], y[on], t[on], end[on], fast[on]
+            fast = grows(place(i, j, t))
+            if len(t):
+                fast = np.clip(fast, max(np.median(fast), 1e-9), max(8 * np.median(fast), 1e-9))
+            if (fast > .7 * was).all():
+                break
+        k //= 4
+        fast = np.repeat(fast, 16)
+        i, j = np.tile(np.arange(4) * k, 4), np.repeat(np.arange(4) * k, 4)
+        x, y, t = (x[:, None] + i).reshape(-1), (y[:, None] + j).reshape(-1), np.repeat(t, 16)
+        on = (x < w) & (y < h)
+        x, y, t, fast = x[on], y[on], t[on], fast[on]
+    # Each ray by itself, until it is through; where between its last two places is told by f at both.
+    deep = np.full((h, w), np.nan)
+    t0, end = through(x, y, 0)
+    on = np.maximum(t, t0) < end
+    x, y, t, end, fast = x[on], y[on], np.maximum(t, t0)[on], end[on], fast[on]
+    t, d, was, had = on_its_way(x, y, t, end, fast, 0, 100)
+    t = np.where((d < 0) & (had > 0), was + (t - was) * had / np.maximum(had - d, 1e-30), t)
+    on = (t < end) & (d < .5 * px * fast)
+    deep[y[on], x[on]] = t[on]
+    y, x = np.nonzero(~np.isnan(deep))
+    if not len(x):
+        raise Wrong("seen: no ray meets anything between lo and hi", "f is below 0 inside, places in metres, Z up, the front to -Y")
+    out = np.full((h, w), .02)
+    p = place(x, y, deep[y, x])
+    e = np.float64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * px * .6
+    g = np.stack([at(p + z) for z in e], -1) @ e
+    g = g @ np.stack([right, up, -away], -1)
+    g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-30)
+    out[y, x] = .03 + .75 * np.maximum(g @ [-.82, .44, .36], 0) + .09 * np.maximum(g[:, 2], 0)
+    out = np.repeat((np.clip(out, 0, 1) ** .65 * 255 + .5).astype(np.uint8)[..., None], 3, 2)
+    if photo is not None:
+        out = np.concatenate([out, np.full((h, 6, 3), 255, np.uint8), _piece(picture(photo)[..., :3], piece, turn, h)], 1)
+    os.makedirs(_real(".relay-art/look"), exist_ok=True)
+    _png(_real(".relay-art/look/seen.png"), out)
+    return out
+
+
+def _piece(x, piece, turn, high):
+    """A part of a picture that was turned anticlockwise by so many degrees, so many pixels high."""
+    a = np.radians(turn)
+    h, w = x.shape[:2]
+    c, s = np.cos(a), np.sin(a)
+    wide, tall = abs(c) * w + abs(s) * h, abs(s) * w + abs(c) * h
+    q = np.float64([0, 0, 1, 1] if piece is None else piece)
+    if q.shape == (4,) and q.max() <= 1.001:
+        q = q * [wide, tall, wide, tall]
+    if q.shape != (4,) or not (q[2] > q[0] and q[3] > q[1]):
+        raise Wrong(f"piece is {piece}", "[left, top, right, bottom], in shares of the photo (0 to 1) or in its pixels")
+    one = (q[3] - q[1]) / high
+    many = int(np.ceil(max(one, 1)))
+    across = max(int(round((q[2] - q[0]) / one)), 1)
+    u = q[0] - wide / 2 + (np.arange(across * many) + .5) * one / many
+    v = (q[1] - tall / 2 + (np.arange(high * many) + .5) * one / many)[:, None]
+    i, j = u * c - v * s + w / 2 - .5, u * s + v * c + h / 2 - .5
+    in_ = (i > -1) & (i < w) & (j > -1) & (j < h)
+    i, j = np.clip(i, 0, w - 1), np.clip(j, 0, h - 1)
+    i0, j0 = np.minimum(i.astype(int), max(w - 2, 0)), np.minimum(j.astype(int), max(h - 2, 0))
+    i1, j1 = np.minimum(i0 + 1, w - 1), np.minimum(j0 + 1, h - 1)
+    di, dj = (i - i0)[..., None], (j - j0)[..., None]
+    o = ((x[j0, i0] * (1 - di) + x[j0, i1] * di) * (1 - dj) + (x[j1, i0] * (1 - di) + x[j1, i1] * di) * dj) * in_[..., None]
+    return (o.reshape(high, many, across, many, 3).mean((1, 3)) + .5).astype(np.uint8)
+
+
+def _png(path, x):
+    def part(name, b):
+        return struct.pack(">I", len(b)) + name + b + struct.pack(">I", zlib.crc32(name + b))
+    h, w = x.shape[:2]
+    with open(path, "wb") as o:
+        o.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(np.concatenate([np.zeros((h, 1), np.uint8), x.reshape(h, -1)], 1).tobytes(), 1)) + part(b"IEND", b""))
+
+
 def _skinned(at, lo, n, cell, mat, loose, fit):
-    """The skin of a field that is above 0 all round, and a place where it is open, or None."""
-    # Coarse blocks first, and finer ones only where the skin may be.
+    """The skin of a field that is above 0 all round; a place where it is open, or None; and where f is steep, if that cost something: (times, place, asked more), or None."""
+    # Coarse blocks first, and finer ones only where the skin may be: told by how far f says it is, and by how fast f changes from one block to the next.
     size = 64
     while size > 4 and size > n.max():
         size //= 4
-    b = np.stack(np.meshgrid(*(np.arange(0, k, size) for k in n), indexing="ij"), -1).reshape(-1, 3)
+    b = np.stack(np.meshgrid(*(np.arange(0, k, size) for k in n), indexing="ij"), -1)[None]
     while True:
-        b = b[np.abs(at(lo + (b + size / 2) * cell)) < loose * size * cell * .87]
+        there = (b < n).all(-1)
+        y = np.full(there.shape, np.nan)
+        middle = lo + (b[there] + size / 2) * cell
+        y[there] = at(middle)
+        fast = np.zeros(y.shape)
+        for k in (1, 2, 3):
+            d = np.nan_to_num(np.abs(np.diff(y, axis=k)))
+            for i in (slice(1, None), slice(None, -1)):
+                j = (slice(None),) * k + (i,)
+                fast[j] = np.maximum(fast[j], d)
+        far, fast = np.abs(y[there]), fast[there] / (size * cell)
+        if size > 4:        # few, and far between: how steep it is at each is asked too
+            fast = np.maximum(fast, np.linalg.norm([at(middle + x) - y[there] for x in np.eye(3) * .5 * cell], axis=0) / (.5 * cell))
+        on = far < np.maximum(loose, 1.5 * fast) * size * cell * .87
+        b = b[there][on]
         if size == 4:
             break
         size //= 4
-        b = (b[:, None] + size * np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)).reshape(-1, 3)
-        b = b[(b < n).all(1)]
+        b = b[:, None, None, None] + size * np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1)
+    wide, fast, whole = far[on] >= loose * size * cell * .87, fast[on], b     # wide: only the steepness kept these
     step = np.int64([1, n[0] + 2, (n[0] + 2) * (n[1] + 2)])
-    eight = np.int64([(k & 1) * step[0] + (k >> 1 & 1) * step[1] + (k >> 2) * step[2] for k in range(8)])
-    four = np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    grid = np.stack(np.meshgrid(*[np.arange(5)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    four = grid[(grid < 4).all(1)]
+    eight = (four[:, None] + [[k & 1, k >> 1 & 1, k >> 2] for k in range(8)]) @ [25, 5, 1]
+    side = [(k, s, sum(1 << i for i in range(8) if i >> k & 1 == s)) for k in range(3) for s in (0, 1)]
+    many = (n + 3) // 4 + 1
+    row = np.int64([1, many[0], many[0] * many[1]])
+    seen, bare, went = np.unique(b // 4 @ row), np.ones(len(b), bool), 0
     # Some blocks at a time, and of them only the cells the skin goes through are kept: a fine skin would not fit otherwise.
     held, low, high = [], False, False
-    for i in range(0, len(b), 1 << 14):
-        c = (b[i:i + (1 << 14), None] + four).reshape(-1, 3)
-        c = c[(c < n).all(1)]
-        keys, corner = np.unique((c @ step)[:, None] + eight, return_inverse=True)
-        corner = corner.reshape(-1, 8)
-        x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
-        low, high = low or (x < 0).any(), high or (x >= 0).any()
-        kind = ((x[corner] < 0) << np.arange(8)).sum(1)
-        on = (kind > 0) & (kind < 255)
-        held.append((c[on], keys[corner[on]], x[corner[on]], kind[on]))
+    while len(b):
+        beside = []
+        for i in range(0, len(b), 1 << 14):
+            u = b[i:i + (1 << 14)]
+            keys, corner = np.unique((u @ step)[:, None] + grid @ step, return_inverse=True)
+            corner = corner.reshape(-1, 125)
+            x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
+            low, high = low or (x < 0).any(), high or (x >= 0).any()
+            kind = ((x < 0)[corner][:, eight] << np.arange(8)).sum(-1)
+            c = u[:, None] + four
+            on = (kind > 0) & (kind < 255) & (c < n).all(-1)
+            if not went:
+                bare[i:i + (1 << 14)] = ~on.any(1)
+            corner = corner[np.nonzero(on)[0][:, None], eight[np.nonzero(on)[1]]]
+            c, kind = c[on], kind[on]
+            held.append((c, keys[corner], x[corner], kind))
+            # The skin goes on in the block beside, whatever f said of that from afar.
+            for k, s, face in side:
+                o = c[(c[:, k] % 4 == 3 * s) & (kind & face != 0) & (kind & face != face)]
+                o[:, k] += 2 * s - 1
+                beside.append(np.unique(o // 4 @ row))
+        went += 1
+        b = np.setdiff1d(np.concatenate(beside), seen)
+        seen = np.union1d(seen, b)
+        b = 4 * np.stack([b % row[1], b // row[1] % many[1], b // row[2]], -1)
+    vain, steep = np.nonzero(wide & bare)[0], None
+    if len(vain) > max(40000, len(whole) / 3):
+        i = vain[fast[vain].argmax()]
+        steep = float(fast[i]), (lo + (whole[i] + 2) * cell).round(4).tolist(), 64e-6 * len(vain)
     if not sum(len(h[0]) for h in held):
         raise Wrong("surface: f is " + ("below 0" if low and not high else "above 0") + " all over: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres; a larger loose")
     c, keys, y, kind = (np.concatenate(h) for h in zip(*held))
@@ -1101,8 +1340,7 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
     o = Mesh(v, f_, mat=mat)
     edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
-    return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None
-
+    return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None, steep
 
 
 def _sharpened(at, v, q, cell):
