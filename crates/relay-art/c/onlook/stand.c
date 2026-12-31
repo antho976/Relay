@@ -56,9 +56,12 @@ OnlookStand onlook_whole(Onlook *o, const OnlookModel *a, const float way[2], co
     v.lens = LENS;
     v.fill = .94f;
     // As high as wide first, then only as large as what it shows.
-    Eye e = eye_fit(&v, square_, s->at.p, s->at.n, mul(add(a->lo, a->hi), .5f), square(a));
+    V3s all = s->at;
+    if (a->hairs) { const V3s ends = hairs_ends(m, a->hairs); all = (V3s){0}; for (size_t i = 0; i < s->at.n; i++) PUSH(m, all, s->at.p[i]); for (size_t i = 0; i < ends.n; i++) PUSH(m, all, ends.p[i]); }
+    Eye e = eye_fit(&v, square_, all.p, all.n, mul(add(a->lo, a->hi), .5f), square(a));
     float lo[2] = {1.f, 1.f}, hi[2] = {0.f, 0.f};
-    for (size_t i = 0; i < s->corners.n; i++) { float q[2]; eye_saw(&e, AT(s->at, s->corners.p[i]), q); for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q[k]); hi[k] = mostf(hi[k], q[k]); } }
+    const size_t more = all.n - s->at.n;
+    for (size_t i = 0; i < s->corners.n + more; i++) { float q[2]; eye_saw(&e, i < more ? AT(all, s->at.n + i) : AT(s->at, s->corners.p[i - more]), q); for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q[k]); hi[k] = mostf(hi[k], q[k]); } }
     OnlookEye is = eye_of(&e, mul(add(a->lo, a->hi), .5f), LENS, square_);
     for (int k = 0; k < 2; k++) {
         const float mid = (lo[k] + hi[k]) / 2.f, half = withinf((hi[k] - lo[k]) / 2.f + .03f, .15f, .5f);

@@ -10,8 +10,11 @@
 
 /// Whether a request is one for here: a file, or something only this one has.
 bool sight_is(const Json *req);
-/// The whole call, of a body made already.
-Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, unsigned threads);
+/// The real hairs of a body (hairs/hairs.h), for its lit pictures: `draw` makes one with them in place of the strips. `said`: what the answer says of which of the two is seen;
+/// `head`: of the strips' pictures too, where there are both; `ends`: how far they reach, so that both are seen from one place. `draw` NULL: strips are drawn.
+typedef struct { void *of; bool (*draw)(void *of, Mem *m, const SeeCam *cam, const size_t size[2], SeeLight light, SeePhoto *out, const char **why); const char *said; bool both; V3s ends; } SightHairs;
+/// The whole call, of a body made already. `hairs`: NULL where it has none.
+Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const SightHairs *hairs, unsigned threads);
 
 // ---- traced.c: a model on the photograph it is made after
 /// Whether a request names a photograph to lay it on (`photo`).
@@ -21,7 +24,7 @@ bool sight_on_photo(const Json *req);
 /// `finer` (NULL: none) makes the same model for a close look; false: it stays as it is.
 struct RAssetRecipe;
 typedef struct { void *of; bool (*make)(void *of, const SolidClose *close, const Mesh **out); } SightFiner;
-Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, unsigned threads);
+Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, const SightHairs *hairs, unsigned threads);
 // ---- outline.c: how far the model's outline leaves the photograph's
 /// What a camera sees of a model, `w` by `h`: whether it is there, how many metres a pixel is there, and where that is. A pixel lies at `from` + (it + a half) * `by` of the photograph's own pixels
 /// once that is turned; of the picture as it lies that is (x c - y s + x0, x s + y c + y0), `turn` {c, s, x0, y0}. `name`: what is there, or NULL.

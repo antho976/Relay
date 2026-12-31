@@ -9,6 +9,7 @@
 #include "review/match.h"
 #include "photo/photo.h"
 #include "review/verdict.h"
+#include "hairs/hairs.h"
 #include "sight/sight.h"
 #include "eye/eye.h"
 #include "since/since.h"
@@ -219,10 +220,33 @@ bool duty_do_form(Duty *a, const char *rel, Tree **out) {
     *out = NULL;
     if (!sight_only_form(req) || !draft_of(a, rel, &form, &of)) return a->wrong != NULL;
     Star *s = star_open(a->m, NULL);
-    Tree *v = duty_answer(a, sight_on_photo(req) ? sight_traced(a->m, s, a->root, req, &form, of.of, &(SightFiner){&of, closer}, a->tool->threads) : sight_call(a->m, s, a->root, req, &form, a->tool->threads));
+    Tree *v = duty_answer(a, sight_on_photo(req) ? sight_traced(a->m, s, a->root, req, &form, of.of, &(SightFiner){&of, closer}, NULL, a->tool->threads) : sight_call(a->m, s, a->root, req, &form, NULL, a->tool->threads));
     // How many triangles a draft has says nothing of the asset.
     if (v && jot_there(v, "tris")) jot_out(v, "tris");
     *out = v;
+    return true;
+}
+/// Those that lie beside a file: a game shows them near by, so the lit pictures do.
+typedef struct { SightHairs is; HairsShot shot; DrawKit kit; SceneTables tables; } Combed;
+static bool drawn(void *of, Mem *m, const SeeCam *cam, const size_t size[2], SeeLight light, SeePhoto *out, const char **why) { return hairs_photo(m, of, cam, size, light, out, why); }
+static bool real_hairs(Duty *a, const char *rel, const BodyOf *b, bool moved, Combed *c, const SightHairs **out) {
+    Mem *m = a->m;
+    HairsFile f;
+    const char *why = NULL;
+    const Tree *which = jot_get(a->req, "hair");
+    const bool strips = jot_is(which, "strips"), is = hairs_beside(m, a->root, rel, &f, &why);
+    *out = NULL;
+    if (!jot_none(which) && !strips && !jot_is(which, "real")) { (void)WRONG(a, "%s", HAIRS_WHICH); return false; }
+    if (!is && !why) return true;
+    DrawModel *bare = NEW(m, DrawModel, {.name = b->name, .mesh = *b->mesh});
+    for (size_t i = 0; i < b->mats.n; i++) PUSH(m, bare->mats, b->mats.p[i]);
+    const DrawModel *with = is ? hairs_on(m, a->root, bare, &f, a->tool->threads, &why) : NULL;
+    if (with && moved) { with = NULL; why = "the hairs lie as it stands at rest"; }
+    scene_tables(&c->tables);
+    c->kit = (DrawKit){.star = star_open(m, NULL), .tables = &c->tables, .threads = a->tool->threads, .stop = duty_ask(a)->tool.stop, .shelf = &a->tool->tiles};
+    c->shot = (HairsShot){.kit = &c->kit, .model = with, .mats = b->looks};
+    c->is = (SightHairs){.of = &c->shot, .draw = with && !strips ? drawn : NULL, .said = hairs_said(m, with, why, strips, true), .both = with != NULL, .ends = hairs_ends(m, with)};
+    *out = &c->is;
     return true;
 }
 Tree *duty_do_sight(Duty *a) {
@@ -242,11 +266,14 @@ Tree *duty_do_sight(Duty *a) {
     Tree *form;
     if (duty_do_form(a, rel, &form)) return form;
     if (!once(&o, a->m, rel, duty_said(a, a->req, "asset"), &made, &bad)) return duty_answer(a, bad);
+    Combed combed = {0};
+    const SightHairs *hairs;
+    if (!real_hairs(a, rel, made.body, moved, &combed, &hairs)) return NULL;
     if (traced) {
         if (o.k.rel && made.body && made.body->name) of = duty_asset(o.k.made.r.recipe, made.body->name);
-        return duty_answer(a, sight_traced(a->m, star_open(a->m, NULL), a->root, req, made.body, of, NULL, a->tool->threads));
+        return duty_answer(a, sight_traced(a->m, star_open(a->m, NULL), a->root, req, made.body, of, NULL, hairs, a->tool->threads));
     }
-    Tree *v = duty_answer(a, sight_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), made.body, a->tool->threads));
+    Tree *v = duty_answer(a, sight_call(a->m, star_open(a->m, NULL), a->root, duty_json(a->m, a->req), made.body, hairs, a->tool->threads));
     if (v && !moved) duty_great(a, rel, v);
     return v;
 }

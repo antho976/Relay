@@ -749,6 +749,28 @@ told("read again it still says so", any(x.get("strips", 0) >= 256 for x in ra.re
 said_ = json.load(open("SK_real_Groom.json"))
 told("the hair file says its size, and whose numbers it is by", said_["mb"] == round(os.path.getsize("SK_real_Groom.abc") / 1e6, 2) and all(g["own"] for g in said_["groups"]), str(said_)[:300])
 told("strips alone write none", not any("Groom" in n for n in (beast_ + coat).write("SK_strips.glb")))
+# Its pictures show the hairs themselves, written or not, and the strips where those are asked for.
+near_it = {"near": [0, 0, .06, .03], "size": 200}
+seen_ = both_.view(**near_it)
+of_ = str(both_.told.get("hair"))
+strip_ = both_.view(hair="strips", **near_it)
+told("view shows real hairs of what is not written yet", "5003 real hairs" in of_ and seen_.shape == strip_.shape and np.abs(seen_.astype(int) - strip_).mean() > 3, of_)
+told("and of a file", "5003 real hairs" in ra.ask("view", path="SK_real.glb", size=128)["hair"] and ra.ask("view", path="SK_real.glb", size=128, hair="strips")["hair"].startswith("strips, "))
+both_.look(show=["lit", "clay"])
+told("look too", "5003 real hairs" in str(both_.told.get("hair")), str(both_.told))
+told("nothing of it stays", not [n for n in os.listdir(ra._real(ra._FOLDER)) if "Groom" in n])
+try:
+    both_.view(hair="cards")
+    told("another word for it is refused", False)
+except ra.Wrong as e:
+    told("another word for it is refused", "hair is real" in str(e), str(e))
+body_.write("SK_again.glb")
+beast_.write("SK_again.glb")
+told("written again without hairs, those of before go", not os.path.exists("SK_again_Groom.abc") and not os.path.exists("SK_again_Groom.json"))
+with open("SK_again_Groom.json", "w") as f:
+    f.write('{"strips": ["Fur"]}')
+beast_.write("SK_again.glb")
+told("but not a maker's own", os.path.exists("SK_again_Groom.json"))
 
 # Drawn to the outline of a photograph whose camera match keeps.
 as_shown = ball(80, size=(.07, .05, .08))

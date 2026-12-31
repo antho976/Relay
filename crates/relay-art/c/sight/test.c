@@ -84,7 +84,7 @@ static const char *text(Mem *m, const Doc *d) { JsonOut o = json_out(m, false); 
 static Doc *asked(Mem *m, const char *top, const BodyOf *b, const char *ask, unsigned threads) {
     Json j;
     JsonWrong w;
-    return json_read(m, ask, strlen(ask), &j, &w) ? sight_call(m, star_open(m, NULL), top, &j, b, threads) : NULL;
+    return json_read(m, ask, strlen(ask), &j, &w) ? sight_call(m, star_open(m, NULL), top, &j, b, NULL, threads) : NULL;
 }
 static void gone(const char *path) {
     DIR *d = opendir(path);

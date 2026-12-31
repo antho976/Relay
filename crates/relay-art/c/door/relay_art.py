@@ -291,6 +291,19 @@ def _gone(files):
             pass
 
 
+def _ungroomed(stem):
+    """The hairs beside a .glb go when it is written without any: pictures of it and an engine would show those of before. Not those that a maker's own code put there."""
+    if stem.startswith(_FOLDER + "/"):
+        return _gone([stem + "_Groom.abc", stem + "_Groom.json"])
+    try:
+        with open(_real(stem + "_Groom.json")) as f:
+            of = json.load(f)["groups"]
+        if of and all(g.get("own") is True for g in of):
+            _gone([stem + "_Groom.abc", stem + "_Groom.json"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+
+
 def _forgotten(stem):
     """What the program keeps of a file, cameras and versions, once that file was there for one call."""
     for d in (_real(".relay-art/look"), _real(".relay-art/snap")):
@@ -1475,7 +1488,8 @@ class Mesh:
             _as_jpeg(_real(done[0]), int(jpeg))
         if not stem.startswith(_FOLDER + "/") and (large := _large(done[0], jpeg)):
             self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [large]})["wrong"]]}
-        done += self._groomed(stem)
+        if not stem.startswith(_FOLDER + "/"):
+            done += self._groomed(stem)
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
         for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
@@ -1485,13 +1499,14 @@ class Mesh:
 
     def _groomed(self, stem):
         """Its real hairs beside its .glb, as an engine reads them, and what is in them."""
-        if not self.hairs or stem.startswith(_FOLDER + "/"):       # a look needs its strips alone
+        if not self.hairs:
+            _ungroomed(stem)
             return []
         a = {k: np.concatenate([h[k] for h in self.hairs]) for k in ("hair_many", "hair_at", "hair_wide", "hair_color")}
         a["hair_group"] = np.repeat(np.arange(len(self.hairs), dtype=np.uint32), [len(h["hair_many"]) for h in self.hairs])
         file, name = f"{stem}_Groom.abc", f"{stem}_Groom.json"
         _job("groom", [a], path=file)
-        if len(self.hairs) > 1 and not any("hidden by the hair along it" in x for x in self.told.get("wrong", ())):      # several calls together hide what none does alone
+        if len(self.hairs) > 1 and not stem.startswith(_FOLDER + "/") and not any("hidden by the hair along it" in x for x in self.told.get("wrong", ())):      # several calls together hide what none does alone
             on = ~np.isin(self.mat, [i for i, n in enumerate(self.mats) if any(h["said"]["mat"] == n for h in self.hairs)])
             r = _job("sunk", [{"v": self.v, "f": self.f[on].astype(np.uint32), **self._painted_on()}, {k: a[k] for k in ("hair_many", "hair_at", "hair_wide", "hair_color")}]) if on.any() else {}
             if r.get("wrong"):
@@ -1513,13 +1528,16 @@ class Mesh:
             return None
         return {n: far.carried(np.asarray(s, np.float32)) for n, s in shapes.items()}
 
-    def _filed(self, use, mats):
+    def _filed(self, use, mats, hairs=False):
         name = _path(".glb", "SM_" if self.bones is None else "SK_")
         try:
             self.write(name, mats)
+            if hairs:
+                self._groomed(name[:-4])
             return use(name)
         finally:
             _gone([name])
+            _ungroomed(name[:-4])
             _forgotten(os.path.basename(name)[:-4])
 
     def _seen(self, op, mats, options):
@@ -1530,7 +1548,7 @@ class Mesh:
                 return picture(a["path"])
             finally:
                 _gone(x for x in (a["path"], a.get("preview")) if x)
-        return self._filed(one, mats)
+        return self._filed(one, mats, op == "view" and options.get("hair") != "strips")
 
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
@@ -1559,6 +1577,8 @@ class Mesh:
             was, self.told = self.told, {}
             try:
                 self.write(rel, mats)
+                if options.get("hair") != "strips":
+                    self._groomed(rel[:-4])
             finally:
                 own, self.told = self.told.get("wrong", ()), was
             try:
@@ -1572,6 +1592,7 @@ class Mesh:
             return seen
         finally:
             _gone([rel])
+            _ungroomed(rel[:-4])
             if name is None:
                 _forgotten(stem)
 

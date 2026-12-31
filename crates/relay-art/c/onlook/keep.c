@@ -17,7 +17,7 @@ OnlookKept *onlook_kept(Mem *m) {
     if (pthread_mutex_init(&k->lock, NULL)) give_up("no lock to be had");
     return k;
 }
-static void gone(OnlookModel *a) { if (a->is) mem_close(&a->mem); *a = (OnlookModel){0}; }
+static void gone(OnlookModel *a) { if (a->is) mem_close(&a->mem); if (a->combed) mem_close(&a->comb); *a = (OnlookModel){0}; }
 void onlook_let(OnlookKept *k) {
     pthread_mutex_lock(&k->lock);
     for (size_t i = 0; i < ONLOOK_MODELS; i++) gone(&SPOT(k->of, i));
@@ -279,6 +279,25 @@ bad: {
     o->why = SAY("%s: %s", path, why);
     gone(to);
     return NULL;
+}
+void onlook_hairs(Onlook *o, OnlookModel *a, const char *root, const char *path) {
+    HairsFile f;
+    const char *why;
+    const bool is = hairs_beside(o->m, root, path, &f, &why);
+    if (a->combed && is && !memcmp(a->comb_key, f.key, sizeof f.key)) return;
+    if (a->combed) mem_close(&a->comb);
+    a->combed = false;
+    a->hairs = NULL;
+    a->bald = NULL;
+    a->strips = (DrawNames){0};
+    if (!is && !why) return;
+    a->combed = true;
+    mem_open(&a->comb);
+    memcpy(a->comb_key, f.key, sizeof f.key);
+    if (is) a->hairs = hairs_on(&a->comb, root, a->f.whole, &f, o->with->threads, &why);
+    for (size_t i = 0; a->hairs && i < f.strips.n; i++) PUSH(&a->comb, a->strips, ask_say(&a->comb, "%s", f.strips.p[i]));
+    if (!a->hairs) a->bald = ask_say(&a->comb, "%s", why);
+    onlook_lap(o, "hairs");
 }
 void onlook_great(Onlook *o, OnlookModel *a) {
     Mem own, *m = &own;

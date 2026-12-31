@@ -235,7 +235,7 @@ static const char *marked(Mem *to, const PlateOf *plate, const SeeCam *cam, cons
     return out;
 }
 
-Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, unsigned threads) {
+Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, const SightHairs *hairs, unsigned threads) {
     const Json *said = json_get(req, "photo"), *near = json_get(req, "near"), *look = json_get(req, "overlay");
     const char *why = NULL, *by;
     ReviewStand rest = {.mesh = b->mesh};
@@ -424,7 +424,9 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
             lit_is = true;
         }
         SeeSeen fine = {0};
-        const SeePhoto mine = sight_draw(m, &kit, lit_ ? LOOK_LIT : LOOK_CLAY, &cam, p->to, light, &fine);
+        SeePhoto mine;
+        if (!lit_ || !hairs || !hairs->draw) mine = sight_draw(m, &kit, lit_ ? LOOK_LIT : LOOK_CLAY, &cam, p->to, light, &fine);
+        else if (!hairs->draw(hairs->of, m, &cam, p->to, light, &mine, &why)) return folder_fail(m, why);
         lines(m, &shot, &cam, &seen, &face);
         SeePhoto two = {.w = p->tall ? shot.w : shot.w * 2 + GAP, .h = p->tall ? shot.h * 2 + GAP : shot.h};
         SIZED(m, two.px, two.w * two.h);
@@ -450,6 +452,7 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     if (before) stuff_doc_set(m, v, "before", stuff_doc_text(m, before));
     stuff_doc_set(m, v, "tokens", stuff_doc_whole(m, see_tokens(&paper)));
     stuff_doc_set(m, v, "camera", stuff_doc_text(m, by));
+    if (hairs) stuff_doc_set(m, v, "hair", stuff_doc_text(m, lit_ || !hairs->both ? hairs->said : "strips; overlay=\"lit\": its real hairs"));
     stuff_doc_set(m, v, "outline", stuff_doc_text(m, SAY("x %.0f to %.0f, y %.0f to %.0f of the photo's pixels", (double)(lies[0] * plate.by), (double)(lies[2] * plate.by), (double)(lies[1] * plate.by), (double)(lies[3] * plate.by))));
     if (!n && piece->kind == JSON_NULL) {
         const SightWords off = outlined(m, &plate, &all_, &grey, mesh, threads);
