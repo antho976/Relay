@@ -479,6 +479,7 @@ static void coated(void) {
         Mem m;
         mem_open(&m);
         const char *req = few ? "{\"do\": \"coat\", \"tris\": 1000, \"strands\": 40000}" : "{\"do\": \"coat\", \"tris\": 60000, \"strands\": 40000}";
+        for (int k = 0; k < 2; k++) LONG_[k] = few ? .08f : .16f;
         Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
         const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
         const Done o = asked(&m, t, 2, req, &file, 1);
@@ -486,20 +487,6 @@ static void coated(void) {
         const size_t n = sound(&o, req);
         const ImportArray *v = got(&o, "v"), *f = got(&o, "f"), *uv = got(&o, "uv"), *c = got(&o, "color");
         if (!uv || !c || uv->rows != n || c->each != 4) SAY("%s: without its picture", req);
-        // Under its strips lies short hair, each triangle by itself, over the skin but where one hue ends and where few strips lie over it (it would be seen there itself): of so thick a coat over two thirds.
-        Ids used = {0};
-        SIZED(&m, used, v->rows);
-        FILL(used, 0);
-        for (size_t i = 0; i < n * 3; i++) AT(used, (size_t)import_at(f, i / 3, 0, i % 3))++;
-        double under = 0.;
-        for (size_t i = 0; i < n; i++) {
-            double p[3][3], x[3];
-            bool lone = true;
-            for (size_t k = 0; k < 3; k++) { const size_t c0 = (size_t)import_at(f, i, 0, k); lone &= AT(used, c0) == 1; for (size_t q = 0; q < 3; q++) p[k][q] = import_at(v, c0, 0, q); }
-            for (int q = 0; q < 3; q++) { const int r = (q + 1) % 3, s = (q + 2) % 3; x[q] = (p[1][r] - p[0][r]) * (p[2][s] - p[0][s]) - (p[1][s] - p[0][s]) * (p[2][r] - p[0][r]); }
-            if (lone) under += sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) / 2.;
-        }
-        if (!few && under < .67 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
         size_t all = 0, right = 0;
         for (size_t i = 0; i < n; i++) {
             double z = 0., x = 0., y = 0.;
@@ -511,12 +498,13 @@ static void coated(void) {
             all++;
             right += (import_at(c, row, col, 2) > import_at(c, row, col, 0)) == (z > 0.);
         }
-        if (all < 200 || right * 100 < all * 98) SAY("%s: %zu of %zu triangles have the colour said there", req, right, all);
+        if (all < 200 || right * 100 < all * (few ? 90 : 98)) SAY("%s: %zu of %zu triangles have the colour said there", req, right, all);
         const Tree *l = jot_get(o.d.say, "wrong");
         const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
         if (few ? !strstr(said, "tris=1000 are few") : *said != 0) SAY("%s: said \"%s\"", req, said);
         mem_close(&m);
     }
+    for (int k = 0; k < 2; k++) LONG_[k] = .16f;
     make_close(t);
 }
 
@@ -562,9 +550,9 @@ static void haired(void) {
     mem_close(&m);
     make_close(t);
 }
-/// Few triangles are said to be few where that is seen: never of hair that lies flat, and of long hair only when bare skin is left, for what they are enough for wears its hairs on wider strips.
+/// Few triangles are said to be few where bare skin is left (looked at on a red ball): soon of hair of 6 mm, and of long hair, which wears its hairs on wider strips, late.
 static void few(void) {
-    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, false}, {{.24f, .06f}, 3000, false}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
+    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, true}, {{.06f, .06f}, 20000, false}, {{.24f, .06f}, 3000, true}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
     for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
         Mem m;

@@ -1672,8 +1672,8 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
-        other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for short coats, 1 to 60 mm, and people's hair: strips of just the
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off); strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
+        other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for people's hair, 1 to 60 mm: strips of just the
         hairs there are, the skin seen between them. density=1: 200 a cm2, as on a head (a hound 5, a boar .2), finer and shorter where it is less: to 0 over the last cm a soft edge
         at a muzzle, an eye, a scar, a brow. Few, as lashes or stubble (strands=11500, length=.0017): each by itself. real=True: each hair too, which write() puts beside the
         .glb as <name>_Groom.abc for near by, its strips then a node of their own; lines=(k, points, 3), to a million: the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
@@ -1687,7 +1687,7 @@ class Mesh:
         if "sheets" in options:
             return self._combed(kind, "Hair" if mat == "Fur" else mat, tris, **options)
         n = len(self.v)
-        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "other", "often", "lines", "locks", "strands", "seed", "vary", "real"}
+        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "other", "often", "lines", "locks", "strands", "seed", "vary", "real", "edge"}
         # Long hair by a length and what comb() takes is combed; short hair, and what is drawn, is strips of these very hairs.
         own = kind == "hair" and set(options) <= numbers and ("locks" in options or ("length" not in options if "lines" in options else "length" in options and (
             np.max(np.asarray(options["length"], np.float64), initial=0) <= .06 or bool({"lie", "often", "fly", "vary", "strands", "real"} & set(options)))))
@@ -1708,7 +1708,7 @@ class Mesh:
                 raise Wrong(f"length is in metres, and {long:g} is longer than all it grows on, {body:.3g} from end to end", "2 cm are length=.02")
             if ("other" in by or "often" in by) and (drawn or "other" not in by):
                 raise Wrong("often= is how many of the hairs have the colour other=, where hair grows by numbers", "root= and tip= by line" if drawn else "other=(170, 165, 160)")
-            job = {k: by.pop(k) for k in ("strands", "seed", "vary") if k in by}
+            job = {k: by.pop(k) for k in ("strands", "seed", "vary", "edge") if k in by}
             for k, x in by.items():
                 if k == drawn:
                     continue
@@ -1718,7 +1718,10 @@ class Mesh:
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
             skin = {"v": self.v, "f": self.f.astype(np.uint32), **({} if "locks" in by else self._painted_on())}
             r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **({"head": True} if head else {}), **job)
-            return self._worn(r, mat, real)
+            o, ends = self._worn(r, mat, real), {k: r["arrays"][k].reshape(-1) for k in ("edge_in", "edge_over", "edge_like") if k in r["arrays"]}
+            if ends:
+                o.grew = {"v": skin["v"], "f": skin["f"], **by, **ends}
+            return o
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
         o = self.comb(kind, mat=mat, tris=tris, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
