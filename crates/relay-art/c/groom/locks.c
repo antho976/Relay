@@ -242,7 +242,9 @@ static void tile_some(void *of, size_t from, size_t to) {
                 const float lean = was >= 0.f ? fabsf(x - was) : 0.f, half = 0.5f * hair_px * h.thin * mix(1.f, 0.40f, ease((t - 0.4f) / 0.6f)) + 0.5f * leastf(lean, 3.f);
                 was = x;
                 // Light goes from hair to hair and comes out pale; a flat strip has none of that, so it is painted in.
-                const V3 c = mul(tinted(&l, &h, sqrtf(t)), shade * mix(0.80f, 1.f, ease(u * 5.f)));
+                const V3 hue = tinted(&l, &h, sqrtf(t));
+                const float gray = (hue.c[0] + hue.c[1] + hue.c[2]) / 3.f;
+                const V3 c = mul(lerp(hue, v3(gray, gray, gray), 0.28f), shade * mix(0.80f, 1.f, ease(u * 5.f)));
                 for (float at = mostf(floorf(x - half), 0.f); at < x + half && at < (float)WIDE_PX; at += 1.f) {
                     const float cover = withinf(leastf(at + 1.f, x + half) - mostf(at, x - half), 0.f, 1.f);
                     if (cover <= 0.f) continue;
