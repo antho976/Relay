@@ -6,3 +6,5 @@
 
 /// `under` of `with` is not looked at: nothing lies under them but the skin.
 GroomWefts groom_crop(Mem *m, const GroomHairs *h, const GroomWeftWith *with);
+/// How much of all their length is in curls, 0 to 1.
+float groom_curls(const GroomHairs *h);

@@ -155,8 +155,8 @@ size_t groom_hue_of(const GroomHues *h, const GroomStrip *s, float luck);
 float groom_hues_apart(const GroomHues *h, size_t a, size_t b);
 GroomSheet groom_sheet_hued(Mem *m, const GroomSheet *s, const GroomHue *h, const V3 *flat);
 /// bunch.c: the strips of a coat of a maker's own numbers for each share of so many triangles, and their pictures, and in `notes` what of it cannot look as it
-/// should; light: how light those are; hues: NULL, or its colours go into the pictures, and these they are; and of lines that are hairs themselves.
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light, Words *notes);
+/// should; light: how light those are; few: whether there are too few triangles for it; hues: NULL, or its colours go into the pictures, and these they are; and of lines that are hairs themselves.
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light, bool *few, Words *notes);
 GroomStrips groom_lone(Mem *m, const Groom *g, const GroomPosed *p, size_t tris);
 GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32_t seed, size_t wide, size_t high, float rough);
 

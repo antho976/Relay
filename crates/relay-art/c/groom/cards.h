@@ -18,8 +18,9 @@ LIST(GroomStirred, GroomStirreds);
 typedef struct { V3s at, up, side; V2s uv; Hangs hang; Tris tris; GroomStirreds stir; Floats open; V4s tone; } GroomPiece;
 LIST(GroomPiece, GroomPieces);
 /// All the hair of one material: a piece for the model and one for each of its sparser versions, its pictures, `size` a side and made of so many
-/// drawings, its material as a .glb says it, but for the pictures, and where it cannot look as it should, and what mends that.
-typedef struct { const char *mat; GroomPieces lods; GroomPics files; uint32_t size; size_t drawings; Json said; Words notes; } GroomCards;
+/// drawings, its material as a .glb says it, but for the pictures, and where it cannot look as it should, and what mends that. few: so few
+/// triangles for a maker's own coat that each strip is far wider than its hair asks.
+typedef struct { const char *mat; GroomPieces lods; GroomPics files; uint32_t size; size_t drawings; Json said; Words notes; bool few; } GroomCards;
 LIST(GroomCards, GroomCardsList);
 
 /// What a coat's layers need that rig/ makes: `Figure::fewer`, a figure with about so many triangles. false: it cannot be. pictured: the colours of a

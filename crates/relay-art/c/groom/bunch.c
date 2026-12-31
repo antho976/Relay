@@ -271,7 +271,7 @@ static Bared bared(const Coat_ *c) {
 }
 /// How far off a picture whose dots are so large is as sharp as what sees it: 1080 dots high through a lens of 50 mm.
 static float sharp_from(float dot_) { return dot_ * 1080.f * 50.f / 36.f; }
-static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wider, Words *notes) {
+static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wider, bool *few, Words *notes) {
     enum { NEAR_ = 40 };                                        // centimetres from which it is to hold
     const char *what = c->g->mat;
     const double own = tris_for(&c->few[GUARD], OF[GUARD].slim, OF[GUARD].over, 1.f, 1.f) / (double)OF[GUARD].part;
@@ -285,7 +285,8 @@ static void noted(Mem *m, const Coat_ *c, const Leads *l, double said, float wid
         float all = 0.f, stood = 0.f;
         for (size_t i = 0; i < order.n; i++) { const Lead *a = &AT(*l, AT(order, i).v); const float covers = a->half * a->long_; all += covers; stood += covers * ease((a->long_ - 0.006f) / 0.009f); }
         const float stands = stood / mostf(all, 1e-12f), seen = wider * stands;
-        if (seen > 1.6f)
+        *few = seen > 1.6f;
+        if (*few)
             PUSH(m, *notes, rig_words(m, "%s: %.0f triangles are few for so much coat: each strip is %.1f times as wide as its hair asks and shows by itself from nearer than %.1f m; tris=%.0f mends it", what, said, (double)wider, (double)NEAR_ / 100. * (double)seen, ceil(own * (double)stands / 1.25 / 10000.) * 10000.));
         const Lead *a = &AT(*l, AT(order, order.n - 1 - order.n / 20).v);
         const float from = mostf(sharp_from(a->long_ / (a->long_ > 0.032f ? 512.f : 256.f)) / 2.f, sharp_from(2.f * a->half / 120.f));
@@ -592,7 +593,7 @@ static void in_hues(Mem *m, Mem *pics, uint32_t seed, const Drawns *drawn, const
     for (size_t i = 0; i < is.n; i++) PUSH(pics, *sheets, AT(is, i));
     mem_close(&own);
 }
-void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light_, Words *notes) {
+void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, double tris, double said, Reals shares, unsigned threads, GroomStripsList *out, GroomSheets *sheets, GroomHues *hues, float *light_, bool *few, Words *notes) {
     Mem own;
     mem_open(&own);
     const Coat_ c = coat_of(&own, g, p);
@@ -608,7 +609,7 @@ void groom_bunches(Mem *m, Mem *pics, const Groom *g, const GroomPosed *p, doubl
         const float share_ = (float)(AT(shares, x) / AT(shares, 0));
         float wider[SORTS];
         const Leads leads = leads_of(&own, &c, tris * AT(shares, x), share_, wider);
-        if (!x) { Words some = {0}; noted(&own, &c, &leads, said, wider[GUARD], &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
+        if (!x) { Words some = {0}; noted(&own, &c, &leads, said, wider[GUARD], few, &some); for (size_t i = 0; i < some.n; i++) PUSH(m, *notes, rig_words(m, "%s", AT(some, i))); }
         const Groom led = led_by(&own, g, &leads);
         const GroomStrands lines = groom_strands(&own, &led, p, 1, threads);
         if (!x) {
