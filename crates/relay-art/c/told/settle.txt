@@ -1,4 +1,4 @@
-Your own mesh as cloth: the same points and UVs come back fallen. Metres, Z up
+Your own mesh as cloth: the same points and UVs come back fallen (thick, finer: more; from, share (n, 3): your points by them). Metres, Z up
 np.savez("w/sack.npz", v=V, f=F, uv=UV, pin=[0, 9])
 r = json.loads(check_output(["relay-art", "settle", "w/sack.npz", "on=w/arm.glb", "rough=true"]))
 V = np.load(r["out"])["v"]      # rough: seconds, other folds

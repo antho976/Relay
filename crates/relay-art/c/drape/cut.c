@@ -5,7 +5,8 @@
 /// A place of the pattern that a point of the cloth has, and which piece of it that is: what hangs together without a seam.
 typedef struct { D3 at; uint32_t piece; } Copy;
 LIST(Copy, Copies);
-struct DrapePattern { const DrapeCloth *c; Ids from, sewn, first, by; Copies all; double loose; };
+/// `twice`: the points where a piece is sewn to itself, as a sleeve is along its long seam.
+struct DrapePattern { const DrapeCloth *c; Ids from, sewn, first, by, twice; Copies all; double loose; };
 
 double drape_cut_side(const DrapeCloth *c, size_t t, int k) {
     const int n = (k + 1) % 3;
@@ -61,6 +62,9 @@ const DrapePattern *drape_pattern(Mem *m, const DrapeCloth *c, const DrapeFew *f
             if (q == o->all.n) PUSH(m, o->all, p);
         }
         if (o->all.n > first + 1) PUSH(m, o->sewn, (uint32_t)i);
+        bool own = false;
+        for (size_t q = first + 1; q < o->all.n && !own; q++) for (size_t r = first; r < q; r++) own |= AT(o->all, q).piece == AT(o->all, r).piece;
+        if (own) PUSH(m, o->twice, (uint32_t)i);
     }
     PUSH(m, o->from, (uint32_t)o->all.n);
     // Whose each sewn point is.
@@ -89,6 +93,13 @@ uint32_t drape_cut_piece(const DrapePattern *o, uint32_t a, uint32_t b, uint32_t
     }
     return NOT_ONE;
 }
+/// Straight from the one to the other within that piece, or MOST.
+static double within_it(const DrapePattern *o, uint32_t piece, uint32_t a, uint32_t b) {
+    double far = MOST;
+    for (uint32_t i = AT(o->from, a); i < AT(o->from, a + 1); i++) for (uint32_t j = AT(o->from, b); j < AT(o->from, b + 1); j++)
+        if (AT(o->all, i).piece == piece && AT(o->all, j).piece == piece) far = least(far, dlen(dsub(AT(o->all, i).at, AT(o->all, j).at)));
+    return far;
+}
 double drape_cut_in(const DrapePattern *o, uint32_t piece, uint32_t a, uint32_t b) {
     double far = MOST;
     size_t other = 0;
@@ -96,7 +107,13 @@ double drape_cut_in(const DrapePattern *o, uint32_t piece, uint32_t a, uint32_t 
         if (AT(o->all, i).piece != AT(o->all, j).piece) continue;
         if (AT(o->all, i).piece == piece) far = least(far, dlen(dsub(AT(o->all, i).at, AT(o->all, j).at))); else other++;
     }
-    return other && far < MOST ? far : 0.;
+    if (!other || !(far < MOST)) return 0.;
+    // On either side of the seam by which the piece is sewn to itself they are far apart in it, and a step in the cloth.
+    for (size_t i = 0; i < o->twice.n; i++) {
+        const double x = within_it(o, piece, a, AT(o->twice, i));
+        if (x < far) far = least(far, x + within_it(o, piece, AT(o->twice, i), b));
+    }
+    return far;
 }
 double drape_cut_far(const DrapePattern *o, uint32_t a, uint32_t b, uint32_t la, uint32_t lb) {
     double far = straight(o, a, b);
@@ -105,5 +122,18 @@ double drape_cut_far(const DrapePattern *o, uint32_t a, uint32_t b, uint32_t la,
         const double x = straight(o, a, AT(o->by, i));
         if (x < far) far = least(far, x + straight(o, AT(o->by, i), b));
     }
-    return far < MOST ? far : dlen(dsub(AT(o->c->at, a), AT(o->c->at, b))) * o->loose;
+    const double laid = dlen(dsub(AT(o->c->at, a), AT(o->c->at, b))) * o->loose;
+    // Where the seams of a sleeve and of a side come to the armhole near each other, the way goes over two of them: a long way round is held against those.
+    if (far > laid * 2. && la != NOT_ONE && lb != NOT_ONE) for (size_t i = 0; i < o->sewn.n; i++) {
+        const uint32_t p = AT(o->sewn, i);
+        const double x = straight(o, a, p);
+        if (!(x < far)) continue;
+        far = least(far, x + straight(o, p, b));
+        for (size_t j = 0; j < o->sewn.n; j++) {
+            const uint32_t q = AT(o->sewn, j);
+            const double y = straight(o, q, b);
+            if (x + y < far) far = least(far, x + y + straight(o, p, q));
+        }
+    }
+    return far < MOST ? far : laid;
 }

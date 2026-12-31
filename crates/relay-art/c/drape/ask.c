@@ -110,6 +110,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
     if ((why = bodies_of(m, ask, by, &u, &on))) return why;
     DrapeMore more = {0};
     const size_t given = f.at.n;
+    size_t front = 0;
     for (int k = 0; k < (int)times; k++) {
         if (c.tris.n > DRAPE_MOST / 4) return drape_why(m, "finer=%.0f makes over %d triangles of it", times, DRAPE_MOST);
         finer(m, &c, &more);
@@ -120,6 +121,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
     if ((why = drape_settle(m, &c, on.p, on.n, &set, by->threads, &e))) return why;
     if (thick > 0.) {
         const size_t n = e.at.n;
+        front = n;
         const Ids was = more.of;
         D3 lo = d3(MOST, MOST, MOST), hi = d3(-MOST, -MOST, -MOST);
         for (size_t i = 0; i < c.at.n; i++) { lo = dleast(lo, AT(c.at, i)); hi = dmost(hi, AT(c.at, i)); }
@@ -135,6 +137,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
         for (size_t i = 0; i < n; i++) { PUSH(m, more.between, (Edge){{(uint32_t)i, (uint32_t)i}}); PUSH(m, e.stretch, AT(e.stretch, i)); }
     }
     more.tris = c.tris;
+    more.front = front;
     if ((why = drape_written(mem, &f, e.at, more.of.n ? &more : NULL, e.stretch, &out->file))) return drape_why(m, "%s: %s", path, why);
     out->given = given;
     out->points = e.at.n;

@@ -894,6 +894,8 @@ class Mesh:
 
     def carried(self, x):
         """Numbers at the points of the mesh this was made of (of several: one after another), at the points of this one."""
+        if "whence" not in self.__dict__:
+            raise Wrong("carried: this mesh was not made of another", "it is for what plate(), tailored(), settled(finer=, thick=), fewer() and the like give back")
         corners, share = self.whence
         x = np.asarray(x)
         return np.einsum("nk,nk...->n...", share, x[corners])
@@ -933,28 +935,43 @@ class Mesh:
         p = np.asarray(p, np.float32)
         return _job("onto", [{**self._arrays("mat"), "p": p.reshape(-1, 3)}], photos=[str(photo)])["arrays"]["xy"].reshape(p.shape)
 
-    def smooth(self, size):
-        """A copy whose form is rounded off where it is finer than so many metres, and as large as it was; the rest of it stays."""
-        if not (np.ndim(size) == 0 and 0 < size < np.inf):
-            raise Wrong(f"smooth({size!r}): how fine a form goes is in metres, over 0", "smooth(.01) takes off what is finer than a centimetre")
+    def smooth(self, size, on=(), gap=.001):
+        """A copy whose form is rounded off where it is finer than so many metres, and as large as it was; the rest of it stays. size: one, or by point, 0 where nothing is to go.
+        on=[meshes]: it stays gap clear of what it lies on, as cloth that is ironed: o.smooth(.008, on=[body])."""
+        by = np.asarray(size, np.float64)
+        if by.shape not in ((), (len(self.v),)) or not np.isfinite(by).all() or by.min() < 0 or not by.max() > 0:
+            raise Wrong(f"smooth({size!r}): how fine a form goes is in metres, over 0" if by.ndim == 0 else f"smooth: size is {by.shape}, and it is metres, one or for each of its {len(self.v)} points, over 0 somewhere", "smooth(.01) takes off what is finer than a centimetre")
+        by, size = by if by.ndim else None, by.max()
         v, f = self.v.astype(np.float64), self.f
         _, one, to = np.unique(v, axis=0, return_index=True, return_inverse=True)      # one point where corners meet
         to = to.reshape(-1)
         e = to[np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])]
-        e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], 1) @ np.int64([len(one), 1]))
+        e, times = np.unique(np.sort(e[e[:, 0] != e[:, 1]], 1) @ np.int64([len(one), 1]), return_counts=True)
         a, b = e // len(one), e % len(one)
         x, many = v[one], len(one)
         long = np.median(np.linalg.norm(x[a] - x[b], axis=1))
-        near = np.maximum(np.bincount(a, minlength=many) + np.bincount(b, minlength=many), 1)[:, None]
+        # An open edge is evened along itself alone: what lies inward of it, here one point and there two, would make it wavy.
+        edge = np.zeros(many, bool)
+        edge[np.r_[a[times == 1], b[times == 1]]] = True
+        to_a, to_b = (np.float64(~edge[k] | (times == 1)) for k in (a, b))
+        near = np.maximum(np.bincount(a, to_a, many) + np.bincount(b, to_b, many), 1)[:, None]
         turns = int(np.clip(np.ceil(7 * (size / (2 * np.pi * long)) ** 2), 1, 600))
+        rate = .7 if by is None else .7 * ((by[one] / size) ** 2)[:, None]
 
         def calm(x):
             for _ in range(turns):
-                x = x + .7 * (np.stack([np.bincount(a, x[b, k], many) + np.bincount(b, x[a, k], many) for k in range(3)], 1) / near - x)
+                x = x + rate * (np.stack([np.bincount(a, x[b, k] * to_a, many) + np.bincount(b, x[a, k] * to_b, many) for k in range(3)], 1) / near - x)
             return x
         # What the large form lost is given back.
         soft = calm(x)
         x = soft + calm(x - soft)
+        on = [on] if isinstance(on, Mesh) else list(on)
+        for _ in range(3 if on else 0):
+            a = ask("rays", path=npz(o=np.float32(x)), on=on, far=float(max(4 * gap, size)))["arrays"]
+            hit = np.flatnonzero(a["body"] >= 0)
+            deep = np.einsum("ij,ij->i", x[hit] - a["p"][hit], a["n"][hit])
+            low = deep < gap
+            x[hit[low]] += a["n"][hit[low]] * (gap - deep[low])[:, None]
         return self.copy(v=x[to].astype(np.float32), n=None)
 
     def _named(self, along):
@@ -1041,6 +1058,51 @@ class Mesh:
         d[np.concatenate(lines)] = 0
         return d
 
+    def by_line(self, name):
+        """far, along, side, (n,) each: how many metres each point lies from a line of m.lines (a seam of tailored(), a line of ra.sheet()), how far along it the nearest place is, and
+        1 or -1 for the two sides of it, 0 on it: the fold of a felled seam, its stitches, puckers, a rubbed edge. Baked by=, far * sign(side) is true near the line.
+        name: one of them, a list of them, or edges (k, 2) of your own."""
+        lines = self.__dict__.get("lines", {})
+        if isinstance(name, str) and name not in lines:
+            raise Wrong(f"by_line({name!r}): its lines are {', '.join(map(str, lines)) or 'none'}")
+        if isinstance(name, (list, tuple)) and name and all(isinstance(x, str) for x in name):
+            if lost := [x for x in name if x not in lines]:
+                raise Wrong(f"by_line: {lost[0]!r} is none of its lines: {', '.join(map(str, lines)) or 'none'}")
+            name = np.concatenate([lines[x] for x in name])
+        e = np.asarray(lines[name] if isinstance(name, str) else name)
+        if e.ndim != 2 or e.shape[1] != 2 or not len(e) or e.dtype.kind not in "iu" or e.min() < 0 or e.max() >= len(self.v):
+            raise Wrong(f"by_line: a line is {e.shape} of {e.dtype}, and it is edges (k, 2), numbers of its {len(self.v)} points")
+        near = {}
+        for a, b in e.tolist():
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        left, chains = {(min(a, b), max(a, b)) for a, b in e.tolist() if a != b}, []
+        for x in sorted(near, key=lambda x: (len(near[x]) == 2, x)):       # ends first, then what closes
+            for y in near[x]:
+                if (min(x, y), max(x, y)) not in left:
+                    continue
+                line = [x]
+                while True:
+                    y = next((k for k in near[line[-1]] if (min(line[-1], k), max(line[-1], k)) in left), None)
+                    if y is None or len(line) > 1 and len(near[line[-1]]) != 2:
+                        break
+                    left.discard((min(line[-1], y), max(line[-1], y)))
+                    line.append(y)
+                chains.append(line)
+        v, n = self.v.astype(np.float64), self.point_ways()
+        d, which, at, _ = strokes(v, [v[c] for c in chains], where=True)
+        far_, along, side = np.maximum(d, 0).astype(np.float64), np.zeros(len(v)), np.zeros(len(v))
+        for i, c in enumerate(chains):
+            on = np.flatnonzero(which == i)
+            p = v[c]
+            far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+            k = np.clip(np.floor(at[on]).astype(np.int64), 0, len(c) - 2)
+            to = p[k] + (p[k + 1] - p[k]) * (at[on] - k)[:, None]
+            along[on] = np.interp(at[on], np.arange(len(c)), far)
+            side[on] = np.where(np.einsum("ij,ij->i", v[on] - to, np.cross(n[np.asarray(c)[k]], p[k + 1] - p[k])) < 0, -1, 1)
+        far_[np.unique(e)] = side[np.unique(e)] = 0
+        return far_, along, side
+
     def _rims(self):
         """Its open edges end to end, as numbers of points: as few lines as may be; one that closes ends where it began."""
         e, _ = self._edge()
@@ -1086,6 +1148,21 @@ class Mesh:
         of = np.concatenate([np.arange(many), np.arange(many), *[k] * len(ring)])
         o = Mesh(np.concatenate([v, v - n * t, *ring]), np.concatenate(f), c=None if m.c is None else m.c[of], mat=np.concatenate([m.mat, m.mat, *[m.mat[at]] * (2 * len(rows) - 2)]), mats=m.mats)
         o.whence, o.looks = (np.repeat(of[:, None], 3, 1), np.tile([1., 0, 0], (len(of), 1))), dict(m.looks)
+        if m.uv is not None:
+            # The back has the front's own; the rim goes on from the edge by how far it is round it, as cloth turned in does.
+            c = m.f[at] == e[:, :1]
+            a = m.uv[at, c.argmax(1)]
+            b = m.uv[at, (m.f[at] == e[:, 1:]).argmax(1)]
+            w = np.stack([b[:, 1] - a[:, 1], a[:, 0] - b[:, 0]], 1)
+            long = np.linalg.norm(v[e[:, 1]] - v[e[:, 0]], axis=1)[:, None]
+            w = np.where(long > 1e-9, w / np.maximum(long, 1e-9), 0)
+            turn = m.uv[at]
+            w *= np.where((turn[:, 1, 0] - turn[:, 0, 0]) * (turn[:, 2, 1] - turn[:, 0, 1]) - (turn[:, 1, 1] - turn[:, 0, 1]) * (turn[:, 2, 0] - turn[:, 0, 0]) < 0, -1, 1)[:, None]
+            step, uv = r * 2 * from_ / steps, [m.uv, m.uv[:, ::-1]]
+            for i in range(len(rows) - 1):
+                x, y = w * step * i, w * step * (i + 1)
+                uv += [np.stack([b + x, a + x, a + y], 1), np.stack([b + x, a + y, b + y], 1)]
+            o.uv = np.concatenate(uv).astype(np.float32)
         o.side = np.concatenate([np.ones(many), -np.ones(many), np.zeros(len(ring) * len(k))])
         if "lines" in self.__dict__:
             o.lines = {n: x.copy() for n, x in self.lines.items()}
@@ -1140,7 +1217,7 @@ class Mesh:
 
     # ---- jobs of its own
     def settled(self, on=(), **options):
-        """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
+        """This mesh as cloth, fallen on meshes: the same points in the same order; thick= and finer= add more behind them, and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
@@ -1150,12 +1227,118 @@ class Mesh:
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
         if len(of["f"]) != len(self.f):         # finer= and thick= make more of them
-            o = Mesh(of["v"], of["f"], uv=of.get("uv"), mats=self.mats)
+            o = Mesh(of["v"], of["f"], uv=of.get("uv"), mat=self.mat[of["of"].reshape(-1)], mats=self.mats)
+            o.whence, o.looks, o.side = (of["from"].astype(np.int64), of["share"]), dict(self.looks), of["side"].reshape(-1)
+            if self.c is not None:
+                o.c = np.rint(o.carried(self._shades())).astype(np.uint8)
+            if "lines" in self.__dict__:
+                o.lines = dict(self.lines)
+        else:
+            many = np.arange(len(self.v))
+            o.whence = np.repeat(many[:, None], 3, 1), np.tile([1., 0, 0], (len(many), 1))
         said = {k: a[k] for k in ("wrong", "s") if k in a}
         drawn = _drawn_out(o.v, o.f, o.uv) if o.uv is not None and not said.get("wrong") else None      # what went wrong before is its cause
         if drawn:
             said["wrong"] = [drawn]
         o.told = _shown(said)
+        return o
+
+    def tailored(self, seams, along=(0, 0, 1)):
+        """This form as cloth cut and sewn: opened along seams, each piece laid flat, its own threads straight. seams={"armhole": f, "under": (f, where)}: a seam runs where f, a function of
+        (n, 3) places or a number a point, is 0, and only where `where` is over 0. A tube wants one that opens it from edge to edge. along: the way the threads run, one, or f(p): (n, 3).
+        A copy, its triangles cut clean along the seams, with uv: metres on the flat piece, v along the threads, pieces side by side; piece by triangle; lines, edges (k, 2) by seam. Then
+        o.settled(rest=o.uv, ..) falls as such cloth does, and weave, stripes and stitches painted by uv run as cut cloth has them. told["wrong"]: what is too round to be cut without a dart."""
+        self.right()
+        if not isinstance(seams, dict):
+            raise Wrong(f"tailored: seams is a {type(seams).__name__}", 'by name: {"side": lambda p: p[:, 1], "under": (f, where)}')
+        v, f = self.v.astype(np.float64), self.f.astype(np.int64)
+        _, one, to = np.unique(v, axis=0, return_index=True, return_inverse=True)       # a point of its own for each side of a cut in a picture: sewn here
+        f, v = to.reshape(-1)[f], v[one]
+        ok = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])
+        f, of = f[ok], np.flatnonzero(ok)
+        corners, share = np.repeat(one[:, None], 3, 1), np.tile([1., 0, 0], (len(one), 1))
+        names, by = list(seams), []
+
+        def told(name, x, v=v):
+            x = np.asarray(x(v) if callable(x) else np.asarray(x)[one] if np.ndim(x) else np.full(len(v), x), np.float64)
+            if x.shape != (len(v),) or not np.isfinite(x).all():
+                raise Wrong(f"tailored: {name} gives {x.shape}{'' if np.isfinite(x).all() else ', some of it no number'}, and it is a number for each of its {len(self.v)} points")
+            return x
+        both = {}
+        for n in names:
+            x = seams[n] if isinstance(seams[n], tuple) else (seams[n], 1.)
+            if len(x) != 2:
+                raise Wrong(f"tailored: seam {n} is f, or (f, where)")
+            both[n] = x
+            by += [told(n, x[0]), told(n, x[1])]
+        by = np.stack(by, 1) if by else np.zeros((len(v), 0))
+        on = np.zeros((len(v), len(names)), bool)
+        for i in range(len(names)):
+            if i and callable(both[names[i]][0]):       # there are more points now, and some lie elsewhere
+                by[:, 2 * i] = told(names[i], both[names[i]][0], v)
+            g = by[:, 2 * i].copy()
+            e = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0, return_counts=True)
+            e, rim = e[0], e[1] == 1
+            # A point that the seam all but meets goes onto it, along that edge: no slivers.
+            t = np.abs(g[e]) / np.maximum(np.abs(g[e]).sum(1), 1e-300)[:, None]
+            open_ = np.zeros(len(v), bool)
+            open_[e[rim]] = True
+            for k in (0, 1):
+                j = np.flatnonzero((g[e[:, 0]] * g[e[:, 1]] < 0) & (t[:, k] < .22) & ~on[e[:, k]].any(1) & (rim | ~open_[e[:, k]]))
+                j = j[np.argsort(-t[j, k])]
+                a, b, w = e[j, k], e[j, 1 - k], t[j, k][:, None]
+                last = np.zeros(len(v), np.int64)
+                last[a] = np.arange(len(a))
+                j = last[a] == np.arange(len(a))
+                a, b, w = a[j], b[j], w[j]
+                v[a], by[a] = v[a] + (v[b] - v[a]) * w, by[a] + (by[b] - by[a]) * w
+                g[a] = 0
+            g[np.abs(g) < 1e-9 * max(np.abs(g).max(), 1e-300)] = 0
+            by[g == 0, 2 * i] = 0
+            cut = np.flatnonzero(g[e[:, 0]] * g[e[:, 1]] < 0)
+            a, b = e[cut].T
+            w = (g[a] / (g[a] - g[b]))[:, None]
+            new, many = np.full(len(e), -1), len(v)
+            new[cut] = many + np.arange(len(cut))
+            # What the new points are made of, as shares of the old ones': six corners at the most, and the three that matter most of them.
+            c, s_ = np.concatenate([corners[a], corners[b]], 1), np.concatenate([share[a] * (1 - w), share[b] * w], 1)
+            k = np.argsort(-s_, 1, kind="stable")[:, :3]
+            c, s_ = np.take_along_axis(c, k, 1), np.take_along_axis(s_, k, 1)
+            corners, share = np.concatenate([corners, c]), np.concatenate([share, s_ / s_.sum(1, keepdims=True)])
+            v, by = np.concatenate([v, v[a] * (1 - w) + v[b] * w]), np.concatenate([by, by[a] * (1 - w) + by[b] * w])
+            on = np.concatenate([on, on[a] & on[b]])
+            by[many:, 2 * i] = 0
+            on[:, i] |= by[:, 2 * i] == 0
+            g = by[:, 2 * i]
+            key = lambda x, y: np.searchsorted(e[:, 0] * many + e[:, 1], np.minimum(x, y) * many + np.maximum(x, y))
+            sign = np.sign(g[f])
+            two = (sign.max(1) > 0) & (sign.min(1) < 0)
+            keep, x, q, src = f[~two], f[two], sign[two], of[two]
+            flat = (q == 0).any(1)
+            # The corner on the line first; else the one alone on its side.
+            first = np.where(flat, (q == 0).argmax(1), (q == -np.sign(q.sum(1))[:, None]).argmax(1)) if len(q) else np.zeros(0, int)
+            a, b, c = (x[np.arange(len(x)), (first + r) % 3] for r in range(3))
+            p = new[key(b[flat], c[flat])]
+            y, z = new[key(a[~flat], b[~flat])], new[key(a[~flat], c[~flat])]
+            A, B, C = a[~flat], b[~flat], c[~flat]
+            f = np.concatenate([keep, np.stack([a[flat], b[flat], p], 1), np.stack([a[flat], p, c[flat]], 1), np.stack([A, y, z], 1), np.stack([y, B, C], 1), np.stack([y, C, z], 1)])
+            of = np.concatenate([of[~two], src[flat], src[flat], *[src[~flat]] * 3])
+        e = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0)
+        lines = {}
+        for i, n in enumerate(names):
+            x = e[on[e, i].all(1)]
+            w = both[n][1]
+            lines[n] = x[(told(n, w, v[x].mean(1)) if callable(w) and len(x) else by[x, 2 * i + 1].sum(1)) > 0]
+        lost = [n for n, x in lines.items() if not len(x)]
+        if lost:
+            raise Wrong(f"tailored: seam {', '.join(map(str, lost))} is nowhere on it: its function is not 0 there" if not on[:, names.index(lost[0])].any() else f"tailored: seam {', '.join(map(str, lost))}: where= is not over 0 anywhere on it")
+        way = np.asarray(along(v[f].mean(1)) if callable(along) else along, np.float64)
+        if way.shape not in ((3,), (len(f), 3)) or not np.isfinite(way).all():
+            raise Wrong(f"tailored: along is {way.shape}, and it is one way (3,), or a function of (n, 3) places that gives (n, 3)")
+        r = _job("tailored", [{"v": v.astype(np.float32), "f": f.astype(np.uint32), "along": np.broadcast_to(way, (len(f), 3)).astype(np.float32), **({"cut": np.concatenate(list(lines.values())).astype(np.uint32)} if lines else {})}])
+        o = Mesh(v.astype(np.float32), f, uv=r["arrays"]["uv"], mat=self.mat[of], mats=self.mats)
+        o.piece, o.pull, o.lines, o.whence, o.looks = r["arrays"]["piece"].reshape(-1).astype(np.int64), r["arrays"]["pull"].reshape(-1), lines, (corners, share), dict(self.looks)
+        o.told = _shown({k: r[k] for k in ("wrong",) if k in r})
         return o
 
     def taut(self, through, wide=.03, deep=None, spread=None, closed=False, on=(), gap=.0005, step=None):
@@ -1190,7 +1373,7 @@ class Mesh:
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
         face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
-        by: your own numbers by point of high's, {"warts": (n,) or (n, k)}: each a picture of floats under its name, carried past the pieces' edges. One that runs round
+        by: your own numbers by point of high's, {"warts": (n,) or (n, k)}, or by corner, (m, 3, k), as the uv of cut cloth is: {"cloth": o.uv}: each a picture of floats under its name, carried past the pieces' edges. One that runs round
         and begins again: {"along": (x, P)}, P its whole turn (one, or by point).
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
@@ -1209,6 +1392,15 @@ class Mesh:
                 a = (a / turn - first) * 2 * np.pi
                 x = np.stack([np.cos(a), np.sin(a), np.broadcast_to(turn, a.shape)], 1)
             kept[k] = np.asarray(x, np.float32)
+        if any(x.ndim == 3 for x in kept.values()):
+            # By corner: each corner a point of its own, shaded as it was.
+            for k, x in kept.items():
+                if x.ndim == 3 and x.shape[:2] != of.f.shape:
+                    raise Wrong(f"by: {k} is {x.shape}, and by corner it is ({len(of.f)}, 3, k)")
+            n = of.n if of.n is not None else of.normals(sharp).n
+            kept = {k: x.reshape(-1, x.shape[2]) if x.ndim == 3 else x[of.f.reshape(-1)] if len(x) == len(of.v) else x for k, x in kept.items()}
+            of = of.copy(v=of.v[of.f.reshape(-1)], f=np.arange(of.f.size).reshape(-1, 3), n=n, c=None if of.c is None else of.c[of.f.reshape(-1)], uv=of.uv, bones=None, joints=None, weights=None)
+            files[-1] = of._arrays("n", "mat", "c")
         for k, x in kept.items():
             if x.ndim not in (1, 2) or len(x) != len(of.v):
                 raise Wrong(f"by: {k} is {x.shape}, and it is ({len(of.v)},) or ({len(of.v)}, k), a number or more a point" + (" of high's" if high is not None else ""))

@@ -56,6 +56,7 @@ LIST(DoorLine, DoorLines);
 bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, const DoorLines *lines, DoorLines *kept, unsigned threads, Mesh *out);
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
+const char *door_tailored(Door *d);         // tailored.c: the flat pieces of cloth a form is cut from
 const char *door_onto(Door *d);             // onto.c: reads a photograph's camera in `root`
 const char *door_outlined(Door *d);         // outlined.c: no mesh, but what each pixel of a field's picture met
 const char *door_sheet(Door *d);            // sheet.c: no mesh, but lines and how long ways are

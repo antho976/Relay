@@ -114,8 +114,9 @@ Why drape_read(Mem *m, const void *file, size_t n, bool y_up, double scale, Drap
 /// Its arrays for a cloth, by name: pin, hold, slack, stiff, weight, press, packed, rest, way, seams, cords (points in order, -1 between two), tight. `of`: whose points they
 /// are for. What `to` has already stays.
 Why drape_arrays(Mem *m, const DrapeFile *of, const void *npz, size_t n, DrapeCloth *to);
-/// More points than there were: which two old ones each new one is between, and which old triangle each new one is of.
-typedef struct { Tris tris; Edges between; Ids of; } DrapeMore;
+/// More points than there were: which two old ones each new one is between, and which old triangle each new one is of; `front`: so many points
+/// are its front, and as many behind them; 0: a sheet. An .npz is given it too: from (n, 3), share (n, 3): which given points each is made of; of (m,), side (n,): 1 front, -1 back.
+typedef struct { Tris tris; Edges between; Ids of; size_t front; } DrapeMore;
 /// The same file with its points at `at`, and `stretch` beside them where it is an .npz. `more`: NULL where it has the points it had; else .npz only.
 Why drape_written(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more, Floats stretch, Bytes *out);
 /// An .npz of `many` arrays as long as each other, of `each` numbers of four bytes a row: kinds 'f' or 'i', a letter for each.
