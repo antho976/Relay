@@ -126,6 +126,14 @@ static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s 
 static const char CRATE_[] = "a = Asset(\"SM_Crate\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\nb = Asset(\"SM_Pole\")\nb.lathe([(0, 0), (.02, 0), (.02, .3), (0, .3)], \"Steel\")\nb.texture({\"Steel\": tex.like(\"steel\")}, size=64)\nb.done(lods=[.5])\nput(\"SM_Crate\", (1, 0, 0))\nput(\"SM_Pole\", (1, 0, .04), 30)\n";
 static const char *fmt3(Mem *m, const char *a, const char *b) { return jot_fmt(m, "%s/%s", a, b); }
 static void put(const char *path, const void *p, size_t n) { Wrong w; if (!file_save(path, p, n, &w)) SAY("%s\n", w.why); }
+/// The name of one for mkdtemp: where TMPDIR says, so that whoever runs this can clear up after a run that was ended. A socket lies in it, whose whole name has
+/// 107 bytes at the most, so under a TMPDIR of a long name it is in /tmp after all.
+enum { ROOM = 96 };
+static void room_in(char to[ROOM], const char *name) {
+    const char *in = getenv("TMPDIR");
+    if (!in || in[0] != '/' || strlen(in) > 60) in = "/tmp";
+    snprintf(to, ROOM, "%s/%s", in, name);
+}
 /// A folder of this program's own with what the calls are about in it.
 static const char *work_in(Mem *m, char dir[]) {
     if (!mkdtemp(dir)) SAY("no folder\n");
@@ -223,12 +231,14 @@ static Text asked_here(Mem *m, uint32_t *s, size_t which, const char *dir, uint3
     const Text t = asked(m, s, which, jot_fmt(m, "%s/work", SAME), k);
     const size_t n = sizeof SAME - 1;
     Bytes o = {0};
-    for (size_t i = 0; i < t.n; i++) PUSH(m, o, (uint8_t)t.p[i]);
-    for (size_t i = 0; i + n <= o.n; i++) if (!memcmp(o.p + i, SAME, n)) memcpy(o.p + i, dir, n);
+    for (size_t i = 0; i < t.n;) {
+        if (i + n <= t.n && !memcmp(t.p + i, SAME, n)) { bytes_put(m, &o, dir, strlen(dir)); i += n; }
+        else PUSH(m, o, (uint8_t)t.p[i++]);
+    }
     return (Text){(const char *)o.p, o.n};
 }
 static void calls(int many, uint32_t s) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     size_t told = 0, refused = 0, none = 0;
     mem_open(&m);
@@ -290,7 +300,7 @@ static void strewn_glb(Mem *m, const char *to, int many, bool none) {
     put(to, out.p, out.n);
 }
 static void adopts(void) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Bytes b = {0};
     Wrong w;
@@ -361,7 +371,7 @@ static void adopts(void) {
 }
 /// A file whose parts all have one list of points, as exporters write it: what is asked of it takes room for its points, not for parts times points.
 static void shared(int parts) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     enum { POINTS = 2500 };
     Mem m;
     Bytes data = {0}, js = {0}, out = {0};
@@ -397,7 +407,7 @@ static void shared(int parts) {
 }
 /// Bones put into a mesh of the maker's own arrays, and into one that had some: written, read again with those bones, and what cannot be is told.
 static void putin(void) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -433,7 +443,7 @@ static void putin(void) {
 }
 /// A figure's file with very many materials and clips: to find one of them, or to tell which there are, takes room for the names, not for their square.
 static void listed(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Bytes b = {0};
     Wrong w;
@@ -492,7 +502,7 @@ static void *one(void *of) {
     return NULL;
 }
 static void side(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     LIST(One, Some);
     LIST(pthread_t, Threads);
@@ -531,7 +541,7 @@ static void tiles(unsigned threads) {
         "tex.tile(\"T_Clay\", tex.like(\"terracotta\"), size=128, metres=1.)\ntex.tile(\"T_Brass\", tex.like(\"brass\"), size=128, metres=1.)\n"
         "a = Asset(\"SM_Lamp\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\nb = Asset(\"SM_Crate\")\nb.box((.3, .4, .3), (0, 0, .15), \"Oak\")\nb.done()\n";
     static const char *const FILES[] = {"T_Weave_BC.png", "T_Weave_N.png", "T_Steel_BC.png", "T_Steel_N.png", "T_Steel_ORM.png", "T_Wood_BC.png", "T_Clay_ORM.png", "T_Brass_N.png", "SM_Crate.glb", "SM_Lamp.glb"};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     Wrong bad;
@@ -556,7 +566,7 @@ static void tiles(unsigned threads) {
 /// A draft of what a cover lies on, by a service that paints its small tile, by one that has it from the shelf, and by one with no shelf.
 static void covers(unsigned threads) {
     static const char RECIPE[] = "tex.cover(\"Rock\", tex.like(\"limestone\", color=\"#d8cfbf\"))\na = Asset(\"SM_Rock\")\na.box((2, 2, 1), (0, 0, .5), \"Rock\")\na.done()\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     Wrong bad;
@@ -593,7 +603,7 @@ static void marks(unsigned threads) {
         "put(tex.decal('T_Mud', 'footprint', n=2, size=256), along=[(-2, -2), (2, -2)])\nput(tex.decal('T_Glow', 'sigil', like='glow', n=1, size=256), at=(0, 0))\n"
         "put(tex.decal('T_Rust', 'own', mat=tex.like('rust'), n=2, size=1024), at=(0, 3, 2.2))\n";
     static const char *const IS[] = {"Mud", "Glow", "Rust"};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     Wrong bad;
@@ -741,7 +751,7 @@ static pid_t daemon_of(Mem *m, const char *path, const char *shelf) {
     _exit(3);
 }
 static void daemon_(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     uint32_t s = 77;
     Text last;
@@ -782,7 +792,7 @@ static void daemon_(int many) {
     printf("%d lines, each answered or its line closed; it ended when it was told to\n", many);
 }
 static void trim(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     if (!mkdtemp(dir)) SAY("no folder\n");
     Mem m;
     size_t gone;
@@ -879,7 +889,7 @@ static size_t halves(const char *dir) {
 }
 static const char *const HOWS[] = {"crash", "abort", "place", "exit", "kill", "forever"};
 static void falls(int many, bool ends) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     // Each writes a file: what is made of it once it was stopped is what there was before.
     static const struct { const char *ask, *at; } WHAT[] = {
         {"{\"op\":\"export\",\"recipe\":\"crate.star\",\"dir\":\"out\",\"assets\":[\"SM_Crate\"]", "write"}, {"{\"op\":\"export\",\"recipe\":\"more.star\",\"dir\":\"out\"", "move"},
@@ -962,7 +972,7 @@ static void falls(int many, bool ends) {
     printf("%d stopped, each told of; nobody else had it, and nothing is left%s\n", fell, ends ? " of a daemon that was killed" : "");
 }
 static void sweep(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     if (!mkdtemp(dir)) SAY("no folder\n");
     Mem m;
     size_t halves_ = 0;
@@ -986,7 +996,7 @@ static void sweep(int many) {
 }
 /// Whoever reads what is asked is killed at it: the answer comes all the same, under its own id.
 static void hunted(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Text last;
     uint32_t s = 5;
@@ -1040,7 +1050,7 @@ static void *tallied(void *of) {
     return NULL;
 }
 static void tally(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Text last;
     mem_open(&m);
@@ -1069,7 +1079,7 @@ static const Tree *left_ask(Service *v, Mem *m, const char *root, const char *as
 static void left(void) {
     static const char ONE[] = "a = Asset(\"SM_One\")\na.box((.6, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n", WIDE[] = "a = Asset(\"SM_One\")\na.box((.9, .4, .04), (0, 0, .02), \"Oak\")\na.done()\n";
     static const char EXPORT_[] = "\"op\":\"export\",\"recipe\":\"one.star\",\"dir\":\"out\"", BRIEF_[] = "\"op\":\"brief\",\"path\":\"one.star\",\"asset\":\"SM_One\",\"set\":{\"must\":[\"a flat top\"]}";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Wrong w;
     Bytes was = {0}, now = {0};
@@ -1216,7 +1226,7 @@ static void waited(Service *v, Mem *m, const char *root, const char *folder, con
 }
 static void alone(int many) {
     enum { MANY = 16 };
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Wrong w;
     mem_open(&m);
@@ -1283,7 +1293,7 @@ static void alone(int many) {
     printf("%d at once, one after another where they must be\n", many);
 }
 static void starts(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Text last;
     mem_open(&m);
@@ -1344,7 +1354,7 @@ static pid_t serving(const char *program, const char *path, const char *shelf) {
 }
 /// Who asks on and on keeps no daemon whose program was replaced: what it took it answers, who comes after finds the next one, and it ends.
 static void follows(int many) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     int status;
     mem_open(&m);
@@ -1414,7 +1424,7 @@ static void follows(int many) {
 }
 /// The daemon is everybody's, whoever happened to start it: one agent's end was every other's.
 static void outlives(void) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     int in[2], out[2], status;
     Mem m;
     Text last;
@@ -1450,7 +1460,7 @@ static void outlives(void) {
 /// What takes seconds and is asked again by another process, under another name: the same to the byte, and from the shelf. What was changed is asked anew.
 static void again(void) {
     static const char HEAP[] = "a = Asset(\"SM_Cube\")\na.box((.3, .3, .3), at=(0, 0, .15), mat=\"Oak\")\nb = a.done()\nfor i in range(60):\n    put(b, (i %% 6 * .5, i // 6 * .5, 0))\nput(b, (0, 0, %s))\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Bytes was[2] = {{0}};
     Text held[4];
@@ -1493,7 +1503,7 @@ static void again(void) {
 }
 static void rests(void) {
     static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=1024)\na.done()\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     mem_open(&m);
@@ -1529,7 +1539,7 @@ static void rests(void) {
     printf("nothing is held, and the same is made\n");
 }
 static void own(unsigned threads) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     Bytes b = {0}, first = {0};
     Wrong w;
@@ -1622,7 +1632,7 @@ static void onto(unsigned threads) {
         {"out/SM_Low.glb", "\"high\":[]", NULL, NULL, "no heavy model"},
         {"out/SM_Low.glb", "\"high\":\"out/SM_High.glb\",\"px\":9000", NULL, NULL, "16 to 8192"},
         {"two.star", "\"high\":\"out/SM_High.glb\"", NULL, NULL, "a model's file"}};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1642,7 +1652,7 @@ static void onto(unsigned threads) {
 }
 static void clay(unsigned threads) {
     static const struct { const char *tris; bool few; } OF[] = {{"tris=300", true}, {"tris=20000", false}};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1666,7 +1676,7 @@ static bool holds(const Bytes *b, const char *is) { const size_t n = strlen(is);
 static void eyes(void) {
     static const char IS[] = "def eye(name, **more):\n    a = Asset(name)\n    a.eye(\"cat\", at=(.02, 0, 0), px=64, **more)\n    a.done(collide=\"none\")\neye(\"SM_Fine\")\neye(\"SM_Few\", round=16)\neye(\"SM_Two\", both=True)\n";
     static const struct { const char *name; uint64_t tris; } OF[] = {{"SM_Fine", 1720}, {"SM_Few", 464}, {"SM_Two", 3440}};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1711,7 +1721,7 @@ static void glass(void) {
         "w = Asset(\"SM_Rope\")\nw.add(solid.rope(path.helix(.0135, .11, 2), r=.0012), \"Red\")\nw.done(collide=\"none\")\n"
         "m = Asset(\"SM_Many\")\nfor i in range(6): m.add(solid.ball(.01, at=(i * .02, 0, 0), seg=32), \"Red\")\nm.done(collide=\"none\", tris=1800)\n"
         "e = Asset(\"SM_Rim\")\ne.add(solid.sheet([(0, 0), (.05, 0), (.05, .02), (.042, .03), (0, .03)], [[(.035 + .004 * cos(k * pi / 12), .015 + .004 * sin(k * pi / 12)) for k in range(24)]], .002).bevel(.0004), \"Red\")\ne.done(collide=\"none\")\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1758,7 +1768,7 @@ static void glass(void) {
 }
 /// Where one sees into a thing is the first its faults view shows: every such place, the largest first.
 static void torn(unsigned threads) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1783,7 +1793,7 @@ static void torn(unsigned threads) {
 }
 /// Both hands on a sword and on a halberd, on a body as wide as it is: neither the thing nor an arm goes through it, whatever the blow.
 static void both(unsigned threads) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1823,7 +1833,7 @@ static void on_photo(void) {
         {"\"op\":\"build\",\"recipe\":\"clay.star\"", "on_photo", true},
     };
     static const char CLAY[] = "c = solid.clay(seen=\"right\", unit=.005, at=(32, 56)).ball((32, 40), 16).ball((44, 40), 5, mark=\"nose\").soften([(32, 30, 6)])\na = Asset(\"SM_Clay\")\na.add(c, \"Clay\")\na.done()\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1844,7 +1854,7 @@ static void on_photo(void) {
 static void states(void) {
     static const char IS[] = "a = Asset(\"SM_Post\")\na.box((.1, .1, 1), at=(0, 0, .5), mat=\"Oak\").box((.4, .1, .1), at=(0, 0, 1.05), mat=\"Oak\")\na.done(collide=\"mesh\")\na.stages(\"damage\", rubble=0)\na.stages(\"season\")\n";
     static const char RULE[] = "[[class]]\nname = \"few\"\nmatch = [\"SM_Post*\"]\nbudget = 1\n", WHY[] = ",\"accept\":[{\"check\":\"budget\",\"of\":\"SM_Post\",\"why\":\"it stands by itself in the middle of the yard\"}]";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1872,7 +1882,7 @@ static void states(void) {
 /// Two things whose files have one name: refused, and nothing is written.
 static void twins(void) {
     static const char IS[] = "a = Asset(\"SM_Bale\")\na.add(solid.ball(.2, seg=24), \"Clay\")\na.done(lods=[.5])\nb = Asset(\"SM_Bale_LOD1\")\nb.box((.1, .1, .1), mat=\"Clay\")\nb.done()\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m; JsonWrong w; Text error;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -1887,7 +1897,7 @@ static void twins(void) {
     puts("twins: two things of one file's name are refused");
 }
 static void mixed(const char *folder, int share) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m; mem_open(&m);
     const char *root = work_in(&m, dir); Service *v = service_open(&(ServiceSet){.threads = 2, .shelf = fmt3(&m, dir, "shelf"), .keep = 1 << 20});
     static const char RULE[] = "[defaults]\nbudget = 2000000\nclose = false\ntexels = [1, 1000000]\n"; put(fmt3(&m, root, "art.toml"), RULE, sizeof RULE - 1);
@@ -1926,7 +1936,7 @@ static void spoilt(void) {
         // More sparser versions than a number of 32 bits can be halved.
         {"lods.star", "a = Asset(\"SM_L\")\na.add(solid.ball(.5), \"Clay\")\na.done(lods=[.3 - i * .008 for i in range(34)])\n", "{\"op\":\"review\",\"path\":\"lods.star\",\"asset\":\"SM_L\",\"root\":\"@\"}"},
     };
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -2037,7 +2047,7 @@ static void settled(unsigned threads) {
         {"\"op\":\"taut\",\"through\":[[0,0,1],[0,1,1]],\"on\":[\"box.npz\"]", "out", "no.npz", NULL},
         {"\"op\":\"rays\",\"path\":\"rag.npz\",\"on\":[\"box.npz\"],\"out\":\"no.npz\"", "no array o", "no.npz", NULL},
     };
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     mem_open(&m);
@@ -2099,7 +2109,7 @@ static void smalls(unsigned threads) {
         {"\"op\":\"ready\",\"path\":\"pot.star\"", "is a recipe", "no.glb", 0},
     };
     static const char BOX[] = "o Box\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     mem_open(&m);
@@ -2141,7 +2151,7 @@ static void smalls(unsigned threads) {
 static void in_one(unsigned threads) {
     static const char OF[] = "a = Asset(\"SM_Pot\")\na.add(solid.box((.4, .3, .3), bev=.02), \"Oak\")\na.texture({\"Oak\": tex.like(\"wood\", kind=\"oak\", wear=.4)}, size=256)\na.done()\n"
         "b = Asset(\"SM_Lamp\")\nb.lathe([(0, 0), (.02, 0), (.02, .5), (0, .5)], \"Steel\")\nb.add(solid.ball(.1, at=(0, 0, .6)), \"Bulb\")\nmaterial(\"Bulb\", glow=\"#ffffff\", power=9)\nb.done()\n", PUT[] = "put(\"SM_Pot\", (1, 2, 3))\nput(a, (4, 0, 0), yaw=90)\nput(b, (0, 0, 1))\n";
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     mem_open(&m);
@@ -2186,7 +2196,7 @@ static void kits(unsigned threads) {
         {0, "\"op\":\"query\",\"q\":{\"kit\":\"Hub\"}", "is the name of one of its sets: Hab", NULL}, {2, "\"op\":\"query\",\"q\":{\"kit\":\"Hab\"}", "makes no set of pieces", NULL},
         {0, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {2, "\"op\":\"export\",\"dir\":\"game\"", "\"ok\":true", NULL}, {0, "\"op\":\"export\",\"dir\":\"game\",\"assets\":[\"SM_Hab_Door\"]", "\"ok\":false", NULL},
         {3, "\"op\":\"query\",\"q\":{\"bbox\":\"SM_Two\"}", "\"size\":[0.1,0.1,0.1]", NULL}, {4, "\"op\":\"query\",\"q\":{\"bbox\":\"SM_Two\"}", "\"size\":[1.15,0.2,0.2]", NULL}};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir);
@@ -2212,7 +2222,7 @@ static void kits(unsigned threads) {
 }
 typedef struct { const char *text, *ask, *has, *hasnt; } Meant;
 static void meant_all(const Meant *OF, size_t many, unsigned threads) {
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     mem_open(&m);
     const char *root = work_in(&m, dir), *last = "";
@@ -2242,7 +2252,7 @@ static void typed(void) {
         {{"export"}, "relay-art export <recipe> [dir", "relay-art build"}, {{"query", "x.star"}, "{\"height\": [x,y]}", "relay-art build"}, {{"viwe", "x.star"}, "did you mean `view`?", "relay-art build"}, {{"xyzzy"}, "it has spec, view, look, check", "did you mean"},
         {{"export", "x.star", "out", "engine=unity"}, "engine is unreal, godot, web or any, not `unity`", "relay-art build"}, {{"export", "x.star", "out", "sise=3"}, "export has no option `sise`", "relay-art build"}, {{"check", "x.star", "tall"}, "what follows the file is words", "relay-art build"},
     };
-    char path[] = "/tmp/art-typed-XXXXXX", said[4096];
+    char path[ROOM], said[4096]; room_in(path, "art-typed-XXXXXX");
     const int to = mkstemp(path), was = dup(2);
     if (to < 0 || was < 0) SAY("no file %s\n", path);
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
@@ -2386,7 +2396,7 @@ static void by_hand(unsigned threads) {
         {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":8,\"exposure\":-5,\"mats\":{\"*\":{\"color\":\"#a0a0a0\",\"metal\":0,\"rough\":1}}", "its own colours 0.6", NULL},
         {"\"op\":\"render\",\"path\":\"any/SM_Stand.glb\",\"size\":48,\"samples\":8,\"mats\":{\"*\":{\"color\":\"#141414\",\"metal\":0,\"rough\":1,\"shine\":0}}", "\"ok\":true", "it is dark"}};
     static const char *const CALLS[] = {"view", "render", "check", "query", "spec", "stop", "serve", "grain", "stats"};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     mem_open(&m);
@@ -2452,7 +2462,7 @@ static void elsewhere(unsigned threads) {
         {"\"op\":\"export\",\"recipe\":\"drawn.star\",\"dir\":\"dry\",\"engine\":\"any\"", "ink lines"},
         {"\"op\":\"check\",\"path\":\"a.obj\"", "12 tris, 1 part, 1 loose piece, 1 material; 1.000 x 3.000 x 2.000 m"}, {"\"op\":\"check\",\"path\":\"a.ply\"", "1 tris"}, {"\"op\":\"check\",\"path\":\"a.stl\"", "1 tris"},
         {"\"op\":\"convert\",\"path\":\"a.obj\",\"out\":\"b.glb\"", "\"ok\":true"}, {"\"op\":\"check\",\"path\":\"a.dae\"", ".dae is not read: from the program that made it, export a .glb"}, {"\"op\":\"adopt\",\"path\":\"a.dae\"", ".dae is not read"}};
-    char dir[] = "/tmp/art-service-XXXXXX";
+    char dir[ROOM]; room_in(dir, "art-service-XXXXXX");
     Mem m;
     JsonWrong w;
     mem_open(&m);
