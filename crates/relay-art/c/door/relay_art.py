@@ -690,9 +690,11 @@ class Mesh:
 
     # ---- jobs of its own
     def settled(self, on=(), **options):
-        """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed: an array, or
-        one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong."""
-        by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way")}
+        """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
+        or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
+        hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
+        stiff= .1 thin, 1 cotton, 10 thick."""
+        by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold")}
         a = ask("settle", path=npz(**self._arrays(), **by), on=list(on), **{k: v for k, v in options.items() if k not in by})
         o = self.copy(v=a["arrays"]["v"], n=None)
         o.told = _shown({k: a[k] for k in ("wrong", "s") if k in a})

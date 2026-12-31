@@ -78,6 +78,35 @@ void drape_finer(Mem *m, D3s *at, Tris *tris, Edges *mid) {
     *at = to;
     *tris = out;
 }
+static void halfway(Mem *m, Reals *l, Edges mid) { if (l->n) for (size_t i = 0; i < mid.n; i++) PUSH(m, *l, (AT(*l, AT(mid, i).v[0]) + AT(*l, AT(mid, i).v[1])) / 2.); }
+static void halfway3(Mem *m, D3s *l, Edges mid) { if (l->n) for (size_t i = 0; i < mid.n; i++) PUSH(m, *l, dmul(dadd(AT(*l, AT(mid, i).v[0]), AT(*l, AT(mid, i).v[1])), 0.5)); }
+/// Its triangles in four, and all that was told by point told of the new ones too.
+Edges drape_halved(Mem *m, DrapeCloth *c) {
+    Edges mid = {0};
+    const size_t had = c->at.n;
+    drape_finer(m, &c->at, &c->tris, &mid);
+    halfway3(m, &c->rest, mid);
+    halfway3(m, &c->way, mid);
+    Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed, &c->hold};
+    for (size_t i = 0; i < sizeof BY / sizeof *BY; i++) halfway(m, BY[i], mid);
+    if (c->pin.n) for (size_t i = 0; i < mid.n; i++) PUSH(m, c->pin, AT(c->pin, AT(mid, i).v[0]) && AT(c->pin, AT(mid, i).v[1]));
+    // Two sides whose ends are sewn are sewn in their middles.
+    if (c->seams.n) {
+        Ids with = {0};
+        Book sides = book_of(m, mid.n);
+        SIZED(m, with, had);
+        FILL(with, NOT_ONE);
+        for (size_t i = 0; i < c->seams.n; i++) AT(with, AT(c->seams, i).v[0]) = AT(c->seams, i).v[1];
+        for (size_t i = 0; i < mid.n; i++) *book_at(&sides, side_key(AT(mid, i).v[0], AT(mid, i).v[1])) = (uint32_t)(had + i);
+        for (size_t i = 0; i < mid.n; i++) {
+            const uint32_t a = AT(with, AT(mid, i).v[0]), b = AT(with, AT(mid, i).v[1]);
+            if (a == NOT_ONE || b == NOT_ONE || a == b) continue;
+            const uint32_t to = book_has(&sides, side_key(a, b));
+            if (to != NOT_ONE && to != had + i) PUSH(m, c->seams, (Edge){{(uint32_t)(had + i), to}});
+        }
+    }
+    return mid;
+}
 void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of) {
     const uint32_t n = (uint32_t)at->n;
     const size_t many = tris->n;

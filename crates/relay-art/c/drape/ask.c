@@ -56,34 +56,10 @@ static Why bodies_of(Mem *m, const Json *ask, const DrapeAsker *by, const Units 
 
 // ------------------------------------------------------------------ cloth
 
-static void halfway(Mem *m, Reals *l, Edges mid) { if (l->n) for (size_t i = 0; i < mid.n; i++) PUSH(m, *l, (AT(*l, AT(mid, i).v[0]) + AT(*l, AT(mid, i).v[1])) / 2.); }
-static void halfway3(Mem *m, D3s *l, Edges mid) { if (l->n) for (size_t i = 0; i < mid.n; i++) PUSH(m, *l, dmul(dadd(AT(*l, AT(mid, i).v[0]), AT(*l, AT(mid, i).v[1])), 0.5)); }
-/// Its triangles in four, and all that was told by point told of the new ones too.
 static void finer(Mem *m, DrapeCloth *c, DrapeMore *more) {
-    Edges mid = {0};
     Ids of = {0};
-    const size_t had = c->at.n, faces = c->tris.n;
-    drape_finer(m, &c->at, &c->tris, &mid);
-    halfway3(m, &c->rest, mid);
-    halfway3(m, &c->way, mid);
-    Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed};
-    for (size_t i = 0; i < sizeof BY / sizeof *BY; i++) halfway(m, BY[i], mid);
-    if (c->pin.n) for (size_t i = 0; i < mid.n; i++) PUSH(m, c->pin, AT(c->pin, AT(mid, i).v[0]) && AT(c->pin, AT(mid, i).v[1]));
-    // Two sides whose ends are sewn are sewn in their middles.
-    if (c->seams.n) {
-        Ids with = {0};
-        Book sides = book_of(m, mid.n);
-        SIZED(m, with, had);
-        FILL(with, NOT_ONE);
-        for (size_t i = 0; i < c->seams.n; i++) AT(with, AT(c->seams, i).v[0]) = AT(c->seams, i).v[1];
-        for (size_t i = 0; i < mid.n; i++) *book_at(&sides, side_key(AT(mid, i).v[0], AT(mid, i).v[1])) = (uint32_t)(had + i);
-        for (size_t i = 0; i < mid.n; i++) {
-            const uint32_t a = AT(with, AT(mid, i).v[0]), b = AT(with, AT(mid, i).v[1]);
-            if (a == NOT_ONE || b == NOT_ONE || a == b) continue;
-            const uint32_t to = book_has(&sides, side_key(a, b));
-            if (to != NOT_ONE && to != had + i) PUSH(m, c->seams, (Edge){{(uint32_t)(had + i), to}});
-        }
-    }
+    const size_t faces = c->tris.n;
+    const Edges mid = drape_halved(m, c);
     APPEND(m, more->between, mid);
     for (size_t t = 0; t < faces; t++) for (int k = 0; k < 4; k++) PUSH(m, of, more->of.n ? AT(more->of, t) : (uint32_t)t);
     more->of = of;
@@ -130,6 +106,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
     if (f.npz && (why = drape_arrays(m, &f, file.p, file.n, &c))) return drape_why(m, "%s: %s", path, why);
     c.at = f.at;
     c.tris = f.tris;
+    if (c.hold.n && !said(ask, "points")) set.points = 50000;         // folds want more than a fall does
     if ((why = bodies_of(m, ask, by, &u, &on))) return why;
     DrapeMore more = {0};
     const size_t given = f.at.n;

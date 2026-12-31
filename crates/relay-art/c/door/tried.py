@@ -718,7 +718,24 @@ for name, look, is_ in (("a grey metal", {"color": [.5, .5, .5], "rough": .4, "m
     g = seen[int(np.median(y)) - 5:int(np.median(y)) + 5, int(np.median(x)) - 5:int(np.median(x)) + 5].reshape(-1, 3).mean(0) @ [.3, .59, .11]
     told(f"{name} is about as light as Blender's", abs(g - is_) < 26, f"{g:.0f}, there {is_}")
 
-for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
+# A sleeve with a tenth more cloth than it has room for, fast at both ends, tied in the middle, an arm in it.
+n, k = 60, 72
+u, w = np.meshgrid(np.linspace(0, .4, n), np.arange(k) * 2 * np.pi / k, indexing="ij")
+ring = np.arange(n * k).reshape(n, k)
+side = np.stack([ring[:-1], np.roll(ring, -1, 1)[:-1], np.roll(ring, -1, 1)[1:], ring[1:]], -1).reshape(-1, 4)
+sleeve = ra.Mesh(np.stack([.06 * np.cos(w), .06 * np.sin(w), u], -1).reshape(-1, 3), np.concatenate([side[:, :3], side[:, [0, 2, 3]]]))
+hold = np.where((u < .01) | (u > .39), 1, np.where(abs(u - .2) < .008, .6, .04)).ravel()
+arm = ra.surface(lambda p: np.hypot(p[:, 0], p[:, 1]) - .04, (-.05, -.05, -.05), (.05, .05, .45), .008)
+worn = sleeve.settled(on=[arm], slack=.1, hold=hold)
+moved = np.linalg.norm(worn.v - sleeve.v, axis=1)
+told("cloth softly held folds where it lies", moved[hold == 1].max() < 1e-5 and .003 < moved[hold == .04].mean() < .04 and moved[hold == .6].mean() < moved[hold == .04].mean() * .6 and np.hypot(*worn.v[:, :2].T).min() > .038 and not worn.told.get("wrong"),
+     f"{moved.mean() * 1e3:.1f} mm in the mean, {moved.max() * 1e3:.0f} at most, tied {moved[hold == .6].mean() * 1e3:.1f}, {worn.told.get('wrong')}")
+few = worn.fewer(tris=1500).unwrap(512)
+folds = few.bake(worn, 512)
+told("and its folds are baked onto fewer", folds["normal"].std() > 5 and few.told.get("missed", 0) < .03, str(few.told)[:150])
+
+for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
+                         ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
                          ("locks in other units", lambda: low.strands("fur", locks=np.ones((4, 5, 3)) * 100), "begin nowhere near"), ("locks that are points", lambda: low.strands("fur", locks=np.tile(low.v[:4, None], (1, 5, 1))), "every lock is a point"), ("locks and lines", lambda: low.strands("fur", locks=np.zeros((4, 5, 3)), lines=np.zeros((4, 5, 3))), "each in a call"),

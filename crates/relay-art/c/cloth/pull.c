@@ -9,12 +9,12 @@
 typedef float L8 __attribute__((vector_size(32), aligned(4)));
 /// Points `n` to `n + 7` are nobody's: they fill the last eight of a group, held fast.
 typedef struct { uint32_t v[2][LANES]; L8 rest, a; } Tie8;
-typedef struct { uint32_t v[4][LANES]; L8 w[4], a, s; } Bend8;
+typedef struct { uint32_t v[4][LANES]; L8 w[4], a, s, most; } Bend8;
 typedef struct { float c[4]; } P4;                                          // x y z, and one over its mass
 LIST(Tie8, Tie8s);
 LIST(Bend8, Bend8s);
 LIST(P4, P4s);
-struct ClothPull { Tie8s ties; Bend8s bends; P4s x, was, v, down; size_t n, turns; float dt; };
+struct ClothPull { Tie8s ties; Bend8s bends; P4s x, was, v, down, home; const D3 *homes; size_t n, turns; float dt; bool creased; };
 
 /// Each thing's group, of which no two touch one point; what finds none within 64 goes alone, and so does what has one point twice.
 enum { ALONE = 64 };
@@ -71,7 +71,9 @@ ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double 
             const Bend *q = &b->bends[e];
             double s = 0.;
             for (int k = 0; k < 4; k++) { t.v[k][l] = q->v[k]; t.w[k][l] = (float)q->w[k]; s += q->w[k] * q->w[k] * AT(w, q->v[k]); }
-            t.a[l] = (float)(1. / (q->k * dt * dt)); t.s[l] = (float)s; });
+            t.a[l] = (float)(1. / (q->k * dt * dt)); t.s[l] = (float)s;
+            t.most[l] = (float)(q->crease * q->k * dt * dt);
+            o->creased |= q->crease > 0.; });
     }
     #undef FILLED
     mem_close(&own);
@@ -79,6 +81,11 @@ ClothPull *cloth_pull_new(Mem *m, const ClothBody *b, Reals w, D3s pull, double 
     SIZED(m, o->v, o->x.n);
     SIZED(m, o->down, o->x.n);
     for (size_t i = 0; i < b->n; i++) if (AT(w, i) > 0.) for (int k = 0; k < 3; k++) AT(o->down, i).c[k] = (float)(i < pull.n ? AT(pull, i).c[k] * gravity * dt : k == 2 ? -gravity * dt : 0.);
+    if (b->n_hold) {
+        o->homes = b->home;
+        SIZED(m, o->home, b->n);
+        for (size_t i = 0; i < b->n; i++) { const double k = b->hold[i] * dt * dt * AT(w, i); AT(o->home, i) = (P4){{0.f, 0.f, 0.f, (float)(k / (1. + k))}}; }
+    }
     return o;
 }
 
@@ -118,6 +125,15 @@ HOT void cloth_turns_body(ClothPull *o, float slow, float most_) {
             at += m * dt;
             memcpy(x[i].c, &at, 16);
         }
+        // Drawn back to where it was laid.
+        for (size_t i = 0; i < o->home.n; i++) {
+            F4 at, h;
+            memcpy(&at, x[i].c, 16); memcpy(&h, o->home.p[i].c, 16);
+            const float by = h[3];
+            h[3] = at[3];
+            at += (h - at) * by;
+            memcpy(x[i].c, &at, 16);
+        }
         for (size_t i = 0; i < o->ties.n; i++) {
             const Tie8 *t = &o->ties.p[i];
             F8 a[4], b[4], l = ALL8(0.f);
@@ -138,6 +154,13 @@ HOT void cloth_turns_body(ClothPull *o, float slow, float most_) {
             for (int k = 0; k < 4; k++) take8(x, t->v[k], p[k]);
             const F8 over = PICK(t->s > 0.f, -1.f / (t->s + t->a), ALL8(0.f));
             for (int c = 0; c < 3; c++) by[c] = (p[0][c] * t->w[0] + p[1][c] * t->w[1] + p[2][c] * t->w[2] + p[3][c] * t->w[3]) * over;
+            if (o->creased) {
+                F8 l = ALL8(0.f);
+                const F8 l2 = by[0] * by[0] + by[1] * by[1] + by[2] * by[2];
+                root8(&l2, &l);
+                const F8 less = PICK((t->most > 0.f) & (l > t->most), t->most / l, ALL8(1.f));
+                for (int c = 0; c < 3; c++) by[c] *= less;
+            }
             for (int k = 0; k < 4; k++) {
                 const F8 w = t->w[k] * p[k][3];
                 for (int c = 0; c < 3; c++) p[k][c] += by[c] * w;
@@ -154,6 +177,7 @@ void cloth_pulled(ClothPull *o, D3s x, D3s v, double slow, double fastest) {
     for (size_t i = 0; i < x.n; i++) mid = dadd(mid, AT(x, i));
     mid = dmul(mid, 1. / (double)x.n);
     for (size_t i = 0; i < x.n; i++) for (int k = 0; k < 3; k++) { AT(o->x, i).c[k] = (float)(AT(x, i).c[k] - mid.c[k]); AT(o->v, i).c[k] = (float)AT(v, i).c[k]; }
+    for (size_t i = 0; i < o->home.n; i++) for (int k = 0; k < 3; k++) AT(o->home, i).c[k] = (float)(o->homes[i].c[k] - mid.c[k]);
     cloth_turns(o, (float)slow, (float)fastest);
     // What is held stays to the last bit where it was.
     for (size_t i = 0; i < x.n; i++) if (AT(o->x, i).c[3] > 0.f) for (int k = 0; k < 3; k++) AT(x, i).c[k] = (double)AT(o->x, i).c[k] + mid.c[k];
