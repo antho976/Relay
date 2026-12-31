@@ -1059,6 +1059,56 @@ told("a round is closed and said to be one", long_ == {"Round": (20, True), "Clo
 moved = [abs(np.array(g["accessors"][g["meshes"][0]["primitives"][0].get("targets", [{"POSITION": 0}])[0]["POSITION"]]["max"])).max() for g in (near_, far_)]
 told("a far version has the face's shapes", far_["meshes"][0].get("extras", {}).get("targetNames") == ["grin"] and abs(moved[0] - .01) < 1e-4 and abs(moved[1] - .01) < 1e-4, f"{far_['meshes'][0].get('extras')} {moved}")
 
+# What is loose of clothes: a coarse cloth beside the file, held where it is held, each piece over what it lies on; and what cannot swing is told.
+def tube(r, top=.05, foot=-.25, mat="Wool", around=64, down=40):
+    t, z = np.meshgrid(np.arange(around) / around * 2 * np.pi, np.linspace(top, foot, down))
+    wide = r + .1 * np.clip((top - z) / (top - foot), 0, 1)
+    i = np.arange(around * (down - 1)).reshape(-1, around)
+    a_, b_ = i.ravel(), np.roll(i, -1, 1).ravel()
+    return ra.Mesh(np.stack([wide * np.cos(t), wide * np.sin(t), z], -1).reshape(-1, 3), np.concatenate([np.c_[a_, a_ + around, b_], np.c_[b_, a_ + around, b_ + around]]), mat=mat)
+doll = ball(24, (.08, .08, .3)).rig()
+skirt = tube(.1)
+hung_ = skirt.hung(doll, whole=False, loose=skirt.v[:, 2] < 0)
+s_ = hung_.sways[0]
+free_ = s_["swing"] > 0
+told("a skirt's coarse cloth", not hung_.told.get("wrong") and 100 < len(s_["v"]) < 700 and (free_ == (s_["v"][:, 2] < 0)).all() and np.corrcoef(s_["swing"][free_], s_["v"][free_, 2])[0, 1] < -.98 and .28 < s_["swing"].max() < .42, f"{len(s_['v'])} {s_['swing'].max():.3f} {hung_.told}")
+q_ = s_["v"][s_["f"]]
+long_ = np.linalg.norm(q_ - np.roll(q_, 1, 1), axis=2)
+told("even, open above and below, and its front outward", np.percentile(long_, 95) < 2.2 * np.median(long_) and len(ra._pieces(ra._rims(s_["f"])[:, [0, 1, 1]], len(s_["v"]))) and (np.cross(q_[:, 1] - q_[:, 0], q_[:, 2] - q_[:, 0]) * q_.mean(1) * (1, 1, 0)).sum(1).min() > 0)
+cape = tube(.13, mat="Wool")
+purse = ra.solid.box((.03, .05, .06), bev=.005)
+purse = ra.Mesh(purse.v + (.17, 0, -.03), purse.f, mat="Leather") + ra.Mesh(ra.solid.box((.004, .02, .05), bev=.001).v + (.17, 0, .02), ra.solid.box((.004, .02, .05), bev=.001).f, mat="Leather")
+belt_ = tube(.105, .03, .01, "Leather")
+all_ = cape.hung(doll, whole=False, loose=cape.v[:, 2] < .03) + belt_.hung(doll, whole=False) + purse.hung(doll, whole=False, loose=purse.v[:, 2] < .02, stiff=8) + hung_
+files_ = all_.write("SK_doll.glb")
+list_ = json.load(open("SK_doll_Swing.json"))
+told("the outer over the inner, by where they hang", files_ == ["SK_doll.glb", "SK_doll_Swing.glb", "SK_doll_Swing.json"] and [x["layer"] for x in list_["pieces"]][::2] == [1, 0], str(list_["pieces"]))
+told("what swings has a material of its own", [x["slots"] for x in list_["pieces"]] == [["Wool_2"], ["Leather_2"], ["Wool"]] or len({n for x in list_["pieces"] for n in x["slots"]} & {"Leather"}) == 0 and len({x["slots"][0] for x in list_["pieces"]}) == 3, str(list_["pieces"]))
+told("a pouch and its strap hang as one", len(all_.sways[1]["v"]) < 20 and all_.sways[1]["swing"].max() > .03 and not (all_.sways[1]["swing"] == 0).all(), len(all_.sways[1]["v"]))
+cloak_ = tube(.17, .28, -.3)
+cloak_ = ra.Mesh(cloak_.v, cloak_.f[cloak_.v[cloak_.f][..., 0].max(1) < .1], mat="Felt")
+bag_ = ra.Mesh(purse.v * [.3, 1, 1] + (.02, .12, 0), purse.f, mat="Leather")
+both_ = [bag_.hung(doll, whole=False, loose=bag_.v[:, 2] < .02), cloak_.hung(doll, whole=False, loose=cloak_.v[:, 2] < .2)]
+told("a cloak is over the pouch at its edge", ra._layers([x.sways[0] for x in both_]).tolist() == [0, 1], str(ra._layers([x.sways[0] for x in both_])))
+back_ = ra.read("SK_doll_Swing.glb")
+told("the coarse cloths in one file, on the same bones", back_.bones.names == doll.bones.names and len(back_.mats) == 3 and "says" not in str(back_.told) and off(np.sort(back_.v[:, 2])[[0, -1]], [min(x["v"][:, 2].min() for x in all_.sways), max(x["v"][:, 2].max() for x in all_.sways)]) < 1e-4)
+told("skin and hits", list_["shapes"] and all(len(x["p"]) >= 4 if "p" in x else len(x["r"]) == 2 for x in list_["shapes"]))
+belt_.hung(doll, whole=False).write("SK_doll.glb")
+told("and they go when nothing is loose any more", not os.path.exists("SK_doll_Swing.json") and not os.path.exists("SK_doll_Swing.glb"))
+hose = tube(.08, foot=-.2)
+hose.v = np.c_[hose.v[:, :2] / np.linalg.norm(hose.v[:, :2], axis=1)[:, None] * (.08 * np.sqrt(1 - (hose.v[:, 2] / .3) ** 2) + .004)[:, None], hose.v[:, 2]]
+for what_, m_, loose_, says_ in (("above its belt", skirt, abs(skirt.v[:, 2] + .08) > .03, "cm above what holds it"), ("too tight", hose, hose.v[:, 2] < .04, "too tight to swing"), ("a piece held by nothing", skirt + tube(.2, -.05), np.r_[skirt.v[:, 2] < 0, np.ones(len(skirt.v), bool)], "hangs on nothing"),
+                                ("inside the body", tube(.04), tube(.04).v[:, 2] < .03, "inside the body where it is loose")):
+    said = str(m_.hung(doll, whole=False, loose=loose_).told.get("wrong"))
+    told("loose and " + what_, says_ in said, said[:300])
+for what_, loose_, stiff_, says_ in (("all of it", True, 1, "nothing holds it up"), ("none of it", 0, 1, "no point of it is loose"), ("half a list", [1, 0], 1, "(2,)"), ("a word for stiff", skirt.v[:, 2] < 0, "wool", "one number for the piece")):
+    try:
+        skirt.hung(doll, whole=False, loose=loose_, stiff=stiff_)
+        said = "nothing"
+    except ra.Wrong as e:
+        said = str(e)
+    told("loose: " + what_, says_ in said, said)
+told("cloth that swings hides no skin", len(doll.under(hung_).f) >= len(doll.under(skirt.hung(doll, whole=False)).f))
 # What check says reaches who asks, of a mesh with bones too; what is plain to see is told, and of sound work nothing.
 def said_of(m):
     return str(m.check())

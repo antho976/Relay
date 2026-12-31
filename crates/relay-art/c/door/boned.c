@@ -69,6 +69,15 @@ const char *door_write_boned(Door *d, Bytes *glb) {
     if (!mesh_layer(&f.mesh, "normal")) (void)mesh_give(m, &f.mesh, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, &f.mesh, door_real(d, "sharp", 50.), d->threads)});
     if (!mesh_layer(&f.mesh, "uv")) { V2s l = {0}; SIZED(m, l, f.mesh.corners.n); FILL(l, ((V2){{0.f, 0.f}})); (void)mesh_give(m, &f.mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = l}); }
     if (!mesh_layer(&f.mesh, "mat")) { Ids l = {0}; SIZED(m, l, faces_of(&f.mesh)); FILL(l, 0); (void)mesh_give(m, &f.mesh, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = l}); }
+    // Four numbers a point, 0 to 1, as its colour and just as they are: of a mesh that an engine reads and nobody sees.
+    if (door_any(d, "says")) {
+        Floats says = {0};
+        Rgbas l = {0};
+        if ((why = numbers(d, "says", points, 1, 4, &says))) return why;
+        SIZED(m, l, f.mesh.corners.n);
+        for (size_t i = 0; i < l.n; i++) for (size_t k = 0; k < 4; k++) AT(l, i).c[k] = (uint8_t)(255. * within(AT(says, AT(f.mesh.corners, i) * 4 + k), 0., 1.) + .5);
+        (void)mesh_give(m, &f.mesh, "color", BY_CORNER, &(Data){.kind = OF_RGBA8, .rgba = l});
+    }
     for (size_t i = 0; i < mats.n; i++) PUSH(m, f.mats, mats.p[i]);
     if (!f.mats.n) PUSH(m, f.mats, "M");
     for (size_t i = 0; i < shapes.n; i++) {

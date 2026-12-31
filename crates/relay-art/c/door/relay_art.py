@@ -724,6 +724,7 @@ class Mesh:
         self.told = {}      # what was said of the last job that made this
         self.was = None     # of surface(again=): which point of the mesh before each is, -1 for a new one
         self.hairs = []     # real hairs, of strands(real=True): each {"hair_at": (points, 3) metres, "hair_many": points of each, "hair_wide", "hair_color" (linear), "said"}
+        self.sways, self.sway, self.loose = [], None, None      # of hung(loose=): the coarse cloths that lead it, by point which of them (0: none), and how freely each point swings
         if not _sure:
             self.right()
 
@@ -834,20 +835,28 @@ class Mesh:
         if wrong:
             o.told = {"wrong": wrong}
         o.hairs = self.hairs + other.hairs
+        if self.sways or other.sways:
+            o.sways = self.sways + other.sways
+            o.sway = np.concatenate([np.where(m.sway > 0, m.sway + k, 0) if m.sway is not None else np.zeros(len(m.v), int) for m, k in zip(two, (0, len(self.sways)))])
+            o.loose = np.concatenate([m.loose if m.loose is not None else np.zeros(len(m.v)) for m in two])
         return o
 
-    def hung(self, on, whole=True, _strips=False):
+    def hung(self, on, whole=True, loose=None, stiff=1, _strips=False):
         """A copy with the bones of `on`, a body that has some: each loose piece goes as one with the skin nearest to it (eyes, buckles, hair); whole=False: each
-        point with the skin nearest to it (clothes), and what hangs free of it, a skirt between two legs, with all that is near, the farther off the more evenly; whole="spine_05": all of it with that one bone, and nothing bends it (a plate, a helmet)."""
+        point with the skin nearest to it (clothes), and what hangs free of it, a skirt between two legs, with all that is near, the farther off the more evenly; whole="spine_05": all of it with that one bone, and nothing bends it (a plate, a helmet).
+        loose=m.v[:, 2] < belt: what swings of it in Unreal, by point, True or 0 to 1 how freely; 0 where it is sewn or belted. A skirt, a cloak, a sash, a pouch on its strap.
+        stiff: .1 silk, 1 wool, 10 leather. Of what is hung so each piece goes over those that lie nearer to the body, and none through body or plates."""
         if on.bones is None and not on.shapes:
             raise Wrong("hung(on=) is a mesh with bones, and this one has none", "body = body.rig() or .hold(bones) first")
+        if loose is not None and on.bones is None:
+            raise Wrong("hung(loose=) swings from a body with bones, and this one has none", "body = body.rig() or .hold(bones) first")
         if isinstance(whole, str):
             if on.bones is None or whole not in on.bones.names:
                 near = difflib.get_close_matches(whole, on.bones.names if on.bones else (), 4, .3)
                 raise Wrong(f"hung: there is no bone {whole}" + (f"; near it: {', '.join(near)}" if near else ""))
             o = self.copy(bones=on.bones, clips=on.clips)
             o.joints, o.weights = np.full((len(self.v), 4), on.bones.names.index(whole)), np.tile(np.float32([1, 0, 0, 0]), (len(self.v), 1))
-            return o
+            return o if loose is None else _swings(o, on, loose, stiff)
         g = _job("hung", [on._arrays(), self._arrays()], whole=bool(whole), strips=_strips)["arrays"]
         c = np.asarray(on.f)[g["tri"].reshape(-1)]
         o = self.copy(bones=on.bones, clips=on.clips)
@@ -866,7 +875,7 @@ class Mesh:
                 c[k], share[k] = np.asarray(on.f)[h["tri"].reshape(-1)], h["share"].reshape(-1, 3)
         for n in new:
             o.shapes[n] = _along_with(_f64(on.v), _two(on.shapes[n], n, len(on.v)), c, share, _f64(self.v))
-        return o
+        return o if loose is None else _swings(o, on, loose, stiff)
 
     def _arrays(self, *also):
         self.right()
@@ -1978,6 +1987,11 @@ class Mesh:
                 raise Wrong(f"under: piece {k + 1} hangs on other bones, or on the same in another order", "piece.hung(body)")
         if not worn:
             raise Wrong("under: what does it wear?", "body.under(coat, plate)")
+        # What swings hides nothing for good, and where it is in a pose only the game knows.
+        still = [m if m.sway is None else m._only(~(m.loose[m.f] > 0).any(1)) for m in worn]
+        worn = [m for m in still if m is not None]
+        if not worn:
+            raise Wrong("under: all that it wears swings, and may show at any moment what is under it", "body.under(what lies still), and write(hides=) as before")
         some = {n: self._clip(n) for n in clips} if isinstance(clips, (list, tuple)) else dict(self.clips if clips is None else clips)
         at, by = [("rest", 0)], []
         for n, c in some.items():
@@ -2028,6 +2042,12 @@ class Mesh:
         if not path.endswith(".glb"):
             raise Wrong(f"{path} is to end with .glb")
         stem = path[:-4]
+        if self.sways and not stem.startswith(_FOLDER + "/"):
+            alone, mats = _own_stuffs(self, mats)
+            if alone is not self:
+                done = alone.write(path, mats, far, collide, sockets, clips, shapes, sharp, jpeg, hides)
+                self.told = alone.told
+                return done
         shapes, clips = _keyed(self.shapes if shapes is None else shapes, clips, len(self.v))
         used = [n for i, n in enumerate(self.mats) if (self.mat == i).any()]
         for n in mats or {}:
@@ -2115,7 +2135,7 @@ class Mesh:
         if not stem.startswith(_FOLDER + "/") and (large := _large(done[0], jpeg)):
             self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [large]})["wrong"]]}
         if not stem.startswith(_FOLDER + "/"):
-            done += self._groomed(stem)
+            done += self._groomed(stem) + _swung(self, stem)
             if hides is not None:
                 done.append(f"{stem}_Hides.png")
                 _png(_real(done[-1]), np.repeat(_hides(hides.of, hides.hidden)[..., None], 3, 2))
@@ -2123,8 +2143,12 @@ class Mesh:
         for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
-            done += m.copy(looks={}, c=None, hairs=[]).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
+            done += m.copy(looks={}, c=None, hairs=[], sways=[], sway=None, loose=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
         return done
+
+    def _only(self, on):
+        """Its triangles where `on` says so, with all its points; None when there are none."""
+        return self.copy(f=self.f[on], mat=np.asarray(self.mat)[on], **{k: getattr(self, k)[on] for k in ("uv", "n") if getattr(self, k) is not None}) if on.any() else None
 
     def _groomed(self, stem):
         """Its real hairs beside its .glb, as an engine reads them, and what is in them."""
@@ -6140,6 +6164,492 @@ def _strained(m, by, at, on):
         says.append(f"{of(i)} is drawn out {q:.1f} times (what it lies on {usual:.1f}) in {at[k][0]} at {at[k][1]:.2f} s, near {where(i)}. Fix: more triangles and room there; a part that lies near two limbs at once hangs on both: "
                     "piece by piece, each .hung() on the part of the body it is over")
     return says
+
+
+_LIMBS = [(a + s, b + s) for s in ("_l", "_r") for a, b in (("upperarm", "lowerarm"), ("lowerarm", "hand"), ("thigh", "calf"), ("calf", "foot"))]
+_TRUNK = ["pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05"]
+_MESH, _SOFT = .045, 1.2      # an edge of the coarse cloth, metres; and how much farther than its own length from where it is held a point may get: it swings to both sides
+_bodies = {}
+
+
+def _ways(many):
+    """So many directions, even all round."""
+    k = np.arange(many) + .5
+    up, turn = np.arccos(1 - 2 * k / many), np.pi * (1 + 5 ** .5) * k
+    return np.c_[np.cos(turn) * np.sin(up), np.sin(turn) * np.sin(up), np.cos(up)]
+
+
+def _nearest(p, q, many=400):
+    """Of each p the nearest of the points q, and how far."""
+    at, far, s = np.empty(len(p), int), np.empty(len(p)), (q * q).sum(1)
+    for i in range(0, len(p), many):
+        d = s - 2 * p[i:i + many] @ q.T
+        at[i:i + many] = d.argmin(1)
+    return at, np.linalg.norm(p - q[at], axis=1)
+
+
+def _capsule(p, a, b):
+    """The capsule, thick and thin at its ends, that lies nearest to points round the line a b: its ends and radii."""
+    on = (b - a) / np.linalg.norm(b - a)
+    u = np.cross(on, [1, .2, .1])
+    u /= np.linalg.norm(u)
+    way = np.zeros((8, 6))      # each end to its two sides, and the radii: along the bone it stays
+    way[:3, 0] = way[3:6, 2] = u
+    way[:3, 1] = way[3:6, 3] = np.cross(on, u)
+    way[6, 4] = way[7, 5] = 1
+    x = np.r_[a, b, .07, .05]
+
+    def off(x):
+        d = x[3:6] - x[:3]
+        t = np.clip((p - x[:3]) @ d / (d @ d), 0, 1)
+        return np.linalg.norm(p - x[:3] - t[:, None] * d, axis=1) - x[6] - t * (x[7] - x[6])
+    for _ in range(12):
+        r = off(x)
+        j = np.stack([(off(x + way[:, i] * 1e-4) - r) / 1e-4 for i in range(6)], 1)
+        x = x + way @ np.linalg.lstsq(j.T @ j + 1e-5 * len(p) * np.eye(6), -j.T @ r, rcond=None)[0]
+    return x[:3], x[3:6], x[6], x[7]
+
+
+def _off_shapes(shapes, p):
+    """How far points are out of the nearest of the shapes; less than 0: in one."""
+    best, ways = np.full(len(p), np.inf), _ways(120)
+    for s in shapes:
+        if "p" in s:
+            o = (p @ ways.T - (s["p"] @ ways.T).max(0)).max(1)
+        else:
+            d = s["b"] - s["a"]
+            t = np.clip((p - s["a"]) @ d / (d @ d), 0, 1)
+            o = np.linalg.norm(p - s["a"] - t[:, None] * d, axis=1) - s["r"][0] - t * (s["r"][1] - s["r"][0])
+        best = np.minimum(best, o)
+    return best
+
+
+def _shapes(body):
+    """What cloth hits of a body: a capsule or two about each limb and a hull about each part of the trunk, by its bones; of a skeleton with other names hulls all over."""
+    v, key = _f64(body.v), zlib.crc32(np.float32(body.v).tobytes() + np.float32(body.weights).tobytes())
+    if key in _bodies:
+        return _bodies[key]
+    names, up, at = list(body.bones.names), np.asarray(body.bones.up), _f64(body.bones.at)
+    j, w = np.asarray(body.joints), np.asarray(body.weights)
+    if {a for a, _ in _LIMBS} <= set(names):
+        big = {names.index(n) for n in [a for a, _ in _LIMBS] + _TRUNK + [n + s for n in ("hand", "foot", "clavicle") for s in ("_l", "_r")] + ["neck_01"] if n in names}
+    else:
+        # A bone with little of the body goes with the one it hangs on.
+        has = np.bincount(j.reshape(-1), w.reshape(-1), len(names))
+        big = set()
+        for i in range(len(names) - 1, -1, -1):
+            if has[i] > .015 * len(v) or up[i] < 0:
+                big.add(i)
+            else:
+                has[up[i]] += has[i]
+    to = np.arange(len(names))
+    for i in range(len(names)):
+        while to[i] >= 0 and to[i] not in big:
+            to[i] = up[to[i]]
+    share = np.stack([(w * (to[j] == k)).sum(1) for k in sorted(big)], 1)
+    own, all_, ways = np.array(sorted(big))[share.argmax(1)], [], _ways(60)
+    hips = []
+    for a, b in _LIMBS:
+        if a not in names or b not in names:
+            continue
+        a_, b_ = at[names.index(a)], at[names.index(b)]
+        q, d = v[own == names.index(a)], b_ - a_
+        t = (q - a_) @ d / (d @ d)
+        # A thigh begins lower down, or its round end would stand out at the hip: what is above goes with the pelvis. No hulls here, though they lie closer: a hull puts what got into it out by its nearest
+        # face, and where two of them overlap that is the way into the other; a capsule always puts it outward.
+        top = .2 if a[:-2] == "thigh" and "pelvis" in names else 0.
+        if top:
+            hips.append(q[t < top])
+        q, a_ = q[(t > top - .05) & (t < 1.05)], a_ + top * d
+        d = b_ - a_
+        if len(q) < 50:
+            continue
+        q = q[::max(1, len(q) // 1500)]
+        o = q - a_ - ((q - a_) @ d / (d @ d))[:, None] * d
+        o = (o - o.mean(0)) @ np.linalg.svd(o - o.mean(0), full_matrices=False)[2][0]
+        r, best = np.percentile(np.abs(o), 95), None
+        # One, or two side by side where one would stand out too far: a calf, a thigh.
+        for sets in ([q], [q[o > -.35 * r], q[o < .35 * r]]):
+            s = [dict(zip("abr", (x, y, np.array([r0, r1])))) for x, y, r0, r1 in (_capsule(z, a_, b_) for z in sets)]
+            off = _off_shapes(s, q)
+            more = np.percentile(off, 98) - .003
+            for x in s:
+                x["r"] = x["r"] + more
+            deep = -np.percentile(off - more, 20)
+            if best is None or deep < .75 * best[0]:
+                best = deep, s
+        all_ += [{"bone": a, **x} for x in best[1]]
+    for i in sorted(big):
+        if names[i] not in _TRUNK and all_ and names[i] in {x for y in _LIMBS for x in y} | {"clavicle_l", "clavicle_r", "neck_01"} or (own == i).sum() < 50:
+            continue
+        q = np.concatenate([v[own == i]] + hips * (names[i] == "pelvis"))
+        all_.append({"bone": names[i], "p": q[np.unique((q @ ways.T).argmax(0))]})
+    if len(_bodies) > 4:
+        _bodies.clear()
+    _bodies[key] = all_
+    return all_
+
+
+def _rims(f):
+    """The open edges of a sheet, each as its triangle goes along it."""
+    e = np.concatenate([f[:, :2], f[:, 1:], f[:, [2, 0]]])
+    _, i, n = np.unique(np.sort(e, 1), axis=0, return_inverse=True, return_counts=True)
+    return e[n[i.reshape(-1)] == 1]
+
+
+def _both(f):
+    e = np.unique(np.sort(np.concatenate([f[:, :2], f[:, 1:], f[:, [2, 0]]]), 1), axis=0)
+    return np.concatenate([e, e[:, ::-1]])
+
+
+def _coarser(v, f, h):
+    """A sheet of even triangles, h along an edge, over an open sheet, its corners and slits kept: (which of its points, triangles)."""
+    n, e, rim = len(v), _both(f), _rims(f)
+    to, back = np.full(n, -1), np.full(n, -1)
+    to[rim[:, 0]], back[rim[:, 1]] = rim[:, 1], rim[:, 0]
+    seeds, left = [], set(rim[:, 0].tolist())
+    while left:
+        i, loop = min(left), []
+        while i in left:
+            left.discard(i)
+            loop.append(i)
+            i = int(to[i])
+        p, m = v[loop], len(loop)
+        step = np.linalg.norm(np.roll(p, -1, 0) - p, axis=1)
+        # Turned over a stretch, so that a saw's teeth are no corners.
+        w = max(1, int(round(h * .5 / max(step.mean(), 1e-9))))
+        a, b = p - np.roll(p, w, 0), np.roll(p, -w, 0) - p
+        c = (a * b).sum(1) / np.maximum(np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1), 1e-12)
+        c = np.where(c < .64, -c, -9)
+        most = np.max([np.roll(c, k) for k in range(-min(w, m - 1), min(w, m - 1) + 1)], 0)
+        corner = []
+        for k in np.flatnonzero((c > -9) & (c >= most)):
+            if not corner or step[corner[-1]:k].sum() > .4 * h:
+                corner.append(int(k))
+        corner = corner or [0]
+        s = np.r_[0, np.cumsum(step)]
+        if s[-1] <= 0:
+            continue
+        for x, y in zip(corner, corner[1:] + [corner[0] + m]):
+            long = (s[y] if y < m else s[-1] + s[y - m]) - s[x]
+            k = max(int(round(long / h)), 1 if len(corner) > 1 else 3)
+            seeds += [loop[int(np.abs(s[:-1] - (s[x] + long * q / k) % s[-1]).argmin())] for q in range(k)]
+    if not seeds:
+        seeds = [0]
+    seeds, all_ = [], list(dict.fromkeys(seeds))
+    for i in all_:
+        # Where a slit ends its corners crowd; its two sides, as near to each other, hang together only round its end.
+        close = [k for k in seeds if ((v[k] - v[i]) ** 2).sum() < (.3 * h) ** 2]
+        if close:
+            t = f[(((v[f] - v[i]) ** 2).sum(-1) < (.45 * h) ** 2).all(1)]
+            near = _pieces(t, n)
+            if any(near[k] == near[i] for k in close):
+                continue
+        seeds.append(i)
+    fixed = len(seeds)
+    area = np.bincount(f.reshape(-1), np.repeat(np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) / 6, 3), n)
+
+    def owned():
+        own, far = np.full(n, -1), np.full(n, np.inf)
+        own[seeds], far[seeds], at = np.arange(len(seeds)), 0, v[seeds]
+        for _ in range(400):
+            o = own[e[:, 0]]
+            a, b = e[o >= 0, 1], o[o >= 0]
+            d = np.linalg.norm(v[a] - at[b], axis=1)
+            good = d < far[a] - 1e-12
+            a, b, d = a[good], b[good], d[good]
+            if not len(a):
+                break
+            s = np.lexsort((b, d, a))
+            a, b, d = a[s], b[s], d[s]
+            first = np.r_[True, a[1:] != a[:-1]]
+            own[a[first]], far[a[first]] = b[first], d[first]
+        return own, far
+    own, far = owned()
+    for _ in range(60):
+        k = np.flatnonzero((far > .72 * h) & (own >= 0))
+        k = k[np.argsort(-far[k], kind="stable")]
+        if not len(k):
+            break
+        while len(k):
+            seeds.append(int(k[0]))
+            k = k[np.linalg.norm(v[k] - v[k[0]], axis=1) > 1.02 * h]
+        own, far = owned()
+    for _ in range(12):
+        on = np.flatnonzero(own >= 0)
+        w = np.maximum(np.bincount(own[on], area[on], len(seeds)), 1e-30)
+        mid = np.stack([np.bincount(own[on], (area * v[:, k])[on], len(seeds)) for k in range(3)], 1) / w[:, None]
+        s = on[np.lexsort((np.linalg.norm(v[on] - mid[own[on]], axis=1), own[on]))]
+        new = s[np.r_[True, own[s][1:] != own[s][:-1]]]
+        new[:fixed] = seeds[:fixed]
+        if (new == seeds).all():
+            break
+        seeds = new.tolist()
+        own, far = owned()
+    t = own[f]
+    t = t[(t >= 0).all(1) & (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    _, i = np.unique(np.sort(t, 1), axis=0, return_index=True)
+    return np.array(seeds), t[np.sort(i)]
+
+
+def _halved(v, f, h):
+    """With every edge over h halved until none is, and of each new point the first of the two it lies between."""
+    of = np.arange(len(v))
+    for _ in range(8):
+        e = np.sort(np.concatenate([f[:, :2], f[:, 1:], f[:, [2, 0]]]), 1)
+        u, i = np.unique(e, axis=0, return_inverse=True)
+        if np.linalg.norm(v[u[:, 0]] - v[u[:, 1]], axis=1).max() <= h or len(f) > 200000:
+            break
+        m = i.reshape(3, -1).T + len(v)
+        v, of = np.concatenate([v, v[u].mean(1)]), np.concatenate([of, of[u[:, 0]]])
+        f = np.concatenate([np.c_[f[:, 0], m[:, 0], m[:, 2]], np.c_[m[:, 0], f[:, 1], m[:, 1]], np.c_[m[:, 2], m[:, 1], f[:, 2]], m])
+    return v, f, of
+
+
+def _ribbon(v, held, h):
+    """A strip through a solid thing that hangs, from where it is held to its far end, that it goes with as one: (points, triangles)."""
+    a, far = v[held].mean(0), np.linalg.norm(v - v[held].mean(0), axis=1)
+    d = v[far > np.percentile(far, 85)].mean(0) - a
+    d /= np.linalg.norm(d)
+    q = v - a - ((v - a) @ d)[:, None] * d
+    w = np.linalg.svd(q - q.mean(0), full_matrices=False)[2][0]
+    w = w - d * (w @ d)
+    w /= np.linalg.norm(w)
+    o, s = np.cross(d, w), (v - a) @ d
+    n = max(2, int(np.ceil(np.ptp(s) / h)))
+    p = []
+    for r in np.linspace(s.min(), s.max(), n + 1):
+        near = v[np.abs(s - r) <= np.maximum(np.ptp(s) / n * .75, np.abs(s - r).min())] - a
+        x, wide = near @ w, .45 * max(np.ptp(near @ w), .02)
+        mid = a + d * r + o * (near @ o).mean() + w * (x.min() + x.max()) / 2
+        p += [mid - w * wide, mid + w * wide]
+    i = 2 * np.arange(n)
+    return np.array(p), np.concatenate([np.c_[i, i + 1, i + 2], np.c_[i + 1, i + 3, i + 2]])
+
+
+def _swings(o, on, loose, stiff):
+    """`o` with what an engine swings it by: a coarse cloth for each of its pieces that is loose, held where the piece is, and in words what of it cannot swing as it was meant to."""
+    n = len(o.v)
+    loose = np.asarray(loose, np.float64)
+    if loose.ndim == 0:
+        loose = np.full(n, float(loose))
+    if loose.shape != (n,) or not np.isfinite(loose).all() or loose.min() < 0 or loose.max() > 1:
+        raise Wrong(f"hung(loose=) is {loose.shape}" + (f", {loose.min():.3g} to {loose.max():.3g}" if loose.size else "") + f", and it is ({n},), 0 to 1 for each point, or True where it swings", "coat.hung(body, whole=False, loose=coat.v[:, 2] < .95)")
+    if not isinstance(stiff, (int, float, np.number)) or not .05 <= stiff <= 20:
+        raise Wrong(f"hung(stiff=) is {stiff!r}, and it is one number for the piece: .1 silk, 1 wool, 10 leather")
+    if not (loose > 0).any():
+        raise Wrong("hung(loose=): no point of it is loose", "heights are in metres: coat.v[:, 2] < .95")
+    if not (loose == 0).any():
+        raise Wrong("hung(loose=): all of it is loose, so nothing holds it up", "0 where it is sewn, pinned or belted: loose=cloak.v[:, 2] < cloak.v[:, 2].max() - .03")
+    says, name = [], ", ".join(o.mats)
+    x, first, to = np.unique(np.round(_f64(o.v), 5) + 0., axis=0, return_index=True, return_inverse=True)
+    to = to.reshape(-1)
+    free = np.zeros(len(x))
+    np.maximum.at(free, to, loose)
+    f = to[np.asarray(o.f)]
+    side = o.__dict__.get("side")
+    front = None
+    if isinstance(side, np.ndarray) and side.shape == (n,) and (side > 0).any() and (side < 0).any():
+        front = (side[o.f] > 0).all(1)
+    f, front = (y[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])] if y is not None else None for y in (f, front))
+    piece = _pieces(f, len(x))
+    big = np.linalg.norm(np.cross(x[f[:, 1]] - x[f[:, 0]], x[f[:, 2]] - x[f[:, 0]]), axis=1) / 2
+    size = np.bincount(piece[f[:, 0]], big, len(x))
+    # What is thick is no cloth: a pouch, its flap and its strap hang as one where they touch.
+    full = np.bincount(piece[f[:, 0]], np.einsum("ij,ij->i", x[f[:, 0]], np.cross(x[f[:, 1]], x[f[:, 2]])) / 6, len(x))
+    open_ = np.zeros(len(x), bool)
+    open_[piece[_rims(f)]] = True
+    solid = [] if front is not None else [p for p in np.flatnonzero(size > 0) if not open_[p] and 2 * abs(full[p]) > .012 * size[p]]
+    most = max((size[p] for p in solid), default=0)
+    solid, part = set(solid), sorted((p for p in np.flatnonzero(size > 0) if size[p] <= most), key=lambda p: -size[p])[:40] if solid else []
+    dots = [np.unique(np.round(q[np.unique(g)] / .01), axis=0) * .01 for q, g, _ in (_halved(x, f[piece[f[:, 0]] == p], .015) for p in part)]
+    for i, a in enumerate(part):
+        for k, b in enumerate(part[:i]):
+            if piece[a] != piece[b] and {piece[a], piece[b]} & solid and _nearest(dots[i], dots[k])[1].min() < .018:
+                solid |= {piece[a], piece[b]}
+                piece[piece == piece[a]] = piece[b]
+    solid = {piece[p] for p in solid}
+    size = np.bincount(piece[f[:, 0]], big, len(x))
+    some = np.flatnonzero((np.bincount(piece, free, len(x)) > 0) & (size > 0))
+    # Buttons, laces and hems of their own go with the cloth they lie on.
+    some = some[np.argsort(-size[some], kind="stable")]
+    main = [p for p in some if size[p] >= .05 * size[some[0]]]
+    lost = [p for p in main if not (free[piece == p] == 0).any()]
+    where = lambda p: tuple(round(float(y), 3) for y in p)
+    if lost:
+        q = x[(piece == lost[0]) & (free > 0)]
+        says.append(f"{name}: {f'{len(lost)} loose pieces hang' if len(lost) > 1 else 'a loose piece hangs'} on nothing, near {where(q[q[:, 2].argmax()])}, and would fall: it goes with the nearest cloth. Fix: loose=0 where it is sewn on, or one piece with what holds it")
+    main = [p for p in main if p not in lost]
+    if len(main) > 24:
+        says.append(f"{name}: {len(main)} loose pieces are more than a game swings on one figure: the {24} largest do, the others go with them. Fix: a fringe or straps on one strip of cloth that swings")
+        main = main[:24]
+    if not main:
+        o.told = _shown({"wrong": says})
+        return o
+    skin, at_skin = _f64(on.v), _f64(on.normals(180).n if on.n is None else on.n)
+    by_point = np.zeros_like(skin)
+    np.add.at(by_point, np.asarray(on.f).reshape(-1), at_skin.reshape(-1, 3))
+    by_point /= np.maximum(np.linalg.norm(by_point, axis=1, keepdims=True), 1e-9)
+    h, V, F, L, W = _MESH, [], [], [], []
+    for p in main:
+        t = f[piece[f[:, 0]] == p]
+        closed = p in solid
+        if front is not None and front[piece[f[:, 0]] == p].any():
+            t, closed = t[front[piece[f[:, 0]] == p]], False
+        elif not closed and not len(_rims(t)):
+            # Of cloth with two sides the outer one: what looks away from the skin.
+            mid, look = x[t].mean(1), np.cross(x[t[:, 1]] - x[t[:, 0]], x[t[:, 2]] - x[t[:, 0]])
+            out = np.einsum("ij,ij->i", look, mid - skin[_nearest(mid, skin)[0]]) > 0
+            if out.any():
+                t = t[out]
+                of = _pieces(t, len(x))[t[:, 0]]
+                t = t[of == np.bincount(of).argmax()]
+        used = np.unique(t)
+        q, g = x[used], np.searchsorted(used, t)
+        if closed:
+            q, g = _ribbon(q, free[used] == 0, .03)
+            of = used[_nearest(q, x[used])[0]]
+        else:
+            q, g, of = _halved(q, g, h * .6)
+            wide = h * max(1, (np.linalg.norm(np.cross(q[g[:, 1]] - q[g[:, 0]], q[g[:, 2]] - q[g[:, 0]]), axis=1).sum() / 2 / (.87 * h * h * 1500)) ** .5)
+            i, g = _coarser(q, g, wide)
+            q, of = q[i], used[of[i]]
+        if not len(g):
+            continue
+        near, _ = _nearest(q, skin)
+        look = np.zeros_like(q)
+        c = np.cross(q[g[:, 1]] - q[g[:, 0]], q[g[:, 2]] - q[g[:, 0]])
+        for k in range(3):
+            np.add.at(look, g[:, k], c)
+        if (look * (q - skin[near])).sum() < 0:
+            g = g[:, ::-1]
+        V.append(q)
+        F.append(g + sum(len(y) for y in V[:-1]))
+        L.append(free[of])
+        W.append(first[of])
+    v, g, free_, of = np.concatenate(V), np.concatenate(F), np.concatenate(L), np.concatenate(W)
+    e = _both(g)
+    long, way = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1), np.where(free_ > 0, np.inf, 0)
+    for _ in range(3000):
+        was = way.copy()
+        np.minimum.at(way, e[:, 1], was[e[:, 0]] + long)
+        if (was == way).all():
+            break
+    way = np.where(np.isfinite(way), way, 0)
+    near, far = _nearest(v, skin)
+    deep = -np.einsum("ij,ij->i", v - skin[near], by_point[near])
+    alone = _pieces(g[(free_[g] > 0).all(1)], len(v)) if (free_[g] > 0).all(1).any() else np.arange(len(v))
+    high = []
+    for p in np.unique(alone[free_ > 0]):
+        on_ = (alone == p) & (free_ > 0)
+        if on_.sum() < 3:
+            continue
+        rim = np.unique(e[on_[e[:, 0]] & (free_[e[:, 1]] == 0), 1])
+        q = v[on_]
+        if len(rim) and q[:, 2].max() > v[rim, 2].max() + .06:
+            high.append((q[:, 2].max() - v[rim, 2].max(), q[q[:, 2].argmax()]))
+    tight = (free_ > 0) & (far < .008) & (way > .06)
+    if tight.sum() > .12 * (free_ > 0).sum():
+        q = v[tight]
+        says.append(f"{name}: {100 * tight.sum() / (free_ > 0).sum():.0f}% of what is loose lies within 8 mm of the skin, as near {where(q[_nearest(q.mean(0)[None], q)[0][0]])}: too tight to swing, it only costs time. Fix: loose=0 there, or a wider cut")
+    if high:
+        much, q = max(high, key=lambda x: x[0])
+        says.append(f"{name}: it is loose up to {much * 1e2:.0f} cm above what holds it, near {where(q)}, and folds down there. Fix: loose=0 from the belt or the seam up")
+    bad = (free_ > 0) & (deep > .004) & (far < .05)
+    if bad.any():
+        i = np.where(bad, deep, 0).argmax()
+        says.append(f"{name}: it hangs up to {deep[i] * 1e3:.2g} mm inside the body where it is loose, near {where(v[i])}, and jumps out of it when the game begins. Fix: .settled(body) first, or more room there")
+    k = len(o.sways) + 1
+    o.sways = [*o.sways, {"v": v, "f": g, "swing": np.where(free_ > 0, _SOFT * free_ * way, 0), "stiff": float(stiff), "j": np.asarray(o.joints)[of], "w": np.asarray(o.weights)[of], "on": on}]
+    o.loose = loose
+    o.sway = np.full(n, k)
+    o.told = _shown({"wrong": says})
+    return o
+
+
+def _own_stuffs(m, mats):
+    """An engine leads all of a material by one coarse cloth: what swings gets materials of its own where others have the same. (The mesh, mats)."""
+    by = np.asarray(m.sway)[np.asarray(m.f)[:, 0]]
+    names, mat, mats, looks = list(m.mats), np.asarray(m.mat).copy(), dict(mats or {}), dict(m.looks)
+    for i, n in enumerate(m.mats):
+        for k in np.unique(by[mat == i])[1:]:
+            new = next(x for x in (f"{n}_{j}" for j in range(2, 999)) if x not in names)
+            mat[(mat == i) & (by == k)] = len(names)
+            names.append(new)
+            mats.update({new: mats[n]} if n in mats else {})
+            looks.update({new: looks[n]} if n in looks else {})
+    return (m, mats or None) if len(names) == len(m.mats) else (m.copy(mat=mat, mats=names, looks=looks), mats)
+
+
+def _layers(sways):
+    """How many of the others each of them lies over: by where it hangs, not by the order they were added in."""
+    many = len(sways)
+    over, beside = np.zeros((many, many), bool), np.zeros((many, many), bool)
+    for a in range(many):
+        v, f = sways[a]["v"], sways[a]["f"]
+        n, c = np.zeros_like(v), np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+        for k in range(3):
+            np.add.at(n, f[:, k], c)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        rim = np.zeros(len(v), bool)
+        rim[_rims(f).reshape(-1)] = True
+        for b in range(many):
+            if a != b:
+                i, far = _nearest(sways[b]["v"], v)
+                near = far < .08
+                beside[b, a] = near.any()
+                near &= ~rim[i]     # what is past an edge is neither over nor under
+                over[b, a] = near.sum() > 1 and np.median(((sways[b]["v"] - v[i]) * n[i]).sum(1)[near]) > 0
+    # Two that only lie side by side, a pouch at the edge of a cloak: what hangs from higher up is the outer.
+    top = np.array([x["v"][:, 2].max() for x in sways])
+    over |= (beside | beside.T) & ~over.T & (top[:, None] > top) 
+    over &= ~(over & over.T & (np.arange(many)[:, None] < np.arange(many)))
+    at = np.zeros(many, int)
+    for _ in range(many):
+        at = np.where(over, at[None] + 1, 0).max(1).clip(0, many)
+    return at
+
+
+def _swung(m, stem):
+    """What an engine swings it by, beside its .glb: the coarse cloths in one file with bones, and in words what they hit and how stiff they are."""
+    file, name = f"{stem}_Swing.glb", f"{stem}_Swing.json"
+    if not m.sways:
+        try:
+            with open(_real(name)) as f:
+                if json.load(f).get("own") is True:
+                    _gone([file, name])
+        except (OSError, ValueError):
+            pass
+        return []
+    s, b = m.sways, m.bones
+    at = np.cumsum([0] + [len(x["v"]) for x in s])
+    v, swing = np.concatenate([x["v"] for x in s]), np.concatenate([x["swing"] for x in s])
+    most = max(float(np.ceil(swing.max() * 20) / 20), .05)
+    shapes = list(_shapes(s[0]["on"]))
+    # A plate is hit too, unless cloth lies in it at rest: under it, or it on the cloth.
+    fixed = (np.asarray(m.weights).max(1) > .9999) & (np.asarray(m.sway) == 0)
+    if fixed.any():
+        piece, ways = _pieces(np.asarray(m.f), len(m.v)), _ways(60)
+        for p in np.unique(piece[fixed]):
+            on = np.flatnonzero(piece == p)
+            if not fixed[on].all() or np.ptp(m.v[on], 0).max() < .06 or len(np.unique(np.asarray(m.joints)[on, np.asarray(m.weights)[on].argmax(1)])) > 1:
+                continue
+            q = _f64(m.v[on])
+            q = {"bone": b.names[np.asarray(m.joints)[on[0], np.asarray(m.weights)[on[0]].argmax()]], "p": q[np.unique((q @ ways.T).argmax(0))]}
+            if not (_off_shapes([q], v[swing > .01]) < -.002).any():
+                shapes.append(q)
+    say = np.clip(np.c_[1 - swing / most, np.repeat([np.log10(x["stiff"] * 10) / 2 for x in s], np.diff(at)), np.zeros(len(v))], 0, 1)
+    say = np.where(say <= .04045, say / 12.92, ((say + .055) / 1.055) ** 2.4)      # an engine keeps a colour bent, and hands it on as it kept it
+    _job("write", [{"v": v.astype(np.float32), "f": np.concatenate([x["f"] + k for x, k in zip(s, at)]).astype(np.uint32), "mat": np.repeat(np.arange(len(s), dtype=np.uint32), [len(x["f"]) for x in s])},
+                   {"says": np.float32(np.c_[say, np.ones(len(v))]), "up": b.up, "at": b.at, "turn": b.turn, "j": np.concatenate([x["j"] for x in s]).astype(np.int64), "w": np.concatenate([x["w"] for x in s]).astype(np.float32)}],
+         path=file, name=os.path.basename(stem) + "_Swing", mats=[f"Swing_{i + 1}" for i in range(len(s))], materials=None, sharp=180, bones=b.names, clips=[], shapes=[], clip=[])
+    cm = lambda p: np.round(np.asarray(p) * [100, -100, 100], 3).tolist()       # as the engine has it
+    by, layer = np.asarray(m.sway)[np.asarray(m.f)[:, 0]], _layers(s)
+    with open(_real(name), "w") as f:
+        json.dump({"own": True, "file": os.path.basename(file), "most_cm": round(most * 100, 2), "points": len(v), "free": int((swing > 0).sum()),
+                   "pieces": [{"sim": f"Swing_{i + 1}", "slots": [m.mats[k] for k in np.unique(np.asarray(m.mat)[by == i + 1])], "stiff": x["stiff"], "layer": int(layer[i])} for i, x in enumerate(s)],
+                   "shapes": [{"bone": x["bone"], **({"p": cm(x["p"])} if "p" in x else {"a": cm(x["a"]), "b": cm(x["b"]), "r": np.round(x["r"] * 100, 2).tolist()})} for x in shapes]}, f)
+    return [file, name]
 
 
 def _moved(a, b, place, numbers):

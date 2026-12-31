@@ -18,7 +18,7 @@ mod grown;
 #[path = "unreal_eye.rs"]
 mod eye;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_eye.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/art_worn.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_eye.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/art_worn.py"), "\n", include_str!("unreal_py/art_swing.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -409,6 +409,19 @@ fn strands(file: &Path) -> Result<Value> {
     Ok(said)
 }
 
+/// What swings of it, which `hung(loose=)` of relay_art.py wrote beside it: a coarse mesh and a list of what it hits.
+fn swing(file: &Path) -> Result<Value> {
+    let list = file.with_file_name(format!("{}_Swing.json", file.file_stem().unwrap_or_default().to_string_lossy()));
+    let Ok(text) = std::fs::read(&list) else { return Ok(Value::Null) };
+    let mut said: Value = serde_json::from_slice(&text).with_context(|| format!("reading {}, what swings of {}; export it again", list.display(), file.display()))?;
+    let at = list.with_file_name(said["file"].as_str().unwrap_or_default());
+    let mut digest = md5::Md5::new_with_prefix(&text);
+    digest.update(std::fs::read(&at).with_context(|| format!("reading {}, by which it swings; export it again", at.display()))?);
+    said["file"] = json!(at);
+    said["md5"] = json!(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    Ok(said)
+}
+
 /// What a .glb holds, as `import_art.py` has to find it in the game afterwards.
 fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
@@ -570,7 +583,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         "triangles": triangles, "slots": slots, "one": one, "hulls": hulls, "morphs": morphs, "sockets": sockets, "sockets_stand": stands, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
         "pictures": pictures, "materials": materials, "lods": lods, "hides": Some(file.with_file_name(format!("{stem}_Hides.png"))).filter(|hides| hides.is_file()), "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
-        "strands": if skinned { strands(file)? } else { Value::Null }, "far": far,
+        "strands": if skinned { strands(file)? } else { Value::Null }, "swing": if skinned { swing(file)? } else { Value::Null }, "far": far,
     }))
 }
 
@@ -592,6 +605,8 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
         match kind.as_str() {
             // Strands go in with their figure, as their guides do, which are no model by themselves.
             "abc" | "json" if stem.strip_suffix("_Groom").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
+            // What swings, and what it hits, go in with it too.
+            "glb" | "json" if stem.strip_suffix("_Swing").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
             "glb" if stem.strip_suffix("_Guides").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
             "glb" => match SPARSER.captures(&stem) {
                 Some(of) if files.contains(&file.with_file_name(format!("{}.glb", &of[1]))) => { sparser.insert(file.clone(), file.with_file_name(format!("{}.glb", &of[1]))); }

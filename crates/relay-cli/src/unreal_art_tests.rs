@@ -745,6 +745,29 @@ fn an_outfit_goes_on_its_wearer_and_hides_what_it_covers() {
     assert!(facts(&file, &[]).unwrap()["hides"].is_null());
 }
 
+/// What swings, against a stand-in for the editor's Dataflow graphs, and what of it is read beside the file.
+#[test]
+fn what_is_loose_swings_by_the_coarse_mesh_beside_its_file() {
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_swing.py");
+    let done = std::process::Command::new("python3").arg("-B").arg(runner).output().unwrap();
+    assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+    let dir = tempfile::tempdir().unwrap();
+    let [file, coarse, list] = ["SK_Coat.glb", "SK_Coat_Swing.glb", "SK_Coat_Swing.json"].map(|name| dir.path().join(name));
+    std::fs::write(&file, Draw::man(&[]).glb()).unwrap();
+    assert!(facts(&file, &[]).unwrap()["swing"].is_null());
+    std::fs::write(&list, json!({"file": "SK_Coat_Swing.glb", "pieces": []}).to_string()).unwrap();
+    assert!(format!("{:#}", facts(&file, &[]).unwrap_err()).contains("export it again"), "the list without its mesh");
+    std::fs::write(&coarse, Draw::man(&[]).glb()).unwrap();
+    let said = facts(&file, &[]).unwrap()["swing"].clone();
+    assert_eq!(said["file"], json!(coarse));
+    // How stiff it is stands in the list alone.
+    std::fs::write(&list, json!({"file": "SK_Coat_Swing.glb", "pieces": [], "most_cm": 9}).to_string()).unwrap();
+    assert_ne!(facts(&file, &[]).unwrap()["swing"]["md5"], said["md5"]);
+    let (models, pictures) = sort(&[coarse.clone(), file.clone(), list]).unwrap();
+    assert!(models.len() == 1 && models[0].0 == file && pictures.is_empty());
+    assert_eq!(sort(&[coarse]).unwrap().0.len(), 1, "without its figure it is a model like any other");
+}
+
 /// Hair by the strand, against a stand-in for the editor's Groom.
 #[test]
 fn hair_comes_by_the_strand_and_its_strips_only_from_afar() {
