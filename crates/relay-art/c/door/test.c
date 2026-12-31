@@ -457,7 +457,7 @@ static void coated(void) {
         const size_t n = sound(&o, req);
         const ImportArray *v = got(&o, "v"), *f = got(&o, "f"), *uv = got(&o, "uv"), *c = got(&o, "color");
         if (!uv || !c || uv->rows != n || c->each != 4) SAY("%s: without its picture", req);
-        // Under its strips lies short hair, each triangle by itself, over all of the skin but where one hue ends: none is seen between them.
+        // Under its strips lies short hair, each triangle by itself, over the skin but where one hue ends and where few strips lie over it (it would be seen there itself): of so thick a coat over two thirds.
         Ids used = {0};
         SIZED(&m, used, v->rows);
         FILL(used, 0);
@@ -470,7 +470,7 @@ static void coated(void) {
             for (int q = 0; q < 3; q++) { const int r = (q + 1) % 3, s = (q + 2) % 3; x[q] = (p[1][r] - p[0][r]) * (p[2][s] - p[0][s]) - (p[1][s] - p[0][s]) * (p[2][r] - p[0][r]); }
             if (lone) under += sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) / 2.;
         }
-        if (!few && under < .8 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
+        if (!few && under < .67 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
         size_t all = 0, right = 0;
         for (size_t i = 0; i < n; i++) {
             double z = 0., x = 0., y = 0.;

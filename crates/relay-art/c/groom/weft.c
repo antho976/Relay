@@ -330,10 +330,39 @@ static void lay(Mem *m, const Work *w, const GroomSpots *spots, size_t tris, Gro
     }
 }
 
+/// Where hair ends: the cards near by are all to one side. Bare skin is beside it, and a piece of plain colour lies there open to the eye, like a scrap of paper.
+static bool at_edge(const Work *w, V3 p, const Facing *f) {
+    enum { FEW = 10 };
+    GroomFound few[FEW];
+    const size_t n = groom_near_few(&w->near, p, FEW, faces, f, 0, few);
+    V3 to = v3(0.f, 0.f, 0.f);
+    float far = 0.f;
+    for (size_t i = 0; i < n; i++) { to = add(to, sub(AT(w->cards, few[i].i).at, p)); far += few[i].d; }
+    return n < FEW || len(to) > 0.55f * far;
+}
+/// Whether cards lie thick over a piece of it: how many one meets on the way out from six places on it, four at the most from each. Where few do it would be seen
+/// itself, as a sheet: of what lies under a dense coat nine tenths have 14 and more, under the open hair of an ear a sixth.
+static bool is_covered(const Bvh *cards, const V3 *x, V3 way, float far) {
+    int over_ = 0;
+    for (int q = 0; q < 6; q++) {
+        const V3 a = x[q % 3], b = x[(q + 1) % 3], c = x[(q + 2) % 3], p = q < 3 ? add(mul(a, 0.8f), mul(add(b, c), 0.1f)) : add(mul(a, 0.1f), mul(add(b, c), 0.45f));
+        Hit h;
+        bool is = bvh_ray(cards, p, way, far, &h);
+        for (int k = 0; k < 4 && is; k++) {
+            over_++;
+            const float past = h.t;
+            is = bvh_next(cards, p, way, past, far, &h);
+        }
+    }
+    return over_ >= 14;
+}
 /// Short hair over all of the skin that has some, under the cards: `under` a little off it, in the plain colour of the hair there. What is seen between the
 /// cards is hair then. plain: where on the picture each tile's colour lies.
-static void line_under(Mem *m, Mem *own, const Work *w, const Mesh *under, const GroomSpots *plain, float apart, GroomWefts *out) {
+static void line_under(Mem *m, Mem *own, const Work *w, const Mesh *under, const GroomSpots *plain, float apart, unsigned threads, GroomWefts *out) {
     const size_t n = under->at.n, t = under->corners.n / 3;
+    Tri3s lie = {0};
+    for (size_t i = 0; i < out->tris.n; i++) { const uint32_t *k = AT(out->tris, i).v; PUSH(own, lie, ((Tri3){{AT(out->at, k[0]), AT(out->at, k[1]), AT(out->at, k[2])}})); }
+    const Bvh cards = bvh_on(own, lie, threads);
     V3s up = {0};
     Ids of = {0};
     SIZED(own, up, n);
@@ -360,7 +389,7 @@ static void line_under(Mem *m, Mem *own, const Work *w, const Mesh *under, const
         const Facing f = {w, way};
         GroomFound one[1];
         const bool is = groom_near_few(&w->near, p, 1, faces, &f, 0, one) && one[0].d < 1.2f * apart * asks(AT(w->cards, one[0].i).reach);
-        PUSH(own, of, is ? one[0].i : UINT32_MAX);
+        PUSH(own, of, is && !at_edge(w, p, &f) ? one[0].i : UINT32_MAX);
         PUSH(own, lies, is ? add(p, mul(way, leastf(0.08f * AT(w->cards, one[0].i).reach, 0.002f) + leastf(AT(sinks, i), 0.12f * AT(w->cards, one[0].i).reach))) : p);
     }
     for (size_t i = 0; i < t * 3; i += 3) {
@@ -378,7 +407,7 @@ static void line_under(Mem *m, Mem *own, const Work *w, const Mesh *under, const
             const float high = is ? dot(sub(p, on.at), AT(*w->face, on.tri)) : 0.f;
             is &= high > 0.f && high < leastf(0.2f * c[q % 3]->reach, 0.004f);
         }
-        if (!is) continue;
+        if (!is || !is_covered(&cards, x, unit(add(AT(up, k[0]), add(AT(up, k[1]), AT(up, k[2])))), 2.f * c[0]->reach)) continue;
         const GroomSpot *spot = &AT(*plain, c[0]->tile);
         // Each by itself, as a card is: what makes a coat sparser for afar takes whole ones away.
         const uint32_t first = (uint32_t)out->at.n;
@@ -499,7 +528,7 @@ GroomWefts groom_weft(Mem *m, const GroomHairs *h, const Mesh *skin, const Groom
     }
     out.files = groom_sheet_pictures(m, &all, with->threads);
     lay(m, &w, &spots, most_, &out);
-    if (plain.n) line_under(m, &own, &w, under, &plain, wider, &out);
+    if (plain.n) line_under(m, &own, &w, under, &plain, wider, with->threads, &out);
     mem_close(&own);
     return out;
 }
