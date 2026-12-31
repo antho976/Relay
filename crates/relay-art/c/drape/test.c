@@ -141,6 +141,14 @@ static void filled(Shelf1 *s) {
     keep(s, "ball.npz", &b);
     keep(s, "cup.npz", &cup);
     keep(s, "rag.npz", &rag);
+    const Rag tube = rings(m, 0.05f, 0.2f, 0.3f, 0.9f, 0.33f, true, true, false, 0.f);
+    Rag open = {.at = COPY_OF(m, tube.at), .tris = tube.tris};
+    for (size_t i = 0; i < open.at.n; i++) AT(open.at, i).c[2] += 0.15f;
+    keep(s, "both.npz", &open);
+    // One thin spike grown out of a ball: fine about it, so that it has points of its own.
+    Rag thorn = ball(m, 90, 0.2f, 0.f, 0);
+    for (size_t i = 0; i < thorn.at.n; i++) { V3 *p = &AT(thorn.at, i); const float x = p->c[0] - 0.016f, y = p->c[1] - 0.012f; if (p->c[2] > 0.f) *p = mul(*p, 1.f + 0.09f * expf(-(x * x + y * y) / 6e-5f)); }
+    keep(s, "thorn.npz", &thorn);
     Rag in = b;
     in.tris = COPY_OF(m, b.tris);
     for (size_t t = 0; t < in.tris.n; t++) { const uint32_t x = AT(in.tris, t).v[1]; AT(in.tris, t).v[1] = AT(in.tris, t).v[2]; AT(in.tris, t).v[2] = x; }
@@ -221,6 +229,10 @@ static int falls(Shelf1 *s) {
         {"{\"path\": \"cm.npz\", \"scale\": 0.01, \"floor\": -0.3}", 325, NULL, -30.1, 20.},
         {"{\"path\": \"rag.glb\", \"on\": [\"ball.npz\"], \"floor\": -0.2}", 625, NULL, -0.2, 0.21},
         {"{\"path\": \"off.npz\", \"on\": [\"ball.npz\"], \"floor\": -0.2, \"rough\": true}", 625, "slid off ball.npz", -0.21, 0.1},
+        // Open above and below as a shirt is: cloth in its neck is told of no hole.
+        {"{\"path\": \"rag.npz\", \"on\": [\"both.npz\"], \"floor\": -0.2}", 625, "!has a hole", -0.2, 0.25},
+        // A thorn between its points.
+        {"{\"path\": \"rag.npz\", \"on\": [\"thorn.npz\"], \"floor\": -0.2}", 625, "thorn.npz comes through it", -0.2, 0.25},
         {"{\"path\": \"lap.npz\"}", 2016, "go through each other", -0.1, 0.2},
         {"{\"path\": \"past.npz\", \"on\": [\"ball.npz\"], \"rough\": true}", 625, "fell past all", -100., 0.1},
     };
@@ -252,8 +264,10 @@ static int falls(Shelf1 *s) {
             if (import_arrays(&own, in.p, in.n, NULL, 0, &x) || import_arrays(&own, a[0].file.p, a[0].file.n, NULL, 0, &y) || y.n != x.n + 1) { printf("%s: %zu arrays of %zu\n", ALL[i].ask, y.n, x.n); bad++; }
             for (size_t k = 0; k < x.n && k < y.n; k++) if (strcmp(AT(x, k).name, "v") && (strcmp(AT(x, k).name, AT(y, k).name) || AT(x, k).rows != AT(y, k).rows || memcmp(AT(x, k).p, AT(y, k).p, AT(x, k).rows * AT(x, k).each * AT(x, k).size))) { printf("%s: another %s\n", ALL[i].ask, AT(x, k).name); bad++; }
         }
+        const bool never = ALL[i].wrong && ALL[i].wrong[0] == '!';
         bool told = !ALL[i].wrong;
-        for (size_t k = 0; k < a[0].wrong.n; k++) told |= ALL[i].wrong && strstr(AT(a[0].wrong, k).what, ALL[i].wrong);
+        for (size_t k = 0; k < a[0].wrong.n; k++) told |= ALL[i].wrong && strstr(AT(a[0].wrong, k).what, ALL[i].wrong + never);
+        told ^= never;
         if (!told || (!ALL[i].wrong && a[0].wrong.n)) { printf("%s: %s\n", ALL[i].ask, a[0].wrong.n ? AT(a[0].wrong, 0).what : "nothing told"); bad++; }
         mem_close(&own);
     }

@@ -262,7 +262,7 @@ static void starts(void *of, size_t from, size_t to) {
 }
 
 /// Where a body is open, which it should not be where cloth lies: how wide, and the way out there.
-typedef struct { D3 at, out; double r; const char *of; } Hole;
+typedef struct { D3 at, out; double r; const char *of; bool sheet; } Hole;
 LIST(Hole, Holes);
 static uint32_t root_of(Ids up, uint32_t v) { while (AT(up, v) != v) v = AT(up, v) = AT(up, AT(up, v)); return v; }
 static void holes_of(Mem *m, const Mesh *body, const char *name, double far, Holes *to) {
@@ -302,9 +302,12 @@ static void holes_of(Mem *m, const Mesh *body, const char *name, double far, Hol
         h->out = dsub(h->out, dcross(a, b));
         h->r = most(h->r, dlen(a));
     }
-    // What is as wide as the body is where it ends: no hole.
+    // What is as wide as the body is where it ends: no hole. And what is open there or in two places is a sheet one is within, a shirt or a skirt, its neck as open as its hem:
+    // cloth that dips into it is as it should be, and nobody can close it. Those are kept only so that it is not told as sunk in.
+    size_t ends = 0;
+    for (size_t i = first; i < to->n; i++) ends += AT(*to, i).r >= far * 0.25 ? 2 : AT(*to, i).r >= far * 0.05;
     size_t kept = first;
-    for (size_t i = first; i < to->n; i++) if (AT(*to, i).r < far * 0.25 && dlen(AT(*to, i).out) > 1e-12) { Hole h = AT(*to, i); h.out = dunit(h.out); AT(*to, kept++) = h; }
+    for (size_t i = first; i < to->n; i++) if (AT(*to, i).r < far * 0.25 && dlen(AT(*to, i).out) > 1e-12) { Hole h = AT(*to, i); h.out = dunit(h.out); h.sheet = ends > 1; AT(*to, kept++) = h; }
     to->n = kept;
 }
 /// Whether a tube or a bag, open by less than a third of itself, has its faces looking into it: then what pushes along them pushes it flat.
@@ -354,6 +357,7 @@ static bool sunk_in(Mem *m, Holes holes, D3s now, const Reals *deep, double gap,
         if (in < 4 && !here) continue;
         if (!in) for (size_t i = 0; i < now.n; i++) if (dlen(dsub(AT(now, i), *at)) < dlen(dsub(AT(now, worst), *at))) worst = (uint32_t)i;
         any = true;
+        if (q.sheet) continue;
         FAULT(m, *to, AT(own, worst), AT(now, worst), 1.5, "%s has a hole %.0f mm wide at %s, and the cloth over it counts as inside, as at point %u: close it", q.of, q.r * 2e3, spot3(m, q.at), AT(own, worst));
     }
     return any;
@@ -1061,10 +1065,25 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
     const Pierceds before = apart_through(m, self, c->at), after = apart_through(m, self, now);
     out->crossings = after.n;
     if (before.n && !freed) { const Tri v = AT(c->tris, AT(before, before.n / 2).tri); FAULT(m, faults, AT(j.own, v.v[0]), AT(c->at, v.v[0]), 0.6, "it begins going through itself in %zu places, one at point %u %s", before.n, AT(j.own, v.v[0]), spot3(m, AT(c->at, v.v[0]))); }
-    if (after.n > before.n + c->tris.n / 1000 + 3) {
-        const Tri v = AT(c->tris, AT(after, after.n / 2).tri);
-        FAULT(m, faults, AT(j.own, v.v[0]), AT(now, v.v[0]), 0.3 + 20. * (double)after.n / (double)c->tris.n, "folded through itself in %zu places, one at point %u %s: %s", after.n, AT(j.own, v.v[0]), spot3(m, AT(now, v.v[0])),
-            set->rough ? drape_why(m, "rough let only %zu of its points fall, without it all do", last.few.from.n) : "less slack, or more points=");
+    if (after.n > before.n + 3 && !leap) {
+        const DrapeOuts o = drape_crossed(m, nears.p, nears.n, now, c->tris, apart_edges(self), after.p, after.n, threads);
+        double all_ = 0.;
+        for (size_t i = 0; i < o.n; i++) all_ += AT(o, i).wide;
+        // One such place is a flaw of a hand's work; it is told where it is large, or where there are many.
+        if (o.n && (all_ > 0.04 || set->rough)) FAULT(m, faults, AT(j.own, AT(o, 0).point), AT(o, 0).at, 0.2 + all_, "goes through itself where it is seen, in %zu place%s, the worst %.0f mm long at point %u %s: %s", o.n, o.n > 1 ? "s" : "", AT(o, 0).wide * 1e3, AT(j.own, AT(o, 0).point), spot3(m, AT(o, 0).at),
+            set->rough ? drape_why(m, "rough let only %zu of its points fall, without it all do", last.few.from.n) : "less slack there, or more points=");
+    }
+    // ---- what comes through it
+    if (nears.n && !leap) {
+        const DrapeOuts o = drape_out_of(m, nears.p, nears.n, now, c->tris, threads);
+        if (o.n) {
+            const DrapeOut q = AT(o, 0);
+            uint32_t by = 0;
+            for (size_t i = 1; i < now.n; i++) if (dlen(dsub(AT(now, i), q.at)) < dlen(dsub(AT(now, by), q.at))) by = (uint32_t)i;
+            const bool fixed_ = AT(c->pin, by) || (c->hold.n && AT(c->hold, by) > 0.5);
+            FAULT(m, faults, AT(j.own, by), q.at, 0.5 + q.high * 50., "%s comes through it in %zu place%s, the worst %.1f mm high and %.0f mm wide at %s, by point %u: %s", AT(near_of, q.body), o.n, o.n > 1 ? "s" : "", q.high * 1e3, q.wide * 1e3, spot3(m, q.at), AT(j.own, by),
+                fixed_ ? "it is held or pinned there: lay it further out, or hold it less" : drape_why(m, "gap=%.4f clears it%s", ceil((set->gap + q.high * 1.2) * 1e4) / 1e4, own_side > 0.006 ? ", or finer=1" : ""));
+        }
     }
     const DrapeHolds holds = last.few.from.n == all_at.n ? (DrapeHolds){0} : drape_holds(m, all_at, &last.few, threads);
     SIZED(mem, out->at, given->at.n);

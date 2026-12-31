@@ -178,7 +178,7 @@ static Why written_npz(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more
             put_array(&z, e + 46, name_n, npy_of(m, each == 4 ? "<f4" : "<f8", drape_why(m, "%zu, 3", at.n), to.p, to.n));
             continue;
         }
-        if (!strcmp(name, "stretch")) continue;
+        if (!strcmp(name, "stretch") || (more && (!strcmp(name, "from") || !strcmp(name, "share") || !strcmp(name, "side") || !strcmp(name, "of")))) continue;
         if (more && !strcmp(name, t->name) && !cut) {
             cut = true;
             Bytes to = {0};
@@ -199,6 +199,36 @@ static Why written_npz(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more
         const size_t skip = 30 + low2(p + from + 26) + low2(p + from + 28);
         zipped(&z, e + 46, name_n, how, low4(e + 16), p + from + skip, packed, size);
         if (z.out.n > (size_t)3 << 30) return "it would be over 3 GB";
+    }
+    if (more) {
+        // Of a point between two that were themselves made: the three given ones that make most of it.
+        Tris from = {0};
+        D3s part = {0};
+        for (size_t i = 0; i < points; i++) { PUSH(m, from, (Tri){{(uint32_t)i, (uint32_t)i, (uint32_t)i}}); PUSH(m, part, d3(1., 0., 0.)); }
+        for (size_t i = 0; i < more->between.n; i++) {
+            uint32_t v[6] = {0};
+            double w[6] = {0};
+            int k = 0;
+            for (int s = 0; s < 2; s++) for (int c = 0; c < 3; c++) {
+                const uint32_t of = AT(more->between, i).v[s], p_ = AT(from, of).v[c];
+                const double x = AT(part, of).c[c] / 2.;
+                int q = 0;
+                if (!(x > 0.)) continue;
+                while (q < k && v[q] != p_) q++;
+                if (q == k) v[k++] = p_;
+                w[q] += x;
+            }
+            for (int a = 1; a < k; a++) for (int b_ = a; b_ && w[b_] > w[b_ - 1]; b_--) { const double x = w[b_]; const uint32_t y = v[b_]; w[b_] = w[b_ - 1]; v[b_] = v[b_ - 1]; w[b_ - 1] = x; v[b_ - 1] = y; }
+            const double sum = w[0] + w[1] + w[2];
+            PUSH(m, from, (Tri){{v[0], k > 1 ? v[1] : v[0], k > 2 ? v[2] : v[0]}});
+            PUSH(m, part, d3(w[0] / sum, w[1] / sum, w[2] / sum));
+        }
+        Floats share_ = {0}, side = {0};
+        for (size_t i = 0; i < part.n; i++) { for (int c = 0; c < 3; c++) PUSH(m, share_, (float)AT(part, i).c[c]); PUSH(m, side, more->front && i >= more->front ? -1.f : 1.f); }
+        put_array(&z, "from.npy", 8, npy_of(m, "<u4", drape_why(m, "%zu, 3", from.n), from.p, from.n * sizeof *from.p));
+        put_array(&z, "share.npy", 9, npy_of(m, "<f4", drape_why(m, "%zu, 3", part.n), share_.p, share_.n * sizeof *share_.p));
+        put_array(&z, "side.npy", 8, npy_of(m, "<f4", drape_why(m, "%zu,", side.n), side.p, side.n * sizeof *side.p));
+        put_array(&z, "of.npy", 6, npy_of(m, "<u4", drape_why(m, "%zu,", more->of.n), more->of.p, more->of.n * sizeof *more->of.p));
     }
     if (stretch.n) put_array(&z, "stretch.npy", 11, npy_of(m, "<f4", drape_why(m, "%zu,", stretch.n), stretch.p, stretch.n * sizeof *stretch.p));
     return ended(&z, out);
