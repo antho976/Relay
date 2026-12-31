@@ -205,10 +205,10 @@ if not hasattr(state, "ArtSieve"):
 state.sieve = sieve
 
 
-def plain_pipeline(skeleton=None, nanite=True, one=False):
+def plain_pipeline(skeleton=None, nanite=True, one=False, worn=False):
     """How a file comes in the first time. The normals are the file's: made anew, as this class does unless
     told, they lose the weighting a recipe gives them. Materials are ours, one parent for all. `one`: a still
-    thing and the strips of its hair, two meshes in the file, are one asset."""
+    thing and the strips of its hair, two meshes in the file, are one asset. `worn`: its wearer's bodies are what it is pushed by."""
     p = unreal.InterchangeGenericAssetsPipeline()
     for key in ("asset_type_sub_folders", "scene_name_sub_folder"):
         p.set_editor_property(key, False)
@@ -218,6 +218,8 @@ def plain_pipeline(skeleton=None, nanite=True, one=False):
     common.set_editor_property("vertex_color_import_option", unreal.InterchangeVertexColorImportOption.IVCIO_REPLACE)
     p.get_editor_property("material_pipeline").set_editor_property("import_materials", False)
     p.get_editor_property("mesh_pipeline").set_editor_property("build_nanite", bool(nanite))
+    if worn:
+        p.get_editor_property("mesh_pipeline").set_editor_property("create_physics_asset", False)
     if one:
         still = p.get_editor_property("mesh_pipeline")
         try:
@@ -380,8 +382,8 @@ def beside(hold):
     for asset in list(touched.values()):
         for key in {"SkeletalMesh": ("skeleton", "physics_asset"), "AnimSequence": ("skeleton",)}.get(kind(asset), ()):
             other = asset.get_editor_property(key)
-            if other is None or package(other) in touched or package(other) not in now:
-                continue
+            if other is None or package(other) in touched or package(other) not in now or not package(other).startswith("/Game/"):
+                continue  # what is the engine's or a plugin's is never written
             if package(other) in hold.unsaved:
                 say("notes", "%s had changes nobody had saved before this import, so it was not saved either: save it yourself" % package(other))
             else:
@@ -1375,7 +1377,11 @@ def model(facts, had):
             return "%s is there already and was not made from %s. Nothing of the file was imported: give another folder, or move that one away in the editor" % (path, os.path.basename(file))
         if class_name(entry(path)) != want_kind:
             return "%s is a %s and the file now holds a %s. Nothing of the file was imported: what refers to the old one cannot take the new one. Give it another name" % (path, class_name(entry(path)), want_kind)
-    skeleton = load(ARGS["skeleton"], "skeleton") if ARGS.get("skeleton") else None
+    on = wearer() if facts["kind"] == "skeletal" or ARGS.get("on") else None
+    why = worn_wrong(facts, on) if on else None
+    if why:
+        return why + ". Nothing of the file was imported"
+    skeleton = load(ARGS["skeleton"], "skeleton") if ARGS.get("skeleton") else on
     if skeleton is not None and kind(skeleton) == "SkeletalMesh":
         skeleton = skeleton.get_editor_property("skeleton")
     clips, gone = match_clips(facts, had)
@@ -1386,7 +1392,7 @@ def model(facts, had):
         if own is None and skeleton is None and asset_exists(path + "_Skeleton"):
             own = load(path + "_Skeleton")
         skeleton = skeleton or own
-        why = fits(facts, skeleton) if skeleton is not None else None
+        why = fits(facts, skeleton) if skeleton is not None and on is None else None
         if why:
             return "%s. Nothing of the file was imported. Give the bones back the parents they had and hang new ones below them; or bring it under another name, which makes a skeleton and clips of its own" % why
 
@@ -1442,7 +1448,7 @@ def model(facts, had):
             there[name + "_Skeleton"] = package(skeleton)
         # What stands in many copies is Nanite's however small it is.
         nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 and not facts.get("stood_for") or facts.get("strewn")) and not facts.get("far") and not any(see_through(m) for m in facts["materials"])
-        made = bring_new(file, folder, plain_pipeline(skeleton, nanite, facts.get("one")), names, there)
+        made = bring_new(file, folder, plain_pipeline(skeleton, nanite, facts.get("one"), on is not None), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
         parts.update((picture["name"], (picture["part"], None)) for picture in facts["pictures"])
         parts[name] = (facts["part"], None)
@@ -1486,6 +1492,7 @@ def model(facts, had):
     check_mesh(mesh, facts)
     ragdoll(mesh, facts, name in fresh_names)
     strands(mesh, facts, folder)
+    worn(mesh, on, facts, folder)
     burning(mesh, facts, folder)
     for clip in facts["clips"]:
         at = clips.get(clip["name"])

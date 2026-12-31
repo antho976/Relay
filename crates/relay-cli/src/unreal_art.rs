@@ -18,7 +18,7 @@ mod grown;
 #[path = "unreal_eye.rs"]
 mod eye;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_eye.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_groom.py"), "\n", include_str!("unreal_py/art_far.py"), "\n", include_str!("unreal_py/art_eye.py"), "\n", include_str!("unreal_py/art_lit.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/art_worn.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -569,7 +569,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         "size_cm": (0..3).map(|n| round(high[n] - low[n])).collect::<Vec<_>>(), "low_cm": low.map(round),
         "triangles": triangles, "slots": slots, "one": one, "hulls": hulls, "morphs": morphs, "sockets": sockets, "sockets_stand": stands, "part": hex(shape),
         "bones": bones, "looked": looked.iter().map(|joint| called(*joint)).collect::<Vec<_>>(), "clips": clips,
-        "pictures": pictures, "materials": materials, "lods": lods, "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
+        "pictures": pictures, "materials": materials, "lods": lods, "hides": Some(file.with_file_name(format!("{stem}_Hides.png"))).filter(|hides| hides.is_file()), "ragdoll": if skinned { ragdoll(file) } else { Value::Null },
         "strands": if skinned { strands(file)? } else { Value::Null }, "far": far,
     }))
 }
@@ -597,6 +597,8 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
                 Some(of) if files.contains(&file.with_file_name(format!("{}.glb", &of[1]))) => { sparser.insert(file.clone(), file.with_file_name(format!("{}.glb", &of[1]))); }
                 _ => { models.insert(file.clone(), Vec::new()); }
             },
+            // What an outfit hides of its wearer is no texture of it.
+            "png" if stem.strip_suffix("_Hides").is_some_and(|of| files.contains(&file.with_file_name(format!("{of}.glb")))) => {}
             "png" | "jpg" | "jpeg" | "tga" | "exr" => pictures.push(file.clone()),
             _ if file.ends_with("manifest.json") => {}
             _ => bail!("{} is neither a .glb nor a picture. An .fbx: art_convert makes a .glb of it, or blender_to_unreal brings it", file.display()),
@@ -767,7 +769,7 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     }).collect::<Result<Vec<_>>>()?;
     let mut names = HashSet::new();
     for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
-    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "scenes": scenes, "marks": grown::marks(files), "place": args["place"], "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "scenes": scenes, "marks": grown::marks(files), "place": args["place"], "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "on": args["on"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {

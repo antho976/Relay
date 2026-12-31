@@ -714,6 +714,23 @@ fn a_file_comes_in_whole_and_again_without_losing_what_holds_it() {
     assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
 }
 
+/// What is worn on a body of the game, against a stand-in for the editor's GeometryScript.
+#[test]
+fn an_outfit_goes_on_its_wearer_and_hides_what_it_covers() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_worn.py");
+    let done = std::process::Command::new("python3").arg("-B").arg(runner).arg(dir.path()).output().unwrap();
+    assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+    // The picture of what is hidden goes with its file, named or not, and is no texture.
+    let (file, hides) = (dir.path().join("SK_Coat.glb"), dir.path().join("SK_Coat_Hides.png"));
+    std::fs::write(&file, Draw::man(&[]).glb()).unwrap();
+    assert_eq!(facts(&file, &[]).unwrap()["hides"], json!(hides));
+    let (models, pictures) = sort(&[file.clone(), hides.clone()]).unwrap();
+    assert!(models.len() == 1 && pictures.is_empty());
+    std::fs::remove_file(&hides).unwrap();
+    assert!(facts(&file, &[]).unwrap()["hides"].is_null());
+}
+
 /// Hair by the strand, against a stand-in for the editor's Groom.
 #[test]
 fn hair_comes_by_the_strand_and_its_strips_only_from_afar() {
