@@ -475,7 +475,7 @@ static void words(Call *c, const SightFacts *f, const bool looks[LOOKS], Doc *sa
         stuff_doc_set(m, said, "texels", stuff_doc_text(m, t));
     }
 }
-Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, unsigned threads) {
+Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const SightHairs *hairs, unsigned threads) {
     static const LookWord NO_FLAT = {"", L(LIT) | L(CLAY) | L(STRETCH) | L(TEXELS) | L(FACES) | L(PARTS)};
     ReviewStand rest = {.mesh = b->mesh};
     const char *still;
@@ -564,6 +564,12 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         if (!json_f64(json_at(offs, i), &x) || !(x > 0. && x < 1e5)) return folder_fail(m, "away is how many metres off the game's camera is, such as 5, or a list of those");
         for (size_t k = 0; k < from.n; k++) if (!from_far(&c, (float)x, &from.p[k], &stands)) return folder_fail(m, c.why);
     }
+    V3s all_ = c.mesh->at;
+    if (hairs && hairs->ends.n) {
+        all_ = (V3s){0};
+        for (size_t i = 0; i < c.mesh->at.n; i++) PUSH(m, all_, c.mesh->at.p[i]);
+        for (size_t i = 0; i < hairs->ends.n; i++) PUSH(m, all_, hairs->ends.p[i]);
+    }
     for (size_t i = 0; i < from.n && !places->n && !offs->n; i++) {
         const Stance *w = &from.p[i];
         Stand t = {.says = w->says, .turn = w->turn, .tilt = w->tilt};
@@ -571,7 +577,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
             // Only the part of the photograph's picture that has it.
             const SeeCam whole_ = {w->eye, {0.f, 0.f}};
             float box_[4] = {1.f, 1.f, 0.f, 0.f};
-            for (size_t k = 0; k < c.mesh->at.n; k++) { const V2 at = see_at(&whole_, c.mesh->at.p[k]); if ((w->eye.flat || dot(sub(c.mesh->at.p[k], w->eye.at), w->eye.back) < 0.f) && isfinite(at.c[0]) && isfinite(at.c[1])) { for (int d = 0; d < 2; d++) { box_[d] = leastf(box_[d], at.c[d]); box_[d + 2] = mostf(box_[d + 2], at.c[d]); } } }
+            for (size_t k = 0; k < all_.n; k++) { const V2 at = see_at(&whole_, all_.p[k]); if ((w->eye.flat || dot(sub(all_.p[k], w->eye.at), w->eye.back) < 0.f) && isfinite(at.c[0]) && isfinite(at.c[1])) { for (int d = 0; d < 2; d++) { box_[d] = leastf(box_[d], at.c[d]); box_[d + 2] = mostf(box_[d + 2], at.c[d]); } } }
             for (int d = 0; d < 2; d++) { box_[d] = withinf(box_[d] - 0.01f, 0.f, 1.f); box_[d + 2] = withinf(box_[d + 2] + 0.01f, 0.f, 1.f); }
             if (!(box_[2] > box_[0] + 1e-3f && box_[3] > box_[1] + 1e-3f)) return folder_fail(m, SAY(strncmp(w->says, "as ", 3) ? "%s does not show it: its places are in the metres of a .glb, Y up, the front to +Z" : "the camera of %s does not show it", w->says + 3));
             t.cam = see_crop(&whole_, box_);
@@ -581,8 +587,8 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         } else {
             View v = eye_view();
             v.turn = w->turn; v.tilt = w->tilt; v.fill = 0.96f;
-            if (wide_ > 0.f) { v.flat = true; v.across = (MaybeF){true, wide_}; t.size[0] = t.size[1] = side; t.cam = see_around(m, c.mesh->at.p, c.mesh->at.n, &v, t.size); }
-            else sized(&c, &t, &v, c.mesh->at.p, c.mesh->at.n, side);
+            if (wide_ > 0.f) { v.flat = true; v.across = (MaybeF){true, wide_}; t.size[0] = t.size[1] = side; t.cam = see_around(m, all_.p, all_.n, &v, t.size); }
+            else sized(&c, &t, &v, all_.p, all_.n, side);
         }
         PUSH(m, stands, t);
     }
@@ -595,10 +601,14 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         const Stand *t = &stands.p[i];
         SeeSeen seen = {0};
         for (int k = 0; k < LOOKS; k++) for (size_t q = 0; looks[k] && q < (k <= LOOK_CLAY ? lit : 1); q++) {
-            SightPanel p = {.is = sight_draw(m, &kit, (SightLook)k, &t->cam, t->size, lights[q].is, &seen)};
+            const bool real = k == LOOK_LIT && hairs && hairs->draw;
+            SightPanel p = {0};
+            if (!real) p.is = sight_draw(m, &kit, (SightLook)k, &t->cam, t->size, lights[q].is, &seen);
+            else if (!hairs->draw(hairs->of, m, &t->cam, t->size, lights[q].is, &p.is, &c.why)) return folder_fail(m, c.why);
             const char *light = k <= LOOK_CLAY && *lights[q].says ? SAY(", %s light", lights[q].says) : "";
             if (t->far > 0.f) p.is = larger(m, &p.is, side * 3 / 5);
             p.head = alone ? t->says : SAY("%s%s, %s", sight_looks[k], light, t->says);
+            if (hairs && hairs->both && !real) p.head = SAY("strips, %s", p.head);
             PUSH(m, all, p);
         }
     }
@@ -663,6 +673,7 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
         }
         stuff_doc_set(m, v, "in_game", n);
     }
+    if (hairs) stuff_doc_set(m, v, "hair", stuff_doc_text(m, hairs->said));
     words(&c, &facts, looks, v);
     for (size_t i = 0; i < said->of.n; i++) stuff_doc_set(m, v, said->of.p[i].key, said->of.p[i].is);
     if (looks[LOOK_PARTS]) {

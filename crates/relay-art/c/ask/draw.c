@@ -821,6 +821,7 @@ static bool draw_in(Mem *m, Mem *pts, const DrawKit *kit, const Given *given, si
         for (size_t i = 0; i < shapes.n; i++) PUSH(pts, fits, shapes.p[i]);
         a.eye = eye_fit(&view, a.whole, fits.p, fits.n, a.mid, a.r);
     }
+    if (kit->eye) a.eye = *kit->eye;
     a.ground = ground_of(m, &a.all, ask, &cells[0], a.lowest, &notes);
     if (ask->floor.kind != FLOOR_NONE) a.eye = eye_over(a.eye, a.ground, a.r * .02f);
     // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
