@@ -5,7 +5,7 @@
 /// A surface of a mesh, where its first node puts it: `at` in the world, `uv` as the file has it (v down).
 typedef struct { size_t mesh, prim; uint32_t mat; const char *node, *mesh_name; Tree *is; V3s at; V2s uv; Tris tris; } FinePart;
 LIST(FinePart, FineParts);
-typedef struct { Mem *m; Tree *doc; Bytes bin; FineParts parts; const char *why; } FineFile;
+typedef struct { Mem *m; Tree *doc; Bytes bin; FineParts parts; size_t read; const char *why; } FineFile;       // read: numbers of its surfaces, in all
 bool weft_open(Mem *m, const uint8_t *glb, size_t n, FineFile *out);
 bool weft_no(FineFile *f, const char *how, ...) __attribute__((format(printf, 2, 3)));
 size_t weft_many(const Tree *t);

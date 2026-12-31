@@ -70,10 +70,12 @@ static Xf ours(const Xf *a) {
 /// `mem`: all of it lies there, and goes as soon as the model has it; NULL from then on.
 typedef struct { size_t node; Mem *mem; V3s at; Ids corners, mat; V3s normal; V2s uv, uv2; Rgbas color; } Piece;
 LIST(Piece, Pieces);
-typedef struct { Mem *m, *own; const Json *doc; const uint8_t *bin; size_t n; const char *why; Pieces pieces; unsigned threads; } File;
+typedef struct { Mem *m, *own; const Json *doc; const uint8_t *bin; size_t n, whole, read, empty; const char *why; Pieces pieces; unsigned threads; } File;       // read: numbers, in all; empty: those that no byte of it holds
 static bool no(File *f, const char *why) { if (!f->why) f->why = why; return false; }
 static const Json *list_of(const File *f, const char *key) { return json_get(f->doc, key); }
 static size_t many(const Json *l) { return l->kind == JSON_LIST ? l->n : 0; }
+/// So many numbers more. Several surfaces may have the same ones, and a small file thousands that have the same thousands.
+static bool again(File *f, size_t more) { f->read += more; return f->read <= 24000000 + 16 * f->whole || no(f, "it says the same numbers over and over: more than are read"); }
 static bool view(File *f, uint64_t i, const uint8_t **p, size_t *n) {
     const Json *v = json_at(list_of(f, "bufferViews"), i);
     uint64_t of, off = json_u64_or(json_get(v, "byteOffset"), 0), long_;
@@ -126,8 +128,13 @@ static bool floats(File *f, const Json *i, Floats *out, size_t *each) {
     const uint8_t *b;
     size_t long_;
     if (json_u64(json_get(a, "bufferView"), &v)) {
-        if (!view(f, v, &b, &long_) || !numbers(f, b, long_, kind, norm, json_u64_or(json_get(a, "byteOffset"), 0), json_u64_or(json_get(json_at(list_of(f, "bufferViews"), v), "byteStride"), 0), count, n, out)) return false;
-    } else { *out = (Floats){0}; SIZED(f->own, *out, count * n); FILL(*out, 0.f); }
+        if (!again(f, count * n) || !view(f, v, &b, &long_) || !numbers(f, b, long_, kind, norm, json_u64_or(json_get(a, "byteOffset"), 0), json_u64_or(json_get(json_at(list_of(f, "bufferViews"), v), "byteStride"), 0), count, n, out)) return false;
+    } else {
+        // Each of them is nothing, and a file of a few bytes may say it has millions.
+        f->empty += count * n;
+        if (f->empty > 1000000 + 64 * f->whole) return no(f, "it says it has more numbers than a file of its length could");
+        *out = (Floats){0}; SIZED(f->own, *out, count * n); FILL(*out, 0.f);
+    }
     const Json *s = json_get(a, "sparse");
     if (s->kind == JSON_OBJECT) {
         const Json *at = json_get(s, "indices"), *to = json_get(s, "values");
@@ -167,6 +174,7 @@ static bool indices(File *f, const Json *i, Ids *out) {
     size_t n;
     if (!view(f, v, &b, &n)) return false;
     if (off > n || count > (n - off) / 4) return no(f, "cut short");
+    if (!again(f, count)) return false;
     SIZED(f->own, *out, count);
     if (count) memcpy(out->p, b + off, count * 4);
     return true;
@@ -587,7 +595,7 @@ bool viewed_read_by(Mem *m, const void *file, size_t n, const char *name, unsign
     const uint8_t *b = file;
     Mem own;
     mem_open(&own);
-    File f = {.m = m, .own = &own, .threads = threads};
+    File f = {.m = m, .own = &own, .whole = n, .threads = threads};
     Json *doc = NULL;
     size_t cap = 0;
     JsonWrong w;
