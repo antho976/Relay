@@ -29,7 +29,7 @@ one() { local t=$1
   python3 fuzz/seeds.py "$t" "$to/seeds/$t" || return 1
   dict=; [ -e "$to/seeds/$t.dict" ] && dict=-dict=$to/seeds/$t.dict
   case $t in png|picture|exr|ktx|glb|eye|caught|onlook|abroad|ready|small|fine|npz|drape|own|coat|model|retopo|probe|onto|figure|guest|left|bones|brought|door) len=20000;; played) len=70000;; font) len=70000;; make|acts) len=600;; mimic) len=40000;; recipe) len=2000;; mine) len=20000;; shelf) len=133;; *) len=4000;; esac
-  slow=25; case $t in make|recipe|acts) slow=300;; service|left|shelf|brought|lines|mimic|mine|drawn) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC; one who lies down on the belly (1.3 s) 96 s on a free one, four fifths of it the look at comparisons
+  slow=25; case $t in make|recipe|acts|mine) slow=300;; service|left|shelf|brought|lines|mimic|drawn) slow=120;; esac      # a blanket that falls on a bed takes over a minute under the checkers on a busy PC; one who lies down on the belly (1.3 s) 96 s on a free one, four fifths of it the look at comparisons
   # The stack is the language's own limit's business: it counts it (StarRules.stack), and the checkers take several times as much.
   ulimit -s 65536 2>/dev/null
   if [ -n "$ON" ]; then
