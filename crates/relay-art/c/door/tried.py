@@ -167,6 +167,13 @@ got = thin.bake(ra.Mesh(v, f, mat="Body"), 512, want="normal mask")
 steep = (got["normal"][..., 2] < 128 + 127 * .64)[got["mask"] > 0].mean()
 told("a thin blade's rim is as its sides are, and no twisted rope", steep < .002, f"{steep * 100:.2f} % is steep")
 way = lambda x: (lambda y: y / np.linalg.norm(y, axis=-1, keepdims=True))(x / 127.5 - 1)
+# A leaf thinner than a cell for longer than an edge is followed: nothing is asked far out of the box.
+asked_ = [0.]
+def leaf_(p):
+    asked_[0] = max(asked_[0], np.abs(p).max())
+    return np.maximum(np.maximum(np.abs(p[:, 0]) - .02 * (.1 - p[:, 2]), np.abs(p[:, 1]) - .03), -p[:, 2] - .02)
+ra.surface(leaf_, (-.02, -.05, -.04), (.02, .05, .12), .002)
+assert asked_[0] < .2, asked_
 # Lines of a few pixels keep their depth, a step gets no ripples, and a relief too faint for a picture is told, not a deep one nor a few scratches on a mirror.
 flat_ = ra.Mesh(np.float32([[0, 0, 0], [.1, 0, 0], [.1, .1, 0], [0, .1, 0]]), [[0, 1, 2], [0, 2, 3]], uv=np.float32([[0, 0], [1, 0], [1, 1], [0, 1]]), mat="S")
 across, px_ = np.arange(512), .1 / 512

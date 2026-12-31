@@ -1433,7 +1433,8 @@ def _sharpened(at, v, q, cell):
         found |= ~u
         past[~u], z[~u] = a[~u], b[~u]
         p[u], y[u] = a[u], b[u]
-    x = p + (past - p) * (y / np.minimum(y - z, -1e-30))[:, None]
+    # One whose end was not found has no other side to go between.
+    x = p + (past - p) * np.where(found, y / np.minimum(y - z, -1e-30), 0)[:, None]
     p = np.where((np.abs(at(x)) < .02 * cell * slope)[:, None], x, p)
     fine = found & (np.linalg.norm(p - v[r], axis=1) < 4 * cell)
     # None goes out alone: a spike that is, and no edge.
