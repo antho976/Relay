@@ -348,6 +348,26 @@ mod tests {
         assert!(deaf["shots"].as_array().unwrap().len() == 3 && deaf["dumps"][0] == "r.DumpingMovie -1" && deaf["notes"][0].as_str().unwrap().contains("did not write its frames as bitmaps"), "{deaf}");
     }
 
+    /// Hair by the strand is loaded by the clock, not by the film's: the world is held for it before the first frame,
+    /// and the film is of the same moments as without.
+    #[test]
+    fn the_world_is_held_for_hair_by_the_strand() {
+        let world = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/film_world.py");
+        let film = |more: &[&str]| -> Option<(Value, Value)> {
+            let dir = tempfile::tempdir().unwrap();
+            let ran = Command::new("python3").arg("-B").arg(&world).arg(dir.path()).args(["--seconds", "1"]).args(more).output().ok()?;
+            assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+            let mut joints: Value = serde_json::from_slice(&std::fs::read(dir.path().join("joints.json")).unwrap()).unwrap();
+            joints["looked_s"] = Value::Null;
+            Some((serde_json::from_slice(&ran.stdout).unwrap(), joints))
+        };
+        let Some((bald, was)) = film(&[]) else { return };
+        let (furred, is) = film(&["--fur"]).unwrap();
+        assert_eq!((&bald["paused"], &furred["paused"]), (&json!([]), &json!([true, false])), "{furred}");
+        assert!((10..100).contains(&furred["held"].as_u64().unwrap()) && furred["notes"] == json!([]) && furred["frames"] == bald["frames"], "{furred}");
+        assert!(is == was, "another film for being held");
+    }
+
     #[test]
     fn a_film_never_takes_anothers_folder() {
         let dir = tempfile::tempdir().unwrap();

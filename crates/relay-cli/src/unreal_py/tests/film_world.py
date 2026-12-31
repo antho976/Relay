@@ -1,11 +1,12 @@
 """A stand-in for the running game, for film_record.py: three people at a table, real enough to be traced against, with one
 fault of each kind put in at a known second. Boxes stand for meshes, and a line meets a box only from outside, as in Unreal.
 
-    python3 film_world.py OUT [--seconds 8] [--good] [--pair] [--recorder other_film_record.py] [--shift 0.0]
+    python3 film_world.py OUT [--seconds 8] [--good] [--pair] [--recorder other_film_record.py] [--shift 0.0] [--fur]
 
 Writes OUT/joints.json and OUT/done.json as the recorder does, and prints how often the engine was asked. --good leaves the faults out,
 --shift lifts Mara's right hand by so many cm in the middle second. --pair films another scene: one actor that holds a man in three
-meshes, a giant, a crab and a sword its own code moves with the man's hand, beside a door he opens and a cup he only touches."""
+meshes, a giant, a crab and a sword its own code moves with the man's hand, beside a door he opens and a cup he only touches. --fur has hair
+by the strand in the level, which the world must be held for."""
 import collections, json, math, os, re, shutil, sys, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -328,7 +329,7 @@ def world_module(people):
                                             get_component_bounds=bounds)
     u.AudioMixerLibrary = types.SimpleNamespace(start_recording_output=lambda *_: None, stop_recording_output=lambda *_: None)
     u.AudioRecordingExportType = types.SimpleNamespace(WAV_FILE=0)
-    u.Paths = types.SimpleNamespace(screen_shot_dir=lambda: "/nowhere", convert_relative_path_to_full=lambda p: p)
+    u.Paths = types.SimpleNamespace(screen_shot_dir=lambda: "/nowhere", project_content_dir=lambda: "/nowhere", convert_relative_path_to_full=lambda p: p)
     # The disk says how frames are kept (film_record.py, picture), so it is the test's and not the machine's.
     shutil.disk_usage = lambda _path: types.SimpleNamespace(free=0 if DISK == "tight" else 1e15)
     ticks = []
@@ -338,6 +339,11 @@ def world_module(people):
 
 
 DISK, DUMPS, SHOTS = "tight", [], []
+FUR, PAUSED, HELD, CLOCK = False, [], [], [0.0]
+
+
+class Groom(Named):
+    def get_editor_property(s, _name): return Named("GR_Beast")
 
 
 def console(_world, command):
@@ -357,17 +363,25 @@ def run(out, seconds, good, recorder, two=False, people=None):
     unreal, ticks = world_module(people); sys.modules["unreal"] = unreal
     args = {"out": out, "fps": FPS, "from": 0, "to": seconds, "width": 1280, "height": 720, "sound": False, "people": only}
     code = "ARGS = %r\n%s" % (args, open(recorder).read()); scope = {"__name__": "film"}
+    if FUR:
+        unreal.GroomComponent, unreal.GameplayStatics.set_game_paused = Groom, lambda _world, on: PAUSED.append(on) or True
+        SCENE.get_components_by_class = lambda cls, was=SCENE.get_components_by_class: [Groom("Groom")] if cls is Groom else was(cls)
     exec(compile(code, recorder, "exec"), scope)
+    if FUR: scope["time"] = types.SimpleNamespace(time=lambda: CLOCK[0], perf_counter=lambda: CLOCK[0])
     for STATE.frame in range(-1, int(seconds * FPS) + 3 * FPS):
         if os.path.exists(os.path.join(out, "done.json")): break
         for tick in ticks: tick(1 / FPS)
+        # Held, the clock goes on and the world does not.
+        while PAUSED[-1:] == [True] and len(HELD) < 1000:
+            HELD.append(1); CLOCK[0] += .1
+            for tick in ticks: tick(1 / FPS)
 
 
 if __name__ == "__main__":
     import argparse, time
     a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("--seconds", type=float, default=8); a.add_argument("--good", action="store_true"); a.add_argument("--pair", action="store_true"); a.add_argument("--people", nargs="*")
-    a.add_argument("--recorder", default=os.path.join(os.path.dirname(HERE), "film_record.py")); a.add_argument("--shift", type=float, default=0.0); a.add_argument("--disk", default="tight", choices=("tight", "plenty", "deaf")); a = a.parse_args(); DISK = a.disk
+    a.add_argument("--recorder", default=os.path.join(os.path.dirname(HERE), "film_record.py")); a.add_argument("--shift", type=float, default=0.0); a.add_argument("--disk", default="tight", choices=("tight", "plenty", "deaf")); a.add_argument("--fur", action="store_true"); a = a.parse_args(); DISK, FUR = a.disk, a.fur
     SHIFT = a.shift; os.makedirs(a.out, exist_ok=True); began = time.time(); run(a.out, a.seconds, a.good, a.recorder, a.pair, a.people)
     done = json.load(open(os.path.join(a.out, "done.json")))
     if done.get("error"): sys.exit(done["error"])
-    print(json.dumps({"seconds": round(time.time() - began, 2), "frames": done["frames"], "asked": dict(COUNT), "notes": done["notes"], "shots": SHOTS, "dumps": DUMPS}))
+    print(json.dumps({"seconds": round(time.time() - began, 2), "frames": done["frames"], "asked": dict(COUNT), "notes": done["notes"], "shots": SHOTS, "dumps": DUMPS, "paused": PAUSED, "held": len(HELD)}))

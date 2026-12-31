@@ -45,6 +45,7 @@ HOLD_S = 0.4  # so long a thing keeps its place in a hand that moves before it i
 HOLD_MOVED = 5.0  # cm the hand goes meanwhile
 HOLD_NEAR = 20.0  # cm from the fingers, past its own thickness: a sword that hangs that far off is still meant to be held
 HOLD_SIZE = 45.0  # cm, half the middle side: a door or a table is not held
+HAIR_MB_S = 75.0  # of a groom's file: so much of its hair is surely on the graphics card after a second of waiting
 FACE = re.compile(r"^CTRL_expressions_|^(brow|eye|cheek|jaw|mouth|nose|tongue)[A-Z]")
 
 
@@ -164,6 +165,7 @@ class Film(object):
         self.things, self.thing_no, self.loose, self.looked = [], {}, [], 0.0
         self.state = "waiting"
         self.recording = False
+        self.furred, self.hold_until = set(), None
         self.notes = []
         self.began = time.time()
         self.handle = unreal.register_slate_post_tick_callback(self.tick)
@@ -182,6 +184,28 @@ class Film(object):
             if player:
                 return world, player
         return None, None
+
+    def hold_for_hair(self):
+        """Whether the world is still held for hair by the strand to load. The engine loads it by the clock, once it is
+        to be drawn, and says nowhere that it is there; a film's seconds go by its frames, so a furred beast stood bald
+        in the first of them."""
+        if self.hold_until is None:
+            mb = 0.0
+            for actor in unreal.GameplayStatics.get_all_actors_of_class(self.world, unreal.Actor):
+                for comp in actor.get_components_by_class(unreal.GroomComponent):
+                    groom = comp.get_editor_property("groom_asset")
+                    if groom is not None and groom.get_path_name() not in self.furred:
+                        self.furred.add(groom.get_path_name())
+                        file = groom.get_path_name().split(".")[0].replace("/Game/", unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()) + "/", 1) + ".uasset"
+                        mb += os.path.getsize(file) / 1e6 if os.path.isfile(file) else 50.0
+            if not mb or not unreal.GameplayStatics.set_game_paused(self.world, True):
+                return False
+            self.hold_until = time.time() + 1.0 + mb / HAIR_MB_S
+        if time.time() < self.hold_until:
+            return True
+        self.hold_until = None
+        unreal.GameplayStatics.set_game_paused(self.world, False)
+        return False
 
     # -- who is there
 
@@ -913,6 +937,14 @@ class Film(object):
         self.world, self.player = self.find_world()
         if self.world is None:
             return
+        # At the first frame, and at the last one before the film, for what came with another map.
+        first = max(FIRST, 1) - 1
+        if self.state in ("waiting", "before") and self.tick_no + 1 in (0, first) and hasattr(unreal, "GroomComponent"):
+            try:
+                if self.hold_for_hair():
+                    return
+            except Exception as error:
+                self.notes.append("hair by the strand was not waited for, and may be missing from the first frames: %s" % error)
         self.tick_no += 1
         n = self.tick_no
         if self.state == "waiting":
@@ -920,7 +952,7 @@ class Film(object):
             for command in ARGS.get("console") or []:
                 self.console(command)
         # This runs after a frame was drawn, so what is switched on now is on from the next one.
-        if n == max(FIRST, 1) - 1:
+        if n == first:
             self.quick = self.room_for_quick()
             if self.quick:
                 os.makedirs(os.path.join(OUT, "frames"), exist_ok=True)
