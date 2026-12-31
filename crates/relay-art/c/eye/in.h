@@ -63,5 +63,6 @@ void glance_open(Mem *m, const BodyOf *b, unsigned threads, Glance *out);
 void glance_form(Glance *e);          // form.c: blank, corners, sharp
 void glance_bodies(Glance *e);        // bodies.c: enters, twins
 void glance_eyes(Glance *e);          // orbs.c: painted eye
+void glance_seats(Glance *e);         // seat.c: no seat
 void glance_paint(Glance *e);         // paint.c: blotch, wear, form, dark, even
 void glance_made(Glance *e);         // made.c: open, loose, fine, drawn
