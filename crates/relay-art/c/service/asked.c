@@ -27,7 +27,6 @@ static const char *const INSTEAD[][3] = {
     {"look", "overlay", "show= is what is shown: lit, clay, color, normals, texels"},
     {"look", "asset", "look takes a model's file; an asset of a recipe is seen with view"},
     {"look", "crop", "piece= is the part of the photo"},
-    {"view", "camera", "from= is where it is seen from: \"front\", \"below\", [turn, tilt], \"photo:<name>\""},
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
 };
 /// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.

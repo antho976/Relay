@@ -107,9 +107,9 @@ static Ids twins_of(Mem *mem, const Sheeted *s, Flags on, unsigned threads, Ids 
 
 Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads) { Sheeted s = sheeted(mesh, on); return twins_of(m, &s, on, threads, NULL); }
 
-/// What creases cut out that is no larger than a few pixels (`pixel`: metres), or no wider than two, is not worth a piece: the ground of a crack, a chip.
+/// What creases cut out that is no larger than a few pixels (`pixel`: metres; `few`: so many) or no wider than two, is not worth a piece: the ground of a crack, a chip.
 /// The room round it would be many times itself, and what it leaves is a slit. The surface is taken to go on over those creases.
-static void crumbs(const Sheeted *sh, Flags on, Ids twin, double pixel) {
+static void crumbs(const Sheeted *sh, Flags on, Ids twin, double pixel, double few) {
     Mem own;
     mem_open(&own);
     const size_t faces = sh->faces;
@@ -131,7 +131,7 @@ static void crumbs(const Sheeted *sh, Flags on, Ids twin, double pixel) {
         if (t == NONE || c > t) continue;
         for (int k = 0; k < 2; k++) {
             const uint32_t r = root(owner, (k ? t : c) / 3);
-            if (area.p[r] < 64. * pixel * pixel || area.p[r] < rim.p[r] * pixel) { twin.p[c] = t; twin.p[t] = c; }
+            if (area.p[r] < few * pixel * pixel || area.p[r] < rim.p[r] * pixel) { twin.p[c] = t; twin.p[t] = c; }
         }
     }
     mem_close(&own);
@@ -1209,6 +1209,9 @@ static Push pushed(Mem *mem, const Fit *fit, Ids rim, D2s at, double side, doubl
 typedef struct { float all; double share; } Stretch;
 static const Stretch STRETCH = {1.06f, 0.015}, SMALL = {1.09f, 0.03};
 
+/// One no wider than some sixty pixels loses more to the room round its halves: no larger than this.
+static double small_(const Sheeted *sh) { return 4096. * 9. * sh->hair * sh->hair; }
+
 /// Lays an opened piece flat: unfolded face by face from its middle, then made as rigid as possible. False when it folds over, laps
 /// itself or stretches too far. The flat piece is `p`'s own, no copy.
 static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, bool anew, Flat *out, Edges *where) {
@@ -1299,8 +1302,7 @@ static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, bool anew
         bad += s > 1.6 ? area : 0.;
     }
     float stretch = (float)(sum / most(all, 1e-30));
-    // One no wider than some sixty pixels loses more to the room round its halves.
-    if (anew && all < 4096. * 9. * sh->hair * sh->hair) upto = SMALL;
+    if (anew && all < small_(sh)) upto = SMALL;
     if (stretch > upto.all || bad > all * upto.share || (laps(own, &p, point, at, deep > sh->hair ? -1. : sh->hair, mem, where) || deep > sh->hair)) goto done;
     *out = (Flat){p, corners_flat(mem, point, at), stretch, (float)all, {0, 0}};
     good = true;
@@ -1670,20 +1672,32 @@ static void settle(Mem *mem, const Sheeted *sh, Ids twin, Ids cost, Settles of, 
     mem_close(&own);
 }
 
-typedef struct { uint32_t a, b; float s; bool good; Flat flat; } Match;
+/// `crumb`: one of the two is small and no strip.
+typedef struct { uint32_t a, b; float s; bool crumb, good; Flat flat; } Match;
 LIST(Match, Matches);
 typedef struct { const Sheeted *sh; Ids twin; const Flats *flats; Matches of; Mem *mem; } Matching;
+static bool banded(Mem *mem, const Sheeted *sh, Flat *f);
+/// The least box round a flat piece, as it will lie.
+static float room_of(Mem *mem, const Sheeted *sh, const Flat *f) { Flat lies_ = *f; banded(mem, sh, &lies_); const Shape s = uv_shape(mem, lies_.at, 1.f); return s.size.c[0] * s.size.c[1]; }
+static const float WASTE = 1.4f;
 static void match_some(void *of, size_t from, size_t to) {
     Matching *w = of;
     for (size_t i = from; i < to; i++) {
         Match *t = &w->of.p[i];
-        Ids a = AT(*w->flats, t->a).piece.faces, b = AT(*w->flats, t->b).piece.faces, faces = {0};
+        const Flat *one_ = &AT(*w->flats, t->a), *two = &AT(*w->flats, t->b), *less = one_->area < two->area ? one_ : two, *more = less == one_ ? two : one_;
+        const Ids a = one_->piece.faces, b = two->piece.faces;
+        Ids faces = {0};
+        // A small one may be stretched to be part of a large one, and that no more than it is.
+        Stretch upto = STRETCH;
+        if (t->crumb) upto = (Stretch){leastf(SMALL.all, mostf(STRETCH.all, (more->stretch * more->area + 1.15f * less->area) / mostf(more->area + less->area, 1e-30f))), SMALL.share};
         SIZED(w->mem, faces, a.n + b.n);
         for (size_t x = 0, y = 0, n = 0; n < faces.n; n++) faces.p[n] = y >= b.n || (x < a.n && a.p[x] < b.p[y]) ? a.p[x++] : b.p[y++];
         Piece p = piece_new(w->mem, faces, w->twin);
         t->good = opened(w->sh, &p);
         if (t->good) zipped(w->sh, &p);
-        t->good = t->good && unroll(w->mem, w->sh, p, STRETCH, true, &t->flat, NULL);
+        t->good = t->good && unroll(w->mem, w->sh, p, upto, true, &t->flat, NULL);
+        // Two strips that meet at their ends askew would leave more empty beside them than they fill.
+        if (t->good) t->good = room_of(w->mem, w->sh, &t->flat) < WASTE * (room_of(w->mem, w->sh, one_) + room_of(w->mem, w->sh, two));
     }
 }
 /// Neighbours tried as one, the longest shared edge for its size first, as long as any will. `were`: what they were joined from.
@@ -1692,7 +1706,7 @@ static void join(Mem *mem, const Sheeted *sh, Ids twin, Flats *flats, Flats *wer
     Mem all;
     mem_open(&all);
     Longs failed = {0};                            // pairs that would not, by the lowest faces of the two, in order
-    for (int round = 0; round < 8; round++) {
+    for (int round = 0, tried = 1; tried; round++) {
         Mem own;
         mem_open(&own);
         Ids of = ids_of(&own, sh->faces, NONE);
@@ -1721,13 +1735,16 @@ static void join(Mem *mem, const Sheeted *sh, Ids twin, Flats *flats, Flats *wer
             float s = l / mostf(leastf(rim.p[a], rim.p[b]), 1e-12f);
             // Two lengths of one band meet in an edge that is short beside their rims, and as wide as they are.
             const uint32_t thin = rim.p[a] < rim.p[b] ? a : b;
-            if (!(s > 0.12f) && !(l * rim.p[thin] > 1.6f * flats->p[thin].area)) continue;
+            const bool crumb = (double)flats->p[thin].area < small_(sh) && rim.p[thin] * rim.p[thin] < 60.f * flats->p[thin].area;
+            if (!(s > (crumb ? .05f : .12f)) && !(l * rim.p[thin] > 1.6f * flats->p[thin].area)) continue;
+            // Later on it is only crumbs, one after another, that a large piece takes in.
+            if (round >= 12 && !crumb) continue;
             uint64_t who = (uint64_t)flats->p[a].piece.faces.p[0] << 32 | flats->p[b].piece.faces.p[0];
             size_t lo = 0, hi = failed.n;
             while (lo < hi) { size_t k = (lo + hi) / 2; if (failed.p[k] < who) lo = k + 1; else hi = k; }
             if (lo < failed.n && failed.p[lo] == who) continue;
             PUSH(&own, order, (Keyed){~((uint32_t)rank(s) ^ 0x80000000u), (uint32_t)pairs.n});
-            PUSH(&own, pairs, (Match){.a = a, .b = b, .s = s});
+            PUSH(&own, pairs, (Match){.a = a, .b = b, .s = s, .crumb = crumb});
         }
         sort_keyed(&own, &order, &spare, 1);
         Flags taken = {0}, gone = {0};
@@ -1759,9 +1776,8 @@ static void join(Mem *mem, const Sheeted *sh, Ids twin, Flats *flats, Flats *wer
         size_t n = 0;
         for (size_t i = 0; i < flats->n; i++) if (!gone.p[i]) flats->p[n++] = flats->p[i];
         flats->n = n;
-        size_t tried = w.of.n;
+        tried = w.of.n > 0;
         mem_close(&own);
-        if (!tried) break;
     }
     mem_close(&all);
 }
@@ -2098,15 +2114,32 @@ static void shorter(Mem *mem, const Sheeted *sh, Ids cost, Flags seam, const Fla
         const float x = (ALONG(f->at.p[i * 3], k) + ALONG(f->at.p[i * 3 + 1], k) + ALONG(f->at.p[i * 3 + 2], k)) / 3.f - lo[k];
         if (x < wide_ * at[0]) { w.ring.p[i] = SOURCE; ends[0]++; } else if (x > wide_ * at[1]) { w.ring.p[i] = SINK; ends[1]++; }
     }
-#undef ALONG
     Lists parts = {0};
     if (ends[0] && ends[1]) {
         straight_flow(&w);
         for (size_t i = 0; i < n; i++) w.level.p[i] = w.level.p[i] != NONE;
         parts = labelled(&own, p->twin, w.level, w.faces);
     }
-    // Faces that go across all of it are no place for a cut: it would run along each of them.
-    if (parts.n < 2 || parts.n > 4) PUSH(mem, *out, *f);
+    // Faces that go across all of it are no place for a cut: it would run along each of them. Then it is cut beside a face, where the longest that is left
+    // is shortest.
+    if (parts.n < 2 || parts.n > 4) {
+        float least_ = wide_ * .85f;
+        parts.n = 0;
+        for (int t = 1; t < 12; t++) {
+            for (size_t i = 0; i < n; i++) w.level.p[i] = (ALONG(f->at.p[i * 3], k) + ALONG(f->at.p[i * 3 + 1], k) + ALONG(f->at.p[i * 3 + 2], k)) / 3.f - lo[k] > wide_ * (float)t / 12.f;
+            const Lists by = labelled(&own, p->twin, w.level, w.faces);
+            if (by.n < 2 || by.n > 4) continue;
+            float longest = 0.f;
+            for (size_t j = 0; j < by.n; j++) {
+                float from = FLT_MAX, to = -FLT_MAX;
+                for (size_t i = 0; i < by.p[j].n * 3; i++) { const float x = ALONG(f->at.p[by.p[j].p[i / 3] * 3 + i % 3], k); from = leastf(from, x); to = mostf(to, x); }
+                longest = mostf(longest, to - from);
+            }
+            if (longest < least_) { least_ = longest; parts = by; }
+        }
+    }
+#undef ALONG
+    if (!parts.n) PUSH(mem, *out, *f);
     else for (size_t i = 0; i < parts.n; i++) {
         const Ids in = parts.p[i];
         Flat o = {.stretch = f->stretch, .area = -0.f};
@@ -2189,7 +2222,7 @@ static PackedUp put(Standing *w, Flats flats, UvAsk ask, float beat) {
 }
 
 /// Where the longest are cut across, one way after another; PARTED: where they were joined. Those from FEW_WAYS on are for few pieces, which are soon put.
-enum { PARTED = 1, FEW_WAYS, WAYS = 5, FEW = 40 };
+enum { PARTED = 1, FEW_WAYS, WAYS = 5, FEW = 120 };
 static const float ACROSS[WAYS][2] = {{.35f, .65f}, {0.f, 0.f}, {.46f, .54f}, {.29f, .38f}, {.62f, .71f}};
 Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, unsigned threads) {
     Mem own;
@@ -2209,7 +2242,8 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
     // How wide a pixel will be, about: two thirds of the picture are on the model.
     const double across = sqrt(whole_area / .65);
     sh.hair = across / 2048. / 3.;
-    crumbs(&sh, on, twin, across / (double)(ask.fine ? ask.fine : ask.size));
+    const double pixels = ask.fine ? ask.fine : ask.size, room = (double)ask.margin * pixels / (double)ask.size;
+    crumbs(&sh, on, twin, across / pixels, most(64., 4. * room * room));
     Piece all = piece_new(&own, left, twin);
     Lists grown = grow(&own, &sh, &all, ROUND);
     const Ids cost = seams_cost(&own, &sh, twin);

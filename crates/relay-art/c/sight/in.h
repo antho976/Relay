@@ -47,5 +47,8 @@ SeeCam sight_sized(Mem *m, const View *v, const V3 *p, size_t n, size_t side, si
 bool sight_named(Mem *m, const char *root, const Mesh *s, const char *name, V3 *at, V3s *of, const char **why);
 /// The way a word or two angles look from, as `from` has it; false: `why`.
 bool sight_way(Mem *m, const char *root, const Json *j, V3 *toward, const char **why);
+/// `camera` of a request, of a picture `aspect` times as wide as high: view.json, or what stands in one: {"from": [x, y, z], "to": [x, y, z], "lens": 85, "roll": 0}, places in the metres
+/// of a .glb (Y up, the front to +Z), the lens in mm for a picture 36 mm wide, degrees round its own axis. False: `why`.
+bool sight_camera(Mem *m, const char *root, const Json *req, float aspect, Eye *out, const char **why);
 bool sight_light(const Json *j, SeeLight *out);                 // by its word
 V3 sight_toward(float turn, float tilt);                       // where a camera at those angles is

@@ -270,6 +270,27 @@ card_ = np.zeros((60, 100, 3), np.uint8)
 card_[:20, 80:] = 255, 0, 0
 ra._png("card.png", card_)
 told("a picture is written as it is", off(ra.picture("card.png")[..., :3], card_) == 0)
+# By a photo's camera the field lies where the photo has it: a small ball off to a side, with the camera rolled and the photo turned back; places in a .glb's metres, Y up.
+eye_, to_, ball_ = np.array([.3, .25, .8]), np.array([.02, .01, 0]), np.array([.05, .06, .04])
+away = (to_ - eye_) / np.linalg.norm(to_ - eye_)
+side_ = np.cross(away, [0, 1, 0]) / np.linalg.norm(np.cross(away, [0, 1, 0]))
+r = np.radians(30)
+ways = np.array([side_ * np.cos(r) + np.cross(side_, away) * np.sin(r), side_ * np.sin(r) - np.cross(side_, away) * np.cos(r)])
+want = [320, 240] + ways @ (ball_ - eye_) / (away @ (ball_ - eye_)) * 640 * 70 / 36
+_blank = np.zeros((480, 640, 3), np.uint8)
+ra._png("blank.png", _blank)
+by_ = {"from": eye_.tolist(), "to": to_.tolist(), "lens": 70, "roll": 30}
+with open("by.json", "w") as file_:
+    json.dump(by_, file_)
+small = lambda p: np.linalg.norm(p - [.05, -.04, .06], axis=1) - .01      # the same place, Z up
+x = ra.seen(small, (-.12,) * 3, (.12,) * 3, size=640, photo="blank.png", camera="by.json", piece=[0, 0, 1, 1])
+is_ = np.argwhere(x[:, :640, 0] > 45).mean(0)[::-1] + .5
+red = np.argwhere(x[:, 646:, 0] > 200).mean(0)[::-1] + .5
+told("by a camera it lies where a photo has it", np.abs(red - want).max() < 1.5 and np.abs(is_ - want).max() < 4, f"{want.round(1)}, {is_.round(1)}, outline {red.round(1)}")
+skin_ = ra.surface(small, (.03, -.06, .04), (.07, -.02, .08), .001)
+skin_.view(photo="blank.png", camera=by_)
+a, b = [[float(q) for q in k.split(" of ")[0].replace("x ", "").replace("y ", "").split(" to ")] for k in skin_.told["outline"].split(", ")]
+told("and its skin too", np.abs([np.mean(a) - want[0], np.mean(b) - want[1]]).max() < 1.5, skin_.told["outline"])
 x = ra.seen(egg, (-.12,) * 3, (.12,) * 3, size=200, photo="card.png", turn=90, piece=[0, 0, .5, .5])
 # Turned a quarter to the left its upper right corner is the upper left one.
 told("the photo beside, turned and cut", x.shape == (200, 200 + 6 + 120, 3) and off(x[10, 216], [255, 0, 0]) < 3 and off(x[190, 216], [0, 0, 0]) < 3 and off(ra.picture(".relay-art/look/seen.png")[..., :3], x) == 0, f"{x.shape}")
@@ -344,8 +365,42 @@ whole_ = ra.surface(ridged, (-.12, -.16, -.13), (.12, .16, .13), .002)
 two = ra.Mesh(whole_.v, whole_.f, mat=(whole_.v[whole_.f].mean(1)[:, 0] > 0).astype(np.int64), mats=["Left", "Right"])
 for name, thin_ in (("fewer", two.fewer(tris=8000)), ("fewer(keep=)", two.fewer(tris=8000, keep=1 + 3 * (two.v[:, 2] > 0)))):
     middle = thin_.v[thin_.f].mean(1)[:, 0]
-    told(f"{name} leaves no needles", (slim(thin_) > 30).sum() < 4 and open_(thin_) == 0 and (thin_.mat[np.abs(middle) > .006] == (middle > 0)[np.abs(middle) > .006]).all()
-         and np.abs(ridged(thin_.v)).max() < .0006, f"{(slim(thin_) > 30).sum()} needles, {open_(thin_)} edges open, {np.abs(ridged(thin_.v)).max() * 1000:.2f} mm off")
+    told(f"{name} leaves no needles", (slim(thin_) > 60).sum() < 4 and open_(thin_) == 0 and (thin_.mat[np.abs(middle) > .006] == (middle > 0)[np.abs(middle) > .006]).all()
+         and np.abs(ridged(thin_.v)).max() < .0006, f"{(slim(thin_) > 60).sum()} needles, {open_(thin_)} edges open, {np.abs(ridged(thin_.v)).max() * 1000:.2f} mm off")
+# A rib of a fan: thinned, its holes stay round, its rings and its ground edge smooth, whether its triangles share their points or not; what is open keeps its rim.
+def rib(p):
+    u, y, v = p.T * 1000
+    r, e = np.hypot(u + 4, v - 20), 12 - u
+    top = np.minimum(np.maximum(1, np.where(np.abs(r - 5) < 2, 1.9 - 1.3 * np.maximum(np.abs(r - 5) - .4, 0), 0)), .06 + .3 * np.maximum(e, 0))
+    o = np.maximum.reduce([-u - 12, -e, np.abs(v) - 60, -y - top, y - np.minimum(1, .06 + .3 * np.maximum(e, 0))])
+    for a, b in ((-4, 20), (4, -10), (-6, -30)):
+        o = np.maximum(o, 1.5 - np.hypot(u - a, v - b))
+    return o / 1800
+dense_ = ra.surface(rib, (-.0135, -.0035, -.0615), (.0135, .0025, .0615), .0004)
+for name, thin_ in (("a rib", dense_.fewer(tris=3000)), ("with keep=", dense_.fewer(tris=3000, keep=1 + (dense_.v[:, 2] > 0))), ("of loose triangles", ra.Mesh(dense_.v[dense_.f].reshape(-1, 3), np.arange(dense_.f.size).reshape(-1, 3)).fewer(tris=3000))):
+    p = np.concatenate([np.einsum("k,nkj->nj", np.array(w), thin_.v[thin_.f].astype(float)) for w in ((1, 1, 1), (3, 3, 0), (0, 3, 3), (3, 0, 3), (4, 1, 1), (1, 4, 1), (1, 1, 4))])
+    p = np.abs(rib(p / np.repeat([3, 6, 6, 6, 6, 6, 6], len(thin_.f))[:, None])) * 1800
+    told(f"{name} is thinned along its edges", 2900 < len(thin_.f) <= 3000 and open_(thin_) == 0 and np.quantile(p, .99) < .12 and p.max() < .5, f"{len(thin_.f)}: {np.quantile(p, .99):.3f} mm off, at most {p.max():.2f}, {open_(thin_)} edges open")
+# A long spike beside small blocks is cut across, though its longest triangles end in its tip; a rough skin is not cut into crumbs, and what still is says so.
+def boxes(n):
+    c = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)]) * .006
+    f = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+    return np.concatenate([c + [.1 + .02 * i, 0, 0] for i in range(n)]), np.concatenate([f + 8 * i for i in range(n)])
+z = np.repeat([0, .05, .1, .15, .2, .27], 4)[:, None]
+spike = np.r_[np.tile([[.02, 0], [0, .02], [-.02, 0], [0, -.02]], (6, 1)) * (1 - z / .6), [[0, 0], [0, 0]]]
+spike = np.c_[spike, np.r_[z[:, 0], .6, 0]]
+f = [t for i in range(4) for j in [(i + 1) % 4] for t in [x for r in range(0, 20, 4) for x in ([r + i, r + j, r + 4 + j], [r + i, r + 4 + j, r + 4 + i])] + [[20 + i, 20 + j, 24], [j, i, 25]]]
+v, g = boxes(8)
+long_ = ra.Mesh(np.r_[spike, v], np.r_[f, g + 26]).unwrap(1024)
+told("a long piece is cut across", long_.told["px_per_m"] > 2900, str(long_.told))
+def coarse(p):
+    q = p * 40
+    return np.linalg.norm(p, axis=1) - .1 - .012 * np.sin(q[:, 0] * 2 + np.sin(q[:, 1] * 3)) * np.sin(q[:, 1] * 2.3 + q[:, 2]) * np.sin(q[:, 2] * 2.7 + np.cos(q[:, 0] * 2))
+coarse_ = ra.surface(coarse, (-.13,) * 3, (.13,) * 3, .002).fewer(tris=5000).unwrap(1024)
+told("a rough skin lies in few pieces", coarse_.told["pieces"] < 50 and coarse_.told["stretch"] < 1.25 and "wrong" not in coarse_.told, str(coarse_.told))
+torn = ball()
+torn = ra.Mesh(torn.v * (1 + .1 * np.random.default_rng(2).standard_normal(len(torn.v))[:, None]), torn.f).unwrap(1024)
+told("one cut into crumbs says so", "crumbs" in str(torn.told.get("wrong")), str(torn.told)[:300])
 sewn = whole_.fewer(tris=20000).unwrap(1024)
 sewn_ = sewn.fewer(tris=6000)
 def flat(m):

@@ -611,19 +611,19 @@ class Mesh:
         """With no more than so many triangles, or no farther off than error= metres. keep=: more of them left in some places, a number a point or a triangle, 1 as usual and
         8 for eight times as many: low = m.fewer(tris=6000, keep=1 + 7 * np.exp(-(np.linalg.norm(m.v - eye, axis=1) / .03) ** 2))."""
         said_ = {n: x for n, x in (("tris", tris), ("error", error)) if x is not None}
-        if keep is None:
+        if keep is None and (k.keys() - {"mat"} or error is not None or tris is None or not 4 <= tris < len(self.f) or self.uv is not None or self.n is not None):
             return self.__getattr__("fewer")(**said_, **k)
         mat = k.pop("mat", None)
         if k or error is not None or tris is None:
             raise Wrong("fewer(keep=) takes tris=, how many are left, and mat=, no more" + (f": not {next(iter(k))}=" if k else ""))
-        keep = np.asarray(keep, np.float32).reshape(-1)
-        if len(keep) not in (len(self.v), len(self.f)):
+        keep = None if keep is None else np.asarray(keep, np.float32).reshape(-1)
+        if keep is not None and len(keep) not in (len(self.v), len(self.f)):
             raise Wrong(f"keep= has {len(keep)} numbers", f"one for each of its {len(self.v)} points, or of its {len(self.f)} triangles")
-        if len(keep) != len(self.v):
+        if keep is not None and len(keep) != len(self.v):
             of, keep = keep, np.full(len(self.v), -np.inf, np.float32)      # a point has the most that a triangle at it asks
             np.maximum.at(keep, self.f.reshape(-1), np.repeat(of, 3))
             keep[np.isinf(keep) & (keep < 0)] = 1
-        a = _job("fewer", [{**self._arrays("mat"), "keep": keep}], tris=int(tris), mats=self.mats)
+        a = _job("fewer", [{**self._arrays("mat"), **({} if keep is None else {"keep": keep})}], tris=int(tris), mats=self.mats)
         return _made({**a, "mats": self.mats}, [self], [self], mat, True, False)
 
     def point_ways(self):
@@ -1046,7 +1046,10 @@ class Mesh:
                 _forgotten(stem)
 
     def view(self, view=None, mats=None, **options):
-        """The picture alone, large, of what you name: overlay= "uv" "clay" "faults" .., near= [x, y, z, metres wide], clip= time= size= as `view` takes them; view as in look()."""
+        """The picture alone, large, of what you name: overlay= "uv" "clay" "faults" .., near= [x, y, z, metres wide], clip= time= size= as `view` takes them; view as in look().
+        photo="photo/1.jpg", camera="view.json" (or what stands in it): the photo with its outline on it, and it beside, as seen from there."""
+        if isinstance(options.get("camera"), os.PathLike):
+            options["camera"] = os.fspath(options["camera"])
         return self._seen("view", mats, {**({} if view is None else {"from_": view}), **options})
 
     def render(self, mats=None, **options):
@@ -1135,28 +1138,92 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2):
     return o
 
 
-def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0):
+def _camera(camera):
+    """Where a photo was taken from, as view.json has it in a file's metres (Y up, the front to +Z), in this module's: place, right, up, away, and half of what is seen across at 1 m."""
+    try:
+        if isinstance(camera, (str, os.PathLike)):
+            with open(_real(os.fspath(camera))) as o:
+                camera = json.load(o)
+        at, to = (np.float64(camera[k])[[0, 2, 1]] * [1, -1, 1] for k in ("from", "to"))
+        lens, roll = float(camera.get("lens", 50)), np.radians(float(camera.get("roll", 0)))
+        away = (to - at) / np.linalg.norm(to - at)
+        if not (np.isfinite(away).all() and lens > 0 and np.isfinite(roll)):
+            raise ValueError
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, FloatingPointError):
+        raise Wrong("camera is a .json file or what stands in one", '{"from": [x, y, z], "to": [x, y, z], "lens": 85, "roll": 0}, in the metres of a .glb: Y up, the front to +Z') from None
+    right = np.cross(away, [0, 0, 1])
+    right = right / np.linalg.norm(right) if np.linalg.norm(right) > 1e-6 else np.array([1., 0, 0])
+    up = np.cross(right, away)
+    c, s = np.cos(roll), np.sin(roll)
+    return at, right * c + up * s, up * c - right * s, away, 18 / lens
+
+
+def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, camera=None):
     """Your field itself, before any skin of it: (h, w, 3) uint8, clay in a low light from the left, in a second or two. f, lo, hi as in surface(); view: "front" "side" "back"
     "top" "3/4" or [turn, tilt]; size: pixels of its longer side. photo="photo/1.jpg", piece=[left, top, right, bottom]: that part of it beside, as high, in shares or pixels
-    of the photo once it is turned by `turn` degrees, anticlockwise. The picture is also in .relay-art/look/seen.png."""
+    of the photo once it is turned by `turn` degrees, anticlockwise. camera="view.json", or what stands in it: from where the photo was taken, so that one lies on the other and
+    the field's outline is drawn on the photo; with no piece, the part of it where lo to hi lies. The picture is also in .relay-art/look/seen.png."""
     lo, hi = np.float64(lo), np.float64(hi)
     if not (hi > lo).all():
         raise Wrong("seen: lo is less than hi each way, metres")
     names = {"front": (0, 0), "side": (90, 0), "back": (180, 0), "top": (0, 90), "3/4": (35, 20)}
     if isinstance(view, str) and view not in names:
         raise Wrong(f"seen: view is {', '.join(names)} or [turn, tilt], not {view!r}")
-    a, b = np.radians(names[view] if isinstance(view, str) else view)
-    right = np.array([np.cos(a), np.sin(a), 0])
-    away = np.array([-np.sin(a) * np.cos(b), np.cos(a) * np.cos(b), -np.sin(b)])
-    up = np.cross(right, away)
-    middle, half = (lo + hi) / 2, [np.abs(x) @ (hi - lo) / 2 for x in (right, up, away)]
-    px = 2 * max(half[0], half[1]) / size
-    w, h = (max(int(np.ceil(2 * x / px)), 1) for x in half[:2])
     says, at = _asks("seen", f, lo, hi)
-    start = middle - away * half[2]
+    if photo is not None:
+        photo = picture(photo)[..., :3]
+    if camera is None:
+        a, b = np.radians(names[view] if isinstance(view, str) else view)
+        right = np.array([np.cos(a), np.sin(a), 0])
+        away = np.array([-np.sin(a) * np.cos(b), np.cos(a) * np.cos(b), -np.sin(b)])
+        up = np.cross(right, away)
+        middle, half = (lo + hi) / 2, [np.abs(x) @ (hi - lo) / 2 for x in (right, up, away)]
+        px = round_ = 2 * max(half[0], half[1]) / size
+        w, h = (max(int(np.ceil(2 * x / px)), 1) for x in half[:2])
+        start = middle - away * half[2]
+
+        def rays(x, y):
+            return start + np.multiply.outer((x + .5 - w / 2) * px, right) + np.multiply.outer((h / 2 - y - .5) * px, up), away
+    else:
+        start, right, up, away, lens = _camera(camera)
+        tall, broad = photo.shape[:2] if photo is not None else (1000, 1000)
+        cos, sin = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+        whole = np.array([abs(cos) * broad + abs(sin) * tall, abs(sin) * broad + abs(cos) * tall])
+        p = np.array([[(lo, hi)[k >> i & 1][i] for i in range(3)] for k in range(8)]) - start
+        deep = p @ away
+        if not (deep > 0).any():
+            raise Wrong("seen: what is between lo and hi is behind the camera", "the camera's places are in the metres of a .glb: Y up, the front to +Z")
+        if piece is None:
+            piece = np.r_[0, 0, whole]
+            if (deep > 1e-6).all():
+                i, j = (p @ q / deep / lens * broad / 2 for q in (right, -up))
+                q = np.stack([i * cos + j * sin, j * cos - i * sin], 1) + whole / 2
+                a, b = q.min(0), q.max(0)
+                a, b = a - .06 * (b - a).max(), b + .06 * (b - a).max()
+                if photo is not None:
+                    a, b = np.maximum(a, 0), np.minimum(b, whole)
+                if not (b - a > 1).all():
+                    raise Wrong("seen: what is between lo and hi is not on the photo by this camera", "its places are in the metres of a .glb: Y up, the front to +Z")
+                piece = np.r_[a, b]
+        elif np.max(piece) <= 1.001:
+            piece = np.float64(piece) * np.r_[whole, whole]
+        part = np.float64(piece)
+        if part.shape != (4,) or not (part[2:] > part[:2]).all():
+            raise Wrong(f"piece is {piece}", "[left, top, right, bottom], in shares of the photo (0 to 1) or in its pixels")
+        h = max(int(round(size * min((part[3] - part[1]) / (part[2] - part[0]), 1))), 1)
+        one = (part[3] - part[1]) / h
+        w = max(int(round((part[2] - part[0]) / one)), 1)
+        # Of a pixel, at the middle of the box; and where the box ends, for what a bundle of rays has round it.
+        px, round_ = (max(x, 1e-9) * lens * 2 / broad * one for x in (np.mean(deep), np.linalg.norm(p, axis=1).max()))
+
+        def rays(x, y):
+            u, v = part[0] - whole[0] / 2 + (x + .5) * one, part[1] - whole[1] / 2 + (y + .5) * one
+            d = away + np.multiply.outer((u * cos - v * sin) * 2 * lens / broad, right) - np.multiply.outer((u * sin + v * cos) * 2 * lens / broad, up)
+            return start, d / np.linalg.norm(d, axis=-1, keepdims=True)
 
     def place(x, y, t):
-        return start + np.multiply.outer((x + .5 - w / 2) * px, right) + np.multiply.outer((h / 2 - y - .5) * px, up) + np.multiply.outer(t, away)
+        p, d = rays(x, y)
+        return p + (np.multiply.outer(t, d) if d.ndim == 1 else t[:, None] * d)
 
     def grows(p):
         """How fast f changes about each place."""
@@ -1165,7 +1232,8 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0):
 
     def through(x, y, wide):
         """Where rays come into the box, `wide` larger, and where they leave it."""
-        p, d = place(x, y, np.zeros(len(x))), np.where(np.abs(away) < 1e-9, 1e-9, away)
+        p, d = rays(x, y)
+        d = np.where(np.abs(d) < 1e-9, 1e-9, d)
         a, b = (lo - wide - p) / d, (hi + wide - p) / d
         return np.maximum(np.minimum(a, b).max(1), 0), np.maximum(a, b).min(1)
 
@@ -1198,7 +1266,7 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0):
     x, y = (q.reshape(-1) for q in np.meshgrid(np.arange(0, w, k), np.arange(0, h, k)))
     t, fast = np.zeros(len(x)), np.full(len(x), max(np.quantile(fast, .95), 1e-9))
     while k > 1:
-        i, j, wide = x + k / 2 - .5, y + k / 2 - .5, k * px * .75
+        i, j, wide = x + k / 2 - .5, y + k / 2 - .5, k * round_ * .75
         t0, end = through(i, j, wide)
         on = np.maximum(t, t0) < end
         i, j, x, y, t, end, fast = i[on], j[on], x[on], y[on], np.maximum(t, t0)[on], end[on], fast[on]
@@ -1238,7 +1306,17 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0):
     out[y, x] = .03 + .75 * np.maximum(g @ [-.82, .44, .36], 0) + .09 * np.maximum(g[:, 2], 0)
     out = np.repeat((np.clip(out, 0, 1) ** .65 * 255 + .5).astype(np.uint8)[..., None], 3, 2)
     if photo is not None:
-        out = np.concatenate([out, np.full((h, 6, 3), 255, np.uint8), _piece(picture(photo)[..., :3], piece, turn, h)], 1)
+        photo = _piece(photo, piece, turn, h)
+        if camera is not None:
+            # Its outline on the photo, and where one form ends before another.
+            far = np.where(np.isnan(deep), 1e9, deep)
+            for k in (0, 1):
+                a, b, c, d = (np.roll(far, -i, k) for i in (-1, 0, 1, 2))
+                edge = np.abs(c - b) > 6 * px + 2 * np.minimum(np.abs(b - a), np.abs(d - c))
+                edge[(slice(None),) * k + (slice(-1, None),)] = False
+                on = edge[:, :photo.shape[1]]
+                photo[on] = np.where((np.maximum(b, c) > 1e8)[:, :photo.shape[1]][on][:, None], [255, 40, 40], [255, 225, 60])
+        out = np.concatenate([out, np.full((h, 6, 3), 255, np.uint8), photo], 1)
     os.makedirs(_real(".relay-art/look"), exist_ok=True)
     _png(_real(".relay-art/look/seen.png"), out)
     return out

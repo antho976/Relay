@@ -23,6 +23,17 @@ static void told(Door *d, const UvSaid *s) {
     jot_set(m, d->say, "stretch", jot_real(m, round((double)s->worst * 100.) / 100.));
     jot_set(m, d->say, "px_per_m", jot_real(m, round((double)s->density * 10.) / 10.));
 }
+/// A skin so rough that its shading cuts it into crumbs, which its maker can have soft.
+static void crumbled(Door *d, const Mesh *of, const Layout *l) {
+    Reals area = {0};
+    SIZED(d->m, area, l->said.pieces);
+    FILL(area, 0.);
+    double all = 0.;
+    for (size_t f = 0; f < l->piece.n; f++) { const double a = (double)len(face_way(of, f)); all += a; if (l->piece.p[f] != NONE) AT(area, l->piece.p[f]) += a; }
+    size_t crumbs = 0;
+    for (size_t i = 0; i < area.n; i++) crumbs += area.p[i] < all * 1e-3;
+    if (crumbs >= 100 && crumbs * 2 > area.n) door_note(d, "wrong", jot_fmt(d->m, "%zu of its %zu pieces are crumbs, each under a thousandth of the skin: it is cut wherever it turns by more than 50 degrees, and it is rough. m.normals(sharp=90) before unwrap has fewer, and m.smooth(..) before fewer()", crumbs, area.n));
+}
 const char *door_unwrap(Door *d) {
     Mem *m = d->m;
     Mesh *of = &d->in.p[0].mesh;
@@ -44,7 +55,8 @@ const char *door_unwrap(Door *d) {
         dense.p[f] = (float)x;
     }
     // A picture cannot go over an edge that is shaded hard: those that write() and bake() make hard are cut.
-    if (!mesh_layer(of, "normal")) (void)mesh_give(m, of, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, of, 50., d->threads)});
+    const bool own = mesh_layer(of, "normal") != NULL;
+    if (!own) (void)mesh_give(m, of, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, of, 50., d->threads)});
     const Layout l = uv_unwrap(m, of, on, (UvAsk){.size = size, .margin = (uint32_t)margin}, dense, d->threads);
     door_give(d, "uv", l.uv.p, faces_of(of), 3, 2, 'f', 4);
     door_give(d, "piece", l.piece.p, faces_of(of), 1, 1, 'u', 4);
@@ -54,6 +66,7 @@ const char *door_unwrap(Door *d) {
         const BakeFlaws w = bake_overlaid(m, &model, bake_raster(m, &l, size, 0, d->threads, &twice), size, NULL);
         flawed(d, &w);
     }
+    if (!own) crumbled(d, of, &l);
     told(d, &l.said);
     return NULL;
 }
