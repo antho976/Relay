@@ -64,7 +64,7 @@ m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
-m.strands("fur" | "hair", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
+m.strands("fur" | "hair", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it to m.undercoat(it)
 m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, folds=24 of them, spec("settle"). finer= thick=: more points; o.carried(x), your numbers by them
 g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your form cut into flat pieces where f(p) is 0 (and where > 0) and sewn; g.piece by triangle, g.uv metres, v along the threads. More cloth in one:
   g.uv[g.piece == 2] *= (1.05, 1.2); g.settled(rest=g.uv, hold=cuffs): folds from where it is held and bent; weave painted by uv runs as cut

@@ -746,6 +746,19 @@ for name, long_, many_ in (("Fur", .02, 40000), ("Coat", .012, 16000)):
     a = ra.ask("check", path="SK_coat.glb")
     said += [x for p in (a, a["shape"], *a.get("clips", ())) for x in p.get("findings", ()) if name in str(x)]
 told("nor against a coat that moves", not said, str(said)[:400])
+# Where a coat ends the skin has its colour before the first hair stands; far from it nothing is touched, and without pictures it is said.
+half_l = np.where(egg_.v[:, 1] > 0, .012, 0)
+ends_ = egg_.strands("fur", length=half_l, root="#c08040", tip="#c08040", tris=9000)
+try:
+    egg_.undercoat(ends_)
+    told("undercoat() without uv is refused", False, "")
+except ra.Wrong as e:
+    told("undercoat() without uv is refused", "uv" in str(e), str(e))
+skin_ = egg_.unwrap(256)
+painted_ = skin_.undercoat(ends_)
+b_ = skin_.bake(size=len(painted_.looks["Skin"]["color"]), want="p face")
+p_, c_ = b_["p"][b_["face"] >= 0], painted_.looks["Skin"]["color"].astype(int)[b_["face"] >= 0]
+told("undercoat() paints under the hair and not far from it", np.abs(c_[p_[:, 1] < -.05] - [0x5a, 0x40, 0x30]).max() <= 1 and c_[p_[:, 1] > .03][:, 0].mean() > 120 and isinstance(skin_.looks["Skin"]["color"], str), str((c_[p_[:, 1] < -.05].mean(0), c_[p_[:, 1] > .03].mean(0))))
 # Each hair by itself, beside the .glb: all that were asked for, as wide and of the hue that was said, and waving is no shorter.
 near_ = {"length": .02, "lie": np.tile([0, 1, -.2], (len(beast_.v), 1)), "wide": 1e-4, "root": "#808080", "tip": "#808080", "strands": 250000, "tris": 40000, "vary": 0}
 def bent(h):

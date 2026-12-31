@@ -23,6 +23,7 @@
 // run: facing
 // run: spoilt 120
 // threads: race 3
+// threads: coated
 // threads: sunken
 // threads: facing
 #define _GNU_SOURCE
@@ -550,6 +551,57 @@ static void haired(void) {
     mem_close(&m);
     make_close(t);
 }
+/// Where a coat ends the skin is painted with it, the more the nearer, and nothing further out; what does not fit is refused.
+static void undercoated(void) {
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    Bytes was = {0};
+    Mem keep;
+    mem_open(&keep);
+    for (unsigned threads = 1; threads < 5; threads += 3) for (int wrong = 0; wrong < 4; wrong++) {
+        Mem m;
+        mem_open(&m);
+        for (int k = 0; k < 2; k++) LONG_[k] = k ? .08f : 0.f;
+        Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
+        const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+        const Done c = asked(&m, t, threads, "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 20000, \"edge\": 0.01}", &file, 1);
+        if (c.why) { SAY("a coat with an edge: %s", c.why); break; }
+        const ImportArray *in = got(&c, "edge_in"), *over = got(&c, "edge_over"), *like = got(&c, "edge_like");
+        if (!in || !over || !like) { SAY("a coat does not say %s", "where it ends"); break; }
+        Floats i_ = {0}, o_ = {0};
+        Ids l_ = {0};
+        for (size_t v = 0; v < a.v.n; v++) { PUSH(&m, i_, (float)import_at(in, v, 0, 0)); PUSH(&m, o_, (float)import_at(over, v, 0, 0)); PUSH(&m, l_, wrong == 1 ? 1u << 30 : (uint32_t)import_at(like, v, 0, 0)); }
+        lay(&a, "edge_in", i_.p, i_.n, 1, 1, 'f', 4);
+        lay(&a, "edge_over", o_.p, o_.n, 1, 1, 'f', 4);
+        if (wrong != 2) lay(&a, "edge_like", l_.p, l_.n, 1, 1, 'u', 4);
+        Ball b = {.m = &m};
+        V3s at = {0};
+        for (int k = 0; k < 4000; k++) { const float z = 1.f - 2.f * ((float)k + .5f) / 4000.f, r = sqrtf(1.f - z * z), f = 2.399963f * (float)k; PUSH(&m, at, mul(v3(r * cosf(f), r * sinf(f), z), .1f)); }
+        if (wrong == 3) AT(at, 7).c[1] = NAN;
+        lay(&b, "at", at.p, at.n, 1, 3, 'f', 4);
+        const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n)};
+        const Done o = asked(&m, t, threads, "{\"do\": \"under\", \"px\": 0.0004}", files, 2);
+        if (wrong & 1) { if (!o.why) SAY("under takes %s", wrong == 1 ? "a point that is none" : "a place that is no number"); mem_close(&m); continue; }
+        if (o.why) { SAY("under: %s", o.why); break; }
+        const ImportArray *much = got(&o, "much"), *hue = got(&o, "hue"), *high = got(&o, "high");
+        if (!much || !hue || !high || much->rows != at.n) { SAY("under gives %s", "not all"); break; }
+        double hair = 0., bare = 0.;
+        size_t hairs = 0, bares = 0;
+        Bytes all = {0};
+        for (size_t k = 0; k < at.n; k++) {
+            const double x = import_at(much, k, 0, 0), h = import_at(high, k, 0, 0);
+            if (!(x >= 0. && x <= 1.) || !(h >= 0. && h < 1e-3)) SAY("under: place %zu is painted %g", k, x);
+            const float f = (float)x;
+            for (size_t q = 0; q < sizeof f; q++) PUSH(&keep, all, ((const uint8_t *)&f)[q]);
+            if (AT(at, k).c[2] > .03f) { hair += x; hairs++; } else if (AT(at, k).c[2] < -.09f) { bare += x; bares++; }
+        }
+        if (hair / (double)hairs < .8 || bare / (double)bares > .001) SAY("under: %.2f of the hue under the hair, %.3f far from it", hair / (double)hairs, bare / (double)bares);
+        if (!wrong) { if (was.n && (was.n != all.n || memcmp(was.p, all.p, all.n))) SAY("under is not alike on %s", "one thread and on many"); was = all; }
+        mem_close(&m);
+    }
+    for (int k = 0; k < 2; k++) LONG_[k] = .16f;
+    mem_close(&keep);
+    make_close(t);
+}
 /// Few triangles are said to be few where bare skin is left (looked at on a red ball): soon of hair of 6 mm, and of long hair, which wears its hairs on wider strips, late.
 static void few(void) {
     static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, true}, {{.06f, .06f}, 20000, false}, {{.24f, .06f}, 3000, true}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
@@ -810,7 +862,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();
     else if (!strcmp(argv[1], "drawn")) drawn();
-    else if (!strcmp(argv[1], "coated")) { coated(); few(); haired(); }
+    else if (!strcmp(argv[1], "coated")) { coated(); few(); undercoated(); haired(); }
     else if (!strcmp(argv[1], "furred")) furred();
     else if (!strcmp(argv[1], "sunken")) sunken();
     else if (!strcmp(argv[1], "sheets")) sheets();

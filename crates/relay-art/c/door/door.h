@@ -85,6 +85,7 @@ const char *door_onebody(Door *d);          // onebody.c
 const char *door_coat(Door *d);             // coat.c
 const char *door_swaths(Door *d);           // coat.c
 const char *door_sunk(Door *d);             // sunk.c
+const char *door_under(Door *d);            // under.c: what of a coat lies on the skin itself
 struct GroomOver;
 void door_sunken(Door *d, const Mesh *skin, const struct GroomOver *hair);     // sunk.c: says which lines of the skin these hairs hide
 const char *door_groom(Door *d, Bytes *abc);           // coat.c: strands that door_coat answered, as the file an engine takes them from
