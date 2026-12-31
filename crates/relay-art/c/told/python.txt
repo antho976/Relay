@@ -44,7 +44,7 @@ s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or c
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too; locks=: art_spec("hair"))  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
-m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form
+m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, spec("settle")
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
   b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; strands do by themselves
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})

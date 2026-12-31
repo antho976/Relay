@@ -134,6 +134,54 @@ def _shown(told):
     return told
 
 
+def _drawn_out(v, f, uv):
+    """Where cloth is far longer, or shorter, than its place in the picture, in words with the point, or None. Each piece of the picture by its own usual measure each way."""
+    e, d = np.float64(v)[f], np.float64(uv)
+    e, d = e[:, 1:] - e[:, :1], d[:, 1:] - d[:, :1]
+    turn = d[:, 0, 0] * d[:, 1, 1] - d[:, 0, 1] * d[:, 1, 0]
+    ok = np.abs(turn) > 1e-14
+    if ok.mean() < .5:
+        return None
+    turn = np.where(ok, turn, 1)[:, None]
+    a = (e[:, 0] * d[:, 1, 1:] - e[:, 1] * d[:, 0, 1:]) / turn          # metres for one of u, and of v
+    b = (e[:, 1] * d[:, 0, :1] - e[:, 0] * d[:, 1, :1]) / turn
+    area = np.where(ok, np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1), 0)
+    if not area.sum() > 0:
+        return None
+    # A piece: triangles that share a side in the picture.
+    at = np.unique(np.c_[f.reshape(-1), np.round(np.float64(uv).reshape(-1, 2) / max(np.ptp(uv), 1e-9) * 1e5)], axis=0, return_inverse=True)[1].reshape(-1, 3)
+    no = np.arange(at.max() + 1)
+    while True:
+        low = no[at].min(1)
+        new = no.copy()
+        np.minimum.at(new, no[at].reshape(-1), np.repeat(low, 3))
+        new = new[new]
+        if (new == no).all():
+            break
+        no = new
+    piece = np.unique(no[at[:, 0]], return_inverse=True)[1].reshape(-1)
+    p, q = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+    usual = np.ones((piece.max() + 1, 2))
+    for i in np.flatnonzero(np.bincount(piece, area) > .02 * area.sum()):
+        on = np.flatnonzero((piece == i) & ok)
+        for k, x in enumerate((p, q)):
+            by = on[np.argsort(x[on])]
+            usual[i, k] = max(x[by[np.searchsorted(np.cumsum(area[by]), area[by].sum() / 2)]], 1e-12)
+    big = ok & (np.bincount(piece, area)[piece] > .02 * area.sum())
+    a, b = a / usual[piece, :1], b / usual[piece, 1:]
+    x, y, z = (np.einsum("ij,ij->i", *k) for k in ((a, a), (b, b), (a, b)))
+    root = np.sqrt(((x - y) / 2) ** 2 + z ** 2)
+    long_, short = np.sqrt((x + y) / 2 + root), np.sqrt(np.maximum((x + y) / 2 - root, 0))
+    for by, is_, least, says in ((long_, long_ > 1.4, .05, "{:.1f} times as long for its uv as the rest is, over {:.0f} % of it: a weave drawn by uv comes out as much coarser there"),
+                                 (-short, short < .5, .12, "{:.2f} times as long for its uv as the rest is, over {:.0f} % of it: a weave drawn by uv comes out as much finer there")):
+        is_ &= big
+        if area[is_].sum() > least * area.sum():
+            on = np.flatnonzero(is_)[np.argsort(by[is_])]
+            t = on[np.searchsorted(np.cumsum(area[on]), .9 * area[on].sum())]       # what most of it stays under, not the worst sliver
+            return {"what": f"at {[round(float(x), 3) for x in v[f[t]].mean(0)]} the cloth is {says.format(abs(by[t]), 100 * area[is_].sum() / area.sum())}. Fix: rest= the uv in metres cuts it by them, or unwrap() it as it lies now", "point": int(f[t, 0])}
+    return None
+
+
 def _offs(told):
     """Where a thing leaves its photograph, in outline and in fine marks, on the screen: each line once."""
     for x in [*told.get("off", ()), *([told["marks"]] if told.get("marks") else ())]:
@@ -767,11 +815,18 @@ class Mesh:
         """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
-        stiff= .1 thin, 1 cotton, 10 thick."""
+        stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to."""
         by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold")}
         a = ask("settle", path=npz(**self._arrays(), **by), on=list(on), **{k: v for k, v in options.items() if k not in by})
-        o = self.copy(v=a["arrays"]["v"], n=None)
-        o.told = _shown({k: a[k] for k in ("wrong", "s") if k in a})
+        of = a["arrays"]
+        o = self.copy(v=of["v"], n=None)
+        if len(of["f"]) != len(self.f):         # finer= and thick= make more of them
+            o = Mesh(of["v"], of["f"], uv=of.get("uv"), mats=self.mats)
+        said = {k: a[k] for k in ("wrong", "s") if k in a}
+        drawn = _drawn_out(o.v, o.f, o.uv) if o.uv is not None and not said.get("wrong") else None      # what went wrong before is its cause
+        if drawn:
+            said["wrong"] = [drawn]
+        o.told = _shown(said)
         return o
 
     def taut(self, through, wide=.03, deep=None, spread=None, closed=False, on=(), gap=.0005, step=None):
@@ -1283,7 +1338,7 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
     lo, hi = np.float64(lo), np.float64(hi)
     if not (hi > lo).all():
         raise Wrong("seen: lo is less than hi each way, metres")
-    names = {"front": (0, 0), "side": (90, 0), "back": (180, 0), "top": (0, 90), "3/4": (35, 20)}
+    names = {"front": (0, 0), "side": (90, 0), "back": (180, 0), "top": (0, 90), "above": (0, 90), "3/4": (35, 20)}
     if isinstance(view, str) and view not in names:
         raise Wrong(f"seen: view is {', '.join(names)} or [turn, tilt], not {view!r}")
     says, at = _asks("seen", f, lo, hi)

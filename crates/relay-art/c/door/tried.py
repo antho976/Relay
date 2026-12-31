@@ -798,6 +798,18 @@ worn = sleeve.settled(on=[arm], slack=.1, hold=hold)
 moved = np.linalg.norm(worn.v - sleeve.v, axis=1)
 told("cloth softly held folds where it lies", moved[hold == 1].max() < 1e-5 and .003 < moved[hold == .04].mean() < .04 and moved[hold == .6].mean() < moved[hold == .04].mean() * .6 and np.hypot(*worn.v[:, :2].T).min() > .038 and not worn.told.get("wrong"),
      f"{moved.mean() * 1e3:.1f} mm in the mean, {moved.max() * 1e3:.0f} at most, tied {moved[hold == .6].mean() * 1e3:.1f}, {worn.told.get('wrong')}")
+# A puffed sleeve: a flat piece twice as wide as the rings it is pinned to, its closing seam one row of points, so that only the corners know its two places in the pattern.
+wide = .06 * 2 * np.pi * 2
+flat = np.stack([(np.arange(k) / k * wide)[None].repeat(n, 0), u * 1.3], -1).reshape(-1, 2)[sleeve.f]
+flat[..., 0] += wide * ((flat[..., 0].max(1) - flat[..., 0].min(1) > wide / 2)[:, None] & (flat[..., 0] < wide / 2))
+ends = np.flatnonzero((u.ravel() < .001) | (u.ravel() > .399))
+puff = sleeve.copy(uv=np.float32(flat)).settled(pin=ends, rest=flat, press=9)
+told("a sleeve cut twice as wide gathers", not puff.told.get("wrong") and np.hypot(*puff.v[:, :2].T).max() > .08 and np.allclose(puff.v[ends], sleeve.v[ends]), str(puff.told))
+said = sleeve.copy(uv=np.float32(np.where(flat > [9, .3], [0, .3] + .4 * (flat - [0, .3]), flat))).settled(slack=.1, hold=hold).told.get("wrong", ())
+told("cloth far longer than its uv is told of", any("times as long for its uv" in x["what"] for x in said), str(said)[:200])
+finer = sleeve.copy(uv=np.float32(flat)).settled(pin=ends, rest=flat, press=9, finer=1, rough=True)
+told("finer cloth brings its triangles and uv", len(finer.f) == 4 * len(sleeve.f) and finer.uv.shape == (len(finer.f), 3, 2) and finer.f.max() == len(finer.v) - 1 and not finer.told.get("wrong"), str(finer.told)[:200])
+told("above is top", (ball().view("above") == ball().view("top")).all())
 few = worn.fewer(tris=1500).unwrap(512)
 folds = few.bake(worn, 512)
 told("and its folds are baked onto fewer", folds["normal"].std() > 5 and few.told.get("missed", 0) < .03, str(few.told)[:150])

@@ -20,7 +20,7 @@ static const LookWord WORDS[] = {
 /// Where one looks from, by a word. The thing's front looks to -Y, its left is +X.
 typedef struct { const char *word, *says; float turn, tilt; } FromWord;
 static const FromWord FROM[] = {
-    {"front", "front, from -Y", 0.f, 0.f}, {"left", "its left, from +X", 90.f, 0.f}, {"back", "back, from +Y", 180.f, 0.f}, {"right", "its right, from -X", -90.f, 0.f}, {"top", "top, from +Z", 0.f, 90.f}, {"below", "below, from -Z", 0.f, -90.f},
+    {"front", "front, from -Y", 0.f, 0.f}, {"left", "its left, from +X", 90.f, 0.f}, {"back", "back, from +Y", 180.f, 0.f}, {"right", "its right, from -X", -90.f, 0.f}, {"top", "top, from +Z", 0.f, 90.f}, {"above", "top, from +Z", 0.f, 90.f}, {"below", "below, from -Z", 0.f, -90.f},
     {"-y", "front, from -Y", 0.f, 0.f}, {"+x", "its left, from +X", 90.f, 0.f}, {"+y", "back, from +Y", 180.f, 0.f}, {"-x", "its right, from -X", -90.f, 0.f}, {"+z", "top, from +Z", 0.f, 90.f}, {"-z", "below, from -Z", 0.f, -90.f},
     {"x", "its left, from +X", 90.f, 0.f}, {"y", "back, from +Y", 180.f, 0.f}, {"z", "top, from +Z", 0.f, 90.f}, {"side", "its left, from +X", 90.f, 0.f}, {"bottom", "below, from -Z", 0.f, -90.f}, {"under", "below, from -Z", 0.f, -90.f},
     {"solid", "3/4 front", 35.f, 25.f}, {"3/4", "3/4 front", 35.f, 25.f}, {"three-quarter", "3/4 front", 35.f, 25.f}, {"3/4 back", "3/4 back", -145.f, 25.f}, {"3/4 below", "3/4 below", 35.f, -35.f},
