@@ -89,6 +89,14 @@ static ImportArray *of(Ball *b, const char *name) { for (size_t i = 0; i < b->al
 
 typedef struct { const char *why; Door d; Bytes out, glb; } Done;
 /// One ask: `req` as JSON, `n` files.
+/// The edges between what lies above its middle and below, as `cut`.
+static void cut_round(Mem *m, Ball *b, Ids *cut) {
+    for (size_t i = 0; i < b->f.n; i++) for (size_t k = 0; k < 3; k++) {
+        const uint32_t x = AT(b->f, i).v[k], y = AT(b->f, i).v[(k + 1) % 3];
+        if (x < y && x < b->v.n && y < b->v.n && fabsf(AT(b->v, x).c[2]) < 1e-5f && fabsf(AT(b->v, y).c[2]) < 1e-5f) { PUSH(m, *cut, x); PUSH(m, *cut, y); }
+    }
+    lay(b, "cut", cut->p, cut->n / 2, 1, 2, 'u', 4);
+}
 static Done asked(Mem *m, MakeTool *t, unsigned threads, const char *req, const Bytes *files, size_t n) {
     static const char *const NAME[] = {"one.npz", "two.npz", "three.npz"};
     JsonWrong w;
@@ -145,6 +153,8 @@ static const Asked JOBS[] = {
     {"{\"do\": \"collide\", \"how\": \"box\"}", 1, {"v", "each"}, 12, 12},
     {"{\"do\": \"heap\", \"n\": [30], \"sizes\": [[0.1, 0.4]], \"at\": [[0.1, 0.05, null, 0.2, 1.0]], \"core\": true, \"stuff\": \"brick\", \"mats\": [\"A\"]}", 1, {"of", "at", "turn", "seen"}, 0, 0},
     {"{\"do\": \"heap\", \"sizes\": [[1, 1]], \"core\": false}", 1, {"of", "at", "turn", "size"}, 0, 0},
+    // Halved by what the test lays into it as its cut.
+    {"{\"do\": \"tailored\"}", 1, {"uv", "piece", "pull"}, 0, 0},
     {"{\"do\": \"shown\"}", 2, {"shown"}, 0, 0},
     {"{\"do\": \"hung\"}", 2, {"tri", "share", "far"}, 0, 0},
     {"{\"do\": \"hung\", \"whole\": true, \"strips\": true}", 2, {"tri", "share", "far"}, 0, 0},
@@ -175,6 +185,8 @@ static void jobs(unsigned most_) {
             if (strstr(JOBS[i].req, "heap") || strstr(JOBS[i].req, "broken")) { Ids each = {0}; PUSH(&m, each, (uint32_t)a.v.n); PUSH(&m, each, (uint32_t)a.f.n); lay(&a, "each", each.p, 1, 1, 2, 'u', 4); }
             // Where every triangle lies by itself in the picture no two can become one.
             if (strstr(JOBS[i].req, "fewer") || strstr(JOBS[i].req, "far")) of(&a, "uv")->name[0] = 'x';
+            Ids cut = {0};
+            if (strstr(JOBS[i].req, "tailored")) cut_round(&m, &a, &cut);
             const Ball said = both(&m, 2);
             Floats keep_ = {0};
             for (size_t k = 0; k < a.v.n; k++) PUSH(&m, keep_, a.v.p[k].c[2] > .1f ? 6.f : 1.f);
@@ -206,7 +218,7 @@ static void refused(void) {
         {NAN_AT, "{\"do\": \"normals\"}", "`v`[17, 2] is NaN"}, {FAR_CORNER, "{\"do\": \"far\", \"tris\": [0.5]}", "`f`[40, 1] is 99999"}, {SHORT_UV, "{\"do\": \"bake\"}", "`uv` is (5, 3, 2)"},
         {HOLED, "{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\"}", "m0 has 3 edges open"}, {INSIDE, "{\"do\": \"unwrap\"}", "m0 is inside out"}, {NO_F, "{\"do\": \"unwrap\"}", "no array `f`"},
         {KINDS, "{\"do\": \"unwrap\", \"size\": 3}", "size is"}, {KINDS, "{\"do\": \"bake\", \"want\": [\"colour\"]}", "no picture \"colour\""}, {KINDS, "{\"do\": \"make\", \"say\": \"m0.fewr(3)\"}", "no attribute `fewr`"},
-        {KINDS, "{\"do\": \"make\", \"say\": \"m0\"}", "gives no solid"}, {KINDS, "{\"do\": \"collide\", \"how\": \"soft\"}", "not \"soft\""}, {KINDS, "{\"do\": \"far\"}", "how many triangles"}, {KINDS, "{\"do\": \"taut\"}", "it goes through 0 places"}, {KINDS, "{\"do\": \"taut\", \"through\": [[0, 0, 1], [1, 2]]}", "place 1 of what the strap"}, {KINDS, "{\"do\": \"fold\"}", "not \"fold\""},
+        {KINDS, "{\"do\": \"make\", \"say\": \"m0\"}", "gives no solid"}, {KINDS, "{\"do\": \"collide\", \"how\": \"soft\"}", "not \"soft\""}, {KINDS, "{\"do\": \"far\"}", "how many triangles"}, {KINDS, "{\"do\": \"tailored\"}", "does not lie flat"}, {KINDS, "{\"do\": \"taut\"}", "it goes through 0 places"}, {KINDS, "{\"do\": \"taut\", \"through\": [[0, 0, 1], [1, 2]]}", "place 1 of what the strap"}, {KINDS, "{\"do\": \"fold\"}", "not \"fold\""},
         {KINDS, "{\"do\": \"bones\", \"at\": {\"arm\": [1, 2]}}", "arm is a place"},
         {BODY, "{\"do\": \"onebody\", \"detail\": 9}", "detail is"}, {BODY_OPEN, "{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", "trunk is open"},
         {KINDS, "{\"do\": \"onebody\"}", "part"}, {KINDS, "{\"do\": \"grasp\"}", "chains is a list"}, {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [1, 2]]}]}", "chain 0: at is"},
@@ -403,6 +415,8 @@ static void spoilt(uint32_t many) {
             of(&a, "uv")->name[0] = 'x';
             lay(&a, "lines", lines.p, lines.n / 3, 1, 3, 'u', 4);
         }
+        Ids cut = {0};
+        if (strstr(req, "tailored")) { cut_round(&m, &a, &cut); if (cut.n && next(&s) % 2) AT(cut, next(&s) % cut.n) = next(&s) % (uint32_t)a.v.n; }
         const Ball said = both(&m, 2);
         Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n), import_npz_of(&m, said.all.p, said.all.n)};
         if (next(&s) % 4 == 0) for (int n = 0; n < 3; n++) files[0].p[next(&s) % files[0].n] = (uint8_t)next(&s);

@@ -53,13 +53,17 @@ ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie
 m + card: together as they are, open sheets too; join wants closed ones
 s = ra.sheet(outline | [piece, hole], on, cell=.003, rim=[.002, .004], lines={"crease": line})  a sheet cut to what you draw in u, v of on: your f(uv) -> metres, or a mesh; no saw: edges go
   along the outline, rim metres from it, and your lines. s.at: u, v by point. Then relief on s.v, fewer(), plate()
-p = sheet.plate(.002, rim=.003)  your open sheet as a plate, its edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back
+p = sheet.plate(.002, rim=.003)  your open sheet as a plate, its edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back; uv goes round it
 m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there; along=s.lines: lines that stay  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
-m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, folds=24 of them, spec("settle")
+m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, folds=24 of them, spec("settle"). finer= thick=: more points; o.carried(x), your numbers by them
+g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your form cut into flat pieces where f(p) is 0 (and where > 0) and sewn; g.piece by triangle, g.uv metres, v along the threads. More cloth in one:
+  g.uv[g.piece == 2] *= (1.05, 1.2); g.settled(rest=g.uv, hold=cuffs): folds from where it is held and bent; weave painted by uv runs as cut
+  far, along, side = o.by_line("armhole")  metres from a seam, along it, 1 or -1: stitches, a felled edge, puckers. bake(by={"cloth": o.uv})  by corner too: another picture's uv as your threads
+  o.smooth(.008, on=[body])  ironed: folds finer than 8 mm go; or metres by point
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
   b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; strands do by themselves
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})

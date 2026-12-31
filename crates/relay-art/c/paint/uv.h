@@ -23,6 +23,8 @@ bool uv_kept(Mem *m, const Mesh *mesh, Flags on, uint32_t size, unsigned threads
 bool uv_folds(Mem *m, Tris faces, V2s at);
 /// A sheet laid flat as it would lie, as near as it goes to how `like` has it; false when it will not without a cut.
 bool uv_flattened(Mem *m, V3s at, Tris faces, V2s like, V2s *out);
+/// A piece of cloth laid flat, front up, as near to its own size as it goes; it may lie over itself, as the two sides of a slit do. False where it does not: a tube, a ball.
+bool uv_laid(Mem *m, V3s at, Tris faces, V2s *out);
 
 /// Which corner lies across each corner's edge, wherever the surface of what is `on` goes on over it; NONE for none.
 Ids uv_twins(Mem *m, const Mesh *mesh, Flags on, unsigned threads);

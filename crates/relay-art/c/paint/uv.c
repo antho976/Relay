@@ -1212,21 +1212,11 @@ static const Stretch STRETCH = {1.06f, 0.015}, SMALL = {1.09f, 0.03};
 /// One no wider than some sixty pixels loses more to the room round its halves: no larger than this.
 static double small_(const Sheeted *sh) { return 4096. * 9. * sh->hair * sh->hair; }
 
-/// Lays an opened piece flat: unfolded face by face from its middle, then made as rigid as possible. False when it folds over, laps
-/// itself or stretches too far. The flat piece is `p`'s own, no copy.
-static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, bool anew, Flat *out, Edges *where) {
-    Mem own_mem, *own = &own_mem;
-    mem_open(own);
-    const Mesh *m = sh->m;
-    size_t faces = p.faces.n, count;
-    bool good = false;
-    Ids point = points_of(own, &p, &count);
+/// A piece unfolded face by face from its middle: where each of its `count` points comes to lie.
+static D2s unfolded(Mem *own, const Mesh *m, const Piece *of, Owns flat, Ids point, size_t count, double tiny) {
+    const Piece p = *of;
+    const size_t faces = p.faces.n;
 #define CORNER(c) point_of(m, p.faces.p[(c) / 3] * 3 + (uint32_t)((c) % 3))
-    Owns flat = alone_all(own, m, &p);
-    double all = -0.;
-    for (size_t f = 0; f < faces; f++) all += own_area(&flat.p[f]);
-    double tiny = all * 1e-7 / (double)faces;
-    // ---- unfolded
     V3 middle = v3(0.f, 0.f, 0.f);
     for (size_t f = 0; f < faces; f++) middle = add(middle, CORNER(f * 3));
     middle = mul(middle, 1.f / (float)faces);
@@ -1262,6 +1252,24 @@ static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, bool anew
         }
         wait_put(own, &heap, w.a + 1 + to_u64((double)(len(sub(CORNER(g * 3), CORNER(w.b * 3))) * 1e6f)), g, 0);
     }
+#undef CORNER
+    return at;
+}
+/// Lays an opened piece flat: unfolded face by face from its middle, then made as rigid as possible. False when it folds over, laps
+/// itself or stretches too far. The flat piece is `p`'s own, no copy.
+static bool unroll(Mem *mem, const Sheeted *sh, Piece p, Stretch upto, bool anew, Flat *out, Edges *where) {
+    Mem own_mem, *own = &own_mem;
+    mem_open(own);
+    const Mesh *m = sh->m;
+    size_t faces = p.faces.n, count;
+    bool good = false;
+    Ids point = points_of(own, &p, &count);
+#define CORNER(c) point_of(m, p.faces.p[(c) / 3] * 3 + (uint32_t)((c) % 3))
+    Owns flat = alone_all(own, m, &p);
+    double all = -0.;
+    for (size_t f = 0; f < faces; f++) all += own_area(&flat.p[f]);
+    double tiny = all * 1e-7 / (double)faces;
+    D2s at = unfolded(own, m, &p, flat, point, count, tiny);
     for (size_t i = 0; i < count; i++) if (!isfinite(at.p[i].c[0]) || !isfinite(at.p[i].c[1])) goto done;
     double side = sqrt(all);
     double deep = 0.;
@@ -1555,6 +1563,49 @@ bool uv_flattened(Mem *mem, V3s at, Tris faces, V2s like, V2s *out) {
             out->p[v] = v2((float)(c * p2.c[0] - s * p2.c[1] + to.c[0]), (float)(s * p2.c[0] + c * p2.c[1] + to.c[1]));
         }
 #undef ABOUT
+    }
+    mem_close(&own);
+    return good;
+}
+
+bool uv_laid(Mem *mem, V3s at, Tris faces, V2s *out) {
+    Mem own;
+    mem_open(&own);
+    const Mesh m = mesh_of_tris(&own, at, faces);
+    Flags on = {0};
+    SIZED(&own, on, faces.n);
+    memset(on.p, 1, faces.n);
+    const Sheeted sh = sheeted(&m, on);
+    const Piece p = piece_new(&own, each_own(&own, faces.n), twins_of(&own, &sh, on, 1, NULL));
+    size_t count;
+    const Ids point = points_of(&own, &p, &count);
+    const Owns flat = alone_all(&own, &m, &p);
+    double all = 0., over = 0., wrong = 0.;
+    for (size_t f = 0; f < faces.n; f++) all += own_area(&flat.p[f]);
+    bool good = all > 0.;
+    if (good) {
+        D2s x = {0};
+        const Fit fit = fitted(&own, flat, point, count);
+        const Rims r = rims_of(&own, &p);
+        Ids rim = {0};
+        if (r.from.n == 2) for (size_t i = 0; i < r.at.n; i++) PUSH(&own, rim, point.p[r.at.p[i]]);
+        SIZED(&own, x, count);
+        if (rim.n < 3 || !begun(&fit.r, flat, point, rim, x)) x = unfolded(&own, &m, &p, flat, point, count, all * 1e-7 / (double)faces.n);
+        for (size_t i = 0; i < count && good; i++) good = isfinite(x.p[i].c[0]) && isfinite(x.p[i].c[1]);
+        if (good) rigid(&fit, x, 60, 1e-3, sqrt(all) * .05, NULL);
+        for (size_t f = 0; f < faces.n && good; f++) {
+            const D2 u[3] = {x.p[point.p[f * 3]], x.p[point.p[f * 3 + 1]], x.p[point.p[f * 3 + 2]]};
+            const double own_ = own_area(&flat.p[f]);
+            if (laid_twice(u) < 0.) over += own_;
+            if ((double)pull(&flat.p[f], u) > 1.6) wrong += own_;
+        }
+        good = good && over < all * .01 && wrong < all * .1;
+        if (good) {
+            *out = (V2s){0};
+            SIZED(mem, *out, at.n);
+            FILL(*out, v2(0.f, 0.f));
+            for (size_t c = 0; c < faces.n * 3; c++) { const D2 q = x.p[point.p[c]]; AT(*out, faces.p[c / 3].v[c % 3]) = v2((float)(q.c[0] - x.p[0].c[0]), (float)(q.c[1] - x.p[0].c[1])); }
+        }
     }
     mem_close(&own);
     return good;

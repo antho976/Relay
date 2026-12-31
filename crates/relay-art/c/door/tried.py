@@ -1189,6 +1189,49 @@ face, skin_ = face / np.maximum(large, 1e-20)[:, None], fur_.v[fur_.f].mean(1) -
 steep = (large > 1e-6) & (np.abs((face * skin_).sum(1)) < .3 * np.linalg.norm(skin_, axis=1)) & (fur_.v[fur_.f].min(1)[:, 2] > .02)
 told("a card that stands is lit by its own face", steep.sum() > 50 and np.percentile((fur_.n[steep].mean(1) * face[steep]).sum(1), 10) > .5, f"{steep.sum()} of them, {np.percentile((fur_.n[steep].mean(1) * face[steep]).sum(1), 10):.2f}")
 
+# A form cut into flat pieces, sewn, let fall as such cloth; its seams known after.
+def cross_(p):
+    q = np.abs(p[:, 0])
+    return np.minimum(np.hypot(p[:, 0], p[:, 1]) - .15, np.hypot(p[:, 1] * 1.25, (p[:, 2] - .1 + .5 * np.maximum(q - .1, 0)) * .9) - .075)
+form_ = ra.surface(cross_, (-.5, -.25, -.35), (.5, .25, .35), .011, mat="Shirt")
+c_ = form_.v[form_.f].mean(1)
+on_ = (np.abs(c_[:, 0]) < .42) & (np.abs(c_[:, 2]) < .25)
+used_, f_ = np.unique(form_.f[on_], return_inverse=True)
+form_ = ra.Mesh(form_.v[used_], f_.reshape(-1, 3), mat="Shirt")
+arm_ = lambda p: np.abs(p[:, 0]) - .16
+cut_ = {"armhole": arm_, "side": (lambda p: p[:, 1] - .012, lambda p: np.where((arm_(p) < .001) & (p[:, 2] < .1), 1, -1)), "shoulder": (lambda p: p[:, 1], lambda p: np.where((arm_(p) < .001) & (p[:, 2] > .1), 1, -1)),
+        "under": (lambda p: p[:, 1] - .001, lambda p: np.where((arm_(p) > -.001) & (p[:, 2] < .1 - .5 * np.maximum(np.abs(p[:, 0]) - .1, 0)), 1, -1))}
+sewn_ = form_.tailored(cut_, along=lambda p: np.where((arm_(p) > 0)[:, None], np.c_[-np.sign(p[:, 0]), p[:, 0] * 0, p[:, 0] * 0 + .5], [0, 0, 1.]))
+long_v = np.linalg.norm(sewn_.v[sewn_.f[:, 1]] - sewn_.v[sewn_.f[:, 0]], axis=1)
+long_u = np.linalg.norm(sewn_.uv[:, 1] - sewn_.uv[:, 0], axis=1)
+told("a form cut into four pieces as large as it is", sewn_.piece.max() == 3 and np.percentile(np.abs(long_u / np.maximum(long_v, 1e-9) - 1), 90) < .06 and set(sewn_.lines) == set(cut_), f"{sewn_.piece.max() + 1}, {np.percentile(np.abs(long_u / np.maximum(long_v, 1e-9) - 1), 90):.3f}, {sewn_.told}")
+told("and it says where each point came from", np.abs(sewn_.carried(form_.v) - sewn_.v).max() < .004)
+top_ = np.flatnonzero(sewn_.v[:, 2] > .235)
+fell_ = sewn_.settled(pin=top_, rest=sewn_.uv, hold=np.where(np.abs(sewn_.v[:, 0]) > .4, 1., 0), fabric="linen")
+told("sewn where two seams meet the armhole beside each other it falls and is not torn", np.isfinite(fell_.v).all() and np.abs(fell_.v - sewn_.v).max() < .2, str(fell_.told))
+far_, along_, side_ = fell_.by_line("armhole")
+told("metres from a seam, and along it", far_[np.unique(fell_.lines["armhole"])].max() == 0 and set(np.unique(side_)) == {-1, 0, 1} and .3 < along_.max() < .8 and abs(far_.max() - .3) < .15, f"{far_.max():.2f} {along_.max():.2f}")
+back_ = fell_.plate(.002)
+told("its plate has the cloth's own uv on both faces", back_.uv is not None and np.array_equal(back_.uv[:len(fell_.f)], fell_.uv) and np.isfinite(back_.uv).all() and np.array_equal(back_.uv[len(fell_.f):2 * len(fell_.f)], fell_.uv[:, ::-1]))
+flat_ = fell_.copy(uv=(fell_.uv - fell_.uv.min((0, 1))) / np.ptp(fell_.uv, axis=(0, 1)).max() * .96 + .02, n=None)
+seen_ = flat_.bake(size=256, want="mask", by={"cloth": fell_.uv, "far": far_})
+is_ = seen_["mask"].reshape(256, 256, -1)[..., 0] > 0
+u_ = (np.arange(256) + .5) / 256
+want_ = (u_ - .02) / .96 * np.ptp(fell_.uv, axis=(0, 1)).max() + fell_.uv[..., 0].min()
+told("numbers by corner are baked as they are", np.percentile(np.abs(seen_["cloth"][..., 0] - want_[None])[is_], 90) < .006, f"{np.percentile(np.abs(seen_['cloth'][..., 0] - want_[None])[is_], 90):.4f}")
+for how, many in (({"thick": .002}, 2), ({"finer": 1}, 4), ({"finer": 1, "thick": .002}, 8)):
+    more_ = shell_.settled(floor=float(shell_.v[:, 2].min()) - .01, rough=True, **how)
+    told(f"settled({how}) says whose each point is", len(more_.f) >= many * len(shell_.f) and np.array_equal(more_.carried(np.arange(len(shell_.v), dtype=float))[:len(shell_.v)], np.arange(len(shell_.v))) and len(more_.side) == len(more_.v), f"{more_}")
+rough_ = np.random.default_rng(3).normal(size=(1600, 3)) * (0, 0, .0008)
+g_ = np.stack(np.meshgrid(np.linspace(-.1, .1, 40), np.linspace(-.1, .1, 40), indexing="ij"), -1).reshape(-1, 2)
+i_ = np.arange(1600).reshape(40, 40)
+g_ = ra.Mesh(np.c_[g_, np.full(1600, .003)] + rough_, np.concatenate([np.stack([i_[:-1, :-1], i_[1:, :-1], i_[1:, 1:]], -1).reshape(-1, 3), np.stack([i_[:-1, :-1], i_[1:, 1:], i_[:-1, 1:]], -1).reshape(-1, 3)]))
+under_ = g_.copy(v=np.c_[np.float64(g_.v[:, :2]) * 1.5, np.full(1600, .0025)])
+even_ = g_.smooth(.03, on=[under_], gap=.002)
+told("smooth(on=) stays clear of what it lies on", even_.v[:, 2].min() > .0025 + .0019 and np.std(even_.v[:, 2]) < .0004, f"{even_.v[:, 2].min() * 1e3:.2f} mm, {np.std(even_.v[:, 2]) * 1e3:.2f}")
+part_ = g_.smooth(np.where(g_.v[:, 0] > 0, .03, 0))
+told("smooth() by point leaves the rest", np.abs(part_.v - g_.v)[g_.v[:, 0] < -.006].max() < 1e-6 and np.std(part_.v[g_.v[:, 0] > .02, 2]) < .0005)
+
 for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
                          ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
@@ -1201,7 +1244,8 @@ for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1
                          ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
                          ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),
                          ("limbs with no name it knows", lambda: ra.limbs({"horn": (0, 0, 1)}), "none of the joints"), ("a joint that is no place", lambda: ra.limbs({"elbow_l": (0, 1)}), "one place"), ("a grasp with no chain", lambda: ra.grasp({"wrist_l": (0, 0, 1)}, .01, ball()), "no chain"),
-                         ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
+                         ("a sleeve with no seam that opens it", lambda: form_.tailored({"armhole": arm_}), "does not lie flat"), ("a seam that is nowhere", lambda: form_.tailored({"x": lambda p: p[:, 0] + 9}), "seam x is nowhere"), ("by a line it has not", lambda: fell_.by_line("hem"), "its lines are armhole"),
+                         ("numbers by corner of another mesh", lambda: low.bake(size=64, by={"x": np.zeros((5, 3, 2))}), "by corner it is"), ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
     try:
         call()

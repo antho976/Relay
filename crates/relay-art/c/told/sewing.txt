@@ -1,10 +1,9 @@
 cloth.skirt(h=.45, on=f)  pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
-cloth.frill(along, h=.05, on=f)  a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
+cloth.frill(along, h=.05, on=f)  a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4", or places
 garment.frill("cuff", h=.05)  the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
 cloth.puff(on=f, to="upperarm:.62")  a puffed sleeve from the armhole (along=) to there, gathered at both ends; bulge= how far it stands off, m
-cloth.drape(along, h=.8, on=f, tiers=3)  tiers with hems cut in points; to see
-    through it: material("Veil", like="veil", sheer=.55) and leave Veil out of texture()
-cloth.band(along, h=.03, on=f)  a flat strip: a waistband, or ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+cloth.drape(along, h=.8, on=f, tiers=3)  tiers with hems cut in points
+cloth.band(along, h=.03, on=f)  a flat strip
 f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)  drawn tight over what is worn, with its
     buckle: "thigh:.3" (both legs) "upperarm_l:.5" "neck" "waist", or places. turn: degrees from
     the front the buckle is. buckle=False: a choker (along "throat"). On it: f.add(forge.pouch(), at="thigh_l:.3@90")
@@ -17,8 +16,8 @@ All take:
 f.add(piece, mat); swing=1 for skirts and drapes.
 Sewn on any of these and cloth.wear; add each beside its cloth, in its own material:
   c.row("star4", "hem", size=.03, up=.012, turn=0)  flat shapes: one for each pleat, else n= or every=
-     star4 petal leaf scale drop disc star diamond heart cross shield chevron .., an outline [(x, y), ..] from -1 to 1,
-     or a solid (a stud, a bead, a tassel): its z out of the cloth, its y up it
+     star4 petal leaf scale drop disc heart cross chevron .., an outline [(x, y), ..] from -1 to 1,
+     or a solid (a stud): z out of the cloth, y up it
   c.ribbon("hem", w=.012, up=.006)  c.cord("hem", .003) piping  edges: hem band (a skirt's) neck cuff waist front
 ```
 f = Figure("SK_Dancer")
@@ -26,6 +25,6 @@ f.human(masc=.1, tris=30000)
 f.add(cloth.wear("shirt", on=f, sleeve=0), "White")
 s = cloth.skirt(.42, on=f)
 f.add(s, "Red", swing=1); f.add(s.row("star4", size=.04, up=.03), "White"); f.add(s.ribbon(w=.006), "White")
-f.add(cloth.puff(on=f), "Satin"); f.add(cloth.frill("upperarm:.62", h=.04, on=f, band=.02), "Red")
+f.add(cloth.puff(on=f), "Satin"); f.add(cloth.frill("upperarm:.62", h=.04, on=f), "Red")
 f.done()
 ```
