@@ -428,7 +428,14 @@ Why drape_read(Mem *m, const void *file, size_t n, bool y_up, double scale, Drap
 Why drape_written(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more, Floats stretch, Bytes *out) {
     if (at.n != f->at.n + (more ? more->between.n : 0)) return "it has another number of points";
     if (!f->npz && more) return "finer and thick add points, and a .glb keeps its own: give the mesh as an .npz";
-    return f->npz ? written_npz(m, f, at, more, stretch, out) : written_glb(m, f, at, out);
+    if (f->npz) return written_npz(m, f, at, more, stretch, out);
+    const Why why = written_glb(m, f, at, out);
+    if (why) return why;
+    // A file may keep its points and its triangles in the same bytes: the new ones of one are then nonsense in the other.
+    DrapeFile again;
+    if (drape_read(m, out->p, out->n, false, f->scale, &again) || again.at.n != f->at.n || again.tris.n != f->tris.n || (f->tris.n && memcmp(again.tris.p, f->tris.p, f->tris.n * sizeof *f->tris.p)))
+        return "its points lie in the same bytes as something else of it, and cannot be moved: write the file anew, or give the mesh as an .npz";
+    return NULL;
 }
 static Why by_point(Mem *m, const ImportArrays *l, const char *name, size_t n, Reals *to, Reals *across) {
     const ImportArray *a = array_named(l, name);
