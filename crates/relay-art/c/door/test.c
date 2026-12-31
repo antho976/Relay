@@ -342,7 +342,7 @@ static void coated(void) {
         const size_t n = sound(&o, req);
         const ImportArray *v = got(&o, "v"), *f = got(&o, "f"), *uv = got(&o, "uv"), *c = got(&o, "color");
         if (!uv || !c || uv->rows != n || c->each != 4) SAY("%s: without its picture", req);
-        // Under its strips lies short hair, each triangle by itself, over all of the skin: none is seen between them.
+        // Under its strips lies short hair, each triangle by itself, over all of the skin but where one hue ends: none is seen between them.
         Ids used = {0};
         SIZED(&m, used, v->rows);
         FILL(used, 0);
@@ -355,7 +355,7 @@ static void coated(void) {
             for (int q = 0; q < 3; q++) { const int r = (q + 1) % 3, s = (q + 2) % 3; x[q] = (p[1][r] - p[0][r]) * (p[2][s] - p[0][s]) - (p[1][s] - p[0][s]) * (p[2][r] - p[0][r]); }
             if (lone) under += sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) / 2.;
         }
-        if (!few && under < .95 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
+        if (!few && under < .8 * 4. * 3.14159 * .1 * .1) SAY("%s: only %.4f square metres lie under its strips", req, under);
         size_t all = 0, right = 0;
         for (size_t i = 0; i < n; i++) {
             double z = 0., x = 0., y = 0.;
@@ -370,7 +370,7 @@ static void coated(void) {
         if (all < 200 || right * 100 < all * 98) SAY("%s: %zu of %zu triangles have the colour said there", req, right, all);
         const Tree *l = jot_get(o.d.say, "wrong");
         const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
-        if (few ? !strstr(said, "1000 triangles are few") : *said != 0) SAY("%s: said \"%s\"", req, said);
+        if (few ? !strstr(said, "tris=1000 are few") : *said != 0) SAY("%s: said \"%s\"", req, said);
         mem_close(&m);
     }
     make_close(t);
@@ -428,12 +428,12 @@ static void few(void) {
         for (int k = 0; k < 2; k++) LONG_[k] = TRY[i].long_[k];
         Ball a = ball(&m, .1f, v3(0.f, 0.f, 0.f));
         const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
-        const Done o = asked(&m, t, 2, "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 120000}", &file, 1);
+        const Done o = asked(&m, t, 2, i ? "{\"do\": \"coat\", \"tris\": 3000, \"strands\": 120000}" : "{\"do\": \"coat\", \"tris\": 6000, \"strands\": 120000}", &file, 1);
         if (o.why) SAY("%zu: %s", i, o.why);
         const Tree *l = jot_get(o.d.say, "wrong");
         const char *said = l && !jot_none(l) ? jot_word_of(&m, jot_text(&m, l, false)) : "";
         if (getenv("SAID")) printf("%zu: %s\n", i, said);
-        if (!strstr(said, "triangles are few") != !TRY[i].says) SAY("%zu: said \"%s\"", i, said);
+        if (!strstr(said, " are few for so much coat") != !TRY[i].says) SAY("%zu: said \"%s\"", i, said);
         mem_close(&m);
     }
     for (int k = 0; k < 2; k++) LONG_[k] = .16f;

@@ -4,6 +4,7 @@
 #include "file/bytes.h"
 #include "mesh/mesh.h"
 
+enum { GROOM_OWN_LINES = 1000000 };           // hairs in one call
 /// What is not said is an empty list. Metres, Z up; colours linear. `lie`: the way hair goes where it leaves the skin, as long as 1, or nothing where it
 /// was not said; what of it is along the way out is how much it stands.
 typedef struct {

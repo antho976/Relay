@@ -1,0 +1,15 @@
+// Strips made of hairs that are there already, whoever drew them: hairs that grow side by side go on one small card, which lies over the skin as they do and
+// has their picture, seen from above. From 1 to 3 m that is the coat itself, short or curled, where a strip bent along each lock shows its corners.
+#pragma once
+#include "groom/fleece.h"
+#include "groom/pics.h"
+#include "mesh/mesh.h"
+
+/// under: the skin again, of few triangles, which are among `tris` (more than a third of them: it is left out): what is seen between the cards is hair then. NULL for none.
+typedef struct { size_t tris; uint32_t seed; unsigned threads; const Mesh *under; } GroomWeftWith;
+/// uv and n by corner; the pictures `side` wide and high; cards: how many; asks: triangles it would need to lie as close as its hair asks, 0 when it does; apart: how far they stand from each other, metres.
+typedef struct { V3s at, n; V2s uv; Tris tris; GroomPics files; size_t side, cards, asks; float apart; } GroomWefts;
+/// `h` may be of any number of hairs, and grows on `skin`.
+GroomWefts groom_weft(Mem *m, const GroomHairs *h, const Mesh *skin, const GroomWeftWith *with);
+/// The way out of `skin` at the root of each, for hairs that somebody drew.
+void groom_ways_out(Mem *m, GroomHairs *h, const Mesh *skin, unsigned threads);

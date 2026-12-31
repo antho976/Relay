@@ -1,25 +1,27 @@
-On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..); real=True: each hair too, beside the .glb as _Groom.abc. Combed: art_spec("comb"). By numbers at the points of a skin:
+On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..); real=True: each hair too, beside the .glb as _Groom.abc; its strips are then a node, <name>_Strips. Combed: art_spec("comb"). By numbers at the points of a skin:
   np.savez("coat.npz", v=(n, 3) metres, Z up, where the figure stands, f=(m, 3), length=(n,) metres, 0 bare)  and lie=(n, 3) the way it goes, out of the skin as far as it stands;
     density (1), clump, curl, stiff, under (share of wool) 0 to 1, wide metres; lock metres, how wide its parts are (0 none, else a third of its length);
     wave metres, one wave of it (how far: curl; over .7 rings), fly 0 to 1, the share out of its lock;
-    root, tip (n, 3) colours as on a screen. Whiskers, hair by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
+    root, tip (n, 3) colours as on a screen
+    lamb's wool, rings that lie open: length .025, curl 1, clump .9; tousled: curl .4, clump .7; silk: curl 0, clump .45; by point
+  Whiskers, hair by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
 Combed hair, fringe, tail, plait, beard, mane, smooth from near: m.strands("fur", sheets=[s, ..], tris=60000, root=, tip=): s (k, points, 3), lines side by side, root first, just over the skin; the
   hair between them is one body. Its last line on its first: round, as ra.tress(line, wide=) makes a tail or a strand of a plait (ends=[1, 0, ..]: 0 shut, as tied). lock= m, its broad waves
-Loose locks: locks=(k, points, 3), the middle of each, root first; lock=width, root= .. by lock; 2 to 5 cm wide
+Hairs from your own code: lines=(k, points, 3), to a million, root= tip= wide= by hair; past 20000 its strips are cards with them painted on
+Loose locks: locks=(k, points, 3), the middle of each, root first; lock=width, 2 to 5 cm, root= .. by lock
   f = Figure("SK_Cat"); f.base("cat.glb", bones=False); f.groom(skin="coat.npz"); f.groom(skin="whiskers.npz", mat="Whiskers"); f.done()
   A .glb may have them as _LENGTH _LIE .. of its points. strands= how many (to 1,000,000).
-  Fur in strips: tris=120000 holds from 40 cm, 40000 from 1 m
-f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body, before f.texture(tex.body(f)); f.groom(kind, color, ...) on any head, a second colour or place.
+  Fur: tris=120000 holds from 40 cm, 40000 from 1 m
+f.hair(cut, color, long=1, thick=1, beard=0, ...) on a human() body, before f.texture(tex.body(f)); f.groom(kind, color, ...) on any head.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
-  dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble, fur, mane (on="Collar", way=(x, y, z)).
-Colour: "#hex", or black, dark brown, brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry,
-  ginger, red, auburn, dark grey, grey, silver, white, pink, purple, blue, teal, green, salt and pepper; tex.body(hair=, brows=) too.
-  tip=, root=; streaks=("#hex", .2) its share; gray= 0 to 1; glow=("#hex", 1) to 50; vary=.25; wet=0 to 1; shine=1 to 3. Brows and beard follow
-In a game: tris= of its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000); render(of={"of": "SK_X", "cards": True}) shows them.
+  dreads cornrows mohawk (bald). By groom(), too: brows lashes beard moustache goatee stubble, fur, mane (on="Collar", way=(x, y, z))
+Colour: "#hex", or black, dark brown, light blonde, ginger ..; tex.body(hair=, brows=) too.
+  tip=, root=; streaks=("#hex", .2) its share; gray= wet= 0 to 1; glow=("#hex", 1); vary=.25; shine=1 to 3
+In a game: tris= of its strips (long 36000, short 24000); render(of={"of": "SK_X", "cards": True})
   mat="Hair" (Brows Lashes Beard Fur Mane)  seed=  solid=True: thick locks as a plain mesh: crop short swept curly bob long bun ponytail mohawk
 More: art_spec("hair more"): each cut's shape (length, part, wave, fringe, ties), parts of a head, lines to go by, wind and swing
 Shape, over what the cut has: length metres, long (.2 to 3), thick (.02 to 4) times; part= -1 right to 1 left; back=, wave, curl, clump, frizz, layers, wisps
-  (in the face), stand= (the front up), fringe, under= (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest", metres below
+  (in the face), stand=, fringe, under= (ends in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest", metres below
   the middle of the head, or False; high= how far it stands off, metres; knot (metres higher), tied (0 to 1)
 where=["top", "sides", "back", "front", "nape", "left", "right"]
 lines=[[(x, y, z), ...], ...], reach=.025 m: goes by lines you draw, each from its root.
