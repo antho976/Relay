@@ -413,11 +413,31 @@ static void planted(unsigned threads) {
       hold(!probe_pack(m, (const uint8_t *)in, strlen(in), (ProbeFrom){NULL, NULL}, &twice) && twice.n && twice.p[twice.n - 2] == 2, "data: is not read"); }
     mem_close(m);
 }
-/// What a maker plainly meant is no fault: nothing of it is told but to who asks (c/cloud/78.md). Each beside the same where it is one.
 static bool loud(const Told *o, const char *check) { for (size_t i = 0; i < o->l.n; i++) if (!o->l.p[i].quiet && !strcmp(o->l.p[i].check, check)) return true; return false; }
+/// Cards cut out of a picture, each `cols` by `rows` pieces and drawn out five to one: hair is laid so in long strips, and in broad ones it is a fault.
+static void drawn_out(Mem *m, unsigned threads) {
+    for (int k = 0; k < 2; k++) {
+        const uint32_t cols = k ? 9 : 4, rows = k ? 9 : 14;
+        Parts l = {0};
+        Part p = {.name = "hair", .more = ",\"alphaMode\":\"MASK\",\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}"};
+        for (uint32_t i = 0; i < 144; i++) {
+            const float x = (float)(i % 12), y = (float)(i / 12);
+            const uint32_t from = (uint32_t)p.at.n, wide = cols + 1;
+            for (uint32_t r = 0; r <= rows; r++) for (uint32_t c = 0; c <= cols; c++) { const float u = (float)c / (float)cols, v = (float)r / (float)rows; point(m, &p, v3(.05f * x + .04f * u, .05f * y, .2f * v), (x + .9f * u) / 12.f, (y + .9f * v) / 12.f); }
+            for (uint32_t r = 0; r < rows; r++) for (uint32_t c = 0; c < cols; c++) { const uint32_t a = from + r * wide + c; face(m, &p, a, a + 1, a + 1 + wide); face(m, &p, a, a + 1 + wide, a + wide); }
+        }
+        PUSH(m, l, p);
+        const Bytes picture = bumps(m, 1024, false, false), b = written(m, &l, &picture, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "cards are not read");
+        hold(found(&o, "uv_stretch") && loud(&o, "uv_stretch") == (k == 1), k ? "broad cards drawn out are not told" : "strips of hair drawn out are told");
+    }
+}
+/// What a maker plainly meant is no fault: nothing of it is told but to who asks (c/cloud/78.md). Each beside the same where it is one.
 static void meant(unsigned threads) {
     Mem own, *m = &own;
     mem_open(m);
+    drawn_out(m, threads);
     // A leaf, a card of cloth, drawn from both sides and from one; and one that lies on a wall, where nobody gets behind it.
     for (int k = 0; k < 3; k++) {
         Parts l = {0};

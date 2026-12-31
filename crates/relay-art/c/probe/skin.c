@@ -24,7 +24,7 @@ typedef struct {
     uint32_t is;
     Ids tris, chart;             // the file's triangles of this stuff; the UV piece of each
     Flat3s uv;                   // of each, in shares of the picture
-    size_t charts;
+    size_t charts, joined;       // how many pieces; how many times two triangles hang together in one
     Flags mirrored;              // of each chart
     Reals turned;                // of each chart: below 0 where the file's own tangents lie the other way round than its UVs
     bool plain;                  // its pictures are colours to pick from more than something painted
@@ -173,7 +173,7 @@ static double pieces(Laid *l, const Ids *mine) {
             const bool ahead = AT(s->corners, c) == e->ends.p[i].v[0];
             const V2 p = AT(l->uv, own).p[ahead ? x : y], q = AT(l->uv, own).p[ahead ? y : x];
             if (was != PROBE_NONE) {
-                if (alike(a[0], p) && alike(a[1], q)) { const uint32_t r = top(up, was), t = top(up, own); if (r != t) AT(up, r < t ? t : r) = r < t ? r : t; }
+                if (alike(a[0], p) && alike(a[1], q)) { l->joined++; const uint32_t r = top(up, was), t = top(up, own); if (r != t) AT(up, r < t ? t : r) = r < t ? r : t; }
                 else torn = true;
             }
             was = own;
@@ -212,8 +212,9 @@ static double pieces(Laid *l, const Ids *mine) {
 
 static void tell(Mem *m, ProbeFinds *out, const char *check, bool error, const char *message, const char *fix, ProbeSpots at, const char *unit) { PUSH(m, *out, ((ProbeFind){check, error, message, fix, at, unit, false, {{0}, {0}, 0.f}})); }
 /// What was told last is told to who asks for it alone, unless it is `loud`.
-/// Strips of hair, fur, leaves and grass: cut out of cards, hundreds of them of a few triangles each.
-static bool strips(const Laid *l) { return l->mat && l->mat->cut && l->charts > 100 && l->tris.n <= 12 * l->charts; }
+/// Strips of hair, fur, leaves and grass: cut out of cards, hundreds of them, each of a few triangles, or long and narrow. A narrow one has nearly as many points as triangles, a broad piece
+/// half as many: its points are 2 a triangle and one, less one wherever two triangles hang together.
+static bool strips(const Laid *l) { return l->mat && l->mat->cut && l->charts > 100 && (l->tris.n <= 12 * l->charts || (l->tris.n <= 200 * l->charts && 3 * (l->charts + 2 * l->tris.n) >= 2 * l->tris.n + 3 * l->joined)); }
 static void hush(ProbeFinds *out, bool loud) { AT(*out, out->n - 1).quiet = !loud; }
 /// For pictures: the faces of what was told last.
 static void faced(const ProbeFile *f, float reach, ProbeFinds *out, Tri3s faces) { if (f->marked) AT(*out, out->n - 1).marks = (ProbeMarks){faces, {0}, reach}; }
@@ -718,7 +719,7 @@ ProbeSkins probe_skin(Mem *to, const ProbeFile *f, const ProbeForm *s, unsigned 
             if (l.tiles) {
                 bool back = l.turned.n > 0;
                 for (size_t i = 0; i < l.turned.n; i++) back = back && l.turned.p[i] < 0.;
-                l.charts = 0; l.chart.n = 0; l.mirrored.n = 0;
+                l.charts = l.joined = 0; l.chart.n = 0; l.mirrored.n = 0;
                 if (!back) l.turned.n = 0;
             }
             Grid g = {.l = &l};

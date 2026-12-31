@@ -902,7 +902,12 @@ class Mesh:
         .glb as <name>_Groom.abc for near by; lines=(k, points, 3): the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
         with hairs that fall into smaller locks and fine ends, and what else is said is by lock (lock= its width). They lie on all of this mesh: join to it what
         hair is to go round. told["wrong"]: what cannot look right, and what mends it.
+        Combed hair as you see it, by its shape: sheets=[(k, points, 3), ..], each of lines side by side, root first, and the hair between them one body: a closed one under strips
+        that lie on it in layers and are lit as it is, ends in single hairs. The last line on the first: round, as tress() gives. By sheet or for all: ends=1 (0: shut to its end, as
+        plaited or tied), lock= metres, how wide its broad waves are, 0 none; fly=1 single hairs; wide= a hair; root= tip= by sheet, or an array by line in each.
         Other kinds, or how=: what comb() takes, arrays by point too."""
+        if "sheets" in options:
+            return self._combed(kind, "Hair" if mat == "Fur" else mat, tris, **options)
         n = len(self.v)
         numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "lines", "locks", "strands", "seed", "vary", "real"}
         if (real := options.get("real")) and (kind != "fur" or set(options) - numbers):
@@ -925,18 +930,54 @@ class Mesh:
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
             skin = {"v": self.v, "f": self.f.astype(np.uint32)}
             r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
-            g = r["arrays"]
-            o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
-            o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True, "strips": g["color"].shape[1]}}
-            o = o if self.bones is None else o.hung(self, _strips=True)
-            if real:
-                o.hairs = [{**{k: x for k, x in g.items() if k.startswith("hair_")}, "said": r["hair"]}]
-            o.told = _shown({k: r[k] for k in ("strands", "wrong") if k in r})
-            return o
+            return self._worn(r, mat, real)
         by = {k: v for k, v in options.items() if isinstance(v, np.ndarray) and len(v) == n and v.ndim < 3}
         rest = {k: v for k, v in options.items() if k not in by}
         o = self.comb(kind, mat=mat, tris=tris, **({"skin": npz(v=self.v, f=self.f, **by)} if by else {}), **rest)
         return o if self.bones is None else o.hung(self, _strips=True)
+
+    def _combed(self, kind, mat, tris, sheets, root="#33261a", tip=None, ends=1, lock=-1, fly=1, wide=8e-5, real=False, **options):
+        if kind != "fur" or set(options) - {"strands", "seed", "vary"}:
+            raise Wrong(f"sheets= takes ends, lock, fly, wide, root, tip, strands, vary, seed and real, and not {', '.join(sorted(set(options) - {'strands', 'seed', 'vary'})) or 'the kind ' + repr(kind)}",
+                        "clump, curl and wave are in the lines you draw")
+        sheets = [np.asarray(s, np.float32) for s in ([sheets] if np.ndim(sheets[0]) == 2 else sheets)]
+        for i, s in enumerate(sheets):
+            if s.ndim != 3 or s.shape[2] != 3 or min(s.shape[:2]) < 2:
+                raise Wrong(f"sheets[{i}] is {s.shape}, and a sheet is (lines, points of each, 3), 2 lines or more side by side", "of one line with a width: ra.tress(line, wide=.02)")
+
+        def shade(c):
+            c = np.array([int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(c, str) else np.asarray(c)
+            c = c / 255. if c.dtype.kind in "ui" else np.asarray(c, np.float64)
+            return np.where(c <= .04045, c / 12.92, ((np.maximum(c, 0) + .055) / 1.055) ** 2.4)
+
+        def hues(name, c):
+            by = [c] * len(sheets) if isinstance(c, str) or len(c) == 3 and all(isinstance(x, (int, float, np.number)) for x in c) else list(c)
+            if len(by) != len(sheets):
+                raise Wrong(f"{name} has {len(by)} colours for {len(sheets)} sheets: one for all, or a list with one a sheet, or with (lines, 3) a sheet")
+            by = [shade(x) for x in by]
+            for i, (x, s) in enumerate(zip(by, sheets)):
+                if x.shape not in ((3,), (len(s), 3)):
+                    raise Wrong(f"{name}[{i}] is {x.shape}: a colour, or ({len(s)}, 3), one for each of its lines")
+            return np.concatenate([np.broadcast_to(x, (len(s), 3)) for x, s in zip(by, sheets)]).astype(np.float32)
+
+        def each(name, x):
+            if np.ndim(x) and len(x) != len(sheets):
+                raise Wrong(f"{name} has {len(x)} numbers for {len(sheets)} sheets: one for all, or one a sheet")
+            return np.broadcast_to(np.asarray(x, np.float32), len(sheets)).copy()
+        a = {"at": np.concatenate([s.reshape(-1, 3) for s in sheets]), "each": np.array([s.shape[:2] for s in sheets], np.uint32), "root": hues("root", root), "tip": hues("tip", root if tip is None else tip),
+             "ends": each("ends", ends), "lock": each("lock", lock), "fly": each("fly", fly), "wide": each("wide", wide)}
+        return self._worn(_job("swaths", [{"v": self.v, "f": self.f.astype(np.uint32)}, a], mat=mat, tris=tris, real=bool(real), **options), mat, real)
+
+    def _worn(self, r, mat, real):
+        """What a job made of hair as a mesh with its looks, on the bones of this."""
+        g = r["arrays"]
+        o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
+        o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True, "strips": g["color"].shape[1]}}
+        o = o if self.bones is None else o.hung(self, _strips=True)
+        if real:
+            o.hairs = [{**{k: x for k, x in g.items() if k.startswith("hair_")}, "said": r["hair"]}]
+        o.told = _shown({k: r[k] for k in ("strands", "wrong") if k in r})
+        return o
 
     def painted(self, mats, size=1024, high=None, **options):
         """A copy with looks, painted by what the program knows of stuffs: {"Oak": ra.tex.like("oak", wear=.4)}, or your own layers of ra.tex; the form of `high` in
@@ -1010,6 +1051,7 @@ class Mesh:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
         mats = {n: {**self.looks.get(n, {}), **(mats or {}).get(n, {})} for n in used}
+        seen = None
         if self.c is not None:
             # A .glb's material knows no colours by point; one that all points of a stuff have is its colour.
             lost, all_ = [], self._shades()
@@ -1019,10 +1061,16 @@ class Mesh:
                     mats[n]["color"] = "#%02x%02x%02x" % tuple(x[0])
                 else:
                     lost.append(n)
-            if lost:
+            if lost and stem.startswith(_FOLDER + "/"):
+                # To be looked at it has them by point; what has a colour of its own stays as it is.
+                seen, its = all_.copy(), np.isin(self.mat, [self.mats.index(n) for n in lost])
+                seen[np.setdiff1d(self.f[~its], self.f[its])] = 255
+            elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
         a, says, pics = self._arrays("n", "mat"), "", {}
+        if seen is not None:
+            a["c"] = seen
         for i, n in enumerate(self.mats):
             says += _stuff(n, i, dict(mats.get(n, {})), pics)
         o = {"path": path, "name": os.path.basename(stem), "mats": self.mats, "materials": says or None, "sharp": sharp}
@@ -1117,7 +1165,9 @@ class Mesh:
             all_ = [(c.get("clip"), x) for c in (a, a.get("shape") or {}, *a.get("clips", [])) for x in c.get("findings", [])]
             all_.sort(key=lambda x: not (x[1].startswith("ERROR ") if isinstance(x[1], str) else x[1].get("severity") == "error"))
             lines = [x if isinstance(x, str) else f"{f'{c}: ' if c else ''}{x['check']}: {x['message']}" + (f". Fix: {x['fix']}" if x.get("fix") else "") for c, x in all_]
-            return [_turn_words(x.replace(os.path.basename(p)[:-4], "SM_Mesh")) for x in lines]
+            lines = [_turn_words(x.replace(os.path.basename(p)[:-4], "SM_Mesh")) for x in lines]
+            a["wrong"] = [*(a.get("wrong") or ()), *lines]
+            return lines
         return self._filed(one, mats)
 
     def look(self, view=None, mats=None, name=None, **options):
@@ -1252,6 +1302,34 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
     if hole is not None:
         wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
+    return o
+
+
+def tress(line, wide, thick=None, up=None, lines=10):
+    """The lines round one tress, tail or strand of a plait, for strands(sheets=[..]): line (points, 3) its middle, root first; wide, thick (six tenths of that): metres across, one or one a
+    point, small where it ends; up: the way its broad side looks, (3,) or one a point. (lines, points, 3), the last on the first."""
+    p = np.asarray(line, np.float64)
+    if p.ndim != 2 or p.shape[1] != 3 or len(p) < 2:
+        raise Wrong(f"tress: line is {p.shape}, and it is (points, 3), its middle from the root on")
+    wide = np.broadcast_to(np.asarray(wide, np.float64), len(p))
+    thick = .6 * wide if thick is None else np.broadcast_to(np.asarray(thick, np.float64), len(p))
+    on = np.gradient(p, axis=0)
+    on /= np.maximum(np.linalg.norm(on, axis=1, keepdims=True), 1e-12)
+    if up is None:
+        # Carried along the line, so that it is nowhere wrung.
+        out = [np.eye(3)[np.argmin(np.abs(on[0]))]]
+        for t in on:
+            q = out[-1] - t * (out[-1] @ t)
+            out.append(q / max(np.linalg.norm(q), 1e-12))
+        out = np.array(out[1:])
+    else:
+        out = np.broadcast_to(np.asarray(up, np.float64), p.shape)
+        out = out - on * (out * on).sum(1, keepdims=True)
+        out = out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+    side = np.cross(on, out)
+    a = np.linspace(0, 2 * np.pi, lines + 1)[:, None, None]
+    o = p + np.cos(a) * side * wide[:, None] / 2 + np.sin(a) * out * thick[:, None] / 2
+    o[-1] = o[0]
     return o
 
 

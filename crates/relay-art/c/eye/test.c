@@ -190,7 +190,7 @@ static const Spoilt SPOILT[] = {{"blank", PLAIN, 5}, {"blotches", BLOTCHED, 5}, 
     {"ignores form", CROSSED, 0}, {"sharp", WORKED, 1}, {"corners", WORKED, 2}, {"enters", WORKED, 3}, {"twins", WORKED, 4},
     {"open", WORKED, 6}, {"open", WORKED, 7}, {"in the air", WORKED, 8}, {"too fine", THREADS, 5}, {"stretched", WORKED, 9}};
 enum { SPOILTS = sizeof SPOILT / sizeof *SPOILT };
-/// The thing of a shape: 0 and 1 a bench, 2 a pot, 3 a pipe with a branch, 4 a row of stones, 5 a chest; and that chest with a side turned in (6) or gone (7), with a peg that touches nothing (8), its picture drawn out (9). `bad`: spoilt in its shape.
+/// The thing of a shape: 0 and 1 a bench, 2 a pot, 3 a pipe with a branch, 4 a row of stones, 5 a chest; and that chest with a side turned in (6) or gone (7), with two pegs that touch nothing (8), its picture drawn out (9). `bad`: spoilt in its shape.
 static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     static const char *const NAMES[STUFFS] = {"Oak", "Pine", "Stone"};
     static const float DYE[STUFFS][3] = {{.62f, .45f, .3f}, {.45f, .3f, .2f}, {.5f, .52f, .55f}};
@@ -217,7 +217,7 @@ static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     else if (shape >= 5) {
         board(&h, v3(1.f, .6f, .6f), v3(0.f, 0.f, .4f), .01f, 0, 0.f, 1);
         board(&h, v3(1.06f, .66f, .06f), v3(0.f, 0.f, .08f), .008f, 1, 0.f, 1);
-        if (shape == 8) board(&h, v3(.2f, .06f, .06f), v3(.1f, -.31f - (bad ? .1f : 0.f), .5f), .01f, 2, 0.f, 1);
+        for (int k = 0; k < 2 && shape == 8; k++) board(&h, v3(.2f, .06f, .06f), v3(k ? -.25f : .1f, -.31f - (bad ? .1f : 0.f), .5f), .01f, 2, 0.f, 1);
         for (size_t t = 0; t < h.tris.n && bad; t++) {
             const V3 *w = &h.way.p[t * 3];
             V3 *p = &h.at.p[t * 3];
@@ -275,6 +275,7 @@ static int told(int from, int to) {
             for (int k = 0; k < GLANCE_KINDS; k++) printf(" %s %.3f of %.3f", glance_words[k], (double)is[0][k].is, (double)is[0][k].most);
             SAY("\n");
         }
+        for (size_t k = 0; k < l[0].n; k++) if (s->shape == 8 && !strcmp(AT(l[0], k).check, s->is) && !strstr(AT(l[0], k).text, "; so do Stone [")) SAY("one of two pegs is not named: %s\n", AT(l[0], k).text);
         mem_close(&m);
     }
     printf("the faults %d to %d are told\n", from, to);

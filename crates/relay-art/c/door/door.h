@@ -77,6 +77,7 @@ LIST(Mesh, DoorMeshes);
 const char *door_each(Door *d, const DoorIn *of, DoorMeshes *out);      // the meshes that lie one behind another in a file, as its `each` cuts them
 const char *door_onebody(Door *d);          // onebody.c
 const char *door_coat(Door *d);             // coat.c
+const char *door_swaths(Door *d);           // coat.c
 const char *door_groom(Door *d, Bytes *abc);           // coat.c: strands that door_coat answered, as the file an engine takes them from
 /// A sheet over a skin put out until none of that comes through it; the way out at each of its points. coat.c
 V3s door_above(Mem *m, Mesh *s, const Bvh *over, unsigned threads);
