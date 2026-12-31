@@ -1,11 +1,13 @@
 // run: noise
 // run: cells
 // run: strokes 60
+// run: ovals 80
 // run: outline 60
 // run: balls 60
 // run: melt
 // run: odd
 // threads: strokes 6
+// threads: ovals 6
 // threads: balls 6
 // threads: outline 6
 // threads: noise
@@ -21,6 +23,8 @@
 static uint64_t seed = 7;
 static double chance(void) { seed = seed * 6364136223846793005u + 1442695040888963407u; return (double)(seed >> 34) / 1073741824.; }
 static double about(double wide) { return (chance() * 2. - 1.) * wide; }
+static double dleast(double a, double b) { return a < b ? a : b; }
+static double dmost(double a, double b) { return a > b ? a : b; }
 static size_t bad = 0;
 #define SAY(...) do { if (bad++ < 12) printf(__VA_ARGS__); } while (0)
 LIST(double, Doubles);
@@ -196,6 +200,54 @@ static double plain_piece(const double *a, const double *b, double ra, double rb
     *where = at;
     return best;
 }
+/// All of them flown into one, one after another: each rounded by as much less as it runs like those before it, told from four places half its melt off.
+typedef double (*Far)(const void *of, uint32_t one, const double *p);
+static double plain_sum(Far far, const void *of, uint32_t many, const float *melt, const double *p, bool flat) {
+    static const double WAY[4][3] = {{1., 1., 1.}, {1., -1., -1.}, {-1., 1., -1.}, {-1., -1., 1.}};
+    double sum = 1e30;
+    for (uint32_t i = 0; i < many; i++) {
+        const double d = far(of, i, p), k = (double)melt[i];
+        double share = 1.;
+        if (fabs(sum - d) < k) {
+            double a[3] = {0.}, b[3] = {0.}, ab = 0., aa = 0., bb = 0.;
+            for (int w = 0; w < 4; w++) {
+                double q[3], x = 1e30;
+                for (int c = 0; c < 3; c++) q[c] = p[c] + (flat && c == 2 ? 0. : WAY[w][c] * k * .5 / sqrt(3.));
+                for (uint32_t j = 0; j < i; j++) x = plain_melt(x, far(of, j, q), (double)melt[j]);
+                const double y = far(of, i, q);
+                for (int c = 0; c < (flat ? 2 : 3); c++) { a[c] += WAY[w][c] * x; b[c] += WAY[w][c] * y; }
+            }
+            for (int c = 0; c < 3; c++) { ab += a[c] * b[c]; aa += a[c] * a[c]; bb += b[c] * b[c]; }
+            share = ab > 0. ? dmost(1. - ab * ab / (aa * bb + 1e-6 * pow(k * 2. / sqrt(3.), 4.)), 0.) : 1.;
+            share = 1.2 * share / (sqrt(share) + .2);
+        }
+        sum = plain_melt(sum, d, k * share);
+    }
+    return sum;
+}
+typedef struct { const double *v, *r; const uint32_t *first; } Strung;
+static double far_line(const void *of, uint32_t l, const double *p) {
+    const Strung *s = of;
+    const uint32_t from = s->first[l], to = s->first[l + 1];
+    double one = 1e30, t;
+    for (uint32_t j = from; j < (to - from > 1 ? to - 1 : to); j++) { const uint32_t e = to - from > 1 ? j + 1 : j; const double x = plain_piece(s->v + j * 3, s->v + e * 3, s->r[j], s->r[e], p, &t); one = x < one ? x : one; }
+    return one;
+}
+typedef struct { const double *v, *r, *turn; } Egg;
+static double far_ball(const void *of, uint32_t j, const double *p) {
+    const Egg *s = of;
+    double one = 0., two = 0., small = 1e30;
+    for (int k = 0; k < 3; k++) {
+        double q = 0.;
+        for (int e = 0; e < 3; e++) q += (p[e] - s->v[j * 3 + (uint32_t)e]) * (s->turn ? s->turn[j * 9 + (uint32_t)(e * 3 + k)] : e == k);
+        const double u = s->r[j * 3 + (uint32_t)k];
+        one += q * q / u / u;
+        two += q * q / u / u / u / u;
+        small = u < small ? u : small;
+    }
+    one = sqrt(one);
+    return two > 0. ? one * (one - 1.) / sqrt(two) : -small;
+}
 /// The same places again, some of them in another order, on one thread and in floats where they were floats: the same to the bit.
 #define AGAIN(a, out, call) do { \
     Places b_; \
@@ -243,24 +295,19 @@ static void strokes(int rounds) {
         Room room = {0};
         void *held = room_of(&a, &room, r.n, threads);
         const SumsAt at = at_of(&a, true, threads);
-        if (sums_strokes(&at, v.p, r.p, first.p, lines, melt.p, held, d.p, which.p, along.p, broad.p) != -1) SAY("strokes: a place is refused\n");
-        sums_strokes(&at, v.p, r.p, first.p, lines, melt.p, held, d2.p, NULL, NULL, NULL);
+        if (sums_strokes(&at, v.p, r.p, NULL, first.p, lines, melt.p, held, d.p, which.p, along.p, broad.p) != -1) SAY("strokes: a place is refused\n");
+        sums_strokes(&at, v.p, r.p, NULL, first.p, lines, melt.p, held, d2.p, NULL, NULL, NULL);
         if (memcmp(d.p, d2.p, a.n * 4)) SAY("strokes: it is another distance when where is not asked\n");
         marked(&d);
-        AGAIN(a, d, sums_strokes(&again, v.p, r.p, first.p, lines, melt.p, held, to, NULL, NULL, NULL));
+        AGAIN(a, d, sums_strokes(&again, v.p, r.p, NULL, first.p, lines, melt.p, held, to, NULL, NULL, NULL));
         for (size_t i = 0; i < a.n; i += a.n > 5000 ? 17 : 1) {
-            double p[3] = {0}, sum = 1e30, best = 1e30, mine = 1e30, t;
+            double p[3] = {0}, sum, best = 1e30, mine = 1e30;
             for (uint32_t k = 0; k < wide; k++) p[k] = AT(a.p, i * wide + k);
             const uint32_t w = (uint32_t)AT(which, i);
             if (w >= lines) { SAY("strokes: it is line %u of %u\n", w, lines); break; }
-            for (uint32_t l = 0; l < lines; l++) {
-                double one = 1e30;
-                const uint32_t from = AT(first, l), to = AT(first, l + 1);
-                for (uint32_t j = from; j < (to - from > 1 ? to - 1 : to); j++) { const uint32_t e = to - from > 1 ? j + 1 : j; const double x = plain_piece(&AT(v, j * 3), &AT(v, e * 3), AT(r, j), AT(r, e), p, &t); one = x < one ? x : one; }
-                sum = plain_melt(sum, one, (double)AT(melt, l));
-                best = one < best ? one : best;
-                if (l == w) mine = one;
-            }
+            const Strung all_ = {v.p, r.p, first.p};
+            for (uint32_t l = 0; l < lines; l++) { const double one = far_line(&all_, l, p); best = one < best ? one : best; if (l == w) mine = one; }
+            sum = plain_sum(far_line, &all_, lines, melt.p, p, wide == 2);
             near_to("strokes", (double)AT(d, i), sum, 3e-6 * size, p, 3);
             near_to("strokes, which", mine, best, 3e-6 * size, p, 3);
             // Where it says it is nearest, it is that near.
@@ -272,6 +319,85 @@ static void strokes(int rounds) {
             for (int k = 0; k < 3; k++) { const double x = AT(v, j * 3 + k) * (1. - f) + AT(v, e * 3 + k) * f - p[k]; far += x * x; }
             near_to("strokes, wide", (double)AT(broad, i), AT(r, j) * (1. - f) + AT(r, e) * f, 3e-5 * size, p, 3);
             near_to("strokes, along", sqrt(far) - (double)AT(broad, i), best, 3e-5 * size, p, 3);
+        }
+        mem_close(&m);
+        mem_close(&a.m);
+    }
+}
+/// Strokes whose section is no circle. With a circle for one they are the round ones; and what is said to be inside lies in an ellipsoid that is rolled along the piece.
+static void ovals(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        Places a;
+        Mem m;
+        mem_open(&m);
+        const bool circle = round % 3 == 0, single = round % 3 == 1, melts = round % 2;
+        const uint32_t lines = single ? 1 : 1 + (uint32_t)(chance() * 9.), threads = 1 + (uint32_t)round % 6;
+        const double size = pow(10., about(3.));
+        Doubles v = {0}, r = {0}, r3 = {0}, up = {0};
+        Firsts first = {0};
+        Floats melt = {0}, d = {0}, d2 = {0}, along = {0}, broad = {0}, o = {0};
+        Numbers which = {0};
+        PUSH(&m, first, 0);
+        for (uint32_t i = 0; i < lines; i++) {
+            double x[3] = {about(size), about(size), about(size)}, way = chance() * 6.28;
+            const int many = single ? 2 : 1 + (int)(chance() * 9.);
+            const double thick = (.03 + chance() * .2) * size;
+            for (int j = 0; j < many; j++) {
+                for (int k = 0; k < 3; k++) PUSH(&m, v, x[k]);
+                const double e = thick * (1. + about(.2));
+                PUSH(&m, r, e);
+                for (int k = 0; k < 3; k++) PUSH(&m, r3, circle ? e : e * (.4 + chance()));
+                // The line goes along x and bends in y and z by less than half a right angle: over is any way square to x.
+                way += about(.6);
+                PUSH(&m, up, 0.); PUSH(&m, up, cos(way)); PUSH(&m, up, sin(way));
+                if (chance() > .1 || single) { x[0] += (.1 + chance() * .3) * size; x[1] += about(.06) * size; x[2] += about(.06) * size; }
+            }
+            PUSH(&m, first, (uint32_t)r.n);
+            PUSH(&m, melt, melts && chance() > .2 ? (float)(chance() * .3 * size) : 0.f);
+        }
+        strewn(&a, 3, 1 + (size_t)(chance() * 3000.) + (round % 7 ? 0 : 40000), size, &v);
+        SIZED(&m, d, a.n); SIZED(&m, d2, a.n); SIZED(&m, o, a.n); SIZED(&m, along, a.n); SIZED(&m, broad, a.n); SIZED(&m, which, a.n);
+        Room room = {0};
+        void *held = room_of(&a, &room, r.n, threads);
+        const SumsAt at = at_of(&a, true, threads);
+        if (sums_strokes(&at, v.p, r3.p, up.p, first.p, lines, melt.p, held, d.p, which.p, along.p, broad.p) != -1) SAY("ovals: a place is refused\n");
+        sums_strokes(&at, v.p, r3.p, up.p, first.p, lines, melt.p, held, d2.p, NULL, NULL, NULL);
+        if (memcmp(d.p, d2.p, a.n * 4)) SAY("ovals: it is another distance when where is not asked\n");
+        marked(&d);
+        AGAIN(a, d, sums_strokes(&again, v.p, r3.p, up.p, first.p, lines, melt.p, held, to, NULL, NULL, NULL));
+        if (circle) sums_strokes(&at, v.p, r.p, NULL, first.p, lines, melt.p, held, o.p, NULL, NULL, NULL);
+        for (size_t i = 0; i < a.n; i += a.n > 5000 ? 17 : 1) {
+            const double *p = &AT(a.p, i * 3);
+            const uint32_t w = (uint32_t)AT(which, i);
+            if (w >= lines) { SAY("ovals: it is line %u of %u\n", w, lines); break; }
+            const double u = (double)AT(along, i), last = AT(first, w + 1) - AT(first, w) - 1.;
+            if (!(u >= 0. && u <= last)) SAY("ovals: along is %g of %g\n", u, last);
+            if (circle) near_to("ovals that are round", (double)AT(d, i), (double)AT(o, i), 4e-3 * fabs((double)AT(o, i)) + 1e-5 * size, p, 3);
+            if (!single) continue;
+            double e[3], len = 0., deep = 1e30;
+            for (int k = 0; k < 3; k++) { e[k] = AT(v, 3 + k) - AT(v, k); len += e[k] * e[k]; }
+            len = sqrt(len);
+            for (int k = 0; k < 3; k++) e[k] /= len;
+            double way[2][3];
+            for (int end = 0; end < 2; end++) {
+                double in = 0., l = 0.;
+                for (int k = 0; k < 3; k++) in += AT(up, end * 3 + k) * e[k];
+                for (int k = 0; k < 3; k++) { way[end][k] = AT(up, end * 3 + k) - in * e[k]; l += way[end][k] * way[end][k]; }
+                for (int k = 0; k < 3; k++) way[end][k] /= sqrt(l);
+            }
+            for (int j = 0; j <= 400; j++) {
+                const double t = j / 400.;
+                double x[3], o3[3], l = 0., over = 0., across = 0., on = 0., half[4];
+                for (int k = 0; k < 3; k++) { x[k] = p[k] - AT(v, k) - e[k] * len * t; o3[k] = way[0][k] * (1. - t) + way[1][k] * t; l += o3[k] * o3[k]; }
+                l = sqrt(l);
+                const double s[3] = {(e[1] * o3[2] - e[2] * o3[1]) / l, (e[2] * o3[0] - e[0] * o3[2]) / l, (e[0] * o3[1] - e[1] * o3[0]) / l};
+                for (int k = 0; k < 3; k++) { over += x[k] * o3[k] / l; across += x[k] * s[k]; on += x[k] * e[k]; half[k] = AT(r3, k) * (1. - t) + AT(r3, 3 + k) * t; }
+                half[3] = dleast(AT(r3, 0), .5 * (AT(r3, 1) + AT(r3, 2))) * (1. - t) + dleast(AT(r3, 3), .5 * (AT(r3, 4) + AT(r3, 5))) * t;
+                const double one = across / half[0], two = over / (over > 0. ? half[1] : half[2]), three = on / half[3];
+                deep = dleast(deep, sqrt(one * one + two * two + three * three));
+            }
+            if (deep > 1.0001 && AT(d, i) < 0.f) SAY("ovals: %g %g %g is inside by %g, and lies in none (%g)\n", p[0], p[1], p[2], (double)AT(d, i) / size, deep);
+            if (deep < .7 && AT(d, i) > 0.f) SAY("ovals: %g %g %g is outside by %g, and lies in one (%g)\n", p[0], p[1], p[2], (double)AT(d, i) / size, deep);
         }
         mem_close(&m);
         mem_close(&a.m);
@@ -357,24 +483,15 @@ static void balls(int rounds) {
         AGAIN(a, d, sums_balls(&again, v.p, r.p, turned ? turn.p : NULL, many, melt.p, held, to, NULL));
         for (size_t i = 0; i < a.n; i += a.n > 5000 ? 5 : 1) {
             const double *p = &AT(a.p, i * 3);
-            double sum = 1e30, best = 1e30, mine = 1e30, large = 0.;
+            double best = 1e30, mine = 1e30, large = 0.;
+            const Egg all = {v.p, r.p, turned ? turn.p : NULL};
             for (uint32_t j = 0; j < many; j++) {
-                double one = 0., two = 0., small = 1e30;
-                for (int k = 0; k < 3; k++) {
-                    double q = 0.;
-                    for (int e = 0; e < 3; e++) q += (p[e] - AT(v, j * 3 + e)) * (turned ? AT(turn, j * 9 + e * 3 + k) : e == k);
-                    const double u = AT(r, j * 3 + k);
-                    one += q * q / u / u;
-                    two += q * q / u / u / u / u;
-                    small = u < small ? u : small;
-                }
-                one = sqrt(one);
-                const double x = two > 0. ? one * (one - 1.) / sqrt(two) : -small;
-                sum = plain_melt(sum, x, (double)AT(melt, j));
+                const double x = far_ball(&all, j, p);
                 best = x < best ? x : best;
-                large = one > large ? one : large;
+                large = dmost(large, fabs(x) / dleast(AT(r, j * 3), dleast(AT(r, j * 3 + 1), AT(r, j * 3 + 2))));
                 if ((int32_t)j == AT(which, i)) mine = x;
             }
+            const double sum = plain_sum(far_ball, &all, many, melt.p, p, false);
             // Right at a middle it is told by which way one is off it, and nobody is by so little.
             near_to("balls", (double)AT(d, i), sum, (2e-6 + 4e-7 * large) * size, p, 3);
             near_to("balls, which", mine, best, (2e-6 + 4e-7 * large) * size, p, 3);
@@ -414,6 +531,7 @@ static void odd(void) {
     static const double FAR[] = {1e9, -1e9, 0., 1e-30, 999999937., -3., 5e-324, 1e8, 7e-12, 16777217.};
     const double one[3] = {1., 1., 1.}, tiny[3] = {1e-9, 1e-9, 1e-9}, line[] = {-1e9, -1e9, -1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e-20, 0., 0., 0., 1e-22, 0.}, wide[] = {1e9, 0., 1e-9, 1e9, 1.};
     const float melts[2] = {1e9f, 0.f};
+    const double ovals_[15] = {1e9, 1e-9, 1e9, 1e-9, 1e9, 1., 1e9, 1., 1e-9, 1., 1., 1e-9, 1e-9, 1e9, 1e9}, ups[15] = {.8, -.6, 0., .6, 0., -.8, 0., 1., 0., 0., 0., 1., 0., 1., 0.};
     Mem m;
     mem_open(&m);
     Doubles p = {0};
@@ -434,14 +552,15 @@ static void odd(void) {
         int64_t should = -1;
         if (spoilt && many > 1) { should = (int64_t)(many / 2); AT(p, (many - 1) * 3) = NAN; AT(p, should * 3 + 1) = spoilt == 1 ? 1.0001e9 : INFINITY; }
         const SumsAt at = {.p = p.p, .n = many, .wide = 3, .fine = 1, .threads = 4};
-        for (int job = 0; job < 8; job++) {
+        for (int job = 0; job < 9; job++) {
             FILL(o, 0.f);
             FILL(u, 0.f);
             FILL(w, 0.f);
             const uint32_t first[] = {0, 3, 5};
             const int64_t is = job == 0 ? sums_noise(&at, one, 32, 1., 1, 0, o.p) : job == 1 ? sums_noise(&at, tiny, 32, 4., 1, 1, o.p) : job == 2 ? sums_cells(&at, one, 1, 1., o.p, u.p, w.p) : job == 3 ? sums_cells(&at, tiny, 1, 0., o.p, u.p, w.p)
-                : job == 4 ? sums_strokes(&at, line, wide, first, 2, melts, held, o.p, k.p, u.p, w.p) : job == 5 ? sums_balls(&at, line, (const double[]){1e9, 1e-9, 1., 1e-9, 1e-9, 1e-9}, NULL, 2, melts, held, o.p, k.p)
-                : job == 6 ? sums_strokes(&at, line, (const double[]){0., 0., 0., 0., 0.}, first, 2, (const float[]){0.f, 0.f}, held, o.p, NULL, NULL, NULL)
+                : job == 4 ? sums_strokes(&at, line, wide, NULL, first, 2, melts, held, o.p, k.p, u.p, w.p) : job == 5 ? sums_balls(&at, line, (const double[]){1e9, 1e-9, 1., 1e-9, 1e-9, 1e-9}, NULL, 2, melts, held, o.p, k.p)
+                : job == 8 ? sums_strokes(&at, line, ovals_, ups, first, 2, melts, held, o.p, k.p, u.p, w.p)
+                : job == 6 ? sums_strokes(&at, line, (const double[]){0., 0., 0., 0., 0.}, NULL, first, 2, (const float[]){0.f, 0.f}, held, o.p, NULL, NULL, NULL)
                 : sums_outline(&(SumsAt){.p = p.p, .n = many * 3 / 2, .wide = 2, .fine = 1, .threads = 3}, line, (const uint32_t[]){0, 3, 7}, 2, held, u.p);
             if (job != 7 && is != should) SAY("sum %d of %zu places answers %lld and not %lld\n", job, many, (long long)is, (long long)should);
             if (should < 0) for (size_t i = 0; i < many; i++) if (!isfinite(AT(o, i)) || !isfinite(AT(u, i)) || !isfinite(AT(w, i))) { SAY("sum %d: no number at %g %g %g\n", job, AT(p, i * 3), AT(p, i * 3 + 1), AT(p, i * 3 + 2)); break; }
@@ -456,6 +575,7 @@ int main(int argc, char **argv) {
     if (!strcmp(what, "noise")) noise();
     else if (!strcmp(what, "cells")) cells();
     else if (!strcmp(what, "strokes")) strokes(many);
+    else if (!strcmp(what, "ovals")) ovals(many);
     else if (!strcmp(what, "outline")) outline(many);
     else if (!strcmp(what, "balls")) balls(many);
     else if (!strcmp(what, "melt")) melt();

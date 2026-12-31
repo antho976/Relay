@@ -10,6 +10,8 @@ uint32_t sums_is(void) { return SUMS_IS; }
 
 static inline float least(float a, float b) { return a < b ? a : b; }
 static inline float most(float a, float b) { return a > b ? a : b; }
+static inline double dleast(double a, double b) { return a < b ? a : b; }
+static inline double dmost(double a, double b) { return a > b ? a : b; }
 
 // ---- threads: begun for one call and gone with it, so that a Python that forks finds none missing
 typedef struct { void (*job)(void *of, size_t from, size_t to, uint32_t who); void *of; size_t n; atomic_size_t next; atomic_uint who; } Shared;
@@ -174,15 +176,19 @@ typedef struct { const uint32_t *p; size_t n; const uint32_t *cross; size_t cros
 /// A piece of a line from `a` on, `e` its way and `len` how long; a ball: its middle and its axes, each by one through its half axis.
 typedef struct { float a[3], l[3], e[3], len, r, slope, lean, at, per; uint32_t line; } Piece;
 typedef struct { float a[3], l[3], e[9], by[3], least, most; } Ball;
+/// A piece whose section is no circle. [0] at `a`, [1] at its other end: `v` which way is over (square to e), `w` half as wide as it is across, `h` how far it goes over and under
+/// its line, `cap` along it. least, most: of all these; `more`: how much farther a place may lie from the point of the line it is measured from than from the line itself, times.
+typedef struct { float a[3], l[3], e[3], len, at, per, v[2][3], w[2], h[2][2], cap[2], least, most, more; uint32_t line, twisted; } Oval;
 typedef struct { float a[2], l[2], b[2], bl[2], e[2], by; } Edge;       // from a to b; by: one through its length squared
 typedef struct Sum Sum;
 struct Sum {
     const SumsAt *at;
     Bad bad;
     size_t n;
-    const Piece *pieces; const Ball *balls; const Edge *edges;
+    const Piece *pieces; const Ball *balls; const Edge *edges; const Oval *ovals;
     const float *melt;
-    bool melts;
+    bool melts, flat;
+    float reach;                                                        // how far beside a place it is looked how two things run there: half the largest melt
     float large;                                                        // the largest radius: what is worked out with it is off by so much more
     void (*fewer)(const Sum *s, const float c[3], const float half[3], const Few *of, Few *to, uint32_t *room, float *say);
     void (*hand)(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base);
@@ -191,7 +197,7 @@ struct Sum {
 };
 /// Of a room: the lay, a float a piece, and the lists of all the halvings: each is at most three quarters of the one before it, or that one itself.
 static size_t room_each(size_t n) { return ((size_t)LOT * 7 + n * (1 + 2 * 5) + 256) / 16 * 64; }
-size_t sums_room(size_t pieces, uint32_t threads) { return (size_t)threads_of(threads) * room_each(pieces) + 64 + pieces * sizeof(Ball); }
+size_t sums_room(size_t pieces, uint32_t threads) { return (size_t)threads_of(threads) * room_each(pieces) + 64 + pieces * sizeof(Oval); }
 
 static inline float two(double x, float *low) { const float h = (float)x; *low = (float)(x - (double)h); return h; }
 static inline float melted(float a, float b, float k) {
@@ -263,6 +269,125 @@ static bool matters(Run *r, float low, float high, float k, float large, bool *a
     return true;
 }
 
+// ---- how far places are from one piece, `o` beside where they are
+typedef struct { float x[3][HAND], l[3][HAND]; } Close;
+#define FROM(k) ((q->x[k][i] - p->a[k]) + (q->l[k][i] - p->l[k]) + o[k])
+#define EACH static inline __attribute__((always_inline)) void
+/// `alike`: the square of how far it is from the line, and no radius taken off.
+EACH piece_far(const Piece *restrict p, const Close *restrict q, const float o[3], size_t m, bool alike, float *restrict far, float *restrict at) {
+    for (size_t i = 0; i < m; i++) {
+        const float x = FROM(0), y = FROM(1), z = FROM(2);
+        const float u = x * p->e[0] + y * p->e[1] + z * p->e[2], a = x - u * p->e[0], b = y - u * p->e[1], c = z - u * p->e[2], h = a * a + b * b + c * c;
+        float t = alike ? u : u + sqrtf(h) * p->lean;
+        t = t > 0.f ? t : 0.f;
+        t = t < p->len ? t : p->len;
+        const float d2 = h + (t - u) * (t - u);
+        far[i] = alike ? d2 : sqrtf(d2) - (p->r + p->slope * t);
+        at[i] = t;
+    }
+}
+/// As an ellipsoid has it: k (k - 1) / |q / r r|, k = |q / r|, of that ellipsoid along the line in which the place lies deepest. All of them together are its skin,
+/// and where two pieces meet they have one in common: no bump where a limb grows thinner, no gap where it bends.
+EACH oval_some(const Oval *restrict p, const Close *restrict q, const float o[3], size_t m, bool twisted, float *restrict far, float *restrict at) {
+    const float small = p->least, dw = p->w[1] - p->w[0], du = p->h[0][1] - p->h[0][0], dn = p->h[1][1] - p->h[1][0], dc = p->cap[1] - p->cap[0], per = p->per;
+    const float vx = p->v[1][0] - p->v[0][0], vy = p->v[1][1] - p->v[0][1], vz = p->v[1][2] - p->v[0][2];
+    for (size_t i = 0; i < m; i++) {
+        const float x = FROM(0), y = FROM(1), z = FROM(2), u = x * p->e[0] + y * p->e[1] + z * p->e[2];
+        float t = u > 0.f ? u : 0.f, deep = 3e38f, t0 = 0.f, a0 = 0.f, b0 = 0.f, c0 = 0.f, aw = 1.f, bh = 1.f, ac = 1.f, thin = small;
+        for (int k = 0; k < 2; k++) {
+            t = t < p->len ? t : p->len;
+            const float f = t * per;
+            float v0 = p->v[0][0], v1 = p->v[0][1], v2 = p->v[0][2];
+            if (twisted) {
+                v0 += vx * f; v1 += vy * f; v2 += vz * f;
+                const float by = 1.f / sqrtf(v0 * v0 + v1 * v1 + v2 * v2);
+                v0 *= by; v1 *= by; v2 *= by;
+            }
+            const float over = x * v0 + y * v1 + z * v2, across = x * (p->e[1] * v2 - p->e[2] * v1) + y * (p->e[2] * v0 - p->e[0] * v2) + z * (p->e[0] * v1 - p->e[1] * v0);
+            const float dh = over > 0.f ? du : dn;
+            const float w = p->w[0] + dw * f, h = (over > 0.f ? p->h[0][0] : p->h[1][0]) + dh * f, cap = p->cap[0] + dc * f;
+            const float all = 1.f / (w * h * cap), wa = h * cap * all, hb = w * cap * all, ca = w * h * all;     // one division for three
+            const float a = across * wa, b = over * hb, c = (u - t) * ca, sq = a * a + b * b, all_ = sq + c * c;
+            // The second is the one, but where it was guessed so badly that a place inside would be told as outside.
+            const bool in = !((deep < 1.f) & (all_ >= 1.f));
+            deep = in ? all_ : deep; t0 = in ? t : t0; a0 = in ? a : a0; b0 = in ? b : b0; c0 = in ? c : c0; aw = in ? wa : aw; bh = in ? hb : bh; ac = in ? ca : ac; thin = in ? least(w, least(h, cap)) : thin;
+            if (!k) {       // from here straight out of the skin goes, and how far that lies along the line
+                const float g = cap * (a * a * dw * wa + b * b * dh * hb) * per / (sq + 1e-20f);
+                t = u + cap * g * sqrtf(sq / most(1.f - g * g, .01f));
+                t = t > 0.f ? t : 0.f;
+            }
+        }
+        const float one = sqrtf(deep), i0 = a0 * small * aw, i1 = b0 * small * bh, i2 = c0 * small * ac, next = sqrtf(i0 * i0 + i1 * i1 + i2 * i2);
+        far[i] = next > 1e-15f ? one * (one - 1.f) * small / next : -thin;
+        at[i] = t0;
+    }
+}
+EACH oval_far(const Oval *p, const Close *q, const float o[3], size_t m, float *restrict far, float *restrict at) { if (p->twisted) oval_some(p, q, o, m, true, far, at); else oval_some(p, q, o, m, false, far, at); }
+EACH ball_far(const Ball *restrict p, const Close *restrict q, const float o[3], size_t m, bool turned, float *restrict far) {
+    const float small = p->least, bx = small * p->by[0], by = small * p->by[1], bz = small * p->by[2];
+    for (size_t i = 0; i < m; i++) {
+        const float x = FROM(0), y = FROM(1), z = FROM(2);
+        const float a = (turned ? x * p->e[0] + y * p->e[1] + z * p->e[2] : x) * p->by[0], b = (turned ? x * p->e[3] + y * p->e[4] + z * p->e[5] : y) * p->by[1], c = (turned ? x * p->e[6] + y * p->e[7] + z * p->e[8] : z) * p->by[2];
+        // The second is the first with each axis once more by its own, the least of them held out of it so that it stays a number.
+        const float u = a * bx, v = b * by, w = c * bz, one = sqrtf(a * a + b * b + c * c), next = sqrtf(u * u + v * v + w * w);
+        far[i] = next > 1e-15f ? one * (one - 1.f) * small / next : -small;
+    }
+}
+static uint32_t line_of(const Sum *s, uint32_t i) { return s->pieces ? s->pieces[i].line : s->ovals ? s->ovals[i].line : i; }
+/// The pieces from `j` on in the list that are of one line: where the next line begins.
+static size_t line_ends(const Sum *s, const Few *of, size_t j) { const uint32_t l = line_of(s, of->p[j]); while (++j < of->n && line_of(s, of->p[j]) == l) { } return j; }
+
+/// What k (k - 1) / |q / r r| can say of places within `wide` of one that lies `far` from the middle: never more than far less the least half axis, for (q / r)^2 is no more than
+/// |q| |q / r r|, and never less than far less the most of them but for the first part, which is as much smaller as the axes differ (Kantorovich).
+static inline void round_says(float small, float large, float far, float wide, float more, float *low, float *high) {
+    const float off = (far + wide + large) * 4e-6f;
+    *low = most(far - wide, 0.f) * (2.f * small * large / (small * small + large * large)) - large - off;
+    *high = (far + wide) * more - small + off * more;
+}
+
+// ---- how two things run where they flow into one. Where the lesser of two is rounded they both grow by a sixth of k, and where they are the same skin, two pieces of one limb in
+// its joint, there is nothing to round: that was a swelling. So k is as much less as they look the same way: its share is about the sine of the angle between
+// them (so the rounding is k wide along the skin at any angle), its square near none, and all of it from a right angle on. Which way they look is told by four places k / 2 off: so far, that an edge of one of them moves k slowly and leaves no step.
+typedef struct { float f[4][HAND], half; size_t upto; } Run4;     // what all before `upto` in the list say there
+static void line_far(const Sum *s, const Few *of, size_t j, size_t end, const Close *q, const float o[3], size_t m, float *restrict far) {
+    float d[HAND], at[HAND];
+    for (size_t i = 0; i < m; i++) far[i] = 3e38f;
+    for (; j < end; j++) {
+        if (s->pieces) piece_far(&s->pieces[of->p[j]], q, o, m, false, d, at); else if (s->ovals) oval_far(&s->ovals[of->p[j]], q, o, m, d, at); else ball_far(&s->balls[of->p[j]], q, o, m, true, d);
+        for (size_t i = 0; i < m; i++) far[i] = least(far[i], d[i]);
+    }
+}
+static void bends(const Sum *s, const Few *of, size_t j, size_t end, const Close *q, size_t m, Run4 *r, float *restrict ks) {
+    static const float WAY[4][3] = {{1.f, 1.f, 1.f}, {1.f, -1.f, -1.f}, {-1.f, 1.f, -1.f}, {-1.f, -1.f, 1.f}};
+    const float k = s->melt[line_of(s, of->p[j])], half = k * .5f, side = half * .57735027f, all = side * side * 16.f, none = all * all * 1e-6f + 1e-37f;        // of what runs nowhere, in its middle, nothing is known
+    float g[4][HAND];
+    if (r->half != half) { r->half = half; r->upto = 0; for (int w = 0; w < 4; w++) for (size_t i = 0; i < HAND; i++) r->f[w][i] = 3e38f; }
+    while (r->upto <= j) {
+        const size_t from = r->upto, to = from == j ? end : line_ends(s, of, from);
+        const float soft = s->melt[line_of(s, of->p[from])];
+        for (int w = 0; w < 4; w++) line_far(s, of, from, to, q, (float[3]){WAY[w][0] * side, WAY[w][1] * side, s->flat ? 0.f : WAY[w][2] * side}, m, g[w]);
+        if (from == j) for (size_t i = 0; i < m; i++) {
+            const float *const f0 = r->f[0], *const f1 = r->f[1], *const f2 = r->f[2], *const f3 = r->f[3];
+            const float ax = f0[i] + f1[i] - f2[i] - f3[i], ay = f0[i] - f1[i] + f2[i] - f3[i], az = s->flat ? 0.f : f0[i] - f1[i] - f2[i] + f3[i];
+            const float bx = g[0][i] + g[1][i] - g[2][i] - g[3][i], by = g[0][i] - g[1][i] + g[2][i] - g[3][i], bz = s->flat ? 0.f : g[0][i] - g[1][i] - g[2][i] + g[3][i];
+            const float both = ax * bx + ay * by + az * bz, sizes = (ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz), same = both > 0.f ? both * both / (sizes + none) : 0.f;
+            const float x = most(1.f - same, 0.f);
+            ks[i] = k * 1.2f * x / (sqrtf(x) + .2f);
+        }
+        for (int w = 0; w < 4; w++) for (size_t i = 0; i < m; i++) r->f[w][i] = melted(r->f[w][i], g[w][i], soft);
+        r->upto = to;
+    }
+}
+/// One line or ball more, `d` far, into the sum of those before it.
+static inline void flown(const Sum *s, const Few *of, size_t j, size_t end, const Close *q, size_t m, Run4 *r, const float *restrict d, float *restrict sum) {
+    const float k = s->melt[line_of(s, of->p[j])];
+    float ks[HAND];
+    int near = 0;
+    for (size_t i = 0; i < m; i++) { near |= fabsf(sum[i] - d[i]) < k; ks[i] = 0.f; }
+    if (near) bends(s, of, j, end, q, m, r, ks);
+    for (size_t i = 0; i < m; i++) sum[i] = melted(sum[i], d[i], ks[i]);
+}
+
 // ---- strokes
 static inline float to_piece(const Piece *q, float x, float y, float z) {
     const float u = x * q->e[0] + y * q->e[1] + z * q->e[2], a = x - u * q->e[0], b = y - u * q->e[1], c = z - u * q->e[2], h = a * a + b * b + c * c;
@@ -272,7 +397,7 @@ static inline float to_piece(const Piece *q, float x, float y, float z) {
     return sqrtf(h + (t - u) * (t - u)) - (q->r + q->slope * t);
 }
 static void strokes_fewer(const Sum *s, const float c[3], const float half[3], const Few *of, Few *to, uint32_t *room, float *say) {
-    const float wide = across(half);
+    const float wide = across(half) + s->reach;
     float top = 3e38f;
     size_t n = 0;
     for (size_t i = 0; i < of->n; i++) { const Piece *q = &s->pieces[of->p[i]]; say[i] = to_piece(q, c[0] - q->a[0], c[1] - q->a[1], c[2] - q->a[2]); top = least(top, say[i]); }
@@ -296,7 +421,6 @@ static void strokes_fewer(const Sum *s, const float c[3], const float half[3], c
     }
     kept(to, of, room, n);
 }
-typedef struct { float x[3][HAND], l[3][HAND]; } Close;
 static void close_by(Close *q, const Lay *at, size_t from, size_t n) {
     for (int k = 0; k < 3; k++) {
         memcpy(q->x[k], at->x[k] + from, n * sizeof(float));
@@ -305,45 +429,75 @@ static void close_by(Close *q, const Lay *at, size_t from, size_t n) {
     }
 }
 /// `alike`: the least of the squares is found first, and the one radius taken off at the end. `where`: also which and where on it.
-static inline __attribute__((always_inline)) void strokes_some(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base, bool alike, bool where, bool melts) {
+static inline __attribute__((always_inline)) void strokes_some(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base, bool alike, bool where, bool melts, bool oval) {
+    static const float HERE[3] = {0.f, 0.f, 0.f};
     Close q;
     close_by(&q, at, from, n);
     const size_t m = whole(n);
-    float best[HAND], here[HAND], sum[HAND], along[HAND];
+    Run4 run = {.half = -1.f};
+    float best[HAND], here[HAND], sum[HAND], along[HAND], d[HAND], t[HAND];
     int32_t no[HAND];
     for (size_t i = 0; i < HAND; i++) { best[i] = here[i] = sum[i] = 3e38f; along[i] = 0.f; no[i] = 0; }
-    for (size_t j = 0; j < of->n; j++) {
-        const Piece *restrict p = &s->pieces[of->p[j]];
+    for (size_t j = 0, first = 0; j < of->n; j++) {
         const int32_t me = (int32_t)of->p[j];
+        if (oval) oval_far(&s->ovals[me], &q, HERE, m, d, t); else piece_far(&s->pieces[me], &q, HERE, m, alike, d, t);
         for (size_t i = 0; i < m; i++) {
-            const float x = (q.x[0][i] - p->a[0]) + (q.l[0][i] - p->l[0]), y = (q.x[1][i] - p->a[1]) + (q.l[1][i] - p->l[1]), z = (q.x[2][i] - p->a[2]) + (q.l[2][i] - p->l[2]);
-            const float u = x * p->e[0] + y * p->e[1] + z * p->e[2], a = x - u * p->e[0], b = y - u * p->e[1], c = z - u * p->e[2], h = a * a + b * b + c * c;
-            float t = alike ? u : u + sqrtf(h) * p->lean;
-            t = t > 0.f ? t : 0.f;
-            t = t < p->len ? t : p->len;
-            const float d2 = h + (t - u) * (t - u), d = alike ? d2 : sqrtf(d2) - (p->r + p->slope * t);
-            if (where) { along[i] = d < best[i] ? t : along[i]; no[i] = d < best[i] ? me : no[i]; }
-            best[i] = d < best[i] ? d : best[i];
-            if (melts) here[i] = d < here[i] ? d : here[i];
+            if (where) { along[i] = d[i] < best[i] ? t[i] : along[i]; no[i] = d[i] < best[i] ? me : no[i]; }
+            best[i] = d[i] < best[i] ? d[i] : best[i];
+            if (melts) here[i] = d[i] < here[i] ? d[i] : here[i];
         }
-        if (melts && (j + 1 == of->n || s->pieces[of->p[j + 1]].line != p->line)) {
-            const float k = s->melt[p->line], r = p->r;
-            for (size_t i = 0; i < m; i++) { const float d = alike ? sqrtf(here[i]) - r : here[i]; sum[i] = melted(sum[i], d, k); here[i] = 3e38f; }
+        if (melts && (j + 1 == of->n || line_of(s, of->p[j + 1]) != line_of(s, of->p[j]))) {
+            if (alike) { const float r = s->pieces[me].r; for (size_t i = 0; i < m; i++) here[i] = sqrtf(here[i]) - r; }
+            flown(s, of, first, j + 1, &q, m, &run, here, sum);
+            for (size_t i = 0; i < m; i++) here[i] = 3e38f;
+            first = j + 1;
         }
     }
-    if (!melts) { const float r = s->pieces[0].r; for (size_t i = 0; i < m; i++) sum[i] = alike ? sqrtf(best[i]) - r : best[i]; }
+    if (!melts) { const float r = alike ? s->pieces[0].r : 0.f; for (size_t i = 0; i < m; i++) sum[i] = alike ? sqrtf(best[i]) - r : best[i]; }
     for (size_t i = 0; i < n; i++) s->out[base + at->no[from + i]] = sum[i];
     if (where) for (size_t i = 0; i < n; i++) {
         const size_t to = base + at->no[from + i];
+        if (oval) {
+            const Oval *p = &s->ovals[no[i]];
+            const float f = least(along[i] * p->per, 1.f);
+            s->which[to] = (int32_t)p->line;
+            s->along[to] = p->at + f;
+            s->wide[to] = p->w[0] + (p->w[1] - p->w[0]) * f;
+            continue;
+        }
         const Piece *p = &s->pieces[no[i]];
         s->which[to] = (int32_t)p->line;
         s->along[to] = p->at + least(along[i] * p->per, 1.f);
         s->wide[to] = p->r + p->slope * along[i];
     }
 }
-#define HANDS(name, alike, where, melts) static void name(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base) { strokes_some(s, at, from, n, of, base, alike, where, melts); }
-HANDS(strokes_0, false, false, false) HANDS(strokes_1, true, false, false) HANDS(strokes_2, false, true, false) HANDS(strokes_3, true, true, false)
-HANDS(strokes_4, false, false, true) HANDS(strokes_5, true, false, true) HANDS(strokes_6, false, true, true) HANDS(strokes_7, true, true, true)
+#define HANDS(name, alike, where, melts, oval) static void name(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base) { strokes_some(s, at, from, n, of, base, alike, where, melts, oval); }
+HANDS(strokes_0, false, false, false, false) HANDS(strokes_1, true, false, false, false) HANDS(strokes_2, false, true, false, false) HANDS(strokes_3, true, true, false, false)
+HANDS(strokes_4, false, false, true, false) HANDS(strokes_5, true, false, true, false) HANDS(strokes_6, false, true, true, false) HANDS(strokes_7, true, true, true, false)
+HANDS(ovals_0, false, false, false, true) HANDS(ovals_1, false, true, false, true) HANDS(ovals_2, false, false, true, true) HANDS(ovals_3, false, true, true, true)
+static void ovals_fewer(const Sum *s, const float c[3], const float half[3], const Few *of, Few *to, uint32_t *room, float *say) {
+    const float wide = across(half) + s->reach;
+    size_t n = 0;
+    for (size_t i = 0; i < of->n; i++) {
+        const Oval *q = &s->ovals[of->p[i]];
+        const float x = c[0] - q->a[0], y = c[1] - q->a[1], z = c[2] - q->a[2], u = x * q->e[0] + y * q->e[1] + z * q->e[2], v = u - (u > 0.f ? least(u, q->len) : 0.f);
+        const float a = x - u * q->e[0], b = y - u * q->e[1], d = z - u * q->e[2];
+        say[i] = sqrtf(a * a + b * b + d * d + v * v);
+    }
+    Run r = {.best = 3e38f, .under = 3e38f};
+    for (size_t i = 0, j; i < of->n; i = j) {
+        float low = 3e38f, high = 3e38f, l, h;
+        j = s->melts ? line_ends(s, of, i) : of->n;
+        for (size_t k = i; k < j; k++) { { const Oval *q = &s->ovals[of->p[k]]; round_says(q->least, q->most, say[k], wide, q->more, &l, &h); } low = least(low, l); high = least(high, h); }
+        bool anew = false;
+        if (s->melts && !matters(&r, low, high, s->melt[line_of(s, of->p[i])], s->large, &anew)) continue;
+        if (anew) n = 0;
+        const float edge = high + (fabsf(high) + s->large) * 1e-5f;
+        for (size_t k = i; k < j; k++) { { const Oval *q = &s->ovals[of->p[k]]; round_says(q->least, q->most, say[k], wide, q->more, &l, &h); } if (l <= edge) room[n++] = of->p[k]; }
+    }
+    *to = (Few){0};
+    kept(to, of, room, n);
+}
 static int64_t summed(Sum *s, void *room, size_t held) {
     s->each = room_each(held);
     s->room = room;
@@ -352,9 +506,75 @@ static int64_t summed(Sum *s, void *room, size_t held) {
 }
 /// Behind what the threads have: the pieces, as they are worked with.
 static void *behind(void *room, size_t held, uint32_t threads) { return (uint8_t *)room + (size_t)threads_of(threads) * room_each(held); }
-int64_t sums_strokes(const SumsAt *at, const double *points, const double *radius, const uint32_t *first, uint32_t lines, const float *melt, void *room, float *out, int32_t *which, float *along, float *wide) {
+static float reach_of(const float *melt, uint32_t n) { float o = 0.f; for (uint32_t i = 0; i < n; i++) o = most(o, melt[i]); return o * .5f; }
+static double dot3(const double a[3], const double b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static int64_t ovals(const SumsAt *at, const double *points, const double *radius, const double *up, const uint32_t *first, uint32_t lines, const float *melt, void *room, float *out, int32_t *which, float *along, float *wide) {
+    static void (*const BY[])(const Sum *, const Lay *, size_t, size_t, const Few *, size_t) = {ovals_0, ovals_1, ovals_2, ovals_3};
+    const size_t held = first[lines];
+    Oval *p = behind(room, held, at->threads);
+    size_t n = 0;
+    bool melts = false;
+    float large = 0.f;
+    for (uint32_t i = 0; i < lines; i++) {
+        const uint32_t from = first[i], many = first[i + 1] - from;
+        melts |= melt[i] > 0.f;
+        double was[3] = {0., 0., 0.};           // which way the piece before it goes
+        for (uint32_t j = 0; j < (many > 1 ? many - 1 : 1); j++) {
+            const size_t a = from + j, b = many > 1 ? a + 1 : a;
+            Oval q = {.line = i, .at = (float)j};
+            double e[3], next[3];
+            for (int k = 0; k < 3; k++) { e[k] = points[b * 3 + (size_t)k] - points[a * 3 + (size_t)k]; q.a[k] = two(points[a * 3 + (size_t)k], &q.l[k]); }
+            const double len = sqrt(dot3(e, e));
+            if (len < 1e-12) {      // no way of its own: any that is square to over
+                const double *v = up + a * 3;
+                const int k = fabs(v[0]) < .6 ? 0 : 1;
+                double o[3] = {0., 0., 0.};
+                o[k] = 1.;
+                for (int c = 0; c < 3; c++) e[c] = o[c] - v[c] * v[k];
+                const double l = sqrt(dot3(e, e));
+                for (int c = 0; c < 3; c++) e[c] /= l;
+            } else for (int k = 0; k < 3; k++) e[k] /= len;
+            for (int k = 0; k < 3; k++) q.e[k] = (float)e[k];
+            q.len = len < 1e-12 ? 0.f : (float)len; q.per = len < 1e-12 ? 0.f : (float)(1. / len);
+            // Which way the next one goes: along the line that is so round where it bends as the section is in that plane, on the side that is stretched.
+            double l = 0.;
+            if (j + 2 < many) { for (int k = 0; k < 3; k++) next[k] = points[(b + 1) * 3 + (size_t)k] - points[b * 3 + (size_t)k]; l = sqrt(dot3(next, next)); }
+            for (int k = 0; k < 3; k++) next[k] = l < 1e-12 ? 0. : next[k] / l;
+            q.least = 3e38f;
+            double steep = 0., thin = 1e300;
+            for (int end = 0; end < 2; end++) {
+                const double *v = up + (end ? b : a) * 3, *r0 = radius + (end ? b : a) * 3, *r1 = len < 1e-12 ? radius + b * 3 : r0, *r2 = len < 1e-12 ? radius + a * 3 : r0;
+                const double r[3] = {dmost(r1[0], r2[0]), dmost(r1[1], r2[1]), dmost(r1[2], r2[2])}, in = dot3(v, e), *before = end ? e : was, *after = end ? next : e;
+                double o[3], s[3], m[3];
+                for (int k = 0; k < 3; k++) o[k] = v[k] - e[k] * in;
+                const double by = sqrt(dot3(o, o));
+                for (int k = 0; k < 3; k++) { o[k] /= by; q.v[end][k] = (float)o[k]; }
+                s[0] = e[1] * o[2] - e[2] * o[1]; s[1] = e[2] * o[0] - e[0] * o[2]; s[2] = e[0] * o[1] - e[1] * o[0];
+                double cap = dleast(r[0], .5 * (r[1] + r[2]));
+                if (dot3(before, before) > .5 && dot3(after, after) > .5) {
+                    for (int k = 0; k < 3; k++) m[k] = before[k] - after[k];
+                    double x = dot3(m, s), y = dot3(m, o);
+                    const double turn = sqrt(x * x + y * y);
+                    if (turn > 1e-3) { x *= r[0] / turn; y *= (y > 0. ? r[1] : r[2]) / turn; cap = sqrt(x * x + y * y); }
+                }
+                q.w[end] = (float)r[0]; q.h[0][end] = (float)r[1]; q.h[1][end] = (float)r[2]; q.cap[end] = (float)cap;
+                q.least = least(q.least, (float)dleast(dleast(r[0], cap), dleast(r[1], r[2])));
+                q.most = most(q.most, (float)dmost(dmost(r[0], cap), dmost(r[1], r[2])));
+            }
+            for (int k = 0; k < 3; k++) { const double *r = radius + a * 3, *t = radius + b * 3; steep = dmost(steep, fabs(t[k] - r[k]) * (double)q.per / dleast(t[k], r[k])); thin = dleast(thin, dleast(t[k], r[k])); was[k] = len < 1e-12 ? 0. : e[k]; }
+            for (int k = 0; k < 3; k++) q.twisted |= fabsf(q.v[1][k] - q.v[0][k]) > 1e-6f;
+            { const double cap = dmost((double)q.cap[0], (double)q.cap[1]), far = cap * cap * steep / thin; q.more = (float)(sqrt(1. + far * far) * 1.00001); }
+            large = most(large, q.most);
+            p[n++] = q;
+        }
+    }
+    Sum s = {.at = at, .bad = {-1}, .n = n, .ovals = p, .melt = melt, .melts = melts, .reach = reach_of(melt, lines), .large = large, .fewer = ovals_fewer, .hand = BY[(which != NULL) + 2 * melts], .out = out, .which = which, .along = along, .wide = wide};
+    return summed(&s, room, held);
+}
+int64_t sums_strokes(const SumsAt *at, const double *points, const double *radius, const double *up, const uint32_t *first, uint32_t lines, const float *melt, void *room, float *out, int32_t *which, float *along, float *wide) {
     static void (*const BY[])(const Sum *, const Lay *, size_t, size_t, const Few *, size_t) = {strokes_0, strokes_1, strokes_2, strokes_3, strokes_4, strokes_5, strokes_6, strokes_7};
     const size_t held = first[lines];
+    if (up) return ovals(at, points, radius, up, first, lines, melt, room, out, which, along, wide);
     Piece *p = behind(room, held, at->threads);
     size_t n = 0;
     bool alike = true, melts = false;
@@ -381,7 +601,7 @@ int64_t sums_strokes(const SumsAt *at, const double *points, const double *radiu
             p[n++] = q;
         }
     }
-    Sum s = {.at = at, .bad = {-1}, .n = n, .pieces = p, .melt = melt, .melts = melts, .large = large, .fewer = strokes_fewer, .hand = BY[alike + 2 * (which != NULL) + 4 * melts], .out = out, .which = which, .along = along, .wide = wide};
+    Sum s = {.at = at, .bad = {-1}, .n = n, .pieces = p, .melt = melt, .melts = melts, .flat = at->wide == 2, .reach = reach_of(melt, lines), .large = large, .fewer = strokes_fewer, .hand = BY[alike + 2 * (which != NULL) + 4 * melts], .out = out, .which = which, .along = along, .wide = wide};
     return summed(&s, room, held);
 }
 
@@ -467,20 +687,20 @@ int64_t sums_outline(const SumsAt *at, const double *points, const uint32_t *fir
 // ---- ellipsoids: about how far, as everybody has it: k (k - 1) / |q / r r|, k = |q / r|. It is 0 on the skin, right close to it and too little or too much
 // farther off, by no more than the axes differ.
 static void balls_fewer(const Sum *s, const float c[3], const float half[3], const Few *of, Few *to, uint32_t *room, float *say) {
-    const float wide = across(half);
+    const float wide = across(half) + s->reach;
     size_t n = 0;
     for (size_t i = 0; i < of->n; i++) {
         const Ball *q = &s->balls[of->p[i]];
         const float x = c[0] - q->a[0], y = c[1] - q->a[1], z = c[2] - q->a[2];
-        const float a = (x * q->e[0] + y * q->e[1] + z * q->e[2]) * q->by[0], b = (x * q->e[3] + y * q->e[4] + z * q->e[5]) * q->by[1], d = (x * q->e[6] + y * q->e[7] + z * q->e[8]) * q->by[2];
-        say[i] = sqrtf(a * a + b * b + d * d);
+        say[i] = sqrtf(x * x + y * y + z * z);
     }
     Run r = {.best = 3e38f, .under = 3e38f};
     for (size_t i = 0; i < of->n; i++) {
         const Ball *q = &s->balls[of->p[i]];
-        const float more = wide / q->least, l = say[i] * .99999f - more - 1.f - 1e-5f, h = say[i] * 1.00001f + more - 1.f + 1e-5f;
+        float low, high;
         bool anew;
-        if (!matters(&r, l * (l > 0.f ? q->least : q->most), h * (h > 0.f ? q->most : q->least), s->melt[of->p[i]], 0.f, &anew)) continue;
+        round_says(q->least, q->most, say[i], wide, 1.f, &low, &high);
+        if (!matters(&r, low, high, s->melt[of->p[i]], 0.f, &anew)) continue;
         if (anew) n = 0;
         room[n++] = of->p[i];
     }
@@ -491,23 +711,16 @@ static inline __attribute__((always_inline)) void balls_some(const Sum *s, const
     Close q;
     close_by(&q, at, from, n);
     const size_t m = whole(n);
-    float best[HAND], sum[HAND];
+    static const float HERE[3] = {0.f, 0.f, 0.f};
+    Run4 run = {.half = -1.f};
+    float best[HAND], sum[HAND], d[HAND];
     int32_t no[HAND];
     for (size_t i = 0; i < HAND; i++) { best[i] = sum[i] = 3e38f; no[i] = 0; }
     for (size_t j = 0; j < of->n; j++) {
-        const Ball *restrict p = &s->balls[of->p[j]];
         const int32_t me = (int32_t)of->p[j];
-        const float k = s->melt[of->p[j]], small = p->least, bx = small * p->by[0], by = small * p->by[1], bz = small * p->by[2];
-        for (size_t i = 0; i < m; i++) {
-            const float x = (q.x[0][i] - p->a[0]) + (q.l[0][i] - p->l[0]), y = (q.x[1][i] - p->a[1]) + (q.l[1][i] - p->l[1]), z = (q.x[2][i] - p->a[2]) + (q.l[2][i] - p->l[2]);
-            const float a = (turned ? x * p->e[0] + y * p->e[1] + z * p->e[2] : x) * p->by[0], b = (turned ? x * p->e[3] + y * p->e[4] + z * p->e[5] : y) * p->by[1], c = (turned ? x * p->e[6] + y * p->e[7] + z * p->e[8] : z) * p->by[2];
-            // The second is the first with each axis once more by its own, the least of them held out of it so that it stays a number.
-            const float u = a * bx, v = b * by, w = c * bz, one = sqrtf(a * a + b * b + c * c), next = sqrtf(u * u + v * v + w * w);
-            const float d = next > 1e-15f ? one * (one - 1.f) * small / next : -small;
-            no[i] = d < best[i] ? me : no[i];
-            best[i] = d < best[i] ? d : best[i];
-            sum[i] = melted(sum[i], d, k);
-        }
+        ball_far(&s->balls[me], &q, HERE, m, turned, d);
+        for (size_t i = 0; i < m; i++) { no[i] = d[i] < best[i] ? me : no[i]; best[i] = d[i] < best[i] ? d[i] : best[i]; }
+        if (s->melt[me] > 0.f) flown(s, of, j, j + 1, &q, m, &run, d, sum); else for (size_t i = 0; i < m; i++) sum[i] = least(sum[i], d[i]);
     }
     for (size_t i = 0; i < n; i++) s->out[base + at->no[from + i]] = sum[i];
     if (s->which) for (size_t i = 0; i < n; i++) s->which[base + at->no[from + i]] = no[i];
@@ -523,7 +736,7 @@ int64_t sums_balls(const SumsAt *at, const double *middle, const double *radius,
         for (size_t k = 0; turn && k < 9; k++) q.e[k] = (float)turn[i * 9 + k % 3 * 3 + k / 3];
         p[i] = q;
     }
-    Sum s = {.at = at, .bad = {-1}, .n = balls, .balls = p, .melt = melt, .fewer = balls_fewer, .hand = turn ? balls_1 : balls_0, .out = out, .which = which};
+    Sum s = {.at = at, .bad = {-1}, .n = balls, .balls = p, .melt = melt, .reach = reach_of(melt, balls), .fewer = balls_fewer, .hand = turn ? balls_1 : balls_0, .out = out, .which = which};
     return summed(&s, room, balls);
 }
 

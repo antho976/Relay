@@ -1623,7 +1623,7 @@ _roomy()
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
-_SUMS = 1                   # what sums_is() answers when both sides mean the same
+_SUMS = 2                   # what sums_is() answers when both sides mean the same
 
 
 class _At(ctypes.Structure):
@@ -1772,13 +1772,27 @@ def _melts(who, melt, many, of):
     return np.ascontiguousarray(np.broadcast_to(m, (many,)))
 
 
-def strokes(p, lines, r=0, melt=0, where=False):
+def strokes(p, lines, r=0, melt=0, where=False, up=None):
     """How far places p are from strokes along lines, below 0 inside, float32: tapered tubes with round ends, or with r=0 the lines themselves. lines: one, points (k, 3), or a
     list of them; (k, 2) where p is flat. r: their radius, one number, one a line, or for each line one a point. melt: metres in which one line flows into another.
-    where=True: d, which, along, wide: the nearest line's number, where on it (2.5: halfway from its point 2 to 3; np.interp(along, range(k), yours)) and its radius there."""
+    Where two run alike, as two pieces of a limb do at its joint, nothing swells; where they meet at an angle they are rounded.
+    up: a section that is no circle, a limb, a blade, a strap: which way is over it, (3,) or one a point (k, 3), or that for each line; r is then (across, over) or (across, over, under),
+    halves of it, metres, or one of these a point, (k, 2) or (k, 3), over 0.
+    where=True: d, which, along, wide: the nearest line's number, where on it (2.5: halfway from its point 2 to 3; np.interp(along, range(k), yours)) and its radius there, across."""
     p = _places("strokes", p)
     wide = p.shape[-1] if p.ndim and p.shape[-1] in (2, 3) else 3
     one, lines, first = _strung("strokes", lines, wide, 1)
+    rs, up = (_rounds(r, one, lines), None) if up is None else _ovals(r, up, one, lines, wide)
+    v, rs = np.zeros((first[-1], 3)), np.ascontiguousarray(np.concatenate(rs), np.float64)
+    v[:, :wide] = np.concatenate(lines)
+    melt = _melts("strokes", melt, len(lines), "lines")
+    outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
+    o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(up), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
+    return tuple(o) if where else o[0]
+
+
+def _rounds(r, one, lines):
+    """Radii of strokes, (k,) a line."""
     try:
         rs = [r] * len(lines) if np.ndim(r) == 0 or one or (len(lines) == 1 and np.shape(r) == (len(lines[0]),)) else list(r)
     except ValueError:      # arrays of unlike lengths
@@ -1788,14 +1802,46 @@ def strokes(p, lines, r=0, melt=0, where=False):
     for i, (x, l) in enumerate(zip(rs, lines)):
         x = _numbers("strokes", f"r of line {i}", x)
         if x.shape not in ((), (1,), (len(l),)) or not ((x >= 0) & (x <= 1e9)).all():
-            raise Wrong(f"strokes: r of line {i} is {x.shape}, and it is one number, or one for each of its {len(l)} points, 0 or more")
+            raise Wrong(f"strokes: r of line {i} is {x.shape}, and it is one number, or one for each of its {len(l)} points, 0 or more", "up=, which way is over, for (across, over)" if x.ndim == 2 else None)
         rs[i] = np.broadcast_to(x, (len(l),))
-    v, rs = np.zeros((first[-1], 3)), np.ascontiguousarray(np.concatenate(rs), np.float64)
-    v[:, :wide] = np.concatenate(lines)
-    melt = _melts("strokes", melt, len(lines), "lines")
-    outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
-    o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
-    return tuple(o) if where else o[0]
+    return rs
+
+
+def _ovals(r, up, one, lines, wide):
+    """Sections of strokes, (k, 3) a line: across, over, under; and which way is over, (all points, 3), 1 long."""
+    if wide != 3:
+        raise Wrong("strokes: up= is for places (.., 3): a flat line has no section")
+
+    def each(name, x, whole):
+        try:
+            shape = np.shape(x)
+        except ValueError:      # arrays of unlike lengths, one a line
+            shape = None
+        if shape in whole or one or (len(lines) == 1 and shape is not None and len(shape) == 2):
+            return [x] * len(lines)
+        if shape is None or not shape or len(x) != len(lines):
+            raise Wrong(f"strokes: {name} is for {len(x) if shape is None or shape else 1} lines, and there are {len(lines)}")
+        return list(x)
+    rs, ups = each("r", r, ((), (2,), (3,))), each("up", up, ((3,),))
+    o, ways = [], []
+    for i, l in enumerate(lines):
+        x, u, k = _numbers("strokes", f"r of line {i}", rs[i]), _numbers("strokes", f"up of line {i}", ups[i]), len(l)
+        if x.shape not in ((), (2,), (3,), (k, 2), (k, 3)) or not ((x >= 1e-9) & (x <= 1e9)).all():
+            raise Wrong(f"strokes: r of line {i} is {x.shape}, and with up= it is (across, over) or (across, over, under), or one of these for each of its {k} points, over 0")
+        x = np.broadcast_to(x, (k, x.shape[-1] if x.ndim else 3))
+        o.append(np.concatenate([x, x[:, 1:]], 1) if x.shape[1] == 2 else x)
+        if u.shape not in ((3,), (k, 3)) or not (np.linalg.norm(u, axis=-1) > 1e-9).all():
+            raise Wrong(f"strokes: up of line {i} is {u.shape}, and it is one way, (3,), or one for each of its {k} points, and none of them 0")
+        u = np.broadcast_to(u / np.linalg.norm(u, axis=-1, keepdims=True), (k, 3))
+        ways.append(u)
+        e = np.diff(l, axis=0)
+        long = np.linalg.norm(e, axis=1)
+        e = e / np.maximum(long, 1e-300)[:, None]
+        a, b = (v - e * (v * e).sum(1, keepdims=True) for v in (u[:-1], u[1:]))
+        bad = (long >= 1e-12) & ((np.minimum((a * a).sum(1), (b * b).sum(1)) < .01) | ((a * b).sum(1) < -.5 * np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1)))
+        if bad.any():
+            raise Wrong(f"strokes: up of line {i} runs along the line, or turns round, between its points {_first(bad)[0]} and {_first(bad)[0] + 1}", "up= one way for each point, (k, 3), square to the line there")
+    return o, np.ascontiguousarray(np.concatenate(ways), np.float64)
 
 
 def outline(p, lines):
@@ -1831,9 +1877,63 @@ def balls(p, at, r, turn=None, melt=0, where=False):
     return tuple(o) if where else o[0]
 
 
+class _Melted:
+    """melt() of two functions: again a function of places."""
+    def __init__(self, a, b, r):
+        self.a, self.b, self.r = a, b, r
+
+    def _three(self, p, plain=False):
+        """a, b and r at p; plain: what is asked beside a place only for which way it runs, for which a rounded field need not look round itself again."""
+        o = []
+        for name, x in (("a", self.a), ("b", self.b), ("r", self.r)):
+            y = x._plain(p) if plain and isinstance(x, _Melted) else x(p) if callable(x) else x
+            y = _numbers("melt", name, y, np.float32)
+            if y.shape != p.shape[:-1] and (name != "r" or y.size != 1):
+                raise Wrong(f"melt: {name} gave {y.shape} for {p.shape} places, and it is to be one number each")
+            o.append(y)
+        return o
+
+    def _plain(self, p):
+        return _melted(*self._three(p, True))
+
+    def __call__(self, p):
+        p = _places("melt", p)
+        if not p.ndim or p.shape[-1] not in (2, 3):
+            raise Wrong(f"melt: p is {p.shape}, and places are (n, 2) or (n, 3)")
+        a, b, r = self._three(p)
+        k = np.broadcast_to(r, a.shape)
+        near = np.nonzero(np.abs(a - b) < k)
+        if len(near[0]):
+            # Which way each runs, by four places r / 2 off: so far, that an edge of a or b moves the answer slowly and leaves no step.
+            q, far = p[near], k[near]
+            t = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]] if p.shape[-1] == 3 else [[1, 1], [1, -1], [-1, 1], [-1, -1]], p.dtype)
+            at = (q + t[:, None] * (far * np.float32(.5 / 3 ** .5))[:, None]).reshape(-1, p.shape[-1])
+            x, y = (np.moveaxis(np.tensordot(t, _numbers("melt", "a", f._plain(at) if isinstance(f, _Melted) else f(at), np.float32).reshape(4, -1), (0, 0)), 0, -1) for f in (self.a, self.b))
+            both = np.maximum(np.einsum("ij,ij->i", x, y), 0)
+            # 1e-6 of what two fields of metres have: of one that runs nowhere, in its middle, nothing is known.
+            alike = both * both / (np.einsum("ij,ij->i", x, x) * np.einsum("ij,ij->i", y, y) + 1e-6 * (far * far * np.float32(16 / 12)) ** 2 + 1e-37)
+            k = k.copy()
+            x = np.maximum(1 - alike, 0)
+            k[near] = far * (np.float32(1.2) * x / (np.sqrt(x) + np.float32(.2)))        # as sums/sums.c has it
+        return _melted(a, b, k)
+
+
 def melt(a, b, r):
-    """The lesser of two fields, float32, flowing into one where they are nearer than r (metres, or one a place): min(a, b) - h**3 * r / 6, h = max(r - abs(a - b), 0) / r.
-    One cut out of the other, its edge as soft: -ra.melt(-a, b, r)."""
+    """Two fields flow into one, rounded in r metres where they meet at an angle. a and b are functions of places, as surface() takes them, and so is what comes back:
+    limb = ra.melt(upper, lower, .01); d = limb(p); ra.surface(limb, ..). Where both run alike, two pieces of one limb at its joint, nothing swells. r may be a function too.
+    One cut out of the other: hollow = ra.melt(lambda p: -a(p), b, r), and -hollow(p).
+    Of two arrays, float32, by their numbers alone, which do not say how they run: min(a, b) - h**3 * r / 6, h = max(r - abs(a - b), 0) / r: it swells by r / 6 where they run alike."""
+    if callable(a) or callable(b):
+        for name, x in (("a", a), ("b", b)):
+            if not callable(x):
+                raise Wrong(f"melt: {name} is no function of places, and the other is", "both of them: ra.melt(lambda p: .., lambda p: .., r)(p)")
+        if not callable(r) and not (np.ndim(r) == 0 and 0 <= r <= 1e9):
+            raise Wrong(f"melt: r is {r if np.ndim(r) == 0 else np.shape(r)}, and it is metres, 0 or more, one number or a function of places")
+        return _Melted(a, b, r)
+    return _melted(a, b, r)
+
+
+def _melted(a, b, r):
     x = [_numbers("melt", n, k, np.float32) for n, k in zip("abr", (a, b, r))]
     try:
         shape = np.broadcast_shapes(*(k.shape for k in x))
@@ -2330,11 +2430,23 @@ def read(path):
     return o
 
 
+class _Picture(np.ndarray):
+    """An array as any other, but that a print of it is one line and not a screen of numbers."""
+    def __repr__(self):
+        return self._line() or repr(self.view(np.ndarray))
+
+    def __str__(self):
+        return self._line() or str(self.view(np.ndarray))
+
+    def _line(self):
+        return self.ndim == 3 and self.size >= 3000 and f"<picture {self.shape[1]} x {self.shape[0]}, an array {self.shape} {self.dtype}, in no file: PIL's Image.fromarray(x).save('x.png')>"
+
+
 def picture(path):
     """A .png, .jpg or .webp as an array, (h, w, 3 or 4) uint8."""
     x = ask("door", do="pixels", of=[path])
     try:
         with np.load(_real(x["out"])) as z:
-            return z["pixels"]
+            return z["pixels"].view(_Picture)
     finally:
         _gone([x["out"]])
