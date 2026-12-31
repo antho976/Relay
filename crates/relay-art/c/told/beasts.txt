@@ -1,4 +1,4 @@
-As clay to go on with by hand, in any pose: art_spec("forms").
+As clay to go on with by hand: art_spec("forms").
 ```
 f = Figure("SK_Wolf")
 f.beast("wolf", age=.6)
@@ -18,9 +18,9 @@ tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"
   spotted black red; rabbit brown grey white black; fox red grey white silver; elephant grey dusty white; camel tan brown white (bactrian: no white); crocodile olive
   sand black white; turtle olive brown green; frog green brown red blue; ape black silver brown orange; or a "#hex"
   pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks mask ridge.
-Its coat grows as strands, strips in a game where long (at most 50000 triangles), in the skin's picture where short: f.groom("fur", length=, thick=, tris=); f.groom("mane") the mane and tail alone: art_spec("hair"). hair="solid" keeps locks of mesh
+Its coat is strips where long (to 50000 triangles), painted where short: f.groom("fur", length=, thick=, tris=); f.groom("mane"): art_spec("hair"). hair="solid": locks of mesh
 Clips: walk() finds the gait by speed, idle look hurt fall, strike("bite" | "claw" | "pounce" ..), gesture("roar" | "sit" | "lie" ..): art_spec("acting"); wings: art_spec("moving")
 f.face("snarl")  blink jaw_open snarl ears_back sniff ready on it
-Bones as the quadruped's (figures more), with ear_l; a dragon's wing_01_l wing_02_l wing_a1_l .. wing_d2_l. Horns, eyes, scars, mud, blood as on a person
+Bones as the quadruped's (figures more), with ear_l; a dragon's wing_01_l wing_02_l wing_a1_l .. wing_d2_l. Eyes, scars, mud, blood as on a person
 f.saddle("riding", mat="Leather", blanket="Blanket", strap, trim, metal="Metal", thread, size=, stirrups=True)  on a four-legged one:
   "riding", "war", "pack" (a frame, wood="Wood", with bags of bag="Canvas"; bags=False: bare). Sockets saddle, stirrup_l, stirrup_r for who rides

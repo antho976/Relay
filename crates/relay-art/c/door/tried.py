@@ -1075,6 +1075,32 @@ told("a form bent where it is drawn on", abs(nose_(np.array([[0, -.11, 0]]))[0])
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.through({"one": [(-.05, -.0866, 0), (0, -.1, 0), (.05, -.0866, 0)], "two": [(0, -.0866, .05), (0, -.104, 0), (0, -.0866, -.05)], "three": ring[3]}, plain_, step=.01)
 told("lines that miss each other", "'one' and 'two' by 4.0 mm" in said_.getvalue() and "three" not in said_.getvalue(), said_.getvalue())
+# An opening in a living skin: closed skins whatever it is, parted as far as drawn, a crease when shut, lids on their ball, a hollow no nearer to the skin than said, and what is wrong with one.
+up_, low_ = np.array([(-.04, .0), (-.02, .012), (0, .014), (.02, .012), (.04, .0)]), np.array([(-.04, .0), (-.02, -.008), (0, -.01), (.02, -.008), (.04, .0)])
+hall_ = lambda p: ra.balls(p, (0, -.055, 0), (.03, .03, .02))       # noqa: E731
+line_ = np.stack([np.zeros(200), -np.sqrt(.01 - np.linspace(-.05, .05, 200) ** 2), np.linspace(-.05, .05, 200)], 1)
+maw_ = ra.opening(plain_, up_, low_, thick=.006, roll=.002, into=hall_)
+free_ = line_[maw_(line_) > 0][:, 2]
+told("an opening as wide as drawn, through to its hollow", -.0135 < free_.min() < -.0095 and .0135 < free_.max() < .0175 and maw_(np.array([[0, -.09, .002], [0, -.06, 0]])).min() > 0 and maw_(np.array([[.05, -.08, 0]]))[0] < 0, (free_.min(), free_.max()))
+told("an opening leaves the rest alone, and takes any number of places", off(maw_(.1 * way_[way_[:, 1] > .2]), plain_(.1 * way_[way_[:, 1] > .2])) < 1e-6 and (maw_(q) == np.r_[maw_(q[:7]), maw_(q[7:])]).all())
+shut_ = ra.opening(plain_, up_, low_, thick=.006, roll=.002, into=hall_, part=0, over=[(0, 0), (.006, .003), (.015, 0)])
+told("an opening shut is a crease and no hole", (shut_(line_ * .97) < 0).all() and 0 < shut_(line_).max() < .0025 and shut_(line_ * 1.02).min() < 0 < plain_(line_ * 1.02).min(), (shut_(line_ * .97).max(), shut_(line_).max(), shut_(line_ * 1.02).min()))
+ball_ = ((.03, -.075, .02), .02)
+eyes_ = ra.opening(plain_, up_ * .45 + [.03, .02], low_ * .45 + [.03, .02], ball=ball_, thick=.002, mirror=True, over=[(0, 0), (.004, .0005), (.008, -.001), (.014, 0)])
+near_ = ra.opening(plain_, up_ * .3 + [.013, 0], low_ * .3 + [.013, 0], thick=.006, into=lambda p: ra.balls(p, (.008, -.07, 0), .015), mirror=True)
+lash_, out_, away_ = eyes_.along("upper", 9, ends=.2)
+told("lids lie on the ball, as thick as said, and on both sides", np.abs(np.linalg.norm(lash_[1:] - ball_[0], axis=1) - .022).max() < .0003 and np.abs(np.linalg.norm(out_, axis=1) - 1).max() < 1e-6 and away_[:, 2].min() > .5 and off(eyes_(.1 * way_), eyes_(way_ * [-.1, .1, .1])) < 1e-6 and off(near_(.09 * way_), near_(way_ * [-.09, .09, .09])) < 1e-6 and eyes_(np.array([ball_[0]]))[0] > .015,
+     (np.linalg.norm(lash_ - ball_[0], axis=1) - .022, away_[:, 2].min()))
+edge_, side_, share_ = eyes_.near(lash_ * [-1, 1, 1])
+told("how near an edge is, on the other side too", np.abs(edge_).max() < 1e-3 and np.abs(share_ - np.linspace(.2, .8, 9)).max() < .1, (edge_, side_, share_))
+for what, o_ in (("a maw", maw_), ("a shut one", shut_), ("eyes", eyes_), ("one in another", ra.opening(eyes_, up_ * .5 - [0, .045], low_ * .5 - [0, .045], thick=.004))):
+    m_ = ra.surface(o_, (-.12,) * 3, (.12,) * 3, .0012)
+    told(f"{what}: one closed skin", not o_.told and "wrong" not in m_.told and not m_.check(), (o_.told, m_.told, m_.check()))
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    ra.opening(plain_, up_, low_, thick=.006, into=lambda p: ra.balls(p, (0, 0, 0), .02)), ra.opening(plain_, up_, low_ + [(0, 0), (0, .03), (0, 0), (0, 0), (0, 0)], thick=.006), ra.opening(plain_, up_, low_ + [.02, 0], thick=.006)
+told("an opening that is wrong", all(x in said_.getvalue() for x in ("ends on a floor", "above the upper one", "mm apart")), said_.getvalue())
+even_ = ra.melt(plain_, lambda p: ra.balls(np.c_[np.abs(p[:, 0]), p[:, 1:]], (.05, -.07, .04), (.02, .03, .035)), .03)
+told("what is even stays so when it is melted", max(off(even_(.11 * way_), even_(way_ * [-.11, .11, .11])), off(ra.melt(even_, eyes_, .02)(.1 * way_), ra.melt(even_, eyes_, .02)(way_ * [-.1, .1, .1]))) < 1e-6)
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
 # Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.
@@ -1098,6 +1124,8 @@ for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), 
                          ("a stroke that misses", lambda: ra.carve(lambda p: np.ones(len(p))).stroke([(0, 0, 0), (0, .5, .1)], .001, .001).high(p), "does not come to the skin"), ("raised and cut", lambda: ra.carve().stroke([(0, 0), (1, 0)], .1, (1, -1)), "raises"),
                          ("carved with nothing", lambda: ra.carve().high(p), "nothing is drawn"), ("a line and no way out", lambda: ra.carve().stroke([a, b], .1, .1), "which way is out"), ("widths of another line", lambda: ra.carve(slab).stroke([a, b], (1, 2, 3), .1), "wide is (3,)"),
                          ("a rim by one number", lambda: ra.carve().rim([(0, 0), (1, 0)], .1, .1), "two or more"), ("a skin through nothing", lambda: ra.through([], plain_), "no line"), ("through and no form", lambda: ra.through(ring, None), "rough form"), ("a line on the other half", lambda: ra.through(ring, plain_, mirror=True), "x is over 0"),
+                         ("an opening of one edge", lambda: ra.opening(plain_, up_, up_[:1]), "two points or more"), ("an opening in no form", lambda: ra.opening(ring, up_, low_), "a function of places"), ("an opening far from the skin", lambda: ra.opening(plain_, up_ + [5, 0], low_ + [5, 0]), "nearer to the form"),
+                         ("a ball that is none", lambda: ra.opening(plain_, up_, low_, ball=(0, 0, 0)), "its radius"), ("a hollow that is no field", lambda: ra.opening(plain_, up_, low_, into=.1), "a field of yours"), ("part by another number of points", lambda: ra.opening(plain_, up_, low_, part=[1, 1, 1]), "one for each of the 5"), ("a fold going back", lambda: ra.opening(plain_, up_, low_, over=[(0, 0), (.01, .001), (.005, 0)]), "further off"),
                          ("a skin of one flat line", lambda: ra.through([[(-.06, -.08, 0), (0, -.1, 0), (.06, -.08, 0)]], plain_), "one plane"), ("a rough form that says nothing", lambda: ra.through(ring, lambda p: 0 * p[:, 0]), "which way is out"), ("a mesh to carve", lambda: ra.carve(open_), "m.point_ways()"), ("a curve of one point", lambda: ra.curve([(0, 0)], .1), "two or more")):
     try:
         call()

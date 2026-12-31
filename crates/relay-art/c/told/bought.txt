@@ -8,7 +8,7 @@ f.armor("torso", "Plate"); f.helmet("great", "Plate")
 f.socket("grip_r", "hand_r"); f.add(forge.sword("arming"), at="grip_r"); f.grip("hand_r")
 f.done(lods=[.4])
 f.clip("Walk", loop=True).walk(1.4)    # ours, all of them
-f.clip("Wave").use("art/in/waving.glb")    # another body's clip; a file of clips alone does
+f.clip("Wave").use("art/in/waving.glb")    # another body's; clips alone do
 
 f.base(path, drop=["Hat"], clips=True, turn=0, scale=1, bones=)  a person's bones are told by name, else by where they stand. Its own names
   work too: at="mixamorig:RightHand". Turned another way or in centimetres it is put right, else turn= scale=. T arms hang at 45 degrees after it.

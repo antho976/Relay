@@ -1,4 +1,4 @@
-An eye for a head of your own: a clear cornea over a sunk iris. Metres:
+An eye for a head of your own, metres:
 ```
 a = Asset("SM_Eyes")
 a.eye("cat", at=(.021, -.33, .32), look=(.2, -1, 0), r=.011, both=True, color="#7fc4c8")

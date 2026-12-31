@@ -1,4 +1,4 @@
-A person of the ready body, by a recipe (art_spec("core")): body, hair, clothes from the skin out, paint, a clip, a picture, in this order; each line is optional.
+A person of the ready body, by a recipe (art_spec("core")): body, hair, clothes from the skin out, paint, a clip, a picture, in this order, each optional.
 ```
 f = Figure("SK_Mara")
 f.human(height=1.70, masc=.2, muscle=.55, age=30)  # skeleton and skin; art_spec("figures") has its sliders
@@ -13,6 +13,6 @@ f.clip("Idle", loop=True).idle(4, stance="relaxed")
 render("mara", of={"of": "SK_Mara", "clip": "Idle"}, light="soft", floor="#3b332c", background="#2a2622", size=[800, 1200],
        camera=[{"name": "whole", "turn": -20, "tilt": 4}, {"name": "face", "on": "head", "near": .25, "turn": -25}])
 ```
-relay-art build x.star, then render x.star name=mara draft=true: quick; film x.star clip=Idle: the move in clay.
-A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its fur too. A prop: art_spec("core").
-Metres everywhere; clothes in the order they are put on; a cape or a sash hangs with f.add(.., swing=True), a skirt by itself.
+relay-art build x.star; render x.star name=mara draft=true: quick; film x.star clip=Idle: in clay.
+A beast: f.beast("wolf") in place of human() and clothes. A prop: art_spec("core").
+Clothes in the order they are put on; a cape or sash hangs with f.add(.., swing=True).
