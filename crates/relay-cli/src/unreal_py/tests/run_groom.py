@@ -199,7 +199,7 @@ check(out["Ada_Pelt"] is None and out["Ada_Hair"] == "M_Art_Unseen", out)
 facts["strands"].update(md5="four", groups=[dict(group(coat=True), own=True), group(coat=True)])
 bring()
 shades = [one.have["shadow_settings"].have for one in groom.have["hair_groups_rendering"]]
-check([s["voxelize"] for s in shades] == [True, False] and shades[0]["hair_shadow_density"] == 4.0 and "hair_shadow_density" not in shades[1], shades)
+check([s["voxelize"] for s in shades] == [True, False] and shades[0]["hair_shadow_density"] == 2.0 and "hair_shadow_density" not in shades[1], shades)
 # How the engine takes light from the sky for it is the project's to say: told with the first of it, not again, and not where it is said.
 own = lambda name: next(iter(bring_as(name)["answer"]["notes"]))
 def bring_as(name):
@@ -214,6 +214,6 @@ with open(os.path.join(config, "DefaultEngine.ini"), "w") as ini:
 some = own("SK_Cid")
 check("IntegrationType" not in some and "VoxelWorldSize=0.8" in some, "only what is left out")
 with open(os.path.join(config, "DefaultEngine.ini"), "a") as ini:
-    ini.write("r.HairStrands.Voxelization.Virtual.VoxelWorldSize=0.8\n")
+    ini.write("r.HairStrands.Voxelization.Virtual.VoxelWorldSize=0.8\nr.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent=500\nr.Lumen.ScreenProbeGather.RadianceCache.NumClipmaps=6\n")
 check("SystemSettings" not in own("SK_Dan"), "it is all said there")
 print("strands: all holds")

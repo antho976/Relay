@@ -282,7 +282,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     // Strips of hairs side by side by a maker's own numbers (`strands` of relay_art.py), their colours in their pictures as they are meant: finer
     // than a pixel each throws by itself. Cut there as any stuff with holes, the fine ones were gone and the thick ones paper scales.
     if own["strips"].as_f64() > Some(0.) && seen == "MASK" {
-        return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": number(&own["strips"], 2048.), "Shine": 0.4, "Dyed": 1., "Bright": 0.69, "Casts": 0.75, "Deeper": 0.92, "Richer": 0., "Uneven": 0., "Loose": 0.95, "Deep": 0.}))
+        return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": number(&own["strips"], 2048.), "Shine": 0.4, "Dyed": 1., "Bright": 0.73, "Casts": 0.75, "Deeper": 0.92, "Richer": 0., "Uneven": 0., "Loose": 0.95, "Deep": 0.}))
     }
     if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.1})) }
     Some(if own["hair"].is_object() {

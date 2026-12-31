@@ -479,10 +479,11 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   puts those of `real=True` beside the `.glb` in the same way, with `SK_X_Groom.json` saying what is in them. `ue_model {art}` makes of it the engine's own groom (`unreal_py/art_groom.py`): `GR_X`, `GRB_X` (what holds each root to the skin),
   `MI_X_Groom` (of `M_Art_Groom`) and `BP_X`, the figure to put in a level: strands at its first version, its strips from the second on, never both.
   A maker's own coat gets a grid for its shade (voxels), without which it is one flat white. Both, strands and strips, are held against Cycles' picture of the same
-  hairs (dark, brown, grey and white balls of fur in the sun, under a sky, in open shade, under a roof, by a lamp). Three things no asset can say, only the project
+  hairs (dark, brown, grey and white balls of fur in the sun, under a sky, in open shade, under a roof, by a lamp). Some things no asset can say, only the project
   (`[SystemSettings]` of `DefaultEngine.ini`; the import says so once and sets nothing): `r.HairStrands.SkyLighting.IntegrationType=1` (Unreal's own takes the sky from the eye's side
   alone: half again too light in open shade, or black), `r.HairStrands.SkyLighting.SampleCount=4` (looks as 16 do) and `r.HairStrands.Voxelization.Virtual.VoxelWorldSize=0.8`
-  (at 0.3 a bear's coat has more cells than there are, and patches of it flicker). The strips of `m.strands` say in the file that they are hair (`extras.relay.strips`, how wide
+  (at 0.3 a bear's coat has more cells than there are, and patches of it flicker), and with Lumen `r.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent=500` with
+  `.NumClipmaps=6` (hair has its light from the probes in the world alone, and by the engine's own those see nothing nearer than 1.8 m: no light from the ground under it). The strips of `m.strands` say in the file that they are hair (`extras.relay.strips`, how wide
   their picture is; `material(strips=)`), and are `M_Art_Fur` there: hairs finer than a pixel cover as much of it as they are, and are not cut to paper scales.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
   in a new project; without them the import says so and brings the strips. The strands go with the skin at their roots: they do not swing.
