@@ -98,7 +98,7 @@ PhotoStage photo_stage(Mem *m, const BodyOf *b, const Mesh *s, const PlateOf *pl
         for (size_t i = 0; i < n; i++) l.p[i] = o.g.want.lab.p[i].c[0];
         l = sides_blur(m, &l, &o.g.want.on, to[0], to[1], (float)to[1] / 90.f, threads);
         *lit = SEE_LIGHT;
-        if (sides_lit(&l, &face, &both, by) && by[2] > 0.1f) *lit = (SeeLight){withinf(by[0], -80.f, 80.f), withinf(by[1], -10.f, 75.f), 1.f, false};
+        if (sides_lit(&l, &face, &both, by) && by[2] > 0.1f) *lit = (SeeLight){withinf(by[0], -80.f, 80.f), withinf(by[1], -10.f, 75.f), 1.f, false, false};
     }
     o.shot = see_photo(m, b, s, &o.cam, to, mend || n > 200000 ? 1 : 2, *lit, threads);
     Rgbas px = {0};

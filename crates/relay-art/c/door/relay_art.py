@@ -2330,8 +2330,8 @@ def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
 
 
 def cells(p, size=1, seed=0, jitter=1):
-    """Cells round strewn points, for cracks, scales, pits, flakes: near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell (next - near
-    is 0 on the line between two cells); which: 0 .. 1, a number of that cell's own, by dice. size: metres, or one a column; jitter: 0 for an even grid."""
+    """Cells round strewn points, for cracks, scales, pits, flakes: near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell and
+    not in metres as strokes() has it: near * size is metres (next - near is 0 on the line between two cells); which: 0 .. 1, a number of that cell's own, by dice. size: metres, or one a column; jitter: 0 for an even grid."""
     p = _places("cells", p)
     given, size, seed = size, _sizes("cells", size, p), _seed("cells", seed)
     if not (np.ndim(jitter) == 0 and 0 <= jitter <= 1):
@@ -2414,8 +2414,8 @@ def _ovals(r, up, one, lines, wide):
             shape = None
         if shape in whole or one or (len(lines) == 1 and shape is not None and len(shape) == 2):
             return [x] * len(lines)
-        if shape is None or not shape or len(x) != len(lines):
-            raise Wrong(f"strokes: {name} is for {len(x) if shape is None or shape else 1} lines, and there are {len(lines)}")
+        if shape == () or len(x) != len(lines):
+            raise Wrong(f"strokes: {name} is for {len(x) if shape != () else 1} lines, and there are {len(lines)}")
         return list(x)
     rs, ups = each("r", r, ((), (2,), (3,))), each("up", up, ((3,),))
     o, ways = [], []
@@ -3434,9 +3434,10 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1):
     """Your own chains of joints closed round a mesh (or several): fingers round a haft, a tail round a branch. joints: {"wrist": p, "index": [knuckle, joint, joint, tip], .. "thumb": [..]} or any
     names, each a list from root to tip as it lies open or half closed. r: how thick the flesh is round the joints: a number, or by name a number or one for each point.
     Every joint bends about its own hinge (across the plane the chain is bent in; of a straight one, towards the mesh) until its flesh lies on the mesh, pressed in by `press` of its
-    thickness, and not through what was closed before; the thumb last, over the fingers. With a wrist, a hand's limits hold; limits= (least, most) degrees for all joints but the root, or by name;
-    swing= degrees the root may go to the sides, or by name. What comes back: joints, the same dict bent; off, by name how far each link lies off the mesh, below 0 in it; was, the same
-    before; bend, by name the degrees of each joint; palm, how far the bones from wrist to knuckles lie off; told."""
+    thickness, and not through what was closed before; the thumb last, its pad on the mesh or, where that is out of its reach as in a fist, on the fingers. With a wrist, a hand's limits
+    hold; limits= (least, most) degrees for all joints but the root, or by name; swing= degrees the root may go to the sides, or by name. What comes back: joints, the same dict bent; up,
+    by name (links, 3), which way the back of each bone looks, nails and creases by it; off, by name how far each link lies off the mesh, the thumb's off mesh or fingers, below 0 in it;
+    was, the same before; bend, by name the degrees of each joint; palm, how far the bones from wrist to knuckles lie off; told."""
     J, keys, _ = _jointed("grasp", joints)
     given = {k: np.atleast_2d(np.asarray(x, np.float64)) for k, x in joints.items()}
     named = {v: k for k, v in keys.items()}
@@ -3466,10 +3467,19 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1):
         whole = sum(turns, np.zeros(3))
         if np.linalg.norm(whole) < .1:
             whole = np.cross(ways[0], ways[2]) if ways and kind != "thumb" else np.cross(d[0], middle[np.argmin(np.linalg.norm(middle - p.mean(0), axis=1))] - p.mean(0))
-        whole = _way(whole)
+        whole, held = _way(whole), False
+        if ways and kind == "thumb":
+            # A thumb held open bends little, or back: its pad looks to the palm and to the fingers all the same.
+            pad = np.cross(d[0], .75 * ways[2] - .6 * ways[1])
+            if np.linalg.norm(pad) > .2 and (sum(_between(a, b) for a, b in zip(d, d[1:])) < 40 or whole @ _way(pad) < .5):
+                whole, held = _way(pad), True
         hinge, now = [_way(whole - d[0] * (d[0] @ whole))], [0.]
         for i, t in enumerate(turns):
-            h = _way(t) if np.linalg.norm(t) > .1 else _way(whole - d[i] * (d[i] @ whole))
+            h = _way(whole - d[i] * (d[i] @ whole)) if held or np.linalg.norm(t) <= .1 else _way(t)
+            if held:
+                hinge.append(h)
+                now.append(float(np.degrees(np.arctan2(t @ h, d[i] @ d[i + 1]))))
+                continue
             back = h @ whole < 0
             hinge.append(-h if back else h)
             now.append(_between(d[i], d[i + 1]) * (-1 if back else 1))
@@ -3485,7 +3495,7 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1):
         now = np.float64(now)
         # What is bent past its limit already comes back to it.
         asks.append({"at": p.tolist(), "r": thick, "hinge": np.stack(hinge).tolist(), "lo": (lo - now).tolist(), "hi": (hi - now).tolist(), "over": kind == "thumb",
-                     "swing": float(by(swing, k, 30. if kind == "thumb" else 0.))})
+                     "swing": float(by(swing, k, 40. if kind == "thumb" else 0.)), "roll": 50. if kind == "thumb" else 0.})
         bends[k] = now
     still = []
     for k in chains:
@@ -3494,17 +3504,18 @@ def grasp(joints, r, on, limits=None, swing=None, press=.1):
             thick = asks[chains.index(k)]["r"][0]
             still.append({"at": [J["wrist", side][0].tolist(), given[k][0].tolist()], "r": [thick, thick]})
     a = _job("grasp", [m._arrays() for m in meshes], chains=asks, still=still, press=press)["arrays"]
-    o = types.SimpleNamespace(joints=dict(joints), off={}, was={}, bend={}, palm=float(a["still"].min()) if "still" in a else None, told=[])
+    o = types.SimpleNamespace(joints=dict(joints), up={}, off={}, was={}, bend={}, palm=float(a["still"].min()) if "still" in a else None, told=[])
     at = link = 0
     for i, k in enumerate(chains):
         n, thick = len(given[k]), np.float64(asks[i]["r"])
         o.joints[k] = a["p"][at:at + n].astype(np.float64)
         o.off[k], o.was[k], o.bend[k] = (a[x].reshape(-1)[link:link + n - 1].astype(np.float64) for x in ("off", "was", "turn"))
+        o.up[k] = a["up"][link:link + n - 1].astype(np.float64)
         o.bend[k] = o.bend[k] + bends[k]
         at, link = at + n, link + n - 1
         least = o.off[k].min()
-        if least > .5 * thick.max():
-            o.told.append(f"grasp: {k} does not reach it: {least:.3g} off where it comes nearest. Fix: the hand or root nearer, or higher limits=")
+        if (o.off[k][1:].min() if asks[i]["over"] and n > 2 else least) > .5 * thick.max():
+            o.told.append(f"grasp: {k} does not reach it: {o.off[k].min() if n < 3 else o.off[k][1:].min():.3g} off where it comes nearest. Fix: the hand or root nearer, or higher limits=")
         if least < -.4 * thick.max():
             o.told.append(f"grasp: {k} still lies {-least:.3g} deep in it. Fix: its root further off")
     if o.told:

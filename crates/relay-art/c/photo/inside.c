@@ -160,7 +160,7 @@ PhotoInner photo_inner(Mem *m, const BodyOf *clay, const Mesh *s, const PhotoSta
     for (size_t i = 0; i < there.n; i++) { const uint8_t x = g->g.want.on.p[i] ? 255 : 0; there.p[i] = (Rgba){{x, x, x, 255}}; }
     there = snap_shrink(&own, gw, gh, &AT(there, 0), to, threads);
     const Rgbas want = snap_shrink(&own, gw, gh, &AT(g->g.want.px, 0), to, threads);
-    const SeePhoto mine = see_photo(&own, clay, s, &g->cam, to, 2, (SeeLight){-20.f, 50.f, 1.f, false}, threads);
+    const SeePhoto mine = see_photo(&own, clay, s, &g->cam, to, 2, (SeeLight){-20.f, 50.f, 1.f, false, false}, threads);
     Floats a = {0}, b = {0}, round_ = {0};
     V3s lab[2] = {{0}, {0}};
     for (int k = 0; k < 2; k++) { SIZED(&own, lab[k], n); subject_labs(k ? &AT(mine.px, 0) : &AT(want, 0), n, threads, lab[k].p); }

@@ -25,7 +25,7 @@ static const FromWord FROM[] = {
     {"x", "its left, from +X", 90.f, 0.f}, {"y", "back, from +Y", 180.f, 0.f}, {"z", "top, from +Z", 0.f, 90.f}, {"side", "its left, from +X", 90.f, 0.f}, {"bottom", "below, from -Z", 0.f, -90.f}, {"under", "below, from -Z", 0.f, -90.f},
     {"solid", "3/4 front", 35.f, 25.f}, {"3/4", "3/4 front", 35.f, 25.f}, {"three-quarter", "3/4 front", 35.f, 25.f}, {"3/4 back", "3/4 back", -145.f, 25.f}, {"3/4 below", "3/4 below", 35.f, -35.f},
 };
-static const struct { const char *word; SeeLight is; } LIGHTS[] = {{"studio", {-38.f, 42.f, 1.f, true}}, {"day", {35.f, 58.f, 1.5f, true}}, {"grazing", {-84.f, 6.f, 1.9f, true}}, {"flat", {0.f, 15.f, 0.3f, true}}};
+static const struct { const char *word; SeeLight is; } LIGHTS[] = {{"studio", {-38.f, 42.f, 1.f, true, false}}, {"day", {35.f, 58.f, 1.5f, true, false}}, {"grazing", {-84.f, 6.f, 1.9f, true, false}}, {"flat", {0.f, 15.f, 0.3f, true, false}}};
 
 /// One camera of the sheet. `far`: metres off, as a game shows it.
 typedef struct { const char *says; SeeCam cam; size_t size[2]; float far; bool near; V3 at; float across, turn, tilt; } Stand;

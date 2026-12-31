@@ -438,7 +438,7 @@ static bool same(Mem *m, const Case *c, const AimCam *a, const AimCam *b, unsign
     const size_t h = 300, w = place((double)mostf(roundf((float)c->cut->w * 300.f / (float)c->cut->h), 8.f));
     const Eye eye[2] = {aim_eye(a, c->shape, (float)w / (float)h), aim_eye(b, c->shape, (float)w / (float)h)};
     SeePhoto p[2];
-    for (int k = 0; k < 2; k++) p[k] = see_photo(m, c->b, c->whole, &(SeeCam){eye[k], {0.f, 0.f}}, (size_t[2]){w, h}, 1, (SeeLight){0.f, 50.f, 1.f, false}, threads);
+    for (int k = 0; k < 2; k++) p[k] = see_photo(m, c->b, c->whole, &(SeeCam){eye[k], {0.f, 0.f}}, (size_t[2]){w, h}, 1, (SeeLight){0.f, 50.f, 1.f, false, false}, threads);
     CutOf cut = {.w = w, .h = h};
     SIZED(m, cut.mask, w * h);
     double off = 0., n = 0.;

@@ -455,7 +455,7 @@ static bool cells_of(Mem *m, const BodyOf *b, const BodyOf *clay, const Mesh *me
         size_t to[2];
         sized(box, i ? PHOTO_NEXT : PHOTO_FIRST, true, to);
         // Never so far from the side or so low that form is lost in its own shadow.
-        SeeLight soft = {withinf(s->light.turn, -50.f, 50.f), withinf(s->light.tilt, 25.f, 60.f), 1.f, true};
+        SeeLight soft = {withinf(s->light.turn, -50.f, 50.f), withinf(s->light.tilt, 25.f, 60.f), 1.f, true, false};
         e.stage = photo_stage(m, i ? clay : b, mesh, &s->all, &s->all_cut, &s->eye, box, to, false, i ? &soft : &s->light, true, threads);
         e.clay = i ? e.stage.shot : see_photo(m, clay, mesh, &e.stage.cam, to, 2, soft, threads);
         PUSH(m, *out, e);

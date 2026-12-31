@@ -17,7 +17,7 @@ Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.m
 Faults are printed, and in low.told. by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside; crumbs=.005: loose bits up to 5 mm go
 Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
-  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which: cracks, scales, pits
+  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which: near * size is metres; cracks, scales, pits
   ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under), one or by point   ra.outline(p2, [piece, hole])  a drawn outline
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
   limb = ra.melt(f, g, .01)  two functions of p flow into one, limb(p), ra.surface(limb, ..): round where they meet at an angle, no swelling where one goes on in the other, as in a joint
@@ -43,7 +43,7 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
   o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft at joints; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
   o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share, mixed: before fewer(), cut(), unwrap()
 Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, joint, joint, tip], "thumb_l": ..}: ra.limbs(joints, mesh=)  says what no human has or bends
-  o = ra.grasp(joints, r, on=haft)  fingers, tail or claw closed round your mesh within what joints do, r their flesh: o.joints, o.off how far each lies off. The thumb begins beside the palm, not under it
+  o = ra.grasp(joints, r, on=haft)  fingers, tail or claw closed round your mesh within what joints do, r their flesh; the thumb, given beside the palm, over the fingers of a fist: o.joints, o.up the way each bone's back looks, for nails, o.off
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Eyelids round a ball of radius r: melt in a ball of 1.16 r, sharp above and soft below, cut the opening, then a ball of 1.01 r; the eye itself: eyes
 A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l": .., "chin": ..}, bare_head, ball=r)  what no grown human has, in depth above all, seams too, and what to move; a stylised one: drawn=True

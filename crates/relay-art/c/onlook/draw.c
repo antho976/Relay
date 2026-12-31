@@ -31,7 +31,7 @@ static bool traced(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t s
     Ask ask;
     const bool below = e->from.c[2] < a->lo.c[2];
     const char *t = SAY("{\"of\":\"it\",\"light\":%s,\"tone\":\"neutral\",\"background\":\"%s\",\"floor\":%s,\"size\":[%zu,%zu],\"samples\":%d,\"noise\":%s,\"bloom\":0.06,\"denoise\":true%s}", SPOT(LIGHTS, how.light), how.light == ONLOOK_NIGHT ? "#1d2027" : "#6d6d6f",
-        below ? "false" : "\"shadow\"", size[0], size[1], how.clean ? 128 : (a->glassy || (a->glass && how.near)) && how.show == ONLOOK_LIT ? 16 : 10, how.clean ? "0.03" : "0", how.clean ? "" : ",\"draft\":true");
+        below ? "false" : "\"shadow\"", size[0], size[1], how.clean ? 128 : a->glassy || (a->glass && how.near) ? 16 : 10, how.clean ? "0.03" : "0", how.clean ? "" : ",\"draft\":true");
     if (!json_read(m, t, strlen(t), &j, &w)) { o->why = SAY("%s", w.why); return false; }
     if (!ask_read(o->star, &j, &ask)) { { const Text t = star_wrong(o->star)->why; o->why = SAY("%.*s", (int)t.n, t.p); } return false; }
     View *v = &ask.camera.view;
@@ -45,9 +45,7 @@ static bool traced(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t s
     ask.whole[1] = (float)size[1] / (e->part[3] - e->part[1]);
     if (!o->k->ready) { scene_tables(&o->k->tables); o->k->ready = true; }
     const DrawKit kit = {.star = o->star, .tables = &o->k->tables, .threads = o->with->threads, .stop = o->with->stop, .shelf = o->with->shelf};
-    Materials looks = a->lit;
-    if (how.show != ONLOOK_LIT) looks = greys_of(m, a, how.show == ONLOOK_NORMALS);
-    const Given g = {.model = a->hairs && how.show == ONLOOK_LIT && !how.strips ? a->hairs : a->f.whole, .mats = looks, .ask = ask_plain("it"), .put = xf_none()};
+    const Given g = {.model = a->hairs && !how.strips ? a->hairs : a->f.whole, .mats = a->lit, .ask = ask_plain("it"), .put = xf_none()};
     DrawOut d;
     if (!draw_ask(m, &kit, &g, 1, NULL, 0, &ask, NULL, NULL, &d, &o->why)) return false;
     took_close(&d.took);
@@ -71,8 +69,7 @@ bool onlook_draw(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t siz
     static const bool NO[LOOKS];
     Mem *m = o->m;
     *said = (OnlookDrawn){0};
-    // Close by, the quick clay's shadows have steps as wide as a strap, and one takes them for faults of the form.
-    if (how.show == ONLOOK_LIT || (how.near && (how.show == ONLOOK_CLAY || how.show == ONLOOK_NORMALS))) return traced(o, a, e, size, how, out, said);
+    if (how.show == ONLOOK_LIT) return traced(o, a, e, size, how, out, said);
     const SeeCam cam = onlook_cam(e);
     const unsigned threads = o->with->threads;
     SeeSeen seen = {0};
@@ -80,7 +77,7 @@ bool onlook_draw(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t siz
         BodyOf b = a->form;
         b.painted = true;
         b.looks = greys_of(m, a, how.show == ONLOOK_NORMALS);
-        *out = see_photo(m, &b, b.mesh, &cam, size, 2, (SeeLight){-38.f, 42.f, 1.f, true}, threads);
+        *out = see_photo(m, &b, b.mesh, &cam, size, 2, SEE_CLAY, threads);
         return true;
     }
     BodyOf b = a->body;

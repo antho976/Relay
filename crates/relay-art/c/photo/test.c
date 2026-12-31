@@ -266,7 +266,7 @@ static int sides(int n) {
         const float *f = SPOT(FROM, (size_t)i % 6);
         const char *why;
         PhotoKept k;
-        const Eye eye = picture_of(&m, board(&m, "SM_BF", 'F', .09f), (SeeLight){45.f, 25.f, 1.f, false}, top, "a.png", f[0], f[1], 0.f, f[2], (size_t[2]){300, 340});
+        const Eye eye = picture_of(&m, board(&m, "SM_BF", 'F', .09f), (SeeLight){45.f, 25.f, 1.f, false, false}, top, "a.png", f[0], f[1], 0.f, f[2], (size_t[2]){300, 340});
         for (int wrong = 0; wrong < 2; wrong++) {
             const Doc *d = asked(&m, top, ask_say(&m, "{\"path\":\"a.star\",\"asset\":\"SM_BF%s\",\"reference\":\"a.png\",\"camera\":\"new\"}", wrong ? "w" : ""), 2);
             if (!photo_named(&m, top, "a", &k, &why)) SAY("side %d, %d: %s, %s\n", i, wrong, why, text(&m, d));
@@ -284,7 +284,7 @@ static int sides(int n) {
         d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BS\",\"reference\":\"s.png\"}", 2);
         if (stuff_doc_get(d, "undecided") || !photo_named(&m, top, "s", &k, &why) || fabsf(k.cam.aim.turn) > 90.f) SAY("the same on both sides is not taken for its front: %s\n", text(&m, d));
         // Of a photograph with nothing within, against a model with bars on one side: either may be right.
-        picture_of(&m, board(&m, "SM_BN", 'N', .09f), (SeeLight){0.f, 10.f, .2f, false}, top, "n.png", 0.f, 0.f, 0.f, 85.f, (size_t[2]){300, 340});
+        picture_of(&m, board(&m, "SM_BN", 'N', .09f), (SeeLight){0.f, 10.f, .2f, false, false}, top, "n.png", 0.f, 0.f, 0.f, 85.f, (size_t[2]){300, 340});
         d = asked(&m, top, "{\"path\":\"a.star\",\"asset\":\"SM_BFw\",\"reference\":[\"n.png\"]}", 2);
         // Its head is as wide from either: that may be told, if it is said that it may be the other side.
         const bool either = stuff_doc_get(d, "undecided") && !stuff_doc_get(d, "outline") && !stuff_doc_get(d, "photos") && !photo_named(&m, top, "n", &k, &why);

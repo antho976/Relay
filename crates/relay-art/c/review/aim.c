@@ -351,7 +351,7 @@ float aim_inner(const BodyOf *b, const Mesh *s, const AimShape *shape, const Aim
     Mem own = {0};
     const size_t *size = plate->size, w = size[0], h = size[1];
     SeeCam cam = {aim_eye(a, shape, (float)w / (float)h), {0.f, 0.f}};
-    SeePhoto mine = see_lit(&own, b, s, &cam, size, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f, false}, &plate->on, threads, NULL);
+    SeePhoto mine = see_lit(&own, b, s, &cam, size, (SeeLight){SEE_LIGHT.turn, SEE_LIGHT.tilt, 0.6f, false, false}, &plate->on, threads, NULL);
     Ids on = {0};
     Flags set = {0};
     V3s of[2] = {{0}, {0}};
