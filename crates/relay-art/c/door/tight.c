@@ -87,7 +87,7 @@ const char *door_taut(Door *d) {
         press.p[i] = sum / by;
         PUSH(m, all, press.p[i]);
     }
-    qsort(all.p, n, sizeof *all.p, by_size);
+    if (all.n) qsort(all.p, n, sizeof *all.p, by_size);
     const float hard = AT(all, (n - 1) * 9 / 10);
     for (size_t i = 0; i < n; i++) t.at.p[i] = sub(t.at.p[i], mul(t.out.p[i], hard > 1e-3f ? deep * leastf(press.p[i] / hard, 1.f) : 0.f));
     const Mesh *of = &on.p[0];
