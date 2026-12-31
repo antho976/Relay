@@ -14,7 +14,7 @@ import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "limbs", "grasp", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -2578,6 +2578,383 @@ def one_skin(parts, r=None, joints=None, fold=0, detail=.4):
     o.told = _shown({"wrong": wrong} if wrong else {})
     if all(m.bones is not None and m.bones.names == held[0].bones.names for m in held) and held[0].bones is not None:
         o._hung(held[0].bones, {k: _dense(m.joints, m.weights, len(m.bones)) for k, m in zip(names, held)}, 1)
+    return o
+
+
+# ---- joints of a maker's own
+_FINGERS = ("index", "middle", "ring", "little", "thumb")
+_JOINTS = {"shoulder": "shoulder sh upperarm uparm humerus", "elbow": "elbow el elb lowerarm forearm lowarm", "wrist": "wrist wr hand", "hip": "hip thigh upperleg upleg femur",
+           "knee": "knee kn calf shin lowerleg shank", "ankle": "ankle ank an foot", "toe": "toe toes ball", "index": "index", "middle": "middle", "ring": "ring", "little": "little pinky pinkie", "thumb": "thumb",
+           "crown": "crown headtop vertex", "chin": "chin", "arm": "arm", "leg": "leg"}
+_JOINTS = {w: k for k, ws in _JOINTS.items() for w in ws.split()}
+
+
+def _way(x):
+    return x / max(float(np.linalg.norm(x)), 1e-30)
+
+
+def _between(a, b):
+    return float(np.degrees(np.arctan2(np.linalg.norm(np.cross(a, b)), a @ b)))
+
+
+def _jointed(who, given):
+    """A maker's own dict of places as {(joint, side): (k, 3)}, the keys they had, and the names it does not know. Sides are l, r or none."""
+    if not isinstance(given, dict) or not given:
+        raise Wrong(f"{who} takes a dict of joints", '{"shoulder_l": (x, y, z), "elbow_l": .., "wrist_l": .., "index_l": [knuckle, joint, joint, tip], ..}')
+    o, keys, odd = {}, {}, []
+    for key, x in given.items():
+        try:
+            p = np.atleast_2d(np.asarray(x, np.float64))
+        except (TypeError, ValueError):
+            p = np.empty((0, 0))
+        if p.ndim != 2 or p.shape[1] != 3 or not np.isfinite(p).all():
+            raise Wrong(f"{who}: {key} is one place (x, y, z), or a list of them from joint to joint")
+        # elbow_l, L_elbow, elbowL, LeftElbow, el.L, ("elbow", "l"), index_02_l
+        words = [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", key if isinstance(key, str) else "_".join(map(str, key)) if isinstance(key, tuple) else str(key))]
+        side = "".join({"l": "l", "left": "l", "r": "r", "right": "r"}.get(w, "") for w in words)
+        rest = [w for w in words if w not in ("l", "left", "r", "right")]
+        at = [int(w) for w in rest if w.isdigit()]
+        name = _JOINTS.get("".join(w for w in rest if not w.isdigit()))
+        if name is None or len(side) > 1 or len(at) > 1:
+            odd.append(key)
+            continue
+        if at:                                                          # joint by joint
+            o.setdefault((name, side), {})[at[0]] = p[0]
+        elif name in ("arm", "leg"):
+            for j, q in zip(("shoulder", "elbow", "wrist") if name == "arm" else ("hip", "knee", "ankle", "toe"), p):
+                o[j, side] = q[None]
+        else:
+            o[name, side] = p
+        keys[name, side] = key
+    return {k: np.stack([x[i] for i in sorted(x)]) if isinstance(x, dict) else x for k, x in o.items()}, keys, odd
+
+
+def _palm(J, side):
+    """A hand's own ways: to the fingers, to the thumb's side, out of the palm, by where the fingers bend; None where it cannot be told."""
+    have = [k for k in _FINGERS[:4] if (k, side) in J]
+    if ("wrist", side) not in J or len(have) < 2:
+        return None
+    first, last = J[have[0], side], J[have[-1], side]
+    x = _way(J["middle" if "middle" in have else have[0], side][0] - J["wrist", side][0])
+    y = first[0] - last[0]
+    y = _way(y - x * (x @ y))
+    n = np.cross(x, y)
+    curl = sum(float(np.cross(q[i + 1] - q[i], q[i + 2] - q[i + 1]) @ -y) / max(float(np.linalg.norm(q[i + 1] - q[i]) * np.linalg.norm(q[i + 2] - q[i + 1])), 1e-30)
+               for q in (J[k, side] for k in have) for i in range(len(q) - 2))         # turning x to n is a turn about -y or y
+    by_bend = 0 if abs(curl) < .3 else 1 if curl * float(np.cross(x, n) @ -y) > 0 else -1
+    by_side = {"l": 1, "r": -1}.get(side, 0)
+    return x, y, n * (by_bend or by_side or 1), by_bend, by_side
+
+
+# What a grown body has and does, wide enough for the short, tall, lean, stout and old. Lengths: ANSUR 1988, 1774 men and 2208 women (upper arm 34.1 +- 1.7 and 31.2 +- 1.7 cm, lower arm 27.0
+# and 24.3, hand 19.4 and 18.1, stature 175.6 and 162.9), measured from the shoulder's tip; and de Leva 1996 between the joints' middles (28.2 and 26.9; thigh 42.2, shank 43.4), so
+# a range holds both ways of placing a shoulder or a hip. Fingers: Buryanov and Kotiuk 2010, X-rays of 66 hands. Elbows and knees: Soucie and others 2011 (CDC), 2 to 69 years: bent to 153,
+# back to 7. Wrists 74 +- 6, 66 +- 5, to the little finger 28 to 39 +- 12, to the thumb 19 to 29 +- 11. Fingers 90, 100 and 70, thumbs 60 and 80: those are what a hand does by itself; pressed
+# by what it holds it goes some 20 further.
+_HUMAN = {"forearm": (.64, 1.12), "shank": (.78, 1.32), "leg": (1.15, 1.85), "trunk": (.68, 1.22), "shoulders": (.78, 1.65), "hand": (.55, .95), "hand to head": (.6, 1.08), "arm to height": (.26, .41), "leg to height": (.4, .56),
+          "head to height": (.105, .19), "palm": (.7, 1.4), "middle bone": (.38, .9), "last bone": (.33, .95)}
+
+
+def limbs(joints, mesh=None, height=None, scale=None):
+    """What no human body has or does, of joints you give: {"shoulder_l": (x, y, z), "elbow_l", "wrist_l", "hip_l", "knee_l", "ankle_l", "toe_l", "index_l": [knuckle, joint, joint, tip], ..
+    "thumb_l": [root, joint, joint, tip], "crown", "chin", .. "_r"}, only those you have, in any unit and frame. A line each, the worst first: lengths against each other, left against right,
+    joints bent past their range, backwards or sideways; printed, and handed back as a list, empty when all is within. mesh: its trunk's depth too. height: from sole to crown.
+    A creature's own lengths: scale={"forearm": 1.4, "hand": 2} times a human's."""
+    J, _, odd = _jointed("limbs", joints)
+    lines, h, scale = [], {k: np.array(x) for k, x in _HUMAN.items()}, dict(scale or {})
+    for k, x in scale.items():
+        if k not in h:
+            raise Wrong(f"limbs: scale has no {k}", "one of " + ", ".join(h))
+        h[k] = h[k] * float(x)
+    known = {"spine", "chest", "pelvis", "root", "neck", "head", "clavicle", "heel", "eye", "nose", "belly", "waist", "collar", "body"}
+    odd = [k for k in odd if not known & set(re.findall("[a-z]+", str(k).lower()))]
+    if not J:
+        raise Wrong(f"limbs knows none of the joints {', '.join(map(str, odd[:6]))}", "names like shoulder_l elbow_l wrist_l hip_r knee_r ankle_r index_l thumb_r")
+    if odd:
+        lines.append((9., f"{', '.join(map(str, odd[:6]))}: no name of a joint it knows, and not looked at. Fix: shoulder elbow wrist hip knee ankle toe index middle ring little thumb, with _l or _r"))
+    size = lambda x: float(np.linalg.norm(x))       # noqa: E731
+    said = lambda side: {"l": "left ", "r": "right "}.get(side, "")     # noqa: E731
+    long, sides = {}, [s for s in ("l", "r", "") if any(k[1] == s for k in J)]
+    one = lambda j, s: J[j, s][0] if (j, s) in J else None              # noqa: E731
+
+    def out(what, x, of, why):
+        """x against the range `of`; whether it was told."""
+        lo, hi = h[of]
+        if lo <= x <= hi:
+            return False
+        lines.append((x / hi - 1 if x > hi else lo / max(x, 1e-9) - 1, f"{what} is {x:.2f} of {why}, and a human's {lo:.3g} to {hi:.3g}"))
+        return True
+
+    def bent(what, x, lo, hi, how=""):
+        if not lo <= x <= hi:
+            lines.append((max(x - hi, lo - x) / 40, f"{what} is bent {abs(x):.0f} degrees{how}, and a human's goes to {abs(hi if x > hi else lo):.0f}"))
+
+    for s in sides:
+        for name, a, b in (("upper arm", "shoulder", "elbow"), ("forearm", "elbow", "wrist"), ("thigh", "hip", "knee"), ("shank", "knee", "ankle")):
+            p, q = one(a, s), one(b, s)
+            if p is not None and q is not None:
+                long[name, s] = size(q - p)
+                if long[name, s] < 1e-9:
+                    lines.append((9., f"the {said(s)}{a} and {b} are at one place"))
+                    del long[name, s]
+    for name in ("upper arm", "forearm", "thigh", "shank"):
+        if (name, "l") in long and (name, "r") in long:
+            a, b = long[name, "l"], long[name, "r"]
+            if max(a, b) / min(a, b) > 1.05:
+                lines.append((max(a, b) / min(a, b) - 1.05, f"the left {name} is {a:.3g} long and the right {b:.3g}: a human's two differ by less than a twentieth"))
+    # ---- the body's own ways, where both shoulders and hips are there: to its left, up, to its front
+    mid = {j: (one(j, "l") + one(j, "r")) / 2 for j in ("shoulder", "hip") if one(j, "l") is not None and one(j, "r") is not None}
+    body = None
+    if len(mid) == 2 and size(mid["shoulder"] - mid["hip"]) > 1e-9:
+        up = _way(mid["shoulder"] - mid["hip"])
+        left = one("shoulder", "l") - one("shoulder", "r")
+        left = _way(left - up * (up @ left))
+        body = left, up, np.cross(left, up)
+    wrong_way = []
+    for s in sides:
+        S, E, W, H, K, A, T = (one(j, s) for j in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle", "toe"))
+        who = said(s)
+        u, f, t, c = (long.get((k, s)) for k in ("upper arm", "forearm", "thigh", "shank"))
+        arm = u and f and out(f"the {who}forearm, {f:.3g} long,", f / u, "forearm", "the upper arm")
+        if t and c:
+            out(f"the {who}shank, {c:.3g} long,", c / t, "shank", "the thigh")
+        if u and f and t and c and not arm:
+            out(f"the {who}leg, hip to ankle, {t + c:.3g} long,", (t + c) / (u + f), "leg", "the arm to its wrist")
+        if height:
+            if u and f:
+                out(f"the {who}arm to its wrist, {u + f:.3g} long,", (u + f) / height, "arm to height", "the height")
+            if t and c:
+                out(f"the {who}leg, hip to ankle, {t + c:.3g} long,", (t + c) / height, "leg to height", "the height")
+        if u and f:
+            a, b = _way(E - S), _way(W - E)
+            bend = _between(a, b)
+            bent(f"the {who}elbow", bend, 0, 160)
+            side = b - a * (a @ b)
+            if body and bend > 20 and a @ body[1] < -.82 and _way(side) @ body[2] < -.6:
+                wrong_way.append((s, "elbow", bend))
+        if t and c:
+            a, b = _way(K - H), _way(A - K)
+            bend = _between(a, b)
+            bent(f"the {who}knee", bend, 0, 165)
+            side = _way(b - a * (a @ b))
+            if body and bend > 15:
+                # Behind the thigh is where the back of a standing one goes as the hip turns it.
+                down, axis = -body[1], np.cross(-body[1], a)
+                back = -body[2]
+                if a @ down > -.9:
+                    back = back + np.cross(axis, back) + np.cross(axis, np.cross(axis, back)) / (1 + a @ down)
+                if side @ back < -.4:
+                    wrong_way.append((s, "knee", bend))
+            if T is not None and bend > 30 and size(T - A) > 1e-9:
+                foot = _way(T - A)
+                foot = foot - b * (b @ foot)
+                knee = a - b * (a @ b)
+                if size(foot) > .5 and _between(foot, knee) > 80 and (s, "knee", bend) not in wrong_way:
+                    lines.append((_between(foot, knee) / 80 - .5, f"the {who}knee looks {_between(foot, knee):.0f} degrees away from where its foot points, and a human's to about 50"))
+    if len(wrong_way) > 1 and len(wrong_way) == sum(1 for s in sides for j in ("elbow", "knee") if (("upper arm", s) in long and ("forearm", s) in long if j == "elbow" else ("thigh", s) in long and ("shank", s) in long)):
+        lines.append((8., "every elbow and knee bends backwards: left and right have changed places, or the front is the back"))
+    else:
+        lines += [(1 + b / 90, f"the {said(s)}{j} bends the wrong way, {b:.0f} degrees {'back' if j == 'elbow' else 'forward'}") for s, j, b in wrong_way]
+    arms = [long["upper arm", s] for s in "lr" if ("upper arm", s) in long]
+    if "shoulder" in mid and arms:
+        w = size(one("shoulder", "l") - one("shoulder", "r"))
+        out(f"from shoulder to shoulder, {w:.3g},", w / np.mean(arms), "shoulders", "an upper arm")
+    if body and len([1 for s in "lr" if ("forearm", s) in long]) == len(arms) == 2:
+        w = size(mid["shoulder"] - mid["hip"])
+        out(f"from the shoulders down to the hips, {w:.3g},", w / (np.mean(arms) + np.mean([long["forearm", s] for s in "lr"])), "trunk", "an arm to its wrist")
+    crown, chin = one("crown", ""), one("chin", "")
+    head = size(crown - chin) if crown is not None and chin is not None else None
+    if head and height:
+        out(f"the head, chin to crown, {head:.3g},", head / height, "head to height", "the height")
+    # ---- hands
+    for s in sides:
+        who, have = said(s), [k for k in _FINGERS if (k, s) in J and len(J[k, s]) > 1]
+        ways = _palm(J, s)
+        steps = {k: np.diff(J[k, s], axis=0) for k in have}
+        for k in list(have):
+            if min(map(size, steps[k])) < 1e-9:
+                lines.append((9., f"two joints of the {who}{k} are at one place"))
+                have.remove(k)
+        for k in have:
+            n = [size(x) for x in steps[k]]
+            if len(n) == 3 and k != "thumb":
+                for i, w in ((1, "middle bone"), (2, "last bone")):
+                    out(f"the {w} of the {who}{k}, {n[i]:.3g},", n[i] / n[0], w, "its first")
+            # Its joints but the first are hinges side by side: what one bends across the other is bent sideways.
+            d = [_way(x) for x in steps[k]]
+            a, b = [np.cross(d[i], d[i + 1]) for i in range(len(d) - 1)][:2] if len(d) > 2 else (None, None)
+            if a is not None and min(size(a), size(b)) > .15:
+                turn = _between(a, b)
+                least = min(_between(d[0], d[1]), _between(d[1], d[2])) * abs(np.sin(np.radians(turn)))
+                if least > (38 if k == "thumb" else 16):
+                    lines.append((least / 30, f"the {who}{k} is bent sideways, {least:.0f} degrees, at a joint that is a hinge: its bends lie {turn:.0f} degrees across each other. Fix: all its points in one plane"))
+        if ways is None:
+            continue
+        x, y, palm, by_bend, by_side = ways
+        W, E = one("wrist", s), one("elbow", s)
+        if by_bend and by_side and by_bend != by_side:
+            other = {"l": "right", "r": "left"}[s]
+            lines.append((5., f"the {who}hand is a {other} one, or its fingers bend backwards: thumb side, palm and fingers fit no {who}hand"))
+        mine = "middle" if "middle" in have else None
+        reach = size(J["middle", s][0] - W) if mine else None
+        if mine and len(steps[mine]) == 3:
+            finger = sum(map(size, steps[mine]))
+            out(f"the {who}palm, wrist to knuckle, {reach:.3g},", reach / finger, "palm", "the middle finger")
+            f = long.get(("forearm", s))
+            whole = f and out(f"the {who}hand, {reach + finger:.3g} along the middle finger,", (reach + finger) / f, "hand", "the forearm")
+            if head and not whole:
+                out(f"the {who}hand, {reach + finger:.3g} along the middle finger,", (reach + finger) / head, "hand to head", "the head, chin to crown")
+        if E is not None and size(W - E) > 1e-9:
+            a = _way(W - E)
+            bent(f"the {who}wrist", float(np.degrees(np.arctan2(-(a @ palm), a @ x))), -95, 95, " to the palm" if a @ palm < 0 else " back")
+            across = -float(np.degrees(np.arcsin(np.clip(a @ y, -1, 1))))
+            bent(f"the {who}wrist", across, -52, 38, " to the thumb's side" if across > 0 else " to the little finger's side")
+            S = one("shoulder", s)
+            if S is not None and by_side and _between(E - S, a) > 25:
+                # Half way between palm up and palm down the thumb's side looks along the upper arm, to the shoulder.
+                to = S - E
+                to, thumb = to - a * (a @ to), y - a * (a @ y)
+                if min(size(to), size(thumb)) > 1e-9 and _between(to, thumb) > 125 and size(thumb) > .6:
+                    lines.append((_between(to, thumb) / 125 - .6, f"the {who}hand is turned {_between(to, thumb):.0f} degrees round its forearm from where the thumb's side looks up it, and a human's goes to about 90"))
+        for k in have:
+            d = [_way(v) for v in steps[k]]
+            if k == "thumb":
+                if len(d) == 3:
+                    bent(f"the root of the {who}thumb", _between(d[0], x), 0, 95, " off the hand")
+                    if d[0] @ palm < -.6:
+                        lines.append((-float(d[0] @ palm), f"the root of the {who}thumb goes {np.degrees(np.arcsin(-float(d[0] @ palm))):.0f} degrees out at the back of the hand, and a human's to about 30"))
+                    if _between(d[0], x) > 35 and d[0] @ y < -.45:
+                        lines.append((-float(d[0] @ y), f"the root of the {who}thumb goes {np.degrees(np.arcsin(-float(d[0] @ y))):.0f} degrees across to the little finger, under the palm"))
+                    bent(f"the middle joint of the {who}thumb", _between(d[0], d[1]), 0, 85)
+                    bent(f"the last joint of the {who}thumb", _between(d[1], d[2]), 0, 105)
+                continue
+            root = float(np.degrees(np.arctan2(d[0] @ palm, d[0] @ x)))
+            bent(f"the {who}{k} at its knuckle", root, -50, 110, "" if root > 0 else " back")
+            aside_ = float(np.degrees(np.arcsin(np.clip(d[0] @ y, -1, 1))))
+            bent(f"the {who}{k} at its knuckle", aside_, -42, 42, " sideways")
+            for i, (lo, hi, w) in enumerate(((-35, 130, "middle"), (-40, 100, "last"))[:len(d) - 1]):
+                b, axis = _between(d[i], d[i + 1]), np.cross(d[i], d[i + 1])
+                along = _way(axis) @ _way(np.cross(x, palm))
+                if b > 25 and abs(along) < .5:
+                    if not any(f"the {who}{k} is bent sideways" in t for _, t in lines):
+                        lines.append((b / 30, f"the {w} joint of the {who}{k} is bent {b:.0f} degrees sideways, and it is a hinge: it bends to the palm and no other way"))
+                    continue
+                b = b if along >= 0 else -b
+                bent(f"the {w} joint of the {who}{k}", b, lo, hi, "" if b > 0 else " back")
+    if mesh is not None and body:
+        thin = _depth(mesh, mid, body, size(one("shoulder", "l") - one("shoulder", "r")))
+        if thin:
+            lines.append(thin)
+    lines = [x for _, x in sorted(lines, key=lambda x: -x[0])]
+    if lines:
+        _shown({"wrong": ["limbs: " + x for x in lines]})
+    return lines
+
+
+def _depth(mesh, mid, body, wide):
+    """How deep the trunk is from front to back between shoulders and hips, where that is less than any human's; None: it is not, or it cannot be told."""
+    t, way, most, at = np.float64(mesh.v)[mesh.f], body[2], None, None
+    side, up = body[0], body[1]
+    p = np.stack([t @ side, t @ up], -1)                                # along the line every triangle is flat
+    for k in (.25, .4, .55, .7):
+        o = mid["shoulder"] * (1 - k) + mid["hip"] * k
+        q = p - [o @ side, o @ up]
+        area = [q[:, i, 0] * q[:, (i + 1) % 3, 1] - q[:, i, 1] * q[:, (i + 1) % 3, 0] for i in range(3)]
+        on = np.where(((area[0] >= 0) & (area[1] >= 0) & (area[2] >= 0)) | ((area[0] <= 0) & (area[1] <= 0) & (area[2] <= 0)))[0]
+        whole = sum(a[on] for a in area)
+        on, whole = on[abs(whole) > 1e-18], whole[abs(whole) > 1e-18]
+        far = sum(area[i][on] * (t[on, (i + 2) % 3] @ way) for i in range(3)) / whole - o @ way
+        far = far[abs(far) < wide]
+        if not (far > 0).any() or not (far < 0).any():
+            continue
+        deep = float(far.max() - far.min())
+        if most is None or deep < most:
+            most, at = deep, k
+    # ANSUR: chests 24 cm deep and waists 22 over shoulders 40 apart; the leanest hundredth 0.45.
+    if most is not None and most < .37 * wide:
+        return .37 * wide / max(most, 1e-9) - 1, f"the trunk is {most:.3g} deep {'at the chest' if at < .5 else 'at the waist'}, {most / wide:.2f} of the {wide:.3g} from shoulder to shoulder, and a human's is over .42"
+    return None
+
+
+def grasp(joints, r, on, limits=None, swing=None, press=.1):
+    """Your own chains of joints closed round a mesh (or several): fingers round a haft, a tail round a branch. joints: {"wrist": p, "index": [knuckle, joint, joint, tip], .. "thumb": [..]} or any
+    names, each a list from root to tip as it lies open or half closed. r: how thick the flesh is round the joints: a number, or by name a number or one for each point.
+    Every joint bends about its own hinge (across the plane the chain is bent in; of a straight one, towards the mesh) until its flesh lies on the mesh, pressed in by `press` of its
+    thickness, and not through what was closed before; the thumb last, over the fingers. With a wrist, a hand's limits hold; limits= (least, most) degrees for all joints but the root, or by name;
+    swing= degrees the root may go to the sides, or by name. What comes back: joints, the same dict bent; off, by name how far each link lies off the mesh, below 0 in it; was, the same
+    before; bend, by name the degrees of each joint; palm, how far the bones from wrist to knuckles lie off; told."""
+    J, keys, _ = _jointed("grasp", joints)
+    given = {k: np.atleast_2d(np.asarray(x, np.float64)) for k, x in joints.items()}
+    named = {v: k for k, v in keys.items()}
+    chains = [k for k, p in given.items() if len(p) > 1]
+    if not chains:
+        raise Wrong("grasp: no chain of joints", '{"index": [knuckle, joint, joint, tip], ..}: 2 points and more, from the root to the tip')
+    chains.sort(key=lambda k: named.get(k, ("",))[0] == "thumb")
+    meshes = [on] if isinstance(on, Mesh) else list(on)
+
+    def by(x, k, usual):
+        if not isinstance(x, dict):
+            return usual if x is None else x
+        return x.get(k, x.get(named.get(k, ("",))[0], usual))
+    asks, bends = [], {}
+    middle = np.concatenate([m.v for m in meshes]).astype(np.float64)
+    for k in chains:
+        p, (kind, side) = given[k], named.get(k, (None, ""))
+        d = [_way(x) for x in np.diff(p, axis=0)]
+        if min(np.linalg.norm(np.diff(p, axis=0), axis=1)) < 1e-9:
+            raise Wrong(f"grasp: two joints of {k} are at one place")
+        thick = by(r, k, None)
+        if thick is None:
+            raise Wrong(f"grasp: r has nothing for {k}")
+        thick = np.broadcast_to(np.asarray(thick, np.float64), (len(p),)).tolist()
+        ways = _palm(J, side) if kind in _FINGERS else None
+        turns = [np.cross(a, b) for a, b in zip(d, d[1:])]
+        whole = sum(turns, np.zeros(3))
+        if np.linalg.norm(whole) < .1:
+            whole = np.cross(ways[0], ways[2]) if ways and kind != "thumb" else np.cross(d[0], middle[np.argmin(np.linalg.norm(middle - p.mean(0), axis=1))] - p.mean(0))
+        whole = _way(whole)
+        hinge, now = [_way(whole - d[0] * (d[0] @ whole))], [0.]
+        for i, t in enumerate(turns):
+            h = _way(t) if np.linalg.norm(t) > .1 else _way(whole - d[i] * (d[i] @ whole))
+            back = h @ whole < 0
+            hinge.append(-h if back else h)
+            now.append(_between(d[i], d[i + 1]) * (-1 if back else 1))
+        few = by(limits, k, None)
+        if few is not None:
+            lo, hi = np.broadcast_to(np.asarray(few, np.float64), (len(d), 2)).T
+        elif ways:
+            now[0] = _between(d[0], ways[0]) if kind == "thumb" else float(np.degrees(np.arctan2(d[0] @ ways[2], d[0] @ ways[0])))
+            lo, hi = np.float64([(now[0] - 45, now[0] + 45), (0, 60), (0, 80)] if kind == "thumb" else [(-20, 95), (0, 112), (0, 80)]).T
+        else:
+            lo, hi = np.float64([(-60, 100)] + [(0, 100)] * (len(d) - 1)).T
+        lo, hi = (np.resize(x, len(d)) if len(x) > len(d) else np.r_[x, np.full(len(d) - len(x), x[-1])] for x in (lo, hi))
+        now = np.float64(now)
+        # What is bent past its limit already comes back to it.
+        asks.append({"at": p.tolist(), "r": thick, "hinge": np.stack(hinge).tolist(), "lo": (lo - now).tolist(), "hi": (hi - now).tolist(), "over": kind == "thumb",
+                     "swing": float(by(swing, k, 30. if kind == "thumb" else 0.))})
+        bends[k] = now
+    still = []
+    for k in chains:
+        kind, side = named.get(k, (None, ""))
+        if kind in _FINGERS[:4] and ("wrist", side) in J:
+            thick = asks[chains.index(k)]["r"][0]
+            still.append({"at": [J["wrist", side][0].tolist(), given[k][0].tolist()], "r": [thick, thick]})
+    a = _job("grasp", [m._arrays() for m in meshes], chains=asks, still=still, press=press)["arrays"]
+    o = types.SimpleNamespace(joints=dict(joints), off={}, was={}, bend={}, palm=float(a["still"].min()) if "still" in a else None, told=[])
+    at = link = 0
+    for i, k in enumerate(chains):
+        n, thick = len(given[k]), np.float64(asks[i]["r"])
+        o.joints[k] = a["p"][at:at + n].astype(np.float64)
+        o.off[k], o.was[k], o.bend[k] = (a[x].reshape(-1)[link:link + n - 1].astype(np.float64) for x in ("off", "was", "turn"))
+        o.bend[k] = o.bend[k] + bends[k]
+        at, link = at + n, link + n - 1
+        least = o.off[k].min()
+        if least > .5 * thick.max():
+            o.told.append(f"grasp: {k} does not reach it: {least:.3g} off where it comes nearest. Fix: the hand or root nearer, or higher limits=")
+        if least < -.4 * thick.max():
+            o.told.append(f"grasp: {k} still lies {-least:.3g} deep in it. Fix: its root further off")
+    if o.told:
+        _shown({"wrong": o.told})
     return o
 
 

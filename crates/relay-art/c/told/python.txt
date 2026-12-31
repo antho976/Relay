@@ -33,6 +33,8 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
   r=.02 | f(p (n, 3)) metres; 0 an edge  fold= how deep a crease is left, as r: behind a knee only  joints={("thigh_*", "trunk"): .05, "ear_*": {"r": .004, "fold": .001}}
   o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft at joints; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
   o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share, mixed: before fewer(), cut(), unwrap()
+Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, joint, joint, tip], "thumb_l": ..}: ra.limbs(joints, mesh=)  says what no human has or bends
+  o = ra.grasp(joints, r, on=haft)  fingers, tail or claw closed round your mesh within what joints do, r their flesh: o.joints, o.off how far each lies off. The thumb begins beside the palm, not under it
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Eyelids round a ball of radius r at p: o = ra.one_skin({"head": m, "lids": ra.solid.ball(1.3 * r, at=p)}, r=.3 * r); o = o.cut(ra.solid.ball(1.03 * r, at=p)).cut(slit), slit a flat box
   or lens before it, r high; the eye itself: eyes

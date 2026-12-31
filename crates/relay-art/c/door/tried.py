@@ -300,6 +300,30 @@ some = [left_out(lambda: ball(80, (.2 * k, .2, .2)).view(photo="ball.png", camer
 told("a ball 15 % too wide on its photograph is told so, in mm, and one that fits is not", not some[0] and not some[2] and all(len(x) == 1 and " wider than the photo: 3" in x[0] and " mm (15 %)" in x[0] for x in (some[1], some[3])), str(some))
 near_ = ball(80, (.2, .2, .2)).view(photo="ball.png", camera=eye_, piece=[480, 260, 540, 300])
 told("a piece of the photograph is shown large with the model's edge on it", near_.shape[1] > 900 and ((near_[..., 0] > 200) & (near_[..., 1] < 90)).sum() > 300, str(near_.shape))
+# A hand of one's own: straight joints with nothing wrong, then each fault by its line; closed round a bar, and a tail that cannot reach it.
+def body_(**k):
+    o = {}
+    for s, x in (("l", 1), ("r", -1)):
+        o.update({f"shoulder_{s}": (.18 * x, 0, 1.42), f"elbow_{s}": (.24 * x, .02, 1.14), f"wrist_{s}": (.26 * x, -.05, .89), f"hip_{s}": (.09 * x, 0, .93), f"knee_{s}": (.1 * x, -.02, .5), f"ankle_{s}": (.1 * x, .02, .08), f"toe_{s}": (.12 * x, -.13, .02)})
+        for i, f in enumerate(("index", "middle", "ring", "little")):
+            o[f"{f}_{s}"] = [((.27 - .004 * j) * x, -.09 + .02 * i, .8 - (0, .042, .066, .088)[j]) for j in range(4)]
+        o[f"thumb_{s}"] = [(.255 * x, -.075, .87), (.25 * x, -.105, .84), (.245 * x, -.12, .81), (.24 * x, -.13, .785)]
+    return {**o, **k}
+with contextlib.redirect_stderr(io.StringIO()):
+    some = [ra.limbs(x) for x in (body_(), {k: np.multiply(v, 100) for k, v in body_().items()}, {"Left" + k[:-2].title() if k[-1] == "l" else k: v for k, v in body_().items()}, body_(wrist_r=(-.27, -.12, .77)), body_(ankle_l=(.1, -.25, .15)),
+                                body_(index_r=[(-.27, -.09, .8), (-.266, -.09, .758), (-.27, -.114, .752), (-.265, -.136, .75)]), {k[:-1] + {"l": "r", "r": "l"}[k[-1]]: v for k, v in body_().items() if k[:-2] in ("wrist", "index", "middle", "ring", "little", "thumb")})]
+told("joints a human has are not told of, in any unit and by other names", not any(some[:3]), str(some[:3])[:300])
+told("a long forearm, a knee turned back, a finger bent sideways and hands changed are", all(any(w in x for x in s) for w, s in zip(("right forearm, ", "left knee bends the wrong way", "sideways", "hand is a"), some[3:])), str(some[3:])[:600])
+told("a creature's own lengths are taken", not ra.limbs({k: v for k, v in body_(wrist_r=(-.27, -.12, .77), wrist_l=(.27, -.12, .77)).items() if k[:5] in ("shoul", "elbow", "wrist")}, scale={"forearm": 1.4}))
+bar_ = ra.solid.cyl(.016, .3)
+open_ = {k: np.float64([[-.03 + (0, .045, .072, .094)[j], -.026, z] for j in range(4)]) for k, z in (("index_r", .03), ("middle_r", .01), ("ring_r", -.01), ("little_r", -.03))}
+bar_ = bar_ if isinstance(bar_, ra.Mesh) else bar_.mesh()
+o_ = ra.grasp({"wrist_r": (-.115, -.03, 0), **open_}, .008, bar_)
+told("four fingers close round a bar, each bone as long as it was", max(abs(x).max() for x in o_.off.values()) < .003 and not o_.told and max(abs(np.linalg.norm(np.diff(o_.joints[k], axis=0), axis=1) - np.linalg.norm(np.diff(open_[k], axis=0), axis=1)).max() for k in open_) < 1e-6
+     and max(x.max() for x in o_.bend.values()) < 113, f"{o_.off} {o_.bend} {o_.told}"[:500])
+with contextlib.redirect_stderr(io.StringIO()):
+    o_ = ra.grasp({"tail": open_["index_r"] + [0, -1, 0]}, .008, bar_)
+told("a tail too far off is told so", len(o_.told) == 1 and "does not reach" in o_.told[0], str(o_.told))
 # A strap drawn tight round a ball, and over two balls: straight between them, harder on the smaller, and the cloth under it goes in with its lining; what is not under it stays.
 big = ball(120, (.1, .1, .1))
 o_ = big.taut([(.1, 0, 0), (0, .1, 0), (-.1, 0, 0), (0, -.1, 0)], wide=.02, deep=.003, closed=True)
@@ -1020,6 +1044,7 @@ for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1
                          ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
                          ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
                          ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),
+                         ("limbs with no name it knows", lambda: ra.limbs({"horn": (0, 0, 1)}), "none of the joints"), ("a joint that is no place", lambda: ra.limbs({"elbow_l": (0, 1)}), "one place"), ("a grasp with no chain", lambda: ra.grasp({"wrist_l": (0, 0, 1)}, .01, ball()), "no chain"),
                          ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
     try:
