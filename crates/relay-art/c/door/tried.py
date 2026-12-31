@@ -607,6 +607,14 @@ stool = [block((1, .6, .04), (0, 0, .72))] + [block((.06, .06, .7 - low), (x * .
 said = said_of(together(stool))
 told("and a table with a short leg does not", "foot: " in said and "5 mm" in said, said[:300])
 
+# The middle of a flat side, seen from the front: what Blender 5 shows of it (studio lamps, Khronos PBR Neutral), as measured once.
+for name, look, is_ in (("a grey metal", {"color": [.5, .5, .5], "rough": .4, "metal": 1}, 61), ("a bronze", {"color": [.55, .42, .18], "rough": .4, "metal": 1}, 57), ("a rough grey", {"color": [.5, .5, .5], "rough": .85}, 112)):
+    plate = block((.054, .008, .054), (0, 0, 0), "Plate")
+    seen = plate.view("front", {"Plate": look}, size=200).astype(float)
+    y, x = np.nonzero(np.abs(seen - seen[-3, 2]).max(2) > 9)
+    g = seen[int(np.median(y)) - 5:int(np.median(y)) + 5, int(np.median(x)) - 5:int(np.median(x)) + 5].reshape(-1, 3).mean(0) @ [.3, .59, .11]
+    told(f"{name} is about as light as Blender's", abs(g - is_) < 26, f"{g:.0f}, there {is_}")
+
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
