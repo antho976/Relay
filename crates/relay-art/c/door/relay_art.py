@@ -3050,6 +3050,358 @@ def curve(line, step, *more):
     return (o[:, :at[0]], *(o[:, a] if y.ndim == 1 else o[:, a:b] for y, a, b in zip(more, at, at[1:]))) if more else o
 
 
+class opening:
+    """An opening in a living skin, a field as f is, for surface(), carve(), melt() and further openings: lids, lips, a nostril, an ear's hole, a gill, a wound, a maw.
+    o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there.
+    thick: how far its walls go in, the thickness of lid or lip; behind them lies into=, a field of yours that is below 0 in the hollow (throat, passage), or nothing: a pocket. The hollow comes no
+    nearer to the skin than that but through the opening. ball=((x, y, z), r): it lies round an eyeball: the skin near it is drawn on the ball as far as reach, thick over it, and the ball's room is hollow.
+    roll: how round the edge is, metres. over=, under=: how the skin beyond the upper and the lower edge rises, [(metres from the edge, metres high), ..], the first at 0: a full lip, a fold, a bag.
+    part: 1 as drawn, 0 closed, a crease between two rolled edges, over 1 wider; meet: where they close, 0 at the lower line, 1 at the upper. soft: the share of its length in which it runs out at a corner.
+    thick, roll, part, and each number of over and under: one number, or one a point of the upper line; a pair for the edges: (upper, lower). soft: also (first corner, last). mirror=True: and at -x.
+    o.along("upper", 30, deep=, at=): places on the finished edge for lashes, teeth, a wet line. o.near(p): how far p is from the edge, for colours."""
+    _N = 129
+
+    def __init__(self, f, upper, lower, thick=None, into=None, ball=None, reach=None, roll=None, over=(), under=(), part=1, meet=None, soft=None, mirror=False):
+        if not callable(f):
+            raise Wrong("opening: f is a function of places, as surface() takes it", "lambda p: .., or what through(), melt() and carve() give")
+        if into is not None and not callable(into):
+            raise Wrong("opening: into is a field of yours, below 0 in the hollow", "lambda p: ra.strokes(p, [way in], r=.004)")
+        n, given = self._N, []
+        for name, x in (("upper", upper), ("lower", lower)):
+            x = _numbers("opening", name, x)
+            if x.ndim != 2 or x.shape[1] not in (2, 3) or len(x) < 2 or not (np.abs(x) <= 1e6).all():
+                raise Wrong(f"opening: {name} is {x.shape}, and it is (k, 3), or (k, 2) as seen from the front, two points or more, metres")
+            given.append(x if x.shape[1] == 3 else np.insert(x, 1, np.nan, 1))
+        a, b = given
+        off = lambda p, q: float(np.nansum((p - q) ** 2) ** .5)                 # noqa: E731
+        turned = off(a[0], b[0]) + off(a[-1], b[-1]) > off(a[0], b[-1]) + off(a[-1], b[0])
+        self._many = len(a), len(b)
+        self._turned = turned
+        lines, self._share = [], []
+        for x in (a, b[::-1] if turned else b):
+            flat = np.isnan(x[:, 1])
+            q = _smooth(np.c_[np.where(np.isnan(x), 0, x), np.arange(len(x))], float(np.linalg.norm(np.diff(np.nan_to_num(x), axis=0), axis=1).sum()) / 600, 3)
+            go = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q[:, :3], axis=0), axis=1))]
+            q = np.stack([np.interp(np.linspace(0, go[-1], n), go, q[:, k]) for k in range(4)], 1)
+            self._share.append(q[:, 3])
+            if flat.any():
+                q[:, 1] = np.nan
+            lines.append(q[:, :3])
+        self.long = long = float(max(np.linalg.norm(np.diff(np.nan_to_num(x), axis=0), axis=1).sum() for x in lines))
+        if not long > 1e-9:
+            raise Wrong("opening: all points of the lines lie in one place")
+        wrong = []
+        gap = [off(lines[0][k], lines[1][k]) for k in (0, -1)]
+        if max(gap) > .06 * long:
+            wrong.append(f"opening: the two edges end {max(gap) * 1e3:.2g} mm apart at {np.nan_to_num(lines[0][-int(gap[1] > gap[0])]).round(4).tolist()}, and were led together. Fix: the same corner in both")
+        for k, near in ((0, np.linspace(1, 0, n)), (-1, np.linspace(0, 1, n))):
+            to = (lines[1][k] - lines[0][k]) / 2 * np.clip(near * 5 - 4, 0, 1)[:, None]
+            lines[0], lines[1] = lines[0] + to, lines[1] - to
+        # ---- the numbers, by place along each edge
+        if ball is not None:
+            try:
+                self.ball = np.float64(ball[0]), float(ball[1])
+            except (TypeError, ValueError, IndexError):
+                self.ball = None
+            if self.ball is None or self.ball[0].shape != (3,) or not np.isfinite(self.ball[0]).all() or not self.ball[1] > 0:
+                raise Wrong("opening: ball is ((x, y, z) its middle, its radius)")
+        else:
+            self.ball = None
+        r = self.ball[1] if self.ball else 0
+        thick = (.14 * r if r else .12 * long) if thick is None else thick
+        self.thick = self._along2("thick", thick, 1e-9)
+        self.roll = self._along2("roll", .4 * self.thick if roll is None else roll, 0)
+        self.reach = .6 * r if reach is None else float(reach)
+        meet = (.2 if r else .5) if meet is None else float(meet)
+        part = self._along2("part", part, 0)[:1]
+        # ---- where they lie: on the skin, or on the ball
+        x = np.concatenate(lines)
+        far = 10 * long + float(np.nanmax(np.abs(x)))
+        c = carve(f, (-far,) * 3, (far,) * 3)
+        try:
+            drawn, x = x, c._on_skin(x.copy(), np.full(len(x), .04 * long), np.full(len(x), 2. * long))[0]
+        except Wrong as e:
+            raise Wrong(str(e).split(" Fix:")[0].replace("carve: a line", "opening: an edge"), "draw it nearer to the form") from None
+        across = max(float(np.linalg.norm((x[0] - x[n - 1] + x[n] - x[-1]) / 2)), .2 * long)
+        way = np.asarray(c._on_skin(x[:n] / 2 + x[n:] / 2, np.full(n, .3 * across), np.full(n, 9. * long))[1])
+        self.front = _unit(way.mean(0))
+        if r:
+            # As it was drawn, seen from where the eye looks: only how deep it lies is the ball's to say, and beyond the ball the skin's.
+            drawn = np.where(np.isnan(drawn), x, drawn)
+            q = drawn - self.ball[0]
+            side = np.linalg.norm(q - (q @ self.front)[:, None] * self.front, axis=1) / (r + self.thick.reshape(-1))
+            w = np.clip((1.05 - side) / .35, 0, 1)
+            w = w * w * (3 - 2 * w)
+            deep = w * (r + self.thick.reshape(-1)) * np.sqrt(np.maximum(1 - side ** 2, 0)) + (1 - w) * ((x - self.ball[0]) @ self.front)
+            x = drawn + (deep - q @ self.front)[:, None] * self.front
+        a, b = x[:n], x[n:]
+        self.middle = m = (a + b) / 2
+        # A sheet bent along the opening, straight across it, goes through it; walls go in square to that, and all is drawn on it. Round a snout the mouth itself says how it lies.
+        go = m[-1] - m[0]
+        bow = m[n // 2] - (m[0] + m[-1]) / 2
+        deep = float(np.clip(2 * np.linalg.norm(bow) / max(np.linalg.norm(go), 1e-12) - 1, 0, 1)) * 2
+        self.front = _unit(self.front + deep * _unit(bow))
+        go = go - self.front * (go @ self.front)
+        self.go = go = _unit(go) if np.linalg.norm(go) > .02 * long else _unit(np.cross(self.front, (a - b).sum(0)))
+        self.up = np.cross(go, self.front)
+        self.up *= np.sign(((a - b) @ self.up).sum()) or 1.
+        plan = m @ np.stack([go, self.front], 1)
+        if deep:
+            # Hollow nowhere: before a hollow two places of it would be equally near.
+            across, plan = plan, []
+            for q in across:
+                while len(plan) > 1 and (plan[-1][0] - plan[-2][0]) * (q[1] - plan[-1][1]) >= (plan[-1][1] - plan[-2][1]) * (q[0] - plan[-1][0]):
+                    plan.pop()
+                plan.append(q)
+            plan = np.array(plan)
+        else:
+            x = np.linspace(plan[:, 0].min(), plan[:, 0].max(), 4 * n)
+            u = 2 * (plan[:, 0] - x[0]) / (x[-1] - x[0]) - 1
+            k = np.clip(np.polyfit(u, plan[:, 1], 2)[0], -(x[-1] - x[0]) ** 2 / ((6.4 if r else 9) * long), 0)
+            plan = np.stack([x, (plan[:, 1] - k * u * u).mean() + k * np.linspace(-1, 1, 4 * n) ** 2], 1)
+        go = np.r_[0, np.cumsum(np.linalg.norm(np.diff(plan, axis=0), axis=1))]
+        plan = np.stack([np.interp(np.linspace(0, go[-1], n), go, plan[:, k]) for k in (0, 1)], 1)
+        for _ in range(3 * (deep > 0)):
+            plan = _evened(plan, np.full(n, .08 * long), plan)
+        self.step = np.r_[0, np.cumsum(np.linalg.norm(np.diff(plan, axis=0), axis=1))]
+        way = np.gradient(plan, axis=0)
+        self.plan, self.way = plan, way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-30)
+        self.first = np.float32(m)
+        # ---- the same on that sheet: along, and up
+        a, b = self._flat(a), self._flat(b)
+        at = float((b - a)[:, 1].max())
+        if at > .03 * long:
+            i = int((b - a)[:, 1].argmax())
+            wrong.append(f"opening: the lower edge lies {at * 1e3:.2g} mm above the upper one at {x[n + i].round(4).tolist()}. Fix: upper is the one above, all along")
+        # A corner of a round hole is none: it does not run out there.
+        blunt = []
+        for k, s in ((0, 1), (-1, -1)):
+            j = s * max(n // 16, 1) + k
+            blunt.append(float(_unit(a[j] - a[k]) @ _unit(b[j] - b[k])) < -.6)
+        z = b + meet * (a - b)
+        a, b = z + (a - z) * part[0][:, None], z + (b - z) * part[0][:, None]
+        self.edge = np.float32(np.concatenate([a, b]))
+        self.shut = float(np.abs(a - b).max()) < 1e-6 * long
+        self.mid = (a + b) / 2
+        self.even = not any(blunt)
+        self.mid[:, 0] = np.maximum.accumulate(self.mid[:, 0])
+        soft = np.broadcast_to(.18 if soft is None else np.float64(soft), 2) * (~np.array(blunt) if soft is None else 1)
+        if not ((soft >= 0) & (soft <= 1)).all():
+            raise Wrong("opening: soft is 0 to 1, a share of its length, or two of them")
+        t = np.linspace(0, 1, n)
+        e = np.ones(n)
+        for s, y in zip(soft, (t, 1 - t)):
+            if s > 0:
+                y = np.clip(y / s, 0, 1)
+                e *= y * y * (3 - 2 * y)
+        self.roll = np.minimum(self.roll, .9 * self.thick) * e
+        self.rise = [self._profile(name, q, e) for name, q in (("over", over), ("under", under))]
+        self.f, self.into, self.mirror = f, into, bool(mirror)
+        self.far = float(np.ptp(self.edge[:, 1]) + max(self.reach, *(h[1] for h in self.rise if h), 2.5 * float(self.roll.max()), 0) + 1.2 * self.thick.max())
+        self.deep = max(1.1 * float(self.thick.max()), .6 * r) + (1 if into is None else 2) * float(np.abs(a - b)[:, 1].max()) / 2 + 2 * float(self.roll.max())
+        if into is not None:
+            self.far += float(np.ptp(self.edge[:, 1]))        # the funnel
+        if into is not None and not self.shut:
+            q = m[n // 8:-n // 8, None] - self.front * (float(self.thick.mean()) + np.linspace(0, np.abs(a - b)[:, 1].max(), 6))[:, None]
+            q = q.reshape(-1, 3)
+            d = _numbers("opening", "into", into(q))
+            if d.shape != (len(q),):
+                raise Wrong(f"opening: into gave {d.shape} for {q.shape} places, and it is to be one number each")
+            if d.min() > .1 * long:
+                wrong.append(f"opening: it ends on a floor: the hollow behind it is {d.min() * 1e3:.2g} mm off at the nearest, {q[int(d.argmin())].round(4).tolist()}. Fix: into= from there on, or thicker")
+        self.told = _shown({"wrong": wrong}) if wrong else {}
+
+    def _along2(self, name, x, least):
+        """A number, one a point of the upper line, or a pair of these, by place along both edges."""
+        if isinstance(x, np.ndarray) and x.shape == (2, self._N):
+            return x
+        two = list(x) if isinstance(x, (tuple, list)) and len(x) == 2 else [x, x]
+        o = []
+        for i, (y, s) in enumerate(zip(two, self._share)):
+            y = _numbers("opening", name, y)
+            if y.shape not in ((), (self._many[0],), (self._many[i],)) or not ((y >= least) & (y <= 1e6)).all():
+                raise Wrong(f"opening: {name} is {y.shape}, and it is one number, {'over 0' if least else '0 or more'}, one for each of the {self._many[i]} points of the edge, or a pair of these, (upper, lower)")
+            o.append(np.full(self._N, float(y)) if not y.ndim else np.interp(s / s[-1], np.linspace(0, 1, len(y)), y[::-1] if i and self._turned and len(y) == self._many[1] and isinstance(x, (tuple, list)) else y))
+        return np.array(o)
+
+    def _profile(self, name, q, fade):
+        """How high the skin rises by place along and by metres from the edge: a smooth line through what is given, no higher between two of them than the higher."""
+        if not len(q):
+            return None
+        try:
+            alike = [not np.ndim(k[0]) for k in q]
+            at, high = ([self._along2(name, k, -1e6)[0] for k in y] for y in zip(*q))
+        except (TypeError, ValueError):
+            raise Wrong(f"opening: {name} is [(metres from the edge, metres high), ..]") from None
+        # Folds gather towards a corner, where it is not said how far off each is along the way.
+        t = np.linspace(-1, 1, self._N)
+        near = np.where(fade[[0, -1]][(t > 0).astype(int)] > 0, 1, .45 + .55 * np.sqrt(np.maximum(1 - t * t, 0)))
+        at, high = np.stack([x * near if k else x for x, k in zip(at, alike)], 1), np.stack(high, 1) * fade[:, None]
+        if at.shape[1] < 2 or (at[:, 0] < 0).any() or (np.diff(at, axis=1) < -1e-12).any():
+            raise Wrong(f"opening: {name} goes out from the edge: two or more of (metres from it, metres high), each further off than the one before it")
+        far = float(at[:, -1].max())
+        if not far > 0:
+            raise Wrong(f"opening: {name} ends at the edge itself")
+        s = np.linspace(0, far, 257)
+        wide = np.maximum(np.diff(at, axis=1), 1e-12 + 1e-6 * far)
+        way = np.diff(high, axis=1) / wide
+        both = way[:, :-1] * way[:, 1:]
+        k = np.where(both > 0, 2 * both / np.where(both > 0, way[:, :-1] + way[:, 1:], 1), 0)
+        k = np.c_[way[:, 0], k, np.zeros(len(at))]
+        o = np.empty((len(at), 257), np.float32)
+        for i in range(len(at)):
+            j = np.clip(np.searchsorted(at[i], s, "right") - 1, 0, at.shape[1] - 2)
+            u = np.clip((s - at[i, j]) / wide[i, j], 0, 1)
+            o[i] = (1 + 2 * u) * (1 - u) ** 2 * high[i, j] + u * (1 - u) ** 2 * wide[i, j] * k[i, j] + u * u * (3 - 2 * u) * high[i, j + 1] - u * u * (1 - u) * wide[i, j] * k[i, j + 1]
+        return o, far
+
+    def _faces(self, p, least=.15):
+        """How far a place lies on that side of the ball which looks out, 0 to 1."""
+        to = p - self.ball[0].astype(p.dtype)
+        to = to / np.maximum(np.linalg.norm(to, axis=-1, keepdims=True), 1e-12)
+        w = np.clip((to @ self.front.astype(p.dtype) - least) / .35, 0, 1)
+        return w * w * (3 - 2 * w)
+
+    def _flat(self, p):
+        """Places as (along, up) on the sheet."""
+        q = np.float64(p)
+        flat = q @ np.stack([self.go, self.front], 1)
+        t = np.float64(strokes(np.float32(flat), [self.plan], where=True)[2])
+        of = lambda x: x[i] * (1 - u) + x[i + 1] * u                # noqa: E731
+        for left in (3, 2, 1, 0):          # to where it stands square on the sheet, which turns evenly and not from piece to piece
+            i = np.minimum(t.astype(np.int64), self._N - 2)
+            u = (t - i)[:, None]
+            off = ((flat - of(self.plan)) * of(self.way)).sum(1)
+            if left:
+                t = np.clip(t + .8 * off / np.maximum(self.step[i + 1] - self.step[i], 1e-30), 0, self._N - 1)
+        return np.stack([of(self.step[:, None])[:, 0] + off, q @ self.up], 1)
+
+    def _edge(self, p):
+        """How far places are from the edge, below 0 in the opening; where along it, in points of ours; and how much of the upper side each is on."""
+        q = np.float32(self._flat(p))
+        d, _, t, _ = strokes(q, [self.edge[:self._N], self.edge[self._N:]], where=True)
+        if not self.shut:
+            on = outline(q, [np.concatenate([self.edge[:self._N], self.edge[self._N:][::-1]])]) < 0
+            d = np.where(on, -d, d)
+        x, z = self.mid.T
+        if self.even:
+            # By how far along it lies and not by the nearest place of an edge, which leaps over the hollow side of a bend; what is further off reaches a little further to the sides.
+            half = (x[-1] - x[0]) / 2
+            a = (q[:, 0] - x[0] - half) * half / (half + .5 * np.maximum(d, 0)) + x[0] + half
+            t = np.interp(a, x, np.arange(self._N)).astype(np.float32)
+        beyond = np.maximum(np.maximum(x[0] - q[:, 0], q[:, 0] - x[-1]), 1e-6 * self.long)
+        w = np.clip(.5 + .5 * (q[:, 1] - np.interp(q[:, 0], x, z)) / beyond, 0, 1)
+        return d, t, (w * w * (3 - 2 * w)).astype(np.float32)
+
+    def _by(self, x, t, w):
+        """A number of both edges at places."""
+        i = np.arange(self._N)
+        return (np.interp(t, i, x[0]) * w + np.interp(t, i, x[1]) * (1 - w)).astype(np.float32)
+
+    def _drawn(self, q, g, near=1):
+        """The skin at places near it as it is drawn along with the opening, without the cut: on the ball, and with what rises beside the edges; and what the cut takes of that."""
+        s, t, w = self._edge(q)
+        thick = self._by(self.thick, t, w)
+        deep = 1.1 * thick
+        if self.ball:
+            r = self.ball[1]
+            lid = np.linalg.norm(q - self.ball[0].astype(q.dtype), axis=1).astype(np.float32) - r - thick
+            u = np.clip((s - .12 * r) / max(self.reach - .12 * r, 1e-9), 0, 1)
+            # Out to the ball it goes all over that; in to it only before it: beside the corners the ball falls away, and the skin does not.
+            over = np.clip(.5 + (lid - g) / (.3 * r), 0, 1)
+            u = (1 - u * u * (3 - 2 * u)) * (over * self._faces(q, .5) + (1 - over) * self._faces(q))
+            u = np.minimum(u, 1)
+            g = _melted(g + u * (lid - g), lid, .4 * r * (1 - u))
+            deep = np.clip(lid + thick - g + .1 * r, deep, np.maximum(.6 * r, deep))        # in the corners, where the skin leaves the ball, down to it
+        flesh, i = g, np.minimum(t.astype(np.int32), self._N - 2)
+        for h, x in zip(self.rise, (w, 1 - w)):
+            if h:
+                h, far = h
+                j = np.clip(s / far * 256, 0, 256)
+                e = np.minimum(j.astype(np.int32), 255)
+                u, v = t - i, j - e
+                g = g - near * x * ((h[i, e] * (1 - v) + h[i, e + 1] * v) * (1 - u) + (h[i + 1, e] * (1 - v) + h[i + 1, e + 1] * v) * u)
+        # Its floor is a bowl, not a box; before a hollow it leads into that as a funnel does.
+        fall = 2. if self.into is not None else 0. if self.ball else .5
+        return s, thick, self._by(self.roll, t, w), (g + deep + fall * np.maximum(-s, 0)) / (1 + fall ** 2) ** .5, flesh, g
+
+    def _cut(self, p, d):
+        lo, hi = self.first.min(0) - self.far, self.first.max(0) + self.far
+        on = np.nonzero(((p > lo) & (p < hi)).all(1))[0]
+        if len(on):
+            off = strokes(p[on], [self.first])
+            on, off = on[off < self.far], off[off < self.far]
+        base, least = d, np.full(len(d), .8 * float(self.thick.min()), np.float32)
+        if len(on):
+            s, thick, roll, floor, flesh, g = self._drawn(p[on], d[on], np.minimum((self.far - off) / (1.2 * float(self.thick.max())), 1))
+            base = d.copy()
+            base[on], least[on] = flesh, .8 * thick
+            d[on] = self._round(g, np.minimum(-s, np.minimum(floor, self.deep - off)), roll)          # and not on and on where all skin is far
+        if self.into is not None:
+            k = np.nonzero(base < 0)[0]
+            if len(k):
+                h = _numbers("opening", "into", self.into(p[k]), np.float32)
+                d[k] = self._round(d[k], -np.maximum(h, base[k] + least[k]), np.minimum(.3 * least[k], float(self.roll.max())))
+        if self.ball:
+            d = self._round(d, self.ball[1] - np.linalg.norm(p - self.ball[0].astype(p.dtype), axis=1).astype(np.float32), .1 * float(self.thick.min()))
+        return d
+
+    @staticmethod
+    def _round(a, b, r):
+        """What is in both a and b, its edge as round as r."""
+        x, y = np.maximum(a + r, 0), np.maximum(b + r, 0)
+        return np.minimum(np.maximum(a, b) + r, 0) + np.sqrt(x * x + y * y) - r
+
+    def __call__(self, p):
+        p = _places("opening", p)
+        if p.ndim < 1 or p.shape[-1] != 3:
+            raise Wrong(f"opening: p is {p.shape}, and places are (n, 3)")
+        q = p.reshape(-1, 3)
+        d = np.array(_numbers("opening", "f", self.f(q), np.float32))
+        if d.shape != q.shape[:1]:
+            raise Wrong(f"opening: f gave {d.shape} for {q.shape} places, and it is to be one number each")
+        d = self._cut(q, d)
+        if self.mirror:
+            d = self._cut(q * np.array([-1, 1, 1], q.dtype), d)
+        return d.reshape(p.shape[:-1])
+
+    def near(self, p):
+        """edge, side, along at places p on or near the skin: metres from the edge, below 0 in the opening; 1 on the upper side, 0 on the lower; 0 .. 1 from the first corner to the last.
+        For colours and wetness: red = edge < border. Far from it edge is large. With mirror=True of the nearer one."""
+        p = _places("opening", p)
+        q = p.reshape(-1, 3)
+        if self.mirror:
+            q = np.where((q[:, :1] < 0) != (self.middle[:, 0].mean() < 0), q * np.array([-1, 1, 1], q.dtype), q)
+        d, t, w = self._edge(q)
+        off = strokes(q, [self.first])
+        return tuple(x.reshape(p.shape[:-1]) for x in (np.where(off > self.far, np.maximum(d, off), d), w, t / np.float32(self._N - 1)))
+
+    def along(self, side, n, deep=0, at=0, ends=.04):
+        """n places evenly along an edge, "upper" or "lower", as it is when parted so: at, out, away, (n, 3) each. deep: so far under the skin, on the wall; at: so far from the edge, on the skin.
+        out: which way the skin looks there; away: from the opening's middle. ends: the share left free at each corner. At -x: * (-1, 1, 1)."""
+        if side not in ("upper", "lower"):
+            raise Wrong(f"opening: along takes \"upper\" or \"lower\", not {side!r}")
+        k = np.linspace(ends, 1 - ends, int(n)) * (self._N - 1)
+        i, of = np.arange(self._N), lambda x: np.stack([np.interp(k, i, x[:, j]) for j in range(x.shape[1])], 1)        # noqa: E731
+        e = np.float64(self.edge[:self._N] if side == "upper" else self.edge[self._N:])
+        s = 1 if side == "upper" else -1
+        e = of(e)
+        w = np.stack([np.interp(e[:, 0], self.step, self.way[:, j]) for j in (0, 1)], 1)
+        w /= np.linalg.norm(w, axis=1, keepdims=True)
+        out = w[:, :1] * self.front - w[:, 1:] * self.go
+        m = np.stack([np.interp(e[:, 0], self.step, self.plan[:, j]) for j in (0, 1)], 1)
+        m += w * (e[:, :1] - np.clip(e[:, :1], 0, self.step[-1]))
+        p, up = m[:, :1] * self.go + m[:, 1:] * self.front + self.up * (e[:, 1:] + s * at), np.broadcast_to(self.up, out.shape)
+        # To the skin along the way out, as it is without the cut: from outside inward.
+        full = 2 * float(self.thick.max()) + .35 * min(self.long, 1.5 * float(np.ptp(self.plan[:, 0])))
+        t = np.linspace(full, -full, 400)
+        q = np.float32(p[:, None] + out[:, None] * t[None, :, None]).reshape(-1, 3)
+        d = self._drawn(q, np.array(_numbers("opening", "f", self.f(q), np.float32)))[5].reshape(len(p), -1)
+        j, r = np.maximum((d < 0).argmax(1), 1), np.arange(len(p))
+        y = t[j - 1] + (t[j] - t[j - 1]) * d[r, j - 1] / np.maximum(d[r, j - 1] - d[r, j], 1e-30)
+        return p + out * (y - deep)[:, None], out, up * s
+
+
 def _levels(d, at):
     """The lines along which a grid of numbers is `at`, as places (column, row): each its points one behind another, and whether it closes."""
     in_, (h, w) = d < at, d.shape
