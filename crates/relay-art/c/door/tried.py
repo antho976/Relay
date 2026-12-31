@@ -535,6 +535,39 @@ _, usual, _ = skin(egg)
 for name, f in (("a steep field", lambda p: 7 * egg(p)), ("one steeper yet", lambda p: 100 * egg(p)), ("one that only says inside or not", lambda p: np.where(egg(p) < 0, -1., 1.)), ("one that is 1 metre from afar", lambda p: np.where(egg(p) < .01, egg(p), 1.))):
     m, many, said = skin(f)
     told(f"{name} is whole, asked no more, and nothing is said", closed(m) and np.abs(egg(m.v)).max() < .003 and many < 1.3 * usual and not said and not m.told, f"{many} of {usual} asked, {m.told} {said}")
+# A field changed in a small place: only that is made anew, and it is what all of it would be.
+wart = lambda p: np.minimum(egg(p) + .001 * np.sin(300 * p).prod(1), np.linalg.norm(p - on_, axis=1) - .009)
+bare__ = lambda p: egg(p) + .001 * np.sin(300 * p).prod(1)
+first_, usual, _ = skin(bare__, .002)
+on_ = np.float64(first_.v[len(first_.v) // 3])
+all_, _, _ = skin(wart, .002)
+for name, o_ in (("found", {}), ("in a box", {"only": (on_ - .012, on_ + .012)}), ("in too small a box", {"only": (on_, on_ + .003)}), ("as single numbers", {"again": ra.Mesh(np.float32(first_.v), first_.f)})):
+    m, many, said = skin(wart, .002, **{"again": first_, **o_})
+    k = ra._alike(all_.v, m.v, .0001)
+    kept = m.was >= 0
+    told(f"a small change, {name}, is made alone and without a seam", closed(m) and len(m.f) == len(all_.f) and (k >= 0).all() and kept.sum() > .8 * len(m.v) and np.abs(m.v[kept] - first_.v[m.was[kept]]).max() < .0001 and "of" in m.told["again"], f"{len(m.f)} of {len(all_.f)}, {(k < 0).sum()} elsewhere, {many} for {usual} asked, {m.told}")
+m, _, _ = skin(bare__, .002, again=first_)
+told("no change is none", "nothing" in m.told["again"] and len(m.f) == len(first_.f), m.told)
+m, _, _ = skin(lambda p: bare__(p) - .003, .002, again=first_)
+told("a change everywhere is made whole", closed(m) and "all of it" in m.told["again"], m.told)
+for o_, why in (({"cell": .0017}, "not what surface() gave"), ({"only": ((0, 0, 0), (0, 1, 1))}, "two corners"), ({"again": None, "only": ((0, 0, 0), (1, 1, 1))}, "mesh of before")):
+    try:
+        skin(wart, **{"cell": .002, "again": first_, **o_})
+        told("a wrong again= is refused", False, o_)
+    except ra.Wrong as e:
+        told("a wrong again= is refused", why in str(e), e)
+# A colour as it comes: 0..1, 0..255 or #hex, and what is none is refused with its reason.
+for x in ("#b4783c", (180, 120, 60), (180., 120., 60.), (180 / 255, 120 / 255, 60 / 255), np.uint8([180, 120, 60])):
+    m = ra.Mesh(first_.v, first_.f, c=x)
+    told(f"a colour as {x!r} is that colour", np.abs(np.float64(m.c).reshape(-1, m.c.shape[-1])[0, :3] / (255 if np.max(m.c) > 1 else 1) - np.float64([180, 120, 60]) / 255).max() < .004, m.c[:1])
+for x in ("brown", (300, 0, 0), (-1, 0, 0)):
+    try:
+        ra.Mesh(first_.v, first_.f, c=x)
+        told(f"{x!r} is no colour", False)
+    except ra.Wrong as e:
+        told(f"{x!r} is no colour", "olour" in str(e) or "c=" in str(e) or "c is" in str(e), e)
+at_, one_ = ra.curve([(0, 0, 0), (0, 0, .05), (.02, 0, .1)], .002, .004)
+told("one radius goes all along a curve", len(at_) == len(np.ravel(one_)) and np.allclose(one_, .004), np.shape(one_))
 # Steep in one corner alone: no small piece there is lost, and the rest is not asked again for it.
 spots = np.random.default_rng(1).uniform(-.1, .1, (40, 3))
 dots = lambda p: np.min([np.linalg.norm(p - a, axis=1) - .004 for a in spots], 0)

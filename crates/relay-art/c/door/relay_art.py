@@ -711,7 +711,8 @@ class Mesh:
     def __init__(self, v, f, uv=None, n=None, c=None, mat="Body", mats=None, bones=None, joints=None, weights=None, _sure=False):
         _alive.add(self)
         self.v, self.f = np.asarray(v), np.asarray(f)
-        self.uv, self.n, self.c = (None if x is None else np.asarray(x) for x in (uv, n, c))
+        self.uv, self.n = (None if x is None else np.asarray(x) for x in (uv, n))
+        self.c = None if c is None else np.asarray(c) if _sure else _hue("c", c)
         if self.c is not None and self.c.shape in ((3,), (4,)):
             self.c = np.tile(self.c, (len(self.v), 1))
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
@@ -720,6 +721,7 @@ class Mesh:
         self.clips = {}     # of what was read, as clips= of write() takes them
         self.looks = {}     # what its materials are, as mats of write(): of what brings its own along, such as strands
         self.told = {}      # what was said of the last job that made this
+        self.was = None     # of surface(again=): which point of the mesh before each is, -1 for a new one
         self.hairs = []     # real hairs, of strands(real=True): each {"hair_at": (points, 3) metres, "hair_many": points of each, "hair_wide", "hair_color" (linear), "said"}
         if not _sure:
             self.right()
@@ -729,8 +731,8 @@ class Mesh:
         # What was put there by hand may be lists, or one colour for all.
         for name in ("v", "f", "uv", "n", "c"):
             x = getattr(self, name)
-            if x is not None and not isinstance(x, np.ndarray):
-                setattr(self, name, np.asarray(x))
+            if x is not None and (name == "c" and getattr(x, "dtype", None) != np.uint8 or not isinstance(x, np.ndarray)):
+                setattr(self, name, _hue("c", x) if name == "c" else np.asarray(x))
         if self.c is not None and self.c.shape in ((3,), (4,)):
             self.c = np.tile(self.c, (len(self.v), 1))
         v, f = self.v, self.f
@@ -777,6 +779,10 @@ class Mesh:
     def __repr__(self):
         lo, hi = self.v.min(0), self.v.max(0)
         return f"<Mesh {len(self.v)} points, {len(self.f)} triangles, {' x '.join(f'{x:.3g}' for x in hi - lo)} m, {', '.join(self.mats)}{', uv' if self.uv is not None else ''}{f', {len(self.bones)} bones' if self.bones is not None else ''}>"
+
+    def _was(self, which):
+        self.was = which
+        return self
 
     def copy(self, **new):
         o = type(self).__new__(type(self))
@@ -1712,7 +1718,7 @@ class Mesh:
             for k, x in by.items():
                 if k == drawn:
                     continue
-                x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
+                x = _hue(k, x) if k in ("root", "tip", "other") else np.asarray(x)
                 if x.ndim and len(x) != n and not (k in ("lie", "root", "tip", "other") and x.shape == (3,)):
                     raise Wrong(f"{k} is {x.shape}: one for all, or one for each of the {n} {drawn or 'points'}")
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
@@ -1734,7 +1740,7 @@ class Mesh:
                 raise Wrong(f"sheets[{i}] is {s.shape}, and a sheet is (lines, points of each, 3), 2 lines or more side by side", "of one line with a width: ra.tress(line, wide=.02)")
 
         def shade(c):
-            c = np.array([int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(c, str) else np.asarray(c)
+            c = _hue("root= or tip=", c)
             c = c / 255. if c.dtype.kind in "ui" else np.asarray(c, np.float64)
             return np.where(c <= .04045, c / 12.92, ((np.maximum(c, 0) + .055) / 1.055) ** 2.4)
 
@@ -2142,9 +2148,11 @@ def _asks(who, f, lo, hi):
     return says, at
 
 
-def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
+def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, only=None):
     """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
-    Where it goes out of lo..hi it is cut flat, and said if that box is only a little too small. crumbs=.005: loose pieces no larger than that go, as noise leaves them. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell."""
+    Where it goes out of lo..hi it is cut flat, and said if that box is only a little too small. crumbs=.005: loose pieces no larger than that go, as noise leaves them. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell.
+    again=m: m is what it gave of this lo, hi and cell, and f was changed since in a small place: only that is made anew, and joined as all of it would be. only=(lo, hi): where; else
+    it is found, but for a new loose piece. o.was: which point of m each point is, -1 for a new one."""
     lo, hi = _f64(lo), _f64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
@@ -2185,9 +2193,15 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
     if over:
         note["cut"] = [f"surface: lo..hi is a little too small: the skin is cut flat at {', '.join(over)}, and ends right behind that. Fix: " + ", ".join(f"{a} = ({', '.join(f'{x:.4g}' for x in b)})" for a, b, c in zip(("lo", "hi"), fits, (lo, hi)) if (b != c).any())]
         _shown({"wrong": note["cut"]})
-    o, hole, steep = _skinned(at, lo, n, cell, mat, loose, fit)
-    if crumbs:
-        o = _swept(o, crumbs)
+    if again is None and only is not None:
+        raise Wrong("surface: only= is where f was changed, and again= the mesh of before", "again=m, only=(lo, hi)")
+    if again is not None:
+        o, hole, note["again"] = _patched(at, lo, n, cell, mat, loose, fit, crumbs, again, only)
+        steep = None
+    else:
+        o, hole, steep = _skinned(at, lo, n, cell, mat, loose, fit)
+        if crumbs:
+            o = _swept(o, crumbs)
     wrong = []
     if steep:
         note["steep"] = "surface: f grows {0:.2g} times as fast as metres do at {1}, and {2:.1f} million places more were asked where it is steep. Fix: divide what is steep there by {0:.2g}".format(*steep)
@@ -2195,7 +2209,7 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
     if hole is not None:
         wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
-    if isinstance(f, carve) and len(o.f):
+    if isinstance(f, carve) and len(o.f) and again is None:
         f.high(o.v)
     return o
 
@@ -2483,11 +2497,144 @@ def _swept(m, crumbs):
     on = (long > crumbs) | (long == long.max())
     f = f[on[no[f[:, 0]]]]
     used, f = np.unique(f, return_inverse=True)
-    return Mesh(m.v[used], f.reshape(-1, 3), mat=m.mats[0])
+    o = Mesh(m.v[used], f.reshape(-1, 3), mat=m.mats[0])
+    return o if m.was is None else o._was(m.was[used])
 
 
-def _skinned(at, lo, n, cell, mat, loose, fit):
+def _alike(a, b, near):
+    """For each place of a which of b lies there, no further off than near, or -1."""
+    h, low = 8 * near, np.minimum(a.min(0), b.min(0)) - 16 * near
+    wide = np.floor((np.maximum(a.max(0), b.max(0)) - low) / h).astype(np.int64) + 3
+    row = np.int64([1, wide[0], wide[0] * wide[1]])
+    key = np.floor((b - low) / h).astype(np.int64) @ row
+    s = np.argsort(key, kind="stable")
+    key = key[s]
+    best, which = np.full(len(a), np.inf), np.full(len(a), -1)
+    for k in range(8):
+        ask = np.floor((a - low + near * (_f64([k & 1, k >> 1 & 1, k >> 2]) * 2 - 1)) / h).astype(np.int64) @ row
+        i, end = np.searchsorted(key, ask), np.searchsorted(key, ask, "right")
+        while (on := np.nonzero(i < end)[0]).size:
+            j = s[i[on]]
+            d = np.abs(a[on] - b[j]).max(1)
+            t = d < np.minimum(best[on], near)
+            best[on[t]], which[on[t]] = d[t], j[t]
+            i[on] += 1
+    return which
+
+
+def _patched(at, lo, n, cell, mat, loose, fit, crumbs, old, only):
+    """What _skinned and _swept give of all of it, made only where f is another than it was when it gave `old`: the mesh, a place where it is open or None, and what was made."""
+    v, f = _f64(old.v), np.asarray(old.f).astype(np.int64)
+    many = (n + 3) // 4 + 1
+    row, last = np.int64([1, many[0], many[0] * many[1]]), many - 1
+    block = lambda p: np.clip(np.floor((p - lo) / (4 * cell)).astype(np.int64), 0, last)
+    of = lambda key: np.stack([key % row[1], key // row[1] % many[1], key // row[2]], -1)
+
+    def round_(key, far):
+        """These blocks and those as near to them as that."""
+        for k in range(3):
+            b = of(key)
+            b = np.concatenate([b + d * np.eye(3, dtype=np.int64)[k] for d in range(-far, far + 1)])
+            key = np.unique(b[((b >= 0) & (b <= last)).all(1)] @ row)
+        return key
+    if (v < lo - cell).any() or (v > lo + (n + 1) * cell).any():
+        raise Wrong("surface: again= reaches out of lo..hi, so it is no mesh of this lo, hi and cell", "all of it anew, without again=")
+    if only is not None:
+        a, b = (_f64(x) for x in only)
+        if a.shape != (3,) or b.shape != (3,) or not (a < b).all():
+            raise Wrong("surface: only= is (lo, hi), two corners of the box in which f was changed, metres")
+        a, b = block(a), block(b)
+        if np.prod(b - a + 1.) > 3e7:
+            raise Wrong(f"surface: only= is {np.prod(b - a + 1.) * 64e-6:.0f} million cells", "a smaller box, or none: then it is found")
+        new = np.stack(np.meshgrid(*(np.arange(x, y + 1) for x, y in zip(a, b)), indexing="ij"), -1).reshape(-1, 3) @ row
+
+    def moved(v, wide):
+        """Blocks, `wide` of them in one, where the old skin is not on the new one. In creases a point here and there never was: so it is where many are, or one by much."""
+        t = _f64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * cell * .2
+        y = np.abs(at(v))
+        some = np.nonzero(y > .02 * cell)[0]
+        grows = np.linalg.norm(_beside(at, v[some], t) @ t, axis=1) / (4 * (cell * .2) ** 2)
+        off = np.zeros(len(v))
+        off[some] = y[some] / (cell * np.maximum(grows, 1e-9))
+        key, k, n = np.unique(block(v) // wide @ row, return_inverse=True, return_counts=True)
+        many = np.bincount(k, off > .1)
+        on = (many >= 3) & (many > .2 * n)
+        return np.unique(block(v[(on[k] & (off > .1)) | ((off > .5) & (wide == 1))]) @ row)
+    # Where a box is named, a few places say whether that was all.
+    if only is None or len(np.setdiff1d(moved(v[::16], 4), round_(new, 1))):
+        new = np.union1d([] if only is None else new, moved(v, 1)).astype(np.int64)
+    home = block(v[np.sort(f, 1)].sum(1) / 3) @ row
+    stand = np.unique(block(v) @ row)
+    if not len(new):
+        return Mesh(v, f, mat=mat, _sure=True)._was(np.arange(len(v))), None, "nothing: f is as it was on all of its skin"
+    for go in range(12):
+        mine, asked = round_(new, 1), round_(new, 5)
+        if len(np.intersect1d(asked, stand)) > .6 * len(stand):
+            break
+        o, _, _ = _skinned(at, lo, n, cell, mat, loose, fit, (asked, np.intersect1d(asked, stand)))
+        w, g = o.v, o.f.astype(np.int64)
+        near = np.nonzero(np.isin(block(v) @ row, asked))[0]
+        to = np.full(len(w), -1)
+        if len(near) and len(w):
+            to = _alike(w, v[near], .02 * cell)
+            to = np.where(to >= 0, near[to], -1)
+        # Round what is made anew the two are the same. Where they are not f was changed there as well.
+        sure = np.setdiff1d(round_(new, 3), mine)
+        met = np.zeros(len(v), bool)
+        met[to[to >= 0]] = True
+        ring = near[np.isin(block(v[near]) @ row, sure)]
+        lost = ring[~met[ring]]
+        if go == 0 and len(ring) > 50 and len(lost) > .5 * len(ring):
+            raise Wrong("surface: again= is not what surface() gave of this lo, hi and cell, or f was changed all round only= as well", "all of it anew, without again=")
+        odd = [block(v[lost]) @ row]
+        if not crumbs and len(w):
+            at_ = block(w) @ row
+            odd.append(at_[(to < 0) & np.isin(at_, sure)])
+        more = np.setdiff1d(np.concatenate(odd), new)
+        if len(more):
+            new = np.union1d(new, more)
+            continue
+        # By the middle of each face, worked out of the same numbers for both.
+        p, name = np.where((to >= 0)[:, None], v[to], w), np.where(to >= 0, to, len(v) + np.arange(len(w)))
+        q = np.take_along_axis(g, np.argsort(name[g], 1), 1)
+        g = g[np.isin(block(p[q].sum(1) / 3) @ row, mine)]
+        stay = f[~np.isin(home, mine)]
+        used, k = np.unique(np.concatenate([stay, name[g]]), return_inverse=True)
+        k = k.reshape(-1, 3)
+        p = np.concatenate([v, w])
+        on = np.unique(name[g])
+        by = np.argsort(name)
+        p[on] = w[by[np.searchsorted(name, on, sorter=by)]]        # where f is a hair's breadth another they go along
+        m = Mesh(p[used], k, mat=mat, _sure=True)
+        m._was(np.where(used < len(v), used, -1))
+        if crumbs:
+            m = _swept(m, crumbs)
+        edge = np.sort(m.f[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
+        _, i, k = np.unique(edge @ np.int64([len(m.v), 1]), return_index=True, return_counts=True)
+        open_ = m.v[edge[i[k == 1], 0]]
+        if not len(open_):
+            return m, None, f"{len(g)} of {len(m.f)} triangles, from {(lo + of(mine).min(0) * 4 * cell).round(4).tolist()} to {(lo + (of(mine).max(0) + 1) * 4 * cell).round(4).tolist()}"
+        more = np.setdiff1d(block(open_) @ row, new)
+        if not len(more):
+            break
+        new = np.union1d(new, more)
+    # So much of it is another that all of it is no more work.
+    o, hole, _ = _skinned(at, lo, n, cell, mat, loose, fit)
+    o = _swept(o, crumbs) if crumbs else o
+    return o._was(_alike(o.v, v, .02 * cell)), hole, "all of it: f was changed nearly everywhere, or again= was changed since"
+
+
+def _beside(at, p, t):
+    """f at each of p moved by each of t, (n, len(t)): of few in one asking, for an f may take its time however few they are."""
+    if len(p) * len(t) > 1 << 19:
+        return np.stack([at(p + z) for z in t], -1)
+    return at((p[:, None] + t).reshape(-1, 3)).reshape(len(p), len(t))
+
+
+def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
     """The skin of a field that is above 0 all round; a place where it is open, or None; and where f is steep, if that cost something: (times, place, asked more), or None."""
+    part = (n + 3) // 4 + 1
+    part = np.int64([1, part[0], part[0] * part[1], part[1]])
     # Coarse blocks first, and finer ones only where the skin may be: told by how far f says it is, and by how fast f changes from one block to the next.
     size = 64
     while size > 4 and size > n.max():
@@ -2506,8 +2653,11 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
                 fast[j] = np.maximum(fast[j], d)
         far, fast = np.abs(y[there]), fast[there] / (size * cell)
         if size > 4:        # few, and far between: how steep it is at each is asked too
-            fast = np.maximum(fast, np.linalg.norm([at(middle + x) - y[there] for x in np.eye(3) * .5 * cell], axis=0) / (.5 * cell))
+            fast = np.maximum(fast, np.linalg.norm(_beside(at, middle, np.eye(3) * .5 * cell) - y[there][:, None], axis=1) / (.5 * cell))
         on = far < np.maximum(loose, 1.5 * fast) * size * cell * .87
+        if only:            # blocks of four cells, by number: these, and what they lie in
+            up = np.stack([only[0] % part[1], only[0] // part[1] % part[3], only[0] // part[2]], -1) * 4 // size
+            on &= np.isin(b[there] // size @ part[:3], np.unique(up @ part[:3]))
         b = b[there][on]
         if size == 4:
             break
@@ -2521,6 +2671,10 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
     side = [(k, s, sum(1 << i for i in range(8) if i >> k & 1 == s)) for k in range(3) for s in (0, 1)]
     many = (n + 3) // 4 + 1
     row = np.int64([1, many[0], many[0] * many[1]])
+    if only:                # where the old skin is, the new one mostly is too
+        b = np.union1d(b // 4 @ row, only[1])
+        b = 4 * np.stack([b % row[1], b // row[1] % many[1], b // row[2]], -1)
+        wide = np.zeros(len(b), bool)
     seen, bare, went = np.unique(b // 4 @ row), np.ones(len(b), bool), 0
     # Some blocks at a time, and of them only the cells the skin goes through are kept: a fine skin would not fit otherwise.
     held, low, high = [], False, False
@@ -2547,12 +2701,15 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
                 beside.append(np.unique(o // 4 @ row))
         went += 1
         b = np.setdiff1d(np.concatenate(beside), seen)
+        b = np.intersect1d(b, only[0]) if only else b
         seen = np.union1d(seen, b)
         b = 4 * np.stack([b % row[1], b // row[1] % many[1], b // row[2]], -1)
     vain, steep = np.nonzero(wide & bare)[0], None
     if len(vain) > max(40000, len(whole) / 3):
         i = vain[fast[vain].argmax()]
         steep = float(fast[i]), (lo + (whole[i] + 2) * cell).round(4).tolist(), 64e-6 * len(vain)
+    if only and not sum(len(h[0]) for h in held):
+        return Mesh(np.zeros((0, 3)), np.zeros((0, 3), np.int64), mat=mat, _sure=True), None, None
     if not sum(len(h[0]) for h in held):
         raise Wrong("surface: f is " + ("below 0" if low and not high else "above 0") + " all over: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres; a larger loose")
     c, keys, y, kind = (np.concatenate(h) for h in zip(*held))
@@ -2584,7 +2741,7 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
     for _ in range(fit):
         h = cell * .2
         t = _f64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * h
-        y = np.stack([at(v + z) for z in t], -1)
+        y = _beside(at, v, t)
         g = (y @ t) / (4 * h * h)
         d = -y.mean(1, keepdims=True) * g / np.maximum((g * g).sum(1, keepdims=True), 1e-12)
         v += d * np.minimum(1, .5 * cell / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30))
@@ -2594,7 +2751,9 @@ def _skinned(at, lo, n, cell, mat, loose, fit):
     one, two = went[:, 0] & went[:, 2], went[:, 1] & went[:, 3]
     short = np.where(one != two, one, short)
     f_ = np.where(short[:, None], q[:, [0, 1, 2, 0, 2, 3]], q[:, [1, 2, 3, 1, 3, 0]]).reshape(-1, 3)
-    o = Mesh(v, f_, mat=mat)
+    o = Mesh(v, f_, mat=mat, _sure=bool(only))
+    if only:
+        return o, None, None
     edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
     return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None, steep
@@ -2606,7 +2765,7 @@ def _sharpened(at, v, q, cell):
     went = np.zeros(len(v), bool)
     # Which way each point's own side looks, by the field: the mesh itself is rough there.
     t = _f64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * cell * .02
-    g = np.stack([at(v + z) for z in t], -1) @ t / (4 * (cell * .02) ** 2)
+    g = _beside(at, v, t) @ t / (4 * (cell * .02) ** 2)
     grows = np.maximum(np.linalg.norm(g, axis=1), 1e-30)
     g /= grows[:, None]
     a = g[q]
@@ -3498,9 +3657,10 @@ def _smoothest(p, says, soft, mirror):
 
 def curve(line, step, *more):
     """A smooth line through points (k, 2) or (k, 3), a point about every `step` metres, bent at one that stands twice: strokes() goes straight between points. more: numbers by point,
-    radii, widths, (k,) or (k, n), brought along between them: line, r = ra.curve(line, .001, r)."""
+    radii, widths, one, (k,) or (k, n), brought along between them: line, r = ra.curve(line, .001, r)."""
     x = _numbers("curve", "line", line)
     more = [_numbers("curve", "more", y) for y in more]
+    more = [np.full(len(x), y.reshape(())) if y.size == 1 and x.ndim == 2 else y for y in more]     # one radius is that all along
     if x.ndim != 2 or x.shape[1] not in (2, 3) or len(x) < 2 or not (np.abs(x) <= 1e6).all() or any(not y.ndim or len(y) != len(x) or y.ndim > 2 for y in more):
         raise Wrong(f"curve: line is {x.shape}" + "".join(f", {y.shape}" for y in more) + ": points (k, 2) or (k, 3), two or more, metres, and as many of all else")
     if not (step > 0 and np.linalg.norm(np.diff(x, axis=0), axis=1).sum() / step < 1e7):
@@ -5173,6 +5333,10 @@ def _stuff(name, i, said, pics):
     for k in ("height", "edge", "cavity", "thin", "proud", "p", "n", "face", "mat", "mask"):
         if np.ndim(said.get(k)) >= 2:
             said.pop(k)         # of bake(), to paint by
+    for k in ("color", "under", "glow"):
+        if not isinstance(said.get(k), str) and np.shape(said.get(k)) == (3,):
+            c = _hue(f"{name}'s {k}", said[k])
+            said[k] = "#%02x%02x%02x" % tuple(c) if c.dtype == np.uint8 else tuple(float(x) for x in c)
     maps = {k: said.pop(k) for k in list(said) if k in ("color", "normal", "glow", "rough", "metal", "ao") and np.ndim(said[k]) >= 2}
     for k in ("color", "normal", "glow"):
         if k in maps:
@@ -5273,6 +5437,27 @@ def _large(path, jpeg):
     fix = "write(.., jpeg=92)" if jpeg is None and some > .2 * size else "smaller pictures where nobody comes near" if all_ > .5 * size else "fewer(tris=)"
     return (f"large: {path} has {size / 1e6:.0f} MB, {all_ / 1e6:.0f} of them pictures{f' ({some / 1e6:.0f} colour, roughness and metal as PNG)' if fix.startswith('write') else ''}: "
             f"over 100 MB a file GitHub refuses it. Fix: {fix}")
+
+
+def _hue(who, x):
+    """Colours as they were given, as uint8 or floats 0 to 1: "#8a6b4f", uint8, floats 0 to 1, or any numbers 0 to 255 where they cannot be of 0 to 1."""
+    if isinstance(x, str):
+        h = x.strip().lstrip("#")
+        if len(h) != 6 or set(h.lower()) - set("0123456789abcdef"):
+            raise Wrong(f"{who} is {x!r}, and a colour is \"#8a6b4f\", three numbers 0 to 1, or three 0 to 255")
+        return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.uint8)
+    x = np.asarray(x)
+    if x.dtype == np.uint8 or not x.size:
+        return x
+    if x.dtype.kind not in "iufb" or not np.isfinite(x).all():
+        raise Wrong(f"{who} is of {x.dtype}" if x.dtype.kind not in "iufb" else f"{who}[{', '.join(map(str, _first(~np.isfinite(x))))}] is no number")
+    top, low = float(x.max()), float(x.min())
+    if low >= -.5 and top <= (1 if x.dtype.kind in "iub" else 1.5):
+        return x if x.dtype.kind == "f" and top <= 1 and low >= 0 else np.clip(x.astype(x.dtype if x.dtype.kind == "f" else np.float64), 0, 1)
+    # One place over 1 among many that are not is a slip in what was worked out; of whole numbers, and of what goes far, 255 is meant.
+    if low < -.5 or top > 255.5 or x.dtype.kind == "f" and (top < 8 or np.median(x.reshape(-1, x.shape[-1]).max(-1)) <= 1.5):
+        raise Wrong(f"{who} goes from {low:.4g} to {top:.4g}, and colours are 0 to 1, or 0 to 255", "np.clip(it, 0, 1), or it / 255")
+    return np.rint(np.clip(x, 0, 255)).astype(np.uint8)
 
 
 def _screen(c):
