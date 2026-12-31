@@ -25,6 +25,13 @@ static bool sealed(const Glance *e, uint32_t piece) {
     for (size_t i = 0; i < e->edges.ends.n; i++) if (edge_kind(&e->edges, &e->whole, i) == EDGE_OPEN && AT(e->piece, AT(e->edges.corner_face, AT(e->edges.corners, AT(e->edges.start, i)))) == piece) return false;
     return true;
 }
+/// Whether a closed piece has its faces inward, all of it: its corners go round so that what it holds is less than nothing, and it is no inner wall of another.
+static bool turned_whole(const Glance *e, uint32_t piece) {
+    double holds = 0.;
+    const V3 by = AT(e->pieces, piece).mid;
+    for (size_t t = 0; t < e->piece.n; t++) if (e->piece.p[t] == piece) { const Tri3 x = review_tri(e->s, t); holds += (double)dot(sub(x.p[0], by), cross(sub(x.p[1], by), sub(x.p[2], by))); }
+    return holds < -6e-5 * (double)e->size * e->pieces.p[piece].area && !mesh_shut_in(e->s, e->piece, piece);
+}
 static void open_(Glance *e) {
     enum { LEAST = 14 };
     Mem *m = e->m;
@@ -67,8 +74,10 @@ static void open_(Glance *e) {
     glance_number(e, GLANCE_OPEN, worst, 0.0015f, "of what is seen from one side is the back of a face");
     if (at == SIZE_MAX) return;
     const GlanceView *v = &e->view[of];
+    const uint32_t piece = AT(e->piece, AT(v->seen.tri, at));
     glance_found(e, GLANCE_OPEN, worst / 0.0015f, worst * 4.f, glance_part(e, AT(v->seen.tri, at)), away ? TELL("some %s of it is turned inside out: its corners go round the wrong way, and a game shows nothing there; turn those faces over", glance_long(m, wide_))
-        : sealed(e, AT(e->piece, AT(v->seen.tri, at))) ? TELL("some %s of its inside is seen from outside, and a game shows nothing there: it has no gap, its skin goes through itself; pull those two skins apart, or make it one closed skin anew", glance_long(m, wide_))
+        : sealed(e, piece) && turned_whole(e, piece) ? TELL("a closed piece of it, %s across, is inside out: its corners go round the wrong way, and a game shows its far side in place of its near one; turn its faces over, f[:, ::-1], or m.outward()", glance_long(m, len(sub(AT(e->pieces, piece).hi, e->pieces.p[piece].lo))))
+        : sealed(e, piece) ? TELL("some %s of its inside is seen from outside, and a game shows nothing there: it has no gap, its skin goes through itself; pull those two skins apart, or make it one closed skin anew", glance_long(m, wide_))
         : TELL("through a gap of some %s one sees the inside of its surface, and a game shows nothing there: close it, or make the material doubleSided", glance_long(m, wide_)), AT(v->at, at), wide_, of);
 }
 

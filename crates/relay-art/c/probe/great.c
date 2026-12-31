@@ -87,6 +87,13 @@ static void backs(Mem *m, const ProbeFile *f, const ProbeForm *s, const ProbeFin
     static const char *const MEND[PROBE_BACKS] = {NULL, NULL, "Swap two corners of each of its faces (a, b, c to a, c, b)", "Wind them as those beside them (a, b, c to a, c, b)", "Make the wall thicker, or push the inner one less far out"};
     int best = -1;
     for (int k = 0; k < PROBE_BACKS; k++) if (SPOT(s->back, k) > SPOT(BACKS, k) && found(l, CHECK[k]) && (best < 0 || s->back[k] > SPOT(s->back, best))) best = k;
+    // Of a closed piece that is inside out there is no doubt, however small it is beside the rest.
+    const ProbeFind *shut = best < 0 && s->turned > .001f ? found(l, CHECK[PROBE_INSIDE]) : NULL;
+    if (shut) {
+        const ProbeSpots at = heaped(m, &shut->at, s->big);
+        const bool one = shut->at.n == 1;
+        told(m, out, CHECK[PROBE_INSIDE], F("%s closed piece%s of %s %s inside out: a game shows the far side and not the near one. %s", one ? "a" : F("%zu", shut->at.n), one ? "" : "s", at.n ? called(f, at.p[0].part) : "it", one ? "is" : "are", MEND[PROBE_INSIDE]), &at, (double)s->turned);
+    }
     if (best < 0) return;
     // The place where most of them are seen, and whose they are.
     ProbeSpots at = {0};

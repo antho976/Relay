@@ -86,3 +86,6 @@ typedef struct {
 } Report;
 Report mesh_report(const Mesh *m, unsigned threads);
 Report mesh_report_with(const Mesh *m, const EdgeMap *e, unsigned threads);
+/// Whether most of one loose piece of a mesh of triangles lies in what its other pieces shut in: the inner wall of something hollow, which looks inward and rightly, whether or not it
+/// comes out somewhere. A plate that lies on others does not. `piece`: of each triangle.
+bool mesh_shut_in(const Mesh *m, Ids piece, uint32_t which);

@@ -99,6 +99,7 @@ typedef struct {
     ProbeSpot gap;
     ProbeSeen seen;
     float back[PROBE_BACKS];     // of all one sees from one side the share that is backs a game does not draw, from where that is most
+    float turned;                // of `back[PROBE_INSIDE]` what is of closed pieces, of which there is no doubt
 } ProbeForm;
 ProbeSeen probe_seen(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads);
 /// Only its points made one, its edges and its box: what `probe_beside` needs of the other.

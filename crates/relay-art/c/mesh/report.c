@@ -196,3 +196,38 @@ Report mesh_report_with(const Mesh *m, const EdgeMap *e, unsigned threads) {
     }
     return report(m, c, threads);
 }
+
+bool mesh_shut_in(const Mesh *m, Ids piece, uint32_t which) {
+    enum { ASKED = 31 };
+    V3 at[ASKED];
+    int deep[ASKED] = {0};
+    size_t many = 0, n = 0, in = 0;
+    const size_t faces = faces_of(m);
+    if (piece.n != faces) give_up("pieces of another mesh");
+    for (size_t f = 0; f < faces; f++) many += piece.p[f] == which;
+    if (!many) return false;
+    // Middles of its triangles, evenly over it.
+    for (size_t f = 0, k = 0; f < faces && n < ASKED; f++) {
+        if (piece.p[f] != which || k++ != n * many / ASKED) continue;
+        const uint32_t *c = SPAN(m->corners, f * 3, 3);
+        at[n++] = mul(add(add(AT(m->at, c[0]), AT(m->at, c[1])), AT(m->at, c[2])), 1.f / 3.f);
+    }
+    // From each straight along x: how many of the others' walls it goes out by, less those it goes in by.
+    for (size_t f = 0; f < faces; f++) {
+        if (piece.p[f] == which) continue;
+        const uint32_t *c = SPAN(m->corners, f * 3, 3);
+        const V3 a = AT(m->at, c[0]), b = AT(m->at, c[1]), d = AT(m->at, c[2]);
+        const float lo = leastf(a.c[1], leastf(b.c[1], d.c[1])), hi = mostf(a.c[1], mostf(b.c[1], d.c[1])), low = leastf(a.c[2], leastf(b.c[2], d.c[2])), high = mostf(a.c[2], mostf(b.c[2], d.c[2])), far = mostf(a.c[0], mostf(b.c[0], d.c[0]));
+        for (size_t i = 0; i < n; i++) {
+            const V3 p = at[i];
+            if (p.c[1] < lo || p.c[1] >= hi || p.c[2] < low || p.c[2] >= high || p.c[0] > far) continue;
+            const V3 q[3] = {a, b, d};
+            double w[3], all = 0., x = 0.;
+            for (int k = 0; k < 3; k++) { const V3 e = q[(k + 1) % 3], g = q[(k + 2) % 3]; w[k] = ((double)e.c[1] - (double)p.c[1]) * ((double)g.c[2] - (double)p.c[2]) - ((double)e.c[2] - (double)p.c[2]) * ((double)g.c[1] - (double)p.c[1]); all += w[k]; x += w[k] * (double)q[k].c[0]; }
+            if (all == 0. || (all > 0. ? (w[0] < 0. || w[1] < 0. || w[2] < 0.) : (w[0] > 0. || w[1] > 0. || w[2] > 0.)) || x / all <= (double)p.c[0]) continue;
+            deep[i] += all > 0. ? 1 : -1;
+        }
+    }
+    for (size_t i = 0; i < n; i++) in += deep[i] > 0;
+    return in * 2 > n;
+}

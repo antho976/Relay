@@ -1001,6 +1001,26 @@ static void firsts(unsigned threads) {
     first(m, "a sound box", &l, NULL, NULL, NULL, threads);
     turn(&l.p[0]);                                      // its normals are made from its faces, and go with them
     first(m, "a box inside out", &l, NULL, "inside_out", "Swap two corners", threads);
+    // A plate on a body, turned over whole and right; and a hollow ball, whose inner wall looks inward and rightly.
+    for (int k = 0; k < 3; k++) {
+        l = (Parts){0};
+        Part body = {.name = "body", .more = ONE};
+        if (k < 2) box(m, &body, v3(-.2f, -.2f, 0.f), v3(.2f, .2f, .4f), 4, false, .5f); else ball(m, &body, v3(0.f, 0.f, .3f), .3f);
+        Part on = {.name = "on"};
+        if (k < 2) box(m, &on, v3(-.15f, -.21f, .05f), v3(.15f, -.195f, .35f), 4, false, .1f); else ball(m, &on, v3(0.f, 0.f, .3f), .28f);
+        if (k) turn(&on);
+        const uint32_t from = (uint32_t)body.at.n;
+        for (size_t i = 0; i < on.at.n; i++) { PUSH(m, body.at, on.at.p[i]); PUSH(m, body.uv, on.uv.p[i]); }
+        for (size_t i = 0; i < on.tris.n; i++) face(m, &body, on.tris.p[i].v[0] + from, on.tris.p[i].v[1] + from, on.tris.p[i].v[2] + from);
+        PUSH(m, l, body);
+        first(m, k == 1 ? "a plate inside out on a body" : k ? "a hollow ball" : "a plate on a body", &l, NULL, k == 1 ? "inside_out" : NULL, "Swap two corners", threads);
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        hold(!told(m, &b, threads, &o), "a plate on a body is not read");
+        hold(loud(&o, "inside_out") == (k == 1) && !loud(&o, "through"), F("a piece on a body, %d: inside out is told wrongly", k));
+    }
+    l = sound(m);
+    l.p[0].more = ONE;
     // Its faces look outward, its normals inward.
     l = sound(m);
     l.p[0].more = ONE;
