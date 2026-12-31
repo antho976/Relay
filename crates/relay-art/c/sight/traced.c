@@ -179,6 +179,61 @@ static SightWords outlined(Mem *m, const PlateOf *plate, const SeeCam *cam, cons
     mem_close(&own);
     return out;
 }
+/// Whether it is too clean beside the photograph, of what lies in `box` (the plate's pixels); NULL: no, or not to be told.
+static const char *marked(Mem *to, const PlateOf *plate, const SeeCam *cam, const BodyOf *b, const Mesh *s, const float box[4], SeeLight light, unsigned threads) {
+    enum { FINE = 1400, OFF = 2 };
+    const size_t large = plate->w > plate->h ? plate->w : plate->h, w = plate->w * (large > FINE ? FINE : large) / large, h = plate->h * (large > FINE ? FINE : large) / large, size[2] = {w, h};
+    const Layer *slot = mesh_layer(s, "mat");
+    if (w < 64 || h < 64 || !b->looks.n) return NULL;
+    Mem own, *m = &own;
+    mem_open(m);
+    const char *out = NULL;
+    // What has no picture yet is not painted yet; and how a recipe's hair shines is more light than marks.
+    struct { const char **p; size_t n, cap; } names = {0};
+    bool any = false;
+    SIZED(m, names, b->looks.n);
+    for (size_t i = 0; i < names.n; i++) {
+        const Material *l = &b->looks.p[i];
+        const bool looked = (l->color_map.of || l->orm_map.of || l->normal_map.of) && !l->hair && !(l->glass > 0.f);
+        names.p[i] = looked ? l->name && *l->name ? l->name : "it" : NULL;
+        any |= looked;
+    }
+    Flags there = {0}, unsure = {0};
+    if (any && subject_plain(m, plate, threads, &there, &unsure)) {
+        SightMarks is = {.w = w, .h = h, .names = names.p, .names_n = names.n};
+        Rgbas photo = {0};
+        SIZED(m, photo, w * h);
+        share(h, 16, threads, take_rows, &(Taking){plate, (float[4]){0.f, 0.f, (float)plate->w, (float)plate->h}, w, h, photo.p});
+        is.model = see_bare(m, b, s, cam, size, 2, light, threads);
+        const SeeSeen g = see_seen(m, s, cam, size, NULL, threads);
+        const V3s face = see_facing(m, s, cam, &g, threads);
+        Floats rim = {0};
+        Ids near = {0};
+        Flags edge = {0};
+        SIZED(m, is.photo, w * h); SIZED(m, is.metre, w * h); SIZED(m, is.stuff, w * h); SIZED(m, edge, w * h);
+        #define STUFF(i) (AT(g.tri, i) == SEE_NONE ? UINT32_MAX : slot && slot->data.kind == OF_U32 && slot->by == BY_FACE ? AT(slot->data.u32, AT(g.tri, i)) : 0)
+        for (size_t i = 0; i < w * h; i++) {
+            const size_t x = i % w, y = i / w, at = y * plate->h / h * plate->w + x * plate->w / w;
+            const Rgba c = AT(photo, i);
+            const float px = (float)x * (float)plate->w / (float)w, py = (float)y * (float)plate->h / (float)h;
+            is.photo.p[i] = .2126f * material_to_linear((float)c.c[0] / 255.f) + .7152f * material_to_linear((float)c.c[1] / 255.f) + .0722f * material_to_linear((float)c.c[2] / 255.f);
+            is.stuff.p[i] = STUFF(i);
+            is.metre.p[i] = is.stuff.p[i] == UINT32_MAX ? 0.f : see_pixel(cam, w, g.z.p[i]);
+            edge.p[i] = is.stuff.p[i] == UINT32_MAX || !AT(there, at) || AT(unsure, at) || px < box[0] || py < box[1] || px > box[2] || py > box[3];
+            for (int k = 0; k < 2 && !edge.p[i]; k++) {
+                if (k ? y + 1 >= h : x + 1 >= w) continue;
+                const size_t o = k ? i + w : i + 1;
+                edge.p[i] = STUFF(o) != is.stuff.p[i] || dot(face.p[i], face.p[o]) < .8f;
+            }
+        }
+        #undef STUFF
+        subject_far(m, edge.p, w, h, threads, &rim, &near);
+        for (size_t i = 0; i < w * h; i++) if (rim.p[i] <= (float)OFF) is.stuff.p[i] = UINT32_MAX;
+        out = sight_marks(to, &is);
+    }
+    mem_close(m);
+    return out;
+}
 
 Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const BodyOf *b, const struct RAssetRecipe *a, const SightFiner *finer, unsigned threads) {
     const Json *said = json_get(req, "photo"), *near = json_get(req, "near"), *look = json_get(req, "overlay");
@@ -401,6 +456,10 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
         Doc *l = stuff_doc_list(m);
         for (size_t i = 0; i < off.n; i++) stuff_doc_add(m, l, stuff_doc_text(m, off.p[i]));
         if (off.n) stuff_doc_set(m, v, "off", l);
+    }
+    if (!n) {
+        const char *clean = marked(m, &plate, &all_, b, mesh, all.p[0].box, light, threads);
+        if (clean) stuff_doc_set(m, v, "marks", stuff_doc_text(m, clean));
     }
     stuff_doc_set(m, v, "shows", shows);
     if (!n) stuff_doc_set(m, v, "closer", stuff_doc_text(m, "near=[[x, y], \"ear\"] in those pixels or by name, across= how many; piece=[left, top, right, bottom]"));

@@ -135,11 +135,11 @@ def _shown(told):
 
 
 def _offs(told):
-    """How far an outline leaves the photograph's, on the screen: each line once."""
-    for x in told.get("off", ()):
+    """Where a thing leaves its photograph, in outline and in fine marks, on the screen: each line once."""
+    for x in [*told.get("off", ()), *([told["marks"]] if told.get("marks") else ())]:
         if x not in _heard:
             _heard.add(x)
-            print("relay_art: outline:", x, file=sys.stderr, flush=True)
+            print("relay_art: beside the photo:", x, file=sys.stderr, flush=True)
 
 
 _many = 0

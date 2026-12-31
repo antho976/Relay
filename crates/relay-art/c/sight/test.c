@@ -1,9 +1,11 @@
 // The looks by themselves, with no Rust round them, for the tools that find memory errors and threads that clash (check.sh).
 //   test truths 1     a made-up box whose layout, density, pictures and turned faces are known: is that what is told and drawn
 //   test calls <n>    n looks at made-up bodies, some with points that are no numbers, asked with odd things in them
+//   test cleans 1     whether marks too few beside a painted photograph's are told, and nothing else
 //   test outlines <n> how far a known outline leaves a painted one's, on n threads
 // run: truths 1
 // run: outlines 2
+// run: cleans 1
 // run: calls 160
 // threads: truths 1
 // threads: outlines 4
@@ -327,8 +329,44 @@ static int outlines(unsigned threads) {
     mem_close(m);
     return bad != 0;
 }
+/// Two stuffs side by side, bent and lit, with marks as strong as is said in the photograph and in the model: is only the one that is far too clean told?
+static int cleans(void) {
+    enum { W = 300, H = 270 };
+    static const struct { const char *name; float photo, model, light, hard; int soft, folds; size_t wide; const char *says; } TRY[] = {
+        {"as many", .2f, .2f, .1f, 1.f, 0, 0, 150, NULL}, {"a little fewer", .2f, .13f, .1f, 1.f, 0, 0, 150, NULL}, {"three times fewer", .24f, .08f, .1f, 1.f, 0, 0, 150, "3.0 times as strong on Coat"},
+        {"three times fewer, and in shadow", .24f, .08f, .015f, 1.f, 0, 0, 150, "times as strong on Coat"}, {"a harder light", .15f, .15f, .1f, 1.7f, 0, 0, 150, NULL}, {"too dark to tell", .24f, .08f, .003f, 1.f, 0, 0, 150, NULL},
+        {"a soft photograph", .24f, .08f, .1f, 1.f, 4, 0, 150, NULL}, {"folds and no marks", .02f, .015f, .1f, 1.f, 0, 1, 150, NULL}, {"too small a piece", .24f, .08f, .1f, 1.f, 0, 0, 15, NULL}, {"the model has more", .08f, .3f, .1f, 1.f, 0, 0, 150, NULL}};
+    static const char *const NAMES[] = {"Coat", "Hat", NULL};
+    Mem own, *m = &own;
+    mem_open(m);
+    int bad = 0;
+    for (size_t t = 0; t < sizeof TRY / sizeof *TRY; t++) {
+        SightMarks s = {.w = W, .h = H, .names = NAMES, .names_n = 3};
+        Floats dots[2] = {{0}, {0}};
+        SIZED(m, s.photo, W * H); SIZED(m, s.model, W * H); SIZED(m, s.metre, W * H); SIZED(m, s.stuff, W * H);
+        uint32_t dice = 11;
+        for (int e = 0; e < 2; e++) { SIZED(m, dots[e], W * H); for (size_t i = 0; i < W * H; i++) dots[e].p[i] = ((float)(next(&dice) % 2001) / 1000.f - 1.f) * 1.732f; }
+        for (size_t i = 0; i < W * H; i++) {
+            const size_t x = i % W, y = i / W;
+            const bool hat = x >= 150;
+            float dot_ = dots[0].p[i];
+            if (TRY[t].soft) { dot_ = 0.f; for (int k = 0; k < 49; k++) dot_ += dots[0].p[(y + (size_t)(k / 7)) % H * W + (x + (size_t)(k % 7)) % W] / 49.f; }
+            const float form = .5f * sinf((float)x * .02f) * cosf((float)y * .017f) + (TRY[t].folds ? .5f * sinf((float)(x + y) * .16f) : 0.f);
+            s.photo.p[i] = TRY[t].light * expf(TRY[t].hard * (form + dot_ * (hat ? .2f : TRY[t].photo)));
+            s.model.p[i] = .3f * expf(.5f * sinf((float)y * .02f) + dots[1].p[i] * (hat ? .2f : TRY[t].model));
+            s.metre.p[i] = .0015f;
+            s.stuff.p[i] = hat ? 1 : x < TRY[t].wide ? 0 : UINT32_MAX;
+        }
+        const char *l = sight_marks(m, &s);
+        printf("%s: %s\n", TRY[t].name, l ? l : "nothing");
+        if (TRY[t].says ? !l || !strstr(l, TRY[t].says) || strstr(l, "Hat") : l != NULL) { printf("BAD\n"); bad++; }
+    }
+    mem_close(m);
+    return bad != 0;
+}
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    if (!strcmp(argv[1], "cleans")) return cleans();
     if (!strcmp(argv[1], "outlines")) return outlines((unsigned)atoi(argv[2]));
     painted();
     return !strcmp(argv[1], "truths") ? truths() : !strcmp(argv[1], "calls") ? calls(atoi(argv[2])) : 2;

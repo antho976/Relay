@@ -347,6 +347,7 @@ typedef struct {
     size_t w, h, bw, bh, fine;
     float (*lit)[4];
     Rgba *out;
+    float *bare;                                 // or NULL: the light alone
     const uint8_t *only;
 } Shot;
 static const Material *mat_of(const Shot *s, size_t t) {
@@ -509,6 +510,7 @@ static void shown_some(void *of, size_t from, size_t to) {
             for (int j = 0; j < 3; j++) sum[j] += leastf(p[j] / (1.f + mostf(p[j] - 0.75f, 0.f) * 0.8f), 1.f) * p[3];
             sum[3] += p[3];
         }
+        if (s->bare) { s->bare[i] = sum[3] > 0.f ? (.2126f * sum[0] + .7152f * sum[1] + .0722f * sum[2]) / sum[3] : 0.f; continue; }
         s->out[i] = (Rgba){{0}};
         if (sum[3] <= 0.f) continue;
         // The grey that every surface shines with is taken off again, as art_render's neutral tone does.
@@ -521,7 +523,7 @@ static V3 from_side(const Eye *e, float turn, float tilt) {
     float st = sinf(to_radians(turn)), ct = cosf(to_radians(turn)), sp = sinf(to_radians(tilt)), cp = cosf(to_radians(tilt));
     return unit(add(add(mul(e->right, st * cp), mul(e->back, ct * cp)), mul(e->up, sp)));
 }
-static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen) {
+static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen, float *bare) {
     Mem own;
     mem_open(&own);
     fine = fine < 1 ? 1 : fine > 4 ? 4 : fine;
@@ -559,6 +561,7 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     t.lamp = &lamp;
     t.lit = lit.p;
     t.out = out.px.p;
+    t.bare = bare;
     share(lit.n, 2048, threads, light_some, &t);
     if (glass) {
         const SeeSeen before = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, &(SeeAsk){&t, pane, NULL, NULL}, threads);
@@ -578,8 +581,14 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     mem_close(&own);
     return out;
 }
-SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, unsigned threads) { return shot_of(m, b, s, cam, size, fine, light, NULL, threads, NULL); }
-SeePhoto see_lit(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen) { return shot_of(m, b, s, cam, size, 1, light, only, threads, seen); }
+SeePhoto see_photo(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, unsigned threads) { return shot_of(m, b, s, cam, size, fine, light, NULL, threads, NULL, NULL); }
+SeePhoto see_lit(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], SeeLight light, const Flags *only, unsigned threads, SeeSeen *seen) { return shot_of(m, b, s, cam, size, 1, light, only, threads, seen, NULL); }
+Floats see_bare(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *cam, const size_t size[2], size_t fine, SeeLight light, unsigned threads) {
+    Floats out = {0};
+    SIZED(m, out, size[0] * size[1]);
+    (void)shot_of(m, b, s, cam, size, fine, light, NULL, threads, NULL, out.p);
+    return out;
+}
 typedef struct { const Mesh *s; const SeeCam *cam; const SeeSeen *g; const V3s *normal; V3 *out; } Facing;
 static void facing_some(void *of, size_t from, size_t to) {
     const Facing *f = of;

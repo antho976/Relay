@@ -29,6 +29,12 @@ typedef struct { size_t w, h; Flags on; Floats metre; V3s at; float from[2], by[
 typedef struct { const char **p; size_t n, cap; } SightWords;
 /// The worst one or two places, a line each, none where it fits; one line where the photograph's ground is not plain. Of what is only a part of the thing just what sticks out.
 SightWords sight_outline(Mem *to, const PlateOf *plate, const SightShape *s, unsigned threads);
+// ---- marks.c: whether it is too clean
+/// The photograph and the model at the same `w` by `h` pixels, as light from black 0 to white 1; `stuff`: what of `names` is there, UINT32_MAX where nothing is or its edge is near; `metre`:
+/// how many a pixel is. A name of NULL is not looked at.
+typedef struct { size_t w, h; Floats photo, model, metre; Ids stuff; const char *const *names; size_t names_n; } SightMarks;
+/// One line where the photograph shows far more of threads, scratches and pores than the model has; NULL: near enough, or the photograph cannot tell.
+const char *sight_marks(Mem *to, const SightMarks *s);
 /// Whether nothing is asked for that a form alone does not show: the body may then be a draft (make/in.h).
 bool sight_only_form(const Json *req);
 

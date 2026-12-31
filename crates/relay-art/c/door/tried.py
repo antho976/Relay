@@ -181,7 +181,7 @@ def left_out(call):
     ra._heard.clear()
     with contextlib.redirect_stderr(said):
         call()
-    return [x for x in said.getvalue().splitlines() if "outline:" in x]
+    return [x for x in said.getvalue().splitlines() if "beside the photo:" in x]
 egg = lambda k: (lambda p: (np.linalg.norm(p / [k, 1, 1], axis=1) - .2) * .8)
 some = [left_out(lambda: ball(80, (.2 * k, .2, .2)).view(photo="ball.png", camera=eye_)) for k in (1, 1.15)] + [left_out(lambda: ra.seen(egg(k), (-.25,) * 3, (.25,) * 3, photo="ball.png", camera=eye_)) for k in (1, 1.15)]
 told("a ball 15 % too wide on its photograph is told so, in mm, and one that fits is not", not some[0] and not some[2] and all(len(x) == 1 and " wider than the photo: 3" in x[0] and " mm (15 %)" in x[0] for x in (some[1], some[3])), str(some))
