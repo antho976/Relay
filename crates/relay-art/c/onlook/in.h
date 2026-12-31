@@ -2,6 +2,7 @@
 #pragma once
 #include "ask/draw.h"
 #include "ask/look.h"
+#include "hairs/hairs.h"
 #include "mesh/bvh.h"
 #include "onlook/onlook.h"
 #include "probe/great.h"
@@ -34,6 +35,12 @@ typedef struct {
     Bvh tree;
     SightFacts facts;
     Faults wrong;
+    bool combed;                 // `comb` is open: its real hairs, those beside the file whose key that is
+    Mem comb;
+    uint8_t comb_key[32];
+    const DrawModel *hairs;      // with them and without the strips; NULL: it has none, or `bald` says why not
+    const char *bald;
+    DrawNames strips;            // whose materials they are drawn in place of
     ProbeGreats great;           // of those the few it cannot be looked at with, or that an engine will show (probe/great.c)
 } OnlookModel;
 enum { ONLOOK_MODELS = 2 };
@@ -48,6 +55,8 @@ void onlook_lap(Onlook *o, const char *what);
 // ---- keep.c
 /// The file at a path under `root`, as it was kept if its bytes are the same. NULL: `o->why`.
 OnlookModel *onlook_model(Onlook *o, const char *root, const char *path);
+/// Its real hairs as they lie beside the file now, into `a->hairs`.
+void onlook_hairs(Onlook *o, OnlookModel *a, const char *root, const char *path);
 /// A place as the file has it, and back.
 const char *onlook_place(Mem *m, const OnlookModel *a, V3 p);
 /// Its great faults, into `a->great`.
@@ -82,7 +91,8 @@ typedef enum { ONLOOK_NEUTRAL, ONLOOK_DAY, ONLOOK_NIGHT, ONLOOK_LIGHTS } OnlookL
 extern const char *const onlook_lights[ONLOOK_LIGHTS];
 typedef enum { ONLOOK_LIT, ONLOOK_CLAY, ONLOOK_COLOR, ONLOOK_NORMALS, ONLOOK_TEXELS, ONLOOK_SHOWS } OnlookShow;
 extern const char *const onlook_shows[ONLOOK_SHOWS];
-typedef struct { OnlookShow show; OnlookLight light; bool clean, near; } OnlookHow;
+/// `strips`: its strips, where it has real hairs too.
+typedef struct { OnlookShow show; OnlookLight light; bool clean, near, strips; } OnlookHow;
 /// `card`: the graphics card drew it; `square`: texels a square of the checker is wide.
 typedef struct { bool traced, card; float samples; uint32_t square; } OnlookDrawn;
 bool onlook_draw(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t size[2], OnlookHow how, SeePhoto *out, OnlookDrawn *said);

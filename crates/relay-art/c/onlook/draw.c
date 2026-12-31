@@ -47,7 +47,7 @@ static bool traced(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t s
     const DrawKit kit = {.star = o->star, .tables = &o->k->tables, .threads = o->with->threads, .stop = o->with->stop, .shelf = o->with->shelf};
     Materials looks = a->lit;
     if (how.show != ONLOOK_LIT) looks = greys_of(m, a, how.show == ONLOOK_NORMALS);
-    const Given g = {.model = a->f.whole, .mats = looks, .ask = ask_plain("it"), .put = xf_none()};
+    const Given g = {.model = a->hairs && how.show == ONLOOK_LIT && !how.strips ? a->hairs : a->f.whole, .mats = looks, .ask = ask_plain("it"), .put = xf_none()};
     DrawOut d;
     if (!draw_ask(m, &kit, &g, 1, NULL, 0, &ask, NULL, NULL, &d, &o->why)) return false;
     took_close(&d.took);

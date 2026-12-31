@@ -346,8 +346,12 @@ static Doc *look(Onlook *o, const Json *req) {
     if (!shows_of(o, json_get(req, "show"), shows) || !flag(o, req, "fresh", &fresh) || !flag(o, req, "clean", &clean) || !flag(o, req, "stages", &stages) || !onlook_nears(o, json_get(req, "near"), &nears)) return folder_fail(m, o->why);
     if (light->kind != JSON_NULL) { int k = 0; while (k < ONLOOK_LIGHTS && !json_is(light, onlook_lights[k])) k++; if (k == ONLOOK_LIGHTS) return folder_fail(m, "light is neutral, day or night"); lit = (OnlookLight)k; }
     if (json_get(req, "across")->kind != JSON_NULL && (!json_f64(json_get(req, "across"), &wide_) || !(wide_ > 1e-5 && wide_ < 1e5))) return folder_fail(m, "across is how many metres of it a near picture shows, such as 0.1");
+    const Json *hair = json_get(req, "hair");
+    const bool strips = json_is(hair, "strips");
+    if (hair->kind != JSON_NULL && !strips && !json_is(hair, "real")) return folder_fail(m, HAIRS_WHICH);
     OnlookModel *a = onlook_model(o, root, rel), *b = NULL;
     if (!a) return folder_fail(m, o->why);
+    onlook_hairs(o, a, root, rel);
     // Its versions are c/since's: this one is kept, so that the next can be laid beside it.
     BodyNames files = {0};
     PUSH(m, files, rel);
@@ -366,6 +370,7 @@ static Doc *look(Onlook *o, const Json *req) {
             // Of the two that are kept this one is the last used, so it stays while the other is read.
             b = onlook_model(o, at.root, at.rel);
             if (!b) return folder_fail(m, o->why);
+            if (b != a) onlook_hairs(o, b, at.root, at.rel);
             a->used = shoot_now();
             if (b == a) { b = NULL; none = true; }
         }
@@ -474,10 +479,11 @@ static Doc *look(Onlook *o, const Json *req) {
             for (int q = 0; q < (b ? 2 : 1); q++) {
                 SeePhoto is;
                 if (o->with->stop.stop && o->with->stop.stop(o->with->stop.of)) return folder_fail(m, "it was stopped");
-                if (!onlook_draw(o, q ? b : a, e, px, (OnlookHow){show, lit, clean, t->near}, &is, &how)) return folder_fail(m, o->why);
+                if (!onlook_draw(o, q ? b : a, e, px, (OnlookHow){show, lit, clean, t->near, strips}, &is, &how)) return folder_fail(m, o->why);
                 if (how.traced && !first.traced) first = how;
                 const char *light_ = show == ONLOOK_LIT ? SAY(" %s", onlook_lights[lit]) : how.square ? SAY(", a square is %u", how.square) : "";
-                lay(m, &l, is, SAY("%s%s%s %s", q ? SAY("%s, ", then) : b ? "now, " : "", onlook_shows[show], light_, t->name), e);
+                const bool flat_ = a->hairs && (strips || show != ONLOOK_LIT || !(q ? b : a)->hairs);
+                lay(m, &l, is, SAY("%s%s%s%s %s", q ? SAY("%s, ", then) : b ? "now, " : "", flat_ ? "strips, " : "", onlook_shows[show], light_, t->name), e);
                 PUSH(m, ats, t->at);
                 onlook_lap(o, show == ONLOOK_LIT ? "lit" : onlook_shows[show]);
             }
@@ -514,6 +520,10 @@ static Doc *look(Onlook *o, const Json *req) {
     for (size_t i = 0; i < a->wrong.n && bad->of.n < WORST; i++) {
         const Fault *f = &a->wrong.p[i];
         if (backs && !strcmp(f->check, glance_words[GLANCE_OPEN])) continue;        // told, and with what mends it
+        // Of the pictures of strips nothing is seen where the hairs themselves are.
+        bool unseen = false;
+        for (size_t k = 0; k < a->strips.n && !strips; k++) unseen |= !strcmp(f->part, a->strips.p[k]);
+        if (unseen) continue;
         stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), uncoloured(m, f->text))));
     }
     if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);
@@ -525,6 +535,7 @@ static Doc *look(Onlook *o, const Json *req) {
         for (size_t i = 0; i < all.n; i++) stuff_doc_add(m, q, stuff_doc_text(m, SAY("%s %s, %.3g m wide", all.p[i].name, onlook_place(m, a, all.p[i].at), (double)all.p[i].across)));
         stuff_doc_set(m, v, "near", q);
     }
+    if (a->combed) stuff_doc_set(m, v, "hair", stuff_doc_text(m, hairs_said(m, a->hairs, a->bald, strips, shows[ONLOOK_LIT])));
     if (said) stuff_doc_set(m, v, "camera", stuff_doc_text(m, said));
     if (*moved) stuff_doc_set(m, v, "cameras", stuff_doc_text(m, SAY("fitted anew, for it is larger or smaller now: %s", moved)));
     if (none) stuff_doc_set(m, v, "before", stuff_doc_text(m, "there is none yet: this is the first version seen"));
