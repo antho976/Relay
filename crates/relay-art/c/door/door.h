@@ -72,6 +72,7 @@ V3 door_shares(const Tri3 *t, V3 p);        // how much of each corner of `t` th
 const char *door_heap(Door *d);             // heap.c
 const char *door_shown(Door *d);
 const char *door_taut(Door *d);            // tight.c: drawn tight round the first mesh, and how that presses it in
+const char *door_grasp(Door *d);           // grasp.c: chains of joints, fingers or a tentacle, closed round the meshes
 const char *door_broken(Door *d);           // breaks.c
 LIST(Mesh, DoorMeshes);
 const char *door_each(Door *d, const DoorIn *of, DoorMeshes *out);      // the meshes that lie one behind another in a file, as its `each` cuts them

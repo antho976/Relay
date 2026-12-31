@@ -148,6 +148,8 @@ static const Asked JOBS[] = {
     {"{\"do\": \"broken\", \"stuff\": \"plaster\", \"much\": 0.3, \"bite\": 0.2, \"out\": [[0, -1, 0]], \"seed\": 3}", 2, {"v", "each", "fell", "mat"}, 0, 60000},
     {"{\"do\": \"coat\", \"tris\": 3000, \"strands\": 6000}", 1, {"v", "uv", "color", "orm"}, 1000, 4500},
     {"{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", 3, {"uv", "rows", "seam", "joint"}, 300, 9000},
+    {"{\"do\": \"grasp\", \"chains\": [{\"at\": [[-0.4, 0, 0.35], [-0.2, 0, 0.36], [0, 0, 0.37], [0.2, 0, 0.38]], \"r\": [0.03, 0.03, 0.02, 0.02], \"hinge\": [[0, 1, 0], [0, 1, 0], [0, 1, 0]], \"lo\": [-60, 0, 0], \"hi\": [90, 90, 90]}, "
+     "{\"at\": [[-0.4, 0.05, 0.35], [-0.2, 0.05, 0.36], [0, 0.05, 0.37]], \"r\": [0.03, 0.03, 0.02], \"hinge\": [[0, 1, 0], [0, 1, 0]], \"lo\": [-60, 0], \"hi\": [90, 90], \"swing\": 20, \"over\": true}], \"still\": [{\"at\": [[-0.5, 0, 0.3], [-0.4, 0, 0.35]], \"r\": [0.02, 0.02]}]}", 2, {"p", "off", "turn", "still"}, 0, 0},
 };
 static void jobs(unsigned most_) {
     MakeTool *t = make_open(&(MakeSet){.threads = most_});
@@ -199,7 +201,8 @@ static void refused(void) {
         {KINDS, "{\"do\": \"make\", \"say\": \"m0\"}", "gives no solid"}, {KINDS, "{\"do\": \"collide\", \"how\": \"soft\"}", "not \"soft\""}, {KINDS, "{\"do\": \"far\"}", "how many triangles"}, {KINDS, "{\"do\": \"taut\"}", "it goes through 0 places"}, {KINDS, "{\"do\": \"taut\", \"through\": [[0, 0, 1], [1, 2]]}", "place 1 of what the strap"}, {KINDS, "{\"do\": \"fold\"}", "not \"fold\""},
         {KINDS, "{\"do\": \"bones\", \"at\": {\"arm\": [1, 2]}}", "arm is a place"},
         {BODY, "{\"do\": \"onebody\", \"detail\": 9}", "detail is"}, {BODY_OPEN, "{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", "trunk is open"},
-        {KINDS, "{\"do\": \"onebody\"}", "part"},
+        {KINDS, "{\"do\": \"onebody\"}", "part"}, {KINDS, "{\"do\": \"grasp\"}", "chains is a list"}, {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [1, 2]]}]}", "chain 0: at is"},
+        {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [0, 0, 2]], \"r\": [0.1, 0.1], \"hinge\": [[0, 1, 0]], \"lo\": [5], \"hi\": [-5]}]}", "which is no way"},
         // Said after the trees of the high one were made, these were never given back.
         {BAD_BY, "{\"do\": \"bake\", \"size\": 16, \"want\": [\"p\"]}", "by[2, 1] is no number"},
         {NO_COLOUR, "{\"do\": \"bake\", \"size\": 16, \"want\": [\"normal\", \"color\"]}", "color is read from the colours"},
