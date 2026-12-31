@@ -654,6 +654,7 @@ fn files_are_sorted_and_what_cannot_come_is_said() {
     let (models, pictures) = sort(&files).unwrap();
     assert_eq!(models.iter().map(|(file, lods)| (file.file_name().unwrap().to_str().unwrap(), lods.len())).collect::<Vec<_>>(), [("SM_Alone_LOD1.glb", 0), ("SM_Door.glb", 1)]);
     assert_eq!(pictures.len(), 1);
+    assert_eq!([0, 2, 3].map(|n| with_sparser(&files[n]).len()), [2, 1, 1]); // one named alone brings its own
     let why = |files: &[PathBuf]| plan(files, "/Game/A", &json!({})).unwrap_err().to_string();
     assert!(why(&[put("a.fbx", b"")]).contains("art_convert"));
     assert!(why(&[put("SM_Half.glb", &door[..door.len() / 2])]).contains("not all there"));

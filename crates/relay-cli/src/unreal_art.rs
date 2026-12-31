@@ -606,6 +606,16 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
     Ok((models.into_iter().collect(), pictures))
 }
 
+/// A file named by itself, and its sparser versions that lie beside it: without them a coat by the strand has no strips to give way to.
+/// They are written after it: those older than it by more than a minute are of an earlier one.
+fn with_sparser(file: &Path) -> Vec<PathBuf> {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let glb = file.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("glb"));
+    let late = |file: &Path| std::fs::metadata(file).and_then(|about| about.modified()).ok();
+    let beside = (1..=7).map(|n| file.with_file_name(format!("{stem}_LOD{n}.glb"))).take_while(|one| glb && one.exists() && late(one).zip(late(file)).is_none_or(|(one, of)| one + Duration::from_secs(60) >= of));
+    std::iter::once(file.to_path_buf()).chain(beside).collect()
+}
+
 /// What a recipe's export wrote, by its manifest: the folder may hold what others put there.
 /// The picture of a place's sky is large and only a level wants it.
 fn written(folder: &Path, only: &[String], place: bool) -> Result<Vec<PathBuf>> {
@@ -798,10 +808,11 @@ pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
     } else {
         let mut files = Vec::new();
         for path in &paths {
-            if !path.is_dir() { files.push(path.clone()); continue; }
+            if !path.is_dir() { files.extend(with_sparser(path)); continue; }
             files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|kind| ["glb", "png", "jpg", "tga", "exr"].iter().any(|one| kind.eq_ignore_ascii_case(one))) || path.ends_with("manifest.json")));
         }
         files.sort();
+        files.dedup();
         (files, Value::Null)
     };
     let mut plan = plan(&files, &into, args)?;
