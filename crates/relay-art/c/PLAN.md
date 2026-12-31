@@ -474,6 +474,8 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   (`folder_ours`). Who writes into a folder holds it (`folder_hold`, a lock on the folder itself): two exports into one lose nothing of each other. Who waits for it goes when told (`folder_hold_while`); a picture's model is made once by those who ask at once.
 - What is seen: a shirt's buttons, a hem that hangs too low, a painted garment's thickness, `dense=` in small pictures, a second beast in one stuff, and a
   glove's edge where it touches itself (glove/sheet.c: one of two edges at such a point was dropped).
+- The cleaning of a picture asks first whether light has anything to do with the colour under it (render/tidy_steps.h, `strays`; the card's `stray`): in bent glass it has not,
+  and dividing by it left specks and upright lines there (31 Dec).
 - What had no end: a fire of more than 8 parts (it ended the program), a flat crown with `clear=0`, a cut of no end in a layout, a band of next to no width, a hole in a
   sheet of cloth of kilometres, a face near a crust that reaches 2^31 boxes away.
 

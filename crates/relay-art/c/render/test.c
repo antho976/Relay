@@ -809,6 +809,32 @@ static float by_outline(void) {
     mem_close(m);
     return off / count;
 }
+/// How much grain is left, for how much there was, where the colour has steps and the picture none, as behind the wall of a glass: each step was a line of specks.
+static float by_bent(void) {
+    const size_t side = 96;
+    Mem mem, *m = &mem;
+    mem_open(m);
+    const size_t n = side * side;
+    Film f = {.size = {side, side}};
+    SIZED(m, f.light, n); SIZED(m, f.spread, n); SIZED(m, f.clear, n); SIZED(m, f.shade, n); SIZED(m, f.doubt, n); SIZED(m, f.color, n); SIZED(m, f.normal, n); SIZED(m, f.dull, n); SIZED(m, f.hair, n); SIZED(m, f.unsure, n);
+    uint32_t s = 9;
+    for (size_t i = 0; i < n; i++) {
+        // Bands of one to seven pixels, black and pale, with one that has some of both between them.
+        const size_t at = i % side % 17;
+        const float c = at < 7 ? .004f : at == 7 ? .3f * real(&s) : at < 13 ? .7f : at == 13 ? .02f : at < 16 ? .4f : .1f, lit = .5f + .1f * (real(&s) + real(&s) - 1.f);
+        f.color.p[i] = v3(c, c, c);
+        f.unsure.p[i].c[0] = at == 7 ? .002f : at < 7 ? 0.f : 1e-5f;
+        f.light.p[i] = v3(lit, lit, lit);
+        f.spread.p[i] = .01f / 6.f;
+        f.normal.p[i] = v3(0.f, 0.f, 1.f);
+    }
+    V3s light = {0}; Floats clear = {0}; V2s shade = {0};
+    shoot_cleaned(m, &f, 2, &light, &clear, &shade);
+    float off = 0.f;
+    for (size_t i = 0; i < n; i++) off += (AT(light, i).c[1] - .5f) * (AT(light, i).c[1] - .5f);
+    mem_close(m);
+    return sqrtf(off / (float)n / (.01f / 6.f));
+}
 /// How bright a ball of so many sides is under a thing that glows: that thing is not in its own light, from wherever on a coarse ball it is looked for.
 static float by_glow(uint32_t fine) {
     Mem mem, *m = &mem;
@@ -879,6 +905,7 @@ static uint64_t looks(void) {
     held(&sum, "a round ball by a thing that glows", fine, .05f, 20.f);
     held(&sum, "a coarse ball by a thing that glows, of a round one", coarse / fine, .85f, 1.15f);
     held(&sum, "how far an outline is from its two colours", by_outline(), 0.f, .1f);
+    held(&sum, "how much grain a colour with steps leaves", by_bent(), 0.f, .18f);
     // The sun is no dot of white in a sky that is shut, and is one in a clear one.
     SkyGrain grain;
     sky_grain(m, 3, &grain);
