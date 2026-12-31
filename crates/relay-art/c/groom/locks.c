@@ -229,7 +229,7 @@ static void tile_some(void *of, size_t from, size_t to) {
             Hair h = hair_of(&l, j, 1.4f * d->w->with->vary);
             h.stray.c[0] *= 0.35f;
             h.warm *= 0.5f;
-            const float up = (float)r / (float)most_of(order.n - 1, 1), shade = mix(0.46f, 1.f, sqrtf(up));
+            const float up = (float)r / (float)most_of(order.n - 1, 1), shade = mix(0.70f, 1.18f, sqrtf(up));
             const float begin = 0.15f * luck_of(l.id, j, 81);
             float was = -1.f;
             for (size_t y = 0; y < HIGH_PX; y++) {
@@ -241,7 +241,8 @@ static void tile_some(void *of, size_t from, size_t to) {
                 // Where it goes aslant it is wider across the picture.
                 const float lean = was >= 0.f ? fabsf(x - was) : 0.f, half = 0.5f * hair_px * h.thin * mix(1.f, 0.40f, ease((t - 0.4f) / 0.6f)) + 0.5f * leastf(lean, 3.f);
                 was = x;
-                const V3 c = mul(tinted(&l, &h, t), shade * mix(0.78f, 1.f, ease(u * 5.f)));
+                // Light goes from hair to hair and comes out pale; a flat strip has none of that, so it is painted in.
+                const V3 c = mul(tinted(&l, &h, sqrtf(t)), shade * mix(0.80f, 1.f, ease(u * 5.f)));
                 for (float at = mostf(floorf(x - half), 0.f); at < x + half && at < (float)WIDE_PX; at += 1.f) {
                     const float cover = withinf(leastf(at + 1.f, x + half) - mostf(at, x - half), 0.f, 1.f);
                     if (cover <= 0.f) continue;
