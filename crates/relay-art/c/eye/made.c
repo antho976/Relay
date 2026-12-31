@@ -1,5 +1,6 @@
 // What went wrong in the making, where one sees it: faces that look away, a surface that ends, a bit that hangs in the air, a picture drawn out, and lines finer than
 // the picture's own pixels. A measure of all of a file finds these by the hundred in places nobody looks at; here only what is seen counts.
+#include "probe/probe.h"
 #include "eye/in.h"
 enum { W = GLANCE_SIDE };
 
@@ -333,9 +334,24 @@ static void drawn_out(Glance *e) {
     const GlanceView *v = &e->view[of];
     glance_found(e, GLANCE_DRAWN, worst / .025f, worst * 2.f, glance_part(e, AT(v->seen.tri, at)), TELL("its picture is drawn out to %.0f times its length over some %s: it smears there; lay its UVs out again", (double)leastf(much, 99.f), glance_long(m, wide_)), AT(v->at, at), wide_, of);
 }
+// ---- feet: one that hangs over what the others stand on, or goes under it
+static void feet(Glance *e) {
+    V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = v3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+    for (size_t i = 0; i < e->pieces.n; i++) { lo = lower(lo, e->pieces.p[i].lo); hi = upper(hi, e->pieces.p[i].hi); }
+    if (!e->pieces.n) return;
+    const ProbeFeet o = probe_feet(e->m, &e->whole, lo, hi, &e->tree);
+    if (!o.at.n) return;
+    const ProbeSpot *x = &o.at.p[0];
+    for (size_t i = 1; i < o.at.n; i++) if (o.at.p[i].much > x->much) x = &o.at.p[i];
+    const char *off = glance_long(e->m, x->much);
+    glance_number(e, GLANCE_FEET, 1.f, 1.f, "a foot is not where the others stand");
+    glance_found(e, GLANCE_FEET, 1.f + 20.f * x->much / e->size, .3f, glance_part(e, x->part), o.level ? TELL("one foot goes %s under the floor the other %zu stand on; bring it up to them", off, o.level)
+        : TELL("%zu %s not reach the ground the others stand on: %s over it; bring %s down", o.at.n, o.at.n == 1 ? "foot does" : "feet do", off, o.at.n == 1 ? "it" : "them"), x->at, .1f * e->size, glance_side(e, x->part));
+}
 void glance_made(Glance *e) {
     open_(e);
     loose(e);
+    feet(e);
     fine(e);
     drawn_out(e);
 }

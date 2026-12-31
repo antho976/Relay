@@ -526,6 +526,22 @@ whole = eval(short.told["cut"][0].split("lo = ")[1])
 told("and that box does", not ra.surface(egg, whole, (.12,) * 3, .006).told, str(whole))
 rod = lambda p: np.maximum(np.hypot(p[:, 0], p[:, 1]) - .02, np.abs(p[:, 2]) - .3)
 told("a rod cut through is meant", not ra.surface(rod, (-.05, -.05, -.1), (.05, .05, .28), .004).told)
+
+
+def lips(wide):      # a head with a mouth `wide` metres open
+    def f(p):
+        z = p[:, 2] - .13 * p[:, 0] - .3 * p[:, 0] ** 2
+        return np.maximum(np.linalg.norm(p * [1, 1, .85], axis=1) - .1, -np.maximum(np.maximum(np.abs(z) - wide / 2, np.abs(p[:, 0]) - .04), p[:, 1] + .08))
+    return f
+
+
+for wide_, is_ in ((.0004, 1), (.0016, 1), (.0024, 0), (.004, 0)):
+    a_ = ra.surface(lips(wide_), (-.12,) * 3, (.12, .12, .13), .002).told
+    told(f"a mouth {wide_ * 1e3:.1f} mm open on cells of 2 mm", ("narrower than a cell" in str(a_)) == bool(is_), str(a_))
+for name_, f_ in (("a roll on a slab", lambda p: np.minimum(np.maximum(np.hypot(p[:, 1], p[:, 2] - .04) - .04, np.abs(p[:, 0]) - .09), np.abs(p + [0, 0, .02]).__sub__([.1, .1, .02]).max(1))),
+                  ("a thin sheet", lambda p: np.maximum(np.abs(p[:, 2] - .2 * p[:, 0]) - .0007, np.linalg.norm(p, axis=1) - .1)),
+                  ("a rough stone", lambda p: np.linalg.norm(p, axis=1) - .1 + .004 * ra.noise(p, size=.008, octaves=5))):
+    told(f"{name_} has no gap", not ra.surface(f_, (-.12,) * 3, (.12,) * 3, .002).told.get("wrong"), name_)
 specks = lambda p: np.minimum(egg(p), np.linalg.norm(p - np.round(np.clip(p, -.11, .11) / .11) * .11, axis=1) - .002)
 many, few = ra.surface(specks, (-.12,) * 3, (.12,) * 3, .0015), ra.surface(specks, (-.12,) * 3, (.12,) * 3, .0015, crumbs=.006)
 told("crumbs go, and the rest stays as it was", len(few.f) < len(many.f) and closed(few) and np.linalg.norm(few.v, axis=1).max() < .101, f"{len(many.f)} {len(few.f)}")

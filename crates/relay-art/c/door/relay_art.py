@@ -2156,6 +2156,73 @@ def _asks(who, f, lo, hi):
     return says, at
 
 
+def _slit(says, o, cell):
+    """A gap in f that is narrower than a cell and so comes out as a row of pits with skin between: (where it is worst, from, to, how wide, metres), or None. Asked of f where the skin is whole
+    beside a pit: solid to both sides under it and air between them, two cells deep, and open air over it, which the bottom of a crease between two bodies has not."""
+    v, f = o.v, o.f
+    if len(f) < 100:
+        return None
+    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+    way = np.stack([np.bincount(f.ravel(), np.repeat(n[:, k], 3), len(v)) for k in range(3)], 1)
+    way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-30)
+    near = np.zeros(len(v), bool)
+    near[f[(np.einsum("ij,ikj->ik", n, way[f]) < .75).any(1)]] = True
+    for _ in range(5):
+        near[f[near[f].any(1)]] = True
+    at = np.flatnonzero(near & (np.linalg.norm(way, axis=1) > .5))        # not where all its faces are nothing
+    dice = np.random.default_rng(1)
+    if len(at) > (most := min(6000, 600 + len(v) // 20)):
+        at = np.sort(dice.choice(at, most, replace=False))
+    if not len(at):
+        return None
+    p, up = v[at], way[at]
+    side = np.cross(up, np.eye(3)[np.abs(up).argmin(1)])
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    other = np.cross(up, side)
+    ways = np.stack([side, other, (side + other) * .5 ** .5, (side - other) * .5 ** .5], 1)
+    steps = np.linspace(-1.2, 1.2, 17)
+
+    def across(i, j, deep):         # f under the skin from one side to the other, for each of i along its way j
+        q = (p[i] - up[i] * deep * cell)[:, None] + ways[i, j][:, None] * (steps * cell)[:, None]
+        return says(q.reshape(-1, 3)).reshape(len(i), -1)
+
+    def between(x):                 # how much of it is air with solid to both sides
+        air = x > 0
+        return np.where(air[:, 0] | air[:, -1], 0, air.sum(1)) * (steps[1] - steps[0])
+    i, j = (x.ravel() for x in np.indices((len(p), 4)))
+    wide = np.full(len(i), 9.)
+    for deep in (1., 2., .5):
+        is_ = between(across(i, j, deep))
+        on = (is_ > 0) & (is_ < 1)
+        i, j, wide = i[on], j[on], np.minimum(wide[on], is_[on])
+        if not len(i):
+            return None
+    over = (p[i] + up[i] * .7 * cell)[:, None] + ways[i, j][:, None] * (np.array([-1.2, 0, 1.2]) * cell)[:, None]
+    on = (says(over.reshape(-1, 3)).reshape(-1, 3) > 0).all(1)
+    i, wide = i[on], wide[on]
+    if not len(i):
+        return None
+    k = np.unique(i)
+    wide = np.array([wide[i == a].min() for a in k]) if len(k) < 2000 else np.full(len(k), np.median(wide))
+    # Of one gap: what lies within six cells of another. A few by themselves are a grain, not a gap.
+    q, left, best = p[k], np.ones(len(k), bool), None
+    while left.any():
+        mine = np.zeros(len(k), bool)
+        new = [int(np.flatnonzero(left)[0])]
+        while len(new):
+            mine[new] = True
+            new = np.flatnonzero(left & ~mine & (((q[:, None] - q[new][None]) ** 2).sum(2).min(1) < (6 * cell) ** 2))
+        left &= ~mine
+        g = q[mine]
+        a = g[((g - g[0]) ** 2).sum(1).argmax()]
+        b = g[((g - a) ** 2).sum(1).argmax()]
+        long_ = np.linalg.norm(a - b)
+        if mine.sum() >= 6 and long_ > 8 * cell and (best is None or long_ > best[0]):
+            best = long_, g[((g - (a + b) / 2) ** 2).sum(1).argmin()], a, b, float(np.median(wide[mine])) * cell
+    return best and best[1:]
+
+
 def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, only=None):
     """The skin of a field of your own, closed: f takes (n, 3) metres and gives n numbers, below 0 inside, about how far the skin is. cell: metres, how fine.
     Where it goes out of lo..hi it is cut flat, and said if that box is only a little too small. crumbs=.005: loose pieces no larger than that go, as noise leaves them. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell.
@@ -2214,6 +2281,10 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
     if steep:
         note["steep"] = "surface: f grows {0:.2g} times as fast as metres do at {1}, and {2:.1f} million places more were asked where it is steep. Fix: divide what is steep there by {0:.2g}".format(*steep)
         _shown({"wrong": [note["steep"]]})
+    if again is None and (slit := _slit(says, o, cell)):
+        a, b, c = (x.round(4).tolist() for x in slit[:3])
+        wrong.append(f"surface: a gap about {slit[3] * 1e3:.2g} mm wide, from {b} over {a} to {c}, is narrower than a cell ({cell * 1e3:.3g} mm): it comes out as a row of pits. Fix: "
+                     f"{cell * 1.2e3:.2g} mm and more, or shut and a line painted or dented in, or a cell under its width")
     if hole is not None:
         wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}

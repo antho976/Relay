@@ -12,6 +12,7 @@
 // run: told 5 10
 // run: told 10 13
 // run: told 13 15
+// run: told 15 17
 // run: still
 // run: through
 // run: eyes
@@ -190,19 +191,22 @@ static void put(Heap *h, int which) {
 typedef struct { const char *is; Paint paint; int shape; } Spoilt;
 static const Spoilt SPOILT[] = {{"blank", PLAIN, 5}, {"blotches", BLOTCHED, 5}, {"edge lines", LINED, 0}, {"dark", BLACK, 0}, {"one colour", SAME, 0},
     {"ignores form", CROSSED, 0}, {"sharp", WORKED, 1}, {"corners", WORKED, 2}, {"enters", WORKED, 3}, {"twins", WORKED, 4},
-    {"open", WORKED, 6}, {"open", WORKED, 7}, {"in the air", WORKED, 8}, {"too fine", THREADS, 5}, {"stretched", WORKED, 9}};
+    {"open", WORKED, 6}, {"open", WORKED, 7}, {"in the air", WORKED, 8}, {"too fine", THREADS, 5}, {"stretched", WORKED, 9}, {"feet", WORKED, 10}, {"feet", WORKED, 11}};
 enum { SPOILTS = sizeof SPOILT / sizeof *SPOILT };
-/// The thing of a shape: 0 and 1 a bench, 2 a pot, 3 a pipe with a branch, 4 a row of stones, 5 a chest; and that chest with a side turned in (6) or gone (7), with two pegs that touch nothing (8), its picture drawn out (9). `bad`: spoilt in its shape.
+/// The thing of a shape: 0 and 1 a bench, 2 a pot, 3 a pipe with a branch, 4 a row of stones, 5 a chest; and that chest with a side turned in (6) or gone (7), with two pegs that touch nothing (8), its picture drawn out (9); a bench with a leg that is short (10) or goes under the floor (11). `bad`: spoilt in its shape.
 static BodyOf *thing(Mem *m, int shape, bool bad, Paint paint) {
     static const char *const NAMES[STUFFS] = {"Oak", "Pine", "Stone"};
     static const float DYE[STUFFS][3] = {{.62f, .45f, .3f}, {.45f, .3f, .2f}, {.5f, .52f, .55f}};
     Heap h = {.m = m, .tight = paint == LINED};
-    if (shape < 2) {
+    if (shape < 2 || shape == 10 || shape == 11) {
         const float b = shape == 1 && bad ? 0.f : .008f;
         for (int k = 0; k < 3; k++) board(&h, v3(1.2f, .13f, .05f), v3(0.f, (float)(k - 1) * .14f, .45f), b, 0, 0.f, 1);
         for (int s = 0; s < 2; s++) {
             board(&h, v3(.07f, .4f, .06f), v3(s ? .45f : -.45f, 0.f, .39f), b, 1, 0.f, 1);
-            for (int t = 0; t < 2; t++) board(&h, v3(.08f, .08f, .36f), v3(s ? .45f : -.45f, t ? .13f : -.13f, .18f), b, 2, 0.f, 1);
+            for (int t = 0; t < 2; t++) {
+                const float by = !bad || s || t ? 0.f : shape == 10 ? .01f : shape == 11 ? -.01f : 0.f;
+                board(&h, v3(.08f, .08f, .36f - by), v3(s ? .45f : -.45f, t ? .13f : -.13f, .18f + .5f * by), b, 2, 0.f, 1);
+            }
         }
     } else if (shape == 2) {
         static const V2 POT[] = {{{0.f, 0.f}}, {{.1f, 0.f}}, {{.15f, .08f}}, {{.17f, .16f}}, {{.15f, .25f}}, {{.1f, .31f}}, {{.12f, .34f}}, {{.1f, .34f}}, {{.08f, .3f}}, {{0.f, .28f}}};

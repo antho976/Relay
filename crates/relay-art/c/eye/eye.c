@@ -6,7 +6,7 @@
 #include "view/folder.h"
 #include "view/view.h"
 
-const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched", "painted eye", "no seat", "drawn on", "strewn"};
+const char *const glance_words[GLANCE_KINDS] = {"blank", "blotches", "edge lines", "enters", "twins", "corners", "sharp", "ignores form", "dark", "one colour", "open", "in the air", "too fine", "stretched", "painted eye", "no seat", "feet", "drawn on", "strewn"};
 
 void glance_number(Glance *e, GlanceKind kind, float is, float most_, const char *what) { if ((size_t)kind < GLANCE_KINDS) e->told[kind] = (GlanceNumber){is, most_, what}; }
 void glance_found(Glance *e, GlanceKind kind, float is, float share_, const char *part, const char *text, V3 at, float near, size_t v) {

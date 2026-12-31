@@ -342,6 +342,23 @@ static void planted(unsigned threads) {
     l = sound(m);
     for (int i = 0; i < 3; i++) box(m, &l.p[0], v3(i ? -.5f : .5f, i == 2 ? .4f : -.4f, i ? 0.f : .005f), v3(i ? -.45f : .55f, i == 2 ? .45f : -.35f, .1f), 1, false, .3f + .17f * (float)i);
     { Told o = {0}; const Bytes b = written(m, &l, NULL, false, NULL); told(m, &b, threads, &o); const ProbeFind *f = found(&o, "foot"); hold(f && fabsf(AT(f->at, 0).much - .005f) < 1e-4f, "a short leg is not told of"); }
+    // One of four that goes 1 cm under what the others stand on, and none where they stand level.
+    for (int low = 0; low < 2; low++) {
+        l = sound(m);
+        l.n = 0;
+        Part p = {.name = "table"};
+        box(m, &p, v3(-.5f, -.5f, .4f), v3(.5f, .5f, .5f), 1, false, .1f);
+        for (int i = 0; i < 4; i++) {
+            const float x = i & 1 ? .4f : -.5f, y = i & 2 ? .4f : -.5f;
+            box(m, &p, v3(x, y, low && !i ? -.01f : 0.f), v3(x + .1f, y + .1f, .41f), 1, false, .2f + .15f * (float)i);
+        }
+        PUSH(m, l, p);
+        Told o = {0};
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        told(m, &b, threads, &o);
+        const ProbeFind *f = found(&o, "foot");
+        hold(low ? f && fabsf(AT(f->at, 0).much - .01f) < 1e-4f : !f, low ? "a foot under the floor is not told of" : "level feet are told of");
+    }
 
     const Bytes right = bumps(m, 512, false, false), green = bumps(m, 512, true, false), both = bumps(m, 512, false, true);
     l = sound(m);
