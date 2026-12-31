@@ -1,4 +1,5 @@
 // The way a line or a band takes over bodies when it is drawn taut: never through them, straight over hollows, and where it leaves them. Many rays at once.
+#include "base/sort.h"
 #include "forge/in.h"
 #include "drape/taut.h"
 #include <float.h>
@@ -186,9 +187,90 @@ static void first_way(const Taut *t, V3s places, const V3 *out, bool closed, Lai
     *to = l;
 }
 
-static Bvh tree_of(Mem *m, const Mesh *on, size_t many, unsigned threads) {
+typedef struct { size_t from, to; } Run;       // the triangles of one mesh among all
+/// A number for each triangle that all of its loose piece share, and for each such number whether that piece is open somewhere. Points of one place are one.
+static void loose_of(Mem *m, const Tri3s *all, Run r, unsigned threads, Ids *piece, Flags *open) {
+    const size_t n = (r.to - r.from) * 3;
+    Ids no = MANY_OF(Ids, n, i, (uint32_t)i), up = MANY_OF(Ids, n / 3, i, (uint32_t)i);
+    Keyeds by = {0}, spare = {0};
+    #define PLACE(i) all->p[r.from + (i) / 3].p[(i) % 3]
+    for (size_t i = 0; i < n; i++) {
+        uint64_t key = 0;
+        for (int k = 0; k < 3; k++) { const float x = PLACE(i).c[k] + 0.f; uint32_t b; memcpy(&b, &x, 4); key = (key ^ b) * 0x9e3779b97f4a7c15u; key ^= key >> 29; }
+        PUSH(m, by, (Keyed){key, (uint32_t)i});
+    }
+    sort_keyed(m, &by, &spare, threads);
+    for (size_t i = 1; i < n; i++) if (by.p[i].key == by.p[i - 1].key) AT(no, by.p[i].v) = AT(no, by.p[i - 1].v);
+    #undef PLACE
+    by.n = 0;
+    for (size_t i = 0; i < n; i++) { const uint32_t a = AT(no, i), b = AT(no, i % 3 == 2 ? i - 2 : i + 1); PUSH(m, by, (Keyed){a == b ? UINT64_MAX : (uint64_t)(a < b ? a : b) << 32 | (a < b ? b : a), (uint32_t)i}); }
+    sort_keyed(m, &by, &spare, threads);
+    #define TOP(x) ({ uint32_t t_ = (x); while (AT(up, t_) != t_) t_ = AT(up, t_) = AT(up, AT(up, t_)); t_; })
+    for (size_t i = 1; i < n; i++) if (by.p[i].key == by.p[i - 1].key && by.p[i].key != UINT64_MAX) { const uint32_t a = TOP(by.p[i].v / 3), b = TOP(by.p[i - 1].v / 3); AT(up, a < b ? b : a) = a < b ? a : b; }
+    SIZED(m, *open, n / 3); FILL(*open, 0);
+    for (size_t i = 0; i < n; i++) if (by.p[i].key != UINT64_MAX && (!i || by.p[i - 1].key != by.p[i].key) && (i + 1 == n || by.p[i + 1].key != by.p[i].key)) AT(*open, TOP(by.p[i].v / 3)) = 1;
+    SIZED(m, *piece, n / 3);
+    for (size_t i = 0; i < n / 3; i++) AT(*piece, i) = TOP((uint32_t)i);
+    #undef TOP
+}
+/// An open sheet that lies on a body looks the way the body does there, whichever way it was made: from its back a line would be taken to lie within it, and be put out farther each time.
+static void sheets_out(Tri3s *all, const Run *of, size_t many, unsigned threads) {
+    enum { SOME = 2000 };
+    Mem own;
+    mem_open(&own);
+    Mem *m = &own;
+    LIST(Ids, Lists); LIST(Flags, Marks);
+    Lists pieces = {0}; Marks opens = {0};
+    Tri3s shut = {0}, under = {0};
+    bool any = false;
+    for (size_t i = 0; i < many; i++) {
+        Ids piece; Flags open;
+        piece = (Ids){0}; open = (Flags){0};
+        loose_of(m, all, of[i], threads, &piece, &open);
+        for (size_t t = 0; t < piece.n; t++) {
+            const bool is = AT(open, AT(piece, t));
+            any |= is;
+            if (!is) PUSH(m, shut, AT(*all, of[i].from + t));
+            if (!is || !i) PUSH(m, under, AT(*all, of[i].from + t));
+        }
+        PUSH(m, pieces, piece); PUSH(m, opens, open);
+    }
+    if (!any || !under.n) { mem_close(&own); return; }
+    const Bvh g[2] = {bvh_on(m, shut, threads), bvh_on(m, under, threads)};           // the first thing it lies on, open or not, says which way out is, but not of itself
+    for (size_t i = 0; i < many; i++) {
+        const Bvh *on = &g[i > 0];
+        const Ids piece = AT(pieces, i);
+        if (!on->tris.n) continue;
+        Ids count = MANY_OF(Ids, piece.n, t, 0u), nth = MANY_OF(Ids, piece.n, t, 0u);
+        Floats side = MANY_OF(Floats, piece.n, t, 0.f), sum = MANY_OF(Floats, piece.n, t, 0.f);
+        Box3s box = MANY_OF(Box3s, piece.n, t, ((Box3){v3(FLT_MAX, FLT_MAX, FLT_MAX), v3(-FLT_MAX, -FLT_MAX, -FLT_MAX)}));
+        for (size_t t = 0; t < piece.n; t++) {
+            const uint32_t p = AT(piece, t);
+            AT(count, p)++;
+            for (int k = 0; k < 3; k++) for (int c = 0; c < 3; c++) { const float x = AT(*all, of[i].from + t).p[k].c[c]; Box3 *b = &AT(box, p); b->lo.c[c] = leastf(b->lo.c[c], x); b->hi.c[c] = mostf(b->hi.c[c], x); }
+        }
+        for (size_t t = 0; t < piece.n; t++) {
+            const uint32_t p = AT(piece, t);
+            if (!AT(AT(opens, i), p) || AT(nth, p)++ % (AT(count, p) / SOME + 1)) continue;
+            const Tri3 q = AT(*all, of[i].from + t);
+            const V3 w = cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0])), mid = mul(add(q.p[0], add(q.p[1], q.p[2])), 1.f / 3.f);
+            Near at;
+            AT(sum, p) += len(w);
+            if (bvh_nearest(on, mid, len(sub(AT(box, p).hi, AT(box, p).lo)), &at)) AT(side, p) += dot(w, side_of(on, at.tri));
+        }
+        for (size_t t = 0; t < piece.n; t++) {
+            const uint32_t p = AT(piece, t);
+            if (AT(side, p) < -.3f * AT(sum, p)) { Tri3 *q = &AT(*all, of[i].from + t); const V3 x = q->p[1]; q->p[1] = q->p[2]; q->p[2] = x; }
+        }
+    }
+    mem_close(&own);
+}
+static Bvh tree_of(Mem *m, const Mesh *on, size_t many, bool sheets, unsigned threads) {
     Tri3s all = {0};
-    for (size_t i = 0; i < many; i++) { const Mesh o = mesh_triangulate(m, &on[i]); const Tri3s t = mesh_tri3s(m, o.at, o.corners); for (size_t k = 0; k < t.n; k++) PUSH(m, all, AT(t, k)); }
+    LIST(Run, Runs);
+    Runs of = {0};
+    for (size_t i = 0; i < many; i++) { const Mesh o = mesh_triangulate(m, &on[i]); const Tri3s t = mesh_tri3s(m, o.at, o.corners); PUSH(m, of, (Run){all.n, all.n + t.n}); for (size_t k = 0; k < t.n; k++) PUSH(m, all, AT(t, k)); }
+    if (sheets && many > 1) sheets_out(&all, of.p, many, threads);
     return bvh_new(m, all, threads);
 }
 static bool there(V3 p) { for (int k = 0; k < 3; k++) if (!(fabsf(p.c[k]) < 1e5f)) return false; return true; }
@@ -200,7 +282,7 @@ Why drape_taut(Mem *mem, const Mesh *on, size_t many, V3s places, const V3 *out,
     if (out && !(there(*out) && len(*out) > 1e-6f)) return "out is a direction";
     Mem own;
     mem_open(&own);
-    const Bvh g = tree_of(&own, on, many, threads);
+    const Bvh g = tree_of(&own, on, many, true, threads);
     const Taut t = {&own, g.tris.n ? &g : NULL, wide, gap};
     const V3 o = out ? unit(*out) : NO_AXIS;
     Laid l;
@@ -215,6 +297,15 @@ Why drape_taut(Mem *mem, const Mesh *on, size_t many, V3s places, const V3 *out,
         PUSH(mem, to->out, l.n.p[i]);
         PUSH(mem, to->off, off);
         PUSH(mem, to->along, to->long_);
+        const V3 u = l.n.p[i], side = cross(u, goes(&l, i));
+        const float reach = mostf(wide, 0.05f), AT_[5] = {0.f, -0.48f, 0.48f, -0.24f, 0.24f};
+        float over = INFINITY;
+        Hit h;
+        for (int k = 0; t.g && k < 5; k++) if (bvh_ray(t.g, add(mad(l.p.p[i], side, AT_[k] * wide), mul(u, reach)), neg(u), reach * 2.f, &h)) over = leastf(over, h.t - reach);
+        PUSH(mem, to->over, over);
+        // Within something: its other side is what one sees looking out, and the nearest of it looks away too.
+        const bool in = off < FLT_MAX && bvh_ray(t.g, l.p.p[i], u, 10.f, &h) && dot(side_of(t.g, h.tri), u) > 0.f && dot(sub(l.p.p[i], q.at), side_of(t.g, q.tri)) < 0.f;
+        PUSH(mem, to->in, in ? q.d : 0.f);
         if (i + 1 < n || closed) to->long_ += len(sub(l.p.p[(i + 1) % n], l.p.p[i]));
     }
     mem_close(&own);
@@ -252,7 +343,7 @@ DrapeHit *drape_rays(Mem *mem, const Mesh *on, size_t many, V3s from, V3s way, f
     size_t ends[DRAPE_BODIES], all = 0, cap = 0;
     if (many > DRAPE_BODIES || (way.n && way.n != from.n)) give_up("rays that were not looked at first");
     for (size_t i = 0; i < many; i++) { const Mesh o = mesh_triangulate(&own, &on[i]); ends[i] = all += o.corners.n / 3; }
-    const Bvh g = tree_of(&own, on, many, threads);
+    const Bvh g = tree_of(&own, on, many, false, threads);
     DrapeHit *to = mem_grow(mem, NULL, &cap, from.n + 1, sizeof *to);
     Rays r = {&g, from, way, far, to, ends, many};
     share(from.n, 1024, threads, rays, &r);
