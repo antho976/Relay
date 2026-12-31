@@ -1066,8 +1066,9 @@ shut_ = ra.opening(plain_, up_, low_, thick=.006, roll=.002, into=hall_, part=0,
 told("an opening shut is a crease and no hole", (shut_(line_ * .97) < 0).all() and 0 < shut_(line_).max() < .0025 and shut_(line_ * 1.02).min() < 0 < plain_(line_ * 1.02).min(), (shut_(line_ * .97).max(), shut_(line_).max(), shut_(line_ * 1.02).min()))
 ball_ = ((.03, -.075, .02), .02)
 eyes_ = ra.opening(plain_, up_ * .45 + [.03, .02], low_ * .45 + [.03, .02], ball=ball_, thick=.002, mirror=True, over=[(0, 0), (.004, .0005), (.008, -.001), (.014, 0)])
+near_ = ra.opening(plain_, up_ * .3 + [.013, 0], low_ * .3 + [.013, 0], thick=.006, into=lambda p: ra.balls(p, (.008, -.07, 0), .015), mirror=True)
 lash_, out_, away_ = eyes_.along("upper", 9, ends=.2)
-told("lids lie on the ball, as thick as said, and on both sides", np.abs(np.linalg.norm(lash_[1:] - ball_[0], axis=1) - .022).max() < .0003 and np.abs(np.linalg.norm(out_, axis=1) - 1).max() < 1e-6 and away_[:, 2].min() > .5 and off(eyes_(.1 * way_), eyes_(way_ * [-.1, .1, .1])) < 1e-6 and eyes_(np.array([ball_[0]]))[0] > .015,
+told("lids lie on the ball, as thick as said, and on both sides", np.abs(np.linalg.norm(lash_[1:] - ball_[0], axis=1) - .022).max() < .0003 and np.abs(np.linalg.norm(out_, axis=1) - 1).max() < 1e-6 and away_[:, 2].min() > .5 and off(eyes_(.1 * way_), eyes_(way_ * [-.1, .1, .1])) < 1e-6 and off(near_(.09 * way_), near_(way_ * [-.09, .09, .09])) < 1e-6 and eyes_(np.array([ball_[0]]))[0] > .015,
      (np.linalg.norm(lash_ - ball_[0], axis=1) - .022, away_[:, 2].min()))
 edge_, side_, share_ = eyes_.near(lash_ * [-1, 1, 1])
 told("how near an edge is, on the other side too", np.abs(edge_).max() < 1e-3 and np.abs(share_ - np.linspace(.2, .8, 9)).max() < .1, (edge_, side_, share_))
@@ -1077,6 +1078,8 @@ for what, o_ in (("a maw", maw_), ("a shut one", shut_), ("eyes", eyes_), ("one 
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.opening(plain_, up_, low_, thick=.006, into=lambda p: ra.balls(p, (0, 0, 0), .02)), ra.opening(plain_, up_, low_ + [(0, 0), (0, .03), (0, 0), (0, 0), (0, 0)], thick=.006), ra.opening(plain_, up_, low_ + [.02, 0], thick=.006)
 told("an opening that is wrong", all(x in said_.getvalue() for x in ("ends on a floor", "above the upper one", "mm apart")), said_.getvalue())
+even_ = ra.melt(plain_, lambda p: ra.balls(np.c_[np.abs(p[:, 0]), p[:, 1:]], (.05, -.07, .04), (.02, .03, .035)), .03)
+told("what is even stays so when it is melted", max(off(even_(.11 * way_), even_(way_ * [-.11, .11, .11])), off(ra.melt(even_, eyes_, .02)(.1 * way_), ra.melt(even_, eyes_, .02)(way_ * [-.1, .1, .1]))) < 1e-6)
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
 # Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.

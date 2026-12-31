@@ -2649,7 +2649,7 @@ class carve:
                 a, b = np.where(out, c, a), np.where(out, b, c)
             x[flat, 1] = np.where(hit, (a + b) / 2, where)
             far[flat] = np.where(hit, np.inf, far[flat])
-        e = np.float64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]])
+        e = np.float64([[2 ** .5, 0, 1], [-2 ** .5, 0, 1], [0, 2 ** .5, -1], [0, -2 ** .5, -1]])        # alike to both sides, as in melt()
 
         def ways(p, by):
             return f((p + e[:, None] * by[:, None]).reshape(-1, 3)).reshape(4, -1).T @ e / (4 * by)[:, None]
@@ -3141,6 +3141,7 @@ class opening:
         bow = m[n // 2] - (m[0] + m[-1]) / 2
         deep = float(np.clip(2 * np.linalg.norm(bow) / max(np.linalg.norm(go), 1e-12) - 1, 0, 1)) * 2
         self.front = _unit(self.front + deep * _unit(bow))
+        self.front = _unit(self.front - deep / 2 * (self.front @ go) * go / max(go @ go, 1e-30))
         go = go - self.front * (go @ self.front)
         self.go = go = _unit(go) if np.linalg.norm(go) > .02 * long else _unit(np.cross(self.front, (a - b).sum(0)))
         self.up = np.cross(go, self.front)
@@ -3360,9 +3361,11 @@ class opening:
         d = np.array(_numbers("opening", "f", self.f(q), np.float32))
         if d.shape != q.shape[:1]:
             raise Wrong(f"opening: f gave {d.shape} for {q.shape} places, and it is to be one number each")
-        d = self._cut(q, d)
-        if self.mirror:
-            d = self._cut(q * np.array([-1, 1, 1], q.dtype), d)
+        if self.mirror:         # both from the same skin, neither first: where they lie close the two stay alike
+            a, b = self._cut(q, d.copy()) - d, self._cut(q * np.array([-1, 1, 1], q.dtype), d.copy()) - d
+            d = d + np.maximum(np.maximum(a, b), 0) + np.minimum(np.minimum(a, b), 0)
+        else:
+            d = self._cut(q, d)
         return d.reshape(p.shape[:-1])
 
     def near(self, p):
@@ -3685,7 +3688,9 @@ class _Melted:
         if len(near[0]):
             # Which way each runs, by four places r / 2 off: so far, that an edge of a or b moves the answer slowly and leaves no step.
             q, far = p[near], k[near]
-            t = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]] if p.shape[-1] == 3 else [[1, 1], [1, -1], [-1, 1], [-1, -1]], p.dtype)
+            # The four stand alike to the left and right, front and back: else the two halves of an even face were rounded unlike.
+            w = 2 ** .5
+            t = np.array([[w, 0, 1], [-w, 0, 1], [0, w, -1], [0, -w, -1]] if p.shape[-1] == 3 else [[1, 1], [1, -1], [-1, 1], [-1, -1]], p.dtype)
             at = (q + t[:, None] * (far * np.float32(.5 / 3 ** .5))[:, None]).reshape(-1, p.shape[-1])
             x, y = (np.moveaxis(np.tensordot(t, _numbers("melt", "a", f._plain(at) if isinstance(f, _Melted) else f(at), np.float32).reshape(4, -1), (0, 0)), 0, -1) for f in (self.a, self.b))
             both = np.maximum(np.einsum("ij,ij->i", x, y), 0)
