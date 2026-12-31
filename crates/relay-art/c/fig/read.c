@@ -350,10 +350,10 @@ static bool corners(In *in, const Json *prim, const Json *at, const Xf *put, con
     double turn[3][3];
     xf_ways(put, turn);
     bool mirrored = xf_size(put) < 0.;
-    // Lists are made as long as the greatest of these: it is one the file has, or the first where it has none.
+    // Lists are made as long as the greatest of these. One the file does not name is a material with no name, but not the four thousand millionth.
     const uint64_t named = json_u64_or(json_get(prim, "material"), 0);
     const size_t have = many(listed(in, "materials"));
-    if (named && named >= have) return no(&in->f, rig_words(m, "a surface is of material %llu, and the file has %zu", (unsigned long long)named, have));
+    if (named >= have && named > 65535) return no(&in->f, rig_words(m, "a surface is of material %llu, and the file has %zu", (unsigned long long)named, have));
     uint32_t mat = (uint32_t)named;
     size_t far = 0;
     for (size_t i = 0; i + 2 < idx->n; i += 3) for (size_t k = 0; k < 3; k++) if (AT(*idx, i + k) >= far) far = AT(*idx, i + k) + (size_t)1;
