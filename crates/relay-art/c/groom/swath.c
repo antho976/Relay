@@ -3,8 +3,9 @@
 #include "groom/swath.h"
 #include "groom/in.h"
 #include "mesh/bvh.h"
+#include "mesh/winding.h"
 
-enum { KINDS = 8, HUES = 8, WIDE_PX = 256, HIGH_PX = 1024, FINE = 8, MOST_NA = 65, MOST_NT = 160, FEW_PTS = 8, MOST_PTS = 40 };
+enum { KINDS = 8, HUES = 8, WIDE_PX = 256, HIGH_PX = 1024, FINE = 8, MOST_NA = 65, MOST_NT = 400, MOST_UN = 240, FEW_PTS = 8, MOST_PTS = 40 };
 /// The pictures of one hue: the closed body, full strips, strips one sees through, few hairs, single ones.
 enum { SOLID, DENSE, TIGHT, MID, MID2, THIN, THIN2, WISP };
 #define WIDEST 0.018f                                           /* a strip as wide as this lies as high as is said below; a narrower one lower */
@@ -23,7 +24,7 @@ typedef struct { float c[6]; } Hue;
 LIST(Hue, Hues);
 typedef struct { V3 color; float high, a; } Dot_;
 LIST(Dot_, Dots);
-typedef struct { const GroomSwathed *o; const GroomSwathWith *with; const Bvh *skin; const V3s *ways; Bodies all; Hue mid[HUES]; size_t hues, sets; Ids hue; float hair_px; GroomSwathes *out; } Work;
+typedef struct { const GroomSwathed *o; const GroomSwathWith *with; const Bvh *skin; const V3s *ways; const Winding *round_; Bodies all; Hue mid[HUES]; size_t hues, sets; Ids hue; float hair_px; GroomSwathes *out; } Work;
 
 static float bell(uint32_t seed, uint32_t i, uint32_t k) { return 2.f * chance(seed, i, k); }       // about as far from 0 as 1
 static float among(float lo, float hi, uint32_t seed, uint32_t i, uint32_t k) { return lo + (hi - lo) * luck_of(seed, i, k); }
@@ -41,8 +42,8 @@ static float ground_at(const Work *w, V3 p, V3 *up) {
     if (!w->ways->n || !bvh_nearest(w->skin, p, FLT_MAX, &n)) return 1e3f;
     const V3 face = AT(*w->ways, n.tri), off = sub(p, n.at);
     const float d = len(off);
-    // Beside the rim of an open skin, under a neck, it is not in it.
-    const bool out = dot(off, face) >= -0.5f * d;
+    // Beside the rim of an open skin, under a neck, it is not in it; nor is a tail that hangs far below the sharp edge of a bust, where the nearest face looks anywhere.
+    const bool out = dot(off, face) >= -0.5f * d || (d > 0.003f && !(winding_at(w->round_, p) > 0.5f));
     *up = d > 0.004f && out ? mul(off, 1.f / d) : face;
     return out ? d : -d;
 }
@@ -123,8 +124,12 @@ static void body_some(void *of, size_t from, size_t to) {
         // Lines that lie in no order: then the body goes through itself.
         double turned = 0., whole_ = 0.;
         V3 at = v3(0.f, 0.f, 0.f);
-        // By how the ways of cells that are next to each other go; near a parting, where lines come together, nothing is said by that.
+        // By how the ways of cells that are next to each other go; near a parting, or where they are gathered to be tied, lines come together and nothing is said by that.
+        Floats across = {0};
+        float widest = 0.f;
+        for (size_t j = 0; j < b->nt; j++) { float d = 0.f; for (size_t i = 0; i + 1 < b->na; i++) d += len(sub(ON(b, at, i + 1, j), ON(b, at, i, j))); PUSH(&own, across, d); widest = mostf(widest, d); }
         for (size_t i = 0; i + 2 < b->na; i++) for (size_t j = b->nt / 4; j + 1 < b->nt; j++) {
+            if (AT(across, j) < 0.3f * widest) continue;
             V3 way[2];
             for (size_t k = 0; k < 2; k++) way[k] = cross(sub(ON(b, at, i + k + 1, j), ON(b, at, i + k, j)), sub(ON(b, at, i + k, j + 1), ON(b, at, i + k, j)));
             const float a = len(way[0]), c = len(way[1]);
@@ -187,7 +192,7 @@ static void planned(Mem *m, const GroomSwathed *o, Body *b) {
     b->nt = between(place((double)(24.f + 8.f * b->turns)), 24, MOST_NT);
     b->runs = b->round_ ? 2 * between(place((double)(b->wid / 0.038f + 0.5f)), 1, 20) : between(place((double)(b->wid / 0.019f + 0.5f)), 1, 40);
     b->ua = b->runs * (b->wid > 0.06f ? between(place(ceil((double)(b->wid / (float)b->runs / 0.009f))), 1, 4) : most_of(2, place(ceil(8. / (double)b->runs))));
-    b->un = between(place((double)((float)seg * b->pieces + 0.5f)), 4, 120);
+    b->un = most_of(between(place((double)((float)seg * b->pieces + 0.5f)), 4, 120), least_of(place((double)(b->turns / 0.3f)), MOST_UN));
     SIZED(m, b->line, b->na);
     SIZED(m, b->at, b->na * b->nt);
     SIZED(m, b->up, b->na * b->nt);
@@ -418,23 +423,34 @@ static void strip_on(Mem *m, Mem *own, const Work *w, const Body *b, const Layer
     }
     netted(m, w->out, &g, rows + 1, l->cols);
 }
+/// How many corners what is under it has across and along when it is to do with less of them, 0 none less, 1 the least that holds.
+static void spared(const Body *b, float less, size_t *ua, size_t *un) {
+    const size_t per = b->ua / b->runs, few = b->round_ ? most_of(place(ceil(6. / (double)b->runs)), 1) : b->wid > 0.06f ? 2 : most_of(place(ceil(4. / (double)b->runs)), 1);
+    *ua = b->runs * most_of(place((double)(mix((float)per, (float)least_of(few, per), less) + 0.5f)), 1);
+    *un = most_of(place((double)((float)b->un * mix(1.f, b->pieces > 1.f && b->round_ ? 0.5f : 0.75f, less) + 0.5f)), 2);
+}
 static void strips(Mem *m, Mem *own, Work *w) {
     GroomSwathes *out = w->out;
     const double tris = (double)w->with->tris;
-    double bases = 0., all = 0., winds = 0., covered = 0., whole_ = 0.;
-    for (size_t i = 0; i < w->all.n; i++) { const Body *b = &AT(w->all, i); const double one = 2. * (double)(b->ua * b->un); bases += one; if (b->pieces > 1.f) winds += one; }
-    // What is under may have most of them, not all: what winds goes in longer pieces first, down to two thirds, and then all.
-    const double coil = winds > 0. ? within((0.45 * tris - (bases - winds)) / winds, 0.65, 1.) : 1., rest = least(0.7 * tris / most(bases - winds * (1. - coil), 1.), 1.);
-    if (rest < 0.9) out->asks = place(ceil((bases - winds * (1. - coil)) / 0.52));
+    double all = 0., under_ = 0.;
+    // What is under goes before what lies on it: it is hair as well, in one piece, and where it is whole little else is missed. Where it would take more than its share it has
+    // fewer corners, as far as those are not seen from an arm's length: half a radian from one to the next where it winds. What lies on a head has more: between two corners it would go into the skin.
+    for (int less = 0; less <= 10; less++) {
+        under_ = 0.;
+        for (size_t i = 0; i < w->all.n; i++) { size_t ua, un; spared(&AT(w->all, i), 0.1f * (float)less, &ua, &un); under_ += 2. * (double)(ua * un); }
+        if (under_ > 0.55 * tris && less < 10) continue;
+        const double rest = least(0.85 * tris / most(under_, 1.), 1.);
+        if (rest < 0.9) out->asks = place(ceil(under_ / 0.7));
+        for (size_t i = 0; i < w->all.n; i++) { Body *b = &AT(w->all, i); spared(b, 0.1f * (float)less, &b->ua, &b->un); b->un = most_of(place((double)b->un * rest), 2); }
+        break;
+    }
     for (size_t i = 0; i < w->all.n; i++) {
-        Body *b = &AT(w->all, i);
-        b->un = between(place((double)b->un * rest * (b->pieces > 1.f ? coil : 1.)), 2, b->un);
+        const Body *b = &AT(w->all, i);
         all += (double)(b->wid * b->long_) * (b->pieces > 1.f ? 0.3 : 1.);
     }
     for (size_t nth = 0; nth < w->all.n; nth++) { const Body *b = &AT(w->all, nth); if (out->tris.n + 2 * b->ua * b->un <= w->with->tris) under(m, own, w, b); }
     for (size_t nth = 0; nth < w->all.n; nth++) {
         const Body *b = &AT(w->all, nth);
-        whole_ += (double)(b->wid * b->long_);
         // Its share of what is left for it and those after it.
         const double weight = (double)(b->wid * b->long_) * (b->pieces > 1.f ? 0.3 : 1.), left = most(tris - (double)out->tris.n, 0.);
         double each = 0.;
@@ -445,7 +461,6 @@ static void strips(Mem *m, Mem *own, Work *w) {
         const float cover = (float)many * 0.6f * b->strip / b->wid / b->pieces;
         Body wide_ = *b;
         if (cover < 3.f && b->pieces <= 1.f) wide_.strip = leastf(b->strip * withinf(3.f / mostf(cover, 0.1f), 1.f, 3.f), mostf(b->strip, 0.3f * b->wid));
-        covered += (double)(cover * wide_.strip / b->strip * b->wid * b->long_);
         for (uint32_t l = 0; l < LAYS; l++) {
             const Layer_ *y = &LAYERS[l];
             const uint32_t id = b->id + 131u * (l + 1u), n = (uint32_t)place(many * (double)y->share_ * (l + 1 == LAYS ? (double)b->s->fly : 1.) + (double)luck_of(id, 0, 40)), by = (uint32_t)(0.618 * (double)n) | 1u;
@@ -464,9 +479,6 @@ static void strips(Mem *m, Mem *own, Work *w) {
             }
         }
     }
-    // Less than once over it is no hair but its bare body.
-    const double over_ = whole_ > 0. ? covered / whole_ : 1.;
-    if (over_ < 1.) out->asks = most_of(out->asks, place(tris * least(2. / most(over_, 0.1), 8.)));
 }
 
 // ---- each hair, for an engine that has them
@@ -545,7 +557,8 @@ void groom_swathes(Mem *m, const GroomSwathed *o, const Mesh *skin, const GroomS
     V3s ways = {0};
     SIZED(&own, ways, tris.n);
     for (size_t i = 0; i < tris.n; i++) { const Tri3 t = AT(tris, i); AT(ways, i) = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))); }
-    Work w = {.o = o, .with = with, .skin = &tree, .ways = &ways, .out = out};
+    const Winding round_ = winding_new(&own, tris, with->threads);
+    Work w = {.o = o, .with = with, .skin = &tree, .ways = &ways, .round_ = &round_, .out = out};
     double strip = 0.;
     float wide_ = 0.f;
     for (size_t i = 0; i < o->of.n; i++) {

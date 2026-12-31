@@ -190,7 +190,7 @@ const char *door_swaths(Door *d) {
     groom_swathes(m, &o, &d->in.p[0].mesh, &(GroomSwathWith){.tris = place(tris), .strands = place(strands), .seed = seed >= 0. && seed < 4e9 ? (uint32_t)seed : 0, .vary = (float)vary, .hairs = real, .threads = d->threads}, &l);
     if (!l.side) return "there is no room between the lines of any sheet: they lie on one another, or are points";
     if (l.crossed != SIZE_MAX) door_note(d, "wrong", jot_fmt(m, l.backward ? "sheets[%zu]: a line at (%.3f, %.3f, %.3f) runs against the one beside it: every line from its root to its tip" : "sheets[%zu] goes through itself at (%.3f, %.3f, %.3f): its lines are to lie side by side, in order", l.crossed, (double)l.where.c[0], (double)l.where.c[1], (double)l.where.c[2]));
-    if (l.asks) door_note(d, "wrong", jot_fmt(m, "tris=%g are few for it: it bends in corners, or its strips do not cover it; tris=%.0f mends it", tris, ceil((double)l.asks / 1000.) * 1000.));
+    if (l.asks) door_note(d, "wrong", jot_fmt(m, "tris=%g are few for it: it bends in corners; tris=%.0f holds from an arm's length", tris, ceil((double)l.asks / 1000.) * 1000.));
     if (real && (why = own_hairs(d, l.hairs, l.many, mat))) return why;
     door_give(d, "v", l.at.p, l.at.n, 1, 3, 'f', 4);
     door_give(d, "f", l.tris.p, l.tris.n, 1, 3, 'u', 4);
