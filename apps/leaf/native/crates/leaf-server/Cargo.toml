@@ -15,6 +15,8 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "http2", "gzip"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 tiny_http = "0.12"
+# JSON answers gzipped for the phone.
+flate2 = "1"
 # Room left on the data's disk (watch.rs: statvfs).
 libc = "0.2"
 # Re-encoding downloaded pages smaller (squeeze.rs): decode with image, encode lossy WebP with

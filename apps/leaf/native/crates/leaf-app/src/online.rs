@@ -1,13 +1,17 @@
 //! Whether the server answers, and what the app says when it stops. Every live answer says so
-//! ([`crate::net::Done::reach`]): one that could not reach the server (no network, the server off,
-//! a proxy saying it is down) begins a spell out of reach; any answer of the server's ends it.
+//! ([`crate::net::Done::reach`]). One that failed is only a doubt: a source that didn't answer, a
+//! large answer cut on a weak network and a proxy's error page all look alike, and calling each
+//! of them "offline" said offline and back online over and over (2026-12-31). So the server is
+//! pinged (`/v1/ping`, a few bytes), and only [`CONFIRM`] pings failing in a row begin a spell out
+//! of reach; any answer of the server's ends it.
 //! Nothing here asks the platform about the network: the app's own requests already know.
 //!
 //! Once a spell, a calm sheet says "You're offline" over the page (never over a strip or a book
-//! being read: it waits until the reader closes), with Open downloads (My space › Downloads) and
-//! Not now, or only OK when nothing is downloaded. While out of reach the server is tried again
-//! every [`PROBE_NS`] (a light `/v1/status`) and whenever the app comes back to the front; when it
-//! answers, a quiet "Back online" and the open lists are asked again.
+//! being read: it waits until the reader closes; and not again within [`PROMPT_EVERY_NS`]), with
+//! Open downloads (My space › Downloads) and Not now, or only OK when nothing is downloaded. While
+//! out of reach the server is pinged after [`PROBE_NS`], less often the longer it lasts, and
+//! whenever the app comes back to the front; when it answers, the library is asked again, and
+//! "Back online" is said only if the sheet had said offline.
 
 use crate::app::{App, Route};
 use crate::cx;
@@ -16,20 +20,38 @@ use crate::kit;
 use crate::net::Job;
 use crate::theme::{self as t, PAD, ty};
 
-/// Out of reach, the server is tried again this often.
+/// Out of reach, the server is tried again after this long, then twice that, to [`PROBE_MAX_NS`].
 pub const PROBE_NS: u64 = 20_000_000_000;
+const PROBE_MAX_NS: u64 = 120_000_000_000;
+/// Pings that must fail in a row before the server is called out of reach, and their spacing.
+const CONFIRM: u32 = 2;
+const CONFIRM_NS: u64 = 3_000_000_000;
+/// The sheet shows at most this often, however many times the server is lost.
+const PROMPT_EVERY_NS: u64 = 30 * 60_000_000_000;
+/// The library that failed while the server answers is asked for again at most this often.
+const AGAIN_NS: u64 = 60_000_000_000;
 
 #[derive(Default)]
 pub struct State {
-    /// What the last live answer said: Some(true) the server answered, Some(false) it could not be
-    /// reached, None nothing heard yet.
+    /// Some(true) the server answered, Some(false) it is out of reach (confirmed), None nothing
+    /// heard yet.
     pub reach: Option<bool>,
-    /// The prompt has shown in this spell out of reach (it shows once a spell).
+    /// The prompt was due in this spell out of reach (it shows once a spell).
     pub prompted: bool,
     /// The prompt is showing.
     pub open: bool,
-    /// When the server was last tried while out of reach ([`crate::clock::now_ns`]'s clock).
-    probed_ns: u64,
+    /// The sheet said offline in this spell: "Back online" answers it.
+    told: bool,
+    /// When the sheet last showed ([`crate::clock::now_ns`]'s clock).
+    prompt_ns: Option<u64>,
+    /// A ping is out.
+    pinging: bool,
+    /// Pings that failed in a row.
+    missed: u32,
+    /// When the next ping goes, while the server is in doubt or out of reach.
+    next_ns: Option<u64>,
+    /// When the library was last asked again here.
+    again_ns: Option<u64>,
     /// No prompt and no tries (tests of other flows, on a server that isn't there).
     pub off: bool,
 }
@@ -40,41 +62,86 @@ impl State {
     }
 }
 
-/// A live answer came from the server (`reached`), or none could.
+/// A live answer came from the server (`reached`), or it may be out of reach: a ping settles it.
 pub fn heard(app: &mut App, reached: bool) {
     let st = &mut app.st.online;
-    if !reached {
-        if st.reach != Some(false) {
-            st.probed_ns = app.now_ns;
-        }
-        st.reach = Some(false);
-        return;
+    if reached {
+        return answered(app);
     }
-    let back = st.reach == Some(false);
-    st.reach = Some(true);
-    st.prompted = false;
-    st.open = false;
-    if back && !st.off {
-        app.toast("Back online");
-        app.images.retry_failed();
-        if !app.library.loading {
-            app.ask(Job::Library);
-        }
+    if st.off {
+        st.reach = Some(false);
+    } else if !st.offline() && !st.pinging && st.next_ns.is_none() {
+        st.next_ns = Some(app.now_ns);
     }
 }
 
-/// Out of reach: try the server again, `now` or once [`PROBE_NS`] passed since the last try.
-pub fn probe(app: &mut App, now: bool) {
-    let st = &app.st.online;
-    if st.off || !st.offline() || app.server.is_none() {
+/// The server at `base` answered a ping, or didn't.
+pub fn pinged(app: &mut App, base: &str, ok: bool) {
+    let now = app.now_ns;
+    let mine = app.server.as_ref().is_some_and(|s| s.base == base);
+    let st = &mut app.st.online;
+    st.pinging = false;
+    if !mine {
+        // The server was changed meanwhile: the new one is asked instead.
+        st.next_ns = Some(now);
         return;
     }
-    let due = st.probed_ns + PROBE_NS;
+    if ok {
+        answered(app);
+        // What failed was one request, not the server: once more, a while apart.
+        let due = app.st.online.again_ns.is_none_or(|at| now >= at + AGAIN_NS);
+        if due && app.library.error.is_some() && !app.library.loading {
+            app.st.online.again_ns = Some(now);
+            app.ask(Job::Library);
+        }
+        return;
+    }
+    st.missed += 1;
+    if st.missed < CONFIRM {
+        st.next_ns = Some(now + CONFIRM_NS);
+        return;
+    }
+    st.reach = Some(false);
+    st.next_ns = Some(now + (PROBE_NS << (st.missed - CONFIRM).min(3)).min(PROBE_MAX_NS));
+}
+
+fn answered(app: &mut App) {
+    let now = app.now_ns;
+    let st = &mut app.st.online;
+    let back = st.offline() && !st.off;
+    let told = std::mem::take(&mut st.told);
+    st.reach = Some(true);
+    st.prompted = false;
+    st.open = false;
+    st.missed = 0;
+    st.next_ns = None;
+    if !back {
+        return;
+    }
+    st.again_ns = Some(now);
+    if told {
+        app.toast("Back online");
+    }
+    app.images.retry_failed();
+    if let Some(r) = &mut app.reader {
+        r.retry_counts();
+    }
+    if !app.library.loading {
+        app.ask(Job::Library);
+    }
+}
+
+/// In doubt or out of reach: ping the server, `now` or once it is due.
+pub fn probe(app: &mut App, now: bool) {
+    let st = &mut app.st.online;
+    let Some(due) = st.next_ns else { return };
+    if st.off || st.pinging || app.server.is_none() {
+        return;
+    }
     if now || app.now_ns >= due {
-        app.st.online.probed_ns = app.now_ns;
-        let s = app.server.clone().expect("a server");
-        app.ask(Job::Status(s));
-        app.wake_at(app.now_ns + PROBE_NS);
+        st.pinging = true;
+        st.next_ns = None;
+        app.ask(Job::Ping);
     } else {
         app.wake_at(due);
     }
@@ -91,8 +158,14 @@ pub fn shows_over(route: &Route) -> bool {
 pub fn shows(app: &mut App, route: &Route) -> bool {
     let st = &app.st.online;
     if !st.off && st.offline() && !st.prompted && app.server.is_some() && shows_over(route) && app.saver.scanned() {
-        app.st.online.open = true;
-        app.st.online.prompted = true;
+        let now = app.now_ns;
+        let st = &mut app.st.online;
+        st.prompted = true;
+        if st.prompt_ns.is_none_or(|at| now >= at + PROMPT_EVERY_NS) {
+            st.open = true;
+            st.told = true;
+            st.prompt_ns = Some(now);
+        }
     }
     app.st.online.open && shows_over(route)
 }
@@ -144,6 +217,21 @@ pub fn draw(app: &mut App) {
     } else if close {
         app.st.online.open = false;
     }
+}
+
+/// Tests: the server lost for certain, as after the pings failed.
+#[cfg(test)]
+pub fn lose(app: &mut App) {
+    let base = app.server.as_ref().expect("a server").base.clone();
+    for _ in 0..CONFIRM {
+        pinged(app, &base, false);
+    }
+}
+
+/// Tests: the sheet may show again, as after [`PROMPT_EVERY_NS`].
+#[cfg(test)]
+pub fn forget_prompt(app: &mut App) {
+    app.st.online.prompt_ns = None;
 }
 
 #[cfg(test)]

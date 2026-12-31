@@ -143,7 +143,7 @@ fn main() {
 
     // The autopilot: waits for Suwayomi, sets it up once, then a pass every `tick`.
     let pilot = ctx.clone();
-    let quality: f32 = var("LEAF_WEBP_QUALITY", "60").parse().unwrap_or(60.0);
+    let quality = squeeze::quality();
     let flaresolverr = std::env::var("LEAF_FLARESOLVERR").ok().filter(|v| !v.trim().is_empty());
     let repo = var("LEAF_EXTENSIONS_REPO", suwa::KEIYOUSHI);
     // `leaf-server rebuild <leaf-backup-….json> [--force]`: a lost Suwayomi built again from a

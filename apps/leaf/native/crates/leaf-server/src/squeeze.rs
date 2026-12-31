@@ -43,6 +43,56 @@ pub fn smaller(bytes: &[u8], quality: f32) -> Option<Vec<u8>> {
     ((out.len() as f64) < bytes.len() as f64 * (1.0 - MIN_SAVING)).then(|| out.to_vec())
 }
 
+/// The quality pages are re-encoded at (`LEAF_WEBP_QUALITY`, 60).
+pub fn quality() -> f32 {
+    static Q: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *Q.get_or_init(|| std::env::var("LEAF_WEBP_QUALITY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(60.0))
+}
+
+/// WebP at this many bytes a pixel or fewer is small already: sent as it is, undecoded.
+const SMALL_PER_PX: f64 = 0.12;
+/// A picture of more pixels than this is sent as it is (the memory decoding it takes).
+const MAX_PX: u64 = 40_000_000;
+/// WebP holds no side longer than this.
+const WEBP_MAX: u32 = 16_383;
+/// Covers: the widest a phone's screen shows, and the size worth the work.
+const COVER_W: u32 = 1080;
+const COVER_MIN: usize = 150_000;
+
+/// A page on its way to the phone, no wider than the phone draws it and at [`quality`]: a page
+/// read before it was downloaded, or before [`pass`] came to it, goes as small as the rest. None
+/// when it is small already, or no picture.
+pub fn page(bytes: &[u8]) -> Option<Vec<u8>> {
+    fit(bytes, leaf_proto::PAGE_W, quality())
+}
+
+/// A big cover, as [`page`].
+pub fn cover(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < COVER_MIN { None } else { fit(bytes, COVER_W, 80.0) }
+}
+
+fn fit(bytes: &[u8], max_w: u32, quality: f32) -> Option<Vec<u8>> {
+    let read = || image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok();
+    let r = read()?;
+    let webp = r.format() == Some(image::ImageFormat::WebP);
+    let (w, h) = r.into_dimensions().ok()?;
+    let px = w as u64 * h as u64;
+    if px == 0 || px > MAX_PX || (webp && w <= max_w && bytes.len() as f64 <= px as f64 * SMALL_PER_PX) {
+        return None;
+    }
+    let (nw, nh) = if w > max_w { (max_w, ((h as u64 * max_w as u64 / w as u64) as u32).max(1)) } else { (w, h) };
+    if nh > WEBP_MAX {
+        return None;
+    }
+    // One at a time: each holds a whole decoded page.
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let img = read()?.decode().ok()?;
+    let rgba = if (nw, nh) == (w, h) { img.to_rgba8() } else { image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle) };
+    let out = webp::Encoder::from_rgba(rgba.as_raw(), nw, nh).encode(quality);
+    ((out.len() as f64) < bytes.len() as f64 * (1.0 - MIN_SAVING)).then(|| out.to_vec())
+}
+
 /// One pass over the download folder; `done` says whether a page was already seen.
 pub fn pass(root: &Path, quality: f32, done: &mut dyn FnMut(&str) -> bool, mark: &mut dyn FnMut(&str)) -> Squeezed {
     let mut all = Vec::new();
@@ -99,6 +149,19 @@ mod tests {
         assert_eq!(s.seen.len(), 2);
         assert!(s.seen.contains(&ch.join("1.webp").to_string_lossy().to_string()));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_page_goes_out_no_wider_than_the_phone_draws_it() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_fn(1600, 2400, |x, y| image::Rgba([(x ^ y) as u8, (x / 3) as u8, (y / 5) as u8, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let out = page(&png).expect("smaller");
+        let img = image::load_from_memory(&out).unwrap();
+        assert_eq!((img.width(), img.height()), (800, 1200));
+        assert!(out.len() < png.len());
+        let flat = webp::Encoder::from_rgba(&vec![200u8; 800 * 1200 * 4], 800, 1200).encode(80.0).to_vec();
+        assert!(page(&flat).is_none(), "small already: sent as it is");
+        assert!(page(b"not a picture").is_none() && cover(b"small").is_none());
     }
 
     #[test]

@@ -1149,7 +1149,7 @@ pub fn prune_choice(cached: &[CachedChapter], now_ms: i64, cap: u64, keep: &[i64
 
 /// Pages are kept at most this wide: they are drawn at the screen's width, and the picture atlas
 /// holds three across.
-pub const PAGE_W: u32 = 800;
+pub const PAGE_W: u32 = leaf_proto::PAGE_W;
 /// Tiles are at most this tall: three rows of them fill the 3072 atlas.
 pub const TILE_H: u32 = 1020;
 

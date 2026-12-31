@@ -256,8 +256,9 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
     of reach, a sheet over the page (never over a strip or book being read) says "You're offline"
     with a cloud struck through and "Your downloads still open: 15 chapters on this phone", Open
     downloads (My space › Downloads) and Not now; with nothing downloaded it says so and offers OK.
-    The server is tried again every 20 s (`/v1/status`) and on coming back to the front; when it
-    answers, "Back online" shows as a toast and the library is asked again.
+    A request that failed is settled by pinging the server (`/v1/ping`): two pings failing in a row
+    are out of reach. It is pinged again after 20 s, then less often, and on coming back to the
+    front; when it answers the library is asked again, and "Back online" is said if the sheet was.
   - **The exact place** (`places.rs`): chapter, page and how far down it, kept in `places.json` on
     each page change and at most every 2 s while the strip moves (a thread writes it), and at once
     when the app pauses, stops, loses focus or the reader closes (progress to the server then too;
