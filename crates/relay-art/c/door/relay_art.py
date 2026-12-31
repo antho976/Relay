@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import ctypes, fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, zlib
+import ctypes, fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -697,6 +697,13 @@ class Mesh:
         o = self.copy(v=a["arrays"]["v"], n=None)
         o.told = _shown({k: a[k] for k in ("wrong", "s") if k in a})
         return o
+
+    def taut(self, through, wide=.03, deep=None, spread=None, closed=False, on=(), gap=.0005, step=None):
+        """A strap or cord drawn tight on this mesh (and those of on=) between places it goes through: held at the first and the last, straight over hollows. Its line, evenly apart: p its
+        underside, n the way out, along, off how far it is over the cloth, press how hard (1 / radius: times the pull in N and by wide, N/m2). By point of this mesh: into (n, 3), how far
+        it is pressed in, deep= where it presses hardest, spread= beside it (v + into is the cloth under it); under 0 or 1. The strap's own form is yours: along p and n."""
+        a = _job("taut", [x._arrays() for x in (self, *on)], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
+        return types.SimpleNamespace(**a["arrays"], long=a["long"])
 
     def unwrap(self, size=1024, margin=None, dense=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.

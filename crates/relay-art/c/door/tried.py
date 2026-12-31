@@ -187,6 +187,17 @@ some = [left_out(lambda: ball(80, (.2 * k, .2, .2)).view(photo="ball.png", camer
 told("a ball 15 % too wide on its photograph is told so, in mm, and one that fits is not", not some[0] and not some[2] and all(len(x) == 1 and " wider than the photo: 3" in x[0] and " mm (15 %)" in x[0] for x in (some[1], some[3])), str(some))
 near_ = ball(80, (.2, .2, .2)).view(photo="ball.png", camera=eye_, piece=[480, 260, 540, 300])
 told("a piece of the photograph is shown large with the model's edge on it", near_.shape[1] > 900 and ((near_[..., 0] > 200) & (near_[..., 1] < 90)).sum() > 300, str(near_.shape))
+# A strap drawn tight round a ball, and over two balls: straight between them, harder on the smaller, and the cloth under it goes in with its lining; what is not under it stays.
+big = ball(120, (.1, .1, .1))
+o_ = big.taut([(.1, 0, 0), (0, .1, 0), (-.1, 0, 0), (0, -.1, 0)], wide=.02, deep=.003, closed=True)
+in_ = np.linalg.norm(o_.into, axis=1)
+belt_ = np.abs(big.v[:, 2]) < .009
+told("a strap round a ball presses alike all round, and its cloth goes in", abs(np.median(o_.press) - 10) < .6 and abs(o_.long - 2 * np.pi * .1005) < .01 and abs(np.median(in_[belt_]) - .003) < .0007 and in_[belt_].min() > .0015 and not in_[np.abs(big.v[:, 2]) > .031].any()
+     and (o_.into * big.v).sum(1).max() <= 1e-9, f"{np.median(o_.press):.2f} {o_.long:.4f} {np.median(in_[belt_]) * 1e3:.2f} {in_[belt_].min() * 1e3:.2f}")
+two_ = ball(100, (.1, .1, .1)) + ball(100, (.05, .05, .05), at=(.25, 0, .05))
+o_ = two_.taut([(-.08, 0, .06), (.29, 0, .08)], wide=.02, deep=0)
+mid_ = (o_.p[:, 0] > .09) & (o_.p[:, 0] < .2)
+told("it hangs straight over a hollow and rests on both sides", o_.off[mid_].max() > .02 and o_.press[mid_].max() < 2 and (o_.off < .001).sum() > 5 and len(o_.into) == len(two_.v), f"{o_.off[mid_].max():.3f} {o_.press[mid_].max():.2f} {(o_.off < .001).sum()}")
 # A thin blade with a sharp rim, the heavy one's rows ending raggedly at it: the picture is of the side each pixel is on.
 def disc(rows, n):
     a, k = np.arange(n) * 2 * np.pi / n, len(rows)
