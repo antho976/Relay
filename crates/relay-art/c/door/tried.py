@@ -283,6 +283,25 @@ soft_, over_ = slab((0, 0, 0), (.1, .1, .1)).unwrap(256), slab((-.004, -.004, -.
 soft_.n = (lambda x: x / np.linalg.norm(x, axis=-1, keepdims=True))(soft_.v[soft_.f] - .05).astype(np.float32)
 bent_ = [[x for x in (soft_.bake(over_, 256, want=w), soft_.told.get("wrong", ()))[1]] for w in ("normal", "ao")]
 told("nor is a shade said to be drawn aside, as a normal is", bent_[0] and not bent_[1], str(bent_)[:300])
+# A face: MediaPipe's mean one by its places (its canonical model, centimetres, y up) is a human's in any unit and turn, and what is moved is told; a ready person's head on the mesh too, squeezed and laid flat.
+mean_ = {"root": (0, 3.271, 5.236), "tip": (0, -1.127, 7.476), "base": (0, -2.522, 5.932), "lip": (0, -3.994, 5.98), "chin": (0, -9.403, 4.264)}
+mean_ |= {k + s: (x * w, y, z) for k, (x, y, z) in {"outer": (4.446, 2.664, 3.173), "inner": (1.856, 2.585, 3.758), "mouth": (2.456, -4.343, 4.284), "eye": (3.15, 2.63, 2.7)}.items() for s, w in (("_l", 1), ("_r", -1))}
+lean_ = np.array([[.8, .6, 0], [-.6, .8, 0], [0, 0, 1]])
+said_ = io.StringIO()
+with contextlib.redirect_stderr(said_):
+    some = [ra.face(x) for x in (mean_, {k: lean_ @ v * 10 for k, v in mean_.items()}, {k[-1].upper() + "_" + k[:-2] if k[-2] == "_" else k: np.multiply(v, .01) for k, v in mean_.items()}, mean_ | {"tip": (0, -1.127, 6.3)}, mean_ | {"tail": (0, 0, 0)})]
+told("a mean face is no fault, in any unit, turn or way of naming, and a flat nose is, and a name nobody knows", not some[0] and not some[1] and not some[2] and len(some[3]) == 1 and "the nose's tip stands before its base by 2.6 mm" in some[3][0] and len(some[4]) == 1 and "tail" in some[4][0], str(some))
+told("and a longer nose may be meant", not ra.face(mean_ | {"tip": (0, -1.127, 9.6)}, scale={"tip": 1.5}) and ra.face(mean_ | {"tip": (0, -1.127, 9.6)}))
+open("who.star", "w").write('f = Figure("SK_Who")\nf.human(height=1.7, masc=.4, age=40)\nf.done()\n')
+ra.ask("export", recipe="who.star", dir="who")
+who = ra.read("who/SK_Who.glb")
+part = lambda *w: np.isin(who.mat, [i for i, x in enumerate(who.mats) if x in w])       # noqa: E731
+ball_ = [who.v[np.unique(who.f[part("Eye") & (who.v[who.f].mean(1)[:, 0] * w > 0)])] for w in (1, -1)]
+eyes_ = {"eye" + s: (b.max(0) + b.min(0)) / 2 for s, b in zip(("_l", "_r"), ball_)}
+bare = who.copy(f=who.f[part("Skin", "Head")], mat=None, uv=None, n=None)
+with contextlib.redirect_stderr(said_):
+    some = [ra.face({k: v * w for k, v in eyes_.items()}, ra.Mesh(bare.v * w, bare.f), **o_) for w, o_ in (((1, 1, 1), {}), ((1, 1, 1), {"ball": float(np.ptp(ball_[0][:, 2]) / 2)}), ((1.4, 1, 1), {}), ((1, .3, 1), {}), ((1.5, 1, 1), {"drawn": True}))]
+told("a head of the ready kind is no fault; one squeezed, and one laid flat, are told so, and a drawn one in a line at most", not some[0] and not some[1] and any("squeezed flat" in x for x in some[2]) and any("flat mask" in x for x in some[3]) and len(some[4]) == 1, str(some))
 # A ball on a photograph of white ground, by its camera: how far a wider one leaves it is said in millimetres, of a mesh as of its field; and of one that fits nothing.
 photo_ = np.full((600, 800, 3), 255, np.uint8)
 y_, x_ = np.mgrid[:600, :800] + .5
@@ -1018,7 +1037,8 @@ for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1
                          ("sheets with no room", lambda: low.strands("fur", sheets=np.tile(low.v[:1, None], (1, 4, 5, 1))), "no room between"), ("locks that are points", lambda: low.strands("fur", locks=np.tile(low.v[:4, None], (1, 5, 1))), "every lock is a point"), ("locks and lines", lambda: low.strands("fur", locks=np.zeros((4, 5, 3)), lines=np.zeros((4, 5, 3))), "each in a call"),
                          ("real grass", lambda: low.strands("grass", real=True), "real=True goes with fur"), ("smooth below nothing", lambda: low.smooth(-1), "metres, over 0"), ("fur longer than the body", lambda: low.strands(length=2), "longer than all it grows on"),
                          ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
-                         ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
+                         ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("a face of nothing", lambda: ra.face({"horn": (0, 0, 1)}), "none of the places"), ("a face with one side", lambda: ra.face({"eye_l": (0, 0, 1)}), "both sides"), ("a place that is none", lambda: ra.face({"eye_l": (0, 1)}), "one place"), ("eyes at one place", lambda: ra.face({"eye_l": (0, 0, 1), "eye_r": (0, 0, 1)}), "are one place"),
+                         ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
                          ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),
                          ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
