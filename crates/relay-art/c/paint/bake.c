@@ -2,6 +2,7 @@
 #include "paint/bake.h"
 #include "paint/curve.h"
 #include "paint/rim.h"
+#include "paint/whose.h"
 #include <float.h>
 #include "base/sort.h"
 
@@ -84,6 +85,26 @@ static V3 nearest(const Placed *q, V3 s, float x, float y) {
     return at;
 }
 
+/// How many pixels a place of a face lies in from the nearest of its sides.
+static float in_from(const Placed *q, V3 s) {
+    const V2 a = q->p[0], b = q->p[1], c = q->p[2];
+    const float twice = fabsf((b.c[0] - a.c[0]) * (c.c[1] - a.c[1]) - (b.c[1] - a.c[1]) * (c.c[0] - a.c[0]));
+    float least_ = FLT_MAX;
+    for (int k = 0; k < 3; k++) {
+        const V2 e = q->p[(k + 1) % 3], f = q->p[(k + 2) % 3];
+        const float x = f.c[0] - e.c[0], y = f.c[1] - e.c[1];
+        least_ = leastf(least_, s.c[k] * twice / mostf(sqrtf(x * x + y * y), 1e-9f));
+    }
+    return least_;
+}
+/// A ray's way no flatter than 60 degrees off how its place is shaded, which goes on from face to face but for a hard edge. With all faces in it the way out of a blade's edge lies along the blade: such a ray meets the edge itself
+/// and not the side its pixel is on, three pixels wide and as each triangle of that edge happens to face. (The way out of a box's corner is 55 off.)
+static V3 no_flatter(V3 out, V3 flat) {
+    const float up = dot(out, flat);
+    if (up >= .5f || len(flat) < .5f) return out;
+    const V3 along = unit(sub(out, mul(flat, up)));
+    return len(along) > .5f ? add(mul(flat, .5f), mul(along, .8660254f)) : flat;
+}
 Spot bake_spot(const Model *m, uint32_t face, size_t side, float x, float y, bool on, V3 *out) {
     const Layout *l = m->layout;
     const Mesh *mesh = m->mesh;
@@ -102,11 +123,24 @@ Spot bake_spot(const Model *m, uint32_t face, size_t side, float x, float y, boo
     size_t f = (size_t)face * 3;
     const uint32_t *v = &mesh->corners.p[f];
     const V2 *fl = &l->flat.p[f];
+    const V3 shaded = unit(m->normal ? blend(m->normal[f], m->normal[f + 1], m->normal[f + 2], h) : unit(face_way(mesh, face)));
+    V3 way = {{0.f, 0.f, 0.f}};
+    if (out) {
+        way = unit(blend(m->out.p[v[0]], m->out.p[v[1]], m->out.p[v[2]], h));
+        // On a blade's edge itself there is neither side: what goes on past it is what lies a pixel in from there.
+        if (on && dot(way, shaded) < .5f && in_from(&q, h) < 1.f) {
+            float dx = 0.f, dy = 0.f;
+            for (int k = 0; k < 3; k++) { dx += q.p[k].c[0] * (1.f / 3.f - h.c[k]); dy += q.p[k].c[1] * (1.f / 3.f - h.c[k]); }
+            const float t = leastf(1.f / mostf(sqrtf(dx * dx + dy * dy), 1e-6f), 1.f);
+            for (int k = 0; k < 3; k++) s.c[k] = h.c[k] + (1.f / 3.f - h.c[k]) * t;
+        }
+        way = no_flatter(way, shaded);
+    }
     Spot o = {.p = blend(mesh->at.p[v[0]], mesh->at.p[v[1]], mesh->at.p[v[2]], s),
-        .n = unit(m->normal ? blend(m->normal[f], m->normal[f + 1], m->normal[f + 2], h) : unit(face_way(mesh, face))),
+        .n = shaded,
         .part = m->part ? m->part[face] : 0, .leaf = m->leaf ? m->leaf[face] : 0, .mat = m->mat ? m->mat[face] : 0};
     for (int k = 0; k < 2; k++) o.flat.c[k] = fl[0].c[k] * s.c[0] + fl[1].c[k] * s.c[1] + fl[2].c[k] * s.c[2];
-    if (out) *out = unit(blend(m->out.p[v[0]], m->out.p[v[1]], m->out.p[v[2]], h));
+    if (out) *out = way;
     return o;
 }
 Round bake_points(const Model *m, uint32_t face, size_t side, float x, float y) {
@@ -134,6 +168,8 @@ static V3 into_frame(const V3 f[3], V3 way) {
     V3 v = unit(v3(dot(way, r0) * sign, dot(way, r1) * sign, dot(way, r2) * sign));
     return len(v) > 0.5f ? v : v3(0.f, 0.f, 1.f);
 }
+
+V3 bake_way_in(const V3 frame[3], V3 way) { return into_frame(frame, way); }
 
 // ---- which face each pixel is on
 enum { BAND = 32 };
@@ -253,6 +289,7 @@ struct High {
     struct Laid { bool is; float band, share; } *laid;          // of each part of its own: another detailed model lies over all of it; how far in from a hard edge its rays lean
     bool judged, any_laid;
     float most_cage;                         // how far it may be made where nobody said how far; 0 where somebody did
+    Whose whose;                             // how far out by place, of what is laid over it; empty where somebody said how far
 };
 
 static TriPlaces lies_of(const Mesh *m, const Ids *face) {
@@ -329,7 +366,7 @@ static bool tree_met(const Tree *t, V3 from, V3 way, float at, Hit *out) {
     return t->folds ? tree_closest(t, from, way, at, out) : wide_ray(&t->wide, from, way, at * 2.f, out);
 }
 
-typedef struct { const Bvh *tree, *ends; const Mesh *m, *low; size_t every; float most; Floats far; } Reaching;
+typedef struct { const Bvh *tree, *ends; const Mesh *m, *low; size_t every; float most; Floats far; Flags not_; } Reaching;
 /// Where the light mesh ends, as triangles that are lines: nothing if it is closed.
 static Tri3s ends_of(Mem *m, const Mesh *low, unsigned threads) {
     Tri3s ends = {0};
@@ -346,6 +383,7 @@ static void reach_some(void *of, size_t from, size_t to) {
         const V3 p = w->m->at.p[i * w->every];
         Near n, end;
         w->far.p[i] = 0.f;
+        if (w->not_.n && AT(w->not_, i * w->every)) continue;
         if (!bvh_nearest(w->tree, p, w->most, &n)) continue;
         // Beside where the light mesh ends, and not over it: no ray of it goes there, however far that is.
         if (w->ends && n.d > 0.f && fabsf(dot(sub(p, n.at), unit(face_way(w->low, n.tri)))) < .7f * n.d && bvh_nearest(w->ends, p, n.d * 1.0001f, &end)) continue;
@@ -374,7 +412,16 @@ High *bake_high(Mem *mem, const Mesh *m, uint32_t own_parts, const Mesh *low, fl
         const Tri3s ends = ends_of(&own, low, threads);
         Bvh rims;
         if (ends.n) rims = bvh_new(&own, ends, threads);
-        Reaching w = {.tree = &tree, .ends = ends.n ? &rims : NULL, .m = m, .low = low, .every = every, .most = most_};
+        // What is another thing's is no measure of it.
+        h->whose = whose_new(mem, &own, m, own_parts, low, most_, threads);
+        Flags not_ = {0};
+        if (h->whose.other.n) {
+            SIZED(&own, not_, m->at.n);
+            FILL(not_, 0);
+            for (size_t c = 0; c < m->corners.n; c++) if (AT(h->whose.other, c / 3)) AT(not_, m->corners.p[c]) = 1;
+        }
+        h->whose.other = (Flags){0};
+        Reaching w = {.not_ = not_, .tree = &tree, .ends = ends.n ? &rims : NULL, .m = m, .low = low, .every = every, .most = most_};
         SIZED(&own, w.far, (m->at.n + every - 1) / every);
         share(w.far.n, 128, threads, reach_some, &w);
         for (size_t i = 0; i < w.far.n; i++) far = mostf(far, w.far.p[i]);
@@ -433,6 +480,7 @@ static Kin high_kin(Mem *mem, const High *h, unsigned threads) {
 }
 const Mesh *bake_high_mesh(const High *h) { return h->mesh; }
 float bake_cage(const High *h) { return h->cage; }
+bool bake_high_by_place(const High *h) { return h->whose.cells.n; }
 uint32_t bake_high_mat(const High *h, uint32_t face) { return h->mat ? h->mat[face] : NONE; }
 
 Round bake_high_points(const High *h, uint32_t face, V3 p) {
@@ -509,18 +557,19 @@ static bool walk_on(void *of, const Met *m) {
 }
 /// Whether what a ray met is another part's own detail, by its stuff: the light mesh has a part of that stuff, and it is the nearest to it.
 static bool others_own(const High *h, uint32_t mat, uint32_t face, V3 at, float off) {
-    if (!h->mat || !h->all_mat || h->mat[face] == mat) return false;
+    if (!h->mat || !h->all_mat || h->mat[face] == mat || h->mat[face] == NONE) return false;
     Near n;
     return bvh_nearest(&h->all, at, off + h->cage * 0.05f, &n) && h->all_mat[n.tri] == h->mat[face];
 }
-static bool more_met(const High *h, V3 p, uint32_t mat, V3 out, Hit *o) {
+/// `start`: how far out the ray begins; what it meets is told as if it had begun `cage` out.
+static bool more_from(const High *h, V3 p, uint32_t mat, V3 out, float start, Hit *o) {
     const Tree *t = &h->more;
-    const float cage = h->cage, hair = cage * 1e-3f + 1e-6f;
+    const float cage = h->cage, hair = cage * 1e-3f + 1e-6f, in_ = cage - start;
     const V3 from = add(p, mul(out, cage)), way = mul(out, -1.f);
-    if (t->folds) return tree_met(t, from, way, cage, o);
     Walk w;
     w.t = t; w.way = way; w.n = 0;
-    if (!wide_passes(&t->wide, 0, from, way, cage * 2.f, walk_on, &w)) return tree_met(t, from, way, cage, o);
+    if (!wide_passes(&t->wide, 0, add(p, mul(out, start)), way, start + cage, walk_on, &w)) return tree_met(t, from, way, cage, o);
+    for (size_t i = 0; i < w.n; i++) SPOT(w.at, i).t += in_;
     // A ray through the edge between two faces meets both.
     size_t n = 0;
     for (size_t i = 0; i < w.n; i++) {
@@ -551,6 +600,12 @@ static bool more_met(const High *h, V3 p, uint32_t mat, V3 out, Hit *o) {
     }
     *o = first.tri != NONE ? first : near.tri != NONE ? near : any;
     return o->tri != NONE;
+}
+static bool more_met(const High *h, V3 p, uint32_t mat, V3 out, Hit *o) {
+    if (h->more.folds) return tree_met(&h->more, add(p, mul(out, h->cage)), mul(out, -1.f), h->cage, o);
+    // From no farther out than its detail lies there: past that is the next layer, or another spike's side. What finds nothing so looks from farther.
+    const Reach r = whose_reach(&h->whose, p);
+    return (r.from < h->cage && more_from(h, p, mat, out, r.from, o)) || more_from(h, p, mat, out, leastf(r.most, h->cage), o);
 }
 /// Whether a place of the light mesh lies within another piece of it, as the root of a finger does in a palm: nobody sees it.
 static bool buried(const High *h, V3 p, V3 n) {
@@ -758,7 +813,7 @@ static void laying(High *h, unsigned threads) {
     mem_close(&own);
 }
 
-typedef struct { const Model *model; const High *high; Ids faces; size_t side; Unders out; Sizes all, lost; Flags fine; Ids asked; Floats left; } Undering;      // fine: of each part
+typedef struct { const Model *model; const High *high; Ids faces; size_t side; Unders out; Sizes all, lost; Flags fine; Ids asked; Floats left; bool ways; } Undering;      // fine: of each part
 /// 1 << `fine` rays over a pixel, evenly from a place at random: the sum of the ways they find, and how many found anything. Past the edge of its face the surface goes on as it was, where
 /// they mostly find nothing: held to the edge all of those would find what is on it. A pixel whose middle is past the edge is taken as the last one before.
 static V3 many_ways(const Undering *w, size_t x, size_t y, unsigned fine, float *many) {
@@ -825,6 +880,7 @@ static void under_rows(void *of, size_t from, size_t to) {
         size_t all = 0, lost = 0;
         // A few pixels at a time: the middle of each and four places round it, whose rays go together.
         enum { AT_ONCE = 3, EACH = 5 };
+        const size_t each = w->ways ? EACH : 1;
         for (size_t x = 0; x < side;) {
             size_t xs[AT_ONCE], many = 0;
             Spot s[AT_ONCE * EACH];
@@ -833,16 +889,16 @@ static void under_rows(void *of, size_t from, size_t to) {
             for (; x < side && many < AT_ONCE; x++) {
                 row[x] = (Under){0.f, NONE, {{0.f, 0.f}}};
                 if (faces[x] == NONE) continue;
-                for (size_t k = 0; k < EACH; k++) {
+                for (size_t k = 0; k < each; k++) {
                     const float ax = (float)x + 0.5f + (k ? TRY[k - 1][0] : 0.f), ay = (float)y + 0.5f + (k ? TRY[k - 1][1] : 0.f);
-                    SPOT(s, many * EACH + k) = bake_spot(w->model, faces[x], side, ax, ay, true, &SPOT(way, many * EACH + k));
+                    SPOT(s, many * each + k) = bake_spot(w->model, faces[x], side, ax, ay, true, &SPOT(way, many * each + k));
                 }
                 SPOT(xs, many) = x;
                 many++;
             }
-            soon_of(w->high, s, way, many * EACH, soon);
+            soon_of(w->high, s, way, many * each, soon);
             for (size_t i = 0; i < many; i++) {
-                const size_t at = SPOT(xs, i), first = i * EACH;
+                const size_t at = SPOT(xs, i), first = i * each;
                 V3 n = {{0.f, 0.f, 0.f}}, frame[3];
                 Found hit, h;
                 all++;
@@ -852,6 +908,7 @@ static void under_rows(void *of, size_t from, size_t to) {
                     lost += !w->high->has_more || !(bake_buried(w->high, SPOT(s, first).p, flat) || bake_slit(w->high, SPOT(s, first).p, flat, w->high->cage));
                     continue;
                 }
+                if (!w->ways) { row[at] = (Under){hit.t, hit.face, {{0.f, 0.f}}}; continue; }
                 for (size_t k = 1; k < EACH; k++) {
                     if (!high_met(w->high, &SPOT(s, first + k), SPOT(way, first + k), &SPOT(soon, first + k), &h)) continue;
                     bake_frame(w->model, faces[at], side, (float)at + 0.5f + TRY[k - 1][0], (float)y + 0.5f + TRY[k - 1][1], frame);
@@ -875,15 +932,15 @@ static void under_rows(void *of, size_t from, size_t to) {
         AT(w->lost, y) = lost;
     }
 }
-Unders bake_under(Mem *mem, const Model *model, High *high, Ids faces, size_t side, unsigned threads, float *missed) {
+Unders bake_under(Mem *mem, const Model *model, High *high, Ids faces, size_t side, bool ways, unsigned threads, float *missed) {
     grow(high, threads);
     Mem own;
     mem_open(&own);
-    Undering w = {.model = model, .high = high, .faces = faces, .side = side};
+    Undering w = {.model = model, .high = high, .faces = faces, .side = side, .ways = ways};
     SIZED(mem, w.out, side * side);
     SIZED(&own, w.all, side);
     SIZED(&own, w.lost, side);
-    if (high->has_more) fine_parts(&w, &own, threads);
+    if (high->has_more && ways) fine_parts(&w, &own, threads);
     share(side, 4, threads, under_rows, &w);
     size_t all = 0, lost = 0;
     for (size_t y = 0; y < side; y++) { all += w.all.p[y]; lost += w.lost.p[y]; }

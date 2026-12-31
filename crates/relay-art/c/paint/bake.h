@@ -32,6 +32,7 @@ Spot bake_spot(const Model *m, uint32_t face, size_t side, float x, float y, boo
 Round bake_points(const Model *m, uint32_t face, size_t side, float x, float y);
 /// The three ways a normal map is read by at a pixel, as an engine has them: none made one long.
 void bake_frame(const Model *m, uint32_t face, size_t side, float x, float y, V3 out[3]);
+V3 bake_way_in(const V3 frame[3], V3 way);                    // a direction as the map holds it in that
 
 /// A detailed model over the light one: the same parts with their bevels, and more laid on them.
 typedef struct High High;
@@ -46,13 +47,15 @@ void bake_high_ways(High *h, HighWays ways);
 void bake_high_bare(High *h);
 const Mesh *bake_high_mesh(const High *h);
 float bake_cage(const High *h);
+bool bake_high_by_place(const High *h);                       // nobody said how far out rays start: each place has its own
 uint32_t bake_high_mat(const High *h, uint32_t face);         // what one of its faces is of, UINT32_MAX where it does not say
 
 /// What a pixel took from the detailed model: how far down its ray, which face (NONE: it found nothing, so the light surface stands
 /// for itself), and the way that faces as the normal map holds it.
 typedef struct { float t; uint32_t face; V2 n; } Under;
 LIST(Under, Unders);
-Unders bake_under(Mem *m, const Model *model, High *h, Ids faces, size_t side, unsigned threads, float *missed);
+/// `ways`: a normal map is wanted; without, `n` is 0 and a pixel has one ray in place of five.
+Unders bake_under(Mem *m, const Model *model, High *h, Ids faces, size_t side, bool ways, unsigned threads, float *missed);
 /// The points of one of its faces, and the share of each at a place on it.
 Round bake_high_points(const High *h, uint32_t face, V3 p);
 /// A place of the light surface moved onto the detailed one its ray found.
@@ -77,6 +80,12 @@ LIST(BakeFlaw, BakeFlaws);
 /// `names`: of the light mesh's materials. `kept`: its places in the picture are the maker's own. `picture`: a normal map there is already, of `side` squared, x up the tangent, y up, z out,
 /// NULL for the one that is baked from `high`. `door`: what mends it is said in the words of relay_art.py.
 typedef struct { const Model *model; High *high; Ids faces; size_t side; const char *const *names; size_t n; bool kept; const Rgba *picture; float bump; const char *const *parts; bool door; } BakeProof;
+/// A finished picture of `side` squared, 8 bits each of `deep` numbers.
+typedef struct { const char *is; const uint8_t *p; size_t deep; } BakePicture;
+LIST(BakePicture, BakePictures);
+/// Pieces of the UVs too near each other, where that shows: `these` differ over the line between them, or, where there are none, the ways the detailed model faces. Without `these`
+/// it is part of `bake_proved`, but for a `door`, which asks when its pictures are done.
+BakeFlaws bake_crowded(Mem *m, const BakeProof *p, BakePictures these, unsigned threads);
 /// The worst first, none where all is well. Only of parts whose detail is laid over them whole.
 BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads);
 /// Where the UVs lie on one another, so that a place of the thing has the picture of another; nothing where that is little or meant. `faces`: bake_raster's; `parts`: names, or NULL.

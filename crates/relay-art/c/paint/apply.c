@@ -479,7 +479,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
     if (d) {
         if (!d->ready) ready(c, (float)t->cage);
         Model model = bake_model(&own, c->mesh, &b->layout, b->tangent);
-        b->hits = bake_under(&b->mem, &model, d->ready, b->faces, side, threads, &b->missed);
+        b->hits = bake_under(&b->mem, &model, d->ready, b->faces, side, true, threads, &b->missed);
         b->cage = bake_cage(d->ready);
         b->has_high = true;
         flawed(c, t, b, &model, side);

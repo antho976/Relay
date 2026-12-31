@@ -671,6 +671,12 @@ class Mesh:
             for k, x in kept.items():
                 wide = 1 if x.ndim == 1 else x.shape[1]
                 o[k], at = all_[..., at] if x.ndim == 1 else all_[..., at:at + wide], at + wide
+        # How its pieces lie is the mesh's own: said once of these UVs, whatever is baked on them after.
+        lies = hash((self.uv.shape, self.uv.tobytes()))
+        r["wrong"] = [x for x in r.get("wrong", ()) if not x.startswith(("bake_room", "bake_edge")) or (lies, x[:9]) not in _heard]
+        _heard.update((lies, x[:9]) for x in r["wrong"] if x.startswith(("bake_room", "bake_edge")))
+        if not r["wrong"]:
+            del r["wrong"]
         self.told = _shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r})
         return o
 

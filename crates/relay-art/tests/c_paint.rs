@@ -73,7 +73,7 @@ extern "C" {
     fn bake_high(m: *mut Mem, mesh: *const CMesh, own: u32, low: *const CMesh, cage: f32, threads: u32) -> *mut u8;
     fn bake_cage(h: *const u8) -> f32;
     fn bake_high_bytes(h: *const u8) -> usize;
-    fn bake_under(m: *mut Mem, model: *const CModel, h: *const u8, faces: List<u32>, side: usize, threads: u32, missed: *mut f32) -> List<CUnder>;
+    fn bake_under(m: *mut Mem, model: *const CModel, h: *const u8, faces: List<u32>, side: usize, ways: bool, threads: u32, missed: *mut f32) -> List<CUnder>;
     fn bake_probes(m: *mut Mem, model: *const CModel, h: *const u8, wanted: List<field::CField>, side: usize, threads: u32) -> List<field::CProbe>;
     fn paint_all(m: *mut Mem, ask: *const CPaintAsk, probes: List<field::CProbe>, stuffs: *const host::CStuffs, threads: u32) -> CDone;
     fn paint_done(p: *mut u8);
@@ -343,7 +343,7 @@ fn rays_find_the_same() {
         rust[1] += time.elapsed().as_secs_f64();
         let mut miss = 0f32;
         let time = Instant::now();
-        let y = unsafe { bake_under(&mut *mem, &cm, ch, List::of(&faces), side, threads, &mut miss) };
+        let y = unsafe { bake_under(&mut *mem, &cm, ch, List::of(&faces), side, true, threads, &mut miss) };
         c[1] += time.elapsed().as_secs_f64();
         first_other(&format!("{name}: under"), &x.iter().map(|u| (b(u.t), u.face, u.n.map(b))).collect::<Vec<_>>(), &y.get().iter().map(|u| (b(u.t), u.face, u.n.map(b))).collect::<Vec<_>>());
         assert_eq!(b(missed), b(miss));

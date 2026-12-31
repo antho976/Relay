@@ -480,13 +480,14 @@ static void detailed(void) {
     Fields asks = {0};
     PUSH(&own, asks, ((Field){.is = F_AO, .a = 0.1})); PUSH(&own, asks, ((Field){.is = F_EDGE, .a = 0.02})); PUSH(&own, asks, ((Field){.is = F_THIN, .a = 0.02}));
     High *h = bake_high(&m, &fine, 4, &low, 0.f, 2);
-    const Unders one = bake_under(&own, &of, h, faces, SIDE, 2, &missed[0]);
+    const Unders one = bake_under(&own, &of, h, faces, SIDE, true, 2, &missed[0]);
     const Probes a = bake_probes(&own, &of, h, asks, SIDE, 2);
-    if (mem_held(&m) > 65536) SAY("a detailed model of %zu bytes holds %zu more\n", mesh_bytes(&fine), mem_held(&m));
+    // Of the trees nothing; what stays is how far out its detail lies, by place.
+    if (mem_held(&m) > 262144) SAY("a detailed model of %zu bytes holds %zu more\n", mesh_bytes(&fine), mem_held(&m));
     bake_high_bare(h);
     const Probes b = bake_probes(&own, &of, h, asks, SIDE, 1);
     bake_high_bare(h);
-    const Unders two = bake_under(&own, &of, h, faces, SIDE, 1, &missed[1]);
+    const Unders two = bake_under(&own, &of, h, faces, SIDE, true, 1, &missed[1]);
     bake_high_bare(h); bake_high_bare(h);
     size_t hits = 0;
     for (size_t i = 0; i < one.n; i++) hits += one.p[i].face != UINT32_MAX;
@@ -495,7 +496,7 @@ static void detailed(void) {
     // Who asks last has its trees go between the rays in and those out, and is told the same.
     const Probes last = bake_probes_last(&own, &of, h, asks, SIDE, 3);
     for (size_t k = 0; k < ASKS; k++) if (memcmp(AT(a, k).small.v.p, AT(last, k).small.v.p, a.p[k].small.v.n * 4)) SAY("who asks last feels it otherwise\n");
-    if (mem_held(&m) > 65536) SAY("%zu bytes are held after the last\n", mem_held(&m));
+    if (mem_held(&m) > 262144) SAY("%zu bytes are held after the last\n", mem_held(&m));
     // The ways of its corners told beside it, a corner's own for some and a point's for others, are as good as a layer of them.
     Mesh whole_ = {0}, bare = {0}, sculpted = model(&own, 2, 30, 0.004f);
     HighWays ways = {0};
@@ -512,7 +513,7 @@ static void detailed(void) {
     for (size_t i = 0; i < bare.layers.n; i++) if (!strcmp(bare.layers.p[i].name, "normal")) bare.layers.p[i].name = "none";
     High *with = bake_high(&m, &whole_, 4, &low, 0.f, 2), *told = bake_high(&m, &bare, 4, &low, 0.f, 2);
     bake_high_ways(told, ways);
-    const Unders x = bake_under(&own, &of, with, faces, SIDE, 2, &missed[0]), y = bake_under(&own, &of, told, faces, SIDE, 2, &missed[1]);
+    const Unders x = bake_under(&own, &of, with, faces, SIDE, true, 2, &missed[0]), y = bake_under(&own, &of, told, faces, SIDE, true, 2, &missed[1]);
     size_t both[2] = {0};
     for (size_t i = 0; i < x.n; i++) if (x.p[i].face != UINT32_MAX) both[x.p[i].face >= faces_of(&fine)]++;
     if (!both[0] || !both[1] || x.n != y.n || memcmp(x.p, y.p, x.n * sizeof *x.p)) SAY("ways told beside a model are others than its own: %zu, %zu\n", both[0], both[1]);
@@ -575,7 +576,7 @@ static void laid_over(void) {
     static const struct { const char *what, *tells; float (*rise)(float, float); float ends, gap; bool soft; } TRY[] = {
         {"a hollow", NULL, sunk, .1f, .04f, false}, {"waves", NULL, waved, .1f, .04f, false}, {"a heavy one that ends too soon", "bake_miss", waved, .085f, .04f, false}, {"half a heavy one", "bake_miss", waved, .02f, .04f, false},
         {"threads finer than the pixels", "bake_fine", threads_, .1f, .04f, false}, {"a plate shaded round its edges", "bake_s", deep_, .1f, .04f, true}, {"the same with detail that lies on it", NULL, waved, .1f, .04f, true},
-        {"pieces that touch", "bake_room", waved, .1f, .005f, false}, {"one that stands on what the heavy one lacks", NULL, bare_, .1f, .04f, false}};
+        {"pieces that touch", "bake_room", deep_, .1f, .005f, false}, {"pieces that touch and look alike there", NULL, sunk, .1f, .005f, false}, {"one that stands on what the heavy one lacks", NULL, bare_, .1f, .04f, false}};
     for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
         Mem m;
         mem_open(&m);
@@ -625,7 +626,7 @@ static void laid_over(void) {
         PUSH(&m, asks, ((Field){.is = F_AO, .a = 0.1}));
         const Probes shade = bake_probes(&m, &of, h, asks, SIDE, 2);
         float missed;
-        const Unders under = bake_under(&m, &of, h, faces, SIDE, 2, &missed);
+        const Unders under = bake_under(&m, &of, h, faces, SIDE, true, 2, &missed);
         double sum = 0.;
         size_t many = 0, off = 0;
         for (size_t k = 0; k < faces.n; k++) {
