@@ -1,5 +1,6 @@
 // The call `door`: its files read, the job (door.c), what comes of it written. See door.h.
 #include "service/in.h"
+#include "call/call.h"
 #include "door/door.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -52,7 +53,14 @@ Tree *duty_do_door(Duty *a) {
         bytes_put(m, &all, py.p, at + sizeof NONE_SAID - 3);
         const char *said = jot_quoted(m, me);
         bytes_put(m, &all, said, strlen(said));
-        bytes_put(m, &all, py.p + at + sizeof NONE_SAID - 1, py.n - at - (sizeof NONE_SAID - 1));
+        // And which calls there are, so that one that is not there is told at once.
+        static const char NONE_KNOWN[] = "_CALLS, _MEANT = {}, {}";
+        const size_t rest = at + sizeof NONE_SAID - 1, known = jot_find(py, NONE_KNOWN);
+        if (known == SIZE_MAX || known < rest) give_up("relay_art.py has no place for the names of the calls");
+        const Text names = call_for_python(m);
+        bytes_put(m, &all, py.p + rest, known - rest);
+        bytes_put(m, &all, names.p, names.n);
+        bytes_put(m, &all, py.p + known + sizeof NONE_KNOWN - 1, py.n - known - (sizeof NONE_KNOWN - 1));
         if (!written(a, to, all.p, all.n)) return NULL;
         jot_set(m, d.say, "path", jot_words(m, jot_t(to)));
         return d.say;

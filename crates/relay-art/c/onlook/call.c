@@ -304,6 +304,33 @@ static const char *uncoloured(Mem *m, const char *t) {
     PUSH(m, o, 0);
     return (const char *)o.p;
 }
+/// What goes under z = 0 of a thing some of whose stuffs stand on it, by stuff: how deep and where. Roots and posts are meant to and a coat is not, which nobody can tell from
+/// the file: so it is told and not called wrong. "" where nothing does, or nothing stands there.
+static const char *under(Mem *m, const OnlookModel *a) {
+    const Mesh *s = a->body.mesh;
+    const Layer *l = mesh_layer(s, "mat");
+    const size_t n = a->body.looks.n;
+    if (!l || l->data.kind != OF_U32 || !n) return "";
+    V3s low = {0};
+    SIZED(m, low, n);
+    FILL(low, v3(0.f, 0.f, FLT_MAX));
+    float top = 0.f, deep = 0.f;
+    for (size_t i = 0; i < s->corners.n; i++) {
+        const V3 p = AT(s->at, AT(s->corners, i));
+        const uint32_t k = AT(l->data.u32, i / 3);
+        top = mostf(top, p.c[2]);
+        deep = mostf(deep, -p.c[2]);
+        if (k < n && p.c[2] < AT(low, k).c[2]) AT(low, k) = p;
+    }
+    // Made round its own middle, or hung by its top, it stands nowhere.
+    const float least_ = mostf(.002f, .01f * top);
+    bool stands = false;
+    for (size_t k = 0; k < n; k++) stands |= fabsf(AT(low, k).c[2]) <= least_ / 2.f;
+    if (!stands || deep * 4.f > top) return "";
+    const char *all = "";
+    for (size_t k = 0; k < n; k++) if (AT(low, k).c[2] < -least_) all = SAY("%s%s%s goes %.3g mm under z = 0, at %s", all, *all ? "; " : "", AT(a->body.looks, k).name, (double)-AT(low, k).c[2] * 1e3, onlook_place(m, a, AT(low, k)));
+    return all;
+}
 static Doc *look(Onlook *o, const Json *req) {
     static const float WAYS[3][2] = {{38.f, 16.f}, {-90.f, 6.f}, {-142.f, 16.f}};
     static const char *const NAMES[3] = {"3/4", "right", "3/4 back right"};
@@ -491,6 +518,8 @@ static Doc *look(Onlook *o, const Json *req) {
     }
     if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);
     if (anew) stuff_doc_set(m, v, "glow", stuff_doc_text(m, glows));
+    const char *sunk = under(m, a);
+    if (*sunk) stuff_doc_set(m, v, "under", stuff_doc_text(m, sunk));
     if (nears.n) {
         Doc *q = stuff_doc_list(m);
         for (size_t i = 0; i < all.n; i++) stuff_doc_add(m, q, stuff_doc_text(m, SAY("%s %s, %.3g m wide", all.p[i].name, onlook_place(m, a, all.p[i].at), (double)all.p[i].across)));

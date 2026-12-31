@@ -304,6 +304,16 @@ static int shown(void) {
             mem_close(&m);
         }
     }
+    // The names as relay_art.py has them: two lines of Python, every quote in them shut.
+    Mem m;
+    mem_open(&m);
+    const Text py = call_for_python(&m);
+    size_t quotes = 0;
+    for (size_t i = 0; i < py.n; i++) { if (py.p[i] == '\\') i++; else quotes += py.p[i] == '"'; }
+    static const char *const WANTS[] = {"_CALLS = {\"m\": \"add ", "\n_MEANT = {\"m\": {", "\"decimate\": \"s.fewer(tris=2000)\"", " comb "};
+    for (size_t i = 0; i < COUNT(WANTS); i++) if (!memmem(py.p, py.n, WANTS[i], strlen(WANTS[i]))) { printf("the names for Python lack %s\n", WANTS[i]); bad = 1; }
+    if (quotes % 2 || py.p[py.n - 1] != '}') { puts("the names for Python end in the midst"); bad = 1; }
+    mem_close(&m);
     if (!bad) printf("%zu examples run, %zu calls asked with nothing said\n", call_N_EXAMPLES, asked);
     return bad;
 }

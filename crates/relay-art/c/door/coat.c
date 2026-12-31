@@ -292,6 +292,55 @@ static bool is_long(const GroomOwn *o) {
     }
     return some > 0.12 * all;
 }
+static int rising(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+/// How the hairs stand off the skin, root to tip, in the middle of all and about where they lie flattest and stand most: a number, for nobody but their maker knows what it was to be.
+static const char *stand(Mem *m, const GroomHairs *h) {
+    enum { SIDE = 6, CELLS = SIDE * SIDE * SIDE };
+    typedef struct { V3 at; Floats is; } Cell;
+    const size_t many = h->wide.n;
+    Mem own;
+    mem_open(&own);
+    LIST(Cell, Cells);
+    Cells cells = {0};
+    SIZED(&own, cells, CELLS);
+    for (size_t i = 0; i < CELLS; i++) AT(cells, i) = (Cell){0};
+    V3 lo = AT(h->at, 0), hi = lo;
+    for (size_t i = 0; i < many; i++) { lo = lower(lo, AT(h->at, i * h->n)); hi = upper(hi, AT(h->at, i * h->n)); }
+    const V3 size = sub(hi, lo);
+    const float wide_ = mostf(mostf(size.c[0], size.c[1]), mostf(size.c[2], 1e-6f)) / (float)SIDE;
+    Floats all = {0};
+    for (size_t i = 0; i < many; i++) {
+        const V3 root = AT(h->at, i * h->n), way = sub(AT(h->at, i * h->n + h->n - 1), root);
+        if (!(len(way) > 1e-6f)) continue;
+        const float is = asinf(withinf(dot(unit(way), AT(h->up, i)), -1.f, 1.f)) * 57.29578f;
+        size_t c = 0;
+        for (int k = 0; k < 3; k++) c = c * SIDE + (size_t)between(place((double)((root.c[k] - lo.c[k]) / wide_)), 0, SIDE - 1);
+        PUSH(&own, all, is);
+        PUSH(&own, AT(cells, c).is, is);
+        AT(cells, c).at = add(AT(cells, c).at, root);
+    }
+    const char *o = NULL;
+    if (all.n) {
+        qsort(all.p, all.n, sizeof(float), rising);
+        const Cell *ends[2] = {NULL, NULL};
+        for (size_t i = 0; i < CELLS; i++) {
+            Cell *c = &AT(cells, i);
+            // A few hairs of some corner say nothing of the coat.
+            if (c->is.n < 12 || c->is.n * 100 < all.n) continue;
+            qsort(c->is.p, c->is.n, sizeof(float), rising);
+            for (int k = 0; k < 2; k++) if (!ends[k] || (k ? AT(c->is, c->is.n / 2) > AT(ends[k]->is, ends[k]->is.n / 2) : AT(c->is, c->is.n / 2) < AT(ends[k]->is, ends[k]->is.n / 2))) ends[k] = c;
+        }
+        o = jot_fmt(m, "%.0f degrees off the skin, root to tip", (double)AT(all, all.n / 2));
+        // Alike all over, one number is enough.
+        const bool varies = ends[0] && AT(ends[1]->is, ends[1]->is.n / 2) - AT(ends[0]->is, ends[0]->is.n / 2) > 10.f;
+        for (int k = 0; k < 2 && varies; k++) {
+            const V3 p = mul(ends[k]->at, 1.f / (float)ends[k]->is.n);
+            o = jot_fmt(m, "%s; %.0f about (%.3f, %.3f, %.3f)", o, (double)AT(ends[k]->is, ends[k]->is.n / 2), (double)p.c[0], (double)p.c[1], (double)p.c[2]);
+        }
+    }
+    mem_close(&own);
+    return o;
+}
 const char *door_coat(Door *d) {
     Mem *m = d->m;
     // Its numbers are at the points of the skin, or in a file of their own: lines that are the hairs themselves.
@@ -328,5 +377,7 @@ const char *door_coat(Door *d) {
         if ((why = own_hairs(d, b, h.wide.n, mat))) return why;
     }
     jot_set(m, d->say, "strands", jot_whole(m, (int64_t)h.wide.n));
+    const char *off = stand(m, &h);
+    if (off) jot_set(m, d->say, "stand", jot_words(m, jot_t(off)));
     return NULL;
 }

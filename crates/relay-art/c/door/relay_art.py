@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import ctypes, fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
+import ctypes, difflib, fnmatch, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -22,6 +22,10 @@ class Wrong(ValueError):
     def __init__(self, why, fix=None):
         super().__init__(f"{why}. Fix: {fix}" if fix else why)
         self.why, self.fix = why, fix
+
+
+class _NoCall(Wrong, AttributeError):
+    """A name that is not there: hasattr() is False."""
 
 
 # ---- the program
@@ -369,13 +373,39 @@ def _made(a, parts, held, mat, keep, whole):
     return o
 
 
+# What a mesh keeps under another name than elsewhere.
+_KEPT = {"vertices": "v", "verts": "v", "points": "v", "positions": "v", "faces": "f", "triangles": "f", "tris": "f", "uvs": "uv", "colors": "c", "colours": "c", "vertex_colors": "c", "color": "c", "materials": "mats", "material": "mat"}
+_ALSO = {"cylinder": "cyl", "sphere": "ball", "cube": "box", "plane": "rect", "pipe": "tube", "revolve": "lathe", "union": "join", "subtract": "cut", "difference": "cut", "intersect": "keep"}
+
+
+def _missing(who, name, own=()):
+    """The refusal of a call that is not there, or None: it is, or this file was not written by the program, which knows them."""
+    known = _CALLS.get(who, "").split()
+    if not known or name in known:
+        return None
+    at, call = {"m": ("a mesh", "m."), "edit": ("edit()", ".")}.get(who, (f"ra.{who}", f"ra.{who}."))
+    if who == "m" and name in _KEPT:
+        fix = f"m.{_KEPT[name]}"
+    elif (fix := _MEANT[who].get(name)) and who == "m":
+        fix = re.sub(r"\bs\.", "m.", re.sub(r"\bs\b(?=[ :,)])", "m", fix))
+    elif not fix:
+        near = [_ALSO[name]] if _ALSO.get(name) in known else difflib.get_close_matches(name, [*own, *known, *(_KEPT if who == "m" else ())], 1, .7)
+        fix = f"{call}{_KEPT.get(near[0], near[0]) if who == 'm' else near[0]}" if near else f"dir({'m' if who == 'm' else at}) lists all there is" if who != "edit" else 'spec("edit") lists all there is'
+    return _NoCall(f"{at} has no {name}", fix)
+
+
 class _Space:
     def __init__(self, name, how):
         self._n, self._how = name, how
 
+    def __dir__(self):
+        return _CALLS.get("asset" if self._how == "asset" else self._n, "").split()
+
     def __getattr__(self, call):
         if call.startswith("_"):
             raise AttributeError(call)
+        if no := _missing("asset" if self._how == "asset" else self._n, call):
+            raise no
         if self._how == "words":
             return _Said(f"{self._n}.{call}")
 
@@ -420,6 +450,8 @@ class _Edit:
             raise AttributeError(name)
         if name in ("list", "at"):
             raise Wrong(f"{name}() answers a recipe, not Python", "done(), and what you look for is in the arrays: v[f].mean(1) the middles of its triangles; near=(x, y, z) chooses a face there")
+        if no := _missing("edit", name):
+            raise no
         return lambda *a, **k: _Edit(*self._p, "." + name, *_args(a, k))
 
     def done(self, mat=None):
@@ -534,6 +566,44 @@ def _sawn(who, m):
             return (f"{who}: {name}, {size * 1e3:.0f} mm across, is cut out along the lines of its grid: a saw of {teeth[k]} teeth, {deep * 1e3:.2g} mm deep, as round {p}. "
                     f"Fix: move the points of its edge onto your outline, or a grid {int(np.ceil(deep * 400 / size))} times as fine")
     return None
+
+
+def _unlooked(m, used, mats):
+    """Stuffs that nothing is said of, where looks are given under names that no triangle has, in words, or None."""
+    bare, lost = [n for n in used if not mats[n]], [n for n in m.looks if n not in used]
+    if not bare or not lost:
+        return None
+    one = len(bare) == 1
+    return (f"material{'' if one else 's'} {', '.join(bare)} {'has' if one else 'have'} no look; the looks given are {', '.join(m.looks)}. Fix: " +
+            (f"m.mats[{m.mats.index(bare[0])}] = {lost[0]!r}" if one and len(lost) == 1 else "the names of m.mats as keys of m.looks"))
+
+
+def _sunk(m, used):
+    """Hair that hangs under the ground all else stands on, in words, or None. What has roots in the ground, or no ground to stand on, is left alone."""
+    hair = [m.mats.index(n) for n in used if "strips" in m.looks.get(n, {})]
+    if not hair:
+        return None
+    is_ = np.isin(m.mat, hair)
+    a, b = np.unique(m.f[is_]), np.unique(m.f[~is_])
+    if not len(a) or not len(b):
+        return None
+    v, top = m.v, float(m.v[b, 2].max())
+    least = max(.002, .01 * top)
+    low = {n: float(v[np.unique(m.f[m.mat == m.mats.index(n)]), 2].min()) for n in used if m.mats.index(n) not in hair}
+    on = min(low, key=lambda n: abs(low[n]))
+    p = v[a[v[a, 2].argmin()]]
+    for h in m.hairs:
+        at, many = np.asarray(h["hair_at"]), np.asarray(h["hair_many"]).reshape(-1).astype(np.int64)
+        root = np.cumsum(many) - many
+        if len(at) and (at[root, 2] < -least).any():
+            return None
+        if len(at) and at[:, 2].min() < p[2]:
+            p = at[at[:, 2].argmin()]
+    deep = -float(p[2])
+    if abs(low[on]) > least / 2 or deep < least or deep * 2 > top or deep < 2 * -min(low.values()):
+        return None
+    return (f"{', '.join(m.mats[i] for i in hair)} hangs {deep * 1e3:.3g} mm under z = 0, where {on} stands, lowest at {tuple(round(float(x), 3) for x in p)}. Fix: shorter or flatter hair there; "
+            "of drawn lines lines[..., 2] = np.maximum(lines[..., 2], 0)")
 
 
 class _Seen(dict):
@@ -730,14 +800,19 @@ class Mesh:
         x = np.asarray(x)
         return np.einsum("nk,nk...->n...", share, x[corners])
 
+    def __dir__(self):
+        return sorted({*super().__dir__(), *_CALLS.get("m", "").split()})
+
     def edit(self):
         """Its faces and edges, chosen and changed one call after another, as spec("edit") has them; .done() makes the mesh: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done()"""
         return _Edit(self, ".edit()")
 
     def __getattr__(self, name):
         # Every call a solid has in a recipe is one of a mesh, with mat= for the name of what comes of it: spec("solids"), spec("modelling"), spec("sculpt").
-        if name.startswith("_") or name == "whence":
+        if name.startswith("_") or name in ("whence", "one", "soft", "t"):
             raise AttributeError(name)
+        if no := _missing("m", name, [x for x in dir(type(self)) if x[0] != "_"]):
+            raise no
 
         def run(*a, **k):
             mat = k.pop("mat", None)
@@ -1077,7 +1152,8 @@ class Mesh:
         under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45. real=True: each hair too, which write() puts beside the
         .glb as <name>_Groom.abc for near by, its strips then a node of their own; lines=(k, points, 3), to a million: the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
         with hairs that fall into smaller locks and fine ends, and what else is said is by lock (lock= its width). They lie on all of this mesh: join to it what
-        hair is to go round. told["wrong"]: what cannot look right, and what mends it.
+        hair is to go round. told["wrong"]: what cannot look right, and what mends it; told["stand"]: how far the
+        hairs stand off the skin, in the middle of all, and where they lie flattest and stand most.
         Combed hair as you see it, by its shape: sheets=[(k, points, 3), ..], each of lines side by side, root first, and the hair between them one body: a closed one under strips
         that lie on it in layers and are lit as it is, ends in single hairs. The last line on the first: round, as tress() gives. By sheet or for all: ends=1 (0: shut to its end, as
         plaited or tied), lock= metres, how wide its broad waves are, 0 none; fly=1 single hairs; wide= a hair; root= tip= by sheet, or an array by line in each.
@@ -1152,7 +1228,7 @@ class Mesh:
         o = o if self.bones is None else o.hung(self, _strips=True)
         if real:
             o.hairs = [{**{k: x for k, x in g.items() if k.startswith("hair_")}, "said": r["hair"]}]
-        o.told = _shown({k: r[k] for k in ("strands", "wrong") if k in r})
+        o.told = _shown({k: r[k] for k in ("strands", "stand", "wrong") if k in r})
         return o
 
     def painted(self, mats, size=1024, high=None, **options):
@@ -1247,6 +1323,9 @@ class Mesh:
             elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
+        for x in (_unlooked(self, used, mats), _sunk(self, used)):
+            if x:
+                self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
         a, says, pics = self._arrays("n", "mat"), "", {}
         if seen is not None:
             a["c"] = seen
@@ -1372,12 +1451,16 @@ class Mesh:
         stem = os.path.basename(rel)[:-4]
         try:
             os.makedirs(_real(_FOLDER), exist_ok=True)
-            self.write(rel, mats)
+            was, self.told = self.told, {}
+            try:
+                self.write(rel, mats)
+            finally:
+                own, self.told = self.told.get("wrong", ()), was
             try:
                 a = ask("look", path=rel, **({} if view is None else {"from_": view}), **options)
             except Wrong as e:
                 raise Wrong(e.why, "that is an option of m.view(), the picture alone: overlay= clip= time= across= size=" if "no option" in e.why or e.why.startswith("size is") else e.fix) from None
-            self.told = _Seen(_shown({**a, "wrong": [_turn_words(x.replace(stem, "SM_Mesh") if name is None else x) for x in a.get("wrong", ())]}))
+            self.told = _Seen(_shown({**a, "wrong": [_turn_words(x.replace(stem, "SM_Mesh") if name is None else x) for x in (*own, *a.get("wrong", ()))]}))
             seen = picture(a["path"])
             if name is None:
                 del self.told["path"]       # it is gone at once
@@ -2898,3 +2981,7 @@ def picture(path):
             return z["pixels"].view(_Picture)
     finally:
         _gone([x["out"]])
+
+
+# The calls a mesh and each space has, and what is meant by names they have elsewhere: the program writes them here.
+_CALLS, _MEANT = {}, {}

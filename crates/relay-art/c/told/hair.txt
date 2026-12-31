@@ -7,7 +7,7 @@ On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..
   Whiskers, hair by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
 Combed hair, fringe, tail, plait, beard, mane, smooth from near: m.strands("fur", sheets=[s, ..], tris=60000, root=, tip=): s (k, points, 3), lines side by side, root first, just over the skin; the
   hair between them is one body. Its last line on its first: round, as ra.tress(line, wide=) makes a tail or a strand of a plait (ends=[1, 0, ..]: 0 shut, as tied). lock= m, its broad waves
-Hairs from your own code: lines=(k, points, 3), to a million, root= tip= wide= by hair; past 20000 its strips are cards with them painted on
+Hairs from your own code: lines=(k, points, 3), to a million, root= tip= wide= by hair; past 20000 its strips are cards with them painted on; m.told["stand"]: degrees off the skin, and where
 Loose locks: locks=(k, points, 3), the middle of each, root first; lock=width, 2 to 5 cm, root= .. by lock
   f = Figure("SK_Cat"); f.base("cat.glb", bones=False); f.groom(skin="coat.npz"); f.groom(skin="whiskers.npz", mat="Whiskers"); f.done()
   A .glb may have them as _LENGTH _LIE .. of its points. strands= how many (to 1,000,000).

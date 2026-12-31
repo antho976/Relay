@@ -2,6 +2,7 @@
 // read again for what would have been right: another name for the option, the call written whole, the number that was meant.
 #include <stdlib.h>
 #include "call/in.h"
+#include "file/bytes.h"
 
 static bool begins(Text t, const char *with) { const size_t n = strlen(with); return t.n >= n && !memcmp(t.p, with, n); }
 static const char *seek(Text t, const char *what) { return memmem(t.p, t.n, what, strlen(what)); }
@@ -107,6 +108,39 @@ static const char *const NAMES[][3] = {
     {"", "random", "Rng(\"seed\").random()"}, {"", "open", "a recipe opens no file: tex.picture(\"in/a.png\", ..), tex.own(\"w/paint.npz\") and solid.file(\"in/a.glb\") read theirs"}, {"", "Vector", "a tuple: (0, 0, 1)"}, {"", "Vec3", "a tuple: (0, 0, 1)"}, {"", "vec3", "a tuple: (0, 0, 1)"}, {"", "np", "math.sin and the rest, vec.add, vec.mul"}, {"", "null", "None"}, {"", "none", "None"}, {"", "pow", "math.pow(a, b)"}, {"", "map", "[f(x) for x in l]"}, {"", "filter", "[x for x in l if f(x)]"}, {"", "isinstance", "type(x) == \"list\""},
     {"", "scene", "put(a, (0, 0, 0)) puts an asset into the level"}, {"", "export", "art_export(recipe, dir) writes files, no call of a recipe"}, {"", "Material", "material(\"Veil\", like=\"veil\"), or tex.like(\"steel\") for a painted one"}, {"", "Texture", "a.texture({\"Steel\": tex.like(\"steel\")})"}, {"", "Solid", "solid.box((.6, .4, .3))"}, {"", "Character", "f = Figure(\"SK_Guard\"); f.human()"}, {"", "Skeleton", "f = Figure(\"SK_Guard\"); f.skeleton(\"biped\")"}, {"", "Clip", "f.clip(\"Walk\").walk(1.4)"},
 };
+
+/// What there is to be called on a solid, an edit, an asset, and of each space that Python has, and what is meant by names that others use, as two lines of Python: by
+/// these relay_art.py knows a call that is not there before anything is made (door/relay_art.py, `_missing`).
+Text call_for_python(Mem *m) {
+    static const char *const OF[][2] = {{"solid", "m"}, {"edit", "edit"}, {"Asset", "asset"}, {"solid.", "solid"}, {"cloth.", "cloth"}, {"forge.", "forge"}, {"world.", "world"}, {"tex.", "tex"}};
+    Bytes o = {0};
+#define PUT_(t) bytes_put(m, &o, (t), strlen(t))
+    for (int meant = 0; meant < 2; meant++) {
+        PUT_(meant ? "\n_MEANT = {" : "_CALLS = {");
+        for (size_t i = 0; i < COUNT(OF); i++) {
+            const size_t n = strlen(OF[i][0]);
+            const bool space = OF[i][0][n - 1] == '.';
+            const CallNames *all = space ? call_SPACES : call_KINDS;
+            PUT_(i ? ",\n          \"" : "\""); PUT_(OF[i][1]); PUT_(meant ? "\": {" : "\": \"");
+            for (size_t k = 0; !meant && k < (space ? call_N_SPACES : call_N_KINDS); k++) {
+                if (strlen(all[k].name) != n - space || memcmp(all[k].name, OF[i][0], n - space)) continue;
+                for (size_t q = 0; q < all[k].n; q++) { if (q) PUT_(" "); PUT_(all[k].of[q]); }
+            }
+            bool any = false;
+            for (size_t k = 0; meant && k < COUNT(NAMES); k++) {
+                if (strcmp(NAMES[k][0], OF[i][0])) continue;
+                PUT_(any ? ", \"" : "\""); PUT_(NAMES[k][1]); PUT_("\": \"");
+                for (const char *c = NAMES[k][2]; *c; c++) { if (*c == '"' || *c == '\\') PUT_("\\"); bytes_put(m, &o, c, 1); }
+                PUT_("\"");
+                any = true;
+            }
+            PUT_(meant ? "}" : "\"");
+        }
+        PUT_("}");
+    }
+#undef PUT_
+    return (Text){(const char *)o.p, o.n};
+}
 
 // ---- calls written whole
 /// One of each call that something must be said to; the name before the bracket is how it is found. s a solid, a an Asset, f a Figure, c its clip, m a sim, p a place.

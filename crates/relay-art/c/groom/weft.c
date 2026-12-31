@@ -270,6 +270,9 @@ static void draw_some(void *of, size_t from, size_t to) {
 // ---- the cards on the skin
 static float inset(float x, size_t n) { return ((float)RIM + x * (float)(n - 2 * RIM)) / (float)n; }
 static void lay(Mem *m, const Work *w, const GroomSpots *spots, size_t tris, GroomWefts *out) {
+    // A card has the form of its kind and not that of its own hairs: where those lie on the ground it would go through it.
+    float lowest = FLT_MAX;
+    for (size_t i = 0; i < w->h->at.n; i++) lowest = leastf(lowest, AT(w->h->at, i).c[2]);
     for (size_t i = 0; i < w->cards.n && out->tris.n + 4 <= tris; i++) {
         const Card *c = &AT(w->cards, i);
         const Tile *b = &AT(w->tiles, c->tile);
@@ -297,18 +300,33 @@ static void lay(Mem *m, const Work *w, const GroomSpots *spots, size_t tris, Gro
             V3 q = add(on, add(mul(c->up, mostf(along, 0.f) * rises), mul(rises > 0.05f ? out_ : ground, high)));
             const float in = dot(sub(q, on), ground), least_ = y ? 0.0003f : -0.0004f;
             if (in < least_) q = add(q, mul(ground, least_ - in));
+            q.c[2] = mostf(q.c[2], lowest);
             PUSH(m, out->at, q);
             SPOT(ways, y * (nx + 1) + x) = unit(add(ground, mul(c->side, 0.30f * flip * (2.f * u - 1.f))));
             SPOT(uv, y * (nx + 1) + x) = spot_uv(spot, inset(u, spot->wide), inset(v, spot->high));
         }
+        const size_t begins = out->tris.n;
+        V3 looks[(ROWS_ + 1) * (ACROSS_ + 1)];
+        for (size_t k = 0; k < (nx + 1) * (ny + 1); k++) SPOT(looks, k) = v3(0.f, 0.f, 0.f);
         for (size_t y = 0; y < ny; y++) for (size_t x = 0; x < nx; x++) for (int t = 0; t < 2; t++) {
             const uint32_t a = (uint32_t)(y * (nx + 1) + x), right = a + 1, over_ = a + (uint32_t)nx + 1;
             uint32_t k[3] = {t ? right : a, t ? over_ + 1 : right, over_};
-            const V3 p = AT(out->at, first + k[0]), n = cross(sub(AT(out->at, first + k[1]), p), sub(AT(out->at, first + k[2]), p));
-            if (dot(n, c->up) < 0.f) { const uint32_t was = k[1]; k[1] = k[2]; k[2] = was; }
+            const V3 p = AT(out->at, first + k[0]);
+            V3 n = cross(sub(AT(out->at, first + k[1]), p), sub(AT(out->at, first + k[2]), p));
+            // By the way out of the card and not of the skin: across one that stands that has no side, and its triangles would look one here, one there.
+            if (dot(n, out_) < 0.f) { const uint32_t was = k[1]; k[1] = k[2]; k[2] = was; n = mul(n, -1.f); }
             PUSH(m, out->tris, ((Tri){{first + k[0], first + k[1], first + k[2]}}));
-            for (int q = 0; q < 3; q++) { PUSH(m, out->n, SPOT(ways, k[q])); PUSH(m, out->uv, SPOT(uv, k[q])); }
+            for (int q = 0; q < 3; q++) SPOT(looks, k[q]) = add(SPOT(looks, k[q]), n);
         }
+        // One that lies is lit as the skin under it. One that stands is seen from behind as well, where every viewer turns its way round, and the skin's would look into
+        // the body then, a black card among light ones: it is lit by its own face, as far as it stands.
+        for (size_t k = 0; k < (nx + 1) * (ny + 1); k++) {
+            if (!(len(SPOT(looks, k)) > 0.f)) continue;
+            const V3 own = unit(SPOT(looks, k));
+            const float stands = acosf(withinf(dot(own, SPOT(ways, k)), -1.f, 1.f)) * 57.29578f;
+            SPOT(ways, k) = unit(lerp(SPOT(ways, k), own, 0.85f * ease((stands - 15.f) / 45.f)));
+        }
+        for (size_t t = begins; t < out->tris.n; t++) for (int q = 0; q < 3; q++) { const uint32_t k = AT(out->tris, t).v[q] - first; PUSH(m, out->n, SPOT(ways, k)); PUSH(m, out->uv, SPOT(uv, k)); }
     }
 }
 
