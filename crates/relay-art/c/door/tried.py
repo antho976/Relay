@@ -479,6 +479,17 @@ e, p = u.uv[:, 1:] - u.uv[:, :1], u.v[u.f[:, 1:]] - u.v[u.f[:, :1]]
 fine = np.sqrt(np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]) / np.maximum(np.linalg.norm(np.cross(p[:, 0], p[:, 1]), axis=1), 1e-12))
 told("a coarse underside does not blur what is seen", np.median(fine[side > 0]) > 3 * np.median(fine[side < -.8]), f"{np.percentile(fine[side > 0], 5):.3g} {np.median(fine[side < -.8]):.3g}")
 
+# A bare end of a furred limb gets the pixels asked for it though it hangs on the limb; shades strewn all over cannot be had, and that is said.
+limb_ = ra.surface(lambda p: ra.strokes(p, [np.float64([(0, 0, 0), (0, .03, .2), (0, 0, .45)])], r=[.03, .045, .05]), (-.1, -.1, -.06), (.1, .12, .52), .006)
+def pixels(u):
+    e, p = u.uv[:, 1:] - u.uv[:, :1], u.v[u.f[:, 1:]] - u.v[u.f[:, :1]]
+    return np.sqrt(np.abs(e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]) / np.maximum(np.linalg.norm(np.cross(p[:, 0], p[:, 1]), axis=1), 1e-14))
+end_ = limb_.v[limb_.f].mean(1)[:, 2] < .06
+u = limb_.unwrap(1024, dense=np.where(end_, 1.25, .22))
+told("a bare end is as fine as was asked", np.median(pixels(u)[end_]) > 4 * np.median(pixels(u)[~end_]) and "wrong" not in u.told, u.told)
+u = limb_.unwrap(1024, dense=np.where(np.random.default_rng(1).random(len(limb_.f)) < .2, 1.2, .3))
+told("shades strewn all over are said not to be had", "less than half of the pixels" in str(u.told), u.told)
+
 # Rounded off, what is fine is gone and what is large has its place.
 bumpy = ball(200, swell=lambda p: .0008 * np.sin(p[..., 0] * 1500) * np.sin(p[..., 1] * 1500) * np.sin(p[..., 2] * 1500))
 plain = ball(200)
@@ -566,6 +577,12 @@ for x in ("brown", (300, 0, 0), (-1, 0, 0)):
         told(f"{x!r} is no colour", False)
     except ra.Wrong as e:
         told(f"{x!r} is no colour", "olour" in str(e) or "c=" in str(e) or "c is" in str(e), e)
+m, one_ = first_.copy(), first_.copy()
+m.mat, one_.mat = "Skin", np.where(np.arange(len(first_.f)) % 2, "Hide", "Gum")
+two_c = first_ + m + one_
+told("mat set after a mesh was made: a name for all, or a name a triangle", set(two_c.mats) == {*first_.mats, "Skin", "Hide", "Gum"} and two_c.mats[two_c.mat[-1]] == str(np.where((len(first_.f) - 1) % 2, "Hide", "Gum")), two_c.mats)
+glass_ = ball(12)
+glass_.write("glass.glb", {"Body": {"glass": 1, "depth": .003, "color": (255, 255, 255), "rough": .02}})
 at_, one_ = ra.curve([(0, 0, 0), (0, 0, .05), (.02, 0, .1)], .002, .004)
 told("one radius goes all along a curve", len(at_) == len(np.ravel(one_)) and np.allclose(one_, .004), np.shape(one_))
 # Steep in one corner alone: no small piece there is lost, and the rest is not asked again for it.

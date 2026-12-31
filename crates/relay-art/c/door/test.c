@@ -746,9 +746,9 @@ static void furred(void) {
     make_close(t);
 }
 /// A furred ball with a lid cut into it and painted dark: said while plain hair lies over it, and not when that is short beside it, is itself dark
-/// there, or nothing was painted. Then the same of hairs handed over, and those spoilt.
+/// there, or nothing was painted, nor where a mane begins at a fold: that is shorter than the hair on its one side alone. Then the same of hairs handed over, and those spoilt.
 static void sunken(void) {
-    enum { ACROSS = 260, UP_ = 160, PLAIN = 0, CLEAR, DYED, BARE_PAINT, CASES };
+    enum { ACROSS = 260, UP_ = 160, PLAIN = 0, CLEAR, DYED, BARE_PAINT, MANE, CASES };
     MakeTool *t = make_open(&(MakeSet){.threads = 4});
     for (int how = 0; how < CASES; how++) {
         Mem m;
@@ -763,8 +763,8 @@ static void sunken(void) {
             const float along = (u - 4.712389f) * r, over_ = (z - 1.5707963f) * r + 20.f * along * along, end = mostf(fabsf(along) - .012f, 0.f), d = sqrtf(over_ * over_ + end * end);
             const float in = r - .0011f * mostf(1.f - d * d / (.0013f * .0013f), 0.f), dark = d < .0016f ? .15f : .7f;
             PUSH(&m, a.v, v3(in * sinf(z) * cosf(u), in * sinf(z) * sinf(u), in * cosf(z)));
-            PUSH(&m, hue, how == BARE_PAINT ? v3(.7f, .7f, .7f) : v3(dark, dark, dark));
-            PUSH(&m, a.length, how == CLEAR ? leastf(.006f, .5f * mostf(d - .002f, 0.f)) : .006f);
+            PUSH(&m, hue, how == BARE_PAINT || how == MANE ? v3(.7f, .7f, .7f) : v3(dark, dark, dark));
+            PUSH(&m, a.length, how == CLEAR ? leastf(.006f, .5f * mostf(d - .002f, 0.f)) : how == MANE ? (over_ > .001f ? .012f : .006f) : .006f);
             for (int k = 0; k < 3; k++) PUSH(&m, dye, (uint8_t)(how == DYED ? (d < .0025f ? 20 : 200) : 180));
             if (i == UP_) continue;
             const uint32_t p = (uint32_t)(i * ACROSS + j), q = (uint32_t)(i * ACROSS + (j + 1) % ACROSS);

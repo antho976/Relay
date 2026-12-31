@@ -763,7 +763,15 @@ class Mesh:
                 raise Wrong(f"{name}[{', '.join(map(str, at))}] is {x[at]}")
         if self.c is not None and (self.c.ndim != 2 or len(self.c) != len(v) or self.c.shape[1] not in (3, 4)):
             raise Wrong(f"c is {self.c.shape}, and colours are ({len(v)}, 3), one a point")
+        # Set after it was made: a name for all, a name a triangle, or a number for all.
+        if isinstance(self.mat, str):
+            self.mats, self.mat = [self.mat], np.zeros(len(f), np.int64)
         self.mat = np.asarray(self.mat)
+        if self.mat.dtype.kind in "UO" and self.mat.shape == (len(f),) and all(isinstance(x, str) for x in self.mat):
+            names, self.mat = np.unique(self.mat.astype(str), return_inverse=True)
+            self.mats = names.tolist()
+        elif self.mat.shape == () and self.mat.dtype.kind in "iu":
+            self.mat = np.full(len(f), self.mat)
         if self.mat.shape != (len(f),):
             raise Wrong(f"mat is {self.mat.shape}, and it is ({len(f)},), a number of mats for each triangle, or one name for all", "with fewer triangles all that is by triangle goes along: m.copy(f=m.f[on], mat=m.mat[on]), and uv, n where it has them")
         if self.mat.min() < 0 or self.mat.max() >= len(self.mats):

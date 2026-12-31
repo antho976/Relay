@@ -2138,6 +2138,30 @@ static double open_seams(const Sheeted *sh, Ids twin, const Flats *flats, Flags 
     }
     return all;
 }
+/// Those of a flat piece's faces, by their numbers in it, as they lay in it.
+static Flat flat_part(Mem *mem, const Sheeted *sh, const Flat *f, Ids in) {
+    Mem own;
+    mem_open(&own);
+    const Piece *p = &f->piece;
+    Flat o = {.stretch = f->stretch, .area = -0.f};
+    Ids table = ids_of(&own, p->faces.n, NONE);
+    SIZED(mem, o.piece.faces, in.n);
+    SIZED(mem, o.piece.twin, in.n * 3);
+    SIZED(mem, o.at, in.n * 3);
+    for (size_t j = 0; j < in.n; j++) table.p[in.p[j]] = (uint32_t)j;
+    for (size_t j = 0; j < in.n; j++) {
+        const uint32_t g = in.p[j];
+        o.piece.faces.p[j] = p->faces.p[g];
+        o.area += area_of(sh->m, p->faces.p[g]);
+        for (size_t c = 0; c < 3; c++) {
+            const uint32_t t = p->twin.p[g * 3 + c];
+            o.piece.twin.p[j * 3 + c] = t == NONE || table.p[t / 3] == NONE ? NONE : table.p[t / 3] * 3 + t % 3;
+            o.at.p[j * 3 + c] = f->at.p[g * 3 + c];
+        }
+    }
+    mem_close(&own);
+    return o;
+}
 /// A flat piece cut across its longer side, somewhere between two parts of that (0 to 1), where that costs least, and a narrow one rather where a seam beside it ends (`seam`,
 /// by point): its parts lie as they lay.
 static const float NARROW = .1f;
@@ -2191,26 +2215,7 @@ static void shorter(Mem *mem, const Sheeted *sh, Ids cost, Flags seam, const Fla
     }
 #undef ALONG
     if (!parts.n) PUSH(mem, *out, *f);
-    else for (size_t i = 0; i < parts.n; i++) {
-        const Ids in = parts.p[i];
-        Flat o = {.stretch = f->stretch, .area = -0.f};
-        Ids table = ids_of(&own, n, NONE);
-        SIZED(mem, o.piece.faces, in.n);
-        SIZED(mem, o.piece.twin, in.n * 3);
-        SIZED(mem, o.at, in.n * 3);
-        for (size_t j = 0; j < in.n; j++) table.p[in.p[j]] = (uint32_t)j;
-        for (size_t j = 0; j < in.n; j++) {
-            const uint32_t g = in.p[j];
-            o.piece.faces.p[j] = p->faces.p[g];
-            o.area += area_of(sh->m, p->faces.p[g]);
-            for (size_t c = 0; c < 3; c++) {
-                const uint32_t t = p->twin.p[g * 3 + c];
-                o.piece.twin.p[j * 3 + c] = t == NONE || table.p[t / 3] == NONE ? NONE : table.p[t / 3] * 3 + t % 3;
-                o.at.p[j * 3 + c] = f->at.p[g * 3 + c];
-            }
-        }
-        PUSH(mem, *out, o);
-    }
+    else for (size_t i = 0; i < parts.n; i++) PUSH(mem, *out, flat_part(mem, sh, f, parts.p[i]));
     mem_close(&own);
 }
 
@@ -2223,16 +2228,8 @@ static void stand_some(void *of, size_t from, size_t to) {
 /// as two fifths of it want at the least; how much of it is ever seen is the mean
 /// of its own.
 static int by_dense(const void *a, const void *b) { const V2 *x = a, *y = b; return (x->c[0] < y->c[0]) - (x->c[0] > y->c[0]); }
-static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
-    static const float FINER[4] = {1.f, 2.f, 0.5f, 1.5f};
-    uint32_t first = f->piece.faces.p[0];
-    float shown = 1.f;
-    if (sh->seen) {
-        float a = 0.f, b = 0.f;
-        for (size_t i = 0; i < f->piece.faces.n; i++) { uint32_t t = f->piece.faces.p[i]; float w = area_of(sh->m, t); a += w * sh->seen[t]; b += w; }
-        if (b > 0.f) shown = a / b;
-    }
-    uint32_t c = sh->close ? sh->close[first] : 0;
+static float asked_of(const Mesh *m, const Flat *f, Floats dense) {
+    const uint32_t first = f->piece.faces.p[0];
     // What two fifths of it or more are to have at the least: a few hidden faces do not blur it, nor do a few fine ones take the room of all.
     float each = first < dense.n ? dense.p[first] : 1.f;
     bool alike = true;
@@ -2243,12 +2240,53 @@ static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
         V2s l = {0};
         float all = 0.f, much = 0.f;
         SIZED(&own, l, f->piece.faces.n);
-        for (size_t i = 0; i < l.n; i++) { const uint32_t t = f->piece.faces.p[i]; l.p[i] = v2(AT(dense, t), area_of(sh->m, t)); all += l.p[i].c[1]; }
+        for (size_t i = 0; i < l.n; i++) { const uint32_t t = f->piece.faces.p[i]; l.p[i] = v2(AT(dense, t), area_of(m, t)); all += l.p[i].c[1]; }
         qsort(l.p, l.n, sizeof *l.p, by_dense);
         for (size_t i = 0; i < l.n; i++) { much += l.p[i].c[1]; each = l.p[i].c[0]; if (much >= all * .4f) break; }
         mem_close(&own);
     }
-    return each * FINER[c < 3 ? c : 3] * shown;
+    return each;
+}
+/// Where less than two fifths of a piece want it more than twice as fine as it will be, a bare wrist on a furred arm, they get a piece of their own: a few that are
+/// whole, for of shades strewn all over it nothing would be left but scraps.
+static void own_dense(Mem *mem, const Sheeted *sh, const Flat *f, Floats dense, int deep, Flats *out) {
+    enum { MOST_PARTS = 8, ROUNDS = 3 };
+    Mem own;
+    mem_open(&own);
+    const size_t n = f->piece.faces.n;
+    const float each = asked_of(sh->m, f, dense);
+    Ids label = ids_of(&own, n, 0);
+    double much = 0.;
+    for (size_t i = 0; i < n; i++) { const uint32_t t = f->piece.faces.p[i]; if (t < dense.n && dense.p[t] > 2.f * each) { label.p[i] = 1; much += (double)area_of(sh->m, t); } }
+    Lists parts = {0};
+    if (much > .01 * (double)f->area && deep < ROUNDS) {
+        parts = labelled(&own, f->piece.twin, label, each_own(&own, n));
+        // A scrap goes with what is round it.
+        for (size_t i = 0; i < parts.n; i++) {
+            double a = 0.;
+            for (size_t j = 0; j < parts.p[i].n; j++) a += (double)area_of(sh->m, f->piece.faces.p[parts.p[i].p[j]]);
+            if (a < .01 * (double)f->area) for (size_t j = 0; j < parts.p[i].n; j++) label.p[parts.p[i].p[j]] ^= 1;
+        }
+        parts = labelled(&own, f->piece.twin, label, each_own(&own, n));
+    }
+    if (parts.n < 2 || parts.n > MOST_PARTS) PUSH(mem, *out, *f);
+    else for (size_t i = 0; i < parts.n; i++) {
+        const Flat o = flat_part(mem, sh, f, parts.p[i]);
+        if (label.p[parts.p[i].p[0]]) own_dense(mem, sh, &o, dense, deep + 1, out); else PUSH(mem, *out, o);
+    }
+    mem_close(&own);
+}
+static float finer(const Sheeted *sh, const Flat *f, Floats dense) {
+    static const float FINER[4] = {1.f, 2.f, 0.5f, 1.5f};
+    uint32_t first = f->piece.faces.p[0];
+    float shown = 1.f;
+    if (sh->seen) {
+        float a = 0.f, b = 0.f;
+        for (size_t i = 0; i < f->piece.faces.n; i++) { uint32_t t = f->piece.faces.p[i]; float w = area_of(sh->m, t); a += w * sh->seen[t]; b += w; }
+        if (b > 0.f) shown = a / b;
+    }
+    uint32_t c = sh->close ? sh->close[first] : 0;
+    return asked_of(sh->m, f, dense) * FINER[c < 3 ? c : 3] * shown;
 }
 
 /// These stood up, each a copy, and how they are put side by side; `beat` as uv_packed has it.
@@ -2308,6 +2346,9 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
     Flats were = {0};
     join(&own, &sh, twin, &flats, &were, threads);
     for (size_t i = 0; i < flats.n; i++) banded(&own, &sh, &flats.p[i]);
+    Flats asked = {0};
+    for (size_t i = 0; i < flats.n; i++) own_dense(&own, &sh, &flats.p[i], dense, 0, &asked);
+    flats = asked;
     for (size_t i = 0; i < laid.n; i++) PUSH(&own, flats, laid.p[i]);
     Standing w = {.sh = &sh, .mem = &own, .dense = dense, .threads = threads};
     PackedUp packed = put(&w, flats, ask, 0.f);
@@ -2354,9 +2395,17 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
     SIZED(mem, out.flat, m->corners.n);
     FILL(out.uv, v2(0.f, 0.f));
     FILL(out.flat, v2(0.f, 0.f));
-    float area = -0.f, stretch = -0.f;
+    float area = -0.f, stretch = -0.f, blunt = 0.f, most_ = 0.f;
     for (size_t i = 0; i < flats.n; i++) {
         const Flat *f = &flats.p[i];
+        const float each = asked_of(m, f, dense);
+        for (size_t k = 0; k < f->piece.faces.n; k++) {
+            const uint32_t t = f->piece.faces.p[k];
+            if (t >= dense.n || !(dense.p[t] > 2.f * each)) continue;
+            const float a = area_of(m, t);
+            blunt += a;
+            if (a > most_) { most_ = a; out.said.blunt_at = t; }
+        }
         area += f->area;
         stretch += f->stretch * f->area;
         // Fewer were put than there are now when the last cut gave as many pieces as there were: they are the same.
@@ -2371,7 +2420,7 @@ Layout uv_unwrap(Mem *mem, const Mesh *m, Flags on, UvAsk ask, Floats dense, uns
             }
         }
     }
-    out.said = (UvSaid){.pieces = flats.n, .coverage = packed.fill, .stretch = stretch / mostf(area, 1e-20f), .density = packed.scale * (float)ask.size};
+    out.said = (UvSaid){.blunt = blunt / mostf(area, 1e-20f), .blunt_at = out.said.blunt_at, .pieces = flats.n, .coverage = packed.fill, .stretch = stretch / mostf(area, 1e-20f), .density = packed.scale * (float)ask.size};
     // What says itself how it lies is as it is.
     for (size_t f = 0; f < sh.faces; f++) taken.p[f] = on.p[f] && !taken.p[f];
     out.said.worst = worst_of(m, taken, out.flat);

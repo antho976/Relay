@@ -68,6 +68,11 @@ const char *door_unwrap(Door *d) {
         flawed(d, &w);
     }
     if (!own) crumbled(d, of, &l);
+    if (l.said.blunt > .02f) {
+        const size_t c = (size_t)l.said.blunt_at * 3;
+        const V3 q = AT(of->at, AT(of->corners, c));
+        door_note(d, "wrong", jot_fmt(m, "%.0f %% of the surface get less than half of the pixels dense= asks for them, as at (%.3f, %.3f, %.3f): a piece is as fine as two fifths of it want, and what wants more lies strewn in it. Fix: dense alike over whole places", (double)l.said.blunt * 100., (double)q.c[0], (double)q.c[1], (double)q.c[2]));
+    }
     told(d, &l.said);
     return NULL;
 }
