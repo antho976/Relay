@@ -1,6 +1,7 @@
 // See see.h.
 #include "review/see.h"
 #include "file/png.h"
+#include "mesh/bvh.h"
 #if defined(__AVX512F__) && !defined(WIDE_LANES)
 #define WIDE_LANES 16
 #endif
@@ -350,6 +351,7 @@ typedef struct {
     float *bare;                                 // or NULL: the light alone
     const uint8_t *only;
     const SeeClay *clay;                         // or NULL: that light and no other
+    const Wide *all;                             // or NULL: of a thing light goes about in, all its triangles
 } Shot;
 static const Material *mat_of(const Shot *s, size_t t) {
     size_t i = s->slot && t < s->slot->n ? s->slot->p[t] : 0;
@@ -423,6 +425,26 @@ static float crease(const Shot *s, size_t i, V3 n) {
     }
     return 1.f - leastf(hid / 12.f * 1.5f, 0.85f);
 }
+/// What the main light gives more, or less, by going about under a surface, for each colour, where on it alone it would be `own`: from a little under it towards the lamp, out where that ends, by how
+/// thick it is there and how far each colour goes in it (render/trace.c, `wander`). So a thin edge glows from behind, and where the light ends is no hard line.
+static V3 under(const Shot *s, const Material *m, V3 p, V3 flat, V3 color, float soft, float own) {
+    const V3 in = sub(p, mul(flat, 0.3f * soft));
+    float thick = 0.f, lit = 1.f;
+    Hit h;
+    if (wide_ray(s->all, in, s->key, FLT_MAX, &h)) {
+        const V3 out = unit(face_way(s->s, h.tri));
+        const float turn = dot(out, s->key);
+        // A face met from outside first is another thing, that stands on it.
+        lit = turn > 0.f && mat_of(s, h.tri) == m ? (0.3f + 0.7f * turn) * shadow(s, add(in, mul(s->key, h.t + s->reach * 0.002f)), out) : 0.f;
+        thick = h.t;
+    }
+    V3 o;
+    for (int j = 0; j < 3; j++) {
+        const float a = withinf(color.c[j], 0.002f, 0.995f), far = soft * (0.25f + 0.75f * a) / (1.9f - a + 3.5f * sq(a - 0.8f));
+        o.c[j] = -0.5f * own + 0.5f * lit * (0.25f * expf(-thick / far) + 0.75f * expf(-thick / (3.f * far)));
+    }
+    return o;
+}
 static const float CLAY[3] = {1.f, .98f, .94f};
 /// `through`: of a pane, how much of what is behind it comes through; NULL: it is a thing like others.
 static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
@@ -463,6 +485,8 @@ static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
     V3 key = s->key, rim = s->rim;
     float rough = sqrtf(f->alpha);
     float dif = dark * (0.34f + 0.30f * (n.c[2] * 0.5f + 0.5f)) + s->power * 0.85f * mostf(dot(n, key), 0.f) * lit + 0.22f * mostf(dot(n, rim), 0.f) * dark;
+    V3 more = {{0.f, 0.f, 0.f}};
+    if (s->all && r.soft > 0.f && !behind && !through) more = mul(under(s, m, p, flat, f->color, r.soft, mostf(dot(n, key), 0.f) * lit), s->power * 0.85f);
     V3 back = sub(mul(n, 2.f * dot(n, v)), v), half = unit(add(key, v));
     // Clean, half of it: as bright as the lamps ask, metals came out twice as light as in Blender's studio.
     float env = room(back, rough, key, rim, s->power * (0.35f + 0.65f * lit)) * (0.35f + 0.65f * dark) * (s->clean ? 0.5f : 1.f);
@@ -482,7 +506,7 @@ static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
     const float over = dot(back, behind ? mul(flat, -1.f) : flat), clear = over < 0.f ? sq(mostf(1.f + 2.f * over, 0.f)) : 1.f;
     for (int j = 0; j < 3; j++) {
         float f0 = f->shine * (1.f - f->metal) + f->color.c[j] * f->metal, fr = f0 + mostf(mostf(1.f - rough, f0), 0.f) * fr5 - f0 * fr5;
-        out[j] = f->color.c[j] * (1.f - f->metal) * dif + (f0 * sa + sb) * env * clear + fr * glint + r.emit.c[j] + f->coat * (0.04f + 0.96f * fr5) * env * 0.6f;
+        out[j] = f->color.c[j] * (1.f - f->metal) * (dif + more.c[j]) + (f0 * sa + sb) * env * clear + fr * glint + r.emit.c[j] + f->coat * (0.04f + 0.96f * fr5) * env * 0.6f;
     }
 }
 typedef struct { const Shot *s; Shot over; const SeeSeen *under; } Panes;
@@ -539,8 +563,8 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     if ((l = layer(s, "normal", OF_V3))) t.normal = &l->v3;
     if ((l = layer(s, "color", OF_RGBA8))) t.color = &l->rgba;
     material_linear(&t.line);
-    bool asks = false, glass = false;
-    for (size_t i = 0; i < b->looks.n; i++) { asks |= gone(&b->looks.p[i]); glass |= b->looks.p[i].glass > 0.f; }
+    bool asks = false, glass = false, soft = false;
+    for (size_t i = 0; i < b->looks.n; i++) { asks |= gone(&b->looks.p[i]); glass |= b->looks.p[i].glass > 0.f; soft |= b->looks.p[i].soft > 0.f; }
     SeeSeen g = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, asks ? &(SeeAsk){&t, NULL, lets, holed} : NULL, threads);
     // The main light's own view, for shadows.
     t.key = from_side(&cam->eye, light.turn, light.tilt);
@@ -557,6 +581,8 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     const SeeClay clay = light.clay ? see_clay_of(s, cam, &g, light) : (SeeClay){0};
     if (light.clay) t.clay = &clay;
     SeeSeen shade = light.clay ? (SeeSeen){0} : see_seen(&own, s, &lamp, side, asks ? &(SeeAsk){&t, NULL, lets, holed} : NULL, threads);
+    Wide all;
+    if (soft && !light.clay) { all = bvh_wide_of(&own, mesh_places(s->at, s->corners), threads); t.all = &all; }
     Box3 box;
     t.reach = mesh_box(s, &box) ? len(sub(box.hi, box.lo)) : 1.f;
     for (int i = 0; i < 12; i++) { float a = (float)i * 2.399963f, r = sqrtf(((float)i + 0.5f) / 12.f); t.ring[i] = (V2){{r * cosf(a), r * sinf(a)}}; }

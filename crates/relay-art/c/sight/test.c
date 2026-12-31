@@ -176,6 +176,24 @@ static int truths(void) {
         for (size_t y = 14; y < 26; y++) for (size_t x = 14; x < 26; x++) { red += AT(lit.px, y * 40 + x).c[0]; green += AT(lit.px, y * 40 + x).c[1]; }
         if ((red > green * 2) != clear) SAY("behind %s it is %u red to %u green\n", clear ? "clear glass" : "a wall", red, green);
     }
+    // With the light behind it a thin plate of horn glows, one as thick as a wall does not, and neither does a thin one of iron.
+    for (int i = 0; i < 3; i++) {
+        Mesh plate = {0};
+        box(&m, &plate, v3(0.f, 0.f, .05f), v3(.05f, i == 1 ? .03f : .001f, .05f), 0, 0, 1.f, NULL);
+        int was = 0;
+        for (int soft = 0; soft < 2; soft++) {
+            BodyOf seen = body(&m, &plate);
+            Material *x = &seen.looks.p[0];
+            x->color_map = x->orm_map = (MatLaid){0}; x->color = v3(.7f, .6f, .4f); x->metal = i == 2 ? 1.f : 0.f; x->rough = .6f; x->soft = soft ? .003f : 0.f;
+            const SeeCam cam = see_eye(&m, &plate, 0.f, 0.f, size, .9f);
+            const SeeLight behind = {170.f, 10.f, 1.f, false, false};
+            const SeePhoto one = see_photo(&m, &seen, &plate, &cam, size, 2, behind, 1), three_ = see_photo(&m, &seen, &plate, &cam, size, 2, behind, 3);
+            if (memcmp(one.px.p, three_.px.p, one.px.n * sizeof *one.px.p)) SAY("light under a surface is another on three threads\n");
+            const int is = AT(one.px, 20 * 40 + 20).c[0];
+            if (soft && (is - was > 12) != (i == 0)) SAY("plate %d, lit from behind: %d without light under its surface and %d with it\n", i, was, is);
+            was = is;
+        }
+    }
     // Clay: a plane is a middle grey from every side and nothing is burnt; a dent of a hundredth and a gap can be read; whatever its looks are; on one thread or three.
     static const float FROM[][2] = {{0.f, 0.f}, {90.f, 0.f}, {180.f, 0.f}, {-90.f, 0.f}, {0.f, 90.f}, {0.f, -90.f}, {40.f, 25.f}};
     Mesh pair = {0};
