@@ -7,6 +7,8 @@
 //
 // A sleeve sewn into an armhole comes out of it too, and is meant to: such a piece goes in with its open edge, and no more of it than lies beside that edge
 // is under the other. A lining or a shirt's tail is under it all the way.
+//
+// And what was laid on and sank in: a strap whose own front lies in the coat for a stretch, and out of it beside that.
 #include <float.h>
 #include "probe/probe.h"
 
@@ -118,6 +120,105 @@ static bool by_edge(const Outs *w, uint32_t a, V3 at) {
     return false;
 }
 
+// What was laid on something and sank into it: its front lies a little under the other's here, a little over it there, and one sees where it goes in and out for a long way. Deeper
+// is a peg in its hole or a leg in a body, once in and out is an end that is tucked in, and of the same name are windings, soles and plates: meant, as far as one can tell.
+static const float SUNK = .003f, FLAT = .5f;                    // the most it lies in, of the longest side; how alike the two must face
+static const double SUNK_LEAST = .04, SUNK_SHARE = .2, SUNK_LINE = .6;         // the least of it that is in; of what lies on the other; how long the line is where it goes in, beside its size
+typedef struct { const Outs *w; uint32_t own, is; } Lies_;
+typedef struct { const Outs *w; Ids in, on; Floats deep; Flags shown; } Lie;
+static bool other(void *of, const Met *h) {
+    const Lies_ *x = of;
+    const uint32_t i = AT(x->w->o->piece, h->tri);
+    const ProbeMat *m = mat_at(x->w, h->tri);
+    return i != x->own && AT(x->w->is, i) && !(m && (m->clear || m->cut));
+}
+static bool of_it(const void *of, uint32_t t) { const Lies_ *x = of; return AT(x->w->o->piece, t) == x->is; }
+static void lies(void *of, size_t from, size_t to) {
+    const Lie *l = of;
+    const Outs *w = l->w;
+    const Mesh *s = &w->o->mesh;
+    for (size_t t = from; t < to; t++) {
+        const V3 n = unit(face_way(s, t)), p = middle(s, t);
+        Lies_ x = {w, AT(w->o->piece, t), 0};
+        Met h;
+        AT(l->in, t) = AT(l->on, t) = PROBE_NONE;
+        AT(l->deep, t) = 0.f;
+        AT(l->shown, t) = 0;
+        if (!AT(w->is, x.own) || !(dot(n, n) > .5f)) continue;
+        // The first wall out from it must be the other's front, and none of the other nearer to it by another way: the wall of a tube is under itself.
+        if (wide_first(&w->tree, 0, p, n, UNDER * w->o->big, other, &x, &h) && dot(unit(face_way(s, h.tri)), n) > FLAT) {
+            Near near;
+            x.is = AT(w->o->piece, h.tri);
+            if (!probe_near(&w->o->tree, p, .5f * h.t, of_it, &x, &near)) { l->in.p[t] = x.is; l->deep.p[t] = h.t; continue; }
+        }
+        if (wide_first(&w->tree, 0, p, mul(n, -1.f), OVER * w->o->big, other, &x, &h) && dot(unit(face_way(s, h.tri)), n) > FLAT) { l->on.p[t] = AT(w->o->piece, h.tri); l->shown.p[t] = seen(w, (uint32_t)t); }
+    }
+}
+static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *out) {
+    const ProbeForm *o = w->o;
+    const size_t n = faces_of(&o->mesh);
+    Lie l = {.w = w};
+    typedef struct { uint32_t a, b, face, on; double in, over, line, deep; } Pair_;
+    struct { Pair_ *p; size_t n, cap; } all = {0};
+    Reals whole = {0};
+    SIZED(own, l.in, n);
+    SIZED(own, l.on, n);
+    SIZED(own, l.deep, n);
+    SIZED(own, l.shown, n);
+    SIZED(own, whole, o->pieces.n);
+    FILL(whole, 0.);
+    share(n, 512, threads, lies, &l);
+    for (size_t t = 0; t < n; t++) {
+        const double area = .5 * (double)len(face_way(&o->mesh, t));
+        const uint32_t a = AT(o->piece, t), b = l.in.p[t] != PROBE_NONE ? l.in.p[t] : l.on.p[t];
+        AT(whole, a) += area;
+        if (b == PROBE_NONE) continue;
+        size_t k = 0;
+        while (k < all.n && !(all.p[k].a == a && all.p[k].b == b)) k++;
+        if (k == all.n) PUSH(own, all, ((Pair_){a, b, (uint32_t)t, PROBE_NONE, 0., 0., 0., 0.}));
+        Pair_ *x = &AT(all, k);
+        if (l.in.p[t] == PROBE_NONE) { x->over += area; continue; }
+        x->in += area;
+        x->deep += area * (double)l.deep.p[t];
+    }
+    for (size_t e = 0; e < o->edges.ends.n; e++) {
+        if (AT(o->edges.start, e + 1) - AT(o->edges.start, e) != 2) continue;
+        for (size_t k = 0; k < 2; k++) {
+            const uint32_t x = face_at(&o->edges, e, k), y = face_at(&o->edges, e, 1 - k);
+            if (AT(l.in, x) == PROBE_NONE || l.in.p[x] != AT(l.on, y) || !AT(l.shown, y)) continue;
+            const Edge ends = o->edges.ends.p[e];
+            for (size_t i = 0; i < all.n; i++) if (all.p[i].a == AT(o->piece, x) && all.p[i].b == l.in.p[x]) all.p[i].line += (double)len(sub(AT(o->mesh.at, ends.v[0]), AT(o->mesh.at, ends.v[1])));
+        }
+    }
+    const char *t = "";
+    ProbeSpots at = {0};
+    size_t many = 0;
+    for (size_t i = 0; i < all.n; i++) {
+        Pair_ *x = &all.p[i];
+        const double size = AT(whole, x->a);
+        for (size_t k = 0; k < n && x->on == PROBE_NONE; k++) if (AT(o->piece, k) == x->b) x->on = (uint32_t)k;
+        // The larger of the two is what the other lies on.
+        const bool is = strcmp(who(w, x->face), who(w, x->on)) && size < AT(whole, x->b) && x->in >= SUNK_LEAST * size && x->in >= SUNK_SHARE * (x->in + x->over) && x->line >= SUNK_LINE * sqrt(2. * size) && x->deep <= (double)(SUNK * o->big) * x->in;
+        if (!is || let_in(w, x->a, x->b, threads)) x->in = 0.;
+    }
+    for (;;) {
+        Pair_ *x = NULL;
+        for (size_t i = 0; i < all.n; i++) if (all.p[i].in > 0. && (!x || all.p[i].in > x->in)) x = &all.p[i];
+        if (!x) break;
+        // Where most of it is in: of its faces that are, the one with the most of them round it.
+        V3 mid = v3(0.f, 0.f, 0.f), best = mid;
+        float near = FLT_MAX;
+        for (size_t k = 0; k < n; k++) if (AT(o->piece, k) == x->a && l.in.p[k] == x->b) mid = add(mid, mul(middle(&o->mesh, k), (float)(.5 * (double)len(face_way(&o->mesh, k)) / x->in)));
+        for (size_t k = 0; k < n; k++) if (AT(o->piece, k) == x->a && l.in.p[k] == x->b) { const V3 p = middle(&o->mesh, k); const float d = len(sub(p, mid)); if (d < near) { near = d; best = p; } }
+        if (many < 4) t = jot_fmt(m, "%s%s%s lies %s inside %s over %.0f %% of where it lies on it, as round %s", t, many ? "; " : "", who(w, x->face), probe_mm(m, x->deep / x->in), who(w, x->on), 100. * x->in / (x->in + x->over), probe_at(m, best));
+        PUSH(m, at, ((ProbeSpot){best, (float)x->in, 1, AT(w->f->part, AT(o->tri, x->face)), NULL}));
+        many++;
+        x->in = 0.;
+    }
+    if (!many) return;
+    if (many > 4) t = jot_fmt(m, "%s; and %zu more such pairs", t, many - 4);
+    PUSH(m, *out, ((ProbeFind){"sunk", false, t, "move it out there by a little more than that, along the other's normals", at, "m2", false, {{0}, {0}, 0.f}}));
+}
 typedef struct { double area, rim, under, shows; V3 at; float deep; uint32_t face, through, faces; } Patch;
 LIST(Patch, Patches);
 void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out) {
@@ -131,6 +232,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
     SIZED(&own, w.over, n);
     SIZED(&own, w.deep, n);
     share(n, 512, threads, which, &w);
+    sunk(m, &own, &w, threads, out);
     // Patches: faces side by side that lie over one and the same.
     Ids up = {0}, slot = {0};
     Patches l = {0};

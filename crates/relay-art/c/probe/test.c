@@ -387,6 +387,34 @@ static void planted(unsigned threads) {
         hold((f != NULL) == (k == 1), k == 1 ? "what comes out through its coat is not told of" : "what lies under its coat is told to come out");
         if (f) { printf("shows: %s\n", f->message); hold(len(sub(AT(f->at, 0).at, v3(.31f, 0.f, .5f))) < .1f, "what comes out is told of at another place"); }
     }
+    // A strap laid on a board that waves: well over it, sunk in at its crests, and a peg's depth down in it.
+    for (int k = 0; k < 3; k++) {
+        l = (Parts){0};
+        for (int p = 0; p < 2; p++) {
+            Part x = {.name = p ? "coat" : "strap"};
+            enum { LONG = 120, WIDE = 12 };
+            const float half = p ? .5f : .1f, up = p ? -.25f : k ? k > 1 ? -.02f : .0005f : .004f;          // its node lifts the board by as much
+            for (uint32_t i = 0; i <= LONG; i++) for (uint32_t j = 0; j <= WIDE; j++) {
+                const float a = (float)i / (float)LONG - .5f;
+                PUSH(m, x.at, v3(a, half * (2.f * (float)j / (float)WIDE - 1.f), up + (p ? .002f * sinf(40.f * a) : 0.f)));
+                PUSH(m, x.uv, ((V2){{(float)i / (float)LONG, (float)j / (float)WIDE}}));
+                if (i == LONG || j == WIDE) continue;
+                const uint32_t v = i * (WIDE + 1) + j, w = v + WIDE + 1;
+                PUSH(m, x.tris, (Tri){{v, w, w + 1}});
+                PUSH(m, x.tris, (Tri){{v, w + 1, v + 1}});
+            }
+            PUSH(m, l, x);
+        }
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        const char *why = told(m, &b, threads, &o);
+        hold(!why, why ? why : "");
+        if (why) continue;
+        probe_out(m, &o.f, &o.s, threads, &o.l);
+        const ProbeFind *f = found(&o, "sunk");
+        if (f) printf("sunk: %s\n", f->message);
+        hold((f != NULL) == (k == 1), k == 1 ? "a strap that sank into its coat is not told of" : "a strap that lies on its coat, or a peg in its hole, is told to be sunk");
+    }
     // A sleeve let into an armhole, one of its folds out of it beside the seam; and a lining that reaches as far in as the coat does, out of it there too.
     for (int k = 0; k < 2; k++) {
         l = (Parts){0};
