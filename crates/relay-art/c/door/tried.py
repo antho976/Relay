@@ -1224,6 +1224,92 @@ def by_dice(seed):
 
 far_, leap_ = zip(*map(by_dice, range(12)))
 told("lids leave snout, brow and horn alone, and end softly", max(far_) < 1.1 and max(leap_) < .012, (np.round(far_, 2).tolist(), np.round(leap_, 4).tolist()))
+
+
+def moving():
+    """A head of two eyes and a mouth, finished, whose lids shut and whose jaw turns: nothing torn, no lid through its eye, far skin at rest; drawn into a snarl; and all of it in a file."""
+    skull = ra.melt(lambda p: ra.balls(p, (0, 0, .02), (.08, .1, .09)), lambda p: ra.balls(p, (0, -.1, -.01), (.045, .07, .04)), .03)
+    flip = np.array([-1, 1, 1])
+    side = np.array([(.0, -.17, -.004), (.02, -.16, -.004), (.034, -.13, -.006), (.043, -.09, -.01)])
+    lips = np.concatenate([side[:0:-1] * flip, side])
+    low = lips - np.array([0, 0, .016]) * (1 - np.linspace(-1, 1, 7)[:, None] ** 2)
+    maw = ra.opening(skull, lips, low, thick=.005, into=lambda p: ra.strokes(p, [[(0, -.15, -.012), (0, -.03, -.012)]], r=.016))
+    at, r = np.array([.045, -.066, .045]), .016
+    t = np.linspace(-1, 1, 5)
+    edge = lambda h: np.stack([.045 + .013 * t, -.0855 + .006 * t, .045 + h * (1 - t * t)], 1)          # noqa: E731
+    lids = ra.opening(maw, edge(.007), edge(-.005), thick=.0025, ball=(at, r), reach=.008, mirror=True)
+    m = ra.surface(lids, (-.1, -.19, -.09), (.1, .12, .13), .002).fewer(tris=30000)
+    blink, shut = lids.to(m, 0), maw.to(m, 0, hinge=(0, .01, -.01))
+    e, long = ra._edges(m)
+    s = lambda v: np.quantile(np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) / long, .99)          # noqa: E731
+    on = lambda *p: np.array([m.v[np.argmin(np.linalg.norm(m.v - x, axis=1))] for x in p])          # noqa: E731
+    far = np.linalg.norm(m.v * [1, 1, 1] - at, axis=1)
+    out = np.linalg.norm(np.abs(m.v * [1, 0, 0]) + m.v * [0, 1, 1] - at, axis=1)
+    told("lids shut over the eye and nothing tears", all(s(m.v + blink[k]) < 5 for k in (0, 1)) and .008 < np.abs(blink[1]).max() < .02 and np.abs(blink[1][out > .06]).max() < 1e-4
+         and min((np.linalg.norm(np.abs((m.v + x) * [1, 0, 0]) + (m.v + x) * [0, 1, 1] - at, axis=1)[out > r].min() for x in blink)) > .97 * r, (s(m.v + blink[1]), np.abs(blink[1]).max(), np.abs(blink[1][out > .06]).max(), far.min()))
+    seen = lids.near(m.v)[0]
+    rim = np.abs(m.v[:, 0]) - at[0]
+    up, down = (m.v + blink[1])[(np.abs(seen) < .001) & (np.abs(rim) < .003) & (out > r)][:, 2], m.v[(np.abs(seen) < .001) & (np.abs(rim) < .003) & (out > r)][:, 2]
+    told("the rims meet", np.ptp(up) < .45 * np.ptp(down), (np.ptp(up), np.ptp(down)))
+    m.shapes = {"blink": blink, "bite": shut, "gape": maw.to(m, hinge=(0, .01, -.01), turn=20)}
+    chin = np.argmin(np.abs(m.v - low[3]).sum(1))
+    told("a jaw turns about its hinge", m.shapes["gape"][1][chin, 2] < -.02 and shut[1][chin, 2] > .008 and s(m.v + m.shapes["gape"][1]) < 6
+         and abs(np.linalg.norm((m.v[chin] + m.shapes["gape"][1][chin] - [0, .01, -.01])[1:]) - np.linalg.norm((m.v[chin] - [0, .01, -.01])[1:])) < 1e-3 and np.abs(m.shapes["gape"][1][m.v[:, 2] > .08]).max() < 1e-4, (m.shapes["gape"][1][chin], s(m.v + m.shapes["gape"][1])))
+    tooth = np.array([[0, -.15, -.02]])
+    told("teeth go with their jaw", np.allclose(maw.to(tooth, hinge=(0, .01, -.01), turn=20, goes="upper"), 0) and maw.to(tooth, hinge=(0, .01, -.01), turn=20, goes="lower")[1][0, 2] < -.04)
+    drawn = ra.opening(maw.f, lips + np.array([0, 0, .008]) * (1 - np.linspace(-1, 1, 7)[:, None] ** 2), low, thick=.005)
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        snarl = m.pulled((maw, maw.to(m, drawn)), (on((.02, -.09, .085), (.045, -.08, .08)), (0, -.002, -.006)), hold=.025, folds=.01)
+        flat = m.pulled((maw, maw.to(m, drawn)), hold=.025)
+        nought = m.pulled((side, (0, 0, 0)))
+    lip = np.argmin(np.abs(m.v - lips[3]).sum(1))
+    nose = np.argmin(np.abs(m.v - [0, -.165, .012]).sum(1))
+    told("a lip drawn up takes the skin around it along", flat[1][lip, 2] > .005 and .001 < flat[1][nose, 2] < flat[1][lip, 2] and np.linalg.norm(flat[1][m.v[:, 1] > .06], axis=1).max() < .001 and np.abs(nought).max() == 0
+         and np.linalg.norm(snarl[1] - flat[1], axis=1).max() > .002 and not said_.getvalue(), (flat[1][lip], flat[1][nose], said_.getvalue()))
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        m.pulled((on((.05, -.02, .09), (.03, -.02, .1)), (0, .04, 0)), (on((.05, .0, .09), (.03, .0, .1)), (0, -.04, 0)), wide=.004)
+    told("pulls that go against each other", "turned over" in said_.getvalue(), said_.getvalue())
+    m.shapes["snarl"] = snarl
+    fur = m.stand("blink").strands("fur", length=.004, density=1., tris=6000).stand("blink")
+    told("fur goes with the lid", set(fur.shapes) == set(m.shapes) and np.abs(fur.shapes["blink"]).max() > .006 and np.isfinite(fur.shapes["snarl"]).all(), list(fur.shapes))
+    few = m.fewer(tris=4000)
+    told("a sparser one has the shapes", few.shapes["blink"].shape == (2, len(few.v), 3) and np.abs(few.shapes["blink"][1]).max() > .5 * np.abs(blink[1]).max())
+    two = m + fur
+    told("two in one", two.shapes["bite"].shape == (2, len(two.v), 3) and np.allclose(two.shapes["bite"][:, :len(m.v)], m.shapes["bite"]) and np.allclose(two.shaped(blink=1).v[:len(m.v)], m.v + blink[1], atol=1e-6))
+    two = two.unwrap(256).copy(bones=ra.Bones(["root", "head"], [-1, 0], [(0, 0, -.1), (0, 0, 0)]), joints=np.full((0, 4), 1), weights=np.zeros((0, 4)))
+    two.joints, two.weights = np.full((len(two.v), 4), 1), np.tile(np.float32([1, 0, 0, 0]), (len(two.v), 1))
+    two.write("SK_Moves.glb", clips={"Blink": {"fps": 10, "shapes": {"blink": np.array([0, .5, 1, 0])}}})
+    b = open("SK_Moves.glb", "rb").read()
+    j = json.loads(b[20:20 + int.from_bytes(b[12:16], "little")])
+    names = j["meshes"][0]["extras"]["targetNames"]
+    ways = [c for c in j["animations"][0]["channels"] if c["target"]["path"] == "weights"]
+    told("shapes and a clip of them in a file", {"blink", "blink_mid", "bite", "gape", "gape_mid", "snarl"} <= set(names) and len(ways) == 1, names)
+    a = j["accessors"][j["animations"][0]["samplers"][ways[0]["sampler"]]["output"]]
+    w = np.frombuffer(b, np.float32, a["count"], 28 + int.from_bytes(b[12:16], "little") + j["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(4, -1)
+    told("half shut is on its way round", np.allclose(w[:, names.index("blink")], [0, .5, 1, 0]) and np.allclose(w[:, names.index("blink_mid")], [0, 1, 0, 0]), w.tolist())
+    again = ra.read("SK_Moves.glb")
+    told("and read again", set(again.shapes) == set(two.shapes) and np.allclose(np.abs(again.shapes["blink"]).max(1), np.abs(two.shapes["blink"]).max(1), atol=3e-5)
+         and np.allclose(np.sort(again.shaped(gape=.5).v[again.f].reshape(-1, 3)[:, 2]), np.sort(two.shaped(gape=.5).v[two.f].reshape(-1, 3)[:, 2]), atol=1e-4), list(again.shapes))
+    two.clips = {"Blink": {"fps": 10, "shapes": {"blink": np.array([0, .5, 1, 0])}}}
+    told("a picture at a time of the clip", np.abs(two.view("front", clip="Blink", time=.2, size=300).astype(int) - two.view("front", clip="Blink", time=0, size=300)).max() > 20)
+    for name, call, word in (("a shape that is not there", lambda: two.shaped(wink=1), "no shape wink"), ("a clip of a shape that is not there", lambda: two.write("SK_No.glb", clips={"A": {"shapes": {"wink": [0, 1]}}}), "the shape wink"),
+                             ("a shape of another mesh", lambda: m.copy(shapes={"x": blink[:, :9]}).shaped(x=1), "x"), ("frames unlike", lambda: two.write("SK_No.glb", clips={"A": {"turn": np.zeros((3, 2, 3)), "shapes": {"blink": [0, 1]}}}), "frames long"),
+                             ("to nowhere", lambda: lids.to(m), "where to"), ("a hinge that is none", lambda: maw.to(m, 0, hinge=3), "hinge"), ("a pull that is a line alone", lambda: m.pulled([(0, 0, 0), (1, 0, 0), (2, 0, 0)]), "no pair"),
+                             ("a pull far off", lambda: m.pulled(([(1, 0, 0), (1, .1, 0)], (0, 0, .01))), "off the skin"), ("held by nothing", lambda: m.pulled((side, (0, 0, .01)), hold=0), "over 0")):
+        try:
+            call()
+            told(name, False, "nothing is said")
+        except ra.Wrong as x:
+            told(name, word in str(x) and "\n" not in str(x), str(x)[:150])
+    heard = []
+    for cell, over in ((.003, [(0, .0004), (.003, .0014), (.006, 0)]), (.001, [(0, .0004), (.003, .0014), (.006, 0)]), (.003, [(0, 0), (.02, .002)])):
+        with contextlib.redirect_stderr(io.StringIO()) as said_:
+            ra.surface(ra.melt(ra.opening(skull, lips, low, thick=.005, over=over), lambda p: ra.balls(p, (0, .1, 0), .02), .001), (-.06, -.19, -.05), (.06, -.05, .04), cell)
+        heard.append("ragged" in said_.getvalue())
+    told("a fold finer than the cells", heard == [True, False, False], heard)
+
+
+moving()
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.opening(plain_, up_, low_, thick=.006, into=lambda p: ra.balls(p, (0, 0, 0), .02)), ra.opening(plain_, up_, low_ + [(0, 0), (0, .03), (0, 0), (0, 0), (0, 0)], thick=.006), ra.opening(plain_, up_, low_ + [.02, 0], thick=.006)
 told("an opening that is wrong", all(x in said_.getvalue() for x in ("ends on a floor", "above the upper one", "mm apart")), said_.getvalue())

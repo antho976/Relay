@@ -547,6 +547,11 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Not told: grain along horn. Cow horn, hooves and pangolin scales do have ribs along; a measure of streaks would call a true one wrong.
 - Light under a surface (`soft=`): render and Unreal (profile SSP_) had it, `view` and `look` not, and `read` lost it: review/see.c, `under`, a ray towards the main lamp, 0.1 to 0.2 s a picture. view/lit.c
   (recipes) does not have it. Blender's importer does not read it: pictures by phase2/kit/shoot.py show such a file opaque.
+- An opening measured how far a place is from its edges on its own sheet only: a snout or brow before the lids counted as lid and was cut, square where its reach ended. Now by depth too (`_flat`, `_edge`);
+  12 heads by dice in tried.py. A fold on fewer than two cells comes out in notches: `surface` says which and what cell. The field itself is smooth there.
+- Moves are shape keys on the finished mesh: `opening.to` (lids round their ball, a jaw about its hinge), `Mesh.pulled` (skin drawn at lines, the rest an elastic sheet held to the bone by `hold`, folds where it is
+  pushed together more than a tenth, as high as the skin left over needs). A shape goes straight in a file, a lid goes round: hence two, `blink` and `blink_mid`, the second with 4 x (1 - x) of the first's x; who
+  drives them in Unreal by hand does so too, a clip has both. Shapes are added: snarl with gape is their sum. No wrinkle maps: folds are as fine as the low mesh. Fur is grown on the lid as it is shut (`stand`).
 - Two files with a material of one name (`Skin`) brought by ue_model into one folder in one call share the first one's pictures, and only a note says so: a folder each. Not mended here.
 
 ## Later (ideas, not now)

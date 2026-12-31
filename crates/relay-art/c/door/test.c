@@ -288,6 +288,17 @@ static void boned(unsigned threads) {
     const Bytes files[] = {on, import_npz_of(&m, b.all.p, b.all.n)};
     o = asked(&m, t, threads, MOVES_, files, 2);
     if (o.why || o.glb.n < 1000 || memcmp(o.glb.p, "glTF", 4) || !memmem(o.glb.p, o.glb.n, "Nod", 3) || !memmem(o.glb.p, o.glb.n, "wide", 4)) SAY("with bones: %s", o.why ? o.why : "another file");
+    // How far the shape goes by frame; and for a clip of another length that is said.
+    static const float much[4] = {0.f, .5f, 1.f, 0.f};
+    lay(&b, "amount0", much, 3, 1, 1, 'f', 4);
+    const Bytes goes[] = {on, import_npz_of(&m, b.all.p, b.all.n)};
+    o = asked(&m, t, threads, MOVES_, goes, 2);
+    if (o.why || !memmem(o.glb.p, o.glb.n, "\"weights\"", 9) || !memmem(o.glb.p, o.glb.n, "\"sparse\"", 8)) SAY("a clip of a shape: %s", o.why ? o.why : "without weights");
+    b.all.n--;
+    lay(&b, "amount0", much, 4, 1, 1, 'f', 4);
+    const Bytes longer[] = {on, import_npz_of(&m, b.all.p, b.all.n)};
+    if (!asked(&m, t, threads, MOVES_, longer, 2).why) SAY("a shape goes for four frames in a clip of three, and nothing is said");
+    b.all.n--;
     // A bone that is none, then one that hangs on itself.
     j[7] = 2; w[7] = .5f;
     const Bytes odd[] = {on, import_npz_of(&m, b.all.p, b.all.n)};
