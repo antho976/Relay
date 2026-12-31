@@ -297,10 +297,12 @@ static TriPlaces lies_of(const Mesh *m, const Ids *face) {
     if (face) { t.n = face->n; t.which = face->p; }
     return t;
 }
+typedef struct { const Mesh *m; Tree *t; } Turned;
+static void turned_some(void *of, size_t from, size_t to) { Turned *w = of; for (size_t i = from; i < to; i++) AT(w->t->way, i) = unit(face_way(w->m, AT(w->t->face, i))); }
 static Tree tree_of(Mem *mem, const Mesh *m, Ids face, unsigned threads) {
     Tree t = {.face = face};
     SIZED(mem, t.way, face.n);
-    for (size_t i = 0; i < face.n; i++) t.way.p[i] = unit(face_way(m, AT(face, i)));
+    share(face.n, 8192, threads, turned_some, &(Turned){m, &t});
     const Layer *sewn = mesh_layer(m, "sewn");
     t.folds = sewn && sewn->data.kind == OF_F32 && face.n && face.p[0] < sewn->data.f32.n && sewn->data.f32.p[face.p[0]] >= 1.f;
     t.wide = bvh_wide_of(mem, lies_of(m, &face), threads);

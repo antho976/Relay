@@ -9,12 +9,12 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, zlib
+import ctypes, fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -1495,6 +1495,229 @@ def _sharpened(at, v, q, cell):
         to[r[k]], went[r[k]] = p[k], went[r[k]] | (all_[r[k]] > 0)
     v[:] = to
     return went
+
+
+def _roomy():
+    """Linux gives a large array back at once and clears the next one page by page, which takes numpy longer than the sum itself: up to 2 GB stay with this Python for its
+    next arrays instead. Not where MALLOC_.. in the environment says how it is to be."""
+    if sys.platform.startswith("linux") and not any(k.startswith("MALLOC_") or k == "GLIBC_TUNABLES" for k in os.environ):
+        try:
+            of = ctypes.CDLL(None)
+            of.gnu_get_libc_version
+            of.mallopt(-3, 1 << 30), of.mallopt(-1, (1 << 31) - 1), of.mallopt(-2, 1 << 26)        # M_MMAP_THRESHOLD, M_TRIM_THRESHOLD, M_TOP_PAD
+        except (OSError, AttributeError):
+            pass
+
+
+_roomy()
+
+
+# ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
+_SUMS = 1                   # what sums_is() answers when both sides mean the same
+
+
+class _At(ctypes.Structure):
+    _fields_ = [("p", ctypes.c_void_p), ("n", ctypes.c_size_t), ("wide", ctypes.c_uint32), ("fine", ctypes.c_uint32), ("threads", ctypes.c_uint32)]
+
+
+def _sums():
+    """The library of sums, and on how many threads: the program writes it out and says where it lies."""
+    if "sums" not in _said:
+        no = "noise(), cells(), strokes(), outline(), balls() and melt() are not to be had, all else is: "
+        r = subprocess.run([_program(), "door", "sums"], capture_output=True, text=True)
+        try:
+            a = json.loads(r.stdout)
+            of = ctypes.CDLL(a["path"])
+            same = of.sums_is() == _SUMS
+        except (ValueError, KeyError, TypeError):
+            why = r.stderr.strip()
+            raise Wrong(no + (why if why.startswith("relay-art: ") else f"{_program()} is older than this relay_art.py"), "set RELAY_ART to a relay-art that has them") from None
+        except (OSError, AttributeError) as e:
+            raise Wrong(f"{no}Python could not load them ({e})", "XDG_CACHE_HOME in a folder that programs may run from") from None
+        if not same:
+            raise Wrong(no + "relay_art.py is of another day than the program", "relay-art door relay_art.py writes it anew")
+        for name in ("noise", "cells", "strokes", "outline", "balls", "melt"):
+            getattr(of, "sums_" + name).restype = ctypes.c_int64
+        of.sums_room.restype = ctypes.c_size_t
+        _said["sums"] = of, a["threads"]
+    return _said["sums"]
+
+
+def _c(x):
+    return None if x is None else ctypes.c_void_p(x.ctypes.data)
+
+
+def _numbers(who, name, x, kind=np.float64):
+    try:
+        x = np.asarray(x)
+        x = x.astype(kind, copy=False) if x.dtype.kind in "fiub" else None
+    except (ValueError, TypeError):
+        x = None
+    if x is None:
+        raise Wrong(f"{who}: {name} is no array of numbers")
+    return x
+
+
+def _summed(who, p, outs, ask, room=0, wide=(2, 3)):
+    """What `ask` puts into so many arrays (their kinds) of one number a place; p as it was looked at."""
+    if not p.ndim or p.shape[-1] not in wide:
+        raise Wrong(f"{who}: p is {p.shape}, and places are " + " or ".join(f"(n, {k})" for k in wide), "p[:, [0, 2]] is what the front sees of places" if wide == (2,) and p.shape[-1:] == (3,) else None)
+    o = [np.empty(p.shape[:-1], k) for k in outs]
+    if p.size:
+        p = np.ascontiguousarray(p)
+        of, threads = _sums()
+        b = np.empty(of.sums_room(ctypes.c_size_t(room), ctypes.c_uint32(threads)) + 64, np.uint8) if room else None
+        at = _At(p.ctypes.data, o[0].size, p.shape[-1], p.dtype == np.float64, threads)
+        bad = ask(of, ctypes.byref(at), None if b is None else ctypes.c_void_p(b.ctypes.data + -b.ctypes.data % 64), *map(_c, o))
+        if bad >= 0:
+            i = np.unravel_index(bad, p.shape[:-1])
+            raise Wrong(f"{who}: p[{', '.join(str(int(k)) for k in i)}] is {p[i].tolist()}, and a place is of numbers no larger than 1e9")
+    return o
+
+
+def _places(who, p):
+    x = _numbers(who, "p", p, None) if not isinstance(p, np.ndarray) or p.dtype.kind not in "f" else p
+    return x if x.dtype in (np.float32, np.float64) else x.astype(np.float64 if x.dtype.kind in "iu" else np.float32)
+
+
+def _sizes(who, size, p):
+    s = _numbers(who, "size", size)
+    if s.shape not in ((), p.shape[-1:]) or not ((s >= 1e-9) & (s <= 1e9)).all():
+        raise Wrong(f"{who}: size is {size!r}, and it is over 0, metres: one number, or one for each of the {p.shape[-1] if p.ndim else 3} columns of p")
+    s = np.broadcast_to(s, p.shape[-1:])
+    return (ctypes.c_double * 3)(*s, *[1.] * (3 - len(s))) if len(s) < 4 else None
+
+
+def _seed(who, seed):
+    try:
+        return ctypes.c_uint32(int(seed) & 0xffffffff)
+    except (ValueError, TypeError, OverflowError):
+        raise Wrong(f"{who}: seed is {seed!r}, and it is a whole number") from None
+
+
+def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
+    """Smooth noise at places p (.., 3) or (.., 2), as float32: round 0, a third to either side, seldom over 1. size: metres of its largest lumps, or one a column, drawn out:
+    (.01, .01, .2). octaves: each half as large as the one before it and `rough` times as strong. ridge: 0 .. 1 instead, sharp crests at 1."""
+    p = _places("noise", p)
+    size, seed = _sizes("noise", size, p), _seed("noise", seed)
+    if not (np.ndim(octaves) == 0 and 1 <= octaves <= 32 and np.ndim(rough) == 0 and 0 <= rough <= 4):
+        raise Wrong(f"noise: octaves is {octaves!r} and rough {rough!r}, and they are 1 to 32 and 0 to 4")
+    return _summed("noise", p, [np.float32], lambda of, at, room, o: of.sums_noise(at, size, ctypes.c_uint32(int(octaves)), ctypes.c_double(rough), seed, ctypes.c_uint32(bool(ridge)), o))[0]
+
+
+def cells(p, size=1, seed=0, jitter=1):
+    """Cells round strewn points, for cracks, scales, pits, flakes: near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell (next - near
+    is 0 on the line between two cells); which: 0 .. 1, a number of that cell's own, by dice. size: metres, or one a column; jitter: 0 for an even grid."""
+    p = _places("cells", p)
+    size, seed = _sizes("cells", size, p), _seed("cells", seed)
+    if not (np.ndim(jitter) == 0 and 0 <= jitter <= 1):
+        raise Wrong(f"cells: jitter is {jitter!r}, and it is 0 to 1")
+    return tuple(_summed("cells", p, [np.float32] * 3, lambda of, at, room, *o: of.sums_cells(at, size, seed, ctypes.c_double(jitter), *o)))
+
+
+def _strung(who, lines, wide, few):
+    """Lines as one array of points, and where each begins."""
+    if not isinstance(lines, np.ndarray) and len(lines) and np.ndim(lines[0]) == 1:
+        lines = _numbers(who, "a line", lines)
+    one = isinstance(lines, np.ndarray) and lines.ndim == 2
+    lines = [_numbers(who, f"line {i}", x) for i, x in enumerate([lines] if one else lines)]
+    for i, x in enumerate(lines):
+        if x.ndim != 2 or x.shape[1] != wide or len(x) < few:
+            raise Wrong(f"{who}: line {i} is {x.shape}, and it is (k, {wide}), {few} point{'s' * (few > 1)} or more, as p has {wide} columns")
+        if not (np.abs(x) <= 1e9).all():
+            j, k = _first(~(np.abs(x) <= 1e9))
+            raise Wrong(f"{who}: line {i}[{j}, {k}] is {x[j, k]}")
+    if not lines:
+        raise Wrong(f"{who}: there is no line")
+    first = np.cumsum([0] + [len(x) for x in lines])
+    if first[-1] > 1 << 27:
+        raise Wrong(f"{who}: {first[-1]} points of lines are too many")
+    return one, lines, first.astype(np.uint32)
+
+
+def _melts(who, melt, many, of):
+    m = _numbers(who, "melt", melt, np.float32)
+    if m.shape not in ((), (many,)) or not ((m >= 0) & (m <= 1e9)).all():
+        raise Wrong(f"{who}: melt is one number, metres, 0 for none, or one for each of the {many} {of}")
+    return np.ascontiguousarray(np.broadcast_to(m, (many,)))
+
+
+def strokes(p, lines, r=0, melt=0, where=False):
+    """How far places p are from strokes along lines, below 0 inside, float32: tapered tubes with round ends, or with r=0 the lines themselves. lines: one, points (k, 3), or a
+    list of them; (k, 2) where p is flat. r: their radius, one number, one a line, or for each line one a point. melt: metres in which one line flows into another.
+    where=True: d, which, along, wide: the nearest line's number, where on it (2.5: halfway from its point 2 to 3; np.interp(along, range(k), yours)) and its radius there."""
+    p = _places("strokes", p)
+    wide = p.shape[-1] if p.ndim and p.shape[-1] in (2, 3) else 3
+    one, lines, first = _strung("strokes", lines, wide, 1)
+    try:
+        rs = [r] * len(lines) if np.ndim(r) == 0 or one or (len(lines) == 1 and np.shape(r) == (len(lines[0]),)) else list(r)
+    except ValueError:      # arrays of unlike lengths
+        rs = list(r)
+    if len(rs) != len(lines):
+        raise Wrong(f"strokes: r is for {len(rs)} lines, and there are {len(lines)}")
+    for i, (x, l) in enumerate(zip(rs, lines)):
+        x = _numbers("strokes", f"r of line {i}", x)
+        if x.shape not in ((), (1,), (len(l),)) or not ((x >= 0) & (x <= 1e9)).all():
+            raise Wrong(f"strokes: r of line {i} is {x.shape}, and it is one number, or one for each of its {len(l)} points, 0 or more")
+        rs[i] = np.broadcast_to(x, (len(l),))
+    v, rs = np.zeros((first[-1], 3)), np.ascontiguousarray(np.concatenate(rs), np.float64)
+    v[:, :wide] = np.concatenate(lines)
+    melt = _melts("strokes", melt, len(lines), "lines")
+    outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
+    o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
+    return tuple(o) if where else o[0]
+
+
+def outline(p, lines):
+    """How far places p (.., 2) are from a drawn outline, below 0 inside, float32. lines: its points (k, 2), closed by itself, or a list of them: pieces, and holes in them."""
+    p = _places("outline", p)
+    _, lines, first = _strung("outline", lines, 2, 3)
+    v = np.ascontiguousarray(np.concatenate(lines))
+    return _summed("outline", p, [np.float32], lambda of, at, room, o: of.sums_outline(at, _c(v), _c(first), ctypes.c_uint32(len(lines)), room, o), room=len(v), wide=(2,))[0]
+
+
+def balls(p, at, r, turn=None, melt=0, where=False):
+    """About how far places p (.., 3) are from balls and ellipsoids, below 0 inside, float32. at: their middles, (m, 3) or one; r: one number, (3,) half axes, or for each, (m, 1)
+    or (m, 3); turn: (3, 3), its columns the ball's own axes, or one each; melt: metres in which each flows into those before it, or one each.
+    where=True: d, which: the nearest one's number too."""
+    p = _places("balls", p)
+    at, r = np.atleast_2d(_numbers("balls", "at", at)), _numbers("balls", "r", r)
+    m = len(at)
+    if at.ndim != 2 or at.shape[1] != 3 or not m or not (np.abs(at) <= 1e9).all():
+        raise Wrong(f"balls: at is {at.shape}, and middles are (m, 3), numbers no larger than 1e9")
+    if m == 3 and r.shape == (3,):
+        raise Wrong("balls: r is (3,), and there are three balls: it may be one a ball, or half axes", "(3, 1), one a ball, or (3, 3), half axes of each")
+    r = r[:, None] if r.shape == (m,) and m > 1 else r
+    if r.shape not in ((), (1,), (3,), (1, 3), (m, 1), (m, 3)) or not ((r >= 1e-9) & (r <= 1e9)).all():
+        raise Wrong(f"balls: r is {r.shape}, over 0, and it is one number, (3,), ({m}, 1) or ({m}, 3)")
+    at, r = np.ascontiguousarray(at), np.ascontiguousarray(np.broadcast_to(r, (m, 3)))
+    if turn is not None:
+        turn = _numbers("balls", "turn", turn)
+        if turn.shape not in ((3, 3), (m, 3, 3)) or not np.allclose(np.swapaxes(turn, -1, -2) @ turn, np.eye(3), atol=1e-3):
+            raise Wrong(f"balls: turn is {turn.shape}, and it is (3, 3) or ({m}, 3, 3), three ways square to each other, each 1 long")
+        turn = np.ascontiguousarray(np.broadcast_to(turn, (m, 3, 3)))
+    melt = _melts("balls", melt, m, "balls")
+    o = _summed("balls", p, [np.float32, np.int32] if where else [np.float32], lambda of, x, room, d, w=None: of.sums_balls(x, _c(at), _c(r), _c(turn), ctypes.c_uint32(m), _c(melt), room, d, w), room=m, wide=(3,))
+    return tuple(o) if where else o[0]
+
+
+def melt(a, b, r):
+    """The lesser of two fields, float32, flowing into one where they are nearer than r (metres, or one a place): min(a, b) - h**3 * r / 6, h = max(r - abs(a - b), 0) / r.
+    One cut out of the other, its edge as soft: -ra.melt(-a, b, r)."""
+    x = [_numbers("melt", n, k, np.float32) for n, k in zip("abr", (a, b, r))]
+    try:
+        shape = np.broadcast_shapes(*(k.shape for k in x))
+    except ValueError:
+        raise Wrong(f"melt: a is {x[0].shape}, b {x[1].shape} and r {x[2].shape}: they are to be alike, or one number") from None
+    o = np.empty(shape, np.float32)
+    if o.size:
+        x = [np.ascontiguousarray(k if k.size == 1 else np.broadcast_to(k, shape)) for k in x]
+        of, threads = _sums()
+        bad = of.sums_melt(*map(_c, x), (ctypes.c_uint32 * 3)(*(k.size > 1 for k in x)), ctypes.c_size_t(o.size), ctypes.c_uint32(threads), _c(o))
+        if bad >= 0:
+            i = tuple(int(k) for k in np.unravel_index(bad, shape))
+            raise Wrong("melt: at {} a is {}, b {} and r {}: numbers, and r 0 or more".format(i, *(np.broadcast_to(k, shape)[i] if k.size > 1 else k.reshape(-1)[0] for k in x)))
+    return o
 
 
 def one_skin(parts, r=None, joints=None, fold=0, detail=.4):

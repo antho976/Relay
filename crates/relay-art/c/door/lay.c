@@ -114,31 +114,37 @@ static void shade_rows(void *of, size_t from, size_t to) {
 }
 /// The heavy mesh with the light one laid under it as what wears its pictures, so that rays are judged as in a recipe's bake (paint/bake.c, `laying`): a finger's not by the next one's.
 /// The heavy one's faces and points are the first, by their own numbers; its stuffs are the light one's where they have the same name.
+typedef struct { const Mesh *of; const V3s *own; const Ids *is, *slot; size_t first, points; uint32_t own_parts; bool light; Tris tris; V3s way; Ids mat, part; } Joining;
+static void joined_some(void *of, size_t from, size_t to) {
+    Joining *w = of;
+    for (size_t f = from; f < to; f++) {
+        const size_t at = w->first + f;
+        for (size_t c = 0; c < 3; c++) { AT(w->tris, at).v[c] = AT(w->of->corners, f * 3 + c) + (uint32_t)w->points; AT(w->way, at * 3 + c) = AT(*w->own, f * 3 + c); }
+        const uint32_t stuff = w->is ? AT(*w->is, f) : 0;
+        AT(w->part, at) = w->light ? stuff : w->own_parts;
+        AT(w->mat, at) = w->light ? stuff : stuff < w->slot->n ? w->slot->p[stuff] : NONE;
+    }
+}
 static Mesh both_of(Door *d, const Mesh *high, const Mesh *low, const DoorNames *names, const DoorNames *lows) {
     Mem *m = d->m;
     const Mesh *const of[2] = {high, low};
-    V3s at = {0}, way = {0};
-    Tris tris = {0};
-    Ids mat = {0}, part = {0};
+    V3s at = {0};
+    Ids slot = {0};             // which of the light one's stuffs each of the heavy one's is, by its name
+    for (size_t i = 0; i < names->n; i++) { size_t x = 0; while (x < lows->n && strcmp(lows->p[x], names->p[i])) x++; PUSH(m, slot, x < lows->n ? (uint32_t)x : NONE); }
     const size_t first = faces_of(high), faces = first + faces_of(low);
-    SIZED(m, at, high->at.n + low->at.n); SIZED(m, way, faces * 3); SIZED(m, tris, faces); SIZED(m, mat, faces); SIZED(m, part, faces);
+    Joining w = {.slot = &slot, .own_parts = (uint32_t)lows->n};
+    SIZED(m, at, high->at.n + low->at.n); SIZED(m, w.way, faces * 3); SIZED(m, w.tris, faces); SIZED(m, w.mat, faces); SIZED(m, w.part, faces);
     for (size_t k = 0; k < 2; k++) {
-        const size_t from = k ? first : 0, points = k ? high->at.n : 0;
         const Layer *n = mesh_layer(of[k], "normal"), *is = mesh_layer(of[k], "mat");
         const V3s own = n ? n->data.v3 : door_ways_of(m, of[k], door_real(d, "sharp", 60.), d->threads);
-        for (size_t i = 0; i < of[k]->at.n; i++) AT(at, points + i) = of[k]->at.p[i];
-        for (size_t f = 0; f < faces_of(of[k]); f++) {
-            for (size_t c = 0; c < 3; c++) { AT(tris, from + f).v[c] = AT(of[k]->corners, f * 3 + c) + (uint32_t)points; AT(way, (from + f) * 3 + c) = AT(own, f * 3 + c); }
-            uint32_t stuff = is ? AT(is->data.u32, f) : 0;
-            AT(part, from + f) = k ? stuff : (uint32_t)lows->n;
-            if (!k) { size_t x = 0; while (x < lows->n && (stuff >= names->n || strcmp(lows->p[x], names->p[stuff]))) x++; stuff = x < lows->n ? (uint32_t)x : NONE; }
-            AT(mat, from + f) = stuff;
-        }
+        w.of = of[k]; w.own = &own; w.is = is ? &is->data.u32 : NULL; w.first = k ? first : 0; w.points = k ? high->at.n : 0; w.light = k;
+        for (size_t i = 0; i < of[k]->at.n; i++) AT(at, w.points + i) = of[k]->at.p[i];
+        share(faces_of(of[k]), 4096, d->threads, joined_some, &w);
     }
-    Mesh o = mesh_of_tris(m, at, tris);
-    (void)mesh_give(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = way});
-    (void)mesh_give(m, &o, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = mat});
-    (void)mesh_give(m, &o, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = part});
+    Mesh o = mesh_of_tris(m, at, w.tris);
+    (void)mesh_give(m, &o, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = w.way});
+    (void)mesh_give(m, &o, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = w.mat});
+    (void)mesh_give(m, &o, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = w.part});
     return o;
 }
 /// What is wrong with a bake, for its maker: of the parts that lie under the heavy mesh what paint/proof.c finds, and which do not.

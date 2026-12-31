@@ -21,7 +21,7 @@
 extern char **environ;
 
 /// READERS: processes over those at work, for the questions that are asked meanwhile. LEAVE: seconds one has to end by itself once nobody waits for
-/// it. IDLE: after so many unused all go but the last; IDLE_HELD: what they may hold together. REPORTS: of so many that stopped something is kept.
+/// it. IDLE: after so many unused all go, the last too: it may hold a gigabyte and room on the graphics card, and another is there in a hundredth of a second; IDLE_HELD: what they may hold together. REPORTS: of so many that stopped something is kept.
 enum { READERS = 4, REPORTS = 20, SAID_MOST = 60000, ASK_MOST = 60000 };
 #define LEAVE 2.
 #define LEAVE_CARD 12.                      // it is at the graphics card: what goes away under that is a fault of the desktop's too
@@ -271,7 +271,7 @@ static size_t idle_held(Guard *g) {
     FREE(g);
     return n;
 }
-void guard_tend(Guard *g) { for (Proc *p; (p = oldest(g, true, service_clock() - IDLE));) let_go(g, p); }
+void guard_tend(Guard *g) { for (Proc *p; (p = oldest(g, false, service_clock() - (g->set.idle > 0. ? g->set.idle : IDLE)));) let_go(g, p); }
 static size_t down(void *of, size_t bytes, bool all) {
     Guard *g = of;
     size_t gone = 0;

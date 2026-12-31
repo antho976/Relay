@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -551,6 +552,40 @@ told("a leaf that hangs below its pot tilts nothing", "tilted" not in said, said
 stool = [block((1, .6, .04), (0, 0, .72))] + [block((.06, .06, .7 - low), (x * .42, y * .25, .35 + low / 2)) for x, y, low in ((-1, -1, 0), (1, -1, 0), (-1, 1, 0), (1, 1, .005))]
 said = said_of(together(stool))
 told("and a table with a short leg does not", "foot: " in said and "5 mm" in said, said[:300])
+
+# The sums: against plain formulas, and a place is answered alike whatever is asked with it.
+dice = np.random.default_rng(5)
+p = dice.uniform(-1, 1, (4000, 3))
+a, b = np.array([-.5, 0, 0]), np.array([.5, .2, .1])
+t = np.linspace(0, 1, 4001)
+rolled = np.min([np.linalg.norm(p - (a + (b - a) * x), axis=1) - (.1 + .1 * x) for x in t[::20]], 0)
+d, which, along, wide = ra.strokes(p, [[a, b], [a + 5, b + 5]], [[.1, .2], [.1, .1]], where=True)
+told("a tapered stroke", off(d, rolled) < 3e-4 and not which.any() and off(wide, .1 + .1 * along) < 1e-5 and 0 <= along.min() and along.max() <= 1, off(d, rolled))
+told("a stroke asked again, in rows, by halves and in floats", (ra.strokes(p.reshape(40, 100, 3), [a, b], [.1, .2]).ravel() == ra.strokes(p, [a, b], [.1, .2])).all()
+     and (np.r_[ra.strokes(p[:7], [a, b], .1), ra.strokes(p[7:], [a, b], .1)] == ra.strokes(p, [a, b], .1)).all() and (ra.noise(p.astype("f4"), .1) == ra.noise(p.astype("f4").astype(float), .1)).all())
+square = [(-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5)]
+q = np.abs(p[:, :2]) - .5
+box = np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0)
+told("an outline and a hole in it", off(ra.outline(p[:, :2], square), box) < 1e-6 and ra.outline([0, 0], [square, np.multiply(square, .5)]) > 0, "")
+told("balls", off(ra.balls(p, (0, 0, 0), .3), np.linalg.norm(p, axis=1) - .3) < 1e-6 and (ra.balls(p, [a, b], [[.1], [.2]], where=True)[1] == (np.linalg.norm(p - a, axis=1) - .1 > np.linalg.norm(p - b, axis=1) - .2)).all()
+     and off(ra.balls(p, a, (.1, .2, .3), turn=np.eye(3)[:, [1, 0, 2]]), ra.balls(p, a, (.2, .1, .3))) < 1e-6)
+told("melt", off(ra.melt(p[:, 0], p[:, 1], .3), np.minimum(p[:, 0], p[:, 1]) - np.maximum(.3 - np.abs(p[:, 0] - p[:, 1]), 0) ** 3 / .54) < 1e-6 and ra.melt(np.zeros((3, 1)), np.zeros(4), 0).shape == (3, 4))
+near, second, own = ra.cells(p, .2)
+told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
+told("nothing asked and one place", ra.noise(np.zeros((0, 3))).shape == (0,) and ra.outline(np.zeros((0, 2)), square).shape == (0,) and np.shape(ra.strokes((0, 0, 0), [a, b])) == ())
+for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), "p is (5,)"), ("noise at NaN", lambda: ra.noise([[0, 0, 0], [0, np.nan, 0]]), "p[1"), ("no size", lambda: ra.noise(p, 0), "size"), ("words", lambda: ra.noise("here"), "p "),
+                         ("half an octave", lambda: ra.noise(p, octaves=0), "octaves"), ("three sizes on the flat", lambda: ra.cells(p[:, :2], (1, 1, 1)), "size"), ("jitter", lambda: ra.cells(p, jitter=2), "jitter"),
+                         ("a flat line in room", lambda: ra.strokes(p, square), "line 0 is (4, 2)"), ("radii of another line", lambda: ra.strokes(p, [a, b], [1, 2, 3]), "r of line 0 is (3,)"), ("a line below nothing", lambda: ra.strokes(p, [a, b], -1), "0 or more"),
+                         ("melt by place", lambda: ra.strokes(p, [a, b], melt=np.ones(9)), "melt"), ("no line", lambda: ra.strokes(p, []), "no line"), ("an outline of two", lambda: ra.outline(p[:, :2], square[:2]), "3 points"), ("an outline in room", lambda: ra.outline(p, square), "p is (4000, 3)"),
+                         ("a ball of nothing", lambda: ra.balls(p, a, 0), "over 0"), ("a turn that is none", lambda: ra.balls(p, a, 1, turn=np.ones((3, 3))), "turn"), ("three balls, three numbers", lambda: ra.balls(p, np.eye(3), (1, 2, 3)), "three balls"),
+                         ("melt of unlike", lambda: ra.melt(np.zeros(3), np.zeros(4), 1), "(3,)"), ("far out", lambda: ra.balls([[0, 0, 0], [2e9, 0, 0]], a, 1), "p[1")):
+    try:
+        call()
+        told(name, False, "nothing is said")
+    except ra.Wrong as e:
+        told(name, word in str(e) and "\n" not in str(e), str(e)[:150])
+r = subprocess.run([sys.executable, "-c", "import relay_art as ra, numpy as np\ntry: ra.noise(np.zeros((1, 3)))\nexcept ra.Wrong as e: print(e)"], env={**os.environ, "RELAY_ART": "/bin/true", "PYTHONPATH": os.path.dirname(ra.__file__)}, capture_output=True, text=True)
+told("a program without them", "/bin/true is older" in r.stdout and r.stdout.count("\n") == 1, r.stdout[:200] + r.stderr[-200:])
 
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),

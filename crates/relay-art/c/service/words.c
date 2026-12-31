@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #include "service/daemon.h"
 #include "service/in.h"
+#include "door/sums.h"
+#include "paint/shelf.h"
 #include <errno.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -112,6 +114,30 @@ static const char *opt(Args *a, const char *name) {
 static bool among(const char *w, const char *const *l) { for (; *l; l++) if (!strcmp(w, *l)) return true; return false; }
 static Tree *op(Mem *m, const char *name) { Tree *o = jot_object(m); jot_set(m, o, "op", jot_words(m, jot_t(name))); return o; }
 static void say(Mem *m, Tree *o, const char *key, const char *v) { jot_set(m, o, key, jot_words(m, jot_t(v))); }
+/// `door sums`: the library relay_art.py loads (sums/sums.h), written out where things are kept, and on how many threads it is to work. Its name is of what is in
+/// it, so another program's is another file; one that somebody changed is written anew.
+static int sums(Mem *m) {
+    const char *shelf = serve_shelf(m), *why = !door_sums.n ? "this program was built without them" : !shelf ? "neither XDG_CACHE_HOME nor HOME says where to keep a file" : NULL;
+    if (!why) {
+        const ShelfKey k = shelf_key(door_sums.p, door_sums.n);
+        const char *path = jot_fmt(m, "%s/sums-%02x%02x%02x%02x%02x%02x%02x%02x.so", shelf, k.b[0], k.b[1], k.b[2], k.b[3], k.b[4], k.b[5], k.b[6], k.b[7]);
+        Bytes was = {0};
+        bool is = false;
+        if (service_read_if(m, path, false, &was, &is) || !is || was.n != door_sums.n || memcmp(was.p, door_sums.p, was.n)) why = service_write(m, path, door_sums.p, door_sums.n);
+        if (why) why = jot_fmt(m, "%s: %s", path, why);
+        else {
+            char *full = realpath(path, NULL);
+            Tree *o = jot_object(m);
+            say(m, o, "path", full ? full : path);
+            jot_set(m, o, "threads", jot_whole(m, service_threads_here()));
+            printf("%.*s\n", TREE_T(jot_text(m, o, false)));
+            free(full);
+            return 0;
+        }
+    }
+    fprintf(stderr, "relay-art: %s\n", why);
+    return 1;
+}
 static Tree *said(Mem *m, const char *const *p, size_t n) { Tree *l = jot_list(m); for (size_t i = 0; i < n; i++) jot_push(m, l, jot_words(m, jot_t(p[i]))); return l; }
 static void told(void *of, const char *now, uint64_t secs) { (void)of; fprintf(stderr, "relay-art: %llu s: %s\n", (unsigned long long)secs, now); }
 
@@ -201,6 +227,7 @@ static int run(Mem *m, Args a) {
     }
     else if (!strcmp(cmd, "spec")) { req = op(m, "spec"); const char *all = n ? rest[0] : ""; for (size_t i = 1; i < n; i++) all = jot_fmt(m, "%s %s", all, rest[i]); say(m, req, "topic", all); }
     else if (!strcmp(cmd, "stats")) req = op(m, "stats");
+    else if (!strcmp(cmd, "door") && n == 1 && !strcmp(rest[0], "sums")) return sums(m);
     else if (!strcmp(cmd, "door") && n == 1) { req = op(m, cmd); say(m, req, "path", rest[0]); }
     else if (!strcmp(cmd, "door") && !n) {
         // Where relay_art.py finds the daemon, which is started here if it is not at work, and what each ask of it says besides.

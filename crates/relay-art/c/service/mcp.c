@@ -5,6 +5,7 @@
 #include "service/guard.h"
 #include "service/in.h"
 #include "view/view.h"
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,7 +181,10 @@ int mcp_serve(const char *root) {
     GuardLines *in = NEW(&m, GuardLines, {.fd = 0});
     int line, more, out = 0;
     bool whole;
-    while (!out && (more = guard_line(in, &line, &whole))) {
+    while (!out) {
+        // While nobody asks, what was kept for the next ask goes after a while.
+        while (in->at == in->n && poll(&(struct pollfd){.fd = 0, .events = POLLIN}, 1, 5000) == 0) guard_tend(g);
+        if (!(more = guard_line(in, &line, &whole))) break;
         if (more < 0) { out = 1; break; }
         Mem own;
         GuardSaid said;

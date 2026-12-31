@@ -25,6 +25,10 @@ f="$* -std=gnu11 -Wall -Wextra -Wconversion -Wno-sign-conversion $strict -ffp-co
 cxx=clang++; [ "$1" = gcc ] && cxx=g++; cc=$1; shift
 objs=$(ls */*.c | grep -vE '/(test|fuzz)|^art/' | ./kept.sh $f)
 more=$(other/build.sh $cxx "$@")
-$f -DART_PROGRAM $own art/main.c $objs $more -o "$to" -lm
+# The sums a maker's Python does itself (sums/sums.h): a library of their own, carried in the program, which writes it out (relay-art door sums). It runs in that
+# Python: no guard that ends the program, no checker that has to be there first.
+sums=$to.sums.$$; trap 'rm -f "$sums"' EXIT
+$cc -std=gnu11 -w -O3 $for -ffp-contract=off -fno-math-errno -pthread -I. -DSUMS_ALONE -fvisibility=hidden -shared -fPIC -s sums/sums.c -o "$sums" -lm
+$f -DART_PROGRAM "-DART_SUMS=\"$sums\"" $own art/main.c $objs $more -o "$to" -lm
 # The checkers bring much of their own along.
 [[ -n "$own" || " $* " = *" -fsanitize=address"* ]] || ./art/outside.sh "$to"

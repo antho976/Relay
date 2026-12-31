@@ -1,0 +1,466 @@
+// run: noise
+// run: cells
+// run: strokes 60
+// run: outline 60
+// run: balls 60
+// run: melt
+// run: odd
+// threads: strokes 6
+// threads: balls 6
+// threads: outline 6
+// threads: noise
+// threads: odd
+// Each sum against the plain formula, worked out in doubles over every piece; and that a place is answered alike, to the bit, whatever is asked with it.
+#include "base/safe.h"
+#include "sums/sums.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint64_t seed = 7;
+static double chance(void) { seed = seed * 6364136223846793005u + 1442695040888963407u; return (double)(seed >> 34) / 1073741824.; }
+static double about(double wide) { return (chance() * 2. - 1.) * wide; }
+static size_t bad = 0;
+#define SAY(...) do { if (bad++ < 12) printf(__VA_ARGS__); } while (0)
+LIST(double, Doubles);
+LIST(float, Floats);
+LIST(int32_t, Numbers);
+LIST(uint32_t, Firsts);
+LIST(uint8_t, Room);
+/// Of all that was answered: the same on every processor and by every compiler.
+static uint64_t told = 0;
+static void marked(const Floats *o) { for (size_t i = 0; i < o->n; i++) { uint32_t b; memcpy(&b, &o->p[i], 4); told = (told ^ b) * 0x9e3779b97f4a7c15u; told ^= told >> 29; } }
+typedef struct { Mem m; Doubles p; Floats f; uint32_t wide; size_t n; } Places;
+
+/// Some lie in rows as a grid's do, some anywhere, some all at one place, some on the pieces themselves.
+static void strewn(Places *a, uint32_t wide, size_t n, double size, const Doubles *on) {
+    mem_open(&a->m);
+    a->p = (Doubles){0};
+    a->f = (Floats){0};
+    a->wide = wide;
+    a->n = n;
+    SIZED(&a->m, a->p, n * wide);
+    SIZED(&a->m, a->f, n * wide);
+    const int how = (int)(chance() * 4.);
+    const size_t row = (size_t)ceil(pow((double)n, 1. / wide));
+    for (size_t i = 0; i < n; i++) for (uint32_t k = 0; k < wide; k++) {
+        size_t at = i;
+        for (uint32_t j = 0; j < k; j++) at /= row;
+        double x = how == 0 ? ((double)(at % row) / (double)row * 2.4 - 1.2) * size : how == 1 ? about(1.3) * size : how == 2 ? .1 * size : AT(*on, (i * wide + k) % on->n) + (i % 3 ? about(.02) * size : 0.);
+        AT(a->f, i * wide + k) = (float)x;
+        AT(a->p, i * wide + k) = i % 2 ? (double)(float)x : x;
+    }
+}
+static SumsAt at_of(const Places *a, bool fine, uint32_t threads) { return (SumsAt){.p = fine ? (const void *)a->p.p : (const void *)a->f.p, .n = a->n, .wide = a->wide, .fine = fine, .threads = threads}; }
+static void near_to(const char *what, double is, double should, double room, const double *p, uint32_t wide) {
+    if (!(fabs(is - should) <= room)) SAY("%s: %.9g and should be %.9g at %g %g %g\n", what, is, should, p[0], p[1], wide == 3 ? p[2] : 0.);
+}
+static void *room_of(Places *a, Room *r, size_t pieces, uint32_t threads) {
+    SIZED(&a->m, *r, sums_room(pieces, threads) + 64);
+    return r->p + (64 - (uintptr_t)r->p % 64) % 64;
+}
+
+static uint32_t stirred(uint32_t h) { h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; return h ^ h >> 15; }
+static uint32_t at_cell(double x, double y, double z) { return (uint32_t)(int64_t)x * 0x9e3779b1u + (uint32_t)(int64_t)y * 0x85ebca77u + (uint32_t)(int64_t)z * 0xc2b2ae3du; }
+static double plain_noise(const double *p, uint32_t wide, const double size[3], uint32_t octaves, double rough, uint32_t s0, bool ridge) {
+    double sum = 0., all = 0., share = 1., fine = 1.;
+    for (uint32_t o = 0; o < octaves; o++, share *= rough, fine *= 2.) {
+        const uint32_t s = stirred(s0 * 0x9e3779b9u + o * 0x7f4a7c15u + 0x3c6ef372u);
+        static const double MORE[] = {.000317, .000271, .000193};
+        double c[3] = {0}, t[3] = {0}, v = 0.;
+        for (uint32_t k = 0; k < wide; k++) { const double x = p[k] * (1. / size[k]) * fine + (s >> 10 * k & 1023) / 1024. + MORE[k]; c[k] = floor(x); t[k] = x - c[k]; }
+        for (int e = 0; e < (wide == 3 ? 8 : 4); e++) {
+            const uint32_t h = stirred(at_cell(c[0] + (e & 1), c[1] + (e >> 1 & 1), c[2] + (e >> 2)) + s);
+            double by = 1., lean = 0.;
+            for (uint32_t k = 0; k < wide; k++) { const int on = e >> k & 1; const double f = t[k] * t[k] * t[k] * (t[k] * (t[k] * 6. - 15.) + 10.); by *= on ? f : 1. - f; lean += ((h >> 10 * k & 1023) * 2. / 1023. - 1.) * (t[k] - on); }
+            v += by * lean;
+        }
+        v *= wide == 3 ? 1.72 : 1.96;
+        if (ridge) { v = 1. - fabs(v); v = v > 0. ? v * v : 0.; }
+        sum += share * v;
+        all += ridge ? share : share * share;
+    }
+    return ridge ? sum / all : sum / sqrt(all);
+}
+static void noise(void) {
+    for (int round = 0; round < 24; round++) {
+        Places a;
+        Mem m;
+        mem_open(&m);
+        Floats o = {0}, o2 = {0};
+        Doubles none = {0};
+        SIZED(&m, none, 3);
+        FILL(none, .5);
+        const uint32_t wide = round % 2 ? 3 : 2, octaves = 1 + (uint32_t)(chance() * 9.);
+        const bool ridge = round % 3 == 0;
+        const double size[3] = {.01 + chance(), .01 + chance(), .01 + chance()}, rough = round % 5 ? .5 : chance();
+        strewn(&a, wide, 1 + (size_t)(chance() * 40000.), 3., &none);
+        SIZED(&m, o, a.n);
+        SIZED(&m, o2, a.n);
+        SumsAt at = at_of(&a, true, 1 + round % 5);
+        if (sums_noise(&at, size, octaves, rough, (uint32_t)round, ridge, o.p) != -1) SAY("noise: a place is refused\n");
+        marked(&o);
+        double sum = 0., sq = 0.;
+        for (size_t i = 0; i < a.n; i++) {
+            const double y = (double)AT(o, i);
+            near_to("noise", y, plain_noise(&AT(a.p, i * wide), wide, size, octaves, rough, (uint32_t)round, ridge), 1e-5, &AT(a.p, i * wide), wide);
+            sum += y;
+            sq += y * y;
+            if (ridge && !(y >= 0. && y <= 1.)) SAY("a ridge is %g\n", y);
+        }
+        (void)sum; (void)sq;
+        // One by one from the back, and it is the same to the bit.
+        for (size_t i = a.n; i-- > 0 && i + 300 > a.n;) { SumsAt one = {.p = &AT(a.p, i * wide), .n = 1, .wide = wide, .fine = 1, .threads = 1}; sums_noise(&one, size, octaves, rough, (uint32_t)round, ridge, &AT(o2, i)); if (memcmp(&AT(o, i), &AT(o2, i), 4)) SAY("noise: a place by itself is answered otherwise\n"); }
+        mem_close(&m);
+        mem_close(&a.m);
+    }
+    // Round 0 and a third to either side, whatever the octaves; and it does not leap from one cell to the next.
+    for (uint32_t k = 0; k < 8; k++) {
+        const size_t N = 200000;
+        Mem m;
+        mem_open(&m);
+        Doubles p = {0};
+        Floats o = {0};
+        const uint32_t wide = 2 + k % 2;
+        SIZED(&m, p, N * wide);
+        SIZED(&m, o, N);
+        for (size_t i = 0; i < p.n; i++) AT(p, i) = about(400.);
+        SumsAt at = {.p = p.p, .n = N, .wide = wide, .fine = 1, .threads = 4};
+        sums_noise(&at, (const double[]){1., 1., 1.}, 1 + k, .5, k, false, o.p);
+        double sum = 0., sq = 0.;
+        for (size_t i = 0; i < N; i++) { sum += (double)AT(o, i); sq += (double)AT(o, i) * (double)AT(o, i); }
+        const double mid = sum / (double)N, wide_ = sqrt(sq / (double)N - mid * mid);
+        if (fabs(mid) > .01 || fabs(wide_ - .333) > .02) SAY("noise of %u octaves in %u: round %.4f, %.4f to either side\n", 1 + k, wide, mid, wide_);
+        for (size_t i = 0; i < N * wide; i++) AT(p, i) = i % wide ? .3 : (double)(i / wide) * 1e-4;
+        sums_noise(&at, (const double[]){1., 1., 1.}, 1, .5, k, false, o.p);
+        for (size_t i = 1; i < N; i++) if (fabsf(AT(o, i) - AT(o, i - 1)) > 1e-3f) SAY("noise leaps at %zu\n", i);
+        mem_close(&m);
+    }
+}
+static void cells(void) {
+    for (int round = 0; round < 16; round++) {
+        Places a;
+        Mem m;
+        mem_open(&m);
+        Floats near = {0}, next = {0}, which = {0};
+        Doubles none = {0};
+        SIZED(&m, none, 3);
+        FILL(none, .5);
+        const uint32_t wide = round % 2 ? 3 : 2, s = stirred((uint32_t)round * 0x9e3779b9u + 0x1b873593u);
+        const double size[3] = {.1 + chance(), .1 + chance(), .1 + chance()}, jitter = round % 4 ? 1. : chance();
+        strewn(&a, wide, 1 + (size_t)(chance() * 9000.), 3., &none);
+        SIZED(&m, near, a.n);
+        SIZED(&m, next, a.n);
+        SIZED(&m, which, a.n);
+        SumsAt at = at_of(&a, true, 3);
+        if (sums_cells(&at, size, (uint32_t)round, jitter, near.p, next.p, which.p) != -1) SAY("cells: a place is refused\n");
+        marked(&near); marked(&next); marked(&which);
+        for (size_t i = 0; i < a.n; i++) {
+            const double *p = &AT(a.p, i * wide);
+            double c[3] = {0}, t[3] = {0}, one = 1e9, two = 1e9, id = 0.;
+            for (uint32_t k = 0; k < wide; k++) { const double x = p[k] * (1. / size[k]); c[k] = floor(x); t[k] = x - c[k]; }
+            for (int z = wide == 3 ? -3 : 0; z <= (wide == 3 ? 3 : 0); z++) for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
+                const uint32_t h = stirred(at_cell(c[0] + x, c[1] + y, c[2] + z) + s);
+                const int o[3] = {x, y, z};
+                double d = 0.;
+                for (uint32_t k = 0; k < wide; k++) { const double u = o[k] + .5 + jitter * (((h >> 10 * k & 1023) + .5) / 1024. - .5) - t[k]; d += u * u; }
+                d = sqrt(d);
+                if (d < one) { two = one; one = d; id = (stirred(h + 0x5bd1e995u) >> 8) / 16777216.; } else if (d < two) two = d;
+            }
+            near_to("cells, near", (double)AT(near, i), one, 2e-6, p, wide);
+            near_to("cells, next", (double)AT(next, i), two, 2e-6, p, wide);
+            if (two - one > 1e-5) near_to("cells, which", (double)AT(which, i), id, 1e-6, p, wide);
+        }
+        mem_close(&m);
+        mem_close(&a.m);
+    }
+}
+
+static double plain_melt(double a, double b, double k) { const double h = k > 0. && fabs(a - b) < k ? (k - fabs(a - b)) / k : 0.; return (a < b ? a : b) - h * h * h * k / 6.; }
+/// The least over balls rolled along a piece: three times closer round the best so far.
+static double plain_piece(const double *a, const double *b, double ra, double rb, const double *p, double *where) {
+    double low = 0., high = 1., best = 1e30, at = 0.;
+    for (int turn = 0; turn < 7; turn++) {
+        for (int i = 0; i <= 24; i++) {
+            const double t = low + (high - low) * i / 24.;
+            double d = 0.;
+            for (int k = 0; k < 3; k++) { const double x = a[k] + (b[k] - a[k]) * t - p[k]; d += x * x; }
+            d = sqrt(d) - (ra + (rb - ra) * t);
+            if (d < best) { best = d; at = t; }
+        }
+        const double w = (high - low) / 20.;
+        low = at - w < 0. ? 0. : at - w;
+        high = at + w > 1. ? 1. : at + w;
+    }
+    *where = at;
+    return best;
+}
+/// The same places again, some of them in another order, on one thread and in floats where they were floats: the same to the bit.
+#define AGAIN(a, out, call) do { \
+    Places b_; \
+    mem_open(&b_.m); \
+    b_.p = (Doubles){0}; b_.f = (Floats){0}; b_.wide = (a).wide; b_.n = (a).n / 3 + 1; \
+    SIZED(&b_.m, b_.p, b_.n * b_.wide); \
+    Firsts from_ = {0}; Floats o_ = {0}; \
+    SIZED(&b_.m, from_, b_.n); SIZED(&b_.m, o_, b_.n); \
+    for (size_t y_ = 0; y_ < b_.n; y_++) { AT(from_, y_) = (uint32_t)(chance() * (double)(a).n); for (uint32_t x_ = 0; x_ < b_.wide; x_++) AT(b_.p, y_ * b_.wide + x_) = AT((a).p, AT(from_, y_) * b_.wide + x_); } \
+    const SumsAt again = at_of(&b_, true, 1); float *to = o_.p; \
+    call; \
+    for (size_t y_ = 0; y_ < b_.n; y_++) if (memcmp(&AT(o_, y_), &AT(out, AT(from_, y_)), 4)) SAY("%s: a place is answered otherwise among others: %.9g, %.9g\n", __func__, (double)AT(o_, y_), (double)AT(out, AT(from_, y_))); \
+    mem_close(&b_.m); } while (0)
+
+static void strokes(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        Places a;
+        Mem m;
+        mem_open(&m);
+        const uint32_t lines = 1 + (uint32_t)(chance() * (round % 4 ? 6. : 40.)), wide = round % 3 ? 3 : 2, threads = 1 + (uint32_t)round % 6;
+        const double size = pow(10., about(3.)), all = round % 3 == 1 ? chance() * .1 * size : -1.;
+        const bool melts = round % 2, flat = round % 5 == 0;
+        Doubles v = {0}, r = {0}, on = {0};
+        Firsts first = {0};
+        Floats melt = {0}, d = {0}, along = {0}, broad = {0}, d2 = {0};
+        Numbers which = {0};
+        PUSH(&m, first, 0);
+        for (uint32_t i = 0; i < lines; i++) {
+            double x[3] = {about(size), about(size), wide == 3 ? about(size) : 0.};
+            const int many = 1 + (int)(chance() * 9.);
+            for (int j = 0; j < many; j++) {
+                for (uint32_t k = 0; k < 3; k++) { PUSH(&m, v, x[k]); if (k < wide) PUSH(&m, on, x[k]); }
+                PUSH(&m, r, flat ? 0. : all >= 0. ? all : chance() * chance() * .3 * size);
+                if (chance() > .1) for (uint32_t k = 0; k < wide; k++) x[k] += about(.3) * size;       // else twice the same point
+            }
+            PUSH(&m, first, (uint32_t)r.n);
+            PUSH(&m, melt, melts && chance() > .2 ? (float)(chance() * .3 * size) : 0.f);
+        }
+        strewn(&a, wide, 1 + (size_t)(chance() * 3000.) + (round % 7 ? 0 : 40000), size, &on);
+        SIZED(&m, d, a.n);
+        SIZED(&m, d2, a.n);
+        SIZED(&m, along, a.n);
+        SIZED(&m, broad, a.n);
+        SIZED(&m, which, a.n);
+        Room room = {0};
+        void *held = room_of(&a, &room, r.n, threads);
+        const SumsAt at = at_of(&a, true, threads);
+        if (sums_strokes(&at, v.p, r.p, first.p, lines, melt.p, held, d.p, which.p, along.p, broad.p) != -1) SAY("strokes: a place is refused\n");
+        sums_strokes(&at, v.p, r.p, first.p, lines, melt.p, held, d2.p, NULL, NULL, NULL);
+        if (memcmp(d.p, d2.p, a.n * 4)) SAY("strokes: it is another distance when where is not asked\n");
+        marked(&d);
+        AGAIN(a, d, sums_strokes(&again, v.p, r.p, first.p, lines, melt.p, held, to, NULL, NULL, NULL));
+        for (size_t i = 0; i < a.n; i += a.n > 5000 ? 17 : 1) {
+            double p[3] = {0}, sum = 1e30, best = 1e30, mine = 1e30, t;
+            for (uint32_t k = 0; k < wide; k++) p[k] = AT(a.p, i * wide + k);
+            const uint32_t w = (uint32_t)AT(which, i);
+            if (w >= lines) { SAY("strokes: it is line %u of %u\n", w, lines); break; }
+            for (uint32_t l = 0; l < lines; l++) {
+                double one = 1e30;
+                const uint32_t from = AT(first, l), to = AT(first, l + 1);
+                for (uint32_t j = from; j < (to - from > 1 ? to - 1 : to); j++) { const uint32_t e = to - from > 1 ? j + 1 : j; const double x = plain_piece(&AT(v, j * 3), &AT(v, e * 3), AT(r, j), AT(r, e), p, &t); one = x < one ? x : one; }
+                sum = plain_melt(sum, one, (double)AT(melt, l));
+                best = one < best ? one : best;
+                if (l == w) mine = one;
+            }
+            near_to("strokes", (double)AT(d, i), sum, 3e-6 * size, p, 3);
+            near_to("strokes, which", mine, best, 3e-6 * size, p, 3);
+            // Where it says it is nearest, it is that near.
+            const double u = (double)AT(along, i), last = AT(first, w + 1) - AT(first, w) - 1.;
+            if (!(u >= 0. && u <= last)) { SAY("strokes: along is %g of %g\n", u, last); continue; }
+            const size_t j = AT(first, w) + (size_t)(floor(u) < last ? floor(u) : last > 0. ? last - 1. : 0.), e = last > 0. ? j + 1 : j;
+            const double f = u - (double)(j - AT(first, w));
+            double far = 0.;
+            for (int k = 0; k < 3; k++) { const double x = AT(v, j * 3 + k) * (1. - f) + AT(v, e * 3 + k) * f - p[k]; far += x * x; }
+            near_to("strokes, wide", (double)AT(broad, i), AT(r, j) * (1. - f) + AT(r, e) * f, 3e-5 * size, p, 3);
+            near_to("strokes, along", sqrt(far) - (double)AT(broad, i), best, 3e-5 * size, p, 3);
+        }
+        mem_close(&m);
+        mem_close(&a.m);
+    }
+}
+static void outline(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        Places a;
+        Mem m;
+        mem_open(&m);
+        const uint32_t lines = 1 + (uint32_t)(chance() * 5.), threads = 1 + (uint32_t)round % 6;
+        const double size = pow(10., about(3.));
+        Doubles v = {0};
+        Firsts first = {0};
+        Floats d = {0};
+        PUSH(&m, first, 0);
+        for (uint32_t i = 0; i < lines; i++) {
+            const int many = 3 + (int)(chance() * (round % 3 ? 12. : 400.));
+            const double x = about(.6), y = about(.6), wide = chance();
+            for (int j = 0; j < many; j++) {
+                const double t = j * 6.283185307 / many, w = wide * (round % 2 ? 1. : .6 + chance());
+                // Level edges, upright ones and points that lie at one height are among them.
+                PUSH(&m, v, (round % 5 ? x + cos(t) * w : floor((x + cos(t) * w) * 8.) / 8.) * size);
+                PUSH(&m, v, (round % 5 ? y + sin(t) * w : floor((y + sin(t) * w) * 8.) / 8.) * size);
+            }
+            PUSH(&m, first, (uint32_t)(v.n / 2));
+        }
+        strewn(&a, 2, 1 + (size_t)(chance() * 3000.) + (round % 7 ? 0 : 40000), size, &v);
+        SIZED(&m, d, a.n);
+        Room room = {0};
+        void *held = room_of(&a, &room, v.n / 2, threads);
+        const SumsAt at = at_of(&a, true, threads);
+        if (sums_outline(&at, v.p, first.p, lines, held, d.p) != -1) SAY("outline: a place is refused\n");
+        marked(&d);
+        AGAIN(a, d, sums_outline(&again, v.p, first.p, lines, held, to));
+        for (size_t i = 0; i < a.n; i += a.n > 5000 ? 5 : 1) {
+            const double *p = &AT(a.p, i * 2);
+            double best = 1e30;
+            bool in = false;
+            for (uint32_t l = 0; l < lines; l++) for (uint32_t j = AT(first, l); j < AT(first, l + 1); j++) {
+                const uint32_t e = j + 1 < AT(first, l + 1) ? j + 1 : AT(first, l);
+                const double x = AT(v, j * 2), y = AT(v, j * 2 + 1), u = AT(v, e * 2) - x, w = AT(v, e * 2 + 1) - y, len = u * u + w * w;
+                double t = len > 0. ? ((p[0] - x) * u + (p[1] - y) * w) / len : 0.;
+                t = t < 0. ? 0. : t > 1. ? 1. : t;
+                const double far = hypot(p[0] - x - t * u, p[1] - y - t * w);
+                best = far < best ? far : best;
+                if ((y > p[1]) != (y + w > p[1]) && p[0] < u * (p[1] - y) / w + x) in = !in;
+            }
+            // On the line itself either side will do.
+            if (best > 1e-6 * size) near_to("outline", (double)AT(d, i), in ? -best : best, 1e-6 * size, p, 2);
+            else near_to("outline", fabs((double)AT(d, i)), best, 1e-6 * size, p, 2);
+        }
+        mem_close(&m);
+        mem_close(&a.m);
+    }
+}
+static void balls(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        Places a;
+        Mem m;
+        mem_open(&m);
+        const uint32_t many = 1 + (uint32_t)(chance() * (round % 4 ? 8. : 80.)), threads = 1 + (uint32_t)round % 6;
+        const double size = pow(10., about(3.));
+        const bool turned = round % 2;
+        Doubles v = {0}, r = {0}, turn = {0};
+        Floats melt = {0}, d = {0}, d2 = {0};
+        Numbers which = {0};
+        for (uint32_t i = 0; i < many; i++) {
+            const double x = chance() * 6.28, y = chance() * 6.28, c = cos(x), s = sin(x), e = cos(y), f = sin(y), way[9] = {c, -s * e, s * f, s, c * e, -c * f, 0., f, e}, same = chance();
+            for (int k = 0; k < 3; k++) { PUSH(&m, v, about(size)); PUSH(&m, r, (.02 + (round % 3 ? chance() : same) * .5) * size); }
+            for (int k = 0; k < 9; k++) PUSH(&m, turn, way[k]);
+            PUSH(&m, melt, chance() > .3 ? (float)(chance() * .3 * size) : 0.f);
+        }
+        strewn(&a, 3, 1 + (size_t)(chance() * 3000.) + (round % 7 ? 0 : 40000), size, &v);
+        SIZED(&m, d, a.n);
+        SIZED(&m, d2, a.n);
+        SIZED(&m, which, a.n);
+        Room room = {0};
+        void *held = room_of(&a, &room, many, threads);
+        const SumsAt at = at_of(&a, true, threads);
+        if (sums_balls(&at, v.p, r.p, turned ? turn.p : NULL, many, melt.p, held, d.p, which.p) != -1) SAY("balls: a place is refused\n");
+        marked(&d);
+        AGAIN(a, d, sums_balls(&again, v.p, r.p, turned ? turn.p : NULL, many, melt.p, held, to, NULL));
+        for (size_t i = 0; i < a.n; i += a.n > 5000 ? 5 : 1) {
+            const double *p = &AT(a.p, i * 3);
+            double sum = 1e30, best = 1e30, mine = 1e30, large = 0.;
+            for (uint32_t j = 0; j < many; j++) {
+                double one = 0., two = 0., small = 1e30;
+                for (int k = 0; k < 3; k++) {
+                    double q = 0.;
+                    for (int e = 0; e < 3; e++) q += (p[e] - AT(v, j * 3 + e)) * (turned ? AT(turn, j * 9 + e * 3 + k) : e == k);
+                    const double u = AT(r, j * 3 + k);
+                    one += q * q / u / u;
+                    two += q * q / u / u / u / u;
+                    small = u < small ? u : small;
+                }
+                one = sqrt(one);
+                const double x = two > 0. ? one * (one - 1.) / sqrt(two) : -small;
+                sum = plain_melt(sum, x, (double)AT(melt, j));
+                best = x < best ? x : best;
+                large = one > large ? one : large;
+                if ((int32_t)j == AT(which, i)) mine = x;
+            }
+            // Right at a middle it is told by which way one is off it, and nobody is by so little.
+            near_to("balls", (double)AT(d, i), sum, (2e-6 + 4e-7 * large) * size, p, 3);
+            near_to("balls, which", mine, best, (2e-6 + 4e-7 * large) * size, p, 3);
+        }
+        mem_close(&m);
+        mem_close(&a.m);
+    }
+}
+static void melt(void) {
+    Mem m;
+    mem_open(&m);
+    Floats a = {0}, b = {0}, r = {0}, o = {0};
+    for (int round = 0; round < 40; round++) {
+        const size_t n = 1 + (size_t)(chance() * 50000.);
+        const uint32_t each[3] = {round % 2, round / 2 % 2, round / 4 % 2};
+        SIZED(&m, a, each[0] ? n : 1);
+        SIZED(&m, b, each[1] ? n : 1);
+        SIZED(&m, r, each[2] ? n : 1);
+        SIZED(&m, o, n);
+        for (size_t i = 0; i < a.n; i++) AT(a, i) = chance() < .01 ? INFINITY : (float)about(1.);
+        for (size_t i = 0; i < b.n; i++) AT(b, i) = chance() < .01 ? INFINITY : (float)about(1.);
+        for (size_t i = 0; i < r.n; i++) AT(r, i) = chance() < .1 ? 0.f : (float)chance();
+        if (sums_melt(a.p, b.p, r.p, each, n, 1 + (uint32_t)round % 4, o.p) != -1) SAY("melt: a place is refused\n");
+        for (size_t i = 0; i < n; i++) {
+            const double x = (double)AT(a, each[0] ? i : 0), y = (double)AT(b, each[1] ? i : 0), z = (double)AT(r, each[2] ? i : 0), should = isinf(x) && isinf(y) ? x : plain_melt(x, y, z);
+            if (!(fabs((double)AT(o, i) - should) < 1e-6 || (double)AT(o, i) == should)) SAY("melt of %g and %g over %g is %g and not %g\n", x, y, z, (double)AT(o, i), should);
+        }
+    }
+    const float nan[3] = {0.f, NAN, 1.f}, minus = -1.f;
+    float to[3];
+    if (sums_melt(nan, nan + 2, nan + 2, (const uint32_t[]){1, 0, 0}, 3, 1, to) != 1) SAY("melt: NaN is taken\n");
+    if (sums_melt(nan + 2, nan + 2, &minus, (const uint32_t[]){0, 0, 0}, 3, 1, to) != 0) SAY("melt: less than nothing is taken\n");
+    mem_close(&m);
+}
+/// Nothing asked, one place, the farthest there may be, and what is none: told by its first number, in whichever lot.
+static void odd(void) {
+    static const double FAR[] = {1e9, -1e9, 0., 1e-30, 999999937., -3., 5e-324, 1e8, 7e-12, 16777217.};
+    const double one[3] = {1., 1., 1.}, tiny[3] = {1e-9, 1e-9, 1e-9}, line[] = {-1e9, -1e9, -1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e-20, 0., 0., 0., 1e-22, 0.}, wide[] = {1e9, 0., 1e-9, 1e9, 1.};
+    const float melts[2] = {1e9f, 0.f};
+    Mem m;
+    mem_open(&m);
+    Doubles p = {0};
+    Floats o = {0}, u = {0}, w = {0};
+    Numbers k = {0};
+    Room room = {0};
+    enum { N = 70000 };
+    SIZED(&m, p, N * 3);
+    SIZED(&m, o, N);
+    SIZED(&m, u, N);
+    SIZED(&m, w, N);
+    SIZED(&m, k, N);
+    SIZED(&m, room, sums_room(5, 4) + 64);
+    void *held = room.p + (64 - (uintptr_t)room.p % 64) % 64;
+    for (size_t i = 0; i < p.n; i++) AT(p, i) = SPOT(FAR, chance() * 10.);
+    for (int spoilt = 0; spoilt < 3; spoilt++) for (size_t n = 0; n < N + 1; n = n ? n * 41 % (N - 1) + (n > 30000 ? N : 1) : 1) {
+        const size_t many = n > N ? N : n;
+        int64_t should = -1;
+        if (spoilt && many > 1) { should = (int64_t)(many / 2); AT(p, (many - 1) * 3) = NAN; AT(p, should * 3 + 1) = spoilt == 1 ? 1.0001e9 : INFINITY; }
+        const SumsAt at = {.p = p.p, .n = many, .wide = 3, .fine = 1, .threads = 4};
+        for (int job = 0; job < 8; job++) {
+            FILL(o, 0.f);
+            FILL(u, 0.f);
+            FILL(w, 0.f);
+            const uint32_t first[] = {0, 3, 5};
+            const int64_t is = job == 0 ? sums_noise(&at, one, 32, 1., 1, 0, o.p) : job == 1 ? sums_noise(&at, tiny, 32, 4., 1, 1, o.p) : job == 2 ? sums_cells(&at, one, 1, 1., o.p, u.p, w.p) : job == 3 ? sums_cells(&at, tiny, 1, 0., o.p, u.p, w.p)
+                : job == 4 ? sums_strokes(&at, line, wide, first, 2, melts, held, o.p, k.p, u.p, w.p) : job == 5 ? sums_balls(&at, line, (const double[]){1e9, 1e-9, 1., 1e-9, 1e-9, 1e-9}, NULL, 2, melts, held, o.p, k.p)
+                : job == 6 ? sums_strokes(&at, line, (const double[]){0., 0., 0., 0., 0.}, first, 2, (const float[]){0.f, 0.f}, held, o.p, NULL, NULL, NULL)
+                : sums_outline(&(SumsAt){.p = p.p, .n = many * 3 / 2, .wide = 2, .fine = 1, .threads = 3}, line, (const uint32_t[]){0, 3, 7}, 2, held, u.p);
+            if (job != 7 && is != should) SAY("sum %d of %zu places answers %lld and not %lld\n", job, many, (long long)is, (long long)should);
+            if (should < 0) for (size_t i = 0; i < many; i++) if (!isfinite(AT(o, i)) || !isfinite(AT(u, i)) || !isfinite(AT(w, i))) { SAY("sum %d: no number at %g %g %g\n", job, AT(p, i * 3), AT(p, i * 3 + 1), AT(p, i * 3 + 2)); break; }
+        }
+        if (should >= 0) { AT(p, (many - 1) * 3) = 0.; AT(p, should * 3 + 1) = 0.; }
+    }
+    mem_close(&m);
+}
+int main(int argc, char **argv) {
+    const char *what = argc > 1 ? argv[1] : "";
+    const int many = argc > 2 ? atoi(argv[2]) : 20;
+    if (!strcmp(what, "noise")) noise();
+    else if (!strcmp(what, "cells")) cells();
+    else if (!strcmp(what, "strokes")) strokes(many);
+    else if (!strcmp(what, "outline")) outline(many);
+    else if (!strcmp(what, "balls")) balls(many);
+    else if (!strcmp(what, "melt")) melt();
+    else if (!strcmp(what, "odd")) odd();
+    else return 2;
+    printf("%s: %zu bad, %016llx\n", what, bad, (unsigned long long)told);
+    return bad != 0;
+}
