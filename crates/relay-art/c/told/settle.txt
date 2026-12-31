@@ -2,8 +2,10 @@ Your own mesh as cloth: the same points and UVs come back fallen. Metres, Z up
 np.savez("w/sack.npz", v=V, f=F, uv=UV, pin=[0, 9])
 r = json.loads(check_output(["relay-art", "settle", "w/sack.npz", "on=w/arm.glb", "rough=true"]))
 V = np.load(r["out"])["v"]      # rough: seconds, other folds
-By point, optional: pin; slack .05 a twentieth more (np.full(n, .05)); stiff, weight times the fabric's; press N/m2; packed: filled that far under; rest: as cut; hold: 0 free .. 1 where it lies; folds with slack. seams (k, 2); cords:
+By point, optional: pin; slack .05 a twentieth more (np.full(n, .05)); stiff, weight times the fabric's; press N/m2; packed: filled that far under; rest: as cut, metres, by point or, as uv is, by corner; hold: 0 free .. 1 where it lies; folds with slack. seams (k, 2); cords:
 points, -1 between; tight: .1 shorter.
+Gathers (sleeve, ruffle, skirt): laid straight, a tube shut; rest= the flat piece, 1.5 to 3 times as wide; pin its edges, or seams= to the band; press 1 to 9 puffs it.
+Your own creases with it: hold .2, slack .03, by the seams .4
 Also fabric="linen" thick finer=1 floor=0 gap scale=.01; data= has the arrays of a .glb. r["wrong"]: what, point, at.
 relay-art taut '{"through": [[x, y, z], ..], "on": [..], "wide": .03, "out": "w/l.npz"}'  drawn tight: p, n, off, along
 relay-art rays w/r.npz on=..  o, d in; t, p, n, body, face out; no d: nearest

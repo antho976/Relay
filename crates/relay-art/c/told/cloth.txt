@@ -30,21 +30,20 @@ Shoes first, then from the skin out: a later one lies on those before it. Shirt 
 Bevel what cloth lies on (2 cm for a blanket): it cannot fold round an edge finer than step.
 f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on its own bones. By itself: skirt dress coat cape tabard veil.
   swing=0..2: how freely  Add the inner one first
-Findings: "poke", what comes through: more ease= or fit= on the outer one; "torn", drawn out to three times its length: looser fit=, more tris=.
+Findings: "poke", what comes through: more ease= or fit= on the outer one; "torn": looser fit=, more tris=.
 More: art_spec("cloth more"): every part of a garment (lapels, pockets, own pieces, uniforms), cords, edges, flags, how swinging cloth sits and kneels, Unreal's own cloth
 Of cloth.wear()
-  an officer's coat: each alone, True, False or a colour: trim= (lace, or facings of a colour)
+  an officer's coat: each True, False or a colour: trim= (lace, facings)
     epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before) patched=  sleeve="rolled"|"long"|"short"|"none". A neckcloth goes on after the shirt, before the coat
   cowl: down to sleeve= along the arm; hood="up" too  apron: skirt=.3 more cloth, fabric="leather" flat, down to leg=; neck=-1: no bib
-  shawl: leg= how low its point behind
-  skirt: dress .3, skirt .35, coat .12  seed= other rags
+  shawl: leg= how low behind
   hold: edges that stay ("neck", "waist")
-  cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]  where it ends, instead of a kind, or of the kind's own there; at: a point or "bone+x,y,z"
-  what a kind has by itself: one =False is left out, plain=True: all but what is said
+  cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]  where it ends, instead of the kind's own; at: a point or "bone+x,y,z"
+  one of a kind's own =False: left out
   collar cuffs band placket=True, or how wide, m
-  hood="up"|"down"  pockets="chest" or [chest hip front back cargo]  flaps=True on them  lapels=True on an open front  fly yoke loops=True
-  pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}  m, as it lies flat: up the body, down the arm
-cloth.tabard  of leather, longer than .6 from the chest: a smith's apron (w= is not read; flare= or face= keeps it a hung piece)
+  pockets="chest" or [chest hip front back cargo]  flaps=True on them  lapels=True on an open front  fly yoke loops=True
+  pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}  m, laid flat
+cloth.tabard  of leather, longer than .6 from the chest: a smith's apron, w= unread
 cloth.scarf(w=)  metres round it. cloth.cape, cloth.veil, cloth.tabard also take w= flare= face= as cloth.hang
 cloth.hang  along: its top, "pelvis:.1@-46" too. w: more than the line stands in folds.
   face=(x, y, z): the side of the line it falls to. flare: a share wider at its foot. pin="ends" holds the two corners alone
@@ -56,7 +55,7 @@ f.flag(mat, at, size, clip="Wave", name=, seconds=2)  (clip="": none); a second 
   at: its upper corner at the pole; on="hand_r": the bone it goes with. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
   hang="top": a banner; at is then the middle of its upper edge
 Swinging: f.add(.., swing=, bones=N)  at most (usual 32)
-  forge.scabbard(), pouch(), flask() on a belt swing by themselves. A stiff thing of your own that hangs (a horn, a lamp in a hand): swing=True, bones=1
+  forge.scabbard(), pouch(), flask() on a belt swing by themselves. Your own stiff thing that hangs: swing=True, bones=1
   A clip that kneels or sits lays it over the knees and on the floor (up to 64 bones); where hips and knees bend far, by morph targets fold_NN the clip plays by itself
   For Unreal's own cloth: the vertex colour's alpha is 0 where held, 1 at its free end; Clothing tool, copy vertex colors to Max Distance
 The build line's `cloth` says stretch %, inside_mm, crossings, settled

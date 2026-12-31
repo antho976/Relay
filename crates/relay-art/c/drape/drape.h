@@ -18,6 +18,7 @@ typedef struct {
     D3s at;                 // where it begins
     Tris tris;
     D3s rest;               // as it was cut: its lengths are taken from here; none: from `at`
+    D3s cuts;               // the same by corner, three a triangle, in place of `rest`: a seam that is shut has both its sides
     D3s way;                // along the cloth, for a slack of two numbers
     Reals slack[2];         // more cloth than there is there, a share: 0.05 a twentieth, below 0 less; the second across `way`
     Reals stiff, weight;    // times the fabric's
@@ -76,6 +77,19 @@ LIST(DrapeHold, DrapeHolds);
 DrapeHolds drape_holds(Mem *m, D3s at, const DrapeFew *few, unsigned threads);
 D3s drape_moved(Mem *m, D3s at, Tris tris, const DrapeFew *few, DrapeHolds holds, D3s now, Flags pin, unsigned threads);
 D3s drape_ways(Mem *m, D3s at, Tris tris);             // the way out at each point
+
+// ---- cut.c
+double drape_cut_side(const DrapeCloth *c, size_t tri, int side);      // how long that side was cut, from corner `side` to the next
+/// The pattern as those few points are asked of it; NULL where every point has one place in it and `rest` or `at` tells all.
+typedef struct DrapePattern DrapePattern;
+const DrapePattern *drape_pattern(Mem *m, const DrapeCloth *c, const DrapeFew *few);
+/// How far two points are apart along the cloth as it was cut, through a seam where that is the way. `la`, `lb`: which of the few they are, or NOT_ONE where
+/// the two are beside each other.
+double drape_cut_far(const DrapePattern *p, uint32_t a, uint32_t b, uint32_t la, uint32_t lb);
+/// The piece that three points are all of, or NOT_ONE; and how far two are apart in it where another piece has both too, for that is a seam between the two
+/// and may be longer on the one side: 0 where it is none.
+uint32_t drape_cut_piece(const DrapePattern *p, uint32_t a, uint32_t b, uint32_t c);
+double drape_cut_in(const DrapePattern *p, uint32_t piece, uint32_t a, uint32_t b);
 
 // ---- file.c: a maker's file read, and written again with nothing changed but where its points are
 typedef struct {

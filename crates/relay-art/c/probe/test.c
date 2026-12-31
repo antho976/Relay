@@ -387,6 +387,33 @@ static void planted(unsigned threads) {
         hold((f != NULL) == (k == 1), k == 1 ? "what comes out through its coat is not told of" : "what lies under its coat is told to come out");
         if (f) { printf("shows: %s\n", f->message); hold(len(sub(AT(f->at, 0).at, v3(.31f, 0.f, .5f))) < .1f, "what comes out is told of at another place"); }
     }
+    // A sleeve let into an armhole, one of its folds out of it beside the seam; and a lining that reaches as far in as the coat does, out of it there too.
+    for (int k = 0; k < 2; k++) {
+        l = (Parts){0};
+        for (int p = 0; p < 2; p++) {
+            Part x = {.name = p ? "coat" : "sleeve"};
+            enum { ROUND = 96, LONG = 80 };
+            const float from = p ? 0.f : k ? .02f : .48f, to = p ? .5f : 1.f;
+            for (uint32_t i = 0; i < ROUND; i++) for (uint32_t j = 0; j <= LONG; j++) {
+                const float a = (float)i * 6.2831853f / (float)ROUND, z = from + (to - from) * (float)j / (float)LONG, fold = !p && fabsf(z - .49f) < .008f && a > 1.f && a < 1.3f ? .008f : 0.f;
+                PUSH(m, x.at, v3(((p ? .105f : .1f) + fold) * cosf(a), ((p ? .105f : .1f) + fold) * sinf(a), p ? z - .25f : z));      // its node lifts it by as much
+                PUSH(m, x.uv, ((V2){{(float)i / (float)ROUND, (float)j / (float)LONG}}));
+                if (j == LONG) continue;
+                const uint32_t v = i * (LONG + 1) + j, w = (i + 1) % ROUND * (LONG + 1) + j;
+                PUSH(m, x.tris, (Tri){{v, w, w + 1}});
+                PUSH(m, x.tris, (Tri){{v, w + 1, v + 1}});
+            }
+            PUSH(m, l, x);
+        }
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        const char *why = told(m, &b, threads, &o);
+        hold(!why, why ? why : "");
+        if (why) continue;
+        probe_out(m, &o.f, &o.s, threads, &o.l);
+        if (found(&o, "shows")) printf("%s\n", found(&o, "shows")->message);
+        hold((found(&o, "shows") != NULL) == (k == 1), k ? "a lining that comes out of its coat is not told of" : "a sleeve sewn into its armhole is told to come out");
+    }
     l = sound(m);
     for (size_t i = 0; i < 169; i++) { l.p[0].uv.p[i].c[0] = l.p[0].uv.p[i].c[0] * .2f; l.p[0].uv.p[i + 169].c[0] -= 1.f / 6.f; }
     const Bytes spots = picture_of(m, 512, true);

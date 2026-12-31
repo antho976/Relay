@@ -1,16 +1,19 @@
 // A maker's mesh as cloth, lines drawn taut and rays, asked for in words as a maker asks, with files made here.
 //   test falls        open, closed, sewn, corded, pinned, finer and thick: what comes back is what went in but for where it lies, the same on one thread and on seven
 //   test held         more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
+//   test gathers      a tube, a ruffle and a skirt cut wider than what they are pinned to: they settle in folds and nothing is wrong; what cannot be is told by its cause
 //   test refused      each thing that cannot be done is told in the words that say what to do
 //   test taut         a line round a ball is as long as it has to be, and rays meet the ball where it is
 //   test spoilt <n>   n files and asks with some of their bytes others: each is answered or refused
 // run: falls
 // run: held
+// run: gathers
 // run: refused
 // run: taut
 // run: spoilt 150
 // threads: falls
 // threads: held
+// threads: gathers
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +32,7 @@ static const char *reads(void *of, Mem *m, const char *path, Bytes *out) {
 }
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 
-typedef struct { V3s at; Tris tris; V2s uvs; Floats press, slack, hold; Ids pin, cords; Edges seams; } Rag;
+typedef struct { V3s at; Tris tris; V2s uvs; Floats press, slack, hold; Ids pin, cords; Edges seams; V2s rest; bool corners; } Rag;
 static Rag sheet(Mem *m, uint32_t n, float wide_, float high) {
     Rag r = {0};
     for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j < n; j++) {
@@ -58,7 +61,7 @@ static Rag ball(Mem *m, uint32_t n, float r, float high, uint32_t from) {
     return o;
 }
 static void keep(Shelf1 *s, const char *name, const Rag *r) {
-    ImportArray a[10] = {
+    ImportArray a[11] = {
         {.name = "v", .p = (const uint8_t *)r->at.p, .rows = r->at.n, .deep = 1, .each = 3, .kind = 'f', .size = 4}, {.name = "f", .p = (const uint8_t *)r->tris.p, .rows = r->tris.n, .deep = 1, .each = 3, .kind = 'u', .size = 4},
         {.name = "uv", .p = (const uint8_t *)r->uvs.p, .rows = r->uvs.n, .deep = 1, .each = 2, .kind = 'f', .size = 4}};
     size_t n = 3;
@@ -68,6 +71,7 @@ static void keep(Shelf1 *s, const char *name, const Rag *r) {
     if (r->pin.n) a[n++] = (ImportArray){.name = "pin", .p = (const uint8_t *)r->pin.p, .rows = r->pin.n, .deep = 1, .each = 1, .kind = 'u', .size = 4};
     if (r->cords.n) a[n++] = (ImportArray){.name = "cords", .p = (const uint8_t *)r->cords.p, .rows = r->cords.n, .deep = 1, .each = 1, .kind = 'i', .size = 4};
     if (r->seams.n) a[n++] = (ImportArray){.name = "seams", .p = (const uint8_t *)r->seams.p, .rows = r->seams.n, .deep = 1, .each = 2, .kind = 'u', .size = 4};
+    if (r->rest.n) a[n++] = (ImportArray){.name = "rest", .p = (const uint8_t *)r->rest.p, .rows = r->corners ? r->tris.n : r->at.n, .deep = r->corners ? 3 : 1, .each = 2, .kind = 'f', .size = 4};
     PUSH(&s->m, s->files, ((Kept){name, import_npz_of(&s->m, a, n)}));
 }
 /// A sheet that stands, with a tenth more cloth than that, fast above and below and softly held between.
@@ -99,6 +103,33 @@ static Rag lapped(Mem *m, float hold) {
     }
     return r;
 }
+/// Cloth laid between two rings about the X axis, or hung from the first about the Z axis, its closing seam shut: cut `wide_` round and `high` long.
+/// `once`: that seam is one row of points, and only the corners know its two places in the pattern; `both`: pinned by its two ends.
+static Rag rings(Mem *m, float from, float to, float along, float wide_, float high, bool up, bool once, bool both, float press) {
+    Rag r = {.corners = once};
+    const uint32_t round_ = (uint32_t)(wide_ / 0.008f), far = (uint32_t)(high / 0.008f), w = far + 1;
+    for (uint32_t i = 0; i <= round_ - once; i++) for (uint32_t j = 0; j <= far; j++) {
+        const float a = 6.2831853f * (float)(i % round_) / (float)round_, t = (float)j / (float)far, o = from + (to - from) * t;
+        PUSH(m, r.at, up ? v3(o * cosf(a), o * sinf(a), -along * t) : v3(along * t, o * cosf(a), o * sinf(a)));
+        PUSH(m, r.uvs, ((V2){{(float)i / (float)round_, t}}));
+        if (!once) PUSH(m, r.rest, ((V2){{wide_ * (float)i / (float)round_, high * t}}));
+        if (press > 0.f) PUSH(m, r.press, press);
+        if (!j || (both && j == far)) PUSH(m, r.pin, (uint32_t)r.at.n - 1);
+    }
+    for (uint32_t i = 0; i < round_; i++) for (uint32_t j = 0; j < far; j++) {
+        const uint32_t of[4][2] = {{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}}, two[2][3] = {{0, 1, 2}, {0, 2, 3}};
+        for (int k = 0; k < 2; k++) {
+            Tri v;
+            for (int c = 0; c < 3; c++) {
+                const uint32_t *q = of[two[k][up ? 2 - c : c]];
+                v.v[c] = (once ? q[0] % round_ : q[0]) * w + q[1];
+                if (once) PUSH(m, r.rest, ((V2){{wide_ * (float)q[0] / (float)round_, high * (float)q[1] / (float)far}}));
+            }
+            PUSH(m, r.tris, v);
+        }
+    }
+    return r;
+}
 static void filled(Shelf1 *s) {
     mem_open(&s->m);
     s->files = (Kepts){0};
@@ -127,6 +158,24 @@ static void filled(Shelf1 *s) {
     Rag hung = sheet(m, 21, 0.6f, 0.f);
     for (uint32_t i = 0; i < 21; i++) { PUSH(m, hung.pin, i * 21); PUSH(m, hung.cords, i * 21 + 10); }
     keep(s, "hung.npz", &hung);
+    const float ring = 6.2831853f * 0.05f;
+    const Rag puff = rings(m, 0.05f, 0.045f, 0.2f, 2.f * ring, 0.28f, false, false, true, 9.f), once = rings(m, 0.05f, 0.045f, 0.2f, 2.f * ring, 0.28f, false, true, true, 9.f), frill = rings(m, 0.05f, 0.1f, 0.001f, 2.5f * ring, 0.05f, true, false, false, 0.f),
+        skirt = rings(m, 0.05f, 0.12f, 0.24f, 2.5f * ring, 0.25f, true, false, false, 0.f), far = rings(m, 0.05f, 0.05f, 0.6f, ring, 0.1f, false, false, true, 0.f);
+    keep(s, "puff.npz", &puff);
+    keep(s, "once.npz", &once);
+    keep(s, "frill.npz", &frill);
+    keep(s, "skirt.npz", &skirt);
+    keep(s, "far.npz", &far);
+    // The pattern given by point though it begins again at a seam that is one row of points.
+    Rag leaps = once;
+    leaps.corners = false;
+    leaps.rest = (V2s){0};
+    for (size_t i = 0; i < once.at.n; i++) PUSH(m, leaps.rest, ((V2){{AT(once.uvs, i).c[0] * 2.f * ring, AT(once.uvs, i).c[1] * 0.28f}}));
+    keep(s, "leaps.npz", &leaps);
+    Rag in_ = puff;
+    in_.tris = COPY_OF(m, puff.tris);
+    for (size_t t = 0; t < in_.tris.n; t++) { const uint32_t x = AT(in_.tris, t).v[1]; AT(in_.tris, t).v[1] = AT(in_.tris, t).v[2]; AT(in_.tris, t).v[2] = x; }
+    keep(s, "looksin.npz", &in_);
     const Rag held = loose(m, 21, 0.05f);
     keep(s, "held.npz", &held);
     const Rag lap = lapped(m, 0.9f), tight = lapped(m, 0.99f);
@@ -249,6 +298,38 @@ static int held(void) {
     if (!(deep[3] < deep[1] * 0.7)) { puts("held harder it is no nearer"); bad++; }
     return bad != 0;
 }
+static int gathers(Shelf1 *s) {
+    // How far from its axis it reaches in the middle of its length, at the most: it puffs, and is in folds.
+    static const struct { const char *file, *says; int axis; double far; } ALL[] = {{"puff.npz", NULL, 0, 0.065}, {"once.npz", NULL, 0, 0.065}, {"frill.npz", NULL, -1, 0.}, {"skirt.npz", NULL, 2, 0.06},
+        {"far.npz", "and was cut", -1, 0.}, {"leaps.npz", "rest leaps across", -1, 0.}, {"looksin.npz", "look into it", -1, 0.}};
+    int bad = 0;
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem own;
+        mem_open(&own);
+        const Json ask = read_ask(&own, drape_why(&own, "{\"path\": \"%s\", \"rough\": %s}", ALL[i].file, ALL[i].says ? "true" : "false"));
+        DrapeAnswer a[2] = {0};
+        const char *why = NULL;
+        for (int k = 0; k < 2 && !why; k++) why = drape_asked(&own, &ask, &(DrapeAsker){reads, NULL, s, k ? 7u : 1u}, &a[k]);
+        bool told = why && ALL[i].says && strstr(why, ALL[i].says);
+        for (size_t k = 0; k < a[0].wrong.n; k++) { printf("%s: %s\n", ALL[i].file, AT(a[0].wrong, k).what); told |= ALL[i].says && strstr(AT(a[0].wrong, k).what, ALL[i].says); }
+        if (why) printf("%s: %s\n", ALL[i].file, why);
+        if (ALL[i].says ? !told : why || a[0].wrong.n) { printf("%s: %s\n", ALL[i].file, ALL[i].says ? "its cause is not told" : "it does not gather"); bad++; }
+        if (why) { mem_close(&own); continue; }
+        if (a[0].file.n != a[1].file.n || memcmp(a[0].file.p, a[1].file.p, a[0].file.n)) { printf("%s: another on seven threads\n", ALL[i].file); bad++; }
+        DrapeFile f;
+        if ((why = drape_read(&own, a[0].file.p, a[0].file.n, false, 1., &f))) { printf("%s: what came out %s\n", ALL[i].file, why); bad++; mem_close(&own); continue; }
+        if (ALL[i].axis >= 0) {
+            double low = INFINITY, high = -INFINITY, far = 0.;
+            const int x = ALL[i].axis;
+            for (size_t v = 0; v < f.at.n; v++) { low = least(low, AT(f.at, v).c[x]); high = most(high, AT(f.at, v).c[x]); }
+            for (size_t v = 0; v < f.at.n; v++) { const D3 p = AT(f.at, v); if (fabs(p.c[x] - (low + high) / 2.) < 0.02) far = most(far, hypot(p.c[(x + 1) % 3], p.c[(x + 2) % 3])); }
+            if (far < ALL[i].far) { printf("%s: %g m from its axis\n", ALL[i].file, far); bad++; }
+        }
+        mem_close(&own);
+    }
+    printf("gathers: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
+    return bad != 0;
+}
 static int refused(Shelf1 *s) {
     static const char *const ALL[][3] = {
         {"s", "{\"on\": \"ball.npz\"}", "path is the cloth"}, {"s", "{\"path\": \"no.npz\", \"floor\": 0}", "no such file"}, {"s", "{\"path\": \"rag.npz\"}", "nothing holds"},
@@ -369,7 +450,7 @@ int main(int n, char **of) {
     const char *what = n > 1 ? of[1] : "falls";
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "gathers") ? gathers(&s) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
     mem_close(&s.m);
     return bad;
 }

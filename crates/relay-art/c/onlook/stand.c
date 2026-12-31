@@ -24,7 +24,7 @@ static OnlookEye eye_of(const Eye *e, V3 about, float lens, const uint32_t size[
 }
 
 // ---- from which side
-static const struct { const char *word; float turn, tilt; } SIDES[] = {{"front", 0.f, 6.f}, {"3/4", 38.f, 16.f}, {"left", 90.f, 6.f}, {"back", 180.f, 6.f}, {"right", -90.f, 6.f}, {"top", 0.f, 80.f}, {"below", 20.f, -55.f},
+static const struct { const char *word; float turn, tilt; } SIDES[] = {{"front", 0.f, 6.f}, {"3/4", 38.f, 16.f}, {"left", 90.f, 6.f}, {"back", 180.f, 6.f}, {"right", -90.f, 6.f}, {"top", 0.f, 80.f}, {"above", 0.f, 80.f}, {"below", 20.f, -55.f},
     {"3/4 left", 38.f, 16.f}, {"3/4 right", -38.f, 16.f}, {"3/4 back", 142.f, 16.f}, {"3/4 back left", 142.f, 16.f}, {"3/4 back right", -142.f, 16.f}, {"bottom", 20.f, -55.f}};
 bool onlook_way(Onlook *o, const Json *j, float way[2], const char **name) {
     Mem *m = o->m;

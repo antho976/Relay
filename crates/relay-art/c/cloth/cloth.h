@@ -38,6 +38,7 @@ typedef struct {
     double air, time, from, rate, easy;
     uint32_t threads;
     bool floored;
+    double torn;                                      // a thread so many times as long as its rest is torn; 0: 4
 } ClothRules;
 
 enum { FELL = 0, BURST = 1, TORN = 2, STOPPED = 3, NOT_CLOTH = 4 };

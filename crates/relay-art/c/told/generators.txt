@@ -9,7 +9,7 @@ world.tree(kind="oak", height, width, leaves=1, lean=(x, y), tris)  oak birch ma
   lean: metres at its top
   Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f")
 world.plant(kind="grass", height, width, n)  grass reed fern: Grass or Leaves; meadow (Grass, Straw); roots stump: Bark;
-  mushroom crystal flowers moss litter log (height= thick, width= long) snag; down an edge along x: vines rootfall
+  mushroom crystal flowers moss litter log (width= long) snag; down an edge: vines rootfall
 world.ivy(on, height=2, width, n=9, at)
 Kit pieces run from x = 0. age= goes with all: 0 new, .15 usual, .8 a ruin
 world.wall(kind="ashlar", length=4, height=3, thick, door, window, arch=False, gable=0)  rubble brick timber planks plaster
