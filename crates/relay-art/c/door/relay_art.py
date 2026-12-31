@@ -5708,18 +5708,25 @@ def _own_stuffs(m, mats):
 def _layers(sways):
     """How many of the others each of them lies over: by where it hangs, not by the order they were added in."""
     many = len(sways)
-    over = np.zeros((many, many), bool)
+    over, beside = np.zeros((many, many), bool), np.zeros((many, many), bool)
     for a in range(many):
         v, f = sways[a]["v"], sways[a]["f"]
         n, c = np.zeros_like(v), np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
         for k in range(3):
             np.add.at(n, f[:, k], c)
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        rim = np.zeros(len(v), bool)
+        rim[_rims(f).reshape(-1)] = True
         for b in range(many):
             if a != b:
                 i, far = _nearest(sways[b]["v"], v)
                 near = far < .08
+                beside[b, a] = near.any()
+                near &= ~rim[i]     # what is past an edge is neither over nor under
                 over[b, a] = near.sum() > 1 and np.median(((sways[b]["v"] - v[i]) * n[i]).sum(1)[near]) > 0
+    # Two that only lie side by side, a pouch at the edge of a cloak: what hangs from higher up is the outer.
+    top = np.array([x["v"][:, 2].max() for x in sways])
+    over |= (beside | beside.T) & ~over.T & (top[:, None] > top) 
     over &= ~(over & over.T & (np.arange(many)[:, None] < np.arange(many)))
     at = np.zeros(many, int)
     for _ in range(many):
