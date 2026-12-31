@@ -1298,6 +1298,16 @@ plugin GeometryScripting) and `BP_<name>`, whose construction script has the bod
 A point of an imported piece hangs on four bones, as Interchange's glTF reader takes no more; MetaHuman's own skin has up to eight. Measured on `SKM_Body`: the four strongest put the skin 4 mm off at the
 99th hundredth of points and 26 mm at worst, in the armpits and groin of the range-of-motion clip.
 
+**What swings on it** (`hung(loose=, stiff=)`, `unreal_py/art_swing.py`). By the skin alone a skirt clings in a squat, and a cloak is a board. The maker says by point what is loose (0 where it is
+belted or sewn), and how stiff the stuff is; the rest is measured. `write` puts two files beside `SK_X.glb`: `SK_X_Swing.glb`, one coarse open sheet for each loose piece (triangles of 4.5 cm; a strap
+or a pouch as a ribbon), with how far each point may get in its colour (1.2 times its way along the cloth from where it is held), and `SK_X_Swing.json`: which materials it leads, which piece lies over
+which, and what of the body it hits. A material that is loose here and held there becomes two. `ue_model` makes of them, with no window, `CA_X` (a Chaos Cloth Asset, by its graph: every number is in
+a node), `PHYS_X_Swing` (the shapes) and clothing data `Swing` on those sections of `SK_X`, at its nearest version alone: farther versions go by the skin and cost nothing. It swings under a leader
+pose, so nothing of the MetaHuman is changed. It needs the plugins ChaosClothAsset and ChaosClothAssetEditor, which MetaHuman brings, and 5.9.
+What was learned on the way: a layer lies over another on that one's front, so each coarse sheet has to face outward, or the cloak is drawn into the body; a fine point is led by its own piece alone, or
+it goes with the neighbour; legs are capsules and not hulls, as a hull puts what got into it out by its nearest face, which where two overlap is into the other.
+Chains of bones are the cheaper way for farther figures and were left: a MetaHuman's skeleton has none to spare under a leader pose.
+
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`
   files as the mesh's far versions, face shapes with them; a clip's `loop`; eyes and fur as they are lit; and sockets as the file has them, which the engine
   leaves turned by -90 degrees and mirrored. Sizes, bones, weights, clips, hulls and cut-out leaves come right either way, within 0.3 mm.

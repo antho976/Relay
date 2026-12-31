@@ -317,7 +317,7 @@ fn tools() -> Vec<Value> {
                 "accept":{"type":"array","items":{"type":"object"},"description":"art, a recipe: checks that may fail, as art_export takes them, [{check, of, why}]"},
                 "assets":{"type":"array","items":{"type":"string"},"description":"art, a recipe: only these of it"},
                 "skeleton":{"type":"string","description":"art: the skeleton its bones are of, when not its own"},
-                "on":{"type":"string","description":"art, what is worn: the body in the game that wears it, the one `to` wrote. It goes on that body's skeleton; what it hides (<name>_Hides.png) is left out of a copy of the body; BP_<name> has both, the body leading"},
+                "on":{"type":"string","description":"art, what is worn: the body in the game that wears it, the one `to` wrote. It goes on that body's skeleton; what it hides (<name>_Hides.png) is left out of a copy of the body; BP_<name> has both, the body leading; what hung(loose=) left loose swings (Chaos Cloth)"},
                 "material":{"type":"string","description":"art: the project's parent for new material instances; default /Game/Relay/M_Art"},
                 "materials":{"type":"object","additionalProperties":{"type":"string"},"description":"art: a slot of the file -> the project's material for it"},
                 "nanite":{"type":"boolean","description":"art: for new static meshes; default from 10,000 triangles"},
