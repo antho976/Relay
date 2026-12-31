@@ -367,13 +367,18 @@ static void planted(unsigned threads) {
         const Picture *now = one.of;
         hold(over ? now != &of && now->px[0].c[1] == 235 && now->px[0].c[0] == 10 && now->px[0].c[2] == 255 && now->px[3].c[3] == 9 : now == &of, "a picture is not turned over by its file's tangents, or without need");
     }
-    // What lies under another piece and comes out through it; and the same with a hand's breadth between.
-    for (int k = 0; k < 3; k++) {
+    // What lies under another piece and comes out through it; and the same with a hand's breadth between; and a card of a coat of many,
+    // whose root is in the skin.
+    for (int k = 0; k < 4; k++) {
         l = (Parts){0};
         Part in = {.name = "skin"}, out = {.name = "coat"};
         ball(m, &in, v3(0.f, 0.f, .5f), .30f);
         ball(m, &out, v3(0.f, 0.f, .5f), .305f);
-        for (size_t i = 0; i < in.at.n; i++) { V3 *q = &in.at.p[i]; if (q->c[0] > .27f) q->c[0] += k ? k > 1 ? .002f : .01f : 0.f; }
+        for (size_t i = 0; i < in.at.n; i++) { V3 *q = &in.at.p[i]; if (q->c[0] > .27f) q->c[0] += k ? k == 2 ? .002f : .01f : 0.f; }
+        if (k == 3) {
+            in.more = ",\"alphaMode\":\"MASK\"";
+            for (int q = 0; q < 120; q++) { const uint32_t n = (uint32_t)in.at.n; const V3 p = v3((float)(q % 12) * .01f, (float)(q / 12) * .01f, .9f); PUSH(m, in.at, p); PUSH(m, in.at, add(p, v3(.004f, 0.f, 0.f))); PUSH(m, in.at, add(p, v3(0.f, .004f, 0.f))); for (int v = 0; v < 3; v++) PUSH(m, in.uv, ((V2){{0.f, 0.f}})); PUSH(m, in.tris, ((Tri){{n, n + 1, n + 2}})); }
+        }
         PUSH(m, l, in);
         for (size_t i = 0; i < out.at.n; i++) out.at.p[i].c[2] -= .25f;               // its node lifts it by as much
         PUSH(m, l, out);
