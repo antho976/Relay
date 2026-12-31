@@ -418,6 +418,21 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
 
 // ---- what the sums say
 static double between(const uint32_t *l, int from, int to) { double all = 0., in = 0.; for (int i = 0; i < 256; i++) { all += (double)l[i]; if (i >= from && i <= to) in += (double)l[i]; } return all > 0. ? in / all : 0.; }
+/// Of a picture's metal how much is one broad number about a half, where most of what is metal at all is that; 0: it is not so. The rims of what is painted, dust, rust and
+/// wear lie between too, but beside true metal, or strewn over all numbers.
+static double half_metal(const uint32_t *l, double by, double *is) {
+    double all = 0., any = 0., half = 0., best = 0., v[256] = {0.};
+    for (int i = 0; i < 256; i++) { const double at = (double)i * least(by, 1.); all += (double)l[i]; if (at >= 38.) any += (double)l[i]; if (at >= 64. && at < 192.) { half += (double)l[i]; v[(int)at] += (double)l[i]; } }
+    if (!(any > .05 * all) || half < .7 * any) return 0.;
+    for (int i = 77; i <= 168; i++) { double in = 0.; for (int k = 0; k < 24; k++) in += v[i + k]; if (in > best) { best = in; *is = ((double)i + 11.5) / 255.; } }
+    if (best < .6 * half) return 0.;
+    // Its own middle, not the window's.
+    double sum = 0.;
+    const int from = (int)lround(*is * 255. - 11.5);
+    for (int k = 0; k < 24; k++) sum += v[from + k] * (double)(from + k);
+    *is = sum / best / 255.;
+    return best / all;
+}
 static const Picture *dark_of(const Laid *l) { return l->maps[PROBE_DARK]; }
 /// Whether a picture is the same all over, but for `by` of 255, in the channels `from` to `to`.
 static bool evenly(const Picture *p, int from, int to, int by) {
@@ -481,7 +496,10 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
         const double half = between(all->counts[2], 50, 205);
         const Picture *p = l->maps[PROBE_ROUGH];
         if (p != dark_of(l) && p->wide > 32 && evenly(p, 1, 2, 3)) tell(m, out, "rough_flat", false, F("%sits roughness is %.2g all over, and its metal %.2g: the picture does nothing", of, (double)p->px[0].c[1] / 255. * (double)l->mat->rough, (double)p->px[0].c[2] / 255. * (double)l->mat->metal), "say both by roughnessFactor and metallicFactor and leave it out; or rubbed edges and touched places smoother, dust and hollows rougher", none, NULL);
-        if (half > .15 && l->mat->metal > .5f && !l->copied) { tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL); hush(out, false); }
+        double at = 0.;
+        const double even = l->copied ? 0. : half_metal(all->counts[2], (double)l->mat->metal, &at);
+        if (even > 0.) tell(m, out, "metal_half", false, F("%s%s of it has a metal of about %.2g: neither metal nor not, which looks like plastic", of, per_cent(m, even), at), "metal 1 where bare metal shows and 0 elsewhere; wear, dirt and age by roughness and colour", none, NULL);
+        else if (half > .15 && l->mat->metal > .5f && !l->copied) { tell(m, out, "metal_half", false, F("%s%s of its metal picture lies between 0.2 and 0.8: neither metal nor not", of, per_cent(m, half)), "0 or 1 for each stuff; only a thin border or dust lies between", none, NULL); hush(out, false); }
     }
     if (l->maps[PROBE_COLOR] && all->used) {
         // (One of a few pixels costs nothing: a number that some writer puts down so.)

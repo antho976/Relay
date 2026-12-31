@@ -151,6 +151,25 @@ def crowded(c):
     return [x for x in two.told.get("wrong", ()) if x.startswith("bake_room")]
 alike, first, again = crowded([[.5, .5, .5]] * 8), crowded([[1, 0, 0]] * 4 + [[0, 0, 1]] * 4), crowded([[1, 0, 0]] * 4 + [[0, 0, 1]] * 4)
 told("pieces that touch are told of where it shows, and once", not alike and len(first) == 1 and not again, f"{alike} {first} {again}")
+# The shade of a part among the others: how far off they lie is no matter then, nor are places of the picture that are shared on purpose; a mistake is one line.
+def sheets(*rects):
+    """Flat squares beside each other, each with its [left, low, right, top] of the picture."""
+    v = np.float32([[x + i * .15, y, 0] for i in range(len(rects)) for x, y in ((0, 0), (.1, 0), (.1, .1), (0, .1))])
+    uv = np.float32([[(a, b), (c, b), (c, d), (a, b), (c, d), (a, d)] for a, b, c, d in rects]).reshape(-1, 3, 2)
+    return ra.Mesh(v, [t for i in range(len(rects)) for t in ((4 * i, 4 * i + 1, 4 * i + 2), (4 * i, 4 * i + 2, 4 * i + 3))], uv=uv, mat="Body")
+def shaded(m, want="ao"):
+    m.bake(ra.Mesh(m.v, m.f, mat="Body") + slab((0, 0, .02), (.3, .1, .005)), 256, want=want)
+    return [x[:10] for x in m.told.get("wrong", ())]
+some = [shaded(sheets(*x)) for x in (((0, 0, 1, .5), (.1, .1, .4, .4), (.5, .2, .9, .45)), ((0, 0, .2, .8), (0, .3, .2, 1)), ((0, 0, 1, 1), (.1, .1, .9, .9), (.2, .2, 1, .8), (0, .3, .7, 1), (.05, .1, .8, .9)))]
+told("a part's shade in what others share on purpose is not told of", not any(some), str(some))
+said_ = io.StringIO()
+with contextlib.redirect_stderr(said_):
+    some = [shaded(sheets((0, 0, .6, .6), (.3, .4, .9, .9))), shaded(sheets((0, 0, .5, .6), (.3, .4, .9, .9)))]
+told("two places at once by mistake are, once", some == [["bake_twice"]] * 2 and said_.getvalue().count("bake_twice") == 1, f"{some} {said_.getvalue()[:200]}")
+soft_, over_ = slab((0, 0, 0), (.1, .1, .1)).unwrap(256), slab((-.004, -.004, -.004), (.108, .108, .108))
+soft_.n = (lambda x: x / np.linalg.norm(x, axis=-1, keepdims=True))(soft_.v[soft_.f] - .05).astype(np.float32)
+bent_ = [[x for x in (soft_.bake(over_, 256, want=w), soft_.told.get("wrong", ()))[1]] for w in ("normal", "ao")]
+told("nor is a shade said to be drawn aside, as a normal is", bent_[0] and not bent_[1], str(bent_)[:300])
 # A thin blade with a sharp rim, the heavy one's rows ending raggedly at it: the picture is of the side each pixel is on.
 def disc(rows, n):
     a, k = np.arange(n) * 2 * np.pi / n, len(rows)

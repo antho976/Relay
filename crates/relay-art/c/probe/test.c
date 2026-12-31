@@ -160,7 +160,7 @@ static Bytes written(Mem *m, const Parts *l, const Bytes *picture, bool split, B
         // The second of them stands where its node puts it.
         nodes = F("%s%s{\"mesh\":%zu,\"name\":\"%s\"%s}", nodes, i ? "," : "", i, p->name, i == 1 ? ",\"translation\":[0,0.25,0],\"scale\":[1,1,1]" : p->hung ? ",\"skin\":0" : "");
         top = F("%s%s%zu", top, i ? "," : "", i);
-        mats = F("%s%s{\"name\":\"m%zu\"%s%s}", mats, i ? "," : "", i, picture ? ",\"normalTexture\":{\"index\":0}" : "", p->more ? p->more : "");
+        mats = F("%s%s{\"name\":\"m%zu\"%s%s}", mats, i ? "," : "", i, picture && !(p->more && strstr(p->more, "metallicRoughnessTexture")) ? ",\"normalTexture\":{\"index\":0}" : "", p->more ? p->more : "");
     }
     for (size_t i = 0; i < after.n; i++) held(m, &o, after.p[i].b.p, after.p[i].b.n, after.p[i].acc);
     // The bone stands turned a quarter round, and what hangs on it with it.
@@ -931,6 +931,20 @@ static Part strips(Mem *m, Laid_ how, const char *more) {
     }
     return o;
 }
+/// Metal over a picture of roughness all kinds: 0 none and bare metal, with a soft border; 1 all that shines at .46, borders too; 2 rust strewn over iron; 3 paint worn off along spots; 4 some at .3, as leather is given at times; 5 dust thin over it.
+static Bytes metals(Mem *m, int how) {
+    enum { W = 128 };
+    Bytes px = {0}, out = {0};
+    Wrong no = {{0}};
+    for (size_t y = 0; y < W; y++) for (size_t x = 0; x < W; x++) {
+        const double wave = .5 + .5 * sin((double)x * .13) * cos((double)y * .11), soft = within((wave - .4) * 12., 0., 1.), grain = (double)((x * 7919 + y * 104729) % 251) / 250.;
+        const double is = how == 1 ? .46 * soft : how == 2 ? 1. - wave * grain : how == 3 ? (soft > .5 ? 1. : 0.) * (1. - .3 * grain) : how == 4 ? .3 * soft : how == 5 ? soft * (.8 + .2 * wave) : soft;
+        PUSH(m, px, (uint8_t)0); PUSH(m, px, (uint8_t)(90. + 100. * grain)); PUSH(m, px, (uint8_t)(is * 255.));
+    }
+    const PngAsk ask = {.wide = W, .high = W, .kind = PNG_RGB, .bits = 8};
+    if (!png_write(m, &ask, px.p, px.n, &out, &no)) give_up("a picture that cannot be written");
+    return out;
+}
 static ProbeGreats greats(Mem *m, const Parts *l, const Bytes *picture, unsigned threads) {
     const Bytes b = written(m, l, picture, false, NULL);
     ProbeFile f;
@@ -982,6 +996,17 @@ static void firsts(unsigned threads) {
     const Bytes right = bumps(m, 256, false, false), green = bumps(m, 256, true, false);
     first(m, "a box with bumps", &l, &right, NULL, NULL, threads);
     first(m, "a box with green turned over", &l, &green, "normal_green", "255 - green", threads);
+    l.p[0].more = ",\"pbrMetallicRoughness\":{\"metallicRoughnessTexture\":{\"index\":0}}";
+    for (int k = 0; k < 6; k++) {
+        static const char *const NAME[] = {"metal beside none", "metal at one half", "rust on iron", "worn paint", "a little metal", "dusty metal"};
+        const Bytes p = metals(m, k), b = written(m, &l, &p, false, NULL);
+        Told o = {0};
+        told(m, &b, threads, &o);
+        const ProbeFind *f = found(&o, "metal_half");
+        printf("%s: %s\n", NAME[k], f && !f->quiet ? f->message : "nothing");
+        hold((f && !f->quiet) == (k == 1) && (k != 1 || strstr(f->message, "metal of about 0.46")), F("%s: metal at one half is told wrongly", NAME[k]));
+    }
+    l.p[0].more = ONE;
     l.p[0].no_uv = true;
     first(m, "a box with a picture and no UVs", &l, &right, "uv", "TEXCOORD_0", threads);
     l.p[0].no_uv = false;

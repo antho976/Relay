@@ -709,7 +709,7 @@ class Mesh:
     def bake(self, high=None, size=1024, want=None, by=None, cage=None, margin=None, sharp=60):
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
-        face, mat (numbers of high's, -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
+        face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
         by: your own numbers by point of high's, {"warts": (n,) or (n, k)}: each a picture of floats under its name, carried past the pieces' edges.
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
@@ -734,6 +734,10 @@ class Mesh:
         lies = hash((self.uv.shape, self.uv.tobytes()))
         r["wrong"] = [x for x in r.get("wrong", ()) if not x.startswith(("bake_room", "bake_edge")) or (lies, x[:9]) not in _heard]
         _heard.update((lies, x[:9]) for x in r["wrong"] if x.startswith(("bake_room", "bake_edge")))
+        # A file's stuffs one by one against the whole for their shade alone: a fault that many have is said of the first; told has all.
+        if high is not None and not by and not {"normal", "color", "height", "p", "n"} & set(want):
+            _heard.update(x for x in r["wrong"] if ("shade", x[:9]) in _heard)
+            _heard.update([("shade", x[:9]) for x in r["wrong"]])
         if not r["wrong"]:
             del r["wrong"]
         self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
