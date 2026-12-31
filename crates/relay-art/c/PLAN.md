@@ -537,6 +537,18 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Lines that cross a few tenths of a mm apart leave a dent one sees: they are led together, and from a quarter of a step on it is said.
 - Clay in `view` has hard black shadows with steps in them, and hides a face's form: Blender's clay of the same head shows what is good and bad there. Left as it is (view/lit.c was in another's hands that day).
 
+## Horn, claws, teeth (31 Dec 2026, art-c-horny)
+- Three makers' monsters (one made in Blender, without this program) had horn grained like wood, teeth stuck in and a broken fang like a sawn pipe: a habit of the maker and not of the tool. Wanting was a
+  number to paint layers by. `Mesh.grown(skin)`: metres from the line where a part leaves the skin, along its own surface (a wave from triangle to triangle), on to its free end, and where on that line it began.
+  200,000 triangles 2.6 s, 560,000 4.4 s, 1.5 million 43 s: a snapped tooth is thinned first. The seat is `carve().rim(g.lines, much=)`, which was there but for the line.
+- Measured on those three: the roots are NOT outside the skin (one fang of some 230 parts is, by 7 mm). What is seen is a bare crossing: the skin comes to the part flat. eye/seat.c: how far the skin within half
+  the part's width of the crossing leaves its straight way, the middle of all round it, in hundredths of that width. Bare: 0 to 3, a few to 5; a fold or gum: 5 and over, mine 5.3 and 14; told under 4. Asked by the
+  maker's own names only (horn claw tooth .. in skin hide body ..). 43 other models, armour and animals among them: silent. A part of another name goes unsaid.
+- Not told: grain along horn. Cow horn, hooves and pangolin scales do have ribs along; a measure of streaks would call a true one wrong.
+- Light under a surface (`soft=`): render and Unreal (profile SSP_) had it, `view` and `look` not, and `read` lost it: review/see.c, `under`, a ray towards the main lamp, 0.1 to 0.2 s a picture. view/lit.c
+  (recipes) does not have it. Blender's importer does not read it: pictures by phase2/kit/shoot.py show such a file opaque.
+- Two files with a material of one name (`Skin`) brought by ue_model into one folder in one call share the first one's pictures, and only a note says so: a folder each. Not mended here.
+
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
 - gpu/spirv/ (the Rust's shaders as wgpu gives them) is only what gpu/glsl/held.sh holds the GLSL to since 28 Dec 2026: 20 made-up scenes on an RTX 4070 word for

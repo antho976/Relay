@@ -1078,6 +1078,22 @@ from_, high_ = [0, .002, .003, .005], [.001, .001, -.0005, 0]
 from_edge = np.minimum(np.minimum(u_, .1 - u_), np.minimum(w_, .06 - w_)).reshape(-1)
 flat_ = ra.carve().rim([(0, 0), (.1, 0), (.1, .06), (0, .06), (0, 0)], from_, high_).high(np.stack([u_, w_], -1).reshape(-1, 2))
 told("a rim by the distance from its edge", off(ra.carve().rim(open_, from_, high_).high(open_.v), np.interp(from_edge, from_, high_)) < 1e-5 and off(flat_, np.interp(from_edge, from_, high_)) < 1e-5)
+# A claw that stands in a skin: how far from its root, how far to its point, where from; and a fold round it, above alone.
+def toe_(p): return np.linalg.norm(p, axis=1) - .1
+claw_ = ra.surface(lambda p: ra.strokes(p, [np.float64([(0, 0, .08), (0, 0, .15)])], r=[np.float64([.008, .001])]), (-.012, -.012, .07), (.012, .012, .156), .001)
+g_ = claw_.grown(toe_); w_ = claw_.v[:, 2] - np.sqrt(np.maximum(.01 - (claw_.v[:, :2] ** 2).sum(1), 0)); o_ = g_.root > .004
+told("how far from the root, by the skin", len(g_.lines) == 1 and np.abs(np.linalg.norm(g_.lines[0], axis=1) - .1).max() < 1e-5 and np.abs(g_.root[o_] - w_[o_]).max() < .002 and (g_.root[w_ < -.001] < 0).all(), f"{np.abs(g_.root[o_] - w_[o_]).max():.5f}")
+told("on to the point, and from where", (np.abs(g_.root + g_.free - .05)[o_] < .004).all() and (np.sum(g_.foot[:, :2] * claw_.v[:, :2], 1)[o_ & (w_ < .03)] > 0).all() and np.abs(np.linalg.norm(g_.foot[o_], axis=1) - .1).max() < .001, f"{np.abs(g_.root + g_.free - .05)[o_].max():.5f}")
+fold_ = ra.carve(toe_, (-.03, -.03, .08), (.03, .03, .12)).rim(g_.lines, at=[0, .002, .004, .006], high=[0, .002, .002, 0], much=lambda q: (q[:, 1] > 0) * 1.)
+r_ = np.linalg.norm(g_.lines[0][:, :2], axis=1).mean() + .003
+told("a fold on one side of a claw", *[abs(float(fold_(np.float32([[0, y, np.sqrt(.01 - r_ * r_)]]))[0]) - want) < 3e-4 for y, want in ((r_, -.002),)], "")
+told("and none on the other", abs(float(fold_(np.float32([[0, -r_, np.sqrt(.01 - r_ * r_)]]))[0])) < 3e-4, "")
+horn_ = ra.Mesh(claw_.v, claw_.f, mat="Horn")
+horn_.looks = {"Horn": {"color": (.6, .5, .4), "soft": .003}}
+horn_.write("claw_soft.glb")
+told("light under a surface is read back out of a file", ra.read("claw_soft.glb").looks["Horn"].get("soft") == .003, "")
+two_ = claw_ + ra.Mesh(claw_.v + (0, 0, .1), claw_.f)
+told("a claw that does not come to the skin is told", "1 of 2 parts do not come to the skin" in str(two_.grown(toe_).told) and not g_.told, str(g_.told))
 bend = ra.curve([(0, 0), (1, 0), (1, 0), (1, 1)], .1, [0, 1, 1, 2])
 told("a smooth line, bent where a point stands twice", np.abs(bend[0] - [1, 0]).sum(1).min() < 1e-12 and np.abs(bend[0][:10, 1]).max() < 1e-9 and abs(bend[1].max() - 2) < 1e-12 and len(bend[0]) == len(bend[1]) > 19, bend)
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.

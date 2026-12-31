@@ -1,5 +1,5 @@
-Each is a kit: a.add(kit) or f.add(kit, at=...) puts in its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it.
-Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the other side, rot=(-90,0,0) for one lying on top. Swords, scabbards, pouches: weapons.
+Each is a kit: a.add(kit) or f.add(kit, at=) brings its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it.
+Fittings lie on a wall that looks to -Y, their back at y=0: rot=(0,0,180) for the other side, (-90,0,0) on top. Swords: weapons.
 ```
 wood = solid.box((.8, .45, .4), at=(0, 0, .2), bev=.004)
 band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)
@@ -8,14 +8,14 @@ a.add(wood, "Oak"); a.add(band, "Iron"); a.add(forge.fasten(band, wood, "nails",
 a.texture({"Oak": tex.like("wood"), "Iron": tex.like("iron")})
 a.done()
 ```
-forge.fasten(a, b, kind)  hold solid a on solid b, both already where they are: one in each corner of a's face, the rest evenly between.
+forge.fasten(a, b, kind)  solid a on solid b, where they are: one in each corner of a's face, the rest evenly between.
   kind= rivets nails screws bolts roses studs stitches, or weld: a bead along where a meets b
   every= apart  r= a head's radius  inset= in from the edge  at=[(x,y,z), ..] only there.
-forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a guard, a rail (Iron), its ends joined to `on` when within .1 m: "eyes" "collars" "solder" "plain"
-forge.strap(pts, wide=.03, thick=, ends="loops")  leather along points (path.spline(..)): its ends folded round the rings whose middles the line ends in
-  (ring=.0025 their thickness; sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
+forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a rail (Iron), its ends joined to `on` when within .1 m: "eyes" "collars" "solder" "plain"
+forge.strap(pts, wide=.03, thick=, ends="loops")  leather along points: its ends folded round the rings the line ends in
+  (ring=.0025 thick; sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
   of="webbing" (Webbing Steel Thread)  on=: a solid or the asset so far, by a staple at each end. sag=0 m
-forge.hinge(kind)  strap (a spade end) .22 by .042, butt .035 by .07, leaf .07 by .055: long= wide= thick= open=0 knuckles=5. The pin along X at z=0
+forge.hinge(kind)  strap (a spade end) .22 by .042, butt .035 by .07, leaf .07 by .055: long= wide= thick= open=0 knuckles=5. Its pin along X at z=0
 forge.hasp(long=.075, wide=)  a hinge at z=long, its staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)
 forge.handle(kind)  drop ring bail (stands up) bar (fixed) leather (padded; Steel Leather Thread); wide=.13 from eye to eye
   (ring .08), bar= its radius, open=0
