@@ -49,6 +49,9 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
 /// Lays edges of triangles eight times as long as high the other way, where they get wider by it and the skin stays as it is. slim.c
 void door_slim(Mesh *s, unsigned threads);
+/// `of` with `tris` triangles, more of them where `keep`, a number a point or NULL, is higher; its points lie on its skin, not where one was. False: it has a
+/// picture or ways by corner, or does not go down that far. less.c
+bool door_less(Mem *m, const Mesh *of, size_t tris, const Floats *keep, unsigned threads, Mesh *out);
 const char *door_fewer(Door *d);            // make.c
 const char *door_unwrap(Door *d);           // lay.c
 const char *door_onto(Door *d);             // onto.c: reads a photograph's camera in `root`

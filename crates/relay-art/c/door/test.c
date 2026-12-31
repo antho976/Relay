@@ -124,6 +124,7 @@ static const Asked JOBS[] = {
     {"{\"do\": \"make\", \"say\": \"a.add(m0.cut(m1), 'Oak')\", \"whence\": true}", 2, {"v", "from", "pfrom", "pshare"}, 200, 1500},
     {"{\"do\": \"make\", \"say\": \"a.add(m0.fewer(tris=100), 'Oak')\"}", 1, {"v", "f", "mat"}, 60, 100},
     {"{\"do\": \"fewer\", \"tris\": 100}", 1, {"v", "f", "from", "pshare"}, 60, 100},
+    {"{\"do\": \"fewer\", \"tris\": 90}", 1, {"v", "f", "from", "pshare"}, 60, 90},
     {"{\"do\": \"make\", \"say\": \"a.add(solid.blend([m0, m1], r=.05), 'Oak')\"}", 2, {"v"}, 200, 100000},
     {"{\"do\": \"make\", \"say\": \"a.box((.1, .1, .1), mat='Oak'); a.add(m0, 'Iron')\"}", 1, {"v", "mat"}, 540, 700},
     {"{\"do\": \"unwrap\", \"size\": 256}", 1, {"uv", "piece"}, 0, 0},
@@ -165,7 +166,7 @@ static void jobs(unsigned most_) {
             const Ball said = both(&m, 2);
             Floats keep_ = {0};
             for (size_t k = 0; k < a.v.n; k++) PUSH(&m, keep_, a.v.p[k].c[2] > .1f ? 6.f : 1.f);
-            if (strstr(JOBS[i].req, "\"fewer\"")) lay(&a, "keep", keep_.p, keep_.n, 1, 1, 'f', 4);
+            if (strstr(JOBS[i].req, "\"fewer\"") && JOBS[i].most_ == 100) lay(&a, "keep", keep_.p, keep_.n, 1, 1, 'f', 4);
             const Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n), import_npz_of(&m, said.all.p, said.all.n)};
             const Done o = asked(&m, t, threads, JOBS[i].req, files, JOBS[i].files);
             if (o.why) SAY("%s: %s", JOBS[i].req, o.why);

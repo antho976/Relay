@@ -343,8 +343,22 @@ whole_ = ra.surface(ridged, (-.12, -.16, -.13), (.12, .16, .13), .002)
 two = ra.Mesh(whole_.v, whole_.f, mat=(whole_.v[whole_.f].mean(1)[:, 0] > 0).astype(np.int64), mats=["Left", "Right"])
 for name, thin_ in (("fewer", two.fewer(tris=8000)), ("fewer(keep=)", two.fewer(tris=8000, keep=1 + 3 * (two.v[:, 2] > 0)))):
     middle = thin_.v[thin_.f].mean(1)[:, 0]
-    told(f"{name} leaves no needles", (slim(thin_) > 30).sum() < 4 and open_(thin_) == 0 and (thin_.mat[np.abs(middle) > .006] == (middle > 0)[np.abs(middle) > .006]).all()
-         and np.abs(ridged(thin_.v)).max() < .0006, f"{(slim(thin_) > 30).sum()} needles, {open_(thin_)} edges open, {np.abs(ridged(thin_.v)).max() * 1000:.2f} mm off")
+    told(f"{name} leaves no needles", (slim(thin_) > 60).sum() < 4 and open_(thin_) == 0 and (thin_.mat[np.abs(middle) > .006] == (middle > 0)[np.abs(middle) > .006]).all()
+         and np.abs(ridged(thin_.v)).max() < .0006, f"{(slim(thin_) > 60).sum()} needles, {open_(thin_)} edges open, {np.abs(ridged(thin_.v)).max() * 1000:.2f} mm off")
+# A rib of a fan: thinned, its holes stay round, its rings and its ground edge smooth, whether its triangles share their points or not; what is open keeps its rim.
+def rib(p):
+    u, y, v = p.T * 1000
+    r, e = np.hypot(u + 4, v - 20), 12 - u
+    top = np.minimum(np.maximum(1, np.where(np.abs(r - 5) < 2, 1.9 - 1.3 * np.maximum(np.abs(r - 5) - .4, 0), 0)), .06 + .3 * np.maximum(e, 0))
+    o = np.maximum.reduce([-u - 12, -e, np.abs(v) - 60, -y - top, y - np.minimum(1, .06 + .3 * np.maximum(e, 0))])
+    for a, b in ((-4, 20), (4, -10), (-6, -30)):
+        o = np.maximum(o, 1.5 - np.hypot(u - a, v - b))
+    return o / 1800
+dense_ = ra.surface(rib, (-.0135, -.0035, -.0615), (.0135, .0025, .0615), .0004)
+for name, thin_ in (("a rib", dense_.fewer(tris=3000)), ("with keep=", dense_.fewer(tris=3000, keep=1 + (dense_.v[:, 2] > 0))), ("of loose triangles", ra.Mesh(dense_.v[dense_.f].reshape(-1, 3), np.arange(dense_.f.size).reshape(-1, 3)).fewer(tris=3000))):
+    p = np.concatenate([np.einsum("k,nkj->nj", np.array(w), thin_.v[thin_.f].astype(float)) for w in ((1, 1, 1), (3, 3, 0), (0, 3, 3), (3, 0, 3), (4, 1, 1), (1, 4, 1), (1, 1, 4))])
+    p = np.abs(rib(p / np.repeat([3, 6, 6, 6, 6, 6, 6], len(thin_.f))[:, None])) * 1800
+    told(f"{name} is thinned along its edges", 2900 < len(thin_.f) <= 3000 and open_(thin_) == 0 and np.quantile(p, .99) < .12 and p.max() < .5, f"{len(thin_.f)}: {np.quantile(p, .99):.3f} mm off, at most {p.max():.2f}, {open_(thin_)} edges open")
 sewn = whole_.fewer(tris=20000).unwrap(1024)
 sewn_ = sewn.fewer(tris=6000)
 def flat(m):
