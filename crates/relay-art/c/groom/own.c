@@ -58,7 +58,7 @@ static const char *put(Mem *m, Which k, const char *what, Reals all, bool whole_
     return NULL;
 }
 static const char *of_npz(Mem *m, Mem *own, const void *file, size_t n, GroomOwn *o) {
-    static const char *const BESIDE[] = {"v", "f", "lines", "locks", "n", "uv", "c", "tri"};
+    static const char *const BESIDE[] = {"v", "f", "lines", "locks", "n", "uv", "c", "tri", "hue"};
     const char *need[OWNS + 4] = {"v", "f", "lines", "locks"};
     ImportArrays all = {0};
     for (size_t k = 0; k < OWNS; k++) SPOT(need, k + 4) = OF[k].name;
