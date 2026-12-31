@@ -1200,6 +1200,30 @@ told("how near an edge is, on the other side too", np.abs(edge_).max() < 1e-3 an
 for what, o_ in (("a maw", maw_), ("a shut one", shut_), ("eyes", eyes_), ("one in another", ra.opening(eyes_, up_ * .5 - [0, .045], low_ * .5 - [0, .045], thick=.004))):
     m_ = ra.surface(o_, (-.12,) * 3, (.12,) * 3, .0012)
     told(f"{what}: one closed skin", not o_.told and "wrong" not in m_.told and not m_.check(), (o_.told, m_.told, m_.check()))
+# Heads by dice, 4 mm to 2 m, a snout and a brow that stand before the eye: lids change nothing further from their lines than they reach, however deep the sheet they lie on goes through it, and leap nowhere.
+def by_dice(seed):
+    dice = np.random.default_rng(seed)
+    big = 10 ** dice.uniform(-2.4, .3)
+    at = np.array([(0, .05, .1), (0, -.7, dice.uniform(-.2, -.1)), (.28, -.5, .32), (-.28, -.5, .32), (.33, -.33, .5)]) * big
+    wide = np.array([(.45, .55, .5), (.16 + .12 * dice.random(), .45, .16 + .1 * dice.random()), (.2, .12, .08), (.2, .12, .08), (.05, .07, .3)]) * big
+    skull = lambda p: ra.balls(p, at, wide, melt=.05 * big)       # noqa: E731
+    see = np.array([dice.uniform(.1, .7), -1, 0]) / np.hypot(1, .4)
+    t, l = np.linspace(-1, 1, 7)[:, None], dice.uniform(.11, .2)
+    lids = np.concatenate([[.27, -.42, .16] + t * l * [-see[1], see[0], 0] + s * l * (1 - t * t) * [0, 0, 1] for s in (.35, -.2)]) * big
+    ray = np.linspace(.6, -.6, 400)[None, :, None] * see * big
+    lids += ray[0][(skull((lids[:, None] + ray).reshape(-1, 3)).reshape(14, -1) < 0).argmax(1)]
+    r = .9 * l * big
+    lid = ra.opening(skull, lids[:7], lids[7:], ball=(lids[[3, 10]].mean(0) - see * r * .95, r), reach=.4 * r, part=seed % 3 / 2, over=[(0, .03 * r), (.2 * r, -.04 * r), (.5 * r, 0)])
+    q = np.float32(np.concatenate([dice.uniform([-1, -1.5, -.8], [1, .8, 1], (30000, 3)) * big, lids[dice.integers(14, size=30000)] + dice.normal(size=(30000, 3)) * l * big]))
+    a, b = lid(q), skull(q)
+    went = (np.abs(a - b) > .002 * big) & ((a < 0) != (b < 0)) & (np.linalg.norm(q - lid.ball[0], axis=1) > 1.2 * r)
+    far = float(ra.strokes(q, [np.float32(lids[:7] * (1 - k) + lids[7:] * k) for k in np.linspace(0, 1, 5)])[went].max(initial=0) / (.5 * r + float(lid.slack.max())))
+    c = q + np.float32(dice.normal(size=q.shape)) * 1e-4 * big
+    return far, float((np.abs(lid(c) - a) - 3 * np.abs(skull(c) - b))[np.minimum(np.abs(a), np.abs(b)) < .1 * big].max() / big)
+
+
+far_, leap_ = zip(*map(by_dice, range(12)))
+told("lids leave snout, brow and horn alone, and end softly", max(far_) < 1.1 and max(leap_) < .012, (np.round(far_, 2).tolist(), np.round(leap_, 4).tolist()))
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.opening(plain_, up_, low_, thick=.006, into=lambda p: ra.balls(p, (0, 0, 0), .02)), ra.opening(plain_, up_, low_ + [(0, 0), (0, .03), (0, 0), (0, 0), (0, 0)], thick=.006), ra.opening(plain_, up_, low_ + [.02, 0], thick=.006)
 told("an opening that is wrong", all(x in said_.getvalue() for x in ("ends on a floor", "above the upper one", "mm apart")), said_.getvalue())

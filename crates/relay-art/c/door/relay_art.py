@@ -3833,7 +3833,8 @@ class opening:
             w = np.clip((1.05 - side) / .35, 0, 1)
             w = w * w * (3 - 2 * w)
             deep = w * (r + self.thick.reshape(-1)) * np.sqrt(np.maximum(1 - side ** 2, 0)) + (1 - w) * ((x - self.ball[0]) @ self.front)
-            x = drawn + (deep - q @ self.front)[:, None] * self.front
+            skin, x = x, drawn + (deep - q @ self.front)[:, None] * self.front
+        gap = np.abs((x - skin) @ self.front).reshape(2, n) if r else np.zeros((2, n))
         a, b = x[:n], x[n:]
         self.middle = m = (a + b) / 2
         # A sheet bent along the opening, straight across it, goes through it; walls go in square to that, and all is drawn on it. Round a snout the mouth itself says how it lies.
@@ -3868,8 +3869,11 @@ class opening:
         way = np.gradient(plan, axis=0)
         self.plan, self.way = plan, way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-30)
         self.first = np.float32(m)
-        # ---- the same on that sheet: along, and up
+        # ---- the same on that sheet: along, up, and how far before it
         a, b = self._flat(a), self._flat(b)
+        # What stands further before the edges than the skin does there, a snout, a horn, is as far from them as that.
+        self.slack = np.float32(gap + 1.5 * self.thick + .15 * np.abs(a - b)[:, 1])
+        self.bulge = np.float32(self.slack.max(0) + .6 * np.abs(a - b)[:, 1])         # the skin between the edges may stand so far before them; what is still further out is not cut through
         at = float((b - a)[:, 1].max())
         if at > .03 * long:
             i = int((b - a)[:, 1].argmax())
@@ -3881,7 +3885,8 @@ class opening:
             blunt.append(float(_unit(a[j] - a[k]) @ _unit(b[j] - b[k])) < -.6)
         z = b + meet * (a - b)
         a, b = z + (a - z) * part[0][:, None], z + (b - z) * part[0][:, None]
-        self.edge = np.float32(np.concatenate([a, b]))
+        self.edge, self.depth = np.float32(np.concatenate([a, b])[:, :2]), np.stack([a[:, 2], b[:, 2]])
+        a, b = a[:, :2], b[:, :2]
         self.shut = float(np.abs(a - b).max()) < 1e-6 * long
         self.mid = (a + b) / 2
         self.even = not any(blunt)
@@ -3975,11 +3980,13 @@ class opening:
             off = ((flat - of(self.plan)) * of(self.way)).sum(1)
             if left:
                 t = np.clip(t + .8 * off / np.maximum(self.step[i + 1] - self.step[i], 1e-30), 0, self._N - 1)
-        return np.stack([of(self.step[:, None])[:, 0] + off, q @ self.up], 1)
+        way = of(self.way)
+        return np.stack([of(self.step[:, None])[:, 0] + off, q @ self.up, ((flat - of(self.plan)) * np.stack([-way[:, 1], way[:, 0]], 1)).sum(1) / np.maximum(np.linalg.norm(way, axis=1), 1e-30)], 1)
 
     def _edge(self, p):
-        """How far places are from the edge, below 0 in the opening; where along it, in points of ours; and how much of the upper side each is on."""
+        """How far places are from the edge, below 0 in the opening; where along it, in points of ours; how much of the upper side each is on; how far they are from it with how far before or behind it they lie; and how far before it."""
         q = np.float32(self._flat(p))
+        q, deep = q[:, :2], q[:, 2]
         d, _, t, _ = strokes(q, [self.edge[:self._N], self.edge[self._N:]], where=True)
         if not self.shut:
             on = outline(q, [np.concatenate([self.edge[:self._N], self.edge[self._N:][::-1]])]) < 0
@@ -3992,7 +3999,12 @@ class opening:
             t = np.interp(a, x, np.arange(self._N)).astype(np.float32)
         beyond = np.maximum(np.maximum(x[0] - q[:, 0], q[:, 0] - x[-1]), 1e-6 * self.long)
         w = np.clip(.5 + .5 * (q[:, 1] - np.interp(q[:, 0], x, z)) / beyond, 0, 1)
-        return d, t, (w * w * (3 - 2 * w)).astype(np.float32)
+        w = (w * w * (3 - 2 * w)).astype(np.float32)
+        low, high = (np.interp(t, np.arange(self._N), x) for x in (self.edge[self._N:, 1], self.edge[:self._N, 1]))
+        v = np.clip((q[:, 1] - low) / np.maximum(high - low, 1e-6 * self.long), 0, 1)         # from the one edge over to the other: inside, w leaps from side to side
+        deep = deep - self._by(self.depth, t, v)
+        beyond = np.maximum(np.abs(deep) - self._by(self.slack, t, v), 0)
+        return d, t, w, np.where(beyond > 0, np.hypot(np.maximum(d, 0), beyond), d), deep
 
     def _by(self, x, t, w):
         """A number of both edges at places."""
@@ -4001,30 +4013,33 @@ class opening:
 
     def _drawn(self, q, g, near=1):
         """The skin at places near it as it is drawn along with the opening, without the cut: on the ball, and with what rises beside the edges; and what the cut takes of that."""
-        s, t, w = self._edge(q)
+        s, t, w, far, before = self._edge(q)
+        skin = g
         thick = self._by(self.thick, t, w)
         deep = 1.1 * thick
         if self.ball:
             r = self.ball[1]
             lid = np.linalg.norm(q - self.ball[0].astype(q.dtype), axis=1).astype(np.float32) - r - thick
-            u = np.clip((s - .12 * r) / max(self.reach - .12 * r, 1e-9), 0, 1)
+            # How thick the flesh lies over the lid is the same all the way in, so what stands before it, a snout, a brow, stays whole and is not hollowed.
+            u = np.maximum(far, np.hypot(np.maximum(s, 0), np.maximum(lid - g - self._by(self.slack, t, w), 0)))
+            u = np.clip((u - .12 * r) / max(self.reach - .12 * r, 1e-9), 0, 1)
             # Out to the ball it goes all over that; in to it only before it: beside the corners the ball falls away, and the skin does not.
             over = np.clip(.5 + (lid - g) / (.3 * r), 0, 1)
             u = (1 - u * u * (3 - 2 * u)) * (over * self._faces(q, .5) + (1 - over) * self._faces(q))
             u = np.minimum(u, 1)
-            g = _melted(g + u * (lid - g), lid, .4 * r * (1 - u))
+            g = skin + near * (_melted(g + u * (lid - g), lid, .4 * r * (1 - u)) - skin)
             deep = np.clip(lid + thick - g + .1 * r, deep, np.maximum(.6 * r, deep))        # in the corners, where the skin leaves the ball, down to it
         flesh, i = g, np.minimum(t.astype(np.int32), self._N - 2)
         for h, x in zip(self.rise, (w, 1 - w)):
             if h:
-                h, far = h
-                j = np.clip(s / far * 256, 0, 256)
+                h, wide = h
+                j = np.clip(far / wide * 256, 0, 256)
                 e = np.minimum(j.astype(np.int32), 255)
                 u, v = t - i, j - e
                 g = g - near * x * ((h[i, e] * (1 - v) + h[i, e + 1] * v) * (1 - u) + (h[i + 1, e] * (1 - v) + h[i + 1, e + 1] * v) * u)
         # Its floor is a bowl, not a box; before a hollow it leads into that as a funnel does.
         fall = 2. if self.into is not None else 0. if self.ball else .5
-        return s, thick, self._by(self.roll, t, w), (g + deep + fall * np.maximum(-s, 0)) / (1 + fall ** 2) ** .5, flesh, g
+        return s, thick, self._by(self.roll, t, w), np.minimum((g + deep + fall * np.maximum(-s, 0)) / (1 + fall ** 2) ** .5, self.bulge[np.minimum((t + .5).astype(np.int32), self._N - 1)] - before), flesh, g
 
     def _cut(self, p, d):
         lo, hi = self.first.min(0) - self.far, self.first.max(0) + self.far
@@ -4034,10 +4049,12 @@ class opening:
             on, off = on[off < self.far], off[off < self.far]
         base, least = d, np.full(len(d), .8 * float(self.thick.min()), np.float32)
         if len(on):
-            s, thick, roll, floor, flesh, g = self._drawn(p[on], d[on], np.minimum((self.far - off) / (1.2 * float(self.thick.max())), 1))
+            near = np.minimum((self.far - off) / (1.2 * float(self.thick.max())), 1)
+            near = near * near * (3 - 2 * near)
+            s, thick, roll, floor, flesh, g = self._drawn(p[on], d[on], near)
             base = d.copy()
-            base[on], least[on] = flesh, .8 * thick
-            d[on] = self._round(g, np.minimum(-s, np.minimum(floor, self.deep - off)), roll)          # and not on and on where all skin is far
+            base[on], least[on] = flesh, least[on] + near * (.8 * thick - least[on])
+            d[on] += near * (self._round(g, np.minimum(-s, np.minimum(floor, self.deep - off)), roll) - d[on])          # and not on and on where all skin is far
         if self.into is not None:
             k = np.nonzero(base < 0)[0]
             if len(k):
@@ -4075,7 +4092,7 @@ class opening:
         q = p.reshape(-1, 3)
         if self.mirror:
             q = np.where((q[:, :1] < 0) != (self.middle[:, 0].mean() < 0), q * np.array([-1, 1, 1], q.dtype), q)
-        d, t, w = self._edge(q)
+        _, t, w, d, _ = self._edge(q)
         off = strokes(q, [self.first])
         return tuple(x.reshape(p.shape[:-1]) for x in (np.where(off > self.far, np.maximum(d, off), d), w, t / np.float32(self._N - 1)))
 
