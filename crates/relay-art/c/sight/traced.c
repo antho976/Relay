@@ -161,7 +161,11 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
     if (from->kind != JSON_NULL && !sight_way(m, root, from, &toward, &why)) return folder_fail(m, why);
     PhotoClay clay = {0};
     Eye eye;
-    if (!named && a && photo_by_clay(a, !strncmp(path, "./", 2) ? path + 2 : path, (double)(W * plate.by), (double)(H * plate.by), from->kind != JSON_NULL ? &toward : NULL, &clay)) {
+    if (json_get(req, "camera")->kind != JSON_NULL) {
+        if (from->kind != JSON_NULL) return folder_fail(m, "camera says where it is seen from already: leave out from");
+        if (!sight_camera(m, root, req, W / H, &eye, &why)) return folder_fail(m, why);
+        by = "the camera that is said";
+    } else if (!named && a && photo_by_clay(a, !strncmp(path, "./", 2) ? path + 2 : path, (double)(W * plate.by), (double)(H * plate.by), from->kind != JSON_NULL ? &toward : NULL, &clay)) {
         eye = clay.eye;
         by = clay.made ? SAY("the camera solid.pictures() has it with, %.4g mm a pixel", clay.unit * 1e3) : SAY("the clay's own places on this photo, %.4g mm a pixel%s", clay.unit * 1e3, clay.on < clay.all ? SAY("; %zu of %zu lie beside it", clay.all - clay.on, clay.all) : "");
     } else {
@@ -174,14 +178,14 @@ Doc *sight_traced(Mem *m, Star *s, const char *root, const Json *req, const Body
             const char *rel = !strncmp(path, "./", 2) ? path + 2 : path;
             if (json_is(of, rel) && !photo_named(m, root, SAY("%.*s", (int)all.pairs[i].len, all.pairs[i].key), &kept, &why)) return folder_fail(m, why);
         }
-        if (!kept.name) return folder_fail(m, SAY("no camera of %s is known: art_match(path, reference=[\"%s\"]) finds one, or write the clay in the photo's pixels: solid.clay(seen=\"right\", unit=.001, at=(x, y))", path, path));
+        if (!kept.name) return folder_fail(m, SAY("no camera of %s is known: art_match(path, reference=[\"%s\"]) finds one, or write the clay in the photo's pixels: solid.clay(seen=\"right\", unit=.001, at=(x, y)), or say it: camera={\"from\", \"to\", \"lens\", \"roll\"}", path, path));
         eye = kept.eye;
         by = SAY("art_match's, kept as %s", kept.name);
     }
     const SeeCam all_ = {eye, {0.f, 0.f}};
     // ---- where the model is on it, in the plate's pixels
     float lies[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};
-    for (size_t i = 0; i < mesh->at.n; i++) { const V2 q = see_at(&all_, mesh->at.p[i]); if (isfinite(q.c[0]) && isfinite(q.c[1])) for (int d = 0; d < 2; d++) { const float x = q.c[d] * (d ? H : W); lies[d] = leastf(lies[d], x); lies[d + 2] = mostf(lies[d + 2], x); } }
+    for (size_t i = 0; i < mesh->at.n; i++) { const V2 q = see_at(&all_, mesh->at.p[i]); if ((eye.flat || dot(sub(mesh->at.p[i], eye.at), eye.back) < 0.f) && isfinite(q.c[0]) && isfinite(q.c[1])) for (int d = 0; d < 2; d++) { const float x = q.c[d] * (d ? H : W); lies[d] = leastf(lies[d], x); lies[d + 2] = mostf(lies[d + 2], x); } }
     const float wide_ = lies[2] - lies[0], high_ = lies[3] - lies[1], much = mostf(wide_, high_);
     if (!(much > 0.f) || lies[0] >= W || lies[1] >= H || lies[2] <= 0.f || lies[3] <= 0.f) return folder_fail(m, SAY("the model is not on %s by %s: it lies at x %.0f to %.0f, y %.0f to %.0f of its pixels", path, by, (double)(lies[0] * plate.by), (double)(lies[2] * plate.by), (double)(lies[1] * plate.by), (double)(lies[3] * plate.by)));
     // ---- what is shown

@@ -39,7 +39,7 @@ static const Json *list_of(const Json *j, Json *one, bool numbers) {
     return one;
 }
 bool sight_is(const Json *req) {
-    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo", "clip", "time"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "wire", "wireframe", "triangles", "seams", "faults"};
+    static const char *const OWN[] = {"path", "from", "near", "across", "light", "away", "photo", "camera", "clip", "time"}, *const LOOK[] = {"lit", "emit", "stretch", "texels", "faces", "all", "density", "flipped", "wire", "wireframe", "triangles", "seams", "faults"};
     const Json *o = json_get(req, "overlay");
     for (size_t i = 0; i < COUNT(OWN); i++) if (json_get(req, OWN[i])->kind != JSON_NULL) return true;
     for (size_t i = 0; i < COUNT(LOOK); i++) if (json_is(o, LOOK[i])) return true;
@@ -114,6 +114,38 @@ bool sight_way(Mem *m, const char *root, const Json *j, V3 *toward, const char *
 bool sight_light(const Json *j, SeeLight *out) { for (size_t k = 0; k < COUNT(LIGHTS); k++) if (json_is(j, LIGHTS[k].word)) { *out = LIGHTS[k].is; return true; } return false; }
 V3 sight_toward(float turn, float tilt) { const float t = to_radians(turn), u = to_radians(tilt); return v3(sinf(t) * cosf(u), -cosf(t) * cosf(u), sinf(u)); }
 static void angles_of(V3 n, float *turn, float *tilt) { *turn = 57.29578f * atan2f(n.c[0], -n.c[1]); *tilt = 57.29578f * asinf(withinf(n.c[2], -1.f, 1.f)); if (fabsf(*tilt) > 80.f) *tilt = *tilt < 0.f ? -80.f : 80.f; }
+bool sight_camera(Mem *m, const char *root, const Json *req, float aspect, Eye *out, const char **why) {
+    static const char HOW[] = "camera is a .json file or what stands in one: {\"from\": [x, y, z], \"to\": [x, y, z], \"lens\": 85, \"roll\": 0}, in the metres of a .glb: Y up, the front to +Z";
+    const Json *j = json_get(req, "camera");
+    Json file;
+    if (j->kind == JSON_TEXT) {
+        const char *rel = SAY("%.*s", (int)j->n, j->text);
+        bool is;
+        if (!folder_json(m, root, rel, false, &file, &is, why)) { *why = SAY("%s: no camera is read from it. %s", rel, HOW); return false; }
+        if (!is) { *why = SAY("there is no %s. %s", rel, HOW); return false; }
+        j = &file;
+    }
+    *why = HOW;
+    if (j->kind != JSON_OBJECT) return false;
+    V3 at[2];
+    double x[3], lens = 50., roll = 0.;
+    for (int i = 0; i < 2; i++) {
+        const Json *p = json_get(j, i ? "to" : "from");
+        if (p->kind != JSON_LIST || p->n != 3) return false;
+        for (size_t k = 0; k < 3; k++) if (!json_f64(json_at(p, k), &x[k]) || !(fabs(x[k]) < 1e6)) return false;
+        at[i] = v3((float)x[0], (float)-x[2], (float)x[1]);
+    }
+    if (json_get(j, "lens")->kind != JSON_NULL && !(json_f64(json_get(j, "lens"), &lens) && lens >= 1. && lens <= 1e5)) return false;
+    if (json_get(j, "roll")->kind != JSON_NULL && !(json_f64(json_get(j, "roll"), &roll) && fabs(roll) <= 3600.)) return false;
+    if (!(len(sub(at[0], at[1])) > 1e-6f)) return false;
+    View v = eye_view();
+    V3 w[3];
+    v.from = (MaybeV3){true, at[0]}; v.to = (MaybeV3){true, at[1]}; v.roll = (float)roll;
+    eye_ways(&v, at[1], w);
+    const float half = 18.f / (float)lens;
+    *out = (Eye){.at = at[0], .right = w[0], .up = w[1], .back = w[2], .half = {half, half / aspect}, .focus = len(sub(at[0], at[1]))};
+    return true;
+}
 /// The place of the surface nearest a point.
 static size_t nearest(const Mesh *s, V3 p, V3 *at) {
     size_t best = 0;
@@ -485,6 +517,14 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
     } else if (f->kind == JSON_NULL && any_way) { if (turned.list[1].kind == JSON_NULL && json_f64(&turned.list[0], &x)) PUSH(m, from, ((Stance){.says = SAY("turn %.0f tilt 25", x), .turn = (float)x, .tilt = 25.f})); else f = &turned; }
     const Json *l = list_of(f, &one[0], true);
     for (size_t i = 0; i < l->n; i++) { Stance w; if (!way_of(&c, json_at(l, i), &w)) return folder_fail(m, c.why); PUSH(m, from, w); }
+    if (json_get(req, "camera")->kind != JSON_NULL) {
+        // How high its picture is nobody says: high enough, for only the part that has the thing is shown.
+        Stance w = {.says = "by that camera", .photo = .3f};
+        if (from.n) return folder_fail(m, "camera says where it is seen from already: leave out from, turn and tilt");
+        if (!sight_camera(m, root, req, w.photo, &w.eye, &c.why)) return folder_fail(m, c.why);
+        angles_of(w.eye.back, &w.turn, &w.tilt);
+        PUSH(m, from, w);
+    }
     // ---- under what
     struct { const char *says; SeeLight is; } lights[4];
     size_t lit = 0;
@@ -531,9 +571,9 @@ Doc *sight_call(Mem *m, Star *s, const char *root, const Json *req, const BodyOf
             // Only the part of the photograph's picture that has it.
             const SeeCam whole_ = {w->eye, {0.f, 0.f}};
             float box_[4] = {1.f, 1.f, 0.f, 0.f};
-            for (size_t k = 0; k < c.mesh->at.n; k++) { const V2 at = see_at(&whole_, c.mesh->at.p[k]); if (isfinite(at.c[0]) && isfinite(at.c[1])) { for (int d = 0; d < 2; d++) { box_[d] = leastf(box_[d], at.c[d]); box_[d + 2] = mostf(box_[d + 2], at.c[d]); } } }
+            for (size_t k = 0; k < c.mesh->at.n; k++) { const V2 at = see_at(&whole_, c.mesh->at.p[k]); if ((w->eye.flat || dot(sub(c.mesh->at.p[k], w->eye.at), w->eye.back) < 0.f) && isfinite(at.c[0]) && isfinite(at.c[1])) { for (int d = 0; d < 2; d++) { box_[d] = leastf(box_[d], at.c[d]); box_[d + 2] = mostf(box_[d + 2], at.c[d]); } } }
             for (int d = 0; d < 2; d++) { box_[d] = withinf(box_[d] - 0.01f, 0.f, 1.f); box_[d + 2] = withinf(box_[d + 2] + 0.01f, 0.f, 1.f); }
-            if (!(box_[2] > box_[0] + 1e-3f && box_[3] > box_[1] + 1e-3f)) return folder_fail(m, SAY("the camera of %s does not show it", w->says + 3));
+            if (!(box_[2] > box_[0] + 1e-3f && box_[3] > box_[1] + 1e-3f)) return folder_fail(m, SAY(strncmp(w->says, "as ", 3) ? "%s does not show it: its places are in the metres of a .glb, Y up, the front to +Z" : "the camera of %s does not show it", w->says + 3));
             t.cam = see_crop(&whole_, box_);
             const float r = sqrtf(withinf(w->photo * (box_[2] - box_[0]) / (box_[3] - box_[1]), 0.2f, 5.f));
             t.size[0] = place((double)roundf((float)side * r));

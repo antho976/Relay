@@ -269,6 +269,27 @@ card_ = np.zeros((60, 100, 3), np.uint8)
 card_[:20, 80:] = 255, 0, 0
 ra._png("card.png", card_)
 told("a picture is written as it is", off(ra.picture("card.png")[..., :3], card_) == 0)
+# By a photo's camera the field lies where the photo has it: a small ball off to a side, with the camera rolled and the photo turned back; places in a .glb's metres, Y up.
+eye_, to_, ball_ = np.array([.3, .25, .8]), np.array([.02, .01, 0]), np.array([.05, .06, .04])
+away = (to_ - eye_) / np.linalg.norm(to_ - eye_)
+side_ = np.cross(away, [0, 1, 0]) / np.linalg.norm(np.cross(away, [0, 1, 0]))
+r = np.radians(30)
+ways = np.array([side_ * np.cos(r) + np.cross(side_, away) * np.sin(r), side_ * np.sin(r) - np.cross(side_, away) * np.cos(r)])
+want = [320, 240] + ways @ (ball_ - eye_) / (away @ (ball_ - eye_)) * 640 * 70 / 36
+_blank = np.zeros((480, 640, 3), np.uint8)
+ra._png("blank.png", _blank)
+by_ = {"from": eye_.tolist(), "to": to_.tolist(), "lens": 70, "roll": 30}
+with open("by.json", "w") as file_:
+    json.dump(by_, file_)
+small = lambda p: np.linalg.norm(p - [.05, -.04, .06], axis=1) - .01      # the same place, Z up
+x = ra.seen(small, (-.12,) * 3, (.12,) * 3, size=640, photo="blank.png", camera="by.json", piece=[0, 0, 1, 1])
+is_ = np.argwhere(x[:, :640, 0] > 45).mean(0)[::-1] + .5
+red = np.argwhere(x[:, 646:, 0] > 200).mean(0)[::-1] + .5
+told("by a camera it lies where a photo has it", np.abs(red - want).max() < 1.5 and np.abs(is_ - want).max() < 4, f"{want.round(1)}, {is_.round(1)}, outline {red.round(1)}")
+skin_ = ra.surface(small, (.03, -.06, .04), (.07, -.02, .08), .001)
+skin_.view(photo="blank.png", camera=by_)
+a, b = [[float(q) for q in k.split(" of ")[0].replace("x ", "").replace("y ", "").split(" to ")] for k in skin_.told["outline"].split(", ")]
+told("and its skin too", np.abs([np.mean(a) - want[0], np.mean(b) - want[1]]).max() < 1.5, skin_.told["outline"])
 x = ra.seen(egg, (-.12,) * 3, (.12,) * 3, size=200, photo="card.png", turn=90, piece=[0, 0, .5, .5])
 # Turned a quarter to the left its upper right corner is the upper left one.
 told("the photo beside, turned and cut", x.shape == (200, 200 + 6 + 120, 3) and off(x[10, 216], [255, 0, 0]) < 3 and off(x[190, 216], [0, 0, 0]) < 3 and off(ra.picture(".relay-art/look/seen.png")[..., :3], x) == 0, f"{x.shape}")
