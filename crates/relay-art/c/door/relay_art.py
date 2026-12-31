@@ -924,8 +924,9 @@ class Mesh:
         """This mesh as cloth, fallen on meshes: the same points in the same order. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
-        stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to."""
-        by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold")}
+        stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
+        folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half."""
+        by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold", "crease")}
         a = ask("settle", path=npz(**self._arrays(), **by), on=list(on), **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
