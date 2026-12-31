@@ -85,6 +85,17 @@ static Ball both(Mem *m, uint32_t n) {
     lay(&b, "r", r.p, n, 1, n, 'f', 4);
     return b;
 }
+/// It hangs on two bones, the more on the second the higher it is; `poses`: the second goes up and turns, three times. `odd` is what one point says of its bone.
+static void hang(Ball *b, bool poses, uint32_t odd) {
+    Ids j = {0};
+    Floats w = {0}, at = {0};
+    for (size_t i = 0; i < b->v.n; i++) { const float up = leastf(mostf(b->v.p[i].c[2] * 2.f + .5f, 0.f), 1.f); for (uint32_t k = 0; k < 4; k++) { PUSH(b->m, j, k == 1); PUSH(b->m, w, k ? k == 1 ? up : 0.f : 1.f - up); } }
+    j.p[8] = odd;
+    for (int i = 0; i < 6; i++) { const float a = i & 1 ? (float)i * .1f : 0.f, c = cosf(a), s = sinf(a); const float m[12] = {c, -s, 0.f, 0.f, s, c, 0.f, 0.f, 0.f, 0.f, 1.f, a * .1f}; for (int k = 0; k < 12; k++) PUSH(b->m, at, m[k]); }
+    lay(b, "j", j.p, b->v.n, 1, 4, 'u', 4);
+    lay(b, "w", w.p, b->v.n, 1, 4, 'f', 4);
+    if (poses) lay(b, "poses", at.p, 6, 3, 4, 'f', 4);
+}
 static ImportArray *of(Ball *b, const char *name) { for (size_t i = 0; i < b->all.n; i++) if (!strcmp(b->all.p[i].name, name)) return &b->all.p[i]; return NULL; }
 
 typedef struct { const char *why; Door d; Bytes out, glb; } Done;
@@ -158,6 +169,8 @@ static const Asked JOBS[] = {
     {"{\"do\": \"shown\"}", 2, {"shown"}, 0, 0},
     {"{\"do\": \"hung\"}", 2, {"tri", "share", "far"}, 0, 0},
     {"{\"do\": \"hung\", \"whole\": true, \"strips\": true}", 2, {"tri", "share", "far"}, 0, 0},
+    {"{\"do\": \"worn\"}", 2, {"seen", "deep", "by", "when"}, 0, 0},
+    {"{\"do\": \"worn\", \"bones\": 2}", 2, {"seen", "deep", "by", "when"}, 0, 0},
     {"{\"do\": \"taut\", \"through\": [[0.3, 0, 0], [0, 0.3, 0], [-0.3, 0, 0], [0, -0.3, 0]], \"closed\": true, \"wide\": 0.06, \"deep\": 0.01}", 1, {"p", "n", "press", "into"}, 0, 0},
     {"{\"do\": \"taut\", \"through\": [[0.3, 0, 0], [-0.3, 0, 0.1]], \"wide\": 0.03}", 2, {"off", "along", "press", "under"}, 0, 0},
     {"{\"do\": \"broken\", \"stuff\": \"brick\", \"along\": [[0.05, 0, -1], [0, 0, 1]], \"bite\": 0.15, \"brick\": [[0.1, 0.05, 0.03]], \"joint\": 0.004, \"slot\": 1}", 1, {"v", "each", "fell", "lump"}, 300, 60000},
@@ -187,6 +200,7 @@ static void jobs(unsigned most_) {
             if (strstr(JOBS[i].req, "fewer") || strstr(JOBS[i].req, "far")) of(&a, "uv")->name[0] = 'x';
             Ids cut = {0};
             if (strstr(JOBS[i].req, "tailored")) cut_round(&m, &a, &cut);
+            if (strstr(JOBS[i].req, "\"bones\": 2")) { hang(&a, true, 1); hang(&b, false, 0); }
             const Ball said = both(&m, 2);
             Floats keep_ = {0};
             for (size_t k = 0; k < a.v.n; k++) PUSH(&m, keep_, a.v.p[k].c[2] > .1f ? 6.f : 1.f);
@@ -198,7 +212,7 @@ static void jobs(unsigned most_) {
             if (JOBS[i].least_) { const size_t n = sound(&o, JOBS[i].req); if (n < JOBS[i].least_ || n > JOBS[i].most_) SAY("%s: %zu triangles", JOBS[i].req, n); }
             // A maker's own numbers, here where each point is, are where the pixels are.
             const ImportArray *by = got(&o, "by"), *p = got(&o, "p");
-            for (size_t k = 0; by && k < by->rows * by->deep * 3; k++) {
+            for (size_t k = 0; by && p && k < by->rows * by->deep * 3; k++) {
                 const double x = import_at(by, k / (by->deep * 3), k / 3 % by->deep, k % 3), y = import_at(p, k / (by->deep * 3), k / 3 % by->deep, k % 3);
                 if (!(fabs(x - y) < 1e-4)) { SAY("%s: by[%zu] is %g, and the pixel is at %g", JOBS[i].req, k, x, y); break; }
             }
@@ -417,6 +431,7 @@ static void spoilt(uint32_t many) {
         }
         Ids cut = {0};
         if (strstr(req, "tailored")) { cut_round(&m, &a, &cut); if (cut.n && next(&s) % 2) AT(cut, next(&s) % cut.n) = next(&s) % (uint32_t)a.v.n; }
+        if (strstr(req, "\"bones\": 2")) { hang(&a, true, next(&s) % 3); hang(&b, false, 0); }
         const Ball said = both(&m, 2);
         Bytes files[] = {import_npz_of(&m, a.all.p, a.all.n), import_npz_of(&m, b.all.p, b.all.n), import_npz_of(&m, said.all.p, said.all.n)};
         if (next(&s) % 4 == 0) for (int n = 0; n < 3; n++) files[0].p[next(&s) % files[0].n] = (uint8_t)next(&s);

@@ -1,6 +1,6 @@
 A character of somebody else's: bought, scanned, or from Mixamo, Unreal (Mannequin, MetaHuman), VRM, Blender's Rigify, Character Creator, 3ds Max.
 Ours goes on it (clips, clothes, armour, hair, weapons), its clips on ours.
-
+A MetaHuman or another body of the game, dressed by your own code: end of spec python. A recipe's figure:
 f = Figure("SK_Bought")
 f.base("art/in/theirs.glb")    # .glb or .fbx; bones by our names here, by theirs in the file
 f.add(cloth.wear("shirt", on=f), "Linen"); f.shoes("riding", "Boot"); f.gloves("work", "Leather"); f.hair("bob")

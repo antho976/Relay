@@ -711,6 +711,7 @@ class Mesh:
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
         self.mat = np.zeros(len(self.f), np.int64) if isinstance(mat, str) else np.asarray(mat)
         self.bones, self.joints, self.weights = bones, joints, weights
+        self.clips = {}     # of what was read, as clips= of write() takes them
         self.looks = {}     # what its materials are, as mats of write(): of what brings its own along, such as strands
         self.told = {}      # what was said of the last job that made this
         self.hairs = []     # real hairs, of strands(real=True): each {"hair_at": (points, 3) metres, "hair_many": points of each, "hair_wide", "hair_color" (linear), "said"}
@@ -803,7 +804,7 @@ class Mesh:
             o.c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in two])
         if boned:
             wide = max(np.shape(m.weights)[1] for m in two)
-            o.bones = self.bones
+            o.bones, o.clips = self.bones, {**other.clips, **self.clips}
             o.joints, o.weights = (np.concatenate([np.pad(np.asarray(x), ((0, 0), (0, wide - np.shape(x)[1]))) for x in y]) for y in ([m.joints for m in two], [m.weights for m in two]))
         o.looks = {**other.looks, **self.looks}
         wrong = [x for m in two if not isinstance(m.told, _Seen) for x in m.told.get("wrong", ())]
@@ -814,13 +815,22 @@ class Mesh:
 
     def hung(self, on, whole=True, _strips=False):
         """A copy with the bones of `on`, a body that has some: each loose piece goes as one with the skin nearest to it (eyes, buckles, hair); whole=False: each
-        point with the skin nearest to it (clothes)."""
+        point with the skin nearest to it (clothes), and what hangs free of it, a skirt between two legs, with all that is near, the farther off the more evenly; whole="spine_05": all of it with that one bone, and nothing bends it (a plate, a helmet)."""
         if on.bones is None:
             raise Wrong("hung(on=) is a mesh with bones, and this one has none", "body = body.rig() or .hold(bones) first")
+        if isinstance(whole, str):
+            if whole not in on.bones.names:
+                near = difflib.get_close_matches(whole, on.bones.names, 4, .3)
+                raise Wrong(f"hung: there is no bone {whole}" + (f"; near it: {', '.join(near)}" if near else ""))
+            o = self.copy(bones=on.bones, clips=on.clips)
+            o.joints, o.weights = np.full((len(self.v), 4), on.bones.names.index(whole)), np.tile(np.float32([1, 0, 0, 0]), (len(self.v), 1))
+            return o
         g = _job("hung", [on._arrays(), self._arrays()], whole=bool(whole), strips=_strips)["arrays"]
         c = np.asarray(on.f)[g["tri"].reshape(-1)]
-        o = self.copy(bones=on.bones)
+        o = self.copy(bones=on.bones, clips=on.clips)
         o.joints, o.weights = _most(np.asarray(on.joints)[c].reshape(len(c), -1), (np.asarray(on.weights)[c] * g["share"][..., None]).reshape(len(c), -1))
+        if not whole:
+            _hangs_free(o, g["far"].reshape(-1))
         return o
 
     def _arrays(self, *also):
@@ -1643,30 +1653,84 @@ class Mesh:
         o.told["notes"] = r.get("notes", [])
         return o
 
-    def posed(self, turns):
-        """A copy with bones turned from how they stand: {"arm_l_01": (x, y, z) degrees about its own axes}."""
-        b, g = self.bones, []
-        rest = [_matrix(b.turn[i], b.at[i]) for i in range(len(b))]
-        for i in range(len(b)):
-            p = b.up[i]
-            local = np.linalg.inv(rest[p]) @ rest[i] if p >= 0 else rest[i]
-            if b.names[i] in turns:
-                local = local @ _matrix(_quat(turns[b.names[i]]), (0, 0, 0))
-            g.append(g[p] @ local if p >= 0 else local)
-        by = np.stack([a @ np.linalg.inv(r) for a, r in zip(g, rest)])
-        v = np.c_[self.v, np.ones(len(self.v))]
-        o = self.copy(v=np.einsum("nk,nkij,nj->ni", self.weights, by[self.joints], v)[:, :3], n=None, t=None)
-        for n in turns:
-            if n not in b.names:
-                raise Wrong(f"there is no bone {n}; there are {', '.join(b.names)}")
+    def posed(self, turns, time=0):
+        """A copy with bones turned from how they stand: {"arm_l_01": (x, y, z) degrees about its own axes}; or as a clip has them after so many seconds: "Walk", 1.2."""
+        b = self.bones
+        if isinstance(turns, str):
+            c = self._clip(turns)
+            by = _stances(b, c, [min(int(round(time * c.get("fps", 30))), len(c["turn"]) - 1)])[0]
+        else:
+            for n in turns:
+                if n not in b.names:
+                    raise Wrong(f"there is no bone {n}; there are {', '.join(b.names)}")
+            t = np.zeros((1, len(b), 3), np.float32)
+            for n, x in turns.items():
+                t[0, b.names.index(n)] = x
+            by = _stances(b, {"turn": t}, [0])[0]
+        return self.copy(v=_bent(self, by), n=None, t=None)
+
+    def _clip(self, name):
+        if name not in self.clips:
+            raise Wrong(f"there is no clip {name}; " + (f"there are {', '.join(self.clips)}" if self.clips else "this one has none: m.clips has those of a file that was read"))
+        return self.clips[name]
+
+    def under(self, *worn, clips=None, every=.25, near=.08):
+        """This body, or a garment with bones, without what is never seen of it under what it wears, meshes hung() on it: at rest and in every pose of its clips (clips=["Walk"]: these;
+        a list may have clips of your own as write() takes them), one each `every` seconds. told["wrong"]: where it comes through what lies over it (within near metres), and in which
+        moment; a plate that bends; cloth drawn out at a joint. What it leaves out is .hidden, by triangle of this one, and write(hides=) hands it on to a game."""
+        if self.bones is None:
+            raise Wrong("under: it has no bones", "body.rig() first, or a body that was read with its own")
+        for k, m in enumerate(worn):
+            if not isinstance(m, Mesh) or m.bones is None:
+                raise Wrong(f"under: piece {k + 1} of what it wears hangs on no bones", "piece.hung(body, whole=False) for cloth, piece.hung(body, \"spine_05\") for a plate")
+            if m.bones.names != self.bones.names:
+                raise Wrong(f"under: piece {k + 1} hangs on other bones, or on the same in another order", "piece.hung(body)")
+        if not worn:
+            raise Wrong("under: what does it wear?", "body.under(coat, plate)")
+        some = {n: self._clip(n) for n in clips} if isinstance(clips, (list, tuple)) else dict(self.clips if clips is None else clips)
+        at, by = [("rest", 0)], []
+        for n, c in some.items():
+            fps, many = c.get("fps", 30), len(c["turn"] if c.get("turn") is not None else c["move"])
+            on = np.arange(0, many, max(int(round(every * fps)), 1))
+            at += [(n, float(i / fps)) for i in on]
+            by.append(_stances(self.bones, c, on))
+        by = np.concatenate(by) if by else np.zeros((0, len(self.bones), 3, 4), np.float32)
+        def held(m):
+            return {**m._arrays(), "j": np.asarray(m.joints, np.uint32), "w": np.asarray(m.weights, np.float32)}
+        first, all_ = np.cumsum([0] + [len(m.v) for m in worn]), {}
+        for k in ("v", "f", "j", "w"):
+            all_[k] = np.concatenate([held(m)[k] + (first[i] if k == "f" else 0) for i, m in enumerate(worn)]).astype(np.float32 if k in "vw" else np.uint32)
+        one = held(self)
+        if len(by):
+            one["poses"] = by.reshape(-1, 3, 4)
+        g = _job("worn", [one, all_], bones=len(self.bones), near=near)["arrays"]
+        seen, deep, when, of = (g[k].reshape(-1) for k in ("seen", "deep", "when", "by"))
+        gone = (seen[self.f] < .04).all(1)      # one way out of 32 is a gap between two triangles, or a glint down the collar
+        o = self.copy(f=self.f[~gone], mat=self.mat[~gone], **{k: getattr(self, k)[~gone] for k in ("uv", "n") if getattr(self, k) is not None})
+        o.hidden, o.of = gone, self
+        names, says = [m.mats[i] for m in worn for i in m.mat], []
+        # What is left out comes through nothing.
+        left = np.zeros(len(self.v), bool)
+        left[o.f] = True
+        bad = left & (deep > .001)
+        for n in dict.fromkeys(names[i] for i in of[bad]):
+            p = np.flatnonzero(bad)[[names[i] == n for i in of[bad]]]
+            w = p[deep[p].argmax()]
+            clip, t = at[when[w]]
+            says.append(f"{', '.join(dict.fromkeys(self.mats[i] for i in self.mat[np.isin(self.f, p).any(1)]))} comes through {n} by up to {deep[w] * 1e3:.2g} mm in {clip} at {t:.2f} s, "
+                        f"near {tuple(round(float(x), 3) for x in self.v[w])}, {len(p)} points in all. Fix: more room there, or that edge farther over what it hides")
+        for m in worn:
+            says += _strained(m, by, at, self)
+        o.told = _shown({"wrong": says})
         return o
 
-    def write(self, path, mats=None, far=None, collide=None, sockets=None, clips=None, shapes=None, sharp=50, jpeg=None):
+    def write(self, path, mats=None, far=None, collide=None, sockets=None, clips=None, shapes=None, sharp=50, jpeg=None, hides=None):
         """A .glb, its points as they are. mats: {"Oak": {"color": picture or "#8a6b4f", "normal", "rough", "metal", "ao", "glow": pictures or numbers, and what
         material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it. jpeg=92: colour and roughness/metal as JPEG, half the
         file or less; normals and cut-outs stay PNG. collide: a word of
         collide(), or meshes. sockets: {"grip": (x, y, z)}. With bones: clips {"Wave": {"turn": (frames, bones, 3) degrees or 4, "move": (.., 3), "fps": 30,
         "loop": True}}, from how the bones stand; shapes {"smile": (n, 3)}, how far each point goes. The files written, a list.
+        hides=body.under(..): what of that body this outfit hides, as <name>_Hides.png in the body's uv, black is hidden: ue_model {art, on: "the body"} takes it, and MetaHuman's Hidden Face Map.
         Into Unreal with Relay's ue_model {art}: far, eyes, fur and "loop" come along. Its own import leaves the _LOD files out and turns and mirrors what hangs on a socket."""
         path = os.fspath(path)
         if not path.endswith(".glb"):
@@ -1677,6 +1741,13 @@ class Mesh:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
         mats = {n: {**self.looks.get(n, {}), **(mats or {}).get(n, {})} for n in used}
+        if hides is not None:
+            if not isinstance(hides, Mesh) or "hidden" not in vars(hides):      # a mesh has every other name for a call
+                raise Wrong("write(hides=) is what body.under(coat, plate) gives")
+            if hides.of.uv is None:
+                raise Wrong("write(hides=): that body has no uv for the picture of what is hidden to lie in")
+            if self.bones is None or self.bones.names != hides.of.bones.names:
+                raise Wrong("write(hides=): this outfit hangs on other bones than the body it hides", "piece.hung(body) for each piece, and all of them added up")
         if jpeg is not None:
             _pillow(jpeg)
         seen = None
@@ -1750,6 +1821,9 @@ class Mesh:
             self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [large]})["wrong"]]}
         if not stem.startswith(_FOLDER + "/"):
             done += self._groomed(stem)
+            if hides is not None:
+                done.append(f"{stem}_Hides.png")
+                _png(_real(done[-1]), np.repeat(_hides(hides.of, hides.hidden)[..., None], 3, 2))
         own = far is not None and not isinstance(np.atleast_1d(far)[0], Mesh)
         for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
@@ -1788,10 +1862,10 @@ class Mesh:
             return None
         return {n: far.carried(np.asarray(s, np.float32)) for n, s in shapes.items()}
 
-    def _filed(self, use, mats, hairs=False):
+    def _filed(self, use, mats, hairs=False, clips=None):
         name = _path(".glb", "SM_" if self.bones is None else "SK_")
         try:
-            self.write(name, mats)
+            self.write(name, mats, clips=clips)
             if hairs:
                 self._groomed(name[:-4])
             return use(name)
@@ -1808,7 +1882,7 @@ class Mesh:
                 return picture(a["path"])
             finally:
                 _gone(x for x in (a["path"], a.get("preview")) if x)
-        return self._filed(one, mats, op == "view" and options.get("hair") != "strips")
+        return self._filed(one, mats, op == "view" and options.get("hair") != "strips", {n: self.clips[n]} if (n := options.get("clip")) in self.clips else None)
 
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
@@ -2224,6 +2298,23 @@ def _png(path, x):
     h, w = x.shape[:2]
     with open(path, "wb") as o:
         o.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(np.concatenate([np.zeros((h, 1), np.uint8), x.reshape(h, -1)], 1).tobytes(), 1)) + part(b"IEND", b""))
+
+
+def _hides(body, hidden, size=1024):
+    """White where a triangle of the body is to be seen, and round it; black on the others. A texel both touch is white."""
+    o = np.full((size, size), 255, np.uint8)
+    uv = (np.asarray(body.uv, np.float64).reshape(-1, 3, 2) * [1, -1] + [0, 1]) % 1.0001 * size      # v goes up, and a picture's rows down
+    for put, some in ((0, hidden), (255, ~hidden)):
+        for a, b, c in uv[some]:
+            lo, hi = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)).astype(int) - (put == 0), 0), np.minimum(np.ceil(np.maximum(np.maximum(a, b), c)).astype(int) + (put == 0), size)
+            w = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            if (hi <= lo).any() or abs(w) < 1e-9 or (hi - lo).max() > size // 2:
+                continue
+            x, y = np.arange(lo[0], hi[0]) + .5, (np.arange(lo[1], hi[1]) + .5)[:, None]
+            s, t = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / w, ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / w
+            out = 1.5 / np.sqrt(abs(w)) if put == 0 else 0
+            o[lo[1]:hi[1], lo[0]:hi[0]][(s >= -out) & (t >= -out) & (s + t <= 1 + out)] = put
+    return o
 
 
 def _swept(m, crumbs):
@@ -5034,8 +5125,182 @@ def _screen(c):
     return np.rint(255 * np.where(c < .0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - .055)).astype(np.uint8)
 
 
+SLOPE, SPREAD = 14, .05
+
+
+def _hangs_free(m, far):
+    """Its weights evened along the cloth, over twice as far as each point is off the skin beyond 12 mm: by the nearest skin alone two neighbours of a skirt go with a leg each.
+    And where one point goes with the arm and the next with the ribs, as in an armpit: bones that stand far apart for how near the two points are."""
+    x, to = np.unique(np.round(np.float64(m.v), 6) + 0., axis=0, return_inverse=True)
+    to = to.reshape(-1)
+    bones = np.unique(m.joints)
+    j = np.searchsorted(bones, m.joints)
+    n = len(x)
+    w0 = np.zeros((n, len(bones)), np.float32)
+    w0[to] = _dense(j.reshape(np.shape(m.joints)), m.weights, len(bones))
+    wide = np.zeros(n)
+    wide[to] = 2 * np.clip(far - .012, 0, .12)
+    e = np.concatenate([to[m.f[:, :2]], to[m.f[:, 1:]], to[m.f[:, ::2]]])
+    e = np.unique(np.concatenate([e, e[:, ::-1]]), axis=0)
+    e = e[(e[:, 0] != e[:, 1])]
+    torn, stands = np.zeros(n, bool), w0 @ np.asarray(m.bones.at, np.float32)[bones]
+    torn[e[np.linalg.norm(stands[e[:, 0]] - stands[e[:, 1]], axis=1) > SLOPE * np.maximum(np.linalg.norm(x[e[:, 0]] - x[e[:, 1]], axis=1), .003)]] = True
+    if torn.any():
+        # Less and less with the way along the cloth: where it ended at once, the jump would only move there.
+        way, long = np.where(torn, 0, np.inf), np.linalg.norm(x[e[:, 0]] - x[e[:, 1]], axis=1)
+        for _ in range(60):
+            was = way.copy()
+            np.minimum.at(way, e[:, 1], np.where(way[e[:, 0]] + long < 2 * SPREAD, way[e[:, 0]] + long, np.inf))
+            if (was == way).all():
+                break
+        wide = np.maximum(wide, SPREAD * np.clip(1 - way / (2 * SPREAD), 0, 1))
+    k = (.33 * (wide[e[:, 0]] ** 2 + wide[e[:, 1]] ** 2) / np.maximum(((x[e[:, 0]] - x[e[:, 1]]) ** 2).sum(1), 9e-6)).astype(np.float32)
+    some = k > 1e-3
+    e, k = e[some], k[some]
+    if not len(e):
+        return
+    from_ = np.flatnonzero(np.r_[True, np.diff(e[:, 0]) > 0])
+    row = e[from_, 0]
+    own = np.ones(n, np.float32)
+    own[row] += np.add.reduceat(k, from_)
+
+    def pulled(w):
+        o = own[:, None] * w
+        o[row] -= np.add.reduceat(w[e[:, 1]] * k[:, None], from_, axis=0)
+        return o
+    # Each bone's share by itself, all at once: conjugate gradients.
+    w = w0.copy()
+    r = w0 - pulled(w)
+    z = r / own[:, None]
+    p, rz = z.copy(), (r * z).sum(0)
+    for _ in range(200):
+        a = pulled(p)
+        by = rz / np.maximum((p * a).sum(0), 1e-30)
+        w += by * p
+        r -= by * a
+        if np.abs(r).max() < .01:
+            break
+        z = r / own[:, None]
+        was, rz = rz, (r * z).sum(0)
+        p = z + rz / np.maximum(was, 1e-30) * p
+    # Four bones a point are all a game's reader takes. Less the fifth's share none of them jumps where the fourth and the fifth change places.
+    j = np.argsort(-w, 1)[:, :5]
+    w = np.maximum(np.take_along_axis(w, j, 1), 0)
+    j, w = (np.pad(q, ((0, 0), (0, 5 - q.shape[1])))[:, :5] for q in (j, w))
+    j, w = j[:, :4], w[:, :4] - np.where(w[:, :1] - w[:, 4:] > 1e-3, w[:, 4:], 0)
+    m.joints, m.weights = bones[j][to], (w / np.maximum(w.sum(1, keepdims=True), 1e-9))[to].astype(np.float32)
+
+
+def _stances(b, clip, frames):
+    """How each bone has moved from where it rests, (frames, bones, 3, 4), at those frames of a clip as write() takes it."""
+    rest = np.stack([_matrix(q, p) for q, p in zip(b.turn, b.at)])
+    back = np.linalg.inv(rest)
+    t = np.zeros((len(frames), len(b), 3)) if clip.get("turn") is None else np.asarray(clip["turn"])[frames]
+    x, y, z, w = np.moveaxis(np.float64(_quat(t) if t.shape[-1] == 3 else t / np.maximum(np.linalg.norm(t, axis=-1, keepdims=True), 1e-12)), -1, 0)
+    turn = np.zeros(x.shape + (4, 4))
+    turn[..., :3, :3] = np.moveaxis(np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                                              [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]), (0, 1), (-2, -1))
+    turn[..., 3, 3] = 1
+    o = np.empty_like(turn)
+    for i in range(len(b)):
+        up = b.up[i]
+        local = np.tile(back[up] @ rest[i] if up >= 0 else rest[i], (len(frames), 1, 1))
+        if clip.get("move") is not None:
+            local[:, :3, 3] += np.asarray(clip["move"])[frames, i]
+        local = local @ turn[:, i]
+        o[:, i] = o[:, up] @ local if up >= 0 else local
+    return (o @ back)[:, :, :3].astype(np.float32)
+
+
+def _bent(m, by):
+    """The points of a mesh with its bones moved so, (bones, 3, 4)."""
+    x = np.c_[m.v, np.ones(len(m.v))]
+    return sum(np.asarray(m.weights)[:, k, None] * np.einsum("nij,nj->ni", by[np.asarray(m.joints)[:, k]], x) for k in range(np.shape(m.weights)[1]))
+
+
+def _drawn(v, e, long):
+    """How many times as long as at rest the edges are, all but the worst in a thousand; and at which point."""
+    much = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) / long
+    q = np.quantile(much, .999)
+    return q, e[np.abs(much - q).argmin(), 0]
+
+
+def _edges(m, but=None):
+    e = np.unique(np.sort(np.concatenate([m.f[:, :2], m.f[:, 1:], m.f[:, ::2]]), 1), axis=0)
+    e = e if but is None else e[~but[e[:, 0]]]
+    long = np.linalg.norm(m.v[e[:, 0]] - m.v[e[:, 1]], axis=1)
+    return e[long > 5e-4], long[long > 5e-4]
+
+
+def _strained(m, by, at, on):
+    """Of one that is worn, in words: plates that bend, and cloth drawn out at a joint, each at its worst moment. by: how the bones have moved in each pose but the first of `at`. Skin is drawn out too where an arm is raised: cloth is told of when it is half as much again as what it lies on."""
+    says, piece = [], _pieces(np.unique(np.round(np.float64(m.v), 6) + 0., axis=0, return_inverse=True)[1].reshape(-1)[m.f], len(m.v))[
+        np.unique(np.round(np.float64(m.v), 6) + 0., axis=0, return_inverse=True)[1].reshape(-1)]
+    hard = [i for i, n in enumerate(m.mats) if np.ndim(x := m.looks.get(n, {}).get("metal", 0)) == 0 and x >= .5 and not any(k in n.lower() for k in ("mail", "chain"))]
+    stiff = np.zeros(len(m.v), bool)
+    stiff[m.f[np.isin(m.mat, hard)]] = True
+    dense = np.asarray(m.weights) * 1.
+    alone = (dense.max(1) > .9999)
+    e, long = _edges(m, stiff)
+    worst, bends = (0, 0, 0), {}
+    for k in range(len(by)):
+        v = _bent(m, by[k])
+        for p in np.unique(piece[stiff & ~alone]):
+            on = np.flatnonzero(piece == p)
+            a, b = m.v[on] - m.v[on].mean(0), v[on] - v[on].mean(0)
+            u, _, w = np.linalg.svd(a.T @ b)
+            u[:, -1] *= np.sign(np.linalg.det(u @ w))
+            off = np.linalg.norm(a @ (u @ w) - b, axis=1)
+            if off.max() > bends.get(p, (0,))[0]:
+                bends[p] = off.max(), k + 1, on[off.argmax()]
+        if len(e):
+            q, i = _drawn(v, e, long)
+            if q > worst[0]:
+                worst = q, k + 1, i
+    of = lambda i: m.mats[m.mat[(m.f == i).any(1).argmax()]] if (m.f == i).any() else m.mats[0]
+    where = lambda i: tuple(round(float(x), 3) for x in m.v[i])
+    for off, k, i in sorted((x for x in bends.values() if x[0] > .001), key=lambda x: -x[0])[:4]:
+        says.append(f"{of(i)}, a plate, is bent by {off * 1e3:.2g} mm in {at[k][0]} at {at[k][1]:.2f} s, near {where(i)}. Fix: plate.hung(body, \"the bone it sits on\"), or lames, each on its own")
+    q, k, i = worst
+    if q > 2.5 and q > 1.5 * (usual := _drawn(_bent(on, by[k - 1]), *_edges(on))[0]):
+        says.append(f"{of(i)} is drawn out {q:.1f} times (what it lies on {usual:.1f}) in {at[k][0]} at {at[k][1]:.2f} s, near {where(i)}. Fix: more triangles and room there; a part that lies near two limbs at once hangs on both: "
+                    "piece by piece, each .hung() on the part of the body it is over")
+    return says
+
+
+def _moved(a, b, place, numbers):
+    """A clip of a .glb as write() takes one: from how the bones stand, turned about their own axes and moved in those of the one each hangs on. None: it moves no bone."""
+    on = [(place[c["target"]["node"]], c["target"]["path"], a["samplers"][c["sampler"]]) for c in a.get("channels", []) if c["target"].get("node") in place and c["target"]["path"] in ("rotation", "translation")]
+    times = {s["input"]: numbers(s["input"]).reshape(-1).astype(np.float64) for _, _, s in on}
+    if not on or max(t[-1] for t in times.values()) <= 0:
+        return None
+    step = min(np.diff(t).min() for t in times.values() if len(t) > 1)
+    fps = float(np.clip(round(1 / max(step, 1e-3)), 10, 120))
+    at = np.arange(int(round(max(t[-1] for t in times.values()) * fps)) + 1) / fps
+    rest = [_matrix(q, p) for q, p in zip(b.turn, b.at)]
+    rest = [np.linalg.inv(rest[u]) @ r if u >= 0 else r for u, r in zip(b.up, rest)]
+    turn, move = np.tile(np.float32([0, 0, 0, 1]), (len(at), len(b), 1)), np.zeros((len(at), len(b), 3), np.float32)
+    for k, path, s in on:
+        t, x = times[s["input"]], numbers(s["output"]).astype(np.float64)
+        x = x.reshape(len(t), -1, x.shape[1])[:, 1 if s.get("interpolation") == "CUBICSPLINE" else 0]
+        x[:, 1], x[:, 2] = -x[:, 2], x[:, 1].copy()
+        i = np.searchsorted(t, at, "right").clip(1, max(len(t) - 1, 1)) - 1
+        n = np.minimum(i + 1, len(t) - 1)
+        much = np.clip((at - t[i]) / np.maximum(t[n] - t[i], 1e-9), 0, 1)[:, None]
+        if s.get("interpolation") == "STEP":
+            much = (much >= 1).astype(float)
+        if path == "translation":
+            move[:, k] = x[i] + (x[n] - x[i]) * much - rest[k][:3, 3]
+            continue
+        x = x[i] * (1 - much) + x[n] * np.where((x[i] * x[n]).sum(1, keepdims=True) < 0, -much, much)
+        x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
+        (a_, b_, c, d), (e, f, g, h) = _turn(rest[k][:3, :3]) * [-1, -1, -1, 1], x.T
+        turn[:, k] = np.stack([d * e + a_ * h + b_ * g - c * f, d * f - a_ * g + b_ * h + c * e, d * g + a_ * f - b_ * e + c * h, d * h - a_ * e - b_ * f - c * g], 1)
+    return {"turn": turn, "move": move, "fps": fps}
+
+
 def read(path):
-    """A .glb as a Mesh at rest, with its bones and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
+    """A .glb as a Mesh at rest, with its bones, clips and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
     b = open(_real(path), "rb").read()
     if b[:4] != b"glTF":
         raise Wrong(f"{path} is no .glb", "ra.solid.file(path) reads .gltf, .fbx, .obj, .ply, .stl and .npz")
@@ -5096,8 +5361,8 @@ def read(path):
             x = numbers(a["POSITION"]).astype(np.float64)
             k = numbers(p["indices"]).astype(np.int64).reshape(-1, 3) if "indices" in p else np.arange(len(x)).reshape(-1, 3)
             if "skin" in node:
-                g, w = numbers(a["JOINTS_0"]).astype(np.int64), numbers(a["WEIGHTS_0"]).astype(np.float64)
-                w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+                g, w = (np.concatenate([numbers(a[f"{x}_{i}"]) for i in range(4) if f"{x}_{i}" in a], 1) for x in ("JOINTS", "WEIGHTS"))
+                g, w = _most(g.astype(np.int64), w.astype(np.float64)) if g.shape[1] > 4 else (g.astype(np.int64), w.astype(np.float64) / np.maximum(w.sum(1, keepdims=True), 1e-9))
                 m = np.einsum("nk,nkij->nij", w, by[g])
                 held.append(np.c_[g, w])
             else:
@@ -5142,6 +5407,7 @@ def read(path):
         turn = [_turn(m[:3, :3] / np.maximum(np.linalg.norm(m[:3, :3], axis=0), 1e-30)) for m in g]
         o.bones = Bones([nodes[k].get("name", f"bone_{k}") for k in order], [place.get(over(k), -1) for k in order], [(m[0, 3], -m[2, 3], m[1, 3]) for m in g], [(x, -z, y, w) for x, y, z, w in turn])
         o.joints, o.weights = np.array([place[k] for k in bones])[held[one, :4].astype(np.int64)], held[one, 4:].astype(np.float32)
+        o.clips = {a.get("name", f"clip{i}"): x for i, a in enumerate(j.get("animations", [])) if (x := _moved(a, o.bones, place, numbers))}
     if all(x is not None for x in uv):
         o.uv = np.concatenate(uv) * np.float32([1, -1]) + np.float32([0, 1])
     o.looks = {}

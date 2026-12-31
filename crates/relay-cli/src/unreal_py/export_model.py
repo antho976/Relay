@@ -86,7 +86,10 @@ for at, path in enumerate(clips):
     write(sequence, to, alone)
     out.append({"name": sequence.get_name(), "asset": path, "file": to})
 names = [c["name"] for c in out]
+said = {}
+if isinstance(asset, unreal.SkeletalMesh):
+    said = {"skeleton": asset.get_editor_property("skeleton").get_path_name().split(".")[0], "bones": len(Skeleton(asset).names), "lods": unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_lod_count(asset)}
 first = (first or "").split(".")[0].rsplit("/", 1)[-1]
 idle = next((n for n in names if "idle" in n.lower()), names[0] if names else None)
-emit({"asset": package, "name": asset.get_name(), "file": file, "clips": out, "left_out": left,
-      "clip": first if first in names else idle, "seconds": round(time.time() - started, 2)})
+emit(dict(said, **{"asset": package, "name": asset.get_name(), "file": file, "clips": out, "left_out": left,
+      "clip": first if first in names else idle, "seconds": round(time.time() - started, 2)}))

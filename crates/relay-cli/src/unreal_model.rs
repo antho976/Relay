@@ -20,6 +20,7 @@ const MAX_FILE: usize = relay_bus::design::MAX_ASSET_FILE as usize;
 
 pub(super) fn model(project: &Project, args: &Value) -> Result<Value> {
     match (args["asset"].as_str(), args["design"].as_str(), !args["art"].is_null()) {
+        (Some(_), None, false) if !args["to"].is_null() => take(project, args),
         (Some(_), None, false) => show(project, args),
         (None, Some(design), false) => make(project, design, args),
         (None, None, true) => art::bring(project, args),
@@ -82,17 +83,43 @@ impl Drop for Between {
     }
 }
 
+/// A mesh of the game and its clips as one .glb in `between`: what the editor said of it, and the file's bytes.
+fn out_of_the_game(args: &Value, clips: &Value, between: &Between) -> Result<(Value, Vec<u8>)> {
+    let out = python_json(&script(PY_EXPORT_MODEL, &json!({"asset": args["asset"], "clips": clips, "clip": args["clip"], "folder": between.0})), Duration::from_secs(900))?;
+    let read = |path: &Value| { let path = path.as_str().unwrap_or_default(); std::fs::read(path).with_context(|| format!("reading {path}")) };
+    let clips = out["clips"].as_array().into_iter().flatten().map(|clip| Ok((clip["name"].as_str().unwrap_or_default().to_string(), read(&clip["file"])?))).collect::<Result<Vec<_>>>()?;
+    let file = relay_solid::join(&read(&out["file"])?, &clips).map_err(|why| anyhow!("{}: {why}", out["asset"]))?;
+    Ok((out, file))
+}
+
+/// The same as a file a maker works on: a body of the game to lay clothes and armour on. It needs no Design tab.
+fn take(project: &Project, args: &Value) -> Result<Value> {
+    let to = args["to"].as_str().filter(|to| to.ends_with(".glb")).ok_or_else(|| anyhow!("to is the file it becomes, art/in/body.glb"))?;
+    let to = project.root.join(to);
+    let none = json!([]);
+    let between = Between::new(project)?;
+    let (out, file) = out_of_the_game(args, if args["clips"].is_null() { &none } else { &args["clips"] }, &between)?;
+    if let Some(folder) = to.parent() { std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?; }
+    // Written beside it first: a file somebody works on is never half there.
+    let half = to.with_extension("glb.new");
+    std::fs::write(&half, &file).and_then(|()| std::fs::rename(&half, &to)).with_context(|| format!("writing {}", to.display()))?;
+    let mut told = json!({"asset": out["asset"], "file": to, "bytes": file.len(), "seconds": out["seconds"]});
+    for key in ["skeleton", "bones", "lods"] { if !out[key].is_null() { told[key] = out[key].clone(); } }
+    let clips: Vec<&Value> = out["clips"].as_array().into_iter().flatten().map(|clip| &clip["name"]).collect();
+    if !clips.is_empty() { told["clips"] = json!(clips); }
+    if !out["skeleton"].is_null() { told["next"] = json!(format!("body = ra.read(file); each piece .hung(body); skin = body.under(pieces); write(.., hides=skin); then ue_model {{art: the piece, into: a folder, on: {}}}", out["asset"].as_str().unwrap_or_default())); }
+    if !out["asset"].as_str().is_some_and(|asset| asset.starts_with("/Game/")) { told["licence"] = json!("it is of a plugin or the engine, not of this game: keep the file on this machine and out of git"); }
+    Ok(told)
+}
+
 fn show(project: &Project, args: &Value) -> Result<Value> {
     // Asked before an export that can take a while.
     let who = relay("bus.whoami", json!({}))?;
     let home = who["project_id"].as_i64().ok_or_else(|| anyhow!("this session works in no project, and a design belongs to one"))?;
     let between = Between::new(project)?;
-    let out = python_json(&script(PY_EXPORT_MODEL, &json!({"asset": args["asset"], "clips": args["clips"], "clip": args["clip"], "folder": between.0})), Duration::from_secs(900))?;
-    let read = |path: &Value| { let path = path.as_str().unwrap_or_default(); std::fs::read(path).with_context(|| format!("reading {path}")) };
-    let clips = out["clips"].as_array().into_iter().flatten().map(|clip| Ok((clip["name"].as_str().unwrap_or_default().to_string(), read(&clip["file"])?))).collect::<Result<Vec<_>>>()?;
-    let file = relay_solid::join(&read(&out["file"])?, &clips).map_err(|why| anyhow!("{}: {why}", out["asset"]))?;
+    let (out, file) = out_of_the_game(args, &args["clips"], &between)?;
     if file.len() > MAX_FILE {
-        bail!("{} is {} MiB with {} clips and Relay shows at most {}; pass fewer clips, or a mesh with fewer triangles", out["asset"], file.len() >> 20, clips.len(), MAX_FILE >> 20);
+        bail!("{} is {} MiB with {} clips and Relay shows at most {}; pass fewer clips, or a mesh with fewer triangles", out["asset"], file.len() >> 20, out["clips"].as_array().map_or(0, Vec::len), MAX_FILE >> 20);
     }
     let whole = between.0.join("whole.glb");
     std::fs::write(&whole, file)?;

@@ -66,8 +66,15 @@ g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your for
   far, along, side = o.by_line("armhole")  metres from a seam, along it, 1 or -1: stitches, a felled edge, puckers. bake(by={"cloth": o.uv})  by corner too: another picture's uv as your threads
   o.smooth(.008, on=[body])  ironed: folds finer than 8 mm go; or metres by point
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
-  b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; strands do by themselves
+  b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; a plate: "spine_04", that bone; strands do by themselves
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}}, shapes={"smile": (n, 3)})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
 ra.ask("rig", path=m, bend=60)  any call, a mesh for its path; ra.picture(path) a picture as an array
   "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines; m.on_photo("1", maps["p"]): x, y there and how squarely seen (0 hidden) of each pixel: what you mark on a photo goes onto the texture
+A MetaHuman or another body of the game, dressed:
+ue_model {asset: "/MetaHumanCharacter/Body/IdentityTemplate/SKM_Body" (or your character's), to: "art/in/body.glb", clips: [a walk, an arm raised, a squat]}
+body = ra.read("art/in/body.glb"); at = dict(zip(body.bones.names, body.bones.at))    # at["hand_r"]
+coat = coat.hung(body, whole=False); plate = plate.hung(body, "spine_04")    # cloth by the skin, stiff things by one bone
+coat = coat.under(plate); skin = body.under(coat, plate)    # without what those clips never show; says what comes through, bends, is drawn out
+(coat + plate).write("out/SK_Outfit.glb", hides=skin)
+ue_model {art: "out/SK_Outfit.glb", into: "/Game/Wear", on: "the asset above"}    BP_Outfit: the body, what is hidden left out, leading the outfit
