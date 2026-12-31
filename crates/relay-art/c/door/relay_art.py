@@ -2657,12 +2657,12 @@ _WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def _pillow(jpeg):
+    if isinstance(jpeg, bool) or not isinstance(jpeg, (int, float, np.number)) or not 1 <= jpeg <= 100:
+        raise Wrong(f"jpeg={jpeg!r} is how good its pictures stay, 1 to 100", "jpeg=92")
     try:
         from PIL import Image
     except ImportError:
         raise Wrong("jpeg= needs Pillow, and it is not there", "pip install pillow, or leave jpeg= out") from None
-    if isinstance(jpeg, bool) or not isinstance(jpeg, (int, float, np.number)) or not 1 <= jpeg <= 100:
-        raise Wrong(f"jpeg={jpeg!r} is how good its pictures stay, 1 to 100", "jpeg=92")
     return Image
 
 
