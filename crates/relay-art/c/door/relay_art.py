@@ -755,17 +755,35 @@ class Mesh:
         on = face >= 0
         # Not over the edge of a piece, whose other side is another place.
         def slope(axis):
-            to, back = np.roll(h, -1, axis), np.roll(h, 1, axis)
-            f, g = np.roll(on, -1, axis), np.roll(on, 1, axis)
-            f, g = f.copy(), g.copy()
-            f[(slice(None),) * axis + (-1,)] = g[(slice(None),) * axis + (0,)] = False
-            return (np.where(f, to, h) - np.where(g, back, h)) / np.maximum(f.astype(np.float32) + g, 1) * size
+            def beside(a, k):
+                o = np.roll(a, -k, axis)
+                if a is on:
+                    o[(slice(None),) * axis + (slice(-k, None) if k > 0 else slice(0, -k),)] = False
+                return o
+            f, g = beside(on, 1), beside(on, -1)
+            to, back = np.where(f, beside(h, 1) - h, 0), np.where(g, h - beside(h, -1), 0)
+            o, all_on = (to + back) / np.maximum(f.astype(np.float32) + g, 1), f & g
+            # The two beside it alone make a line of a few pixels half as deep as it is: four to each side, and never steeper than what lies next to it can be, so
+            # that a step gets no ripples.
+            fine = (h.dtype.type(.8)) * (beside(h, 1) - beside(h, -1))
+            for k, w in ((2, -1 / 5), (3, 4 / 105), (4, -1 / 280)):
+                fine += h.dtype.type(w) * (beside(h, k) - beside(h, -k))
+                all_on &= beside(on, k) & beside(on, -k)
+            top = np.maximum(np.abs(to), np.abs(back)) * np.float32(1.6)
+            return np.where(all_on, np.clip(fine, -top, top), o) * size
         x, y = -slope(1) / np.maximum(u, 1e-12)[face], slope(0) / np.maximum(v, 1e-12)[face]
         if normal is not None:
             n = np.asarray(normal)
             n = n / np.float32(127.5) - 1 if n.dtype == np.uint8 else n * np.float32(2) - 1
             z = np.maximum(n[..., 2], .05)
             x, y = x + n[..., 0] / z, y + n[..., 1] / z
+        else:
+            # A step of the picture is .45 degrees: a relief under half of it nearly everywhere is gone, and its maker would not know.
+            steep = np.hypot(x, y)[on]
+            some = steep[steep > 1e-6]
+            if len(some) > .5 * len(steep) and np.median(some) < .0035 and np.percentile(some, 99.5) < .035:
+                print(f"relay_art: dented: this relief is only {np.degrees(np.median(some)):.2g} degrees steep in its middle, and a normal picture holds nothing under .25: "
+                      f"{100 * np.mean(some < .0039):.0f} % of it is lost. Brushed metal is about .5 to 2 degrees: height times {.01 / np.median(some):.1g}", file=sys.stderr)
         o = np.stack([np.where(on, x, 0), np.where(on, y, 0), np.ones_like(h)], -1)
         return np.rint((o / np.linalg.norm(o, axis=-1, keepdims=True) * .5 + .5) * 255).astype(np.uint8)
 
