@@ -826,7 +826,7 @@ class Mesh:
             r = _job("coat", [skin, by] if "lines" in by else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
             g = r["arrays"]
             o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
-            o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True}}
+            o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True, "strips": g["color"].shape[1]}}
             o = o if self.bones is None else o.hung(self, _strips=True)
             if real:
                 o.hairs = [{**{k: x for k, x in g.items() if k.startswith("hair_")}, "said": r["hair"]}]
@@ -971,7 +971,7 @@ class Mesh:
         file, name = f"{stem}_Groom.abc", f"{stem}_Groom.json"
         _job("groom", [a], path=file)
         with open(_real(name), "w") as f:
-            json.dump({"strands": len(a["hair_many"]), "points": len(a["hair_at"]), "file": os.path.basename(file), "strips": list(dict.fromkeys(h["said"]["mat"] for h in self.hairs)), "groups": [h["said"] for h in self.hairs]}, f)
+            json.dump({"strands": len(a["hair_many"]), "points": len(a["hair_at"]), "mb": round(os.path.getsize(_real(file)) / 1e6, 2), "file": os.path.basename(file), "strips": list(dict.fromkeys(h["said"]["mat"] for h in self.hairs)), "groups": [{**h["said"], "own": True} for h in self.hairs]}, f)
         return [file, name]
 
     def _shapes_on(self, far, shapes, i):
@@ -1961,6 +1961,8 @@ def read(path):
             said["sheer"] = round(1 - q["baseColorFactor"][-1], 4)
         if m.get("doubleSided"):
             said["two_sided"] = True
+        if (strips := m.get("extras", {}).get("relay", {}).get("strips")):
+            said["strips"] = strips
         o.looks[m.get("name", "Body")] = said
         for have, of, what in (("KHR_materials_transmission", "transmissionFactor", "glass"), ("KHR_materials_clearcoat", "clearcoatFactor", "coat"), ("KHR_materials_clearcoat", "clearcoatRoughnessFactor", "coat_rough"), ("KHR_materials_ior", "ior", "ior"),
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):

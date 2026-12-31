@@ -279,6 +279,11 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         return Some(json!({"kind": "Shoal", "Beat": number(&of["beat"], 2.), "Waves": number(&of["waves"], 1.), "Snout": wide(0), "Middle": wide(1), "Tail": wide(2), "Wing": number(&of["wing"], 0.),
             "Long": number(&of["long"], 0.3), "Around": number(&of["around"], 0.), "Drift": number(&of["drift"], 0.), "Upright": f64::from(of["up"] == true)}))
     }
+    // Strips of hairs side by side by a maker's own numbers (`strands` of relay_art.py), their colours in their pictures as they are meant: finer
+    // than a pixel each throws by itself. Cut there as any stuff with holes, the fine ones were gone and the thick ones paper scales.
+    if own["strips"].as_f64() > Some(0.) && seen == "MASK" {
+        return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": number(&own["strips"], 2048.), "Shine": 0.1, "Dyed": 1., "Bright": 1., "Richer": 0., "Uneven": 0., "Deep": 0.6}))
+    }
     if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.1})) }
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.

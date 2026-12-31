@@ -474,6 +474,8 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   point. A coat by a maker's own numbers (`skin=`, `m.strands(real=True)`) has every hair that was asked for (`strands=`), as thick as was said. `m.write`
   puts those of `real=True` beside the `.glb` in the same way, with `SK_X_Groom.json` saying what is in them. `ue_model {art}` makes of it the engine's own groom (`unreal_py/art_groom.py`): `GR_X`, `GRB_X` (what holds each root to the skin),
   `MI_X_Groom` (of `M_Art_Groom`) and `BP_X`, the figure to put in a level: strands at its first version, its strips from the second on, never both.
+  A maker's own coat gets a grid for its shade (voxels), without which it is one flat white. The strips of `m.strands` say in the file that they are hair (`extras.relay.strips`, how wide
+  their picture is; `material(strips=)`), and are `M_Art_Fur` there: hairs finer than a pixel cover as much of it as they are, and are not cut to paper scales.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
   in a new project; without them the import says so and brings the strips. The strands go with the skin at their roots: they do not swing.
 

@@ -398,6 +398,12 @@ told("drawn lines are the hairs", len(w_["hair_many"]) == 3 and np.abs(w_["hair_
 both_ = beast_ + beast_.strands("fur", **{**near_, "strands": 5000}, real=True) + whisk
 names_ = both_.write("SK_real.glb", far=[.5])
 told("written beside it once", [n for n in names_ if "Groom" in n] == ["SK_real_Groom.abc", "SK_real_Groom.json"] and json.load(open("SK_real_Groom.json"))["strands"] == 5003 and open("SK_real_Groom.abc", "rb").read(5) == b"Ogawa", str(names_))
+by_ = open("SK_real.glb", "rb").read()
+by_ = json.loads(by_[20:20 + int.from_bytes(by_[12:16], "little")])["materials"]
+told("the file says which stuff is strips of hair, and how wide their picture is", [m.get("extras", {}).get("relay", {}).get("strips", 0) >= 256 for m in by_] == [bool(m.get("alphaMode") == "MASK") for m in by_] and any(m.get("alphaMode") == "MASK" for m in by_), str([(m["name"], m.get("extras")) for m in by_]))
+told("read again it still says so", any(x.get("strips", 0) >= 256 for x in ra.read("SK_real.glb").looks.values()), str({n: {k: v for k, v in x.items() if np.ndim(v) == 0} for n, x in ra.read("SK_real.glb").looks.items()}))
+said_ = json.load(open("SK_real_Groom.json"))
+told("the hair file says its size, and whose numbers it is by", said_["mb"] == round(os.path.getsize("SK_real_Groom.abc") / 1e6, 2) and all(g["own"] for g in said_["groups"]), str(said_)[:300])
 told("strips alone write none", not any("Groom" in n for n in (beast_ + coat).write("SK_strips.glb")))
 
 # Drawn to the outline of a photograph whose camera match keeps.

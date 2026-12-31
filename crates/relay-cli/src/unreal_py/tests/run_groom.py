@@ -124,7 +124,7 @@ mesh = kept("SkeletalMesh", "/Game/Ada/SK_Ada")
 mesh.slots, mesh.lods = [("Ada", "/Game/Ada/MI_Ada"), ("Ada_Hair", "/Game/Ada/MI_Ada_Hair")], [[0, 1], [0, 1], [0, 1]]
 group = lambda coat=False, wet=0.0: {"shine": 1.0, "wet": wet, "coat": coat}
 facts = {"name": "SK_Ada", "part": "a", "materials": [{"name": "Ada"}, {"name": "Ada_Hair", "special": {"kind": "Hair"}}, {"name": "Ada_Pelt", "special": {"kind": "Fur", "Strips": 0.0}}],
-         "strands": {"file": file, "md5": "one", "strands": 3, "points": 9, "mb": 0.1, "groups": [group(), group()]}}
+         "strands": {"file": file, "md5": "one", "strands": 3, "points": 9, "groups": [group(), group()]}}
 
 
 def bring(**more):
@@ -142,6 +142,7 @@ plugins.append("AlembicHairImporter")
 
 g = bring()
 check(g["answer"]["new"] == ["MI_Ada_Groom", "GR_Ada", "GRB_Ada", "BP_Ada"] and not g["answer"]["failed"], g["answer"])
+check(g["checked"]["SK_Ada"]["strands"]["file_mb"] == 0.0, "the size is the file's own; what is said beside it need not have one")
 groom, figure = world["/Game/Ada/GR_Ada"], world["/Game/Ada/BP_Ada"]
 lods = [[one.have["visible"] for one in of.have["lods"]] for of in groom.have["hair_groups_lod"]]
 check(lods == [[True, False, False]] * 2, "strands at the first version alone: %s" % lods)
@@ -170,7 +171,7 @@ check(g["answer"]["renewed"] == ["MI_Ada_Groom"] and world["/Game/Ada/MI_Ada_Gro
 # One of a maker's own numbers has its colours as they are, and no shade drawn in at its roots.
 facts["strands"]["groups"][0] = dict(group(coat=True), own=True)
 own = bring() and world["/Game/Ada/MI_Ada_Groom"].have["values"]
-check((own["Rooted"], own["Richer"], own["Rough"]) == (0.0, 0.95, 0.45), own)
+check((own["Rooted"], own["Richer"], own["Rough"], own["Shine"], own["Deeper"]) == (0.0, 1.0, 0.35, 0.25, 0.85), own)
 facts["strands"]["groups"][0] = group(coat=True)
 bring()
 # Another body under the same hair: held anew. What somebody set in the look of it stays.
@@ -193,4 +194,9 @@ check(all(n["curve_decimation"] == n["thickness_scale"] == 1.0 for n in near), n
 check([one.have["shadow_settings"].have["voxelize"] for one in groom.have["hair_groups_rendering"]] == [False, True], "a grid for the hair alone")
 out = dict(zip([s for s, _ in mesh.slots], body.have["override_materials"]))
 check(out["Ada_Pelt"] is None and out["Ada_Hair"] == "M_Art_Unseen", out)
+# A maker's own coat has nothing under it: it gets the grid too, and lets more light through.
+facts["strands"].update(md5="four", groups=[dict(group(coat=True), own=True), group(coat=True)])
+bring()
+shades = [one.have["shadow_settings"].have for one in groom.have["hair_groups_rendering"]]
+check([s["voxelize"] for s in shades] == [True, False] and shades[0]["hair_shadow_density"] == 0.5 and "hair_shadow_density" not in shades[1], shades)
 print("strands: all holds")

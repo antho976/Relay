@@ -62,9 +62,9 @@ def groom_look(said):
     if first["coat"]:
         values.update(Rough=0.85, Shine=0.05, Strays=0.1, Bright=1.05, Richer=0.35, Rooted=0.7)  # a brown bear is a red one otherwise
     if first.get("own"):
-        # By a maker's own numbers: its colours are as they are meant, and nothing lies under it. So rough, long white hair in the shade
-        # was dark grey with single hairs alight in it, and an orange one brown.
-        values.update(Rough=0.45, Richer=0.95, Rooted=0.0)
+        # By a maker's own numbers: its colours are as they are meant, and nothing lies under it. Held against Blender's hair shader under the
+        # same lamps, by the numbers of a white and brown cat of 600,000 hairs: with little shine dark hair was brown wire, and brown too red and dark.
+        values.update(Rough=max(0.2, 0.35 - 0.1 * wet), Shine=min(1.0, 0.25 * shine + 0.4 * wet), Bright=1.0, Deeper=0.85, Richer=1.0, Rooted=0.0)
     return values
 
 
@@ -186,7 +186,10 @@ def as_far_as(groom, mesh_lods, mi, said):
     drawn = list(groom.get_editor_property("hair_groups_rendering"))
     for i, one in enumerate(drawn):
         shade = one.get_editor_property("shadow_settings")
-        shade.set_editor_property("voxelize", not said["groups"][i]["coat"])
+        # A coat over layers has its shade drawn in. One of a maker's own hairs has nothing under it: with no grid for its shade it is one flat white.
+        shade.set_editor_property("voxelize", not said["groups"][i]["coat"] or bool(said["groups"][i].get("own")))
+        if said["groups"][i].get("own"):
+            shade.set_editor_property("hair_shadow_density", 0.5)  # white hair hands light on, more than the engine reckons: its shade was grey
         one.set_editor_property("shadow_settings", shade)
         drawn[i] = one
     groom.set_editor_property("hair_groups_rendering", drawn)
@@ -344,6 +347,6 @@ def strands(mesh, facts, folder):
     else:
         answer["unchanged"].append(short(path))
     whole_figure(at("BP"), mesh, groom, binding, hairy, tag(groom, "RelaySwings") == "yes")
-    checked.setdefault(mesh.get_name(), {})["strands"] = {"strands": said["strands"], "points": said["points"], "file_mb": said["mb"], "seconds": round(time.time() - began, 1)}
+    checked.setdefault(mesh.get_name(), {})["strands"] = {"strands": said["strands"], "points": said["points"], "file_mb": round(os.path.getsize(said["file"]) / 1e6, 2), "seconds": round(time.time() - began, 1)}
     far = "and its strips from its second version on" if many > 1 else "at every distance (its file has no sparser versions, or this editor cannot part their strips from the first's)"
     say("notes", "BP_%s is %s with its hair by the strand near by %s: put that one in a level. %s alone has strips at every distance. A game that shows it needs the plugin Groom (HairStrands)" % (plain, mesh.get_name(), far, mesh.get_name()))

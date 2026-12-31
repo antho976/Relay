@@ -124,7 +124,8 @@ impl Skin {
     }
     /// Whether what some places are of lies in it: within it where it goes all round, else close behind it.
     fn holds(&self, p: P) -> bool {
-        if self.covers < 0.6 { len(sub(p, self.ball.0)) < 1.03 * self.ball.1 || len(sub(p, self.dome.0)) < 1.02 * self.dome.1 } else { len(sub(p, self.dome.0)) < 2.8 * self.dome.1 }
+        // The sharp rim of a sunk iris may stand out of it a little, under the lid.
+        if self.covers < 0.6 { len(sub(p, self.ball.0)) < 1.08 * self.ball.1 || len(sub(p, self.dome.0)) < 1.02 * self.dome.1 } else { len(sub(p, self.dome.0)) < 2.8 * self.dome.1 }
     }
 }
 

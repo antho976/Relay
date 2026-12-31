@@ -1323,6 +1323,8 @@ STRUCT(RStuff, "Stuff",
     F(bool, crisp, ANY)
     // Of the clear of an eye: what of the light that falls into the pupil goes back to where it came from.
     F(RD3Opt, back, NEWER)
+    // Pictures of hairs side by side, with holes between, their colour in them: how many pixels wide. An engine lights such strips as fur.
+    F(uint32_t, strips, NEWER)
     F(RSpan, span, OUT))
 
 // src/tex/field.rs

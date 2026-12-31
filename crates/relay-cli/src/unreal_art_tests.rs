@@ -595,6 +595,9 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     assert_eq!(coat["Dyed"], Value::Null);
     let own = special(&json!({"extras": {"relay": {"hair": {"coat": true}, "tint": true}}, "alphaMode": "MASK", "alphaCutoff": 0.36, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
     assert_eq!((&own["kind"], &own["Strips"], &own["Dyed"]), (&json!("Fur"), &json!(1.), &json!(1.)));
+    // Strips by a maker's own numbers have their colours in their pictures: fur as it is meant, each thrown by itself.
+    let strips = special(&json!({"extras": {"relay": {"strips": 4096}}, "alphaMode": "MASK", "alphaCutoff": 0.36, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
+    assert_eq!((&strips["kind"], &strips["Strips"], &strips["Side"], &strips["Dyed"], &strips["Uneven"], &strips["Bright"]), (&json!("Fur"), &json!(1.), &json!(4096.), &json!(1.), &json!(0.), &json!(1.)));
     let pelt = special(&json!({"extras": {"relay": {"fur": {"layers": 12}}}, "alphaMode": "MASK", "alphaCutoff": 0.5, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
     assert_eq!((&pelt["kind"], &pelt["Strips"], &pelt["Cut"]), (&json!("Fur"), &json!(0.), &json!(0.5)));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
@@ -866,6 +869,13 @@ fn an_eye_is_known_by_its_shape_and_other_glass_stays_glass() {
     let one: Vec<_> = two_eyes(0.).into_iter().take(2).collect();
     assert_eq!(said(&one, both())[0]["kind"], "Eye");
     let caps: Vec<_> = [-0.032, 0.032].into_iter().flat_map(|x| [(turned(&part_of_ball(0.012, 0., 28.9, 180.), x), 0), (turned(&[(0., 0.0095), (0.0058, 0.0105)], x), 1), (turned(&part_of_ball(0.0078, 0.0056, 0., 50.), x), 2)]).collect();
+    // A sunk iris whose sharp rim stands out of the clear ball by a twentieth, under the lid; by a fifth it is no eye.
+    let sunk = |rim: f64| -> Vec<Piece> {
+        let iris: Vec<_> = [(0., 0.0055), (0.005, 0.0058), (rim * 0.0101, rim * 0.0065)].into_iter().chain(part_of_ball(0.0118, 0., 60., 110.)).collect();
+        [-0.032, 0.032].into_iter().flat_map(|x| [(turned(&iris, x), 0), (turned(&part_of_ball(0.012, 0., 0., 80.), x), 1)]).collect()
+    };
+    assert_eq!(said(&sunk(1.05), both()).iter().map(|of| of["kind"].clone()).collect::<Vec<_>>(), ["Eye", "Cornea"]);
+    assert_eq!(said(&sunk(1.2), both())[1]["kind"], "Glass");
     let apart = said(&caps, json!([plain_stuff("White"), plain_stuff("Iris"), clear_stuff("Glass")]));
     assert_eq!(apart.iter().map(|of| of["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["Eye", "Eye", "Cornea"]);
     near(&apart[1]["Dome1"], [apart[1]["Dome1"][0].as_f64().unwrap(), 0.56, 100., 0.78], 0.01);

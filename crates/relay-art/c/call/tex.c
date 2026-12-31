@@ -1002,7 +1002,7 @@ static RLiveOpt live_of(Bound *b, RLiveOpt was) {
     return (RLiveOpt){true, o};
 }
 bool call_stuff(Star *s, const Val *a, RStuff *out) {
-    static const char *const N[] = {"name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit", "through", "other", "live", "every", "late"};
+    static const char *const N[] = {"name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit", "through", "other", "live", "every", "late", "strips"};
     BOUND(b);
     if (!star_bind(s, &b, "material", N, COUNT(N), 1, a[0], a[1])) return false;
     Text name = text(&b, "name", ""); RStuff o = {0}, plain = {0};
@@ -1033,6 +1033,7 @@ bool call_stuff(Star *s, const Val *a, RStuff *out) {
     const struct { const char *k; double *to; } SHARES[] = {{"sheer", &o.sheer}, {"glass", &o.glass}, {"soft", &o.soft}, {"coat", &o.coat}, {"sheen", &o.sheen}, {"through", &o.through}};
     for (size_t i = 0; i < COUNT(SHARES); i++) { RRealOpt x = part_of(&b, SHARES[i].k, 0., 1.); if (x.is) *SHARES[i].to = x.v; }
     if (has(&b, "two_sided")) o.two_sided = (RBoolOpt){true, flag(&b, "two_sided", true)};
+    { RRealOpt x = part_of(&b, "strips", 0., 16384.); if (x.is) o.strips = (uint32_t)x.v; }
     o.live = live_of(&b, o.live);
     if (o.sheer > 0. && (o.glass > 0. || o.cut.is)) star_fail(s, "material(%q) is sheer, and %s: a cloth seen through, glass, or one with holes cut, one of them", o.name, o.glass > 0. ? "glass" : "cut");
     plain.name = o.name; plain.span = o.span;

@@ -148,6 +148,7 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
     if (s->ink) SET(own, "ink", stuff_doc_true(m, true));
     if (s->crisp) SET(own, "crisp", stuff_doc_true(m, true));
     if (s->back.is) SET(own, "back", color3(m, s->back.v));
+    if (s->strips) SET(own, "strips", stuff_doc_whole(m, s->strips));
     if (!object(stuff_doc_get(mat, "extras"))) SET(mat, "extras", stuff_doc_object(m));
     SET(stuff_doc_get(mat, "extras"), "relay", own);
 }
