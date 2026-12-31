@@ -459,7 +459,8 @@ static void light_pixel(const Shot *s, size_t i, float out[4], V3 *through) {
     float rough = sqrtf(f->alpha);
     float dif = dark * (0.34f + 0.30f * (n.c[2] * 0.5f + 0.5f)) + s->power * 0.85f * mostf(dot(n, key), 0.f) * lit + 0.22f * mostf(dot(n, rim), 0.f) * dark;
     V3 back = sub(mul(n, 2.f * dot(n, v)), v), half = unit(add(key, v));
-    float env = room(back, rough, key, rim, s->power * (0.35f + 0.65f * lit)) * (0.35f + 0.65f * dark);
+    // Clean, half of it: as bright as the lamps ask, metals came out twice as light as in Blender's studio.
+    float env = room(back, rough, key, rim, s->power * (0.35f + 0.65f * lit)) * (0.35f + 0.65f * dark) * (s->clean ? 0.5f : 1.f);
     float nh = mostf(dot(n, half), 0.f), nl = mostf(dot(n, key), 0.f), a2 = mostf(f->alpha * f->alpha, 1e-4f);
     float glint = leastf(a2 / (3.14159265358979323846264338327950288f * sq(nh * nh * (a2 - 1.f) + 1.f)) * 0.25f / mostf(mostf(nv, nl), 0.1f), 6.f) * nl * lit * s->power;
     float fr5 = fifth(1.f - nv);
