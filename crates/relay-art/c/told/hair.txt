@@ -3,7 +3,7 @@ On a mesh of your own the same numbers: m.strands("fur", length=, lie=, root= ..
     density (1), clump, curl, stiff, under (share of wool) 0 to 1, wide metres; lock metres, how wide its parts are (0 none, else a third of its length);
     wave metres, one wave of it (how far: curl; over .7 rings), fly 0 to 1, the share out of its lock;
     root, tip (n, 3) colours as on a screen. Whiskers, hair by hair: np.savez("whiskers.npz", lines=(k, points, 3), wide=(k,), root, tip)
-Long hair, a mane: m.strands("fur", locks=(k, points, 3)): the middle of each lock as you draw it, root first, bent round horns and ears; lock=width, root= .. by lock; 2 to 5 cm wide, closer than they are long
+Long hair, a mane: m.strands("fur", locks=(k, points, 3)): the middle of each lock, root first, bent round horns and ears; lock=width, root= .. by lock; 2 to 5 cm wide
   f = Figure("SK_Cat"); f.base("cat.glb", bones=False); f.groom(skin="coat.npz"); f.groom(skin="whiskers.npz", mat="Whiskers"); f.done()
   A .glb may have them as _LENGTH _LIE .. of its points. strands= how many (to 1,000,000).
   Strips you lay yourself (doubleSided, MASK): normals of the skin, root sunk 1 to 2 mm
