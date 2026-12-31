@@ -150,6 +150,20 @@ got = plate.bake(bare_ + slab((.15, 0, .02), (.12, .05, .005)), 512, want="heigh
 told("a neighbour over a part of it is not baked onto it", np.abs(got["height"]).max() < 1e-4 and not plate.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {plate.told}")
 got = plate.bake(bare_ + slab((.03, 0, .012), (.02, .02, .004)), 512, want="height mask")
 told("and what is laid on it is", abs(got["height"].max() - .006) < 1e-4, f"{got['height'].max() * 1e3:.2f} mm")
+# One fin of a comb against the whole comb: the next fin is not its detail, though nothing light stands for it.
+def comb(fins, step=.007, high=.06, thick=.002):
+    at = [(0, -.01)] + [p for k in range(fins) for p in ((k * step, high), (k * step + thick, high), (k * step + thick, 0), ((k + 1) * step, 0))[:4 if k < fins - 1 else 3]] + [((fins - 1) * step + thick, -.01)]
+    at = np.array(at)
+    at = np.concatenate([a + (b - a) * np.arange(n)[:, None] / n for a, b in zip(at, np.roll(at, -1, 0)) for n in [max(int(np.linalg.norm(b - a) / .001), 1)]])
+    n, m = len(at), 101
+    i, j = [x.ravel() for x in np.meshgrid(np.arange(n), np.arange(m - 1), indexing="ij")]
+    a, b, c, d = i * m + j, (i + 1) % n * m + j, (i + 1) % n * m + j + 1, i * m + j + 1
+    return ra.Mesh(np.float32(np.stack([np.repeat(at[:, 0], m), np.tile(np.linspace(-.05, .05, m), n), np.repeat(at[:, 1], m)], -1)), np.concatenate([np.stack([a, b, c], -1), np.stack([a, c, d], -1)]), mat="Body")
+whole_ = comb(5)
+fin = ra.Mesh(whole_.v, whole_.f[whole_.v[whole_.f][:, :, 0].mean(1) < .0025], mat="Body").normals(sharp=50).unwrap(512)
+rough_ = whole_.v + .0003 * np.float32(np.sin(whole_.v[:, 1:2] * 900) * np.sin(whole_.v[:, 2:] * 800)) * [1, 0, 0]
+got = fin.bake(ra.Mesh(np.float32(rough_), whole_.f, mat="Body"), 512, want="height mask")
+told("a part against the whole takes its own surface, not the next fin's", .0002 < np.abs(got["height"]).max() < .001 and not fin.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {fin.told}")
 # Two pieces of UVs that touch: said where the pictures differ over the line, once for one mesh, and not where they are alike.
 two = ra.Mesh(np.float32([[0, 0, 0], [.1, 0, 0], [.1, .1, 0], [0, .1, 0], [.2, 0, 0], [.3, 0, 0], [.3, .1, 0], [.2, .1, 0]]), [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)], mat="Body",
               uv=np.float32([[0, 0], [.5, 0], [.5, 1], [0, 0], [.5, 1], [0, 1], [.5, 0], [1, 0], [1, 1], [.5, 0], [1, 1], [.5, 1]]).reshape(4, 3, 2))
@@ -279,7 +293,16 @@ half = ra.surface(egg, (-.05, -.2, -.2), (.12,) * 3, .006)
 def gaps(m):
     e = np.sort(np.concatenate([m.f[:, [k, (k + 1) % 3]] for k in range(3)]), 1)
     return int((np.unique(e, axis=0, return_counts=True)[1] != 2).sum())
-told("one that is cut off is closed flat and says so", "goes out of lo..hi" in str(half.told) and "x = " in str(half.told) and gaps(half) == 0 and abs(half.v[:, 0].min() + .05) < .006, f"{half.told} {gaps(half)}")
+told("one that is cut off where it goes on is closed flat, and nothing is said", not half.told and gaps(half) == 0 and abs(half.v[:, 0].min() + .05) < .006, f"{half.told} {gaps(half)}")
+short = ra.surface(egg, (-.12, -.12, -.092), (.12,) * 3, .006)
+told("a box a little too small is said, with the one that would do", "a little too small" in str(short.told) and "z = -0.08" in str(short.told) and "lo = (-0.12, -0.12, -0.1" in str(short.told) and "hi" not in str(short.told).split("Fix")[1], str(short.told))
+whole = eval(short.told["cut"][0].split("lo = ")[1])
+told("and that box does", not ra.surface(egg, whole, (.12,) * 3, .006).told, str(whole))
+rod = lambda p: np.maximum(np.hypot(p[:, 0], p[:, 1]) - .02, np.abs(p[:, 2]) - .3)
+told("a rod cut through is meant", not ra.surface(rod, (-.05, -.05, -.1), (.05, .05, .28), .004).told)
+specks = lambda p: np.minimum(egg(p), np.linalg.norm(p - np.round(np.clip(p, -.11, .11) / .11) * .11, axis=1) - .002)
+many, few = ra.surface(specks, (-.12,) * 3, (.12,) * 3, .0015), ra.surface(specks, (-.12,) * 3, (.12,) * 3, .0015, crumbs=.006)
+told("crumbs go, and the rest stays as it was", len(few.f) < len(many.f) and closed(few) and np.linalg.norm(few.v, axis=1).max() < .101, f"{len(many.f)} {len(few.f)}")
 asked = [0]
 def counted(f):
     def g(p):
@@ -382,7 +405,26 @@ said = {k: laid.told[k] for k in ("pieces", "coverage", "px_per_m")}
 for name, call in (("normals", lambda m: m.normals()), ("copy", lambda m: m.copy()), ("smooth", lambda m: m.smooth(.01)), ("outward", lambda m: m.outward()), ("rig and posed", lambda m: m.rig(at={"a": [(0, 0, -.07), (0, 0, 0), (0, 0, .07)]}).posed({}))):
     kept_ = call(laid)
     told(f"{name} keeps what unwrap said", all(kept_.told.get(k) == x for k, x in said.items()), str(kept_.told)[:200])
-told("two together have what is wrong with either", "goes out of lo..hi" in str((ball(8) + ra.Mesh(half.v, half.f).copy(told={"wrong": half.told["cut"]})).told))
+told("two together have what is wrong with either", "too small" in str((ball(8) + ra.Mesh(short.v, short.f).copy(told={"wrong": short.told["cut"]})).told))
+crisp = ball(60, swell=lambda p: .01 * np.sin(p[..., 0] * 900) * np.sin(p[..., 1] * 900 + 1) * np.sin(p[..., 2] * 900))
+told("what is lit from behind is said where the normals are made", "lit from behind" in str(crisp.normals(180).told) and "sharp=75" in str(crisp.normals(180).told), str(crisp.normals(180).told))
+told("and not where it is not", not crisp.normals(75).told and not ball(60).normals(180).told and not slab((0, 0, 0), (.1, .1, .001)).normals(180).told)
+def cut_out(n, outline, size=.05):
+    """A flat piece as a grid leaves it when what lies outside of the outline is left out."""
+    u = np.stack(np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, n), indexing="ij"), -1).reshape(-1, 2)
+    k = np.arange(n * n).reshape(n, n)
+    k = np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], -1).reshape(-1, 4)
+    k = np.concatenate([k[:, [0, 1, 2]], k[:, [0, 2, 3]]])
+    k = k[(outline(u)[k] < 0).all(1)]
+    at, k = np.unique(k, return_inverse=True)
+    return ra.Mesh(np.float32(np.c_[u, 0 * u[:, 0]][at] * size / 2), k.reshape(-1, 3), mat="Leaf")
+leaf = lambda u: np.hypot(*u.T) - .7 - .15 * np.sin(5 * np.arctan2(u[:, 1], u[:, 0]))
+saw = ra._sawn("fewer", cut_out(60, leaf)) or ""
+told("a leaf cut out of its grid is a saw, and which", "Leaf" in saw and "times as fine" in saw, saw)
+told("a fine one is none, nor what is cut straight, nor a closed one", not any(ra._sawn("fewer", m) for m in (cut_out(520, leaf), cut_out(60, lambda u: np.abs(u).max(1) - .8), ball(60))))
+stub = ball(120)
+stub = ra.Mesh(stub.v, stub.f[(np.random.default_rng(3).random(len(stub.v)) * .004 + stub.v[:, 2] > -.05)[stub.f].all(1)])
+told("nor a body's ragged open end", ra._sawn("fewer", stub) is None)
 laid.look()
 told("what a look said is not of the next mesh", not laid.normals().told, str(laid.normals().told)[:200])
 
@@ -749,7 +791,7 @@ folds = few.bake(worn, 512)
 told("and its folds are baked onto fewer", folds["normal"].std() > 5 and few.told.get("missed", 0) < .03, str(few.told)[:150])
 
 for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
-                         ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
+                         ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
                          ("locks in other units", lambda: low.strands("fur", locks=np.ones((4, 5, 3)) * 100), "begin nowhere near"), ("locks that are points", lambda: low.strands("fur", locks=np.tile(low.v[:4, None], (1, 5, 1))), "every lock is a point"), ("locks and lines", lambda: low.strands("fur", locks=np.zeros((4, 5, 3)), lines=np.zeros((4, 5, 3))), "each in a call"),

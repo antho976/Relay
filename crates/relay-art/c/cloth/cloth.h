@@ -41,7 +41,7 @@ typedef struct {
 } ClothRules;
 
 enum { FELL = 0, BURST = 1, TORN = 2, STOPPED = 3, NOT_CLOTH = 4 };
-typedef struct { uint32_t what; double seconds, t, by; double speed[2]; D3 where; size_t steps; } ClothFell;
+typedef struct { uint32_t what, point; double seconds, t, by; double speed[2]; D3 where; size_t steps; } ClothFell;
 
 ClothFell cloth_fall(const ClothBody *b, const ClothRules *r);
 

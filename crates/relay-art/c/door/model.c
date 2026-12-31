@@ -43,12 +43,40 @@ bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out) {
     bool fair;
     return !solid_sparser(m, of, tris, solid_thin_far, NULL, (Ids){0}, &fair, out) && faces_of(out);
 }
+/// How many triangles are shaded as if they looked the other way, and their share of the skin.
+static size_t from_behind(const Mesh *of, V3s n, double *share_) {
+    size_t many = 0;
+    double all = 0., off = 0.;
+    for (uint32_t f = 0; f < faces_of(of); f++) {
+        const V3 way = face_way(of, f);
+        const double a = (double)len(way);
+        all += a;
+        if (dot(add(add(AT(n, (size_t)f * 3), AT(n, (size_t)f * 3 + 1)), AT(n, (size_t)f * 3 + 2)), way) < 0.f) { many++; off += a; }
+    }
+    *share_ = all > 0. ? off / all : 0.;
+    return many;
+}
+/// Shaded round over a fold that turns by more than a right angle, the smaller side of it is lit from behind: specks, dark where it should be bright.
+static void behind_told(Door *d, const Mesh *of, V3s n, double sharp) {
+    double part, less;
+    const size_t many = from_behind(of, n, &part);
+    if (many < 100 || part < 5e-4) return;
+    static const double TRY[] = {90., 75., 60., 50.};
+    const char *mend = NULL;
+    for (size_t i = 0; i < sizeof TRY / sizeof *TRY && !mend; i++) if (SPOT(TRY, i) < sharp) {
+        const size_t left = from_behind(of, door_ways_of(d->m, of, SPOT(TRY, i), d->threads), &less);
+        if (left * 50 <= many) mend = jot_fmt(d->m, "sharp=%g leaves %zu", SPOT(TRY, i), left);
+    }
+    door_note(d, "wrong", jot_fmt(d->m, "normals(%g): %zu of %zu triangles (%.2g %%) are lit from behind, so dark specks: %s", sharp, many, faces_of(of), part * 100.,
+        mend ? jot_fmt(d->m, "it is round over folds sharper than a right angle. Fix: %s", mend) : "they lie the other way round than those beside them. Fix: m.outward() first"));
+}
 const char *door_ways(Door *d) {
     const Mesh *of = &d->in.p[0].mesh;
     const double sharp = door_real(d, "sharp", 50.);
     if (!(sharp >= 0. && sharp <= 180.)) return jot_fmt(d->m, "sharp is from how many degrees on an edge stays one, 0 to 180, not %g", sharp);
     const V3s n = door_ways_of(d->m, of, sharp, d->threads);
     door_give(d, "n", n.p, faces_of(of), 3, 3, 'f', 4);
+    behind_told(d, of, n, sharp);
     const Layer *uv = mesh_layer(of, "uv");
     if (!uv) return NULL;
     Mesh t = mesh_bare(d->m, of, NULL);

@@ -81,6 +81,24 @@ static Rag loose(Mem *m, uint32_t n, float hold) {
     }
     return r;
 }
+/// Wrapped round a neck and past its own beginning, the end laid slantwise through it.
+static Rag lapped(Mem *m, float hold) {
+    enum { ROUND = 84, HIGH = 24 };
+    Rag r = {0};
+    for (uint32_t i = 0; i < ROUND; i++) for (uint32_t j = 0; j < HIGH; j++) {
+        const float a = ((float)i / (float)(ROUND - 1) * 2.f - 1.f) * 190.f, y = (float)j / (float)(HIGH - 1), end = mostf((fabsf(a) - 165.f) / 25.f, 0.f);
+        const float far = 0.07f + 0.003f * (a < 0.f ? -end : end) * (y * 2.f - 1.f), b = a * (float)M_PI / 180.f;
+        PUSH(m, r.at, v3(far * cosf(b), far * sinf(b), y * 0.1f));
+        PUSH(m, r.uvs, ((V2){{(float)i / (float)(ROUND - 1), y}}));
+        PUSH(m, r.slack, 0.2f);
+        PUSH(m, r.hold, y > 0.95f ? 1.f : hold);
+        if (!i || !j) continue;
+        const uint32_t v = i * HIGH + j;
+        PUSH(m, r.tris, (Tri){{v - HIGH - 1, v - 1, v}});
+        PUSH(m, r.tris, (Tri){{v - HIGH - 1, v, v - HIGH}});
+    }
+    return r;
+}
 static void filled(Shelf1 *s) {
     mem_open(&s->m);
     s->files = (Kepts){0};
@@ -111,6 +129,9 @@ static void filled(Shelf1 *s) {
     keep(s, "hung.npz", &hung);
     const Rag held = loose(m, 21, 0.05f);
     keep(s, "held.npz", &held);
+    const Rag lap = lapped(m, 0.9f), tight = lapped(m, 0.99f);
+    keep(s, "lap.npz", &lap);
+    keep(s, "tight.npz", &tight);
     // To one side of the ball, and beside it.
     for (int k = 0; k < 2; k++) {
         Rag off = rag;
@@ -148,6 +169,7 @@ static int falls(Shelf1 *s) {
         {"{\"path\": \"cm.npz\", \"scale\": 0.01, \"floor\": -0.3}", 325, NULL, -30.1, 20.},
         {"{\"path\": \"rag.glb\", \"on\": [\"ball.npz\"], \"floor\": -0.2}", 625, NULL, -0.2, 0.21},
         {"{\"path\": \"off.npz\", \"on\": [\"ball.npz\"], \"floor\": -0.2, \"rough\": true}", 625, "slid off ball.npz", -0.21, 0.1},
+        {"{\"path\": \"lap.npz\"}", 2016, "go through each other", -0.1, 0.2},
         {"{\"path\": \"past.npz\", \"on\": [\"ball.npz\"], \"rough\": true}", 625, "fell past all", -100., 0.1},
     };
     int bad = 0;
@@ -239,6 +261,7 @@ static int refused(Shelf1 *s) {
         {"t", "{\"through\": [[0, 0, 1], [0, 0]], \"on\": \"ball.npz\"}", "place 1"}, {"t", "{\"through\": [[0, 0, 1], [0, 0, 1]], \"on\": \"ball.npz\"}", "are one"}, {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]]}", "on is"},
         {"t", "{\"through\": [[0, 0, 1], [0, 1, 1]], \"on\": \"ball.npz\", \"wide\": -1}", "metres"}, {"r", "{\"path\": \"ball.npz\", \"on\": \"ball.npz\"}", "no array o"}, {"r", "{\"path\": \"rag.glb\", \"on\": \"ball.npz\"}", "is no .npz"},
         {"r", "{\"on\": \"ball.npz\"}", "path is an .npz"}, {"s", "{\"path\": \"three.npz\", \"floor\": 0.2}", NULL},
+        {"s", "{\"path\": \"tight.npz\"}", "go through each other as you laid it"},
     };
     int bad = 0;
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
