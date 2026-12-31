@@ -131,6 +131,41 @@ over_ = half_.v[half_.f][:, :, 2].min(1) > 0
 half_ = ra.Mesh(half_.v, half_.f[over_]).unwrap(512)
 half_.bake(ball(300), 512, want="normal")
 told("a cut edge does not set how far it looks", half_.told["cage"] < .1 * np.ptp(half_.v[:, 0]) and not half_.told.get("wrong"), str(half_.told))
+# What stands beside it in the heavy mesh is not its detail, though it hangs over it; what is laid on it is. Nobody says how far to look.
+def slab(at, half):
+    c = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float32) * half + at
+    q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return ra.Mesh(np.float32(c), [t for a, b, c_, d in q for t in ((a, b, c_), (a, c_, d))], mat="Body")
+plate = slab((0, 0, 0), (.1, .1, .01)).normals(sharp=50).unwrap(512)
+bare_ = ra.Mesh(plate.v, plate.f, mat="Body")
+got = plate.bake(bare_ + slab((.15, 0, .02), (.12, .05, .005)), 512, want="height mask")
+told("a neighbour over a part of it is not baked onto it", np.abs(got["height"]).max() < 1e-4 and not plate.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {plate.told}")
+got = plate.bake(bare_ + slab((.03, 0, .012), (.02, .02, .004)), 512, want="height mask")
+told("and what is laid on it is", abs(got["height"].max() - .006) < 1e-4, f"{got['height'].max() * 1e3:.2f} mm")
+# Two pieces of UVs that touch: said where the pictures differ over the line, once for one mesh, and not where they are alike.
+two = ra.Mesh(np.float32([[0, 0, 0], [.1, 0, 0], [.1, .1, 0], [0, .1, 0], [.2, 0, 0], [.3, 0, 0], [.3, .1, 0], [.2, .1, 0]]), [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7)], mat="Body",
+              uv=np.float32([[0, 0], [.5, 0], [.5, 1], [0, 0], [.5, 1], [0, 1], [.5, 0], [1, 0], [1, 1], [.5, 0], [1, 1], [.5, 1]]).reshape(4, 3, 2))
+def crowded(c):
+    two.bake(ra.Mesh(two.v, two.f, mat="Body", c=np.float32(c)), 256, want="color mask")
+    return [x for x in two.told.get("wrong", ()) if x.startswith("bake_room")]
+alike, first, again = crowded([[.5, .5, .5]] * 8), crowded([[1, 0, 0]] * 4 + [[0, 0, 1]] * 4), crowded([[1, 0, 0]] * 4 + [[0, 0, 1]] * 4)
+told("pieces that touch are told of where it shows, and once", not alike and len(first) == 1 and not again, f"{alike} {first} {again}")
+# A thin blade with a sharp rim, the heavy one's rows ending raggedly at it: the picture is of the side each pixel is on.
+def disc(rows, n):
+    a, k = np.arange(n) * 2 * np.pi / n, len(rows)
+    v = np.concatenate([np.stack([r * np.cos(a), r * np.sin(a), np.full(n, z) * s], -1) for s in (1, -1) for r, z in rows] + [[[0, 0, rows[0][1]], [0, 0, -rows[0][1]]]])
+    i, j = [x.ravel() for x in np.meshgrid(np.arange(k - 1), np.arange(n), indexing="ij")]
+    at = lambda i, j, s: np.where(i == k - 1, i * n + j % n, i * n + j % n + s * k * n)
+    f = [np.concatenate([np.stack([at(i, j, s), at(i + 1, j, s), at(i + 1, j + 1, s)], -1), np.stack([at(i, j, s), at(i + 1, j + 1, s), at(i, j + 1, s)], -1)])[:, ::1 - 2 * s] for s in (0, 1)]
+    f += [np.stack([np.full(n, 2 * k * n + s), s * k * n + np.arange(n), s * k * n + (np.arange(n) + 1) % n], -1)[:, ::1 - 2 * s] for s in (0, 1)]
+    return np.float32(v), np.concatenate(f)
+v, f = disc([(.05, .0004), (.085, .0004), (.1, 0.)], 64)
+thin = ra.Mesh(v, f, mat="Body").normals(sharp=50).unwrap(512)
+inner = .1 - .0001 - .0012 * (np.arange(400) * 7919 % 13 / 12)
+v, f = disc([(.05, .0004), (.09, .0004), (inner, .0004), (.1, 0.)], 400)
+got = thin.bake(ra.Mesh(v, f, mat="Body"), 512, want="normal mask")
+steep = (got["normal"][..., 2] < 128 + 127 * .64)[got["mask"] > 0].mean()
+told("a thin blade's rim is as its sides are, and no twisted rope", steep < .002, f"{steep * 100:.2f} % is steep")
 way = lambda x: (lambda y: y / np.linalg.norm(y, axis=-1, keepdims=True))(x / 127.5 - 1)
 angle = np.degrees(np.arccos((way(low.dented(small(b["p"]), normal=b["normal"])) * way(a["normal"])).sum(-1).clip(-1, 1)))[on]
 told("heights give the relief that triangles do", np.median(angle) < 1 and np.percentile(angle, 95) < 3, f"{np.median(angle):.2f} and {np.percentile(angle, 95):.2f} degrees")

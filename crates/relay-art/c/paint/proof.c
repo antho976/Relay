@@ -305,8 +305,35 @@ static void edges_told(Telling *t, Mem *own, const Floats *wides, float size) {
     tell(t, "bake_edge", say(t->m, "%s of hard edges (turned by up to %.0f degrees) lie inside a piece of the UVs, so a bright or dark line runs along them, wider from afar: %s", metres(t->m, all), worst, where(t->m, &l, 3)),
         p->door ? "cut the UVs there, as unwrap(size) does, or shade the edge round: normals(sharp=180)" : "cut the UVs at each hard edge and leave room there, or shade the edge round");
 }
-/// Pieces of the maker's own layout too near each other: a colour of one gets into the other as soon as the picture is made smaller, a hand's breadth from the eye.
-static void room_told(Telling *t, Mem *own, const Floats *wides, float size, unsigned threads) {
+/// How far the picture is another at a pixel than at one of another piece, 0 to 255.
+static int apart(const BakeProof *p, const BakePictures *these, uint32_t fa, size_t a, uint32_t fb, size_t b, const char **is) {
+    int far = 0;
+    for (size_t k = 0; k < these->n; k++) for (size_t c = 0; c < these->p[k].deep; c++) {
+        const int d = abs((int)these->p[k].p[a * these->p[k].deep + c] - (int)these->p[k].p[b * these->p[k].deep + c]);
+        if (d > far) { far = d; *is = these->p[k].is; }
+    }
+    if (these->n) return far;
+    *is = "normal";
+    if (p->picture) { for (int c = 0; c < 3; c++) { const int d = abs((int)p->picture[a].c[c] - (int)p->picture[b].c[c]); if (d > far) far = d; } return far; }
+    V3 way[2];
+    for (int k = 0; k < 2; k++) {
+        const size_t at = k ? b : a;
+        const uint32_t f = k ? fb : fa;
+        const float x = (float)(at % p->side) + .5f, y = (float)(at / p->side) + .5f;
+        V3 out, frame[3];
+        Spot there;
+        float up;
+        const Spot s = bake_spot(p->model, f, p->side, x, y, true, &out);
+        bake_frame(p->model, f, p->side, x, y, frame);
+        SPOT(way, k) = bake_reached(p->high, &s, out, &there, &up, NULL) ? bake_way_in(frame, there.n) : v3(0.f, 0.f, 1.f);
+    }
+    for (int c = 0; c < 3; c++) { const int d = (int)(fabsf(way[0].c[c] - way[1].c[c]) * 127.5f); if (d > far) far = d; }
+    return far;
+}
+/// Pieces of the maker's own layout too near each other: a colour of one gets into the other as soon as the picture is made smaller, a hand's breadth from the eye. Pieces may touch on
+/// purpose: where the picture goes on over the line as it was, or as good as, there is nothing to see.
+static void room_told(Telling *t, Mem *own, const Floats *wides, float size, const BakePictures *these, unsigned threads) {
+    enum { SHOWS = 40 };
     const BakeProof *p = t->p;
     const int want = p->side / 512 > 2 ? (int)(p->side / 512) : 2;
     size_t twice;
@@ -314,6 +341,8 @@ static void room_told(Telling *t, Mem *own, const Floats *wides, float size, uns
     Spotted marks = {0};
     int least_ = want;
     double all = 0., rim = 0.;
+    int most_ = 0;
+    const char *of = "";
     for (size_t y = 0; y < p->side; y++) for (size_t x = 0; x < p->side; x++) {
         const uint32_t a = f.p[y * p->side + x];
         if (a == NONE || !bake_high_laid(p->high, p->model->part ? p->model->part[a] : 0)) continue;
@@ -335,13 +364,18 @@ static void room_told(Telling *t, Mem *own, const Floats *wides, float size, uns
         const Spot s = bake_spot(p->model, a, p->side, (float)x + .5f, (float)y + .5f, true, NULL), o = bake_spot(p->model, f.p[other], p->side, (float)(other % p->side) + .5f, (float)(other / p->side) + .5f, true, NULL);
         // Two that lie side by side on the thing too have the same to show, or a hard edge between them, which is told as that.
         if (len(sub(s.p, o.p)) < AT(*wides, a) * (float)(near + 2) * 2.f) continue;
+        const char *is = "";
+        const int differs = apart(p, these, a, y * p->side + x, f.p[other], other, &is);
+        if (differs < SHOWS) continue;
+        if (differs > most_) { most_ = differs; of = is; }
         if (near < least_) least_ = near;
         all += 1.;
         PUSH(own, marks, ((OneSpot){s.p, AT(*wides, a), 0.f}));
     }
-    if (all < 12. || all < rim * .01) return;
+    // A few where a side runs steeply off are no more to be seen than its own last pixels.
+    if (all < 12. || all < rim * .15) return;
     const Places l = places_of(own, &marks, size * .15f);
-    tell(t, "bake_room", say(t->m, "pieces of its UVs lie %s, along %.0f pixels: what is on one shows on the other as soon as the picture is seen smaller, at %s", least_ ? say(t->m, "%d pixel%s apart", least_, least_ > 1 ? "s" : "") : "side by side with nothing between", all, where(t->m, &l, 3)),
+    tell(t, "bake_room", say(t->m, "pieces of its UVs with other pictures on them (%s, by up to %d of 255) lie %s, along %.0f pixels: what is on one shows on the other as soon as the picture is seen smaller, at %s", of, most_, least_ ? say(t->m, "%d pixel%s apart", least_, least_ > 1 ? "s" : "") : "side by side with nothing between", all, where(t->m, &l, 3)),
         say(t->m, p->door ? "%zu pixels between pieces, as unwrap(%zu) leaves them" : "%zu pixels between pieces at %zu", p->side / 256 > 2 ? p->side / 256 : 2, p->side));
 }
 static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, float usual, const Grains *grains) {
@@ -376,10 +410,14 @@ static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, fl
     }
     if (lost > area * .005) {
         const Places l = places_of(own, &gone, size * .15f);
-        tell(t, "bake_miss", say(t->m, "%s: on %s of it (%.2g cm2) there is nothing of high= within %s, so it stays flat there: %s", name, share_said(t->m, lost / area), lost * 1e4, metres(t->m, (double)bake_cage(p->high)), where(t->m, &l, 3)),
+        tell(t, "bake_miss", say(t->m, "%s: on %s of it (%.2g cm2) there is nothing of high= %s, so it stays flat there: %s", name, share_said(t->m, lost / area), lost * 1e4, bake_high_by_place(p->high) ? "over or under it" : say(t->m, "within %s", metres(t->m, (double)bake_cage(p->high))), where(t->m, &l, 3)),
             "draw the light mesh in to where the heavy one ends, or give it what is missing; cage= only where it lies farther out than that");
     }
-    if (over > area * .003) {
+    if (over > area * .003 && bake_high_by_place(p->high)) {
+        const Places l = places_of(own, &odd, size * .15f);
+        tell(t, "bake_far", say(t->m, "%s: %s of it is of detail that lies up to %s off the light mesh, which a picture shows as flat: %s", name, share_said(t->m, over / area), metres(t->m, l.n ? l.p[0].far : 0.), where(t->m, &l, 3)),
+            "draw the light mesh out to it there");
+    } else if (over > area * .003) {
         const Places l = places_of(own, &odd, size * .15f);
         tell(t, "bake_far", say(t->m, "%s: %s of it takes its detail from %s away, where %s is usual, so it is likely another place's: %s", name, share_said(t->m, over / area), metres(t->m, l.n ? l.p[0].far : 0.), metres(t->m, (double)high), where(t->m, &l, 3)),
             "bring the light mesh nearer to the heavy one there, or a smaller cage=");
@@ -471,6 +509,17 @@ BakeFlaws bake_overlaid(Mem *m, const Model *model, Ids faces, size_t side, cons
     mem_close(&own);
     return out;
 }
+BakeFlaws bake_crowded(Mem *m, const BakeProof *p, BakePictures these, unsigned threads) {
+    Mem own;
+    mem_open(&own);
+    Telling t = {.m = m, .p = p};
+    Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
+    mesh_box(p->model->mesh, &box);
+    const Floats wides = widths(&own, p->model, p->side);
+    if (these.n) room_told(&t, &own, &wides, len(sub(box.hi, box.lo)), &these, threads);
+    mem_close(&own);
+    return t.out;
+}
 BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads) {
     enum { ASKED = 160000, A_PART = 240 };
     Mem own;
@@ -522,7 +571,7 @@ BakeFlaws bake_proved(Mem *m, const BakeProof *p, unsigned threads) {
     share(grains.n, 4, threads, grain_some, &g);
     const float usual = middle(&own, &all);
     for (uint32_t k = 0; k < parts; k++) if (bake_high_laid(p->high, k)) part_told(&t, &own, &w.out, k, usual, &g.of);
-    if (p->kept) { edges_told(&t, &own, &wides, size); room_told(&t, &own, &wides, size, threads); }
+    if (p->kept) { edges_told(&t, &own, &wides, size); if (!p->door) room_told(&t, &own, &wides, size, &(BakePictures){0}, threads); }
     mem_close(&own);
     return t.out;
 }

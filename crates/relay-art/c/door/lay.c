@@ -272,12 +272,15 @@ const char *door_bake(Door *d) {
         both = both_of(d, high, low, &mats, &lows);
         h = bake_high(m, &both, (uint32_t)lows.n, low, (float)cage, d->threads);
         float missed = 0.f;
-        hits = bake_under(m, &model, h, faces, side, d->threads, &missed);
+        hits = bake_under(m, &model, h, faces, side, want[W_NORMAL], d->threads, &missed);
         // Where the light mesh stood in for itself nothing was found either.
         size_t own = 0, all_ = 0;
         for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE) { all_++; own += hits.p[i].face != NONE && hits.p[i].face >= faces_of(high); }
         jot_set(m, d->say, "missed", jot_real(m, round(((double)missed + (double)own / (double)(all_ ? all_ : 1)) * 1e4) / 1e4));
-        jot_set(m, d->say, "cage", jot_real(m, round((double)bake_cage(h) * 1e5) / 1e5));
+        // As far out as anything was found that is in the pictures: a cage= of that finds it again.
+        float out = 0.f;
+        for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE && hits.p[i].face < faces_of(high)) out = mostf(out, bake_cage(h) - hits.p[i].t);
+        jot_set(m, d->say, "cage", jot_real(m, ceil((double)(cage > 0. ? (float)cage : out) * 1e5) / 1e5));
         proved(d, &model, h, faces, side, high, low, &lows);
     }
     if (l.said.overlaps) { const BakeFlaws twice = bake_overlaid(m, &model, faces, side, lows.p); flawed(d, &twice); }
@@ -309,6 +312,7 @@ const char *door_bake(Door *d) {
     if (want[W_MAT]) door_give(d, "mat", r.mat = ROOM(int32_t, px), side, side, 1, 'i', 4);
     if (want[W_MASK]) door_give(d, "mask", r.mask = ROOM(uint8_t, px), side, side, 1, 'u', 1);
     share(side, 8, d->threads, rows, &r);
+    BakePictures shaded = {0};
     if (rays.n) {
         const Probes got = bake_probes_last(m, &model, h, rays, side > 512 ? side / 2 : side, d->threads);
         for (size_t i = 0; i < got.n; i++) for (size_t k = 0; k < rays.n; k++) {
@@ -316,9 +320,19 @@ const char *door_bake(Door *d) {
             Shading s = {.of = &got.p[i].small, .from = &from, .side = side, .to = ROOM(uint8_t, px)};
             share(side, 8, d->threads, shade_rows, &s);
             door_give(d, shades.p[k], s.to, side, side, 1, 'u', 1);
+            PUSH(m, shaded, ((BakePicture){shades.p[k], s.to, 1}));
             if (rays.p[k].is == F_EDGE || (own.p[k] && rays.p[k].is != F_AO)) reached(d, &model, h, &rays.p[k], shades.p[k], &got.p[i].small, side, (double)l.said.density);
         }
     }
-    if (h) bake_high_bare(h);
+    if (h) {
+        BakePictures these = {0};
+        if (r.normal) PUSH(m, these, ((BakePicture){"normal", r.normal, 3}));
+        if (r.color) PUSH(m, these, ((BakePicture){"color", r.color, 3}));
+        for (size_t k = 0; k < shaded.n; k++) PUSH(m, these, shaded.p[k]);
+        const BakeProof p = {.model = &model, .high = h, .faces = faces, .side = side, .kept = true, .door = true};
+        const BakeFlaws near = bake_crowded(m, &p, these, d->threads);
+        flawed(d, &near);
+        bake_high_bare(h);
+    }
     return NULL;
 }
