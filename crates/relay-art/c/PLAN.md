@@ -511,6 +511,11 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   finding from 10 cm a second only). A coat over a breastplate lets the trousers show in a long stride, 12 cm2 at the thigh: it is settled on what is
   under it for each frame, evened out, and settled once more (flex/shapes.c, `swung_some`), and that is not enough there.
 
+## Faces (31 Dec 2026, art-c-faces2)
+- `ra.face` (door/relay_art.py) measures a maker's own head against `_FACE`. Read there: NIOSH's table 8, MediaPipe's and OpenFace's mean faces. Quoted from memory, for their pages refuse to be read: Arnett's
+  depths, Hertel's measure, and that the ear lies half way (ANSUR 1988): a better table goes in there. People drawn by dice from NIOSH's spreads: 2 to 3 in 100 are told a line.
+- Not seen by it: cheekbones, a jaw's corner, how round a nose's ridge or a lip's edge is, a groove at the temple, whether a woman looks one. A face it is silent about may be a bad one.
+
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
 - gpu/spirv/ (the Rust's shaders as wgpu gives them) is only what gpu/glsl/held.sh holds the GLSL to since 28 Dec 2026: 20 made-up scenes on an RTX 4070 word for

@@ -13,7 +13,6 @@ f.clip("Idle", loop=True).idle(4, stance="relaxed")
 render("mara", of={"of": "SK_Mara", "clip": "Idle"}, light="soft", floor="#3b332c", background="#2a2622", size=[800, 1200],
        camera=[{"name": "whole", "turn": -20, "tilt": 4}, {"name": "face", "on": "head", "near": .25, "turn": -25}])
 ```
-relay-art build x.star, then render x.star name=mara draft=true: small and quick; film x.star clip=Idle: the move in clay, before anything is painted.
+relay-art build x.star, then render x.star name=mara draft=true: quick; film x.star clip=Idle: the move in clay.
 A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its fur too. A prop: art_spec("core").
-What costs first-timers a round: metres everywhere (a lock of hair is .01, not 1); clothes in the order they are put on; a cape
-or a sash hangs with f.add(.., swing=True), a skirt by itself; f.gloves(..) before f.grip(..); a face or a hand is judged close, camera={"on": "head", "near": .2}.
+Metres everywhere; clothes in the order they are put on; a cape or a sash hangs with f.add(.., swing=True), a skirt by itself; f.gloves(..) before f.grip(..).

@@ -36,6 +36,8 @@ A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Eyelids round a ball of radius r at p: o = ra.one_skin({"head": m, "lids": ra.solid.ball(1.3 * r, at=p)}, r=.3 * r); o = o.cut(ra.solid.ball(1.03 * r, at=p)).cut(slit), slit a flat box
   or lens before it, r high; the eye itself: eyes
+A human face of your own: ra.face({"eye_l": p, "eye_r": p, "mouth_l": .., "ear_l": .., "chin": ..}, bare_head, ball=r)  what no grown human has, in depth above all, and what to move; a stylised one: drawn=True
+  A face that fits from the front may be flat: m.view(["front", [35, 0], "left"], near=[..], overlay="clay")
 m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: textures   m.point_ways() to push points along   ra.read("x.glb") with looks and bones
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 m + card: together as they are, open sheets too; join wants closed ones
