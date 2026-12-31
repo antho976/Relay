@@ -39,6 +39,7 @@ mod promo;
 mod rebuild;
 mod recs;
 mod recs_staff;
+mod rest;
 mod sources;
 mod squeeze;
 mod store;
@@ -132,6 +133,8 @@ fn main() {
         started: autopilot::now_ms(),
         beat: Default::default(),
         suwa_down_since: Default::default(),
+        trouble: Default::default(),
+        listing: Default::default(),
         novels: novel::Mem::new(var("LEAF_NOVEL_AHEAD", "30").parse().unwrap_or(30)),
     });
     ctx.restore_pauses();

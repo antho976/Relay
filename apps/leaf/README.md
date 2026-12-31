@@ -57,7 +57,11 @@ phone (Leaf) ──https──▶ anthobot.bid/leaf ──Cloudflare Tunnel─�
   every source and pins the series to the one you can read the most chapters of in a row; each
   series is refreshed every 6 h and keeps the chapter after the last one read downloaded, and
   once a day the other sources are compared, moving a series when yours is down to its last few
-  chapters in a row and another has more, or when yours failed three refreshes. The hourly pass
+  chapters in a row and another has more, or when yours failed three refreshes. Every copy found
+  is linked, so a chapter its own source won't send is read from another; a series on one source
+  alone is searched for under more of its names, and again after 3, 6 and 12 h when a source
+  didn't answer. A chapter nobody sends is left alone a few minutes (`rest.rs`), and a source that
+  failed three series in a row is not asked for the rest of that pass. The hourly pass
   is spread out: at most a sixth of the series refreshed (oldest first) and a 24th compared, so
   ~170 series never become a burst. AniList gives
   each series its other titles, so a source that names it differently is still found (MangaDex's

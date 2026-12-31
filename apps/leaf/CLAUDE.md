@@ -65,6 +65,21 @@ straight to Suwayomi. An error starting with `PAUSED` is not the source's failur
 toward moving a series. Chapter pictures come only from Suwayomi's downloaded files. Tests of
 these rules pass time in; none sleep.
 
+A source that is down is not asked again and again (2026-12-31, the owner: "252 request instead of
+the 60"; `rest.rs`): a chapter no copy sends rests 1, 2, then 5 minutes and is refused from here
+meanwhile, one ask at a time fetches its list, and a failed page never throws the list away more
+than once. After three failed pages another copy with as many pages takes over. The phone asks for
+a refused chapter three times, then shows Retry (`reader::REFUSED_RETRY_NS`). In a pass, a source
+that failed three series in a row is not asked for the rest (`DOWN_AFTER`), and failing series take
+at most half the pass's places. Pages go to the phone through `Ctx::page_for`, not `page_out`.
+
+Two sources for every series, where there are two (the owner, 2026-12-31: "one is too thin"): a
+second is linked (`add_link`), never moved to for that alone. `backs_up` says whether a copy could
+take over; a series without one is searched for under six names, again after 3, 6 and 12 h if a
+source was silent (`thin:{id}`), and at once when a chapter of it won't come (`wants_backup`, at
+most every 3 h). All in the background lane. A series whose source is paused is still compared:
+that asks only the others.
+
 Every source has ceilings below what its provider publishes, and modest ones where it publishes
 nothing (`budget::limits_for`, tested against the published numbers): per second and per minute for
 both lanes together, with pictures, page lists and the rest counted apart, and a day's share for the

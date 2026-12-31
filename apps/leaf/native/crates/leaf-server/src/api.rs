@@ -72,7 +72,7 @@ use leaf_proto::{AnilistToken, AppLatest, Bell, ChapterRead, DownloadIds, Follow
 use serde::Serialize;
 use tiny_http::{Header, Method, Request, Response};
 
-use crate::autopilot::{Ctx, NO_SUCH_PAGE, Scope, log};
+use crate::autopilot::{Ctx, Scope, log};
 use crate::promo::PageOut;
 
 pub struct Api {
@@ -248,6 +248,15 @@ impl Api {
         let _ = req.respond(reply);
     }
 
+    /// A chapter that didn't come, of a series with no other copy: one is looked for now, off this
+    /// request (`Ctx::wants_backup`: once in a while).
+    fn look_for_backup(&self, chapter: i64) {
+        if let Some(id) = self.ctx.wants_backup(chapter) {
+            let c = self.ctx.clone();
+            std::thread::spawn(move || crate::watch::guard(&c, "looking for another source", || c.compare_now(id)));
+        }
+    }
+
     fn route(&self, method: &Method, parts: &[&str], url: &str, body: &str) -> Reply {
         let ctx = &self.ctx;
         let id = |i: usize| parts.get(i).and_then(|s| s.parse::<i64>().ok());
@@ -408,20 +417,16 @@ impl Api {
                     .map(|n| json(&serde_json::json!({ "ok": true, "marked": n })))
             }
             (Method::Get, ["v1", "chapters", _, "pages"]) => {
-                id(2).ok_or("bad id".to_string()).and_then(|c| ctx.pages(c).map(|p| json(&Pages { chapter_id: c, count: p.urls.len() as u32 })))
+                id(2).ok_or("bad id".to_string()).and_then(|c| ctx.pages(c).inspect_err(|_| self.look_for_backup(c)).map(|p| json(&Pages { chapter_id: c, count: p.urls.len() as u32 })))
             }
             (Method::Get, ["v1", "chapters", _, "pages", _]) => {
                 let (Some(c), Some(n)) = (id(2), id(4)) else { return fail(400, "bad page") };
                 let skip = query_param(url, "promo").as_deref() != Some("1");
-                let got = ctx.page_out(c, n.max(0) as u32, skip);
-                // The phone asks again; the list is fetched afresh, from another source if this one
-                // keeps refusing. Not for a page past the list's end: that is the phone's count out
-                // of date, and asking the sites again for it turned one chapter over between three
-                // of them, page by page (2026-11-26).
-                if let Err(e) = &got
-                    && e != NO_SUCH_PAGE
-                {
-                    ctx.forget_pages(c);
+                // How it went is noted (`rest.rs`): another copy takes over, or it is left alone a
+                // while, so a source that is down is not asked again for every page.
+                let got = ctx.page_for(c, n.max(0) as u32, skip);
+                if got.is_err() {
+                    self.look_for_backup(c);
                 }
                 got.map(|p| match p {
                     PageOut::Bytes(b, k) => match crate::squeeze::page(&b) {

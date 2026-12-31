@@ -937,6 +937,8 @@ mod fake {
         pub progress: Vec<(i64, leaf_proto::Progress)>,
         pub counts: HashMap<i64, u32>,
         pub fail_counts: HashSet<i64>,
+        /// Chapters no source sends: `500` with the server's words, as leaf-server answers.
+        pub refused: HashSet<i64>,
         pub fail_pages: HashSet<i64>,
         /// Answers that were only "nothing changed" (`304`).
         pub unchanged: usize,
@@ -1036,6 +1038,7 @@ mod fake {
                     let id: i64 = id.parse().unwrap_or(0);
                     match st.counts.get(&id) {
                         Some(n) if !st.fail_counts.contains(&id) => (200, "application/json", format!("{{\"chapter_id\":{id},\"count\":{n}}}").into_bytes()),
+                        _ if st.refused.contains(&id) => (500, "application/json", br#"{"error":"HTTP error 522"}"#.to_vec()),
                         _ => (503, "text/plain", b"busy".to_vec()),
                     }
                 }
@@ -1500,6 +1503,31 @@ fn a_chapter_whose_length_will_not_come_is_not_asked_for_every_frame() {
     fake.state.lock().unwrap().fail_counts.clear();
     fake.state.lock().unwrap().counts.insert(1001, 3);
     t += 60_000_000_000;
+    assert!(until(&mut app, &mut t, 3.0, |a| a.reader.as_ref().is_some_and(|r| r.count(0) == Some(3))), "the length came");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_chapter_no_source_sends_is_asked_for_a_few_times_then_waits_for_retry() {
+    let (mut app, mut t, dir) = app("reader-given-up");
+    let fake = fake::Fake::start();
+    fake.state.lock().unwrap().refused.insert(1001);
+    app.server = Some(fake.server());
+    app.images.set_server(app.server.clone());
+    app.open_chapter(&comic(1, &[0, 4]), 0, 0);
+    // Two hours with the chapter open.
+    for _ in 0..120 {
+        for _ in 0..4 {
+            step(&mut app, &mut t);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        t += 60_000_000_000;
+    }
+    assert_eq!(fake.hits("/v1/chapters/1001/pages"), 3, "asked, and twice more");
+    fake.state.lock().unwrap().counts.insert(1001, 3);
+    // Retry, under the words.
+    let y = reader(&app).top_pad + 64.0 + 210.0 - 10.0 + 64.0;
+    tap(&mut app, &mut t, WIDTH / 2.0, y);
     assert!(until(&mut app, &mut t, 3.0, |a| a.reader.as_ref().is_some_and(|r| r.count(0) == Some(3))), "the length came");
     let _ = std::fs::remove_dir_all(dir);
 }

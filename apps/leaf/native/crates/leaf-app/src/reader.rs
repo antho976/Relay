@@ -97,7 +97,10 @@ impl EndExtras {
 /// A chapter whose length did not come is asked again after this long, doubling each time up to
 /// [`COUNT_RETRY_MAX_NS`]: never once a frame.
 const COUNT_RETRY_NS: u64 = 5_000_000_000;
-const COUNT_RETRY_MAX_NS: u64 = 60_000_000_000;
+const COUNT_RETRY_MAX_NS: u64 = 300_000_000_000;
+/// One no source sent is asked for again after each of these, then only by hand (Retry): every
+/// ask asks every source (2026-12-31).
+const REFUSED_RETRY_NS: [u64; 2] = [30_000_000_000, 120_000_000_000];
 
 pub struct Reader {
     pub series: i64,
@@ -133,7 +136,7 @@ pub struct Reader {
     end_ns: Option<u64>,
     gate: ProgressGate,
     /// The status bar's height (with the bars hidden, the camera cut-out's): headings keep clear of it.
-    top_pad: f32,
+    pub(crate) top_pad: f32,
     /// `top_pad` was read once: from then on it only shrinks, so the bars showing with the
     /// overlay never push the strip down.
     top_read: bool,
@@ -592,7 +595,14 @@ impl Reader {
 
     /// Back online: the lengths that didn't come are asked for at once.
     pub fn retry_counts(&mut self) {
-        for f in self.count_failed.values_mut() {
+        for (_, f) in self.count_failed.iter_mut().filter(|(i, _)| !self.count_refused.contains(i)) {
+            *f = (0, 0);
+        }
+    }
+
+    /// Retry tapped on a chapter given up on: asked for now, its tries starting over.
+    fn retry_count(&mut self, i: usize) {
+        if let Some(f) = self.count_failed.get_mut(&i) {
             *f = (0, 0);
         }
     }
@@ -621,8 +631,12 @@ impl Reader {
                 // Asked again a little later, if it is still near then; each failure waits longer.
                 None => {
                     let tries = self.count_failed.get(&i).map_or(0, |f| f.1) + 1;
-                    let wait = (COUNT_RETRY_NS << (tries - 1).min(4)).min(COUNT_RETRY_MAX_NS);
-                    self.count_failed.insert(i, (now_ns + wait, tries));
+                    let at = if self.count_refused.contains(&i) {
+                        REFUSED_RETRY_NS.get(tries as usize - 1).map_or(u64::MAX, |w| now_ns + w)
+                    } else {
+                        now_ns + (COUNT_RETRY_NS << (tries - 1).min(6)).min(COUNT_RETRY_MAX_NS)
+                    };
+                    self.count_failed.insert(i, (at, tries));
                 }
             }
         }
@@ -877,7 +891,9 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
         if r.local.is_none() && c < r.chapters.len() && r.counts[c].is_none() {
             match r.count_failed.get(&c) {
                 Some(&(at, _)) if now < at => {
-                    app.wake_at(at);
+                    if at != u64::MAX {
+                        app.wake_at(at);
+                    }
                     continue;
                 }
                 Some(_) => {
@@ -939,6 +955,8 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     app.images.trim(&keep);
     // Draw the strip.
     let mut retry = false;
+    // A chapter's length, asked for again by hand.
+    let mut recount: Option<usize> = None;
     // A failed page's "Other source": the chapter from another copy of the work.
     let mut elsewhere: Option<i64> = None;
     let mut to_series = false;
@@ -984,7 +1002,22 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
                             c.text("It opens once you're back online", WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
                         } else if r.count_failed.contains_key(&ci) {
                             c.text(&format!("Chapter {} didn't open", logic::num(ch.number)), WIDTH / 2.0, mid - 12.0, Text::new(ty::BODY, t::INK2).center());
-                            let why = if r.count_refused.contains(&ci) { "None of its sources sent it. Trying again soon" } else { "Trying again in a moment" };
+                            let given_up = r.count_failed.get(&ci).is_some_and(|f| f.0 == u64::MAX);
+                            let why = match (r.count_refused.contains(&ci), given_up) {
+                                (_, true) => "None of its sources has it right now",
+                                (true, _) => "None of its sources sent it. Trying again soon",
+                                _ => "Trying again in a moment",
+                            };
+                            if given_up {
+                                let (kw, kh) = (120.0, 40.0);
+                                let (kx, ky) = (WIDTH / 2.0 - kw / 2.0, mid + 44.0);
+                                let kt = Text::new(ty::UI, t::INK).semi().center();
+                                c.rect(kx, ky, kw, kh, t::KEY_R, t::S2);
+                                c.text("Retry", kx + kw / 2.0, ky + (kh - kt.lh()) / 2.0, kt);
+                                if keys && ui.tapped(kx, ky, kw, kh) {
+                                    recount = Some(ci);
+                                }
+                            }
                             c.text(why, WIDTH / 2.0, mid + 14.0, Text::new(ty::CAPTION, t::INK3).center());
                         } else {
                             c.text(&format!("Opening chapter {}", logic::num(ch.number)), WIDTH / 2.0, mid, Text::new(ty::UI, t::INK3).center());
@@ -1459,6 +1492,9 @@ fn frame(app: &mut App, r: &mut Reader, dt: f32) -> (bool, Leave, Option<PageAct
     }
     if retry {
         app.images.retry_failed();
+    }
+    if let Some(c) = recount {
+        r.retry_count(c);
     }
     if let Some(c) = elsewhere {
         page_act = Some(PageAct::Elsewhere(c));
