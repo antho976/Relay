@@ -64,6 +64,8 @@ int main(int argc, char **argv) {
     // Several topics at once, each one time; a second page alone; every page named by `More:` is there, and the first ends with that line.
     Text clay, photo, both = told_answer(&m, jot_t(" clay, photo statue"));
     if (!told_topic(jot_t("clay"), &clay) || !told_topic(jot_t("Photo"), &photo) || both.n > clay.n + photo.n + 40 || both.n < clay.n + photo.n) { puts("two topics are not two topics"); return 1; }
+    const Text mixed = told_answer(&m, jot_t("clay photo zzz real"));
+    if (mixed.n < clay.n + photo.n + 100 || jot_find(mixed, "No topic: zzz") == SIZE_MAX || jot_find(mixed, "== real") == SIZE_MAX) { puts("a word that is no topic costs the pages beside it"); return 1; }
     size_t deep = 0;
     for (size_t from = 0, i = 0; i <= names.n; i++) {
         if (i < names.n && names.p[i] != ',') continue;
