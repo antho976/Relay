@@ -2,7 +2,7 @@ Your own mesh as cloth: the same points, order and UVs come back, fallen. Metres
 np.savez("w/sack.npz", v=V, f=F, uv=UV, pin=[0, 9])
 r = json.loads(check_output(["relay-art", "settle", "w/sack.npz", "on=w/arm.glb", "rough=true"]))
 V = np.load(r["out"])["v"]      # rough: a second or two, the same outline, other folds
-By point, optional: pin; slack .05 a twentieth more (np.full(n, .05)); stiff, weight times the fabric's; press N/m2; packed: filled that far under; rest: as cut. seams (k, 2); cords:
+By point, optional: pin; slack .05 a twentieth more (np.full(n, .05)); stiff, weight times the fabric's; press N/m2; packed: filled that far under; rest: as cut; hold: kept where it lies, 0 free .. 1 fixed: with slack it folds there. seams (k, 2); cords:
 points, -1 between; tight: .1 shorter.
 Also fabric="linen" thick finer=1 floor=0 gap scale=.01; data= has the arrays of a .glb. r["wrong"]: what, point, at.
 relay-art taut '{"through": [[x, y, z], ..], "on": [..], "wide": .03, "out": "w/l.npz"}'  drawn tight: p, n, off, along

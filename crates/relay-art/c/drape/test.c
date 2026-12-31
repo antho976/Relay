@@ -1,13 +1,16 @@
 // A maker's mesh as cloth, lines drawn taut and rays, asked for in words as a maker asks, with files made here.
 //   test falls        open, closed, sewn, corded, pinned, finer and thick: what comes back is what went in but for where it lies, the same on one thread and on seven
+//   test held         more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
 //   test refused      each thing that cannot be done is told in the words that say what to do
 //   test taut         a line round a ball is as long as it has to be, and rays meet the ball where it is
 //   test spoilt <n>   n files and asks with some of their bytes others: each is answered or refused
 // run: falls
+// run: held
 // run: refused
 // run: taut
 // run: spoilt 150
 // threads: falls
+// threads: held
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +29,7 @@ static const char *reads(void *of, Mem *m, const char *path, Bytes *out) {
 }
 static uint32_t next(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 
-typedef struct { V3s at; Tris tris; V2s uvs; Floats press; Ids pin, cords; Edges seams; } Rag;
+typedef struct { V3s at; Tris tris; V2s uvs; Floats press, slack, hold; Ids pin, cords; Edges seams; } Rag;
 static Rag sheet(Mem *m, uint32_t n, float wide_, float high) {
     Rag r = {0};
     for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j < n; j++) {
@@ -55,15 +58,28 @@ static Rag ball(Mem *m, uint32_t n, float r, float high, uint32_t from) {
     return o;
 }
 static void keep(Shelf1 *s, const char *name, const Rag *r) {
-    ImportArray a[8] = {
+    ImportArray a[10] = {
         {.name = "v", .p = (const uint8_t *)r->at.p, .rows = r->at.n, .deep = 1, .each = 3, .kind = 'f', .size = 4}, {.name = "f", .p = (const uint8_t *)r->tris.p, .rows = r->tris.n, .deep = 1, .each = 3, .kind = 'u', .size = 4},
         {.name = "uv", .p = (const uint8_t *)r->uvs.p, .rows = r->uvs.n, .deep = 1, .each = 2, .kind = 'f', .size = 4}};
     size_t n = 3;
     if (r->press.n) a[n++] = (ImportArray){.name = "press", .p = (const uint8_t *)r->press.p, .rows = r->press.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
+    if (r->slack.n) a[n++] = (ImportArray){.name = "slack", .p = (const uint8_t *)r->slack.p, .rows = r->slack.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
+    if (r->hold.n) a[n++] = (ImportArray){.name = "hold", .p = (const uint8_t *)r->hold.p, .rows = r->hold.n, .deep = 1, .each = 1, .kind = 'f', .size = 4};
     if (r->pin.n) a[n++] = (ImportArray){.name = "pin", .p = (const uint8_t *)r->pin.p, .rows = r->pin.n, .deep = 1, .each = 1, .kind = 'u', .size = 4};
     if (r->cords.n) a[n++] = (ImportArray){.name = "cords", .p = (const uint8_t *)r->cords.p, .rows = r->cords.n, .deep = 1, .each = 1, .kind = 'i', .size = 4};
     if (r->seams.n) a[n++] = (ImportArray){.name = "seams", .p = (const uint8_t *)r->seams.p, .rows = r->seams.n, .deep = 1, .each = 2, .kind = 'u', .size = 4};
     PUSH(&s->m, s->files, ((Kept){name, import_npz_of(&s->m, a, n)}));
+}
+/// A sheet that stands, with a tenth more cloth than that, fast above and below and softly held between.
+static Rag loose(Mem *m, uint32_t n, float hold) {
+    Rag r = sheet(m, n, 0.4f, 0.f);
+    for (size_t i = 0; i < r.at.n; i++) {
+        const float y = AT(r.at, i).c[1];
+        AT(r.at, i) = v3(AT(r.at, i).c[0], 0.f, y);
+        PUSH(m, r.slack, 0.1f);
+        PUSH(m, r.hold, fabsf(y) > 0.189f ? 1.f : hold);
+    }
+    return r;
 }
 static void filled(Shelf1 *s) {
     mem_open(&s->m);
@@ -93,6 +109,8 @@ static void filled(Shelf1 *s) {
     Rag hung = sheet(m, 21, 0.6f, 0.f);
     for (uint32_t i = 0; i < 21; i++) { PUSH(m, hung.pin, i * 21); PUSH(m, hung.cords, i * 21 + 10); }
     keep(s, "hung.npz", &hung);
+    const Rag held = loose(m, 21, 0.05f);
+    keep(s, "held.npz", &held);
     // To one side of the ball, and beside it.
     for (int k = 0; k < 2; k++) {
         Rag off = rag;
@@ -166,6 +184,47 @@ static int falls(Shelf1 *s) {
         mem_close(&own);
     }
     printf("falls: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
+    return bad != 0;
+}
+static int held(void) {
+    static const struct { uint32_t n; float hold; } ALL[] = {{41, 0.05f}, {81, 0.05f}, {61, 0.05f}, {41, 0.5f}};
+    double deep[4] = {0}, bent[4] = {0};
+    int bad = 0;
+    for (size_t i = 0; i < 4; i++) {
+        Mem own;
+        mem_open(&own);
+        Shelf1 with = {.files = {0}};
+        mem_open(&with.m);
+        const uint32_t n = ALL[i].n;
+        const Rag r = loose(&own, n, ALL[i].hold);
+        keep(&with, "x.npz", &r);
+        const Json ask = read_ask(&own, "{\"path\": \"x.npz\"}");
+        DrapeAnswer a[2] = {0};
+        DrapeFile f;
+        const char *why = NULL;
+        for (int k = 0; k < 2 && !why; k++) why = drape_asked(&own, &ask, &(DrapeAsker){reads, NULL, &with, k ? 7u : 1u}, &a[k]);
+        if (why || (why = drape_read(&own, a[0].file.p, a[0].file.n, false, 1., &f))) { printf("held %u: %s\n", n, why); bad++; goto next; }
+        if (a[0].file.n != a[1].file.n || memcmp(a[0].file.p, a[1].file.p, a[0].file.n)) { printf("held %u: another on seven threads\n", n); bad++; }
+        if (a[0].wrong.n && !strstr(AT(a[0].wrong, 0).what, "finer=")) { printf("held %u: %s\n", n, AT(a[0].wrong, 0).what); bad++; }
+        double most_ = 0., past = 0.;
+        for (size_t v = 0; v < f.at.n; v++) {
+            const D3 off = dsub(AT(f.at, v), wide(AT(r.at, v)));
+            most_ = most(most_, dlen(off));
+            if (AT(r.hold, v) == 1.f) past = most(past, dlen(off));
+            deep[i] += off.c[1] * off.c[1] / (double)f.at.n;
+        }
+        deep[i] = sqrt(deep[i]);
+        // How often it goes up and down across the middle, where folds run from side to side of it.
+        double was = 0.;
+        for (uint32_t k = 0; k < n; k++) { const double z = AT(f.at, k * n + n / 2).c[1]; if (fabs(z) > 0.001) { bent[i] += was * z < 0.; was = z; } }
+        if (past > 1e-6 || most_ > 0.08) { printf("held %u: %g mm off where it is fixed, %g elsewhere\n", n, past * 1e3, most_ * 1e3); bad++; }
+    next:
+        mem_close(&with.m);
+        mem_close(&own);
+    }
+    printf("held: %.1f %.1f %.1f mm deep, %.0f %.0f %.0f times over; held harder %.1f mm\n", deep[0] * 1e3, deep[1] * 1e3, deep[2] * 1e3, bent[0], bent[1], bent[2], deep[3] * 1e3);
+    if (!(deep[1] > 0.004) || deep[0] < deep[1] * 0.7 || deep[0] > deep[1] * 1.4 || deep[2] < deep[1] * 0.7 || deep[2] > deep[1] * 1.4) { puts("held: other folds of other points"); bad++; }
+    if (!(deep[3] < deep[1] * 0.7)) { puts("held harder it is no nearer"); bad++; }
     return bad != 0;
 }
 static int refused(Shelf1 *s) {
@@ -287,7 +346,7 @@ int main(int n, char **of) {
     const char *what = n > 1 ? of[1] : "falls";
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
     mem_close(&s.m);
     return bad;
 }

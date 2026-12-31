@@ -447,13 +447,13 @@ static Why number_at(Mem *m, const ImportArray *a, size_t i, size_t k, size_t n,
     return NULL;
 }
 Why drape_arrays(Mem *m, const DrapeFile *f, const void *npz, size_t size, DrapeCloth *to) {
-    static const char *const NEED[] = {"pin", "slack", "stiff", "weight", "press", "packed", "rest", "way", "seams", "cords", "tight"};
+    static const char *const NEED[] = {"pin", "hold", "slack", "stiff", "weight", "press", "packed", "rest", "way", "seams", "cords", "tight"};
     ImportArrays all = {0};
     const size_t n = f->at.n;
     Why why = import_arrays(m, npz, size, NEED, sizeof NEED / sizeof *NEED, &all);
     if (why) return drape_why(m, "it %s", why);
     if ((why = by_point(m, &all, "slack", n, &to->slack[0], &to->slack[1])) || (why = by_point(m, &all, "stiff", n, &to->stiff, NULL)) || (why = by_point(m, &all, "weight", n, &to->weight, NULL))
-        || (why = by_point(m, &all, "press", n, &to->press, NULL)) || (why = by_point(m, &all, "packed", n, &to->packed, NULL)) || (why = three_each(m, f, &all, "rest", f->scale, &to->rest)) || (why = three_each(m, f, &all, "way", 1., &to->way))) return why;
+        || (why = by_point(m, &all, "press", n, &to->press, NULL)) || (why = by_point(m, &all, "hold", n, &to->hold, NULL)) || (why = by_point(m, &all, "packed", n, &to->packed, NULL)) || (why = three_each(m, f, &all, "rest", f->scale, &to->rest)) || (why = three_each(m, f, &all, "way", 1., &to->way))) return why;
     const ImportArray *a = array_named(&all, "pin");
     if (a && a->rows && !to->pin.n) {
         if (a->each * a->deep != 1) return "its array pin is of points: a list of them, or yes and no for each";

@@ -110,6 +110,10 @@ static bool sound(const ClothBody *b, const ClothRules *r) {
     for (size_t i = 0; i < b->n_tris; i++) for (int k = 0; k < 3; k++) if (b->tris[i].v[k] >= n) return false;
     for (size_t i = 0; i < b->n_ties; i++) if (b->ties[i].v[0] >= n || b->ties[i].v[1] >= n) return false;
     for (size_t i = 0; i < b->n_bends; i++) for (int k = 0; k < 4; k++) if (b->bends[i].v[k] >= n) return false;
+    if (b->n_hold && b->n_hold != n) return false;
+    for (size_t i = 0; i < b->n_hold; i++) { if (!(b->hold[i] >= 0.)) return false; for (int k = 0; k < 3; k++) if (!isfinite(b->home[i].c[k])) return false; }
+    if (b->patches && !b->n_hold) return false;
+    if (b->patches) for (size_t i = 0; i < n; i++) { if (!(b->keep[i] >= 0.)) return false; for (int k = 0; k < 3; k++) if (b->of[i].v[k] >= b->patches || !isfinite(b->of[i].w[k])) return false; }
     for (size_t i = 0; i < b->n_seams; i++) if (b->seams[i].v[0] >= n || b->seams[i].v[1] >= n) return false;
     for (size_t i = 0; i < b->n_tethers; i++) if (b->tethers[i].p >= n || b->tethers[i].held >= n) return false;
     return true;
@@ -170,11 +174,15 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
     }
     qsort(keys.p, b->n, sizeof *keys.p, by_place);
     ClothBody o = *b;
-    D3s at = {0}, pull = {0};
-    Reals mass = {0}, press = {0};
+    D3s at = {0}, pull = {0}, home = {0};
+    Reals mass = {0}, press = {0}, hold = {0}, keep = {0};
+    LIST(ClothShare, ClothShares);
+    ClothShares of = {0};
     Flags held = {0};
     SIZED(m, at, b->n);
     if (b->n_press) SIZED(m, press, b->n);
+    if (b->n_hold) { SIZED(m, hold, b->n); SIZED(m, home, b->n); }
+    if (b->patches) { SIZED(m, of, b->n); SIZED(m, keep, b->n); }
     SIZED(m, mass, b->n);
     SIZED(m, held, b->n);
     if (b->n_pull) SIZED(m, pull, b->n);
@@ -185,8 +193,10 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
         AT(at, i) = b->at[v]; AT(mass, i) = b->mass[v]; AT(held, i) = b->held[v];
         if (b->n_pull) AT(pull, i) = v < b->n_pull ? b->pull[v] : d3(0., 0., -1.);
         if (b->n_press) AT(press, i) = v < b->n_press ? b->press[v] : 0.;
+        if (b->n_hold) { AT(hold, i) = b->hold[v]; AT(home, i) = b->home[v]; }
+        if (b->patches) { AT(of, i) = b->of[v]; AT(keep, i) = b->keep[v]; }
     }
-    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n; o.press = press.p; o.n_press = press.n;
+    o.at = at.p; o.mass = mass.p; o.held = held.p; o.pull = pull.p; o.n_pull = pull.n; o.press = press.p; o.n_press = press.n; o.hold = hold.p; o.home = home.p; o.n_hold = hold.n; o.of = of.p; o.keep = keep.p;
     o.tris = resorted(m, b->tris, b->n_tris, sizeof(Tri), 3, to);
     o.ties = resorted(m, b->ties, b->n_ties, sizeof(Tie), 2, to);
     o.bends = resorted(m, b->bends, b->n_bends, sizeof(Bend), 4, to);
@@ -219,6 +229,14 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     SIZED(&mem, marked, n);
     SIZED(&mem, speeds, n);
     memcpy(marked.p, x.p, n * sizeof(D3));
+    D3s gone = {0};
+    Reals parts = {0};
+    if (b->patches) {
+        SIZED(&mem, parts, b->patches);
+        FILL(parts, 0.);
+        SIZED(&mem, gone, b->patches);
+        for (size_t i = 0; i < n; i++) for (int j = 0; j < 3; j++) AT(parts, b->of[i].v[j]) += b->keep[i] * b->of[i].w[j];
+    }
     ClothPull *held = cloth_pull_new(&mem, b, w, pull, r->gravity, dt / (double)turns, turns);
     Fall f = {.r = r, .x = x, .was = was, .w = w, .ties = ties};
     SIZED(&mem, f.near, n * k);
@@ -260,6 +278,17 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
                 const Tri q = AT(tris, i);
                 const D3 area2 = dcross(dsub(AT(x, q.v[1]), AT(x, q.v[0])), dsub(AT(x, q.v[2]), AT(x, q.v[0])));
                 for (int j = 0; j < 3; j++) AT(v, q.v[j]) = dadd(AT(v, q.v[j]), dmul(area2, by * b->press[q.v[j]] * AT(w, q.v[j])));
+            }
+        }
+        // ---- each patch of it drawn back to where it was laid, as a whole
+        if (b->patches) {
+            FILL(gone, d3(0., 0., 0.));
+            for (size_t i = 0; i < n; i++) { const D3 d = dmul(dsub(AT(x, i), b->home[i]), b->keep[i]); for (int j = 0; j < 3; j++) { D3 *q = &AT(gone, b->of[i].v[j]); *q = dadd(*q, dmul(d, b->of[i].w[j])); } }
+            for (size_t i = 0; i < b->patches; i++) AT(gone, i) = dmul(AT(gone, i), 1. / most(AT(parts, i), 1e-30));
+            for (size_t i = 0; i < n; i++) {
+                D3 d = d3(0., 0., 0.);
+                for (int j = 0; j < 3; j++) d = dadd(d, dmul(AT(gone, b->of[i].v[j]), b->of[i].w[j]));
+                AT(v, i) = dsub(AT(v, i), dmul(d, least(b->keep[i] * AT(w, i) * dt, 0.25 / dt)));
             }
         }
         // ---- lengths and bends

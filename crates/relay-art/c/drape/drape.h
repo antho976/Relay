@@ -23,6 +23,7 @@ typedef struct {
     Reals stiff, weight;    // times the fabric's
     Reals press;            // from within, N a square metre
     Reals packed;           // filled with its own form, that far under it, metres; below 0: with nothing there
+    Reals hold;             // drawn back to `at`: 0 free, 1 fixed
     Flags pin;
     Edges seams;            // two points that are drawn together
     DrapeCords cords;
@@ -61,6 +62,8 @@ Why drape_settle(Mem *m, const DrapeCloth *cloth, const DrapeBody *on, size_t ma
 Ids drape_one(Mem *m, D3s at, double far);
 /// The cloth with each triangle cut in four, round where it is round: its old points first, then one for each edge. `mid`: the two each new one is between.
 void drape_finer(Mem *m, D3s *at, Tris *tris, Edges *mid);
+/// The same of all that is told of a cloth: the points between are told what is halfway.
+Edges drape_halved(Mem *m, DrapeCloth *c);
 /// Every triangle of `tris` both ways, `thick` apart, and a rim where it ends open. The old points come first; the point behind each is `at.n` further on. `of`: the triangle each is made from.
 void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of);
 /// Some points of a cloth, about `apart` from each other, and the triangles between them.
@@ -85,7 +88,7 @@ typedef struct {
 } DrapeFile;
 /// `file` has to live as long as `out`.
 Why drape_read(Mem *m, const void *file, size_t n, bool y_up, double scale, DrapeFile *out);
-/// Its arrays for a cloth, by name: pin, slack, stiff, weight, press, packed, rest, way, seams, cords (points in order, -1 between two), tight. `of`: whose points they
+/// Its arrays for a cloth, by name: pin, hold, slack, stiff, weight, press, packed, rest, way, seams, cords (points in order, -1 between two), tight. `of`: whose points they
 /// are for. What `to` has already stays.
 Why drape_arrays(Mem *m, const DrapeFile *of, const void *npz, size_t n, DrapeCloth *to);
 /// More points than there were: which two old ones each new one is between, and which old triangle each new one is of.

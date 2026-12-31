@@ -3,13 +3,15 @@
 #include "base/vec.h"
 
 typedef struct { uint32_t v[2]; double rest, k; } Tie;
-typedef struct { uint32_t v[4]; double w[4], k; } Bend;
+typedef struct { uint32_t v[4]; double w[4], k, crease; } Bend;       // crease: bent further than that it gives like a pressed edge; 0: never
 typedef struct { uint32_t p, held; double far; } Tether;
 
 /// The nearest place of wall `wall` to `p`, no further than `far`: how far (below zero inside), where, and the way out.
 /// Asked from several threads at once.
 typedef bool (*Look)(void *of, size_t wall, const D3 *p, float far, double *d, D3 *at, D3 *way);
 
+/// Which three patches of a cloth a point is of, and how much of each.
+typedef struct { uint32_t v[3]; double w[3]; } ClothShare;
 typedef struct {
     size_t n; D3 *at;                      // in and out
     size_t n_tris; const Tri *tris;
@@ -20,6 +22,8 @@ typedef struct {
     size_t n_tethers; const Tether *tethers;
     size_t n_pull; const D3 *pull;
     size_t n_press; const double *press;   // how hard each point is pushed along the way its cloth faces, N a square metre; none: not at all
+    size_t n_hold; const double *hold; const D3 *home;      // how hard each point is drawn back to its home, N a metre; none: not at all
+    size_t patches; const ClothShare *of; const double *keep;      // the same of each patch as a whole, so that it stays where it was and may fold: N a metre by point; as many as `home`
     double step, air; bool blown;
 } ClothBody;
 

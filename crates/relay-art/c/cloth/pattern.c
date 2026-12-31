@@ -87,7 +87,7 @@ ClothSewn cloth_body(Mem *m, const ClothPattern *p, const RFabric *f, double ste
             uint32_t x0 = ft.v[j0], x1 = ft.v[(j0 + 1) % 3], o0 = ft.v[(j0 + 2) % 3], o1 = fu.v[(j1 + 2) % 3];
             D2 c = ends_of(a, j0, a0), g = ends_of(r, j1, a1);
             if (fu.v[j1] != x0) g = d2(g.c[1], g.c[0]);
-            PUSH(m, b.bends, (Bend){{x0, x1, o0, o1}, {c.c[1] + g.c[1], c.c[0] + g.c[0], -c.c[0] - c.c[1], -g.c[0] - g.c[1]}, 3. * f->bend * stiff / (a0 + a1)});
+            PUSH(m, b.bends, (Bend){{x0, x1, o0, o1}, {c.c[1] + g.c[1], c.c[0] + g.c[0], -c.c[0] - c.c[1], -g.c[0] - g.c[1]}, 3. * f->bend * stiff / (a0 + a1), 0.});
         }
     }
     ZEROED(m, b.held, n);

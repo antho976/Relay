@@ -67,7 +67,7 @@ static void lay(Case *c, size_t m, int layers, uint32_t seed, unsigned threads, 
                 PUSH(&c->mem, c->tris, (Tri){{v, v + 1, v + w + 1}});
                 PUSH(&c->mem, c->tris, (Tri){{v, v + w + 1, v + w}});
             }
-            if (i + 2 < w) PUSH(&c->mem, c->bends, (Bend){{v, v + 1, v + 2, v + 1}, {1., -1., 1., -1.}, 0.02});
+            if (i + 2 < w) PUSH(&c->mem, c->bends, (Bend){{v, v + 1, v + 2, v + 1}, {1., -1., 1., -1.}, 0.02, 0.});
             if (more && l && j == m) PUSH(&c->mem, c->seams, (Edge){{v, v - w * w}});
             if (more && !l && j) PUSH(&c->mem, c->tethers, (Tether){v, i / 8 * 8, 0.8});
         }
