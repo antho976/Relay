@@ -336,9 +336,20 @@ static void bodied(Reader *r, const ThingAsk *t, const ShownFigure *f, bool draf
     if (combed && ((t->cards.is && !t->cards.on) || !f->hairy)) { out->model = f->combed; out->combed = NULL; }
 }
 static bool a_file(Reader *r, const ThingAsk *t, const char *name, const Bytes *b, Dressed *out, Notes *notes) {
+    static const uint8_t NONE[32];
     ShownFigure f;
+    uint8_t key[32];
     const char *why;
     if (!shown_file(r->m, b->p, b->n, name, r->t->threads, &f, &why)) return fail(r, ask_say(r->m, "%s: %s", t->of, why));
+    // The real hairs beside it are its hair by the strand, as a figure of a recipe has that.
+    if (r->t->hairs && !(t->cards.is && t->cards.on)) {
+        why = NULL;
+        f.combed = (DrawModel *)(uintptr_t)r->t->hairs(r->m, r->t, t, f.whole, key, &why);
+        if (f.combed) f.hairy = true;
+        // Others are another picture; one without any has the key it always had.
+        if (memcmp(key, NONE, sizeof key)) met(r, key, sizeof key);
+        if (why) PUSH(r->m, *notes, ask_say(r->m, "%s: its hair is strips here: %s", t->of, why));
+    }
     bodied(r, t, &f, false, out, notes);
     LookReliefs reliefs = {0};
     for (size_t i = 0; i < out->mats.n; i++) PUSH(r->m, reliefs, &out->mats.p[i].mat.normal_map);

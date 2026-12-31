@@ -229,7 +229,7 @@ bool duty_do_form(Duty *a, const char *rel, Tree **out) {
 /// Those that lie beside a file: a game shows them near by, so the lit pictures do.
 typedef struct { SightHairs is; HairsShot shot; DrawKit kit; SceneTables tables; } Combed;
 static bool drawn(void *of, Mem *m, const SeeCam *cam, const size_t size[2], SeeLight light, SeePhoto *out, const char **why) { return hairs_photo(m, of, cam, size, light, out, why); }
-static bool real_hairs(Duty *a, const char *rel, const BodyOf *b, bool moved, Combed *c, const SightHairs **out) {
+static bool real_hairs(Duty *a, const char *rel, const BodyOf *b, Combed *c, const SightHairs **out) {
     Mem *m = a->m;
     HairsFile f;
     const char *why = NULL;
@@ -240,8 +240,12 @@ static bool real_hairs(Duty *a, const char *rel, const BodyOf *b, bool moved, Co
     if (!is && !why) return true;
     DrawModel *bare = NEW(m, DrawModel, {.name = b->name, .mesh = *b->mesh});
     for (size_t i = 0; i < b->mats.n; i++) PUSH(m, bare->mats, b->mats.p[i]);
-    const DrawModel *with = is ? hairs_on(m, a->root, bare, &f, a->tool->threads, &why) : NULL;
-    if (with && moved) { with = NULL; why = "the hairs lie as it stands at rest"; }
+    // At a moment of a clip each goes with the skin under it. What is wrong with the asking sight_call says.
+    const ReviewWhen when = review_when(m, b, duty_json(m, a->req));
+    ReviewStand stand;
+    const char *no;
+    const bool moved = when.clip && review_stand(m, star_open(m, NULL), b, when, a->tool->threads, &stand, &no);
+    const DrawModel *with = is ? hairs_on(m, a->root, bare, &f, (HairsHow){.now = moved ? stand.mesh : NULL, .threads = a->tool->threads}, &why) : NULL;
     scene_tables(&c->tables);
     c->kit = (DrawKit){.star = star_open(m, NULL), .tables = &c->tables, .threads = a->tool->threads, .stop = duty_ask(a)->tool.stop, .shelf = &a->tool->tiles};
     c->shot = (HairsShot){.kit = &c->kit, .model = with, .mats = b->looks};
@@ -268,7 +272,7 @@ Tree *duty_do_sight(Duty *a) {
     if (!once(&o, a->m, rel, duty_said(a, a->req, "asset"), &made, &bad)) return duty_answer(a, bad);
     Combed combed = {0};
     const SightHairs *hairs;
-    if (!real_hairs(a, rel, made.body, moved, &combed, &hairs)) return NULL;
+    if (!real_hairs(a, rel, made.body, &combed, &hairs)) return NULL;
     if (traced) {
         if (o.k.rel && made.body && made.body->name) of = duty_asset(o.k.made.r.recipe, made.body->name);
         return duty_answer(a, sight_traced(a->m, star_open(a->m, NULL), a->root, req, made.body, of, NULL, hairs, a->tool->threads));

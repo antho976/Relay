@@ -7,11 +7,12 @@
 
 #define SAY(...) ask_say(m, __VA_ARGS__)
 #define NEW(m, T, ...) ({ size_t cap_ = 0; T *new_ = mem_grow(m, NULL, &cap_, 1, sizeof(T)); *new_ = (T)__VA_ARGS__; new_; })
-enum { GROUPS = 64, POINTS = 32, SOME = 4000 };                  // kinds of hair, points of a hair, and hairs that are asked how far off all are
+enum { GROUPS = 64, POINTS = 32, SOME = 4000, SOMES = 3, LOOKED = 40000 };       // kinds of hair, points of a hair, hairs that are asked how far off all are, points of each of those, and hairs that are looked at for what a bend does
 /// One kind of hair: its strands, all of as many points, and where a few of them are.
-typedef struct { Tress t; V3s some; DrawGroom is; } HairsKind;
+typedef struct { Tress t; V3s some; HairsHeld held, held_some; DrawGroom is; } HairsKind;
 LIST(HairsKind, HairsKinds);
-typedef struct { const DrawModel *bare; HairsKinds of; } Body;
+/// `keep`: which triangles of `bare` are no strips; `point`: which of its points each of what is left is.
+typedef struct { const DrawModel *bare; HairsKinds of; Flags keep; Ids point; unsigned threads; const char *amiss; } Body;
 
 // ---- what lies there
 static bool stamped(blake3_hasher *h, Mem *m, const char *root, const char *rel) {
@@ -91,7 +92,9 @@ static void even_some(void *of, size_t from, size_t to) {
     }
 }
 static float real_of(const Json *j, const char *key, float usual, float lo, float hi) { double x; return json_f64(json_get(j, key), &x) ? withinf((float)x, lo, hi) : usual; }
-static HairsKind kind_of(Mem *m, const HairsLines *l, const Ids *which, const Ids *first, const Json *said, unsigned threads) {
+static HairsKind kind_of(Mem *m, const HairsLines *l, const Ids *which, const Ids *first, const Json *said, const Mesh *skin, const Flags *keep, HairsHow how, const char **amiss) {
+    const unsigned threads = how.threads;
+    const bool held = how.moves || how.now;
     HairsKind o = {.t = {.look = HAIR_PLAIN, .seed = 1}};
     Tress *t = &o.t;
     const size_t many = which->n;
@@ -118,8 +121,18 @@ static HairsKind kind_of(Mem *m, const HairsLines *l, const Ids *which, const Id
     bool glows = g->kind == JSON_LIST && g->n == 4;
     for (size_t k = 0; k < 4 && glows; k++) glows = json_f64(json_at(g, k), &x[k]) && x[k] >= 0. && x[k] < 1e4;
     if (glows) { t->look.glow = (MaybeV3){true, v3((float)x[0], (float)x[1], (float)x[2])}; t->look.glows = (float)x[3]; }
+    if (held) o.held = hairs_held(m, &skin->at, &skin->corners, keep, &t->at, t->points, threads);
     const size_t by = many / SOME + 1;
-    for (size_t i = 0; i < many; i += by) { const V3 *p = SPAN(t->at, i * t->points, t->points); PUSH(m, o.some, p[t->points - 1]); PUSH(m, o.some, p[t->points / 2]); PUSH(m, o.some, p[0]); }
+    if (how.now) {
+        HairsSome s = {.rest = &skin->at, .now = &how.now->at, .corners = &skin->corners, .keep = keep, .n = t->points};
+        const size_t step = many / LOOKED + 1;
+        for (size_t i = 0; i < many; i += step) { PUSH(m, s.tri, AT(o.held.tri, i)); for (size_t k = 0; k < s.n; k++) PUSH(m, s.was, AT(t->at, i * s.n + k)); }
+        hairs_carry(&o.held, skin, how.now, &t->at, t->points, 1, threads);
+        for (size_t i = 0; i < many; i += step) for (size_t k = 0; k < s.n; k++) PUSH(m, s.is, AT(t->at, i * s.n + k));
+        const char *no = hairs_amiss(m, &s, threads);
+        if (no) *amiss = *amiss ? SAY("%s; %s", *amiss, no) : no;
+    }
+    for (size_t i = 0; i < many; i += by) { const V3 *p = SPAN(t->at, i * t->points, t->points); PUSH(m, o.some, p[t->points - 1]); PUSH(m, o.some, p[t->points / 2]); PUSH(m, o.some, p[0]); if (held) { PUSH(m, o.held_some.tri, AT(o.held.tri, i)); PUSH(m, o.held_some.foot, AT(o.held.foot, i)); } }
     o.is = (DrawGroom){.varied = json_get(said, "coat")->kind != JSON_FALSE, .cm = .01f, .wide = mostf((float)(sum[3] / (double)many) * 1e6f, .1f), .roots = many};
     return o;
 }
@@ -129,17 +142,44 @@ static bool joint(const void *of, Text name, uint32_t *which) { const DrawModel 
 static V3 bone(const void *of, DrawPose at, uint32_t which) { const DrawModel *a = ((const Body *)of)->bare; return a->body->bone(a->of, at, which); }
 static bool mount(const void *of, DrawPose at, Text name, uint32_t which, V3 *out, Mem *m, const char **why) { const DrawModel *a = ((const Body *)of)->bare; return a->body->mount(a->of, at, name, which, out, m, why); }
 static DrawGroom groom(const void *of, size_t i) { return AT(((const Body *)of)->of, i).is; }
+static bool mesh(const void *of, Mem *m, DrawPose at, Mesh *out) {
+    const Body *b = of;
+    Mem own;
+    Mesh all;
+    mem_open(&own);
+    const bool is = b->bare->body->mesh(b->bare->of, &own, at, &all);
+    if (is) *out = mesh_keep(m, &all, b->keep);
+    mem_close(&own);
+    return is;
+}
+static uint32_t holds(const void *of, uint32_t point) { const Body *b = of; return b->bare->body->holds(b->bare->of, AT(b->point, point)); }
+static void points(const void *of, Mem *m, DrawPose at, const uint32_t *some, size_t n, V3 *out) {
+    const Body *b = of;
+    Ids which = {0};
+    for (size_t i = 0; i < n; i++) PUSH(m, which, AT(b->point, some[i]));
+    b->bare->body->points(b->bare->of, m, at, which.p, n, out);
+}
+static Floats moments(const void *of, Mem *m, int clip, uint32_t most_) { const DrawModel *a = ((const Body *)of)->bare; return a->body->moments(a->of, m, clip, most_); }
+/// `lines` as they are at a moment.
+static void moved(const Body *b, DrawPose at, const HairsHeld *h, V3s *lines, size_t n, size_t by) {
+    Mem own;
+    Mesh now;
+    if (!h->tri.n || (at.clip < 0 && !b->bare->poses)) return;
+    mem_open(&own);
+    if (b->bare->body->mesh(b->bare->of, &own, at, &now)) hairs_carry(h, &b->bare->mesh, &now, lines, n, by, b->threads);
+    mem_close(&own);
+}
 static V3s guides(const void *of, Mem *m, DrawPose at, size_t i) {
-    (void)at;
-    const V3s *p = &AT(((const Body *)of)->of, i).some;
+    const HairsKind *k = &AT(((const Body *)of)->of, i);
     V3s o = {0};
-    SIZED(m, o, p->n);
-    copy(o.p, p->p, p->n * sizeof *o.p);
+    SIZED(m, o, k->some.n);
+    copy(o.p, k->some.p, o.n * sizeof *o.p);
+    moved(of, at, &k->held_some, &o, SOMES, 1);
     return o;
 }
 static void strands(const void *of, Mem *m, DrawPose at, size_t i, size_t fewer, Tress *out) {
-    (void)at;
-    const Tress *t = &AT(((const Body *)of)->of, i).t;
+    const HairsKind *a = &AT(((const Body *)of)->of, i);
+    const Tress *t = &a->t;
     const size_t many = (t->wide.n + fewer - 1) / fewer, n = t->points;
     *out = *t;
     out->at = (V3s){0};
@@ -155,6 +195,7 @@ static void strands(const void *of, Mem *m, DrawPose at, size_t i, size_t fewer,
         AT(out->which, k) = (uint32_t)(k * fewer);
         AT(out->lock, k) = 0;
     }
+    moved(of, at, &a->held, &out->at, n, fewer);
 }
 size_t hairs_many(const DrawModel *a) { size_t n = 0; for (size_t i = 0; a->body && a->body->strands == strands && i < a->body->grooms; i++) n += groom(a->of, i).roots; return n; }
 V3s hairs_ends(Mem *m, const DrawModel *a) {
@@ -165,10 +206,11 @@ V3s hairs_ends(Mem *m, const DrawModel *a) {
 const char *hairs_said(Mem *m, const DrawModel *a, const char *why, bool strips, bool lit) {
     if (!a) return SAY("strips: %s", why);
     if (strips || !lit) return SAY("strips, what a game shows far off; near by its %zu real hairs", hairs_many(a));
-    return SAY("its %zu real hairs, as a game has them near by; hair=\"strips\": far off", hairs_many(a));
+    const char *no = ((const Body *)a->of)->amiss;
+    return SAY("its %zu real hairs, as a game has them near by; hair=\"strips\": far off%s%s", hairs_many(a), no ? ". " : "", no ? no : "");
 }
 
-const DrawModel *hairs_on(Mem *m, const char *root, const DrawModel *bare, const HairsFile *f, unsigned threads, const char **why) {
+const DrawModel *hairs_on(Mem *m, const char *root, const DrawModel *bare, const HairsFile *f, HairsHow how, const char **why) {
     const Layer *mat = mesh_layer(&bare->mesh, "mat");
     Mem own;
     HairsLines l;
@@ -189,22 +231,34 @@ const DrawModel *hairs_on(Mem *m, const char *root, const DrawModel *bare, const
     const char *no;
     if (!folder_read(&own, root, f->file, &b, &no) || !hairs_read(&own, b.p, b.n, &l, &no)) { *why = SAY("%s: %s", f->file, no); mem_close(&own); return NULL; }
     if (!l.counts.n) { *why = SAY("%s has no hairs", f->file); mem_close(&own); return NULL; }
-    Body *o = NEW(m, Body, {0});
+    how.moves = how.moves && !how.now && bare->body && bare->body->mesh;
+    if (how.now && (how.now->at.n != bare->mesh.at.n || faces_of(how.now) != all)) give_up("the skin at a moment is of another mesh");
+    Body *o = NEW(m, Body, {.bare = bare, .threads = how.threads});
     DrawBody *by = NEW(m, DrawBody, {0});
     DrawModel *a = NEW(m, DrawModel, *bare);
-    o->bare = bare;
     Ids first = {0}, which[GROUPS] = {{0}};
     size_t from = 0;
     for (size_t i = 0; i < l.counts.n; i++) { PUSH(&own, first, (uint32_t)from); from += l.counts.p[i]; const size_t g = l.group.p[i]; PUSH(&own, SPOT(which, g < GROUPS ? g : GROUPS - 1), (uint32_t)i); }
     const Json *said = json_get(&f->said, "groups");
-    for (size_t g = 0; g < GROUPS; g++) if (which[g].n) PUSH(m, o->of, kind_of(m, &l, &which[g], &first, json_at(said, g), threads));
-    // The mesh as it stands; bones can still be asked where they are.
-    *by = (DrawBody){.joint = joint, .bone = bone, .mount = mount, .grooms = o->of.n, .groom = groom, .guides = guides, .strands = strands};
-    a->mesh = mesh_keep(m, &bare->mesh, keep);
+    for (size_t g = 0; g < GROUPS; g++) if (which[g].n) PUSH(m, o->of, kind_of(m, &l, &which[g], &first, json_at(said, g), &bare->mesh, &keep, how, &o->amiss));
+    a->mesh = mesh_keep(m, how.now ? how.now : &bare->mesh, keep);
     a->of = o;
     a->body = by;
-    a->poses = false;
-    a->clips = (DrawClips){0};
+    // Its bones can be asked where they are, standing as well.
+    *by = (DrawBody){.joint = joint, .bone = bone, .mount = mount, .grooms = o->of.n, .groom = groom, .guides = guides, .strands = strands};
+    if (how.moves) {
+        SIZED(m, o->keep, all);
+        copy(o->keep.p, keep.p, all * sizeof *keep.p);
+        SIZED(m, o->point, a->mesh.at.n);
+        for (size_t t = 0, c = 0; t < all; t++) if (keep.p[t]) for (size_t k = 0; k < 3; k++) AT(o->point, AT(a->mesh.corners, c++)) = AT(bare->mesh.corners, t * 3 + k);
+        by->mesh = mesh;
+        by->holds = holds;
+        by->points = points;
+        by->moments = moments;
+    } else {
+        a->poses = false;
+        a->clips = (DrawClips){0};
+    }
     mem_close(&own);
     return a;
 }

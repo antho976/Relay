@@ -1,10 +1,13 @@
 // The real hairs beside a file, by themselves, for the tools that find memory errors and threads that clash (check.sh).
 //   test read      what groom_curves writes comes back; a file cut short or with any of its bytes spoilt is refused or read, and nothing breaks
 //   test beside    what lies beside a model and what does not: no list, a list without hairs, another model's, one written anew
+//   test move      they go with the skin under them, place and turn, asked for at a moment or made for one, of one thread and of three; what a bend spoils is said, what it does not is not
 //   test photo     hairs are there in a picture where strips were, in their colour, the same on one thread and on three
 // run: read
 // run: beside
+// run: move
 // run: photo
+// threads: move
 // threads: photo
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,16 +97,127 @@ static int besides(void) {
     put(&m, "a_Groom.abc", b.p, b.n);
     if (hairs_beside(&m, top, "a.fbx", &f, &why) || why) FAIL("hairs of a file of another kind");
     if (!hairs_beside(&m, top, "a.glb", &f, &why)) FAIL("they are there: %s", why ? why : "");
-    const DrawModel *a = hairs_on(&m, top, &bare, &f, 2, &why);
+    const DrawModel *a = hairs_on(&m, top, &bare, &f, (HairsHow){.threads = 2}, &why);
     if (!a) FAIL("%s", why);
     if (hairs_many(a) != HAIRS / 10 * 9 || a->body->grooms != 2 || a->mesh.corners.n != 6 || bare.mesh.corners.n != 12) FAIL("%zu hairs of %zu kinds, %zu corners", hairs_many(a), a->body->grooms, a->mesh.corners.n);
     if (!strstr(hairs_said(&m, a, NULL, false, true), "2700 real hairs") || strncmp(hairs_said(&m, a, NULL, true, true), "strips,", 7)) FAIL("another word of them");
     put(&m, "a_Groom.json", LIST_OF("Mane"), strlen(LIST_OF("Mane")));
     if (!hairs_beside(&m, top, "a.glb", &g, &why) || !memcmp(f.key, g.key, sizeof f.key)) FAIL("another list is taken for the one before");
-    if (hairs_on(&m, top, &bare, &g, 2, &why) || !strstr(why, "Mane")) FAIL("another model's hairs are put on");
+    if (hairs_on(&m, top, &bare, &g, (HairsHow){.threads = 2}, &why) || !strstr(why, "Mane")) FAIL("another model's hairs are put on");
     put(&m, "a_Groom.json", LIST_OF("Fur"), strlen(LIST_OF("Fur")));
     put(&m, "a_Groom.abc", b.p, b.n / 2);
-    if (!hairs_beside(&m, top, "a.glb", &g, &why) || hairs_on(&m, top, &bare, &g, 2, &why) || !why) FAIL("half a file is taken");
+    if (!hairs_beside(&m, top, "a.glb", &g, &why) || hairs_on(&m, top, &bare, &g, (HairsHow){.threads = 2}, &why) || !why) FAIL("half a file is taken");
+    mem_close(&m);
+    end();
+    return 0;
+}
+/// The skin at a second of its clip: 0 as at rest, 1 turned a right angle about y and carried off, 2 drawn out to four times its size, 3 one corner of it lifted, as a face shape does.
+static V3s skin_at(Mem *m, const DrawModel *a, float time) {
+    V3s o = {0};
+    for (size_t i = 0; i < a->mesh.at.n; i++) {
+        const V3 p = a->mesh.at.p[i];
+        const int is = (int)time;
+        PUSH(m, o, is == 1 ? v3(p.c[2] + .3f, p.c[1] - .1f, .2f - p.c[0]) : is == 2 ? v3(p.c[0] * 2.f, p.c[1] * 2.f, p.c[2]) : is == 3 && i == 3 ? v3(p.c[0], p.c[1], p.c[2] + .05f) : p);
+    }
+    return o;
+}
+static bool test_mesh(const void *of, Mem *m, DrawPose at, Mesh *out) { const DrawModel *a = of; *out = a->mesh; out->at = skin_at(m, a, at.time); return true; }
+static int moves(void) {
+    Mem m;
+    HairsFile f;
+    const char *why;
+    begin();
+    mem_open(&m);
+    Materials looks = {0};
+    DrawModel bare = model_of(&m, &looks);
+    const DrawBody body = {.mesh = test_mesh};
+    const Bytes b = hairs_of(&m, HAIRS, v3(.8f, .1f, .05f));
+    put(&m, "a_Groom.json", LIST_OF("Fur"), strlen(LIST_OF("Fur")));
+    put(&m, "a_Groom.abc", b.p, b.n);
+    if (!hairs_beside(&m, top, "a.glb", &f, &why)) FAIL("%s", why ? why : "none");
+    bare.of = &(DrawModel){.mesh = bare.mesh};
+    bare.body = &body;
+    Tress first[4] = {{0}};
+    for (unsigned threads = 1; threads < 4; threads += 2) {
+        const DrawModel *a = hairs_on(&m, top, &bare, &f, (HairsHow){.moves = true, .threads = threads}, &why);
+        if (!a) FAIL("%s", why);
+        Tress rest;
+        a->body->strands(a->of, &m, (DrawPose){-1, 0.f, 0.f}, 0, 1, &rest);
+        for (int is = 0; is < 4; is++) {
+            Mesh now = bare.mesh;
+            now.at = skin_at(&m, &bare, (float)is);
+            const DrawModel *c = hairs_on(&m, top, &bare, &f, (HairsHow){.now = &now, .threads = threads}, &why);
+            Tress x, y, z;
+            if (!c) FAIL("%s", why);
+            a->body->strands(a->of, &m, (DrawPose){0, (float)is, 0.f}, 0, 1, &x);
+            a->body->strands(a->of, &m, (DrawPose){0, (float)is, 0.f}, 0, 3, &z);
+            c->body->strands(c->of, &m, (DrawPose){-1, 0.f, 0.f}, 0, 1, &y);
+            if (x.at.n != y.at.n || memcmp(x.at.p, y.at.p, x.at.n * sizeof(V3))) FAIL("moment %d: made for it they lie elsewhere than asked for at it", is);
+            for (size_t i = 0; i < z.wide.n; i++) if (memcmp(&z.at.p[i * z.points], &x.at.p[i * 3 * x.points], z.points * sizeof(V3))) FAIL("moment %d: a third of them lies elsewhere", is);
+            if (threads > 1 && memcmp(first[is].at.p, x.at.p, x.at.n * sizeof(V3))) FAIL("moment %d: elsewhere on %u threads", is, threads);
+            first[is] = x;
+            for (size_t i = 0; i < x.at.n; i++) {
+                const V3 p = rest.at.p[i], q = x.at.p[i], root = rest.at.p[i / x.points * x.points], on = x.at.p[i / x.points * x.points];
+                const float was = len(sub(p, root)), far = len(sub(q, on));
+                if (fabsf(was - far) > 2e-6f) FAIL("moment %d: hair %zu is stretched, %g for %g", is, i / x.points, (double)far, (double)was);
+                const V3 want = is == 0 ? p : is == 1 ? v3(p.c[2] + .3f, p.c[1] - .1f, .2f - p.c[0]) : v3(p.c[0] * 2.f, p.c[1] * 2.f, p.c[2]);
+                if (is < 3 && len(sub(q, want)) > 2e-6f) FAIL("moment %d: point %zu is %g off", is, i, (double)len(sub(q, want)));
+            }
+            const char *said = hairs_said(&m, c, NULL, false, true);
+            if (!!strstr(said, "4.0 times") != (is == 2) || (is < 2 && strstr(said, "Here"))) FAIL("moment %d: %s", is, said);
+        }
+    }
+    // Which way is out the corners say, where they do: the skin lies as it lay, and all of them lean by the same.
+    V3s up = {0}, aside = {0};
+    for (size_t c = 0; c < bare.mesh.corners.n; c++) { PUSH(&m, up, v3(0.f, 0.f, 1.f)); PUSH(&m, aside, v3(.6f, 0.f, .8f)); }
+    Mesh rest = model_of(&m, &looks).mesh, lean = model_of(&m, &looks).mesh;
+    mesh_set(&m, &rest, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = up});
+    mesh_set(&m, &lean, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = aside});
+    V3s line = {0};
+    Flags all = {0};
+    for (int i = 0; i < 4; i++) PUSH(&m, all, i < 2);
+    PUSH(&m, line, v3(.01f, .02f, 0.f)); PUSH(&m, line, v3(.01f, .02f, .02f));
+    const HairsHeld held = hairs_held(&m, &rest.at, &rest.corners, &all, &line, 2, 1);
+    hairs_carry(&held, &rest, &lean, &line, 2, 1, 1);
+    if (len(sub(line.p[0], v3(.01f, .02f, 0.f))) > 1e-6f || len(sub(line.p[1], v3(.022f, .02f, .016f))) > 1e-6f) FAIL("leaning: %g %g %g", (double)line.p[1].c[0], (double)line.p[1].c[1], (double)line.p[1].c[2]);
+    // Lying flat, and the corners say more: they go under, and that is said; as they lay at rest it is not.
+    {
+        V3s flat = {0}, over = {0};
+        Ids on = {0};
+        for (int i = 0; i < 400; i++) {
+            const V3 p = v3((float)(i % 20) * .002f - .02f, (float)(i / 20) * .002f - .02f, 0.f);
+            PUSH(&m, flat, p); PUSH(&m, flat, add(p, v3(.01f, 0.f, .001f))); PUSH(&m, flat, add(p, v3(.02f, 0.f, .002f)));
+            PUSH(&m, on, i % 2 ? 0u : 1u);
+        }
+        const HairsHeld h = hairs_held(&m, &rest.at, &rest.corners, &all, &flat, 3, 2);
+        for (size_t i = 0; i < flat.n; i++) PUSH(&m, over, flat.p[i]);
+        hairs_carry(&h, &rest, &lean, &over, 3, 1, 2);
+        HairsSome f_ = {.rest = &rest.at, .now = &rest.at, .corners = &rest.corners, .keep = &all, .was = flat, .is = over, .tri = on, .n = 3};
+        const char *no = hairs_amiss(&m, &f_, 2);
+        if (!no || !strstr(no, "100 % of those") || !strstr(no, "sink under the skin")) FAIL("sunk: %s", no ? no : "not a word");
+        f_.was = over;
+        if ((no = hairs_amiss(&m, &f_, 2))) FAIL("sunk at rest already: %s", no);
+        f_.was = f_.is = flat;
+        if ((no = hairs_amiss(&m, &f_, 2))) FAIL("they lie on it: %s", no);
+    }
+    // A slab a centimetre thick that comes down among them: they go in at one side of it and out at the other. Where it lay among them from the first it is nobody's bend.
+    V3s skin = {0}, now = {0};
+    Ids corners = {0};
+    Flags keep = {0};
+    for (int k = 0; k < 3; k++) for (int i = 0; i < 4; i++) {
+        const V3 p = v3(i % 2 ? .05f : -.05f, i / 2 ? .05f : -.05f, k ? .5f + .01f * (float)k : 0.f);
+        PUSH(&m, skin, p);
+        PUSH(&m, now, k ? v3(p.c[0], p.c[1], p.c[2] - .505f) : p);
+    }
+    for (uint32_t k = 0; k < 3; k++) for (int t = 0; t < 2; t++) { const uint32_t q[2][3] = {{0, 1, 3}, {0, 3, 2}}; for (int c = 0; c < 3; c++) PUSH(&m, corners, k * 4 + q[t][k == 1 ? 2 - c : c]); PUSH(&m, keep, true); }
+    HairsSome s = {.rest = &skin, .now = &now, .corners = &corners, .keep = &keep, .n = 2};
+    for (int i = 0; i < 100; i++) { const V3 p = v3(.04f * sinf((float)i), .04f * cosf((float)i * 3.f), 0.f); for (int e = 0; e < 2; e++) { PUSH(&m, s.was, v3(p.c[0], p.c[1], .02f * (float)e)); PUSH(&m, s.is, v3(p.c[0], p.c[1], .02f * (float)e)); } PUSH(&m, s.tri, 0u); }
+    const char *said = hairs_amiss(&m, &s, 2);
+    if (!said || !strstr(said, "100 % of them go in") || !strstr(said, "10 mm of flesh")) FAIL("through a slab: %s", said ? said : "not a word");
+    s.rest = &now;
+    if ((said = hairs_amiss(&m, &s, 2))) FAIL("as it was at rest: %s", said);
+    s.rest = s.now = &skin;
+    if ((said = hairs_amiss(&m, &s, 2))) FAIL("nothing in the way: %s", said);
     mem_close(&m);
     end();
     return 0;
@@ -130,7 +244,7 @@ static int photos(void) {
     SeePhoto one = {0};
     for (unsigned threads = 1; threads < 4; threads += 2) {
         SeePhoto p;
-        const DrawModel *a = hairs_on(&m, top, &bare, &f, threads, &why);
+        const DrawModel *a = hairs_on(&m, top, &bare, &f, (HairsHow){.threads = threads}, &why);
         if (!a) FAIL("%s", why);
         const DrawKit kit = {.star = star_open(&m, NULL), .tables = &tables, .threads = threads};
         if (!hairs_photo(&m, &(HairsShot){.kit = &kit, .model = a, .mats = looks}, &cam, size, SEE_LIGHT, &p, &why)) FAIL("%s", why);
@@ -149,6 +263,7 @@ int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "read")) return reads();
     if (n > 1 && !strcmp(a[1], "beside")) return besides();
     if (n > 1 && !strcmp(a[1], "photo")) return photos();
-    printf("read, beside or photo\n");
+    if (n > 1 && !strcmp(a[1], "move")) return moves();
+    printf("read, beside, move or photo\n");
     return 2;
 }

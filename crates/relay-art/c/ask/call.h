@@ -21,6 +21,9 @@ struct AskTool {
     Stop stop;
     /// Who makes a set of pictures (`set=`): `said` is all of the ask, `name` what the recipe calls it, or NULL. NULL: nobody does (sheet2d/set.h).
     Doc *(*set)(Mem *m, const AskTool *t, const char *rel, const char *name, const Doc *said, bool fresh);
+    /// Or NULL. `bare`, of the file `file->of`, with the hairs that lie beside that file, moving as it does. NULL: none do, or `why` not. `key`: another one when they are others; all nought
+    /// where none lie there.
+    const DrawModel *(*hairs)(Mem *m, const AskTool *t, const ThingAsk *file, const DrawModel *bare, uint8_t key[32], const char **why);
     const DrawMeasure *measure;   // or NULL
 };
 Doc *ask_render(Mem *m, const AskTool *t, const Json *req);
