@@ -182,6 +182,12 @@ static const char *wrong(Mem *mem, const OneAsk *ask) {
     if (!(ask->detail >= .05f && ask->detail <= 2.f)) return onebody_why(mem, "detail is how long an edge is at a joint, of its r: .05 to 2, not %g", (double)ask->detail);
     return NULL;
 }
+/// How large the skin of a stretch is.
+static double wide_of(const OneEven *e) {
+    double all = 0.;
+    for (size_t f = 0; f < e->t.n; f++) { const Tri t = e->t.p[f]; const V3 a = AT(e->p, t.v[0]); all += .5 * (double)len(cross(sub(AT(e->p, t.v[1]), a), sub(AT(e->p, t.v[2]), a))); }
+    return all;
+}
 Why onebody_made(Mem *to, const OneAsk *ask, unsigned threads, OneSkin *out) {
     Mem own, *mem = &own;
     *out = (OneSkin){0};
@@ -212,6 +218,7 @@ Why onebody_made(Mem *to, const OneAsk *ask, unsigned threads, OneSkin *out) {
     Ids part = {0};
     if (e.t.n) {
         onebody_evened(&e);
+        const double wide = wide_of(&e);
         for (int times = 0; times < 4; times++) {
             Mem step;
             mem_open(&step);
@@ -223,6 +230,16 @@ Why onebody_made(Mem *to, const OneAsk *ask, unsigned threads, OneSkin *out) {
             seeds_of(&step, &s, &joints, &e.p, &e.t, &part, &r, &seeds, NULL, NULL);
             onebody_reach(&step, &e.p, &e.t, &r, &seeds, &far, &near);
             onebody_melted(&e, &joints, &near, times == 3);
+            // Rounded, a skin is about as large as it was. One in folds is many times that, and each time round every fold of it would be cut finer, into millions of triangles.
+            if (wide > 0. && wide_of(&e) > 4. * wide) {
+                size_t j = 0;
+                for (size_t i = 1; i < joints.n; i++) if (AT(joints, i).r > AT(joints, j).r) j = i;
+                const OneJoint *x = &AT(joints, j);
+                why = onebody_why(to, "the skin folds over itself where %s and %s meet: r=%.3g is too round for how these parts lie; a smaller r, and a smaller fold", ask->of.p[x->of[0]].name, ask->of.p[x->of[1]].name, (double)x->r);
+                mem_close(&step);
+                mem_close(mem);
+                return why;
+            }
             if (times < 3) onebody_again(&e);
             mem_close(&step);
         }
