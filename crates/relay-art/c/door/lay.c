@@ -161,7 +161,8 @@ static Mesh both_of(Door *d, const Mesh *high, const Mesh *low, const DoorNames 
     return o;
 }
 /// What is wrong with a bake, for its maker: of the parts that lie under the heavy mesh what paint/proof.c finds, and which do not.
-static void proved(Door *d, const Model *model, High *h, Ids faces, uint32_t side, const Mesh *high, const Mesh *low, const DoorNames *lows) {
+/// `drawn`: some picture of it has high's detail; of shade alone it is no matter how far off or aside that lies.
+static void proved(Door *d, const Model *model, High *h, Ids faces, uint32_t side, const Mesh *high, const Mesh *low, const DoorNames *lows, bool drawn) {
     Mem *m = d->m;
     size_t laid = 0;
     const char *bare = "";
@@ -183,6 +184,7 @@ static void proved(Door *d, const Model *model, High *h, Ids faces, uint32_t sid
             len(is) > 5.f * len(own) ? jot_fmt(m, "one size, in metres: high is %.3g times as large", (double)(len(is) / len(own))) : "both in one place"}}, .n = 1});
         return;
     }
+    if (!drawn) return;
     if (*bare) flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_bare", jot_fmt(m, "high lies over too little of it to be all of its detail: %s. The rest of that stays flat", bare), "right for a badge or rivets; else high.join(..) with what is missing"}}, .n = 1});
     const BakeProof p = {.model = model, .high = h, .faces = faces, .side = side, .names = lows->p, .n = lows->n, .kept = true, .parts = lows->p, .door = true};
     const BakeFlaws l = bake_proved(m, &p, d->threads);
@@ -330,7 +332,7 @@ const char *door_bake(Door *d) {
         float out = 0.f;
         for (size_t i = 0; i < px; i++) if (faces.p[i] != NONE && hits.p[i].face < faces_of(high)) out = mostf(out, bake_cage(h) - hits.p[i].t);
         jot_set(m, d->say, "cage", jot_real(m, ceil((double)(cage > 0. ? (float)cage : out) * 1e5) / 1e5));
-        proved(d, &model, h, faces, side, high, low, &lows);
+        proved(d, &model, h, faces, side, high, low, &lows, want[W_NORMAL] || want[W_COLOR] || want[W_HEIGHT] || want[W_P] || want[W_N] || own_);
     }
     if (l.said.overlaps) { const BakeFlaws twice = bake_overlaid(m, &model, faces, side, lows.p); flawed(d, &twice); }
     told(d, &l.said);

@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import ctypes, fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, zlib
+import ctypes, fnmatch, json, os, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -132,6 +132,14 @@ def _shown(told):
             _heard.add(x)
             print("relay_art:", x, file=sys.stderr, flush=True)
     return told
+
+
+def _offs(told):
+    """Where a thing leaves its photograph, in outline and in fine marks, on the screen: each line once."""
+    for x in [*told.get("off", ()), *([told["marks"]] if told.get("marks") else ())]:
+        if x not in _heard:
+            _heard.add(x)
+            print("relay_art: beside the photo:", x, file=sys.stderr, flush=True)
 
 
 _many = 0
@@ -690,6 +698,13 @@ class Mesh:
         o.told = _shown({k: a[k] for k in ("wrong", "s") if k in a})
         return o
 
+    def taut(self, through, wide=.03, deep=None, spread=None, closed=False, on=(), gap=.0005, step=None):
+        """A strap or cord drawn tight on this mesh (and those of on=) between places it goes through: held at the first and the last, straight over hollows. Its line, evenly apart: p its
+        underside, n the way out, along, off how far it is over the cloth, press how hard (1 / radius: times the pull in N and by wide, N/m2). By point of this mesh: into (n, 3), how far
+        it is pressed in, deep= where it presses hardest, spread= beside it (v + into is the cloth under it); under 0 or 1. The strap's own form is yours: along p and n."""
+        a = _job("taut", [x._arrays() for x in (self, *on)], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
+        return types.SimpleNamespace(**a["arrays"], long=a["long"])
+
     def unwrap(self, size=1024, margin=None, dense=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.
         Cut where it is shaded hard: at n, or by more than 50 degrees."""
@@ -709,7 +724,7 @@ class Mesh:
     def bake(self, high=None, size=1024, want=None, by=None, cage=None, margin=None, sharp=60):
         """What `high` has, as pictures on this one's uv, (size, size, 3) or (size, size); row 0 is the top, uv v = 1. want, of these:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
-        face, mat (numbers of high's, -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
+        face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
         by: your own numbers by point of high's, {"warts": (n,) or (n, k)}: each a picture of floats under its name, carried past the pieces' edges.
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
@@ -734,6 +749,10 @@ class Mesh:
         lies = hash((self.uv.shape, self.uv.tobytes()))
         r["wrong"] = [x for x in r.get("wrong", ()) if not x.startswith(("bake_room", "bake_edge")) or (lies, x[:9]) not in _heard]
         _heard.update((lies, x[:9]) for x in r["wrong"] if x.startswith(("bake_room", "bake_edge")))
+        # A file's stuffs one by one against the whole for their shade alone: a fault that many have is said of the first; told has all.
+        if high is not None and not by and not {"normal", "color", "height", "p", "n"} & set(want):
+            _heard.update(x for x in r["wrong"] if ("shade", x[:9]) in _heard)
+            _heard.update([("shade", x[:9]) for x in r["wrong"]])
         if not r["wrong"]:
             del r["wrong"]
         self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
@@ -1002,6 +1021,7 @@ class Mesh:
     def _seen(self, op, mats, options):
         def one(p):
             self.told = a = _Seen(ask(op, path=p, **options))
+            _offs(a)
             try:
                 return picture(a["path"])
             finally:
@@ -1171,7 +1191,8 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
         raise Wrong(f"seen: view is {', '.join(names)} or [turn, tilt], not {view!r}")
     says, at = _asks("seen", f, lo, hi)
     if photo is not None:
-        photo = picture(photo)[..., :3]
+        bare = picture(photo)
+        photo = bare[..., :3]
     if camera is None:
         a, b = np.radians(names[view] if isinstance(view, str) else view)
         right = np.array([np.cos(a), np.sin(a), 0])
@@ -1193,6 +1214,7 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
         deep = p @ away
         if not (deep > 0).any():
             raise Wrong("seen: what is between lo and hi is behind the camera", "the camera's places are in the metres of a .glb: Y up, the front to +Z")
+        whole_ = piece is None
         if piece is None:
             piece = np.r_[0, 0, whole]
             if (deep > 1e-6).all():
@@ -1308,6 +1330,11 @@ def seen(f, lo, hi, view="front", size=700, photo=None, piece=None, turn=0, came
     if photo is not None:
         photo = _piece(photo, piece, turn, h)
         if camera is not None:
+            if whole_:
+                met = np.full((h, w, 3), np.nan, np.float32)
+                met[y, x] = p
+                _offs(_job("outline", [dict(photo=bare, metre=np.nan_to_num(((met - start) @ away) * lens * 2 / broad * one), p=np.nan_to_num(met),
+                                            lie=np.float32([[part[0], part[1], one, one, cos, sin, (broad - whole[0] * cos + whole[1] * sin) / 2, (tall - whole[0] * sin - whole[1] * cos) / 2]]))]))
             # Its outline on the photo, and where one form ends before another.
             far = np.where(np.isnan(deep), 1e9, deep)
             for k in (0, 1):

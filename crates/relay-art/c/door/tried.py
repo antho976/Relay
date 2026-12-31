@@ -151,6 +151,53 @@ def crowded(c):
     return [x for x in two.told.get("wrong", ()) if x.startswith("bake_room")]
 alike, first, again = crowded([[.5, .5, .5]] * 8), crowded([[1, 0, 0]] * 4 + [[0, 0, 1]] * 4), crowded([[1, 0, 0]] * 4 + [[0, 0, 1]] * 4)
 told("pieces that touch are told of where it shows, and once", not alike and len(first) == 1 and not again, f"{alike} {first} {again}")
+# The shade of a part among the others: how far off they lie is no matter then, nor are places of the picture that are shared on purpose; a mistake is one line.
+def sheets(*rects):
+    """Flat squares beside each other, each with its [left, low, right, top] of the picture."""
+    v = np.float32([[x + i * .15, y, 0] for i in range(len(rects)) for x, y in ((0, 0), (.1, 0), (.1, .1), (0, .1))])
+    uv = np.float32([[(a, b), (c, b), (c, d), (a, b), (c, d), (a, d)] for a, b, c, d in rects]).reshape(-1, 3, 2)
+    return ra.Mesh(v, [t for i in range(len(rects)) for t in ((4 * i, 4 * i + 1, 4 * i + 2), (4 * i, 4 * i + 2, 4 * i + 3))], uv=uv, mat="Body")
+def shaded(m, want="ao"):
+    m.bake(ra.Mesh(m.v, m.f, mat="Body") + slab((0, 0, .02), (.3, .1, .005)), 256, want=want)
+    return [x[:10] for x in m.told.get("wrong", ())]
+some = [shaded(sheets(*x)) for x in (((0, 0, 1, .5), (.1, .1, .4, .4), (.5, .2, .9, .45)), ((0, 0, .2, .8), (0, .3, .2, 1)), ((0, 0, 1, 1), (.1, .1, .9, .9), (.2, .2, 1, .8), (0, .3, .7, 1), (.05, .1, .8, .9)))]
+told("a part's shade in what others share on purpose is not told of", not any(some), str(some))
+said_ = io.StringIO()
+with contextlib.redirect_stderr(said_):
+    some = [shaded(sheets((0, 0, .6, .6), (.3, .4, .9, .9))), shaded(sheets((0, 0, .5, .6), (.3, .4, .9, .9)))]
+told("two places at once by mistake are, once", some == [["bake_twice"]] * 2 and said_.getvalue().count("bake_twice") == 1, f"{some} {said_.getvalue()[:200]}")
+soft_, over_ = slab((0, 0, 0), (.1, .1, .1)).unwrap(256), slab((-.004, -.004, -.004), (.108, .108, .108))
+soft_.n = (lambda x: x / np.linalg.norm(x, axis=-1, keepdims=True))(soft_.v[soft_.f] - .05).astype(np.float32)
+bent_ = [[x for x in (soft_.bake(over_, 256, want=w), soft_.told.get("wrong", ()))[1]] for w in ("normal", "ao")]
+told("nor is a shade said to be drawn aside, as a normal is", bent_[0] and not bent_[1], str(bent_)[:300])
+# A ball on a photograph of white ground, by its camera: how far a wider one leaves it is said in millimetres, of a mesh as of its field; and of one that fits nothing.
+photo_ = np.full((600, 800, 3), 255, np.uint8)
+y_, x_ = np.mgrid[:600, :800] + .5
+photo_[np.hypot(x_ - 400, y_ - 300) < 400 * .2 / np.sqrt(4 - .04) * 50 / 18] = (90, 60, 40)
+ra._png("ball.png", photo_)
+eye_ = {"from": [0, 0, 2], "to": [0, 0, 0], "lens": 50}
+def left_out(call):
+    said = io.StringIO()
+    ra._heard.clear()
+    with contextlib.redirect_stderr(said):
+        call()
+    return [x for x in said.getvalue().splitlines() if "beside the photo:" in x]
+egg = lambda k: (lambda p: (np.linalg.norm(p / [k, 1, 1], axis=1) - .2) * .8)
+some = [left_out(lambda: ball(80, (.2 * k, .2, .2)).view(photo="ball.png", camera=eye_)) for k in (1, 1.15)] + [left_out(lambda: ra.seen(egg(k), (-.25,) * 3, (.25,) * 3, photo="ball.png", camera=eye_)) for k in (1, 1.15)]
+told("a ball 15 % too wide on its photograph is told so, in mm, and one that fits is not", not some[0] and not some[2] and all(len(x) == 1 and " wider than the photo: 3" in x[0] and " mm (15 %)" in x[0] for x in (some[1], some[3])), str(some))
+near_ = ball(80, (.2, .2, .2)).view(photo="ball.png", camera=eye_, piece=[480, 260, 540, 300])
+told("a piece of the photograph is shown large with the model's edge on it", near_.shape[1] > 900 and ((near_[..., 0] > 200) & (near_[..., 1] < 90)).sum() > 300, str(near_.shape))
+# A strap drawn tight round a ball, and over two balls: straight between them, harder on the smaller, and the cloth under it goes in with its lining; what is not under it stays.
+big = ball(120, (.1, .1, .1))
+o_ = big.taut([(.1, 0, 0), (0, .1, 0), (-.1, 0, 0), (0, -.1, 0)], wide=.02, deep=.003, closed=True)
+in_ = np.linalg.norm(o_.into, axis=1)
+belt_ = np.abs(big.v[:, 2]) < .009
+told("a strap round a ball presses alike all round, and its cloth goes in", abs(np.median(o_.press) - 10) < .6 and abs(o_.long - 2 * np.pi * .1005) < .01 and abs(np.median(in_[belt_]) - .003) < .0007 and in_[belt_].min() > .0015 and not in_[np.abs(big.v[:, 2]) > .031].any()
+     and (o_.into * big.v).sum(1).max() <= 1e-9, f"{np.median(o_.press):.2f} {o_.long:.4f} {np.median(in_[belt_]) * 1e3:.2f} {in_[belt_].min() * 1e3:.2f}")
+two_ = ball(100, (.1, .1, .1)) + ball(100, (.05, .05, .05), at=(.25, 0, .05))
+o_ = two_.taut([(-.08, 0, .06), (.29, 0, .08)], wide=.02, deep=0)
+mid_ = (o_.p[:, 0] > .09) & (o_.p[:, 0] < .2)
+told("it hangs straight over a hollow and rests on both sides", o_.off[mid_].max() > .02 and o_.press[mid_].max() < 2 and (o_.off < .001).sum() > 5 and len(o_.into) == len(two_.v), f"{o_.off[mid_].max():.3f} {o_.press[mid_].max():.2f} {(o_.off < .001).sum()}")
 # A thin blade with a sharp rim, the heavy one's rows ending raggedly at it: the picture is of the side each pixel is on.
 def disc(rows, n):
     a, k = np.arange(n) * 2 * np.pi / n, len(rows)

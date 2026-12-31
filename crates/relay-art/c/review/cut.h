@@ -25,6 +25,9 @@ void subject_labs(const Rgba *px, size_t n, unsigned threads, V3 *out);
 LIST(const char *, CutNotes);
 /// How the subject was found, and how well: `sure` 0 a guess, 1 clear; `runs`: it runs out of the picture, left, top, right, bottom. `box`: left, top, right, bottom of where it is to be looked for, in pixels; all of it 0: everywhere.
 typedef struct { size_t w, h; Flags mask; const char *how; float sure; CutNotes notes; bool runs[4]; float box[4]; } CutOf;
+/// What stands before a plain ground, by how the rim of the picture goes on (or by its alpha), to the pixel: no guess, so false where the ground is not plain. `unsure`: of what
+/// stands there, what may be only a soft shadow on the ground.
+bool subject_plain(Mem *m, const PlateOf *p, unsigned threads, Flags *out, Flags *unsure);
 /// Takes off a cut what lies outside its box.
 void subject_boxed(CutOf *c);
 /// Finds the subject. `says` may hold `box`, `polygon` and `landmarks`; `mask`: a picture that is light or there where the subject is, or NULL.

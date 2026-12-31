@@ -305,6 +305,33 @@ static void edges_told(Telling *t, Mem *own, const Floats *wides, float size) {
     tell(t, "bake_edge", say(t->m, "%s of hard edges (turned by up to %.0f degrees) lie inside a piece of the UVs, so a bright or dark line runs along them, wider from afar: %s", metres(t->m, all), worst, where(t->m, &l, 3)),
         p->door ? "cut the UVs there, as unwrap(size) does, or shade the edge round: normals(sharp=180)" : "cut the UVs at each hard edge and leave room there, or shade the edge round");
 }
+/// Whether one piece of the UVs lies on another as only who means it lays them: one within the other, or both along one strip of the picture. In pixels, `lo` and `hi` of each.
+static bool shared_strip(const float a[4], const float b[4]) {
+    int in = 0, alike = 0;
+    for (int k = 0; k < 2; k++) {
+        const float least_ = leastf(a[k + 2] - a[k], b[k + 2] - b[k]), slack = withinf(.05f * least_, .3f, mostf(1.5f, .02f * least_));
+        in += (a[k] >= b[k] - slack && a[k + 2] <= b[k + 2] + slack) ? 1 : (b[k] >= a[k] - slack && b[k + 2] <= a[k + 2] + slack) ? 16 : 0;
+        // As wide, and lying the same across: a strip that both take a length of.
+        alike += fabsf(a[k] - b[k]) <= slack && fabsf(a[k + 2] - b[k + 2]) <= slack && 2.f * (a[k + 2] - a[k]) < leastf(a[3 - k] - a[1 - k], b[3 - k] - b[1 - k]);
+    }
+    return alike || (in & 15) == 2 || in >= 32;
+}
+/// Where each piece of the UVs lies: left, low, right and top, in pixels.
+typedef struct { float of[4]; } Laid;
+LIST(Laid, Laids);
+static Laids laids_of(Mem *m, const Model *model, size_t side) {
+    Laids out = {0};
+    size_t pieces = 0;
+    for (uint32_t f = 0; f < faces_of(model->mesh); f++) { const uint32_t p = AT(model->layout->piece, f); if (p != NONE && p >= pieces) pieces = (size_t)p + 1; }
+    SIZED(m, out, pieces);
+    FILL(out, ((Laid){{FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX}}));
+    for (uint32_t f = 0; f < faces_of(model->mesh); f++) if (model->layout->piece.p[f] != NONE) for (size_t k = 0; k < 3; k++) for (int c = 0; c < 2; c++) {
+        float *b = AT(out, model->layout->piece.p[f]).of;
+        const float x = AT(model->layout->uv, (size_t)f * 3 + k).c[c] * (float)side;
+        b[c] = leastf(b[c], x); b[c + 2] = mostf(b[c + 2], x);
+    }
+    return out;
+}
 /// How far the picture is another at a pixel than at one of another piece, 0 to 255.
 static int apart(const BakeProof *p, const BakePictures *these, uint32_t fa, size_t a, uint32_t fb, size_t b, const char **is) {
     int far = 0;
@@ -338,6 +365,10 @@ static void room_told(Telling *t, Mem *own, const Floats *wides, float size, con
     const int want = p->side / 512 > 2 ? (int)(p->side / 512) : 2;
     size_t twice;
     const Ids f = bake_raster(own, p->model->layout, p->side, 0, threads, &twice);
+    const Laids lie = laids_of(own, p->model, p->side);
+    size_t used = 0;
+    for (size_t i = 0; i < f.n; i++) used += f.p[i] != NONE;
+    if (twice > used + used / 2) return;                    // many things over one picture
     Spotted marks = {0};
     int least_ = want;
     double all = 0., rim = 0.;
@@ -360,7 +391,7 @@ static void room_told(Telling *t, Mem *own, const Floats *wides, float size, con
             if (far < near) { near = far; other = (uint32_t)((y + (size_t)dy) * p->side + (size_t)((int64_t)x + dx)); }
         }
         if (edge) rim += 1.;
-        if (other == NONE || near >= want) continue;
+        if (other == NONE || near >= want || shared_strip(AT(lie, pa).of, AT(lie, AT(p->model->layout->piece, f.p[other])).of)) continue;
         const Spot s = bake_spot(p->model, a, p->side, (float)x + .5f, (float)y + .5f, true, NULL), o = bake_spot(p->model, f.p[other], p->side, (float)(other % p->side) + .5f, (float)(other / p->side) + .5f, true, NULL);
         // Two that lie side by side on the thing too have the same to show, or a hard edge between them, which is told as that.
         if (len(sub(s.p, o.p)) < AT(*wides, a) * (float)(near + 2) * 2.f) continue;
@@ -456,7 +487,8 @@ static void part_told(Telling *t, Mem *own, const Askeds *all, uint32_t part, fl
             room ? say(t->m, "%s holds it; else a tile laid over it (grain=), or leave it out of high=", room) : "no picture of this kind holds it: a tile laid over it (grain=, tex.tile), or leave it out of high=");
     } else if (p->kept && px > usual * 2.5f) tell(t, "bake_small", say(t->m, "%s has %.0f pixels a metre where the rest has %.0f: seen near it is a blur beside them", name, 1. / (double)px, 1. / (double)usual), say(t->m, p->door ? "unwrap(size, dense=) %.2g on its triangles" : "%.2g times the room for it in the UVs", (double)(px / usual)));
 }
-/// Two places of the thing under one pixel: the picture has only one of them. Triangles that lie corner on corner are copies meant to look alike. `faces`: which one each pixel shows.
+/// Two places of the thing under one pixel: the picture has only one of them. Triangles that lie corner on corner are copies meant to look alike, and so is what is laid within or along
+/// the same strip, or many times over one picture. `faces`: which one each pixel shows.
 BakeFlaws bake_overlaid(Mem *m, const Model *model, Ids faces, size_t side, const char *const *parts) {
     BakeFlaws out = {0};
     Mem own;
@@ -464,8 +496,9 @@ BakeFlaws bake_overlaid(Mem *m, const Model *model, Ids faces, size_t side, cons
     const V2 *uv = model->layout->uv.p;
     const float wide_ = (float)side;
     Spotted marks = {0};
-    size_t used = 0, twice = 0;
+    size_t used = 0, twice = 0, over = 0;
     const char *names[2] = {NULL, NULL};
+    const Laids boxes = laids_of(&own, model, side);
     for (size_t i = 0; i < faces.n; i++) used += faces.p[i] != NONE;
     for (uint32_t f = 0; f < faces_of(model->mesh); f++) {
         if (AT(model->layout->piece, f) == NONE) continue;
@@ -492,13 +525,16 @@ BakeFlaws bake_overlaid(Mem *m, const Model *model, Ids faces, size_t side, cons
                 if (fabsf(a.c[0] - b.c[0]) * wide_ < .5f && fabsf(a.c[1] - b.c[1]) * wide_ < .5f) { same++; break; }
             }
             if (same == 3) continue;
+            over++;
+            const uint32_t pf = model->layout->piece.p[f], pg = AT(model->layout->piece, g);
+            if (pf != pg && pg != NONE && shared_strip(AT(boxes, pf).of, AT(boxes, pg).of)) continue;
             const Spot s = bake_spot(model, f, side, px, py, true, NULL);
             if (!names[0] && parts) { names[0] = parts[model->part ? model->part[f] : 0]; names[1] = parts[model->part ? model->part[g] : 0]; }
             twice++;
             PUSH(&own, marks, ((OneSpot){s.p, 1.f, 0.f}));
         }
     }
-    if (twice >= 64 && twice * 200 > used) {
+    if (twice >= 64 && twice * 200 > used && over < used + used / 2) {
         Box3 box = {{{0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}}};
         mesh_box(model->mesh, &box);
         const Places l = places_of(&own, &marks, len(sub(box.hi, box.lo)) * .15f);

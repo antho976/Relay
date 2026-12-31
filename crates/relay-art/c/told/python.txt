@@ -10,14 +10,15 @@ low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); pict
 m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; what is wrong is printed, and in m.told["wrong"]. name="SM_Bell": known again: its cameras stay, before=True
 m.view("3/4", near=[x, y, z, metres wide], overlay="uv", clip=, time=, size=900)  as art_view: one picture, large   m.render(light="product")
 A mesh as a file: np.savez("x.npz", v=v, f=f, c=c): look, view, check, render, rig and all else that reads a .glb read it
-Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height face mat mask
+Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
 Faults are printed, and in low.told. by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside
 Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
   ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which: cracks, scales, pits
   ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tapered tubes, engraved lines   ra.outline(p2, [piece, hole])  a drawn outline
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids   ra.melt(a, b, r)  two fields flow into one; all but noise and cells: metres, below 0 inside
-ra.seen(f, lo, hi, "front", photo="1.jpg", piece=[left, top, right, low], turn=, camera="view.json")  the field, unskinned, beside a photo, or by its camera on it: m.view too
+ra.seen(f, lo, hi, "front", photo="1.jpg", piece=[left, top, right, low], turn=, camera="view.json")  the field, unskinned, beside a photo, or by its camera on it: m.view(photo=, camera=) too
+  Before a plain ground it is printed where your outline leaves the photo's, in mm, and what is too clean. m.view(.., piece=) alone: a buckle of the photo, large, your edges on it
 A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)   m.outward(): triangles as their neighbours, bodies outward
 Any call of a solid is one of a mesh: m.cut(b) .bevel(.004) .weather("stone") ..; colours, mats and bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset for an Asset's own
   mat= names what comes of it. A function of a share of the way (how thick a tube is) goes over, others as words: ra.said("lambda u, v: (u, v, 0)")
@@ -34,6 +35,8 @@ m.painted({"Oak": ra.tex.like("oak")}, 2048, high=h)  the program's own paint: t
 ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie   wall.broken(of="brick", along=[..])  stands, [what fell]: topic heaps
 m + card: together as they are, open sheets too; join wants closed ones
 m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
+s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
+  by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too; locks=: art_spec("hair"))  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
 b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_l_01": (0, 0, 40)})
