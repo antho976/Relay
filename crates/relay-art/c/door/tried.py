@@ -118,6 +118,8 @@ told("one colour for all is in the file", off(ra.read("one.glb").looks["Body"]["
 m.c = np.uint8((m.v + .1) * 1200)
 m.write("many.glb")
 told("many are told to be lost", "colours by point" in str(m.told))
+seen_ = m.view("front").reshape(-1, 3).astype(int)
+told("a look has them all the same, and says nothing of a file", np.ptp(seen_, 1).max() > 60 and "colours by point" not in str(m.told), f"{np.ptp(seen_, 1).max()} {m.told}")
 m = m.unwrap(512)
 m.looks = {"Body": {"color": m.bake(size=512, want="color")["color"]}}
 m.write("kept.glb")
@@ -363,6 +365,7 @@ swap = lambda x: np.where(spoilt.reshape((-1,) + (1,) * (x.ndim - 1)), x[:, ::-1
 m = sound.copy()
 m.f, m.uv, m.n, m.t = swap(sound.f), swap(sound.uv), swap(sound.n), swap(sound.t)
 said = str(m.check())
+told("what check() found is in told as well", said == str(m.told["wrong"]) and len(said) > 9, str(m.told.get("wrong")))
 back = m.outward()
 told("outward() lays triangles right, and all by corner with them", (back.f == sound.f).all() and all(off(getattr(back, k), getattr(sound, k)) == 0 for k in ("uv", "n", "t")) and (back.mat == sound.mat).all() and "m.outward()" in said and "opposite ways" not in str(back.check()), said[:300])
 m.n = np.where(spoilt[:, None, None], -m.n, m.n)
@@ -518,6 +521,16 @@ told("a lock's hairs begin about its root", np.sqrt(((m_["hair_at"][first_][::50
 told("and are lighter at their tips, as said", m_["hair_color"][last_].mean() > 3 * m_["hair_color"][first_].mean(), "")
 told("its strips keep to their triangles", 2000 < len(mane_.f) <= 9000 and not mane_.told.get("wrong"), f"{len(mane_.f)} {mane_.told}")
 told("too few hairs for the locks is said", "a lock" in str(beast_.strands("fur", locks=locks_, strands=len(locks_) * 2, tris=9000, real=True).told.get("wrong")), "")
+# The same as one body: lines side by side, and a tail.
+top_ = beast_.v[beast_.v[:, 2].argmax()]
+fan_ = np.stack([[top_ + [np.cos(a) * r, np.sin(a) * r, .01 - 8 * r * r] for r in np.linspace(.02, .1, 8)] for a in np.linspace(.4, 2.4, 12)])
+tail_ = ra.tress(np.float32([top_ + [0, -.012 * k, .01 - .001 * k * k] for k in range(9)]), wide=np.r_[np.linspace(.01, .03, 5), np.linspace(.025, .004, 4)])
+told("a tress is closed", tail_.shape == (11, 9, 3) and off(tail_[0], tail_[-1]) == 0, str(tail_.shape))
+body_ = beast_.strands("fur", "Mane", sheets=[fan_, tail_], root="#402010", tip=["#e0d0b0", np.tile(np.uint8([90, 60, 30]), (11, 1))], ends=[1, 0], tris=9000, strands=2000, real=True)
+told("bodies of lines keep to their triangles and say nothing", 7000 < len(body_.f) <= 9000 and not body_.told.get("wrong") and len(body_.hairs[0]["hair_many"]) == 2000, f"{len(body_.f)} {body_.told}")
+told("and lie about their lines", np.sqrt(((body_.v[::7, None] - np.concatenate([fan_.reshape(-1, 3), tail_.reshape(-1, 3)])[None]) ** 2).sum(-1)).min(1).max() < .03, "")
+told("a line drawn from its tip is said", "runs against" in str(beast_.strands("fur", sheets=[np.where(np.arange(12)[:, None, None] == 5, fan_[:, ::-1], fan_)], tris=5000).told.get("wrong")), "")
+told("too few triangles for them are said", "are few for it" in str(beast_.strands("fur", sheets=[fan_, tail_] * 3, tris=300).told.get("wrong")), "")
 both_ = beast_ + beast_.strands("fur", **{**near_, "strands": 5000}, real=True) + whisk
 names_ = both_.write("SK_real.glb", far=[.5])
 told("written beside it once", [n for n in names_ if "Groom" in n] == ["SK_real_Groom.abc", "SK_real_Groom.json"] and json.load(open("SK_real_Groom.json"))["strands"] == 5003 and open("SK_real_Groom.abc", "rb").read(5) == b"Ogawa", str(names_))
@@ -752,7 +765,8 @@ for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1
                          ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
-                         ("locks in other units", lambda: low.strands("fur", locks=np.ones((4, 5, 3)) * 100), "begin nowhere near"), ("locks that are points", lambda: low.strands("fur", locks=np.tile(low.v[:4, None], (1, 5, 1))), "every lock is a point"), ("locks and lines", lambda: low.strands("fur", locks=np.zeros((4, 5, 3)), lines=np.zeros((4, 5, 3))), "each in a call"),
+                         ("locks in other units", lambda: low.strands("fur", locks=np.ones((4, 5, 3)) * 100), "begin nowhere near"), ("sheets of one line", lambda: low.strands("fur", sheets=[np.zeros((1, 5, 3))]), "2 lines or more"), ("sheets in other units", lambda: low.strands("fur", sheets=np.random.default_rng(1).random((1, 4, 5, 3)) * 100 + 50), "begin nowhere near"), ("sheets of other hair", lambda: low.strands("fur", sheets=[np.zeros((2, 5, 3))], curl=1), "and not curl"), ("a colour a sheet, one short", lambda: low.strands("fur", sheets=np.zeros((3, 2, 5, 3)), root=["#ffffff"] * 2), "2 colours for 3"),
+                         ("sheets with no room", lambda: low.strands("fur", sheets=np.tile(low.v[:1, None], (1, 4, 5, 1))), "no room between"), ("locks that are points", lambda: low.strands("fur", locks=np.tile(low.v[:4, None], (1, 5, 1))), "every lock is a point"), ("locks and lines", lambda: low.strands("fur", locks=np.zeros((4, 5, 3)), lines=np.zeros((4, 5, 3))), "each in a call"),
                          ("real grass", lambda: low.strands("grass", real=True), "real=True goes with fur"), ("smooth below nothing", lambda: low.smooth(-1), "metres, over 0"), ("fur longer than the body", lambda: low.strands(length=2), "longer than all it grows on"),
                          ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
                          ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),

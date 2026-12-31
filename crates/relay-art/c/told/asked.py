@@ -294,7 +294,7 @@ AS = {("f", "armor"): ("f", "plate"), ("f", "plate"): ("f", "armor"), ("a_solid"
     ("forge", "vehicle"): ("f", "vehicle"), ("a_sim", "slide"): ("a_sim", "hinge"), ("a_sim", "ball"): ("a_sim", "hinge"), ("a_sim", "weld"): ("a_sim", "hinge"),
     ("a_clip", "run"): ("a_clip", "walk")}
 # Words before = that are no option of a call.
-WORDS = set("x y z slides turns stones v f c tri weights locks".split())  # v, f, c, tri: what np.savez writes; locks: m.strands takes it among its **options
+WORDS = set("x y z slides turns stones v f c tri weights locks sheets".split())  # v, f, c, tri: what np.savez writes; locks, sheets: m.strands takes them among its **options
 # Ready-made things, frozen on 30 Dec 2026 (relay-art is a workbench): their pages show how each begins, and a wrong kind or option is answered by the program with
 # every one there is. Only that nothing false is told of them is held here.
 FROZEN = {"a_clip": "bird insect robot serpent swim",

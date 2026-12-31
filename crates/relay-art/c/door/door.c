@@ -151,13 +151,13 @@ double door_real(const Door *d, const char *key, double usual) { double x; retur
 // ---- the job
 const char *door_do(Door *d, const char *job, const DoorNames *names, const Bytes *files, Bytes *glb) {
     static const struct { const char *is; const char *(*by)(Door *d); size_t least_, most_; } JOBS[] = {
-        {"make", door_make, 0, SIZE_MAX}, {"coat", door_coat, 1, 2}, {"unwrap", door_unwrap, 1, 1}, {"drawn", door_drawn, 1, 1}, {"onto", door_onto, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"fewer", door_fewer, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}, {"heap", door_heap, 1, 2}, {"shown", door_shown, 1, 2}, {"hung", door_hung, 2, 2}, {"taut", door_taut, 1, 64}, {"broken", door_broken, 1, 2}, {"onebody", door_onebody, 2, SIZE_MAX}};
-    const bool writes = !strcmp(job, "write"), skin = !strcmp(job, "onebody"), coat = !strcmp(job, "coat"), groom = !strcmp(job, "groom"), outline = !strcmp(job, "outline");
+        {"make", door_make, 0, SIZE_MAX}, {"coat", door_coat, 1, 2}, {"swaths", door_swaths, 2, 2}, {"unwrap", door_unwrap, 1, 1}, {"drawn", door_drawn, 1, 1}, {"onto", door_onto, 1, 1}, {"bake", door_bake, 1, 2}, {"normals", door_ways, 1, 1}, {"fewer", door_fewer, 1, 1}, {"far", door_far, 1, 1}, {"collide", door_collide, 1, 1}, {"bones", door_bones, 1, 1}, {"heap", door_heap, 1, 2}, {"shown", door_shown, 1, 2}, {"hung", door_hung, 2, 2}, {"taut", door_taut, 1, 64}, {"broken", door_broken, 1, 2}, {"onebody", door_onebody, 2, SIZE_MAX}};
+    const bool writes = !strcmp(job, "write"), skin = !strcmp(job, "onebody"), coat = !strcmp(job, "coat") || !strcmp(job, "swaths"), groom = !strcmp(job, "groom"), outline = !strcmp(job, "outline");
     const char *why;
     size_t at = 0;
     if (!strcmp(job, "pixels")) return names->n == 1 && (why = door_pixels(d, files[0].p, files[0].n)) ? jot_fmt(d->m, "%s: %s", names->p[0], why) : names->n == 1 ? NULL : "pixels takes one picture in `of`";
     while (at < sizeof JOBS / sizeof *JOBS && strcmp(JOBS[at].is, job)) at++;
-    if (at == sizeof JOBS / sizeof *JOBS && !writes && !groom && !outline) return jot_fmt(d->m, "door does make, coat, unwrap, bake, normals, far, collide, bones, hung, taut, drawn, onto, onebody, heap, broken, write, groom, outline and pixels, not %s", jot_quoted(d->m, jot_t(job)));
+    if (at == sizeof JOBS / sizeof *JOBS && !writes && !groom && !outline) return jot_fmt(d->m, "door does make, coat, swaths, unwrap, bake, normals, far, collide, bones, hung, taut, drawn, onto, onebody, heap, broken, write, groom, outline and pixels, not %s", jot_quoted(d->m, jot_t(job)));
     for (size_t i = 0; i < names->n; i++) if ((why = door_read(d, names->p[i], files[i].p, files[i].n, groom || outline ? false : writes || coat ? !i : !skin || i + 1 < names->n))) return why;
     if (groom) return d->in.n == 1 ? door_groom(d, glb) : "groom takes one file of arrays in `of`";
     if (outline) return d->in.n == 1 ? door_outlined(d) : "outline takes one file of arrays in `of`";

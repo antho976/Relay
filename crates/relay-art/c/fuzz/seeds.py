@@ -659,6 +659,10 @@ elif of == "door":
     for k in (11, 12, 13): said(k, loose)
     said(11, loose, npz(zipfile.ZIP_STORED, v=npy("<f4", (4, 3), [-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0]), f=npy("<u4", (2, 3), [0, 1, 2, 0, 2, 3])))
     said(15, one, npz(zipfile.ZIP_STORED, r=npy("<f4", (1, 1), [.02]), fold=npy("<f4", (1, 1), [0]), r_by=npy("<i4", (1, 1), [0]), by=npy("<f4", (8,), [.01] * 8)))
+    # Hair by its lines: a curtain, and a tail that is closed.
+    lines = [[.6 * i / 3 - .3, .5 - .02 * k, .4 - .1 * k] for i in range(4) for k in range(5)] + [[.02 * math.cos(i * 2.1) * (i < 3) + .02 * (i == 3), .5 + .02 * math.sin(i * 2.1) * (i < 3), .5 - .1 * k] for i in range(4) for k in range(5)]
+    said(18, one, npz(zipfile.ZIP_STORED, at=npy("<f4", (40, 3), [c for p in lines for c in p]), each=npy("<u4", (2, 2), [4, 5, 4, 5]), root=npy("<f4", (8, 3), [.3, .2, .1] * 8), tip=npy("<f4", (8, 3), [x / 24 for x in range(24)]),
+        ends=npy("<f4", (2,), [1, 0]), lock=npy("<f4", (2,), [-1, .01]), fly=npy("<f4", (2,), [1, 1]), wide=npy("<f4", (2,), [8e-5, .001])))
     dict_of(["PK\x01\x02", "PK\x05\x06", "NUMPY", "'descr'", "'fortran_order': True", "'shape': (", "v.npy", "f.npy", "uv.npy", "n.npy", "mat.npy", "dense.npy", "by.npy", "each.npy", "color0.npy", "orm0.npy", "turn.npy", "4294967295", "\xff\xff\x7f\x7f"])
 elif of in ("probe", "onto"):
     for b in glbs():

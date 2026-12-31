@@ -22,6 +22,7 @@
 #include "groom/abc.h"
 #include "groom/cards.h"
 #include "groom/locks.h"
+#include "groom/swath.h"
 #include "groom/near.h"
 #include "groom/sway.h"
 #include "tex/vec.h"
@@ -359,6 +360,47 @@ static void locked(Mem *m, const Figure *f, const Has *locks_, const GroomWith *
         }
     }
 }
+/// Bodies of lines side by side: a curtain, a tail with its last line on its first, a coil that winds, two that are nothing, one whose lines lie in no order and one that has a line
+/// from its tip to its root. Every number is one, no more triangles than were asked for, and one thread lays them as many do.
+static void swathed(Mem *m, const Figure *f, const GroomWith *with) {
+    enum { SHEETS = 7, ACROSS = 9, LONG = 14 };
+    const V3 top = v3(0.f, -0.05f, 1.75f);
+    GroomSwathed o = {0};
+    for (uint32_t s = 0; s < SHEETS; s++) {
+        PUSH(m, o.of, ((GroomSwath){.first = o.at.n, .nth = o.root.n, .lines = ACROSS, .points = LONG, .ends = s == 2 ? 0.f : 1.f, .lock = s ? -1.f : 0.02f, .fly = 1.f, .wide = s ? 8e-5f : 0.002f}));
+        for (uint32_t i = 0; i < ACROSS; i++) {
+            const uint32_t at = s == 5 ? i * 4 % ACROSS : i;
+            for (uint32_t k = 0; k < LONG; k++) {
+                const float a = (float)at / (float)(ACROSS - 1), t = (float)(s == 6 && i == 4 ? LONG - 1 - k : k) / (float)(LONG - 1), round_ = 6.2831853f * (float)(i % (ACROSS - 1)) / (float)(ACROSS - 1);
+                V3 p = add(top, v3(0.3f * a - 0.15f, 0.12f - 0.05f * t, 0.1f - 0.4f * t));
+                if (s == 1) p = add(top, v3(0.03f * cosf(round_), -0.15f - 0.1f * t + 0.03f * sinf(round_), -0.3f * t));
+                if (s == 2) p = add(top, v3((0.04f + 0.008f * cosf(round_)) * cosf(9.f * t), (0.04f + 0.008f * cosf(round_)) * sinf(9.f * t), 0.2f + 0.05f * t + 0.008f * sinf(round_)));
+                if (s == 3) p = top;
+                if (s == 4) p = add(top, v3(0.f, 0.f, 0.1f * t));
+                PUSH(m, o.at, p);
+            }
+            PUSH(m, o.root, s % 2 ? v3(0.1f, 0.05f, 0.02f) : v3(0.4f, 0.3f, 0.2f));
+            PUSH(m, o.tip, s % 2 ? v3(0.2f, 0.1f, 0.05f) : v3(0.4f, 0.3f, (float)i / (float)ACROSS));
+        }
+    }
+    const GroomSwaths all = o.of;
+    static const struct { size_t from, n, tris; } ASKS[] = {{0, 3, 6000}, {0, 5, 200}, {0, 7, 20000}, {3, 2, 5000}, {5, 1, 4000}, {6, 1, 4000}};
+    for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) {
+        GroomSwathes l[2];
+        const size_t n = SPOT(ASKS, i).n, tris = SPOT(ASKS, i).tris;
+        o.of = (GroomSwaths){SPAN(all, SPOT(ASKS, i).from, n), n, n};
+        for (unsigned k = 0; k < 2; k++) groom_swathes(m, &o, &f->mesh, &(GroomSwathWith){.tris = tris, .strands = 700, .seed = 3, .vary = 0.25f, .hairs = true, .threads = k ? with->threads : 1}, &l[k]);
+        const GroomSwathes *x = l;
+        if (i == 3) { if (x->side || x->tris.n || x->many) bad("hair of bodies that have no room"); continue; }
+        if (x->tris.n > tris || x->tris.n * 10 < tris * 8) bad("a body of hair has not the triangles it may have");
+        if (x->many != 700 || x->hairs.counts.n != 700) bad("not the hairs of a body that were asked for");
+        for (size_t q = 0; q < x->at.n; q++) if (!isfinite(len(AT(x->at, q)))) bad("a strip on a body that is nowhere");
+        for (size_t q = 0; q < x->hairs.at.n; q++) if (!isfinite(len(AT(x->hairs.at, q)))) bad("a hair of a body that is nowhere");
+        for (size_t q = 0; q < x->uv.n; q++) if (!(fabsf(len(AT(x->n, q)) - 1.f) < 1e-3f) || !(AT(x->uv, q).c[0] >= 0.f && AT(x->uv, q).c[0] <= 1.f && AT(x->uv, q).c[1] >= 0.f && AT(x->uv, q).c[1] <= 1.f)) bad("a corner of a strip looks nowhere, or lies outside its picture");
+        if ((x->crossed != SIZE_MAX) != (i == 2 || i > 3) || x->backward != (i == 5)) bad("lines side by side are told to cross, or those that do are not");
+        if (l[1].at.n != x->at.n || memcmp(l[1].at.p, x->at.p, x->at.n * sizeof(V3)) || memcmp(l[1].color.p, x->color.p, x->color.n) || l[1].hairs.at.n != x->hairs.at.n || memcmp(l[1].hairs.at.p, x->hairs.at.p, x->hairs.at.n * sizeof(V3))) bad("a body of hair is not alike on one thread and on many");
+    }
+}
 static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with) {
     const size_t n = f->mesh.at.n, t = faces_of(&f->mesh);
     Tris tris = {0};
@@ -454,6 +496,7 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     if (groom_grow(m, &r, f, f, h, &mine, &g, &why) || !strstr(why, "does not lie on the figure")) bad("a skin elsewhere");
     const Has locks_ = {"locks", lines, 6, 5, 3, 'f', 4};
     locked(m, f, &locks_, with);
+    swathed(m, f, with);
     Floats worse = {0};
     for (size_t i = 0; i < n; i++) PUSH(m, worse, i == 7 ? NAN : i == 9 ? 20.f : 0.01f);
     const Floats none = {(float[4]){0.f, 0.f, 0.f, 0.f}, 4, 4};
