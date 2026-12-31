@@ -3,7 +3,8 @@
 
 const char *const onlook_lights[ONLOOK_LIGHTS] = {"neutral", "day", "night"};
 const char *const onlook_shows[ONLOOK_SHOWS] = {"lit", "clay", "color", "normals", "texels"};
-const uint8_t onlook_greys[ONLOOK_LIGHTS][2] = {{133, 184}, {122, 137}, {44, 52}};
+// The neutral light is so bright that a flat rough side towards it has about the colour it was given: a third brighter pale fur came out as cream.
+const uint8_t onlook_greys[ONLOOK_LIGHTS][2] = {{120, 168}, {122, 137}, {44, 52}};
 
 static SeePhoto photo_of(Mem *m, const Print *p, unsigned threads) {
     SeePhoto o = {.w = p->size[0], .h = p->size[1]};
@@ -23,7 +24,7 @@ static Materials greys_of(Mem *m, const OnlookModel *a, bool relief) {
     return o;
 }
 static bool traced(Onlook *o, OnlookModel *a, const OnlookEye *e, const size_t size[2], OnlookHow how, SeePhoto *out, OnlookDrawn *said) {
-    static const char *const LIGHTS[ONLOOK_LIGHTS] = {"\"product\",\"exposure\":0", "\"day\",\"exposure\":-0.15", "\"night\",\"exposure\":0"};
+    static const char *const LIGHTS[ONLOOK_LIGHTS] = {"\"product\",\"exposure\":-0.27", "\"day\",\"exposure\":-0.15", "\"night\",\"exposure\":0"};
     Mem *m = o->m;
     Json j;
     JsonWrong w;
