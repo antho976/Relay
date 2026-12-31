@@ -101,6 +101,22 @@ Why drape_listed(Mem *m, const char *const *names, const void *const *lists, con
     }
     return ended(&z, out);
 }
+/// Where a point is on the old triangle it is of, as shares of its corners: one that is new is halfway between two, themselves perhaps new.
+static void shares_of(const DrapeMore *more, size_t points, const Tri *old, uint32_t p, double by, double out[3]) {
+    if (p >= points) { const Edge e = AT(more->between, p - points); shares_of(more, points, old, e.v[0], by / 2., out); shares_of(more, points, old, e.v[1], by / 2., out); return; }
+    for (int k = 0; k < 3; k++) if (old->v[k] == p) { out[k] += by; return; }
+}
+/// An array by corner of each triangle, a picture's places say: each new corner has what the old triangle has where it lies.
+static Bytes by_corner(Mem *m, const ImportArray *a, const DrapeMore *more, size_t points, Tris old) {
+    Bytes to = {0};
+    for (size_t t = 0; t < more->tris.n; t++) for (int c = 0; c < 3; c++) {
+        double w[3] = {0., 0., 0.};
+        const size_t of = AT(more->of, t);
+        shares_of(more, points, &AT(old, of), AT(more->tris, t).v[c], 1., w);
+        for (size_t k = 0; k < a->each; k++) { const float x = (float)(w[0] * import_at(a, of, 0, k) + w[1] * import_at(a, of, 1, k) + w[2] * import_at(a, of, 2, k)); bytes_put(m, &to, &x, 4); }
+    }
+    return npy_of(m, "<f4", drape_why(m, "%zu, 3, %zu", more->tris.n, a->each), to.p, to.n);
+}
 /// An array by point, or by triangle, as long as there are of them now: numbers between two are the middle, whole ones the first's.
 static Bytes longer(Mem *m, const ImportArray *a, const DrapeMore *more, size_t points) {
     const bool by_point = a->rows == points;
@@ -174,7 +190,11 @@ static Why written_npz(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more
             const ImportArray *a = array_named(&all, name);
             // Lists of points, whatever their length.
             static const char *const NUMBERS[] = {"seams", "cords", "tight"};
-            if (a && !called_so(name, NUMBERS, 3) && (a->rows == points || (a->rows == faces && faces == f->tris.n)) && a->rows > 1) { put_array(&z, e + 46, name_n, longer(m, a, more, points)); continue; }
+            if (a && !called_so(name, NUMBERS, 3) && (a->rows == points || (a->rows == faces && faces == f->tris.n)) && a->rows > 1) {
+                const bool corners = a->deep == 3 && a->kind == 'f' && a->rows == faces && a->rows != points;
+                put_array(&z, e + 46, name_n, corners ? by_corner(m, a, more, points, f->tris) : longer(m, a, more, points));
+                continue;
+            }
         }
         const size_t skip = 30 + low2(p + from + 26) + low2(p + from + 28);
         zipped(&z, e + 46, name_n, how, low4(e + 16), p + from + skip, packed, size);
@@ -454,6 +474,19 @@ static Why three_each(Mem *m, const DrapeFile *f, const ImportArrays *l, const c
     for (size_t i = 0; i < a->rows; i++) PUSH(m, *to, placed(&as, row3(a, i)));
     return NULL;
 }
+/// `rest` as a pattern has it: two numbers or three, by point or by corner of each triangle.
+static Why cut_as(Mem *m, const DrapeFile *f, const ImportArrays *l, DrapeCloth *to) {
+    const ImportArray *a = array_named(l, "rest");
+    if (!a || to->rest.n || to->cuts.n) return NULL;
+    const bool corners = a->deep == 3 && a->rows == f->tris.n;
+    if ((a->each != 3 && a->each != 2) || !(corners || (a->deep == 1 && a->rows == f->at.n)))
+        return drape_why(m, "its array rest is (%zu, %zu, %zu): two or three numbers for each of the %zu points, or for each corner of the %zu triangles, (%zu, 3, 2)", a->rows, a->deep, a->each, f->at.n, f->tris.n, f->tris.n);
+    for (size_t i = 0; i < a->rows; i++) for (size_t k = 0; k < a->deep; k++) {
+        const D3 p = dmul(d3(import_at(a, i, k, 0), import_at(a, i, k, 1), a->each == 3 ? import_at(a, i, k, 2) : 0.), f->scale);
+        if (corners) PUSH(m, to->cuts, p); else PUSH(m, to->rest, p);
+    }
+    return NULL;
+}
 static Why number_at(Mem *m, const ImportArray *a, size_t i, size_t k, size_t n, uint32_t *to) {
     const double x = import_at(a, i, 0, k);
     if (!(x >= 0. && x < (double)n) || x != floor(x)) return drape_why(m, "its array %s names point %g, and there are %zu, from 0", a->name, x, n);
@@ -467,7 +500,7 @@ Why drape_arrays(Mem *m, const DrapeFile *f, const void *npz, size_t size, Drape
     Why why = import_arrays(m, npz, size, NEED, sizeof NEED / sizeof *NEED, &all);
     if (why) return drape_why(m, "it %s", why);
     if ((why = by_point(m, &all, "slack", n, &to->slack[0], &to->slack[1])) || (why = by_point(m, &all, "stiff", n, &to->stiff, NULL)) || (why = by_point(m, &all, "weight", n, &to->weight, NULL))
-        || (why = by_point(m, &all, "press", n, &to->press, NULL)) || (why = by_point(m, &all, "hold", n, &to->hold, NULL)) || (why = by_point(m, &all, "packed", n, &to->packed, NULL)) || (why = three_each(m, f, &all, "rest", f->scale, &to->rest)) || (why = three_each(m, f, &all, "way", 1., &to->way))) return why;
+        || (why = by_point(m, &all, "press", n, &to->press, NULL)) || (why = by_point(m, &all, "hold", n, &to->hold, NULL)) || (why = by_point(m, &all, "packed", n, &to->packed, NULL)) || (why = cut_as(m, f, &all, to)) || (why = three_each(m, f, &all, "way", 1., &to->way))) return why;
     const ImportArray *a = array_named(&all, "pin");
     if (a && a->rows && !to->pin.n) {
         if (a->each * a->deep != 1) return "its array pin is of points: a list of them, or yes and no for each";

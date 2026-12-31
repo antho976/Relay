@@ -380,7 +380,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
             double s = dlen(dsub(AT(x, q->v[0]), AT(x, q->v[1]))) / most(q->rest, b->step * 0.4);
             if (s >= by) { by = s; torn = q->v[0]; }
         }
-        if (by > 4. && !seams.n) { out.what = TORN; out.t = t; out.by = by; out.where = AT(x, torn); out.point = AT(own_, torn); break; }
+        if (by > (r->torn > 0. ? r->torn : 4.) && !seams.n) { out.what = TORN; out.t = t; out.by = by; out.where = AT(x, torn); out.point = AT(own_, torn); break; }
         qsort(speeds.p, n, sizeof(double), by_size);
         for (size_t i = 0; i < n; i++) sum += AT(speeds, i);
         out.seconds = t + dt; out.steps = step + 1;

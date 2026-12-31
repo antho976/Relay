@@ -85,6 +85,15 @@ Edges drape_halved(Mem *m, DrapeCloth *c) {
     Edges mid = {0};
     const size_t had = c->at.n;
     drape_finer(m, &c->at, &c->tris, &mid);
+    D3s cuts = {0};
+    for (size_t t = 0; t + 2 < c->cuts.n; t += 3) {
+        D3 a[3], e[3];
+        for (size_t k = 0; k < 3; k++) a[k] = AT(c->cuts, t + k);
+        for (int k = 0; k < 3; k++) e[k] = dmul(dadd(a[k], a[(k + 1) % 3]), 0.5);
+        const D3 four[12] = {a[0], e[0], e[2], e[0], a[1], e[1], e[2], e[1], a[2], e[0], e[1], e[2]};      // as drape_finer has them
+        for (size_t k = 0; k < 12; k++) PUSH(m, cuts, four[k]);
+    }
+    c->cuts = cuts;
     halfway3(m, &c->rest, mid);
     halfway3(m, &c->way, mid);
     Reals *const BY[] = {&c->slack[0], &c->slack[1], &c->stiff, &c->weight, &c->press, &c->packed, &c->hold};
