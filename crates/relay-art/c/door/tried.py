@@ -291,6 +291,7 @@ said_ = io.StringIO()
 with contextlib.redirect_stderr(said_):
     some = [ra.face(x) for x in (mean_, {k: lean_ @ v * 10 for k, v in mean_.items()}, {k[-1].upper() + "_" + k[:-2] if k[-2] == "_" else k: np.multiply(v, .01) for k, v in mean_.items()}, mean_ | {"tip": (0, -1.127, 6.3)}, mean_ | {"tail": (0, 0, 0)})]
 told("a mean face is no fault, in any unit, turn or way of naming, and a flat nose is, and a name nobody knows", not some[0] and not some[1] and not some[2] and len(some[3]) == 1 and "the nose's tip stands before its base by 2.6 mm" in some[3][0] and len(some[4]) == 1 and "tail" in some[4][0], str(some))
+told("a face within says what was measured", some[0] == [] and not some[0] and "measured lie as people have them" in repr(some[0]) and "nose" in some[0].measured, repr(some[0]))
 told("and a longer nose may be meant", not ra.face(mean_ | {"tip": (0, -1.127, 9.6)}, scale={"tip": 1.5}) and ra.face(mean_ | {"tip": (0, -1.127, 9.6)}))
 open("who.star", "w").write('f = Figure("SK_Who")\nf.human(height=1.7, masc=.4, age=40)\nf.done()\n')
 ra.ask("export", recipe="who.star", dir="who")
@@ -757,6 +758,26 @@ told("more drawn hairs than each could be a strip are all there", len(many_.hair
 at_ = beast_.v[::9]
 out_ = at_ / np.linalg.norm(at_, axis=1, keepdims=True)
 locks_ = np.stack([at_ + out_ * .02 * t + np.float32([0, 0, -.06]) * t * t for t in np.linspace(0, 1, 7)], 1)
+head_ = {"length": np.where(beast_.v[:, 2] > .4, .012, 0), "lie": np.tile([0, 1, .4], (len(beast_.v), 1)), "root": "#30221a", "tip": "#503c30", "tris": 12000}
+crop_ = beast_.strands("hair", "Hair", **head_, density=np.clip((beast_.v[:, 2] - .4) / .02, 0, 1), other="#a8a198", often=.3, real=True)
+told("hair of a head by numbers", 9000 < len(crop_.f) <= 12000 and crop_.told["strands"] > 2000 and "wrong" not in crop_.told and len(crop_.hairs) == 1, str((len(crop_.f), crop_.told)))
+told("grey is hair by hair", .2 < (crop_.hairs[0]["hair_color"].reshape(-1, 3).max(1) > .2).mean() < .4, str((crop_.hairs[0]["hair_color"].reshape(-1, 3).max(1) > .2).mean()))
+stubble_ = beast_.strands("hair", "Stubble", **{**head_, "length": .0017, "strands": 3000})
+told("few and short ones stand each alone", len(stubble_.f) == stubble_.told["strands"] == 3000, str((len(stubble_.f), stubble_.told)))
+drawn_h = beast_.strands("hair", "Hair", lines=np.float32(again_), root="#808080", tris=30000)
+told("hair takes lines as fur does", drawn_h.told["strands"] == len(again_) and len(drawn_h.f) <= 30000, str(drawn_h.told))
+for by_, says_ in (({"kind": "hair", "lines": np.zeros((300, 4, 3)), "reach": .02}, "the hairs themselves"), ({"kind": "hair", "length": .01, "often": .3}, "other="), ({"length": .01, "wide": np.full(77, 1e-4)}, "one for each of the")):
+    try:
+        beast_.strands(**by_)
+        told("what strands() cannot have is refused", False, says_)
+    except ra.Wrong as e:
+        told("what strands() cannot have is refused", says_ in str(e), str(e))
+for x_ in (np.full(5000, 1e-4).tolist(), [True] * 5000):
+    try:
+        beast_.comb("fur", .02, wide=x_)
+        told("a list for a number is refused", False, "")
+    except ra.Wrong as e:
+        told("and said in some lines", len(str(e)) < 1700, str(len(str(e))))
 mane_ = beast_.strands("fur", "Mane", locks=locks_, lock=.012, root="#402010", tip="#e0d0b0", curl=.3, strands=30000, tris=9000, real=True)
 m_ = mane_.hairs[0]
 first_ = np.r_[0, np.cumsum(m_["hair_many"].ravel())[:-1]].astype(int)

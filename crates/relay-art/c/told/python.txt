@@ -17,7 +17,7 @@ Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.m
 Faults are printed, and in low.told. by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your own field: f((n, 3) metres) below 0 inside; crumbs=.005: loose bits up to 5 mm go
 Sums over millions of places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
-  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which: near * size is metres; cracks, scales, pits
+  ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; cracks, scales, pits
   ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under), one or by point   ra.outline(p2, [piece, hole])  a drawn outline
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
   limb = ra.melt(f, g, .01)  two functions of p flow into one, limb(p), ra.surface(limb, ..): round where they meet at an angle, no swelling where one goes on in the other, as in a joint
@@ -58,7 +58,7 @@ m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
   by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
-m.strands("fur", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
+m.strands("fur" | "hair", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  hair, feathers, grass on it: add it. m.settled(on=[body], pin=) as cloth
 m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, folds=24 of them, spec("settle"). finer= thick=: more points; o.carried(x), your numbers by them
 g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your form cut into flat pieces where f(p) is 0 (and where > 0) and sewn; g.piece by triangle, g.uv metres, v along the threads. More cloth in one:
   g.uv[g.piece == 2] *= (1.05, 1.2); g.settled(rest=g.uv, hold=cuffs): folds from where it is held and bent; weave painted by uv runs as cut

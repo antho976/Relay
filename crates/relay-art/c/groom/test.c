@@ -20,6 +20,7 @@
 // threads: kinds 6 0
 // threads: fleece 4 0
 #include <float.h>
+#include "groom/crop.h"
 #include "groom/person.h"
 #include "groom/abc.h"
 #include "groom/cards.h"
@@ -518,6 +519,40 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     const Bytes b = glb_of(m, "_LONG", false);
     not_read(m, &b, "has `_LENGTH`");
 }
+/// Hair as people have it, on a plain ball: strips of the hairs there are and single ones; short, a hand long, bent back into itself, without a length, all from one place,
+/// one, and more triangles than it can use. Within its triangles, each corner somewhere, alike on one thread and on many.
+static void cropped(Mem *m, unsigned threads) {
+    static const struct { size_t many, k, tris; float length; int odd; bool alone; } ASKS[] = {{6000, 6, 4000, 0.012f, 0, false}, {3000, 9, 9000, 0.2f, 0, false}, {2000, 4, 2000, 0.0017f, 0, true}, {800, 12, 40000, 0.05f, 0, true}, {900, 3, 300, 0.f, 0, false}, {900, 5, 900, 0.01f, 1, false}, {900, 5, 900, 0.01f, 2, false}, {1, 2, 1, 0.001f, 0, true}, {1, 2, 0, 0.01f, 0, false}, {40, 2, 3, 0.01f, 0, false}};
+    for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) {
+        const size_t many_ = SPOT(ASKS, i).many, k = SPOT(ASKS, i).k, tris = SPOT(ASKS, i).tris;
+        GroomHairs h = {.n = k};
+        for (size_t q = 0; q < many_; q++) {
+            // The lower part has few: single ones there, beside strips.
+            float up = 2.f * ((float)q + 0.5f) / (float)many_ - 1.f;
+            up = up > -0.8f ? 0.5f * (up + 1.f) : up;
+            const float a = 2.399963f * (float)q, r = sqrtf(mostf(1.f - up * up, 0.f));
+            const V3 out = v3(r * cosf(a), r * sinf(a), up), side = unit(cross(out, v3(0.1f, 0.3f, 1.f))), root = SPOT(ASKS, i).odd == 1 ? v3(0.f, 0.f, 0.f) : mul(out, 0.1f);
+            for (size_t e = 0; e < k; e++) {
+                float t = (float)e / (float)(k - 1);
+                if (SPOT(ASKS, i).odd == 2) t = t > 0.5f ? 1.f - t : t;
+                PUSH(m, h.at, add(root, mul(add(mul(out, 0.4f * t), mul(side, t - 0.3f * t * t)), SPOT(ASKS, i).length)));
+            }
+            PUSH(m, h.up, out);
+            PUSH(m, h.root, q % 3 ? v3(0.05f, 0.03f, 0.02f) : v3(0.4f, 0.4f, 0.4f));
+            PUSH(m, h.tip, q % 3 ? v3(0.1f, 0.06f, 0.04f) : v3(0.5f, 0.5f, 0.5f));
+            PUSH(m, h.wide, 7e-5f);
+        }
+        GroomWefts w[2];
+        for (unsigned t = 0; t < 2; t++) w[t] = groom_crop(m, &h, &(GroomWeftWith){.tris = tris, .seed = 5, .threads = t ? threads : 1});
+        if (w->tris.n > tris || (many_ > 1000 && !SPOT(ASKS, i).alone && w->tris.n * 4 < tris * 3)) bad("hair beyond its triangles, or far too little");
+        if (SPOT(ASKS, i).alone && w->cards != many_) bad("hairs that are few enough do not each stand alone");
+        if (w->uv.n != 3 * w->tris.n || w->n.n != w->uv.n || (w->tris.n && w->files.n < 3)) bad("hair without its pictures");
+        for (size_t q = 0; q < w->uv.n; q++) if (!(len(AT(w->at, AT(w->tris, q / 3).v[q % 3])) < 0.15f + SPOT(ASKS, i).length) || !(fabsf(len(AT(w->n, q)) - 1.f) < 1e-3f) || !(AT(w->uv, q).c[0] >= 0.f && AT(w->uv, q).c[0] <= 1.f && AT(w->uv, q).c[1] >= 0.f && AT(w->uv, q).c[1] <= 1.f)) bad("a corner of hair is nowhere, looks nowhere, or lies outside its picture");
+        bool alike = w[1].at.n == w->at.n && w[1].tris.n == w->tris.n && w[1].files.n == w->files.n && (!w->at.n || !memcmp(w[1].at.p, w->at.p, w->at.n * sizeof(V3))) && (!w->uv.n || !memcmp(w[1].uv.p, w->uv.p, w->uv.n * sizeof(V2)));
+        for (size_t f = 0; alike && f < w->files.n; f++) alike = AT(w[1].files, f).png.n == AT(w->files, f).png.n && !memcmp(AT(w[1].files, f).png.p, AT(w->files, f).png.p, AT(w->files, f).png.n);
+        if (!alike) bad("hair is not alike on one thread and on many");
+    }
+}
 /// A coat of single hairs by numbers on a plain ball, and the cards made of them: rings, waves, silk, hair a hand long, bare places, triangles without a size;
 /// few, thin and many. As many hairs as were asked for, each from its skin, no longer than was said; alike on one thread and on many.
 static void fleeced(Mem *m, unsigned threads) {
@@ -577,7 +612,7 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { fleeced(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { fleeced(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

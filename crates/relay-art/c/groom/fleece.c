@@ -15,7 +15,7 @@ LIST(From, Froms);
 typedef struct {
     const GroomOwn *o; const GroomFleeceWith *with;
     const Bvh *skin; const V3s *face; const Reals *sum; const Tris *tris;
-    size_t k; float usual, wide_;
+    size_t k; float usual, wide_, thickest;             // thickest: the most `density` anywhere
     Locks locks; Froms from; Rows rows; GroomNear near;
     GroomHairs *out;
 } Work;
@@ -64,7 +64,7 @@ static void lock_some(void *of, size_t from, size_t to) {
         const From *is = &AT(w->from, i);
         const Spot s = spot_at(w, is->u, is->a, is->b);
         const float usual = mostf(groom_own_at(&o->length, &s.t, s.on, 0.f), 2e-4f), curl = groom_own_at(&o->curl, &s.t, s.on, 0.f), ring = ease((curl - 0.45f) / 0.30f), some = leastf(curl / 0.45f, 1.f) * (1.f - ring);
-        const float clump = groom_own_at(&o->clump, &s.t, s.on, 0.5f), soft = 1.f - groom_own_at(&o->stiff, &s.t, s.on, 0.5f), long_ = usual * leastf(expf(bell(id, 0, 1) * (0.12f + 0.14f * ring)), 1.3f);
+        const float clump = groom_own_at(&o->clump, &s.t, s.on, w->with->head ? 0.25f : 0.5f), soft = 1.f - groom_own_at(&o->stiff, &s.t, s.on, 0.5f), long_ = usual * leastf(expf(bell(id, 0, 1) * (0.12f + 0.14f * ring)), 1.3f);
         const float wave = o->wave.n ? groom_own_at(&o->wave, &s.t, s.on, 0.03f) : usual / 1.25f, waves = withinf(long_ / wave, 0.f, (float)(k - 4) / 8.f);
         const V3 up = s.up;
         l->long_ = long_; l->ring = ring; l->curl = curl;
@@ -187,6 +187,9 @@ static void hair_some(void *of, size_t from, size_t to) {
         const bool under = luck_of(seed, id, 4) < (o->under.n ? groom_own_at(&o->under, &s.t, s.on, 0.f) : 0.10f + 0.18f * ring), stray = luck_of(seed, id, 5) < groom_own_at(&o->fly, &s.t, s.on, 0.07f);
         float share_ = expf(0.12f * bell(seed, id, 6)) * withinf(long_ / l->long_, 0.35f, 1.f);
         if (under) share_ *= mix(0.30f, 0.65f, luck_of(seed, id, 7));
+        // Where hair begins it is fine and short, and grows to the rest hair by hair.
+        const float thin = w->with->head ? 1.f - leastf(groom_own_at(&o->density, &s.t, s.on, 1.f) / w->thickest, 1.f) : 0.f;
+        share_ *= 1.f - 0.6f * thin * luck_of(seed, id, 24);
         share_ = withinf(share_, 0.12f, 1.f);
         const float close = under ? 0.3f * l->clump : (l->clump + (1.f - l->clump) * 0.55f * ring) * (stray ? 0.75f : 1.f), soon = mix(0.55f, 0.26f, ring);
         const float far = long_ * mix(0.034f, 0.016f, ring) * (under ? 3.f : stray ? 3.2f : 1.f), sink = leastf(0.0003f, 0.03f * long_);
@@ -213,11 +216,12 @@ static void hair_some(void *of, size_t from, size_t to) {
         const float light = expf(vary * (0.52f * bell(seed, id, 21) + (0.32f + 0.40f * ring) * bell(l->id, 0, 22)));
         root = mul(lerp(l->root, root, 0.55f), light);
         tip = mul(lerp(l->tip, tip, 0.55f), light);
+        if (o->other.n && luck_of(seed, id, 25) < groom_own_at(&o->often, &s.t, s.on, 0.3f)) root = tip = mul(groom_own_way(&o->other, &s.t, s.on), expf(0.5f * vary * bell(seed, id, 21)));
         for (int c = 0; c < 3; c++) { root.c[c] = withinf(root.c[c], 0.f, 1.f); tip.c[c] = withinf(tip.c[c], 0.f, 1.f); }
         AT(w->out->root, i) = root;
         AT(w->out->tip, i) = tip;
         AT(w->out->up, i) = s.up;
-        AT(w->out->wide, i) = groom_own_at(&o->wide, &s.t, s.on, w->wide_) * withinf(expf(0.18f * bell(seed, id, 23)), 0.6f, 1.6f) * (under ? 0.8f : 1.f);
+        AT(w->out->wide, i) = groom_own_at(&o->wide, &s.t, s.on, w->wide_) * withinf(expf(0.18f * bell(seed, id, 23)), 0.6f, 1.6f) * (under ? 0.8f : 1.f) * (1.f - 0.45f * thin);
     }
 }
 
@@ -261,7 +265,7 @@ GroomHairs groom_fleece(Mem *m, const GroomOwn *o, const GroomFleeceWith *with) 
         if (l > 0.f) { area += a; long_ += a * (double)l; }
     }
     const float usual = (float)(long_ / most(area, 1e-12));
-    for (size_t v = 0; v < o->at.n; v++) PUSH(&own, much, stands_at(o, v, usual));
+    for (size_t v = 0; v < o->at.n; v++) PUSH(&own, much, with->head ? AT(o->length, v) > 0.f ? o->density.n ? AT(o->density, v) : 1.f : 0.f : stands_at(o, v, usual));
     for (size_t i = 0; i < o->tris.n; i++) {
         const Tri t = AT(o->tris, i);
         const double a = (double)len(cross(sub(AT(tris, i).p[1], AT(tris, i).p[0]), sub(AT(tris, i).p[2], AT(tris, i).p[0]))) / 2.;
@@ -269,7 +273,7 @@ GroomHairs groom_fleece(Mem *m, const GroomOwn *o, const GroomFleeceWith *with) 
         PUSH(&own, sum, grows);
     }
     if (!(grows > 0.) || !(area > 0.)) { mem_close(&own); return out; }
-    const size_t many = with->strands ? with->strands : between(place(area * 8e6), 20000, 600000);
+    const size_t many = with->strands ? with->strands : with->head ? between(place(grows * 2e6), 50, 1000000) : between(place(area * 8e6), 20000, 600000);
     // Enough points for its rings, wherever it has most of them.
     float turns = 0.f;
     bool bends = false;
@@ -279,9 +283,12 @@ GroomHairs groom_fleece(Mem *m, const GroomOwn *o, const GroomFleeceWith *with) 
     w.k = out.n = bends ? between(place((double)(turns * 8.f)) + 5, USUAL, MOST_K) : FEW;
     // As thick as a guard hair is; where there are too few to cover the skin, as thick as does.
     w.wide_ = withinf((float)(4.5 * area / ((double)many * (double)usual)), 0.07e-3f, 0.05f * usual);
+    if (with->head) w.wide_ = 0.075e-3f;
+    for (size_t i = 0; i < o->density.n; i++) w.thickest = mostf(w.thickest, AT(o->density, i));
+    w.thickest = w.thickest > 0.f ? w.thickest : 1.f;
     locks(&own, &w, area);
     // Hairs as thick as it takes hide it by themselves.
-    if (o->wide.n || 4.5 * area / ((double)many * (double)usual) > 0.05 * (double)usual) seen_through(&w, &much, grows, many, area);
+    if (!with->head && (o->wide.n || 4.5 * area / ((double)many * (double)usual) > 0.05 * (double)usual)) seen_through(&w, &much, grows, many, area);
     if (w.locks.n) {
         SIZED(&own, w.rows, w.locks.n * w.k);
         share(w.locks.n, 64, with->threads, lock_some, &w);
