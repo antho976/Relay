@@ -27,6 +27,7 @@ static const char *const INSTEAD[][3] = {
     {"look", "overlay", "show= is what is shown: lit, clay, color, normals, texels"},
     {"look", "asset", "look takes a model's file; an asset of a recipe is seen with view"},
     {"look", "crop", "piece= is the part of the photo"},
+    {"render", "from", "camera={\"from\": [x, y, z], \"to\": [x, y, z]}"}, {"render", "to", "camera={\"from\": [x, y, z], \"to\": [x, y, z]}"},
     {"view", "look", "overlay= is what is shown: lit, clay, color, normal, uv, stretch, .."},
 };
 /// The same thing by another name, where it can mean nothing else: `is` takes its place, unless that is said too.
@@ -150,6 +151,13 @@ static Tree *kinds(Duty *a, const Tree *props) {
 Tree *duty_wrong(Duty *a, const char *op) {
     static const char *const EVERY[] = {"op", "root", "id", "write_roots"};
     Mem *m = a->m;
+    for (size_t i = 0; i < a->req->n; i++) for (size_t k = 0; k < sizeof INSTEAD / sizeof *INSTEAD; k++) {
+        const char *odd = jot_word_of(m, a->req->p[i].key);
+        if (strcmp(INSTEAD[k][0], op) || strcmp(INSTEAD[k][1], odd)) continue;
+        Tree *v = service_fail(m, "%s has no option `%s`", op, odd);
+        jot_set(m, jot_there(v, "error"), "fix", jot_words(m, jot_t(INSTEAD[k][2])));
+        return v;
+    }
     size_t at = 0;
     while (at < sizeof MORE / sizeof *MORE && strcmp(MORE[at].op, op)) at++;
     if (at == sizeof MORE / sizeof *MORE) return NULL;
@@ -165,11 +173,6 @@ Tree *duty_wrong(Duty *a, const char *op) {
         bool is = duty_among(&takes, odd);
         for (size_t k = 0; k < 4; k++) is |= !strcmp(EVERY[k], odd);
         if (is) continue;
-        for (size_t k = 0; k < sizeof INSTEAD / sizeof *INSTEAD; k++) if (!strcmp(INSTEAD[k][0], op) && !strcmp(INSTEAD[k][1], odd)) {
-            Tree *v = service_fail(m, "%s has no option `%s`", op, odd);
-            jot_set(m, jot_there(v, "error"), "fix", jot_words(m, jot_t(INSTEAD[k][2])));
-            return v;
-        }
         const char *near = service_nearest(m, jot_t(odd), takes.p, takes.n);
         if (near) return service_fail(m, "%s has no option `%s`; did you mean `%s`?", op, odd, near);
         for (size_t k = 0; k < takes.n; k++) all = jot_fmt(m, "%s%s%s", all, k ? ", " : "", takes.p[k]);
