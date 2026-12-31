@@ -1307,8 +1307,8 @@ pose, so nothing of the MetaHuman is changed. It needs the plugins ChaosClothAss
 What was learned on the way: a layer lies over another on that one's front, so each coarse sheet has to face outward, or the cloak is drawn into the body; a fine point is led by its own piece alone, or
 it goes with the neighbour; legs are capsules and not hulls, as a hull puts what got into it out by its nearest face, which where two overlap is into the other; and cloth softer than
 0.85 in bend knots itself round the tails of a coat in the first quick turn and stays so.
-Measured on `SKM_Body` in a coat split behind, a cloak, a sash and a pouch (1,198 coarse points), 17 s of walk, stop, turn, bend, squat: of the coat 0.04% of points were in the skin (0.42% by the skin alone), at
-worst 0.5% (2.9%). One such figure takes 2.7 ms of the worker threads and 1.6 ms of the frame; ten at once took the frame from 2.4 to 13.2 ms on a loaded PC, so ten near ones are too many.
+Measured on `SKM_Body` in a coat split behind, a cloak, a sash and a pouch (1,198 coarse points), 17 s of walk, stop, turn, bend, squat: of the coat 0.03% of points were in the skin (0.42% by the skin alone), at
+worst 0.4% (2.9%). One such figure takes 2.7 ms of the worker threads and 1.6 ms of the frame; ten at once took the frame from 2.4 to 13.2 ms on a loaded PC, so ten near ones are too many.
 Chains of bones are the cheaper way for farther figures and were left: a MetaHuman's skeleton has none to spare under a leader pose.
 
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`
