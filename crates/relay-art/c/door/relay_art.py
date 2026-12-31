@@ -1705,13 +1705,32 @@ def _seed(who, seed):
         raise Wrong(f"{who}: seed is {seed!r}, and it is a whole number") from None
 
 
+def _too_fine(who, size, p):
+    """Says, once, that places which go on evenly, as the pixels of a picture do, are too far apart for what is asked of them: strewn points say nothing of that."""
+    q = p.reshape(-1, p.shape[-1]) if p.ndim > 1 else p[None]
+    if len(q) < 4096:
+        return
+    with np.errstate(all="ignore"):
+        way = np.diff(np.asarray(q[np.linspace(0, len(q) - 3, 4096).astype(np.int64)[:, None] + np.arange(3)], np.float64), axis=1)
+        long = np.linalg.norm(way[:, 0], axis=1)
+        step = float(np.median(long))
+        even = (np.linalg.norm(way[:, 1] - way[:, 0], axis=1) < .3 * step) & (long < 1.5 * step)
+    small = float(np.max(size))
+    if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or (key := (who, f"{small:.2g}")) in _heard:
+        return
+    _heard.add(key)
+    print(f"relay_art: {who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
+          f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))", file=sys.stderr)
+
+
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
     """Smooth noise at places p (.., 3) or (.., 2), as float32: round 0, a third to either side, seldom over 1. size: metres of its largest lumps, or one a column, drawn out:
     (.01, .01, .2). octaves: each half as large as the one before it and `rough` times as strong. ridge: 0 .. 1 instead, sharp crests at 1."""
     p = _places("noise", p)
-    size, seed = _sizes("noise", size, p), _seed("noise", seed)
+    given, size, seed = size, _sizes("noise", size, p), _seed("noise", seed)
     if not (np.ndim(octaves) == 0 and 1 <= octaves <= 32 and np.ndim(rough) == 0 and 0 <= rough <= 4):
         raise Wrong(f"noise: octaves is {octaves!r} and rough {rough!r}, and they are 1 to 32 and 0 to 4")
+    _too_fine("noise", given, p)
     return _summed("noise", p, [np.float32], lambda of, at, room, o: of.sums_noise(at, size, ctypes.c_uint32(int(octaves)), ctypes.c_double(rough), seed, ctypes.c_uint32(bool(ridge)), o))[0]
 
 
@@ -1719,9 +1738,10 @@ def cells(p, size=1, seed=0, jitter=1):
     """Cells round strewn points, for cracks, scales, pits, flakes: near, next, which. near, next: how far the nearest point and the second are, in sizes of a cell (next - near
     is 0 on the line between two cells); which: 0 .. 1, a number of that cell's own, by dice. size: metres, or one a column; jitter: 0 for an even grid."""
     p = _places("cells", p)
-    size, seed = _sizes("cells", size, p), _seed("cells", seed)
+    given, size, seed = size, _sizes("cells", size, p), _seed("cells", seed)
     if not (np.ndim(jitter) == 0 and 0 <= jitter <= 1):
         raise Wrong(f"cells: jitter is {jitter!r}, and it is 0 to 1")
+    _too_fine("cells", given, p)
     return tuple(_summed("cells", p, [np.float32] * 3, lambda of, at, room, *o: of.sums_cells(at, size, seed, ctypes.c_double(jitter), *o)))
 
 
