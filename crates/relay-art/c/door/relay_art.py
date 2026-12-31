@@ -9,12 +9,12 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import ctypes, difflib, fnmatch, inspect, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, zlib
+import ctypes, difflib, fnmatch, inspect, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "limbs", "grasp", "face", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
 
 
 class Wrong(ValueError):
@@ -126,6 +126,7 @@ def _plain(x):
 
 
 _heard, _tries = set(), {}
+_alive = weakref.WeakSet()       # the meshes there are: a carve asked at the points of one can say what it is too coarse for
 
 
 def _shown(told):
@@ -680,6 +681,7 @@ class Mesh:
     """v (n, 3), f (m, 3); by corner uv (m, 3, 2), v up, and n (m, 3, 3), or one a point; c (n, 3) colours by point or one for all, 0..1 or uint8, as a screen has them;
     mat: a name, or a number a triangle into mats. joints, weights (n, 4) and bones: what holds each point. Change the arrays as you like."""
     def __init__(self, v, f, uv=None, n=None, c=None, mat="Body", mats=None, bones=None, joints=None, weights=None, _sure=False):
+        _alive.add(self)
         self.v, self.f = np.asarray(v), np.asarray(f)
         self.uv, self.n, self.c = (None if x is None else np.asarray(x) for x in (uv, n, c))
         if self.c is not None and self.c.shape in ((3,), (4,)):
@@ -749,6 +751,7 @@ class Mesh:
 
     def copy(self, **new):
         o = type(self).__new__(type(self))
+        _alive.add(o)
         o.__dict__ = {k: x.copy() if isinstance(x, np.ndarray) else list(x) if isinstance(x, list) else x for k, x in self.__dict__.items()}
         # What was said when it was made is so of a copy too, unless its triangles or their places in the picture are others now.
         o.told = {} if isinstance(self.told, _Seen) or {"f", "uv"} & set(new) else dict(self.told)
@@ -941,10 +944,37 @@ class Mesh:
         x = soft + calm(x - soft)
         return self.copy(v=x[to].astype(np.float32), n=None)
 
-    def fewer(self, tris=None, error=None, keep=None, **k):
+    def _named(self, along):
+        """Edges along lines as a job takes them, (k, 3), the third which line, and the lines' names."""
+        many = len(self.v)
+        if not isinstance(along, dict):
+            along = {str(i): x for i, x in enumerate(along if isinstance(along, (list, tuple)) and len(along) and np.ndim(along[0]) else [along])}
+        o = []
+        for i, (name, x) in enumerate(along.items()):
+            x = np.asarray(x)
+            if x.ndim == 1 and (x.dtype == bool and len(x) == many or x.dtype.kind in "iu"):        # points: every edge between two of them
+                on = np.zeros(many, bool)
+                on[x] = True
+                e = np.concatenate([self.f[:, [0, 1]], self.f[:, [1, 2]], self.f[:, [2, 0]]])
+                x = np.unique(np.sort(e[on[e].all(1)], 1), axis=0)
+            if x.ndim != 2 or x.shape[1] != 2 or x.dtype.kind not in "iu" or len(x) and not (0 <= x.min() and x.max() < many):
+                raise Wrong(f"fewer: along {name} is {x.shape} of {x.dtype}, and it is edges (k, 2), or points: numbers of its {many} points, or as many bools")
+            o.append(np.c_[x, np.full(len(x), i)])
+        return np.concatenate(o).astype(np.uint32), list(along)
+
+    def fewer(self, tris=None, error=None, keep=None, along=None, **k):
         """With no more than so many triangles, or no farther off than error= metres. keep=: more of them left in some places, a number a point or a triangle, 1 as usual and
-        8 for eight times as many: low = m.fewer(tris=6000, keep=1 + 7 * np.exp(-(np.linalg.norm(m.v - eye, axis=1) / .03) ** 2))."""
+        8 for eight times as many: low = m.fewer(tris=6000, keep=1 + 7 * np.exp(-(np.linalg.norm(m.v - eye, axis=1) / .03) ** 2)).
+        along=: lines of the mesh that stay lines, however few are left: edges (k, 2), points by number or a bool each (all edges between two of them), or a dict of such; along=m.lines for
+        those of ra.sheet(). They stand in .lines of what comes. They cost triangles: with very few it is truer all over without. Of a mesh without uv or n."""
         said_ = {n: x for n, x in (("tris", tris), ("error", error)) if x is not None}
+        along, names = self._named(along) if along is not None and len(along) else (np.zeros((0, 3), np.uint32), [])
+        if len(along) and (self.uv is not None or self.n is not None or error is not None or tris is None):
+            raise Wrong(f"fewer: along= is for a mesh without uv and n, and this has {'uv' if self.uv is not None else 'n'}" if tris is not None and error is None else "fewer: along= goes with tris=, not error=", "fewer() before unwrap(), or m.copy(uv=None, n=None)")
+        if len(along):
+            if tris >= len(self.f):
+                return self.copy()
+            keep = 1. if keep is None else keep
         if saw := _sawn("fewer", self):
             _shown({"wrong": [saw]})
         if keep is None and (k.keys() - {"mat"} or error is not None or tris is None or not 4 <= tris < len(self.f) or self.uv is not None or self.n is not None):
@@ -952,15 +982,26 @@ class Mesh:
         mat = k.pop("mat", None)
         if k or error is not None or tris is None:
             raise Wrong("fewer(keep=) takes tris=, how many are left, and mat=, no more" + (f": not {next(iter(k))}=" if k else ""))
-        keep = None if keep is None else np.asarray(keep, np.float32).reshape(-1)
+        keep = None if keep is None else np.full(len(self.v), keep, np.float32) if np.ndim(keep) == 0 else np.asarray(keep, np.float32).reshape(-1)
         if keep is not None and len(keep) not in (len(self.v), len(self.f)):
             raise Wrong(f"keep= has {len(keep)} numbers", f"one for each of its {len(self.v)} points, or of its {len(self.f)} triangles")
         if keep is not None and len(keep) != len(self.v):
             of, keep = keep, np.full(len(self.v), -np.inf, np.float32)      # a point has the most that a triangle at it asks
             np.maximum.at(keep, self.f.reshape(-1), np.repeat(of, 3))
             keep[np.isinf(keep) & (keep < 0)] = 1
-        a = _job("fewer", [{**self._arrays("mat"), **({} if keep is None else {"keep": keep})}], tris=int(tris), mats=self.mats)
-        return _made({**a, "mats": self.mats}, [self], [self], mat, True, False)
+        a = _job("fewer", [{**self._arrays("mat"), **({} if keep is None else {"keep": keep}), **({"lines": along} if len(along) else {})}], tris=int(tris), mats=self.mats)
+        o = _made({**a, "mats": self.mats}, [self], [self], mat, True, False)
+        if len(along):
+            e = a["arrays"]["lines"].astype(np.int64)
+            o.lines = {n: e[e[:, 2] == i, :2] for i, n in enumerate(names)}
+            # With hardly any left for all else, that is no form any more.
+            some = self.v[np.linspace(0, len(self.v) - 1, min(len(self.v), 4000)).astype(np.int64)]
+            off = float(np.percentile(ask("rays", path=npz(o=np.float32(some)), on=[o])["arrays"]["t"], 95))
+            if len(o.f) > tris * 1.02 or off > .01 * float(np.linalg.norm(np.ptp(self.v, axis=0))):
+                _shown({"wrong": [f"fewer: {int(tris)} triangles are too few for its lines, {sum(map(len, o.lines.values()))} edges long at the least: what lies between them is up to {off * 1e3:.2g} mm off. Fix: more triangles, fewer lines, or along= left out"]})
+        if "at" in self.__dict__:
+            o.at = o.carried(self.at)
+        return o
 
     def point_ways(self):
         """Which way the skin looks at each point, (n, 3), to move points along: m.v += m.point_ways() * heights[:, None]."""
@@ -1033,6 +1074,10 @@ class Mesh:
         o = Mesh(np.concatenate([v, v - n * t, *ring]), np.concatenate(f), c=None if m.c is None else m.c[of], mat=np.concatenate([m.mat, m.mat, *[m.mat[at]] * (2 * len(rows) - 2)]), mats=m.mats)
         o.whence, o.looks = (np.repeat(of[:, None], 3, 1), np.tile([1., 0, 0], (len(of), 1))), dict(m.looks)
         o.side = np.concatenate([np.ones(many), -np.ones(many), np.zeros(len(ring) * len(k))])
+        if "lines" in self.__dict__:
+            o.lines = {n: x.copy() for n, x in self.lines.items()}
+        if "at" in self.__dict__:
+            o.at = self.at[of]
         return o
 
     def outward(self):
@@ -1103,9 +1148,10 @@ class Mesh:
     def taut(self, through, wide=.03, deep=None, spread=None, closed=False, on=(), gap=.0005, step=None):
         """A strap or cord drawn tight on this mesh (and those of on=) between places it goes through: held at the first and the last, straight over hollows. Its line, evenly apart: p its
         underside, n the way out, along, off how far it is over the cloth, press how hard (1 / radius: times the pull in N and by wide, N/m2). By point of this mesh: into (n, 3), how far
-        it is pressed in, deep= where it presses hardest, spread= beside it (v + into is the cloth under it); under 0 or 1. The strap's own form is yours: along p and n."""
+        it is pressed in, deep= where it presses hardest, spread= beside it (v + into is the cloth under it); under 0 or 1. The strap's own form is yours: along p and n. An open sheet in
+        on= may look either way. told["wrong"]: where it hangs off, lies within something or passes a place by."""
         a = _job("taut", [x._arrays() for x in (self, *on)], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
-        return types.SimpleNamespace(**a["arrays"], long=a["long"])
+        return types.SimpleNamespace(**a["arrays"], long=a["long"], told=_shown({k: a[k] for k in ("wrong",) if k in a}))
 
     def unwrap(self, size=1024, margin=None, dense=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.
@@ -1687,6 +1733,8 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0):
     if hole is not None:
         wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
+    if isinstance(f, carve) and len(o.f):
+        f.high(o.v)
     return o
 
 
@@ -2701,7 +2749,62 @@ class carve:
         if not p.ndim or p.shape[-1] != (2 if flat else 3):
             raise Wrong(f"carve: p is {p.shape}, and what is drawn on is of places (.., {2 if flat else 3})")
         x = self._asked(p, o, where=where)
+        # Asked at all points of a mesh, it is to be that mesh's own form.
+        for m in list(_alive) if p.ndim == 2 else ():
+            if any(y is not None and np.shape(y) == p.shape and np.array_equal(np.float32(y), np.float32(p)) for y in (m.__dict__.get("v"), m.__dict__.get("at"))) and np.ndim(m.f) == 2 and len(m.f):
+                self._lost(p, x[0], m)
+                break
         return tuple(x) if where else x[0]
+
+    @staticmethod
+    def _bumps(section):
+        """The humps and hollows of a section: from where to where each is over half as high as it stands out of what is beside it, -1 to 1, and how high that is."""
+        row, o = section[len(section) // 2].astype(np.float64), []
+        x = np.r_[0, row[np.linspace(0, len(row) - 1, 257).round().astype(int)] if len(row) > 257 else np.interp(np.linspace(0, len(row) - 1, 257), np.arange(len(row)), row), 0]
+        least = .3 * np.abs(x).max()
+        for a in (x, -x):
+            for i in np.nonzero((a[1:-1] > a[:-2]) & (a[1:-1] >= a[2:]))[0] + 1:
+                left, right = np.nonzero(a[:i] > a[i])[0], np.nonzero(a[i + 1:] > a[i])[0]
+                foot = max(a[left[-1] if len(left) else 0:i + 1].min(), a[i:i + 1 + (right[0] + 1 if len(right) else len(a))].min())
+                if (high := a[i] - foot) > least:
+                    low = a <= a[i] - high / 2
+                    o.append(((np.nonzero(low[:i])[0][-1] - 128.5) / 128, (i + 1 + np.nonzero(low[i + 1:])[0][0] - 129.5) / 128, high))
+        return o
+
+    def _lost(self, p, h, m):
+        """Says where a hump or hollow is finer than the triangles that are to carry it: between its points a mesh goes straight."""
+        e = np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]])
+        e = e[e[:, 0] < e[:, 1]] if len(e) > 6 else e
+        a, b = np.float64(p[e[:, 0]]), np.float64(p[e[:, 1]])
+        long, worst = np.linalg.norm(b - a, axis=1), None
+        for i, s in enumerate(self._laid):
+            wide, high = float(np.median(s[2])), float(np.median(np.abs(s[3])))
+            fine = [(u, v, x) for u, v, x in self._bumps(s[6]) if high * x > 0]
+            if not fine:
+                continue
+            far = float(s[2].max()) + float(np.max(s[10]))
+            near = ((np.minimum(a, b) < s[0].max(0) + far) & (np.maximum(a, b) > s[0].min(0) - far)).all(1).nonzero()[0]
+            # Most meshes are finer than all of it, and that is seen at once.
+            if len(near) < 4 or min(v - u for u, v, _ in fine) * wide > .75 * np.percentile(long[near], 98):
+                continue
+            near = near[np.linspace(0, len(near) - 1, min(len(near), 60000)).astype(np.int64)]
+            t = np.float64([.2, .4, .6, .8])[:, None]
+            q = (a[near] * (1 - t[..., None]) + b[near] * t[..., None]).reshape(-1, p.shape[-1])
+            there, which, _, side = self._asked(q, self._all, where=True)
+            lost = np.abs(there - (h[e[near, 0]] * (1 - t) + h[e[near, 1]] * t).reshape(-1))
+            of = np.tile(near, 4)
+            for u, v, x in fine:
+                on = (which == i) & (side > u) & (side < v)
+                if on.sum() < 12:
+                    continue
+                size, step, gone = (v - u) * wide, float(np.median(long[of[on]])), float(lost[on].mean()) / (high * x)
+                if size < .75 * step and gone > .35 and (worst is None or size / step < worst[0]):
+                    k = of[on][np.argmax(lost[on])]
+                    worst = size / step, size, step, min(gone, 1), m.v[e[k, 0]]
+        if worst:
+            _, size, step, gone, at = worst
+            _shown({"wrong": [f"carve: relief {size * 1e3:.2g} mm across, half way up, is on triangles {step * 1e3:.2g} mm long, as round {at.round(4).tolist()}: {gone * 100:.0f} % of it is lost between their points. "
+                              f"Fix: into the normal picture, low.dented(c.high(maps[\"p\"])), or triangles of {size * .4e3:.2g} mm there; ra.sheet() lays their edges along lines"]})
 
     def __call__(self, p):
         if self.f is None:
@@ -2722,6 +2825,227 @@ def curve(line, step, *more):
     o = _smooth(np.concatenate([x, *(y.reshape(len(x), -1) for y in more)], 1), step, x.shape[1])
     at = np.cumsum([x.shape[1], *wide])
     return (o[:, :at[0]], *(o[:, a] if y.ndim == 1 else o[:, a:b] for y, a, b in zip(more, at, at[1:]))) if more else o
+
+
+def _levels(d, at):
+    """The lines along which a grid of numbers is `at`, as places (column, row): each its points one behind another, and whether it closes."""
+    in_, (h, w) = d < at, d.shape
+    with np.errstate(all="ignore"):
+        x, y = (at - d[:, :-1]) / (d[:, 1:] - d[:, :-1]), (at - d[:-1]) / (d[1:] - d[:-1])
+    # A side of the grid by its number: those along the rows, then those along the columns. A square is crossed by its sides low, right, high, left.
+    of = lambda i, j: np.stack([i * w + j, h * w + i * w + j + 1, (i + 1) * w + j, h * w + i * w + j], 1)
+    k = in_[:-1, :-1] + 2 * in_[:-1, 1:] + 4 * in_[1:, 1:] + 8 * in_[1:, :-1]
+    to = {}
+    for case, ways in {1: [(3, 0)], 2: [(0, 1)], 3: [(3, 1)], 4: [(1, 2)], 5: [(3, 0), (1, 2)], 6: [(0, 2)], 7: [(3, 2)], 8: [(2, 3)], 9: [(2, 0)], 10: [(0, 1), (2, 3)], 11: [(2, 1)], 12: [(1, 3)], 13: [(1, 0)], 14: [(0, 3)]}.items():
+        e = of(*np.nonzero(k == case))
+        for a, b in ways:
+            to.update(zip(e[:, a].tolist(), e[:, b].tolist()))
+    back, left, o = set(to.values()), dict.fromkeys(to), []
+    for start in [e for e in to if e not in back] + list(to):
+        if start not in left:
+            continue
+        line = [start]
+        while line[-1] in left:
+            del left[line[-1]]
+            line.append(to[line[-1]])
+        e = np.array(line)
+        up = e >= h * w
+        i, j = (e % (h * w)) // w, (e % (h * w)) % w
+        p = np.stack([j + np.where(up, 0, x[i, np.minimum(j, w - 2)]), i + np.where(up, y[np.minimum(i, h - 2), j], 0)], 1)
+        o.append((p[:-1], True) if line[0] == line[-1] else (p, False))
+    return o
+
+
+def _cornered(p, round_, far=5):
+    """A line walked over a grid with its corners back, which the squares of the grid cut off: where the ways before and behind meet."""
+    n = len(p)
+    if n < 2 * far + 3:
+        return p
+    i = np.arange(n) if round_ else np.arange(far, n - far)
+    q = lambda k: p[(i + k) % n]
+    a, b = q(-2) - q(-far), q(far) - q(2)
+    turn = np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1))
+    big, o, gone = np.abs(turn), {}, set()
+    for k in np.argsort(-big):
+        if big[k] < .6:
+            break
+        c = int(i[k])
+        if any((c + s) % n in gone for s in range(-far, far + 1)):
+            continue
+        t = ((p[(c + far) % n] - p[(c - far) % n]) @ [b[k, 1], -b[k, 0]]) / (a[k] @ [b[k, 1], -b[k, 0]])
+        at = p[(c - far) % n] + a[k] * t
+        if np.linalg.norm(at - p[c]) < 3:
+            gone |= {(c + s) % n for s in (-1, 0, 1)}
+            o[c] = at
+    return np.array([o.get(k, p[k]) for k in range(n) if k in o or k not in gone])
+
+
+def _chart(outline, on):
+    """Places of a sheet's own (u, v) as places of the form it lies on, a function; its lines in (u, v); and whether (u right, v up) looks out."""
+    def shown(who, x):
+        x = _numbers("sheet", who, x)
+        if x.ndim == 2 and not (np.abs(x) <= 1e6).all():
+            i, k = _first(~(np.abs(x) <= 1e6))
+            raise Wrong(f"sheet: {who}[{i}, {k}] is {x[i, k]}")
+        if x.ndim != 2 or x.shape[1] not in (2, 3) or len(x) < 2:
+            raise Wrong(f"sheet: {who} is {x.shape}, and it is (k, 2), places in the u, v of what it lies on, or (k, 3), places on a mesh")
+        return x
+    if not isinstance(on, Mesh):
+        if not callable(on):
+            raise Wrong(f"sheet: on is a {type(on).__name__}", "a function of (n, 2) places u, v that gives (n, 3) metres, or a Mesh")
+
+        def lay(q):
+            p = np.asarray(on(q), np.float64)
+            if p.shape != (len(q), 3):
+                raise Wrong(f"sheet: on gave {p.shape} for {q.shape}, and it gives (n, 3) metres")
+            return p
+
+        def flat(who, x):
+            x = shown(who, x)
+            if x.shape[1] == 3:
+                raise Wrong(f"sheet: {who} is {x.shape}, and with a function it is (k, 2), its u, v")
+            return x
+        return lay, flat, None
+    m, three = on.right(), np.shape(outline[0])[-1:] == (3,)
+    rays = lambda o, d, of: ask("rays", path=npz(o=np.float32(o), d=np.float32(np.broadcast_to(d, o.shape))), on=[of])["arrays"]
+    if not three:
+        if m.uv is None:
+            raise Wrong("sheet: an outline (k, 2) on a mesh is in its uv, and it has none", "(k, 3): places on it")
+        uv = np.float64(m.uv).reshape(-1, 2)
+        net, corner = Mesh(np.c_[uv, np.zeros(len(uv))].astype(np.float32), np.arange(len(uv)).reshape(-1, 3), _sure=True), np.float64(m.v)[m.f]
+        a, b, c = uv.reshape(-1, 3, 2).transpose(1, 0, 2)
+        turn = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
+
+        def lay(q):
+            t = rays(np.c_[q, np.ones(len(q))], [0, 0, -1.], net)["face"].reshape(-1)
+            d, e, r, k = b[t] - a[t], c[t] - a[t], q - a[t], np.where(turn[t], turn[t], np.nan)
+            y, z = (r[:, 0] * e[:, 1] - r[:, 1] * e[:, 0]) / k, (d[:, 0] * r[:, 1] - d[:, 1] * r[:, 0]) / k
+            return np.where((t >= 0)[:, None], corner[t, 0] * (1 - y - z)[:, None] + corner[t, 1] * y[:, None] + corner[t, 2] * z[:, None], np.nan)
+        return lay, shown, bool(np.median(turn) > 0)
+    x = np.concatenate([shown(f"outline {i}", y) for i, y in enumerate(outline)])
+    mid = x.mean(0)
+    near = ask("rays", path=npz(o=np.float32(x)), on=[m])["arrays"]
+    n = np.linalg.svd(x - mid, full_matrices=False)[2][2]
+    n = n if (near["n"] @ n).sum() > 0 else -n
+    up = np.float64([0, 0, 1]) if abs(n[2]) < .9 else np.float64([0, 1, 0])
+    up = _unit(up - n * (up @ n))
+    base, high = np.stack([np.cross(up, n), up]), ((x - mid) @ n).max() + .25 * float(np.ptp(x, axis=0).max())
+
+    def lay(q):
+        r = rays(mid + q @ base + n * high, -n, m)
+        return np.where((r["face"].reshape(-1) >= 0)[:, None], r["p"], np.nan).astype(np.float64)
+
+    def flat(who, y):
+        y = shown(who, y)
+        if y.shape[1] == 2:
+            raise Wrong(f"sheet: {who} is {y.shape}, and the outline is of places (k, 3): so is this")
+        q = (y - mid) @ base.T
+        off = np.linalg.norm(lay(q) - y, axis=1)
+        if (bad := ~(off < .05 * float(np.ptp(x, axis=0).max()) + 1e-6)).any():
+            i = int(bad.argmax())
+            raise Wrong(f"sheet: {who}[{i}] {y[i].round(4).tolist()} is not on the mesh as one sees it from {n.round(2).tolist()}, where most of the outline is seen from" + (f": {off[i] * 1e3:.0f} mm off" if np.isfinite(off[i]) else ""),
+                        "places on its skin; what goes far round a limb is drawn in u, v: a function on(u, v), or (k, 2) in the mesh's uv")
+        return q
+    return lay, flat, True
+
+
+def sheet(outline, on, cell, lines=None, rim=(), mat="Body"):
+    """An open sheet cut to an outline you draw, its triangles even, an edge exactly along every line: for plates, scales, straps, petals. outline: (k, 2), closed by itself, or a list:
+    pieces and holes, in the u, v of on, your function of (n, 2) that gives (n, 3) metres, its front where u goes right and v up; or on=mesh, and (k, 3) places on it, or (k, 2) in its uv.
+    cell: how long an edge is, metres. rim=[.002, .004]: lines at so many metres from the outline too, where a lip or groove of yours turns. lines={"crease": line, "groove": (line, .0004)}:
+    lines of your own, and both sides of one at so many metres from it; they go straight between points (ra.curve), and end at the outline. s.at: u, v by point; s.lines: by name the edges (k, 2)
+    along each, "rim" too. Then your relief, s.v += s.point_ways() * high[:, None], fewer(), plate()."""
+    o = outline if isinstance(outline, (list, tuple)) and len(outline) and np.ndim(outline[0]) == 2 else [outline]
+    lay, flat, out = _chart(o, on)
+    if not (np.ndim(cell) == 0 and 0 < cell < 1e6):
+        raise Wrong(f"sheet: cell is {cell!r}: metres, how long an edge is")
+    lines = {} if lines is None else lines if isinstance(lines, dict) else {str(i): x for i, x in enumerate(lines if isinstance(lines, (list, tuple)) else [lines])}
+    known = [("rim", [flat(f"outline {i}" if len(o) > 1 else "outline", x) for i, x in enumerate(o)], np.atleast_1d(_numbers("sheet", "rim", rim)), True)]
+    for name, x in lines.items():
+        beside = [y for y in x[1:]] if isinstance(x, tuple) and len(x) > 1 and all(np.ndim(y) == 0 for y in x[1:]) else []
+        x = x[0] if beside else x
+        x = x if isinstance(x, (list, tuple)) and len(x) and np.ndim(x[0]) == 2 else [x]
+        known.append((str(name), [flat(f"lines[{name!r}]", y) for y in x], np.atleast_1d(_numbers("sheet", name, beside)), False))
+    for name, _, far, _ in known:
+        if far.size and not (far > 0).all():
+            raise Wrong(f"sheet: {name} is at {far.tolist()}: metres from the line, over 0")
+    every = np.concatenate(known[0][1])
+    lo, hi = every.min(0), every.max(0)
+    if not (hi > lo).all():
+        raise Wrong("sheet: the outline lies on one line")
+    # How long a step in u and in v is, all over it: first about, then on a grid as fine as its form asks.
+    grid = lambda w, h: np.stack(np.meshgrid(np.linspace(lo[0], hi[0], w), np.linspace(lo[1], hi[1], h)), -1)
+
+    def ways(w, h):
+        p = lay(grid(w, h).reshape(-1, 2)).reshape(h, w, 3)
+        return p, np.gradient(p, (hi[0] - lo[0]) / (w - 1), axis=1), np.gradient(p, (hi[1] - lo[1]) / (h - 1), axis=0)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        p, a, b = ways(33, 33)
+        by = np.array([np.nanmedian(np.linalg.norm(x, axis=-1)) for x in (a, b)])
+        if not (by > 0).all() or not np.isfinite(by).all():
+            raise Wrong("sheet: what it lies on has no size where the outline is" if np.isfinite(p).any() else "sheet: there is nothing where the outline is")
+        size = (hi - lo) * by
+        p, a, b = ways(*(np.clip(size / cell * 1.5, 33, 257).astype(int) | 1))
+        metric = np.stack([(a * a).sum(-1) / by[0] ** 2, (a * b).sum(-1) / by.prod(), (b * b).sum(-1) / by[1] ** 2], -1)
+        usual = np.nanmedian(metric, axis=(0, 1))
+        metric = np.where(np.isfinite(metric).all(-1)[..., None], metric, usual)
+        metric[..., [0, 2]] = np.maximum(metric[..., [0, 2]], 1e-4 * usual[[0, 2]])
+        metric[..., 1] = np.clip(metric[..., 1], *(k * .999 * np.sqrt(metric[..., 0] * metric[..., 2]) for k in (-1, 1)))
+    all_, is_, whose, gone = [], [], [], []
+
+    def add(x, name, how):
+        x = (x - lo) * by
+        x = x[np.r_[True, np.linalg.norm(np.diff(x, axis=0), axis=1) > 1e-9 * size.max()]]
+        if len(x) > 2 and np.linalg.norm(x[0] - x[-1]) < 1e-6 * size.max():
+            x, how = x[:-1], how | 1
+        if len(x) >= (3 if how & 1 else 2):
+            all_.append(x), is_.append(how), whose.append(name)
+        elif how & 2:
+            raise Wrong(f"sheet: an outline has {len(x)} places, and it has three or more")
+    for name, l, far, own in known:
+        for x in l:
+            add(x, name, 3 if own else 0)
+    for name, l, far, own in known:
+        if not far.size:
+            continue
+        step = max(min(cell / 2, np.diff(np.r_[0, np.unique(far)]).min() / 4), size.max() / 1200)
+        w, h = np.maximum(np.ceil(size / step), 8).astype(int) + 1
+        g = grid(w, h)
+        q = lay(g.reshape(-1, 2))
+        on_, line = np.isfinite(q).all(1), []
+        for x in l:
+            x = np.r_[x, x[:1]] if own else x
+            k = np.maximum(np.ceil(np.linalg.norm(np.diff(x, axis=0) * by, axis=1) / step), 1).astype(int)
+            i = np.repeat(np.arange(len(k)), k)
+            y = lay(np.r_[x[i] + (x[i + 1] - x[i]) * ((np.arange(len(i)) - np.repeat(np.cumsum(k) - k, k)) / k[i])[:, None], x[-1:]])
+            line.append(y[np.isfinite(y).all(1)])
+        d = np.full(len(q), 1e9)
+        line = [y for y in line if len(y) > 1]
+        if line and on_.any():
+            d[on_] = strokes(q[on_], line)
+        for x in far:
+            if own and not (globals()["outline"](g.reshape(-1, 2) * by, [y * by for y in l]) < 0)[d >= x].any():
+                gone.append(f"within the outline no place is {x:g} m from it: no line of rim={x:g}")
+            for p, round_ in _levels(d.reshape(h, w), float(x)):
+                p = _cornered(p, round_) * (hi - lo) / [w - 1, h - 1] + lo
+                add(np.r_[p, p[:1]] if round_ else p, name, 0)
+    try:
+        r = _job("sheet", [dict(at=np.concatenate(all_), first=np.cumsum([0] + [len(x) for x in all_]).astype(np.uint32), **{"is": np.uint8(is_)}, metric=metric)], cell=float(cell), box=[0., 0., *size.tolist()], uv=[*by.tolist(), *lo.tolist()])["arrays"]
+    except Wrong as e:
+        raise Wrong("sheet: " + e.why, "each line once, and none that runs along another" if "over each other" in e.why else e.fix) from None
+    at, f = r["at"] / by + lo, r["f"].astype(np.int64)
+    v = lay(at)
+    if (bad := ~np.isfinite(v).all(1)).any():
+        raise Wrong(f"sheet: at u, v {at[bad.argmax()].round(4).tolist()}, within the outline, there is nothing to lie on", "an outline within what it lies on")
+    m = Mesh(v.astype(np.float32), f if out is not False else f[:, ::-1], mat=mat)
+    of = np.array(whose, object)[r["of"].reshape(-1)]
+    m.at, m.lines = at, {name: r["e"][of == name].astype(np.int64) for name, *_ in known}
+    lost = [name for name, x in m.lines.items() if not len(x)]
+    gone += [f"nothing of {', '.join(lost)} lies within the outline"] if lost else []
+    if gone:
+        m.told = _shown({"wrong": [f"sheet: {x}" for x in gone]})
+    return m
 
 
 def outline(p, lines):

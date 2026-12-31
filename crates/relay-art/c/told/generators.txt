@@ -1,15 +1,15 @@
 All take seed=; metres; stand on z = 0. Of several
 materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}), a.done(collide="mesh"); kit.solid("Wood").
-world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag layered slab pebble cliff; size: longest side or (x, y, z). Then
+world.rock(size, kind="crag", rough=.5, fine=150)  boulder crag cliff; size: longest side or (x, y, z). Then
   a.texture({"Rock": tex.like("limestone", moss=.3)})
-world.rock(200, "tower")  a number its height: tower pillar spire wall butte arch columns splinters plateau mount
-world.terrain(size, height, kind="mountains", erode=1, plan, pads=[(x, y, r)], tris=60000, res=1025, name)  mountains hills valley canyon island volcano
+world.rock(200, "tower")  a number its height: tower pillar spire arch columns
+world.terrain(size, height, kind="mountains", erode=1, plan, pads=[(x, y, r)], tris=60000, res=1025, name)  mountains hills canyon island volcano
   dunes; valley, canyon along x. streams= pools= lake= paths= falls and terraces: art_spec("water"); roads=: rooms.
-world.tree(kind="oak", height, width, leaves=1, lean=(x, y), tris)  oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves; umbrella cloud giant.
+world.tree(kind="oak", height, width, leaves=1, lean=(x, y), tris)  oak birch willow pine palm bush: Bark, Leaves; umbrella cloud giant.
   lean: metres at its top
   Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f")
 world.plant(kind="grass", height, width, n)  grass reed fern: Grass or Leaves; meadow (Grass, Straw); roots stump: Bark;
-  mushroom crystal flowers moss litter log (width= long) snag; down an edge: vines rootfall
+  mushroom crystal flowers moss log; down an edge: vines
 world.ivy(on, height=2, width, n=9, at)
 Kit pieces run from x = 0. age= goes with all: 0 new, .15 usual, .8 a ruin
 world.wall(kind="ashlar", length=4, height=3, thick, door, window, arch=False, gable=0)  rubble brick timber planks plaster
@@ -18,12 +18,11 @@ world.arch(width=3, height, thick)  world.column(kind="doric"|"tuscan"|"square"|
 world.stairs(kind="stone"|"wood"|"spiral", height=1.4, width, run, steps)  up +y
 world.roof(kind="slate"|"shingle"|"clay", length=4, span=4, height)  its ridge along x over y = 0
 world.floor(kind="flagstone"|"cobble"|"planks", length=4, width, thick)  world.fence(kind="picket"|"rail"|"iron"|"chainlink"|"barbed", length=4, height, thick, rails, end=True)
-world.prop(kind, size, style, age=.2)  barrel crate chest bucket book ladder tent; bottle style wine potion flask jug;
-  pot style jar amphora bowl vase urn;  lamp
+world.prop(kind, size, style, age=.2)  barrel crate chest book ladder tent lamp; bottle style wine flask; pot style jar vase
 Paint: art_spec("covers"); leaves: tex.tile("T_Leaves", tex.like("leaf"), size=256).
-More: art_spec("generators more"): land by a plan, hollow rock, crowns, neon
+More: art_spec("generators more")
 world.terrain: plan: lambda u, v: 0 to 1, or rows, where it should be high. res: heights a side.
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass; ue_model {art, landscape: true} makes it Unreal's Landscape. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.rock(200, "tower", hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12}, scree=.5)  face degrees round from -y
-world.tree: crown= round umbrella cone layers column weeping spread  leaf= oval maple narrow needles none  clear=0..1 bare trunk, of its height  roots=0..1.5
-done(lods="auto") grows it again for afar. collide="hull" leaves leaves out   world.sign("BAR", width, post=)
+world.tree: crown= round cone layers weeping  leaf= oval maple narrow needles none  clear=0..1 bare trunk, of its height  roots=0..1.5
+done(lods="auto") grows it again for afar. collide="hull" leaves leaves out 

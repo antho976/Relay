@@ -105,7 +105,20 @@ const char *door_fewer(Door *d) {
         finer.p[i] = (float)x;
     }
     Mesh all;
-    if (!door_less(m, &of->mesh, (size_t)tris, k ? &finer : NULL, d->threads, &all)) {
+    DoorLines lines = {0}, kept = {0};
+    const ImportArray *l = NULL;
+    for (size_t i = 0; i < of->all.n; i++) if (!strcmp(of->all.p[i].name, "lines")) l = &of->all.p[i];
+    if (l && l->deep * l->each != 3) return "lines is edges, (k, 3): two points, and which line";
+    for (size_t i = 0; l && i < l->rows; i++) {
+        const double x[3] = {import_at(l, i, 0, 0), import_at(l, i, 0, 1), import_at(l, i, 0, 2)};
+        for (int c = 0; c < 2; c++) if (!(x[c] >= 0. && x[c] < (double)of->mesh.at.n)) return jot_fmt(m, "`lines`[%zu] has point %.0f, and there are %zu", i, x[c], of->mesh.at.n);
+        if (!(x[2] >= 0. && x[2] < 4e9)) return "lines has a line that is no number";
+        PUSH(m, lines, (DoorLine){{(uint32_t)x[0], (uint32_t)x[1]}, (uint32_t)x[2]});
+    }
+    if (door_less(m, &of->mesh, (size_t)tris, k ? &finer : NULL, lines.n ? &lines : NULL, &kept, d->threads, &all)) {
+        if (l) door_give(d, "lines", kept.p, kept.n, 1, 3, 'u', 4);
+    } else if (lines.n) return "its lines cannot be kept here: it has uv or n, or no more triangles than are asked for";
+    else {
         if ((why = k ? solid_fewer_finer(m, &of->mesh, (size_t)tris, &finer, &all) : solid_fewer(m, &of->mesh, (size_t)tris, 0.f, &all))) return why;
         door_slim(&all, d->threads);
     }
