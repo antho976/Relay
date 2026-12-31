@@ -4,6 +4,7 @@
 #include "file/png.h"
 #include "groom/abc.h"
 #include "groom/cards.h"
+#include "groom/locks.h"
 #include "groom/own.h"
 #include "groom/strip.h"
 
@@ -27,10 +28,9 @@ static const char *shown(Door *d, const char *name, const Bytes *png) {
     door_give(d, name, p.px.p, p.high, p.wide, png_channels(p.kind), 'u', 1);
     return NULL;
 }
-/// Its hairs one by one, metres and Z up; and what an engine is told of them.
-static void hairs(Door *d, const Groom *g) {
+/// Hairs one by one, as an engine has them: here metres and Z up; and what it is told of them.
+static void hairs(Door *d, const Groom *g, GroomBunch b) {
     Mem *m = d->m;
-    GroomBunch b = groom_bunch(m, g, d->threads);
     JsonOut o = json_out(m, false);
     Json said;
     JsonWrong w;
@@ -75,6 +75,43 @@ const char *door_groom(Door *d, Bytes *abc) {
     *abc = groom_curves(m, many, at, wide_, color, group, guide);
     return NULL;
 }
+/// Long hair by the locks its maker drew, over all of the mesh it is said to (groom/locks.h).
+static const char *locked(Door *d, const GroomOwn *o, const Mesh *skin, const char *mat, size_t tris, size_t strands, uint32_t seed, float vary) {
+    Mem *m = d->m;
+    // Laid far from what it grows on it was written in other units or other axes.
+    V3 lo = v3(FLT_MAX, FLT_MAX, FLT_MAX), hi = mul(lo, -1.f);
+    for (size_t i = 0; i < skin->at.n; i++) { lo = lower(lo, AT(skin->at, i)); hi = upper(hi, AT(skin->at, i)); }
+    const float near = 0.1f * len(sub(hi, lo));
+    size_t off = 0;
+    const size_t many = o->lines.n / o->points;
+    for (size_t i = 0; i < many; i++) { const V3 p = AT(o->lines, i * o->points); bool in = true; for (int k = 0; k < 3; k++) in &= p.c[k] >= lo.c[k] - near && p.c[k] <= hi.c[k] + near; off += !in; }
+    if (off * 5 > many) return jot_fmt(m, "%zu of %zu locks begin nowhere near the mesh they are to grow on: their first points are their roots, in its metres, Z up", off, many);
+    const bool real = jot_get(d->req, "real")->kind == JSON_TRUE;
+    GroomLocked l;
+    groom_locks(m, o, skin, &(GroomLocksWith){.strands = strands, .tris = tris, .seed = seed, .vary = vary, .hairs = real, .threads = d->threads}, &l);
+    if (!l.many) return "every lock is a point: its first and its last one lie at the same place";
+    if (real) {
+        for (size_t i = 0; i < l.hairs.at.n; i++) { V3 *p = &AT(l.hairs.at, i); *p = v3(p->c[0] * 100.f, -p->c[1] * 100.f, p->c[2] * 100.f); AT(l.hairs.wide, i) *= 100.f; }
+        Groom g = {.kind = "fur", .mat = mat, .varied = true};
+        if (!groom_style_of("fur", &g.style)) return "there is no fur";
+        SIZED(m, g.roots, l.many);
+        PUSH(m, g.own, v3(0.f, 0.f, 0.f));
+        g.look.shine = 1.f;
+        for (size_t i = 0; i < l.hairs.color.n; i++) g.look.color = add(g.look.color, mul(AT(l.hairs.color, i), 1.f / (float)l.hairs.color.n));
+        hairs(d, &g, l.hairs);
+    }
+    door_give(d, "v", l.at.p, l.at.n, 1, 3, 'f', 4);
+    door_give(d, "f", l.tris.p, l.tris.n, 1, 3, 'u', 4);
+    door_give(d, "uv", l.uv.p, l.tris.n, 3, 2, 'f', 4);
+    door_give(d, "n", l.n.p, l.tris.n, 3, 3, 'f', 4);
+    door_give(d, "color", l.color.p, l.side, l.side, 4, 'u', 1);
+    door_give(d, "normal", l.normal.p, l.side, l.side, 3, 'u', 1);
+    door_give(d, "orm", l.orm.p, l.side, l.side, 3, 'u', 1);
+    if (l.bare > 0.4f) door_note(d, "wrong", jot_fmt(m, "%.0f %% of the locks have no strip: tris=%zu is few for %zu of them", (double)l.bare * 100., tris, many));
+    if (real && (double)l.many < 5. * (double)many) door_note(d, "wrong", jot_fmt(m, "%zu hairs are %.1f a lock, which shows as threads: more strands=, or fewer locks", l.many, (double)l.many / (double)many));
+    jot_set(m, d->say, "strands", jot_whole(m, (int64_t)l.many));
+    return NULL;
+}
 const char *door_coat(Door *d) {
     Mem *m = d->m;
     // Its numbers are at the points of the skin, or in a file of their own: lines that are the hairs themselves.
@@ -88,6 +125,7 @@ const char *door_coat(Door *d) {
     if (!(vary >= 0. && vary <= 2.)) return jot_fmt(m, "vary is how much one hair is lighter than the next, 0 to 2 and .25 as a rule, not %g", vary);
     GroomOwn numbers;
     if (!groom_own_read(m, drawn->raw.p, drawn->raw.n, "the coat", &numbers, &why)) return why;
+    if (numbers.locks) return locked(d, &numbers, &skin, mat, (size_t)tris, (size_t)strands, seed >= 0. && seed < 4e9 ? (uint32_t)seed : 0, (float)vary);
     skin.layers.n = 0;
     Ids one = {0};
     SIZED(m, one, faces_of(&skin));
@@ -115,7 +153,7 @@ const char *door_coat(Door *d) {
     const GroomCards c = groom_cards(m, all, &f, mat, 1., (Reals){0}, &(GroomCardsWith){NULL, fewer, d->threads, true});
     const GroomPiece *p = &AT(c.lods, 0);
     if (!p->tris.n) return "nothing grows on it: length is 0 at every point";
-    if (jot_get(d->req, "real")->kind == JSON_TRUE) hairs(d, g);
+    if (jot_get(d->req, "real")->kind == JSON_TRUE) hairs(d, g, groom_bunch(m, g, d->threads));
     V2s uv = {0};
     V3s up = {0};
     for (size_t i = 0; i < p->tris.n; i++) for (int k = 0; k < 3; k++) { const uint32_t v = AT(p->tris, i).v[k]; PUSH(m, uv, AT(p->uv, v)); PUSH(m, up, AT(p->up, v)); }

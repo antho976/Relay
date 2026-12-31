@@ -981,6 +981,7 @@ bool groom_grow(Mem *m, const RGroomRecipe *r, const Figure *f, const Figure *ba
     GroomLand land;
     GroomCombing combing;
     GroomRoom room = ROOM_NONE;
+    if (with->own && with->own->locks) { *why = "it has `locks`: a maker's own mesh takes them, m.strands(\"fur\", locks=..) of relay_art.py, and no groom() of a recipe"; mem_close(&own); return false; }
     if (with->own && with->own->points) { const bool good = lined(m, &own, r, f, with, out, why); mem_close(&own); return good; }
     bool good = where_grows(m, &own, &a, with, human, &coat, why);
     const RStyle *s = &a.s;

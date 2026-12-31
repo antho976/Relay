@@ -21,6 +21,7 @@
 #include "groom/person.h"
 #include "groom/abc.h"
 #include "groom/cards.h"
+#include "groom/locks.h"
 #include "groom/near.h"
 #include "groom/sway.h"
 #include "tex/vec.h"
@@ -333,6 +334,31 @@ static Bytes glb_of(Mem *m, const char *length, bool turned) {
     bytes_put(m, &b, at, 84);
     return b;
 }
+/// Locks a maker drew: hairs and strips of the same ones, alike on one thread and on many, never more triangles than may be, none at all, and one that is a point.
+static void locked(Mem *m, const Figure *f, const Has *locks_, const GroomWith *with) {
+    const float curl[6] = {0.f, 0.2f, 0.5f, 1.f, 0.f, 0.f}, wide[6] = {0.01f, 0.02f, 0.03f, 0.04f, 0.05f, 0.001f};
+    float still[6][5][3];
+    for (int i = 0; i < 6; i++) for (int k = 0; k < 5; k++) for (int c = 0; c < 3; c++) still[i][k][c] = AT(f->mesh.at, (size_t)i * 31).c[c];
+    const Has first[] = {*locks_, {"curl", curl, 6, 1, 1, 'f', 4}, {"lock", wide, 6, 1, 1, 'f', 4}}, point[] = {{"locks", still, 6, 5, 3, 'f', 4}};
+    const Bytes files[] = {arrays(m, first, 3), arrays(m, point, 1)};
+    for (int i = 0; i < 2; i++) {
+        GroomOwn o;
+        const char *why = NULL;
+        if (!groom_own_is(files[i].p, files[i].n) || !groom_own_read(m, files[i].p, files[i].n, "coat", &o, &why)) bad(why ? why : "locks are hair of a maker's own");
+        if (!o.locks || o.points != 5) bad("locks that are read as something else");
+        for (size_t tris = 0; tris <= 300; tris += 100) {
+            GroomLocked l[2];
+            for (unsigned k = 0; k < 2; k++) groom_locks(m, &o, &f->mesh, &(GroomLocksWith){.strands = 900, .tris = tris, .seed = 4, .vary = 0.3f, .hairs = true, .threads = k ? with->threads : 1}, &l[k]);
+            if (l->tris.n > tris || (!i && tris == 300 && !l->tris.n)) bad("strips of locks beyond their triangles, or none");
+            // A lock that is a point has no room for any.
+            const size_t many_ = i ? 0 : 900;
+            if (l->many != many_ || l->hairs.counts.n != many_) bad("not the hairs of locks that were asked for");
+            for (size_t q = 0; q < l->hairs.at.n; q++) if (!isfinite(len(AT(l->hairs.at, q)))) bad("a hair of a lock that is nowhere");
+            for (size_t q = 0; q < l->at.n; q++) if (!isfinite(len(AT(l->at, q)))) bad("a strip of a lock that is nowhere");
+            if (l[0].hairs.at.n != l[1].hairs.at.n || (l->hairs.at.n && memcmp(l[0].hairs.at.p, l[1].hairs.at.p, l->hairs.at.n * sizeof(V3))) || l[0].at.n != l[1].at.n || (l->at.n && memcmp(l[0].at.p, l[1].at.p, l->at.n * sizeof(V3))) || memcmp(l[0].color.p, l[1].color.p, l->color.n)) bad("locks are not alike on one thread and on many");
+        }
+    }
+}
 static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with) {
     const size_t n = f->mesh.at.n, t = faces_of(&f->mesh);
     Tris tris = {0};
@@ -426,13 +452,15 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     mine.own = &o;
     Groom *g = NULL;
     if (groom_grow(m, &r, f, f, h, &mine, &g, &why) || !strstr(why, "does not lie on the figure")) bad("a skin elsewhere");
+    const Has locks_ = {"locks", lines, 6, 5, 3, 'f', 4};
+    locked(m, f, &locks_, with);
     Floats worse = {0};
     for (size_t i = 0; i < n; i++) PUSH(m, worse, i == 7 ? NAN : i == 9 ? 20.f : 0.01f);
     const Floats none = {(float[4]){0.f, 0.f, 0.f, 0.f}, 4, 4};
     Tris over = {0};
     PUSH(m, over, ((Tri){{0, 1, (uint32_t)n}}));
-    const Has o_ver = {"f", over.p, 1, 1, 3, 'u', 4}, O[][4] = {{V, F, FLOATS("length", worse)}, {V, F, {"length", length.p, n - 1, 1, 1, 'f', 4}}, {V, F, L, FLOATS("lenght", share_)}, {V, o_ver, L}, {V, L}, {V, F, {"length", none.p, 4, 1, 1, 'f', 4}}, {V, F, L, drawn[0]}, {drawn[0], drawn[1], {"clump", six, 6, 1, 1, 'f', 4}}};
-    const struct { size_t n; const char *says; } SAYS[] = {{3, "`length` is nan at point 7 and wrong at 1 more"}, {3, "points: ("}, {4, "it has `lenght`"}, {3, "triangle 0 has the point"}, {2, "it has no `f`"}, {3, "points: ("}, {4, "`lines` and a skin"}, {3, "beside them go wide, root and tip alone"}};
+    const Has o_ver = {"f", over.p, 1, 1, 3, 'u', 4}, O[][4] = {{V, F, FLOATS("length", worse)}, {V, F, {"length", length.p, n - 1, 1, 1, 'f', 4}}, {V, F, L, FLOATS("lenght", share_)}, {V, o_ver, L}, {V, L}, {V, F, {"length", none.p, 4, 1, 1, 'f', 4}}, {V, F, L, drawn[0]}, {drawn[0], drawn[1], {"clump", six, 6, 1, 1, 'f', 4}}, {drawn[0], locks_}, {locks_, L}, {locks_, {"lie", lines, 6, 1, 3, 'f', 4}}};
+    const struct { size_t n; const char *says; } SAYS[] = {{3, "`length` is nan at point 7 and wrong at 1 more"}, {3, "points: ("}, {4, "it has `lenght`"}, {3, "triangle 0 has the point"}, {2, "it has no `f`"}, {3, "points: ("}, {4, "`lines` and a skin"}, {3, "beside them go wide, root and tip alone"}, {2, "each in a call of its own"}, {2, "`locks` and a skin"}, {2, "it has `locks` and `lie`"}};
     for (size_t i = 0; i < sizeof SAYS / sizeof *SAYS; i++) { const Bytes b = arrays(m, O[i], SAYS[i].n); not_read(m, &b, SAYS[i].says); }
     // ---- a .glb: Y is up there, and what turns its mesh turns the way it lies
     for (int turned = 0; turned < 2; turned++) {

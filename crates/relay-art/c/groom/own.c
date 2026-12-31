@@ -5,7 +5,7 @@
 #include "probe/probe.h"
 #include "rig/rig.h"
 
-static const char ASKED[] = "np.savez(path, v=points (n, 3) metres, Z up, f=triangles (m, 3), length=(n,) metres), and if wanted by point: density, clump, curl, stiff, under (0 to 1), lie (n, 3), root and tip (n, 3) colours, wide, lock and wave metres, fly 0 to 1; or lines=(k, p, 3), wide=(k,), root, tip";
+static const char ASKED[] = "np.savez(path, v=points (n, 3) metres, Z up, f=triangles (m, 3), length=(n,) metres), and if wanted by point: density, clump, curl, stiff, under (0 to 1), lie (n, 3), root and tip (n, 3) colours, wide, lock and wave metres, fly 0 to 1; or lines=(k, p, 3), wide=(k,), root, tip; or locks=(k, p, 3), the middle of each lock, and any of these by lock";
 /// What there may be, how many numbers each has at a point, and between which they lie.
 typedef enum { OWN_LENGTH, OWN_DENSITY, OWN_CLUMP, OWN_CURL, OWN_STIFF, OWN_UNDER, OWN_WIDE, OWN_LOCK, OWN_WAVE, OWN_FLY, OWN_LIE, OWN_ROOT, OWN_TIP, OWNS } Which;
 static const struct { const char *name, *mark; size_t each; double lo, hi; const char *is; } OF[OWNS] = {
@@ -22,7 +22,7 @@ bool groom_own_is(const void *file, size_t n) {
     Mem own;
     mem_open(&own);
     ImportArrays all = {0};
-    const bool is = !import_arrays(&own, file, n, NULL, 0, &all) && (named(&all, "length") || named(&all, "lines"));
+    const bool is = !import_arrays(&own, file, n, NULL, 0, &all) && (named(&all, "length") || named(&all, "lines") || named(&all, "locks"));
     mem_close(&own);
     return is;
 }
@@ -58,11 +58,11 @@ static const char *put(Mem *m, Which k, const char *what, Reals all, bool whole_
     return NULL;
 }
 static const char *of_npz(Mem *m, Mem *own, const void *file, size_t n, GroomOwn *o) {
-    static const char *const BESIDE[] = {"v", "f", "lines", "n", "uv", "c", "tri"};
-    const char *need[OWNS + 3] = {"v", "f", "lines"};
+    static const char *const BESIDE[] = {"v", "f", "lines", "locks", "n", "uv", "c", "tri"};
+    const char *need[OWNS + 4] = {"v", "f", "lines", "locks"};
     ImportArrays all = {0};
-    for (size_t k = 0; k < OWNS; k++) SPOT(need, k + 3) = OF[k].name;
-    const char *why = import_arrays(own, file, n, need, OWNS + 3, &all);
+    for (size_t k = 0; k < OWNS; k++) SPOT(need, k + 4) = OF[k].name;
+    const char *why = import_arrays(own, file, n, need, OWNS + 4, &all);
     if (why) return rig_words(m, "it %s", why);
     for (size_t i = 0; i < all.n; i++) {
         bool known = false;
@@ -70,16 +70,19 @@ static const char *of_npz(Mem *m, Mem *own, const void *file, size_t n, GroomOwn
         for (size_t k = 0; k < sizeof BESIDE / sizeof *BESIDE; k++) known |= !strcmp(AT(all, i).name, BESIDE[k]);
         if (!known) return rig_words(m, "it has `%s`, which is nothing of hair: %s", AT(all, i).name, ASKED);
     }
-    const ImportArray *v = named(&all, "v"), *f = named(&all, "f"), *l = named(&all, "lines");
-    if (l && (v || named(&all, "length"))) return "it has `lines` and a skin (`v`, `length`): each in a file and a groom() of its own";
+    const ImportArray *v = named(&all, "v"), *f = named(&all, "f"), *k_ = named(&all, "locks"), *l = k_ ? k_ : named(&all, "lines");
+    const char *is = k_ ? "locks" : "lines";
+    if (k_ && named(&all, "lines")) return "it has `lines`, which are hairs, and `locks`, which are filled with them: each in a call of its own";
+    if (l && (v || named(&all, "length"))) return rig_words(m, "it has `%s` and a skin (`v`, `length`): each in a file and a groom() of its own", is);
     size_t points = 0;
     if (l) {
         // Two or more points a line; of up to 16 lines a point is a row.
-        if (l->each != 3 || l->deep < 2 || !l->rows) return rig_words(m, "its `lines` are (%zu, %zu, %zu): (lines, points of each from the root on, 3)", l->rows, l->deep, l->each);
-        if (l->deep > 120) return rig_words(m, "its `lines` have %zu points each: 120 at most, and a hair needs some 8", l->deep);
-        if (l->rows > 60000) return rig_words(m, "it has %zu `lines`: 60000 at most in a call; many hairs over a skin are its `length`, `lie` .. by point", l->rows);
+        if (l->each != 3 || l->deep < 2 || !l->rows) return rig_words(m, "its `%s` are (%zu, %zu, %zu): (lines, points of each from the root on, 3)", is, l->rows, l->deep, l->each);
+        if (l->deep > 120) return rig_words(m, "its `%s` have %zu points each: 120 at most, and a hair needs some 8", is, l->deep);
+        if (l->rows > 60000) return rig_words(m, "it has %zu `%s`: 60000 at most in a call; many hairs over a skin are its `length`, `lie` .. by point", l->rows, is);
         points = l->rows;
         o->points = l->deep;
+        o->locks = k_;
         SIZED(m, o->lines, l->rows * l->deep);
         for (size_t i = 0; i < l->rows; i++) for (size_t j = 0; j < l->deep; j++) {
             V3 *p = &AT(o->lines, i * l->deep + j);
@@ -107,7 +110,8 @@ static const char *of_npz(Mem *m, Mem *own, const void *file, size_t n, GroomOwn
     for (Which k = 0; k < OWNS; k++) {
         const ImportArray *a = named(&all, SPOT(OF, k).name);
         if (!a) continue;
-        if (l && k != OWN_WIDE && k != OWN_ROOT && k != OWN_TIP) return rig_words(m, "it has `lines`, which are the hairs themselves, and `%s`: beside them go wide, root and tip alone", SPOT(OF, k).name);
+        if (k_ && (k == OWN_LENGTH || k == OWN_LIE)) return rig_words(m, "it has `locks` and `%s`: the lines themselves say how long hair is and which way it goes", SPOT(OF, k).name);
+        if (l && !k_ && k != OWN_WIDE && k != OWN_ROOT && k != OWN_TIP) return rig_words(m, "it has `lines`, which are the hairs themselves, and `%s`: beside them go wide, root and tip alone", SPOT(OF, k).name);
         if (a->rows != points || a->each != SPOT(OF, k).each || a->deep != 1) return rig_words(m, "its `%s` is (%zu, %zu) for %zu %s: (%zu, %zu) is wanted, %s", SPOT(OF, k).name, a->rows, a->deep > 1 ? a->deep : a->each, points, l ? "lines" : "points", points, SPOT(OF, k).each, SPOT(OF, k).is);
         Reals x = {0};
         SIZED(own, x, points * a->each);
