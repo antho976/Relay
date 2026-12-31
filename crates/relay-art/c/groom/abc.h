@@ -9,6 +9,8 @@
 
 /// The strands of a figure's hair at rest. false: it has none.
 bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json *said);
+/// The materials of the strips that stand for those hairs in its mesh, each once.
+Words groom_instead(Mem *m, const Figure *f);
 /// The guides of what swings as slips of a mesh as narrow as a hair, on the bones they swing by, to be written as a .glb. An engine whose groom takes
 /// the weights of its guides from the nearest place of a mesh has them exact by this one. false: none swings.
 bool groom_guides(Mem *m, const Figure *f, Figure *out);

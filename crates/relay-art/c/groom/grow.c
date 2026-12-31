@@ -933,6 +933,7 @@ static bool lined(Mem *m, Mem *own, const RGroomRecipe *r, const Figure *f, cons
     const GroomOwn *o = with->own;
     const size_t n = o->points, many = o->lines.n / n;
     Figure stands;
+    if (many > 60000) { *why = rig_words(m, "%zu `lines`: 60000 at most in a recipe; m.strands(lines=) of Python takes a million", many); return false; }
     if (!groom_own_stands(own, o, f, with->threads, &stands, why)) { *why = rig_words(m, "%s", *why); return false; }
     struct { Groom *p; size_t n, cap; } one = {0};
     PUSH(m, one, ((Groom){.kind = rig_words(m, "%.*s", (int)r->kind.n, r->kind.p), .mat = rig_words(m, "%.*s", (int)r->mat.n, r->mat.p), .style = r->style, .look = r->look, .seed = r->seed, .n = n, .tris = r->tris}));

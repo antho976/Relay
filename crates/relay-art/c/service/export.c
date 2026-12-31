@@ -63,6 +63,7 @@ static Words made_files(Mem *m, const Tree *of) {
             file_in(m, jot_get(e, "file"), &o);
             for (size_t n = 0; n < far->n; n++) file_in(m, jot_get(far->p[n].is, "file"), &o);
             file_in(m, jot_get(strands, "file"), &o);
+            file_in(m, jot_get(strands, "list"), &o);
             file_in(m, jot_get(jot_get(strands, "guides"), "file"), &o);
         }
     }

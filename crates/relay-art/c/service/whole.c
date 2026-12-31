@@ -12,6 +12,7 @@ void mech_collision(Mem *m, const Figure *f, JsonOut *o);                // mech
 Figure groom_in_strands(Mem *m, const Figure *f);                          // groom/cards.h and groom/abc.h, which do not stand beside a motion's
 bool groom_said(Mem *m, const Figure *f, float mb, Json *out);
 bool groom_written(Mem *m, const Figure *f, unsigned threads, Bytes *file, Json *said);
+Words groom_instead(Mem *m, const Figure *f);
 bool groom_guides(Mem *m, const Figure *f, Figure *out);
 
 static Tree *words(Mem *m, const char *const *p, size_t n) { Tree *l = jot_list(m); for (size_t i = 0; i < n; i++) jot_push(m, l, jot_words(m, jot_t(p[i]))); return l; }
@@ -133,6 +134,17 @@ Tree *service_strands(Mem *m, const Figure *f, unsigned threads, FigFiles *out) 
     const char *file = jot_fmt(m, "%s_Groom.abc", f->name);
     PUSH(m, *out, ((FigFile){file, b}));
     PUT(v, "file", jot_words(m, jot_t(file)));
+    // Whoever finds the hairs without the manifest: what they are, and which materials are the strips that they stand in place of.
+    Tree *alone = jot_copy(m, v), *strips = jot_list(m);
+    const Words mats = groom_instead(m, f);
+    for (size_t i = 0; i < mats.n; i++) jot_push(m, strips, jot_words(m, jot_t(AT(mats, i))));
+    PUT(alone, "strips", strips);
+    const char *list = jot_fmt(m, "%s_Groom.json", f->name);
+    const Text said_ = jot_text(m, alone, false);
+    Bytes words = {0};
+    bytes_put(m, &words, said_.p, said_.n);
+    PUSH(m, *out, ((FigFile){list, words}));
+    PUT(v, "list", jot_words(m, jot_t(list)));
     if (groom_guides(m, f, &guides)) {
         Tree *o = jot_object(m);
         file = jot_fmt(m, "%s_Guides.glb", f->name);

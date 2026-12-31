@@ -1073,8 +1073,8 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). real=True: each hair too, which write() puts beside the
-        .glb as <name>_Groom.abc for near by; lines=(k, points, 3): the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45. real=True: each hair too, which write() puts beside the
+        .glb as <name>_Groom.abc for near by, its strips then a node of their own; lines=(k, points, 3), to a million: the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
         with hairs that fall into smaller locks and fine ends, and what else is said is by lock (lock= its width). They lie on all of this mesh: join to it what
         hair is to go round. told["wrong"]: what cannot look right, and what mends it.
         Combed hair as you see it, by its shape: sheets=[(k, points, 3), ..], each of lines side by side, root first, and the hair between them one body: a closed one under strips
@@ -1252,6 +1252,8 @@ class Mesh:
         for i, n in enumerate(self.mats):
             says += _stuff(n, i, dict(mats.get(n, {})), pics)
         o = {"path": path, "name": os.path.basename(stem), "mats": self.mats, "materials": says or None, "sharp": sharp}
+        if self.hairs and not stem.startswith(_FOLDER + "/"):      # who draws the hairs leaves out one node, the strips
+            o["apart"] = [n for n in used if any(h["said"]["mat"] == n for h in self.hairs)]
         files = [a, pics]
         if self.bones is not None:
             b = self.bones

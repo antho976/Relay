@@ -79,7 +79,7 @@ static const char *of_npz(Mem *m, Mem *own, const void *file, size_t n, GroomOwn
         // Two or more points a line; of up to 16 lines a point is a row.
         if (l->each != 3 || l->deep < 2 || !l->rows) return rig_words(m, "its `%s` are (%zu, %zu, %zu): (lines, points of each from the root on, 3)", is, l->rows, l->deep, l->each);
         if (l->deep > 120) return rig_words(m, "its `%s` have %zu points each: 120 at most, and a hair needs some 8", is, l->deep);
-        if (l->rows > 60000) return rig_words(m, "it has %zu `%s`: 60000 at most in a call; many hairs over a skin are its `length`, `lie` .. by point", l->rows, is);
+        if (l->rows > (k_ ? 60000 : GROOM_OWN_LINES)) return rig_words(m, "it has %zu `%s`: %d at most in a call", l->rows, is, k_ ? 60000 : GROOM_OWN_LINES);
         points = l->rows;
         o->points = l->deep;
         o->locks = k_;

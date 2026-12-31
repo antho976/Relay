@@ -83,6 +83,7 @@ const char *door_groom(Door *d, Bytes *abc);           // coat.c: strands that d
 V3s door_above(Mem *m, Mesh *s, const Bvh *over, unsigned threads);
 bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out);         // model.c: a mesh with about so many triangles
 const char *door_write(Door *d, Bytes *glb);           // write.c: a still thing
+const char *door_parted(Door *d, Bytes *glb);          // the strips that stand for its hairs as a mesh of their own
 const char *door_write_boned(Door *d, Bytes *glb);     // boned.c: one with bones, clips and shapes of its skin
 /// The pictures handed in beside a mesh, as PNG files, by the number of their material among `mats`. pics.c
 typedef enum { DOOR_COLOR, DOOR_NORMAL, DOOR_ORM, DOOR_GLOW, DOOR_PICS } DoorPicIs;

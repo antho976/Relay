@@ -471,7 +471,9 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   lock off from the next. Dark hair strays little (`Strays` goes by its colour), or its crown is straw. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
 - **By the strand in Unreal.** Beside a figure with hair the export writes `SK_X_Groom.abc` (`groom/abc.rs`: Alembic, written by hand): up to 50,000
   strands of a head, 200,000 of a coat (nearly all of a face's, three in ten where it is long), 27,000 of a beard and every brow and lash, each as much wider as there are fewer, with its own colour at each
-  point. A coat by a maker's own numbers (`skin=`, `m.strands(real=True)`) has every hair that was asked for (`strands=`), as thick as was said.
+  point. A coat by a maker's own numbers (`skin=`, `m.strands(real=True)`) has every hair that was asked for (`strands=`), as thick as was said. Beside the `.abc`
+  lies `SK_X_Groom.json`: how many hairs, and which materials of the mesh are the strips they stand in place of. In a file that `write()` made those
+  strips are a mesh and a node of their own, `<name>_Strips`; the Unreal import makes one asset of both.
   Long hair, a mane, is by drawn locks (`m.strands(locks=)`, `c/groom/locks.c`): the maker draws the middle of each, and the hairs that fill them and the
   strips for games without hair are made of the same ones. `m.write`
   puts those of `real=True` beside the `.glb` in the same way, with `SK_X_Groom.json` saying what is in them. `ue_model {art}` makes of it the engine's own groom (`unreal_py/art_groom.py`): `GR_X`, `GRB_X` (what holds each root to the skin),

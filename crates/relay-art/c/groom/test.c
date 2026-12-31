@@ -16,12 +16,16 @@
 // run: apart 6 0
 // run: own 1 0
 // run: own 6 0
+// run: fleece 4 0
 // threads: kinds 6 0
+// threads: fleece 4 0
 #include <float.h>
 #include "groom/person.h"
 #include "groom/abc.h"
 #include "groom/cards.h"
 #include "groom/locks.h"
+#include "groom/fleece.h"
+#include "groom/weft.h"
 #include "groom/swath.h"
 #include "groom/near.h"
 #include "groom/sway.h"
@@ -514,12 +518,66 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     const Bytes b = glb_of(m, "_LONG", false);
     not_read(m, &b, "has `_LENGTH`");
 }
+/// A coat of single hairs by numbers on a plain ball, and the cards made of them: rings, waves, silk, hair a hand long, bare places, triangles without a size;
+/// few, thin and many. As many hairs as were asked for, each from its skin, no longer than was said; alike on one thread and on many.
+static void fleeced(Mem *m, unsigned threads) {
+    enum { ROUND = 48, HIGH = 24 };
+    V3s at = {0};
+    Tris tris = {0};
+    for (int y = 0; y <= HIGH; y++) for (int x = 0; x < ROUND; x++) { const float a = 6.2831853f * (float)x / (float)ROUND, b = 3.1415927f * (float)y / (float)HIGH; PUSH(m, at, mul(v3(sinf(b) * cosf(a), sinf(b) * sinf(a), cosf(b)), 0.1f)); }
+    for (uint32_t y = 0; y < HIGH; y++) for (uint32_t x = 0; x < ROUND; x++) {
+        const uint32_t p = y * ROUND + x, q = y * ROUND + (x + 1) % ROUND;
+        PUSH(m, tris, ((Tri){{p, p + ROUND, q + ROUND}}));
+        PUSH(m, tris, ((Tri){{p, q + ROUND, q}}));
+    }
+    const Mesh skin = mesh_of_tris(m, at, tris);
+    static const struct { float length, curl, clump, wide, bare; size_t strands, tris; bool thin; } ASKS[] = {{0.025f, 1.f, 0.9f, 0.f, -1.f, 20000, 9000, false}, {0.02f, 0.4f, 0.7f, 0.f, 0.02f, 20000, 9000, false}, {0.006f, 0.f, 0.45f, 0.f, -1.f, 60000, 200, false}, {0.2f, 0.7f, 0.5f, 0.f, 0.05f, 3000, 9000, false}, {0.01f, 0.f, 0.f, 5e-5f, -1.f, 2000, 3000, true}, {0.01f, 0.5f, 1.f, 0.f, -1.f, 1, 1, true}, {0.01f, 1.f, 1.f, 0.f, -1.f, 700, 0, true}};
+    for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) {
+        const float bare = SPOT(ASKS, i).bare, most_ = SPOT(ASKS, i).length;
+        Floats length = {0}, curl = {0}, clump = {0}, wide = {0};
+        V3s color = {0};
+        for (size_t v = 0; v < at.n; v++) {
+            PUSH(m, length, AT(at, v).c[2] < bare ? 0.f : most_);
+            PUSH(m, curl, SPOT(ASKS, i).curl);
+            PUSH(m, clump, SPOT(ASKS, i).clump);
+            PUSH(m, wide, SPOT(ASKS, i).wide);
+            PUSH(m, color, AT(at, v).c[0] > 0.f ? v3(0.6f, 0.5f, 0.4f) : v3(0.1f, 0.05f, 0.02f));
+        }
+        const Has all[] = {WAYS("v", at), {"f", tris.p, tris.n, 1, 3, 'u', 4}, FLOATS("length", length), FLOATS("curl", curl), FLOATS("clump", clump), WAYS("root", color), FLOATS("wide", wide)};
+        const Bytes file = arrays(m, all, SPOT(ASKS, i).wide > 0.f ? 7 : 6);
+        GroomOwn o;
+        const char *why = NULL;
+        if (!groom_own_read(m, file.p, file.n, "coat", &o, &why)) bad(why);
+        GroomHairs h[2];
+        GroomWefts w[2];
+        for (unsigned k = 0; k < 2; k++) {
+            h[k] = groom_fleece(m, &o, &(GroomFleeceWith){.strands = SPOT(ASKS, i).strands, .seed = 5, .vary = 0.25f, .color = v3(0.2f, 0.2f, 0.2f), .threads = k ? threads : 1});
+            w[k] = groom_weft(m, &h[k], &skin, &(GroomWeftWith){.tris = SPOT(ASKS, i).tris, .seed = 5, .under = i % 2 ? NULL : &skin, .threads = k ? threads : 1});
+        }
+        const size_t many_ = h->wide.n, k = h->n;
+        if (many_ != SPOT(ASKS, i).strands || h->at.n != many_ * k || h->root.n != many_) bad("not the hairs of a coat that were asked for");
+        if ((h->bare > 0.12f) != SPOT(ASKS, i).thin) bad("skin seen between hairs is not said, or is where there is none");;
+        for (size_t q = 0; q < h->at.n; q++) if (!isfinite(len(AT(h->at, q))) || len(AT(h->at, q)) > 0.102f + 1.7f * most_) bad("a hair of a coat that is nowhere, or longer than was said");
+        for (size_t q = 0; q < many_; q++) if (fabsf(len(AT(h->at, q * k)) - 0.1f) > 0.003f || AT(h->at, q * k).c[2] < bare - 0.014f) bad("a hair that does not grow from its skin, or where it is bare");
+        if (w->tris.n > SPOT(ASKS, i).tris || (many_ > 10000 && SPOT(ASKS, i).tris > 1000 && w->tris.n * 2 < SPOT(ASKS, i).tris)) bad("cards beyond their triangles, or far too few");
+        for (size_t q = 0; q < w->uv.n; q++) if (!isfinite(len(AT(w->at, AT(w->tris, q / 3).v[q % 3]))) || !(fabsf(len(AT(w->n, q)) - 1.f) < 1e-3f) || !(AT(w->uv, q).c[0] >= 0.f && AT(w->uv, q).c[0] <= 1.f && AT(w->uv, q).c[1] >= 0.f && AT(w->uv, q).c[1] <= 1.f)) bad("a corner of a card is nowhere, looks nowhere, or lies outside its picture");
+        if (h[1].at.n != h->at.n || (h->at.n && memcmp(h[1].at.p, h->at.p, h->at.n * sizeof(V3))) || h[1].bare != h->bare || h[1].wants != h->wants || w[1].at.n != w->at.n || (w->at.n && memcmp(w[1].at.p, w->at.p, w->at.n * sizeof(V3))) || w[1].asks != w->asks) bad("a coat is not alike on one thread and on many");
+        // Drawn by somebody else, the same hairs know the way out by the skin.
+        GroomHairs g = {.n = k, .at = h->at, .root = h->root, .tip = h->tip, .wide = h->wide};
+        if (many_) groom_ways_out(m, &g, &skin, threads);
+        for (size_t q = 0; q < g.up.n; q++) if (dot(AT(g.up, q), unit(AT(g.at, q * k))) < 0.9f) bad("a hair that does not know the way out");
+        TOLD(h->at);
+        TOLD(w->at);
+    }
+    printf("%016llx\n", (unsigned long long)sum);
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     const unsigned threads = (unsigned)atoi(a[2]);
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
+    if (!strcmp(a[1], "fleece")) { fleeced(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

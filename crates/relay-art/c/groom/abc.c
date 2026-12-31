@@ -416,3 +416,13 @@ Bytes groom_curves(Mem *m, Ids counts, V3s at, Floats wide_, V3s color, Ids grou
     mem_close(&own);
     return t.to;
 }
+Words groom_instead(Mem *m, const Figure *f) {
+    Words o = {0};
+    for (size_t i = 0; i < f->grooms.n; i++) {
+        const Groom *g = AT(f->grooms, i);
+        bool had = !g->roots.n;
+        for (size_t k = 0; k < o.n && !had; k++) had = !strcmp(AT(o, k), g->mat);
+        if (!had) PUSH(m, o, g->mat);
+    }
+    return o;
+}
