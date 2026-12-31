@@ -302,6 +302,12 @@ bare = who.copy(f=who.f[part("Skin", "Head")], mat=None, uv=None, n=None)
 with contextlib.redirect_stderr(said_):
     some = [ra.face({k: v * w for k, v in eyes_.items()}, ra.Mesh(bare.v * w, bare.f), **o_) for w, o_ in (((1, 1, 1), {}), ((1, 1, 1), {"ball": float(np.ptp(ball_[0][:, 2]) / 2)}), ((1.4, 1, 1), {}), ((1, .3, 1), {}), ((1.5, 1, 1), {"drawn": True}))]
 told("a head of the ready kind is no fault; one squeezed, and one laid flat, are told so, and a drawn one in a line at most", not some[0] and not some[1] and any("squeezed flat" in x for x in some[2]) and any("flat mask" in x for x in some[3]) and len(some[4]) == 1, str(some))
+groove = bare.v.copy()
+low_ = (eyes_["eye_l"][2] - groove[:, 2] - .022) / .005
+groove[:, 0] *= 1 - .09 * np.exp(-low_ ** 2) * (np.abs(groove[:, 0]) > .04)
+with contextlib.redirect_stderr(said_):
+    seamed = ra.face(eyes_, ra.Mesh(groove, bare.f))
+told("a cheek with a seam in it is told, and where", len(seamed) == 1 and "has a seam at [" in seamed[0], str(seamed))
 # A ball on a photograph of white ground, by its camera: how far a wider one leaves it is said in millimetres, of a mesh as of its field; and of one that fits nothing.
 photo_ = np.full((600, 800, 3), 255, np.uint8)
 y_, x_ = np.mgrid[:600, :800] + .5

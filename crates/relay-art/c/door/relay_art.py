@@ -3743,6 +3743,28 @@ def _profile(look, eye, u, x):
     return {k: np.array([y[i], z[i]]) for k, i in (("root", root), ("tip", tip), ("base", base), ("chin", chin), ("low", low))}
 
 
+def _seam(look, u, most):
+    """Where the side of a face, from beside the eye to before the ear, is bent inward the tightest: 1 / its radius, and the place; as the eye sees it, over a quarter of the way between the pupils."""
+    d = .04 * u
+    y, z = np.arange(.75 * u, -1.35 * u, -d), np.arange(-.18 * u, -.86 * u, -d)
+    near = _Looks(look.t[(look.lo[:, 2] < z[0]) & (look.hi[:, 2] > z[-1]) & (look.lo[:, 1] < y[0]) & (look.hi[:, 1] > y[-1])])
+    h = np.array([[near.half(a, b, most) for b in z] for a in y])
+    a, b = (x.reshape(-1) * d for x in np.meshgrid(np.arange(-3, 4), np.arange(-3, 4), indexing="ij"))
+    fit = np.linalg.pinv(np.stack([np.ones(49), a, b, a * a / 2, a * b, b * b / 2], 1))
+    w = np.lib.stride_tricks.sliding_window_view(h, (7, 7))
+    # An ear, a strap or an edge of the mesh is no bend of the skin.
+    good = np.isfinite(w).all((2, 3)) & (np.abs(np.diff(w, axis=2)).max((2, 3)) < 2 * d) & (np.abs(np.diff(w, axis=3)).max((2, 3)) < 2 * d)
+    if not good.any():
+        return 0., None
+    c = w[good].reshape(-1, 49) @ fit.T
+    p, q, long = c[:, 1], c[:, 2], np.sqrt(1 + c[:, 1] ** 2 + c[:, 2] ** 2)
+    middle = ((1 + q * q) * c[:, 3] - 2 * p * q * c[:, 4] + (1 + p * p) * c[:, 5]) / (2 * long ** 3)
+    bent = middle + np.sqrt(np.maximum(middle ** 2 - (c[:, 3] * c[:, 5] - c[:, 4] ** 2) / long ** 4, 0))
+    i = int(bent.argmax())
+    j, k = np.argwhere(good)[i] + 3
+    return float(bent[i]), np.array([h[j, k], y[j], z[k]])
+
+
 def face(places, mesh=None, ball=None, scale=None, drawn=False):
     """What no grown human face has, of places you give: {"eye_l": (x, y, z) the ball's middle, "inner_l" and "outer_l" its corners, "root" "tip" "base" of the nose, "mouth_l" a corner, "lip" its middle,
     "chin", "jaw_l", "cheek_l" "cheek_r", "ear_l" its front edge at the hole, "crown", "back", .. "_r"}, only those you have, in any unit; on the middle line no side. mesh: the head's own skin, without hair: with the eyes alone,
@@ -3882,6 +3904,11 @@ def face(places, mesh=None, ball=None, scale=None, drawn=False):
             lip = max(look.front(.004 * u, mouth[0] + k * u) for k in np.arange(0, .2, .02))
             z = [look.front(s * k * x, y) for s in (-1, 1) for k in (1., 1.08)]
             out("corner", float(lip - np.mean(z)), 2 * x, "the corners of the mouth lie behind the upper lip by", "{} further back: lips go round the teeth as round a cylinder, cheeks with them", "{} further forward")
+        # A cheek under its bone is hollow as a dish is, not as a gap between two balls: eight ready people of 20 to 75, lean ones too, have 1.3 at the most, heads of melted balls 3 to 9.
+        bent, spot = _seam(look, u, 1.25 * u)
+        if bent * u > 2.2 and not drawn:
+            lines.append((bent * u / 2.2 - 1, f"the side of the face has a seam at {(o + spot @ axes).round(4).tolist()}: the skin turns inward there round {said(1 / bent)}, and in people round {said(u / 2.2)} or more. Fix: balls and bones "
+                          "that lie beside each other show as such: one skin over them, ra.through(lines, rough form), or melted three times as wide"))
         p = look.t.reshape(-1, 3)
         neck = [[look.half(y, z * u, 2.2 * u) for z in np.arange(-.6, -2.3, -.15)] for y in at["low"][0] - np.array([.4, .55, .7]) * u]
         neck = [2 * np.nanmax(x) if np.isfinite(x).any() else np.nan for x in neck]

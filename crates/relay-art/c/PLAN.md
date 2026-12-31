@@ -514,6 +514,8 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 ## Faces (31 Dec 2026, art-c-faces2)
 - `ra.face` (door/relay_art.py) measures a maker's own head against `_FACE`. Read there: NIOSH's table 8, MediaPipe's and OpenFace's mean faces. Quoted from memory, for their pages refuse to be read: Arnett's
   depths, Hertel's measure, and that the ear lies half way (ANSUR 1988): a better table goes in there. People drawn by dice from NIOSH's spreads: 2 to 3 in 100 are told a line.
+- A seam at the side of the face (31 Dec, art-c-headform): how tightly the skin turns inward between eye and ear (`_seam`). The eight ready people have 1.3 / the way between the pupils at the most, a lean
+  head drawn by lines 1.1, heads of melted balls (own-warden-mirufi, -satobu, a first trial) 3 to 7: said from 2.2 on. Not held against a scan of anybody.
 - Not seen by it: cheekbones, a jaw's corner, how round a nose's ridge or a lip's edge is, a groove at the temple, whether a woman looks one. A face it is silent about may be a bad one.
 
 ## A form by where its skin is (31 Dec 2026, art-c-headform)
