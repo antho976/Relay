@@ -801,29 +801,32 @@ class Mesh:
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
         under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; strands= hairs in all, vary= one lighter than the next (.25). real=True: each hair too, which write() puts beside the
-        .glb as <name>_Groom.abc for near by; lines=(k, points, 3): the hairs themselves. told["wrong"]: what cannot look right, and what mends it.
+        .glb as <name>_Groom.abc for near by; lines=(k, points, 3): the hairs themselves. Long hair: locks=(k, points, 3), the middle of each lock from its root on, as you drew it: it is filled
+        with hairs that fall into smaller locks and fine ends, and what else is said is by lock (lock= its width). They lie on all of this mesh: join to it what
+        hair is to go round. told["wrong"]: what cannot look right, and what mends it.
         Other kinds, or how=: what comb() takes, arrays by point too."""
         n = len(self.v)
-        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "lines", "strands", "seed", "vary", "real"}
+        numbers = {"length", "lie", "density", "under", "clump", "curl", "stiff", "wide", "lock", "wave", "fly", "root", "tip", "lines", "locks", "strands", "seed", "vary", "real"}
         if (real := options.get("real")) and (kind != "fur" or set(options) - numbers):
             raise Wrong(f"real=True goes with fur by its numbers, and not with {', '.join(sorted(set(options) - numbers)) or kind}", "how= or comb() for the others, as strips")
         if kind == "fur" and set(options) <= numbers:
-            by = {**({} if "lines" in options else {"length": .02}), **options}
+            by = {**({} if "lines" in options or "locks" in options else {"length": .02}), **options}
             by.pop("real", None)
-            if "lines" in by:
-                by["lines"] = np.asarray(by["lines"], np.float32)
-                n = len(by["lines"])
+            drawn = next((k for k in ("locks", "lines") if k in by), None)
+            if drawn:
+                by[drawn] = np.asarray(by[drawn], np.float32)
+                n = len(by[drawn])
             long, body = (float(np.max(x, initial=0)) for x in (by.get("length", 0), np.linalg.norm(np.ptp(self.v, axis=0))))
             if long > max(1, body):
                 raise Wrong(f"length is in metres, and {long:g} is longer than all it grows on, {body:.3g} from end to end", "2 cm are length=.02")
             job = {k: by.pop(k) for k in ("strands", "seed", "vary") if k in by}
             for k, x in by.items():
-                if k == "lines":
+                if k == drawn:
                     continue
                 x = np.array([int(x.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
                 by[k] = x if len(np.atleast_1d(x)) == n and x.ndim else np.tile(x, (n, 1) if x.ndim else n)
             skin = {"v": self.v, "f": self.f.astype(np.uint32)}
-            r = _job("coat", [skin, by] if "lines" in by else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
+            r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **job)
             g = r["arrays"]
             o = Mesh(g["v"], g["f"].astype(np.int64), uv=g["uv"], n=g["n"], mat=mat, _sure=True)
             o.looks = {mat: {"color": g["color"], "normal": g["normal"], "rough": g["orm"][..., 1], "ao": g["orm"][..., 0], "cut": .36, "two_sided": True}}

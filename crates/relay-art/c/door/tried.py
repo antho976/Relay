@@ -395,6 +395,19 @@ lines_ = np.linspace(from_, from_ + [.1, 0, .02], 6, axis=1)
 whisk = beast_.strands("fur", "Whiskers", lines=lines_, wide=np.full(3, 3e-4), real=True)
 w_ = whisk.hairs[0]
 told("drawn lines are the hairs", len(w_["hair_many"]) == 3 and np.abs(w_["hair_at"][np.r_[0, np.cumsum(w_["hair_many"].ravel())[:-1]].astype(int)] - lines_[:, 0]).max() < 1e-5, str(w_["hair_many"].ravel()))
+# Long hair by drawn locks: every lock filled about its own line, hairs and strips of the same ones, none in the skin.
+at_ = beast_.v[::9]
+out_ = at_ / np.linalg.norm(at_, axis=1, keepdims=True)
+locks_ = np.stack([at_ + out_ * .02 * t + np.float32([0, 0, -.06]) * t * t for t in np.linspace(0, 1, 7)], 1)
+mane_ = beast_.strands("fur", "Mane", locks=locks_, lock=.012, root="#402010", tip="#e0d0b0", curl=.3, strands=30000, tris=9000, real=True)
+m_ = mane_.hairs[0]
+first_ = np.r_[0, np.cumsum(m_["hair_many"].ravel())[:-1]].astype(int)
+last_ = np.cumsum(m_["hair_many"].ravel()).astype(int) - 1
+told("locks hold the hairs asked for", abs(len(m_["hair_many"]) - 30000) < 30, str(len(m_["hair_many"])))
+told("a lock's hairs begin about its root", np.sqrt(((m_["hair_at"][first_][::50, None] - at_[None]) ** 2).sum(-1)).min(1).max() < .012, "")
+told("and are lighter at their tips, as said", m_["hair_color"][last_].mean() > 3 * m_["hair_color"][first_].mean(), "")
+told("its strips keep to their triangles", 2000 < len(mane_.f) <= 9000 and not mane_.told.get("wrong"), f"{len(mane_.f)} {mane_.told}")
+told("too few hairs for the locks is said", "a lock" in str(beast_.strands("fur", locks=locks_, strands=len(locks_) * 2, tris=9000, real=True).told.get("wrong")), "")
 both_ = beast_ + beast_.strands("fur", **{**near_, "strands": 5000}, real=True) + whisk
 names_ = both_.write("SK_real.glb", far=[.5])
 told("written beside it once", [n for n in names_ if "Groom" in n] == ["SK_real_Groom.abc", "SK_real_Groom.json"] and json.load(open("SK_real_Groom.json"))["strands"] == 5003 and open("SK_real_Groom.abc", "rb").read(5) == b"Ogawa", str(names_))
@@ -555,6 +568,7 @@ told("and a table with a short leg does not", "foot: " in said and "5 mm" in sai
 for what, call, word in (("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
+                         ("locks in other units", lambda: low.strands("fur", locks=np.ones((4, 5, 3)) * 100), "begin nowhere near"), ("locks that are points", lambda: low.strands("fur", locks=np.tile(low.v[:4, None], (1, 5, 1))), "every lock is a point"), ("locks and lines", lambda: low.strands("fur", locks=np.zeros((4, 5, 3)), lines=np.zeros((4, 5, 3))), "each in a call"),
                          ("real grass", lambda: low.strands("grass", real=True), "real=True goes with fur"), ("smooth below nothing", lambda: low.smooth(-1), "metres, over 0"), ("fur longer than the body", lambda: low.strands(length=2), "longer than all it grows on"),
                          ("a clip by bone names", lambda: o.write("SK_x.glb", clips={"Nod": {"head": np.zeros((9, 3))}}), "head, which is a bone"), ("before with no name", lambda: low.look(before=True), "name="),
                          ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),

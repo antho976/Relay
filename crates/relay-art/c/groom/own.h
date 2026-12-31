@@ -11,6 +11,7 @@ typedef struct {
     Floats length, density, clump, curl, stiff, under, wide, lock, wave, fly;
     V3s lie, root, tip;
     V3s lines; size_t points;                   // the hairs themselves, so many points each; `wide`, `root` and `tip` are then one a line
+    bool locks;                                 // each line is the middle of a lock, to be filled with hairs (locks.h), and every number is one a line
 } GroomOwn;
 /// Whether a .npz is such a one, and no mesh or picture's paint.
 bool groom_own_is(const void *file, size_t n);
