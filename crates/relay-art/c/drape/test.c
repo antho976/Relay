@@ -2,6 +2,7 @@
 //   test falls        open, closed, sewn, corded, pinned, finer and thick: what comes back is what went in but for where it lies, the same on one thread and on seven
 //   test held         more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
 //   test gathers      a tube, a ruffle and a skirt cut wider than what they are pinned to: they settle in folds and nothing is wrong; what cannot be is told by its cause
+//   test layers       a cloak with its hood laid back, three layers of cloth, a thin one and a thick one, and one laid through itself: no edge of what comes back goes through it, counted here
 //   test refused      each thing that cannot be done is told in the words that say what to do
 //   test taut         a line round a ball is as long as it has to be, and rays meet the ball where it is
 //   test spoilt <n>   n files and asks with some of their bytes others: each is answered or refused
@@ -9,6 +10,7 @@
 // run: held
 // run: gathers
 // run: pleats
+// run: layers
 // run: refused
 // run: taut
 // run: spoilt 150
@@ -16,6 +18,7 @@
 // threads: held
 // threads: gathers
 // threads: pleats
+// threads: layers
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -406,6 +409,71 @@ static int pleats(void) {
     printf("pleats: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
     return bad != 0;
 }
+/// How many edges of a mesh go through its own triangles, each looked at with each that is near it: none of the means of the fall. Points in one place are one.
+static size_t through(Mem *m, const D3s at, const Tris tris) {
+    Ids one = {0};
+    SIZED(m, one, at.n);
+    for (uint32_t i = 0; i < at.n; i++) { uint32_t k = 0; while (dlen(dsub(AT(at, k), AT(at, i))) > 1e-9) k++; AT(one, i) = k; }
+    size_t n = 0;
+    for (size_t t = 0; t < tris.n; t++) for (int k = 0; k < 3; k++) {
+        const uint32_t a = AT(one, AT(tris, t).v[k]), b = AT(one, AT(tris, t).v[(k + 1) % 3]);
+        const D3 p = AT(at, a), q = AT(at, b), way = dsub(q, p);
+        for (size_t u = 0; u < tris.n; u++) {
+            uint32_t v[3];
+            bool mine = false, off = false;
+            for (int c = 0; c < 3; c++) { v[c] = AT(one, AT(tris, u).v[c]); mine |= v[c] == a || v[c] == b; }
+            if (mine) continue;
+            const D3 x = AT(at, v[0]), y = AT(at, v[1]), z = AT(at, v[2]);
+            for (int c = 0; c < 3; c++) off |= most(p.c[c], q.c[c]) < least(x.c[c], least(y.c[c], z.c[c])) || least(p.c[c], q.c[c]) > most(x.c[c], most(y.c[c], z.c[c]));
+            if (off) continue;
+            const D3 e = dsub(y, x), f = dsub(z, x), h = dcross(way, f), s = dsub(p, x), g = dcross(s, e);
+            const double d = ddot(e, h), i = ddot(s, h) / d, j = ddot(way, g) / d, w = ddot(f, g) / d;
+            if (fabs(d) > 1e-20 && i >= 0. && j >= 0. && i + j <= 1. && w > 0. && w < 1.) n++;
+        }
+    }
+    return n;
+}
+/// A cloth over a ball whose upper third is laid back over it, and that third's end forward again. `cut`: the end goes down through what it lies on.
+static Rag hooded(Mem *m, bool cut) {
+    enum { N = 41 };
+    Rag r = sheet(m, N, 1.f, 0.f);
+    for (size_t i = 0; i < r.at.n; i++) {
+        V3 *p = &AT(r.at, i);
+        const float s = p->c[1] + 0.5f, a = 0.55f, b = 0.3f;
+        float y = s, z = 0.26f;
+        if (s > a) { y = 2.f * a - s; z = 0.28f + (s - a) * 0.05f; }
+        if (s > a + b) { y = 2.f * a - (a + b) + (s - a - b); z = cut ? 0.295f - (s - a - b) * 0.6f : 0.31f; }
+        *p = v3(p->c[0], y - 0.3f, z);
+    }
+    return r;
+}
+static int layers(Shelf1 *s) {
+    static const struct { const char *more; bool cut; } ALL[] = {{"", false}, {", \"thick\": 0.004, \"fabric\": \"wool\"", false}, {", \"thick\": 0.008, \"fabric\": \"felt\"", false}, {", \"fabric\": \"linen\"", true}, {", \"thick\": 0.004", true}};
+    Mem *m = &s->m;
+    const Rag laid = hooded(m, false), cut = hooded(m, true);
+    keep(s, "laid.npz", &laid);
+    keep(s, "cut.npz", &cut);
+    int bad = 0;
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem own;
+        mem_open(&own);
+        const Json ask = read_ask(&own, drape_why(&own, "{\"path\": \"%s.npz\", \"on\": [\"ball.npz\"], \"floor\": -0.5, \"gap\": 0.003%s}", ALL[i].cut ? "cut" : "laid", ALL[i].more));
+        DrapeAnswer a[2] = {0};
+        DrapeFile f;
+        const char *why = NULL;
+        for (int k = 0; k < 2 && !why; k++) why = drape_asked(&own, &ask, &(DrapeAsker){reads, NULL, s, k ? 7u : 1u}, &a[k]);
+        if (why || (why = drape_read(&own, a[0].file.p, a[0].file.n, false, 1., &f))) { printf("layers %zu: %s\n", i, why); bad++; mem_close(&own); continue; }
+        if (a[0].file.n != a[1].file.n || memcmp(a[0].file.p, a[1].file.p, a[0].file.n)) { printf("layers %zu: another on seven threads\n", i); bad++; }
+        const size_t n = through(&own, f.at, f.tris);
+        bool told = false;
+        for (size_t k = 0; k < a[0].wrong.n; k++) { printf("layers %zu: %s\n", i, AT(a[0].wrong, k).what); told |= strstr(AT(a[0].wrong, k).what, "goes through itself") != NULL; }
+        printf("layers %zu: %zu edges go through it\n", i, n);
+        if (n || told) { printf("layers %zu: it goes through itself%s\n", i, told ? ", and says so" : " and does not say so"); bad++; }
+        mem_close(&own);
+    }
+    printf("layers: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
+    return bad != 0;
+}
 static int refused(Shelf1 *s) {
     static const char *const ALL[][3] = {
         {"s", "{\"on\": \"ball.npz\"}", "path is the cloth"}, {"s", "{\"path\": \"no.npz\", \"floor\": 0}", "no such file"}, {"s", "{\"path\": \"rag.npz\"}", "nothing holds"},
@@ -526,7 +594,7 @@ int main(int n, char **of) {
     const char *what = n > 1 ? of[1] : "falls";
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "gathers") ? gathers(&s) : !strcmp(what, "pleats") ? pleats() : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "gathers") ? gathers(&s) : !strcmp(what, "pleats") ? pleats() : !strcmp(what, "layers") ? layers(&s) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
     mem_close(&s.m);
     return bad;
 }

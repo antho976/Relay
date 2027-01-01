@@ -321,7 +321,9 @@ Tree *service_lean(Mem *m, const Tree *req, const Tree *v, bool seen, bool mcp) 
         const Tree *is = v->p[i].is;
         Text w;
         if (!strcmp(k, "id") || !strcmp(k, "ok") || (!strcmp(k, "s") && has(v, "ms")) || (seen && !strcmp(k, "preview"))) continue;
-        if (jot_word(is, &w) && echoed(&l, k, w)) continue;
+        // A maker's program reads `out` from the answer of these three whether it named it or not.
+        const bool read_ = !strcmp(k, "out") && (!strcmp(l.op, "settle") || !strcmp(l.op, "taut") || !strcmp(l.op, "rays"));
+        if (!read_ && jot_word(is, &w) && echoed(&l, k, w)) continue;
         uint64_t none;
         if (!strcmp(k, "failed") && jot_u64(is, &none) && !none) continue;
         if (!strcmp(k, "unfinished") && jot_word(is, &w) && jot_find(w, ": cut shapes with") != SIZE_MAX) {
