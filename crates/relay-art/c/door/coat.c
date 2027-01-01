@@ -14,6 +14,7 @@
 #include "groom/sunk.h"
 #include "groom/swath.h"
 #include "groom/weft.h"
+#include "human/map.h"
 
 #define FINE_ 1e-4f                                             /* metres across: a guard hair */
 enum { FEW_LINES = 20000 };                                      // more drawn hairs than this are a coat, and not each a strip
@@ -138,15 +139,14 @@ static bool ground_of(Door *d, const Mesh *skin, const Floats *much, const Float
     Mem *m = d->m;
     V3s at = {0};
     Tris tris_ = {0};
-    Ids to = {0};
-    SIZED(m, to, skin->at.n);
-    FILL(to, UINT32_MAX);
+    // One sheet, also where the skin is cut for its pictures: an end of it is let run out.
+    Map3 places = {0};
     for (size_t i = 0; i + 2 < skin->corners.n; i += 3) {
         const uint32_t *k = SPAN(skin->corners, i, 3);
         if (!(AT(*much, k[0]) > 0.f || AT(*much, k[1]) > 0.f || AT(*much, k[2]) > 0.f)) continue;
         Tri t;
-        for (int q = 0; q < 3; q++) { uint32_t *x = &AT(to, k[q]); if (*x == UINT32_MAX) { *x = (uint32_t)at.n; PUSH(m, at, AT(skin->at, k[q])); } t.v[q] = *x; }
-        PUSH(m, tris_, t);
+        for (int q = 0; q < 3; q++) { const V3 p = add(AT(skin->at, k[q]), v3(0.f, 0.f, 0.f)); t.v[q] = map_get3(&places, p); if (t.v[q] == UINT32_MAX) { t.v[q] = (uint32_t)at.n; (void)map_set3(m, &places, p, t.v[q]); PUSH(m, at, p); } }
+        if (t.v[0] != t.v[1] && t.v[1] != t.v[2] && t.v[2] != t.v[0]) PUSH(m, tris_, t);
     }
     if (!tris_.n) return false;
     *out = (GroomGround){.on = mesh_of_tris(m, at, tris_)};
@@ -208,6 +208,7 @@ static bool between_locks(Door *d, const GroomOwn *o, const Mesh *skin, size_t m
 }
 /// Long hair by the locks its maker drew, over all of the mesh it is said to (groom/locks.h).
 enum { STRIPS_TRIS = 36 };      // triangles a lock has to have before some go to the wool: with fewer it is a flat strip or two already
+#define LONG_LOCKS 0.08f         /* metres: what stands between longer ones is looked into from near, and wool there is a brown board */
 static const char *locked(Door *d, const GroomOwn *o, const Mesh *skin, const char *mat, size_t tris, size_t strands, uint32_t seed, float vary) {
     Mem *m = d->m;
     const char *why;
@@ -217,8 +218,10 @@ static const char *locked(Door *d, const GroomOwn *o, const Mesh *skin, const ch
     GroomLocked l;
     groom_locks(m, o, skin, &(GroomLocksWith){.strands = strands, .seed = seed, .vary = vary, .threads = d->threads}, &l);
     if (!l.many) return "every lock is a point: its first and its last one lie at the same place";
+    float mean = 0.f;
+    for (size_t i = 0; i < many; i++) mean += groom_long(SPAN(o->lines, i * o->points, o->points), o->points) / (float)many;
     GroomGround ground;
-    const GroomGround *wool = many >= 200 && tris >= STRIPS_TRIS * many && between_locks(d, o, skin, many, tris / 16, &ground) ? &ground : NULL;
+    const GroomGround *wool = mean < LONG_LOCKS && many >= 200 && tris >= STRIPS_TRIS * many && between_locks(d, o, skin, many, tris / 16, &ground) ? &ground : NULL;
     const GroomWefts s = groom_crop(m, &l.even, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin, .wool = wool});
     if ((why = strips_given(d, &s))) return why;
     // A lock that has not two strips is one flat one, or shares it with the next.
