@@ -22,7 +22,7 @@ ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metre
   again=m, only=(lo, hi): f changed only there: made anew, no seam
 Sums over places p, (.., 3) or flat (.., 2), fast; where=True: which one, where on it
   ra.noise(p, size=.01 | one an axis, octaves=4, rough=.5, seed=, ridge=)  round 0, or crests 0..1   ra.cells(p, size=) near, next, which (a float by dice, no index): near * size is metres; scales, pits, pores; wrinkles, veins: lines, below
-  ra.strokes(p, [line (k, 3), ..], r=by_point, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under), one or by point   ra.outline(p2, [piece, hole])  drawn
+  ra.strokes(p, [line (k, 3), ..], r=[by_point, ..] | one array for all, melt=.002, where=)  tubes, engraved lines; up=(0, 0, 1) | by_point: limbs, blades, r then (across, over, under)   ra.outline(p2, [piece, hole])  drawn
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
   ra.smin(a, b, .01) ra.smax  rounded. Of numbers it swells by r / 6 where a limb goes on in the next, a ring at the joint; of two functions of p (ra.melt) it does not: limb = ra.smin(f, g, .01), limb(p)
   ra.curve(points, .001, radii)  smooth; strokes() goes straight
@@ -53,7 +53,7 @@ Any call of a solid is a mesh's, mat= its name: m.move(at, rot, scale) .cut(b) .
   along any line: spec("sculpt") "modelling". Colours, mats, bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset
   Arrays for a call that reads a .npz: skin=ra.npz(v=m.v, f=m.f, length=numbers_by_point)
 Parts that turn on a pin or slide: w = ra.works({"stock": a, "lever": b, "claw": c}, pins={"lever": ((x, y, z), (1, 0, 0)), ..}, slides={"bolt": (0, 1, 0)}, on={"claw": "lever"})
-  print(w.go({"lever": (0, 120), "claw": [0, -20, -90]}, reach={"claw": "string"}, meant=["pin"]))  the whole way: what goes into what, where, how deep, how near, what it reaches
+  print(w.go({"lever": (0, 120), "claw": [0, -20, -90]}, reach={"claw": "string"}, meant=["pin"]))  the whole way: what goes into what, how deep; open sheets only cross
   w.view({"lever": [0, 60, 120]}, "left")   w.mesh.write("SK_X.glb")  a bone on each pin, its x the pin's line
 A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m, "thigh_l": m2, "ear_l": m3})  one closed skin, each joint round as its
   limb is thick, more triangles there; the rest as each part was, uv and c too.

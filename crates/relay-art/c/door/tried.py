@@ -2145,6 +2145,21 @@ told("lines off the skin are told, with how far", " of 40 lines lie " in says_ a
 says_, laid_ = heard(lambda: ra.strokes(flank_, off_, r=.0002, on=True))
 told("on=True lays them on it, and nothing is said", not says_ and .8 < (laid_ < .0005).mean() / (ra.strokes(flank_, on_, r=.0002) < .0005).mean() < 1.2 and (laid_ < .0005).mean() > 5 * (got_ < .0005).mean(), f"{says_[:99]} {(laid_ < .0005).mean():.4f} {(got_ < .0005).mean():.4f} {(ra.strokes(flank_, on_, r=.0002) < .0005).mean():.4f}")
 told("lines on the skin, and lines meant off it: silent", not heard(lambda: ra.strokes(flank_, on_, r=.0002))[0] and not heard(lambda: ra.strokes(flank_, off_, r=.0002, on=False))[0] and not heard(lambda: ra.strokes(flank_, [l - (0, .05, 0) for l in on_]))[0])
+# Radii for all points of all lines in one array are as good as one array a line, with a section too; what fits neither is told how it is given.
+lines_2, long_r = [np.cumsum(np.full((k, 3), .1), 0) + [0, .3 * k, 0] for k in (4, 7, 5)], np.linspace(.01, .05, 16)
+told("one array of radii for all lines", (ra.strokes(p, lines_2, long_r) == ra.strokes(p, lines_2, np.split(long_r, [4, 11]))).all()
+     and (ra.strokes(p, lines_2, np.stack([long_r, long_r / 2], 1), up=(0, 0, 1)) == ra.strokes(p, lines_2, np.split(np.stack([long_r, long_r / 2], 1), [4, 11]), up=(0, 0, 1))).all())
+try:
+    ra.strokes(p, lines_2, long_r[:9])
+    told("radii that fit nothing", False)
+except ra.Wrong as e:
+    told("radii that fit nothing", "one array for all their 16 points" in str(e), e)
+# Dice for whole rings are wanted, and a small trial of a picture says its sizes shortly and stops.
+told("a size among counts is no pixel", not heard(lambda: ra.noise(np.stack([np.arange(9000) * .67, np.zeros(9000), np.zeros(9000)], 1), 1))[0])
+x = heard(lambda: [ra.noise(pixels, s * 1e-4) for s in range(2, 11)])[0].splitlines()
+told("many sizes too fine are four lines", len(x) == 4 and max(map(len, x[1:])) < 130 and "not told" in x[3], x)
+x = heard(lambda: [ra.strokes(flank_[a:b], off_) for a, b in ((0, 200), (200, 400), (0, 400))])[0]
+told("lines off the skin are told once, whichever places are asked", x.count("mm off the skin") == 1 and "drawn finer than that" in x, x)
 told("noise too fine for a picture is told, and for cells it is not", "times the way" in heard(lambda: ra.noise(flank_, .0002))[0] and not heard(lambda: ra.surface(lambda p: np.linalg.norm(p, axis=-1) - .05 + .002 * ra.noise(p, .01), (-.07,) * 3, (.07,) * 3, .006))[0])
 told("a ball turned by degrees", off(ra.balls(np.float32([[.05, 0, 0], [0, .05, 0]]), (0, 0, 0), (.05, .01, .01), turn=(0, 0, 90)), ra.balls(np.float32([[.05, 0, 0], [0, .05, 0]]), (0, 0, 0), (.01, .05, .01))) < 1e-5)
 try:

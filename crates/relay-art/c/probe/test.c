@@ -727,7 +727,8 @@ static void again(unsigned threads) {
       told(m, &b, threads, &o);
       const ProbeFind *f = found(&o, "in_air");
       printf("the largest in the air: %s\n", f ? f->message : "nothing");
-      hold(f && fabsf(AT(f->at, 0).much - .01f) < 1e-4f, "how far the largest piece hangs from the others is not so"); }
+      hold(f && fabsf(AT(f->at, 0).much - .01f) < 1e-4f, "how far the largest piece hangs from the others is not so");
+      hold(f && !strstr(f->fix, "crumb"), "a piece as large as the rest is no crumb to be taken out"); }
     // Laid again and again there are no pieces to be mirrored: green down is all that is wrong.
     { Parts l = sound(m);
       const Bytes green = bumps(m, 512, true, false);

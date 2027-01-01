@@ -4378,9 +4378,16 @@ def _too_fine(who, size, p):
         step = float(np.median(long))
         even = (np.linalg.norm(way[:, 1] - way[:, 0], axis=1) < .3 * step) & (long < 1.5 * step)
     small = float(np.max(size))
-    if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or (key := (who, f"{small:.2g}")) in _heard:
+    # A picture has no pixels a hand apart: what goes on by so much is a count, of rings, of boards, and no places; and dice for whole ones of these are wanted.
+    if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or step > .1 or (key := ("fine", who, f"{small:.2g}")) in _heard:
         return
     _heard.add(key)
+    # The first says what it is, three more only which; a small trial of a picture has them by the dozen.
+    said = sum(k[0] == "fine" for k in _heard if isinstance(k, tuple))
+    if said > 1:
+        if said < 5:
+            print(f"relay_art: {who}: size {small:.2g} too, {small / step:.1f} times the way between places" + (" (more such are not told)" if said == 4 else ""), file=sys.stderr)
+        return
     print(f"relay_art: {who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
           f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))", file=sys.stderr)
 
@@ -4481,7 +4488,7 @@ def _laid(p, lines, d):
 
 def strokes(p, lines, r=0, melt=0, where=False, up=None, on=None):
     """How far places p are from strokes along lines, below 0 inside, float32: tapered tubes with round ends, or with r=0 the lines themselves. lines: one, points (k, 3), or a
-    list of them; (k, 2) where p is flat. r: their radius, one number, one a line, or for each line one a point. melt: metres in which one line flows into another.
+    list of them; (k, 2) where p is flat. r: their radius, one number, one a line, for each line an array, one a point, or one array for all points of all lines. melt: metres in which one line flows into another.
     Where two run alike, as two pieces of a limb do at its joint, nothing swells; where they meet at an angle they are rounded.
     up: a section that is no circle, a limb, a blade, a strap: which way is over it, (3,) or one a point (k, 3), or that for each line; r is then (across, over) or (across, over, under),
     halves of it, metres, or one of these a point, (k, 2) or (k, 3), over 0.
@@ -4509,19 +4516,27 @@ def strokes(p, lines, r=0, melt=0, where=False, up=None, on=None):
     melt = _melts("strokes", melt, len(lines), "lines")
     outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
     o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(up), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
-    if on is None and wide == 3 and not up_ and len(lines) >= 8 and (off := _off(p, lines, o[0], r)):
-        _shown({"wrong": [f"strokes: {off[0]} of {len(lines)} lines lie {off[1] * 1e3:.2g} mm off the skin your places are on, over half of their length and more: they are drawn short and fat there, or not at all. Fix: on=True lays them on it; on=False if they are meant to"]})
+    if on is None and wide == 3 and not up_ and len(lines) >= 8 and (key := ("strokes", hash(v.tobytes()))) not in _heard and (off := _off(p, lines, o[0], r)):
+        _heard.add(key)         # of these lines once, whichever places are asked next
+        _shown({"wrong": [f"strokes: {off[0]} of {len(lines)} lines lie {off[1] * 1e3:.2g} mm off the skin your places are on, over half of their length and more: " + ("they are drawn" if (rs > 0).any() else "drawn finer than that they come out") + " short and fat there, or not at all. Fix: on=True lays them on it; on=False if they are meant to"]})
     return tuple(o) if where else o[0]
+
+
+def _in_lines(x, one, lines):
+    """Numbers for all points of all lines in one array, line after line: as a list, one array a line."""
+    many = sum(map(len, lines))
+    return np.split(x, np.cumsum([len(l) for l in lines])[:-1]) if not one and len(lines) != many and isinstance(x, np.ndarray) and x.ndim and len(x) == many and x.dtype != object else x
 
 
 def _rounds(r, one, lines):
     """Radii of strokes, (k,) a line."""
+    r = _in_lines(r, one, lines)
     try:
         rs = [r] * len(lines) if np.ndim(r) == 0 or one or (len(lines) == 1 and np.shape(r) == (len(lines[0]),)) else list(r)
     except ValueError:      # arrays of unlike lengths
         rs = list(r)
     if len(rs) != len(lines):
-        raise Wrong(f"strokes: r is for {len(rs)} lines, and there are {len(lines)}")
+        raise Wrong(f"strokes: r is for {len(rs)} lines, and there are {len(lines)}", f"one number, a list with a number or an array for each line, or one array for all their {sum(map(len, lines))} points, line after line")
     for i, (x, l) in enumerate(zip(rs, lines)):
         x = _numbers("strokes", f"r of line {i}", x)
         if x.shape not in ((), (1,), (len(l),)) or not ((x >= 0) & (x <= 1e9)).all():
@@ -4540,6 +4555,8 @@ def _ovals(r, up, one, lines, wide):
             shape = np.shape(x)
         except ValueError:      # arrays of unlike lengths, one a line
             shape = None
+        if shape is not None and (by := _in_lines(x, one, lines)) is not x:
+            return by
         if shape in whole or one or (len(lines) == 1 and shape is not None and len(shape) == 2 and (shape[0] != 1 or len(lines[0]) == 1)):
             return [x] * len(lines)
         if shape == () or len(x) != len(lines):
@@ -10342,6 +10359,7 @@ class works:
         not get there; either may be a place: {"claw": ((x, y, z) on it, "string" | (x, y, z))}. hair=: how deep is nothing, metres. A piece with an open edge, a straw, a leaf, a sheet of paper, has no inside: closed
         pieces beside it in its part are judged by themselves, and what it crosses is in o.crosses, without how deep. Of two such sheets nothing is known.
         o.hits [{"part", "into", "deep", "moves": where deepest, "at": which place that is then, "on": (on the one, on the other), "first": the same where they meet, "from": [(moves, moves), ..]}], o.near {(part, other): (metres, moves)} the narrowest place where it does not hit,
+        within a tenth of the whole's size; printed are the three narrowest, where nothing hits. o.crosses [{"part": whose sheet, "into", "moves", "at", "on", "from"}],
         o.reach {"claw": (metres, moves)}; print(o) says all."""
         keys, parts = self._keys(moves, True), list(self.parts)
         keys = {n: np.r_[0, x] if len(x) == 1 else x for n, x in keys.items()}
@@ -10359,7 +10377,6 @@ class works:
         pose, where = self._poses(went, many), lambda i: {n: float(x[i]) for n, x in went.items()}
         meshes, names = [m._arrays() for m in self.parts.values()], list(parts)
         for a in meshes:
-        within a tenth of the whole's size; printed are the three narrowest, where nothing hits. o.crosses [{"part": whose sheet, "into", "moves", "at", "on", "from"}],
             for k in set(a) - {"v", "f"}:
                 del a[k]
         def body(x, of):

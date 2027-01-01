@@ -806,6 +806,7 @@ static void loose(Work *w) {
         Flags is = {0};
         SIZED(m, is, groups.n);
         FILL(is, 0);
+        bool goods = false;             // a packet, a tooth: nobody takes those out
         for (size_t i = 0, k = 0; i < groups.n; i++) {
             if (!flies.p[i]) continue;
             const uint32_t piece = groups.p[i].piece;
@@ -814,13 +815,13 @@ static void loose(Work *w) {
             const ProbePiece *q = &AT(o->pieces, piece);
             Hit under;
             const bool own = kin.p[stuff] >= 10 && hang.p[stuff] * 10 <= kin.p[stuff] && !q->sheet && bvh_ray(&o->tree, v3(q->mid.c[0], q->mid.c[1], q->lo.c[2] - 1e-4f * o->big), v3(0.f, 0.f, -1.f), o->big, &under) && !(a && (a->cut || a->blend || a->clear || a->glows));
-            if (own == (lost == 1)) { PUSH(m, some, AT(air, k)); is.p[i] = 1; }
+            if (own == (lost == 1)) { PUSH(m, some, AT(air, k)); is.p[i] = 1; goods |= len(sub(q->hi, q->lo)) > .015f * o->big; }
             k++;
         }
         for (uint32_t k = 0; w->f->marked && k < n; k++) if (AT(is, AT(slot, group.p[k]))) PUSH(m, these, k);
         if (!some.n) continue;
         const ProbeSpots g = probe_grouped(m, &some, 0.f);
-        ProbeFind *l = tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing%s: %s", some.n, some.n == 1 ? " hangs" : "s hang", lost ? ", where nearly all others of the same stuff do" : "", probe_where(m, w->f, &g, 3, also_of)), "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing");
+        ProbeFind *l = tell(w, "in_air", false, F("%zu piece%s in the air, touching nothing%s: %s", some.n, some.n == 1 ? " hangs" : "s hang", lost ? ", where nearly all others of the same stuff do" : "", probe_where(m, w->f, &g, 3, also_of)), goods ? "bring each to what it belongs to, as far as is said" : "take the crumb out (s.mend(loose=.02) drops what is under a fiftieth of the solid), or bring it to what it belongs to", g, "m to the nearest thing");
         l->marks = pieces_marked(w, &these);
         l->quiet = !lost;
     }
