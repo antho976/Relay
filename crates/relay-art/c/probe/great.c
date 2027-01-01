@@ -80,6 +80,14 @@ static bool against(Mem *m, const ProbeFile *f, const ProbeForm *s, ProbeGreats 
         inward ? "They are wound backwards: swap two corners of each (a, b, c to a, c, b)" : outward ? "The faces look outward and the normals inward: turn the normals over (-n)" : "Swap two corners of each (a, b, c to a, c, b), or turn those normals over"), &where, much);
     return one && much > AGAINST;
 }
+/// Where the others of a list lie, but for the one at the place that is told of: so many that one need not look again for the next. " (others at ..)", or nothing.
+static const char *others_(Mem *m, const ProbeSpots *at, V3 told_) {
+    const char *t = "";
+    size_t near = 0, n = 0;
+    for (size_t i = 1; i < at->n; i++) if (len(sub(at->p[i].at, told_)) < len(sub(AT(*at, near).at, told_))) near = i;
+    for (size_t i = 0; i < at->n && n < 3; i++) if (i != near) { t = F("%s%s%s", t, n ? ", " : "", probe_at(m, at->p[i].at)); n++; }
+    return n ? F(" (others at %s)", t) : "";
+}
 /// Backs that one sees, of what is drawn from one side only.
 static void backs(Mem *m, const ProbeFile *f, const ProbeForm *s, const ProbeFinds *l, ProbeGreats *out) {
     static const char *const CHECK[PROBE_BACKS] = {"hole", "one_sided", "inside_out", "turned", "through"};
@@ -92,7 +100,7 @@ static void backs(Mem *m, const ProbeFile *f, const ProbeForm *s, const ProbeFin
     if (shut) {
         const ProbeSpots at = heaped(m, &shut->at, s->big);
         const bool one = shut->at.n == 1;
-        told(m, out, CHECK[PROBE_INSIDE], F("%s closed piece%s of %s %s inside out: a game shows the far side and not the near one. %s", one ? "a" : F("%zu", shut->at.n), one ? "" : "s", at.n ? called(f, at.p[0].part) : "it", one ? "is" : "are", MEND[PROBE_INSIDE]), &at, (double)s->turned);
+        told(m, out, CHECK[PROBE_INSIDE], F("%s closed piece%s of %s%s inside out: a game shows the far side and not the near one. %s", one ? "a" : F("%zu", shut->at.n), one ? "" : "s", at.n ? called(f, at.p[0].part) : "it", one ? " is" : F("%s are", others_(m, &shut->at, at.n ? at.p[0].at : v3(0.f, 0.f, 0.f))), MEND[PROBE_INSIDE]), &at, (double)s->turned);
     }
     if (best < 0) return;
     // The place where most of them are seen, and whose they are.
@@ -100,7 +108,8 @@ static void backs(Mem *m, const ProbeFile *f, const ProbeForm *s, const ProbeFin
     for (size_t i = 0; i < s->seen.wrong.n; i++) PUSH(m, at, ((ProbeSpot){s->seen.wrong.p[i].at, 1.f, 1, AT(f->part, AT(s->tri, s->seen.wrong.p[i].tri)), NULL}));
     const ProbeSpots where = heaped(m, &at, s->big);
     const char *name = where.n ? called(f, where.p[0].part) : "it";
-    told(m, out, SPOT(CHECK, best), F("from one side %s of what one sees is backs, which a game leaves out: one looks %s (%s). %s", share_(m, (double)s->back[best]), SPOT(SAYS, best), name, best == PROBE_HOLE ? F("Close it, or make %s doubleSided", name) : best == PROBE_SHEET ? F("Make %s doubleSided", name) : SPOT(MEND, best)), &where, (double)s->back[best]);
+    const ProbeFind none = {0}, *all = best == PROBE_INSIDE ? found(l, CHECK[PROBE_INSIDE]) : &none;
+    told(m, out, SPOT(CHECK, best), F("from one side %s of what one sees is backs, which a game leaves out: one looks %s (%s). %s", share_(m, (double)s->back[best]), all->at.n > 1 ? F("at one of %zu pieces that are inside out%s", all->at.n, others_(m, &all->at, where.n ? where.p[0].at : v3(0.f, 0.f, 0.f))) : SPOT(SAYS, best), name, best == PROBE_HOLE ? F("Close it, or make %s doubleSided", name) : best == PROBE_SHEET ? F("Make %s doubleSided", name) : SPOT(MEND, best)), &where, (double)s->back[best]);
 }
 static void worn(Mem *m, const ProbeFile *f, const ProbeForm *s, const Picture *const *pictures, bool turned_, unsigned threads, ProbeGreats *out) {
     ProbeFinds l = {0};

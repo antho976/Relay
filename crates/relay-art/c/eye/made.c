@@ -26,12 +26,40 @@ static bool sealed(const Glance *e, uint32_t piece) {
     for (size_t i = 0; i < e->edges.ends.n; i++) if (edge_kind(&e->edges, &e->whole, i) == EDGE_OPEN && AT(e->piece, AT(e->edges.corner_face, AT(e->edges.corners, AT(e->edges.start, i)))) == piece) return false;
     return true;
 }
-/// Whether a closed piece has its faces inward, all of it: its corners go round so that what it holds is less than nothing, and it is no inner wall of another.
-static bool turned_whole(const Glance *e, uint32_t piece) {
-    double holds = 0.;
-    const V3 by = AT(e->pieces, piece).mid;
-    for (size_t t = 0; t < e->piece.n; t++) if (e->piece.p[t] == piece) { const Tri3 x = review_tri(e->s, t); holds += (double)dot(sub(x.p[0], by), cross(sub(x.p[1], by), sub(x.p[2], by))); }
-    return holds < -6e-5 * (double)e->size * e->pieces.p[piece].area && !mesh_shut_in(e->s, e->piece, piece);
+/// The closed pieces that have their faces inward, all of it, the largest first: their corners go round so that what each holds is less than nothing, and it is no inner wall of another.
+/// A maker who hears of one turns one, and hears of the next.
+typedef struct { uint32_t piece; float size; } Turned;
+LIST(Turned, Turneds);
+static int by_wide(const void *a, const void *b) { const float x = ((const Turned *)a)->size, y = ((const Turned *)b)->size; return (x < y) - (x > y); }
+static Turneds turned_whole(const Glance *e) {
+    enum { MOST = 200 };
+    Mem *m = e->m;
+    Turneds o = {0};
+    Reals holds = {0};
+    Flags shut = {0};
+    SIZED(m, holds, e->pieces.n);
+    SIZED(m, shut, e->pieces.n);
+    FILL(holds, 0.);
+    FILL(shut, 1);
+    for (size_t i = 0; i < e->edges.ends.n; i++) if (edge_kind(&e->edges, &e->whole, i) == EDGE_OPEN) AT(shut, AT(e->piece, AT(e->edges.corner_face, AT(e->edges.corners, AT(e->edges.start, i))))) = 0;
+    for (size_t t = 0; t < e->piece.n; t++) { const uint32_t p = e->piece.p[t]; const V3 by = AT(e->pieces, p).mid; const Tri3 x = review_tri(e->s, t); AT(holds, p) += (double)dot(sub(x.p[0], by), cross(sub(x.p[1], by), sub(x.p[2], by))); }
+    for (uint32_t i = 0; i < e->pieces.n && o.n < MOST; i++) {
+        const size_t slot = e->slot && e->pieces.p[i].first < e->slot->n ? e->slot->p[e->pieces.p[i].first] : 0;
+        if (shut.p[i] && holds.p[i] < -6e-5 * (double)e->size * e->pieces.p[i].area && !(slot < e->b->more.n && e->b->more.p[slot].both) && !mesh_shut_in(e->s, e->piece, i)) PUSH(m, o, ((Turned){i, len(sub(e->pieces.p[i].hi, e->pieces.p[i].lo))}));
+    }
+    if (o.n) qsort(o.p, o.n, sizeof *o.p, by_wide);
+    return o;
+}
+static V3 tidy(V3 p) { for (int k = 0; k < 3; k++) p.c[k] = roundf(p.c[k] * 1e4f) / 1e4f + 0.f; return p; }
+/// It and the others: how many there are, and where the next ones lie.
+static const char *turned_said(const Glance *e, const Turneds *l, uint32_t piece) {
+    Mem *m = e->m;
+    static const char FIX[] = "corners go round the wrong way, and a game shows its far side in place of its near one; turn its faces over, f[:, ::-1], or m.outward()";
+    const char *wide_ = glance_long(m, len(sub(AT(e->pieces, piece).hi, e->pieces.p[piece].lo))), *where = "";
+    if (l->n < 2) return TELL("a closed piece of it, %s across, is inside out: its %s", wide_, FIX);
+    size_t said = 0;
+    for (size_t i = 0; i < l->n && said < 3; i++) { const GlancePiece *p = &AT(e->pieces, l->p[i].piece); if (l->p[i].piece != piece) { const V3 at = tidy(p->mid); where = TELL("%s%s(%.3g, %.3g, %.3g)", where, said ? ", " : "", (double)at.c[0], (double)at.c[1], (double)at.c[2]); said++; } }
+    return TELL("%zu closed pieces are inside out, this one %s across%s %s: of each its %s", l->n, wide_, said < l->n - 1 ? ", the next" : said > 1 ? ", the others" : ", the other", where, FIX);
 }
 static void open_(Glance *e) {
     enum { LEAST = 14 };
@@ -76,9 +104,13 @@ static void open_(Glance *e) {
     if (at == SIZE_MAX) return;
     const GlanceView *v = &e->view[of];
     const uint32_t piece = AT(e->piece, AT(v->seen.tri, at));
+    const bool whole_ = !away && sealed(e, piece);
+    const Turneds turned = whole_ ? turned_whole(e) : (Turneds){0};
+    bool is = false;
+    for (size_t i = 0; i < turned.n; i++) is |= turned.p[i].piece == piece;
     glance_found(e, GLANCE_OPEN, worst / 0.0015f, worst * 4.f, glance_part(e, AT(v->seen.tri, at)), away ? TELL("some %s of it is turned inside out: its corners go round the wrong way, and a game shows nothing there; turn those faces over", glance_long(m, wide_))
-        : sealed(e, piece) && turned_whole(e, piece) ? TELL("a closed piece of it, %s across, is inside out: its corners go round the wrong way, and a game shows its far side in place of its near one; turn its faces over, f[:, ::-1], or m.outward()", glance_long(m, len(sub(AT(e->pieces, piece).hi, e->pieces.p[piece].lo))))
-        : sealed(e, piece) ? TELL("some %s of its inside is seen from outside, and a game shows nothing there: it has no gap, its skin goes through itself; pull those two skins apart, or make it one closed skin anew", glance_long(m, wide_))
+        : is ? turned_said(e, &turned, piece)
+        : whole_ ? TELL("some %s of its inside is seen from outside, and a game shows nothing there: it has no gap, its skin goes through itself; pull those two skins apart, or make it one closed skin anew", glance_long(m, wide_))
         : TELL("through a gap of some %s one sees the inside of its surface, and a game shows nothing there: close it, or make the material doubleSided", glance_long(m, wide_)), AT(v->at, at), wide_, of);
 }
 

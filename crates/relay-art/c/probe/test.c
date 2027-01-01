@@ -1211,6 +1211,16 @@ static void firsts(unsigned threads) {
         hold(!told(m, &b, threads, &o), "a plate on a body is not read");
         hold(loud(&o, "inside_out") == (k == 1) && !loud(&o, "through"), F("a piece on a body, %d: inside out is told wrongly", k));
     }
+    // Of several that are inside out one is shown, and the others are named.
+    l = sound(m);
+    l.p[0].more = ONE;
+    for (int k = 0; k < 2; k++) {
+        Part on = {.name = "on", .more = ONE};
+        ball(m, &on, v3(.5f + .3f * (float)k, 0.f, .1f), .1f);
+        turn(&on);
+        PUSH(m, l, on);
+    }
+    first(m, "two balls inside out", &l, NULL, "inside_out", "(others at (", threads);
     l = sound(m);
     l.p[0].more = ONE;
     // Its faces look outward, its normals inward.

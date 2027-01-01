@@ -17,6 +17,7 @@
 // run: through
 // run: eyes
 // run: seats
+// run: turned
 // run: odd 12
 // run: sheet
 // threads: race
@@ -509,6 +510,43 @@ static const BodyOf *clawed(Mem *m, int is) {
     for (int k = 0; k < 2; k++) { Material x = material_plain(); x.name = NAMES[is][k]; x.rough = .5f; material_ready(m, &x, 1); PUSH(m, out.p->looks, x); }
     return out.p;
 }
+/// Boxes in a row, the first so many of them inside out: one is told of as one, of more how many they are and where.
+static int inside_out(void) {
+    for (size_t bad = 0; bad < 6; bad++) {
+        Mem m;
+        GlanceNumber is[GLANCE_KINDS];
+        const Fault *f = NULL;
+        mem_open(&m);
+        Heap h = {.m = &m};
+        LIST(Mesh, Forms);
+        LIST(BodyOf, Whole);
+        Forms room = {0};
+        Whole out = {0};
+        static const char *const NAMES[1] = {"Wood"};
+        for (size_t i = 0; i < 6; i++) {
+            const size_t from = h.tris.n;
+            board(&h, v3(.1f, .1f, .1f), v3(.2f * (float)i, 0.f, .05f), .004f, 0, 0.f, 1);
+            for (size_t t = from; i < bad && t < h.tris.n; t++) { const uint32_t v = h.tris.p[t].v[1]; h.tris.p[t].v[1] = h.tris.p[t].v[2]; h.tris.p[t].v[2] = v; }
+        }
+        PUSH(&m, room, mesh_of_tris(&m, h.at, h.tris));
+        mesh_set(&m, room.p, "mat", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
+        mesh_set(&m, room.p, "part", BY_FACE, &(Data){.kind = OF_U32, .u32 = h.mat});
+        PUSH(&m, out, review_asset(&m, "SM_Row", room.p, NAMES, 1, NULL, (Text){"", 0}));
+        Material x = material_plain();
+        x.name = NAMES[0];
+        material_ready(&m, &x, 1);
+        PUSH(&m, out.p->looks, x);
+        PUSH(&m, out.p->more, ((BodyMore){.both = false}));
+        const Faults l = glance_look(&m, out.p, 2, is);
+        for (size_t k = 0; k < l.n; k++) if (strstr(l.p[k].text, "inside out")) f = &l.p[k];
+        static const char *const IS[6][2] = {{NULL, ""}, {"a closed piece of it", ""}, {"2 closed pieces are inside out", ", the other ("}, {"3 closed pieces are inside out", ", the others ("}, {"4 closed pieces", ", the others ("}, {"5 closed pieces", ", the next ("}};
+        if (!IS[bad][0] != !f || (f && (!strstr(f->text, IS[bad][0]) || !strstr(f->text, IS[bad][1])))) SAY("%zu inside out: %s\n", bad, f ? f->text : "nothing is told");
+        if (f) printf("%s\n", f->text);
+        mem_close(&m);
+    }
+    printf("pieces inside out are counted\n");
+    return 0;
+}
 static int seats(void) {
     static const char *const SAYS[8] = {"1 of 1 pieces of Horn are only put into the skin", NULL, NULL, NULL, "1 of 1 pieces of Horn that grow out of the skin stands out of it", NULL, NULL, "1 of 1 pieces of Horn are only put into the skin"};
     for (int i = 0; i < 8; i++) {
@@ -533,6 +571,7 @@ int main(int n, char **v) {
     if (!strcmp(is, "through")) return through();
     if (!strcmp(is, "eyes")) return eyes();
     if (!strcmp(is, "seats")) return seats();
+    if (!strcmp(is, "turned")) return inside_out();
     if (!strcmp(is, "odd") && n > 2) return odd(atoi(v[2]));
     if (!strcmp(is, "sheet")) return sheet();
     if (!strcmp(is, "race")) {
