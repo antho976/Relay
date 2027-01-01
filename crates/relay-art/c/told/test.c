@@ -80,6 +80,9 @@ int main(int argc, char **argv) {
     }
     if (deep < 15 || !jot_starts(jot_t(told_none(&m)), "Not told")) { printf("%zu second pages\n", deep); return 1; }
     if (!jot_starts(names, "start,")) { puts("who has never written one is not told where to start"); return 1; }
+    // Stuffs by their names alone are told in numbers; one among other words is not taken for that.
+    const Text stuffs = told_answer(&m, jot_t("iron copper brass glass soot flame")), one = told_answer(&m, jot_t("iron gate"));
+    if (!jot_starts(stuffs, "iron: metal 1") || jot_starts(one, "iron: metal 1")) { puts("what stuffs are is not told, or where nobody asked"); return 1; }
     printf("%zu topics of %zu letters, %zu tools\n", n, letters, tools->n);
     mem_close(&m);
     return 0;

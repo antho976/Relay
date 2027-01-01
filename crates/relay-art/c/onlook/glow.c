@@ -48,6 +48,8 @@ const char *onlook_glows(Mem *m, const OnlookModel *a) {
         const Material *x = &a->body.looks.p[i];
         float is;
         const V3 own = light_of(x, &l, &is);
+        // Of cards that are seen through no one is as bright as it says.
+        if (material_sheds(x)) continue;
         // What is nearly white by itself loses nothing.
         if (!(is > 1.f) || !isfinite(is) || hued(own).full < .5f || kept(own, is, .6f, 10.f)) continue;
         float fits = is;

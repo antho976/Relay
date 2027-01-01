@@ -138,7 +138,7 @@ static bool hits(void *of, const CrowdMet *m) {
     // Its own chance for each face, so two sheets of leaves do not fail together.
     float t = there_on(w->s, a, f, m, w->d, breadth(w->s, m->t), w->when);
     // The eye sees thin cloth and what is behind it: nothing is left to chance.
-    if (w->camera && a->over > 0.f && !hair) return t > 0.f;
+    if (w->camera && !hair && (a->over > 0.f || material_sheds(a))) return t > 0.f;
     if (t >= 1.f) return true;
     float x = w->pick + (float)(((m->tri ^ (m->of + 1) * 0x85ebca6bu) * 0x9e3779b9u) >> 8) / 16777216.f;
     return t > x - truncf(x);
@@ -330,10 +330,11 @@ static V3 glows(const RenderScene *s, const LampFound *f) {
     if (f->lamp == LAMP_NONE) return f->aim.glow;
     const Face *a = &AT(s->faces, f->tri);
     const Material *m = &AT(s->mats, a->mat);
-    if (!m->emit_map.of) return f->aim.glow;
+    if (!m->emit_map.of && m->holes == HOLES_NONE) return f->aim.glow;
     Read r; CrowdMet at = {0.f, f->at.c[0], f->at.c[1], f->tri, ONCE};
-    material_read(m, &s->tables->linear, uv_at(s, a, &at), WHOLE, 1.5f, 0.f, FLT_MAX, &r);
-    return r.emit;
+    const V2 uv = uv_at(s, a, &at);
+    material_read(m, &s->tables->linear, uv, WHOLE, 1.5f, 0.f, FLT_MAX, &r);
+    return mul(r.emit, material_there(m, &s->tables->linear, uv, 1.f));
 }
 static inline float short_of(float far) { return far == FLT_MAX ? FLT_MAX : far * .9998f; }
 
@@ -856,6 +857,7 @@ static void from_matte(const RenderScene *s, Way *t, const Point *pt, V3 at, V3 
 }
 
 static void going(const RenderScene *s, Way *t, PathSeen *out, const Rules *rules, Sampler *r, Mattes *places, Past *past) {
+    uint32_t shed = 0;
     for (uint32_t depth = t->depth; depth < rules->depth; depth++) {
         t->depth = depth + 1;
         V3 o = t->o, d = t->d;
@@ -983,6 +985,14 @@ static void going(const RenderScene *s, Way *t, PathSeen *out, const Rules *rule
                 *past = (Past){true, a, other};
                 shows = a;
             }
+        }
+        // All the light of it that is there, and then either itself or what is behind it: no step of a way.
+        if (t->eye && material_sheds(mat)) {
+            const float a = there_on(s, mat, face, &h, d, breadth(s, h.t), r->when);
+            light_on(t, out, mul(p.emit, a), rules);
+            out->glow = add(out->glow, each_mul(t->keep, mul(p.emit, a / mostf(top_of(p.emit), 1.f))));
+            p.emit = NOUGHT;
+            if (a < 1.f && shed < 512 && draw_one(r) >= a) { shed++; depth--; t->o = start(&p, d); continue; }
         }
         V3 v = nearby(&p, mul(d, -1.f));
         if (top_of(p.emit) > 0.f) {

@@ -993,3 +993,15 @@ fn a_socket_stands_as_its_file_has_it() {
     assert_eq!(socket_stands(&nodes, 4), None, "below what is itself turned the engine's own word stays");
     assert!(socket_stands(&nodes, 5).is_some(), "one that hangs on nothing");
 }
+
+/// Cards of light are drawn unlit and by their own opacity; the same seen through with no light of its own, or a cloth that glows, stays a film.
+#[test]
+fn light_that_stands_in_the_air_is_no_film() {
+    let kind = |material: Value| special(&material, || None, || 0.).unwrap()["kind"].clone();
+    let flame = json!({"name": "Flame", "alphaMode": "BLEND", "emissiveFactor": [1, 1, 1], "pbrMetallicRoughness": {}});
+    assert_eq!(kind(flame.clone()), "Glow");
+    let (mut dark, mut cloth) = (flame.clone(), flame);
+    dark["emissiveFactor"] = json!([0, 0, 0]);
+    cloth["extensions"] = json!({"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.4}});
+    assert_eq!((kind(dark), kind(cloth)), (json!("Sheer"), json!("Sheer")));
+}

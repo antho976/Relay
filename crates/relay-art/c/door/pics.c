@@ -26,7 +26,7 @@ static void pack_some(void *of, size_t from, size_t to) {
     }
 }
 const char *door_pics(Door *d, size_t mats, DoorPics *out) {
-    static const char *const OF[DOOR_PICS] = {"color", "normal", "orm", "glow"};
+    static const char *const OF[DOOR_PICS] = {"color", "normal", "orm", "glow", "clear"};
     Mem *m = d->m;
     Packings all = {0};
     Agains again = {0};

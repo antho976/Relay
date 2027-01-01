@@ -121,7 +121,7 @@ const char *door_write_boned(Door *d, Bytes *glb) {
     if ((why = door_pics(d, f.mats.n, &pics))) return why;
     FigMaps maps = {0};
     for (size_t i = 0; i < pics.n; i++) {
-        static const FigMapIs IS[DOOR_PICS] = {FIG_COLOR, FIG_NORMAL, FIG_ORM, FIG_GLOW};
+        static const FigMapIs IS[DOOR_PICS] = {FIG_COLOR, FIG_NORMAL, FIG_ORM, FIG_GLOW, FIG_CLEAR};
         if (!pics.p[i].any) continue;
         FigMap o = {.material = f.mats.p[i], .size = pics.p[i].size, .within = true};
         for (size_t k = 0; k < DOOR_PICS; k++) SPOT(o.file, IS[k]) = pics.p[i].file[k];

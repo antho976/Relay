@@ -362,12 +362,13 @@ static V2 uv_at(const Shot *s, size_t t, V3 c) {
     if (s->uv) for (int k = 0; k < 2; k++) o.c[k] = AT(*s->uv, t * 3).c[k] * c.c[0] + AT(*s->uv, t * 3 + 1).c[k] * c.c[1] + AT(*s->uv, t * 3 + 2).c[k] * c.c[2];
     return o;
 }
+static bool sheds(const void *of, uint32_t t) { const Material *m = mat_of(of, t); return m && material_sheds(m); }
 static bool gone(const Material *m) { return m->holes != HOLES_NONE || m->glass > 0.f; }
 /// What lets light through is not in the first picture: it is laid over it, or it would be a grid of dots.
 static bool lets(const void *of, uint32_t t, V3 c, size_t x, size_t y) {
     const Shot *s = of;
     const Material *m = mat_of(s, t);
-    return !m || !gone(m) || (!(m->glass > 0.f) && material_there(m, &s->line, uv_at(s, t, c), 1.f) > DITHER[y % 4 * 4 + x % 4]);
+    return !m || !gone(m) || (!(m->glass > 0.f) && !material_sheds(m) && material_there(m, &s->line, uv_at(s, t, c), 1.f) > DITHER[y % 4 * 4 + x % 4]);
 }
 static bool holed(const void *of, uint32_t t) { const Material *m = mat_of(of, t); return m && gone(m); }
 static bool pane(const void *of, uint32_t t) { const Material *m = mat_of(of, t); return m && m->glass > 0.f; }
@@ -525,6 +526,79 @@ static void pane_some(void *of, size_t from, size_t to) {
         under[3] = all;
     }
 }
+/// Cards of light, every one before what stands there and in no order: their light is added up, and little of what is behind them is hidden.
+/// `pane`: the nearest pane, or NULL; `before`: those before it and no others, else those behind it.
+typedef struct { const Shot *s; const SeeSeen *under, *pane; bool before; Ids tris; const V2s *at; } Sheds;
+static void shed_some(void *of, size_t from, size_t to) {
+    const Sheds *w = of;
+    const Shot *s = w->s;
+    const Eye *e = &s->cam->eye;
+    const size_t top = from / s->bw, end = to / s->bw;
+    Mem m;
+    mem_open(&m);
+    struct { V3 *p; size_t n, cap; } sent = {0};
+    Floats lets = {0};
+    SIZED(&m, sent, to - from);
+    SIZED(&m, lets, to - from);
+    FILL(lets, 1.f);
+    for (size_t k = 0; k < w->tris.n; k++) {
+        const size_t t = w->tris.p[k];
+        float lo[2] = {FLT_MAX, FLT_MAX}, hi[2] = {-FLT_MAX, -FLT_MAX};
+        bool behind = false;
+        const Tri3 q = review_tri(s->s, t);
+        for (size_t c = 0; c < 3; c++) {
+            const V2 p = AT(*w->at, k * 3 + c);
+            behind |= !e->flat && see_far(s->cam, q.p[c]) <= 1e-5f;
+            for (int j = 0; j < 2; j++) { lo[j] = leastf(lo[j], p.c[j]); hi[j] = mostf(hi[j], p.c[j]); }
+        }
+        // One that reaches past the eye may be anywhere.
+        const float W = (float)s->bw, H = (float)s->bh;
+        const size_t x0 = behind ? 0 : place((double)withinf(lo[0] * W - 1.f, 0.f, W)), x1 = behind ? s->bw : place((double)withinf(hi[0] * W + 2.f, 0.f, W));
+        size_t y0 = behind ? 0 : place((double)withinf(lo[1] * H - 1.f, 0.f, H)), y1 = behind ? s->bh : place((double)withinf(hi[1] * H + 2.f, 0.f, H));
+        if (y0 < top) y0 = top;
+        if (y1 > end) y1 = end;
+        const V3 n = cross(sub(q.p[1], q.p[0]), sub(q.p[2], q.p[0]));
+        const Material *a = mat_of(s, t);
+        for (size_t y = y0; y < y1; y++) for (size_t x = x0; x < x1; x++) {
+            const size_t i = y * s->bw + x;
+            if (s->only && !s->only[i]) continue;
+            V3 o, d;
+            see_ray(s->cam, ((float)x + .5f) / W, ((float)y + .5f) / H, &o, &d);
+            const float slant = dot(n, d), far = dot(n, sub(q.p[0], o)) / slant;
+            if (!(fabsf(slant) > 0.f) || !(far > 0.f) || !(far < FLT_MAX)) continue;
+            const float z = e->flat ? far : far * -dot(d, e->back);
+            if (w->under->tri.p[i] != SEE_NONE && w->under->z.p[i] < z) continue;
+            if (w->pane && (w->pane->tri.p[i] == SEE_NONE || z < w->pane->z.p[i]) != w->before) continue;
+            const V3 p = add(o, mul(d, far));
+            bool in = true;
+            for (size_t j = 0; j < 3 && in; j++) in = dot(cross(sub(q.p[(j + 1) % 3], q.p[j]), sub(p, q.p[j])), n) >= 0.f;
+            if (!in) continue;
+            const V3 c = see_weights(p, q.p[0], q.p[1], q.p[2]);
+            const V2 uv = uv_at(s, t, c);
+            const float there = withinf(material_there(a, &s->line, uv, 1.f), 0.f, 1.f);
+            if (there <= 0.f) continue;
+            Read r;
+            material_read(a, &s->line, uv, v3(1.f, 1.f, 1.f), a->ior, .02f, FLT_MAX, &r);
+            for (int j = 0; j < 3; j++) sent.p[i - from].c[j] += there * (r.emit.c[j] + .5f * r.surface.color.c[j] * (1.f - r.surface.metal));
+            lets.p[i - from] *= 1.f - there;
+        }
+    }
+    for (size_t i = from; i < to; i++) {
+        const float left = lets.p[i - from];
+        V3 l = sent.p[i - from];
+        float top_ = mostf(mostf(l.c[0], l.c[1]), l.c[2]);
+        if (left >= 1.f) continue;
+        // No brighter than keeps its colour, and what is brighter still seen to be.
+        const float bent = 1.f - expf(-1.3f * top_);
+        if (top_ > 0.f) { l = mul(l, bent / top_); top_ = bent; }
+        float *under = s->lit[i];
+        // As bright as it is, and no more there than that: over another ground it is as it is over this.
+        const float all = withinf(mostf(1.f - left + under[3] * left, top_), 1e-3f, 1.f);
+        for (int j = 0; j < 3; j++) under[j] = (l.c[j] + under[j] * under[3] * left) / all;
+        under[3] = all;
+    }
+    mem_close(&m);
+}
 static void light_some(void *of, size_t from, size_t to) { const Shot *s = of; for (size_t i = from; i < to; i++) if (!s->only || s->only[i]) light_pixel(s, i, s->lit[i], NULL); else for (int k = 0; k < 4; k++) s->lit[i][k] = 0.f; }
 static void shown_some(void *of, size_t from, size_t to) {
     const Shot *s = of;
@@ -596,12 +670,24 @@ static SeePhoto shot_of(Mem *m, const BodyOf *b, const Mesh *s, const SeeCam *ca
     t.out = out.px.p;
     t.bare = bare;
     share(lit.n, 2048, threads, light_some, &t);
+    Sheds cards = {.s = &t, .under = &g};
+    V2s places = {0};
+    for (uint32_t k = 0; !light.clay && asks && k < s->corners.n / 3; k++) if (sheds(&t, k)) {
+        PUSH(&own, cards.tris, k);
+        const Tri3 q = review_tri(s, k);
+        for (size_t c = 0; c < 3; c++) PUSH(&own, places, see_at(cam, q.p[c]));
+    }
+    cards.at = &places;
     if (glass) {
         const SeeSeen before = see_seen(&own, s, cam, (size_t[2]){t.bw, t.bh}, &(SeeAsk){&t, pane, NULL, NULL}, threads);
         Panes over = {.s = &t, .over = t, .under = &g};
         over.over.g = &before;
+        cards.pane = &before;
+        if (cards.tris.n) share(lit.n, t.bw * 16, threads, shed_some, &cards);
         share(lit.n, 2048, threads, pane_some, &over);
-    }
+        cards.before = true;
+        if (cards.tris.n) share(lit.n, t.bw * 16, threads, shed_some, &cards);
+    } else if (cards.tris.n) share(lit.n, t.bw * 16, threads, shed_some, &cards);
     share(out.px.n, 1024, threads, shown_some, &t);
     if (seen && asks) *seen = see_seen(m, s, cam, (size_t[2]){t.bw, t.bh}, NULL, threads);
     else if (seen) {

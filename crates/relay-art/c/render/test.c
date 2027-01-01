@@ -870,6 +870,38 @@ static float by_glow(uint32_t fine) {
     mem_close(m);
     return sum;
 }
+/// What an eye gets through the middle of twelve cards of light behind one another, each `there` and bright `by`.
+static float by_cards(float there, float by) {
+    enum { CARDS = 12 };
+    Mem mem, *m = &mem;
+    mem_open(m);
+    Mesh all[CARDS];
+    Things things = {0};
+    for (int i = 0; i < CARDS; i++) {
+        all[i] = slab(m, 1.f, .01f * (float)i);
+        Materials mats = {0};
+        Material a = material_plain();
+        a.color = v3(0.f, 0.f, 0.f); a.emit = v3(by, by, by); a.holes = HOLES_BLEND; a.alpha = there;
+        PUSH(m, mats, a);
+        Thing t = {.mesh = &all[i], .mats = mats, .seen = true, .subject = true};
+        for (int k = 0; k < 3; k++) t.xf.m[k][k] = 1.;
+        PUSH(m, things, t);
+    }
+    Moments one = {0};
+    PUSH(m, one, things);
+    World w = world_even(m, v3(0.f, 0.f, 0.f));
+    RenderScene s = scene_new(m, &tables, one, 0.f, scene_cast(m, &tables, things, 8), &w, (Catch){0}, 2);
+    View v = eye_view();
+    v.tilt = 85.f;
+    V3 box[2] = {v3(-.1f, -.1f, 0.f), v3(.1f, .1f, .12f)};
+    uint32_t px[2] = {16, 16};
+    Eye eye = eye_fit(&v, px, box, 2, v3(0.f, 0.f, .05f), .8f);
+    Shot shot = {.size = {16, 16}, .samples = 256, .rules = {.depth = 1, .clamp = 1e6f, .world = true}, .exposure = 1.f};
+    Film f = shoot_film(m, &s, &eye, &shot, NULL, 2);
+    const float is = AT(f.light, 8 * 16 + 8).c[1];
+    mem_close(m);
+    return is;
+}
 static bool sees_all(const void *of, const Hangs *h, Mote *out) { (void)of; (void)h; *out = (Mote){1.f, v3(1.f, 1.f, 1.f)}; return true; }
 static uint64_t looks(void) {
     Mem mem, *m = &mem;
@@ -904,6 +936,9 @@ static uint64_t looks(void) {
     const float coarse = by_glow(9), fine = by_glow(48);
     held(&sum, "a round ball by a thing that glows", fine, .05f, 20.f);
     held(&sum, "a coarse ball by a thing that glows, of a round one", coarse / fine, .85f, 1.15f);
+    // Light in the air is added up by how much of it there is: half as thick cards twice as bright are the same light, but for what each hides.
+    held(&sum, "twelve cards of light", by_cards(.02f, 5.f), 1.f, 1.15f);
+    held(&sum, "the same half as thick and twice as bright", by_cards(.01f, 10.f), 1.07f, 1.2f);
     held(&sum, "how far an outline is from its two colours", by_outline(), 0.f, .1f);
     held(&sum, "how much grain a colour with steps leaves", by_bent(), 0.f, .18f);
     // The sun is no dot of white in a sky that is shut, and is one in a clear one.

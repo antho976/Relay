@@ -75,7 +75,21 @@ void material_tint_over(Material *a, V3 c, float depth) {
 /// Clear and flat: what is seen through it is where it is, so a light may be aimed for and found through it alike.
 bool material_pane(const Material *a) { return a->thin && a->glass >= 1.f && a->rough * a->rough < MIRROR && a->coat <= 0.f && !a->orm_map.of && !a->normal_map.of && !a->clear_map.of; }
 /// Its light on average, for how often it is aimed for.
-V3 material_mean_emit(const Material *a, const Linear *l) { return a->emit_map.of ? each_mul(a->emit, material_mean(l, a->emit_map.of)) : a->emit; }
+V3 material_mean_emit(const Material *a, const Linear *l) {
+    if (a->holes != HOLES_NONE && (a->emit.c[0] > 0.f || a->emit.c[1] > 0.f || a->emit.c[2] > 0.f)) {
+        // Where it is not there it sends nothing: of so many places of its pictures, each in its own square.
+        enum { SIDE = 64 };
+        V3 sum = {{0.f, 0.f, 0.f}};
+        for (size_t i = 0; i < SIDE * SIDE; i++) {
+            const V2 uv = {{((float)(i % SIDE) + (float)(i * 7919 % 64 + 1) / 65.f) / (float)SIDE, ((float)(i / SIDE) + (float)(i * 104729 % 61 + 1) / 62.f) / (float)SIDE}};
+            float c[4] = {1.f, 1.f, 1.f, 1.f};
+            if (a->emit_map.of) laid_at(&a->emit_map, uv, l, c);
+            sum = add(sum, mul(v3(c[0], c[1], c[2]), material_there(a, l, uv, 1.f)));
+        }
+        return each_mul(a->emit, mul(sum, 1.f / (float)(SIDE * SIDE)));
+    }
+    return a->emit_map.of ? each_mul(a->emit, material_mean(l, a->emit_map.of)) : a->emit;
+}
 
 V3 material_runs(const Material *a, V2 uv, V3 across, V3 down) {
     float c[4], x = 0.f;

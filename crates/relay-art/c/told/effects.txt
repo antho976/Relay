@@ -1,4 +1,4 @@
-They move, loop after `loop` seconds and light what is near, in every picture, sheet and film.
+They move, loop after `loop` seconds and light things.
 ```
 effect("Orb", "orb", size=.24, color="blood")
 effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
@@ -8,11 +8,10 @@ effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="fr
 render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
 ```
 effect("Orb", "orb")  then render(..., effects="Orb") or a list (24 at most); alone: render(..., of="Orb")
-render(..., effects=[{"kind": "orb", "at": "hand_r"}])  or on the spot
-Quick looks: art_view(asset="Orb"); art_film(figure="Orb"), video=true: all of it.
-A number with no value here: times the usual, 0 to 10. After a kind: size=, metres.
+Look: art_view(asset="Orb"), art_film
+A number with no value: times the usual. After a kind: size=, metres.
 orb  .24 across: a burning ball. at= (else over the higher hand)
-  wisps= (0: no tongues either)  rings=3 (hoops off its rim)  draws=[x, y, z]: a thread and drops of blood up from there
+  wisps= (0: no tongues)  rings=3 (hoops off its rim)  draws=[x, y, z]: a thread and drops of blood up from there
 beam  .16 wide. at= to=  many= twist=  strike=True source=True: a glare
   at its end, its start  bend=0 (1: hangs by a quarter of its length)
 lightning  .04 wide: forks, flickers. at= to=  rate=2 strikes a second  many= (arms) bend= strike= source=

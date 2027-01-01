@@ -136,6 +136,9 @@ V3 material_tint(const Material *a, const Linear *l, V2 uv);                 // 
 float material_there(const Material *a, const Linear *l, V2 uv, float vertex);
 /// The same, seen with `cos` between the way and the surface's own: thin cloth hides more from the side.
 static inline float material_from(float there, float cos) { return 1.f - powf(1.f - there, 1.f / mostf(fabsf(cos), .08f)); }
+/// Light that stands in the air, a card of a flame: it is seen through, and all it sends is added to what is behind it. So many of these lie behind one another that to
+/// meet one of them by chance is a picture of dots.
+static inline bool material_sheds(const Material *a) { return a->holes == HOLES_BLEND && a->over <= 0.f && a->glass <= 0.f && !a->hair && !a->ink && !a->water && !a->layered && (a->emit.c[0] > 0.f || a->emit.c[1] > 0.f || a->emit.c[2] > 0.f); }
 static inline bool material_slants(const Material *a, float there) { return !(a->over <= 0.f || a->holes != HOLES_BLEND || there <= 0.f || there >= 1.f); }
 /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least; `wide` how many metres of it are
 /// seen at once.

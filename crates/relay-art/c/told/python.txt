@@ -7,13 +7,16 @@ maps = low.bake(high, 2048, want="normal ao edge=.006 cavity p n")      # p, n: 
 low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["normal"], "ao": maps["ao"]}}
 low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look(near=[0, 0, 1, .2])   # seconds
 ```
-m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; what is wrong is printed, and in m.told["wrong"]. name="SM_Bell": known again: its cameras stay, before=True
-m.view("3/4" | [turn, tilt], near=[x, y, z, metres wide], overlay="uv", clip=, time=, size=900)  as art_view: one large picture, an array: Image.fromarray(x).save("x.png")   m.render(light="product")
+m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; faults are printed, and in m.told["wrong"]. name="SM_Bell": its cameras stay, before=True
+m.view("3/4" | [turn, tilt], near=[x, y, z, metres wide], overlay="clay" (form, where metal is dark) | "uv", clip=, time=, size=900)  a large picture as an array: Image.fromarray(x).save("x.png")   m.render(light="product")
 write(jpeg=92): half the file. A mesh as a file: np.savez("x.npz", v=v, f=f, c=c), read wherever a .glb is
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
 Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
   (.5 is grey paint), color 150 to 195: darker goes black; dirt and rust metal 0, rough .8, hard-edged, where ao is low
 Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.mat[on], n=m.n[on]).unwrap(2048), a.bake(the whole high), a.looks; then a + b
+Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass and soot, "rough":, "normal":, "depth": 0}. "sheer": picture, 1 nothing there
+ra.glowing(f, lo, hi, "Flame", power=3)  light in the air, soft from every side: f(p) 0 to 1, or its colour, 0 at the walls. m + it. Nested shells show steps
+ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds at twice the cell, half the picture: 3 times sooner
 by={"warts": numbers by point of high's}: yours as pictures too
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go
   again=m, only=(lo, hi): f changed only there: made anew, no seam
@@ -23,7 +26,7 @@ Sums over places p, (.., 3) or flat (.., 2), fast; where=True: which one, where 
   ra.balls(p, at, r=(x, y, z), turn=, melt=, where=)  ellipsoids; all but noise and cells: metres, below 0 inside
   ra.smin(a, b, .01) ra.smax  rounded. Of numbers it swells by r / 6 where a limb goes on in the next, a ring at the joint; of two functions of p (ra.melt) it does not: limb = ra.smin(f, g, .01), limb(p)
   ra.curve(points, .001, radii)  smooth; strokes() goes straight
-  Your form is one function of p, numbers within as you like; what follows takes it whole, and gives one: head = ra.lids(head, ..), ra.wrinkles(head, ..), ra.smin(head, neck, .03)
+  Your form is one function of p; what follows takes and gives one: head = ra.lids(head, ..), ra.wrinkles(head, ..), ra.smin(head, neck, .03)
 A living form (head, hand, haunch) by where its skin IS; balls melted together show as balls:
   f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted: which side is out
     Lines where it turns and where it is deepest, rounds across them: a head has 30 to 40. Where two that cross disagree is printed. soft=.007 | {"brow": .007}: lets it be evened

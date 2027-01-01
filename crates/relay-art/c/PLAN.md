@@ -622,6 +622,17 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   "tris= are few": told where strips lie apart as flakes (to 1.5 times over, 2 of finer hairs), which no undercoat helps; before, to 2.2 and 2.9, where undercoat() does it for nothing and "hides it" was not even true. That takes back what stands above on 2.9.
 - Not told: fur inside a mouth. Tried: roots from where less than a tenth of the sky is free of the same skin, with room before them: two beasts with fur in the mouth 1.0 and .47 % of the coat, mended 0 and .03, hair in nostrils 1.8; but a curled cat 2.0 (under its chin), and a jacket's lining 5 to 10. A mouth
   is a hollow like others, to who does not know it is one. A pit in a flank: nothing tried; by form it is an armpit.
+- Light in the air (1 Jan, engine 390). Four makers made a lamp's flame of 3 to 10 clear shells in one another; every judge saw steps and a flat inside. A shell's light jumps where a ray first meets it, however many there are
+  (rms .24 to .32 of the light with 8). glTF has no glow by depth, and a game has: fog cards, or a flipbook that turns to the eye. What works in all three: `ra.glowing` cuts the light by some 64 planes in ALL directions, each a BLEND card with
+  the light's own section; a ray meets, on average, as much as it looks through (Crofton), so .05 to .09 with 128 triangles. Spread the planes in a room stretched to a cube, or a tall flame has too few. They are hardly there
+  (alpha of a few hundredths), so their order does not matter. Price: some 20 to 30 layers over each pixel of it: for a flame seen near, not for a burning house; far away one card does.
+  In our look each card's light is added as met, not by chance (`material_sheds`), or it is a picture of dots. Found with it, older than it: emission took no heed of opacity when lamps were
+  told off, so one see-through "Flame" lit a room as if solid. In Unreal such a material is `Glow` (unlit; `Sheer` thickens a card that is looked at along its edge). Seen in 5.9.0: soft from three sides, and the soot on the glass as painted.
+- Glass with soot on it is ONE skin with a picture of clearness: `"glass": picture`. Both makers wrote a .glb writer of their own for it: `_stuff` took no picture there, and said nothing of where one goes. JPEG never on
+  what light goes through: its blocks of 8 are stairs in what is seen behind. Normals are PNG always.
+- Where a maker's minutes went (the lamp: 52 and 40 min against 24 and 26 of own code alone): 3.3 min for each change all the way to a file, four to six times, against .7 with a switch for a coarse draft; the first painted
+  picture at 18 min against 8 to 11; not the tool's answers (2 to 7 s). A field in Python ran on one thread: now a skin and `ra.lots` take all (that lamp's chain 192 s, now 142, and 45 at twice the cell and half the pictures). A field that keeps something of its own between lines is found out by asking twice, and runs alone.
+- Not told, as it cannot be known: strokes cut right through a pan's wall, a neck that comes out through a cap. Both were of one field, so one closed skin; a wall with slits is also a grating, and a cap with a neck through it also a collar.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.

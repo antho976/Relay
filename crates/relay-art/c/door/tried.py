@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 import numpy as np
 
@@ -1826,7 +1827,87 @@ told("a horn with ribs, and paler within", left_.v[:, 2].max() < .16 and left_.c
 told("by its stuff's name", np.array_equal(horn_.snap((0, 0, .1), (0, 0, 1)).v, horn_.snap((0, 0, .1), (0, 0, 1), of="horn").v))
 told("pictures of one height", {horn_.view(k, high=300).shape[0] for k in ("front", "top")} == {300})
 
-for what, call, word in (("smax of a field and numbers", lambda: ra.smax(higher_, np.zeros(5), .01), "no function of places"), ("a break older than old", lambda: horn_.snap((0, 0, .1), (0, 0, 1), old=2), "old"), ("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
+# Glass with pictures of its own, light that stands in the air, and work cut in lots.
+def pane_(name="Glass", at=0.):
+    m = ra.Mesh(np.float32([[-.1, at, 0], [.1, at, 0], [.1, at, .2], [-.1, at, .2]]), [[0, 1, 2], [0, 2, 3]], mat=name)
+    m.uv = np.float32([[0, 1], [1, 1], [1, 0], [0, 0]])[m.f]
+    return m
+across_ = np.tile(np.linspace(0, 1, 64, dtype=np.float32), (64, 1))
+bumps_ = np.full((64, 64, 3), (128, 128, 255), np.uint8)
+bumps_[::3, ::5, 0] = 150
+glass_ = pane_()
+glass_.looks = {"Glass": {"glass": across_, "color": np.full((64, 64, 3), (200, 180, 150), np.uint8), "rough": .1, "normal": bumps_, "depth": 0}}
+def file_(path):
+    raw = open(path, "rb").read()
+    n = int.from_bytes(raw[12:16], "little")
+    return json.loads(raw[20:20 + n])
+glass_.write("glass.glb", jpeg=90)
+back_ = ra.read("glass.glb").looks["Glass"]
+told("a picture of clearness comes back", np.ptp(np.asarray(back_["glass"], np.float32)) > .9 * (255 if np.asarray(back_["glass"]).dtype == np.uint8 else 1), {k: getattr(x, "shape", x) for k, x in back_.items()})
+told("no JPEG on glass", all(i["mimeType"] == "image/png" for i in file_("glass.glb")["images"]), [i["mimeType"] for i in file_("glass.glb")["images"]])
+told("the bumps of glass to the bit", np.array_equal(np.asarray(back_["normal"])[..., :3], bumps_))
+solid_ = pane_("Wood")
+solid_.looks = {"Wood": {"color": (90 + 40 * np.sin(np.arange(256) / 30.)[:, None, None] + np.random.default_rng(2).normal(0, 2, (256, 256, 3))).astype(np.uint8)}}
+solid_.write("wood.glb", jpeg=90)
+told("JPEG elsewhere as before", "image/jpeg" in [i["mimeType"] for i in file_("wood.glb")["images"]], [i["mimeType"] for i in file_("wood.glb")["images"]])
+veil_ = pane_("Veil")
+veil_.looks = {"Veil": {"sheer": across_, "color": np.full((64, 64, 3), 120, np.uint8)}}
+veil_.write("veil.glb")
+told("a picture of see-through", file_("veil.glb")["materials"][0].get("alphaMode") == "BLEND" and "sheer" in ra.read("veil.glb").looks["Veil"], ra.read("veil.glb").looks["Veil"].keys())
+
+def puff_(p): return np.clip(1 - (p[:, 0] ** 2 + p[:, 1] ** 2) / .01 ** 2 - (p[:, 2] / .02) ** 2, 0, 1)
+glow_ = ra.glowing(puff_, (-.011, -.011, -.022), (.011, .011, .022), mat="Fire", power=3)
+told("cards of light have nothing wrong", glow_.check() == [], glow_.check())
+def through_(eye, way):
+    """What a ray gathers of the cards: each one it meets by its own picture, glow times what is there."""
+    look, way = glow_.looks["Fire"], np.asarray(way, float) / np.linalg.norm(way)
+    lit, there = np.asarray(look["glow"]), 1 - np.asarray(look["sheer"], np.float32) / (255 if np.asarray(look["sheer"]).dtype == np.uint8 else 1)
+    lit = np.where(lit / 255. <= .04045, lit / 255. / 12.92, ((lit / 255. + .055) / 1.055) ** 2.4) if lit.dtype == np.uint8 else lit
+    t = glow_.v[glow_.f].astype(float)
+    a, b, c = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    h = np.cross(way, c)
+    d = (b * h).sum(1)
+    d = np.where(np.abs(d) < 1e-12, 1e-12, d)
+    u = ((eye - a) * h).sum(1) / d
+    q = np.cross(eye - a, b)
+    w = (q * way).sum(1) / d
+    hit = (u >= 0) & (w >= 0) & (u + w <= 1)
+    uv = (glow_.uv[:, 0] * (1 - u - w)[:, None] + glow_.uv[:, 1] * u[:, None] + glow_.uv[:, 2] * w[:, None])[hit]
+    y, x = np.clip(((1 - uv[:, 1]) * lit.shape[0]).astype(int), 0, lit.shape[0] - 1), np.clip((uv[:, 0] * lit.shape[1]).astype(int), 0, lit.shape[1] - 1)
+    return float((lit[y, x].reshape(len(y), -1).max(1) * there[y, x].reshape(len(y), -1).max(1)).sum())
+dice_, got_, want_ = np.random.default_rng(4), [], []
+for _ in range(300):
+    way_ = dice_.normal(size=3)
+    way_ /= np.linalg.norm(way_)
+    at_ = dice_.uniform(-1, 1, 3) * (.006, .006, .012)
+    got_.append(through_(at_ - way_ * .1, way_))
+    want_.append(puff_(at_ + way_ * np.linspace(-.05, .05, 801)[:, None]).mean())
+got_, want_ = np.array(got_) / np.mean(got_), np.array(want_) / np.mean(want_)
+off_ = np.sqrt(np.mean((got_ - want_) ** 2)) / want_.max()                # of its brightest line; by chance alone, as many cards at any places, it is twice that
+told("a ray gathers what it looks through", np.corrcoef(got_, want_)[0, 1] > .75 and off_ < .13, (np.corrcoef(got_, want_)[0, 1], off_, want_.max()))
+both_ = glow_ + glass_
+told("light joined to a thing keeps its pictures", {"Fire", "Glass"} <= set(both_.looks) and np.array_equal(both_.looks["Fire"]["glow"], glow_.looks["Fire"]["glow"]))
+both_.write("both.glb")
+told("and in a file", [m.get("alphaMode", "OPAQUE") for m in sorted(file_("both.glb")["materials"], key=lambda m: m["name"])] == ["BLEND", "OPAQUE"], file_("both.glb")["materials"])
+
+both_.write("away.glb", far=[.5])
+away_ = {m["name"]: m for m in file_("away_LOD1.glb")["materials"]}
+told("far away glass is glass and light is seen through", "KHR_materials_transmission" in away_["Glass"].get("extensions", {}) and away_["Fire"].get("alphaMode") == "BLEND", away_)
+far_ = np.random.default_rng(1).uniform(-1, 1, (200001, 3))
+told("lots give what one call gives", np.array_equal(ra.lots(lambda p: np.sin(p).sum(1), far_), np.sin(far_).sum(1)))
+two_ = ra.lots(lambda p, k: (p[:, 0] * k, p), far_, far_[:, 1])
+told("lots of several", np.array_equal(two_[0], far_[:, 0] * far_[:, 1]) and np.array_equal(two_[1], far_))
+told("lots of pictures, by rows", np.array_equal(ra.lots(lambda a: a * 2, np.arange(600 * 500 * 3).reshape(600, 500, 3)), np.arange(600 * 500 * 3).reshape(600, 500, 3) * 2))
+kept_ = {}
+def keeps_(p):
+    kept_["p"] = p
+    time.sleep(.0005)
+    return np.linalg.norm(kept_["p"], axis=1) - .1
+told("a field that keeps something of its own is right", np.array_equal(ra.surface(keeps_, (-.12,) * 3, (.12,) * 3, .002).v, ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12,) * 3, (.12,) * 3, .002).v))
+
+for what, call, word in (("light that is less than none", lambda: ra.glowing(lambda p: p[:, 0], (-1,) * 3, (1,) * 3), "light gave"), ("a room turned over", lambda: ra.glowing(puff_, (1,) * 3, (0,) * 3), "hi above lo"),
+                         ("lots that give one number", lambda: ra.lots(lambda p: p.sum(), far_), "one row for each"), ("lots of unlike length", lambda: ra.lots(lambda p, n: p, far_, far_[:5]), "one row for each place"),
+                         ("smax of a field and numbers", lambda: ra.smax(higher_, np.zeros(5), .01), "no function of places"), ("a break older than old", lambda: horn_.snap((0, 0, .1), (0, 0, 1), old=2), "old"), ("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
                          ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),

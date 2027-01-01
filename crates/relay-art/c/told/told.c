@@ -511,6 +511,8 @@ Text told_answer(Mem *m, Text said) {
         o = jot_fmt(m, "%s%s== %.*s\n%.*s", o, many > 1 ? "\n" : "", (int)w.n, w.p, (int)t.n, t.p);
     }
     // A word that is none among several that are is said, and does not cost their pages; of a few words that name a thing every one is asked.
+    // Stuffs by their names, as `real` has them: what they are in numbers first.
+    if (none * 3 > many && dyed_all_real(said)) return jot_t(jot_fmt(m, "%s\n%.*s", dyed_real(m, said), TREE_T(told_lines(m, said))));
     if (none * 3 > many) return told_lines(m, said);
     return many ? jot_t(none ? jot_fmt(m, "%s\nNo topic: %s", o, no) : o) : (Text){0};
 }

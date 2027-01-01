@@ -319,6 +319,9 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         let far = inside["attenuationDistance"].as_f64().map_or(0., |far| thick / 100. / far.max(1e-6));
         let tint: Vec<f64> = color(&inside["attenuationColor"], 1.).iter().map(|depth| number(&json!(depth.powf(far)), 0.)).collect();
         json!({"kind": "Glass", "Transmission": number(&glass["transmissionFactor"], 0.), "IOR": number(&more["KHR_materials_ior"]["ior"], 1.5), "Thick": round(thick), "Round": round(ball), "Tint": tint, "Edge": edge, "Dust": dust})
+    } else if seen == "BLEND" && through == 0. && (0..3).any(|n| material["emissiveFactor"][n].as_f64().unwrap_or(0.) > 0.) {
+        // Light that stands in the air, cards of a flame through one another: what each sends is added up, and no lamp falls on it. One looked at along its edge is no thicker for that.
+        json!({"kind": "Glow"})
     } else if seen == "BLEND" {
         // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
         // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
@@ -556,7 +559,9 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
                 let (lo, hi) = (cm(end(true)), cm(end(false)));
                 let (wide, high) = ((hi[0] - lo[0]).max(hi[1] - lo[1]), hi[2] - lo[2]);
                 // White at 1 a hand's breadth or three away.
-                let candela = glows.iter().copied().fold(0., f64::max) * wide * high * 0.65 * 0.0032;
+                // Of cards that are seen through each is some three times as bright as all of them come to.
+                let shows = if one["special"]["kind"] == "Glow" { 0.3 } else { 1. };
+                let candela = shows * glows.iter().copied().fold(0., f64::max) * wide * high * 0.65 * 0.0032;
                 one["flame"] = json!({"slot": one["name"], "at": (0..3).map(|k| round((lo[k] + hi[k]) / 2.)).collect::<Vec<_>>(), "wide": round(wide), "high": round(high), "glows": if glow.is_some() { json!([1.0, 0.56, 0.24]) } else { json!(glows) }, "candela": (candela * 1e4).round() / 1e4});
             }
         }

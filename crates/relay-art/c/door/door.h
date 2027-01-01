@@ -94,9 +94,10 @@ V3s door_above(Mem *m, Mesh *s, const Bvh *over, unsigned threads);
 bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out);         // model.c: a mesh with about so many triangles
 const char *door_write(Door *d, Bytes *glb);           // write.c: a still thing
 const char *door_parted(Door *d, Bytes *glb);          // the strips that stand for its hairs as a mesh of their own
+const char *door_faded(Door *d, Bytes *glb);           // what is seen through as far as its picture says, and not cut out by it
 const char *door_write_boned(Door *d, Bytes *glb);     // boned.c: one with bones, clips and shapes of its skin
 /// The pictures handed in beside a mesh, as PNG files, by the number of their material among `mats`. pics.c
-typedef enum { DOOR_COLOR, DOOR_NORMAL, DOOR_ORM, DOOR_GLOW, DOOR_PICS } DoorPicIs;
+typedef enum { DOOR_COLOR, DOOR_NORMAL, DOOR_ORM, DOOR_GLOW, DOOR_CLEAR, DOOR_PICS } DoorPicIs;
 typedef struct { bool any; uint32_t size; Bytes file[DOOR_PICS]; } DoorPic;
 LIST(DoorPic, DoorPics);
 const char *door_pics(Door *d, size_t mats, DoorPics *out);
