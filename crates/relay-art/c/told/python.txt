@@ -28,9 +28,9 @@ A living form (head, hand, haunch) by where its skin IS; balls melted together s
   f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted: which side is out
     Lines where it turns and where it is deepest, rounds across them: a head has 30 to 40. Where two that cross disagree is printed. soft=.007 | {"brow": .007}: lets it be evened
     Then opening, carve. reach=.03: a form that is there, bent only so near your lines
-Under a skin lie bone and muscle; tubes and balls melted together are a sausage. Draw each where it runs, big ones first: it is laid in place, seconds a body:
+Under a skin lie bone and muscle; tubes melted together are a sausage. Draw each where it runs, big ones first: laid in place, seconds a body:
   f = ra.flesh({"shin": (line, r)}, {"calf": (line, (across, over)), "haunch": ([line, line2], (.05, .03), {"tight": .7})}, on=chest, fat=.002, slack=.01, hide=.004, mirror=True)  a field
-    a muscle: where it begins to where it ends, halves of its belly; over bone and over those before it, a furrow between. belly=(.05, .75) of the way is flesh, the rest sinew; ends=(.5, .25) how wide there
+    a muscle: where it begins to where it ends, halves of its belly; over bone and those before it, a furrow between. belly=(.05, .75) of the way is flesh, the rest sinew; ends=(.5, .25) how wide there
     lift=None: stays where drawn: the sinew free behind a hock. A bone: {"lift": .5} laid on the chest, a rib; {"up": way}: (across, over), a blade. Bare they show: elbow, heel, hip, knee, brow
     slack: gaps narrower than this ball are skinned over; hide: how thick it is; each a number, the first two f(p) too. on: your own form under it. step=.004   o.which(p): names, along
 c = ra.carve(f, lo, hi)  relief on your form; c is a field as f is: see, skin, carve again. What is finer than the mesh: low.dented(c.high(maps["p"]), normal=)
@@ -53,12 +53,12 @@ Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, join
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Lids, lips, nostril, gill, wound, maw: o = ra.opening(f, upper, lower, thick=.003, into=throat, part=1), a field again; upper, lower: its edges, (k, 3), corner to corner; into: a field, below 0 in the hollow
   ball=((x, y, z), r): lids round an eye (the eye itself: eyes); over=, under=[(metres from the edge, high), ..]: full lip, fold, bag; o.along("upper", 30, deep=.004): where teeth, lashes stand
-  corner=.04 | (.04, thick, folds high): cheek skin from lip to lip, so far in from each corner; else an open mouth ends in a slit
+  corner=.04 | (.04, thick, folds high): cheek skin from lip to lip at each corner; else an open mouth ends in a slit
   Shape keys on the finished mesh (build it open): m.shapes = {"blink": lids.to(m, 0), "bite": maw.to(m, 0, hinge=(x, y, z)), "gape": maw.to(m, hinge=, turn=20)}; teeth: goes="lower"
   fur = m.stand("blink").strands(..).stand("blink")   m.shaped(blink=.5): a still   clips={"Blink": {"shapes": {"blink": [0, 1, 0]}}}
   A snarl, a frown: skin drawn at lines, all round goes along: m.shapes["snarl"] = m.pulled((maw, maw.to(m, the same opening, lips drawn up)),
     (line on the skin, (0, .002, .006)), .., hold=.03 | by point: .008 on bone, folds=.01)
-Teeth touch: up = ra.row(line, [tooth, molar], size=[.8, 1.3, 1], up=(0, 0, -1), mirror=True)  yours set one against the next along the gum, x on along it, -y out, z out of the gum, root below 0
+Teeth touch: up = ra.row(line, [tooth, molar], size=[.8, 1.3, 1], up=(0, 0, -1), mirror=True)  yours, one against the next along the gum: x along it, -y out, z off the gum, root below 0
   gap= turn= they overlap as shingles  lean=  many=  which=f(share)  out=; low = ra.row(line2, tooth, between=up, shut=lambda p: p with the jaw shut)  fits between and behind them. o.each o.at
 f = ra.risen(skin, horn, at=[0, .003, .012, .05], high=[.002, .006, .008, 0], much=lumps(p))  horn a field: bone and skin rise to it, by metres from it; else it is a tube stuck in
 Claws, horns, teeth, scales grow in layers from the root: fine uneven lines across, few along (that is wood); the free edge thin, pale, worn. The root deep in, then:
