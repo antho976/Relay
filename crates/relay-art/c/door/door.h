@@ -47,8 +47,9 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
 
 // ---- the jobs, each NULL or why not
 const char *door_make(Door *d);             // make.c: `say`, a recipe's own words over the meshes m0, m1 ..: what comes of it
-/// Lays edges of triangles eight times as long as high the other way, where they get wider by it and the skin stays as it is. slim.c
-void door_slim(Mesh *s, unsigned threads);
+/// Lays edges of triangles eight times as long as high the other way, where they get wider by it and the skin goes no farther
+/// than `off` by that (0: a small share of what is there is long). slim.c
+void door_slim(Mesh *s, float off, unsigned threads);
 typedef struct { uint32_t at[2], of; } DoorLine;       // an edge along a line that was drawn, and which line
 LIST(DoorLine, DoorLines);
 /// `of` with `tris` triangles, more of them where `keep`, a number a point or NULL, is higher; its points lie on its skin, not where one was. Edges along `lines`, or NULL, stay along

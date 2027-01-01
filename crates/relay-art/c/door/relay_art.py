@@ -4386,9 +4386,16 @@ def _too_fine(who, size, p):
         step = float(np.median(long))
         even = (np.linalg.norm(way[:, 1] - way[:, 0], axis=1) < .3 * step) & (long < 1.5 * step)
     small = float(np.max(size))
-    if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or (key := (who, f"{small:.2g}")) in _heard:
+    # A picture has no pixels a hand apart: what goes on by so much is a count, of rings, of boards, and no places; and dice for whole ones of these are wanted.
+    if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or step > .1 or (key := ("fine", who, f"{small:.2g}")) in _heard:
         return
     _heard.add(key)
+    # The first says what it is, three more only which; a small trial of a picture has them by the dozen.
+    said = sum(k[0] == "fine" for k in _heard if isinstance(k, tuple))
+    if said > 1:
+        if said < 5:
+            print(f"relay_art: {who}: size {small:.2g} too, {small / step:.1f} times the way between places" + (" (more such are not told)" if said == 4 else ""), file=sys.stderr)
+        return
     print(f"relay_art: {who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
           f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))", file=sys.stderr)
 
@@ -4489,7 +4496,7 @@ def _laid(p, lines, d):
 
 def strokes(p, lines, r=0, melt=0, where=False, up=None, on=None):
     """How far places p are from strokes along lines, below 0 inside, float32: tapered tubes with round ends, or with r=0 the lines themselves. lines: one, points (k, 3), or a
-    list of them; (k, 2) where p is flat. r: their radius, one number, one a line, or for each line one a point. melt: metres in which one line flows into another.
+    list of them; (k, 2) where p is flat. r: their radius, one number, one a line, for each line an array, one a point, or one array for all points of all lines. melt: metres in which one line flows into another.
     Where two run alike, as two pieces of a limb do at its joint, nothing swells; where they meet at an angle they are rounded.
     up: a section that is no circle, a limb, a blade, a strap: which way is over it, (3,) or one a point (k, 3), or that for each line; r is then (across, over) or (across, over, under),
     halves of it, metres, or one of these a point, (k, 2) or (k, 3), over 0.
@@ -4517,19 +4524,27 @@ def strokes(p, lines, r=0, melt=0, where=False, up=None, on=None):
     melt = _melts("strokes", melt, len(lines), "lines")
     outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
     o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(up), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
-    if on is None and wide == 3 and not up_ and len(lines) >= 8 and (off := _off(p, lines, o[0], r)):
-        _shown({"wrong": [f"strokes: {off[0]} of {len(lines)} lines lie {off[1] * 1e3:.2g} mm off the skin your places are on, over half of their length and more: they are drawn short and fat there, or not at all. Fix: on=True lays them on it; on=False if they are meant to"]})
+    if on is None and wide == 3 and not up_ and len(lines) >= 8 and (key := ("strokes", hash(v.tobytes()))) not in _heard and (off := _off(p, lines, o[0], r)):
+        _heard.add(key)         # of these lines once, whichever places are asked next
+        _shown({"wrong": [f"strokes: {off[0]} of {len(lines)} lines lie {off[1] * 1e3:.2g} mm off the skin your places are on, over half of their length and more: " + ("they are drawn" if (rs > 0).any() else "drawn finer than that they come out") + " short and fat there, or not at all. Fix: on=True lays them on it; on=False if they are meant to"]})
     return tuple(o) if where else o[0]
+
+
+def _in_lines(x, one, lines):
+    """Numbers for all points of all lines in one array, line after line: as a list, one array a line."""
+    many = sum(map(len, lines))
+    return np.split(x, np.cumsum([len(l) for l in lines])[:-1]) if not one and len(lines) != many and isinstance(x, np.ndarray) and x.ndim and len(x) == many and x.dtype != object else x
 
 
 def _rounds(r, one, lines):
     """Radii of strokes, (k,) a line."""
+    r = _in_lines(r, one, lines)
     try:
         rs = [r] * len(lines) if np.ndim(r) == 0 or one or (len(lines) == 1 and np.shape(r) == (len(lines[0]),)) else list(r)
     except ValueError:      # arrays of unlike lengths
         rs = list(r)
     if len(rs) != len(lines):
-        raise Wrong(f"strokes: r is for {len(rs)} lines, and there are {len(lines)}")
+        raise Wrong(f"strokes: r is for {len(rs)} lines, and there are {len(lines)}", f"one number, a list with a number or an array for each line, or one array for all their {sum(map(len, lines))} points, line after line")
     for i, (x, l) in enumerate(zip(rs, lines)):
         x = _numbers("strokes", f"r of line {i}", x)
         if x.shape not in ((), (1,), (len(l),)) or not ((x >= 0) & (x <= 1e9)).all():
@@ -4548,6 +4563,8 @@ def _ovals(r, up, one, lines, wide):
             shape = np.shape(x)
         except ValueError:      # arrays of unlike lengths, one a line
             shape = None
+        if shape is not None and (by := _in_lines(x, one, lines)) is not x:
+            return by
         if shape in whole or one or (len(lines) == 1 and shape is not None and len(shape) == 2 and (shape[0] != 1 or len(lines[0]) == 1)):
             return [x] * len(lines)
         if shape == () or len(x) != len(lines):
@@ -10239,9 +10256,9 @@ def _spun(way, degrees):
 
 
 class _Went:
-    """What came of works.go(): hits, near, reach, wrong; print it."""
+    """What came of works.go(): hits, crosses, near, reach, wrong; print it."""
     def __init__(self):
-        self.hits, self.near, self.reach, self.wrong, self._says = [], {}, {}, [], []
+        self.hits, self.crosses, self.near, self.reach, self.wrong, self._says = [], [], {}, {}, [], []
 
     def __bool__(self):
         """Nothing hits, and all is reached."""
@@ -10347,8 +10364,10 @@ class works:
     def go(self, moves, meant=(), reach=None, hair=None):
         """All the way from how they lie, or from a to b, or through as many as you give, all at once, the one your hand moves first: w.go({"lever": 130, "claw": (0, -40)}). What goes into what is said: from where to where, how deep, and the place
         on each as it was made. What touches where it touched at the start is no news (a pin in its hole), nor is meant=["pin", ("claw", "string")], a part or two. reach={"claw": "string"}: it is said if it does
-        not get there; either may be a place: {"claw": ((x, y, z) on it, "string" | (x, y, z))}. hair=: how deep is nothing, metres. Of two sheets with no thickness nothing is known.
+        not get there; either may be a place: {"claw": ((x, y, z) on it, "string" | (x, y, z))}. hair=: how deep is nothing, metres. A piece with an open edge, a straw, a leaf, a sheet of paper, has no inside: closed
+        pieces beside it in its part are judged by themselves, and what it crosses is in o.crosses, without how deep. Of two such sheets nothing is known.
         o.hits [{"part", "into", "deep", "moves": where deepest, "at": which place that is then, "on": (on the one, on the other), "first": the same where they meet, "from": [(moves, moves), ..]}], o.near {(part, other): (metres, moves)} the narrowest place where it does not hit,
+        within a tenth of the whole's size; printed are the three narrowest, where nothing hits. o.crosses [{"part": whose sheet, "into", "moves", "at", "on", "from"}],
         o.reach {"claw": (metres, moves)}; print(o) says all."""
         keys, parts = self._keys(moves, True), list(self.parts)
         keys = {n: np.r_[0, x] if len(x) == 1 else x for n, x in keys.items()}
@@ -10411,8 +10430,8 @@ class works:
             return o
         still = np.tile(np.eye(4), (many, 1, 1))
         steps = np.stack([still if n is None else pose[n] for n in names], 1)[:, :, :3].reshape(many, len(names), 12)
-        g = _job("turns", [*meshes, {"pose": steps, "pair": np.int64(pairs)}], hair=hair, fine=fine)["arrays"]
-        for (i, k, what), (first, worst, near, got), into in zip(pairs, g["is"], g["in"].reshape(len(pairs), many)):
+        g = _job("turns", [*meshes, {"pose": steps, "pair": np.int64(pairs)}], hair=hair, fine=fine, far=.1 * self._size)["arrays"]
+        for (i, k, what), (first, worst, near, got, *cross), into in zip(pairs, g["is"], g["in"].reshape(len(pairs), many)):
             a, b = names[i], names[k]
             then = lambda x: (lambda s: (where(s), (pose[a][s] @ np.r_[x[2:5], 1])[:3]))(int(x[0]))      # noqa: E731
             if what == 2:
@@ -10425,25 +10444,42 @@ class works:
                     o.wrong.append(f"{n} does not reach {to}: nearest with {self._named(then(got)[0])}, and {_far(got[1])} off; there {n}'s {_at(got[2:5])} is at {_at(then(got)[1])}")
                 else:
                     o._says.append(f"{n} reaches {to} with {self._named(then(got)[0])}")
-            elif worst[0] >= 0:
-                on = np.flatnonzero(into)
-                spans = np.split(on, np.flatnonzero(np.diff(on) > 1) + 1)
-                o.hits.append({"part": a, "into": b, "deep": float(worst[1]), "moves": then(worst)[0], "from": [(where(x[0]), where(x[-1])) for x in spans], "at": then(worst)[1],
+                continue
+            def spans(bit):
+                on = np.flatnonzero(into & bit)
+                return [(where(x[0]), where(x[-1])) for x in np.split(on, np.flatnonzero(np.diff(on) > 1) + 1)]
+            for x, bit, (one, other) in zip(cross, (2, 4), ((a, b), (b, a))):
+                if x[0] >= 0:
+                    on = (x[2:5].copy(), x[5:8].copy())
+                    o.crosses.append({"part": one, "into": other, "moves": then(x)[0], "from": spans(bit), "at": then(x)[1], "on": on if bit == 2 else on[::-1]})
+            if worst[0] >= 0:
+                o.hits.append({"part": a, "into": b, "deep": float(worst[1]), "moves": then(worst)[0], "from": spans(1), "at": then(worst)[1],
                                "first": (first[2:5].copy(), first[5:8].copy()), "on": (worst[2:5].copy(), worst[5:8].copy())})
             elif near[0] >= 0:
                 o.near[a, b] = float(near[1]), then(near)[0]
         o.hits.sort(key=lambda h: -h["deep"])
         lead = next((n for n in went if np.ptp(went[n]) > 0), next(iter(went)))        # the first named is the hand's
-        says = lambda x: self._named({lead: x[lead]})[len(lead) + 4:]      # noqa: E731
+        # Of all that moves only what carries one of the two is named.
+        def mine(h, a, b):
+            own = {n: x for n, x in h.items() if n in {a, b, *self._over(a), *self._over(b)}}
+            return self._named({n: x for n, x in own.items() if np.ptp(went[n]) > 0} or own or h)
+        def spanned(h):
+            """By what moves while they are in one another: the hand's if it does, else the first that carries one of the two."""
+            a, b = h["part"], h["into"]
+            by = next((n for n in (lead, *went) if n in {a, b, *self._over(a), *self._over(b)} and any(x[n] != y[n] for x, y in h["from"])), lead)
+            says = lambda x: self._named({by: x[by]})[len(by) + 4:]      # noqa: E731
+            l = list(dict.fromkeys(f"{says(x)} to {says(y)}" if says(x) != says(y) else says(x) for x, y in h["from"]))
+            return f"{by} at {' and '.join(l[:3])}{' ..' if len(l) > 3 else ''}"
         for h in o.hits:
-            b, spans = h["into"], [f"{says(x)} to {says(y)}" if says(x) != says(y) else says(x) for x, y in h["from"]]
-            o.wrong.append(f"{h['part']} goes into {b} with {lead} at {' and '.join(spans[:3])}{' ..' if len(spans) > 3 else ''}: first its {_at(h['first'][0])} in {b}'s {_at(h['first'][1])}, as made; "
-                           f"{_far(h['deep'])} deep with {self._named(h['moves'])}, its {_at(h['on'][0])} in {b}'s {_at(h['on'][1])}")
+            a, b = h["part"], h["into"]
+            o.wrong.append(f"{a} goes into {b}, {_far(h['deep'])} deep with {mine(h['moves'], a, b)}: its {_at(h['on'][0])} in {b}'s {_at(h['on'][1])}, as made; in it with {spanned(h)}, first its {_at(h['first'][0])}")
+        for h in o.crosses:
+            a, b = h["part"], h["into"]
+            o.wrong.append(f"an open sheet of {a} crosses {b} with {spanned(h)}: its {_at(h['on'][0])} in {b}'s {_at(h['on'][1])}, as made")
         if not o.wrong:
             o._says.append("nothing goes into anything on the whole way")
-        for (a, b), (far, at) in sorted(o.near.items(), key=lambda x: x[1][0])[:6]:
-            if far < .1 * self._size:
-                o._says.append(f"{a} goes by {b}, {_far(far)} off with {self._named(at)}" if far > hair else f"{a} touches {b} with {self._named(at)}")
+            for (a, b), (far, at) in sorted(o.near.items(), key=lambda x: x[1][0])[:3]:
+                o._says.append(f"{a} goes by {b}, {_far(far)} off with {mine(at, a, b)}" if far > hair else f"{a} touches {b} with {mine(at, a, b)}")
         # What is worst; all stands in o.wrong.
         _shown({"wrong": [*o.wrong[:5], *([f"go: {len(o.wrong) - 5} more in o.wrong"] if len(o.wrong) > 5 else [])]})
         return o

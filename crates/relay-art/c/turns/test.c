@@ -1,9 +1,11 @@
 // A part led past another, by itself for the checkers (check.sh), against what a pencil says.
 //   test known         a bar that swings down on a table, a pin in its hole, a bolt in a groove too short, a hand that reaches and one that does not
+//   test sheets        a table with a leaf on it, a leaf through a table, and what is too far off to be looked for
 //   test many          the same on one thread and on three
 //   test odd <n>       n pairs of spoilt bodies led along ways nobody would go: nothing is said that is no number, and no step that was not asked for
 //   test long <n>      two balls of about n triangles each, one led through the other: for a clock
 // run: known
+// run: sheets
 // run: odd 40
 // threads: many
 #include <stdio.h>
@@ -53,7 +55,7 @@ static TurnsWay way(Mem *m, size_t steps, double degrees, double y, double z, V3
 }
 static TurnsPair led(Mem *m, const Mesh *a, const Mesh *b, TurnsWay w, float fine, unsigned what, unsigned threads) {
     const TurnsBody x = turns_body(m, a, fine, threads), y = turns_body(m, b, fine, threads);
-    return turns_pair(m, &x, &y, w, .0002f, what, threads);
+    return turns_pair(m, &x, &y, w, .0002f, INFINITY, what, threads);
 }
 static void near_to(const char *what, double is, double want, double by) { if (!(fabs(is - want) <= by)) SAY("%s: %g, and it is %g\n", what, is, want); printf("%s %.4g\n", what, is); }
 
@@ -91,6 +93,35 @@ static void known(void) {
     if (o.first.any || o.worst.any || o.near.any || o.reach.any) SAY("nothing meets something\n");
     o = led(&m, &block, &none, way(&m, 9, 90., 0., 0., v3(0.f, 0.f, 0.f)), .001f, 3, 1);
     if (o.first.any || o.worst.any || o.near.any || o.reach.any) SAY("something meets nothing\n");
+    mem_close(&m);
+}
+/// Sheets with an open edge: what is closed beside them is judged as without them, and what of them goes through a wall is told by itself.
+static void sheets(void) {
+    Mem m;
+    mem_open(&m);
+    const Mesh bar = box(&m, v3(-.02f, 0.f, -.01f), v3(.02f, .4f, .01f)), table = box(&m, v3(-.5f, .05f, -.2f), v3(.5f, 1.f, -.1f));
+    const V3 at[4] = {v3(-.45f, .1f, -.06f), v3(.45f, .1f, -.05f), v3(.45f, .9f, -.18f), v3(-.45f, .9f, -.06f)};
+    V3s p = {0}; Tris f = {0};
+    for (int i = 0; i < 4; i++) PUSH(&m, p, at[i]);
+    PUSH(&m, f, ((Tri){{0, 1, 2}})); PUSH(&m, f, ((Tri){{0, 2, 3}}));
+    const Mesh leaf = mesh_of_tris(&m, p, f), *both[2] = {&table, &leaf};
+    Mesh leafy = {0};
+    for (int i = 0; i < 2; i++) mesh_add(&m, &leafy, both[i]);
+    const TurnsWay w = way(&m, 401, -20., 0., 0., v3(0.f, 0.f, 0.f));
+    const TurnsPair o = led(&m, &bar, &table, w, .004f, TURNS_HITS, 1), q = led(&m, &bar, &leafy, w, .004f, TURNS_HITS, 1);
+    if (!o.worst.any || !q.worst.any) SAY("a bar that meets a table with a leaf on it does not\n");
+    near_to("as deep beside a leaf", (double)q.worst.far, (double)o.worst.far, 1e-4);
+    near_to("from the same step", q.first.step, o.first.step, 1.);
+    if (!q.cross[1].any || o.cross[1].any || q.cross[0].any) SAY("a bar led through a leaf: %d %d %d\n", q.cross[1].any, o.cross[1].any, q.cross[0].any);
+    // The leaf alone, led down through the table's top: no hit, and it is in from where its lowest corner is.
+    const TurnsPair c = led(&m, &leaf, &table, way(&m, 201, 0., 0., 0., v3(0.f, 0.f, .2f)), .004f, TURNS_HITS, 1);
+    if (c.worst.any || c.first.any || !c.cross[0].any) SAY("a leaf that crosses a table: %d %d %d\n", c.worst.any, c.first.any, c.cross[0].any);
+    // What stays farther off than is asked is not looked for.
+    const TurnsWay down = way(&m, 101, -10., 0., 0., v3(0.f, 0.f, 0.f));
+    const TurnsBody x = turns_body(&m, &bar, .004f, 1), y = turns_body(&m, &table, .004f, 1);
+    const TurnsPair near_ = turns_pair(&m, &x, &y, down, .0002f, .05f, TURNS_HITS, 1), far_ = turns_pair(&m, &x, &y, down, .0002f, .01f, TURNS_HITS, 1);
+    if (!near_.near.any || far_.near.any || far_.worst.any) SAY("near within .05: %d, within .01: %d\n", near_.near.any, far_.near.any);
+    near_to("over the table", (double)near_.near.far, .1 - .4 * sin(10. * DEG) - .01 * cos(10. * DEG), 1e-4);
     mem_close(&m);
 }
 static bool alike(const TurnsPair *a, const TurnsPair *b) {
@@ -149,7 +180,7 @@ static void long_(uint32_t n) {
 }
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "known";
-    if (!strcmp(what, "many")) many(); else if (!strcmp(what, "odd")) odd(argc > 2 ? (uint32_t)atoi(argv[2]) : 50); else if (!strcmp(what, "long")) long_(argc > 2 ? (uint32_t)atoi(argv[2]) : 100000); else known();
+    if (!strcmp(what, "many")) many(); else if (!strcmp(what, "odd")) odd(argc > 2 ? (uint32_t)atoi(argv[2]) : 50); else if (!strcmp(what, "long")) long_(argc > 2 ? (uint32_t)atoi(argv[2]) : 100000); else if (!strcmp(what, "sheets")) sheets(); else known();
     printf("good\n");
     return 0;
 }

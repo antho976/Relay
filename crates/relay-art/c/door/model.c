@@ -1,5 +1,6 @@
 // What a finished model has beside its shape: the ways its corners face, what an engine collides with.
 #include "door/door.h"
+#include "base/sort.h"
 #include "bones/in.h"
 #include "model/model.h"
 
@@ -21,6 +22,39 @@ static void as_welded(void *of, size_t from, size_t to) {
         }
     }
 }
+static uint64_t place_key(V3 p) { uint64_t h = 1; for (int k = 0; k < 3; k++) { uint32_t u; const float x = p.c[k] + 0.f; memcpy(&u, &x, 4); h ^= u; h ^= h >> 31; h *= 0x9e3779b97f4a7c15u; h ^= h >> 29; } return h; }
+/// A triangle without area looks nowhere, and a way of no length is no number as soon as somebody makes it one long: such a corner looks as the largest triangle that has one at that
+/// place does; where none has, as another corner of its own; and where nothing has any, up.
+static void none_nowhere(const Mesh *of, V3s *n) {
+    #define WAYLESS(i) (!(dot(n->p[i], n->p[i]) > .25f))
+    size_t i = 0;
+    while (i < n->n && !WAYLESS(i)) i++;
+    if (i == n->n) return;
+    Mem own;
+    mem_open(&own);
+    Keyeds by = {0}, spare = {0};
+    Ids bad = {0};
+    for (i = 0; i < n->n; i++) if (WAYLESS(i)) PUSH(&own, bad, (uint32_t)i); else PUSH(&own, by, ((Keyed){place_key(AT(of->at, AT(of->corners, i))), (uint32_t)i}));
+    sort_keyed(&own, &by, &spare, 1);
+    V3s found = {0};
+    for (size_t k = 0; k < bad.n; k++) {
+        const uint64_t key = place_key(AT(of->at, AT(of->corners, bad.p[k])));
+        size_t lo = 0, hi = by.n;
+        while (lo < hi) { const size_t mid = lo + (hi - lo) / 2; if (by.p[mid].key < key) lo = mid + 1; else hi = mid; }
+        V3 way = v3(0.f, 0.f, 0.f);
+        float large = -1.f;
+        for (; lo < by.n && by.p[lo].key == key; lo++) { const float a = len(face_way(of, by.p[lo].v / 3)); if (a > large) { large = a; way = AT(*n, by.p[lo].v); } }
+        PUSH(&own, found, way);
+    }
+    for (size_t k = 0; k < bad.n; k++) n->p[bad.p[k]] = found.p[k];
+    for (size_t k = 0; k < bad.n; k++) {
+        const size_t c = bad.p[k], f = c / 3 * 3;
+        for (size_t j = f; j < f + 3 && WAYLESS(c); j++) if (!WAYLESS(j)) n->p[c] = AT(*n, j);
+        if (WAYLESS(c)) n->p[c] = v3(0.f, 0.f, 1.f);
+    }
+    #undef WAYLESS
+    mem_close(&own);
+}
 V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads) {
     // Each triangle knows itself, for one without area is gone once its points are put together.
     Mem own;
@@ -37,6 +71,7 @@ V3s door_ways_of(Mem *m, const Mesh *of, double sharp, unsigned threads) {
     share(faces_of(of), 4096, threads, by_themselves, &w);
     if (n && which) { w.n = &n->data.v3; w.which = &which->data.u32; share(faces_of(&got), 4096, threads, as_welded, &w); }
     mem_close(&own);
+    none_nowhere(of, &w.out);
     return w.out;
 }
 bool door_sparser(Mem *m, const Mesh *of, size_t tris, Mesh *out) {

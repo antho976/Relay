@@ -5,7 +5,7 @@
 #include <stdatomic.h>
 #include "base/sort.h"
 
-enum { CELLS = 512, WORDS = CELLS / 64, TRIES = 8, AGAINS = 4, AGAINS_FEW = 12, HOLDS = 16, FEW = 40 };
+enum { CELLS = 1024, COARSE = 512, CROWD = 1400, WORDS = CELLS / 64, TRIES = 8, AGAINS = 4, AGAINS_FEW = 12, HOLDS = 16, FEW = 40 };
 typedef struct { uint64_t w[WORDS]; } Row;
 typedef struct { uint16_t a, b; } Reach;
 LIST(Row, Rows);
@@ -122,11 +122,11 @@ static uint16_t open_run(const Row *row, size_t cells) {
 /// Every place across moved down by `by`: what is at `x + by` comes to `x`. A row is one wide thing all the way: written and read again a word further
 /// on, the processor waits for the write, and most of the time went there.
 typedef uint64_t Wide __attribute__((vector_size(sizeof(Row))));
-_Static_assert(WORDS == 8, "a row is eight words");
+_Static_assert(WORDS == 16, "a row is sixteen words");
 static inline void words_down(const Wide *r, size_t by, Wide *to) {
     const Wide none = {0};
-#define DOWN(n) case n: *to = __builtin_shufflevector(*r, none, n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7); break
-    switch (by) { case 0: *to = *r; break; DOWN(1); DOWN(2); DOWN(3); DOWN(4); DOWN(5); DOWN(6); DOWN(7); default: *to = none; }
+#define DOWN(n) case n: *to = __builtin_shufflevector(*r, none, n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9, n + 10, n + 11, n + 12, n + 13, n + 14, n + 15); break
+    switch (by) { case 0: *to = *r; break; DOWN(1); DOWN(2); DOWN(3); DOWN(4); DOWN(5); DOWN(6); DOWN(7); DOWN(8); DOWN(9); DOWN(10); DOWN(11); DOWN(12); DOWN(13); DOWN(14); DOWN(15); default: *to = none; }
 #undef DOWN
 }
 static inline void row_down(const Wide *r, size_t by, Wide *to) {
@@ -351,7 +351,8 @@ PackedUp uv_packed(Mem *mem, Shapes shapes, uint32_t size, uint32_t margin, floa
     }
     Mem own;
     mem_open(&own);
-    size_t cells = size < CELLS ? size : CELLS;
+    // Each piece is a whole number of cells, and so is the room between two. Of a crowd each is a few cells wide and that is much of it: then, and where the room is to be less than a cell, they are half as wide.
+    const size_t most_ = n > CROWD || margin * COARSE < size ? CELLS : COARSE, cells = size < most_ ? size : most_;
     // The outermost gap is half in each neighbour's; the grid's own coarseness is within it.
     Trying t = {.shapes = shapes, .gap = place((double)mostf(ceilf((float)margin * (float)cells / (float)size), 1.f)), .cells = cells};
     Keyeds keyed = {0}, spare = {0};

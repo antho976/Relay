@@ -6,6 +6,7 @@
 #include "probe/great.h"
 #include "service/faults.h"
 #include "service/onto.h"
+#include <ctype.h>
 #include <string.h>
 
 typedef struct { const char *name; ProbeFile file; ProbeForm form; ProbeSkins skins; ProbeFinds finds; Bytes bytes; } Probed;
@@ -196,6 +197,38 @@ static void ordered(Mem *m, ProbeFinds *l) {
     *l = o;
 }
 
+/// Whether one of a name's words is one: `Lid_2`, `boxLid`, `drawers`, but no `solid`.
+static bool worded(const char *name, const char *word) {
+    const size_t n = strlen(word);
+    for (size_t i = 0; name[i]; i++) {
+        if (strncasecmp(name + i, word, n)) continue;
+        const char c = name[i], was = i ? name[i - 1] : '_';
+        if (isalpha((unsigned char)was) && !(islower((unsigned char)was) && isupper((unsigned char)c))) continue;
+        const char *then = name + i + n + (name[i + n] == 's');
+        if (!islower((unsigned char)*then)) return true;
+    }
+    return false;
+}
+/// Parts that turn or slide, as their names say and a pivot of their own bears out: all that is judged here is how they lie in the file, and a flap that goes up through a drawer shows
+/// in no one pose. Of 93 models of makers it is true of the 9 that have such parts and said of no other. NULL: fewer than two, or clips move them.
+static const char *moving_said(Mem *m, const ProbeFile *f, float big) {
+    static const char *const WORDS[] = {"lid", "flap", "hasp", "drawer", "door", "hatch", "gate", "shutter", "lever", "trigger", "crank", "pedal", "latch"};
+    if (f->clips || f->bones) return NULL;
+    Ids seen = {0};
+    const char *names = "";
+    for (size_t i = 0; i < f->parts.n && i < f->node.n; i++) {
+        const uint32_t k = f->node.p[i];
+        if (k >= f->stands.n || !f->stands.p[k].name || !(len(f->stands.p[k].at) > 1e-4f * big)) continue;
+        bool is = false;
+        for (size_t w = 0; w < sizeof WORDS / sizeof *WORDS && !is; w++) is = worded(f->stands.p[k].name, WORDS[w]);
+        for (size_t j = 0; j < seen.n && is; j++) is = seen.p[j] != k;
+        if (!is) continue;
+        PUSH(m, seen, k);
+        if (seen.n <= 3) names = jot_fmt(m, "%s%s%s", names, seen.n > 1 ? ", " : "", f->stands.p[k].name);
+    }
+    return seen.n < 2 ? NULL : jot_fmt(m, "%s%s move: this is one pose, and ra.works(..).go() tries the whole way", names, seen.n > 3 ? jot_fmt(m, " and %zu more", seen.n - 3) : "");
+}
+
 Tree *duty_probed(Duty *a, const char *rel) {
     Mem *m = a->m;
     Probed g = {0};
@@ -230,6 +263,8 @@ Tree *duty_probed(Duty *a, const char *rel) {
     if (s->aloft) t = jot_fmt(m, "%s; %s in the air, the furthest %s from all else, at %s%s%s", t, many(m, s->aloft, "piece"), probe_mm(m, (double)s->gap.much), probe_at(m, s->gap.at), s->gap.part < f->parts.n && f->parts.n > 1 ? " on " : "", s->gap.part < f->parts.n && f->parts.n > 1 ? f->parts.p[s->gap.part].name : "");
     if (f->hulls.n) t = jot_fmt(m, "%s; %s to bump into", t, many(m, f->hulls.n, "hull"));
     if (f->lines) t = jot_fmt(m, "%s; %s of points or lines not looked at", t, many(m, f->lines, "surface"));
+    const char *moving = moving_said(m, f, s->big);
+    if (moving) t = jot_fmt(m, "%s; %s", t, moving);
     jot_set(m, of, "is", line(m, t));
     for (size_t i = 0; i < g.skins.n && (i < 6 || asks(&more, "skins")); i++) jot_push(m, skins, line(m, skin_said(m, &g.skins.p[i])));
     if (g.skins.n > skins->n) jot_push(m, skins, line(m, jot_fmt(m, "%zu more: more=[\"skins\"]", g.skins.n - skins->n)));

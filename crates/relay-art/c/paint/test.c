@@ -921,6 +921,36 @@ static void put_inside(void) {
     if (one.scale < .47f || more.scale < one.scale * .985f || none.scale > 0.f) SAY("rings do not lie in one another\n");
     mem_close(&m);
 }
+/// A crowd of small pieces, and a room narrower than a 512th of the picture: cells half as wide lose less of it, and none lies in another or nearer than was asked.
+static void put_crowd(void) {
+    enum { SIDE = 4096, MANY = 2000 };
+    static const uint32_t GAPS[3] = {16, 8, 4};
+    static const float FULL[3] = {.59f, .74f, .82f};
+    Mem m;
+    mem_open(&m);
+    Shapes s = {0};
+    for (int i = 0; i < MANY; i++) {
+        const float w = .5f + (float)(i % 7) * .15f, h = .5f + (float)(i % 11) * .1f;
+        const V2 c[6] = {{{0.f, 0.f}}, {{w, 0.f}}, {{w, h}}, {{0.f, 0.f}}, {{w, h}}, {{0.f, h}}};
+        V2s at = {0};
+        for (int k = 0; k < 6; k++) PUSH(&m, at, c[k]);
+        PUSH(&m, s, uv_shape(&m, at, i % 3 ? 1.f : .5f));
+    }
+    for (int g = 0; g < 3; g++) {
+        const PackedUp o = uv_packed(&m, s, SIDE, GAPS[g], 0.f, 3);
+        printf("%d small ones with %u pixels between: %.3f of the picture\n", MANY, GAPS[g], (double)o.fill);
+        if (o.fill < SPOT(FULL, g)) SAY("a crowd fills %.3f\n", (double)o.fill);
+        for (size_t i = 0; i < MANY; i++) for (size_t k = 0; k < i; k++) {
+            V2 a = AT(o.puts, i).to, b = AT(o.puts, k).to, is = AT(s, i).size, as = AT(s, k).size;
+            const V2 ta = AT(o.puts, i).turn, tb = AT(o.puts, k).turn;
+            if (fabsf(ta.c[0]) < .5f) is = (V2){{is.c[1], is.c[0]}};
+            if (fabsf(tb.c[0]) < .5f) as = (V2){{as.c[1], as.c[0]}};
+            const float x = fabsf(a.c[0] - b.c[0]) - (is.c[0] + as.c[0]) * .5f * o.scale, y = fabsf(a.c[1] - b.c[1]) - (is.c[1] + as.c[1]) * .5f * o.scale;
+            if (mostf(x, y) * (float)SIDE < (float)GAPS[g] - .1f) SAY("%zu and %zu are %.2f pixels apart, and %u were asked\n", i, k, (double)(mostf(x, y) * (float)SIDE), GAPS[g]);
+        }
+    }
+    mem_close(&m);
+}
 /// Layouts by what they are for: nothing lies over anything, pieces are as far apart as was asked, the picture is well filled, the pieces are few, little
 /// is stretched, and the same comes out on any number of threads.
 static void laid_out(void) {
@@ -959,7 +989,7 @@ static void all(void) {
     shores();
     laid_out();
     turned_body();
-    put_inside();
+    put_inside(); put_crowd();
     far_out();
     edges();
     steps_alike();

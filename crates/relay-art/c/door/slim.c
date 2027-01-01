@@ -31,9 +31,17 @@ static bool joined(const EdgeMap *e, const Ids *first, const Ids *all, uint32_t 
     return false;
 }
 
-void door_slim(Mesh *s, unsigned threads) {
+/// How far apart the lines of a to b and of c to d are, four points that are two triangles on one edge: as far does the skin go there if the other is its edge.
+static float apart(V3 a, V3 b, V3 c, V3 d) {
+    const V3 n = cross(sub(b, a), sub(d, c));
+    const float l = len(n);
+    return l > 0.f ? fabsf(dot(n, sub(c, a))) / l : 0.f;
+}
+
+void door_slim(Mesh *s, float off, unsigned threads) {
     enum { ROUNDS = 12 };
     static const float THIN = 8.f, BETTER = .7f, TILT = .94f;       // 20 degrees
+    static const float SHARE = .004f;       // of the shorter of the two edges, where nobody said how far the skin may go
     const size_t faces = faces_of(s);
     if (s->corners.n != faces * 3) return;
     for (int round = 0; round < ROUNDS; round++) {
@@ -72,6 +80,8 @@ void door_slim(Mesh *s, unsigned threads) {
             // A needle has no way of its own: what lies beside it has.
             const V3 is = s0 > s1 ? way(B, A, D) : way(A, B, C), n0 = way(A, D, C), n1 = way(D, B, C);
             if (!(dot(is, n0) > TILT) || !(dot(is, n1) > TILT)) continue;
+            // Long triangles hardly tilt and still go deep: an edge from the foot of a board's rounding to its far side lies inside it.
+            if (apart(A, B, C, D) > (off > 0.f ? off : SHARE * leastf(len(sub(B, A)), len(sub(D, C))))) continue;
             // Not across a seam of its picture, a shade or a stuff.
             for (size_t l = 0; sound && l < s->layers.n; l++) {
                 const Layer *x = &AT(s->layers, l);

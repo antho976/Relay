@@ -34,7 +34,7 @@ static Layout laid(Mem *m, const Mesh *of, Flags on, UvAsk ask, Floats dense, un
 }
 /// Of a skin so rough that its shading cuts it into crumbs, which its maker can have soft: how much of the picture goes to the room beside those, and, where that is a good part of it,
 /// what it is when nothing but right angles cuts. Said only when that is worth it, for crumbs by themselves are no harm: their rims are edges that are shaded hard anyway.
-static void crumbled(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk ask, Floats dense) {
+static bool crumbled(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk ask, Floats dense) {
     static const double TAKEN = .12, WORTH = 1.15;
     Mem own;
     mem_open(&own);
@@ -57,6 +57,7 @@ static void crumbled(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk a
         }
     }
     size_t crumbs = 0;
+    bool said = false;
     for (size_t i = 0; i < area.n; i++) if (area.p[i] < all * 1e-3) { crumbs++; room += rim.p[i] * (double)ask.margin * .5 + (double)ask.margin * (double)ask.margin; }
     if (crumbs >= 20 && room > side * side * TAKEN) {
         Mesh soft = *of;
@@ -65,9 +66,27 @@ static void crumbled(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk a
         (void)mesh_give(&own, &soft, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(&own, &soft, 90., d->threads)});
         const Layout other = laid(&own, &soft, on, ask, dense, d->threads);
         const double by = (double)other.said.density / most((double)l->said.density, 1e-30);
-        if (by > WORTH && other.said.pieces * 4 < area.n * 3) door_note(d, "wrong", jot_fmt(d->m, "%zu of its %zu pieces are crumbs, cut out wherever it turns by more than 50 degrees, and the room beside them is %.0f %% of the picture. Fix: m.normals(sharp=90) before unwrap() has %zu pieces and %.2g times the pixels a metre, or m.smooth(..) before fewer()",
+        if ((said = by > WORTH && other.said.pieces * 4 < area.n * 3)) door_note(d, "wrong", jot_fmt(d->m, "%zu of its %zu pieces are crumbs, cut out wherever it turns by more than 50 degrees, and the room beside them is %.0f %% of the picture. Fix: m.normals(sharp=90) before unwrap() has %zu pieces and %.2g times the pixels a metre, or m.smooth(..) before fewer()",
             crumbs, area.n, room / side / side * 100., other.said.pieces, by));
     }
+    mem_close(&own);
+    return said;
+}
+/// Of very many small pieces the room between them may be more than they are: how wide they are for it, and what less of it gives, where that is worth it.
+static void crowded(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk ask, Floats dense) {
+    static const float FULL = .5f;
+    static const double WORTH = 1.2;
+    enum { MANY = 200, LEAST = 4 };
+    if (l->said.coverage > FULL || l->said.pieces < MANY || ask.margin < 2 * LEAST) return;
+    Mem own;
+    mem_open(&own);
+    const double wide = sqrt((double)l->said.coverage / (double)l->said.pieces) * (double)ask.size;
+    const uint32_t margin = ask.margin;
+    ask.margin = margin / 4 > LEAST ? margin / 4 : LEAST;
+    const Layout other = laid(&own, of, on, ask, dense, d->threads);
+    const double by = (double)other.said.density / most((double)l->said.density, 1e-30);
+    if (by > WORTH) door_note(d, "wrong", jot_fmt(d->m, "only %.0f %% of the picture is on the model: it is %zu pieces, %.0f pixels wide in the mean, with %u pixels between two. Fix: unwrap(margin=%u) has %.2g times the pixels a metre, and things that are alike can share one place",
+        (double)l->said.coverage * 100., l->said.pieces, wide, margin, ask.margin, by));
     mem_close(&own);
 }
 const char *door_unwrap(Door *d) {
@@ -104,7 +123,7 @@ const char *door_unwrap(Door *d) {
         const BakeFlaws w = bake_overlaid(m, &model, bake_raster(m, &l, size, 0, d->threads, &twice), size, NULL);
         flawed(d, &w);
     }
-    if (!own) crumbled(d, of, &l, on, ask, dense);
+    if (own || !crumbled(d, of, &l, on, ask, dense)) crowded(d, of, &l, on, ask, dense);
     if (l.said.blunt > .02f) {
         const size_t c = (size_t)l.said.blunt_at * 3;
         const V3 q = AT(of->at, AT(of->corners, c));
