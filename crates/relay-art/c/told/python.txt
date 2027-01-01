@@ -5,15 +5,15 @@ high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, fron
 low = high.fewer(tris=6000).unwrap(2048)
 maps = low.bake(high, 2048, want="normal ao edge=.006 cavity p n")      # p, n: where each pixel is and which way it looks: paint by them
 low.looks = {"Bronze": {"color": rgb, "rough": r, "metal": 1, "normal": maps["normal"], "ao": maps["ao"]}}
-low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look(near=[0, 0, 1, .2])   # seconds
+low.write("SM_Bell.glb", far=[.5, .2], collide="mesh"); print(low.check()); picture = low.look(near=[0, 0, 1, .2])
 ```
 m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and near, lit and clay; faults are printed and in m.told["wrong"]. name="SM_Bell": its cameras stay, before=True
 m.view("3/4" | [turn, tilt], near=[x, y, z, metres wide], overlay="clay" (dark metal's form) | "uv", clip=, time=, size=900)  a large picture as an array: Image.fromarray(x).save("x.png")   m.render(light="product")
 write(jpeg=92): half the file. A mesh as a file: np.savez("x.npz", v=v, f=f, c=c), read wherever a .glb is
-Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
+Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
 Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
-  (.5 is grey paint), color 150 to 195: darker goes black; dirt and rust metal 0, rough .8, hard-edged, where ao is low
-Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.mat[on], n=m.n[on]).unwrap(2048), a.bake(the whole high), a.looks; then a + b
+  (.5: grey paint), color 150 to 195, darker goes black; dirt, rust: metal 0, rough .8, hard-edged, where ao is low
+Pictures of its own for each mat: a = m["Iron"].unwrap(2048), a.bake(the whole high), a.looks; then a + b. m[mask | ids]: those triangles
 Sooty glass is one skin: {"glass": picture, 1 clear .. 0 covered, "color": glass and soot, "rough":, "normal":, "depth": 0}. "sheer": picture, 1 nothing there
 ra.glowing(f, lo, hi, "Flame", power=12)  light in the air, soft all round: f(p) 0 to 1, or its colour, 0 at the walls. m + it. Shells show steps
 ra.lots(f, p, n, ..)  f(p, n, ..) on all threads. First rounds: twice the cell, half the picture
@@ -29,18 +29,18 @@ Sums over places p, (.., 3) or flat (.., 2), fast; where=True: which one, where 
   Your form is one function of p; these take and give one: head = ra.lids(head, ..), ra.wrinkles(head, ..), ra.smin(head, neck, .03)
 A living form (head, hand, haunch) by where its skin IS; balls melted together show as balls:
   f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted: which side is out
-    Lines where it turns and where it is deepest, rounds across them: a head has 30 to 40. soft=.007 | {"brow": .007}: lets it be evened
-    Then opening, carve. reach=.03: a form that is there, bent only so near your lines
-Under a skin lie bone and muscle: bones, then the 8 to 15 muscles that make the outline:
+    Lines where it turns and is deepest, rounds across: a head has 30 to 40. soft=.007 | {"brow": .007}: lets it be evened
+    Then opening, carve. reach=.03: a form you have, bent only so near your lines
+Under a skin: bones, then the 8 to 15 muscles that make the outline:
   f = ra.flesh({"spine": (line, .02), "thigh_l": (line, r), ..}, {"calf": ["thigh .85 back", "shin .35 back"], "cape": ["spine 0-.4 up", "blade .1-.8 out"]},
     on={"chest": (line, [(across, over), ..]), "tail": ..}, fed=1)  a field. A place: a bone, a share of its way, front back up down out in; "thigh" is thigh_l and thigh_r, or six. ".1-.8": a line; two:
     a sheet. Large first: each lies over the last. fed: 0 starved .. 2 fat, or f(p). step=.012: a look
     b = m.rig(f): its own bones. b.shapes["step"] = f.bent(b, {"shin_l": (60, 0, 0)}): muscles swell, folds stay full, in a clip 0 to 1 with it
     By hand: (line, (across, over) | a sheet's half thickness, {"lift": None: stays where drawn, ..}), fat= slack= hide= metres: best unsaid
     A bone: {"lift": .5} laid on the chest, {"up": way}: (across, over), a blade.   o.which(p)
-Wrinkles, folds, veins, scars, each in its place: lines near the skin, pulled onto it, thin at their ends; one that begins on one before it is its branch
+Wrinkles, folds, veins, scars: lines near the skin, pulled onto it, thin at their ends; one that begins on one before it is its branch
   w = ra.wrinkles(f | mesh, [[(x, y, z), ..], ..], wide=.003, mirror=True).veins([..], .004).scars([..], .005)   also high= uneven=; a field
-  finer than the mesh: low.dented(w.high(maps["p"]), normal=maps["normal"]), of any metres by pixel   colour: w.mask(maps["p"], "veins")
+  finer than the mesh: low.dented(w.high(maps["p"]), normal=maps["normal"]), any metres by pixel   colour: w.mask(maps["p"], "veins")
   a = ra.around(line | {"leg": line, ..} | flesh, f); which, along, angle, far = a(p)   a.at(.4, np.linspace(-60, 60, 7))  back onto the skin: folds round a neck
 c = ra.carve(f, lo, hi)  relief that lies over what is there, locks, straps, ornament; a field, .high(p) as w
   c.stroke([(x, z), ..] from the front | (x, y, z), wide=[0, .004, 0], high=.001 | below 0: cut, section=[0, .3, 1, .3, 0] left to right | f(u, t), foot=.0004 a groove)
@@ -52,6 +52,9 @@ A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)   m.ou
 Any call of a solid is a mesh's, mat= its name: m.move(at, rot, scale) .cut(b) .bevel(.004) .thicken(.002) walls .mirror("x", weld=True) a half made whole .chips(20) broken edges .dents(at=p) blows; ra.solid.rope(line, .005)
   along any line: spec("sculpt") "modelling". Colours, mats, bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset
   Arrays for a call that reads a .npz: skin=ra.npz(v=m.v, f=m.f, length=numbers_by_point)
+Parts that turn on a pin or slide: w = ra.works({"stock": a, "lever": b, "claw": c}, pins={"lever": ((x, y, z), (1, 0, 0)), ..}, slides={"bolt": (0, 1, 0)}, on={"claw": "lever"})
+  print(w.go({"lever": (0, 120), "claw": [0, -20, -90]}, reach={"claw": "string"}, meant=["pin"]))  the whole way: what goes into what, where, how deep, how near, what it reaches
+  w.view({"lever": [0, 60, 120]}, "left")   w.mesh.write("SK_X.glb")  a bone on each pin, its x the pin's line
 A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m, "thigh_l": m2, "ear_l": m3})  one closed skin, each joint round as its
   limb is thick, more triangles there; the rest as each part was, uv and c too.
   r=.02 | f(p (n, 3)) metres; 0 an edge  fold= how deep a crease is left, as r: behind a knee only  joints={("thigh_*", "trunk"): .05, "ear_*": {"r": .004, "fold": .001}}
@@ -67,10 +70,10 @@ Lids, lips, nostril, gill, wound, maw: o = ra.lids ra.lips ra.opening(f, upper, 
   fur = m.stand("blink").strands(..).stand("blink")   m.shaped(blink=.5): a still   clips={"Blink": {"shapes": {"blink": [0, 1, 0]}}}
   A snarl, a frown: skin drawn at lines, all round goes along: m.shapes["snarl"] = m.pulled((maw, maw.to(m, the same opening, lips drawn up)),
     (line on the skin, (0, .002, .006)), .., hold=.03 | by point: .008 on bone, folds=.01)
-Teeth touch: up = ra.row(line, [tooth, molar], size=[.8, 1.3, 1], up=(0, 0, -1), mirror=True)  yours, one against the next along the gum: x along it, -y out, z off the gum, root below 0
+Teeth: up = ra.row(line, [tooth, molar], size=[.8, 1.3, 1], up=(0, 0, -1), mirror=True)  yours, one against the next along the gum: x along it, -y out, z off the gum, root below 0
   gap= turn= they overlap as shingles  lean=  many=  which=f(share)  out=; low = ra.row(line2, tooth, between=up, shut=lambda p: p with the jaw shut)  fits between and behind them. o.each o.at
 f = ra.risen(skin, horn, at=[0, .003, .012, .05], high=[.002, .006, .008, 0], much=lumps(p))  horn a field: bone and skin rise to it, by metres from it; else it is a tube stuck in
-Claws, horns, teeth, scales grow in layers from the root: fine uneven lines across, few along (that is wood); the free edge thin, pale, worn. The root deep in, then:
+Claws, horns, teeth, scales grow in layers from the root: fine uneven lines across, few along (wood); the free edge thin, pale, worn. The root deep in, then:
   g = claws.grown(skin)  by its points: g.root metres from the skin (g.lines), g.free metres to its point or edge, g.foot (n, 3) where on the line it grew from
   skin = ra.carve(skin, lo, hi).rim(g.lines, at=, high=[-.002, .001, .0015, 0], much=lambda p: 0..1)  a gum, a fold
   by={"root": g.root, "free": g.free, "foot": g.foot} into the bake; layers: ra.noise((root + a little noise, 0, 0), .0006), faint ribs: ra.noise(foot, .001)
@@ -93,15 +96,15 @@ g = m.tailored({"armhole": f, "under": (f, where)}, along=way or f(p))  your for
   g.uv[g.piece == 2] *= (1.05, 1.2); g.settled(rest=g.uv, hold=cuffs): folds from where it is held and bent; weave painted by uv runs as cut
   far, along, side = o.by_line("armhole")  metres from a seam, along it, 1 or -1: stitches, a felled edge, puckers. bake(by={"cloth": o.uv})  by corner too: another picture's uv as your threads
   o.smooth(.008, on=[body])  ironed: folds finer than 8 mm go; or metres by point
-b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; your own: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: which each hangs on, -1 none; b.posed({"arm_01_l": (0, 0, 40)})
-  b + eye.hung(b): each loose piece goes with the skin nearest to it; clothes: whole=False; a plate: "spine_04", that bone; strands do by themselves
+b = m.rig(at={"arm_l": [(x, y, z), ..]})  has bones joints weights; yours: ra.Mesh(.., bones=ra.Bones(names, up, at), joints=(n, 4), weights=(n, 4)), up: its parent, -1 none; b.posed({"arm_01_l": (0, 0, 40)})
+  b + eye.hung(b): each loose piece goes with the nearest skin; clothes: whole=False; a plate: "spine_04", that bone; strands by themselves
   b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees or (.., 4) x y z w, "move": .., "fps": 30, "loop": True}})
 Looks take pictures ((h, w, 3) uint8 or 0..1; row 0 is v = 1; color of (h, w, 4) and cut=.5: feather and leaf cards, seen from both sides) or numbers, and all of art_spec("materials"): glass=1, cut=.4 ..
 ra.ask("rig", path=m, bend=60)  any call, a mesh for its path; ra.picture(path) a picture as an array
   "match" finds the cameras of photos (topic photo); m.drawn_to("1", "side"): bent to their outlines; m.on_photo("1", maps["p"]): x, y there and how squarely seen (0 hidden) of each pixel
 A MetaHuman or another body of the game, dressed:
 ue_model {asset: "/MetaHumanCharacter/Body/IdentityTemplate/SKM_Body" (or your character's), to: "art/in/body.glb", clips: [a walk, an arm raised, a squat]}
-body = ra.read("art/in/body.glb"); at = dict(zip(body.bones.names, body.bones.at))    # at["hand_r"]
+body = ra.read("art/in/body.glb"); at = dict(zip(body.bones.names, body.bones.at))
 coat = coat.hung(body, whole=False); plate = plate.hung(body, "spine_04")
   coat.hung(body, whole=False, loose=coat.v[:, 2] < belt)  what swings in play, by point, or 0..1: skirt, cloak, sash, pouch; not what is sewn or belted. stiff=.1 silk, 1 wool, 10 leather
 coat = coat.under(plate); skin = body.under(coat, plate)    # without what those clips never show; says what comes through, bends, is drawn out

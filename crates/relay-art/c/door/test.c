@@ -236,6 +236,7 @@ static void refused(void) {
         {KINDS, "{\"do\": \"make\", \"say\": \"m0\"}", "gives no solid"}, {KINDS, "{\"do\": \"collide\", \"how\": \"soft\"}", "not \"soft\""}, {KINDS, "{\"do\": \"far\"}", "how many triangles"}, {KINDS, "{\"do\": \"tailored\"}", "does not lie flat"}, {KINDS, "{\"do\": \"taut\"}", "it goes through 0 places"}, {KINDS, "{\"do\": \"taut\", \"through\": [[0, 0, 1], [1, 2]]}", "place 1 of what the strap"}, {KINDS, "{\"do\": \"fold\"}", "not \"fold\""},
         {KINDS, "{\"do\": \"bones\", \"at\": {\"arm\": [1, 2]}}", "arm is a place"},
         {BODY, "{\"do\": \"onebody\", \"detail\": 9}", "detail is"}, {BODY_OPEN, "{\"do\": \"onebody\", \"names\": [\"trunk\", \"head\"]}", "trunk is open"},
+        {BODY, "{\"do\": \"turns\"}", "turns wants the array `pose`"},
         {KINDS, "{\"do\": \"onebody\"}", "part"}, {KINDS, "{\"do\": \"grasp\"}", "chains is a list"}, {KINDS, "{\"do\": \"cords\"}", "cords takes at (n, 3)"}, {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [1, 2]]}]}", "chain 0: at is"},
         {KINDS, "{\"do\": \"grasp\", \"chains\": [{\"at\": [[0, 0, 1], [0, 0, 2]], \"r\": [0.1, 0.1], \"hinge\": [[0, 1, 0]], \"lo\": [5], \"hi\": [-5]}]}", "which is no way"},
         // Said after the trees of the high one were made, these were never given back.

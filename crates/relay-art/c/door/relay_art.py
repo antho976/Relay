@@ -14,7 +14,7 @@ import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "lots", "glowing", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "cords", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "lots", "glowing", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "cords", "sheet", "limbs", "grasp", "works", "face", "read", "ask", "picture"]
 
 
 def _f64(x):
@@ -2849,6 +2849,32 @@ class Mesh:
                 x.update({k: 1. if k == "glass" else float(_plane(n, k, mats[n][k]).mean()) for k in ("glass", "sheer") if np.ndim(mats.get(n, {}).get(k)) >= 2})
             done += m.copy(looks={}, c=None, hairs=[], sways=[], sway=None, loose=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
         return done
+
+    def __getitem__(self, on):
+        """Those of its triangles, with their points and all that is theirs: m[m.mat == 2], m["Iron"], m[low.part == 3]."""
+        self.right()
+        if isinstance(on, str):
+            if on not in self.mats:
+                raise Wrong(f"m[{on!r}]: there is no stuff of that name, there is {', '.join(self.mats)}")
+            on = self.mat == self.mats.index(on)
+        on = np.asarray(on)
+        if on.dtype == bool and on.shape != (len(self.f),) or on.ndim != 1 or on.dtype.kind not in "biu":
+            raise Wrong(f"m[on]: on is {on.shape} of {on.dtype}, and it says which triangles, ({len(self.f)},) of True and False, or their numbers")
+        if on.dtype != bool and len(on) and not -len(self.f) <= on.min() <= on.max() < len(self.f):
+            raise Wrong(f"m[on]: there are {len(self.f)} triangles, and on names {on.max() if on.max() >= len(self.f) else on.min()}")
+        f = self.f[on]
+        if not len(f):
+            raise Wrong("m[on]: none of its triangles is among those")
+        use, f = np.unique(f, return_inverse=True)
+        o = Mesh(self.v[use], f.reshape(-1, 3), mat=self.mat[on], mats=self.mats, bones=self.bones, **{k: np.asarray(x)[use] for k in ("c", "joints", "weights") if (x := getattr(self, k)) is not None},
+                 **{k: x[on] for k in ("uv", "n") if (x := getattr(self, k)) is not None}, _sure=True)
+        o.clips, o.lent, o.looks = self.clips, dict(self.lent), {k: x for k, x in self.looks.items() if (o.mat == self.mats.index(k)).any()} if set(self.looks) <= set(self.mats) else dict(self.looks)
+        o.shapes = {k: np.asarray(x)[..., use, :] for k, x in self.shapes.items()}
+        if self.sways:
+            o.sways, o.sway, o.loose = self.sways, self.sway[use], self.loose[use]
+        return o
+
+    __iter__ = None     # m[on] is no row of it
 
     def _only(self, on):
         """Its triangles where `on` says so, with all its points; None when there are none."""
@@ -10071,6 +10097,289 @@ def _moved(a, b, place, numbers, shapes):
         i = np.searchsorted(t, at + 1e-6, "right").clip(1) - 1 if s.get("interpolation") == "STEP" else None
         much.update({n: np.float32(np.interp(at, t, x[:, k]) if i is None else x[i, k]) for k, n in enumerate(names) if not (n.endswith("_mid") and n[:-4] in names)})
     return {"turn": turn, "move": move, "fps": fps, **({"shapes": much} if much else {}), **({"loop": True} if a.get("extras", {}).get("loop") else {})}
+
+
+# ---- what has to work
+def _spun(way, degrees):
+    """Turned about a line of length one, (.., 3, 3)."""
+    x, y, z = way
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    a = np.radians(np.asarray(degrees, np.float64))[..., None, None]
+    return np.eye(3) + np.sin(a) * k + (1 - np.cos(a)) * (k @ k)
+
+
+class _Went:
+    """What came of works.go(): hits, near, reach, wrong; print it."""
+    def __init__(self):
+        self.hits, self.near, self.reach, self.wrong, self._says = [], {}, {}, [], []
+
+    def __bool__(self):
+        """Nothing hits, and all is reached."""
+        return not self.wrong
+
+    def __repr__(self):
+        return "\n".join([*self.wrong, *self._says])
+
+
+class works:
+    """Parts that turn on a pin or slide, each a mesh where it lies: ra.works({"stock": a, "lever": b, "claw": c, "bolt": d}, pins={"lever": ((x, y, z), (1, 0, 0)), "claw": (..)},
+    slides={"bolt": (0, 1, 0)}, on={"claw": "lever"}). A pin: a place on its line and the line's way, right-handed; a slide: its way. on: what rides on what, a part with no pin of its own too (a knob on
+    a lever). A name with no mesh may have a pin or a slide, for one that does both: pins={"bolt": ..}, slides={"run": ..}, on={"bolt": "run"}.
+    w.go({"lever": 130})  what happens on the way; w.at({"lever": 90})  the whole as it is then, a mesh; w.view({"lever": [0, 60, 130]}, "left")  side by side; w.mesh  with a bone for each."""
+    def __init__(self, parts, pins=None, slides=None, on=None):
+        pins, slides, on = pins or {}, slides or {}, on or {}
+        if not isinstance(parts, dict) or not parts:
+            raise Wrong('works(parts) is {"stock": mesh, "lever": mesh, ..}')
+        for n, m in parts.items():
+            if not isinstance(m, Mesh):
+                raise Wrong(f"works: {n} is {type(m).__name__}, and each part is a mesh", "low[low.mat == 2] is some triangles of one")
+            if m.bones is not None:
+                raise Wrong(f"works: {n} has bones already, and here each part is stiff")
+            m.right()
+        self.parts, self.on, self._ways = dict(parts), dict(on), {}
+        known = [*parts, *(n for n in (*pins, *slides) if n in on.values())]
+        for what, l in (("pins", pins), ("slides", slides), ("on", on), ("on", dict.fromkeys(on.values()))):
+            for n in l:
+                if n not in known:
+                    raise Wrong(f"works: {what} has {n!r}, and there are {', '.join(known)}", "a name with no mesh is one that something else is on")
+        if two := [n for n in pins if n in slides]:
+            raise Wrong(f"works: {two[0]} has a pin and a slide", f'the slide under a name of its own, slides={{"{two[0]}_run": way}}, and on={{"{two[0]}": "{two[0]}_run"}}')
+        for n, x in pins.items():
+            try:
+                at, way = (_f64(y) for y in x)
+                good = at.shape == way.shape == (3,) and np.isfinite([at, way]).all() and np.linalg.norm(way) > 0
+            except (TypeError, ValueError):
+                good = False
+            if not good:
+                raise Wrong(f"works: the pin of {n} is ((x, y, z), (1, 0, 0)), a place on its line and the line's way")
+            self._ways[n] = (at, _one(way))
+        for n, x in slides.items():
+            x = _f64(x)
+            if x.shape != (3,) or not np.isfinite(x).all() or not np.linalg.norm(x) > 0:
+                raise Wrong(f"works: the slide of {n} is the way it goes, (0, 1, 0)")
+            self._ways[n] = (None, _one(x))
+        self._order, left = [], list(dict.fromkeys([*known]))
+        while left:
+            now = [n for n in left if on.get(n) is None or on[n] in self._order]
+            if not now:
+                raise Wrong(f"works: {' and '.join(left[:3])} are on each other")
+            self._order += now
+            left = [n for n in left if n not in now]
+        lo, hi = zip(*(m.bounds() for m in parts.values()))
+        self._size = float(np.linalg.norm(np.max(hi, 0) - np.min(lo, 0)))
+        says = []
+        for n, (at, way) in self._ways.items():
+            if at is not None and n in parts:
+                off = _f64(parts[n].v) - at
+                off = np.linalg.norm(off - (off @ way)[:, None] * way, axis=1)
+                if off.min() > .5 * np.linalg.norm(np.ptp(parts[n].v, axis=0)):
+                    says.append(f"works: the pin of {n} is at {_at(at)}, {_far(off.min())} from the nearest of it: it goes round that in the air")
+        self.told = _shown({"wrong": says} if says else {})
+
+    def _keys(self, moves, lists):
+        """Each move as a row of numbers, all as long."""
+        if not isinstance(moves, dict) or not moves:
+            raise Wrong('how they move is {"lever": 130, "bolt": .05}: degrees about a pin, metres along a slide')
+        o = {}
+        for n, x in moves.items():
+            if n not in self._ways:
+                raise Wrong(f"{n} does not move: there is {', '.join(self._ways) or 'no pin and no slide'}")
+            try:
+                x = _f64(x)
+            except (TypeError, ValueError):
+                x = _f64([[]])
+            if x.ndim > (1 if lists else 0) or not x.size or not np.isfinite(x).all():
+                raise Wrong(f"{n}: {'a number, (from, to), or as many as you like on the way' if lists else 'one number'}, {'degrees' if self._ways[n][0] is not None else 'metres'}")
+            if self._ways[n][0] is None and np.abs(x).max() > 20 * self._size:
+                raise Wrong(f"{n} slides {np.abs(x).max():g} metres, and all of it is {self._size:.2g} m long")
+            o[n] = np.atleast_1d(x)
+        return o
+
+    def _poses(self, rows, many):
+        """Where each part is, (many, 4, 4) by name."""
+        o = {}
+        for n in self._order:
+            x = np.tile(np.eye(4), (many, 1, 1))
+            if n in rows:
+                at, way = self._ways[n]
+                if at is None:
+                    x[:, :3, 3] = rows[n][:, None] * way
+                else:
+                    x[:, :3, :3] = _spun(way, rows[n])
+                    x[:, :3, 3] = at - x[:, :3, :3] @ at
+            up = self.on.get(n)
+            o[n] = x if up is None else o[up] @ x
+        return o
+
+    def _named(self, moves):
+        return ", ".join(f"{n} at {round(x) + 0:d}\u00b0" if self._ways[n][0] is not None else f"{n} at {x * 1e3:.3g} mm" for n, x in moves.items())
+
+    def go(self, moves, meant=(), reach=None, hair=None):
+        """All the way from how they lie, or from a to b, or through as many as you give, all at once, the one your hand moves first: w.go({"lever": 130, "claw": (0, -40)}). What goes into what is said: from where to where, how deep, and the place
+        on each as it was made. What touches where it touched at the start is no news (a pin in its hole), nor is meant=["pin", ("claw", "string")], a part or two. reach={"claw": "string"}: it is said if it does
+        not get there; either may be a place: {"claw": ((x, y, z) on it, "string" | (x, y, z))}. hair=: how deep is nothing, metres. Of two sheets with no thickness nothing is known.
+        o.hits [{"part", "into", "deep", "moves": where deepest, "at": which place that is then, "on": (on the one, on the other), "first": the same where they meet, "from": [(moves, moves), ..]}], o.near {(part, other): (metres, moves)} the narrowest place where it does not hit,
+        o.reach {"claw": (metres, moves)}; print(o) says all."""
+        keys, parts = self._keys(moves, True), list(self.parts)
+        keys = {n: np.r_[0, x] if len(x) == 1 else x for n, x in keys.items()}
+        rows = lambda s: {n: np.interp(s, np.linspace(0, 1, len(x)), x) for n, x in keys.items()}     # noqa: E731
+        hair = self._size / 2500 if hair is None else float(hair)
+        if not 0 < hair < self._size:
+            raise Wrong(f"go: hair is {hair:g}, and it is metres, over 0")
+        fine = self._size / 600
+        lots = _f64([[m.v[:, k].min() if c >> k & 1 else m.v[:, k].max() for k in range(3)] for m in self.parts.values() for c in range(8)]).reshape(-1, 8, 3)
+        goes = lambda o: np.stack([np.einsum("sij,cj->sci", o[n][:, :3, :3], lots[i]) + o[n][:, None, :3, 3] for i, n in enumerate(parts)], 1)      # noqa: E731
+        long_ = np.linalg.norm(np.diff(goes(self._poses(rows(np.linspace(0, 1, 721)), 721)), axis=0), axis=-1).sum(0).max()
+        wide = max([np.abs(np.diff(x)).sum() for n, x in keys.items() if self._ways[n][0] is not None], default=0)
+        many = int(min(max(long_ / fine, 2 * wide, 2) + 1, 6000))
+        went = rows(np.linspace(0, 1, many))
+        pose, where = self._poses(went, many), lambda i: {n: float(x[i]) for n, x in went.items()}
+        meshes, names = [m._arrays() for m in self.parts.values()], list(parts)
+        for a in meshes:
+            for k in set(a) - {"v", "f"}:
+                del a[k]
+        def body(x, of):
+            """The number of a part, or of a place on one as a grain of its own."""
+            if isinstance(x, str):
+                if x not in parts:
+                    raise Wrong(f"go: reach has {x!r}, and there are {', '.join(parts)}")
+                return parts.index(x)
+            try:
+                x = _f64(x)
+            except (TypeError, ValueError):
+                x = np.zeros(0)
+            if x.shape != (3,) or not np.isfinite(x).all():
+                raise Wrong('go: reach is {"claw": "string"}, or a place for either: {"claw": ((x, y, z) on it, (x, y, z))}')
+            v = np.float32([(1, 1, 1), (-1, -1, 1), (-1, 1, -1), (1, -1, -1)]) * hair * .02 + x
+            meshes.append({"v": v.astype(np.float32), "f": np.uint32([(0, 1, 3), (0, 2, 1), (0, 3, 2), (1, 2, 3)])})
+            names.append(of)
+            return len(names) - 1
+        pairs, want = [], {}
+        for n, x in (reach or {}).items():
+            if n not in parts:
+                raise Wrong(f"go: reach has {n!r}, and there are {', '.join(parts)}")
+            two = isinstance(x, (tuple, list)) and len(x) == 2
+            want[n] = len(pairs), x[1] if two else x
+            pairs.append((body(x[0], n) if two else parts.index(n), body(want[n][1], None), 2))
+        alone, both = set(), {frozenset((n, x)) for n, (_, x) in want.items() if isinstance(x, str)}
+        for x in [meant] if isinstance(meant, str) else meant:
+            for n in [x] if isinstance(x, str) else x:
+                if n not in parts:
+                    raise Wrong(f"go: meant has {n!r}, and there are {', '.join(parts)}")
+            (alone.add if isinstance(x, str) else both.add)(x if isinstance(x, str) else frozenset(x))
+        deep = {n: sum(x in keys for x in (n, *self._over(n))) for n in parts}
+        for i, a in enumerate(parts):
+            for k, b in enumerate(parts[:i]):
+                if {a, b} & alone or frozenset((a, b)) in both:
+                    continue
+                rel = np.linalg.inv(pose[b]) @ pose[a]
+                if np.abs(np.einsum("sij,cj->sci", (rel - np.eye(4))[:, :3, :3], lots[i]) + rel[:, None, :3, 3]).max() > hair * .1:
+                    pairs.append((i, k, 1) if deep[a] >= deep[b] else (k, i, 1))
+        o = _Went()
+        if not pairs:
+            o._says.append("nothing else is beside it, or all that is, is meant")
+            return o
+        still = np.tile(np.eye(4), (many, 1, 1))
+        steps = np.stack([still if n is None else pose[n] for n in names], 1)[:, :, :3].reshape(many, len(names), 12)
+        g = _job("turns", [*meshes, {"pose": steps, "pair": np.int64(pairs)}], hair=hair, fine=fine)["arrays"]
+        for (i, k, what), (first, worst, near, got), into in zip(pairs, g["is"], g["in"].reshape(len(pairs), many)):
+            a, b = names[i], names[k]
+            then = lambda x: (lambda s: (where(s), (pose[a][s] @ np.r_[x[2:5], 1])[:3]))(int(x[0]))      # noqa: E731
+            if what == 2:
+                n, to = next((n, x) for n, (j, x) in want.items() if pairs[j] == (i, k, what))
+                if got[0] < 0:
+                    continue
+                o.reach[n] = float(got[1]), then(got)[0]
+                to = to if isinstance(to, str) else _at(to)
+                if got[1] > 2 * hair:
+                    o.wrong.append(f"{n} does not reach {to}: nearest with {self._named(then(got)[0])}, and {_far(got[1])} off; there {n}'s {_at(got[2:5])} is at {_at(then(got)[1])}")
+                else:
+                    o._says.append(f"{n} reaches {to} with {self._named(then(got)[0])}")
+            elif worst[0] >= 0:
+                on = np.flatnonzero(into)
+                spans = np.split(on, np.flatnonzero(np.diff(on) > 1) + 1)
+                o.hits.append({"part": a, "into": b, "deep": float(worst[1]), "moves": then(worst)[0], "from": [(where(x[0]), where(x[-1])) for x in spans], "at": then(worst)[1],
+                               "first": (first[2:5].copy(), first[5:8].copy()), "on": (worst[2:5].copy(), worst[5:8].copy())})
+            elif near[0] >= 0:
+                o.near[a, b] = float(near[1]), then(near)[0]
+        o.hits.sort(key=lambda h: -h["deep"])
+        lead = next((n for n in went if np.ptp(went[n]) > 0), next(iter(went)))        # the first named is the hand's
+        says = lambda x: self._named({lead: x[lead]})[len(lead) + 4:]      # noqa: E731
+        for h in o.hits:
+            b, spans = h["into"], [f"{says(x)} to {says(y)}" if says(x) != says(y) else says(x) for x, y in h["from"]]
+            o.wrong.append(f"{h['part']} goes into {b} with {lead} at {' and '.join(spans[:3])}{' ..' if len(spans) > 3 else ''}: first its {_at(h['first'][0])} in {b}'s {_at(h['first'][1])}, as made; "
+                           f"{_far(h['deep'])} deep with {self._named(h['moves'])}, its {_at(h['on'][0])} in {b}'s {_at(h['on'][1])}")
+        if not o.wrong:
+            o._says.append("nothing goes into anything on the whole way")
+        for (a, b), (far, at) in sorted(o.near.items(), key=lambda x: x[1][0])[:6]:
+            if far < .1 * self._size:
+                o._says.append(f"{a} goes by {b}, {_far(far)} off with {self._named(at)}" if far > hair else f"{a} touches {b} with {self._named(at)}")
+        # What is worst; all stands in o.wrong.
+        _shown({"wrong": [*o.wrong[:5], *([f"go: {len(o.wrong) - 5} more in o.wrong"] if len(o.wrong) > 5 else [])]})
+        return o
+
+    def _over(self, n):
+        """What it is on, and what that is on."""
+        while (n := self.on.get(n)) is not None:
+            yield n
+
+    def at(self, moves):
+        """All of it as it is then, one still mesh: to look at, or to write."""
+        rows = self._keys(moves, False)
+        o, all_ = self._poses(rows, 1), None
+        for n, m in self.parts.items():
+            x = o[n][0]
+            m = m.copy(v=(_f64(m.v) @ x[:3, :3].T + x[:3, 3]).astype(np.float32), n=None if m.n is None else (_f64(m.n) @ x[:3, :3].T).astype(np.float32), t=None)
+            all_ = m if all_ is None else all_ + m
+        return all_
+
+    def view(self, moves, view=None, near=None, **options):
+        """The picture of it then, as m.view() draws it; lists: one beside the other, all from one place: w.view({"lever": [0, 60, 130]}, "left", near=[x, y, z, .3])."""
+        rows = self._keys(moves, True)
+        many = max(len(x) for x in rows.values())
+        for n, x in rows.items():
+            if len(x) not in (1, many):
+                raise Wrong(f"view: {n} has {len(x)} places and another has {many}")
+        all_ = [self.at({n: x[i % len(x)] for n, x in rows.items()}) for i in range(many)]
+        if near is None and many > 1:
+            lo, hi = np.min([m.v.min(0) for m in all_], 0), np.max([m.v.max(0) for m in all_], 0)
+            near = [*((lo + hi) / 2).tolist(), float(np.linalg.norm(hi - lo))]
+        if many > 1 and not isinstance(near, str) and np.shape(near) in ((3,), (4,), (6,)):
+            # near looks at the skin nearest to a place, which moves: a grain at the place itself keeps all of them in step.
+            grain = next(iter(self.parts.values()))[[0]]
+            grain.v = np.float32((grain.v - grain.v.mean(0)) / max(np.ptp(grain.v, axis=0).max(), 1e-9) * self._size * 1e-5 + _f64(near)[:3])
+            all_ = [m + grain for m in all_]
+        return np.concatenate([m.view(view, **({} if near is None else {"near": near}), **options) for m in all_], 1)
+
+    @property
+    def mesh(self):
+        """All of it in one mesh with a bone for each that moves, which stands on its pin and has the pin's way, or the slide's, as its own x: w.mesh.write("SK_Bow.glb"), .posed({"lever": (130, 0, 0)})."""
+        base = "root" if "root" not in self._order else "base"
+        names = [base, *(n for n in self._order if n in self._ways)]
+        up, at, turn = [-1], [(0, 0, 0)], [(0, 0, 0, 1)]
+        holds = lambda n: next((x for x in (n, *self._over(n)) if x in self._ways), base)        # noqa: E731
+        for n in names[1:]:
+            p, way = self._ways[n]
+            if p is None:       # a slide's own place is the middle of what is on it
+                p = np.mean([np.mean(m.bounds(), 0) for k, m in self.parts.items() if n in (k, *self._over(k))] or [(0, 0, 0)], 0)
+            side = np.eye(3)[np.abs(way).argmin()]
+            z = _one(np.cross(way, side))
+            up.append(names.index(holds(self.on[n])) if n in self.on else 0)
+            at.append(p)
+            turn.append(_turn(np.stack([way, np.cross(z, way), z], 1)))
+        b, all_ = Bones(names, up, at, turn), None
+        for n, m in self.parts.items():
+            m = m.copy(bones=b, joints=np.full((len(m.v), 4), names.index(holds(n))), weights=np.tile(np.float32([1, 0, 0, 0]), (len(m.v), 1)))
+            all_ = m if all_ is None else all_ + m
+        return all_
+
+
+def _at(p):
+    return f"({', '.join(f'{x:.3f}' for x in np.asarray(p, float) + 0.)})"
+
+
+def _far(x):
+    return f"{x * 1e3:.2g} mm" if x < .1 else f"{x * 1e2:.3g} cm" if x < 1 else f"{x:.3g} m"
 
 
 def read(path):

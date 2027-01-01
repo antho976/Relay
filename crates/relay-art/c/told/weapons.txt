@@ -1,5 +1,5 @@
-Ready arms, outside only; your own: a sheet or loft with a ground edge (solids, sculpt). A kind or an option it has not is answered with all there are.
-The hand is at the origin; up +Z; it strikes and shoots to +X, its broad side to -Y.
+Ready arms, outside only; your own: a sheet or loft with a ground edge (solids, sculpt). A wrong kind or option is answered with all there are.
+The hand at the origin; up +Z; strikes and shoots to +X, broad side to -Y.
 ```
 axe = forge.axe("bearded", dress="fine")
 a = Asset("SM_Axe")
@@ -14,6 +14,6 @@ forge.hold(f, kit)  in a Figure's hand, once it has a body; hand="left", both=Fa
   forge.hold(f, bat, mats="Ash", at=(0, 0, .12) where it is held, both=(0, 0, .02) and by the other hand)
 forge.scabbard(sword, hang="hanger"), forge.pouch(), forge.flask(), forge.quiver(): f.add(it, at="pelvis@95"), on the back at="spine_05:.4@180"
 forge.rig(f, kit)  a bow, a crossbow on a Figure of its own, with bones and clips   forge.grips(kit)  where hands hold it   forge.moving(kit)  its moving parts
-f.gun("rifle", stock="skeleton", finish="tan", fit=["reddot", "foregrip"], wear="worn", still="SM_Rifle")  a whole one, painted, with bones, clips, sockets, lods
+f.gun("rifle", stock="skeleton", finish="tan", fit=["reddot", "foregrip"], wear="worn", still="SM_Rifle")  whole, painted, bones, clips, sockets, lods
   g = forge.gun("revolver", grip="ivory")  a kit that does not move   forge.fitting("scope", on="rifle")  one part alone
-  origin where the right hand closes; muzzle to -Y. In a hand forge.hold(f, g); it aims, fires, reloads with c.wield() and f.moves(): moves
+  origin where the right hand closes; muzzle to -Y. In a hand forge.hold(f, g); it aims, fires, reloads: c.wield(), f.moves(): moves
