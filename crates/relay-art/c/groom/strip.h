@@ -4,10 +4,10 @@
 #include "groom/in.h"
 
 // ---- sheet.c: hairs drawn as lines, each pixel with its colour, how much is there, how much light gets to it, whose hair it is and its ways
-/// What a hair is drawn with. lean: which way its lock is round there, -1 to 1 across.
-typedef struct { V3 color, glow; float light, id, rough, lean; } GroomInk;
-/// Light, hair, roughness, the way out to the side, and how far across the picture it goes on its way down.
-typedef struct { float c[5]; } GroomMore;
+/// What a hair is drawn with. lean: which way its lock is round there, -1 to 1 across. tilt: how far its face is turned along it, as a slope.
+typedef struct { V3 color, glow; float light, id, rough, lean, tilt; } GroomInk;
+/// Light, hair, roughness, the way out to the side, how far across the picture it goes on its way down, and the way out along it.
+typedef struct { float c[6]; } GroomMore;
 LIST(GroomMore, GroomMores);
 /// long_: how long a pixel is over how wide, on the strip it is laid on. glow: the light it gives itself; empty where none does.
 typedef struct { Mem *m; size_t wide, high; V3s color, glow; Floats there; GroomMores more; float long_; } GroomSheet;
@@ -17,7 +17,6 @@ LIST(GroomSpot, GroomSpots);
 static inline float bright_of(V3 c) { return 0.2126f * c.c[0] + 0.7152f * c.c[1] + 0.0722f * c.c[2]; }
 static inline float seen_of(float c) { return c <= .0031308f ? c * 12.92f : 1.055f * powf(c, 1.f / 2.4f) - .055f; }      // render's material_to_srgb
 static inline uint8_t byte_of(float x) { x = withinf(x, 0.f, 1.f) * 255.f + 0.5f; return x > 0.f ? (uint8_t)x : 0; }
-static inline float fract(float x) { return x - truncf(x); }
 /// A place on it as a mesh says it: `x` across, `v` down from its top.
 static inline V2 spot_uv(const GroomSpot *s, float x, float v) {
     float a = ((float)s->x + 1.f + withinf(x, 0.f, 1.f) * ((float)s->wide - 2.f)) / (float)s->side, b = ((float)s->y + 1.f + withinf(v, 0.f, 1.f) * ((float)s->high - 2.f)) / (float)s->side;
@@ -28,6 +27,9 @@ size_t groom_room(GroomSpots *at);
 GroomSheet groom_sheet_new(Mem *m, size_t wide, size_t high);
 void groom_sheet_ground(GroomSheet *s, V3 color, float light);
 /// A piece of hair, `half` as wide as it is, over what is there; `much`: how much of what is behind it hides.
+/// What half a line's width, in pixels for one that runs straight down, is times for one from a to b on a picture whose pixels are `pixel` metres wide and high: where
+/// they are four times as high as wide, one that crosses is otherwise drawn up to four times too thick.
+float groom_sheet_aslant(V2 a, V2 b, V2 pixel);
 void groom_sheet_line(GroomSheet *s, V2 a, V2 b, float half, float much, const GroomInk *ink);
 void groom_sheet_lit(GroomSheet *s, float want);
 void groom_sheet_thin(GroomSheet *s, const V2 at[3], const float left[3]);

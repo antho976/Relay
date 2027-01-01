@@ -255,7 +255,7 @@ static bool layer_under(const Mesh *m, const char *name, size_t many) { const La
 /// A hand: of each finger one to three bones, where each is and where the last ends, and its skin by places in the hand's own.
 static bool hand_sound(const Hand *h, size_t n) {
     const size_t skin = h->skin.n;
-    bool ok = h->joint < n && under(h->inside.p, h->inside.n, skin) && (!h->tris.n || under(h->tris.p[0].v, h->tris.n * 3, skin));
+    bool ok = h->joint < n && h->k > 0.f && h->k < 1e6f && h->long_ > 0.f && h->long_ < 1e6f && under(h->inside.p, h->inside.n, skin) && (!h->tris.n || under(h->tris.p[0].v, h->tris.n * 3, skin));
     for (int d = 0; d < 5 && ok; d++) {
         const Finger *f = &h->digits[d];
         ok = f->is ? f->joints.n > 0 && f->joints.n < 4 && f->at.n == f->joints.n + 1 : !f->joints.n;

@@ -53,15 +53,19 @@ GroomSheet groom_sheet_new(Mem *m, size_t wide_, size_t high) {
     SIZED(m, s.color, n);
     SIZED(m, s.there, n);
     SIZED(m, s.more, n);
-    FILL(s.more, ((GroomMore){{1.f, 0.5f, 0.5f, 0.f, 0.f}}));
+    FILL(s.more, ((GroomMore){{1.f, 0.5f, 0.5f, 0.f, 0.f, 0.f}}));
     return s;
 }
 void groom_sheet_ground(GroomSheet *s, V3 color, float light) {
     FILL(s->color, color);
     FILL(s->there, 1.f);
-    FILL(s->more, ((GroomMore){{light, 0.5f, 0.6f, 0.f, 0.f}}));
+    FILL(s->more, ((GroomMore){{light, 0.5f, 0.6f, 0.f, 0.f, 0.f}}));
 }
 static inline float mix_(float a, float b, float t) { return a + (b - a) * t; }
+float groom_sheet_aslant(V2 a, V2 b, V2 pixel) {
+    const float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = hypotf(x, y) * pixel.c[1];
+    return l > 1e-12f ? hypotf(x * pixel.c[0], y * pixel.c[1]) / l : 1.f;
+}
 void groom_sheet_line(GroomSheet *s, V2 a, V2 b, float half, float much, const GroomInk *ink) {
     float d[2] = {b.c[0] - a.c[0], b.c[1] - a.c[1]};
     bool down = fabsf(d[1]) >= fabsf(d[0]);
@@ -107,6 +111,7 @@ void groom_sheet_line(GroomSheet *s, V2 a, V2 b, float half, float much, const G
             w[2] = mix_(w[2], ink->rough, c);
             w[3] = mix_(w[3], lean, c);
             w[4] = mix_(w[4], run, c);
+            w[5] = mix_(w[5], ink->tilt, c);
         }
     }
 }
@@ -157,11 +162,11 @@ void groom_sheet_fill(GroomSheet *s) {
         for (size_t i = 0; i < w; i++) {
             float t = there[i];
             for (int k = 0; k < 3; k++) r.c.c[k] += color[i].c[k] * t;
-            for (int k = 0; k < 5; k++) r.m.c[k] += more[i].c[k] * t;
+            for (int k = 0; k < 6; k++) r.m.c[k] += more[i].c[k] * t;
             r.t += t;
         }
         for (int k = 0; k < 3; k++) all.c.c[k] += r.c.c[k];
-        for (int k = 0; k < 5; k++) all.m.c[k] += r.m.c[k];
+        for (int k = 0; k < 6; k++) all.m.c[k] += r.m.c[k];
         all.t += r.t;
         AT(rows, y) = r;
     }
@@ -172,14 +177,14 @@ void groom_sheet_fill(GroomSheet *s) {
         V3 c;
         GroomMore m;
         for (int k = 0; k < 3; k++) c.c[k] = of_row(r, &all, r->c.c[k], all.c.c[k], t);
-        for (int k = 0; k < 5; k++) m.c[k] = k == 3 ? 0.f : of_row(r, &all, r->m.c[k], all.m.c[k], t);
+        for (int k = 0; k < 6; k++) m.c[k] = k == 3 || k == 5 ? 0.f : of_row(r, &all, r->m.c[k], all.m.c[k], t);
         V3 *color = SPAN(s->color, y * w, w);
         GroomMore *more = SPAN(s->more, y * w, w);
         const float *there = SPAN(s->there, y * w, w);
         for (size_t i = 0; i < w; i++) {
             float x = leastf(there[i], 1.f);
             for (int k = 0; k < 3; k++) color[i].c[k] = mix_(c.c[k], color[i].c[k], x);
-            for (int k = 0; k < 5; k++) more[i].c[k] = mix_(m.c[k], more[i].c[k], x);
+            for (int k = 0; k < 6; k++) more[i].c[k] = mix_(m.c[k], more[i].c[k], x);
         }
     }
     mem_close(&own);
@@ -227,7 +232,7 @@ static void pixels_of(void *of, size_t from, size_t to) {
         for (int k = 0; k < 3; k++) c[i * 4 + k] = byte_of(seen_of(color[i].c[k]));
         c[i * 4 + 3] = byte_of(there[i]);
         float x = withinf(w[3] * 0.8f, -0.9f, 0.9f);
-        V3 way = unit(v3(x, 0.f, sqrtf(1.f - x * x)));
+        V3 way = unit(v3(x, w[5], sqrtf(1.f - x * x)));
         for (int k = 0; k < 3; k++) v[i * 3 + k] = byte_of(way.c[k] * 0.5f + 0.5f);
         o[i * 3] = byte_of(w[0]);
         o[i * 3 + 1] = byte_of(w[2] * (0.8f + 0.4f * w[1]));

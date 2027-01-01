@@ -34,6 +34,10 @@
 #include "groom/sway.h"
 #include "tex/vec.h"
 #include "model/npz.h"
+#define chance chance_of                                        // person.h has one too
+#include "groom/strip.h"
+#include "file/png.h"
+#undef chance
 
 static size_t made, refused, strands;
 /// What lets rows fall here: they hang as they grew, each bone a little turned in every frame.
@@ -419,6 +423,9 @@ static void swathed(Mem *m, const Figure *f, const GroomWith *with) {
         const GroomSwathes *x = l;
         if (i == 3) { if (x->side || x->tris.n || x->many) bad("hair of bodies that have no room"); continue; }
         if (x->tris.n > tris || x->tris.n * 10 < tris * 8) bad("a body of hair has not the triangles it may have");
+        int low = 255, high = 0;
+        for (size_t q = 1; q < x->normal.n; q += 3) { low = AT(x->normal, q) < low ? AT(x->normal, q) : low; high = AT(x->normal, q) > high ? AT(x->normal, q) : high; }
+        if (low > 115 || high < 140) bad("combed hairs all throw the light the same way along themselves");
         if (x->many != 700 || x->hairs.counts.n != 700) bad("not the hairs of a body that were asked for");
         for (size_t q = 0; q < x->at.n; q++) if (!isfinite(len(AT(x->at, q)))) bad("a strip on a body that is nowhere");
         for (size_t q = 0; q < x->hairs.at.n; q++) if (!isfinite(len(AT(x->hairs.at, q)))) bad("a hair of a body that is nowhere");
@@ -544,7 +551,9 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
 /// one, and more triangles than it can use. Within its triangles, each corner somewhere, alike on one thread and on many.
 static void cropped(Mem *m, unsigned threads) {
     static const struct { size_t many, k, tris; float length; int odd; bool alone; } ASKS[] = {{6000, 6, 4000, 0.012f, 0, false}, {3000, 9, 9000, 0.2f, 0, false}, {2000, 4, 2000, 0.0017f, 0, true}, {800, 12, 40000, 0.05f, 0, true}, {900, 3, 300, 0.f, 0, false}, {900, 5, 900, 0.01f, 1, false}, {900, 5, 900, 0.01f, 2, false}, {3000, 9, 3000, 0.06f, 2, false}, {1, 2, 1, 0.001f, 0, true}, {1, 2, 0, 0.01f, 0, false}, {40, 2, 3, 0.01f, 0, false}};
-    for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) {
+    // As people's hair, and as fur.
+    for (size_t i_ = 0; i_ < 2 * sizeof ASKS / sizeof *ASKS; i_++) {
+        const size_t i = i_ / 2;
         const size_t many_ = SPOT(ASKS, i).many, k = SPOT(ASKS, i).k, tris = SPOT(ASKS, i).tris;
         GroomHairs h = {.n = k};
         for (size_t q = 0; q < many_; q++) {
@@ -566,7 +575,7 @@ static void cropped(Mem *m, unsigned threads) {
         // One bent back into itself is a curl; one that only bows is none, nor is what is short.
         if ((groom_curls(&h) > 0.25f) != (SPOT(ASKS, i).odd == 2 && SPOT(ASKS, i).length > 0.03f)) bad("curls are not told from hair that only bends");
         GroomWefts w[2];
-        for (unsigned t = 0; t < 2; t++) w[t] = groom_crop(m, &h, &(GroomWeftWith){.tris = tris, .seed = 5, .threads = t ? threads : 1});
+        for (unsigned t = 0; t < 2; t++) w[t] = groom_crop(m, &h, &(GroomWeftWith){.tris = tris, .seed = 5, .threads = t ? threads : 1, .fur = i_ % 2});
         if (w->tris.n > tris || (many_ > 1000 && !SPOT(ASKS, i).alone && w->tris.n * 4 < tris * 3)) bad("hair beyond its triangles, or far too little");
         if (SPOT(ASKS, i).alone && w->cards != many_) bad("hairs that are few enough do not each stand alone");
         if (w->uv.n != 3 * w->tris.n || w->n.n != w->uv.n || (w->tris.n && w->files.n < 3)) bad("hair without its pictures");
@@ -575,6 +584,25 @@ static void cropped(Mem *m, unsigned threads) {
         for (size_t f = 0; alike && f < w->files.n; f++) alike = AT(w[1].files, f).png.n == AT(w->files, f).png.n && !memcmp(AT(w[1].files, f).png.p, AT(w->files, f).png.p, AT(w->files, f).png.n);
         if (!alike) bad("hair is not alike on one thread and on many");
     }
+}
+/// A hair has one way along itself, another than the next one's, and bends a little: its light is its own. One that says none lies level, and so does what is between them.
+static void tilted(Mem *m) {
+    for (int i = 0; i < 3; i++) {
+        GroomSheet s = groom_sheet_new(m, 32, 32);
+        const GroomInk ink = {.color = v3(.4f, .3f, .2f), .light = 1.f, .id = .5f, .rough = .46f, .tilt = i == 1 ? .4f : i ? -.4f : 0.f};
+        groom_sheet_line(&s, (V2){{16.f, 0.f}}, (V2){{16.f, 32.f}}, 3.f, 1.f, &ink);
+        groom_sheet_fill(&s);
+        const GroomPics p = groom_sheet_pictures(m, &s, 1);
+        Png seen = {0};
+        Wrong w = {0};
+        if (!png_rgba(m, AT(p, GROOM_NORMAL).png.p, AT(p, GROOM_NORMAL).png.n, &seen, &w)) bad(w.why);
+        const int on = AT(seen.px, (16 * 32 + 16) * 4 + 1), off = AT(seen.px, (16 * 32 + 2) * 4 + 1);
+        if (i == 0 ? on < 127 || on > 128 : i == 1 ? on < 165 : on > 90) bad("a hair does not lie along itself as it is said to");
+        if (off < 126 || off > 129) bad("what is between hairs is turned as they are");
+    }
+    float least_ = 9.f, most_ = -9.f;
+    for (uint32_t i = 0; i < 400; i++) { const float t = tilt_of(luck_of(3, i, 9), .5f, 1.f, .8f); least_ = leastf(least_, t); most_ = mostf(most_, t); }
+    if (most_ > .49f || least_ < -.49f || most_ < .35f || least_ > -.35f) bad("hairs are turned along themselves too far, or all alike");
 }
 /// Wool under a short coat: over all that is dense, among its triangles, none where the coat runs out, on both sides of a thread the same; none on a body too large for its pictures.
 static void woolled(Mem *m, unsigned threads) {
@@ -653,6 +681,57 @@ static void edged(Mem *m) {
         }
         near_ /= (double)nears; deep /= (double)deeps;
         if (deep < 0.00999 || (way && near_ > 0.5 * deep)) bad("a coat that does not thin out where it ends, or does where it does not");
+    }
+}
+/// Where a skin's triangles make steps of the line a coat ends on, its hair runs out along a smoother one: what stands out of it is shorter than what lies as far in on a straight one, and none grows on bare points.
+static void stepped(Mem *m) {
+    enum { SIDE = 80, TOOTH = 3 };
+    double out_[2] = {0., 0.};
+    for (int steps = 0; steps < 2; steps++) {
+        GroomOwn o = {0};
+        Floats was = {0};
+        for (int y = 0; y <= SIDE; y++) for (int x = 0; x <= SIDE; x++) {
+            PUSH(m, o.at, v3(0.002f * (float)x, 0.002f * (float)y, 0.f));
+            const bool hair = y >= 30 + (steps && x / TOOTH % 2 ? 2 * TOOTH : 0);
+            PUSH(m, o.length, hair ? 0.012f : 0.f);
+            PUSH(m, was, hair ? 1.f : 0.f);
+        }
+        for (uint32_t y = 0; y < SIDE; y++) for (uint32_t x = 0; x < SIDE; x++) { const uint32_t p = y * (SIDE + 1) + x, q = p + SIDE + 1; PUSH(m, o.tris, ((Tri){{p, p + 1, q + 1}})); PUSH(m, o.tris, ((Tri){{p, q + 1, q}})); }
+        GroomEdge e;
+        groom_edge(m, &o, -1.f, 3, &e);
+        size_t n = 0;
+        for (size_t v = 0; v < was.n; v++) {
+            if (AT(was, v) <= 0.f && AT(o.length, v) > 0.f) bad("hair in the notch of a stepped end");
+            const size_t x = v % (SIDE + 1), y = v / (SIDE + 1);
+            if (y >= 31 && y < 34 && x % (2 * TOOTH) == 1 && x > 12 && x < SIDE - 12) { SPOT(out_, steps) += (double)AT(e.in, v); n++; }
+        }
+        SPOT(out_, steps) /= (double)n;
+    }
+    if (!(out_[1] < 0.6 * out_[0])) bad("a coat's end keeps the steps of its skin's triangles");
+}
+/// A hair is as thick whichever way it crosses its picture, also where that has fewer pixels along than across; and only a short coat is let go of its locks where it ends: a longer one lies as a net, also if short tufts stand before it on the bare skin.
+static void unwebbed(Mem *m) {
+    static const V2 WAYS[] = {{{0.f, 50.f}}, {{20.f, 40.f}}, {{60.f, 40.f}}, {{120.f, 5.f}}};
+    const V2 pixel = {{0.00009f, 0.00036f}};
+    for (size_t i = 0; i < sizeof WAYS / sizeof *WAYS; i++) {
+        GroomSheet s = groom_sheet_new(m, 160, 80);
+        const V2 a = {{12.f, 12.f}}, b = {{12.f + SPOT(WAYS, i).c[0], 12.f + SPOT(WAYS, i).c[1]}};
+        groom_sheet_line(&s, a, b, 4.f * groom_sheet_aslant(a, b, pixel), 1.f, &(GroomInk){.color = v3(1.f, 1.f, 1.f)});
+        double on = 0.;
+        for (size_t p = 0; p < s.there.n; p++) on += (double)AT(s.there, p) * (double)(pixel.c[0] * pixel.c[1]);
+        const double wide = on / hypot((double)(SPOT(WAYS, i).c[0] * pixel.c[0]), (double)(SPOT(WAYS, i).c[1] * pixel.c[1]));
+        if (fabs(wide / (double)(8.f * pixel.c[0]) - 1.) > 0.06) bad("a hair is thicker the more it crosses its picture");
+    }
+    for (int long_ = 0; long_ < 2; long_++) {
+        enum { SIDE = 60 };
+        GroomOwn o = {0};
+        for (int y = 0; y <= SIDE; y++) for (int x = 0; x <= SIDE; x++) { PUSH(m, o.at, v3(0.002f * (float)x, 0.002f * (float)y, 0.f)); PUSH(m, o.length, y < 20 ? 0.f : !long_ ? 0.012f : y < 28 ? 0.009f : y == 28 ? 0.f : 0.06f); }
+        for (uint32_t y = 0; y < SIDE; y++) for (uint32_t x = 0; x < SIDE; x++) { const uint32_t p = y * (SIDE + 1) + x, q = p + SIDE + 1; PUSH(m, o.tris, ((Tri){{p, p + 1, q + 1}})); PUSH(m, o.tris, ((Tri){{p, q + 1, q}})); }
+        GroomEdge e;
+        groom_edge(m, &o, -1.f, 3, &e);
+        float fine = 0.f;
+        for (size_t v = 0; v < o.fine.n; v++) fine = mostf(fine, AT(o.fine, v));
+        if (long_ ? fine > 0.01f : fine < 0.99f) bad("a long coat with short tufts before it is let go of its locks where it ends, or a short one is not");
     }
 }
 /// A coat of single hairs by numbers on a plain ball, and the cards made of them: rings, waves, silk, hair a hand long, bare places, triangles without a size;
@@ -780,7 +859,7 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m); tilted(m); stepped(m); unwebbed(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

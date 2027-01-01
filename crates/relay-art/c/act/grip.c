@@ -121,6 +121,8 @@ static Bits cloud(Mem *m, const GripThing *t, V3 at, float r) {
     float fine = r / 7.f;
     Bits out = {0};
     Pieces todo = {0};
+    // Of no size nothing is ever fine enough: each half is halved again, forty times over.
+    if (!(r > 0.f)) return out;
     for (size_t i = 0; i < t->tree.tris.n; i++) PUSH(m, todo, (Piece){t->tree.tris.p[i], 0});
     while (todo.n) {
         Piece q = todo.p[--todo.n];

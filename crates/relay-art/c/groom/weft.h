@@ -11,7 +11,7 @@ typedef struct { Mesh on; V3s up; Floats much; } GroomGround;
 /// wool: for strips of hairs, what its wool lies on (wool.h), which is among `tris`; NULL for none.
 /// coat: it is an animal's, grown by numbers: soft where it begins (crop.h).
 /// skin: what strips of hairs (crop.h) are not to lie in, NULL where nobody knows.
-typedef struct { size_t tris; uint32_t seed; unsigned threads; const Mesh *under, *skin; const GroomGround *wool; bool coat; } GroomWeftWith;
+typedef struct { size_t tris; uint32_t seed; unsigned threads; const Mesh *under, *skin; const GroomGround *wool; bool coat, fur; } GroomWeftWith;
 /// uv and n by corner; the pictures `side` wide and high; cards: how many; asks: triangles it would need to lie as close as its hair asks, 0 when it does; apart: how far they stand from each other, metres;
 /// covers: of strips alone, how many times over they lie on the skin that its hairs hide, 0 where those let it be seen.
 typedef struct { V3s at, n; V2s uv; Tris tris; GroomPics files; size_t side, cards, asks; float apart, covers; } GroomWefts;

@@ -11,11 +11,12 @@ enum { MOST_SEGS = 8, STEPS = 12, WHATS = 13, SHORT_TILES = 140, LONG_TILES = 32
 #define OVER_ 2.6f                                             /* so many times over its strips hide the skin: with more strips each is more open */
 #define FULL_ 0.5f                                            /* so many times as wide as it is are all hairs of a strip, side by side: shut it is a feather */
 #define SHORT_FULL_ 0.85f                                       /* and a short one no more than so, if its own hairs would shut it */
+#define COARSE_ 0.8f                                           /* pixels of a picture to a tenth of a mm of its strip */
 #define LIT_ 1.8f                                              /* as weft.c: light goes from hair to hair, and less of it from strip to strip */
 /// at, way, tip: the middle of its roots, and from there to the middle and to the end of its hairs; before: how far behind the middle of its roots the first one stands.
 typedef struct { V3 at, up, way, tip, line[MOST_SEGS + 1], side[MOST_SEGS + 1]; float half[MOST_SEGS + 1], long_, before, what[WHATS]; uint32_t first, n, tile, segs; bool loose, long_one; } Card;
 LIST(Card, Cards);
-typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed, full[2]; bool coat, last, locks, curly; GroomSheets sheets; } Work;    // long_one: of one lock (skein.h); locks: there are such
+typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed, full[2]; bool coat, last, locks, curly, fur; GroomSheets sheets; } Work;    // long_one: of one lock (skein.h); locks: there are such
 
 /// Whether its picture has as many hairs as fill it. A short strip filled is a tuft and a coat of them is spotted: that has its own hairs alone, as far as they lie.
 static bool filled(const Work *w, const Card *c) { (void)w; return c->long_one || c->long_ > 0.035f; }
@@ -396,10 +397,12 @@ static void draw_some(void *of, size_t from, size_t to) {
             const uint32_t like = is->with == x ? x : AT(w->own, c->first + least_of(place((double)(luck_of(w->seed, (uint32_t)o * 13 + x, 77) * (float)c->n)), c->n - 1));
             const float long_ = is->with == x ? AT(w->long_, x) : mix(AT(w->long_, x), AT(w->long_, is->with), is->part), id = luck_of(w->seed, x * 7 + (uint32_t)o, 9);
             const float begins = dot(sub(is->with == x ? p[0] : lerp(p[0], p2[0], is->part), c->at), flat), up = ((float)o + 0.5f) / (float)order.n;
+            // What is longer than its strip comes to a point where that ends, and is not cut off there.
+            const float reach = w->fur ? withinf((c->long_ - begins) / mostf(long_, 1e-9f), 0.3f, 1.f) : 1.f;
             const size_t steps = (k - 1) * 3;
             V2 was = {{0.f, 0.f}};
             for (size_t j = 0; j <= steps; j++) {
-                const float v = (float)j / (float)steps, u = v - 0.5f / (float)steps, along = begins + v * long_;
+                const float to_ = (float)j / (float)steps, v = reach * to_, u = to_ - 0.5f / (float)steps, along = begins + v * long_;
                 V3 at, side, mine = line_curve(p, k, 1.f, v);
                 float half;
                 if (is->with != x) mine = lerp(mine, line_curve(p2, k, 1.f, v), is->part);
@@ -410,11 +413,12 @@ static void draw_some(void *of, size_t from, size_t to) {
                 if (j && now.c[1] < (float)s->high - 1.f && !(c->long_one && u < 0.16f * sq(luck_of(w->seed, x * 5 + (uint32_t)o, 79)))) {
                     // Little light gets down to where they grow.
                     const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), deep = mix(1.f, mix(c->long_one ? 0.58f : 0.7f, c->long_one ? 1.25f : 1.2f, ease(1.5f * u)) * mix(0.8f, 1.22f, up) * (c->long_one ? mix(0.5f, 1.5f, id) * mix(0.55f, 1.f, ease(9.f * u)) : mix(0.65f, 1.35f, id) * mix(0.85f, 1.f, ease(9.f * u))), filled(w, c) ? long_as(c) : 0.f), thick = 0.5f * (filled(w, c) || h->lock.n ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
+                    const V2 pixel = {{2.f * half / wide_, whole_ / high}};
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
-                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), hued_at(w, u)), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
-                    const float real = thick * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
+                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), hued_at(w, u)), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.46f, .tilt = tilt_of(id, u, 0.3f + long_ / 0.03f, w->fur ? 0.8f : 0.5f)};
+                    const float real = thick * leastf(groom_sheet_aslant(was, now, pixel), 1.f) * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
                     // What is thinner than a pixel at its end is let through there, and is no blunt stick.
-                    groom_sheet_line(s, was, now, mostf(real, 0.42f), filled(w, c) ? 1.f - 0.75f * ease((u - 0.72f) / 0.28f) : 1.f, &ink);
+                    groom_sheet_line(s, was, now, mostf(real, w->fur ? 0.5f : 0.42f), filled(w, c) ? 1.f - (w->fur ? 0.25f : 0.75f) * ease((u - 0.72f) / 0.28f) : 1.f, &ink);
                 }
                 was = now;
             }
@@ -631,7 +635,7 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
     GroomHairs some = open_of(&own, all_hairs, with);
     const GroomHairs *h = &some;
     const size_t n = h->wide.n;
-    Work w = {.h = h, .seed = with->seed, .coat = with->coat};
+    Work w = {.h = h, .seed = with->seed, .coat = with->coat, .fur = with->fur};
     SIZED(&own, w.long_, n);
     SIZED(&own, w.bends, n);
     SIZED(&own, w.way, n);
@@ -683,33 +687,41 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
     }
     GroomSpots spots = {0};
     const bool tall = mean > 0.022;
-    if (kept) {
-        // Strips of locks have pictures of their own: of all in one the short ones, which are many, take nearly all.
-        for (int of = 0; of < 2; of++) {
-            Whats all = {0};
-            Ids these = {0}, to = {0}, midst = {0}, now = {0};
-            for (uint32_t i = 0; i < kept; i++) if (AT(w.cards, i).long_one == (of == 1)) { What x; memcpy(x.is, AT(w.cards, i).what, sizeof x.is); PUSH(&own, all, x); PUSH(&own, these, i); }
-            if (!all.n) continue;
-            kinds(&own, &all, of ? these.n * 2 > kept ? 2 * LOCK_TILES : LOCK_TILES : w.locks ? between(these.n * 2 * BESIDE_TILES / kept, 8, BESIDE_TILES) : tall ? LONG_TILES : SHORT_TILES, with->threads, &to, &midst);
-            SIZED(&own, now, midst.n);
-            for (size_t t = 0; t < midst.n; t++) if (AT(midst, t) != UINT32_MAX) { AT(now, t) = (uint32_t)w.tiles.n; PUSH(&own, w.tiles, AT(these, AT(midst, t))); }
-            for (size_t i = 0; i < these.n; i++) AT(w.cards, AT(these, i)).tile = AT(now, AT(to, i));
+    // Looked at from a quarter of a metre a screen has some 8 pixels a mm: a large coat whose hairs have fewer here has seven tenths as many pictures, each larger for it. With half as many, hair wears a hue of elsewhere.
+    const float along = w.fur ? 0.6f : 1.f;
+    for (bool few = false;; few = true) {
+        w.tiles.n = 0;
+        if (kept) {
+            // Strips of locks have pictures of their own: of all in one the short ones, which are many, take nearly all.
+            for (int of = 0; of < 2; of++) {
+                Whats all = {0};
+                Ids these = {0}, to = {0}, midst = {0}, now = {0};
+                for (uint32_t i = 0; i < kept; i++) if (AT(w.cards, i).long_one == (of == 1)) { What x; memcpy(x.is, AT(w.cards, i).what, sizeof x.is); PUSH(&own, all, x); PUSH(&own, these, i); }
+                if (!all.n) continue;
+                const size_t most_ = of ? these.n * 2 > kept ? 2 * LOCK_TILES : LOCK_TILES : w.locks ? between(these.n * 2 * BESIDE_TILES / kept, 8, BESIDE_TILES) : tall ? LONG_TILES : SHORT_TILES;
+                kinds(&own, &all, few ? most_of(most_ * 7 / 10, 5) : most_, with->threads, &to, &midst);
+                SIZED(&own, now, midst.n);
+                for (size_t t = 0; t < midst.n; t++) if (AT(midst, t) != UINT32_MAX) { AT(now, t) = (uint32_t)w.tiles.n; PUSH(&own, w.tiles, AT(these, AT(midst, t))); }
+                for (size_t i = 0; i < these.n; i++) AT(w.cards, AT(these, i)).tile = AT(now, AT(to, i));
+            }
         }
-    }
-    // Each as large on it as it is, large ones a little less: on a wide one a hair would be thinner than a pixel, and drawn with thick blunt ends.
-    for (float fine = 1.6f;; fine *= 0.96f) {
-        spots.n = 0;
-        size_t sum = 0;
-        for (size_t t = 0; t < w.tiles.n; t++) {
-            const Card *c = &AT(w.cards, AT(w.tiles, t));
-            // Long hair runs down its strip: across it a hair is to be thin, along it there is less to see.
-            const size_t wide_ = filled(&w, c) ? between(place((double)(fine * 1e4f * 2.f * c->half[0])), 48, 640) : h->lock.n ? between(place((double)(fine * 0.8e4f * 2.f * c->half[0])), 40, 400) : between(place((double)(fine * 90.f * powf(2.f * c->half[0] / 0.003f, 0.75f))), 40, 400), high = filled(&w, c) ? between(place((double)(fine * 2.8e3f * (c->long_ + c->before))), 100, 900) : h->lock.n ? between(place((double)(fine * 5e3f * (c->long_ + c->before))), 60, 900) : between(place((double)(fine * 280.f * powf((c->long_ + c->before) / 0.012f, 0.6f))), 100, 900);
-            sum += (wide_ + 2 * RIM) * (high + 2 * RIM);
-            PUSH(&own, spots, ((GroomSpot){0, 0, wide_ + 2 * RIM, high + 2 * RIM, 0}));
+        // Each as large on it as it is, large ones a little less: on a wide one a hair would be thinner than a pixel, and drawn with thick blunt ends.
+        float fine = w.fur ? 6.f : 1.6f;
+        for (;; fine *= 0.96f) {
+            spots.n = 0;
+            size_t sum = 0;
+            for (size_t t = 0; t < w.tiles.n; t++) {
+                const Card *c = &AT(w.cards, AT(w.tiles, t));
+                // Long hair runs down its strip: across it a hair is to be thin, along it there is less to see.
+                const size_t wide_ = filled(&w, c) ? between(place((double)(fine * 1e4f * 2.f * c->half[0])), 48, 640) : h->lock.n ? between(place((double)(fine * 0.8e4f * 2.f * c->half[0])), 40, 400) : between(place((double)(fine * 90.f * powf(2.f * c->half[0] / 0.003f, 0.75f))), 40, 400), high = filled(&w, c) ? between(place((double)(along * fine * 2.8e3f * (c->long_ + c->before))), 100, 900) : h->lock.n ? between(place((double)(along * fine * 5e3f * (c->long_ + c->before))), 60, 900) : between(place((double)(along * fine * 280.f * powf((c->long_ + c->before) / 0.012f, 0.6f))), 100, 900);
+                sum += (wide_ + 2 * RIM) * (high + 2 * RIM);
+                PUSH(&own, spots, ((GroomSpot){0, 0, wide_ + 2 * RIM, high + 2 * RIM, 0}));
+            }
+            for (size_t t = 0; t < wool.sheets.n; t++) { const GroomSheet *s = &AT(wool.sheets, t); sum += s->wide * s->high; PUSH(&own, spots, ((GroomSpot){0, 0, s->wide, s->high, 0})); }
+            if (single.n) PUSH(&own, spots, ((GroomSpot){0, 0, HUES_WIDE, HUES_HIGH, 0}));
+            if (sum <= (size_t)2048 * 2048 && groom_room(&spots) <= 2048) break;
         }
-        for (size_t t = 0; t < wool.sheets.n; t++) { const GroomSheet *s = &AT(wool.sheets, t); sum += s->wide * s->high; PUSH(&own, spots, ((GroomSpot){0, 0, s->wide, s->high, 0})); }
-        if (single.n) PUSH(&own, spots, ((GroomSpot){0, 0, HUES_WIDE, HUES_HIGH, 0}));
-        if (sum <= (size_t)2048 * 2048 && groom_room(&spots) <= 2048) break;
+        if (few || !w.fur || fine > COARSE_) break;
     }
     for (size_t t = 0; t < w.tiles.n; t++) PUSH(&own, w.sheets, groom_sheet_new(&own, AT(spots, t).wide, AT(spots, t).high));
     share(w.tiles.n, 1, with->threads, draw_some, &w);

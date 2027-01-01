@@ -485,6 +485,9 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   (at 0.3 a bear's coat has more cells than there are, and patches of it flicker), and with Lumen `r.Lumen.ScreenProbeGather.RadianceCache.ClipmapWorldExtent=500` with
   `.NumClipmaps=6` (hair has its light from the probes in the world alone, and by the engine's own those see nothing nearer than 1.8 m: no light from the ground under it; the price is stronger blotches of light on walls in the first seconds, so weigh it). The strips of `m.strands` say in the file that they are hair (`extras.relay.strips`, how wide
   their picture is; `material(strips=)`), and are `M_Art_Fur` there: hairs finer than a pixel cover as much of it as they are, and are not cut to paper scales.
+  Each hair has a way of its own along itself in the normal picture, so that it shines from somewhere else than the next one, and the material says its light is wide across the hairs and
+  narrow along them (`KHR_materials_anisotropy`, .85, no turn): a band that wanders with the light. Blender reads both; `M_Art_Fur` reads the normal picture alone, as Unreal's anisotropy is for
+  default lit materials and these strips are not; relay-art's own pictures have the normals and no anisotropy either.
   `SK_X` by itself has strips at every distance. It needs the plugins Groom (`HairStrands`) and Alembic Groom Importer (`AlembicHairImporter`), both off
   in a new project; without them the import says so and brings the strips. The strands go with the skin at their roots: they do not swing.
 
