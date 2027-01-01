@@ -1302,13 +1302,23 @@ A point of an imported piece hangs on four bones, as Interchange's glTF reader t
 belted or sewn), and how stiff the stuff is; the rest is measured. `write` puts two files beside `SK_X.glb`: `SK_X_Swing.glb`, one coarse open sheet for each loose piece (triangles of 4.5 cm; a strap
 or a pouch as a ribbon), with how far each point may get in its colour (1.2 times its way along the cloth from where it is held), and `SK_X_Swing.json`: which materials it leads, which piece lies over
 which, and what of the body it hits. A material that is loose here and held there becomes two. `ue_model` makes of them, with no window, `CA_X` (a Chaos Cloth Asset, by its graph: every number is in
-a node), `PHYS_X_Swing` (the shapes) and clothing data `Swing` on those sections of `SK_X`, at its nearest version alone: farther versions go by the skin and cost nothing. It swings under a leader
+a node), `PHYS_X_Swing` (the shapes) and clothing data `Swing` on those sections of `SK_X`, at its nearest version by
+the fine sheet, and at the next three by a second one of triangles 1.9 times as long; versions after those go by the skin. So for people seen near write the outfit with `far=`: a mesh without farther
+versions swings by its fine sheet however far off it is. It swings under a leader
 pose, so nothing of the MetaHuman is changed. It needs the plugins ChaosClothAsset and ChaosClothAssetEditor, which MetaHuman brings, and 5.9.
 What was learned on the way: a layer lies over another on that one's front, so each coarse sheet has to face outward, or the cloak is drawn into the body; a fine point is led by its own piece alone, or
 it goes with the neighbour; legs are capsules and not hulls, as a hull puts what got into it out by its nearest face, which where two overlap is into the other; and cloth softer than
 0.85 in bend knots itself round the tails of a coat in the first quick turn and stays so.
 Measured on `SKM_Body` in a coat split behind, a cloak, a sash and a pouch (1,198 coarse points), 17 s of walk, stop, turn, bend, squat: of the coat 0.03% of points were in the skin (0.42% by the skin alone), at
-worst 0.4% (2.9%). One such figure takes 2.7 ms of the worker threads and 1.6 ms of the frame; ten at once took the frame from 2.4 to 13.2 ms on a loaded PC, so ten near ones are too many.
+worst 0.4% (2.9%).
+**What it costs.** A figure's cloth took 6 to 7 ms of one thread, not the 2.7 it seemed: that was the length of a solve shared out over many threads, which ten at once cannot be. Of it, 4.7 ms went into
+finding where cloth lies near cloth, at each of two steps, 1.3 into the body's shapes, at each round, and 1 into all else (skinning and fine by coarse: hundredths). Now cloth looks for cloth once a frame and
+only where two layers are within 12 cm of each other at rest, and a shape counts as a plane until the next step. One step instead of two would save another .2 ms and puts 2.2% of a coat in the leg in a turn, not .2%.
+Measured on 31 Dec on a PC with other work on it (load 7 to 13), `-game -corelimit=6`, 60 frames a second, ten people 2 to 9 m from a camera of 90 degrees, before, after and without cloth in turns, three times, each
+the middle frame / nine in ten under: before 26.5/34.0, 17.5/28.0, 13.5/16.5 ms; after 8.6/26.8, 4.6/5.8, 6.0/12.2; without 2.2/2.8, 5.8/17.9, 2.3/3.6. In a calm minute 12.7/14.2 before and 4.2/5.4 after. One person at
+2 m: cloth 2.6, 2.4, 2.3 ms before and 1.3, 1.4, 1.1 after. A person by the coarse sheet costs .2 ms, and ten of them no more of a frame than without cloth (2.4): what is left is the near ones, by their number. The
+change of sheet is not seen in a walk, and in standing moves the cloth by 2 to 7 mm in the middle, 2 cm (a sash 4) at most places, once, at 3.5 m. People behind the player go on costing while their shadow is drawn.
+The first ten had jumps (p90 31 ms) for a second reason: `lim` holds a job to six cores while the engine starts threads for sixteen, so their cloths were stopped in the midst. Measure with `-corelimit=6`.
 Chains of bones are the cheaper way for farther figures and were left: a MetaHuman's skeleton has none to spare under a leader pose.
 
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`

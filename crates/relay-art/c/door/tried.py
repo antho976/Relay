@@ -1091,7 +1091,10 @@ bag_ = ra.Mesh(purse.v * [.3, 1, 1] + (.02, .12, 0), purse.f, mat="Leather")
 both_ = [bag_.hung(doll, whole=False, loose=bag_.v[:, 2] < .02), cloak_.hung(doll, whole=False, loose=cloak_.v[:, 2] < .2)]
 told("a cloak is over the pouch at its edge", ra._layers([x.sways[0] for x in both_]).tolist() == [0, 1], str(ra._layers([x.sways[0] for x in both_])))
 back_ = ra.read("SK_doll_Swing.glb")
-told("the coarse cloths in one file, on the same bones", back_.bones.names == doll.bones.names and len(back_.mats) == 3 and "says" not in str(back_.told) and off(np.sort(back_.v[:, 2])[[0, -1]], [min(x["v"][:, 2].min() for x in all_.sways), max(x["v"][:, 2].max() for x in all_.sways)]) < 1e-4)
+told("the coarse cloths in one file, on the same bones", back_.bones.names == doll.bones.names and back_.mats == [p[k] for k in ("sim", "far") for p in list_["pieces"]] and "says" not in str(back_.told) and off(np.sort(back_.v[:, 2])[[0, -1]], [min(x["v"][:, 2].min() for x in all_.sways), max(x["v"][:, 2].max() for x in all_.sways)]) < 1e-4)
+told("a coarser sheet for farther off, held where the near one is", all(len(x["far"]["v"]) < .5 * len(x["v"]) and abs(x["far"]["swing"].max() - x["swing"].max()) < .08 and (x["far"]["swing"] == 0).any() for x in (all_.sways[0], all_.sways[2])), str([(len(x["v"]), len(x["far"]["v"])) for x in all_.sways]))
+own_ = [ra.read(x) for x in all_.write("SK_doll.glb", far=(.5, .2)) if "_LOD" in x]
+told("and farther versions have those materials too", len(own_) == 2 and all(set(x.mats) == {n for p in list_["pieces"] for n in p["slots"]} | {"Leather"} for x in own_), str([x.mats for x in own_]))
 told("skin and hits", list_["shapes"] and all(len(x["p"]) >= 4 if "p" in x else len(x["r"]) == 2 for x in list_["shapes"]))
 belt_.hung(doll, whole=False).write("SK_doll.glb")
 told("and they go when nothing is loose any more", not os.path.exists("SK_doll_Swing.json") and not os.path.exists("SK_doll_Swing.glb"))
