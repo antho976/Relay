@@ -1,16 +1,20 @@
 // See crop.h. Hairs are shared out among strips by where they start, go and end; a strip has the line, the width and the ends of its own hairs, and wears the picture of the
 // strip most like it, of which some hundred are drawn hair by hair.
 #include "groom/crop.h"
+#include "groom/skein.h"
 #include "groom/strip.h"
 #include "base/sort.h"
 
-enum { MOST_SEGS = 8, STEPS = 12, WHATS = 12, SHORT_TILES = 140, LONG_TILES = 80, RIM = 6, HUES = 256, HUE_PX = 8, HUE_ROWS = 32, HUES_WIDE = HUES * HUE_PX, HUES_HIGH = HUE_ROWS, TURNS = 3 };
+enum { MOST_SEGS = 8, STEPS = 12, WHATS = 12, SHORT_TILES = 140, LONG_TILES = 80, LOCK_TILES = 22, BESIDE_TILES = 24, RIM = 6, HUES = 256, HUE_PX = 8, HUE_ROWS = 32, HUES_WIDE = HUES * HUE_PX, HUES_HIGH = HUE_ROWS, TURNS = 3 };
+#define CORNER_ 0.22f                                           /* radians: more than this at one corner is seen as one */
+#define FULL_ 0.9f                                             /* so many times as wide as it is are all hairs of a strip, side by side: shut it is a feather */
 #define LIT_ 1.8f                                              /* as weft.c: light goes from hair to hair, and less of it from strip to strip */
 /// at, way, tip: the middle of its roots, and from there to the middle and to the end of its hairs; before: how far behind the middle of its roots the first one stands.
-typedef struct { V3 at, up, way, tip, line[MOST_SEGS + 1], side[MOST_SEGS + 1]; float half[MOST_SEGS + 1], long_, before, what[WHATS]; uint32_t first, n, tile, segs; bool loose; } Card;
+typedef struct { V3 at, up, way, tip, line[MOST_SEGS + 1], side[MOST_SEGS + 1]; float half[MOST_SEGS + 1], long_, before, what[WHATS]; uint32_t first, n, tile, segs; bool loose, long_one; } Card;
 LIST(Card, Cards);
-typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed; bool last; GroomSheets sheets; } Work;
+typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed; bool last, locks, curly; GroomSheets sheets; } Work;    // long_one: of one lock (skein.h); locks: there are such
 
+static bool of_lock(const GroomHairs *h, size_t i) { return h->lock.n && AT(h->lock, i) != UINT32_MAX; }
 /// How much of a coat it is one of: 1 but where that runs out.
 static float whole_at(const GroomHairs *h, size_t i) { return h->fade.n ? AT(h->fade, i) : 1.f; }
 static uint32_t segs_for(float long_) { return long_ < 0.006f ? 1 : long_ < 0.016f ? 2 : long_ < 0.032f ? 3 : long_ < 0.055f ? 4 : (uint32_t)between(place((double)(5.f + (long_ - 0.055f) / 0.035f)), 5, MOST_SEGS); }
@@ -33,7 +37,7 @@ static uint32_t segs_as(float long_, float bends) { return segs_for(long_ / mix(
 static uint32_t segs_alone(float long_) { return long_ < 0.0035f ? 1 : long_ < 0.007f ? 2 : segs_for(long_) + 1; }
 
 /// How many strips a hair asks for beside one of the usual length: a short one covers less, and as many of them to a strip would be tufts with bare skin between.
-static double share_of(const Work *w, size_t i) { return (double)withinf(w->usual / AT(w->long_, i), mix(0.4f, 1.f, curls(AT(w->long_, i), AT(w->bends, i))), 5.f); }
+static double share_of(const Work *w, size_t i) { return w->h->lock.n && !w->curly ? (double)groom_strips_for(w->usual, AT(w->long_, i)) : (double)withinf(w->usual / AT(w->long_, i), mix(0.4f, 1.f, curls(AT(w->long_, i), AT(w->bends, i))), 5.f); }
 static void look_some(void *of, size_t from, size_t to) {
     Work *w = of;
     const size_t k = w->h->n;
@@ -52,6 +56,7 @@ static void join_some(void *of, size_t from, size_t to) {
     Work *w = of;
     enum { FEW = 8 };
     for (size_t i = from; i < to; i++) {
+        if (of_lock(w->h, i)) continue;
         const V3 root = AT(w->h->at, i * w->h->n), up = AT(w->h->up, i);
         const Facing f = {w, up};
         GroomFound few[FEW];
@@ -71,7 +76,7 @@ static void join_some(void *of, size_t from, size_t to) {
 /// The bits of a number with two free places after each.
 static uint64_t apart3(uint32_t x) { uint64_t o = 0; for (int b = 0; b < 20; b++) o |= (uint64_t)(x >> b & 1) << (3 * b); return o; }
 /// So many strips, as close as the hairs stand: one for every so many of them, as they follow each other over the skin.
-static void share_out(Mem *own, Work *w, size_t many, unsigned threads) {
+static void share_out(Mem *own, Work *w, size_t all_many, unsigned threads) {
     const GroomHairs *h = w->h;
     const size_t n = h->wide.n;
     V3 lo = AT(h->at, 0), hi = lo;
@@ -79,22 +84,24 @@ static void share_out(Mem *own, Work *w, size_t many, unsigned threads) {
     const V3 size = sub(hi, lo);
     const float cell = mostf(mostf(mostf(size.c[0], size.c[1]), size.c[2]), 1e-6f) / 1048500.f;
     Keyeds order = {0}, spare = {0};
+    double all = 0., now_ = 0., locks = 0.;
     for (uint32_t i = 0; i < n; i++) {
+        *(of_lock(h, i) ? &locks : &all) += share_of(w, i);
+        if (of_lock(h, i)) continue;
         const V3 p = mul(sub(AT(h->at, (size_t)i * h->n), lo), 1.f / cell);
         PUSH(own, order, ((Keyed){apart3((uint32_t)place((double)p.c[0])) | apart3((uint32_t)place((double)p.c[1])) << 1 | apart3((uint32_t)place((double)p.c[2])) << 2, i}));
     }
     sort_keyed(own, &order, &spare, 1);
-    double all = 0., now_ = 0.;
-    for (size_t i = 0; i < n; i++) all += share_of(w, i);
+    const size_t many = order.n ? most_of(place((double)all_many * all / (all + locks)), 1) : 0;
     for (size_t c = 0, at = 0; c < many; c++) {
         const double here = ((double)c + 0.5) * all / (double)many;
-        while (at + 1 < n && now_ + share_of(w, AT(order, at).v) < here) now_ += share_of(w, AT(order, at++).v);
+        while (at + 1 < order.n && now_ + share_of(w, AT(order, at).v) < here) now_ += share_of(w, AT(order, at++).v);
         const uint32_t i = AT(order, at).v;
         PUSH(own, w->cards, ((Card){.at = AT(h->at, (size_t)i * h->n), .up = AT(h->up, i), .way = AT(w->way, i), .tip = AT(w->tip, i)}));
     }
     SIZED(own, w->to, n);
-    const float near = sqrtf((size.c[0] * size.c[1] + size.c[1] * size.c[2] + size.c[2] * size.c[0]) / (float)many);
-    for (int turn = 0; turn < TURNS; turn++) {
+    const float near = sqrtf((size.c[0] * size.c[1] + size.c[1] * size.c[2] + size.c[2] * size.c[0]) / (float)most_of(many, 1));
+    for (int turn = 0; turn < TURNS && many; turn++) {
         w->near = near_new(mostf(near, 2e-4f));
         for (uint32_t c = 0; c < many; c++) groom_near_put(own, &w->near, AT(w->cards, c).at, c);
         w->last = turn + 1 == TURNS;
@@ -104,6 +111,7 @@ static void share_out(Mem *own, Work *w, size_t many, unsigned threads) {
         SIZED(own, sum, many);
         for (size_t c = 0; c < many; c++) AT(sum, c) = (Card){0};
         for (size_t i = 0; i < n; i++) {
+            if (of_lock(h, i)) continue;
             Card *s = &AT(sum, AT(w->to, i));
             s->at = add(s->at, AT(h->at, i * h->n)); s->up = add(s->up, AT(h->up, i)); s->way = add(s->way, AT(w->way, i)); s->tip = add(s->tip, AT(w->tip, i));
             s->n++;
@@ -118,12 +126,31 @@ static void share_out(Mem *own, Work *w, size_t many, unsigned threads) {
             if (len(s->up) > 0.3f * (float)s->n) x->up = unit(s->up);
         }
     }
+    if (locks > 0.) {
+        Floats asks = {0};
+        for (size_t i = 0; i < n; i++) PUSH(own, asks, (float)share_of(w, i));
+        Ids to = {0};
+        const size_t first = w->cards.n, strips = groom_skeins(own, h, &asks, most_of(place((double)all_many * locks / (all + locks)), 1), w->seed, threads, &to);
+        for (size_t c = 0; c < strips; c++) PUSH(own, w->cards, ((Card){.long_one = true}));
+        for (size_t i = 0; i < n; i++) {
+            if (AT(to, i) == UINT32_MAX) continue;
+            Card *x = &AT(w->cards, AT(w->to, i) = (uint32_t)first + AT(to, i));
+            x->at = add(x->at, AT(h->at, i * h->n)); x->up = add(x->up, AT(h->up, i)); x->way = add(x->way, AT(w->way, i)); x->tip = add(x->tip, AT(w->tip, i));
+            x->n++;
+        }
+        for (size_t c = first; c < w->cards.n; c++) {
+            Card *x = &AT(w->cards, c);
+            const float by = 1.f / mostf((float)x->n, 1.f);
+            x->at = mul(x->at, by); x->way = mul(x->way, by); x->tip = mul(x->tip, by);
+            x->up = len(x->up) > 0.05f * (float)x->n ? unit(x->up) : v3(0.f, 0.f, 1.f);
+        }
+    }
     // Those with none go, and the hairs of each lie one after another.
     Ids now = {0};
-    SIZED(own, now, many);
+    SIZED(own, now, w->cards.n);
     size_t kept = 0;
     uint32_t first = 0;
-    for (size_t c = 0; c < many; c++) if (AT(w->cards, c).n) { Card x = AT(w->cards, c); x.first = first; first += x.n; x.n = 0; AT(now, c) = (uint32_t)kept; AT(w->cards, kept++) = x; }
+    for (size_t c = 0; c < w->cards.n; c++) if (AT(w->cards, c).n) { Card x = AT(w->cards, c); x.first = first; first += x.n; x.n = 0; AT(now, c) = (uint32_t)kept; AT(w->cards, kept++) = x; }
     w->cards.n = kept;
     SIZED(own, w->own, n);
     for (uint32_t i = 0; i < n; i++) { Card *x = &AT(w->cards, AT(now, AT(w->to, i))); AT(w->own, x->first + x->n++) = i; }
@@ -178,6 +205,7 @@ static void shape_some(void *of, size_t from, size_t to) {
         const float more = withinf(c->long_ / mean, 1.f, 2.2f);
         c->before = leastf(back, 0.35f * c->long_);
         c->segs = segs_as(c->long_, bends);
+        if (c->long_one) c->segs = (uint32_t)between(segs_as(c->long_, bends) + place((double)(4.f * bends)), 3, MOST_SEGS);
         // A little and no more: one on its edge is seen as a dark slit from above, and throws its shade on all beside it.
         const float turn = 0.8f * (luck_of(w->seed, id, 2) - 0.5f);
         const V3 across = cross(flat, c->up);
@@ -191,6 +219,8 @@ static void shape_some(void *of, size_t from, size_t to) {
             }
             c->line[s] = add(c->at, mul(mid, more / (float)c->n));
         }
+        // What it may not bend, its hairs do on its picture.
+        if (c->long_one) groom_rounder(c->line, c->segs + 1, CORNER_);
         for (uint32_t s = 0; s <= c->segs; s++) {
             const V3 way = way_of(c->line, s, c->segs + 1);
             V3 side = flat_on(across, way);
@@ -198,7 +228,8 @@ static void shape_some(void *of, size_t from, size_t to) {
             c->side[s] = unit(add(mul(side, cosf(turn)), mul(cross(side, way), sinf(turn))));
             c->half[s] = 5e-5f;
         }
-        // As wide everywhere as its hairs are spread there.
+        // As wide everywhere as its hairs are spread there, and of a lock as nearly all of them are: one that goes off makes a sheet of it.
+        Floats fars = {0};
         for (uint32_t q = 0; q < c->n; q++) {
             const uint32_t x = AT(w->own, c->first + q);
             const V3 *p = SPAN(h->at, (size_t)x * k, k);
@@ -209,10 +240,12 @@ static void shape_some(void *of, size_t from, size_t to) {
                 float half;
                 on_card(c, along, &at, &side, &half);
                 const float far = fabsf(dot(sub(line_at(p, k, 1.f, t), at), side)) + 0.6f * AT(h->wide, x);
-                for (uint32_t s = 0; s <= c->segs; s++) if (fabsf(on - (float)s) < 0.75f) c->half[s] = mostf(c->half[s], far);
+                if (w->locks) PUSH(&own, fars, far);
+                else for (uint32_t s = 0; s <= c->segs; s++) if (fabsf(on - (float)s) < 0.75f) c->half[s] = mostf(c->half[s], far);
             }
         }
         float widest = 0.f;
+        if (fars.n) { qsort(fars.p, fars.n, sizeof(float), rising); for (uint32_t s = 0; s <= c->segs; s++) c->half[s] = leastf(1.3f * AT(fars, fars.n * 96 / 100), c->long_one ? 0.14f * c->long_ + 0.002f : FLT_MAX); }
         for (uint32_t s = 0; s <= c->segs; s++) widest = mostf(widest, c->half[s] = leastf(c->half[s], mix(0.45f, 0.8f, w->mixed) * c->long_ + 3e-4f));
         for (int q = 0; q < 3; q++) { c->what[q] = sqrtf(mostf(root.c[q], 0.f)); c->what[q + 3] = 1.6f * sqrtf(mostf(tip.c[q], 0.f)); }
         c->what[6] = 0.35f * logf(c->long_);
@@ -271,9 +304,44 @@ static V3 lit(V3 c, float among) {
     for (int q = 0; q < 3; q++) hue.c[q] = leastf(hue.c[q] * by / (1.f + (by - 1.f) * hue.c[q]), 0.92f);
     return hue;
 }
-typedef struct { float by; uint32_t i; } Turn;
+/// with: another hair it lies so far towards, `part`; itself: it is one that grows there.
+typedef struct { float by; uint32_t i, with; float part; } Turn;
 LIST(Turn, Turns_);
 static int in_turn(const void *a, const void *b) { const Turn *x = a, *y = b; return x->by < y->by ? -1 : x->by > y->by ? 1 : x->i < y->i ? -1 : x->i > y->i; }
+/// On a strip of long hair there are as many as fill it, each as fine as its picture can have it: a thousand hairs to a strip are more than are ever made, so between two of them that end
+/// near each other lie others.
+static void beside(Mem *own, const Work *w, const Card *c, float thin, Turns_ *order) {
+    const size_t n = order->n;
+    float fade = 0.f, hair = 0.f, far = 0.f;
+    for (uint32_t q = 0; q < c->n; q++) { fade += whole_at(w->h, AT(w->own, c->first + q)) / (float)c->n; hair += thin * AT(w->h->wide, AT(w->own, c->first + q)) / (float)c->n; }
+    // By how far they are spread where they have come together, or there they would be shut.
+    for (uint32_t q = 0; q < c->n; q++) {
+        const uint32_t x = AT(w->own, c->first + q);
+        V3 at, side;
+        float half;
+        on_card(c, 0.6f * AT(w->long_, x), &at, &side, &half);
+        far += fabsf(dot(sub(line_at(SPAN(w->h->at, (size_t)x * w->h->n, w->h->n), w->h->n, 1.f, 0.6f), at), side)) / (float)c->n;
+    }
+    const size_t want = between(place((double)(FULL_ * leastf(4.f * far, 2.f * c->half[0]) / mostf(hair, 1e-5f) * sq(fade))), 14, 900);
+    if (n < 4) return;
+    // Those of it lie in no order, so the first ones are as good as any.
+    if (c->long_one && n > want) { order->n = want; return; }
+    for (size_t k = n; k < want; k++) {
+        const uint32_t id = AT(w->own, c->first) * 31 + (uint32_t)k;
+        const Turn a = AT(*order, k % n);
+        const V3 tip = AT(w->h->at, (size_t)a.i * w->h->n + w->h->n - 1);
+        Turn b = a;
+        float best = FLT_MAX;
+        for (uint32_t q = 0; q < 6; q++) {
+            const Turn x = AT(*order, least_of(place((double)(luck_of(w->seed, id, 70 + q) * (float)n)), n - 1));
+            const V3 o = sub(AT(w->h->at, (size_t)x.i * w->h->n + w->h->n - 1), tip);
+            const float d = dot(o, o);
+            if (x.i != a.i && d < best) { best = d; b = x; }
+        }
+        const float part = mix(0.15f, 0.85f, luck_of(w->seed, id, 76));
+        PUSH(own, *order, ((Turn){mix(a.by, b.by, part) - 0.15f * fabsf(a.by - b.by), a.i, b.i, part}));
+    }
+}
 static void draw_some(void *of, size_t from, size_t to) {
     Work *w = of;
     const GroomHairs *h = w->h;
@@ -286,6 +354,8 @@ static void draw_some(void *of, size_t from, size_t to) {
         const float wide_ = (float)(s->wide - 2 * RIM), high = (float)(s->high - 2 * RIM), whole_ = c->long_ + c->before;
         V3 flat = flat_on(c->tip, c->up);
         flat = len(flat) > 1e-9f ? unit(flat) : cross(c->up, c->side[0]);
+        // So many lie on it that each may be as fine as hair is, if nobody said how thick.
+        const float thin = w->locks && h->full > 0.f ? 0.6f : 1.f;
         Turns_ order = {0};
         for (uint32_t q = 0; q < c->n; q++) {
             const uint32_t x = AT(w->own, c->first + q);
@@ -293,28 +363,36 @@ static void draw_some(void *of, size_t from, size_t to) {
             V3 at, side;
             float half;
             on_card(c, 0.5f * AT(w->long_, x), &at, &side, &half);
-            PUSH(&own, order, ((Turn){dot(sub(line_at(p, k, 1.f, 0.5f), at), c->up), x}));
+            PUSH(&own, order, ((Turn){dot(sub(line_at(p, k, 1.f, 0.5f), at), c->up), x, x, 0.f}));
         }
+        if (w->locks) beside(&own, w, c, thin, &order);
         qsort(order.p, order.n, sizeof *order.p, in_turn);
         for (size_t o = 0; o < order.n; o++) {
             const uint32_t x = AT(order, o).i;
-            const V3 *p = SPAN(h->at, (size_t)x * k, k);
-            const float begins = dot(sub(p[0], c->at), flat), up = ((float)o + 0.5f) / (float)order.n;
+            const Turn *is = &AT(order, o);
+            const V3 *p = SPAN(h->at, (size_t)x * k, k), *p2 = SPAN(h->at, (size_t)is->with * k, k);
+            // Which of two that lie as one is the longer is luck, so that they do not all end where the first ones do.
+            const uint32_t like = is->with == x ? x : AT(w->own, c->first + least_of(place((double)(luck_of(w->seed, (uint32_t)o * 13 + x, 77) * (float)c->n)), c->n - 1));
+            const float long_ = is->with == x ? AT(w->long_, x) : mix(AT(w->long_, x), AT(w->long_, is->with), is->part), id = luck_of(w->seed, x * 7 + (uint32_t)o, 9);
+            const float begins = dot(sub(is->with == x ? p[0] : lerp(p[0], p2[0], is->part), c->at), flat), up = ((float)o + 0.5f) / (float)order.n;
             const size_t steps = (k - 1) * 3;
             V2 was = {{0.f, 0.f}};
             for (size_t j = 0; j <= steps; j++) {
-                const float v = (float)j / (float)steps, u = v - 0.5f / (float)steps, along = begins + v * AT(w->long_, x);
-                V3 at, side;
+                const float v = (float)j / (float)steps, u = v - 0.5f / (float)steps, along = begins + v * long_;
+                V3 at, side, mine = line_curve(p, k, 1.f, v);
                 float half;
+                if (is->with != x) mine = lerp(mine, line_curve(p2, k, 1.f, v), is->part);
                 on_card(c, along, &at, &side, &half);
-                const float across = dot(sub(line_curve(p, k, 1.f, v), at), side) / half;
-                const V2 now = {{(float)RIM + wide_ * (0.5f + 0.5f * withinf(across, -1.1f, 1.1f)), (float)RIM + high * (along + c->before) / whole_}};
+                const float across = dot(sub(mine, at), side) / half, in = w->locks ? across / powf(1.f + sq(sq(across)), 0.25f) : withinf(across, -1.1f, 1.1f);
+                const V2 now = {{(float)RIM + wide_ * (0.5f + 0.5f * in), (float)RIM + high * (along + c->before) / whole_}};
                 if (j && now.c[1] < (float)s->high - 1.f) {
                     // Little light gets down to where they grow.
-                    const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), thick = 0.5f * AT(h->wide, x) * 0.5f * wide_ / half;
+                    const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), thick = 0.5f * AT(h->wide, x) * thin * 0.5f * wide_ / half;
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
-                    const GroomInk ink = {.color = lit(lerp(AT(h->root, x), AT(h->tip, x), u), whole_at(h, x)), .light = light, .id = luck_of(w->seed, x, 9), .rough = 0.55f};
-                    groom_sheet_line(s, was, now, mostf(thick * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f)), 0.42f), 1.f, &ink);
+                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), u), c->long_one ? mix(0.5f, 1.45f, id) : 1.f), whole_at(h, x)), .light = light, .id = w->locks ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
+                    const float real = thick * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
+                    // What is thinner than a pixel at its end is let through there, and is no blunt stick.
+                    groom_sheet_line(s, was, now, mostf(real, 0.42f), w->locks ? 1.f - 0.75f * ease((u - 0.72f) / 0.28f) : 1.f, &ink);
                 }
                 was = now;
             }
@@ -343,7 +421,7 @@ static void lay(Mem *m, const Work *w, const GroomSpots *spots, size_t tris, Gro
             PUSH(m, out->at, add(c->line[s], mul(c->side[s], u * c->half[s])));
             // Lit as the head it lies on, a little round, and the more by its own face the more it stands.
             const float stands = acosf(withinf(dot(out_, c->up), -1.f, 1.f)) * 57.29578f;
-            SPOT(looks, 2 * s + (size_t)e) = unit(add(lerp(c->up, out_, 0.25f + 0.7f * ease((stands - 10.f) / 35.f)), mul(c->side[s], 0.35f * u)));
+            SPOT(looks, 2 * s + (size_t)e) = unit(add(lerp(c->up, out_, 0.25f + 0.7f * ease((stands - 10.f) / 35.f)), mul(c->side[s], (c->long_one ? 0.2f : 0.35f) * u)));
             SPOT(uv, 2 * s + (size_t)e) = spot_uv(spot, ((float)RIM + x * (float)(spot->wide - 2 * RIM)) / (float)spot->wide, ((float)RIM + (float)s / (float)c->segs * (float)(spot->high - 2 * RIM)) / (float)spot->high);
         }
         for (uint32_t s = 0; s < c->segs; s++) for (int t = 0; t < 2; t++) {
@@ -415,7 +493,7 @@ static size_t loose_of(Mem *own, Work *w, size_t most_) {
         for (uint32_t q = 0; q < c->n; q++) fade += whole_at(w->h, AT(w->own, c->first + q)) / (float)c->n;
         for (uint32_t q = 0; q < c->n; q++) { const V3 d = sub(AT(w->h->at, (size_t)AT(w->own, c->first + q) * w->h->n), c->at); far += dot(d, d) / (float)c->n; }
         // One or two hairs say nothing of how close they stand, and are few.
-        PUSH(own, order, ((Turn){(c->n < 3 ? 0.f : (float)c->n / mostf(far, 1e-12f)) * mix(0.1f, 1.f, fade), i}));
+        PUSH(own, order, ((Turn){(c->n < 3 ? 0.f : (float)c->n / mostf(far, 1e-12f)) * mix(0.1f, 1.f, fade), i, i, 0.f}));
     }
     if (!order.n) return 0;
     qsort(order.p, order.n, sizeof *order.p, in_turn);
@@ -462,7 +540,7 @@ static GroomHairs open_of(Mem *own, const GroomHairs *h, const GroomWeftWith *wi
     // What is wider hides more: k of them k^3/4.
     const float keep = (float)most(open, pow(shut, 4. / 3.));
     if (keep >= 1.f) return *h;
-    GroomHairs o = {.n = h->n};
+    GroomHairs o = {.n = h->n, .full = h->full};
     for (size_t i = 0; i < n; i++) {
         if (luck_of(with->seed, (uint32_t)i, 50) >= mix(1.f, keep, whole_at(h, i))) continue;
         for (size_t k = 0; k < h->n; k++) PUSH(own, o.at, AT(h->at, i * h->n + k));
@@ -471,15 +549,31 @@ static GroomHairs open_of(Mem *own, const GroomHairs *h, const GroomWeftWith *wi
         PUSH(own, o.tip, AT(h->tip, i));
         PUSH(own, o.wide, AT(h->wide, i) * leastf(powf(keep, -0.25f), 1.3f));
         if (h->fade.n) PUSH(own, o.fade, AT(h->fade, i));
+        if (h->lock.n) PUSH(own, o.lock, AT(h->lock, i));
     }
     return o.wide.n ? o : *h;
+}
+/// A lock there is no strip for is none: its hairs go with those round it, whatever lock those are of.
+static void let_go(Mem *own, GroomHairs *h, const Work *w, size_t tris) {
+    size_t locks = 0;
+    for (size_t i = 0; i < h->lock.n; i++) if (of_lock(h, i)) locks = most_of(locks, (size_t)AT(h->lock, i) + 1);
+    if (!locks) return;
+    Reals asks = {0};
+    SIZED(own, asks, locks);
+    FILL(asks, 0.);
+    double all = 0.;
+    for (size_t i = 0; i < h->wide.n; i++) { const double x = share_of(w, i) * 2. * (double)segs_as(AT(w->long_, i), AT(w->bends, i)); all += x; if (of_lock(h, i)) AT(asks, AT(h->lock, i)) += x / (2. * (double)segs_as(AT(w->long_, i), AT(w->bends, i))); }
+    Ids now = {0};
+    for (size_t i = 0; i < h->lock.n; i++) PUSH(own, now, of_lock(h, i) && AT(asks, AT(h->lock, i)) * (double)tris / all > 1.2 ? AT(h->lock, i) : UINT32_MAX);
+    h->lock = now;
 }
 GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *with) {
     GroomWefts out = {0};
     if (!all_hairs->wide.n || all_hairs->n < 2) return out;
     Mem own;
     mem_open(&own);
-    const GroomHairs some = open_of(&own, all_hairs, with), *h = &some;
+    GroomHairs some = open_of(&own, all_hairs, with);
+    const GroomHairs *h = &some;
     const size_t n = h->wide.n;
     Work w = {.h = h, .seed = with->seed};
     SIZED(&own, w.long_, n);
@@ -487,6 +581,9 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
     SIZED(&own, w.way, n);
     SIZED(&own, w.tip, n);
     share(n, 1024, with->threads, look_some, &w);
+    w.curly = groom_curls(h) > 0.5f;
+    let_go(&own, &some, &w, with->tris);
+    for (size_t i = 0; i < some.lock.n; i++) w.locks |= of_lock(&some, i);
     size_t alone = 0;
     double each = 0., mean = 0., all_ = 0., thick = 0.;
     for (uint32_t i = 0; i < n; i++) { alone += alone_takes(&w, i); mean += (double)AT(w.long_, i) / (double)n; thick += (double)AT(h->wide, i); }
@@ -519,13 +616,17 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
     GroomSpots spots = {0};
     const bool tall = mean > 0.022;
     if (kept) {
-        Whats all = {0};
-        for (size_t i = 0; i < kept; i++) { What x; memcpy(x.is, AT(w.cards, i).what, sizeof x.is); PUSH(&own, all, x); }
-        Ids to = {0}, midst = {0}, now = {0};
-        kinds(&own, &all, tall ? LONG_TILES : SHORT_TILES, with->threads, &to, &midst);
-        SIZED(&own, now, midst.n);
-        for (size_t t = 0; t < midst.n; t++) if (AT(midst, t) != UINT32_MAX) { AT(now, t) = (uint32_t)w.tiles.n; PUSH(&own, w.tiles, AT(midst, t)); }
-        for (size_t i = 0; i < kept; i++) AT(w.cards, i).tile = AT(now, AT(to, i));
+        // Strips of locks have pictures of their own: of all in one the short ones, which are many, take nearly all.
+        for (int of = 0; of < 2; of++) {
+            Whats all = {0};
+            Ids these = {0}, to = {0}, midst = {0}, now = {0};
+            for (uint32_t i = 0; i < kept; i++) if (AT(w.cards, i).long_one == (of == 1)) { What x; memcpy(x.is, AT(w.cards, i).what, sizeof x.is); PUSH(&own, all, x); PUSH(&own, these, i); }
+            if (!all.n) continue;
+            kinds(&own, &all, of ? LOCK_TILES : w.locks ? BESIDE_TILES : tall ? LONG_TILES : SHORT_TILES, with->threads, &to, &midst);
+            SIZED(&own, now, midst.n);
+            for (size_t t = 0; t < midst.n; t++) if (AT(midst, t) != UINT32_MAX) { AT(now, t) = (uint32_t)w.tiles.n; PUSH(&own, w.tiles, AT(these, AT(midst, t))); }
+            for (size_t i = 0; i < these.n; i++) AT(w.cards, AT(these, i)).tile = AT(now, AT(to, i));
+        }
     }
     // Each as large on it as it is, large ones a little less: on a wide one a hair would be thinner than a pixel, and drawn with thick blunt ends.
     for (float fine = 1.6f;; fine *= 0.96f) {
@@ -533,7 +634,8 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
         size_t sum = 0;
         for (size_t t = 0; t < w.tiles.n; t++) {
             const Card *c = &AT(w.cards, AT(w.tiles, t));
-            const size_t wide_ = between(place((double)(fine * 90.f * powf(2.f * c->half[0] / 0.003f, 0.75f))), 40, 400), high = between(place((double)(fine * 280.f * powf((c->long_ + c->before) / 0.012f, 0.6f))), 100, 900);
+            // Long hair runs down its strip: across it a hair is to be thin, along it there is less to see.
+            const size_t wide_ = w.locks ? between(place((double)(fine * (c->long_one ? 1.2e4f : 0.6e4f) * 2.f * c->half[0])), 48, 400) : between(place((double)(fine * 90.f * powf(2.f * c->half[0] / 0.003f, 0.75f))), 40, 400), high = w.locks ? between(place((double)(fine * 3.4e3f * (c->long_ + c->before))), 100, 900) : between(place((double)(fine * 280.f * powf((c->long_ + c->before) / 0.012f, 0.6f))), 100, 900);
             sum += (wide_ + 2 * RIM) * (high + 2 * RIM);
             PUSH(&own, spots, ((GroomSpot){0, 0, wide_ + 2 * RIM, high + 2 * RIM, 0}));
         }
@@ -552,7 +654,7 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
     for (size_t i = 0; i < kept; i++) strips += 2. * (double)AT(w.cards, i).half[0] * (double)AT(w.cards, i).long_;
     for (size_t i = 0; i < all_hairs->wide.n; i++) hair += (double)AT(all_hairs->wide, i) * (double)groom_long(SPAN(all_hairs->at, i * all_hairs->n, all_hairs->n), all_hairs->n);
     const double skin = most(skin_of(&own, all_hairs, mostf(0.7f * (float)mean, 1e-4f)), 1e-12);
-    if (hair * (double)mostf(all_hairs->full, 1.f) > skin) out.covers = (float)(strips / skin);
+    if (hair * (double)mostf(all_hairs->full, 1.f) > skin) out.covers = (float)(strips / skin) * (w.locks ? 1.25f : 1.f);      // there one is as wide as most of its hairs lie, elsewhere as all do
     for (size_t i = 0; i < single.n; i++) if (out.tris.n + alone_takes(&w, AT(single, i)) <= with->tris) sliver(m, &w, AT(single, i), AT(hue, i), &AT(spots, spots.n - 1), &out);
     mem_close(&own);
     return out;

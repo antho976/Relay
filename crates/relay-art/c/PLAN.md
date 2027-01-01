@@ -558,6 +558,10 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   numbers is strips of its own hairs (crop.c), cards only where triangles are too few; groom/edge.c thins a coat out over two lengths of its hair by itself; door/under.c paints its colour and finest down.
 - "tris= are few" is told of fur by numbers up to 2.9 times over (was 2.2): on red balls skin is seen between the strips to 3.0 and is gone at 3.5; sound coats have 3.9 and more. Hair of 6 mm on 6000
   triangles, where nothing was told before, did show it. Drawn lines go as before.
+- Long fur on 60,000 triangles came out as feathers, kinked sheets or slabs. Causes: (1) a strip went to hairs by how close they stand, so short legs had 95 % of them and a mane strips as wide as a hand: `groom_strips_for`
+  gives hair over 3 cm up to three times as many. (2) A strip took hairs of several locks that part, and was as wide as all: now of one lock each (groom/skein.c), and a lock is as wide as three strips at least; where that is 1.5 times
+  what was said, it is told with the number. (3) The picture of a strip had its 20 hairs, thick, with skin between: now as many more as it takes lie between two of them each (`beside` in crop.c), until they are 0.9 times
+  as wide side by side as the strip. More than that and a strip is a feather again. (4) All hairs of a lock ended in a row. (5) locks= drew pictures of its own without one hair in them: it makes hairs now, and crop.c strips of them.
 - Not told: a coat that ends in a hard line. Tried on finished files (how many roots at the rim have long hair, of another hue than the skin beside them): old coats .26 to .53, new ones .01 to .23, a person's
   hairline .02 to .08; but a fluffy cat, whose rim nobody sees, .67 to .93, and one of a few loose hairs .39: 9 false of 46 files. It would have to know whether the line is SEEN.
 

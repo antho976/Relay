@@ -20,6 +20,7 @@
 // threads: kinds 6 0
 // threads: fleece 4 0
 #include <float.h>
+#include "groom/skein.h"
 #include "groom/crop.h"
 #include "groom/person.h"
 #include "groom/abc.h"
@@ -355,14 +356,16 @@ static void locked(Mem *m, const Figure *f, const Has *locks_, const GroomWith *
         if (!o.locks || o.points != 5) bad("locks that are read as something else");
         for (size_t tris = 0; tris <= 300; tris += 100) {
             GroomLocked l[2];
-            for (unsigned k = 0; k < 2; k++) groom_locks(m, &o, &f->mesh, &(GroomLocksWith){.strands = 900, .tris = tris, .seed = 4, .vary = 0.3f, .hairs = true, .threads = k ? with->threads : 1}, &l[k]);
-            if (l->tris.n > tris || (!i && tris == 300 && !l->tris.n)) bad("strips of locks beyond their triangles, or none");
+            for (unsigned k = 0; k < 2; k++) groom_locks(m, &o, &f->mesh, &(GroomLocksWith){.strands = 900, .seed = 4, .vary = 0.3f, .threads = k ? with->threads : 1}, &l[k]);
+            GroomWefts s[2];
+            for (unsigned k = 0; k < 2; k++) s[k] = groom_crop(m, &l[k].even, &(GroomWeftWith){.tris = tris, .seed = 4, .threads = k ? with->threads : 1});
+            if (s->tris.n > tris || (!i && tris == 300 && !s->tris.n)) bad("strips of locks beyond their triangles, or none");
             // A lock that is a point has no room for any.
             const size_t many_ = i ? 0 : 900;
             if (l->many != many_ || l->hairs.counts.n != many_) bad("not the hairs of locks that were asked for");
             for (size_t q = 0; q < l->hairs.at.n; q++) if (!isfinite(len(AT(l->hairs.at, q)))) bad("a hair of a lock that is nowhere");
-            for (size_t q = 0; q < l->at.n; q++) if (!isfinite(len(AT(l->at, q)))) bad("a strip of a lock that is nowhere");
-            if (l[0].hairs.at.n != l[1].hairs.at.n || (l->hairs.at.n && memcmp(l[0].hairs.at.p, l[1].hairs.at.p, l->hairs.at.n * sizeof(V3))) || l[0].at.n != l[1].at.n || (l->at.n && memcmp(l[0].at.p, l[1].at.p, l->at.n * sizeof(V3))) || memcmp(l[0].color.p, l[1].color.p, l->color.n)) bad("locks are not alike on one thread and on many");
+            for (size_t q = 0; q < s->at.n; q++) if (!isfinite(len(AT(s->at, q)))) bad("a strip of a lock that is nowhere");
+            if (l[0].hairs.at.n != l[1].hairs.at.n || (l->hairs.at.n && memcmp(l[0].hairs.at.p, l[1].hairs.at.p, l->hairs.at.n * sizeof(V3))) || s[0].at.n != s[1].at.n || (s->at.n && memcmp(s[0].at.p, s[1].at.p, s->at.n * sizeof(V3)))) bad("locks are not alike on one thread and on many");
         }
     }
 }
@@ -647,13 +650,51 @@ static void fleeced(Mem *m, unsigned threads) {
     }
     printf("%016llx\n", (unsigned long long)sum);
 }
+/// A mane a span long on a ball: its strips go by its locks, are never more than they may be, are alike on one thread and on many, and no line of one turns by a corner.
+static void maned(Mem *m, unsigned threads) {
+    enum { ROUND = 48, HIGH = 24 };
+    GroomOwn o = {0};
+    for (int y = 0; y <= HIGH; y++) for (int x = 0; x < ROUND; x++) {
+        const float a = 6.2831853f * (float)x / (float)ROUND, b = 3.1415927f * (float)y / (float)HIGH;
+        PUSH(m, o.at, mul(v3(sinf(b) * cosf(a), sinf(b) * sinf(a), cosf(b)), 0.2f));
+        PUSH(m, o.length, y < HIGH / 2 ? 0.15f : 0.02f);
+        PUSH(m, o.lie, unit(v3(cosf(a), sinf(a), -1.f)));
+        PUSH(m, o.lock, 0.01f);
+        PUSH(m, o.curl, 0.3f);
+    }
+    for (uint32_t y = 0; y < HIGH; y++) for (uint32_t x = 0; x < ROUND; x++) {
+        const uint32_t p = y * ROUND + x, q = y * ROUND + (x + 1) % ROUND;
+        PUSH(m, o.tris, ((Tri){{p, p + ROUND, q + ROUND}}));
+        PUSH(m, o.tris, ((Tri){{p, q + ROUND, q}}));
+    }
+    static const size_t TRIS[] = {0, 40, 3000, 12000};
+    for (int i = 0; i < 4; i++) {
+        GroomHairs h[2];
+        GroomWefts w[2];
+        for (unsigned k = 0; k < 2; k++) {
+            h[k] = groom_fleece(m, &o, &(GroomFleeceWith){.strands = 20000, .seed = 5, .vary = 0.25f, .color = v3(0.2f, 0.2f, 0.2f), .threads = k ? threads : 1, .tris = SPOT(TRIS, i)});
+            w[k] = groom_crop(m, &h[k], &(GroomWeftWith){.tris = SPOT(TRIS, i), .seed = 5, .threads = k ? threads : 1});
+        }
+        if (w->tris.n > SPOT(TRIS, i) || (i > 1 && w->tris.n * 10 < SPOT(TRIS, i) * 8)) bad("strips of a mane beyond their triangles, or far too few");
+        if (w[1].at.n != w->at.n || (w->at.n && memcmp(w[1].at.p, w->at.p, w->at.n * sizeof(V3)))) bad("a mane is not alike on one thread and on many");
+        if (i > 1 && !(h->got > 1.5f * h->said && h->got < 0.2f)) bad("locks too narrow for their triangles, and nothing of it said");
+        if (!i && h->got > 0.f) bad("locks as wide as they were said, and something said of it");
+        for (size_t q = 0; q < w->at.n; q++) if (!isfinite(len(AT(w->at, q))) || len(AT(w->at, q)) > 0.45f) bad("a strip of a mane that is nowhere");
+        size_t held = 0;
+        for (size_t q = 0; q < h->lock.n; q++) held += AT(h->lock, q) != UINT32_MAX;
+        if (!held || held == h->lock.n) bad("a mane without locks, or stubble with them");
+    }
+    V3 line[6] = {{{0.f, 0.f, 0.f}}, {{0.02f, 0.f, 0.f}}, {{0.02f, 0.02f, 0.f}}, {{0.04f, 0.02f, 0.f}}, {{0.04f, 0.04f, 0.f}}, {{0.06f, 0.04f, 0.f}}};
+    groom_rounder(line, 6, 0.22f);
+    for (int k = 1; k < 5; k++) if (dot(unit(sub(line[k], line[k - 1])), unit(sub(line[k + 1], line[k]))) < 0.97f) bad("a line that still has a corner");
+}
 int main(int n, char **a) {
     if (n < 4) return 1;
     const unsigned threads = (unsigned)atoi(a[2]);
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); fleeced(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m); fleeced(m, threads); maned(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

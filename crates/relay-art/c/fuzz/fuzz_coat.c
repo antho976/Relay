@@ -39,11 +39,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         bool near_ = true;
         for (size_t i = 0; i < o.lines.n; i++) near_ &= len(AT(o.lines, i)) < 100.f;
         for (size_t i = 0; i < all && near_; i++) {
+            if (n % 2) PUSH(&m, h.lock, n % 5 && i % 7 ? (uint32_t)(i * 5 / all) : UINT32_MAX);      // and as locks
             PUSH(&m, h.up, v3(0.f, 0.f, 1.f));
             PUSH(&m, h.wide, o.wide.n ? AT(o.wide, i) : 1e-4f);
             PUSH(&m, h.root, v3(0.1f, 0.1f, 0.1f));
             PUSH(&m, h.tip, v3(0.2f, 0.2f, 0.2f));
         }
+        h.full = n % 3 ? 1.f : 0.f;
         const size_t tris = 1 + n % 200;
         const GroomWefts w = near_ ? groom_crop(&m, &h, &(GroomWeftWith){.tris = tris, .seed = 1, .threads = 1}) : (GroomWefts){0};
         if (w.tris.n > tris) give_up("more triangles than were given");
