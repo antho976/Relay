@@ -5,6 +5,7 @@ import glob, re, sys
 FINE = {
     "adopt/adopt_read": "its words are said in the caller's",
     "ask/viewed_read_by": "no() and read_in say in f.m, the caller's",
+    "door/mesh_in": "floats_of says it in m, the caller's",
     "fig/bodied": "its words are said in the caller's",
     "glove/glove_make": "its words are said in the caller's",
     "glove/glove_sewn": "its words are said in the caller's",
