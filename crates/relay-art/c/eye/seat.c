@@ -142,13 +142,17 @@ static bool seat_of(const Sat *w, const Ids *tris, Seat *s) {
     if (seen * 3 < l.n) return false;
     if (bare >= SEAT_CROSS && bare * 2 > l.n) s->turn = middle_of(&turns);
     // The rim it was cut off with, at its root and out in the open: an open edge, or one as sharp as a lid's.
-    const V3 up = unit(sub(tip, mid));
+    // Which way it grows is asked at its root: a claw's tip is round the bend, and the back of one that bends looks away from there as a cut end does.
+    V3 by = v3(0.f, 0.f, 0.f);
+    for (size_t i = 0; i < own.n; i++) if (!in.p[i] && glance_far(POINT(i), mid) < 2.f * r) by = add(by, sub(POINT(i), mid));
+    const V3 up = len(by) > 0.f ? unit(by) : unit(sub(tip, mid));
     for (size_t i = 0, to; i < edges.n; i = to) {
         for (to = i + 1; to < edges.n && edges.p[to].key == edges.p[i].key; to++) {}
         const uint32_t a = (uint32_t)(edges.p[i].key >> 32), b = (uint32_t)edges.p[i].key;
         if (AT(in, a) || AT(in, b) || to > i + 2) continue;
         const V3 p = mul(add(POINT(a), POINT(b)), .5f), n1 = unit(glance_out(&e->whole, edges.p[i].v)), n2 = to > i + 1 ? unit(glance_out(&e->whole, edges.p[i + 1].v)) : n1;
-        if (dot(sub(p, mid), up) > .5f * r || (to > i + 1 && (dot(n1, n2) > .6f || mostf(dot(n1, mul(up, -1.f)), dot(n2, mul(up, -1.f))) < .7f))) continue;
+        // The rim goes round it, and a keel along it.
+        if (dot(sub(p, mid), up) > .5f * r || fabsf(dot(unit(sub(POINT(b), POINT(a))), up)) > .7f || (to > i + 1 && (dot(n1, n2) > .6f || mostf(dot(n1, mul(up, -1.f)), dot(n2, mul(up, -1.f))) < .7f))) continue;
         // How far the skin is from it.
         float near = FLT_MAX;
         for (int k = 0; k < 64; k++) { Hit h; if (wide_ray(&w->skin, p, way_at(k, 64), 4.f * r, &h)) near = leastf(near, h.t); }

@@ -468,10 +468,11 @@ static int eyes(void) {
     return 0;
 }
 static bool is_face(V3 a, V3 b, V3 c) { return len(cross(sub(b, a), sub(c, a))) > 1e-12f; }
-/// A ball of skin and a claw upright on it. `is`: 0 only put in, 1 a fold of skin round it, 2 called a rivet, 3 the ball of steel, 4 its root out of the skin on one side, 5 short and wide: a scale, 6 a whisker of the same horn.
+/// A ball of skin and a claw upright on it. `is`: 0 only put in, 1 a fold of skin round it, 2 called a rivet, 3 the ball of steel, 4 its root out of the skin on one side, 5 short and wide: a scale, 6 a whisker of the same horn, 7 bent over, with a keel on its back, only put in.
 static const BodyOf *clawed(Mem *m, int is) {
-    enum { ROUND = 48, RINGS = 60, UPS = 14 };
-    static const char *const NAMES[7][2] = {{"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Rivet"}, {"Steel", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}};
+    enum { ROUND = 48, RINGS = 60 };
+    const int UPS = is == 7 ? 28 : 14;
+    static const char *const NAMES[8][2] = {{"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Rivet"}, {"Steel", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}};
     const float r = is == 6 ? .0006f : .008f, high = is == 5 ? .01f : .05f, root = is == 4 ? .0985f : .09f;
     Heap h = {.m = m};
     const V2 none[4] = {{{0.f, 0.f}}, {{0.f, 0.f}}, {{0.f, 0.f}}, {{0.f, 0.f}}};
@@ -482,6 +483,14 @@ static const BodyOf *clawed(Mem *m, int is) {
             // The ball's rings lie closer at its top, where the claw is; the claw closes at its root and at its point.
             const float a = powf(q, 2.f) * 3.14159265f, w = .1f * a - r, fold = is == 1 ? .0016f * expf(-(w - .001f) * (w - .001f) / 2e-6f) : 0.f;
             const float wide = b ? r * (q < .05f ? 0.f : 1.f - .95f * (q - 1.f / (float)UPS)) : (.1f + fold) * sinf(a), z = b ? root + (q < .05f ? 0.f : (q - 1.f / (float)UPS)) * high * 1.1f : (.1f + fold) * cosf(a);
+            if (is == 7 && b) {
+                // Bent over till its tip looks down, with a keel all along its back.
+                const float turn_ = 2.7f * mostf(0.f, q - .1f), to = 1.f - fabsf(t - 3.14159265f) / .5f, own = q < .01f ? 0.f : .006f * (1.f - .95f * q);
+                const V3 mid = v3(.12f * (1.f - cosf(turn_)) / 2.7f, 0.f, .082f + .12f * (leastf(q, .1f) + sinf(turn_) / 2.7f));
+                const float x = to > 0.f ? -.8775826f - .27f * to : cosf(t), y = to > 0.f ? .4794255f * (1.f - to) * (t < 3.14159265f ? 1.f : -1.f) : sinf(t);
+                p[c] = add(mid, v3(own * x * cosf(turn_), own * y, -own * x * sinf(turn_)));
+                continue;
+            }
             p[c] = v3(wide * cosf(t), wide * sinf(t), z + (is == 4 && b ? wide * cosf(t) * .35f : 0.f));
         }
         // Outward: rings go down the ball and up the claw.
@@ -501,8 +510,8 @@ static const BodyOf *clawed(Mem *m, int is) {
     return out.p;
 }
 static int seats(void) {
-    static const char *const SAYS[7] = {"1 of 1 pieces of Horn are only put into the skin", NULL, NULL, NULL, "1 of 1 pieces of Horn that grow out of the skin stands out of it", NULL, NULL};
-    for (int i = 0; i < 7; i++) {
+    static const char *const SAYS[8] = {"1 of 1 pieces of Horn are only put into the skin", NULL, NULL, NULL, "1 of 1 pieces of Horn that grow out of the skin stands out of it", NULL, NULL, "1 of 1 pieces of Horn are only put into the skin"};
+    for (int i = 0; i < 8; i++) {
         Mem m;
         GlanceNumber is[GLANCE_KINDS];
         const Fault *f = NULL;
