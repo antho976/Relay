@@ -100,6 +100,18 @@ bool dyed_as_bare(const DyedReal *of, V3 light) {
     for (int k = 0; k < 3; k++) { off += fabsf(own.c[k] / a - light.c[k] / b); grey += fabsf(own.c[k] / a - 1.f / 3.f); }
     return off < (grey > .15f ? .3f : .08f);
 }
+bool dyed_all_real(Text said) {
+    size_t words = 0, found = 0;
+    for (size_t i = 0, n; i < said.n; i += n ? n : 1) {
+        for (n = 0; i + n < said.n && letter(said.p[i + n]);) n++;
+        if (!n) continue;
+        bool is = false;
+        for (size_t k = 0; k < REALS && !is; k++) is = among(REAL[k].names, said.p + i, n);
+        words++;
+        found += is;
+    }
+    return found > 1 && found * 2 > words;
+}
 const char *dyed_real(Mem *m, Text said) {
     const char *o = "", *missing = "", *names = "";
     bool shown[REALS] = {false};
@@ -123,7 +135,7 @@ const char *dyed_real(Mem *m, Text said) {
     if (!found) {
         if (*missing) return NULL;
         for (size_t k = 0; k < REALS; k++) names = SAY("%s%s%.*s", names, k ? ", " : "", (int)strcspn(REAL[k].names, " "), REAL[k].names);
-        return SAY("What a stuff is in numbers, by its name: art_spec(\"real oak brass\"). There are %s.", names);
+        return SAY("What a stuff is in numbers, by its name: art_spec(\"oak brass\"). There are %s.", names);
     }
     const char *from = "";
     for (size_t k = 0; k < sizeof FROM / sizeof *FROM; k++) {

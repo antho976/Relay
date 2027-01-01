@@ -1,4 +1,4 @@
-glass bottle jar vial flask goblet lens window pane transparent clear: solid.lathe(profile).thicken(.003), cut open at the top; material("Glass", glass=1, ior=1.5): art_spec("materials"), its example is a bottle with oil. A pane: a thin box, depth=0
+glass bottle jar vial flask goblet lens window pane transparent clear: solid.lathe(profile).thicken(.003), cut open at the top; material("Glass", glass=1, ior=1.5): art_spec("materials"). A pane: a thin box, depth=0
 liquid drink wine potion oil milk juice filled: a body of its own that ends within the wall, material(like="water", color=, depth=): art_spec("materials"). Poured or dripping: .drips() of art_spec("sculpt"), a.spill() of art_spec("solids")
 torn ragged tattered ripped frayed holes: cloth.sheet(outer, holes) cut with a ragged outline: art_spec("cloth"); garments cloth.wear(torn=.5); small holes and threads tex.layer(alpha=field), 0 is a hole
 sail tarp awning tent canopy banner drape curtain tablecloth blanket rug towel flag: cloth.sheet or cloth.rect let fall, pin= holds it, wind= fills it: art_spec("cloth"). One that waves: f.flag()
@@ -19,7 +19,7 @@ tree stump root log trunk branch bark: by hand: clay's .limb with strands=, .tuf
 plant flower cactus bush leaf fern mushroom coral seaweed vine ivy moss: by hand: solid.surface or clay's .flap for a leaf, .limb for stems, .scatter for many: art_spec("clay modelling"); leaves let light through: materials; ready ones: generators
 rock stone boulder cliff pebble tombstone gravestone pillar: solid.box(..).weather("stone"), letters cut by solid.text(): art_spec("sculpt modelling"); ready: world.rock: generators; as large as a hill: covers
 shell horn tusk spiral snail: solid.sweep along path.helix with scale= falling: art_spec("modelling")
-candle wax slime ice melting honey: solid.lathe(..).drips(): art_spec("sculpt"); material(like="wax") or "ice": materials; the flame: art_spec("effects")
+candle wax slime ice melting honey: solid.lathe(..).drips(): art_spec("sculpt"); material(like="wax") or "ice": materials; the flame: effects, of your own ra.glowing: python
 basket wicker woven net fence grille lattice: solid.braid, solid.rope or solid.tube copied by .around and .along; solid.grille: art_spec("modelling")
 rope chain cable wire cord hose string: solid.rope, .chain, .braid along path.hang() or path.spline(): art_spec("modelling"); hanging from a figure f.chain(): physics; hose or tail on bones: f.row: birds
 leather bag satchel saddle belt strap buckle pouch purse: solids bent, tex.like("leather"), tex.seam for its stitches: textures more; forge.strap(..) with a buckle: art_spec("forge"); on a body f.strap(): sewing; forge.pouch: weapons

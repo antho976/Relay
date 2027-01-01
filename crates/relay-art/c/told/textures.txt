@@ -49,7 +49,7 @@ old_bell = [
 Poor: one fbm in wide patches, one number for rough, dirt that ignores the shape. Wear or dirt by its cause, strokes, drips: art_spec("painting"). Dirt is dark brown, never black; the brightest
 stone about #c8c0b0; rust, dirt and paint have metal 0. 500 to 1000 px_per_m for what is held or worn, 250 for furniture; walls and floors want a tile.
 Skin: figures, coats: beasts. Glow, glass, wax, sheer: materials.
-What a stuff is in numbers: art_spec("real oak brass").
+What a stuff is in numbers: art_spec("oak brass").
 More: art_spec("textures more"): your own pictures and painter, posters, screens, seams, tiles, separate pictures, fine grain, every option above
 a.texture() also takes
   light=True: bevels are baked, not in the mesh (a figure: its fine skin; human() so from size=2048). high=[solid | (solid, "Mat")]: baked on and not kept. Your own two: a.add(solid.file("low.glb"), "Mat"), high=[(solid.file("high.npz"), "Mat")], uv="keep". cage=: metres its rays start out

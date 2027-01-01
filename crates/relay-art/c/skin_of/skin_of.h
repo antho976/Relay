@@ -54,3 +54,4 @@ void dyed_light(Mem *m, const ProbeForm *s, DyedWhole *whole, DyedNumbers *numbe
 
 /// What a stuff is in numbers, by its name or another of its names ("oak", "a gold ring"): a line for each that is named; the names there are where nothing is said; NULL where none of them is meant.
 const char *dyed_real(Mem *m, Text said);
+bool dyed_all_real(Text said);                                       // whether most of these words, and two or more, are stuffs it knows

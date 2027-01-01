@@ -517,6 +517,36 @@ static bool a_flame(const char *name) {
     }
     return false;
 }
+/// A flame that is many see-through cards through one another, or several such: each by the box of its own, what it sends any way, and that much light from as large
+/// a flame as it is seen to be.
+typedef struct { V3 lo, hi, sends; } Shed;
+LIST(Shed, Shedders);
+static void shed_put(Mem *m, Shedders *all, Shed is) {
+    for (size_t i = 0; i < all->n;) {
+        const Shed *o = &all->p[i];
+        bool meet = true;
+        for (int k = 0; k < 3; k++) meet &= o->lo.c[k] <= is.hi.c[k] && is.lo.c[k] <= o->hi.c[k];
+        if (!meet) { i++; continue; }
+        is = (Shed){lower(is.lo, o->lo), upper(is.hi, o->hi), add(is.sends, o->sends)};
+        all->p[i] = all->p[--all->n];
+        i = 0;                                                       // larger now, it may meet one that it passed by
+    }
+    PUSH(m, *all, is);
+}
+static V3 shed_of(const Material *a, const Linear *l, const Skin *skin, size_t f) {
+    enum { SIDE = 12 };
+    V3 sum = {{0.f, 0.f, 0.f}};
+    for (int i = 0; i < SIDE * SIDE; i++) {
+        float u = ((float)(i % SIDE) + .5f) / (float)SIDE, v = ((float)(i / SIDE) + .5f) / (float)SIDE;
+        if (u + v > 1.f) { u = 1.f - u; v = 1.f - v; }
+        V2 uv = {{0.f, 0.f}};
+        if (skin->uv) for (int x = 0; x < 2; x++) uv.c[x] = skin->uv[f * 3].c[x] * (1.f - u - v) + skin->uv[f * 3 + 1].c[x] * u + skin->uv[f * 3 + 2].c[x] * v;
+        Read r;
+        material_read(a, l, uv, v3(1.f, 1.f, 1.f), 1.5f, 0.f, FLT_MAX, &r);
+        sum = add(sum, mul(r.emit, material_there(a, l, uv, 1.f)));
+    }
+    return mul(sum, 1.f / (float)(SIDE * SIDE));
+}
 /// A picture shows a flame far darker than it is beside all it lights: the rest comes from a ball round it that no path meets.
 Lamps scene_cast(Mem *m, const SceneTables *tables, Things things, size_t room) {
     Lamps out = {0};
@@ -529,23 +559,31 @@ Lamps scene_cast(Mem *m, const SceneTables *tables, Things things, size_t room) 
             V3 sum = v3(0.f, 0.f, 0.f);
             float all = 0.f;
             Lits lit = {0};
+            Shedders sheds = {0};
             for (size_t f = 0; f < t->mesh->corners.n / 3; f++) {
                 size_t mat = skin.mat ? skin.mat[f] : 0;
                 if ((mat < t->mats.n ? mat : t->mats.n - 1) != k) continue;
                 Tri3 q; V2 mid = {{0.f, 0.f}}; Read r;
                 for (int c = 0; c < 3; c++) q.p[c] = AT(t->mesh->at, AT(t->mesh->corners, f * 3 + (size_t)c));
                 float area = twice(&q) / 2.f;
+                if (material_sheds(a)) { shed_put(m, &sheds, (Shed){lower(lower(q.p[0], q.p[1]), q.p[2]), upper(upper(q.p[0], q.p[1]), q.p[2]), mul(shed_of(a, &tables->linear, &skin, f), area / 2.f)}); continue; }
                 // By where it lies in its picture, of which a flame is a small part.
                 if (skin.uv) for (int x = 0; x < 2; x++) mid.c[x] = (skin.uv[f * 3].c[x] + skin.uv[f * 3 + 1].c[x] + skin.uv[f * 3 + 2].c[x]) / 3.f;
                 material_read(a, &tables->linear, mid, v3(1.f, 1.f, 1.f), 1.5f, 0.f, FLT_MAX, &r);
                 sum = add(sum, mul(r.emit, area)); all += area;
                 PUSH(m, lit, (Lit){(uint32_t)f, q, area});
             }
-            if (all <= 0.f) continue;
-            V3 glow = mul(sum, 1.f / all);
-            LampAts flames = lamp_flames(m, lit);
+            if (all <= 0.f && !sheds.n) continue;
+            V3 glow = mul(sum, all > 0.f ? 1.f / all : 0.f);
+            LampAts flames = all > 0.f ? lamp_flames(m, lit) : (LampAts){0};
+            for (size_t i = 0; i < sheds.n; i++) {
+                const V3 d = sub(sheds.p[i].hi, sheds.p[i].lo);
+                const float long_ = mostf(mostf(d.c[0], d.c[1]), d.c[2]), thin = leastf(leastf(d.c[0], d.c[1]), d.c[2]), mid = d.c[0] + d.c[1] + d.c[2] - long_ - thin;
+                PUSH(m, flames, (LampAt){mul(add(sheds.p[i].lo, sheds.p[i].hi), .5f), long_ * .53f, mostf(long_ * mid * .5f, 1e-9f)});
+            }
             for (size_t i = 0; i < flames.n; i++) {
                 LampAt l = AT(flames, i);
+                if (sheds.n) glow = mul(sheds.p[i].sends, 1.f / l.power);
                 float gives = leastf(CAST_BY * l.power, CAST_MOST) - l.power;
                 if (gives <= 0.f) continue;
                 // As much each way as the flame seen from a side would, that much brighter.

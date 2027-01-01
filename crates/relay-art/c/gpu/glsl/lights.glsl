@@ -359,7 +359,10 @@ Aim aim_at(vec3 p, float pick0, vec2 u) {
     o.on = true;
     o.glow = f3(g);
     uint mat = mat_of(inst, insts[inst].id.x, face);
-    if (mats[mat].pics.w != NONE && !by_mean) { o.glow = emits(mat, uv_at(Met(true, 0., b, c, inst, face, mat))); }
+    if ((mats[mat].pics.w != NONE || (mats[mat].flags & HOLES) != 0u) && !by_mean) {
+        vec2 uv = uv_at(Met(true, 0., b, c, inst, face, mat));
+        o.glow = emits(mat, uv) * there(mat, uv);
+    }
     return o;
 }
 

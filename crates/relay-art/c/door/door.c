@@ -168,7 +168,7 @@ const char *door_do(Door *d, const char *job, const DoorNames *names, const Byte
     if (groom) return d->in.n == 1 ? door_groom(d, glb) : "groom takes one file of arrays in `of`";
     if (outline) return d->in.n == 1 ? door_outlined(d) : "outline takes one file of arrays in `of`";
     if (sheet) return d->in.n == 1 ? door_sheet(d) : "sheet takes one file of arrays in `of`";
-    if (writes) return !d->in.n ? "write needs of, the mesh and what goes with it" : (why = jot_none(jot_get(d->req, "bones")) ? door_write(d, glb) : door_write_boned(d, glb)) ? why : door_parted(d, glb);
+    if (writes) return !d->in.n ? "write needs of, the mesh and what goes with it" : (why = jot_none(jot_get(d->req, "bones")) ? door_write(d, glb) : door_write_boned(d, glb)) || (why = door_faded(d, glb)) ? why : door_parted(d, glb);
     if (d->in.n < JOBS[at].least_ || d->in.n > JOBS[at].most_) return jot_fmt(d->m, "%s takes %s in `of`, not %zu", job, skin ? "the parts, and what is said of their joints" : JOBS[at].least_ == 2 ? "two meshes" : JOBS[at].most_ == 2 ? "one mesh, or two" : "one mesh", d->in.n);
     if (!sunk && (why = inward(d))) return why;
     return JOBS[at].by(d);

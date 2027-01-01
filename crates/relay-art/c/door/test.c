@@ -290,6 +290,18 @@ static void boned(unsigned threads) {
     o = asked(&m, t, threads, MOVES_, files, 2);
     if (o.why || o.glb.n < 1000 || memcmp(o.glb.p, "glTF", 4) || !memmem(o.glb.p, o.glb.n, "Nod", 3) || !memmem(o.glb.p, o.glb.n, "wide", 4)) SAY("with bones: %s", o.why ? o.why : "another file");
     if (memmem(o.glb.p, o.glb.n, "COLOR_0", 7)) SAY("with bones: colours by point that nobody gave");
+    // How clear it is by a picture, and seen through: without bones and with them.
+    for (int k = 0; k < 2; k++) {
+        static const char *const CLEAR_[2] = {"{\"do\": \"write\", \"name\": \"SM_It\", \"mats\": [\"Oak\"], \"materials\": \"material(\\\"Oak\\\", glass=1)\\n\", \"fades\": [\"Elm\", \"Oak\"]}",
+            "{\"do\": \"write\", \"name\": \"SK_It\", \"mats\": [\"Oak\"], \"materials\": \"material(\\\"Oak\\\", glass=1)\\n\", \"bones\": [\"root\", \"top\"], \"fades\": [\"Oak\"]}"};
+        static const uint8_t dots[12] = {255, 255, 255, 0, 0, 0, 90, 90, 90, 255, 255, 255};
+        Ball c = {.m = &m};
+        if (k) { lay(&c, "up", up, 2, 1, 1, 'i', 4); lay(&c, "at", at, 2, 1, 3, 'f', 4); lay(&c, "turn", turn, 2, 1, 4, 'f', 4); lay(&c, "j", j, a.v.n, 1, 4, 'u', 4); lay(&c, "w", w, a.v.n, 1, 4, 'f', 4); }
+        lay(&c, "clear0", dots, 2, 2, 3, 'u', 1);
+        const Bytes with[] = {on, import_npz_of(&m, c.all.p, c.all.n)};
+        o = asked(&m, t, threads, CLEAR_[k], with, 2);
+        if (o.why || !memmem(o.glb.p, o.glb.n, "transmissionTexture", 19) || !memmem(o.glb.p, o.glb.n, "\"BLEND\"", 7)) SAY("clear by a picture, %d: %s", k, o.why ? o.why : "not in the file");
+    }
     // How far the shape goes by frame; and for a clip of another length that is said.
     static const float much[4] = {0.f, .5f, 1.f, 0.f};
     lay(&b, "amount0", much, 3, 1, 1, 'f', 4);

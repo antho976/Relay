@@ -27,6 +27,9 @@ Met asked(uint inst, uint geo_part, uint prim, float far, vec2 bary) {
 /// Strips of hair let by what comes from a hair: how much there is on its way is reckoned.
 bool past_hair = false;
 
+/// Light that stands in the air: render/material.h, `material_sheds`.
+bool sheds(uint m) { return (mats[m].flags & (HOLES_BLEND | 2048u)) == HOLES_BLEND && mats[m].over <= 0. && mats[m].glass <= 0. && mats[m].strips == NONE && mats[m].water == NONE && most(mats[m].emit) > 0.; }
+
 float breadth(float on);
 bool stops(Met m, vec3 d, uint kind, uint only, float pick) {
     if (kind == OWN) {
@@ -41,7 +44,7 @@ bool stops(Met m, vec3 d, uint kind, uint only, float pick) {
     if (mats[m.mat].over > 0.) { s = slant(m.inst, m.face, d); }
     float a = there_on(m, uv_at(m), breadth(m.t), s);
     // The eye sees thin cloth and what is behind it: nothing is left to chance.
-    if (kind == EYES && mats[m.mat].over > 0. && !hair) { return a > 0.; }
+    if (kind == EYES && !hair && (mats[m.mat].over > 0. || sheds(m.mat))) { return a > 0.; }
     // Its own chance for each face, so two sheets of leaves do not fail together.
     return a >= 1. || a > fract(pick + part(tri_id(m.inst, m.face) * 0x9e3779b9u));
 }
@@ -865,6 +868,14 @@ void step() {
                     t.tells *= a;
                     shows = a;
                 }
+            }
+            // All the light of it that is there, and then either itself or what is behind it: no step of a way.
+            if (is(EYE) && sheds(p.mat)) {
+                float a = there_on(hit, uv_at(hit), breadth(hit.t), 1.);
+                lit(p.emit * a);
+                brought.glow += t.keep * p.emit * (a / max(most(p.emit), 1.));
+                p.emit = vec3(0.);
+                if (a < 1. && one() >= a) { t.depth -= 1u; t.o = start(d); return; }
             }
             v = near(-d);
             if (most(p.emit) > 0.) {

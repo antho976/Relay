@@ -66,7 +66,7 @@ const char *door_write(Door *d, Bytes *glb) {
     Maps maps = {0};
     bool any = false;
     for (size_t i = 0; i < pics.n; i++) {
-        static const PicIs IS[DOOR_PICS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW};
+        static const PicIs IS[DOOR_PICS] = {PIC_COLOR, PIC_NORMAL, PIC_ORM, PIC_GLOW, PIC_CLEAR};
         const DoorPic *p = &pics.p[i];
         if (!p->any) continue;
         if (!uv) return make_say(m, "%s has pictures, and the mesh has no uv for them to lie by: unwrap it first", mats.p[i]);
@@ -108,6 +108,43 @@ const char *door_write(Door *d, Bytes *glb) {
     return bad;
 }
 
+/// What a .glb says of itself; `*long_`: how many bytes that takes in it. NULL with `*why`.
+static Tree *said_in(Mem *m, const Bytes *glb, uint32_t *long_, const char **why) {
+    JsonWrong w;
+    *why = "a .glb without a beginning";
+    if (glb->n < 20) return NULL;
+    memcpy(long_, SPAN(*glb, 12, 4), 4);
+    Tree *doc = jot_read(m, (Text){(const char *)SPAN(*glb, 20, *long_), *long_}, &w);
+    *why = doc ? NULL : "a .glb that says nothing";
+    return doc;
+}
+/// The same file with `doc` in the place of what it said in `n` bytes.
+static Bytes said_anew(Mem *m, const Bytes *glb, const Tree *doc, uint32_t n) {
+    const Text said = jot_text(m, doc, false);
+    const size_t rest = 20 + (size_t)n, long_ = (said.n + 3) / 4 * 4;
+    Bytes out = {0};
+    bytes_put(m, &out, SPAN(*glb, 0, 8), 8);
+    bytes_u32(m, &out, (uint32_t)(20 + long_ + glb->n - rest));
+    bytes_u32(m, &out, (uint32_t)long_);
+    bytes_put(m, &out, SPAN(*glb, 16, 4), 4);
+    bytes_put(m, &out, said.p, said.n);
+    for (size_t i = said.n; i < long_; i++) PUSH(m, out, ' ');
+    bytes_put(m, &out, SPAN(*glb, rest, glb->n - rest), glb->n - rest);
+    return out;
+}
+const char *door_faded(Door *d, Bytes *glb) {
+    Mem *m = d->m;
+    const DoorNames soft = door_names(d, "fades");
+    if (!soft.n) return NULL;
+    uint32_t n = 0;
+    const char *why;
+    Tree *doc = said_in(m, glb, &n, &why), *mats = doc ? jot_there(doc, "materials") : NULL;
+    if (why) return why;
+    for (size_t i = 0; mats && i < mats->n; i++) for (size_t k = 0; k < soft.n; k++) if (jot_is(jot_get(mats->p[i].is, "name"), soft.p[k])) jot_set(m, mats->p[i].is, "alphaMode", jot_words(m, jot_t("BLEND")));
+    *glb = said_anew(m, glb, doc, n);
+    return NULL;
+}
+
 /// What stands for its hairs, the primitives of the materials that `apart` names, as a mesh and a node of its own at the end of the file: whoever draws
 /// the hairs themselves leaves that node out. Every number that was in the file stays what it was.
 const char *door_parted(Door *d, Bytes *glb) {
@@ -115,11 +152,9 @@ const char *door_parted(Door *d, Bytes *glb) {
     const DoorNames hair = door_names(d, "apart");
     if (!hair.n) return NULL;
     uint32_t n = 0;
-    JsonWrong w;
-    if (glb->n < 20) return "a .glb without a beginning";
-    memcpy(&n, SPAN(*glb, 12, 4), 4);
-    Tree *doc = jot_read(m, (Text){(const char *)SPAN(*glb, 20, n), n}, &w);
-    if (!doc) return "a .glb that says nothing";
+    const char *why;
+    Tree *doc = said_in(m, glb, &n, &why);
+    if (!doc) return why;
     Tree *meshes = jot_there(doc, "meshes"), *nodes = jot_there(doc, "nodes"), *all = jot_there(doc, "scenes");
     if (!meshes || !nodes || !all || !meshes->n || !nodes->n || !all->n) return NULL;
     // The first node with a mesh is the thing itself.
@@ -155,16 +190,6 @@ const char *door_parted(Door *d, Bytes *glb) {
     jot_push(m, roots, jot_whole(m, (int64_t)nodes->n));
     jot_push(m, meshes, strips);
     jot_push(m, nodes, node);
-    const Text said = jot_text(m, doc, false);
-    const size_t rest = 20 + (size_t)n, long_ = (said.n + 3) / 4 * 4;
-    Bytes out = {0};
-    bytes_put(m, &out, SPAN(*glb, 0, 8), 8);
-    bytes_u32(m, &out, (uint32_t)(20 + long_ + glb->n - rest));
-    bytes_u32(m, &out, (uint32_t)long_);
-    bytes_put(m, &out, SPAN(*glb, 16, 4), 4);
-    bytes_put(m, &out, said.p, said.n);
-    for (size_t i = said.n; i < long_; i++) PUSH(m, out, ' ');
-    bytes_put(m, &out, SPAN(*glb, rest, glb->n - rest), glb->n - rest);
-    *glb = out;
+    *glb = said_anew(m, glb, doc, n);
     return NULL;
 }

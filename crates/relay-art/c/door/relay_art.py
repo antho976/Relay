@@ -9,12 +9,12 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import atexit, ctypes, difflib, fnmatch, inspect, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
+import atexit, concurrent.futures, contextvars, ctypes, difflib, fnmatch, inspect, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "lots", "glowing", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
 
 
 def _f64(x):
@@ -940,7 +940,12 @@ class Mesh:
             o.joints, o.weights = (np.concatenate([np.pad(np.asarray(x), ((0, 0), (0, wide - np.shape(x)[1]))) for x in y]) for y in ([m.joints for m in two], [m.weights for m in two]))
         for n in dict.fromkeys([*self.shapes, *other.shapes]):
             o.shapes[n] = np.concatenate([_two(m.shapes[n], n, len(m.v)) if n in m.shapes else np.zeros((2, len(m.v), 3), np.float32) for m in two], 1)
-        o.looks = {**other.looks, **self.looks}
+        worn = [{m.mats[i] for i in np.unique(m.mat)} for m in two]
+        o.looks = {**other.looks, **{k: x for k, x in self.looks.items() if k in worn[0] or k not in worn[1]}}
+        for k in [k for k in self.looks if k in other.looks and k in worn[0] & worn[1]]:
+            a, b = self.looks[k], other.looks[k]
+            if lost := [x for x in b if np.ndim(b[x]) >= 2 and b[x] is not a.get(x) and not np.array_equal(b[x], a.get(x))]:
+                _shown({"wrong": [f"+: both have a {k}, each with pictures of its own, and the second one wears those of the first now: {', '.join(lost)}. Fix: another name for one of them, mat=\"{k}_2\""]})
         wrong = [x for m in two if not isinstance(m.told, _Seen) for x in m.told.get("wrong", ())]
         if wrong:
             o.told = {"wrong": wrong}
@@ -2432,7 +2437,7 @@ class Mesh:
             a["c"] = seen
         for i, n in enumerate(self.mats):
             says += _stuff(n, i, dict(mats.get(n, {})), pics)
-        o = {"path": path, "name": os.path.basename(stem), "mats": self.mats, "materials": says or None, "sharp": sharp}
+        o = {"path": path, "name": os.path.basename(stem), "mats": self.mats, "materials": says or None, "sharp": sharp, "fades": pics.pop("fades", None)}
         if self.hairs and not stem.startswith(_FOLDER + "/"):      # who draws the hairs leaves out one node, the strips
             o["apart"] = [n for n in used if any(h["said"]["mat"] == n for h in self.hairs)]
         files = [a, pics]
@@ -2487,6 +2492,9 @@ class Mesh:
         for i, m in enumerate(self.far(far) if own else far or []):
             # The nearest one's pictures serve them all.
             plain = {n: {x: y for x, y in mats.get(n, {}).items() if np.ndim(y) < 2} for n in {m.mats[k] for k in np.unique(m.mat)}}
+            for n, x in plain.items():
+                # But what is seen through is so in its own file too.
+                x.update({k: 1. if k == "glass" else float(_plane(n, k, mats[n][k]).mean()) for k in ("glass", "sheer") if np.ndim(mats.get(n, {}).get(k)) >= 2})
             done += m.copy(looks={}, c=None, hairs=[], sways=[], sway=None, loose=None).write(f"{stem}_LOD{i + 1}.glb", plain, clips=clips, shapes=self._shapes_on(m, shapes, i + 1), sharp=sharp, jpeg=jpeg)
         return done
 
@@ -2658,6 +2666,11 @@ _cuts = None                     # while surface() asks a form: of each smax() i
 
 def _noted(key, a, b, r):
     """What a cut does, seen from the places a form is asked at."""
+    with _turn_of:
+        _noted_(key, a, b, r)
+
+
+def _noted_(key, a, b, r):
     of, cell = _cuts["of"], _cuts["cell"]
     a, b = np.asarray(a), np.asarray(b)
     if of.get(key) is True or a.shape != b.shape or not a.size:
@@ -2700,17 +2713,162 @@ def _at_end():
         _shown({"wrong": wrong})
 
 
+_LOT = 1 << 16                   # places at a time: what numpy works on stays near the processor
+_turn_of = threading.RLock()
+
+
+def _at_once(f, lots, known):
+    """f(*lot) of each, in their order: on all threads, for numpy lets others work while it reckons. An f that writes down something of its own between two lines of it, and so gives other numbers
+    when it runs beside itself, is found at the first time and runs alone from then on: known, a list, keeps which."""
+    try:
+        threads = 1 if len(lots) < 2 or getattr(_mine, "share", 0) else _sums()[1]
+    except Wrong:
+        threads = 1
+    many = min(threads, len(lots), 8)
+    if many < 2 or known == [False]:
+        return [f(*x) for x in lots]
+
+    def one(x):
+        _mine.share = max(1, threads // many)
+        return f(*x)
+    with concurrent.futures.ThreadPoolExecutor(many) as on:
+        jobs = [on.submit(contextvars.copy_context().run, one, x) for x in lots]
+        try:
+            o = [x.result() for x in jobs]
+        except BaseException:
+            for x in jobs:
+                x.cancel()
+            if known:
+                raise
+            o = None
+    if not known:
+        again = f(*lots[1])
+        same = o is not None and all(np.array_equal(a, b, equal_nan=np.asarray(a).dtype.kind == "f") for a, b in zip(*((x if isinstance(x, tuple) else (x,)) for x in (o[1], again))))
+        known.append(same)
+        if not same:
+            return [f(*x) for x in lots]
+    return o
+
+
+def lots(f, *arrays, many=_LOT):
+    """f(*arrays) of a long list of places or pixels, some at a time and on all threads, joined again: part, tone = ra.lots(my_paint, p, n, ao). Each array has one row a place, (n, ..), or all are
+    pictures, (h, w, ..), cut by rows; f gives one array or several, as long as what it was given. Yours may ask nothing of all of them together, as their mean is."""
+    x = [np.asarray(a) for a in arrays]
+    if not x or any(not a.ndim or len(a) != len(x[0]) for a in x):
+        raise Wrong(f"lots: arrays of {', '.join(str(a.shape) for a in x) or 'nothing'}: each has one row for each place, as many as the others")
+    step = max(1, int(many) // max(1, max(a.size // max(1, len(a)) // (a.shape[-1] if a.ndim > 1 else 1) for a in x)))
+    o = _at_once(f, [tuple(a[i:i + step] for a in x) for i in range(0, max(len(x[0]), 1), step)], [])
+    several = isinstance(o[0], tuple)
+    for i, y in enumerate(o):
+        y, rows = [np.asarray(a) for a in (y if several else (y,))], min(step, len(x[0]) - i * step)
+        if any(not a.ndim or len(a) != rows for a in y):
+            raise Wrong(f"lots: f gave {', '.join(str(a.shape) for a in y)} for {rows} rows, and it is to give one row for each")
+    return tuple(np.concatenate(a) for a in zip(*o)) if several else np.concatenate(o)
+
+
+def _turned(i, by):
+    """The i-th of numbers 0 to 1 that fill it evenly however many are taken (van der Corput)."""
+    x, of = 0., 1.
+    while i:
+        of /= by
+        x, i = x + of * (i % by), i // by
+    return x
+
+
+def glowing(light, lo, hi, mat="Glow", cards=64, size=1024, power=1, hides=.3):
+    """Light in the air that is brighter the more of it the eye looks through, from every side: a flame, sparks' glow, lit mist. light(p) gives how much there is at places (n, 3), or its colour
+    (n, 3), 0 to 1 as light is added up; 0 at the walls of lo..hi. A Mesh of see-through cards that cut through it, its pictures in .looks: m = m + ra.glowing(f, lo, hi, power=4). power: how
+    bright its brightest line is, hides: how much of what is behind is lost there. Shells inside one another show their steps; this has none."""
+    lo, hi = (np.asarray(x, np.float64).reshape(-1) for x in (lo, hi))
+    if lo.shape != (3,) or hi.shape != (3,) or not (hi > lo).all():
+        raise Wrong(f"glowing: lo={lo.tolist()} hi={hi.tolist()}: two corners of the room it is in, (x, y, z) metres, hi above lo in all three")
+    if not 8 <= cards <= 512 or not 128 <= size <= 8192 or not 0 < hides <= 1 or not power > 0:
+        raise Wrong(f"glowing: cards={cards} size={size} power={power} hides={hides}: 8 to 512 cards on a picture of 128 to 8192, power over 0, hides over 0 and up to 1")
+    mid, half = (lo + hi) / 2, (hi - lo) / 2
+
+    def says(p):
+        x = np.asarray(light(p), np.float64)
+        if x.shape not in ((len(p),), (len(p), 1), (len(p), 3)) or not np.isfinite(x).all() or x.min(initial=0) < 0:
+            raise Wrong(f"glowing: light gave {x.shape} for {p.shape} places" + (", and it is to be one number or one colour each" if x.shape[:1] != (len(p),) or x.ndim > 2 or x.shape[-1:] not in ((1,), (3,), (len(p),)) else
+                        f" from {np.nanmin(x):.3g} to {np.nanmax(x):.3g}: it is 0 or more"))
+        return np.float32(np.broadcast_to(x.reshape(len(p), -1), (len(p), 3)) * (np.abs(p - mid) <= half).all(1)[:, None])
+    at = lambda p: lots(says, p.reshape(-1, 3)).reshape(p.shape)
+    grid = np.stack(np.meshgrid(*(np.linspace(a, b, 65)[:-1] + (b - a) / 128 for a, b in zip(lo, hi)), indexing="ij"), -1)
+    there = at(grid)
+    if not there.any():
+        raise Wrong("glowing: light is 0 everywhere between lo and hi")
+    # Planes of every way and place, each with what the light is on it, add up along any line to what there is of it on that line (Crofton). Even in a room as wide as it is high, so that
+    # most stand along what is long; a plane stays one when that room is drawn out again.
+    by, lit = half / half[:2].max(), (grid[there.max(-1) > 0] - mid)
+    z, a = (np.array([_turned(i + 1, k) for i in range(cards)]) for k in (2, 3))
+    n = np.stack([np.sqrt(1 - z * z) * np.cos(2 * np.pi * a), np.sqrt(1 - z * z) * np.sin(2 * np.pi * a), z], 1)
+    ends = np.array([[x.min(), x.max()] for x in ((lit / by) @ k for k in n)])
+    deep = (ends[:, 1] - ends[:, 0]) / 2
+    off = ends.mean(1) + (2 * ((np.arange(cards) + .5) * .6180339887498949 % 1) - 1) * deep
+    way = np.stack([np.cos(t := np.arange(24) * np.pi / 24), np.sin(t), 0 * t], 1)
+    each = 2 * deep / cards / np.abs(way @ n.T).mean()
+    n /= by
+    long_ = np.linalg.norm(n, axis=1)
+    n, off = n / long_[:, None], off / long_
+    side = int(np.ceil(np.sqrt(cards)))
+    px, edge, v, uv, places, kept = size // side, 2, [], [], [], []
+    t = (np.arange(px) + .5 - edge) / (px - 2 * edge)
+    for k in range(cards):
+        u = np.cross([0, 0, 1.], n[k]) if abs(n[k, 2]) < .99 else np.array([1., 0, 0])
+        u /= np.linalg.norm(u)
+        w, o, reach = np.cross(n[k], u), mid + n[k] * off[k], np.linalg.norm(half)
+        q = lit - n[k] * off[k]
+        q = q[np.abs(q @ n[k]) < np.linalg.norm(half) / 20]                 # where on it there is light, first from the grid and then looked at itself
+        if not len(q):
+            continue
+        x0, x1 = (np.clip(np.array([f(q @ u), f(q @ w)]) + s * reach / 20, -reach, reach) for f, s in ((np.min, -1), (np.max, 1)))
+        g = [np.linspace(x0[j], x1[j], 64) for j in (0, 1)]
+        on = at(o + g[0][None, :, None] * u + g[1][:, None, None] * w).max(-1) > 0
+        if not on.any():
+            continue
+        cell, yy, xx = (x1 - x0) / 63, np.flatnonzero(on.any(1)), np.flatnonzero(on.any(0))
+        x0, x1 = x0 + np.array([xx[0] - 1, yy[0] - 1]) * cell, x0 + np.array([xx[-1] + 1, yy[-1] + 1]) * cell
+        places.append(o + (x0[0] + t * (x1 - x0)[0])[None, :, None] * u + (x0[1] + (1 - t) * (x1 - x0)[1])[:, None, None] * w)
+        v += [o + x * u + y * w for x, y in ((x0[0], x0[1]), (x1[0], x0[1]), (x1[0], x1[1]), (x0[0], x1[1]))]
+        cx, cy = len(kept) % side * px, len(kept) // side * px
+        uv += [((cx + edge + x * (px - 2 * edge)) / size, 1 - (cy + edge + (1 - y) * (px - 2 * edge)) / size) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        kept.append(k)
+    if not kept:
+        raise Wrong("glowing: no card of it meets any light: it is a few specks in a large room", "lo and hi close round what there is")
+    most = max((there.sum(j).max(initial=0) * (hi - lo)[j] / 64) for j in (0, 1))
+    sent = at(np.array(places)) * each[kept][:, None, None, None] / most
+    top = sent.max(-1)
+    # What it hides in whole steps of a picture, and its light the exact rest of that; where it has less light than one step takes away it is not there.
+    a = np.ceil(np.clip(top * hides, 0, 1) * 255) * (top * max(power, 1) > .6 / 255)
+    sent = np.where(a[..., None] > 0, sent * 255 / np.maximum(a, 1)[..., None], 0)
+    peak = float(sent.max())
+    if not peak > 0:
+        raise Wrong(f"glowing: with power={power} and cards={cards} each card has less light than a picture can say", "more power=, or fewer cards=")
+    sheet, there = np.zeros((size, size, 3), np.uint8), np.zeros((size, size), np.uint8)
+    for j in range(len(kept)):
+        y, x = np.s_[j // side * px:(j // side + 1) * px], np.s_[j % side * px:(j % side + 1) * px]
+        c = sent[j] / peak
+        sheet[y, x] = np.rint(np.where(c <= .0031308, c * 12.92, 1.055 * np.maximum(c, 1e-7) ** (1 / 2.4) - .055).clip(0, 1) * 255)
+        there[y, x] = a[j]
+    f = (np.array([[0, 1, 2], [0, 2, 3]])[None] + 4 * np.arange(len(kept))[:, None, None]).reshape(-1, 3)
+    o = Mesh(np.float32(v), f, uv=np.float32(uv)[f], mat=mat)
+    o.looks = {mat: {"glow": sheet, "sheer": 255 - there, "power": round(peak * power, 4)}}
+    return o
+
+
 def _asks(who, f, lo, hi):
     """f in lots, each answer looked at; and the same with what is outside of lo..hi cut off."""
+    def some(q):
+        x = np.asarray(f(q), np.float64)
+        if x.shape != (len(q),):
+            raise Wrong(f"{who}: f gave {x.shape} for {q.shape} places, and it is to be one number each")
+        if np.isnan(x).any():
+            raise Wrong(f"{who}: f is NaN at {q[_first(np.isnan(x))[0]].round(4).tolist()}")
+        return x
+    known = []
+
     def says(p):
-        o = []
-        for i in range(0, len(p), 1 << 18):
-            x = np.asarray(f(p[i:i + (1 << 18)]), np.float64)
-            if x.shape != (len(p[i:i + (1 << 18)]),):
-                raise Wrong(f"{who}: f gave {x.shape} for {p[i:i + (1 << 18)].shape} places, and it is to be one number each")
-            if np.isnan(x).any():
-                raise Wrong(f"{who}: f is NaN at {p[i + _first(np.isnan(x))[0]].round(4).tolist()}")
-            o.append(x)
+        o = _at_once(some, [(p[i:i + _LOT],) for i in range(0, len(p), _LOT)], known)
         return np.concatenate(o) if o else np.zeros(0)
 
     def at(p):
@@ -3569,7 +3727,8 @@ def _sums():
         of.sums_room.restype = of.sums_tree_room.restype = ctypes.c_size_t
         of.sums_tree.restype = None
         _said["sums"] = of, a["threads"]
-    return _said["sums"]
+    of, threads = _said["sums"]
+    return of, getattr(_mine, "share", 0) or threads
 
 
 def _c(x):
@@ -4184,6 +4343,10 @@ class carve:
         """All strokes as the sums take them: laid on the skin those that are new, and each on those before it."""
         if self._all is not None:
             return self._all
+        with _turn_of:
+            return self._all if self._all is not None else self._readied()
+
+    def _readied(self):
         if not self._laid and not self._new:
             raise Wrong("carve: nothing is drawn yet", "c.stroke(line, wide=.002, high=.0005)")
         if self._new:
@@ -7069,22 +7232,22 @@ def smax(a, b, r):
     """The larger of two, rounded in r metres, arrays or functions of places: smax(body, lambda p: -hole(p), .004) is the body with the hole cut out of it, its edge round."""
     key = sys._getframe(1).f_code.co_filename, sys._getframe(1).f_lineno
     if callable(a) and callable(b):
-        got = []
+        by = threading.local()
 
         def held(f):
             def less(p):
                 x = f(p)
-                if _cuts is not None and len(got) < 2:          # the first two answers are those for the places themselves
-                    got.append(x)
+                if _cuts is not None and len(by.got) < 2:       # the first two answers are those for the places themselves
+                    by.got.append(x)
                 return -x
             return less
         o = melt(held(a), held(b), r)
 
         def cut(p):
-            got.clear()
+            by.got = []
             x = -o(p)
-            if _cuts is not None and len(got) == 2:
-                _noted(key, *got, 0 if callable(r) else r)
+            if _cuts is not None and len(by.got) == 2:
+                _noted(key, *by.got, 0 if callable(r) else r)
             return x
         return cut
     if callable(a) or callable(b):
@@ -8087,6 +8250,55 @@ def _bytes(x, name, vector=False):
     return x
 
 
+def _plane(name, k, x, high=None):
+    """One number a pixel, 0 to 1."""
+    x = _bytes(x, f"{name}'s {k}")
+    x = (x if x.ndim == 2 else x[..., 0]) / np.float32(255)
+    if high is not None and x.shape != high:
+        raise Wrong(f"{name}: {k} is {x.shape[:2]} and lies over one of {high}: they are to be alike")
+    return x
+
+
+def _seen_through(name, said):
+    """What is painted of how far it is seen through, as glTF has it: dirt on glass into its colour and its clearness, sheer= as a picture into the alpha of its colour. Whether it fades by that."""
+    line = lambda x: np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)
+    flat = lambda k, x: np.float32((_hue(f"{name}'s {k}", x).reshape(-1)[:3] / 255.) if _hue(f"{name}'s {k}", x).dtype == np.uint8 else _hue(f"{name}'s {k}", x).reshape(-1)[:3])
+    if "dirt" in said:
+        dirt = said.pop("dirt")
+        if np.ndim(said.get("glass")) < 2:
+            raise Wrong(f"{name}: dirt lies where its glass is not clear, and glass is {said.get('glass')!r}", '"glass": a picture, 1 bare and 0 covered, with "dirt": its colours')
+        if np.ndim(said.get("color")) >= 2:
+            raise Wrong(f"{name}: with dirt its color is that of the glass alone, one colour", 'the colours of the dirt in "dirt"')
+        bare = _plane(name, "glass", said["glass"])[..., None]
+        c = _bytes(dirt, f"{name}'s dirt")[..., :3] / np.float32(255) if np.ndim(dirt) == 3 else np.broadcast_to(flat("dirt", dirt), bare.shape[:2] + (3,))
+        if c.shape[:2] != bare.shape[:2]:
+            raise Wrong(f"{name}: dirt is {c.shape[:2]} and glass {bare.shape[:2]}: they are to be alike")
+        # One colour serves what is thrown back and what goes through: so that of a share a of dirt a x its colour comes back, and of what is behind all that it leaves bare.
+        face = (1, 1, 1) if said.get("color") is None or (said.get("depth") or 0) > 0 else line(flat("color", said["color"]))
+        both = bare * np.float32(face) + (1 - bare) * line(c)
+        through = np.clip(bare[..., 0] * np.mean(face) / np.maximum(both.mean(-1), 1e-4), 0, 1)
+        if "color" in said:
+            said["inside"] = said["color"]
+        said["color"] = np.float32(np.where(both <= .0031308, both * 12.92, 1.055 * np.maximum(both, 1e-7) ** (1 / 2.4) - .055).clip(0, 1))
+        said.setdefault("rough", np.float32(.04 + .7 * (1 - bare[..., 0])))
+        said["glass"] = np.float32(through)
+    if np.ndim(said.get("sheer")) < 2:
+        return False
+    for k in ("glass", "cut"):
+        if said.get(k) is not None:
+            raise Wrong(f"{name} has sheer and {k}: seen through by a picture, glass, or holes that are cut, one of them")
+    there = 1 - _plane(name, "sheer", said.pop("sheer"))
+    c = said.get("color", (0, 0, 0) if "glow" in said else (1, 1, 1))           # light has no body of its own
+    c = _bytes(c, f"{name}'s color")[..., :3] if np.ndim(c) == 3 else np.uint8(np.rint(np.broadcast_to(flat("color", c), there.shape + (3,)) * 255))
+    if c.shape[:2] != there.shape:
+        raise Wrong(f"{name}: color is {c.shape[:2]} and sheer {there.shape}: they are to be alike")
+    said["color"] = np.concatenate([c, np.uint8(np.rint(there * 255))[..., None]], -1)
+    said.setdefault("two_sided", True)
+    if "glow" in said and "like" not in said:
+        said.setdefault("rough", 1.)
+    return True
+
+
 def _stuff(name, i, said, pics):
     """The pictures of a material into `pics`, all else of it as the recipe's material() call."""
     for k in ("height", "edge", "cavity", "thin", "proud", "p", "n", "face", "mat", "mask"):
@@ -8096,7 +8308,15 @@ def _stuff(name, i, said, pics):
         if not isinstance(said.get(k), str) and np.shape(said.get(k)) == (3,):
             c = _hue(f"{name}'s {k}", said[k])
             said[k] = "#%02x%02x%02x" % tuple(c) if c.dtype == np.uint8 else tuple(float(x) for x in c)
-    maps = {k: said.pop(k) for k in list(said) if k in ("color", "normal", "glow", "rough", "metal", "ao") and np.ndim(said[k]) >= 2}
+    fades = _seen_through(name, said)
+    maps = {k: said.pop(k) for k in list(said) if k in ("color", "normal", "glow", "rough", "metal", "ao", "glass") and np.ndim(said[k]) >= 2}
+    if (inside := said.pop("inside", None)) is not None and "color" in maps:
+        said["color"] = inside
+    if "glass" in maps:
+        x = _bytes(maps["glass"], f"{name}'s glass")
+        pics[f"clear{i}"], said["glass"] = np.repeat((x if x.ndim == 2 else x[..., 0])[..., None], 3, 2), 1
+    if maps and said.get("glass") and "like" not in said:
+        said.setdefault("rough", .04)           # unsaid, glTF has a rough metal under a picture
     for k in ("color", "normal", "glow"):
         if k in maps:
             x = _bytes(maps[k], f"{name}'s {k}", k == "normal")
@@ -8123,6 +8343,8 @@ def _stuff(name, i, said, pics):
         c = (1, 1, 1) if said.get("glass") and (said.get("depth") or 0) > 0 else said.pop("color")
         c = [int(c.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)] if isinstance(c, str) else [round(255 * x) for x in c]
         pics[f"color{i}"] = np.tile(np.uint8(c), (8, 8, 1))
+    if fades:
+        pics.setdefault("fades", []).append(name)
     return "material(%s%s)\n" % (json.dumps(name), "".join(f", {k}={''.join(_words(v))}" for k, v in said.items())) if said else ""
 
 
@@ -8148,6 +8370,8 @@ def _opened(path):
     j = json.loads(b[20:20 + n])
     of = lambda t: j["textures"][t["index"]].get("source")
     plain = {of(p[k]) for p in (m.get("pbrMetallicRoughness", {}) for m in j.get("materials", ())) for k in ("baseColorTexture", "metallicRoughnessTexture") if k in p}
+    glass = [m for m in j.get("materials", ()) if "KHR_materials_transmission" in m.get("extensions", {})]           # its squares are seen in what is behind it
+    plain -= {of(p[k]) for p in (m.get("pbrMetallicRoughness", {}) for m in glass) for k in ("baseColorTexture", "metallicRoughnessTexture") if k in p}
     return j, memoryview(b)[28 + n:], plain - {of(m["normalTexture"]) for m in j.get("materials", ()) if "normalTexture" in m} - {None}
 
 
@@ -9211,6 +9435,8 @@ def read(path):
             said["cut"] = m.get("alphaCutoff", .5)
         if m.get("alphaMode") == "BLEND" and q.get("baseColorFactor", [1])[-1] < 1:
             said["sheer"] = round(1 - q["baseColorFactor"][-1], 4)
+        if m.get("alphaMode") == "BLEND" and np.ndim(said.get("color")) == 3 and said["color"].shape[2] == 4 and not m.get("extras", {}).get("relay", {}).get("hair"):
+            said["sheer"], said["color"] = 255 - said["color"][..., 3], said["color"][..., :3]
         if m.get("doubleSided"):
             said["two_sided"] = True
         if (strips := m.get("extras", {}).get("relay", {}).get("strips")):
@@ -9222,10 +9448,18 @@ def read(path):
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
             if of in e.get(have, {}):
                 said[what] = e[have][of]
+        if "transmissionTexture" in e.get("KHR_materials_transmission", {}):
+            x = image(e["KHR_materials_transmission"]["transmissionTexture"])[..., 0]
+            said["glass"] = x if said.get("glass", 0) >= 1 else np.uint8(np.rint(x * float(said.get("glass", 0))))
         far = e.get("KHR_materials_volume", {})
-        if said.get("glass") and "attenuationDistance" in far:
+        if "KHR_materials_transmission" in e and not far:
+            said["depth"] = 0                       # a pane, in glTF
+        if "attenuationDistance" in far and ("transmissionTexture" in e.get("KHR_materials_transmission", {}) or said.get("glass")):
             said["depth"] = far["attenuationDistance"]
+            if "baseColorTexture" in q:
+                said["inside"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in far.get("attenuationColor", (1, 1, 1)))
             if np.min(said.get("color", 1)) >= (255 if np.ndim(said.get("color")) == 3 else 1):
+                said.pop("inside", None)
                 said["color"] = tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 4) for x in far.get("attenuationColor", (1, 1, 1)))
     return o
 
