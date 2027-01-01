@@ -248,7 +248,7 @@ const char *door_make(Door *d) {
     RSpan at = {0};
     const char *why = make_files(t, &needs.mem, d->root, &files, &needs.files, &at);
     make_cloths(&needs, &said);
-    needs.by.go_on = d->go_on;
+    make_needs_while(&needs, d->go_on, d->of);
     DoorNames mats = {0};
     Mesh all = {0};
     if (!why && (a->stuffs.n || a->texture)) {

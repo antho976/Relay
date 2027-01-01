@@ -78,10 +78,12 @@ Shape make_shape(Mem *m, const RShape *s, const StuffKit *kit);
 typedef struct { Text path; RecipeKey key; Mesh mesh; const char *const *mats; size_t n; Bytes bytes; const char *name; bool plain; Words told; } MakeRead;       // name: the file's own, for a body in it; told: what was wrong as it fell, of cloth
 LIST(MakeRead, MakeReads);
 struct MakeCrafts; struct FigCloths; struct MakeCloth;
-typedef struct MakeNeeds { MakeTool *tool; const CallStore *said; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; SheetTexels *texels; } MakeNeeds;   // said: all of the recipe, once make_cloths had it; kit: the tool's, and what this recipe's files are
+typedef struct MakeNeeds { MakeTool *tool; const CallStore *said; Mem mem; struct MakeCrafts *crafts; struct MakeCloth *cloth; ModelNeeds model; struct SculptNeeds sculpt; MakeReads files; Makers by; StuffKit kit; Stuffs stuffs; SheetTexels *texels; bool (*waits)(void *of); void *waits_of; } MakeNeeds;   // said: all of the recipe, once make_cloths had it; kit: the tool's, and what this recipe's files are
 /// `n` stays where it is as long as anything is made by it.
 void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads);
 void make_needs_done(MakeNeeds *n);
+/// From here on what is made by it ends, with SOLID_LEFT, once `waits(of)` is false. `n->by` hands on `n` itself, so its own `go_on` is not to be set from outside.
+void make_needs_while(MakeNeeds *n, bool (*waits)(void *of), void *of);
 WorldNeeds make_world(MakeNeeds *n, unsigned threads);           // what a world grown for it asks
 /// Cloth, and bodies it falls on, for `said`'s assets and figures (figure.c); not before `n` has its files.
 void make_cloths(MakeNeeds *n, const CallStore *said);
