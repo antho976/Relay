@@ -474,7 +474,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
         }
     } else if (t->rough) {
         // Its pieces are put on a coarser square, which wastes a little of it.
-        b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){256, 1, t->size}, by_face, threads);
+        b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){256, 1, t->size, false}, by_face, threads);
         b->layout.said.density *= (float)t->size / 256.f;
     } else b->layout = uv_unwrap(&b->mem, c->mesh, on, (UvAsk){.size = t->size, .margin = t->margin}, by_face, threads);
     b->tangent = bake_tangents(&b->mem, c->mesh, b->layout.uv);

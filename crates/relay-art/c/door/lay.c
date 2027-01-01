@@ -23,16 +23,51 @@ static void told(Door *d, const UvSaid *s) {
     jot_set(m, d->say, "stretch", jot_real(m, round((double)s->worst * 100.) / 100.));
     jot_set(m, d->say, "px_per_m", jot_real(m, round((double)s->density * 10.) / 10.));
 }
-/// A skin so rough that its shading cuts it into crumbs, which its maker can have soft.
-static void crumbled(Door *d, const Mesh *of, const Layout *l) {
-    Reals area = {0};
-    SIZED(d->m, area, l->said.pieces);
-    FILL(area, 0.);
-    double all = 0.;
-    for (size_t f = 0; f < l->piece.n; f++) { const double a = (double)len(face_way(of, f)); all += a; if (l->piece.p[f] != NONE) AT(area, l->piece.p[f]) += a; }
+/// Long round things as strips where that gives the whole more pixels, and as ever where it does not: what tapers to a point is drawn out on a strip.
+static Layout laid(Mem *m, const Mesh *of, Flags on, UvAsk ask, Floats dense, unsigned threads) {
+    const Layout strips = uv_unwrap(m, of, on, ask, dense, threads);
+    if (!strips.said.tubes) return strips;
+    ask.tubes = false;
+    const Layout other = uv_unwrap(m, of, on, ask, dense, threads);
+    return (double)strips.said.density / sqrt(most((double)strips.said.worst, 1.)) >= (double)other.said.density / sqrt(most((double)other.said.worst, 1.)) ? strips : other;
+}
+/// Of a skin so rough that its shading cuts it into crumbs, which its maker can have soft: how much of the picture goes to the room beside those, and, where that is a good part of it,
+/// what it is when nothing but right angles cuts. Said only when that is worth it, for crumbs by themselves are no harm: their rims are edges that are shaded hard anyway.
+static void crumbled(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk ask, Floats dense) {
+    static const double TAKEN = .12, WORTH = 1.15;
+    Mem own;
+    mem_open(&own);
+    Reals area = {0}, rim = {0};
+    SIZED(&own, area, l->said.pieces); SIZED(&own, rim, l->said.pieces);
+    FILL(area, 0.); FILL(rim, 0.);
+    const Ids twin = uv_twins(&own, of, on, d->threads);
+    const double side = (double)ask.size;
+    double all = 0., room = 0.;
+    for (size_t f = 0; f < l->piece.n; f++) {
+        const uint32_t p = l->piece.p[f];
+        if (p == NONE) continue;
+        const V2 *u = SPAN(l->uv, f * 3, 3);
+        const double a = fabs((double)((u[1].c[0] - u[0].c[0]) * (u[2].c[1] - u[0].c[1]) - (u[1].c[1] - u[0].c[1]) * (u[2].c[0] - u[0].c[0]))) * .5 * side * side;
+        AT(area, p) += a;
+        all += a;
+        for (size_t k = 0; k < 3; k++) {
+            const uint32_t t = AT(twin, f * 3 + k);
+            if (t == NONE || AT(l->piece, t / 3) != p) AT(rim, p) += side * (double)hypotf(u[(k + 1) % 3].c[0] - u[k].c[0], u[(k + 1) % 3].c[1] - u[k].c[1]);
+        }
+    }
     size_t crumbs = 0;
-    for (size_t i = 0; i < area.n; i++) crumbs += area.p[i] < all * 1e-3;
-    if (crumbs >= 100 && crumbs * 2 > area.n) door_note(d, "wrong", jot_fmt(d->m, "%zu of its %zu pieces are crumbs, each under a thousandth of the skin: it is cut wherever it turns by more than 50 degrees, and it is rough. m.normals(sharp=90) before unwrap has fewer, and m.smooth(..) before fewer()", crumbs, area.n));
+    for (size_t i = 0; i < area.n; i++) if (area.p[i] < all * 1e-3) { crumbs++; room += rim.p[i] * (double)ask.margin * .5 + (double)ask.margin * (double)ask.margin; }
+    if (crumbs >= 20 && room > side * side * TAKEN) {
+        Mesh soft = *of;
+        soft.layers = (Layers){0};
+        for (size_t i = 0; i < of->layers.n; i++) if (strcmp(of->layers.p[i].name, "normal")) PUSH(&own, soft.layers, of->layers.p[i]);
+        (void)mesh_give(&own, &soft, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(&own, &soft, 90., d->threads)});
+        const Layout other = laid(&own, &soft, on, ask, dense, d->threads);
+        const double by = (double)other.said.density / most((double)l->said.density, 1e-30);
+        if (by > WORTH && other.said.pieces * 4 < area.n * 3) door_note(d, "wrong", jot_fmt(d->m, "%zu of its %zu pieces are crumbs, cut out wherever it turns by more than 50 degrees, and the room beside them is %.0f %% of the picture. Fix: m.normals(sharp=90) before unwrap() has %zu pieces and %.2g times the pixels a metre, or m.smooth(..) before fewer()",
+            crumbs, area.n, room / side / side * 100., other.said.pieces, by));
+    }
+    mem_close(&own);
 }
 const char *door_unwrap(Door *d) {
     Mem *m = d->m;
@@ -57,7 +92,8 @@ const char *door_unwrap(Door *d) {
     // A picture cannot go over an edge that is shaded hard: those that write() and bake() make hard are cut.
     const bool own = mesh_layer(of, "normal") != NULL;
     if (!own) (void)mesh_give(m, of, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, of, 50., d->threads)});
-    const Layout l = uv_unwrap(m, of, on, (UvAsk){.size = size, .margin = (uint32_t)margin}, dense, d->threads);
+    const UvAsk ask = {.size = size, .margin = (uint32_t)margin, .tubes = true};
+    const Layout l = laid(m, of, on, ask, dense, d->threads);
     door_give(d, "uv", l.uv.p, faces_of(of), 3, 2, 'f', 4);
     if (!own) door_give(d, "n", mesh_layer(of, "normal")->data.v3.p, faces_of(of), 3, 3, 'f', 4);
     door_give(d, "piece", l.piece.p, faces_of(of), 1, 1, 'u', 4);
@@ -67,7 +103,7 @@ const char *door_unwrap(Door *d) {
         const BakeFlaws w = bake_overlaid(m, &model, bake_raster(m, &l, size, 0, d->threads, &twice), size, NULL);
         flawed(d, &w);
     }
-    if (!own) crumbled(d, of, &l);
+    if (!own) crumbled(d, of, &l, on, ask, dense);
     if (l.said.blunt > .02f) {
         const size_t c = (size_t)l.said.blunt_at * 3;
         const V3 q = AT(of->at, AT(of->corners, c));
