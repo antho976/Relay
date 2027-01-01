@@ -891,6 +891,16 @@ told("between drawn locks there is wool as well", woolly(tufts_) > 150 and len(t
 # Long ones are looked into from near, and wool between them is a board: there is none.
 trailing_ = egg_.strands("fur", locks=np.float32(np.stack([around_ + out_ * .012 * np.sin(t * 2) + np.array([0, .12, 0]) * t for t in np.linspace(0, 1, 8)], 1)), lock=.01, tris=20000)
 told("between long ones there is none", woolly(trailing_) < 100, str(woolly(trailing_)))
+# A hair is some pixels wide on its picture, or it is a flat ribbon from near, and its end is dots: 12 and 16 of them a millimetre across were those.
+def fine(x):
+    uv, e = x.uv * len(x.looks["Fur"]["color"]), x.v[x.f[:, 1:]] - x.v[x.f[:, :1]]
+    a, l = uv[:, 1:] - uv[:, :1], np.linalg.norm(e[:, 0], axis=1)
+    ex = e[:, 0] / np.maximum(l, 1e-12)[:, None]; u = (e[:, 1] * ex).sum(1); h = np.linalg.norm(e[:, 1] - ex * u[:, None], axis=1)
+    k = np.minimum(l, h) > 2e-5
+    flat_ = np.zeros((k.sum(), 2, 2)); flat_[:, 0, 0] = l[k]; flat_[:, 1, 0] = u[k]; flat_[:, 1, 1] = h[k]
+    return np.median(np.linalg.svd(np.linalg.solve(flat_, a[k]), compute_uv=False)[:, 0]) / 1000
+for what_, x, least_ in (("short fur", full_, 18), ("drawn locks", tufts_, 30)):
+    told(f"a hair of {what_} has pixels across", fine(x) > least_, f"{fine(x):.1f} a mm")
 # No end of it is seen: where it ends its picture has nothing, and inside it is shut, near and far. Far off, hairs of one triangle are still hairs and no ground.
 def ended(x, picture):
     # It is the one sheet that hangs together, by where its points are.
@@ -908,6 +918,11 @@ def ended(x, picture):
     inside = ~at_end.any(1)
     return len(w), at_end.any(1).sum(), there(uv[at_end]).mean(), there(np.einsum("nkc,ncj->nkj", r[inside], uv[inside])).mean()
 half_ = egg_.strands("fur", length=np.where(egg_.v[:, 1] < 0, .012, 0).astype(np.float32), tris=20000)
+# Nor is there dust where it ends: between a bare point and a furred one a hair has a length, and is no dot.
+ends_h = egg_.strands("fur", length=np.where(egg_.v[:, 1] < 0, .012, 0).astype(np.float32), tris=20000, real=True).hairs[0]
+first_ = np.r_[0, np.cumsum(ends_h["hair_many"].astype(int))[:-1]]
+short_h = np.add.reduceat(np.r_[np.linalg.norm(np.diff(ends_h["hair_at"], axis=0), axis=1), 0] * ~np.isin(np.arange(len(ends_h["hair_at"])), first_[1:] - 1), first_)
+told("no hair at the end of a coat is a dot", (short_h < .0008).mean() < .0005, f"{(short_h < .0008).mean():.4f} under .8 mm, the shortest {short_h.min() * 1000:.2f} mm")
 kept_ = half_.looks["Fur"]["color"]
 levels_ = [half_] + [ra.read(x) for x in half_.write("half.glb", far=[.4, .12]) if "_LOD" in x]
 for i, x in enumerate(levels_):

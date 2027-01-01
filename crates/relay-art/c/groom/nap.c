@@ -198,7 +198,7 @@ GroomSheet groom_nap_sheet(Mem *m, const Groom *g, float light, NapKind kind) {
         for (int j = 1; j <= 6; j++) {
             const float u = (float)j / 6.f, deep = mix(0.62f, 1.f, ease(u / 0.6f)), lit = own * mix(1.f, deep, 0.3f);
             const V2 now = {{x + aside * u + bend * u * u, from + long_ * u}};
-            const GroomInk ink = {v3(leastf(light * lit, 0.98f), leastf(light * lit, 0.98f), leastf(light * lit, 0.98f)), {{0.f, 0.f, 0.f}}, leastf(own * deep, 1.f), id, rough, 0.f};
+            const GroomInk ink = {v3(leastf(light * lit, 0.98f), leastf(light * lit, 0.98f), leastf(light * lit, 0.98f)), {{0.f, 0.f, 0.f}}, leastf(own * deep, 1.f), id, rough, 0.f, 0.f};
             groom_sheet_line(&out, was, now, half * (1.f - 0.7f * u * u), 1.f, &ink);
             was = now;
         }

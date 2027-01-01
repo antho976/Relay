@@ -460,7 +460,7 @@ static GroomSheet drawn_of(Mem *m, const Coat_ *c, const Lead *l, const V3 *line
                 const float lit = shade * mix(l->sort == WOOL ? 0.6f : 0.8f, 1.f, ease(a->v[j] / 0.35f));
                 V3 color;
                 for (int k = 0; k < 3; k++) color.c[k] = leastf(light * withinf((a->color[j].c[k] + 0.01f) / (all[j].c[k] + 0.01f), 0.3f, 2.f) * mix(1.f, lit, 0.12f), 0.98f);
-                const GroomInk ink = {color, a->glow[j], leastf(lit, 1.f), id, rough, 0.f};
+                const GroomInk ink = {color, a->glow[j], leastf(lit, 1.f), id, rough, 0.f, 0.f};
                 groom_sheet_line(&out, was, now, half * (1.f - 0.82f * u * u), 1.f, &ink);
             }
             was = now;

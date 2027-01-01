@@ -4,8 +4,8 @@
 #include "groom/in.h"
 
 // ---- sheet.c: hairs drawn as lines, each pixel with its colour, how much is there, how much light gets to it, whose hair it is and its ways
-/// What a hair is drawn with. lean: which way its lock is round there, -1 to 1 across.
-typedef struct { V3 color, glow; float light, id, rough, lean; } GroomInk;
+/// What a hair is drawn with. lean: which way its lock is round there, -1 to 1 across. round: how much darker its sides are than its midst, 0 to 1.
+typedef struct { V3 color, glow; float light, id, rough, lean, round; } GroomInk;
 /// Light, hair, roughness, the way out to the side, and how far across the picture it goes on its way down.
 typedef struct { float c[5]; } GroomMore;
 LIST(GroomMore, GroomMores);

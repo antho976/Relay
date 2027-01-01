@@ -2343,7 +2343,7 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures, as said and never the skin's; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures, as said and never the skin's; where length or density falls to 0 it thins out over edge= metres (by itself 3 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
         other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for people's hair, 1 to 60 mm: strips of just the
         hairs there are, the skin seen between them. density=1: 200 a cm2, as on a head (a hound 5, a boar .2), finer and shorter where it is less: to 0 over the last cm a soft edge
         at a muzzle, an eye, a scar, a brow. Few, as lashes or stubble (strands=11500, length=.0017): each by itself. real=True: each hair too, which write() puts beside the

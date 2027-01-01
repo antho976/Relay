@@ -52,6 +52,13 @@ static float ground_at(const Work *w, V3 p, V3 was, V3 *up) {
     return out ? d : -d;
 }
 float groom_strips_for(float usual, float long_) { return withinf(usual / mostf(long_, 1e-4f), 0.8f, 5.f) * mix(1.f, 2.2f, ease((long_ - 0.03f) / 0.05f)); }
+/// How long hair is at a place. Between a bare point and one with hair it is as long as at that, where a coat runs out by number: it would be dust on the skin there.
+static float long_at(const GroomOwn *o, const Spot *s) {
+    const float is = groom_own_at(&o->length, &s->t, s->on, 0.f);
+    float some = 0.f;
+    for (int k = 0; k < 3; k++) if (AT(o->length, s->t.v[k]) > 0.f) some += s->on[k];
+    return o->fade.n && some > 0.f ? is / some : is;
+}
 /// How many strips there may be on a m2 where hair is so long: all of them by how close it stands, as crop.c shares them out.
 static float strips_at(const Work *w, const Spot *s, float long_) { return w->strips * groom_own_at(w->much, &s->t, s->on, 0.f) * groom_strips_for(w->usual, long_); }
 static float apart_at(const Work *w, const Spot *s, float long_) {
@@ -66,11 +73,15 @@ static float apart_at(const Work *w, const Spot *s, float long_) {
     return mostf(is, sqrtf(1.8f / mostf(strips_at(w, s, long_), 1e-9f)) * ease((long_ - 0.045f) / 0.03f));
 }
 
-/// Long hair falls into broad locks and slim ones: of one width they are the slats of a blind.
-static float size_of(uint32_t id, float long_) { return mix(1.f, mix(0.5f, 1.35f, sq(luck_of(id, 0, 30))) , ease((long_ - 0.025f) / 0.04f)); }
-
 /// Long hair flows, and breaks here and there: what lies by a hand's breadth goes one way and the next a little another.
 static float drift(V3 p, float wide_, uint32_t seed) { return noise_smooth(mul(p, 1.f / wide_), seed, (Wrap){{0, 0, 0}}); }
+/// Long hair falls into broad locks and slim ones: of one width they are the slats of a blind.
+static float size_of(const Work *w, uint32_t id, float long_, V3 at) {
+    const float broad = ease((long_ - 0.025f) / 0.04f), is = mix(0.5f, 1.35f, sq(luck_of(id, 0, 30)));
+    if (w->with->head) return mix(1.f, is, broad);
+    // So do the small ones of a short coat, and here they are all larger than there, or it is a pine cone.
+    return mix(mix(0.6f, 1.9f, sq(luck_of(id, 0, 30))) * (1.f + 0.5f * drift(at, mostf(2.5f * long_, 0.012f), 84)), is, broad);
+}
 
 // ---- a lock's line
 static void lock_some(void *of, size_t from, size_t to) {
@@ -82,7 +93,7 @@ static void lock_some(void *of, size_t from, size_t to) {
         const uint32_t id = l->id;
         const From *is = &AT(w->from, i);
         const Spot s = spot_at(w, is->u, is->a, is->b);
-        const float usual = mostf(groom_own_at(&o->length, &s.t, s.on, 0.f), 2e-4f), curl = groom_own_at(&o->curl, &s.t, s.on, 0.f), ring = ease((curl - 0.45f) / 0.30f), some = leastf(curl / 0.45f, 1.f) * (1.f - ring);
+        const float usual = mostf(long_at(o, &s), 2e-4f), curl = groom_own_at(&o->curl, &s.t, s.on, 0.f), ring = ease((curl - 0.45f) / 0.30f), some = leastf(curl / 0.45f, 1.f) * (1.f - ring);
         const float clump = groom_own_at(&o->clump, &s.t, s.on, w->with->head ? 0.25f : 0.5f), soft = 1.f - groom_own_at(&o->stiff, &s.t, s.on, 0.5f), long_ = usual * leastf(expf(bell(id, 0, 1) * (0.12f + 0.14f * ring)), 1.3f);
         const float wave = o->wave.n ? groom_own_at(&o->wave, &s.t, s.on, 0.03f) : usual / 1.25f, waves = withinf(long_ / wave, 0.f, (float)(k - 4) / 8.f);
         const V3 up = s.up;
@@ -90,7 +101,7 @@ static void lock_some(void *of, size_t from, size_t to) {
         // One lock is drawn together more than the next, or a short coat is all points in rows.
         l->clump = leastf(clump * mix(mix(0.25f, 1.05f, luck_of(id, 0, 18)), 1.f, mostf(ring, ease((clump - 0.6f) / 0.35f))), 1.f);
         l->ends = (1.f - ring) * ease((usual - 0.025f) / 0.04f);
-        l->clump = withinf(l->clump * (1.f + 0.7f * l->ends * drift(l->at, 0.04f, 82)), 0.f, 1.f);
+        l->clump = withinf(l->clump * (1.f + (w->with->head ? 0.7f * l->ends : mix(0.6f, 0.7f, l->ends)) * drift(l->at, 0.04f, 82)), 0.f, 1.f);
         l->thick = 0.26f * l->apart * mix(0.6f, 1.4f, luck_of(id, 0, 2));
         l->root = o->root.n ? groom_own_way(&o->root, &s.t, s.on) : o->tip.n ? mul(groom_own_way(&o->tip, &s.t, s.on), 0.6f) : mul(w->with->color, 0.6f);
         l->tip = o->tip.n ? groom_own_way(&o->tip, &s.t, s.on) : o->root.n ? groom_own_way(&o->root, &s.t, s.on) : w->with->color;
@@ -157,7 +168,7 @@ static void locks(Mem *own, Work *w, double area) {
     enum { LOOK = 4096 };
     for (uint32_t i = 0; i < LOOK; i++) {
         const Spot s = spot_at(w, ((double)i + 0.5) / (double)LOOK, luck_of(w->with->seed, i, 301), luck_of(w->with->seed, i, 302));
-        const float long_ = groom_own_at(&w->o->length, &s.t, s.on, 0.f), is = apart_at(w, &s, long_), own_ = w->o->lock.n ? groom_own_at(&w->o->lock, &s.t, s.on, 0.f) : 0.f;
+        const float long_ = long_at(w->o, &s), is = apart_at(w, &s, long_), own_ = w->o->lock.n ? groom_own_at(&w->o->lock, &s.t, s.on, 0.f) : 0.f;
         many += 1. / (double)sq(is);
         if (long_ > 0.075f && own_ > 0.f) { said += (double)own_; got += (double)is; some += 1.; }
     }
@@ -175,7 +186,7 @@ static void locks(Mem *own, Work *w, double area) {
         const float a = luck_of(w->with->seed, id, 304), b = luck_of(w->with->seed, id, 305);
         const double u = ((double)i + (double)luck_of(w->with->seed, id, 303)) / (double)tries;
         const Spot s = spot_at(w, u, a, b);
-        const float long_ = groom_own_at(&w->o->length, &s.t, s.on, 0.f), apart = apart_at(w, &s, long_) * wider * size_of(id * 2654435761u ^ w->with->seed, long_);
+        const float long_ = long_at(w->o, &s), apart = apart_at(w, &s, long_) * wider * size_of(w, id * 2654435761u ^ w->with->seed, long_, s.at);
         if (!(long_ > 0.f) || groom_near_any(&w->near, s.at, 0.86f * apart)) continue;
         groom_near_put(own, &w->near, s.at, (uint32_t)w->locks.n);
         PUSH(own, w->locks, ((Lock){.at = s.at, .up = s.up, .apart = apart, .id = id * 2654435761u ^ w->with->seed}));
@@ -206,7 +217,7 @@ static void hair_some(void *of, size_t from, size_t to) {
         if (!groom_near_few(&w->near, s.at, 1, faces, &f, 0, one) && !groom_near_few(&w->near, s.at, 1, NULL, NULL, 0, one)) one[0].i = 0;
         const Lock *l = &AT(w->locks, one[0].i);
         const Row *r = SPAN(w->rows, (size_t)one[0].i * k, k);
-        const float ring = l->ring, long_ = mostf(groom_own_at(&o->length, &s.t, s.on, 0.f), 1e-4f);
+        const float ring = l->ring, long_ = mostf(long_at(o, &s), 1e-4f);
         // Some are short wool under the rest, some go their own way.
         const bool under = luck_of(seed, id, 4) < (o->under.n ? groom_own_at(&o->under, &s.t, s.on, 0.f) : 0.10f + 0.18f * ring + 0.22f * l->ends), stray = luck_of(seed, id, 5) < groom_own_at(&o->fly, &s.t, s.on, 0.07f);
         float share_ = expf(0.12f * bell(seed, id, 6)) * withinf(long_ / l->long_, 0.35f, 1.f);
@@ -219,7 +230,7 @@ static void hair_some(void *of, size_t from, size_t to) {
         const float fade = 1.f - groom_own_at(&o->fade, &s.t, s.on, 1.f), thin = w->with->head ? mostf(fade, 1.f - leastf(groom_own_at(&o->density, &s.t, s.on, 1.f) / w->thickest, 1.f)) : fade;
         share_ *= 1.f - 0.6f * thin * luck_of(seed, id, 24);
         share_ = withinf(share_, 0.12f, 1.f);
-        const float close = under ? 0.3f * l->clump : (l->clump + (1.f - l->clump) * 0.55f * ring) * (stray ? 0.75f : 1.f), soon = mix(0.55f, 0.26f, ring);
+        const float close = (1.f - fade) * (under ? 0.3f * l->clump : (l->clump + (1.f - l->clump) * 0.55f * ring) * (stray ? 0.75f : 1.f)), soon = mix(0.55f, 0.26f, ring);
         const float far = mix(long_, leastf(long_, 0.03f + 0.35f * mostf(long_ - 0.03f, 0.f)), l->ends) * mix(0.034f, 0.016f, ring) * (under ? 3.f : stray ? 3.2f : 1.f), sink = leastf(0.0003f, 0.03f * long_);
         const V3 off = sub(s.at, l->at), ball = mul(ball_of(seed, id, 10), l->thick * powf(luck_of(seed, id, 13), 0.4f)), own = v3(bell(seed, id, 14), bell(seed, id, 15), bell(seed, id, 16)), swing = v3(bell(seed, id, 17), bell(seed, id, 18), bell(seed, id, 19));
         const float phase = TAU_ * luck_of(seed, id, 20);
@@ -264,6 +275,8 @@ static void hair_some(void *of, size_t from, size_t to) {
         tip = mul(lerp(l->tip, tip, 0.55f), light);
         if (under) { tip = mul(lerp(root, tip, 1.f - 0.3f * l->ends), 1.f - 0.1f * l->ends); root = mul(root, 1.f - 0.1f * l->ends); }
         if (o->other.n && luck_of(seed, id, 25) * (under ? 1.f + 1.5f * l->ends : 1.f) < groom_own_at(&o->often, &s.t, s.on, 0.3f)) root = tip = mul(groom_own_way(&o->other, &s.t, s.on), expf(0.5f * vary * bell(seed, id, 21)));
+        // By itself on the skin one is seen from its root on, and there it is the finest and palest of its coat.
+        root = lerp(root, tip, 0.9f * fade);
         for (int c = 0; c < 3; c++) { root.c[c] = withinf(root.c[c], 0.f, 1.f); tip.c[c] = withinf(tip.c[c], 0.f, 1.f); }
         AT(w->out->root, i) = root;
         AT(w->out->tip, i) = tip;

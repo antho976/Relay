@@ -544,7 +544,9 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
 /// one, and more triangles than it can use. Within its triangles, each corner somewhere, alike on one thread and on many.
 static void cropped(Mem *m, unsigned threads) {
     static const struct { size_t many, k, tris; float length; int odd; bool alone; } ASKS[] = {{6000, 6, 4000, 0.012f, 0, false}, {3000, 9, 9000, 0.2f, 0, false}, {2000, 4, 2000, 0.0017f, 0, true}, {800, 12, 40000, 0.05f, 0, true}, {900, 3, 300, 0.f, 0, false}, {900, 5, 900, 0.01f, 1, false}, {900, 5, 900, 0.01f, 2, false}, {3000, 9, 3000, 0.06f, 2, false}, {1, 2, 1, 0.001f, 0, true}, {1, 2, 0, 0.01f, 0, false}, {40, 2, 3, 0.01f, 0, false}};
-    for (size_t i = 0; i < sizeof ASKS / sizeof *ASKS; i++) {
+    // As people's hair, and as fur.
+    for (size_t i_ = 0; i_ < 2 * sizeof ASKS / sizeof *ASKS; i_++) {
+        const size_t i = i_ / 2;
         const size_t many_ = SPOT(ASKS, i).many, k = SPOT(ASKS, i).k, tris = SPOT(ASKS, i).tris;
         GroomHairs h = {.n = k};
         for (size_t q = 0; q < many_; q++) {
@@ -566,7 +568,7 @@ static void cropped(Mem *m, unsigned threads) {
         // One bent back into itself is a curl; one that only bows is none, nor is what is short.
         if ((groom_curls(&h) > 0.25f) != (SPOT(ASKS, i).odd == 2 && SPOT(ASKS, i).length > 0.03f)) bad("curls are not told from hair that only bends");
         GroomWefts w[2];
-        for (unsigned t = 0; t < 2; t++) w[t] = groom_crop(m, &h, &(GroomWeftWith){.tris = tris, .seed = 5, .threads = t ? threads : 1});
+        for (unsigned t = 0; t < 2; t++) w[t] = groom_crop(m, &h, &(GroomWeftWith){.tris = tris, .seed = 5, .threads = t ? threads : 1, .fur = i_ % 2});
         if (w->tris.n > tris || (many_ > 1000 && !SPOT(ASKS, i).alone && w->tris.n * 4 < tris * 3)) bad("hair beyond its triangles, or far too little");
         if (SPOT(ASKS, i).alone && w->cards != many_) bad("hairs that are few enough do not each stand alone");
         if (w->uv.n != 3 * w->tris.n || w->n.n != w->uv.n || (w->tris.n && w->files.n < 3)) bad("hair without its pictures");
@@ -654,6 +656,32 @@ static void edged(Mem *m) {
         near_ /= (double)nears; deep /= (double)deeps;
         if (deep < 0.00999 || (way && near_ > 0.5 * deep)) bad("a coat that does not thin out where it ends, or does where it does not");
     }
+}
+/// Where a skin's triangles make steps of the line a coat ends on, its hair runs out along a smoother one: what stands out of it is shorter than what lies as far in on a straight one, and none grows on bare points.
+static void stepped(Mem *m) {
+    enum { SIDE = 80, TOOTH = 3 };
+    double out_[2] = {0., 0.};
+    for (int steps = 0; steps < 2; steps++) {
+        GroomOwn o = {0};
+        Floats was = {0};
+        for (int y = 0; y <= SIDE; y++) for (int x = 0; x <= SIDE; x++) {
+            PUSH(m, o.at, v3(0.002f * (float)x, 0.002f * (float)y, 0.f));
+            const bool hair = y >= 30 + (steps && x / TOOTH % 2 ? 2 * TOOTH : 0);
+            PUSH(m, o.length, hair ? 0.012f : 0.f);
+            PUSH(m, was, hair ? 1.f : 0.f);
+        }
+        for (uint32_t y = 0; y < SIDE; y++) for (uint32_t x = 0; x < SIDE; x++) { const uint32_t p = y * (SIDE + 1) + x, q = p + SIDE + 1; PUSH(m, o.tris, ((Tri){{p, p + 1, q + 1}})); PUSH(m, o.tris, ((Tri){{p, q + 1, q}})); }
+        GroomEdge e;
+        groom_edge(m, &o, -1.f, 3, &e);
+        size_t n = 0;
+        for (size_t v = 0; v < was.n; v++) {
+            if (AT(was, v) <= 0.f && AT(o.length, v) > 0.f) bad("hair in the notch of a stepped end");
+            const size_t x = v % (SIDE + 1), y = v / (SIDE + 1);
+            if (y >= 31 && y < 34 && x % (2 * TOOTH) == 1 && x > 12 && x < SIDE - 12) { SPOT(out_, steps) += (double)AT(e.in, v); n++; }
+        }
+        SPOT(out_, steps) /= (double)n;
+    }
+    if (!(out_[1] < 0.6 * out_[0])) bad("a coat's end keeps the steps of its skin's triangles");
 }
 /// A coat of single hairs by numbers on a plain ball, and the cards made of them: rings, waves, silk, hair a hand long, bare places, triangles without a size;
 /// few, thin and many. As many hairs as were asked for, each from its skin, no longer than was said; alike on one thread and on many.
@@ -780,7 +808,8 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m);
+    stepped(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;
