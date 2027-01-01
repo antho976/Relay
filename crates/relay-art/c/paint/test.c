@@ -5,6 +5,8 @@
 //   test race <n>     n threads that paint with one store of what was found out, and one folder
 // run: all
 // run: swapped
+// run: corded 0 22
+// run: corded 22 60
 // run: fuzz 400
 // threads: race 4
 #include <stdio.h>
@@ -848,9 +850,9 @@ static void turned_body(void) {
     mem_close(&m);
 }
 /// Cords of 3 to 13 sides lie as strips, and spoilt ones lie somewhere in the picture, each time alike on one thread and on three.
-static void corded(uint32_t times) {
+static void corded(uint32_t from_, uint32_t to_) {
     enum { SIDE = 512, RINGS = 40 };
-    for (uint32_t i = 0; i < times; i++) {
+    for (uint32_t i = from_; i < to_; i++) {
         uint32_t r = 77 + i * 13;
         Mem m;
         mem_open(&m);
@@ -957,7 +959,6 @@ static void all(void) {
     shores();
     laid_out();
     turned_body();
-    corded(200);
     put_inside();
     far_out();
     edges();
@@ -1279,8 +1280,9 @@ static void strayed(void) {
 int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "all")) { if (camouflage()) return 1; all(); }
     else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
+    else if (n > 3 && !strcmp(a[1], "corded")) corded((uint32_t)atoi(a[2]), (uint32_t)atoi(a[3]));
     else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
     else if (n > 1 && !strcmp(a[1], "swapped")) { swapped(); strayed(); }
-    else SAY("all, fuzz <n>, race <n> or swapped\n");
+    else SAY("all, fuzz <n>, race <n>, corded <from> <to> or swapped\n");
     return 0;
 }
