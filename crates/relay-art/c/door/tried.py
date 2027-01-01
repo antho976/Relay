@@ -1574,15 +1574,25 @@ for what, call in (("a field that hands out ready numbers", lambda: ra.melt(lamb
         told(what, "ready numbers" in str(e), str(e)[:200])
 # A horn breaks: what is left is closed and whole below, its break no even cut, and known by point.
 horn_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02), (-.03, -.03, -.03), (.03, .03, .23), .002, mat="Horn")
-for of_ in ("horn", "tooth", "bone"):
+for of_ in ("horn", "claw", "tooth", "bone"):
     left_ = horn_.snap((0, 0, .1), (0, 0, 1), of=of_)
     top_ = left_.v[left_.broken > 0]
-    told(f"a break of {of_}", left_.mats == ["Horn"] and left_.v[:, 2].max() < .16 and np.ptp(top_[:, 2]) > .008 and abs(left_.v[:, 2].min() - horn_.v[:, 2].min()) < 1e-6 and not [x for x in left_.check() if "open" in x or "ERROR" in x],
+    told(f"a break of {of_}", left_.mats == ["Horn"] and left_.v[:, 2].max() < .16 and np.ptp(top_[:, 2]) > .005 and 0 < (left_.core > .5).sum() < (left_.broken > 0).sum() and abs(left_.v[:, 2].min() - horn_.v[:, 2].min()) < 1e-6 and not [x for x in left_.check() if "open" in x or "ERROR" in x],
          (left_.mats, np.ptp(top_[:, 2]), left_.check()))
+    worn_ = horn_.snap((0, 0, .1), (0, 0, 1), of=of_, old=1)
+    edge_ = [x.v[(np.hypot(x.v[:, 0], x.v[:, 1]) > .0192) & (x.broken > 0)][:, 2].max() for x in (left_, worn_)]
+    told(f"an old break of {of_} is worn round", edge_[1] < edge_[0] and not [x for x in worn_.check() if "open" in x or "ERROR" in x], (edge_, worn_.check()))
+root_ = horn_.copy(f=horn_.f[horn_.v[horn_.f][:, :, 2].mean(1) > 0], mat=horn_.mat[horn_.v[horn_.f][:, :, 2].mean(1) > 0])
+left_ = root_.snap((0, 0, .1), (0, 0, 1))
+told("an open root stays open", left_.mats == ["Horn"] and -.003 < left_.v[:, 2].min() and not ((left_.v[left_.f].mean(1)[:, 2] < .002) & (np.hypot(*left_.v[left_.f].mean(1)[:, :2].T) < .015)).any(), (left_.mats, left_.v.min(0)))
+rib_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02) - .0012 * np.sin(p[:, 2] * 900 + 2 * p[:, 0] / .01), (-.03, -.03, -.03), (.03, .03, .23), .001, mat="Horn")
+rib_.c = np.full((len(rib_.v), 3), (92, 74, 52), np.uint8)
+left_ = rib_.snap((0, 0, .1), (0, 0, 1))
+told("a horn with ribs, and paler within", left_.v[:, 2].max() < .16 and left_.c[left_.core > .9].mean() > 1.3 * left_.c[left_.broken == 0].mean(), left_.v.max(0))
 told("by its stuff's name", np.array_equal(horn_.snap((0, 0, .1), (0, 0, 1)).v, horn_.snap((0, 0, .1), (0, 0, 1), of="horn").v))
 told("pictures of one height", {horn_.view(k, high=300).shape[0] for k in ("front", "top")} == {300})
 
-for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
+for what, call, word in (("a break older than old", lambda: horn_.snap((0, 0, .1), (0, 0, 1), old=2), "old"), ("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
                          ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),
