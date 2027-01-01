@@ -1935,6 +1935,32 @@ told("fur with dark roots is not shaded twice", not [x for x in (ball() + down_[
 told("edit() after dense()", "dense() after .done()" in str(box_.dense(.05).edit().done().told) and not ball().edit().done().__dict__.get("told") and not box_.edit().extrude("top", .1).done().__dict__.get("told"))
 told("where a ray meets it, and how large it is", np.allclose(box_.on((.1, .1, 1)).point((0, 0, .01)), (.1, .1, .31), atol=1e-6) and np.allclose(box_.bounds(), ((-.3, -.2, 0), (.3, .2, .3)), atol=1e-6))
 
+# Parts that turn and slide (ra.works): what a pencil says of a lever, a pin in its hole, a claw on the lever, a bolt in its groove.
+def bar_(lo, hi):
+    return ra.solid.box(tuple(np.subtract(hi, lo)), at=tuple(np.add(lo, hi) / 2))
+base_, pin_ = bar_((-.1, -.3, 0), (.1, .3, .05)), ra.solid.rope([(-.03, 0, .1), (.03, 0, .1)], .004)
+parts_ = {"base": base_, "post": bar_((-.05, -.01, .04), (-.02, .01, .12)), "lever": bar_((-.018, -.02, .09), (.018, .2, .11)), "pin": pin_, "claw": bar_((-.005, .19, .1), (.005, .28, .105)), "wall": bar_((-.1, -.3, .05), (.1, -.28, .3))}
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    w_ = ra.works(parts_, {"lever": ((0, 0, .1), (1, 0, 0)), "claw": ((0, .19, .1025), (1, 0, 0))}, on={"claw": "lever"})
+    free_, down_, far_bar_ = w_.go({"lever": 90}), w_.go({"lever": -40}), w_.go({"lever": (0, 180), "claw": (0, 0)}, reach={"claw": "wall"})
+    meant_, hand_ = w_.go({"lever": -40}, meant=["base"]), w_.go({"lever": 90}, reach={"claw": ((0, .28, .1025), (0, 0, .5))})
+told("a lever that swings free is silent", free_ and not free_.hits and "nothing goes into" in str(free_), free_)
+told("a lever pressed on its base", not down_ and {h["into"] for h in down_.hits} == {"base"} and down_.wrong[0].split(" goes")[0] in ("lever", "claw") and -12 < down_.hits[0]["from"][0][0]["lever"] < -7, down_)
+told("what is meant is no news", bool(meant_), meant_)
+told("a claw that gets to the wall goes into it only where that is not said", not [h for h in far_bar_.hits if {h["part"], h["into"]} == {"claw", "wall"}] and far_bar_.reach["claw"][0] == 0 and "claw reaches wall" in str(far_bar_), far_bar_)
+told("one that does not get there, and how far off", not hand_ and abs(hand_.reach["claw"][0] - .12) < .002 and "does not reach" in str(hand_), hand_)
+told("a pose is where the bones put it", np.abs(w_.at({"lever": 30, "claw": -50}).v - w_.mesh.posed({"lever": (30, 0, 0), "claw": (-50, 0, 0)}).v).max() < 1e-6 and not w_.mesh.check())
+told("poses side by side", w_.view({"lever": [0, 45, 90]}, "left", near=(0, 0, .1, .6), size=128).shape[1] == 384)
+groove_ = bar_((-.05, -.2, 0), (.05, .2, .05)).cut(bar_((-.0105, -.3, .04), (.0105, .15, .1)))
+run_ = ra.works({"stock": groove_, "bolt": bar_((-.01, -.1, .04), (.01, 0, .06))}, slides={"bolt": (0, 1, 0)})
+with contextlib.redirect_stderr(io.StringIO()):
+    short_, long_ = run_.go({"bolt": .149}), run_.go({"bolt": .17})
+told("a bolt in its groove, and past the end of it", bool(short_) and not long_ and abs(long_.hits[0]["from"][0][0]["bolt"] - .15) < .002, (short_, long_))
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    ra.works(parts_, {"lever": ((0, 3, .1), (1, 0, 0))})
+told("a pin far from its part", "goes round that in the air" in said_.getvalue(), said_.getvalue())
+told("some of its triangles", len(low[low.mats[0]].f) == (low.mat == 0).sum() and np.allclose(low[[0, 5]].v[low[[0, 5]].f], low.v[low.f[[0, 5]]]))
+
 for what, call, word in (("steps for metres", lambda: box_.smooth(1), "1 m"), ("a ray beside it", lambda: box_.on((3, 0, 1)), "nothing of it"), ("a stroke in millimetres", lambda: ra.carve(egg, (-.12,) * 3, (.12,) * 3).stroke([(-.02, 0), (.02, 0)], wide=4, high=1), "wide is 4 m"), ("a pull in millimetres", lambda: ball().pulled(([(0, -.1, 0), (0, -.1, .01)], (0, 0, 6))), "6 m"),
                          ("a cell that no memory holds", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .000002), "million triangles"),
                          ("light that is less than none", lambda: ra.glowing(lambda p: p[:, 0], (-1,) * 3, (1,) * 3), "light gave"), ("a room turned over", lambda: ra.glowing(puff_, (1,) * 3, (0,) * 3), "hi above lo"),
@@ -1953,6 +1979,9 @@ for what, call, word in (("steps for metres", lambda: box_.smooth(1), "1 m"), ("
                          ("limbs with no name it knows", lambda: ra.limbs({"horn": (0, 0, 1)}), "none of the joints"), ("a joint that is no place", lambda: ra.limbs({"elbow_l": (0, 1)}), "one place"), ("a grasp with no chain", lambda: ra.grasp({"wrist_l": (0, 0, 1)}, .01, ball()), "no chain"),
                          ("a sleeve with no seam that opens it", lambda: form_.tailored({"armhole": arm_}), "does not lie flat"), ("a seam that is nowhere", lambda: form_.tailored({"x": lambda p: p[:, 0] + 9}), "seam x is nowhere"), ("by a line it has not", lambda: fell_.by_line("hem"), "its lines are armhole"),
                          ("numbers by corner of another mesh", lambda: low.bake(size=64, by={"x": np.zeros((5, 3, 2))}), "by corner it is"), ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
+                         ("a part that is not there moves", lambda: w_.go({"handle": 3}), "does not move"), ("parts on each other", lambda: ra.works(parts_, {"lever": ((0, 0, 0), (1, 0, 0))}, on={"lever": "claw", "claw": "lever"}), "on each other"),
+                         ("a pin with no way", lambda: ra.works(parts_, {"lever": (0, 0, .1)}), "a place on its line"), ("millimetres for metres", lambda: run_.go({"bolt": 150}), "metres long"[:6]), ("meant for no part", lambda: w_.go({"lever": 3}, meant=["axle"]), "meant has"),
+                         ("one pose asked with many", lambda: w_.at({"lever": [0, 3]}), "one number"), ("triangles it has not", lambda: low[[99999999]], "there are"), ("a stuff it has not", lambda: low["Cheese"], "no stuff"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
     try:
         call()

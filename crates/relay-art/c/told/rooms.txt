@@ -1,21 +1,21 @@
-Ready rooms, goods, crowds, caves, kits, stone and roads. A kind or an option it has not is answered with all there are.
+Ready rooms, goods, crowds, caves, kits, stone and roads. A wrong kind or option is answered with all there are.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
-room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 3, 0), (1.3, 3, 0)])
+room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 3, 0)])
 room.whole("tavern", size=(8, 6))
 ```
 Rooms: room.chair sofa table desk shelf cupboard bed lamp rug kitchen things (style, kind, size=, open=, fill=, age=, seed=), style: modern medieval worn scifi. Fronts to -Y, the origin on the floor
   room.build(name, piece, at=(x, y, z, yaw) or a list)  doors and drawers are assets of their own. By hand: a.add(piece); a.texture(piece.paint()).done()
   room.wall door window floor ceiling corner (style, ..)  pieces on a grid of whole metres   room.whole("tavern"|"bedroom"|"cell"|"laboratory"|"office")
 Goods: room.goods(kind, state="new", label=)  loaf apple mug book hammer coins ..; room.stock(name, on, of, at=, how="rows"|"loose"|"heap")  fills a shelf, "crate", "basket"
-  solid.label((width, height), r=radius) with tex.print("can", words=["PEACHES"], size=(.23, .1))  a printed paper round anything
+  solid.label((width, height), r=radius) with tex.print("can", words=["PEACHES"], size=(.23, .1))  a paper round anything
 Crowds: folk.crowd("Village", 50, wear="village"|"city"|"army", who={"man": 5, "woman": 5}, seed=1)  names SK_Village_01 on, one skeleton, clips Walk and Idle
-  folk.kind(name, like="man", age=(28, 60))  folk.piece(name, dress, colors=[..])  clothes of your own: dress(f) dresses the figure it is given; wear=["village", ("over", [1, piece])]
+  folk.kind(name, like="man", age=(28, 60))  folk.piece(name, dress, colors=[..])  your own clothes: dress(f) puts them on; wear=["village", ("over", [1, piece])]
 Caves: cave.natural(name, ways=[[(0, 0, 0), cave.room((0, 18, -1.5), 12, high=7, sky=3)]]) or seed=; cave.mine(name, seed=4); cave.dungeon(name, plan=["#####", "#C.D#", "##E##"])
   c.lamps their flames, c.at("hall")   art_query(recipe, {"walk": [x,y,z], "to": [[x,y,z]]}): can a body go there
 Kits: k = world.pieces("Keep", "castle"|"station"|"townhouse"); k.build(["###", "#S#"], storeys=2, doors=[(1, 0, "s")], roof="gable"); k.put("Window", (2, 0), side="s")
   k.own("Shrine", a, like="Wall") one of yours, begun with a.add(k.shape("Wall"))   art_query(recipe, {"kit": "Keep"}): which do not fit
 Stone, each a kit for a.add(): world.portal(height=12) .window .tower .castle .house("timber") .temple .aqueduct .pier .paving; world.ruin(any of them, gone=.35, tilt=0)
 Roads: land = world.terrain(300, 9, "hills", roads=[{"at": [(-148, -60), (0, 0)], "kind": "asphalt", "bridge": "stone"}, {"at": (0, 0), "kind": "town", "size": 150}])
-  roads.add(world.roads(land)); roads.done(lods="auto", collide="mesh"); p.put(roads); p.town([house1, house2], lamps=, trees=)  houses along every street
+  roads.add(world.roads(land)); roads.done(lods="auto", collide="mesh"); p.put(roads); p.town([house1, house2], lamps=, trees=)  houses along the streets
   kinds: asphalt street cobble lane gravel track path rail wall fence bank square town

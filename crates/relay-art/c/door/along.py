@@ -117,6 +117,7 @@ GIVES = {
     "retopo": (lambda: bare.retopo(3000), less("uv"), still, "", .008), "rough": (lambda: bare.rough(.002, .05), less("uv"), still, "", .006), "weather": (lambda: bare.weather("stone", fine=.01), less("uv"), still, "", .02),
     "pits": (lambda: bare.pits(fine=.01), less("uv"), still, "", .02), "offset": (lambda: bare.offset(.002), less("uv"), still, "", .006), "soften": (lambda: bare.soften([(0, 0, .5, .03)], by=.1), less("uv"), still, "", .01),
     "far": (lambda: body.far([.5])[0], ALL, still, "", .006), "+": (lambda: body + body.copy(), ALL, still, "", .001), "_only": (lambda: body._only(body.mat >= 0), ALL, still, "", .001),
+    "__getitem__": (lambda: body[body.mat >= 0], ALL, still, "", .001),
     "outside": (lambda: body.outside(), ALL, still, "", .001), "plate": (lambda: open_.plate(.003), ALL, still, "", .006), "settled": (lambda: open_.settled(floor=-2, gravity=.0001, hold=1.), ALL, still, None, .01),
     "settled thick=": (lambda: open_.settled(floor=-2, gravity=.0001, hold=1., thick=.002), ALL, still, None, .01), "tailored": (lambda: open_.tailored({"side": lambda p: p[:, 2] - .25, "arm": (lambda p: p[:, 0] - .1, lambda p: p[:, 2] - .25)}), ALL, still, None, .002),
     "drawn in write() and read()": (lambda: (bare.unwrap(256).write("SK_a.glb"), ra.read("SK_a.glb"))[1], less("colours"), still, None, .001), "stand": (lambda: body.stand("up").stand("up"), ALL, still, "", .001),
@@ -134,7 +135,7 @@ ELSE = ("right on_photo carried point_ways to_rim by_line grown taut bake dented
         "along ball belt bevel blend bounds buckle burst buttons chips comb cord cracks dents draw drips extrude fit flap follow frill greeble grooves inset lattice limb mark meld on over pits place pull push ribbon rivets row scatter "
         "sculpt set strokes swell taper thicken tooled trim tufts worn wrap zip").split()
 
-mine = {x for x in dir(ra.Mesh) if x[0] != "_"} | set(ra._CALLS["m"].split())
+mine = {x for x in dir(ra.Mesh) if x[0] != "_"} | {"__getitem__"} | set(ra._CALLS["m"].split())
 tried = {x.split(",")[0].split(" ")[0] for x in GIVES}
 told("every call of a mesh is known here", not mine - tried - set(ELSE), sorted(mine - tried - set(ELSE)))
 if len(sys.argv) > 2:
@@ -155,6 +156,12 @@ for what, (make, keeps, how, says, off) in GIVES.items():
     have = kept(o, how, off) if keeps is not None and how else ""
     right = (keeps is None or keeps == "" or have.split() == keeps.split()) and (says is None or (not said if says == "" else says in said))
     told(what, right, f"keeps {have}" * bool(have) + f"  said: {said[:400]}" * bool(said))
+
+# A mesh with a bone for each part that moves (ra.works) goes the same ways: its parts lie where they were made, and its bones turn them as go() and at() do.
+bar, post = ra.solid.box((.02, .3, .02), at=(0, .15, .1)).copy(mat="Iron", c=(90, 80, 70)), ra.solid.box((.04, .04, .1), at=(.04, 0, .05)).copy(mat="Oak", c=(40, 30, 20))
+w = ra.works({"post": post, "bar": bar, "knob": ra.solid.ball(.02, at=(0, .3, .1)).copy(mat="Iron", c=(9, 9, 9))}, {"bar": ((0, 0, .1), (1, 0, 0))}, on={"knob": "bar"})
+m = w.mesh
+told("works: its mesh is its parts", m.bones.names == ["root", "bar"] and len(m.f) == sum(len(x.f) for x in w.parts.values()) and np.abs(m.posed({"bar": (70, 0, 0)}).v - w.at({"bar": 70}).v).max() < 1e-6 and m.mats == ["Oak", "Iron"] and m.c is not None, m.bones.names)
 
 print("all well" if not bad else f"{len(bad)} BAD: {', '.join(bad)}")
 sys.exit(bool(bad))

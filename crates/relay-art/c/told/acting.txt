@@ -1,15 +1,15 @@
 Acts one after another on a clip are one performance, which needs no length; c.reach(), c.layer(), c.keys(add=True) lie on top.
 ```
 f = Figure("SK_Guard")
-f.human(masc=.8, muscle=.6, tris=9000)
+f.human(tris=9000)
 f.socket("grip_r", "hand_r")
-f.add(solid.cyl(.014, .2).join(solid.box((.03, .2, .03), at=(0, 0, .1))).join(solid.box((.02, .05, .85), at=(0, 0, .52))), "Steel", at="grip_r")
+f.add(solid.cyl(.014, .2).join(solid.box((.02, .05, .85), at=(0, 0, .52))), "Steel", at="grip_r")
 f.grip("hand_r")
 f.eyes()
 f.done()
 f.clip("Guard", loop=True).idle(4, stance="sword")
 c = f.clip("Combo")
-c.strike("slash", start="Guard").strike("backhand").strike("overhead")
+c.strike("slash", start="Guard").strike("backhand")
 c.beat(stop=.06)
 f.clip("Hurt").hurt("left").then("Guard")
 s = f.clip("Order", 2.5)
@@ -17,7 +17,7 @@ s.say("Hold the GATE!", start=.3)
 
 g = f.clip("Pour")
 g.scene({"table": solid.box((1, .5, .04), at=(0, -.62, .78)), "cup": solid.cyl(.034, .1, at=(-.14, -.55, .85))})
-g.grip("hand_r", "cup", start=.8, end=2.4, to=[(1.5, (-.05, -.42, 1.2)), (2.2, (.05, -.55, .85))])
+g.grip("hand_r", "cup", start=.8, end=2.4, to=[(1.5, (-.05, -.42, 1.2))])
 ```
 HANDS  f.grip("hand_r")  closed on what hangs there in EVERY clip. f.grip("hand_l", "grip_r"): the other hand on it too
   f.hand("hand_l", "fist", both=True)  relaxed open fist point claw flat salute hip thumb_up pray cup spread; c.hand("hand_r", "point", start, end, fade=.18, much=1, both=)

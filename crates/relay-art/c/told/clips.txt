@@ -1,7 +1,7 @@
 For a mesh of your own with bones (art_spec("bones")), your arrays: b.write("SK_X.glb", clips={"Walk": {"turn": (frames, bones, 3) degrees, "move": .., "fps": 30, "loop": True}})
   or made here, on its own bones: f = Figure("SK_X"); f.base("boned.glb", bones=False); f.done(); f.clip("Walk", loop=True).walk(.6): legs, tail, poses in words: art_spec("keys")
   Any .glb: art_view("x.glb", clip="Walk", time=.4) painted; art_film("x.glb", clip="Walk") a strip; art_rig("x.glb", clip="Walk") feet that slide, joints, the loop, ground speed
-c = f.clip(name, seconds, fps=30, loop=False)  with no seconds it is as long as the walk or clip it starts with.
+c = f.clip(name, seconds, fps=30, loop=False)  no seconds: as long as the walk or clip it starts with.
 In the order written, each on what is there so far. start=, end=, fade= seconds.
 Blows, idles, falls, gestures, faces, hands that take things: art_spec("acting"). A player's set: moves. Stairs, climbing, swimming, flying: moving.
 ```
@@ -9,7 +9,7 @@ d = Figure("SK_Door")
 d.bone("root")
 d.bone("hinge", "root", at=(-.45, 0, 0))
 d.bone("handle", "hinge", at=(.38, 0, 1))
-d.add(solid.box((.9, .04, 2), at=(0, 0, 1), bev=.003), "Oak", bone="hinge")
+d.add(solid.box((.9, .04, 2), at=(0, 0, 1)), "Oak", bone="hinge")
 d.add(solid.box((.12, .02, .02), at=(-.05, -.05, 0)), "Brass", at="handle")
 d.done()
 o = d.clip("Open", 1.2)
@@ -20,7 +20,7 @@ d.clip("Close").use(clip="Open").reverse()
 p = Figure("SK_Pal")
 p.human(tris=6000)
 v = p.clip("Wave", 1.4)
-v.keys("upperarm_r", [(0, (0, -38, 0)), (.5, (0, 60, 0)), (.9, (0, 60, 0)), (1.4, (0, -38, 0))])
+v.keys("upperarm_r", [(0, (0, -38, 0)), (.5, (0, 60, 0)), (1.4, (0, -38, 0))])
 w = p.clip("WalkWave", loop=True)
 w.walk(1.4, cycles=2)
 w.layer("Wave", ["clavicle_r"], start=.3)

@@ -634,6 +634,17 @@ elif of == "onebody":
         for k in range(4):
             b += [[0, 1, 17, 33, 49, 9, 3, 5][(i + k) % 8]] + [dice.randrange(256) for _ in range(6 + 24 + 72)]
         put(bytes(b + [dice.randrange(256) for _ in range(120)]))
+elif of == "turns":
+    # Two or three boxes, sound and spoilt, swung and slid past each other in small steps or by leaps; each pair asked what it meets and what it reaches.
+    import random
+    dice = random.Random(6)
+    for i in range(48):
+        many, steps, b = 2 + (i >> 2 & 1), [1, 9, 39, 20][i % 4], [i % 3 | (i & 4)]
+        for k in range(many): b += [[0, 0, 0, 1, 4, 8, 2, 64][(i + k) % 8 if i > 15 else 0]] + [dice.randrange(256) for _ in range(6)] + [dice.randrange(256) for _ in range([0, 0, 0, 2, 2, 1, 4, 0][(i + k) % 8 if i > 15 else 0])]
+        b += [steps - 1, 2]
+        for s in range(steps):
+            for k in range(many): b += [i % 3, (s * 3 if k == 0 else 0) % 256, 0, (s * 4 if i % 2 and k == 0 else 0) % 256, 0] if i % 8 < 6 else [dice.randrange(256) for _ in range(5)]
+        put(bytes(b + [0 + 4 + 48, 1 + 0 + 16, 4 + 32, 0, 0]))
 elif of == "door":
     # A box of twelve triangles, its arrays of every kind; one more about it; what a file with bones and one with pictures has beside it.
     import math

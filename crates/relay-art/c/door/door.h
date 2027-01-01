@@ -82,6 +82,7 @@ const char *door_broken(Door *d);           // breaks.c
 LIST(Mesh, DoorMeshes);
 const char *door_each(Door *d, const DoorIn *of, DoorMeshes *out);      // the meshes that lie one behind another in a file, as its `each` cuts them
 const char *door_onebody(Door *d);          // onebody.c
+const char *door_turned(Door *d);           // turned.c: parts led along their ways, and where they meet
 const char *door_coat(Door *d);             // coat.c
 const char *door_swaths(Door *d);           // coat.c
 const char *door_sunk(Door *d);             // sunk.c

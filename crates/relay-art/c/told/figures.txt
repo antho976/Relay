@@ -9,8 +9,8 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   face: words, "old, very gaunt, broken nose": young middle-aged old soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
   square jaw, high cheekbones, heavy brow, hooked, snub nose, deep-set eyes, full lips .., african east asian european ..; slightly, very before any. 45 sliders: second page
 f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0, freckles=0, scalp, rough=.5, seed=1, under="#6b7078",
-  top=True) | {"Boot": tex.like("leather")}, size=2048)  paints Skin Head Eye Teeth Mouth Hair. Shorts and top of colour `under`, none under a shirt or
-  dress put on before; top=False: a grown one's shorts alone. 2048 for a face seen close
+  top=True) | {"Boot": tex.like("leather")}, size=2048)  paints Skin Head Eye Teeth Mouth Hair. Shorts and top in `under`, none under a shirt or
+  dress put on before; top=False: a grown one's shorts alone. 2048: a face seen close
 f.skin(age=62)  pores, lines, veins; f.skin("scar", at="cheeks")   f.stain("mud", at=["face", "chest"])  on skin and clothes   f.ink("skull", at="spine_05:.4@25", size=.13)  tattoo, paint, number: second page
 f.hair("short", "#4a3020", beard=.6): art_spec("hair")   f.eyes()  eye bones, all face shapes, before done(): art_spec("acting")
 f.face("smile")  a person's: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ..
@@ -26,9 +26,9 @@ f.add(solid, mat, at, rot, bone, both, sharp)  worn or held. A place: a point, a
   at="spine_04:.5@0" (a bone, :how far along it, @degrees round it: 0 front, 90 outside, 180 behind): on the outermost worn there, z out, y up;
   bend=True bends it to the surface, sink= sets it in. At a point it moves as the skin under it; bone="hand_r" fixes it to one, "auto" to the nearest
   swing=1 (to 2) with bones=: it swings. hide=True on a closed solid (a helmet): what is inside is left out
-f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)  where a game hangs things; fingers closed on it: f.grip (acting), forge.hold (weapons)
-f.at("hand_l")  its (x, y, z). In clips, pictures, effects "middle_01_l^0,0,.15" is so far off in the world's axes however the hand turns
-f.done(ao=.1, sharp=60, lods=[.5, .2], tris=)  tris= at most, what it wears too (unsaid 120000 for a person in clothes); lods=[] none
+f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)  for a game; fingers closed on it: f.grip (acting), forge.hold (weapons)
+f.at("hand_l")  its (x, y, z). In clips, pictures, effects "middle_01_l^0,0,.15" is so far off in the world's axes
+f.done(ao=.1, sharp=60, lods=[.5, .2], tris=)  tris= at most, what it wears too (unsaid 120000 in clothes); lods=[] none
 Biped bones: root pelvis spine_01..05 neck_01 neck_02 head clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l
   thigh_l calf_l foot_l ball_l, and _r. Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
   foretoe_l thigh_l calf_l foot_l ball_l tail_01 ..
@@ -42,7 +42,7 @@ f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)  a ba
 f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)  hollow=True melts it out of the body (eyes, a mouth)
   melt: fingers .006, hips .05. It moves with bone=, or the bone it starts from. Reach past a joint a little. On a human() or beast() too: a hump
 f.grow(cell= the fineness, soft=1, tris=14000)  the skin, weights by itself
-A flat thing with a row of bones along it (a page) bends along the row; f.chain(at="spine_04@0") hangs from what is worn too
+A flat thing with bones in a row (a page) bends along it; f.chain(at="spine_04@0") hangs from what is worn too
 f.weights("art/in/body.glb")  another body's, for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)  skin round a place pulled along
 f.eyes(mat="Eye", close=True)  A head of your own: f.mimic(), topic acting
