@@ -1763,5 +1763,9 @@ for what, call, word in (("smax of a field and numbers", lambda: ra.smax(higher_
         told(what, False, "nothing is said")
     except (ra.Wrong, OSError) as e:
         told(what, word in str(e), str(e)[:90])
+# Ended by a cap while another program of the run was killed for want of memory: it says so, and ends as it would have.
+says_ = subprocess.run([sys.executable, "-c", "import relay_art as ra, os, signal, sys\nra._killed = lambda: (ra._before + int(sys.argv[1]), 5 << 30)\nos.kill(os.getpid(), signal.SIGTERM)\nprint('on')", "1"], capture_output=True, text=True)
+none_ = subprocess.run([*says_.args[:3], "0"], capture_output=True, text=True)
+told("ended by the cap: said in words, once; ended by hand: nothing", says_.returncode == none_.returncode == -15 and "5 GB" in says_.stderr and says_.stderr.count("\n") == 1 and not none_.stderr + none_.stdout + says_.stdout, str((says_, none_))[:400])
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))
