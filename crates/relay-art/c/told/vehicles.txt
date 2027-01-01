@@ -1,4 +1,4 @@
-Vehicles, trains and robots with bones and clips. A wrong kind is answered with all there are.
+Vehicles, trains and robots with bones and clips. A wrong kind: all there are
 ```
 f = Figure("SK_Apc")
 f.vehicle("armoured", state="dirty", color="#4b5320")

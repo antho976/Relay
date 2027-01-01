@@ -4,7 +4,7 @@ Read the topics of what you make first: art_spec("clay photo textures"), or your
   photo cameras and places in metres from photographs; review: what is off, in mm and where   clay limbs, joins, strokes by hand; forms: begin from an animal, person, head, skull
   solids cut, join, bevel, bend; modelling: sweeps, rope, chain, gears, text, melting, mending; edit: faces and edges, as in Blender   sculpt worn, chipped, cracked, tooled; brushes
   adopt a mesh there is already; open: take a part of anything out and change it   textures paint, wear, dirt, lettering; painting: strokes; coats: paint that is lost; materials: glass, liquid, wax, glow, sheer
-  cloth falls, hangs, is worn; sewing: pleats, straps, ribbons   figures bones, skin, what is worn; bones: found in any shape; clips: any movement; keys: poses in words, any number of legs
+  cloth falls, hangs, is worn; sewing: pleats, straps, ribbons   figures bones, skin, what is worn; bones: found in any shape; clips: any movement; keys: poses in words
   render finished pictures; sets: icons, sprites, tiles, maps; atmosphere: mood, smoke, fire; effects: orbs, beams, blasts
 Ready, quick, alike each time: forge (hinges, handles, rivets, dials) weapons (guns too) vehicles (trains, robots) rooms (furniture, goods, crowds, caves, kits, houses, roads) hair comb armour (ornament on
   anything) beasts birds (fish, insects, snakes, a tail or hose) bought (Mixamo, MetaHuman, VRM) acting (grips, fights, faces) moves (a player's whole set) moving (stairs, climbing, water)

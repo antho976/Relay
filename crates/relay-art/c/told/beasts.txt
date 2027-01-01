@@ -8,8 +8,7 @@ f.clip("Trot", loop=True).walk(2.4)
 f.clip("Howl").gesture("howl")
 ```
 f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, hair="strands", tris=36000, seed=1)
-  height at the withers: wolf .8 dog .62 cat .95 lion 1.1 horse 1.6 deer 1.25 boar .9 bear 1.1 rat .12 dragon 2.4 cow 1.4 ox 1.55 sheep .72 ram .85
-  goat .75 pig .75 rabbit .18 fox .38 elephant 3.1 camel 1.85 bactrian 1.8 crocodile .45 turtle .34 frog .09 ape 1.1; raptor 1.1 wyvern 2.2
+  height at the withers, unsaid the usual: wolf dog cat lion horse deer boar bear rat dragon cow ox sheep ram goat pig rabbit fox elephant camel bactrian crocodile turtle frog ape raptor wyvern
   bulk muscle age 0 to 1; the rest times the usual, 0: none.
 tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1)  paints Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Whisker Fur Hair
   coat: grey black brown white ..: each kind has its own, a wrong word is answered with them; or a "#hex"

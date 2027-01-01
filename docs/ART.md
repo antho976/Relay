@@ -1307,13 +1307,26 @@ A point of an imported piece hangs on four bones, as Interchange's glTF reader t
 belted or sewn), and how stiff the stuff is; the rest is measured. `write` puts two files beside `SK_X.glb`: `SK_X_Swing.glb`, one coarse open sheet for each loose piece (triangles of 4.5 cm; a strap
 or a pouch as a ribbon), with how far each point may get in its colour (1.2 times its way along the cloth from where it is held), and `SK_X_Swing.json`: which materials it leads, which piece lies over
 which, and what of the body it hits. A material that is loose here and held there becomes two. `ue_model` makes of them, with no window, `CA_X` (a Chaos Cloth Asset, by its graph: every number is in
-a node), `PHYS_X_Swing` (the shapes) and clothing data `Swing` on those sections of `SK_X`, at its nearest version alone: farther versions go by the skin and cost nothing. It swings under a leader
+a node), `PHYS_X_Swing` (the shapes) and clothing data `Swing` on those sections of `SK_X`, at its nearest version by
+the fine sheet, and at the next three by a second one of triangles 1.4 times as long; versions after those go by the skin. So for people seen near write the outfit with `far=`: a mesh without farther
+versions swings by its fine sheet however far off it is. It swings under a leader
 pose, so nothing of the MetaHuman is changed. It needs the plugins ChaosClothAsset and ChaosClothAssetEditor, which MetaHuman brings, and 5.9.
 What was learned on the way: a layer lies over another on that one's front, so each coarse sheet has to face outward, or the cloak is drawn into the body; a fine point is led by its own piece alone, or
 it goes with the neighbour; legs are capsules and not hulls, as a hull puts what got into it out by its nearest face, which where two overlap is into the other; and cloth softer than
 0.85 in bend knots itself round the tails of a coat in the first quick turn and stays so.
+At 1.9 times a cloak folded over itself and showed tears from 3.5 m. A fine point is led by all coarse triangles within 5 cm of it: led by the nearest alone it took their edges, as dents in a cloak, dark smudges by a hem
+and spots of a thigh in a squat. What is left of that: two spots 2 to 3 cm wide under the belt, in the deepest squat. Steps are as long at any pace of the game, 8 at most: with two at 10 frames a second the thighs
+came right through the coat. The cloth meets the air (drag and lift .1), so a cloak flies behind a run, and a level's Wind Directional Source moves it.
 Measured on `SKM_Body` in a coat split behind, a cloak, a sash and a pouch (1,198 coarse points), 17 s of walk, stop, turn, bend, squat: of the coat 0.03% of points were in the skin (0.42% by the skin alone), at
-worst 0.4% (2.9%). One such figure takes 2.7 ms of the worker threads and 1.6 ms of the frame; ten at once took the frame from 2.4 to 13.2 ms on a loaded PC, so ten near ones are too many.
+worst 0.4% (2.9%), and of the cloak 0.01%, 1.6 cm at most (8.8 cm was told before: points near the cut rim of the hidden body, which has no side).
+**What it costs.** A figure's cloth took 6 to 7 ms of one thread, not the 2.7 it seemed: that was the length of a solve shared out over many threads, which ten at once cannot be. Of it, 4.7 ms went into
+finding where cloth lies near cloth, at each of two steps, 1.3 into the body's shapes, at each round, and 1 into all else (skinning and fine by coarse: hundredths). Now cloth looks for cloth once a frame and
+only where two layers are within 12 cm of each other at rest, and a shape counts as a plane until the next step. One step instead of two would save another .2 ms and puts 2.2% of a coat in the leg in a turn, not .2%.
+Measured on 31 Dec on a PC with other work on it (load 17, 10 and 7), `-game -corelimit=6`, 60 frames a second, ten people 2 to 9 m from a camera of 90 degrees, before, after and without cloth in turns, three times, each
+the middle frame / nine in ten under: before 18.0/22.6, 17.8/26.4, 12.7/15.2 ms; after 9.1/13.3, 5.3/9.2, 5.5/7.0; without 2.2/2.6, 2.2/2.7, 2.2/3.4. So ten cost 3.1 to 3.3 ms a frame where they cost 10 to 16, and 7 on a
+PC that is full. One person at 2 m: cloth 2.0, 2.3, 2.1 ms before and 1.6, 1.1, 1.1 after. A person by the coarse sheet costs .2 ms, and ten of them .4 ms a frame: what is left is the near ones, by their number. The
+change of sheet was measured with a far sheet of 1.9 times: nothing in a walk, and in standing 2 to 7 mm in the middle and 2 cm (a sash 4) at most places, once, at 3.5 m. People behind the player go on costing while their shadow is drawn.
+The first ten had jumps (p90 31 ms) for a second reason: `lim` holds a job to six cores while the engine starts threads for sixteen, so their cloths were stopped in the midst. Measure with `-corelimit=6`.
 Chains of bones are the cheaper way for farther figures and were left: a MetaHuman's skeleton has none to spare under a leader pose.
 
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`

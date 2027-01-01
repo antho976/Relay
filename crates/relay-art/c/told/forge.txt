@@ -13,7 +13,7 @@ forge.fasten(a, b, kind)  solid a on solid b, where they are: one in each corner
   every= apart  r= a head's radius  inset= in from the edge  at=[(x,y,z), ..] only there.
 forge.wire(pts, on, r=, ends="eyes", sag=0)  a bail, a rail (Iron), its ends joined to `on` when within .1 m: "eyes" "collars" "solder" "plain"
 forge.strap(pts, wide=.03, thick=, ends="loops")  leather along points: its ends folded round the rings the line ends in
-  (ring=.0025 thick; sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
+  (ring=.0025 thick; sewn=False), or ends="rivets" "plain"; buckle=.5 how far along; out=(0,0,1) its flat side (Strap Brass Thread)
   of="webbing" (Webbing Steel Thread)  on=: a solid or the asset so far, by a staple at each end. sag=0 m
 forge.hinge(kind)  strap (a spade end) .22 by .042, butt .035 by .07, leaf .07 by .055: long= wide= thick= open=0 knuckles=5. Its pin along X at z=0
 forge.hasp(long=.075, wide=)  a hinge at z=long, its staple at the origin; lock= padlock pin none; open=40 lifts it (lock none)
@@ -25,15 +25,15 @@ forge.boards((w, h))  side by side (Wood Iron)  many= (one each .13)
   crooked=.6 (to 1): over a hole of that size, before a wall at y = 0
 More: art_spec("forge more"): ornament, wings, dials, knobs, switches, lamps, wood carving, columns, name plates, chest
 Ornament in the round (Metal, Gem): x right, y up, z out: f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn.
-  Ornament and wing also take high= times as thick; all, fine= times as many triangles (.3 to 4)
-forge.ornament(kind, size=.14)  crest (a hat's front) wings wing horns pauldron (at="upperarm_l:.05@60", both=True) clasp (belt) thorns flames star crescent  gem="oval" round drop kite none  many= blades a side (to 16)  lift=0
+  Ornament and wing also take high= times as thick; all, fine= times as many triangles
+forge.ornament(kind, size=.14)  crest wings wing horns pauldron (at="upperarm_l:.05@60", both=True) clasp (belt) thorns flames star crescent  gem="oval" round drop kite none  many= blades a side  lift=0
 forge.wing(long=.3, many=11, rows=3, open=1, of="feather"|"sickle", pair=False)  x out; open=0 folded
 forge.blade(kind, long=.15)  horn thorn leaf flame sickle feather crescent spike  wide= high= m  turn=0 where it starts, 0 up, 90 right  bend= it turns
-  on its way  lift=0 or (root, tip) out  twist=0  barbs=0 thorns on it (to 24)  at=  mirror=True  Your own: outline=[(x, y), ..], spine=[(x, y, z), ..], or both
+  on its way  lift=0 or (root, tip) out  twist=0  barbs=0 thorns on it  at=  mirror=True  Your own: outline=[(x, y), ..], spine=[(x, y, z), ..], or both
 forge.medallion(size=.06, chains=3, drop=.09, crescent=True, gem="round")  at="pelvis@75" hangs it (Metal Gem)   forge.tassel(size=.08)  so too, or f.hat(sides=) (Thread Bead)
 forge.dial(r=.04, name="", scale=(0, 100, 10), reads=63)  (Case Face Ink Needle Glass) minor=5 strokes between, sweep=270, deep=
 forge.clock(r=.08, time=(10, 9))  numbers="roman"|"plain", name=, deep= (Brass Face Ink Needle Glass)
-forge.knob(kind, r=.014, name, scale=(0, 10, 1), reads=3)  fluted knurled pointer wing, high=, minor= sweep= as a dial (Knob White)
+forge.knob(kind, r=.014, name, scale=(0, 10, 1), reads=3)  fluted knurled pointer wing, high= minor= sweep= (Knob White)
 forge.switch(name, up=True, r=.005)  (Steel White)  all four look to -Y; font= sans serif runes
 forge.chimney("onion"|"tube"|"globe", r=.055, high=.13, prongs=4, cap=True, thick=)  a lamp's glass (Glass Brass)
 forge.burner(r=.03, flame=.033, knob=.06)  under it   forge.cage(r=.075, high=.17, bars=4, rings=1, foot=, top=, wire=)  round it   forge.typebars(r=.085, many=42)

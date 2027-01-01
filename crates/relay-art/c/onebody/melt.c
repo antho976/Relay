@@ -242,7 +242,7 @@ void onebody_melted(OneEven *e, const OneJoints *joints, const OneReaches *near,
     for (size_t i = 0; i < near->n; i++) {
         const OneReach *x = &near->p[i];
         const OneJoint *j = &AT(*joints, x->joint);
-        AT(w.all, AT(w.start, x->point) + next.p[x->point]++) = (Beside){{j->of[0], j->of[1]}, x->k, x->fold, x->far, 1.f - eased_((x->far - 2.f * x->k) / mostf(1.2f * x->k, 1e-9f))};
+        AT(w.all, AT(w.start, x->point) + next.p[x->point]++) = (Beside){{j->of[0], j->of[1]}, x->k, x->fold, x->far, 1.f - eased_((x->far - 1.25f * x->k) / mostf(.75f * x->k, 1e-9f))};
         own_far.p[x->point] = leastf(own_far.p[x->point], x->far);
         if (x->fold > 0.f) {
             // A crease has its bottom on the line, and what it presses out stands on both sides of it.
@@ -266,7 +266,11 @@ void onebody_melted(OneEven *e, const OneJoints *joints, const OneReaches *near,
     const OneRound r = onebody_round(mem, e->p.n, &e->t);
     for (int times = 0; times < 4; times++) {
         share(e->p.n, 128, e->threads, settle_some, &w);
-        if (!times) for (size_t i = 0; i < e->p.n; i++) for (size_t a = at.p[i]; a < at.p[i + 1]; a++) much.p[i] = mostf(much.p[i], AT(kept, a).far < 1.3f * kept.p[a].k ? 1.f : 0.f);
+        if (!times) for (size_t i = 0; i < e->p.n; i++) for (size_t a = at.p[i]; a < at.p[i + 1]; a++) {
+            // Where nothing was filled the maker's own form lies, and it is not drawn smooth.
+            const float k = AT(kept, a).k, by = len(sub(AT(w.to, i), AT(e->p, i)));
+            much.p[i] = mostf(much.p[i], kept.p[a].far < 1.3f * k && (kept.p[a].far < .25f * k || by > .01f * k) ? 1.f : 0.f);
+        }
         copy(e->p.p, w.to.p, e->p.n * sizeof *e->p.p);
         if (times < 3) spread(mem, e, &r, &much);
     }

@@ -1,4 +1,4 @@
-Ready rooms, goods, crowds, caves, kits, stone and roads; each a start, put and painted by itself. A kind or an option it has not is answered with all there are.
+Ready rooms, goods, crowds, caves, kits, stone and roads. A kind or an option it has not is answered with all there are.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
 room.stock("Grocer", room.shelf("modern", "rack"), "grocer", at=[(0, 3, 0), (1.3, 3, 0)])

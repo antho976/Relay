@@ -23,18 +23,15 @@ p.strew({pine: 3, bush: 1}, n=900) over the ground: an asset, a list, or shares.
   on=, near=, off= name what was put or strewn before: moss on strewn boulders, leaves near={oak: 5}  sight=tower: none hides it from the eye
 p.sky("cumulus", sun=(40, 25), air="valley")  its sky, light and air: art_spec("sky")
 render("valley", size=(1920, 1080))  sees the place by its eye under its sky, unless it says of=, camera= or light=
-Grass by per_m2 with far= and thin=. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it.
-Whole places to start from, in crates/relay-art/recipes: valley dusk dawn street brook wood (.star).
-More: art_spec("places more"): streets of houses, mist, soft ground with footprints and ruts, things in a rock's hollow, a ledge with a view
-A ledge with a view: raise the land there with plan= and lay it level, world.terrain(.., pads=[(x, y, 20)]), the eye on it
+art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it.
+More: art_spec("places more"): streets of houses, mist, soft ground with footprints and ruts, things in a rock's hollow
 p.put(.., same=tower): exactly where that stands, turned as it is (falls down it); at= is then metres from there
 p.put(.., into=tower): in the room cut into it by world.rock(200, "tower", hollow=door), looking out ((tower, 1): its second)
 p.row([a, b, c], [(0, 0), (4, 40), (0, 80)], wide=7)  side by side along a line, fronts to it from both sides, `wide` apart: a street
-  rows of world.house() have a pavement and street things by themselves (wild=0: none)
-  one of 60 metres or more bends to a gate at its end: bend=22 degrees to the left, or 0
+  60 metres or more: bend=22 degrees to the left at its end, or 0
   gap=0 metres between two, or every= metres from one to the next  side="left"|"right"|"both"  wide=0: on the line itself: a fence, a wall, lamps
   sink= seed= kind= too
-p.mist((x, y), r=10, much=.6, z=)  mist that hangs there, 1 a wall; falls have their own spray
+p.mist((x, y), r=10, much=.6, z=)  mist that hangs there, 1 a wall
 p.strew(.., tint=.15) how much one differs from the next  tumble=True lies any way up  seed=
 Soft ground that gives way (footprints, tracks, ruts, puddles, things half sunk):
 world.ground("mud"|"sand"|"snow"|"earth", size=(3, 3), wet=.7, pressed=[{"boot": [(-1, 0), (1, .2)], "deep": 1}, {"cart": [..]}, stone], water=-.03, on=land, at=, tris=, seed=)

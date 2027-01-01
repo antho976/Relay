@@ -541,12 +541,29 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Three makers' monsters (one made in Blender, without this program) had horn grained like wood, teeth stuck in and a broken fang like a sawn pipe: a habit of the maker and not of the tool. Wanting was a
   number to paint layers by. `Mesh.grown(skin)`: metres from the line where a part leaves the skin, along its own surface (a wave from triangle to triangle), on to its free end, and where on that line it began.
   200,000 triangles 2.6 s, 560,000 4.4 s, 1.5 million 43 s: a snapped tooth is thinned first. The seat is `carve().rim(g.lines, much=)`, which was there but for the line.
+- 31 Dec, what two makers of warners stumbled on: one_skin() eases only what it moved, and leaves out an end that comes out again in a hollow of the other part, and says so (union_.c `hollowed`);
+  a stroke that leaps to what lies near it is led on over its own skin (relay_art `_kept`); a front of an eye that lies in the flesh is not looked through (orbs.c); a whisker of horn has no seat;
+  knots that stay are the maker's lines, drawn up to 37 mm off the skin beside a cleft: said (`_to_and_fro`; silent on 270 strokes of three good heads, over a lip and back under it too);
+  `m.snap()` of a horn, tooth or bone is a break of its own, cut out with a block whose underside is the break (`_break`); of stone and wood it is the solid's.
+  Horn and claw break blunt: a shell in low steps, a few flakes, a core of bone (long splinters over the whole face read as wood); `old=` wears it round. `.core` and the colours tell bone and dentine from the shell. An open root is shut with a lid for the saw and opened after.
+- Means "not found" (31 Dec, six makers of own-warner, own-monster and own-climber, their calls read): all six read the whole python page at their second or third call, and went through the names of relay_art.py
+  by grep. It was seen, and not taken. Five of six write one big function with numbers inside (`d = smin(d, ..)`, 198 times; 54 smax): they use all that takes numbers (strokes, balls, noise, cells: 6 of 6) and
+  little that takes a function (melt 2, opening 3, carve 3, through 2, seen 1). So: `smin`, `smax`, `lids`, `lips` beside melt and opening, and one line on the page that the whole function goes in. A smooth min
+  by hand is the same numbers as ours, to the bit of a float, so nothing can or need be said of it. grown (0 of 4): their own claws are tubes that know root and foot already. A break of horn: was not there yet.
 - Measured on those three: the roots are NOT outside the skin (one fang of some 230 parts is, by 7 mm). What is seen is a bare crossing: the skin comes to the part flat. eye/seat.c: how far the skin within half
   the part's width of the crossing leaves its straight way, the middle of all round it, in hundredths of that width. Bare: 0 to 3, a few to 5; a fold or gum: 5 and over, mine 5.3 and 14; told under 4. Asked by the
   maker's own names only (horn claw tooth .. in skin hide body ..). 43 other models, armour and animals among them: silent. A part of another name goes unsaid.
 - Not told: grain along horn. Cow horn, hooves and pangolin scales do have ribs along; a measure of streaks would call a true one wrong.
 - Light under a surface (`soft=`): render and Unreal (profile SSP_) had it, `view` and `look` not, and `read` lost it: review/see.c, `under`, a ray towards the main lamp, 0.1 to 0.2 s a picture. view/lit.c
   (recipes) does not have it. Blender's importer does not read it: pictures by phase2/kit/shoot.py show such a file opaque.
+- Nine monsters judged with "little muscle and bone under the coat, legs smooth heavy tubes". Their makers did write muscles: capsules with one radius, melted into their neighbours (melt .012 to .035) and the
+  whole melted again (.024 to .055), round a core as thick as the limb. A melt fills the furrow between two muscles and swells where they cross; no belly, no tendon, nothing lies on what is under it. Hence
+  `ra.flesh`: union by the least (nothing swells), muscles laid one over another (`_laid`: pushed out of what is there, the push evened over their own width), and the skin over all by a ball rolled on it
+  (sums_skin, a closing by true distance): hollow where two are near, left alone where they stand out. sums_evened is twice a mean less the mean of the mean, so a limb is not thinned.
+  A cell's nearest place is found by rows, columns and then twice by all 26 round it: to .15 cell where the skin is smooth, .6 in the crease midway between two things.
+- Mouths of the same nine: pegs with gaps, corners cut like slits, horns like tubes stuck in. `ra.row` sets a maker's own pieces by the true room between neighbours (`_room_between`: both skins seen along
+  the line, cell by cell) and fits the size till the line is full; between= a second row by the first one's contacts with the jaw shut. `opening(corner=)`: a sheet from lip to lip with a bowed free edge, set
+  in from the skin, in the cut itself, so to() folds it when the jaw shuts. `ra.risen`: f less a height by metres from g; carve().rim did the same only along a line and some mm wide.
 - An opening measured how far a place is from its edges on its own sheet only: a snout or brow before the lids counted as lid and was cut, square where its reach ended. Now by depth too (`_flat`, `_edge`);
   12 heads by dice in tried.py. A fold on fewer than two cells comes out in notches: `surface` says which and what cell. The field itself is smooth there.
 - Moves are shape keys on the finished mesh: `opening.to` (lids round their ball, a jaw about its hinge), `Mesh.pulled` (skin drawn at lines, the rest an elastic sheet held to the bone by `hold`, folds where it is

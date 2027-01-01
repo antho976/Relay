@@ -6,9 +6,8 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   kind: human 1.75 child 1.28 elf 1.86 dwarf 1.32 goblin 1.15 orc 1.98 ogre 2.7 troll 3 giant 3.4 toon 1.6 m unless said (under 18: by age)
   masc muscle 0 to 1 (0 a woman's frame, 1 a man's), age 5 to 95, weight 0 to 1 (to 2: flesh that hangs), legs to feet shares of the usual, hunch 0 to 1
   tris: 4000 at least, without its hair. seed=1, 2 ..: somebody else
-  face: words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
-  square jaw, weak chin, high cheekbones, heavy brow, big, hooked, snub, flat nose, hooded, deep-set, wide-set eyes, full, thin lips,
-  african east asian south asian middle eastern european polynesian native american; slightly, rather, very before any. 45 sliders: second page
+  face: words, "old, very gaunt, broken nose": young middle-aged old soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
+  square jaw, high cheekbones, heavy brow, hooked, snub nose, deep-set eyes, full lips .., african east asian european ..; slightly, very before any. 45 sliders: second page
 f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0, freckles=0, scalp, rough=.5, seed=1, under="#6b7078",
   top=True) | {"Boot": tex.like("leather")}, size=2048)  paints Skin Head Eye Teeth Mouth Hair. Shorts and top of colour `under`, none under a shirt or
   dress put on before; top=False: a grown one's shorts alone. 2048 for a face seen close
@@ -39,10 +38,9 @@ f.skeleton("biped"|"giant"|"quadruped", height=1.8 (3.6, .7), legs=1, arms=1, wi
 f.bone(name, parent, at, rot)  the first is the root, at the origin. at: from the origin, or a bone: "arm+0,0,.3". A door whole: art_spec("clips")
 f.base("art/in/body.glb")  art_spec("bought")
 Skin grown over muscles that melt together; both=True: mirrored too
-f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)  a bar from place to place
+f.cap(a, b, r, r2=r, bone, melt=.02, mat="Skin", hollow=False, both=False)  a bar
 f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)  hollow=True melts it out of the body (eyes, a mouth)
-  melt: fingers .006, hips .05. It moves with bone=, or the bone it starts from: a back needs several. Reach past a joint a little; thin gaps
-  melt shut. On a human() or beast() too: horns, a tail, a hump
+  melt: fingers .006, hips .05. It moves with bone=, or the bone it starts from. Reach past a joint a little. On a human() or beast() too: a hump
 f.grow(cell= the fineness, soft=1, tris=14000)  the skin, weights by itself
 A flat thing with a row of bones along it (a page) bends along the row; f.chain(at="spine_04@0") hangs from what is worn too
 f.weights("art/in/body.glb")  another body's, for what is added with no bone
@@ -74,7 +72,7 @@ No men: f.human(without=["face"]): one even curve (human child elf); ["head", "a
     turn=90 stands it up; long= bend=48 uneven=.5 missing=.06 rows=1 (to 4) are its teeth, tongue= lip= metres, drawn=.6 creases round it
   f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, turn=0, kind="cat", color=)  with lids; kinds: art_spec("eyes")
   f.horn("temples", "horn", long, thick, bend, turn=0, lean, uneven=0)  horn .24 claw .032 spike .07 tusk .13 thorn .028 long; at brow temples crown (a pair), hands or feet
-    (every finger or toe), or a place; bend=75 (300: a ring); turn: where it curves to, 0 up 180 down; lean=25 off upright; to="spine_05:.5@180", many=7 a row
+    (every finger or toe), or a place; bend=75 (300: a ring); turn: 0 curves up 180 down; lean=25 off upright; to="spine_05:.5@180", many=7 a row
   f.crust(["shoulders", "forearms", "brow"], "plates", much=.5, spikes=.3)  bone out of the skin;
     reach=.1 round a place on a bone. "plates" .046 across, "scutes" .021, "knobs" .024: size, thick, long=.085 (the longest spike), color. Wants size=2048
 f.bones("Bone", jaw=.1, head=1, tris=36000, without=["hand_l", "ribs"])  after f.skeleton("biped") or f.human(): a skeleton in

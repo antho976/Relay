@@ -315,6 +315,7 @@ Why onebody_made(Mem *to, const OneAsk *ask, unsigned threads, OneSkin *out) {
         (void)mesh_give(to, &out->mesh, "uv", BY_CORNER, &(Data){.kind = OF_V2, .v2 = lay.uv});
     }
     for (size_t i = 0; i < joints.n; i++) PUSH(to, out->joints, joints.p[i]);
+    for (size_t i = 0; i < w.ends.n; i++) PUSH(to, out->ends, w.ends.p[i]);
     for (size_t i = 0; i < lines.n; i++) { PUSH(to, out->seams, lines.p[i]); PUSH(to, out->seam_of, line_of.p[i]); }
     for (uint32_t i = 0; i < ask->of.n; i++) { bool any = ask->of.n == 1; for (size_t j = 0; j < joints.n && !any; j++) any = joints.p[j].of[0] == i || joints.p[j].of[1] == i; if (!any) PUSH(to, out->lone, i); }
     mem_close(mem);

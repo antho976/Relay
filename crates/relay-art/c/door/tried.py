@@ -167,6 +167,8 @@ pipe_ = ball(60, size=(.05, .05, .2)).unwrap(512)
 turn_ = np.arctan2(pipe_.v[:, 1], pipe_.v[:, 0]) / (2 * np.pi) + .5
 begins_ = lambda x: [w for w in (pipe_.bake(size=512, want="p", by={"u": x}), pipe_.told.get("wrong", ()))[1] if "begins again" in str(w)]
 told("a number that begins again is said, with its turn", len(begins_(turn_)) == 1 and '(x, 1)' in str(begins_(turn_)), str(pipe_.told)[:300])
+# A cosine with its sine is a whole turn told right, whatever it does at the middle of an end.
+told("a number with its sine is not said to begin again", not begins_(np.c_[np.cos(turn_ * 2 * np.pi), np.sin(turn_ * 2 * np.pi)]))
 told("a mask, planks and a sine are not", not any(begins_(x) for x in ((turn_ > .5) * 1., np.floor(turn_ * 7) * .618 % 1, np.sin(turn_ * 2 * np.pi), pipe_.v[:, 2])), str(pipe_.told)[:300])
 told("nor one whose turn is given", not begins_((turn_, 1.)), str(pipe_.told)[:300])
 round_ = pipe_.bake(size=512, want="p mask", by={"u": (turn_, 1.)})
@@ -1104,7 +1106,10 @@ bag_ = ra.Mesh(purse.v * [.3, 1, 1] + (.02, .12, 0), purse.f, mat="Leather")
 both_ = [bag_.hung(doll, whole=False, loose=bag_.v[:, 2] < .02), cloak_.hung(doll, whole=False, loose=cloak_.v[:, 2] < .2)]
 told("a cloak is over the pouch at its edge", ra._layers([x.sways[0] for x in both_]).tolist() == [0, 1], str(ra._layers([x.sways[0] for x in both_])))
 back_ = ra.read("SK_doll_Swing.glb")
-told("the coarse cloths in one file, on the same bones", back_.bones.names == doll.bones.names and len(back_.mats) == 3 and "says" not in str(back_.told) and off(np.sort(back_.v[:, 2])[[0, -1]], [min(x["v"][:, 2].min() for x in all_.sways), max(x["v"][:, 2].max() for x in all_.sways)]) < 1e-4)
+told("the coarse cloths in one file, on the same bones", back_.bones.names == doll.bones.names and back_.mats == [p[k] for k in ("sim", "far") for p in list_["pieces"]] and "says" not in str(back_.told) and off(np.sort(back_.v[:, 2])[[0, -1]], [min(x["v"][:, 2].min() for x in all_.sways), max(x["v"][:, 2].max() for x in all_.sways)]) < 1e-4)
+told("a coarser sheet for farther off, held where the near one is", all(len(x["far"]["v"]) < .65 * len(x["v"]) and abs(x["far"]["swing"].max() - x["swing"].max()) < .08 and (x["far"]["swing"] == 0).any() for x in (all_.sways[0], all_.sways[2])), str([(len(x["v"]), len(x["far"]["v"])) for x in all_.sways]))
+own_ = [ra.read(x) for x in all_.write("SK_doll.glb", far=(.5, .2)) if "_LOD" in x]
+told("and farther versions have those materials too", len(own_) == 2 and all(set(x.mats) == {n for p in list_["pieces"] for n in p["slots"]} | {"Leather"} for x in own_), str([x.mats for x in own_]))
 told("skin and hits", list_["shapes"] and all(len(x["p"]) >= 4 if "p" in x else len(x["r"]) == 2 for x in list_["shapes"]))
 belt_.hung(doll, whole=False).write("SK_doll.glb")
 told("and they go when nothing is loose any more", not os.path.exists("SK_doll_Swing.json") and not os.path.exists("SK_doll_Swing.glb"))
@@ -1225,6 +1230,83 @@ two_ = claw_ + ra.Mesh(claw_.v + (0, 0, .1), claw_.f)
 told("a claw that does not come to the skin is told", "1 of 2 parts do not come to the skin" in str(two_.grown(toe_).told) and not g_.told, str(g_.told))
 bend = ra.curve([(0, 0), (1, 0), (1, 0), (1, 1)], .1, [0, 1, 1, 2])
 told("a smooth line, bent where a point stands twice", np.abs(bend[0] - [1, 0]).sum(1).min() < 1e-12 and np.abs(bend[0][:10, 1]).max() < 1e-9 and abs(bend[1].max() - 2) < 1e-12 and len(bend[0]) == len(bend[1]) > 19, bend)
+# Bones, muscles and a skin: a belly lies over its bone with its tendon thin behind it; a sinew that stands free is skinned to the bone with a hollow between; what is large stays as large under a thick hide.
+shin_ = {"shin": ([(0, 0, 0), (0, 0, .4)], .02)}
+calf_ = {"calf": ([(0, .01, .4), (0, .012, .2), (0, .02, 0)], (.03, .025))}
+leg_ = ra.flesh(shin_, calf_, fat=0, slack=.006, step=.004)
+back_ = lambda f, z, y=np.linspace(0, .1, 2001): float(y[np.nonzero(f(np.stack([0 * y, y, 0 * y + z], 1)) < 0)[0].max()])        # noqa: E731
+told("a muscle lies on its bone, belly and tendon", back_(leg_, .25) > .045 and back_(leg_, .03) < .034 and abs(back_(lambda p: leg_(p * [1, -1, 1]), .2) - .02) < .0012, f"{back_(leg_, .25):.4f} {back_(leg_, .03):.4f} {back_(lambda p: leg_(p * [1, -1, 1]), .2):.4f}")
+sinew_ = {"heel": ([(0, .05, 0), (0, .05, .4)], (.006, .006), {"lift": None, "belly": (0, .01), "ends": (1, 1)})}
+free_, skinned_ = (ra.flesh(shin_, sinew_, fat=0, slack=x, step=.003) for x in (.002, .03))
+mid_ = np.float32([[0, .032, .2], [.0055, .032, .2], [0, .032, .1]])
+told("a sinew is free, or its skin goes over to the bone", (free_(mid_) > .005).all() and skinned_(mid_[:1])[0] < 0 and skinned_(np.float32([[.016, .034, .2]]))[0] > 0, f"{free_(mid_)} {skinned_(mid_)}")
+thick_ = ra.flesh(shin_, calf_, fat=0, slack=.006, hide=.008, step=.004)
+told("under a thick hide the large stays", abs(back_(thick_, .25) - back_(leg_, .25)) < .0015 and abs(back_(lambda p: thick_(p * [1, -1, 1]), .2) - .02) < .0015, f"{back_(thick_, .25):.4f}")
+two_ = ra.flesh(shin_ and {"shin": ([(.05, 0, 0), (.05, 0, .4)], .02)}, {"calf": ([(.05, .01, .4), (.05, .012, .2), (.05, .02, 0)], (.03, .025))}, mirror=True, step=.005)
+q_ = np.random.default_rng(1).uniform([-.1, -.05, -.05], [.1, .08, .45], (4000, 3)).astype(np.float32)
+near_ = np.abs(two_(q_)) < .01
+told("both sides alike", near_.sum() > 100 and off(two_(q_[near_]), two_(q_[near_] * [-1, 1, 1])) < 1.5e-3, off(two_(q_[near_]), two_(q_[near_] * [-1, 1, 1])))
+on_ = ra.flesh(None, {"band": ([(0, -.05, .1), (.03, 0, .1), (0, .05, .1)], (.02, .006))}, on=lambda p: ra.balls(p, (0, 0, .1), .05), step=.003)
+told("on a form of yours it is laid, and far from it that is as it was", .050 < on_.lines["band"][0][10:-10, 0].max() < .056 and off(on_(np.float32([[-.06, 0, .1]])), [.01]) < 1e-3 and on_(np.float32([[-.5, 0, .1]]))[0] > .3 and on_.which(np.float32([[.055, 0, .1], [-.05, 0, .1]]))[0].tolist() == ["band", ""], f'{on_.lines["band"][0][:, 0].max():.4f} {on_(np.float32([[-.06, 0, .1], [-.5, 0, .1]]))} {on_.which(np.float32([[.055, 0, .1], [-.05, 0, .1]]))}')
+skin_ = ra.surface(leg_, leg_.lo, leg_.hi, .005)
+told("and it is one closed skin", not skin_.told.get("wrong") and len(skin_.f) > 3000, str(skin_.told)[:200])
+for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of one point": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0)], (.01, .01))}), "one number for (across, over)": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0), (0, 0, 1)], .01)}),
+                     "an unknown word": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0), (0, 0, .1)], (.01, .01), {"bely": 1})}), "a grid too fine": lambda: ra.flesh(shin_, calf_, step=.0003), "a slack too wide": lambda: ra.flesh(shin_, calf_, slack=.5),
+                     "a field that is none": lambda: ra.flesh(shin_, on=.3), "NaN": lambda: ra.flesh({"a": ([(0, 0, np.nan)], .1)})}.items():
+    try:
+        call_()
+        told(f"flesh: {what_} is refused", False)
+    except ra.Wrong as e:
+        told(f"flesh: {what_} is refused", True, str(e)[:90])
+# Lines and ways by dice, sharply bent ones among them: laid all the same, a number everywhere.
+wrong_ = []
+for seed_ in range(24):
+    dice_ = np.random.default_rng(seed_)
+    walk_ = lambda k: np.cumsum(dice_.normal(0, .05, (k, 3)), 0)          # noqa: E731
+    try:
+        any_ = ra.flesh({f"b{i}": (walk_(dice_.integers(1, 5)), .005 + .02 * dice_.random()) for i in range(3)},
+                        {f"m{i}": (walk_(dice_.integers(2, 6)), (.004 + .03 * dice_.random(), .003 + .03 * dice_.random()), {"lift": [None, .1, .5, 1.][dice_.integers(4)], "up": dice_.normal(0, 1, 3) if dice_.random() < .4 else None}) for i in range(5)},
+                        slack=.01, fat=.001, hide=.005, step=.008)
+        if not np.isfinite(any_(np.float32(walk_(50)))).all():
+            wrong_.append(f"{seed_}: no number")
+    except ra.Wrong as e:
+        wrong_.append(f"{seed_}: {e}")
+told("flesh on lines by dice", not wrong_, str(wrong_)[:300])
+# Pieces in a row: each touches the next, the line is filled, both sides of a jaw alike, and a lower row stands between the upper and behind it.
+tooth_ = ball(16, (.004, .003, .007))
+way_ = ra.curve(np.array([(.01, -.08, 0), (.03, -.06, 0), (.035, -.02, 0), (.036, .0, 0)]), .002)
+row_ = ra.row(way_, tooth_, size=[1, 1.5, 1], up=(0, 0, -1), mirror=True)
+half_ = len(row_.each) // 2
+near_ = [float(np.linalg.norm(a.v[:, None] - b.v[None], axis=2).min()) for a, b in zip(row_.each[:half_ - 1], row_.each[1:half_])]
+told("pieces in a row touch each other, and fill the line", half_ > 6 and max(near_) < 1e-3 and row_.size[half_ // 2] > 1.3 * row_.size[0] and np.linalg.norm(row_.each[0].v - way_[0], axis=1).min() < 2e-3 and np.linalg.norm(row_.each[half_ - 1].v - way_[-1], axis=1).min() < 2e-3, f"{half_} {np.round(near_, 5)}")
+told("those of the other side are these in a mirror, and no triangle is turned", off(row_.each[half_].v, row_.each[0].v * [-1, 1, 1]) < 1e-6 and all((np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]) * m.v[m.f[:, 0]]).sum() > 0 and np.einsum("ij,ij->", m.v[m.f[:, 0]] - m.v.mean(0), np.cross(m.v[m.f[:, 1]] - m.v.mean(0), m.v[m.f[:, 2]] - m.v.mean(0))) > 0 for m in row_.each))
+five_ = ra.row(way_, [tooth_, ball(12, (.003, .003, .004))], many=5, which=lambda u: int(u > .5), gap=.002, turn=20)
+told("so many, by which, so far apart", len(five_.each) == 5 and five_.which.tolist()[0] == 0 and five_.which.tolist()[-1] == 1 and .0015 < min(float(np.linalg.norm(a.v[:, None] - b.v[None], axis=2).min()) for a, b in zip(five_.each, five_.each[1:])) < .003 and five_.of.max() == 4)
+low_ = ra.row(way_ + [0, 0, -.03], tooth_, between=row_, shut=lambda p: p + [0, 0, .028])
+mids_ = (row_.at[:half_ - 1] + row_.at[1:half_]) / 2
+told("a lower row stands between the upper, and inward of it", len(low_.each) == half_ - 1 and np.abs(low_.at[1:-1] - [0, 0, -.03] - mids_[1:-1]).max() < 3e-3 and low_.each[3].v[:, 0].max() < row_.each[3].v[:, 0].max() - .001, f"{np.abs(low_.at - [0, 0, -.03] - mids_).max():.4f}")
+# The skin rises to what grows out of it, and nowhere else.
+skin_, horn_ = (lambda p: ra.balls(p, (0, 0, 0), .1)), (lambda p: ra.strokes(p, [[(0, 0, .05), (0, 0, .2)]], r=.02))
+risen_ = ra.risen(skin_, horn_, [0, .01, .04], [0, .006, 0])
+at_ = np.float32([[np.sin(a) * .1, 0, np.cos(a) * .1] for a in np.radians([0, 17.457, 40, 90, 180])])
+told("the skin rises to a horn by metres from it, and only there", off(risen_(at_), [0, -.006, 0, 0, 0]) < 3e-4, f"{risen_(at_)}")
+# At the corner of a mouth a skin from lip to lip.
+mouth_ = dict(thick=.006, roll=.002, into=lambda p: ra.balls(p, (0, 0, 0), (.06, .06, .02)))
+lips_ = [np.array([(x, -.1 * np.sqrt(max(1 - (x / .1) ** 2, .05)), z * np.cos(x / .07 * np.pi / 2)) for x in np.linspace(-.07, .07, 15)]) for z in (.02, -.02)]
+bare_, web_ = (ra.opening(skin_, *lips_, corner=c, **mouth_) for c in (None, .03))
+deep_ = np.float32([(.06, -.08, 0), (0, -.1, 0)]) * np.linspace(.945, 1, 40, dtype=np.float32)[:, None, None]
+told("a corner= closes a mouth at its corner and leaves it open in its middle", bare_(deep_[:, 0]).min() > 0 > web_(deep_[:, 0]).min() and web_(deep_[:, 1]).min() > 0, f"{bare_(deep_[:, 0]).min():.4f} {web_(deep_[:, 0]).min():.4f} {web_(deep_[:, 1]).min():.4f}")
+for what_, call_, says_ in [("a row of nothing", lambda: ra.row(way_, []), "pieces"),
+                            ("a row along one place", lambda: ra.row([(0, 0, 0), (0, 0, 0)], tooth_), "one place"),
+                            ("a row up along its line", lambda: ra.row([(0, 0, 0), (0, 0, .1)], tooth_), "up"),
+                            ("a row between no row", lambda: ra.row(way_, tooth_, between=tooth_), "between"),
+                            ("a rise that ends as a step", lambda: ra.risen(skin_, horn_, [0, .01], [0, .006]), "step"),
+                            ("a corner longer than the mouth", lambda: ra.opening(skin_, *lips_, corner=.2, **mouth_), "corner")]:
+    try:
+        call_()
+        told(f"{what_} is refused", False)
+    except ra.Wrong as e:
+        told(f"{what_} is refused", says_ in str(e), str(e)[:90])
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]
@@ -1558,7 +1640,61 @@ told("smooth(on=) stays clear of what it lies on", even_.v[:, 2].min() > .0025 +
 part_ = g_.smooth(np.where(g_.v[:, 0] > 0, .03, 0))
 told("smooth() by point leaves the rest", np.abs(part_.v - g_.v)[g_.v[:, 0] < -.006].max() < 1e-6 and np.std(part_.v[g_.v[:, 0] > .02, 2]) < .0005)
 
-for what, call, word in (("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
+# What two makers stumbled on. A stroke runs over the skin it was laid on, not over a ball that lies nearer to its line for a while.
+both_ = lambda p: np.minimum(np.abs(p[:, 2]) - .01, np.linalg.norm(p - np.float64([0, .009, .019]), axis=1) - .006)
+line_ = np.stack([np.linspace(-.05, .05, 41), np.zeros(41), np.full(41, .018)], 1)
+over_ = ra.carve(both_, (-.06, -.03, -.02), (.06, .03, .03))
+on_ = over_._on_skin(line_.copy(), np.full(41, .002), np.full(41, .016), np.array([0, 41]))[0]
+told("a stroke stays on its skin", np.abs(on_[:, 2] - .01).max() < 2e-4 and np.abs(on_[:, 1]).max() < .002, on_.round(4).tolist())
+ready_ = np.float32([.1, .2, .3, .25])
+for what, call in (("a field that hands out ready numbers", lambda: ra.melt(lambda p: ready_, lambda p: p[:, 0], .5)(np.float32([[.1, 0, 0], [.2, 0, 0], [.3, 0, 0], [.9, 0, 0]]))),):
+    try:
+        call(); told(what, False, "nothing is said")
+    except ra.Wrong as e:
+        told(what, "ready numbers" in str(e), str(e)[:200])
+# The names one writes by hand, and what they are: melt and opening.
+spots_ = np.random.default_rng(2).uniform(-.03, .03, (4000, 3)).astype(np.float32)
+higher_, lower_ = (lambda p, z=z: ra.strokes(p, [[[0, 0, 0], [0, 0, z]]], .01) for z in (.03, -.03))
+told("smin is melt", np.array_equal(ra.smin(higher_, lower_, .01)(spots_), ra.melt(higher_, lower_, .01)(spots_)) and np.array_equal(ra.smin(higher_(spots_), lower_(spots_), .01), ra.melt(higher_(spots_), lower_(spots_), .01)))
+told("smax cuts out", np.allclose(ra.smax(higher_(spots_), lower_(spots_), .01), -ra.melt(-higher_(spots_), -lower_(spots_), .01)) and (ra.smax(higher_, lower_, .004)(spots_) >= np.maximum(higher_(spots_), lower_(spots_)) - 1e-6).all())
+plank_ = lambda p: np.abs(p[:, 1]) - .01                                       # noqa: E731
+slit_ = [(-.015, -.01, 0), (0, -.01, .005), (.015, -.01, 0)], [(-.015, -.01, 0), (0, -.01, -.005), (.015, -.01, 0)]
+told("lips and lids are openings", np.array_equal(ra.lips(plank_, *slit_, thick=.003)(spots_), ra.opening(plank_, *slit_, thick=.003)(spots_)) and np.array_equal(ra.lids(plank_, *slit_, ((0, 0, 0), .011), thick=.002)(spots_), ra.opening(plank_, *slit_, ball=((0, 0, 0), .011), thick=.002)(spots_)))
+# Lines drawn under a bead beside another form come to lie round it, on this and on that: said. Straight over a lip and back under it: nothing is.
+bead_ = lambda p: np.minimum(ra.balls(p, [(0, 0, 0)], .016), ra.balls(p, [(.034, 0, .004)], (.016, .03, .03))).astype(np.float32)
+for what, field_, way_, word in (("a stroke in knots", bead_, [(-.010, -.004, .003), (.012, -.003, .001), (.022, .002, .006), (.040, -.004, .002)], True),
+                                 ("a stroke over a lip", lambda p: np.maximum(np.abs(p[:, 2]) - .003, p[:, 1]).astype(np.float32), [(0, -.02, .004), (0, -.001, 0), (.001, -.02, -.004)], False),
+                                 ("a stroke over a ball", lambda p: ra.balls(p, [(0, 0, 0)], .016), [(-.012, -.004, .002), (0, -.004, .002), (.012, -.004, .002)], False)):
+    heard_ = []
+    spoke_, ra._shown = ra._shown, heard_.append
+    try:
+        cut_ = ra.carve(field_, (-.05, -.05, -.05), (.08, .05, .05))
+        cut_.stroke(way_, wide=.006, high=.001)
+        cut_(np.zeros((1, 3), np.float32))
+    finally:
+        ra._shown = spoke_
+    told(what, any("knot" in x for s_ in heard_ for x in s_.get("wrong", ())) == word, heard_)
+# A horn breaks: what is left is closed and whole below, its break no even cut, and known by point.
+horn_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02), (-.03, -.03, -.03), (.03, .03, .23), .002, mat="Horn")
+for of_ in ("horn", "claw", "tooth", "bone"):
+    left_ = horn_.snap((0, 0, .1), (0, 0, 1), of=of_)
+    top_ = left_.v[left_.broken > 0]
+    told(f"a break of {of_}", left_.mats == ["Horn"] and left_.v[:, 2].max() < .16 and np.ptp(top_[:, 2]) > .005 and 0 < (left_.core > .5).sum() < (left_.broken > 0).sum() and abs(left_.v[:, 2].min() - horn_.v[:, 2].min()) < 1e-6 and not [x for x in left_.check() if "open" in x or "ERROR" in x],
+         (left_.mats, np.ptp(top_[:, 2]), left_.check()))
+    dull_ = horn_.snap((0, 0, .1), (0, 0, 1), of=of_, old=1)
+    brink_ = [x.v[(np.hypot(x.v[:, 0], x.v[:, 1]) > .0192) & (x.broken > 0)][:, 2].max() for x in (left_, dull_)]
+    told(f"an old break of {of_} is worn round", brink_[1] < brink_[0] and not [x for x in dull_.check() if "open" in x or "ERROR" in x], (brink_, dull_.check()))
+stub_ = horn_.copy(f=horn_.f[horn_.v[horn_.f][:, :, 2].mean(1) > 0], mat=horn_.mat[horn_.v[horn_.f][:, :, 2].mean(1) > 0])
+left_ = stub_.snap((0, 0, .1), (0, 0, 1))
+told("an open root stays open", left_.mats == ["Horn"] and -.003 < left_.v[:, 2].min() and not ((left_.v[left_.f].mean(1)[:, 2] < .002) & (np.hypot(*left_.v[left_.f].mean(1)[:, :2].T) < .015)).any(), (left_.mats, left_.v.min(0)))
+rib_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02) - .0012 * np.sin(p[:, 2] * 900 + 2 * p[:, 0] / .01), (-.03, -.03, -.03), (.03, .03, .23), .001, mat="Horn")
+rib_.c = np.full((len(rib_.v), 3), (92, 74, 52), np.uint8)
+left_ = rib_.snap((0, 0, .1), (0, 0, 1))
+told("a horn with ribs, and paler within", left_.v[:, 2].max() < .16 and left_.c[left_.core > .9].mean() > 1.3 * left_.c[left_.broken == 0].mean(), left_.v.max(0))
+told("by its stuff's name", np.array_equal(horn_.snap((0, 0, .1), (0, 0, 1)).v, horn_.snap((0, 0, .1), (0, 0, 1), of="horn").v))
+told("pictures of one height", {horn_.view(k, high=300).shape[0] for k in ("front", "top")} == {300})
+
+for what, call, word in (("smax of a field and numbers", lambda: ra.smax(higher_, np.zeros(5), .01), "no function of places"), ("a break older than old", lambda: horn_.snap((0, 0, .1), (0, 0, 1), old=2), "old"), ("held more than fast", lambda: sleeve.settled(slack=.1, hold=2), "hold"), ("a hold of another length", lambda: sleeve.settled(slack=.1, hold=np.ones(5)), "hold"),
                          ("a corner that is no point", lambda: ball().copy(f=ball().f + 9999).fewer(tris=100), "points"), ("crumbs that are none", lambda: ra.surface(egg, (-.12,) * 3, (.12,) * 3, .01, crumbs=-1), "crumbs"), ("a photograph nobody knows", lambda: low.drawn_to("none"), "none"), ("by of another length", lambda: low.bake(high, 256, by={"x": np.zeros(3)}), "by: x is (3,)"), ("by that is no number", lambda: low.bake(high, 256, by={"x": np.full(len(high.v), np.nan)}), "no number"),
                          ("heights that are no square", lambda: low.dented(np.zeros((4, 8), np.float32)), "size, size"), ("a file that is none", lambda: ra.read("none.glb"), ""),
                          ("a field that is nowhere 0", lambda: ra.surface(lambda p: egg(p) + 1, (-.1,) * 3, (.1,) * 3, .01), "above 0 all over"),

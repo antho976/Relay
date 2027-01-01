@@ -47,6 +47,9 @@ const char *door_onebody(Door *d) {
     if (s.joints.n) door_give(d, "joint_of", of.p, s.joints.n, 1, 2, 'u', 4);
     if (s.joints.n) door_give(d, "joint", joint.p, s.joints.n, 1, 7, 'f', 4);
     if (s.seams.n) door_give(d, "seam", line.p, s.seams.n, 1, 3, 'u', 4);
+    Floats end = {0};
+    for (size_t i = 0; i < s.ends.n; i++) { const OneEnd *x = &s.ends.p[i]; PUSH(m, end, (float)x->of[0]); PUSH(m, end, (float)x->of[1]); for (int k = 0; k < 3; k++) PUSH(m, end, x->at.c[k]); PUSH(m, end, x->far); PUSH(m, end, x->left_out ? 1.f : 0.f); }
+    if (s.ends.n) door_give(d, "ends", end.p, s.ends.n, 1, 7, 'f', 4);
     if (s.lone.n) door_give(d, "lone", s.lone.p, s.lone.n, 1, 1, 'u', 4);
     jot_set(m, d->say, "own", jot_whole(m, (int64_t)s.own));
     return NULL;

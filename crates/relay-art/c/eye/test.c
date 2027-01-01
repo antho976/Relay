@@ -384,10 +384,12 @@ static int sheet(void) {
     return 0;
 }
 /// A head and two balls before it. `is`: 0 paint alone, 1 a clear ball over each, 2 smooth, 3 no pupil, 4 one alone, 5 called buttons, 6 without a name, 7 a cornea that is not clear, 8 three without a name: beads, 9 the skin of the head between a clear ball and its eye,
-/// 10 a line of tears that lies half in the skin.
+/// 10 a line of tears that lies half in the skin, 11 as 9 and the wall looks the other way: the front lies in flesh.
 static const BodyOf *staring(Mem *m, int is) {
     enum { ROUND = 32, HIGH = 16 };
     static const char *const OF[3] = {"Skin", "Eye", "Cornea"}, *const SEWN[3] = {"Skin", "Button", "Cornea"}, *const NONE[3] = {"Skin", "Mat_4", "Mat_5"};
+    const bool away = is == 11;
+    if (away) is = 9;
     const char *const *names = is == 5 ? SEWN : is == 6 || is == 8 ? NONE : OF;
     Heap h = {.m = m};
     for (int b = 0; b < 6; b++) {
@@ -405,6 +407,7 @@ static const BodyOf *staring(Mem *m, int is) {
                 p[c] = add(mid, mul(w[c], r));
                 uv[c] = (V2){{.5f + far * cosf(t), .5f + far * sinf(t)}};
             }
+            if (away && !b) { const V3 x = p[0]; p[0] = p[3]; p[3] = x; const V3 y = p[1]; p[1] = p[2]; p[2] = y; }
             if (i) side(&h, (V3[3]){p[0], p[1], p[3]}, (V2[3]){uv[0], uv[1], uv[3]}, (V3[3]){w[0], w[1], w[3]}, 3, !b ? 0 : b < 3 || b == 5 ? 1 : 2);
             if (i < HIGH - 1) side(&h, (V3[3]){p[1], p[2], p[3]}, (V2[3]){uv[1], uv[2], uv[3]}, (V3[3]){w[1], w[2], w[3]}, 3, !b ? 0 : b < 3 || b == 5 ? 1 : 2);
         }
@@ -446,8 +449,8 @@ static const BodyOf *staring(Mem *m, int is) {
     return out.p;
 }
 static int eyes(void) {
-    static const char *const SAYS[11] = {"one painted ball: no clear layer over it, roughness 0.45", NULL, NULL, NULL, NULL, NULL, "one painted ball", "no light goes through Cornea", NULL, "Skin goes through the eye between Cornea and its iris", NULL};
-    for (int i = 0; i < 11; i++) {
+    static const char *const SAYS[12] = {"one painted ball: no clear layer over it, roughness 0.45", NULL, NULL, NULL, NULL, NULL, "one painted ball", "no light goes through Cornea", NULL, "Skin goes through the eye between Cornea and its iris", NULL, NULL};
+    for (int i = 0; i < 12; i++) {
         Mem m;
         GlanceNumber is[GLANCE_KINDS];
         const Fault *f = NULL;
@@ -465,11 +468,11 @@ static int eyes(void) {
     return 0;
 }
 static bool is_face(V3 a, V3 b, V3 c) { return len(cross(sub(b, a), sub(c, a))) > 1e-12f; }
-/// A ball of skin and a claw upright on it. `is`: 0 only put in, 1 a fold of skin round it, 2 called a rivet, 3 the ball of steel, 4 its root out of the skin on one side, 5 short and wide: a scale.
+/// A ball of skin and a claw upright on it. `is`: 0 only put in, 1 a fold of skin round it, 2 called a rivet, 3 the ball of steel, 4 its root out of the skin on one side, 5 short and wide: a scale, 6 a whisker of the same horn.
 static const BodyOf *clawed(Mem *m, int is) {
     enum { ROUND = 48, RINGS = 60, UPS = 14 };
-    static const char *const NAMES[6][2] = {{"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Rivet"}, {"Steel", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}};
-    const float r = .008f, high = is == 5 ? .01f : .05f, root = is == 4 ? .0985f : .09f;
+    static const char *const NAMES[7][2] = {{"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Rivet"}, {"Steel", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}, {"Skin", "Horn"}};
+    const float r = is == 6 ? .0006f : .008f, high = is == 5 ? .01f : .05f, root = is == 4 ? .0985f : .09f;
     Heap h = {.m = m};
     const V2 none[4] = {{{0.f, 0.f}}, {{0.f, 0.f}}, {{0.f, 0.f}}, {{0.f, 0.f}}};
     for (int b = 0; b < 2; b++) for (int i = 0; i < (b ? UPS : RINGS); i++) for (int k = 0; k < ROUND; k++) {
@@ -498,8 +501,8 @@ static const BodyOf *clawed(Mem *m, int is) {
     return out.p;
 }
 static int seats(void) {
-    static const char *const SAYS[6] = {"1 of 1 pieces of Horn are only put into the skin", NULL, NULL, NULL, "1 of 1 pieces of Horn that grow out of the skin stands out of it", NULL};
-    for (int i = 0; i < 6; i++) {
+    static const char *const SAYS[7] = {"1 of 1 pieces of Horn are only put into the skin", NULL, NULL, NULL, "1 of 1 pieces of Horn that grow out of the skin stands out of it", NULL, NULL};
+    for (int i = 0; i < 7; i++) {
         Mem m;
         GlanceNumber is[GLANCE_KINDS];
         const Fault *f = NULL;
