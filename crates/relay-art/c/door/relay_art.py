@@ -14,7 +14,7 @@ import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
 root = None                 # the folder every path is inside; None: the current one
-__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "lots", "glowing", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
+__all__ = ["Mesh", "Bones", "Wrong", "solid", "cloth", "forge", "world", "tex", "asset", "said", "npz", "one_skin", "surface", "seen", "lots", "glowing", "noise", "cells", "strokes", "outline", "balls", "melt", "carve", "curve", "cords", "sheet", "limbs", "grasp", "face", "read", "ask", "picture"]
 
 
 def _f64(x):
@@ -5370,6 +5370,112 @@ def curve(line, step, *more):
     o = _smooth(np.concatenate([x, *(y.reshape(len(x), -1) for y in more)], 1), step, x.shape[1])
     at = np.cumsum([x.shape[1], *wide])
     return (o[:, :at[0]], *(o[:, a] if y.ndim == 1 else o[:, a:b] for y, a, b in zip(more, at, at[1:]))) if more else o
+
+
+def cords(lines, r, on=(), wide=0, pin=None, slack=0, stiff=1, grip=.5, press=.05):
+    """Your own rough lines as rope, cord or strap pulled tight round meshes: lashing, belt, wound grip, necklace. lines: points (k, 3), a few a turn, round the thing and not through its middle, or a list
+    of them; the first point again as the last: a loop. r: half its thickness; wide: how broad a strap is, 0 a round cord; each one number, or one a line. on: the meshes it goes round.
+    Each takes its shortest way, on what it lies on, straight over hollows; what you laid over stays over, and where two meet at one place the later lies over.
+    pin: which of a line's points stay where they are, [0, -1] if not said, none of a loop: [0] leaves the end free to hang, a list of such one a line. An end may lie within a mesh, tucked in.
+    slack: .05 a twentieth longer than tight, and it hangs. stiff: times a cord's. grip: how well it holds sideways, 0 slides. press: how far it gives where it is pressed on, a share of r.
+    What comes back, by line (of one line alone its own): p (n, 3) its middle, a point every .7 r; out (n, 3) away from what it lies on; side (n, 3) across, a strap's broad side; along (n,) metres; press how hard it
+    lies on, 1 / radius of its bend there; off how far its skin is from the nearest mesh or turn; on which mesh it touches, -1 none, -2 another turn. o.mesh(sides=8, mat=): all of it as a closed skin, uv in
+    metres, v along; ra.solid.rope(o.p, r) is twisted. told: which line cannot be as you laid it, where and why."""
+    one, lines, first = _strung("cords", lines, 3, 2)
+    k = len(lines)
+
+    def each(name, x):
+        x = _numbers("cords", name, x)
+        if x.shape not in ((), (k,)):
+            raise Wrong(f"cords: {name} is one number, or one for each of the {k} lines, not {x.shape}")
+        return np.array(np.broadcast_to(x, (k,)))
+    r, wide, slack = each("r", r), each("wide", wide), each("slack", slack)
+    for i, x in enumerate(lines):
+        _fits(f"cords: r of line {i}", r[i], x, "the line")
+    pins = [pin] * k if pin is None or not len(pin) or np.ndim(pin[0]) == 0 else list(pin)
+    if len(pins) != k:
+        raise Wrong(f"cords: pin is the numbers of the points that stay, [0, -1], or a list of such for each of the {k} lines, not {len(pins)}")
+    stays = np.zeros(first[-1], np.uint8)
+    for i, x in enumerate(pins):
+        x = ([] if np.array_equal(lines[i][0], lines[i][-1]) else [0, -1]) if x is None else list(x)
+        if not all(isinstance(j, (int, np.integer)) and -len(lines[i]) <= j < len(lines[i]) for j in x):
+            raise Wrong(f"cords: pin of line {i} is {x}, and its {len(lines[i])} points are 0 to {len(lines[i]) - 1}, the last also -1")
+        for j in x:
+            stays[first[i] + j % len(lines[i])] = 1
+    meshes = [on] if isinstance(on, Mesh) else list(on)
+    a = _job("cords", [dict(at=np.concatenate(lines), first=first, pin=stays, r=r, wide=wide, slack=slack), *({"v": m.v, "f": m.f} for m in meshes)], stiff=stiff, grip=grip, press=press)
+    return _Cords(a["arrays"], r, wide, one, _shown({k: a[k] for k in ("wrong",) if k in a}))
+
+
+class _Cords:
+    """What cords() gives back: its lines, see there, and mesh()."""
+    def __init__(self, a, r, wide, one, told):
+        cut = a.pop("first").reshape(-1).astype(int)[1:-1]
+        for k, x in a.items():
+            x = x.reshape(len(x), -1)
+            x = np.split(x if x.shape[1] > 1 else x[:, 0], cut)
+            if k == "on":
+                x = [np.where(y == 0xffffffff, -1, np.where(y == 0xfffffffe, -2, y.astype(np.int64))) for y in x]
+            setattr(self, "_" + k, x)
+            setattr(self, k, x[0] if one else x)
+        self.r, self.wide, self.told = r, wide, told
+
+    def mesh(self, sides=8, mat="Cord"):
+        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight."""
+        V, F, U, N = [], [], [], []
+        many = 0
+        for p, out, side, along, r, wide in zip(self._p, self._out, self._side, self._along, self.r, self.wide):
+            loop = np.linalg.norm(p[0] - p[-1]) < 1.5 * max(along[-1] / (len(p) - 1), 1e-12) and along[-1] > 8 * r
+            keep = [0]
+            while keep[-1] < len(p) - 1:
+                a = keep[-1]
+                b, step = a + 1, 1
+                while a + step < len(p) and step <= 32:              # as far as the line between stays within a thirtieth of its thickness, and its frame does not turn
+                    d = p[a + step] - p[a]
+                    q = p[a:a + step + 1] - p[a]
+                    q = q - np.outer(q @ d / max(d @ d, 1e-30), d)
+                    if (q * q).sum(1).max() > (.06 * r) ** 2 or out[a] @ out[a + step] < .97:
+                        break
+                    b, step = a + step, step * 2
+                keep.append(b)
+            p, out, side, along = (x[keep].astype(np.float64) for x in (p, out, side, along))
+            if wide > 2 * r:
+                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(sides // 2, 3))
+                c = np.r_[np.c_[h - r + r * np.cos(t), r * np.sin(t)], np.c_[-h + r - r * np.cos(t), r * np.sin(-t)]]
+                w = np.r_[np.c_[np.cos(t), np.sin(t)], np.c_[-np.cos(t), np.sin(-t)]]
+                c, w = np.r_[[[0, -r]], c], np.r_[[[0, -1]], w]
+            else:
+                t = np.arange(sides) * 2 * np.pi / sides - np.pi / 2
+                c = w = np.c_[np.cos(t), np.sin(t)]
+                c = c * r
+            n, k = len(p), len(c)
+            v = p[:, None] + c[:, :1] * side[:, None] + c[:, 1:] * out[:, None]
+            w = w[:, :1] * side[:, None] + w[:, 1:] * out[:, None]
+            u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[c, c[:1]], axis=0), axis=1))]
+            long_ = np.r_[along, along[-1] + np.linalg.norm(p[0] - p[-1])] if loop else along
+            i, j = (x.ravel() for x in np.meshgrid(np.arange(n - (not loop)), np.arange(k), indexing="ij"))
+            i2, j2 = (i + 1) % n, (j + 1) % k
+            at = np.stack([i * k + j, i * k + j2, i2 * k + j2, i2 * k + j], 1)
+            uv = np.stack([np.c_[u[j], long_[i]], np.c_[u[j + 1], long_[i]], np.c_[u[j + 1], long_[i + 1]], np.c_[u[j], long_[i + 1]]], 1)
+            f, uv, nn = (np.concatenate([x[:, [0, 1, 2]], x[:, [0, 2, 3]]]) for x in (at, uv, w.reshape(-1, 3)[at]))
+            v = v.reshape(-1, 3)
+            if not loop:                                             # its two ends, each a fan
+                for e, s in ((0, -1), (n - 1, 1)):
+                    way = np.cross(side[e], out[e]) * s
+                    a, b = e * k + np.arange(k), e * k + np.roll(np.arange(k), -1)
+                    top = np.full(k, len(v))
+                    v = np.concatenate([v, [p[e] + way * .3 * r]])
+                    cap = np.stack([a, b, top] if s > 0 else [b, a, top], 1)
+                    q = np.r_[c, np.zeros((1, 2))]
+                    f = np.concatenate([f, cap])
+                    uv = np.concatenate([uv, (q - q.min(0) + [0, long_[e]])[np.where(cap == len(v) - 1, k, cap - e * k)]])
+                    nn = np.concatenate([nn, np.broadcast_to(way, (k, 3, 3))])
+            V.append(v)
+            F.append(f + many)
+            U.append(uv)
+            N.append(nn)
+            many += len(v)
+        return Mesh(np.concatenate(V), np.concatenate(F), uv=np.concatenate(U).astype(np.float32), n=np.concatenate(N).astype(np.float32), mat=mat)
 
 
 def _lengths(line):

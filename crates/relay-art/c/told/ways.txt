@@ -21,7 +21,7 @@ rock stone boulder cliff pebble tombstone gravestone pillar: solid.box(..).weath
 shell horn tusk spiral snail: solid.sweep along path.helix with scale= falling: art_spec("modelling")
 candle wax slime ice melting honey: solid.lathe(..).drips(): art_spec("sculpt"); material(like="wax") or "ice": materials; the flame: effects, of your own ra.glowing: python
 basket wicker woven net fence grille lattice: solid.braid, solid.rope or solid.tube copied by .around and .along; solid.grille: art_spec("modelling")
-rope chain cable wire cord hose string: solid.rope, .chain, .braid along path.hang() or path.spline(): art_spec("modelling"); hanging from a figure f.chain(): physics; hose or tail on bones: f.row: birds
+rope chain cable wire cord hose string lashing lashed knot tied wound grip bandage necklace: solid.rope, .chain, .braid along path.hang() or path.spline(): art_spec("modelling"); pulled tight round things: ra.cords: python; hanging from a figure f.chain(): physics; hose or tail on bones: f.row: birds
 leather bag satchel saddle belt strap buckle pouch purse: solids bent, tex.like("leather"), tex.seam for its stitches: textures more; forge.strap(..) with a buckle: art_spec("forge"); on a body f.strap(): sewing; forge.pouch: weapons
 shoe boot sandal glove: on a person f.shoes(), f.gloves(): art_spec("figures"); one alone, after a photo: clay, photo
 clothes dress shirt coat robe cloak hat uniform skirt costume: cloth.wear(), cloth.cape(): art_spec("cloth"); pleats, frills: sewing; hats: f.hat(): figures

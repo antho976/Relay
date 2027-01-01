@@ -1,5 +1,5 @@
-Mass comes from volume and material name (WroughtIron and OakPlanks are understood); else made_of="wood" (steel stone
-glass cloth flesh ..: a wrong one lists all) or mass=3.2. Metres, kilograms, seconds, newtons.
+Mass comes from volume and material name (OakPlanks); else made_of="wood" (steel stone
+glass cloth flesh ..: a wrong one lists all) or mass=3.2. Metres, kg, seconds, newtons.
 ```
 crate = Asset("SM_Box")
 crate.box((.4, .4, .4), at=(0, 0, .2), mat="PinePlanks", bev=.004)
@@ -15,8 +15,8 @@ f.clip("Walk", loop=True).walk(speed=1.4)
 f.clip("Death").use(clip="Walk").ragdoll(start=.5, push=(.4, 2, 0))
 ```
 PLACED BY WEIGHT, into the level beside put():
-  physics.drop(asset, at=(x,y,z), rot=)  left where it rests (no rot: turned as seed= has it); breaks=2: a fall faster than that (m/s) breaks it, and its
-    done(shatter=) pieces lie there
+  physics.drop(asset, at=(x,y,z), rot=)  left where it rests (no rot: as seed= has it); breaks=2: a fall faster than that (m/s) breaks it into its
+    done(shatter=) pieces
   physics.pile(asset or [assets], n=24, on=table)  a heap, any way up unless rot=; on= a hollow thing: into it
   physics.scatter(assets, n=12, wide=2 or (x,y))  strewn, standing (tumble=True: not)
   physics.settle([assets], push={crate: (2,0,0)})  what put() placed let go of
@@ -31,7 +31,7 @@ MADE A CLIP: a figure of its own with a bone a body
 HANGING FROM A FIGURE: f.chain("hand_r", holds=censer, strands=3, long=.5)  a flail, a lantern; at= a bone or "hand_r+0,0,-.05": swung in every clip
 A BODY LET GO, in a clip, after what moves it:
   c.ragdoll(start=.5, push=(0, 2, .3), at="spine_03", fade=.45)  push: m/s, 1 a shove, 5 a horse; back=.7: in the clip again so long after
-ASKED: art_query {"physics": "SM_X"}: mass, what of, how many degrees tip it over, how hard a push. {"physics": true}: does the level hold; "places": true with it: where each lies.
+ASKED: art_query {"physics": "SM_X"}: mass, what of, degrees and push that tip it. {"physics": true}: does the level hold; "places": true with it: where each lies.
 More: art_spec("physics more"): hinges, slides, ropes, thrust; chains held at both ends, necklaces; ragdolls; hits for sound
   s.thrust(n, (newtons), own=True (turns with it), start=, end=)
   s.hinge(n, axis="z", limits=(0,100))  s.slide(n, axis="x", limits= metres)  s.ball(n, limits=40)  s.weld(n)

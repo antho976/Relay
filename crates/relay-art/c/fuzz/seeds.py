@@ -893,6 +893,12 @@ elif of == "hoard":
         put(bytes([k]) + struct.pack("<Q", 1) + bytes(48))
 elif of in ("level", "maps"):
     put(b"\0")        # as of hoard
+elif of == "cords":
+    # A few lines and up to two things, by the target's own bytes; and the arrays as numpy writes them, beside them one thing.
+    for k in range(24):
+        put(bytes([k * 4 % 128 + k % 4, k]) + bytes(rng.randrange(255) for _ in range(260)))
+    at = [x for q in range(9) for x in (.05 * (1, .7, 0, -.7, -1, -.7, 0, .7, 1)[q], .05 * (0, .7, 1, .7, 0, -.7, -1, -.7, 0)[q], .004 * q)]
+    put(b"\x88" + npz(zipfile.ZIP_STORED, at=npy("<f8", (9, 3), at), first=npy("<u4", (2,), [0, 9]), pin=npy("|u1", (9,), [1] + [0] * 7 + [1]), r=npy("<f8", (1,), [.004]), wide=npy("<f8", (1,), [0]), slack=npy("<f8", (1,), [0])))
 elif of == "held":
     for k in range(4):
         put(bytes([k]))   # as of hoard

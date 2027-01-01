@@ -1,4 +1,4 @@
-Your own Python: arrays over, one job a line, arrays back; no recipe. `relay-art door relay_art.py` writes the module.
+Your own Python: arrays over and back, one job a line; no recipe. `relay-art door relay_art.py` writes the module.
 ```
 import relay_art as ra
 high = ra.Mesh(v, f, c=colours, mat="Bronze")      # v (n, 3) metres, Z up, front to -Y; f (m, 3), anticlockwise from outside; uv, n by corner or point
@@ -52,8 +52,8 @@ A mesh is its arrays: v f uv n c mat (a number of mats for each triangle)   m.ou
 Any call of a solid is a mesh's, mat= its name: m.move(at, rot, scale) .cut(b) .bevel(.004) .thicken(.002) walls .mirror("x", weld=True) a half made whole .chips(20) broken edges .dents(at=p) blows; ra.solid.rope(line, .005)
   along any line: spec("sculpt") "modelling". Colours, mats, bones stay. ra.cloth.rect(1, 1, on=[m]); also ra.forge ra.world ra.tex, ra.asset
   Arrays for a call that reads a .npz: skin=ra.npz(v=m.v, f=m.f, length=numbers_by_point)
-A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m, "thigh_l": m2, "ear_l": m3})  one closed skin, each joint round by how thick
-  the limb is there, more triangles there; the rest stays each part's own, uv and c too.
+A body of parts, each pushed a little into the next: o = ra.one_skin({"trunk": m, "thigh_l": m2, "ear_l": m3})  one closed skin, each joint round as its
+  limb is thick, more triangles there; the rest as each part was, uv and c too.
   r=.02 | f(p (n, 3)) metres; 0 an edge  fold= how deep a crease is left, as r: behind a knee only  joints={("thigh_*", "trunk"): .05, "ear_*": {"r": .004, "fold": .001}}
   o.hold(bones, by={"trunk": ["pelvis", "chest"]}) weights, soft at joints; a part's bone has its name unless by says  o.share("thigh_*") 0..1 by point, to paint by
   o.mixed({part: numbers by its points}) those by the skin's  o.part a number into o.names by triangle  o.met the joints: of r thick at. hold, share, mixed: before fewer(), cut(), unwrap()
@@ -82,8 +82,10 @@ s = ra.sheet(outline | [piece, hole], on, cell=.003, rim=[.002, .004], lines={"c
   along the outline, rim metres from it, and your lines. s.at: u, v by point. Then relief on s.v, fewer(), plate()
 p = sheet.plate(.002, rim=.003)  your open sheet as a plate, edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back; uv goes round it
 m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there; along=s.lines: lines that stay  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
-s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  a strap or cord drawn tight on it, over hollows straight: s.p its underside, s.n out, s.press how hard along it;
-  by m's points s.into: v + s.into is the cloth pressed by it, where folds begin. The strap's form is yours
+s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  one strap over cloth: s.p its underside, s.n out, s.press how hard;
+  s.into by m's points: v + s.into is the cloth it presses in, where folds begin
+o = ra.cords(line | [line, ..], r, on=[poles], wide=0)  your rough lines, a few points a turn, pulled tight as cord or strap, over each other as laid
+  pin=[0, -1]: these stay, tucked in too, a free end hangs; slack=.05. By point o.p out side along press off on; o.mesh()
 m.normals(sharp=50) gives n, and t with uv  m.far([.5, .2])  m.collide("convex", pieces=8): lists of meshes
 m.strands("fur" | "hair", length=by_point, lie=ways, root=colours, tip=, density=, clump=, curl=, wave=, wide=, tris=, real=True: each hair too)  long hair by your lines: sheets= locks=: art_spec("hair")  edge=.01 a soft end, lines= whiskers, ra.tress a plait; feathers, grass: add it to m.undercoat(it)
 m.settled(slack=.1, hold=by_point) folds your form where it lies, a tenth more cloth: .04 loose, .6 under a strap, 1 fixed; gravity=.3 nearer the form. rest= as cut, wider than its pinned edge: gathers, folds=24 of them, spec("settle"). thick=: a shell; finer=: more points; o.carried(x), your numbers by them

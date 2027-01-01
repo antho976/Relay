@@ -1,17 +1,17 @@
-See it first: art_look (art_spec look). A model no recipe made becomes an asset in one call:
+See it first: art_look (art_spec look). A model no recipe made, as an asset:
 art_adopt("in/dog.glb", height=.4, front?, tris=20000, origin={"by": "..", "licence": ".."})
-It is mended, stood on the ground, thinned, laid out anew, its own look baked over with painted-in light taken out; LODs, collision, checks, export.
-Look at the picture: which way it stands and faces. It writes in/dog.star; go on there, then art_build, art_export:
+It is mended, stood on the ground, thinned, laid out anew, its own look baked over without painted-in light; LODs, collision, checks, export.
+Look which way it stands and faces. It writes in/dog.star: go on there, art_build, art_export:
 d = solid.adopt("in/dog.glb", height=.4)  # at= rot=; size= its longest side; up="z" front="-y": which of its ways are; only="Wood" one material
 a.add(d, "Dog")  # skin=True: one new closed skin, cell= how fine; loose=.01: pieces under this share go
 a.done(tris=20000, lods="auto", collide="convex")
-Unpainted, "Dog" gets the file's own look. d is a solid as any other, and the look goes along.
+Unpainted, "Dog" has the file's own look. d is a solid as any other, its look goes along.
 Its look in a.texture({"Dog": ..}):
-  tex.adopt(path, unlit=1, swap={"#7a4a20": "#2a3f6a"}, by=.2, glow=False)  swap: that colour, and what is within `by` of it, for another
-  tex.mat(tex.adopt(path), tex.layer(rough=.35, metal=1, mask=tex.adopted(path, "#8a6a30")))  another stuff where it has that colour
+  tex.adopt(path, unlit=1, swap={"#7a4a20": "#2a3f6a"}, by=.2, glow=False)  swap: that colour, and within `by` of it, for another
+  tex.mat(tex.adopt(path), tex.layer(rough=.35, metal=1, mask=tex.adopted(path, "#8a6a30")))  another stuff on that colour
   tex.adopted(path, "own"|"rough"|"metal"|"#hex", by=.2)  0 to 1: its own skin (0 where a cut or a join made new), what it says, near a colour
-  tex.like("bronze", age=.5)  new paint alone, the form kept
+  tex.like("bronze", age=.5)  new paint, the form kept
 A part off and a new one on: a.add(d.cut(solid.box(..)), "Dog"); a.add(new, "Steel", at=..). In one skin: d.join(new).
-Finer in one place, four times the triangles and twice the pixels each way: d.mark("fine", tex.ball(at, r).invert())
-From a photo, by a program of yours that makes models: art.toml [generate], art_spec("checks"); art_adopt("in/dog.jpg", seeds=3) makes three and takes the one nearest the photo.
-Your own program's mesh, colours by point: solid.file("raw.npz"), art_spec("core"). A figure with or without bones: art_spec("bought").
+Finer in one place, 4 times the triangles, twice the pixels each way: d.mark("fine", tex.ball(at, r).invert())
+From a photo, by your program that makes models: art.toml [generate], art_spec("checks"); art_adopt("in/dog.jpg", seeds=3) makes three, takes the one nearest it.
+Your own program's mesh, colours by point: solid.file("raw.npz"), art_spec("core"). A figure, bones or none: art_spec("bought").

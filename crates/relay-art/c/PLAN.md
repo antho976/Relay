@@ -515,6 +515,10 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   for its weight: the same cuts in two makers' own solvers, with real bends, had half as many folds again. settle takes `bends` (mats/fabric.c, from remembered bending lengths, not a table that was read: a better
   one goes there); ready garments keep what they were tried with. Once it is soft, 4000 points in the first fall and a quarter of the rub (`FIRST`, `LOOSE`) deepen folds; alone neither does anything.
   A maker's stiff=.06, set against the old wool, is now thinner than silk and pinches at the shoulder. Cloth that is held (`hold`) falls as before: it stays where it was made.
+- Cords drawn tight (1 Jan, art-c-taut; cord/, `ra.cords`). Lines of short pieces, each step solved at once over a whole line (a band, and conjugate gradients for what ties turns to each other), no small steps in time:
+  a wound line of a metre is at rest in some hundred. Three things made it come to rest. Whether two touch is decided by where the whole step would take them, not by where they are; the same for what sticks and
+  what slides; and no place goes farther than half way to the next turn, so what lies over stays over. A strap has a side to each place as well, hardly bends in its plane and is not sheared: without that it folded up.
+  Tried and left out: telling of a finished model that a lashing stands off. In 54 saved models it was right of lashings and as sure of a lantern's guard wires, its bail and its springs.
 - Cloth through itself came after the fall, never in it: from moving points clear of the body, and most from thick=, which grew outward into the next layer. Now what falls is the middle of a thick cloth, its layers as
   far apart as it is thick where the points allow it, each later move is stopped short of a crossing, and the shell is thinner where a fold has no room (to nothing in a fold shut within one triangle).
   Test drape `layers` counts for itself. Tried and dropped: lifting the cloth further off where an edge still shows, which put it 2 mm wrong elsewhere.

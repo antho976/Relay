@@ -420,6 +420,29 @@ with contextlib.redirect_stderr(io.StringIO()):
     a_, b_, c_ = (small_.taut(over_, wide=.02, on=[cap_.copy(f=f_)]) for f_ in (cap_.f, cap_.f[:, ::-1], np.where(np.arange(len(cap_.f))[:, None] % 2, cap_.f, cap_.f[:, ::-1])))
 told("a strap lies alike on a sheet that looks in", np.abs(a_.p - b_.p).max() < .0005 and not a_.told and not b_.told, f"{np.abs(a_.p - b_.p).max():.4f} {a_.told} {b_.told}")
 told("one thrown off by a torn sheet is told", any("taut: " in x and ". Fix: " in x for x in c_.told.get("wrong", [])), str(c_.told))
+# Rough lines pulled tight: on a pole, over and under as laid, a strap flat, an end that hangs; the same lines again give the same; what cannot be is told, and nothing else.
+pole_ = ra.solid.cyl(.03, .4).mesh() if not isinstance(ra.solid.cyl(.03, .4), ra.Mesh) else ra.solid.cyl(.03, .4)
+pole_ = ra.Mesh(pole_.v - (pole_.v.min(0) + pole_.v.max(0)) / 2, pole_.f)
+wound_ = lambda R, turns, pitch, at=0: np.array([(R * np.cos(w), R * np.sin(w), at + pitch * (w / 2 / np.pi - turns / 2)) for w in np.linspace(0, turns * 2 * np.pi, int(turns * 9) + 1)])
+far_ = lambda p: np.hypot(p[:, 0], p[:, 1])
+o_ = ra.cords([wound_(.036, 4, .0052), wound_(.042, 2, -.02)], .0025, on=pole_)
+off_ = far_(o_.p[0]) - .0325
+told("a cord lies on a pole, in it nowhere and off it nowhere", not o_.told and off_.min() > -.0005 and np.median(np.abs(off_)) < .0003 and (o_.on[0] == 0).mean() > .9, f"{off_.min() * 1e3:.2f} {np.median(off_) * 1e3:.2f} {(o_.on[0] == 0).mean():.2f} {o_.told}")
+d_ = np.linalg.norm(o_.p[0][:, None] - o_.p[1][None], axis=2)
+i_, j_ = np.nonzero(d_ < .0052)
+told("the line laid outside lies over the other, and not through it", d_.min() > .0044 and len(i_) and (far_(o_.p[1][j_]) >= far_(o_.p[0][i_]) - .0008).all(), f"{d_.min() * 1e3:.2f} {len(i_)}")
+m_ = o_.mesh(mat="Hemp")
+told("its skin is closed, and its uv metres", all(c % 2 == 0 for c in np.unique(np.sort(np.concatenate([m_.f[:, [0, 1]], m_.f[:, [1, 2]], m_.f[:, [2, 0]]]), axis=1), axis=0, return_counts=True)[1]) and abs(m_.uv[..., 1].max() - max(x[-1] for x in o_.along)) < .01 and m_.mats == ["Hemp"], str(m_)[:200])
+told("and the same again is the same", np.array_equal(o_.p[0], ra.cords([wound_(.036, 4, .0052), wound_(.042, 2, -.02)], .0025, on=pole_).p[0]))
+o_ = ra.cords(wound_(.036, 2, .03), .001, on=pole_, wide=.02)
+told("a strap lies flat", not o_.told and np.abs(far_(o_.p + o_.side * .009) - .031)[30:-30].max() < .001, str(np.abs(far_(o_.p + o_.side * .009) - .031)[30:-30].max()))
+o_ = ra.cords(np.r_[wound_(.036, 2, .006), [(.2, 0, .01)]], .0025, on=[pole_], pin=[0])
+told("an end that is free hangs down", not o_.told and o_.p[-1, 2] < -.1, f"{o_.p[-1]} {o_.told}")
+loop_ = np.c_[wound_(.05, 1, 0)[:-1, :2], np.zeros(9)]
+with contextlib.redirect_stderr(io.StringIO()):
+    for what_, line_, words_ in (("through the middle", [(-.1, 0, 0), (.1, 0, 0)], "right through the middle"), ("a loop round nothing", np.r_[loop_, loop_[:1]] + [.3, 0, 0], "holds nothing"), ("a loop round the pole", np.r_[loop_, loop_[:1]], "")):
+        o_ = ra.cords(line_, .0025, on=pole_)
+        told(f"{what_} is {'told' if words_ else 'well'}", len(o_.told.get("wrong", [])) == bool(words_) and words_ in str(o_.told), str(o_.told))
 # A sheet cut to a leaf with a hole, on a bent form: every rim point on the drawn outline, its lines edges, before and after fewer; relief on it; what cannot be is refused by name.
 t_ = np.arange(48) * 2 * np.pi / 48
 leaf_, hole_ = np.c_[.03 * np.cos(t_), .06 * np.sin(t_)], np.c_[.008 * np.cos(t_), .008 * np.sin(t_) + .02]
@@ -1950,7 +1973,8 @@ for what, call, word in (("steps for metres", lambda: box_.smooth(1), "1 m"), ("
                          ("view's word in look", lambda: low.look(overlay="uv"), "m.view()"), ("a face of nothing", lambda: ra.face({"horn": (0, 0, 1)}), "none of the places"), ("a face with one side", lambda: ra.face({"eye_l": (0, 0, 1)}), "both sides"), ("a place that is none", lambda: ra.face({"eye_l": (0, 1)}), "one place"), ("eyes at one place", lambda: ra.face({"eye_l": (0, 0, 1), "eye_r": (0, 0, 1)}), "are one place"),
                          ("list() of an edit", lambda: top.edit().list("top"), "answers a recipe"),
                          ("an .npz that is no mesh", lambda: (np.savez("no.npz", x=np.zeros(3)), ra.ask("check", path="no.npz")), "no array for its points"),
-                         ("limbs with no name it knows", lambda: ra.limbs({"horn": (0, 0, 1)}), "none of the joints"), ("a joint that is no place", lambda: ra.limbs({"elbow_l": (0, 1)}), "one place"), ("a grasp with no chain", lambda: ra.grasp({"wrist_l": (0, 0, 1)}, .01, ball()), "no chain"),
+                         ("limbs with no name it knows", lambda: ra.limbs({"horn": (0, 0, 1)}), "none of the joints"), ("a joint that is no place", lambda: ra.limbs({"elbow_l": (0, 1)}), "one place"), ("a cord in millimetres", lambda: ra.cords([(0, 0, 0), (.1, 0, 0)], 3), "Fix: metres"), ("no line", lambda: ra.cords([], .003), "no line"), ("a pin it has not", lambda: ra.cords([(0, 0, 0), (1, 0, 0)], .003, pin=[5]), "the last also -1"), ("a strap too broad", lambda: ra.cords([(0, 0, 0), (1, 0, 0)], .001, wide=.5), "30 times"),
+                         ("a grasp with no chain", lambda: ra.grasp({"wrist_l": (0, 0, 1)}, .01, ball()), "no chain"),
                          ("a sleeve with no seam that opens it", lambda: form_.tailored({"armhole": arm_}), "does not lie flat"), ("a seam that is nowhere", lambda: form_.tailored({"x": lambda p: p[:, 0] + 9}), "seam x is nowhere"), ("by a line it has not", lambda: fell_.by_line("hem"), "its lines are armhole"),
                          ("numbers by corner of another mesh", lambda: low.bake(size=64, by={"x": np.zeros((5, 3, 2))}), "by corner it is"), ("a plate of what is closed", lambda: ball().plate(.002), "no open edge"), ("a rim thinner than its plate", lambda: shell_.plate(.004, rim=.001), "no thinner than half"), ("jpeg of no kind", lambda: low.write("x.glb", jpeg=True), "1 to 100"),
                          ("c of another length", lambda: ra.Mesh(low.v, low.f, c=np.zeros((5, 3))).write("x.glb"), "c is (5, 3)")):
