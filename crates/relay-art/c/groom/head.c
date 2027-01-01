@@ -431,6 +431,8 @@ bool groom_near_any(const GroomNear *n, V3 p, float r) {
     uint32_t k[3];
     cell_of(n, p, k);
     int32_t far = to_i32(ceilf(r / n->cell));
+    // Long locks among short ones reach over more cells than there are locks: those are asked one by one.
+    if (powf(2.f * (float)far + 1.f, 3.f) > (float)n->at.n) { for (size_t i = 0; i < n->at.n; i++) if (len(sub(n->at.p[i], p)) < r) return true; return false; }
     for (int32_t x = -far; x <= far; x++) for (int32_t y = -far; y <= far; y++) for (int32_t z = -far; z <= far; z++) {
         uint32_t cell = map_get(&n->first, k[0] + (uint32_t)x, k[1] + (uint32_t)y, k[2] + (uint32_t)z);
         if (cell == UINT32_MAX) continue;
