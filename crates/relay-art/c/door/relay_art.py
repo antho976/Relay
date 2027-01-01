@@ -902,6 +902,34 @@ def _sunk(m, used):
             "of drawn lines lines[..., 2] = np.maximum(lines[..., 2], 0)")
 
 
+def _lit_through(m, used, mats):
+    """Whiskers, lashes and threads thinner than the light goes in them: it comes out on every side, and they are paler than their colour. In words, or None."""
+    for n in used:
+        soft = mats[n].get("soft")
+        if "soft_on" in mats[n] or not isinstance(soft, (int, float)) or soft <= 0:
+            continue
+        f = m.f[m.mat == m.mats.index(n)]
+        at, f = np.unique(m.v[f.reshape(-1)].round(6), axis=0, return_inverse=True)
+        f, at = f.reshape(-1, 3), _f64(at)
+        _, of = np.unique(_pieces(f, len(at))[f[:, 0]], return_inverse=True)
+        k = of.max() + 1
+        a, b, c = at[f[:, 0]], at[f[:, 1]], at[f[:, 2]]
+        mid = np.stack([np.bincount(of, a[:, i], k) for i in range(3)], 1) / np.bincount(of, minlength=k)[:, None]
+        way = np.cross(b - a, c - a)
+        area, room = np.bincount(of, np.linalg.norm(way, axis=1) / 2, k), np.bincount(of, np.einsum("ij,ij->i", a - mid[of], way) / 6, k)
+        far = np.zeros(k)
+        np.maximum.at(far, np.tile(of, 3), np.linalg.norm(np.concatenate([a, b, c]) - np.tile(mid[of], (3, 1)), axis=1))
+        # Round and long: of a sheet, an ear or a leaf, the light is meant to come through.
+        thick, long_ = 4 * np.abs(room) / np.maximum(area, 1e-30), 2 * far
+        thin = (thick > 1e-5) & (thick < soft) & (long_ > 5 * thick) & (area < 2 * np.pi * thick * long_)
+        if thin.sum() > 5 or area[thin].sum() > .5 * area.sum():
+            d, rest = float(np.median(thick[thin])), not thin[area > .1 * area.max()].all()
+            at = mid[thin][np.argmin(np.abs(thick[thin] - d))].round(3).tolist()
+            return (f"{n}: soft={soft:g}, how far light goes in it, is more than {'parts of it are' if rest else 'it is'} thick: {thin.sum()} long thin pieces, some {d * 1e3:.2g} mm, as at {at}, shine paler than their colour. "
+                    f"Fix: {'a material of their own, with ' if rest else ''}no soft{f', or soft={d / 8:.1g}' if d > 1e-3 else ''}")
+    return None
+
+
 class _Seen(dict):
     """What a look, a check or a bake said: of the mesh as it was then, not of what is made of it."""
 
@@ -2745,7 +2773,7 @@ class Mesh:
             elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
-        for x in (_unlooked(self, used, mats), _sunk(self, used)):
+        for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
         a, says, pics = self._arrays("n", "mat"), "", {}
@@ -8896,9 +8924,15 @@ def _as_jpeg(path, good):
 
 
 def _large(path, jpeg):
-    """A file that GitHub refuses, in words, or None."""
+    """A file that GitHub refuses, in words, or None: of one that no repository would take in nobody asks."""
     size = os.path.getsize(_real(path))
     if size <= 100 * 1024 ** 2:
+        return None
+    try:
+        folder, name = os.path.split(os.path.abspath(_real(path)))
+        if subprocess.run(["git", "-C", folder, "rev-parse", "--is-inside-work-tree"], capture_output=True, timeout=5).stdout.strip() != b"true" or not subprocess.run(["git", "-C", folder, "check-ignore", "-q", name], capture_output=True, timeout=5).returncode:
+            return None
+    except (OSError, subprocess.SubprocessError):
         return None
     j, _, plain = _opened(_real(path))
     long = lambda k: j["bufferViews"][j["images"][k]["bufferView"]]["byteLength"]
