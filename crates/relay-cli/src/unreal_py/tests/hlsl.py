@@ -9,8 +9,8 @@ ENGINE = """#define BRANCH [branch]
 #define Texture2DSampleLevel(T, S, U, L) T.SampleLevel(S, U, L)
 #define DDX ddx
 #define DDY ddy
-struct FMaterialPixelParameters { float3x3 TangentToWorld; float3 CameraVector; float3 WorldPosition_CamRelative; };
-struct FViewed { float4x4 ViewToClip; float3 ViewForward; float RenderingReflectionCaptureMask; float RealTimeReflectionCapture; float MaterialTextureDerivativeMultiply; };
+struct FMaterialPixelParameters { float3x3 TangentToWorld; float3 CameraVector; float3 WorldPosition_CamRelative; float4 SvPosition; };
+struct FViewed { float4x4 ViewToClip; float3 ViewForward; float RenderingReflectionCaptureMask; float RealTimeReflectionCapture; float MaterialTextureDerivativeMultiply; uint StateFrameIndexMod8; };
 static const float PI = 3.14159265;
 static FViewed ResolvedView = (FViewed)0, View = (FViewed)0;
 """
