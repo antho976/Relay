@@ -1699,6 +1699,31 @@ ray = ra.ask("rays", path=ra.npz(o=np.float32([[-1.3, -.42, 1.2]]), d=np.float32
 told("a pole does not go through what hangs on it", ray["body"].reshape(-1)[0] < 0 and hung.v[:, 2].max() > 1.2, str(hung.told)[:300])
 post_ = pole((0, 0, .1), (.1, .1, 1.1), .02)
 told("check tells of a pole's end through a cloth", "speared" in str(ra.ask("check", path=awn + post_)) and "speared" not in str(ra.ask("check", path=hung + pole_)), str(ra.ask("check", path=awn + post_))[:600])
+# The pole goes through it a step from the awning's middle; its end is 15 cm from there, and what is told is where it goes through.
+told("and where the cloth is crossed, not where the pole ends", "(0.0" in (x_ := str(ra.ask("check", path=awn + pole((.02, 0, .1), (.02, 0, 1.3), .02))).split("speared")[-1].split("at ")[1][:24]) and abs(float(x_.split(",")[2].strip(" )")) - .9) < .03, x_)
+# The same awning over its pole with a corner hauled to a place, lashed in the middle, and where the ground leans.
+said = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], to={int(at_[-1, -1]): (.7, .1, .6)})
+told("a corner is hauled to its place as the cloth falls", np.allclose(said.v[at_[-1, -1]], (.7, .1, .6), atol=1e-5) and not said.told.get("wrong"), f"{said.v[at_[-1, -1]]} {said.told}"[:300])
+lash = lambda o: np.percentile(np.hypot(o.v[at_[30], 1] + .42, o.v[at_[30], 2] - 1.2)[:24], 95)
+said = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], tie=[((0, -.42, 1.2), (1, 0, 0), .04, .04, .25)])
+told("a tie closes round what hangs there", lash(said) < .6 * lash(hung) and not said.told.get("wrong"), f"{lash(said):.3f}, without {lash(hung):.3f}; {said.told}"[:300])
+said = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], gravity=(.5, 0, -.87))
+told("gravity= is a way as well", (said.v - hung.v)[at_[:, -1], 0].mean() > .1, f"{(said.v - hung.v)[at_[:, -1], 0].mean():.3f}")
+for what_, more_ in (("to", {"to": [1, 2, 3]}), ("tie", {"tie": [(0, 0, 1)]}), ("to", {"to": {99999: (0, 0, 0)}})):
+    try:
+        awn.settled(on=[pole_], **more_); said = "it was done"
+    except ra.Wrong as e:
+        said = str(e)
+    told(f"{what_}= that is none is told of", said != "it was done" and "Traceback" not in said, said)
+# Directions as a picture has them, 0 to 1, or as they are, -1 to 1: one picture in the file, and flat is flat.
+y_, x_ = np.mgrid[:64, :64] / 6.
+for name_, way_ in (("bumps", np.stack([np.sin(x_) * .4, np.cos(y_) * .4, np.ones_like(x_)], -1)), ("flat", np.stack([0 * x_, 0 * x_, 1 + 0 * x_], -1))):
+    way_ = np.float32(way_ / np.linalg.norm(way_, axis=-1, keepdims=True))
+    same_ = []
+    for p_ in (np.rint((way_ * .5 + .5) * 255).astype(np.uint8), way_ * .5 + .5, way_):
+        two_ = ball(20).unwrap(64); two_.looks = {"Body": {"normal": p_}}; two_.write("ways.glb")
+        same_.append(np.int32(ra.read("ways.glb").looks["Body"]["normal"])[..., :3])
+    told(f"a normal picture of numbers 0 to 1 is what it is, {name_}", abs(same_[0] - same_[1]).max() <= 1 and abs(same_[0] - same_[2]).max() <= 1, f"{same_[0][3, 3]} {same_[1][3, 3]} {same_[2][3, 3]}")
 said = sleeve.copy(uv=np.float32(flat)).settled(pin=ends[ends > k], rest=flat, folds=8)
 mid = np.hypot(*said.v[ring[n // 2], :2].T); over = mid > mid.mean()
 told("folds laid across it stay", not said.told.get("wrong") and 7 <= (over & ~np.roll(over, 1)).sum() <= 9, f"{(over & ~np.roll(over, 1)).sum()} folds, {said.told}")

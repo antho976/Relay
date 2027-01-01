@@ -118,9 +118,9 @@ static void speared(Mem *m, Probed *g, unsigned threads) {
         const uint32_t a = AT(g->form.pieces, t->a).part;
         const V3 d = mul(add(AT(g->form.pieces, t->a).lo, AT(g->form.pieces, t->a).hi), .5f);
         PUSH(m, at, ((ProbeSpot){t->at, t->out, 1, a, NULL}));
-        what = jot_fmt(m, "%s%s(%.3f, %.3f, %.3f), %s of %s about (%.2f, %.2f, %.2f)", what, at.n > 1 ? "; " : "", (double)t->at.c[0], (double)t->at.c[1], (double)t->at.c[2], probe_mm(m, (double)t->out), AT(g->file.parts, a).name, (double)d.c[0], (double)d.c[1], (double)d.c[2]);
+        what = jot_fmt(m, "%s%s(%.3f, %.3f, %.3f), its end %s out of it, %s about (%.2f, %.2f, %.2f)", what, at.n > 1 ? "; " : "", (double)t->at.c[0], (double)t->at.c[1], (double)t->at.c[2], probe_mm(m, (double)t->out), AT(g->file.parts, a).name, (double)d.c[0], (double)d.c[1], (double)d.c[2]);
     }
-    if (at.n) PUSH(m, g->finds, ((ProbeFind){"speared", false, jot_fmt(m, "%zu pole%s through a cloth, the end out of it: %s", at.n, at.n == 1 ? " goes" : "s go", what), "lay the cloth over that end, or end it under the cloth", at, "m out", false, {{0}, {0}, 0.f}}));
+    if (at.n) PUSH(m, g->finds, ((ProbeFind){"speared", false, jot_fmt(m, "%zu pole%s through a cloth at %s", at.n, at.n == 1 ? " goes" : "s go", what), "lay the cloth over that end, or end it under the cloth", at, "m out", false, {{0}, {0}, 0.f}}));
 }
 static bool looked(Duty *a, const char *rel, Probed *g) {
     Mem *m = a->m;

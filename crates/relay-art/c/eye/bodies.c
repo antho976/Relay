@@ -371,7 +371,7 @@ static bool passes(Glance *e) {
         const char *a = called(e, t->a), *b = called(e, t->b), *deep = glance_long(m, t->deep), *out = glance_long(m, t->out), *twin = t->twin ? ". The same on the other side" : "";
         glance_found(e, GLANCE_ENTERS, t->worth / THROUGH_TOLD, .5f, a, t->patch
             ? TELL("(orange) comes out through the face of %s (blue): %s of it stands %s out there, and it is %s inside. Draw it in, or make room for it%s", b, glance_long(m, t->wide), out, deep, twin)
-            : t->sheet ? TELL("(orange) goes through %s (blue), and its end stands %s out of it there: lay the cloth over that end, or end it under the cloth%s", b, out, twin)
+            : t->sheet ? TELL("(orange) goes through %s (blue) here, and its end stands %s out of it: lay the cloth over that end, or end it under the cloth%s", b, out, twin)
             : TELL("(orange) goes in at one side of %s (blue) and out at another, %s inside it. Lead it round, or end it there%s", b, deep, twin), t->at, t->wide * .5f, GLANCE_VIEWS);
         if (e->out.n) { Fault *f = &e->out.p[e->out.n - 1]; f->sided = true; f->way[0] = atan2f(t->from.c[0], -t->from.c[1]) * 57.29578f; f->way[1] = asinf(withinf(t->from.c[2], -1.f, 1.f)) * 57.29578f; }
         if (e->shown) { SPOT(e->shown->photo, i) = through_shown(e->keep, &of, t, e->shown->side, e->threads); e->shown->n = i + 1; }

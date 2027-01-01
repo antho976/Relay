@@ -2024,9 +2024,22 @@ class Mesh:
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
-        folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half."""
+        folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half.
+        to={point: (x, y, z)}: pulled there as it falls, and held: a corner hauled to its cleat. tie=[(at, way, r), ..]: each closes round the line through at along way, over what was laid
+        within 3 r of it, to r or as near as there is room; (at, way, r, wide, reach) says how wide it is and from how far it takes hold. gravity=(x, y, z): the way it pulls, where all of it leans."""
         on = [on] if isinstance(on, Mesh) else list(on)
+        haul, tie = options.pop("to", None), options.pop("tie", None)
         by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold", "crease")}
+        if haul is not None:
+            if not isinstance(haul, dict) or not haul or any(np.shape(p) != (3,) for p in haul.values()):
+                raise Wrong("settled: to= is no points and places", "{number of a point: (x, y, z), ..}, where each is pulled to")
+            by |= {"haul": np.array(list(haul), np.int64), "haul_to": np.array(list(haul.values()), np.float64)}
+        if tie is not None:
+            tie = [tie] if len(tie) > 2 and np.ndim(tie[2]) == 0 else tie
+            try:
+                by["ties"] = np.array([[*at, *way, r, *(more + [r, 3 * r][len(more):])] for at, way, r, *more in tie], np.float64).reshape(-1, 9)
+            except (TypeError, ValueError):
+                raise Wrong("settled: tie= is no list of ties", "[((x, y, z), (1, 0, 0) along what it goes round, r), ..]: metres; then how wide it is, and from how far it takes hold") from None
         a = ask("settle", path=npz(**self._arrays(), **by), on=on, **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
@@ -9081,6 +9094,11 @@ def _bytes(x, name, vector=False):
             raise Wrong(f"{name}[{', '.join(map(str, at))}] is {x[at]}")
         if x.size and x.max() > 1.5:
             raise Wrong(f"{name} goes up to {x.max():.4g}: floats are 0 to 1", "divide it, or make it uint8")
+        # Directions come as they are, -1 to 1, or as a picture has them, 0 to 1: the one of the two that is one long.
+        if vector and x.size and x.ndim == 3 and x.shape[2] >= 3 and x.min() >= 0:
+            some = np.float32(x[::max(1, len(x) // 256), ::max(1, x.shape[1] // 256), :3])
+            off = lambda v: np.median(np.abs(np.linalg.norm(v, axis=-1) - 1))
+            vector = off(some) <= off(some * 2 - 1)
         x = np.clip((x * .5 + .5 if vector else x) * 255 + .5, 0, 255).astype(np.uint8)
     return x
 

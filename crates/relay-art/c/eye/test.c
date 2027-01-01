@@ -156,7 +156,7 @@ static const Put PUT[] = {
     {"an axle through a wheel", NULL},
     {"a strap that lies on a pouch", NULL},
     {"a beam through a wall of a house", NULL},
-    {"a pole whose end comes up through a cloth", "goes through Pine (blue), and its end stands"},
+    {"a pole whose end comes up through a cloth", "goes through Pine (blue) here, and its end stands"},
     {"a pole that ends under a cloth", NULL},
     {"a pole that ends in front of a cloth", NULL},
 };
@@ -335,6 +335,8 @@ static int through(void) {
         if (p->says && (n != 1 || shown.n != 1 || !strstr(f->text, p->says) || strcmp(f->part, "Oak"))) SAY("%s: %zu told, %s: %s; the measure is %.2f\n", p->is, n, f ? f->part : "", f ? f->text : "nothing", (double)is[GLANCE_ENTERS].is);
         // What its number is of outlives the look.
         if (p->says && !strstr(is[GLANCE_ENTERS].what, "the worst of")) SAY("%s: its number is \"%s\"\n", p->is, is[GLANCE_ENTERS].what);
+        // It is told where the cloth is crossed, by its middle, not at the pole's end.
+        if (i == 9 && f && !(fabsf(f->at.at.c[1]) < .06f)) SAY("%s: told at %.3f %.3f %.3f\n", p->is, (double)f->at.at.c[0], (double)f->at.at.c[1], (double)f->at.at.c[2]);
         if (p->says) {
             // The picture has both colours in it.
             size_t orange = 0, blue = 0;

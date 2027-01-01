@@ -337,7 +337,8 @@ static void each_pair(void *of, size_t from, size_t to) {
             const uint32_t from_ = AT(all->w->own, b), many = AT(all->w->own, b + 1) - from_;
             for (uint32_t q = 0; q < many; q += many / 60 + 1) t.big = mostf(t.big, far_of(all->w, AT(all->w->o->s->at, AT(all->w->points, from_ + q)), a, all->w->o->size));
             t.worth = amiss(all->w, &t);
-            if (t.worth < THROUGH_TOLD && pole_out(all->w, &t)) { t.sheet = true; t.patch = false; t.worth = THROUGH_TOLD * 1.1f; }
+            // Its place is where the cloth is crossed: the end of a mast is far from there, and nothing is wrong with it.
+            if (t.worth < THROUGH_TOLD && o->cuts && pole_out(all->w, &t)) { t.sheet = true; t.patch = false; t.worth = THROUGH_TOLD * 1.1f; t.at = mul(add(o->lo, o->hi), .5f); }
             if (t.worth >= THROUGH_TOLD) PUSH(&own->mem, own->l, t);
         }
         mem_close(&m);
