@@ -7,12 +7,14 @@
 #include "groom/crop.h"
 #include "groom/edge.h"
 #include "groom/fleece.h"
+#include "groom/in.h"
 #include "groom/locks.h"
 #include "groom/own.h"
 #include "groom/strip.h"
 #include "groom/sunk.h"
 #include "groom/swath.h"
 #include "groom/weft.h"
+#include "human/map.h"
 
 #define FINE_ 1e-4f                                             /* metres across: a guard hair */
 enum { FEW_LINES = 20000 };                                      // more drawn hairs than this are a coat, and not each a strip
@@ -122,6 +124,45 @@ static size_t astray(const Mesh *skin, const V3 *line, size_t many, size_t point
     for (size_t i = 0; i < many; i++) { const V3 p = line[i * points]; bool in = true; for (int k = 0; k < 3; k++) in &= p.c[k] >= lo.c[k] - near && p.c[k] <= hi.c[k] + near; off += !in; }
     return off;
 }
+/// How much grows at a place on the skin, and how high the wool there is.
+static float grows_at(const Mesh *skin, const Tri3s *all, const Bvh *tree, V3 p, const Floats *much, const Floats *high, float *is) {
+    Near n;
+    *is = 0.f;
+    if (!bvh_nearest(tree, p, FLT_MAX, &n)) return 0.f;
+    const uint32_t *k = SPAN(skin->corners, (size_t)n.tri * 3, 3);
+    const V3 s = door_shares(&AT(*all, n.tri), n.at);
+    *is = s.c[0] * AT(*high, k[0]) + s.c[1] * AT(*high, k[1]) + s.c[2] * AT(*high, k[2]);
+    return s.c[0] * AT(*much, k[0]) + s.c[1] * AT(*much, k[1]) + s.c[2] * AT(*much, k[2]);
+}
+/// What the wool under it lies on: the skin where `much` of it grows, by point, as few triangles as that, `high` off it, by point. False: there is none.
+static bool ground_of(Door *d, const Mesh *skin, const Floats *much, const Floats *high, size_t tris, GroomGround *out) {
+    Mem *m = d->m;
+    V3s at = {0};
+    Tris tris_ = {0};
+    // One sheet, also where the skin is cut for its pictures: an end of it is let run out.
+    Map3 places = {0};
+    for (size_t i = 0; i + 2 < skin->corners.n; i += 3) {
+        const uint32_t *k = SPAN(skin->corners, i, 3);
+        if (!(AT(*much, k[0]) > 0.f || AT(*much, k[1]) > 0.f || AT(*much, k[2]) > 0.f)) continue;
+        Tri t;
+        for (int q = 0; q < 3; q++) { const V3 p = add(AT(skin->at, k[q]), v3(0.f, 0.f, 0.f)); t.v[q] = map_get3(&places, p); if (t.v[q] == UINT32_MAX) { t.v[q] = (uint32_t)at.n; (void)map_set3(m, &places, p, t.v[q]); PUSH(m, at, p); } }
+        if (t.v[0] != t.v[1] && t.v[1] != t.v[2] && t.v[2] != t.v[0]) PUSH(m, tris_, t);
+    }
+    if (!tris_.n) return false;
+    *out = (GroomGround){.on = mesh_of_tris(m, at, tris_)};
+    if (tris_.n > tris) { Mesh few; if (!door_sparser(m, &out->on, tris, &few) || faces_of(&few) > tris + tris / 4) return false; out->on = mesh_bare(m, &few, NULL); }
+    const Tri3s all = mesh_tri3s(m, skin->at, skin->corners);
+    const Bvh tree = bvh_on(m, all, d->threads);
+    out->up = door_above(m, &out->on, &tree, d->threads);
+    for (size_t t = 0; t < faces_of(&out->on); t++) {
+        const uint32_t *k = SPAN(out->on.corners, t * 3, 3);
+        float least_ = 1.f, deep;
+        for (int q = 0; q < 6; q++) { const V3 a = AT(out->on.at, k[q % 3]); least_ = leastf(least_, grows_at(skin, &all, &tree, q < 3 ? a : mul(add(a, AT(out->on.at, k[(q + 1) % 3])), 0.5f), much, high, &deep)); }
+        PUSH(m, out->much, least_);
+    }
+    for (size_t i = 0; i < out->on.at.n; i++) { V3 *p = &AT(out->on.at, i); float off; (void)grows_at(skin, &all, &tree, *p, much, high, &off); *p = add(*p, mul(AT(out->up, i), mostf(off, 1.5e-4f))); }
+    return true;
+}
 /// Strips and their pictures as the answer; why not, or NULL.
 static const char *strips_given(Door *d, const GroomWefts *l) {
     const char *why;
@@ -133,7 +174,41 @@ static const char *strips_given(Door *d, const GroomWefts *l) {
     for (size_t i = 0; i < l->files.n; i++) if (AT(l->files, i).is < 3 && (why = shown(d, SPOT(OF, AT(l->files, i).is), &AT(l->files, i).png))) return why;
     return NULL;
 }
+/// The wool between locks: where their roots lie all round, and not beside the outer ones, where its end would be seen. It fills the gaps to over half as high as the locks
+/// about it stand: lower, it lies in their shadow, and the coat is barred with dark from a metre off; higher, it comes out over them. At its rim it comes down to the skin.
+static bool between_locks(Door *d, const GroomOwn *o, const Mesh *skin, size_t many, size_t tris, GroomGround *out) {
+    enum { ROUND = 7 };
+    Mem *m = d->m;
+    const Tri3s all = mesh_tri3s(m, skin->at, skin->corners);
+    const Bvh tree = bvh_on(m, all, d->threads);
+    GroomNear near = near_new(0.02f);
+    Floats much = {0}, high = {0}, stands = {0};
+    for (size_t i = 0; i < many; i++) groom_near_put(m, &near, AT(o->lines, i * o->points), (uint32_t)i);
+    float apart = 0.f;
+    for (size_t i = 0; i < many; i++) {
+        GroomFound two[2];
+        Near n;
+        const size_t found = groom_near_few(&near, AT(o->lines, i * o->points), 2, NULL, NULL, 0, two);
+        apart += two[found - 1].d / (float)many;
+        const V3 mid = AT(o->lines, i * o->points + o->points / 2);
+        PUSH(m, stands, bvh_nearest(&tree, mid, FLT_MAX, &n) ? len(sub(mid, n.at)) : 0.f);
+    }
+    for (size_t v = 0; v < skin->at.n; v++) {
+        GroomFound few[ROUND];
+        const V3 p = AT(skin->at, v);
+        const size_t n = groom_near_few(&near, p, ROUND, NULL, NULL, 0, few);
+        V3 off = v3(0.f, 0.f, 0.f);
+        float far = 0.f, all_ = 0.f, least_ = FLT_MAX;
+        for (size_t i = 0; i < n; i++) { const float h = AT(stands, few[i].i); off = add(off, sub(AT(o->lines, few[i].i * o->points), p)); far += few[i].d; all_ += h / (float)n; least_ = leastf(least_, h); }
+        const float in = n == ROUND && few[0].d < 2.5f * apart ? 1.f - ease((len(off) / mostf(far, 1e-6f) - 0.3f) / 0.5f) : 0.f;
+        PUSH(m, much, in);
+        PUSH(m, high, in > 0.f ? ease((in - 0.7f) / 0.3f) * leastf(0.6f * all_, 0.8f * least_) : 0.f);
+    }
+    return ground_of(d, skin, &much, &high, tris, out);
+}
 /// Long hair by the locks its maker drew, over all of the mesh it is said to (groom/locks.h).
+enum { STRIPS_TRIS = 36 };      // triangles a lock has to have before some go to the wool: with fewer it is a flat strip or two already
+#define LONG_LOCKS 0.08f         /* metres: what stands between longer ones is looked into from near, and wool there is a brown board */
 static const char *locked(Door *d, const GroomOwn *o, const Mesh *skin, const char *mat, size_t tris, size_t strands, uint32_t seed, float vary) {
     Mem *m = d->m;
     const char *why;
@@ -143,10 +218,15 @@ static const char *locked(Door *d, const GroomOwn *o, const Mesh *skin, const ch
     GroomLocked l;
     groom_locks(m, o, skin, &(GroomLocksWith){.strands = strands, .seed = seed, .vary = vary, .threads = d->threads}, &l);
     if (!l.many) return "every lock is a point: its first and its last one lie at the same place";
-    const GroomWefts s = groom_crop(m, &l.even, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
+    float mean = 0.f;
+    for (size_t i = 0; i < many; i++) mean += groom_long(SPAN(o->lines, i * o->points, o->points), o->points) / (float)many;
+    GroomGround ground;
+    const GroomGround *wool = mean < LONG_LOCKS && many >= 200 && tris >= STRIPS_TRIS * many && between_locks(d, o, skin, many, tris / 16, &ground) ? &ground : NULL;
+    const GroomWefts s = groom_crop(m, &l.even, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin, .wool = wool});
     if ((why = strips_given(d, &s))) return why;
     // A lock that has not two strips is one flat one, or shares it with the next.
-    if (s.cards < 2 * many) door_note(d, "wrong", jot_fmt(m, "tris=%zu are few for %zu locks: %.1f strips each, and a lock is round from three on: tris=%.0f", tris, many, (double)s.cards / (double)many, ceil(3. * (double)many / (double)most_of(s.cards, 1) * (double)tris / 1000.) * 1000.));
+    const size_t strips = s.cards * tris / most_of(tris - (wool ? faces_of(&wool->on) : 0), 1);      // as many as there were without the wool: that is a lock's as well
+    if (strips < 2 * many) door_note(d, "wrong", jot_fmt(m, "tris=%zu are few for %zu locks: %.1f strips each, and a lock is round from three on: tris=%.0f", tris, many, (double)strips / (double)many, ceil(3. * (double)many / (double)most_of(strips, 1) * (double)tris / 1000.) * 1000.));
     if (real && (why = own_hairs(d, l.hairs, l.many, mat))) return why;
     if (real && (double)l.many < 5. * (double)many) door_note(d, "wrong", jot_fmt(m, "%zu hairs are %.1f a lock, which shows as threads: more strands=, or fewer locks", l.many, (double)l.many / (double)many));
     jot_set(m, d->say, "strands", jot_whole(m, (int64_t)l.many));
@@ -276,7 +356,7 @@ static GroomHairs drawn_hairs(Mem *m, const GroomOwn *o, const Mesh *skin, unsig
 }
 static float widths(const Floats *l) { double s = 0.; for (size_t i = 0; i < l->n; i++) s += (double)AT(*l, i); return (float)s; }
 /// Hairs that are there as strips; why not, or NULL. drawn: each as its maker drew it; said: as wide as their maker said.
-static const char *wefted(Door *d, const GroomHairs *all, const Mesh *skin, size_t tris, uint32_t seed, bool head, bool drawn, bool said) {
+static const char *wefted(Door *d, const GroomHairs *all, const Mesh *skin, const GroomGround *wool, size_t tris, uint32_t seed, bool head, bool coat, bool drawn, bool said) {
     Mem *m = d->m;
     // On a strip a hair is as fine as hair is: what hides the skin is that strips lie over each other, and thick ones are straw. Unsaid, so few are so thick that they hide it 4.5 times over: twice is left.
     GroomHairs fine_ = *all, *h = &fine_;
@@ -288,11 +368,11 @@ static const char *wefted(Door *d, const GroomHairs *all, const Mesh *skin, size
     const bool plain = !head && groom_curls(h) <= 0.25f;
     const float seen = h->full > 0.f ? 2.9f : 2.2f;              // between finer hairs skin is seen for longer
     GroomWefts l = {0};
-    if (!plain || !drawn) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
+    if (!plain || !drawn) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin, .wool = wool, .coat = coat});
     const bool cards = plain && (drawn || (l.covers > 0.f && l.covers < 2.2f)), lined = cards && (faces_of(skin) <= tris / 7 || door_sparser(m, skin, tris / 7, &few));
     if (cards) l = groom_weft(m, all, skin, &(GroomWeftWith){.tris = tris, .threads = d->threads, .under = lined ? &few : NULL});
     // Cards so few for long hair show as flakes.
-    if (l.asks > 6 * tris && l.apart > 0.019f) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
+    if (l.asks > 6 * tris && l.apart > 0.019f) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin, .wool = wool});
     if ((why = strips_given(d, &l))) return why;
     // Once over and a half and less, they lie apart as flakes whatever is under them. From there to three times skin is seen between them in places, which undercoat() colours for no triangles at all, or
     // which a maker of a thin coat wants: of that nothing is said (looked at on a horse's back, with and without).
@@ -393,7 +473,16 @@ const char *door_coat(Door *d) {
     } else h = groom_fleece(m, &numbers, &(GroomFleeceWith){.strands = (size_t)strands, .seed = luck, .vary = (float)vary, .color = v3(0.23f, 0.16f, 0.10f), .threads = d->threads, .head = head, .tris = (size_t)tris, .real = real});
     if (!h.wide.n) return "nothing grows on it: length is 0 at every point";
     // Each strip takes the hairs it can and has them drawn on it one by one. Strips bent along the locks of long hair (grow.c) are paper, with the skin bare between.
-    if ((why = wefted(d, &h, &skin, (size_t)tris, luck, head || (!numbers.points && is_long(&numbers)), numbers.points, numbers.points || numbers.wide.n))) return why;
+    // Hair of a head, and hairs that somebody drew, have the skin between them that they have.
+    GroomGround ground;
+    const GroomGround *wool = NULL;
+    if (!head && !numbers.points) {
+        Floats much = {0}, high = {0};
+        for (size_t v = 0; v < numbers.at.n; v++) PUSH(m, high, withinf(0.02f * AT(numbers.length, v), 1.5e-4f, 1.2e-3f));
+        for (size_t v = 0; v < numbers.at.n; v++) PUSH(m, much, AT(numbers.length, v) > 0.f ? withinf(numbers.density.n ? AT(numbers.density, v) : 1.f, 0.f, 1.f) : 0.f);
+        if (ground_of(d, &skin, &much, &high, (size_t)tris / 16, &ground)) wool = &ground;
+    }
+    if ((why = wefted(d, &h, &skin, wool, (size_t)tris, luck, head || (!numbers.points && is_long(&numbers)), !head && !numbers.points, numbers.points, numbers.points || numbers.wide.n))) return why;
     if (h.got > 0.f) door_note(d, "wrong", jot_fmt(m, "lock=%.3f is narrower than tris=%.0f can follow in long hair, so its locks are %.3f wide: tris=%.0f for it, or lock=%.2f", (double)h.said, tris, (double)h.got, ceil(tris * pow((double)(h.got / h.said), 2.) / 1000.) * 1000., ceil((double)h.got * 100.) / 100.));
     if (h.bare > 0.12f) door_note(d, "wrong", jot_fmt(m, "skin shows between the hairs on %.0f %% of it, most about (%.3f, %.3f, %.3f): strands=%.0f hides it, or a larger wide=", (double)h.bare * 100., (double)h.where.c[0], (double)h.where.c[1], (double)h.where.c[2], ceil((double)h.wants / 10000.) * 10000.));
     GroomBunch b;

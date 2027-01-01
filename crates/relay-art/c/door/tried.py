@@ -873,6 +873,46 @@ painted_ = skin_.undercoat(ends_)
 b_ = skin_.bake(size=len(painted_.looks["Skin"]["color"]), want="p face")
 p_, c_ = b_["p"][b_["face"] >= 0], painted_.looks["Skin"]["color"].astype(int)[b_["face"] >= 0]
 told("undercoat() paints under the hair and not far from it", np.abs(c_[p_[:, 1] < -.05] - [0x5a, 0x40, 0x30]).max() <= 1 and c_[p_[:, 1] > .03][:, 0].mean() > 120 and isinstance(skin_.looks["Skin"]["color"], str), str((c_[p_[:, 1] < -.05].mean(0), c_[p_[:, 1] > .03].mean(0))))
+# A colour of whole numbers stays that colour: it was taken for 0 to 1, and the skin came out white.
+skin_.looks = {"Skin": {"color": (90, 64, 48), "rough": .7}}
+told("undercoat() leaves a skin of whole numbers its colour", np.abs(skin_.undercoat(ends_).looks["Skin"]["color"].astype(int)[b_["face"] >= 0][p_[:, 1] < -.05] - [90, 64, 48]).max() <= 1, "")
+# Between the strips of a coat there is wool and not bare skin, among its triangles: single ones, each by itself. What is thin as it was said has none, nor a head's hair (some 50 are single hairs).
+def woolly(x):
+    i, n = np.unique(x.f, return_counts=True)
+    many = np.zeros(int(x.f.max()) + 1, int); many[i] = n
+    return int((many[x.f] == 1).all(1).sum())
+full_ = egg_.strands("fur", length=.012, tris=20000)
+told("a short coat has wool under it", woolly(full_) > 600 and len(full_.f) <= 20000, f"{woolly(full_)} of {len(full_.f)}")
+told("a thin coat has none, nor hair", max(few_ := [woolly(egg_.strands(k, length=.012, tris=20000, **o)) for k, o in (("fur", {"density": .4}), ("hair", {}))]) < 100, str(few_))
+around_ = egg_.v[np.random.default_rng(3).permutation(len(egg_.v))[:400]]
+out_ = around_ / np.linalg.norm(around_, axis=1, keepdims=True)
+tufts_ = egg_.strands("fur", locks=np.float32(np.stack([around_ + out_ * .012 * np.sin(t * 2) + np.array([0, .04, 0]) * t for t in np.linspace(0, 1, 8)], 1)), lock=.01, tris=20000)
+told("between drawn locks there is wool as well", woolly(tufts_) > 150 and len(tufts_.f) <= 20000, f"{woolly(tufts_)} of {len(tufts_.f)}")
+# Long ones are looked into from near, and wool between them is a board: there is none.
+trailing_ = egg_.strands("fur", locks=np.float32(np.stack([around_ + out_ * .012 * np.sin(t * 2) + np.array([0, .12, 0]) * t for t in np.linspace(0, 1, 8)], 1)), lock=.01, tris=20000)
+told("between long ones there is none", woolly(trailing_) < 100, str(woolly(trailing_)))
+# No end of it is seen: where it ends its picture has nothing, and inside it is shut, near and far. Far off, hairs of one triangle are still hairs and no ground.
+def ended(x, picture):
+    # It is the one sheet that hangs together, by where its points are.
+    p = np.unique((x.v[x.f].reshape(-1, 3) * 1e6).round().astype(int), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    of, was = np.arange(p.max() + 1), None
+    while was is None or (of != was).any():
+        was = of.copy()
+        np.minimum.at(of, p, of[p].min(1, keepdims=True))
+    w = np.flatnonzero(np.bincount(of[p[:, 0]])[of[p[:, 0]]] > 50)
+    p = p[w]
+    e, back, n = np.unique(np.sort(np.stack([p, np.roll(p, -1, 1)], 2).reshape(-1, 2), 1), axis=0, return_inverse=True, return_counts=True)
+    at_end = np.isin(p, e[n == 1])
+    def there(uv): return picture[np.clip(((1 - uv[..., 1]) * len(picture)).astype(int), 0, len(picture) - 1), np.clip((uv[..., 0] * len(picture)).astype(int), 0, len(picture) - 1), 3] > 92
+    uv, r = x.uv[w], np.random.default_rng(2).dirichlet((1, 1, 1), (len(w), 20))
+    inside = ~at_end.any(1)
+    return len(w), at_end.any(1).sum(), there(uv[at_end]).mean(), there(np.einsum("nkc,ncj->nkj", r[inside], uv[inside])).mean()
+half_ = egg_.strands("fur", length=np.where(egg_.v[:, 1] < 0, .012, 0).astype(np.float32), tris=20000)
+kept_ = half_.looks["Fur"]["color"]
+levels_ = [half_] + [ra.read(x) for x in half_.write("half.glb", far=[.4, .12]) if "_LOD" in x]
+for i, x in enumerate(levels_):
+    n_, ends_n, bare_, shut_ = ended(x, kept_)
+    told(f"the wool runs out at its end and is shut inside, level {i}", n_ > 50 and ends_n > 5 and bare_ < .05 and shut_ > (.9 if i == 0 else .97), f"{n_} triangles, {ends_n} at its end, {bare_:.2f} there at the end, {shut_:.2f} inside")
 # Each hair by itself, beside the .glb: all that were asked for, as wide and of the hue that was said, and waving is no shorter.
 near_ = {"length": .02, "lie": np.tile([0, 1, -.2], (len(beast_.v), 1)), "wide": 1e-4, "root": "#808080", "tip": "#808080", "strands": 250000, "tris": 40000, "vary": 0}
 def bent(h):

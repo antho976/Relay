@@ -128,6 +128,19 @@ static Parts parts_of(Mem *m, const Mesh *t, unsigned threads) {
     SIZED(m, ground, stuffs);
     FILL(ground, 0);
     for (size_t i = 0; i < p.all.n; i++) { Piece *q = &p.all.p[i]; q->scraps = !q->mixed && scraps(&p, i); if (q->scraps && q->tris > STRIP_TRIS) ground.p[q->mat] = 1; }
+    // A bit lies in the sheet it fell from; a hair of one triangle is a scrap too, and stands out of it.
+    Tri3s lie = {0};
+    for (size_t f = 0; f < faces; f++) { const Piece *q = &AT(p.all, p.part.p[f]); if (q->scraps && q->tris > STRIP_TRIS) PUSH(m, lie, tri_of(t, f)); }
+    if (lie.n) {
+        const Bvh sheet = bvh_new(m, lie, threads);
+        for (size_t f = 0; f < faces; f++) {
+            Piece *q = &AT(p.all, p.part.p[f]);
+            if (!q->scraps || q->tris > STRIP_TRIS) continue;
+            const Tri3 v = tri_of(t, f);
+            Near x;
+            for (int k = 0; k < 3; k++) q->scraps = q->scraps && bvh_nearest(&sheet, v.p[k], long_of(q) * .05f, &x);
+        }
+    }
     for (size_t i = 0; i < p.all.n; i++) { Piece *q = &p.all.p[i]; q->scraps = q->scraps && ground.p[q->mat]; many.p[q->mat] += !q->scraps && STRIPLIKE(q); }
     PUSH(m, p.groups, ((Group){.is = A_BODY}));
     for (uint32_t s = 0; s < stuffs; s++) if (many.p[s] >= STRIPS) { PUSH(m, p.groups, ((Group){.is = A_GROUND, .mat = s})); PUSH(m, p.groups, ((Group){.is = A_STRIP, .mat = s})); }
@@ -620,6 +633,116 @@ static Tris matched(Mem *m, V3s at, Tris tris, unsigned threads) {
     }
     return tris;
 }
+/// Which corners of a sheet lie inside it and not where it ends.
+static Flags inner(Mem *m, const Mesh *t, unsigned threads) {
+    Flags o = {0};
+    const EdgeMap e = edges_of(m, t, threads);
+    SIZED(m, o, t->at.n);
+    FILL(o, 1);
+    for (size_t i = 0; i < e.ends.n; i++) if (edge_kind(&e, t, i) == EDGE_OPEN) for (int k = 0; k < 2; k++) AT(o, AT(e.ends, i).v[k]) = 0;
+    return o;
+}
+typedef struct { V2 lo, hi; } Lap;
+LIST(Lap, Laps);
+static Lap both(Lap a, Lap b) { for (int k = 0; k < 2; k++) { a.lo.c[k] = leastf(a.lo.c[k], b.lo.c[k]); a.hi.c[k] = mostf(a.hi.c[k], b.hi.c[k]); } return a; }
+static bool meet(const Lap *a, const Lap *b) { return a->lo.c[0] <= b->hi.c[0] && b->lo.c[0] <= a->hi.c[0] && a->lo.c[1] <= b->hi.c[1] && b->lo.c[1] <= a->hi.c[1]; }
+/// The wool under a coat (groom/wool.h): each of its triangles lies somewhere on a picture that many share, and towards its end on one with nothing at its top. face: those on shut pictures,
+/// with a tree of them, and those on ones that run out, with the way out of each; on: the picture each lies on, as far as they reach on it.
+typedef struct { Bvh tree; Ids face[2], on; V3s out; Laps all; } Wool;
+static bool wool_of(Wool *o, Mem *m, const Mesh *was, const Ids *at, const V3s *spots, unsigned threads) {
+    const V2s *uv = flat(was);
+    Tris tris = {0};
+    Tri3s lie = {0};
+    for (size_t f = 0; f < faces_of(was); f++) PUSH(m, tris, ((Tri){{AT(*at, AT(was->corners, f * 3)), AT(*at, AT(was->corners, f * 3 + 1)), AT(*at, AT(was->corners, f * 3 + 2))}}));
+    const Mesh one = mesh_of_tris(m, *spots, tris);
+    if (!uv || faces_of(&one) != faces_of(was)) return false;
+    double lain = 0., room = 0.;
+    for (size_t f = 0; f < tris.n; f++) {
+        Lap b = {{{FLT_MAX, FLT_MAX}}, {{-FLT_MAX, -FLT_MAX}}};
+        for (size_t k = 0; k < 3; k++) { const V2 u = AT(*uv, f * 3 + k); b = both(b, (Lap){u, u}); }
+        lain += (double)(b.hi.c[0] - b.lo.c[0]) * (double)(b.hi.c[1] - b.lo.c[1]);
+        for (size_t i = 0; i < o->all.n; i++) if (meet(&o->all.p[i], &b)) { b = both(b, o->all.p[i]); o->all.p[i] = o->all.p[--o->all.n]; i = SIZE_MAX; }
+        PUSH(m, o->all, b);
+    }
+    // A picture of a skin has a place for each triangle; here many lie over one another.
+    for (size_t i = 0; i < o->all.n; i++) { const Lap *b = &o->all.p[i]; room += (double)(b->hi.c[0] - b->lo.c[0]) * (double)(b->hi.c[1] - b->lo.c[1]); }
+    if (lain < 2. * room) return false;
+    // Those that run out are known by the corners at the sheet's end: they lie at the very top.
+    const Flags in = inner(m, &one, threads);
+    Ids ends = {0}, top = {0};
+    SIZED(m, ends, o->all.n);
+    SIZED(m, top, o->all.n);
+    FILL(ends, 0);
+    FILL(top, 0);
+    for (size_t f = 0; f < tris.n; f++) {
+        const V2 u = AT(*uv, f * 3);
+        const Lap b = {u, u};
+        size_t i = 0;
+        while (i + 1 < o->all.n && !meet(&o->all.p[i], &b)) i++;
+        PUSH(m, o->on, (uint32_t)i);
+        for (size_t k = 0; k < 3; k++) if (!AT(in, tris.p[f].v[k])) { const Lap *l = &AT(o->all, i); AT(ends, i)++; AT(top, i) += l->hi.c[1] - AT(*uv, f * 3 + k).c[1] < .03f * (l->hi.c[1] - l->lo.c[1]); }
+    }
+    size_t all = 0, high = 0;
+    for (size_t i = 0; i < ends.n; i++) { all += ends.p[i]; high += top.p[i]; }
+    if (high * 10 < all * 9) return false;
+    for (size_t f = 0; f < tris.n; f++) { const int end = AT(ends, AT(o->on, f)) > 0; PUSH(m, o->face[end], (uint32_t)f);
+        const Tri3 t = tri_of(was, f);
+        if (!end) { PUSH(m, lie, t); continue; }
+        const V3 up = face_way(was, f);
+        V3 out_ = v3(0.f, 0.f, 0.f);
+        for (size_t k = 0; k < 3; k++) out_ = add(out_, mul(cross(up, sub(t.p[(k + 2) % 3], t.p[(k + 1) % 3])), AT(*uv, f * 3 + k).c[1]));
+        PUSH(m, o->out, unit(out_));
+    }
+    if (!lie.n) return false;
+    o->tree = bvh_new(m, lie, threads);
+    return true;
+}
+/// How its corners lie on the picture of the triangle it is next to: `by`, from the middle, as the near one lies there. `in`: which of them are inside. False: all at its end.
+static bool wool_laid(const Wool *o, const Mesh *was, const Tri3 *v, V3 up, const bool in[3], V2 out[3]) {
+    const bool end = !in[0] || !in[1] || !in[2];
+    if ((!in[0] && !in[1] && !in[2]) || (end && !o->face[1].n)) return false;
+    const V3 mid = mul(add(add(v->p[0], v->p[1]), v->p[2]), 1.f / 3.f);
+    const V2s *uv = flat(was);
+    uint32_t s = NONE;
+    if (!end) { Near n; if (bvh_nearest(&o->tree, add(mid, mul(up, .1f * len(sub(v->p[1], v->p[0])))), FLT_MAX, &n)) s = AT(o->face[0], n.tri); }
+    else {
+        // The next that ends to the same side: on another its hair would lie across the coat.
+        V3 out_ = v3(0.f, 0.f, 0.f);
+        for (int k = 0; k < 3; k++) if (!in[k]) out_ = add(out_, cross(up, sub(v->p[(k + 2) % 3], v->p[(k + 1) % 3])));
+        out_ = unit(out_);
+        float best = FLT_MAX;
+        for (size_t i = 0; i < o->face[1].n; i++) {
+            const uint32_t f = o->face[1].p[i];
+            const Tri3 t = tri_of(was, f);
+            const V3 off = sub(mul(add(add(t.p[0], t.p[1]), t.p[2]), 1.f / 3.f), mid), side = sub(v->p[1], v->p[0]);
+            const float d = (dot(off, off) + dot(side, side)) * (1.02f - dot(out_, AT(o->out, i)));
+            if (d < best) { best = d; s = f; }
+        }
+    }
+    if (s == NONE) return false;
+    const Tri3 t = tri_of(was, s);
+    const V2 *u = SPAN(*uv, (size_t)s * 3, 3);
+    const Lap *b = &AT(o->all, AT(o->on, s));
+    const V3 x = sub(t.p[1], t.p[0]), y = sub(t.p[2], t.p[0]);
+    const float xx = dot(x, x), xy = dot(x, y), yy = dot(y, y), det = xx * yy - xy * xy;
+    float by[3][2], less = 1.f;
+    for (int k = 0; k < 3; k++) {
+        const V3 d = sub(v->p[k], mid);
+        const float dx = dot(d, x), dy = dot(d, y), p = det > 0.f ? (yy * dx - xy * dy) / det : 0.f, q = det > 0.f ? (xx * dy - xy * dx) / det : 0.f;
+        for (int j = 0; j < 2; j++) by[k][j] = p * (u[1].c[j] - u[0].c[j]) + q * (u[2].c[j] - u[0].c[j]);
+    }
+    float lo[2], hi[2];
+    for (int j = 0; j < (end ? 1 : 2); j++) {
+        lo[j] = leastf(leastf(by[0][j], by[1][j]), by[2][j]); hi[j] = mostf(mostf(by[0][j], by[1][j]), by[2][j]);
+        less = leastf(less, (b->hi.c[j] - b->lo.c[j]) / mostf(hi[j] - lo[j], 1e-9f));
+    }
+    for (int j = 0; j < (end ? 1 : 2); j++) {
+        const float at = withinf((u[0].c[j] + u[1].c[j] + u[2].c[j]) / 3.f, b->lo.c[j] - lo[j] * less, mostf(b->hi.c[j] - hi[j] * less, b->lo.c[j] - lo[j] * less));
+        for (int k = 0; k < 3; k++) out[k].c[j] = at + by[k][j] * less;
+    }
+    if (end) for (int k = 0; k < 3; k++) out[k].c[1] = in[k] ? b->lo.c[1] : b->hi.c[1];
+    return true;
+}
 /// Thinned as the sheet it is, whatever its picture; then each triangle is laid on the scrap of the near one's that it lies on, the same way round and as large as goes there.
 /// `body`: the thinned one it is to lie on, as far out as it did, or the skin comes through it.
 static Why ground_thinned(Mem *m, const Parts *p, const Group *g, const Sparse *body, Sparse *out) {
@@ -666,9 +789,26 @@ static Why ground_thinned(Mem *m, const Parts *p, const Group *g, const Sparse *
             }
             less = some_of(m, &less, once);
             y = mesh_layer(&less, GROUND_WAY);
+            Wool wool = {0};
+            const bool woolly = wool_of(&wool, m, &was, &at, &spots, p->threads);
+            if (woolly) {
+                // What has no corner inside would end shut; that goes, and the rest is as it was.
+                const Flags in = inner(m, &less, p->threads);
+                Flags stays = {0};
+                for (size_t f = 0; f < faces_of(&less); f++) PUSH(m, stays, AT(in, AT(less.corners, f * 3)) || AT(in, AT(less.corners, f * 3 + 1)) || AT(in, AT(less.corners, f * 3 + 2)));
+                less = some_of(m, &less, stays);
+                y = mesh_layer(&less, GROUND_WAY);
+            }
+            const Flags in = woolly ? inner(m, &less, p->threads) : (Flags){0};
             for (size_t f = 0; y && f < faces_of(&less); f++) {
                 const Tri3 v = tri_of(&less, f);
                 const V3 up = unit(face_way(&less, f)), mid = mul(add(add(v.p[0], v.p[1]), v.p[2]), 1.f / 3.f);
+                V2 lies[3];
+                if (woolly && wool_laid(&wool, &was, &v, up, (bool[3]){AT(in, AT(less.corners, f * 3)), AT(in, AT(less.corners, f * 3 + 1)), AT(in, AT(less.corners, f * 3 + 2))}, lies)) {
+                    for (int k = 0; k < 3; k++) { PUSH(m, laid, lies[k]); PUSH(m, l, AT(y->data.v3, AT(less.corners, f * 3 + (size_t)k))); }
+                    PUSH(m, mat, g->mat);
+                    continue;
+                }
                 // A little out of it: an ear is thin, and its other side near.
                 V3 on = mid;
                 const uint32_t s = origin_near(&from, add(mid, mul(up, .1f * len(sub(v.p[1], v.p[0])))), &on);

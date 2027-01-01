@@ -211,6 +211,10 @@ static void hair_some(void *of, size_t from, size_t to) {
         const bool under = luck_of(seed, id, 4) < (o->under.n ? groom_own_at(&o->under, &s.t, s.on, 0.f) : 0.10f + 0.18f * ring + 0.22f * l->ends), stray = luck_of(seed, id, 5) < groom_own_at(&o->fly, &s.t, s.on, 0.07f);
         float share_ = expf(0.12f * bell(seed, id, 6)) * withinf(long_ / l->long_, 0.35f, 1.f);
         if (under) share_ *= mix(0.30f, 0.65f, luck_of(seed, id, 7));
+        // A short coat is of stiff thick hairs and of fine ones between them that stop short of those. In long hair that is not seen, and a strip of thick ones is a paddle.
+        const float two = w->with->head || o->wide.n || under ? 0.f : (1.f - ring) * (1.f - ease((long_ - 0.02f) / 0.015f));
+        const bool guard = luck_of(seed, id, 31) < 0.2f;
+        share_ *= mix(1.f, guard ? 1.1f : mix(0.7f, 1.f, luck_of(seed, id, 32)), two);
         // Where hair begins it is fine and short, and grows to the rest hair by hair.
         const float fade = 1.f - groom_own_at(&o->fade, &s.t, s.on, 1.f), thin = w->with->head ? mostf(fade, 1.f - leastf(groom_own_at(&o->density, &s.t, s.on, 1.f) / w->thickest, 1.f)) : fade;
         share_ *= 1.f - 0.6f * thin * luck_of(seed, id, 24);
@@ -267,7 +271,7 @@ static void hair_some(void *of, size_t from, size_t to) {
         AT(w->out->lock, i) = l->ends > 0.4f && !under ? one[0].i : UINT32_MAX;
         AT(w->out->ask, i) = under ? 1.f + 1.2f * l->ends : 1.f;
         if (w->out->fade.n) AT(w->out->fade, i) = 1.f - fade;
-        AT(w->out->wide, i) = groom_own_at(&o->wide, &s.t, s.on, w->wide_) * withinf(expf(0.18f * bell(seed, id, 23)), 0.6f, 1.6f) * (under ? 0.8f : 1.f) * (1.f - 0.45f * thin);
+        AT(w->out->wide, i) = groom_own_at(&o->wide, &s.t, s.on, w->wide_) * withinf(expf(0.18f * bell(seed, id, 23)), 0.6f, 1.6f) * (under ? 0.8f : 1.f) * (1.f - 0.45f * thin) * mix(1.f, guard ? 1.7f : 0.8f, two);
     }
 }
 
