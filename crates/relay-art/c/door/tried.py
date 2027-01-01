@@ -872,6 +872,9 @@ painted_ = skin_.undercoat(ends_)
 b_ = skin_.bake(size=len(painted_.looks["Skin"]["color"]), want="p face")
 p_, c_ = b_["p"][b_["face"] >= 0], painted_.looks["Skin"]["color"].astype(int)[b_["face"] >= 0]
 told("undercoat() paints under the hair and not far from it", np.abs(c_[p_[:, 1] < -.05] - [0x5a, 0x40, 0x30]).max() <= 1 and c_[p_[:, 1] > .03][:, 0].mean() > 120 and isinstance(skin_.looks["Skin"]["color"], str), str((c_[p_[:, 1] < -.05].mean(0), c_[p_[:, 1] > .03].mean(0))))
+# A colour of whole numbers stays that colour: it was taken for 0 to 1, and the skin came out white.
+skin_.looks = {"Skin": {"color": (90, 64, 48), "rough": .7}}
+told("undercoat() leaves a skin of whole numbers its colour", np.abs(skin_.undercoat(ends_).looks["Skin"]["color"].astype(int)[b_["face"] >= 0][p_[:, 1] < -.05] - [90, 64, 48]).max() <= 1, "")
 # Each hair by itself, beside the .glb: all that were asked for, as wide and of the hue that was said, and waving is no shorter.
 near_ = {"length": .02, "lie": np.tile([0, 1, -.2], (len(beast_.v), 1)), "wide": 1e-4, "root": "#808080", "tip": "#808080", "strands": 250000, "tris": 40000, "vary": 0}
 def bent(h):

@@ -2435,7 +2435,7 @@ class Mesh:
 
             def picture(key, usual, deep):
                 x = look.get(key, usual)
-                x = np.array([int(x.lstrip("#")[j:j + 2], 16) for j in (0, 2, 4)], np.uint8) if isinstance(x, str) else np.asarray(x)
+                x = _hue(key, x) if key == "color" else np.asarray(x)
                 x = x if x.dtype == np.uint8 else np.rint(np.clip(x, 0, 1) * 255).astype(np.uint8)
                 if x.ndim >= 2 and len(x) != size:
                     x = np.repeat(np.repeat(x, size // len(x), 0), size // len(x), 1)
