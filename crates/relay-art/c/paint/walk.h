@@ -53,6 +53,8 @@ static inline void mesh_io(Io *o, Mesh *m) {
         if (!o->to && o->ok) PUSH(o->m, m->layers, l);
     }
     if (!o->to && o->ok && mesh_wrong(m)) o->ok = false;
+    // A point at no place is in none that was written (make/asset.c, nowhere): of one of them its size and its share of the triangles are no numbers.
+    if (!o->to) for (size_t i = 0; o->ok && i < m->at.n; i++) for (int c = 0; c < 3; c++) if (!isfinite(m->at.p[i].c[c])) o->ok = false;
     // A part's or a slot's number says how much room its reader asks for: past a million no recipe goes, only a file that was spoilt (sixteen million took gigabytes).
     if (!o->to) for (size_t i = 0; o->ok && i < m->layers.n; i++) {
         const Layer *l = &m->layers.p[i];

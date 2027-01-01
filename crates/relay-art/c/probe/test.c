@@ -870,6 +870,29 @@ static void odd(void) {
         why = probe_plain(m, &b, false);
         hold(!why && b.n == was.n && !memcmp(b.p, was.p, b.n), "a file that is plain, or of this tool, is written anew");
     }
+    // A number past the end of its list names nothing, and none of what is put behind the list: not the strip's triangles, nor a node for what leans.
+    for (int k = 0; k < 6; k++) {
+        static const char *const ASTRAY[] = {"\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"mode\":5,\"targets\":[{\"POSITION\":2}]}]}]",
+            "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":2},\"indices\":1,\"mode\":5}]}]",
+            "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"mode\":5}]}],\"skins\":[{\"joints\":[0],\"inverseBindMatrices\":2}]",
+            "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"mode\":5}]}],\"images\":[{\"mimeType\":\"image/png\",\"bufferView\":2}]",
+            "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"mode\":5}]}],\"animations\":[{\"channels\":[],\"samplers\":[{\"input\":2,\"output\":2}]}]",
+            "\"nodes\":[{\"mesh\":0,\"matrix\":[1,0,0,0,1,1,0,0,0,0,1,0,0,0,0,1]},{\"children\":[2]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}]"};
+        o = bare_(m);
+        odd_box(&o);
+        Bytes b = odd_done(&o, F("\"scene\":0,\"scenes\":[{\"nodes\":[0%s]}],%s", k == 5 ? ",1" : "", SPOT(ASTRAY, k))), was = {0};
+        const size_t long_ = b.n;
+        why = probe_plain(m, &b, false);
+        JsonWrong w;
+        uint32_t text;
+        memcpy(&text, b.p + 12, 4);
+        const Tree *doc = jot_read(m, (Text){(const char *)b.p + 20, text}, &w);
+        const Text all = doc ? jot_text(m, doc, false) : (Text){0};
+        hold(!why && b.n != long_ && memmem(all.p, all.n, "2147483647", 10), F("a number that names nothing, %d: %s", k, why ? why : "it names what was added"));
+        bytes_put(m, &was, b.p, b.n);
+        why = probe_plain(m, &b, false);
+        hold(!why && b.n == was.n && !memcmp(b.p, was.p, b.n), F("a number that names nothing, %d: what was said plainly is said otherwise again", k));
+    }
     mem_close(m);
 }
 static void broken(uint32_t many) {

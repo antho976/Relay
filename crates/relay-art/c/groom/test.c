@@ -138,6 +138,23 @@ static void shelved(const Groom *g) {
         if (i % 2) x.n = (size_t)((float)a.n * chance()) % a.n; else x.p[(size_t)((float)(i % 4 ? a.n : 700) * chance()) % a.n] ^= (uint8_t)(1 << i);
         if (groom_near_unpack(&own, &x, &now) && i % 2) bad("hair cut short is none");
     }
+    // By a guide that is not there, with a list too short, with skin that asks for a point that is not there: none too.
+    for (int i = 0; i < 5; i++) {
+        Groom x = *g;
+        GroomCap cap = g->cap ? *g->cap : (GroomCap){0};
+        Bytes b = {0};
+        GroomRoots roots = {0};
+        Tris tris = {0};
+        for (size_t k = 0; k < g->roots.n; k++) PUSH(&own, roots, AT(g->roots, k));
+        for (size_t k = 0; k < cap.tris.n; k++) PUSH(&own, tris, AT(cap.tris, k));
+        if (i == 0) { if (!roots.n || g->guides.n / g->n > 65535) continue; AT(roots, roots.n / 2).by[1] = 65535; x.roots = roots; }
+        if (i == 1) { if (!x.roof.n) continue; x.roof.n--; }
+        if (i == 2) { if (!roots.n) continue; AT(roots, roots.n - 1).part = 4000000000u; x.roots = roots; }
+        if (i == 3) { if (!tris.n) continue; AT(tris, tris.n - 1).v[2] = (uint32_t)cap.at.n; cap.tris = tris; x.cap = &cap; }
+        if (i == 4) { if (!roots.n || !g->locks[1].n) continue; AT(roots, 0).lock[1] = (uint32_t)g->locks[1].n; x.roots = roots; }
+        groom_near_pack(&own, &b, &x);
+        if (groom_near_unpack(&own, &b, &now)) bad("hair that goes by what is not there is none");
+    }
     mem_close(&own);
 }
 static void one(const Figure *f, const HumanRecipe *h, const RGroomRecipe *r, const GroomWith *with, bool may_fail, bool game) {

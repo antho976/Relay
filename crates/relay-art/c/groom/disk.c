@@ -112,6 +112,37 @@ void groom_near_pack(Mem *m, Bytes *to, const Groom *g) {
     if (g->has_room) SHELF_ONE(m, to, g->room);
     if (g->cap && g->cap->heads.n) SHELF_LIST(m, to, g->cap->heads);
 }
+/// Whether each root goes by guides that are there, is of a lock that is and of a part that is.
+static bool rooted(const Groom *g, const GroomRoots *r, size_t guides) {
+    for (size_t i = 0; i < r->n; i++) {
+        const GroomRoot *x = &r->p[i];
+        for (int k = 0; k < 3; k++) if (x->by[k] >= guides) return false;
+        for (int k = 0; k < 2; k++) if (r != &g->parts && g->locks[k].n && x->lock[k] >= g->locks[k].n) return false;
+        if (x->part > g->parts.n) return false;
+    }
+    return true;
+}
+/// Whether all in it that says a place of another list says one that is there, and what is by guide or by point is there for each: what was read is
+/// asked no more after.
+static bool sound(const Groom *g) {
+    if (g->n < 2 || g->guides.n % g->n) return false;
+    const size_t all = g->guides.n, many = all / g->n, hairs = g->roots.n;
+    if (g->ground.n != all || g->roof.n != all || g->hang.n != all || g->tie.n != many || g->side.n != many || g->free.n != many) return false;
+    if ((g->own.n && g->own.n != many) || (g->waves.n && g->waves.n != many) || (g->tones.n && g->tones.n != hairs) || (g->tips.n && g->tips.n != hairs)) return false;
+    if (!rooted(g, &g->roots, many) || !rooted(g, &g->locks[0], many) || !rooted(g, &g->locks[1], many) || !rooted(g, &g->parts, many)) return false;
+    for (size_t i = 0; i < g->stir.n; i++) if (g->stir.p[i].by.n != many) return false;
+    const GroomCap *c = g->cap;
+    if (!c) return true;
+    const size_t n = c->at.n;
+    if (c->up.n != n || c->much.n != n || c->hang.n != n) return false;
+    for (size_t t = 0; t < c->tris.n; t++) for (int k = 0; k < 3; k++) if (c->tris.p[t].v[k] >= n) return false;
+    return true;
+}
+static bool hung(const Hangs *h, size_t bones) {
+    for (size_t i = 0; i < h->n; i++) for (int k = 0; k < HANGS; k++) if (h->p[i].c[k].bone >= bones && h->p[i].c[k].by != 0.f) return false;
+    return true;
+}
+bool groom_near_hung(const Groom *g, size_t bones) { return hung(&g->hang, bones) && (!g->cap || hung(&g->cap->hang, bones)); }
 bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
     ShelfRead at = {from->p, from->n}, *r = &at;
     size_t cap = 0;
@@ -147,7 +178,7 @@ bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out) {
         has_cap->heads = heads;
     }
     *out = g;
-    return !r->n;
+    return !r->n && sound(g);
 }
 
 /// The rooms one groom grew in, and what was there: the last first.
@@ -190,7 +221,7 @@ bool groom_near_read(Mem *m, const Shelf *s, const RecipeKey *of, const Figure *
         Bytes b;
         Groom *g;
         // The first that fits is the one, whether its hair is there still or not.
-        is = shelf_get(m, s, "hair", &key, &b) && groom_near_unpack(m, &b, &g);
+        is = shelf_get(m, s, "hair", &key, &b) && groom_near_unpack(m, &b, &g) && groom_near_hung(g, f->joints.n);
         if (is) *out = (GroomBefore){*of, now, g};
         break;
     }

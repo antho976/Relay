@@ -164,11 +164,27 @@ static bool line_of(Gait *g, D2s path, const char **why) {
     }
     return true;
 }
+/// Which of a walk's numbers is none, or endless, in words; NULL where each is a number. A recipe has none such (star/host.c), another caller may: of
+/// one of them no foot would ever come down.
+static const char *no_number(Mem *m, const RWalk *w) {
+    const struct { const char *name; double is; } all[] = {{"speed", w->speed}, {"narrow", w->narrow}, {"crouch", w->crouch}, {"turn", w->turn}, {"way", w->way}, {"slope", w->slope.c[0]}, {"slope", w->slope.c[1]}};
+    const struct { const char *name; RRealOpt is; } may[] = {{"stand", w->stand}, {"lift", w->lift}, {"bob", w->bob}, {"sway", w->sway}, {"twist", w->twist}, {"swing", w->swing}, {"lean", w->lean}};
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) if (!isfinite(all[i].is)) return rig_words(m, "walk() `%s` is no number, or has no end", all[i].name);
+    for (size_t i = 0; i < sizeof may / sizeof *may; i++) if (may[i].is.is && !isfinite(may[i].is.v)) return rig_words(m, "walk() `%s` is no number, or has no end", may[i].name);
+    for (size_t i = 0; i < w->path.n; i++) if (!isfinite(w->path.p[i].c[0]) || !isfinite(w->path.p[i].c[1])) return rig_words(m, "walk() `path`: point %zu is no number, or has no end", i + 1);
+    for (size_t i = 0; i < w->legs.n; i++) if (!isfinite(w->legs.p[i].b)) return rig_words(m, "walk() `legs`: when %s lands is no number, or has no end", member_text(m, w->legs.p[i].a));
+    return NULL;
+}
 /// All that does not hang on how long the clip is.
 static bool gait_of(Mem *m, const Figure *f, const RWalk *w, NearAsk near, Gait *g, const char **why) {
     (void)near;
     *g = (Gait){.w = w, .f = f, .m = m, .b = keys_body(m, f), .speed = w->speed, .aside = dto_radians(w->way), .starts = w->start.is, .stops = w->stop.is};
     const KeysBody *b = &g->b;
+    const char *no = no_number(m, w);
+    if (no) { *why = no; return false; }
+    // As call/clip.c has it, for who comes by another way.
+    if (w->stand.is && !(w->stand.v >= 0.1 && w->stand.v <= 0.95)) { *why = "walk() `stand` is the share of the cycle a foot is down, 0.1 to 0.95"; return false; }
+    if (w->lift.is && !(w->lift.v >= 0. && w->lift.v <= 0.6)) { *why = rig_words(m, "walk() `lift` is how many metres a foot rises, .05 in a walk and .2 in a run, not %g", w->lift.v); return false; }
     if (f->joints.n < 2) { *why = "walk() found no foot_l; name the feet with legs={\"foot\": when}"; return false; }
     const char *how = w->gait.is ? member_text(m, w->gait.v) : "";
     if (*how && !ONE_OF(how, "walk", "trot", "pace", "crawl", "hop", "leap", "amble")) { *why = rig_words(m, "walk(gait=\"%s\") is for a beast's four legs; on any legs: walk, trot (half and half), pace (side by side), crawl (one by one), hop (all at once), or legs= says when each foot comes down", how); return false; }
@@ -379,6 +395,9 @@ static bool laid(Mem *mem, Mem *m, const Figure *f, Clip *c, const RWalk *w, Nea
     g.looped = c->looped;
     double cycles = (double)w->cycles;
     if (g.line.n) cycles = most(round(g.whole / g.cycle), 1. + slow_of(&g));
+    // As many as `cycles` may be told to be (act/act.c says the same of two feet): steps of next to nothing are without number.
+    if (!(cycles <= 4096.)) { *why = g.line.n ? "walk() `path` takes over 4096 cycles at that speed: walk slower, or on longer legs" : "walk() `cycles`: 4096 at most"; return false; }
+    if (!(cycles >= 1.) || !(g.whole > 0.)) { *why = "walk() takes one cycle at least, and a clip of some length"; return false; }
     g.cycle = g.whole / cycles;
     g.ramp = 0.6 * g.cycle;
     if (g.line.n) g.speed = g.line.p[g.line.n - 1].far / most(g.whole - 0.5 * g.ramp * slow_of(&g), 1e-6);

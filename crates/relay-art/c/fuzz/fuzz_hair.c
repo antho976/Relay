@@ -5,10 +5,12 @@
 #define ZEROED(m, list, want) do { SIZED(m, list, want); memset((list).p, 0, (list).n * sizeof *(list).p); } while (0)
 /// `more`: a head's, with all that such hair may have.
 static Groom hair(Mem *m, bool more) {
-    Groom g = {.kind = "fur", .mat = "Hair", .seed = 3, .cm = .01f, .n = 1, .wind = {{1.f, 0.f, 0.f}}, .has_room = true};
+    Groom g = {.kind = "fur", .mat = "Hair", .seed = 3, .cm = .01f, .n = 4, .wind = {{1.f, 0.f, 0.f}}, .has_room = true};
     g.style = (RStyle){0};
     for (int i = 0; i < 4; i++) { PUSH(m, g.guides, v3(0.f, 0.f, (float)i)); PUSH(m, g.ground, ((V4){{0.f, 0.f, 1.f, 0.f}})); }
-    PUSH(m, g.hang, (Hang){0});
+    for (int i = 0; i < 4; i++) { PUSH(m, g.hang, (Hang){0}); PUSH(m, g.roof, 1.f); }
+    PUSH(m, g.free, 1.f);
+    ZEROED(m, g.tie, 1); ZEROED(m, g.side, 1);
     PUSH(m, g.roots, ((GroomRoot){.at = {{0.f, 0.f, 0.f}}, .w = {1.f}, .long_ = 1.f, .wide = 1.f}));
     PUSH(m, g.tones, v3(1.f, 1.f, 1.f));
     if (!more) return g;
@@ -19,8 +21,6 @@ static Groom hair(Mem *m, bool more) {
     ZEROED(m, lid.by, 1);
     PUSH(m, g.stir, lid);
     for (int k = 0; k < 2; k++) PUSH(m, g.locks[k], g.roots.p[0]);
-    PUSH(m, g.roof, 1.f); PUSH(m, g.free, 1.f);
-    ZEROED(m, g.tie, 1); ZEROED(m, g.side, 1);
     g.cap = &cap; g.tris = (RU32Opt){true, 400}; g.swings = true; g.float_ = true; g.varied = true;
     return g;
 }

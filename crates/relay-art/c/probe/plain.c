@@ -3,6 +3,7 @@
 // that turns up next is mended in one place.
 //
 // What is new is put behind the file's own numbers; what nothing names any more stays where it was, unread.
+#include <limits.h>
 #include <math.h>
 #include "base/vec.h"
 #include "probe/pack.h"
@@ -629,6 +630,64 @@ static void unnamed(Tree *doc, const char *list) {
     if (!kept) jot_drop(doc, list);
 }
 
+// ---- numbers that name nothing (pack.h)
+enum { NOWHERE = INT32_MAX };
+/// `t`: a number, or some of them, in a list or by their names. None that names one of `many` is changed.
+static void astray(Mem *m, Tree *t, size_t many_) {
+    uint64_t x;
+    if (!t) return;
+    if (jot_u64(t, &x)) { if (x >= many_ && x < NOWHERE) *t = *jot_whole(m, NOWHERE); return; }
+    if (t->kind == JSON_LIST || t->kind == JSON_OBJECT) for (size_t i = 0; i < t->n; i++) if (jot_u64(t->p[i].is, &x)) astray(m, t->p[i].is, many_);
+}
+/// The same of every number called `key`, however deep it stands.
+static void astray_called(Mem *m, Tree *t, const char *key, size_t many_, int deep) {
+    if (!t || deep > 8 || (t->kind != JSON_LIST && t->kind != JSON_OBJECT)) return;
+    if (t->kind == JSON_OBJECT) astray(m, in(t, key), many_);
+    for (size_t i = 0; i < t->n; i++) astray_called(m, t->p[i].is, key, many_, deep + 1);
+}
+void probe_astray(Mem *m, Tree *doc) {
+    Tree *nodes = in(doc, "nodes"), *meshes = in(doc, "meshes"), *skins = in(doc, "skins"), *clips = in(doc, "animations"), *scenes = in(doc, "scenes");
+    const size_t accessors = many(in(doc, "accessors")), views = many(in(doc, "bufferViews")), all = many(nodes);
+    for (size_t i = 0; i < accessors; i++) {
+        Tree *a = nth(in(doc, "accessors"), i), *s = in(a, "sparse");
+        astray(m, in(a, "bufferView"), views);
+        astray(m, in(in(s, "indices"), "bufferView"), views);
+        astray(m, in(in(s, "values"), "bufferView"), views);
+    }
+    astray_called(m, in(doc, "images"), "bufferView", views, 0);
+    for (size_t i = 0; i < many(meshes); i++) {
+        Tree *l = in(nth(meshes, i), "primitives");
+        for (size_t k = 0; k < many(l); k++) {
+            Tree *p = nth(l, k), *to = in(p, "targets");
+            astray(m, in(p, "attributes"), accessors);
+            astray(m, in(p, "indices"), accessors);
+            astray(m, in(p, "material"), many(in(doc, "materials")));
+            for (size_t t = 0; t < many(to); t++) astray(m, nth(to, t), accessors);
+        }
+    }
+    for (size_t i = 0; i < all; i++) {
+        Tree *n = nth(nodes, i);
+        astray(m, in(n, "children"), all);
+        astray(m, in(n, "mesh"), many(meshes));
+        astray(m, in(more_of(n, "MSFT_lod"), "ids"), all);
+        astray(m, in(more_of(n, "EXT_mesh_gpu_instancing"), "attributes"), accessors);
+    }
+    for (size_t i = 0; i < many(scenes); i++) astray(m, in(nth(scenes, i), "nodes"), all);
+    for (size_t i = 0; i < many(skins); i++) {
+        Tree *s = nth(skins, i);
+        astray(m, in(s, "joints"), all);
+        astray(m, in(s, "skeleton"), all);
+        astray(m, in(s, "inverseBindMatrices"), accessors);
+    }
+    for (size_t i = 0; i < many(clips); i++) {
+        Tree *l = in(nth(clips, i), "channels"), *s = in(nth(clips, i), "samplers");
+        for (size_t k = 0; k < many(l); k++) astray(m, in(in(nth(l, k), "target"), "node"), all);
+        for (size_t k = 0; k < many(s); k++) { astray(m, in(nth(s, k), "input"), accessors); astray(m, in(nth(s, k), "output"), accessors); }
+    }
+    astray_called(m, in(doc, "textures"), "sampler", many(in(doc, "samplers")), 0);
+    astray_called(m, in(doc, "textures"), "source", many(in(doc, "images")), 0);
+    astray_called(m, in(doc, "materials"), "index", many(in(doc, "textures")), 0);
+}
 const char *probe_plain(Mem *m, Bytes *b, bool bare) {
     static const size_t ROOM = (size_t)64 << 20;
     Mem own, work;
@@ -656,6 +715,7 @@ const char *probe_plain(Mem *m, Bytes *b, bool bare) {
         *lists[k] = in(f.doc, KEYS[k]);
         if (!*lists[k] || (*lists[k])->kind != JSON_LIST) { *lists[k] = jot_list(&own); if (k < 2) jot_set(&own, f.doc, KEYS[k], *lists[k]); }
     }
+    probe_astray(&own, f.doc);
     SIZED(&own, f.known, f.accessors->n);
     FILL(f.known, 0);
     const char *why = NULL;

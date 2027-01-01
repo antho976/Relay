@@ -262,6 +262,8 @@ static bool unpack(Painted *p, ShelfRead *r, Ids faces, unsigned threads) {
     for (;;) { uint8_t k; if (!SHELF_THAT(r, k)) return false; if (k == 255) break; if (k >= PIC_KINDS) return false; PUSH(m, is, k); }
     Said_ files = {0}, notes = {0};
     if (!next_all(m, r, &files) || !next_all(m, r, &notes) || files.n != is.n) return false;
+    // These each painting has, and what is not painted again is taken from there as it is.
+    for (int k = 0; k < 3; k++) { static const uint8_t ALL[3] = {PIC_COLOR, PIC_NORMAL, PIC_ORM}; if (!is.n || !memchr(is.p, SPOT(ALL, k), is.n)) return false; }
     for (size_t i = 0; i < files.n; i++) PUSH(m, p->files, (Pic){is.p[i], files.p[i]});
     for (size_t i = 0; i < notes.n; i++) { if (!notes.p[i].n || notes.p[i].p[notes.p[i].n - 1]) return false; PUSH(m, p->notes, (const char *)notes.p[i].p); }
     p->from = paint_spread(m, faces, p->side, p->margin, threads);

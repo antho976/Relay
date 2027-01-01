@@ -95,6 +95,7 @@ const char *probe_gloss(Mem *m, Bytes *b) {
     float ramp[256];
     bool any = false;
     const char *why = NULL;
+    if (doc && doc->kind == JSON_OBJECT) probe_astray(&own, doc);
     if (b->n - 20 - long_ >= 8) bytes_put(&own, &bin, b->p + 28 + long_, b->n - 28 - long_);
     for (int i = 0; i < 256; i++) ramp[i] = light((float)i / 255.f);
     for (size_t i = 0; i < many(all); i++) {

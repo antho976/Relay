@@ -1156,11 +1156,80 @@ static void swapped(void) {
     mem_close(&m);
     puts("another's file is not read");
 }
+/// Of what was baked with a detailed model a hit lies on a face that is not there, or the number of a piece that is none, in a file whose sum is right.
+static void astray(const char *path, uint32_t *r) {
+    Mem m;
+    Wrong w;
+    Bytes b = {0};
+    mem_open(&m);
+    if (!file_load(&m, path, (size_t)1 << 30, &b, &w)) SAY("%s\n", w.why);
+    b.n -= 32;
+    ShelfRead at = {b.p + 8, b.n - 8};
+    void *p;
+    size_t n;
+    // Where each lies: uv, flat, piece, said, tangent, faces; then whether it has hits, two numbers, its flaws and the hits.
+    uint8_t *piece = NULL;
+    for (int i = 0; i < 5; i++) {
+        const size_t size = i < 2 ? sizeof(V2) : i == 3 ? sizeof(V4) : 4;
+        p = NULL;
+        n = 0;
+        if (!shelf_next(&m, &at, size, &p, &n)) SAY("baked: list %d does not read\n", i);
+        if (i == 2) { piece = b.p + (b.n - at.n) - n * size; at.p += sizeof(UvSaid); at.n -= sizeof(UvSaid); }
+    }
+    at.p += 12; at.n -= 12;
+    if (!shelf_next(&m, &at, 1, &p, &n) || !at.n || at.n % sizeof(Under)) SAY("baked: no hits at its end\n");
+    const uint32_t far = *r % 2 ? 0x7FFFFFF0u : 4000000000u;
+    uint8_t *hits = b.p + (b.n - at.n);
+    if (*r < 2) { for (size_t i = 0; i < at.n; i += sizeof(Under)) memcpy(hits + i + offsetof(Under, face), &far, 4); }
+    else memcpy(piece, &far, 4);
+    const ShelfKey tag = shelf_tag(b.p, b.n, path);
+    bytes_put(&m, &b, tag.b, sizeof tag.b);
+    FILE *f = fopen(path, "wb");
+    if (!f || fwrite(b.p, 1, b.n, f) != b.n || fclose(f)) SAY("no file\n");
+    mem_close(&m);
+}
+/// Which file it is: another one once it is written again.
+static void file_is(const char *path, uint32_t *r) { struct stat s; if (stat(path, &s)) SAY("no file\n"); *r = (uint32_t)s.st_ino; }
+/// What is baked and lies there wrong, with a right sum, is as if it were not there: with its pictures there still, and without them.
+static void strayed(void) {
+    char dir[64], path[80];
+    Mem m;
+    folder(dir);
+    mem_open(&m);
+    Lot l = {&m, 91, false};
+    const Mesh low = model(&m, 3, 12, 0.f), high = model(&m, 4, 24, 0.002f);
+    Sheet t = sheet(&l, 64);
+    // Of one colour each, so that nothing of it is asked for again where its pictures lie there.
+    t.over = (Coats){0};
+    for (size_t i = 0; i < t.mats.n; i++) { Coats c = {0}; PUSH(&m, c, ((Coat){.color = {.is = PAINT_ONE, .one = d3(0.1, 0.2 * (double)i, 0.3)}})); t.mats.p[i].coats = c; }
+    Shelf shelf = {.dir = dir, .worth = 0., .cap = SHELF_CAP};
+    const uint64_t one = painted(&low, &high, 3, &t, NULL, 2, NULL);
+    uint32_t file = 0;
+    for (uint32_t k = 0; k < 6; k++) {
+        for (int again = 0; again < 2; again++) {
+            SheetKept *kept = sheet_kept_new(&shelf);
+            if (painted(&low, &high, 3, &t, kept, 2, NULL) != one) SAY("baked, wrong in way %u: another picture\n", k);
+            sheet_kept_done(kept);
+            uint32_t now = 0, way = k / 2;
+            snprintf(path, sizeof path, "%s/baked", dir); each_file(path, file_is, &now);
+            // The first time of each round what lies there is well, and is read.
+            if (!again && k && now != file) SAY("baked and well, and baked again\n");
+            if (again && now == file) SAY("baked, wrong in way %u, and not baked again\n", k);
+            file = now;
+            if (!again) each_file(path, astray, &way);
+            snprintf(path, sizeof path, "%s/maps", dir); each_file(path, gone, NULL);
+            if (k % 2) { snprintf(path, sizeof path, "%s/painted", dir); each_file(path, gone, NULL); }
+        }
+    }
+    folder_gone(dir);
+    mem_close(&m);
+    puts("what is baked and wrong is baked again");
+}
 int main(int n, char **a) {
     if (n > 1 && !strcmp(a[1], "all")) { if (camouflage()) return 1; all(); }
     else if (n > 2 && !strcmp(a[1], "fuzz")) fuzz((uint32_t)atoi(a[2]));
     else if (n > 2 && !strcmp(a[1], "race")) race((uint32_t)atoi(a[2]));
-    else if (n > 1 && !strcmp(a[1], "swapped")) swapped();
+    else if (n > 1 && !strcmp(a[1], "swapped")) { swapped(); strayed(); }
     else SAY("all, fuzz <n>, race <n> or swapped\n");
     return 0;
 }
