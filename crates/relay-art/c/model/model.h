@@ -145,6 +145,7 @@ void model_each(const Op *op, void (*f)(void *of, const Shape *s), void *of);
 bool model_keeps_uv(const Shape *s);                            // when nothing is said of them; else they are laid by the side a face looks to
 bool model_is_fine(const Shape *s);                             // for `Makers.fine` and `usual`, of a SHAPE_MODEL
 uint32_t model_usual(const Shape *s);
+bool model_is_rope(const Shape *s);                            // and nothing else, moved or not
 bool model_own_sides(const Shape *s);                           // how many sides it has is its generator's choice
 bool model_at_level(Mem *mem, const Shape *s, uint8_t level, Shape *out);     // its `level`th sparser version; false: it has none
 

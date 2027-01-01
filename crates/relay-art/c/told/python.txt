@@ -84,7 +84,7 @@ ra.heap(pieces, on=[ground, wall], n=4000, at=(x, y), over=3)  they fall and lie
 s = ra.sheet(outline | [piece, hole], on, cell=.003, rim=[.002, .004], lines={"crease": line})  a sheet cut to what you draw in u, v of on: your f(uv) -> metres, or a mesh: edges go
   along the outline, rim metres from it, and your lines. s.at: u, v by point. Then relief on s.v, fewer(), plate()
 p = sheet.plate(.002, rim=.003)  your open sheet as a plate, edge rolled; p.carried(sheet.to_rim()): metres to its edge by point, to paint by; p.side 1 front, 0 rim, -1 back; uv goes round it
-m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there; along=s.lines: lines that stay  m.unwrap(size, dense=finer_by_triangle): a piece is as fine as two fifths of it want
+m.fewer(tris=) keeps uv, tiled too; with warts or scales m.smooth(.003).fewer(..): no slivers, the bake has what is finer than 3 mm; keep=8 where, 1 elsewhere, a number a point or triangle: times the triangles there; along=s.lines: lines that stay  m.unwrap(size, dense=finer_by_triangle, along=(0, 1, 0)): wood's grain, finer across
 s = m.taut([(x, y, z), ..], wide=.03, deep=.004, closed=, on=[..])  one strap over cloth: s.p its underside, s.n out, s.press how hard;
   s.into by m's points: v + s.into is the cloth it presses in, where folds begin
 o = ra.cords(line | [line, ..], r, on=[poles], wide=0)  your rough lines, a few points a turn, pulled tight as cord or strap, over each other as laid

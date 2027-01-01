@@ -328,7 +328,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
         // What there is none of is said so, and is no wrong call.
         static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "speared", "shows", "sunk", "foot",
             "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_waste", "texels_uneven", "normal_mirrored",
-            "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "cut_empty", "buried", "uv_bleed", "blurred", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
+            "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "cut_empty", "buried", "uv_bleed", "blurred", "streaks", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
             "root", "name", "sides", "weights", "size", "file",
             "odd_one", "flicker", "crack", "smeared", "tilted", "origin", "lod_lost", "seam"};
         const char *names = "all, parts, skins";

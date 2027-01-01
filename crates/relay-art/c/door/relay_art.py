@@ -667,6 +667,8 @@ def _made(a, parts, held, mat, keep, whole):
     flat = parts and isinstance(parts[0], str) and parts[0].startswith("cloth.")
     if "uv" in g and (flat or whole or (keep and held and (all(m.uv is not None for m in held) or any(np.ndim(x) > 1 for m in held for l in m.looks.values() for x in l.values())))):
         o.uv = g["uv"]
+    if "n" in g:                                                     # a rope's, smooth over what would be an edge of 50 degrees
+        o.n = g["n"]
     if a.get("wrong"):
         o.told = _shown({"wrong": a["wrong"]})
     if keep and len(held) == 1 and any(isinstance(x, str) and ".fewer(" in x for x in parts):
@@ -2179,10 +2181,19 @@ class Mesh:
         a = _job("taut", [x._arrays() for x in (self, *([on] if isinstance(on, Mesh) else on))], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
         return types.SimpleNamespace(**a["arrays"], long=a["long"], told=_shown({k: a[k] for k in ("wrong",) if k in a}))
 
-    def unwrap(self, size=1024, margin=None, dense=None):
+    def unwrap(self, size=1024, margin=None, dense=None, along=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.
-        Cut where it is shaded hard: at n, or by more than 50 degrees; an edge too small to be cut at is shaded round once a normal is baked for it, else a line runs along it."""
+        Cut where it is shaded hard: at n, or by more than 50 degrees; an edge too small to be cut at is shaded round once a normal is baked for it, else a line runs along it.
+        along: which way the grain of wood, straw or brushed steel runs, (3,), or one a triangle or point: as many pixels, 1.7 times finer across it and as much longer along it."""
         a = self._arrays("n")
+        if along is not None:
+            w = np.asarray(along, np.float32)
+            if w.shape == self.v.shape and len(self.v) != len(self.f):
+                w = w[self.f]
+                w = (w * np.where((w * w[:, :1]).sum(-1, keepdims=True) < 0, -1, 1)).sum(1)
+            if w.shape not in ((3,), (len(self.f), 3)) or not np.isfinite(w).all() or not w.any():
+                raise Wrong(f"unwrap: along is {'nothing but zeros, or no numbers' if w.shape in ((3,), (len(self.f), 3)) else f'of shape {w.shape}'}", f"(0, 1, 0) for a grain that runs along y, or a way for each of {len(self.f)} triangles or {len(self.v)} points")
+            a["along"] = np.broadcast_to(w, (len(self.f), 3))
         if dense is not None:
             a["dense"] = np.broadcast_to(np.asarray(dense, np.float32), (len(self.f),))
         r = _job("unwrap", [a], size=size, margin=margin)
@@ -4399,6 +4410,8 @@ def _too_fine(who, size, p):
         step = float(np.median(long))
         even = (np.linalg.norm(way[:, 1] - way[:, 0], axis=1) < .3 * step) & (long < 1.5 * step)
     small = float(np.max(size))
+    if np.ndim(size) and step > 0 and even.mean() > .6 and step <= .1 and small >= 1.5 * step:
+        _too_thin(who, np.asarray(size, np.float64), p, way[:, 0][even], step)
     # A picture has no pixels a hand apart: what goes on by so much is a count, of rings, of boards, and no places; and dice for whole ones of these are wanted.
     if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or step > .1 or (key := ("fine", who, f"{small:.2g}")) in _heard:
         return
@@ -4411,6 +4424,24 @@ def _too_fine(who, size, p):
         return
     print(f"relay_art: {who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
           f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))", file=sys.stderr)
+
+
+def _too_thin(who, size, p, way, step):
+    """The same of what is drawn out, as the grain of wood: long enough, but across it no wider than a pixel, and so a row of dashes and smears when it is seen near."""
+    far = [np.median(np.linalg.norm(way / size, axis=1))]
+    if p.ndim > 2 and p.shape[0] > 2:                            # down the picture too, where it is one
+        on = np.linspace(0, p[0].reshape(-1, p.shape[-1]).shape[0] * (len(p) - 1) - 1, 4096).astype(np.int64)
+        q = p.reshape(-1, p.shape[-1])
+        down = np.asarray(q[on + q.shape[0] // len(p)], np.float64) - q[on]
+        if np.percentile(long := np.linalg.norm(down, axis=1), 90) < 1.5 * max(np.median(long), 1e-12) and np.median(long) < 4 * step:
+            far.append(np.median(np.linalg.norm(down / size, axis=1)))
+    if not max(far) * 1.5 > 1 or (key := ("thin", who, f"{size.min():.2g}")) in _heard:
+        return
+    first = not any(k[0] == "thin" for k in _heard if isinstance(k, tuple))
+    _heard.add(key)
+    if first:
+        print(f"relay_art: {who}: size {', '.join(f'{x:.2g}' for x in size)} is across its grain {1 / max(far):.1f} times the way from one of your places to the next: lines a pixel wide, smeared when seen near. "
+              f"It shows from 2.5 on: wider, or finer pixels across the grain (unwrap(along=))", file=sys.stderr)
 
 
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
@@ -5671,32 +5702,35 @@ class _Cords:
             setattr(self, k, x[0] if one else x)
         self.r, self.wide, self.told = r, wide, told
 
-    def mesh(self, sides=8, mat="Cord"):
-        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight."""
+    def mesh(self, sides=None, mat="Cord"):
+        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight.
+        sides: how many round it, by itself so many that no corner shows at half a metre, 6 to 16. Twisted strands: ra.solid.rope(line, r) along its line."""
         V, F, U, N = [], [], [], []
         many = 0
         for p, out, side, along, r, wide in zip(self._p, self._out, self._side, self._along, self.r, self.wide):
+            near = np.clip(.0003, .02 * r, .06 * r)                  # metres it may be off: half a pixel of a screen half a metre away
+            round_ = sides or int(np.clip(np.ceil(np.pi / np.arccos(1 - min(.0003 / r, .15))), 6, 16))
             loop = np.linalg.norm(p[0] - p[-1]) < 1.5 * max(along[-1] / (len(p) - 1), 1e-12) and along[-1] > 8 * r
             keep = [0]
             while keep[-1] < len(p) - 1:
                 a = keep[-1]
                 b, step = a + 1, 1
-                while a + step < len(p) and step <= 32:              # as far as the line between stays within a thirtieth of its thickness, and its frame does not turn
+                while a + step < len(p) and step <= 32:              # as far as the line between stays so near, and its frame does not turn
                     d = p[a + step] - p[a]
                     q = p[a:a + step + 1] - p[a]
                     q = q - np.outer(q @ d / max(d @ d, 1e-30), d)
-                    if (q * q).sum(1).max() > (.06 * r) ** 2 or out[a] @ out[a + step] < .97:
+                    if (q * q).sum(1).max() > near ** 2 or out[a] @ out[a + step] < .97:
                         break
                     b, step = a + step, step * 2
                 keep.append(b)
             p, out, side, along = (x[keep].astype(np.float64) for x in (p, out, side, along))
             if wide > 2 * r:
-                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(sides // 2, 3))
+                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(round_ // 2, 3))
                 c = np.r_[np.c_[h - r + r * np.cos(t), r * np.sin(t)], np.c_[-h + r - r * np.cos(t), r * np.sin(-t)]]
                 w = np.r_[np.c_[np.cos(t), np.sin(t)], np.c_[-np.cos(t), np.sin(-t)]]
                 c, w = np.r_[[[0, -r]], c], np.r_[[[0, -1]], w]
             else:
-                t = np.arange(sides) * 2 * np.pi / sides - np.pi / 2
+                t = np.arange(round_) * 2 * np.pi / round_ - np.pi / 2
                 c = w = np.c_[np.cos(t), np.sin(t)]
                 c = c * r
             n, k = len(p), len(c)

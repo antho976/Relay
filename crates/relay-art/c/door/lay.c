@@ -89,6 +89,64 @@ static void crowded(Door *d, const Mesh *of, const Layout *l, Flags on, UvAsk as
         (double)l->said.coverage * 100., l->said.pieces, wide, margin, ask.margin, by));
     mem_close(&own);
 }
+/// The same pieces with as many pixels, those narrower across the grain and as much longer along it: wood, brushed steel and straw change within a millimetre across and hardly in
+/// a centimetre along, and square pixels fine enough for the one are wasted on the other. A piece whose grain runs every way, or out of it as at a board's end, stays as it is.
+static void grained(const Mesh *of, Layout *l, const ImportArray *way, UvAsk ask, unsigned threads) {
+    static const float BY = 1.7f;                   // so a pixel is 2.9 times as long as wide, which shows nowhere even on what has no grain after all
+    Mem own;
+    mem_open(&own);
+    const size_t n = l->said.pieces;
+    typedef struct { double x, y, all, laid, flat; } Runs;
+    LIST(Runs, Running);
+    Running r = {0};
+    SIZED(&own, r, n);
+    FILL(r, (Runs){0});
+    LIST(V2s, Corners);
+    Corners at = {0};
+    SIZED(&own, at, n);
+    for (size_t i = 0; i < n; i++) at.p[i] = (V2s){0};
+    for (size_t f = 0; f < faces_of(of); f++) {
+        if (l->piece.p[f] == NONE) continue;
+        Runs *x = &AT(r, l->piece.p[f]);
+        const V2 *q = &AT(l->flat, f * 3), *u = &AT(l->uv, f * 3);
+        const D3 p = wide(AT(of->at, AT(of->corners, f * 3))), a = dsub(wide(AT(of->at, AT(of->corners, f * 3 + 1))), p), b = dsub(wide(AT(of->at, AT(of->corners, f * 3 + 2))), p);
+        D3 w = d3(import_at(way, f, 0, 0), import_at(way, f, 0, 1), import_at(way, f, 0, 2));
+        const double ax = (double)(q[1].c[0] - q[0].c[0]), ay = (double)(q[1].c[1] - q[0].c[1]), bx = (double)(q[2].c[0] - q[0].c[0]), by = (double)(q[2].c[1] - q[0].c[1]), flat = fabs(ax * by - ay * bx);
+        x->flat += flat; x->all += flat;
+        x->laid += fabs((double)(u[1].c[0] - u[0].c[0]) * (double)(u[2].c[1] - u[0].c[1]) - (double)(u[1].c[1] - u[0].c[1]) * (double)(u[2].c[0] - u[0].c[0]));
+        const double aa = ddot(a, a), ab = ddot(a, b), bb = ddot(b, b), det = aa * bb - ab * ab, long_ = dlen(w);
+        if (!(det > 1e-12 * aa * bb) || !(long_ > 0.)) continue;
+        w = dmul(w, 1. / long_);
+        const double wa = ddot(w, a), wb = ddot(w, b), s = (wa * bb - wb * ab) / det, t = (wb * aa - wa * ab) / det, gx = s * ax + t * bx, gy = s * ay + t * by;
+        x->x += flat * (gx * gx - gy * gy); x->y += flat * 2. * gx * gy;
+    }
+    for (size_t f = 0; f < faces_of(of); f++) {
+        if (l->piece.p[f] == NONE) continue;
+        const Runs *x = &AT(r, l->piece.p[f]);
+        const bool runs = hypot(x->x, x->y) > .5 * x->all;
+        const float turn = runs ? (float)(.5 * atan2(x->y, x->x)) : 0.f, c = cosf(turn), s = sinf(turn), along = runs ? 1.f / BY : 1.f, across = runs ? BY : 1.f;
+        for (size_t k = 0; k < 3; k++) {
+            const V2 q = AT(l->flat, f * 3 + k);
+            const float a = (q.c[0] * c + q.c[1] * s) * along, b = (q.c[1] * c - q.c[0] * s) * across;
+            PUSH(&own, AT(at, l->piece.p[f]), ((V2){{a * c - b * s, a * s + b * c}}));
+        }
+    }
+    Shapes shapes = {0};
+    for (size_t i = 0; i < n; i++) PUSH(&own, shapes, uv_shape(&own, at.p[i], (float)sqrt(r.p[i].laid / most(r.p[i].flat, 1e-30))));
+    const PackedUp put = uv_packed(&own, shapes, ask.size, ask.margin, 0.f, threads);
+    Ids next = {0};
+    SIZED(&own, next, n);
+    FILL(next, 0);
+    for (size_t f = 0; f < faces_of(of); f++) {
+        const uint32_t i = l->piece.p[f];
+        if (i == NONE) continue;
+        const float by = put.scale * (float)sqrt(AT(r, i).laid / most(r.p[i].flat, 1e-30));
+        for (size_t k = 0; k < 3; k++) AT(l->uv, f * 3 + k) = uv_place(&AT(put.puts, i), AT(at.p[i], AT(next, i)++), by);
+    }
+    l->said.density *= put.scale;                   // of what it was: the pieces came as large as they lay
+    l->said.coverage = put.fill;
+    mem_close(&own);
+}
 const char *door_unwrap(Door *d) {
     Mem *m = d->m;
     Mesh *of = &d->in.p[0].mesh;
@@ -113,7 +171,10 @@ const char *door_unwrap(Door *d) {
     const bool own = mesh_layer(of, "normal") != NULL;
     if (!own) (void)mesh_give(m, of, "normal", BY_CORNER, &(Data){.kind = OF_V3, .v3 = door_ways_of(m, of, 50., d->threads)});
     const UvAsk ask = {.size = size, .margin = (uint32_t)margin, .tubes = true};
-    const Layout l = laid(m, of, on, ask, dense, d->threads);
+    const ImportArray *way = door_array(m, &d->in.p[0], "along", faces_of(of), 1, 3, &why);
+    if (why) return why;
+    Layout l = laid(m, of, on, ask, dense, d->threads);
+    if (way) grained(of, &l, way, ask, d->threads);
     door_give(d, "uv", l.uv.p, faces_of(of), 3, 2, 'f', 4);
     if (!own) door_give(d, "n", mesh_layer(of, "normal")->data.v3.p, faces_of(of), 3, 3, 'f', 4);
     door_give(d, "piece", l.piece.p, faces_of(of), 1, 1, 'u', 4);
@@ -123,7 +184,7 @@ const char *door_unwrap(Door *d) {
         const BakeFlaws w = bake_overlaid(m, &model, bake_raster(m, &l, size, 0, d->threads, &twice), size, NULL);
         flawed(d, &w);
     }
-    if (own || !crumbled(d, of, &l, on, ask, dense)) crowded(d, of, &l, on, ask, dense);
+    if (!way && (own || !crumbled(d, of, &l, on, ask, dense))) crowded(d, of, &l, on, ask, dense);
     if (l.said.blunt > .02f) {
         const size_t c = (size_t)l.said.blunt_at * 3;
         const V3 q = AT(of->at, AT(of->corners, c));
