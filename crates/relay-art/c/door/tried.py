@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import numpy as np
@@ -2050,6 +2051,24 @@ def keeps_(p):
     time.sleep(.0005)
     return np.linalg.norm(kept_["p"], axis=1) - .1
 told("a field that keeps something of its own is right", np.array_equal(ra.surface(keeps_, (-.12,) * 3, (.12,) * 3, .002).v, ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12,) * 3, (.12,) * 3, .002).v))
+# Found every time, not when two threads happen to meet: a shape that came out wrong once in fifty is never traced back to this.
+room_, turns_, lock_ = np.zeros((1 << 17, 3)), [0], threading.Lock()
+def one_line(p): kept_["p"] = p; return (kept_["p"] ** 2).sum(1)
+def one_room(p): np.multiply(p, 2, out=room_[:len(p)]); return room_[:len(p)].sum(1)
+def counts_(p): turns_[0] += 1; return p.sum(1)
+def locks_(p):
+    with lock_:
+        kept_["p"] = p
+        return kept_["p"].sum(1)
+two_ = [(far_[:65536],), (far_[65536:131072],)]
+for f_, free_ in ((keeps_, False), (one_line, False), (one_room, False), (counts_, True), (locks_, True), (lambda p: p.sum(1), True)):
+    told(f"{f_.__name__} {'may' if free_ else 'may not'} run beside itself", all(ra._beside_itself(f_, two_) == free_ for _ in range(5)))
+def late_(p):
+    if threading.current_thread() is not threading.main_thread():
+        raise ValueError("beside itself")
+    return p.sum(1)
+was_ = [True]
+told("one that fails only beside itself is done again alone", np.array_equal(np.concatenate(ra._at_once(late_, two_, was_)), far_[:131072].sum(1)) and was_ == [False], was_)
 
 
 # What a maker gets wrong is told, and what is well is not.

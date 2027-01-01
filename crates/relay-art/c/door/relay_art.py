@@ -3188,14 +3188,74 @@ _LOT = 1 << 16                   # places at a time: what numpy works on stays n
 _turn_of = threading.RLock()
 
 
+def _same_sums(a, b):
+    a, b = ([np.asarray(y) for y in (x if isinstance(x, tuple) else (x,))] for x in (a, b))
+    return len(a) == len(b) and all(np.array_equal(x, y, equal_nan=x.dtype.kind == "f" and y.dtype.kind == "f") for x, y in zip(a, b))
+
+
+def _beside_itself(f, lots):
+    """Whether f gives the same when it runs twice at once: a few places of two lots, by two threads that take turns after each single step of the maker's own code. So what one call writes down and
+    reads again the other has written over in between, every time; left to themselves they meet only now and then, and what comes of it is a wrong shape that nothing tells of."""
+    few = [tuple(a[:k] for a in x) for x, k in zip((lots[0], [a[::-1] for a in lots[1]]), (131, 127))]
+    try:
+        alone = [f(*x) for x in few]
+    except Exception:
+        return True                 # so few are not enough for it: the first whole lots tell
+    ours = (__file__, os.path.dirname(os.__file__) + os.sep, os.path.dirname(np.__file__) + os.sep, "<frozen")
+    turn, now = threading.Condition(), types.SimpleNamespace(who=0, left=6000, late=0, done=[False, False])
+    o, where = [None, None], [contextvars.copy_context() for _ in few]
+
+    def steps(me):
+        def one(frame, what, _):
+            frame.f_trace_opcodes = True            # again: said only as it is entered, Python tells of no steps the first time
+            if what == "opcode" and now.left > 0 and not now.done[1 - me]:
+                with turn:
+                    now.left -= 1
+                    now.who = 1 - me
+                    turn.notify_all()
+                    # The other may be at something long, or wait for a lock of the maker's that this one has.
+                    if not turn.wait_for(lambda: now.who == me or now.done[1 - me] or now.left <= 0, .1):
+                        now.late += 1
+                        now.left = 0 if now.late > 1 else now.left
+            return one
+
+        def enters(frame, what, _):
+            if frame.f_code.co_filename.startswith(ours):
+                return None
+            frame.f_trace_opcodes = True
+            return one
+        return enters
+
+    def runs(me):
+        _mine.share = 1
+        sys.settrace(steps(me))
+        try:
+            o[me] = (f(*few[me]),)
+        except Exception:
+            pass
+        finally:
+            sys.settrace(None)
+            with turn:
+                now.done[me] = True
+                turn.notify_all()
+    both = [threading.Thread(target=where[i].run, args=(runs, i), daemon=True) for i in (0, 1)]
+    for x in both:
+        x.start()
+    for x in both:
+        x.join()
+    return all(x is not None and _same_sums(x[0], y) for x, y in zip(o, alone))
+
+
 def _at_once(f, lots, known):
-    """f(*lot) of each, in their order: on all threads, for numpy lets others work while it reckons. An f that writes down something of its own between two lines of it, and so gives other numbers
-    when it runs beside itself, is found at the first time and runs alone from then on: known, a list, keeps which."""
+    """f(*lot) of each, in their order: on all threads, for numpy lets others work while it reckons. An f that writes down something of its own between two steps of it, and so gives other numbers
+    when it runs beside itself, is found before the first time and runs alone: known, a list, keeps which."""
     try:
         threads = 1 if len(lots) < 2 or getattr(_mine, "share", 0) else _sums()[1]
     except Wrong:
         threads = 1
     many = min(threads, len(lots), 8)
+    if many > 1 and not known and not _beside_itself(f, lots):
+        known.append(False)
     if many < 2 or known == [False]:
         return [f(*x) for x in lots]
 
@@ -3206,15 +3266,18 @@ def _at_once(f, lots, known):
         jobs = [on.submit(contextvars.copy_context().run, one, x) for x in lots]
         try:
             o = [x.result() for x in jobs]
-        except BaseException:
+        except Exception:
+            o = None
+        finally:
             for x in jobs:
                 x.cancel()
-            if known:
-                raise
-            o = None
+    if o is None and known:
+        # What is wrong with it is wrong alone too; if it is not, it is not to run beside itself.
+        o = [f(*x) for x in lots]
+        known[:] = [False]
     if not known:
         again = f(*lots[1])
-        same = o is not None and all(np.array_equal(a, b, equal_nan=np.asarray(a).dtype.kind == "f") for a, b in zip(*((x if isinstance(x, tuple) else (x,)) for x in (o[1], again))))
+        same = o is not None and _same_sums(o[1], again)
         known.append(same)
         if not same:
             return [f(*x) for x in lots]
