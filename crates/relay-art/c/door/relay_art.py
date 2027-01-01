@@ -202,14 +202,18 @@ def _drawn_out(v, f, uv):
     return None
 
 
-def _break(x, y, rim, of, seed, rough):
-    """How high a break stands over its plane, all in how thick the thing is there (half of it): at places (x, y) of a section whose edge lies at `rim` that way."""
+def _break(x, y, rim, of, seed, rough, old, many):
+    """How high a break stands over its plane, all in how thick the thing is there (half of it): at the places (x, y) of a square of many x many over a section whose edge lies
+    at `rim` that way. And 0..1, how far each of them lies in what is inside: a horn's bone, a tooth's dentine, a bone's spongy part."""
     rg = np.random.default_rng(seed)
     far, turn = np.hypot(x, y), np.arctan2(y, x)
+    cell = float(np.abs(y[1] - y[0]))
     u = np.minimum(far / rim, 1)                                            # 0 in the middle, 1 at the edge, and past that as at the edge
     x, y = u * rim * np.cos(turn), u * rim * np.sin(turn)
     lean = rg.uniform(0, 2 * np.pi)
     s, t = x * np.cos(lean) + y * np.sin(lean), y * np.cos(lean) - x * np.sin(lean)
+    round_ = np.stack([np.cos(turn), np.sin(turn)])
+    new = 1 - old
 
     def n(size, k, octaves=1, a=x, b=y):
         size = size if np.ndim(size) else (size, size)
@@ -218,45 +222,90 @@ def _break(x, y, rim, of, seed, rough):
     def step(a, b, v):
         v = np.clip((v - a) / (b - a), 0, 1)
         return v * v * (3 - 2 * v)
-    round_ = np.stack([np.cos(turn), np.sin(turn)])
 
     def along(size, k):                                                     # goes by the way round alone
         return n(size, k, 2, round_[0], round_[1])
-    if of == "horn":
-        # A slope, and on its high side a tongue that tore out along the fibres; in layers, each of which let go at a height of its own.
-        h = .38 * s + .55 * step(.35, .95, s + .18 * along(.35, 1)) * (.7 + .5 * n(.22, 2))
-        layer = u * 3.6 + .8 * n(.6, 3, 2)
-        k = np.floor(layer)
-        jag = np.stack([round_[0] + k * 3.7, round_[1] - k * 1.9])
-        level = n(.42, 4, 2, jag[0], jag[1]) * .45 + n(.13, 5, 1, jag[0], jag[1]) * .13
-        h = h + level * step(.3, .6, u) + .05 * n(.13, 6, 2) + .015 * n(.045, 7)
-        core = .5 + .1 * along(.6, 8)
-        h = h - step(core + .05, core - .05, u) * (.22 + .12 * n(.12, 9, 2) + .05 * np.abs(n(.05, 10)))
-        cracks, deep, wide, bites = 6, 1.3, .035, 4
+
+    def off(a):                                                             # how far round from there, in radians
+        return np.angle(np.exp(1j * (turn - a)))
+
+    def worn(h, much):                                                      # evened as far as that
+        turns = int(round((much / cell) ** 2 * 2))
+        h = h.reshape(many, many)
+        for _ in range(min(turns, 400)):
+            h = np.pad(h, 1, "edge")
+            h = (h[:-2] + 2 * h[1:-1] + h[2:]) / 4
+            h = (h[:, :-2] + 2 * h[:, 1:-1] + h[:, 2:]) / 4
+        return h.reshape(-1)
+    if of in ("horn", "claw"):
+        # Blunt: a shell that gave way in a few low steps, its edge torn short, round a rough core of bone that lies a little lower.
+        less = .6 if of == "claw" else 1
+        edge = (.56 if of == "horn" else .36) + .07 * along(.5, 1) + .03 * n(.16, 2, 2)
+        core = step(edge + .025, edge - .025, u)
+        fibre = n(.035, 3, 2)
+        h = .16 * s + .10 * n(.8, 4, 2)
+        for i in range(3):                                                  # steps across it
+            a = rg.uniform(0, 2 * np.pi)
+            q = x * np.cos(a) + y * np.sin(a) + .16 * n(.45, 50 + i, 2) + .02 * fibre - rg.uniform(.05, .6)
+            h = h + rg.uniform(.07, .16) * rg.choice([-1, 1]) * step(-.02, .02, q) * (1 - .6 * core)
+        shell = np.zeros(len(x))
+        for i in range(2):                                                  # the layers of the shell end at heights of their own
+            q = u - (edge + (1 - edge) * (.34 + .33 * i)) + .05 * n(.3, 60 + i, 2)
+            shell = shell + step(-.012, .012, q) * (.02 + .17 * n(.6, 62 + i) + .06 * np.round(2.5 * n(.28, 64 + i, 2)) / 2.5)
+        shell = shell + new * (.035 * fibre + .025 * along(.06, 5) * step(.75, 1, u)) + .02 * n(.12, 6, 2)
+        near, _, which = cells(np.float32(np.stack([x + .02 * n(.06, 12), y + .02 * n(.06, 13), np.full(len(x), .37 * seed)], 1)), .085)
+        bone = -.08 + .06 * n(.35, 7, 2) + .03 * n(.1, 8, 2) + .02 * n(.035, 10) - .09 * step(.42, .22, near / (.35 + .9 * which)) * step(.25, .4, which)
+        h = h + shell * (1 - core) + bone * core
+        h = h - .10 * np.exp(-((u - edge - .02) / .025) ** 2) * step(-.1, .25, along(.7, 11))      # where the shell came off the bone
+        for i in range(3):                                                  # a flake left standing, one that went
+            a, wide, in_ = rg.uniform(0, 2 * np.pi), rg.uniform(.16, .34), rg.uniform(.80, .9)
+            q = 1 - (np.abs(off(a)) / wide) ** 1.5 + .25 * fibre
+            h = h + less * (1 - .85 * old) * rg.uniform(.12, .32) * np.clip(q, 0, 1) * step(in_ - .015, in_ + .015, u + .02 * n(.2, 70 + i))
+            a, wide, in_ = rg.uniform(0, 2 * np.pi), rg.uniform(.22, .5), rg.uniform(.78, .92)
+            q = 1 - (np.abs(off(a)) / wide) ** 2 + .12 * fibre
+            h = h - less * (1 - .5 * old) * rg.uniform(.2, .55) * np.clip(q, 0, 1) * step(in_ - .02, in_ + .02, u + .03 * n(.2, 80 + i))
+        cracks, deep, wide, blunt = (5, 1.3, .022, .34) if of == "horn" else (3, .9, .018, .34)
     elif of == "tooth":
-        # A shell: smooth, hollow towards one side, with faint ripples round where the blow fell.
-        blow = np.hypot(s - 1.1, t - .2 * rg.normal())
-        h = -.62 * s + .30 * s * s - .16 * t * t + .1 * n(.9, 1, 2) + .018 * np.sin(blow * 21 + 2 * n(.6, 2)) * step(2.0, .5, blow) + .012 * n(.06, 3, 2)
-        h = h - .18 * step(.10, .0, s + .55 + .25 * n(.4, 4)) - step(.17, .09, np.hypot(x - .04, y + .03) * (1 + .25 * n(.2, 5))) * .7
-        h = h + .05 * step(.84, .9, u + .03 * along(.25, 6))                 # the hard coat stands over what is under it
-        cracks, deep, wide, bites = 4, 1.1, .02, 5
+        # A shell: smooth, hollow towards one side, with faint ripples round where the blow fell, sharp at its edge.
+        blow = np.hypot(s - 1.15, t - .2 * rg.normal())
+        h = -.55 * s + .34 * s * s - .18 * t * t + .07 * n(.9, 1, 2) + .016 * np.sin(blow * 19 + 2 * n(.6, 2)) * step(1.9, .5, blow) + .005 * n(.06, 3, 2) * new
+        edge = .895 + .035 * along(.7, 6)
+        core = step(edge + .012, edge - .012, u)
+        h = h - .045 * core - .07 * step(.11, .05, np.hypot(x - .04, (y + .03) * .7) * (1 + .5 * n(.15, 5)))      # the hard coat stands over what is under it; the nerve
+        h = h - .13 * step(.02, -.02, s + .62 + .2 * n(.4, 4))                # the lip at its far side, where it let go
+        for i in range(3):                                                  # chips out of the edge
+            a, wide = rg.uniform(0, 2 * np.pi), rg.uniform(.1, .28)
+            h = h - rg.uniform(.08, .25) * np.clip(1 - (off(a) / wide) ** 2 - ((1 - u) / .16) ** 2, 0, 1) ** .7
+        cracks, deep, wide, blunt = 3, .7, .011, .30
     else:
-        # A long spiral edge round the marrow.
-        h = .75 * np.sin(turn - lean) * u + .5 * along(.45, 1) * u + .28 * np.abs(along(.16, 2)) * u + .06 * n(.1, 3, 2) + .02 * n(.035, 4)
-        core = .58 + .08 * along(.5, 5)
-        h = h - step(core + .04, core - .06, u) * (1.1 + .3 * np.abs(n(.1, 6)) + .25 * n(.2, 7))
-        cracks, deep, wide, bites = 5, 1.5, .03, 3
+        # A hard wall broken in long slants and points, round a honeycomb that lies deeper.
+        edge = .72 + .05 * along(.5, 5) + .02 * n(.15, 11)
+        core = step(edge + .02, edge - .02, u)
+        slant = .6 * np.sin(turn - lean) + .35 * n(.9, 1, 1, round_[0], round_[1]) + .03 * along(.12, 14)
+        for i in range(3):                                                  # points: up slowly, down at once
+            a, wide = rg.uniform(0, 2 * np.pi), rg.uniform(.35, .8)
+            q = off(a) * rg.choice([-1, 1]) / wide
+            slant = slant + rg.uniform(.15, .45) * np.where(q > 0, np.clip(1 - q, 0, 1), step(-.10, 0, q))
+        wall = slant + .5 * (1 - u) * n(.8, 15, 1, round_[0], round_[1]) + .022 * n(.12, 3, 2) + .012 * n(.045, 4)
+        near, _, _ = cells(np.float32(np.stack([x, y, np.full(len(x), .37 * seed)], 1)), .07)
+        near2, next2, _ = cells(np.float32(np.stack([x + .03 * n(.1, 12), y + .03 * n(.1, 13), np.full(len(x), .11 * seed)], 1)), .13)
+        comb = .45 * slant - .22 + .10 * n(.4, 6, 2) + .03 * n(.09, 7) - .17 * step(.10, .34, next2 - near2 + .12 * n(.1, 8)) - .04 * step(.5, .2, near)
+        h = wall * (1 - core) + np.minimum(comb, .45 * slant - .20 + .08 * n(.4, 6, 2)) * core
+        cracks, deep, wide, blunt = 4, 1.4, .02, .3
+    for i in range(cracks):                                                 # down from the rim along the thing, and a little way in
+        a, long_, in_ = rg.uniform(0, 2 * np.pi), rg.uniform(.35, 1), rg.uniform(.12, .5)
+        q = np.abs(off(a) - .08 * n(.16, 30 + i)) * u
+        open_ = wide * (.5 + .5 * long_) * step(1 - in_, 1, u)
+        h = h - deep * long_ * (1 - .4 * old) * np.clip(1 - q / np.maximum(open_, 1e-9), 0, 1) * step(1 - in_, 1, u)
     h = h * rough
-    for _ in range(bites):
-        a, wide_, much = rg.uniform(0, 2 * np.pi), rg.uniform(.12, .32), rg.uniform(.1, .32)
-        d = np.hypot((u - 1.02) / .3, np.angle(np.exp(1j * (turn - a))) / wide_) + .25 * n(.15, 20)
-        h = h - much * rough * step(1, .25, d)
-    for i in range(cracks):
-        a, long_, in_ = rg.uniform(0, 2 * np.pi), rg.uniform(.35, 1), rg.uniform(.3, .75)
-        off = np.abs(np.angle(np.exp(1j * (turn - a - .10 * n(.16, 30 + i) * np.ones(len(x)))))) * u
-        open_ = wide * (.4 + .6 * long_) * step(1 - in_, 1, u)
-        h = h - deep * long_ * rough * np.clip(1 - off / np.maximum(open_, 1e-9), 0, 1) * step(1 - in_, 1, u)
-    return h
+    if old > 0:
+        # Rubbed for years: what stands goes first, and the edge goes round.
+        h = worn(np.minimum(h, worn(h, .22 * old) + .10 * new + .02), .05 * old)
+        w = np.clip((u - .5) / .5, 0, 1)
+        h = h - blunt * old * (1 - np.sqrt(np.maximum(1 - w * w, 0)))
+        if of != "tooth":                                                   # dry, and it has begun to flake
+            h = h + old * (.016 * n(.11, 90, 3) + .009 * n(.03, 91, 2) - .02 * step(.3, .5, n(.13, 92, 2)))
+    return h, core
 
 
 def _begins_again(name, x, of, fine, others=()):
@@ -1047,17 +1096,20 @@ class Mesh:
         run.__name__ = name
         return run
 
-    def snap(self, at, way, of=None, seed=1, rough=1., grain=None, fine=None, mat=None):
-        """Broken off at `at`, all past it towards `way` gone, before fewer() and unwrap(). of= "horn" "tooth" "bone", left out by the name of its stuff there: horn tears in steps round a pithy core and
-        leaves a tongue on one side, a tooth parts in a smooth slanting shell round its pulp, bone in long sharp edges round its marrow; all with cracks down from the rim and bites out of it.
-        rough: 1 as it mostly is, 0.3 nearly even, 2 wild; seed: another break; fine: metres between its points. o.broken: 1 by point where the break is, for your paint (paler, matt, dirt in it).
+    def snap(self, at, way, of=None, old=0., seed=1, rough=1., grain=None, fine=None, mat=None):
+        """Broken off at `at`, all past it towards `way` gone, before fewer() and unwrap(). of= "horn" "claw" "tooth" "bone", left out by the name of its stuff there: horn breaks blunt, a shell in
+        low steps with torn flakes round a rough core of bone, a claw with less bone in it; a tooth in a smooth slanting hollow with a sharp edge, dentine inside a rim of enamel; bone in points, honeycomb within; cracks run down from the rim.
+        old: 0 broken today .. 1 long ago, worn round. rough: 1 as it mostly is, 0.3 nearly even, 2 wild; seed: another break; fine: metres between its points.
+        o.broken: 1 by point where the break is, o.core: 1 where that is bone or dentine, for your paint; colours it has go on over the break so: paler within, old ones dark. An open root stays open.
         of="stone", or grain="x": as a solid's snap, of stone and of wood."""
-        known = {"horn": ("horn", "claw", "talon", "antler", "hoof", "beak", "nail"), "tooth": ("tooth", "teeth", "fang", "tusk", "ivory"), "bone": ("bone", "skull", "rib")}
+        known = {"claw": ("claw", "talon", "hoof", "beak", "nail"), "horn": ("horn", "antler"), "tooth": ("tooth", "teeth", "fang", "tusk", "ivory"), "bone": ("bone", "skull", "rib")}
         at, way = _f64(at).reshape(-1), _f64(way).reshape(-1)
         if at.shape != (3,) or way.shape != (3,) or not np.isfinite([at, way]).all() or not np.linalg.norm(way) > 0:
             raise Wrong("snap: at is a place on the axis of the thing, (x, y, z), and way where what goes lies from there", "m.snap(line[60], line[62] - line[58])")
         if of is not None and of not in (*known, "stone"):
-            raise Wrong(f"snap: of is {of!r}", 'of= "horn" "tooth" "bone" "stone"; grain="x" for wood')
+            raise Wrong(f"snap: of is {of!r}", 'of= "horn" "claw" "tooth" "bone" "stone"; grain="x" for wood')
+        if not 0 <= old <= 1:
+            raise Wrong(f"snap: old is {old!r}", "0 broken today .. 1 worn round since long ago")
         if self.bones is not None:
             raise Wrong("snap: it has bones, and the break has none", "snap() first, then the bones")
         way = way / np.linalg.norm(way)
@@ -1078,7 +1130,17 @@ class Mesh:
         rings = _pieces(w[on], w.max() + 1)[w[on][:, 0]]
         c = v[f[on]].mean(1)
         far = np.linalg.norm(c - at, axis=1)
-        ring = on[rings == rings[far.argmin()]]
+        side = np.cross(way, np.eye(3)[np.abs(way).argmin()])
+        side /= np.linalg.norm(side)
+        up = np.cross(way, side)
+        # The one that goes round `at`, not a rib of the horn that the plane touches too.
+        _, which = np.unique(rings, return_inverse=True)
+        which = which.reshape(-1)
+        sector = ((np.arctan2((c - at) @ up, (c - at) @ side) / (2 * np.pi) + 1) * 12).astype(int) % 12
+        seen = np.zeros((which.max() + 1, 12), bool)
+        seen[which, sector] = True
+        round_it = seen.sum(1)[which] >= 9
+        ring = on[which == which[np.where(round_it | ~round_it.any(), far, np.inf).argmin()]]
         whole = _pieces(w, w.max() + 1)[w[:, 0]]
         own = whole == whole[ring[0]]
         name = self.mats[int(np.asarray(self.mat)[ring[0]])] if len(self.mats) else ""
@@ -1093,9 +1155,6 @@ class Mesh:
             cut.append(a[k, i] + (a[k, j] - a[k, i]) * (b[k, i] / (b[k, i] - b[k, j]))[:, None])
         cut = np.concatenate(cut)
         mid = (cut.min(0) + cut.max(0)) / 2
-        side = np.cross(way, np.eye(3)[np.abs(way).argmin()])
-        side /= np.linalg.norm(side)
-        up = np.cross(way, side)
         x, y = (cut - mid) @ side, (cut - mid) @ up
         turn, far = np.arctan2(y, x), np.hypot(x, y)
         bins = 72
@@ -1105,13 +1164,14 @@ class Mesh:
         has = np.flatnonzero(rim > 0)
         rim = np.interp(np.arange(bins), has, rim[has], period=bins)
         r, most = float(np.sqrt((rim ** 2).mean())), float(rim.max())
-        cell = fine or r / 60
+        cell = fine or r / 80
         if not (cell > 0 and most / cell < 700):
-            raise Wrong(f"snap: fine is {fine!r}, and it is metres between the points of the break", f"some {r / 60:.2g}")
+            raise Wrong(f"snap: fine is {fine!r}, and it is metres between the points of the break", f"some {r / 80:.2g}")
         n = int(np.ceil(1.3 * most / cell))
         g = np.arange(-n, n + 1) * cell
         x, y = (q.reshape(-1) for q in np.meshgrid(g, g, indexing="ij"))
-        h = _break(x / r, y / r, np.interp(np.arctan2(y, x) / (2 * np.pi) * bins - .5, np.arange(bins), rim, period=bins) / r, of, int(seed), float(rough)) * r
+        h, core = _break(x / r, y / r, np.interp(np.arctan2(y, x) / (2 * np.pi) * bins - .5, np.arange(bins), rim, period=bins) / r, of, int(seed), float(rough), float(old), len(g))
+        h = h * r
         # No needle of a single point: a mesh has none to spare for it.
         h = np.pad(h.reshape(len(g), -1), 2, "edge")
         for _ in range(2):
@@ -1131,7 +1191,27 @@ class Mesh:
         block = Mesh(np.float32(p), np.concatenate([under, under[:, ::-1] + many * many, np.stack([edge[:, 0], edge[:, 1], q[:, 1]], 1), np.stack([edge[:, 0], q[:, 1], q[:, 0]], 1)]), mat="Broken_")
         if self.c is not None:
             block.c = np.tile(self._shades()[f[ring]].reshape(-1, 3).mean(0).astype(np.uint8), (len(p), 1))
-        o = _make([self if own.all() else self._only(own), ".cut(", block, ")"], mat, True, False)
+        one_ = self if own.all() else self._only(own)
+        # An open root, as of a horn set into the skin, is shut for the saw and open again after it.
+        g = w if own.all() else w[own]
+        e = np.concatenate([g[:, [0, 1]], g[:, [1, 2]], g[:, [2, 0]]])
+        way_, back = e @ np.int64([w.max() + 1, 1]), e[:, ::-1] @ np.int64([w.max() + 1, 1])
+        open_ = np.flatnonzero(~np.isin(way_, back))
+        if len(open_):
+            e = np.concatenate([one_.f[:, [0, 1]], one_.f[:, [1, 2]], one_.f[:, [2, 0]]])[open_]
+            hole = np.unique(_pieces(np.c_[w_ := np.concatenate([g[:, [0, 1]], g[:, [1, 2]], g[:, [2, 0]]])[open_], w_[:, 0]], w.max() + 1)[w_[:, 0]], return_inverse=True)[1].reshape(-1)
+            # Only what the saw does not reach: a hole there is a fault to be told of.
+            q = v[e[:, 0]] - mid
+            z_, x_ = q @ way, np.maximum(np.abs(q @ side), np.abs(q @ up))
+            if ((z_ < h.min()) | (z_ > high) | (x_ > 1.3 * most)).all():
+                k = np.bincount(hole)
+                c_ = np.stack([np.bincount(hole, v[e[:, 0], i]) for i in range(3)], 1) / k[:, None]
+                lid = np.stack([e[:, 1], e[:, 0], len(self.v) + hole], 1)
+                one_ = one_.copy(v=np.concatenate([self.v, np.asarray(c_, self.v.dtype)]), f=np.concatenate([one_.f, lid]), mat=np.concatenate([np.asarray(one_.mat), np.full(len(lid), len(one_.mats))]), n=None, shapes={}, **{"c": None if self.c is None else np.concatenate([self.c, self.c[:1].repeat(len(k), 0)]), "uv": None if one_.uv is None else np.concatenate([one_.uv, np.zeros((len(lid), 3, 2), one_.uv.dtype)])})
+                one_.mats = [*one_.mats, "Lid_"]
+        o = _make([one_, ".cut(", block, ")"], mat, True, False)
+        if "Lid_" in o.mats:
+            o = o._only(np.asarray(o.mat) != o.mats.index("Lid_"))
         # By the block's own stuff it is known what the break made.
         new = np.asarray([k.startswith("Broken_") for k in o.mats])[np.asarray(o.mat)]
         _, one = np.unique(o.v, axis=0, return_inverse=True)
@@ -1145,18 +1225,43 @@ class Mesh:
             raise Wrong(f"snap: nothing of it is left behind the break at {at.round(4).tolist()}", "way= from there to the end that goes")
         if name in o.mats:
             o.mat = np.where(new, o.mats.index(name), o.mat)
-        o.mats, o.mat = [k for k in o.mats if not k.startswith("Broken_")], np.asarray([sum(not k.startswith("Broken_") for k in o.mats[:i]) for i in range(len(o.mats))])[o.mat]
+        ours = ("Broken_", "Lid_")
+        o.mats, o.mat = [k for k in o.mats if not k.startswith(ours)], np.asarray([sum(not k.startswith(ours) for k in o.mats[:i]) for i in range(len(o.mats))])[o.mat]
         o, new = o._only(~gone), new[~gone]
         used, to = np.unique(o.f, return_inverse=True)
         mark = np.zeros(len(o.v), np.float32)
         mark[o.f[new]] = 1
         mark = mark[used]
+        q = (_f64(o.v)[used] - mid) @ np.stack([side, up], 1)
+        q = np.clip(np.round(q / cell).astype(int) + n, 0, 2 * n)
+        q = q[:, 0] * (2 * n + 1) + q[:, 1]
+        core = np.where(mark > 0, core[q], 0).astype(np.float32)
+        if o.c is not None:
+            # What lies deep in it is darker: pores, cracks, and in an old one the dirt that stays there.
+            on = mark > 0
+            flat = h.reshape(2 * n + 1, -1)
+            k = max(int(round(.12 * r / cell)), 1)
+            flat = np.pad(flat, k, "edge").cumsum(0).cumsum(1)
+            flat = np.pad(flat, ((1, 0), (1, 0)))
+            e = 2 * k + 1
+            deep = (flat[e:, e:] - flat[:-e, e:] - flat[e:, :-e] + flat[:-e, :-e]) / e ** 2 - h.reshape(2 * n + 1, -1)
+            deep = np.clip(deep.reshape(-1)[q[on]] / (.06 * r), -1, 1.5)[:, None]
+            c = _f64(o.c).copy()
+            was = c[used[on], :3]
+            inner = np.array({"horn": (196, 180, 150), "claw": (176, 156, 124), "tooth": (200, 168, 112), "bone": (188, 160, 124)}[of], float)
+            outer = {"horn": .72 * was + .28 * np.array((214, 192, 152)), "claw": .78 * was + .22 * np.array((214, 192, 152)), "tooth": .5 * was + .5 * np.array((236, 228, 208)), "bone": .6 * was + .4 * np.array((226, 214, 190))}[of]
+            outer = outer + .7 * old * (was - outer)
+            p = core[on][:, None]
+            now = outer * (1 - p) + (.25 * was + .75 * inner) * p
+            now = now * (1 - .12 * old) * (1 - p * .38 * old) + (.25 * old) * (np.array((70, 55, 38)) - now) * np.clip(deep + .5, 0, 1)
+            c[used[on], :3] = np.clip(now * (1 - (.16 + .2 * old) * deep), 0, 255)
+            o.c = c.astype(np.asarray(o.c).dtype)
         o = o.copy(v=o.v[used], f=to.reshape(-1, 3), c=None if o.c is None else np.asarray(o.c)[used], shapes={k: np.asarray(x)[..., used, :] for k, x in o.shapes.items()}, whence=tuple(x[used] for x in o.whence))
         if not own.all():
             k = len(o.v)
             o = o + self._only(~own)
-            mark = np.concatenate([mark[:k], np.zeros(len(o.v) - k, np.float32)])
-        o.broken = mark
+            mark, core = (np.concatenate([x[:k], np.zeros(len(o.v) - k, np.float32)]) for x in (mark, core))
+        o.broken, o.core = mark, core
         return o
 
     def drawn_to(self, *photos, far=None, fine=None):
@@ -3776,7 +3881,8 @@ class carve:
         drawn = x
         x, near = down(x, fine)
         if at is not None:
-            self._kept(drawn, x, near, far, fine, at, flat, down)
+            told = self._kept(drawn, x, near, far, fine, at, flat, down)
+        reach = far
         if (far := near > far).any():
             raise Wrong(f"carve: a line does not come to the skin: nearest to {x[far.argmax()].round(4).tolist()} f is {f(x[far][:1])[0]:.3g}", "draw it nearer to the form; f says about how far the skin is")
         n = ways(x, np.maximum(.35 * wide, fine))
@@ -3785,7 +3891,37 @@ class carve:
         thin = np.full(len(x), np.inf)
         for s in (2., 1.4, 1., .7, .4, .2):
             thin = np.where(f(x - n * (s * wide)[:, None]) > 0, .5 * s * wide, thin)
+        if at is not None and not told:
+            self._to_and_fro(drawn, x, n, reach, at, flat)
         return x, n, thin
+
+    def _to_and_fro(self, drawn, x, n, far, at, flat):
+        """Says where lines drawn off the skin come to lie on it in knots: nearest to them is now one form and now the next, with a cleft between. One that goes straight over a lip or a
+        round form is longer than it was drawn too, and right; and of fine lines nobody sees it."""
+        box, bad = float(np.linalg.norm(self.hi - self.lo)), []
+        for a, b in zip(at[:-1], at[1:]):
+            wide = float(far[a]) / 2
+            if flat[a] or b - a < 4:
+                continue
+
+            def turns(p):
+                way = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+                t = np.linspace(0, way[-1], min(max(int(way[-1] / (.6 * wide)), 2), 400) + 1)
+                q, up = (np.stack([np.interp(t, way, y[:, k]) for k in range(3)], 1) for y in (p, n[a:b]))
+                up, v = up[1:-1], np.diff(q, axis=0)
+                u, v = (y - (y * up).sum(1)[:, None] * up for y in (v[:-1], v[1:]))
+                return float(np.degrees(np.abs(np.arctan2((np.cross(u, v) * up).sum(1), (u * v).sum(1))).sum())), way[-1]
+            (much, long), (was, short) = turns(x[a:b]), turns(drawn[a:b])
+            if much - was < 110 or long < 1.2 * short:
+                continue
+            off = x[a:b] - drawn[a:b]
+            aside = np.linalg.norm(off - (off * n[a:b]).sum(1)[:, None] * n[a:b], axis=1)
+            if much - was > 600 or aside.max() > .8 * wide and wide > .008 * box:
+                bad.append((much - was, a + int(aside.argmax())))
+        if bad:
+            bad = [i for _, i in sorted(bad, reverse=True)]
+            far = max(np.linalg.norm(x[i] - drawn[i]) for i in bad)
+            _shown({"wrong": [f"carve: {len(bad)} stroke{'s lie' if len(bad) > 1 else ' lies'} in knots: round {', '.join(str(x[i].round(3).tolist()) for i in bad[:4])}{' ..' if len(bad) > 4 else ''}. Drawn up to {far * 1000:.0f} mm off the skin, they come to lie now on one form and now on the next, with a cleft between. Fix: draw their points on the skin they are to run over, or fill the cleft first"]})
 
     def _kept(self, drawn, x, near, far, fine, at, flat, down):
         """A line goes on over the skin most of it lies on: where its next points found another nearer, a lid, a lip, they are led on from those before them. Into x and near."""
@@ -3846,6 +3982,8 @@ class carve:
         if lost := [l for t in todo for l in t[-1] if l[0] > 2 * t[1] and any((l[2] - l[1]) @ (o[2] - o[1]) < -.5 * l[0] * o[0] for o in t[-1])]:
             much, p, q = max(lost, key=lambda l: l[0])
             _shown({"wrong": [f"carve: a stroke leaps {much * 1000:.1f} mm from the skin at {p.round(4).tolist()} to what lies near it at {q.round(4).tolist()}, and back: a knot. Fix: draw its points on the skin it is to run over"]})
+            return True
+        return False
 
     def _ready(self):
         """All strokes as the sums take them: laid on the skin those that are new, and each on those before it."""
@@ -4882,6 +5020,16 @@ def risen(f, g, at, high, much=None):
     return _Risen(f, g, at, high, much)
 
 
+def lids(f, upper, lower, ball, **more):
+    """Lids round an eye in a skin of yours: opening(f, upper, lower, ball=((x, y, z), r), ..), by the name one looks for. f: your whole head as a function of places, whatever lies within it; what comes back is one too."""
+    return opening(f, upper, lower, ball=ball, **more)
+
+
+def lips(f, upper, lower, into=None, **more):
+    """Lips round a mouth in a skin of yours: opening(f, upper, lower, into=throat, over=, under=, part=, ..), by the name one looks for. f: your whole head as a function of places; what comes back is one too."""
+    return opening(f, upper, lower, into=into, **more)
+
+
 class opening:
     """An opening in a living skin, a field as f is, for surface(), carve(), melt() and further openings: lids, lips, a nostril, an ear's hole, a gill, a wound, a maw.
     o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there.
@@ -5786,6 +5934,22 @@ def melt(a, b, r):
             raise Wrong(f"melt: r is {r if np.ndim(r) == 0 else np.shape(r)}, and it is metres, 0 or more, one number or a function of places")
         return _Melted(a, b, r)
     return _melted(a, b, r)
+
+
+def smin(a, b, r):
+    """The smaller of two, rounded in r metres: melt(), by the name everybody writes it under. Of two functions of places, limb = ra.smin(upper, lower, .01), it knows at what angle they meet, and no ring
+    swells where one limb goes on in the other; of two arrays it is min(a, b) - h**3 * r / 6, as written by hand, and there it does."""
+    return melt(a, b, r)
+
+
+def smax(a, b, r):
+    """The larger of two, rounded in r metres, arrays or functions of places: smax(body, lambda p: -hole(p), .004) is the body with the hole cut out of it, its edge round."""
+    if callable(a) and callable(b):
+        o = melt(lambda p: -a(p), lambda p: -b(p), r)
+        return lambda p: -o(p)
+    if callable(a) or callable(b):
+        raise Wrong(f"smax: {'b' if callable(a) else 'a'} is no function of places, and the other is", "both of them: ra.smax(lambda p: .., lambda p: .., r)(p)")
+    return -melt(-np.asarray(a), -np.asarray(b), r)
 
 
 def _melted(a, b, r):
