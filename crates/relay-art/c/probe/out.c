@@ -16,8 +16,9 @@ enum { LAYERS = 96, SOME = 40, LEAST_FACES = 4 };
 static const float UNDER = .035f, OVER = .012f;                 // how far out and in is looked, of its longest side
 static const double SMALL = 1e-5, ROUND = .7, TIMES = 6.;       // the least patch, of the longest side squared; how much of its rim is under; how much more of it is
 static const float LET_IN = .025f;                              // how far from its edge a piece that is sewn into another lies under it, of the longest side
+static const float STEEP = 4.f;                                 // how much nearer to what it goes through a piece comes by a metre along its own skin, at the most
 static const double LET_MOST = .35;                             // so much of what is under it may lie further in: a puffed sleeve hangs over its own seam
-typedef struct { const ProbeFile *f; const ProbeForm *o; Wide tree; Flags is; Ids under, over; Floats deep; } Outs;
+typedef struct { const ProbeFile *f; const ProbeForm *o; Wide tree; Flags is; Ids under, over; Floats deep; } Outs;     // deep: how far over it, or how far under it what covers it begins
 typedef struct { const Outs *w; uint32_t own; V3 way; bool any; } Met_;
 static const ProbeMat *mat_at(const Outs *w, uint32_t t) { const uint32_t i = AT(w->f->parts, AT(w->f->part, AT(w->o->tri, t))).mat; return i < w->f->mats.n ? &w->f->mats.p[i] : NULL; }
 /// The outside of another layer, and none that one sees through.
@@ -27,6 +28,8 @@ static bool outside(void *of, const Met *h) {
     const ProbeMat *m = mat_at(x->w, h->tri);
     return i != x->own && AT(x->w->is, i) && !(m && (m->clear || m->cut)) && dot(unit(face_way(&x->w->o->mesh, h->tri)), x->way) > .2f;
 }
+typedef struct { const Outs *w; uint32_t is; } One_;
+static bool one_(void *of, const Met *h) { const One_ *x = of; return AT(x->w->o->piece, h->tri) == x->is; }
 static V3 middle(const Mesh *s, size_t t) { V3 p = {{0.f, 0.f, 0.f}}; for (size_t k = 0; k < 3; k++) p = add(p, AT(s->at, AT(s->corners, t * 3 + k))); return mul(p, 1.f / 3.f); }
 static void which(void *of, size_t from, size_t to) {
     Outs *w = of;
@@ -38,7 +41,13 @@ static void which(void *of, size_t from, size_t to) {
         const V3 n = unit(face_way(&w->o->mesh, t)), p = middle(&w->o->mesh, t);
         Met h;
         if (!AT(w->is, own) || !(dot(n, n) > .5f)) continue;
-        if (wide_first(&w->tree, 0, p, n, UNDER * big, outside, &(Met_){w, own, n, false}, &h)) { w->under.p[t] = AT(w->o->piece, h.tri); continue; }
+        if (wide_first(&w->tree, 0, p, n, UNDER * big, outside, &(Met_){w, own, n, false}, &h)) {
+            One_ it = {w, AT(w->o->piece, h.tri)};
+            Met near;
+            w->under.p[t] = it.is;
+            w->deep.p[t] = wide_first(&w->tree, 0, p, n, h.t, one_, &it, &near) ? near.t : h.t;
+            continue;
+        }
         if (wide_first(&w->tree, 0, p, mul(n, -1.f), OVER * big, outside, &(Met_){w, own, n, false}, &h)) { w->over.p[t] = AT(w->o->piece, h.tri); w->deep.p[t] = h.t; }
     }
 }
@@ -143,9 +152,10 @@ static bool by_edge(const Outs *w, uint32_t a, V3 at) {
 // What was laid on something and sank into it: its front lies a little under the other's here, a little over it there, and one sees where it goes in and out for a long way. Deeper
 // is a peg in its hole or a leg in a body, once in and out is an end that is tucked in, and of the same name are windings, soles and plates: meant, as far as one can tell.
 static const float SUNK = .003f, FLAT = .5f;                    // the most it lies in, of the longest side; how alike the two must face
-static const double SUNK_LEAST = .04, SUNK_SHARE = .2, SUNK_LINE = .6;         // the least of it that is in; of what lies on the other; how long the line is where it goes in, beside its size
+static const double SUNK_LEAST = .04, SUNK_SHARE = .2, SUNK_LINE = .6, SUNK_STEEP = .2, SUNK_HELD = .6;         // the least of it that is in; of what lies on the other; how long the line is where it goes in, beside its size;
+// how deep it is for how wide the place is that is in, seats .23 to 1, straps that sank .06 to .19; how much of that the other holds from its back too, straps to .43
 typedef struct { const Outs *w; uint32_t own, is; } Lies_;
-typedef struct { const Outs *w; Ids in, on; Floats deep; Flags shown; } Lie;
+typedef struct { const Outs *w; Ids in, on; Floats deep; Flags shown, held; } Lie;
 static bool other(void *of, const Met *h) {
     const Lies_ *x = of;
     const uint32_t i = AT(x->w->o->piece, h->tri);
@@ -174,11 +184,23 @@ static void lies(void *of, size_t from, size_t to) {
         if (wide_first(&w->tree, 0, p, mul(n, -1.f), OVER * w->o->big, other, &x, &h) && dot(unit(face_way(s, h.tri)), n) > FLAT) { l->on.p[t] = AT(w->o->piece, h.tri); l->shown.p[t] = seen(w, (uint32_t)t); }
     }
 }
+/// Of each face that is in, whether the other holds it from its back as well, as a gum does a tooth: straight through its own piece one comes out in there too. What was laid on lies with its back to it.
+static void held(void *of, size_t from, size_t to) {
+    const Lie *l = of;
+    const Outs *w = l->w;
+    for (size_t t = from; t < to; t++) {
+        l->held.p[t] = 0;
+        if (AT(l->in, t) == PROBE_NONE) continue;
+        const V3 back = mul(unit(face_way(&w->o->mesh, t)), -1.f), p = add(middle(&w->o->mesh, t), mul(back, 1e-6f * w->o->big));
+        Met h;
+        l->held.p[t] = wide_first(&w->tree, 0, p, back, 3.f * w->o->big, one_, &(One_){w, AT(w->o->piece, t)}, &h) && dot(face_way(&w->o->mesh, h.tri), back) > 0.f && AT(l->in, h.tri) == l->in.p[t];
+    }
+}
 static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *out) {
     const ProbeForm *o = w->o;
     const size_t n = faces_of(&o->mesh);
     Lie l = {.w = w};
-    typedef struct { uint32_t a, b, face, on; double in, over, line, deep; } Pair_;
+    typedef struct { uint32_t a, b, face, on; double in, over, line, deep, held; } Pair_;
     struct { Pair_ *p; size_t n, cap; } all = {0};
     Reals whole = {0};
     SIZED(own, l.in, n);
@@ -187,7 +209,9 @@ static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *
     SIZED(own, l.shown, n);
     SIZED(own, whole, o->pieces.n);
     FILL(whole, 0.);
+    SIZED(own, l.held, n);
     share(n, 512, threads, lies, &l);
+    share(n, 512, threads, held, &l);
     for (size_t t = 0; t < n; t++) {
         const double area = .5 * (double)len(face_way(&o->mesh, t));
         const uint32_t a = AT(o->piece, t), b = l.in.p[t] != PROBE_NONE ? l.in.p[t] : l.on.p[t];
@@ -195,11 +219,12 @@ static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *
         if (b == PROBE_NONE) continue;
         size_t k = 0;
         while (k < all.n && !(all.p[k].a == a && all.p[k].b == b)) k++;
-        if (k == all.n) PUSH(own, all, ((Pair_){a, b, (uint32_t)t, PROBE_NONE, 0., 0., 0., 0.}));
+        if (k == all.n) PUSH(own, all, ((Pair_){a, b, (uint32_t)t, PROBE_NONE, 0., 0., 0., 0., 0.}));
         Pair_ *x = &AT(all, k);
         if (l.in.p[t] == PROBE_NONE) { x->over += area; continue; }
         x->in += area;
         x->deep += area * (double)l.deep.p[t];
+        x->held += l.held.p[t] ? area : 0.;
     }
     for (size_t e = 0; e < o->edges.ends.n; e++) {
         if (AT(o->edges.start, e + 1) - AT(o->edges.start, e) != 2) continue;
@@ -219,7 +244,9 @@ static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *
         for (size_t k = 0; k < n && x->on == PROBE_NONE; k++) if (AT(o->piece, k) == x->b) x->on = (uint32_t)k;
         // The larger of the two is what the other lies on.
         const bool is = strcmp(who(w, x->face), who(w, x->on)) && size < AT(whole, x->b) && x->in >= SUNK_LEAST * size && x->in >= SUNK_SHARE * (x->in + x->over) && x->line >= SUNK_LINE * sqrt(2. * size) && x->deep <= (double)(SUNK * o->big) * x->in;
-        if (!is || let_in(w, x->a, x->b, threads)) x->in = 0.;
+        // What is let in goes down steeply from where it goes in, or is held from both sides: the root of a horn in its gum, a blade in its socket. What sank lies nearly along the other.
+        const bool seated = x->deep / x->in > SUNK_STEEP * x->in / x->line || x->held > SUNK_HELD * x->in;
+        if (!is || seated || let_in(w, x->a, x->b, threads)) x->in = 0.;
     }
     for (;;) {
         Pair_ *x = NULL;
@@ -238,6 +265,16 @@ static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *
     if (!many) return;
     if (many > 4) t = jot_fmt(m, "%s; and %zu more such pairs", t, many - 4);
     PUSH(m, *out, ((ProbeFind){"sunk", false, t, "move it out there by a little more than that, along the other's normals", at, "m2", false, {{0}, {0}, 0.f}}));
+}
+/// Whether from face `a` over something to face `b` under it, side by side, one goes through that: then it is near to both, as near as they are to each other. The roof of a mouth lies on its
+/// own flesh and looks at the tongue, and is not under that.
+static bool crosses(const Outs *w, uint32_t a, uint32_t b) {
+    const V3 p = middle(&w->o->mesh, a), way = sub(middle(&w->o->mesh, b), p);
+    const float far = len(way);
+    if (AT(w->deep, a) + AT(w->deep, b) < STEEP * far) return true;
+    // What stands up straight out of it looks along it, and far: but between the two it lies.
+    Met h;
+    return far > 0.f && wide_first(&w->tree, 0, p, mul(way, 1.f / far), far, one_, &(One_){w, w->over.p[a]}, &h);
 }
 typedef struct { double area, rim, under, shows; V3 at, way; float deep; uint32_t face, through, faces; } Patch;
 LIST(Patch, Patches);
@@ -289,7 +326,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
             const uint32_t a = face_at(&o->edges, e, k);
             if (AT(slot, a) == PROBE_NONE) continue;
             bool rim = many == 1, below = false;
-            for (size_t j = 0; j < many; j++) { const uint32_t b = face_at(&o->edges, e, j); if (j == k || AT(slot, b) == slot.p[a]) continue; rim = true; below |= AT(w.under, b) == w.over.p[a]; }
+            for (size_t j = 0; j < many; j++) { const uint32_t b = face_at(&o->edges, e, j); if (j == k || AT(slot, b) == slot.p[a]) continue; rim = true; below |= AT(w.under, b) == w.over.p[a] && crosses(&w, a, b); }
             if (rim) AT(l, slot.p[a]).rim += along;
             if (below) AT(l, slot.p[a]).under += along;
         }
