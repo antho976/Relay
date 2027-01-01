@@ -12,6 +12,7 @@ static Why rim_of(Edit *w, const EditNet *n, const EditChoice *what, const char 
     if (why) return edit_why(w->m, "%s: %s", who, why);
     if (p.kind == POINTS) return edit_why(w->m, "%s are points: a bridge goes from faces or from open edges", who);
     if (p.kind == FACES) {
+        for (uint32_t f = 0; f < e->f.n; f++) if (AT(p.on, f) && !AT(e->f, f).n) return edit_why(w->m, "%s are faces that the other end takes out too: each end has faces of its own", who);
         EditPieces all = edit_pieces(w->own, e, n, &p.on, false);
         const size_t many = all.faces.n;
         if (many != 1) return edit_why(w->m, "%s are %zu pieces apart from each other: near= takes one", who, many);
