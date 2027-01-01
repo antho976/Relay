@@ -1,6 +1,8 @@
 // What a body acts, takes and holds, by itself for the checkers (roam/trial.h makes it up):
 //   test all <threads>   on four bodies            test bad <n>   on n spoilt ones
 //   test beasts, test people                      real bodies: what is in the floor, what is drawn along it, a wrist, a knee
+//   test torn                 a body and a clip on the shelf with one place in them past the end of the list it is of, the sum right all the same: refused
+// run: torn
 // run: beasts
 // run: people
 // run: all 1
@@ -8,6 +10,9 @@
 // threads: all 8
 #include "act/floor.h"
 #include "over/over.h"
+#include "fig/plated.h"
+#include "fuzz/fuzz_held.h"
+#define SAY(...) do { printf(__VA_ARGS__); puts(""); exit(1); } while (0)
 
 static void makes(Trial *t, const Figure *f, Clips done, bool beast, RClipRecipe *r, double long_) {
     if (any(t, 3) == 0) r->seconds = (RRealOpt){true, long_};
@@ -173,7 +178,72 @@ static void people(Mem *m) {
     f.holds = (Holds){0};
     flagged(m, &f);
 }
+/// One number of a sound one put wrong, and it on the shelf: it is refused. Were it not, all of it is used as the program does, for the checker to say where that ends.
+static void torn(void) {
+    enum { FAR_ = 1 << 20 };
+    static const char *const ALL[] = {"none", "a finger of four bones", "a finger with no end", "a finger's skin", "a finger's pad", "a hand's skin", "a hand's inside", "a finger's bone", "what a hand is", "what a thing hangs on",
+        "a lame's bone", "what a lame slides on", "a lame's lap", "what is soft under it", "a lame that hangs", "a hung plate's lap", "a material", "a layer of another kind", "faces of one corner", "a finer part's material",
+        "what is on its back", "what is let go of", "a prop's thing", "a prop's places", "who holds a prop", "what an arm is led by", "an arm that is led", "a hand's own", "what it has in its lap", "shapes of a clip", "the pose before", "what its hand in a clip has"};
+    enum { N = sizeof ALL / sizeof *ALL };
+    for (size_t i = 0; i < N; i++) for (int alone = 0; alone < 2; alone++) {
+        Mem m; Bytes b = {0}; Figure read = {0}; Clip one = {0};
+        mem_open(&m);
+        Figure f = held_all(&m, 5); const Figure sound = held_all(&m, 5);
+        Hold *hold = (Hold *)(uintptr_t)f.holds.p[0]; Hand *h = (Hand *)(uintptr_t)hold->hand; Finger *q = &h->digits[2]; Clip *c = f.clips.p; Prop *p = c->props.p;
+        struct SlideMore *more = (struct SlideMore *)(uintptr_t)f.slides.p[0].more; Stage *s = (Stage *)(uintptr_t)c->stage;
+        switch (i) {
+        case 0: break;
+        case 1: PUSH(&m, q->joints, 3); PUSH(&m, q->at, v3(.2f, 0.f, 0.f)); break;
+        case 2: q->at.n--; break;
+        case 3: q->skin[1].p[0] = FAR_; break;
+        case 4: q->pad.p[0] = FAR_; break;
+        case 5: h->tris.p[0].v[1] = FAR_; break;
+        case 6: h->inside.p[0] = FAR_; break;
+        case 7: q->joints.p[1] = FAR_; break;
+        case 8: h->joint = FAR_; break;
+        case 9: hold->joint = FAR_; break;
+        case 10: f.slides.p[0].joint = FAR_; break;
+        case 11: f.slides.p[0].of[1] = FAR_; break;
+        case 12: more->laps.p[0].low = FAR_; break;
+        case 13: more->soft.p[0].on.p[0].bone = 60000; break;
+        case 14: f.hung.p[0].leaves.p[0].joint = FAR_; break;
+        case 15: f.hung.p[0].laps.p[0].lap.up = FAR_; break;
+        case 16: f.mesh.layers.p[0].data.u32.p[0] = 9; break;
+        case 17: { Data d = {.kind = OF_F32}; for (size_t k = 0; k < f.mesh.corners.n; k++) PUSH(&m, d.f32, 1.f); mesh_set(&m, &f.mesh, "strip", BY_CORNER, &d); break; }
+        case 18: f.mesh.layers.n = 0; f.mesh.from = (Ids){0}; for (size_t k = 0; k <= f.mesh.corners.n; k++) PUSH(&m, f.mesh.from, (uint32_t)k); break;
+        case 19: PUSH(&m, f.fine, ((FinePart){0, 7, &s->things.p[0]->mesh})); break;
+        case 20: c->roam.away.p[0] = FAR_; break;
+        case 21: s->loose.p[0] = FAR_; break;
+        case 22: p->thing = FAR_; break;
+        case 23: p->at.n--; break;
+        case 24: { Hold *own = NEW(&m, Hold, {0}); *own = *hold; own->joint = FAR_; p->by.p[0].by = own; break; }
+        case 25: p->led.p[0].by.n--; break;
+        case 26: p->led.p[0].limb[1] = FAR_; break;
+        case 27: c->free.p[0].by.n = 1; break;
+        case 28: c->lap.n--; break;
+        case 29: c->morphs.p[1].n = 0; break;
+        case 30: PUSH(&m, c->before, TRS_HERE); break;
+        default: { Hold *own = NEW(&m, Hold, {0}); Hand *of = NEW(&m, Hand, {0}); *own = *hold; *of = *h; of->joint = FAR_; own->hand = of; p->by.p[0].by = own; break; }
+        }
+        // By itself goes only the clip: what is wrong with the body is not in it.
+        if (alone && i && i < 20) { mem_close(&m); continue; }
+        // What writes one looks as what reads it does, and writes none that it would not read. Neither looks at a clip that goes by itself but the reading.
+        const bool kept = alone ? fig_clip_keep(&m, &b, &(FigClipOf){&f, c}) : fig_body_keep(&m, &b, &f);
+        const bool is = kept && (alone ? fig_clip_kept(&m, &b, &sound, &one) : fig_body_kept(&m, b.p, b.n, &read));
+        if (is) {
+            const Figure *of = alone ? &sound : &read; const Clip *k = alone ? &one : read.clips.p;
+            (void)fig_write(&m, of, &(FigMaps){0}, true);
+            if (i == 17) { Mesh x = of->mesh; fig_plate_marks(&m, &(FigPlates){.n = 1, .size = 1.f}, &x, member_layer(&x, "part") ? *member_layer(&x, "part") : (Ids){0}); }
+            for (size_t j = 0; j < of->holds.n; j++) held_hand(&m, of, of->holds.p[j]->hand);
+            for (size_t j = 0; j < k->props.n; j++) for (size_t l = 0; l < k->props.p[j].by.n; l++) held_hand(&m, of, k->props.p[j].by.p[l].by->hand);
+        }
+        if (is != !i) SAY("%s%s: %s\n", ALL[i], alone ? ", a clip alone" : "", i ? "it comes back as if it were sound" : "what is sound does not come back");
+        mem_close(&m);
+    }
+    printf("of %d kinds of damage none comes back\n", N - 1);
+}
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "torn")) { torn(); return 0; }
     if (argc != 2) return trial_main(argc, argv, makes, 12);
     Mem m;
     mem_open(&m);

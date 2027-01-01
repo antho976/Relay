@@ -91,11 +91,12 @@ static void built_io(Io *o, Built *b, bool deeper) {
     if (!b->name) { o->ok = false; return; }
     bytes_io(o, b->key, sizeof b->key);
     mesh_io(o, &b->mesh);
+    if (!o->to && o->ok && !mesh_by_threes(&b->mesh)) o->ok = false;
     told_io(o, b);
     words_io(o, &b->mats);
     size_t n = many_io(o, b->collision.n);
     if (!o->to) b->collision = (Meshes){0};
-    for (size_t i = 0; i < n && o->ok; i++) { Mesh one = {0}; if (o->to) one = b->collision.p[i]; mesh_io(o, &one); if (!o->to && o->ok) PUSH(o->m, b->collision, one); }
+    for (size_t i = 0; i < n && o->ok; i++) { Mesh one = {0}; if (o->to) one = b->collision.p[i]; mesh_io(o, &one); if (!o->to && o->ok && !mesh_by_threes(&one)) o->ok = false; if (!o->to && o->ok) PUSH(o->m, b->collision, one); }
     flag_io(o, &b->painted);
     if (b->painted && o->ok) maps_io(o, &b->maps, true);
     words_io(o, &b->notes);

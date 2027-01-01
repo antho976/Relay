@@ -374,6 +374,8 @@ static void mended_before(Mem *m, const RFigureRecipe *r, const FigNeeds *n, Fla
     if (!ok) return;
     laid_of(m, made->lods, made->many, laid);
     if (memcmp(laid, is.laid, sizeof laid)) { FlexWith by = {.threads = n->threads, .hoard = n->hoard}; const MendAsk ask = flex_ask(&by); is.is = mend_for(m, &is.is, f, made->lods, made->many, &ask); }
+    // Of ones that lay there as they are: a shape that moves a point this one has not is of no body, and is as if nothing had lain there.
+    else for (size_t i = 0; i < is.is.lods.n && i < made->many; i++) for (size_t k = 0; k < is.is.lods.p[i].n; k++) for (size_t j = 0; j < is.is.lods.p[i].p[k].moves.n; j++) if (is.is.lods.p[i].p[k].moves.p[j].v >= made->lods[i].mesh.at.n) return;
     mend_onto(m, &is.is, f, made->lods, made->many);
 }
 /// on= names the materials a mark lies on: one that the figure has not takes the mark with it, and nothing of it is seen.

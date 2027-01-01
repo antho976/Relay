@@ -2,9 +2,14 @@
 // run: sheets
 // run: spoilt
 // run: looks
+// run: torn
 // threads: sheets
 #include <stdio.h>
 #include "effect/effect.h"
+#include "effect/keep.h"
+#include <dirent.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 static uint64_t sum = 1469598103934665603u;
 static size_t many, bad;
@@ -122,6 +127,36 @@ static void looks(void) {
     }
     mem_close(m);
 }
+/// Smoke on the shelf that says of itself what it is not, its sum right all the same: as if none lay there.
+static void spoilt_smoke(void) {
+    char dir[] = "/tmp/relay-art-smoke-XXXXXX";
+    if (!mkdtemp(dir)) { bad++; return; }
+    Shelf shelf = {.dir = dir, .worth = 0., .cap = 1 << 20};
+    static EffectKeep k;
+    effect_keep_open(&k, &shelf, 1 << 20);
+    const PlumeKeep keep = effect_keep(&k);
+    for (int i = 0; i < 6; i++) {
+        Mem m;
+        mem_open(&m);
+        Cloud c = {.n = {CLOUD_BLOCK + 2, 3, 3}, .lo = v3(0.f, 0.f, 0.f), .step = .1f}, out;
+        for (size_t j = 0; j < c.n[0] * 9; j++) PUSH(&m, c.thick, 1.f);
+        cloud_blocked(&m, &c);
+        if (i == 1) { c.wide[1] = c.wide[0]; c.wide[0] = 1; }
+        if (i == 2) c.wide[0] = 1, c.blocks.n = 1;
+        if (i == 3) c.step = 0.f;
+        if (i == 4) c.step = NAN;
+        if (i == 5) c.lo.c[2] = INFINITY;
+        uint8_t key[32] = {(uint8_t)i};
+        keep.put_disk(keep.of, key, &c, 1e6);
+        if (keep.had_disk(keep.of, key, &m, &out) != !i) { printf("smoke %d: %s\n", i, i ? "it comes back as if it were sound" : "it does not come back"); bad++; }
+        mem_close(&m);
+    }
+    effect_keep_close(&k);
+    DIR *d = opendir(dir);
+    for (const struct dirent *e; d && (e = readdir(d));) { char at[512]; snprintf(at, sizeof at, "%s/%s", dir, e->d_name); if (e->d_name[0] != '.') unlink(at); }
+    if (d) closedir(d);
+    rmdir(dir);
+}
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     if (!strcmp(argv[1], "sheets")) {
@@ -142,6 +177,8 @@ int main(int argc, char **argv) {
         mem_close(&m);
     } else if (!strcmp(argv[1], "looks")) {
         looks();
+    } else if (!strcmp(argv[1], "torn")) {
+        spoilt_smoke();
     } else {
         for (int i = 0; i < 12; i++) {
             EffectAsk a = asked(i == 0 ? "" : i == 1 ? "dus" : "dust");

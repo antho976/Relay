@@ -1,5 +1,6 @@
 // Smoke that was made once and is wanted again.
 #include "effect/keep.h"
+#include <math.h>
 
 void effect_keep_open(EffectKeep *k, Shelf *shelf, size_t most) {
     *k = (EffectKeep){.shelf = shelf, .most = most};
@@ -79,9 +80,13 @@ static bool had_disk(void *of, const uint8_t key[32], Mem *mem, Cloud *out) {
         if (h.n[i] > SHELF_MOST || h.wide[i] > SHELF_MOST || all > SHELF_MOST || blocks > SHELF_MOST) return false;
         c.n[i] = (size_t)h.n[i];
         c.wide[i] = (size_t)h.wide[i];
+        // Its blocks are as many as its places say (cloud_blocked): a ray looks a block up by the place it is at.
+        if (!h.n[i] || h.wide[i] != (h.n[i] + CLOUD_BLOCK - 1) / CLOUD_BLOCK || !isfinite(h.lo.c[i])) return false;
         all *= h.n[i];
         blocks *= h.wide[i];
     }
+    // A ray goes on by steps of this: of none it never ends.
+    if (!(h.step > 0.f) || !isfinite(h.step)) return false;
     if (c.thick.n != all || (c.heat.n && c.heat.n != all) || c.blocks.n != blocks) return false;
     c.lo = h.lo;
     c.step = h.step;

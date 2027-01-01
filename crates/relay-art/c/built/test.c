@@ -3,6 +3,8 @@
 //   test told 1               what a recipe that is wrong in several places is told, and what a ray meets of a solid
 // run: back ../tests/whole/small.star 150
 // run: told 1
+//   test torn <recipe>        one on the shelf whose mesh has a layer of ours of another kind, or faces that are no triangles, its sum right all the same: refused
+// run: torn ../tests/whole/small.star
 //   test form              the form a look is of, made and then taken from the shelf: the same
 // run: form
 //   test within               a ball in a ball, hundreds of metres and kilometres out: it is in it, and that is found in the end
@@ -76,6 +78,39 @@ static void back(const char *path, int many) {
     if (!assets) SAY("nothing was made\n");
     done(&a);
     printf("%zu assets come back, %zu of %zu spoilt ones are taken\n", assets, good, assets * (size_t)many);
+}
+/// Whoever reads a finished one takes `uv` for two numbers a corner, and its faces by threes, without a look.
+static void torn(const char *path) {
+    static const char *const ALL[] = {"nothing", "its normals are one number each", "its uv are one number each", "its parts are places", "a mark lies by faces", "its faces have one corner", "a hull's faces have one corner", "its colours are whole numbers"};
+    All a;
+    if (!all(&a, path) || !a.ones.n) SAY("%u: %s\n", a.w.line, a.w.message);
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        Mem m;
+        mem_open(&m);
+        Built b = *AT(a.ones, 0).built, *o = NEW(&m, Built, {0});
+        Mesh *x = &b.mesh, hull = mesh_copy(&m, &b.mesh);
+        *x = mesh_copy(&m, x);
+        b.collision = (Meshes){0};
+        PUSH(&m, b.collision, hull);
+        Data one = {.kind = OF_F32}, place = {.kind = OF_V3}, whole = {.kind = OF_U32};
+        for (size_t c = 0; c < x->corners.n; c++) { PUSH(&m, one.f32, 1.f); PUSH(&m, whole.u32, 1); }
+        for (size_t f = 0; f < faces_of(x); f++) PUSH(&m, place.v3, v3(0.f, 0.f, 0.f));
+        switch (i) {
+        case 0: break;
+        case 1: mesh_set(&m, x, "normal", BY_CORNER, &one); break;
+        case 2: mesh_set(&m, x, "uv", BY_CORNER, &one); break;
+        case 3: mesh_set(&m, x, "part", BY_FACE, &place); break;
+        case 4: one.f32.n = faces_of(x); mesh_set(&m, x, "mark:dirt", BY_FACE, &one); break;
+        case 7: mesh_set(&m, x, "color", BY_CORNER, &whole); break;
+        default: { Mesh *of = i == 5 ? x : &b.collision.p[0]; of->layers = (Layers){0}; of->from = (Ids){0}; for (size_t c = 0; c <= of->corners.n; c++) PUSH(&m, of->from, (uint32_t)c); }
+        }
+        Bytes said = {0};
+        built_write(&m, &said, &b);
+        if (built_back(&m, said.p, said.n, &b.stuffs, 1, o) != !i) SAY("%s: %s\n", ALL[i], i ? "it comes back as if it were sound" : "it does not come back");
+        mem_close(&m);
+    }
+    done(&a);
+    puts("none of them comes back");
 }
 static void within_(void) {
     size_t n = 0;
@@ -203,6 +238,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "form")) { form(); return 0; }
     if (argc == 3 && !strcmp(argv[1], "told")) { wrongs(); return 0; }
     if (argc == 4 && !strcmp(argv[1], "back")) back(argv[2], atoi(argv[3]));
+    else if (argc == 3 && !strcmp(argv[1], "torn")) torn(argv[2]);
     else if (argc == 2 && !strcmp(argv[1], "within")) within_();
     else return 2;
     return 0;
