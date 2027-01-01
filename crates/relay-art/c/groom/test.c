@@ -34,6 +34,9 @@
 #include "groom/sway.h"
 #include "tex/vec.h"
 #include "model/npz.h"
+#define chance chance_of                                        // person.h has one too
+#include "groom/strip.h"
+#undef chance
 
 static size_t made, refused, strands;
 /// What lets rows fall here: they hang as they grew, each bone a little turned in every frame.
@@ -683,6 +686,31 @@ static void stepped(Mem *m) {
     }
     if (!(out_[1] < 0.6 * out_[0])) bad("a coat's end keeps the steps of its skin's triangles");
 }
+/// A hair is as thick whichever way it crosses its picture, also where that has fewer pixels along than across; and only a short coat is let go of its locks where it ends: a longer one lies as a net, also if short tufts stand before it on the bare skin.
+static void unwebbed(Mem *m) {
+    static const V2 WAYS[] = {{{0.f, 50.f}}, {{20.f, 40.f}}, {{60.f, 40.f}}, {{120.f, 5.f}}};
+    const V2 pixel = {{0.00009f, 0.00036f}};
+    for (size_t i = 0; i < sizeof WAYS / sizeof *WAYS; i++) {
+        GroomSheet s = groom_sheet_new(m, 160, 80);
+        const V2 a = {{12.f, 12.f}}, b = {{12.f + SPOT(WAYS, i).c[0], 12.f + SPOT(WAYS, i).c[1]}};
+        groom_sheet_line(&s, a, b, 4.f * groom_sheet_aslant(a, b, pixel), 1.f, &(GroomInk){.color = v3(1.f, 1.f, 1.f)});
+        double on = 0.;
+        for (size_t p = 0; p < s.there.n; p++) on += (double)AT(s.there, p) * (double)(pixel.c[0] * pixel.c[1]);
+        const double wide = on / hypot((double)(SPOT(WAYS, i).c[0] * pixel.c[0]), (double)(SPOT(WAYS, i).c[1] * pixel.c[1]));
+        if (fabs(wide / (double)(8.f * pixel.c[0]) - 1.) > 0.06) bad("a hair is thicker the more it crosses its picture");
+    }
+    for (int long_ = 0; long_ < 2; long_++) {
+        enum { SIDE = 60 };
+        GroomOwn o = {0};
+        for (int y = 0; y <= SIDE; y++) for (int x = 0; x <= SIDE; x++) { PUSH(m, o.at, v3(0.002f * (float)x, 0.002f * (float)y, 0.f)); PUSH(m, o.length, y < 20 ? 0.f : !long_ ? 0.012f : y < 28 ? 0.009f : y == 28 ? 0.f : 0.06f); }
+        for (uint32_t y = 0; y < SIDE; y++) for (uint32_t x = 0; x < SIDE; x++) { const uint32_t p = y * (SIDE + 1) + x, q = p + SIDE + 1; PUSH(m, o.tris, ((Tri){{p, p + 1, q + 1}})); PUSH(m, o.tris, ((Tri){{p, q + 1, q}})); }
+        GroomEdge e;
+        groom_edge(m, &o, -1.f, 3, &e);
+        float fine = 0.f;
+        for (size_t v = 0; v < o.fine.n; v++) fine = mostf(fine, AT(o.fine, v));
+        if (long_ ? fine > 0.01f : fine < 0.99f) bad("a long coat with short tufts before it is let go of its locks where it ends, or a short one is not");
+    }
+}
 /// A coat of single hairs by numbers on a plain ball, and the cards made of them: rings, waves, silk, hair a hand long, bare places, triangles without a size;
 /// few, thin and many. As many hairs as were asked for, each from its skin, no longer than was said; alike on one thread and on many.
 static void fleeced(Mem *m, unsigned threads) {
@@ -808,7 +836,7 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); stepped(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m); stepped(m); unwebbed(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

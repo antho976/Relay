@@ -28,6 +28,9 @@ size_t groom_room(GroomSpots *at);
 GroomSheet groom_sheet_new(Mem *m, size_t wide, size_t high);
 void groom_sheet_ground(GroomSheet *s, V3 color, float light);
 /// A piece of hair, `half` as wide as it is, over what is there; `much`: how much of what is behind it hides.
+/// What half a line's width, in pixels for one that runs straight down, is times for one from a to b on a picture whose pixels are `pixel` metres wide and high: where
+/// they are four times as high as wide, one that crosses is otherwise drawn up to four times too thick.
+float groom_sheet_aslant(V2 a, V2 b, V2 pixel);
 void groom_sheet_line(GroomSheet *s, V2 a, V2 b, float half, float much, const GroomInk *ink);
 void groom_sheet_lit(GroomSheet *s, float want);
 void groom_sheet_thin(GroomSheet *s, const V2 at[3], const float left[3]);

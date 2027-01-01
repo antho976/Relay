@@ -62,6 +62,10 @@ void groom_sheet_ground(GroomSheet *s, V3 color, float light) {
     FILL(s->more, ((GroomMore){{light, 0.5f, 0.6f, 0.f, 0.f}}));
 }
 static inline float mix_(float a, float b, float t) { return a + (b - a) * t; }
+float groom_sheet_aslant(V2 a, V2 b, V2 pixel) {
+    const float x = b.c[0] - a.c[0], y = b.c[1] - a.c[1], l = hypotf(x, y) * pixel.c[1];
+    return l > 1e-12f ? hypotf(x * pixel.c[0], y * pixel.c[1]) / l : 1.f;
+}
 void groom_sheet_line(GroomSheet *s, V2 a, V2 b, float half, float much, const GroomInk *ink) {
     float d[2] = {b.c[0] - a.c[0], b.c[1] - a.c[1]};
     bool down = fabsf(d[1]) >= fabsf(d[0]);
