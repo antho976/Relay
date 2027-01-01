@@ -1,5 +1,7 @@
 // Parts led along their ways past one another (turns/): all files but the last are the parts as they were made; the last has `pose` (steps, parts, 12), by step and part three rows
 // of four, where it is then, and `pair` (k, 3): two parts, and 1 for where they meet, 2 for whether they reach one another, 3 for both.
+// `is` (k, 6, 8): where they first meet, where deepest, how near they come, where they reach, where an open sheet of the one crosses the other, and of the other the one: step, metres, the
+// place on each; step -1: nowhere. `in` (k, steps): 1 where the one is in the other, 2 and 4 where those sheets cross.
 #include "door/door.h"
 #include "turns/turns.h"
 
@@ -18,8 +20,8 @@ const char *door_turned(Door *d) {
     const size_t steps = pose->rows;
     if (pose->deep != n || pose->each != 12 || !steps || steps > TURNS_STEPS) return jot_fmt(m, "`pose` is (%zu, %zu, %zu), and it is to be (steps, %zu, 12), %d steps at most", steps, pose->deep, pose->each, n, TURNS_STEPS);
     if (pair->deep * pair->each != 3 || !pair->rows || pair->rows > 4096) return jot_fmt(m, "`pair` is (%zu, %zu), and it is to be (k, 3), 4,096 at most", pair->rows, pair->deep * pair->each);
-    const double hair = door_real(d, "hair", .0003), fine = door_real(d, "fine", .0015);
-    if (!(hair > 0. && hair < 1e3) || !(fine > 0. && fine < 1e6)) return "hair and fine are metres, over 0";
+    const double hair = door_real(d, "hair", .0003), fine = door_real(d, "fine", .0015), far = door_real(d, "far", 1e30);
+    if (!(hair > 0. && hair < 1e3) || !(fine > 0. && fine < 1e6) || !(far > 0. && far <= 1e30)) return "hair, fine and far are metres, over 0";
     TurnsWay at = {0};
     SIZED(m, at, steps * n);
     for (size_t s = 0; s < steps; s++) for (size_t p = 0; p < n; p++) {
@@ -57,13 +59,13 @@ const char *door_turned(Door *d) {
             Xf *x = &AT(rel, s);
             for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) { x->m[r][c] = 0.; for (int i = 0; i < 3; i++) x->m[r][c] += b->m[i][r] * (a->m[i][c] - (c == 3 ? b->m[i][3] : 0.)); }
         }
-        const TurnsPair o = turns_pair(m, &AT(of, two[0]), &AT(of, two[1]), rel, (float)hair, (unsigned)what, d->threads);
-        told_of(m, &says, &o.first); told_of(m, &says, &o.worst); told_of(m, &says, &o.near); told_of(m, &says, &o.reach);
-        for (size_t s = 0; s < steps; s++) PUSH(m, in, AT(o.in, s));
+        const TurnsPair o = turns_pair(m, &AT(of, two[0]), &AT(of, two[1]), rel, (float)hair, (float)far, (unsigned)what, d->threads);
+        told_of(m, &says, &o.first); told_of(m, &says, &o.worst); told_of(m, &says, &o.near); told_of(m, &says, &o.reach); told_of(m, &says, &o.cross[0]); told_of(m, &says, &o.cross[1]);
+        for (size_t s = 0; s < steps; s++) PUSH(m, in, (uint8_t)(AT(o.in, s) | AT(o.over[0], s) << 1 | AT(o.over[1], s) << 2));
         LET_GO(m, rel);
         if (d->go_on && !d->go_on(d->of)) return "nobody waits for it any more";
     }
-    door_give(d, "is", says.p, pair->rows, 4, 8, 'f', 4);
+    door_give(d, "is", says.p, pair->rows, 6, 8, 'f', 4);
     door_give(d, "in", in.p, pair->rows, 1, steps, 'u', 1);
     return NULL;
 }

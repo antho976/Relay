@@ -2022,6 +2022,21 @@ run_ = ra.works({"stock": groove_, "bolt": bar_((-.01, -.1, .04), (.01, 0, .06))
 with contextlib.redirect_stderr(io.StringIO()):
     short_, long_ = run_.go({"bolt": .149}), run_.go({"bolt": .17})
 told("a bolt in its groove, and past the end of it", bool(short_) and not long_ and abs(long_.hits[0]["from"][0][0]["bolt"] - .15) < .002, (short_, long_))
+# Sheets that are open hang on closed parts: they have no inside and spoil none. A lever with a leaf on it goes as deep into its table as without, and a leaf led through a wall crosses it.
+def leaf_(lo, hi, n=12):
+    u, w = np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 1, n), indexing="ij")
+    g = np.arange(n * n).reshape(n, n)
+    q = np.stack([g[:-1, :-1], g[1:, :-1], g[1:, 1:], g[:-1, 1:]], -1).reshape(-1, 4)
+    v = np.stack([lo[0] + (hi[0] - lo[0]) * u, lo[1] + (hi[1] - lo[1]) * w, lo[2] + (hi[2] - lo[2]) * u * w + .004 * np.sin(6 * u)], -1)
+    return ra.Mesh(np.float32(v.reshape(-1, 3)), np.r_[q[:, :3], q[:, [0, 2, 3]]])
+table_, arm_2 = bar_((-.5, .05, -.2), (.5, 1, -.1)), bar_((-.02, 0, -.01), (.02, .4, .01))
+with contextlib.redirect_stderr(io.StringIO()) as said_:
+    bare_ = ra.works({"table": table_, "arm": arm_2}, {"arm": ((0, 0, 0), (1, 0, 0))}).go({"arm": -20})
+    leafy_ = ra.works({"table": table_ + leaf_((-.4, .1, -.06), (.4, .9, -.04)) + leaf_((-.4, .1, -.19), (.4, .9, -.12)), "arm": arm_2 + leaf_((-.1, .05, .02), (.1, .3, .05))}, {"arm": ((0, 0, 0), (1, 0, 0))}).go({"arm": -20})
+    paper_ = ra.works({"wall": bar_((-.3, .1, 0), (.3, .12, .3)), "page": leaf_((-.1, -.1, .1), (.1, 0, .13))}, slides={"page": (0, 1, 0)}).go({"page": .15})
+told("open sheets spoil no depth", len(bare_.hits) == len(leafy_.hits) == 1 and abs(bare_.hits[0]["deep"] - leafy_.hits[0]["deep"]) < 2e-4 and abs(bare_.hits[0]["from"][0][0]["arm"] - leafy_.hits[0]["from"][0][0]["arm"]) < .2, (bare_, leafy_))
+told("what a sheet crosses is told without a depth", not paper_ and not paper_.hits and [(h["part"], h["into"]) for h in paper_.crosses] == [("page", "wall")] and abs(paper_.crosses[0]["from"][0][0]["page"] - .1) < .003 and "an open sheet of page crosses wall" in str(paper_) and "deep" not in str(paper_), paper_)
+told("where something hits it is said first and alone", "goes by" in str(free_) + str(short_) and "goes by" not in str(down_) + str(long_) and len(down_.wrong[0]) < 200 and down_.near, str(down_))
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.works(parts_, {"lever": ((0, 3, .1), (1, 0, 0))})
 told("a pin far from its part", "goes round that in the air" in said_.getvalue(), said_.getvalue())
