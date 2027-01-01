@@ -58,7 +58,7 @@ class Shots:
         registry = unreal.AssetRegistryHelpers.get_asset_registry()
         found = [(str(a.package_name), str(a.asset_class_path.asset_name)) for a in registry.get_assets_by_path("/Game/Coat", recursive=True)]
         told["assets"] = sorted(path for path, _ in found)
-        self.things = sorted(path for path, of in found if of in ("SkeletalMesh", "Blueprint") and not path.endswith("_Guides"))
+        self.things = sorted(path for path, of in found if of in ("SkeletalMesh", "StaticMesh", "Blueprint") and not path.endswith("_Guides"))
         with open(os.environ["RELAY_ART_CAMS"]) as cams:
             self.cams = json.load(cams)
         self.todo = [(thing, cam) for thing in self.things for cam in self.cams]
