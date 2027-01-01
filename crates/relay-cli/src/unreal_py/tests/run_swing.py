@@ -40,14 +40,14 @@ class Graphs(object):
         for n in names: del g.have["nodes"][n]
         g.have["links"] = []
     def add_node(self, g, path, sort, name, at):
-        n = "%s_%d" % (sort, len(g.have["nodes"])); g.have["nodes"][n] = {"Collections": 2} if "Merge" in sort else {}; return Thing("", path=n)
-    def add_node_pins(self, g, n, many): g.have["nodes"][n]["Collections"] += many
+        n = "%s_%d" % (sort, len(g.have["nodes"])); g.have["nodes"][n] = {"Collections": 2} if "Merge" in sort else {"CollectionLods": 1} if "Terminal" in sort else {}; return Thing("", path=n)
+    def add_node_pins(self, g, n, many): g.have["nodes"][n]["Collections" if "Merge" in n else "CollectionLods"] += many
     def set_node_properties(self, g, n, said): check(all(isinstance(x, str) for x in said.values()), said); g.have["nodes"][n].update(said)
     def add_link(self, g, a, b):
         for pin in (a, b): check(pin.split(".")[0] in g.have["nodes"], pin)
         m = re.search(r"Collections\[(\d+)\]", b); check(not m or int(m.group(1)) < g.have["nodes"][b.split(".")[0]]["Collections"], b)
         g.have["links"].append((a, b))
-    def get_node_info(self, g, n): return Thing("", pins=[Thing("", path=n + p) for p in ((".CollectionLods[0]",) if "Terminal" in n else (".Collection", ".KinematicVertices3D.StringValue"))])
+    def get_node_info(self, g, n): return Thing("", pins=[Thing("", path=n + p) for p in ([".CollectionLods[%d]" % i for i in range(g.have["nodes"][n]["CollectionLods"])] if "Terminal" in n else (".Collection", ".KinematicVertices3D.StringValue", ".OutputName.StringValue"))])
     def set_dataflow_terminal(self, asset, n): asset.have["end"] = n
     def execute_node_function(self, g, n, what): log.append((what, n))
 
@@ -63,11 +63,12 @@ class Bodies(object):
 
 
 class Meshes(object):
-    def get_num_sections(self, m, lod): return len(m.have["materials"])
+    def get_lod_count(self, m): return m.have.get("lods", 1)
+    def get_num_sections(self, m, lod): return len(m.have["materials"]) - (lod > 0 and "lods" in m.have)     # the last is too small to be in a farther version
     def get_lod_material_slot(self, m, lod, i): return i
     def add_clothing_data(self, m, data, name): m.have["mesh_clothing_assets"].append(data); return ""
     def remove_clothing_data(self, m, name): m.have["mesh_clothing_assets"] = [c for c in m.have["mesh_clothing_assets"] if c.get_name() != name]; m.have["bound"] = []
-    def bind_clothing_data_to_section(self, m, name, lod, section, of): m.have["bound"].append(section); return ""
+    def bind_clothing_data_to_section(self, m, name, lod, section, of): check(lod == of, "a version goes by its own cloth"); m.have["bound"].append(section if not lod else (lod, section)); return ""
 
 
 back = types.SimpleNamespace(inverse=lambda: types.SimpleNamespace(transform_location=lambda p: p))
@@ -86,7 +87,7 @@ def tag(asset, key, value=None):
 
 
 slots = lambda *names: [Thing("", material_slot_name=n) for n in names]
-def bring_new(file, folder, plain, names, there): world[folder + "/SK_Coat_Swing"] = Thing(folder + "/SK_Coat_Swing", materials=slots("Swing_1", "Swing_2", "Swing_3"))
+def bring_new(file, folder, plain, names, there): world[folder + "/SK_Coat_Swing"] = Thing(folder + "/SK_Coat_Swing", materials=slots("Swing_1", "Swing_2", "Swing_3", "Swing_1_far", "Swing_2_far", "Swing_3_far"))
 g = dict(unreal=unreal, ARGS={}, answer=answer, checked={}, re=re, os=os, time=time, DRAWN={"Swing": "1"}, package=lambda a: a.path, short=lambda p: p.rsplit("/", 1)[-1], say=lambda k, t: answer[k].append(t), tag=tag,
          wrong=lambda a, t: answer["wrong"].append(t), touch=lambda a: None, asset_exists=lambda p: p in world, load=lambda p, k=None: world[p], renew=lambda *a: None, bring_new=bring_new,
          plain_pipeline=lambda s, n: Thing("", mesh_pipeline=Thing("")), lib=types.SimpleNamespace(delete_asset=lambda p: world.pop(p), save_asset=lambda p: None))
@@ -108,6 +109,19 @@ check([x["SelectedValue"] for x in nodes.values() if "SelectedValue" in x] == ["
 fine = [x["SectionIndex"] for x in nodes.values() if x.get("SkeletalMesh") == "/Game/SK_Coat"]
 check(fine == ["0", "2", "3", "4"], fine)
 before = len(nodes)
+
+# A mesh with five versions: the next three swing too, by the coarser sheets and without what costs most; the last by the skin.
+far_ = dict(said, pieces=[dict(p, far=p["sim"] + "_far") for p in said["pieces"]])
+mesh.have["lods"] = 5
+g["swinging"](mesh, dict(facts, swing=far_), "/Game", True)
+n_ = world["/Game/CA_Coat"].have
+check(not answer["wrong"] and mesh.have["bound"] == [0, 2, 3, 4, (1, 0), (1, 2), (1, 3), (2, 0), (2, 2), (2, 3), (3, 0), (3, 2), (3, 3)], (answer, mesh.have["bound"]))
+check([x["LODIndex"] for x in n_["nodes"].values() if x.get("SkeletalMesh") == "/Game/SK_Coat"] == ["0"] * 4 + ["1"] * 3 + ["2"] * 3 + ["3"] * 3, "each version's own triangles")
+check([x["SectionIndex"] for x in n_["nodes"].values() if x.get("SkeletalMesh", "").endswith("_Swing") and x["bImportSimMesh"] == "True"] == ["0", "1", "2", "3", "4", "3", "4", "3", "4"], "the coarser sheets farther off")
+check([x for x in n_["links"] if "Terminal" in x[1]][-1][1].endswith("CollectionLods[3]") and len([k for k in n_["nodes"] if "SelfCollisionConfig" in k]) == 1, n_["links"][-3:])
+del mesh.have["lods"]
+g["swinging"](mesh, facts, "/Game", True)
+answer.update((k, []) for k in ("renewed", "unchanged"))
 
 # Nothing new: nothing done. The mesh brought again: the cloth too, into the same asset.
 g["swinging"](mesh, facts, "/Game", False)

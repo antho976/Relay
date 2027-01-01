@@ -158,7 +158,9 @@ def worn_whole(mesh, body, facts, folder):
         of.get_object_for_blueprint(of.get_data(handle), bp).set_editor_property("skeletal_mesh_asset", shows)
         return handle
 
-    part("Outfit", part("Body", by.k2_gather_subobject_data_for_blueprint(bp)[0], body), mesh)
+    outfit_ = part("Outfit", part("Body", by.k2_gather_subobject_data_for_blueprint(bp)[0], body), mesh)
+    # It has no pose of its own to go on with; what of it swings does not while nobody sees it, and begins from the body's pose when seen again.
+    of.get_object_for_blueprint(of.get_data(outfit_), bp).set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ONLY_TICK_POSE_WHEN_RENDERED)
     edit_.compile_blueprint(bp)
     graph = edit_.find_graph(bp, "UserConstructionScript")
     leads, outfit, wears = (edit_.create_node_from_reference(graph, what, unreal.Vector2D(x, y)) for what, x, y in (("SkinnedMeshComponent.SetLeaderPoseComponent", 400, 0), ("self.Outfit", 100, 120), ("self.Body", 100, 220)))

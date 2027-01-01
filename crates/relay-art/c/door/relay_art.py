@@ -2272,7 +2272,7 @@ class Mesh:
             raise Wrong(f"{path} is to end with .glb")
         stem = path[:-4]
         if self.sways and not stem.startswith(_FOLDER + "/"):
-            alone, mats = _own_stuffs(self, mats)
+            alone, mats, far = _own_stuffs(self, mats, far)
             if alone is not self:
                 done = alone.write(path, mats, far, collide, sockets, clips, shapes, sharp, jpeg, hides)
                 self.told = alone.told
@@ -7203,7 +7203,7 @@ def _strained(m, by, at, on):
 
 _LIMBS = [(a + s, b + s) for s in ("_l", "_r") for a, b in (("upperarm", "lowerarm"), ("lowerarm", "hand"), ("thigh", "calf"), ("calf", "foot"))]
 _TRUNK = ["pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05"]
-_MESH, _SOFT = .045, 1.2      # an edge of the coarse cloth, metres; and how much farther than its own length from where it is held a point may get: it swings to both sides
+_MESH, _FAR, _APART, _SOFT = .045, 1.4, .12, 1.2      # an edge of the coarse cloth, metres; how many times that where a farther version of the mesh is shown; from how far off two layers never meet; and how much farther than its own length from where it is held a point may get: it swings to both sides
 _bodies = {}
 
 
@@ -7462,6 +7462,18 @@ def _ribbon(v, held, h):
     return np.array(p), np.concatenate([np.c_[i, i + 1, i + 2], np.c_[i + 1, i + 3, i + 2]])
 
 
+def _slung(v, f, free):
+    """How far each point of a sheet is along it from where it is held."""
+    e = _both(f)
+    long, way = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1), np.where(free > 0, np.inf, 0)
+    for _ in range(3000):
+        was = way.copy()
+        np.minimum.at(way, e[:, 1], was[e[:, 0]] + long)
+        if (was == way).all():
+            break
+    return np.where(np.isfinite(way), way, 0)
+
+
 def _swings(o, on, loose, stiff):
     """`o` with what an engine swings it by: a coarse cloth for each of its pieces that is loose, held where the piece is, and in words what of it cannot swing as it was meant to."""
     n = len(o.v)
@@ -7525,7 +7537,7 @@ def _swings(o, on, loose, stiff):
     by_point = np.zeros_like(skin)
     np.add.at(by_point, np.asarray(on.f).reshape(-1), at_skin.reshape(-1, 3))
     by_point /= np.maximum(np.linalg.norm(by_point, axis=1, keepdims=True), 1e-9)
-    h, V, F, L, W = _MESH, [], [], [], []
+    h, sheets = _MESH, ([], [])
     for p in main:
         t = f[piece[f[:, 0]] == p]
         closed = p in solid
@@ -7542,35 +7554,25 @@ def _swings(o, on, loose, stiff):
         used = np.unique(t)
         q, g = x[used], np.searchsorted(used, t)
         if closed:
-            q, g = _ribbon(q, free[used] == 0, .03)
-            of = used[_nearest(q, x[used])[0]]
+            two = [(*_ribbon(q, free[used] == 0, long), None) for long in (.03, .06)]
+            two = [(q, g, used[_nearest(q, x[used])[0]]) for q, g, _ in two]
         else:
             q, g, of = _halved(q, g, h * .6)
             wide = h * max(1, (np.linalg.norm(np.cross(q[g[:, 1]] - q[g[:, 0]], q[g[:, 2]] - q[g[:, 0]]), axis=1).sum() / 2 / (.87 * h * h * 1500)) ** .5)
-            i, g = _coarser(q, g, wide)
-            q, of = q[i], used[of[i]]
-        if not len(g):
+            two = [(q[i], t, used[of[i]]) for i, t in (_coarser(q, g, wide * k) for k in (1, _FAR))]
+        if not len(two[0][1]):
             continue
-        near, _ = _nearest(q, skin)
-        look = np.zeros_like(q)
-        c = np.cross(q[g[:, 1]] - q[g[:, 0]], q[g[:, 2]] - q[g[:, 0]])
-        for k in range(3):
-            np.add.at(look, g[:, k], c)
-        if (look * (q - skin[near])).sum() < 0:
-            g = g[:, ::-1]
-        V.append(q)
-        F.append(g + sum(len(y) for y in V[:-1]))
-        L.append(free[of])
-        W.append(first[of])
-    v, g, free_, of = np.concatenate(V), np.concatenate(F), np.concatenate(L), np.concatenate(W)
-    e = _both(g)
-    long, way = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1), np.where(free_ > 0, np.inf, 0)
-    for _ in range(3000):
-        was = way.copy()
-        np.minimum.at(way, e[:, 1], was[e[:, 0]] + long)
-        if (was == way).all():
-            break
-    way = np.where(np.isfinite(way), way, 0)
+        for sheet, (q, g, of) in zip(sheets, two if len(two[1][1]) else two[:1] * 2):
+            near, _ = _nearest(q, skin)
+            look = np.zeros_like(q)
+            c = np.cross(q[g[:, 1]] - q[g[:, 0]], q[g[:, 2]] - q[g[:, 0]])
+            for k in range(3):
+                np.add.at(look, g[:, k], c)
+            if (look * (q - skin[near])).sum() < 0:
+                g = g[:, ::-1]
+            sheet.append((q, g + sum(len(y[0]) for y in sheet), free[of], first[of]))
+    (v, g, free_, of), far_ = ([np.concatenate(y) for y in zip(*sheet)] for sheet in sheets)
+    e, way = _both(g), _slung(v, g, free_)
     near, far = _nearest(v, skin)
     deep = -np.einsum("ij,ij->i", v - skin[near], by_point[near])
     alone = _pieces(g[(free_[g] > 0).all(1)], len(v)) if (free_[g] > 0).all(1).any() else np.arange(len(v))
@@ -7595,15 +7597,17 @@ def _swings(o, on, loose, stiff):
         i = np.where(bad, deep, 0).argmax()
         says.append(f"{name}: it hangs up to {deep[i] * 1e3:.2g} mm inside the body where it is loose, near {where(v[i])}, and jumps out of it when the game begins. Fix: .settled(body) first, or more room there")
     k = len(o.sways) + 1
-    o.sways = [*o.sways, {"v": v, "f": g, "swing": np.where(free_ > 0, _SOFT * free_ * way, 0), "stiff": float(stiff), "j": np.asarray(o.joints)[of], "w": np.asarray(o.weights)[of], "on": on}]
+    both = [{"v": v, "f": g, "swing": np.where(free > 0, _SOFT * free * way, 0), "j": np.asarray(o.joints)[of], "w": np.asarray(o.weights)[of]} for v, g, free, of, way in ((v, g, free_, of, way), (*far_, _slung(*far_[:3])))]
+    o.sways = [*o.sways, {**both[0], "stiff": float(stiff), "on": on, "far": both[1]}]
     o.loose = loose
     o.sway = np.full(n, k)
     o.told = _shown({"wrong": says})
     return o
 
 
-def _own_stuffs(m, mats):
-    """An engine leads all of a material by one coarse cloth: what swings gets materials of its own where others have the same. (The mesh, mats)."""
+def _own_stuffs(m, mats, far=None):
+    """An engine leads all of a material by one coarse cloth: what swings gets materials of its own where others have the same, in farther versions too. (The mesh, mats, far)."""
+    own = []
     by = np.asarray(m.sway)[np.asarray(m.f)[:, 0]]
     names, mat, mats, looks = list(m.mats), np.asarray(m.mat).copy(), dict(mats or {}), dict(m.looks)
     for i, n in enumerate(m.mats):
@@ -7611,9 +7615,24 @@ def _own_stuffs(m, mats):
             new = next(x for x in (f"{n}_{j}" for j in range(2, 999)) if x not in names)
             mat[(mat == i) & (by == k)] = len(names)
             names.append(new)
+            own.append((n, k, new))
             mats.update({new: mats[n]} if n in mats else {})
             looks.update({new: looks[n]} if n in looks else {})
-    return (m, mats or None) if len(names) == len(m.mats) else (m.copy(mat=mat, mats=names, looks=looks), mats)
+    if not own:
+        return m, mats or None, far
+    if far is not None:
+        far = [x.copy() for x in (far if isinstance(np.atleast_1d(far)[0], Mesh) else m.far(far))]
+        for x in far:
+            of = x.__dict__.get("whence")
+            of = of[0][np.arange(len(x.v)), of[1].argmax(1)] if of is not None and len(of[0]) == len(x.v) else _nearest(_f64(x.v), _f64(m.v))[0]
+            by, was, x.mats = np.asarray(m.sway)[of][np.asarray(x.f)[:, 0]], np.asarray(x.mat).copy(), list(x.mats)
+            x.mat = was.copy()
+            for n, k, new in own:
+                on = (was == x.mats.index(n)) & (by == k) if n in x.mats else np.zeros(len(was), bool)
+                if on.any():
+                    x.mat[on] = len(x.mats)
+                    x.mats.append(new)
+    return m.copy(mat=mat, mats=names, looks=looks), mats, far
 
 
 def _layers(sways):
@@ -7657,6 +7676,8 @@ def _swung(m, stem):
             pass
         return []
     s, b = m.sways, m.bones
+    many, s = len(s), [*s, *({**x["far"], "stiff": x["stiff"]} for x in s)]
+    names = [f"Swing_{i % many + 1}{'_far' * (i >= many)}" for i in range(2 * many)]
     at = np.cumsum([0] + [len(x["v"]) for x in s])
     v, swing = np.concatenate([x["v"] for x in s]), np.concatenate([x["swing"] for x in s])
     most = max(float(np.ceil(swing.max() * 20) / 20), .05)
@@ -7673,16 +7694,22 @@ def _swung(m, stem):
             q = {"bone": b.names[np.asarray(m.joints)[on[0], np.asarray(m.weights)[on[0]].argmax()]], "p": q[np.unique((q @ ways.T).argmax(0))]}
             if not (_off_shapes([q], v[swing > .01]) < -.002).any():
                 shapes.append(q)
-    say = np.clip(np.c_[1 - swing / most, np.repeat([np.log10(x["stiff"] * 10) / 2 for x in s], np.diff(at)), np.zeros(len(v))], 0, 1)
+    # Two layers are only kept apart where they are near each other: that is most of what swinging costs.
+    piece, alone = np.repeat(np.arange(len(s)), np.diff(at)), np.ones(len(v))
+    for i in range(many):
+        others = v[(piece < many) & (piece != i)]
+        if len(others):
+            alone[piece == i] = _nearest(v[piece == i], others)[1] > _APART
+    say = np.clip(np.c_[1 - swing / most, np.repeat([np.log10(x["stiff"] * 10) / 2 for x in s], np.diff(at)), alone], 0, 1)
     say = np.where(say <= .04045, say / 12.92, ((say + .055) / 1.055) ** 2.4)      # an engine keeps a colour bent, and hands it on as it kept it
     _job("write", [{"v": v.astype(np.float32), "f": np.concatenate([x["f"] + k for x, k in zip(s, at)]).astype(np.uint32), "mat": np.repeat(np.arange(len(s), dtype=np.uint32), [len(x["f"]) for x in s])},
                    {"says": np.float32(np.c_[say, np.ones(len(v))]), "up": b.up, "at": b.at, "turn": b.turn, "j": np.concatenate([x["j"] for x in s]).astype(np.int64), "w": np.concatenate([x["w"] for x in s]).astype(np.float32)}],
-         path=file, name=os.path.basename(stem) + "_Swing", mats=[f"Swing_{i + 1}" for i in range(len(s))], materials=None, sharp=180, bones=b.names, clips=[], shapes=[], clip=[])
+         path=file, name=os.path.basename(stem) + "_Swing", mats=names, materials=None, sharp=180, bones=b.names, clips=[], shapes=[], clip=[])
     cm = lambda p: np.round(np.asarray(p) * [100, -100, 100], 3).tolist()       # as the engine has it
-    by, layer = np.asarray(m.sway)[np.asarray(m.f)[:, 0]], _layers(s)
+    by, layer = np.asarray(m.sway)[np.asarray(m.f)[:, 0]], _layers(m.sways)
     with open(_real(name), "w") as f:
-        json.dump({"own": True, "file": os.path.basename(file), "most_cm": round(most * 100, 2), "points": len(v), "free": int((swing > 0).sum()),
-                   "pieces": [{"sim": f"Swing_{i + 1}", "slots": [m.mats[k] for k in np.unique(np.asarray(m.mat)[by == i + 1])], "stiff": x["stiff"], "layer": int(layer[i])} for i, x in enumerate(s)],
+        json.dump({"own": True, "file": os.path.basename(file), "most_cm": round(most * 100, 2), "points": int(at[many]), "free": int((swing[:at[many]] > 0).sum()),
+                   "pieces": [{"sim": names[i], "far": names[many + i], "slots": [m.mats[k] for k in np.unique(np.asarray(m.mat)[by == i + 1])], "stiff": x["stiff"], "layer": int(layer[i])} for i, x in enumerate(m.sways)],
                    "shapes": [{"bone": x["bone"], **({"p": cm(x["p"])} if "p" in x else {"a": cm(x["a"]), "b": cm(x["b"]), "r": np.round(x["r"] * 100, 2).tolist()})} for x in shapes]}, f)
     return [file, name]
 
