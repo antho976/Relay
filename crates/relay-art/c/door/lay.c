@@ -344,7 +344,7 @@ const char *door_bake(Door *d) {
         if (k == sizeof RAYS / sizeof *RAYS) return jot_fmt(m, "bake() has no picture %s: normal, color, height, p, n, face, mat, mask, and ao, edge, cavity, thin, proud, each of these also with how far in metres, \"edge=.004\"", jot_quoted(m, jot_t(all.p[i])));
         Box3 box = {0};
         (void)mesh_box(read_, &box);
-        const double size = (double)len(sub(box.hi, box.lo)), usual = RAYS[k].field == F_AO ? least(.1, size * .25) : size * .01, far = cut ? strtod(cut + 1, NULL) : usual;
+        const double size = (double)len(sub(box.hi, box.lo)), usual = RAYS[k].field == F_AO ? most(least(.1, size * .25), size * .05) : size * .01, far = cut ? strtod(cut + 1, NULL) : usual;
         if (!(far > 0. && far < 1e3)) return jot_fmt(m, "%s: how far its rays go is metres, over 0", all.p[i]);
         Field f = field_num(far);
         f.is = RAYS[k].field;
