@@ -352,11 +352,13 @@ def _break(x, y, rim, of, seed, rough, old, many):
     return h, core
 
 
-def _begins_again(name, x, of, fine, others=()):
-    """What bake() says of a number that runs round and begins again, 0 beside 1: across it a triangle would run back through all between. Not one that only jumps, as a
-    mask or the planks of a floor do: on both sides it goes on growing the same way, and what it falls by is one and the same all along."""
+def _begins_again(x, of, others=()):
+    """Where a number runs round and begins again, 0 beside 1, and across it a triangle would run back through all between: by column of x, those triangles, which of their corners are
+    past the end, and the whole turn. Not one that only jumps, as a mask or the planks of a floor do: on both sides it goes on growing the same way, and what it falls by is one and the
+    same all along."""
     v, f = _f64(of.v), of.f
     beside = [b for y in (x, *others) for b in _f64(y.reshape(len(y), -1)).T]
+    all_ = []
     for k, a in enumerate(_f64(x.reshape(len(x), -1)).T):
         # A cosine with its sine beside it is a whole turn told right, and where it leaps, as at the middle of a tube's end, no other numbers would do better.
         if np.abs(a).max(initial=0) < 1.001 and any((np.abs(a * a + b * b - 1) < 1e-3).mean() > .9 and np.ptp(b) > .5 for b in beside):
@@ -398,28 +400,55 @@ def _begins_again(name, x, of, fine, others=()):
         good = ((hi * lo).sum(1) > .7 * both) & (both > 0) & (on_ > 1e-3 * fall) & (on_ < .34 * fall)
         turn = np.log(np.maximum(fall + on_, 1e-30))
         # Several things may lie in one mesh, each with a turn of its own: the one with the longest seam first.
-        found, left = [], np.ones(len(on), bool)
+        left = np.ones(len(on), bool)
         while (good & left).sum() >= 8:
             best = max((np.abs(turn - t) < .03 for t in np.unique(np.round(turn[good & left] / .02)) * .02), key=lambda one: (one & good & left).sum())
             if (best & good & left).sum() < 8:
                 break
             this = best & good & left
             left &= ~best
-            px = np.median(np.linalg.norm(step[this], axis=1)) * (fine or 0)
-            if this.sum() >= .7 * best.sum() and (px >= 1.5 or not fine):
+            if this.sum() >= .7 * best.sum():
                 one = np.exp(np.median(turn[this]))
-                found.append((this, px, f"{next((x for x in (1, 2 * np.pi, 360) if abs(one / x - 1) < .003), one):.4g}"))
+                all_.append((k, on[this], ~up[this], next((x for x in (1, 2 * np.pi, 360) if abs(one / x - 1) < .003), one)))
+    return all_
+
+
+def _led_over(of, kept, loose, sharp):
+    """Numbers by point that begin again, led on over that seam: the corners past it become points of their own, a turn further. The mesh, all its numbers, and by name what a picture of
+    them is brought back by: for each column its number, and by point from where on and by how much."""
+    back = {}
+    for name in loose:
+        found = _begins_again(kept[name], of, [x for n, x in kept.items() if n != name])
         if not found:
             continue
-        this, px, whole = found[0]
-        t = on[this]
-        also = "" if len(found) == 1 else f" (others in it turn by {', '.join(x[2] for x in found[1:6])}{' ..' if len(found) > 6 else ''}: P by point then)"
-        at = v[f[t[len(t) // 2]]].mean(0).round(3).tolist()
-        which = name if x.ndim == 1 else f"{name}[:, {k}]"
-        high, low = np.median(c[t].max(1)), np.median(c[t].min(1))
-        return [f"bake: {which} begins again there: {high:.3g} beside {low:.3g} along a row of {len(t)} triangles, at {at}, so all between is squeezed into a seam {px:.0f} pixels wide. "
-                f"Fix: by={{\"{name if x.ndim == 1 else 'along'}\": (x, {whole})}}, x with its whole turn{also}, or its cos and sin"]
-    return []
+        n = of.n if of.n is not None else of.normals(sharp).n
+        x, f, many = kept[name].reshape(len(of.v), -1), of.f.copy(), len(of.v)
+        part, back[name] = _pieces(of.f, many), {}
+        for k in sorted({a[0] for a in found}):
+            top, turn, seams = np.full(many, 1e29, np.float32), np.zeros(many, np.float32), {}
+            for _, t, _, whole in (a for a in found if a[0] == k):
+                for p in np.unique(part[of.f[t, 0]]).tolist():
+                    seams.setdefault(p, set()).add(whole)
+            # Of a loose piece that goes round once: what is a turn over its first number is that again. One that winds on, or by several turns, stays as it comes.
+            for p, wholes in seams.items():
+                is_, whole = part == p, min(wholes)
+                if len(wholes) == 1 and np.ptp(x[is_, k]) <= 1.01 * whole:
+                    top[is_], turn[is_] = x[is_, k].min() + whole, whole
+            back[name][k] = top, turn
+        at, more = np.arange(many), np.zeros(x.shape, np.float32)
+        for k, t, past, whole in found:
+            g = f[t]
+            own, to = np.unique(g[past], return_inverse=True)
+            g[past] = len(at) + to.reshape(-1)
+            f[t] = g
+            plus = more[own]
+            plus[:, k] += whole
+            at, more = np.concatenate([at, at[own]]), np.concatenate([more, plus])
+        of = of.copy(v=of.v[at], f=f, n=n, c=None if of.c is None else of.c[at], uv=of.uv, bones=None, joints=None, weights=None, shapes={})
+        kept = {m: y[at] for m, y in kept.items()}
+        kept[name] = (kept[name].reshape(more.shape) + more).reshape(kept[name].shape)
+        back = {m: {k: (a[at], b[at]) if len(a) == many else (a, b) for k, (a, b) in y.items()} for m, y in back.items()}
+    return of, kept, back
 
 
 def _offs(told):
@@ -1909,7 +1938,7 @@ class Mesh:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
         face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
         by: your own numbers by point of high's, {"warts": (n,) or (n, k)}, or by corner, (m, 3, k), as the uv of cut cloth is: {"cloth": o.uv}: each a picture of floats under its name, carried past the pieces' edges. One that runs round
-        and begins again: {"along": (x, P)}, P its whole turn (one, or by point).
+        and begins again, 0 beside 1, is led on over that seam; to say it yourself: {"along": (x, P)}, P its whole turn (one, or by point).
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
@@ -1939,8 +1968,11 @@ class Mesh:
         for k, x in kept.items():
             if x.ndim not in (1, 2) or len(x) != len(of.v):
                 raise Wrong(f"by: {k} is {x.shape}, and it is ({len(of.v)},) or ({len(of.v)}, k), a number or more a point" + (" of high's" if high is not None else ""))
+        of, kept, back = _led_over(of, kept, [k for k in kept if k not in turns], sharp)
+        if back:
+            files[-1] = of._arrays("n", "mat", "c")
         if kept:
-            files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in kept.values()], 1)
+            files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in (*kept.values(), *(y for b in back.values() for a in b.values() for y in a))], 1)
         r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=of.mats, lows=self.mats)
         o = {k: x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x for k, x in r["arrays"].items()}
         if kept:
@@ -1952,6 +1984,11 @@ class Mesh:
                 if k in turns:
                     a = np.arctan2(o[k][..., 1], o[k][..., 0]) / (2 * np.pi)
                     o[k] = ((np.where(a < -1e-6, a + 1, np.maximum(a, 0)) + turns[k]) * o[k][..., 2]).astype(np.float32)
+            for k, b in back.items():
+                for i in b:
+                    x = o[k] if o[k].ndim == 2 else o[k][..., i]
+                    x -= np.where(x >= all_[..., at], all_[..., at + 1], 0)
+                    at += 2
         # How its pieces lie is the mesh's own: said once of these UVs, whatever is baked on them after.
         lies = hash((self.uv.shape, self.uv.tobytes()))
         r["wrong"] = [x for x in r.get("wrong", ()) if not x.startswith(("bake_room", "bake_edge")) or (lies, x[:9]) not in _heard]
@@ -1968,7 +2005,6 @@ class Mesh:
             if size < r.get("draws", 0) <= 2048 or (name, x.split("=")[0]) in _heard:
                 _heard.add(x)
             _heard.add((name, x.split("=")[0]))
-        r["wrong"] += [x for k in kept if k not in turns for x in _begins_again(k, kept[k], of, r.get("px_per_m"), [y for n, y in kept.items() if n != k])]
         if not r["wrong"]:
             del r["wrong"]
         self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
@@ -4492,8 +4528,9 @@ class flesh:
       A third thing is a dict of what is not as usual: belly=(.05, .85) the share of its way that is flesh, all else is tendon; ends=(.5, .25) how wide it still is where it begins and where it ends, shares
       of r; tight=.5: 0 hangs flat, 1 drawn short and full; lift=.35 how much of its thickness its middle lies over what is under it; lift=None: where you drew it, over nothing (a sinew that stands
       free); up=: you say which way is out. r by point, (k, 2): every thickness is yours.
-    fed: 0 starved, 1 as a healthy animal is, 2 fat, or a function of p (n, 3): soft where the body is thick, tight over what is thin. Or by yourself, metres, numbers or functions of p:
-      fat: over the muscles, not over bone; slack: the skin goes straight over what is narrower than a ball of this radius, .003 lean and bare, .02 thick-skinned;
+    fed: 0 starved, 1 as a healthy animal is, 2 fat, or a function of p (n, 3): soft where the body is thick, tight over what is thin, a mouse as an elephant. Said by yourself, metres, numbers or
+    functions of p, these no longer follow that, and one number for trunk and legs shows every muscle of a large trunk as a lump:
+      fat: over the muscles, not over bone; slack: the skin goes straight over what is narrower than a ball of this radius;
       hide: how thick the skin is that lies on all of it: what is smaller than that under it is not seen, the large stays as it is (a number).
     step: how fine it is worked out, .012 for a first look. mirror=True: and at -x.
     o.which(p): names, and how far along: 0 to 1, for colours and hair. o.lines: where each lay down at last."""

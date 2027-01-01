@@ -595,6 +595,17 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   kept; beyond it lie single hairs, frayed; and strips begin in bays (edge.c). past= from 2 to 22 mm looks alike. "Skin shows between the hairs" counted hairs as thin as said, but on a strip none is thinner than a pixel (0.11 mm).
 - Not told: a coat that ends in a hard line. Tried on finished files (how many roots at the rim have long hair, of another hue than the skin beside them): old coats .26 to .53, new ones .01 to .23, a person's
   hairline .02 to .08; but a fluffy cat, whose rim nobody sees, .67 to .93, and one of a few loose hairs .39: 9 false of 46 files. It would have to know whether the line is SEEN.
+- 31 Dec (art-c-wadermend, engine 385), what two makers of a horse-sized marsh beast stumbled on:
+  "Terminated" and no more: at a cap of memory the kernel kills ONE program, mostly relay-art's worker, systemd then ends the rest by SIGTERM, and python goes with 143; who waits for 137 never hears of it. relay_art.py now looks (memory.events) and says it.
+  undercoat() over two 4096 skins: 5.1 GB for both programs, now 2.8 (only pixels near hair, in bands; the door makes down slab by slab across the longest way, and reads places where they lie). To the bit the same picture.
+  "Comes out through" a beak: its palate looked through the air at the tongue and was "under" the head. Now both sides of the rim must be near what is gone through, or it must lie between them. "Sunk" horn: what is SEATED goes down steeply (how deep / how wide the place is: seats .21 to 1, leather sunk in plate .06 to .19) or is held from behind too.
+  Both over 611 kept models (177 last ones, 434 older): nothing newly said; "comes out through" told of 89 in place of 108, "sunk" of 4 in place of 7. Looked at each form that fell silent: cords in their holes, a bolt on its rim, lips over gums, a blade in its wrap, teeth in gums: right. One is a loss: a dragon's scale
+  through the root of a horn (1 of 22). A cloth out from under a hood's flap looked like another, and was not: nothing of the hood lay between.
+  "begins again": gone; bake() takes a value that goes round (`by=`) past its seam by itself.
+  Flesh: both said slack in metres, as the page showed them, and got every muscle of the trunk as a lump. Unsaid it goes by how thick the body is, the same at 4 % and at 220 % of a horse: the page's numbers are gone.
+  "tris= are few": told where strips lie apart as flakes (to 1.5 times over, 2 of finer hairs), which no undercoat helps; before, to 2.2 and 2.9, where undercoat() does it for nothing and "hides it" was not even true. That takes back what stands above on 2.9.
+- Not told: fur inside a mouth. Tried: roots from where less than a tenth of the sky is free of the same skin, with room before them: two beasts with fur in the mouth 1.0 and .47 % of the coat, mended 0 and .03, hair in nostrils 1.8; but a curled cat 2.0 (under its chin), and a jacket's lining 5 to 10. A mouth
+  is a hollow like others, to who does not know it is one. A pit in a flank: nothing tried; by form it is an armpit.
 
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
