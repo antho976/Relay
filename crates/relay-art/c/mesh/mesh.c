@@ -102,6 +102,25 @@ const char *mesh_wrong(const Mesh *m) {
     return NULL;
 }
 
+bool mesh_as_named(const Mesh *m) {
+    enum { ANY = 3 };
+    static const struct { const char *name; uint32_t kind, by; } OURS[] = {
+        {"mat", OF_U32, BY_FACE}, {"part", OF_U32, BY_FACE}, {"named", OF_U32, BY_FACE}, {"worn", OF_U32, BY_FACE}, {"swing", OF_U32, BY_FACE}, {"plate", OF_U32, BY_FACE}, {"leather", OF_U32, BY_FACE}, {"leaf", OF_U32, BY_FACE},
+        {"uv", OF_V2, BY_CORNER}, {"uv_fine", OF_V2, BY_CORNER}, {"normal", OF_V3, ANY}, {"color", OF_RGBA8, ANY}, {"tangent", OF_V3, BY_CORNER}, {"tangent_w", OF_F32, BY_CORNER}, {"strip", OF_V3, BY_CORNER}, {"hue", OF_V3, BY_POINT},
+        {"wear", OF_F32, BY_FACE}, {"rand", OF_F32, BY_FACE}, {"soft", OF_F32, BY_FACE}, {"sewn", OF_F32, BY_FACE}, {"inner", OF_F32, BY_FACE}, {"border", OF_F32, BY_POINT}};
+    for (size_t l = 0; l < m->layers.n; l++) {
+        const Layer *y = &AT(m->layers, l);
+        if (!strncmp(y->name, "mark:", 5) && (y->data.kind != OF_F32 || y->by != BY_POINT)) return false;
+        for (size_t i = 0; i < sizeof OURS / sizeof *OURS; i++) if (!strcmp(y->name, OURS[i].name) && (y->data.kind != OURS[i].kind || (OURS[i].by != ANY && y->by != OURS[i].by))) return false;
+    }
+    return true;
+}
+bool mesh_by_threes(const Mesh *m) {
+    for (size_t f = 0; f + 1 < m->from.n; f++) if (m->from.p[f + 1] - m->from.p[f] != 3) return false;
+    for (size_t l = 0; l < m->layers.n; l++) { const Layer *y = &AT(m->layers, l); if (y->by != BY_CORNER && (!strcmp(y->name, "normal") || !strcmp(y->name, "color"))) return false; }
+    return true;
+}
+
 Mesh mesh_bare(Mem *mem, const Mesh *m, const char *but) {
     Mesh o = {.at = m->at, .from = m->from, .corners = m->corners};
     const Layer *l = but ? mesh_layer(m, but) : NULL;

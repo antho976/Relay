@@ -26,6 +26,11 @@ static inline size_t faces_of(const Mesh *m) { return m->from.n ? m->from.n - 1 
 
 /// What is wrong with a mesh from outside, in words; NULL when nothing is.
 const char *mesh_wrong(const Mesh *m);
+/// Of one that lay on the disk: whether its layers under the names we give them are of the kind, and by what, their readers take them for. A reader
+/// asks for "uv" and takes two numbers a corner; were it a list of one, no length would tell. A name that is none of ours says nothing.
+bool mesh_as_named(const Mesh *m);
+/// Whether it is of triangles alone, with a way it faces at each corner where it has any: what is done with, and is read by threes from then on.
+bool mesh_by_threes(const Mesh *m);
 Mesh mesh_copy(Mem *mem, const Mesh *m);
 /// The same mesh as it lies, with one of its layers or (NULL) none: what asks for its shape alone need not copy how it is painted.
 Mesh mesh_bare(Mem *mem, const Mesh *m, const char *but);

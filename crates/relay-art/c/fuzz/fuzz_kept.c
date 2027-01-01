@@ -40,7 +40,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         effect_keep_open(&k, &shelf, 1 << 20);
         PlumeKeep keep = effect_keep(&k);
         Cloud c;
-        if (keep.had_disk(keep.of, key.b, &m, &c)) { LOOK(c.thick); LOOK(c.heat); LOOK(c.blocks); keep.put(keep.of, key.b, &c); }
+        if (keep.had_disk(keep.of, key.b, &m, &c)) { LOOK(c.thick); LOOK(c.heat); LOOK(c.blocks); keep.put(keep.of, key.b, &c);
+            // As a ray does that goes through it.
+            Cloud soft; const V3 hi = cloud_hi(&c);
+            for (int i = 0; i <= 8; i++) { const V3 at = lerp(c.lo, hi, (float)i / 8.f); const float is[2] = {cloud_at(&c, at), cloud_hot(&c, at)}; fuzz_look(is, sizeof is); }
+            if (cloud_softened(&m, &c, .5f, &soft)) LOOK(soft.thick); }
         effect_keep_close(&k);
     } else {
         Ids faces = {0};

@@ -235,7 +235,7 @@ static void swung(Keep *k, Swungs *l) {
 }
 
 // ---- the figure
-static void mesh(Keep *k, Mesh *m) { mesh_io(&k->io, m); }
+static void mesh(Keep *k, Mesh *m) { mesh_io(&k->io, m); if (!k->io.to && k->io.ok && !mesh_by_threes(m)) k->io.ok = false; }
 /// What another part writes, as NUMBERS has a list of bytes, but written where it is to lie: hair is half of all a beast is kept as.
 static size_t part_from(Keep *k) { const uint64_t none = 0; bytes_put(k->io.m, k->io.to, &none, sizeof none); return k->io.to->n; }
 static void part_to(Keep *k, size_t from) { const uint64_t n = k->io.to->n - from; memcpy(&AT(*k->io.to, from - sizeof n), &n, sizeof n); }
@@ -249,6 +249,56 @@ static void groom(Keep *k, const struct Groom **g) {
     if (!groom_near_unpack(k->io.m, &b, &is)) { k->io.ok = false; return; }
     *g = is;
     met(k, at, is, 0);
+}
+static bool under(const uint32_t *p, size_t n, size_t many) { for (size_t i = 0; i < n; i++) if (p[i] >= many) return false; return true; }
+static bool layer_under(const Mesh *m, const char *name, size_t many) { const Layer *l = mesh_layer(m, name); return !l || (l->data.kind == OF_U32 && under(l->data.u32.p, l->data.u32.n, many)); }
+/// A hand: of each finger one to three bones, where each is and where the last ends, and its skin by places in the hand's own.
+static bool hand_sound(const Hand *h, size_t n) {
+    const size_t skin = h->skin.n;
+    bool ok = h->joint < n && under(h->inside.p, h->inside.n, skin) && (!h->tris.n || under(h->tris.p[0].v, h->tris.n * 3, skin));
+    for (int d = 0; d < 5 && ok; d++) {
+        const Finger *f = &h->digits[d];
+        ok = f->is ? f->joints.n > 0 && f->joints.n < 4 && f->at.n == f->joints.n + 1 : !f->joints.n;
+        for (size_t i = 0; ok && i < f->joints.n; i++) ok = f->joints.p[i] < n;
+        for (int i = 0; ok && i < 3; i++) ok = under(f->skin[i].p, f->skin[i].n, skin);
+        ok = ok && under(f->pad.p, f->pad.n, skin);
+    }
+    return ok;
+}
+static bool hold_sound(const Hold *h, size_t n) { return (!h->hand || hand_sound(h->hand, n)) && (h->joint < n || h->joint == NO_BONE); }
+/// `n`: how many bones it turns; `shapes`: how many shapes there are for it to set.
+static bool clip_sound(const Clip *c, size_t n, size_t shapes) {
+    const size_t many = c->frames.n, things = c->stage ? c->stage->things.n : 0;
+    bool ok = (!c->before.n || c->before.n == n) && (!c->morphs.n || c->morphs.n == many) && (!c->lap.n || c->lap.n == many);
+    for (size_t i = 0; ok && i < many; i++) ok = c->frames.p[i].n == n;
+    for (size_t i = 0; ok && i < c->morphs.n; i++) ok = c->morphs.p[i].n == shapes;
+    for (size_t i = 0; ok && i < c->free.n; i++) ok = c->free.p[i].by.n == many;
+    for (size_t i = 0; ok && i < c->roam.away.n; i++) ok = c->roam.away.p[i] < n;
+    for (size_t i = 0; ok && c->stage && i < c->stage->loose.n; i++) ok = c->stage->loose.p[i] && c->stage->loose.p[i] <= things;
+    for (size_t i = 0; ok && i < c->props.n; i++) {
+        const Prop *p = &c->props.p[i];
+        ok = (p->thing == NO_BONE || p->thing < things) && p->at.n == many;
+        for (size_t k = 0; ok && k < p->by.n; k++) ok = !p->by.p[k].by || hold_sound(p->by.p[k].by, n);
+        for (size_t k = 0; ok && k < p->led.n; k++) { ok = p->led.p[k].by.n == many; for (size_t j = 0; ok && j < sizeof p->led.p[k].limb / sizeof *p->led.p[k].limb; j++) ok = p->led.p[k].limb[j] < n; }
+    }
+    return ok;
+}
+static bool laps_sound(const Lap *l, size_t n) { return l->up < n && l->low < n; }
+static bool armour_sound(const Figure *f, size_t n) {
+    bool ok = true;
+    for (size_t i = 0; ok && i < f->slides.n; i++) {
+        const struct Slide *s = &f->slides.p[i];
+        ok = s->joint < n && s->of[0] < n && s->of[1] < n;
+        for (size_t k = 0; ok && s->more && k < s->more->laps.n; k++) ok = laps_sound(&s->more->laps.p[k], n);
+        for (size_t k = 0; ok && s->more && k < s->more->soft.n; k++) { const Shares *on = &s->more->soft.p[k].on; for (size_t j = 0; ok && j < on->n; j++) ok = on->p[j].bone < n; }
+    }
+    for (size_t i = 0; ok && i < f->hung.n; i++) {
+        const struct Hung *h = &f->hung.p[i];
+        ok = h->base < n;
+        for (size_t k = 0; ok && k < h->leaves.n; k++) ok = h->leaves.p[k].joint < n;
+        for (size_t k = 0; ok && k < h->laps.n; k++) ok = laps_sound(&h->laps.p[k].lap, n);
+    }
+    return ok;
 }
 /// Whether all in it that says a place of another list says one that is there: what was read is asked no more after.
 /// `n`: how many bones it hangs on.
@@ -265,7 +315,10 @@ static bool sound(const Figure *f, size_t n) {
     if (!each) return false;
     for (size_t i = 0; i < f->skin.n; i++) for (int k = 0; k < HANGS; k++) if (f->skin.p[i].c[k].bone >= n && f->skin.p[i].c[k].by != 0.f) return false;
     for (size_t i = 0; i < f->morphs.n; i++) for (size_t k = 0; k < f->morphs.p[i].moves.n; k++) if (f->morphs.p[i].moves.p[k].v >= points) return false;
-    for (size_t i = 0; i < f->clips.n; i++) for (size_t k = 0; k < f->clips.p[i].frames.n; k++) if (f->clips.p[i].frames.p[k].n != n) return false;
+    for (size_t i = 0; i < f->clips.n; i++) if (!clip_sound(&f->clips.p[i], n, f->morphs.n)) return false;
+    for (size_t i = 0; i < f->holds.n; i++) if (!hold_sound(f->holds.p[i], n)) return false;
+    for (size_t i = 0; i < f->fine.n; i++) if (f->fine.p[i].slot >= f->mats.n) return false;
+    if (!armour_sound(f, n) || !layer_under(&f->mesh, "mat", f->mats.n)) return false;     // ("named" may say none of its names: a face nobody found has no number, and who reads it looks)
     for (size_t i = 0; i < f->grooms.n; i++) if (!groom_near_hung(f->grooms.p[i], n)) return false;
     for (size_t i = 0; i < f->driven.n; i++) if (f->driven.p[i].joint >= n || f->driven.p[i].of >= n) return false;
     return true;
@@ -495,7 +548,7 @@ bool fig_clip_kept(Mem *m, const Bytes *b, const Figure *on, void *out) {
     held_by(&k, on);
     clip(&k, &one);
     bool ok = k.io.ok && !k.io.from.n;
-    for (size_t i = 0; ok && i < one.frames.n; i++) ok = one.frames.p[i].n == on->joints.n;
+    ok = ok && clip_sound(&one, on->joints.n, on->morphs.n);
     if (ok) *(Clip *)out = one;
     return ok;
 }
@@ -548,7 +601,7 @@ bool fig_thin_kept(Mem *m, const Bytes *b, const Figure *on, Figure *out) {
     Figure one = *on; Keep k = {.io = {.m = m, .from = {b->p, b->n}, .ok = true}};
     thinner(&k, &one);
     // The names of its shapes are those it had.
-    bool ok = k.io.ok && !k.io.from.n && one.morphs.n == on->morphs.n && one.skin.n == one.mesh.at.n;
+    bool ok = k.io.ok && !k.io.from.n && one.morphs.n == on->morphs.n && one.skin.n == one.mesh.at.n && layer_under(&one.mesh, "mat", on->mats.n);
     for (size_t i = 0; ok && i < one.skin.n; i++) for (int c = 0; c < HANGS; c++) ok = ok && (one.skin.p[i].c[c].bone < on->joints.n || one.skin.p[i].c[c].by == 0.f);
     for (size_t i = 0; ok && i < one.morphs.n; i++) for (size_t j = 0; ok && j < one.morphs.p[i].moves.n; j++) ok = one.morphs.p[i].moves.p[j].v < one.mesh.at.n;
     if (ok) *out = one;
