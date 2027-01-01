@@ -1128,6 +1128,12 @@ def see_through(material):
     return material["alpha"] == "BLEND" or (material.get("special") or {}).get("kind") in ("Glass", "Cornea", "Water", "Falls")
 
 
+def strips(material):
+    """Hair as strips with hairs cut out: Nanite joins far strips to few large leaves, where the LODs of the file leave whole ones out."""
+    special = material.get("special") or {}
+    return special.get("kind") == "Fur" and special.get("Strips", 0) > 0 or special.get("kind") == "Hair"
+
+
 def fitting(parent):
     """The names a parent of the project's has for what ours calls BaseColorMap, Color and so on."""
     if package(parent).startswith(PARENT):
@@ -1538,7 +1544,9 @@ def model(facts, had):
         if skeleton is not None:
             there[name + "_Skeleton"] = package(skeleton)
         # What stands in many copies is Nanite's however small it is.
-        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 and not facts.get("stood_for") or facts.get("strewn")) and not facts.get("far") and not any(see_through(m) for m in facts["materials"])
+        nanite = ARGS["nanite"] if ARGS.get("nanite") is not None else (facts["triangles"] >= 10000 and not facts.get("stood_for") or facts.get("strewn")) and not facts.get("far") and not any(see_through(m) or strips(m) for m in facts["materials"])
+        if want_kind == "StaticMesh" and ARGS.get("nanite") is None and facts["triangles"] >= 10000 and not facts["lods"] and any(strips(m) for m in facts["materials"]):
+            say("notes", "%s has hair as strips, so it is not Nanite, and it has no LODs: write(far=[.5, .2, .05]) gives it some, or all its %d triangles are drawn at any distance" % (name, facts["triangles"]))
         made = bring_new(file, folder, plain_pipeline(skeleton, nanite, facts.get("one"), on is not None), names, there)
         parts = dict((names[clip["name"]], (clip["part"], clip["name"])) for clip in facts["clips"])
         parts.update((short(lies[picture["name"]]), (picture["part"], None)) for picture in facts["pictures"])
@@ -1586,6 +1594,8 @@ def model(facts, had):
     if want_kind == "StaticMesh" and (name in fresh_names or changed):
         sockets_stand(mesh, facts.get("sockets_stand") or {})
     check_mesh(mesh, facts)
+    if name in fresh_names or changed:
+        fur_throws(mesh, facts)
     ragdoll(mesh, facts, name in fresh_names)
     strands(mesh, facts, folder)
     swinging(mesh, facts, folder, name in fresh_names or changed)
@@ -1644,6 +1654,29 @@ def sparser(mesh, files):
     for at, file in enumerate(files):
         if subsystem.import_lod(mesh, at + 1, file) != at + 1:
             wrong(mesh, "its LOD %d did not come from %s" % (at + 1, os.path.basename(file)))
+    # A still mesh's the engine puts at .75, .56 and .42 of the screen, where a twentieth of the triangles is seen for what it is; a body's at these.
+    if isinstance(mesh, unreal.StaticMesh) and not subsystem.set_lod_screen_sizes(mesh, [0.5 ** at for at in range(1 + len(files))]):
+        say("notes", "%s: how large on the screen each of its LODs is drawn could not be set; the engine's own guess is early" % short(package(mesh)))
+
+
+def fur_throws(mesh, facts):
+    """Fur that lies close to its body throws its shadow at the first LOD alone. Every strip is drawn into the sun's map, pixel by pixel thrown
+    away: the largest part of what a beast costs. From the second LOD on, some metres off, the body under it throws nearly the same shadow."""
+    close = set(m["name"] for m in facts["materials"] if m.get("close"))
+    still = isinstance(mesh, unreal.StaticMesh)
+    if not close or not facts["lods"]:
+        return
+    by = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem if still else unreal.SkeletalMeshEditorSubsystem)
+    names, left = [name for name, _ in slots(mesh)], 0
+    for lod in range(1, 1 + len(facts["lods"])):
+        for section in range(mesh.get_num_sections(lod) if still else by.get_num_sections(mesh, lod)):
+            slot = by.get_lod_material_slot(mesh, lod, section)
+            if 0 <= slot < len(names) and names[slot] in close:
+                by.enable_section_cast_shadow(mesh, False, lod, section) if still else by.set_section_cast_shadow(mesh, lod, section, False)
+                left += 1
+    if left:
+        touch(mesh)
+        checked[mesh.get_name()]["fur_shadow"] = "first LOD only"
 
 
 # ---- held against the file

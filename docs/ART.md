@@ -1332,7 +1332,12 @@ Chains of bones are the cheaper way for farther figures and were left: a MetaHum
 - **What the engine's own glTF import leaves out or turns** (a prop, a plant, a furred animal and a head written by `m.write`, both ways into 5.9): `_LODn`
   files as the mesh's far versions, face shapes with them; a clip's `loop`; eyes and fur as they are lit; and sockets as the file has them, which the engine
   leaves turned by -90 degrees and mirrored. Sizes, bones, weights, clips, hulls and cut-out leaves come right either way, within 0.3 mm.
-  The far versions change at 0.75 and 0.56 of the screen, the engine's own guess.
+  The far versions change at 1/2, 1/4 and 1/8 of the screen, for a still thing as for a body (the engine puts a still one at 3/4, 0.56 and 0.42). Hair
+  as strips is never Nanite, which makes large leaves of it, so give what wears fur its far versions. Fur that lies close to its body throws a
+  shadow of its own at the first LOD alone: from the second on the body throws it.
+- **What it costs in a game**, by a scene of eight furred beasts, nine dressed people and six props of 100,000 to 200,000 triangles (5.9, RTX 4070, 2560x1440, all at Epic): the sun's
+  shadow of fur is the largest part of a beast near by. `r.Shadow.Virtual.ResolutionLodBiasDirectional 0` (and `..Moving 0`) in place of Epic's -1.5 took a third of all shadow
+  time away, 2.6 ms of 22, and no eye found it in the picture. That is the project's to set; the import leaves it alone.
 - **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 57 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;

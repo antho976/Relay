@@ -46,6 +46,12 @@ impl Draw {
         ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair", "Crowd"], ..Draw::door() }
     }
 
+    /// Skin with fur of strips on it.
+    fn pup() -> Draw {
+        let one = |name: &str, more: Value| { let mut m = json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": [0.4, 0.3, 0.2, 1.], "metallicFactor": 0.}}); for (key, value) in more.as_object().unwrap() { m[key] = value.clone(); } m };
+        Draw { slots: vec!["Skin", "Fur"], stuffs: vec![one("Skin", json!({})), one("Fur", json!({"alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"strips": 2048}}}))], ..Draw::door() }
+    }
+
     /// A shoal, whose material says how its fish swim.
     fn shoal() -> Draw {
         let swims = json!({"beat": 3.9, "waves": 1.1, "out": [0.004, 0.003, 0.02], "wing": 0., "long": 0.2, "around": -0.4, "drift": 0.06, "up": true});
@@ -334,6 +340,16 @@ fn steps(dir: &Path) {
     let (gate, far) = (Draw { half: 0.7, socket: true, ..Draw::door() }, Draw { half: 0.7, hulls: 0, ..Draw::door() });
     steps("wider_gate", "art", &[("SM_Gate.glb", &gate), ("SM_Gate_LOD1.glb", &far), ("SM_Gate_LOD2.glb", &far)], json!({"into": "/Game/Props"}));
     step("lamp", "art", "SM_Lamp.glb", &Draw::lamp(), json!({"into": "/Game/Lamp", "nanite": null}));
+    let pup = Draw { hulls: 0, ..Draw::pup() };
+    steps("pup", "art", &[("SM_Pup.glb", &pup), ("SM_Pup_LOD1.glb", &pup), ("SM_Pup_LOD2.glb", &pup)], json!({"into": "/Game/Pup", "nanite": null}));
+    step("pup_alone", "other", "SM_Pup.glb", &pup, json!({"into": "/Game/PupAlone", "nanite": null}));
+    for name in ["pup", "pup_alone"] {
+        // As many triangles as a coat has, without writing them.
+        let at = dir.join(name).join("plan.json");
+        let mut plan: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+        plan["models"][0]["triangles"] = json!(60000);
+        std::fs::write(&at, plan.to_string()).unwrap();
+    }
     // Two eyes, whose clear skin mirrors by what lies under it.
     {
         let at = dir.join("eyes");
@@ -822,9 +838,37 @@ fn the_strips_of_hair_are_a_second_mesh_of_one_asset() {
         std::fs::write(&file, out).unwrap();
         facts(&file, &[])
     };
-    assert!(format!("{:#}", two(json!({})).unwrap_err()).contains("give each a file of its own"));
+    assert!(format!("{:#}", two(json!({})).unwrap_err()).contains("give each a file of its own, or where they are parts of one thing that move, a bone each"));
     let said = two(json!({"relay": {"strips": true}})).unwrap();
     assert!(said["one"] == true && said["kind"] == "static", "{said}");
+}
+
+/// Fur near its body may leave the shadow to it from afar; a tail of hair that hangs free throws the only one there is.
+#[test]
+fn only_fur_close_to_its_body_leaves_the_shadow_to_it() {
+    let close = |off: f32| {
+        // A triangle of skin in metres, and one of hair `off` from it.
+        let (skin, hair) = ([0_f32, 0., 0., 0.1, 0., 0., 0., 0.1, 0.], [0_f32, 0., off, 0.1, 0., off, 0., 0.1, off]);
+        let mut bin: Vec<u8> = skin.iter().chain(&hair).flat_map(|x| x.to_le_bytes()).collect();
+        bin.extend([0_u32, 1, 2].iter().flat_map(|n| n.to_le_bytes()));
+        let of = |view: usize, kind: u32, shape: &str| json!({"bufferView": view, "componentType": kind, "count": 3, "type": shape});
+        let doc = json!({
+            "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "SM_Pup", "mesh": 0}], "buffers": [{"byteLength": bin.len()}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 36}, {"buffer": 0, "byteOffset": 72, "byteLength": 12}],
+            "accessors": [of(0, 5126, "VEC3"), of(1, 5126, "VEC3"), of(2, 5125, "SCALAR")],
+            "materials": Draw::pup().stuffs, "meshes": [{"name": "SM_Pup", "primitives": [{"attributes": {"POSITION": 0}, "indices": 2, "material": 0}, {"attributes": {"POSITION": 1}, "indices": 2, "material": 1}]}],
+        });
+        let mut text = doc.to_string().into_bytes();
+        while !text.len().is_multiple_of(4) { text.push(b' ') }
+        let mut out = b"glTF\x02\0\0\0".to_vec();
+        out.extend(((28 + text.len() + bin.len()) as u32).to_le_bytes());
+        out.extend((text.len() as u32).to_le_bytes()); out.extend(b"JSON"); out.extend(&text);
+        out.extend((bin.len() as u32).to_le_bytes()); out.extend(b"BIN\0"); out.extend(&bin);
+        let glb = Glb::read(&out).unwrap();
+        glb.close(1, &glb.stand(&glb.rest()), 200.)
+    };
+    assert!(close(0.) && close(0.1));
+    assert!(!close(0.2));
 }
 
 /// What stands for others far away: its own materials, and the last LOD of what it stands for.

@@ -79,6 +79,9 @@ class StaticMesh(Asset):
     def get_num_lods(self):
         return self.lods
 
+    def get_num_sections(self, lod):
+        return len(self.static_materials)
+
     def set_material(self, at, m):
         self.static_materials[at].material_interface = m
 
@@ -644,6 +647,9 @@ def import_lod(mesh, at, path):
 
 
 meshes = Obj(get_simple_collision_count=lambda m: 0, get_convex_collision_count=lambda m: m.hulls, set_nanite_settings=lambda m, n, now: setattr(m, "nanite_settings", n), import_lod=lambda mesh, at, file: import_lod(mesh, at, file))
+meshes.set_lod_screen_sizes = lambda m, sizes: not m.__dict__.update(screens=list(sizes)) and len(sizes) == m.lods
+meshes.get_lod_material_slot = lambda m, lod, section: section
+meshes.enable_section_cast_shadow = lambda m, throws, lod, section: m.__dict__.setdefault("throws", {}).__setitem__((lod, section), throws)
 SUBSYSTEMS = {"level": Obj(is_in_play_in_editor=lambda: False), "meshes": meshes, "actors": Obj(get_all_level_actors=lambda: list(actors)),
               "editor": Obj(get_editor_world=lambda: Obj(get_outermost=lambda: Obj(get_name=lambda: "/Game/Maps/Town")))}
 # What a script finds in 5.9 and not in 5.8.
@@ -675,7 +681,7 @@ fake.__dict__.update(
     EditorLoadingAndSavingUtils=Obj(get_dirty_map_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["dirty"]], get_dirty_content_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["unsaved"]]),
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
-    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR", "MSM_EYE", "MSM_UNLIT"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
+    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR", "MSM_EYE", "MSM_UNLIT", "MSM_FROM_MATERIAL_EXPRESSION"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
     MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomOutput=lambda: Obj(output_name=None, output_type=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
     TextureMipValueMode=names("TMVM_NONE", "TMVM_MIP_BIAS"), MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT", "BLEND_ADDITIVE"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR", "TF_NEAREST"), MaterialDomain=names("MD_SURFACE", "MD_POST_PROCESS"), BlendableLocation=names("BL_SCENE_COLOR_AFTER_TONEMAPPING", "BL_SCENE_COLOR_AFTER_DOF"), SceneTextureId=names("PPI_POST_PROCESS_INPUT0", "PPI_BASE_COLOR", "PPI_SPECULAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
@@ -695,7 +701,7 @@ fake.__dict__.update(
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
             MaterialExpressionVertexInterpolator=(), MaterialExpressionPreSkinnedPosition=(), MaterialExpressionPixelDepth=(), MaterialExpressionTangentOutput=(), MaterialExpressionConstant3Vector=("constant",), MaterialExpressionTransform=("transform_source_type", "transform_type"),
-            MaterialExpressionShadowReplace=(), MaterialExpressionSceneTexture=("scene_texture_id",), MaterialExpressionVertexColor=(),
+            MaterialExpressionTwoSidedSign=(), MaterialExpressionShadowReplace=(), MaterialExpressionShadingModel=("shading_model",), MaterialExpressionIf=("const_b",), MaterialExpressionSceneTexture=("scene_texture_id",), MaterialExpressionVertexColor=(),
             MaterialExpressionClamp=("min_default", "max_default")),
     MaterialVectorCoordTransformSource=names("TRANSFORMSOURCE_TANGENT"), MaterialVectorCoordTransform=names("TRANSFORM_WORLD"),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
@@ -751,7 +757,7 @@ def begin(version):
         fake.__dict__.pop(name, None)
         if version >= 9:
             fake.__dict__[name] = key
-    fake.MaterialProperty = names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_SPECULAR", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_MATERIAL_ATTRIBUTES", "MP_REFRACTION",
+    fake.MaterialProperty = names("MP_SHADING_MODEL", "MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_SPECULAR", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_MATERIAL_ATTRIBUTES", "MP_REFRACTION",
                                   *(("MP_CUSTOM_DATA0", "MP_CUSTOM_DATA1") if version >= 9 else ()))
     SUBSYSTEMS["land"] = newer.LandscapeEditorSubsystem(keep, LandscapeLayerInfoObject)
     for path in [p for p in world if not p.startswith("/Engine/")]:
@@ -865,6 +871,13 @@ for version in (8, 9):
     check(wider["ok"] and wider["renewed"] == ["SM_Door"] and wider["checked"]["SM_Door"]["size_cm"] == [120., 60., 240.], wider)
     gate = run("gate")
     check(gate["ok"] and world["/Game/Props/SM_Gate"].lods == 3 and run("wider_gate")["ok"], gate)
+    check(world["/Game/Props/SM_Gate"].screens == [1.0, 0.5, 0.25], "a far version is for far off, not for three quarters of the screen")
+    # Fur as strips: no Nanite, which makes leaves of them, and a shadow of its own only near by.
+    pup = run("pup")
+    dog = world["/Game/Pup/SM_Pup"]
+    check(pup["ok"] and not dog.nanite_settings.enabled and dog.throws == {(1, 1): False, (2, 1): False} and pup["checked"]["SM_Pup"]["fur_shadow"] == "first LOD only" and "notes" not in pup, pup)
+    alone = run("pup_alone")
+    check(alone["ok"] and not world["/Game/PupAlone/SM_Pup"].nanite_settings.enabled and "write(far=" in " ".join(alone["notes"]) and "fur_shadow" not in alone["checked"]["SM_Pup"], alone)
     grip = world["/Game/Props/SM_Gate"].find_socket("Grip")
     turn = grip.relative_rotation.quaternion()
     check(near([turn.x, turn.y, turn.z, abs(turn.w), grip.relative_scale.x], [0, 0, 0, 1, 1]), "what hangs on a socket is neither turned nor mirrored")

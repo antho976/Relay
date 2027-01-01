@@ -110,6 +110,23 @@ impl Glb {
         Some((corners, faces))
     }
 
+    /// Whether hair lies close to what it grows on, so that the body's shadow is nearly its own: 49 of 50 of its strips within a
+    /// sixteenth of the whole thing's `size` (cm). A tail of hair alone, or a beard that hangs free, does not.
+    fn close(&self, hair: usize, stand: &[M4], size: f64) -> bool {
+        let some = |all: Vec<[f64; 3]>, most: usize| -> Vec<[f64; 3]> { let step = all.len().div_ceil(most).max(1); all.into_iter().step_by(step).collect() };
+        // All materials of a mesh may share one list of corners: a triangle says which are whose.
+        let middles = |material: usize| self.of(material, stand).map(|(corners, faces)| faces.as_chunks::<3>().0.iter().filter_map(|f| {
+            let [a, b, c] = [corners.get(f[0])?, corners.get(f[1])?, corners.get(f[2])?];
+            Some(std::array::from_fn(|k| (a[k] + b[k] + c[k]) / 3.))
+        }).collect::<Vec<[f64; 3]>>()).unwrap_or_default();
+        let holds = |at: &usize| self.list("materials")[*at]["alphaMode"].as_str().unwrap_or("OPAQUE") == "OPAQUE";
+        let body = some((0..self.list("materials").len()).filter(holds).flat_map(middles).collect(), 20000);
+        let hairs = some(middles(hair), 1000);
+        let far = (size / 100. / 16.).powi(2);
+        let off = hairs.iter().filter(|h| !body.iter().any(|b| (0..3).map(|k| (h[k] - b[k]).powi(2)).sum::<f64>() < far)).count();
+        !hairs.is_empty() && !body.is_empty() && off * 50 <= hairs.len()
+    }
+
     /// How deep what is of one material is to look through, in cm: a ball its width, a pane how thick it is; and how
     /// much of a ball it is, 0 to 1. By how much it holds and how much face it has; None for what holds nothing, as a sheet.
     fn deep(&self, material: usize, stand: &[M4]) -> Option<(f64, f64)> {
@@ -461,7 +478,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     // The strips that stand for real hair are a mesh of their own (`write` of relay_art.py): with what they grow on they are one body too.
     let strips = nodes.iter().filter(|node| !node["mesh"].is_null() && node["extras"]["relay"]["strips"] == true).count();
     let one = strips > 0 && meshes.len() == strips + 1;
-    anyhow::ensure!(meshes.len() == 1 || skinned || one, "{} holds {} meshes ({}): give each a file of its own", file.display(), meshes.len(), meshes.join(", "));
+    anyhow::ensure!(meshes.len() == 1 || skinned || one, "{} holds {} meshes ({}): give each a file of its own, or where they are parts of one thing that move, a bone each (`bones=` and `joints=` of its mesh, and a clip turns them)", file.display(), meshes.len(), meshes.join(", "));
 
     let parents = glb.parents();
     let mut joints: Vec<usize> = glb.list("skins").iter().flat_map(|skin| skin["joints"].as_array().into_iter().flatten().filter_map(Value::as_u64)).map(|joint| joint as usize).filter(|joint| *joint < nodes.len()).collect();
@@ -522,6 +539,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
         if let (Some(clear), "Glass") = (clear, one["special"]["kind"].as_str().unwrap_or_default()) { one["pictures"]["clear"] = json!(clear); }
+        if one["special"]["Strips"].as_f64() > Some(0.) && glb.close(at, &stand, (0..3).map(|n| high[n] - low[n]).fold(0., f64::max)) { one["close"] = json!(true); }
         // Marks melt into what they lie on and have one side, whatever a file with only their name says.
         if one["special"]["kind"].as_str().is_some_and(|kind| kind.starts_with("Decal")) { (one["alpha"], one["two_sided"], one["pictures"]) = (json!("BLEND"), json!(false), grown::drawn(&manifest, material["name"].as_str().unwrap_or_default())); }
         if far.is_object() {
