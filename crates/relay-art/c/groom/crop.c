@@ -399,7 +399,8 @@ static void draw_some(void *of, size_t from, size_t to) {
                 on_card(c, along, &at, &side, &half);
                 const float across = dot(sub(mine, at), side) / half, in = filled(w, c) ? across / powf(1.f + sq(sq(across)), 0.25f) : withinf(across, -1.1f, 1.1f);
                 const V2 now = {{(float)RIM + wide_ * (0.5f + 0.5f * in), (float)RIM + high * (along + c->before) / whole_}};
-                if (j && now.c[1] < (float)s->high - 1.f) {
+                // Nor do those of a lock come out of the skin in one row, or its root is cut with scissors wherever it lies on top.
+                if (j && now.c[1] < (float)s->high - 1.f && !(c->long_one && u < 0.16f * sq(luck_of(w->seed, x * 5 + (uint32_t)o, 79)))) {
                     // Little light gets down to where they grow.
                     const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), deep = mix(1.f, mix(c->long_one ? 0.58f : 0.7f, c->long_one ? 1.25f : 1.2f, ease(1.5f * u)) * mix(0.8f, 1.22f, up) * (c->long_one ? mix(0.5f, 1.5f, id) * mix(0.55f, 1.f, ease(9.f * u)) : mix(0.65f, 1.35f, id) * mix(0.85f, 1.f, ease(9.f * u))), filled(w, c) ? long_as(c) : 0.f), thick = 0.5f * (filled(w, c) || h->lock.n ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
@@ -512,7 +513,7 @@ static void sliver(Mem *m, const Work *w, uint32_t i, uint32_t hue, const GroomS
         V3 out_ = cross(side, way);
         if (dot(out_, up) < 0.f) out_ = mul(out_, -1.f);
         SPOT(looks, k) = unit(add(out_, mul(up, 0.6f)));
-        const float half = 0.5f * AT(h->wide, i) * (1.f - 0.35f * (float)k / (float)segs);
+        const float half = 0.5f * (h->lock.n ? drawn_wide(AT(h->wide, i)) : AT(h->wide, i)) * (1.f - 0.35f * (float)k / (float)segs);
         if (k == segs) PUSH(m, out->at, SPOT(line, k));
         else for (int e = 0; e < 2; e++) PUSH(m, out->at, add(SPOT(line, k), mul(side, e ? half : -half)));
     }

@@ -176,8 +176,8 @@ static void hair_some(void *of, size_t from, size_t to) {
             // Its colour is half its own and half that of those round it. Hairs of neighbours lie among each other: a lock all of one colour beside one all of another is a blade of grass.
             const Lock *hue = luck_of(l->id, j, 62) < 0.45f ? &AT(w->locks, AT(w->beside, i * BESIDE + least_of(place((double)(luck_of(l->id, j, 63) * (float)BESIDE)), BESIDE - 1))) : l;
             Lock hued = *hue;
-            hued.root = lerp(hue->root, AT(w->round, 2 * i), 0.5f);
-            hued.tip = lerp(hue->tip, AT(w->round, 2 * i + 1), 0.5f);
+            hued.root = lerp(hue->root, AT(w->round, 2 * i), 0.65f);
+            hued.tip = lerp(hue->tip, AT(w->round, 2 * i + 1), 0.65f);
             // It grows on the skin itself, in a round place wider than the lock, a little sunk in.
             const V3 flat = unit(flat_on(foot->along, foot->ground)), root = add(foot->at, add(mul(foot->side, 1.25f * l->half * h.start.c[0]), mul(flat, 1.25f * l->half * h.start.c[1])));
             Near near;

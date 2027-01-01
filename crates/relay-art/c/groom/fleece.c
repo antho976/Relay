@@ -3,6 +3,7 @@
 #include "groom/fleece.h"
 #include "groom/in.h"
 #include "mesh/bvh.h"
+#include "tex/noise.h"
 
 enum { FEW = 10, USUAL = 14, ENDS = 12, MOST_K = 44, MOST_LOCKS = 160000, TRIES = 5 };
 /// ring: how much it turns in rings rather than waves; apart: metres to the next lock; thick: how far from its line its hairs lie once they are together.
@@ -65,6 +66,9 @@ static float apart_at(const Work *w, const Spot *s, float long_) {
 /// Long hair falls into broad locks and slim ones: of one width they are the slats of a blind.
 static float size_of(uint32_t id, float long_) { return mix(1.f, mix(0.5f, 1.35f, sq(luck_of(id, 0, 30))) , ease((long_ - 0.025f) / 0.04f)); }
 
+/// Long hair flows, and breaks here and there: what lies by a hand's breadth goes one way and the next a little another.
+static float drift(V3 p, float wide_, uint32_t seed) { return noise_smooth(mul(p, 1.f / wide_), seed, (Wrap){{0, 0, 0}}); }
+
 // ---- a lock's line
 static void lock_some(void *of, size_t from, size_t to) {
     Work *w = of;
@@ -82,8 +86,9 @@ static void lock_some(void *of, size_t from, size_t to) {
         l->long_ = long_; l->ring = ring; l->curl = curl;
         // One lock is drawn together more than the next, or a short coat is all points in rows.
         l->clump = leastf(clump * mix(mix(0.25f, 1.05f, luck_of(id, 0, 18)), 1.f, mostf(ring, ease((clump - 0.6f) / 0.35f))), 1.f);
-        l->thick = 0.26f * l->apart * mix(0.6f, 1.4f, luck_of(id, 0, 2));
         l->ends = (1.f - ring) * ease((usual - 0.025f) / 0.04f);
+        l->clump = withinf(l->clump * (1.f + 0.7f * l->ends * drift(l->at, 0.04f, 82)), 0.f, 1.f);
+        l->thick = 0.26f * l->apart * mix(0.6f, 1.4f, luck_of(id, 0, 2));
         l->root = o->root.n ? groom_own_way(&o->root, &s.t, s.on) : o->tip.n ? mul(groom_own_way(&o->tip, &s.t, s.on), 0.6f) : mul(w->with->color, 0.6f);
         l->tip = o->tip.n ? groom_own_way(&o->tip, &s.t, s.on) : o->root.n ? groom_own_way(&o->root, &s.t, s.on) : w->with->color;
         V3 way = o->lie.n ? groom_own_way(&o->lie, &s.t, s.on) : v3(0.f, 0.f, 0.f);
@@ -92,7 +97,7 @@ static void lock_some(void *of, size_t from, size_t to) {
         V3 along = flat_on(way, up);
         if (len(along) < 1e-3f) along = flat_on(fabsf(up.c[2]) < 0.8f ? v3(0.f, 0.f, -1.f) : v3(0.f, -1.f, 0.f), up);
         along = unit(along);
-        along = unit(add(along, mul(cross(up, along), bell(id, 0, 3) * (0.12f + 0.05f * clump + 0.55f * curl + 0.10f * l->ends))));
+        along = unit(add(along, mul(cross(up, along), bell(id, 0, 3) * (0.12f + 0.05f * clump + 0.55f * curl + 0.10f * l->ends) + 0.32f * l->ends * drift(l->at, 0.055f, 81))));
         const V3 side = cross(up, along);
         // Rings begin by going out, or they would turn in the skin.
         float lift = asinf(withinf(dot(way, up), 0.06f, 1.f));
@@ -247,7 +252,7 @@ static void hair_some(void *of, size_t from, size_t to) {
         }
         // Its colour is its own and its lock's.
         V3 root = o->root.n ? groom_own_way(&o->root, &s.t, s.on) : l->root, tip = o->tip.n ? groom_own_way(&o->tip, &s.t, s.on) : l->tip;
-        const float light = expf(vary * (0.52f * bell(seed, id, 21) + (0.32f + 0.40f * ring - 0.14f * l->ends) * bell(l->id, 0, 22) + tone));
+        const float light = expf(vary * (0.52f * bell(seed, id, 21) + (0.32f + 0.40f * ring - 0.14f * l->ends) * bell(l->id, 0, 22) + tone + 0.7f * l->ends * drift(l->at, 0.05f, 83)));
         root = mul(lerp(l->root, root, 0.55f), light);
         tip = mul(lerp(l->tip, tip, 0.55f), light);
         if (under) { tip = mul(lerp(root, tip, 1.f - 0.3f * l->ends), 1.f - 0.1f * l->ends); root = mul(root, 1.f - 0.1f * l->ends); }
