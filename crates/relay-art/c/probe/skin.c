@@ -412,8 +412,9 @@ static void spread(Laid *l, const char *of, ProbeSkin *o, ProbeFinds *out) {
         const int k = by[0] >= by[1] && by[0] >= by[2] ? 0 : by[1] >= by[2] ? 1 : 2;
         tell(m, out, "uv_stretch", false, F("%sstretched more than 1.35 to 1 on %s of the surface, up to %.2g to 1, mostly along %c: %s", of, per_cent(m, o->stretched), (double)o->worst, "xyz"[k], probe_where(m, f, &g, 3, NULL)), F("cut its UVs so that %c has as many pixels a metre as the rest", "xyz"[k]), g, "m2 x stretch");
         faced(f, reach, out, pulled_);
-        // Strands painted along strips bear it, and it saves pixels.
-        hush(out, !strips(l) && (double)seen > PULLED * all_);
+        // Strands painted along strips bear it, and it saves pixels. So does every grain that runs the long way of its pixels, wood above all: what hardly changes
+        // along it loses nothing there, and is the finer across (skin_of/streaks.c asks for just that).
+        hush(out, !strips(l) && fine[0] * 3. >= fine[1] && (double)seen > PULLED * all_);
     }
 }
 

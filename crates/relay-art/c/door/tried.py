@@ -1565,7 +1565,7 @@ even_ = ra.melt(plain_, lambda p: ra.balls(np.c_[np.abs(p[:, 0]), p[:, 1:]], (.0
 told("what is even stays so when it is melted", max(off(even_(.11 * way_), even_(way_ * [-.11, .11, .11])), off(ra.melt(even_, eyes_, .02)(.1 * way_), ra.melt(even_, eyes_, .02)(way_ * [-.1, .1, .1]))) < 1e-6)
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
-# Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.
+# Grain finer than the pixels it is painted on is told, once, and so is one drawn out that is so fine across; coarser grain and strewn points are not. Pixels .8 mm apart.
 pixels = np.stack(np.meshgrid(np.arange(300) * 8e-4, np.arange(200) * 8e-4), -1)
 round_ = np.stack([.3 * np.sin(pixels[..., 0] / .3), pixels[..., 1], .3 * np.cos(pixels[..., 0] / .3)], -1)
 heard = []
@@ -1574,7 +1574,7 @@ for call in (lambda: ra.cells(pixels, .0007), lambda: ra.cells(pixels, .0007), l
     with contextlib.redirect_stderr(io.StringIO()) as said_:
         call()
     heard.append(said_.getvalue())
-told("grain finer than the pixels", [bool(x) for x in heard] == [True, False, True, False, False, False, False] and "3.6 pixels a mm" in heard[0], heard)
+told("grain finer than the pixels", [bool(x) for x in heard] == [True, False, True, False, True, False, False] and "a pixel wide" in heard[4] and "3.6 pixels a mm" in heard[0], heard)
 told("nothing asked and one place", ra.noise(np.zeros((0, 3))).shape == (0,) and ra.outline(np.zeros((0, 2)), square).shape == (0,) and np.shape(ra.strokes((0, 0, 0), [a, b])) == ())
 for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), "p is (5,)"), ("noise at NaN", lambda: ra.noise([[0, 0, 0], [0, np.nan, 0]]), "p[1"), ("no size", lambda: ra.noise(p, 0), "size"), ("words", lambda: ra.noise("here"), "p "),
                          ("half an octave", lambda: ra.noise(p, octaves=0), "octaves"), ("three sizes on the flat", lambda: ra.cells(p[:, :2], (1, 1, 1)), "size"), ("jitter", lambda: ra.cells(p, jitter=2), "jitter"),
@@ -2292,6 +2292,36 @@ def ended_of(times, capped=None):
         ra._line, ra._capped = line, cap
 told("ended once for another's limit, it is asked again", (x := ended_of(1))[0] and x[1] == 2, x)
 told("ended twice, it is told with what makes it smaller", "want of memory" in str((x := ended_of(9))[0]) and "ask again" not in x[0] and x[1] == 2, x)
+# Wood has as many pixels as before, finer across its grain; what has none, and a board's end, stay square.
+def pixel(m, way):
+    """Pixels a metre along a way, a triangle."""
+    e, q = m.v[m.f[:, 1:]].astype(float) - m.v[m.f[:, :1]], m.uv[:, 1:].astype(float) - m.uv[:, :1]
+    flat = np.abs(np.cross(e[:, 0], e[:, 1]) @ way) < 1e-3 * np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1)
+    return np.array([np.linalg.norm(np.linalg.lstsq(a.T, way, rcond=None)[0] @ b) for a, b in zip(e[flat], q[flat])]) * 1024
+board_ = ra.solid.box((.1, .8, .02))
+def top(m):
+    on = (m.v[m.f][:, :, 2] > m.v[:, 2].max() - 1e-4).all(1)
+    return [float(np.median(pixel(ra.Mesh(m.v, m.f[on], uv=m.uv[on]), np.float64(w)))) for w in ((1, 0, 0), (0, 1, 0))]
+plain_, wood_ = board_.unwrap(1024), board_.unwrap(1024, along=(0, 5, 0))
+is_ = top(plain_) + top(wood_)
+told("along= is finer across the grain", abs(is_[0] / is_[1] - 1) < .05 and abs(is_[2] / is_[3] / 1.7 ** 2 - 1) < .05 and is_[2] * is_[3] > .8 * is_[0] * is_[1], [round(x) for x in is_])
+told("along= by triangle and by point is the same", all(off(board_.unwrap(1024, along=np.tile((0., 1, 0), (len(x), 1))).uv, wood_.uv) < 1e-4 for x in (board_.v, board_.f)))
+is_ = top(board_.unwrap(1024, along=(0, 0, 1)))
+told("a side its grain does not run in stays square", abs(is_[0] / is_[1] - 1) < .05, is_)
+try:
+    told("along= of nothing is refused", not board_.unwrap(64, along=(0, 0, 0)))
+except ra.Wrong as e:
+    told("along= of nothing is refused", "zeros" in str(e), e)
+
+# Grain no wider than a pixel is said when it is drawn, whichever way the picture lies; a wide one, and what is no picture, are not.
+y_, x_ = np.mgrid[:256, :256] * .0012
+sheet_ = np.stack([x_, y_, 0 * x_], -1)
+for q_, size_, is_ in ((sheet_, (.0011, .05, .0011), True), (sheet_, (.05, .0011, .05), True), (sheet_, (.004, .1, .004), False), (np.random.default_rng(1).random((65536, 3)), (.0011, .05, .0011), False)):
+    ra._heard.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        ra.noise(q_, size=size_)
+    told("grain a pixel wide", ("a pixel wide" in said_.getvalue()) == is_, said_.getvalue() or size_)
+
 # A rope round a bend is round: no side of a strand folded along its diagonal, and only its ends are edges.
 a_ = np.linspace(0, 12, 300)
 for r_ in (.004, .012, .02):

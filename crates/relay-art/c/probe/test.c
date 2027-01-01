@@ -247,14 +247,14 @@ static Bytes bumps(Mem *m, uint32_t w, bool green, bool half) {
     if (!png_write(m, &ask, px.p, px.n, &out, &no)) give_up("a picture that cannot be written");
     return out;
 }
-static Bytes picture_of(Mem *m, uint32_t w, bool painted) {
+static Bytes picture_of(Mem *m, uint32_t w, int painted) {
     Bytes px = {0}, out = {0};
     Wrong no = {{0}};
-    // Soft swatches, eight by four, each from light to dark; or spots over all of it.
+    // Soft swatches, eight by four, each from light to dark; or spots over all of it (1), or a grain that runs to the right (2).
     for (uint32_t y = 0; y < w; y++) for (uint32_t x = 0; x < w; x++) for (uint32_t k = 0; k < 3; k++) {
         const uint32_t s = x * 8 / w + 8 * (y * 4 / w);
         const float down = (float)(y % (w / 4)) / (float)(w / 4);
-        PUSH(m, px, painted ? (uint8_t)(90 + (((x / 5) * 7919 + (y / 5) * 104729 + k * 31) % 13) * 8) : (uint8_t)((float)(60 + (s * 37 + k * 71) % 160) * (1.f - .5f * down)));
+        PUSH(m, px, painted ? (uint8_t)(90 + (((x / (painted == 2 ? 60 : 5)) * 7919 + (y / (painted == 2 ? 2 : 5)) * 104729 + k * 31) % 13) * 8) : (uint8_t)((float)(60 + (s * 37 + k * 71) % 160) * (1.f - .5f * down)));
     }
     const PngAsk ask = {.wide = w, .high = w, .kind = PNG_RGB, .bits = 8};
     if (!png_write(m, &ask, px.p, px.n, &out, &no)) give_up("a picture that cannot be written");
@@ -635,8 +635,8 @@ static void meant(unsigned threads) {
         hold(!told(m, &b, threads, &o), "a lid is not read");
         hold(loud(&o, "hole") == (k == 2) && !loud(&o, "inside_out"), k == 2 ? "an open box is not told of" : "what is open below is told of");
     }
-    // One UV layout, a side of it pressed together and a side with no place at all, on soft swatches and on something painted.
-    for (int k = 0; k < 2; k++) {
+    // One UV layout, a side of it pressed together and a side with no place at all, on soft swatches, on something painted, and on wood whose grain runs the long way of its pixels.
+    for (int k = 0; k < 3; k++) {
         const Bytes pic = picture_of(m, 512, k);
         Parts l = sound(m);
         l.p[0].more = "";
@@ -645,7 +645,8 @@ static void meant(unsigned threads) {
         Told o = {0};
         hold(!told(m, &b, threads, &o), "a painted box is not read");
         hold(found(&o, "uv_stretch") && found(&o, "uv_lost"), "UVs without a place are not known");
-        hold(loud(&o, "uv_stretch") == (k == 1) && loud(&o, "uv_lost") == (k == 1), k ? "what is painted and stretched is not told of" : "a box coloured from soft swatches is told of");
+        hold(loud(&o, "uv_stretch") == (k == 1) && (k == 2 || loud(&o, "uv_lost") == (k == 1)), k == 2 ? "wood that is the finer across its grain is told of" : k ? "what is painted and stretched is not told of" : "a box coloured from soft swatches is told of");
+        if (k == 2) continue;
         l = sound(m);
         for (size_t i = 0; i < 2 * 169; i++) for (int c = 0; c < 2; c++) l.p[0].uv.p[i].c[c] *= .25f;
         const Bytes coarse = written(m, &l, &pic, false, NULL);

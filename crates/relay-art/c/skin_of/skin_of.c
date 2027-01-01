@@ -161,7 +161,7 @@ void dyed_look(Mem *m, const DyedStuff *a, unsigned threads, DyedWhole *whole_, 
     for (size_t i = 0; i < d.spots.n; i++) d.n->plain += (d.spots.p[i].plain ? 1. : 0.) / (double)d.spots.n;
     dyed_colours(&d);
     if (a->maps[PROBE_NORMAL]) dyed_relief(&d);
-    if (a->maps[PROBE_COLOR]) { dyed_edges(&d); dyed_again(&d); }
+    if (a->maps[PROBE_COLOR]) { dyed_edges(&d); dyed_streaks(&d); dyed_again(&d); }
     // Of a palette of plain colours nothing can be told: each face has one of its own.
     // Glass, and what is shown as it was painted whatever the light, say nothing of light painted in.
     if (whole_ && !a->mat->clear && !a->mat->unlit) for (size_t i = 0; i < d.spots.n; i++) if (!d.spots.p[i].plain) PUSH(whole_->m, whole_->spots, d.spots.p[i]);
