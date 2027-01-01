@@ -667,14 +667,22 @@ static void maned(Mem *m, unsigned threads) {
         PUSH(m, o.tris, ((Tri){{p, p + ROUND, q + ROUND}}));
         PUSH(m, o.tris, ((Tri){{p, q + ROUND, q}}));
     }
+    const Mesh ball = mesh_of_tris(m, o.at, o.tris);
     static const size_t TRIS[] = {0, 40, 3000, 12000};
     for (int i = 0; i < 4; i++) {
         GroomHairs h[2];
         GroomWefts w[2];
         for (unsigned k = 0; k < 2; k++) {
             h[k] = groom_fleece(m, &o, &(GroomFleeceWith){.strands = 20000, .seed = 5, .vary = 0.25f, .color = v3(0.2f, 0.2f, 0.2f), .threads = k ? threads : 1, .tris = SPOT(TRIS, i)});
-            w[k] = groom_crop(m, &h[k], &(GroomWeftWith){.tris = SPOT(TRIS, i), .seed = 5, .threads = k ? threads : 1});
+            w[k] = groom_crop(m, &h[k], &(GroomWeftWith){.tris = SPOT(TRIS, i), .seed = 5, .threads = k ? threads : 1, .skin = &ball});
         }
+        // No strip lies in the round skin with a side of it. Of those of 12,000 triangles not put out of it 700 corners did.
+        size_t in = 0;
+        for (size_t q = 0; i == 3 && q < w->at.n; q++) in += len(AT(w->at, q)) < 0.1965f;
+        if (in) bad("strips of a mane that lie in the skin they grow on");
+        size_t wool = 0;
+        for (size_t q = 0; q < h->ask.n; q++) wool += AT(h->ask, q) > 1.5f;
+        if (!wool || wool * 2 > h->wide.n) bad("a mane with no wool under it, or of nothing else");
         if (w->tris.n > SPOT(TRIS, i) || (i > 1 && w->tris.n * 10 < SPOT(TRIS, i) * 8)) bad("strips of a mane beyond their triangles, or far too few");
         if (w[1].at.n != w->at.n || (w->at.n && memcmp(w[1].at.p, w->at.p, w->at.n * sizeof(V3)))) bad("a mane is not alike on one thread and on many");
         if (i > 1 && !(h->got > 1.5f * h->said && h->got < 0.2f)) bad("locks too narrow for their triangles, and nothing of it said");

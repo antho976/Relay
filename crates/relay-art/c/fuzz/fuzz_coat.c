@@ -40,6 +40,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         for (size_t i = 0; i < o.lines.n; i++) near_ &= len(AT(o.lines, i)) < 100.f;
         for (size_t i = 0; i < all && near_; i++) {
             if (n % 2) PUSH(&m, h.lock, n % 5 && i % 7 ? (uint32_t)(i * 5 / all) : UINT32_MAX);      // and as locks
+            if (n % 7 > 2) PUSH(&m, h.ask, i % 3 ? 1.f : 2.2f);
             PUSH(&m, h.up, v3(0.f, 0.f, 1.f));
             PUSH(&m, h.wide, o.wide.n ? AT(o.wide, i) : 1e-4f);
             PUSH(&m, h.root, v3(0.1f, 0.1f, 0.1f));
@@ -47,7 +48,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         }
         h.full = n % 3 ? 1.f : 0.f;
         const size_t tris = 1 + n % 200;
-        const GroomWefts w = near_ ? groom_crop(&m, &h, &(GroomWeftWith){.tris = tris, .seed = 1, .threads = 1}) : (GroomWefts){0};
+        // On a skin of whatever triangles their own points make, thin ones and points among them.
+        V3s at = {0};
+        Tris skin = {0};
+        for (size_t i = 0; i < o.lines.n && i < 60; i++) PUSH(&m, at, AT(o.lines, i));
+        for (uint32_t i = 0; i + 2 < at.n; i++) PUSH(&m, skin, ((Tri){{i, i + 1, i + 2}}));
+        const Mesh on = mesh_of_tris(&m, at, skin);
+        const GroomWefts w = near_ ? groom_crop(&m, &h, &(GroomWeftWith){.tris = tris, .seed = 1, .threads = 1, .skin = n % 4 ? &on : NULL}) : (GroomWefts){0};
         if (w.tris.n > tris) give_up("more triangles than were given");
         ways(&w.at, w.at.n);
         ways(&w.n, w.n.n);
