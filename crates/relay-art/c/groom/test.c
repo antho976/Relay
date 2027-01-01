@@ -576,6 +576,47 @@ static void cropped(Mem *m, unsigned threads) {
         if (!alike) bad("hair is not alike on one thread and on many");
     }
 }
+/// Wool under a short coat: over all that is dense, among its triangles, none where the coat runs out, on both sides of a thread the same; none on a body too large for its pictures.
+static void woolled(Mem *m, unsigned threads) {
+    enum { ROUND = 32, HIGH = 32 };
+    for (int large = 0; large < 2; large++) {
+        const float by = large ? 2.f : 0.1f;
+        GroomOwn o = {0};
+        GroomGround g = {0};
+        for (int y = 0; y <= HIGH; y++) for (int x = 0; x < ROUND; x++) {
+            const float a = 6.2831853f * (float)x / (float)ROUND, b = 3.1415927f * ((float)y * 0.98f + 0.3f) / (float)HIGH;
+            const V3 out = v3(sinf(b) * cosf(a), sinf(b) * sinf(a), cosf(b));
+            PUSH(m, o.at, mul(out, by));
+            PUSH(m, g.up, out);
+            PUSH(m, o.length, 0.012f);
+            PUSH(m, o.lie, v3(0.f, 0.f, -1.f));
+        }
+        for (uint32_t y = 0; y < HIGH; y++) for (uint32_t x = 0; x < ROUND; x++) {
+            const uint32_t p = y * ROUND + x, q = y * ROUND + (x + 1) % ROUND;
+            PUSH(m, o.tris, ((Tri){{p, p + ROUND, q + ROUND}}));
+            PUSH(m, o.tris, ((Tri){{p, q + ROUND, q}}));
+            for (int k = 0; k < 2; k++) PUSH(m, g.much, y < HIGH / 2 ? 1.f : 0.f);
+        }
+        g.on = mesh_of_tris(m, o.at, o.tris);
+        const GroomHairs h = groom_fleece(m, &o, &(GroomFleeceWith){.strands = 20000, .seed = 5, .vary = 0.25f, .color = v3(0.2f, 0.15f, 0.1f), .threads = threads, .tris = 12000});
+        GroomWefts w[2];
+        for (unsigned k = 0; k < 2; k++) w[k] = groom_crop(m, &h, &(GroomWeftWith){.tris = 12000, .seed = 5, .threads = k ? threads : 1, .skin = &g.on, .wool = &g, .coat = true});
+        size_t wool = 0, low = 0;
+        for (size_t t = 0; t < w->tris.n; t++) {
+            bool on = true;
+            for (int q = 0; q < 3; q++) on &= fabsf(len(AT(w->at, AT(w->tris, t).v[q])) / by - 1.f) < 1e-6f;
+            wool += on;
+            low += on && AT(w->at, AT(w->tris, t).v[0]).c[2] < -0.15f * by;
+        }
+        if (w->tris.n > 12000) bad("a coat with wool beyond its triangles");
+        if (large ? wool > 0 : wool != ROUND * HIGH) bad("wool is not over all that is dense, or is on a body too large for it");
+        if (low) bad("wool where the coat has run out");
+        for (size_t q = 0; q < w->uv.n; q++) for (int c = 0; c < 2; c++) if (!(AT(w->uv, q).c[c] >= 0.f && AT(w->uv, q).c[c] <= 1.f)) bad("wool beside its picture");
+        bool alike = w[1].at.n == w->at.n && w[1].files.n == w->files.n && !memcmp(w[1].at.p, w->at.p, w->at.n * sizeof(V3)) && !memcmp(w[1].uv.p, w->uv.p, w->uv.n * sizeof(V2));
+        for (size_t f = 0; alike && f < w->files.n; f++) alike = AT(w[1].files, f).png.n == AT(w->files, f).png.n && !memcmp(AT(w[1].files, f).png.p, AT(w->files, f).png.p, AT(w->files, f).png.n);
+        if (!alike) bad("wool is not alike on one thread and on many");
+    }
+}
 /// A coat that ends half way round a ball thins out there and nowhere else: shorter, sparser and finer the nearer to the end, the bare side with the hue of the hair beside it. 0: as it was.
 static void edged(Mem *m) {
     enum { ROUND = 96, HIGH = 96 };
@@ -739,7 +780,7 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

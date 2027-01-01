@@ -597,6 +597,10 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Three monsters: "the face meets the fur at one line, like a mask put on". Four causes. Short fur went by cards (groom/weft.c), each drawn as full as the next, so its rim was a row of brushes; long fur by strips
   bent along its locks (grow.c), paper with skin between; what a maker says for BARE points, a black, ran into the last of the hair; and the skin kept its own colour up to the first strip. Now all fur by
   numbers is strips of its own hairs (crop.c), cards only where triangles are too few; groom/edge.c thins a coat out over two lengths of its hair by itself; door/under.c paints its colour and finest down.
+- Four blind judges of every coat: bare skin between the strips, no underfur. Now a sixteenth of its triangles is wool (groom/wool.c): the furred skin again, of few triangles, in pictures of short hair in the coat's own colours. It also keeps a
+  coat shut at its far levels, where strips alone were tufts on skin. What was tried and is worse: wool drawn into each strip's picture (shut tufts, shingles); sparse pictures at the coat's end (seen as cut cloth: it is none there);
+  wool lifted by a share of the locks' length (it covers locks that lie flat: it goes by how high they stand); wool on a large body of few triangles, or of locks with under 36 each (cords, and strips as paddles: there is none). Thick and fine hairs, and
+  the change of colour in the outer half, are for hair under 3 cm: longer ones came out as paddles. Slow patches of tone were hardly seen and made files 8 % larger.
 - "tris= are few" is told of fur by numbers up to 2.9 times over (was 2.2): on red balls skin is seen between the strips to 3.0 and is gone at 3.5; sound coats have 3.9 and more. Hair of 6 mm on 6000
   triangles, where nothing was told before, did show it. Drawn lines go as before.
 - Long fur on 60,000 triangles came out as feathers, kinked sheets or slabs. Causes: (1) a strip went to hairs by how close they stand, so short legs had 95 % of them and a mane strips as wide as a hand: `groom_strips_for`

@@ -3,9 +3,10 @@
 #include "groom/crop.h"
 #include "groom/skein.h"
 #include "groom/strip.h"
+#include "groom/wool.h"
 #include "base/sort.h"
 
-enum { MOST_SEGS = 8, STEPS = 12, WHATS = 12, SHORT_TILES = 140, LONG_TILES = 32, LOCK_TILES = 14, BESIDE_TILES = 30, RIM = 6, HUES = 256, HUE_PX = 8, HUE_ROWS = 32, HUES_WIDE = HUES * HUE_PX, HUES_HIGH = HUE_ROWS, TURNS = 3 };
+enum { MOST_SEGS = 8, STEPS = 12, WHATS = 13, SHORT_TILES = 140, LONG_TILES = 32, LOCK_TILES = 14, BESIDE_TILES = 30, RIM = 6, HUES = 256, HUE_PX = 8, HUE_ROWS = 32, HUES_WIDE = HUES * HUE_PX, HUES_HIGH = HUE_ROWS, TURNS = 3 };
 #define CORNER_ 0.22f                                           /* radians: more than this at one corner is seen as one */
 #define OVER_ 2.6f                                             /* so many times over its strips hide the skin: with more strips each is more open */
 #define FULL_ 0.5f                                            /* so many times as wide as it is are all hairs of a strip, side by side: shut it is a feather */
@@ -14,7 +15,7 @@ enum { MOST_SEGS = 8, STEPS = 12, WHATS = 12, SHORT_TILES = 140, LONG_TILES = 32
 /// at, way, tip: the middle of its roots, and from there to the middle and to the end of its hairs; before: how far behind the middle of its roots the first one stands.
 typedef struct { V3 at, up, way, tip, line[MOST_SEGS + 1], side[MOST_SEGS + 1]; float half[MOST_SEGS + 1], long_, before, what[WHATS]; uint32_t first, n, tile, segs; bool loose, long_one; } Card;
 LIST(Card, Cards);
-typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed, full[2]; bool last, locks, curly; GroomSheets sheets; } Work;    // long_one: of one lock (skein.h); locks: there are such
+typedef struct { const GroomHairs *h; uint32_t seed; Floats long_, bends; V3s way, tip; Cards cards; GroomNear near; Ids to, own; Ids tiles; float usual, mixed, full[2]; bool coat, last, locks, curly; GroomSheets sheets; } Work;    // long_one: of one lock (skein.h); locks: there are such
 
 /// Whether its picture has as many hairs as fill it. A short strip filled is a tuft and a coat of them is spotted: that has its own hairs alone, as far as they lie.
 static bool filled(const Work *w, const Card *c) { (void)w; return c->long_one || c->long_ > 0.035f; }
@@ -260,6 +261,10 @@ static void shape_some(void *of, size_t from, size_t to) {
         c->what[9] = 0.25f * c->half[c->segs] / widest;
         c->what[10] = 0.25f * c->half[0] / widest;
         c->what[11] = 0.35f * logf(mostf(thick, 1e-6f));
+        // Hair that is fading in shares no picture with the hair behind it: it would be a tuft by itself on the skin.
+        float fade = 0.f;
+        for (uint32_t q = 0; w->coat && q < c->n; q++) fade += whole_at(h, AT(w->own, c->first + q)) / (float)c->n;
+        c->what[12] = 1.5f * fade;
         // One width from end to end: across a strip that narrows its picture is bent at every fold.
         for (uint32_t s = 0; s <= c->segs; s++) c->half[s] = widest;
         mem_close(&own);
@@ -310,6 +315,8 @@ static V3 lit(V3 c, float among) {
     for (int q = 0; q < 3; q++) hue.c[q] = leastf(hue.c[q] * by / (1.f + (by - 1.f) * hue.c[q]), 0.92f);
     return hue;
 }
+/// How far from the colour of its root to that of its tip. What is seen of a short coat is the outer half of each hair: there its change is to be.
+static float hued_at(const Work *w, float u) { return w->coat ? mix(u, ease((u - 0.2f) / 0.75f), 0.6f * (1.f - ease((w->usual - 0.02f) / 0.015f))) : u; }
 /// with: another hair it lies so far towards, `part`; itself: it is one that grows there.
 typedef struct { float by; uint32_t i, with; float part; } Turn;
 LIST(Turn, Turns_);
@@ -404,7 +411,7 @@ static void draw_some(void *of, size_t from, size_t to) {
                     // Little light gets down to where they grow.
                     const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), deep = mix(1.f, mix(c->long_one ? 0.58f : 0.7f, c->long_one ? 1.25f : 1.2f, ease(1.5f * u)) * mix(0.8f, 1.22f, up) * (c->long_one ? mix(0.5f, 1.5f, id) * mix(0.55f, 1.f, ease(9.f * u)) : mix(0.65f, 1.35f, id) * mix(0.85f, 1.f, ease(9.f * u))), filled(w, c) ? long_as(c) : 0.f), thick = 0.5f * (filled(w, c) || h->lock.n ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
-                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), u), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
+                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), hued_at(w, u)), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
                     const float real = thick * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
                     // What is thinner than a pixel at its end is let through there, and is no blunt stick.
                     groom_sheet_line(s, was, now, mostf(real, 0.42f), filled(w, c) ? 1.f - 0.75f * ease((u - 0.72f) / 0.28f) : 1.f, &ink);
@@ -610,15 +617,21 @@ static void let_go(Mem *own, GroomHairs *h, const Work *w, size_t tris) {
     for (size_t i = 0; i < h->lock.n; i++) PUSH(own, now, of_lock(h, i) && AT(asks, AT(h->lock, i)) * (double)tris / all > 1.2 ? AT(h->lock, i) : UINT32_MAX);
     h->lock = now;
 }
-GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *with) {
+GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *said) {
     GroomWefts out = {0};
+    GroomWeftWith less = *said;
+    const GroomWeftWith *with = &less;
     if (!all_hairs->wide.n || all_hairs->n < 2) return out;
     Mem own;
     mem_open(&own);
+    // What its wool takes is not there for strips.
+    GroomWool wool = {0};
+    if (said->wool) wool = groom_wool(&own, all_hairs, said->wool, said->seed, said->threads);
+    for (size_t t = 0; t < wool.wears.n; t++) less.tris -= AT(wool.wears, t) != UINT32_MAX;
     GroomHairs some = open_of(&own, all_hairs, with);
     const GroomHairs *h = &some;
     const size_t n = h->wide.n;
-    Work w = {.h = h, .seed = with->seed};
+    Work w = {.h = h, .seed = with->seed, .coat = with->coat};
     SIZED(&own, w.long_, n);
     SIZED(&own, w.bends, n);
     SIZED(&own, w.way, n);
@@ -694,11 +707,13 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
             sum += (wide_ + 2 * RIM) * (high + 2 * RIM);
             PUSH(&own, spots, ((GroomSpot){0, 0, wide_ + 2 * RIM, high + 2 * RIM, 0}));
         }
+        for (size_t t = 0; t < wool.sheets.n; t++) { const GroomSheet *s = &AT(wool.sheets, t); sum += s->wide * s->high; PUSH(&own, spots, ((GroomSpot){0, 0, s->wide, s->high, 0})); }
         if (single.n) PUSH(&own, spots, ((GroomSpot){0, 0, HUES_WIDE, HUES_HIGH, 0}));
         if (sum <= (size_t)2048 * 2048 && groom_room(&spots) <= 2048) break;
     }
     for (size_t t = 0; t < w.tiles.n; t++) PUSH(&own, w.sheets, groom_sheet_new(&own, AT(spots, t).wide, AT(spots, t).high));
     share(w.tiles.n, 1, with->threads, draw_some, &w);
+    for (size_t t = 0; t < wool.sheets.n; t++) PUSH(&own, w.sheets, AT(wool.sheets, t));
     if (single.n) { PUSH(&own, w.sheets, hues_of(&own, &w, single, with->threads, &hue)); }
     out.side = groom_room(&spots);
     GroomSheet sheet = groom_sheet_new(&own, out.side, out.side);
@@ -716,6 +731,7 @@ GroomWefts groom_crop(Mem *m, const GroomHairs *all_hairs, const GroomWeftWith *
     const double skin = most(skin_of(&own, all_hairs, mostf(0.7f * (float)mean, 1e-4f)), 1e-12);
     if (hair * (double)mostf(all_hairs->full, 1.f) > skin) out.covers = (float)(strips / skin) * (w.locks ? 1.25f : 1.f);      // there one is as wide as most of its hairs lie, elsewhere as all do
     for (size_t i = 0; i < single.n; i++) if (out.tris.n + alone_takes(&w, AT(single, i)) <= with->tris) sliver(m, &w, AT(single, i), AT(hue, i), &AT(spots, spots.n - 1), &out);
+    if (wool.sheets.n) groom_wool_lay(m, &wool, &spots, w.tiles.n, with->seed, &out);
     mem_close(&own);
     return out;
 }

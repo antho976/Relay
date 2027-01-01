@@ -875,6 +875,18 @@ told("undercoat() paints under the hair and not far from it", np.abs(c_[p_[:, 1]
 # A colour of whole numbers stays that colour: it was taken for 0 to 1, and the skin came out white.
 skin_.looks = {"Skin": {"color": (90, 64, 48), "rough": .7}}
 told("undercoat() leaves a skin of whole numbers its colour", np.abs(skin_.undercoat(ends_).looks["Skin"]["color"].astype(int)[b_["face"] >= 0][p_[:, 1] < -.05] - [90, 64, 48]).max() <= 1, "")
+# Between the strips of a coat there is wool and not bare skin, among its triangles: single ones, each by itself. What is thin as it was said has none, nor a head's hair (some 50 are single hairs).
+def woolly(x):
+    i, n = np.unique(x.f, return_counts=True)
+    many = np.zeros(int(x.f.max()) + 1, int); many[i] = n
+    return int((many[x.f] == 1).all(1).sum())
+full_ = egg_.strands("fur", length=.012, tris=20000)
+told("a short coat has wool under it", woolly(full_) > 600 and len(full_.f) <= 20000, f"{woolly(full_)} of {len(full_.f)}")
+told("a thin coat has none, nor hair", max(few_ := [woolly(egg_.strands(k, length=.012, tris=20000, **o)) for k, o in (("fur", {"density": .4}), ("hair", {}))]) < 100, str(few_))
+around_ = egg_.v[np.random.default_rng(3).permutation(len(egg_.v))[:400]]
+out_ = around_ / np.linalg.norm(around_, axis=1, keepdims=True)
+tufts_ = egg_.strands("fur", locks=np.float32(np.stack([around_ + out_ * .012 * np.sin(t * 2) + np.array([0, .04, 0]) * t for t in np.linspace(0, 1, 8)], 1)), lock=.01, tris=20000)
+told("between drawn locks there is wool as well", woolly(tufts_) > 300 and len(tufts_.f) <= 20000, f"{woolly(tufts_)} of {len(tufts_.f)}")
 # Each hair by itself, beside the .glb: all that were asked for, as wide and of the hue that was said, and waving is no shorter.
 near_ = {"length": .02, "lie": np.tile([0, 1, -.2], (len(beast_.v), 1)), "wide": 1e-4, "root": "#808080", "tip": "#808080", "strands": 250000, "tris": 40000, "vary": 0}
 def bent(h):
