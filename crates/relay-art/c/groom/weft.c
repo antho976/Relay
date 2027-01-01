@@ -256,7 +256,7 @@ static void draw_some(void *of, size_t from, size_t to) {
                     const float light = mix(0.88f, 1.f, sqrtf(up));
                     V3 hue = mul(groom_among(lerp(ends[0], ends[1], u)), mix(0.90f, 1.08f, up));
                     for (int c = 0; c < 3; c++) hue.c[c] = hue.c[c] * LIT_ / (1.f + (LIT_ - 1.f) * hue.c[c]);
-                    const GroomInk ink = {.color = lower(hue, v3(0.92f, 0.92f, 0.92f)), .light = light, .id = luck_of(w->seed, hair, 9), .rough = 0.62f};
+                    const GroomInk ink = {.color = lower(hue, v3(0.92f, 0.92f, 0.92f)), .light = light, .id = luck_of(w->seed, hair, 9), .rough = 0.45f, .tilt = tilt_of(luck_of(w->seed, hair, 9), u, 1.f, 0.8f)};
                     // Thinner than a pixel it would be gone from a little farther.
                     groom_sheet_line(s, was, now, mostf(half * (1.f - 0.75f * ease((u - 0.55f) / 0.45f)), 0.40f), 1.f, &ink);
                 }

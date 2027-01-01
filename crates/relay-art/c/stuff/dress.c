@@ -108,6 +108,12 @@ void stuff_onto(Mem *m, const RStuff *s, const StuffHelp *h, Doc *mat) {
         SET(d, "sheenRoughnessFactor", stuff_doc_real(m, 0.4));
         SET(ext, "KHR_materials_sheen", d);
     }
+    if (s->strips) {
+        // Hair is a bundle of rods: light off it is wide across them and narrow along them, a band that wanders with the light. Across a strip's picture is its tangent.
+        Doc *d = one(m, "anisotropyStrength", stuff_doc_real(m, 0.85));
+        SET(d, "anisotropyRotation", stuff_doc_real(m, 0.));
+        SET(ext, "KHR_materials_anisotropy", d);
+    }
     if (s->ink) SET(ext, "KHR_materials_unlit", stuff_doc_object(m));
     if (ext->of.n) SET(mat, "extensions", ext);
     // glTF has no word yet for light under a surface; this program and its importers read it here.

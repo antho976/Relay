@@ -2,7 +2,7 @@
 # The test `what_a_real_editor_shows_of_a_coat` of unreal_art_tests.rs starts an editor without a window on it and sets
 #   RELAY_ART_STEPS   a folder with the import's plan.json; pictures and result.json go there
 #   RELAY_ART_PY      unreal_py
-#   RELAY_ART_CAMS    [{"name", "from": [x, y, z], "to": [x, y, z], "lens"}], metres, Z up, as relay-art's own cameras
+#   RELAY_ART_CAMS    [{"name", "from": [x, y, z], "to": [x, y, z], "lens", "sun"}], metres, Z up, as relay-art's own cameras; sun: how far round it stands, 60 degrees if not said
 import contextlib, io, json, os, traceback
 import unreal
 
@@ -44,6 +44,7 @@ class Shots:
         sun = self.actors.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 300), unreal.Rotator(roll=0, pitch=-48, yaw=60))
         sun.light_component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
         sun.light_component.set_intensity(1.1)
+        self.sun = sun
         sky = self.actors.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 300))
         part = sky.light_component
         part.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
@@ -106,6 +107,7 @@ class Shots:
             a, b = self.place(cam["from"]), self.place(cam["to"])
             self.eye.set_actor_location_and_rotation(a, unreal.MathLibrary.find_look_at_rotation(a, b), False, True)
             # A lens is of a film 36 mm wide.
+            self.sun.set_actor_rotation(unreal.Rotator(roll=0, pitch=-48, yaw=cam.get("sun", 60)), False)
             self.comp.set_editor_property("fov_angle", 2 * unreal.MathLibrary.deg_atan(18.0 / cam.get("lens", 50)))
         self.comp.capture_scene()
         self.frames += 1

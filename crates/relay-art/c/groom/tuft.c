@@ -493,7 +493,7 @@ static void paint_hair(Painting *a, uint32_t i, uint32_t lock, float from, float
             float light = mix(coiled ? 0.42f : 0.28f, 1.f, q.c[1]) * mix(0.6f, 1.f, ease(v * d->long_ / (3.5f * g->cm))) * mine * (d->of == OF_UNDER ? 0.6f : 1.f);
             if (d->of == OF_LOOSE || d->of == OF_SHORT) light = mix(light, 1.f, 0.5f);
             float thin = s->comb.is == COMB_BROW ? 1.f - 0.8f * ease((u - 0.3f) / 0.7f) : 1.f - 0.55f * ease((u - 0.65f) / 0.35f);
-            GroomInk ink = {mul(color, mix(1.f, light, coiled ? 0.7f : groom_scalp(s) ? 0.6f : 0.4f)), glow, light, id, rough, q.c[2]};
+            GroomInk ink = {mul(color, mix(1.f, light, coiled ? 0.7f : groom_scalp(s) ? 0.6f : 0.4f)), glow, light, id, rough, q.c[2], 0.f};
             PUSH(a->m, a->order, (Keyed){key_of(q.c[1]), (uint32_t)a->bits.n});
             PUSH(a->m, a->bits, (Bit){was, now, a->half * thin, a->there * fade * mix(1.f, 0.75f, ease((u - 0.8f) / 0.2f)), ink});
         }
@@ -813,7 +813,7 @@ void groom_shaven(Mem *m, const Groom *g, size_t many, GroomOf of, GroomDrawns *
             const float lean = 0.5f * chance(seed, i, 150);
             const GroomTint tint = groom_tinted(&g->look, g->seed, i, t);
             V3 glow, color = groom_look_at(&g->look, &tint, 0.5f, &glow);
-            const GroomInk ink = {color, glow, mix(0.7f, 1.f, F(3)), F(4), groom_rough(g), 0.f};
+            const GroomInk ink = {color, glow, mix(0.7f, 1.f, F(3)), F(4), groom_rough(g), 0.f, 0.f};
             groom_sheet_line(&out, a, (V2){{a.c[0] + lean * long_, a.c[1] + long_}}, 0.75f, mix(0.8f, 1.f, F(5)), &ink);
         }
         groom_sheet_fill(&out);

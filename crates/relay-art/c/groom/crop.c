@@ -415,7 +415,7 @@ static void draw_some(void *of, size_t from, size_t to) {
                     const float light = mix(0.55f, 1.f, ease(1.6f * u)) * mix(w->usual > 0.022f ? 0.6f : 0.85f, 1.f, up), deep = mix(1.f, mix(c->long_one ? 0.58f : 0.7f, c->long_one ? 1.25f : 1.2f, ease(1.5f * u)) * mix(0.8f, 1.22f, up) * (c->long_one ? mix(0.5f, 1.5f, id) * mix(0.55f, 1.f, ease(9.f * u)) : mix(0.65f, 1.35f, id) * mix(0.85f, 1.f, ease(9.f * u))), filled(w, c) ? long_as(c) : 0.f), thick = 0.5f * (filled(w, c) || h->lock.n ? drawn_wide(AT(h->wide, x)) : AT(h->wide, x)) * thin * 0.5f * wide_ / half;
                     const V2 pixel = {{2.f * half / wide_, whole_ / high}};
                     // That is in its light and not in its colour too: what draws it reckons the shade of one strip on the next.
-                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), hued_at(w, u)), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.55f};
+                    const GroomInk ink = {.color = lit(mul(lerp(AT(h->root, like), AT(h->tip, like), hued_at(w, u)), deep), whole_at(h, x)), .light = light, .id = filled(w, c) ? id : luck_of(w->seed, x, 9), .rough = 0.46f, .tilt = tilt_of(id, u, 0.3f + long_ / 0.03f, w->fur ? 0.8f : 0.5f)};
                     const float real = thick * leastf(groom_sheet_aslant(was, now, pixel), 1.f) * mix(0.75f, 1.f, ease(8.f * u)) * (1.f - 0.7f * ease((u - 0.55f) / 0.45f));
                     // What is thinner than a pixel at its end is let through there, and is no blunt stick.
                     groom_sheet_line(s, was, now, mostf(real, w->fur ? 0.5f : 0.42f), filled(w, c) ? 1.f - (w->fur ? 0.25f : 0.75f) * ease((u - 0.72f) / 0.28f) : 1.f, &ink);

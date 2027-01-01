@@ -43,7 +43,7 @@ def sizes_on(mesh, sizes):
 
 fake = types.ModuleType("unreal")
 for cls in ("CameraPositionWS", "Custom", "TransformPosition", "Transform", "VertexInterpolator", "Constant3Vector", "Constant", "WorldPosition", "Subtract", "TruncateLWC", "Time", "PerInstanceRandom", "ShadowReplace", "Multiply", "ScalarParameter",
-            "VectorParameter", "TextureObjectParameter", "TextureCoordinate"):
+            "VectorParameter", "TextureObjectParameter", "TextureCoordinate", "TextureSampleParameter2D", "VertexColor", "ShadingModel", "If", "TwoSidedSign"):
     setattr(fake, "MaterialExpression" + cls, cls)
 for enum in ("MaterialPositionTransformSource", "MaterialVectorCoordTransformSource", "MaterialVectorCoordTransform", "WorldPositionIncludedOffsets", "CustomMaterialOutputType", "MaterialShadingModel", "MaterialProperty", "MaterialSamplerType"):
     setattr(fake, enum, Names())
@@ -63,7 +63,7 @@ def tag(asset, key, value=None):
 
 g = {"unreal": fake, "into": "/Game/A", "ARGS": ARGS, "tag": tag, "asset_exists": lambda path: path in world, "load": lambda path, what="": world.get(path, path), "say": lambda where, text: answer[where].append(text),
      "wrong": lambda asset, text: answer["wrong"].append(text), "touch": touched.append, "holes_kept": lambda asset, at: holed.__setitem__(asset, at), "edit": Obj(connect_material_property=lambda node, pin, onto: pins.__setitem__(onto, (node, pin)) or True)}
-for name in ("art_grown.py", "art_far.py"):
+for name in ("art_grown.py", "art_far.py", "art_fur.py"):
     exec(compile(open(os.path.join(SRC, name)).read(), name, "exec"), g)
 
 
@@ -74,7 +74,7 @@ def check(cond, what):
 
 # ---- the graphs
 
-WIDE = {"ScalarParameter": 1, "VectorParameter": 3, "Constant": 1, "Constant3Vector": 3, "Time": 1, "PerInstanceRandom": 1, "ShadowReplace": 1, "TextureCoordinate": 2, "TextureObjectParameter": "picture"}
+WIDE = {"ScalarParameter": 1, "VectorParameter": 3, "Constant": 1, "Constant3Vector": 3, "Time": 1, "PerInstanceRandom": 1, "ShadowReplace": 1, "TwoSidedSign": 1, "TextureCoordinate": 2, "TextureObjectParameter": "picture"}
 
 
 def wide(node):
@@ -91,6 +91,18 @@ def up(node, seen):
 
 
 os.makedirs(os.path.join(sys.argv[1], "hlsl"), exist_ok=True)
+# A coat: each hair throws its light the way its own picture says, for whatever the engine makes of it is a band that wanders only then.
+nodes, pins = [], {}
+g["FURS"]["Fur"](g["Graph"](Obj(), "M_Art_Fur", lambda cls, x, y, **have: nodes.append(Node(cls=cls, fed={}, **have)) or nodes[-1], lambda a, pin, b, onto: b.fed.__setitem__(onto, (a, pin))))
+faces = pins["MP_NORMAL"][0]
+check("Way" in faces.fed and faces.fed["Way"][0].parameter_name == "NormalMap" and faces.fed["Way"][0].sampler_type == "SAMPLERTYPE_NORMAL", "a coat's hairs do not face as their picture says: %s" % sorted(faces.fed))
+for n, node in enumerate([one for one in nodes if one.cls == "Custom"]):
+    inputs = [one.input_name for one in node.inputs]
+    check(sorted(inputs) == sorted(node.fed) and all(name in node.code for name in inputs), "%s: every input is fed and read: %s" % (node.description, inputs))
+    if wide(node) != 3:
+        continue                                # hlsl.py shows a colour
+    with open(os.path.join(sys.argv[1], "hlsl", "fur%d.json" % n), "w") as f:
+        json.dump({"code": node.code, "inputs": dict((name, 1 if node.fed[name][1] == "A" else 4 if node.fed[name][0].cls == "VertexColor" else wide(node.fed[name][0])) for name in inputs), "gives": node.output_type, "more": []}, f)
 for way in ("Far", "Turn"):
     nodes, pins, m = [], {}, Obj()
 

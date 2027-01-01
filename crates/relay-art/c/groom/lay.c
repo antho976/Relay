@@ -263,7 +263,7 @@ static void draw_hair(Drawing *d, uint32_t hair, float from, float end, float id
         V2 now = {{g->x[j], from + t * end}};
         d->bright += bright_of(color) * g->wide[j];
         d->wide += g->wide[j];
-        GroomInk ink = {mul(groom_among(color), mix(1.f, g->light[j], 0.85f)), glow, g->light[j], id, d->rough, lean};
+        GroomInk ink = {mul(groom_among(color), mix(1.f, g->light[j], 0.85f)), glow, g->light[j], id, d->rough, lean, 0.f};
         groom_sheet_line(d->to, was, now, mostf(g->wide[j], 0.55f), 1.f, &ink);
         was = now;
     }
@@ -276,7 +276,7 @@ GroomSheet groom_strip_sheet(Mem *m, const Groom *g, const GroomStrip *s, uint32
         const GroomTint tint = groom_tint(g, s->hairs[0]);
         for (int j = 0; j < STEPS; j++) {
             V3 glow, color = groom_look_at(&g->look, &tint, ((float)j + 0.5f) / (float)STEPS, &glow);
-            const GroomInk ink = {color, glow, 1.f, 0.5f, rough, 0.f};
+            const GroomInk ink = {color, glow, 1.f, 0.5f, rough, 0.f, 0.f};
             groom_sheet_line(&out, (V2){{(float)wide_ / 2.f, (float)high * (float)j / (float)STEPS}}, (V2){{(float)wide_ / 2.f, (float)high * (float)(j + 1) / (float)STEPS}}, (float)wide_, 1.f, &ink);
         }
         groom_sheet_fill(&out);

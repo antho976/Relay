@@ -1004,6 +1004,12 @@ told("bodies of lines keep to their triangles and say nothing", 7000 < len(body_
 told("and lie about their lines", np.sqrt(((body_.v[::7, None] - np.concatenate([fan_.reshape(-1, 3), tail_.reshape(-1, 3)])[None]) ** 2).sum(-1)).min(1).max() < .03, "")
 told("a line drawn from its tip is said", "runs against" in str(beast_.strands("fur", sheets=[np.where(np.arange(12)[:, None, None] == 5, fan_[:, ::-1], fan_)], tris=5000).told.get("wrong")), "")
 told("too few triangles for them are said", "are few for it" in str(beast_.strands("fur", sheets=[fan_, tail_] * 3, tris=300).told.get("wrong")), "")
+# No two hairs throw the light back from the same place, and what light finds on them is wide across and narrow along: a band that wanders. The next one reads it as it was.
+for what_, x_, n_ in (("fur", mane_, "Mane"), ("a person's", crop_, "Hair"), ("combed", body_, "Mane")):
+    up_ = x_.looks[n_]["normal"][..., 1][x_.looks[n_]["color"][..., 3] > 128].astype(float)
+    told("hairs have each a light of their own, " + what_, up_.std() > 6 and abs(up_.mean() - 128) < 6, f"{up_.std():.1f} {up_.mean():.1f}")
+by_ = open(mane_.write("lit.glb")[0] if isinstance(mane_.write("lit.glb"), (list, tuple)) else "lit.glb", "rb").read()
+told("and the file says how it lies", '"KHR_materials_anisotropy"' in by_[:200000].decode("latin1") and ra.read("lit.glb").looks["Mane"]["strips"] == mane_.looks["Mane"]["strips"], "")
 # A bust that ends in a sharp edge, and a tail that hangs past it: what is nearest there looks anywhere, and the tail is not in it.
 cone_ = np.float32([[r * np.cos(a), r * np.sin(a), s * .02 * (1 - r / .1)] for s in (1, -1) for r in (1e-4, .03, .06, .09, .1) for a in np.arange(48) * np.pi / 24])
 ring_ = lambda b, i, j: [[b + j * 48 + i, b + (j + 1) * 48 + (i + 1) % 48, b + j * 48 + (i + 1) % 48], [b + j * 48 + i, b + (j + 1) * 48 + i, b + (j + 1) * 48 + (i + 1) % 48]]
