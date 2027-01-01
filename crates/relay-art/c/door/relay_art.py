@@ -4363,6 +4363,16 @@ def curve(line, step, *more):
     return (o[:, :at[0]], *(o[:, a] if y.ndim == 1 else o[:, a:b] for y, a, b in zip(more, at, at[1:]))) if more else o
 
 
+def lids(f, upper, lower, ball, **more):
+    """Lids round an eye in a skin of yours: opening(f, upper, lower, ball=((x, y, z), r), ..), by the name one looks for. f: your whole head as a function of places, whatever lies within it; what comes back is one too."""
+    return opening(f, upper, lower, ball=ball, **more)
+
+
+def lips(f, upper, lower, into=None, **more):
+    """Lips round a mouth in a skin of yours: opening(f, upper, lower, into=throat, over=, under=, part=, ..), by the name one looks for. f: your whole head as a function of places; what comes back is one too."""
+    return opening(f, upper, lower, into=into, **more)
+
+
 class opening:
     """An opening in a living skin, a field as f is, for surface(), carve(), melt() and further openings: lids, lips, a nostril, an ear's hole, a gill, a wound, a maw.
     o = ra.opening(f, upper, lower, ..). upper, lower: its two edges, points (k, 3) near the skin or (k, 2), x and z as seen from the front, smooth between them, from one corner to the other; they meet there.
@@ -5221,6 +5231,22 @@ def melt(a, b, r):
             raise Wrong(f"melt: r is {r if np.ndim(r) == 0 else np.shape(r)}, and it is metres, 0 or more, one number or a function of places")
         return _Melted(a, b, r)
     return _melted(a, b, r)
+
+
+def smin(a, b, r):
+    """The smaller of two, rounded in r metres: melt(), by the name everybody writes it under. Of two functions of places, limb = ra.smin(upper, lower, .01), it knows at what angle they meet, and no ring
+    swells where one limb goes on in the other; of two arrays it is min(a, b) - h**3 * r / 6, as written by hand, and there it does."""
+    return melt(a, b, r)
+
+
+def smax(a, b, r):
+    """The larger of two, rounded in r metres, arrays or functions of places: smax(body, lambda p: -hole(p), .004) is the body with the hole cut out of it, its edge round."""
+    if callable(a) and callable(b):
+        o = melt(lambda p: -a(p), lambda p: -b(p), r)
+        return lambda p: -o(p)
+    if callable(a) or callable(b):
+        raise Wrong(f"smax: {'b' if callable(a) else 'a'} is no function of places, and the other is", "both of them: ra.smax(lambda p: .., lambda p: .., r)(p)")
+    return -melt(-np.asarray(a), -np.asarray(b), r)
 
 
 def _melted(a, b, r):

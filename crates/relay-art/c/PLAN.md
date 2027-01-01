@@ -546,6 +546,10 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   knots that stay are the maker's lines, drawn up to 37 mm off the skin beside a cleft: said (`_to_and_fro`; silent on 270 strokes of three good heads, over a lip and back under it too);
   `m.snap()` of a horn, tooth or bone is a break of its own, cut out with a block whose underside is the break (`_break`); of stone and wood it is the solid's.
   Horn and claw break blunt: a shell in low steps, a few flakes, a core of bone (long splinters over the whole face read as wood); `old=` wears it round. `.core` and the colours tell bone and dentine from the shell. An open root is shut with a lid for the saw and opened after.
+- Means "not found" (31 Dec, six makers of own-warner, own-monster and own-climber, their calls read): all six read the whole python page at their second or third call, and went through the names of relay_art.py
+  by grep. It was seen, and not taken. Five of six write one big function with numbers inside (`d = smin(d, ..)`, 198 times; 54 smax): they use all that takes numbers (strokes, balls, noise, cells: 6 of 6) and
+  little that takes a function (melt 2, opening 3, carve 3, through 2, seen 1). So: `smin`, `smax`, `lids`, `lips` beside melt and opening, and one line on the page that the whole function goes in. A smooth min
+  by hand is the same numbers as ours, to the bit of a float, so nothing can or need be said of it. grown (0 of 4): their own claws are tubes that know root and foot already. A break of horn: was not there yet.
 - Measured on those three: the roots are NOT outside the skin (one fang of some 230 parts is, by 7 mm). What is seen is a bare crossing: the skin comes to the part flat. eye/seat.c: how far the skin within half
   the part's width of the crossing leaves its straight way, the middle of all round it, in hundredths of that width. Bare: 0 to 3, a few to 5; a fold or gum: 5 and over, mine 5.3 and 14; told under 4. Asked by the
   maker's own names only (horn claw tooth .. in skin hide body ..). 43 other models, armour and animals among them: silent. A part of another name goes unsaid.
