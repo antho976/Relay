@@ -596,6 +596,12 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Not told: a coat that ends in a hard line. Tried on finished files (how many roots at the rim have long hair, of another hue than the skin beside them): old coats .26 to .53, new ones .01 to .23, a person's
   hairline .02 to .08; but a fluffy cat, whose rim nobody sees, .67 to .93, and one of a few loose hairs .39: 9 false of 46 files. It would have to know whether the line is SEEN.
 
+- What goes with a mesh (engine 387): `door/along.py` takes one boned mesh with shapes, clips, uv, colours and mats through every call that gives a mesh back and says what each keeps; a new call goes into its table. Bones, weights, shapes,
+  clips and a pivot are carried by `_from` and `_put`, or `_without` says what is gone and why. Copies of a solid (mirror, around, array, weld) asked the ORIGINAL's nearest place for their colours and weights: 50 to 99 % wrong, `whence` in make.c now asks the copy's own.
+- Remarks that ask the made thing and not the words (surface, flesh, through, fewer): from where a wall is thinner than 1.7 cells its middle is followed two cells on, and only if f goes on there and the mesh does not is it told, and for a good part (.22) of all that is thin, so a blade's edge and flakes of rust are silent (.07 to .18 in makers' forms; lids, ears, shells .29 and more); a large part is
+  lost when its size is gone while 20 small ones hold the triangles (a ring cannot go under about 20, so a hundred of them eat a horn to nothing); metres are millimetres when larger than the thing itself, and nothing less is said.
+- The same form left and right needs the SAME questions: flesh asked its grid from one corner and its neighbours in one order, 3.6 to 9 mm. Now x < 0 asks what x > 0 asked.
+
 ## Later (ideas, not now)
 - over/panel.c has its own of what dress/crease.c does too (`finer`, what lies over what); reel/strip.c its own colours for bones. One of each is enough.
 - gpu/spirv/ (the Rust's shaders as wgpu gives them) is only what gpu/glsl/held.sh holds the GLSL to since 28 Dec 2026: 20 made-up scenes on an RTX 4070 word for

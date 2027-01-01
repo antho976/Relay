@@ -14,7 +14,7 @@ Work: .cut(b, ..) .join(b, ..) .keep(b, ..)  keep: only what both hold
   .bevel(r, seg=2, sharp=35, within=[corner, corner])  outward edges, in that box; after cuts, dense() and thicken()
   .thicken(t)  a sheet t thick, behind its face; a closed body hollow, walls t inward: cut it open. -t: the other way
   .dense(edge)  split till no side is longer: for bend, or rough: a tenth of its lumps' size
-  .smooth(steps=1, sharp=180)  each step 4 times the triangles  .fewer(tris=N | error=metres), uv kept, tiled too; its shines kept: texture(high=[(full, mat)])
+  .smooth(steps=1, sharp=180)  each step 4 times the triangles; of a mesh in Python: metres  .fewer(tris=N | error=metres), uv kept, tiled too; its shines kept: texture(high=[(full, mat)])
   .bend(deg, axis="x")  x goes up, y up, z to y  .twist(deg, axis="z")  .taper(k, axis="z")  k: its size at the end; with start=, end=: only between these on the axis
   .rough(amount, size, seed=1)  lumps, for afar  .move(at, rot, scale)  .mirror("x")  its image; weld=True: with it  .around(n)
 Rings, rows, sweeps, rope, bolts, gears, text, panels, melting, mending: art_spec("modelling"). .weather("stone") .worn() .chips() .snap() ..: art_spec("sculpt")
