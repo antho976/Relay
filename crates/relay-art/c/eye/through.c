@@ -8,7 +8,10 @@
 #include "eye/through.h"
 
 static uint64_t two(uint32_t a, uint32_t b) { return (uint64_t)a << 32 | b; }
-typedef struct { const ThroughOf *o; Wide tree; Ids first, face, own, points, local; V3s lo, hi; float fine, floor_; } Work;
+/// Of a piece: its skin, how much is in it, how many of its edges are open, and what all its faces look to together.
+typedef struct { double skin, in; size_t faces, open; V3 way; } Stuff;
+LIST(Stuff, Stuffs);
+typedef struct { const ThroughOf *o; Wide tree; Ids first, face, own, points, local; V3s lo, hi; Stuffs is; float fine, floor_; } Work;
 typedef struct { const Ids *piece; uint32_t is; } Only;
 static bool only(void *of, const Met *h) { const Only *x = of; return AT(*x->piece, h->tri) == x->is; }
 static Tri3 tri_of(const Mesh *s, size_t t) { Tri3 o; for (size_t k = 0; k < 3; k++) o.p[k] = AT(s->at, AT(s->corners, t * 3 + k)); return o; }
@@ -248,6 +251,32 @@ static float best_side(const ThroughOf *o, Through *t, float floor_) {
     }
     return t->n ? best / (float)t->n : 0.f;
 }
+/// A round or square length of something, a pole, a rope, a branch: closed, and no thicker than an eighth of its length.
+static bool rod(const Work *w, uint32_t p, float *thick, float *long_) {
+    const Stuff *s = &AT(w->is, p);
+    *long_ = len(sub(AT(w->hi, p), AT(w->lo, p)));
+    *thick = (float)(4. * fabs(s->in) / most(s->skin, 1e-30));
+    return !s->open && *thick > 0.f && *thick * 8.f < *long_ && s->skin * s->skin < 32. * fabs(s->in) * (double)*long_;
+}
+/// A cloth: one sheet with an edge, or two close to each other, as wide as a good part of the whole, and not what all of it stands on.
+static bool cloth(const Work *w, uint32_t p) {
+    const Stuff *s = &AT(w->is, p);
+    const V3 d = sub(AT(w->hi, p), AT(w->lo, p));
+    const double wide_ = (double)len(d), thick = 2. * fabs(s->in) / most(s->skin, 1e-30);
+    if (s->faces < 400 || !(wide_ > 0.3 * (double)w->o->size) || !(s->skin * (s->open ? 1. : 0.5) > 0.2 * wide_ * wide_)) return false;
+    if (!s->open && thick > 0.006 * wide_) return false;
+    const bool flat = d.c[2] < 0.3f * mostf(d.c[0], d.c[1]);
+    return !(flat && AT(w->lo, p).c[2] < w->floor_ + 0.03f * w->o->size);
+}
+/// A cloth has no inside, so nothing is deep in it: what is wrong there is the end of a pole that stands out of it, and that it was laid over.
+static bool pole_out(const Work *w, Through *t) {
+    float thick, long_;
+    if (!rod(w, t->a, &thick, &long_) || !cloth(w, t->b)) return false;
+    const float size = w->o->size;
+    // A pole that holds a cloth up is as long as a good part of it: a pin, a twig, a rib's pivot is not.
+    if (long_ < .25f * size || thick < .004f * size || t->loop > 6.f * thick || t->loop < .5f * thick || t->out < mostf(.6f * thick, .006f * size) || t->out > .4f * long_) return false;
+    return best_side(w->o, t, w->floor_) >= .1f;
+}
 /// How wrong it is that `a` comes out of `b`, from 1 on; 0: it has its business there. Lengths are held against the size of the whole.
 static float amiss(const Work *w, Through *t) {
     const ThroughOf *o = w->o;
@@ -308,6 +337,7 @@ static void each_pair(void *of, size_t from, size_t to) {
             const uint32_t from_ = AT(all->w->own, b), many = AT(all->w->own, b + 1) - from_;
             for (uint32_t q = 0; q < many; q += many / 60 + 1) t.big = mostf(t.big, far_of(all->w, AT(all->w->o->s->at, AT(all->w->points, from_ + q)), a, all->w->o->size));
             t.worth = amiss(all->w, &t);
+            if (t.worth < THROUGH_TOLD && pole_out(all->w, &t)) { t.sheet = true; t.patch = false; t.worth = THROUGH_TOLD * 1.1f; }
             if (t.worth >= THROUGH_TOLD) PUSH(&own->mem, own->l, t);
         }
         mem_close(&m);
@@ -346,6 +376,18 @@ Throughs through_find(Mem *m, const ThroughOf *o, unsigned threads) {
     for (size_t i = 0; i < o->piece->n; i++) { const uint32_t p = o->piece->p[i]; const Tri3 x = tri_of(o->s, i); AT(w.first, p + 1)++; for (int k = 0; k < 3; k++) { AT(w.lo, p) = lower(AT(w.lo, p), x.p[k]); AT(w.hi, p) = upper(AT(w.hi, p), x.p[k]); } }
     for (size_t i = 0; i < o->pieces; i++) w.first.p[i + 1] += w.first.p[i];
     for (size_t i = 0; i < o->pieces; i++) PUSH(&own, next, w.first.p[i]);
+    SIZED(&own, w.is, o->pieces);
+    FILL(w.is, ((Stuff){0}));
+    for (size_t i = 0; i < o->piece->n; i++) {
+        Stuff *s = &AT(w.is, o->piece->p[i]);
+        const Tri3 x = tri_of(o->s, i);
+        const V3 n = way_of(o->s, i), from = AT(w.lo, o->piece->p[i]);
+        s->faces++;
+        s->skin += (double)len(n) / 2.;
+        s->way = add(s->way, n);
+        s->in += (double)dot(sub(x.p[0], from), cross(sub(x.p[1], from), sub(x.p[2], from))) / 6.;
+    }
+    for (size_t e = 0; e < o->edges->ends.n; e++) if (AT(o->edges->start, e + 1) - AT(o->edges->start, e) == 1) AT(w.is, AT(*o->piece, AT(o->edges->corner_face, AT(o->edges->corners, AT(o->edges->start, e))))).open++;
     SIZED(&own, w.face, o->piece->n);
     for (size_t i = 0; i < o->piece->n; i++) AT(w.face, AT(next, o->piece->p[i])++) = (uint32_t)i;
     // Crumbs are left out: a nail, a stitch, a pebble. Of a wall of stones, a heap, as many as can be gone over in a moment, the largest first.

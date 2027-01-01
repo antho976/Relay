@@ -8,7 +8,7 @@
 static const double LEAST = 1e-4;
 enum { MANY = 4096, CELLS = 256 };
 
-typedef struct { uint32_t v[4]; bool face, near; double safe; uint32_t of[2]; } Pair;
+typedef struct { uint32_t v[4]; bool face, near, post; double safe; uint32_t of[2]; } Pair;
 typedef struct { double d; D3 n; double g[4]; } Meet;
 typedef struct { uint32_t i; Meet m; } Met;
 /// A box, as wide on each side as two things may be apart and still be looked at, halved: in single precision and a little wider for that.
@@ -33,6 +33,8 @@ struct Apart {
     Ids round; Runs round_at;
     Ids one, of_point, of_edge;
     double apart, reach;
+    double step;
+    size_t still; double off, rub, more;      // from face `still` on nothing moves: how far off that the rest is kept, and how much further is looked
     Pairs pairs;
     D3s at;
     Reals went, face_went, edge_went;
@@ -116,7 +118,8 @@ static uint32_t top(Ids one, uint32_t v) { while (AT(one, v) != v) { AT(one, v) 
 Apart *apart_new(Mem *mem, size_t n, Tris tris, Edges seams, double apart, double step, unsigned threads) {
     size_t cap = 0;
     Apart *a = mem_grow(mem, NULL, &cap, 1, sizeof *a);
-    a->mem = mem; a->threads = threads; a->tris = tris; a->apart = apart; a->reach = apart + step * 0.3;
+    a->mem = mem; a->threads = threads; a->tris = tris; a->apart = apart; a->step = step; a->reach = apart + step * 0.3;
+    a->still = SIZE_MAX; a->more = a->reach - a->apart;
     SIZED(mem, a->one, n);
     for (size_t v = 0; v < n; v++) AT(a->one, v) = (uint32_t)v;
     for (size_t s = 0; s < seams.n; s++) {
@@ -183,6 +186,8 @@ Apart *apart_new(Mem *mem, size_t n, Tris tris, Edges seams, double apart, doubl
     return a;
 }
 
+void apart_posts(Apart *a, size_t first, double off, double rub) { a->still = first; a->off = off; a->rub = rub; a->reach = most(a->apart, off) + a->more; }
+static double off_of(const Apart *a, const Pair *p) { return p->post ? a->off : a->apart; }
 static double gone(const Apart *a, const Pair *p) {
     return p->face ? AT(a->went, p->of[0]) + AT(a->face_went, p->of[1]) : AT(a->edge_went, p->of[0]) + AT(a->edge_went, p->of[1]);
 }
@@ -251,14 +256,15 @@ static inline size_t key(const Looking *l, size_t i, size_t j, size_t k) { retur
 static void keep(const Looking *l, Pair p, int first, Pairs *out) {
     Apart *a = l->a;
     double d = meet(&p, l->x).d;
-    if (!(d < a->reach)) return;
+    if (!(d < (p.post ? a->off + a->more : a->apart + a->step * 0.3))) return;
     for (int i = 0; i < first && !p.near; i++) for (int j = first; j < 4 && !p.near; j++) p.near = next_to(a, p.v[i], p.v[j]);
-    p.safe = (l->part ? gone(a, &p) : 0.) + d - a->apart;
+    p.safe = (l->part ? gone(a, &p) : 0.) + d - off_of(a, &p);
     PUSH(a->mem, *out, p);
 }
 
 static void two_faces(const Looking *l, uint32_t s, uint32_t t, Pairs *out) {
     Apart *a = l->a;
+    const bool post = s >= a->still || t >= a->still;
     for (int turn = 0; turn < 2; turn++) {
         uint32_t f = turn ? t : s, o = turn ? s : t;
         Tri own = AT(a->points_of, f), face = AT(a->tris, o);
@@ -270,7 +276,7 @@ static void two_faces(const Looking *l, uint32_t s, uint32_t t, Pairs *out) {
             if (clear_of(&AT(a->point_boxes, v), room)) continue;
             const uint32_t one = AT(a->one, v);
             if (AT(a->one, face.v[0]) == one || AT(a->one, face.v[1]) == one || AT(a->one, face.v[2]) == one) continue;
-            keep(l, (Pair){{v, face.v[0], face.v[1], face.v[2]}, true, false, 0., {v, o}}, 1, out);
+            keep(l, (Pair){{v, face.v[0], face.v[1], face.v[2]}, true, false, post, 0., {v, o}}, 1, out);
         }
     }
     Tri es = AT(a->edges_of, s), et = AT(a->edges_of, t);
@@ -280,7 +286,7 @@ static void two_faces(const Looking *l, uint32_t s, uint32_t t, Pairs *out) {
         Edge p = AT(a->edges, e), q = AT(a->edges, o);
         uint32_t p0 = AT(a->one, p.v[0]), p1 = AT(a->one, p.v[1]), q0 = AT(a->one, q.v[0]), q1 = AT(a->one, q.v[1]);
         if (p0 == q0 || p0 == q1 || p1 == q0 || p1 == q1) continue;
-        keep(l, (Pair){{p.v[0], p.v[1], q.v[0], q.v[1]}, false, false, 0., {e, o}}, 2, out);
+        keep(l, (Pair){{p.v[0], p.v[1], q.v[0], q.v[1]}, false, false, post, 0., {e, o}}, 2, out);
     }
 }
 
@@ -325,10 +331,12 @@ static void in_cells(void *of, size_t from, size_t to) {
             const uint32_t s = AT(a->held, i);
             // Of a part: each of its faces against all, and two of them once.
             if (l->part && !AT(a->some, s)) continue;
+            const bool still = s >= a->still;                  // those come last in every cell
             const Cell *g = &AT(a->first, s);
             const Room *p = &AT(a->boxes, s);
             for (size_t j = l->part ? i0 : i + 1; j < i1; j++) {
             const uint32_t t = AT(a->held, j);
+            if (still && t >= a->still) break;
             if (j <= i && (j == i || AT(a->some, t))) continue;
             if (clear_of(p, &AT(a->boxes, t))) continue;
             // Of all the cells both are in, only the first.
@@ -458,14 +466,15 @@ static void who_meets(void *of, size_t from, size_t to) {
         double now = gone(a, p);
         if (now < p->safe) continue;
         Meet m = meet(p, s->x);
-        p->safe = now + m.d - a->apart;
-        if (m.d < a->apart) AT(a->met, from + n++) = (Met){i, m};
+        const double off = off_of(a, p);
+        p->safe = now + m.d - off;
+        if (m.d < off) AT(a->met, from + n++) = (Met){i, m};
     }
     AT(a->counts, from / MANY) = n;
 }
 
 bool apart_start(Apart *a, D3s x) {
-    double far = (a->reach - a->apart) * 0.48;                      // two that go to each other as far as that are not yet too near
+    double far = a->more * 0.48;                      // two that go to each other as far as that are not yet too near
     D3 whole = mean(x);
     if (a->at.n != x.n) { if (!look(a, x, false)) return false; }
     else {
@@ -488,7 +497,7 @@ bool apart_start(Apart *a, D3s x) {
         }
     }
     if (a->soon_for <= 0.) {
-        a->soon_for = (a->reach - a->apart) * 0.2;
+        a->soon_for = a->more * 0.2;
         SIZED(a->mem, a->will, a->pairs.n);
         share(a->pairs.n, MANY * 4, a->threads, who_soon, a);
         a->soon.n = 0;
@@ -511,17 +520,18 @@ void apart_push(Apart *a, D3s was, D3s x, Reals w, double rub) {
         const Pair *p = &AT(a->pairs, AT(a->met, j).i);
         if (p->near) continue;
         Meet m = meet(p, x);
-        if (m.d >= a->apart || m.d < 1e-12) continue;
+        const double off = off_of(a, p), rubs = p->post ? a->rub : rub;
+        if (m.d >= off || m.d < 1e-12) continue;
         int k = p->face ? 1 : 2;
         double all = 0.;
         for (int i = 0; i < 4; i++) all += m.g[i] * m.g[i] * AT(w, p->v[i]);
         if (all < 1e-12) continue;
-        double much = least((a->apart - m.d) * 0.5, a->apart * 0.25) / all;
+        double much = least((off - m.d) * 0.5, off * 0.25) / all;
         D3 slide = d3(0., 0., 0.);
         for (int i = 0; i < 4; i++) slide = dadd(slide, dmul(dsub(AT(x, p->v[i]), AT(was, p->v[i])), m.g[i] * (i < k ? 1. : -1.)));
         slide = dsub(slide, dmul(m.n, ddot(slide, m.n)));
         double l = dlen(slide);
-        D3 by = dadd(dmul(m.n, much), l > 1e-12 ? dmul(slide, -least(rub * much * all / l, 1.) / all) : d3(0., 0., 0.));
+        D3 by = dadd(dmul(m.n, much), l > 1e-12 ? dmul(slide, -least(rubs * much * all / l, 1.) / all) : d3(0., 0., 0.));
         for (int i = 0; i < 4; i++) { D3 *q = &AT(x, p->v[i]); *q = dadd(*q, dmul(by, m.g[i] * (i < k ? 1. : -1.) * AT(w, p->v[i]))); }
     }
 }
@@ -534,7 +544,7 @@ static double from_plane(const Pair *p, const Meet *m, int k, int i, D3s was, D3
 }
 
 void apart_stop(Apart *a, D3s was, D3s x) {
-    double far = a->apart * 0.45;
+    double far = (a->still < SIZE_MAX ? least(a->apart, a->off) : a->apart) * 0.45;
     for (size_t v = 0; v < x.n; v++) {
         D3 d = dsub(AT(x, v), AT(was, v));
         double l = dlen(d);
