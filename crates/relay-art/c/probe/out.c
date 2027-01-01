@@ -356,7 +356,8 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
         const Two x = twos.p[0];
         const V3 w_ = unit(x.way);
         const char *toward = len(x.way) > .7f ? jot_fmt(m, "toward (%.1f, %.1f, %.1f)", (double)w_.c[0] + 0., (double)w_.c[1] + 0., (double)w_.c[2] + 0.) : "out, along the normals of what shows";
-        const char *fix = jot_fmt(m, "if %s is to cover %s, move %s %s at %s, by as much, or %s the other way; or cut %s away there", x.b, x.a, x.b, toward, probe_at(m, x.spot), x.a, x.a);
+        const char *fix = !strcmp(x.a, x.b) ? jot_fmt(m, "move the piece of it that is to cover the other %s at %s, by as much, or the other the other way; or cut away what comes out", toward, probe_at(m, x.spot))
+            : jot_fmt(m, "if %s is to cover %s, move %s %s at %s, by as much, or %s the other way; or cut %s away there", x.b, x.a, x.b, toward, probe_at(m, x.spot), x.a, x.a);
         PUSH(m, *out, ((ProbeFind){"shows", false, t, fix, probe_grouped(m, &all, 0.f), "m2", false, marks}));
     }
     mem_close(&own);
