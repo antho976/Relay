@@ -11,8 +11,8 @@ m.look("3/4" .., near=, show=, light=, size=, photo=)  as art_look: whole and ne
 m.view("3/4", near=[x, y, z, metres wide], overlay="uv", clip=, time=, size=900)  as art_view: one large picture, an array: Image.fromarray(x).save("x.png")   m.render(light="product")
 write(jpeg=92): half the file. A mesh as a file: np.savez("x.npz", v=v, f=f, c=c): look, view, check, render, rig and all else that reads a .glb read it
 Fields are 0..255. edge=.006: 255 on an edge, 0 from 6 mm beside it; over a bevel ask 4 to 6 times its width. cavity: 255 in a hollow; ao: 255 in the open; also color thin proud height mask; face, mat: high's numbers, its own without high
-Leather seen near: grain .5 to 1 mm, so 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where it is rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
-  (.5 is grey paint), color 150 (dull) to 195: darker goes black; dirt and rust on it metal 0, rough .8, hard-edged, where ao is low
+Leather near: grain .5 to 1 mm, 2.5 pixels a mm or more; rough .55 (.35 is vinyl); paler where rubbed, edge=.006, over a bend .015. Bare iron: metal 1, rough .3 to .4
+  (.5 is grey paint), color 150 to 195: darker goes black; dirt and rust metal 0, rough .8, hard-edged, where ao is low
 Pictures of its own for each mat: on = m.mat == 1; a = m.copy(f=m.f[on], mat=m.mat[on], n=m.n[on]).unwrap(2048), a.bake(the whole high), a.looks; then a + b
 by={"warts": numbers by point of high's}: yours as pictures too; low.dented(metres by pixel, normal=): a normal of small relief
 ra.surface(f, lo, hi, cell, mat=)  the closed skin of your field: f((n, 3) metres) below 0 in; crumbs=.005: loose bits to 5 mm go
@@ -25,9 +25,14 @@ Sums over places p, (.., 3) or flat (.., 2), fast; where=True: which one, where 
     (melt= too). ra.melt(arrays) knows no angle: it swells there by r / 6
   ra.curve(points, .001, radii)  smooth; strokes() goes straight
 A living form (head, hand, haunch) by where its skin IS; balls melted together show as balls:
-  f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted, tells which side is out
+  f = ra.through({"profile": [(0, y, z), ..], "brow": [(x, y, z), ..], ..}, rough, step=.004, mirror=True)  the smoothest skin through your lines, drawn for x > 0; rough: a few balls melted: which side is out
     Lines where it turns and where it is deepest, rounds across them: a head has 30 to 40. Where two that cross disagree is printed. soft=.007 | {"brow": .007}: lets it be evened
     Then opening, carve. reach=.03: a form that is there, bent only so near your lines
+Under a skin lie bone and muscle; tubes melted together are a sausage. Draw each where it runs, big ones first: laid in place, seconds a body:
+  f = ra.flesh({"shin": (line, r)}, {"calf": (line, (across, over)), "haunch": ([line, line2], (.05, .03), {"tight": .7})}, on=chest, fat=.002, slack=.01, hide=.004, mirror=True)  a field
+    a muscle: where it begins to where it ends, halves of its belly; over bone and those before it, a furrow between. belly=(.05, .75) of the way is flesh, the rest sinew; ends=(.5, .25) how wide there
+    lift=None: stays where drawn: the sinew free behind a hock. A bone: {"lift": .5} laid on the chest, a rib; {"up": way}: (across, over), a blade. Bare they show: elbow, heel, hip, knee, brow
+    slack: gaps narrower than this ball are skinned over; hide: how thick it is; each a number, the first two f(p) too. on: your own form under it. step=.004   o.which(p): names, along
 c = ra.carve(f, lo, hi)  relief on your form; c is a field as f is: see, skin, carve again. What is finer than the mesh: low.dented(c.high(maps["p"]), normal=)
   c.stroke([(x, z), ..] seen from the front | (x, y, z), wide=[0, .004, 0], high=.001 | below 0: cut, section=[0, .3, 1, .3, 0] left to right | f(u, t), foot=.0004 a groove)
     each lies over those before it, as locks do; on=True: grows out of them. c.high(p, where=True) .., which, along, side: scales, ribs within one
@@ -48,10 +53,14 @@ Joints of your own, {"shoulder_l": p, "elbow_l": p, .. "index_l": [knuckle, join
 Faces and edges by name, as in Blender: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done(): edit
 Lids, lips, nostril, gill, wound, maw: o = ra.opening(f, upper, lower, thick=.003, into=throat, part=1), a field again; upper, lower: its edges, (k, 3), corner to corner; into: a field, below 0 in the hollow
   ball=((x, y, z), r): lids round an eye (the eye itself: eyes); over=, under=[(metres from the edge, high), ..]: full lip, fold, bag; o.along("upper", 30, deep=.004): where teeth, lashes stand
+  corner=.04 | (.04, thick, folds high): cheek skin from lip to lip at each corner; else an open mouth ends in a slit
   Shape keys on the finished mesh (build it open): m.shapes = {"blink": lids.to(m, 0), "bite": maw.to(m, 0, hinge=(x, y, z)), "gape": maw.to(m, hinge=, turn=20)}; teeth: goes="lower"
   fur = m.stand("blink").strands(..).stand("blink")   m.shaped(blink=.5): a still   clips={"Blink": {"shapes": {"blink": [0, 1, 0]}}}
-  A snarl, a frown: the calm head, its skin drawn at lines, all round goes along: m.shapes["snarl"] = m.pulled((maw, maw.to(m, the same opening, lips drawn up)),
+  A snarl, a frown: skin drawn at lines, all round goes along: m.shapes["snarl"] = m.pulled((maw, maw.to(m, the same opening, lips drawn up)),
     (line on the skin, (0, .002, .006)), .., hold=.03 | by point: .008 on bone, folds=.01)
+Teeth touch: up = ra.row(line, [tooth, molar], size=[.8, 1.3, 1], up=(0, 0, -1), mirror=True)  yours, one against the next along the gum: x along it, -y out, z off the gum, root below 0
+  gap= turn= they overlap as shingles  lean=  many=  which=f(share)  out=; low = ra.row(line2, tooth, between=up, shut=lambda p: p with the jaw shut)  fits between and behind them. o.each o.at
+f = ra.risen(skin, horn, at=[0, .003, .012, .05], high=[.002, .006, .008, 0], much=lumps(p))  horn a field: bone and skin rise to it, by metres from it; else it is a tube stuck in
 Claws, horns, teeth, scales grow in layers from the root: fine uneven lines across, few along (that is wood); the free edge thin, pale, worn. The root deep in, then:
   g = claws.grown(skin)  by its points: g.root metres from the skin (g.lines), g.free metres to its point or edge, g.foot (n, 3) where on the line it grew from
   skin = ra.carve(skin, lo, hi).rim(g.lines, at=, high=[-.002, .001, .0015, 0], much=lambda p: 0..1)  a gum, a fold

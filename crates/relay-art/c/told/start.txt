@@ -1,5 +1,5 @@
 relay-art: heavy means, quick looks and checks for a model you write in your own code: Python with numpy, C, anything that writes a .glb.
-Look and check after every change, it is quick (metres, Z up, front -Y, a .glb's too; an .npz of v, f, c goes as well):
+Look and check after every change (metres, Z up, front -Y, a .glb's too; an .npz of v, f, c goes as well):
   art_view("x.glb", from=["front", "back"], near=[0, -.1, 1.6], clip="Walk", time=.4)  2 to 7 s: lit and painted, hair cards, glass, skin in a pose
   art_look("x.glb", near="Strap")  whole and near, lit over clay, and in words what is wrong: look
   art_check("x.glb", high="heavy.npz")  every fault with its place: holes, turned faces, parts through each other, UVs, pictures, the bake, each clip
@@ -16,5 +16,5 @@ Means for a mesh of your own. relay-art door relay_art.py writes a Python module
 A word after a colon is a page: art_spec("bones"), several at once: art_spec("python eyes comb"), or ask in your own words. What a stuff is in
 numbers: art_spec("real oak brass"). By command line: relay-art view x.glb clip=Walk time=.4
 Judged highest: form far finer than what is delivered, edges and hollows shaped in it, then baked; paint of thousands of small marks, each with its own colour,
-turn and cause, not noise over all; the worst place seen near and mended, again and again.
+turn and cause, not noise over all; the worst place seen near and mended, again.
 From Python each is a call of the mesh in hand: m.look(), m.view(), m.check(). Ready shapes, by recipe: art_spec("core").

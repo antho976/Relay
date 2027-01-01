@@ -7,6 +7,7 @@
 // run: relief 60
 // run: melt
 // run: through 40
+// run: skin 12
 // run: odd
 // threads: strokes 6
 // threads: ovals 6
@@ -14,6 +15,7 @@
 // threads: outline 6
 // threads: relief 6
 // threads: through 6
+// threads: skin 2
 // threads: noise
 // threads: odd
 // Each sum against the plain formula, worked out in doubles over every piece; and that a place is answered alike, to the bit, whatever is asked with it.
@@ -719,6 +721,84 @@ static void through(int rounds) {
         mem_close(&m);
     }
 }
+/// Two balls side by side and a skin over them, on grids of any shape: what stands out is as it was, between them it goes over as the ball of `wide` that lies on both, and a grid says at places what was put in.
+static void skin(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        Mem m;
+        mem_open(&m);
+        const double cell = pow(10., about(2.)), r = 6. + chance() * 9., apart = r * (1.02 + chance() * .3), wide = round % 4 ? 2. + chance() * 10. : 0., slant = about(1.);
+        SumsGrid g = {.many = {(uint32_t)(2. * (apart + r + wide) + 8.), (uint32_t)(2. * (r + wide) + 9. + chance() * 20.), (uint32_t)(2. * r + 2. * wide + 7.)}, .threads = 1, .cell = cell};
+        const size_t n = (size_t)g.many[0] * g.many[1] * g.many[2];
+        const double mid[3] = {g.many[0] * .5, g.many[1] * .5, g.many[2] * .5};
+        Floats in = {0}, ball = {0}, o = {0}, o2 = {0}, tmp = {0}, room = {0};
+        SIZED(&m, in, n);
+        SIZED(&m, ball, n);
+        SIZED(&m, o, n);
+        SIZED(&m, o2, n);
+        SIZED(&m, tmp, n);
+#define SPOT3(i) ((double)((i) % g.many[0]) - mid[0]), ((double)((i) / g.many[0] % g.many[1]) - mid[1]), ((double)((i) / g.many[0] / g.many[1]) - mid[2])
+        for (size_t i = 0; i < n; i++) {
+            const double p[3] = {SPOT3(i)}, s = sqrt(p[1] * p[1] + p[2] * p[2]);
+            AT(in, i) = (float)((dleast(hypot(p[0] - apart, s), hypot(p[0] + apart, s)) - r) * cell);
+            AT(ball, i) = (float)(wide * cell);
+        }
+        SIZED(&m, room, sums_skin_room(&(SumsGrid){.many = {g.many[0], g.many[1], g.many[2]}, .threads = 4, .cell = cell}, wide * cell) / 4 + 1);
+        if (sums_skin(&g, in.p, ball.p, 1, wide * cell, room.p, o.p) != -1) SAY("skin: refused\n");
+        g.threads = 4;
+        const float one = (float)(wide * cell);
+        if (sums_skin(&g, in.p, &one, 0, wide * cell, room.p, o2.p) != -1 || memcmp(o.p, o2.p, n * 4)) SAY("skin: otherwise on four threads, or by one ball for all\n");
+        marked(&o);
+        // The ball that lies on both has its middle so high over the line between theirs; behind its touch nothing changes.
+        const double up = sqrt(dmost((r + wide) * (r + wide) - apart * apart, 0.)), touch = apart * wide / (r + wide);
+        for (size_t i = 0; i < n; i++) {
+            const double p[3] = {SPOT3(i)}, s = sqrt(p[1] * p[1] + p[2] * p[2]), a = (double)AT(in, i) / cell, b = (double)AT(o, i) / cell;
+            if (b > a + .3 + .01 * a && a > 0.) { SAY("skin: %g where %g was\n", b, a); break; }
+            if (fabs(a) < 1.5 && fabs(p[0]) > touch + 1.5 && !(fabs(a - b) < .15 + .1 * fabs(a))) { SAY("skin: what stands out went from %g to %g cells at %g %g %g\n", a, b, p[0], p[1], p[2]); break; }
+            const double should = up > wide ? wide - hypot(p[0], s - up) : -9.;
+            if (wide > 4. && up > wide + 4. && fabs(p[0]) < touch * .6 && s < up && fabs(should) < 1. && !(fabs(b - should) < .6)) { SAY("skin: between them %g and should be %g at %g %g %g, r %g apart %g ball %g\n", b, should, p[0], p[1], p[2], r, apart, wide); break; }
+        }
+        // What is even stays so, and what a place among others is told it is told alone.
+        for (size_t i = 0; i < n; i++) { const double p[3] = {SPOT3(i)}; AT(in, i) = (float)((p[0] * slant + p[1] * .5 - p[2] + 3.) * cell); }
+        Doubles at = {0};
+        Floats says = {0};
+        enum { MANY = 500 };
+        SIZED(&m, at, MANY * 3);
+        SIZED(&m, says, MANY);
+        const double from[3] = {about(3.) * cell, about(3.) * cell, about(3.) * cell};
+        for (size_t i = 0; i < at.n; i++) AT(at, i) = from[i % 3] + (chance() * 1.2 - .1) * g.many[i % 3] * cell;
+        for (size_t i = 0; i < MANY; i++) AT(says, i) = NAN;
+        const SumsAt ask = {.p = at.p, .n = MANY, .wide = 3, .fine = 1, .threads = 3};
+        if (sums_within(&ask, &g, from, in.p, says.p) != -1) SAY("within: refused\n");
+        for (size_t i = 0; i < MANY; i++) {
+            double q[3];
+            bool inside = true;
+            for (int k = 0; k < 3; k++) { q[k] = (AT(at, i * 3 + k) - from[k]) / cell; inside &= q[k] > .51 && q[k] < g.many[k] - 1.51; }
+            const double should = ((q[0] - mid[0]) * slant + (q[1] - mid[1]) * .5 - (q[2] - mid[2]) + 3.) * cell;
+            if (inside ? !(fabs((double)AT(says, i) - should) < 1e-4 * cell * 100.) : !isnan(AT(says, i)) && !(fabs((double)AT(says, i) - should) < 1e-2 * cell)) { SAY("within: %g and should be %g\n", (double)AT(says, i), should); break; }
+        }
+        const double soft = .4 + chance() * 3.;
+        g.threads = 1;
+        if (sums_evened(&g, in.p, soft, (float)(1e3 * cell), tmp.p, o.p) != -1) SAY("evened: refused\n");
+        g.threads = 4;
+        sums_evened(&g, in.p, soft, (float)(1e3 * cell), tmp.p, o2.p);
+        if (memcmp(o.p, o2.p, n * 4)) SAY("evened: otherwise on four threads\n");
+        const uint32_t edge = (uint32_t)ceil(3. * soft);
+        for (uint32_t k = edge; k + edge < g.many[2]; k++) for (uint32_t j = edge; j + edge < g.many[1]; j++) for (uint32_t i = edge; i + edge < g.many[0]; i++) {
+            const size_t c = ((size_t)k * g.many[1] + j) * g.many[0] + i;
+            if (!(fabs((double)(AT(o, c) - AT(in, c))) < 2e-4 * cell * 100.)) SAY("evened: %g where %g was\n", (double)AT(o, c), (double)AT(in, c));
+        }
+        marked(&o);
+        // No number, and a ball that is none.
+        const size_t off = (size_t)(chance() * (double)n);
+        const float was = AT(in, off);
+        AT(in, off) = round % 2 ? NAN : INFINITY;
+        if (sums_evened(&g, in.p, soft, (float)cell, tmp.p, o.p) < 0 || sums_skin(&g, in.p, ball.p, 1, wide * cell, room.p, o.p) < 0) SAY("skin: NaN is taken\n");
+        AT(in, off) = was;
+        AT(ball, off) = round % 2 ? -1.f : (float)(25. * cell);
+        if (sums_skin(&g, in.p, ball.p, 1, wide * cell, room.p, o.p) < 0) SAY("skin: a ball of %g cells is taken\n", (double)AT(ball, off) / cell);
+        mem_close(&m);
+    }
+}
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "";
     const int many = argc > 2 ? atoi(argv[2]) : 20;
@@ -731,6 +811,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "relief")) relief(many);
     else if (!strcmp(what, "melt")) melt();
     else if (!strcmp(what, "through")) through(many);
+    else if (!strcmp(what, "skin")) skin(many);
     else if (!strcmp(what, "odd")) odd();
     else return 2;
     printf("%s: %zu bad, %016llx\n", what, bad, (unsigned long long)told);

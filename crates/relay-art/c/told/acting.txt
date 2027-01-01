@@ -38,7 +38,7 @@ ACTS  All take seconds= hold=0 (s its last pose stays) power=1 stance= style= se
   On four legs: idle look hurt fall, strike("bite" | "claw" | "pounce" | "butt" | "kick"), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff" | "graze" | "rear");
     walk() trots, gallops above about 1.6 * sqrt(9.81 * leg) m/s; or walk(gait=)
 FACE  f.eyes()  before done(): eye bones, all face shapes on a human(). Acts then blink and look
-  All take start=, end=, much=1 (0 to 5), seed= (say: none)
+  All take start=, end=, much=1, seed= (say: none)
   c.express("anger", fade=.25)  joy smile smirk sad anger fear surprise disgust pain effort doubt tired laugh tender proud hope shy guilt grief worry terror
     rage contempt bored confused curious determined awe suspicion calm
   c.say("Hold the GATE!")  or say(sounds=[(0, "HH"), (.08, "AH"), ..])  c.eyes(at="hand_r", fade=.1)  c.blink()
@@ -56,8 +56,7 @@ Acts: "lift": off the floor with both hands (power= how heavy, 1 a full crate), 
   On four legs strike("pounce", far=, high=), gesture("drum" | "hide" (a turtle)). walk(gait="pace"): walk amble pace trot canter gallop hop leap crawl knuckle
 Face: c.hears("what the other says", at=(0, -1.2, 1.6))  the listener, as the other's say()
   Seen close: f.eyes(close=True)  a human() with the 52 shapes of face capture (jawOpen ..) for c.face() too. tris=60000 and up, texture 2048
-  A head of your own, from a file or f.add(), with two eyes and a mouth: f.mimic()  the same 52 out of its own skin: lids over its balls (pieces of
-    mat="Eye"), an inside to its mouth (teeth=False: none). at={"mouth": [corner, corner], "chin": (x, y, z), "hinge": what the jaw turns about} where it is
+  A head of your own, from a file or f.add(), with two eyes (mat="Eye") and a mouth: f.mimic()  the same 52 out of its own skin, an inside to its mouth (teeth=False: none). at={"mouth": [corner, corner], "chin": (x, y, z), "hinge": what the jaw turns about} where it is
     not found, much={"jawOpen": .7, "eyeBlink": 1}. After its rig() or by itself. Then c.face(), c.say(), c.capture() as for a human(). art_rig(face=true) shows them all
   c.capture("art/in/take.csv", head=1, fps=)  a take of Live Link Face (iPhone) or a table with those names; head= how much it turns, -1 the other way
 c.jerk(1, every=.3, bones=, seed=, start=, end=)  uncanny snaps (to 3)
@@ -68,4 +67,4 @@ A whole set: f.moves(), topic moves. Only the walks: f.locomotion(walk=1.4, run=
   `blend_spaces` has each one's speed and direction
 In the game: manifest.json and the .glb have `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues
 Findings: anticipation, settle, arc, twins, line, weight, balance, held, jump, slide, expect. art_rig(path, figure, clip, timing=True): when each part starts, peaks, stops
-art_film views: front side top back solid, 40 degrees round, "60/-30" from below too
+art_film views: front side top back solid, 40, "60/-30" from below

@@ -6,7 +6,7 @@ cloth.drape(along, h=.8, on=f, tiers=3)  tiers with hems cut in points
 cloth.band(along, h=.03, on=f)  a flat strip
 f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)  drawn tight over what is worn, with its
     buckle: "thigh:.3" (both legs) "upperarm_l:.5" "neck" "waist", or places. turn: degrees from
-    the front the buckle is. buckle=False: a choker (along "throat"). On it: f.add(forge.pouch(), at="thigh_l:.3@90")
+    the front the buckle is. buckle=False: a choker (along "throat").
 All take:
   folds  gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
   full=2  cloth to its line's length  wide=  one fold, m  sewn=  how far down pleats are stitched shut  uneven=0..1

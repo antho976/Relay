@@ -16,7 +16,7 @@
 #define SUMS
 #endif
 /// Raised when a call below changes: a relay_art.py of another day then says so instead of handing over the wrong things. The same number is in relay_art.py.
-enum { SUMS_IS = 4 };
+enum { SUMS_IS = 5 };
 /// Farther than this no place may lie, nor may anything be larger.
 #define SUMS_FAR 1e9
 
@@ -60,3 +60,17 @@ enum { SUMS_LAID, SUMS_ON, SUMS_CUT };
 /// How far each place stands out. below: NULL, or one a place: only lines before that one are looked at. which (-1: none), along (from its beginning), side (-1 its left, 1 its right):
 /// of the last stroke that is there; all or none. `room` is for as many pieces as there are points.
 SUMS int64_t sums_relief(const SumsAt *at, const SumsRelief *of, const uint32_t *below, void *room, float *out, int32_t *which, float *along, float *side);
+
+/// A grid of numbers, many[0] of them in a row, rows many[1], layers many[2], `cell` metres from one to the next; no more than 2^31 in all.
+typedef struct { uint32_t many[3], threads; double cell; } SumsGrid;
+/// A skin drawn over what a grid holds, `in`, below 0 inside: where no ball of `ball` metres (one a place if `each`, else one for all) comes between two things, it goes straight over from
+/// one to the other, hollow as that ball is round; what stands out stays as it is, nothing swells. out: about metres from the skin. The same on one thread and on many.
+/// -1, or the first place that is no number, or whose ball is below 0 or over SUMS_BALL cells.
+enum { SUMS_BALL = 24 };
+SUMS size_t sums_skin_room(const SumsGrid *g, double most);
+SUMS int64_t sums_skin(const SumsGrid *g, const float *in, const float *ball, uint32_t each, double most, void *room, float *out);
+/// A grid evened: each number the mean of those round it, near ones more, `wide` cells to either side having most of it (over 0, no more than SUMS_BALL / 3.). What lies beyond the grid is as its edge.
+/// All are held within -far and far first, so that what is far off says no more than that. room: as many floats as out. -1, or the first that is no number.
+SUMS int64_t sums_evened(const SumsGrid *g, const float *in, double wide, float far, float *room, float *out);
+/// What a grid says at places, smooth from one to the next: that of the 27 round each. from: where its first number stands. Places outside of it, less than one and a half cells within: untouched.
+SUMS int64_t sums_within(const SumsAt *at, const SumsGrid *g, const double from[3], const float *in, float *out);

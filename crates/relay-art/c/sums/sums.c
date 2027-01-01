@@ -941,3 +941,217 @@ int64_t sums_through(const SumsAt *at, const double *point, const double *share,
     shared(at->n, at->threads, through_lot, &s);
     return atomic_load(&s.bad.bad);
 }
+
+// ---- a skin over a grid: out from what is there by the ball, and back again (a closing). Worked out a block at a time with so much round it as the ball reaches: which
+// block a place is in says what is done there, and threads only who does it. Ways in cells, to the nearest place of a skin that lies between two cells.
+enum { BLOCK = 32, HELD = 7 };       // floats a cell: what is there, how far out of it, the ball, the way to the nearest (3) and its square
+typedef struct { const SumsGrid *g; const float *in, *ball; uint32_t each, reach; float *room; float *out; Bad bad; } Drawing;
+static uint32_t reach_in(const SumsGrid *g, double most_) { const double k = ceil(most_ / g->cell); return (uint32_t)dleast(dmost(k, 0.), (double)SUMS_BALL) + 3u; }
+static size_t skin_cells(uint32_t reach) { const size_t w = BLOCK + 2 * (size_t)reach; return w * w * w; }
+size_t sums_skin_room(const SumsGrid *g, double most_) { return skin_cells(reach_in(g, most_)) * HELD * sizeof(float) * threads_of(g->threads); }
+
+typedef struct { float *x, *y, *z, *d; const float *q; size_t w; } Ways;
+/// The places of the skin next to each cell inside (q below 0) that has one outside beside it, or the other way round.
+static void ways_begin(const Ways *o, bool inside) {
+    const size_t w = o->w, step[3] = {1, w, w * w};
+    for (size_t k = 0; k < w; k++) for (size_t j = 0; j < w; j++) for (size_t i = 0; i < w; i++) {
+        const size_t c = (k * w + j) * w + i, at[3] = {i, j, k};
+        o->x[c] = o->y[c] = o->z[c] = 0.f;
+        o->d[c] = 1e9f;
+        const float a = o->q[c];
+        if ((a < 0.f) != inside) continue;
+        float to[3] = {0.f, 0.f, 0.f}, sum = 0.f;
+        for (int e = 0; e < 3; e++) {
+            float best = 2.f;
+            for (int s = -1; s <= 1; s += 2) {
+                if (s < 0 ? at[e] == 0 : at[e] + 1 == w) continue;
+                const float b = o->q[s < 0 ? c - step[e] : c + step[e]];
+                if ((b < 0.f) == inside) continue;
+                const float t = most(a / (a - b), 1e-3f);        // a and b are of two signs, or b is 0 and a is not, or the other way round
+                if (t < best) { best = t; to[e] = (float)s * t; }
+            }
+            if (best < 2.f) sum += 1.f / (best * best);
+        }
+        if (!(sum > 0.f)) continue;
+        // The plane through the places on the three ways: its nearest point.
+        float v[3], g[3], up = 0.f, d = 1.f / sum;
+        for (int e = 0; e < 3; e++) v[e] = to[e] != 0.f ? 1.f / (to[e] * sum) : 0.f;
+        // That plane cuts off what is round. Where the numbers round it say how they rise, and much the same of how far off it is, they are nearer to the truth.
+        for (int e = 0; e < 3; e++) { g[e] = at[e] == 0 || at[e] + 1 == w ? 9.f : .5f * (o->q[c + step[e]] - o->q[c - step[e]]); up += g[e] * g[e]; }
+        if (up > .36f && up < 2.6f) {
+            const float k = a / up, n = k * a;
+            if (n > .3f * d && n < 1.1f * d) { d = n; for (int e = 0; e < 3; e++) v[e] = -g[e] * k; }
+        }
+        o->x[c] = v[0]; o->y[c] = v[1]; o->z[c] = v[2]; o->d[c] = d;
+    }
+}
+static inline void ways_row(const Ways *o, size_t c, size_t from, float ey, float ez) {        // a whole row from the one beside it
+    float *restrict x = o->x + c, *restrict y = o->y + c, *restrict z = o->z + c, *restrict d = o->d + c;
+    const float *restrict fx = o->x + from, *restrict fy = o->y + from, *restrict fz = o->z + from, *restrict fd = o->d + from;
+    for (size_t i = 0; i < o->w; i++) {
+        const float b = fy[i] + ey, e = fz[i] + ez, n = fd[i] < 1e8f ? fx[i] * fx[i] + b * b + e * e : 1e9f;
+        const bool it = n < d[i];
+        x[i] = it ? fx[i] : x[i]; y[i] = it ? b : y[i]; z[i] = it ? e : z[i]; d[i] = it ? n : d[i];
+    }
+}
+static inline void ways_one(const Ways *o, size_t c, size_t from, float ex) {
+    if (!(o->d[from] < 1e8f)) return;
+    const float a = o->x[from] + ex, n = a * a + o->y[from] * o->y[from] + o->z[from] * o->z[from];
+    if (n < o->d[c]) { o->x[c] = a; o->y[c] = o->y[from]; o->z[c] = o->z[from]; o->d[c] = n; }
+}
+static void ways_along(const Ways *o, size_t row) { for (size_t i = 1; i < o->w; i++) ways_one(o, row + i, row + i - 1, -1.f); for (size_t i = o->w - 1; i-- > 0;) ways_one(o, row + i, row + i + 1, 1.f); }
+static void ways_go(const Ways *o) {
+    const size_t w = o->w, l = w * w;
+    for (int back = 0; back < 2; back++) for (size_t kk = 0; kk < w; kk++) {
+        const size_t k = back ? w - 1 - kk : kk, at = k * l;
+        if (kk) for (size_t j = 0; j < w; j++) ways_row(o, at + j * w, (back ? at + l : at - l) + j * w, 0.f, back ? 1.f : -1.f);
+        for (size_t j = 0; j < w; j++) { if (j) ways_row(o, at + j * w, at + (j - 1) * w, -1.f, 0.f); ways_along(o, at + j * w); }
+        for (size_t j = w - 1; j-- > 0;) { ways_row(o, at + j * w, at + (j + 1) * w, 1.f, 0.f); ways_along(o, at + j * w); }
+    }
+}
+/// How far a cell is off that skin. Each way ends at one place a cell, so right at the skin it is a little too long: there the numbers themselves say it, where they rise as a distance does.
+static float ways_far(const Ways *o, size_t c, float none) {
+    const float d = o->d[c] < 1e8f ? sqrtf(o->d[c]) : none, a = fabsf(o->q[c]);
+    const size_t w = o->w, at[3] = {c % w, c / w % w, c / w / w}, step[3] = {1, w, w * w};
+    if (d >= none || a > 2.5f) return d;
+    float up = 0.f;
+    for (int e = 0; e < 3; e++) { if (at[e] == 0 || at[e] + 1 == w) return d; const float g = .5f * (o->q[c + step[e]] - o->q[c - step[e]]); up += g * g; }
+    if (up < .64f || up > 1.56f) return d;
+    const float n = a / sqrtf(up), t = least(most((n - 1.f) * (1.f / 1.5f), 0.f), 1.f);
+    return n > d ? d : n + (d - n) * t * t * (3.f - 2.f * t);
+}
+static size_t held_at(size_t at, size_t i, uint32_t reach, uint32_t many) { const size_t p = at + i; return p < reach ? 0 : p - reach >= many ? many - 1 : p - reach; }
+static void skin_lot(void *of, size_t from, size_t to, uint32_t who) {
+    Drawing *s = of;
+    const SumsGrid *g = s->g;
+    const size_t nx = g->many[0], ny = g->many[1], nz = g->many[2], bx = (nx + BLOCK - 1) / BLOCK, by = (ny + BLOCK - 1) / BLOCK, w = BLOCK + 2 * (size_t)s->reach, all = w * w * w;
+    (void)to;
+    const size_t me = from / LOT, ox = me % bx * BLOCK, oy = me / bx % by * BLOCK, oz = me / bx / by * BLOCK;
+    float *in = s->room + (size_t)who * all * HELD, *far = in + all, *ball = far + all;
+    const Ways o = {ball + all, ball + 2 * all, ball + 3 * all, ball + 4 * all, in, w};
+    const float one = (float)(1. / g->cell);
+    bool inside = false;
+    for (size_t k = 0, c = 0; k < w; k++) for (size_t j = 0; j < w; j++) {
+        const size_t row = (held_at(oz, k, s->reach, g->many[2]) * ny + held_at(oy, j, s->reach, g->many[1])) * nx;
+        for (size_t i = 0; i < w; i++, c++) {
+            const size_t p = row + held_at(ox, i, s->reach, g->many[0]);
+            const float a = s->in[p], b = s->ball[s->each ? p : 0] * one;
+            if (!(fabsf(a) <= (float)SUMS_FAR) || !(b >= 0.f && b <= (float)SUMS_BALL)) { is_bad(&s->bad, p); return; }
+            in[c] = a * one; ball[c] = b; inside |= a < 0.f;
+        }
+    }
+    const size_t ex = nx - ox < BLOCK ? nx - ox : BLOCK, ey = ny - oy < BLOCK ? ny - oy : BLOCK, ez = nz - oz < BLOCK ? nz - oz : BLOCK;
+    if (inside) {
+        ways_begin(&o, false);
+        ways_go(&o);
+        // Out of it as far as the ball is wide. What lies farther off than the block knows of may have a nearer one beyond it: there what was given stays.
+        const float most_ = (float)s->reach;
+        for (size_t c = 0; c < all; c++) { const float d = ways_far(&o, c, most_); far[c] = in[c] < 0.f ? in[c] : d < most_ ? d : most(in[c], most_); }
+        for (size_t c = 0; c < all; c++) { in[c] = far[c] - ball[c]; if (in[c] == 0.f) in[c] = 1e-6f; }
+        ways_begin(&o, true);
+        ways_go(&o);
+        // By rows and columns alone the nearest is missed here and there, by up to a third of a cell: where the skin will be, all 26 round a cell are asked, twice.
+        for (int again = 0; again < 2; again++) for (size_t k = 1; k + 1 < w; k++) for (size_t j = 1; j + 1 < w; j++) for (size_t i = 1; i + 1 < w; i++) {
+            const size_t c = (k * w + j) * w + i;
+            if (!(fabsf(far[c]) < 2.5f) || in[c] >= 0.f) continue;
+            for (int q = 0; q < 27; q++) {
+                const int a = q % 3 - 1, b = q / 3 % 3 - 1, e = q / 9 - 1;
+                const size_t n = (size_t)((ptrdiff_t)c + (e * (ptrdiff_t)w + b) * (ptrdiff_t)w + a);
+                if (!(o.d[n] < 1e8f)) continue;
+                const float x = o.x[n] + (float)a, y = o.y[n] + (float)b, z = o.z[n] + (float)e, d = x * x + y * y + z * z;
+                if (d < o.d[c]) { o.x[c] = x; o.y[c] = y; o.z[c] = z; o.d[c] = d; }
+            }
+        }
+    }
+    for (size_t k = 0; k < ez; k++) for (size_t j = 0; j < ey; j++) for (size_t i = 0; i < ex; i++) {
+        const size_t c = ((k + s->reach) * w + j + s->reach) * w + i + s->reach, p = ((oz + k) * ny + oy + j) * nx + ox + i;
+        float a = inside ? far[c] : in[c];
+        if (inside && in[c] < 0.f && ball[c] > 0.f) {
+            // What is filled up; the last tenth of a cell of it is how finely a grid can tell, and is none.
+            const float h = a - (ball[c] - ways_far(&o, c, (float)s->reach + ball[c])), t = least(most((h - .1f) * 2.5f, 0.f), 1.f);
+            a -= h * t * t * (3.f - 2.f * t);
+        }
+        s->out[p] = a * (float)g->cell;
+    }
+}
+int64_t sums_skin(const SumsGrid *g, const float *in, const float *ball, uint32_t each, double most_, void *room, float *out) {
+    Drawing s = {.g = g, .in = in, .ball = ball, .each = each, .reach = reach_in(g, most_), .room = room, .out = out, .bad = {-1}};
+    size_t n = 1;
+    for (int k = 0; k < 3; k++) n *= (g->many[k] + (size_t)BLOCK - 1) / BLOCK;
+    shared(n * LOT, g->threads, skin_lot, &s);
+    return atomic_load(&s.bad.bad);
+}
+
+typedef struct { const SumsGrid *g; const float *in; float *out; const float *share; uint32_t reach, axis; float far; Bad bad; } Evening;
+static void even_lot(void *of, size_t from, size_t to, uint32_t who) {
+    Evening *s = of;
+    (void)who;
+    const size_t step = s->axis == 0 ? 1 : s->axis == 1 ? s->g->many[0] : (size_t)s->g->many[0] * s->g->many[1], many = s->g->many[s->axis], nx = s->g->many[0];
+    for (size_t at = from; at < to;) {
+        // As far as the row goes: all of it but along x is as far from both edges.
+        const size_t i = at % nx, n = nx - i < to - at ? nx - i : to - at, place = at / step % many;
+        float *restrict o = s->out + at;
+        for (size_t k = 0; k < n; k++) o[k] = 0.f;
+        for (uint32_t r = 0; r <= 2 * s->reach; r++) {
+            const float w = s->share[r];
+            if (s->axis) {
+                const size_t q = held_at(place, r, s->reach, (uint32_t)many);
+                const float *restrict a = s->in + at - place * step + q * step;
+                for (size_t k = 0; k < n; k++) o[k] += w * most(-s->far, least(s->far, a[k]));
+            } else for (size_t k = 0; k < n; k++) o[k] += w * most(-s->far, least(s->far, s->in[at - i + held_at(i + k, r, s->reach, (uint32_t)many)]));
+        }
+        for (size_t k = 0; k < n && !s->axis; k++) if (!(fabsf(s->in[at + k]) <= (float)SUMS_FAR)) { is_bad(&s->bad, at + k); return; }
+        at += n;
+    }
+}
+int64_t sums_evened(const SumsGrid *g, const float *in, double wide, float far, float *room, float *out) {
+    float share[2 * SUMS_BALL + 1];
+    const uint32_t reach = (uint32_t)dleast(ceil(3. * wide), (double)SUMS_BALL);
+    double sum = 0.;
+    for (uint32_t i = 0; i <= 2 * reach; i++) { const double x = ((double)i - (double)reach) / wide; sum += exp(-.5 * x * x); }
+    for (uint32_t i = 0; i <= 2 * reach; i++) { const double x = ((double)i - (double)reach) / wide; share[i] = (float)(exp(-.5 * x * x) / sum); }
+    Evening s = {.g = g, .in = in, .out = out, .share = share, .reach = reach, .far = far, .bad = {-1}};
+    const size_t n = (size_t)g->many[0] * g->many[1] * g->many[2];
+    for (s.axis = 0; s.axis < 3 && atomic_load(&s.bad.bad) < 0; s.axis++) {
+        shared(n, g->threads, even_lot, &s);
+        s.in = s.out;
+        s.out = s.out == out ? room : out;
+    }
+    return atomic_load(&s.bad.bad);
+}
+
+typedef struct { const SumsAt *at; const SumsGrid *g; const double *from; const float *in; float *out; Bad bad; } Within;
+static void within_lot(void *of, size_t from, size_t to, uint32_t who) {
+    Within *s = of;
+    (void)who;
+    const size_t nx = s->g->many[0], ny = s->g->many[1];
+    for (size_t at = from; at < to; at += HAND) {
+        const size_t n = to - at < HAND ? to - at : HAND;
+        double x[3][HAND];
+        if (!places(s->at, at, n, x[0], x[1], x[2], &s->bad)) return;
+        for (size_t i = 0; i < n; i++) {
+            size_t c[3];
+            float w[3][3];
+            bool in = true;
+            for (int e = 0; e < 3; e++) {
+                const double q = (x[e][i] - s->from[e]) / s->g->cell, m = floor(q + .5);
+                if (!(m >= 1. && m + 2. <= (double)s->g->many[e])) { in = false; break; }
+                const float t = (float)(q - m);
+                c[e] = (size_t)m - 1;
+                w[e][0] = .5f * (.5f - t) * (.5f - t); w[e][1] = .75f - t * t; w[e][2] = .5f * (.5f + t) * (.5f + t);
+            }
+            if (!in) continue;
+            float sum = 0.f;
+            for (size_t k = 0; k < 3; k++) for (size_t j = 0; j < 3; j++) {
+                const float *r = s->in + ((c[2] + k) * ny + c[1] + j) * nx + c[0];
+                sum += w[2][k] * w[1][j] * (w[0][0] * r[0] + w[0][1] * r[1] + w[0][2] * r[2]);
+            }
+            s->out[at + i] = sum;
+        }
+    }
+}
+int64_t sums_within(const SumsAt *at, const SumsGrid *g, const double from[3], const float *in, float *out) {
+    Within s = {.at = at, .g = g, .from = from, .in = in, .out = out, .bad = {-1}};
+    shared(at->n, at->threads, within_lot, &s);
+    return atomic_load(&s.bad.bad);
+}
