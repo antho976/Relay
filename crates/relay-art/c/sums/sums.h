@@ -16,7 +16,7 @@
 #define SUMS
 #endif
 /// Raised when a call below changes: a relay_art.py of another day then says so instead of handing over the wrong things. The same number is in relay_art.py.
-enum { SUMS_IS = 5 };
+enum { SUMS_IS = 6 };
 /// Farther than this no place may lie, nor may anything be larger.
 #define SUMS_FAR 1e9
 
@@ -51,15 +51,23 @@ typedef struct {
     const float *of;                        // five a point: half as wide, how high (below 0: cut), how high it lies on what is under it, how far it reaches into the form and out of it
     const uint32_t *first; uint32_t lines;
     const uint8_t *way;                     // one a line: a SUMS_WAY
+    const uint32_t *flow;                   // one a line, for SUMS_FLOW alone: those of one number, over 0 and one behind another, run into each other where they meet
     const float *foot;                      // one a line: how wide and deep the groove along a raised one is; 0: none
     /// Sections: line i has rows[i] rows of columns[i] heights from from[i] on, from its left to its right and, row by row, from its beginning to its end.
     const float *section; const uint32_t *from, *rows, *columns;
 } SumsRelief;
-/// LAID covers what is under it and has a clean edge; ON and CUT add to it, cuts that cross no deeper than the deepest.
-enum { SUMS_LAID, SUMS_ON, SUMS_CUT };
+/// LAID covers what is under it and has a clean edge; ON and CUT add to it, cuts that cross no deeper than the deepest. FLOW adds too, and has hollows and crests in one section: where several of
+/// one `flow` cross, hollows are as deep as the deepest and crests as high as the highest, or a little more where they are alike, so a fold goes on through the crest of another.
+enum { SUMS_LAID, SUMS_ON, SUMS_CUT, SUMS_FLOW };
 /// How far each place stands out. below: NULL, or one a place: only lines before that one are looked at. which (-1: none), along (from its beginning), side (-1 its left, 1 its right):
 /// of the last stroke that is there; all or none. `room` is for as many pieces as there are points.
 SUMS int64_t sums_relief(const SumsAt *at, const SumsRelief *of, const uint32_t *below, void *room, float *out, int32_t *which, float *along, float *side);
+
+/// The nearest of `n` points, three doubles each, at least one and fewer than 2^31: laid out once in `tree`, sums_tree_room(n) bytes beginning at a whole 8, which has all of them in it and is asked as
+/// often as one likes. which: its number, the lowest of those alike near; far: how far. -1, or the first place that is no number.
+SUMS size_t sums_tree_room(size_t n);
+SUMS void sums_tree(const double *points, size_t n, void *tree);
+SUMS int64_t sums_nearest(const SumsAt *at, const void *tree, size_t n, int32_t *which, float *far);
 
 /// A grid of numbers, many[0] of them in a row, rows many[1], layers many[2], `cell` metres from one to the next; no more than 2^31 in all.
 typedef struct { uint32_t many[3], threads; double cell; } SumsGrid;

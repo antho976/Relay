@@ -1534,7 +1534,7 @@ for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), 
                          ("a rim by one number", lambda: ra.carve().rim([(0, 0), (1, 0)], .1, .1), "two or more"), ("a skin through nothing", lambda: ra.through([], plain_), "no line"), ("through and no form", lambda: ra.through(ring, None), "rough form"), ("a line on the other half", lambda: ra.through(ring, plain_, mirror=True), "x is over 0"),
                          ("an opening of one edge", lambda: ra.opening(plain_, up_, up_[:1]), "two points or more"), ("an opening in no form", lambda: ra.opening(ring, up_, low_), "a function of places"), ("an opening far from the skin", lambda: ra.opening(plain_, up_ + [5, 0], low_ + [5, 0]), "nearer to the form"),
                          ("a ball that is none", lambda: ra.opening(plain_, up_, low_, ball=(0, 0, 0)), "its radius"), ("a hollow that is no field", lambda: ra.opening(plain_, up_, low_, into=.1), "a field of yours"), ("part by another number of points", lambda: ra.opening(plain_, up_, low_, part=[1, 1, 1]), "one for each of the 5"), ("a fold going back", lambda: ra.opening(plain_, up_, low_, over=[(0, 0), (.01, .001), (.005, 0)]), "further off"),
-                         ("a skin of one flat line", lambda: ra.through([[(-.06, -.08, 0), (0, -.1, 0), (.06, -.08, 0)]], plain_), "one plane"), ("a rough form that says nothing", lambda: ra.through(ring, lambda p: 0 * p[:, 0]), "which way is out"), ("a mesh to carve", lambda: ra.carve(open_), "m.point_ways()"), ("a curve of one point", lambda: ra.curve([(0, 0)], .1), "two or more")):
+                         ("a skin of one flat line", lambda: ra.through([[(-.06, -.08, 0), (0, -.1, 0), (.06, -.08, 0)]], plain_), "one plane"), ("a rough form that says nothing", lambda: ra.through(ring, lambda p: 0 * p[:, 0]), "which way is out"), ("a mesh that is carved, as a field", lambda: ra.carve(open_)(np.zeros((1, 3))), "m.point_ways()"), ("a curve of one point", lambda: ra.curve([(0, 0)], .1), "two or more")):
     try:
         call()
         told(name, False, "nothing is said")
@@ -1723,6 +1723,70 @@ for what, field_, way_, word in (("a stroke in knots", bead_, [(-.010, -.004, .0
     finally:
         ra._shown = spoke_
     told(what, any("knot" in x for s_ in heard_ for x in s_.get("wrong", ())) == word, heard_)
+# Lines on a skin: a groove with rolls where it is drawn, thin at its ends, a branch out of its trunk, crossings no deeper than the deepest, calls added; the same on a mesh; and a mask.
+def hears(call):
+    """What is said while it runs."""
+    heard_, spoke_ = [], ra._shown
+    ra._shown = lambda t: (heard_.extend(t.get("wrong", ())), t)[1]
+    try:
+        call()
+        ra._at_end()                                   # what is said as a run ends
+    finally:
+        ra._shown = spoke_
+    return " | ".join(map(str, heard_))
+
+
+ball_ = lambda p: np.linalg.norm(p, axis=-1).astype(np.float32) - .1            # noqa: E731
+on_ball = lambda a, b: .1 * np.stack([np.cos(a) * np.cos(b), np.sin(a) * np.cos(b), np.sin(b)], -1)     # noqa: E731
+deg_ = lambda x: np.radians(np.asarray(x, float))                               # noqa: E731
+over_ = lambda a: on_ball(deg_(a), 0 * deg_(a))                                 # noqa: E731
+line_ = 1.15 * over_([-20, 0, 20])
+w_ = ra.wrinkles(ball_, line_, .004, .002, uneven=0)
+told("a wrinkle is pulled on, deep in its middle, with a roll to either side, and runs out", abs(w_.high(over_(0)) + .002) < 1.5e-4 and w_.high(on_ball(0., np.radians(1.8))) > 1e-4 and w_.high(on_ball(0., np.radians(-1.8))) > 1e-4
+     and -.0013 < w_.high(over_(18.5)) < -1e-4 and w_.high(over_(25)) == 0 and abs(w_(over_(0)[None])[0] - .002) < 1.5e-4, [float(w_.high(over_(a))) for a in (0, 18.5, 25)])
+up_ = [on_ball(deg_([0, 0, 0]), deg_([-15, 0, 15]))]
+both_ = ra.wrinkles(ball_, [line_] + up_, .004, .002, uneven=0)
+told("where two cross it is a little deeper, and the one goes on through the rolls of the other", -.0026 < both_.high(over_(0)) < -.002 and both_.high(on_ball(0., np.radians(1.2))) < -.0015, (both_.high(over_(0)), both_.high(on_ball(0., np.radians(1.2)))))
+told("whichever is drawn first", off(both_.high(spots := on_ball(deg_(np.linspace(-9, 9, 999)), deg_(np.linspace(-9, 7, 999)))), ra.wrinkles(ball_, up_ + [line_], .004, .002, uneven=0).high(spots)) < 1e-7)
+told("calls add up", off(ra.wrinkles(ball_, line_, .004, .002, uneven=0).veins(up_, .006, .002, uneven=0).high(spots), ra.wrinkles(ball_, line_, .004, .002, uneven=0).high(spots) + ra.veins(ball_, up_, .006, .002, uneven=0).high(spots)) < 1e-7)
+tree_ = ra.veins(ball_, [line_, np.concatenate([line_[1:2], 1.1 * on_ball(deg_([4, 9]), deg_([8, 16]))])], .004, .0016, uneven=0)
+told("a branch is whole where it leaves its trunk, and thinner", tree_.high(on_ball(*deg_([2., 4.]))) > .7 * .7 * .0016 and abs(tree_.high(over_(0)) - .0016) < 2e-4 and max(tree_.high(on_ball(*deg_([x, 8.]))) for x in (3, 3.5, 4, 4.5, 5)) < .00125,
+     [float(tree_.high(on_ball(*deg_(x)))) for x in ([2., 4.], [0., 0.], [4., 8.])])
+mask_ = ra.wrinkles(ball_, line_, .004, uneven=0).veins(up_, .004, uneven=0)
+told("a mask for each", mask_.mask(over_(0), "folds") > .94 and mask_.mask(over_(8), "veins") == 0 and mask_.mask(over_(6), "wrinkles") > .94 and mask_.mask(on_ball(0., np.radians(1.8)), "wrinkles") < .06 and mask_.mask(on_ball(0., np.radians(4)), "veins") > .99 and 0 <= mask_.mask(spots).min() and mask_.mask(spots).max() <= 1)
+globe_ = ra.surface(ball_, (-.11,) * 3, (.11,) * 3, .003)
+told("on a mesh as on its field", off(ra.wrinkles(globe_, line_, .004, .002).high(spots), ra.wrinkles(ball_, line_, .004, .002).high(spots)) < 2.5e-4, off(ra.wrinkles(globe_, line_, .004, .002).high(spots), ra.wrinkles(ball_, line_, .004, .002).high(spots)))
+told("seen from the front, and at -x too", (lambda c: c.high(np.float64([[.03, -np.sqrt(.01 - .0009), 0], [-.03, -np.sqrt(.01 - .0009), 0]])))(ra.scars(ball_, [(.03, -.02), (.03, .02)], .004, mirror=True, uneven=0)).max() < -.001)
+u_, v_ = np.meshgrid(np.linspace(-12, 12, 200), np.linspace(-12, 12, 200))
+picture_ = on_ball(deg_(u_), deg_(v_))
+told("lines finer than a picture's pixels are told, others not", "finer than this picture's pixels" in hears(lambda: ra.wrinkles(ball_, line_, .0003).high(picture_)) and not hears(lambda: ra.wrinkles(ball_, line_, .002).high(picture_)), hears(lambda: ra.wrinkles(ball_, line_, .0003).high(picture_)))
+# How far along a limb, and at which angle round it, and back.
+bent_ = np.float64([(0, 0, 0), (.01, -.02, .2), (.02, .05, .4)])
+limb_ = lambda p: ra.strokes(p, [ra.curve(bent_, .002), [(.2, 0, 0), (.2, 0, .3)]], r=.03)       # noqa: E731
+ring_ = ra.around({"leg": bent_, "post": [(.2, 0, 0), (.2, 0, .3)]}, limb_)
+along_, angle_ = np.random.default_rng(3).uniform(.1, .9, 500), np.random.default_rng(4).uniform(-179, 179, 500)
+p_ = ring_.at(along_, angle_, which=np.arange(500) % 2)
+which_, along2_, angle2_, far_ = ring_(p_)
+told("round a limb and back", np.array_equal(which_, np.arange(500) % 2) and off(along_, along2_) < .01 and off(angle_, angle2_) < 1.5 and np.abs(limb_(p_)).max() < 1e-4 and abs(far_ - .03).max() < 2e-3, (off(along_, along2_), off(angle_, angle2_), np.abs(limb_(p_)).max()))
+told("0 is its front where it stands, 90 its +x", ring_.at(.5, 0, which=1)[1] < -.029 and ring_.at(.5, 90, which=1)[0] > .229 and ring_.at(.5, 90, which=1, out=.01)[0] > .239 and ring_.names == ["leg", "post"])
+meat_ = ra.flesh({"shin": ([(0, 0, 0), (0, 0, .3)], .02)}, {"calf": [(0, .02, .25), (0, .02, .1)]}, step=.008)
+told("round bones and what lies on them", abs(meat_(ra.around(meat_).at([.3, .6], [0, 180]))).max() < 1e-3 and ra.around(meat_).names == ["shin"])
+# A cut that goes by the skin is told, by its line; one that goes through is not, nor one that is far from all there is.
+cuts_ = lambda x, r=.004: (lambda p: ra.smax(ball_(p), -ra.strokes(p, [[(x, -.02, 0), (x, .02, 0)]], r=r), .002))      # noqa: E731
+skins_ = [hears(lambda: ra.surface(cuts_(x), (-.12,) * 3, (.12,) * 3, .003)) for x in (.112, .1, .3)]
+told("a cut that misses is told", "of tried.py cuts nothing" in skins_[0] and " mm off the skin" in skins_[0] and not skins_[1] and not skins_[2], skins_)
+half_ = lambda s: lambda p: np.maximum(cuts_(.1)(p), s * p[:, 0])               # noqa: E731
+told("a form skinned in two pieces is cut in one of them", not hears(lambda: [ra.surface(half_(s), (-.12,) * 3, (.12,) * 3, .003) for s in (1, -1)]))
+told("and one of functions", "cuts nothing" in hears(lambda: ra.surface(ra.smax(ball_, lambda p: .004 - np.linalg.norm(p - [.112, 0, 0], axis=1), .001), (-.12,) * 3, (.12,) * 3, .003)) and not hears(lambda: ra.surface(ra.smax(ball_, lambda p: p[:, 2] - .05, .001), (-.12,) * 3, (.12,) * 3, .003)))
+told("a muscle under what is there is told", "flesh: deep does nothing" in hears(lambda: ra.flesh({"b": ([(0, 0, 0), (0, 0, .3)], .05)}, {"deep": ([(0, .01, .1), (0, .01, .15), (0, .01, .2)], (.01, .005), {"lift": None})}, step=.01))
+     and not hears(lambda: ra.flesh({"b": ([(0, 0, 0), (0, 0, .3)], .05)}, {"calf": [(0, .05, .25), (0, .05, .1)]}, step=.01)))
+for what, call, word in (("a line of one point", lambda: ra.wrinkles(ball_, [[(0, 0, .1)]], .004), "two points"), ("no such lines", lambda: w_.mask(spots, "hairs"), "no hairs"), ("widths of too few", lambda: ra.veins(ball_, [line_, line_], [.1]), "wide is one number"),
+                         ("out to no skin", lambda: ra.around([(0, 0, 0), (0, 0, 1)]).at(.5, 0), "there is none"), ("a limb outside its form", lambda: ra.around([(1, 0, 0), (1, 0, 1)], ball_).at(.5, 0), "out of it"), ("up along the limb", lambda: ra.around([(0, 0, 0), (0, 0, 1)], up=(0, 0, 1)), "up runs along")):
+    try:
+        call()
+        told(what, False, "nothing is said")
+    except ra.Wrong as e:
+        told(what, word in str(e), str(e)[:200])
 # A horn breaks: what is left is closed and whole below, its break no even cut, and known by point.
 horn_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02), (-.03, -.03, -.03), (.03, .03, .23), .002, mat="Horn")
 for of_ in ("horn", "claw", "tooth", "bone"):

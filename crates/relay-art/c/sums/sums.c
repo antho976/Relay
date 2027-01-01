@@ -795,6 +795,11 @@ static float section_at(const SumsRelief *r, uint32_t line, float u, float along
     const uint32_t right = C > 1, down = R > 1 ? C : 0;
     return mixed(mixed(p[0], p[right], a), mixed(p[down], p[down + right], a), b);
 }
+/// Two that meet, neither below 0: the larger of them, and a fifth more where they are alike; whichever comes first.
+static inline float met(float a, float b) {
+    const float m = most(a, b), r = m > 0.f ? least(a, b) / m : 0.f;
+    return m * sqrtf(sqrtf(1.f + r * r * r * r));
+}
 /// The last eighth of half its width, in which a stroke comes down to what is under it.
 #define EDGE 8.f
 static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const Few *of, size_t base) {
@@ -802,9 +807,10 @@ static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const
     Close q;
     close_by(&q, at, from, n);
     const size_t m = whole(n);
-    float high[HAND], cut[HAND], along[HAND], side[HAND];
+    float high[HAND], cut[HAND], along[HAND], side[HAND], up[HAND], down[HAND];
     int32_t which[HAND];
-    for (size_t i = 0; i < HAND; i++) { high[i] = cut[i] = along[i] = side[i] = 0.f; which[i] = -1; }
+    uint32_t flow = 0;
+    for (size_t i = 0; i < HAND; i++) { high[i] = cut[i] = along[i] = side[i] = up[i] = down[i] = 0.f; which[i] = -1; }
     for (size_t j = 0, k; j < of->n; j = k) {
         Under o;
         for (size_t i = 0; i < HAND; i++) { o.u[i] = 3e38f; o.far[i] = o.t[i] = o.out[i] = o.w[i] = o.side[i] = 0.f; o.no[i] = 0; }
@@ -812,6 +818,11 @@ static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const
         for (k = j; k < of->n && s->drawn[of->p[k]].line == line; k++) drawn_near(&s->drawn[of->p[k]], (int32_t)of->p[k], &q, m, &o);
         const float foot = r->foot[line];
         const uint8_t way = r->way[line];
+        const uint32_t own_ = way == SUMS_FLOW ? r->flow[line] : 0;
+        if (own_ != flow) {
+            for (size_t i = 0; flow && i < n; i++) { high[i] += up[i] - down[i]; up[i] = down[i] = 0.f; }
+            flow = own_;
+        }
         for (size_t i = 0; i < n; i++) {
             const float past = o.far[i] - o.w[i];
             if (!(o.u[i] < 1.f || (o.u[i] < 3e37f && past < foot)) || (s->below && line >= s->below[base + at->no[from + i]])) continue;
@@ -824,6 +835,7 @@ static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const
             const float u = o.side[i] < 0.f ? -o.u[i] : o.u[i], on = p->at + t * p->len, own = h * section_at(r, line, u, on * p->whole), whole_ = in * least((1.f - o.u[i]) * EDGE, 1.f);
             if (way == SUMS_CUT) cut[i] = most(cut[i], -own * in);
             else if (way == SUMS_ON) high[i] += own * in;
+            else if (way == SUMS_FLOW) { if (own > 0.f) up[i] = met(up[i], own * in); else down[i] = met(down[i], -own * in); }
             else {
                 high[i] += (p->lift[0] + t * p->lift[1] + own - high[i]) * whole_;
                 cut[i] = most(cut[i], foot * in) * (1.f - whole_);
@@ -831,7 +843,7 @@ static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const
             which[i] = (int32_t)line; along[i] = on; side[i] = u;
         }
     }
-    for (size_t i = 0; i < n; i++) s->out[base + at->no[from + i]] = high[i] - cut[i];
+    for (size_t i = 0; i < n; i++) s->out[base + at->no[from + i]] = high[i] + (up[i] - down[i]) - cut[i];
     if (s->which) for (size_t i = 0; i < n; i++) { const size_t to = base + at->no[from + i]; s->which[to] = which[i]; s->along[to] = along[i]; s->side[to] = side[i]; }
 }
 /// The way of a line from one point to the next, 1 long; none where they lie in one place.
@@ -939,6 +951,89 @@ static void through_lot(void *of, size_t from, size_t to, uint32_t who) {
 int64_t sums_through(const SumsAt *at, const double *point, const double *share, size_t many, const double even[4], float *out) {
     Smooth s = {.at = at, .p = point, .share = share, .even = even, .many = many, .out = out, .bad = {-1}};
     shared(at->n, at->threads, through_lot, &s);
+    return atomic_load(&s.bad.bad);
+}
+
+// ---- the nearest of many points: halved by the widest way again and again until few are left; the middle one of each lot is where it parts
+enum { LEAF = 8 };
+typedef struct { double *p; uint32_t *no; uint8_t *way; } Tree;
+static Tree tree_of(void *room, size_t n) { double *p = room; uint32_t *no = (uint32_t *)(p + n * 3); return (Tree){p, no, (uint8_t *)(no + n)}; }
+size_t sums_tree_room(size_t n) { return n * (3 * sizeof(double) + sizeof(uint32_t) + 1); }
+static void tree_swap(const Tree *t, size_t i, size_t j) {
+    for (size_t k = 0; k < 3; k++) { const double x = t->p[i * 3 + k]; t->p[i * 3 + k] = t->p[j * 3 + k]; t->p[j * 3 + k] = x; }
+    const uint32_t x = t->no[i]; t->no[i] = t->no[j]; t->no[j] = x;
+}
+void sums_tree(const double *points, size_t n, void *room) {
+    const Tree t = tree_of(room, n);
+    memcpy(t.p, points, n * 3 * sizeof(double));
+    for (size_t i = 0; i < n; i++) { t.no[i] = (uint32_t)i; t.way[i] = 0; }
+    size_t from[64], to[64], left = 0;
+    if (n > LEAF) { from[0] = 0; to[0] = n; left = 1; }
+    while (left) {
+        const size_t a = from[--left], b = to[left], mid = a + (b - a) / 2;
+        double lo[3], hi[3];
+        for (size_t k = 0; k < 3; k++) lo[k] = hi[k] = t.p[a * 3 + k];
+        for (size_t i = a + 1; i < b; i++) for (size_t k = 0; k < 3; k++) { const double x = t.p[i * 3 + k]; lo[k] = dleast(lo[k], x); hi[k] = dmost(hi[k], x); }
+        size_t w = hi[1] - lo[1] > hi[0] - lo[0] ? 1 : 0;
+        if (hi[2] - lo[2] > hi[w] - lo[w]) w = 2;
+        // The middle one to its place, none before it larger and none behind it smaller.
+        for (size_t i = a, j = b - 1; i < j;) {
+            const double x = t.p[(i + (j - i) / 2) * 3 + w];
+            size_t u = i, v = j;
+            for (;;) {
+                while (t.p[u * 3 + w] < x) u++;
+                while (t.p[v * 3 + w] > x) v--;
+                if (u >= v) break;
+                tree_swap(&t, u++, v--);
+            }
+            // All up to v are no larger than x, all from v + 1 on no smaller.
+            if (mid <= v) j = v; else i = v + 1;
+        }
+        t.way[mid] = (uint8_t)w;
+        if (mid - a > LEAF) { from[left] = a; to[left++] = mid; }
+        if (b - mid - 1 > LEAF) { from[left] = mid + 1; to[left++] = b; }
+    }
+}
+typedef struct { const SumsAt *at; Tree t; size_t n; int32_t *which; float *far; Bad bad; } Nearest;
+static void nearest_lot(void *of, size_t from, size_t to, uint32_t who) {
+    Nearest *s = of;
+    (void)who;
+    const Tree t = s->t;
+    for (size_t at = from; at < to; at += HAND) {
+        const size_t n = to - at < HAND ? to - at : HAND;
+        double x[3][HAND];
+        if (!places(s->at, at, n, x[0], x[1], x[2], &s->bad)) return;
+        for (size_t i = 0; i < n; i++) {
+            const double q[3] = {x[0][i], x[1][i], x[2][i]};
+            struct { size_t a, b; double off; } lot[64];
+            size_t left = 1;
+            double best = INFINITY;
+            uint32_t no = 0;
+            lot[0].a = 0; lot[0].b = s->n; lot[0].off = 0.;
+            while (left) {
+                left--;
+                const size_t a = lot[left].a, b = lot[left].b, mid = a + (b - a) / 2;
+                if (lot[left].off > best) continue;
+                const bool whole_ = b - a <= LEAF;
+                for (size_t j = whole_ ? a : mid; j < (whole_ ? b : mid + 1); j++) {
+                    const double u = q[0] - t.p[j * 3], v = q[1] - t.p[j * 3 + 1], w = q[2] - t.p[j * 3 + 2], d = u * u + v * v + w * w;
+                    if (d < best || (d == best && t.no[j] < no)) { best = d; no = t.no[j]; }
+                }
+                if (whole_) continue;
+                const double off = q[t.way[mid]] - t.p[mid * 3 + t.way[mid]];
+                const bool low = off < 0.;
+                // The side it lies on last, so that it is looked at first.
+                lot[left].a = low ? mid + 1 : a; lot[left].b = low ? b : mid; lot[left++].off = off * off;
+                lot[left].a = low ? a : mid + 1; lot[left].b = low ? mid : b; lot[left++].off = 0.;
+            }
+            if (s->which) s->which[at + i] = (int32_t)no;
+            if (s->far) s->far[at + i] = (float)sqrt(best);
+        }
+    }
+}
+int64_t sums_nearest(const SumsAt *at, const void *tree, size_t n, int32_t *which, float *far) {
+    Nearest s = {.at = at, .t = tree_of((void *)(uintptr_t)tree, n), .n = n, .which = which, .far = far, .bad = {-1}};
+    shared(at->n, at->threads, nearest_lot, &s);
     return atomic_load(&s.bad.bad);
 }
 

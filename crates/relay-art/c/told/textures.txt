@@ -4,13 +4,13 @@ a.texture({"Blade": tex.like("steel", wear=.6), "Grip": tex.like("leather", colo
 ```
 a.texture(mats, size=2048 (256 to 4096), over=[], high=[], grain=1, ..)  before .done(); f.texture(..) on a Figure. One set of pictures, M_<Asset>
   mats: {"Name used in mat=": a ready one, a tex.layer, or a list, the lowest first}. What is sculpted is baked by itself.
-  over: layers over all. dense={"Mat": 2}: more pixels there, .05 to 8 times
+  over: layers over all. dense={"Mat": 2}: its pixels, .05 to 8 times
 tex.like(name, kind, color="#8a6b4f" or "brown", wear=.4, dirt=.4, age=.4, moss, damp=0, rust, heat=0, snow, rough=.5, scale=1, seed=1, weave, boards)  ready
   steel iron brass bronze copper gold silver chrome aluminium titanium tin lead rust paint(under="steel") wood cork leather suede cloth wool linen cotton denim canvas felt velvet knit silk satin webbing
   clay ceramic porcelain terracotta lacquer wax bone plastic rubber glass paper bread limestone (stone) sandstone granite marble slate concrete plaster brick shingle asphalt earth soil
   skin hair lava blood bark leaf grass moss snow crystal rope. The same words in material(like=), fabric=, grain= and weave=
-  latex (polished|satin|powdered) vinyl (gloss|matt) neoprene (jersey|smooth) spandex wetcloth: a tight suit, a glove, a balloon
-  kind: wood oak|pine|walnut|ash|mahogany|weathered; steel polished|plate (hammered)|brushed|black|blued|browned|parkerized; bark oak|birch|pine|palm|dead;
+  latex (polished|satin|powdered) vinyl (gloss|matt) neoprene (jersey|smooth) spandex wetcloth
+  kind: wood oak|pine|walnut|ash|mahogany|weathered; steel polished|plate|brushed|black|blued|browned|parkerized; bark oak|birch|pine|palm|dead;
     leaf summer|spring|autumn|dry|needle|willow; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet
   0 to 1, each where the shape has it: wear, dirt, age (stains, streaks, patina, cracks); moss on stone; damp; rust on iron, patina on copper; heat on steel.
   .add(layer, ..) coats over it: small broken masks, a wide soft one buries the grain
