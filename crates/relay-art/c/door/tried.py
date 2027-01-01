@@ -1253,6 +1253,20 @@ for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of o
         told(f"flesh: {what_} is refused", False)
     except ra.Wrong as e:
         told(f"flesh: {what_} is refused", True, str(e)[:90])
+# Lines and ways by dice, sharply bent ones among them: laid all the same, a number everywhere.
+wrong_ = []
+for seed_ in range(24):
+    dice_ = np.random.default_rng(seed_)
+    walk_ = lambda k: np.cumsum(dice_.normal(0, .05, (k, 3)), 0)          # noqa: E731
+    try:
+        any_ = ra.flesh({f"b{i}": (walk_(dice_.integers(1, 5)), .005 + .02 * dice_.random()) for i in range(3)},
+                        {f"m{i}": (walk_(dice_.integers(2, 6)), (.004 + .03 * dice_.random(), .003 + .03 * dice_.random()), {"lift": [None, .1, .5, 1.][dice_.integers(4)], "up": dice_.normal(0, 1, 3) if dice_.random() < .4 else None}) for i in range(5)},
+                        slack=.01, fat=.001, hide=.005, step=.008)
+        if not np.isfinite(any_(np.float32(walk_(50)))).all():
+            wrong_.append(f"{seed_}: no number")
+    except ra.Wrong as e:
+        wrong_.append(f"{seed_}: {e}")
+told("flesh on lines by dice", not wrong_, str(wrong_)[:300])
 # Pieces in a row: each touches the next, the line is filled, both sides of a jaw alike, and a lower row stands between the upper and behind it.
 tooth_ = ball(16, (.004, .003, .007))
 way_ = ra.curve(np.array([(.01, -.08, 0), (.03, -.06, 0), (.035, -.02, 0), (.036, .0, 0)]), .002)

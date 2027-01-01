@@ -30,7 +30,7 @@ A living form (head, hand, haunch) by where its skin IS; balls melted together s
     Then opening, carve. reach=.03: a form that is there, bent only so near your lines
 Under a skin lie bone and muscle; tubes and balls melted together are a sausage. Draw each where it runs, big ones first: it is laid in place, seconds a body:
   f = ra.flesh({"shin": (line, r)}, {"calf": (line, (across, over)), "haunch": ([line, line2], (.05, .03), {"tight": .7})}, on=chest, fat=.002, slack=.01, hide=.004, mirror=True)  a field
-    a muscle: from where it begins to where it ends, halves of its belly; over bone and over those before it, a furrow between. belly=(.05, .75) of the way is flesh, the rest sinew; ends=(.5, .25) how wide there
+    a muscle: where it begins to where it ends, halves of its belly; over bone and over those before it, a furrow between. belly=(.05, .75) of the way is flesh, the rest sinew; ends=(.5, .25) how wide there
     lift=None: stays where drawn: the sinew free behind a hock. A bone: {"lift": .5} laid on the chest, a rib; {"up": way}: (across, over), a blade. Bare they show: elbow, heel, hip, knee, brow
     slack: gaps narrower than this ball are skinned over; hide: how thick it is; each a number, the first two f(p) too. on: your own form under it. step=.004   o.which(p): names, along
 c = ra.carve(f, lo, hi)  relief on your form; c is a field as f is: see, skin, carve again. What is finer than the mesh: low.dented(c.high(maps["p"]), normal=)

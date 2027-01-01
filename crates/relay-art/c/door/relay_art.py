@@ -4050,7 +4050,7 @@ class flesh:
             if not (np.ndim(more["lift"]) == 0 and -1 <= more["lift"] <= 2):
                 raise Wrong(f"flesh: lift of bone {name!r} is {more['lift']!r}, and it is a share of its thickness, -1 to 2")
             if len(line) > 1:
-                line, u = self._laid(name, line, r, None if up is None else u, more["lift"])
+                line, u = self._sound(*self._laid(name, line, r, None if up is None else u, more["lift"]))
         return line, np.c_[r, r[:, 1]], u
 
     def _ways(self, name, line, up, out=None):
@@ -4116,6 +4116,7 @@ class flesh:
             line, up = self._laid(name, line, r, up, lift)
         elif up is None:
             up = self._ways(name, line, None, self._under(line, max(self.step, .5 * float(r[:, 0].max())))[1])
+        line, up = self._sound(line, up)
         return line, np.c_[r, r[:, 1]], up
 
     def _laid(self, name, line, r, up, lift):
@@ -4128,7 +4129,7 @@ class flesh:
         # What hovers comes down by no more than half its width: farther off it was meant to stand free.
         e, left = max(.5 * self.step, .1 * float(r[:, 1].max())), r[:, 0].copy()
         # It bends no shorter than it is wide: over ribs it goes straight on, a sinew straight over a hollow.
-        m = int(np.clip(round(float(r[:, 0].max()) / (long / (k - 1))), 1, max(k // 3, 1)))
+        m = int(np.clip(round(max(float(r[:, 0].max()) / (long / (k - 1)), .12 * k)), 1, max(k // 3, 1)))
         share = np.hanning(2 * m + 3)[1:-1]
         many = np.convolve(np.ones(k), share, "same")[:, None]
         for _ in range(6):
@@ -4139,11 +4140,48 @@ class flesh:
             push = np.where(push < 0, -np.minimum(-push, left) * (hold > .36), push)
             if np.abs(push).max() < .05 * self.step:
                 break
+            # It lies on what stands highest under it and goes straight from there to the next: no hollow shorter than itself draws it in.
+            wide = np.pad(push, 2 * m, "edge")
+            wide = np.lib.stride_tricks.sliding_window_view(wide, 2 * m + 1).max(1)
+            push = np.lib.stride_tricks.sliding_window_view(wide, 2 * m + 1).min(1)
+            if up is None:
+                out = np.stack([np.convolve(x, share, "same") for x in out.T], 1) / many
+                out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), .3)
             push = (up if up is not None else out) * push[:, None] * .8
             push = np.stack([np.convolve(x, share, "same") for x in push.T], 1) / many * np.clip(np.minimum(t, 1 - t) / .05, .15, 1)[:, None]
             left = np.maximum(left - np.linalg.norm(push, axis=1) * (d > 0), 0)
             line = line + push
         return line, self._ways(name, line, None, self._under(line, max(2 * e, .5 * float(r[:, 0].max())))[1]) if up is None else up
+
+    @staticmethod
+    def _sound(line, u):
+        """A line that what lies under it has bent sharply, or whose way over was said before it moved: eased where it folds, its way over square to it again and turning evenly."""
+        k = len(line)
+        for left in (4, 3, 2, 1, 0):
+            e = np.diff(line, axis=0)
+            long = np.linalg.norm(e, axis=1, keepdims=True)
+            e = e / np.maximum(long, 1e-300)
+            a, b = (v - e * (v * e).sum(1, keepdims=True) for v in (u[:-1], u[1:]))
+            bad = (long[:, 0] >= 1e-12) & ((np.minimum((a * a).sum(1), (b * b).sum(1)) < .04) | ((a * b).sum(1) < 0))
+            if not bad.any() or k < 3:
+                break
+            near = np.convolve(np.r_[bad, False] | np.r_[False, bad], np.ones(5), "same")[:, None] > 0
+            line = np.where(near & (np.arange(k)[:, None] % (k - 1) > 0), np.r_[line[:1], (line[:-2] + 2 * line[1:-1] + line[2:]) / 4, line[-1:]], line)
+            # Carried on from the first place along the line, never turned more than the line turns.
+            e = np.diff(line, axis=0)
+            e = e / np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-300)
+            u = u.copy()
+            for i in range(k):
+                v = u[i] if not near[i] and left else u[max(i - 1, 0)]
+                t = e[max(i - 1, 0)] + e[min(i, k - 2)]
+                t = t / max(np.linalg.norm(t), 1e-300)
+                v = v - v @ t * t
+                if np.linalg.norm(v) < .3:
+                    v = np.cross(t, np.eye(3)[np.abs(t).argmin()])
+                u[i] = v / np.linalg.norm(v)
+                if i and u[i] @ u[i - 1] < 0:
+                    u[i] = -u[i]
+        return line, u
 
     def _under(self, p, e):
         """How far places are from what is there so far, and which way is out of it."""
