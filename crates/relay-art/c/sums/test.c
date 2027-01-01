@@ -8,6 +8,7 @@
 // run: melt
 // run: through 40
 // run: skin 12
+// run: nearest 60
 // run: odd
 // threads: strokes 6
 // threads: ovals 6
@@ -16,6 +17,7 @@
 // threads: relief 6
 // threads: through 6
 // threads: skin 2
+// threads: nearest 6
 // threads: noise
 // threads: odd
 // Each sum against the plain formula, worked out in doubles over every piece; and that a place is answered alike, to the bit, whatever is asked with it.
@@ -533,9 +535,10 @@ static void relief(int rounds) {
         const bool straight = round % 2;
         Doubles v = {0}, up = {0};
         Floats of = {0}, foot = {0}, cut = {0}, d = {0}, d2 = {0}, along = {0}, side = {0};
-        Firsts first = {0}, from = {0}, rows = {0}, columns = {0}, below = {0};
+        Firsts first = {0}, from = {0}, rows = {0}, columns = {0}, below = {0}, flow = {0};
         Numbers which = {0};
         Room way = {0}, room = {0};
+        uint32_t flows = 1;
         PUSH(&m, first, 0);
         for (uint32_t i = 0; i < lines; i++) {
             const uint32_t many = straight ? 2 : 2 + (uint32_t)(chance() * 6.), C = 1 + (uint32_t)(chance() * 5.), R = 1 + (uint32_t)(chance() * 3.);
@@ -545,7 +548,7 @@ static void relief(int rounds) {
             const double by = way_[0] * n[0] + way_[1] * n[1] + way_[2] * n[2];
             double l = 0.;
             for (int k = 0; k < 3; k++) { n[k] -= way_[k] * by; l += n[k] * n[k]; }
-            const uint8_t kind = (uint8_t)(chance() * 3.);
+            const uint8_t kind = (uint8_t)(chance() * 4.);
             for (uint32_t j = 0; j < many; j++) {
                 const double z = (j + .1) * .15;
                 const size_t begin = AT(first, i) * 3u;
@@ -562,9 +565,11 @@ static void relief(int rounds) {
             }
             PUSH(&m, first, (uint32_t)(v.n / 3));
             PUSH(&m, way, kind);
+            flows += chance() < .4;
+            PUSH(&m, flow, kind == SUMS_FLOW ? flows : 0);
             PUSH(&m, foot, chance() < .5 ? (float)(chance() * .03 * size) : 0.f);
             PUSH(&m, from, (uint32_t)cut.n); PUSH(&m, rows, R); PUSH(&m, columns, C);
-            for (uint32_t k = 0; k < R * C; k++) PUSH(&m, cut, (float)chance());
+            for (uint32_t k = 0; k < R * C; k++) PUSH(&m, cut, (float)(kind == SUMS_FLOW ? about(1.) : chance()));
         }
         // Of flat places the points on the strokes are pairs.
         Doubles on = {0};
@@ -574,17 +579,18 @@ static void relief(int rounds) {
         FILL(below, lines / 2);
         void *held = room_of(&a, &room, v.n / 3, threads);
         const SumsAt at = at_of(&a, true, threads);
-        SumsRelief all = {v.p, wide == 2 ? NULL : up.p, of.p, first.p, lines, way.p, foot.p, cut.p, from.p, rows.p, columns.p};
+        SumsRelief all = {v.p, wide == 2 ? NULL : up.p, of.p, first.p, lines, way.p, flow.p, foot.p, cut.p, from.p, rows.p, columns.p};
         if (sums_relief(&at, &all, NULL, held, d.p, which.p, along.p, side.p) != -1) SAY("relief: a place is refused\n");
         marked(&d);
         AGAIN(a, d, sums_relief(&again, &all, NULL, held, to, NULL, NULL, NULL));
         for (size_t i = 0; straight && i < a.n; i += a.n > 5000 ? 5 : 1) {
-            double p[3] = {0., 0., 0.}, high = 0., low = 0.;
+            double p[3] = {0., 0., 0.}, high = 0., low = 0., up_ = 0., down_ = 0.;
             for (uint32_t k = 0; k < wide; k++) p[k] = AT(a.p, i * wide + k);
             int32_t last = -1;
             bool edge = false;
             for (uint32_t j = 0; j < lines; j++) {
                 double past, in, h, lift, t;
+                if (j && AT(flow, j) != AT(flow, j - 1)) { high += pow(up_, .25) - pow(down_, .25); up_ = down_ = 0.; }
                 const double u = plain_stroke(v.p + (size_t)j * 6, up.p + (size_t)j * 6, of.p + (size_t)j * 10, p, wide == 2, &past, &in, &h, &lift, &t), foot_ = (double)AT(foot, j);
                 // Past its end a stroke's left and right change places at once; and where its middle is nobody is by so little.
                 const double x = (dleast(dmost(u, -1.), 1.) + 1.) / 2. * (AT(columns, j) - 1), y = t * (AT(rows, j) - 1);
@@ -597,10 +603,12 @@ static void relief(int rounds) {
                 const double whole = in * dleast((1. - fabs(u)) * 8., 1.);
                 if (AT(way, j) == SUMS_CUT) low = dmost(low, -own * in);
                 else if (AT(way, j) == SUMS_ON) high += own * in;
+                else if (AT(way, j) == SUMS_FLOW) *(own > 0. ? &up_ : &down_) += pow(own * in, 4.);
                 else { high += (lift + own - high) * whole; low = dmost(low, foot_ * in) * (1. - whole); }
                 last = (int32_t)j;
             }
             if (edge) continue;
+            high += pow(up_, .25) - pow(down_, .25);
             near_to("relief", (double)AT(d, i), high - low, 2e-5 * size, p, 3);
             if (last != AT(which, i) && fabs(fabs((double)AT(side, i)) - 1.) > 1e-3 && AT(which, i) > last) SAY("relief: the last stroke is %d and not %d\n", AT(which, i), last);
         }
@@ -646,7 +654,11 @@ static void odd(void) {
     const float melts[2] = {1e9f, 0.f};
     const double ovals_[15] = {1e9, 1e-9, 1e9, 1e-9, 1e9, 1., 1e9, 1., 1e-9, 1., 1., 1e-9, 1e-9, 1e9, 1e9}, ups[15] = {.8, -.6, 0., .6, 0., -.8, 0., 1., 0., 0., 0., 1., 0., 1., 0.};
     const float of[] = {1e9f, 1e9f, 0.f, 1e9f, 1e9f, 1e-9f, 1e9f, 1e9f, 1e-9f, 1e9f, 0.f, 0.f, 0.f, 1e-9f, 1e-9f, 1e9f, -1e9f, 1e9f, 1e9f, 1e9f, 1e-9f, -1.f, 0.f, 1.f, 1.f}, feet[] = {1e9f, 0.f}, cuts[] = {1.f, 0.f, 1.f};
-    const SumsRelief drawn = {.points = line, .up = ups, .of = of, .first = (const uint32_t[]){0, 3, 5}, .lines = 2, .way = (const uint8_t[]){SUMS_LAID, SUMS_CUT}, .foot = feet, .section = cuts, .from = (const uint32_t[]){0, 1}, .rows = (const uint32_t[]){1, 1}, .columns = (const uint32_t[]){1, 2}};
+    const SumsRelief drawn = {.points = line, .up = ups, .of = of, .first = (const uint32_t[]){0, 3, 5}, .lines = 2, .way = (const uint8_t[]){SUMS_LAID, SUMS_CUT}, .flow = (const uint32_t[]){0, 0}, .foot = feet, .section = cuts, .from = (const uint32_t[]){0, 1}, .rows = (const uint32_t[]){1, 1}, .columns = (const uint32_t[]){1, 2}};
+    SumsRelief crossing = drawn;
+    crossing.way = (const uint8_t[]){SUMS_FLOW, SUMS_FLOW};
+    crossing.flow = (const uint32_t[]){1, 1};
+    crossing.section = (const float[]){-1.f, 1.f, -1.f};
     Mem m;
     mem_open(&m);
     Doubles p = {0};
@@ -667,7 +679,7 @@ static void odd(void) {
         int64_t should = -1;
         if (spoilt && many > 1) { should = (int64_t)(many / 2); AT(p, (many - 1) * 3) = NAN; AT(p, should * 3 + 1) = spoilt == 1 ? 1.0001e9 : INFINITY; }
         const SumsAt at = {.p = p.p, .n = many, .wide = 3, .fine = 1, .threads = 4};
-        for (int job = 0; job < 10; job++) {
+        for (int job = 0; job < 11; job++) {
             FILL(o, 0.f);
             FILL(u, 0.f);
             FILL(w, 0.f);
@@ -675,7 +687,7 @@ static void odd(void) {
             const int64_t is = job == 0 ? sums_noise(&at, one, 32, 1., 1, 0, o.p) : job == 1 ? sums_noise(&at, tiny, 32, 4., 1, 1, o.p) : job == 2 ? sums_cells(&at, one, 1, 1., o.p, u.p, w.p) : job == 3 ? sums_cells(&at, tiny, 1, 0., o.p, u.p, w.p)
                 : job == 4 ? sums_strokes(&at, line, wide, NULL, first, 2, melts, held, o.p, k.p, u.p, w.p) : job == 5 ? sums_balls(&at, line, (const double[]){1e9, 1e-9, 1., 1e-9, 1e-9, 1e-9}, NULL, 2, melts, held, o.p, k.p)
                 : job == 8 ? sums_strokes(&at, line, ovals_, ups, first, 2, melts, held, o.p, k.p, u.p, w.p)
-                : job == 9 ? sums_relief(&at, &drawn, NULL, held, o.p, k.p, u.p, w.p)
+                : job >= 9 ? sums_relief(&at, job == 9 ? &drawn : &crossing, NULL, held, o.p, k.p, u.p, w.p)
                 : job == 6 ? sums_strokes(&at, line, (const double[]){0., 0., 0., 0., 0.}, NULL, first, 2, (const float[]){0.f, 0.f}, held, o.p, NULL, NULL, NULL)
                 : sums_outline(&(SumsAt){.p = p.p, .n = many * 3 / 2, .wide = 2, .fine = 1, .threads = 3}, line, (const uint32_t[]){0, 3, 7}, 2, held, u.p);
             if (job != 7 && is != should) SAY("sum %d of %zu places answers %lld and not %lld\n", job, many, (long long)is, (long long)should);
@@ -717,6 +729,39 @@ static void through(int rounds) {
         marked(&o);
         AT(a.p, (n - 1) * 3 + 2) = NAN;
         if (sums_through(&at, v.p, share.p, many, even, o.p) != (int64_t)n - 1) SAY("through: NaN is taken\n");
+        mem_close(&a.m);
+        mem_close(&m);
+    }
+}
+/// The nearest of points strewn, in rows, on one plane, many of them in one place: as all of them looked at say it.
+static void nearest(int rounds) {
+    for (int round = 0; round < rounds; round++) {
+        const size_t many = round < 20 ? 1 + (size_t)round : 1 + (size_t)(chance() * (round % 5 ? 900. : 30000.)), n = 1 + (size_t)(chance() * 2500.);
+        const double size = pow(10., about(4.));
+        Mem m;
+        mem_open(&m);
+        Doubles v = {0}, tree = {0};
+        Numbers which = {0};
+        Floats far = {0};
+        SIZED(&m, v, many * 3);
+        SIZED(&m, tree, (sums_tree_room(many) + 7) / 8);
+        SIZED(&m, which, n);
+        SIZED(&m, far, n);
+        for (size_t i = 0; i < v.n; i++) AT(v, i) = round % 4 == 1 ? floor(about(4.)) * size : round % 4 == 2 && i % 3 == 1 ? size : round % 4 == 3 && i >= 3 && chance() < .6 ? AT(v, i - 3) : about(1.) * size;
+        sums_tree(v.p, many, tree.p);
+        Places a;
+        strewn(&a, 3, n, size, &v);
+        const SumsAt at = {.p = a.p.p, .n = n, .wide = 3, .fine = 1, .threads = 1 + (uint32_t)round % 5};
+        if (sums_nearest(&at, tree.p, many, which.p, far.p) != -1) SAY("nearest: a place is refused\n");
+        for (size_t i = 0; i < n; i += many > 2000 ? 23 : 1) {
+            double best = INFINITY;
+            size_t no = 0;
+            for (size_t k = 0; k < many; k++) { double d = 0.; for (size_t c = 0; c < 3; c++) { const double x = AT(a.p, i * 3 + c) - AT(v, k * 3 + c); d += x * x; } if (d < best) { best = d; no = k; } }
+            if (AT(which, i) != (int32_t)no || AT(far, i) != (float)sqrt(best)) SAY("nearest of %zu: %d at %g and not %zu at %g\n", many, AT(which, i), (double)AT(far, i), no, sqrt(best));
+        }
+        marked(&far);
+        AT(a.p, (n - 1) * 3 + 1) = NAN;
+        if (sums_nearest(&at, tree.p, many, which.p, NULL) != (int64_t)n - 1) SAY("nearest: NaN is taken\n");
         mem_close(&a.m);
         mem_close(&m);
     }
@@ -812,6 +857,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "melt")) melt();
     else if (!strcmp(what, "through")) through(many);
     else if (!strcmp(what, "skin")) skin(many);
+    else if (!strcmp(what, "nearest")) nearest(many);
     else if (!strcmp(what, "odd")) odd();
     else return 2;
     printf("%s: %zu bad, %016llx\n", what, bad, (unsigned long long)told);

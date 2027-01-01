@@ -1,12 +1,11 @@
-A model from any other program (.glb .gltf .obj .ply .stl .npz) as Unreal wants it, form, UVs and look as they are. What this tool wrote has it: m.write(far=, collide=), a.texture(.., lightmap=True).done(collide="mesh"). New skin and UVs: art_adopt.
-art_ready("in/barrel.glb")                       only says what it lacks: out_does (the call does it), yours (wants a word of yours)
-art_ready("in/barrel.glb", "out/SM_Barrel.glb")  all of it done, and a picture of model and collision: look.
-What it does: collision as few convex pieces with its openings open; a second set of UVs for baked light where none will do; pivot to the middle of its
-  base where it lies outside or half in the ground; names; empty nodes to SOCKET_; materials and pictures that are alike made one, one-coloured ones a
-  number, shade packed into ORM, sides 256 512 .., WebP to PNG; many materials onto one sheet. Its own collision, UVs, sockets stay where they are good.
-Yours to say: height= or size= (longest side) metres, or scale=; up="-y", front="x": which way its top and front look as it lies now; name=;
+A model from any other program (.glb .gltf .obj .ply .stl .npz) as Unreal wants it, form, UVs and look as they are. What this tool wrote has it. New skin and UVs: art_adopt.
+art_ready("in/barrel.glb")                       only says what it lacks: out_does, yours (wants a word of yours)
+art_ready("in/barrel.glb", "out/SM_Barrel.glb")  all of it done: look at its picture.
+What it does: collision in few convex pieces; UVs for baked light; pivot to the middle of its base; names; empty nodes to SOCKET_;
+  like materials and pictures made one, shade packed into ORM, sides 256 512 .., many materials onto one sheet. What is good stays.
+Yours to say: height= or size= (longest side) metres, or scale=; up="-y", front="x": where its top and front look now; name=;
   pivot="base"|"top"|"centre"|"corner"|"back" (on a wall)|"keep"|[x, y, z]; sockets={"Muzzle": [0, -.3, .1], "Grip": {"at": [0, 0, 0], "rot": [0, 0, 90]}}
-  kind="hero"|"prop"|"background": 150000, 30000, 5000 triangles at most, pictures to 4096, 2048, 512, collision as close. Without it nothing is thinned.
+  kind="hero"|"prop"|"background": 150000, 30000, 5000 triangles at most, pictures to 4096, 2048, 512. Else nothing is thinned.
   tris=; collision=8 (pieces at most)|false|"keep"; light=, one=, names=, pictures=false leave that out, one=true: one material at any price
-  each=true, out a folder: a kit in one file, each thing a file about its own pivot
-What moves (bones, clips): names and pictures only. A land or a house to walk in: Use Complex Collision As Simple in Unreal.
+  each=true, out a folder: a kit, each thing a file about its own pivot
+What moves: names and pictures only. A land, a house to walk in: Use Complex Collision As Simple.

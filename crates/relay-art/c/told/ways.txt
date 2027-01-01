@@ -39,6 +39,7 @@ broken smashed shattered cracked ruined damaged destroyed splintered: .snap .chi
 burnt burning charred fire flame smoke steam explosion spark: art_spec("effects atmosphere"); a thing burnt: a.stages("fire"): stages
 snow ice icy frost frozen snowman: things: solid.ball(..).join(..).rough() with tex.like("snow"): solids; on ground and rocks: covers; on a thing: a.stages("season"); on a person f.stain("snow"): figures more; ice: materials
 mossy overgrown ivy lichen: tex.like(.., moss=.6): textures; large: tex.cover: covers; a.stages("age"): stages; leaves that climb: world.ivy: generators
+wrinkle fold vein scar on your own skin: ra.wrinkles, ra.veins, ra.scars: art_spec("python")
 blood mud dirt stain wound scar tattoo makeup scratches: on a body f.stain, f.skin, f.ink: art_spec("figures more"); on walls and floors: decals; on a prop: tex.layer with a mask: textures
 bridge road street path rail town city: art_spec("rooms"); one small bridge of planks and rope: forge.boards, solid.rope: solids, modelling
 house castle tower church temple wall roof building ruin shop hut barn: solids for your own; art_spec("generators rooms")

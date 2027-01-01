@@ -20,7 +20,7 @@ world.prop(kind, size, style, age=.2)  barrel crate chest book ladder tent lamp;
 Paint: art_spec("covers"); leaves: tex.tile("T_Leaves", tex.like("leaf"), size=256).
 More: art_spec("generators more")
 world.terrain: plan: lambda u, v: 0 to 1, or rows, where it should be high. res: heights a side.
-  name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass; ue_model {art, landscape: true} makes it Unreal's Landscape. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
+  name="Vale": also Vale_Height.png and masks Rock Soil Flow Grass; ue_model {art, landscape: true}: Unreal's Landscape. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.rock(200, "tower", hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12}, scree=.5)  face degrees round from -y
 world.tree: crown= round cone layers weeping  leaf= oval maple narrow needles none  clear=0..1 bare trunk, of its height  roots=0..1.5
 done(lods="auto") grows it again for afar. collide="hull" leaves leaves out 
