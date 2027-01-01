@@ -76,9 +76,17 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
     Why why;
     if ((why = path_said(m, ask, "path", &path)) || (why = path_said(m, ask, "data", &data)) || (why = units_of(m, ask, &u))) return why;
     if (!path) return "path is the cloth: an .npz of v (n, 3), f (m, 3) and what else is by point, or a .glb";
-    struct { const char *key; double *to; } const NUMBERS[] = {{"gap", &set.gap}, {"friction", &set.friction}, {"gravity", &set.gravity}, {"floor", &set.floor}, {"points", &points}, {"time", &set.time}, {"thick", &thick}, {"finer", &times}, {"folds", &set.folds}};
+    struct { const char *key; double *to; } const NUMBERS[] = {{"gap", &set.gap}, {"friction", &set.friction}, {"floor", &set.floor}, {"points", &points}, {"time", &set.time}, {"thick", &thick}, {"finer", &times}, {"folds", &set.folds}};
     for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++) if ((why = number_of(m, ask, NUMBERS[i].key, NUMBERS[i].to))) return why;
     if ((why = yes_of(m, ask, "rough", &set.rough))) return why;
+    const Json *pull = said(ask, "gravity");
+    if (pull && pull->kind == JSON_LIST) {
+        D3 g = d3(0., 0., 0.);
+        for (uint64_t k = 0; k < 3; k++) if (pull->n != 3 || !json_f64(json_at(pull, k), &g.c[k])) return "gravity is a number, times the earth's, or the way it pulls: [0.2, 0, -0.98]";
+        if (u.y_up) g = d3(g.c[0], -g.c[2], g.c[1]);
+        set.gravity = dlen(g);
+        if (set.gravity > 0.) set.down = dmul(g, 1. / set.gravity);
+    } else if ((why = number_of(m, ask, "gravity", &set.gravity))) return why;
     set.floored = said(ask, "floor") != NULL;
     if (!(points >= 100. && points <= 200000.)) return "points is how many of them are let fall, 100 to 200000: 24000 is usual, the rest go along";
     if (!(times >= 0. && times <= 3.) || times != floor(times)) return "finer is how often each triangle is cut in four: 0 to 3";

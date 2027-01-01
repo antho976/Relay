@@ -189,8 +189,8 @@ static Why written_npz(Mem *m, const DrapeFile *f, D3s at, const DrapeMore *more
         if (more) {
             const ImportArray *a = array_named(&all, name);
             // Lists of points, whatever their length.
-            static const char *const NUMBERS[] = {"seams", "cords", "tight"};
-            if (a && !called_so(name, NUMBERS, 3) && (a->rows == points || (a->rows == faces && faces == f->tris.n)) && a->rows > 1) {
+            static const char *const NUMBERS[] = {"seams", "cords", "tight", "haul", "haul_to", "ties"};
+            if (a && !called_so(name, NUMBERS, sizeof NUMBERS / sizeof *NUMBERS) && (a->rows == points || (a->rows == faces && faces == f->tris.n)) && a->rows > 1) {
                 const bool corners = a->deep == 3 && a->kind == 'f' && a->rows == faces && a->rows != points;
                 put_array(&z, e + 46, name_n, corners ? by_corner(m, a, more, points, f->tris) : longer(m, a, more, points));
                 continue;
@@ -524,7 +524,7 @@ static Why number_at(Mem *m, const ImportArray *a, size_t i, size_t k, size_t n,
     return NULL;
 }
 Why drape_arrays(Mem *m, const DrapeFile *f, const void *npz, size_t size, DrapeCloth *to) {
-    static const char *const NEED[] = {"pin", "hold", "crease", "slack", "stiff", "weight", "press", "packed", "rest", "way", "seams", "cords", "tight"};
+    static const char *const NEED[] = {"pin", "hold", "crease", "slack", "stiff", "weight", "press", "packed", "rest", "way", "seams", "cords", "tight", "haul", "haul_to", "ties"};
     ImportArrays all = {0};
     const size_t n = f->at.n;
     Why why = import_arrays(m, npz, size, NEED, sizeof NEED / sizeof *NEED, &all);
@@ -561,6 +561,17 @@ Why drape_arrays(Mem *m, const DrapeFile *f, const void *npz, size_t size, Drape
             d = (DrapeCord){.tight = 0.1};
             number++;
         }
+    }
+    if ((a = array_named(&all, "haul"))) {
+        const ImportArray *at = array_named(&all, "haul_to");
+        if (a->each * a->deep != 1 || !at || at->rows != a->rows || at->each != 3 || at->deep != 1) return "haul is a list of points, and haul_to (k, 3) where each of them is pulled to";
+        const DrapeFile as = {.y_up = f->npz && f->y_up, .scale = f->scale};
+        for (size_t i = 0; i < a->rows; i++) { DrapeHaul h; if ((why = number_at(m, a, i, 0, n, &h.p))) return why; h.to = placed(&as, row3(at, i)); PUSH(m, to->hauls, h); }
+    }
+    if ((a = array_named(&all, "ties"))) {
+        if (a->each != 9 || a->deep != 1) return "its array ties is (k, 9): where, along what, how near it is drawn in, how wide the tie is, and how far off it takes hold";
+        const DrapeFile as = {.y_up = f->npz && f->y_up, .scale = f->scale};
+        for (size_t i = 0; i < a->rows; i++) PUSH(m, to->bands, ((DrapeBand){placed(&as, row3(a, i)), placed(&(DrapeFile){.y_up = as.y_up, .scale = 1.}, d3(import_at(a, i, 0, 3), import_at(a, i, 0, 4), import_at(a, i, 0, 5))), import_at(a, i, 0, 6) * f->scale, import_at(a, i, 0, 7) * f->scale, import_at(a, i, 0, 8) * f->scale}));
     }
     if (to->slack[1].n && !to->way.n) return "slack has two numbers a point and there is no array way (n, 3): the direction along the cloth that the first is for";
     return NULL;

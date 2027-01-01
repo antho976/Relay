@@ -73,7 +73,7 @@ void drape_posts(Mem *mem, const Mesh *body, size_t which, D3 lo, D3 hi, unsigne
             v.v[k] = AT(as, w);
         }
         if (v.v[0] == v.v[1] || v.v[1] == v.v[2] || v.v[2] == v.v[0]) continue;
-        if (q->in < 0.) { o->turned = true; const uint32_t x = v.v[1]; v.v[1] = v.v[2]; v.v[2] = x; }
+        if (q->in < 0.) { const uint32_t x = v.v[1]; v.v[1] = v.v[2]; v.v[2] = x; }
         PUSH(mem, o->tris, v);
     }
     size_t kept = first;
@@ -210,8 +210,9 @@ static Touches touched(Mem *m, const Sheet *s, const DrapePost *p, bool only) {
     }
     return o;
 }
+#define AGAINST -0.5                   // cloth that faces so much the other way is another layer of it: of one laid double over a pole each layer has the pole on another side of its faces
 /// On which side of the sheet most of the post is where it is near it: below 0 behind its faces, above it before them, -1 to 1.
-static double leans(const Sheet *s, const DrapePost *p, Flags rim) {
+static double leans(const Sheet *s, const DrapePost *p, Flags rim, D3 ref, int layer) {
     double sum = 0., all = 0.;
     const double far = p->thick * 1.5 + 0.02;
     for (size_t i = 0; i < p->at.n; i += p->at.n / 2000 + 1) {
@@ -219,21 +220,22 @@ static double leans(const Sheet *s, const DrapePost *p, Flags rim) {
         if (!bvh_nearest(&s->tree, narrow(AT(p->at, i)), (float)far, &n)) continue;
         const Tri v = AT(s->tris, n.tri);
         if (AT(rim, v.v[0]) || AT(rim, v.v[1]) || AT(rim, v.v[2])) continue;
-        const D3 off = dsub(AT(p->at, i), wide(n.at));
-        const double by = ddot(off, dunit(tri_way(s->at, v)));
+        const D3 off = dsub(AT(p->at, i), wide(n.at)), faces = dunit(tri_way(s->at, v));
+        if ((ddot(faces, ref) < AGAINST) != layer) continue;
+        const double by = ddot(off, faces);
         if (fabs(by) < 0.5 * dlen(off)) continue;
         sum += by;
         all += fabs(by);
     }
     return all > 0. ? sum / all : 0.;
 }
+static D3 faces_by(D3s ways, Tri v) { return dunit(dadd(dadd(AT(ways, v.v[0]), AT(ways, v.v[1])), AT(ways, v.v[2]))); }
 #define ASIDE 0.15                     // metres: a post no further than that from the cloth's edge may go past it instead
 #define STEEP 0.7                      // what is moved takes along what is round it, so much less far each metre
 enum { EVENED = 12 };                  // how often each point's way out of the cloth is made that of those round it
-DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, DrapePosts posts, const DrapeRoom *room, double most_) {
+/// `only`: those that lie against that one, and no others; NOT_ONE: all. `left`: in how many places they still go through it, which are never more than it began with. `met`: by post, whether that is one it began with.
+static DrapeCleared cleared(D3s at, Tris tris, Flags held, bool pins, DrapePosts posts, const DrapeRoom *room, double most_, uint32_t only, Flags met, size_t *left) {
     DrapeCleared out = {.post = SIZE_MAX, .stuck = SIZE_MAX};
-    (void)mem;
-    if (!posts.n) return out;
     Mem own;
     mem_open(&own);
     Mem *m = &own;
@@ -275,8 +277,12 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
         for (int k = 0; k < 2; k++) AT(inward, v.v[k]) = dadd(AT(inward, v.v[k]), dmul(d, by));
     }
     for (size_t i = 0; i < at.n; i++) AT(inward, i) = dunit(dsub(AT(inward, i), dmul(AT(before, i), ddot(AT(inward, i), AT(before, i)))));
+    #define MINE(i) ((only == NOT_ONE || with_of(posts, (uint32_t)(i)) == only) && !apart_by(lo, hi, AT(posts, i).lo, AT(posts, i).hi, most_))
     D3s way = {0};
     Reals far = {0};
+    D3s kept = {0};                    // the cloth as the fewest places of it were gone through
+    size_t best = SIZE_MAX;
+    SIZED(m, kept, at.n);
     SIZED(m, way, at.n);
     SIZED(m, far, at.n);
     for (int turn = 0; turn < 8; turn++) {
@@ -294,16 +300,45 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
         typedef struct { Touches t; Reals to[2]; D3s by[2], in; double worst[2], up, past; size_t at[2]; } Goes;
         LIST(Goes, GoesList);
         GoesList goes = {0};
-        ZEROED(&step, goes, posts.n);
+        ZEROED(&step, goes, posts.n * 2);
+        LIST(Touches, TouchLists);
+        TouchLists all_ = {0};
+        ZEROED(&step, all_, posts.n);
+        for (size_t i = 0; i < posts.n; i++) if (MINE(i)) AT(all_, i) = touched(&step, &sheet, &AT(posts, i), false);
+        size_t many = 0;
+        for (size_t i = 0; i < posts.n; i++) many += AT(all_, i).n;
+        if (!turn) for (size_t i = 0; i < posts.n; i++) AT(met, i) = AT(all_, i).n > 0;
+        if (many < best) { best = many; copy(kept.p, at.p, at.n * sizeof *at.p); }
+        // Which way the cloth faces there for the most part, of those that lie against each other together.
+        for (uint32_t w = 0; w < posts.n; w++) {
+            D3 sum = d3(0., 0., 0.);
+            double n = 0.;
+            if (dlen(AT(posts, w).ref) > 0.) continue;
+            for (int go = 0; go < 4; go++) {
+                D3 next_ = d3(0., 0., 0.);
+                for (uint32_t i = w; i < posts.n; i++) if (with_of(posts, i) == w) for (size_t k = 0; k < AT(all_, i).n; k++) {
+                    const D3 f = faces_by(before, AT(tris, AT(AT(all_, i), k).tri));
+                    next_ = dadd(next_, go && ddot(f, sum) < 0. ? dmul(f, -1.) : f);
+                    n += go ? 0. : 1.;
+                    if (!go && dlen(sum) == 0.) sum = f;
+                }
+                if (!(n > 0.)) break;
+                // Half of it one way and half the other: along the line both lie on.
+                if (!go && dlen(next_) > 0.35 * n) { sum = next_; break; }
+                if (go) sum = next_;
+            }
+            AT(posts, w).ref = dunit(sum);
+        }
         for (size_t i = 0; i < posts.n; i++) {
             const DrapePost *p = &AT(posts, i);
-            Goes *g = &AT(goes, i);
-            if (apart_by(lo, hi, p->lo, p->hi, most_)) continue;
-            g->t = touched(&step, &sheet, p, false);
-            for (size_t k = 0; k < g->t.n; k++) {
-                const TouchAt *q = &AT(g->t, k);
+            const D3 ref = AT(posts, with_of(posts, (uint32_t)i)).ref;
+            for (size_t k_ = 0; k_ < AT(all_, i).n; k_++) {
+                const TouchAt *q = &AT(AT(all_, i), k_);
                 const Tri v = AT(tris, q->tri);
-                const D3 n = dunit(dadd(dadd(AT(before, v.v[0]), AT(before, v.v[1])), AT(before, v.v[2])));
+                const D3 n = faces_by(before, v);
+                Goes *g = &AT(goes, i * 2 + (ddot(n, ref) < AGAINST));
+                const size_t k = g->t.n;
+                PUSH(&step, g->t, *q);
                 g->up += n.c[2];
                 const D3 in = dunit(dadd(dadd(AT(inward, v.v[0]), AT(inward, v.v[1])), AT(inward, v.v[2])));
                 const double past = (AT(rimmed, v.v[0]) + AT(rimmed, v.v[1]) + AT(rimmed, v.v[2])) / 3. + most(out_by(posts, p, room, q->at, in, most_), room->gap);
@@ -330,18 +365,19 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
             }
         }
         // One side for good: cloth that was moved once lies every way, and would tell of another each time. Of two alike the upper one, for cloth lies on what it is hung over.
-        for (uint32_t w = 0; w < posts.n; w++) {
+        for (int layer = 0; layer < 2; layer++) for (uint32_t w = 0; w < posts.n; w++) {
             double all = 0., lean = 0., up = 0., worst[2] = {0., 0.};
             uint8_t is = 0;
             for (uint32_t i = w; i < posts.n; i++) if (with_of(posts, i) == w) {
-                const Goes *g = &AT(goes, i);
-                if (AT(posts, i).side == 3) continue;
-                if (AT(posts, i).side) is = AT(posts, i).side;
+                const Goes *g = &AT(goes, i * 2 + (size_t)layer);
+                const uint8_t side = SPOT(AT(posts, i).side, layer);
+                if (side == 3) continue;
+                if (side) is = side;
                 if (!g->t.n || is) continue;
                 const double much = (double)g->t.n;
                 all += much;
                 up += g->up;
-                lean += much * leans(&sheet, &AT(posts, i), rim);
+                lean += much * leans(&sheet, &AT(posts, i), rim, AT(posts, w).ref, layer);
                 for (int b = 0; b < 2; b++) worst[b] = most(worst[b], g->worst[b]);
             }
             if (!is && all > 0.) {
@@ -353,15 +389,18 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
                 if (fabs(lean) > ((by == 1 ? -high : high) > 0.1 ? 0.75 : 0.4)) { if (worst[by - 1] < most_ && worst[by - 1] < worst[2 - by] * 4. + 0.02) is = by; }
             }
             // One that stands across the edge is passed beside it, where that is no longer way: to lift the edge over its end is what nobody does.
-            for (uint32_t i = w; i < posts.n; i++) if (is && with_of(posts, i) == w && AT(posts, i).side != 3 && AT(goes, i).t.n) {
-                const Goes *g = &AT(goes, i);
-                AT(posts, i).side = g->past < ASIDE && g->past < g->worst[is - 1] * (!room->laid ? 0. : AT(posts, i).side ? 0.5 : 1.3) ? 3 : is;
+            for (uint32_t i = w; i < posts.n; i++) if (is && with_of(posts, i) == w && SPOT(AT(posts, i).side, layer) != 3 && AT(goes, i * 2 + (size_t)layer).t.n) {
+                const Goes *g = &AT(goes, i * 2 + (size_t)layer);
+                uint8_t *side = &SPOT(AT(posts, i).side, layer);
+                *side = g->past < ASIDE && g->past < g->worst[is - 1] * (!room->laid ? 0. : *side ? 0.5 : 1.3) ? 3 : is;
             }
         }
-        for (size_t i = 0; i < posts.n; i++) {
-            const Goes *g = &AT(goes, i);
+        for (size_t e = 0; e < goes.n; e++) {
+            const Goes *g = &AT(goes, e);
+            const size_t i = e / 2;
+            const uint8_t lies = SPOT(AT(posts, i).side, e % 2);
             if (!g->t.n) continue;
-            if (AT(posts, i).side == 3) {
+            if (lies == 3) {
                 // The edge beside it comes in past it, and what is behind that goes along.
                 if (!(g->past < most_)) continue;
                 any = true;
@@ -373,9 +412,9 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
                 if (g->past > out.far) { const TouchAt *q = &AT(g->t, 0); out.far = g->past; out.point = AT(tris, q->tri).v[0]; out.post = i; out.where = q->at; }
                 continue;
             }
-            const int side = AT(posts, i).side == 2;
+            const int side = lies == 2;
             if (!(g->worst[side] < most_)) {
-                if (out.stuck == SIZE_MAX) { const TouchAt *q = &AT(g->t, g->at[side]); out.stuck = i; out.stuck_at = AT(tris, q->tri).v[0]; out.stuck_where = q->at; out.stuck_far = most_; }
+                if (out.stuck == SIZE_MAX && AT(met, i)) { const TouchAt *q = &AT(g->t, g->at[side]); out.stuck = i; out.stuck_at = AT(tris, q->tri).v[0]; out.stuck_where = q->at; out.stuck_far = most_; }
                 continue;
             }
             any = true;
@@ -405,6 +444,54 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
         if (!any) break;
     }
     for (size_t i = 0; i < at.n; i++) out.points += AT(moved, i);
+    // What was moved off one post into the next, and back, is worse than it was: as it was the best is what goes on.
+    if (best) {
+        Mem step;
+        mem_open(&step);
+        V3s now = {0};
+        size_t many = 0;
+        for (size_t i = 0; i < at.n; i++) PUSH(&step, now, narrow(AT(at, i)));
+        const Mesh as = mesh_of_tris(&step, now, tris);
+        Sheet is = {.at = at, .tris = tris, .faces = mesh_tri3s(&step, as.at, as.corners)};
+        is.tree = bvh_new(&step, is.faces, room->threads);
+        for (size_t i = 0; i < posts.n; i++) if (MINE(i)) many += touched(&step, &is, &AT(posts, i), false).n;
+        if (many >= best) copy(at.p, kept.p, at.n * sizeof *at.p); else best = many;
+        mem_close(&step);
+    }
+    #undef MINE
+    *left = best;
+    mem_close(&own);
+    return out;
+}
+DrapeCleared drape_cleared(D3s at, Tris tris, Flags held, bool pins, DrapePosts posts, const DrapeRoom *room, double most_) {
+    DrapeCleared out = {.post = SIZE_MAX, .stuck = SIZE_MAX};
+    if (!posts.n) return out;
+    Mem own;
+    mem_open(&own);
+    Mem *m = &own;
+    Flags met = {0}, none = {0};
+    size_t left = 0;
+    const D3s was = COPY_OF(m, at);
+    const DrapePosts sides = COPY_OF(m, posts);
+    ZEROED(m, met, posts.n);
+    ZEROED(m, none, posts.n);
+    out = cleared(at, tris, held, pins, posts, room, most_, NOT_ONE, met, &left);
+    size_t many = 0;
+    for (uint32_t i = 0; i < posts.n; i++) { const uint32_t w = with_of(posts, i); if (AT(met, i) && !AT(none, w)) { AT(none, w) = 1; many++; } }
+    // All at once one may drive the cloth into the next: then each by itself, and what does not come free of one stays as it was laid there.
+    if (left && many > 1) {
+        copy(at.p, was.p, at.n * sizeof *at.p);
+        for (size_t i = 0; i < posts.n; i++) AT(posts, i) = AT(sides, i);
+        out = (DrapeCleared){.post = SIZE_MAX, .stuck = SIZE_MAX};
+        for (uint32_t w = 0; w < posts.n; w++) if (AT(none, w)) {
+            const DrapeCleared o = cleared(at, tris, held, pins, posts, room, most_, w, met, &left);
+            out.points += o.points;
+            if (o.far > out.far) { out.far = o.far; out.point = o.point; out.post = o.post; out.where = o.where; }
+            if (o.stuck != SIZE_MAX && out.stuck == SIZE_MAX) { out.stuck = o.stuck; out.stuck_at = o.stuck_at; out.stuck_where = o.stuck_where; out.stuck_far = o.stuck_far; }
+        }
+    }
+    D3 lo = d3(MOST, MOST, MOST), hi = d3(-MOST, -MOST, -MOST);
+    for (size_t i = 0; i < at.n; i++) { lo = dleast(lo, AT(at, i)); hi = dmost(hi, AT(at, i)); }
     // What still goes through it is not kept off it: it would hold it there.
     V3s thin = {0};
     for (size_t i = 0; i < at.n; i++) PUSH(m, thin, narrow(AT(at, i)));
@@ -414,6 +501,19 @@ DrapeCleared drape_cleared(Mem *mem, D3s at, Tris tris, Flags held, bool pins, D
     for (size_t i = 0; i < posts.n; i++) { DrapePost *p = &AT(posts, i); p->through = !apart_by(lo, hi, p->lo, p->hi, most_) && touched(m, &sheet, p, true).n > 0; }
     mem_close(&own);
     return out;
+}
+bool drape_through(D3s at, Tris tris, const DrapePost *p, unsigned threads, uint32_t *point, D3 *where) {
+    Mem own;
+    mem_open(&own);
+    V3s thin = {0};
+    for (size_t i = 0; i < at.n; i++) PUSH(&own, thin, narrow(AT(at, i)));
+    const Mesh form = mesh_of_tris(&own, thin, tris);
+    Sheet sheet = {.at = at, .tris = tris, .faces = mesh_tri3s(&own, form.at, form.corners)};
+    sheet.tree = bvh_new(&own, sheet.faces, threads);
+    const Touches t = touched(&own, &sheet, p, true);
+    if (t.n) { *point = AT(tris, AT(t, 0).tri).v[0]; *where = AT(t, 0).at; }
+    mem_close(&own);
+    return t.n > 0;
 }
 bool drape_tied(DrapePosts posts, double gap, D3 from, D3 *to, size_t *post) {
     bool is = false;

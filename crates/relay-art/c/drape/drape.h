@@ -13,6 +13,12 @@
 /// Points drawn in along a line of them: `tight` 0.1 is a tenth shorter than the cloth there.
 typedef struct { Ids v; bool closed; double tight; } DrapeCord;
 LIST(DrapeCord, DrapeCords);
+/// A point pulled from where it lies to a place while the cloth falls, and held there: a corner hauled to its cleat.
+typedef struct { uint32_t p; D3 to; } DrapeHaul;
+LIST(DrapeHaul, DrapeHauls);
+/// A tie that closes round the line through `at` along `way` as the cloth falls: what was laid within `reach` of that line, `wide` of it, is drawn in to within `r`, or as near as there is room.
+typedef struct { D3 at, way; double r, wide, reach; } DrapeBand;
+LIST(DrapeBand, DrapeBands);
 /// The cloth as it is given. Every list by point is empty or as long as `at`.
 typedef struct {
     D3s at;                 // where it begins
@@ -29,6 +35,8 @@ typedef struct {
     Flags pin;
     Edges seams;            // two points that are drawn together
     DrapeCords cords;
+    DrapeHauls hauls;
+    DrapeBands bands;
 } DrapeCloth;
 typedef struct { const char *name; Mesh mesh; } DrapeBody;
 typedef struct {
@@ -36,6 +44,7 @@ typedef struct {
     double gap;             // how far off what it lies on it stays
     double thick;           // the sheet is the middle of cloth so thick: its inner side stays that far off, and its layers as far apart as it is thick
     double friction, gravity;
+    D3 down;                // the way it falls: what leans may be dressed as it stands
     double grip;            // how it rubs on poles and ropes: canvas on wood 0.5 to 0.7, and less lets an awning off its ridge; who says a friction means that for these too
     bool floored;
     double floor;
@@ -115,7 +124,7 @@ typedef struct {
 } DrapeFile;
 /// `file` has to live as long as `out`.
 Why drape_read(Mem *m, const void *file, size_t n, bool y_up, double scale, DrapeFile *out);
-/// Its arrays for a cloth, by name: pin, hold, slack, stiff, weight, press, packed, rest, way, seams, cords (points in order, -1 between two), tight. `of`: whose points they
+/// Its arrays for a cloth, by name: pin, hold, slack, stiff, weight, press, packed, rest, way, seams, cords (points in order, -1 between two), tight, haul (points) and haul_to (k, 3), ties (k, 9: at, way, r, how wide, reach). `of`: whose points they
 /// are for. What `to` has already stays.
 Why drape_arrays(Mem *m, const DrapeFile *of, const void *npz, size_t n, DrapeCloth *to);
 /// More points than there were: which two old ones each new one is between, and which old triangle each new one is of; `front`: so many points
