@@ -8,8 +8,9 @@
 /// bare: the share of the skin seen through a coat nobody said was thin there, most of it about `where`; wants: hairs in all that would hide it.
 /// said, got: how wide long locks were to be and are, where there are too few strips for so narrow ones (0: as said).
 /// lock: of long hair which lock each is of, UINT32_MAX of none; empty: of none all.
+/// ask: so many times as many strips each asks for as one so long does by itself: the wool under long locks, which alone hides the skin where those go apart; empty: 1.
 /// fade: 1 in the midst of a coat, less where it runs out on bare skin; empty: 1 for all. full: so many times as wide its hairs were meant, where they were made finer; 0: they were not.
-typedef struct { size_t n; V3s at, root, tip, up; Floats wide, fade; float bare, full; V3 where; size_t wants; Ids lock; float said, got; } GroomHairs;
+typedef struct { size_t n; V3s at, root, tip, up; Floats wide, fade; float bare, full; V3 where; size_t wants; Ids lock; Floats ask; float said, got; } GroomHairs;
 /// How many strips a hair so long asks for beside one of the usual length. A short one covers less. But a mane beside short legs had one strip in twenty by that, each as wide as a hand, and it is
 /// the mane that is looked at.
 float groom_strips_for(float usual, float long_);

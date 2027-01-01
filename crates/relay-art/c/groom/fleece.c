@@ -50,7 +50,7 @@ static float ground_at(const Work *w, V3 p, V3 was, V3 *up) {
     *up = d > 0.002f && out ? mul(off, 1.f / d) : face;
     return out ? d : -d;
 }
-float groom_strips_for(float usual, float long_) { return withinf(usual / mostf(long_, 1e-4f), 0.8f, 5.f) * mix(1.f, 3.f, ease((long_ - 0.03f) / 0.05f)); }
+float groom_strips_for(float usual, float long_) { return withinf(usual / mostf(long_, 1e-4f), 0.8f, 5.f) * mix(1.f, 2.2f, ease((long_ - 0.03f) / 0.05f)); }
 /// How many strips there may be on a m2 where hair is so long: all of them by how close it stands, as crop.c shares them out.
 static float strips_at(const Work *w, const Spot *s, float long_) { return w->strips * groom_own_at(w->much, &s->t, s->on, 0.f) * groom_strips_for(w->usual, long_); }
 static float apart_at(const Work *w, const Spot *s, float long_) {
@@ -59,7 +59,7 @@ static float apart_at(const Work *w, const Spot *s, float long_) {
     // Where nobody said how wide, those there are strips enough for stay locks, and the hair of the others lies side by side as soft hair does.
     if (!(own > 0.f)) return is;
     // Of a long lock its strips are to be seen side by side, or its hairs go with those of the next one and bend as neither does.
-    return mostf(is, sqrtf(3.f / mostf(strips_at(w, s, long_), 1e-9f)) * ease((long_ - 0.045f) / 0.03f));
+    return mostf(is, sqrtf(1.8f / mostf(strips_at(w, s, long_), 1e-9f)) * ease((long_ - 0.045f) / 0.03f));
 }
 
 /// Long hair falls into broad locks and slim ones: of one width they are the slats of a blind.
@@ -103,7 +103,7 @@ static void lock_some(void *of, size_t from, size_t to) {
         axis = unit(axis);
         const float turns = TAU_ * waves * mix(0.70f, 1.35f, luck_of(id, 0, 9)), pitch = 0.15f * bell(id, 0, 10), pick = luck_of(id, 0, 11);
         const float hook = TAU_ * some * (pick < 0.42f ? 0.06f : pick < 0.76f ? 0.24f : 0.65f) * mix(0.6f, 1.25f, luck_of(id, 0, 12)) * (luck_of(id, 0, 13) < 0.5f ? -1.f : 1.f);
-        const float sways = some * mix(0.35f, 1.f, luck_of(id, 0, 14)) * 0.8f, phase = TAU_ * luck_of(id, 0, 15), odd = TAU_ * luck_of(id, 0, 16), odder = mix(3.f, 9.f, luck_of(id, 0, 17)), dx = 1.f / (float)(k - 1), step = long_ * dx;
+        const float sways = (some + 0.16f * l->ends * (1.f - some)) * mix(0.35f, 1.f, luck_of(id, 0, 14)) * 0.8f, phase = TAU_ * luck_of(id, 0, 15), odd = TAU_ * luck_of(id, 0, 16), odder = mix(3.f, 9.f, luck_of(id, 0, 17)), dx = 1.f / (float)(k - 1), step = long_ * dx;
         const float out = sinf(lift), flat = cosf(lift);
         V3 p = l->at, t = add(mul(along, flat), mul(up, out)), ground = up;
         Row *r = SPAN(w->rows, i * k, k);
@@ -225,6 +225,8 @@ static void hair_some(void *of, size_t from, size_t to) {
             share_ = withinf(share_ * mix(1.f, mix(0.68f, 1.12f, luck_of(l->id, end, 47)) * (1.f - 0.30f * leastf(sq(dot(off, off) > 0.f ? len(off) / mostf(l->apart, 1e-6f) : 0.f) * 1.8f, 1.f)) * (1.f - 0.45f * powf(luck_of(seed, id, 27), 1.4f)), l->ends), 0.12f, 1.f);
             tone = 0.25f * l->ends * bell(l->id, end, 48);
         }
+        // Wool lies every way: where the locks over it part, it is what hides the skin.
+        const V3 astray = under ? mul(flat_on(own, s.up), 0.26f * l->ends * leastf(long_, 0.09f) * share_) : v3(0.f, 0.f, 0.f);
         V3 *at = SPAN(w->out->at, i * k, k);
         for (size_t j = 0; j < k; j++) {
             const float t = (float)j / (float)(k - 1), x = t * share_ * (float)(k - 1);
@@ -236,6 +238,7 @@ static void hair_some(void *of, size_t from, size_t to) {
             const float in = close * ease(t / soon), wild = far * (powf(t, 1.4f)), sways = 0.35f * far * powf(t, 0.7f) * (sinf(phase + 7.f * t) - sinf(phase));
             V3 q = add(add(mid, mul(off, 1.f - in)), add(mul(ball, in * (1.f - 0.86f * ease((t - 0.45f) / 0.55f))), add(mul(own, wild), mul(swing, sways))));
             q = add(q, mul(to, in * ease((t - 0.25f) / 0.75f)));
+            q = add(q, mul(astray, t * (1.6f - t)));
             const V3 out = unit(lerp(r[a].ground, r[a + 1].ground, part));
             const float high = mix(r[a].high, r[a + 1].high, part) + dot(sub(q, mid), out), clear = leastf(1.2e-4f + 0.2f * t * long_, 0.0014f);
             if (!j) q = sub(s.at, mul(s.up, sink));
@@ -247,12 +250,14 @@ static void hair_some(void *of, size_t from, size_t to) {
         const float light = expf(vary * (0.52f * bell(seed, id, 21) + (0.32f + 0.40f * ring - 0.14f * l->ends) * bell(l->id, 0, 22) + tone));
         root = mul(lerp(l->root, root, 0.55f), light);
         tip = mul(lerp(l->tip, tip, 0.55f), light);
-        if (o->other.n && luck_of(seed, id, 25) < groom_own_at(&o->often, &s.t, s.on, 0.3f)) root = tip = mul(groom_own_way(&o->other, &s.t, s.on), expf(0.5f * vary * bell(seed, id, 21)));
+        if (under) { tip = mul(lerp(root, tip, 1.f - 0.3f * l->ends), 1.f - 0.1f * l->ends); root = mul(root, 1.f - 0.1f * l->ends); }
+        if (o->other.n && luck_of(seed, id, 25) * (under ? 1.f + 1.5f * l->ends : 1.f) < groom_own_at(&o->often, &s.t, s.on, 0.3f)) root = tip = mul(groom_own_way(&o->other, &s.t, s.on), expf(0.5f * vary * bell(seed, id, 21)));
         for (int c = 0; c < 3; c++) { root.c[c] = withinf(root.c[c], 0.f, 1.f); tip.c[c] = withinf(tip.c[c], 0.f, 1.f); }
         AT(w->out->root, i) = root;
         AT(w->out->tip, i) = tip;
         AT(w->out->up, i) = s.up;
-        AT(w->out->lock, i) = l->ends > 0.15f && !under ? one[0].i : UINT32_MAX;
+        AT(w->out->lock, i) = l->ends > 0.4f && !under ? one[0].i : UINT32_MAX;
+        AT(w->out->ask, i) = under ? 1.f + 1.2f * l->ends : 1.f;
         if (w->out->fade.n) AT(w->out->fade, i) = 1.f - fade;
         AT(w->out->wide, i) = groom_own_at(&o->wide, &s.t, s.on, w->wide_) * withinf(expf(0.18f * bell(seed, id, 23)), 0.6f, 1.6f) * (under ? 0.8f : 1.f) * (1.f - 0.45f * thin);
     }
@@ -341,6 +346,7 @@ GroomHairs groom_fleece(Mem *m, const GroomOwn *o, const GroomFleeceWith *with) 
         SIZED(m, out.up, many);
         SIZED(m, out.wide, many);
         SIZED(m, out.lock, many);
+        SIZED(m, out.ask, many);
         if (o->fade.n) SIZED(m, out.fade, many);
         share(many, 512, with->threads, hair_some, &w);
     }

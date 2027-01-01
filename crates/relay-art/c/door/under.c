@@ -57,6 +57,8 @@ static void under_some(void *of, size_t from, size_t to) {
         // Beyond it single hairs lie on the skin and no colour, or it is a smear; and short hair is thin, the skin is seen through it.
         const float tint = ease((is - 0.4f) / 0.6f) * mix(0.55f, 0.92f, ease(at_f(&c->length, k, on) / 0.012f));
         V3 hue = lerp(root, tip, mix(0.8f, 0.3f, ease((is - 0.7f) / 0.3f)));
+        // Under long hair what is seen of it is seen down a gap.
+        hue = mul(hue, mix(1.f, 0.45f, ease((in - 0.01f) / 0.02f) * ease((at_f(&c->length, k, on) - 0.025f) / 0.03f)));
         float much = tint, high = 0.f, best = -1.f;
         int32_t key[3];
         // The coat may grow on a coarser skin than is painted: the down is looked for on that.

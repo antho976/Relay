@@ -143,7 +143,7 @@ static const char *locked(Door *d, const GroomOwn *o, const Mesh *skin, const ch
     GroomLocked l;
     groom_locks(m, o, skin, &(GroomLocksWith){.strands = strands, .seed = seed, .vary = vary, .threads = d->threads}, &l);
     if (!l.many) return "every lock is a point: its first and its last one lie at the same place";
-    const GroomWefts s = groom_crop(m, &l.even, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads});
+    const GroomWefts s = groom_crop(m, &l.even, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
     if ((why = strips_given(d, &s))) return why;
     // A lock that has not two strips is one flat one, or shares it with the next.
     if (s.cards < 2 * many) door_note(d, "wrong", jot_fmt(m, "tris=%zu are few for %zu locks: %.1f strips each, and a lock is round from three on: tris=%.0f", tris, many, (double)s.cards / (double)many, ceil(3. * (double)many / (double)most_of(s.cards, 1) * (double)tris / 1000.) * 1000.));
@@ -288,11 +288,11 @@ static const char *wefted(Door *d, const GroomHairs *all, const Mesh *skin, size
     const bool plain = !head && groom_curls(h) <= 0.25f;
     const float seen = h->full > 0.f ? 2.9f : 2.2f;              // between finer hairs skin is seen for longer
     GroomWefts l = {0};
-    if (!plain || !drawn) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads});
+    if (!plain || !drawn) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
     const bool cards = plain && (drawn || (l.covers > 0.f && l.covers < 2.2f)), lined = cards && (faces_of(skin) <= tris / 7 || door_sparser(m, skin, tris / 7, &few));
     if (cards) l = groom_weft(m, all, skin, &(GroomWeftWith){.tris = tris, .threads = d->threads, .under = lined ? &few : NULL});
     // Cards so few for long hair show as flakes.
-    if (l.asks > 6 * tris && l.apart > 0.019f) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads});
+    if (l.asks > 6 * tris && l.apart > 0.019f) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
     if ((why = strips_given(d, &l))) return why;
     // Twice over and the skin is seen between them in patches, three times and it is not; they get wider as they get fewer.
     if (l.covers > 0.f && l.covers < seen) door_note(d, "wrong", jot_fmt(m, "tris=%zu are few for so much coat: bare skin is seen between its strips; tris=%.0f hides it", tris, ceil((double)tris * pow((h->full > 0.f ? 3.5 : 3.) / (double)l.covers, 1.8) / 1000.) * 1000.));

@@ -35,7 +35,7 @@ static void part_some(void *of, size_t from, size_t to) {
                     float d = 0.f;
                     for (int q = 0; q < LOOKS; q++) { const V3 o = sub(look(w->h, i, q), AT(mid, c).at[q]); d += SPOT(MUCH, q) * dot(o, o); }
                     // At last some go to the next one, so that strips lie over each other and none has an edge.
-                    if (turn + 1 == TURNS) d *= 1.f + 1.5f * luck_of(w->seed, i, 60 + (uint32_t)(c % 32));
+                    if (turn + 1 == TURNS) d *= 1.f + 6.f * luck_of(w->seed, i, 60 + (uint32_t)(c % 32));
                     if (d < best) { best = d; is = c; }
                 }
                 Mid *s = &AT(sum, is);
