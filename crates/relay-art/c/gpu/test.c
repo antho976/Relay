@@ -526,6 +526,7 @@ static void checked(uint32_t n, uint32_t from) {
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "spoilt";
     uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 20;
+    if (strcmp(what, "card") && strcmp(what, "checked")) unsetenv("RELAY_ART_GPU");       // the made-up card is used though the machine's own is to be left alone
     ready();
     if (!strcmp(what, "spoilt")) spoilt(n);
     else if (!strcmp(what, "fails")) fails(n ? n : 1);
