@@ -1841,15 +1841,20 @@ def file_(path):
     raw = open(path, "rb").read()
     n = int.from_bytes(raw[12:16], "little")
     return json.loads(raw[20:20 + n])
-glass_.write("glass.glb", jpeg=90)
+try:
+    import PIL  # noqa: F401
+    jpeg_ = 90
+except ImportError:
+    jpeg_ = None                                                          # and then all are PNG
+glass_.write("glass.glb", jpeg=jpeg_)
 back_ = ra.read("glass.glb").looks["Glass"]
 told("a picture of clearness comes back", np.ptp(np.asarray(back_["glass"], np.float32)) > .9 * (255 if np.asarray(back_["glass"]).dtype == np.uint8 else 1), {k: getattr(x, "shape", x) for k, x in back_.items()})
 told("no JPEG on glass", all(i["mimeType"] == "image/png" for i in file_("glass.glb")["images"]), [i["mimeType"] for i in file_("glass.glb")["images"]])
 told("the bumps of glass to the bit", np.array_equal(np.asarray(back_["normal"])[..., :3], bumps_))
 solid_ = pane_("Wood")
 solid_.looks = {"Wood": {"color": (90 + 40 * np.sin(np.arange(256) / 30.)[:, None, None] + np.random.default_rng(2).normal(0, 2, (256, 256, 3))).astype(np.uint8)}}
-solid_.write("wood.glb", jpeg=90)
-told("JPEG elsewhere as before", "image/jpeg" in [i["mimeType"] for i in file_("wood.glb")["images"]], [i["mimeType"] for i in file_("wood.glb")["images"]])
+solid_.write("wood.glb", jpeg=jpeg_)
+told("JPEG elsewhere as before", ("image/jpeg" in [i["mimeType"] for i in file_("wood.glb")["images"]]) == bool(jpeg_), [i["mimeType"] for i in file_("wood.glb")["images"]])
 veil_ = pane_("Veil")
 veil_.looks = {"Veil": {"sheer": across_, "color": np.full((64, 64, 3), 120, np.uint8)}}
 veil_.write("veil.glb")
