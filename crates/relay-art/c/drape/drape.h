@@ -34,6 +34,7 @@ typedef struct { const char *name; Mesh mesh; } DrapeBody;
 typedef struct {
     RFabric fabric;
     double gap;             // how far off what it lies on it stays
+    double thick;           // the sheet is the middle of cloth so thick: its inner side stays that far off, and its layers as far apart as it is thick
     double friction, gravity;
     bool floored;
     double floor;
@@ -67,8 +68,10 @@ Ids drape_one(Mem *m, D3s at, double far);
 void drape_finer(Mem *m, D3s *at, Tris *tris, Edges *mid);
 /// The same of all that is told of a cloth: the points between are told what is halfway.
 Edges drape_halved(Mem *m, DrapeCloth *c);
-/// Every triangle of `tris` both ways, `thick` apart, and a rim where it ends open. The old points come first; the point behind each is `at.n` further on. `of`: the triangle each is made from.
-void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of);
+/// The sheet `at` as both sides of cloth `thick` metres thick with the sheet in its middle, and a rim where it ends open. The outer points come first, the one behind each is `at.n` further
+/// on. `of`: the triangle each is made from. `one`: points in one place by the first of them. What is `held` has its inner side where it is. Where a fold or its next layer leaves no room for
+/// all of that it is thinner there, so that it does not go through itself: how many edges do all the same, and by which point one of them is.
+size_t drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Flags held, unsigned threads, Ids *of, uint32_t *where);
 /// Some points of a cloth, about `apart` from each other, and the triangles between them.
 typedef struct { Ids from, label; Tris tris; double apart; } DrapeFew;
 /// `lines`: points that lie along something, each list in its order, chosen from first; `tied`: pairs that are chosen together; `cut`: how far apart is measured on it as it was cut, for what is laid narrower than that; NULL: as it lies. False: it cannot be had without another shape.

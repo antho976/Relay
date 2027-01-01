@@ -254,6 +254,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
     size_t still = r->from > 0. ? place(0.02 * rate) : 0;
     double air_from = b->blown ? volume(x, tris) : 0.;
     const size_t rubbed = turns >= 3 ? 1 : 3 / turns;
+    const double rub = r->rub > 0. ? r->rub : 1.;
     int calm = 0;
     for (size_t step = 0; step < steps; step++) {
         if (!r->go_on(r->of)) { out.what = STOPPED; break; }
@@ -361,7 +362,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
             const uint32_t *q = AT(ties, i).v;
             double wa = AT(w, q[0]), wc = AT(w, q[1]), s = wa + wc;
             if (!(s > 0.)) continue;
-            D3 *a = &AT(v, q[0]), *c = &AT(v, q[1]), d = dmul(dsub(*a, *c), (0.04 + 0.1 * late) / s);
+            D3 *a = &AT(v, q[0]), *c = &AT(v, q[1]), d = dmul(dsub(*a, *c), rub * (0.04 + 0.1 * late) / s);
             *a = dsub(*a, dmul(d, wa));
             *c = dadd(*c, dmul(d, wc));
         }

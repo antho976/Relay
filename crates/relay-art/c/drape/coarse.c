@@ -116,16 +116,13 @@ Edges drape_halved(Mem *m, DrapeCloth *c) {
     }
     return mid;
 }
-void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of) {
+size_t drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Flags held, unsigned threads, Ids *of, uint32_t *where) {
     const uint32_t n = (uint32_t)at->n;
     const size_t many = tris->n;
     Tris joined = {0}, all = {0};
     D3s to = {0};
     for (size_t t = 0; t < many; t++) { Tri v = AT(*tris, t); for (int k = 0; k < 3; k++) v.v[k] = AT(one, v.v[k]); PUSH(m, joined, v); }
     for (int k = 0; k < 2; k++) for (size_t t = 0; t < many; t++) PUSH(m, *of, (uint32_t)t);
-    const D3s ways = drape_ways(m, *at, joined);
-    SIZED(m, to, at->n * 2);
-    for (size_t i = 0; i < n; i++) { AT(to, i) = AT(*at, i); AT(to, i + n) = dsub(AT(*at, i), dmul(AT(ways, AT(one, i)), thick)); }
     SIZED(m, all, many * 2);
     for (size_t t = 0; t < many; t++) { const Tri v = AT(*tris, t); AT(all, t) = v; AT(all, many + t) = (Tri){{v.v[0] + n, v.v[2] + n, v.v[1] + n}}; }
     const SideList s = cloth_sides_of(m, joined);
@@ -142,8 +139,55 @@ void drape_thick(Mem *m, D3s *at, Tris *tris, double thick, Ids one, Ids *of) {
             break;
         }
     }
+    const D3s ways = drape_ways(m, *at, joined);
+    Edges same = {0};
+    Reals part = {0};
+    Flags fast = {0};
+    SIZED(m, to, at->n * 2);
+    SIZED(m, part, n);
+    FILL(part, 1.);
+    ZEROED(m, fast, n);
+    for (uint32_t i = 0; i < n; i++) {
+        if (i < held.n && AT(held, i)) AT(fast, AT(one, i)) = 1;
+        if (AT(one, i) != i) { PUSH(m, same, ((Edge){{i, AT(one, i)}})); PUSH(m, same, ((Edge){{i + n, AT(one, i) + n}})); }
+    }
+    Apart *self = apart_new(m, to.n, all, same, 1e-4, thick, threads);
+    size_t left = 0;
+    enum { TURNS = 16 };
+    for (int turn = 0; turn <= TURNS; turn++) {
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t o = AT(one, i);
+            const double in = AT(fast, o) && AT(part, o) > 0.1 ? 0. : 0.5;
+            const D3 up = dmul(AT(ways, o), thick * AT(part, o));
+            AT(to, i) = dadd(AT(*at, i), dmul(up, 1. - in));
+            AT(to, i + n) = dsub(AT(*at, i), dmul(up, in));
+        }
+        Pierceds cuts = apart_through(m, self, to);
+        const Edges sides = apart_edges(self);
+        left = 0;
+        for (size_t i = 0; i < cuts.n; i++) {
+            bool own = false;            // where both skins are one a point lies in its own triangles
+            for (int k = 0; k < 2; k++) for (int c = 0; c < 3; c++) { const uint32_t p = AT(one, AT(sides, AT(cuts, i).edge).v[k] % n); own |= p == AT(one, AT(all, AT(cuts, i).tri).v[c] % n) && !(AT(part, p) > 0.); }
+            if (!own) AT(cuts, left++) = AT(cuts, i);
+        }
+        if (!left || turn == TURNS) { if (left) *where = AT(all, AT(cuts, left / 2).tri).v[0] % n; break; }
+        Flags thin = {0};
+        ZEROED(m, thin, n);
+        for (size_t i = 0; i < left; i++) {
+            for (int k = 0; k < 2; k++) AT(thin, AT(one, AT(sides, AT(cuts, i).edge).v[k] % n)) = 1;
+            for (int k = 0; k < 3; k++) AT(thin, AT(one, AT(all, AT(cuts, i).tri).v[k] % n)) = 1;
+        }
+        for (uint32_t i = 0; i < n; i++) if (AT(thin, i)) AT(part, i) *= turn + 6 < TURNS ? 0.7 : 0.;
+        // Folded flat on itself within one triangle there is no side to go to at all: both skins are one there.
+        // Thinner by and by on the way there, or its skin would have a step.
+        for (int k = 0; k < 2; k++) for (size_t e = 0; e < s.ends.n; e++) {
+            const Edge v = AT(s.ends, e);
+            for (int c = 0; c < 2; c++) AT(part, v.v[c]) = least(AT(part, v.v[c]), AT(part, v.v[1 - c]) + 0.2);
+        }
+    }
     *at = to;
     *tris = all;
+    return left;
 }
 
 // ------------------------------------------------------------------ fewer

@@ -510,8 +510,14 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   edge), more cloth in the sleeve than in the body, `rest=` those pieces. Folds then begin at armhole, elbow and cuff by themselves. A sleeve 45,000 points fine takes 15 to 26 s, 3 without that ease.
 - The way between two points over a seam went over one seam only: where a side seam and a sleeve's meet the armhole beside each other, 1 cm became 48 cm and the cloth was torn. Two seams now
   (`drape_cut_far`), and a piece sewn to itself.
-- What is told after a fall is told where it can be seen (drape/seen.c): a body that comes out through the cloth, ringed by crossings, and cloth through itself deeper than 0.4 mm and 4 cm of it in
-  all. A body open at both ends is a garment one is within: no hole. Two meshes fallen apart from each other cannot be known here; `look` tells of them once they are together (`enters`).
+- What is told after a fall is told where it can be seen (drape/seen.c): a body that comes out through the cloth, ringed by crossings, and cloth through itself every place it goes through itself (none is usual now). A body open at both ends is a garment one is within: no hole. Two meshes fallen apart from each other cannot be known here; `look` tells of them once they are together (`enters`).
+- How settled cloth falls (1 Jan, art-c-clothfall; read on four makers' cloaks, a skirt, a table, a banner). Cloaks hung like boards because the usual bends were two and a half to seven times those of real stuff
+  for its weight: the same cuts in two makers' own solvers, with real bends, had half as many folds again. settle takes `bends` (mats/fabric.c, from remembered bending lengths, not a table that was read: a better
+  one goes there); ready garments keep what they were tried with. Once it is soft, 4000 points in the first fall and a quarter of the rub (`FIRST`, `LOOSE`) deepen folds; alone neither does anything.
+  A maker's stiff=.06, set against the old wool, is now thinner than silk and pinches at the shoulder. Cloth that is held (`hold`) falls as before: it stays where it was made.
+- Cloth through itself came after the fall, never in it: from moving points clear of the body, and most from thick=, which grew outward into the next layer. Now what falls is the middle of a thick cloth, its layers as
+  far apart as it is thick where the points allow it, each later move is stopped short of a crossing, and the shell is thinner where a fold has no room (to nothing in a fold shut within one triangle).
+  Test drape `layers` counts for itself. Tried and dropped: lifting the cloth further off where an edge still shows, which put it 2 mm wrong elsewhere.
 - Not cured: puckers beside a seam are finer than a grid of 5 mm and go in the normal picture (`by_line`); creases of a shirt that lay folded in a chest are not there but by `crease` and hand.
 - What counts threads counts metres now: weights are evened out as far, and a tear is as long, on a fine sheet as on a coarse one (dress/weigh.c, `THREAD`).
 - A small face in a lapel's roll may turn over as a coat is settled for a clip, and put its lining on the wrong side, 3 cm into the chest: there the

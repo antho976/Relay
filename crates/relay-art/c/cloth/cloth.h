@@ -39,6 +39,7 @@ typedef struct {
     double air, time, from, rate, easy;
     uint32_t threads;
     bool floored;
+    double rub;                                       // how much its threads rub against each other, times a garment's; 0: 1
     double torn;                                      // a thread so many times as long as its rest is torn; 0: 4
 } ClothRules;
 

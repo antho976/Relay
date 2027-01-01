@@ -94,6 +94,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
             return drape_why(m, "fabric is one of: %s", all);
         }
         set.fabric = is->is;
+        set.fabric.bend = is->bends;
     }
     if ((why = by->read(by->of, m, path, &file))) return why;
     if ((why = drape_read(m, file.p, file.n, u.y_up, u.scale, &f))) return drape_why(m, "%s: %s", path, why);
@@ -115,6 +116,7 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
         if (c.tris.n > DRAPE_MOST / 4) return drape_why(m, "finer=%.0f makes over %d triangles of it", times, DRAPE_MOST);
         finer(m, &c, &more);
     }
+    set.thick = thick;
     set.go_on = by->go_on;
     set.of = by->of;
     DrapeEnd e;
@@ -125,14 +127,24 @@ static Why cloth_asked(Mem *mem, Mem *m, const Json *ask, const DrapeAsker *by, 
         const Ids was = more.of;
         D3 lo = d3(MOST, MOST, MOST), hi = d3(-MOST, -MOST, -MOST);
         for (size_t i = 0; i < c.at.n; i++) { lo = dleast(lo, AT(c.at, i)); hi = dmost(hi, AT(c.at, i)); }
-        // Its inner side stays where it lay, so what it lies on does not come through.
         const Ids one = drape_one(m, c.at, dlen(dsub(hi, lo)) * 1e-6);
-        Tris joined = {0};
-        for (size_t t = 0; t < c.tris.n; t++) { Tri v = AT(c.tris, t); for (int k = 0; k < 3; k++) v.v[k] = AT(one, v.v[k]); PUSH(m, joined, v); }
-        const D3s ways = drape_ways(m, e.at, joined);
-        for (size_t i = 0; i < n; i++) AT(e.at, i) = dadd(AT(e.at, i), dmul(AT(ways, AT(one, i)), thick));
+        // Two edges that are sewn and lie in one place now have one skin over both.
+        for (size_t i = 0; i < c.seams.n; i++) {
+            uint32_t a = AT(c.seams, i).v[0], b = AT(c.seams, i).v[1];
+            if (dlen(dsub(AT(e.at, a), AT(e.at, b))) > 1e-9) continue;
+            a = AT(one, a); b = AT(one, b);
+            if (a != b) for (size_t k = 0; k < n; k++) if (AT(one, k) == high_of(a, b)) AT(one, k) = low_of(a, b);
+        }
+        Flags held = {0};
+        ZEROED(m, held, n);
+        for (size_t i = 0; i < n; i++) AT(held, i) = (c.pin.n && AT(c.pin, i)) || (c.hold.n && AT(c.hold, i) >= 0.999);
         more.of = (Ids){0};
-        drape_thick(m, &e.at, &c.tris, thick, one, &more.of);
+        uint32_t where = 0;
+        const size_t left = drape_thick(m, &e.at, &c.tris, thick, one, held, by->threads, &more.of, &where);
+        if (left && !e.crossings) {
+            const D3 p = AT(e.at, where);
+            PUSH(m, e.faults, ((DrapeFault){drape_why(m, "with its thickness it goes through itself in %zu places, one at point %u (%.3f, %.3f, %.3f): less thick=, or finer=1", left, where, p.c[0], p.c[1], p.c[2]), where, p, 0.1}));
+        }
         if (was.n) for (size_t i = 0; i < more.of.n; i++) AT(more.of, i) = AT(was, AT(more.of, i));
         for (size_t i = 0; i < n; i++) { PUSH(m, more.between, (Edge){{(uint32_t)i, (uint32_t)i}}); PUSH(m, e.stretch, AT(e.stretch, i)); }
     }
