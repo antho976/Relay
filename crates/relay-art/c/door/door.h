@@ -77,6 +77,7 @@ const char *door_worn(Door *d);             // worn.c: what of the first mesh is
 const char *door_heap(Door *d);             // heap.c
 const char *door_shown(Door *d);
 const char *door_taut(Door *d);            // tight.c: drawn tight round the first mesh, and how that presses it in
+const char *door_cords(Door *d);           // cords.c: lines drawn tight round the meshes that come after them in `of`
 const char *door_grasp(Door *d);           // grasp.c: chains of joints, fingers or a tentacle, closed round the meshes
 const char *door_broken(Door *d);           // breaks.c
 LIST(Mesh, DoorMeshes);
