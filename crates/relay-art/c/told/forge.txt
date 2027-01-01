@@ -26,7 +26,7 @@ forge.boards((w, h))  side by side (Wood Iron)  many= (one each .13)
 More: art_spec("forge more"): ornament, wings, dials, knobs, switches, lamps, wood carving, columns, name plates, chest
 Ornament in the round (Metal, Gem): x right, y up, z out: f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn.
   Ornament and wing also take high= times as thick; all, fine= times as many triangles
-forge.ornament(kind, size=.14)  crest (a hat's front) wings wing horns pauldron (at="upperarm_l:.05@60", both=True) clasp (belt) thorns flames star crescent  gem="oval" round drop kite none  many= blades a side  lift=0
+forge.ornament(kind, size=.14)  crest wings wing horns pauldron (at="upperarm_l:.05@60", both=True) clasp (belt) thorns flames star crescent  gem="oval" round drop kite none  many= blades a side  lift=0
 forge.wing(long=.3, many=11, rows=3, open=1, of="feather"|"sickle", pair=False)  x out; open=0 folded
 forge.blade(kind, long=.15)  horn thorn leaf flame sickle feather crescent spike  wide= high= m  turn=0 where it starts, 0 up, 90 right  bend= it turns
   on its way  lift=0 or (root, tip) out  twist=0  barbs=0 thorns on it  at=  mirror=True  Your own: outline=[(x, y), ..], spine=[(x, y, z), ..], or both

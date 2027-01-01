@@ -552,6 +552,9 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   `ra.flesh`: union by the least (nothing swells), muscles laid one over another (`_laid`: pushed out of what is there, the push evened over their own width), and the skin over all by a ball rolled on it
   (sums_skin, a closing by true distance): hollow where two are near, left alone where they stand out. sums_evened is twice a mean less the mean of the mean, so a limb is not thinned.
   A cell's nearest place is found by rows, columns and then twice by all 26 round it: to .15 cell where the skin is smooth, .6 in the crease midway between two things.
+- Mouths of the same nine: pegs with gaps, corners cut like slits, horns like tubes stuck in. `ra.row` sets a maker's own pieces by the true room between neighbours (`_room_between`: both skins seen along
+  the line, cell by cell) and fits the size till the line is full; between= a second row by the first one's contacts with the jaw shut. `opening(corner=)`: a sheet from lip to lip with a bowed free edge, set
+  in from the skin, in the cut itself, so to() folds it when the jaw shuts. `ra.risen`: f less a height by metres from g; carve().rim did the same only along a line and some mm wide.
 - An opening measured how far a place is from its edges on its own sheet only: a snout or brow before the lids counted as lid and was cut, square where its reach ended. Now by depth too (`_flat`, `_edge`);
   12 heads by dice in tried.py. A fold on fewer than two cells comes out in notches: `surface` says which and what cell. The field itself is smooth there.
 - Moves are shape keys on the finished mesh: `opening.to` (lids round their ball, a jaw about its hinge), `Mesh.pulled` (skin drawn at lines, the rest an elastic sheet held to the bone by `hold`, folds where it is

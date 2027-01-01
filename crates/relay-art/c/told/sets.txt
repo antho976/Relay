@@ -1,8 +1,8 @@
-Many pictures on one sheet, in one light: render with set=, and its other options.
+Many pictures on one sheet, in one light: render with set=.
 render("Icons", set="icons", of=["SM_Axe", "SM_Potion"], size=128)       # or on the spot: art_render(path, name="Icons", set=.., of=..)
-Makes .png and .json (TexturePacker's: where each lies, pivot, clips), for Godot .tres and .tscn, for Unreal .paper2dsprites.
+Makes .png and .json (TexturePacker's: where each lies, pivot, clips), for Godot and Unreal too.
 set  a kind, or {"kind": .., these}:
-  icons      things, turned as they show best. scale="same": all at one scale. size 128
+  icons      things. scale="same": all at one scale. size 128
   portraits  heads, 256       cards  a thing over its title and text, [256, 368]
   sprites    clips=["Walk"] of a figure (all) from ways=8 sides (or degrees; S looks at you, then SE, E ..), fps=10; mirror=True: W is E turned
              over; metre=48: pixels a metre, in place of size

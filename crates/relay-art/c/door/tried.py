@@ -1253,6 +1253,41 @@ for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of o
         told(f"flesh: {what_} is refused", False)
     except ra.Wrong as e:
         told(f"flesh: {what_} is refused", True, str(e)[:90])
+# Pieces in a row: each touches the next, the line is filled, both sides of a jaw alike, and a lower row stands between the upper and behind it.
+tooth_ = ball(16, (.004, .003, .007))
+way_ = ra.curve(np.array([(.01, -.08, 0), (.03, -.06, 0), (.035, -.02, 0), (.036, .0, 0)]), .002)
+row_ = ra.row(way_, tooth_, size=[1, 1.5, 1], up=(0, 0, -1), mirror=True)
+half_ = len(row_.each) // 2
+near_ = [float(np.linalg.norm(a.v[:, None] - b.v[None], axis=2).min()) for a, b in zip(row_.each[:half_ - 1], row_.each[1:half_])]
+told("pieces in a row touch each other, and fill the line", half_ > 6 and max(near_) < 1e-3 and row_.size[half_ // 2] > 1.3 * row_.size[0] and np.linalg.norm(row_.each[0].v - way_[0], axis=1).min() < 2e-3 and np.linalg.norm(row_.each[half_ - 1].v - way_[-1], axis=1).min() < 2e-3, f"{half_} {np.round(near_, 5)}")
+told("those of the other side are these in a mirror, and no triangle is turned", off(row_.each[half_].v, row_.each[0].v * [-1, 1, 1]) < 1e-6 and all((np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]) * m.v[m.f[:, 0]]).sum() > 0 and np.einsum("ij,ij->", m.v[m.f[:, 0]] - m.v.mean(0), np.cross(m.v[m.f[:, 1]] - m.v.mean(0), m.v[m.f[:, 2]] - m.v.mean(0))) > 0 for m in row_.each))
+five_ = ra.row(way_, [tooth_, ball(12, (.003, .003, .004))], many=5, which=lambda u: int(u > .5), gap=.002, turn=20)
+told("so many, by which, so far apart", len(five_.each) == 5 and five_.which.tolist()[0] == 0 and five_.which.tolist()[-1] == 1 and .0015 < min(float(np.linalg.norm(a.v[:, None] - b.v[None], axis=2).min()) for a, b in zip(five_.each, five_.each[1:])) < .003 and five_.of.max() == 4)
+low_ = ra.row(way_ + [0, 0, -.03], tooth_, between=row_, shut=lambda p: p + [0, 0, .028])
+mids_ = (row_.at[:half_ - 1] + row_.at[1:half_]) / 2
+told("a lower row stands between the upper, and inward of it", len(low_.each) == half_ - 1 and np.abs(low_.at[1:-1] - [0, 0, -.03] - mids_[1:-1]).max() < 3e-3 and low_.each[3].v[:, 0].max() < row_.each[3].v[:, 0].max() - .001, f"{np.abs(low_.at - [0, 0, -.03] - mids_).max():.4f}")
+# The skin rises to what grows out of it, and nowhere else.
+skin_, horn_ = (lambda p: ra.balls(p, (0, 0, 0), .1)), (lambda p: ra.strokes(p, [[(0, 0, .05), (0, 0, .2)]], r=.02))
+risen_ = ra.risen(skin_, horn_, [0, .01, .04], [0, .006, 0])
+at_ = np.float32([[np.sin(a) * .1, 0, np.cos(a) * .1] for a in np.radians([0, 17.457, 40, 90, 180])])
+told("the skin rises to a horn by metres from it, and only there", off(risen_(at_), [0, -.006, 0, 0, 0]) < 3e-4, f"{risen_(at_)}")
+# At the corner of a mouth a skin from lip to lip.
+mouth_ = dict(thick=.006, roll=.002, into=lambda p: ra.balls(p, (0, 0, 0), (.06, .06, .02)))
+lips_ = [np.array([(x, -.1 * np.sqrt(max(1 - (x / .1) ** 2, .05)), z * np.cos(x / .07 * np.pi / 2)) for x in np.linspace(-.07, .07, 15)]) for z in (.02, -.02)]
+bare_, web_ = (ra.opening(skin_, *lips_, corner=c, **mouth_) for c in (None, .03))
+deep_ = np.float32([(.06, -.08, 0), (0, -.1, 0)]) * np.linspace(.945, 1, 40, dtype=np.float32)[:, None, None]
+told("a corner= closes a mouth at its corner and leaves it open in its middle", bare_(deep_[:, 0]).min() > 0 > web_(deep_[:, 0]).min() and web_(deep_[:, 1]).min() > 0, f"{bare_(deep_[:, 0]).min():.4f} {web_(deep_[:, 0]).min():.4f} {web_(deep_[:, 1]).min():.4f}")
+for what_, call_, says_ in [("a row of nothing", lambda: ra.row(way_, []), "pieces"),
+                            ("a row along one place", lambda: ra.row([(0, 0, 0), (0, 0, 0)], tooth_), "one place"),
+                            ("a row up along its line", lambda: ra.row([(0, 0, 0), (0, 0, .1)], tooth_), "up"),
+                            ("a row between no row", lambda: ra.row(way_, tooth_, between=tooth_), "between"),
+                            ("a rise that ends as a step", lambda: ra.risen(skin_, horn_, [0, .01], [0, .006]), "step"),
+                            ("a corner longer than the mouth", lambda: ra.opening(skin_, *lips_, corner=.2, **mouth_), "corner")]:
+    try:
+        call_()
+        told(f"{what_} is refused", False)
+    except ra.Wrong as e:
+        told(f"{what_} is refused", says_ in str(e), str(e)[:90])
 # A skin through lines: a ball drawn by five rounds of it on a rough form that is none; a bend of a form that is there, which leaves it alone elsewhere; and lines that miss each other.
 t_ = np.linspace(0, 2 * np.pi, 41)
 ring = [np.stack([.1 * r_ * np.cos(t_), .1 * r_ * np.sin(t_), np.full(41, .1 * h_)], 1) for h_, r_ in ((-.8, .6), (0, 1), (.8, .6))] + [np.stack([.1 * np.cos(t_), 0 * t_, .1 * np.sin(t_)], 1), np.stack([0 * t_, .1 * np.cos(t_), .1 * np.sin(t_)], 1)]
