@@ -66,7 +66,9 @@ static void known(void) {
     if (!o.first.any || !o.worst.any || o.near.any || o.reach.any) SAY("a bar that meets a table does not\n");
     near_to("meets at", o.first.step * .05, 13.04, .15);
     near_to("its end goes in first", (double)o.first.a.c[1], .4, .001);
-    if (o.worst.step < 850) SAY("deepest at step %u of 901\n", o.worst.step);
+    // The table is 100 thick: nothing is deeper in it than 50, and the bar's end is there when .4 sin a + .01 cos a = .15.
+    near_to("deepest", (double)o.worst.far, .05, .0003);
+    near_to("is deepest at", o.worst.step * .05, 20.62, .8);
     for (size_t i = 0; i < 901; i++) if (o.in.p[i] != (i >= o.first.step)) SAY("step %zu: %d\n", i, o.in.p[i]);
     // No farther than that it comes near, and how near is known.
     o = led(&m, &bar, &table, way(&m, 201, -10., 0., 0., v3(0.f, 0.f, 0.f)), .004f, TURNS_HITS | TURNS_REACH, 1);
@@ -81,7 +83,8 @@ static void known(void) {
     if (o.worst.any) SAY("a pin that is drawn out of its hole is news, %g deep\n", (double)o.worst.far);
     o = led(&m, &pin, &block, way(&m, 361, 0., 0., 0., v3(0.f, .02f, 0.f)), .001f, TURNS_HITS, 1);
     if (!o.worst.any) SAY("a pin led across its block is not\n");
-    near_to("across the block", (double)o.worst.far, .015, .0015);
+    // As far from the block's side as from where the pin was: .03 - y = sqrt(y y + .005 .005) - .005.
+    near_to("across the block", (double)o.worst.far, .012857, .0002);
     // A thing that is not there has no nearest place.
     const Mesh none = {0};
     o = led(&m, &none, &block, way(&m, 9, 90., 0., 0., v3(0.f, 0.f, 0.f)), .001f, 3, 1);
@@ -120,8 +123,14 @@ static void odd(uint32_t n) {
             if (next(&s) % 4 == 0) of[k].corners.n -= 3 * (next(&s) % (uint32_t)(of[k].corners.n / 3 + 1));
         }
         const size_t steps = 2 + next(&s) % 60;
-        const TurnsWay w = way(&m, steps, (double)(next(&s) % 800) - 400., (double)(next(&s) % 100) * .01, 0., v3(0.f, (float)(next(&s) % 100) * .01f - .5f, next(&s) % 20 ? 0.f : 1e5f));
-        const TurnsPair o = led(&m, &of[0], &of[1], w, next(&s) % 2 ? .1f : .02f, 1 + next(&s) % 3, 1);
+        // One number a statement: the two compilers take a call's arguments in different order.
+        const double by = (double)(next(&s) % 800) - 400.;
+        const double y = (double)(next(&s) % 100) * .01;
+        const float along = (float)(next(&s) % 100) * .01f - .5f;
+        const float up = next(&s) % 20 ? 0.f : 1e5f;
+        const float fine = next(&s) % 2 ? .1f : .02f;
+        const unsigned what = 1 + next(&s) % 3;
+        const TurnsPair o = led(&m, &of[0], &of[1], way(&m, steps, by, y, 0., v3(0.f, along, up)), fine, what, 1);
         const TurnsAt *x[4] = {&o.first, &o.worst, &o.near, &o.reach};
         for (int k = 0; k < 4; k++) if (x[k]->any && (x[k]->step >= steps || !(x[k]->far >= 0.f) || !isfinite(x[k]->far))) SAY("%u: %d at step %u, %g\n", i, k, x[k]->step, (double)x[k]->far);
         hit += o.worst.any;

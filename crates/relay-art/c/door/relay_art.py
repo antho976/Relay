@@ -10030,7 +10030,7 @@ class works:
         return o
 
     def _named(self, moves):
-        return ", ".join(f"{n} at {round(x) + 0:d}°" if self._ways[n][0] is not None else f"{n} at {x * 1e3:.3g} mm" for n, x in moves.items())
+        return ", ".join(f"{n} at {round(x) + 0:d}\u00b0" if self._ways[n][0] is not None else f"{n} at {x * 1e3:.3g} mm" for n, x in moves.items())
 
     def go(self, moves, meant=(), reach=None, hair=None):
         """All the way from how they lie, or from a to b, or through as many as you give, all at once, the one your hand moves first: w.go({"lever": 130, "claw": (0, -40)}). What goes into what is said: from where to where, how deep, and the place
