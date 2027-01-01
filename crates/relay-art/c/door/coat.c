@@ -294,8 +294,10 @@ static const char *wefted(Door *d, const GroomHairs *all, const Mesh *skin, size
     // Cards so few for long hair show as flakes.
     if (l.asks > 6 * tris && l.apart > 0.019f) l = groom_crop(m, h, &(GroomWeftWith){.tris = tris, .seed = seed, .threads = d->threads, .skin = skin});
     if ((why = strips_given(d, &l))) return why;
-    // Twice over and the skin is seen between them in patches, three times and it is not; they get wider as they get fewer.
-    if (l.covers > 0.f && l.covers < seen) door_note(d, "wrong", jot_fmt(m, "tris=%zu are few for so much coat: bare skin is seen between its strips; tris=%.0f hides it", tris, ceil((double)tris * pow((h->full > 0.f ? 3.5 : 3.) / (double)l.covers, 1.8) / 1000.) * 1000.));
+    // Once over and a half and less, they lie apart as flakes whatever is under them. From there to three times skin is seen between them in places, which undercoat() colours for no triangles at all, or
+    // which a maker of a thin coat wants: of that nothing is said (looked at on a horse's back, with and without).
+    const float apart = seen * 0.68f;
+    if (l.covers > 0.f && l.covers < apart) door_note(d, "wrong", jot_fmt(m, "tris=%zu are few for so much coat: its strips lie apart, each seen by itself; tris=%.0f closes them, and undercoat() colours the skin under them", tris, ceil((double)tris * pow((double)(seen / l.covers), 1.8) / 1000.) * 1000.));
     return NULL;
 }
 /// Whether much of a coat is so long that it is seen as locks rather than as a pile: a card of such hair is a scale.

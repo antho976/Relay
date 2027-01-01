@@ -9,7 +9,7 @@
 
 What is wrong with an array is a relay_art.Wrong that says which row and number.
 """
-import atexit, ctypes, difflib, fnmatch, inspect, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
+import atexit, ctypes, difflib, fnmatch, inspect, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, types, warnings, weakref, zlib
 import numpy as np
 
 PROGRAM = ""                # which program wrote this; RELAY_ART goes before it, and the one on PATH is the last
@@ -123,11 +123,55 @@ def _asked(o):
     try:
         a = _line(o, False)
     except (ConnectionError, FileNotFoundError):        # it rested, or a new one took its place
+        if _capped():
+            raise Wrong(_capped(), _LESS) from None
         a = _line(o, True)
     if not a.get("ok", True):
         e = a.get("error") or {}
         raise Wrong(e.get("message", "it was refused") if isinstance(e, dict) else str(e), e.get("fix") if isinstance(e, dict) else None)
     return a
+
+
+# A run under a cap of memory: when it is full the kernel kills one of its programs, often relay-art's and not this one, and systemd then ends all of them with a bare "Terminated".
+_LESS = "smaller pictures, or fewer arrays of yours kept at once; or a larger cap"
+
+
+def _killed():
+    """How many programs of this run were killed for want of memory, and its cap in bytes, or None."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            at = "/sys/fs/cgroup" + next(x[3:].strip() for x in f if x.startswith("0::"))
+        with open(at + "/memory.events") as f:
+            n = next(int(x.split()[1]) for x in f if x.startswith("oom_kill "))
+        with open(at + "/memory.max") as f:
+            most = f.read().strip()
+        return n, int(most) if most.isdigit() else None
+    except (OSError, StopIteration, ValueError):
+        return 0, None
+
+
+_before = _killed()[0]
+
+
+def _capped():
+    """Why this run ends, if memory is why; else None."""
+    n, most = _killed()
+    return ("ended for want of memory" + (f": it and relay-art together may have {most / 2 ** 30:.3g} GB" if most else "")) if n > _before else None
+
+
+def _ended(number, frame):
+    """Told to end: by the cap, and that is said, with the line it was at; then it ends as it would have."""
+    why = _capped()
+    if why:
+        while frame and frame.f_code.co_filename == __file__ and frame.f_back:
+            frame = frame.f_back
+        os.write(2, f"relay_art: {why}; at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}. Fix: {_LESS}\n".encode() if frame else f"relay_art: {why}. Fix: {_LESS}\n".encode())
+    signal.signal(number, signal.SIG_DFL)
+    os.kill(os.getpid(), number)
+
+
+if threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+    signal.signal(signal.SIGTERM, _ended)
 
 
 def _plain(x):
@@ -308,11 +352,13 @@ def _break(x, y, rim, of, seed, rough, old, many):
     return h, core
 
 
-def _begins_again(name, x, of, fine, others=()):
-    """What bake() says of a number that runs round and begins again, 0 beside 1: across it a triangle would run back through all between. Not one that only jumps, as a
-    mask or the planks of a floor do: on both sides it goes on growing the same way, and what it falls by is one and the same all along."""
+def _begins_again(x, of, others=()):
+    """Where a number runs round and begins again, 0 beside 1, and across it a triangle would run back through all between: by column of x, those triangles, which of their corners are
+    past the end, and the whole turn. Not one that only jumps, as a mask or the planks of a floor do: on both sides it goes on growing the same way, and what it falls by is one and the
+    same all along."""
     v, f = _f64(of.v), of.f
     beside = [b for y in (x, *others) for b in _f64(y.reshape(len(y), -1)).T]
+    all_ = []
     for k, a in enumerate(_f64(x.reshape(len(x), -1)).T):
         # A cosine with its sine beside it is a whole turn told right, and where it leaps, as at the middle of a tube's end, no other numbers would do better.
         if np.abs(a).max(initial=0) < 1.001 and any((np.abs(a * a + b * b - 1) < 1e-3).mean() > .9 and np.ptp(b) > .5 for b in beside):
@@ -354,28 +400,55 @@ def _begins_again(name, x, of, fine, others=()):
         good = ((hi * lo).sum(1) > .7 * both) & (both > 0) & (on_ > 1e-3 * fall) & (on_ < .34 * fall)
         turn = np.log(np.maximum(fall + on_, 1e-30))
         # Several things may lie in one mesh, each with a turn of its own: the one with the longest seam first.
-        found, left = [], np.ones(len(on), bool)
+        left = np.ones(len(on), bool)
         while (good & left).sum() >= 8:
             best = max((np.abs(turn - t) < .03 for t in np.unique(np.round(turn[good & left] / .02)) * .02), key=lambda one: (one & good & left).sum())
             if (best & good & left).sum() < 8:
                 break
             this = best & good & left
             left &= ~best
-            px = np.median(np.linalg.norm(step[this], axis=1)) * (fine or 0)
-            if this.sum() >= .7 * best.sum() and (px >= 1.5 or not fine):
+            if this.sum() >= .7 * best.sum():
                 one = np.exp(np.median(turn[this]))
-                found.append((this, px, f"{next((x for x in (1, 2 * np.pi, 360) if abs(one / x - 1) < .003), one):.4g}"))
+                all_.append((k, on[this], ~up[this], next((x for x in (1, 2 * np.pi, 360) if abs(one / x - 1) < .003), one)))
+    return all_
+
+
+def _led_over(of, kept, loose, sharp):
+    """Numbers by point that begin again, led on over that seam: the corners past it become points of their own, a turn further. The mesh, all its numbers, and by name what a picture of
+    them is brought back by: for each column its number, and by point from where on and by how much."""
+    back = {}
+    for name in loose:
+        found = _begins_again(kept[name], of, [x for n, x in kept.items() if n != name])
         if not found:
             continue
-        this, px, whole = found[0]
-        t = on[this]
-        also = "" if len(found) == 1 else f" (others in it turn by {', '.join(x[2] for x in found[1:6])}{' ..' if len(found) > 6 else ''}: P by point then)"
-        at = v[f[t[len(t) // 2]]].mean(0).round(3).tolist()
-        which = name if x.ndim == 1 else f"{name}[:, {k}]"
-        high, low = np.median(c[t].max(1)), np.median(c[t].min(1))
-        return [f"bake: {which} begins again there: {high:.3g} beside {low:.3g} along a row of {len(t)} triangles, at {at}, so all between is squeezed into a seam {px:.0f} pixels wide. "
-                f"Fix: by={{\"{name if x.ndim == 1 else 'along'}\": (x, {whole})}}, x with its whole turn{also}, or its cos and sin"]
-    return []
+        n = of.n if of.n is not None else of.normals(sharp).n
+        x, f, many = kept[name].reshape(len(of.v), -1), of.f.copy(), len(of.v)
+        part, back[name] = _pieces(of.f, many), {}
+        for k in sorted({a[0] for a in found}):
+            top, turn, seams = np.full(many, 1e29, np.float32), np.zeros(many, np.float32), {}
+            for _, t, _, whole in (a for a in found if a[0] == k):
+                for p in np.unique(part[of.f[t, 0]]).tolist():
+                    seams.setdefault(p, set()).add(whole)
+            # Of a loose piece that goes round once: what is a turn over its first number is that again. One that winds on, or by several turns, stays as it comes.
+            for p, wholes in seams.items():
+                is_, whole = part == p, min(wholes)
+                if len(wholes) == 1 and np.ptp(x[is_, k]) <= 1.01 * whole:
+                    top[is_], turn[is_] = x[is_, k].min() + whole, whole
+            back[name][k] = top, turn
+        at, more = np.arange(many), np.zeros(x.shape, np.float32)
+        for k, t, past, whole in found:
+            g = f[t]
+            own, to = np.unique(g[past], return_inverse=True)
+            g[past] = len(at) + to.reshape(-1)
+            f[t] = g
+            plus = more[own]
+            plus[:, k] += whole
+            at, more = np.concatenate([at, at[own]]), np.concatenate([more, plus])
+        of = of.copy(v=of.v[at], f=f, n=n, c=None if of.c is None else of.c[at], uv=of.uv, bones=None, joints=None, weights=None, shapes={})
+        kept = {m: y[at] for m, y in kept.items()}
+        kept[name] = (kept[name].reshape(more.shape) + more).reshape(kept[name].shape)
+        back = {m: {k: (a[at], b[at]) if len(a) == many else (a, b) for k, (a, b) in y.items()} for m, y in back.items()}
+    return of, kept, back
 
 
 def _offs(told):
@@ -1865,7 +1938,7 @@ class Mesh:
         normal (green up), color, ao, edge, cavity, thin, proud (each "edge=.004": how far, metres), height (metres out), p, n (where and which way, floats),
         face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
         by: your own numbers by point of high's, {"warts": (n,) or (n, k)}, or by corner, (m, 3, k), as the uv of cut cloth is: {"cloth": o.uv}: each a picture of floats under its name, carried past the pieces' edges. One that runs round
-        and begins again: {"along": (x, P)}, P its whole turn (one, or by point).
+        and begins again, 0 beside 1, is led on over that seam; to say it yourself: {"along": (x, P)}, P its whole turn (one, or by point).
         Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
@@ -1895,8 +1968,11 @@ class Mesh:
         for k, x in kept.items():
             if x.ndim not in (1, 2) or len(x) != len(of.v):
                 raise Wrong(f"by: {k} is {x.shape}, and it is ({len(of.v)},) or ({len(of.v)}, k), a number or more a point" + (" of high's" if high is not None else ""))
+        of, kept, back = _led_over(of, kept, [k for k in kept if k not in turns], sharp)
+        if back:
+            files[-1] = of._arrays("n", "mat", "c")
         if kept:
-            files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in kept.values()], 1)
+            files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in (*kept.values(), *(y for b in back.values() for a in b.values() for y in a))], 1)
         r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=of.mats, lows=self.mats)
         o = {k: x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x for k, x in r["arrays"].items()}
         if kept:
@@ -1908,6 +1984,11 @@ class Mesh:
                 if k in turns:
                     a = np.arctan2(o[k][..., 1], o[k][..., 0]) / (2 * np.pi)
                     o[k] = ((np.where(a < -1e-6, a + 1, np.maximum(a, 0)) + turns[k]) * o[k][..., 2]).astype(np.float32)
+            for k, b in back.items():
+                for i in b:
+                    x = o[k] if o[k].ndim == 2 else o[k][..., i]
+                    x -= np.where(x >= all_[..., at], all_[..., at + 1], 0)
+                    at += 2
         # How its pieces lie is the mesh's own: said once of these UVs, whatever is baked on them after.
         lies = hash((self.uv.shape, self.uv.tobytes()))
         r["wrong"] = [x for x in r.get("wrong", ()) if not x.startswith(("bake_room", "bake_edge")) or (lies, x[:9]) not in _heard]
@@ -1924,7 +2005,6 @@ class Mesh:
             if size < r.get("draws", 0) <= 2048 or (name, x.split("=")[0]) in _heard:
                 _heard.add(x)
             _heard.add((name, x.split("=")[0]))
-        r["wrong"] += [x for k in kept if k not in turns for x in _begins_again(k, kept[k], of, r.get("px_per_m"), [y for n, y in kept.items() if n != k])]
         if not r["wrong"]:
             del r["wrong"]
         self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
@@ -1945,40 +2025,51 @@ class Mesh:
         by = np.where(np.abs(by) < 1e-20, 1e-20, by)[:, None]
         # Metres of skin for one of uv, along u and along v.
         u, v = (np.linalg.norm(x, axis=1) for x in ((a[:, 0] * b[:, 1, 1:] - a[:, 1] * b[:, 0, 1:]) / by, (a[:, 1] * b[:, 0, :1] - a[:, 0] * b[:, 1, :1]) / by))
-        on = face >= 0
-        # Not over the edge of a piece, whose other side is another place.
-        def slope(axis):
-            def beside(a, k):
-                o = np.roll(a, -k, axis)
-                if a is on:
-                    o[(slice(None),) * axis + (slice(-k, None) if k > 0 else slice(0, -k),)] = False
-                return o
-            f, g = beside(on, 1), beside(on, -1)
-            to, back = np.where(f, beside(h, 1) - h, 0), np.where(g, h - beside(h, -1), 0)
-            o, all_on = (to + back) / np.maximum(f.astype(np.float32) + g, 1), f & g
-            # The two beside it alone make a line of a few pixels half as deep as it is: four to each side, and never steeper than what lies next to it can be, so
-            # that a step gets no ripples.
-            fine = (h.dtype.type(.8)) * (beside(h, 1) - beside(h, -1))
-            for k, w in ((2, -1 / 5), (3, 4 / 105), (4, -1 / 280)):
-                fine += h.dtype.type(w) * (beside(h, k) - beside(h, -k))
-                all_on &= beside(on, k) & beside(on, -k)
-            top = np.maximum(np.abs(to), np.abs(back)) * np.float32(1.6)
-            return np.where(all_on, np.clip(fine, -top, top), o) * size
-        x, y = -slope(1) / np.maximum(u, 1e-12)[face], slope(0) / np.maximum(v, 1e-12)[face]
-        if normal is not None:
-            n = np.asarray(normal)
-            n = n / np.float32(127.5) - 1 if n.dtype == np.uint8 else n * np.float32(2) - 1
-            z = np.maximum(n[..., 2], .05)
-            x, y = x + n[..., 0] / z, y + n[..., 1] / z
-        else:
+        all_, all_h, steep, out = face >= 0, h, [], np.empty((size, size, 3), np.uint8)
+        # Some rows at a time, with those beside them that are looked at.
+        for top_ in range(0, size, 512):
+            lo, hi = max(top_ - 4, 0), min(top_ + 516, size)
+            mine = slice(top_ - lo, min(top_ + 512, size) - lo)
+            on, h = all_[lo:hi], all_h[lo:hi]
+
+            # Not over the edge of a piece, whose other side is another place.
+            def slope(axis):
+                def beside(a, k):
+                    o = np.roll(a, -k, axis)
+                    if a is on:
+                        o[(slice(None),) * axis + (slice(-k, None) if k > 0 else slice(0, -k),)] = False
+                    return o
+                f, g = beside(on, 1), beside(on, -1)
+                to, back = np.where(f, beside(h, 1) - h, 0), np.where(g, h - beside(h, -1), 0)
+                o, all_on = (to + back) / np.maximum(f.astype(np.float32) + g, 1), f & g
+                # The two beside it alone make a line of a few pixels half as deep as it is: four to each side, and never steeper than what lies next to it can be, so
+                # that a step gets no ripples.
+                fine = (h.dtype.type(.8)) * (beside(h, 1) - beside(h, -1))
+                for k, w in ((2, -1 / 5), (3, 4 / 105), (4, -1 / 280)):
+                    fine += h.dtype.type(w) * (beside(h, k) - beside(h, -k))
+                    all_on &= beside(on, k) & beside(on, -k)
+                top = np.maximum(np.abs(to), np.abs(back)) * np.float32(1.6)
+                return np.where(all_on, np.clip(fine, -top, top), o)[mine] * size
+            x, y = slope(1), slope(0)
+            on, h, at = on[mine], h[mine], face[top_:top_ + 512]
+            x, y = -x / np.maximum(u, 1e-12)[at], y / np.maximum(v, 1e-12)[at]
+            if normal is not None:
+                n = np.asarray(normal)[top_:top_ + 512]
+                n = n / np.float32(127.5) - 1 if n.dtype == np.uint8 else n * np.float32(2) - 1
+                z = np.maximum(n[..., 2], .05)
+                x, y = x + n[..., 0] / z, y + n[..., 1] / z
+            else:
+                steep.append(np.hypot(x, y)[on].astype(np.float32))
+            o = np.stack([np.where(on, x, 0), np.where(on, y, 0), np.ones_like(h)], -1)
+            out[top_:top_ + 512] = np.rint((o / np.linalg.norm(o, axis=-1, keepdims=True) * .5 + .5) * 255).astype(np.uint8)
+        if normal is None:
             # A step of the picture is .45 degrees: a relief under half of it nearly everywhere is gone, and its maker would not know.
-            steep = np.hypot(x, y)[on]
+            steep = np.concatenate(steep)
             some = steep[steep > 1e-6]
             if len(some) > .5 * len(steep) and np.median(some) < .0035 and np.percentile(some, 99.5) < .035:
                 print(f"relay_art: dented: this relief is only {np.degrees(np.median(some)):.2g} degrees steep in its middle, and a normal picture holds nothing under .25: "
                       f"{100 * np.mean(some < .0039):.0f} % of it is lost. Brushed metal is about .5 to 2 degrees: height times {.01 / np.median(some):.1g}", file=sys.stderr)
-        o = np.stack([np.where(on, x, 0), np.where(on, y, 0), np.ones_like(h)], -1)
-        return np.rint((o / np.linalg.norm(o, axis=-1, keepdims=True) * .5 + .5) * 255).astype(np.uint8)
+        return out
 
     def _several(self, r, mats):
         g, o, a, b = r["arrays"], [], 0, 0
@@ -2064,18 +2155,23 @@ class Mesh:
             size = max([len(x) for x in look.values() if isinstance(x, np.ndarray) and x.ndim >= 2] or [2048])
             at = part.bake(size=size, want="p n face")
             is_ = at["face"] >= 0
-            p = at["p"][is_].astype(np.float32)
+            q = np.flatnonzero(is_ & _about(at["p"], coats, .01 if past is None else float(past)))               # the pixels that hair is anywhere near
+            p, n = at["p"].reshape(-1, 3)[q], at["n"].reshape(-1, 3)[q]
+            del at
             side = part.v[part.f[:, 1:]] - part.v[part.f[:, :1]]
             flat = part.uv[:, 1:] - part.uv[:, :1]
             px = float(np.sqrt(np.linalg.norm(np.cross(side[:, 0], side[:, 1]), axis=1).sum() / max(np.abs(flat[:, 0, 0] * flat[:, 1, 1] - flat[:, 0, 1] * flat[:, 1, 0]).sum(), 1e-12)) / size)
             much, high, hue = np.zeros(len(p), np.float32), np.zeros(len(p), np.float32), np.zeros((len(p), 3), np.float32)
-            for c in coats:
-                r = _job("under", [c.grew, {"at": p, "out": at["n"][is_].astype(np.float32)}], px=px, **({} if past is None else {"past": float(past)}))["arrays"]
+            for c in coats if len(p) else ():
+                r = _job("under", [c.grew, {"at": p, "out": n}], px=px, **({} if past is None else {"past": float(past)}))["arrays"]
                 a = r["much"].reshape(-1)
                 hue += (r["hue"].reshape(-1, 3) - hue) * a[:, None]
                 high, much = high * (1 - a) + r["high"].reshape(-1), much + a - much * a
-            if not much.any():
+            del p, n
+            some = np.flatnonzero(much)
+            if not len(some):
                 continue
+            q, much, high, hue = q[some], much[some], high[some], hue[some]
 
             def picture(key, usual, deep):
                 x = look.get(key, usual)
@@ -2084,25 +2180,33 @@ class Mesh:
                 if x.ndim >= 2 and len(x) != size:
                     x = np.repeat(np.repeat(x, size // len(x), 0), size // len(x), 1)
                 return np.array(np.broadcast_to(x, (size, size) + ((x.shape[-1],) if deep else ())))
-            q = np.nonzero(is_)
-            color, rough = picture("color", "#808080", True), picture("rough", .6, False)
             # What is light and dark in the skin near by stays so under hair: its folds and pores, or the band is paint.
-            lit = np.zeros((size, size), np.float32)
-            lit[q] = color[..., :3][q].mean(1) + 4
+            color = picture("color", "#808080", True)
+            lit = (color[..., :3].sum(-1, np.uint16) / np.float32(3) + 4) * is_
             there, mean = is_.astype(np.float32), lit
             for axis in (0, 1):
                 for _ in range(2):
                     there, mean = (_mean_round(x, max(size // 128, 2), axis) for x in (there, mean))
-            hue = hue * np.clip(lit[q] * there[q] / np.maximum(mean[q], 1e-3), .5, 1.5)[:, None] ** .8
-            color[..., :3][q] = np.rint(np.clip(color[..., :3][q] + (hue - color[..., :3][q]) * much[:, None], 0, 255))
-            rough[q] = np.rint(rough[q] + (184. - rough[q]) * much)
-            relief = np.zeros((size, size), np.float32)
+            hue *= np.clip(lit.reshape(-1)[q] * there.reshape(-1)[q] / np.maximum(mean.reshape(-1)[q], 1e-3), .5, 1.5)[:, None] ** np.float32(.8)
+            del lit, there, mean
+            deep = color.shape[-1]
+            x = color.reshape(-1, deep)[q]
+            x[:, :3] = np.rint(np.clip(x[:, :3] + (hue - x[:, :3]) * much[:, None], 0, 255))
+            color.reshape(-1, deep)[q] = x
+            del hue
+            rough = picture("rough", .6, False)
+            x = rough.reshape(-1)[q]
+            rough.reshape(-1)[q] = np.rint(x + (np.float32(184) - x) * much)
+            relief = np.zeros(size * size, np.float32)
             relief[q] = high
-            down = part.dented(relief).astype(np.float32)
+            down = part.dented(relief.reshape(size, size)).reshape(-1, 3)[q]
+            del relief
             normal = picture("normal", np.array([128, 128, 255], np.uint8), True)
-            w = np.where(much > 0, 1, 0)[:, None]
-            x = (normal[..., :3][q] / 127.5 - 1) + (down[q] / 127.5 - 1) * w * [1, 1, 0]  # down lies on the skin's own relief
-            normal[..., :3][q] = np.where(w > 0, np.rint((x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6) * .5 + .5) * 255), normal[..., :3][q])
+            deep = normal.shape[-1]
+            whole = normal.reshape(-1, deep)[q]
+            x = (whole[:, :3] / np.float32(127.5) - 1) + (down / np.float32(127.5) - 1) * np.float32([1, 1, 0])  # down lies on the skin's own relief
+            whole[:, :3] = np.rint((x / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6) * .5 + .5) * 255)
+            normal.reshape(-1, deep)[q] = whole
             look.update(color=color, rough=rough, normal=normal)
             o.looks[name] = look
         return o
@@ -4798,8 +4902,9 @@ class flesh:
       A third thing is a dict of what is not as usual: belly=(.05, .85) the share of its way that is flesh, all else is tendon; ends=(.5, .25) how wide it still is where it begins and where it ends, shares
       of r; tight=.5: 0 hangs flat, 1 drawn short and full; lift=.35 how much of its thickness its middle lies over what is under it; lift=None: where you drew it, over nothing (a sinew that stands
       free); up=: you say which way is out. r by point, (k, 2): every thickness is yours.
-    fed: 0 starved, 1 as a healthy animal is, 2 fat, or a function of p (n, 3): soft where the body is thick, tight over what is thin. Or by yourself, metres, numbers or functions of p:
-      fat: over the muscles, not over bone; slack: the skin goes straight over what is narrower than a ball of this radius, .003 lean and bare, .02 thick-skinned;
+    fed: 0 starved, 1 as a healthy animal is, 2 fat, or a function of p (n, 3): soft where the body is thick, tight over what is thin, a mouse as an elephant. Said by yourself, metres, numbers or
+    functions of p, these no longer follow that, and one number for trunk and legs shows every muscle of a large trunk as a lump:
+      fat: over the muscles, not over bone; slack: the skin goes straight over what is narrower than a ball of this radius;
       hide: how thick the skin is that lies on all of it: what is smaller than that under it is not seen, the large stays as it is (a number).
     step: how fine it is worked out, .012 for a first look. mirror=True: and at -x.
     o.which(p): names, and how far along: 0 to 1, for colours and hair. o.lines: where each lay down at last."""
@@ -8198,11 +8303,44 @@ def _large(path, jpeg):
             f"over 100 MB a file GitHub refuses it. Fix: {fix}")
 
 
+def _about(p, coats, past):
+    """Which of the places p, (.., 3), lie where undercoat() may paint anything of these coats: by cells of 3 cm and more, all that a coat's end is near."""
+    o = np.zeros(p.shape[:-1], bool)
+    for c in (c.grew for c in coats):
+        v, f = c["v"], c["f"]
+        ends = np.asarray(c["edge_in"]).reshape(-1)             # 1000 where no end is near
+        on = (np.asarray(c["length"]).reshape(-1) > 0) | (ends > -2 * past) & (ends < 1)
+        t = v[f[on[f].any(1)]]
+        if not len(t):
+            continue
+        lo, hi = t.min((0, 1)) - .013, t.max((0, 1)) + .013
+        cell = max(.03, float((hi - lo).max()) / 200)
+        many = ((hi - lo) / cell).astype(int) + 1
+        a, b = (((x - lo) / cell).astype(int).clip(0, many - 1) for x in (t.min(1) - .0125, t.max(1) + .0125))
+        full = np.zeros(many, bool)
+        if (b - a).max() > 24:
+            full[:] = True
+        else:
+            for i in np.ndindex(*((b - a).max(0) + 1)):
+                x = a + i
+                x = x[(x <= b).all(1)]
+                full[x[:, 0], x[:, 1], x[:, 2]] = True
+        for i in range(0, len(p), 256):
+            x = p[i:i + 256] - np.float32(lo)
+            in_ = ((x >= 0) & (x < many * cell)).all(-1)
+            x = (x[in_] / np.float32(cell)).astype(np.int32).clip(0, many - 1)
+            o[i:i + 256][in_] |= full[x[:, 0], x[:, 1], x[:, 2]]
+    return o
+
+
 def _mean_round(x, r, axis):
     """The mean of each and the r on both sides of it along an axis."""
-    s = np.cumsum(np.pad(x, [(r + 1, r) if k == axis else (0, 0) for k in range(2)]), axis, dtype=float)
-    n = x.shape[axis]
-    return ((np.take(s, np.arange(2 * r + 1, n + 2 * r + 1), axis) - np.take(s, np.arange(n), axis)) / (2 * r + 1)).astype(np.float32)
+    o, n = np.empty(x.shape, np.float32), x.shape[axis]
+    for i in range(0, x.shape[1 - axis], 512):
+        at = (slice(None),) * (1 - axis) + (slice(i, i + 512),)
+        s = np.cumsum(np.pad(x[at], [(r + 1, r) if k == axis else (0, 0) for k in range(2)]), axis, dtype=float)
+        o[at] = (np.take(s, np.arange(2 * r + 1, n + 2 * r + 1), axis) - np.take(s, np.arange(n), axis)) / (2 * r + 1)
+    return o
 
 
 def _hue(who, x):

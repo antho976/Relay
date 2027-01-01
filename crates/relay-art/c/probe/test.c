@@ -441,6 +441,48 @@ static void planted(unsigned threads) {
         if (f) printf("sunk: %s\n", f->message);
         hold((f != NULL) == (k == 1), k == 1 ? "a strap that sank into its coat is not told of" : "a strap that lies on its coat, or a peg in its hole, is told to be sunk");
     }
+    // A ridge of horn with its root in the skin all along, and not a strap that sank; and a beak's roof on its own flesh over a tongue, which is not under that tongue.
+    for (int k = 0; k < 2; k++) {
+        l = (Parts){0};
+        for (int p = 0; p < 2; p++) {
+            Part x = {.name = p ? "skin" : "horn"};
+            enum { ACROSS = 44, MOST = 512 };
+            V2 way[MOST];                                           // along x and up
+            uint32_t n = 0;
+#define TO(x0, z0, x1, z1, many) for (int i = 0; i < (many); i++) { const float u = (float)i / (float)(many); SPOT(way, n) = (V2){{(x0) + ((x1) - (x0)) * u, (z0) + ((z1) - (z0)) * u}}; n++; }
+            if (!k && !p) { TO(-.007f, -.003f, .007f, -.003f, 7) TO(.007f, -.003f, 0.f, .004f, 7) TO(0.f, .004f, -.007f, -.003f, 8) }
+            else if (!k) { TO(.3f, 0.f, -.3f, 0.f, 200) }
+            else if (!p) { TO(.19f, .02f, -.19f, .02f, 190) TO(-.19f, .02f, -.19f, 0.f, 1) TO(-.19f, 0.f, .19f, 0.f, 190) TO(.19f, 0.f, .19f, .02f, 1) }
+            else { TO(1.8f, .01f, -.22f, .01f, 60) TO(-.22f, .01f, -.22f, -.05f, 20) TO(-.22f, -.05f, .2f, -.05f, 200) TO(.2f, -.05f, .2f, -.06f, 5) TO(.2f, -.06f, -.2f, -.06f, 200) }
+#undef TO
+            const float wide = k ? p ? .025f : .022f : .5f;
+            for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j <= ACROSS; j++) {
+                const float y = wide * (2.f * (float)j / (float)ACROSS - 1.f), at = way[i].c[0];
+                const bool thick = k && p && i > 285 && at * at + y * y < 7e-5f;     // in its middle the tongue is as thick as is looked through
+                PUSH(m, x.at, v3(at, y, way[i].c[1] - (thick ? .2f : 0.f) - (p ? .25f : 0.f)));        // its node lifts it by as much
+                PUSH(m, x.uv, ((V2){{(float)i / (float)n, (float)j / (float)ACROSS}}));
+                if ((p && i + 1 == n) || j == ACROSS) continue;
+                const uint32_t v = i * (ACROSS + 1) + j, w = (i + 1) % n * (ACROSS + 1) + j;
+                PUSH(m, x.tris, k && p ? ((Tri){{v, w + 1, v + 1}}) : ((Tri){{v, v + 1, w + 1}}));
+                PUSH(m, x.tris, k && p ? ((Tri){{v, w, w + 1}}) : ((Tri){{v, w + 1, w}}));
+            }
+            // The beak is shut at its sides.
+            for (uint32_t i = 0; k && !p && i < 190; i++) for (uint32_t q = 0; q < 2; q++) {
+                const uint32_t e = q * ACROSS, u = i * (ACROSS + 1) + e, v = (i + 1) * (ACROSS + 1) + e, w = (380 - i) * (ACROSS + 1) + e, z = (381 - i) * (ACROSS + 1) + e;
+                PUSH(m, x.tris, q ? ((Tri){{u, w, v}}) : ((Tri){{u, v, w}}));
+                PUSH(m, x.tris, q ? ((Tri){{u, z, w}}) : ((Tri){{u, w, z}}));
+            }
+            PUSH(m, l, x);
+        }
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        const char *why = told(m, &b, threads, &o);
+        hold(!why, why ? why : "");
+        if (why) continue;
+        probe_out(m, &o.f, &o.s, threads, &o.l);
+        const ProbeFind *f = found(&o, k ? "shows" : "sunk");
+        hold(!f, f ? F("%s: %s", k ? "a beak's roof over a tongue" : "the root of a ridge of horn", f->message) : "");
+    }
     // A sleeve let into an armhole, one of its folds out of it beside the seam; and a lining that reaches as far in as the coat does, out of it there too.
     for (int k = 0; k < 2; k++) {
         l = (Parts){0};

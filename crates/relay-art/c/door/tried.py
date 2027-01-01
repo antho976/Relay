@@ -165,15 +165,26 @@ half_.bake(ball(300), 512, want="normal")
 # A number of one's own that begins again after a turn, and those that only jump.
 pipe_ = ball(60, size=(.05, .05, .2)).unwrap(512)
 turn_ = np.arctan2(pipe_.v[:, 1], pipe_.v[:, 0]) / (2 * np.pi) + .5
-begins_ = lambda x: [w for w in (pipe_.bake(size=512, want="p", by={"u": x}), pipe_.told.get("wrong", ()))[1] if "begins again" in str(w)]
-told("a number that begins again is said, with its turn", len(begins_(turn_)) == 1 and '(x, 1)' in str(begins_(turn_)), str(pipe_.told)[:300])
+begins_ = lambda x, of=pipe_: ra._begins_again(np.asarray(x, np.float32), of)
+told("a number that begins again is found, with its turn", [(x[0], x[3]) for x in begins_(turn_)] == [(0, 1)] and [x[3] for x in begins_(turn_ * .0754)] and abs(begins_(turn_ * .0754)[0][3] / .0754 - 1) < .01, str([x[3] for x in begins_(turn_ * .0754)]))
 # A cosine with its sine is a whole turn told right, whatever it does at the middle of an end.
-told("a number with its sine is not said to begin again", not begins_(np.c_[np.cos(turn_ * 2 * np.pi), np.sin(turn_ * 2 * np.pi)]))
-told("a mask, planks and a sine are not", not any(begins_(x) for x in ((turn_ > .5) * 1., np.floor(turn_ * 7) * .618 % 1, np.sin(turn_ * 2 * np.pi), pipe_.v[:, 2])), str(pipe_.told)[:300])
-told("nor one whose turn is given", not begins_((turn_, 1.)), str(pipe_.told)[:300])
-round_ = pipe_.bake(size=512, want="p mask", by={"u": (turn_, 1.)})
-off_ = np.abs((np.arctan2(round_["p"][..., 1], round_["p"][..., 0]) / (2 * np.pi) + .5 - round_["u"] + .5) % 1 - .5)[(round_["mask"] > 0) & (np.hypot(round_["p"][..., 0], round_["p"][..., 1]) > .01)]
-told("and it is right on the seam as well", off_.max() < .01, f"{off_.max():.4f}")
+told("a number with its sine does not begin again", not begins_(np.c_[np.cos(turn_ * 2 * np.pi), np.sin(turn_ * 2 * np.pi)]))
+told("a mask, planks and a sine do not", not any(begins_(x) for x in ((turn_ > .5) * 1., np.floor(turn_ * 7) * .618 % 1, np.sin(turn_ * 2 * np.pi), pipe_.v[:, 2])))
+around_ = lambda o, u: np.abs((np.arctan2(o["p"][..., 1], o["p"][..., 0]) / (2 * np.pi) + .5 - u + .5) % 1 - .5)[(o["mask"] > 0) & (np.hypot(o["p"][..., 0], o["p"][..., 1]) > .01)]
+plain_ = pipe_.bake(size=512, want="p mask normal ao edge cavity")
+for how_, by_ in {"its turn given": {"u": (turn_, 1.)}, "nothing given": {"u": turn_, "z": pipe_.v[:, 2]}, "beside others": {"u": np.c_[pipe_.v[:, 0], turn_]}}.items():
+    round_ = pipe_.bake(size=512, want="p mask normal ao edge cavity", by=by_)
+    u_ = round_["u"] if round_["u"].ndim == 2 else round_["u"][..., 1]
+    off_ = around_(round_, u_)
+    told(f"a number that begins again is right on its seam too, {how_}", off_.max() < .01 and u_.max() < turn_.min() + 1.0001 and not any("begin" in x or "seam" in x for x in pipe_.told.get("wrong", ())) and all(off(round_[k], plain_[k]) <= 1 for k in ("normal", "ao", "edge", "cavity")) and ("z" not in round_ or off(round_["z"], round_["p"][..., 2]) < 1e-4),
+         f"{off_.max():.4f} {u_.max():.4f} {[off(round_[k], plain_[k]) for k in ('normal', 'ao', 'edge', 'cavity')]}")
+# Two things in one mesh, each with a turn of its own, as claws of two sizes have; and one that winds on.
+far_ = pipe_.copy(v=pipe_.v + np.float32([1, 0, 0]))
+two_ = (pipe_ + far_).unwrap(1024)
+o_ = two_.bake(size=1024, want="p mask", by={"u": np.r_[turn_ * .04, turn_ * .1 - .05]})
+near_ = o_["p"][..., 0] < .5
+off_ = [around_({"p": o_["p"] - np.float32([0 if k else 1, 0, 0]), "mask": o_["mask"] * (near_ == k)}, (o_["u"] + (0 if k else .05)) / (.04 if k else .1)).max() for k in (True, False)]
+told("two turns in one mesh", max(off_) < .01 and not two_.told.get("wrong"), str(off_))
 told("a cut edge does not set how far it looks", half_.told["cage"] < .1 * np.ptp(half_.v[:, 0]) and not half_.told.get("wrong"), str(half_.told))
 # What stands beside it in the heavy mesh is not its detail, though it hangs over it; what is laid on it is. Nobody says how far to look.
 def slab(at, half):
@@ -1242,6 +1253,14 @@ mid_ = np.float32([[0, .032, .2], [.0055, .032, .2], [0, .032, .1]])
 told("a sinew is free, or its skin goes over to the bone", (free_(mid_) > .005).all() and skinned_(mid_[:1])[0] < 0 and skinned_(np.float32([[.016, .034, .2]]))[0] > 0, f"{free_(mid_)} {skinned_(mid_)}")
 thick_ = ra.flesh(shin_, calf_, fat=0, slack=.006, hide=.008, step=.004)
 told("under a thick hide the large stays", abs(back_(thick_, .25) - back_(leg_, .25)) < .0015 and abs(back_(lambda p: thick_(p * [1, -1, 1]), .2) - .02) < .0015, f"{back_(thick_, .25):.4f}")
+# Nothing said of fat, slack and skin: the same body small and large is the same.
+def beast_(k):
+    at = lambda *p: [tuple(np.multiply(x, k)) for x in p]
+    return ra.flesh({"back": (at((0, -.5, 1.5), (0, .5, 1.5)), .04 * k), "leg": (at((.2, .4, 1.3), (.2, .4, .5)), .04 * k)}, {"ham": (["back .8 out", "leg .6 back"], (.06 * k, .04 * k)), "lat": (["back .2 out", "leg .3 front"], (.05 * k, .03 * k))},
+                    on={"chest": (at((0, -.5, 1.3), (0, .4, 1.3)), .25 * k)}, step=.02 * k)
+at_ = np.random.default_rng(3).uniform((-.3, -.7, .5), (.4, .7, 1.6), (4000, 3))
+same_ = [beast_(k)(at_ * k) / k for k in (.05, .4, 1, 2.5)]
+told("flesh: nothing said, a mouse and an elephant are the same body", max(np.abs(x - same_[2]).max() for x in same_) < 2e-4, str([float(np.abs(x - same_[2]).max()) for x in same_]))
 two_ = ra.flesh(shin_ and {"shin": ([(.05, 0, 0), (.05, 0, .4)], .02)}, {"calf": ([(.05, .01, .4), (.05, .012, .2), (.05, .02, 0)], (.03, .025))}, mirror=True, step=.005)
 q_ = np.random.default_rng(1).uniform([-.1, -.05, -.05], [.1, .08, .45], (4000, 3)).astype(np.float32)
 near_ = np.abs(two_(q_)) < .01
@@ -1827,5 +1846,9 @@ for what, call, word in (("smax of a field and numbers", lambda: ra.smax(higher_
         told(what, False, "nothing is said")
     except (ra.Wrong, OSError) as e:
         told(what, word in str(e), str(e)[:90])
+# Ended by a cap while another program of the run was killed for want of memory: it says so, and ends as it would have.
+says_ = subprocess.run([sys.executable, "-c", "import relay_art as ra, os, signal, sys\nra._killed = lambda: (ra._before + int(sys.argv[1]), 5 << 30)\nos.kill(os.getpid(), signal.SIGTERM)\nprint('on')", "1"], capture_output=True, text=True)
+none_ = subprocess.run([*says_.args[:3], "0"], capture_output=True, text=True)
+told("ended by the cap: said in words, once; ended by hand: nothing", says_.returncode == none_.returncode == -15 and "5 GB" in says_.stderr and says_.stderr.count("\n") == 1 and not none_.stderr + none_.stdout + says_.stdout, str((says_, none_))[:400])
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

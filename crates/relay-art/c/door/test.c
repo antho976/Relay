@@ -619,15 +619,33 @@ static void undercoated(void) {
         }
         if (hair / (double)hairs < .8 || bare / (double)bares > .001) SAY("under: %.2f of the hue under the hair, %.3f far from it", hair / (double)hairs, bare / (double)bares);
         if (!wrong) { if (was.n && (was.n != all.n || memcmp(was.p, all.p, all.n))) SAY("under is not alike on %s", "one thread and on many"); was = all; }
+        // Among so many far off, over and under it, that its down is made in two goes, with the cut through the hair: the same.
+        if (!wrong && threads > 1) {
+            enum { FAR_ = 2100000 };
+            Mem own;
+            mem_open(&own);
+            V3s most = {0};
+            for (size_t k = 0; k < at.n; k++) PUSH(&own, most, AT(at, k));
+            for (size_t k = 0; k < 2 * FAR_; k++) PUSH(&own, most, v3(.5f, .5f, k & 1 ? .6f : -.6f));
+            Ball far_ = {.m = &own};
+            lay(&far_, "at", most.p, most.n, 1, 3, 'f', 4);
+            const Bytes those[] = {files[0], import_npz_of(&own, far_.all.p, far_.all.n)};
+            const Done w = asked(&own, t, threads, "{\"do\": \"under\", \"px\": 0.0004}", those, 2);
+            const ImportArray *again = w.why ? NULL : got(&w, "much"), *dyed = w.why ? NULL : got(&w, "hue");
+            size_t other = 0;
+            for (size_t k = 0; again && dyed && k < at.n; k++) other += import_at(again, k, 0, 0) != import_at(much, k, 0, 0) || import_at(dyed, k, 0, 1) != import_at(hue, k, 0, 1);
+            if (!again || !dyed || other) SAY("under among many places: %s, %zu others", w.why ? w.why : "answered", other);
+            mem_close(&own);
+        }
         mem_close(&m);
     }
     for (int k = 0; k < 2; k++) LONG_[k] = .16f;
     mem_close(&keep);
     make_close(t);
 }
-/// Few triangles are said to be few where bare skin is left (looked at on a red ball): soon of hair of 6 mm, and of long hair, which wears its hairs on wider strips, late.
+/// Few triangles are said to be few where strips lie apart, each by itself (looked at on a red ball): soon of hair of 6 mm, and of long hair, which wears its hairs on wider strips, late.
 static void few(void) {
-    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 6000, true}, {{.06f, .06f}, 20000, false}, {{.24f, .06f}, 3000, true}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
+    static const struct { float long_[2]; int tris; bool says; } TRY[] = {{{.06f, .06f}, 2000, true}, {{.06f, .06f}, 6000, false}, {{.06f, .06f}, 20000, false}, {{.24f, .06f}, 1000, true}, {{.24f, .06f}, 3000, false}, {{.2f, .2f}, 3000, false}, {{.24f, .24f}, 200, true}};
     MakeTool *t = make_open(&(MakeSet){.threads = 2});
     for (size_t i = 0; i < sizeof TRY / sizeof *TRY; i++) {
         Mem m;
