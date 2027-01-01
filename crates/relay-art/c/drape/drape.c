@@ -1042,7 +1042,13 @@ Why drape_settle(Mem *mem, const DrapeCloth *given, const DrapeBody *bodies, siz
         PUSH(m, nears, near);
         PUSH(m, near_of, bodies[i].name);
         // Held cloth is a garment: what it lies on is a body it goes round.
-        if (!c->hold.n) { Mesh left; drape_posts(m, &body, i, lo, hi, threads, &tied.posts, &left); if (left.corners.n < body.corners.n) { body = left; near = in_reach(m, &body, lo, hi); if (!near.corners.n) continue; } }
+        if (!c->hold.n) {
+            Mesh left;
+            const size_t had = tied.posts.n;
+            drape_posts(m, &body, i, lo, hi, threads, &tied.posts, &left);
+            for (size_t k = had; k < tied.posts.n; k++) if (AT(tied.posts, k).turned) { FAULT(m, faults, 0, AT(tied.posts, k).mid, 0.3, "%s was inside out, its faces looking inward: it was turned", drape_post_said(m, &AT(tied.posts, k), bodies[i].name)); break; }
+            if (left.corners.n < body.corners.n) { body = left; near = in_reach(m, &body, lo, hi); if (!near.corners.n) continue; }
+        }
         const bool closed = cloth_shut(m, &body, threads);
         holes_of(m, &body, bodies[i].name, far, &holes);
         if (closed) {

@@ -529,6 +529,7 @@ static int poles(void) {
         } else if (i == 1) {
             pole(m, &post, v3(-1.2f, 0.f, 1.2f), v3(1.2f, 0.f, 1.2f), 0.004f);
             for (size_t v = 0; v < r.at.n; v++) { const V3 p = AT(r.at, v); AT(r.at, v) = v3(p.c[0] * 0.97f, 0.002f, 0.2f - p.c[1] * 0.5f + 0.5f); }
+            for (size_t t = 0; t < post.tris.n; t++) { Tri *q = &AT(post.tris, t); const uint32_t x = q->v[1]; q->v[1] = q->v[2]; q->v[2] = x; }      // inside out, which is turned and told
             for (uint32_t k = 0; k < N; k += 6) PUSH(m, r.pin, k * N);
         } else {
             for (int k = 0; k < 9; k++) pole(m, &post, v3((float)k * 0.2f - 0.8f, -1.1f, 0.02f), v3((float)k * 0.2f - 0.7f, 1.1f, 0.03f), 0.02f);
@@ -551,7 +552,8 @@ static int poles(void) {
         }
         if (why || (why = drape_read(m, a[0].file.p, a[0].file.n, false, 1., &f))) { printf("poles %d: %s\n", i, why); bad++; goto next; }
         if (a[0].file.n != a[1].file.n || memcmp(a[0].file.p, a[1].file.p, a[0].file.n)) { printf("poles %d: another on seven threads\n", i); bad++; }
-        for (size_t k = 0; k < a[0].wrong.n; k++) printf("poles %d: %s\n", i, AT(a[0].wrong, k).what);
+        for (size_t k = 0; k < a[0].wrong.n; k++) { printf("poles %d: %s\n", i, AT(a[0].wrong, k).what); told |= strstr(AT(a[0].wrong, k).what, "was inside out") != NULL; }
+        if (told != (i == 1)) { printf("poles %d: %s\n", i, told ? "called inside out" : "inside out, and not told"); bad++; }
         {
             Tris tris = {0}, alone = {0};
             for (size_t t = 0; t < f.tris.n; t++) PUSH(m, tris, AT(f.tris, t));

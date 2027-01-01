@@ -42,7 +42,8 @@ void drape_posts(Mem *mem, const Mesh *body, size_t which, D3 lo, D3 hi, unsigne
         Piece *q = &AT(p, i);
         if (q->faces < 4) continue;
         const double in = fabs(q->in), long_ = dlen(dsub(q->hi, q->lo)), half = 2. * in / most(q->skin, 1e-12);
-        q->is = half > THREAD_ && half < THIN && q->skin * q->skin < LONG_ * in * long_ && !apart_by(lo, hi, q->lo, q->hi, more);
+        // Long for what it is thick, too: a ball or a small box has a way out on every side, and is lain on as all else.
+        q->is = half > THREAD_ && half < THIN && long_ > 8. * half && q->skin * q->skin < LONG_ * in * long_ && !apart_by(lo, hi, q->lo, q->hi, more);
         many += q->is;
         faces += q->is ? q->faces : 0;
     }
@@ -72,7 +73,7 @@ void drape_posts(Mem *mem, const Mesh *body, size_t which, D3 lo, D3 hi, unsigne
             v.v[k] = AT(as, w);
         }
         if (v.v[0] == v.v[1] || v.v[1] == v.v[2] || v.v[2] == v.v[0]) continue;
-        if (q->in < 0.) { const uint32_t x = v.v[1]; v.v[1] = v.v[2]; v.v[2] = x; }
+        if (q->in < 0.) { o->turned = true; const uint32_t x = v.v[1]; v.v[1] = v.v[2]; v.v[2] = x; }
         PUSH(mem, o->tris, v);
     }
     size_t kept = first;

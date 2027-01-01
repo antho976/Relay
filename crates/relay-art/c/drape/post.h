@@ -4,9 +4,9 @@
 #pragma once
 #include "drape/in.h"
 
-/// One of them: of which body, its own faces, how thick and how long, which way from end to end. `through`: it goes through the cloth as that lies now. `with`: the first of those it
+/// One of them: of which body, its own faces, how thick and how long, which way from end to end. `turned`: its faces looked inward, and were turned. `through`: it goes through the cloth as that lies now. `with`: the first of those it
 /// lies against, one against the next: no cloth goes over one and under another of them. `side`: on which side of the cloth they are, for good once it is known: 1 behind its faces, 2 before, 3 past its edge.
-typedef struct { size_t body; D3s at; Tris tris; Edges sides; ClothWall *wall; D3 lo, hi, mid, along; double thick, long_; bool through; uint32_t with; uint8_t side; } DrapePost;
+typedef struct { size_t body; D3s at; Tris tris; Edges sides; ClothWall *wall; D3 lo, hi, mid, along; double thick, long_; bool through, turned; uint32_t with; uint8_t side; } DrapePost;
 LIST(DrapePost, DrapePosts);
 /// Those of a closed body that are in reach of the box `lo`, `hi`, and what is left of it: all of it where there are none, or where there are too many.
 void drape_posts(Mem *m, const Mesh *body, size_t which, D3 lo, D3 hi, unsigned threads, DrapePosts *to, Mesh *rest);
