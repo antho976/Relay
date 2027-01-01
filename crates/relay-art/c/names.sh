@@ -4,6 +4,8 @@
 # One word alone is a clash to come: `room` was, twice. What a file has for itself is `static` and may be called anything.
 cd "$(dirname "$0")" || exit 1
 python3 -I words.py || exit 1
+# And no reason is handed out that lies in memory already given back.
+python3 -I whys.py > /dev/null || { python3 -I whys.py; exit 1; }
 # What an agent reads names every option a call takes, and none that it does not.
 python3 -I told/asked.py || exit 1
 # And what that costs an agent for a usual job stays where it was brought down to.
