@@ -8,13 +8,12 @@ typedef struct { V3 at, along, side, up, ground; float high; } Row;             
 typedef struct {
     Row rows[ROWS];
     float long_, half, deep, clump, curl, wave, phase, fly, under, wide;
-    float broad;        // how much wider it is than hair so long falls together, 0 to 1
     V3 root, tip;
     uint32_t id;
 } Lock;
 LIST(Lock, Locks);
 LIST(size_t, Places);
-typedef struct { const GroomOwn *o; const GroomLocksWith *with; const Bvh *skin; const V3s *up; Locks locks; Ids many, first, counts; Places points; V3s at, color; Floats wide_; Ids beside; V3s round; bool alike; } Work;    // beside: of each lock the BESIDE nearest ones, itself where there are fewer
+typedef struct { const GroomOwn *o; const GroomLocksWith *with; const Bvh *skin; const V3s *up; Locks locks; Ids many, first, counts; Places points; V3s at, color; Floats wide_; Ids beside; V3s round; } Work;    // beside: of each lock the BESIDE nearest ones, itself where there are fewer
 
 static uint32_t dice(uint32_t a, uint32_t b) { uint32_t x = a * 0x9e3779b1u ^ (b + 0x7f4a7c15u) * 0x85ebca6bu; x ^= x >> 15; x *= 0x2c1b3c6du; x ^= x >> 12; return x; }
 static float of_line(const Floats *f, size_t i, float usual) { return f->n ? AT(*f, i) : usual; }
@@ -72,12 +71,7 @@ static void lock_some(void *of, size_t from, size_t to) {
         const V3 *line = SPAN(o->lines, i * o->points, o->points);
         const float long_ = groom_long(line, o->points);
         *l = (Lock){.long_ = long_, .half = 0.5f * of_line(&o->lock, i, withinf(0.12f * long_, 0.004f, 0.05f)), .clump = of_line(&o->clump, i, 0.5f), .curl = of_line(&o->curl, i, 0.f), .wave = of_line(&o->wave, i, mostf(0.4f * long_, 0.01f)),
-            .fly = of_line(&o->fly, i, 0.1f), .under = of_line(&o->under, i, 0.2f), .wide = of_line(&o->wide, i, 8e-5f), .id = dice(w->with->seed, (uint32_t)i)};
-        // One width said for all is that of most: hair falls into slim locks and broad ones. Said one by one they are as their maker has them.
-        const float said = l->half;
-        if (w->alike) l->half *= mix(0.6f, 1.6f, sq(luck_of(l->id, 0, 4)));
-        // Broad is by what was said, or less: a long lock that luck made wider runs out to a point as its neighbours do.
-        l->broad = ease((2.f * leastf(said, l->half) / mostf(long_, 1e-5f) - 0.25f) / 0.35f);
+            .fly = of_line(&o->fly, i, 0.05f), .under = of_line(&o->under, i, 0.2f), .wide = of_line(&o->wide, i, 8e-5f), .id = dice(w->with->seed, (uint32_t)i)};
         l->deep = 0.5f + 0.25f * luck_of(l->id, 0, 2);
         l->phase = TAU_ * luck_of(l->id, 0, 3);
         l->root = o->root.n ? AT(o->root, i) : v3(0.2f, 0.15f, 0.1f);
@@ -109,15 +103,14 @@ static Row row_at(const Lock *l, float u) {
 
 // ---- a hair of it
 /// All that is a hair's own. small, bunch, own: where its small lock, its bunch and itself are, of half the width; to: where its small lock goes off to.
-/// loose: it goes its own way; under: short, below the rest.
-typedef struct { V2 small, bunch, own, to, stray, start; float long_, phase, light, warm, thin, bend, roam, turn; bool loose, under; } Hair;
+typedef struct { V2 small, bunch, own, to, stray, start; float long_, phase, light, warm, thin, bend, roam, turn; bool loose; } Hair;
 static V2 in_disc(uint32_t seed, uint32_t i, uint32_t k) { const float r = sqrtf(luck_of(seed, i, k)), t = TAU_ * luck_of(seed, i, k + 1); return (V2){{r * cosf(t), r * sinf(t)}}; }
 static Hair hair_of(const Lock *l, uint32_t j, float vary) {
     // A narrow lock is of few small ones: each some 7 mm.
     const uint32_t many = (uint32_t)between(place((double)(2.f * l->half / 0.007f)), 2, SMALL), s = (uint32_t)least_of(place((double)(sqrtf(luck_of(l->id, j, 10)) * (float)many)), many - 1);
     const uint32_t b = s * BUNCHES + (uint32_t)least_of(place((double)(luck_of(l->id, j, 11) * (float)BUNCHES)), BUNCHES - 1);
     Hair h = {.small = in_disc(l->id, s, 20), .bunch = in_disc(l->id, b, 24), .own = in_disc(l->id, j, 28), .to = in_disc(l->id, s, 32), .start = in_disc(l->id, j, 36)};
-    const bool under = h.under = luck_of(l->id, j, 40) < l->under;
+    const bool under = luck_of(l->id, j, 40) < l->under;
     h.loose = luck_of(l->id, j, 41) < l->fly;
     h.long_ = (s + 1 == many ? 1.f : 0.60f + 0.36f * luck_of(l->id, s, 42)) * (0.86f + 0.14f * luck_of(l->id, b, 43)) * (1.f - 0.5f * powf(luck_of(l->id, j, 44), 1.4f));
     // What is at the side of a lock ends sooner, so that it runs out to a point.
@@ -137,11 +130,11 @@ static Hair hair_of(const Lock *l, uint32_t j, float vary) {
 }
 /// Where it is beside the middle of its lock a share `u` along that: across and up, metres.
 static V2 beside_at(const Lock *l, const Hair *h, float u) {
-    const float close = l->clump * (h->loose ? 0.45f : 1.f) * (1.f - 0.5f * l->broad);
+    const float close = l->clump * (h->loose ? 0.45f : 1.f);
     // The lock is fullest near its root; its small ones fall together from there on, their bunches a little later.
-    const float whole_ = mix(1.f, 0.58f, l->clump * (1.f - l->broad) * ease(u * 1.1f)), small = mix(0.62f, 0.15f, close * ease(u * 1.15f + 0.05f)), bunch = mix(0.34f, 0.06f, close * ease(u * 1.25f)), swing = sq(u);
+    const float whole_ = mix(1.f, 0.58f, l->clump * ease(u * 1.1f)), small = mix(0.62f, 0.15f, close * ease(u * 1.15f + 0.05f)), bunch = mix(0.34f, 0.06f, close * ease(u * 1.25f)), swing = sq(u);
     V2 o;
-    for (int c = 0; c < 2; c++) o.c[c] = l->half * (whole_ * h->small.c[c] * 0.72f + small * h->bunch.c[c] + bunch * h->own.c[c] + swing * (1.f + 0.8f * l->broad) * h->to.c[c]) + h->stray.c[c] * u * sqrtf(u);
+    for (int c = 0; c < 2; c++) o.c[c] = l->half * (whole_ * h->small.c[c] * 0.72f + small * h->bunch.c[c] + bunch * h->own.c[c] + swing * h->to.c[c]) + h->stray.c[c] * u * sqrtf(u);
     o.c[0] += l->half * 0.10f * h->bend * sinf(3.f * u + 5.f * h->bend);
     o.c[0] += h->roam * ease(3.f * u) * (sinf(h->turn + (4.f + 3.f * h->bend) * u) - sinf(h->turn));
     o.c[1] += 0.6f * h->roam * ease(3.f * u) * sinf(1.7f * h->turn + 5.f * u);
@@ -223,11 +216,7 @@ static void even_some(void *of, size_t from, size_t to) {
         AT(e->out->tip, i) = color[n - 1];
         AT(e->out->up, i) = AT(w->locks, l).rows[0].ground;
         AT(e->out->wide, i) = AT(w->wide_, begin);
-        const Hair h = hair_of(&AT(w->locks, l), j, 0.f);
-        // Under locks that are wide for how long they are lies hair that is of none: on strips of its own it hides the skin where they part.
-        const bool none = h.under && luck_of(AT(w->locks, l).id, j, 69) < AT(w->locks, l).broad;
-        AT(e->out->lock, i) = none ? UINT32_MAX : (uint32_t)l;
-        AT(e->out->ask, i) = none ? 1.2f : 1.f;
+        AT(e->out->lock, i) = (uint32_t)l;
     }
 }
 
@@ -244,8 +233,6 @@ void groom_locks(Mem *m, const GroomOwn *o, const Mesh *skin, const GroomLocksWi
     for (size_t i = 0; i < tris.n; i++) { const Tri3 t = AT(tris, i); AT(up, i) = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]))); }
     Work w = {.o = o, .with = with, .skin = &tree, .up = &up};
     SIZED(&own, w.locks, n);
-    w.alike = n > 1;
-    for (size_t i = 1; i < o->lock.n; i++) w.alike &= AT(o->lock, i) == AT(o->lock, 0);
     share(n, 64, with->threads, lock_some, &w);
     // One that stands off by itself is a spike as thick as it was drawn to be among others: alone it is a wisp.
     Floats lone = {0};
@@ -305,7 +292,7 @@ void groom_locks(Mem *m, const GroomOwn *o, const Mesh *skin, const GroomLocksWi
         for (size_t i = 0; i < w.counts.n; i++) k = most_of(k, AT(w.counts, i));
         GroomHairs *e = &out->even;
         *e = (GroomHairs){.n = k, .full = o->wide.n ? 0.f : 1.f};
-        SIZED(m, e->at, out->many * k); SIZED(m, e->root, out->many); SIZED(m, e->tip, out->many); SIZED(m, e->up, out->many); SIZED(m, e->wide, out->many); SIZED(m, e->lock, out->many); SIZED(m, e->ask, out->many);
+        SIZED(m, e->at, out->many * k); SIZED(m, e->root, out->many); SIZED(m, e->tip, out->many); SIZED(m, e->up, out->many); SIZED(m, e->wide, out->many); SIZED(m, e->lock, out->many);
         share(n, 16, with->threads, even_some, &(Evenly){&w, e});
         out->hairs = (GroomBunch){.counts = w.counts, .at = w.at, .color = w.color, .wide = w.wide_};
     }

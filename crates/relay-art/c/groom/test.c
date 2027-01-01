@@ -386,39 +386,6 @@ static void locked(Mem *m, const Figure *f, const Has *locks_, const GroomWith *
         }
     }
 }
-/// Locks wider than their length falls together have hair under them that is of none, slim ones have not; and of one width said for all each has its own, where each was said it is that.
-static void locks_alike(Mem *m, const Figure *f, const GroomWith *with) {
-    enum { MANY = 40, POINTS = 5 };
-    float line[MANY][POINTS][3], wide[MANY], for_all[MANY] = {0.f};      // how far from their line the hairs of each lie when one width is said
-    for (int k = 0; k < 4; k++) {       // wide; slim; slim, each said; slim with no width said
-        const float long_ = k ? 0.2f : 0.05f;
-        for (int i = 0; i < MANY; i++) {
-            const V3 at = AT(f->mesh.at, (size_t)i * 31);
-            wide[i] = k == 2 && !i ? 0.0301f : 0.03f;
-            for (int q = 0; q < POINTS; q++) { const V3 p = add(at, v3(0.f, -0.25f * long_ * (float)q, 0.f)); for (int c = 0; c < 3; c++) line[i][q][c] = p.c[c]; }
-        }
-        const Has has[] = {{"locks", line, MANY, POINTS, 3, 'f', 4}, {"lock", wide, MANY, 1, 1, 'f', 4}};
-        const Bytes file = arrays(m, has, k == 3 ? 1 : 2);
-        GroomOwn o;
-        GroomLocked l;
-        const char *why = NULL;
-        if (!groom_own_read(m, file.p, file.n, "coat", &o, &why)) bad(why);
-        groom_locks(m, &o, &f->mesh, &(GroomLocksWith){.strands = 8000, .seed = 4, .vary = 0.3f, .threads = with->threads}, &l);
-        size_t none = 0, of[MANY] = {0};
-        float far[MANY] = {0.f};
-        for (size_t i = 0; i < l.even.lock.n; i++) {
-            const uint32_t to = AT(l.even.lock, i);
-            if (to == UINT32_MAX) { none++; continue; }
-            const V3 d = sub(AT(l.even.at, i * l.even.n + l.even.n / 4), v3(line[to][1][0], line[to][1][1], line[to][1][2]));
-            SPOT(far, to) += fabsf(d.c[0]);
-            SPOT(of, to)++;
-        }
-        if (k ? none > 0 : none * 20 < l.many || none * 2 > l.many) bad("hair under wide locks that is of no lock: none of it, or too much; or under slim ones");
-        float lo = FLT_MAX, hi = 0.f;
-        for (int i = 1; i < MANY; i++) { const float x = of[i] > 20 ? far[i] / (float)of[i] : 0.f; if (k == 2 && x > 0.f && for_all[i] > 0.f) { lo = leastf(lo, for_all[i] / x); hi = mostf(hi, for_all[i] / x); } else if (k == 1) for_all[i] = x; }
-        if (k == 2 && !(hi > 1.4f * lo)) { fprintf(stderr, "%g to %g\n", (double)lo, (double)hi); bad("locks of one width said for all are all alike, or those said one by one are not as they were said"); }
-    }
-}
 /// Bodies of lines side by side: a curtain, a tail with its last line on its first, a coil that winds, two that are nothing, one whose lines lie in no order and one that has a line
 /// from its tip to its root. Every number is one, no more triangles than were asked for, and one thread lays them as many do.
 static void swathed(Mem *m, const Figure *f, const GroomWith *with) {
@@ -555,7 +522,6 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     if (groom_grow(m, &r, f, f, h, &mine, &g, &why) || !strstr(why, "does not lie on the figure")) bad("a skin elsewhere");
     const Has locks_ = {"locks", lines, 6, 5, 3, 'f', 4};
     locked(m, f, &locks_, with);
-    locks_alike(m, f, with);
     swathed(m, f, with);
     Floats worse = {0};
     for (size_t i = 0; i < n; i++) PUSH(m, worse, i == 7 ? NAN : i == 9 ? 20.f : 0.01f);
