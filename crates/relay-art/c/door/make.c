@@ -35,14 +35,43 @@ static const char *gapes(Door *d) {
     return all;
 }
 
-typedef struct { const Bvh *tree; const Mesh *of; const Ids *first; Ids face; Ids pface; V3s pw; } Whence;
+/// One of the meshes as the line lays it down, moved, turned over, one copy of many; `half`: only what of it lies on that side of `axis` was taken, 0 all.
+typedef struct { uint32_t in; Xf xf; int half; uint32_t axis; } Stand;
+LIST(Stand, Stands);
+enum { STANDS_MOST = 20000 };
+static void stands(Mem *m, const RShape *s, const Xf *lies, int half, uint32_t axis, size_t ins, Stands *out) {
+    if (s->is != R_SHAPE_SOLID || out->n > STANDS_MOST) return;
+    const RSolid *o = s->solid;
+    switch (o->is) {
+        case SOLID_MOVED: { const Xf x = xf_after(lies, &o->moved.xf); stands(m, &o->moved.of, &x, half, axis, ins, out); return; }
+        case SOLID_MIX: stands(m, &o->mix.of, lies, half, axis, ins, out); for (size_t i = 0; i < o->mix.with.n; i++) stands(m, &o->mix.with.p[i], lies, half, axis, ins, out); return;
+        case SOLID_FILE: for (size_t i = 0; i < ins; i++) if (recipe_is(o->file.path, make_say(m, "door:%zu.glb", i))) PUSH(m, *out, ((Stand){(uint32_t)i, *lies, half, axis})); return;
+        case SOLID_MODEL:
+            if (o->model->is == R_OP_COPIES) for (size_t i = 0; i < o->model->copies.at.n; i++) {
+                const Xf x = xf_after(lies, &o->model->copies.at.p[i].b);
+                if (o->model->copies.at.p[i].a < o->model->copies.of.n) stands(m, &o->model->copies.of.p[o->model->copies.at.p[i].a], &x, half, axis, ins, out);
+            }
+            if (o->model->is == R_OP_HALVES && o->model->halves.axis < 3) {
+                D3 by = d3(1., 1., 1.);
+                by.c[o->model->halves.axis] = -1.;
+                const Xf over = xf_scale(by), x = xf_after(lies, &over);
+                stands(m, &o->model->halves.of, lies, o->model->halves.keep, o->model->halves.axis, ins, out);
+                stands(m, &o->model->halves.of, &x, o->model->halves.keep, o->model->halves.axis, ins, out);
+            }
+            return;
+        default: return;
+    }
+}
+
+typedef struct { const Bvh *tree; const Mesh *of; Ids src; Ids by; Ids face; Ids pface; Ids pby; V3s pw; } Whence;
 static uint32_t of_tree(const Whence *w, V3 p, V3 *at) { Near n; if (!bvh_nearest(w->tree, p, FLT_MAX, &n)) return UINT32_MAX; *at = n.at; return n.tri; }
 static void faces_some(void *of, size_t from, size_t to) {
     Whence *w = of;
     for (size_t f = from; f < to; f++) {
         V3 p = v3(0.f, 0.f, 0.f), at;
         for (size_t k = 0; k < 3; k++) p = add(p, AT(w->of->at, AT(w->of->corners, f * 3 + k)));
-        AT(w->face, f) = of_tree(w, mul(p, 1.f / 3.f), &at);
+        const uint32_t t = of_tree(w, mul(p, 1.f / 3.f), &at);
+        AT(w->face, f) = t == UINT32_MAX ? t : AT(w->src, t);
     }
 }
 static void points_some(void *of, size_t from, size_t to) {
@@ -56,28 +85,63 @@ static void points_some(void *of, size_t from, size_t to) {
             const float aa = dot(a, a), ab = dot(a, b), bb = dot(b, b), ca = dot(c, a), cb = dot(c, b), all = aa * bb - ab * ab;
             if (all > 0.f) { const float u = withinf((bb * ca - ab * cb) / all, 0.f, 1.f), v_ = withinf((aa * cb - ab * ca) / all, 0.f, 1.f - u); o = v3(1.f - u - v_, u, v_); }
         }
-        AT(w->pface, v) = t;
+        AT(w->pface, v) = t == UINT32_MAX ? t : AT(w->src, t);
+        AT(w->pby, v) = t == UINT32_MAX ? 0 : AT(w->by, t);
         AT(w->pw, v) = o;
     }
 }
+/// How often `one` stands in `is`, copy after copy with nothing welded, its triangles as they were or all turned over; 0: it is no such thing.
+static size_t copies_of(const Mesh *one, const Mesh *is, bool *over) {
+    const size_t n = one->at.n, k = n ? is->at.n / n : 0, c = one->corners.n;
+    if (!k || k * n != is->at.n || k * c != is->corners.n) return 0;
+    for (int way = 0; way < 2; way++) {
+        bool same = true;
+        for (size_t i = 0; i < is->corners.n && same; i++) { const size_t f = i % c; same = is->corners.p[i] == one->corners.p[way ? f / 3 * 3 + 2 - f % 3 : f] + i / c * n; }
+        if (same) { *over = way; return k; }
+    }
+    return 0;
+}
 /// Of each triangle and point of `is` the triangle it lies on or came of, those of all meshes handed in counted through; of a point its share of that
-/// one's corners.
-static void whence(Door *d, const Mesh *is) {
+/// one's corners. `s`, or NULL: the shape it is, for a copy lies elsewhere than what it is a copy of; how each lies is answered too.
+static void whence(Door *d, const Mesh *is, const RShape *s) {
     Mem *m = d->m;
     Tri3s all = {0};
-    size_t many = 0;
-    for (size_t i = 0; i < d->in.n; i++) many += faces_of(&d->in.p[i].mesh);
+    Stands lies = {0};
+    const Xf none = xf_none();
+    if (s) stands(m, s, &none, 0, 0, d->in.n, &lies);
+    if (lies.n > STANDS_MOST) lies.n = 0;
+    // What no step above leads to lies as it is.
+    const size_t known = lies.n;
+    for (size_t i = 0; i < d->in.n; i++) { bool has = false; for (size_t k = 0; k < known && !has; k++) has = lies.p[k].in == i; if (!has) PUSH(m, lies, ((Stand){(uint32_t)i, none, 0, 0})); }
     const Mesh *one = &d->in.p[0].mesh;
     Whence w = {.of = is};
     const size_t faces = is->corners.n / 3;
-    SIZED(m, w.face, faces); SIZED(m, w.pface, is->at.n); SIZED(m, w.pw, is->at.n);
-    if (d->in.n == 1 && one->at.n == is->at.n && one->corners.n == is->corners.n && !memcmp(one->corners.p, is->corners.p, is->corners.n * 4)) {
-        // Moved, bent, roughened: each is still itself.
-        for (size_t f = 0; f < faces; f++) { w.face.p[f] = (uint32_t)f; for (size_t k = 0; k < 3; k++) { const uint32_t v = is->corners.p[f * 3 + k]; AT(w.pface, v) = (uint32_t)f; AT(w.pw, v) = v3(k == 0 ? 1.f : 0.f, k == 1 ? 1.f : 0.f, k == 2 ? 1.f : 0.f); } }
+    SIZED(m, w.face, faces); SIZED(m, w.pface, is->at.n); SIZED(m, w.pby, is->at.n); SIZED(m, w.pw, is->at.n);
+    bool over = false, sure = true;
+    const size_t many = d->in.n == 1 ? copies_of(one, is, &over) : 0;
+    if (many) {
+        // Moved, bent, roughened, one after another: each is still itself.
+        const size_t mine = faces_of(one);
+        sure = many == lies.n && !lies.p[0].half;
+        for (size_t f = 0; f < faces; f++) {
+            w.face.p[f] = (uint32_t)(f % mine);
+            for (size_t k = 0; k < 3; k++) { const uint32_t v = is->corners.p[f * 3 + k]; const size_t c = over ? 2 - k : k; AT(w.pface, v) = (uint32_t)(f % mine); AT(w.pby, v) = (uint32_t)(f / mine); AT(w.pw, v) = v3(c == 0 ? 1.f : 0.f, c == 1 ? 1.f : 0.f, c == 2 ? 1.f : 0.f); }
+        }
     } else {
-        SIZED(m, all, many);
-        size_t at = 0;
-        for (size_t i = 0; i < d->in.n; i++) { const Mesh *x = &d->in.p[i].mesh; for (size_t f = 0; f < faces_of(x); f++, at++) for (size_t k = 0; k < 3; k++) all.p[at].p[k] = AT(x->at, AT(x->corners, f * 3 + k)); }
+        Ids from = {0};
+        uint32_t at = 0;
+        for (size_t i = 0; i < d->in.n; i++) { PUSH(m, from, at); at += (uint32_t)faces_of(&d->in.p[i].mesh); }
+        for (size_t i = 0; i < lies.n; i++) {
+            const Stand *l = &lies.p[i];
+            const Mesh *x = &d->in.p[l->in].mesh;
+            const bool still = !memcmp(&l->xf, &none, sizeof none);
+            for (size_t f = 0; f < faces_of(x); f++) {
+                Tri3 t;
+                bool on = !l->half;
+                for (size_t k = 0; k < 3; k++) { const V3 p = AT(x->at, AT(x->corners, f * 3 + k)); on |= l->half && p.c[l->axis] * (float)l->half > 0.f; t.p[k] = still ? p : xf_point(&l->xf, p); }
+                if (on) { PUSH(m, all, t); PUSH(m, w.src, AT(from, l->in) + (uint32_t)f); PUSH(m, w.by, (uint32_t)i); }
+            }
+        }
         const Bvh tree = bvh_on(m, all, d->threads);
         w.tree = &tree;
         share(faces, 1024, d->threads, faces_some, &w);
@@ -86,6 +150,12 @@ static void whence(Door *d, const Mesh *is) {
     door_give(d, "from", w.face.p, faces, 1, 1, 'u', 4);
     door_give(d, "pfrom", w.pface.p, is->at.n, 1, 1, 'u', 4);
     door_give(d, "pshare", w.pw.p, is->at.n, 1, 3, 'f', 4);
+    if (!sure) return;
+    door_give(d, "pby", w.pby.p, is->at.n, 1, 1, 'u', 4);
+    LIST(Xf, Xfs);
+    Xfs how = {0};
+    for (size_t i = 0; i < lies.n; i++) PUSH(m, how, lies.p[i].xf);
+    door_give(d, "lies", how.p, how.n, 3, 4, 'f', 8);
 }
 
 /// A mesh with fewer triangles, more of them left where its `keep`, a number a point if it has any, is higher.
@@ -123,7 +193,7 @@ const char *door_fewer(Door *d) {
         door_slim(&all, d->threads);
     }
     door_give_mesh(d, &all);
-    whence(d, &all);
+    whence(d, &all, NULL);
     return NULL;
 }
 
@@ -225,6 +295,6 @@ const char *door_make(Door *d) {
     if (jot_yes(jot_get(d->req, "slim"))) door_slim(&all, d->threads);
     door_give_mesh(d, &all);
     for (size_t i = 0; i < mats.n; i++) door_note(d, "mats", mats.p[i]);
-    if (jot_yes(jot_get(d->req, "whence")) && d->in.n) whence(d, &all);
+    if (jot_yes(jot_get(d->req, "whence")) && d->in.n) whence(d, &all, a->parts.n == 1 ? &a->parts.p[0].shape : NULL);
     return NULL;
 }

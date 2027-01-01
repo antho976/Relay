@@ -90,6 +90,10 @@ def ask(op, **options):
     """Any call of the program (view, check, query, rig, film, render, build ..), its options as they are there; the answer as a dict. Where it takes a file, a Mesh or
     ra.npz(..) goes too; the arrays of an .npz it then answers with are under "arrays"."""
     files, names = [], {}
+    if isinstance(m := options.get("path"), Mesh) and m.bones is not None and op not in ("settle", "rays", "door"):
+        # Arrays alone have no bones.
+        a = m._filed(lambda p: ask(op, **{**options, "path": p}), None, True, m.clips, None)
+        return {k: re.sub(r"\bSK_in\d+-\d+-\d+", "SK_Mesh", x) if isinstance(x, str) and k not in ("path", "out", "preview") else x for k, x in a.items()}
 
     def file(x):
         if isinstance(x, (Mesh, npz)):
@@ -562,6 +566,8 @@ def _make(parts, mat, keep, whole):
         _gone(named)
     if "mesh" in a:
         return a["mesh"]
+    if whole and "a.add(m" in text and (has := next((m for m in held if m.bones is not None or m.shapes), None)) is not None:
+        _shown({"wrong": [f"a.add(): {', '.join(has.mats)} has bones or shapes, and what an asset's call gives has none. Fix: rig() and m.shapes after it"]})
     return _made(a, parts, held, mat, keep, whole)
 
 
@@ -573,8 +579,10 @@ def _made(a, parts, held, mat, keep, whole):
         o.uv = g["uv"]
     if a.get("wrong"):
         o.told = _shown({"wrong": a["wrong"]})
+    if keep and len(held) == 1 and any(isinstance(x, str) and ".fewer(" in x for x in parts):
+        o.__dict__["_came"] = g["from"].reshape(-1)
     if keep and held:
-        o._from(held, g["from"].reshape(-1), g["pfrom"].reshape(-1), g["pshare"], mat)
+        o._from(held, g["from"].reshape(-1), g["pfrom"].reshape(-1), g["pshare"], mat, (g["pby"].reshape(-1), g["lies"]) if "lies" in g else None, next((x.strip(".()") for x in parts if isinstance(x, str) and x.strip(".()")), ""))
     return o
 
 
@@ -660,7 +668,17 @@ class _Edit:
         return lambda *a, **k: _Edit(*self._p, "." + name, *_args(a, k))
 
     def done(self, mat=None):
-        return _make(self._p, mat, True, False)
+        o = _make(self._p, mat, True, False)
+        m = next((p for p in self._p if isinstance(p, Mesh)), None)
+        if m is not None and len(o.f) < .5 * len(m.f) and not {".delete", ".take", ".dissolve", ".weld", ".merge"} & {p for p in self._p if isinstance(p, str)}:
+            # Points with nothing but flat round them carry no form: dense() makes them, and edit() takes what lies flat as one face.
+            a = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]).astype(np.float64)
+            k, n = m.f.reshape(-1), np.zeros((len(m.v), 3))
+            np.add.at(n, k, np.repeat(a, 3, 0))
+            flat = np.linalg.norm(n, axis=1) > .99999 * np.bincount(k, np.repeat(np.linalg.norm(a, axis=1), 3), len(m.v))
+            if flat.sum() > .5 * len(m.v):
+                o.told = _shown({**getattr(o, "told", {}), "wrong": [*getattr(o, "told", {}).get("wrong", ()), f"edit: triangles that lie flat side by side are one face to it: {len(m.f)} came back as {len(o.f)}, and what dense() made is gone. Fix: dense() after .done()"]})
+        return o
 
 
 def _turn_words(x):
@@ -828,7 +846,8 @@ class Mesh:
         self.mats = [mat] if isinstance(mat, str) else list(mats or [])
         self.mat = np.zeros(len(self.f), np.int64) if isinstance(mat, str) else np.asarray(mat)
         self.bones, self.joints, self.weights = bones, joints, weights
-        self.clips = {}     # of what was read, as clips= of write() takes them
+        self.clips = {}     # as clips= of write() takes them, which writes these where it is given none: those of a file that was read, or your own
+        self.lent = {}      # those of them that are a body's this one was hung on: to move by, not to be written again
         self.shapes = {}    # what write() takes as shapes=: how far each point goes, (n, 3), or (2, n, 3), half way and all the way
         self.looks = {}     # what its materials are, as mats of write(): of what brings its own along, such as strands
         self.told = {}      # what was said of the last job that made this
@@ -915,8 +934,15 @@ class Mesh:
         o.__dict__.update(new)
         return o
 
+    def _tell(self, says):
+        self.told = {**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [says]})["wrong"]]}
+
+    def _own_clips(self):
+        return {n: c for n, c in self.clips.items() if self.lent.get(n) is not c} if self.bones is not None else {}
+
     def __add__(self, other):
-        """Both in one mesh, as they lie: nothing is cut or welded, so open sheets go too. Where one has uv, n or c the other gets its own: 0, by its form, white."""
+        """Both in one mesh, as they lie: nothing is cut or welded, so open sheets go too. Where one has uv, n or c the other gets its own: 0, by its form, white. Of two with bones, such as a
+        half and its mirror(), those that have one name and place are one."""
         if not isinstance(other, Mesh):
             return NotImplemented
         two = [self.right(), other.right()]
@@ -924,7 +950,7 @@ class Mesh:
         if len(boned) == 1:
             raise Wrong("one of them has bones and the other has none", "body + other.hung(body): its loose pieces each go with the skin under them; whole=False for clothes")
         if boned and boned[0].bones.names != boned[1].bones.names:
-            raise Wrong("each of them has other bones", "one.hung(other) gives it those of the other")
+            two = _one_skeleton(*two)
         names = list(dict.fromkeys(self.mats + other.mats))
         o = Mesh(np.concatenate([m.v for m in two]), np.concatenate([two[0].f.astype(np.int64), two[1].f.astype(np.int64) + len(self.v)]),
                  mat=np.concatenate([np.array([names.index(x) for x in m.mats])[m.mat] for m in two]), mats=names)
@@ -936,7 +962,8 @@ class Mesh:
             o.c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in two])
         if boned:
             wide = max(np.shape(m.weights)[1] for m in two)
-            o.bones, o.clips = self.bones, {**other.clips, **self.clips}
+            o.bones, o.clips = two[0].bones, {**two[1].clips, **two[0].clips}
+            o.lent = {n: c for n, c in o.clips.items() if not any(n in m._own_clips() for m in two)}
             o.joints, o.weights = (np.concatenate([np.pad(np.asarray(x), ((0, 0), (0, wide - np.shape(x)[1]))) for x in y]) for y in ([m.joints for m in two], [m.weights for m in two]))
         for n in dict.fromkeys([*self.shapes, *other.shapes]):
             o.shapes[n] = np.concatenate([_two(m.shapes[n], n, len(m.v)) if n in m.shapes else np.zeros((2, len(m.v), 3), np.float32) for m in two], 1)
@@ -964,12 +991,12 @@ class Mesh:
             if on.bones is None or whole not in on.bones.names:
                 near = difflib.get_close_matches(whole, on.bones.names if on.bones else (), 4, .3)
                 raise Wrong(f"hung: there is no bone {whole}" + (f"; near it: {', '.join(near)}" if near else ""))
-            o = self.copy(bones=on.bones, clips=on.clips)
+            o = self.copy(bones=on.bones, clips=on.clips, lent=dict(on.clips))
             o.joints, o.weights = np.full((len(self.v), 4), on.bones.names.index(whole)), np.tile(np.float32([1, 0, 0, 0]), (len(self.v), 1))
             return o if loose is None else _swings(o, on, loose, stiff)
         g = _job("hung", [on._arrays(), self._arrays()], whole=bool(whole), strips=_strips)["arrays"]
         c = np.asarray(on.f)[g["tri"].reshape(-1)]
-        o = self.copy(bones=on.bones, clips=on.clips)
+        o = self.copy(bones=on.bones, clips=on.clips, lent=dict(on.clips))
         if on.bones is not None:
             o.joints, o.weights = _most(np.asarray(on.joints)[c].reshape(len(c), -1), (np.asarray(on.weights)[c] * g["share"][..., None]).reshape(len(c), -1))
         if not whole and on.bones is not None:
@@ -1036,8 +1063,17 @@ class Mesh:
             some = True
         return {"hue": o} if some else {}
 
-    def _from(self, held, faces, points, share, mat):
-        """What the meshes this was made of had, by the triangle each of its own came of."""
+    def _has(self, of, corners, share):
+        """What `of` holds by point, at places on it: which corners, and how much of each. Bones, clips, shapes."""
+        if of.bones is not None:
+            self.bones, self.clips, self.lent = of.bones, dict(of.clips), dict(of.lent)
+            self.joints, self.weights = _most(np.asarray(of.joints)[corners].reshape(len(corners), -1), (np.asarray(of.weights)[corners] * share[..., None]).reshape(len(corners), -1))
+        for n, x in of.shapes.items():
+            self.shapes[n] = np.einsum("nk,snkj->snj", share, _two(x, n, len(of.v))[:, corners]).astype(np.float32)
+        return self
+
+    def _from(self, held, faces, points, share, mat, lies=None, call=""):
+        """What the meshes this was made of had, by the triangle each of its own came of. lies: by point which copy it is of, and how each of those was moved, (k, 3, 4)."""
         at = np.cumsum([0] + [len(m.f) for m in held])
         names = list(dict.fromkeys(n for m in held for n in m.mats)) if mat is None else self.mats
         if mat is None:
@@ -1047,26 +1083,58 @@ class Mesh:
         base = np.cumsum([0] + [len(m.v) for m in held])
         corners = np.concatenate([m.f + b for m, b in zip(held, base)])[points]
         self.whence = (corners, share)
-        for n in dict.fromkeys(n for m in held for n in m.shapes):
-            x = np.concatenate([_two(m.shapes[n], n, len(m.v)) if n in m.shapes else np.zeros((2, len(m.v), 3), np.float32) for m in held], 1)
-            self.shapes[n] = np.einsum("nk,snkj->snj", share, x[:, corners]).astype(np.float32)
         if any(m.c is not None for m in held):
             bare = [", ".join(m.mats) for i, m in enumerate(held) if m.c is None and ((faces >= at[i]) & (faces < at[i + 1])).any()]
             if bare:
                 _shown({"wrong": [f"c: {'; '.join(dict.fromkeys(bare))} came without colours to what has them, and is white. Fix: c= for each, as (n, 3) or one colour"]})
             c = np.concatenate([m._shades() if m.c is not None else np.full((len(m.v), 3), 255, np.uint8) for m in held])
             self.c = np.rint((c[corners] * share[..., None]).sum(1)).astype(np.uint8)
-        if held[0].bones is not None:
-            # Of the first mesh alone: another's points go with its nearest.
-            one = held[0]
-            own = points < at[1]
-            j, w = np.zeros((len(points), 12), np.int64), np.zeros((len(points), 12), np.float32)
-            k = np.where(own[:, None], corners, 0)
-            j[:], w[:] = np.asarray(one.joints)[k].reshape(-1, 12), (np.asarray(one.weights)[k] * share[..., None]).reshape(-1, 12)
-            if not own.all():
-                raise Wrong("a mesh with bones was joined with one that has none", "put them together first, then ask for bones")
-            self.joints, self.weights = _most(j, w)
-            self.bones = one.bones
+        one, own, tool = held[0], points < at[1], call in ("cut", "keep")
+        if not any(m.bones is not None or m.shapes or m.hairs or m.sways for m in held[:1 if tool else None]):
+            return
+        if not own.all() and tool:
+            # What a saw laid bare goes with the skin beside it.
+            new = self.v[~own].astype(np.float32)
+            new = np.concatenate([new, new[:1].repeat(-len(new) % 3, 0)])
+            g = _job("hung", [one._arrays(), {"v": new, "f": np.arange(len(new), dtype=np.uint32).reshape(-1, 3)}], whole=False, strips=False)["arrays"]
+            corners, share, few = corners.copy(), share.copy(), (~own).sum()
+            corners[~own], share[~own] = np.asarray(one.f)[g["tri"].reshape(-1)[:few]], g["share"].reshape(-1, 3)[:few]
+        by, how = lies or (np.zeros(len(points), np.int64), np.eye(4)[None, :3])
+        for n in dict.fromkeys(n for m in held[:1 if tool else None] for n in m.shapes):
+            x = np.concatenate([_two(m.shapes[n], n, len(m.v)) if n in m.shapes else np.zeros((2, len(m.v), 3), np.float32) for m in held], 1)
+            self.shapes[n] = np.einsum("nij,nk,snkj->sni", how[by][:, :, :3], share, x[:, corners], optimize=True).astype(np.float32)
+        which = np.unique(by[own])
+        if one.bones is not None:
+            if not own.all() and not tool:
+                raise Wrong(f"{call}: {', '.join(one.mats)} has bones, and what it is joined with has none", "body + horn.hung(body), each as it is; or join first, and rig() after it")
+            self._has(one.copy(shapes={}), corners, share)
+        elif lost := [", ".join(m.mats) for m in held if m.bones is not None] if not tool else ():
+            self._tell(f"{call}: {'; '.join(lost)} has bones, and what comes has none. Fix: join first, and rig() after it; or body + horn.hung(body)")
+        if held[0].sways:
+            self._tell(f"{call}: what swings of it, by hung(loose=), does not come along. Fix: hung() after it")
+        if len(which) > 1 or len(own) > 2 * len(one.v) and lies is None:
+            if one.bones is not None or one.hairs:
+                self._tell(f"{call}: its copies all hang on the one set of bones, which stands as it did" + (", and have no hairs of their own" if one.hairs else "") + ". Fix: bones, and hair, after it")
+            return
+        put = how[which[0]] if len(which) else np.eye(4)[:3]
+        if (put != np.eye(4)[:3]).any():
+            size = abs(np.linalg.det(put[:, :3])) ** (1 / 3)
+            self.hairs = [{**h, "hair_at": (_f64(h["hair_at"]) @ put[:, :3].T + put[:, 3]).astype(np.float32), "hair_wide": np.asarray(h["hair_wide"]) * np.float32(size)} for h in one.hairs]
+            if one.bones is not None or self.shapes:
+                _put(self, put)
+            return
+        self.hairs = list(one.hairs)
+        if call in ("", "fewer", "remesh", "retopo") and len(self.f) < len(one.f):
+            self._thinned(one, call or "fewer")
+        # Bent, or drawn out: nobody knows where its bones would be then. A little to and fro is the skin's own.
+        way, most_ = self.v - np.einsum("nk,nkj->nj", share, _f64(one.v)[np.where(own[:, None], corners, 0)]), 0.
+        lead = np.where(np.asarray(self.weights).max(1) > .5, np.take_along_axis(np.asarray(self.joints), np.asarray(self.weights).argmax(1)[:, None], 1)[:, 0], -1) if self.bones is not None else np.zeros(len(way), np.int64)
+        for b in np.unique(lead[lead >= 0]):
+            on = (lead == b) & own
+            if on.sum() > .02 * len(on) and (far := float(np.linalg.norm(np.median(way[on], 0)))) > most_:
+                most_, where = far, b
+        if most_ > .03 * np.linalg.norm(np.ptp(_f64(one.v), axis=0)):
+            self._tell(f"{call}: the skin {f'at {self.bones.names[where]} ' if self.bones is not None else ''}went {most_:.2g} m, and {'its bones stand where they stood' if self.bones is not None else 'its shapes go the ways they went'}. Fix: {call}() first, and {'rig()' if self.bones is not None else 'm.shapes'} after it")
 
     def carried(self, x):
         """Numbers at the points of the mesh this was made of (of several: one after another), at the points of this one."""
@@ -1078,6 +1146,34 @@ class Mesh:
 
     def __dir__(self):
         return sorted({*super().__dir__(), *_CALLS.get("m", "").split()})
+
+    def bounds(self):
+        """((x, y, z), (x, y, z)), to place others by."""
+        v = _f64(self.v)[np.unique(self.f)]
+        return tuple(v.min(0).tolist()), tuple(v.max(0).tolist())
+
+    def on(self, at, way=(0, 0, -1)):
+        """Where a ray from `at` along `way` meets it first: p.at, p.n square to it, and p.point((0, 0, .01)) 1 cm off it, z out and y up; refused where it meets nothing."""
+        at, way = _f64(at).reshape(-1), _f64(way).reshape(-1)
+        if at.shape != (3,) or way.shape != (3,) or not np.isfinite([at, way]).all() or not np.linalg.norm(way) > 0:
+            raise Wrong("on: at is a place, (x, y, z), and way where the ray goes from there", "m.on((0, 0, 9))")
+        way = way / np.linalg.norm(way)
+        a, b, c = (_f64(self.v)[self.f[:, k]] - at for k in range(3))
+        u, v, w = ((np.cross(x, y) @ way) for x, y in ((b, c), (c, a), (a, b)))
+        all_ = u + v + w
+        hit = np.flatnonzero((np.minimum(np.minimum(u, v), w) >= 0) != (np.maximum(np.maximum(u, v), w) <= 0))
+        t = np.einsum("ij,ij->i", (a[hit] * u[hit, None] + b[hit] * v[hit, None] + c[hit] * w[hit, None]) / all_[hit, None], np.broadcast_to(way, (len(hit), 3)))
+        if not (t >= 0).any():
+            raise Wrong(f"on: from {at.round(3).tolist()} along {way.round(2).tolist()} nothing of it is met", f"it lies from {np.round(self.bounds()[0], 3).tolist()} to {np.round(self.bounds()[1], 3).tolist()}")
+        k = np.where(t >= 0, t, np.inf).argmin()
+        i, p = hit[k], at + t[k] * way
+        z = np.cross(b[i] - a[i], c[i] - a[i])
+        z /= np.linalg.norm(z)
+        y = np.eye(3)[2 if abs(z[2]) < .99 else 1]
+        y = y - y @ z * z
+        y /= np.linalg.norm(y)
+        turn = np.stack([np.cross(y, z), y, z])
+        return types.SimpleNamespace(at=p, n=z, point=lambda q: p + _f64(q) @ turn)
 
     def edit(self):
         """Its faces and edges, chosen and changed one call after another, as spec("edit") has them; .done() makes the mesh: m.edit().extrude("top", by=.1, name="neck").bevel("neck.rim", .004).done()"""
@@ -1102,6 +1198,7 @@ class Mesh:
         old: 0 broken today .. 1 long ago, worn round. rough: 1 as it mostly is, 0.3 nearly even, 2 wild; seed: another break; fine: metres between its points.
         o.broken: 1 by point where the break is, o.core: 1 where that is bone or dentine, for your paint; colours it has go on over the break so: paler within, old ones dark. An open root stays open.
         of="stone", or grain="x": as a solid's snap, of stone and of wood."""
+        self.right()
         known = {"claw": ("claw", "talon", "hoof", "beak", "nail"), "horn": ("horn", "antler"), "tooth": ("tooth", "teeth", "fang", "tusk", "ivory"), "bone": ("bone", "skull", "rib")}
         at, way = _f64(at).reshape(-1), _f64(way).reshape(-1)
         if at.shape != (3,) or way.shape != (3,) or not np.isfinite([at, way]).all() or not np.linalg.norm(way) > 0:
@@ -1207,7 +1304,7 @@ class Mesh:
                 k = np.bincount(hole)
                 c_ = np.stack([np.bincount(hole, v[e[:, 0], i]) for i in range(3)], 1) / k[:, None]
                 lid = np.stack([e[:, 1], e[:, 0], len(self.v) + hole], 1)
-                one_ = one_.copy(v=np.concatenate([self.v, np.asarray(c_, self.v.dtype)]), f=np.concatenate([one_.f, lid]), mat=np.concatenate([np.asarray(one_.mat), np.full(len(lid), len(one_.mats))]), n=None, shapes={}, **{"c": None if self.c is None else np.concatenate([self.c, self.c[:1].repeat(len(k), 0)]), "uv": None if one_.uv is None else np.concatenate([one_.uv, np.zeros((len(lid), 3, 2), one_.uv.dtype)])})
+                one_ = one_.copy(v=np.concatenate([self.v, np.asarray(c_, self.v.dtype)]), f=np.concatenate([one_.f, lid]), mat=np.concatenate([np.asarray(one_.mat), np.full(len(lid), len(one_.mats))]), n=None, shapes={m_: np.concatenate([_two(x, m_, len(self.v)), np.zeros((2, len(k), 3), np.float32)], 1) for m_, x in self.shapes.items()}, **{"c": None if self.c is None else np.concatenate([self.c, self.c[:1].repeat(len(k), 0)]), "uv": None if one_.uv is None else np.concatenate([one_.uv, np.zeros((len(lid), 3, 2), one_.uv.dtype)])})
                 one_.mats = [*one_.mats, "Lid_"]
         o = _make([one_, ".cut(", block, ")"], mat, True, False)
         if "Lid_" in o.mats:
@@ -1269,6 +1366,12 @@ class Mesh:
         bend stays. far: metres that an outline may be off to be taken, a 16th of its size as a rule; fine: the smallest bend, a 10th (finer takes in the outline's own noise, as lumps). .told says how far off it was and is."""
         r = _job("drawn", [self._arrays("mat")], photos=[str(p) for p in photos], far=far, fine=fine)
         o = self.copy(v=r["arrays"]["v"], n=None)
+        # A right model that stands beside where the photos have it is bent all the same, and no more right.
+        d = _f64(o.v) - _f64(self.v)
+        way, all_ = np.median(d, 0), float(np.sqrt((d ** 2).sum(1).mean()))
+        if np.linalg.norm(way) > .6 * all_ and all_ > .01 * np.linalg.norm(np.ptp(_f64(self.v), axis=0)):
+            r["wrong"] = [*r.get("wrong", ()), f"drawn_to: most of this was one way, {np.round(way * 1e3, 1).tolist()} mm: the model stands beside where the photos have it, and was bent to reach there. "
+                                               "Fix: m.move() it to where match has its points, and then drawn_to(); y = 0 is their middle unless one of them was given its y"]
         o.told = _shown({k: r[k] for k in ("off", "wrong") if k in r})
         return o
 
@@ -1285,6 +1388,8 @@ class Mesh:
         by = np.asarray(size, np.float64)
         if by.shape not in ((), (len(self.v),)) or not np.isfinite(by).all() or by.min() < 0 or not by.max() > 0:
             raise Wrong(f"smooth({size!r}): how fine a form goes is in metres, over 0" if by.ndim == 0 else f"smooth: size is {by.shape}, and it is metres, one or for each of its {len(self.v)} points, over 0 somewhere", "smooth(.01) takes off what is finer than a centimetre")
+        if by.max() > (wide := float(np.ptp(_f64(self.v), axis=0).max())):
+            raise Wrong(f"smooth({by.max():g}): on a mesh that is {by.max():g} m, and it is {wide:.3g} m itself: nothing of it would be left", f"smooth({wide / 50:.1g}): what is finer than that goes; a solid's steps are m.edit().smooth(1).done()")
         by, size = by if by.ndim else None, by.max()
         v, f = self.v.astype(np.float64), self.f
         _, one, to = np.unique(v, axis=0, return_index=True, return_inverse=True)      # one point where corners meet
@@ -1352,7 +1457,8 @@ class Mesh:
         if saw := _sawn("fewer", self):
             _shown({"wrong": [saw]})
         if keep is None and (k.keys() - {"mat"} or error is not None or tris is None or not 4 <= tris < len(self.f) or self.uv is not None or self.n is not None):
-            return self.__getattr__("fewer")(**said_, **k)
+            o = self.__getattr__("fewer")(**said_, **k)
+            return self._eaten(o, o.__dict__.pop("_came", None))
         mat = k.pop("mat", None)
         if k or error is not None or tris is None:
             raise Wrong("fewer(keep=) takes tris=, how many are left, and mat=, no more" + (f": not {next(iter(k))}=" if k else ""))
@@ -1375,7 +1481,61 @@ class Mesh:
                 _shown({"wrong": [f"fewer: {int(tris)} triangles are too few for its lines, {sum(map(len, o.lines.values()))} edges long at the least: what lies between them is up to {off * 1e3:.2g} mm off. Fix: more triangles, fewer lines, or along= left out"]})
         if "at" in self.__dict__:
             o.at = o.carried(self.at)
+        return self._eaten(o, a["arrays"]["from"].reshape(-1), keep is not None)
+
+    def _eaten(self, o, came, kept=False):
+        """o, fewer of this; and a word where a large loose part of it is no longer itself while many small ones hold the triangles: a ring cannot have fewer than some twenty.
+        came: of each triangle the one it came of; kept: its maker said where they go."""
+        if came is None or len(o.f) > .5 * len(self.f):
+            return o
+        _, to = np.unique(self.v, axis=0, return_inverse=True)
+        f = to.reshape(-1)[self.f]
+        part = np.unique(_pieces(f, int(to.max()) + 1)[f[:, 0]], return_inverse=True)[1].reshape(-1)
+        if part.max() < 3:
+            return o
+        many, k, c = int(part.max()) + 1, np.repeat(part, 3), self.v[self.f.reshape(-1)]
+        lo, hi = np.full((many, 3), np.inf), np.full((many, 3), -np.inf)
+        for i in range(3):
+            np.minimum.at(lo[:, i], k, c[:, i]), np.maximum.at(hi[:, i], k, c[:, i])
+        long = np.linalg.norm(hi - lo, axis=1)
+        large = [i for i in np.argsort(-long)[:8] if long[i] > .15 * np.linalg.norm(hi.max(0) - lo.min(0)) and (long < .25 * long[i]).sum() > 2]
+        if not large:
+            return o
+        e = c.reshape(-1, 3, 3).astype(np.float64)
+        n = np.cross(e[:, 1] - e[:, 0], e[:, 2] - e[:, 0])
+        dice, says = np.random.default_rng(1), []
+        has, had = (np.bincount(x, minlength=many) for x in (part[came[came < len(part)]], part))
+        for i in large:
+            if has[i] > .35 * len(o.f) * had[i] / len(part):       # it has its share: coarse, as asked
+                continue
+            at = np.flatnonzero(part == i)
+            thick = abs(np.einsum("ij,ij->", n[at], e[at, 0] - lo[i])) / 3 / max(.5 * np.linalg.norm(n[at], axis=1).sum(), 1e-30)
+            some = self.v[np.unique(self.f[dice.choice(at, min(len(at), 400), replace=False)])]
+            a = ask("rays", path=npz(o=np.float32(some)), on=[o], far=float(long[i]))["arrays"]
+            off = float(np.percentile(np.where(a["body"].reshape(-1) < 0, long[i], a["t"].reshape(-1)), 90))
+            if off > (max(.02 * long[i], 2 * thick) if kept else max(.005 * long[i], .2 * thick)):
+                says.append(f"{self.mats[self.mat[at[0]]]}, {long[i]:.2g} m long, near {np.round((lo[i] + hi[i]) / 2, 3).tolist()}, has {has[i]} triangles left of {had[i]} and is {'gone' if off > max(2 * thick, .02 * long[i]) else f'{off * 1e3:.2g} mm off'}")
+        if says:
+            o.told = _shown({**getattr(o, "told", {}), "wrong": [*getattr(o, "told", {}).get("wrong", ()), f"fewer: {'; '.join(says[:3])}: the {many - len(large)} smaller parts hold {len(o.f) - has[large].sum()} of the {len(o.f)}. "
+                                                                f"Fix: fewer() of each by itself and then a + b, or more triangles"]})
         return o
+
+    def _thinned(self, of, call):
+        """Says which shapes of `of` are not on these fewer triangles: a lid that shuts needs points to do so."""
+        for n in self.shapes:
+            s = _two(of.shapes[n], n, len(of.v))[1]
+            far = np.linalg.norm(s, axis=1)
+            on = np.flatnonzero(far > .2 * far.max(initial=0))
+            if not len(on):
+                continue
+            on = on[np.linspace(0, len(on) - 1, min(len(on), 3000)).astype(np.int64)]
+            p = np.float32(of.v[on])
+            p = np.concatenate([p, p[:1].repeat(-len(p) % 3, 0)])
+            h = _job("hung", [self._arrays(), {"v": p, "f": np.arange(len(p), dtype=np.uint32).reshape(-1, 3)}], whole=False, strips=False)["arrays"]
+            now = np.einsum("nk,nkj->nj", h["share"].reshape(-1, 3), self.shapes[n][1][np.asarray(self.f)[h["tri"].reshape(-1)]])[:len(on)]
+            off, most_ = float(np.percentile(np.linalg.norm(now - s[on], axis=1), 90)), float(far.max())
+            if off > .25 * most_:
+                self._tell(f"{call}: its shape {n} goes up to {most_ * 1e3:.2g} mm, and on so few triangles there it is {off * 1e3:.2g} mm off. Fix: keep=1 + 7 * (np.abs(m.shapes[{n!r}]).reshape(-1, len(m.v), 3).max((0, 2)) > {.1 * most_:.2g}) in fewer(), or more triangles")
 
     def point_ways(self):
         """Which way the skin looks at each point, (n, 3), to move points along: m.v += m.point_ways() * heights[:, None]."""
@@ -1615,6 +1775,7 @@ class Mesh:
         m, r = self.right(), t / 2 if rim is None else float(rim)
         if not 0 < t < 1e3 or not t / 2 <= r < 1e3:
             raise Wrong(f"plate(t={t!r}, rim={rim!r}): metres, over 0, and a rim no thinner than half of t")
+        _fits("plate: t" if rim is None else "plate: rim", r if rim is not None else t, m.v, "the sheet")
         e, at = m._edge()
         n, v, many = m.point_ways(), m.v.astype(np.float64), len(m.v)
         k = np.unique(e)
@@ -1639,6 +1800,7 @@ class Mesh:
         of = np.concatenate([np.arange(many), np.arange(many), *[k] * len(ring)])
         o = Mesh(np.concatenate([v, v - n * t, *ring]), np.concatenate(f), c=None if m.c is None else m.c[of], mat=np.concatenate([m.mat, m.mat, *[m.mat[at]] * (2 * len(rows) - 2)]), mats=m.mats)
         o.whence, o.looks = (np.repeat(of[:, None], 3, 1), np.tile([1., 0, 0], (len(of), 1))), dict(m.looks)
+        o._has(m, *o.whence)
         if m.uv is not None:
             # The back has the front's own; the rim goes on from the edge by how far it is round it, as cloth turned in does.
             c = m.f[at] == e[:, :1]
@@ -1708,18 +1870,20 @@ class Mesh:
 
     # ---- jobs of its own
     def settled(self, on=(), **options):
-        """This mesh as cloth, fallen on meshes: the same points in the same order; thick= and finer= add more behind them, and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
+        """This mesh as cloth, fallen on meshes, one or a list: the same points in the same order; thick= and finer= add more behind them, and o.carried(x) gives yours by the points of what comes. By point (pin= numbers of points; slack stiff weight press packed hold: an array,
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
         folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half."""
+        on = [on] if isinstance(on, Mesh) else list(on)
         by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold", "crease")}
-        a = ask("settle", path=npz(**self._arrays(), **by), on=list(on), **{k: v for k, v in options.items() if k not in by})
+        a = ask("settle", path=npz(**self._arrays(), **by), on=on, **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
         if len(of["f"]) != len(self.f):         # finer= and thick= make more of them
             o = Mesh(of["v"], of["f"], uv=of.get("uv"), mat=self.mat[of["of"].reshape(-1)], mats=self.mats)
             o.whence, o.looks, o.side = (of["from"].astype(np.int64), of["share"]), dict(self.looks), of["side"].reshape(-1)
+            o._has(self, *o.whence)
             if self.c is not None:
                 o.c = np.rint(o.carried(self._shades())).astype(np.uint8)
             if "lines" in self.__dict__:
@@ -1829,6 +1993,8 @@ class Mesh:
         r = _job("tailored", [{"v": v.astype(np.float32), "f": f.astype(np.uint32), "along": np.broadcast_to(way, (len(f), 3)).astype(np.float32), **({"cut": np.concatenate(list(lines.values())).astype(np.uint32)} if lines else {})}])
         o = Mesh(v.astype(np.float32), f, uv=r["arrays"]["uv"], mat=self.mat[of], mats=self.mats)
         o.piece, o.pull, o.lines, o.whence, o.looks = r["arrays"]["piece"].reshape(-1).astype(np.int64), r["arrays"]["pull"].reshape(-1), lines, (corners, share), dict(self.looks)
+        o._has(self, *o.whence)
+        o.c = None if self.c is None else np.rint(o.carried(self._shades())).astype(np.uint8)
         o.told = _shown({k: r[k] for k in ("wrong",) if k in r})
         return o
 
@@ -1837,7 +2003,7 @@ class Mesh:
         underside, n the way out, along, off how far it is over the cloth, press how hard (1 / radius: times the pull in N and by wide, N/m2). By point of this mesh: into (n, 3), how far
         it is pressed in, deep= where it presses hardest, spread= beside it (v + into is the cloth under it); under 0 or 1. The strap's own form is yours: along p and n. An open sheet in
         on= may look either way. told["wrong"]: where it hangs off, lies within something or passes a place by."""
-        a = _job("taut", [x._arrays() for x in (self, *on)], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
+        a = _job("taut", [x._arrays() for x in (self, *([on] if isinstance(on, Mesh) else on))], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
         return types.SimpleNamespace(**a["arrays"], long=a["long"], told=_shown({k: a[k] for k in ("wrong",) if k in a}))
 
     def unwrap(self, size=1024, margin=None, dense=None):
@@ -1866,7 +2032,7 @@ class Mesh:
         face, mat (numbers of high's triangles, not of this one's; -1 for none), mask. Left out: normal, ao and, if high has c, color. No high: of itself, to paint by your own code.
         by: your own numbers by point of high's, {"warts": (n,) or (n, k)}, or by corner, (m, 3, k), as the uv of cut cloth is: {"cloth": o.uv}: each a picture of floats under its name, carried past the pieces' edges. One that runs round
         and begins again: {"along": (x, P)}, P its whole turn (one, or by point).
-        Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open. What is wrong is printed, and in told["wrong"].
+        Fields are 0..255: edge 255 on an edge, 0 that far beside it; cavity 255 in a hollow; ao 255 in the open, by what stands within 10 cm, of a large thing within a twentieth of it ("ao=1": 1 m). What is wrong is printed, and in told["wrong"].
         With no n of its own it is shaded as write() has it then: sharp where it turns by more than 50 degrees."""
         of = high if high is not None else self
         want = list(want.replace(",", " ").split() if isinstance(want, str) else want or (["normal"] if high is not None else []) + ["ao"] + (["color"] if of.c is not None else []))
@@ -1937,6 +2103,7 @@ class Mesh:
         if h.ndim != 2 or h.shape[0] != h.shape[1] or h.dtype.kind != "f":
             raise Wrong(f"height is {h.shape}, and it is (size, size), metres")
         size = len(h)
+        _fits("dented: height", float(np.ptp(h)) if h.size else 0, self.v)
         if normal is not None and np.shape(normal)[:2] != h.shape:
             raise Wrong(f"height is {h.shape} and normal {np.shape(normal)}: they are to be alike")
         face = self.bake(size=size, want="face")["face"]
@@ -2038,6 +2205,13 @@ class Mesh:
             skin = {"v": self.v, "f": self.f.astype(np.uint32), **({} if "locks" in by else self._painted_on())}
             r = _job("coat", [skin, by] if drawn else [{**skin, **by}], mat=mat, tris=tris, real=bool(real), **({"head": True} if head else {}), **job)
             o, ends = self._worn(r, mat, real), {k: r["arrays"][k].reshape(-1) for k in ("edge_in", "edge_over", "edge_like") if k in r["arrays"]}
+            if not drawn and long < .0025 and len(o.v):
+                # Few strips are broad ones, and a broad one lies no lower than it bends.
+                q = o.v[np.linspace(0, len(o.v) - 1, min(len(o.v), 3000)).astype(np.int64)]
+                high = float(np.percentile(ask("rays", path=npz(o=np.float32(q)), on=[self.copy(uv=None, n=None, c=None)])["arrays"]["t"], 90))
+                if high > max(2.2 * long, long + .001):
+                    o.told = _shown({**getattr(o, "told", {}), "wrong": [*getattr(o, "told", {}).get("wrong", ()), f"strands: hair of {long * 1e3:.2g} mm comes out {high * 1e3:.2g} mm high: {tris} triangles are strips broader than it is long. "
+                                                                        f"Fix: tris={int(np.ceil(tris * min((high / (long + .0007)) ** 2, 20) / 1000)) * 1000}, or paint it, as a picture"]})
             if ends:
                 o.grew = {"v": skin["v"], "f": skin["f"], **by, **ends}
             return o
@@ -2108,7 +2282,7 @@ class Mesh:
         return o
 
     def _combed(self, kind, mat, tris, sheets, root="#33261a", tip=None, ends=1, lock=-1, fly=1, wide=8e-5, real=False, **options):
-        if kind != "fur" or set(options) - {"strands", "seed", "vary"}:
+        if kind not in ("fur", "hair") or set(options) - {"strands", "seed", "vary"}:
             raise Wrong(f"sheets= takes ends, lock, fly, wide, root, tip, strands, vary, seed and real, and not {', '.join(sorted(set(options) - {'strands', 'seed', 'vary'})) or 'the kind ' + repr(kind)}",
                         "clump, curl and wave are in the lines you draw")
         sheets = [np.asarray(s, np.float32) for s in ([sheets] if np.ndim(sheets[0]) == 2 else sheets)]
@@ -2152,17 +2326,43 @@ class Mesh:
 
     def painted(self, mats, size=1024, high=None, **options):
         """A copy with looks, painted by what the program knows of stuffs: {"Oak": ra.tex.like("oak", wear=.4)}, or your own layers of ra.tex; the form of `high` in
-        its pictures. Laid out anew unless uv="keep" .. as texture() of a recipe takes. Its points stay, its uv are new."""
-        line = ["a.add(", self, f", {json.dumps(self.mats[0])}).texture(", *_words(mats), f", size={int(size)}"]
-        for k, v in {**({"high": [(high, self.mats[0])]} if high is not None else {}), **options}.items():
+        its pictures. Laid out anew unless uv="keep" .. as texture() of a recipe takes. All else of it stays, its uv are new; its stuffs share one picture, which has their colours in it, not c."""
+        used = [n for i, n in enumerate(self.right().mats) if (self.mat == i).any()]
+        line = []
+        for n in used:
+            line += ["a.add(", self if len(used) == 1 else self._only(self.mat == self.mats.index(n)), f", {json.dumps(n)})", "\n"]
+        line[-1] = ".texture("
+        line += [*_words(mats), f", size={int(size)}"]
+        if high is not None:
+            options = {"high": [(high if len(used) == 1 or n not in high.mats else high._only(high.mat == high.mats.index(n)), n) for n in used if len(used) == 1 or n in high.mats or not set(used) & set(high.mats)], **options}
+        for k, v in options.items():
             line += [f", {k}=", *_words(v)]
-        o = _make([*line, ").done(full=True, collide=\"none\", ao=0)"], None, False, True)
-        o.mats, o.looks = self.mats[:1], {self.mats[0]: x for x in o.looks.values()}
-        return o
+        g = _make([*line, ").done(full=True, collide=\"none\", ao=0)"], None, False, True)
+        look = next(iter(g.looks.values()))
+        # Its triangles come back in another order: by where their corners lie each is found again.
+        _, to = np.unique(np.concatenate([self.v.astype(np.float32), g.v]) + 0., axis=0, return_inverse=True)
+        to = to.reshape(-1)
+        a, b = to[self.f], to[len(self.v):][g.f]
+        ka, kb = np.argsort(a, 1, kind="stable"), np.argsort(b, 1, kind="stable")
+        a, b = np.take_along_axis(a, ka, 1), np.take_along_axis(b, kb, 1)
+        ia, ib = np.lexsort(a.T), np.lexsort(b.T)
+        if a.shape == b.shape and (a[ia] == b[ib]).all():
+            spot = np.empty_like(ka)
+            np.put_along_axis(spot, ka, np.arange(3)[None].repeat(len(ka), 0), 1)            # of each corner its rank among the three
+            back = np.empty(len(ia), np.int64)
+            back[ia] = ib
+            k = np.take_along_axis(kb[back], spot, 1)
+            o = self.copy(c=None, looks={n: dict(look) for n in used}, **{n: np.take_along_axis(x[back], k[..., None], 1) for n in ("uv", "n") if (x := getattr(g, n)) is not None})
+            o.told = g.told
+            return o
+        h = _job("hung", [self._arrays(), {"v": g.v.astype(np.float32), "f": g.f.astype(np.uint32)}], whole=False, strips=False)["arrays"]
+        g.mats, g.looks = used[:1], {used[0]: look}
+        g.whence = np.asarray(self.f)[h["tri"].reshape(-1)].astype(np.int64), h["share"].reshape(-1, 3)
+        return g._has(self, *g.whence)
 
     def far(self, tris=(.5, .2, .05), sharp=50):
         """Sparser versions for far away, on the same uv: a list, by share or number of triangles. A closed skin stays closed; of fur and leaves whole ones go and the
-        rest are wider. Bones and colours come along, and by carried() of each what else you have by point."""
+        rest are wider. Bones, shapes and colours come along, and by carried() of each what else you have by point."""
         r = _job("far", [self._arrays("n", "mat")], tris=[float(x) for x in np.atleast_1d(tris)], mats=self.mats, sharp=sharp)
         o, at, told = self._several(r, self.mats), 0, _shown({k: r[k] for k in ("wrong",) if k in r})
         for m in o:
@@ -2170,11 +2370,9 @@ class Mesh:
             i, at = slice(at, at + len(m.v)), at + len(m.v)
             m.whence = corners, share = np.asarray(self.f)[r["arrays"]["pfrom"].reshape(-1)[i]].astype(np.int64), r["arrays"]["pshare"].reshape(-1, 3)[i]
             m.looks, m.told = dict(self.looks), dict(told)
+            m._has(self, corners, share)
             if self.c is not None:
                 m.c = np.rint((self._shades()[corners] * share[..., None]).sum(1)).astype(np.uint8)
-            if self.bones is not None:
-                m.bones = self.bones
-                m.joints, m.weights = _most(np.asarray(self.joints)[corners].reshape(len(m.v), -1), (np.asarray(self.weights)[corners] * share[..., None]).reshape(len(m.v), -1))
         return o
 
     def collide(self, how="mesh", pieces=8):
@@ -2189,11 +2387,16 @@ class Mesh:
         g = r["arrays"]
         o = self.copy(bones=Bones(r["names"], g["up"], g["at"], g["turn"]), joints=g["j"].astype(np.int64), weights=g["w"])
         o.told["notes"] = r.get("notes", [])
+        if self.clips and (self.bones is None or self.bones.names != o.bones.names):
+            o.clips, o.lent = {}, {}
+            o._tell(f"rig: {', '.join(self.clips)} moved the bones it had, and {'goes' if len(self.clips) == 1 else 'go'} with those. Fix: clips for the new bones, or keep the old ones")
         return o
 
     def posed(self, turns, time=0):
-        """A copy with bones turned from how they stand: {"arm_l_01": (x, y, z) degrees about its own axes}; or as a clip has them after so many seconds: "Walk", 1.2."""
+        """A copy with bones turned from how they stand: {"arm_01_l": (x, y, z) degrees about its own axes}; or as a clip has them after so many seconds: "Walk", 1.2."""
         b = self.bones
+        if b is None:
+            raise Wrong("posed: it has no bones", "m.rig() first, or .hold(bones)")
         if isinstance(turns, str):
             c = self._clip(turns)
             by = _stances(b, c, [min(int(round(time * c.get("fps", 30))), len(c["turn"]) - 1)])[0]
@@ -2250,6 +2453,7 @@ class Mesh:
                 way = _numbers("pulled", f"how far line {i} goes", way)
                 if line.ndim != 2 or line.shape[1] != 3 or way.shape not in ((3,), line.shape):
                     raise Wrong(f"pulled: pull {i} is a line {line.shape} and goes {way.shape}: (k, 3), and (3,) or one for each of its points")
+                _fits(f"pulled: how far line {i} goes", np.linalg.norm(way, axis=-1), v)
                 if way.ndim == 1:
                     way = np.tile(way, (len(line), 1))
                 fine = curve(line, long, way) if len(line) > 1 else (line, way)
@@ -2362,11 +2566,19 @@ class Mesh:
         left = np.zeros(len(self.v), bool)
         left[o.f] = True
         bad = left & (deep > .001)
+        # At rest no more is looked at behind a point than 12 mm, or the other side of a sleeve would count: what is wholly within is told by its own points.
+        for m in worn:
+            p = m.v[np.unique(m.f)]
+            a = ask("rays", path=npz(o=np.float32(p)), on=[self], far=float(np.linalg.norm(np.ptp(self.v, axis=0))))["arrays"]
+            far = np.where(a["body"].reshape(-1) >= 0, -np.einsum("ij,ij->i", p - a["p"], a["n"]), 0)
+            if (far > .012).mean() > .25:
+                says.append(f"{', '.join(m.mats[i] for i in np.unique(m.mat))} lies within the body, {100 * (far > .002).mean():.0f} % of its points and up to {far.max() * 1e3:.0f} mm deep, near "
+                            f"{tuple(round(float(x), 3) for x in p[far.argmax()])}, at rest. Fix: wider there, until all of it begins outside")
         for n in dict.fromkeys(names[i] for i in of[bad]):
             p = np.flatnonzero(bad)[[names[i] == n for i in of[bad]]]
             w = p[deep[p].argmax()]
             clip, t = at[when[w]]
-            says.append(f"{', '.join(dict.fromkeys(self.mats[i] for i in self.mat[np.isin(self.f, p).any(1)]))} comes through {n} by up to {deep[w] * 1e3:.2g} mm in {clip} at {t:.2f} s, "
+            says.append(f"{', '.join(dict.fromkeys(self.mats[i] for i in self.mat[np.isin(self.f, p).any(1)]))} comes through {n} by {'12 mm and more' if not when[w] and deep[w] > .0115 else f'up to {deep[w] * 1e3:.2g} mm'} in {clip} at {t:.2f} s, "
                         f"near {tuple(round(float(x), 3) for x in self.v[w])}, {len(p)} points in all. Fix: more room there, or that edge farther over what it hides")
         for m in worn:
             says += _strained(m, by, at, self)
@@ -2378,7 +2590,7 @@ class Mesh:
         material() takes: glass=1, sheer=.5, cut=.4, two_sided=True ..}}. far: meshes, or as far() takes; <name>_LOD1.glb .. beside it. jpeg=92: colour and roughness/metal as JPEG, half the
         file or less; normals and cut-outs stay PNG. collide: a word of
         collide(), or meshes. sockets: {"grip": (x, y, z)}. With bones: clips {"Wave": {"turn": (frames, bones, 3) degrees or 4, "move": (.., 3), "fps": 30,
-        "loop": True, "shapes": {"blink": (frames,)}}}, from how the bones stand; shapes {"smile": (n, 3)}, how far each point goes, else m.shapes; one of (2, n, 3), as an opening's to()
+        "loop": True, "shapes": {"blink": (frames,)}}}, from how the bones stand, else m.clips; shapes {"smile": (n, 3)}, how far each point goes, else m.shapes; one of (2, n, 3), as an opening's to()
         gives, is written as two, blink and blink_mid: when blink is at x that is at 4 x (1 - x), in clips by itself. The files written, a list.
         hides=body.under(..): what of that body this outfit hides, as <name>_Hides.png in the body's uv, black is hidden: ue_model {art, on: "the body"} takes it, and MetaHuman's Hidden Face Map.
         Into Unreal with Relay's ue_model {art}: far, eyes, fur and "loop" come along. Its own import leaves the _LOD files out and turns and mirrors what hangs on a socket."""
@@ -2392,8 +2604,8 @@ class Mesh:
                 done = alone.write(path, mats, far, collide, sockets, clips, shapes, sharp, jpeg, hides)
                 self.told = alone.told
                 return done
-        shapes, clips = _keyed(self.shapes if shapes is None else shapes, clips, len(self.v))
-        used = [n for i, n in enumerate(self.mats) if (self.mat == i).any()]
+        shapes, clips = _keyed(self.shapes if shapes is None else shapes, self._own_clips() if clips is None else clips, len(self.v))
+        used = [n for i, n in enumerate(self.right().mats) if (self.mat == i).any()]
         for n in mats or {}:
             if n not in used:
                 raise Wrong(f"mats has {n!r}, and no triangle is of it: there is {', '.join(used)}")
@@ -2525,10 +2737,10 @@ class Mesh:
             return None
         return {n: far.carried(np.asarray(s, np.float32)) for n, s in shapes.items()}
 
-    def _filed(self, use, mats, hairs=False, clips=None):
+    def _filed(self, use, mats, hairs=False, clips=None, shapes={}):
         name = _path(".glb", "SM_" if self.bones is None else "SK_")
         try:
-            self.write(name, mats, clips=clips, shapes=None if any(isinstance(x, dict) and x.get("shapes") for x in (clips or {}).values()) else {})
+            self.write(name, mats, clips=clips or {}, shapes=None if any(isinstance(x, dict) and x.get("shapes") for x in (clips or {}).values()) else shapes)
             if hairs:
                 self._groomed(name[:-4])
             return use(name)
@@ -2545,7 +2757,7 @@ class Mesh:
                 return picture(a["path"])
             finally:
                 _gone(x for x in (a["path"], a.get("preview")) if x)
-        return self._filed(one, mats, op == "view" and options.get("hair") != "strips", {n: self.clips[n]} if (n := options.get("clip")) in self.clips else None)
+        return self._filed(one, mats, op == "view" and options.get("hair") != "strips", {n: self._clip(n)} if isinstance(n := options.get("clip"), str) else None)
 
     def check(self, mats=None, **options):
         """What is wrong with it as a game's model, worst first, a list of lines; empty when nothing is."""
@@ -2573,7 +2785,7 @@ class Mesh:
             os.makedirs(_real(_FOLDER), exist_ok=True)
             was, self.told = self.told, {}
             try:
-                self.write(rel, mats, shapes={})
+                self.write(rel, mats, clips={}, shapes={})
                 if options.get("hair") != "strips":
                     self._groomed(rel[:-4])
             finally:
@@ -2668,6 +2880,67 @@ def _asks(who, f, lo, hi):
     def at(p):
         return np.maximum(says(p), np.maximum(lo - p, p - hi).max(1)) if len(p) else np.zeros(0)
     return says, at
+
+
+def _lost(says, o, cell):
+    """Where a wall of f is not there in the mesh, thinner than its cells: (where, how thick, the share of such places), or None. From where the mesh is thinner than a cell the
+    middle of that wall is followed two and three cells on: f says it goes on there, and a ray across it goes through, or meets a shard that lies elsewhere."""
+    v, f = o.v, o.f
+    if len(f) < 20:
+        return None
+    at = np.arange(len(v))
+    if len(at) > 30000:
+        at = np.sort(np.random.default_rng(1).choice(at, 30000, replace=False))
+    t = _f64([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * .05 * cell
+
+    def rise(p):                # which way f grows there, and how fast: shards say nothing of how the wall lies
+        g = says((p[:, None] + t).reshape(-1, 3)).reshape(-1, 4) @ t / (4 * (.05 * cell) ** 2)
+        fast = np.linalg.norm(g, axis=1)
+        return g / np.maximum(fast, 1e-30)[:, None], fast
+    up = rise(v[at])[0]
+    steps = np.linspace(.05, 1.75, 18)
+
+    def thick(p, up):           # how deep it is right under the skin, in cells; 9 where more than 1.75, or nothing
+        y = says((p[:, None] - up[:, None] * (steps * cell)[:, None]).reshape(-1, 3)).reshape(len(p), -1) < 0
+        return np.where(y[:, 0] & ~y.all(1), steps[np.argmin(y, 1)], 9.)
+    w = thick(v[at], up)
+    at, w, up = at[w < 1.7], w[w < 1.7], up[w < 1.7]
+    if not len(at):
+        return None
+    if len(at) > 3000:
+        i = np.sort(np.random.default_rng(2).choice(len(at), 3000, replace=False))
+        at, w, up = at[i], w[i], up[i]
+    # A wall looks the other way on its other side; the rim of a thick thing, seen aslant, does not.
+    back, steep = rise(v[at] - up * (w * cell)[:, None])
+    on = np.einsum("ij,ij->i", back, up) < -.85
+    at, w, steep, u = at[on], w[on], steep[on], up[on]
+    if not len(at):
+        return None
+    p = v[at] - u * (.5 * w * cell)[:, None]
+    a = np.cross(u, np.eye(3)[np.abs(u).argmin(1)])
+    a /= np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-30)
+    b = np.cross(u, a)
+    c = .5 ** .5
+    ways = np.stack([a, b, -a, -b, (a + b) * c, (a - b) * c, (b - a) * c, -(a + b) * c], 1)
+    # The middle of the wall: where f is least, a little over and under.
+    off = np.linspace(-.96, .96, 13)
+    q = (p[:, None, None, None] + ways[:, :, None, None] * (np.array([2., 3.]) * cell)[:, None, None] + u[:, None, None, None] * (off * cell)[:, None]).reshape(-1, 13, 3)
+    y = says(q.reshape(-1, 3)).reshape(-1, 13)
+    k = y.argmin(1)
+    i = np.flatnonzero((y.min(1) < -.3 * np.repeat(w * steep, 16) * cell) & (k > 0) & (k < 12))         # well within it, not at its rim
+    i = i[(y[i, 0] > 0) & (y[i, -1] > 0)]
+    if not len(i):
+        return None
+    q, of, out = q[i, k[i]], i // 16, u[i // 16]
+    a = ask("rays", path=npz(o=np.float32(q + .96 * cell * out), d=np.float32(-out)), on=[o], far=float(1.92 * cell))["arrays"]
+    none = (a["body"].reshape(-1) < 0) | (np.einsum("ij,ij->i", a["n"], out) <= 0)
+    off = np.abs(says(q + (.96 * cell - np.where(none, 0, a["t"].reshape(-1)))[:, None] * out)) > .2 * np.repeat(steep, 16)[i] * cell       # what it meets is a shard
+    i = np.flatnonzero(none | off)
+    # A blade's edge, flakes of rust: here and there one is torn, and that is an edge. Of a wall it is a good part of all that is thin.
+    if len(i) < max(40, .02 * len(q)) or len(np.unique(of[i])) < .22 * len(u) or len(np.unique(np.floor(q[i] / cell), axis=0)) < 20:
+        return None
+    mid = q[i[((q[i] - np.median(q[i], 0)) ** 2).sum(1).argmin()]]
+    return mid, float(np.median(w[of[i]])) * cell, len(i) / len(q)
 
 
 def _slit(says, o, cell):
@@ -2773,6 +3046,10 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
             except Exception:       # an f that knows nothing outside of the box
                 continue
             short.append((k, side, far, p))
+    places_ = lambda k=None, side=0, n=9: np.stack(np.meshgrid(*[np.linspace(a, b, n) if i != k else [ends[side][k]] for i, (a, b) in enumerate(zip(*ends))], indexing="ij"), -1).reshape(-1, 3)      # noqa: E731
+    if len(meant) == 6 and all((says(places_(k, side)) < 0).all() for k in range(3) for side in (0, 1)) and (says(places_(n=24)) > 0).any():
+        note["turned"] = "surface: f is below 0, inside, all round the sides of lo..hi: what comes is a block with a hollow in it. Fix: -f, if the hollow was to be the thing"
+        _shown({"wrong": [note["turned"]]})
     for k, side, far, p in short:
         # A sliver beside an end that is cut open on purpose, as where a skirt flares or two legs meet: that end is trimmed after, and it goes with it.
         if far <= 2 and any(j != k and np.abs(p[:, j] - at_).min() < 3 * cell for j, at_ in meant):
@@ -2786,8 +3063,10 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
     todo, small = [f], []
     while todo:
         g = todo.pop()
+        if isinstance(g, _Risen):
+            _fits("risen: high", g.high, np.stack([lo, hi]), "lo to hi")
         small += [x for x in getattr(g, "fine", ()) if x[0] < 2 * cell and x[1] > .15 * cell] if isinstance(g, opening) else []
-        todo += [x for x in (getattr(g, k, None) for k in "fab") if callable(x)] if isinstance(g, (opening, carve, _Melted)) else []
+        todo += [x for x in (getattr(g, k, None) for k in "fab") if callable(x)] if isinstance(g, (opening, carve, _Melted, _Risen)) else []
     if small:
         w, _, name = min(small)
         note["ragged"] = f"surface: a fold of the opening's {name}= is {w * 1e3:.2g} mm wide, and a cell is {cell * 1e3:.2g}: its edge comes out ragged. Fix: cell={w / 2.5:.2g}, and fewer() after, or a wider fold"
@@ -2809,6 +3088,9 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
         a, b, c = (x.round(4).tolist() for x in slit[:3])
         wrong.append(f"surface: a gap about {slit[3] * 1e3:.2g} mm wide, from {b} over {a} to {c}, is narrower than a cell ({cell * 1e3:.3g} mm): it comes out as a row of pits. Fix: "
                      f"{cell * 1.2e3:.2g} mm and more, or shut and a line painted or dented in, or a cell under its width")
+    if again is None and (gone := _lost(says, o, cell)):
+        wrong.append(f"surface: a wall about {gone[1] * 1e3:.2g} mm thick comes out torn, as at {gone[0].round(4).tolist()}: a cell of {cell * 1e3:.3g} mm is too wide for it. Fix: "
+                     + (f"cell={gone[1] / 1.8:.2g}, and fewer() after, or " if gone[1] > .5 * cell else "") + f"a wall of {cell * 1.8e3:.2g} mm")
     if hole is not None:
         wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
@@ -3234,6 +3516,29 @@ def _beside(at, p, t):
     return at((p[:, None] + t).reshape(-1, 3)).reshape(len(p), len(t))
 
 
+def _left():
+    """Bytes of memory still to be had, by the machine and by the limits this runs under."""
+    def number(path, name=""):
+        try:
+            with open(path) as f:
+                return next((int(x[len(name):].split()[0]) for x in f if x.startswith(name) and x[len(name):].split()[0].isdigit()), None)
+        except (OSError, IndexError):
+            return None
+    kb = number("/proc/meminfo", "MemAvailable:")
+    left = np.inf if kb is None else 1024. * kb
+    try:
+        with open("/proc/self/cgroup") as f:
+            at = next((x[3:].strip() for x in f if x.startswith("0::/")), "")
+    except OSError:
+        at = ""
+    while len(at) > 1:
+        most, now = number(f"/sys/fs/cgroup{at}/memory.max"), number(f"/sys/fs/cgroup{at}/memory.current")
+        if most is not None and now is not None:
+            left = min(left, most - max(now - (number(f"/sys/fs/cgroup{at}/memory.stat", "file ") or 0), 0))
+        at = at[:at.rindex("/")]
+    return left
+
+
 def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
     """The skin of a field that is above 0 all round; a place where it is open, or None; and where f is steep, if that cost something: (times, place, asked more), or None."""
     part = (n + 3) // 4 + 1
@@ -3242,6 +3547,8 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
     size = 64
     while size > 4 and size > n.max():
         size //= 4
+    while np.ceil(n / size).prod() > 2e7:
+        size *= 4
     b = np.stack(np.meshgrid(*(np.arange(0, k, size) for k in n), indexing="ij"), -1)[None]
     while True:
         there = (b < n).all(-1)
@@ -3258,6 +3565,10 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
         if size > 4:        # few, and far between: how steep it is at each is asked too
             fast = np.maximum(fast, np.linalg.norm(_beside(at, middle, np.eye(3) * .5 * cell) - y[there][:, None], axis=1) / (.5 * cell))
         on = far < np.maximum(loose, 1.5 * fast) * size * cell * .87
+        if size >= 16 and not only:         # said before it fills the memory: what lies within half a block of the skin is its area, by larger blocks only about
+            many = 2.3 * size ** 2 * float((far < size / 2 * cell * fast).sum())
+            if many > 2e6 and 650 * many > (left := _left()) * (1 if size == 16 else 4):
+                raise Wrong(f"surface: with a cell of {cell * 1e3:.2g} mm this has about {many / 1e6:.0f} million triangles and takes {.65e-6 * many:.0f} GB, and {left / 1e9:.1f} are free", f"cell={cell * (650 * many / (.6 * left)) ** .5:.2g}; what is finer is for bake(), or carve() and dented()")
         if only:            # blocks of four cells, by number: these, and what they lie in
             up = np.stack([only[0] % part[1], only[0] // part[1] % part[3], only[0] // part[2]], -1) * 4 // size
             on &= np.isin(b[there] // size @ part[:3], np.unique(up @ part[:3]))
@@ -3314,7 +3625,7 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
     if only and not sum(len(h[0]) for h in held):
         return Mesh(np.zeros((0, 3)), np.zeros((0, 3), np.int64), mat=mat, _sure=True), None, None
     if not sum(len(h[0]) for h in held):
-        raise Wrong("surface: f is " + ("below 0" if low and not high else "above 0") + " all over: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres; a larger loose")
+        raise Wrong("surface: f is " + ("below 0" if low and not high else "above 0") + f" all over, at every place asked, {cell:.3g} m apart: nothing of its skin lies between lo and hi", "f is below 0 inside, in metres" + (f"; a cell under the thinnest of it, and it is {cell:.3g} m in a box of {float(np.max(n * cell)):.3g}" if n.min() < 12 else "; a larger loose"))
     c, keys, y, kind = (np.concatenate(h) for h in zip(*held))
     _, first, corner = np.unique(keys, return_index=True, return_inverse=True)
     corner, x = corner.reshape(-1, 8), y.reshape(-1)[first]
@@ -3518,6 +3829,15 @@ def _sums():
 
 def _c(x):
     return None if x is None else ctypes.c_void_p(x.ctypes.data)
+
+
+def _fits(name, much, of, what="the thing itself"):
+    """Refused where a number is larger than the whole it is for: millimetres, or 0 to 255, given for metres. much, of: metres, of: one, or places, across the whole of them."""
+    if np.ndim(of):
+        of = np.linalg.norm(np.ptp(_f64(of).reshape(-1, 3), axis=0)) if np.size(of) else 0
+    much = float(np.max(np.abs(much), initial=0))
+    if much > of > 0:
+        raise Wrong(f"{name} is {much:.3g} m, and {what} is {of:.3g} m from end to end", "metres: 6 mm are .006")
 
 
 def _numbers(who, name, x, kind=np.float64):
@@ -3828,6 +4148,9 @@ class carve:
 
     def _add(self, x, section, foot, way, up):
         flat = x.shape[1] == 4
+        if self.lo is not None and self.hi is not None:
+            for name, y in (("wide", 2 * x[:, -2]), ("high", x[:, -1])):
+                _fits("carve: " + name, y, np.stack([self.lo, self.hi]), "lo to hi")
         if flat and self.f is None:
             if up is not None:
                 raise Wrong("carve: up= is for lines (k, 3): flat ones have none")
@@ -4205,6 +4528,8 @@ def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
     if not (np.ndim(step) == 0 and 0 < step < 1e6) or reach is not None and not (np.ndim(reach) == 0 and reach > 0):
         raise Wrong(f"through: step is {step!r} and reach {reach!r}, metres, over 0")
     if isinstance(soft, dict):
+        if odd := [n for n in soft if not isinstance(lines, dict) or n not in lines]:
+            raise Wrong(f"through: soft names {odd[0]!r}, and there is no such line", f"one of {', '.join(map(str, lines))}" if isinstance(lines, dict) else "lines as a dict, by name")
         soft = [soft.get(n, 0) for n in lines] if isinstance(lines, dict) else soft
     try:
         soft = np.broadcast_to(np.asarray(soft, np.float64), len(given))
@@ -4221,6 +4546,7 @@ def through(lines, f, step=.004, soft=0, mirror=False, reach=None):
             raise Wrong(f"through: line {n} goes to x = {x[:, 0].min():.4g}, and with mirror=True lines are of the half where x is over 0")
         L.append(_smooth(x, .25 * step, 3) if len(x) > 1 else x)
     L, off = _brought(L, names, step)
+    off += _over(L, names, step, f, mirror)
     if off:
         _shown({"wrong": off})
     # ---- where the skin is held, which way each line runs there
@@ -4330,6 +4656,30 @@ def _brought(L, names, step):
                     off.append((abs(gap), f"{names[i]} and {names[j]} by {abs(gap) * 1000:.1f} mm at {L[i][a].round(4).tolist()}"))
     off = [x for _, x in sorted(off, reverse=True)]
     return L, [f"through: lines that cross miss each other: {'; '.join(off[:5])}{f'; and {len(off) - 5} more' if len(off) > 5 else ''}. Both were led half way, which leaves a dent or a bump. Fix: the same place in both"] if off else []
+
+
+def _over(L, names, step, f, mirror):
+    """A word on lines that cross more than a step apart, one right over the other on the same skin: f goes on outward all the way between them, as it would not from a cheek to an ear over it."""
+    off, size = [], float(np.linalg.norm(np.ptp(np.concatenate(L), axis=0)))
+    for i in range(len(L)):
+        for j in range(i + 1, len(L)):
+            if min(len(L[i]), len(L[j])) < 5:
+                continue
+            d = np.maximum((L[i] ** 2).sum(1)[:, None] + (L[j] ** 2).sum(1)[None] - 2 * L[i] @ L[j].T, 0)
+            a, b = np.unravel_index(d.argmin(), d.shape)
+            far = float(d[a, b] ** .5)
+            if not step <= far < .25 * size or any(k in (0, len(x) - 1) and not (mirror and x[k, 0] < .5 * step) and np.linalg.norm(x[0] - x[-1]) > step for x, k in ((L[i], a), (L[j], b))):
+                continue
+            way = (L[j][b] - L[i][a]) / far
+            u, v = (x[min(k + 2, len(x) - 1)] - x[max(k - 2, 0)] for x, k in ((L[i], a), (L[j], b)))
+            out = np.cross(u, v)
+            if np.linalg.norm(out) < .6 * np.linalg.norm(u) * np.linalg.norm(v) or abs(out @ way) < .95 * np.linalg.norm(out):
+                continue
+            y = np.diff(_numbers("through", "f", f(L[i][a] + np.linspace(0, 1, 13)[:, None] * far * way), np.float64)) / (far / 12)
+            if y.min() > .6 or y.max() < -.6:
+                off.append((far, f"{names[i]} and {names[j]} by {far * 1000:.0f} mm at {L[i][a].round(4).tolist()}"))
+    off = [x for _, x in sorted(off, reverse=True)]
+    return [f"through: lines that cross lie one over the other: {'; '.join(off[:5])}{f'; and {len(off) - 5} more' if len(off) > 5 else ''}. The skin folds to hold both. Fix: the same place in both"] if off else []
 
 
 def _smoothest(p, says, soft, mirror):
@@ -4864,8 +5214,13 @@ class flesh:
         lo, hi = p.min(0), p.max(0)
         far = .5 * np.linalg.norm(hi - lo) + 4 * e
         near = [[x for x in of if (np.maximum(np.maximum(x[0].min(0) - hi, lo - x[0].max(0)), 0) < far + x[1].max()).all()] for of in (self._bones, self._over)]
-        d = _f64(self._raw(np.concatenate([p[None], p + w[:, None]]).reshape(-1, 3), False, near=near if any(near) or self.on is not None else None)).reshape(5, -1)
-        g = np.tensordot(d[1:].T, w, (1, 0)) / (4 * e * e)
+        # Four corners of a cube lean to one side: on the right the other four are asked, so that a right leg is as a left one, and in the middle all.
+        over, mid = np.array([-1, 1, 1]), np.nonzero(np.abs(p[:, 0]) < .01 * e)[0]
+        side = np.where(p[:, :1] < 0, over, 1)
+        d = _f64(self._raw(np.concatenate([p, *(p + side * x for x in w), *(p[mid] + over * x for x in w)]), False, near=near if any(near) or self.on is not None else None))
+        d, more = d[:5 * len(p)].reshape(5, -1), d[5 * len(p):].reshape(4, -1)
+        g = side * (d[1:].T @ w) / (4 * e * e)
+        g[mid] = .5 * (g[mid] + over * (more.T @ w) / (4 * e * e))
         return d[0], g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), .3)
 
     @staticmethod
@@ -5000,6 +5355,15 @@ class flesh:
         self._thick = g, lo, lo + h * (n - 1), np.ascontiguousarray(t), np.ascontiguousarray(low), float(t.max())
         return np.ascontiguousarray((a + deep).astype(np.float32))
 
+    def _two_sided(self, all_, p):
+        """Is all that was given the same to the left and to the right?"""
+        over = np.float32([-1, 1, 1])
+        for l, r, *_ in all_:
+            if not any(len(m) == len(l) and np.shape(q) == np.shape(r) and np.abs(m * over - l).max() < 1e-6 and np.abs(q - r).max() < 1e-6 for m, q, *_ in all_):
+                return False
+        p = np.float32(np.concatenate([p + d for d in np.random.default_rng(1).uniform(-.05, .05, (4, 1, 3))]))
+        return all(np.allclose(x(p), x(p * over), atol=1e-5) for x in (self.on, self.fat, self.slack, self.fed) if callable(x) and x != self._softly)
+
     def _drawn(self):
         """All of it on a grid, and the skin over it."""
         h, all_, free = self.step, self._bones + self._over + self._soft, self.slack is None
@@ -5022,6 +5386,11 @@ class flesh:
         room = thick + (3 * most + 8 * h if not free else max(.35 * far * float(fed.max()), 8 * h) + 8 * h)
         lo, hi = lo - room, hi + room
         n = np.ceil((hi - lo) / h / 4).astype(np.int64) * 4 + 1
+        if alike := self._two_sided(all_, p):
+            # Left is as right, to the last cell: the middle of the grid on that of the body, and every second of its fourth cells too.
+            n[0] = 8 * np.ceil((2 * max(hi[0], -lo[0]) / h / 4 - 1) / 2) + 5
+            lo[0] = -.5 * h * (n[0] - 1)
+        even = (lambda x: .5 * (x + x[..., ::-1])) if alike else lambda x: x                          # noqa: E731
         if np.prod(n.astype(float)) > 9e7:
             raise Wrong(f"flesh: step={h:g} makes {np.prod(n.astype(float)):.3g} cells of {(hi - lo).round(2).tolist()} m, and 9e7 can be", f"step={h * (np.prod(n.astype(float)) / 6e7) ** (1 / 3):.2g}, or a part of the body by itself, and ra.melt or one_skin()")
         # First every fourth, then all where a skin can be near.
@@ -5029,7 +5398,7 @@ class flesh:
         axes = [lo[i] + 4 * h * np.arange(k[i]) for i in range(3)]
         z, y, x = np.meshgrid(*axes[::-1], indexing="ij")
         at = np.stack([x, y, z], -1).reshape(-1, 3)
-        c = self._raw(at).reshape(z.shape)
+        c = even(self._raw(at).reshape(z.shape))
         fill = self._filled(c, lo, 4 * h) if free or self.hide is None or self.fat is None else None
         if fill is not None:
             if self.fat is None:
@@ -5088,6 +5457,7 @@ class flesh:
             # A form of yours far from all flesh keeps its own hollows: a mouth, an ear.
             s = np.clip((m - b) / np.maximum(2 * b, 1e-9), 0, 1) if self.on and not self._soft else 0
             ball[to] = np.minimum(b * (1 - s * s * (3 - 2 * s)), most)
+        f, ball = (np.ascontiguousarray(even(x)) for x in (f, ball))
         g, hi_ = _Grid((ctypes.c_uint32 * 3)(*map(int, n)), _sums()[1], h), lo + h * (n - 1)
         small = 6.5 * h if free and most > 8 * h else most
         o, bad = self._skinned(g, f, np.minimum(ball, small) if small < most else ball, small)
@@ -5121,7 +5491,7 @@ class flesh:
                     y = np.where(want > a, was + (x - was) * np.clip((want - a) / (b - a), 0, 1), y)
                     was = x
                 o[near] = y
-        self._g, self._lo, self._hi, self._f = g, lo, lo + h * (n - 1), o
+        self._g, self._lo, self._hi, self._f = g, lo, lo + h * (n - 1), np.ascontiguousarray(even(o))
         self.lo, self.hi = lo + 2 * h, self._hi - 2 * h
 
     def __call__(self, p):
@@ -6910,6 +7280,9 @@ def limbs(joints, mesh=None, height=None, scale=None):
         left = one("shoulder", "l") - one("shoulder", "r")
         left = _way(left - up * (up @ left))
         body = left, up, np.cross(left, up)
+        feet = [_way(one("toe", s) - one("ankle", s)) @ body[2] for s in ("l", "r") if one("toe", s) is not None and one("ankle", s) is not None and size(one("toe", s) - one("ankle", s)) > 1e-9]
+        if len(feet) == 2 and max(feet) < -.5:
+            lines.append((8., "both feet point to the back of the body, as its _l and _r say where that is: left and right are exchanged. Its left is on your right when it looks at you, +X with its front to -Y"))
     wrong_way = []
     for s in sides:
         S, E, W, H, K, A, T = (one(j, s) for j in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle", "toe"))
@@ -8043,6 +8416,88 @@ def _keyed(shapes, clips, n):
     return o, done
 
 
+def _other_side(name):
+    """arm_l is arm_r in a mirror, and LeftHand RightHand."""
+    to = {"l": "r", "L": "R", "left": "right", "Left": "Right", "LEFT": "RIGHT"}
+    to.update({b: a for a, b in list(to.items())})
+    return re.sub(r"(?<![A-Za-z0-9])[lrLR](?![A-Za-z0-9])|(?<=[a-z0-9])[LR]$|(?<![A-Za-z])(?:left|right)(?![a-z])|(?:Left|Right)(?![a-z])|LEFT|RIGHT", lambda m: to[m[0]], name)
+
+
+def _put(m, how):
+    """Bones, clips and the names of shapes of a mesh whose points were moved, turned, made larger or turned over, as (3, 4) has it. Left and right change their names in a mirror across x."""
+    L, over, lent = how[:, :3], None, {n for n, c in m.clips.items() if m.lent.get(n) is c}
+    u, _, w = np.linalg.svd(L)
+    turn, flip = u @ w, np.ones(3)
+    if np.linalg.det(L) < 0:
+        over = int(np.diag(turn).argmin())
+        flip = np.where(np.arange(3) == over, 1, -1)          # of a turn's axis
+        turn = turn * np.where(np.arange(3) == over, -1, 1)
+    other = _other_side if over == 0 else str
+    m.shapes = {other(n): x for n, x in m.shapes.items()}
+    if (b := m.bones) is None:
+        return
+    was = np.stack([_matrix(q, (0, 0, 0))[:3, :3] for q in b.turn])
+    x, y, z, w = (_f64(b.turn) * [*flip, 1]).T
+    a = _turn(turn)
+    now = np.stack([a[3] * x + a[0] * w + a[1] * z - a[2] * y, a[3] * y - a[0] * z + a[1] * w + a[2] * x, a[3] * z + a[0] * y - a[1] * x + a[2] * w, a[3] * w - a[0] * x - a[1] * y - a[2] * z], 1)
+    is_ = np.stack([_matrix(q, (0, 0, 0))[:3, :3] for q in now])
+    moves = np.stack([is_[p].T @ L @ was[p] if p >= 0 else L for p in b.up])        # a move is in the axes of the bone before
+    names = [other(n) for n in b.names]
+    order, up = np.arange(len(names)), b.up
+    if names != b.names and set(names) == set(b.names):
+        # Both sides are there: each name stays in its place, and holds the other side.
+        k = np.array([names.index(n) for n in b.names])
+        back = np.argsort(k)
+        v = np.array([back[b.up[i]] if b.up[i] >= 0 else -1 for i in k])
+        if (v < np.arange(len(v))).all():
+            order, names, up = k, list(b.names), v
+            m.joints = back[np.asarray(m.joints)]
+    m.bones = Bones(names, up, (_f64(b.at) @ L.T + how[:, 3])[order], now[order])
+    for n, c in m.clips.items():
+        c = dict(c) if isinstance(c, dict) else {"turn": c}
+        if c.get("turn") is not None:
+            t = np.asarray(c["turn"])
+            c["turn"] = (t * (flip if t.shape[-1] == 3 else [*flip, 1])).astype(np.float32)[:, order]
+        if c.get("move") is not None:
+            c["move"] = np.einsum("bij,fbj->fbi", moves, np.asarray(c["move"])).astype(np.float32)[:, order]
+        if c.get("shapes"):
+            c["shapes"] = {other(k): x for k, x in c["shapes"].items()}
+        m.clips[n] = c
+    m.lent = {n: m.clips[n] for n in lent}
+
+
+def _one_skeleton(a, b):
+    """Two meshes on the bones of both: those of one name that stand alike are one bone. What either lacks stands still in its clips."""
+    p, q = a.bones, b.bones
+    both = [n for n in p.names if n in q.names]
+    off = [n for n in both if np.abs(p.at[i := p.names.index(n)] - q.at[j := q.names.index(n)]).max() > 1e-4 * max(float(np.ptp(p.at, axis=0).max()), 1e-3) or abs(float(p.turn[i] @ q.turn[j])) < .9999
+           or (p.names[p.up[i]] if p.up[i] >= 0 else None) != (q.names[q.up[j]] if q.up[j] >= 0 else None)]
+    if off or not both:
+        raise Wrong("each of them has other bones" + (f", and {', '.join(off[:4])} in both, but not in one place" if off else ""), "one.hung(other) gives it those of the other")
+    names = p.names + [n for n in q.names if n not in p.names]
+    new = [j for j, n in enumerate(q.names) if n not in p.names]
+    bones = Bones(names, [*p.up, *(names.index(q.names[q.up[j]]) if q.up[j] >= 0 else -1 for j in new)], np.concatenate([p.at, q.at[new]]), np.concatenate([p.turn, q.turn[new]]))
+    out, clips = [], {}
+    for m in (a, b):
+        to = np.array([names.index(n) for n in m.bones.names])
+        own = m._own_clips()
+        for n, c in m.clips.items():
+            c, was = dict(c) if isinstance(c, dict) else {"turn": c}, clips.get(n, (None, {}))[1]
+            for k, still in (("turn", (0, 0, 0, 1)), ("move", (0, 0, 0))):
+                x = c.get(k)
+                if x is None:
+                    continue
+                x = _quat(x) if k == "turn" and np.shape(x)[-1] == 3 else np.asarray(x, np.float32)
+                o = was[k].copy() if np.shape(was.get(k))[:1] == x.shape[:1] else np.tile(np.float32(still), (len(x), len(names), 1))
+                o[:, to if m is a else to[new]] = x if m is a else x[:, new]
+                c[k] = o
+            clips[n] = (n in own or clips.get(n, (False,))[0], {**c, **{k: x for k, x in was.items() if k not in c}, **({"shapes": {**c.get("shapes", {}), **was.get("shapes", {})}} if c.get("shapes") or was.get("shapes") else {})})
+        out.append(m.copy(bones=bones, joints=to[np.asarray(m.joints)], clips={}, lent={}))
+    out[0].clips = {n: c for n, (_, c) in clips.items()}
+    out[0].lent = {n: c for n, (own, c) in clips.items() if not own}
+    return out
+
+
 def _bent(m, by):
     """The points of a mesh with its bones moved so, (bones, 3, 4)."""
     x = np.c_[m.v, np.ones(len(m.v))]
@@ -8493,7 +8948,7 @@ def _swings(o, on, loose, stiff):
     bad = (free_ > 0) & (deep > .004) & (far < .05)
     if bad.any():
         i = np.where(bad, deep, 0).argmax()
-        says.append(f"{name}: it hangs up to {deep[i] * 1e3:.2g} mm inside the body where it is loose, near {where(v[i])}, and jumps out of it when the game begins. Fix: .settled(body) first, or more room there")
+        says.append(f"{name}: it hangs up to {deep[i] * 1e3:.2g} mm inside the body where it is loose, near {where(v[i])}, and jumps out of it when the game begins. Fix: more room there, until all of it begins outside")
     k = len(o.sways) + 1
     both = [{"v": v, "f": g, "swing": np.where(free > 0, _SOFT * free * way, 0), "j": np.asarray(o.joints)[of], "w": np.asarray(o.weights)[of]} for v, g, free, of, way in ((v, g, free_, of, way), (*far_, _slung(*far_[:3])))]
     o.sways = [*o.sways, {**both[0], "stiff": float(stiff), "on": on, "far": both[1]}]
@@ -8612,11 +9067,13 @@ def _swung(m, stem):
     return [file, name]
 
 
-def _moved(a, b, place, numbers):
-    """A clip of a .glb as write() takes one: from how the bones stand, turned about their own axes and moved in those of the one each hangs on. None: it moves no bone."""
+def _moved(a, b, place, numbers, shapes):
+    """A clip of a .glb as write() takes one: from how the bones stand, turned about their own axes and moved in those of the one each hangs on. None: it moves
+    nothing. shapes: the names of those of each node, in order."""
     on = [(place[c["target"]["node"]], c["target"]["path"], a["samplers"][c["sampler"]]) for c in a.get("channels", []) if c["target"].get("node") in place and c["target"]["path"] in ("rotation", "translation")]
-    times = {s["input"]: numbers(s["input"]).reshape(-1).astype(np.float64) for _, _, s in on}
-    if not on or max(t[-1] for t in times.values()) <= 0:
+    face = [(shapes[c["target"]["node"]], a["samplers"][c["sampler"]]) for c in a.get("channels", []) if c["target"].get("node") in shapes and c["target"]["path"] == "weights"]
+    times = {s["input"]: numbers(s["input"]).reshape(-1).astype(np.float64) for s in [*(x[2] for x in on), *(x[1] for x in face)]}
+    if not times or max(t[-1] for t in times.values()) <= 0:
         return None
     step = min(np.diff(t).min() for t in times.values() if len(t) > 1)
     fps = float(np.clip(round(1 / max(step, 1e-3)), 10, 120))
@@ -8640,11 +9097,17 @@ def _moved(a, b, place, numbers):
         x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
         (a_, b_, c, d), (e, f, g, h) = _turn(rest[k][:3, :3]) * [-1, -1, -1, 1], x.T
         turn[:, k] = np.stack([d * e + a_ * h + b_ * g - c * f, d * f - a_ * g + b_ * h + c * e, d * g + a_ * f - b_ * e + c * h, d * h - a_ * e - b_ * f - c * g], 1)
-    return {"turn": turn, "move": move, "fps": fps}
+    much = {}
+    for names, s in face:
+        t, x = times[s["input"]], numbers(s["output"]).astype(np.float64)
+        x = x.reshape(len(t), -1, len(names))[:, 1 if s.get("interpolation") == "CUBICSPLINE" else 0]
+        i = np.searchsorted(t, at + 1e-6, "right").clip(1) - 1 if s.get("interpolation") == "STEP" else None
+        much.update({n: np.float32(np.interp(at, t, x[:, k]) if i is None else x[i, k]) for k, n in enumerate(names) if not (n.endswith("_mid") and n[:-4] in names)})
+    return {"turn": turn, "move": move, "fps": fps, **({"shapes": much} if much else {}), **({"loop": True} if a.get("extras", {}).get("loop") else {})}
 
 
 def read(path):
-    """A .glb as a Mesh at rest, with its bones, clips, shapes (not how a clip moves them) and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
+    """A .glb as a Mesh at rest, with its bones, clips, shapes and looks: what write() takes as mats, its pictures among them. Any other file: ra.solid.file(path)."""
     b = open(_real(path), "rb").read()
     if b[:4] != b"glTF":
         raise Wrong(f"{path} is no .glb", "ra.solid.file(path) reads .gltf, .fbx, .obj, .ply, .stl and .npz")
@@ -8772,7 +9235,8 @@ def read(path):
         turn = [_turn(m[:3, :3] / np.maximum(np.linalg.norm(m[:3, :3], axis=0), 1e-30)) for m in g]
         o.bones = Bones([nodes[k].get("name", f"bone_{k}") for k in order], [place.get(over(k), -1) for k in order], [(m[0, 3], -m[2, 3], m[1, 3]) for m in g], [(x, -z, y, w) for x, y, z, w in turn])
         o.joints, o.weights = np.array([place[k] for k in bones])[held[one, :4].astype(np.int64)], held[one, 4:].astype(np.float32)
-        o.clips = {a.get("name", f"clip{i}"): x for i, a in enumerate(j.get("animations", [])) if (x := _moved(a, o.bones, place, numbers))}
+        named = {i: n for i in seen if (n := j["meshes"][nodes[i]["mesh"]].get("extras", {}).get("targetNames"))}
+        o.clips = {a.get("name", f"clip{i}"): x for i, a in enumerate(j.get("animations", [])) if (x := _moved(a, o.bones, place, numbers, named))}
     if all(x is not None for x in uv):
         o.uv = np.concatenate(uv) * np.float32([1, -1]) + np.float32([0, 1])
     o.looks = {}
