@@ -2944,9 +2944,7 @@ bool uv_kept(Mem *mem, const Mesh *m, Flags on, uint32_t size, unsigned threads,
         real += (double)area_of(m, f);
     }
     float scale = (float)sqrt(laid / most(real, 1e-30)), by = mostf(scale, 1e-9f);
-    SIZED(mem, out->uv, m->corners.n);
-    SIZED(mem, out->flat, m->corners.n);
-    for (size_t c = 0; c < m->corners.n; c++) { out->uv.p[c] = uv[c]; out->flat.p[c] = v2(uv[c].c[0] / by, uv[c].c[1] / by); }
+    for (size_t c = 0; c < m->corners.n; c++) { PUSH(mem, out->uv, uv[c]); PUSH(mem, out->flat, v2(uv[c].c[0] / by, uv[c].c[1] / by)); }
     out->said = (UvSaid){.pieces = many, .coverage = (float)laid, .worst = worst_of(m, on, out->flat), .density = scale * (float)size};
     mem_close(&own);
     return true;

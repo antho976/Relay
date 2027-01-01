@@ -386,13 +386,20 @@ static void proved(Door *d, const Model *model, High *h, Ids faces, uint32_t sid
 }
 /// Whether anything stands out in it: as good as nothing does, or all of it alike, as the whole of a thing that is thinner than its rays go.
 typedef enum { SHOWS, DARK_ALL, BRIGHT_ALL } Shown;
-static Shown shown(const Small *s) {
-    size_t lit = 0, many = 0;
-    for (size_t i = 0; i < s->v.n; i++) { many += s->v.p[i] > 0.f; lit += s->v.p[i] > .125f; }
-    return !many || lit * 2000 < s->v.n ? DARK_ALL : lit * 10 > many * 9 ? BRIGHT_ALL : SHOWS;
+/// Only what lies on the model counts, `faces` in a picture `side` wide: round a sharp edge flat ground is as black as what is beside it.
+static Shown shown(const Small *s, Ids faces, uint32_t side) {
+    size_t lit = 0, on = 0, any = 0;
+    for (size_t y = 0; y < s->side; y++) for (size_t x = 0; x < s->side; x++) {
+        const float v = AT(s->v, y * s->side + x);
+        any += v > .125f;
+        if (AT(faces, (y * 2 + 1) * side / (s->side * 2) * side + (x * 2 + 1) * side / (s->side * 2)) == NONE) continue;
+        on++;
+        lit += v > .125f;
+    }
+    return any * 2000 < s->v.n ? DARK_ALL : on && lit * 10 > on * 9 ? BRIGHT_ALL : SHOWS;
 }
 /// A field that shows nothing for how far its rays go: finer than the pixels, shorter than anything there turns, or longer than all of it is thick. `had`: what it came out as.
-static void reached(Door *d, const Model *model, High *h, const Field *f, const char *is, const Small *had, uint32_t side, double density) {
+static void reached(Door *d, const Model *model, High *h, const Field *f, const char *is, const Small *had, Ids faces, uint32_t side, double density) {
     Mem *m = d->m;
     // Under a pixel wide it fades: against one drawn four times as large it has the same place and strength down to that (door/tried.py).
     const double least_ = most(1., density) > 1. ? 1. / density : 0.;
@@ -404,7 +411,7 @@ static void reached(Door *d, const Model *model, High *h, const Field *f, const 
         flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_thin", jot_fmt(m, "%s=%.2g is %.1g of a pixel wide, too fine to draw", is, f->a, f->a / least_), jot_fmt(m, "%s=%.2g or more, or a larger size", is, ceil(least_ * 1e4) / 1e4)}}, .n = 1});
         return;
     }
-    const Shown got_ = f->is == F_EDGE ? shown(had) : SHOWS;
+    const Shown got_ = f->is == F_EDGE ? shown(had, faces, side) : SHOWS;
     if (got_ == SHOWS) return;
     Box3 box;
     if (!mesh_box(model->mesh, &box)) return;
@@ -416,7 +423,7 @@ static void reached(Door *d, const Model *model, High *h, const Field *f, const 
     size_t at = 0;
     if (other.n) {
         const Probes got = bake_probes(m, model, h, other, got_ == DARK_ALL ? 256 : side > 1024 ? 1024 : side, d->threads);
-        while (at < got.n && shown(&AT(got, at).small) != SHOWS) at++;
+        while (at < got.n && shown(&AT(got, at).small, faces, side) != SHOWS) at++;
     }
     const char *const why = got_ == DARK_ALL ? jot_fmt(m, "%s=%.2g is empty: nothing of it turns within %s", is, f->a, mm(m, f->a)) : jot_fmt(m, "%s=%.2g is bright all over: all of it is as thin as %s", is, f->a, mm(m, f->a));
     flawed(d, &(BakeFlaws){.p = (BakeFlaw[]){{"bake_empty", why, at < other.n ? jot_fmt(m, "%s=%.2g finds its edges", is, AT(other, at).a) : "it is round or flat all over: leave it out"}}, .n = 1});
@@ -581,7 +588,7 @@ const char *door_bake(Door *d) {
             share(side, 8, d->threads, shade_rows, &s);
             door_give(d, asked.p[k], s.to, side, side, 1, 'u', 1);
             PUSH(m, shaded, ((BakePicture){shades.p[k], s.to, 1}));
-            if (rays.p[k].is == F_EDGE || (own.p[k] && rays.p[k].is != F_AO)) reached(d, &model, h, &rays.p[k], shades.p[k], &got.p[i].small, side, (double)l.said.density);
+            if (rays.p[k].is == F_EDGE || (own.p[k] && rays.p[k].is != F_AO)) reached(d, &model, h, &rays.p[k], shades.p[k], &got.p[i].small, faces, side, (double)l.said.density);
         }
     }
     if (h) {
