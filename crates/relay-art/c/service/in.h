@@ -27,6 +27,7 @@ struct Service {
     unsigned most;
     int locks_in, note;
     size_t beside;                          // bytes others hold in its name
+    size_t fell;                            // the most that a process held that was killed from outside
     double started;
     ServiceJob *jobs, *last;
     Mem said;                               // what `doings` and `why` hold

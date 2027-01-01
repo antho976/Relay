@@ -71,7 +71,10 @@ void service_nobody(Service *s, bool is);   // nobody waits for anything this an
 const char *service_why(Service *s, Mem *m, const ServiceJob *j);       // why a call was ended, NULL when nobody waited for it
 const char *service_at(Service *s, Mem *m, const ServiceJob *j);        // what a call is making: the two begun last; NULL
 /// Why the program ends, the first heard; and that it does: every call ends where it next asks.
+#define SERVICE_WANT "for want of memory"            // how such a reason begins: who asked may ask again where there is room (door/relay_art.py, `_asked`)
 void service_because(Service *s, const char *why);
+void service_fell(Service *s, size_t bytes);
+size_t service_largest(Service *s);
 /// The first thing of that end: no call goes on, the graphics card gets no more work, what it is at is waited for and it is let go of. How it was
 /// left. Whoever comes second waits for the first.
 const char *service_rest(Service *s);

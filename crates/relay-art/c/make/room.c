@@ -26,6 +26,8 @@ MakeKilled make_killed(void) {
         uint64_t n;
         snprintf(path, sizeof path, "%s/memory.events", at);
         if (number_in(path, "oom_kill ", &n)) { if (first) o.own = n; o.above = n; o.is = true; }
+        snprintf(path, sizeof path, "%s/memory.max", at);
+        if (first && number_in(path, "", &n)) o.most = n;
         *strrchr(at, '/') = 0;
     }
     return o;

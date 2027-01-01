@@ -128,7 +128,10 @@ def _asked(o):
         a = _line(o, False)
     except (ConnectionError, FileNotFoundError):        # it rested, or a new one took its place
         if _capped():
-            raise Wrong(_capped(), _LESS) from None
+            raise Wrong(_capped(), _less()) from None
+        a = _line(o, True)
+    if str(a.get("ended", "")).startswith("for want of memory") and not _capped():
+        # It ran under the limit of another program, which started it: once more, under this one's own.
         a = _line(o, True)
     if not a.get("ok", True):
         e = a.get("error") or {}
@@ -155,12 +158,17 @@ def _killed():
 
 
 _before = _killed()[0]
+_doing = [None]             # what was asked of the program just now that takes much, and what makes it less
 
 
 def _capped():
     """Why this run ends, if memory is why; else None."""
     n, most = _killed()
-    return ("ended for want of memory" + (f": it and relay-art together may have {most / 2 ** 30:.3g} GB" if most else "")) if n > _before else None
+    return ("ended for want of memory" + (f": it and relay-art together may have {most / 2 ** 30:.3g} GB" if most else "") + (f", and were at {_doing[0][0]}" if _doing[0] else "")) if n > _before else None
+
+
+def _less():
+    return (f"{_doing[0][1]}; " if _doing[0] else "") + _LESS
 
 
 def _ended(number, frame):
@@ -169,7 +177,7 @@ def _ended(number, frame):
     if why:
         while frame and frame.f_code.co_filename == __file__ and frame.f_back:
             frame = frame.f_back
-        os.write(2, f"relay_art: {why}; at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}. Fix: {_LESS}\n".encode() if frame else f"relay_art: {why}. Fix: {_LESS}\n".encode())
+        os.write(2, f"relay_art: {why}; at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}. Fix: {_less()}\n".encode() if frame else f"relay_art: {why}. Fix: {_less()}\n".encode())
     signal.signal(number, signal.SIG_DFL)
     os.kill(os.getpid(), number)
 
@@ -523,6 +531,11 @@ def _job(do, files, **options):
         for a in files:
             names.append(_path(".npz"))
             np.savez(_real(names[-1]), **a)
+        if do in ("bake", "unwrap", "fewer"):
+            _less_held()
+        many = max((len(a["f"]) for a in files if "f" in a), default=0)
+        if do in ("bake", "unwrap", "fewer") and many > 1e6:
+            _doing[0] = f"{do}() of {many / 1e6:.2g} million triangles" + (f", pictures of {options['size']}" if do == "bake" else ""), "fewer(tris=) of the heavy mesh first" if do == "bake" else "a wider cell, or piece by piece"
         try:
             a = ask("door", do=do, of=names, **{k: v for k, v in options.items() if v is not None})
         except Wrong as e:
@@ -539,6 +552,7 @@ def _job(do, files, **options):
                     a["arrays"] = {k: z[k] for k in z.files}
         return a
     finally:
+        _doing[0] = None
         _gone(names)
 
 
@@ -3096,7 +3110,13 @@ def lots(f, *arrays, many=_LOT):
     if not x or any(not a.ndim or len(a) != len(x[0]) for a in x):
         raise Wrong(f"lots: arrays of {', '.join(str(a.shape) for a in x) or 'nothing'}: each has one row for each place, as many as the others")
     step = max(1, int(many) // max(1, max(a.size // max(1, len(a)) // (a.shape[-1] if a.ndim > 1 else 1) for a in x)))
-    o = _at_once(f, [tuple(a[i:i + step] for a in x) for i in range(0, max(len(x[0]), 1), step)], [])
+    def lean(*lot):
+        """What was asked in float32 is not kept in float64 for a constant of it being so: of a picture of 4096 that is 0.2 GB a colour."""
+        o = f(*lot)
+        o = [np.asarray(a) for a in o] if isinstance(o, tuple) else np.asarray(o)
+        return tuple(a.astype(np.float32) if a.dtype == np.float64 else a for a in o) if isinstance(o, list) else o.astype(np.float32) if o.dtype == np.float64 else o
+    fine = any(a.dtype in (np.float64, np.longdouble) for a in x) or all(a.dtype.kind != "f" for a in x)
+    o = _at_once(f if fine else lean, [tuple(a[i:i + step] for a in x) for i in range(0, max(len(x[0]), 1), step)], [])
     several = isinstance(o[0], tuple)
     for i, y in enumerate(o):
         y, rows = [np.asarray(a) for a in (y if several else (y,))], min(step, len(x[0]) - i * step)
@@ -4164,6 +4184,15 @@ def _roomy():
 
 
 _roomy()
+
+
+def _less_held():
+    """What this Python has freed and holds for its next arrays goes back, before the program next door needs room for work of its own: where both are under one cap it is not there twice."""
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL(None).malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads

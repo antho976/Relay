@@ -328,7 +328,11 @@ static void *told_to_end(void *of) {
     while (sigwait(&set, &which)) { }
     Mem m;
     mem_open(&m);
-    service_because(v->s, jot_fmt(&m, "the machine told the daemon to end (SIGTERM). %s", make_ended_by(&m, was, make_killed())));
+    const MakeKilled now = make_killed();
+    const size_t held = service_largest(v->s);
+    service_because(v->s, now.own <= was.own ? jot_fmt(&m, "the machine told the daemon to end (SIGTERM). %s", make_ended_by(&m, was, now))
+        : jot_fmt(&m, SERVICE_WANT ": what relay-art was started from and all it started%s, and that was full%s", now.most ? jot_fmt(&m, " may have %.3g GB together", (double)now.most / 0x1p30) : " have a limit together",
+            held > (size_t)1 << 28 ? jot_fmt(&m, "; the largest call here held %.2g GB of it", (double)held / 0x1p30) : ""));
     mem_close(&m);
     unfound(v);
     quit(v);

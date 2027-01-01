@@ -511,6 +511,7 @@ static int asked(Guard *g, Mem *m, uint32_t kind, int line, bool whole, ServiceJ
         *f = (Fall){.secs = service_clock() - begun, .pid = p->pid};
         ended(g, p, came == LEFT, &f->status, &used);
         f->bytes = (uint64_t)used.ru_maxrss << 10;
+        if (WIFSIGNALED(f->status) && WTERMSIG(f->status) == SIGKILL) service_fell(g->s, (size_t)f->bytes);
         f->said = text_in(m, p->said, SAID_MOST, true);
         const Text r = text_in(m, p->note, (size_t)16 << 20, false);
         bytes_put(m, &f->recipe, r.p, r.n);

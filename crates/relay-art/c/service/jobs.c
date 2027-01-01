@@ -62,7 +62,10 @@ const char *service_why(Service *s, Mem *m, const ServiceJob *j) {
 }
 Tree *service_ended(Mem *m, const char *why) {
     if (!why) why = "nobody waited for it any more";
-    Tree *v = service_fail(m, "ended: %s. Nothing is wrong with the recipe: ask again", why);
+    // For want of memory the same ask ends the same way.
+    const bool want = jot_starts(jot_t(why), SERVICE_WANT);
+    Tree *v = service_fail(m, want ? "ended %s" : "ended: %s. Nothing is wrong with the recipe: ask again", why), *e = want ? jot_there(v, "error") : NULL;
+    if (e) jot_set(m, e, "fix", jot_words(m, jot_t("a smaller size=, fewer triangles or fewer pictures in one call, less of your own held beside it, or a larger limit")));
     jot_set(m, v, "ended", jot_words(m, jot_t(why)));
     return v;
 }
@@ -96,6 +99,15 @@ Tree *service_end_of(Service *s, Mem *m, const char *root, const char *why) {
     return l;
 }
 void service_because(Service *s, const char *why) { HOLD(s); if (!s->why) s->why = jot_word_of(&s->said, jot_t(why)); FREE(s); }
+void service_fell(Service *s, size_t bytes) { HOLD(s); if (bytes > s->fell) s->fell = bytes; FREE(s); }
+/// The most that one call held or holds: of those that were killed, and of those at work.
+size_t service_largest(Service *s) {
+    HOLD(s);
+    size_t most_ = s->fell;
+    for (const ServiceJob *j = s->jobs; j; j = j->after) { const size_t now = j->pid ? (size_t)service_resident_of(j->pid) : 0; if (now > most_) most_ = now; }
+    FREE(s);
+    return most_;
+}
 const char *service_rest(Service *s) {
     HOLD(s);
     s->over = true;
