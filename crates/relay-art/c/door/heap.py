@@ -24,6 +24,12 @@ def _several_of(x, what):
     return x
 
 
+def _boneless(who, meshes):
+    for m in meshes:
+        if m.bones is not None or m.shapes:
+            _shown({"wrong": [f"{who}: {', '.join(m.mats)} has bones or shapes, and what comes has none: it lies as it stands now, m.posed({{..}}) before it else. Fix: rig() after it"]})
+
+
 class Heap:
     """Where each piece lies: of (which mesh), at, turn (x y z w), size: a point p of its mesh is at + turn(p * size). seen: 0 to 1, how much of it one sees. mesh: all joined, the core not;
     core: what is filled in under them, a Mesh of the material "Core" with uv in metres, or None. told: in_core, hidden, lost, rocking."""
@@ -92,6 +98,7 @@ def heap(pieces, on=(), n=None, at=None, over=1., size=1., tris=None, core=True,
     pieces, on = _several_of(pieces, "pieces"), _several_of(on, "on")
     if not pieces:
         raise Wrong("heap() is given no pieces")
+    _boneless("heap()", pieces)
     k = len(pieces)
     size = [s if np.ndim(s) else (s, s) for s in (size if isinstance(size, (list, np.ndarray)) else [size] * k)]
     if at is not None:
@@ -131,7 +138,8 @@ def _without(m, stay):
     o = Mesh(m.v[used], f.reshape(-1, 3), mat=m.mat[stay], mats=m.mats, _sure=True)
     o.uv, o.n, o.c, o.looks = None if m.uv is None else m.uv[stay], None if m.n is None else m.n[stay], None if m.c is None else m.c[used], m.looks
     if m.joints is not None:
-        o.bones, o.joints, o.weights = m.bones, m.joints[used], m.weights[used]
+        o.bones, o.joints, o.weights, o.clips, o.lent = m.bones, m.joints[used], m.weights[used], dict(m.clips), dict(m.lent)
+    o.shapes = {n: np.asarray(x)[..., used, :] for n, x in m.shapes.items()}
     return o
 
 
@@ -200,6 +208,7 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
     parts = _several_of(self, "broken()")
     if not parts:
         raise Wrong("broken() is given nothing")
+    _boneless("broken()", parts)
 
     def places(x):
         return None if x is None else [[float(c) for c in p] for p in ([x] if np.ndim(x[0]) == 0 else x)]
@@ -207,7 +216,7 @@ def broken(self, of="brick", along=None, at=None, keep=None, bite=.5, much=None,
     names += [n for n in dict.fromkeys((mat, mortar)) if n and n not in names]
     on = [] if on is None else _several_of(on, "on")
     r = _job("broken", [a] + ([{x: y for x, y in _one_behind_another(on)[0].items() if x in "vf"}] if on else []), stuff=of, along=places(along), at=places(at), keep=places(keep), out=places(out), bite=bite, much=much, band=band, brick=None if brick is None else [[float(brick[0]), float(brick[2]), float(brick[1])]], joint=joint,
-             slot=names.index(mat), mortar=bool(mortar), mortar_slot=names.index(mortar) if mortar else 0, most=most, seed=seed)["arrays"]
+             mats=names, slot=names.index(mat), mortar=bool(mortar), mortar_slot=names.index(mortar) if mortar else 0, most=most, seed=seed)["arrays"]
     has, pieces, v0, f0 = any(m.uv is not None for m in parts), [], 0, 0
     for (nv, nf), of_, lump, fell in zip(r["each"].astype(np.int64), r["from"].reshape(-1), r["lump"].reshape(-1), r["fell"].reshape(-1)):
         l = r["mat"].reshape(-1)[f0:f0 + nf].astype(np.int64)

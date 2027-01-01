@@ -497,6 +497,9 @@ Doc *photo_points(Mem *m, const char *root, const Json *req, unsigned threads) {
         spare += most(2. * (double)many + (p->has[0] ? 1. : 0.) + (p->has[1] ? 1. : 0.) + (p->has[2] ? 1. : 0.) + (p->pair >= 0 ? 1.5 : 0.) - 3., 0.);
     }
     if (!pairs && middle < 2) PUSH(m, unsure, "where the front is comes from turn= alone, so all of it may be turned by as much as that is wrong: a pair (_l and _r) or two places with \"x\": 0 tell it");
+    bool deep = a.shots.n < 2;
+    for (size_t i = 0; i < a.points.n; i++) deep |= a.points.p[i].has[1 - a.mirror];
+    if (!deep) PUSH(m, unsure, SAY("no point's %c is given, so %c = 0 is the middle of these points and not your model's: give one of them its %c, or move the model there", "xy"[1 - a.mirror], "xy"[1 - a.mirror], "xy"[1 - a.mirror]));
     if (spare < 6.) PUSH(m, unsure, SAY("hardly more is read than the cameras need, so a wrong reading would fit as well as a right one, off_px says nothing of it, and places may be 10%% off: %s", a.shots.n > 1 ? "name 2 or 3 more points, each in two photographs or more" : "say x, y or z of more points, or name more pairs"));
     // What nobody can know of these points, the least known first.
     FILL(done, 0);

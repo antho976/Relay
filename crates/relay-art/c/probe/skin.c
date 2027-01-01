@@ -525,6 +525,8 @@ static void pictures(Laid *l, const char *of, Grid *g, ProbeSkin *o, ProbeFinds 
         if (l->maps[PROBE_COLOR]->wide > 32 && evenly(l->maps[PROBE_COLOR], 0, 3, 3)) tell(m, out, "color_flat", false, F("%sits colour picture is one colour", of), "paint it, or say it with baseColorFactor and leave the picture out", none, NULL);
         const double *d = all->dark, n = most(d[0], 1.), va = d[3] / n - d[1] / n * d[1] / n, vb = d[4] / n - d[2] / n * d[2] / n, c = va > 1e-4 && vb > 1e-4 ? (d[5] / n - d[1] / n * d[2] / n) / sqrt(va * vb) : 0.;
         o->shade = c;
+        // Hair is dark at its root in its colour too: that is the hair, and not its shade.
+        if (strips(l)) return;
         if (c > .97) tell(m, out, "dark_painted", false, F("%sits occlusion picture is its colour in grey: what is dark by itself is darkened twice", of), "bake which hollows the light does not reach, or leave it out", none, NULL);
         else if (c > .85) tell(m, out, "dark_painted", false, F("%sits colour is dark where its occlusion picture is (they go together to %.2g of 1): the hollows are darkened twice", of, c), "leave the shade to the occlusion picture; only dirt belongs in the colour", none, NULL);
     }
