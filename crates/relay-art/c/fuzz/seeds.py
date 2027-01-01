@@ -891,6 +891,15 @@ elif of == "hoard":
     for k in range(5):
         put(bytes([k]))
         put(bytes([k]) + struct.pack("<Q", 1) + bytes(48))
+elif of in ("level", "maps"):
+    put(b"\0")        # as of hoard
+elif of == "held":
+    for k in range(4):
+        put(bytes([k]))   # as of hoard
+elif of == "sums":
+    for k in range(10):
+        for bits in (0, 2, 16, 18, 34, 48):
+            put(bytes([k, 2, 30, 5, 9, bits]) + bytes(rng.randrange(256) for _ in range(900)))
 elif of in ("whole", "hair", "baked", "once", "strips", "fallen", "land"):
     # A sculpted mesh of two faces, with a layer of each kind.
     floats, ids = (lambda *a: struct.pack(f"<{len(a)}f", *a)), (lambda *a: struct.pack(f"<{len(a)}I", *a))
