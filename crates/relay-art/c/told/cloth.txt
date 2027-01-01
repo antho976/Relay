@@ -5,9 +5,9 @@ a.add(bed, "Oak"); a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, 
 a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp"); a.done("mesh")
 f = Figure("SK_Hand"); f.human()
 s = cloth.wear("shirt", on=f, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
-t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather"); f.add(t.buckle(), "Brass"); f.done()  # shirt in the trousers
+f.done()
 ```
-cloth.rect(w, h, lay=None)  lay: lambda u, v: (x, y, z) where the place u metres along, v up starts; else flat above what it falls on
+cloth.rect(w, h, lay=None)  lay: lambda u, v: (x, y, z) where the place u m along, v up starts; else flat above it
 cloth.sheet(outer, holes, lay=None)  any 2D outline (a torn sail). lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)  along x, hung from the origin down h   cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)
 cloth.wear(kind, on=f)  shirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth robe
@@ -19,22 +19,20 @@ cloth.cape(h=1.25, on=f, flare=4)  a cloak; flare 0 to 6
 cloth.tabard(h, on=f, w=.32, top="waist"|"chest"), back=True: the back one  cloth.veil(h, on=f)
 cloth.scarf(h=.42, on=f, w=, folds=5)  round="spine_02", h=.2: a sash
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)  any other on a Figure
-f.flag(mat, at=(0, 0, 3), size=(1.5, 1))  waves in a loop
+f.flag(mat, at, size)  waves
 Pleats, ruffles, straps, ribbons, studs: art_spec("sewing")
 All take: fabric=cotton linen wool silk satin denim twill knit jersey velvet felt tweed gauze chiffon taffeta canvas burlap suede leather vinyl latex neoprene mail (rings),
   stiff=1 heavy=1 stretch=1 (times that; starched: stiff=6), t (thickness), wet=0..1 (falls so; its look is the material's),
   on=[solids, figures] floor=0  what it falls on  at= rot=  where it starts; else over the middle of `on`
   pin="top"|"corners"|(x, y) on the flat cloth|(x, y, z)|[several]  slack=.1  wind=(x, y, z) m/s
-  rumple=0..3 seed  untidily  step  the grid, m: smaller is slower  tris=N  thinned (garments: 14000; 0 keeps all)
-Shoes first, then from the skin out: a later one lies on those before it. Shirt then trousers: tucked in. Skin under them is left out (hide=False keeps it).
-Bevel what cloth lies on (2 cm for a blanket).
-f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on its own bones. By itself: skirt dress coat cape tabard veil.
-  swing=0..2: how freely
-Findings: "poke", what comes through: more ease= or fit= on the outer one; "torn": looser fit=, more tris=.
-More: art_spec("cloth more"): every part of a garment (lapels, pockets, own pieces, uniforms), cords, edges, flags, sitting and kneeling
+  rumple=0..3 seed  step  the grid, m: smaller is slower  tris=N  thinned (garments: 14000; 0 keeps all)
+Shoes first, then from the skin out, each over those before it. Shirt, then trousers: tucked in. Skin under them goes (hide=False: stays).
+f.add(garment or hair or strap, mat, at, bone, swing=True)  swings in every clip, on its own bones. swing=0..2. By itself: skirt dress coat cape tabard veil.
+"poke", it comes through: more ease= on the outer one; "torn": looser fit=, more tris=
+More: art_spec("cloth more"): parts of a garment, own pieces, cords, edges, flags, kneeling
 Of cloth.wear()
   an officer's coat: each True, False or a colour: trim= epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before) patched=  sleeve="rolled"|"long"|"short"|"none".
-  cowl: down to sleeve= along the arm; hood="up" too  apron: skirt=.3 more cloth, fabric="leather" flat, down to leg=; neck=-1: no bib
+  cowl: to sleeve= along the arm  apron: skirt=.3 more cloth, fabric="leather" flat, down to leg=; neck=-1: no bib
   hold: ("neck", "waist") stay
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]  where it ends, instead of the kind's own; at: a point or "bone+x,y,z"
   collar cuffs band placket=True, or how wide, m
@@ -42,16 +40,15 @@ Of cloth.wear()
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}  m, laid flat
 cloth.cape, cloth.veil, cloth.tabard also take w= flare= face= as cloth.hang
 cloth.hang  along: its top, "pelvis:.1@-46" too. w: more than the line stands in folds.
-  face=(x, y, z): the side it falls to. flare: a share wider at its foot. pin="ends" holds the two corners alone
+  face=(x, y, z): the side it falls to. pin="ends": by its corners alone
 All take also: friction  gravity=1  time=4  layers=False: may pass through itself  hem=.008
 c.cord(line, r)  beside it: pillow "seam", rect "hem" "top", garment "neck" "hem" "cuff";
   or [(x, y), ..] on it as cut, metres
-Lines of a rect: bottom right top left. UVs: flat, metres. sharp=80 in done() keeps folds smooth
-f.flag(mat, at, size, clip="Wave", name=, seconds=2)  (clip="": none)
+Lines of a rect: bottom right top left. UVs: metres
+f.flag(mat, at, size, clip="Wave" | "": none, name=, seconds=2)
   at: its upper corner at the pole; on="hand_r": its bone. shape= plain pennant swallowtail  wind=1 (.1 stirs, 3 a gale)  way=0 degrees it flies from +X  bones=9  thick=.004  seed=
   hang="top": a banner, at: the middle of its upper edge
 Swinging: f.add(.., swing=, bones=N)  at most (usual 32)
-  A stiff thing that hangs: swing=True, bones=1
-  Kneeling, sitting: over the knees, on the floor (to 64)
+  Stiff: bones=1
+  Kneeling, sitting: to 64
   Unreal's cloth: vertex alpha, 0 held, 1 free, to Max Distance
-The build line's `cloth` says stretch %, inside_mm, crossings, settled

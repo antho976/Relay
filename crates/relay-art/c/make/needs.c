@@ -228,4 +228,6 @@ void make_needs(MakeNeeds *n, MakeTool *t, unsigned threads) {
     n->sculpt = (struct SculptNeeds){.of = n, .numbers = numbers};
     n->by = (Makers){.of = n, .threads = threads, .make = make, .fine = fine, .usual = usual, .file = file, .sculpt = &n->sculpt, .rows = retopo_low};
 }
+static bool waited_for(void *of) { const MakeNeeds *n = of; return n->waits(n->waits_of); }
+void make_needs_while(MakeNeeds *n, bool (*waits)(void *of), void *of) { n->waits = waits; n->waits_of = of; n->by.go_on = waits ? waited_for : NULL; }
 void make_needs_done(MakeNeeds *n) { make_cloths_done(n); adopt_close(n->kit.adopts); own_close(n->kit.owns); litho_close(n->kit.prints); pthread_mutex_destroy(&n->crafts->lock); mem_close(&n->crafts->mem); mem_close(&n->mem); }

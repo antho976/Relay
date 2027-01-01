@@ -360,8 +360,24 @@ Why curve_rope(Mem *mem, const Rope *s, Mesh *out) {
     if (whole_ < s->r * 0.1) return "the rope's path has no length";
     size_t n = upper_n(s->strands, 2), half = n / 2;
     double per = s->how == ROPE_LAID ? 14. : s->how == ROPE_FLAT ? 18. : (double)(6 * upper_n(n / 2, 2));
+    // A strand's own thickness, and how far from the middle it runs.
+    bool core = s->how == ROPE_LAID && n >= 6;
+    double round_ = (double)(core ? n - 1 : n), rs, rc;
+    if (s->how == ROPE_LAID) { double x = sin(PI64 / round_), r = s->r * x / (1. + x); rs = r * 1.06; rc = s->r - r; }
+    else if (s->how == ROPE_FLAT) rs = rc = s->r * 0.5;
+    else { double r = s->r * sin(PI64 / (double)upper_n(half, 2)) * 0.62; rs = least(r, s->r * 0.36); rc = s->r - rs * 1.6; }
     uint32_t seg = s->seg;
-    if (!seg) {                                      // a long one is seen whole, so its strands are plainer
+    if (!seg && s->how == ROPE_LAID) {
+        // By how thick it is: its outline nowhere farther from round than .3 mm, half a pixel of a screen at half a metre; of a long one, seen whole, .6. Each strand that
+        // comes round has the same rings as the one before it: with eight for three of them every bump was cut otherwise, and it looked hewn.
+        const double bumps = round_ <= 6. ? round_ : 3.;
+        for (int i = 0; i < 2; i++) {
+            const double off = i ? .0006 : .0003;
+            seg = (uint32_t)within(ceil(PI64 / acos(1. - least(off / rs, .6))), 5., i ? 6. : 10.);
+            per = bumps * most(ceil(within(PI64 / acos(1. - least(off / s->r, .6)), i ? 9. : 12., i ? 9. : 18.) / bumps - 1e-6), 2.);
+            if (whole_ / s->pitch * per * (double)((uint32_t)n * seg * 2) < 9000.) break;
+        }
+    } else if (!seg) {                               // a long one is seen whole, so its strands are plainer
         static const struct { double k; uint32_t seg; } HOW[3] = {{1., 8}, {0.75, 6}, {0.58, 5}};
         int i = 0;
         while (i < 2 && !(whole_ / s->pitch * (per * HOW[i].k) * (double)((uint32_t)n * HOW[i].seg * 2) < 9000.)) i++;
@@ -376,12 +392,6 @@ Why curve_rope(Mem *mem, const Rope *s, Mesh *out) {
     Frames f = curve_frames(mem, line, s->closed, NULL);
     if (f.n < 2) return "the rope's path has no length";
     double total = most(curve_long(line, s->closed), 1e-9);
-    // A strand's own thickness, and how far from the middle it runs.
-    bool core = s->how == ROPE_LAID && n >= 6;
-    double round_ = (double)(core ? n - 1 : n), rs, rc;
-    if (s->how == ROPE_LAID) { double x = sin(PI64 / round_), r = s->r * x / (1. + x); rs = r * 1.06; rc = s->r - r; }
-    else if (s->how == ROPE_FLAT) rs = rc = s->r * 0.5;
-    else { double r = s->r * sin(PI64 / (double)upper_n(half, 2)) * 0.62; rs = least(r, s->r * 0.36); rc = s->r - rs * 1.6; }
     Skin k = {0};
     Floats us = {0};
     for (size_t j = 0; j < f.n; j++) PUSH(mem, us, (float)AT(f, j).run);
@@ -407,8 +417,9 @@ Why curve_rope(Mem *mem, const Rope *s, Mesh *out) {
         for (size_t j = 0; j < m; j++) {
             D3 a = AT(mid, s->closed ? (j + m - 1) % m : j ? j - 1 : 0), b = AT(mid, s->closed ? (j + 1) % m : lower_n(j + 1, m - 1)), here = AT(mid, j);
             D3 t = dway(dsub(b, a)), off = dsub(here, AT(f, j).at);
-            // Flat side to the middle, so that nothing turns by itself.
-            D3 y = s->how == ROPE_FLAT || dlen(off) < rs * 0.01 ? AT(f, j).y : dway(off);
+            // Flat side to the middle, so that nothing turns by itself. A laid one's strands are round: their sides run along them, for a side that went round the
+            // rope with its strand was wrung between two rings as far as it is wide, and folded to a right angle along its diagonal.
+            D3 y = s->how == ROPE_LAID || s->how == ROPE_FLAT || dlen(off) < rs * 0.01 ? AT(f, j).y : dway(off);
             y = dway(dsub(y, dmul(t, ddot(y, t))));
             AT(own, j) = (Bar){here, dmul(dcross(t, y), s->how == ROPE_LAID ? 1. : 1.08), y};       // strands press each other flat a little
         }

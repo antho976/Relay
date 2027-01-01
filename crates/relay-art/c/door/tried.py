@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import numpy as np
@@ -413,6 +414,8 @@ two_ = ball(100, (.1, .1, .1)) + ball(100, (.05, .05, .05), at=(.25, 0, .05))
 o_ = two_.taut([(-.08, 0, .06), (.29, 0, .08)], wide=.02, deep=0)
 mid_ = (o_.p[:, 0] > .09) & (o_.p[:, 0] < .2)
 told("it hangs straight over a hollow and rests on both sides", o_.off[mid_].max() > .02 and o_.press[mid_].max() < 2 and (o_.off < .001).sum() > 5 and len(o_.into) == len(two_.v), f"{o_.off[mid_].max():.3f} {o_.press[mid_].max():.2f} {(o_.off < .001).sum()}")
+thin_ = {r: ra.cords(np.c_[np.linspace(0, .2, 9), np.zeros((9, 2))], r).mesh() for r in (.0005, .002, .02)}
+told("a thin cord is shaded round as a thick one is, none of its sides as an edge", all(len(np.unique((x.uv[..., 0] * 1e6).round())) > 8 for x in thin_.values()), str({r: len(np.unique((x.uv[..., 0] * 1e6).round())) for r, x in thin_.items()}))
 # An open sheet over the ball that looks in bears a strap as one that looks out does; torn into triangles that look either way it is told.
 small_ = ball(48, (.1, .1, .1))
 cap_ = ra.Mesh(small_.v * 1.03, small_.f[(small_.v[small_.f][:, :, 2] > .03).all(1)], mat="Cap")
@@ -1620,7 +1623,7 @@ even_ = ra.melt(plain_, lambda p: ra.balls(np.c_[np.abs(p[:, 0]), p[:, 1:]], (.0
 told("what is even stays so when it is melted", max(off(even_(.11 * way_), even_(way_ * [-.11, .11, .11])), off(ra.melt(even_, eyes_, .02)(.1 * way_), ra.melt(even_, eyes_, .02)(way_ * [-.1, .1, .1]))) < 1e-6)
 near, second, own = ra.cells(p, .2)
 told("cells and noise", (near <= second).all() and 0 <= own.min() and own.max() <= 1 and abs(ra.noise(p, .1).std() - .33) < .05 and ra.noise(p, .1, ridge=True).min() >= 0 and off(ra.noise(p, .1), ra.noise(p, .1, seed=1)) > .3)
-# Grain finer than the pixels it is painted on is told, once; coarser grain, one drawn out along one way and strewn points are not. Pixels .8 mm apart.
+# Grain finer than the pixels it is painted on is told, once, and so is one drawn out that is so fine across; coarser grain and strewn points are not. Pixels .8 mm apart.
 pixels = np.stack(np.meshgrid(np.arange(300) * 8e-4, np.arange(200) * 8e-4), -1)
 round_ = np.stack([.3 * np.sin(pixels[..., 0] / .3), pixels[..., 1], .3 * np.cos(pixels[..., 0] / .3)], -1)
 heard = []
@@ -1629,7 +1632,7 @@ for call in (lambda: ra.cells(pixels, .0007), lambda: ra.cells(pixels, .0007), l
     with contextlib.redirect_stderr(io.StringIO()) as said_:
         call()
     heard.append(said_.getvalue())
-told("grain finer than the pixels", [bool(x) for x in heard] == [True, False, True, False, False, False, False] and "3.6 pixels a mm" in heard[0], heard)
+told("grain finer than the pixels", [bool(x) for x in heard] == [True, False, True, False, True, False, False] and "a pixel wide" in heard[4] and "3.6 pixels a mm" in heard[0], heard)
 told("nothing asked and one place", ra.noise(np.zeros((0, 3))).shape == (0,) and ra.outline(np.zeros((0, 2)), square).shape == (0,) and np.shape(ra.strokes((0, 0, 0), [a, b])) == ())
 for name, call, word in (("noise of one column", lambda: ra.noise(np.zeros(5)), "p is (5,)"), ("noise at NaN", lambda: ra.noise([[0, 0, 0], [0, np.nan, 0]]), "p[1"), ("no size", lambda: ra.noise(p, 0), "size"), ("words", lambda: ra.noise("here"), "p "),
                          ("half an octave", lambda: ra.noise(p, octaves=0), "octaves"), ("three sizes on the flat", lambda: ra.cells(p[:, :2], (1, 1, 1)), "size"), ("jitter", lambda: ra.cells(p, jitter=2), "jitter"),
@@ -1714,6 +1717,31 @@ ray = ra.ask("rays", path=ra.npz(o=np.float32([[-1.3, -.42, 1.2]]), d=np.float32
 told("a pole does not go through what hangs on it", ray["body"].reshape(-1)[0] < 0 and hung.v[:, 2].max() > 1.2, str(hung.told)[:300])
 post_ = pole((0, 0, .1), (.1, .1, 1.1), .02)
 told("check tells of a pole's end through a cloth", "speared" in str(ra.ask("check", path=awn + post_)) and "speared" not in str(ra.ask("check", path=hung + pole_)), str(ra.ask("check", path=awn + post_))[:600])
+# The pole goes through it a step from the awning's middle; its end is 15 cm from there, and what is told is where it goes through.
+told("and where the cloth is crossed, not where the pole ends", "(0.0" in (x_ := str(ra.ask("check", path=awn + pole((.02, 0, .1), (.02, 0, 1.3), .02))).split("speared")[-1].split("at ")[1][:24]) and abs(float(x_.split(",")[2].strip(" )")) - .9) < .03, x_)
+# The same awning over its pole with a corner hauled to a place, lashed in the middle, and where the ground leans.
+said = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], to={int(at_[-1, -1]): (.7, .1, .6)})
+told("a corner is hauled to its place as the cloth falls", np.allclose(said.v[at_[-1, -1]], (.7, .1, .6), atol=1e-5) and not said.told.get("wrong"), f"{said.v[at_[-1, -1]]} {said.told}"[:300])
+lash = lambda o: np.percentile(np.hypot(o.v[at_[30], 1] + .42, o.v[at_[30], 2] - 1.2)[:24], 95)
+said = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], tie=[((0, -.42, 1.2), (1, 0, 0), .04, .04, .25)])
+told("a tie closes round what hangs there", lash(said) < .6 * lash(hung) and not said.told.get("wrong"), f"{lash(said):.3f}, without {lash(hung):.3f}; {said.told}"[:300])
+said = awn.settled(on=[pole_], pin=[at_[6, 12], at_[-7, 12]], gravity=(.5, 0, -.87))
+told("gravity= is a way as well", (said.v - hung.v)[at_[:, -1], 0].mean() > .1, f"{(said.v - hung.v)[at_[:, -1], 0].mean():.3f}")
+for what_, more_ in (("to", {"to": [1, 2, 3]}), ("tie", {"tie": [(0, 0, 1)]}), ("to", {"to": {99999: (0, 0, 0)}})):
+    try:
+        awn.settled(on=[pole_], **more_); said = "it was done"
+    except ra.Wrong as e:
+        said = str(e)
+    told(f"{what_}= that is none is told of", said != "it was done" and "Traceback" not in said, said)
+# Directions as a picture has them, 0 to 1, or as they are, -1 to 1: one picture in the file, and flat is flat.
+y_, x_ = np.mgrid[:64, :64] / 6.
+for name_, way_ in (("bumps", np.stack([np.sin(x_) * .4, np.cos(y_) * .4, np.ones_like(x_)], -1)), ("flat", np.stack([0 * x_, 0 * x_, 1 + 0 * x_], -1))):
+    way_ = np.float32(way_ / np.linalg.norm(way_, axis=-1, keepdims=True))
+    same_ = []
+    for p_ in (np.rint((way_ * .5 + .5) * 255).astype(np.uint8), way_ * .5 + .5, way_):
+        two_ = ball(20).unwrap(64); two_.looks = {"Body": {"normal": p_}}; two_.write("ways.glb")
+        same_.append(np.int32(ra.read("ways.glb").looks["Body"]["normal"])[..., :3])
+    told(f"a normal picture of numbers 0 to 1 is what it is, {name_}", abs(same_[0] - same_[1]).max() <= 1 and abs(same_[0] - same_[2]).max() <= 1, f"{same_[0][3, 3]} {same_[1][3, 3]} {same_[2][3, 3]}")
 said = sleeve.copy(uv=np.float32(flat)).settled(pin=ends[ends > k], rest=flat, folds=8)
 mid = np.hypot(*said.v[ring[n // 2], :2].T); over = mid > mid.mean()
 told("folds laid across it stay", not said.told.get("wrong") and 7 <= (over & ~np.roll(over, 1)).sum() <= 9, f"{(over & ~np.roll(over, 1)).sum()} folds, {said.told}")
@@ -2038,6 +2066,24 @@ def keeps_(p):
     time.sleep(.0005)
     return np.linalg.norm(kept_["p"], axis=1) - .1
 told("a field that keeps something of its own is right", np.array_equal(ra.surface(keeps_, (-.12,) * 3, (.12,) * 3, .002).v, ra.surface(lambda p: np.linalg.norm(p, axis=1) - .1, (-.12,) * 3, (.12,) * 3, .002).v))
+# Found every time, not when two threads happen to meet: a shape that came out wrong once in fifty is never traced back to this.
+room_, turns_, lock_ = np.zeros((1 << 17, 3)), [0], threading.Lock()
+def one_line(p): kept_["p"] = p; return (kept_["p"] ** 2).sum(1)
+def one_room(p): np.multiply(p, 2, out=room_[:len(p)]); return room_[:len(p)].sum(1)
+def counts_(p): turns_[0] += 1; return p.sum(1)
+def locks_(p):
+    with lock_:
+        kept_["p"] = p
+        return kept_["p"].sum(1)
+two_ = [(far_[:65536],), (far_[65536:131072],)]
+for f_, free_ in ((keeps_, False), (one_line, False), (one_room, False), (counts_, True), (locks_, True), (lambda p: p.sum(1), True)):
+    told(f"{f_.__name__} {'may' if free_ else 'may not'} run beside itself", all(ra._beside_itself(f_, two_) == free_ for _ in range(5)))
+def late_(p):
+    if threading.current_thread() is not threading.main_thread():
+        raise ValueError("beside itself")
+    return p.sum(1)
+was_ = [True]
+told("one that fails only beside itself is done again alone", np.array_equal(np.concatenate(ra._at_once(late_, two_, was_)), far_[:131072].sum(1)) and was_ == [False], was_)
 
 
 # What a maker gets wrong is told, and what is well is not.
@@ -2347,5 +2393,78 @@ def ended_of(times, capped=None):
         ra._line, ra._capped = line, cap
 told("ended once for another's limit, it is asked again", (x := ended_of(1))[0] and x[1] == 2, x)
 told("ended twice, it is told with what makes it smaller", "want of memory" in str((x := ended_of(9))[0]) and "ask again" not in x[0] and x[1] == 2, x)
+# Wood has as many pixels as before, finer across its grain; what has none, and a board's end, stay square.
+def pixel(m, way):
+    """Pixels a metre along a way, a triangle."""
+    e, q = m.v[m.f[:, 1:]].astype(float) - m.v[m.f[:, :1]], m.uv[:, 1:].astype(float) - m.uv[:, :1]
+    flat = np.abs(np.cross(e[:, 0], e[:, 1]) @ way) < 1e-3 * np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1)
+    return np.array([np.linalg.norm(np.linalg.lstsq(a.T, way, rcond=None)[0] @ b) for a, b in zip(e[flat], q[flat])]) * 1024
+board_ = ra.solid.box((.1, .8, .02))
+def top(m):
+    on = (m.v[m.f][:, :, 2] > m.v[:, 2].max() - 1e-4).all(1)
+    return [float(np.median(pixel(ra.Mesh(m.v, m.f[on], uv=m.uv[on]), np.float64(w)))) for w in ((1, 0, 0), (0, 1, 0))]
+plain_, wood_ = board_.unwrap(1024), board_.unwrap(1024, along=(0, 5, 0))
+is_ = top(plain_) + top(wood_)
+told("along= is finer across the grain", abs(is_[0] / is_[1] - 1) < .05 and abs(is_[2] / is_[3] / 1.7 ** 2 - 1) < .05 and is_[2] * is_[3] > .8 * is_[0] * is_[1], [round(x) for x in is_])
+told("along= by triangle and by point is the same", all(off(board_.unwrap(1024, along=np.tile((0., 1, 0), (len(x), 1))).uv, wood_.uv) < 1e-4 for x in (board_.v, board_.f)))
+is_ = top(board_.unwrap(1024, along=(0, 0, 1)))
+told("a side its grain does not run in stays square", abs(is_[0] / is_[1] - 1) < .05, is_)
+try:
+    told("along= of nothing is refused", not board_.unwrap(64, along=(0, 0, 0)))
+except ra.Wrong as e:
+    told("along= of nothing is refused", "zeros" in str(e), e)
+
+# Grain no wider than a pixel is said when it is drawn, whichever way the picture lies; a wide one, and what is no picture, are not.
+y_, x_ = np.mgrid[:256, :256] * .0012
+sheet_ = np.stack([x_, y_, 0 * x_], -1)
+for q_, size_, is_ in ((sheet_, (.0011, .05, .0011), True), (sheet_, (.05, .0011, .05), True), (sheet_, (.004, .1, .004), False), (np.random.default_rng(1).random((65536, 3)), (.0011, .05, .0011), False)):
+    ra._heard.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as said_:
+        ra.noise(q_, size=size_)
+    told("grain a pixel wide", ("a pixel wide" in said_.getvalue()) == is_, said_.getvalue() or size_)
+
+# A rope round a bend is round: no side of a strand folded along its diagonal, and only its ends are edges.
+a_ = np.linspace(0, 12, 300)
+for r_ in (.004, .012, .02):
+    m = ra.solid.rope([tuple(map(float, q)) for q in np.c_[.08 * np.cos(a_), .08 * np.sin(a_), a_ * .01]], r_)
+    g = np.cross(*(m.v[m.f[:, k]].astype(float) - m.v[m.f[:, 0]] for k in (1, 2)))
+    g /= np.maximum(np.linalg.norm(g, axis=1), 1e-20)[:, None]
+    edge_ = np.sort(np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]]).astype(np.int64), 1) @ (len(m.v), 1)
+    order_ = np.argsort(edge_, kind="stable")
+    two_ = np.nonzero(edge_[order_][1:] == edge_[order_][:-1])[0]
+    bent_ = np.degrees(np.arccos(np.clip((g[order_[two_] % len(m.f)] * g[order_[two_ + 1] % len(m.f)]).sum(1), -1, 1)))
+    told("a rope's strands are not folded", np.mean(bent_ > 75) < .02 and m.n is not None and np.mean((m.n * g[:, None]).sum(-1) > .9999) < .05, (r_, len(m.f), float(np.mean(bent_ > 75))))
+
+# The nap of a painted cloth has its paint's colour, as that of a plain one has; paint that is no cloth gets none; and a file read and written keeps it.
+two_ = np.zeros((32, 32, 3), np.uint8)
+two_[:16], two_[16:] = (200, 20, 20), (20, 20, 200)
+def sheet_(lo, hi, **looks):
+    m = ra.Mesh([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], [(0, 1, 2), (0, 2, 3)], uv=np.float32([(0, lo), (1, lo), (1, hi), (0, hi)]), mat="Cloth")
+    m.looks = {"Cloth": looks}
+    m.write("nap.glb")
+    return ra.read("nap.glb")
+for name_, lo_, hi_, paint_ in (("the upper half of its picture", .5, 1, (200, 20, 20)), ("the lower half", 0, .5, (20, 20, 200))):
+    nap_, plain_ = (sheet_(lo_, hi_, color=c, sheen=.5).looks["Cloth"] for c in (two_, "#%02x%02x%02x" % paint_))
+    told("painted cloth has a nap of its paint's colour: " + name_, off(nap_.get("sheen_color", 0), plain_.get("sheen_color", 1)) < .01 and off(nap_.get("sheen", 0), plain_.get("sheen", 1)) < .01, (nap_.get("sheen_color"), plain_.get("sheen_color")))
+told("paint that is no cloth has no nap", "sheen" not in sheet_(0, 1, color=two_, like="oak").looks["Cloth"])
+told("a nap of one's own colour stays", off(sheet_(0, 1, color=two_, sheen=.5, sheen_color=(1., 1., 1.)).looks["Cloth"].get("sheen_color", 0), (1, 1, 1)) < .01)
+again_ = sheet_(0, 1, color=two_, sheen=.5, sheen_color=(.9, .3, .2))
+was_ = again_.looks["Cloth"].get("sheen")
+again_.write("nap2.glb")
+now_ = ra.read("nap2.glb").looks["Cloth"]
+told("a file read and written keeps its sheen", was_ and off(now_.get("sheen", 0), was_) < .01 and off(now_["sheen_color"], again_.looks["Cloth"]["sheen_color"]) < .01, (was_, now_.get("sheen")))
+
+# Loose fibres and a frayed end, as spec("python") says it: off a skin where length is, for a few triangles each.
+g_ = np.random.default_rng(1)
+cord_ = ball(40, (.01, .01, .08), c="#96805a", mat="Rope")
+at_end_ = cord_.v[:, 2] > .07
+lint_ = cord_.strands("hair", mat="Loose", strands=400, tris=1600, length=.004 + .01 * g_.random(len(cord_.v)), lie=cord_.point_ways() + g_.normal(size=(len(cord_.v), 3)), wide=.0002, fly=1, edge=0)
+told("loose fibres stand off for four triangles each", 400 <= len(lint_.f) <= 2000 and np.percentile(np.hypot(*lint_.v[:, :2].T), 99) > .012, (len(lint_.f), lint_.told))
+fray_ = cord_.strands("hair", mat="Loose", strands=400, tris=2400, length=np.where(at_end_, .02, 0), lie=np.float32([0, 0, 1]) + .35 * g_.normal(size=(len(cord_.v), 3)), wide=.0004, fly=.6, edge=0)
+told("an end frays where length is", fray_.v[:, 2].min() > .06 and fray_.v[:, 2].max() > .088, (len(fray_.f), fray_.v[:, 2].min(), fray_.v[:, 2].max()))
+
+# A cord has the more sides the thicker it is.
+many_ = [int((np.abs(ra.cords([(0, 0, 0), (.3, 0, 0)], r_, pin=[0, -1]).mesh().v[:, 0]) < .1 * r_).sum()) for r_ in (.002, .006, .02)]
+told("a thick cord has more sides", many_ == [8, 10, 16], many_)
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

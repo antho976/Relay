@@ -248,7 +248,7 @@ const char *door_make(Door *d) {
     RSpan at = {0};
     const char *why = make_files(t, &needs.mem, d->root, &files, &needs.files, &at);
     make_cloths(&needs, &said);
-    needs.by.go_on = d->go_on;
+    make_needs_while(&needs, d->go_on, d->of);
     DoorNames mats = {0};
     Mesh all = {0};
     if (!why && (a->stuffs.n || a->texture)) {
@@ -265,11 +265,13 @@ const char *door_make(Door *d) {
     }
     LIST(const Mesh *, Made);
     Made made = {0};
+    bool rope = false;
     float off = 0.f;                // how far from the skin it may be thinned, where a part says so
     for (size_t i = 0; i < a->parts.n && !why; i++) {
         const RPart *p = &a->parts.p[i];
         const Shape shape = make_shape(m, &p->shape, &needs.kit);
         const Shape *last = &shape;
+        rope = a->parts.n == 1 && model_is_rope(&shape);
         while (last->is != SHAPE_FEWER && last->is > SHAPE_MIX && last->is <= SHAPE_BURST) last = last->of;
         if (last->is == SHAPE_FEWER && last->fewer.error > 0.) off = off > 0.f ? leastf(off, (float)last->fewer.error) : (float)last->fewer.error;
         Mesh *one = NEW(m, Mesh, {0});
@@ -298,6 +300,8 @@ const char *door_make(Door *d) {
     if (!faces_of(&all)) return "nothing is left of it";
     if (jot_yes(jot_get(d->req, "slim"))) door_slim(&all, off, d->threads);
     door_give_mesh(d, &all);
+    // A strand of a rope has five sides or six, which turn more than the 50 degrees an edge is from: left to itself it is hewn. Its ends, square to it, stay edges.
+    if (rope) { const V3s n = door_ways_of(m, &all, 80., d->threads); door_give(d, "n", n.p, faces_of(&all), 3, 3, 'f', 4); }
     for (size_t i = 0; i < mats.n; i++) door_note(d, "mats", mats.p[i]);
     if (jot_yes(jot_get(d->req, "whence")) && d->in.n) whence(d, &all, a->parts.n == 1 ? &a->parts.p[0].shape : NULL);
     return NULL;

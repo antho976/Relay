@@ -6,7 +6,9 @@
 #include "skin_of/in.h"
 
 enum { BLOCK = 24, SIZES_ = 4 };
-typedef struct { size_t w, h; Floats x, y; Ids chart; } Slopes;
+/// `down`: how the slope across changes downward, `over`: how the slope down changes across, each between next pixels of the picture itself. A weave of three
+/// pixels to the thread, looked at every second pixel or by means of two, turns about in one of its two ways and not in the other: these two it turns alike.
+typedef struct { size_t w, h; Floats x, y, down, over; Ids chart; } Slopes;
 typedef struct { uint32_t n, wrong, right, sure, sound; } Votes;
 typedef struct { uint32_t x, y, size; uint8_t side; } Bad;          // a square whose green points down; `side`: 1 on a mirrored piece
 LIST(Bad, Bads);
@@ -16,13 +18,18 @@ static Slopes smaller(Mem *m, const Slopes *s) {
     SIZED(m, o.x, o.w * o.h);
     SIZED(m, o.y, o.w * o.h);
     SIZED(m, o.chart, o.w * o.h);
+    SIZED(m, o.down, o.w * o.h);
+    SIZED(m, o.over, o.w * o.h);
     for (size_t y = 0; y < o.h; y++) for (size_t x = 0; x < o.w; x++) {
         const size_t i = 2 * y * s->w + 2 * x, at[4] = {i, i + 1, i + s->w, i + s->w + 1}, to = y * o.w + x;
-        float a = 0.f, b = 0.f;
+        float a = 0.f, b = 0.f, e = 0.f, f = 0.f;
         uint32_t c = AT(s->chart, i);
-        for (int k = 0; k < 4; k++) { a += AT(s->x, at[k]); b += AT(s->y, at[k]); if (AT(s->chart, at[k]) != c) c = PROBE_NONE; }
+        for (int k = 0; k < 4; k++) { a += AT(s->x, at[k]); b += AT(s->y, at[k]); e += AT(s->down, at[k]); f += AT(s->over, at[k]); if (AT(s->chart, at[k]) != c) c = PROBE_NONE; }
         o.x.p[to] = a / 4.f;
         o.y.p[to] = b / 4.f;
+        // Over pixels twice as far apart it changes twice as much.
+        o.down.p[to] = e / 2.f;
+        o.over.p[to] = f / 2.f;
         o.chart.p[to] = c;
     }
     return o;
@@ -30,23 +37,25 @@ static Slopes smaller(Mem *m, const Slopes *s) {
 /// Of each square and side: how its two slopes go together, 2 where it does not know; and a place in it.
 typedef struct { float r[2]; uint32_t at[2][2]; } Square;
 LIST(Square, Squares);
-typedef struct { const DyedStuff *a; const Slopes *s; Squares all; size_t across; } Counting;
+typedef struct { const DyedStuff *a; const Slopes *s; Squares all; size_t across; uint32_t size; } Counting;
 static void squares(void *of, size_t from, size_t to) {
     const Counting *w = of;
     const DyedStuff *a = w->a;
     const Slopes *s = w->s;
     for (size_t b = from; b < to; b++) {
         const size_t by = 1 + b / w->across * BLOCK, bx = 1 + b % w->across * BLOCK;
-        double aa[2] = {0., 0.}, bb[2] = {0., 0.}, ab[2] = {0., 0.};
+        double aa[2] = {0., 0.}, bb[2] = {0., 0.}, ab[2] = {0., 0.}, cc[2] = {0., 0.}, dd[2] = {0., 0.}, cd[2] = {0., 0.};
         uint32_t n[2] = {0, 0};
         Square o = {{2.f, 2.f}, {{0, 0}, {0, 0}}};
         for (size_t y = by; y < by + BLOCK; y++) for (size_t x = bx; x < bx + BLOCK; x++) {
             const size_t i = y * s->w + x;
             const uint32_t c = s->chart.p[i];
             if (c == PROBE_NONE || s->chart.p[i - 1] != c || s->chart.p[i + 1] != c || s->chart.p[i - s->w] != c || s->chart.p[i + s->w] != c) continue;
-            const double p = (double)(s->x.p[i + s->w] - s->x.p[i - s->w]), q = (double)(s->y.p[i + 1] - s->y.p[i - 1]);
+            const double e = (double)s->down.p[i], f = (double)s->over.p[i];
+            const double p = w->size == 1 ? e : (double)(s->x.p[i + s->w] - s->x.p[i - s->w]), q = w->size == 1 ? f : (double)(s->y.p[i + 1] - s->y.p[i - 1]);
             const bool side = !a->tiles && a->mirrored && c < a->charts && a->mirrored[c], back = a->turned && c < a->charts && a->turned[c] < 0.;
             aa[side] += p * p; bb[side] += q * q; ab[side] += back ? -p * q : p * q;
+            cc[side] += e * e; dd[side] += f * f; cd[side] += back ? -e * f : e * f;
             if (++n[side] == 40) { o.at[side][0] = (uint32_t)x; o.at[side][1] = (uint32_t)y; }
         }
         for (int k = 0; k < 2; k++) {
@@ -54,14 +63,17 @@ static void squares(void *of, size_t from, size_t to) {
             // One that leans only one way, a groove or an edge, knows nothing of the other.
             const double low = least(aa[k], bb[k]);
             if (low < 2e-4 * (double)n[k] || low < .1 * most(aa[k], bb[k])) continue;
-            o.r[k] = (float)(ab[k] / sqrt(aa[k] * bb[k]));
+            const double r = ab[k] / sqrt(aa[k] * bb[k]), own = cd[k] / sqrt(cc[k] * dd[k] + 1e-30);
+            // One way by its means of two and surely the other by its own pixels: it is too fine for these means, and its own are right.
+            if (w->size == 2 && fabs(r) > .3 && fabs(own) > .3 && r * own < 0.) { o.r[k] = (float)own; continue; }
+            o.r[k] = (float)r;
         }
         AT(w->all, b) = o;
     }
 }
 static void count(Dyed *d, const Slopes *s, uint32_t size, Votes out[2], Bads *bad) {
     if (s->w < BLOCK + 2 || s->h < BLOCK + 2) return;
-    Counting w = {.a = d->a, .s = s, .across = (s->w - 2) / BLOCK};
+    Counting w = {.a = d->a, .s = s, .size = size, .across = (s->w - 2) / BLOCK};
     SIZED(d->m, w.all, w.across * ((s->h - 2) / BLOCK));
     share(w.all.n, 64, d->threads, squares, &w);
     for (size_t b = 0; b < w.all.n; b++) for (int k = 0; k < 2; k++) {
@@ -136,15 +148,35 @@ static const char *no_relief(Dyed *d, const Picture *p, const DyedGrid *g, const
 }
 
 typedef struct { const DyedStuff *a; const Picture *p; const DyedGrid *g; Slopes *s; } Leaning;
+/// How a pixel leans across and down; `steep` is set where it is no slope at all.
+static V2 leans(const Picture *p, size_t x, size_t y, bool *steep) {
+    const Rgba c = p->px[y * p->wide + x];
+    const float z = (float)c.c[2] / 127.5f - 1.f;
+    if (z < .15f) { *steep = true; return (V2){{0.f, 0.f}}; }
+    return (V2){{((float)c.c[0] / 127.5f - 1.f) / z, ((float)c.c[1] / 127.5f - 1.f) / z}};
+}
 static void leanings(void *of, size_t from, size_t to) {
     const Leaning *l = of;
     for (size_t y = from; y < to; y++) for (size_t x = 0; x < l->g->w; x++) {
-        const size_t i = y * l->g->w + x;
-        const Rgba c = dyed_px(l->p, l->g, x, y);
-        const float z = (float)c.c[2] / 127.5f - 1.f;
-        l->s->chart.p[i] = z < .15f ? PROBE_NONE : dyed_chart(l->a, l->g->own.p[i]);
-        l->s->x.p[i] = z < .15f ? 0.f : ((float)c.c[0] / 127.5f - 1.f) / z;
-        l->s->y.p[i] = z < .15f ? 0.f : ((float)c.c[1] / 127.5f - 1.f) / z;
+        const size_t i = y * l->g->w + x, W = l->p->wide, H = l->p->high, x0 = x * W / l->g->w, y0 = y * H / l->g->h, x1 = (x + 1) * W / l->g->w, y1 = (y + 1) * H / l->g->h;
+        // All pixels of the picture that are this one of the grid, not the first of them.
+        float s[4] = {0.f, 0.f, 0.f, 0.f}, n = 0.f;
+        bool steep = false;
+        for (size_t v = y0; v < y1; v++) for (size_t u = x0; u < x1; u++) {
+            const V2 is = leans(l->p, u, v, &steep);
+            bool no;
+            s[0] += is.c[0];
+            s[1] += is.c[1];
+            s[2] += leans(l->p, u, v + 1 < H ? v + 1 : v, &no).c[0] - leans(l->p, u, v ? v - 1 : v, &no).c[0];
+            s[3] += leans(l->p, u + 1 < W ? u + 1 : u, v, &no).c[1] - leans(l->p, u ? u - 1 : u, v, &no).c[1];
+            n += 1.f;
+        }
+        const float by = n > 0.f ? 1.f / n : 0.f, far = (float)W / (float)l->g->w;
+        l->s->chart.p[i] = steep || !(n > 0.f) ? PROBE_NONE : dyed_chart(l->a, l->g->own.p[i]);
+        l->s->x.p[i] = s[0] * by;
+        l->s->y.p[i] = s[1] * by;
+        l->s->down.p[i] = s[2] * by * far;
+        l->s->over.p[i] = s[3] * by * far;
     }
 }
 
@@ -161,6 +193,8 @@ void dyed_relief(Dyed *d) {
     SIZED(m, s.x, g.w * g.h);
     SIZED(m, s.y, g.w * g.h);
     SIZED(m, s.chart, g.w * g.h);
+    SIZED(m, s.down, g.w * g.h);
+    SIZED(m, s.over, g.w * g.h);
     Leaning way = {a, p, &g, &s};
     share(g.h, 32, d->threads, leanings, &way);
     Votes v[SIZES_][2] = {{{0}}};
@@ -226,6 +260,6 @@ void dyed_relief(Dyed *d) {
         if (d->f->marked) PUSH(m, faces, dyed_tri(d->f, a->tris[t]));
     }
     const ProbeSpots w = probe_grouped(m, &at, a->s->big * .08f);
-    dyed_tell(d, "normal_mixed", SAY("%sits normal picture is two that disagree: green points down in %s of it at about %u pixels' size, and up in the rest%s%s", a->of, dyed_share(m, (double)(v[two][0].sure + v[two][1].sure) / (double)(v[two][0].n + v[two][1].n)), 3u << two, at.n ? ": " : "", at.n ? probe_where(m, d->f, &w, 3, NULL) : ""),
+    dyed_tell(d, "normal_mixed", SAY("%sits normal picture is two that disagree: green points down in %s of it at about %u pixels' size, and up in the rest%s%s", a->of, dyed_share(m, (double)(v[two][0].sure + v[two][1].sure) / (double)(v[two][0].n + v[two][1].n)), (3u << two) * (uint32_t)(p->wide / g.w), at.n ? ": " : "", at.n ? probe_where(m, d->f, &w, 3, NULL) : ""),
         "turn green over in the fine one before the two are laid over each other", at, "m2", faces);
 }

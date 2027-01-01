@@ -109,6 +109,9 @@ static void cut_round(Mem *m, Ball *b, Ids *cut) {
     }
     lay(b, "cut", cut->p, cut->n / 2, 1, 2, 'u', 4);
 }
+/// Who asks. Whatever wants to know whether he still waits has to ask with him, and with nothing else of its own.
+static struct Waits { uint32_t is; bool gone; _Atomic unsigned times; } WHO = {.is = 0x57414954u};
+static bool waits(void *of) { struct Waits *w = of; if (w != &WHO || w->is != 0x57414954u) SAY("whether anybody waits was asked with something else than who asked"); w->times++; return !w->gone; }
 static Done asked(Mem *m, MakeTool *t, unsigned threads, const char *req, const Bytes *files, size_t n) {
     static const char *const NAME[] = {"one.npz", "two.npz", "three.npz"};
     JsonWrong w;
@@ -118,7 +121,7 @@ static Done asked(Mem *m, MakeTool *t, unsigned threads, const char *req, const 
     if (!q || !jot_word(jot_get(q, "do"), &job)) SAY("%s: %s", req, w.why);
     DoorNames names = {0};
     for (size_t i = 0; i < n; i++) PUSH(m, names, NAME[i]);
-    o.d = (Door){.m = m, .req = q, .tool = t, .threads = threads, .say = jot_object(m)};
+    o.d = (Door){.m = m, .req = q, .tool = t, .threads = threads, .say = jot_object(m), .go_on = waits, .of = &WHO};
     o.why = door_do(&o.d, jot_word_of(m, job), &names, files, &o.glb);
     if (o.why && !*o.why) SAY("%s: refused without a reason", req);
     if (!o.why) o.out = o.d.glb.n ? o.d.glb : import_npz_of(m, o.d.out.p, o.d.out.n);
@@ -223,6 +226,24 @@ static void jobs(unsigned most_) {
             mem_close(&m);
         }
         mem_close(&keep);
+    }
+    make_close(t);
+}
+
+/// A line that nobody waits for any more is not made, and one after it is.
+static void nobody(void) {
+    MakeTool *t = make_open(&(MakeSet){.threads = 2});
+    for (int i = 0; i < 3; i++) {
+        Mem m;
+        mem_open(&m);
+        const Ball a = ball(&m, .3f, v3(0.f, 0.f, 0.f));
+        const Bytes file = import_npz_of(&m, a.all.p, a.all.n);
+        WHO.gone = i == 1;
+        WHO.times = 0;
+        const Done o = asked(&m, t, 2, "{\"do\": \"make\", \"say\": \"a.add(m0.fewer(tris=100), 'Oak')\"}", &file, 1);
+        if (!WHO.times) SAY("nobody asked whether anybody waits");
+        if (WHO.gone ? !o.why || !strstr(o.why, "nobody waits") : !!o.why) SAY("nobody, %d: %s", i, o.why ? o.why : "it was made for nobody");
+        mem_close(&m);
     }
     make_close(t);
 }
@@ -911,7 +932,7 @@ static void sunken(void) {
 int main(int argc, char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
     if (argc < 2) return 2;
-    if (!strcmp(argv[1], "jobs")) jobs(4);
+    if (!strcmp(argv[1], "jobs")) { jobs(4); nobody(); }
     else if (!strcmp(argv[1], "wrong")) refused();
     else if (!strcmp(argv[1], "boned")) boned(2);
     else if (!strcmp(argv[1], "told")) told();

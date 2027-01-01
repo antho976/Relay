@@ -28,6 +28,7 @@ const char *dyed_share(Mem *m, double x);                        // 0.4 %, 12 %
 void dyed_colours(Dyed *d);          // colour.c
 void dyed_relief(Dyed *d);           // relief.c
 void dyed_edges(Dyed *d);            // edges.c: what lies beyond the pieces, and blur
+void dyed_streaks(Dyed *d);         // streaks.c: grain as fine as a pixel, on pixels as long as they are wide
 void dyed_again(Dyed *d);            // again.c
 
 /// A stuff in numbers: its names, small, the first the one it is called by; whether it is metal; and all that is said of it.

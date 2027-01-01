@@ -38,6 +38,7 @@ typedef struct DyedNumbers {
     double votes[2][4][5];       // relief: of pieces as they lie and mirrored, by size: how many blocks, wrong, right, surely wrong, surely right (shares)
     double ring[4], ring_n;      // edges of pieces: of the first, second, third and fourth pixel beyond them the share that is another colour
     double soft, soft_of;        // of what has detail the share that is blurred beside the rest; and how much has detail
+    double streaks;              // the share whose grain is one pixel wide on pixels as long as that
     double tile[5];              // laid again: how often across, how blotched it is, how far its two pairs of edges are from meeting, how much of it has a grain
     double again, again_px, lone;      // a patch within a piece that comes again: how alike, how far on, and how many times more than moved elsewhere
     double plain;                // the share of it whose faces show one plain colour each, as of a palette

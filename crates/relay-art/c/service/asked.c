@@ -22,6 +22,8 @@ static const char *const INSTEAD[][3] = {
     {"settle", "press", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, press=[15]), one number for all or one a point"},
     {"settle", "packed", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, packed=[.01]), one number for all or one a point"},
     {"settle", "pin", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, pin=[0, 9]), numbers of points"},
+    {"settle", "haul", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, haul=[9], haul_to=[[x, y, z]]), numbers of points and where each is pulled"},
+    {"settle", "ties", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, ties=[[*at, *way, r, wide, reach]]), metres"},
     {"settle", "seams", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, seams=[[0, 9]]), numbers of points"},
     {"settle", "cords", "it is an array in the cloth's own .npz: np.savez(path, v=v, f=f, cords=[0, 1, 2]), numbers of points"},
     {"look", "camera", "from= is the side, near= the place: a part's name, [x, y, z], or a pixel of the last sheet"},

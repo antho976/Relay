@@ -118,9 +118,9 @@ static void speared(Mem *m, Probed *g, unsigned threads) {
         const uint32_t a = AT(g->form.pieces, t->a).part;
         const V3 d = mul(add(AT(g->form.pieces, t->a).lo, AT(g->form.pieces, t->a).hi), .5f);
         PUSH(m, at, ((ProbeSpot){t->at, t->out, 1, a, NULL}));
-        what = jot_fmt(m, "%s%s(%.3f, %.3f, %.3f), %s of %s about (%.2f, %.2f, %.2f)", what, at.n > 1 ? "; " : "", (double)t->at.c[0], (double)t->at.c[1], (double)t->at.c[2], probe_mm(m, (double)t->out), AT(g->file.parts, a).name, (double)d.c[0], (double)d.c[1], (double)d.c[2]);
+        what = jot_fmt(m, "%s%s(%.3f, %.3f, %.3f), its end %s out of it, %s about (%.2f, %.2f, %.2f)", what, at.n > 1 ? "; " : "", (double)t->at.c[0], (double)t->at.c[1], (double)t->at.c[2], probe_mm(m, (double)t->out), AT(g->file.parts, a).name, (double)d.c[0], (double)d.c[1], (double)d.c[2]);
     }
-    if (at.n) PUSH(m, g->finds, ((ProbeFind){"speared", false, jot_fmt(m, "%zu pole%s through a cloth, the end out of it: %s", at.n, at.n == 1 ? " goes" : "s go", what), "lay the cloth over that end, or end it under the cloth", at, "m out", false, {{0}, {0}, 0.f}}));
+    if (at.n) PUSH(m, g->finds, ((ProbeFind){"speared", false, jot_fmt(m, "%zu pole%s through a cloth at %s", at.n, at.n == 1 ? " goes" : "s go", what), "lay the cloth over that end, or end it under the cloth", at, "m out", false, {{0}, {0}, 0.f}}));
 }
 static bool looked(Duty *a, const char *rel, Probed *g) {
     Mem *m = a->m;
@@ -328,7 +328,7 @@ Tree *duty_probed(Duty *a, const char *rel) {
         // What there is none of is said so, and is no wrong call.
         static const char *const CHECKS[] = {"hole", "one_sided", "crowded", "turned", "inside_out", "through", "flat", "against", "normals", "thin", "slot", "spike", "in_air", "glass", "glass_rim", "into", "speared", "shows", "sunk", "foot",
             "uv", "uv_lost", "uv_outside", "uv_stretch", "uv_overlap", "uv_waste", "texels_uneven", "normal_mirrored",
-            "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "cut_empty", "buried", "uv_bleed", "blurred", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
+            "normal_not", "normal_green", "normal_mixed", "color_dark", "color_bright", "metal_unsaid", "metal_copy", "metal_dark", "metal_named", "cut_empty", "buried", "uv_bleed", "blurred", "streaks", "tile_edge", "repeats", "light_painted"}, *const MOVES[] = {"torn", "poke", "jump", "loop", "slide", "ground", "touch", "balance", "clip", "stretch", "hinge", "weight", "arc", "settle", "lifeless", "held", "length",
             "root", "name", "sides", "weights", "size", "file",
             "odd_one", "flicker", "crack", "smeared", "tilted", "origin", "lod_lost", "seam"};
         const char *names = "all, parts, skins";

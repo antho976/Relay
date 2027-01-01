@@ -14,6 +14,8 @@ typedef bool (*Look)(void *of, size_t wall, const D3 *p, float far, double *d, D
 typedef struct { uint32_t v[3]; double w[3]; } ClothShare;
 /// A held point that is led to a place while the cloth falls, round what is in its way.
 typedef struct { uint32_t p; D3 to; } ClothLed;
+/// A tie that closes round what is in it: `p` is drawn in to within `to` of the line through `at` along `way`, from `from` of it where that is further.
+typedef struct { uint32_t p; D3 at, way; double from, to; } ClothBound;
 typedef struct {
     size_t n; D3 *at;                      // in and out
     size_t n_tris; const Tri *tris;
@@ -29,6 +31,7 @@ typedef struct {
     double step, air; bool blown;
     size_t n_set; const double *set; const D3 *laid;       // what share of the bends it has in `laid` were pressed into it, by point; none: it was flat
     size_t n_led; const ClothLed *led;
+    size_t n_bound; const ClothBound *bound;
     size_t n_post, n_post_tris; const D3 *post; const Tri *post_tris;     // thin things that stand still, poles and ropes: no side and no face of the cloth goes through any of theirs
 } ClothBody;
 
@@ -47,6 +50,7 @@ typedef struct {
     double torn;                                      // a thread so many times as long as its rest is torn; 0: 4
     double grip; size_t firm;                         // how the walls from the `firm`-th on and the posts rub; 0: as all does, `friction`
     double led;                                       // in how many seconds what is led is there
+    double bound;                                     // and in how many a tie is closed; 0: it is from the first
 } ClothRules;
 
 enum { FELL = 0, BURST = 1, TORN = 2, STOPPED = 3, NOT_CLOTH = 4 };

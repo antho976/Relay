@@ -117,6 +117,7 @@ static bool sound(const ClothBody *b, const ClothRules *r) {
     for (size_t i = 0; i < b->n_set; i++) { if (!isfinite(b->set[i])) return false; for (int k = 0; k < 3; k++) if (!isfinite(b->laid[i].c[k])) return false; }
     if (b->patches && !b->n_hold) return false;
     for (size_t i = 0; i < b->n_led; i++) { if (b->led[i].p >= n) return false; for (int k = 0; k < 3; k++) if (!isfinite(b->led[i].to.c[k])) return false; }
+    for (size_t i = 0; i < b->n_bound; i++) { const ClothBound *q = &b->bound[i]; if (q->p >= n || !(q->from >= 0.) || !(q->to >= 0.)) return false; for (int k = 0; k < 3; k++) if (!isfinite(q->at.c[k]) || !isfinite(q->way.c[k])) return false; }
     if (b->n_post > UINT32_MAX / 8 || b->n_post_tris > UINT32_MAX / 8) return false;
     for (size_t i = 0; i < b->n_post; i++) for (int k = 0; k < 3; k++) if (!isfinite(b->post[i].c[k])) return false;
     for (size_t i = 0; i < b->n_post_tris; i++) for (int k = 0; k < 3; k++) if (b->post_tris[i].v[k] >= b->n_post) return false;
@@ -216,6 +217,10 @@ static ClothBody sorted(Mem *m, const ClothBody *b, Ids *was) {
     Leds led = {0};
     for (size_t i = 0; i < b->n_led; i++) PUSH(m, led, ((ClothLed){AT(to, b->led[i].p), b->led[i].to}));
     o.led = led.p;
+    LIST(ClothBound, Bounds);
+    Bounds bound = {0};
+    for (size_t i = 0; i < b->n_bound; i++) { PUSH(m, bound, b->bound[i]); AT(bound, i).p = AT(to, b->bound[i].p); }
+    o.bound = bound.p;
     return o;
 }
 
@@ -244,6 +249,19 @@ static bool led_on(Fall *f, const ClothBody *b, LedList how, double t, double dt
         }
     }
     return all;
+}
+
+/// What is in a tie is drawn in as that closes: before the cloth is held off itself and off what it lies on, so that it closes no further than there is room.
+static void bound_in(D3s x, Reals w, const ClothBody *b, const ClothRules *r, double t, double dt, double fastest) {
+    const double a = r->bound > 0. ? within((t + dt) / r->bound, 0., 1.) : 1., shut = a * a * (3. - 2. * a);
+    for (size_t i = 0; i < b->n_bound; i++) {
+        const ClothBound *q = &b->bound[i];
+        if (!(AT(w, q->p) > 0.)) continue;
+        D3 *p = &AT(x, q->p);
+        const D3 d = dsub(*p, q->at), off = dsub(d, dmul(q->way, ddot(d, q->way)));
+        const double l = dlen(off), to = most(q->from, q->to) * (1. - shut) + q->to * shut;
+        if (l > to) *p = dsub(*p, dmul(off, least(l - to, fastest * 0.5 * dt) / l));
+    }
 }
 
 ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
@@ -378,6 +396,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
             AT(x, s.v[0]) = dsub(AT(x, s.v[0]), dmul(d, by * AT(w, s.v[0])));
             AT(x, s.v[1]) = dadd(AT(x, s.v[1]), dmul(d, by * AT(w, s.v[1])));
         }
+        if (b->n_bound) bound_in(x, w, b, r, t - r->from, dt, fastest);
         // ---- air
         if (b->blown) {
             double c = volume(x, tris) - (air_from + (b->air - air_from) * least(t / 0.4, 1.)), s = 0.;
@@ -463,7 +482,7 @@ ClothFell cloth_fall(const ClothBody *given, const ClothRules *r) {
         out.seconds = t + dt; out.steps = step + 1;
         out.speed[0] = sum / (double)n; out.speed[1] = AT(speeds, (n - 1) * 99 / 100);
         calm = out.speed[0] < 0.004 * r->easy && out.speed[1] < 0.015 * r->easy ? calm + 1 : 0;
-        if (calm >= (r->easy > 1. ? 3 : 6) && t > 0.7 + r->led && there) break;
+        if (calm >= (r->easy > 1. ? 3 : 6) && t > 0.7 + most(r->led, r->bound) && there) break;
     }
     if (long_ && out.what == FELL) out.what = TORN;
     for (size_t i = 0; i < n; i++) given->at[AT(own_, i)] = AT(x, i);

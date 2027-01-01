@@ -667,6 +667,8 @@ def _made(a, parts, held, mat, keep, whole):
     flat = parts and isinstance(parts[0], str) and parts[0].startswith("cloth.")
     if "uv" in g and (flat or whole or (keep and held and (all(m.uv is not None for m in held) or any(np.ndim(x) > 1 for m in held for l in m.looks.values() for x in l.values())))):
         o.uv = g["uv"]
+    if "n" in g:                                                     # a rope's, smooth over what would be an edge of 50 degrees
+        o.n = g["n"]
     if a.get("wrong"):
         o.told = _shown({"wrong": a["wrong"]})
     if keep and len(held) == 1 and any(isinstance(x, str) and ".fewer(" in x for x in parts):
@@ -968,6 +970,18 @@ def _lit_through(m, used, mats):
             return (f"{n}: soft={soft:g}, how far light goes in it, is more than {'parts of it are' if rest else 'it is'} thick: {thin.sum()} long thin pieces, some {d * 1e3:.2g} mm, as at {at}, shine paler than their colour. "
                     f"Fix: {'a material of their own, with ' if rest else ''}no soft{f', or soft={d / 8:.1g}' if d > 1e-3 else ''}")
     return None
+
+
+def _nap(m, name, picture):
+    """The nap of a cloth whose colour is a picture: its paint's own, paler (as stuff_nap in stuff/stuff.c). Left grey it lies on red cloth as a film of dust."""
+    on = np.flatnonzero(m.mat == m.mats.index(name))
+    t, x = _f64(m.v)[m.f[on]], _bytes(picture, f"{name}'s color")
+    area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) + 1e-20
+    at = (np.nan_to_num(np.asarray(m.uv)[on].mean(1)) % 1 * (x.shape[1], x.shape[0])).astype(np.int64)
+    c = x[x.shape[0] - 1 - at[:, 1] % x.shape[0], at[:, 0] % x.shape[1], :3] / 255.      # v goes up, its rows down
+    c = np.average(np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4), axis=0, weights=area)
+    c = .9 * c ** .65 + .02
+    return tuple(round(float(y), 4) for y in np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055))
 
 
 class _Seen(dict):
@@ -2024,9 +2038,22 @@ class Mesh:
         or one number for all), and fabric= rough=True floor= thick= .. as spec("settle") has them; told["wrong"] is where it went wrong.
         hold= folds the form you made where it lies: slack=.1 (a tenth more cloth), hold= .04 loose, .3 nearer your form, .6 under a strap, 1 fixed; gravity=.3 nearer it still;
         stiff= .1 thin, 1 cotton, 10 thick. Gathers: rest= the flat piece in metres, by point or by corner (m, 3, 2), 1.5 to 3 times as wide as the edge it is pinned to;
-        folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half."""
+        folds=24 lays so many across it first, which stay. crease=1: the folds of your own form stay, .5 half.
+        to={point: (x, y, z)}: pulled there as it falls, and held: a corner hauled to its cleat. tie=[(at, way, r), ..]: each closes round the line through at along way, over what was laid
+        within 3 r of it, to r or as near as there is room; (at, way, r, wide, reach) says how wide it is and from how far it takes hold. gravity=(x, y, z): the way it pulls, where all of it leans."""
         on = [on] if isinstance(on, Mesh) else list(on)
+        haul, tie = options.pop("to", None), options.pop("tie", None)
         by = {k: np.atleast_1d(np.asarray(v)) for k, v in options.items() if isinstance(v, np.ndarray) or k in ("pin", "seams", "cords", "tight", "slack", "stiff", "weight", "press", "packed", "rest", "way", "hold", "crease")}
+        if haul is not None:
+            if not isinstance(haul, dict) or not haul or any(np.shape(p) != (3,) for p in haul.values()):
+                raise Wrong("settled: to= is no points and places", "{number of a point: (x, y, z), ..}, where each is pulled to")
+            by |= {"haul": np.array(list(haul), np.int64), "haul_to": np.array(list(haul.values()), np.float64)}
+        if tie is not None:
+            tie = [tie] if len(tie) > 2 and np.ndim(tie[2]) == 0 else tie
+            try:
+                by["ties"] = np.array([[*at, *way, r, *(more + [r, 3 * r][len(more):])] for at, way, r, *more in tie], np.float64).reshape(-1, 9)
+            except (TypeError, ValueError):
+                raise Wrong("settled: tie= is no list of ties", "[((x, y, z), (1, 0, 0) along what it goes round, r), ..]: metres; then how wide it is, and from how far it takes hold") from None
         a = ask("settle", path=npz(**self._arrays(), **by), on=on, **{k: v for k, v in options.items() if k not in by})
         of = a["arrays"]
         o = self.copy(v=of["v"], n=None)
@@ -2166,10 +2193,19 @@ class Mesh:
         a = _job("taut", [x._arrays() for x in (self, *([on] if isinstance(on, Mesh) else on))], through=np.asarray(through, float).tolist(), wide=wide, deep=deep, spread=spread, closed=closed, gap=gap, step=step)
         return types.SimpleNamespace(**a["arrays"], long=a["long"], told=_shown({k: a[k] for k in ("wrong",) if k in a}))
 
-    def unwrap(self, size=1024, margin=None, dense=None):
+    def unwrap(self, size=1024, margin=None, dense=None, along=None):
         """A place in one picture for every triangle: a copy with uv, and piece, which piece of the picture each is in. dense (m,): how many times finer.
-        Cut where it is shaded hard: at n, or by more than 50 degrees; an edge too small to be cut at is shaded round once a normal is baked for it, else a line runs along it."""
+        Cut where it is shaded hard: at n, or by more than 50 degrees; an edge too small to be cut at is shaded round once a normal is baked for it, else a line runs along it.
+        along: which way the grain of wood, straw or brushed steel runs, (3,), or one a triangle or point: as many pixels, 1.7 times finer across it and as much longer along it."""
         a = self._arrays("n")
+        if along is not None:
+            w = np.asarray(along, np.float32)
+            if w.shape == self.v.shape and len(self.v) != len(self.f):
+                w = w[self.f]
+                w = (w * np.where((w * w[:, :1]).sum(-1, keepdims=True) < 0, -1, 1)).sum(1)
+            if w.shape not in ((3,), (len(self.f), 3)) or not np.isfinite(w).all() or not w.any():
+                raise Wrong(f"unwrap: along is {'nothing but zeros, or no numbers' if w.shape in ((3,), (len(self.f), 3)) else f'of shape {w.shape}'}", f"(0, 1, 0) for a grain that runs along y, or a way for each of {len(self.f)} triangles or {len(self.v)} points")
+            a["along"] = np.broadcast_to(w, (len(self.f), 3))
         if dense is not None:
             a["dense"] = np.broadcast_to(np.asarray(dense, np.float32), (len(self.f),))
         r = _job("unwrap", [a], size=size, margin=margin)
@@ -2834,6 +2870,9 @@ class Mesh:
             elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
+        for n in used:
+            if "sheen_color" not in mats[n] and ("sheen" in mats[n] or "like" in mats[n]) and np.ndim(mats[n].get("color")) == 3 and self.uv is not None:
+                mats[n]["sheen_color"] = _nap(self, n, mats[n]["color"])
         for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
@@ -3149,14 +3188,74 @@ _LOT = 1 << 16                   # places at a time: what numpy works on stays n
 _turn_of = threading.RLock()
 
 
+def _same_sums(a, b):
+    a, b = ([np.asarray(y) for y in (x if isinstance(x, tuple) else (x,))] for x in (a, b))
+    return len(a) == len(b) and all(np.array_equal(x, y, equal_nan=x.dtype.kind == "f" and y.dtype.kind == "f") for x, y in zip(a, b))
+
+
+def _beside_itself(f, lots):
+    """Whether f gives the same when it runs twice at once: a few places of two lots, by two threads that take turns after each single step of the maker's own code. So what one call writes down and
+    reads again the other has written over in between, every time; left to themselves they meet only now and then, and what comes of it is a wrong shape that nothing tells of."""
+    few = [tuple(a[:k] for a in x) for x, k in zip((lots[0], [a[::-1] for a in lots[1]]), (131, 127))]
+    try:
+        alone = [f(*x) for x in few]
+    except Exception:
+        return True                 # so few are not enough for it: the first whole lots tell
+    ours = (__file__, os.path.dirname(os.__file__) + os.sep, os.path.dirname(np.__file__) + os.sep, "<frozen")
+    turn, now = threading.Condition(), types.SimpleNamespace(who=0, left=6000, late=0, done=[False, False])
+    o, where = [None, None], [contextvars.copy_context() for _ in few]
+
+    def steps(me):
+        def one(frame, what, _):
+            frame.f_trace_opcodes = True            # again: said only as it is entered, Python tells of no steps the first time
+            if what == "opcode" and now.left > 0 and not now.done[1 - me]:
+                with turn:
+                    now.left -= 1
+                    now.who = 1 - me
+                    turn.notify_all()
+                    # The other may be at something long, or wait for a lock of the maker's that this one has.
+                    if not turn.wait_for(lambda: now.who == me or now.done[1 - me] or now.left <= 0, .1):
+                        now.late += 1
+                        now.left = 0 if now.late > 1 else now.left
+            return one
+
+        def enters(frame, what, _):
+            if frame.f_code.co_filename.startswith(ours):
+                return None
+            frame.f_trace_opcodes = True
+            return one
+        return enters
+
+    def runs(me):
+        _mine.share = 1
+        sys.settrace(steps(me))
+        try:
+            o[me] = (f(*few[me]),)
+        except Exception:
+            pass
+        finally:
+            sys.settrace(None)
+            with turn:
+                now.done[me] = True
+                turn.notify_all()
+    both = [threading.Thread(target=where[i].run, args=(runs, i), daemon=True) for i in (0, 1)]
+    for x in both:
+        x.start()
+    for x in both:
+        x.join()
+    return all(x is not None and _same_sums(x[0], y) for x, y in zip(o, alone))
+
+
 def _at_once(f, lots, known):
-    """f(*lot) of each, in their order: on all threads, for numpy lets others work while it reckons. An f that writes down something of its own between two lines of it, and so gives other numbers
-    when it runs beside itself, is found at the first time and runs alone from then on: known, a list, keeps which."""
+    """f(*lot) of each, in their order: on all threads, for numpy lets others work while it reckons. An f that writes down something of its own between two steps of it, and so gives other numbers
+    when it runs beside itself, is found before the first time and runs alone: known, a list, keeps which."""
     try:
         threads = 1 if len(lots) < 2 or getattr(_mine, "share", 0) else _sums()[1]
     except Wrong:
         threads = 1
     many = min(threads, len(lots), 8)
+    if many > 1 and not known and not _beside_itself(f, lots):
+        known.append(False)
     if many < 2 or known == [False]:
         return [f(*x) for x in lots]
 
@@ -3167,15 +3266,18 @@ def _at_once(f, lots, known):
         jobs = [on.submit(contextvars.copy_context().run, one, x) for x in lots]
         try:
             o = [x.result() for x in jobs]
-        except BaseException:
+        except Exception:
+            o = None
+        finally:
             for x in jobs:
                 x.cancel()
-            if known:
-                raise
-            o = None
+    if o is None and known:
+        # What is wrong with it is wrong alone too; if it is not, it is not to run beside itself.
+        o = [f(*x) for x in lots]
+        known[:] = [False]
     if not known:
         again = f(*lots[1])
-        same = o is not None and all(np.array_equal(a, b, equal_nan=np.asarray(a).dtype.kind == "f") for a, b in zip(*((x if isinstance(x, tuple) else (x,)) for x in (o[1], again))))
+        same = o is not None and _same_sums(o[1], again)
         known.append(same)
         if not same:
             return [f(*x) for x in lots]
@@ -4386,6 +4488,8 @@ def _too_fine(who, size, p):
         step = float(np.median(long))
         even = (np.linalg.norm(way[:, 1] - way[:, 0], axis=1) < .3 * step) & (long < 1.5 * step)
     small = float(np.max(size))
+    if np.ndim(size) and step > 0 and even.mean() > .6 and step <= .1 and small >= 1.5 * step:
+        _too_thin(who, np.asarray(size, np.float64), p, way[:, 0][even], step)
     # A picture has no pixels a hand apart: what goes on by so much is a count, of rings, of boards, and no places; and dice for whole ones of these are wanted.
     if not (step > 0 and even.mean() > .6 and small < 1.5 * step) or step > .1 or (key := ("fine", who, f"{small:.2g}")) in _heard:
         return
@@ -4398,6 +4502,24 @@ def _too_fine(who, size, p):
         return
     print(f"relay_art: {who}: size {small:.2g} is {small / step:.1f} times the way from one of your places to the next ({step:.2g}): no grain is left of it, only speckle or nothing. "
           f"It shows from 2.5 places on, {2.5e-3 / small:.2g} pixels a mm if these are metres of a picture: a larger one, or more of it there (unwrap(dense=))", file=sys.stderr)
+
+
+def _too_thin(who, size, p, way, step):
+    """The same of what is drawn out, as the grain of wood: long enough, but across it no wider than a pixel, and so a row of dashes and smears when it is seen near."""
+    far = [np.median(np.linalg.norm(way / size, axis=1))]
+    if p.ndim > 2 and p.shape[0] > 2:                            # down the picture too, where it is one
+        on = np.linspace(0, p[0].reshape(-1, p.shape[-1]).shape[0] * (len(p) - 1) - 1, 4096).astype(np.int64)
+        q = p.reshape(-1, p.shape[-1])
+        down = np.asarray(q[on + q.shape[0] // len(p)], np.float64) - q[on]
+        if np.percentile(long := np.linalg.norm(down, axis=1), 90) < 1.5 * max(np.median(long), 1e-12) and np.median(long) < 4 * step:
+            far.append(np.median(np.linalg.norm(down / size, axis=1)))
+    if not max(far) * 1.5 > 1 or (key := ("thin", who, f"{size.min():.2g}")) in _heard:
+        return
+    first = not any(k[0] == "thin" for k in _heard if isinstance(k, tuple))
+    _heard.add(key)
+    if first:
+        print(f"relay_art: {who}: size {', '.join(f'{x:.2g}' for x in size)} is across its grain {1 / max(far):.1f} times the way from one of your places to the next: lines a pixel wide, smeared when seen near. "
+              f"It shows from 2.5 on: wider, or finer pixels across the grain (unwrap(along=))", file=sys.stderr)
 
 
 def noise(p, size=1, octaves=4, rough=.5, seed=0, ridge=False):
@@ -5658,32 +5780,35 @@ class _Cords:
             setattr(self, k, x[0] if one else x)
         self.r, self.wide, self.told = r, wide, told
 
-    def mesh(self, sides=8, mat="Cord"):
-        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight."""
+    def mesh(self, sides=None, mat="Cord"):
+        """All lines as one closed skin with round or, of a strap, flat sections; uv in metres: u round it, 0 where it lies on, v along. Fewer rings where it is straight.
+        sides: how many round it, by itself so many that no corner shows at half a metre, 8 to 16 (fewer are shaded as edges). Twisted strands: ra.solid.rope(line, r) along its line."""
         V, F, U, N = [], [], [], []
         many = 0
         for p, out, side, along, r, wide in zip(self._p, self._out, self._side, self._along, self.r, self.wide):
+            near = np.clip(.0003, .02 * r, .06 * r)                  # metres it may be off: half a pixel of a screen half a metre away
+            round_ = sides or int(np.clip(np.ceil(np.pi / np.arccos(1 - min(.0003 / r, .15))), 8, 16))
             loop = np.linalg.norm(p[0] - p[-1]) < 1.5 * max(along[-1] / (len(p) - 1), 1e-12) and along[-1] > 8 * r
             keep = [0]
             while keep[-1] < len(p) - 1:
                 a = keep[-1]
                 b, step = a + 1, 1
-                while a + step < len(p) and step <= 32:              # as far as the line between stays within a thirtieth of its thickness, and its frame does not turn
+                while a + step < len(p) and step <= 32:              # as far as the line between stays so near, and its frame does not turn
                     d = p[a + step] - p[a]
                     q = p[a:a + step + 1] - p[a]
                     q = q - np.outer(q @ d / max(d @ d, 1e-30), d)
-                    if (q * q).sum(1).max() > (.06 * r) ** 2 or out[a] @ out[a + step] < .97:
+                    if (q * q).sum(1).max() > near ** 2 or out[a] @ out[a + step] < .97:
                         break
                     b, step = a + step, step * 2
                 keep.append(b)
             p, out, side, along = (x[keep].astype(np.float64) for x in (p, out, side, along))
             if wide > 2 * r:
-                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(sides // 2, 3))
+                h, t = wide / 2, np.linspace(-np.pi / 2, np.pi / 2, max(round_ // 2, 3))
                 c = np.r_[np.c_[h - r + r * np.cos(t), r * np.sin(t)], np.c_[-h + r - r * np.cos(t), r * np.sin(-t)]]
                 w = np.r_[np.c_[np.cos(t), np.sin(t)], np.c_[-np.cos(t), np.sin(-t)]]
                 c, w = np.r_[[[0, -r]], c], np.r_[[[0, -1]], w]
             else:
-                t = np.arange(sides) * 2 * np.pi / sides - np.pi / 2
+                t = np.arange(round_) * 2 * np.pi / round_ - np.pi / 2
                 c = w = np.c_[np.cos(t), np.sin(t)]
                 c = c * r
             n, k = len(p), len(c)
@@ -9081,6 +9206,11 @@ def _bytes(x, name, vector=False):
             raise Wrong(f"{name}[{', '.join(map(str, at))}] is {x[at]}")
         if x.size and x.max() > 1.5:
             raise Wrong(f"{name} goes up to {x.max():.4g}: floats are 0 to 1", "divide it, or make it uint8")
+        # Directions come as they are, -1 to 1, or as a picture has them, 0 to 1: the one of the two that is one long.
+        if vector and x.size and x.ndim == 3 and x.shape[2] >= 3 and x.min() >= 0:
+            some = np.float32(x[::max(1, len(x) // 256), ::max(1, x.shape[1] // 256), :3])
+            off = lambda v: np.median(np.abs(np.linalg.norm(v, axis=-1) - 1))
+            vector = off(some) <= off(some * 2 - 1)
         x = np.clip((x * .5 + .5 if vector else x) * 255 + .5, 0, 255).astype(np.uint8)
     return x
 
@@ -10715,6 +10845,8 @@ def read(path):
                                ("KHR_materials_emissive_strength", "emissiveStrength", "power"), ("KHR_materials_diffuse_transmission", "diffuseTransmissionFactor", "through")):
             if of in e.get(have, {}):
                 said[what] = e[have][of]
+        if (most := max(nap := e.get("KHR_materials_sheen", {}).get("sheenColorFactor", (0,)))) > 0:
+            said["sheen"], said["sheen_color"] = most, tuple(round(float(x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055), 5) for x in (y / most for y in nap))
         if "transmissionTexture" in e.get("KHR_materials_transmission", {}):
             x = image(e["KHR_materials_transmission"]["transmissionTexture"])[..., 0]
             said["glass"] = x if said.get("glass", 0) >= 1 else np.uint8(np.rint(x * float(said.get("glass", 0))))

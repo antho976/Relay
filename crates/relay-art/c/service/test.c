@@ -2092,7 +2092,7 @@ static void lean(void) {
 static void settled(unsigned threads) {
     static const struct { const char *req, *want, *file, *has; } ASK[] = {
         {"\"op\":\"settle\",\"path\":\"rag.npz\",\"floor\":0,\"rough\":true", NULL, "rag.settled.npz", "\"points\":81"},
-        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"on\":[\"box.npz\"],\"floor\":0,\"out\":\"w/on.npz\"", NULL, "w/on.npz", "inside out"},
+        {"\"op\":\"settle\",\"path\":\"rag.npz\",\"on\":[\"box.npz\"],\"floor\":0,\"out\":\"w/on.npz\"", NULL, "w/on.npz", "\"points\":81"},
         {"\"op\":\"taut\",\"through\":[[-0.5,0,0],[0,0,0.3],[0.5,0,0]],\"on\":[\"box.npz\"],\"out\":\"l.npz\"", NULL, "l.npz", "\"long\""},
         {"\"op\":\"rays\",\"path\":\"rays.npz\",\"on\":[\"box.npz\"]", NULL, "rays.met.npz", "\"met\":1"},
         {"\"op\":\"settle\",\"path\":\"rag.npz\",\"out\":\"no.npz\"", "nothing holds", "no.npz", NULL},
