@@ -2040,6 +2040,59 @@ told("where something hits it is said first and alone", "goes by" in str(free_) 
 with contextlib.redirect_stderr(io.StringIO()) as said_:
     ra.works(parts_, {"lever": ((0, 3, .1), (1, 0, 0))})
 told("a pin far from its part", "goes round that in the air" in said_.getvalue(), said_.getvalue())
+# Every normal handed out has a length, at triangles without area too: two corners in one place, three in a line, and one that hangs on nothing else.
+v_ = np.float32([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (.5, 0, 0), (5, 5, 5), (6, 5, 5), (7, 5, 5)])
+flat_ = ra.Mesh(v_, np.array([(0, 4, 2), (4, 1, 2), (0, 2, 3), (0, 0, 2), (0, 4, 1), (5, 6, 7), (5, 5, 5)])).normals(sharp=50)
+told("every normal has length 1", np.abs(np.linalg.norm(flat_.n, axis=-1) - 1).max() < 1e-5 and np.allclose(flat_.n[:5], (0, 0, 1)), flat_.n)
+# Of a thin board with round edges, triangles eight times as long as high are everywhere: laid the other way none may go through the board.
+def board_(half, round_, cell):
+    lines = [np.unique(np.round(np.r_[np.linspace(-h, -h + round_, 3), np.linspace(-h + round_, h - round_, max(2, int(2 * h / cell)) + 1), np.linspace(h - round_, h, 3)], 7)) for h in half]
+    v, f, k = [], [], 0
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        for s in (-1, 1):
+            B, C = np.meshgrid(lines[b], lines[c], indexing="ij")
+            q = np.zeros((B.size, 3)); q[:, a], q[:, b], q[:, c] = s * half[a], B.ravel(), C.ravel()
+            g = np.arange(B.size).reshape(B.shape) + k
+            t = np.stack([g[:-1, :-1], g[1:, :-1], g[1:, 1:], g[:-1, 1:]], -1).reshape(-1, 4)
+            t = np.r_[t[:, :3], t[:, [0, 2, 3]]]
+            v.append(q); f.append(t if s > 0 else t[:, ::-1]); k += B.size
+    v, inner = np.concatenate(v), np.array(half) - round_
+    o = v - np.clip(v, -inner, inner)
+    v = np.clip(v, -inner, inner) + o / np.maximum(np.linalg.norm(o, axis=1, keepdims=True), 1e-9) * round_
+    v, back = np.unique(np.round(v, 7), axis=0, return_inverse=True)
+    f = back.reshape(-1)[np.concatenate(f)]
+    return ra.Mesh(np.float32(v), f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])])
+def within_(m, half):
+    p = m.v[m.f]
+    q = np.concatenate([p.mean(1), *((p[:, k] + p[:, k - 1]) / 2 for k in range(3))])
+    return float((np.array(half) - np.abs(q)).min(1).max())
+deep_ = [(half, error, within_(board_(half, by, cell), half), within_(board_(half, by, cell).fewer(error=error), half)) for half, by, cell, error in
+         (((.284, .149, .003), .001, .05, .0001), ((.28, .15, .004), .0015, .03, .00023), ((.2, .3, .005), .0025, .05, .0001), ((.2, .3, .005), .002, .05, .0001))]
+told("fewer(error=) lays nothing through a thin board", all(x < had + .0005 for _, _, had, x in deep_), deep_)
+# Thousands of small pieces: the room between them is told, with what less of it gives, and a margin less than a cell of 512 is one.
+many_2 = ra.solid.box((.1, .07, .03))
+many_2 = ra.Mesh(np.concatenate([many_2.v + [.2 * (i % 30), .2 * (i // 30), 0] for i in range(900)]), np.concatenate([many_2.f + i * len(many_2.v) for i in range(900)])).normals()
+with contextlib.redirect_stderr(io.StringIO()):
+    wide_, close_, few_ = many_2.unwrap(4096), many_2.unwrap(4096, margin=4), ball().unwrap(4096)
+told("what eats a picture of many small pieces", "pixels between two" in str(wide_.told.get("wrong")) and "margin=4" in str(wide_.told["wrong"]) and "wrong" not in close_.told and "wrong" not in few_.told, (wide_.told, close_.told))
+told("and a small margin is a small one", close_.told["px_per_m"] > 1.25 * wide_.told["px_per_m"] and close_.told["coverage"] > .6, (wide_.told, close_.told))
+# A file with a lid and a flap on pivots of their own: one line says that one pose is judged. Not of a lid alone, nor of a solid.
+def pivoted_(names):
+    import struct
+    bar_((-.1, -.1, 0), (.1, .1, .1)).write("pivots.glb")
+    b = open("pivots.glb", "rb").read()
+    n = struct.unpack("<I", b[12:16])[0]
+    j, rest = json.loads(b[20:20 + n]), b[20 + n:]
+    k = next(i for i, x in enumerate(j["nodes"]) if "mesh" in x)
+    for i, x in enumerate(names):
+        j["scenes"][0]["nodes"].append(len(j["nodes"]))
+        j["nodes"].append({"name": x, "mesh": j["nodes"][k]["mesh"], "translation": [.3 * (i + 1), 0, 0]})
+    t = json.dumps(j).encode()
+    t += b" " * (-len(t) % 4)
+    open("pivots.glb", "wb").write(struct.pack("<III", 0x46546C67, 2, 20 + len(t) + len(rest)) + struct.pack("<II", len(t), 0x4E4F534A) + t + rest)
+    return "ra.works(..)" in str(ra.ask("check", path="pivots.glb"))
+told("parts on pivots are judged in one pose, and it says so", [pivoted_(x) for x in (["Lid", "Flap_2"], ["Lid"], ["Solid", "Gateau"], [])] == [True, False, False, False])
 told("some of its triangles", len(low[low.mats[0]].f) == (low.mat == 0).sum() and np.allclose(low[[0, 5]].v[low[[0, 5]].f], low.v[low.f[[0, 5]]]))
 
 for what, call, word in (("steps for metres", lambda: box_.smooth(1), "1 m"), ("a ray beside it", lambda: box_.on((3, 0, 1)), "nothing of it"), ("a stroke in millimetres", lambda: ra.carve(egg, (-.12,) * 3, (.12,) * 3).stroke([(-.02, 0), (.02, 0)], wide=4, high=1), "wide is 4 m"), ("a pull in millimetres", lambda: ball().pulled(([(0, -.1, 0), (0, -.1, .01)], (0, 0, 6))), "6 m"),

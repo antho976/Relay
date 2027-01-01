@@ -190,7 +190,7 @@ const char *door_fewer(Door *d) {
     } else if (lines.n) return "its lines cannot be kept here: it has uv or n, or no more triangles than are asked for";
     else {
         if ((why = k ? solid_fewer_finer(m, &of->mesh, (size_t)tris, &finer, &all) : solid_fewer(m, &of->mesh, (size_t)tris, 0.f, &all))) return why;
-        door_slim(&all, d->threads);
+        door_slim(&all, 0.f, d->threads);
     }
     door_give_mesh(d, &all);
     whence(d, &all, NULL);
@@ -265,9 +265,13 @@ const char *door_make(Door *d) {
     }
     LIST(const Mesh *, Made);
     Made made = {0};
+    float off = 0.f;                // how far from the skin it may be thinned, where a part says so
     for (size_t i = 0; i < a->parts.n && !why; i++) {
         const RPart *p = &a->parts.p[i];
         const Shape shape = make_shape(m, &p->shape, &needs.kit);
+        const Shape *last = &shape;
+        while (last->is != SHAPE_FEWER && last->is > SHAPE_MIX && last->is <= SHAPE_BURST) last = last->of;
+        if (last->is == SHAPE_FEWER && last->fewer.error > 0.) off = off > 0.f ? leastf(off, (float)last->fewer.error) : (float)last->fewer.error;
         Mesh *one = NEW(m, Mesh, {0});
         if ((why = shape_mesh(m, &shape, &needs.by, one))) { why = make_say(m, "%s", why); break; }
         uint32_t slot[2];
@@ -292,7 +296,7 @@ const char *door_make(Door *d) {
     }
     all = mesh_triangulate(m, &all);
     if (!faces_of(&all)) return "nothing is left of it";
-    if (jot_yes(jot_get(d->req, "slim"))) door_slim(&all, d->threads);
+    if (jot_yes(jot_get(d->req, "slim"))) door_slim(&all, off, d->threads);
     door_give_mesh(d, &all);
     for (size_t i = 0; i < mats.n; i++) door_note(d, "mats", mats.p[i]);
     if (jot_yes(jot_get(d->req, "whence")) && d->in.n) whence(d, &all, a->parts.n == 1 ? &a->parts.p[0].shape : NULL);
