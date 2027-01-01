@@ -27,6 +27,8 @@ static Ids places(Mem *own, const GroomOwn *o, size_t *many) {
     }
     return to;
 }
+/// 1 where hair of a coat of 3 cm is at most, 0 from 6 on: short hair is seen one by one where it ends, and of long hair the locks are.
+static float short_of(float long_) { return 1.f - ease((long_ - 0.03f) / 0.03f); }
 void groom_edge(Mem *m, GroomOwn *o, float over, uint32_t seed, GroomEdge *out) {
     const size_t n = o->at.n;
     *out = (GroomEdge){0};
@@ -105,7 +107,7 @@ void groom_edge(Mem *m, GroomOwn *o, float over, uint32_t seed, GroomEdge *out) 
         const size_t some = groom_near_few(&near, AT(at, x.at), FEW, NULL, NULL, 0, few);
         for (size_t k = 0; k < some && few[k].d < NEXT_; k++) { const End *b = &AT(ends, few[k].i); x.long_ = mostf(x.long_, b->long_); x.thick = mostf(x.thick, b->thick); x.deep = mostf(x.deep, b->deep); }
         // Of a small tuft or a narrow line of hair the midst stays as long as it was said.
-        x.over = withinf(leastf(3.f * x.long_, 0.8f * x.deep), 0.002f, 0.035f);
+        x.over = withinf(leastf(2.2f * x.long_, 0.8f * x.deep), 0.002f, 0.035f);
         PUSH(&own, all, x);
     }
     // What a maker says by point ends in the steps of the skin's triangles: hair that stands out of that is taken back to a smooth line, and none grows where there is to be none.
@@ -126,13 +128,16 @@ void groom_edge(Mem *m, GroomOwn *o, float over, uint32_t seed, GroomEdge *out) 
         const uint32_t p = AT(is, v);
         if (AT(from, p) == UINT32_MAX) continue;
         const End *e = &AT(all, AT(from, p));
-        AT(out->in, v) = AT(long_, p) > 0.f ? withinf(AT(smooth_, p), 0.f, AT(far, p)) : -AT(far, p);
+        AT(out->in, v) = AT(long_, p) > 0.f ? mix(AT(far, p), withinf(AT(smooth_, p), 0.f, AT(far, p)), short_of(e->long_)) : -AT(far, p);
         AT(out->over, v) = over > 0.f ? over : e->over;
         if (!(AT(long_, p) > 0.f)) AT(out->like, v) = e->like;
     }
     if (over != 0.f && ends.n) {
         SIZED(m, o->fade, n);
         FILL(o->fade, 1.f);
+        SIZED(m, o->fine, n);
+        // A bare point is as what grows beside it: the end it has may be one that no hair is nearest to.
+        for (size_t v = 0; v < n; v++) { const uint32_t p = AT(from, AT(is, AT(out->like, v))); AT(o->fine, v) = p == UINT32_MAX ? 0.f : short_of(AT(all, p).long_); }
         // What was said for the bare skin, a black or nothing, is not to run into the last of the hair.
         V3s *const ways[] = {&o->root, &o->tip, &o->lie, &o->other};
         for (size_t k = 0; k < sizeof ways / sizeof *ways; k++) if (SPOT(ways, k)->n == n) for (size_t v = 0; v < n; v++) AT(*SPOT(ways, k), v) = AT(*SPOT(ways, k), AT(out->like, v));
@@ -142,12 +147,13 @@ void groom_edge(Mem *m, GroomOwn *o, float over, uint32_t seed, GroomEdge *out) 
             if (!(in >= 0.f) || !(in < 1.6f * wide_)) continue;
             const End *e = &AT(all, AT(from, AT(is, v)));
             // No line of one width: it goes in here and out there.
-            const float uneven = 1.f + 0.3f * noise_smooth(mul(AT(o->at, v), 1.f / mostf(0.8f * wide_, 0.004f)), seed + 71, (Wrap){{0, 0, 0}});
-            const float deep = ease(in / (wide_ * withinf(uneven, 0.6f, 1.5f)));
+            const float short_ = short_of(e->long_), uneven = 1.f + mix(0.5f, 0.3f, short_) * noise_smooth(mul(AT(o->at, v), 1.f / mostf(0.8f * wide_, 0.004f)), seed + 71, (Wrap){{0, 0, 0}});
+            const float bay = (1.f - short_) * 0.55f * wide_ * withinf(0.25f + noise_smooth(mul(AT(o->at, v), 1.f / mostf(0.45f * wide_, 0.005f)), seed + 72, (Wrap){{0, 0, 0}}), 0.f, 1.f);
+            const float deep = ease((in - bay) / (wide_ * withinf(uneven, 0.6f, 1.5f)));
             AT(o->fade, v) = deep;
-            AT(o->length, v) = leastf(AT(o->length, v), mostf(e->long_ * mix(0.3f, 1.f, deep), 0.0025f));
+            AT(o->length, v) = leastf(AT(o->length, v), mostf(e->long_ * mix(mix(0.16f, 0.3f, short_), 1.f, deep), 0.0025f));
             // At the very rim fewer still: short hair asks for most strips, and what the rim takes the coat behind it lacks.
-            AT(o->density, v) = leastf(AT(o->density, v), e->thick * (1.f - 0.8f * ease(0.5f - in / mostf(0.15f * wide_, 0.002f))) * mix(0.1f, 1.f, deep));
+            AT(o->density, v) = leastf(AT(o->density, v), e->thick * (1.f - 0.8f * ease(0.5f + (bay - in) / mostf(0.15f * wide_, 0.002f))) * mix(mix(0.3f, 0.1f, short_), 1.f, deep));
             if (o->lie.n) {
                 const V3 way = AT(o->lie, v), ground = unit(AT(up, AT(is, v)));
                 const V3 flat = sub(way, mul(ground, 0.75f * (1.f - deep) * mostf(dot(way, ground), 0.f)));

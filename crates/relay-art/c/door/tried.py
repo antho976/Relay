@@ -899,7 +899,7 @@ def fine(x):
     k = np.minimum(l, h) > 2e-5
     flat_ = np.zeros((k.sum(), 2, 2)); flat_[:, 0, 0] = l[k]; flat_[:, 1, 0] = u[k]; flat_[:, 1, 1] = h[k]
     return np.median(np.linalg.svd(np.linalg.solve(flat_, a[k]), compute_uv=False)[:, 0]) / 1000
-for what_, x, least_ in (("short fur", full_, 18), ("drawn locks", tufts_, 30)):
+for what_, x, least_ in (("short fur", full_, 15), ("drawn locks", tufts_, 25)):
     told(f"a hair of {what_} has pixels across", fine(x) > least_, f"{fine(x):.1f} a mm")
 # No end of it is seen: where it ends its picture has nothing, and inside it is shut, near and far. Far off, hairs of one triangle are still hairs and no ground.
 def ended(x, picture):

@@ -98,9 +98,7 @@ void groom_sheet_line(GroomSheet *s, V2 a, V2 b, float half, float much, const G
             float had = there[at];
             there[at] = had + (1.f - had) * c;
             c = c / mostf(there[at], 1e-6f);
-            // Lit from above it is darker at its sides, and two that touch stay two.
-            const float by = ink->round > 0.f ? 1.f - ink->round * sq(leastf(fabsf(off) / round, 1.f)) : 1.f;
-            for (int q = 0; q < 3; q++) color[at].c[q] = mix_(color[at].c[q], ink->color.c[q] * by, c);
+            for (int q = 0; q < 3; q++) color[at].c[q] = mix_(color[at].c[q], ink->color.c[q], c);
             if (glow) for (int q = 0; q < 3; q++) glow[at].c[q] = mix_(glow[at].c[q], ink->glow.c[q], c);
             // Each is round: from side to side it shines as a rod does, in a band across them all.
             float lean = down ? ink->lean + 0.8f * withinf(off / round, -1.f, 1.f) : ink->lean, *w = more[at].c;

@@ -477,10 +477,9 @@ const char *door_coat(Door *d) {
     GroomGround ground;
     const GroomGround *wool = NULL;
     if (!head && !numbers.points) {
-        // It ends well inside the coat, or its rim is a row of dark dashes on the skin.
         Floats much = {0}, high = {0};
         for (size_t v = 0; v < numbers.at.n; v++) PUSH(m, high, withinf(0.02f * AT(numbers.length, v), 1.5e-4f, 1.2e-3f));
-        for (size_t v = 0; v < numbers.at.n; v++) PUSH(m, much, AT(numbers.length, v) > 0.f ? (numbers.fade.n && AT(numbers.fade, v) < 0.5f ? 0.f : withinf(numbers.density.n ? AT(numbers.density, v) : 1.f, 0.f, 1.f)) : 0.f);
+        for (size_t v = 0; v < numbers.at.n; v++) PUSH(m, much, AT(numbers.length, v) > 0.f ? withinf(numbers.density.n ? AT(numbers.density, v) : 1.f, 0.f, 1.f) : 0.f);
         if (ground_of(d, &skin, &much, &high, (size_t)tris / 16, &ground)) wool = &ground;
     }
     if ((why = wefted(d, &h, &skin, wool, (size_t)tris, luck, head || (!numbers.points && is_long(&numbers)), !head && !numbers.points, numbers.points, numbers.points || numbers.wide.n))) return why;
