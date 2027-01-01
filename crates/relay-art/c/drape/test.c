@@ -1,7 +1,7 @@
 // A maker's mesh as cloth, lines drawn taut and rays, asked for in words as a maker asks, with files made here.
 //   test falls        open, closed, sewn, corded, pinned, finer and thick: what comes back is what went in but for where it lies, the same on one thread and on seven
 //   test held         more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
-//   test gathers      a tube, a ruffle and a skirt cut wider than what they are pinned to: they settle in folds and nothing is wrong; what cannot be is told by its cause
+//   test gathers <i>  a tube, a ruffle and a skirt cut wider than what they are pinned to: they settle in folds and nothing is wrong; what cannot be is told by its cause
 //   test layers       a cloak with its hood laid back, three layers of cloth, a thin one and a thick one, and one laid through itself: no edge of what comes back goes through it, counted here
 //   test poles        an awning on poles it was laid through, tied at single points within them; one hung by its edge from a rope; a blanket over boughs: no edge goes through, the ties hold;
 //                     and one cut too short between two ties: it says which two, how far apart and how long it was cut
@@ -11,7 +11,13 @@
 //   test spoilt <n>   n files and asks with some of their bytes others: each is answered or refused
 // run: falls
 // run: held
-// run: gathers
+// run: gathers 0
+// run: gathers 1
+// run: gathers 2
+// run: gathers 3
+// run: gathers 4
+// run: gathers 5
+// run: gathers 6
 // run: pleats
 // run: layers
 // run: poles
@@ -21,7 +27,13 @@
 // run: spoilt 150
 // threads: falls
 // threads: held
-// threads: gathers
+// threads: gathers 0
+// threads: gathers 1
+// threads: gathers 2
+// threads: gathers 3
+// threads: gathers 4
+// threads: gathers 5
+// threads: gathers 6
 // threads: pleats
 // threads: layers
 // threads: poles
@@ -332,12 +344,16 @@ static int held(void) {
     if (!(deep[3] < deep[1] * 0.7)) { puts("held harder it is no nearer"); bad++; }
     return bad != 0;
 }
-static int gathers(Shelf1 *s) {
+/// `only`: the one of them; each is a run of its own, for under the checkers all together took twenty minutes.
+static int gathers(Shelf1 *s, size_t only) {
     // How far from its axis it reaches in the middle of its length, at the most: it puffs, and is in folds.
     static const struct { const char *file, *says; int axis; double far; } ALL[] = {{"puff.npz", NULL, 0, 0.065}, {"once.npz", NULL, 0, 0.065}, {"frill.npz", NULL, -1, 0.}, {"skirt.npz", NULL, 2, 0.06},
         {"far.npz", "and was cut", -1, 0.}, {"leaps.npz", "rest leaps across", -1, 0.}, {"looksin.npz", "look into it", -1, 0.}};
     int bad = 0;
+    size_t many = 0;
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        if (i != only) continue;
+        many++;
         Mem own;
         mem_open(&own);
         const Json ask = read_ask(&own, drape_why(&own, "{\"path\": \"%s\", \"rough\": %s}", ALL[i].file, ALL[i].says ? "true" : "false"));
@@ -361,8 +377,8 @@ static int gathers(Shelf1 *s) {
         }
         mem_close(&own);
     }
-    printf("gathers: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
-    return bad != 0;
+    printf("gathers: %zu, %d bad\n", many, bad);
+    return bad || !many;
 }
 /// A skirt of cotton pinned at its waist, cut 2.2 times as wide: how many folds it is in half way down.
 static size_t folds_of(const D3s at, uint32_t nu, uint32_t nv) {
@@ -768,7 +784,7 @@ int main(int n, char **of) {
     const char *what = n > 1 ? of[1] : "falls";
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "gathers") ? gathers(&s) : !strcmp(what, "pleats") ? pleats() : !strcmp(what, "layers") ? layers(&s) : !strcmp(what, "poles") ? poles() : !strcmp(what, "hauled") ? hauled() : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "gathers") ? gathers(&s, n > 2 ? (size_t)atoi(of[2]) : 0) : !strcmp(what, "pleats") ? pleats() : !strcmp(what, "layers") ? layers(&s) : !strcmp(what, "poles") ? poles() : !strcmp(what, "hauled") ? hauled() : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
     mem_close(&s.m);
     return bad;
 }
