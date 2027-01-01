@@ -9,6 +9,7 @@
 
 enum { CHUNK = 12000, RING = 256, KEEP_OF = 3, ENOUGH = 60000 };
 static const double RIM_WALL = 4., SEAM_WALL = .1, EVEN = .002,            // what a place along the skin counts beside one off it: flat parts get triangles that are not needles
+    STANDS = .35,                           // how square to the skin a triangle may come to stand, as a cosine
     SHARE = .25;                            // how far an error counts by itself and not by how much skin it is of, 0 to 1
 /// The sum of squared distances to planes, x' a x + 2 b x + c.
 typedef struct { double a[6], b[3], c; } Quadric;
@@ -19,7 +20,7 @@ enum { RIM = 1, SEAM = 2, FREE = 4, LINE = 8, STAYS = 16 };      // of a point: 
 typedef struct { uint32_t to[2], of[2]; } Along;                // of a point on a line: the ones before and behind, and which line goes there
 LIST(Along, Alongs);
 typedef struct {
-    D3s at; Quadrics q; Floats area;
+    D3s at, way; Quadrics q; Floats area;   // way: of all the skin a point stands for, as long as that is large
     Tris tri; Ids next, first, last;        // each point's corners, one behind another; NONE_ ends them
     Ids turn, seen; Flags is;               // of a point: how often it changed, a mark, what it is
     Ids mat;                                // of a triangle, or none
@@ -123,14 +124,19 @@ static size_t ring(Less *w, uint32_t v, uint32_t out[RING]) {
 }
 static uint32_t past(const Less *w, uint32_t corner, uint32_t by) { return w->tri.p[corner / 3].v[(corner % 3 + by) % 3]; }
 static double longest(D3 a, D3 b, D3 c) { const D3 x = dsub(b, a), y = dsub(c, b), z = dsub(a, c); return most(ddot(x, x), most(ddot(y, y), ddot(z, z))); }
-/// Whether one of the triangles at a point that moves turns over, or comes to next to nothing.
-static bool folds(const Less *w, const uint32_t *corners, size_t n, uint32_t other, D3 to) {
+static D3 one_long(D3 a) { const double l = ddot(a, a); return l > 0. ? dmul(a, 1. / sqrt(l)) : a; }
+/// Whether one of the triangles at a point that moves turns over, or comes to next to nothing. `way`: that of the skin it stands for then.
+static bool folds(const Less *w, const uint32_t *corners, size_t n, uint32_t other, D3 to, D3 way) {
     for (size_t i = 0; i < n; i++) {
         const uint32_t x = past(w, corners[i], 1), y = past(w, corners[i], 2);
         if (x == other || y == other) continue;
         const D3 p = w->at.p[past(w, corners[i], 0)], a = w->at.p[x], b = w->at.p[y], n0 = dcross(dsub(a, p), dsub(b, p)), n1 = dcross(dsub(a, to), dsub(b, to));
         const double l0 = ddot(n0, n0), l1 = ddot(n1, n1);
         if (ddot(n0, n1) < .2 * sqrt(l0 * l1)) return true;
+        // Each turn may be small and the last of many leave it against the skin: so it is held to what its three points stand for, where it does not stand so already, as on a thin rim.
+        const D3 beside = dadd(one_long(w->way.p[x]), one_long(w->way.p[y])), all1 = dadd(beside, way), all0 = dadd(beside, one_long(w->way.p[past(w, corners[i], 0)]));
+        const double c1 = ddot(n1, all1);
+        if (c1 < STANDS * sqrt(l1 * ddot(all1, all1)) && c1 * sqrt(l0 * ddot(all0, all0)) < ddot(n0, all0) * sqrt(l1 * ddot(all1, all1))) return true;
         const double s1 = longest(to, a, b);
         if (l1 < 1e-5 * s1 * s1) { const double s0 = longest(p, a, b); if (l1 * s0 * s0 < l0 * s1 * s1) return true; }
     }
@@ -163,7 +169,9 @@ static size_t join(Less *w, Mem *m, Pairs *h, uint32_t *mark, Pair e) {
     }
     D3 to;
     if (best(w, a, b, &to) == INFINITY) return 0;
-    if (folds(w, ra, na, b, to) || folds(w, rb, nb, a, to)) return 0;
+    const D3 way = dadd(w->way.p[a], w->way.p[b]), one_way = one_long(way);
+    if (folds(w, ra, na, b, to, one_way) || folds(w, rb, nb, a, to, one_way)) return 0;
+    w->way.p[a] = way;
     w->at.p[a] = to;
     w->q.p[a] = both(&w->q.p[a], &w->q.p[b]);
     w->area.p[a] += w->area.p[b];
@@ -248,6 +256,7 @@ static void begun(void *of, size_t from, size_t to) {
         const D3 way = dmul(n, 1. / l);
         plane(&w->q.p[v], way, dmul(dadd(a, dadd(b, e)), 1. / 3.), l * k, EVEN * EVEN);
         w->area.p[v] += (float)l;
+        w->way.p[v] = dadd(w->way.p[v], n);
         // An open edge, and one where two stuffs meet, holds by a wall that stands on it.
         for (uint32_t s = 1; s < 3; s++) {
             const uint32_t x = past(w, c, s);
@@ -436,8 +445,8 @@ static void lined(Mem *m, Less *w, const DoorLines *lines, Ids to) {
 }
 static bool laid_out(Mem *m, Less *w, const Mesh *of, Ids to, const DoorLines *lines, unsigned threads) {
     const size_t points = w->at.n, faces = faces_of(of);
-    SIZED(m, w->q, points); SIZED(m, w->area, points); SIZED(m, w->first, points); SIZED(m, w->last, points); SIZED(m, w->turn, points); SIZED(m, w->seen, points); SIZED(m, w->is, points);
-    FILL(w->q, (Quadric){0}); FILL(w->area, 0.f); FILL(w->first, NONE_); FILL(w->last, NONE_); FILL(w->turn, 0); FILL(w->seen, 0); FILL(w->is, 0);
+    SIZED(m, w->q, points); SIZED(m, w->area, points); SIZED(m, w->way, points); SIZED(m, w->first, points); SIZED(m, w->last, points); SIZED(m, w->turn, points); SIZED(m, w->seen, points); SIZED(m, w->is, points);
+    FILL(w->q, (Quadric){0}); FILL(w->area, 0.f); FILL(w->way, d3(0., 0., 0.)); FILL(w->first, NONE_); FILL(w->last, NONE_); FILL(w->turn, 0); FILL(w->seen, 0); FILL(w->is, 0);
     SIZED(m, w->tri, faces); SIZED(m, w->next, faces * 3);
     w->left = 0;
     for (size_t f = 0; f < faces; f++) {
