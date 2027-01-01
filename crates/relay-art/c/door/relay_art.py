@@ -901,7 +901,7 @@ def _sunk(m, used):
     if not len(a) or not len(b):
         return None
     v, top = m.v, float(m.v[b, 2].max())
-    least = max(.002, .01 * top)
+    least = max(.002, .004 * top)
     low = {n: float(v[np.unique(m.f[m.mat == m.mats.index(n)]), 2].min()) for n in used if m.mats.index(n) not in hair}
     on = min(low, key=lambda n: abs(low[n]))
     p = v[a[v[a, 2].argmin()]]
@@ -932,6 +932,34 @@ class _Maps(dict):
 
     def get(self, k, other=None): return self[k] if k in self else other
     def __contains__(self, k): return super().__contains__(k) or k in self.asked and super().__contains__(self.asked[k])
+
+
+def _lit_through(m, used, mats):
+    """Whiskers, lashes and threads thinner than the light goes in them: it comes out on every side, and they are paler than their colour. In words, or None."""
+    for n in used:
+        soft = mats[n].get("soft")
+        if "soft_on" in mats[n] or not isinstance(soft, (int, float)) or soft <= 0:
+            continue
+        f = m.f[m.mat == m.mats.index(n)]
+        at, f = np.unique(m.v[f.reshape(-1)].round(6), axis=0, return_inverse=True)
+        f, at = f.reshape(-1, 3), _f64(at)
+        _, of = np.unique(_pieces(f, len(at))[f[:, 0]], return_inverse=True)
+        k = of.max() + 1
+        a, b, c = at[f[:, 0]], at[f[:, 1]], at[f[:, 2]]
+        mid = np.stack([np.bincount(of, a[:, i], k) for i in range(3)], 1) / np.bincount(of, minlength=k)[:, None]
+        way = np.cross(b - a, c - a)
+        area, room = np.bincount(of, np.linalg.norm(way, axis=1) / 2, k), np.bincount(of, np.einsum("ij,ij->i", a - mid[of], way) / 6, k)
+        far = np.zeros(k)
+        np.maximum.at(far, np.tile(of, 3), np.linalg.norm(np.concatenate([a, b, c]) - np.tile(mid[of], (3, 1)), axis=1))
+        # Round and long: of a sheet, an ear or a leaf, the light is meant to come through.
+        thick, long_ = 4 * np.abs(room) / np.maximum(area, 1e-30), 2 * far
+        thin = (thick > 1e-5) & (thick < soft) & (long_ > 5 * thick) & (area < 2 * np.pi * thick * long_)
+        if thin.sum() > 5 or area[thin].sum() > .5 * area.sum():
+            d, rest = float(np.median(thick[thin])), not thin[area > .1 * area.max()].all()
+            at = mid[thin][np.argmin(np.abs(thick[thin] - d))].round(3).tolist()
+            return (f"{n}: soft={soft:g}, how far light goes in it, is more than {'parts of it are' if rest else 'it is'} thick: {thin.sum()} long thin pieces, some {d * 1e3:.2g} mm, as at {at}, shine paler than their colour. "
+                    f"Fix: {'a material of their own, with ' if rest else ''}no soft{f', or soft={d / 8:.1g}' if d > 1e-3 else ''}")
+    return None
 
 
 class _Seen(dict):
@@ -1037,6 +1065,9 @@ class Mesh:
         if {"f", "uv"} & set(new):
             o.__dict__.pop("one", None)
         o.__dict__.update(new)
+        if new.get("c") is not None and not (isinstance(o.c, np.ndarray) and o.c.ndim == 2):       # one colour for all of it, as Mesh(c=) takes it
+            o.c = _hue("c", o.c)
+            o.c = np.tile(o.c, (len(o.v), 1)) if o.c.shape in ((3,), (4,)) else o.c
         return o
 
     def _tell(self, says):
@@ -1077,7 +1108,8 @@ class Mesh:
         for k in [k for k in self.looks if k in other.looks and k in worn[0] & worn[1]]:
             a, b = self.looks[k], other.looks[k]
             if lost := [x for x in b if np.ndim(b[x]) >= 2 and b[x] is not a.get(x) and not np.array_equal(b[x], a.get(x))]:
-                _shown({"wrong": [f"+: both have a {k}, each with pictures of its own, and the second one wears those of the first now: {', '.join(lost)}. Fix: another name for one of them, mat=\"{k}_2\""]})
+                one = "one strands() on the two skins together, (a + b).strands(..), or, for a material more, " if "strips" in a and "strips" in b else ""
+                _shown({"wrong": [f"+: both have a {k}, each with pictures of its own, and the second one wears those of the first now: {', '.join(lost)}. Fix: {one}another name for one of them, mat=\"{k}_2\""]})
         wrong = [x for m in two if not isinstance(m.told, _Seen) for x in m.told.get("wrong", ())]
         if wrong:
             o.told = {"wrong": wrong}
@@ -2303,7 +2335,7 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures, as said and never the skin's; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
         other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for people's hair, 1 to 60 mm: strips of just the
         hairs there are, the skin seen between them. density=1: 200 a cm2, as on a head (a hound 5, a boar .2), finer and shorter where it is less: to 0 over the last cm a soft edge
         at a muzzle, an eye, a scar, a brow. Few, as lashes or stubble (strands=11500, length=.0017): each by itself. real=True: each hair too, which write() puts beside the
@@ -2794,7 +2826,7 @@ class Mesh:
             elif lost:
                 self.told = _Seen(_shown({"wrong": [f"c: the colours by point of {', '.join(lost)} are not in {path}, and it is white: a file has them as a picture. Fix: "
                                               "m = m.unwrap(1024); m.looks = {.. \"color\": m.bake(want=\"color\")[\"color\"]}"]}))
-        for x in (_unlooked(self, used, mats), _sunk(self, used)):
+        for x in (_unlooked(self, used, mats), _sunk(self, used), _lit_through(self, used, mats)):
             if x:
                 self.told = _Seen({**self.told, "wrong": [*self.told.get("wrong", ()), *_shown({"wrong": [x]})["wrong"]]})
         a, says, pics = self._arrays("n", "mat"), "", {}
@@ -3265,7 +3297,11 @@ def glowing(light, lo, hi, mat="Glow", cards=64, size=1024, power=1, hides=.3):
 def _asks(who, f, lo, hi):
     """f in lots, each answer looked at; and the same with what is outside of lo..hi cut off."""
     def some(q):
-        x = np.asarray(f(q), np.float64)
+        _by_cells.on = True         # what it asks of noise is for the cells it was given, and for no picture
+        try:
+            x = np.asarray(f(q), np.float64)
+        finally:
+            _by_cells.on = False
         if x.shape != (len(q),):
             raise Wrong(f"{who}: f gave {x.shape} for {q.shape} places, and it is to be one number each")
         if np.isnan(x).any():
@@ -4328,10 +4364,13 @@ def _seed(who, seed):
         raise Wrong(f"{who}: seed is {seed!r}, and it is a whole number") from None
 
 
+_by_cells = threading.local()
+
+
 def _too_fine(who, size, p):
     """Says, once, that places which go on evenly, as the pixels of a picture do, are too far apart for what is asked of them: strewn points say nothing of that."""
     q = p.reshape(-1, p.shape[-1]) if p.ndim > 1 else p[None]
-    if len(q) < 4096:
+    if len(q) < 4096 or getattr(_by_cells, "on", False):
         return
     with np.errstate(all="ignore"):
         way = np.diff(np.asarray(q[np.linspace(0, len(q) - 3, 4096).astype(np.int64)[:, None] + np.arange(3)], np.float64), axis=1)
@@ -4395,22 +4434,83 @@ def _melts(who, melt, many, of):
     return np.ascontiguousarray(np.broadcast_to(m, (many,)))
 
 
-def strokes(p, lines, r=0, melt=0, where=False, up=None):
+def _off(p, lines, d, r):
+    """Of many short lines that are to be drawn on the skin the places p lie on: how far off it half of each one lies, where that is more than a trifle: (how many, the middle one's), or None."""
+    q, d = p.reshape(-1, 3), d.reshape(-1)
+    long = np.array([np.linalg.norm(np.diff(l, axis=0), axis=1).sum() for l in lines])
+    if len(lines) < 8 or len(q) < 4096 or getattr(_by_cells, "on", False) or not long.any():
+        return None
+    near = np.nonzero(d < .3 * np.percentile(long, 90))[0]
+    if not len(near):
+        return None
+    near = near[::max(1, len(near) // 2000000)]
+    i = near[:-1][np.linspace(0, len(near) - 2, 4096).astype(np.int64)] if len(near) > 4096 else near[:-1]
+    step = float(np.median(np.linalg.norm(q[i + 1] - q[i], axis=1))) if len(i) else 0.
+    far, which, along, wide = strokes(q[near], lines, r, where=True, on=False)
+    of = which.astype(np.int64) * 8 + np.clip(along / np.array([max(len(l) - 1, 1) for l in lines])[which] * 8, 0, 7).astype(np.int64)
+    least = np.full(8 * len(lines), np.inf)
+    np.minimum.at(least, of, far + wide)
+    at, thick = np.median(least.reshape(-1, 8), 1), np.zeros(len(lines))
+    np.maximum.at(thick, which, wide)
+    met, off = at < .25 * long, (at < .25 * long) & (at > 3 * step) & (at > .5 * thick)
+    return (int(off.sum()), float(np.median(at[off]))) if off.sum() >= 8 and off.sum() * 3 > met.sum() else None
+
+
+def _laid(p, lines, d):
+    """Lines laid on the places p they lie near, and where on each of the old ones its points are."""
+    q, d = p.reshape(-1, 3), d.reshape(-1)
+    long = [np.linalg.norm(np.diff(l, axis=0), axis=1).sum() for l in lines]
+    near = q[d < .35 * max(long)]
+    if not len(near):
+        return lines, [np.arange(len(l), dtype=np.float64) for l in lines]
+    tree, on, at = _Near(near), [], []
+    for l in lines:
+        k = np.arange((len(l) - 1) * (n := max(1, -(-32 // max(len(l) - 1, 1)))) + 1) / n
+        on.append(np.stack([np.interp(k, np.arange(len(l)), l[:, c]) for c in range(3)], 1))
+        at.append(k)
+    first = np.cumsum([0] + [len(x) for x in on])
+    off = near[tree(np.concatenate(on))] - np.concatenate(on)
+    for i, l in enumerate(long):
+        o = off[first[i]:first[i + 1]]
+        o = np.where((np.linalg.norm(o, axis=1) < .35 * l)[:, None], o, 0)
+        # A place is a pixel's middle: by those beside it a line does not go in steps.
+        by = np.pad(o, ((2, 2), (0, 0)), "edge")
+        on[i] = on[i] + sum(w * by[k:k + len(o)] for k, w in enumerate((1, 2, 3, 2, 1))) / 9
+    return on, at
+
+
+def strokes(p, lines, r=0, melt=0, where=False, up=None, on=None):
     """How far places p are from strokes along lines, below 0 inside, float32: tapered tubes with round ends, or with r=0 the lines themselves. lines: one, points (k, 3), or a
     list of them; (k, 2) where p is flat. r: their radius, one number, one a line, or for each line one a point. melt: metres in which one line flows into another.
     Where two run alike, as two pieces of a limb do at its joint, nothing swells; where they meet at an angle they are rounded.
     up: a section that is no circle, a limb, a blade, a strap: which way is over it, (3,) or one a point (k, 3), or that for each line; r is then (across, over) or (across, over, under),
     halves of it, metres, or one of these a point, (k, 2) or (k, 3), over 0.
+    on=True: scratches, seams, veins: each line is laid on the skin that p lies on first, where it is near it; over or under it a line is drawn short and fat.
     where=True: d, which, along, wide: the nearest line's number, where on it (2.5: halfway from its point 2 to 3; np.interp(along, range(k), yours)) and its radius there, across."""
     p = _places("strokes", p)
     wide = p.shape[-1] if p.ndim and p.shape[-1] in (2, 3) else 3
     one, lines, first = _strung("strokes", lines, wide, 1)
+    if on:
+        if wide != 3 or up is not None or not p.size:
+            raise Wrong("strokes: on=True lays lines on a skin, places (.., 3), and they have no up=")
+        laid, at_ = _laid(p, lines, strokes(p, lines, on=False))
+        rs = [np.interp(k, np.arange(len(l)), np.broadcast_to(x, len(l))) for x, l, k in zip(_rounds(r, one, lines), lines, at_)]
+        o = strokes(p, laid, rs, melt, where, on=False)
+        if where:
+            first = np.cumsum([0] + [len(k) for k in at_])
+            k, whole = o[2].astype(np.int64), np.concatenate(at_)
+            k = np.minimum(k, np.diff(first)[o[1]] - 1)
+            a = whole[first[o[1]] + k]
+            o = (o[0], o[1], np.float32(a + (o[2] - k) * (whole[np.minimum(first[o[1]] + k + 1, first[o[1] + 1] - 1)] - a)), o[3])
+        return o
     rs, up = (_rounds(r, one, lines), None) if up is None else _ovals(r, up, one, lines, wide)
-    v, rs = np.zeros((first[-1], 3)), np.ascontiguousarray(np.concatenate(rs), np.float64)
+    up_, v, rs = up is not None, np.zeros((first[-1], 3)), np.ascontiguousarray(np.concatenate(rs), np.float64)
     v[:, :wide] = np.concatenate(lines)
     melt = _melts("strokes", melt, len(lines), "lines")
     outs = [np.float32, np.int32, np.float32, np.float32] if where else [np.float32]
     o = _summed("strokes", p, outs, lambda of, at, room, d, *w: of.sums_strokes(at, _c(v), _c(rs), _c(up), _c(first), ctypes.c_uint32(len(lines)), _c(melt), room, d, *(w or (None,) * 3)), room=len(v))
+    if on is None and wide == 3 and not up_ and len(lines) >= 8 and (off := _off(p, lines, o[0], r)):
+        _shown({"wrong": [f"strokes: {off[0]} of {len(lines)} lines lie {off[1] * 1e3:.2g} mm off the skin your places are on, over half of their length and more: they are drawn short and fat there, or not at all. Fix: on=True lays them on it; on=False if they are meant to"]})
     return tuple(o) if where else o[0]
 
 
@@ -7829,7 +7929,7 @@ def outline(p, lines):
 
 def balls(p, at, r, turn=None, melt=0, where=False):
     """About how far places p (.., 3) are from balls and ellipsoids, below 0 inside, float32. at: their middles, (m, 3) or one; r: one number, (3,) half axes, or for each, (m, 1)
-    or (m, 3); turn: (3, 3), its columns the ball's own axes, or one each; melt: metres in which each flows into those before it, or one each.
+    or (m, 3); turn: degrees about x, then y, then z, (3,), or (3, 3), its columns the ball's own axes, or one of these each; melt: metres in which each flows into those before it, or one each.
     where=True: d, which: the nearest one's number too."""
     p = _places("balls", p)
     at, r = np.atleast_2d(_numbers("balls", "at", at)), _numbers("balls", "r", r)
@@ -7844,8 +7944,11 @@ def balls(p, at, r, turn=None, melt=0, where=False):
     at, r = np.ascontiguousarray(at), np.ascontiguousarray(np.broadcast_to(r, (m, 3)))
     if turn is not None:
         turn = _numbers("balls", "turn", turn)
+        square = turn.shape[-2:] == (3, 3) and np.allclose(np.swapaxes(turn, -1, -2) @ turn, np.eye(3), atol=1e-3)
+        if turn.shape in ((3,), (m, 3)) and not square and np.isfinite(turn).all() and (turn.shape != (3, 3) or np.abs(turn).max() > 1.001 or not turn.any()):
+            turn = np.stack([_matrix(q, 0)[:3, :3] for q in np.atleast_2d(_quat(turn))]).reshape(turn.shape[:-1] + (3, 3))
         if turn.shape not in ((3, 3), (m, 3, 3)) or not np.allclose(np.swapaxes(turn, -1, -2) @ turn, np.eye(3), atol=1e-3):
-            raise Wrong(f"balls: turn is {turn.shape}, and it is (3, 3) or ({m}, 3, 3), three ways square to each other, each 1 long")
+            raise Wrong(f"balls: turn is {turn.shape}, and it is degrees about x, then y, then z, (3,) or ({m}, 3); or (3, 3) or ({m}, 3, 3), three ways square to each other, each 1 long", "turn=(0, 0, 30)")
         turn = np.ascontiguousarray(np.broadcast_to(turn, (m, 3, 3)))
     melt = _melts("balls", melt, m, "balls")
     o = _summed("balls", p, [np.float32, np.int32] if where else [np.float32], lambda of, x, room, d, w=None: of.sums_balls(x, _c(at), _c(r), _c(turn), ctypes.c_uint32(m), _c(melt), room, d, w), room=m, wide=(3,))
@@ -9117,9 +9220,15 @@ def _as_jpeg(path, good):
 
 
 def _large(path, jpeg):
-    """A file that GitHub refuses, in words, or None."""
+    """A file that GitHub refuses, in words, or None: of one that no repository would take in nobody asks."""
     size = os.path.getsize(_real(path))
     if size <= 100 * 1024 ** 2:
+        return None
+    try:
+        folder, name = os.path.split(os.path.abspath(_real(path)))
+        if subprocess.run(["git", "-C", folder, "rev-parse", "--is-inside-work-tree"], capture_output=True, timeout=5).stdout.strip() != b"true" or not subprocess.run(["git", "-C", folder, "check-ignore", "-q", name], capture_output=True, timeout=5).returncode:
+            return None
+    except (OSError, subprocess.SubprocessError):
         return None
     j, _, plain = _opened(_real(path))
     long = lambda k: j["bufferViews"][j["images"][k]["bufferView"]]["byteLength"]

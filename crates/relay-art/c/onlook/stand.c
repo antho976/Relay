@@ -64,7 +64,8 @@ OnlookStand onlook_whole(Onlook *o, const OnlookModel *a, const float way[2], co
     for (size_t i = 0; i < s->corners.n + more; i++) { float q[2]; eye_saw(&e, i < more ? AT(all, s->at.n + i) : AT(s->at, s->corners.p[i - more]), q); for (int k = 0; k < 2; k++) { lo[k] = leastf(lo[k], q[k]); hi[k] = mostf(hi[k], q[k]); } }
     OnlookEye is = eye_of(&e, mul(add(a->lo, a->hi), .5f), LENS, square_);
     for (int k = 0; k < 2; k++) {
-        const float mid = (lo[k] + hi[k]) / 2.f, half = withinf((hi[k] - lo[k]) / 2.f + .03f, .15f, .5f);
+        // Within the picture by moving and not by cutting off: so what fills it from one side is as high as from another, and the two can be laid side by side.
+        const float half = withinf((hi[k] - lo[k]) / 2.f + .03f, .15f, .5f), mid = withinf((lo[k] + hi[k]) / 2.f, half, 1.f - half);
         is.part[k] = withinf(mid - half, 0.f, 1.f);
         is.part[k + 2] = withinf(mid + half, 0.f, 1.f);
     }
@@ -184,6 +185,20 @@ static void best_side(const OnlookModel *a, V3 at, V3 face, float across, float 
         if (n > most_) { most_ = n; *turn = x; *tilt = y; }
     }
 }
+/// The side it is best seen from, of all there are round it, and how much of it from there: 0 to 9.
+static size_t any_side(const OnlookModel *a, V3 at, V3 face, float across, float *turn, float *tilt) {
+    enum { TURNS = 16 };
+    static const float TILTS[5] = {10.f, 35.f, -20.f, 65.f, -50.f};
+    size_t most_ = 0;
+    for (size_t k = 0; k < 5; k++) for (size_t i = 0; i < TURNS; i++) {
+        const float x = (float)i * (360.f / (float)TURNS) - 180.f;
+        const V3 to = toward(x, TILTS[k]);
+        if (dot(to, face) < .2f) continue;
+        const size_t n = open_(a, at, face, add(at, mul(to, across * 85.f / 36.f)), across);
+        if (n > most_) { most_ = n; *turn = x; *tilt = TILTS[k]; }
+    }
+    return most_;
+}
 /// Whether a place is not seen from where the camera would stand, or that is itself inside: it looks at the backs of faces.
 static bool shut_in(const OnlookModel *a, V3 at, V3 face, V3 eye, float across) {
     size_t backs = 0, all = 0;
@@ -253,7 +268,14 @@ bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float acr
     if (n->n == 6) { turn = n->v[3]; tilt = withinf(n->v[4], -89.f, 89.f); }
     else if (way) { turn = way[0]; tilt = way[1]; }
     else if (eye) { const V3 b = unit(sub(eye->from, at)); angles(b, &turn, &tilt); }
-    else best_side(a, at, face, wide_, &turn, &tilt);
+    else {
+        // Behind a pole that is seen from no side near by it may be from one farther round.
+        best_side(a, at, face, wide_, &turn, &tilt);
+        float x, y;
+        if (open_(a, at, face, add(at, mul(toward(turn, tilt), wide_ * 85.f / 36.f)), wide_) < 3 && any_side(a, at, face, wide_, &x, &y) > 5) { turn = x; tilt = y; }
+    }
+    const V3 asked = at;
+    const char *blocked = NULL;
     if (n->n && !eye && shut_in(a, at, face, add(at, mul(toward(turn, tilt), wide_ * 85.f / 36.f)), wide_)) {
         if (n->n != 6 && !way) { const V3 out_ = sub(at, mul(add(a->lo, a->hi), .5f)); if (len(out_) > 1e-4f * a->big) angles(unit(out_), &turn, &tilt); }
         const V3 to = toward(turn, tilt);
@@ -264,8 +286,19 @@ bool onlook_near(Onlook *o, const OnlookModel *a, const OnlookNear *n, float acr
             name = SAY("%s, hidden: what lies over it,", name);
         }
     }
+    // What stands before it is what the picture shows: a pole, the other leg, a wall it lies within.
+    if (!eye && open_(a, asked, face, add(asked, mul(toward(turn, tilt), wide_ * 85.f / 36.f)), wide_) < 3) {
+        const V3 to = toward(turn, tilt), from = add(asked, mul(face, wide_ * .02f));
+        Hit h;
+        float x, y;
+        if (bvh_ray(&a->tree, from, to, FLT_MAX, &h) && h.t > .25f * wide_) {
+            const char *part = onlook_part(a, h.tri), *of = *part ? part : mat_of(a, h.tri);
+            const bool there = len(sub(at, asked)) > 0.f || h.t < wide_ * 85.f / 36.f;
+            blocked = there ? SAY("%s is not seen from there: %s is before it, %.2g m off%s", onlook_place(m, a, asked), *of ? of : "something", (double)h.t, any_side(a, asked, face, wide_, &x, &y) > 5 ? SAY("; near=[%.4g, %.4g, %.4g, %g, %g, %.2g] looks from a side it is seen from", (double)asked.c[0], (double)asked.c[1], (double)asked.c[2], (double)x, (double)y, (double)wide_) : ", and from every other side too something is") : NULL;
+        }
+    }
     if (n->n == 6 || way) key = SAY("%s from %g, %g", key, (double)turn, (double)tilt);
-    *out = (OnlookStand){.name = SAY("%s", name), .key = SAY("near %s", key), .eye = close_by(at, turn, tilt, wide_, side), .near = true, .across = wide_, .at = at};
+    *out = (OnlookStand){.name = SAY("%s", name), .key = SAY("near %s", key), .eye = close_by(at, turn, tilt, wide_, side), .near = true, .across = wide_, .at = at, .blocked = blocked};
     return true;
 }
 bool onlook_hit(const OnlookModel *a, const OnlookEye *e, float x, float y, V3 *at, uint32_t *tri) {

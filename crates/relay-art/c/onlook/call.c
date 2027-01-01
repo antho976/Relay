@@ -1,4 +1,6 @@
 // The call itself: what is asked, the cameras of last time, the sheet, and the few words that go with it.
+#include <sys/stat.h>
+#include <time.h>
 #include "eye/eye.h"
 #include "onlook/in.h"
 #include "since/since.h"
@@ -11,7 +13,7 @@ LIST(Shown, Showns);
 typedef struct { const char *key; OnlookEye eye; } Stood;
 LIST(Stood, Stoods);
 /// What is known of the last looks at a file.
-typedef struct { Showns sheet; Stoods eyes, photos; const char *glow; double big; } Past;      // big: its longest side then, 0 where that is not known
+typedef struct { Showns sheet; Stoods eyes, photos; const char *glow, *file; double big; } Past;      // file: which it was, by its bytes; big: its longest side then, 0 where that is not known
 typedef struct { const char *path; PlateOf is; bool has; OnlookEye eye; float piece[4]; bool cut; } Photo;
 
 // ---- what is kept of a look
@@ -33,7 +35,7 @@ static bool eye_read(const Json *j, OnlookEye *e) {
     return e->lens > .5f && e->lens < 5000.f && e->size[0] && e->size[1] && len(sub(e->from, e->to)) > 1e-7f && e->part[0] >= 0.f && e->part[1] >= 0.f && e->part[2] <= 1.f && e->part[3] <= 1.f && e->part[2] - e->part[0] > 1e-4f && e->part[3] - e->part[1] > 1e-4f;
 }
 static Past past_of(Mem *m, const char *root, const char *rel) {
-    Past p = {.glow = ""};
+    Past p = {.glow = "", .file = ""};
     Json j;
     bool is;
     const char *why;
@@ -42,6 +44,7 @@ static Past past_of(Mem *m, const char *root, const char *rel) {
     const Json *l = json_get(&j, "sheet"), *g = json_get(&j, "glow");
     if (!json_f64(json_get(&j, "big"), &p.big) || !(p.big > 0.)) p.big = 0.;
     if (g->kind == JSON_TEXT) p.glow = SAY("%.*s", (int)g->n, g->text);
+    if (json_get(&j, "file")->kind == JSON_TEXT) p.file = SAY("%.*s", (int)json_get(&j, "file")->n, json_get(&j, "file")->text);
     for (size_t i = 0; l->kind == JSON_LIST && i < l->n && i < KEPT; i++) {
         const Json *o = json_at(l, i), *at = json_get(o, "at");
         uint64_t x[4];
@@ -85,6 +88,7 @@ static bool past_put(Mem *m, const char *root, const char *rel, const Past *p, c
         stuff_doc_set(m, d, k ? "photos" : "eyes", o);
     }
     stuff_doc_set(m, d, "glow", stuff_doc_text(m, p->glow));
+    stuff_doc_set(m, d, "file", stuff_doc_text(m, p->file));
     stuff_doc_set(m, d, "big", stuff_doc_real(m, p->big));
     const Bytes b = folder_text(m, d);
     return folder_write(m, root, home(m, rel, ".json"), b.p, b.n, why);
@@ -322,14 +326,21 @@ static const char *under(Mem *m, const OnlookModel *a) {
         deep = mostf(deep, -p.c[2]);
         if (k < n && p.c[2] < AT(low, k).c[2]) AT(low, k) = p;
     }
-    // Made round its own middle, or hung by its top, it stands nowhere.
-    const float least_ = mostf(.002f, .01f * top);
+    // Made round its own middle, or hung by its top, it stands nowhere. A sole is pressed in by some 3 mm, and a beast of 2 m had its claws in the ground to 13.
+    const float least_ = mostf(.002f, .004f * top);
     bool stands = false;
     for (size_t k = 0; k < n; k++) stands |= fabsf(AT(low, k).c[2]) <= least_ / 2.f;
     if (!stands || deep * 4.f > top) return "";
     const char *all = "";
     for (size_t k = 0; k < n; k++) if (AT(low, k).c[2] < -least_) all = SAY("%s%s%s goes %.3g mm under z = 0, at %s", all, *all ? "; " : "", AT(a->body.looks, k).name, (double)-AT(low, k).c[2] * 1e3, onlook_place(m, a, AT(low, k)));
     return all;
+}
+/// How long ago it was written, where that is some minutes.
+static const char *aged(Mem *m, const char *root, const char *rel) {
+    struct stat is;
+    if (stat(*rel == '/' ? rel : SAY("%s/%s", root, rel), &is)) return "";
+    const double mins = (double)(time(NULL) - is.st_mtime) / 60.;
+    return mins < 2. ? "" : mins < 100. ? SAY(", written %.0f minutes ago", mins) : SAY(", written %.0f hours ago", mins / 60.);
 }
 static Doc *look(Onlook *o, const Json *req) {
     static const float WAYS[3][2] = {{38.f, 16.f}, {-90.f, 6.f}, {-142.f, 16.f}};
@@ -376,7 +387,7 @@ static Doc *look(Onlook *o, const Json *req) {
         }
     }
     if (json_get(req, "size")->kind != JSON_NULL && !(size = sized(o, a, json_get(req, "size")))) return folder_fail(m, o->why);
-    Past past = fresh ? (Past){.glow = ""} : past_of(m, root, rel);
+    Past past = fresh ? (Past){.glow = "", .file = ""} : past_of(m, root, rel);
     Photo photo = {0};
     if (!photo_of(o, req, a, rel, &past, &photo, &said)) return folder_fail(m, o->why);
     // ---- where from
@@ -501,6 +512,10 @@ static Doc *look(Onlook *o, const Json *req) {
     const bool anew = strcmp(glows, past.glow) != 0 && *glows;
     past.glow = glows;
     const double was = past.big;
+    const char *file = "";
+    for (size_t i = 0; i < 12; i++) file = SAY("%s%02x", file, a->key[i]);
+    const bool same = !strcmp(file, past.file);
+    past.file = file;
     past.big = (double)a->big;
     if (!past_put(m, root, rel, &past, &o->why)) return folder_fail(m, o->why);
     onlook_lap(o, "written");
@@ -510,6 +525,7 @@ static Doc *look(Onlook *o, const Json *req) {
     stuff_doc_set(m, v, "path", stuff_doc_text(m, out));
     if (*size) stuff_doc_add(m, bad, stuff_doc_text(m, SAY("size: %s", size)));
     else if (was > 0. && tens((double)a->big, was) > 0.) stuff_doc_add(m, bad, stuff_doc_text(m, SAY("size: it is %.3g m long and was %.3g at the last look. If that was right it is %s", (double)a->big, was, tens_said(m, tens((double)a->big, was)))));
+    for (size_t i = 0; i < all.n; i++) if (all.p[i].blocked) stuff_doc_add(m, bad, stuff_doc_text(m, SAY("near: %s", all.p[i].blocked)));
     // What spoils the picture itself, or will in an engine, before what a stranger would find wrong with the thing.
     bool backs = false;
     for (size_t i = 0; i < a->great.n && i < GREAT; i++) {
@@ -527,6 +543,8 @@ static Doc *look(Onlook *o, const Json *req) {
         stuff_doc_add(m, bad, stuff_doc_text(m, SAY("%s: %s%s%s: %s", f->check, *f->part ? f->part : "", *f->part ? " " : "", onlook_place(m, a, f->at.at), uncoloured(m, f->text))));
     }
     if (bad->of.n) stuff_doc_set(m, v, "wrong", bad);
+    // A maker whose program stopped before it wrote judges the picture of before.
+    if (same && *aged(m, root, rel)) stuff_doc_set(m, v, "file", stuff_doc_text(m, SAY("the same as at the last look%s", aged(m, root, rel))));
     if (anew) stuff_doc_set(m, v, "glow", stuff_doc_text(m, glows));
     const char *sunk = under(m, a);
     if (*sunk) stuff_doc_set(m, v, "under", stuff_doc_text(m, sunk));

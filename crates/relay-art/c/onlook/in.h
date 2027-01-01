@@ -65,8 +65,8 @@ void onlook_great(Onlook *o, OnlookModel *a);
 // ---- stand.c
 /// Where a picture is taken from: all a camera has to have to stand there again. `wide`, `high`: of the picture it was made for; `part`: which piece of that is shown.
 typedef struct { V3 from, to; float roll, lens; uint32_t size[2]; float part[4]; } OnlookEye;
-/// `key`: what it was asked by; `kept`: it stood there before; `wide`, `high`: its picture, where that is no matter of the eye alone.
-typedef struct { const char *name, *key; OnlookEye eye; bool near, kept; float across; V3 at; size_t wide, high; } OnlookStand;
+/// `blocked`: NULL, or in words what stands before the place that was asked for; `key`: what it was asked by; `kept`: it stood there before; `wide`, `high`: its picture, where that is no matter of the eye alone.
+typedef struct { const char *name, *key; OnlookEye eye; bool near, kept; float across; V3 at; size_t wide, high; const char *blocked; } OnlookStand;
 LIST(OnlookStand, OnlookStands);
 SeeCam onlook_cam(const OnlookEye *e);
 /// Which way a word or two angles look from. False: `o->why`.

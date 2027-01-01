@@ -18,7 +18,8 @@ static const double SMALL = 1e-5, ROUND = .7, TIMES = 6.;       // the least pat
 static const float LET_IN = .025f;                              // how far from its edge a piece that is sewn into another lies under it, of the longest side
 static const float STEEP = 4.f;                                 // how much nearer to what it goes through a piece comes by a metre along its own skin, at the most
 static const double LET_MOST = .35;                             // so much of what is under it may lie further in: a puffed sleeve hangs over its own seam
-typedef struct { const ProbeFile *f; const ProbeForm *o; Wide tree; Flags is; Ids under, over; Floats deep; } Outs;     // deep: how far over it, or how far under it what covers it begins
+static const double ACROSS = .82, GOES_ON = 20.;                // what goes out at the end of a closed piece: how alike the two look there at the most; how many times the patch lies beyond (islands 1 to 11, limbs and axles 34 and more)
+typedef struct { const ProbeFile *f; const ProbeForm *o; Wide tree; Flags is; Ids under, over; Floats deep, alike; } Outs;     // alike: of what lies over, how far both look the same way there; deep: how far over it, or how far under it what covers it begins
 typedef struct { const Outs *w; uint32_t own; V3 way; bool any; } Met_;
 static const ProbeMat *mat_at(const Outs *w, uint32_t t) { const uint32_t i = AT(w->f->parts, AT(w->f->part, AT(w->o->tri, t))).mat; return i < w->f->mats.n ? &w->f->mats.p[i] : NULL; }
 /// The outside of another layer, and none that one sees through.
@@ -36,7 +37,7 @@ static void which(void *of, size_t from, size_t to) {
     const float big = w->o->big;
     for (size_t t = from; t < to; t++) {
         AT(w->under, t) = AT(w->over, t) = PROBE_NONE;
-        AT(w->deep, t) = 0.f;
+        AT(w->deep, t) = AT(w->alike, t) = 0.f;
         const uint32_t own = AT(w->o->piece, t);
         const V3 n = unit(face_way(&w->o->mesh, t)), p = middle(&w->o->mesh, t);
         Met h;
@@ -48,7 +49,7 @@ static void which(void *of, size_t from, size_t to) {
             w->deep.p[t] = wide_first(&w->tree, 0, p, n, h.t, one_, &it, &near) ? near.t : h.t;
             continue;
         }
-        if (wide_first(&w->tree, 0, p, mul(n, -1.f), OVER * big, outside, &(Met_){w, own, n, false}, &h)) { w->over.p[t] = AT(w->o->piece, h.tri); w->deep.p[t] = h.t; }
+        if (wide_first(&w->tree, 0, p, mul(n, -1.f), OVER * big, outside, &(Met_){w, own, n, false}, &h)) { w->over.p[t] = AT(w->o->piece, h.tri); w->deep.p[t] = h.t; w->alike.p[t] = dot(unit(face_way(&w->o->mesh, h.tri)), n); }
     }
 }
 static bool any(void *of, const Met *h) { return h->tri != *(const uint32_t *)of; }
@@ -276,7 +277,31 @@ static bool crosses(const Outs *w, uint32_t a, uint32_t b) {
     Met h;
     return far > 0.f && wide_first(&w->tree, 0, p, mul(way, 1.f / far), far, one_, &(One_){w, w->over.p[a]}, &h);
 }
-typedef struct { double area, rim, under, shows; V3 at, way; float deep; uint32_t face, through, faces; } Patch;
+/// Whether what comes out goes in at one end and out at the other, as a bow's limb leaves its grip or an axle its hub: of `a`, what hangs together with face `at` and is not under `b` is far
+/// more than the patch, and `b` is closed, so that it is the end wall and not a hem that `a` goes out through. What pokes through is an island, with the cover all round it.
+static bool goes_on(const Outs *w, uint32_t a, uint32_t b, uint32_t at, double least_) {
+    const ProbeForm *o = w->o;
+    const size_t n = faces_of(&o->mesh);
+    for (size_t e = 0; e < o->edges.ends.n; e++) if (AT(o->edges.start, e + 1) - AT(o->edges.start, e) == 1 && AT(o->piece, face_at(&o->edges, e, 0)) == b) return false;
+    Mem own;
+    mem_open(&own);
+    Ids up = {0};
+    SIZED(&own, up, n);
+    for (size_t t = 0; t < n; t++) up.p[t] = (uint32_t)t;
+    for (size_t e = 0; e < o->edges.ends.n; e++) {
+        if (AT(o->edges.start, e + 1) - AT(o->edges.start, e) != 2) continue;
+        const uint32_t x = face_at(&o->edges, e, 0), y = face_at(&o->edges, e, 1);
+        if (AT(o->piece, x) != a || AT(o->piece, y) != a || AT(w->under, x) == b || AT(w->under, y) == b) continue;
+        const uint32_t p = top(up, x), q = top(up, y);
+        if (p != q) AT(up, p < q ? q : p) = p < q ? p : q;
+    }
+    const uint32_t from = top(up, at);
+    double out = 0.;
+    for (size_t t = 0; t < n; t++) if (AT(o->piece, t) == a && top(up, (uint32_t)t) == from) out += (double)len(face_way(&o->mesh, t));
+    mem_close(&own);
+    return out > least_;
+}
+typedef struct { double area, rim, under, shows, alike; V3 at, way; float deep; uint32_t face, through, faces; } Patch;
 LIST(Patch, Patches);
 void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out) {
     const size_t n = faces_of(&o->mesh);
@@ -288,6 +313,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
     SIZED(&own, w.under, n);
     SIZED(&own, w.over, n);
     SIZED(&own, w.deep, n);
+    SIZED(&own, w.alike, n);
     share(n, 512, threads, which, &w);
     sunk(m, &own, &w, threads, out);
     // Patches: faces side by side that lie over one and the same.
@@ -313,6 +339,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
         const double area = (double)len(face_way(&o->mesh, t));
         slot.p[t] = slot.p[r];
         p->area += area;
+        p->alike += area * (double)w.alike.p[t];
         p->faces++;
         p->at = add(p->at, mul(middle(&o->mesh, t), (float)area));
         p->way = add(p->way, face_way(&o->mesh, t));
@@ -351,6 +378,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
         // One that reaches as far as is looked goes on past that: a hill out of a lake.
         told.p[i] = p->area >= least_ && p->faces >= LEAST_FACES && p->under >= ROUND * p->rim && hid && hid->area >= TIMES * p->area && p->deep < .95f * OVER * o->big;
         if (!told.p[i]) continue;
+        if (p->alike < ACROSS * p->area && goes_on(&w, hid->a, hid->b, p->face, GOES_ON * p->area)) { told.p[i] = 0; continue; }
         if (hid->sewn < 0) hid->sewn = let_in(&w, hid->a, hid->b, threads);
         if (hid->sewn && by_edge(&w, hid->a, mul(p->at, (float)(1. / p->area)))) told.p[i] = 0;
     }

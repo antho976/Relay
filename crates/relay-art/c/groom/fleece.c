@@ -56,7 +56,10 @@ float groom_strips_for(float usual, float long_) { return withinf(usual / mostf(
 static float strips_at(const Work *w, const Spot *s, float long_) { return w->strips * groom_own_at(w->much, &s->t, s->on, 0.f) * groom_strips_for(w->usual, long_); }
 static float apart_at(const Work *w, const Spot *s, float long_) {
     const float own = w->o->lock.n ? groom_own_at(&w->o->lock, &s->t, s->on, 0.f) : 0.f;
-    const float is = own > 0.f ? mostf(own, 3e-4f) : withinf(0.0009f + 0.12f * long_, 0.0006f, 0.02f);
+    const float usual = withinf(0.0009f + 0.12f * long_, 0.0006f, 0.02f);
+    // Hair is drawn into a lock from no further than it reaches: of hair shorter than its lock is wide all roots lean to the middle, and each lock is a star with skin round it.
+    // Where none grows the width stays as said: bare skin is no place for a crowd of little locks, which the others would be spread thinner for.
+    const float is = !(own > 0.f) ? usual : long_ > 0.f ? withinf(own, 3e-4f, mostf(long_ * mix(0.25f, 0.5f, ease((long_ - 0.015f) / 0.045f)), usual)) : mostf(own, 3e-4f);
     // Where nobody said how wide, those there are strips enough for stay locks, and the hair of the others lies side by side as soft hair does.
     if (!(own > 0.f)) return is;
     // Of a long lock its strips are to be seen side by side, or its hairs go with those of the next one and bend as neither does.

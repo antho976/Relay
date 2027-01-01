@@ -413,6 +413,34 @@ static void planted(unsigned threads) {
         hold((f != NULL) == (k == 1), k == 1 ? "what comes out through its coat is not told of" : "what lies under its coat is told to come out");
         if (f) { printf("shows: %s\n", f->message); hold(len(sub(AT(f->at, 0).at, v3(.31f, 0.f, .5f))) < .1f, "what comes out is told of at another place"); }
     }
+    // A bow's limb that goes out of its closed grip, whose end is cut aslant and uneven, as meant; and a bump of it that comes out in the middle of the grip.
+    for (int k = 0; k < 2; k++) {
+        l = (Parts){0};
+        for (int p = 0; p < 2; p++) {
+            Part x = {.name = p ? "grip" : "limb"};
+            const uint32_t round = p ? 15 : 13, long_ = p ? 4 : 59;
+            const float half = p ? .06f : .3f, r = p ? .0143f : .011f;
+            for (uint32_t i = 0; i <= long_ + 2; i++) for (uint32_t j = 0; j < round; j++) {
+                const float a = (float)j * 6.2831853f / (float)round, q = (float)(i < 1 ? 0 : i > long_ + 1 ? long_ : i - 1) / (float)long_, y = (2.f * q - 1.f) * half;
+                const float bump = !p && k && fabsf(y) < .011f && sinf(a) < -.7f ? .008f : 0.f, w = i < 1 || i > long_ + 1 ? 0.f : r + bump;
+                PUSH(m, x.at, v3(w * cosf(a), y + (p && !k ? 1.5f * w * sinf(a) * (y < 0.f ? -1.f : 1.f) + (w > 0.f && (q < .1f || q > .9f) ? .008f * sinf(1.9f * (float)j) : 0.f) : 0.f), w * sinf(a) - (p ? .25f : 0.f)));      // its node lifts it by as much
+                PUSH(m, x.uv, ((V2){{(float)j / (float)round, q}}));
+                if (i == long_ + 2) continue;
+                const uint32_t v = i * round + j, e = i * round + (j + 1) % round;
+                if (i > 0) PUSH(m, x.tris, (Tri){{v, v + round, e}});
+                if (i <= long_) PUSH(m, x.tris, (Tri){{e, v + round, e + round}});
+            }
+            PUSH(m, l, x);
+        }
+        const Bytes b = written(m, &l, NULL, false, NULL);
+        Told o = {0};
+        const char *why = told(m, &b, threads, &o);
+        hold(!why, why ? why : "");
+        if (why) continue;
+        probe_out(m, &o.f, &o.s, threads, &o.l);
+        if (found(&o, "shows")) printf("%s\n", found(&o, "shows")->message);
+        hold((found(&o, "shows") != NULL) == (k == 1), k ? "a limb's bump that comes out of the grip is not told of" : "a limb that leaves its grip at the end is told to come out through it");
+    }
     // A strap laid on a board that waves: well over it, sunk in at its crests, and a peg's depth down in it.
     for (int k = 0; k < 3; k++) {
         l = (Parts){0};
@@ -1183,6 +1211,16 @@ static void firsts(unsigned threads) {
         hold(!told(m, &b, threads, &o), "a plate on a body is not read");
         hold(loud(&o, "inside_out") == (k == 1) && !loud(&o, "through"), F("a piece on a body, %d: inside out is told wrongly", k));
     }
+    // Of several that are inside out one is shown, and the others are named.
+    l = sound(m);
+    l.p[0].more = ONE;
+    for (int k = 0; k < 2; k++) {
+        Part on = {.name = "on", .more = ONE};
+        ball(m, &on, v3(.5f + .3f * (float)k, 0.f, .1f), .1f);
+        turn(&on);
+        PUSH(m, l, on);
+    }
+    first(m, "two balls inside out", &l, NULL, "inside_out", "(others at (", threads);
     l = sound(m);
     l.p[0].more = ONE;
     // Its faces look outward, its normals inward.
