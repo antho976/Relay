@@ -313,6 +313,8 @@ static int through(void) {
         for (size_t k = 0; k < l.n; k++) if (strstr(l.p[k].text, "(orange)")) { n++; if (!f) f = &l.p[k]; }
         if (!p->says && (n || shown.n || shown.more)) SAY("%s is as it should be, and is told: %s: %s\n", p->is, f ? f->part : "", f ? f->text : "");
         if (p->says && (n != 1 || shown.n != 1 || !strstr(f->text, p->says) || strcmp(f->part, "Oak"))) SAY("%s: %zu told, %s: %s; the measure is %.2f\n", p->is, n, f ? f->part : "", f ? f->text : "nothing", (double)is[GLANCE_ENTERS].is);
+        // What its number is of outlives the look.
+        if (p->says && !strstr(is[GLANCE_ENTERS].what, "the worst of")) SAY("%s: its number is \"%s\"\n", p->is, is[GLANCE_ENTERS].what);
         if (p->says) {
             // The picture has both colours in it.
             size_t orange = 0, blue = 0;

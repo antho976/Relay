@@ -448,6 +448,12 @@ static void saving(void) {
         for (size_t i = odd; i + 2 < sizeof name; i += 2) memcpy(name + i, "\xc3\xa9", 2);
         CHECK(!file_wrong(&w, "%s: not a file", name) && strlen(w.why) >= sizeof w.why - 2 && utf8_good((const uint8_t *)w.why, strlen(w.why)) == strlen(w.why));
     }
+    // And whatever else is quoted, of a file that is no text or cut off in a letter, what is written can be read.
+    JsonOut odd = json_out(&m, false);
+    Json is;
+    JsonWrong bad;
+    json_say_n(&odd, "a \xfd\"\xc3\xa9\xc3", 7);
+    CHECK(json_read(&m, odd.to.p, odd.to.n, &is, &bad) && is.kind == JSON_TEXT && is.n == 11 && !memcmp(is.text, "a \xef\xbf\xbd\"\xc3\xa9\xef\xbf\xbd", 11));
     // What another left half done under the same name is not touched.
     snprintf(part, sizeof part, "%s.part-%ld-0", path, (long)getpid());
     FILE *f = fopen(part, "w");

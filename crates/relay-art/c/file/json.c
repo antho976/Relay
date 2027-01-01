@@ -512,10 +512,7 @@ void json_close(JsonOut *o, char bracket) {
     o->first = false;
 }
 
-static void quoted(JsonOut *o, const char *text, size_t n) {
-    // Six bytes for one at most.
-    if (n > SIZE_MAX / 16) give_up("a text longer than memory");
-    PUSH(o->m, o->to, '"');
+static void letters(JsonOut *o, const char *text, size_t n) {
     size_t from = 0;
     for (size_t i = 0; i < n; i++) {
         uint8_t c = (uint8_t)text[i];
@@ -528,6 +525,13 @@ static void quoted(JsonOut *o, const char *text, size_t n) {
         bytes_put(o->m, &o->to, is, strlen(is));
     }
     bytes_put(o->m, &o->to, text + from, n - from);
+}
+/// What is written can always be read, whatever is quoted in it: of a damaged file, or cut off in the midst of a letter. A byte that is no UTF-8 is the sign for that.
+static void quoted(JsonOut *o, const char *text, size_t n) {
+    // Six bytes for one at most.
+    if (n > SIZE_MAX / 16) give_up("a text longer than memory");
+    PUSH(o->m, o->to, '"');
+    for (size_t good; letters(o, text, good = utf8_good((const uint8_t *)text, n)), good < n; text += good + 1, n -= good + 1) bytes_put(o->m, &o->to, "\xEF\xBF\xBD", 3);
     PUSH(o->m, o->to, '"');
 }
 void json_say_n(JsonOut *o, const char *text, size_t n) { before(o); quoted(o, text, n); }

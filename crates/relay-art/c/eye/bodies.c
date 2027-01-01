@@ -365,7 +365,7 @@ static bool passes(Glance *e) {
     for (size_t i = 0; i < e->pieces.n; i++) of.skip.p[i] = !glance_judged(glance_stuff(e, e->pieces.p[i].first));
     const Throughs l = through_find(m, &of, e->threads);
     if (!l.n) return false;
-    glance_number(e, GLANCE_ENTERS, l.p[0].worth / THROUGH_TOLD, 1.f, TELL("for the worst of %zu that go through another", l.n));
+    glance_number(e, GLANCE_ENTERS, l.p[0].worth / THROUGH_TOLD, 1.f, ask_say(e->keep, "for the worst of %zu that go through another", l.n));
     for (size_t i = 0; i < l.n && i < GLANCE_THROUGH; i++) {
         const Through *t = &l.p[i];
         const char *a = called(e, t->a), *b = called(e, t->b), *deep = glance_long(m, t->deep), *out = glance_long(m, t->out), *twin = t->twin ? ". The same on the other side" : "";
