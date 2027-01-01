@@ -149,6 +149,7 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
     for (size_t i = 0; i < parts->n; i++) {
         double a = 0.;
         if (AT(*fine, i).is) { Net n = net_bare(&own, parts->p[i]); a = (double)net_area(&n, w->threads); }
+        if (!isfinite(a)) a = 0.;               // of one whose points are further out than a number tells: it has the least there is
         PUSH(&own, areas, a);
         all += a;
         sum += pow(a, 0.6);
@@ -172,7 +173,7 @@ static Ids shares(const Making *w, const MeshRefs *parts, const Fines *fine, boo
     for (size_t i = 0; i < parts->n; i++) {
         double a = pow(areas.p[i], 0.6), part = need > 0. ? 0.35 * a / sum + 0.65 * at_wide(needs.p[i].n, hi) / need : a / sum;
         uint32_t n = fine->p[i].asked ? fine->p[i].tris : 0;
-        if (!fine->p[i].asked) { double x = much * part, least_ = within(much / 200., 60., 400.); n = x > 4294967295. ? UINT32_MAX : (uint32_t)place(x); if (n < (uint32_t)least_) n = (uint32_t)least_; }
+        if (!fine->p[i].asked) { double x = part > 0. ? much * part : 0., least_ = within(much / 200., 60., 400.); n = x > 4294967295. ? UINT32_MAX : (uint32_t)place(x); if (n < (uint32_t)least_) n = (uint32_t)least_; }
         PUSH(w->m, out, n);
     }
     mem_close(&own);

@@ -6,6 +6,7 @@
 // run: feet
 // run: poses
 // run: weight
+// run: numbers
 // run: all 1
 // run: bad 24
 // threads: all 8
@@ -244,11 +245,56 @@ static void odds(Trial *t, size_t bodies, size_t clips) {
         t->m = NULL;
     }
 }
+/// A walk of a number that is none, or endless, is refused by that number's name; of one that is far too large or too small it is made, or refused in words.
+static void numbers(void) {
+    static const char *const NAME[] = {"speed", "narrow", "crouch", "turn", "way", "slope", "path", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean"};
+    enum { NAMES = sizeof NAME / sizeof *NAME };
+    const double odd_[] = {(double)NAN, HUGE_VAL, -HUGE_VAL, 1e300, -1e300, 1e12, 1e-300, 0., -1.};
+    size_t made = 0, refused = 0;
+    for (size_t i = 0; i < NAMES; i++) for (size_t k = 0; k < sizeof odd_ / sizeof *odd_; k++) for (int way = 0; way < 6; way++) {
+        Mem own, *m = &own;
+        mem_open(m);
+        const OddAsk ask = {.legs = way == 5 ? 0 : 4, .joints = 3, .high = .7f, .fat = .08f};
+        const Figure f = odd_body(m, &ask);
+        Trial t = {.s = 3, .m = m};
+        RAct a = walk_act(&t, .8, 2.);
+        RWalk *w = (RWalk *)(uintptr_t)a.walk;
+        const double x = odd_[k];
+        const RRealOpt is = {true, x};
+        const char *what = NAME[i], *why = "";
+        if (way == 1) w->travel = true;
+        if (way == 2) { PUSH(m, w->path, d2_of(0., -1.)); PUSH(m, w->path, d2_of(.4, -2.)); }
+        if (way == 3) w->start = w->stop = (RTextOpt){true, said("")};
+        if (!strcmp(what, "speed")) w->speed = x;
+        if (!strcmp(what, "narrow")) w->narrow = x;
+        if (!strcmp(what, "crouch")) w->crouch = x;
+        if (!strcmp(what, "turn")) w->turn = x;
+        if (!strcmp(what, "way")) w->way = x;
+        if (!strcmp(what, "slope")) w->slope = d2_of(0., x);
+        if (!strcmp(what, "path")) PUSH(m, w->path, d2_of(x, -2.));
+        if (!strcmp(what, "legs")) { const KeysBody b = keys_body(m, &f); for (size_t n = 0; n < b.legs.n; n++) PUSH(m, w->legs, ((RTextReal){said(b.rows.p[b.legs.p[n]].name), n ? .2 * (double)n : x})); if (!b.legs.n) { mem_close(m); continue; } }
+        if (!strcmp(what, "stand")) w->stand = is;
+        if (!strcmp(what, "lift")) w->lift = is;
+        if (!strcmp(what, "bob")) w->bob = is;
+        if (!strcmp(what, "sway")) w->sway = is;
+        if (!strcmp(what, "twist")) w->twist = is;
+        if (!strcmp(what, "swing")) w->swing = is;
+        if (!strcmp(what, "lean")) w->lean = is;
+        Clip c = {0};
+        const bool ok = odd_clip(m, &f, "Walk", &a, 1, way == 4 ? 0. : 2., way == 0, (Clips){0}, NULL, &c, &why);
+        made += ok; refused += !ok;
+        if (!isfinite(x) && (ok || !strstr(why, what))) { printf("%s of %g, way %d: %s\n", what, x, way, ok ? "made" : why); wrong_++; }
+        if (!ok && !*why) { printf("%s of %g, way %d: refused without a word\n", what, x, way); wrong_++; }
+        mem_close(m);
+    }
+    printf("odd numbers: %zu made, %zu refused\n", made, refused);
+}
 int main(int argc, char **argv) {
     const char *how = argc > 1 ? argv[1] : "";
     if (!strcmp(how, "feet")) feet();
     else if (!strcmp(how, "poses")) poses();
     else if (!strcmp(how, "weight")) weight();
+    else if (!strcmp(how, "numbers")) numbers();
     else {
         Trial t = {.s = 77, .bad = !strcmp(how, "bad"), .sum = 14695981039346656037u};
         odds(&t, t.bad && argc > 2 ? (size_t)atol(argv[2]) * 2 : 24, 5);

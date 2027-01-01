@@ -24,6 +24,7 @@ const struct Maps *built_maps_new(Mem *m, const uint8_t *p, size_t n);
 bool built_maps_pic(const struct Maps *x, int fig_kind, Bytes *out);
 void groom_near_pack(Mem *m, Bytes *to, const struct Groom *g);
 bool groom_near_unpack(Mem *m, const Bytes *from, struct Groom **out);
+bool groom_near_hung(const struct Groom *g, size_t bones);
 
 typedef enum { OF_BYTES, OF_CLIPS, OF_MESH, OF_HAND, OF_HOLD, OF_THING, OF_STAGE, OF_LAPS, OF_MAPS, OF_GROOM } SharedOf;
 typedef struct { SharedOf is; const void *p; size_t n; } Shared;
@@ -265,6 +266,7 @@ static bool sound(const Figure *f, size_t n) {
     for (size_t i = 0; i < f->skin.n; i++) for (int k = 0; k < HANGS; k++) if (f->skin.p[i].c[k].bone >= n && f->skin.p[i].c[k].by != 0.f) return false;
     for (size_t i = 0; i < f->morphs.n; i++) for (size_t k = 0; k < f->morphs.p[i].moves.n; k++) if (f->morphs.p[i].moves.p[k].v >= points) return false;
     for (size_t i = 0; i < f->clips.n; i++) for (size_t k = 0; k < f->clips.p[i].frames.n; k++) if (f->clips.p[i].frames.p[k].n != n) return false;
+    for (size_t i = 0; i < f->grooms.n; i++) if (!groom_near_hung(f->grooms.p[i], n)) return false;
     for (size_t i = 0; i < f->driven.n; i++) if (f->driven.p[i].joint >= n || f->driven.p[i].of >= n) return false;
     return true;
 }

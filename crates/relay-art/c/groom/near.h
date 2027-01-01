@@ -25,6 +25,8 @@ const GroomBefore *groom_near_again(GroomBefores kept, const Figure *f, unsigned
 void groom_near_write(Shelf *s, const GroomBefore *g);
 /// What an earlier run wrote down of what is asked for now, that would grow just so on this figure.
 bool groom_near_read(Mem *m, const Shelf *s, const RecipeKey *of, const Figure *f, unsigned threads, GroomBefore *out);
-/// A groom as bytes, and again: false when they are none.
+/// A groom as bytes, and again: false when they are none, or when it goes by what is not in it.
 void groom_near_pack(Mem *m, Bytes *to, const Groom *g);
 bool groom_near_unpack(Mem *m, const Bytes *from, Groom **out);
+/// Whether all it hangs on is there, on a figure of so many bones.
+bool groom_near_hung(const Groom *g, size_t bones);

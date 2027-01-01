@@ -385,20 +385,27 @@ static void baked_pack(ShelfPour *to, const Baked *b) {
 #undef LISTED
 }
 static Baked *baked_new(void) { Baked *b = again_memory(sizeof(Baked), offsetof(Baked, mem)); mem_open(&b->probed); return b; }
-static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, bool high) {
+/// `high`: the detailed model its hits lie on, NULL where there is none. What names a face or a piece that is not there is not read at all.
+static bool baked_unpack(Baked *b, ShelfRead *r, const Mesh *mesh, size_t side, const Mesh *high) {
     uint32_t has;
     Mem *m = &b->mem;
     if (!SHELF_NEXT(m, r, b->layout.uv) || !SHELF_NEXT(m, r, b->layout.flat) || !SHELF_NEXT(m, r, b->layout.piece) || !SHELF_THAT(r, b->layout.said)
         || !SHELF_NEXT(m, r, b->tangent) || !SHELF_NEXT(m, r, b->faces) || !SHELF_THAT(r, has) || !SHELF_THAT(r, b->cage) || !SHELF_THAT(r, b->missed) || !SHELF_NEXT(m, r, b->flaws)) return false;
     size_t n = mesh->corners.n;
-    if (b->layout.uv.n != n || b->layout.flat.n != n || b->tangent.n != n || b->layout.piece.n != n / 3 || b->faces.n != side * side || (has != 0) != high) return false;
-    b->has_high = high;
+    if (b->layout.uv.n != n || b->layout.flat.n != n || b->tangent.n != n || b->layout.piece.n != n / 3 || b->faces.n != side * side || (has != 0) != (high != NULL)) return false;
+    // No more pieces than faces, whoever laid it out: what goes by piece is as long as the last one says.
+    for (size_t i = 0; i < n / 3; i++) if (b->layout.piece.p[i] != NONE && b->layout.piece.p[i] >= n / 3) return false;
+    if (high && !(b->cage >= 0.f && b->cage < HUGE_VALF)) return false;
+    b->has_high = high != NULL;
     if (high) SIZED(m, b->hits, b->faces.n);
     for (size_t i = 0; i < b->faces.n; i++) {
         bool on = b->faces.p[i] != NONE;
         if (on && b->faces.p[i] >= n / 3) return false;
         if (high) b->hits.p[i] = (Under){.face = NONE};
-        if (high && on && !SHELF_THAT(r, b->hits.p[i])) return false;
+        if (!high || !on) continue;
+        if (!SHELF_THAT(r, b->hits.p[i])) return false;
+        const Under *u = &b->hits.p[i];
+        if (u->face != NONE && (u->face >= faces_of(high) || !isfinite(u->t) || !isfinite(u->n.c[0]) || !isfinite(u->n.c[1]))) return false;
     }
     return !r->n;
 }
@@ -431,7 +438,7 @@ static Baked *bake(Call *c, const Sheet *t, Flags on, Floats dense, const ShelfK
     Bytes had;
     if (shelf_get(&own, shelf, "baked", key, &had)) {
         b = baked_new();
-        if (baked_unpack(b, &(ShelfRead){had.p, had.n}, c->mesh, side, d != NULL)) { mem_close(&own); return b; }
+        if (baked_unpack(b, &(ShelfRead){had.p, had.n}, c->mesh, side, d ? d->mesh : NULL)) { mem_close(&own); return b; }
         drop(KEEP_BAKED, b);
     }
     // A lock's keyhole on a chest is looked at from as near as any of it, and has a hundredth of the picture: what there is little of is

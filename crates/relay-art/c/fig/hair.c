@@ -100,7 +100,7 @@ static bool grown_once(Mem *m, const RFigureRecipe *r, const FigNeeds *n, const 
     if (!l) return groom_grow(m, g, f, f->bare, who, with, out, why);
     mem_open(&own);
     const RecipeKey on = ground_of(&own, g, file, f);
-    bool ok = l->had(n->ask->of, &own, r, "hair", on.c, &there) && groom_near_unpack(m, &there, out);
+    bool ok = l->had(n->ask->of, &own, r, "hair", on.c, &there) && groom_near_unpack(m, &there, out) && groom_near_hung(*out, f->joints.n);
     mem_close(&own);
     if (ok) { (*out)->look = g->look; return true; }
     const double begun = l->now();

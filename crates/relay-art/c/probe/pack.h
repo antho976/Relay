@@ -12,6 +12,9 @@ const char *probe_pack(Mem *m, const uint8_t *gltf, size_t n, ProbeFrom from, By
 /// second set of UVs. One that has none of these, and any this tool wrote, stays as it is. NULL or why it cannot be read: Draco, and
 /// pictures nobody here reads (DDS, AVIF), unless it is wanted `bare`.
 const char *probe_plain(Mem *m, Bytes *b, bool bare);
+/// What is added to a list of a file goes last in it: a number past its end, which named nothing, would name that, and triangles be read as places. Each
+/// such number is made one that no list is as long as, before anything is added; the file is none the other for it, and who refuses it still does.
+void probe_astray(Mem *m, Tree *doc);
 /// Materials of the older kind (KHR_materials_pbrSpecularGlossiness), which nothing here reads, as colour, roughness and metal, their pictures painted anew. It
 /// leans on what reads pictures (c/ask).
 const char *probe_gloss(Mem *m, Bytes *b);

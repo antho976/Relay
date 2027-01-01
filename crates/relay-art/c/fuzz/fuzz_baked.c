@@ -79,7 +79,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *p, size_t n) {
         const Mesh of = square(&m);
         for (int high = 0; high < 2; high++) {
             Baked *b = baked_new();
-            if (baked_unpack(b, &(ShelfRead){p + 1, n - 1}, &of, SIDE, high)) { LOOK(b->faces); LOOK(b->layout.uv); }
+            if (baked_unpack(b, &(ShelfRead){p + 1, n - 1}, &of, SIDE, high ? &of : NULL)) {
+                LOOK(b->faces); LOOK(b->layout.uv);
+                // What asks by these looks no more whether it is there.
+                for (size_t i = 0; i < b->hits.n; i++) if (b->hits.p[i].face != NONE && b->hits.p[i].face >= faces_of(&of)) give_up("a hit on a face that is not there");
+                for (size_t i = 0; i < b->layout.piece.n; i++) if (b->layout.piece.p[i] != NONE && b->layout.piece.p[i] >= faces_of(&of)) give_up("a piece that is none");
+            }
             drop(KEEP_BAKED, b);
         }
     }

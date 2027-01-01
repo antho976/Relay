@@ -54,6 +54,7 @@ const char *probe_bound(Mem *m, const Tree *doc, const Bytes *bin, Bytes *out) {
 }
 /// `own`: the numbers a .glb has in itself, which are those of its first buffer when that names no file.
 static const char *packed(Mem *m, Tree *doc, const uint8_t *own, size_t many_own, ProbeFrom from, Bytes *out) {
+    probe_astray(m, doc);
     Bytes bin = {0};
     struct { size_t *p, n, cap; } begins = {0}, sizes = {0};
     const Tree *buffers = jot_get(doc, "buffers");

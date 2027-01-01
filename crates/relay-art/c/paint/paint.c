@@ -814,19 +814,20 @@ static void write_some(void *of, size_t from, size_t to) {
     for (size_t i = from; i < to; i++) if (w->px[i]) w->out[i] = paint_png(w->m, w->px[i], w->side, w->side, w->kind[i], w->deep[i]);
 }
 static const Bytes *file_of(Pics files, PicIs is) { for (size_t i = 0; i < files.n; i++) if (files.p[i].is == is) return &files.p[i].png; return NULL; }
-/// One of ours as its pixels: `n` channels of it, from channel `first` on.
-static Flags unpacked(Mem *m, const Bytes *file, size_t side, unsigned first, unsigned n) {
+/// One of ours as its pixels: `n` channels of it, from channel `first` on. False: it is none of ours, and lay on the disk so.
+static bool unpacked(Mem *m, const Bytes *file, size_t side, unsigned first, unsigned n, Flags *to) {
     Mem own;
     mem_open(&own);
     Png p;
     Wrong w;
-    if (!file || !png_read(&own, file->p, file->n, true, &p, &w) || p.wide != side || p.high != side || png_channels(p.kind) < first + n) give_up("a picture of a painting that is none of ours");
+    if (!file || !png_read(&own, file->p, file->n, true, &p, &w) || p.wide != side || p.high != side || png_channels(p.kind) < first + n) { mem_close(&own); return false; }
     unsigned each = png_channels(p.kind);
     Flags out = {0};
     SIZED(m, out, side * side * n);
     for (size_t i = 0; i < side * side; i++) for (unsigned k = 0; k < n; k++) out.p[i * n + k] = p.px.p[i * each + first + k];
     mem_close(&own);
-    return out;
+    *to = out;
+    return true;
 }
 
 // ---- what the coats name that has to be found on the model
@@ -1225,19 +1226,26 @@ Done paint_all(Mem *m, const PaintAsk *ask, Probes probes, const Stuffs *stuffs,
         w.only = some;
         w.kinds = ask->last->kinds;
         c.kinds = ask->last->kinds;
-        c.color = unpacked(&pix, file_of(ask->last->files, PIC_COLOR), side, 0, 3);
-        c.orm = unpacked(&pix, file_of(ask->last->files, PIC_ORM), side, 0, 3);
-        if (glows) c.glow = unpacked(&pix, file_of(ask->last->files, PIC_GLOW), side, 0, 3);
+        bool good = unpacked(&pix, file_of(ask->last->files, PIC_COLOR), side, 0, 3, &c.color) && unpacked(&pix, file_of(ask->last->files, PIC_ORM), side, 0, 3, &c.orm);
+        if (glows) good = good && unpacked(&pix, file_of(ask->last->files, PIC_GLOW), side, 0, 3, &c.glow);
         // It has no such picture where all of it was as clear as its material.
         const Bytes *sees_was = file_of(ask->last->files, PIC_CLEAR);
-        if (sees && sees_was) c.sees_ = unpacked(&pix, sees_was, side, 0, 3);
+        if (sees && sees_was) good = good && unpacked(&pix, sees_was, side, 0, 3, &c.sees_);
         else if (sees) { SIZED(&pix, c.sees_, all * 3); FILL(c.sees_, 255); }
-        if (clear) {
+        if (clear && good) {
             Png p;
             Wrong wrong;
             const Bytes *f = file_of(ask->last->files, PIC_COLOR);
-            if (png_read(&own, f->p, f->n, false, &p, &wrong) && p.kind == PNG_RGBA) c.there = unpacked(&pix, f, side, 3, 1);
+            if (png_read(&own, f->p, f->n, false, &p, &wrong) && p.kind == PNG_RGBA) good = unpacked(&pix, f, side, 3, 1, &c.there);
             else { SIZED(&pix, c.there, all); FILL(c.there, 255); }
+        }
+        // A painting that lay on the disk with a picture spoilt is as if there were none: all of it is painted.
+        if (!good) {
+            PaintAsk whole = *ask;
+            whole.last = NULL;
+            again_drop(found);
+            mem_close(&own); mem_close(&high); mem_close(&pix);
+            return paint_all(m, &whole, probes, stuffs, threads);
         }
         // Where two stuffs meet, as each was before they were made to share their pixels.
         for (size_t i = 0; i < ask->last->raw.n; i++) { const Raw *r = &ask->last->raw.p[i]; memcpy(SPAN(c.color, (size_t)r->at * 3, 3), r->color, 3); memcpy(SPAN(c.orm, (size_t)r->at * 3, 3), r->orm, 3); }
