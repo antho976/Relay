@@ -74,8 +74,10 @@ static void lock_some(void *of, size_t from, size_t to) {
         *l = (Lock){.long_ = long_, .half = 0.5f * of_line(&o->lock, i, withinf(0.12f * long_, 0.004f, 0.05f)), .clump = of_line(&o->clump, i, 0.5f), .curl = of_line(&o->curl, i, 0.f), .wave = of_line(&o->wave, i, mostf(0.4f * long_, 0.01f)),
             .fly = of_line(&o->fly, i, 0.1f), .under = of_line(&o->under, i, 0.2f), .wide = of_line(&o->wide, i, 8e-5f), .id = dice(w->with->seed, (uint32_t)i)};
         // One width said for all is that of most: hair falls into slim locks and broad ones. Said one by one they are as their maker has them.
+        const float said = l->half;
         if (w->alike) l->half *= mix(0.6f, 1.6f, sq(luck_of(l->id, 0, 4)));
-        l->broad = ease((2.f * l->half / mostf(long_, 1e-5f) - 0.25f) / 0.35f);
+        // Broad is by what was said, or less: a long lock that luck made wider runs out to a point as its neighbours do.
+        l->broad = ease((2.f * leastf(said, l->half) / mostf(long_, 1e-5f) - 0.25f) / 0.35f);
         l->deep = 0.5f + 0.25f * luck_of(l->id, 0, 2);
         l->phase = TAU_ * luck_of(l->id, 0, 3);
         l->root = o->root.n ? AT(o->root, i) : v3(0.2f, 0.15f, 0.1f);
