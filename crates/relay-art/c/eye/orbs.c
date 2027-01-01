@@ -144,6 +144,8 @@ static float blocked(Glance *e) {
                 past = h.t + size * 1e-5f;
                 if (lets(e, h.tri)) continue;
                 if (eyed(e, h.tri)) { all += area; if (first != UINT32_MAX) { shut += area; by = first; at = add(at, mul(mid, area)); way = add(way, mul(in, -area)); } break; }
+                // Met from behind, it is the wall of a socket, and this bit of the front lies in the flesh, where nobody sees it.
+                if (first == UINT32_MAX && dot(glance_out(e->s, h.tri), in) > 0.f) break;
                 if (first == UINT32_MAX) first = h.tri;
             }
         }

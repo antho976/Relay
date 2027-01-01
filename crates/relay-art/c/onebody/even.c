@@ -78,6 +78,7 @@ static bool cut(OneEven *e) {
         x = k.line.p[c] ? onto_line(e, x, .3f * l) : back(e, part_of(e, c / 3), x, unit(add(way_of(e, c / 3), way_of(e, w / 3))), .3f * l);
         mid.p[c] = AT(mid, w) = (uint32_t)e->p.n;
         PUSH(e->mem, e->p, x); PUSH(e->mem, e->held, 0); PUSH(e->mem, e->want, 0.f);
+        PUSH(e->mem, e->fine, mostf(AT(e->fine, a), AT(e->fine, b))); PUSH(e->mem, e->lost, mostf(AT(e->lost, a), AT(e->lost, b)));
     }
     if (e->p.n > had) {
         for (size_t i = had; i < e->p.n; i++) e->want.p[i] = wanted(e, e->p.p[i]);
@@ -105,11 +106,13 @@ static void swept(OneEven *e, const Flags *gone) {
     // Held points come first and are named from outside: they keep their numbers.
     for (size_t i = 0; i < e->p.n; i++) if (e->held.p[i] == 2) to.p[i] = 0;
     for (size_t f = 0; f < n; f++) for (int k = 0; k < 3; k++) AT(to, e->t.p[f].v[k]) = 0;
-    for (size_t i = 0; i < to.n; i++) if (!to.p[i]) { e->p.p[m] = e->p.p[i]; e->held.p[m] = e->held.p[i]; e->want.p[m] = e->want.p[i]; to.p[i] = (uint32_t)m++; }
-    e->p.n = e->held.n = e->want.n = m;
+    for (size_t i = 0; i < to.n; i++) if (!to.p[i]) { e->p.p[m] = e->p.p[i]; e->held.p[m] = e->held.p[i]; e->want.p[m] = e->want.p[i]; AT(e->fine, m) = AT(e->fine, i); AT(e->lost, m) = AT(e->lost, i); to.p[i] = (uint32_t)m++; }
+    e->p.n = e->held.n = e->want.n = e->fine.n = e->lost.n = m;
     for (size_t f = 0; f < n; f++) for (int k = 0; k < 3; k++) e->t.p[f].v[k] = to.p[e->t.p[f].v[k]];
     LET_GO(e->mem, to);
 }
+/// How far the form may go from what it was at a point: a fold, a lid, a wrinkle the maker drew near a joint stays, what is only finer than it need be goes.
+static float leave(const OneEven *e, uint32_t i) { const float want = AT(e->want, i); return withinf(.2f * AT(e->fine, i), .01f * want, .03f * want); }
 /// Point a goes into b, if nothing is spoilt by it.
 static bool drawn(OneEven *e, const Knit *k, uint32_t c, bool from_first, Flags *gone, Flags *busy, Ids *mark, uint32_t turn, Flags may) {
     const uint32_t x = corner_on(e, c), y = corner_on(e, after(c)), a = from_first ? x : y, b = from_first ? y : x;
@@ -133,6 +136,7 @@ static bool drawn(OneEven *e, const Knit *k, uint32_t c, bool from_first, Flags 
         for (int j = 0; j < 2; j++) { const uint32_t v = corner_on(e, j ? after(q) : q); if (v != a && AT(*mark, v) == turn) { AT(*mark, v) = 0; both++; } }
     }
     if (both != 2) return false;
+    float near = FLT_MAX;
     for (uint32_t i = AT(k->r.start, a); i < AT(k->r.start, a + 1); i++) {
         const uint32_t q = k->r.corner.p[i], f = q / 3;
         Tri t = AT(e->t, f);
@@ -144,7 +148,13 @@ static bool drawn(OneEven *e, const Knit *k, uint32_t c, bool from_first, Flags 
         if (most_ > 1.6f * want && most_ > 1.01f * mostf(mostf(len(sub(AT(e->p, AT(e->t, f).v[0]), AT(e->p, AT(e->t, f).v[1]))), len(sub(AT(e->p, AT(e->t, f).v[1]), AT(e->p, AT(e->t, f).v[2])))), len(sub(AT(e->p, AT(e->t, f).v[2]), AT(e->p, AT(e->t, f).v[0]))))) return false;
         if (len(is) < 1e-3f * most_ * most_ && len(was) > len(is)) return false;
         if (len(was) > 1e-3f * most_ * most_ && dot(unit(was), unit(is)) < .85f) return false;
+        const V3 o = AT(e->p, t.v[0]);
+        near = leastf(near, len(sub(pa, nearest_on(pa, &(Tri3){{o, add(o, u), add(o, v)}}))));
     }
+    // On a line it lies beside the new one, which is an edge of those.
+    const float lost = AT(e->lost, a) + (near < FLT_MAX ? near : 0.f);
+    if (lost > leave(e, a)) return false;
+    AT(e->lost, b) = mostf(AT(e->lost, b), lost);
     for (int s = 0; s < 2; s++) { const uint32_t o = s ? b : a; for (uint32_t i = AT(k->r.start, o); i < AT(k->r.start, o + 1); i++) { const Tri t = AT(e->t, k->r.corner.p[i] / 3); for (int j = 0; j < 3; j++) AT(*busy, t.v[j]) = 1; } }
     for (uint32_t i = AT(k->r.start, a); i < AT(k->r.start, a + 1); i++) {
         const uint32_t f = k->r.corner.p[i] / 3;
@@ -235,18 +245,20 @@ static void ease_some(void *of, size_t from, size_t to) {
         const uint32_t first = AT(w->k->r.start, i), last = AT(w->k->r.start, i + 1);
         V3 ends[2], sum = v3(0.f, 0.f, 0.f), way = sum;
         int n = 0;
-        float all = 0.f, far = 0.f;
+        float all = 0.f, far = 0.f, short_ = FLT_MAX;
         for (uint32_t j = first; j < last; j++) {
             const uint32_t c = AT(w->k->r.corner, j), in = after(after(c)), a = corner_on(e, after(c)), b = corner_on(e, in);
             const V3 x = way_of(e, c / 3), pa = AT(e->p, a), pb = AT(e->p, b);
             const float by = len(x);
             sum = add(sum, mul(add(add(pa, pb), p), by / 3.f)); all += by; way = add(way, x);
             far = mostf(far, mostf(len(sub(pa, p)), len(sub(pb, p))));
+            short_ = leastf(short_, len(sub(pa, p)));
             if (AT(w->k->line, c) && n < 2) ends[n++] = pa;
             // The edge into it is seen from the other side, but where there is none.
             if (AT(w->k->line, in) && AT(w->k->r.twin, in) == NONE && n < 2) ends[n++] = pb;
         }
-        if (!(all > 0.f)) continue;
+        // What was left finer than is wanted has a form that wants it.
+        if (!(all > 0.f) || short_ < .4f * AT(e->want, i)) continue;
         if (w->k->lines.p[i] == 2) {
             if (n != 2 || dot(unit(sub(ends[0], p)), unit(sub(p, ends[1]))) < .8f) continue;
             const V3 t = unit(sub(ends[0], ends[1])), m = lerp(ends[0], ends[1], .5f);
@@ -336,6 +348,17 @@ void onebody_again(OneEven *e) {
     e->melted = false;
 }
 void onebody_evened(OneEven *e) {
+    Floats many = {0};
+    SIZED(e->mem, many, e->p.n); FILL(many, 0.f);
+    SIZED(e->mem, e->fine, e->p.n); FILL(e->fine, 0.f);
+    SIZED(e->mem, e->lost, e->p.n); FILL(e->lost, 0.f);
+    for (uint32_t c = 0; c < e->t.n * 3; c++) {
+        const uint32_t a = corner_on(e, c), b = corner_on(e, after(c));
+        const float l = len(sub(AT(e->p, a), AT(e->p, b)));
+        e->fine.p[a] += l; e->fine.p[b] += l; AT(many, a) += 1.f; AT(many, b) += 1.f;
+    }
+    for (size_t i = 0; i < many.n; i++) e->fine.p[i] /= mostf(many.p[i], 1.f);
+    LET_GO(e->mem, many);
     SIZED(e->mem, e->want, e->p.n);
     share(e->p.n, 512, e->threads, want_some, &(Wanting){.e = e});
     // What was sharp, and where stretches meet, before anything moves.

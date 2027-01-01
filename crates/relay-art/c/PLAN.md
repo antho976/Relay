@@ -541,6 +541,9 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
 - Three makers' monsters (one made in Blender, without this program) had horn grained like wood, teeth stuck in and a broken fang like a sawn pipe: a habit of the maker and not of the tool. Wanting was a
   number to paint layers by. `Mesh.grown(skin)`: metres from the line where a part leaves the skin, along its own surface (a wave from triangle to triangle), on to its free end, and where on that line it began.
   200,000 triangles 2.6 s, 560,000 4.4 s, 1.5 million 43 s: a snapped tooth is thinned first. The seat is `carve().rim(g.lines, much=)`, which was there but for the line.
+- 31 Dec, what two makers of warners stumbled on: one_skin() eases only what it moved, and leaves out an end that comes out again in a hollow of the other part, and says so (union_.c `hollowed`);
+  a stroke that leaps to what lies near it is led on over its own skin (relay_art `_kept`); a front of an eye that lies in the flesh is not looked through (orbs.c); a whisker of horn has no seat;
+  `m.snap()` of a horn, tooth or bone is a break of its own, cut out with a block whose underside is the break (`_break`); of stone and wood it is the solid's.
 - Measured on those three: the roots are NOT outside the skin (one fang of some 230 parts is, by 7 mm). What is seen is a bare crossing: the skin comes to the part flat. eye/seat.c: how far the skin within half
   the part's width of the crossing leaves its straight way, the middle of all round it, in hundredths of that width. Bare: 0 to 3, a few to 5; a fold or gum: 5 and over, mine 5.3 and 14; told under 4. Asked by the
   maker's own names only (horn claw tooth .. in skin hide body ..). 43 other models, armour and animals among them: silent. A part of another name goes unsaid.

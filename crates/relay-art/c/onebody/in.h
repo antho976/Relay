@@ -19,7 +19,7 @@ typedef struct {
     bool uv; V2s uvs;                                    // by corner
 } OneFrom;
 /// Joined: a closed skin, and which triangle each of its own came of.
-typedef struct { V3s at; Tris tri; Ids from; } OneWhole;
+typedef struct { V3s at; Tris tri; Ids from; OneEnds ends; } OneWhole;
 Why onebody_from(Mem *mem, const OneAsk *ask, unsigned threads, OneFrom *out);
 Why onebody_joined(Mem *mem, const OneFrom *from, unsigned threads, OneWhole *out);
 static inline Tri3 one_tri(const OneFrom *f, size_t t) { const Tri x = AT(f->tri, t); return (Tri3){{AT(f->at, x.v[0]), AT(f->at, x.v[1]), AT(f->at, x.v[2])}}; }
@@ -36,6 +36,7 @@ LIST(OneBit, OneBits);
 typedef struct {
     Mem *mem; const OneFrom *from; unsigned threads;
     V3s p; Tris t; Ids label; Flags held; Floats want;
+    Floats fine, lost;                                    // by point: how long the edges were there when it came, and how far the form has gone from what it was
     const Bvh *line; const OneBits *bits; Floats size;    // size: of each joint, how large the parts' own triangles are there
     float detail;
     const Bvh *edges;                                     // the lines there were to begin with

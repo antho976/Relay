@@ -7,6 +7,8 @@
 enum { SEAT_LEAST = 12, SEAT_MOST = 20000, SEAT_ASKED = 400, SEAT_WAYS = 15, SEAT_STEPS = 5, SEAT_CROSS = 6 };
 /// In hundredths of how wide the part is there: a toe's own roundness gives two, a fold ten.
 #define SEAT_FLAT 4.f
+/// A whisker or a bristle, whatever stuff its maker gave it: so many times as long as half its width, and that small beside the whole; one that is next to nothing beside it may be shorter.
+static const float HAIR_LONG = 20.f, HAIR_WIDE = .004f, STUB_LONG = 6.f, STUB_WIDE = 6e-4f;
 typedef struct { V3 at, own, skin; } Cross;         // where an edge goes through the skin, and which way each looks there
 LIST(Cross, Crosses);
 typedef struct { V3 mid, at; float wide, turn, out; } Seat;
@@ -120,6 +122,7 @@ static bool seat_of(const Sat *w, const Ids *tris, Seat *s) {
     size_t n = 0;
     for (size_t i = 0; i < own.n; i++) if (!in.p[i] && glance_far(POINT(i), mid) > high - .6f * r) { tip = add(tip, POINT(i)); n++; }
     if (!(r > 1e-6f) || high < 2.2f * r || !n) return false;
+    if ((r < STUB_WIDE * e->size && high > STUB_LONG * r) || (r < HAIR_WIDE * e->size && high > HAIR_LONG * r)) return false;
     tip = mul(tip, 1.f / (float)n);
     for (size_t i = 0; i < own.n; i++) if (!in.p[i] && glance_far(POINT(i), mid) > high - .6f * r) wide_ = mostf(wide_, glance_far(POINT(i), tip));
     if (wide_ > .8f * r) return false;
@@ -220,7 +223,7 @@ void glance_seats(Glance *e) {
     const char *where = "";
     if (bares.n) qsort(bares.p, bares.n, sizeof *bares.p, by_turn);
     for (size_t i = 0; bare > 1 && i < bares.n && i < 3; i++) { const V3 q = bares.p[i].at; where = TELL("%s%s(%.3g, %.3g, %.3g)", where, i ? ", " : "; flattest at ", (double)q.c[0], (double)q.c[1], (double)q.c[2]); }
-    const char *text = out ? TELL("%zu of %zu pieces of %s that grow out of the skin stand%s out of it with the root itself, here by %s, so the edge it was cut off with is seen%s: set the root deeper", out, all, names, out == 1 ? "s" : "", glance_long(e->m, s->out), more)
+    const char *text = out ? TELL("%zu of %zu pieces of %s that grow out of the skin stand%s out of it with the root itself, here by %s, so the edge it was cut off with is seen%s. Two steps, for the root set deeper alone is met flat: that, and then the skin raised round each where it comes out", out, all, names, out == 1 ? "s" : "", glance_long(e->m, s->out), more)
         : TELL("%zu of %zu pieces of %s are only put into the skin: it meets them flat, in a bare line (here one %s wide), as no claw, horn or tooth is held%s", bare, all, names, glance_long(e->m, s->wide * 2.f), where);
-    glance_found(e, GLANCE_SEAT, out ? 1.8f : 1.5f, .4f, name, TELL("%s. Raise the skin round each: g = part.grown(skin); ra.carve(skin, lo, hi).rim(g.lines, at=, high=)", text), s->at, s->wide * 3.f, glance_side(e, p->first));
+    glance_found(e, GLANCE_SEAT, out ? 1.8f : 1.5f, .4f, name, TELL(out ? "%s: g = part.grown(skin); ra.carve(skin, lo, hi).rim(g.lines, at=, high=)" : "%s. Raise the skin round each: g = part.grown(skin); ra.carve(skin, lo, hi).rim(g.lines, at=, high=)", text), s->at, s->wide * 3.f, glance_side(e, p->first));
 }

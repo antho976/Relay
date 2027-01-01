@@ -239,7 +239,7 @@ static void sunk(Mem *m, Mem *own, const Outs *w, unsigned threads, ProbeFinds *
     if (many > 4) t = jot_fmt(m, "%s; and %zu more such pairs", t, many - 4);
     PUSH(m, *out, ((ProbeFind){"sunk", false, t, "move it out there by a little more than that, along the other's normals", at, "m2", false, {{0}, {0}, 0.f}}));
 }
-typedef struct { double area, rim, under, shows; V3 at; float deep; uint32_t face, through, faces; } Patch;
+typedef struct { double area, rim, under, shows; V3 at, way; float deep; uint32_t face, through, faces; } Patch;
 LIST(Patch, Patches);
 void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads, ProbeFinds *out) {
     const size_t n = faces_of(&o->mesh);
@@ -278,6 +278,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
         p->area += area;
         p->faces++;
         p->at = add(p->at, mul(middle(&o->mesh, t), (float)area));
+        p->way = add(p->way, face_way(&o->mesh, t));
         if (w.deep.p[t] > p->deep) { p->deep = w.deep.p[t]; p->face = (uint32_t)t; }
     }
     for (size_t e = 0; e < o->edges.ends.n; e++) {
@@ -318,7 +319,7 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
     }
     for (size_t t = 0; t < n; t++) if (slot.p[t] != PROBE_NONE && AT(told, slot.p[t]) && seen(&w, (uint32_t)t)) AT(l, slot.p[t]).shows += (double)len(face_way(&o->mesh, t));
     // One line for each two of them, the most seen first; its places as they lie.
-    typedef struct { const char *a, *b; double area; float deep; ProbeSpots at; } Two;
+    typedef struct { const char *a, *b; double area; float deep; ProbeSpots at; V3 spot, way; double most_; } Two;        // the place the most of it is seen at, and which way it looks there
     struct { Two *p; size_t n, cap; } twos = {0};
     ProbeMarks marks = {.reach = .05f * o->big};
     for (size_t i = 0; i < l.n; i++) {
@@ -329,10 +330,12 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
         const char *a = who(&w, p->face), *b = who(&w, under);
         size_t k = 0;
         while (k < twos.n && !(!strcmp(twos.p[k].a, a) && !strcmp(twos.p[k].b, b))) k++;
-        if (k == twos.n) PUSH(&own, twos, ((Two){a, b, 0., 0.f, {0}}));
+        if (k == twos.n) PUSH(&own, twos, ((Two){.a = a, .b = b}));
         Two *x = &AT(twos, k);
         x->area += p->shows;
         x->deep = mostf(x->deep, p->deep);
+        // Where it looks every way at once there is none to name.
+        if (p->shows > x->most_) { x->most_ = p->shows; x->spot = mul(p->at, (float)(1. / p->area)); x->way = mul(p->way, (float)(1. / p->area)); }
         PUSH(m, x->at, ((ProbeSpot){mul(p->at, (float)(1. / p->area)), (float)p->shows, 1, AT(f->part, AT(o->tri, p->face)), jot_fmt(m, "%.2g cm2", p->shows * 1e4)}));
     }
     for (size_t t = 0; f->marked && t < n; t++) if (slot.p[t] != PROBE_NONE && AT(told, slot.p[t])) { Tri3 x; for (size_t k = 0; k < 3; k++) x.p[k] = AT(o->mesh.at, AT(o->mesh.corners, t * 3 + k)); PUSH(m, marks.faces, x); }
@@ -350,7 +353,11 @@ void probe_out(Mem *m, const ProbeFile *f, const ProbeForm *o, unsigned threads,
     }
     if (twos.n) {
         t = twos.n > 4 ? jot_fmt(m, "%s; and %zu more such pairs", t, twos.n - 4) : jot_fmt(m, "%s", t);
-        PUSH(m, *out, ((ProbeFind){"shows", false, t, "there, move what lies over it out by as much, or what lies under it in; faces nobody sees under it may go", probe_grouped(m, &all, 0.f), "m2", false, marks}));
+        const Two x = twos.p[0];
+        const V3 w_ = unit(x.way);
+        const char *toward = len(x.way) > .7f ? jot_fmt(m, "toward (%.1f, %.1f, %.1f)", (double)w_.c[0] + 0., (double)w_.c[1] + 0., (double)w_.c[2] + 0.) : "out, along the normals of what shows";
+        const char *fix = jot_fmt(m, "if %s is to cover %s, move %s %s at %s, by as much, or %s the other way; or cut %s away there", x.b, x.a, x.b, toward, probe_at(m, x.spot), x.a, x.a);
+        PUSH(m, *out, ((ProbeFind){"shows", false, t, fix, probe_grouped(m, &all, 0.f), "m2", false, marks}));
     }
     mem_close(&own);
 }
