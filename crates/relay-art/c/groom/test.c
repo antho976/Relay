@@ -15,10 +15,22 @@
 // run: many 6 0
 // run: apart 6 0
 // run: own 1 0
+// run: own 1 1
+// run: own 1 2
+// run: own 1 3
+// run: own 1 4
+// run: own 1 5
 // run: own 6 0
+// run: own 6 1
+// run: own 6 2
+// run: own 6 3
+// run: own 6 4
+// run: own 6 5
 // run: fleece 4 0
+// run: fleece 4 1
 // threads: kinds 6 0
 // threads: fleece 4 0
+// threads: fleece 4 1
 #include <float.h>
 #include "groom/skein.h"
 #include "groom/crop.h"
@@ -430,7 +442,8 @@ static void swathed(Mem *m, const Figure *f, const GroomWith *with) {
         if (l[1].at.n != x->at.n || memcmp(l[1].at.p, x->at.p, x->at.n * sizeof(V3)) || memcmp(l[1].color.p, x->color.p, x->color.n) || l[1].hairs.at.n != x->hairs.at.n || memcmp(l[1].hairs.at.p, x->hairs.at.p, x->hairs.at.n * sizeof(V3))) bad("a body of hair is not alike on one thread and on many");
     }
 }
-static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with) {
+/// `part`: the one of three files that is grown, or 3: locks by themselves, 4: swathes, 5: what is wrong in one.
+static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *with, int part) {
     const size_t n = f->mesh.at.n, t = faces_of(&f->mesh);
     Tris tris = {0};
     Floats length = {0}, share_ = {0}, wide_ = {0}, lock = {0}, wave = {0};
@@ -457,7 +470,7 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     const float six[6] = {3e-4f, 3e-4f, 3e-4f, 3e-4f, 3e-4f, 3e-4f};
     const Has drawn[] = {{"lines", lines, 6, 5, 3, 'f', 4}, {"wide", six, 6, 1, 1, 'f', 4}};
     const Bytes files[] = {arrays(m, all, 15), arrays(m, all, 3), arrays(m, drawn, 2)};
-    for (int i = 0; i < 3; i++) {
+    for (int i = part; i < 3 && i == part; i++) {
         GroomOwn o;
         const char *why = NULL;
         if (!groom_own_is(files[i].p, files[i].n)) bad("it is hair of a maker's own");
@@ -512,6 +525,10 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
         for (size_t k = 0; i < 2 && k < g->roots.n; k++) if (AT(g->roots, k).at.c[2] < 0.7f) bad("hair where there is none");
         if (i == 2) for (size_t k = 0; k < g->guides.n; k++) if (len(sub(AT(g->guides, k), v3(lines[k / 5][k % 5][0], lines[k / 5][k % 5][1], lines[k / 5][k % 5][2]))) > 1e-6f) bad("a line that is not where it was drawn");
     }
+    const Has locks_ = {"locks", lines, 6, 5, 3, 'f', 4};
+    if (part == 3) locked(m, f, &locks_, with);
+    if (part == 4) swathed(m, f, with);
+    if (part != 5) return;
     // ---- what is wrong
     GroomOwn o;
     const char *why = NULL;
@@ -523,9 +540,6 @@ static void own(Mem *m, const Figure *f, const HumanRecipe *h, const GroomWith *
     mine.own = &o;
     Groom *g = NULL;
     if (groom_grow(m, &r, f, f, h, &mine, &g, &why) || !strstr(why, "does not lie on the figure")) bad("a skin elsewhere");
-    const Has locks_ = {"locks", lines, 6, 5, 3, 'f', 4};
-    locked(m, f, &locks_, with);
-    swathed(m, f, with);
     Floats worse = {0};
     for (size_t i = 0; i < n; i++) PUSH(m, worse, i == 7 ? NAN : i == 9 ? 20.f : 0.01f);
     const Floats none = {(float[4]){0.f, 0.f, 0.f, 0.f}, 4, 4};
@@ -836,7 +850,11 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); stepped(m); unwebbed(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) {
+        if (!part) { edged(m); stepped(m); unwebbed(m); woolled(m, threads); fleeced(m, threads); } else { maned(m, threads); short_in_locks(m, threads); cropped(m, threads); }
+        mem_close(m);
+        return 0;
+    }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;
@@ -847,7 +865,7 @@ int main(int n, char **a) {
     if (!f) bad(why);
     if (!strcmp(a[1], "many")) { many(m, &with); mem_close(m); return 0; }
     if (!strcmp(a[1], "apart")) { apart(m, f, &h, &with); mem_close(m); return 0; }
-    if (!strcmp(a[1], "own")) own(m, f, &h, &with);
+    if (!strcmp(a[1], "own")) own(m, f, &h, &with, part);
     else if (!strcmp(a[1], "odd")) odd(m, f, &h, &with, part);
     else for (int i = part; i < 30; i += 6) { const RGroomRecipe r = usual(m, i < 22 ? groom_HAIR[i] : groom_OTHER[i - 22], 0.03f);            /* a mane is a beast's */ one(f, &h, &r, &with, i == 29, i / 6 % 3 == part % 3); }
     printf("%zu made of %zu strands, %zu refused, %016llx\n", made, strands, refused, (unsigned long long)sum);

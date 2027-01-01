@@ -1,7 +1,11 @@
 // Down and up again, stairs, ladders, ledges, water and the air, by themselves for the checkers (trial.h makes them up):
-//   test all <threads>   on four bodies            test bad <n>   on n spoilt ones
-// run: all 1
-// run: bad 8
+//   test all <threads>   on four bodies            test bad <n>   on n spoilt ones            test ends   clips without an end, and made from others
+// run: ends
+// run: all 1 0 2
+// run: all 1 2 4
+// run: bad 6
+// run: bad 8 6
+// threads: ends
 // threads: all 8
 #include <unistd.h>
 #include "roam/trial.h"
@@ -149,7 +153,7 @@ static void speaks(void) {
     }
     mem_close(&own);
 }
-int main(int argc, char **argv) {
+static int ends(void) {
     Trial t = {.s = 5};
     alarm(60);
     trial_clips(&t, tiny, 0, 2, 1);
@@ -164,5 +168,7 @@ int main(int argc, char **argv) {
     if (far.refused != 7) { printf("a clip without an end\n"); return 1; }
     apart();
     speaks();
-    return trial_main(argc, argv, makes, 8);
+    puts("each has an end, and leaves the others as they were");
+    return 0;
 }
+int main(int argc, char **argv) { return argc > 1 && !strcmp(argv[1], "ends") ? ends() : trial_main(argc, argv, makes, 8); }

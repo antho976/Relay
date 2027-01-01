@@ -15,7 +15,8 @@
 // run: packed 60
 // run: rows 60
 // run: spoilt 400
-// run: models 24
+// run: models 12
+// run: models 24 12
 // run: cords
 // run: walls
 // run: faces
@@ -404,9 +405,9 @@ static Bytes model_made(Mem *m, int kinds, uint32_t seed) {
 static double skin_of(const V3s *at, const Ids *corners) { double s = 0.; for (size_t c = 0; c + 2 < corners->n; c += 3) { const V3 a = AT(*at, corners->p[c]), n = cross(sub(AT(*at, corners->p[c + 1]), a), sub(AT(*at, corners->p[c + 2]), a)); s += (double)sqrtf(dot(n, n)) * .5; } return s; }
 static V3s places_in(Mem *m, const SlimModel *t) { V3s o = {0}; if (t->joints.n && t->clips.n) return slim_posed(m, t, &t->clips.p[0], .5f * (t->clips.p[0].from + t->clips.p[0].to)); for (size_t i = 0; i < t->points.n; i++) PUSH(m, o, t->points.p[i].at); return o; }
 static bool says(const Bytes *b, const char *word) { const size_t n = strlen(word); for (size_t i = 0; i + n <= b->n; i++) if (!memcmp(b->p + i, word, n)) return true; return false; }
-static void models(unsigned n) {
+static void models(unsigned from, unsigned n) {
     size_t before = 0, after = 0;
-    for (unsigned i = 0; i < n; i++) {
+    for (unsigned i = from; i < n; i++) {
         Mem m;
         mem_open(&m);
         // Each kind alone, then together as it comes.
@@ -460,7 +461,8 @@ static void models(unsigned n) {
         before += file.n; after += out.n;
         mem_close(&m);
     }
-    printf("models: %u, %zu KB are %zu KB\n", n, before / 1024, after / 1024);
+    hold(after > 0, "no model was made");
+    printf("models: %u, %zu KB are %zu KB\n", n - from, before / 1024, after / 1024);
 }
 static void net_points(Mem *m, const Net *n, SlimPoints *points, Ids *corners) {
     SlimMorphs none = {0};
@@ -649,12 +651,12 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "packed")) packed(n);
     else if (!strcmp(what, "rows")) rows(n);
     else if (!strcmp(what, "spoilt")) spoilt(n);
-    else if (!strcmp(what, "models")) models(n);
+    else if (!strcmp(what, "models")) models(argc > 3 ? (unsigned)atoi(argv[3]) : 0, n);
     else if (!strcmp(what, "cords")) cords();
     else if (!strcmp(what, "walls")) walls();
     else if (!strcmp(what, "faces")) faces();
     else if (!strcmp(what, "broken")) broken(n);
     else if (!strcmp(what, "race")) race(n);
-    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> | cords | walls | faces | broken <n> | race <n>"); return 2; }
+    else { puts("test known | pictures <n> | packed <n> | rows <n> | spoilt <n> | models <n> [from] | cords | walls | faces | broken <n> | race <n>"); return 2; }
     return bad != 0;
 }

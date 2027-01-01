@@ -1,6 +1,7 @@
 // Caves, mines and dungeons by themselves, for the tools that find memory errors and threads that clash (check.sh).
 //   test cave          a cave with a room, a pool, a hole to the sky and a blind way: every piece and part, near and far, on one thread and on three;
 //                      pieces side by side share the very points of their rims
+//                      (with `rims` that alone, and without it the rest)
 //   test mine          the same of a mine, with its lamps
 //   test crypt         every piece of a dungeon there is, near and far
 //   test walk          one gets through a cave from its mouth to its end on what it collides with; not through a wall that is put across; a missing
@@ -9,7 +10,9 @@
 //   test spoilt <n>    n of them with their numbers changed: refused with a reason, or made
 //   test race <n>      n threads at once
 // run: cave
+// run: cave rims
 // run: mine
+// run: mine rims
 // run: crypt
 // run: walk
 // run: told
@@ -97,6 +100,9 @@ static uint64_t all_of(bool mine, unsigned threads, size_t *tris) {
 static void all_whole(bool mine) {
     size_t tris = 0, again = 0; const uint64_t a = all_of(mine, 1, &tris), b = all_of(mine, 3, &again);
     if (a != b) give_up("not the same on three threads");
+    printf("%zu triangles, %016llx\n", tris, (unsigned long long)a);
+}
+static void rims_meet(bool mine) {
     // What one piece ends with the next begins with, near by and far off.
     size_t shared = 0, alone = 0;
     for (int level = 1; level < 4; level += 2) {
@@ -114,7 +120,7 @@ static void all_whole(bool mine) {
         mem_close(&m);
     }
     if (!shared || alone) { printf("%zu points of rims are another's too, %zu are not\n", shared, alone); exit(1); }
-    printf("%zu triangles, %016llx; %zu points of rims shared, %zu not\n", tris, (unsigned long long)a, shared, alone);
+    printf("%zu points of rims shared, %zu not\n", shared, alone);
 }
 
 static const char *const PIECES[] = {"floor", "vault", "wall", "pier", "doorway", "door", "gate", "bars", "wicket", "stairs", "channel", "water"};
@@ -212,8 +218,7 @@ static void spoilt(uint32_t n) {
 static void *racer(void *of) { size_t n = 0; *(uint64_t *)of = all_of(*(uint64_t *)of & 1, 2, &n) ^ crypts(&n); return NULL; }
 int main(int n, char **a) {
     if (n < 2) return 2;
-    if (!strcmp(a[1], "cave")) all_whole(false);
-    else if (!strcmp(a[1], "mine")) all_whole(true);
+    if (!strcmp(a[1], "cave") || !strcmp(a[1], "mine")) (n > 2 ? rims_meet : all_whole)(!strcmp(a[1], "mine"));
     else if (!strcmp(a[1], "crypt")) { size_t tris = 0, again = 0; const uint64_t x = crypts(&tris); if (x != crypts(&again)) give_up("not the same twice"); printf("%zu pieces near and far, %zu triangles, %016llx\n", COUNT(PIECES), tris, (unsigned long long)x); }
     else if (!strcmp(a[1], "walk")) walk();
     else if (!strcmp(a[1], "told")) told();

@@ -1,5 +1,6 @@
 // The models by themselves, with no Rust round them, for the tools that find memory errors and threads that clash (check.sh).
-//   test steps <n>    n steps of numbers that make sense, on small bodies, each finished with tangents; one thread and four the same
+//   test steps <n> [from]  n steps of numbers that make sense, on small bodies, each finished with tangents; one thread and four the same;
+//                     `from`: those before it are left to another run
 //   test spoilt <n>   n steps of numbers that make none: refused, or made
 //   test files <n>    n .glb, .stl, fonts and texts with a byte or some wrong
 //   test odd          .glb files made elsewhere, one for each odd thing they say (probe/odd.h)
@@ -7,7 +8,8 @@
 //   test race <n>     n threads at once, each finishing assets with one memory of what is shut in
 //   test npz 1        numpy's arrays read: of two kinds of numbers, packed and not, the same body with and without colours
 // run: npz 1
-// run: steps 260
+// run: steps 150
+// run: steps 260 150
 // run: spoilt 400
 // run: files 400
 // run: odd
@@ -485,8 +487,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "one")) { wild = argc > 3; steps((uint32_t)n, 1, 1, true); }
     else {
         wild = !strcmp(what, "spoilt");
-        uint64_t a = steps(0, (uint32_t)n, 1, true);
-        if (!wild && a != steps(0, (uint32_t)n, 4, true)) give_up("one thread and four do not say the same");
+        const uint32_t from = argc > 3 ? (uint32_t)lower_n((size_t)atoi(argv[3]), (size_t)n) : 0, many = (uint32_t)n - from;
+        uint64_t a = steps(from, many, 1, true);
+        if (!wild && a != steps(from, many, 4, true)) give_up("one thread and four do not say the same");
     }
     return 0;
 }

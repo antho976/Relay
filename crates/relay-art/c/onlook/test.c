@@ -1,10 +1,14 @@
 // A maker's own look at a file, by itself, for the tools that find memory errors and threads that clash (check.sh).
-//   test asks          each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
+//   test asks <part>   (0: a first look and the next, 1: how deep and how large, 2: what hides and ages, 3 and 4: what glows; each a run of its own) each thing that can be asked, of balls made here: what is said, how large its sheet is, what is clicked, what stays
 //   test wrong         each thing that cannot: what is said, and that the right way to ask is in it
 //   test photo         a photograph's camera is found again from places on it, by metres and by clicks
 //   test greys         a grey ball in each light comes out as onlook_greys says
 //   test race          two looks at once at one kept heap of models
-// run: asks
+// run: asks 0
+// run: asks 1
+// run: asks 2
+// run: asks 3
+// run: asks 4
 // run: wrong
 // run: photo
 // run: greys
@@ -75,13 +79,11 @@ static void hasnt(const char *said, const char *is, const char *of) { if (strstr
 static void begin(void) { snprintf(top, sizeof top, "/tmp/relay-onlook-XXXXXX"); if (!mkdtemp(top)) FAIL("no folder to be had"); }
 static void end(void) { char t[80]; snprintf(t, sizeof t, "rm -r %s", top); if (system(t)) FAIL("the folder stays"); }
 
-static int asks(void) {
-    Mem m;
-    begin();
-    mem_open(&m);
-    OnlookKept *k = onlook_kept(&m);
-    balls(&m, "a.glb", THREE, 3, .2f);
 #define ASK(t) asked(&m, k, t, 2)
+static void first_looks(OnlookKept *k) {
+    Mem m;
+    mem_open(&m);
+    balls(&m, "a.glb", THREE, 3, .2f);
     const char *q = ASK("{\"path\":\"a.glb\",\"stages\":true}");
     has(q, "\"path\":", "a first look"); has(q, "\"pictures\"", "a first look reads"); has(q, "neutral light", "it is lit"); hasnt(q, "wrong", "nothing is wrong with balls");
     q = ASK("{\"path\":\"a.glb\",\"show\":\"clay\",\"stages\":true}");
@@ -105,6 +107,14 @@ static int asks(void) {
     balls(&m, "a.glb", THREE, 1, .2f);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "fitted anew", "it is a third as wide");
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"inline\":true}"), "png_base64", "the picture itself");
+    mem_close(&m);
+}
+static void how_large(OnlookKept *k) {
+    Mem m;
+    mem_open(&m);
+    balls(&m, "a.glb", THREE, 1, .2f);
+    const char *q = ASK("{\"path\":\"a.glb\",\"show\":\"color\"}");
+    has(q, "\"path\":", "a first look"); hasnt(q, "wrong", "nothing is wrong with a ball");
     // In centimetres now: held against the last look, which is said once, and against the brief for as long as it is so.
     balls(&m, "a.glb", THREE, 1, 20.f);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "it is 100 times too large", "it was .2 m a moment ago");
@@ -130,6 +140,14 @@ static int asks(void) {
     }
     high = 0.;
     sunk = 0.;
+    // So many ways it was that the oldest go; and what was before is there all the same.
+    for (size_t i = 0; i < 14; i++) { balls(&m, "a.glb", THREE, 1 + i % 3, .2f + .001f * (float)i); q = ASK("{\"path\":\"a.glb\",\"show\":\"color\",\"before\":true}"); hasnt(q, "none yet", "there were many before"); }
+    mem_close(&m);
+}
+static void hides(OnlookKept *k) {
+    Mem m;
+    mem_open(&m);
+    const char *q;
     // What stands before the place is named, with a side it is seen from; seen from there nothing is said. And a file that was not written since the last look is told of by its age.
     balls(&m, "a.glb", THREE, 3, .2f);
     has(ASK("{\"path\":\"a.glb\",\"near\":[0.35,0,0.1,90,0,0.1],\"show\":\"color\"}"), "near: [0.35, 0, 0.1] is not seen from there: b2 is before it, 0.048 m off; near=[0.35, 0, 0.1, 22.5, 10, 0.1]", "a ball before the place");
@@ -140,10 +158,17 @@ static int asks(void) {
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"file\":\"the same as at the last look, written 20 minutes ago\"", "an old file");
     balls(&m, "a.glb", THREE, 2, .2f);
     hasnt(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"file\"", "another file");
+    mem_close(&m);
+}
+/// Two of the four, for each takes three pictures with their light.
+static void glows(OnlookKept *k, size_t from) {
+    Mem m;
+    mem_open(&m);
+    const char *q;
     // An orange glow is salmon at 4: said once, in a lit look; at 1.5 it is orange, and a white one is white at any.
     #define GLOW(c, power) ",\"emissiveFactor\":" c ",\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":" power "}}"
     static const struct { const char *is; bool tells; } LIT[] = {{GLOW("[1,0.1946,0.0103]", "4"), true}, {GLOW("[1,0.1946,0.0103]", "1.5"), false}, {GLOW("[1,0.8,0.6]", "12"), false}, {GLOW("[0.03,0.35,1]", "6"), true}};
-    for (size_t i = 0; i < sizeof LIT / sizeof *LIT; i++) {
+    for (size_t i = from; i < from + 2 && i < sizeof LIT / sizeof *LIT; i++) {
         aglow = LIT[i].is;
         balls(&m, "a.glb", THREE, 1, .2f);
         q = ASK("{\"path\":\"a.glb\",\"show\":\"lit\"}");
@@ -153,6 +178,18 @@ static int asks(void) {
     aglow = "";
     onlook_let(k);
     has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"path\":", "what was let go is read again");
+    mem_close(&m);
+}
+static void glows_0(OnlookKept *k) { glows(k, 0); }
+static void glows_2(OnlookKept *k) { glows(k, 2); }
+static int asks(int part) {
+    static void (*const PARTS[])(OnlookKept *) = {first_looks, how_large, hides, glows_0, glows_2};
+    if (part < 0 || part > 4) return 2;
+    Mem m;
+    begin();
+    mem_open(&m);
+    OnlookKept *k = onlook_kept(&m);
+    SPOT(PARTS, part)(k);
     onlook_let(k);
     mem_close(&m);
     end();
@@ -293,9 +330,10 @@ static int race(void) {
     return 0;
 }
 int main(int n, char **v) {
-    static const struct { const char *is; int (*run)(void); } RUNS[] = {{"asks", asks}, {"wrong", refused}, {"photo", photo}, {"greys", greys}, {"race", race}};
+    static const struct { const char *is; int (*run)(void); } RUNS[] = {{"wrong", refused}, {"photo", photo}, {"greys", greys}, {"race", race}};
     // The driver of a graphics card is not ours to look for faults in.
     setenv("RELAY_ART_GPU", "0", 1);
+    if (n > 2 && !strcmp(v[1], "asks")) return asks(atoi(v[2]));
     for (size_t i = 0; i < sizeof RUNS / sizeof *RUNS && n > 1; i++) if (!strcmp(v[1], RUNS[i].is)) return RUNS[i].run();
     printf("see the head of test.c\n");
     return 2;

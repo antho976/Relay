@@ -272,11 +272,13 @@ static inline void trial_clips(Trial *t, MakesAsk makes, int kind, size_t n, uns
     t->m = NULL;
 }
 static inline int trial_main(int argc, char **argv, MakesAsk makes, size_t clips) {
-    if (argc < 3) { fprintf(stderr, "test all <threads> | bad <bodies>\n"); return 2; }
+    if (argc < 3) { fprintf(stderr, "test all <threads> [from to] | bad <bodies> [from]\n"); return 2; }
     const bool bad = !strcmp(argv[1], "bad");
     const long given = atol(argv[2]);
     Trial t = {.s = 7, .bad = bad, .sum = 14695981039346656037u};
-    for (int i = 0; i < (bad ? (int)given : 4); i++) { t.s = 7u + 101u * (uint32_t)i; trial_clips(&t, makes, i % 4, clips, bad ? 1 + (unsigned)i % 2 : (unsigned)given); }
+    // Each body has numbers of its own, so those from one to another can be a run by themselves.
+    const int from = argc > 3 ? atoi(argv[3]) : 0, to = bad ? (int)given : argc > 4 ? atoi(argv[4]) : 4;
+    for (int i = from; i < to; i++) { t.s = 7u + 101u * (uint32_t)i; trial_clips(&t, makes, i % 4, clips, bad ? 1 + (unsigned)i % 2 : (unsigned)given); }
     printf("%zu clips made, %zu refused, %016llx\n", t.made, t.refused, (unsigned long long)t.sum);
     return t.made && t.refused ? 0 : 1;
 }

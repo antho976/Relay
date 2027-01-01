@@ -1,16 +1,20 @@
 // A maker's mesh as cloth, lines drawn taut and rays, asked for in words as a maker asks, with files made here.
+//   Where it says <i>, the one of them that is asked for: all in one took up to twenty minutes under the checkers.
 //   test falls        open, closed, sewn, corded, pinned, finer and thick: what comes back is what went in but for where it lies, the same on one thread and on seven
-//   test held         more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
+//   test held <i>     more cloth than there is room for, softly held where it lies: it folds, keeps its form, and has the same folds of few points as of many
 //   test gathers <i>  a tube, a ruffle and a skirt cut wider than what they are pinned to: they settle in folds and nothing is wrong; what cannot be is told by its cause
-//   test layers       a cloak with its hood laid back, three layers of cloth, a thin one and a thick one, and one laid through itself: no edge of what comes back goes through it, counted here
-//   test poles        an awning on poles it was laid through, tied at single points within them; one hung by its edge from a rope; a blanket over boughs: no edge goes through, the ties hold;
+//   test layers <i>   a cloak with its hood laid back, three layers of cloth, a thin one and a thick one, and one laid through itself: no edge of what comes back goes through it, counted here
+//   test poles <i>    an awning on poles it was laid through, tied at single points within them; one hung by its edge from a rope; a blanket over boughs: no edge goes through, the ties hold;
 //                     and one cut too short between two ties: it says which two, how far apart and how long it was cut
 //   test hauled       a sheet over a yard, a corner of it hauled to a place, ties closed round it, gravity aside, and laid through the yard: it comes out so and only what is wrong is told
 //   test refused      each thing that cannot be done is told in the words that say what to do
 //   test taut         a line round a ball is as long as it has to be, and rays meet the ball where it is
 //   test spoilt <n>   n files and asks with some of their bytes others: each is answered or refused
 // run: falls
-// run: held
+// run: held 0
+// run: held 1
+// run: held 2
+// run: held 3
 // run: gathers 0
 // run: gathers 1
 // run: gathers 2
@@ -18,15 +22,37 @@
 // run: gathers 4
 // run: gathers 5
 // run: gathers 6
-// run: pleats
-// run: layers
-// run: poles
-// run: hauled
+// run: pleats 0
+// run: pleats 1
+// run: pleats 2
+// run: pleats 3
+// run: pleats 4
+// run: pleats 5
+// run: pleats 6
+// run: layers 0
+// run: layers 1
+// run: layers 2
+// run: layers 3
+// run: layers 4
+// run: poles 0
+// run: poles 1
+// run: poles 2
+// run: poles 3
+// run: hauled 0
+// run: hauled 1
+// run: hauled 2
+// run: hauled 3
+// run: hauled 4
+// run: hauled 5
 // run: refused
 // run: taut
-// run: spoilt 150
+// run: spoilt 75
+// run: spoilt 150 75
 // threads: falls
-// threads: held
+// threads: held 0
+// threads: held 1
+// threads: held 2
+// threads: held 3
 // threads: gathers 0
 // threads: gathers 1
 // threads: gathers 2
@@ -34,10 +60,28 @@
 // threads: gathers 4
 // threads: gathers 5
 // threads: gathers 6
-// threads: pleats
-// threads: layers
-// threads: poles
-// threads: hauled
+// threads: pleats 0
+// threads: pleats 1
+// threads: pleats 2
+// threads: pleats 3
+// threads: pleats 4
+// threads: pleats 5
+// threads: pleats 6
+// threads: layers 0
+// threads: layers 1
+// threads: layers 2
+// threads: layers 3
+// threads: layers 4
+// threads: poles 0
+// threads: poles 1
+// threads: poles 2
+// threads: poles 3
+// threads: hauled 0
+// threads: hauled 1
+// threads: hauled 2
+// threads: hauled 3
+// threads: hauled 4
+// threads: hauled 5
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -303,11 +347,14 @@ static int falls(Shelf1 *s) {
     printf("falls: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
     return bad != 0;
 }
-static int held(void) {
+/// How deep the folds of `only` of them are. They are held against each other by way of the second's, MIDDLE, which its own run holds to a tenth: so no other
+/// is 0.7 times as deep as that one, or 1.4 times, and it need not be made again for each.
+static int held(size_t only) {
+    static const double MIDDLE = 0.0075;
     static const struct { uint32_t n; float hold; } ALL[] = {{41, 0.05f}, {81, 0.05f}, {61, 0.05f}, {41, 0.5f}};
-    double deep[4] = {0}, bent[4] = {0};
-    int bad = 0;
-    for (size_t i = 0; i < 4; i++) {
+    double deep = 0., bent = 0.;
+    int bad = only > 3;
+    for (size_t i = only; i < 4 && i == only; i++) {
         Mem own;
         mem_open(&own);
         Shelf1 with = {.files = {0}};
@@ -328,20 +375,22 @@ static int held(void) {
             const D3 off = dsub(AT(f.at, v), wide(AT(r.at, v)));
             most_ = most(most_, dlen(off));
             if (AT(r.hold, v) == 1.f) past = most(past, dlen(off));
-            deep[i] += off.c[1] * off.c[1] / (double)f.at.n;
+            deep += off.c[1] * off.c[1] / (double)f.at.n;
         }
-        deep[i] = sqrt(deep[i]);
+        deep = sqrt(deep);
         // How often it goes up and down across the middle, where folds run from side to side of it.
         double was = 0.;
-        for (uint32_t k = 0; k < n; k++) { const double z = AT(f.at, k * n + n / 2).c[1]; if (fabs(z) > 0.001) { bent[i] += was * z < 0.; was = z; } }
+        for (uint32_t k = 0; k < n; k++) { const double z = AT(f.at, k * n + n / 2).c[1]; if (fabs(z) > 0.001) { bent += was * z < 0.; was = z; } }
         if (past > 1e-6 || most_ > 0.08) { printf("held %u: %g mm off where it is fixed, %g elsewhere\n", n, past * 1e3, most_ * 1e3); bad++; }
     next:
         mem_close(&with.m);
         mem_close(&own);
     }
-    printf("held: %.1f %.1f %.1f mm deep, %.0f %.0f %.0f times over; held harder %.1f mm\n", deep[0] * 1e3, deep[1] * 1e3, deep[2] * 1e3, bent[0], bent[1], bent[2], deep[3] * 1e3);
-    if (!(deep[1] > 0.004) || deep[0] < deep[1] * 0.7 || deep[0] > deep[1] * 1.4 || deep[2] < deep[1] * 0.7 || deep[2] > deep[1] * 1.4) { puts("held: other folds of other points"); bad++; }
-    if (!(deep[3] < deep[1] * 0.7)) { puts("held harder it is no nearer"); bad++; }
+    printf("held %zu: %.1f mm deep, %.0f times over\n", only, deep * 1e3, bent);
+    const double least_ = MIDDLE * 0.9, most_ = MIDDLE * 1.1;
+    if (only == 1 && !(deep > least_ && deep < most_)) { puts("held: other folds than they were: say in MIDDLE how deep, if they are right"); bad++; }
+    if ((only == 0 || only == 2) && !(deep > most_ * 0.7 && deep < least_ * 1.4)) { puts("held: other folds of other points"); bad++; }
+    if (only == 3 && !(deep < least_ * 0.7)) { puts("held harder it is no nearer"); bad++; }
     return bad != 0;
 }
 /// `only`: the one of them; each is a run of its own, for under the checkers all together took twenty minutes.
@@ -391,14 +440,14 @@ static size_t folds_of(const D3s at, uint32_t nu, uint32_t nv) {
     for (uint32_t i = 0; i < 2 * nu; i++) { const double x = r[i % nu] - mid; if (!up && x > wide_ * 0.4) { up = true; n += i >= nu; } else if (x < -wide_ * 0.4) up = false; }
     return n;
 }
-static int pleats(void) {
+static int pleats(size_t only) {
     static const struct { double step, folds; float crease; int fewer; size_t least_, most_; const char *says; } ALL[] = {
         {0.011, 0., -1.f, 0, 3, 14, NULL}, {0.011, 16., -1.f, 0, 15, 17, NULL}, {0.011, 16., 0.f, 0, 3, 13, NULL},
         // One point fewer than it has: all of them are chosen, in another order.
         {0.011, 0., -1.f, 1, 3, 14, NULL}, {0.02, 0., -1.f, 0, 2, 14, "its gathers this stuff folds every"}, {0.02, 20., -1.f, 0, 0, 0, "come out with corners"}, {0.02, 90., -1.f, 0, 0, 0, "a fold hold it"},
     };
     int bad = 0;
-    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+    for (size_t i = only; i < sizeof ALL / sizeof *ALL && i == only; i++) {
         Mem own;
         mem_open(&own);
         const double r = 0.12, high = 0.3, cut = TAU * r * 2.2;
@@ -436,8 +485,8 @@ static int pleats(void) {
         mem_close(&s.m);
         mem_close(&own);
     }
-    printf("pleats: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
-    return bad != 0;
+    printf("pleats %zu: %d bad\n", only, bad);
+    return bad || only >= sizeof ALL / sizeof *ALL;
 }
 /// How many edges of a mesh go through its own triangles, each looked at with each that is near it: none of the means of the fall. Points in one place are one.
 static size_t through(Mem *m, const D3s at, const Tris tris) {
@@ -477,14 +526,14 @@ static Rag hooded(Mem *m, bool cut) {
     }
     return r;
 }
-static int layers(Shelf1 *s) {
+static int layers(Shelf1 *s, size_t only) {
     static const struct { const char *more; bool cut; } ALL[] = {{"", false}, {", \"thick\": 0.004, \"fabric\": \"wool\"", false}, {", \"thick\": 0.008, \"fabric\": \"felt\"", false}, {", \"fabric\": \"linen\"", true}, {", \"thick\": 0.004", true}};
     Mem *m = &s->m;
     const Rag laid = hooded(m, false), cut = hooded(m, true);
     keep(s, "laid.npz", &laid);
     keep(s, "cut.npz", &cut);
     int bad = 0;
-    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+    for (size_t i = only; i < sizeof ALL / sizeof *ALL && i == only; i++) {
         Mem own;
         mem_open(&own);
         const Json ask = read_ask(&own, drape_why(&own, "{\"path\": \"%s.npz\", \"on\": [\"ball.npz\"], \"floor\": -0.5, \"gap\": 0.003%s}", ALL[i].cut ? "cut" : "laid", ALL[i].more));
@@ -501,8 +550,8 @@ static int layers(Shelf1 *s) {
         if (n || told) { printf("layers %zu: it goes through itself%s\n", i, told ? ", and says so" : " and does not say so"); bad++; }
         mem_close(&own);
     }
-    printf("layers: %zu, %d bad\n", sizeof ALL / sizeof *ALL, bad);
-    return bad != 0;
+    printf("layers %zu: %d bad\n", only, bad);
+    return bad || only >= sizeof ALL / sizeof *ALL;
 }
 /// A closed round pole from `a` to `b`.
 static void pole(Mem *m, Rag *o, V3 a, V3 b, float r) {
@@ -533,11 +582,11 @@ static D3s both(Mem *m, const D3s at, Tris *tris, const Rag *post) {
     for (size_t t = 0; t < post->tris.n; t++) { Tri q = AT(post->tris, t); for (int k = 0; k < 3; k++) q.v[k] += (uint32_t)at.n; PUSH(m, *tris, q); }
     return all;
 }
-static int poles(void) {
+static int poles(int only) {
     enum { N = 49 };
     static const char *const ASK[] = {", \"fabric\": \"linen\"", "", ", \"fabric\": \"wool\"", ", \"fabric\": \"linen\""};
     int bad = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = only; i < 4 && i == only; i++) {
         Mem own;
         mem_open(&own);
         Mem *m = &own;
@@ -595,15 +644,15 @@ static int poles(void) {
         mem_close(&with.m);
         mem_close(&own);
     }
-    printf("poles: 4, %d bad\n", bad);
-    return bad != 0;
+    printf("poles %d: %d bad\n", only, bad);
+    return bad || only < 0 || only > 3;
 }
 /// How a sheet hung over a yard comes out when something more is done to it as it falls.
-static int hauled(void) {
+static int hauled(int only) {
     enum { N = 49 };
     static const char *const IS[] = {"a corner hauled", "two ties", "a tie round nothing", "hauled too far", "pulled aside", "laid through the yard"};
     int bad = 0;
-    for (int i = 0; i < 6; i++) {
+    for (int i = only; i < 6 && i == only; i++) {
         Mem own;
         mem_open(&own);
         Mem *m = &own;
@@ -660,8 +709,8 @@ static int hauled(void) {
         mem_close(&with.m);
         mem_close(&own);
     }
-    printf("hauled: 6, %d bad\n", bad);
-    return bad != 0;
+    printf("hauled %d: %d bad\n", only, bad);
+    return bad || only < 0 || only > 5;
 }
 static int refused(Shelf1 *s) {
     static const char *const ALL[][3] = {
@@ -746,11 +795,11 @@ static int taut(Shelf1 *s) {
     printf("taut: %d bad\n", bad);
     return bad != 0;
 }
-static int spoilt(Shelf1 *s, uint32_t n) {
+static int spoilt(Shelf1 *s, uint32_t from, uint32_t n) {
     static const char *const ASKS[] = {"{\"path\": \"x\", \"on\": \"ball.npz\", \"floor\": -0.2, \"rough\": true}", "{\"path\": \"rag.npz\", \"on\": \"x\", \"rough\": true}", "{\"path\": \"rag.npz\", \"data\": \"x\", \"floor\": 0, \"rough\": true, \"finer\": 1}",
         "{\"path\": \"x\", \"floor\": -0.5, \"rough\": true, \"thick\": 0.01}", "{\"path\": \"x\", \"on\": \"ball.npz\"}", "{\"path\": \"x\", \"on\": \"ball.npz\", \"floor\": -1, \"rough\": true, \"folds\": 7}"};
     size_t done = 0;
-    for (uint32_t i = 0; i < n; i++) {
+    for (uint32_t i = from; i < n; i++) {
         uint32_t seed = i * 7919u + 3u;
         Mem own;
         mem_open(&own);
@@ -777,14 +826,15 @@ static int spoilt(Shelf1 *s, uint32_t n) {
         done += !why;
         mem_close(&own);
     }
-    printf("spoilt: %u, %zu of them done\n", n, done);
-    return 0;
+    printf("spoilt: %u, %zu of them done\n", n - from, done);
+    return n <= from;
 }
 int main(int n, char **of) {
     const char *what = n > 1 ? of[1] : "falls";
+    const int only = n > 2 ? atoi(of[2]) : 0;
     Shelf1 s;
     filled(&s);
-    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held() : !strcmp(what, "gathers") ? gathers(&s, n > 2 ? (size_t)atoi(of[2]) : 0) : !strcmp(what, "pleats") ? pleats() : !strcmp(what, "layers") ? layers(&s) : !strcmp(what, "poles") ? poles() : !strcmp(what, "hauled") ? hauled() : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 2 ? (uint32_t)atoi(of[2]) : 100) : 2;
+    const int bad = !strcmp(what, "falls") ? falls(&s) : !strcmp(what, "held") ? held((size_t)only) : !strcmp(what, "gathers") ? gathers(&s, (size_t)only) : !strcmp(what, "pleats") ? pleats((size_t)only) : !strcmp(what, "layers") ? layers(&s, (size_t)only) : !strcmp(what, "poles") ? poles(only) : !strcmp(what, "hauled") ? hauled(only) : !strcmp(what, "refused") ? refused(&s) : !strcmp(what, "taut") ? taut(&s) : !strcmp(what, "spoilt") ? spoilt(&s, n > 3 ? (uint32_t)atoi(of[3]) : 0, only ? (uint32_t)only : 100) : 2;
     mem_close(&s.m);
     return bad;
 }

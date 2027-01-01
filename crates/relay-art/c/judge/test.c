@@ -22,7 +22,8 @@
 // run: round
 // run: bought
 // run: stands
-// run: film 40
+// run: film 20
+// run: film 40 20
 // threads: shared
 #include "over/dressed.h"
 #include "judge/judge.h"
@@ -505,9 +506,9 @@ static int uprights(void) {
     return wrong != 0;
 }
 /// A clip and the same with each pose twice, at twice the frames a second: `Clip.held`. Of a foot alone less is asked.
-static int film(uint32_t n) {
+static int film(uint32_t from, uint32_t n) {
     size_t said = 0;
-    for (uint32_t seed = 0; seed < n; seed++) {
+    for (uint32_t seed = from; seed < n; seed++) {
         Mem m;
         mem_open(&m);
         Trial own = {.s = mixed(seed, 23), .m = &m, .sum = 1u}, *t = &own;
@@ -595,7 +596,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "bought")) return bought();
     if (argc > 1 && !strcmp(argv[1], "round")) return strides();
     if (argc > 1 && !strcmp(argv[1], "stands")) return uprights();
-    if (argc == 3 && !strcmp(argv[1], "film")) return film((uint32_t)atoi(argv[2]));
+    if (argc > 2 && !strcmp(argv[1], "film")) return film(argc > 3 ? (uint32_t)atoi(argv[3]) : 0, (uint32_t)atoi(argv[2]));
     if (argc > 1 && !strcmp(argv[1], "boots")) return boots();
     if (argc > 1 && !strcmp(argv[1], "small")) return small_ones();
     if (argc > 1 && !strcmp(argv[1], "kept")) return kept(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0);

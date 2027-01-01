@@ -4,7 +4,7 @@
 //   test jpegs <n>    n JPEG files, most of them spoilt: read, or refused with a reason
 //   test calls <n>    n whole asks of a small recipe, some spoilt, with one thread and with three: the same files, the same words
 //   test read <n>    .glb files made by hand, some with n nodes, and pictures of recipes whose models and tiles are put for others
-//   test card <n>     the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
+//   test card <n> [from to]  the asks above that are a picture, each n times by a graphics card that is not there (gpu/fake.h): drawn, going wrong at
 //                     one of its calls and then drawn by the processor as if there were none, stopped in the middle, kept, and two at once
 //   test soft 1      a cushion by itself, asked for quickly (render draft=True) before anything of its recipe was made
 //   test laid <n>    a model asked for quickly n times before and after it was made whole: painted small, and then over the pictures it has
@@ -19,7 +19,8 @@
 // run: files 1500
 // run: jpegs 6000
 // run: calls 15
-// run: card 6
+// run: card 6 0 4
+// run: card 6 4 9
 // run: read 3000
 // run: laid 2
 // run: soft 1
@@ -517,14 +518,15 @@ static void *shown(void *of) {
     return NULL;
 }
 static bool begins(const char *a, const char *b) { return !strncmp(a, b, strlen(b)); }
-static void with_card(int n) {
+static void with_card(int n, int from, int to) {
     enum { PICTURES = 9 };
     static const VkResult how[3] = {VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_DEVICE_LOST, VK_TIMEOUT};
     char dir[] = "/tmp/art-ask-XXXXXX", at[64];
     uint32_t s = 21;
     int wrong = 0, stopped = 0;
     if (!mkdtemp(dir)) SAY("no folder to be had\n");
-    for (int i = 0; i < PICTURES; i++) {
+    for (int i = 0; i < from * n * 2; i++) next(&s);               // the numbers of those before it: each has the same as in one run of all
+    for (int i = from; i < to && i < PICTURES; i++) {
         snprintf(at, sizeof at, "%s/%d", dir, i);
         char star[80];
         if (mkdir(at, 0777) || snprintf(star, sizeof star, "%s/a.star", at) < 0) SAY("no folder to be had\n");
@@ -577,8 +579,8 @@ static void with_card(int n) {
     }
     folder(dir, true);
     if (n > 3 && (!wrong || !stopped)) SAY("%d went wrong, %d were stopped\n", wrong, stopped);
-    if (getenv("SAY")) fprintf(stderr, "%d of %d went to the processor, %d were stopped\n", wrong, n * PICTURES, stopped);        // by how fast it went
-    printf("%d pictures: the card, one that goes wrong, none, and two at once\n", PICTURES);
+    if (getenv("SAY")) fprintf(stderr, "%d of %d went to the processor, %d were stopped\n", wrong, n * (to - from), stopped);        // by how fast it went
+    printf("%d pictures: the card, one that goes wrong, none, and two at once\n", to - from);
 }
 // ---- how it looks
 /// The bytes of a small picture of a block with a torch's smoke on it, `more` said too.
@@ -786,7 +788,7 @@ static int newer(int n) {
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int n = atoi(argv[2]);
-    if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n); return 0; }
+    if (!strcmp(argv[1], "card")) { unsetenv("RELAY_ART_GPU"); with_card(n, argc > 3 ? atoi(argv[3]) : 0, argc > 4 ? atoi(argv[4]) : 9); return 0; }
     setenv("RELAY_ART_GPU", "0", 1);
     return !strcmp(argv[1], "meant") ? meant() : !strcmp(argv[1], "words") ? words(n) : !strcmp(argv[1], "beside") ? beside(n) : !strcmp(argv[1], "soft") ? soft() : !strcmp(argv[1], "laid") ? laid(n) : !strcmp(argv[1], "newer") ? newer(n) : !strcmp(argv[1], "looks") ? looks() : !strcmp(argv[1], "jpegs") ? jpegs(n) : !strcmp(argv[1], "files") ? files(n) : !strcmp(argv[1], "calls") ? calls(n) : !strcmp(argv[1], "read") ? read_(n) : !strcmp(argv[1], "cut") ? cut(n) : 2;
 }
