@@ -1033,6 +1033,9 @@ elif of == "mimic":
     for k, b in enumerate(list(heads()) * 3 + list(glbs())[:6]):
         put(bytes([k // 4 * 44 % 256 if k < 12 else k, k * 5 % 256, k * 3 % 256, k * 20 % 256]) + b)
     dict_of(["1e300", "-1", "65535"])
+elif of == "grid":
+    for how in ((20, 9, 9, 1, 9, 1, 30, 20), (49, 13, 13, 2, 90, 3, 120, 60), (7, 7, 7, 0, 30, 0, 200, 5), (0, 0, 0, 2, 1, 2, 5, 0)):
+        put(bytes(how) + bytes(range(256)) * 4)
 elif of == "litho":
     for i in range(64):
         put(bytes([i, 90 + i, 100, i * 3, 120, i, i, 77]) + b"PEACHES\nin syrup\n400 g")

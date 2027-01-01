@@ -1286,6 +1286,38 @@ for seed_ in range(24):
     except ra.Wrong as e:
         wrong_.append(f"{seed_}: {e}")
 told("flesh on lines by dice", not wrong_, str(wrong_)[:300])
+# A body hangs on its own bones, each on the one it touches; bent it keeps its form at the knee, and what does not bend stays.
+hung_f = ra.flesh({"spine": ([(0, .3, .5), (0, 0, .52), (0, -.3, .5)], .03), "thigh": ([(.1, .25, .48), (.12, .15, .28)], .03), "shin": ([(.12, .15, .28), (.12, .28, .05)], .025), "heel": ([(.12, .28, .05), (.12, .32, .07)], .015)},
+                  {"ham": ["spine .1 out", "thigh .5 back", "shin .2 back"], "calf": ["thigh .8 back", "shin .4 back", "heel 1 back"]}, on={"trunk": ([(0, .3, .47), (0, -.3, .47)], (.09, .1)), "tail": ([(0, .32, .48), (0, .5, .45), (0, .65, .35)], [.04, .03, .02])}, mirror=True, step=.01)
+hung_m = ra.surface(hung_f, hung_f.lo, hung_f.hi, .01)
+hung_b = hung_m.rig(hung_f)
+up_ = {n: hung_b.bones.names[u] if u >= 0 else None for n, u in zip(hung_b.bones.names, hung_b.bones.up)}
+told("flesh knows its own bones", sorted(up_) == ["root", "shin_l", "shin_r", "spine_01", "spine_02", "tail_01", "tail_02", "thigh_l", "thigh_r"] and [up_[n] for n in ("spine_01", "spine_02", "shin_l", "thigh_r", "tail_01")] == ["root", "spine_01", "thigh_l", "spine_01", "spine_01"]
+     and np.allclose(hung_b.weights.sum(1), 1, atol=1e-5), str(up_))
+turn_ = {"shin_l": (70, 0, 0), "thigh_l": (-30, 0, 0)}
+hung_b.shapes["bent"] = hung_f.bent(hung_b, turn_)
+knee_ = lambda m: m.v[np.linalg.norm(hung_b.v - [.12, .15, .28], axis=1) < .06]          # noqa: E731
+pose_ = [hung_b.posed(turn_), hung_b.shaped(bent=1).posed(turn_)]
+fold_ = [float((np.einsum("ij,ij->i", *(np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]) for m in (p, p))) < 1e-14).mean()) for p in pose_]
+room_ = [float(np.linalg.norm(knee_(p) - knee_(p).mean(0), axis=1).mean()) for p in (hung_b, *pose_)]
+told("bent by its flesh: the other side stays, a shape of both halves", hung_b.shapes["bent"].shape == (2, len(hung_b.v), 3) and np.abs(hung_b.shapes["bent"][:, hung_b.v[:, 0] < -.05]).max() < .01 and room_[1] < .92 * room_[0] < room_[2] and .002 < np.abs(hung_b.shapes["bent"][1]).max() < .12 and max(fold_) < .01,
+     f"{np.abs(hung_b.shapes['bent'][:, hung_b.v[:, 0] < -.05]).max()} {np.abs(hung_b.shapes['bent'][1]).max()} {fold_} {room_}")
+for what_, call_ in {"a bone that is not there": lambda: hung_f.bent(hung_b, {"knee": (60, 0, 0)}), "a mesh with other bones": lambda: hung_f.bent(hung_m, turn_), "no bones": lambda: hung_m.rig(on_),
+                     "a field of one's own": lambda: (lambda f: f.bent(hung_m.rig(f), {"shin": (9, 0, 0)}))(ra.flesh(shin_, on=lambda p: ra.balls(p, (0, 0, .1), .05), step=.01))}.items():
+    try:
+        call_()
+        told(f"flesh: bent() with {what_} is refused", False)
+    except ra.Wrong as e:
+        told(f"flesh: bent() with {what_} is refused", True, str(e)[:90])
+wrong_ = []
+for seed_ in range(8):
+    dice_ = np.random.default_rng(seed_)
+    walk_ = lambda k: np.cumsum(dice_.normal(0, .06, (k, 3)), 0)          # noqa: E731
+    any_ = ra.flesh({f"b{i}": (walk_(dice_.integers(1, 5)), .01 + .02 * dice_.random()) for i in range(5)}, {"m": (walk_(3), (.02, .02))}, on={"s": (walk_(3), .05)} if seed_ % 2 else None, mirror=seed_ % 3 == 0, step=.01)
+    m = ra.surface(any_, any_.lo, any_.hi, .01).rig(any_)
+    if not np.isfinite(any_.bent(m, {m.bones.names[-1]: (40, 20, 0)})).all() or not np.allclose(m.weights.sum(1), 1, atol=1e-5):
+        wrong_.append(seed_)
+told("bones of flesh by dice", not wrong_, str(wrong_))
 # Pieces in a row: each touches the next, the line is filled, both sides of a jaw alike, and a lower row stands between the upper and behind it.
 tooth_ = ball(16, (.004, .003, .007))
 way_ = ra.curve(np.array([(.01, -.08, 0), (.03, -.06, 0), (.035, -.02, 0), (.036, .0, 0)]), .002)
