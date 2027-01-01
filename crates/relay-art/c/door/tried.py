@@ -1959,6 +1959,64 @@ for what, call, word in (("steps for metres", lambda: box_.smooth(1), "1 m"), ("
         told(what, False, "nothing is said")
     except (ra.Wrong, OSError) as e:
         told(what, word in str(e), str(e)[:90])
+
+
+def heard(call):
+    """What is said in words while it runs, and what it gives."""
+    ra._heard.clear()
+    with contextlib.redirect_stderr(io.StringIO()) as t:
+        got = call()
+    return t.getvalue(), got
+
+
+# What is said where something is wrong, and not where all is well.
+n_ = 400
+u_, w_ = np.meshgrid(np.linspace(-.05, .05, n_), np.linspace(-.05, .05, n_))
+flank_ = np.stack([u_, -np.sqrt(.06 ** 2 - u_ ** 2), w_], -1)
+mids_ = np.random.default_rng(1).uniform(-.04, .04, (40, 2))
+on_ = [np.stack([x + np.linspace(-.005, .005, 5), -np.sqrt(.06 ** 2 - (x + np.linspace(-.005, .005, 5)) ** 2), np.full(5, z)], 1) for x, z in mids_]
+off_ = [l - (0, .002, 0) for l in on_]
+says_, got_ = heard(lambda: ra.strokes(flank_, off_, r=.0002))
+told("lines off the skin are told, with how far", " of 40 lines lie " in says_ and "on=True" in says_, says_[:200])
+says_, laid_ = heard(lambda: ra.strokes(flank_, off_, r=.0002, on=True))
+told("on=True lays them on it, and nothing is said", not says_ and .8 < (laid_ < .0005).mean() / (ra.strokes(flank_, on_, r=.0002) < .0005).mean() < 1.2 and (laid_ < .0005).mean() > 5 * (got_ < .0005).mean(), f"{says_[:99]} {(laid_ < .0005).mean():.4f} {(got_ < .0005).mean():.4f} {(ra.strokes(flank_, on_, r=.0002) < .0005).mean():.4f}")
+told("lines on the skin, and lines meant off it: silent", not heard(lambda: ra.strokes(flank_, on_, r=.0002))[0] and not heard(lambda: ra.strokes(flank_, off_, r=.0002, on=False))[0] and not heard(lambda: ra.strokes(flank_, [l - (0, .05, 0) for l in on_]))[0])
+told("noise too fine for a picture is told, and for cells it is not", "times the way" in heard(lambda: ra.noise(flank_, .0002))[0] and not heard(lambda: ra.surface(lambda p: np.linalg.norm(p, axis=-1) - .05 + .002 * ra.noise(p, .01), (-.07,) * 3, (.07,) * 3, .006))[0])
+told("a ball turned by degrees", off(ra.balls(np.float32([[.05, 0, 0], [0, .05, 0]]), (0, 0, 0), (.05, .01, .01), turn=(0, 0, 90)), ra.balls(np.float32([[.05, 0, 0], [0, .05, 0]]), (0, 0, 0), (.01, .05, .01))) < 1e-5)
+try:
+    ra.balls(flank_, (0, 0, 0), .1, turn=5)
+    told("a turn of one number", False)
+except ra.Wrong as e:
+    told("a turn of one number is refused with what it wants", "degrees about x, then y, then z" in str(e) and "turn=(0, 0, 30)" in str(e), str(e))
+coats_ = [ball(24, at=(x, 0, 0)).strands("fur", length=.01, strands=2000, mat="Fur", root=c, tip=c) for x, c in ((0, "#302010"), (.3, "#c0b090"))]
+told("two coats in one file: one call on both skins", "both have a Fur" in (says_ := heard(lambda: coats_[0] + coats_[1])[0]) and "one strands() on the two skins together" in says_, says_[:300])
+
+
+def rods(r, soft):
+    """Eight of them, 8 cm long, of a stuff that light goes into so far."""
+    o = [ball(12, (r, r, .04), (.02 * i, 0, 0), mat="Horn") for i in range(8)]
+    o = sum(o[1:], o[0])
+    o.looks["Horn"] = {"color": "#40302a", "soft": soft}
+    return heard(lambda: o.write("rods.glb"))[0]
+
+
+told("whiskers that light shines through", "Horn: soft=0.002" in (says_ := rods(.0009, .002)) and "paler than their colour" in says_, says_[:300])
+told("and not horns, nor whiskers with little of it", not rods(.006, .002) and not rods(.0009, .0002))
+os.makedirs("held/git", exist_ok=True)
+subprocess.run(["git", "init", "-q", "held/git"], check=True)
+with open("held/git/.gitignore", "w") as h_:
+    h_.write("out.glb\n")
+opened_, asked_ = ra._opened, []
+ra._opened = lambda path: asked_.append(path) or opened_("rods.glb")
+for at_, is_ in (("held/big.glb", False), ("held/git/big.glb", True), ("held/git/out.glb", False)):
+    with open(at_, "wb") as h_:
+        h_.truncate(101 << 20)
+    asked_.clear()
+    with contextlib.suppress(Exception):
+        ra._large(at_, None)
+    told(f"{at_}, too large for GitHub: spoken of {is_}", bool(asked_) == is_)
+    os.remove(at_)
+ra._opened = opened_
 # Ended by a cap while another program of the run was killed for want of memory: it says so, and ends as it would have.
 says_ = subprocess.run([sys.executable, "-c", "import relay_art as ra, os, signal, sys\nra._killed = lambda: (ra._before + int(sys.argv[1]), 5 << 30)\nos.kill(os.getpid(), signal.SIGTERM)\nprint('on')", "1"], capture_output=True, text=True, env=(by_ := {**os.environ, "PYTHONPATH": os.path.dirname(os.path.abspath(ra.__file__))}))
 none_ = subprocess.run([*says_.args[:3], "0"], capture_output=True, text=True, env=by_)

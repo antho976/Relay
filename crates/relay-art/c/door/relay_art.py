@@ -1073,7 +1073,8 @@ class Mesh:
         for k in [k for k in self.looks if k in other.looks and k in worn[0] & worn[1]]:
             a, b = self.looks[k], other.looks[k]
             if lost := [x for x in b if np.ndim(b[x]) >= 2 and b[x] is not a.get(x) and not np.array_equal(b[x], a.get(x))]:
-                _shown({"wrong": [f"+: both have a {k}, each with pictures of its own, and the second one wears those of the first now: {', '.join(lost)}. Fix: another name for one of them, mat=\"{k}_2\""]})
+                one = "one strands() on the two skins together, (a + b).strands(..), or, for a material more, " if "strips" in a and "strips" in b else ""
+                _shown({"wrong": [f"+: both have a {k}, each with pictures of its own, and the second one wears those of the first now: {', '.join(lost)}. Fix: {one}another name for one of them, mat=\"{k}_2\""]})
         wrong = [x for m in two if not isinstance(m.told, _Seen) for x in m.told.get("wrong", ())]
         if wrong:
             o.told = {"wrong": wrong}
@@ -2282,7 +2283,7 @@ class Mesh:
 
     def strands(self, kind="fur", mat="Fur", tris=40000, **options):
         """Hair, fur, grass .. on it, alone, with looks: add it. Fur by its numbers, each one for all or an array by point: length= (metres, 0 bare) lie= (n, 3) density=
-        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
+        under= clump= curl= stiff= wide= lock= wave= fly= root= tip=, its colours in its pictures, as said and never the skin's; where length or density falls to 0 it thins out over edge= metres (by itself 2 lengths, 35 mm at most; 0: cut off), and undercoat() paints the skin there; strands= hairs in all, vary= one lighter than the next (.25). Wool in rings: curl=1, clump=.9; tousled: .4, .7; silky: 0, .45.
         other= the colour of often= (0 to 1) of them, hair by hair: grey. "hair" by the same numbers, or lines=, is for people's hair, 1 to 60 mm: strips of just the
         hairs there are, the skin seen between them. density=1: 200 a cm2, as on a head (a hound 5, a boar .2), finer and shorter where it is less: to 0 over the last cm a soft edge
         at a muzzle, an eye, a scar, a brow. Few, as lashes or stubble (strands=11500, length=.0017): each by itself. real=True: each hair too, which write() puts beside the
@@ -3211,7 +3212,11 @@ def glowing(light, lo, hi, mat="Glow", cards=64, size=1024, power=1, hides=.3):
 def _asks(who, f, lo, hi):
     """f in lots, each answer looked at; and the same with what is outside of lo..hi cut off."""
     def some(q):
-        x = np.asarray(f(q), np.float64)
+        _by_cells.on = True         # what it asks of noise is for the cells it was given, and for no picture
+        try:
+            x = np.asarray(f(q), np.float64)
+        finally:
+            _by_cells.on = False
         if x.shape != (len(q),):
             raise Wrong(f"{who}: f gave {x.shape} for {q.shape} places, and it is to be one number each")
         if np.isnan(x).any():
@@ -4243,10 +4248,13 @@ def _seed(who, seed):
         raise Wrong(f"{who}: seed is {seed!r}, and it is a whole number") from None
 
 
+_by_cells = threading.local()
+
+
 def _too_fine(who, size, p):
     """Says, once, that places which go on evenly, as the pixels of a picture do, are too far apart for what is asked of them: strewn points say nothing of that."""
     q = p.reshape(-1, p.shape[-1]) if p.ndim > 1 else p[None]
-    if len(q) < 4096:
+    if len(q) < 4096 or getattr(_by_cells, "on", False):
         return
     with np.errstate(all="ignore"):
         way = np.diff(np.asarray(q[np.linspace(0, len(q) - 3, 4096).astype(np.int64)[:, None] + np.arange(3)], np.float64), axis=1)
