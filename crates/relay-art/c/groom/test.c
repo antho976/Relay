@@ -36,6 +36,7 @@
 #include "model/npz.h"
 #define chance chance_of                                        // person.h has one too
 #include "groom/strip.h"
+#include "file/png.h"
 #undef chance
 
 static size_t made, refused, strands;
@@ -422,6 +423,9 @@ static void swathed(Mem *m, const Figure *f, const GroomWith *with) {
         const GroomSwathes *x = l;
         if (i == 3) { if (x->side || x->tris.n || x->many) bad("hair of bodies that have no room"); continue; }
         if (x->tris.n > tris || x->tris.n * 10 < tris * 8) bad("a body of hair has not the triangles it may have");
+        int low = 255, high = 0;
+        for (size_t q = 1; q < x->normal.n; q += 3) { low = AT(x->normal, q) < low ? AT(x->normal, q) : low; high = AT(x->normal, q) > high ? AT(x->normal, q) : high; }
+        if (low > 115 || high < 140) bad("combed hairs all throw the light the same way along themselves");
         if (x->many != 700 || x->hairs.counts.n != 700) bad("not the hairs of a body that were asked for");
         for (size_t q = 0; q < x->at.n; q++) if (!isfinite(len(AT(x->at, q)))) bad("a strip on a body that is nowhere");
         for (size_t q = 0; q < x->hairs.at.n; q++) if (!isfinite(len(AT(x->hairs.at, q)))) bad("a hair of a body that is nowhere");
@@ -580,6 +584,25 @@ static void cropped(Mem *m, unsigned threads) {
         for (size_t f = 0; alike && f < w->files.n; f++) alike = AT(w[1].files, f).png.n == AT(w->files, f).png.n && !memcmp(AT(w[1].files, f).png.p, AT(w->files, f).png.p, AT(w->files, f).png.n);
         if (!alike) bad("hair is not alike on one thread and on many");
     }
+}
+/// A hair has one way along itself, another than the next one's, and bends a little: its light is its own. One that says none lies level, and so does what is between them.
+static void tilted(Mem *m) {
+    for (int i = 0; i < 3; i++) {
+        GroomSheet s = groom_sheet_new(m, 32, 32);
+        const GroomInk ink = {.color = v3(.4f, .3f, .2f), .light = 1.f, .id = .5f, .rough = .46f, .tilt = i == 1 ? .4f : i ? -.4f : 0.f};
+        groom_sheet_line(&s, (V2){{16.f, 0.f}}, (V2){{16.f, 32.f}}, 3.f, 1.f, &ink);
+        groom_sheet_fill(&s);
+        const GroomPics p = groom_sheet_pictures(m, &s, 1);
+        Png seen = {0};
+        Wrong w = {0};
+        if (!png_rgba(m, AT(p, GROOM_NORMAL).png.p, AT(p, GROOM_NORMAL).png.n, &seen, &w)) bad(w.why);
+        const int on = AT(seen.px, (16 * 32 + 16) * 4 + 1), off = AT(seen.px, (16 * 32 + 2) * 4 + 1);
+        if (i == 0 ? on < 127 || on > 128 : i == 1 ? on < 165 : on > 90) bad("a hair does not lie along itself as it is said to");
+        if (off < 126 || off > 129) bad("what is between hairs is turned as they are");
+    }
+    float least_ = 9.f, most_ = -9.f;
+    for (uint32_t i = 0; i < 400; i++) { const float t = tilt_of(luck_of(3, i, 9), .5f, 1.f, .8f); least_ = leastf(least_, t); most_ = mostf(most_, t); }
+    if (most_ > .49f || least_ < -.49f || most_ < .35f || least_ > -.35f) bad("hairs are turned along themselves too far, or all alike");
 }
 /// Wool under a short coat: over all that is dense, among its triangles, none where the coat runs out, on both sides of a thread the same; none on a body too large for its pictures.
 static void woolled(Mem *m, unsigned threads) {
@@ -836,7 +859,7 @@ int main(int n, char **a) {
     const int part = atoi(a[3]);
     Mem mem, *m = &mem;
     mem_open(m);
-    if (!strcmp(a[1], "fleece")) { edged(m); stepped(m); unwebbed(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
+    if (!strcmp(a[1], "fleece")) { edged(m); tilted(m); stepped(m); unwebbed(m); woolled(m, threads); fleeced(m, threads); maned(m, threads); short_in_locks(m, threads); cropped(m, threads); mem_close(m); return 0; }
     const HeadLore *l = skull_lore(m, threads);
     const GroomWith with = {.lore = l, .ground = l->ground, .threads = threads};
     const char *why = NULL;

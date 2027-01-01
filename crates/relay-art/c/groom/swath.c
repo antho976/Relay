@@ -22,7 +22,7 @@ typedef struct {
 LIST(Body, Bodies);
 typedef struct { float c[6]; } Hue;
 LIST(Hue, Hues);
-typedef struct { V3 color; float high, a; } Dot_;
+typedef struct { V3 color; float high, a, tilt; } Dot_;
 LIST(Dot_, Dots);
 typedef struct { const GroomSwathed *o; const GroomSwathWith *with; const Bvh *skin; const V3s *ways; const Winding *round_; Bodies all; Hue mid[HUES]; size_t hues, sets; Ids hue; float hair_px; GroomSwathes *out; } Work;
 
@@ -289,12 +289,13 @@ static void tile_some(void *of, size_t from, size_t to) {
             const float x0 = solid ? among(-1.f, 1.f, id, i, 14) : withinf(mid + 0.2f * bell(id, i, 14), -0.96f, 0.96f), x1 = (solid ? x0 : goes) + 0.05f * bell(id, i, 15);
             const float last = 1.f - fabsf((solid ? 0.09f : full ? 0.14f : 0.22f) * bell(id, i, 16)), start = solid ? 0.f : fabsf((full ? 0.018f : 0.13f) * bell(id, i, 17));
             const float wide_ = among(0.8f, 1.5f, id, i, 18) * thick, z = (float)(i + 1) / (float)many, warm = 0.012f * bell(id, i, 19), tone = expf(0.075f * vary * bell(id, i, 20)) * (1.f + vary * (0.18f * z - 0.12f));
-            const float w1 = among(4.f, 11.f, id, i, 21), p1 = TAU_ * luck_of(id, i, 22), w2 = among(14.f, 30.f, id, i, 23), p2 = TAU_ * luck_of(id, i, 24), w3 = among(5.f, 14.f, id, i, 25), p3 = TAU_ * luck_of(id, i, 26);
+            const float w1 = among(4.f, 11.f, id, i, 21), p1 = TAU_ * luck_of(id, i, 22), w2 = among(14.f, 30.f, id, i, 23), p2 = TAU_ * luck_of(id, i, 24), w3 = among(5.f, 14.f, id, i, 25), p3 = TAU_ * luck_of(id, i, 26), own_ = luck_of(id, i, 27);
             for (size_t y = 0; y < HIGH_PX; y++) {
                 const float v = ((float)y + 0.5f) / (float)HIGH_PX, t = powf(ease((v - 0.12f) / 0.88f), 1.2f);
                 const float half = wide_ * powf(withinf((last - v) / 0.22f, 0.f, 1.f), 0.6f) * withinf((v - start) / (full || solid ? 0.01f : 0.08f), solid ? 1.f : 0.f, 1.f);
                 if (half <= 0.05f) continue;
                 const float x = withinf(mix(x0, x1, t) + 0.022f * sinf(v * w1 + p1) + 0.012f * sinf(v * w2 + p2), -0.985f, 0.985f), px = (0.5f * x + 0.5f) * (W - 4.f) + 2.f;
+                const float tilt = tilt_of(own_, v, 3.f, 0.4f);      // it is combed: its light is a band
                 V3 c = mul(along(hue, v), tone * (1.f + 0.06f * sinf(v * w3 + p3)));
                 c.c[0] *= 1.f + warm;
                 c.c[2] *= 1.f - warm;
@@ -303,7 +304,7 @@ static void tile_some(void *of, size_t from, size_t to) {
                     if (cover <= 0.f) continue;
                     Dot_ *p = &AT(dots, y * WIDE_PX + place((double)at));
                     if (high <= p->high || (cover <= 0.45f && p->a >= 0.01f)) continue;
-                    *p = (Dot_){mul(c, 0.92f + 0.08f * round_), high, mostf(p->a, cover)};
+                    *p = (Dot_){mul(c, 0.92f + 0.08f * round_), high, mostf(p->a, cover), tilt};
                 }
             }
         }
@@ -312,11 +313,11 @@ static void tile_some(void *of, size_t from, size_t to) {
             const Dot_ *p = &AT(dots, y * WIDE_PX + x);
             const size_t at = (top + y) * side + left + x;
             uint8_t *q = SPAN(w->out->color, at * 4, 4), *way = SPAN(w->out->normal, at * 3, 3), *orm = SPAN(w->out->orm, at * 3, 3);
-            const V3 n = unit(v3(0.075f * (AT(dots, y * WIDE_PX + (x ? x - 1 : 0)).high - AT(dots, y * WIDE_PX + least_of(x + 1, WIDE_PX - 1)).high), 0.f, 1.f));
+            const V3 n = unit(v3(0.075f * (AT(dots, y * WIDE_PX + (x ? x - 1 : 0)).high - AT(dots, y * WIDE_PX + least_of(x + 1, WIDE_PX - 1)).high), p->tilt, 1.f));
             for (int i = 0; i < 3; i++) { q[i] = byte_of(screen(p->color.c[i])); way[i] = byte_of(n.c[i] * 0.5f + 0.5f); }
             q[3] = !solid && (x == 0 || x == WIDE_PX - 1) ? 0 : byte_of(p->a);
             orm[0] = 255;
-            orm[1] = byte_of(0.46f + 0.08f * (1.f - withinf(p->high / 3.4f, 0.f, 1.f)));
+            orm[1] = byte_of(0.38f + 0.08f * (1.f - withinf(p->high / 3.4f, 0.f, 1.f)));
             orm[2] = 0;
         }
         mem_close(&own);

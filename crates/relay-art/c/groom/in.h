@@ -180,3 +180,8 @@ bool groom_coat_stands(const GroomCoat *c, V3 p, float own);
 float groom_coat_close(const GroomCoat *c, V3 p);
 void groom_coat_guide(const GroomCoat *c, const GroomCombing *by, const GroomSeed *seed, uint32_t i, GroomPaper *on, GroomGuide *g);
 Hang groom_coat_hang(const GroomCoat *c, V3 p, V3 root, const Hang *own);
+
+static inline float fract(float x) { return x - truncf(x); }
+/// No two hairs lie quite alike, and one bends a little on its way: each throws the light back from somewhere else, and that wanders when the light does. As round as hairs are
+/// across, they are finer than a pixel and the mean of it is flat. `id`: the hair's own luck, `waves` how often it bends, `much` the slope between the two farthest.
+static inline float tilt_of(float id, float u, float waves, float much) { return much * (0.8f * (fract(id * 57.f) - 0.5f) + 0.2f * sinf(TAU_ * (waves * u + fract(id * 311.f)))); }

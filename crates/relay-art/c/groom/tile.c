@@ -187,7 +187,7 @@ GroomSheet groom_tile(Mem *m, const Groom *g, const GroomLock *l, const GroomStr
                     : mix(0.35f, 1.f, powf(deep, 0.7f)) * (1.f - 0.45f * leastf(about * about, 1.f)) * mix(0.62f, 1.f, ease((v - AT(t.begins, k)) * 6.f)) * l95;
                 light = l->of == OF_MASS ? light : l->of == OF_UNDER ? light * 0.65f : mix(light, 1.f, 0.6f);
                 // For who lights it as cloth; the hair before it on the way of the light makes most of that itself.
-                const GroomInk ink = {mul(color, mix(1.f, light, baked ? 0.5f : 0.15f)), glow, light, id, rough, 0.35f * off + 0.35f * about};
+                const GroomInk ink = {mul(color, mix(1.f, light, baked ? 0.5f : 0.15f)), glow, light, id, rough, 0.35f * off + 0.35f * about, 0.f};
                 if (baked) {
                     PUSH(&own, deepest, (Keyed){key_of(deep), (uint32_t)parts.n});
                     PUSH(&own, parts, (Bit){was, now, half * thin, there, ink});
