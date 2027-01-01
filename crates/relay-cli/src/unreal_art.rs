@@ -111,7 +111,7 @@ impl Glb {
     }
 
     /// Whether hair lies close to what it grows on, so that the body's shadow is nearly its own: 49 of 50 of its strips within a
-    /// sixteenth of the whole thing's `size` (cm). A tail of hair alone, or a beard that hangs free, does not.
+    /// twelfth of the whole thing's `size` (cm). A tail of hair alone, or a beard that hangs free, does not.
     fn close(&self, hair: usize, stand: &[M4], size: f64) -> bool {
         let some = |all: Vec<[f64; 3]>, most: usize| -> Vec<[f64; 3]> { let step = all.len().div_ceil(most).max(1); all.into_iter().step_by(step).collect() };
         // All materials of a mesh may share one list of corners: a triangle says which are whose.
@@ -122,7 +122,7 @@ impl Glb {
         let holds = |at: &usize| self.list("materials")[*at]["alphaMode"].as_str().unwrap_or("OPAQUE") == "OPAQUE";
         let body = some((0..self.list("materials").len()).filter(holds).flat_map(middles).collect(), 20000);
         let hairs = some(middles(hair), 1000);
-        let far = (size / 100. / 16.).powi(2);
+        let far = (size / 100. / 12.).powi(2);
         let off = hairs.iter().filter(|h| !body.iter().any(|b| (0..3).map(|k| (h[k] - b[k]).powi(2)).sum::<f64>() < far)).count();
         !hairs.is_empty() && !body.is_empty() && off * 50 <= hairs.len()
     }

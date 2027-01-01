@@ -867,7 +867,7 @@ fn only_fur_close_to_its_body_leaves_the_shadow_to_it() {
         let glb = Glb::read(&out).unwrap();
         glb.close(1, &glb.stand(&glb.rest()), 200.)
     };
-    assert!(close(0.) && close(0.1));
+    assert!(close(0.) && close(0.15));
     assert!(!close(0.2));
 }
 
