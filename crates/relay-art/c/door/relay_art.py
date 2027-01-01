@@ -679,6 +679,12 @@ def _made(a, parts, held, mat, keep, whole):
 # What a mesh keeps under another name than elsewhere.
 _KEPT = {"vertices": "v", "verts": "v", "points": "v", "positions": "v", "faces": "f", "triangles": "f", "tris": "f", "uvs": "uv", "colors": "c", "colours": "c", "vertex_colors": "c", "color": "c", "materials": "mats", "material": "mat"}
 _ALSO = {"cylinder": "cyl", "sphere": "ball", "cube": "box", "plane": "rect", "pipe": "tube", "revolve": "lathe", "union": "join", "subtract": "cut", "difference": "cut", "intersect": "keep"}
+# What a modelling program calls it that every maker has learnt from: Blender's words for what a mesh can do here under another name.
+_LEARNT = {"shrinkwrap": "m.wrap(on, offset=.001)", "solidify": "m.thicken(.002)", "subsurf": "m.dense(.01).smooth(.02)", "multires": "m.dense(.005)", "voxel_remesh": "m.remesh(voxel=.01)", "skin": "m.remesh(voxel=.01), or ra.one_skin({name: mesh})",
+           "boolean": "m.cut(b), m.join(b) or m.keep(b)", "bisect": "m.cut(half)", "weld": "m.edit().weld(.0001).done()", "merge_by_distance": "m.edit().weld(.0001).done()", "remove_doubles": "m.edit().weld(.0001).done()", "dissolve": "m.fewer(error=.0001)",
+           "cloth": "m.settled(on=[..], pin=..): this mesh as cloth, fallen", "cloth_sim": "m.settled(on=[..], pin=..): this mesh as cloth, fallen", "simulate": "m.settled(on=[..], pin=..): this mesh as cloth, fallen", "drape": "m.settled(on=[..], pin=..): this mesh as cloth, fallen",
+           "hang": "m.settled(on=[..], pin=..): this mesh as cloth, fallen", "hair": 'm.strands("hair", length=..)', "fur": 'm.strands("fur", length=..)', "particles": 'm.strands("fur", length=..)', "smart_project": "m.unwrap(2048)", "smart_uv_project": "m.unwrap(2048)",
+           "shade_smooth": "m.normals(sharp=50)", "auto_smooth": "m.normals(sharp=50)", "curve_deform": "m.follow(path)", "simple_deform": "m.bend(40), m.twist(40) or m.taper(.5)", "inflate": "m.offset(.002)", "triangulate": "nothing: m.f is triangles"}
 
 
 def _missing(who, name, own=()):
@@ -689,6 +695,8 @@ def _missing(who, name, own=()):
     at, call = {"m": ("a mesh", "m."), "edit": ("edit()", ".")}.get(who, (f"ra.{who}", f"ra.{who}."))
     if who == "m" and name in _KEPT:
         fix = f"m.{_KEPT[name]}"
+    elif who == "m" and name in _LEARNT:
+        fix = _LEARNT[name]
     elif (fix := _MEANT[who].get(name)) and who == "m":
         fix = re.sub(r"\bs\.", "m.", re.sub(r"\bs\b(?=[ :,)])", "m", fix))
     elif not fix:

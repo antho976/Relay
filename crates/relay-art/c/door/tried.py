@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1680,6 +1681,13 @@ for who, at in (("m", "solid.box((1, 1, 1))"), ("edit", "solid.box((1, 1, 1)).ed
     told(f"every call of {who} is known", not odd, str(odd))
 one = wr.Mesh(low.v, low.f)
 told("only what is there is there", hasattr(one, "smooth") and hasattr(one, "comb") and hasattr(wr.solid, "box") and not any(hasattr(*x) for x in ((one, "nearest_to"), (wr.solid, "bx"), (wr.tex, "lik"), (wr.asset, "boltt"))))
+for name, fix in wr._LEARNT.items():
+    try:
+        getattr(one, name)
+        told(f"Blender's {name}", False, "is a call of its own now: take it out of _LEARNT")
+    except AttributeError as e:
+        calls = [x for x in re.findall(r"\b(?:m|ra)\.(\w+)", fix)]
+        told(f"Blender's {name}", fix in str(e) and all(x in wr._CALLS["m"].split() or hasattr(wr.Mesh, x) or hasattr(wr, x) or x == "f" for x in calls), str(e))
 for call, word in ((lambda: one.nearest(np.zeros((9, 3))), "a mesh has no nearest"), (lambda: one.unwarp(), "Fix: m.unwrap"), (lambda: one.decimate(9), "m.fewer(tris="), (lambda: one.vertices, "Fix: m.v"), (lambda: one.rotate(9), "m.move(rot="),
                    (lambda: wr.solid.sphere(.1), "ra.solid.ball"), (lambda: one.edit().extrud("top"), "Fix: .extrude")):
     try:
