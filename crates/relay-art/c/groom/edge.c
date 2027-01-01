@@ -129,10 +129,12 @@ void groom_edge(Mem *m, GroomOwn *o, float over, uint32_t seed, GroomEdge *out) 
             const End *e = &AT(all, AT(from, AT(is, v)));
             // No line of one width: it goes in here and out there.
             const float uneven = 1.f + 0.5f * noise_smooth(mul(AT(o->at, v), 1.f / mostf(0.8f * wide_, 0.004f)), seed + 71, (Wrap){{0, 0, 0}});
-            const float deep = ease(in / (wide_ * withinf(uneven, 0.6f, 1.5f)));
+            // And where hair begins is no line either: bays go into it that have next to none, as on a brow.
+            const float bay = 0.55f * wide_ * withinf(0.25f + noise_smooth(mul(AT(o->at, v), 1.f / mostf(0.45f * wide_, 0.005f)), seed + 72, (Wrap){{0, 0, 0}}), 0.f, 1.f);
+            const float deep = ease((in - bay) / (wide_ * withinf(uneven, 0.6f, 1.5f))), some = 1.f - 0.8f * ease((bay - in) / mostf(0.15f * wide_, 0.002f) + 0.5f);
             AT(o->fade, v) = deep;
-            AT(o->length, v) = leastf(AT(o->length, v), mostf(e->long_ * mix(0.08f, 1.f, deep), 0.0012f));
-            AT(o->density, v) = leastf(AT(o->density, v), e->thick * mix(mix(0.05f, 0.25f, ease((e->long_ - 0.02f) / 0.03f)), 1.f, deep));
+            AT(o->length, v) = leastf(AT(o->length, v), mostf(e->long_ * mix(0.16f, 1.f, deep), 0.0025f));
+            AT(o->density, v) = leastf(AT(o->density, v), e->thick * some * mix(0.3f, 1.f, deep));
             if (o->lie.n) {
                 const V3 way = AT(o->lie, v), ground = unit(AT(up, AT(is, v)));
                 const V3 flat = sub(way, mul(ground, 0.75f * (1.f - deep) * mostf(dot(way, ground), 0.f)));
