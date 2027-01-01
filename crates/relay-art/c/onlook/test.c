@@ -20,6 +20,7 @@
 static char top[40];
 static const char *aglow = "";               // what the first ball's material has besides
 static void words(Mem *m, Bytes *b, const char *t) { bytes_put(m, b, (const uint8_t *)t, strlen(t)); }
+static double high;                    // how much higher the first lies
 /// Balls of a base colour each, .2 m wide and .25 m apart along x, one node each: "b0", "b1", ..
 static double sunk;                    // how much lower than the others the last ball lies
 static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, float wide_) {
@@ -43,7 +44,7 @@ static void balls(Mem *m, const char *rel, const float (*color)[3], size_t n, fl
     words(m, &js, "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[");
     for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s%zu", i ? "," : "", i));
     words(m, &js, "]}],\"nodes\":[");
-    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"b%zu\",\"mesh\":%zu,\"translation\":[%g,%g,0]}", i ? "," : "", i, i, (double)i * .25, i + 1 == n ? .1 - sunk : .1));
+    for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"name\":\"b%zu\",\"mesh\":%zu,\"translation\":[%g,%g,0]}", i ? "," : "", i, i, (double)i * .25, i + 1 == n ? .1 - sunk : i ? .1 : .1 + high));
     words(m, &js, "],\"meshes\":[");
     for (size_t i = 0; i < n; i++) words(m, &js, ask_say(m, "%s{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"indices\":2,\"material\":%zu}]}", i ? "," : "", i));
     words(m, &js, "],\"materials\":[");
@@ -119,7 +120,26 @@ static int asks(void) {
         q = ASK("{\"path\":\"a.glb\",\"show\":\"color\"}");
         if (SUNK[i].is) has(q, SUNK[i].is, "a ball in the ground"); else hasnt(q, "\"under\"", "none to tell of");
     }
+    // Of something as high as a beast a claw in the ground by some millimetres is told of, and by a few it is pressed in.
+    high = 1.9;
+    for (int i = 0; i < 2; i++) {
+        sunk = i ? .013 : .005;
+        balls(&m, "a.glb", THREE, 3, .2f);
+        q = ASK("{\"path\":\"a.glb\",\"show\":\"color\"}");
+        if (i) has(q, "M2 goes 13 mm under", "13 mm under a beast of 2 m"); else hasnt(q, "\"under\"", "5 mm are no fault in a thing of 2 m");
+    }
+    high = 0.;
     sunk = 0.;
+    // What stands before the place is named, with a side it is seen from; seen from there nothing is said. And a file that was not written since the last look is told of by its age.
+    balls(&m, "a.glb", THREE, 3, .2f);
+    has(ASK("{\"path\":\"a.glb\",\"near\":[0.35,0,0.1,90,0,0.1],\"show\":\"color\"}"), "near: [0.35, 0, 0.1] is not seen from there: b2 is before it, 0.048 m off; near=[0.35, 0, 0.1, 22.5, 10, 0.1]", "a ball before the place");
+    hasnt(ASK("{\"path\":\"a.glb\",\"near\":[0.35,0,0.1,22.5,10,0.1],\"show\":\"color\"}"), "not seen from", "the side it named is a free one");
+    q = ASK("{\"path\":\"a.glb\",\"near\":[0.25,-0.1,0.1,0,0,0.1],\"show\":\"color\"}");
+    hasnt(q, "not seen from", "nothing is before it"); hasnt(q, "the same as at", "written a moment ago");
+    if (system(ask_say(&m, "touch -d '-20 minutes' %s/a.glb", top))) FAIL("the file is not made old");
+    has(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"file\":\"the same as at the last look, written 20 minutes ago\"", "an old file");
+    balls(&m, "a.glb", THREE, 2, .2f);
+    hasnt(ASK("{\"path\":\"a.glb\",\"show\":\"color\"}"), "\"file\"", "another file");
     // An orange glow is salmon at 4: said once, in a lit look; at 1.5 it is orange, and a white one is white at any.
     #define GLOW(c, power) ",\"emissiveFactor\":" c ",\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":" power "}}"
     static const struct { const char *is; bool tells; } LIT[] = {{GLOW("[1,0.1946,0.0103]", "4"), true}, {GLOW("[1,0.1946,0.0103]", "1.5"), false}, {GLOW("[1,0.8,0.6]", "12"), false}, {GLOW("[0.03,0.35,1]", "6"), true}};

@@ -884,7 +884,7 @@ def _sunk(m, used):
     if not len(a) or not len(b):
         return None
     v, top = m.v, float(m.v[b, 2].max())
-    least = max(.002, .01 * top)
+    least = max(.002, .004 * top)
     low = {n: float(v[np.unique(m.f[m.mat == m.mats.index(n)]), 2].min()) for n in used if m.mats.index(n) not in hair}
     on = min(low, key=lambda n: abs(low[n]))
     p = v[a[v[a, 2].argmin()]]
