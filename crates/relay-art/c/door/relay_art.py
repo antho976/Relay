@@ -2977,6 +2977,7 @@ def _patches():
 
 
 _misses = {}                     # of each smax(): True where it cut in any surface() of this run, else what to say of it when the run ends: a form skinned in pieces is cut in one of them
+_cell = None                     # while surface() asks a form: how wide its cells are
 _cuts = None                     # while surface() asks a form: of each smax() in it, by its line in the maker's code, whether either of its two does anything, and how nearly it does
 
 
@@ -3333,6 +3334,15 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
     Where it goes out of lo..hi it is cut flat, and said if that box is only a little too small. crumbs=.005: loose pieces no larger than that go, as noise leaves them. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell.
     again=m: m is what it gave of this lo, hi and cell, and f was changed since in a small place: only that is made anew, and joined as all of it would be. only=(lo, hi): where; else
     it is found, but for a new loose piece. o.was: which point of m each point is, -1 for a new one."""
+    global _cell
+    before, _cell = _cell, float(cell) if np.ndim(cell) == 0 else None
+    try:
+        return _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only)
+    finally:
+        _cell = before
+
+
+def _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only):
     lo, hi = _f64(lo), _f64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
@@ -3417,7 +3427,9 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
         wrong.append(f"surface: a wall about {gone[1] * 1e3:.2g} mm thick comes out torn, as at {gone[0].round(4).tolist()}: a cell of {cell * 1e3:.3g} mm is too wide for it. Fix: "
                      + (f"cell={gone[1] / 1.8:.2g}, and fewer() after, or " if gone[1] > .5 * cell else "") + f"a wall of {cell * 1.8e3:.2g} mm")
     if hole is not None:
-        wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
+        where, edges, off, worst = hole
+        wrong.append(f"surface: it is open at {where}, along {edges} edges: asked twice for one place, beside other places each time, f gives two numbers"
+                     + (f", up to {off * 1e3:.2g} mm apart, at {worst}" if off else "") + ". Fix: an f of the place alone, not of what else is asked with it (its min(), its mean(), len(p))")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
     for g in drawn if len(o.f) and again is None else ():
         g.high(o.v)
@@ -3916,7 +3928,8 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
         wide = np.zeros(len(b), bool)
     seen, bare, went = np.unique(b // 4 @ row), np.ones(len(b), bool), 0
     # Some blocks at a time, and of them only the cells the skin goes through are kept: a fine skin would not fit otherwise.
-    held, low, high = [], False, False
+    # A corner that two lots ask lies, for one that all but touches the skin, in by the last digit of the one answer and out by that of the other: there the first answer holds.
+    held, low, high, close = [], False, False, (np.zeros(0, np.int64), np.zeros(0))
     while len(b):
         beside = []
         for i in range(0, len(b), 1 << 14):
@@ -3924,6 +3937,14 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
             keys, corner = np.unique((u @ step)[:, None] + grid @ step, return_inverse=True)
             corner = corner.reshape(-1, 125)
             x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
+            k = np.nonzero(np.abs(x) < .05 * cell)[0]
+            if len(k):
+                if len(close[0]):
+                    j = np.minimum(np.searchsorted(close[0], keys[k]), len(close[0]) - 1)
+                    known = close[0][j] == keys[k]
+                    x[k[known]], k = close[1][j[known]], k[~known]
+                j = np.searchsorted(close[0], keys[k])
+                close = np.insert(close[0], j, keys[k]), np.insert(close[1], j, x[k])
             low, high = low or (x < 0).any(), high or (x >= 0).any()
             kind = ((x < 0)[corner][:, eight] << np.arange(8)).sum(-1)
             c = u[:, None] + four
@@ -3954,6 +3975,8 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
     c, keys, y, kind = (np.concatenate(h) for h in zip(*held))
     _, first, corner = np.unique(keys, return_index=True, return_inverse=True)
     corner, x = corner.reshape(-1, 8), y.reshape(-1)[first]
+    i = np.unravel_index((differs := np.abs(y - x[corner])).argmax(), y.shape)
+    differs = float(differs[i]), (lo + (c[i[0]] + [i[1] & 1, i[1] >> 1 & 1, i[1] >> 2]) * cell).round(4).tolist()
     del held, keys, y, first
     many, of = _patches()
     first = np.cumsum(many[kind]) - many[kind]
@@ -3995,7 +4018,7 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
         return o, None, None
     edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
-    return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None, steep
+    return o, (v[edge[i[k == 1][0], 0]].round(4).tolist(), int((k == 1).sum()), *differs) if (k == 1).any() else None, steep
 
 
 def _sharpened(at, v, q, cell):
@@ -7003,6 +7026,8 @@ class opening:
             bow = 4 * v * (1 - v)
             edge = far * (1 - .42 * bow)
             deep = .8 * thin + folds + thick * (.3 * np.clip(u, 0, 1.5) + .45 * bow * np.clip(u * 1.5, 0, 1))
+            # A skin thinner than two cells comes out in rags: nobody sees in there how thick it is, and everybody that it is torn.
+            thin = max(thin, 2. * (_cell or 0.))
             wave = folds * np.cos(2 * np.pi * (u / (1 - .42 * bow)) * 3) * np.clip(u * 3, 0, 1) * np.clip(3 * (1.1 - u), 0, 1) * (.3 + .7 * bow)
             cord = thin * .5 * (1 + .7 * np.exp(-((a - edge) / (1.2 * thin)) ** 2))
             sheet = np.abs(before + deep - wave) - cord

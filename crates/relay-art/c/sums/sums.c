@@ -766,7 +766,8 @@ static void drawn_fewer(const Sum *s, const float c[3], const float half[3], con
 }
 /// The nearest piece of one stroke to each place: how far off it lies across (in halves of its width), and what it has there.
 typedef struct { float u[HAND], far[HAND], t[HAND], out[HAND], w[HAND], side[HAND]; int32_t no[HAND]; } Under;
-static inline void drawn_near(const Drawn *restrict p, int32_t me, const Close *restrict q, size_t m, Under *restrict o) {
+/// Only a piece that does something there counts: one too far off across or straight out may have been left out for these places and not for others, and a place has one answer.
+static inline void drawn_near(const Drawn *restrict p, int32_t me, const Close *restrict q, size_t m, float foot, Under *restrict o) {
     for (size_t i = 0; i < m; i++) {
         const float x = (q->x[0][i] - p->a[0]) + (q->l[0][i] - p->l[0]), y = (q->x[1][i] - p->a[1]) + (q->l[1][i] - p->l[1]), z = (q->x[2][i] - p->a[2]) + (q->l[2][i] - p->l[2]);
         const float in_ = x * p->from[0] + y * p->from[1] + z * p->from[2], past = (x - p->d[0]) * p->to[0] + (y - p->d[1]) * p->to[1] + (z - p->d[2]) * p->to[2], all = in_ - past;
@@ -780,9 +781,10 @@ static inline void drawn_near(const Drawn *restrict p, int32_t me, const Close *
         const float far = sqrtf(e * e + f * f + g * g), w = p->w[0] + t * p->w[1], u = far / most(w, 1e-12f);
         // Its right is where the way it goes, and out, turn to.
         const float right = e * (p->d[1] * n2 - p->d[2] * n1) + f * (p->d[2] * n0 - p->d[0] * n2) + g * (p->d[0] * n1 - p->d[1] * n0);
-        const bool in = u < o->u[i] && in_ >= p->before && past <= p->behind;
+        const float out = over * sqrtf(1.f / by);
+        const bool in = (u < o->u[i]) & (in_ >= p->before) & (past <= p->behind) & ((u < 1.f) | (far - w < foot)) & (out > -(p->deep[0] + t * p->deep[1])) & (out < (p->over[0] + t * p->over[1]) * 1.25f);
         o->far[i] = in ? far : o->far[i]; o->t[i] = in ? t : o->t[i]; o->w[i] = in ? w : o->w[i]; o->no[i] = in ? me : o->no[i];
-        o->out[i] = in ? over * sqrtf(1.f / by) : o->out[i];
+        o->out[i] = in ? out : o->out[i];
         o->side[i] = in ? right : o->side[i];
         o->u[i] = in ? u : o->u[i];
     }
@@ -815,8 +817,8 @@ static void drawn_hand(const Sum *s, const Lay *at, size_t from, size_t n, const
         Under o;
         for (size_t i = 0; i < HAND; i++) { o.u[i] = 3e38f; o.far[i] = o.t[i] = o.out[i] = o.w[i] = o.side[i] = 0.f; o.no[i] = 0; }
         const uint32_t line = s->drawn[of->p[j]].line;
-        for (k = j; k < of->n && s->drawn[of->p[k]].line == line; k++) drawn_near(&s->drawn[of->p[k]], (int32_t)of->p[k], &q, m, &o);
         const float foot = r->foot[line];
+        for (k = j; k < of->n && s->drawn[of->p[k]].line == line; k++) drawn_near(&s->drawn[of->p[k]], (int32_t)of->p[k], &q, m, foot, &o);
         const uint8_t way = r->way[line];
         const uint32_t own_ = way == SUMS_FLOW ? r->flow[line] : 0;
         if (own_ != flow) {
@@ -888,13 +890,13 @@ int64_t sums_relief(const SumsAt *at, const SumsRelief *of, const uint32_t *belo
                 square += d * d;
             }
             const double len = sqrt(square);
+            q.len = (float)len;
             if (!way_of(a, a + 3, e)) memcpy(e, before, sizeof e);
             if (j + 2 <= last ? !way_of(a + 3, a + 6, after) : !closes || !way_of(all + (size_t)of->first[i] * 3, all + (size_t)of->first[i] * 3 + 3, after)) memcpy(after, e, sizeof e);
             const bool corner = across_line(before, e, of->up ? of->up + (size_t)j * 3 : NULL, true, q.from), next = across_line(e, after, of->up ? of->up + (size_t)j * 3 + 3 : NULL, false, q.to);
             q.before = corner || (j == of->first[i] && !closes) ? -3e38f : -1e-3f * q.len; q.behind = next || (j + 1 == last && !closes) ? 3e38f : 1e-3f * q.len;
             memcpy(before, e, sizeof e);
             q.by = len > 1e-12 ? (float)(1. / square) : 0.f;
-            q.len = (float)len;
             float *const two_[] = {q.w, q.h, q.lift, q.deep, q.over};
             for (size_t k = 0; k < 5; k++) { two_[k][0] = w[k]; two_[k][1] = w[k + 5] - w[k]; }
             const float across_ = most(w[0], w[5]) + of->foot[i], out_ = most(most(w[3], w[8]), most(w[4], w[9]) * 1.25f);

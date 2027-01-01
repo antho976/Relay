@@ -525,6 +525,30 @@ static double plain_stroke(const double *a, const double *n, const float *of, co
     return side < 0. ? -far / w[0] : far / w[0];
 }
 /// Straight strokes against the plain formula; bent and closed ones against themselves among other places.
+/// A line that comes back beneath itself, and the places on its upper half: the lower one reaches none of them, and whether it is looked at hangs on what else is asked.
+static void back_beneath(void) {
+    Places a;
+    Mem m;
+    mem_open(&m);
+    a.p = (Doubles){0}; a.f = (Floats){0}; a.wide = 3; a.n = 3000;
+    mem_open(&a.m);
+    SIZED(&a.m, a.p, a.n * 3);
+    for (size_t i = 0; i < a.n; i++) { AT(a.p, i * 3) = about(1.); AT(a.p, i * 3 + 1) = about(.05); AT(a.p, i * 3 + 2) = .0; }
+    const double v[4 * 3] = {-1., 0., 0., 1., 0., 0., 1., .01, -.3, -1., .01, -.3}, up[4 * 3] = {0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1.};
+    const float of[4 * 5] = {.1f, .05f, 0.f, .1f, .1f, .1f, .05f, 0.f, .1f, .1f, .1f, .05f, 0.f, .1f, .1f, .1f, .05f, 0.f, .1f, .1f}, foot = 0.f, cut = 1.f;
+    const uint32_t first[2] = {0, 4}, from = 0, one = 1, flow = 0;
+    const uint8_t way = SUMS_ON;
+    const SumsRelief all = {v, up, of, first, 1, &way, &flow, &foot, &cut, &from, &one, &one};
+    Floats d = {0};
+    Room room = {0};
+    SIZED(&m, d, a.n);
+    void *held = room_of(&a, &room, 4, 1);
+    const SumsAt at = at_of(&a, true, 1);
+    if (sums_relief(&at, &all, NULL, held, d.p, NULL, NULL, NULL) != -1) SAY("relief: a place is refused\n");
+    for (size_t i = 0; i < a.n; i++) near_to("relief over itself", (double)AT(d, i), .05, 1e-6, &AT(a.p, i * 3), 3);
+    mem_close(&a.m);
+    mem_close(&m);
+}
 static void relief(int rounds) {
     for (int round = 0; round < rounds; round++) {
         Places a;
@@ -853,7 +877,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(what, "ovals")) ovals(many);
     else if (!strcmp(what, "outline")) outline(many);
     else if (!strcmp(what, "balls")) balls(many);
-    else if (!strcmp(what, "relief")) relief(many);
+    else if (!strcmp(what, "relief")) { relief(many); back_beneath(); }
     else if (!strcmp(what, "melt")) melt();
     else if (!strcmp(what, "through")) through(many);
     else if (!strcmp(what, "skin")) skin(many);
