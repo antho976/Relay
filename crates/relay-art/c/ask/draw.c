@@ -955,6 +955,7 @@ bool draw_ask(Mem *m, const DrawKit *kit, const Given *given, size_t n, const Fx
     Mem pts;
     mem_open(&pts);
     const bool ok = draw_in(m, &pts, kit, given, n, fx, fxs, ask, world, floor, out, why);
-    mem_close(&pts);
+    // What is wrong may have been found, and said, among the points.
+    if (ok) mem_close(&pts); else MEM_KEEP(m, &pts, MEM_ROOT(*why));
     return ok;
 }
