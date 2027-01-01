@@ -1250,7 +1250,7 @@ on_ = ra.flesh(None, {"band": ([(0, -.05, .1), (.03, 0, .1), (0, .05, .1)], (.02
 told("on a form of yours it is laid, and far from it that is as it was", .050 < on_.lines["band"][0][10:-10, 0].max() < .056 and off(on_(np.float32([[-.06, 0, .1]])), [.01]) < 1e-3 and on_(np.float32([[-.5, 0, .1]]))[0] > .3 and on_.which(np.float32([[.055, 0, .1], [-.05, 0, .1]]))[0].tolist() == ["band", ""], f'{on_.lines["band"][0][:, 0].max():.4f} {on_(np.float32([[-.06, 0, .1], [-.5, 0, .1]]))} {on_.which(np.float32([[.055, 0, .1], [-.05, 0, .1]]))}')
 skin_ = ra.surface(leg_, leg_.lo, leg_.hi, .005)
 told("and it is one closed skin", not skin_.told.get("wrong") and len(skin_.f) > 3000, str(skin_.told)[:200])
-for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of one point": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0)], (.01, .01))}), "one number for (across, over)": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0), (0, 0, 1)], .01)}),
+for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of one point": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0)], (.01, .01))}), "a bone that is not there": lambda: ra.flesh(shin_, {"a": ["thigh .1", "shin .2"]}), "a place that is none": lambda: ra.flesh(shin_, {"a": ["shin .1 sideways", "shin .2"]}), "a sheet of one line": lambda: ra.flesh(shin_, {"a": ["shin .1-.4"]}),
                      "an unknown word": lambda: ra.flesh(shin_, {"a": ([(0, 0, 0), (0, 0, .1)], (.01, .01), {"bely": 1})}), "a grid too fine": lambda: ra.flesh(shin_, calf_, step=.0003), "a slack too wide": lambda: ra.flesh(shin_, calf_, slack=.5),
                      "a field that is none": lambda: ra.flesh(shin_, on=.3), "NaN": lambda: ra.flesh({"a": ([(0, 0, np.nan)], .1)})}.items():
     try:
@@ -1258,6 +1258,22 @@ for what_, call_ in {"no bone and no muscle": lambda: ra.flesh(), "a muscle of o
         told(f"flesh: {what_} is refused", False)
     except ra.Wrong as e:
         told(f"flesh: {what_} is refused", True, str(e)[:90])
+# Muscles by places on bones: one for each leg, as they would be by hand; a sheet lies over a chest, high in its middle and flush at its borders; the better fed the thicker, and bones under it go.
+legs_ = {f"thigh_{a}{b}": ([(x * s, y, .3), (x * s, y - .05, 0)], .02) for a, x, y in (("a", .1, 0), ("b", .1, .2), ("c", .1, .4)) for b, s in (("l", 1), ("r", -1))}
+six_ = ra.flesh({**legs_, "back": ([(0, -.1, .35), (0, .5, .35)], .02)}, {"ham": (["back .5 out", "thigh .2 out", "thigh .9 back"], (.02, .02))}, step=.01)
+told("a muscle on bones of one name is made for each leg", sorted(x for x in six_.names if x.startswith("ham")) == [f"ham_{a}{b}" for a in "abc" for b in "lr"]
+     and off(six_.lines["ham_al"][0] * [-1, 1, 1], six_.lines["ham_ar"][0]) < .003 and six_.lines["ham_al"][0][-1, 1] > -.035, f"{six_.names} {off(six_.lines['ham_al'][0] * [-1, 1, 1], six_.lines['ham_ar'][0])} {six_.lines['ham_al'][0][-1]}")
+trunk_ = {"chest": ([(0, -.3, 0), (0, .3, 0)], (.1, .12))}
+sheet_ = {"broad": (["chest .2-.8 up", "chest .2-.8 out"], .01)}
+bare_, broad_ = (ra.flesh(None if m else {"rod": ([(0, -.1, 0), (0, .1, 0)], .01)}, m, on=trunk_, fat=0, slack=.01, hide=0, step=.005) for m in (None, sheet_))
+way_ = np.stack([np.sin(.7) * np.linspace(.05, .2, 1501), 0 * np.linspace(0, 1, 1501), np.cos(.7) * np.linspace(.05, .2, 1501)], 1)
+high_ = [float(np.linspace(.05, .2, 1501)[np.nonzero(f(np.float32(way_ + (0, y, 0))) < 0)[0].max()]) for f in (bare_, broad_) for y in (0, .175, .24)]
+told("a sheet between two lines lies on what is there", .007 < high_[3] - high_[0] < .02 and abs(high_[5] - high_[2]) < .0015 and high_[4] - high_[1] < .006, str(np.round(high_, 4)))
+fed_ = [ra.flesh(legs_ | {"back": ([(0, -.1, .35), (0, .5, .35)], .02)}, {"ham": (["back .5 out", "thigh .2 out", "thigh .9 back"], (.02, .02))}, on={"belly": ([(0, -.1, .3), (0, .5, .3)], (.07, .08))}, fed=x, step=.01) for x in (0, 1, 2, lambda p: 2 * (p[:, 1] > .2))]
+size_ = [(f(six_q) < 0).mean() for six_q in [np.random.default_rng(3).uniform([-.25, -.25, -.1], [.25, .65, .5], (60000, 3)).astype(np.float32)] for f in fed_]
+told("starved, as it is, fat, and by place", 1.1 * size_[0] < size_[1] and 1.1 * size_[1] < size_[2] and size_[0] < size_[3] < size_[2], str(np.round(size_, 4)))
+cage_ = ra.flesh({f"rib{i}": ([(s * .12 * np.cos(.42 * i) * np.sin(t), .05 * i, .12 * np.cos(.42 * i) * np.cos(t)) for t in np.linspace(0, np.pi, 9)], .008) for i, s in [(i, s) for i in range(-3, 4) for s in (1,)]}, mirror=True, step=.008)
+told("a chest of ribs alone is full within", (cage_(np.float32([[0, 0, 0], [.03, .05, .03], [-.05, -.05, 0]])) < 0).all(), str(cage_(np.float32([[0, 0, 0], [.03, .05, .03], [-.05, -.05, 0]]))))
 # Lines and ways by dice, sharply bent ones among them: laid all the same, a number everywhere.
 wrong_ = []
 for seed_ in range(24):
@@ -1265,13 +1281,46 @@ for seed_ in range(24):
     walk_ = lambda k: np.cumsum(dice_.normal(0, .05, (k, 3)), 0)          # noqa: E731
     try:
         any_ = ra.flesh({f"b{i}": (walk_(dice_.integers(1, 5)), .005 + .02 * dice_.random()) for i in range(3)},
-                        {f"m{i}": (walk_(dice_.integers(2, 6)), (.004 + .03 * dice_.random(), .003 + .03 * dice_.random()), {"lift": [None, .1, .5, 1.][dice_.integers(4)], "up": dice_.normal(0, 1, 3) if dice_.random() < .4 else None}) for i in range(5)},
-                        slack=.01, fat=.001, hide=.005, step=.008)
+                        {f"m{i}": (walk_(dice_.integers(2, 6)), (.004 + .03 * dice_.random(), .003 + .03 * dice_.random()), {"lift": [None, .1, .5, 1.][dice_.integers(4)], "up": dice_.normal(0, 1, 3) if dice_.random() < .4 else None}) for i in range(5)}
+                        | {f"s{i}": ([walk_(dice_.integers(1, 5)) for _ in range(dice_.integers(2, 4))] + [walk_(3)], .002 + .02 * dice_.random()) for i in range(2)},
+                        **({"slack": .01, "fat": .001, "hide": .005} if seed_ % 2 else {"fed": 2.5 * dice_.random()}), step=.008)
         if not np.isfinite(any_(np.float32(walk_(50)))).all():
             wrong_.append(f"{seed_}: no number")
     except ra.Wrong as e:
         wrong_.append(f"{seed_}: {e}")
 told("flesh on lines by dice", not wrong_, str(wrong_)[:300])
+# A body hangs on its own bones, each on the one it touches; bent it keeps its form at the knee, and what does not bend stays.
+hung_f = ra.flesh({"spine": ([(0, .3, .5), (0, 0, .52), (0, -.3, .5)], .03), "thigh": ([(.1, .25, .48), (.12, .15, .28)], .03), "shin": ([(.12, .15, .28), (.12, .28, .05)], .025), "heel": ([(.12, .28, .05), (.12, .32, .07)], .015)},
+                  {"ham": ["spine .1 out", "thigh .5 back", "shin .2 back"], "calf": ["thigh .8 back", "shin .4 back", "heel 1 back"]}, on={"trunk": ([(0, .3, .47), (0, -.3, .47)], (.09, .1)), "tail": ([(0, .32, .48), (0, .5, .45), (0, .65, .35)], [.04, .03, .02])}, mirror=True, step=.01)
+hung_m = ra.surface(hung_f, hung_f.lo, hung_f.hi, .01)
+hung_b = hung_m.rig(hung_f)
+up_ = {n: hung_b.bones.names[u] if u >= 0 else None for n, u in zip(hung_b.bones.names, hung_b.bones.up)}
+told("flesh knows its own bones", sorted(up_) == ["root", "shin_l", "shin_r", "spine_01", "spine_02", "tail_01", "tail_02", "thigh_l", "thigh_r"] and [up_[n] for n in ("spine_01", "spine_02", "shin_l", "thigh_r", "tail_01")] == ["root", "spine_01", "thigh_l", "spine_01", "spine_01"]
+     and np.allclose(hung_b.weights.sum(1), 1, atol=1e-5), str(up_))
+turn_ = {"shin_l": (70, 0, 0), "thigh_l": (-30, 0, 0)}
+hung_b.shapes["bent"] = hung_f.bent(hung_b, turn_)
+knee_ = lambda m: m.v[np.linalg.norm(hung_b.v - [.12, .15, .28], axis=1) < .06]          # noqa: E731
+pose_ = [hung_b.posed(turn_), hung_b.shaped(bent=1).posed(turn_)]
+fold_ = [float((np.einsum("ij,ij->i", *(np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]) for m in (p, p))) < 1e-14).mean()) for p in pose_]
+room_ = [float(np.linalg.norm(knee_(p) - knee_(p).mean(0), axis=1).mean()) for p in (hung_b, *pose_)]
+told("bent by its flesh: the other side stays, a shape of both halves", hung_b.shapes["bent"].shape == (2, len(hung_b.v), 3) and np.abs(hung_b.shapes["bent"][:, hung_b.v[:, 0] < -.05]).max() < .01 and room_[1] < .92 * room_[0] < room_[2] and .002 < np.abs(hung_b.shapes["bent"][1]).max() < .12 and max(fold_) < .01,
+     f"{np.abs(hung_b.shapes['bent'][:, hung_b.v[:, 0] < -.05]).max()} {np.abs(hung_b.shapes['bent'][1]).max()} {fold_} {room_}")
+for what_, call_ in {"a bone that is not there": lambda: hung_f.bent(hung_b, {"knee": (60, 0, 0)}), "a mesh with other bones": lambda: hung_f.bent(hung_m, turn_), "no bones": lambda: hung_m.rig(on_),
+                     "a field of one's own": lambda: (lambda f: f.bent(hung_m.rig(f), {"shin": (9, 0, 0)}))(ra.flesh(shin_, on=lambda p: ra.balls(p, (0, 0, .1), .05), step=.01))}.items():
+    try:
+        call_()
+        told(f"flesh: bent() with {what_} is refused", False)
+    except ra.Wrong as e:
+        told(f"flesh: bent() with {what_} is refused", True, str(e)[:90])
+wrong_ = []
+for seed_ in range(8):
+    dice_ = np.random.default_rng(seed_)
+    walk_ = lambda k: np.cumsum(dice_.normal(0, .06, (k, 3)), 0)          # noqa: E731
+    any_ = ra.flesh({f"b{i}": (walk_(dice_.integers(1, 5)), .01 + .02 * dice_.random()) for i in range(5)}, {"m": (walk_(3), (.02, .02))}, on={"s": (walk_(3), .05)} if seed_ % 2 else None, mirror=seed_ % 3 == 0, step=.01)
+    m = ra.surface(any_, any_.lo, any_.hi, .01).rig(any_)
+    if not np.isfinite(any_.bent(m, {m.bones.names[-1]: (40, 20, 0)})).all() or not np.allclose(m.weights.sum(1), 1, atol=1e-5):
+        wrong_.append(seed_)
+told("bones of flesh by dice", not wrong_, str(wrong_))
 # Pieces in a row: each touches the next, the line is filled, both sides of a jaw alike, and a lower row stands between the upper and behind it.
 tooth_ = ball(16, (.004, .003, .007))
 way_ = ra.curve(np.array([(.01, -.08, 0), (.03, -.06, 0), (.035, -.02, 0), (.036, .0, 0)]), .002)
