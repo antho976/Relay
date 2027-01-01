@@ -18,7 +18,7 @@
 // run: words 6000
 // run: files 1500
 // run: jpegs 6000
-// run: calls 14
+// run: calls 15
 // run: card 6
 // run: read 3000
 // run: laid 2
@@ -62,6 +62,8 @@ static const char *const ASKS[] = {
     "{\"path\":\"a.star\",\"of\":\"SM_Block\",\"sheet\":{\"turns\":[0,90],\"cols\":2},\"size\":16,\"samples\":1}",
     "{\"path\":\"a.star\",\"of\":\"SM_Cup\",\"size\":16,\"sizes\":[8,32],\"samples\":1}",
     "{\"path\":\"a.star\",\"of\":[{\"of\":\"SM_Block\",\"without\":[]}],\"cut\":{\"at\":0.2,\"color\":\"#101010\"},\"size\":16,\"samples\":1}",
+    // Nothing is named so, and that is found only when all is made: the reason once lay in memory that was gone.
+    "{\"path\":\"a.star\",\"of\":\"SM_Cup\",\"size\":16,\"samples\":1,\"camera\":{\"on\":\"\"}}",
     "{\"recipe\":\"a.star\",\"asset\":\"SM_Block\",\"size\":64,\"overlay\":\"parts\"}",
     "{\"recipe\":\"a.star\",\"asset\":\"T_Slab\",\"size\":64}",
     "{\"kind\":\"torch\",\"size\":128,\"frames\":2}",
