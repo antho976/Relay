@@ -543,6 +543,7 @@ test.c, but for the garment's thickness (fig/garb.c), seen in a figure only.
   200,000 triangles 2.6 s, 560,000 4.4 s, 1.5 million 43 s: a snapped tooth is thinned first. The seat is `carve().rim(g.lines, much=)`, which was there but for the line.
 - 31 Dec, what two makers of warners stumbled on: one_skin() eases only what it moved, and leaves out an end that comes out again in a hollow of the other part, and says so (union_.c `hollowed`);
   a stroke that leaps to what lies near it is led on over its own skin (relay_art `_kept`); a front of an eye that lies in the flesh is not looked through (orbs.c); a whisker of horn has no seat;
+  knots that stay are the maker's lines, drawn up to 37 mm off the skin beside a cleft: said (`_to_and_fro`; silent on 270 strokes of three good heads, over a lip and back under it too);
   `m.snap()` of a horn, tooth or bone is a break of its own, cut out with a block whose underside is the break (`_break`); of stone and wood it is the solid's.
   Horn and claw break blunt: a shell in low steps, a few flakes, a core of bone (long splinters over the whole face read as wood); `old=` wears it round. `.core` and the colours tell bone and dentine from the shell. An open root is shut with a lid for the saw and opened after.
 - Measured on those three: the roots are NOT outside the skin (one fang of some 230 parts is, by 7 mm). What is seen is a bare crossing: the skin comes to the part flat. eye/seat.c: how far the skin within half

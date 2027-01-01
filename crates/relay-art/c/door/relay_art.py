@@ -3881,7 +3881,8 @@ class carve:
         drawn = x
         x, near = down(x, fine)
         if at is not None:
-            self._kept(drawn, x, near, far, fine, at, flat, down)
+            told = self._kept(drawn, x, near, far, fine, at, flat, down)
+        reach = far
         if (far := near > far).any():
             raise Wrong(f"carve: a line does not come to the skin: nearest to {x[far.argmax()].round(4).tolist()} f is {f(x[far][:1])[0]:.3g}", "draw it nearer to the form; f says about how far the skin is")
         n = ways(x, np.maximum(.35 * wide, fine))
@@ -3890,7 +3891,37 @@ class carve:
         thin = np.full(len(x), np.inf)
         for s in (2., 1.4, 1., .7, .4, .2):
             thin = np.where(f(x - n * (s * wide)[:, None]) > 0, .5 * s * wide, thin)
+        if at is not None and not told:
+            self._to_and_fro(drawn, x, n, reach, at, flat)
         return x, n, thin
+
+    def _to_and_fro(self, drawn, x, n, far, at, flat):
+        """Says where lines drawn off the skin come to lie on it in knots: nearest to them is now one form and now the next, with a cleft between. One that goes straight over a lip or a
+        round form is longer than it was drawn too, and right; and of fine lines nobody sees it."""
+        box, bad = float(np.linalg.norm(self.hi - self.lo)), []
+        for a, b in zip(at[:-1], at[1:]):
+            wide = float(far[a]) / 2
+            if flat[a] or b - a < 4:
+                continue
+
+            def turns(p):
+                way = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+                t = np.linspace(0, way[-1], min(max(int(way[-1] / (.6 * wide)), 2), 400) + 1)
+                q, up = (np.stack([np.interp(t, way, y[:, k]) for k in range(3)], 1) for y in (p, n[a:b]))
+                up, v = up[1:-1], np.diff(q, axis=0)
+                u, v = (y - (y * up).sum(1)[:, None] * up for y in (v[:-1], v[1:]))
+                return float(np.degrees(np.abs(np.arctan2((np.cross(u, v) * up).sum(1), (u * v).sum(1))).sum())), way[-1]
+            (much, long), (was, short) = turns(x[a:b]), turns(drawn[a:b])
+            if much - was < 110 or long < 1.2 * short:
+                continue
+            off = x[a:b] - drawn[a:b]
+            aside = np.linalg.norm(off - (off * n[a:b]).sum(1)[:, None] * n[a:b], axis=1)
+            if much - was > 600 or aside.max() > .8 * wide and wide > .008 * box:
+                bad.append((much - was, a + int(aside.argmax())))
+        if bad:
+            bad = [i for _, i in sorted(bad, reverse=True)]
+            far = max(np.linalg.norm(x[i] - drawn[i]) for i in bad)
+            _shown({"wrong": [f"carve: {len(bad)} stroke{'s lie' if len(bad) > 1 else ' lies'} in knots: round {', '.join(str(x[i].round(3).tolist()) for i in bad[:4])}{' ..' if len(bad) > 4 else ''}. Drawn up to {far * 1000:.0f} mm off the skin, they come to lie now on one form and now on the next, with a cleft between. Fix: draw their points on the skin they are to run over, or fill the cleft first"]})
 
     def _kept(self, drawn, x, near, far, fine, at, flat, down):
         """A line goes on over the skin most of it lies on: where its next points found another nearer, a lid, a lip, they are led on from those before them. Into x and near."""
@@ -3951,6 +3982,8 @@ class carve:
         if lost := [l for t in todo for l in t[-1] if l[0] > 2 * t[1] and any((l[2] - l[1]) @ (o[2] - o[1]) < -.5 * l[0] * o[0] for o in t[-1])]:
             much, p, q = max(lost, key=lambda l: l[0])
             _shown({"wrong": [f"carve: a stroke leaps {much * 1000:.1f} mm from the skin at {p.round(4).tolist()} to what lies near it at {q.round(4).tolist()}, and back: a knot. Fix: draw its points on the skin it is to run over"]})
+            return True
+        return False
 
     def _ready(self):
         """All strokes as the sums take them: laid on the skin those that are new, and each on those before it."""

@@ -1572,6 +1572,20 @@ for what, call in (("a field that hands out ready numbers", lambda: ra.melt(lamb
         call(); told(what, False, "nothing is said")
     except ra.Wrong as e:
         told(what, "ready numbers" in str(e), str(e)[:200])
+# Lines drawn under a bead beside another form come to lie round it, on this and on that: said. Straight over a lip and back under it: nothing is.
+bead_ = lambda p: np.minimum(ra.balls(p, [(0, 0, 0)], .016), ra.balls(p, [(.034, 0, .004)], (.016, .03, .03))).astype(np.float32)
+for what, form_, line_, word in (("a stroke in knots", bead_, [(-.010, -.004, .003), (.012, -.003, .001), (.022, .002, .006), (.040, -.004, .002)], True),
+                                 ("a stroke over a lip", lambda p: np.maximum(np.abs(p[:, 2]) - .003, p[:, 1]).astype(np.float32), [(0, -.02, .004), (0, -.001, 0), (.001, -.02, -.004)], False),
+                                 ("a stroke over a ball", lambda p: ra.balls(p, [(0, 0, 0)], .016), [(-.012, -.004, .002), (0, -.004, .002), (.012, -.004, .002)], False)):
+    said_ = []
+    was_, ra._shown = ra._shown, said_.append
+    try:
+        c_ = ra.carve(form_, (-.05, -.05, -.05), (.08, .05, .05))
+        c_.stroke(line_, wide=.006, high=.001)
+        c_(np.zeros((1, 3), np.float32))
+    finally:
+        ra._shown = was_
+    told(what, any("knot" in x for s_ in said_ for x in s_.get("wrong", ())) == word, said_)
 # A horn breaks: what is left is closed and whole below, its break no even cut, and known by point.
 horn_ = ra.surface(lambda p: ra.strokes(p, [[[0, 0, 0], [0, 0, .2]]], .02), (-.03, -.03, -.03), (.03, .03, .23), .002, mat="Horn")
 for of_ in ("horn", "claw", "tooth", "bone"):
