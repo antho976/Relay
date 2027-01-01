@@ -815,9 +815,19 @@ def coarse(p):
     return np.linalg.norm(p, axis=1) - .1 - .012 * np.sin(q[:, 0] * 2 + np.sin(q[:, 1] * 3)) * np.sin(q[:, 1] * 2.3 + q[:, 2]) * np.sin(q[:, 2] * 2.7 + np.cos(q[:, 0] * 2))
 coarse_ = ra.surface(coarse, (-.13,) * 3, (.13,) * 3, .002).fewer(tris=5000).unwrap(1024)
 told("a rough skin lies in few pieces", coarse_.told["pieces"] < 50 and coarse_.told["stretch"] < 1.25 and "wrong" not in coarse_.told, str(coarse_.told))
+def knurled(n, high):
+    """A plate of small pyramids, which turns by more than 50 degrees and less than 90 at each of its edges."""
+    x, y = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+    a, even = (np.arange(n - 1)[:, None] * n + np.arange(n - 1)).ravel(), np.add.outer(np.arange(n - 1), np.arange(n - 1)).ravel() % 2 == 0
+    v = np.stack([x, y, high * ((x % 2 == 0) & (y % 2 == 0))], -1).reshape(-1, 3) * .002
+    return ra.Mesh(v, np.r_[np.c_[a, a + n, a + n + 1][even], np.c_[a, a + n + 1, a + 1][even], np.c_[a, a + n, a + 1][~even], np.c_[a + n, a + n + 1, a + 1][~even]])
+torn = knurled(61, .8).unwrap(1024)
+soft_torn = knurled(61, .8).normals(sharp=90).unwrap(1024)
+told("one cut into crumbs says so, and what it costs", "crumbs" in str(torn.told.get("wrong")) and "sharp=90" in str(torn.told["wrong"]), str(torn.told)[:400])
+told("and that is so", soft_torn.told["px_per_m"] > 1.15 * torn.told["px_per_m"] and "wrong" not in soft_torn.told, str(soft_torn.told)[:300])
 torn = ball()
 torn = ra.Mesh(torn.v * (1 + .1 * np.random.default_rng(2).standard_normal(len(torn.v))[:, None]), torn.f).unwrap(1024)
-told("one cut into crumbs says so", "crumbs" in str(torn.told.get("wrong")), str(torn.told)[:300])
+told("crumbs that cost next to nothing are not told", torn.told["pieces"] > 500 and "wrong" not in torn.told, str(torn.told)[:300])
 sewn = whole_.fewer(tris=20000).unwrap(1024)
 sewn_ = sewn.fewer(tris=6000)
 def flat(m):
@@ -1987,5 +1997,89 @@ for what, call, word in (("steps for metres", lambda: box_.smooth(1), "1 m"), ("
 says_ = subprocess.run([sys.executable, "-c", "import relay_art as ra, os, signal, sys\nra._killed = lambda: (ra._before + int(sys.argv[1]), 5 << 30)\nos.kill(os.getpid(), signal.SIGTERM)\nprint('on')", "1"], capture_output=True, text=True, env=(by_ := {**os.environ, "PYTHONPATH": os.path.dirname(os.path.abspath(ra.__file__))}))
 none_ = subprocess.run([*says_.args[:3], "0"], capture_output=True, text=True, env=by_)
 told("ended by the cap: said in words, once; ended by hand: nothing", says_.returncode == none_.returncode == -15 and "5 GB" in says_.stderr and says_.stderr.count("\n") == 1 and not none_.stderr + none_.stdout + says_.stdout, str((says_, none_))[:400])
+# A cord of few sides and one of many unroll into strips: most of the picture is theirs, in few pieces.
+def cords(sides, n=20):
+    g, v, f = np.random.default_rng(3), [], []
+    for i in range(n):
+        s = np.linspace(0, g.uniform(.1, .8), 60)
+        line = np.stack([s, .05 * np.sin(s * 9 + i), .05 * np.cos(s * 7 + 2 * i)], 1) + g.uniform(-.4, .4, 3)
+        on = np.gradient(line, axis=0)
+        u = np.cross(on, [0, 0, 1.])
+        u /= np.linalg.norm(u, axis=1)[:, None]
+        w, a, j = np.cross(on / np.linalg.norm(on, axis=1)[:, None], u), np.arange(sides) * 2 * np.pi / sides, np.arange(sides)
+        v.append((line[:, None] + .004 * (np.cos(a)[:, None] * u[:, None] + np.sin(a)[:, None] * w[:, None])).reshape(-1, 3))
+        q = [(r * sides + j, r * sides + (j + 1) % sides) for r in range(len(s) - 1)]
+        f += [np.c_[x + i * 60 * sides, y + i * 60 * sides, z + i * 60 * sides] for p, k in q for x, y, z in ((p, k + sides, k), (p, p + sides, k + sides))]
+    return ra.Mesh(np.concatenate(v), np.concatenate(f), mat="Cord")
+for sides in (5, 6, 8, 12):
+    m = cords(sides).unwrap(1024)
+    told(f"cords of {sides} sides lie as strips", m.told["coverage"] > .5 and m.told["pieces"] < 150 and m.told["stretch"] < 1.5 and not m.told.get("wrong"), m.told)
+told("the picture's use is told with the rest", ball().unwrap(512).told["coverage"] > .3)
+# Where two stuffs touch, the other one is no detail of this one: its height and its colour are not taken, its shade is.
+block = lambda at, half: ra.Mesh(np.float32([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * np.float32(half) + np.float32(at),
+                                [t for a, b, c, d in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)) for t in ((a, b, c), (a, c, d))], mat="Body")
+ash, iron = block((0, 0, 0), (.1, .1, .01)), block((.05, 0, .025), (.03, .1, .0151))
+ash.mat, iron.mat = "Ash", "Iron"
+low_ = ash.normals(sharp=50).unwrap(512)
+got = low_.bake(ash + iron, 512, want="height normal ao mask")
+told("a neighbour of another stuff is not baked onto it", np.abs(got["height"]).max() < 1e-4 and not low_.told.get("wrong"), f"{np.abs(got['height']).max() * 1e3:.2f} mm, {low_.told}")
+told("and shades it", got["ao"][got["mask"] > 0].min() < 60 and got["ao"].max() > 240, f"{got['ao'][got['mask'] > 0].min()}")
+stud = block((.03, 0, .01), (.02, .02, .003))
+stud.mat = "Stud"
+got = low_.bake(ash + stud, 512, want="height mask")
+told("a small stuff laid on it that it has not is", abs(got["height"].max() - .003) < 1e-4, f"{got['height'].max() * 1e3:.2f} mm")
+# An edge wider than the thing is thick: the width that finds something is named. Its picture goes by the name it was asked by, too.
+thin_ = block((0, 0, 0), (.05, .002, .002)).unwrap(1024)
+got = thin_.bake(size=1024, want="edge=.02")
+said = [x for x in thin_.told.get("wrong", ()) if "edge=" in x]
+told("an edge picture comes by the name asked and by its own", got["edge=.02"] is got["edge"] and "edge=.3" not in got)
+told("one bright all over names a width that is not", len(said) == 1 and "Fix: edge=" in said[0], thin_.told)
+if said:
+    got = thin_.bake(size=1024, want=said[0].split("Fix: ")[1].split()[0] + " mask")
+    told("and with that width nothing is said", not [x for x in thin_.told.get("wrong", ()) if "all over" in x], thin_.told)
+round_ = ball(80).unwrap(1024)
+round_.bake(size=512, want="edge=.002")
+told("what is round all over has none at any width", "leave it out" in str(round_.told.get("wrong")), round_.told)
+# A field answers a place the same whatever is asked beside it.
+lay_ = ra.carve(lambda p: np.linalg.norm(p, axis=1) - .05, (-.06,) * 3, (.06,) * 3).scars([[(-.03, -.04, z), (0, -.05, z), (.03, -.04, z)] for z in (-.01, 0, .012)] + [[(-.01, .02, .045), (0, 0, .05), (.01, -.03, .04), (.0, -.05, 0)]], .008)
+p = np.float32(np.random.default_rng(5).normal(size=(20000, 3)))
+p *= np.float32(.05 / np.linalg.norm(p, axis=1))[:, None]
+told("a carved skin answers a place the same among others", np.array_equal(lay_(p), np.concatenate([lay_(p[i:i + 37]) for i in range(0, len(p), 37)])))
+m, _, said = skin(lambda p: egg(p) + 1e-7 * np.sin(len(p) * 1.7), .001)
+told("two answers that differ by nothing are not told", not said, said)
+# The web of a mouth's corner, thinner than the cells it is asked at, is a whole skin.
+def shells(m):
+    w = np.unique(m.v.round(7), axis=0, return_inverse=True)[1].ravel()[m.f]
+    e = np.sort(np.r_[w[:, :2], w[:, 1:], w[:, [2, 0]]], 1)
+    return len(np.unique(w)) - len(np.unique(e, axis=0)) + len(w)
+ball_ = lambda p: ra.balls(p, (0, 0, 0), .1)
+gape = [np.array([(x, -.1 * np.sqrt(max(1 - (x / .1) ** 2, .05)), z * np.cos(x / .07 * np.pi / 2)) for x in np.linspace(-.07, .07, 15)]) for z in (.02, -.02)]
+webbed = ra.surface(ra.opening(ball_, *gape, corner=.03, thick=.006, roll=.002, into=lambda p: ra.balls(p, (0, 0, 0), (.06, .06, .02))), (-.11,) * 3, (.11,) * 3, .003)
+told("a mouth's corners are not torn at large cells", shells(webbed) == 4, shells(webbed))
+# Thinned by a keep= that jumps, no triangle turns its back to the skin it stands for.
+bumpy = lambda p: np.linalg.norm(p, axis=1) - .1 - .006 * np.sin(p * 90).prod(1) - .002 * np.sin(p * 260).prod(1)
+m = ra.surface(bumpy, (-.12,) * 3, (.12,) * 3, .0015)
+for name, keep in (("a step", np.where(m.v[:, 2] > .02, 20, .3)), ("spots", np.where(np.sin(m.v * 60).prod(1) > .2, 25, .3))):
+    l = m.fewer(tris=12000, keep=keep)
+    at_, way = l.v[l.f].mean(1), np.cross(l.v[l.f[:, 1]] - l.v[l.f[:, 0]], l.v[l.f[:, 2]] - l.v[l.f[:, 0]])
+    up_ = np.stack([bumpy(at_ + e) - bumpy(at_ - e) for e in np.eye(3, dtype=np.float32) * 5e-4], 1)
+    told(f"fewer(keep=) by {name} folds nothing over", ((way * up_).sum(1) < 0).sum() < 4, f"{((way * up_).sum(1) < 0).sum()} of {len(l.f)}")
+told("lots keep to floats where they were given them", ra.lots(lambda p: np.float64(p[:, 0]) * 2, np.float32(far_)).dtype == np.float32)
+# A bake that ended because the limit of another program, which had started relay-art, was full is asked once more under this one's own; what fails there too is told as it is.
+def ended_of(times, capped=None):
+    """What bake says where the program ends for want of memory so many times, and how often it was asked."""
+    line, cap, n = ra._line, ra._capped, [0]
+    def one(o, again):
+        n[0] += 1
+        return {"ok": False, "ended": "for want of memory: full", "error": {"message": "ended for want of memory: full", "fix": "a smaller size="}} if n[0] <= times else line(o, again)
+    ra._line, ra._capped = one, lambda: capped
+    try:
+        return ball().unwrap(128).told.get("pieces"), n[0]
+    except ra.Wrong as e:
+        return str(e), n[0]
+    finally:
+        ra._line, ra._capped = line, cap
+told("ended once for another's limit, it is asked again", (x := ended_of(1))[0] and x[1] == 2, x)
+told("ended twice, it is told with what makes it smaller", "want of memory" in str((x := ended_of(9))[0]) and "ask again" not in x[0] and x[1] == 2, x)
 print("all well" if not bad else f"{len(bad)} BAD")
 sys.exit(bool(bad))

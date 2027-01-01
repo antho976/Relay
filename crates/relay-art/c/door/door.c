@@ -56,15 +56,18 @@ static const char *mesh_in(Door *d, DoorIn *o) {
     if (v->rows >= UINT32_MAX / 32 || f->rows >= UINT32_MAX / 64) return jot_fmt(m, "%s is too large: %zu points, %zu triangles", o->file, v->rows, f->rows);
     V3s at = {0};
     Tris tris = {0};
-    SIZED(m, at, v->rows);
-    if ((why = floats_of(m, o, v, d->threads, at.p->c))) return why;
-    SIZED(m, tris, f->rows);
+    Mem own;
+    mem_open(&own);
+    SIZED(&own, at, v->rows);
+    if ((why = floats_of(m, o, v, d->threads, at.p->c))) { mem_close(&own); return why; }
+    SIZED(&own, tris, f->rows);
     for (size_t i = 0; i < f->rows; i++) for (size_t k = 0; k < 3; k++) {
         const double x = import_at(f, i, 0, k);
-        if (!(x >= 0. && x < (double)v->rows)) return jot_fmt(m, "%s: `f`[%zu, %zu] is %.0f, and there are %zu points", o->file, i, k, x, v->rows);
+        if (!(x >= 0. && x < (double)v->rows)) { mem_close(&own); return jot_fmt(m, "%s: `f`[%zu, %zu] is %.0f, and there are %zu points", o->file, i, k, x, v->rows); }
         tris.p[i].v[k] = (uint32_t)x;
     }
     o->mesh = mesh_of_tris(m, at, tris);
+    mem_close(&own);
     if ((a = door_array(m, o, "hue", v->rows, 1, 3, &why))) {     // what is painted at each point, as a screen has it: groom/sunk.h
         V3s l = {0};
         SIZED(m, l, v->rows);

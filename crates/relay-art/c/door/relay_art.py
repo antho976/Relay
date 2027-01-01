@@ -128,7 +128,10 @@ def _asked(o):
         a = _line(o, False)
     except (ConnectionError, FileNotFoundError):        # it rested, or a new one took its place
         if _capped():
-            raise Wrong(_capped(), _LESS) from None
+            raise Wrong(_capped(), _less()) from None
+        a = _line(o, True)
+    if str(a.get("ended", "")).startswith("for want of memory") and not _capped():
+        # It ran under the limit of another program, which started it: once more, under this one's own.
         a = _line(o, True)
     if not a.get("ok", True):
         e = a.get("error") or {}
@@ -155,12 +158,17 @@ def _killed():
 
 
 _before = _killed()[0]
+_doing = [None]             # what was asked of the program just now that takes much, and what makes it less
 
 
 def _capped():
     """Why this run ends, if memory is why; else None."""
     n, most = _killed()
-    return ("ended for want of memory" + (f": it and relay-art together may have {most / 2 ** 30:.3g} GB" if most else "")) if n > _before else None
+    return ("ended for want of memory" + (f": it and relay-art together may have {most / 2 ** 30:.3g} GB" if most else "") + (f", and were at {_doing[0][0]}" if _doing[0] else "")) if n > _before else None
+
+
+def _less():
+    return (f"{_doing[0][1]}; " if _doing[0] else "") + _LESS
 
 
 def _ended(number, frame):
@@ -169,7 +177,7 @@ def _ended(number, frame):
     if why:
         while frame and frame.f_code.co_filename == __file__ and frame.f_back:
             frame = frame.f_back
-        os.write(2, f"relay_art: {why}; at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}. Fix: {_LESS}\n".encode() if frame else f"relay_art: {why}. Fix: {_LESS}\n".encode())
+        os.write(2, f"relay_art: {why}; at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}. Fix: {_less()}\n".encode() if frame else f"relay_art: {why}. Fix: {_less()}\n".encode())
     signal.signal(number, signal.SIG_DFL)
     os.kill(os.getpid(), number)
 
@@ -523,6 +531,11 @@ def _job(do, files, **options):
         for a in files:
             names.append(_path(".npz"))
             np.savez(_real(names[-1]), **a)
+        if do in ("bake", "unwrap", "fewer"):
+            _less_held()
+        many = max((len(a["f"]) for a in files if "f" in a), default=0)
+        if do in ("bake", "unwrap", "fewer") and many > 1e6:
+            _doing[0] = f"{do}() of {many / 1e6:.2g} million triangles" + (f", pictures of {options['size']}" if do == "bake" else ""), "fewer(tris=) of the heavy mesh first" if do == "bake" else "a wider cell, or piece by piece"
         try:
             a = ask("door", do=do, of=names, **{k: v for k, v in options.items() if v is not None})
         except Wrong as e:
@@ -539,6 +552,7 @@ def _job(do, files, **options):
                     a["arrays"] = {k: z[k] for k in z.files}
         return a
     finally:
+        _doing[0] = None
         _gone(names)
 
 
@@ -900,6 +914,21 @@ def _sunk(m, used):
         return None
     return (f"{', '.join(m.mats[i] for i in hair)} hangs {deep * 1e3:.3g} mm under z = 0, where {on} stands, lowest at {tuple(round(float(x), 3) for x in p)}. Fix: shorter or flatter hair there; "
             "of drawn lines lines[..., 2] = np.maximum(lines[..., 2], 0)")
+
+
+class _Maps(dict):
+    """The pictures of a bake by their names; one asked for as "edge=.004" has both, that and "edge", and is there once."""
+    def __init__(self, x, asked):
+        super().__init__(x)
+        self.asked = asked
+
+    def __missing__(self, k):
+        if k in self.asked:
+            return self[self.asked[k]]
+        raise KeyError(k)
+
+    def get(self, k, other=None): return self[k] if k in self else other
+    def __contains__(self, k): return super().__contains__(k) or k in self.asked and super().__contains__(self.asked[k])
 
 
 class _Seen(dict):
@@ -2145,7 +2174,14 @@ class Mesh:
         if kept:
             files[-1]["by"] = np.concatenate([x.reshape(len(x), -1) for x in (*kept.values(), *(y for b in back.values() for a in b.values() for y in a))], 1)
         r = _job("bake", files, size=size, want=want, cage=cage, margin=margin, sharp=sharp, mats=of.mats, lows=self.mats)
-        o = {k: x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x for k, x in r["arrays"].items()}
+        o, asked = {}, {}
+        for k, x in r["arrays"].items():
+            # Under its short name, but where that is another's already: two widths of one.
+            short = k.split("=")[0]
+            if short != k and short not in o and short not in r["arrays"]:
+                asked[k], k = short, short
+            o[k] = x[..., 0] if x.ndim == 3 and x.shape[2] == 1 else x
+        o = _Maps(o, asked)
         if kept:
             all_, at = r["arrays"]["by"].reshape(size, size, -1), 0
             o.pop("by")
@@ -2178,7 +2214,7 @@ class Mesh:
             _heard.add((name, x.split("=")[0]))
         if not r["wrong"]:
             del r["wrong"]
-        self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "px_per_m", "stretch", "wrong") if k in r}))
+        self.told = _Seen(_shown({k: r[k] for k in ("missed", "cage", "pieces", "coverage", "px_per_m", "stretch", "wrong") if k in r}))
         return o
 
     def dented(self, height, normal=None):
@@ -2977,6 +3013,7 @@ def _patches():
 
 
 _misses = {}                     # of each smax(): True where it cut in any surface() of this run, else what to say of it when the run ends: a form skinned in pieces is cut in one of them
+_cell = None                     # while surface() asks a form: how wide its cells are
 _cuts = None                     # while surface() asks a form: of each smax() in it, by its line in the maker's code, whether either of its two does anything, and how nearly it does
 
 
@@ -3073,7 +3110,13 @@ def lots(f, *arrays, many=_LOT):
     if not x or any(not a.ndim or len(a) != len(x[0]) for a in x):
         raise Wrong(f"lots: arrays of {', '.join(str(a.shape) for a in x) or 'nothing'}: each has one row for each place, as many as the others")
     step = max(1, int(many) // max(1, max(a.size // max(1, len(a)) // (a.shape[-1] if a.ndim > 1 else 1) for a in x)))
-    o = _at_once(f, [tuple(a[i:i + step] for a in x) for i in range(0, max(len(x[0]), 1), step)], [])
+    def lean(*lot):
+        """What was asked in float32 is not kept in float64 for a constant of it being so: of a picture of 4096 that is 0.2 GB a colour."""
+        o = f(*lot)
+        o = [np.asarray(a) for a in o] if isinstance(o, tuple) else np.asarray(o)
+        return tuple(a.astype(np.float32) if a.dtype == np.float64 else a for a in o) if isinstance(o, list) else o.astype(np.float32) if o.dtype == np.float64 else o
+    fine = any(a.dtype in (np.float64, np.longdouble) for a in x) or all(a.dtype.kind != "f" for a in x)
+    o = _at_once(f if fine else lean, [tuple(a[i:i + step] for a in x) for i in range(0, max(len(x[0]), 1), step)], [])
     several = isinstance(o[0], tuple)
     for i, y in enumerate(o):
         y, rows = [np.asarray(a) for a in (y if several else (y,))], min(step, len(x[0]) - i * step)
@@ -3333,6 +3376,15 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
     Where it goes out of lo..hi it is cut flat, and said if that box is only a little too small. crumbs=.005: loose pieces no larger than that go, as noise leaves them. Where f grows faster than metres do more is looked at by itself; loose: more if small pieces are missing all the same; fit: how often each point is moved onto the skin, 0 for not at all. A sharp edge of f is sharp here, a blade's too, where it is thinner than a cell.
     again=m: m is what it gave of this lo, hi and cell, and f was changed since in a small place: only that is made anew, and joined as all of it would be. only=(lo, hi): where; else
     it is found, but for a new loose piece. o.was: which point of m each point is, -1 for a new one."""
+    global _cell
+    before, _cell = _cell, float(cell) if np.ndim(cell) == 0 else None
+    try:
+        return _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only)
+    finally:
+        _cell = before
+
+
+def _surface(f, lo, hi, cell, mat, loose, fit, crumbs, again, only):
     lo, hi = _f64(lo), _f64(hi)
     n = np.maximum(np.ceil((hi - lo) / cell).astype(np.int64), 1)
     if not (cell > 0 and (hi > lo).all()):
@@ -3417,7 +3469,9 @@ def surface(f, lo, hi, cell, mat="Body", loose=2, fit=2, crumbs=0, again=None, o
         wrong.append(f"surface: a wall about {gone[1] * 1e3:.2g} mm thick comes out torn, as at {gone[0].round(4).tolist()}: a cell of {cell * 1e3:.3g} mm is too wide for it. Fix: "
                      + (f"cell={gone[1] / 1.8:.2g}, and fewer() after, or " if gone[1] > .5 * cell else "") + f"a wall of {cell * 1.8e3:.2g} mm")
     if hole is not None:
-        wrong.append(f"surface: it is open at {hole}: asked twice, f gives two numbers there. Fix: an f of the place alone, not of what else is asked with it (its min(), its mean())")
+        where, edges, off, worst = hole
+        wrong.append(f"surface: it is open at {where}, along {edges} edges: asked twice for one place, beside other places each time, f gives two numbers"
+                     + (f", up to {off * 1e3:.2g} mm apart, at {worst}" if off else "") + ". Fix: an f of the place alone, not of what else is asked with it (its min(), its mean(), len(p))")
     o.told = {**note, **(_shown({"wrong": wrong}) if wrong else {})}
     for g in drawn if len(o.f) and again is None else ():
         g.high(o.v)
@@ -3916,7 +3970,8 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
         wide = np.zeros(len(b), bool)
     seen, bare, went = np.unique(b // 4 @ row), np.ones(len(b), bool), 0
     # Some blocks at a time, and of them only the cells the skin goes through are kept: a fine skin would not fit otherwise.
-    held, low, high = [], False, False
+    # A corner that two lots ask lies, for one that all but touches the skin, in by the last digit of the one answer and out by that of the other: there the first answer holds.
+    held, low, high, close = [], False, False, (np.zeros(0, np.int64), np.zeros(0))
     while len(b):
         beside = []
         for i in range(0, len(b), 1 << 14):
@@ -3924,6 +3979,14 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
             keys, corner = np.unique((u @ step)[:, None] + grid @ step, return_inverse=True)
             corner = corner.reshape(-1, 125)
             x = at(lo + np.stack([keys % step[1], keys // step[1] % (n[1] + 2), keys // step[2]], -1) * cell)
+            k = np.nonzero(np.abs(x) < .05 * cell)[0]
+            if len(k):
+                if len(close[0]):
+                    j = np.minimum(np.searchsorted(close[0], keys[k]), len(close[0]) - 1)
+                    known = close[0][j] == keys[k]
+                    x[k[known]], k = close[1][j[known]], k[~known]
+                j = np.searchsorted(close[0], keys[k])
+                close = np.insert(close[0], j, keys[k]), np.insert(close[1], j, x[k])
             low, high = low or (x < 0).any(), high or (x >= 0).any()
             kind = ((x < 0)[corner][:, eight] << np.arange(8)).sum(-1)
             c = u[:, None] + four
@@ -3954,6 +4017,8 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
     c, keys, y, kind = (np.concatenate(h) for h in zip(*held))
     _, first, corner = np.unique(keys, return_index=True, return_inverse=True)
     corner, x = corner.reshape(-1, 8), y.reshape(-1)[first]
+    i = np.unravel_index((differs := np.abs(y - x[corner])).argmax(), y.shape)
+    differs = float(differs[i]), (lo + (c[i[0]] + [i[1] & 1, i[1] >> 1 & 1, i[1] >> 2]) * cell).round(4).tolist()
     del held, keys, y, first
     many, of = _patches()
     first = np.cumsum(many[kind]) - many[kind]
@@ -3995,7 +4060,7 @@ def _skinned(at, lo, n, cell, mat, loose, fit, only=None):
         return o, None, None
     edge = np.sort(f_[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
     _, i, k = np.unique(edge @ np.int64([len(v), 1]), return_index=True, return_counts=True)
-    return o, v[edge[i[k == 1][0], 0]].round(4).tolist() if (k == 1).any() else None, steep
+    return o, (v[edge[i[k == 1][0], 0]].round(4).tolist(), int((k == 1).sum()), *differs) if (k == 1).any() else None, steep
 
 
 def _sharpened(at, v, q, cell):
@@ -4119,6 +4184,15 @@ def _roomy():
 
 
 _roomy()
+
+
+def _less_held():
+    """What this Python has freed and holds for its next arrays goes back, before the program next door needs room for work of its own: where both are under one cap it is not there twice."""
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL(None).malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
 
 
 # ---- sums: what a maker's own code asks of millions of places, done by the program's own C within this Python, on all threads
@@ -7109,6 +7183,8 @@ class opening:
             bow = 4 * v * (1 - v)
             edge = far * (1 - .42 * bow)
             deep = .8 * thin + folds + thick * (.3 * np.clip(u, 0, 1.5) + .45 * bow * np.clip(u * 1.5, 0, 1))
+            # A skin thinner than two cells comes out in rags: nobody sees in there how thick it is, and everybody that it is torn.
+            thin = max(thin, 2. * (_cell or 0.))
             wave = folds * np.cos(2 * np.pi * (u / (1 - .42 * bow)) * 3) * np.clip(u * 3, 0, 1) * np.clip(3 * (1.1 - u), 0, 1) * (.3 + .7 * bow)
             cord = thin * .5 * (1 + .7 * np.exp(-((a - edge) / (1.2 * thin)) ** 2))
             sheet = np.abs(before + deep - wave) - cord

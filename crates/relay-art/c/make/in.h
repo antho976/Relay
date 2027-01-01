@@ -24,8 +24,8 @@ typedef struct { pthread_mutex_t lock; pthread_cond_t free; struct { const void 
 /// How many things that take `each` bytes while they are made may be made at once, no more than there are threads. Those that are over help within them.
 unsigned make_at_once(unsigned threads, size_t each);
 /// How many processes the kernel has stopped for lack of memory (`oom_kill` in memory.events): in the group this runs in, and in the widest one round it
-/// that can be read. `is`: there is such a count.
-typedef struct { bool is; uint64_t own, above; } MakeKilled;
+/// that can be read. `is`: there is such a count. `most`: what the group it runs in may have, in bytes; 0 where nothing says so.
+typedef struct { bool is; uint64_t own, above, most; } MakeKilled;
 MakeKilled make_killed(void);
 /// What is known of a SIGTERM, and no more: the kernel stops one process, and systemd then ends the whole job with that signal.
 const char *make_ended_by(Mem *m, MakeKilled was, MakeKilled now);

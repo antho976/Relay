@@ -847,6 +847,56 @@ static void turned_body(void) {
     if (wall < .97f || rim < .8f || walls > 6 || l.said.density < 570.f) SAY("a drum does not lie in straight strips\n");
     mem_close(&m);
 }
+/// Cords of 3 to 13 sides lie as strips, and spoilt ones lie somewhere in the picture, each time alike on one thread and on three.
+static void corded(uint32_t times) {
+    enum { SIDE = 512, RINGS = 40 };
+    for (uint32_t i = 0; i < times; i++) {
+        uint32_t r = 77 + i * 13;
+        Mem m;
+        mem_open(&m);
+        Mesh o = {0};
+        const uint32_t sides = 3 + i % 11, many = 6 + next(&r) % 6;
+        const bool spoilt = i >= 22, closes = i % 4 == 3, loose = i % 5 == 4;
+        for (uint32_t t = 0; t < many; t++) {
+            const float thick = .004f + .004f * real(&r), turn = real(&r) * 2.f, far = .1f * (float)t;
+            const uint32_t from = (uint32_t)o.at.n;
+            for (uint32_t k = 0; k < RINGS; k++) for (uint32_t j = 0; j < sides; j++) {
+                const float a = 6.28318531f * (float)j / (float)sides + turn * (float)k / (float)RINGS, x = (float)k / (float)RINGS, b = 6.28318531f * x, u = thick * cosf(a), w = thick * sinf(a);
+                PUSH(&m, o.at, closes ? (V3){{(.15f + u) * cosf(b), (.15f + u) * sinf(b), far + w}} : (V3){{x * .8f, .05f * sinf(5.f * x + turn) + u, far + w}});
+            }
+            for (uint32_t k = 0; k < RINGS - (closes ? 0u : 1u); k++) for (uint32_t j = 0; j < sides; j++) {
+                const uint32_t a = from + k * sides + j, b = from + k * sides + (j + 1) % sides, c = from + (k + 1) % RINGS * sides + j, d = from + (k + 1) % RINGS * sides + (j + 1) % sides, all[6] = {a, b, d, a, d, c};
+                for (int e = 0; e < 6; e++) PUSH(&m, o.corners, all[e]);
+            }
+        }
+        for (uint32_t k = spoilt ? 1 + next(&r) % 9 : 0; k > 0; k--) {
+            const size_t c = next(&r) % o.corners.n, at = next(&r) % o.at.n;
+            switch (next(&r) % 5) {
+                case 0: AT(o.corners, c) = (uint32_t)at; break;
+                case 1: AT(o.corners, c) = AT(o.corners, c / 3 * 3); break;
+                case 2: AT(o.at, at) = AT(o.at, next(&r) % o.at.n); break;
+                case 3: AT(o.at, at) = (V3){{1e6f * real(&r), 0.f, 0.f}}; break;
+                default: for (size_t q = at; q < o.at.n && q < at + 30; q++) AT(o.at, q) = AT(o.at, at); break;
+            }
+        }
+        if (loose) {
+            V3s at = {0};
+            for (size_t c = 0; c < o.corners.n; c++) { PUSH(&m, at, AT(o.at, AT(o.corners, c))); AT(o.corners, c) = (uint32_t)c; }
+            o.at = at;
+        }
+        for (size_t c = 0; c <= o.corners.n; c += 3) PUSH(&m, o.from, (uint32_t)c);
+        Flags on = {0};
+        Floats dense = {0};
+        for (size_t f = 0; f < faces_of(&o); f++) { PUSH(&m, on, !spoilt || next(&r) % 50 > 0); PUSH(&m, dense, 1.f); }
+        const UvAsk ask = {.size = SIDE, .margin = 2, .tubes = true};
+        const Layout l = uv_unwrap(&m, &o, on, ask, dense, 1), again = uv_unwrap(&m, &o, on, ask, dense, 3);
+        if (l.uv.n != again.uv.n || memcmp(l.uv.p, again.uv.p, l.uv.n * sizeof(V2))) SAY("cords %u: laid otherwise on three threads\n", i);
+        for (size_t c = 0; c < l.uv.n; c++) if (AT(on, c / 3)) for (int k = 0; k < 2; k++) if (!(AT(l.uv, c).c[k] >= -1e-4f && AT(l.uv, c).c[k] <= 1.0001f)) SAY("cords %u: a corner lies at %g\n", i, (double)AT(l.uv, c).c[k]);
+        if (!spoilt && (l.said.coverage < .45f || l.said.overlaps || l.said.worst > 1.5f || l.said.pieces > many * 8))
+            SAY("cords %u of %u sides: %zu pieces of %u, %.2f of the picture, %zu overlap, stretched %.2f\n", i, sides, l.said.pieces, many, (double)l.said.coverage, l.said.overlaps, (double)l.said.worst);
+        mem_close(&m);
+    }
+}
 /// Pieces are put by their true outline: a disc inside a ring, and another in that. `beat`: as large as that, or not at all.
 static void put_inside(void) {
     enum { SIDE = 1024, AROUND = 64 };
@@ -907,6 +957,7 @@ static void all(void) {
     shores();
     laid_out();
     turned_body();
+    corded(200);
     put_inside();
     far_out();
     edges();

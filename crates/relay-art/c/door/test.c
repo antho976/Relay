@@ -157,7 +157,7 @@ static const Asked JOBS[] = {
     {"{\"do\": \"make\", \"say\": \"a.box((.1, .1, .1), mat='Oak'); a.add(m0, 'Iron')\"}", 1, {"v", "mat"}, 540, 700},
     {"{\"do\": \"unwrap\", \"size\": 256}", 1, {"uv", "piece"}, 0, 0},
     {"{\"do\": \"bake\", \"size\": 64, \"want\": [\"normal\", \"color\", \"height\", \"p\"]}", 2, {"by", "color", "height", "p"}, 0, 0},
-    {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"ao\", \"edge=.01\", \"n\", \"p\"]}", 1, {"ao", "edge", "by", "p"}, 0, 0},
+    {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"ao\", \"edge=.01\", \"n\", \"p\"]}", 1, {"ao", "edge=.01", "by", "p"}, 0, 0},
     {"{\"do\": \"bake\", \"size\": 48, \"want\": [\"face\", \"mat\", \"thin\", \"cavity\"], \"cage\": 0.1}", 2, {"face", "mat", "thin", "cavity"}, 0, 0},
     {"{\"do\": \"normals\", \"sharp\": 30}", 1, {"n", "t"}, 0, 0},
     {"{\"do\": \"far\", \"tris\": [0.5, 100]}", 1, {"v", "each", "pfrom", "pshare"}, 300, 400},
